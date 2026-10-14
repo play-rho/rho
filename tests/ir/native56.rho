@@ -1,0 +1,75 @@
+// native56.rho — the N1.1f cut-6 second pin: the unary
+// primitives + the I32 sign law run on every native seat.
+// (1) Neg/Not on VARIABLES (the constfold pass folds only
+//     immediates — the register forms ride the isel arms this
+//     cut landed: integers via SUB XZR / F7, floats via the
+//     x*-1.0 multiply, the wasm lane's own law);
+// (2) a negative i32 through a slice round-trip compares equal
+//     to its literal twin (the Load(I32) sign law: the recorded
+//     reg_tys carry the sign — a zero-extending 32-bit load
+//     broke the 64-bit compare; the i32-key Map miss).
+fn main() -> i32 {
+  // Neg/Not on variables, both int widths
+  let xi: i32 = 5;
+  let xl: i64 = 5;
+  if -xi != -5 {
+    return 2;
+  }
+  if -xl != -5 {
+    return 3;
+  }
+  if ~xi != -6 {
+    return 4;
+  }
+  if ~xl != -6 {
+    return 5;
+  }
+  if -(-xi) != 5 {
+    return 6;
+  }
+  // the value-producing if matrix that refused to BUILD before
+  // the Neg arm (two ifs, a negative literal compare)
+  let a: i32 = -2;
+  let b: i32 = -2;
+  let c: i32 = 77;
+  let m = if a == b { 3 } else { 4 };
+  let n = if a == b { 5 } else { 6 };
+  let o = if a == c { 7 } else { 8 };
+  let p = if a == -2 { 9 } else { 10 };
+  if m != 3 || n != 5 || o != 8 || p != 9 {
+    return 7;
+  }
+  // the I32 sign law: a negative through a slice load
+  let mut xs = make([]i32, 3, 0);
+  xs[0] = -2;
+  xs[1] = 77;
+  xs[2] = -2147483648;
+  if xs[0] != -2 {
+    return 8;
+  }
+  if xs[2] != -2147483648 {
+    return 9;
+  }
+  let via_load = xs[0] as i64 + xs[2] as i64;
+  if via_load != -2147483650 {
+    return 10;
+  }
+  // float negation on variables (the ±0.0 and sign laws)
+  let d = 1.5;
+  if -d != -1.5 {
+    return 11;
+  }
+  let z = 0.0;
+  if -z == 0.0 {
+    // -0.0 == 0.0 is TRUE (IEEE) — print distinguishes the sign
+    printf("negz={}\n", -z);
+  } else {
+    return 12;
+  }
+  let f: f32 = 2.5;
+  if -f != -2.5 {
+    return 13;
+  }
+  printf("neg={} not={} sum={} negd={}\n", -xi, ~xi, via_load, -d);
+  return 42;
+}

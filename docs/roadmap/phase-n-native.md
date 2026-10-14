@@ -1221,3 +1221,59 @@ and `intrinsics.native` (D6).
       (macho_pool vs macho_pool2) from N1.1e stands; the
       registered x26 pool-guard law retires (the window
       subsumed it).]
+      [CUT N1.1f-6 LANDED 2026-10-14 session 50: THE FNV HASH
+      FAMILY + FIVE LATENT MISCOMPILES. The six k.fnv_* seats
+      (bool/i32/i64/f32/f64 scalars + str content bytes — the
+      wasm kernel_eq twin) land on all three native seats;
+      hashed collections run (native55: Map over EVERY key kind
+      incl. the ±0.0 fold, a rehash past the 8-slot table, rc 42
+      byte-identical on all four roads; native57: the minimal
+      one-Map pin for the battery's interpreter fuel budget).
+      The driver's wants_fnv rides the family law (one Map user
+      links all six); the mac allowlist grew the names; the str
+      twin's mac arm carries the dual-test ptr normalizer
+      (add x1,x1,x27 = 0x8B1B0021). THE FIVE CATCHES the first
+      execs exposed, all fixed with their own laws: (1) the
+      draft's amd64 xor bytes 4C 31 FB decoded `xor rbx, r15`
+      (clobbering callee-saved rbx) — the REX.WB law: r11 rides
+      the R/M field, 49 31 FB; the draft also never moved acc
+      to the RAX return seat. (2) Neg/Not were MISSING from
+      both native isels entirely (`-x`/`~x` on a variable
+      refused; the folder folds only immediates) — landed on
+      both: amd64 mov+F7 /3 and /2 (the new mn_not author),
+      arm64 SUB Xd,XZR + MVN (ORN with XZR, AA2003E0); float
+      lanes ride x*-1.0 — the EXACT Bin(FMul) literal bridge,
+      bit-exact for ±0.0 and NaN signs. (3) THE I32 SIGN LAW:
+      Load(I32) zero-extended (LDR W / mov r32) while the
+      recorded reg_tys carry the sign — a slice-loaded negative
+      i32 compared unequal to its const twin under the 64-bit
+      compares (the i32-key Map miss); I32 loads now ride
+      LDRSW (0xB9800000) / movsxd (48 63), U32/Bool keep the
+      zero-extending forms. (4) THE CHAINED-NEG LAW: the
+      interval scan's use whitelist missed Neg/Not operands —
+      the allocator retired the source's register between two
+      negs (Neg(Neg(x)) read the first neg's result back);
+      operand-first seating (Bin's own order) + the interval
+      uses landed together on both isels. (5) THE HIGH-BYTE
+      SETcc LAW: a no-REX setcc into regs 4..7 names AH/CH/DH/
+      BH — docker's amd64 translation layer (Rosetta on arm64
+      hosts) MIS-EXECUTES the high-byte SETcc form (sete %dh
+      read stale flags; the al-patch binary proved it) — regs
+      4..7 now ride a 0x40 REX (sil/dil), the merge32 comment's
+      own disease class; regs 0..3 keep the historical bytes.
+      ALSO: the isel fallbacks refused NAMELESSLY ("op not in
+      the integer slice") — the new ir_op_kind_name (ir/model)
+      names the op in both isels' errors (the bisect that paid
+      for it). PROOFS: native55/56/57 exec rc 42 on mac +
+      amd64-linux + arm64-linux with byte-identical stdout vs
+      the wasm lane; battery_native 101/101 (the NEW fnv row:
+      the PRIME movabs/ladder + the xor + the LDRB cells; the
+      NEW Neg/Not + I32 row: the authors pinned against the
+      system assembler + the movsxd/LDRSW cells); battery_macho
+      20/20 (the fnv row: twice-build determinism + the PRIME
+      ladder + the normalizer add); rho test tests 331/331;
+      both canaries byte-identical; native_smoke legs 3+4 grew
+      the three exec rows. NEXT: N1.1g — the hash WALKER engine
+      (struct/enum keys — HashStep has no native consumer yet)
+      and the eq engine's native seat audit; the demo-only
+      npadb/nsprint_* twins and the two-pool debt stand.]

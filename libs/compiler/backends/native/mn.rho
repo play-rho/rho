@@ -705,6 +705,14 @@ pub fn mn_neg(mut a: Asm, r: i32) {
   let m = 192 | 3 << 3 | r & 7;
   a.emit8(m as u8);
 }
+// not r64 (REX.W F7 /2 — the ~x twin of neg's /3)
+pub fn mn_not(mut a: Asm, r: i32) {
+  let rex = 72 | r >> 3;
+  a.emit8(rex as u8);
+  a.emit8(247);
+  let m = 192 | 2 << 3 | r & 7;
+  a.emit8(m as u8);
+}
 // div r64 (REX.W F7 /6 — unsigned; rax=q rdx=r, rdx must be 0)
 pub fn mn_div_r64(mut a: Asm, r: i32) {
   let rex = 72 | r >> 3;

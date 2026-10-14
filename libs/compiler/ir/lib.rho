@@ -12,6 +12,7 @@ pub use model.IrTy;
 pub use model.BinKind;
 pub use model.CmpKind;
 pub use model.IrOp;
+pub use model.ir_op_kind_name;
 pub use model.Term;
 pub use model.IrParam;
 pub use model.IrBlock;

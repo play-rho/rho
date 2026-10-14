@@ -38,6 +38,9 @@ use backends.native.mn_imul_r64;
 use backends.native.mn_ldr_w_lsl2;
 use backends.native.mn_str_w_lsl2;
 use backends.native.mn_madd;
+use backends.native.mn_neg;
+use backends.native.mn_not;
+use backends.native.mn_sub_x;
 use backends.native.mn_shr_r64_imm;
 use backends.native.mn_shl_r64_cl;
 use backends.native.mn_or_r64_r64;
@@ -6307,6 +6310,208 @@ test "native seam R3: the io syscall family's bytes pin exactly (read/write/clos
     },
     Result.Err(e) => {
       panic("io_close arm64: " + e);
+    },
+  }
+}
+
+test "native seam N1.1f-6: the FNV hash family pins its bytes (both ISAs, the kernel_eq twin)" {
+  match rt_fn_bytes_amd64("k.fnv_i64") {
+    Result.Ok(b) => {
+      // 49 89 F0 (mov r8,rsi); the PRIME movabs 49 BA B3 01
+      // 00 00 00 01 00 00; xor r11,rdi = 49 31 FB (REX.WB — r11
+      // rides the R/M field; the first draft's 4C read `xor rbx,
+      // r15` and clobbered callee-saved rbx), imul r11,r10 =
+      // 4F 0F AF DA; the SysV return seat mov rax,rdi = 48 89 F8
+      // (the acc lives in rdi — the draft returned nothing)
+      assert(len(b) == 66);
+      assert(b[0] == 73 && b[1] == 137 && b[2] == 240);
+      assert(b[10] == 73 && b[11] == 186 && b[12] == 179 && b[13] == 1 && b[16] == 0 && b[17] == 1);
+      assert(b[40] == 73 && b[41] == 49 && b[42] == 251);
+      assert(b[43] == 77 && b[44] == 15 && b[45] == 175 && b[46] == 218);
+      assert(b[62] == 72 && b[63] == 137 && b[64] == 248 && b[65] == 195);
+    },
+    Result.Err(e) => {
+      panic("fnv_i64 amd64: " + e);
+    },
+  }
+  match rt_fn_bytes_amd64("k.fnv_str") {
+    Result.Ok(b) => {
+      // the content loop: movzx rax,[rsi+rcx] = 48 0F B6 04 0E,
+      // xor rax,rdi = 48 31 F8 (plain REX.W), the raw inc rcx =
+      // 48 FF C1 (io_open's own idiom), no trailing dead ret
+      assert(len(b) == 53);
+      assert(b[30] == 72 && b[31] == 15 && b[32] == 182 && b[33] == 4 && b[34] == 14);
+      assert(b[35] == 72 && b[36] == 49 && b[37] == 248);
+      assert(b[45] == 72 && b[46] == 255 && b[47] == 193);
+    },
+    Result.Err(e) => {
+      panic("fnv_str amd64: " + e);
+    },
+  }
+  match rt_fn_bytes_arm64("k.fnv_i64") {
+    Result.Ok(b) => {
+      // mov x2,x1 = E2 03 01 AA; the PRIME ladder movz x4,#0x1B3
+      // + movk x4,#1,lsl#32 = 64 36 80 D2 24 00 C2 F2; the
+      // fold's eor x6,x0,x5 = 06 00 05 CA and MADD x0,x6,x4,xzr
+      // = C0 7C 04 9B; ret
+      assert(len(b) == 56);
+      assert(b[0] == 226 && b[1] == 3 && b[2] == 1 && b[3] == 170);
+      assert(b[8] == 100 && b[9] == 54 && b[10] == 128 && b[11] == 210);
+      assert(b[12] == 36 && b[13] == 0 && b[14] == 192 && b[15] == 242);
+      assert(b[32] == 6 && b[33] == 0 && b[34] == 5 && b[35] == 202);
+      assert(b[36] == 192 && b[37] == 124 && b[38] == 4 && b[39] == 155);
+      assert(b[52] == 192 && b[53] == 3 && b[54] == 95 && b[55] == 214);
+    },
+    Result.Err(e) => {
+      panic("fnv_i64 arm64: " + e);
+    },
+  }
+  match rt_fn_bytes_arm64("k.fnv_str") {
+    Result.Ok(b) => {
+      // cmp x3,x2 + b.hs (the walk's exit), the byte load LDRB
+      // W5,[X1,X3] = 0x38636825 (25 68 63 38 LE)
+      assert(len(b) == 44);
+      assert(b[12] == 127 && b[13] == 0 && b[14] == 2 && b[15] == 235);
+      assert(b[16] == 194 && b[17] == 0 && b[18] == 0 && b[19] == 84);
+      assert(b[20] == 37 && b[21] == 104 && b[22] == 99 && b[23] == 56);
+      assert(b[40] == 192 && b[41] == 3 && b[42] == 95 && b[43] == 214);
+    },
+    Result.Err(e) => {
+      panic("fnv_str arm64: " + e);
+    },
+  }
+}
+
+test "native seam N1.1f-6: Neg/Not land on both isels; the I32 loads sign-extend (the reg_tys sign law)" {
+  // the authors, pinned against the system assembler (clang's
+  // own bytes): negq rax = 48 F7 D8, notq rax = 48 F7 D0,
+  // negq r10 = 49 F7 DA, notq r10 = 49 F7 D2, NEG X0,X1 =
+  // CB0103E0, MVN X0,X0 = AA2003E0 (ORN with XZR)
+  let mut m = Asm.new();
+  mn_neg(mut m, 0);
+  mn_not(mut m, 0);
+  mn_neg(mut m, 10);
+  mn_not(mut m, 10);
+  mn_sub_x(mut m, 0, 31, 1);
+  match m.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 16);
+      assert(b[0] == 72 && b[1] == 247 && b[2] == 216);
+      assert(b[3] == 72 && b[4] == 247 && b[5] == 208);
+      assert(b[6] == 73 && b[7] == 247 && b[8] == 218);
+      assert(b[9] == 73 && b[10] == 247 && b[11] == 210);
+      assert(b[12] == 224 && b[13] == 3 && b[14] == 1 && b[15] == 203);
+    },
+    Result.Err(e) => {
+      panic("neg/not authors: " + e);
+    },
+  }
+  // a Neg+Not chain over an i64 param: amd64 pins the fold cells
+  // (neg rdx = 48 F7 DA, not rax = 48 F7 D0 inside the isel's
+  // own seating); arm64 pins NEG X1,X1 = CB0103E1 and MVN X0,X0
+  // = AA2003E0
+  let mut t1 = Vec[IrTy] { buf: [], n: 0 };
+  t1.push(IrTy.I64);
+  t1.push(IrTy.I64);
+  t1.push(IrTy.I64);
+  let mut l1 = Vec[u32] { buf: [], n: 0 };
+  l1.push(1);
+  l1.push(1);
+  l1.push(1);
+  let mut n1 = Vec[Inst] { buf: [], n: 0 };
+  n1.push(Inst { dst: 1, op: IrOp.Neg(Val.Reg(0)) });
+  n1.push(Inst { dst: 2, op: IrOp.Not(Val.Reg(1)) });
+  let mut k1 = Vec[IrBlock] { buf: [], n: 0 };
+  k1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }], n: 1 }, insts: n1, term: Term.Ret(Val.Reg(2)) });
+  let f1 = IrFunc { name: "nn", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }], n: 1 }, ret: IrTy.I64, ret_void: false, blocks: k1, next_reg: 3, reg_tys: t1, reg_lanes: l1, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(f1) {
+    Result.Ok(b) => {
+      assert(len(b) == 24);
+      let mut hit = false;
+      let mut i: usize = 0;
+      while i + 3 <= len(b) {
+        if b[i] == 72 && b[i + 1] == 247 && b[i + 2] == 218 {
+          hit = true;
+        }
+        i = i + 1;
+      }
+      if !hit {
+        panic("amd64: the neg cell 48 F7 DA not found");
+      }
+    },
+    Result.Err(e) => {
+      panic("neg/not amd64: " + e);
+    },
+  }
+  let mut t2 = Vec[IrTy] { buf: [], n: 0 };
+  t2.push(IrTy.I64);
+  t2.push(IrTy.I64);
+  t2.push(IrTy.I64);
+  let mut l2 = Vec[u32] { buf: [], n: 0 };
+  l2.push(1);
+  l2.push(1);
+  l2.push(1);
+  let mut n2 = Vec[Inst] { buf: [], n: 0 };
+  n2.push(Inst { dst: 1, op: IrOp.Neg(Val.Reg(0)) });
+  n2.push(Inst { dst: 2, op: IrOp.Not(Val.Reg(1)) });
+  let mut k2 = Vec[IrBlock] { buf: [], n: 0 };
+  k2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }], n: 1 }, insts: n2, term: Term.Ret(Val.Reg(2)) });
+  let f2 = IrFunc { name: "nn", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }], n: 1 }, ret: IrTy.I64, ret_void: false, blocks: k2, next_reg: 3, reg_tys: t2, reg_lanes: l2, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f2) {
+    Result.Ok(b) => {
+      assert(len(b) == 20);
+      assert(b[4] == 225 && b[5] == 3 && b[6] == 1 && b[7] == 203);
+      assert(b[12] == 224 && b[13] == 3 && b[14] == 32 && b[15] == 170);
+    },
+    Result.Err(e) => {
+      panic("neg/not arm64: " + e);
+    },
+  }
+  // THE I32 SIGN LAW: an I32 load sign-extends on both isels —
+  // movsxd (48 63) amd64, LDRSW (0xB9800000-form) arm64. A
+  // zero-extending 32-bit load broke the 64-bit compares for
+  // negative i32s (the i32-key Map miss — native56's law)
+  let mut t3 = Vec[IrTy] { buf: [], n: 0 };
+  t3.push(IrTy.Ref);
+  t3.push(IrTy.I32);
+  let mut l3 = Vec[u32] { buf: [], n: 0 };
+  l3.push(1);
+  l3.push(1);
+  let mut n3 = Vec[Inst] { buf: [], n: 0 };
+  n3.push(Inst { dst: 1, op: IrOp.Load(IrTy.I32, Val.Reg(0), 8) });
+  let mut k3 = Vec[IrBlock] { buf: [], n: 0 };
+  k3.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Ref }], n: 1 }, insts: n3, term: Term.Ret(Val.Reg(1)) });
+  let f3 = IrFunc { name: "ld", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Ref }], n: 1 }, ret: IrTy.I32, ret_void: false, blocks: k3, next_reg: 2, reg_tys: t3, reg_lanes: l3, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(f3) {
+    Result.Ok(b) => {
+      // movsxd rdx, dword [rax+8] = 48 63 50 08 (the seat's
+      // mov rax,rdi lands at [4..6])
+      assert(len(b) == 16);
+      assert(b[7] == 72 && b[8] == 99 && b[9] == 80 && b[10] == 8);
+    },
+    Result.Err(e) => {
+      panic("i32 load amd64: " + e);
+    },
+  }
+  let mut t4 = Vec[IrTy] { buf: [], n: 0 };
+  t4.push(IrTy.Ref);
+  t4.push(IrTy.I32);
+  let mut l4 = Vec[u32] { buf: [], n: 0 };
+  l4.push(1);
+  l4.push(1);
+  let mut n4 = Vec[Inst] { buf: [], n: 0 };
+  n4.push(Inst { dst: 1, op: IrOp.Load(IrTy.I32, Val.Reg(0), 8) });
+  let mut k4 = Vec[IrBlock] { buf: [], n: 0 };
+  k4.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Ref }], n: 1 }, insts: n4, term: Term.Ret(Val.Reg(1)) });
+  let f4 = IrFunc { name: "ld", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Ref }], n: 1 }, ret: IrTy.I32, ret_void: false, blocks: k4, next_reg: 2, reg_tys: t4, reg_lanes: l4, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f4) {
+    Result.Ok(b) => {
+      // LDRSW X1, [X0, #8] = 01 08 80 B9
+      assert(len(b) == 12);
+      assert(b[0] == 1 && b[1] == 8 && b[2] == 128 && b[3] == 185);
+    },
+    Result.Err(e) => {
+      panic("i32 load arm64: " + e);
     },
   }
 }

@@ -356,6 +356,106 @@ pub enum IrOp {
   // id was final at lower time); the operand is the block BASE
   WalkStampId(Val, u32),
 }
+// the op SHAPE for refusal diagnostics (N1.1f cut 6: the isel
+// fallbacks refused namelessly — "op not in the integer slice"
+// named no op, and the bisect paid for the missing word)
+pub fn ir_op_kind_name(op: IrOp) -> string {
+  match op {
+    IrOp.Const(_) => {
+      return "Const";
+    },
+    IrOp.Bin(k, _, _) => {
+      return "Bin(" + bin_name(k) + ")";
+    },
+    IrOp.Cmp(_, _, _) => {
+      return "Cmp";
+    },
+    IrOp.Cast(t, _) => {
+      return "Cast(" + ty_name(t) + ")";
+    },
+    IrOp.Neg(_) => {
+      return "Neg";
+    },
+    IrOp.Not(_) => {
+      return "Not";
+    },
+    IrOp.Simd(sub, _, _) => {
+      return "Simd(" + format("{}", sub as i64) + ")";
+    },
+    IrOp.SimdV128Load(_) => {
+      return "SimdV128Load";
+    },
+    IrOp.SimdV128Store(_, _) => {
+      return "SimdV128Store";
+    },
+    IrOp.Call(name, _) => {
+      return "Call(" + name + ")";
+    },
+    IrOp.GGet(n) => {
+      return "GGet(" + n + ")";
+    },
+    IrOp.GSet(n, _) => {
+      return "GSet(" + n + ")";
+    },
+    IrOp.Load(t, _, _) => {
+      return "Load(" + ty_name(t) + ")";
+    },
+    IrOp.Store(t, _, _, _) => {
+      return "Store(" + ty_name(t) + ")";
+    },
+    IrOp.Retain(_) => {
+      return "Retain";
+    },
+    IrOp.Release(_) => {
+      return "Release";
+    },
+    IrOp.TagOf(_) => {
+      return "TagOf";
+    },
+    IrOp.SlotGet(_, _, _) => {
+      return "SlotGet";
+    },
+    IrOp.SlotSet(_, _, _, _) => {
+      return "SlotSet";
+    },
+    IrOp.EnumCtor(_, _) => {
+      return "EnumCtor";
+    },
+    IrOp.BufLit(_) => {
+      return "BufLit";
+    },
+    IrOp.FnRef(n) => {
+      return "FnRef(" + n + ")";
+    },
+    IrOp.CallFn(_, _, _) => {
+      return "CallFn";
+    },
+    IrOp.CloRef(n, _) => {
+      return "CloRef(" + n + ")";
+    },
+    IrOp.EqStep(_) => {
+      return "EqStep";
+    },
+    IrOp.HashStep(_) => {
+      return "HashStep";
+    },
+    IrOp.MemSize => {
+      return "MemSize";
+    },
+    IrOp.MemGrow(_) => {
+      return "MemGrow";
+    },
+    IrOp.Drop(_) => {
+      return "Drop";
+    },
+    IrOp.WalkStamp(_, _) => {
+      return "WalkStamp";
+    },
+    IrOp.WalkStampId(_, _) => {
+      return "WalkStampId";
+    },
+  }
+}
 pub struct Inst {
   dst: u32,
   op: IrOp,

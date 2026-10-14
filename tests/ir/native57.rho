@@ -1,0 +1,23 @@
+// native57.rho — the N1.1f cut-6 minimal fnv pin: one Map over
+// i64 keys + a direct .hash() fold — the whole k.fnv family
+// links (the family law) in the smallest image (the battery's
+// white-box row builds THIS file twice under the interpreter's
+// default fuel; native55 is the full E2E over every key kind).
+use std.collections.Map;
+fn main() -> i32 {
+  let mut m = Map[i32, i64] { keys: [], vals: [], state: [], count: 0 };
+  m.put(-2, 11);
+  m.put(7, 22);
+  match m.get(-2) {
+    Option.Some(v) => {
+      printf("v={} h={}\n", v, (-2).hash());
+    },
+    Option.None => {
+      return 3;
+    },
+  }
+  if m.len() != 2 {
+    return 4;
+  }
+  return 42;
+}

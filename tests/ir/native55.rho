@@ -1,0 +1,117 @@
+// native55.rho — the N1.1f cut-6 positive pin: the FNV hash
+// family (k.fnv_bool/i32/i64/f32/f64/str — the wasm kernel_eq
+// twin) runs on every native seat. Map over each scalar key kind
+// + string keys (k.fnv_str with k.strequal); enough puts to grow
+// the table (rehash calls .hash() again); the ±0.0 law (both
+// float kinds fold -0.0 to the +0.0 pattern, so 0.0 and -0.0
+// are ONE key).
+use std.collections.Map;
+fn main() -> i32 {
+  // string keys: fnv_str + strequal, with a grow past the
+  // initial 8-slot table (rehash re-folds every key)
+  let mut ms = Map[i32, string] { keys: [], vals: [], state: [], count: 0 };
+  ms.put("alpha", 1);
+  ms.put("beta", 2);
+  ms.put("gamma", 3);
+  ms.put("delta", 4);
+  ms.put("eps", 5);
+  ms.put("zeta", 6);
+  ms.put("eta", 7);
+  match ms.get("eps") {
+    Option.Some(v) => {
+      if v != 5 {
+        return 2;
+      }
+    },
+    Option.None => {
+      return 3;
+    },
+  }
+  if ms.has("nope") {
+    return 4;
+  }
+  if ms.len() != 7 {
+    return 5;
+  }
+  // i64 keys (fnv_i64), including negatives (LE byte order law)
+  let mut ml = Map[i32, i64] { keys: [], vals: [], state: [], count: 0 };
+  ml.put(-1, 10);
+  ml.put(255, 20);
+  ml.put(4294967296, 30);
+  match ml.get(255) {
+    Option.Some(v) => {
+      if v != 20 {
+        return 6;
+      }
+    },
+    Option.None => {
+      return 7;
+    },
+  }
+  // i32 keys (fnv_i32)
+  let mut mi = Map[i32, i32] { keys: [], vals: [], state: [], count: 0 };
+  mi.put(-2, 11);
+  mi.put(77, 22);
+  match mi.get(-2) {
+    Option.Some(v) => {
+      if v != 11 {
+        return 8;
+      }
+    },
+    Option.None => {
+      return 9;
+    },
+  }
+  // bool keys (fnv_bool — the one-byte fold)
+  let mut mb = Map[i32, bool] { keys: [], vals: [], state: [], count: 0 };
+  mb.put(true, 31);
+  mb.put(false, 32);
+  match mb.get(true) {
+    Option.Some(v) => {
+      if v != 31 {
+        return 10;
+      }
+    },
+    Option.None => {
+      return 11;
+    },
+  }
+  // f64 keys (fnv_f64): ±0.0 fold to ONE key, a regular value
+  // coexists
+  let mut md = Map[i32, f64] { keys: [], vals: [], state: [], count: 0 };
+  md.put(0.0, 41);
+  md.put(-0.0, 42);
+  md.put(1.5, 43);
+  match md.get(-0.0) {
+    Option.Some(v) => {
+      if v != 42 {
+        return 12;
+      }
+    },
+    Option.None => {
+      return 13;
+    },
+  }
+  if md.len() != 2 {
+    return 14;
+  }
+  // f32 keys (fnv_f32 — the 4-byte pattern + the same fold)
+  let mut mf = Map[i32, f32] { keys: [], vals: [], state: [], count: 0 };
+  mf.put(0.0, 51);
+  mf.put(-0.0, 52);
+  match mf.get(0.0) {
+    Option.Some(v) => {
+      if v != 52 {
+        return 15;
+      }
+    },
+    Option.None => {
+      return 16;
+    },
+  }
+  if mf.len() != 1 {
+    return 17;
+  }
+  printf("maps {} {} {} {} {} {}\n", ms.len(), ml.len(), mi.len(), mb.len(), md.len(), mf.len());
+  return 42;
+}

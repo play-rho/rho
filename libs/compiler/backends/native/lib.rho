@@ -117,6 +117,7 @@ use mn.mn_mov_r32_r32;
 use mn.mn_movsxd_mr;
 use mn.mn_mov_r64_mr_idx8;
 use mn.mn_neg;
+use mn.mn_not;
 use mn.mn_div_r64;
 use mn.mn_add_r8_imm8;
 use mn.mn_movb_mr_r8;
@@ -245,6 +246,7 @@ pub use mn.mn_mov_r32_r32;
 pub use mn.mn_movsxd_mr;
 pub use mn.mn_mov_r64_mr_idx8;
 pub use mn.mn_neg;
+pub use mn.mn_not;
 pub use mn.mn_div_r64;
 pub use mn.mn_add_r8_imm8;
 pub use mn.mn_movb_mr_r8;
@@ -320,6 +322,7 @@ use ir.IrParam;
 use ir.IrBlock;
 use ir.Inst;
 use ir.IrOp;
+use ir.ir_op_kind_name;
 use ir.Term;
 use ir.Val;
 use ir.BinKind;
@@ -1086,10 +1089,22 @@ fn emit_xor32(mut a: Asm, r: i32) {
   let m = 192 | (r & 7) << 3 | r & 7;
   a.emit8(m as u8);
 }
-// setcc r8 — REX.B carries the high files (r10b/r11b)
+// setcc r8 — REX.B carries the high files (r10b/r11b). THE
+// HIGH-BYTE LAW (N1.1f cut 6): a no-REX setcc into regs 4..7
+// names AH/CH/DH/BH — architecturally legal over a pre-zeroed
+// register, but docker's amd64 translation layer (Rosetta on
+// arm64 hosts) mis-executes the high-byte SETcc form (sete %dh
+// read stale flags; the al patch passed) — the same disease the
+// merge32 comment records for byte AND/OR. Regs 4..7 ride a
+// 0x40 REX (spl/bpl/sil/dil, the translator-safe low bytes);
+// 0..3 keep the exact historical bytes (al/cl/dl/bl, the pins)
 fn emit_setcc(mut a: Asm, cc: i32, r: i32) {
   if r > 7 {
     a.emit8(65);
+  } else {
+    if r >= 4 {
+      a.emit8(64);
+    }
   }
   a.emit8(15);
   let b = 144 + cc;
@@ -1677,55 +1692,56 @@ fn emit_amd64_store_n(mut a: Asm, vr: i32, br: i32, off: i32, half: bool) {
   a.emit8(modrm as u8);
   a.emit32le(off as u32);
 }
+// sx = the I32 SIGN LAW (N1.1f cut 6): a sign-extending dword
+// load (movsxd 63 /r, always REX.W — the recorded reg_tys carry
+// the sign, and a zero-extending 32-bit load breaks the 64-bit
+// compares for negative i32s); else w64 picks 8B's width
 fn emit_amd64_load(mut a: Asm, dr: i32, br: i32, off: i32, w64: bool) {
+  return emit_amd64_load2(mut a, dr, br, off, w64, false);
+}
+fn emit_amd64_load2(mut a: Asm, dr: i32, br: i32, off: i32, w64: bool, sx: bool) {
+  let opcode = if sx {
+    99
+  } else {
+    139
+  };
+  let rex0 = if w64 || sx {
+    72
+  } else {
+    64
+  };
   if off < 128 {
     if br == 4 || br == 12 {
-      let rex = if w64 {
-        72
-      } else {
-        64
-      } | dr >> 3 << 2 | br >> 3;
+      let rex = rex0 | dr >> 3 << 2 | br >> 3;
       a.emit8(rex as u8);
-      a.emit8(139);
+      a.emit8(opcode as u8);
       let m = 68 as i64 | ((dr & 7) << 3) as i64;
       a.emit8(m as u8);
       a.emit8(36);
       a.emit8(off as u8);
       return;
     }
-    let rex = if w64 {
-      72
-    } else {
-      64
-    } | dr >> 3 << 2 | br >> 3;
+    let rex = rex0 | dr >> 3 << 2 | br >> 3;
     a.emit8(rex as u8);
-    a.emit8(139);
+    a.emit8(opcode as u8);
     let modrm = 64 | (dr & 7) << 3 | br & 7;
     a.emit8(modrm as u8);
     a.emit8(off as u8);
     return;
   }
   if br == 4 || br == 12 {
-    let rex = if w64 {
-      72
-    } else {
-      64
-    } | dr >> 3 << 2 | br >> 3;
+    let rex = rex0 | dr >> 3 << 2 | br >> 3;
     a.emit8(rex as u8);
-    a.emit8(139);
+    a.emit8(opcode as u8);
     let m = 132 as i64 | ((dr & 7) << 3) as i64;
     a.emit8(m as u8);
     a.emit8(36);
     a.emit32le(off as u32);
     return;
   }
-  let rex = if w64 {
-    72
-  } else {
-    64
-  } | dr >> 3 << 2 | br >> 3;
+  let rex = rex0 | dr >> 3 << 2 | br >> 3;
   a.emit8(rex as u8);
-  a.emit8(139);
+  a.emit8(opcode as u8);
   let modrm = 128 | (dr & 7) << 3 | br & 7;
   a.emit8(modrm as u8);
   a.emit32le(off as u32);
@@ -2833,8 +2849,32 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               return Result.Err("isel_amd64: the cast to '" + ir_ty_name(to) + "' is outside the integer slice (float/vector casts and the sub-32 truncations ride later cuts)");
             }
           },
+          IrOp.Neg(nv) => {
+            // the register negation (the folder folds only
+            // block-local immediates — `-x` on a variable or a
+            // straggler I64 rides here): the int lanes NEG, the
+            // float lanes multiply by -1.0 (the wasm law,
+            // bit-exact for ±0.0 and NaN signs); an I64 operand
+            // seats through the generic scratch materialization
+            match nv {
+              Val.Reg(_) => {},
+              Val.F64v(_) => {},
+              Val.I64(_) => {},
+              _ => {
+                return Result.Err("isel_amd64: neg needs a register or immediate value");
+              },
+            }
+          },
+          IrOp.Not(nv) => {
+            match nv {
+              Val.Reg(_) => {},
+              _ => {
+                return Result.Err("isel_amd64: not needs a register value");
+              },
+            }
+          },
           _ => {
-            return Result.Err("isel_amd64: op not in the integer slice");
+            return Result.Err("isel_amd64: op '" + ir_op_kind_name(b.insts.get(ii).get().op) + "' not in the integer slice");
           },
         }
         ii = ii + 1;
@@ -3014,6 +3054,29 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               _ => {},
             }
             match y {
+              Val.Reg(r) => {
+                if ivs.get(r as usize).get().end < pos {
+                  ivs.get(r as usize).get().end = pos;
+                }
+              },
+              _ => {},
+            }
+          },
+          IrOp.Neg(nv) => {
+            // N1.1f cut 6: the unary operand is a USE — an
+            // uncounted use let the allocator retire the source's
+            // register between two negs (the chained-neg catch)
+            match nv {
+              Val.Reg(r) => {
+                if ivs.get(r as usize).get().end < pos {
+                  ivs.get(r as usize).get().end = pos;
+                }
+              },
+              _ => {},
+            }
+          },
+          IrOp.Not(nv) => {
+            match nv {
               Val.Reg(r) => {
                 if ivs.get(r as usize).get().end < pos {
                   ivs.get(r as usize).get().end = pos;
@@ -3928,6 +3991,136 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             _ => {},
           }
         },
+        IrOp.Neg(nv) => {
+          // ints: mov dst, x; neg dst (the 0-x law, F7 /3).
+          // floats: x * -1.0 through xmm15 — the EXACT Bin(FMul)
+          // literal bridge (bit-exact for ±0.0 and NaN signs)
+          let flt = lane_is_flty(lane_at(f, ins.dst as i32));
+          let fln = lane_at(f, ins.dst as i32);
+          if flt {
+            // the operand seats FIRST (the chained-neg law — the
+            // int path's own comment below)
+            match sel_opnd(mut sel, mut a, nv) {
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+              Result.Ok(sr) => {
+                let h = sel_home(mut sel, ins.dst);
+                match amd64_xmmcode(h.reg) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(dr) => {
+                    match amd64_xmmcode(sr) {
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
+                      Result.Ok(xr) => {
+                        emit_flt_rrmove(mut a, fln, dr, xr);
+                        // the -1.0 bridge: xmm15 — UNLESS the dst
+                        // itself scratch-homes there (then the
+                        // literal would clobber the just-seated
+                        // operand); xmm14 is dead after the seat
+                        // (the float reload scratch — the operand
+                        // has already moved to dr)
+                        let br = if dr == 15 {
+                          14
+                        } else {
+                          15
+                        };
+                        if fln == 2 {
+                          emit_movabs(mut a, 10, f32_bits(-1.0 as f32) as i64);
+                          mn_movd_xmm_gpr(mut a, br, 10);
+                        } else {
+                          emit_movabs(mut a, 10, f64_bits(-1.0) as i64);
+                          emit_movq_xmm_gpr(mut a, br, 10);
+                        }
+                        match f64_bin_op(BinKind.FMul) {
+                          Result.Err(e) => {
+                            return Result.Err(e);
+                          },
+                          Result.Ok(op) => {
+                            if fln == 2 {
+                              mn_f32_rr(mut a, op, dr, br);
+                            } else {
+                              emit_f64_rr(mut a, op, dr, br);
+                            }
+                            if h.scratch {
+                              sel_store_back(mut sel, mut a, ins.dst, h.reg);
+                            }
+                          },
+                        }
+                      },
+                    }
+                  },
+                }
+              },
+            }
+          } else {
+            // the operand seats FIRST (Bin's law): homing the dst
+            // before the read lets the allocator hand the operand's
+            // still-live register to the temp (the chained-neg
+            // catch, the arm64 twin's own)
+            match sel_opnd(mut sel, mut a, nv) {
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+              Result.Ok(sr) => {
+                let h2 = sel_home(mut sel, ins.dst);
+                match amd64_regcode(h2.reg) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(dr) => {
+                    match amd64_regcode(sr) {
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
+                      Result.Ok(xr) => {
+                        emit_rr(mut a, 137, xr, dr);
+                        mn_neg(mut a, dr);
+                        if h2.scratch {
+                          sel_store_back(mut sel, mut a, ins.dst, h2.reg);
+                        }
+                      },
+                    }
+                  },
+                }
+              },
+            }
+          }
+        },
+        IrOp.Not(nv) => {
+          // mov dst, x; not dst (F7 /2 — the ~x law); the
+          // operand seats first (the chained-neg law above)
+          match sel_opnd(mut sel, mut a, nv) {
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
+            Result.Ok(sr) => {
+              let h2 = sel_home(mut sel, ins.dst);
+              match amd64_regcode(h2.reg) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(dr) => {
+                  match amd64_regcode(sr) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(xr) => {
+                      emit_rr(mut a, 137, xr, dr);
+                      mn_not(mut a, dr);
+                      if h2.scratch {
+                        sel_store_back(mut sel, mut a, ins.dst, h2.reg);
+                      }
+                    },
+                  }
+                },
+              }
+            },
+          }
+        },
         IrOp.Bin(k, x, y) => {
           // the load-at-use discipline: x seats in dst BEFORE y's
           // reload — both operands may share the one reload
@@ -4716,7 +4909,15 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                               if lty == IrTy.I16 {
                                 emit_amd64_loadx(mut a, dr, br, off as i32, true, 191);
                               } else {
-                                emit_amd64_load(mut a, dr, br, off as i32, lty != IrTy.I32);
+                                // the I32 SIGN LAW: movsxd (the
+                                // zero-extending 32-bit load broke
+                                // negative compares); U32 keeps
+                                // the plain 32-bit mov
+                                if lty == IrTy.I32 {
+                                  emit_amd64_load2(mut a, dr, br, off as i32, true, true);
+                                } else {
+                                  emit_amd64_load(mut a, dr, br, off as i32, lty != IrTy.U32 && lty != IrTy.Bool);
+                                }
                               }
                             }
                           }
@@ -7090,8 +7291,32 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
               return Result.Err("isel_arm64: the cast to '" + ir_ty_name(to) + "' is outside the integer slice (float/vector casts and the sub-32 truncations ride later cuts)");
             }
           },
+          IrOp.Neg(nv) => {
+            // the register negation (the folder folds only
+            // block-local immediates — a cross-block neg or a
+            // straggler I64 rides here): ints NEG via SUB XZR,
+            // floats multiply by -1.0 (the wasm law, bit-exact
+            // for ±0.0/NaN); an I64 operand seats through the
+            // generic scratch materialization
+            match nv {
+              Val.Reg(_) => {},
+              Val.F64v(_) => {},
+              Val.I64(_) => {},
+              _ => {
+                return Result.Err("isel_arm64: neg needs a register or immediate value");
+              },
+            }
+          },
+          IrOp.Not(nv) => {
+            match nv {
+              Val.Reg(_) => {},
+              _ => {
+                return Result.Err("isel_arm64: not needs a register value");
+              },
+            }
+          },
           _ => {
-            return Result.Err("isel_arm64: op not in the integer slice");
+            return Result.Err("isel_arm64: op '" + ir_op_kind_name(b.insts.get(ii).get().op) + "' not in the integer slice");
           },
         }
         ii = ii + 1;
@@ -7267,6 +7492,29 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
               _ => {},
             }
             match y {
+              Val.Reg(r) => {
+                if ivs.get(r as usize).get().end < pos {
+                  ivs.get(r as usize).get().end = pos;
+                }
+              },
+              _ => {},
+            }
+          },
+          IrOp.Neg(nv) => {
+            // N1.1f cut 6: the unary operand is a USE — an
+            // uncounted use let the allocator retire the source's
+            // register between two negs (the chained-neg catch)
+            match nv {
+              Val.Reg(r) => {
+                if ivs.get(r as usize).get().end < pos {
+                  ivs.get(r as usize).get().end = pos;
+                }
+              },
+              _ => {},
+            }
+          },
+          IrOp.Not(nv) => {
+            match nv {
               Val.Reg(r) => {
                 if ivs.get(r as usize).get().end < pos {
                   ivs.get(r as usize).get().end = pos;
@@ -8213,6 +8461,116 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
             _ => {},
           }
         },
+        IrOp.Neg(nv) => {
+          // ints: SUB Xd, XZR, Xs (NEG — the 0-x law). floats:
+          // x * -1.0 through v30 — the EXACT Bin(FMul) literal
+          // bridge (bit-exact for ±0.0 and NaN signs)
+          let nl = lane_at(f, ins.dst as i32);
+          if lane_is_flty(nl) {
+            // the operand seats FIRST (the chained-neg law — the
+            // int path's own comment below)
+            match sel_opnd64(mut sel, mut a, nv) {
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+              Result.Ok(sr_) => {
+                let h = sel_home2(mut sel, ins.dst, "x11", "v31");
+                match arm64_vcode(h.reg) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(dr) => {
+                    match arm64_vcode(sr_) {
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
+                      Result.Ok(xr) => {
+                        arm64_flt_move(mut a, nl, dr, xr);
+                        if nl == 2 {
+                          arm64_load_imm(mut a, 17, f32_bits(-1.0 as f32) as i64);
+                          mn_fmov_s_w(mut a, 30, 17);
+                          mn_fbin_s(mut a, F32_FMUL, dr, dr, 30);
+                        } else {
+                          arm64_load_imm(mut a, 17, f64_bits(-1.0) as i64);
+                          arm64_fmov_from_gpr(mut a, 30, 17);
+                          arm64_fbin(mut a, BinKind.FMul, dr, dr, 30);
+                        }
+                        if h.scratch {
+                          sel_store_back64(mut sel, mut a, ins.dst, h.reg);
+                        }
+                      },
+                    }
+                  },
+                }
+              },
+            }
+          } else {
+            // the operand seats FIRST (Bin's law): homing the dst
+            // before the read lets the allocator hand the operand's
+            // still-live register to the temp (the chained-neg
+            // catch: Neg(Neg(x)) read the first neg's result back)
+            match sel_opnd64(mut sel, mut a, nv) {
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+              Result.Ok(sr_) => {
+                let h = sel_home2(mut sel, ins.dst, "x11", "v31");
+                match arm64_regcode(h.reg) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(dr) => {
+                    match arm64_regcode(sr_) {
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
+                      Result.Ok(sr2) => {
+                        mn_mov_x(mut a, dr, sr2);
+                        mn_sub_x(mut a, dr, 31, dr);
+                        if h.scratch {
+                          sel_store_back64(mut sel, mut a, ins.dst, h.reg);
+                        }
+                      },
+                    }
+                  },
+                }
+              },
+            }
+          }
+        },
+        IrOp.Not(nv) => {
+          // MVN Xd, Xs (ORN Xd, XZR, Xs — the ~x law); the
+          // operand seats first (the chained-neg law above)
+          match sel_opnd64(mut sel, mut a, nv) {
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
+            Result.Ok(sr_) => {
+              let h = sel_home2(mut sel, ins.dst, "x11", "v31");
+              match arm64_regcode(h.reg) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(dr) => {
+                  match arm64_regcode(sr_) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(sr2) => {
+                      mn_mov_x(mut a, dr, sr2);
+                      // MVN Xd, Xd = ORN Xd, XZR, Xd (0xAA200000)
+                      let w = 2854223872 as i64 | dr as i64 << 16 | 31 << 5 | dr as i64;
+                      a.emit32le(w as u32);
+                      if h.scratch {
+                        sel_store_back64(mut sel, mut a, ins.dst, h.reg);
+                      }
+                    },
+                  }
+                },
+              }
+            },
+          }
+        },
         IrOp.Bin(k, x, y) => {
           // the load-at-use law (the 7a twin): x seats in dst
           // BEFORE y's reload — both operands may share the one
@@ -8677,10 +9035,21 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                         // LDRSH sign-extend into X; their imm12
                         // scales are 1 and 2 (no shift for bytes,
                         // <<1 for halves)
-                        if lty == IrTy.I32 || lty == IrTy.U32 || lty == IrTy.Bool {
-                          let w32 = 3107979264 as i64 | (off / 4) as i64 << 10 | br as i64 << 5 | dr as i64;
+                        // the I32 SIGN LAW (N1.1f cut 6): the
+                        // recorded reg_tys carry the sign — an
+                        // i-class lane must arrive sign-extended
+                        // or the 64-bit compares mismatch a
+                        // negative against its const-produced twin
+                        // (the i32-key Map miss); I32 rides LDRSW,
+                        // U32/Bool keep the zero-extending LDR W
+                        if lty == IrTy.I32 {
+                          let w32 = 3112173568 as i64 | (off / 4) as i64 << 10 | br as i64 << 5 | dr as i64;
                           a.emit32le(w32 as u32);
                         } else {
+                          if lty == IrTy.U32 || lty == IrTy.Bool {
+                            let w32 = 3107979264 as i64 | (off / 4) as i64 << 10 | br as i64 << 5 | dr as i64;
+                            a.emit32le(w32 as u32);
+                          } else {
                           if lty == IrTy.U8 {
                             let wb = 960495616 as i64 | off as i64 << 10 | br as i64 << 5 | dr as i64;
                             a.emit32le(wb as u32);
@@ -8702,6 +9071,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                                 }
                               }
                             }
+                          }
                           }
                         }
                         if h.scratch {
@@ -12659,6 +13029,125 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     mn_ret(mut a);
     return Result.Ok(0);
   }
+  if name == "k.fnv_bool" || name == "k.fnv_i32" || name == "k.fnv_i64" || name == "k.fnv_f32" || name == "k.fnv_f64" {
+    // N1.1f cut 6: the amd64 twin of the FNV family — rdi=acc,
+    // rsi=v (ints) / xmm0 (floats, the bit move first); r8 the
+    // running value, r9 the byte count, r10 the PRIME, r11 the
+    // byte lane. acc = (acc ^ byte) * PRIME per byte, LE; the
+    // ±0.0 shapes fold the zero pattern
+    let pfx2: string = if name == "k.fnv_bool" {
+      "rfb"
+    } else {
+      if name == "k.fnv_i32" {
+        "rfi"
+      } else {
+        if name == "k.fnv_i64" {
+          "rfl"
+        } else {
+          if name == "k.fnv_f32" {
+            "rff"
+          } else {
+            "rfd"
+          }
+        }
+      }
+    };
+    if name == "k.fnv_f32" {
+      // movd esi, xmm0 (66 0F 7E C6 — the xmm sits in the REG
+      // field, movd_gpr_xmm's law); the ±0.0 test: bits [30:0]
+      // clear after the #33 shift is exactly ±0.0 — fold +0.0
+      mn_movd_gpr_xmm(mut a, 6, 0);
+      mn_mov_r64_r64(mut a, 8, 6);
+      mn_shl_r64_imm(mut a, 10, 33);
+      mn_test_rr(mut a, 10, 10);
+      mn_jne(mut a, pfx2 + "_nz");
+      mn_mov_r64_imm32(mut a, 8, 0);
+      // jmp _go (E9 rel32 — no unconditional-jump author)
+      a.emit8(233);
+      a.rel32(pfx2 + "_go", 0);
+      a.label(pfx2 + "_nz");
+      mn_mov_r64_r64(mut a, 8, 6);
+      a.label(pfx2 + "_go");
+    } else {
+      if name == "k.fnv_f64" {
+        // movq rsi, xmm0 (66 REX.W 0F 7E C6 — xmm_gpr, the 7E
+        // twin; the first draft rode movq_gpr_xmm's 6E and read
+        // rax into an xmm — the two authors are direction twins)
+        mn_movq_xmm_gpr(mut a, 6, 0);
+        mn_mov_r64_r64(mut a, 10, 6);
+        mn_shl_r64_imm(mut a, 10, 1);
+        mn_mov_r64_r64(mut a, 8, 6);
+        mn_test_rr(mut a, 10, 10);
+        mn_jne(mut a, pfx2 + "_go");
+        mn_mov_r64_imm32(mut a, 8, 0);
+        a.label(pfx2 + "_go");
+      } else {
+        mn_mov_r64_r64(mut a, 8, 6);
+      }
+    }
+    let nb: i32 = if name == "k.fnv_bool" {
+      1
+    } else {
+      if name == "k.fnv_i32" || name == "k.fnv_f32" {
+        4
+      } else {
+        8
+      }
+    };
+    mn_mov_r64_imm32(mut a, 9, nb);
+    mn_movabs(mut a, 10, 1099511628211);
+    a.label(pfx2 + "_b");
+    mn_test_rr(mut a, 9, 9);
+    mn_je(mut a, pfx2 + "_d");
+    // r11 = r8 & 0xff through the shift pair
+    mn_mov_r64_r64(mut a, 11, 8);
+    mn_shl_r64_imm(mut a, 11, 56);
+    mn_shr_r64_imm(mut a, 11, 56);
+    // xor r11, rdi = 49 31 FB (REX.WB — r11 rides the R/M field,
+    // B not R; the first draft's 4C read `xor rbx, r15` and
+    // clobbered callee-saved rbx), then r11 *= PRIME, rdi = r11
+    a.emit8(73);
+    a.emit8(49);
+    a.emit8(251);
+    mn_imul_r64(mut a, 11, 10);
+    mn_mov_r64_r64(mut a, 7, 11);
+    mn_shr_r64_imm(mut a, 8, 8);
+    mn_dec_r64(mut a, 9);
+    a.emit8(233);
+    a.rel32(pfx2 + "_b", 0);
+    a.label(pfx2 + "_d");
+    // rax = rdi (the SysV return seat — the acc lives in rdi)
+    mn_mov_r64_r64(mut a, 0, 7);
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.fnv_str" {
+    // (acc=rdi, ptr=rsi, len=rdx) — fold the content bytes;
+    // rcx=i, rax=byte, r9=PRIME
+    mn_mov_r64_imm32(mut a, 1, 0);
+    mn_movabs(mut a, 9, 1099511628211);
+    a.label("rfs_b");
+    mn_cmp_r64_r64(mut a, 1, 2);
+    mn_jb(mut a, "rfs_bd");
+    mn_mov_r64_r64(mut a, 0, 7);
+    mn_ret(mut a);
+    a.label("rfs_bd");
+    mn_ldrb8_idx(mut a, 0, 6, 1);
+    // xor rax, rdi = 48 31 F8 (plain REX.W — rax is the R/M, rdi
+    // the REG; the first draft's 4C read `xor rax, r15`)
+    a.emit8(72);
+    a.emit8(49);
+    a.emit8(248);
+    mn_imul_r64(mut a, 0, 9);
+    mn_mov_r64_r64(mut a, 7, 0);
+    // inc rcx (48 FF C1 — the io_open loop's own raw form)
+    a.emit8(72);
+    a.emit8(255);
+    a.emit8(193);
+    a.emit8(233);
+    a.rel32("rfs_b", 0);
+    return Result.Ok(0);
+  }
   if name == "k.alloc" {
     // H2a's counted-block allocator — the WASM-SHAPE header law
     // (the layout offsets bake LHDR=16 into every struct field,
@@ -14869,6 +15358,116 @@ fn emit_kcopy_arm64(mut a: Asm) {
   mn_add_imm(mut a, 31, 31, 48);
   mn_ret64(mut a);
 }
+// N1.1f cut 6: the FNV scalar family, the wasm kernel_eq twin
+// (hashed collections over scalar keys). acc = (acc ^ byte) *
+// PRIME per byte, little-endian; floats normalize -0.0 to +0.0
+// (the ±0.0 shapes fold the zero pattern), then fold their
+// pattern bytes. x0=acc, the value rides x1 (ints) or s0/d0
+// (floats, the bit move first), x2 the running value, x3 the
+// byte count, x4 the PRIME, x5 the byte lane, x6 the eor scratch
+fn emit_fnvs_arm64(mut a: Asm, name: string) {
+  let pfx2: string = if name == "k.fnv_bool" {
+    "rt_fb"
+  } else {
+    if name == "k.fnv_i32" {
+      "rt_fi"
+    } else {
+      if name == "k.fnv_i64" {
+        "rt_fl"
+      } else {
+        if name == "k.fnv_f32" {
+          "rt_ff"
+        } else {
+          "rt_fd"
+        }
+      }
+    }
+  };
+  if name == "k.fnv_f32" {
+    // the bit move, then the ±0.0 test: the low 31 bits clear
+    // (the sign dropped by the #33 shift) is exactly ±0.0 —
+    // fold the zero pattern
+    mn_fmov_w_s(mut a, 1, 0);
+    mn_lsl_x_imm(mut a, 10, 1, 33);
+    mn_cbnz(mut a, 10, pfx2 + "_nz");
+    mn_movz(mut a, 1, 0);
+    a.label(pfx2 + "_nz");
+    mn_mov_x(mut a, 2, 1);
+  } else {
+    if name == "k.fnv_f64" {
+      mn_fmov_x_d(mut a, 1, 0);
+      mn_lsl_x_imm(mut a, 10, 1, 1);
+      mn_cbnz(mut a, 10, pfx2 + "_nz");
+      mn_movz(mut a, 1, 0);
+      a.label(pfx2 + "_nz");
+      mn_mov_x(mut a, 2, 1);
+    } else {
+      mn_mov_x(mut a, 2, 1);
+    }
+  }
+  let nb: i32 = if name == "k.fnv_bool" {
+    1
+  } else {
+    if name == "k.fnv_i32" || name == "k.fnv_f32" {
+      4
+    } else {
+      8
+    }
+  };
+  mn_movz(mut a, 3, nb);
+  // the PRIME 0x100000001B3: movz #0x1B3; movk #1, lsl#32
+  mn_movz(mut a, 4, 435);
+  mn_movk_hw(mut a, 4, 1, 2);
+  a.label(pfx2 + "_b");
+  mn_cbz(mut a, 3, pfx2 + "_d");
+  // x5 = x2 & 0xff through the shift pair (no and-imm author)
+  mn_mov_x(mut a, 5, 2);
+  mn_lsl_x_imm(mut a, 5, 5, 56);
+  mn_lsr_x_imm(mut a, 5, 5, 56);
+  // acc = (acc ^ byte) * PRIME: eor x6,x0,x5 = CA050006, then
+  // MADD over xzr
+  a.emit8(6);
+  a.emit8(0);
+  a.emit8(5);
+  a.emit8(202);
+  mn_madd(mut a, 0, 6, 4, 31);
+  mn_lsr_x_imm(mut a, 2, 2, 8);
+  mn_sub_imm(mut a, 3, 3, 1);
+  mn_b(mut a, pfx2 + "_b");
+  a.label(pfx2 + "_d");
+  mn_ret64(mut a);
+}
+// N1.1f cut 6: k.fnv_str(acc, ptr, len) — fold the CONTENT
+// bytes (the wasm twin's loop law). mac=1 runs the dual-test
+// normalizer on the ptr first (a pooled literal reaches here as
+// a 32MiB+off window const)
+fn emit_fnvstr_arm64(mut a: Asm, mac: i32) {
+  if mac == 1 {
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 1024);
+    mn_cmp_reg(mut a, 1, 10);
+    mn_bcond(mut a, "rt_mfs_p", 2);
+    mn_add_rr(mut a, 1, 1, 27);
+    a.label("rt_mfs_p");
+  }
+  mn_movz(mut a, 3, 0);
+  // the PRIME ladder
+  mn_movz(mut a, 4, 435);
+  mn_movk_hw(mut a, 4, 1, 2);
+  a.label("rt_fs_b");
+  mn_cmp_reg(mut a, 3, 2);
+  mn_bcond(mut a, "rt_fs_d", 2);
+  mn_ldrb_idx(mut a, 5, 1, 3);
+  a.emit8(6);
+  a.emit8(0);
+  a.emit8(5);
+  a.emit8(202);
+  mn_madd(mut a, 0, 6, 4, 31);
+  mn_add_imm(mut a, 3, 3, 1);
+  mn_b(mut a, "rt_fs_b");
+  a.label("rt_fs_d");
+  mn_ret64(mut a);
+}
 pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // movz x8,#64; svc #0; ret
@@ -15318,6 +15917,15 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     a.label("rt_kse_ne");
     mn_movz(mut a, 0, 0);
     mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.fnv_bool" || name == "k.fnv_i32" || name == "k.fnv_i64" || name == "k.fnv_f32" || name == "k.fnv_f64" {
+    // N1.1f cut 6: the FNV hash family (the seat-shared helper)
+    emit_fnvs_arm64(mut a, name);
+    return Result.Ok(0);
+  }
+  if name == "k.fnv_str" {
+    emit_fnvstr_arm64(mut a, 0);
     return Result.Ok(0);
   }
   if name == "k.alloc" {
@@ -16191,7 +16799,20 @@ pub fn rt_emit_pt_arm64_mac(name: string, mut a: Asm, pool_top: i64) -> Result[i
     emit_kcopy_arm64(mut a);
     return Result.Ok(0);
   }
-  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the directives + the format verb + floats + io — the named walls are all down; the demo-only twins npadb/nsprint_* have no lower-side consumer)");
+  if name == "k.fnv_bool" || name == "k.fnv_i32" || name == "k.fnv_i64" || name == "k.fnv_f32" || name == "k.fnv_f64" {
+    // N1.1f cut 6: the FNV family — the seat-shared scalar core
+    // (no ptrs, no syscall; the float value rides s0/d0 and the
+    // bit move happens inside)
+    emit_fnvs_arm64(mut a, name);
+    return Result.Ok(0);
+  }
+  if name == "k.fnv_str" {
+    // mac=1: the ptr normalizer first (a pooled key reaches
+    // here as a 32MiB+off window const)
+    emit_fnvstr_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the directives + the format verb + floats + io + the fnv hash family; the named walls are all down — the hash WALKER engine (struct keys) and the demo-only twins npadb/nsprint_* wait for their consumers)");
 }
 // the solo byte form and the LIST form (the kernel fns reference
 // each other through fn_<name> labels — only a shared builder

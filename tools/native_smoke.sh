@@ -11,6 +11,13 @@
 set -u
 cd "$(dirname "$0")/.."
 
+# the self-compiled probes ride the interpreter's outer budget:
+# the mac lane's widening pass pushed native55's build past boot's
+# default 2^32 (the first run of cut 6's fnv row trapped "instruction
+# budget exhausted"); the self-heavy legs (diffself/typarity/ring)
+# already raise the cap through RHO_FUEL — the same law here
+export RHO_FUEL=68719476736
+
 cap() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 say()  { printf '%s\n' "$*"; }
 fail() { say "native_smoke: FAIL: $*"; exit 1; }
@@ -403,7 +410,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -586,6 +593,23 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^\[18446744073709551615\]$' \
         || fail "cli54 $arch: the u64 width row is wrong ($out)"
       say "leg 3 ok: native54 $arch builds the format verb through the composite cores (the builder family, equality on the result)"
+    elif [ "$probe" = native55 ]; then
+      [ "$rc" = 42 ] || fail "cli55 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^maps 7 3 2 2 2 1$' \
+        || fail "cli55 $arch: the maps row is wrong ($out)"
+      say "leg 3 ok: native55 $arch runs the FNV hash family over every key kind (the kernel_eq twin, ±0.0 one key)"
+    elif [ "$probe" = native56 ]; then
+      [ "$rc" = 42 ] || fail "cli56 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^negz=-0$' \
+        || fail "cli56 $arch: the -0 row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^neg=-5 not=-6 sum=-2147483650 negd=-1.5$' \
+        || fail "cli56 $arch: the tail row is wrong ($out)"
+      say "leg 3 ok: native56 $arch runs Neg/Not + the I32 sign law (the chained neg, the slice-loaded negative)"
+    elif [ "$probe" = native57 ]; then
+      [ "$rc" = 42 ] || fail "cli57 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^v=11 ' \
+        || fail "cli57 $arch: the map row is wrong ($out)"
+      say "leg 3 ok: native57 $arch runs the minimal fnv pin (one i64-key Map + the direct fold)"
     elif [ "$probe" = native34 ]; then
       [ "$rc" = 0 ] || fail "cli34 $arch: expected rc=0, got '${rc:-none}' ($out)"
       # the aggregate suite's key rows (the full stdout rides
@@ -894,6 +918,43 @@ if [ -x ./build/rho-self ]; then
     printf '%s\n' "$o42" | grep -q '^round-trip: \[hi$' \
         || fail "mac42 round-trip row: ($o42)"
     say "leg 4 ok: the io family execs on the mac host (write/rewrite/absent/round-trip, exit 0) — every named darwin wall down"
+    # N1.1f cut 6: the FNV hash family — the scalar seats direct,
+    # the str twin through the dual-test ptr normalizer
+    cp tests/ir/native55.rho "$TMP/mac55.rho"
+    cap 120 ./build/rho-self build "$TMP/mac55.rho" --target=native-mac-arm64 \
+        >"$TMP/mac55.log" 2>&1 \
+        || fail "rho-self native-mac fnv build: $(tail -1 "$TMP/mac55.log")"
+    chmod +x "$TMP/mac55.mac-arm64"
+    o55=$(cap 20 "$TMP/mac55.mac-arm64" 2>/dev/null)
+    o55rc=$(cap 20 "$TMP/mac55.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$o55rc" = 42 ] || fail "mac55 exec: expected rc=42, got '$o55rc'"
+    printf '%s\n' "$o55" | grep -q '^maps 7 3 2 2 2 1$' \
+        || fail "mac55 maps row: ($o55)"
+    say "leg 4 ok: the FNV hash family execs on the mac host (every key kind, ±0.0 one key, exit 42)"
+    # N1.1f cut 6: Neg/Not + the I32 sign law (the chained neg,
+    # the slice-loaded negative, the float negate)
+    cp tests/ir/native56.rho "$TMP/mac56.rho"
+    cap 120 ./build/rho-self build "$TMP/mac56.rho" --target=native-mac-arm64 \
+        >"$TMP/mac56.log" 2>&1 \
+        || fail "rho-self native-mac neg build: $(tail -1 "$TMP/mac56.log")"
+    chmod +x "$TMP/mac56.mac-arm64"
+    o56=$(cap 20 "$TMP/mac56.mac-arm64" 2>/dev/null)
+    o56rc=$(cap 20 "$TMP/mac56.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$o56rc" = 42 ] || fail "mac56 exec: expected rc=42, got '$o56rc'"
+    printf '%s\n' "$o56" | grep -q '^negz=-0$' \
+        || fail "mac56 -0 row: ($o56)"
+    printf '%s\n' "$o56" | grep -q '^neg=-5 not=-6 sum=-2147483650 negd=-1.5$' \
+        || fail "mac56 tail row: ($o56)"
+    say "leg 4 ok: Neg/Not + the I32 sign law exec on the mac host (exit 42)"
+    # N1.1f cut 6: the minimal fnv pin (the battery's own file)
+    cp tests/ir/native57.rho "$TMP/mac57.rho"
+    cap 120 ./build/rho-self build "$TMP/mac57.rho" --target=native-mac-arm64 \
+        >"$TMP/mac57.log" 2>&1 \
+        || fail "rho-self native-mac fnv-min build: $(tail -1 "$TMP/mac57.log")"
+    chmod +x "$TMP/mac57.mac-arm64"
+    o57rc=$(cap 20 "$TMP/mac57.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$o57rc" = 42 ] || fail "mac57 exec: expected rc=42, got '$o57rc'"
+    say "leg 4 ok: the minimal fnv pin execs on the mac host (one i64-key Map, exit 42)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

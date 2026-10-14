@@ -904,3 +904,57 @@ test "macho: the pool-in-window law lands (native52 deterministic, the copy loop
   }
   assert(found);
 }
+
+test "macho: the fnv hash family lands (native57 deterministic, the scalar seat + the normalizer)" {
+  // N1.1f cut 6: hashed collections on the mac host — the six
+  // k.fnv_* seats (the scalar core seat-shared with linux, the
+  // str twin carrying the dual-test ptr normalizer). native57's
+  // twice-build is byte-identical, and the image carries both
+  // the PRIME ladder cells (movz x4,#0x1B3 = 64 36 80 D2) and
+  // the str normalizer's reconstruction add (add x1,x1,x27 =
+  // 0x8B1103E1-form — the window law's own)
+  let a = match build_native_mac("tests/ir/native57.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let b2 = match build_native_mac("tests/ir/native57.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let mut k: usize = 0;
+  while k < len(a) as usize {
+    assert(a[k] == b2[k]);
+    k = k + 1;
+  }
+  // the PRIME ladder: movz x4,#0x1B3 = 100 54 128 210 (LE)
+  let mut has_prime = false;
+  let mut i: usize = 0;
+  while i + 4 <= len(a) as usize {
+    if a[i] == 100 && a[i + 1] == 54 && a[i + 2] == 128 && a[i + 3] == 210 {
+      has_prime = true;
+    }
+    i = i + 1;
+  }
+  assert(has_prime);
+  // the str twin's ptr normalizer: add x1,x1,x27 = 0x8B1B0021
+  // (21 00 1B 8B LE — the window law's own reconstruction add)
+  let mut has_norm = false;
+  let mut i2: usize = 0;
+  while i2 + 4 <= len(a) as usize {
+    if a[i2] == 33 && a[i2 + 1] == 0 && a[i2 + 2] == 27 && a[i2 + 3] == 139 {
+      has_norm = true;
+    }
+    i2 = i2 + 1;
+  }
+  assert(has_norm);
+}
