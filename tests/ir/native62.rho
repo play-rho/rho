@@ -1,0 +1,151 @@
+// native62.rho — the UNALIGNED-WIDE LAW pin (session 52): an
+// enum field with a WIDE payload parks the payload lane at
+// tag+4 — a 4-mod-8 offset the arm64 imm12-scaled STR X/LDR X
+// cannot encode. Any MATERIALIZED struct of that shape (a ref
+// or a store- forcing field after the enum) refused to build
+// on both arm64 seats while amd64 ran it (unaligned moves are
+// legal there). The law: a wide access at a misaligned offset
+// materializes the address into the excluded scratch (x10) and
+// rides the zero-offset form. This row holds every wide-payload
+// shape: i64 and f64 variants, string payloads (the pair's wide
+// ptr lane), nested enums through a ref, an enum at a NON-ZERO
+// struct offset, and the match readback — with the ctor forced
+// to memory by a trailing ref field (the non-escaping dodge
+// that hid the gap stays covered by the readback rows).
+struct Kid {
+  v: i64,
+  s: string,
+}
+enum Num {
+  Big(i64),
+  Tiny(i32),
+}
+enum Prec {
+  Exact(f64),
+  None,
+}
+enum Word {
+  Text(string),
+  Empty,
+}
+struct BigNum {
+  n: Num,
+  kid: Kid,
+}
+struct Precise {
+  p: Prec,
+  kid: Kid,
+}
+struct Worded {
+  w: Word,
+  kid: Kid,
+}
+struct Offset {
+  pad: i64,
+  n: Num,
+  kid: Kid,
+}
+struct Outer {
+  inner: BigNum,
+  kid: Kid,
+}
+fn main() -> i32 {
+  let a = Kid { v: 7, s: "seven" };
+  // the i64 payload at tag+4
+  let b1 = BigNum { n: Num.Big(1234567890123), kid: a };
+  let b2 = BigNum { n: Num.Big(1234567890123), kid: a };
+  match b1.n {
+    Num.Big(v) => {
+      if v != 1234567890123 {
+        return 2;
+      }
+    },
+    Num.Tiny(_) => {
+      return 3;
+    },
+  }
+  // the tag readback discriminates
+  let b3 = BigNum { n: Num.Tiny(5), kid: a };
+  match b3.n {
+    Num.Tiny(v) => {
+      if v != 5 {
+        return 4;
+      }
+    },
+    Num.Big(_) => {
+      return 5;
+    },
+  }
+  if b1.kid.v != 7 || len(b1.kid.s) != 5 {
+    return 6;
+  }
+  // the f64 payload at tag+4 (the float wide lane)
+  let p1 = Precise { p: Prec.Exact(2.5), kid: a };
+  match p1.p {
+    Prec.Exact(x) => {
+      if x != 2.5 {
+        return 7;
+      }
+    },
+    Prec.None => {
+      return 8;
+    },
+  }
+  // the string payload: the ptr lane rides the wide lane at
+  // tag+4, the len at tag+12
+  let w1 = Worded { w: Word.Text("hey"), kid: a };
+  match w1.w {
+    Word.Text(s) => {
+      if len(s) != 3 {
+        return 9;
+      }
+      if s != "hey" {
+        return 10;
+      }
+    },
+    Word.Empty => {
+      return 11;
+    },
+  }
+  // the enum at a NON-ZERO offset (pad first): the payload
+  // lands at 16+4 — still 4-mod-8 against the block base
+  let o1 = Offset { pad: 1, n: Num.Big(99), kid: a };
+  match o1.n {
+    Num.Big(v2) => {
+      if v2 != 99 {
+        return 12;
+      }
+    },
+    Num.Tiny(_) => {
+      return 13;
+    },
+  }
+  // nesting through a ref: Outer's BigNum field is a ref; the
+  // inner enum rows both store and load wide through it
+  let outer = Outer { inner: b1, kid: a };
+  match outer.inner.n {
+    Num.Big(v3) => {
+      if v3 != 1234567890123 {
+        return 14;
+      }
+    },
+    Num.Tiny(_) => {
+      return 15;
+    },
+  }
+  // reassignment over the enum field re-stores the payload lane
+  let mut m1 = BigNum { n: Num.Big(1), kid: a };
+  m1.n = Num.Big(77);
+  match m1.n {
+    Num.Big(v4) => {
+      if v4 != 77 {
+        return 16;
+      }
+    },
+    Num.Tiny(_) => {
+      return 17;
+    },
+  }
+  printf("wide ok\n");
+  return 42;
+}

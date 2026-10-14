@@ -289,3 +289,18 @@ Extending the same ledger (F-numbers continue):
   without docker; (b) the mn_ layer should own add/sub operand ORDER
   (`mn_sub_rr(dst, src)` choosing 29/2B itself) so a call site cannot
   swap the seats.
+
+- **F13 — key the width on the lane's own claim, not the arriving operand**: three
+  sibling defects in one arc — the f32 field stores keyed their width on the VALUE's
+  lane (an f64 const wrote 8 bytes into the 4-byte field), the arm64 f32 loads always
+  rode the D form (correct only when 8-aligned, by the low-half luck), and the enum
+  payload's wide lane trusted an imm12-scaled form the layout could misalign. At a
+  memory boundary the IR TYPE is the authority; the operand's register class is an
+  accident of how it got there. The twin audit law: when the shape lands on one isel,
+  grep the sibling isel for the same idiom the same cut (the both-spilled store law
+  was arm64-first-caught and existed verbatim on amd64).
+- **F14 — a layout-dependent fault is still a fault (the gdb law)**: the stamp-seat
+  segfault passed under gdb and faulted when run direct, flipped by an stdout
+  redirection changing the stack layout. "It works in the debugger" is not a signal
+  either way — reproduce BOTH layouts before declaring victory, and catch the faulting
+  PC (docker + apk gdb on the alpine image) instead of bisecting source sections.

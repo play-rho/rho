@@ -1454,3 +1454,70 @@ and `intrinsics.native` (D6).
       cannot encode — amd64 tolerates unaligned; the E2E rows
       dodge it only because non-escaping structs stay in
       virtual regs) — the unaligned-wide law is its own cut.]
+      [THE UNALIGNED-WIDE LAW + THE F32 MEMORY SEAT + THE STAMP
+      SEAT LAW LANDED 2026-10-15 session 52: registered while
+      verifying the eq engine's E2E rows — three sibling latent
+      defects of the same class (the wasm-shaped layout packs
+      lanes the native memory forms could not reach), all closed
+      in one cut. (1) THE UNALIGNED-WIDE LAW: an enum field with
+      a WIDE payload parks the payload lane at tag+4 — a 4-mod-8
+      offset the arm64 imm12-scaled STR X/LDR X cannot encode
+      (and off/8 TRUNCATES toward the tag word, so the old gate
+      was load-bearing, refusing the build). Any MATERIALIZED
+      struct of that shape refused on both arm64 seats while
+      amd64 ran it (unaligned moves legal there) — the E2E rows
+      had dodged it because non-escaping structs stay in virtual
+      registers (align3 built, ran 'correctly', and contained
+      ZERO Store ops — the dodge that hid the gap). THE LAW: a
+      wide access at a misaligned offset LEAs the address into
+      an excluded scratch and rides the zero-offset form (plain
+      LDR/STR over normal memory is alignment-free); loads LEA
+      into x10 (the base consumed by the read-then-write — even
+      a base reloaded INTO x10), stores LEA into x11 (the def
+      park) BEFORE the value materializes — the value's spill
+      reload claims x10, so a late x10 LEA would destroy the
+      value's seat (the m1-reassign segfault). imm12 ADD up to
+      4095, the movz/movk ladder beyond; the validation gate now
+      exempts the wide class from the alignment demand (the
+      4/2/1-scale demands stay — their scaled forms are the only
+      path). (2) THE F32 MEMORY SEAT: an f32 STRUCT FIELD is a
+      4-byte lane — the store paths keyed the width on the
+      VALUE's lane, so an f64-lane const (every literal) wrote 8
+      bytes through the D forms (amd64: movsd clobbering the
+      neighbor lane; arm64: the D form at off/8 truncating), and
+      the arm64 f32 LOAD always rode the D form (correct only
+      at 8-aligned seats by the low-half luck). The F4 rows had
+      covered f32 locals/args, never a field — a field read
+      back garbage on BOTH seats (fs1: rc=2 on both). THE LAW:
+      a Store(F32) with a D-lane value narrows through the
+      excluded scratch (cvtsd2ss xmm14 / FCVT s31) before the
+      S-width store; Load(F32) rides movss / LDR St; mem_scale
+      admits F32 into the 4-byte class. (3) THE STAMP SEAT LAW:
+      the walk-stamp materialized its id into x9 — a base HOMED
+      in x9 under pressure was overwritten by the MOVZ and STR
+      W9,[x9+8] wrote the id word to ADDRESS id+8 (a stack-
+      layout-dependent segfault — passed under gdb, faulted
+      direct; native62's ninth ctor was the first fn to seat a
+      stamp base in x9). The id now rides x11 (the def park — a
+      stamp has no dst); the amd64 twin is immune (the id rides
+      a mem-immediate). ALSO closed on the way: THE BOTH-
+      SPILLED STORE LAW — sel_opnd reloads every spilled int
+      operand through one scratch (arm64 x10 / amd64 r10), so a
+      spilled base + spilled value clobbered each other on every
+      store; the base now rides the second scratch (x17 / r11)
+      when both are spilled (the Bin law's memory twin, both
+      isels). PROOFS: native62 (the E2E: i64/f64/string payload
+      enums, enum-at-offset, nesting through refs, reassignment
+      over the payload lane — the pressure row that caught the
+      stamp + both-spilled seats) execs rc 42 on arm64-linux +
+      amd64-linux + mac (stdout 'wide ok', both stack layouts);
+      native63 (the f32 seat E2E: the 4-mod-8 field, adjacent
+      f32s, mutation, nesting, field arithmetic, the f64
+      payload twin) execs rc 42 on all four roads (wasm lane
+      included, 'f32 seat ok'); battery_native 107/107 (the
+      THREE new byte-pin rows: the LEA pair both ISAs, the f32
+      narrowing + S-load cells, the stamp seat words; the old
+      unaligned-refusal row FLIPPED to the LEA encoding); the
+      smoke legs 3+4 grew the native62/63 exec rows (both
+      arches + the mac host). NEXT: the eq engine's arm64 twin
+      (cut 2) — the rows it needs now build on every seat.]

@@ -1277,7 +1277,12 @@ fn mem_scale(t: IrTy) -> i32 {
   // THE REF-WIDTH LAW (session 51): a Ref field parks in a
   // 4-byte lane (the wasm-shaped layout) — the alignment gate
   // demands %4, matching the packing
-  if t == IrTy.I32 || t == IrTy.U32 || t == IrTy.Bool || t == IrTy.Ref {
+  // THE F32 LANE-WIDTH LAW (session 52): F32 is a 4-byte lane
+  // too (the layout packs f32 fields at 4; the struct paths'
+  // D-form loads read them only by luck when 8-aligned — the
+  // low half of the V reg) — the S-width forms are the true
+  // seats (the store already rode mn_str_s_imm)
+  if t == IrTy.I32 || t == IrTy.U32 || t == IrTy.Bool || t == IrTy.Ref || t == IrTy.F32 {
     return 4;
   }
   if t == IrTy.U8 || t == IrTy.I8 {
@@ -5060,7 +5065,45 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           }
         },
         IrOp.Store(sty, base, val, off) => {
-          match sel_opnd(mut sel, mut a, base) {
+          // THE BOTH-SPILLED STORE LAW (session 52, the arm64
+          // twin's own): a spilled int base and a spilled int
+          // value would BOTH reload through r10 — the value's
+          // reload clobbering the base's — so the base rides r11
+          // (the resolver park, excluded from allocation, free
+          // mid-instruction; the Bin law's memory twin)
+          let mut bs_pre = "";
+          {
+            let mut bx2 = false;
+            let mut by2 = false;
+            let mut bslot2 = -1;
+            match base {
+              Val.Reg(r2) => {
+                if sel.reg_of.get(r2 as usize).get() == "" && !lane_is_flty(sel.lane_of.get(r2 as usize).get()) {
+                  bx2 = true;
+                  bslot2 = sel.slot_of.get(r2 as usize).get();
+                }
+              },
+              _ => {},
+            }
+            match val {
+              Val.Reg(r2) => {
+                if sel.reg_of.get(r2 as usize).get() == "" && !lane_is_flty(sel.lane_of.get(r2 as usize).get()) {
+                  by2 = true;
+                }
+              },
+              _ => {},
+            }
+            if bx2 && by2 {
+              emit_spill_load(mut a, 11, bslot2);
+              bs_pre = "r11";
+            }
+          };
+          let bs_r: Result[string, string] = if bs_pre != "" {
+            Result.Ok(bs_pre)
+          } else {
+            sel_opnd(mut sel, mut a, base)
+          };
+          match bs_r {
             Result.Err(e) => {
               return Result.Err(e);
             },
@@ -5092,7 +5135,22 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                           if vln == 2 {
                             emit_amd64_fstore_w(mut a, 243, vr, br, off as i32);
                           } else {
-                            emit_amd64_fstore(mut a, vr, br, off as i32);
+                            // THE F32 MEMORY SEAT (session 52): a
+                            // Store(F32) whose value rides a D lane
+                            // (the consts are f64) narrows through
+                            // the excluded xmm14 BEFORE the store
+                            // — the old movsd wrote 8 bytes into
+                            // the 4-byte field, clobbering the
+                            // neighbor lane and parking the f64's
+                            // high half where the field's f32 bits
+                            // belong (the F4 rows covered f32
+                            // locals/args, never a struct FIELD)
+                            if sty == IrTy.F32 {
+                              mn_cvtsd2ss_rr(mut a, 14, vr);
+                              emit_amd64_fstore_w(mut a, 243, 14, br, off as i32);
+                            } else {
+                              emit_amd64_fstore(mut a, vr, br, off as i32);
+                            }
                           }
                           didf = true;
                         },
@@ -6719,6 +6777,29 @@ fn arm64_movk(mut a: Asm, rd: i32, imm16: i32, hw: i32) {
   let w = 4068474880 as i64 | (hw << 21) as i64 | (imm16 << 5) as i64 | rd as i64;
   a.emit32le(w as u32);
 }
+// THE UNALIGNED-WIDE LEA (session 52): materialize [x_br + off]
+// into an excluded scratch register (rd) — for a WIDE access
+// whose offset is not 8-aligned (the enum payload lane at tag+4;
+// the imm12-scaled STR X/LDR X cannot encode it, and off/8 would
+// TRUNCATE toward the tag word). The zero-offset form that
+// consumes the address is alignment-free (plain LDR/STR over
+// normal memory). imm12 ADD up to 4095, the ladder + ADD reg
+// beyond. THE SEAT LAW: loads LEA into x10 (the base is consumed
+// — even a base reloaded INTO x10 reads-then-writes safely);
+// stores LEA into x11 (the def park, free mid-store) BEFORE the
+// value materializes — the value's spill reload claims x10, so a
+// late x10 LEA would destroy the value's seat
+fn arm64_unaligned_lea_r(mut a: Asm, rd: i32, br: i32, off: u32) {
+  if off <= 4095 {
+    mn_add_imm(mut a, rd, br, off as i32);
+    return;
+  }
+  arm64_load_imm(mut a, rd, off as i64);
+  mn_add_rr(mut a, rd, br, rd);
+}
+fn arm64_unaligned_lea(mut a: Asm, br: i32, off: u32) {
+  arm64_unaligned_lea_r(mut a, 10, br, off);
+}
 // load any i64: the 16-bit slice ladder
 fn arm64_load_imm(mut a: Asm, rd: i32, v: i64) {
   if v >= 0 && v <= 65535 {
@@ -7177,12 +7258,17 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
             }
           },
           IrOp.Load(lw9, _, off) => {
-            if off as i64 < 0 || off as i64 > 32760 || off as i64 % (mem_scale(lw9) as i64) != 0 {
+            // THE UNALIGNED-WIDE LAW (session 52): a WIDE access
+            // (mem_scale 8) rides the x10 LEA + zero-offset form
+            // at ANY offset — the enum payload lane parks at
+            // tag+4; the sub-wide widths keep the alignment
+            // demand (their scaled forms stay the only path)
+            if off as i64 < 0 || off as i64 > 32760 || (mem_scale(lw9) != 8 && off as i64 % (mem_scale(lw9) as i64) != 0) {
               return Result.Err("isel_arm64: " + f.name + ": load " + ir_ty_name(lw9) + " at +" + format("{}", off as i64) + " is width-misaligned for the imm12 scaling");
             }
           },
           IrOp.Store(sw9, _, _, off) => {
-            if off as i64 < 0 || off as i64 > 32760 || off as i64 % (mem_scale(sw9) as i64) != 0 {
+            if off as i64 < 0 || off as i64 > 32760 || (mem_scale(sw9) != 8 && off as i64 % (mem_scale(sw9) as i64) != 0) {
               return Result.Err("isel_arm64: " + f.name + ": store " + ir_ty_name(sw9) + " at +" + format("{}", off as i64) + " is width-misaligned for the imm12 scaling");
             }
           },
@@ -9056,8 +9142,27 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                         return Result.Err(e);
                       },
                       Result.Ok(br) => {
-                        let w = 4248829952 as i64 | (off / 8) as i64 << 10 | br as i64 << 5 | dr as i64;
-                        a.emit32le(w as u32);
+                        // THE F32 LANE-WIDTH LAW (session 52): an
+                        // S-lane load rides LDR St (4-scale — the
+                        // f32 field parks at 4, any 4-aligned
+                        // offset; the D form only worked at
+                        // 8-aligned seats by the low-half luck).
+                        // A D-lane load at a 4-mod-8 offset (the
+                        // enum row's tag+4 payload seat) rides
+                        // the x10 LEA + the zero-offset form —
+                        // off/8 would truncate toward the tag word
+                        if fln == 2 || lty == IrTy.F32 {
+                          mn_ldr_s_imm(mut a, dr, br, off as i32);
+                        } else {
+                          if off % 8 != 0 {
+                            arm64_unaligned_lea(mut a, br, off);
+                            let wl = 4248829952 as i64 | 10 << 5 | dr as i64;
+                            a.emit32le(wl as u32);
+                          } else {
+                            let w = 4248829952 as i64 | (off / 8) as i64 << 10 | br as i64 << 5 | dr as i64;
+                            a.emit32le(w as u32);
+                          }
+                        }
                         if h.scratch {
                           sel_store_back64(mut sel, mut a, ins.dst, h.reg);
                         }
@@ -9141,8 +9246,20 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                                   let wsh = 2038431744 as i64 | (off / 2) as i64 << 10 | br as i64 << 5 | dr as i64;
                                   a.emit32le(wsh as u32);
                                 } else {
-                                  let w = 4181721088 as i64 | (off / 8) as i64 << 10 | br as i64 << 5 | dr as i64;
-                                  a.emit32le(w as u32);
+                                  // THE UNALIGNED-WIDE LAW (session
+                                  // 52): the wide lane at a 4-mod-8
+                                  // offset rides the x10 LEA + the
+                                  // zero-offset form (the enum
+                                  // payload seat at tag+4 — off/8
+                                  // truncates toward the tag word)
+                                  if off % 8 != 0 {
+                                    arm64_unaligned_lea(mut a, br, off);
+                                    let wl = 4181721088 as i64 | 10 << 5 | dr as i64;
+                                    a.emit32le(wl as u32);
+                                  } else {
+                                    let w = 4181721088 as i64 | (off / 8) as i64 << 10 | br as i64 << 5 | dr as i64;
+                                    a.emit32le(w as u32);
+                                  }
                                 }
                               }
                             }
@@ -9215,7 +9332,13 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
           }
         },
         IrOp.WalkStampId(b6, id7) => {
-          // H2a: [base+8] = the walker id — MOVZ W9,#id; STR W9
+          // H2a: [base+8] = the walker id — MOVZ W11,#id; STR W11
+          // THE STAMP SEAT LAW (session 52): the id rides x11 (the
+          // def park, free — a stamp has no dst); the draft's x9
+          // collided with the base's HOME under pressure (native62's
+          // ninth ctor seated the block in x9; MOVZ overwrote it and
+          // STR W9,[x9+8] wrote the id word to ADDRESS id+8 — the
+          // layout-dependent segfault, gdb-caught)
           match sel_opnd64(mut sel, mut a, b6) {
             Result.Err(e) => {
               return Result.Err(e);
@@ -9226,85 +9349,170 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                   return Result.Err(e);
                 },
                 Result.Ok(br) => {
-                  mn_movz(mut a, 9, id7 as i32);
-                  mn_str_w_imm(mut a, 9, br, 8);
+                  mn_movz(mut a, 11, id7 as i32);
+                  mn_str_w_imm(mut a, 11, br, 8);
                 },
               }
             },
           }
         },
         IrOp.Store(sty, base, val, off) => {
-          match sel_opnd64(mut sel, mut a, base) {
+          // THE BOTH-SPILLED STORE LAW (session 52): a spilled
+          // int base and a spilled int value would BOTH reload
+          // through x10 — the value's reload clobbering the
+          // base's — so the base rides x17 (the Bin law's memory
+          // twin; native62's full main was the first fn to spill
+          // both seats of one store, every smaller probe dodging
+          // it by register luck)
+          let mut bs_pre = "";
+          {
+            let mut bx2 = false;
+            let mut by2 = false;
+            let mut bslot2 = -1;
+            match base {
+              Val.Reg(r2) => {
+                if sel.reg_of.get(r2 as usize).get() == "" && !lane_is_flty(sel.lane_of.get(r2 as usize).get()) {
+                  bx2 = true;
+                  bslot2 = sel.slot_of.get(r2 as usize).get();
+                }
+              },
+              _ => {},
+            }
+            match val {
+              Val.Reg(r2) => {
+                if sel.reg_of.get(r2 as usize).get() == "" && !lane_is_flty(sel.lane_of.get(r2 as usize).get()) {
+                  by2 = true;
+                }
+              },
+              _ => {},
+            }
+            if bx2 && by2 {
+              arm64_spill_load_r(mut a, 17, bslot2 * 8);
+              bs_pre = "x17";
+            }
+          };
+          let bs_r: Result[string, string] = if bs_pre != "" {
+            Result.Ok(bs_pre)
+          } else {
+            sel_opnd64(mut sel, mut a, base)
+          };
+          match bs_r {
             Result.Err(e) => {
               return Result.Err(e);
             },
             Result.Ok(bs_) => {
+              // THE UNALIGNED-WIDE LAW (session 52): a WIDE store
+              // at a 4-mod-8 offset (the enum payload lane at
+              // tag+4) LEAs the address into x11 — the def park,
+              // free mid-store — RIGHT AFTER the base resolves:
+              // the value's spill reload would claim x10 later,
+              // and a late x10 LEA would clobber the value's seat
+              // (the m1-reassign row's segfault — the address and
+              // the reload cannot share x10). Every form below
+              // then addresses [x11]; the aligned forms keep
+              // their historical bytes
+              let mut lea_wide = false;
+              let mut br_pre = -1;
+              match arm64_regcode(bs_) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(br0) => {
+                  if mem_scale(sty) == 8 && off % 8 != 0 {
+                    arm64_unaligned_lea_r(mut a, 11, br0, off);
+                    lea_wide = true;
+                  }
+                  br_pre = br0;
+                },
+              }
               match sel_opnd64(mut sel, mut a, val) {
                 Result.Err(e) => {
                   return Result.Err(e);
                 },
                 Result.Ok(vs) => {
-                  match arm64_regcode(bs_) {
-                    Result.Err(e) => {
-                      return Result.Err(e);
-                    },
-                    Result.Ok(br) => {
-                      // the float lanes ride the D/S-width STR
-                      // (the VAL vreg's lane governs — F4c)
-                      let mut didf = false;
-                      match arm64_vcode(vs) {
-                        Result.Err(_) => {},
-                        Result.Ok(vr) => {
-                          let mut vln = 3;
-                          match val {
-                            Val.Reg(rv) => {
-                              vln = lane_at(f, rv as i32);
-                            },
-                            _ => {},
-                          }
-                          if vln == 2 {
-                            mn_str_s_imm(mut a, vr, br, off as i32);
+                  // the effective base register: x11 when the LEA
+                  // fired, the base's own seat otherwise
+                  let br = if lea_wide {
+                    11
+                  } else {
+                    br_pre
+                  };
+                  // the float lanes ride the D/S-width STR
+                  // (the VAL vreg's lane governs — F4c)
+                  let mut didf = false;
+                  match arm64_vcode(vs) {
+                    Result.Err(_) => {},
+                    Result.Ok(vr) => {
+                      let mut vln = 3;
+                      match val {
+                        Val.Reg(rv) => {
+                          vln = lane_at(f, rv as i32);
+                        },
+                        _ => {},
+                      }
+                      if vln == 2 {
+                        mn_str_s_imm(mut a, vr, br, off as i32);
+                      } else {
+                        // THE F32 MEMORY SEAT (session 52): a
+                        // Store(F32) with a D-lane value (the
+                        // f64 consts) narrows through the
+                        // excluded v31 (FCVT S31, Vsrc) before
+                        // the S store — the old D store wrote 8
+                        // bytes at off/8 (truncated) into the
+                        // 4-byte field
+                        if sty == IrTy.F32 {
+                          mn_fcvt_sd(mut a, 31, vr);
+                          mn_str_s_imm(mut a, 31, br, off as i32);
+                        } else {
+                          if lea_wide {
+                            let wl = 4244635648 as i64 | 11 << 5 | vr as i64;
+                            a.emit32le(wl as u32);
                           } else {
                             let w = 4244635648 as i64 | (off / 8) as i64 << 10 | br as i64 << 5 | vr as i64;
                             a.emit32le(w as u32);
                           }
-                          didf = true;
-                        },
-                      }
-                      if !didf {
-                        match arm64_regcode(vs) {
-                          Result.Err(e) => {
-                            return Result.Err(e);
-                          },
-                          Result.Ok(vr) => {
-                            // STR Xs, [Xn, #imm12<<3]; an I32 store
-                            // rides the W width (imm12 scales by 4)
-                            // H3 cut 2: STRB/STRH for the byte/half
-                            // widths (imm12 scales 1 and 2)
-                            // THE REF-WIDTH LAW (session 51): Ref
-                            // rides the W width — the 4-byte packed
-                            // field lane (the wasm-shaped layout)
-                            if sty == IrTy.I32 || sty == IrTy.U32 || sty == IrTy.Bool || sty == IrTy.Ref {
-                              let w32 = 3103784960 as i64 | (off / 4) as i64 << 10 | br as i64 << 5 | vr as i64;
-                              a.emit32le(w32 as u32);
-                            } else {
-                              if sty == IrTy.U8 || sty == IrTy.I8 {
-                                let wb = 956301312 as i64 | off as i64 << 10 | br as i64 << 5 | vr as i64;
-                                a.emit32le(wb as u32);
-                              } else {
-                                if sty == IrTy.U16 || sty == IrTy.I16 {
-                                  let wh = 2030043136 as i64 | (off / 2) as i64 << 10 | br as i64 << 5 | vr as i64;
-                                  a.emit32le(wh as u32);
-                                } else {
-                                  let w = 4177526784 as i64 | (off / 8) as i64 << 10 | br as i64 << 5 | vr as i64;
-                                  a.emit32le(w as u32);
-                                }
-                              }
-                            }
-                          },
                         }
                       }
+                      didf = true;
                     },
+                  }
+                  if !didf {
+                    match arm64_regcode(vs) {
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
+                      Result.Ok(vr) => {
+                        // STR Xs, [Xn, #imm12<<3]; an I32 store
+                        // rides the W width (imm12 scales by 4)
+                        // H3 cut 2: STRB/STRH for the byte/half
+                        // widths (imm12 scales 1 and 2)
+                        // THE REF-WIDTH LAW (session 51): Ref
+                        // rides the W width — the 4-byte packed
+                        // field lane (the wasm-shaped layout)
+                        if sty == IrTy.I32 || sty == IrTy.U32 || sty == IrTy.Bool || sty == IrTy.Ref {
+                          let w32 = 3103784960 as i64 | (off / 4) as i64 << 10 | br as i64 << 5 | vr as i64;
+                          a.emit32le(w32 as u32);
+                        } else {
+                          if sty == IrTy.U8 || sty == IrTy.I8 {
+                            let wb = 956301312 as i64 | off as i64 << 10 | br as i64 << 5 | vr as i64;
+                            a.emit32le(wb as u32);
+                          } else {
+                            if sty == IrTy.U16 || sty == IrTy.I16 {
+                              let wh = 2030043136 as i64 | (off / 2) as i64 << 10 | br as i64 << 5 | vr as i64;
+                              a.emit32le(wh as u32);
+                            } else {
+                              if lea_wide {
+                                let wl = 4177526784 as i64 | 11 << 5 | vr as i64;
+                                a.emit32le(wl as u32);
+                              } else {
+                                let w = 4177526784 as i64 | (off / 8) as i64 << 10 | br as i64 << 5 | vr as i64;
+                                a.emit32le(w as u32);
+                              }
+                            }
+                          }
+                        }
+                      },
+                    }
                   }
                 },
               }

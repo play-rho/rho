@@ -410,7 +410,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63; do
    for arch in amd64 arm64; do
     # N1.1g cut 1: the eq engine's amd64 seat only — the arm64
     # twin is cut 2 (the dispatcher refuses by name there), so
@@ -751,6 +751,16 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^panic: eq cycle$' \
         || fail "cli61 $arch: the cycle panic line is missing ($out)"
       say "leg 3 ok: native61 $arch panics on the eq cycle (the grey re-probe, the wasm lane's line + exit)"
+    elif [ "$probe" = native62 ]; then
+      [ "$rc" = 42 ] || fail "cli62 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^wide ok$' \
+        || fail "cli62 $arch: the wide-ok row is missing ($out)"
+      say "leg 3 ok: native62 $arch runs the unaligned-wide law (enum payload lanes at tag+4, materialized on every seat)"
+    elif [ "$probe" = native63 ]; then
+      [ "$rc" = 42 ] || fail "cli63 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^f32 seat ok$' \
+        || fail "cli63 $arch: the f32-seat row is missing ($out)"
+      say "leg 3 ok: native63 $arch runs the f32 memory seat (the S-width fields, the narrowing stores)"
     else
       [ "$rc" = 101 ] || fail "cli9 $arch: expected rc=101, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^panic: division by zero$' \
@@ -1007,6 +1017,31 @@ if [ -x ./build/rho-self ]; then
     o59rc=$(cap 20 "$TMP/mac59.mac-arm64" >/dev/null 2>&1; echo $?)
     [ "$o59rc" = 42 ] || fail "mac59 exec: expected rc=42, got '$o59rc'"
     say "leg 4 ok: the callee-saved exclusion execs on the mac host (the pressure drop hook, exit 42)"
+    # session 52: THE UNALIGNED-WIDE LAW — enum payload lanes at
+    # tag+4 (the f64/i64/string-payload seats) through the x11
+    # LEA + zero-offset forms; also carries the stamp-seat and
+    # both-spilled store laws (the full main is the pressure row)
+    cp tests/ir/native62.rho "$TMP/mac62.rho"
+    cap 120 ./build/rho-self build "$TMP/mac62.rho" --target=native-mac-arm64 \
+        >"$TMP/mac62.log" 2>&1 \
+        || fail "rho-self native-mac wide build: $(tail -1 "$TMP/mac62.log")"
+    chmod +x "$TMP/mac62.mac-arm64"
+    o62=$(cap 20 "$TMP/mac62.mac-arm64" 2>/dev/null)
+    o62rc=$(cap 20 "$TMP/mac62.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$o62rc" = 42 ] || fail "mac62 exec: expected rc=42, got '$o62rc'"
+    printf '%s\n' "$o62" | grep -q '^wide ok$' \
+        || fail "mac62 wide-ok row: ($o62)"
+    say "leg 4 ok: the unaligned-wide law execs on the mac host (payload lanes at tag+4, exit 42)"
+    # session 52: THE F32 MEMORY SEAT — f32 fields through the
+    # S-width forms with the narrowing stores
+    cp tests/ir/native63.rho "$TMP/mac63.rho"
+    cap 120 ./build/rho-self build "$TMP/mac63.rho" --target=native-mac-arm64 \
+        >"$TMP/mac63.log" 2>&1 \
+        || fail "rho-self native-mac f32seat build: $(tail -1 "$TMP/mac63.log")"
+    chmod +x "$TMP/mac63.mac-arm64"
+    o63rc=$(cap 20 "$TMP/mac63.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$o63rc" = 42 ] || fail "mac63 exec: expected rc=42, got '$o63rc'"
+    say "leg 4 ok: the f32 memory seat execs on the mac host (S-width fields + narrowing stores, exit 42)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

@@ -1,0 +1,89 @@
+// native63.rho — THE F32 MEMORY SEAT pin (session 52): an f32
+// STRUCT FIELD is a 4-byte lane. The old D-form stores wrote 8
+// bytes into it (amd64: movsd clobbering the neighbor lane;
+// arm64: the D form at off/8 truncating toward the tag word),
+// and the F4 rows had covered only f32 locals/args — a field
+// read back garbage on BOTH seats. THE LAW: a Store(F32) with
+// an f64-lane value narrows through the excluded scratch
+// (cvtsd2ss / FCVT) and the loads ride the S width (movss /
+// LDR St). This row holds: a field after an i32 (the 4-mod-8
+// seat), two adjacent f32s (the neighbor-lane clobber probe),
+// f32s in a nested ref, f32 arithmetic over fields, and the
+// enum-carried f64 payload twin.
+struct FS {
+  a: i32,
+  b: f32,
+}
+struct FS2 {
+  x: f32,
+  y: f32,
+}
+struct Holder {
+  fs: FS,
+  tag: i32,
+}
+enum Prec {
+  Exact(f64),
+  None,
+}
+struct Precise {
+  p: Prec,
+  n: i32,
+}
+fn main() -> i32 {
+  // the 4-mod-8 seat: b parks at +4
+  let p = FS { a: 1, b: 2.5 };
+  if p.b != 2.5 {
+    return 2;
+  }
+  if p.a != 1 {
+    return 3;
+  }
+  // the neighbor-lane probe: y immediately after x
+  let q = FS2 { x: 1.5, y: 2.5 };
+  if q.x != 1.5 {
+    return 4;
+  }
+  if q.y != 2.5 {
+    return 5;
+  }
+  if q.x + q.y != 4.0 {
+    return 6;
+  }
+  // mutation over the packed seat
+  let mut r = FS { a: 7, b: 0.5 };
+  r.b = 3.5;
+  if r.b != 3.5 || r.a != 7 {
+    return 7;
+  }
+  // nested through a ref
+  let h = Holder { fs: FS { a: 9, b: -1.25 }, tag: 4 };
+  if h.fs.b != -1.25 {
+    return 8;
+  }
+  if h.fs.a != 9 || h.tag != 4 {
+    return 9;
+  }
+  // arithmetic over fields
+  let s = FS2 { x: h.fs.b, y: q.y };
+  if s.x * s.y != -3.125 {
+    return 10;
+  }
+  // the f64 enum payload twin (the D-lane LEA at tag+4)
+  let pc = Precise { p: Prec.Exact(6.25), n: 2 };
+  match pc.p {
+    Prec.Exact(v) => {
+      if v != 6.25 {
+        return 11;
+      }
+    },
+    Prec.None => {
+      return 12;
+    },
+  }
+  if pc.n != 2 {
+    return 13;
+  }
+  printf("f32 seat ok\n");
+  return 42;
+}

@@ -844,21 +844,29 @@ test "isel load/store: amd64 pins the SIB-less disp8 round-trip" {
       assert(b[14] == 72 && b[15] == 139 && b[16] == 80 && b[17] == 16);
     },
   }
-  // an unaligned-or-huge offset refuses by name on arm64 only
-  // (session 52: the refusal names the fn + the width + the
-  // offset — the F12 diagnostics; the unaligned-wide law's cut
-  // will flip this row to the encoding)
+  // THE UNALIGNED-WIDE LAW (session 52): a wide access at a
+  // 4-mod-8 offset (the enum payload lane at tag+4) now ENCODES
+  // on arm64 — the address LEAs into the excluded scratch and
+  // the zero-offset form reads/writes through it (the old row
+  // asserted the refusal; off/8 would have truncated toward the
+  // tag word, so the gate was load-bearing until this law)
   let mut i2 = Vec[Inst] { buf: [], n: 0 };
   i2.push(Inst { dst: 2, op: IrOp.Load(IrTy.I64, Val.Reg(0), 12) });
   let mut b2 = Vec[IrBlock] { buf: [], n: 0 };
   b2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i2, term: Term.Ret(Val.Reg(2)) });
   let f2 = IrFunc { name: "unaligned", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b2, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_arm64(f2) {
-    Result.Ok(_) => {
-      panic("unaligned arm64 offset must refuse");
-    },
     Result.Err(e) => {
-      assert(str_contains(e, "unaligned: load i64 at +12"));
+      panic("unaligned arm64 wide load must encode: " + e);
+    },
+    Result.Ok(b) => {
+      // the base (no home) reloads through x10 (F94003EA), then
+      // THE UNALIGNED-WIDE LEA: ADD x10, x10, #12 (9100314A) —
+      // the read-then-write over the base's own seat — then LDR
+      // x0, [x10] (F9400140), the zero-offset form
+      assert(wd(b, 4) == 4181722090);
+      assert(wd(b, 8) == 2432708938);
+      assert(wd(b, 12) == 4181721408);
     },
   }
   match isel_amd64(f2) {
@@ -6756,6 +6764,173 @@ test "native rt N1.1g: the eq engine pins its law bytes (amd64 — the worklist/
         }
         j = j + 1;
       }
+    },
+  }
+}
+
+// ---- session 52: THE UNALIGNED-WIDE LAW + THE F32 MEMORY SEAT (the byte pins) -----------------
+test "native seam session 52: the unaligned-wide LEA — a wide lane at a 4-mod-8 offset encodes (the enum payload seat)" {
+  // the shape the enum row produces: the payload's 8-byte lane
+  // parked at tag+4. arm64: the STORE LEAs into x11 (the def
+  // park — the value's spill reload would claim x10 after), the
+  // LOAD into x10 (the base consumed by the read-then-write);
+  // the zero-offset forms are alignment-free. amd64 keeps the
+  // plain unaligned disp8 moves (legal there — the parity pin)
+  let mut p = Vec[IrParam] { buf: [], n: 0 };
+  p.push(IrParam { reg: 0, ty: IrTy.I64 });
+  p.push(IrParam { reg: 1, ty: IrTy.I64 });
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 0, op: IrOp.Store(IrTy.I64, Val.Reg(0), Val.Reg(1), 20) });
+  i1.push(Inst { dst: 2, op: IrOp.Load(IrTy.I64, Val.Reg(0), 20) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
+  let f = IrFunc { name: "uw", params: p, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f) {
+    Result.Err(e) => {
+      panic("uw-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // ADD x11, x0, #20; STR x1, [x11]; ADD x10, x0, #20; LDR x1, [x10]
+      assert(wd(b, 0) == 2432716811);
+      assert(wd(b, 4) == 4177527137);
+      assert(wd(b, 8) == 2432716810);
+      assert(wd(b, 12) == 4181721409);
+    },
+  }
+  let mut p2 = Vec[IrParam] { buf: [], n: 0 };
+  p2.push(IrParam { reg: 0, ty: IrTy.I64 });
+  p2.push(IrParam { reg: 1, ty: IrTy.I64 });
+  let mut i2 = Vec[Inst] { buf: [], n: 0 };
+  i2.push(Inst { dst: 0, op: IrOp.Store(IrTy.I64, Val.Reg(0), Val.Reg(1), 20) });
+  i2.push(Inst { dst: 2, op: IrOp.Load(IrTy.I64, Val.Reg(0), 20) });
+  let mut b2 = Vec[IrBlock] { buf: [], n: 0 };
+  b2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i2, term: Term.Ret(Val.Reg(2)) });
+  let f2 = IrFunc { name: "uwa", params: p2, ret: IrTy.I64, ret_void: false, blocks: b2, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(f2) {
+    Result.Err(e) => {
+      panic("uw-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // mov [rax+0x14], rdx (48 89 50 14) — the unaligned disp8
+      // store stays; amd64 tolerates it, the parity pin
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 137, 80, 20], n: 4 })));
+      // mov rdx, [rax+0x14] (48 8B 50 14)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 139, 80, 20], n: 4 })));
+    },
+  }
+}
+test "native seam session 52: THE F32 MEMORY SEAT — an f32 field narrows at the store, loads ride the S width" {
+  // the F4 rows covered f32 locals/args; the STRUCT FIELD seat
+  // wrote 8 bytes through the D forms (amd64: movsd into the
+  // 4-byte field, clobbering the neighbor; arm64: the D form at
+  // off/8 truncated). THE LAW: a Store(F32) with a D-lane value
+  // (the f64 consts) narrows through the excluded scratch —
+  // cvtsd2ss xmm14 / FCVT s31 — and the Load(F32) rides the
+  // S-width form (movss / LDR St)
+  let mut p = Vec[IrParam] { buf: [], n: 0 };
+  p.push(IrParam { reg: 0, ty: IrTy.I64 });
+  p.push(IrParam { reg: 1, ty: IrTy.F64 });
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 0, op: IrOp.Store(IrTy.F32, Val.Reg(0), Val.Reg(1), 20) });
+  i1.push(Inst { dst: 2, op: IrOp.Load(IrTy.F32, Val.Reg(0), 20) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
+  // lanes: base int, value f64 (the const shape), dst f32
+  let mut lv = Vec[u32] { buf: [], n: 0 };
+  lv.push(1);
+  lv.push(3);
+  lv.push(2);
+  let f = IrFunc { name: "f32m", params: p, ret: IrTy.F32, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f) {
+    Result.Err(e) => {
+      panic("f32m-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // FCVT s31, v0 (1E62401F); STR s31, [x0, #20] (BD00141F);
+      // LDR s0, [x0, #20] (BD401400)
+      assert(wd(b, 0) == 509755423);
+      assert(wd(b, 4) == 3170898975);
+      assert(wd(b, 8) == 3175093248);
+    },
+  }
+  let mut p2 = Vec[IrParam] { buf: [], n: 0 };
+  p2.push(IrParam { reg: 0, ty: IrTy.I64 });
+  p2.push(IrParam { reg: 1, ty: IrTy.F64 });
+  let mut i2 = Vec[Inst] { buf: [], n: 0 };
+  i2.push(Inst { dst: 0, op: IrOp.Store(IrTy.F32, Val.Reg(0), Val.Reg(1), 20) });
+  i2.push(Inst { dst: 2, op: IrOp.Load(IrTy.F32, Val.Reg(0), 20) });
+  let mut b2 = Vec[IrBlock] { buf: [], n: 0 };
+  b2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i2, term: Term.Ret(Val.Reg(2)) });
+  let mut lv2 = Vec[u32] { buf: [], n: 0 };
+  lv2.push(1);
+  lv2.push(3);
+  lv2.push(2);
+  let f2 = IrFunc { name: "f32ma", params: p2, ret: IrTy.F32, ret_void: false, blocks: b2, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv2, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(f2) {
+    Result.Err(e) => {
+      panic("f32m-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // cvtsd2ss xmm14, xmm0 (F2 44 0F 5A F0) — the narrowing
+      // through the excluded xmm14
+      assert(has_bytes(b, kb(Vec[u8] { buf: [242, 68, 15, 90, 240], n: 5 })));
+      // movss [rax+0x14], xmm14 (F3 44 0F 11 70 14)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [243, 68, 15, 17, 112, 20], n: 6 })));
+      // movss xmm0, [rax+0x14] (F3 0F 10 40 14) — the S-width load
+      assert(has_bytes(b, kb(Vec[u8] { buf: [243, 15, 16, 64, 20], n: 5 })));
+    },
+  }
+  // the f64 twin at a 4-mod-8 offset: the D-lane LEA pair
+  let mut p3 = Vec[IrParam] { buf: [], n: 0 };
+  p3.push(IrParam { reg: 0, ty: IrTy.I64 });
+  p3.push(IrParam { reg: 1, ty: IrTy.F64 });
+  let mut i3 = Vec[Inst] { buf: [], n: 0 };
+  i3.push(Inst { dst: 0, op: IrOp.Store(IrTy.F64, Val.Reg(0), Val.Reg(1), 20) });
+  i3.push(Inst { dst: 2, op: IrOp.Load(IrTy.F64, Val.Reg(0), 20) });
+  let mut b3 = Vec[IrBlock] { buf: [], n: 0 };
+  b3.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i3, term: Term.Ret(Val.Reg(2)) });
+  let mut lv3 = Vec[u32] { buf: [], n: 0 };
+  lv3.push(1);
+  lv3.push(3);
+  lv3.push(3);
+  let f3 = IrFunc { name: "f64u", params: p3, ret: IrTy.F64, ret_void: false, blocks: b3, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv3, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f3) {
+    Result.Err(e) => {
+      panic("f64u-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // ADD x11, x0, #20; STR d0, [x11] (FD000160); ADD x10, x0, #20; LDR d0, [x10] (FD400140)
+      assert(wd(b, 0) == 2432716811);
+      assert(wd(b, 4) == 4244636000);
+      assert(wd(b, 8) == 2432716810);
+      assert(wd(b, 12) == 4248830272);
+    },
+  }
+}
+test "native seam session 52: THE STAMP SEAT LAW — the walk-stamp id rides x11, never a homed seat" {
+  // the draft's MOVZ W9 collided with a base HOMED in x9 under
+  // pressure (native62's ninth ctor): STR W9,[x9+8] wrote the id
+  // word to ADDRESS id+8 — a layout-dependent segfault. The id
+  // now rides the def park (x11 — a stamp has no dst)
+  let mut p = Vec[IrParam] { buf: [], n: 0 };
+  p.push(IrParam { reg: 0, ty: IrTy.Ref });
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 0, op: IrOp.WalkStampId(Val.Reg(0), 7) });
+  i1.push(Inst { dst: 1, op: IrOp.Load(IrTy.Ref, Val.Reg(0), 0) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(1)) });
+  let mut lv = Vec[u32] { buf: [], n: 0 };
+  lv.push(1);
+  lv.push(1);
+  let f = IrFunc { name: "stamp", params: p, ret: IrTy.Ref, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(f) {
+    Result.Err(e) => {
+      panic("stamp-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // MOVZ X11, #7 (D28000EB); STR W11, [X0, #8] (B900080B)
+      assert(wd(b, 0) == 3531604203);
+      assert(wd(b, 4) == 3103787019);
     },
   }
 }
