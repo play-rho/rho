@@ -1277,3 +1277,20 @@ and `intrinsics.native` (D6).
       (struct/enum keys — HashStep has no native consumer yet)
       and the eq engine's native seat audit; the demo-only
       npadb/nsprint_* twins and the two-pool debt stand.]
+      [SEAM LANDED 2026-10-15 session 51: the fnv.rho pure-move
+      split — cut 6's registered follow-through (the
+      new-surface-in-new-files law). backends/native/fnv.rho
+      (281 lines) carries rt_emit_fnv_amd64 (the amd64 family's
+      one wire — returns 1 when the name was an fnv kernel, the
+      dispatcher position preserved) + emit_fnvs_arm64 +
+      emit_fnvstr_arm64; mn_movd_gpr_xmm moved WITH it from
+      lib.rho into mn.rho (the mnemonic layer's own — it had
+      stayed behind the 9a cut), lib.rho re-exporting per-symbol
+      so the facade surface (battery_native's
+      backends.native.mn_movd_gpr_xmm import) is unchanged.
+      PROOFS the split is inert: battery_native 101/101 (the
+      fnv row's exact rt byte pins — the emitters emit identical
+      bytes from their new home), battery_macho 20/20 (native57
+      twice-build determinism), rho test tests 331/331, BOTH
+      canaries byte-identical, fnv.rho + mn.rho fmt-clean.
+      lib.rho: 17,142 → 16,915 lines.]

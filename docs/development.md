@@ -76,8 +76,9 @@ fmt-clean and gate leg 4 proves the fixpoint.
 | `wip/` | design sketches — not part of any build |
 
 **File-size law**: no source file exceeds 2,000 lines. The law is
-**currently violated** — worst `backends/native/lib.rho` (15.7k,
-down from 17.0k), `ir/lower.rho` (12.3k) and `check/lib.rho`
+**currently violated** — worst `backends/native/lib.rho` (16.9k
+after the N1.1f-cut-6 fnv.rho seam landed 2026-10-15; 17.1k
+before it), `ir/lower.rho` (12.3k) and `check/lib.rho`
 (8.3k) — and the repayment is staged: the first pure-move cuts
 landed 2026-10-14 (`backends/native/regfile.rho` — regs/ABI/
 targets/regalloc; `emit.rho` — the Asm builder; `mn.rho` — the

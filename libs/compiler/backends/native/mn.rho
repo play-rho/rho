@@ -1059,3 +1059,20 @@ pub fn mn_mov_x(mut a: Asm, rd: i32, rm: i32) {
   let w = 2852127712 as i64 | rm as i64 << 16 | rd as i64;
   a.emit32le(w as u32);
 }
+// movd r32, xmm (the f32 bits OUT — the eq/ne arithmetic law's
+// extract). THE FIELD LAW: 0F 7E seats the XMM (our src) in the
+// REG field and the GPR (our dst) in RM — the first draft sat
+// them reversed and the bytes read `movd r14d, xmm1` at exec
+// (caught by the f32 eq-lit probe; the F4a pins had not run yet
+// — the const-type break — so the reversal slipped through).
+// Cut from lib.rho at the fnv.rho seam (the mnemonic layer's
+// own; a pure move — the byte pins prove it inert).
+pub fn mn_movd_gpr_xmm(mut a: Asm, dst: i32, src: i32) {
+  a.emit8(102);
+  let rex = 64 | src >> 3 << 2 | dst >> 3;
+  a.emit8(rex as u8);
+  a.emit8(15);
+  a.emit8(126);
+  let m = 192 | (src & 7) << 3 | dst & 7;
+  a.emit8(m as u8);
+}

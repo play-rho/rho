@@ -118,6 +118,13 @@ use mn.mn_movsxd_mr;
 use mn.mn_mov_r64_mr_idx8;
 use mn.mn_neg;
 use mn.mn_not;
+use mn.mn_movd_gpr_xmm;
+// the FNV family's seat emitters — cut to fnv.rho at the
+// new-surface-in-new-files seam (a pure move; the rt byte pins
+// prove the split inert)
+use fnv.rt_emit_fnv_amd64;
+use fnv.emit_fnvs_arm64;
+use fnv.emit_fnvstr_arm64;
 use mn.mn_div_r64;
 use mn.mn_add_r8_imm8;
 use mn.mn_movb_mr_r8;
@@ -247,6 +254,7 @@ pub use mn.mn_movsxd_mr;
 pub use mn.mn_mov_r64_mr_idx8;
 pub use mn.mn_neg;
 pub use mn.mn_not;
+pub use mn.mn_movd_gpr_xmm;
 pub use mn.mn_div_r64;
 pub use mn.mn_add_r8_imm8;
 pub use mn.mn_movb_mr_r8;
@@ -992,21 +1000,6 @@ pub fn mn_movd_xmm_gpr(mut a: Asm, dst: i32, src: i32) {
   a.emit8(15);
   a.emit8(110);
   let m = 192 | (dst & 7) << 3 | src & 7;
-  a.emit8(m as u8);
-}
-// movd r32, xmm (the f32 bits OUT — the eq/ne arithmetic law's
-// extract). THE FIELD LAW: 0F 7E seats the XMM (our src) in the
-// REG field and the GPR (our dst) in RM — the first draft sat
-// them reversed and the bytes read `movd r14d, xmm1` at exec
-// (caught by the f32 eq-lit probe; the F4a pins had not run yet
-// — the const-type break — so the reversal slipped through)
-pub fn mn_movd_gpr_xmm(mut a: Asm, dst: i32, src: i32) {
-  a.emit8(102);
-  let rex = 64 | src >> 3 << 2 | dst >> 3;
-  a.emit8(rex as u8);
-  a.emit8(15);
-  a.emit8(126);
-  let m = 192 | (src & 7) << 3 | dst & 7;
   a.emit8(m as u8);
 }
 // movsxd r64, r32 (R1: the lane-park width conv i32→i64 — the
@@ -13029,123 +13022,10 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     mn_ret(mut a);
     return Result.Ok(0);
   }
-  if name == "k.fnv_bool" || name == "k.fnv_i32" || name == "k.fnv_i64" || name == "k.fnv_f32" || name == "k.fnv_f64" {
-    // N1.1f cut 6: the amd64 twin of the FNV family — rdi=acc,
-    // rsi=v (ints) / xmm0 (floats, the bit move first); r8 the
-    // running value, r9 the byte count, r10 the PRIME, r11 the
-    // byte lane. acc = (acc ^ byte) * PRIME per byte, LE; the
-    // ±0.0 shapes fold the zero pattern
-    let pfx2: string = if name == "k.fnv_bool" {
-      "rfb"
-    } else {
-      if name == "k.fnv_i32" {
-        "rfi"
-      } else {
-        if name == "k.fnv_i64" {
-          "rfl"
-        } else {
-          if name == "k.fnv_f32" {
-            "rff"
-          } else {
-            "rfd"
-          }
-        }
-      }
-    };
-    if name == "k.fnv_f32" {
-      // movd esi, xmm0 (66 0F 7E C6 — the xmm sits in the REG
-      // field, movd_gpr_xmm's law); the ±0.0 test: bits [30:0]
-      // clear after the #33 shift is exactly ±0.0 — fold +0.0
-      mn_movd_gpr_xmm(mut a, 6, 0);
-      mn_mov_r64_r64(mut a, 8, 6);
-      mn_shl_r64_imm(mut a, 10, 33);
-      mn_test_rr(mut a, 10, 10);
-      mn_jne(mut a, pfx2 + "_nz");
-      mn_mov_r64_imm32(mut a, 8, 0);
-      // jmp _go (E9 rel32 — no unconditional-jump author)
-      a.emit8(233);
-      a.rel32(pfx2 + "_go", 0);
-      a.label(pfx2 + "_nz");
-      mn_mov_r64_r64(mut a, 8, 6);
-      a.label(pfx2 + "_go");
-    } else {
-      if name == "k.fnv_f64" {
-        // movq rsi, xmm0 (66 REX.W 0F 7E C6 — xmm_gpr, the 7E
-        // twin; the first draft rode movq_gpr_xmm's 6E and read
-        // rax into an xmm — the two authors are direction twins)
-        mn_movq_xmm_gpr(mut a, 6, 0);
-        mn_mov_r64_r64(mut a, 10, 6);
-        mn_shl_r64_imm(mut a, 10, 1);
-        mn_mov_r64_r64(mut a, 8, 6);
-        mn_test_rr(mut a, 10, 10);
-        mn_jne(mut a, pfx2 + "_go");
-        mn_mov_r64_imm32(mut a, 8, 0);
-        a.label(pfx2 + "_go");
-      } else {
-        mn_mov_r64_r64(mut a, 8, 6);
-      }
-    }
-    let nb: i32 = if name == "k.fnv_bool" {
-      1
-    } else {
-      if name == "k.fnv_i32" || name == "k.fnv_f32" {
-        4
-      } else {
-        8
-      }
-    };
-    mn_mov_r64_imm32(mut a, 9, nb);
-    mn_movabs(mut a, 10, 1099511628211);
-    a.label(pfx2 + "_b");
-    mn_test_rr(mut a, 9, 9);
-    mn_je(mut a, pfx2 + "_d");
-    // r11 = r8 & 0xff through the shift pair
-    mn_mov_r64_r64(mut a, 11, 8);
-    mn_shl_r64_imm(mut a, 11, 56);
-    mn_shr_r64_imm(mut a, 11, 56);
-    // xor r11, rdi = 49 31 FB (REX.WB — r11 rides the R/M field,
-    // B not R; the first draft's 4C read `xor rbx, r15` and
-    // clobbered callee-saved rbx), then r11 *= PRIME, rdi = r11
-    a.emit8(73);
-    a.emit8(49);
-    a.emit8(251);
-    mn_imul_r64(mut a, 11, 10);
-    mn_mov_r64_r64(mut a, 7, 11);
-    mn_shr_r64_imm(mut a, 8, 8);
-    mn_dec_r64(mut a, 9);
-    a.emit8(233);
-    a.rel32(pfx2 + "_b", 0);
-    a.label(pfx2 + "_d");
-    // rax = rdi (the SysV return seat — the acc lives in rdi)
-    mn_mov_r64_r64(mut a, 0, 7);
-    mn_ret(mut a);
-    return Result.Ok(0);
-  }
-  if name == "k.fnv_str" {
-    // (acc=rdi, ptr=rsi, len=rdx) — fold the content bytes;
-    // rcx=i, rax=byte, r9=PRIME
-    mn_mov_r64_imm32(mut a, 1, 0);
-    mn_movabs(mut a, 9, 1099511628211);
-    a.label("rfs_b");
-    mn_cmp_r64_r64(mut a, 1, 2);
-    mn_jb(mut a, "rfs_bd");
-    mn_mov_r64_r64(mut a, 0, 7);
-    mn_ret(mut a);
-    a.label("rfs_bd");
-    mn_ldrb8_idx(mut a, 0, 6, 1);
-    // xor rax, rdi = 48 31 F8 (plain REX.W — rax is the R/M, rdi
-    // the REG; the first draft's 4C read `xor rax, r15`)
-    a.emit8(72);
-    a.emit8(49);
-    a.emit8(248);
-    mn_imul_r64(mut a, 0, 9);
-    mn_mov_r64_r64(mut a, 7, 0);
-    // inc rcx (48 FF C1 — the io_open loop's own raw form)
-    a.emit8(72);
-    a.emit8(255);
-    a.emit8(193);
-    a.emit8(233);
-    a.rel32("rfs_b", 0);
+  // N1.1f cut 6: the FNV family — the emitters live in fnv.rho
+  // (the new-surface-in-new-files law); the wire preserves the
+  // historical dispatch position (before the k.alloc arm)
+  if rt_emit_fnv_amd64(name, mut a) == 1 {
     return Result.Ok(0);
   }
   if name == "k.alloc" {
@@ -15358,116 +15238,9 @@ fn emit_kcopy_arm64(mut a: Asm) {
   mn_add_imm(mut a, 31, 31, 48);
   mn_ret64(mut a);
 }
-// N1.1f cut 6: the FNV scalar family, the wasm kernel_eq twin
-// (hashed collections over scalar keys). acc = (acc ^ byte) *
-// PRIME per byte, little-endian; floats normalize -0.0 to +0.0
-// (the ±0.0 shapes fold the zero pattern), then fold their
-// pattern bytes. x0=acc, the value rides x1 (ints) or s0/d0
-// (floats, the bit move first), x2 the running value, x3 the
-// byte count, x4 the PRIME, x5 the byte lane, x6 the eor scratch
-fn emit_fnvs_arm64(mut a: Asm, name: string) {
-  let pfx2: string = if name == "k.fnv_bool" {
-    "rt_fb"
-  } else {
-    if name == "k.fnv_i32" {
-      "rt_fi"
-    } else {
-      if name == "k.fnv_i64" {
-        "rt_fl"
-      } else {
-        if name == "k.fnv_f32" {
-          "rt_ff"
-        } else {
-          "rt_fd"
-        }
-      }
-    }
-  };
-  if name == "k.fnv_f32" {
-    // the bit move, then the ±0.0 test: the low 31 bits clear
-    // (the sign dropped by the #33 shift) is exactly ±0.0 —
-    // fold the zero pattern
-    mn_fmov_w_s(mut a, 1, 0);
-    mn_lsl_x_imm(mut a, 10, 1, 33);
-    mn_cbnz(mut a, 10, pfx2 + "_nz");
-    mn_movz(mut a, 1, 0);
-    a.label(pfx2 + "_nz");
-    mn_mov_x(mut a, 2, 1);
-  } else {
-    if name == "k.fnv_f64" {
-      mn_fmov_x_d(mut a, 1, 0);
-      mn_lsl_x_imm(mut a, 10, 1, 1);
-      mn_cbnz(mut a, 10, pfx2 + "_nz");
-      mn_movz(mut a, 1, 0);
-      a.label(pfx2 + "_nz");
-      mn_mov_x(mut a, 2, 1);
-    } else {
-      mn_mov_x(mut a, 2, 1);
-    }
-  }
-  let nb: i32 = if name == "k.fnv_bool" {
-    1
-  } else {
-    if name == "k.fnv_i32" || name == "k.fnv_f32" {
-      4
-    } else {
-      8
-    }
-  };
-  mn_movz(mut a, 3, nb);
-  // the PRIME 0x100000001B3: movz #0x1B3; movk #1, lsl#32
-  mn_movz(mut a, 4, 435);
-  mn_movk_hw(mut a, 4, 1, 2);
-  a.label(pfx2 + "_b");
-  mn_cbz(mut a, 3, pfx2 + "_d");
-  // x5 = x2 & 0xff through the shift pair (no and-imm author)
-  mn_mov_x(mut a, 5, 2);
-  mn_lsl_x_imm(mut a, 5, 5, 56);
-  mn_lsr_x_imm(mut a, 5, 5, 56);
-  // acc = (acc ^ byte) * PRIME: eor x6,x0,x5 = CA050006, then
-  // MADD over xzr
-  a.emit8(6);
-  a.emit8(0);
-  a.emit8(5);
-  a.emit8(202);
-  mn_madd(mut a, 0, 6, 4, 31);
-  mn_lsr_x_imm(mut a, 2, 2, 8);
-  mn_sub_imm(mut a, 3, 3, 1);
-  mn_b(mut a, pfx2 + "_b");
-  a.label(pfx2 + "_d");
-  mn_ret64(mut a);
-}
-// N1.1f cut 6: k.fnv_str(acc, ptr, len) — fold the CONTENT
-// bytes (the wasm twin's loop law). mac=1 runs the dual-test
-// normalizer on the ptr first (a pooled literal reaches here as
-// a 32MiB+off window const)
-fn emit_fnvstr_arm64(mut a: Asm, mac: i32) {
-  if mac == 1 {
-    mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
-    mn_cmp_reg(mut a, 1, 10);
-    mn_bcond(mut a, "rt_mfs_p", 2);
-    mn_add_rr(mut a, 1, 1, 27);
-    a.label("rt_mfs_p");
-  }
-  mn_movz(mut a, 3, 0);
-  // the PRIME ladder
-  mn_movz(mut a, 4, 435);
-  mn_movk_hw(mut a, 4, 1, 2);
-  a.label("rt_fs_b");
-  mn_cmp_reg(mut a, 3, 2);
-  mn_bcond(mut a, "rt_fs_d", 2);
-  mn_ldrb_idx(mut a, 5, 1, 3);
-  a.emit8(6);
-  a.emit8(0);
-  a.emit8(5);
-  a.emit8(202);
-  mn_madd(mut a, 0, 6, 4, 31);
-  mn_add_imm(mut a, 3, 3, 1);
-  mn_b(mut a, "rt_fs_b");
-  a.label("rt_fs_d");
-  mn_ret64(mut a);
-}
+// N1.1f cut 6: the FNV arm64 emitters — cut to fnv.rho at the
+// new-surface-in-new-files seam (a pure move; the dispatch sites
+// below and in the mac table call through the use imports)
 pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // movz x8,#64; svc #0; ret
