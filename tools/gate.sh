@@ -265,8 +265,13 @@ fn main() -> i32 {
 DRV
 fmtbad=0
 mkdir -p /tmp/gate-fmt
+# F7 (session 51): the two-star backend siblings ride too — the
+# old globs missed backends/{wasm,native}/*.rho entirely (a
+# coverage gap from the split era: new sibling files were never
+# fmt-checked by the gate)
 for f in libs/compiler/lib.rho libs/compiler/*/lib.rho \
-         libs/compiler/*/*.rho std/*/lib.rho; do
+         libs/compiler/*/*.rho libs/compiler/*/*/*.rho \
+         std/*/lib.rho; do
     [ -f "$f" ] || continue
     cap 150 ./build/rho run libs/compiler/zz_gate_fmt.rho \
         --set path="$f" --set out=/tmp/gate-fmt/r1.rho \
@@ -317,7 +322,7 @@ for f in tests/corpus/*_test.rho tests/lang/*_test.rho \
          tests/print/*_test.rho tests/params/*_test.rho \
          tests/std/*_test.rho \
          std/*/lib.rho libs/compiler/lib.rho \
-         libs/compiler/*/lib.rho \
+         libs/compiler/*/lib.rho libs/compiler/*/*/*.rho \
          tests/ir/*.rho \
          tests/strops/*_test.rho tests/multiline/*_test.rho \
          tests/robust/*_test.rho; do
