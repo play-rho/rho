@@ -1107,3 +1107,41 @@ and `intrinsics.native` (D6).
       smoke leg 4 grew the native28/29 exec rows (the leg-3
       goldens). NEXT: N1.1f cut 3 — the float lane (the isel row
       surface first, then the F3 rt family), then the io family.]
+      [CUT N1.1f-3 LANDED 2026-10-14 session 49: THE FORMAT VERB
+      RUNS ON THE MAC HOST — native54 execs rc 42 (every hole
+      kind the lane carries: strings, ints with width/align/
+      zero, bools, escapes, the empty format, equality and concat
+      over the builder's result). THE ROOT CAUSE the cut-2
+      bisect found: the "float lane's isel row-surface refusal"
+      was NOT about floats at all — format("x") with NO holes
+      refused; low_fmt_call_native types k.buf_alloc's dst as a
+      Buf2 ROW (vregs_typed + SlotGet-0) while low_make types it
+      scalar, and the mac widening's scalar treatment
+      (reg_tys[dst] = I64) clobbered the row base so the
+      subsequent SlotGet(0) failed slot_row_ok. THE WIDENING LAW
+      (ir/model.rho, the fix): a Buf2 ROW dst keeps its row
+      surface — only the lane-0 slot widens; a scalar dst flips
+      whole to i64. AND the widening grew the builder-ptr list:
+      k.append + nb_appi/appu/appb/pads/appbool — their scalar
+      I32 dsts are pointer lanes (the len reload derefs [np-8]
+      after every append; un-widened they would truncate and
+      fault at the reload). THE RT SURFACE: the composites hold
+      no syscalls and no pooled ptrs (renders in their own
+      frames, "true"/"false" ride immediates, x16/x17 scratch is
+      free — no svc inside), so the shared arm64 cores seat
+      DIRECTLY on the mac seat (npadb/nsprint stay unported —
+      the lower never emits them: npadb was transitional, the
+      nsprint twins are demo-IR only). PROOFS: tests/ir/
+      native54.rho (the E2E — wasm lane rc 42, the mac host exec
+      rc 42 with byte-identical stdout, both linux lanes build);
+      battery_macho 18/18 (the NEW format-verb row: nb_appbool's
+      't'/'f' immediates D2800E8E/D2800CCE + twice-build
+      determinism; the gates row now pins the plain rt miss
+      "nflt_sprint" — the float wall is the LAST fmt wall);
+      battery_native 99/99 (the widening runs ONLY on the mac
+      lane — linux bytes untouched); rho test tests 331/331;
+      both canaries byte-identical; native_smoke grew native54 in
+      BOTH legs (the leg-3 probe list + goldens, the leg-4 mac
+      exec row). NEXT: N1.1f cut 4 — the float rt family
+      (nflt_sprint/nflt_sprint_fix/nb_appflt/nflt_print + the
+      bn_* kernels), then the io family.]

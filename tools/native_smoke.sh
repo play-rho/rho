@@ -403,7 +403,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -579,6 +579,13 @@ if [ -x ./build/rho-self ]; then
     elif [ "$probe" = native43 ]; then
       [ "$rc" = 0 ] || fail "cli43 $arch: expected rc=0, got '${rc:-none}' ($out)"
       say "leg 3 ok: native43 $arch returns the minimal row seat without clobbering the frame (R5: the LR-slot pin — pre-fix arm64 exit 135)"
+    elif [ "$probe" = native54 ]; then
+      [ "$rc" = 42 ] || fail "cli54 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^abc-def/true false/\[   42\]\[42   \]\[ 42  \]\[-0042\]$' \
+        || fail "cli54 $arch: the format-verb row is wrong ($out)"
+      printf '%s\n' "$out" | grep -q '^\[18446744073709551615\]$' \
+        || fail "cli54 $arch: the u64 width row is wrong ($out)"
+      say "leg 3 ok: native54 $arch builds the format verb through the composite cores (the builder family, equality on the result)"
     elif [ "$probe" = native34 ]; then
       [ "$rc" = 0 ] || fail "cli34 $arch: expected rc=0, got '${rc:-none}' ($out)"
       # the aggregate suite's key rows (the full stdout rides
@@ -831,6 +838,22 @@ if [ -x ./build/rho-self ]; then
     printf '%s\n' "$p29" | grep -q '^\[00ff\]$' \
         || fail "mac29 zfill hex row: ($p29)"
     say "leg 4 ok: the base family execs on the mac host (x/X/o/b + the mask law, native29)"
+    # N1.1f cut 3: the format VERB — the builder family over the
+    # row-preserving widening (buf_alloc's Buf2 dst + the nb_*
+    # composites + the [np-8] len reloads on full pointers)
+    cp tests/ir/native54.rho "$TMP/mac54.rho"
+    cap 120 ./build/rho-self build "$TMP/mac54.rho" --target=native-mac-arm64 \
+        >"$TMP/mac54.log" 2>&1 \
+        || fail "rho-self native-mac format-verb build: $(tail -1 "$TMP/mac54.log")"
+    chmod +x "$TMP/mac54.mac-arm64"
+    fvo=$(cap 20 "$TMP/mac54.mac-arm64" 2>/dev/null)
+    fvrc=$(cap 20 "$TMP/mac54.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$fvrc" = 42 ] || fail "mac54 exec: expected rc=42, got '$fvrc'"
+    printf '%s\n' "$fvo" | grep -q '^abc-def/true false/\[   42\]\[42   \]\[ 42  \]\[-0042\]$' \
+        || fail "mac54 format-verb row: ($fvo)"
+    printf '%s\n' "$fvo" | grep -q '^\[18446744073709551615\]$' \
+        || fail "mac54 u64 width row: ($fvo)"
+    say "leg 4 ok: the format verb execs on the mac host (the builder family + equality, exit 42)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

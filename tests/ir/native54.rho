@@ -1,0 +1,34 @@
+// native54.rho — the N1.1f cut 3 pin: the format VERB runs on
+// the mac lane (the builder family — buf_alloc's row dst keeps
+// its row surface through the lane-0 widening, the nb_* composite
+// appends, the len reloads from [np-8] over full pointers).
+// Every hole kind the mac lane carries today: strings, ints
+// (signed/unsigned, width/align/zero), bools, escapes, the empty
+// format, the doubled braces — and the builder's RESULT rides
+// equality + concat (the whole kernel surface in one program).
+// The float holes keep their own gate (native17 names nflt_sprint).
+fn main() -> i32 {
+  let a = format("{}-{}", "abc", "def");
+  if a != "abc-def" {
+    return 3;
+  }
+  let n = format("[{:5}][{:<5}][{:^5}][{:05}]", 42, 42, 42, -42);
+  if n != "[   42][42   ][ 42  ][-0042]" {
+    return 4;
+  }
+  let b = format("{} {}", true, false);
+  let joined = a + "/" + b + "/" + n;
+  printf("{}\n", joined);
+  let big: u64 = 18446744073709551615;
+  let u = format("{:>20}", big);
+  printf("[{}]\n", u);
+  let e = format("");
+  if e != "" {
+    return 5;
+  }
+  let esc = format("{{}}");
+  if esc != "{}" {
+    return 6;
+  }
+  return 42;
+}

@@ -564,8 +564,29 @@ pub fn IrFunc.widen_buf_lane0_mac(mut self) {
         },
         IrOp.Call(tn, _) => {
           if tn == "k.sretain" || tn == "k.buf_alloc" {
-            self.reg_tys.set(dst as usize, IrTy.I64);
-            self.reg_lanes.set(dst as usize, 1 as u32);
+            // N1.1f cut 3: a Buf2 ROW dst keeps its row surface —
+            // the format verb types buf_alloc's dst as a row and
+            // SlotGets its lanes (low_fmt_call_native), while
+            // low_make types it scalar; the scalar flip clobbered
+            // the row base and the whole format verb refused at
+            // the isel's slot_row_ok. A row dst only widens its
+            // lane-0 slot; a scalar dst flips whole to i64
+            if dst as usize < self.reg_tys.len() && self.reg_tys.get(dst as usize).get() == IrTy.Buf2 {
+              self.reg_lanes.set(dst as usize, 1 as u32);
+            } else {
+              self.reg_tys.set(dst as usize, IrTy.I64);
+              self.reg_lanes.set(dst as usize, 1 as u32);
+            }
+          }
+          // N1.1f cut 3: the builder-ptr composites — their scalar
+          // I32 dsts are pointer lanes (the len reload derefs
+          // [np-8] after every append); they travel full on the
+          // mac lane or the truncation would fault at the reload
+          if tn == "k.append" || tn == "nb_appi" || tn == "nb_appu" || tn == "nb_appb" || tn == "nb_pads" || tn == "nb_appbool" {
+            if dst as usize < self.reg_tys.len() && self.reg_tys.get(dst as usize).get() != IrTy.Buf2 {
+              self.reg_tys.set(dst as usize, IrTy.I64);
+              self.reg_lanes.set(dst as usize, 1 as u32);
+            }
           }
         },
         _ => {},

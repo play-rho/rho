@@ -351,17 +351,85 @@ test "macho: build_native_mac lands the whole lane (deterministic, twice)" {
   }
 }
 test "macho: the darwin lane's gates refuse BY NAME" {
-  // N1.1f cut 2: the pad/directive family un-refused (npad/
-  //  ndigits/zfill/bits through the shared cores, seat mac), so
-  // the float wall is the row's refusal now — the isel's row
-  // surface (native17 names it before any rt fn rides)
+  // N1.1f cut 3: the format verb's row-surface wall FELL (the
+  // widening keeps Buf2 row dsts whole), so the float wall is a
+  // plain rt miss again — native17 names nflt_sprint (the F3
+  // family's later cut)
   match build_native_mac("tests/ir/native17.rho") {
     Result.Ok(_) => {
       assert(false);
     },
     Result.Err(e) => {
-      assert(str_contains(e, "slot_get rides the row surface"));
+      assert(str_contains(e, "nflt_sprint"));
     },
+  }
+}
+test "macho: the format verb lands (native54 builds, deterministic, the composite cores seat directly)" {
+  // N1.1f cut 3: the builder family — the composites hold no
+  // syscalls and no pooled ptrs (renders in their own frames,
+  // "true"/"false" ride immediates), so the shared arm64 cores
+  // seat directly; the widening flips their scalar ptr dsts to
+  // i64 lanes (the [np-8] len reloads deref full pointers) and
+  // keeps buf_alloc's Buf2 row dsts whole (the row surface law).
+  // nb_appbool's immediates pin the direct seat: movz x14,#116
+  // ('t') and movz x14,#102 ('f')
+  let mut a1 = Asm.new();
+  match rt_emit_pt_arm64_mac("nb_appbool", mut a1, 0) {
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let bo = match a1.finish() {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let mut w1: usize = 0;
+  let mut has_t = false;
+  let mut has_f = false;
+  while w1 + 4 <= len(bo) as usize {
+    let w = bo[w1] as u64 | bo[w1 + 1] as u64 << 8 | bo[w1 + 2] as u64 << 16 | bo[w1 + 3] as u64 << 24;
+    if w == 3531607694 {
+      has_t = true;
+    }
+    if w == 3531607246 {
+      has_f = true;
+    }
+    w1 = w1 + 1;
+  }
+  assert(has_t);
+  assert(has_f);
+  // the E2E: every hole kind the lane carries (strings, ints
+  // with width/align/zero, bools, escapes, the empty format) +
+  // equality over the builder's result — builds twice, identical
+  let a = match build_native_mac("tests/ir/native54.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let b2 = match build_native_mac("tests/ir/native54.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let mut k: usize = 0;
+  while k < len(a) as usize {
+    assert(a[k] == b2[k]);
+    k = k + 1;
   }
 }
 test "macho: the directive family lands (native28+native29 build, deterministic, the normalizer + seat bytes)" {

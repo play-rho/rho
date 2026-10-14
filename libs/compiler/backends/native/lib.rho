@@ -15992,7 +15992,34 @@ pub fn rt_emit_pt_arm64_mac(name: string, mut a: Asm, pool_top: i64) -> Result[i
     emit_pbitsz_arm64(mut a, 2, "rt_mbw", 1);
     return Result.Ok(0);
   }
-  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the directive family; the walls left: the buffer composites, floats, io)");
+  if name == "nb_pads" {
+    // N1.1f cut 3: the format verb's builder family — the
+    // composites hold no syscalls and no pooled ptrs (the
+    // renders live in their own frames, "true"/"false" ride
+    // immediates), so the shared cores seat directly; the
+    // builder ptr args arrive FULL (the widening flips the
+    // composite dsts to i64 lanes) and k.append's own
+    // normalizer covers the rest
+    emit_nbpads_arm64(mut a, "rt_mps2");
+    return Result.Ok(0);
+  }
+  if name == "nb_appi" {
+    emit_nbapp_arm64(mut a, "rt_mai", true);
+    return Result.Ok(0);
+  }
+  if name == "nb_appu" {
+    emit_nbapp_arm64(mut a, "rt_mau", false);
+    return Result.Ok(0);
+  }
+  if name == "nb_appb" {
+    emit_nbappb_arm64(mut a, "rt_mab");
+    return Result.Ok(0);
+  }
+  if name == "nb_appbool" {
+    emit_nbappbool_arm64(mut a, "rt_mbo");
+    return Result.Ok(0);
+  }
+  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the directive family + the format verb's builder; the walls left: floats, io)");
 }
 // the solo byte form and the LIST form (the kernel fns reference
 // each other through fn_<name> labels — only a shared builder
