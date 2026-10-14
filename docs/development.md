@@ -205,3 +205,37 @@ compiler corpus column), `tools/ring.sh` (the self-host ring) and
 The previous implementation (`~/Developer/ningh-o/monorepo/rho`) is
 reference only: its specs and corpus programs may be consulted and
 adapted (test data), but **no implementation code is ever copied**.
+
+## The dev-efficiency ledger, session 51's additions (2026-10-15)
+
+The session's review findings, extending the ledger above (F1–F8 as
+registered in the status log; each landed fix carries its own roadmap entry):
+
+- **F8 — the untested surface is where the P0s hide**: multi-ref structs
+  segfaulted on amd64 / refused on arm64 for the WHOLE row arc because no
+  battery row pinned Ref memory forms. The kernel-surface law above
+  generalizes: EVERY IR op the lower can emit needs a byte pin, not just
+  kernel families. The ref-width row is the template.
+- **F6 — the two isels must agree on register-file law**: the arm64 isel
+  excluded callee-saved regs from allocation, the amd64 one did not, and no
+  test could see the difference until an rt fn's unsaved park met a
+  high-pressure fn. Cross-isel LAW parity (not just byte parity) needs its
+  own review row whenever one isel gains a rule.
+- **F7 — the gate's own coverage can rot**: the fmt legs' globs missed
+  every two-star backend sibling from the split era (fixed; the gate now
+  covers `libs/compiler/*/*/*.rho`). Lesson: when a directory gets deeper,
+  grep the gate's file lists for the old depth.
+- **F3 (measured now)**: one `rho-self` invocation costs ~10s wall for a
+  small file (the interpreted self compiler compiling itself first). The
+  smoke's ~76 sequential builds ≈ the whole ~25 min wall. A batch-request
+  mode for zz_selfcli (one process, many requests) would cut it ~4× without
+  touching boot — registered as the candidate, deliberately NOT taken while
+  the differential's honesty depends on fresh interprets (see the ledger
+  above); revisit when the smoke exceeds ~40 min.
+- **The selfcli.txt collision law re-hit** (again): never run rho-self
+  while another rho-self consumer (the smoke, a parity leg) is live. The
+  request file is one global; concurrent writers corrupt each other silently.
+- **battery fuel law**: battery rows build WHOLE source files through the
+  interpreter — the 8i row builds native7 (2KB image) fine, but keep new
+  E2E rows companioned with a minimal pin when they grow (native55→57
+  precedent; native58/59 are small enough as-is).
