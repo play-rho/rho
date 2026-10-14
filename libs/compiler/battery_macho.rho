@@ -351,17 +351,71 @@ test "macho: build_native_mac lands the whole lane (deterministic, twice)" {
   }
 }
 test "macho: the darwin lane's gates refuse BY NAME" {
-  // N1.1f cut 3: the format verb's row-surface wall FELL (the
-  // widening keeps Buf2 row dsts whole), so the float wall is a
-  // plain rt miss again — native17 names nflt_sprint (the F3
-  // family's later cut)
-  match build_native_mac("tests/ir/native17.rho") {
+  // N1.1f cut 4: the float family un-refused (the bn kernels +
+  // both sprint cores + the two hole lanes seat directly), so
+  // the io wall is the row's refusal — native42 names k.io_open
+  // through the k.* allowlist gate
+  match build_native_mac("tests/ir/native42.rho") {
     Result.Ok(_) => {
       assert(false);
     },
     Result.Err(e) => {
-      assert(str_contains(e, "nflt_sprint"));
+      assert(str_contains(e, "k.io_open"));
+      assert(str_contains(e, "later darwin cut"));
     },
+  }
+}
+test "macho: the float family lands (native17 builds, deterministic, the bn kernels seat directly)" {
+  // N1.1f cut 4: the whole arm64 float band (bn_* + both sprint
+  // cores + the composites) holds no syscalls and no absolute
+  // refs — the renders live in the callers' frames over full
+  // pointers, so every core seats directly. bn_set64's first
+  // store pins the seat: str w1,[x0] = B9000001
+  let mut a1 = Asm.new();
+  match rt_emit_pt_arm64_mac("bn_set64", mut a1, 0) {
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let bs6 = match a1.finish() {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  assert(len(bs6) >= 4);
+  assert(bs6[0] == 1 && bs6[1] == 0 && bs6[2] == 0 && bs6[3] == 185);
+  // the E2E: the full float suite (shortest-roundtrip, the
+  // fixed-precision half-even law, the 309-digit windows, the
+  // prec-99 cap, the specials, both fmt lanes) builds twice,
+  // byte-identical — the exec proof rides the smoke's leg 4
+  let a = match build_native_mac("tests/ir/native17.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let b2 = match build_native_mac("tests/ir/native17.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let mut k: usize = 0;
+  while k < len(a) as usize {
+    assert(a[k] == b2[k]);
+    k = k + 1;
   }
 }
 test "macho: the format verb lands (native54 builds, deterministic, the composite cores seat directly)" {

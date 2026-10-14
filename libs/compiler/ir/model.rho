@@ -582,7 +582,7 @@ pub fn IrFunc.widen_buf_lane0_mac(mut self) {
           // I32 dsts are pointer lanes (the len reload derefs
           // [np-8] after every append); they travel full on the
           // mac lane or the truncation would fault at the reload
-          if tn == "k.append" || tn == "nb_appi" || tn == "nb_appu" || tn == "nb_appb" || tn == "nb_pads" || tn == "nb_appbool" {
+          if tn == "k.append" || tn == "nb_appi" || tn == "nb_appu" || tn == "nb_appb" || tn == "nb_pads" || tn == "nb_appbool" || tn == "nb_appflt" {
             if dst as usize < self.reg_tys.len() && self.reg_tys.get(dst as usize).get() != IrTy.Buf2 {
               self.reg_tys.set(dst as usize, IrTy.I64);
               self.reg_lanes.set(dst as usize, 1 as u32);

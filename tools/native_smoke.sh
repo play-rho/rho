@@ -854,6 +854,30 @@ if [ -x ./build/rho-self ]; then
     printf '%s\n' "$fvo" | grep -q '^\[18446744073709551615\]$' \
         || fail "mac54 u64 width row: ($fvo)"
     say "leg 4 ok: the format verb execs on the mac host (the builder family + equality, exit 42)"
+    # N1.1f cut 4: the float family — the bn kernels + both sprint
+    # cores + both hole lanes seat directly (no syscalls, no
+    # absolute refs); the leg-3 goldens pin the laws on the host
+    cp tests/ir/native17.rho "$TMP/mac17.rho"
+    cap 120 ./build/rho-self build "$TMP/mac17.rho" --target=native-mac-arm64 \
+        >"$TMP/mac17.log" 2>&1 \
+        || fail "rho-self native-mac float build: $(tail -1 "$TMP/mac17.log")"
+    chmod +x "$TMP/mac17.mac-arm64"
+    f17=$(cap 20 "$TMP/mac17.mac-arm64" 2>/dev/null)
+    f17rc=$(cap 20 "$TMP/mac17.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$f17rc" = 0 ] || fail "mac17 exec: expected rc=0, got '$f17rc'"
+    printf '%s\n' "$f17" | grep -q '^0.00 1 -1.5$' \
+        || fail "mac17 fix row: ($f17)"
+    printf '%s\n' "$f17" | grep -q '^\[-0003.14\]$' \
+        || fail "mac17 zfill row: ($f17)"
+    printf '%s\n' "$f17" | grep -q '^\[  3.14  \]$' \
+        || fail "mac17 center row: ($f17)"
+    printf '%s\n' "$f17" | grep -q '^nan inf -inf$' \
+        || fail "mac17 specials row: ($f17)"
+    printf '%s\n' "$f17" | awk 'NR==14 && length($0)==101 {found=1} END { exit found?0:1 }' \
+        || fail "mac17 prec-99 row: ($f17)"
+    printf '%s\n' "$f17" | grep -q '^2.5-0.123$' \
+        || fail "mac17 format-verb float row: ($f17)"
+    say "leg 4 ok: the float family execs on the mac host (both fmt lanes, the specials, exit 0)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

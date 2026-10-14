@@ -1145,3 +1145,38 @@ and `intrinsics.native` (D6).
       exec row). NEXT: N1.1f cut 4 — the float rt family
       (nflt_sprint/nflt_sprint_fix/nb_appflt/nflt_print + the
       bn_* kernels), then the io family.]
+      [CUT N1.1f-4 LANDED 2026-10-14 session 49: THE FLOAT
+      FAMILY RUNS ON THE MAC HOST — native17 (the full float
+      suite: the bare {} shortest-roundtrip law, the {:.N}
+      exact-expansion half-even law, the width/align/'0'
+      directives, the specials, the 309-digit windows, the
+      prec-99 cap, BOTH fmt lanes) execs rc 0 with stdout
+      byte-identical to the wasm lane. THE SHAPE: the whole
+      arm64 float band (the bn_* bignum kernels ~235 lines, the
+      two sprint cores ~870, the two composites) holds ZERO
+      syscalls and ZERO absolute refs — thirty inter-fn BLs only
+      (the bn siblings, k.append, nwrite — all present on the
+      mac seat), the renders live in the callers' frames over
+      FULL pointers — so every core seats DIRECTLY (dispatch
+      arms with rt_m* prefixes, no normalizers, no seat
+      threading). The float VALUE rides d0 (the FP seat — the
+      isel's arg walk already seats float lanes, proven on
+      linux); nb_appflt joined the widening's builder-ptr list
+      (its [np-8] len reload); nflt_print's dst is discarded.
+      PROOFS: native17 exec rc 0, stdout cmp-identical vs rho
+      run; battery_macho 19/19 (the NEW float row: bn_set64's
+      str w1,[x0] = B9000001 first cell + twice-build
+      determinism; the gates row now pins the IO wall — native42
+      names k.io_open through the k.* allowlist gate, the LAST
+      named darwin wall); battery_native 99/99 (linux bytes
+      untouched); rho test tests 331/331; the self canary
+      byte-identical; native_smoke leg 4 grew the native17 exec
+      row (the leg-3 goldens: the fix/zfill/center/specials
+      rows + the prec-99 length awk + the format-verb float
+      row). NEXT: N1.1f cut 5 — the io family (darwin syscall
+      numbers write=4/read=3/close=6/open=5 each |0x2000000 in
+      x16; io_open = the path-copy loop over the normalized path
+      + PLAIN open, no AT_FDCWD, flags 513/0 matching linux
+      577's no-trunc semantic; slice_copy = a direct share), and
+      with it the N1.1f row closes: every named darwin wall
+      down.]

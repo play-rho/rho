@@ -16019,7 +16019,55 @@ pub fn rt_emit_pt_arm64_mac(name: string, mut a: Asm, pool_top: i64) -> Result[i
     emit_nbappbool_arm64(mut a, "rt_mbo");
     return Result.Ok(0);
   }
-  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the directive family + the format verb's builder; the walls left: floats, io)");
+  if name == "bn_set64" {
+    // N1.1f cut 4: the float family — the whole arm64 band holds
+    // no syscalls and no absolute refs (thirty inter-fn BLs
+    // only; the renders live in the callers' frames, full
+    // pointers), so every core seats directly
+    emit_bn_set64_arm64(mut a, "rt_mbs6");
+    return Result.Ok(0);
+  }
+  if name == "bn_shl" {
+    emit_bn_shl_arm64(mut a, "rt_mbsh");
+    return Result.Ok(0);
+  }
+  if name == "bn_mul10" {
+    emit_bn_mul10_arm64(mut a, "rt_mbmu");
+    return Result.Ok(0);
+  }
+  if name == "bn_cmp" {
+    emit_bn_cmp_arm64(mut a, "rt_mbcp");
+    return Result.Ok(0);
+  }
+  if name == "bn_sub" {
+    emit_bn_sub_arm64(mut a, "rt_mbsb");
+    return Result.Ok(0);
+  }
+  if name == "bn_is_zero" {
+    emit_bn_is_zero_arm64(mut a, "rt_mbiz");
+    return Result.Ok(0);
+  }
+  if name == "bn_digstep" {
+    emit_bn_digstep_arm64(mut a, "rt_mbds");
+    return Result.Ok(0);
+  }
+  if name == "nflt_sprint" {
+    emit_nflt_sprint_arm64(mut a, "rt_mnfs");
+    return Result.Ok(0);
+  }
+  if name == "nflt_sprint_fix" {
+    emit_nflt_sprint_fix_arm64(mut a, "rt_mnff");
+    return Result.Ok(0);
+  }
+  if name == "nb_appflt" {
+    emit_nbappflt_arm64(mut a, "rt_mnba");
+    return Result.Ok(0);
+  }
+  if name == "nflt_print" {
+    emit_nfltp_arm64(mut a, "rt_mnpr");
+    return Result.Ok(0);
+  }
+  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the directives + the format verb + floats; the walls left: io)");
 }
 // the solo byte form and the LIST form (the kernel fns reference
 // each other through fn_<name> labels — only a shared builder
