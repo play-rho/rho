@@ -2099,11 +2099,14 @@ test "isel_amd64 7a: a spilled cmp dst writes its REX bytes (the slice-3 latent 
       panic("icmpdst: " + e);
     },
     Result.Ok(b) => {
-      // cmp rax, rdx; xor r11d, r11d; setl r11b; mov [rbp-8], r11
-      let mut seg = Vec[u8] { buf: [72, 57, 208, 69, 49, 219, 65, 15, 156, 195, 76, 137, 93, 248], n: 14 };
+      // cmp rax, rdx; xor r11d, r11d; setl r11b; mov [rbp-32], r11
+      // (the callee-saved exclusion moved the bool's spill slot
+      // -8 -> -32: the consts that seated rbx/r12 before now
+      // spill ahead of it; refresh of session 51's law)
+      let mut seg = Vec[u8] { buf: [72, 57, 208, 69, 49, 219, 65, 15, 156, 195, 76, 137, 93, 208], n: 14 };
       assert(has_bytes(b, seg.items()));
       // the use reloads through r10 with its own REX.R
-      let mut seg2 = Vec[u8] { buf: [76, 139, 85, 248], n: 4 };
+      let mut seg2 = Vec[u8] { buf: [76, 139, 85, 224], n: 4 };
       assert(has_bytes(b, seg2.items()));
     },
   }
@@ -2138,9 +2141,11 @@ test "isel_amd64 7a: both-spilled operands seat between the reloads (the load-at
       panic("iboth: " + e);
     },
     Result.Ok(b) => {
-      // load x (c0, [rbp-8]); mov rax, r10 (the seat); load y
-      // (c1, [rbp-16]); add rax, r10
-      let mut seg = Vec[u8] { buf: [76, 139, 85, 248, 76, 137, 208, 76, 139, 85, 240, 76, 1, 208], n: 14 };
+      // load x (c0, [rbp-8]); mov rdx, r10 (the seat); load y
+      // (c1, [rbp-16]); add rdx, r10 — the seat moved rax -> rdx
+      // under the callee-saved exclusion (session 51's refresh;
+      // the load-SEAT-load-op law itself unchanged)
+      let mut seg = Vec[u8] { buf: [76, 139, 85, 248, 76, 137, 210, 76, 139, 85, 240, 76, 1, 210], n: 14 };
       assert(has_bytes(b, seg.items()));
     },
   }
@@ -2972,10 +2977,13 @@ test "native seam 8i: the spill slots under real source (the edge pm + the both-
         if b[i as usize] == 72 && b[(i + 1) as usize] == 129 && b[(i + 2) as usize] == 236 {
           has_frame = true;
         }
-        if b[i as usize] == 72 && b[(i + 1) as usize] == 137 && b[(i + 2) as usize] == 117 && b[(i + 3) as usize] == 248 {
+        // session 51's refresh: the exclusion pushed the slots
+        // out — the param store [rbp-48] (48 89 75 D0), the
+        // loop cmp r10,[rbp-128] (4C 3B 55 80)
+        if b[i as usize] == 72 && b[(i + 1) as usize] == 137 && b[(i + 2) as usize] == 117 && b[(i + 3) as usize] == 208 {
           has_store = true;
         }
-        if b[i as usize] == 76 && b[(i + 1) as usize] == 57 && b[(i + 2) as usize] == 85 && b[(i + 3) as usize] == 184 {
+        if b[i as usize] == 76 && b[(i + 1) as usize] == 57 && b[(i + 2) as usize] == 85 && b[(i + 3) as usize] == 128 {
           has_mcmp = true;
         }
         i = i + 1;
@@ -3030,7 +3038,9 @@ test "native seam 8i: the spill slots under real source (the edge pm + the both-
       let mut has_disp32 = false;
       let mut i = 0;
       while i + 7 <= len(b) as i32 {
-        if b[i as usize] == 76 && b[(i + 1) as usize] == 137 && b[(i + 2) as usize] == 157 && b[(i + 3) as usize] == 208 && b[(i + 4) as usize] == 254 && b[(i + 5) as usize] == 255 && b[(i + 6) as usize] == 255 {
+        // (session 51's refresh: 4C 89 9D B8 FE FF FF = mov
+        // [rbp-0x148], r11 — one of the exclusion's wider set)
+        if b[i as usize] == 76 && b[(i + 1) as usize] == 137 && b[(i + 2) as usize] == 157 && b[(i + 3) as usize] == 184 && b[(i + 4) as usize] == 254 && b[(i + 5) as usize] == 255 && b[(i + 6) as usize] == 255 {
           has_disp32 = true;
         }
         i = i + 1;
@@ -6565,6 +6575,106 @@ test "native seam session 51: the ref-width law — Ref loads/stores ride the 4-
     },
     Result.Err(e2) => {
       panic("refwidth arm64: " + e2);
+    },
+  }
+}
+
+// ---- session 51: THE CALLEE-SAVED EXCLUSION LAW ------------------------------
+// rbx/r12..r15 leave the amd64 reduced file (the arm64 isel's
+// own law — the two now agree): the isel emits no prologue saves
+// and the rt fns park their state in those regs unsaved across
+// the calls they make (k.release's rbx across the walker
+// dispatch). The row builds an eight-call-result pressure fn and
+// pins the post-fix shape: spills to the rbp slots, and NONE of
+// the callee-saved destination movs anywhere in the image.
+fn mk_pressure_mod() -> Vec[IrFunc] {
+  // f(c: i64 callee): eight Const+Call results live to one sum
+  let mut im = Vec[Inst] { buf: [], n: 0 };
+  let mut nr: u32 = 1;
+  let mut i: i64 = 1;
+  while i <= 8 {
+    im.push(Inst { dst: nr, op: IrOp.Const(Val.I64(i)) });
+    let mut ca = Vec[Val] { buf: [], n: 0 };
+    ca.push(Val.Reg(nr));
+    im.push(Inst { dst: nr + 1, op: IrOp.Call("c", ca) });
+    nr = nr + 2;
+    i = i + 1;
+  }
+  im.push(Inst { dst: nr, op: IrOp.Bin(BinKind.Add, Val.Reg(1), Val.Reg(2)) });
+  let mut acc = nr;
+  nr = nr + 1;
+  let mut j: u32 = 3;
+  while j <= 8 {
+    im.push(Inst { dst: nr, op: IrOp.Bin(BinKind.Add, Val.Reg(acc), Val.Reg(j)) });
+    acc = nr;
+    nr = nr + 1;
+    j = j + 1;
+  }
+  let mut bm = Vec[IrBlock] { buf: [], n: 0 };
+  bm.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: im, term: Term.Ret(Val.Reg(acc)) });
+  let pc = Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }], n: 1 };
+  let mut ic = Vec[Inst] { buf: [], n: 0 };
+  ic.push(Inst { dst: 1, op: IrOp.Bin(BinKind.Mul, Val.Reg(0), Val.I64(3)) });
+  ic.push(Inst { dst: 2, op: IrOp.Bin(BinKind.Add, Val.Reg(1), Val.I64(1)) });
+  let mut bc = Vec[IrBlock] { buf: [], n: 0 };
+  bc.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ic, term: Term.Ret(Val.Reg(2)) });
+  let mut tys = Vec[IrTy] { buf: [], n: 0 };
+  tys.push(IrTy.I64);
+  let mut k = 0;
+  while k < 24 {
+    tys.push(IrTy.I64);
+    k = k + 1;
+  }
+  let mut fns = Vec[IrFunc] { buf: [], n: 0 };
+  fns.push(IrFunc { name: "f", params: pc, ret: IrTy.I64, ret_void: false, blocks: bm, next_reg: nr, reg_tys: tys, reg_lanes: iv64(nr as i32), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+  fns.push(IrFunc { name: "c", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }], n: 1 }, ret: IrTy.I64, ret_void: false, blocks: bc, next_reg: 3, reg_tys: Vec[IrTy] { buf: [IrTy.I64, IrTy.I64, IrTy.I64], n: 3 }, reg_lanes: iv64(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+  return fns;
+}
+test "native seam session 51: the callee-saved exclusion — a pressure fn spills, never seats rbx/r12..r15" {
+  let fns = mk_pressure_mod();
+  match isel_module_amd64(fns) {
+    Result.Ok(b) => {
+      assert(len(b) as i32 == 548);
+      // the head: push rbp; mov rbp,rsp; sub rsp,96; mov rax,rdi;
+      // movabs rax,1; park [rbp-40]; reload rdi; call rel32
+      assert(b[0] == 85 && b[1] == 72 && b[2] == 137 && b[3] == 229);
+      assert(b[4] == 72 && b[5] == 129 && b[6] == 236 && b[7] == 96);
+      assert(b[14] == 72 && b[15] == 184 && b[16] == 1);
+      // the pressure spill: mov [rbp-40],rax = 48 89 45 D8
+      assert(b[24] == 72 && b[25] == 137 && b[26] == 69 && b[27] == 216);
+      // THE LAW SCAN: no callee-saved destination mov anywhere —
+      // mov rbx,rax = 48 89 C3; mov r12/r13/r14/r15,rax = 49 89
+      // C4/C5/C6/C7; mov rbx,rdx/rsi/rdi = 48 89 DA/DE/F3-forms.
+      // Pre-fix this fn seated a5 in rbx (48 89 C3 at its 5th
+      // call) and a6/a7 in r12/r13 — the k.release park class
+      let mut i: usize = 0;
+      while i + 3 <= len(b) as usize {
+        // a REX-prefixed 89 /r, register-to-register: the R/M
+        // field (low 3 + REX.B) is the DST, the REG field (+REX.R)
+        // the SRC — flag when EITHER names rbx (3) or r12..r15
+        // (12..15); pre-fix the 5th call seated a5 in rbx
+        if b[i] >= 64 && b[i] <= 79 && b[i + 1] == 137 {
+          let m = b[i + 2];
+          if (m >> 6) == 3 {
+            let rex = b[i];
+            let mut dst = m & 7;
+            if (rex & 1) == 1 {
+              dst = dst + 8;
+            }
+            let mut srcf = (m >> 3) & 7;
+            if (rex & 4) == 4 {
+              srcf = srcf + 8;
+            }
+            if dst == 3 || dst >= 12 || srcf == 3 || srcf >= 12 {
+              panic("callee-saved seat at " + format("{}", i as i64));
+            }
+          }
+        }
+        i = i + 1;
+      }
+    },
+    Result.Err(e) => {
+      panic("pressure: " + e);
     },
   }
 }

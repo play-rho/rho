@@ -1337,3 +1337,35 @@ and `intrinsics.native` (D6).
       the way: statics (GSet) have no native consumer yet (a
       registered N1.1g-adjacent tail), and the F6 class (the
       amd64 isel's unchecked callee-saved file) stands.]
+      [THE CALLEE-SAVED EXCLUSION LAW LANDED 2026-10-15 session
+      51: rbx/r12..r15 LEAVE the amd64 isel's reduced file — the
+      arm64 isel's own law (its filter always carried
+      !callee_saved), the two now agreeing. THE DISEASE: the isel
+      emits no prologue saves, and the rt fns park their state in
+      those regs unsaved across the calls they make — k.release
+      parks the block pointer in rbx across the walker dispatch
+      (and k.alloc/buf_alloc park rbx/r12 the same way); a
+      high-pressure isel fn seated in rbx clobbered the park and
+      the post-walker wrc read faulted or misread. The exec
+      repro is nondeterministic (the leftover rbx value happened
+      to be readable — the pressure drop hook passed by luck
+      both ways), so the LAW's proof is the BYTE pin: the new
+      battery row builds an eight-call-result pressure fn
+      (548 bytes) and scans the whole image — NO REX-prefixed
+      89 /r names rbx (3) or r12..r15 in either field (pre-fix
+      the 5th call seated a5 in rbx = 48 89 C3, the 6th/7th in
+      r12/r13); the E2E (native59: the pressure drop hook
+      through the walker) execs rc 42 on all three seats as the
+      standing behavioral guard. COST: the pool drops to six
+      caller-saved GPRs (minus the div pair when a divide rides)
+      — high-pressure fns spill more; the three drifted 7a/8i
+      spill rows re-pinned in the same commit (the slots moved:
+      the cmp bool -8 → -32, the both-spilled seat rax → rdx,
+      native7b's param store/cmp [rbp-48]/[rbp-128], native7's
+      disp32 cell [rbp-0x148]). PROOFS: battery_native 103/103
+      (the new row + the three re-pins), battery_macho 21/21,
+      rho test tests 331/331, both canaries byte-identical
+      (wasm-only, untouched), native_smoke with the native59
+      exec rows (both legs). This also unblocks N1.1g's engine
+      register plans (the eq/hash engines park their loop state
+      in callee-saved regs across the indirect step calls).]

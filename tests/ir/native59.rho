@@ -1,0 +1,38 @@
+// native59.rho — the callee-saved exclusion law's positive pin
+// (session 51, the F6 class): an isel-generated fn under GPR
+// pressure (eight i64 values live across nested calls) must NOT
+// seat values in the callee-saved file (rbx/r12..r15) — the rt
+// fns park their state there unsaved across the calls they make
+// (k.release parks the block pointer in rbx across the walker
+// dispatch; the walker calls this very drop hook). Before the
+// law, linear_scan's reduced file still carried the callee-saved
+// rows: this shape clobbered the parked pointer and the
+// post-walker wrc read faulted (rc 139 on amd64-linux).
+fn calc(n: i64) -> i64 {
+  return n * 3 + 1;
+}
+struct Kid {
+  v: i64,
+}
+struct Holder {
+  k: Kid,
+}
+impl Drop for Holder {
+  fn drop(mut self) {
+    // eight values live across the calls, folded only at the end
+    let a1 = calc(1);
+    let a2 = calc(2);
+    let a3 = calc(3);
+    let a4 = calc(4);
+    let a5 = calc(5);
+    let a6 = calc(6);
+    let a7 = calc(7);
+    let a8 = calc(8);
+    printf("drop sum={}\n", a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8);
+  }
+}
+fn main() -> i32 {
+  let h = Holder { k: Kid { v: 7 } };
+  printf("v={}\n", h.k.v);
+  return 42;
+}

@@ -3334,7 +3334,16 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
     let mut ri: usize = 0;
     while ri < tgt.regs.len() {
       let row = tgt.regs.get(ri).get();
-      if !row.fpr && row.name != "rcx" && row.name != "r10" && row.name != "r11" {
+      // THE CALLEE-SAVED EXCLUSION LAW (session 51): rbx/r12..r15
+      // leave the allocatable file — the isel emits no prologue
+      // saves, and the rt fns park their state in those regs
+      // unsaved across the calls they make (k.release parks the
+      // block pointer in rbx across the walker dispatch; a
+      // high-pressure fn seated there clobbered it — the arm64
+      // isel's own reduced file always excluded them; the twin
+      // laws now agree). Fns under pressure spill to their rbp
+      // slots instead (correct, slightly larger)
+      if !row.fpr && !row.callee_saved && row.name != "rcx" && row.name != "r10" && row.name != "r11" {
         if !has_div || row.name != "rax" && row.name != "rdx" {
           reduced.regs.push(row);
         }

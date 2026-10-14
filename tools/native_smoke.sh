@@ -410,7 +410,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -615,6 +615,11 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^sums 33 4 200 4$' \
         || fail "cli58 $arch: the sums row is wrong ($out)"
       say "leg 3 ok: native58 $arch runs the ref-width law (the packed 4-byte ref fields, multi-ref structs)"
+    elif [ "$probe" = native59 ]; then
+      [ "$rc" = 42 ] || fail "cli59 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^drop sum=116$' \
+        || fail "cli59 $arch: the drop-sum row is wrong ($out)"
+      say "leg 3 ok: native59 $arch runs the callee-saved exclusion (the pressure drop hook, spills not seats)"
     elif [ "$probe" = native34 ]; then
       [ "$rc" = 0 ] || fail "cli34 $arch: expected rc=0, got '${rc:-none}' ($out)"
       # the aggregate suite's key rows (the full stdout rides
@@ -975,6 +980,17 @@ if [ -x ./build/rho-self ]; then
     printf '%s\n' "$o58" | grep -q '^sums 33 4 200 4$' \
         || fail "mac58 sums row: ($o58)"
     say "leg 4 ok: the ref-width law execs on the mac host (packed ref fields + the window reconstruction, exit 42)"
+    # session 51: the callee-saved exclusion — a GPR-pressure drop
+    # hook spills to its frame, never seating rbx/r12..r15 (where
+    # the rt fns park state across their calls)
+    cp tests/ir/native59.rho "$TMP/mac59.rho"
+    cap 120 ./build/rho-self build "$TMP/mac59.rho" --target=native-mac-arm64 \
+        >"$TMP/mac59.log" 2>&1 \
+        || fail "rho-self native-mac pressure build: $(tail -1 "$TMP/mac59.log")"
+    chmod +x "$TMP/mac59.mac-arm64"
+    o59rc=$(cap 20 "$TMP/mac59.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$o59rc" = 42 ] || fail "mac59 exec: expected rc=42, got '$o59rc'"
+    say "leg 4 ok: the callee-saved exclusion execs on the mac host (the pressure drop hook, exit 42)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi
