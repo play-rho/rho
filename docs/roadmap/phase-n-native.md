@@ -1180,3 +1180,44 @@ and `intrinsics.native` (D6).
       577's no-trunc semantic; slice_copy = a direct share), and
       with it the N1.1f row closes: every named darwin wall
       down.]
+      [CUT N1.1f-5 LANDED 2026-10-14 session 49: THE IO FAMILY
+      RUNS ON THE MAC HOST — native42 (the io suite: write/
+      rewrite/absent/round-trip over the cross-module `use
+      std.io` + the ByteBuf accumulator) execs rc 0 with the
+      leg-3 goldens — AND WITH IT THE N1.1f ROW CLOSES: every
+      named darwin wall is down (kernel, concat, equality,
+      directives, the format verb, floats, io). THE DARWIN
+      ERROR LAW (the first exec's catch, TWO defects): (1) a raw
+      darwin svc returns x0 = the POSITIVE errno with the C flag
+      set — the absent-file open came back fd=2 and a pool-const
+      write EFAULTed as n=14, and read_file's n>0 loop read fake
+      progress off stderr (fd 2!) until nalloc's exit-8 ceiling;
+      every io stub now negates x0 under b.cs (sub x0,xzr,x0 =
+      CB0003E0) so the callers' <0 guards see the linux
+      convention. (2) the BUF PTR rides the dual-form — a pooled
+      literal's window-relative const reaches the kernel as an
+      UNMAPPED 32MiB address and EFAULTs; io_write/io_read run
+      the reconstruction test on x1 first. THE OPEN LAW: darwin
+      open(5) takes the path directly (no AT_FDCWD), the
+      stack-copied NUL-terminated path rides the linux twin's
+      SP-NEVER-MOVES window (4095+4096 sub pair), flags 513
+      (O_WRONLY|O_CREAT — the linux 577's own no-trunc semantic)
+      / 0, mode 0644. THE SHARE: k.slice_copy's body became the
+      seat-shared emit_kcopy_arm64 (no duplication — the ptr
+      args arrive full through the widening, buf_fill's
+      normalizer heals the slices); the driver's k.* allowlist
+      grew the five io names. PROOFS: native42 exec rc 0 in a
+      temp cwd (absent/round-trip rows exact); the minimal fd
+      probe (absent fd=-2, present fd=3, a 1-byte pool-const
+      write n=1); battery_macho 19/19 (the io row: the close
+      stub's seat cell D28000D0 + the negation cell CB0003E0 +
+      twice-build determinism; the gates refusal row RETIRED —
+      no named wall remains); battery_native 99/99; rho test
+      tests 331/331; both canaries byte-identical; native_smoke
+      leg 4 grew the native42 exec row (cd $TMP — the suite
+      writes rho_io_suite.txt). THE ROW'S REMAINING TAILS
+      (registered, not walls): the demo-only twins npadb/
+      nsprint_* have no lower-side consumer; the two-pool debt
+      (macho_pool vs macho_pool2) from N1.1e stands; the
+      registered x26 pool-guard law retires (the window
+      subsumed it).]

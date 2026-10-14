@@ -350,19 +350,78 @@ test "macho: build_native_mac lands the whole lane (deterministic, twice)" {
     i = i + 1;
   }
 }
-test "macho: the darwin lane's gates refuse BY NAME" {
-  // N1.1f cut 4: the float family un-refused (the bn kernels +
-  // both sprint cores + the two hole lanes seat directly), so
-  // the io wall is the row's refusal — native42 names k.io_open
-  // through the k.* allowlist gate
-  match build_native_mac("tests/ir/native42.rho") {
-    Result.Ok(_) => {
+test "macho: the io family lands (native42 builds, deterministic, the darwin error law's bytes)" {
+  // N1.1f cut 5: the io syscall family — write(4)/read(3)/close
+  // (6)/open(5), each |0x2000000 in x16. TWO darwin laws the
+  // first exec caught: the ERROR CONVENTION (a raw svc returns
+  // x0 = the POSITIVE errno with C set — the absent-file open
+  // came back fd=2 and read_file's n>0 loop read fake progress
+  // off stderr until nalloc's exit-8; every stub negates x0
+  // under b.cs — sub x0,xzr,x0 = CB1F0000) and the BUF PTR's
+  // dual form (a pool const reaches the kernel as an unmapped
+  // 32MiB address and EFAULTs — the reconstruction test heals
+  // it). open takes the path directly (no AT_FDCWD), flags 513/
+  // 0 (the linux 577's no-trunc semantic), mode 0644
+  let mut a1 = Asm.new();
+  match rt_emit_pt_arm64_mac("k.io_close", mut a1, 0) {
+    Result.Err(e) => {
       assert(false);
+      return;
+    },
+    Result.Ok(_) => {},
+  }
+  let ic = match a1.finish() {
+    Result.Ok(b) => {
+      b
     },
     Result.Err(e) => {
-      assert(str_contains(e, "k.io_open"));
-      assert(str_contains(e, "later darwin cut"));
+      assert(false);
+      return;
     },
+  };
+  // the seat cell (movz x16,#6 = D28000D0) and the negation
+  // cell (sub x0,xzr,x0 = CB1F0000) both ride the close stub
+  let mut w1: usize = 0;
+  let mut has_seat = false;
+  let mut has_neg = false;
+  while w1 + 4 <= len(ic) as usize {
+    let w = ic[w1] as u64 | ic[w1 + 1] as u64 << 8 | ic[w1 + 2] as u64 << 16 | ic[w1 + 3] as u64 << 24;
+    if w == 3531604176 {
+      has_seat = true;
+    }
+    if w == 3405775840 {
+      has_neg = true;
+    }
+    w1 = w1 + 1;
+  }
+  assert(has_seat);
+  assert(has_neg);
+  // the E2E: the io suite (write/rewrite/absent/round-trip over
+  // the cross-module `use std.io` + the ByteBuf accumulator)
+  // builds twice, byte-identical — the exec proof rides the
+  // smoke's leg 4
+  let a = match build_native_mac("tests/ir/native42.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let b2 = match build_native_mac("tests/ir/native42.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  let mut k: usize = 0;
+  while k < len(a) as usize {
+    assert(a[k] == b2[k]);
+    k = k + 1;
   }
 }
 test "macho: the float family lands (native17 builds, deterministic, the bn kernels seat directly)" {

@@ -2921,7 +2921,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                         match b8.insts.get(ii8).get().op {
                           IrOp.Call(tn8, _) => {
                             if len(tn8) as i32 >= 2 && tn8[0] == 107 && tn8[1] == 46 {
-                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && bad == "" {
+                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.slice_copy" && bad == "" {
                                 bad = tn8;
                               }
                             }

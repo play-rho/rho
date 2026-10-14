@@ -14839,6 +14839,36 @@ fn emit_io_open_arm64(mut a: Asm) -> Result[i32, string] {
   mn_ret64(mut a);
   return Result.Ok(0);
 }
+// R3/N1.1f cut 5: the counted copy — the seat-shared body (the
+// linux and mac dispatchers call it verbatim; on mac the ptr
+// args arrive full through the widening and buf_fill's own
+// normalizer heals the rest). Everything parks on the stack
+// window (rt fns clobber any register at will — the isel parks
+// its homes before calls; x19 is NOT safe across them, the
+// min2 catch); [sp]=retaddr, +8=src, +16=a, +24=len, +32=d;
+// 48 keeps sp 16-aligned
+fn emit_kcopy_arm64(mut a: Asm) {
+  mn_sub_imm(mut a, 31, 31, 48);
+  mn_str_x_imm(mut a, 30, 31, 0);
+  mn_str_x_imm(mut a, 0, 31, 8);
+  mn_str_x_imm(mut a, 1, 31, 16);
+  mn_sub_x(mut a, 1, 2, 1);
+  mn_str_x_imm(mut a, 1, 31, 24);
+  mn_mov_x(mut a, 0, 1);
+  mn_bl(mut a, "fn_k.buf_alloc");
+  mn_str_x_imm(mut a, 0, 31, 32);
+  mn_mov_x(mut a, 1, 31);
+  mn_ldr_x_imm(mut a, 2, 31, 8);
+  mn_ldr_x_imm(mut a, 4, 31, 16);
+  mn_add_rr(mut a, 2, 2, 4);
+  mn_ldr_x_imm(mut a, 3, 31, 24);
+  mn_ldr_x_imm(mut a, 0, 31, 32);
+  mn_bl(mut a, "fn_k.buf_fill");
+  mn_ldr_x_imm(mut a, 0, 31, 32);
+  mn_ldr_x_imm(mut a, 30, 31, 0);
+  mn_add_imm(mut a, 31, 31, 48);
+  mn_ret64(mut a);
+}
 pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // movz x8,#64; svc #0; ret
@@ -14881,31 +14911,8 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     return emit_io_open_arm64(mut a);
   }
   if name == "k.slice_copy" {
-    // R3: the amd64 twin — everything parks on the stack window
-    // (rt fns clobber any register at will — the isel parks its
-    // homes before calls; x19 is NOT safe across them, the
-    // min2 catch); [sp]=retaddr, +8=src, +16=a, +24=len, +32=d;
-    // 48 keeps sp 16-aligned
-    mn_sub_imm(mut a, 31, 31, 48);
-    mn_str_x_imm(mut a, 30, 31, 0);
-    mn_str_x_imm(mut a, 0, 31, 8);
-    mn_str_x_imm(mut a, 1, 31, 16);
-    mn_sub_x(mut a, 1, 2, 1);
-    mn_str_x_imm(mut a, 1, 31, 24);
-    mn_mov_x(mut a, 0, 1);
-    mn_bl(mut a, "fn_k.buf_alloc");
-    mn_str_x_imm(mut a, 0, 31, 32);
-    mn_mov_x(mut a, 1, 31);
-    mn_ldr_x_imm(mut a, 2, 31, 8);
-    mn_ldr_x_imm(mut a, 4, 31, 16);
-    mn_add_rr(mut a, 2, 2, 4);
-    mn_ldr_x_imm(mut a, 3, 31, 24);
-    mn_ldr_x_imm(mut a, 0, 31, 32);
-    mn_bl(mut a, "fn_k.buf_fill");
-    mn_ldr_x_imm(mut a, 0, 31, 32);
-    mn_ldr_x_imm(mut a, 30, 31, 0);
-    mn_add_imm(mut a, 31, 31, 48);
-    mn_ret64(mut a);
+    // R3/N1.1f cut 5: the seat-shared body (emit_kcopy_arm64)
+    emit_kcopy_arm64(mut a);
     return Result.Ok(0);
   }
   if name == "nmemcpy" {
@@ -16067,7 +16074,124 @@ pub fn rt_emit_pt_arm64_mac(name: string, mut a: Asm, pool_top: i64) -> Result[i
     emit_nfltp_arm64(mut a, "rt_mnpr");
     return Result.Ok(0);
   }
-  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the directives + the format verb + floats; the walls left: io)");
+  if name == "k.io_write" {
+    // N1.1f cut 5: the io family on the mac seat — write(4)/
+    // read(3)/close(6), each |0x2000000 class in x16. TWO darwin
+    // laws the first exec caught: (1) the ERROR CONVENTION — a
+    // raw svc returns x0 = the POSITIVE errno with C set (the
+    // absent-file open came back fd=2 and a pool-const write
+    // EFAULTed as n=14; read_file's n>0 loop read fake progress
+    // off stderr until nalloc's exit-8) — every stub negates x0
+    // under b.cs so the callers' <0 guards see the linux
+    // convention; (2) the BUF PTR rides the dual-form (a pool
+    // const or a truncated lane) — the reconstruction test heals
+    // it or the kernel EFAULTs on the unmapped 32MiB window const
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 1024);
+    mn_cmp_reg(mut a, 1, 10);
+    mn_bcond(mut a, "rt_miwv_p", 2);
+    mn_add_rr(mut a, 1, 1, 27);
+    a.label("rt_miwv_p");
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_bcond(mut a, "rt_miwv_e", 2);
+    mn_ret64(mut a);
+    a.label("rt_miwv_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.io_read" {
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 1024);
+    mn_cmp_reg(mut a, 1, 10);
+    mn_bcond(mut a, "rt_mird_p", 2);
+    mn_add_rr(mut a, 1, 1, 27);
+    a.label("rt_mird_p");
+    mn_movz(mut a, 16, 3);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_bcond(mut a, "rt_mird_e", 2);
+    mn_ret64(mut a);
+    a.label("rt_mird_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.io_close" {
+    mn_movz(mut a, 16, 6);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_bcond(mut a, "rt_mic_e", 2);
+    mn_ret64(mut a);
+    a.label("rt_mic_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.io_open" {
+    // darwin open(5): the path copied NUL-terminated into the
+    // stack window (the linux twin's SP NEVER MOVES law — the
+    // 4095+4096 sub pair keeps every access 16-aligned), flags
+    // 513 (O_WRONLY|O_CREAT — the linux 577's own no-trunc
+    // semantic) / 0, mode 0644; NO AT_FDCWD (darwin's open
+    // takes the path directly). The path ptr normalizes first
+    // (a pool const or a truncated field lane)
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 1024);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_mio_p", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_mio_p");
+    mn_movz(mut a, 9, 4096);
+    mn_cmp_reg(mut a, 1, 9);
+    mn_bcond(mut a, "rt_mio_fail", 2);
+    mn_sub_imm(mut a, 5, 31, 4095);
+    mn_sub_x(mut a, 5, 5, 9);
+    mn_movz(mut a, 3, 0);
+    a.label("rt_mio_loop");
+    mn_cmp_reg(mut a, 3, 1);
+    mn_bcond(mut a, "rt_mio_cp", 2);
+    mn_ldrb_idx(mut a, 9, 0, 3);
+    mn_strb_idx(mut a, 9, 5, 3);
+    mn_add_imm(mut a, 3, 3, 1);
+    mn_b(mut a, "rt_mio_loop");
+    a.label("rt_mio_cp");
+    // strb wzr, [x5, x1]
+    mn_strb_idx(mut a, 31, 5, 1);
+    // the flags seat x1: write ? 513 : 0
+    mn_cmp_reg(mut a, 2, 31);
+    mn_bcond(mut a, "rt_mio_wf", 1);
+    mn_movz(mut a, 1, 0);
+    mn_b(mut a, "rt_mio_go");
+    a.label("rt_mio_wf");
+    mn_movz(mut a, 1, 513);
+    a.label("rt_mio_go");
+    mn_mov_x(mut a, 0, 5);
+    mn_movz(mut a, 2, 420);
+    mn_movz(mut a, 16, 5);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    // darwin's error law: negate the positive errno under C
+    mn_bcond(mut a, "rt_mio_e", 2);
+    mn_ret64(mut a);
+    a.label("rt_mio_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+    a.label("rt_mio_fail");
+    mn_movn_x(mut a, 0, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.slice_copy" {
+    // N1.1f cut 5: the seat-shared body — on mac the ptr args
+    // arrive full (the widening) and buf_fill's normalizer
+    // heals the slices it derefs
+    emit_kcopy_arm64(mut a);
+    return Result.Ok(0);
+  }
+  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the directives + the format verb + floats + io — the named walls are all down; the demo-only twins npadb/nsprint_* have no lower-side consumer)");
 }
 // the solo byte form and the LIST form (the kernel fns reference
 // each other through fn_<name> labels — only a shared builder

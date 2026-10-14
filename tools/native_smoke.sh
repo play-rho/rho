@@ -878,6 +878,22 @@ if [ -x ./build/rho-self ]; then
     printf '%s\n' "$f17" | grep -q '^2.5-0.123$' \
         || fail "mac17 format-verb float row: ($f17)"
     say "leg 4 ok: the float family execs on the mac host (both fmt lanes, the specials, exit 0)"
+    # N1.1f cut 5: the io family — the darwin error law (negate
+    # the positive errno under C) + the buf-ptr normalizer; exec'd
+    # INSIDE $TMP (the suite writes rho_io_suite.txt)
+    cp tests/ir/native42.rho "$TMP/mac42.rho"
+    cap 120 ./build/rho-self build "$TMP/mac42.rho" --target=native-mac-arm64 \
+        >"$TMP/mac42.log" 2>&1 \
+        || fail "rho-self native-mac io build: $(tail -1 "$TMP/mac42.log")"
+    chmod +x "$TMP/mac42.mac-arm64"
+    o42=$(cd "$TMP" && cap 20 ./mac42.mac-arm64 2>/dev/null)
+    o42rc=$(cd "$TMP" && cap 20 ./mac42.mac-arm64 >/dev/null 2>&1; echo $?)
+    [ "$o42rc" = 0 ] || fail "mac42 exec: expected rc=0, got '$o42rc'"
+    printf '%s\n' "$o42" | grep -q '^absent: open failed$' \
+        || fail "mac42 absent row: ($o42)"
+    printf '%s\n' "$o42" | grep -q '^round-trip: \[hi$' \
+        || fail "mac42 round-trip row: ($o42)"
+    say "leg 4 ok: the io family execs on the mac host (write/rewrite/absent/round-trip, exit 0) — every named darwin wall down"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi
