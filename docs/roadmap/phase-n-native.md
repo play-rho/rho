@@ -1075,6 +1075,15 @@ and `intrinsics.native` (D6).
       seats; native69's refusal re-pinned both arches (the
       smoke's grep survives the longer message); canaries
       byte-identical; fmt clean; battery_native re-run green.]
+      [N1.1i COVERAGE EXTENSION LANDED 2026-10-16 session 54:
+      tests/ir/native70.rho — the static cells' edge lanes (the
+      u64 whole width incl. MAX64's round-trip, the u8 byte
+      ceiling, a negative f64's sign through the movq/FMOV
+      crossing, a 10-iteration loop's repeated cell hits, two
+      same-type neighbors) execs rc 42 on amd64-linux +
+      arm64-linux + the mac host + the wasm lane; the smoke's
+      shared both-arch loop + the grep rows grow the native70
+      pair.]
       NEXT (the live view): the pair cell's read lane (the pm
       resolver over slot-set pairs — cut 2's defect), then the
       self → native ring as a time-capped CI step.

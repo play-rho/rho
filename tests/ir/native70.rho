@@ -1,0 +1,44 @@
+// native70.rho — the N1.1i edge lanes: the static cells over the
+// full scalar domain (u64's whole width, u8's byte round-trip,
+// negative f64, a loop's repeated cell hits, same-type neighbors)
+static mut big: u64 = 18446744073709551615;
+static mut tiny: u8 = 200;
+static mut neg: f64 = -2.5;
+static mut a1: i64 = 1;
+static mut a2: i64 = 100;
+fn main() -> i32 {
+  if big != 18446744073709551615 {
+    return 1;
+  }
+  big = 9223372036854775807;
+  if big != 9223372036854775807 {
+    return 2;
+  }
+  if tiny != 200 {
+    return 3;
+  }
+  tiny = 255;
+  if tiny != 255 {
+    return 4;
+  }
+  if neg != -2.5 {
+    return 5;
+  }
+  neg = neg * -2.0;
+  if neg < 4.9 || 5.1 < neg {
+    return 6;
+  }
+  let mut i = 0;
+  while i < 10 {
+    a1 = a1 + a2;
+    i = i + 1;
+  }
+  if a1 != 1001 {
+    return 7;
+  }
+  a2 = a1 + a2;
+  if a2 != 1101 {
+    return 8;
+  }
+  return 42;
+}
