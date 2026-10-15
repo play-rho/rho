@@ -16373,12 +16373,14 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     return Result.Ok(0);
   }
   if name == "mac.print" {
-    // x0 = pool offset, x1 = len: the ADR reaches the pool label
-    // the wrapper seats at the image tail (PC-relative — the PIE
-    // law's own answer); fd 1 rides the write
+    // N1.1j: THE ONE-POOL LAW — x0 = the window-relative value
+    // (32MiB+off, the literal Consts' own form), x1 = len; the
+    // string bytes ride the entry-copied window pool and the
+    // address reconstructs as x27 + x0 (the dual form's window
+    // branch, standing alone — the image-tail macho_pool ADR is
+    // retired)
     mn_mov_x(mut a, 2, 1);
-    a.note_branch("macho_pool", 268435456 as u32 | 9, 21);
-    mn_add_rr(mut a, 1, 9, 0);
+    mn_add_rr(mut a, 1, 27, 0);
     mn_movz(mut a, 0, 1);
     mn_movz(mut a, 16, 4);
     mn_movk16(mut a, 16, 512);
@@ -16387,10 +16389,9 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     return Result.Ok(0);
   }
   if name == "mac.eprint" {
-    // the stderr twin (fd 2)
+    // the stderr twin (fd 2) — the ONE-POOL law's x27 branch
     mn_mov_x(mut a, 2, 1);
-    a.note_branch("macho_pool", 268435456 as u32 | 9, 21);
-    mn_add_rr(mut a, 1, 9, 0);
+    mn_add_rr(mut a, 1, 27, 0);
     mn_movz(mut a, 0, 2);
     mn_movz(mut a, 16, 4);
     mn_movk16(mut a, 16, 512);
@@ -17424,24 +17425,24 @@ pub fn isel_module_rt_w_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[
 // H3: the pool-top twin of the arm64 module emitter
 pub fn isel_module_rt_wp_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64) -> Result[[]u8, string] {
   let none = Vec[GCell] { buf: [], n: 0 };
-  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 0, make([]u8, 0), make([]u8, 0), none, 16520);
+  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 0, make([]u8, 0), none, 16520);
 }
 // N1.1i cut 1: the linux arm64 twin of the statics' variant
 pub fn isel_module_rt_wpg_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
-  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 0, make([]u8, 0), make([]u8, 0), gcells, gseed);
+  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 0, make([]u8, 0), gcells, gseed);
 }
 // N1.1b: the darwin lane — the same instruction selection (the
 // ISA is OS-uniform), only the rt table's syscall bytes differ;
 // N1.1c: the pool rides AT the image tail under the macho_pool
 // label (ADR-reachable, PC-relative — the PIE law's own answer)
-pub fn isel_module_rt_mac_g_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, pool: []u8, vpool: []u8, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
-  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, pool, vpool, gcells, gseed);
+pub fn isel_module_rt_mac_g_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
+  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, vpool, gcells, gseed);
 }
-pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, pool: []u8, vpool: []u8) -> Result[[]u8, string] {
+pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8) -> Result[[]u8, string] {
   let none = Vec[GCell] { buf: [], n: 0 };
-  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, pool, vpool, none, 16520);
+  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, vpool, none, 16520);
 }
-pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, pool: []u8, vpool: []u8, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
+pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
   // N1.1d: the mac lane rides the lane-0 widening FIRST (after
   // every driver rewrite — the SlotGets the rewrites emit are the
   // pass's own input); the linux lane's bytes stay untouched
@@ -17596,19 +17597,12 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
   // N1.1c: the darwin pool rides at the image tail — the ADR note
   // in mac.print resolves against it (the +-1MiB ADR reach is the
   // image-size law on the mac lane)
-  if mac == 1 && len(pool) > 0 {
-    a.label("macho_pool");
-    let mut pi: usize = 0;
-    while pi < len(pool) as usize {
-      a.emit8(pool[pi]);
-      pi = pi + 1;
-    }
-  }
   // N1.1e: the value pool — EVERY literal in the lower-pool's own
   // first-use order (the Consts' 32MiB+off offsets index it); the
-  // head's copy loop carries it into the window. The print pool
-  // above stays the print rewrite's own ordering (mac.print's ADR
-  // law) — the two regions are deliberately separate
+  // head's copy loop carries it into the window. N1.1j: THE
+  // ONE-POOL LAW — the print strings seed this same table (the
+  // old image-tail print pool and its ADR law retired; mac.print
+  // reconstructs through x27 like every other pooled consumer)
   if mac == 1 && len(vpool) > 0 {
     a.label("macho_pool2");
     let mut vi: usize = 0;

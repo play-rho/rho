@@ -1017,6 +1017,35 @@ and `intrinsics.native` (D6).
       all three seats; the smoke's native68 rows ride the shared
       both-arch loop + the native69 refusal gate + the mac leg-4
       row.]
-      NEXT (the live view): the npadb/nsprint_* demo twins, the
-      two-pool debt, the string-static pair cell, then the
+      [N1.1f TAIL CLOSED + N1.1j LANDED 2026-10-16 session 54:
+      npadb RETIRED (the transitional clamped-append twin —
+      superseded by cut 7c's composite cores, no caller anywhere;
+      the emission, both dispatchers, wants_npadb, and the S5/S6
+      battery pins removed, 96 lines net) and THE ONE-POOL LAW
+      closes the two-pool debt: the mac image carried every
+      string TWICE over two mechanisms — the print rewrite's
+      image-tail pool (macho_pool, ADR-referenced by
+      mac.print/mac.eprint) and the literal pool (the entry copy
+      into the window at [x27+32MiB), 32MiB+off Consts); a
+      string printed AND used as a literal rode BOTH (probed:
+      'shared-XY42' counted 2 in the image). THE FIX: the print
+      rewrite emits 32MiB+off window consts (the literals' own
+      form) and the lower-pool SEEDS its table with the print
+      strings first (native_lower_pool's seed param — the
+      cumulative offsets match mac_pool_off's assignment, so the
+      consts resolve); mac.print/mac.eprint reconstruct through
+      add x1,x27,x0 (the dual form's window branch standing
+      alone); the image-tail macho_pool, its bytes, its ADR law,
+      and the mpool construction all retire (the emitter's pool
+      param dies; the ±1MiB ADR reach on print strings is GONE
+      — an image-size win). The dedup is observable: the probe's
+      shared string counts ONCE. PROOFS: the mac E2E rows
+      native15/16/49/50/52/68 exec with byte-identical stdout
+      (native49 rc 7, native16 rc 43 — their own pins);
+      battery_macho 21/21 (the printer-lane + pool-in-window
+      rows ride the new layout); battery_native 111/111; rho
+      test tests 331/331; both canaries byte-identical (the
+      linux lanes never had the print pool); native65 amd64
+      re-proven; fmt clean.]
+      NEXT (the live view): the string-static pair cell, then the
       self → native ring as a time-capped CI step.

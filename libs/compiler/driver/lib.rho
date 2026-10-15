@@ -3063,10 +3063,26 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
 // (32MiB + off — window-relative, the dual test reconstructs).
 // The isel never sees a BufLit; the pair's two lanes were
 // allocated by the lowering itself.
-fn native_lower_pool(funcs: Vec[IrFunc], base: i64) -> Result[[]u8, string] {
+fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Result[[]u8, string] {
   let mut strs = Vec[string] { buf: [], n: 0 };
   let mut offs = Vec[i64] { buf: [], n: 0 };
   let mut total: i64 = 0;
+  // N1.1j: THE ONE-POOL LAW - the print rewrite's strings seed
+  // the table first (their cumulative offsets match mac_pool_off's
+  // own assignment, so the emitted 32MiB+off consts resolve); a
+  // literal sharing a print string dedups onto the same bytes
+  {
+    let mut sdi: usize = 0;
+    while sdi < seed.len() {
+      let sv = seed.get(sdi).get();
+      if len(sv) > 0 {
+        offs.push(total);
+        strs.push(sv);
+        total = total + len(sv) as i64;
+      }
+      sdi = sdi + 1;
+    }
+  };
   // the dedup is a linear scan — image literal counts are small
   // and the order law (first use) is the pool's determinism
   let mut fi: usize = 0;
@@ -3198,10 +3214,13 @@ fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
                 match cl {
                   IrOp.Call(tn, args) => {
                     if tn == "nprint_str" && args.len() == 2 {
-                      // stdout: mac.print(off, len)
+                      // stdout: mac.print(32MiB+off, len) - the
+                      // ONE-POOL law: the string rides the shared
+                      // window pool (seeded first), the address
+                      // reconstructs through x27
                       let off = mac_pool_off(mut strs, sv);
                       let mut av = Vec[Val] { buf: [], n: 0 };
-                      av.push(Val.I64(off));
+                      av.push(Val.I64(33554432 + off));
                       av.push(Val.I64(len(sv) as i64));
                       ni.push(Inst { dst: b.insts.get(ii + 3).get().dst, op: IrOp.Call("mac.print", av) });
                       drops.push(base);
@@ -3215,7 +3234,7 @@ fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
                             if fdv == 2 {
                               let off = mac_pool_off(mut strs, sv);
                               let mut av = Vec[Val] { buf: [], n: 0 };
-                              av.push(Val.I64(off));
+                              av.push(Val.I64(33554432 + off));
                               av.push(Val.I64(len(sv) as i64));
                               ni.push(Inst { dst: b.insts.get(ii + 3).get().dst, op: IrOp.Call("mac.eprint", av) });
                               drops.push(base);
@@ -3657,11 +3676,15 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               // own read-only segment and the kernel guards
               // compare the pool top
               let mut pool: []u8 = make([]u8, 0);
+              let mut pseed = Vec[string] { buf: [], n: 0 };
+              if mac == 1 {
+                pseed = pstrs;
+              }
               match native_lower_pool(ordered, if mac == 1 {
                 33554432
               } else {
                 5242880
-              }) {
+              }, pseed) {
                 Result.Err(e) => {
                   return Result.Err(e);
                 },
@@ -4034,26 +4057,9 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                     return Result.Err("native-mac: this literal shape waits for a later darwin cut (whole-string printf/eprintf ride N1.1c)");
                   }
                 };
-                // the pool bytes, first-use order (the rewrite's own law)
-                let mut ptotal: i64 = 0;
-                let mut psi: usize = 0;
-                while psi < pstrs.len() {
-                  ptotal = ptotal + len(pstrs.get(psi).get()) as i64;
-                  psi = psi + 1;
-                }
-                let mut mpool = make([]u8, ptotal as usize, 0);
-                let mut pbase: usize = 0;
-                psi = 0;
-                while psi < pstrs.len() {
-                  let sv = pstrs.get(psi).get();
-                  let mut ci2: usize = 0;
-                  while ci2 < len(sv) {
-                    mpool[pbase + ci2] = sv[ci2];
-                    ci2 = ci2 + 1;
-                  }
-                  pbase = pbase + len(sv);
-                  psi = psi + 1;
-                }
+                // N1.1j: THE ONE-POOL LAW - the print strings ride
+                // the shared window pool (the seed above); the
+                // image-tail macho_pool and its bytes retire
                 // N1.1d: the counted-block kernel rides (nalloc +
                 // alloc/free/retain/release over the parked x27
                 // window); every other k.* fn still refuses by name
@@ -4092,7 +4098,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   rt.push("mac.print");
                   rt.push("mac.eprint");
                 }
-                match isel_module_rt_mac_g_arm64(ordered, rt, wslots, 0, mpool, pool, gcells, gseed) {
+                match isel_module_rt_mac_g_arm64(ordered, rt, wslots, 0, pool, gcells, gseed) {
                   Result.Err(e) => {
                     return Result.Err("native: " + e);
                   },
