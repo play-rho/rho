@@ -1738,7 +1738,7 @@ fn gcell_lane_is_float(t: IrTy) -> bool {
   }
   return t == IrTy.F32;
 }
-fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string]) -> string {
+fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string], offs: Vec[i64]) -> string {
   while f.reg_tys.len() < f.next_reg as usize {
     f.reg_tys.push(IrTy.I64);
   }
@@ -1765,12 +1765,13 @@ fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string]) -> string {
           if idx < 0 {
             return "native: static '" + key + "' has no cell";
           }
+          let coff = offs.get(idx as usize).get();
           let lt = f.ty_of(ins.dst);
           if lt == IrTy.Buf2 {
-            return "native: static '" + key + "' of a string type rides a later cut (the pair cell + the pool-backed init)";
+            return "native: static '" + key + "' of a string type rides a later cut (the pair cell; the read-after-param-store shape miscompiles - N1.1i cut 2's registered defect)";
           }
           let o = f.vreg(IrTy.I64);
-          ni.push(Inst { dst: o, op: IrOp.Const(Val.I64(GCELL_BASE + idx * 8)) });
+          ni.push(Inst { dst: o, op: IrOp.Const(Val.I64(coff)) });
           let mut ca = Vec[Val] { buf: [], n: 0 };
           ca.push(Val.Reg(o));
           if gcell_lane_is_float(lt) {
@@ -1794,12 +1795,13 @@ fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string]) -> string {
           if idx < 0 {
             return "native: static '" + key + "' has no cell";
           }
+          let coff2 = offs.get(idx as usize).get();
           let mut vv = v;
           let isf = match v {
             Val.Reg(r) => {
               let vt = f.ty_of(r);
               if vt == IrTy.Buf2 {
-                return "native: static '" + key + "' of a string type rides a later cut (the pair cell + the pool-backed init)";
+                return "native: static '" + key + "' of a string type rides a later cut (the pair cell; the read-after-param-store shape miscompiles - N1.1i cut 2's registered defect)";
               }
               gcell_lane_is_float(vt)
             },
@@ -1825,7 +1827,7 @@ fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string]) -> string {
             _ => {},
           }
           let o = f.vreg(IrTy.I64);
-          ni.push(Inst { dst: o, op: IrOp.Const(Val.I64(GCELL_BASE + idx * 8)) });
+          ni.push(Inst { dst: o, op: IrOp.Const(Val.I64(coff2)) });
           let mut ca = Vec[Val] { buf: [], n: 0 };
           ca.push(Val.Reg(o));
           ca.push(vv);
@@ -3462,17 +3464,28 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               // are registers; the off consts materialize here)
               {
                 let mut skeys = Vec[string] { buf: [], n: 0 };
+                let mut soffs = Vec[i64] { buf: [], n: 0 };
                 {
                   let mut si: usize = 0;
+                  let mut cur: i64 = GCELL_BASE;
                   while si < ck.statics.len() {
                     let st2 = ck.statics.get(si).get();
                     skeys.push(st2.home.path + "." + st2.name);
+                    soffs.push(cur);
+                    let mut wdt: i64 = 8;
+                    match st2.val {
+                      CVal.VS(_) => {
+                        wdt = 16;
+                      },
+                      _ => {},
+                    }
+                    cur = cur + wdt;
                     si = si + 1;
                   }
                 };
                 let mut fi: usize = 0;
                 while fi < funcs.len() {
-                  let se = native_rewrite_statics(mut funcs.get(fi).get(), skeys);
+                  let se = native_rewrite_statics(mut funcs.get(fi).get(), skeys, soffs);
                   if se != "" {
                     return Result.Err(se);
                   }
@@ -3676,9 +3689,30 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               // own read-only segment and the kernel guards
               // compare the pool top
               let mut pool: []u8 = make([]u8, 0);
+              // N1.1i cut 2: the statics' strings seed the pool
+              // FIRST (their inits never ride as BufLits — the
+              // fill reads the pool offsets); then the print
+              // strings, then the literals — one deterministic
+              // order, one pool
               let mut pseed = Vec[string] { buf: [], n: 0 };
+              {
+                let mut si: usize = 0;
+                while si < ck.statics.len() {
+                  match ck.statics.get(si).get().val {
+                    CVal.VS(sv) => {
+                      pseed.push(sv);
+                    },
+                    _ => {},
+                  }
+                  si = si + 1;
+                }
+              };
               if mac == 1 {
-                pseed = pstrs;
+                let mut psi: usize = 0;
+                while psi < pstrs.len() {
+                  pseed.push(pstrs.get(psi).get());
+                  psi = psi + 1;
+                }
               }
               match native_lower_pool(ordered, if mac == 1 {
                 33554432
@@ -3947,22 +3981,42 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               // first block never lands on a cell
               let mut gcells = Vec[GCell] { buf: [], n: 0 };
               {
+                // the string cells need their POOL offsets — the
+                // seed order (statics, then prints, then literals)
+                // walks cumulatively, mirroring native_lower_pool
+                // and mac_pool_off's own assignment
+                let mut poolcur: i64 = 0;
                 let mut si: usize = 0;
+                let mut coff3: i64 = GCELL_BASE;
                 while si < ck.statics.len() {
                   let st2 = ck.statics.get(si).get();
-                  let mut gc = GCell { off: GCELL_BASE + si as i64 * 8, is_f: 0, ival: 0, fval: 0.0 };
+                  let mut gc = GCell { off: coff3, is_f: 0, ival: 0, fval: 0.0 };
+                  let mut wdt: i64 = 8;
                   match st2.val {
-                    CVal.VS(_) => {
-                      // the string-static refusal already fired in
-                      // the rewrite; a dead string static's cell
-                      // stays zero (never read)
-                      gc.is_f = 0;
+                    CVal.VS(sv) => {
+                      // N1.1i cut 2: THE PAIR CELL — the ptr rides
+                      // the pool-relative const (the fill writes
+                      // it; every consumer reconstructs through the
+                      // rt boundary's dual test), the len its own
+                      // cell
+                      let pbase: i64 = if mac == 1 {
+                        33554432
+                      } else {
+                        5242880
+                      };
+                      gc.ival = pbase + poolcur;
+                      gcells.push(gc);
+                      gcells.push(GCell { off: coff3 + 8, is_f: 0, ival: len(sv) as i64, fval: 0.0 });
+                      wdt = 16;
+                      poolcur = poolcur + len(sv) as i64;
                     },
                     CVal.VI(iv) => {
                       gc.ival = iv;
+                      gcells.push(gc);
                     },
                     CVal.VU(uv) => {
                       gc.ival = uv as i64;
+                      gcells.push(gc);
                     },
                     CVal.VF(fv) => {
                       // the F32 static's cell carries the f32
@@ -3973,18 +4027,35 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                         gc.is_f = 1;
                       }
                       gc.fval = fv;
+                      gcells.push(gc);
                     },
                     CVal.VB(bv) => {
                       if bv {
                         gc.ival = 1;
                       }
+                      gcells.push(gc);
                     },
                   }
-                  gcells.push(gc);
+                  coff3 = coff3 + wdt;
                   si = si + 1;
                 }
               };
-              let gseed: i64 = GCELL_BASE + ck.statics.len() as i64 * 8;
+              let mut gbytes: i64 = 0;
+              {
+                let mut si: usize = 0;
+                while si < ck.statics.len() {
+                  match ck.statics.get(si).get().val {
+                    CVal.VS(sv2) => {
+                      gbytes = gbytes + 16;
+                    },
+                    _ => {
+                      gbytes = gbytes + 8;
+                    },
+                  }
+                  si = si + 1;
+                }
+              };
+              let gseed: i64 = GCELL_BASE + gbytes;
               if arch == "amd64" {
                 match isel_module_rt_wpg_amd64(ordered, rt, wslots, pool_top, gcells, gseed) {
                   Result.Err(e) => {

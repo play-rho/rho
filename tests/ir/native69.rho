@@ -1,7 +1,10 @@
-// native69.rho — the N1.1i cut-1 gate: a STRING static refuses
-// by name on native (the (ptr, len) pair cell + the pool-backed
-// init ride a later cut). The probe READS the static so the
-// refusal fires at the rewrite.
+// native69.rho — the N1.1i gate: a STRING static's READ/WRITE
+// refuses by name on native. The pair cell itself is BUILT (a
+// declared-but-untouched string static inits and runs); the
+// read-after-param-store shape miscompiles (the isel's pm
+// resolver over the slot-set-built pair — N1.1i cut 2's
+// registered defect, the disasm evidence in the phase file).
+// The probe READS the static so the refusal fires at the rewrite.
 static mut label: string = "no";
 fn main() -> i32 {
   if len(label) == 2 {

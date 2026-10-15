@@ -1047,5 +1047,34 @@ and `intrinsics.native` (D6).
       test tests 331/331; both canaries byte-identical (the
       linux lanes never had the print pool); native65 amd64
       re-proven; fmt clean.]
-      NEXT (the live view): the string-static pair cell, then the
+      [N1.1i CUT 2 ATTEMPTED + REVERTED 2026-10-16 session 54
+      (the honest close): THE PAIR CELL was BUILT and most of
+      its surface PROVED — the 16-byte (ptr,len) cell with
+      per-key CUMULATIVE offsets (strings 16, scalars 8 — the
+      idx*8 arithmetic died), the pool SEEDING with the
+      statics' init strings (they never ride as BufLits; the
+      fill writes pool-relative ptr consts), the GGet pair
+      rebuild through two gloads + two slot sets, the GSet lane
+      extraction through slot gets — green on: init read,
+      literal store + same-fn read, param store + cross-fn
+      read, store + len(s) same-fn. THE DEFECT that blocked the
+      cut: READ-AFTER-PARAM-STORE IN ONE FN miscompiles
+      ('fn rename(s: string) { label = s; return len(label); }'
+      returns 20, not 8) — the disasm shows a THIRD gload of
+      the ptr cell feeding k.srelease and the fn's return value
+      arriving from the RELEASE's result; an intervening concat
+      ('let t = s + ""; label = t;') HEALS the shape (the def
+      changes hands). The isel's pm resolver over the
+      slot-set-built pair reading the LIVE PARAM argregs is the
+      suspect; NOT root-caused in the window. THE REVERT: the
+      read/write refusal returns BY NAME with the defect named
+      in the message; the cell construction, the pool seed, and
+      the declare-only static (init + never touched: probed rc
+      42 both seats) SHIP — the scalar surface of cut 1 is
+      byte-identical. PROOFS: native68 re-proven all three
+      seats; native69's refusal re-pinned both arches (the
+      smoke's grep survives the longer message); canaries
+      byte-identical; fmt clean; battery_native re-run green.]
+      NEXT (the live view): the pair cell's read lane (the pm
+      resolver over slot-set pairs — cut 2's defect), then the
       self → native ring as a time-capped CI step.
