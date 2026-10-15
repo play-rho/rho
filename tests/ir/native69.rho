@@ -1,14 +1,50 @@
-// native69.rho — the N1.1i gate: a STRING static's READ/WRITE
-// refuses by name on native. The pair cell itself is BUILT (a
-// declared-but-untouched string static inits and runs); the
-// read-after-param-store shape miscompiles (the isel's pm
-// resolver over the slot-set-built pair — N1.1i cut 2's
-// registered defect, the disasm evidence in the phase file).
-// The probe READS the static so the refusal fires at the rewrite.
-static mut label: string = "no";
+// native69.rho — the N1.1i cut 2 E2E: STRING STATICS on the
+// native seats (the 16-byte (ptr,len) pair cell). The cut-1
+// gate refused the read/write by name; the pair lanes now run
+// as pure data moves under the IR's own RC ops. The matrix: the
+// init read, a literal store + same-fn read, THE PARAM-STORE
+// SHAPE (read-after-store in ONE fn — the reverted cut's
+// registered miscompile), a cross-fn read, a concat store (the
+// def changes hands), and two same-type string statics in the
+// adjacent 16-byte cells.
+static mut label: string = "initial";
+static mut brand: string = "rho";
+fn rename(s: string) -> i64 {
+  label = s;
+  return len(label) as i64;
+}
 fn main() -> i32 {
-  if len(label) == 2 {
-    return 42;
+  if len(label) as i64 != 7 {
+    return 1;
   }
-  return 1;
+  label = "literal-eleven";
+  if len(label) as i64 != 14 {
+    return 2;
+  }
+  if rename("eightchr") != 8 {
+    return 3;
+  }
+  if len(label) as i64 != 8 {
+    return 4;
+  }
+  if len(brand) as i64 != 3 {
+    return 5;
+  }
+  brand = label + "-x";
+  if len(brand) as i64 != 10 {
+    return 6;
+  }
+  if len(label) as i64 != 8 {
+    return 7;
+  }
+  label = label;
+  if len(label) as i64 != 8 {
+    return 8;
+  }
+  label = label + "";
+  if len(label) as i64 != 8 {
+    return 9;
+  }
+  printf("label={} brand={}\n", label, brand);
+  return 42;
 }

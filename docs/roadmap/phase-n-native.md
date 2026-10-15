@@ -1097,6 +1097,55 @@ and `intrinsics.native` (D6).
       leftover (a byte-identical copy of zz_selfcli.rho from
       session 54's ring experiment, referenced nowhere) is
       deleted.]
-      NEXT (the live view): the pair cell's read lane (the pm
-      resolver over slot-set pairs — cut 2's defect), then the
-      self → native ring as a time-capped CI step.
+      NEXT (the live view): the self → native ring as a
+      time-capped CI step, then the N1.x close-out review (the
+      mac image's __LINKEDIT signature thread, the arm64 eq
+      twin's residual refusals, std.native surface through
+      rho-pkg).
+      [N1.1i CUT 2 LANDED 2026-10-16 session 55: THE PAIR CELL'S
+      READ/WRITE LANES — string statics run on every seat. THE
+      DESIGN LAW: the rewrite emits PURE DATA MOVES under the
+      IR's own RC ops — the gget rebuild is two gloads + an
+      sretain (THE READ OWNS ITS REF: the front-end releases
+      every gget temp after its use) + two slot sets into the
+      pair's row lanes (the concat result's own shape — NO isel
+      novelty); the gset extracts the value's lanes through two
+      slot gets, gloads the OLD pointer BEFORE the lane writes
+      (a self-assign keeps the just-retained ref alive), gstores
+      both lanes, sreleases the old (THE STATIC HOLDS EXACTLY
+      ONE REF). THE ROOT CAUSE of the reverted cut's miscompile
+      was NEVER the pm resolver: THE PRINTS-FIRST LAW — the
+      statics' strings must seed the pool AFTER the print
+      strings (mac_pool_off assigned the print consts' offsets
+      over the prints ALONE; statics prepended before them
+      shifted every printed literal onto the static's bytes —
+      the mac-only garbage output; linux has no print rewrite).
+      RIDING IN THE SAME COMMIT, TWO MORE LAWS: (1) THE BOUNDARY
+      POOL LAW — one-past-the-pool belongs to the pool side: the
+      sretain/srelease/append guards' jb/b.LO became jbe/b.LS,
+      and THE EMPTY-POOL TOP LAW (pool_top = base even at zero
+      pool length whenever the kernel rides — pool_top 0 kept
+      the dead compare and the empty string of a zero-byte pool
+      fell to the counted-block path ONE BYTE PAST THE SEGMENT,
+      a segfault on both linux ISAs; a PRE-EXISTING defect — the
+      bare empty literal in a pool-free program faulted the same
+      way; mac's >= window guard already owned the boundary);
+      (2) THE IRGEN STATICS-RC LAW (wasm's own twin): the wasm
+      gget now retains the loaded pointer (the store-back to the
+      same local) and the gset releases the cell's previous
+      pointer — the old lane borrowed on read and leaked on
+      overwrite, an imbalance invisible while pool strings are
+      immortal and the bump never reuses a freed block (wat-shape
+      pinned in battery_selfrun_tail). PROOFS: native69 (the
+      E2E matrix: init read, literal store, THE param-store
+      read-back-in-one-fn shape, self-assign, concat store, two
+      adjacent pair cells) execs rc 42 byte-identical stdout on
+      amd64-linux + arm64-linux + the mac host + the wasm lane;
+      native72 (the boundary law's E2E — the empty string of a
+      ZERO-byte pool: a bare empty literal, an empty param, an
+      empty concat, an empty string static read + stored twice)
+      rc 42 on all four roads; corpus 093_string_statics (the
+      wasm golden, the self-assign row included); battery_native
+      111/111 (the three guard pins re-pinned jbe/LS);
+      battery_selfrun_tail 23/23; battery_macho 22/22; rho test
+      tests 332/332.]

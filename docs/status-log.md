@@ -14,7 +14,7 @@ two files back together.
 
 | file | span | lines | what it covers |
 | --- | --- | ---: | --- |
-| [`2026-10-13--10-14-n1.1-mach-o.md`](status-log/2026-10-13--10-14-n1.1-mach-o.md) — **live** | 2026-10-13 … 10-16 | 553 | the native wave N1.1: the Mach-O writer, the darwin tails, the printer lane, the counted-block kernel (the I32-lane law) |
+| [`2026-10-13--10-14-n1.1-mach-o.md`](status-log/2026-10-13--10-14-n1.1-mach-o.md) — **live** | 2026-10-13 … 10-16 | 581 | the native wave N1.1: the Mach-O writer, the darwin tails, the printer lane, the counted-block kernel (the I32-lane law) |
 | [`2026-10-08--10-11.md`](status-log/2026-10-08--10-11.md) | 2026-10-08 … 10-13 | 986 | the production line's last waves (W.0.2.3d1/g/i/j), the native wave N1.0 slices 7a–11, defects 86–107, the rows R1–R6 |
 | [`2026-10-05--10-08.md`](status-log/2026-10-05--10-08.md) | 2026-10-05 … 10-08 | 1139 | the 0.2.2 kernel wave, the tuple + aggregate-value directives, the route directive, Phase H exit and the 0.2.0 release verification |
 | [`2026-10-01--10-05.md`](status-log/2026-10-01--10-05.md) | 2026-10-01 … 10-05 | 990 | H2.1/H2.2 — the differential floor and the child build — and the H1.21–H1.23 tail |

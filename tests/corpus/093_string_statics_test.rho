@@ -1,0 +1,30 @@
+// spec: type-system §2 — module state as statics, the string
+// lanes: the (ptr,len) pair cell's init read, a literal store, a
+// param store read back in the SAME fn (the def changes hands
+// through the store), a self-assign (the store's old-release
+// against the just-retained ref), a cross-fn read, and a concat
+// store
+// exit: 0
+// out: 7 initial
+// out: 14 literal-eleven
+// out: 8
+// out: 8 eightchr
+// out: 8 eightchr
+// out: 11 eightchr-zz
+static mut label: string = "initial";
+fn rename(s: string) -> i64 {
+  label = s;
+  return len(label) as i64;
+}
+fn main() -> i32 {
+  printf("{} {}\n", len(label) as i64, label);
+  label = "literal-eleven";
+  printf("{} {}\n", len(label) as i64, label);
+  printf("{}\n", rename("eightchr"));
+  printf("{} {}\n", len(label) as i64, label);
+  label = label;
+  printf("{} {}\n", len(label) as i64, label);
+  label = label + "-zz";
+  printf("{} {}\n", len(label) as i64, label);
+  return 0;
+}

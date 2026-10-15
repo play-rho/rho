@@ -100,6 +100,7 @@ use mn.mn_jne;
 use mn.mn_je;
 use mn.mn_jns;
 use mn.mn_jb;
+use mn.mn_jbe;
 use mn.mn_ja;
 use mn.mn_call_reg;
 use mn.mn_cmp_r64_r64;
@@ -290,6 +291,7 @@ pub use mn.mn_jne;
 pub use mn.mn_je;
 pub use mn.mn_jns;
 pub use mn.mn_jb;
+pub use mn.mn_jbe;
 pub use mn.mn_ja;
 pub use mn.mn_call_reg;
 pub use mn.mn_cmp_r64_r64;
@@ -13272,11 +13274,13 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     // need = s_len + t_len first (the grow path reads it; no
     // memory touch — safe under the pool guard)
     mn_lea_rr(mut a, 8, 6, 1);
-    // a pooled literal (below the pool top) has no header — the
-    // cap read would fault; a pooled append always grows (the
-    // sretain guard law; pool_top 0 keeps the dead compare)
+    // a pooled literal (at or below the pool top — THE BOUNDARY
+    // POOL LAW: one-past belongs to the pool side, the empty
+    // string of a zero-byte pool rides it) has no header — the
+    // cap read would fault; a pooled append always grows
+    // (pool_top 0 keeps the dead compare)
     mn_cmp_r_imm(mut a, 7, pool_top as i32);
-    mn_jb(mut a, "rt_kap_grow");
+    mn_jbe(mut a, "rt_kap_grow");
     mn_mov_r32_mr_disp8(mut a, 0, 7, -4);
     mn_cmp_r64_r64(mut a, 8, 0);
     mn_ja(mut a, "rt_kap_grow");
@@ -13561,7 +13565,7 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     // real pool top; pool_top 0 keeps the dead compare for the
     // pool-free image, byte-identical)
     mn_cmp_r_imm(mut a, 7, pool_top as i32);
-    mn_jb(mut a, "rt_ksr_pool");
+    mn_jbe(mut a, "rt_ksr_pool");
     mn_mov_r64_r64(mut a, 3, 7);
     mn_lea_r_disp8(mut a, 7, 7, -24);
     mn_sub_rsp_imm8(mut a, 8);
@@ -13578,7 +13582,7 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     // rdi = the data pointer; pooled literals (below the pool
     // top) no-op
     mn_cmp_r_imm(mut a, 7, pool_top as i32);
-    mn_jb(mut a, "rt_ksl_pool");
+    mn_jbe(mut a, "rt_ksl_pool");
     mn_lea_r_disp8(mut a, 7, 7, -24);
     mn_sub_rsp_imm8(mut a, 8);
     mn_call(mut a, "fn_k.release");
@@ -16033,9 +16037,10 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     // need = s_len + t_len first (the grow path reads it; no
     // memory touch — safe under the pool guard)
     mn_add_rr(mut a, 8, 20, 22);
-    // a pooled literal (below the pool top) has no header — the
-    // cap read would fault; a pooled append always grows (the
-    // sretain guard law, the imm12 cap seats the top in x9)
+    // a pooled literal (at or below the pool top — THE BOUNDARY
+    // POOL LAW: one-past belongs to the pool side) has no header
+    // — the cap read would fault; a pooled append always grows
+    // (the imm12 cap seats the top in x9)
     if pool_top > 0 {
       mn_movz(mut a, 9, pool_top as i32 & 65535);
       mn_movk_hw(mut a, 9, pool_top as i32 >> 16 & 65535, 1);
@@ -16043,7 +16048,7 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     } else {
       mn_cmp_reg(mut a, 0, 31);
     }
-    mn_bcond(mut a, "rt_kap_grow", 3);
+    mn_bcond(mut a, "rt_kap_grow", 9);
     mn_sub_imm(mut a, 9, 0, 4);
     mn_ldr_w_imm(mut a, 10, 9, 0);
     // cmp need, cap — grow when need > cap (HI)
@@ -16303,10 +16308,12 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     return Result.Ok(0);
   }
   if name == "k.sretain" {
-    // x0 = the DATA pointer -> x0; a pointer below the pool top
-    // is a pooled literal (no header, no count — H3's law change
-    // over H1b's dead zr compare; the imm12 cap seats the top in
-    // x9 first, pool_top 0 keeps the dead compare byte-identical)
+    // x0 = the DATA pointer -> x0; a pointer at or below the pool
+    // top is a pooled literal (no header, no count — H3's law
+    // change over H1b's dead zr compare; THE BOUNDARY POOL LAW:
+    // one-past belongs to the pool side, the empty string of a
+    // zero-byte pool rides it; the imm12 cap seats the top in x9
+    // first, pool_top 0 keeps the dead compare byte-identical)
     if pool_top > 0 {
       mn_movz(mut a, 9, pool_top as i32 & 65535);
       mn_movk_hw(mut a, 9, pool_top as i32 >> 16 & 65535, 1);
@@ -16314,7 +16321,7 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     } else {
       mn_cmp_reg(mut a, 0, 31);
     }
-    mn_bcond(mut a, "rt_ksr_pool", 3);
+    mn_bcond(mut a, "rt_ksr_pool", 9);
     mn_mov_x(mut a, 19, 0);
     mn_sub_imm(mut a, 0, 0, 24);
     mn_str_x30_pre(mut a);
@@ -16327,8 +16334,8 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     return Result.Ok(0);
   }
   if name == "k.srelease" {
-    // x0 = the data pointer; pooled literals (below the pool
-    // top) no-op
+    // x0 = the data pointer; pooled literals (at or below the
+    // pool top — the boundary law) no-op
     if pool_top > 0 {
       mn_movz(mut a, 9, pool_top as i32 & 65535);
       mn_movk_hw(mut a, 9, pool_top as i32 >> 16 & 65535, 1);
@@ -16336,7 +16343,7 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     } else {
       mn_cmp_reg(mut a, 0, 31);
     }
-    mn_bcond(mut a, "rt_ksl_pool", 3);
+    mn_bcond(mut a, "rt_ksl_pool", 9);
     mn_sub_imm(mut a, 0, 0, 24);
     mn_str_x30_pre(mut a);
     mn_bl(mut a, "fn_k.release");

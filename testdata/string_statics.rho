@@ -1,0 +1,11 @@
+// the irgen statics-RC fixture: a string static read (the gget
+// retain) and a param store (the gset old-release)
+static mut label: string = "initial";
+fn rename(s: string) -> i64 {
+  label = s;
+  return len(label) as i64;
+}
+fn main() -> i32 {
+  printf("{} {} {}\n", len(label) as i64, rename("eightchr"), len(label) as i64);
+  return 0;
+}

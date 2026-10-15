@@ -1725,12 +1725,17 @@ fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
 }
 // N1.1i cut 1: THE STATIC CELLS REWRITE — GGet/GSet onto the
 // rt helper surface (the MAC BSS LAW: the isel never addresses
-// bss; k.gload/k.gstore own the seat). One 8-byte cell per
-// static at 16520+8*i (the band past the nalloc cell; the seed
-// grows with the count). The int helpers move the whole word and
-// the isel slices the consuming lane; floats cross through the
-// _f twins. A string static's (ptr, len) pair refuses by name
-// (the pool-backed init rides a later cut).
+// bss; k.gload/k.gstore own the seat). One cell per static at
+// 16520 (the band past the nalloc cell; the seed grows with the
+// count): 8 bytes for scalars, a 16-byte (ptr, len) PAIR for
+// strings. The int helpers move the whole word and the isel
+// slices the consuming lane; floats cross through the _f twins.
+// N1.1i cut 2: the string lanes are PURE DATA MOVES the IR's
+// own RC ops ride — a gget read OWNS its ref (the front-end
+// releases every read temp, so the rebuild retains the loaded
+// pointer), a gset store DROPS the cell's previous pointer (the
+// front-end retains a live rhs / a consumed temp hands its
+// producing ref over — the static always holds exactly one).
 const GCELL_BASE: i64 = 16520;
 fn gcell_lane_is_float(t: IrTy) -> bool {
   if t == IrTy.F64 {
@@ -1768,18 +1773,44 @@ fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string], offs: Vec[i64]) -> s
           let coff = offs.get(idx as usize).get();
           let lt = f.ty_of(ins.dst);
           if lt == IrTy.Buf2 {
-            return "native: static '" + key + "' of a string type rides a later cut (the pair cell; the read-after-param-store shape miscompiles - N1.1i cut 2's registered defect)";
-          }
-          let o = f.vreg(IrTy.I64);
-          ni.push(Inst { dst: o, op: IrOp.Const(Val.I64(coff)) });
-          let mut ca = Vec[Val] { buf: [], n: 0 };
-          ca.push(Val.Reg(o));
-          if gcell_lane_is_float(lt) {
-            ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.gload_f", ca) });
+            // N1.1i cut 2: THE PAIR READ — the cell's two lanes
+            // rebuild through two gloads and two slot sets (the
+            // concat result's own shape — no isel novelty). THE
+            // READ OWNS ITS REF: the front-end releases every
+            // gget temp after its use, so the rebuild retains
+            // the loaded pointer (the retained result rides the
+            // pair's lane 0); a pool literal retains as a no-op
+            let o0 = f.vreg(IrTy.I64);
+            ni.push(Inst { dst: o0, op: IrOp.Const(Val.I64(coff)) });
+            let mut cg0 = Vec[Val] { buf: [], n: 0 };
+            cg0.push(Val.Reg(o0));
+            let q0 = f.vreg(IrTy.I64);
+            ni.push(Inst { dst: q0, op: IrOp.Call("k.gload", cg0) });
+            let mut cr0 = Vec[Val] { buf: [], n: 0 };
+            cr0.push(Val.Reg(q0));
+            let q0r = f.vreg(IrTy.I64);
+            ni.push(Inst { dst: q0r, op: IrOp.Call("k.sretain", cr0) });
+            let o1 = f.vreg(IrTy.I64);
+            ni.push(Inst { dst: o1, op: IrOp.Const(Val.I64(coff + 8)) });
+            let mut cg1 = Vec[Val] { buf: [], n: 0 };
+            cg1.push(Val.Reg(o1));
+            let q1 = f.vreg(IrTy.I64);
+            ni.push(Inst { dst: q1, op: IrOp.Call("k.gload", cg1) });
+            ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.SlotSet(0, Val.Reg(ins.dst), Val.Reg(q0r), 0) });
+            ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.SlotSet(0, Val.Reg(ins.dst), Val.Reg(q1), 1) });
+            kept = false;
           } else {
-            ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.gload", ca) });
+            let o = f.vreg(IrTy.I64);
+            ni.push(Inst { dst: o, op: IrOp.Const(Val.I64(coff)) });
+            let mut ca = Vec[Val] { buf: [], n: 0 };
+            ca.push(Val.Reg(o));
+            if gcell_lane_is_float(lt) {
+              ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.gload_f", ca) });
+            } else {
+              ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.gload", ca) });
+            }
+            kept = false;
           }
-          kept = false;
         },
         IrOp.GSet(key, v) => {
           let mut idx: i64 = -1;
@@ -1797,50 +1828,93 @@ fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string], offs: Vec[i64]) -> s
           }
           let coff2 = offs.get(idx as usize).get();
           let mut vv = v;
-          let isf = match v {
-            Val.Reg(r) => {
-              let vt = f.ty_of(r);
-              if vt == IrTy.Buf2 {
-                return "native: static '" + key + "' of a string type rides a later cut (the pair cell; the read-after-param-store shape miscompiles - N1.1i cut 2's registered defect)";
-              }
-              gcell_lane_is_float(vt)
-            },
-            _ => {
-              false
-            },
-          };
-          match vv {
-            Val.I64(_) => {
-              let o2 = f.vreg(IrTy.I64);
-              ni.push(Inst { dst: o2, op: IrOp.Const(vv) });
-              vv = Val.Reg(o2);
-            },
-            _ => {},
-          }
-          let mut w32 = false;
+          // N1.1i cut 2: THE PAIR STORE — the static OWNS its
+          // ref (the front-end retains a live rhs right before
+          // the store; a consumed temp hands its producing ref
+          // over), so the store drops the cell's PREVIOUS
+          // pointer: the old load runs BEFORE the lane writes
+          // (a self-assign keeps the just-retained ref alive),
+          // the release after them. The value's lanes extract
+          // through two slot gets (the param pair's argreg homes
+          // never read past the first call)
+          let mut pair_store = false;
           match v {
-            Val.Reg(r3) => {
-              if f.ty_of(r3) == IrTy.I32 {
-                w32 = true;
+            Val.Reg(pr) => {
+              if pr as usize < f.reg_tys.len() && f.ty_of(pr) == IrTy.Buf2 {
+                pair_store = true;
+                let p0 = f.vreg(IrTy.I64);
+                ni.push(Inst { dst: p0, op: IrOp.SlotGet(0, Val.Reg(pr), 0) });
+                let p1 = f.vreg(IrTy.I64);
+                ni.push(Inst { dst: p1, op: IrOp.SlotGet(0, Val.Reg(pr), 1) });
+                let oo = f.vreg(IrTy.I64);
+                ni.push(Inst { dst: oo, op: IrOp.Const(Val.I64(coff2)) });
+                let mut cgo = Vec[Val] { buf: [], n: 0 };
+                cgo.push(Val.Reg(oo));
+                let oldp = f.vreg(IrTy.I64);
+                ni.push(Inst { dst: oldp, op: IrOp.Call("k.gload", cgo) });
+                let os0 = f.vreg(IrTy.I64);
+                ni.push(Inst { dst: os0, op: IrOp.Const(Val.I64(coff2)) });
+                let mut cs0 = Vec[Val] { buf: [], n: 0 };
+                cs0.push(Val.Reg(os0));
+                cs0.push(Val.Reg(p0));
+                ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.gstore", cs0) });
+                let os1 = f.vreg(IrTy.I64);
+                ni.push(Inst { dst: os1, op: IrOp.Const(Val.I64(coff2 + 8)) });
+                let mut cs1 = Vec[Val] { buf: [], n: 0 };
+                cs1.push(Val.Reg(os1));
+                cs1.push(Val.Reg(p1));
+                ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.gstore", cs1) });
+                let mut crl = Vec[Val] { buf: [], n: 0 };
+                crl.push(Val.Reg(oldp));
+                ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.srelease", crl) });
               }
             },
             _ => {},
           }
-          let o = f.vreg(IrTy.I64);
-          ni.push(Inst { dst: o, op: IrOp.Const(Val.I64(coff2)) });
-          let mut ca = Vec[Val] { buf: [], n: 0 };
-          ca.push(Val.Reg(o));
-          ca.push(vv);
-          if isf {
-            ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.gstore_f", ca) });
+          if pair_store {
+            kept = false;
           } else {
-            if w32 {
-              ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.gstore32", ca) });
-            } else {
-              ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.gstore", ca) });
+            let isf = match v {
+              Val.Reg(r) => {
+                gcell_lane_is_float(f.ty_of(r))
+              },
+              _ => {
+                false
+              },
+            };
+            match vv {
+              Val.I64(_) => {
+                let o2 = f.vreg(IrTy.I64);
+                ni.push(Inst { dst: o2, op: IrOp.Const(vv) });
+                vv = Val.Reg(o2);
+              },
+              _ => {},
             }
+            let mut w32 = false;
+            match v {
+              Val.Reg(r3) => {
+                if f.ty_of(r3) == IrTy.I32 {
+                  w32 = true;
+                }
+              },
+              _ => {},
+            }
+            let o = f.vreg(IrTy.I64);
+            ni.push(Inst { dst: o, op: IrOp.Const(Val.I64(coff2)) });
+            let mut ca = Vec[Val] { buf: [], n: 0 };
+            ca.push(Val.Reg(o));
+            ca.push(vv);
+            if isf {
+              ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.gstore_f", ca) });
+            } else {
+              if w32 {
+                ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.gstore32", ca) });
+              } else {
+                ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.gstore", ca) });
+              }
+            }
+            kept = false;
           }
-          kept = false;
         },
         _ => {},
       }
@@ -3689,12 +3763,23 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               // own read-only segment and the kernel guards
               // compare the pool top
               let mut pool: []u8 = make([]u8, 0);
-              // N1.1i cut 2: the statics' strings seed the pool
-              // FIRST (their inits never ride as BufLits — the
-              // fill reads the pool offsets); then the print
-              // strings, then the literals — one deterministic
-              // order, one pool
+              // N1.1i cut 2: the statics' strings join the pool
+              // seed AFTER the print strings — THE PRINTS-FIRST
+              // LAW: the print rewrite's 32MiB+off consts were
+              // assigned by mac_pool_off over the prints ALONE,
+              // so the shared table must seat the prints at those
+              // same offsets (statics prepended before them
+              // shifted every printed literal onto the static's
+              // bytes — the mac-only miscompile; linux has no
+              // print rewrite, its seed is statics-only)
               let mut pseed = Vec[string] { buf: [], n: 0 };
+              if mac == 1 {
+                let mut psi: usize = 0;
+                while psi < pstrs.len() {
+                  pseed.push(pstrs.get(psi).get());
+                  psi = psi + 1;
+                }
+              }
               {
                 let mut si: usize = 0;
                 while si < ck.statics.len() {
@@ -3707,13 +3792,6 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   si = si + 1;
                 }
               };
-              if mac == 1 {
-                let mut psi: usize = 0;
-                while psi < pstrs.len() {
-                  pseed.push(pstrs.get(psi).get());
-                  psi = psi + 1;
-                }
-              }
               match native_lower_pool(ordered, if mac == 1 {
                 33554432
               } else {
@@ -3970,7 +4048,16 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   rt.push("bn_is_zero");
                 }
               };
-              let pool_top: i64 = if len(pool) > 0 {
+              // THE EMPTY-POOL TOP LAW (the boundary pool law's
+              // driver side): whenever the kernel rides, the top
+              // is the base + the pool length EVEN AT ZERO — the
+              // empty string of a zero-byte pool seats at the
+              // base, exactly one-past, and the guards' jbe/LS
+              // side must own it (pool_top 0 kept the dead
+              // compare for those images and the guard fell to
+              // the counted-block path — the p4 segfault). A
+              // kernel-free image keeps 0 (no guard ever runs)
+              let pool_top: i64 = if len(pool) > 0 || kcalls {
                 5242880 + len(pool) as i64
               } else {
                 0
@@ -3981,11 +4068,19 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               // first block never lands on a cell
               let mut gcells = Vec[GCell] { buf: [], n: 0 };
               {
-                // the string cells need their POOL offsets — the
-                // seed order (statics, then prints, then literals)
-                // walks cumulatively, mirroring native_lower_pool
-                // and mac_pool_off's own assignment
+                // the string cells need their POOL offsets — THE
+                // PRINTS-FIRST LAW's own walk: on mac the prints
+                // own the pool head (mac_pool_off's assignment),
+                // the statics seat past them — mirroring pseed's
+                // own order; linux (no print rewrite) starts at 0
                 let mut poolcur: i64 = 0;
+                if mac == 1 {
+                  let mut psi: usize = 0;
+                  while psi < pstrs.len() {
+                    poolcur = poolcur + len(pstrs.get(psi).get()) as i64;
+                    psi = psi + 1;
+                  }
+                }
                 let mut si: usize = 0;
                 let mut coff3: i64 = GCELL_BASE;
                 while si < ck.statics.len() {

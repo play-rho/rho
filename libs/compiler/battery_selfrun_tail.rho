@@ -829,3 +829,87 @@ test "law 3's adaptive arm at the index/bound sites — defect 94's closure, sel
     },
   }
 }
+// ---- N1.1i cut 2: the irgen statics-RC law (the wat-shape pin) ------------
+// the trailing number of an instruction line ("    local.get 5")
+fn wat_trail_num(ln: string) -> string {
+  let mut at = len(ln) as i32 - 1;
+  while at >= 0 {
+    let c = ln[at as usize];
+    if c < 48 || c > 57 {
+      return ln[(at + 1) as usize..len(ln) as usize];
+    }
+    at = at - 1;
+  }
+  return ln;
+}
+test "N1.1i cut 2: a BUF static's gget retains and its gset releases the old (the irgen statics-RC law)" {
+  // the front-end releases every gget temp after its use and
+  // retains a live rhs right before a gset — the backend's
+  // gget/gset must balance those ops: the READ retains the
+  // loaded pointer (the retained result stores back over the
+  // SAME local — a front-end retain always lands a fresh dst),
+  // the STORE releases the cell's previous pointer (a global.get
+  // feeding srelease directly — every other srelease operand
+  // arrives off a local). The old lane borrowed on read and
+  // leaked on overwrite; the imbalance was invisible while pool
+  // strings are immortal and the bump never reuses a freed block
+  match driver.build_full("testdata/string_statics.rho", true) {
+    Result.Err(e) => {
+      panic("ss build: " + e);
+    },
+    Result.Ok(b) => {
+      let w = emit_wat(b.m);
+      let lines = split_lines_t1(w);
+      // the kernel fn indices ride their headers ($fNN_k.sretain)
+      let mut sr = "";
+      let mut sl = "";
+      let mut i: usize = 0;
+      while i < lines.len() {
+        let ln = lines.get(i).get();
+        if str_contains(ln, "(func $f") {
+          if str_contains(ln, "_k.sretain") && sr == "" {
+            let at = str_index(ln, "$f") + 2;
+            let mut q = at as usize;
+            while q < len(ln) && ln[q] >= 48 && ln[q] <= 57 {
+              q = q + 1;
+            }
+            sr = ln[at as usize..q];
+          }
+          if str_contains(ln, "_k.srelease") && sl == "" {
+            let at2 = str_index(ln, "$f") + 2;
+            let mut q2 = at2 as usize;
+            while q2 < len(ln) && ln[q2] >= 48 && ln[q2] <= 57 {
+              q2 = q2 + 1;
+            }
+            sl = ln[at2 as usize..q2];
+          }
+        }
+        i = i + 1;
+      }
+      assert(sr != "" && sl != "");
+      // the store's old-release: global.get N then call <srelease>
+      // (the pair only ever comes from the emitted gset lane)
+      let mut saw_old_rel = false;
+      // the read's retain: local.get X, call <sretain>, local.set X
+      // with the SAME X (the store-back signature)
+      let mut saw_read_ret = false;
+      let mut j: usize = 0;
+      while j + 2 < lines.len() {
+        let a = lines.get(j).get();
+        let b2 = lines.get(j + 1).get();
+        let c = lines.get(j + 2).get();
+        if str_contains(a, "global.get") && b2 == "    call " + sl {
+          saw_old_rel = true;
+        }
+        if str_contains(a, "local.get") && b2 == "    call " + sr && str_contains(c, "local.set") {
+          if wat_trail_num(a) == wat_trail_num(c) {
+            saw_read_ret = true;
+          }
+        }
+        j = j + 1;
+      }
+      assert(saw_old_rel);
+      assert(saw_read_ret);
+    },
+  }
+}

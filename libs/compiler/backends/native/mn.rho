@@ -486,6 +486,15 @@ pub fn mn_jb(mut a: Asm, label: string) {
   a.emit8(130);
   a.rel32(label, 0);
 }
+// jbe rel32 (0F 86 — THE BOUNDARY POOL LAW's guard: one-past-
+// the-pool belongs to the pool side, so the empty string of a
+// zero-byte pool no-ops like a pooled literal instead of taking
+// the counted-block path one byte past the segment)
+pub fn mn_jbe(mut a: Asm, label: string) {
+  a.emit8(15);
+  a.emit8(134);
+  a.rel32(label, 0);
+}
 // ja rel32 (0F 87 — the unsigned-above twin of jb)
 pub fn mn_ja(mut a: Asm, label: string) {
   a.emit8(15);

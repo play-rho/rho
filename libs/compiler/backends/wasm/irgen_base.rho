@@ -1066,6 +1066,20 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
         g.code.push(instr(WOp.LocalSet, dli as u64));
         li = li + 1;
       }
+      // N1.1i cut 2: a BUF static's read OWNS its ref — the
+      // front-end releases every gget temp after its use, so the
+      // read retains the loaded pointer (the retained result
+      // stores back over lane 0 — the same pointer, no drop
+      // needed); pool literals retain as a no-op. The old lane
+      // was a borrow: every read over-released the static's own
+      // ref (invisible while the pool strings are immortal and
+      // the bump never reuses a freed block)
+      if n == 2 && g.f.ty_of(ins.dst) == IrTy.Buf2 {
+        let d0g = g.locs.get(ins.dst as usize).get();
+        g.code.push(instr(WOp.LocalGet, d0g as u64));
+        g.code.push(instr(WOp.Call, g.ids.sretain as u64));
+        g.code.push(instr(WOp.LocalSet, d0g as u64));
+      }
     },
     IrOp.GSet(key, v) => {
       let base = match g.gidx.get(key) {
@@ -1082,6 +1096,17 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
         match v {
           Val.Reg(r) => {
             let n = lane_count(g.f.ty_of(r));
+            // N1.1i cut 2: a BUF static's store DROPS the cell's
+            // previous pointer (the static holds exactly one ref:
+            // the front-end retains a live rhs / a consumed temp
+            // hands its producing ref over) — the old load runs
+            // BEFORE the lane writes (a self-assign's just-
+            // retained ref survives the release); pool literals
+            // release as a no-op
+            if n == 2 && g.f.ty_of(r) == IrTy.Buf2 {
+              g.code.push(instr(WOp.GlobalGet, base as u64));
+              g.code.push(instr(WOp.Call, g.ids.srelease as u64));
+            }
             let mut li: u32 = 0;
             while li < n {
               let sli = g.locs.get((r + li) as usize).get();

@@ -1593,8 +1593,10 @@ test "rt H2a: the counted-block kernel pins (both ISAs, the walker table hop byt
       assert(has_bytes(b, kb(Vec[u8] { buf: [137, 88, 16], n: 3 })));
       assert(has_bytes(b, kb(Vec[u8] { buf: [68, 137, 96, 20], n: 4 })));
       assert(has_bytes(b, kb(Vec[u8] { buf: [72, 131, 192, 24], n: 4 })));
-      // the pool guards (cmp rdi,0 + jb) and the -24 header shift
-      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 129, 255, 0, 0, 0, 0, 15, 130], n: 9 })));
+      // the pool guards (cmp rdi,0 + jbe — THE BOUNDARY POOL
+      // LAW: one-past belongs to the pool side) and the -24
+      // header shift
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 129, 255, 0, 0, 0, 0, 15, 134], n: 9 })));
       assert(has_bytes(b, kb(Vec[u8] { buf: [72, 141, 127, 232], n: 4 })));
     },
   }
@@ -1643,7 +1645,9 @@ test "rt H2a: the counted-block kernel pins (both ISAs, the walker table hop byt
       assert(has_bytes(b, kb(Vec[u8] { buf: [20, 20, 0, 185], n: 4 })));
       assert(has_bytes(b, kb(Vec[u8] { buf: [0, 96, 0, 145], n: 4 })));
       // the pool guards and the -24 header shift (SUB X0,X0,#24)
-      assert(has_bytes(b, kb(Vec[u8] { buf: [31, 0, 31, 235, 3, 1, 0, 84], n: 8 })));
+      // b.LS (cond 9 — the boundary pool law's arm64 seat; lo
+      // was the strict form) rides the branch word's low nibble
+      assert(has_bytes(b, kb(Vec[u8] { buf: [31, 0, 31, 235, 9, 1, 0, 84], n: 8 })));
       assert(has_bytes(b, kb(Vec[u8] { buf: [0, 96, 0, 209], n: 4 })));
     },
   }
@@ -4095,7 +4099,7 @@ test "native rt H3: nprint_str pins its exact bytes on both ISAs" {
   }
 }
 test "native rt H3: the pool guards name the pool top (the H1b dead compare became the law)" {
-  // amd64 k.srelease with pool_top 0x500015: cmp rdi, imm32; jb
+  // amd64 k.srelease with pool_top 0x500015: cmp rdi, imm32; jbe
   // k.srelease calls fn_k.release — the shared builder needs both
   let names = Vec[string] { buf: ["k.srelease", "k.release"], n: 2 };
   match rt_fns_bytes_amd64_pool(names, 5242901) {
@@ -4103,10 +4107,13 @@ test "native rt H3: the pool guards name the pool top (the H1b dead compare beca
       panic("guard-amd64: " + e);
     },
     Result.Ok(b) => {
-      // cmp rdi, imm32 = REX.W 81 /7 id; jb rel32
+      // cmp rdi, imm32 = REX.W 81 /7 id; jbe rel32 — THE BOUNDARY
+      // POOL LAW: one-past-the-pool belongs to the pool side (jb
+      // sent the empty string of a zero-byte pool one byte past
+      // the segment — the counted-block path faulted)
       assert(b[0] == 72 && b[1] == 129 && b[2] == 255);
       assert(b[3] == 21 && b[4] == 0 && b[5] == 80 && b[6] == 0);
-      assert(b[7] == 15 && b[8] == 130);
+      assert(b[7] == 15 && b[8] == 134);
     },
   }
   // pool_top 0 keeps H1b's dead compare byte-identical
@@ -4131,6 +4138,9 @@ test "native rt H3: the pool guards name the pool top (the H1b dead compare beca
       assert(w[4] == 9 && w[5] == 10 && w[6] == 160 && w[7] == 242);
       // cmp x0,x9 = EB09001F
       assert(w[8] == 31 && w[9] == 0 && w[10] == 9 && w[11] == 235);
+      // b.LS (cond 9, the boundary law's arm64 seat — lo was the
+      // strict form) rides the branch's low nibble
+      assert((w[12] & 15) == 9);
     },
   }
   // the pool cap refuses by name
@@ -4866,12 +4876,14 @@ test "native rt H3 cut 3: the concat kernel pins (both ISAs, the mid-call park l
       // the tail jmp into nmemcpy (E9 rel32)
       assert(has_bytes(b, kb(Vec[u8] { buf: [72, 141, 60, 62, 72, 137, 214, 72, 137, 202], n: 10 })));
       // k.append: need first (lea r8,[rsi+rcx]), then the pool
-      // guard (48 81 FF 07 00 50 00 = cmp rdi,0x500007; 0F 82 =
-      // jb grow — a pooled left always grows), the cap read,
+      // guard (48 81 FF 07 00 50 00 = cmp rdi,0x500007; 0F 86 =
+      // jbe grow — a pooled left always grows; the boundary pool
+      // law: the empty right operand of a zero-byte pool rides
+      // one-past), the cap read,
       // cmp r8,rax (49 39 C0) + ja (0F 87 — the reg/reg compare
       // and the unsigned-above twin)
       assert(has_bytes(b, kb(Vec[u8] { buf: [76, 141, 4, 49], n: 4 })));
-      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 129, 255, 7, 0, 80, 0, 15, 130], n: 9 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 129, 255, 7, 0, 80, 0, 15, 134], n: 9 })));
       assert(has_bytes(b, kb(Vec[u8] { buf: [73, 57, 192, 15, 135], n: 5 })));
     },
   }
