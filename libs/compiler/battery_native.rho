@@ -4508,52 +4508,6 @@ test "native rt H3 cut 7a: the render-into-buffer cores pin their laws on both I
       }
     },
   }
-  // npadb: npad's clamped-append twin — amd64 mov r9,rdx; cmp
-  // r9,r8; ja +18 (skipping the slice math + the tail jmp into
-  // fn_k.append); the pass-through returns the pair unchanged
-  // npadb tail-jumps into k.append — the standalone probe refuses
-  // (the label dangles), so the pin rides the POOLED multi-fn
-  // image the driver would link (nmemcpy feeds k.append)
-  {
-    // the driver's own k-set (the kcalls list) — k.append's
-    // grow path reaches buf_alloc and its deps
-    let mut names = Vec[string] { buf: [], n: 0 };
-    names.push("nalloc");
-    names.push("k.alloc");
-    names.push("k.free");
-    names.push("k.retain");
-    names.push("k.release");
-    names.push("k.buf_alloc");
-    names.push("k.sretain");
-    names.push("k.srelease");
-    names.push("nmemcpy");
-    names.push("k.append");
-    names.push("npadb");
-    match rt_fns_bytes_amd64_pool(names, 5242880) {
-      Result.Err(e) => {
-        panic("pb-amd64: " + e);
-      },
-      Result.Ok(b) => {
-        if !has_bytes(b, kb(Vec[u8] { buf: [73, 137, 209, 77, 57, 193, 15, 135, 18, 0, 0, 0], n: 12 })) {
-          panic("S5");
-        }
-      },
-    }
-    match rt_fns_bytes_arm64_pool(names, 5242880) {
-      Result.Err(e) => {
-        panic("pb-arm64: " + e);
-      },
-      Result.Ok(b) => {
-        // the seating + the clamp compare (mov x9,x2; cmp x9,x4);
-        // the b.hs skip geometry rides the patcher (the arm64
-        // branch-field math is not hand-derivable — the 6c
-        // lesson), its target proven by 7b's end-to-end fixture
-        if !has_words(b, Vec[u32] { buf: [2852258793, 3942908223], n: 2 }) {
-          panic("S6");
-        }
-      },
-    }
-  }
 }
 test "native rt H3 cut 7c: the composite append cores land on both ISAs" {
   // nb_appi/nb_appu — the format verb's int holes: the render,

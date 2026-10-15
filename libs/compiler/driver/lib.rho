@@ -3687,7 +3687,6 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                 // H3 cut 7a: the render-into-buffer cores (the
                 // format verb's kernels)
                 let mut wants_nsprint = false;
-                let mut wants_npadb = false;
                 // H3 cut 7c: the composite append cores (the
                 // format verb's int holes — the scratch law)
                 let mut wants_nbapp = false;
@@ -3743,9 +3742,6 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                           }
                           if tn2 == "nsprint_i64" || tn2 == "nsprint_u64" || tn2 == "nsprint_bits" {
                             wants_nsprint = true;
-                          }
-                          if tn2 == "npadb" {
-                            wants_npadb = true;
                           }
                           if tn2 == "nb_appi" || tn2 == "nb_appu" || tn2 == "nb_appb" || tn2 == "nb_pads" || tn2 == "nb_appbool" {
                             wants_nbapp = true;
@@ -3821,13 +3817,6 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   rt.push("nsprint_i64");
                   rt.push("nsprint_u64");
                   rt.push("nsprint_bits");
-                }
-                if wants_npadb {
-                  // H3 cut 7a: npadb tail-jumps into k.append —
-                  // its dep chain rides the k-set (a builder user
-                  // always trips kcalls; pushing it here too
-                  // duplicated fn names)
-                  rt.push("npadb");
                 }
                 if wants_nbapp {
                   // H3 cut 7c: the composites CALL k.append (the

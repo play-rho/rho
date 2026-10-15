@@ -11070,20 +11070,6 @@ fn emit_sprintb_amd64(mut a: Asm, pfx: string) {
 // (a negative count reads huge) appends NOTHING (the pair passes
 // through), else the TAIL SLICE of the pooled run rides a TAIL
 // JMP into k.append (rdi/rsi already seated)
-fn emit_npadb_amd64(mut a: Asm, pfx: string) {
-  mn_mov_r64_r64(mut a, 9, 2);
-  mn_cmp_r64_r64(mut a, 9, 8);
-  mn_ja(mut a, pfx + "_out");
-  mn_mov_r64_r64(mut a, 10, 8);
-  mn_sub_r64_r64(mut a, 10, 9);
-  mn_lea_rr(mut a, 2, 4, 10);
-  mn_mov_r64_r64(mut a, 1, 9);
-  a.emit8(233);
-  a.rel32("fn_k.append", 0);
-  a.label(pfx + "_out");
-  mn_mov_r64_r64(mut a, 0, 7);
-  mn_ret(mut a);
-}
 // H3 cut 7c: the composite append core (amd64) — nb_appi(sb0,
 // sbl, v, width, zalign) -> k.append's return (the new data ptr;
 // len@np-8). THE SCRATCH LAW — the red-zone lifetime law's cure:
@@ -13119,11 +13105,6 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     emit_sprintb_amd64(mut a, "rt_sb");
     return Result.Ok(0);
   }
-  if name == "npadb" {
-    // H3 cut 7a: the clamped spaces append over a builder
-    emit_npadb_amd64(mut a, "rt_pb");
-    return Result.Ok(0);
-  }
   if name == "nb_appi" {
     // H3 cut 7c: the signed composite append core
     emit_nbapp_amd64(mut a, "rt_ai", true);
@@ -14085,18 +14066,6 @@ fn emit_sprintb_arm64(mut a: Asm, pfx: string) {
 // H3 cut 7a: npadb(x0=pp, x1=pl, x2=cnt, x3=sp, x4=sl) — the
 // clamped spaces append; the in-range path TAIL-BRANCHES into
 // k.append (x0/x1 seated, x2=src, x3=len)
-fn emit_npadb_arm64(mut a: Asm, pfx: string) {
-  mn_mov_x(mut a, 9, 2);
-  mn_cmp_reg(mut a, 9, 4);
-  mn_bcond(mut a, pfx + "_out", 2);
-  mn_mov_x(mut a, 10, 4);
-  mn_sub_x(mut a, 10, 10, 9);
-  mn_add_rr(mut a, 2, 3, 10);
-  mn_mov_x(mut a, 3, 9);
-  mn_b(mut a, "fn_k.append");
-  a.label(pfx + "_out");
-  mn_ret64(mut a);
-}
 // H3 cut 7c: the composite append core (arm64) — nb_appi(x0=sb0,
 // x1=sbl, x2=v, x3=width, x4=zalign) -> k.append's return; the
 // amd64 twin's scratch law verbatim (the render window lives in
@@ -15917,11 +15886,6 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     emit_sprintb_arm64(mut a, "rt_sb");
     return Result.Ok(0);
   }
-  if name == "npadb" {
-    // H3 cut 7a: the clamped spaces append over a builder
-    emit_npadb_arm64(mut a, "rt_pb");
-    return Result.Ok(0);
-  }
   if name == "nb_appi" {
     // H3 cut 7c: the signed composite append core
     emit_nbapp_arm64(mut a, "rt_ai", true);
@@ -17258,7 +17222,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     rt_gstore_f_arm64(mut a, 1);
     return Result.Ok(0);
   }
-  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the directives + the format verb + floats + io + the fnv hash family; the named walls are all down — the demo-only twins npadb/nsprint_* wait for their consumers)");
+  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the directives + the format verb + floats + io + the fnv hash family; the named walls are all down — the nsprint_* render cores wait for a mac consumer (the linux demo lanes' own))");
 }
 // the solo byte form and the LIST form (the kernel fns reference
 // each other through fn_<name> labels — only a shared builder

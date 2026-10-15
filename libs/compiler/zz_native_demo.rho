@@ -584,8 +584,7 @@ fn rt9d_body_arm64(pd: []u8, wr: []u8, ex: []u8) -> Result[[]u8, string] {
 // H3 cut 7a: the render-into-buffer cores' exec proof — nsprint_i64
 // (-42), nsprint_u64 (MAX64), nsprint_bits (255 hex) each rendered
 // then written IMMEDIATELY (the red-zone slice dies at the next
-// call — one push of margin, nwrite touches no stack); npadb rides
-// 7b's fixture (it needs a live builder pair). The body emits the
+// call — one push of margin, nwrite touches no stack). The body emits the
 // call sequence; the caller concatenates the rt blobs under labels
 fn rt7a_body_amd64(si: []u8, su: []u8, sb: []u8, wr: []u8, ex: []u8) -> Result[[]u8, string] {
   let mut a = Asm.new();
