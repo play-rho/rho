@@ -304,3 +304,13 @@ Extending the same ledger (F-numbers continue):
   redirection changing the stack layout. "It works in the debugger" is not a signal
   either way — reproduce BOTH layouts before declaring victory, and catch the faulting
   PC (docker + apk gdb on the alpine image) instead of bisecting source sections.
+
+- **F15 — never hand-compute an encoding constant; derive it and verify it the same step**:
+  the arm64 EOR base was wrong twice (0xCB.. is SUB, and the first "fix" was another wrong
+  decimal). Every raw-constant emission gets `python3 -c 'print(0x...)'` (or the equivalent)
+  AT THE WRITE, and the battery row pins the word — the disassembler's decode ('ror #61') is
+  the tell that a constant is fiction.
+- **F16 — a BL is a control-flow edge, not a call**: on arm64 the BL writes x30 and any fn
+  that BLs without parking x30 returns into its own middle. The audit rule for every rt fn
+  with a call: park at entry, restore at EVERY ret. The same class on amd64 is invisible
+  (call pushes the address) — ported code must re-audit the ABI, not just the bytes.

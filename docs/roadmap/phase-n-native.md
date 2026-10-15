@@ -1521,3 +1521,59 @@ and `intrinsics.native` (D6).
       smoke legs 3+4 grew the native62/63 exec rows (both
       arches + the mac host). NEXT: the eq engine's arm64 twin
       (cut 2) — the rows it needs now build on every seat.]
+      [CUT N1.1g-2 LANDED 2026-10-15 session 52: THE EQ
+      ENGINE'S ARM64 SEAT — the amd64 twin over the arm64
+      mnemonic layer (backends/native/eq_arm64.rho, the
+      new-surface-in-new-files law; linux + the darwin seat).
+      REGISTER PLAN: the engine parks x19..x25 (the callee-saved
+      band the isel's reduced file never touches); the helpers
+      use only x0..x17; LR parks at [sp,#-16]! (aapcs64's BL
+      does not push). SEAT LAW: linux addresses the state and
+      the step table absolutely (movz/movk + 0x600000); mac
+      routes both through the parked window base x27 (the state
+      at +16384 through movz+add — THE IMM12 CEILING: a bare
+      ADD #16384 truncated to #0 and the state landed on the
+      walker table's zeros); the trap tail rides ADR + the
+      seat's syscall convention (x8=64/93 linux, x16 with the
+      0x200 class bits on darwin). THE FIVE DEFECTS the first
+      execs exposed, each with its own law: (1) mn_ret is the
+      X86 one-byte RET — every arm64 fn desynced 3 bytes behind
+      it (the first SIGILL); eqa_ret emits 0xD65F03C0. (2) THE
+      STATE RELOAD LAW: x9 is caller-saved and nalloc leaves
+      its own cell address in it — memo_grow's stores ran
+      through the garbage base (the mbase/mcap corruption, the
+      eternal grow loop); every helper reloads its state base
+      after every BL. (3) THE EOR CONSTANT: the draft's 0xCB..
+      decoded SUB (the disasm showed 'eor x0, x0, x3, ror
+      #61' — hand-computed decimals betrayed the encoding
+      twice); the mix now rides the verified 0xCA000000. (4)
+      THE CLAIM LAYOUT: a@+8/b@+16 — the draft's offset-0
+      stores overwrote the stamp, so find never matched a live
+      entry (the re-claim runaway; n<=60 settled by luck, n=64's
+      first memo grow exposed the loss). (5) THE LR PARK LAW:
+      grey and push BL the grow on overflow paths — the
+      unparked BL's x30 made their RET re-enter their own tails
+      (the duplicate claims, the worklist corruption). PLUS THE
+      STRICT BOUND + THE INCLUSIVE COUNT on the worklist: the
+      entry needs [new_sp, new_sp+24) inside the region (the
+      old start-only check permitted a 24-byte tail past stop,
+      into the next nalloc block) and the grow's copy runs
+      through the entry at sp ([sbase, sp+24) — the w90 hole at
+      offset 2040: the pop of the boundary entry read zeros and
+      the sentinel black-marked NULL). REGISTERED: the amd64
+      twin's boundary arithmetic carries the same start-only
+      bound and exclusive count — its native60/w90 rows stand
+      green (the layout absorbed the window); the audit is the
+      registered follow-up. PROOFS: native60 execs rc 42 on
+      arm64-linux (BOTH stack layouts) + amd64-linux + the mac
+      host ('eq ok'); native61 (the cycle panic) rc 101 with
+      the wasm lane's line on all three seats; the 30/64/100
+      chains, the w90 90-ref burst, and the m1/m2/m3 minimal
+      probes all green; battery_native 108/108 (the NEW arm64
+      byte-pin row: the LR parks, the state ladder, the EOR
+      mix, the claim layout, the strict bound + inclusive
+      count); the smoke's native60/61 rows now run BOTH arches
+      (the cut-1 amd64-only guard removed) + the mac leg-4
+      rows. NEXT: the hash WALKER engine (HashStep has no
+      native consumer), the statics (GSet) consumer, the
+      npadb/nsprint_* demo twins, the two-pool debt.]

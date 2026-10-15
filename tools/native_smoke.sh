@@ -412,12 +412,6 @@ if [ -x ./build/rho-self ]; then
   # streams asserted
   for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63; do
    for arch in amd64 arm64; do
-    # N1.1g cut 1: the eq engine's amd64 seat only — the arm64
-    # twin is cut 2 (the dispatcher refuses by name there), so
-    # the two rows run the amd64 lane until it lands
-    case "$probe" in native60|native61)
-      if [ "$arch" = arm64 ]; then continue; fi ;;
-    esac
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
         >"$TMP/cli9_$arch.log" 2>&1 \
@@ -745,7 +739,7 @@ if [ -x ./build/rho-self ]; then
       [ "$rc" = 42 ] || fail "cli60 $arch: expected rc=42, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^eq ok$' \
         || fail "cli60 $arch: the eq-ok row is missing ($out)"
-      say "leg 3 ok: native60 $arch runs the eq engine (scalars, strings, nested refs, enums, the memo + worklist growth)"
+      say "leg 3 ok: native60 $arch runs the eq engine on both seats (scalars, strings, nested refs, enums, the memo + worklist growth)"
     elif [ "$probe" = native61 ]; then
       [ "$rc" = 101 ] || fail "cli61 $arch: expected rc=101, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^panic: eq cycle$' \
@@ -1042,6 +1036,31 @@ if [ -x ./build/rho-self ]; then
     o63rc=$(cap 20 "$TMP/mac63.mac-arm64" >/dev/null 2>&1; echo $?)
     [ "$o63rc" = 42 ] || fail "mac63 exec: expected rc=42, got '$o63rc'"
     say "leg 4 ok: the f32 memory seat execs on the mac host (S-width fields + narrowing stores, exit 42)"
+    # N1.1g cut 2: the eq engine's darwin seat — the state and
+    # the step table through the x27 window, the trap through
+    # the x16 syscall convention
+    cp tests/ir/native60.rho "$TMP/mac60.rho"
+    cap 120 ./build/rho-self build "$TMP/mac60.rho" --target=native-mac-arm64 \
+        >"$TMP/mac60.log" 2>&1 \
+        || fail "rho-self native-mac eq build: $(tail -1 "$TMP/mac60.log")"
+    chmod +x "$TMP/mac60.mac-arm64"
+    o60=$(cap 20 "$TMP/mac60.mac-arm64" 2>/dev/null)
+    o60rc=$(cap 20 "$TMP/mac60.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$o60rc" = 42 ] || fail "mac60 exec: expected rc=42, got '$o60rc'"
+    printf '%s\n' "$o60" | grep -q '^eq ok$' \
+        || fail "mac60 eq-ok row: ($o60)"
+    say "leg 4 ok: the eq engine execs on the mac host (the window-routed state, exit 42)"
+    cp tests/ir/native61.rho "$TMP/mac61.rho"
+    cap 120 ./build/rho-self build "$TMP/mac61.rho" --target=native-mac-arm64 \
+        >"$TMP/mac61.log" 2>&1 \
+        || fail "rho-self native-mac eqcycle build: $(tail -1 "$TMP/mac61.log")"
+    chmod +x "$TMP/mac61.mac-arm64"
+    o61=$(cap 20 "$TMP/mac61.mac-arm64" 2>&1)
+    o61rc=$(cap 20 "$TMP/mac61.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$o61rc" = 101 ] || fail "mac61 exec: expected rc=101, got '$o61rc'"
+    printf '%s\n' "$o61" | grep -q '^panic: eq cycle$' \
+        || fail "mac61 cycle line: ($o61)"
+    say "leg 4 ok: the eq cycle panics on the mac host (rc 101 + the wasm lane's line)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

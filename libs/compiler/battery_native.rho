@@ -6934,3 +6934,50 @@ test "native seam session 52: THE STAMP SEAT LAW — the walk-stamp id rides x11
     },
   }
 }
+
+test "native seam N1.1g cut 2: THE EQ ENGINE'S ARM64 SEAT (the byte pins — the laws the debug arc paid for)" {
+  let mut names = Vec[string] { buf: [], n: 0 };
+  names.push("k.eq");
+  names.push("k.eq_scratch");
+  names.push("k.eq_push");
+  names.push("k.eq_grow");
+  names.push("k.eq_fail");
+  names.push("k.eq_memo_find");
+  names.push("k.eq_memo_grey");
+  names.push("k.eq_memo_grow");
+  names.push("nalloc");
+  match rt_fns_bytes_arm64(names) {
+    Result.Err(e) => {
+      panic("eq-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // THE LR PARK LAW: every BL-ing helper parks x30 (str x30,
+      // [sp,#-16]! = F81F0FFE) — the unparked grey/push RET
+      // re-entered its own tail (the re-claim runaway and the
+      // worklist corruption)
+      let mut lrp = Vec[u32] { buf: [4162785278], n: 1 };
+      assert(has_words(b, lrp));
+      // the engine's state ladder: movz x20, #0x4000; movk #0x60
+      // (the linux absolute seat — mac routes through x27)
+      let mut lad = Vec[u32] { buf: [3532128276, 4070575124], n: 2 };
+      assert(has_words(b, lad));
+      // THE EOR MIX (CA010000 = eor x0, x0, x1): the draft's
+      // 0xCB... constant decoded SUB — the hashes collided into
+      // a permanent grow loop (the disasm showed 'ror #61')
+      let mut eor = Vec[u32] { buf: [3389063168], n: 1 };
+      assert(has_words(b, eor));
+      // THE CLAIM LAYOUT: str x4, [x13, #8]; str x5, [x13, #16]
+      // (F90005A4 F90009A5) — the draft parked both through the
+      // offset-0 form over the stamp, so find never matched a
+      // live entry
+      let mut clm = Vec[u32] { buf: [4177528228, 4177529253], n: 2 };
+      assert(has_words(b, clm));
+      // THE STRICT BOUND + THE INCLUSIVE COUNT: add x10, x10,
+      // #24; ldr x11, [x9, #16]; add x12, x10, #24 — the entry's
+      // END vs stop, and the grow's copy runs through the entry
+      // at sp (the w90 hole at offset 2040)
+      let mut bnd = Vec[u32] { buf: [2432721226, 4181723435, 2432721228], n: 3 };
+      assert(has_words(b, bnd));
+    },
+  }
+}
