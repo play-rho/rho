@@ -6307,7 +6307,6 @@ test "native seam R3: the io syscall family's bytes pin exactly (read/write/clos
     },
   }
 }
-
 test "native seam N1.1f-6: the FNV hash family pins its bytes (both ISAs, the kernel_eq twin)" {
   match rt_fn_bytes_amd64("k.fnv_i64") {
     Result.Ok(b) => {
@@ -6375,7 +6374,6 @@ test "native seam N1.1f-6: the FNV hash family pins its bytes (both ISAs, the ke
     },
   }
 }
-
 test "native seam N1.1f-6: Neg/Not land on both isels; the I32 loads sign-extend (the reg_tys sign law)" {
   // the authors, pinned against the system assembler (clang's
   // own bytes): negq rax = 48 F7 D8, notq rax = 48 F7 D0,
@@ -6509,7 +6507,6 @@ test "native seam N1.1f-6: Neg/Not land on both isels; the I32 loads sign-extend
     },
   }
 }
-
 // ---- session 51: THE REF-WIDTH LAW ------------------------------------------
 // a struct-ref field parks in a 4-byte lane (the wasm-shaped
 // layout; the native heap under 4GiB — on mac the 4GiB-aligned
@@ -6562,7 +6559,6 @@ test "native seam session 51: the ref-width law — Ref loads/stores ride the 4-
     },
   }
 }
-
 // ---- session 51: THE CALLEE-SAVED EXCLUSION LAW ------------------------------
 // rbx/r12..r15 leave the amd64 reduced file (the arm64 isel's
 // own law — the two now agree): the isel emits no prologue saves
@@ -6639,13 +6635,13 @@ test "native seam session 51: the callee-saved exclusion — a pressure fn spill
         // (12..15); pre-fix the 5th call seated a5 in rbx
         if b[i] >= 64 && b[i] <= 79 && b[i + 1] == 137 {
           let m = b[i + 2];
-          if (m >> 6) == 3 {
+          if m >> 6 == 3 {
             let rex = b[i];
             let mut dst = m & 7;
             if (rex & 1) == 1 {
               dst = dst + 8;
             }
-            let mut srcf = (m >> 3) & 7;
+            let mut srcf = m >> 3 & 7;
             if (rex & 4) == 4 {
               srcf = srcf + 8;
             }
@@ -6662,7 +6658,6 @@ test "native seam session 51: the callee-saved exclusion — a pressure fn spill
     },
   }
 }
-
 // ---- N1.1g cut 1: the eq ENGINE's amd64 seat (the byte pins) -----------------
 test "native rt N1.1g: the eq engine pins its law bytes (amd64 — the worklist/memo/growth disciplines)" {
   // the eight engine fns + nalloc (the scratch's allocator call)
@@ -6751,7 +6746,6 @@ test "native rt N1.1g: the eq engine pins its law bytes (amd64 — the worklist/
     },
   }
 }
-
 // ---- N1.1h cut 1: the hash ENGINE's amd64 seat (the byte pins) -----------------
 test "native rt N1.1h: the hash engine pins its law bytes (amd64 — the phase machine, the memo, the fold)" {
   // k.fnv_i64 rides the set (the engine's fold call — the pooled
@@ -6803,7 +6797,6 @@ test "native rt N1.1h: the hash engine pins its law bytes (amd64 — the phase m
     },
   }
 }
-
 // ---- N1.1h cut 2: the hash ENGINE's arm64 + darwin seats (the byte pins) -----------------
 test "native rt N1.1h cut 2: THE HASH ENGINE'S ARM64 SEAT (the byte pins — the laws the debug arc paid for)" {
   let names = Vec[string] { buf: ["k.hash", "k.hash_scratch", "k.h_push", "k.h_grow", "k.hash_memo_find", "k.hash_memo_grey", "k.hash_memo_grow", "k.h_acc_load", "k.h_acc_store", "k.fnv_i64", "nalloc"], n: 11 };
@@ -6857,7 +6850,6 @@ test "native rt N1.1h cut 2: THE HASH ENGINE'S ARM64 SEAT (the byte pins — the
     },
   }
 }
-
 // ---- N1.1i cut 1: the STATIC CELLS (the byte pins) -----------------
 test "native rt N1.1i cut 1: THE STATIC CELLS (GGet/GSet's consumer — the byte pins)" {
   match rt_fns_bytes_amd64(Vec[string] { buf: ["k.gload", "k.gstore", "k.gstore32", "k.gload_f", "k.gstore_f"], n: 5 }) {
@@ -6909,7 +6901,6 @@ test "native rt N1.1i cut 1: THE STATIC CELLS (GGet/GSet's consumer — the byte
     },
   }
 }
-
 // ---- session 52: THE UNALIGNED-WIDE LAW + THE F32 MEMORY SEAT (the byte pins) -----------------
 test "native seam session 52: the unaligned-wide LEA — a wide lane at a 4-mod-8 offset encodes (the enum payload seat)" {
   // the shape the enum row produces: the payload's 8-byte lane
@@ -7076,7 +7067,6 @@ test "native seam session 52: THE STAMP SEAT LAW — the walk-stamp id rides x11
     },
   }
 }
-
 test "native seam N1.1g cut 2: THE EQ ENGINE'S ARM64 SEAT (the byte pins — the laws the debug arc paid for)" {
   let mut names = Vec[string] { buf: [], n: 0 };
   names.push("k.eq");

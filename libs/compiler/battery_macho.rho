@@ -775,7 +775,7 @@ test "macho: the counted-block kernel lands (native51 builds, deterministic, the
   // id*8] with id 0 (str x9,[x27] = f9000369) — native51's slice
   // drop carries no walker, so the ROW asserts the nalloc cell
   // ride instead: the built image contains add x9,x27,#0x4080
-      // (N1.1g cut 1 moved the cell past the eq/hash engine state)
+  // (N1.1g cut 1 moved the cell past the eq/hash engine state)
   let mut has_cell = false;
   let mut i2: usize = 0;
   while i2 + 4 <= len(a) as usize {
@@ -906,7 +906,6 @@ test "macho: the pool-in-window law lands (native52 deterministic, the copy loop
   }
   assert(found);
 }
-
 test "macho: the fnv hash family lands (native57 deterministic, the scalar seat + the normalizer)" {
   // N1.1f cut 6: hashed collections on the mac host — the six
   // k.fnv_* seats (the scalar core seat-shared with linux, the
@@ -960,7 +959,6 @@ test "macho: the fnv hash family lands (native57 deterministic, the scalar seat 
   }
   assert(has_norm);
 }
-
 test "macho: the ref-width law's mac boundary lands (native58 deterministic, the window normalizers)" {
   // session 51: multi-ref structs over the 4-byte packed lanes.
   // On mac the lanes hold window OFFSETS (the 4GiB-aligned
