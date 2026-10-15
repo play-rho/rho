@@ -1,0 +1,131 @@
+// statics.rho — the STATIC CELLS' rt family (N1.1i cut 1):
+// GGet/GSet's native consumer. THE CELL LAW: one 8-byte bss cell
+// per static, at bss+16520+8*i (the band past the nalloc cell —
+// the seed grows with the count, so nalloc's first block never
+// overlaps a cell); the module emitter's prologue writes the
+// comptime-folded initializer (the walker fill's own seam), and
+// every runtime access rides these helpers. THE MAC BSS LAW (the
+// hash engine's own): an isel-compiled fn never touches absolute
+// bss — the seat (absolute linux, the x27 window on darwin) is
+// the helpers' to own. LANE LAW: the int helpers move the WHOLE
+// 8 bytes and the isel slices the consuming lane (an i32 static's
+// upper half may carry store garbage — every consumer reads the
+// low slice, so the value is exact); the float helpers cross the
+// lanes through movq/FMOV with the encoding in the low half (an
+// f32 static's 4-byte encoding rides the low half of the cell).
+// REGISTER LAW: leaves only — no BL, so no LR park; x0..x10.
+use emit.Asm;
+use mn.mn_ret;
+use mn.mn_movabs;
+use mn.mn_lea_rr;
+use mn.mn_mov_r_mr;
+use mn.mn_mov_mr_r;
+use mn.mn_movq_gpr_xmm;
+use mn.mn_movq_xmm_gpr;
+use mn.mn_movz;
+use mn.mn_movk16;
+use mn.mn_add_rr;
+use mn.mn_ldr_x_imm;
+use mn.mn_str_x_imm;
+use mn.mn_fmov_d_x;
+use mn.mn_fmov_x_d;
+// ---- k.gload(rdi = the cell offset) -> rax --------------------
+pub fn rt_gload_amd64(mut a: Asm) {
+  mn_movabs(mut a, 10, 6291456);
+  mn_lea_rr(mut a, 0, 10, 7);
+  mn_mov_r_mr(mut a, 0, 0);
+  mn_ret(mut a);
+}
+// ---- k.gstore(rdi = the offset, rsi = v) ----------------------
+pub fn rt_gstore_amd64(mut a: Asm) {
+  mn_movabs(mut a, 10, 6291456);
+  mn_lea_rr(mut a, 0, 10, 7);
+  mn_mov_mr_r(mut a, 0, 6);
+  mn_ret(mut a);
+}
+// ---- k.gstore32(rdi = the offset, esi = v) --------------------
+// THE SIGN-EXTENDED CELL LAW: the arm64 isel's int compares are
+// 64-bit whole (SUBS XZR), so an i32 static's cell must hold the
+// sign-extended value — a w-form def leaves the upper half ZERO
+// (mul w0 zeroes x0's top), and a 64-bit consumer of a
+// zero-extended cell reads the wrong sign. The helper re-signs
+// off the low word; the fill writes sign-extended from birth
+pub fn rt_gstore32_amd64(mut a: Asm) {
+  mn_movabs(mut a, 10, 6291456);
+  mn_lea_rr(mut a, 0, 10, 7);
+  a.emit8(72);
+  a.emit8(99);
+  a.emit8(246);
+  mn_mov_mr_r(mut a, 0, 6);
+  mn_ret(mut a);
+}
+// ---- k.gload_f(rdi = the offset) -> xmm0 ----------------------
+pub fn rt_gload_f_amd64(mut a: Asm) {
+  mn_movabs(mut a, 10, 6291456);
+  mn_lea_rr(mut a, 0, 10, 7);
+  mn_mov_r_mr(mut a, 0, 0);
+  mn_movq_gpr_xmm(mut a, 0, 0);
+  mn_ret(mut a);
+}
+// ---- k.gstore_f(rdi = the offset, xmm0 = v) -------------------
+pub fn rt_gstore_f_amd64(mut a: Asm) {
+  // THE TWO-REGISTER LAW: the cell address rides r11 — rax
+  // carries the value's bits off xmm0, so a single-register
+  // form would store THROUGH the value (the first exec's segfault)
+  mn_movabs(mut a, 10, 6291456);
+  mn_lea_rr(mut a, 11, 10, 7);
+  mn_movq_xmm_gpr(mut a, 0, 0);
+  mn_mov_mr_r(mut a, 11, 0);
+  mn_ret(mut a);
+}
+// the arm64 seat law: the cell address rides x10 (linux's
+// absolute ladder; darwin's x27 window) — 0xD65F03C0 is the RET
+fn gsA_ret(mut a: Asm) {
+  a.emit32le(3596551104);
+}
+fn gsA_cell_arm64(mut a: Asm, mac: i32) {
+  if mac == 1 {
+    mn_add_rr(mut a, 10, 27, 0);
+    return;
+  }
+  mn_movz(mut a, 10, 0);
+  mn_movk16(mut a, 10, 96);
+  mn_add_rr(mut a, 10, 10, 0);
+}
+// ---- k.gload(x0 = the offset) -> x0 ---------------------------
+pub fn rt_gload_arm64(mut a: Asm, mac: i32) {
+  gsA_cell_arm64(mut a, mac);
+  mn_ldr_x_imm(mut a, 0, 10, 0);
+  gsA_ret(mut a);
+}
+// ---- k.gstore(x0 = the offset, x1 = v) ------------------------
+pub fn rt_gstore_arm64(mut a: Asm, mac: i32) {
+  gsA_cell_arm64(mut a, mac);
+  mn_str_x_imm(mut a, 1, 10, 0);
+  gsA_ret(mut a);
+}
+// ---- k.gstore32(x0 = the offset, w1 = v) ----------------------
+// THE SIGN-EXTENDED CELL LAW's arm64 seat: SXTW X1, W1 =
+// 0x93407C21 (assembler-verified — the draft's base decimal was
+// 0x937FF800 and decoded SBFIZ; the F15 law: never hand-compute
+// the decimal, ask the assembler)
+pub fn rt_gstore32_arm64(mut a: Asm, mac: i32) {
+  a.emit32le(2470476833);
+  gsA_cell_arm64(mut a, mac);
+  mn_str_x_imm(mut a, 1, 10, 0);
+  gsA_ret(mut a);
+}
+// ---- k.gload_f(x0 = the offset) -> d0 -------------------------
+pub fn rt_gload_f_arm64(mut a: Asm, mac: i32) {
+  gsA_cell_arm64(mut a, mac);
+  mn_ldr_x_imm(mut a, 0, 10, 0);
+  mn_fmov_d_x(mut a, 0, 0);
+  gsA_ret(mut a);
+}
+// ---- k.gstore_f(x0 = the offset, d0 = v) ----------------------
+pub fn rt_gstore_f_arm64(mut a: Asm, mac: i32) {
+  mn_fmov_x_d(mut a, 1, 0);
+  gsA_cell_arm64(mut a, mac);
+  mn_str_x_imm(mut a, 1, 10, 0);
+  gsA_ret(mut a);
+}

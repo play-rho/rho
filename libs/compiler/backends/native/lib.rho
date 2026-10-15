@@ -13,6 +13,7 @@
 use std.collections.Vec;
 use std.wasm.f64_bits;
 use std.wasm.f32_bits;
+use std.wasm.f32_bits;
 use regfile.CLS_GPR;
 use regfile.CLS_FPR;
 use regfile.Reg;
@@ -165,6 +166,18 @@ use hash_arm64.rt_hash_memo_grey_arm64;
 use hash_arm64.rt_hash_memo_grow_arm64;
 use hash_arm64.rt_h_acc_load_arm64;
 use hash_arm64.rt_h_acc_store_arm64;
+// N1.1i cut 1: the static cells family (the GGet/GSet
+// consumer — the bss seat law rides the helpers)
+use statics.rt_gload_amd64;
+use statics.rt_gstore_amd64;
+use statics.rt_gstore32_amd64;
+use statics.rt_gload_f_amd64;
+use statics.rt_gstore_f_amd64;
+use statics.rt_gload_arm64;
+use statics.rt_gstore_arm64;
+use statics.rt_gstore32_arm64;
+use statics.rt_gload_f_arm64;
+use statics.rt_gstore_f_arm64;
 use fnv.emit_fnvs_arm64;
 use fnv.emit_fnvstr_arm64;
 use mn.mn_div_r64;
@@ -6918,6 +6931,24 @@ fn arm64_spill_store(mut a: Asm, xs: i32, off: i32) {
 }
 // the arm64 twin of sel_opnd (spills reload through x10, f64
 // through v30 — the reload parks of the two classes)
+// THE F32 LITERAL BRIDGE (the F4c compare law's Bin twin, found
+// by the statics E2E): a lane-2 Bin's literal rides the F32 bits
+// through FMOV S30, W17 — sel_opnd64's generic path loads the
+// F64 bits and the S-form op reads the low half (0.0 for every
+// literal whose f64 encoding's low word is zero)
+fn sel_opndf_w(mut sel: Sel, mut a: Asm, v: Val, lane: i32) -> Result[string, string] {
+  if lane == 2 {
+    match v {
+      Val.F64v(x) => {
+        arm64_load_imm(mut a, 17, f32_bits(x as f32) as i64);
+        mn_fmov_s_w(mut a, 30, 17);
+        return Result.Ok("v30");
+      },
+      _ => {},
+    }
+  }
+  return sel_opnd64(mut sel, mut a, v);
+}
 fn sel_opnd64(mut sel: Sel, mut a: Asm, v: Val) -> Result[string, string] {
   match v {
     Val.Reg(r) => {
@@ -8744,10 +8775,12 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
           // the load-at-use law (the 7a twin): x seats in dst
           // BEFORE y's reload — both operands may share the one
           // reload scratch when both spill; F4c: the width by
-          // the dst lane (D vs S forms)
+          // the dst lane (D vs S forms); the F32 LITERAL BRIDGE
+          // rides both reads (an f32 literal as x is the same
+          // low-half-0.0 class)
           let flt = lane_is_flty(lane_at(f, ins.dst as i32));
           let fln = lane_at(f, ins.dst as i32);
-          match sel_opnd64(mut sel, mut a, x) {
+          match sel_opndf_w(mut sel, mut a, x, fln) {
             Result.Err(e) => {
               return Result.Err(e);
             },
@@ -8765,7 +8798,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                       },
                       Result.Ok(xr) => {
                         arm64_flt_move(mut a, fln, dr, xr);
-                        match sel_opnd64(mut sel, mut a, y) {
+                        match sel_opndf_w(mut sel, mut a, y, fln) {
                           Result.Err(e) => {
                             return Result.Err(e);
                           },
@@ -12799,6 +12832,12 @@ fn emit_bn_is_zero_amd64(mut a: Asm, pfx: string) {
   mn_ret(mut a);
 }
 pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
+  return rt_emit_pt_amd64_seed(name, mut a, pool_top, 16520);
+}
+// N1.1i cut 1: the seed twin — the nalloc band's first block
+// rides past the static cells (16520 when no statics ride, so
+// every statics-free image stays byte-identical)
+pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // mov eax,1; syscall; ret
     mn_mov_r32_imm(mut a, 0, 1);
@@ -12949,7 +12988,7 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     mn_mov_r_mr(mut a, 1, 0);
     mn_test_rr(mut a, 1, 1);
     mn_jne(mut a, "rt_alloc_have");
-    mn_mov_r64_imm32(mut a, 1, 16520);
+    mn_mov_r64_imm32(mut a, 1, gseed as i32);
     a.label("rt_alloc_have");
     // rdi += 7 — the align-up epsilon (the review catch: the
     // draft masked (offset+size)&-8, which rounds DOWN — an
@@ -13424,6 +13463,27 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   }
   if name == "k.h_acc_store" {
     rt_h_acc_store_amd64(mut a);
+    return Result.Ok(0);
+  }
+  // N1.1i cut 1: the static cells (GGet/GSet's consumer)
+  if name == "k.gload" {
+    rt_gload_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.gstore" {
+    rt_gstore_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.gstore32" {
+    rt_gstore32_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.gload_f" {
+    rt_gload_f_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.gstore_f" {
+    rt_gstore_f_amd64(mut a);
     return Result.Ok(0);
   }
   if name == "k.alloc" {
@@ -15640,6 +15700,9 @@ fn emit_kcopy_arm64(mut a: Asm) {
 // new-surface-in-new-files seam (a pure move; the dispatch sites
 // below and in the mac table call through the use imports)
 pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
+  return rt_emit_pt_arm64_seed(name, mut a, pool_top, 16520);
+}
+pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // movz x8,#64; svc #0; ret
     mn_movz(mut a, 8, 64);
@@ -15730,7 +15793,7 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     mn_movk16(mut a, 9, 96);
     mn_ldr_x(mut a, 10, 9);
     mn_cbnz(mut a, 10, "rt_alloc_have");
-    mn_movz(mut a, 10, 16520);
+    mn_movz(mut a, 10, gseed as i32);
     a.label("rt_alloc_have");
     mn_add_rr(mut a, 11, 10, 0);
     mn_add_imm(mut a, 11, 11, 7);
@@ -16174,6 +16237,27 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     rt_h_acc_store_arm64(mut a, 0);
     return Result.Ok(0);
   }
+  // N1.1i cut 1: the static cells (the arm64 seat)
+  if name == "k.gload" {
+    rt_gload_arm64(mut a, 0);
+    return Result.Ok(0);
+  }
+  if name == "k.gstore" {
+    rt_gstore_arm64(mut a, 0);
+    return Result.Ok(0);
+  }
+  if name == "k.gstore32" {
+    rt_gstore32_arm64(mut a, 0);
+    return Result.Ok(0);
+  }
+  if name == "k.gload_f" {
+    rt_gload_f_arm64(mut a, 0);
+    return Result.Ok(0);
+  }
+  if name == "k.gstore_f" {
+    rt_gstore_f_arm64(mut a, 0);
+    return Result.Ok(0);
+  }
   if name == "k.alloc" {
     // H2a's header law, the amd64 twin: [rc:i32@0][wrc:i32@4][walker
     // id:i32@8][size:i32@12], payload at +16; rc arrives 0 (the
@@ -16306,6 +16390,9 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
 // rt fn refuses BY NAME until its mac variant lands (the
 // allocator's mmap flags and the io family ride later cuts)
 pub fn rt_emit_pt_arm64_mac(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
+  return rt_emit_pt_arm64_mac_seed(name, mut a, pool_top, 16520);
+}
+pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // write(4): movz x16,#4; movk x16,#0x200,lsl#16; svc #0; ret
     mn_movz(mut a, 16, 4);
@@ -16355,7 +16442,7 @@ pub fn rt_emit_pt_arm64_mac(name: string, mut a: Asm, pool_top: i64) -> Result[i
     mn_add_imm(mut a, 9, 27, 16512);
     mn_ldr_x(mut a, 10, 9);
     mn_cbnz(mut a, 10, "rt_mall_have");
-    mn_movz(mut a, 10, 16520);
+    mn_movz(mut a, 10, gseed as i32);
     a.label("rt_mall_have");
     mn_add_rr(mut a, 11, 10, 0);
     mn_add_imm(mut a, 11, 11, 7);
@@ -17150,6 +17237,27 @@ pub fn rt_emit_pt_arm64_mac(name: string, mut a: Asm, pool_top: i64) -> Result[i
     rt_h_acc_store_arm64(mut a, 1);
     return Result.Ok(0);
   }
+  // N1.1i cut 1: the static cells (the darwin seat — x27)
+  if name == "k.gload" {
+    rt_gload_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.gstore" {
+    rt_gstore_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.gstore32" {
+    rt_gstore32_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.gload_f" {
+    rt_gload_f_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.gstore_f" {
+    rt_gstore_f_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
   return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the directives + the format verb + floats + io + the fnv hash family; the named walls are all down — the demo-only twins npadb/nsprint_* wait for their consumers)");
 }
 // the solo byte form and the LIST form (the kernel fns reference
@@ -17215,6 +17323,18 @@ pub fn rt_fns_bytes_arm64_mac(names: Vec[string]) -> Result[[]u8, string] {
 }
 // a module + its runtime fns (each stamped fn_<name> after the
 // user fns; the Call surface accepts the rt names too)
+// N1.1i cut 1: a static cell — the bss offset past the nalloc
+// seed band, the folded initializer (int lanes the raw word;
+// is_f 1 = the f64's bits, 2 = the F32's encoding in the low
+// word — the consumers read the cell through movss/mov and the
+// f64 encoding's low half is NOT the f32 encoding, defect 83's
+// fill twin)
+pub struct GCell {
+  off: i64,
+  is_f: i32,
+  ival: i64,
+  fval: f64,
+}
 // a walker table slot: the id (1..1023, matching WalkStampId's
 // stamp) and the image fn that owns it
 pub struct WalkerSlot {
@@ -17231,6 +17351,14 @@ pub fn isel_module_rt_w_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[
 // H3: pool_top threads into the rt emission (the sretain/
 // srelease guards); 0 keeps every pool-free image byte-identical
 pub fn isel_module_rt_wp_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64) -> Result[[]u8, string] {
+  let none = Vec[GCell] { buf: [], n: 0 };
+  return isel_module_rt_wpg_amd64(funcs, rt, walkers, pool_top, none, 16520);
+}
+// N1.1i cut 1: the statics' twin — the init fill rides the
+// prologue (the walker fill's own seam: movabs the value, movabs
+// the absolute cell, the store), and the nalloc seed threads to
+// the rt emission so the first block never lands on a cell
+pub fn isel_module_rt_wpg_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
   let mut names = Vec[string] { buf: [], n: 0 };
   {
     let mut fi: usize = 0;
@@ -17256,6 +17384,26 @@ pub fn isel_module_rt_wp_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec
     }
   };
   let mut a = Asm.new();
+  // N1.1i cut 1: the statics' init fill (the folded initializer
+  // into the absolute cell — floats ride their bits)
+  {
+    let mut gi: usize = 0;
+    while gi < gcells.len() {
+      let c = gcells.get(gi).get();
+      if c.is_f == 0 {
+        mn_movabs(mut a, 0, c.ival);
+      } else {
+        if c.is_f == 2 {
+          mn_movabs(mut a, 0, f32_bits(c.fval as f32) as i64);
+        } else {
+          mn_movabs(mut a, 0, f64_bits(c.fval) as i64);
+        }
+      }
+      mn_movabs(mut a, 11, 6291456 + c.off);
+      mn_mov_mr_r(mut a, 11, 0);
+      gi = gi + 1;
+    }
+  };
   // the walker-table fill: lea rax,[rip+fn] (the rel32 fixups);
   // movabs r11, the bss slot; mov [r11], rax; then jmp the entry
   {
@@ -17292,7 +17440,7 @@ pub fn isel_module_rt_wp_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec
   while ri < rt.len() {
     let nm = rt.get(ri).get();
     a.label("fn_" + nm);
-    match rt_emit_pt_amd64(nm, mut a, pool_top) {
+    match rt_emit_pt_amd64_seed(nm, mut a, pool_top, gseed) {
       Result.Err(e) => {
         return Result.Err(e);
       },
@@ -17311,16 +17459,25 @@ pub fn isel_module_rt_w_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[
 }
 // H3: the pool-top twin of the arm64 module emitter
 pub fn isel_module_rt_wp_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64) -> Result[[]u8, string] {
-  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 0, make([]u8, 0), make([]u8, 0));
+  let none = Vec[GCell] { buf: [], n: 0 };
+  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 0, make([]u8, 0), make([]u8, 0), none, 16520);
+}
+// N1.1i cut 1: the linux arm64 twin of the statics' variant
+pub fn isel_module_rt_wpg_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
+  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 0, make([]u8, 0), make([]u8, 0), gcells, gseed);
 }
 // N1.1b: the darwin lane — the same instruction selection (the
 // ISA is OS-uniform), only the rt table's syscall bytes differ;
 // N1.1c: the pool rides AT the image tail under the macho_pool
 // label (ADR-reachable, PC-relative — the PIE law's own answer)
-pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, pool: []u8, vpool: []u8) -> Result[[]u8, string] {
-  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, pool, vpool);
+pub fn isel_module_rt_mac_g_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, pool: []u8, vpool: []u8, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
+  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, pool, vpool, gcells, gseed);
 }
-pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, pool: []u8, vpool: []u8) -> Result[[]u8, string] {
+pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, pool: []u8, vpool: []u8) -> Result[[]u8, string] {
+  let none = Vec[GCell] { buf: [], n: 0 };
+  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, pool, vpool, none, 16520);
+}
+pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, pool: []u8, vpool: []u8, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
   // N1.1d: the mac lane rides the lane-0 widening FIRST (after
   // every driver rewrite — the SlotGets the rewrites emit are the
   // pass's own input); the linux lane's bytes stay untouched
@@ -17380,6 +17537,32 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
     mn_b(mut a, "entry_pool_loop");
     a.label("entry_pool_done");
   }
+  // N1.1i cut 1: the statics' init fill — linux rides the
+  // absolute ladder + str [x10]; the darwin seat routes the
+  // cell through x27 (the window head band, str's scaled imm12
+  // covers it)
+  {
+    let mut gi: usize = 0;
+    while gi < gcells.len() {
+      let c = gcells.get(gi).get();
+      if c.is_f == 0 {
+        arm64_load_imm(mut a, 0, c.ival);
+      } else {
+        if c.is_f == 2 {
+          arm64_load_imm(mut a, 0, f32_bits(c.fval as f32) as i64);
+        } else {
+          arm64_load_imm(mut a, 0, f64_bits(c.fval) as i64);
+        }
+      }
+      if mac == 1 {
+        mn_str_x_imm(mut a, 0, 27, c.off as i32);
+      } else {
+        arm64_load_imm(mut a, 10, 6291456 + c.off);
+        mn_str_x(mut a, 0, 10);
+      }
+      gi = gi + 1;
+    }
+  };
   // the walker-table fill: ADR X9, fn (the width-21 note); the
   // bss slot ladder; STR X9, [X10]; then B the entry
   {
@@ -17430,14 +17613,14 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
     let nm = rt.get(ri).get();
     a.label("fn_" + nm);
     if mac == 1 {
-      match rt_emit_pt_arm64_mac(nm, mut a, pool_top) {
+      match rt_emit_pt_arm64_mac_seed(nm, mut a, pool_top, gseed) {
         Result.Err(e) => {
           return Result.Err(e);
         },
         Result.Ok(_) => {},
       }
     } else {
-      match rt_emit_pt_arm64(nm, mut a, pool_top) {
+      match rt_emit_pt_arm64_seed(nm, mut a, pool_top, gseed) {
         Result.Err(e) => {
           return Result.Err(e);
         },

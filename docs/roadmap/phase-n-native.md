@@ -961,6 +961,62 @@ and `intrinsics.native` (D6).
       ALSO: rt_fns_bytes_arm64_mac (lib.rho) — the darwin-seat
       byte-pin lane the battery lacked (the eq cut-2 row pinned
       linux only).]
-      NEXT (the live view): the statics (GSet) consumer, the
-      npadb/nsprint_* demo twins, the two-pool debt, then the
+      [CUT N1.1i-1 LANDED 2026-10-16 session 54: THE STATIC
+      CELLS — GGet/GSet's native consumer; `static mut` runs on
+      all three seats (statics.rho, 118 lines, the
+      new-surface-in-new-files law; a statics-only program was a
+      by-name refusal — "op 'GGet' not in the integer slice").
+      THE CELL LAW: one 8-byte bss cell per static at
+      16520+8*i (the band past the nalloc cell); the NALLOC SEED
+      THREADS through the emitters (rt_emit_pt_*_seed +
+      isel_module_rt_wpg_* — 16520 when no statics ride, so
+      every statics-free image stays byte-identical, both
+      canaries re-proven); the INIT FILL rides the module
+      prologue (the walker fill's own seam: movabs the value,
+      movabs the absolute cell — the darwin seat stores through
+      x27 at the window head); the runtime access rides
+      k.gload/k.gstore (THE MAC BSS LAW, the hash engine's own:
+      an isel fn never addresses bss), k.gload_f/k.gstore_f (the
+      float lanes cross through movq/FMOV with the encoding in
+      the low half), and k.gstore32 for i32. THE BSS WINDOW LAW:
+      the fill writes absolute cells even in a kernel-free
+      program — the window rides statics too (bsssz grows on
+      gcells.len(), else a declare-only static segfaults on the
+      fill's store). THREE first-exec catches, each with its
+      law: (1) THE TWO-REGISTER LAW — gstore_f seats the CELL in
+      r11 before the value's bits claim rax off xmm0 (the
+      single-register draft stored THROUGH the value); (2) THE
+      F32 FILL LAW — an f32 static's cell carries the F32
+      encoding (f32_bits), not the f64's — the consumers read
+      movss/FMOV S and the f64 encoding's low word is garbage
+      (defect 83's fill twin); (3) THE SIGN-EXTENDED CELL LAW —
+      the arm64 isel's int compares are 64-bit whole (SUBS
+      XZR), so an i32 static's store re-signs through SXTW
+      (k.gstore32) and the fill writes sign-extended — a w-form
+      def leaves the upper half ZERO and a 64-bit consumer of a
+      zero-extended cell reads the wrong sign. ALSO CLOSED (a
+      PRE-EXISTING isel defect the statics E2E exposed): THE
+      F32 LITERAL BRIDGE — a lane-2 Bin's literal operand rode
+      the F64 bits into v30 and the S-form op read the low half
+      (+0.0); sel_opndf_w bridges the F32 bits through FMOV
+      S30, W17 at both reads (the F4c compare law's Bin twin).
+      The SXTW encoding itself cost two wrong decimals before
+      the system assembler settled it (the F15 law twice in one
+      cut — never hand-compute, ask clang). A string static
+      REFUSES BY NAME (the (ptr,len) pair cell + the pool-backed
+      init ride a later cut; native69 pins it both arches).
+      PROOFS: native68 (the E2E: i64 cross-fn mutation, f64,
+      bool, i32 negative arithmetic, f32 read-modify-write)
+      execs rc 42 amd64-linux + arm64-linux + the mac host; the
+      corpus's own static_floats_test execs natively with its
+      golden stdout byte-for-byte; rho test tests 331/331;
+      battery_native 111/111 (the NEW static-cells byte-pin row:
+      the gload ladder, the movsxd/SXTW sign cells, the
+      two-register lea, the x27 routing); battery_macho 21/21;
+      both canaries byte-identical; native65/66 re-proven on
+      all three seats; the smoke's native68 rows ride the shared
+      both-arch loop + the native69 refusal gate + the mac leg-4
+      row.]
+      NEXT (the live view): the npadb/nsprint_* demo twins, the
+      two-pool debt, the string-static pair cell, then the
       self → native ring as a time-capped CI step.

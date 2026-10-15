@@ -12,6 +12,7 @@ use parse;
 use modsys;
 use ty;
 use ty.Ty;
+use ty.same;
 use check.Ck;
 use check.lookup_type;
 use check.TypeSym;
@@ -56,6 +57,10 @@ use backends.native.entry_stub_arm64;
 use backends.native.isel_module_rt_w_amd64;
 use backends.native.isel_module_rt_w_arm64;
 use backends.native.isel_module_rt_wp_amd64;
+use backends.native.isel_module_rt_wpg_amd64;
+use backends.native.isel_module_rt_wpg_arm64;
+use backends.native.isel_module_rt_mac_g_arm64;
+use backends.native.GCell;
 use backends.native.isel_module_rt_wp_arm64;
 use backends.native.isel_module_rt_mac_arm64;
 use backends.native.entry_stub_arm64_mac;
@@ -1718,6 +1723,135 @@ fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
   }
   return "";
 }
+// N1.1i cut 1: THE STATIC CELLS REWRITE — GGet/GSet onto the
+// rt helper surface (the MAC BSS LAW: the isel never addresses
+// bss; k.gload/k.gstore own the seat). One 8-byte cell per
+// static at 16520+8*i (the band past the nalloc cell; the seed
+// grows with the count). The int helpers move the whole word and
+// the isel slices the consuming lane; floats cross through the
+// _f twins. A string static's (ptr, len) pair refuses by name
+// (the pool-backed init rides a later cut).
+const GCELL_BASE: i64 = 16520;
+fn gcell_lane_is_float(t: IrTy) -> bool {
+  if t == IrTy.F64 {
+    return true;
+  }
+  return t == IrTy.F32;
+}
+fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string]) -> string {
+  while f.reg_tys.len() < f.next_reg as usize {
+    f.reg_tys.push(IrTy.I64);
+  }
+  let mut bi: usize = 0;
+  while bi < f.blocks.len() {
+    let mut b = f.blocks.get(bi).get();
+    let mut ni = Vec[Inst] { buf: [], n: 0 };
+    let mut ii: usize = 0;
+    while ii < b.insts.len() {
+      let ins = b.insts.get(ii).get();
+      let mut kept = true;
+      match ins.op {
+        IrOp.GGet(key) => {
+          let mut idx: i64 = -1;
+          {
+            let mut ki: usize = 0;
+            while ki < keys.len() {
+              if keys.get(ki).get() == key {
+                idx = ki as i64;
+              }
+              ki = ki + 1;
+            }
+          };
+          if idx < 0 {
+            return "native: static '" + key + "' has no cell";
+          }
+          let lt = f.ty_of(ins.dst);
+          if lt == IrTy.Buf2 {
+            return "native: static '" + key + "' of a string type rides a later cut (the pair cell + the pool-backed init)";
+          }
+          let o = f.vreg(IrTy.I64);
+          ni.push(Inst { dst: o, op: IrOp.Const(Val.I64(GCELL_BASE + idx * 8)) });
+          let mut ca = Vec[Val] { buf: [], n: 0 };
+          ca.push(Val.Reg(o));
+          if gcell_lane_is_float(lt) {
+            ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.gload_f", ca) });
+          } else {
+            ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.gload", ca) });
+          }
+          kept = false;
+        },
+        IrOp.GSet(key, v) => {
+          let mut idx: i64 = -1;
+          {
+            let mut ki: usize = 0;
+            while ki < keys.len() {
+              if keys.get(ki).get() == key {
+                idx = ki as i64;
+              }
+              ki = ki + 1;
+            }
+          };
+          if idx < 0 {
+            return "native: static '" + key + "' has no cell";
+          }
+          let mut vv = v;
+          let isf = match v {
+            Val.Reg(r) => {
+              let vt = f.ty_of(r);
+              if vt == IrTy.Buf2 {
+                return "native: static '" + key + "' of a string type rides a later cut (the pair cell + the pool-backed init)";
+              }
+              gcell_lane_is_float(vt)
+            },
+            _ => {
+              false
+            },
+          };
+          match vv {
+            Val.I64(_) => {
+              let o2 = f.vreg(IrTy.I64);
+              ni.push(Inst { dst: o2, op: IrOp.Const(vv) });
+              vv = Val.Reg(o2);
+            },
+            _ => {},
+          }
+          let mut w32 = false;
+          match v {
+            Val.Reg(r3) => {
+              if f.ty_of(r3) == IrTy.I32 {
+                w32 = true;
+              }
+            },
+            _ => {},
+          }
+          let o = f.vreg(IrTy.I64);
+          ni.push(Inst { dst: o, op: IrOp.Const(Val.I64(GCELL_BASE + idx * 8)) });
+          let mut ca = Vec[Val] { buf: [], n: 0 };
+          ca.push(Val.Reg(o));
+          ca.push(vv);
+          if isf {
+            ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.gstore_f", ca) });
+          } else {
+            if w32 {
+              ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.gstore32", ca) });
+            } else {
+              ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.gstore", ca) });
+            }
+          }
+          kept = false;
+        },
+        _ => {},
+      }
+      if kept {
+        ni.push(ins);
+      }
+      ii = ii + 1;
+    }
+    b.insts = ni;
+    bi = bi + 1;
+  }
+  return "";
+}
 // two GPR lanes (the buf2 pair's rows)
 fn pair_lanes() -> Vec[u32] {
   return Vec[u32] { buf: [1, 1], n: 2 };
@@ -3303,6 +3437,29 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   fi = fi + 1;
                 }
               };
+              // N1.1i cut 1: the static cells rewrite (GGet/GSet
+              // onto k.gload/k.gstore — before the const fixup,
+              // the rc pass's own law: the rewrite's operands
+              // are registers; the off consts materialize here)
+              {
+                let mut skeys = Vec[string] { buf: [], n: 0 };
+                {
+                  let mut si: usize = 0;
+                  while si < ck.statics.len() {
+                    let st2 = ck.statics.get(si).get();
+                    skeys.push(st2.home.path + "." + st2.name);
+                    si = si + 1;
+                  }
+                };
+                let mut fi: usize = 0;
+                while fi < funcs.len() {
+                  let se = native_rewrite_statics(mut funcs.get(fi).get(), skeys);
+                  if se != "" {
+                    return Result.Err(se);
+                  }
+                  fi = fi + 1;
+                }
+              };
               // const call args materialize
               {
                 let mut fi: usize = 0;
@@ -3553,6 +3710,9 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                 // the comparison steps — the kernel_eq twin)
                 let mut wants_eq = false;
                 let mut wants_hash = false;
+                // N1.1i cut 1: the static cells (GGet/GSet's
+                // consumer — the rewritten calls name the family)
+                let mut wants_statics = false;
                 let mut fi4: usize = 0;
                 while fi4 < ordered.len() {
                   let f4 = ordered.get(fi4).get();
@@ -3610,6 +3770,9 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                           }
                           if tn2 == "k.hash" || tn2 == "k.h_push" {
                             wants_hash = true;
+                          }
+                          if tn2 == "k.gload" || tn2 == "k.gload_f" || tn2 == "k.gstore" || tn2 == "k.gstore32" || tn2 == "k.gstore_f" {
+                            wants_statics = true;
                           }
                         },
                         _ => {},
@@ -3725,6 +3888,16 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   rt.push("k.h_acc_load");
                   rt.push("k.h_acc_store");
                 }
+                if wants_statics {
+                  // N1.1i cut 1: the static cells travel together
+                  // (the int + float load/store pairs — one
+                  // static user links the whole set)
+                  rt.push("k.gload");
+                  rt.push("k.gstore");
+                  rt.push("k.gstore32");
+                  rt.push("k.gload_f");
+                  rt.push("k.gstore_f");
+                }
                 if wants_io {
                   // R3: the io family travels together (the
                   // four syscalls — open reads, write writes)
@@ -3756,8 +3929,52 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               } else {
                 0
               };
+              // N1.1i cut 1: the static cells — one per declared
+              // static (deterministic in ck.statics' order), the
+              // band past the nalloc cell; the seed grows so the
+              // first block never lands on a cell
+              let mut gcells = Vec[GCell] { buf: [], n: 0 };
+              {
+                let mut si: usize = 0;
+                while si < ck.statics.len() {
+                  let st2 = ck.statics.get(si).get();
+                  let mut gc = GCell { off: GCELL_BASE + si as i64 * 8, is_f: 0, ival: 0, fval: 0.0 };
+                  match st2.val {
+                    CVal.VS(_) => {
+                      // the string-static refusal already fired in
+                      // the rewrite; a dead string static's cell
+                      // stays zero (never read)
+                      gc.is_f = 0;
+                    },
+                    CVal.VI(iv) => {
+                      gc.ival = iv;
+                    },
+                    CVal.VU(uv) => {
+                      gc.ival = uv as i64;
+                    },
+                    CVal.VF(fv) => {
+                      // the F32 static's cell carries the f32
+                      // encoding (the movss consumers)
+                      if same(st2.ty, Ty.F32) {
+                        gc.is_f = 2;
+                      } else {
+                        gc.is_f = 1;
+                      }
+                      gc.fval = fv;
+                    },
+                    CVal.VB(bv) => {
+                      if bv {
+                        gc.ival = 1;
+                      }
+                    },
+                  }
+                  gcells.push(gc);
+                  si = si + 1;
+                }
+              };
+              let gseed: i64 = GCELL_BASE + ck.statics.len() as i64 * 8;
               if arch == "amd64" {
-                match isel_module_rt_wp_amd64(ordered, rt, wslots, pool_top) {
+                match isel_module_rt_wpg_amd64(ordered, rt, wslots, pool_top, gcells, gseed) {
                   Result.Err(e) => {
                     return Result.Err("native: " + e);
                   },
@@ -3769,7 +3986,10 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                       Result.Ok(stub) => {
                         // the kernel's bss window: 64 MiB of
                         // demand-zero pages (nalloc's own cap law)
-                        let bsssz: i64 = if kcalls {
+                        // N1.1i: the statics' init fill writes
+                        // absolute cells even in a kernel-free
+                        // program — the window rides statics too
+                        let bsssz: i64 = if kcalls || gcells.len() > 0 {
                           67108864
                         } else {
                           0
@@ -3861,7 +4081,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                         match b8.insts.get(ii8).get().op {
                           IrOp.Call(tn8, _) => {
                             if len(tn8) as i32 >= 2 && tn8[0] == 107 && tn8[1] == 46 {
-                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.slice_copy" && bad == "" {
+                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.slice_copy" && bad == "" {
                                 bad = tn8;
                               }
                             }
@@ -3883,7 +4103,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   rt.push("mac.print");
                   rt.push("mac.eprint");
                 }
-                match isel_module_rt_mac_arm64(ordered, rt, wslots, 0, mpool, pool) {
+                match isel_module_rt_mac_g_arm64(ordered, rt, wslots, 0, mpool, pool, gcells, gseed) {
                   Result.Err(e) => {
                     return Result.Err("native: " + e);
                   },
@@ -3907,7 +4127,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                 }
               }
               if arch == "arm64" {
-                match isel_module_rt_wp_arm64(ordered, rt, wslots, pool_top) {
+                match isel_module_rt_wpg_arm64(ordered, rt, wslots, pool_top, gcells, gseed) {
                   Result.Err(e) => {
                     return Result.Err("native: " + e);
                   },
@@ -3917,7 +4137,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                         return Result.Err("stub: " + e2);
                       },
                       Result.Ok(stub) => {
-                        let bsssz2: i64 = if kcalls {
+                        let bsssz2: i64 = if kcalls || gcells.len() > 0 {
                           67108864
                         } else {
                           0

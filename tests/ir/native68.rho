@@ -1,0 +1,45 @@
+// native68.rho — the N1.1i cut-1 pin: THE STATIC CELLS on every
+// native seat (GGet/GSet's consumer — the wasm globals' twin).
+// One 8-byte bss cell per static at 16520+8i; the init fill
+// writes the folded initializer (an f32 static's cell carries
+// the f32 encoding — defect 83's fill twin); the runtime access
+// rides k.gload/k.gstore (the MAC BSS LAW — the isel never
+// addresses bss); an i32 static's store re-signs through
+// k.gstore32 (THE SIGN-EXTENDED CELL LAW — the arm64 isel's int
+// compares are 64-bit whole).
+static mut hits: i64 = 40;
+static mut rate: f64 = 1.5;
+static mut flag: bool = true;
+static mut small: i32 = -3;
+static mut g32: f32 = 1.5;
+fn bump(d: i64) -> i64 {
+  hits = hits + d;
+  return hits;
+}
+fn main() -> i32 {
+  hits = bump(2);
+  hits = bump(3);
+  if hits != 45 {
+    return 1;
+  }
+  rate = rate + 0.25;
+  if rate < 1.7 || 1.8 < rate {
+    return 2;
+  }
+  if !flag {
+    return 3;
+  }
+  flag = false;
+  if flag {
+    return 4;
+  }
+  small = small * 10;
+  if small != -30 {
+    return 5;
+  }
+  g32 = g32 + 0.25;
+  if g32 < 1.7 as f32 || 1.8 as f32 < g32 {
+    return 6;
+  }
+  return 42;
+}

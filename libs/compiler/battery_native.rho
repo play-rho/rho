@@ -6892,6 +6892,58 @@ test "native rt N1.1h cut 2: THE HASH ENGINE'S ARM64 SEAT (the byte pins — the
   }
 }
 
+// ---- N1.1i cut 1: the STATIC CELLS (the byte pins) -----------------
+test "native rt N1.1i cut 1: THE STATIC CELLS (GGet/GSet's consumer — the byte pins)" {
+  match rt_fns_bytes_amd64(Vec[string] { buf: ["k.gload", "k.gstore", "k.gstore32", "k.gload_f", "k.gstore_f"], n: 5 }) {
+    Result.Err(e) => {
+      panic("gc-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // gload: movabs r10,0x600000; lea rax,[r10+rdi]; mov
+      // rax,[rax]; ret — the cell seat rides the helper (the
+      // MAC BSS LAW's amd64 form)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [73, 186, 0, 0, 96, 0, 0, 0, 0, 0, 74, 141, 4, 23, 72, 139, 0, 195], n: 18 })));
+      // THE SIGN-EXTENDED CELL LAW: movsxd rsi,esi (48 63 F6)
+      // rides gstore32 — an i32 static's cell stays sign-extended
+      // for the arm64-style 64-bit consumers
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 99, 246], n: 3 })));
+      // THE TWO-REGISTER LAW: gstore_f seats the CELL in r11
+      // (lea r11,[r10+rdi] = 4D 8D 1C 17) BEFORE the value's
+      // bits claim rax off xmm0 — the single-register draft
+      // stored THROUGH the value (the first exec's segfault)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [78, 141, 28, 23, 102, 72, 15, 126, 192], n: 9 })));
+    },
+  }
+  match rt_fns_bytes_arm64(Vec[string] { buf: ["k.gload", "k.gstore32", "k.gload_f"], n: 3 }) {
+    Result.Err(e) => {
+      panic("gc-arm64: " + e);
+    },
+    Result.Ok(b2) => {
+      // the ladder + the add + the ldr: movz x10,0; movk x10,#96;
+      // add x10,x10,x0; ldr x0,[x10]
+      let mut lad = Vec[u32] { buf: [3531603978, 4070575114, 2332033354, 4181721408], n: 4 };
+      assert(has_words(b2, lad));
+      // SXTW X1, W1 = 0x93407C21 (assembler-verified; the draft's
+      // hand decimal was 0x937FF800 and decoded SBFIZ — F15 again)
+      let mut sx = Vec[u32] { buf: [2470476833], n: 1 };
+      assert(has_words(b2, sx));
+      // gload_f crosses the lane through FMOV D0, X0 (9E670000)
+      let mut fm = Vec[u32] { buf: [2657550336], n: 1 };
+      assert(has_words(b2, fm));
+    },
+  }
+  // the darwin seat: the cell routes through x27 (add x0,x27,x0)
+  match rt_fns_bytes_arm64_mac(Vec[string] { buf: ["k.gload"], n: 1 }) {
+    Result.Err(e) => {
+      panic("gc-mac: " + e);
+    },
+    Result.Ok(b3) => {
+      let mut x27 = Vec[u32] { buf: [2332033898, 4181721408, 3596551104], n: 3 };
+      assert(has_words(b3, x27));
+    },
+  }
+}
+
 // ---- session 52: THE UNALIGNED-WIDE LAW + THE F32 MEMORY SEAT (the byte pins) -----------------
 test "native seam session 52: the unaligned-wide LEA — a wide lane at a 4-mod-8 offset encodes (the enum payload seat)" {
   // the shape the enum row produces: the payload's 8-byte lane

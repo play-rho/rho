@@ -1,0 +1,11 @@
+// native69.rho — the N1.1i cut-1 gate: a STRING static refuses
+// by name on native (the (ptr, len) pair cell + the pool-backed
+// init ride a later cut). The probe READS the static so the
+// refusal fires at the rewrite.
+static mut label: string = "no";
+fn main() -> i32 {
+  if len(label) == 2 {
+    return 42;
+  }
+  return 1;
+}

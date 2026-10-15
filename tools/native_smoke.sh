@@ -410,7 +410,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -770,6 +770,9 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^panic: hash cycle$' \
         || fail "cli66 $arch: the cycle panic line is missing ($out)"
       say "leg 3 ok: native66 $arch panics on the hash cycle (the grey re-probe, the wasm lane's line + exit)"
+    elif [ "$probe" = native68 ]; then
+      [ "$rc" = 42 ] || fail "cli68 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      say "leg 3 ok: native68 $arch runs the static cells (every lane through the gload/gstore family, exit 42)"
     else
       [ "$rc" = 101 ] || fail "cli9 $arch: expected rc=101, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^panic: division by zero$' \
@@ -780,6 +783,19 @@ if [ -x ./build/rho-self ]; then
   done
   # N1.1h cut 2: native65/66 ride the shared probe loop above
   # (both arches exec — the eq cut-2 guard pattern)
+  # N1.1i cut 1: the string-static refusal (the pair cell + the
+  # pool-backed init ride a later cut) — both arches, by name
+  cp tests/ir/native69.rho "$TMP/cli_n69.rho"
+  for arch69 in amd64 arm64; do
+    n69=$(cap 120 ./build/rho-self build "$TMP/cli_n69.rho" --target=native-$arch69 2>&1)
+    n69rc=$?
+    if [ "$n69rc" = 0 ]; then
+      fail "native69 $arch69: expected the by-name refusal, got a build"
+    fi
+    printf '%s\n' "$n69" | grep -q "of a string type rides a later cut" \
+      || fail "native69 $arch69: the refusal name is wrong ($n69)"
+    say "leg 3 ok: native69 $arch69 refuses the string static by name (the pair-cell cut)"
+  done
   # the nested-enum refusal: the flattened-phase law's named gate
   cp tests/ir/native67.rho "$TMP/cli_n67.rho"
   n67=$(cap 120 ./build/rho-self build "$TMP/cli_n67.rho" --target=native-amd64 2>&1)
@@ -1126,6 +1142,15 @@ if [ -x ./build/rho-self ]; then
     printf '%s\n' "$o66" | grep -q '^panic: hash cycle$' \
         || fail "mac66 cycle line: ($o66)"
     say "leg 4 ok: the hash cycle panics on the mac host (rc 101 + the wasm lane's line)"
+    # N1.1i cut 1: the static cells on the mac host (the x27 seat)
+    cp tests/ir/native68.rho "$TMP/mac68.rho"
+    cap 120 ./build/rho-self build "$TMP/mac68.rho" --target=native-mac-arm64 \
+        >"$TMP/mac68.log" 2>&1 \
+        || fail "rho-self native-mac statics build: $(tail -1 "$TMP/mac68.log")"
+    chmod +x "$TMP/mac68.mac-arm64"
+    o68=$(cap 20 "$TMP/mac68.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$o68" = 42 ] || fail "mac68 exec: expected rc=42, got '$o68'"
+    say "leg 4 ok: the static cells exec on the mac host (every lane, exit 42)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi
