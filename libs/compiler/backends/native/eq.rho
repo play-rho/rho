@@ -481,7 +481,12 @@ pub fn rt_eq_push_amd64(mut a: Asm) {
   mn_movabs(mut a, 10, EQ_STATE);
   eqX_ld_rax(mut a, 0);
   mn_add_r_imm8(mut a, 0, 24);
-  // cmp rax, stop (49 3B 42 10)
+  // THE STRICT BOUND (the arm64 twin's own law, audited in): the
+  // entry needs the WHOLE [new_sp, new_sp+24) inside the region —
+  // the old new_sp <= stop check permitted a 24-byte tail past
+  // stop into the next nalloc block
+  mn_add_r_imm8(mut a, 0, 24);
+  // cmp rax, stop (49 3B 42 10) — rax is now the entry's END
   a.emit8(73);
   a.emit8(59);
   a.emit8(66);
@@ -541,8 +546,12 @@ pub fn rt_eq_grow_amd64(mut a: Asm) {
   a.emit8(250);
   mn_push(mut a, 0);
   mn_push(mut a, 2);
-  // count = sp - sbase; src = sbase; dst = the pushed newbase
+  // count = sp + 24 - sbase — THE INCLUSIVE COPY (the arm64
+  // twin's own law, audited in): sp points AT the last live
+  // entry; [sbase, sp) alone dropped it, and the pop of the
+  // boundary entry read the fresh block's zeros
   eqX_ld_rax(mut a, 0);
+  mn_add_r_imm8(mut a, 0, 24);
   a.emit8(73);
   a.emit8(43);
   a.emit8(66);
@@ -575,10 +584,14 @@ pub fn rt_eq_grow_amd64(mut a: Asm) {
   mn_pop(mut a, 2);
   mn_pop(mut a, 0);
   // sp = newbase + (sp - sbase_OLD); sbase = newbase; stop =
-  // newstop. THE SUBTRACT-FIRST LAW: the offset must come off
-  // the OLD sbase — storing sbase first (an earlier draft) made
-  // the sub read the NEW base and sp never re-based, the pushes
-  // crawling past the old region into the heap blocks
+  // newstop. THE SUBTRACT-FIRST LAW: the offset must come off the
+  // OLD sbase — storing sbase first (an earlier draft) made the
+  // sub read the NEW base and sp never re-based, the pushes
+  // crawling past the old region into the heap blocks. THE STORE
+  // LAW (the audit's own find): the computed value rides RDI —
+  // storing RAX here (the newbase itself) restarted sp at the
+  // region head, the post-grow pushes clobbering entries 2..N
+  // (the m0-mismatch probe returned a wrong TRUE, rc 99)
   a.emit8(73);
   a.emit8(139);
   a.emit8(122);
@@ -591,7 +604,11 @@ pub fn rt_eq_grow_amd64(mut a: Asm) {
   a.emit8(72);
   a.emit8(1);
   a.emit8(199);
-  eqX_st_rax(mut a, 0);
+  // mov qword [r10], rdi (49 89 7A 00)
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(122);
+  a.emit8(0);
   eqX_st_rdx(mut a, 16);
   mn_ret(mut a);
 }

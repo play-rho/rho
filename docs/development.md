@@ -314,3 +314,15 @@ Extending the same ledger (F-numbers continue):
   that BLs without parking x30 returns into its own middle. The audit rule for every rt fn
   with a call: park at entry, restore at EVERY ret. The same class on amd64 is invisible
   (call pushes the address) — ported code must re-audit the ABI, not just the bytes.
+- **F17 — a green E2E row is not a proof; design the probe that observes the corrupted
+  band**: the amd64 eq grow re-based sp to the bare newbase (the correct value computed in
+  rdi, then a stale rax stored — a dead-register bug), and native60's w90 growth row passed
+  BOTH sides anyway: `w1==w1` is all-equal so TRUE regardless of the walk, and `w1==w2` ran
+  inside the already-grown 4096-byte region where no second grow fires. The corruption was
+  invisible to the exact rows written to pin it, and the session-52 explanation ("the layout
+  absorbed the window") was a hypothesis, not a finding — the disassembler caught the real
+  defect in one look (F12 again). The law: when a boundary/growth discipline lands, the exec
+  probe must (a) cross the boundary in its FIRST run over fresh state, and (b) place the
+  distinguishing mismatch in the band the corruption clobbers — here m0, whose worklist
+  entry sits at the region head where the mis-rebased pushes land. Red rc 99 pre-fix, green
+  42 post-fix; native64.rho is the permanent row.

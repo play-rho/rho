@@ -476,7 +476,10 @@ for pf in docs/roadmap/*.md; do
     grep -q "TODO.md" "$pf" || { echo "NO BACKLINK: $pf"; bad=1; }
 done
 # 4) exactly one live log file, its first entry dated
-live=$(grep -o "status-log/[0-9-]*\.md.*— \*\*live\*\*" docs/status-log.md | head -1 | grep -o "status-log/[0-9-]*\.md" | head -1)
+# the file-name class includes letters/dots (2026-10-13--10-14-n1.1-mach-o.md —
+# the [0-9-]-only class silently missed the live marker once the live log's
+# name grew letters, found by session 53's structure-debt sweep)
+live=$(grep -o "status-log/[0-9a-zA-Z.-]*\.md.*— \*\*live\*\*" docs/status-log.md | head -1 | grep -o "status-log/[0-9a-zA-Z.-]*\.md" | head -1)
 [ -n "$live" ] || { echo "NO LIVE LOG MARKED"; bad=1; }
 [ -f "docs/$live" ] || { echo "LIVE LOG MISSING: $live"; bad=1; }
 first=$(grep -m1 "^### " "docs/$live" 2>/dev/null)

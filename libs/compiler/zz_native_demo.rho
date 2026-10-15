@@ -2165,8 +2165,16 @@ fn main() {
                             printf("=amd64alloc\n");
                             // H2a: the window must cover the walker
                             // table + nalloc's cell + the seed —
-                            // the first block lands at cell+8200
-                            match elf_static_rw(EM_X86_64, full, 32768) {
+                            // the first block lands at cell+16520
+                            // (session 53: N1.1g's cell move past
+                            // the eq/hash state blocks pushed the
+                            // first block to 0x608108, 0x108 past
+                            // the old 32KiB window — green under
+                            // the old executor's mapping slack,
+                            // SIGSEGV under Rosetta's exact map;
+                            // the window now matches the real
+                            // driver's 64MiB law)
+                            match elf_static_rw(EM_X86_64, full, 67108864) {
                               Result.Err(e7) => { printf("ERR rt9c-elf {}\n", e7); },
                               Result.Ok(img) => {
                                 let mut i = 0;
@@ -2210,7 +2218,7 @@ fn main() {
                           Result.Err(e6) => { printf("ERR rt9c-stub-arm {}\n", e6); },
                           Result.Ok(full) => {
                             printf("=arm64alloc\n");
-                            match elf_static_rw(EM_AARCH64, full, 32768) {
+                            match elf_static_rw(EM_AARCH64, full, 67108864) {
                               Result.Err(e7) => { printf("ERR rt9c-elf-arm {}\n", e7); },
                               Result.Ok(img) => {
                                 let mut i = 0;

@@ -30,6 +30,7 @@ not session logs — entries do NOT land here:
 
 | file | span | lines | what it holds |
 | --- | --- | ---: | --- |
+| [`2026-10-13--10-15-n1.1-slices.md`](status-log/2026-10-13--10-15-n1.1-slices.md) | 2026-10-13 … 10-15 | 812 | the N1.1 landed records (N1.1a → the session-53 boundary audit) |
 | [`2026-10-04--10-10-n1.0-slices.md`](status-log/2026-10-04--10-10-n1.0-slices.md) | 2026-10-04 … 10-10 | 1004 | N1.0 slices 1–11 (the landed record) |
 | [`2026-10-11--10-12-n1.0-slices.md`](status-log/2026-10-11--10-12-n1.0-slices.md) | 2026-10-11 … 10-12 | 1190 | N1.0 H1a → the H3 cuts |
 | [`2026-10-01--10-05-w-rows.md`](status-log/2026-10-01--10-05-w-rows.md) | 2026-10-01 … 10-05 | 757 | Phase W's completed rows, pre-0.2.3 |

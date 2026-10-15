@@ -410,7 +410,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -755,6 +755,11 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^f32 seat ok$' \
         || fail "cli63 $arch: the f32-seat row is missing ($out)"
       say "leg 3 ok: native63 $arch runs the f32 memory seat (the S-width fields, the narrowing stores)"
+    elif [ "$probe" = native64 ]; then
+      [ "$rc" = 42 ] || fail "cli64 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^boundary ok$' \
+        || fail "cli64 $arch: the boundary-ok row is missing ($out)"
+      say "leg 3 ok: native64 $arch runs the eq boundary laws (the strict bound, the inclusive count, the re-base store)"
     else
       [ "$rc" = 101 ] || fail "cli9 $arch: expected rc=101, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^panic: division by zero$' \
@@ -1061,6 +1066,20 @@ if [ -x ./build/rho-self ]; then
     printf '%s\n' "$o61" | grep -q '^panic: eq cycle$' \
         || fail "mac61 cycle line: ($o61)"
     say "leg 4 ok: the eq cycle panics on the mac host (rc 101 + the wasm lane's line)"
+    # session 53: the eq boundary laws (the strict bound, the
+    # inclusive copy count, the re-base store — the amd64 audit's
+    # own row, proven on the mac seat too)
+    cp tests/ir/native64.rho "$TMP/mac64.rho"
+    cap 120 ./build/rho-self build "$TMP/mac64.rho" --target=native-mac-arm64 \
+        >"$TMP/mac64.log" 2>&1 \
+        || fail "rho-self native-mac eqboundary build: $(tail -1 "$TMP/mac64.log")"
+    chmod +x "$TMP/mac64.mac-arm64"
+    o64=$(cap 20 "$TMP/mac64.mac-arm64" 2>/dev/null)
+    o64rc=$(cap 20 "$TMP/mac64.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$o64rc" = 42 ] || fail "mac64 exec: expected rc=42, got '$o64rc'"
+    printf '%s\n' "$o64" | grep -q '^boundary ok$' \
+        || fail "mac64 boundary-ok row: ($o64)"
+    say "leg 4 ok: the eq boundary laws exec on the mac host (exit 42)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

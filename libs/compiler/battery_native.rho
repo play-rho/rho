@@ -6705,7 +6705,7 @@ test "native rt N1.1g: the eq engine pins its law bytes (amd64 — the worklist/
       panic("eq-amd64: " + e);
     },
     Result.Ok(b) => {
-      assert(len(b) == 1447);
+      assert(len(b) == 1455);
       // k.eq parks its state base in r12 (49 BC + EQ_STATE
       // 0x604000) and the run bottom as an OFFSET: sub r14,r13
       // rides the 29 /r form (4F 29 EE — the 2B form swaps the
@@ -6731,6 +6731,23 @@ test "native rt N1.1g: the eq engine pins its law bytes (amd64 — the worklist/
       // CALLER's r12 park (49 83 44 24 00 18 — the draft's modrm
       // without the SIB addressed rsi)
       assert(has_bytes(b, kb(Vec[u8] { buf: [73, 131, 68, 36, 0, 24], n: 6 })));
+      // THE STRICT BOUND (the arm64 twin's audit, closed in
+      // session 53): the push checks the entry's END — add 24 TWICE
+      // (new_sp, then its end) before the cmp with stop; the old
+      // start-only compare let a 24-byte tail write past stop into
+      // the next nalloc block
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 131, 192, 24, 72, 131, 192, 24, 73, 59, 66, 16], n: 12 })));
+      // THE INCLUSIVE COPY COUNT: count = sp + 24 - sbase — sp
+      // points AT the last live entry; the old sp - sbase dropped
+      // it and the pop of the boundary entry read the fresh
+      // block's zeros (mov rax,[r10]; add rax,24; sub rax,[r10+8])
+      assert(has_bytes(b, kb(Vec[u8] { buf: [73, 139, 66, 0, 72, 131, 192, 24, 73, 43, 66, 8], n: 12 })));
+      // THE REBASE STORE: the computed sp rides RDI — add rdi,rax
+      // (48 01 C7) then mov [r10],rdi (49 89 7A 00). The draft
+      // stored RAX (the bare newbase): sp restarted at the region
+      // head and the post-grow pushes clobbered entries 2..N —
+      // the m0-mismatch probe returned a wrong TRUE (rc 99)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 1, 199, 73, 137, 122, 0], n: 7 })));
       // k.eq_grow's tail SUBTRACTS FIRST: rdi = sp, rdi -= sbase
       // (49 8B 7A 00 49 2B 7A 08) BEFORE sbase takes the newbase
       // — storing sbase first made the sub read the NEW base and
