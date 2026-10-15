@@ -768,6 +768,50 @@ if [ -x ./build/rho-self ]; then
     fi
    done
   done
+  # N1.1h cut 1: the hash engine — amd64 only until cut 2 (the
+  # arm64/mac dispatchers refuse by name; the refusal rows pin it)
+  for probe in native65 native66; do
+    cp tests/ir/$probe.rho "$TMP/cli_$probe.rho"
+    cap 120 ./build/rho-self build "$TMP/cli_$probe.rho" --target=native-amd64 \
+        >"$TMP/cli_$probe.log" 2>&1 \
+        || fail "rho-self $probe build amd64: $(tail -1 "$TMP/cli_$probe.log")"
+    [ -s "$TMP/cli_$probe.amd64" ] || fail "no $probe amd64 artifact"
+    cp "$TMP/cli_$probe.amd64" "$TMP/demo"
+    out=$(cap 55 docker run --rm --platform linux/amd64 \
+          -v "$TMP:/smoke" "$ALPINE" \
+          sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
+    rc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p')
+    if [ "$probe" = native65 ]; then
+      [ "$rc" = 42 ] || fail "cli65 amd64: expected rc=42, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^hash ok$' \
+        || fail "cli65 amd64: the hash-ok row is missing ($out)"
+      say "leg 3 ok: native65 amd64 runs the hash engine (struct keys over every slot kind, the memo doubling, the DAG cache)"
+    else
+      [ "$rc" = 101 ] || fail "cli66 amd64: expected rc=101, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^panic: hash cycle$' \
+        || fail "cli66 amd64: the cycle panic line is missing ($out)"
+      say "leg 3 ok: native66 amd64 panics on the hash cycle (the grey re-probe, the wasm lane's line + exit)"
+    fi
+    # the arm64 refusal: the twin waits for cut 2 — by name
+    cerr=$(cap 120 ./build/rho-self build "$TMP/cli_$probe.rho" --target=native-arm64 2>&1)
+    crc=$?
+    if [ "$crc" = 0 ]; then
+      fail "$probe arm64: expected the by-name refusal, got a build"
+    fi
+    printf '%s\n' "$cerr" | grep -q "unknown runtime fn 'k.hash'" \
+        || fail "$probe arm64: the refusal name is wrong ($cerr)"
+    say "leg 3 ok: $probe arm64 refuses by name (the k.hash miss — cut 2's surface)"
+  done
+  # the nested-enum refusal: the flattened-phase law's named gate
+  cp tests/ir/native67.rho "$TMP/cli_n67.rho"
+  n67=$(cap 120 ./build/rho-self build "$TMP/cli_n67.rho" --target=native-amd64 2>&1)
+  n67rc=$?
+  if [ "$n67rc" = 0 ]; then
+    fail "native67 amd64: expected the nested-enum refusal, got a build"
+  fi
+  printf '%s\n' "$n67" | grep -q "a nested enum payload inside a hash plan" \
+      || fail "native67 amd64: the refusal name is wrong ($n67)"
+  say "leg 3 ok: native67 refuses the nested enum payload by name (the flattened-phase gate)"
 else
   say "native_smoke: SKIP leg 3 (build/rho-self not built; make build/rho-self)"
 fi

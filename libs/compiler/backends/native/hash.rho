@@ -1,0 +1,1077 @@
+// hash.rho — the hash ENGINE's amd64 seat (N1.1h cut 1): the
+// wasm kernel hash twin as hand-asm rt fns. THE LAWS (each the
+// wasm engine's own, kernel_eq.rho):
+//   - the worklist: 40-byte frames {step@0, ptr@8, memo@16,
+//     count@24(i32), phase@28(i32, 255=INIT), acc@32(i64)}; sp
+//     points at the LAST pushed frame; empty = sbase - 40;
+//   - THE PHASE MACHINE: phase 255 asks the step for its slot
+//     count (stored at +24, phase -> 0); each phase i calls
+//     step(ptr, i) which folds slot i into the TOP frame's acc
+//     (scalars/strings through the fnv family) or k.h_pushes a
+//     CRef child (a fresh frame above); phase >= count -> the
+//     frame completes: black-mark the memo entry, pop, FOLD the
+//     acc into the new top's acc through k.fnv_i64 (below the
+//     run's bottom -> the acc IS the result);
+//   - the memo: the eq machinery at ONE key (the ptr): 32-byte
+//     entries {stamp u64@0, key@8, color i32@16, value i64@24};
+//     a monotonic u64 run counter; grey (1) in-flight, black (2)
+//     settled with the cached subhash; a grey re-probe = the
+//     CYCLE PANIC (the wasm lane's exact stderr line + exit 101);
+//   - growth: the worklist doubles (copy the live region,
+//     re-base), the memo doubles at half-full (keep: stamp ==
+//     run, or grey — a suspended outer run's greys are its cycle
+//     detection). THE THREE BOUNDARY LAWS ride from birth (the
+//     session-53 audit): THE STRICT BOUND (the push checks the
+//     frame's END), THE INCLUSIVE COUNT (the copy runs through
+//     the frame at sp), THE REBASE STORE (the computed sp, not
+//     the bare newbase).
+// REGISTER LAW: the helpers clobber only caller-saved regs; the
+// engine parks its loop state in rbx/r12..r15 (the callee-saved
+// exclusion law — the isel fns never touch them; the STEP fns
+// are isel fns, called indirectly through the bss table).
+// THE STATE BLOCK (bss +16448, demand-zero — the seat eq.rho's
+// own comment reserves): sp@0 sbase@8 stop@16 mbase@24 mcap@32
+// mfill@40 run@48 (qwords; mcap/mfill ride their low i32s).
+use emit.Asm;
+use mn.mn_push;
+use mn.mn_pop;
+use mn.mn_ret;
+use mn.mn_movabs;
+use mn.mn_mov_r64_r64;
+use mn.mn_mov_r64_imm32;
+use mn.mn_test_rr;
+use mn.mn_jne;
+use mn.mn_je;
+use mn.mn_jb;
+use mn.mn_cmp_r64_r64;
+use mn.mn_call_reg;
+use mn.mn_mov_r64_mr_idx8;
+use mn.mn_shl_r64_imm;
+use mn.mn_shr_r64_imm;
+use mn.mn_imul_r64;
+use mn.mn_add_r_imm8;
+use mn.mn_add_rsp_imm8;
+use mn.mn_sub_rsp_imm8;
+use mn.mn_dec_r64;
+const HASH_STATE: i64 = 6291456 + 16448;
+// the FNV offset basis (the wasm K_FNV_OFFSET law): the frame
+// acc seeds here; 0xCBF29CE484222325 as a signed i64 (the F15
+// law's own: python-verified, never hand-derived)
+const HASH_FNV_OFFSET: i64 = -3750763034362895579;
+// ---- the r10-based state forms (r10 = the state base in every
+// helper that loads it; REX.WB fixed bytes) --------------------
+// mov rax, qword [r10+disp8] (49 8B 42 dd)
+fn ha_ld_rax(mut a: Asm, d: i32) {
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(66);
+  a.emit8(d as u8);
+}
+// mov rcx, qword [r10+disp8] (49 8B 4A dd)
+fn ha_ld_rcx(mut a: Asm, d: i32) {
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(74);
+  a.emit8(d as u8);
+}
+// mov rax, qword [r12+disp8] (49 8B 44 24 dd — the SIB form)
+fn haL_ld_rax(mut a: Asm, d: i32) {
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(68);
+  a.emit8(36);
+  a.emit8(d as u8);
+}
+// mov qword [r12+disp8], rax (49 89 44 24 dd)
+fn haL_st_rax(mut a: Asm, d: i32) {
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(68);
+  a.emit8(36);
+  a.emit8(d as u8);
+}
+// cmp qword [r12+disp8], imm8 (49 83 7C 24 dd ii)
+fn haL_cmp0(mut a: Asm, d: i32) {
+  a.emit8(73);
+  a.emit8(131);
+  a.emit8(124);
+  a.emit8(36);
+  a.emit8(d as u8);
+  a.emit8(0);
+}
+// inc qword [r12+disp8] (49 FF 44 24 dd)
+fn haL_inc(mut a: Asm, d: i32) {
+  a.emit8(73);
+  a.emit8(255);
+  a.emit8(68);
+  a.emit8(36);
+  a.emit8(d as u8);
+}
+// sub qword [r12+disp8], imm8 (49 83 6C 24 dd ii)
+fn haL_subi(mut a: Asm, d: i32, imm: i32) {
+  a.emit8(73);
+  a.emit8(131);
+  a.emit8(108);
+  a.emit8(36);
+  a.emit8(d as u8);
+  a.emit8(imm as u8);
+}
+// mov dword [r10+dd], imm32 (41 C7 42 dd ..)
+fn ha_sti32(mut a: Asm, d: i32, imm: i32) {
+  a.emit8(65);
+  a.emit8(199);
+  a.emit8(66);
+  a.emit8(d as u8);
+  a.emit8(imm as u8);
+  a.emit8((imm >> 8) as u8);
+  a.emit8((imm >> 16) as u8);
+  a.emit8((imm >> 24) as u8);
+}
+// mov rax, qword [r15+disp8] (49 8B 47 dd)
+fn ha_rax_r15(mut a: Asm, d: i32) {
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(71);
+  a.emit8(d as u8);
+}
+// mov rdi, qword [r15+disp8] (49 8B 7F dd)
+fn ha_rdi_r15(mut a: Asm, d: i32) {
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(127);
+  a.emit8(d as u8);
+}
+// mov r11, qword [r15+disp8] (4D 8B 5F dd — REX.W+R+B: r11 rides
+// the reg field, r15 the rm)
+fn ha_r11_r15(mut a: Asm, d: i32) {
+  a.emit8(77);
+  a.emit8(139);
+  a.emit8(95);
+  a.emit8(d as u8);
+}
+// mov qword [r15+dd], rax (49 89 47 dd)
+fn ha_r15_rax(mut a: Asm, d: i32) {
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(71);
+  a.emit8(d as u8);
+}
+// xor eax,eax / edi,edi / edx,edx / esi,esi (31 C0/FF/D2/F6)
+fn ha_xor(mut a: Asm, r: i32) {
+  a.emit8(49);
+  let m = 192 | (r & 7) << 3 | r & 7;
+  a.emit8(m as u8);
+}
+// jmp rel32 (E9)
+fn ha_jmp(mut a: Asm, label: string) {
+  a.emit8(233);
+  a.rel32(label, 0);
+}
+// jbe rel32 (0F 86)
+fn ha_jbe(mut a: Asm, label: string) {
+  a.emit8(15);
+  a.emit8(134);
+  a.rel32(label, 0);
+}
+// jl rel32 (0F 8C — the signed bound, the eq engine's own law)
+fn ha_jl(mut a: Asm, label: string) {
+  a.emit8(15);
+  a.emit8(140);
+  a.rel32(label, 0);
+}
+// the cycle panic: "panic: hash cycle\n" to fd 2 + exit(101) —
+// the eq trap's own bytes (the message rides the stream behind a
+// jmp, lea rip-relative picks it up)
+fn ha_trap(mut a: Asm) {
+  let ml = "rt_hacyc_m";
+  let full = "panic: hash cycle\n";
+  ha_jmp(mut a, ml + "over");
+  a.label(ml);
+  {
+    let mut z = 0;
+    while z < len(full) as i32 {
+      a.emit8(full[z as usize]);
+      z = z + 1;
+    }
+  };
+  a.label(ml + "over");
+  a.emit8(72);
+  a.emit8(141);
+  a.emit8(53);
+  a.rel32(ml, 0);
+  mn_mov_r64_imm32(mut a, 7, 2);
+  mn_mov_r64_imm32(mut a, 2, len(full) as i32);
+  a.emit8(199);
+  a.emit8(192);
+  a.emit8(1);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(15);
+  a.emit8(5);
+  mn_mov_r64_imm32(mut a, 7, 101);
+  a.emit8(199);
+  a.emit8(192);
+  a.emit8(60);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(15);
+  a.emit8(5);
+}
+// mov rdi, qword [rsp] (48 8B 3C 24)
+fn ha_rdi_rsp(mut a: Asm) {
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(60);
+  a.emit8(36);
+}
+// mov rsi, qword [rsp+8] (48 8B 74 24 08)
+fn ha_rsi_rsp8(mut a: Asm) {
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(116);
+  a.emit8(36);
+  a.emit8(8);
+}
+// mov qword [rsp], rax (48 89 04 24)
+fn ha_rsp_rax(mut a: Asm) {
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(4);
+  a.emit8(36);
+}
+// ---- k.hash(rdi=step, rsi=ptr) -> rax: the engine loop -------
+pub fn rt_hash_amd64(mut a: Asm) {
+  mn_movabs(mut a, 12, HASH_STATE);
+  haL_cmp0(mut a, 8);
+  mn_jne(mut a, "rt_ha_have");
+  // the lazy scratch (3 pushes keep the call aligned: entry
+  // rsp%16==8, -24 lands 0)
+  mn_push(mut a, 2);
+  mn_push(mut a, 6);
+  mn_push(mut a, 7);
+  a.emit8(232);
+  a.rel32("fn_k.hash_scratch", 0);
+  mn_pop(mut a, 7);
+  mn_pop(mut a, 6);
+  mn_pop(mut a, 2);
+  mn_movabs(mut a, 12, HASH_STATE);
+  a.label("rt_ha_have");
+  // the step/ptr park + the result park (16 bytes; the %16==8
+  // discipline holds, every call below rides its own sub/add 8)
+  mn_sub_rsp_imm8(mut a, 16);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(60);
+  a.emit8(36);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(116);
+  a.emit8(36);
+  a.emit8(8);
+  // rbx/r13 = the saved sp/sbase; the run counter
+  haL_ld_rax(mut a, 0);
+  mn_mov_r64_r64(mut a, 3, 0);
+  haL_ld_rax(mut a, 8);
+  mn_mov_r64_r64(mut a, 13, 0);
+  haL_inc(mut a, 48);
+  // THE BOUND OFFSET LAW (the eq engine's own): the run's bottom
+  // rides as an OFFSET from sbase — a growth mid-run moves the
+  // whole region and preserves the offset
+  mn_mov_r64_r64(mut a, 14, 3);
+  mn_add_r_imm8(mut a, 14, 40);
+  a.emit8(79);
+  a.emit8(41);
+  a.emit8(238);
+  // the root memo probe
+  ha_rsi_rsp8(mut a);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_k.hash_memo_find", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  mn_test_rr(mut a, 0, 0);
+  mn_jne(mut a, "rt_ha_root_hit");
+  // fresh root: h_push parks nothing — the args reload from the
+  // frame (find clobbered rdi/rsi)
+  ha_rdi_rsp(mut a);
+  ha_rsi_rsp8(mut a);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_k.h_push", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  a.label("rt_ha_loop");
+  // r15 = sp - sbase (the offset-space bound compare); the
+  // SIGNED jl — the offset goes NEGATIVE below the region
+  haL_ld_rax(mut a, 0);
+  mn_mov_r64_r64(mut a, 15, 0);
+  haL_ld_rax(mut a, 8);
+  a.emit8(76);
+  a.emit8(43);
+  a.emit8(248);
+  mn_cmp_r64_r64(mut a, 15, 14);
+  ha_jl(mut a, "rt_ha_restore");
+  haL_ld_rax(mut a, 0);
+  mn_mov_r64_r64(mut a, 15, 0);
+  // the phase word: 255 = INIT (mov eax, [r15+28] — the 41 8B
+  // 47 form; the draft's 0x4F modrm seated ECX and the 255
+  // compare read a stale eax)
+  a.emit8(65);
+  a.emit8(139);
+  a.emit8(71);
+  a.emit8(28);
+  a.emit8(61);
+  a.emit8(255);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(0);
+  mn_jne(mut a, "rt_ha_phase_chk");
+  // INIT: ask the step for its slot count
+  ha_rdi_r15(mut a, 8);
+  mn_mov_r64_imm32(mut a, 6, 255);
+  ha_r11_r15(mut a, 0);
+  mn_sub_rsp_imm8(mut a, 8);
+  mn_movabs(mut a, 0, 6291456);
+  mn_mov_r64_mr_idx8(mut a, 11, 0, 11);
+  mn_call_reg(mut a, 11);
+  mn_add_rsp_imm8(mut a, 8);
+  // r15 survives the isel step fn (the callee-saved exclusion
+  // law) — the count lands, the phase resets
+  a.emit8(65);
+  a.emit8(137);
+  a.emit8(71);
+  a.emit8(24);
+  a.emit8(65);
+  a.emit8(199);
+  a.emit8(71);
+  a.emit8(28);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(0);
+  ha_jmp(mut a, "rt_ha_loop");
+  a.label("rt_ha_phase_chk");
+  // completion: phase >= count?
+  a.emit8(65);
+  a.emit8(139);
+  a.emit8(79);
+  a.emit8(24);
+  a.emit8(57);
+  a.emit8(200);
+  ha_jl(mut a, "rt_ha_run");
+  // black-mark the memo entry (+16 = 2), cache the acc (+24) —
+  // the memo rides rax, the acc rdx (the two frame loads must
+  // not fight over one scratch)
+  ha_rax_r15(mut a, 16);
+  a.emit8(199);
+  a.emit8(64);
+  a.emit8(16);
+  a.emit8(2);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(87);
+  a.emit8(32);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(80);
+  a.emit8(24);
+  // rdx = the completed acc; no helper call rides between the
+  // load and the park/jump
+  haL_subi(mut a, 0, 40);
+  haL_ld_rax(mut a, 0);
+  mn_mov_r64_r64(mut a, 15, 0);
+  haL_ld_rax(mut a, 8);
+  a.emit8(76);
+  a.emit8(43);
+  a.emit8(248);
+  mn_cmp_r64_r64(mut a, 15, 14);
+  ha_jl(mut a, "rt_ha_finish");
+  // THE FRAME RELOAD LAW: the compare consumed r15 as the
+  // OFFSET — the fold needs the frame POINTER (the arm64 cut-2
+  // state-reload class; the draft folded through the offset and
+  // segfaulted at [r15+32])
+  haL_ld_rax(mut a, 0);
+  mn_mov_r64_r64(mut a, 15, 0);
+  // fold the acc into the new top's acc through k.fnv_i64
+  mn_mov_r64_r64(mut a, 6, 2);
+  ha_rdi_r15(mut a, 32);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_k.fnv_i64", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  haL_ld_rax(mut a, 0);
+  mn_mov_r64_r64(mut a, 15, 0);
+  ha_r15_rax(mut a, 32);
+  ha_jmp(mut a, "rt_ha_loop");
+  a.label("rt_ha_run");
+  // step(ptr, phase) — THE PRE-INCREMENT LAW (the wasm engine's
+  // own): the call passes the phase value READ FROM the cell; the
+  // cell then advances (the draft incremented first and phase 0 —
+  // the tag fold — never ran)
+  a.emit8(65);
+  a.emit8(139);
+  a.emit8(119);
+  a.emit8(28);
+  a.emit8(65);
+  a.emit8(255);
+  a.emit8(71);
+  a.emit8(28);
+  ha_rdi_r15(mut a, 8);
+  ha_r11_r15(mut a, 0);
+  mn_sub_rsp_imm8(mut a, 8);
+  mn_movabs(mut a, 0, 6291456);
+  mn_mov_r64_mr_idx8(mut a, 11, 0, 11);
+  mn_call_reg(mut a, 11);
+  mn_add_rsp_imm8(mut a, 8);
+  ha_jmp(mut a, "rt_ha_loop");
+  a.label("rt_ha_finish");
+  // the run drained: the result is the last completed acc
+  mn_mov_r64_r64(mut a, 0, 2);
+  ha_rsp_rax(mut a);
+  ha_jmp(mut a, "rt_ha_restore");
+  a.label("rt_ha_root_hit");
+  // grey -> the cycle panic; black -> the cached subhash
+  a.emit8(131);
+  a.emit8(120);
+  a.emit8(16);
+  a.emit8(1);
+  mn_je(mut a, "rt_ha_cycle");
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(64);
+  a.emit8(24);
+  ha_rsp_rax(mut a);
+  ha_jmp(mut a, "rt_ha_restore");
+  a.label("rt_ha_cycle");
+  ha_trap(mut a);
+  a.label("rt_ha_restore");
+  // sp = saved_sp - saved_sbase + sbase_now (a growth may have
+  // moved the region mid-run); the result in rax
+  mn_mov_r64_r64(mut a, 0, 3);
+  a.emit8(76);
+  a.emit8(41);
+  a.emit8(232);
+  a.emit8(73);
+  a.emit8(3);
+  a.emit8(68);
+  a.emit8(36);
+  a.emit8(8);
+  haL_st_rax(mut a, 0);
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(4);
+  a.emit8(36);
+  mn_add_rsp_imm8(mut a, 16);
+  mn_ret(mut a);
+}
+// ---- k.hash_scratch: the lazy state init (nalloc's two blocks)
+pub fn rt_hash_scratch_amd64(mut a: Asm) {
+  mn_mov_r64_imm32(mut a, 7, 2048);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_nalloc", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  mn_movabs(mut a, 10, HASH_STATE);
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(66);
+  a.emit8(8);
+  // stop = sbase + 2048; sp = sbase - 40 (the frame is 40 bytes)
+  mn_mov_r64_imm32(mut a, 1, 2048);
+  a.emit8(72);
+  a.emit8(1);
+  a.emit8(193);
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(74);
+  a.emit8(16);
+  mn_mov_r64_r64(mut a, 1, 0);
+  a.emit8(72);
+  a.emit8(131);
+  a.emit8(233);
+  a.emit8(40);
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(74);
+  a.emit8(0);
+  mn_mov_r64_imm32(mut a, 7, 4096);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_nalloc", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(66);
+  a.emit8(24);
+  ha_sti32(mut a, 32, 128);
+  ha_sti32(mut a, 40, 0);
+  mn_ret(mut a);
+}
+// ---- k.h_push(rdi=step, rsi=ptr) -----------------------------
+pub fn rt_h_push_amd64(mut a: Asm) {
+  mn_movabs(mut a, 10, HASH_STATE);
+  a.emit8(73);
+  a.emit8(131);
+  a.emit8(122);
+  a.emit8(8);
+  a.emit8(0);
+  mn_jne(mut a, "rt_hp_have");
+  // the lazy scratch (args parked on the frame slot — the mod-00
+  // [rsp] form; a mod-01 modrm without its disp8 byte would eat
+  // the next instruction's lead)
+  mn_sub_rsp_imm8(mut a, 16);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(60);
+  a.emit8(36);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(116);
+  a.emit8(36);
+  a.emit8(8);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_k.hash_scratch", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(60);
+  a.emit8(36);
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(116);
+  a.emit8(36);
+  a.emit8(8);
+  mn_add_rsp_imm8(mut a, 16);
+  mn_movabs(mut a, 10, HASH_STATE);
+  a.label("rt_hp_have");
+  // the step/ptr park (16 bytes, the same discipline)
+  mn_sub_rsp_imm8(mut a, 16);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(60);
+  a.emit8(36);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(116);
+  a.emit8(36);
+  a.emit8(8);
+  // the memo probe: black folds the cached subhash, grey panics
+  ha_rsi_rsp8(mut a);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_k.hash_memo_find", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  mn_test_rr(mut a, 0, 0);
+  mn_je(mut a, "rt_hp_fresh");
+  a.emit8(131);
+  a.emit8(120);
+  a.emit8(16);
+  a.emit8(1);
+  mn_je(mut a, "rt_hp_cycle");
+  // black: fold [entry+24] into the top frame's acc
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(112);
+  a.emit8(24);
+  mn_movabs(mut a, 10, HASH_STATE);
+  ha_ld_rax(mut a, 0);
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(120);
+  a.emit8(32);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_k.fnv_i64", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  mn_movabs(mut a, 10, HASH_STATE);
+  ha_ld_rcx(mut a, 0);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(65);
+  a.emit8(32);
+  mn_add_rsp_imm8(mut a, 16);
+  mn_ret(mut a);
+  a.label("rt_hp_cycle");
+  ha_trap(mut a);
+  a.label("rt_hp_fresh");
+  // grey-mark (the args reload: find clobbered them)
+  ha_rsi_rsp8(mut a);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_k.hash_memo_grey", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  mn_mov_r64_r64(mut a, 2, 0);
+  mn_movabs(mut a, 10, HASH_STATE);
+  // THE STRICT BOUND (session 53's law, from birth): the frame
+  // needs the WHOLE [new_sp, new_sp+40) inside the region — add
+  // 40 TWICE (new_sp, then its end) before the cmp with stop
+  ha_ld_rax(mut a, 0);
+  mn_add_r_imm8(mut a, 0, 40);
+  mn_add_r_imm8(mut a, 0, 40);
+  a.emit8(73);
+  a.emit8(59);
+  a.emit8(66);
+  a.emit8(16);
+  ha_jbe(mut a, "rt_hp_ok");
+  // grow: the entry + the args park (3 pushes land the call
+  // aligned — the entry's own 16-byte frame sits below)
+  mn_push(mut a, 2);
+  mn_push(mut a, 6);
+  mn_push(mut a, 7);
+  a.emit8(232);
+  a.rel32("fn_k.h_grow", 0);
+  mn_pop(mut a, 7);
+  mn_pop(mut a, 6);
+  mn_pop(mut a, 2);
+  mn_movabs(mut a, 10, HASH_STATE);
+  a.label("rt_hp_ok");
+  // sp += 40 (49 83 42 00 28 — add qword [r10+0], imm8; BOTH the
+  // disp8 and the imm8 ride: the draft's five-byte form lost the
+  // disp8 and the NEXT emission's lead byte became the immediate)
+  a.emit8(73);
+  a.emit8(131);
+  a.emit8(66);
+  a.emit8(0);
+  a.emit8(40);
+  ha_ld_rcx(mut a, 0);
+  ha_rdi_rsp(mut a);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(57);
+  ha_rsi_rsp8(mut a);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(113);
+  a.emit8(8);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(81);
+  a.emit8(16);
+  a.emit8(199);
+  a.emit8(65);
+  a.emit8(24);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(199);
+  a.emit8(65);
+  a.emit8(28);
+  a.emit8(255);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(0);
+  mn_movabs(mut a, 0, HASH_FNV_OFFSET);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(65);
+  a.emit8(32);
+  mn_add_rsp_imm8(mut a, 16);
+  mn_ret(mut a);
+}
+// ---- k.h_grow: double the worklist, copy the live region -----
+pub fn rt_h_grow_amd64(mut a: Asm) {
+  mn_movabs(mut a, 10, HASH_STATE);
+  ha_ld_rax(mut a, 16);
+  a.emit8(73);
+  a.emit8(43);
+  a.emit8(66);
+  a.emit8(8);
+  mn_shl_r64_imm(mut a, 0, 1);
+  mn_mov_r64_r64(mut a, 7, 0);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_nalloc", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  // rax = newbase, rdi = newsize: newstop = rax + rdi
+  mn_mov_r64_r64(mut a, 2, 0);
+  a.emit8(72);
+  a.emit8(1);
+  a.emit8(250);
+  mn_push(mut a, 0);
+  mn_push(mut a, 2);
+  // count = sp + 40 - sbase — THE INCLUSIVE COPY: sp points AT
+  // the last live frame; [sbase, sp) alone dropped it
+  ha_ld_rax(mut a, 0);
+  mn_add_r_imm8(mut a, 0, 40);
+  a.emit8(73);
+  a.emit8(43);
+  a.emit8(66);
+  a.emit8(8);
+  mn_mov_r64_r64(mut a, 6, 0);
+  ha_ld_rax(mut a, 8);
+  mn_mov_r64_r64(mut a, 7, 0);
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(76);
+  a.emit8(36);
+  a.emit8(8);
+  a.label("rt_hg_cpy");
+  mn_test_rr(mut a, 6, 6);
+  mn_je(mut a, "rt_hg_done");
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(7);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(1);
+  mn_add_r_imm8(mut a, 7, 8);
+  mn_add_r_imm8(mut a, 1, 8);
+  a.emit8(72);
+  a.emit8(131);
+  a.emit8(238);
+  a.emit8(8);
+  ha_jmp(mut a, "rt_hg_cpy");
+  a.label("rt_hg_done");
+  mn_pop(mut a, 2);
+  mn_pop(mut a, 0);
+  // sp = newbase + (sp - sbase_OLD); sbase = newbase; stop =
+  // newstop. THE SUBTRACT-FIRST LAW + THE STORE LAW (session
+  // 53's audit): the computed value rides RDI — storing RAX
+  // here restarted sp at the region head and the post-grow
+  // pushes clobbered the head band
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(122);
+  a.emit8(0);
+  a.emit8(73);
+  a.emit8(43);
+  a.emit8(122);
+  a.emit8(8);
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(66);
+  a.emit8(8);
+  a.emit8(72);
+  a.emit8(1);
+  a.emit8(199);
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(122);
+  a.emit8(0);
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(82);
+  a.emit8(16);
+  mn_ret(mut a);
+}
+// the (key) mix into rax (rdi = the key; rdx temp) — the memo is
+// engine-internal, the mix needs only spread
+fn ha_mix(mut a: Asm) {
+  mn_movabs(mut a, 2, 2654435761);
+  mn_mov_r64_r64(mut a, 0, 7);
+  mn_imul_r64(mut a, 0, 2);
+  mn_mov_r64_r64(mut a, 2, 0);
+  mn_shr_r64_imm(mut a, 2, 16);
+  a.emit8(72);
+  a.emit8(49);
+  a.emit8(208);
+  mn_movabs(mut a, 2, 40503);
+  mn_imul_r64(mut a, 0, 2);
+  mn_mov_r64_r64(mut a, 2, 0);
+  mn_shr_r64_imm(mut a, 2, 16);
+  a.emit8(72);
+  a.emit8(49);
+  a.emit8(208);
+}
+// ---- k.hash_memo_find(rdi=key) -> rax: the entry or 0 --------
+pub fn rt_hash_memo_find_amd64(mut a: Asm) {
+  ha_mix(mut a);
+  mn_movabs(mut a, 10, HASH_STATE);
+  ha_ld_rcx(mut a, 32);
+  a.emit8(75);
+  a.emit8(137);
+  a.emit8(203);
+  mn_dec_r64(mut a, 1);
+  a.emit8(72);
+  a.emit8(33);
+  a.emit8(200);
+  a.label("rt_hmf_probe");
+  mn_mov_r64_r64(mut a, 2, 0);
+  mn_shl_r64_imm(mut a, 2, 5);
+  a.emit8(73);
+  a.emit8(3);
+  a.emit8(82);
+  a.emit8(24);
+  // rdx = entry; stamp == 0 -> miss
+  a.emit8(72);
+  a.emit8(131);
+  a.emit8(58);
+  a.emit8(0);
+  mn_je(mut a, "rt_hmf_miss");
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(10);
+  a.emit8(73);
+  a.emit8(59);
+  a.emit8(74);
+  a.emit8(48);
+  mn_jne(mut a, "rt_hmf_next");
+  a.emit8(72);
+  a.emit8(57);
+  a.emit8(122);
+  a.emit8(8);
+  mn_jne(mut a, "rt_hmf_next");
+  mn_mov_r64_r64(mut a, 0, 2);
+  mn_ret(mut a);
+  a.label("rt_hmf_next");
+  mn_dec_r64(mut a, 11);
+  mn_je(mut a, "rt_hmf_miss");
+  a.emit8(255);
+  a.emit8(192);
+  ha_ld_rcx(mut a, 32);
+  mn_dec_r64(mut a, 1);
+  a.emit8(72);
+  a.emit8(33);
+  a.emit8(200);
+  ha_jmp(mut a, "rt_hmf_probe");
+  a.label("rt_hmf_miss");
+  ha_xor(mut a, 0);
+  mn_ret(mut a);
+}
+// the claim writes: stamp=run, key, color=1 (rdx = entry)
+fn ha_claim(mut a: Asm) {
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(66);
+  a.emit8(48);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(2);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(122);
+  a.emit8(8);
+  a.emit8(199);
+  a.emit8(66);
+  a.emit8(16);
+  a.emit8(1);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(0);
+}
+// ---- k.hash_memo_grey(rdi=key) -> rax: the grey entry --------
+pub fn rt_hash_memo_grey_amd64(mut a: Asm) {
+  a.label("rt_hmg_entry");
+  mn_movabs(mut a, 10, HASH_STATE);
+  // the load factor: mfill*2 >= mcap -> grow first (args parked)
+  ha_ld_rax(mut a, 40);
+  mn_shl_r64_imm(mut a, 0, 1);
+  a.emit8(73);
+  a.emit8(59);
+  a.emit8(66);
+  a.emit8(32);
+  mn_jb(mut a, "rt_hmg_ok");
+  mn_push(mut a, 7);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_k.hash_memo_grow", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  mn_pop(mut a, 7);
+  mn_movabs(mut a, 10, HASH_STATE);
+  a.label("rt_hmg_ok");
+  ha_mix(mut a);
+  mn_movabs(mut a, 10, HASH_STATE);
+  ha_ld_rcx(mut a, 32);
+  a.emit8(75);
+  a.emit8(137);
+  a.emit8(203);
+  mn_dec_r64(mut a, 1);
+  a.emit8(72);
+  a.emit8(33);
+  a.emit8(200);
+  a.label("rt_hmg_probe");
+  mn_mov_r64_r64(mut a, 2, 0);
+  mn_shl_r64_imm(mut a, 2, 5);
+  a.emit8(73);
+  a.emit8(3);
+  a.emit8(82);
+  a.emit8(24);
+  a.emit8(72);
+  a.emit8(131);
+  a.emit8(58);
+  a.emit8(0);
+  mn_je(mut a, "rt_hmg_claim_new");
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(10);
+  a.emit8(73);
+  a.emit8(59);
+  a.emit8(74);
+  a.emit8(48);
+  mn_je(mut a, "rt_hmg_next");
+  // stale: claimable only when NOT grey — a suspended outer
+  // run's greys are its cycle detection
+  a.emit8(131);
+  a.emit8(122);
+  a.emit8(16);
+  a.emit8(1);
+  mn_je(mut a, "rt_hmg_next");
+  ha_claim(mut a);
+  mn_mov_r64_r64(mut a, 0, 2);
+  mn_ret(mut a);
+  a.label("rt_hmg_next");
+  mn_dec_r64(mut a, 11);
+  mn_je(mut a, "rt_hmg_full");
+  a.emit8(255);
+  a.emit8(192);
+  ha_ld_rcx(mut a, 32);
+  mn_dec_r64(mut a, 1);
+  a.emit8(72);
+  a.emit8(33);
+  a.emit8(200);
+  ha_jmp(mut a, "rt_hmg_probe");
+  a.label("rt_hmg_claim_new");
+  ha_claim(mut a);
+  a.emit8(73);
+  a.emit8(255);
+  a.emit8(66);
+  a.emit8(40);
+  mn_mov_r64_r64(mut a, 0, 2);
+  mn_ret(mut a);
+  a.label("rt_hmg_full");
+  // a saturated table: the defined escape is grow + retry
+  mn_push(mut a, 7);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_k.hash_memo_grow", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  mn_pop(mut a, 7);
+  ha_jmp(mut a, "rt_hmg_entry");
+}
+// ---- k.hash_memo_grow: double, rehash the live law ----------
+// (keep: stamp == run, or color == grey; r8 = newbase, r9 = the
+// newcap mask, r11 = the parked old entry; rsi/rcx walk, rdi the
+// mix key, rax/rdx temps)
+pub fn rt_hash_memo_grow_amd64(mut a: Asm) {
+  mn_movabs(mut a, 10, HASH_STATE);
+  ha_ld_rax(mut a, 32);
+  mn_shl_r64_imm(mut a, 0, 6);
+  mn_mov_r64_r64(mut a, 7, 0);
+  mn_sub_rsp_imm8(mut a, 8);
+  a.emit8(232);
+  a.rel32("fn_nalloc", 0);
+  mn_add_rsp_imm8(mut a, 8);
+  // mov r8, rax = 49 89 C0 (the newbase)
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(192);
+  ha_ld_rax(mut a, 32);
+  mn_shl_r64_imm(mut a, 0, 1);
+  mn_dec_r64(mut a, 0);
+  // mov r9, rax = 49 89 C1 (the newcap mask)
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(193);
+  ha_ld_rax(mut a, 24);
+  mn_mov_r64_r64(mut a, 6, 0);
+  ha_ld_rcx(mut a, 32);
+  a.label("rt_hmg2_walk");
+  mn_test_rr(mut a, 1, 1);
+  mn_je(mut a, "rt_hmg2_done");
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(6);
+  mn_test_rr(mut a, 0, 0);
+  mn_je(mut a, "rt_hmg2_skip");
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(22);
+  a.emit8(73);
+  a.emit8(59);
+  a.emit8(66);
+  a.emit8(48);
+  mn_je(mut a, "rt_hmg2_keep");
+  a.emit8(131);
+  a.emit8(126);
+  a.emit8(16);
+  a.emit8(1);
+  mn_je(mut a, "rt_hmg2_keep");
+  ha_jmp(mut a, "rt_hmg2_skip");
+  a.label("rt_hmg2_keep");
+  mn_mov_r64_r64(mut a, 11, 6);
+  // THE COUNT PARK: rcx carries the walk count and ha_mix uses
+  // rcx as scratch — parked on the stack across the mix
+  a.emit8(81);
+  // rdi = [rsi+8] (the key)
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(126);
+  a.emit8(8);
+  ha_mix(mut a);
+  a.emit8(76);
+  a.emit8(33);
+  a.emit8(200);
+  a.label("rt_hmg2_probe");
+  mn_mov_r64_r64(mut a, 2, 0);
+  mn_shl_r64_imm(mut a, 2, 5);
+  a.emit8(76);
+  a.emit8(1);
+  a.emit8(194);
+  a.emit8(72);
+  a.emit8(131);
+  a.emit8(58);
+  a.emit8(0);
+  mn_je(mut a, "rt_hmg2_slot");
+  a.emit8(255);
+  a.emit8(192);
+  a.emit8(76);
+  a.emit8(33);
+  a.emit8(200);
+  ha_jmp(mut a, "rt_hmg2_probe");
+  a.label("rt_hmg2_slot");
+  // copy the 32 bytes [r11] -> [rdx] — the reads ride REX.B
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(3);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(2);
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(75);
+  a.emit8(8);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(74);
+  a.emit8(8);
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(75);
+  a.emit8(16);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(74);
+  a.emit8(16);
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(75);
+  a.emit8(24);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(74);
+  a.emit8(24);
+  mn_mov_r64_r64(mut a, 6, 11);
+  a.emit8(89);
+  a.label("rt_hmg2_skip");
+  mn_add_r_imm8(mut a, 6, 32);
+  mn_dec_r64(mut a, 1);
+  ha_jmp(mut a, "rt_hmg2_walk");
+  a.label("rt_hmg2_done");
+  // mbase = r8 ([r10+24], REX R+B), mcap <<= 1 (the i32 lane)
+  a.emit8(77);
+  a.emit8(137);
+  a.emit8(66);
+  a.emit8(24);
+  ha_ld_rax(mut a, 32);
+  mn_shl_r64_imm(mut a, 0, 1);
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(66);
+  a.emit8(32);
+  mn_ret(mut a);
+}

@@ -856,6 +856,64 @@ and `intrinsics.native` (D6).
       over struct keys incl. nested refs + the grow; native66:
       the cycle panic) + the byte pins; cut 2 = the arm64 twin +
       the mac seat; the fnv integration is already whole.]
-      NEXT (the live view): N1.1h cut 1 above, then the statics
-      (GSet) consumer, the npadb/nsprint_* demo twins, the
-      two-pool debt.
+      [CUT N1.1h-1 LANDED 2026-10-15 session 53: THE HASH
+      ENGINE'S AMD64 SEAT — HashStep's native consumer; hashed
+      collections over struct/enum keys run (backends/native/
+      hash.rho, 1,073 lines, the new-surface-in-new-files law).
+      THE ENGINE: the wasm kernel hash twin as hand-asm rt fns —
+      k.hash(step, ptr) -> i64 over a PHASE-MACHINE worklist
+      (40-byte frames {step, ptr, memo, count, phase, acc}); the
+      1-key memo (the eq machinery at one ptr: {stamp, key,
+      color, value}, the load-factor doubling, the grey/black
+      cycle law — a grey re-probe = "panic: hash cycle" + exit
+      101); the fold through k.fnv_i64 (the N1.1f-6 family); the
+      state block at +16448 (the seat eq.rho reserved). THE
+      FLATTENED PHASE LAW (the synthesis's own, driver-side):
+      the wasm steps fold an enum's tag then the live variant
+      inline; the native synthesis FLATTENS — the tag rides its
+      own phase, then every non-empty variant's payload slots
+      ride guarded phases (a straight-line body per phase, no
+      nested block math); a nested CEnum inside a variant payload
+      REFUSES BY NAME (native67 pins it). THE TABLE BAND: the
+      eq ids own 1024..1535, the hash ids 1536..2047 — the
+      registry index rides both bands, the 512-layout cap is the
+      named ceiling (the table stays 2048 slots; the state blocks
+      never move). FIVE first-exec catches, each with its law:
+      (1) THREE MODRM/REX slips — mov r11,[r15] needs REX.WRB
+      (4D 8B 5F), the phase load's 0x4F seated ECX while the 255
+      compare read EAX, and a mod-01 [rsp] park without its
+      disp8 byte ate the next emission's lead (the sp-increment
+      became add [r10+0x28],0x49 — mfill grew, sp never moved);
+      (2) THE FNV SEED'S DECIMAL was wrong by two digits (the
+      F15 law twice in one session — python-verified now:
+      -3750763034362895579); (3) THE PRE-INCREMENT LAW: the
+      phase call passes the value READ from the cell, then
+      advances it (the draft incremented first and phase 0 — the
+      tag fold — never ran); (4) THE FRAME RELOAD LAW: after the
+      completion's offset compare, the fold needs the frame
+      POINTER reloaded — the draft folded through the OFFSET and
+      segfaulted (the arm64 cut-2 state-reload class, found by
+      exit-code checkpoint bisection — gdb ptrace is dead under
+      Rosetta); (5) the whole debug arc rode the disassembler
+      (F12) and the probe ladder (nested refs, enum keys, the
+      80-key memo growth, the DAG cache — each isolated before
+      combining). SEATS: amd64 only — the arm64/mac dispatchers
+      refuse by name (cut 2's surface, the smoke pins both
+      names). PROOFS: tests/ir/native65.rho (the E2E: nested
+      refs through the child frames, enum keys through the
+      flattened phases, the memo doubling past 64 keys, the DAG
+      black cache) execs rc 42 amd64-linux ('hash ok') + the
+      wasm lane; tests/ir/native66.rho (the cycle panic) rc 101
+      with the wasm lane's line; tests/ir/native67.rho the
+      nested-enum refusal (pinned in the smoke); battery_native
+      109/109 (the NEW hash row: the state ladder, the FNV seed,
+      the strict bound + inclusive count + rebase store from
+      birth, the pre-increment, the frame reload, the dispatch);
+      rho test tests 331/331; both canaries byte-identical; the
+      smoke's leg 3 grew the native65/66 exec rows + the arm64
+      refusal rows + the native67 gate. NEXT: cut 2 — the arm64
+      twin + the mac seat (the eq twins' own laws apply whole:
+      the LR park, the state reload, the window routing).]
+      NEXT (the live view): N1.1h cut 2 (the arm64 twin + the
+      mac seat), then the statics (GSet) consumer, the
+      npadb/nsprint_* demo twins, the two-pool debt.

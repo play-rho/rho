@@ -143,6 +143,15 @@ use eq_arm64.rt_eq_fail_arm64;
 use eq_arm64.rt_eq_memo_find_arm64;
 use eq_arm64.rt_eq_memo_grey_arm64;
 use eq_arm64.rt_eq_memo_grow_arm64;
+// N1.1h cut 1: the hash engine's amd64 seat (the arm64 twin
+// waits for its own cut — the dispatcher refuses by name)
+use hash.rt_hash_amd64;
+use hash.rt_hash_scratch_amd64;
+use hash.rt_h_push_amd64;
+use hash.rt_h_grow_amd64;
+use hash.rt_hash_memo_find_amd64;
+use hash.rt_hash_memo_grey_amd64;
+use hash.rt_hash_memo_grow_amd64;
 use fnv.emit_fnvs_arm64;
 use fnv.emit_fnvstr_arm64;
 use mn.mn_div_r64;
@@ -13364,6 +13373,36 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
   }
   if name == "k.eq_memo_grow" {
     rt_eq_memo_grow_amd64(mut a);
+    return Result.Ok(0);
+  }
+  // N1.1h cut 1: the hash engine (the phase machine, the 1-key
+  // memo, the fnv fold — hash.rho's own)
+  if name == "k.hash" {
+    rt_hash_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.hash_scratch" {
+    rt_hash_scratch_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.h_push" {
+    rt_h_push_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.h_grow" {
+    rt_h_grow_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.hash_memo_find" {
+    rt_hash_memo_find_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.hash_memo_grey" {
+    rt_hash_memo_grey_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.hash_memo_grow" {
+    rt_hash_memo_grow_amd64(mut a);
     return Result.Ok(0);
   }
   if name == "k.alloc" {

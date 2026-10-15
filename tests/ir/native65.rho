@@ -1,0 +1,104 @@
+// native65.rho — the N1.1h cut-1 pin: THE HASH ENGINE on the
+// amd64 seat (HashStep's native consumer — the wasm kernel hash
+// twin): struct keys over every slot kind. Scalars and strings
+// fold through the fnv family; nested refs ride the phase
+// machine's child frames (k.h_push + the fold-into-parent through
+// k.fnv_i64); enum keys ride the FLATTENED PHASE LAW (the tag
+// phase, then one guarded phase per non-empty variant's payload
+// slot); the memo's doubling past 64 distinct keys; the DAG's
+// black cache (the same Kid under two Pars hashes once).
+use std.collections.Map;
+struct Kid {
+  v: i64,
+  s: string,
+}
+struct Par {
+  kid: Kid,
+  n: i32,
+}
+enum Tag {
+  A(i64),
+  B(string),
+}
+struct Mixed {
+  t: Tag,
+  k: Kid,
+  n: i32,
+}
+fn main() -> i32 {
+  // nested refs: Par { Kid, n } as the key
+  let mut m1 = Map[i64, Par] { keys: [], vals: [], state: [], count: 0 };
+  m1.put(Par { kid: Kid { v: 1, s: "a" }, n: 1 }, 10);
+  m1.put(Par { kid: Kid { v: 2, s: "b" }, n: 2 }, 20);
+  match m1.get(Par { kid: Kid { v: 1, s: "a" }, n: 1 }) {
+    Option.Some(v) => {
+      if v != 10 {
+        return 2;
+      }
+    },
+    Option.None => {
+      return 3;
+    },
+  }
+  // enum keys: tag + payload through the flattened phases
+  let mut m2 = Map[i64, Mixed] { keys: [], vals: [], state: [], count: 0 };
+  m2.put(Mixed { t: Tag.B("hey"), k: Kid { v: 7, s: "seven" }, n: 4 }, 40);
+  m2.put(Mixed { t: Tag.A(1), k: Kid { v: 7, s: "seven" }, n: 4 }, 50);
+  match m2.get(Mixed { t: Tag.B("hey"), k: Kid { v: 7, s: "seven" }, n: 4 }) {
+    Option.Some(v) => {
+      if v != 40 {
+        return 4;
+      }
+    },
+    Option.None => {
+      return 5;
+    },
+  }
+  match m2.get(Mixed { t: Tag.A(1), k: Kid { v: 7, s: "seven" }, n: 4 }) {
+    Option.Some(v) => {
+      if v != 50 {
+        return 6;
+      }
+    },
+    Option.None => {
+      return 7;
+    },
+  }
+  // the memo's doubling: > 64 distinct keys in ONE program
+  let mut m3 = Map[i64, Kid] { keys: [], vals: [], state: [], count: 0 };
+  let mut i: i64 = 0;
+  while i < 80 {
+    m3.put(Kid { v: i, s: "k" }, i * 2);
+    i = i + 1;
+  }
+  match m3.get(Kid { v: 79, s: "k" }) {
+    Option.Some(v) => {
+      if v != 158 {
+        return 8;
+      }
+    },
+    Option.None => {
+      return 9;
+    },
+  }
+  if m3.get(Kid { v: 1000, s: "k" }) != Option.None {
+    return 10;
+  }
+  // the DAG: the same Kid under two Pars — the black cache
+  let kk = Kid { v: 5, s: "five" };
+  let mut m4 = Map[i64, Par] { keys: [], vals: [], state: [], count: 0 };
+  m4.put(Par { kid: kk, n: 1 }, 60);
+  m4.put(Par { kid: kk, n: 1 }, 61);
+  match m4.get(Par { kid: kk, n: 1 }) {
+    Option.Some(v) => {
+      if v != 61 {
+        return 11;
+      }
+    },
+    Option.None => {
+      return 12;
+    },
+  }
+  printf("hash ok\n");
+  return 42;
+}
