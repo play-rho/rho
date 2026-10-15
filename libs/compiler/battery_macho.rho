@@ -1004,3 +1004,47 @@ test "macho: the ref-width law's mac boundary lands (native58 deterministic, the
   }
   assert(has_norm);
 }
+// N1.1j: THE ONE-POOL LAW's dedup pin — a string printed AND
+// used as a literal (native71's shared-ZQ71) counts ONCE in the
+// mac image; the print-only and literal-only controls count
+// once each (the old two-pool layout counted the shared one
+// TWICE — the print pool and the literal pool)
+fn mop_count(a: []u8, want: string) -> i64 {
+  let mut cnt: i64 = 0;
+  let wl = len(want) as usize;
+  let mut i: usize = 0;
+  while i + wl <= len(a) as usize {
+    // the first byte is the gate — the interpreter runs this scan
+    // over the whole image, an ungated compare loop would burn
+    // len(want) steps at every position
+    if a[i] == want[0] {
+      let mut eq = true;
+      let mut j: usize = 1;
+      while j < wl && eq {
+        if a[i + j] != want[j] {
+          eq = false;
+        }
+        j = j + 1;
+      }
+      if eq {
+        cnt = cnt + 1;
+      }
+    }
+    i = i + 1;
+  }
+  return cnt;
+}
+test "macho: the one-pool law dedups a printed-and-literal string" {
+  let a = match build_native_mac("tests/ir/native71.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  assert(mop_count(a, "shared-ZQ71") == 1);
+  assert(mop_count(a, "printonly-AA71") == 1);
+  assert(mop_count(a, "litonly-BB71") == 1);
+}

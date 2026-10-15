@@ -1084,6 +1084,19 @@ and `intrinsics.native` (D6).
       arm64-linux + the mac host + the wasm lane; the smoke's
       shared both-arch loop + the grep rows grow the native70
       pair.]
+      [N1.1j COVERAGE EXTENSION LANDED 2026-10-16 session 55:
+      tests/ir/native71.rho — THE ONE-POOL LAW's E2E pin: one
+      string as BOTH a print argument and a binding counts ONCE
+      in the image (the shared-ZQ71 row), the print-only and
+      literal-only controls once each; execs rc 42 with its
+      stdout asserted on amd64-linux + arm64-linux + the mac
+      host + the wasm lane; battery_macho grows the dedup row
+      (22/22) — mop_count's first-byte gate (an ungated compare
+      loop burned the interpreter's fuel); the smoke's shared
+      loop grows the native71 pair. ALSO: the zz_ring.rho
+      leftover (a byte-identical copy of zz_selfcli.rho from
+      session 54's ring experiment, referenced nowhere) is
+      deleted.]
       NEXT (the live view): the pair cell's read lane (the pm
       resolver over slot-set pairs — cut 2's defect), then the
       self → native ring as a time-capped CI step.

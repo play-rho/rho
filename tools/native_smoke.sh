@@ -410,7 +410,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native70; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native70 native71; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -776,6 +776,13 @@ if [ -x ./build/rho-self ]; then
     elif [ "$probe" = native70 ]; then
       [ "$rc" = 42 ] || fail "cli70 $arch: expected rc=42, got '${rc:-none}' ($out)"
       say "leg 3 ok: native70 $arch runs the static edge lanes (u64's width, u8 bytes, the loop's cell hits)"
+    elif [ "$probe" = native71 ]; then
+      [ "$rc" = 42 ] || fail "cli71 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^shared-ZQ71$' \
+        || fail "cli71 $arch: the shared-string row is missing ($out)"
+      printf '%s\n' "$out" | grep -q '^printonly-AA71$' \
+        || fail "cli71 $arch: the print-only row is missing ($out)"
+      say "leg 3 ok: native71 $arch runs the one-pool fixture (the shared print/literal string, exit 42)"
     else
       [ "$rc" = 101 ] || fail "cli9 $arch: expected rc=101, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^panic: division by zero$' \

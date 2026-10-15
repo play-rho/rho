@@ -1,0 +1,18 @@
+// native71.rho — the N1.1j one-pool pin fixture: one string as
+// BOTH a print argument and a binding (the shared pool entry —
+// the image must carry the bytes exactly ONCE), plus a
+// print-only and a literal-only string as the control lanes.
+// The print rides a holed format so the SHARED string itself is
+// the argument (a whole-string printf's format carries "\n" and
+// would be a different string than the binding)
+fn main() -> i32 {
+  let s = "shared-ZQ71";
+  printf("{}\n", s);
+  let p = "printonly-AA71";
+  printf("{}\n", p);
+  let l = "litonly-BB71";
+  if len(s) == 11 && len(p) == 14 && len(l) == 12 {
+    return 42;
+  }
+  return 1;
+}
