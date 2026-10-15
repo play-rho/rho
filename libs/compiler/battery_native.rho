@@ -25,6 +25,7 @@ use backends.native.demo_exit_amd64;
 use backends.native.rt_fn_bytes_amd64;
 use backends.native.rt_fns_bytes_amd64;
 use backends.native.rt_fns_bytes_arm64;
+use backends.native.rt_fns_bytes_arm64_mac;
 use backends.native.elf_static_pool;
 use backends.native.rt_fns_bytes_amd64_pool;
 use backends.native.rt_fns_bytes_arm64_pool;
@@ -6833,6 +6834,60 @@ test "native rt N1.1h: the hash engine pins its law bytes (amd64 — the phase m
       // the step dispatch through the bss table (4E 8B 1C D8 =
       // mov r11,[rax+r11*8])
       assert(has_bytes(b, kb(Vec[u8] { buf: [78, 139, 28, 216], n: 4 })));
+    },
+  }
+}
+
+// ---- N1.1h cut 2: the hash ENGINE's arm64 + darwin seats (the byte pins) -----------------
+test "native rt N1.1h cut 2: THE HASH ENGINE'S ARM64 SEAT (the byte pins — the laws the debug arc paid for)" {
+  let names = Vec[string] { buf: ["k.hash", "k.hash_scratch", "k.h_push", "k.h_grow", "k.hash_memo_find", "k.hash_memo_grey", "k.hash_memo_grow", "k.h_acc_load", "k.h_acc_store", "k.fnv_i64", "nalloc"], n: 11 };
+  match rt_fns_bytes_arm64(names) {
+    Result.Err(e) => {
+      panic("hash-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // THE LR PARK LAW: every BL-ing fn parks x30 (str x30,
+      // [sp,#-16]!) — the unparked BL's RET re-entered its own
+      // tail (the eq twin's F16 law rides whole)
+      let mut lrp = Vec[u32] { buf: [4162785278], n: 1 };
+      assert(has_words(b, lrp));
+      // THE SEED LADDER: movz x11, #0x2325 then movk hw 1/2/3
+      // (0xCBF29CE484222325 — python-verified; the middle word
+      // rides hw=2 = 0x9CE4, the draft's byte-swapped 0xE49C
+      // never applied — the eq twin's F15 class)
+      let mut lad = Vec[u32] { buf: [3531891883, 4071654475, 4073954443, 4076437067], n: 4 };
+      assert(has_words(b, lad));
+      // THE STACK-PARK LAW: h_push parks its args on a 32-byte
+      // frame (str x0,[sp]; str x1,[sp,#8]) — the memo helpers
+      // park their OWN keys in x4/x5, so a caller-side x4/x5
+      // park clobbers itself (the first exec stored the PTR as
+      // the step id and the INIT BLR'd NULL)
+      let mut prk = Vec[u32] { buf: [4177527776, 4177528801], n: 2 };
+      assert(has_words(b, prk));
+      // THE STRICT BOUND: the frame needs the WHOLE [new_sp,
+      // new_sp+40) inside the region — add #40 TWICE before the
+      // cmp with stop (the eq twin's audited law rides whole)
+      let mut bnd = Vec[u32] { buf: [2432737610, 2432737610], n: 2 };
+      assert(has_words(b, bnd));
+      // THE ACC HELPERS: ldr x10,[x9]; ldr x0,[x10,#32] / str
+      // x0,[x10,#32] — the MAC BSS LAW's seat (the isel steps
+      // reach the acc only through these)
+      let mut acl = Vec[u32] { buf: [4181721386, 4181725504], n: 2 };
+      assert(has_words(b, acl));
+      let mut acs = Vec[u32] { buf: [4181721386, 4177531200], n: 2 };
+      assert(has_words(b, acs));
+    },
+  }
+  // the darwin seat: the state routes through x27 (add x9,x27,x9)
+  match rt_fns_bytes_arm64_mac(Vec[string] { buf: ["k.h_acc_load"], n: 1 }) {
+    Result.Err(e) => {
+      panic("hash-mac: " + e);
+    },
+    Result.Ok(b2) => {
+      // movz x9,#16448 (0x4040); add x9,x27,x9 — THE IMM12
+      // CEILING: a bare ADD #16448 truncates to #0
+      let mut x27 = Vec[u32] { buf: [3532130313, 2332623721], n: 2 };
+      assert(has_words(b2, x27));
     },
   }
 }

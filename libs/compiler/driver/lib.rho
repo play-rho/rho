@@ -2498,17 +2498,17 @@ fn HashSyn.call(mut self: HashSyn, name: string, args: Vec[Val], rty: IrTy, rlan
   self.nr = self.nr + 1;
   return r;
 }
-// load the TOP engine frame's acc: [ [st] + 32 ]
+// THE MAC BSS LAW: an isel fn never touches absolute bss — the
+// acc access rides the rt helpers (k.h_acc_load/k.h_acc_store),
+// which own the seat (absolute linux, x27+16448 mac)
 fn HashSyn.acc_load(mut self: HashSyn) -> u32 {
-  let sp = self.ld(IrTy.I64, self.st, 0);
-  let ac = self.ld(IrTy.I64, sp, 32);
-  return ac;
+  let mut ca = Vec[Val] { buf: [], n: 0 };
+  return self.call("k.h_acc_load", ca, IrTy.I64, 1);
 }
 fn HashSyn.acc_store(mut self: HashSyn, v: u32) {
-  // THE STATE RELOAD LAW: the frame pointer re-loads through the
-  // state word — the fold call clobbers caller-saved regs
-  let sp = self.ld(IrTy.I64, self.st, 0);
-  self.cur.push(Inst { dst: sp, op: IrOp.Store(IrTy.I64, Val.Reg(sp), Val.Reg(v), 32) });
+  let mut ca = Vec[Val] { buf: [], n: 0 };
+  ca.push(Val.Reg(v));
+  let _ = self.call("k.h_acc_store", ca, IrTy.I64, 1);
 }
 // fold one slot's value into the acc (the guard, when present,
 // already opened the body)
@@ -2759,16 +2759,11 @@ fn native_synth_hashsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut,
     if fe != "" {
       return Result.Err("native: hash step " + format("{}", idx as i64) + ": " + fe);
     }
-    let mut s = HashSyn { blocks: Vec[IrBlock] { buf: [], n: 0 }, cur: Vec[Inst] { buf: [], n: 0 }, tys: Vec[IrTy] { buf: [], n: 0 }, lanes: Vec[u32] { buf: [], n: 0 }, nr: 3, ptr: 0, phase: 1, st: 2 };
+    let mut s = HashSyn { blocks: Vec[IrBlock] { buf: [], n: 0 }, cur: Vec[Inst] { buf: [], n: 0 }, tys: Vec[IrTy] { buf: [], n: 0 }, lanes: Vec[u32] { buf: [], n: 0 }, nr: 2, ptr: 0, phase: 1, st: 0 };
     s.tys.push(IrTy.Ref);
     s.tys.push(IrTy.I32);
-    s.tys.push(IrTy.I64);
     s.lanes.push(1);
     s.lanes.push(0);
-    s.lanes.push(1);
-    // st = the engine state block's address (the fold target —
-    // emitted into block 0's insts directly: the dst IS st)
-    s.cur.push(Inst { dst: 2, op: IrOp.Const(Val.I64(6291456 + 16448)) });
     hash_emit(mut s, phases);
     out.push(IrFunc { name: "k.hash." + format("{}", idx as i64), params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Ref }, IrParam { reg: 1, ty: IrTy.I32 }], n: 2 }, ret: IrTy.I64, ret_void: false, blocks: s.blocks, next_reg: s.nr, reg_tys: s.tys, reg_lanes: s.lanes, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
     slots.push(WalkerSlot { id: HASHSTEP_BASE + idx as u32, fn_name: "k.hash." + format("{}", idx as i64) });
@@ -3727,6 +3722,8 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   rt.push("k.hash_memo_find");
                   rt.push("k.hash_memo_grey");
                   rt.push("k.hash_memo_grow");
+                  rt.push("k.h_acc_load");
+                  rt.push("k.h_acc_store");
                 }
                 if wants_io {
                   // R3: the io family travels together (the
@@ -3864,7 +3861,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                         match b8.insts.get(ii8).get().op {
                           IrOp.Call(tn8, _) => {
                             if len(tn8) as i32 >= 2 && tn8[0] == 107 && tn8[1] == 46 {
-                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.slice_copy" && bad == "" {
+                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.slice_copy" && bad == "" {
                                 bad = tn8;
                               }
                             }

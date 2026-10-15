@@ -914,6 +914,53 @@ and `intrinsics.native` (D6).
       refusal rows + the native67 gate. NEXT: cut 2 — the arm64
       twin + the mac seat (the eq twins' own laws apply whole:
       the LR park, the state reload, the window routing).]
-      NEXT (the live view): N1.1h cut 2 (the arm64 twin + the
-      mac seat), then the statics (GSet) consumer, the
-      npadb/nsprint_* demo twins, the two-pool debt.
+      [CUT N1.1h-2 LANDED 2026-10-16 session 54: THE HASH
+      ENGINE'S ARM64 + DARWIN SEATS — the amd64 twin over the
+      arm64 mnemonics (backends/native/hash_arm64.rho, 627
+      lines, the new-surface-in-new-files law; linux addresses
+      the bss absolutely, the darwin seat routes the state and
+      the step table through x27 — THE IMM12 CEILING: the state
+      sits at +16448, past ADD's immediate). REGISTER PLAN (the
+      eq twin's own): the engine parks x19..x25 (x19 entry-sp,
+      x20 the state, x21 entry-sbase, x22 the run's bottom
+      offset, x24 the completed acc); the helpers stay inside
+      x0..x17 (the fnv family included — verified: no x19+ in
+      fnv.rho — so the x24 acc park survives the fold call); LR
+      parks at [sp,#-16]! in every BL-ing fn. THE MAC BSS LAW
+      (cut 2's own find, BOTH isels): an isel-compiled step fn
+      never touches absolute bss — cut 1 seeded the steps with
+      Const(6291456+16448), a seat commitment the isel cannot
+      make on darwin (the x27 window base is invisible to it);
+      the TOP frame's acc now rides two NEW rt helpers
+      (k.h_acc_load -> [top+32] / k.h_acc_store), which OWN the
+      seat, and the step signature thinned to (ptr, phase).
+      THE STACK-PARK LAW (the first exec's catch): h_push parks
+      its args on a 32-byte stack frame — the memo helpers park
+      their OWN keys in x4/x5, so a caller-side x4/x5 register
+      park clobbers itself (the first exec stored the PTR as
+      the step id and the INIT BLR'd NULL; the eq twin's push
+      stores the ARG seats, never a register park). The eq
+      twins' audited laws ride from birth: the strict bound
+      (add #40 twice before the stop cmp), the inclusive copy
+      count, the subtract-first rebase store, the pre-increment
+      (the phase call passes the READ value, then advances the
+      cell), the frame reload (the offset cmp consumed x23; the
+      fold needs the POINTER), and the EOR-mix constant
+      (0xCA000000, python-verified — the F15 class). PROOFS:
+      native65 (the E2E) execs rc 42 arm64-linux + amd64-linux
+      + the mac host ('hash ok'); native66 (the cycle panic)
+      rc 101 with the wasm lane's line on all three seats;
+      native67 the nested-enum refusal (arm64 re-pinned);
+      battery_native 110/110 (the NEW arm64+mac byte-pin row:
+      the LR park, the seed ladder 0xCBF29CE484222325, the
+      stack parks, the strict bound's double add, the acc
+      helper word pairs, the x27 routing pair); battery_macho
+      21/21; rho test tests 331/331; both canaries
+      byte-identical; the smoke's native65/66 rows ride the
+      shared both-arch probe loop + the mac leg-4 exec rows.
+      ALSO: rt_fns_bytes_arm64_mac (lib.rho) — the darwin-seat
+      byte-pin lane the battery lacked (the eq cut-2 row pinned
+      linux only).]
+      NEXT (the live view): the statics (GSet) consumer, the
+      npadb/nsprint_* demo twins, the two-pool debt, then the
+      self → native ring as a time-capped CI step.

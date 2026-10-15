@@ -152,6 +152,19 @@ use hash.rt_h_grow_amd64;
 use hash.rt_hash_memo_find_amd64;
 use hash.rt_hash_memo_grey_amd64;
 use hash.rt_hash_memo_grow_amd64;
+use hash.rt_h_acc_load_amd64;
+use hash.rt_h_acc_store_amd64;
+// N1.1h cut 2: the arm64 twin (linux + the darwin seat through
+// the x27 window law)
+use hash_arm64.rt_hash_arm64;
+use hash_arm64.rt_hash_scratch_arm64;
+use hash_arm64.rt_h_push_arm64;
+use hash_arm64.rt_h_grow_arm64;
+use hash_arm64.rt_hash_memo_find_arm64;
+use hash_arm64.rt_hash_memo_grey_arm64;
+use hash_arm64.rt_hash_memo_grow_arm64;
+use hash_arm64.rt_h_acc_load_arm64;
+use hash_arm64.rt_h_acc_store_arm64;
 use fnv.emit_fnvs_arm64;
 use fnv.emit_fnvstr_arm64;
 use mn.mn_div_r64;
@@ -13405,6 +13418,14 @@ pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     rt_hash_memo_grow_amd64(mut a);
     return Result.Ok(0);
   }
+  if name == "k.h_acc_load" {
+    rt_h_acc_load_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.h_acc_store" {
+    rt_h_acc_store_amd64(mut a);
+    return Result.Ok(0);
+  }
   if name == "k.alloc" {
     // H2a's counted-block allocator — the WASM-SHAPE header law
     // (the layout offsets bake LHDR=16 into every struct field,
@@ -16115,6 +16136,44 @@ pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, 
     rt_eq_memo_grow_arm64(mut a, 0);
     return Result.Ok(0);
   }
+  // N1.1h cut 2: the hash engine's arm64 seat (the phase
+  // machine, the 1-key memo, the fold — hash_arm64.rho's own)
+  if name == "k.hash" {
+    rt_hash_arm64(mut a, 0);
+    return Result.Ok(0);
+  }
+  if name == "k.hash_scratch" {
+    rt_hash_scratch_arm64(mut a, 0);
+    return Result.Ok(0);
+  }
+  if name == "k.h_push" {
+    rt_h_push_arm64(mut a, 0);
+    return Result.Ok(0);
+  }
+  if name == "k.h_grow" {
+    rt_h_grow_arm64(mut a, 0);
+    return Result.Ok(0);
+  }
+  if name == "k.hash_memo_find" {
+    rt_hash_memo_find_arm64(mut a, 0);
+    return Result.Ok(0);
+  }
+  if name == "k.hash_memo_grey" {
+    rt_hash_memo_grey_arm64(mut a, 0);
+    return Result.Ok(0);
+  }
+  if name == "k.hash_memo_grow" {
+    rt_hash_memo_grow_arm64(mut a, 0);
+    return Result.Ok(0);
+  }
+  if name == "k.h_acc_load" {
+    rt_h_acc_load_arm64(mut a, 0);
+    return Result.Ok(0);
+  }
+  if name == "k.h_acc_store" {
+    rt_h_acc_store_arm64(mut a, 0);
+    return Result.Ok(0);
+  }
   if name == "k.alloc" {
     // H2a's header law, the amd64 twin: [rc:i32@0][wrc:i32@4][walker
     // id:i32@8][size:i32@12], payload at +16; rc arrives 0 (the
@@ -17053,7 +17112,45 @@ pub fn rt_emit_pt_arm64_mac(name: string, mut a: Asm, pool_top: i64) -> Result[i
     rt_eq_memo_grow_arm64(mut a, 1);
     return Result.Ok(0);
   }
-  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the directives + the format verb + floats + io + the fnv hash family; the named walls are all down — the hash WALKER engine (struct keys) and the demo-only twins npadb/nsprint_* wait for their consumers)");
+  // N1.1h cut 2: the hash engine's darwin seat (the state
+  // routes through x27 at +16448 — the IMM12 CEILING law)
+  if name == "k.hash" {
+    rt_hash_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.hash_scratch" {
+    rt_hash_scratch_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.h_push" {
+    rt_h_push_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.h_grow" {
+    rt_h_grow_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.hash_memo_find" {
+    rt_hash_memo_find_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.hash_memo_grey" {
+    rt_hash_memo_grey_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.hash_memo_grow" {
+    rt_hash_memo_grow_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.h_acc_load" {
+    rt_h_acc_load_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.h_acc_store" {
+    rt_h_acc_store_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the directives + the format verb + floats + io + the fnv hash family; the named walls are all down — the demo-only twins npadb/nsprint_* wait for their consumers)");
 }
 // the solo byte form and the LIST form (the kernel fns reference
 // each other through fn_<name> labels — only a shared builder
@@ -17090,6 +17187,23 @@ pub fn rt_fns_bytes_arm64(names: Vec[string]) -> Result[[]u8, string] {
   while i < names.len() {
     a.label("fn_" + names.get(i).get());
     match rt_emit_arm64(names.get(i).get(), mut a) {
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+      Result.Ok(_) => {},
+    }
+    i = i + 1;
+  }
+  return a.finish_branches();
+}
+// N1.1h cut 2: the darwin-seat byte twin (the battery's pin lane
+// — the x27 window routing laws pin their own bytes)
+pub fn rt_fns_bytes_arm64_mac(names: Vec[string]) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  let mut i: usize = 0;
+  while i < names.len() {
+    a.label("fn_" + names.get(i).get());
+    match rt_emit_pt_arm64_mac(names.get(i).get(), mut a, 0) {
       Result.Err(e) => {
         return Result.Err(e);
       },

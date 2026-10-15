@@ -410,7 +410,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -760,6 +760,16 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^boundary ok$' \
         || fail "cli64 $arch: the boundary-ok row is missing ($out)"
       say "leg 3 ok: native64 $arch runs the eq boundary laws (the strict bound, the inclusive count, the re-base store)"
+    elif [ "$probe" = native65 ]; then
+      [ "$rc" = 42 ] || fail "cli65 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^hash ok$' \
+        || fail "cli65 $arch: the hash-ok row is missing ($out)"
+      say "leg 3 ok: native65 $arch runs the hash engine (struct keys over every slot kind, the memo doubling, the DAG cache)"
+    elif [ "$probe" = native66 ]; then
+      [ "$rc" = 101 ] || fail "cli66 $arch: expected rc=101, got '${rc:-none}' ($out)"
+      printf '%s\n' "$out" | grep -q '^panic: hash cycle$' \
+        || fail "cli66 $arch: the cycle panic line is missing ($out)"
+      say "leg 3 ok: native66 $arch panics on the hash cycle (the grey re-probe, the wasm lane's line + exit)"
     else
       [ "$rc" = 101 ] || fail "cli9 $arch: expected rc=101, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^panic: division by zero$' \
@@ -768,40 +778,8 @@ if [ -x ./build/rho-self ]; then
     fi
    done
   done
-  # N1.1h cut 1: the hash engine — amd64 only until cut 2 (the
-  # arm64/mac dispatchers refuse by name; the refusal rows pin it)
-  for probe in native65 native66; do
-    cp tests/ir/$probe.rho "$TMP/cli_$probe.rho"
-    cap 120 ./build/rho-self build "$TMP/cli_$probe.rho" --target=native-amd64 \
-        >"$TMP/cli_$probe.log" 2>&1 \
-        || fail "rho-self $probe build amd64: $(tail -1 "$TMP/cli_$probe.log")"
-    [ -s "$TMP/cli_$probe.amd64" ] || fail "no $probe amd64 artifact"
-    cp "$TMP/cli_$probe.amd64" "$TMP/demo"
-    out=$(cap 55 docker run --rm --platform linux/amd64 \
-          -v "$TMP:/smoke" "$ALPINE" \
-          sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
-    rc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p')
-    if [ "$probe" = native65 ]; then
-      [ "$rc" = 42 ] || fail "cli65 amd64: expected rc=42, got '${rc:-none}' ($out)"
-      printf '%s\n' "$out" | grep -q '^hash ok$' \
-        || fail "cli65 amd64: the hash-ok row is missing ($out)"
-      say "leg 3 ok: native65 amd64 runs the hash engine (struct keys over every slot kind, the memo doubling, the DAG cache)"
-    else
-      [ "$rc" = 101 ] || fail "cli66 amd64: expected rc=101, got '${rc:-none}' ($out)"
-      printf '%s\n' "$out" | grep -q '^panic: hash cycle$' \
-        || fail "cli66 amd64: the cycle panic line is missing ($out)"
-      say "leg 3 ok: native66 amd64 panics on the hash cycle (the grey re-probe, the wasm lane's line + exit)"
-    fi
-    # the arm64 refusal: the twin waits for cut 2 — by name
-    cerr=$(cap 120 ./build/rho-self build "$TMP/cli_$probe.rho" --target=native-arm64 2>&1)
-    crc=$?
-    if [ "$crc" = 0 ]; then
-      fail "$probe arm64: expected the by-name refusal, got a build"
-    fi
-    printf '%s\n' "$cerr" | grep -q "unknown runtime fn 'k.hash'" \
-        || fail "$probe arm64: the refusal name is wrong ($cerr)"
-    say "leg 3 ok: $probe arm64 refuses by name (the k.hash miss — cut 2's surface)"
-  done
+  # N1.1h cut 2: native65/66 ride the shared probe loop above
+  # (both arches exec — the eq cut-2 guard pattern)
   # the nested-enum refusal: the flattened-phase law's named gate
   cp tests/ir/native67.rho "$TMP/cli_n67.rho"
   n67=$(cap 120 ./build/rho-self build "$TMP/cli_n67.rho" --target=native-amd64 2>&1)
@@ -1124,6 +1102,30 @@ if [ -x ./build/rho-self ]; then
     printf '%s\n' "$o64" | grep -q '^boundary ok$' \
         || fail "mac64 boundary-ok row: ($o64)"
     say "leg 4 ok: the eq boundary laws exec on the mac host (exit 42)"
+    # N1.1h cut 2: the hash engine on the mac host (the acc
+    # helpers own the x27 state seat — the MAC BSS LAW)
+    cp tests/ir/native65.rho "$TMP/mac65.rho"
+    cap 120 ./build/rho-self build "$TMP/mac65.rho" --target=native-mac-arm64 \
+        >"$TMP/mac65.log" 2>&1 \
+        || fail "rho-self native-mac hash build: $(tail -1 "$TMP/mac65.log")"
+    chmod +x "$TMP/mac65.mac-arm64"
+    o65=$(cap 20 "$TMP/mac65.mac-arm64" 2>/dev/null)
+    o65rc=$(cap 20 "$TMP/mac65.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$o65rc" = 42 ] || fail "mac65 exec: expected rc=42, got '$o65rc'"
+    printf '%s\n' "$o65" | grep -q '^hash ok$' \
+        || fail "mac65 hash-ok row: ($o65)"
+    say "leg 4 ok: the hash engine execs on the mac host (struct keys, exit 42)"
+    cp tests/ir/native66.rho "$TMP/mac66.rho"
+    cap 120 ./build/rho-self build "$TMP/mac66.rho" --target=native-mac-arm64 \
+        >"$TMP/mac66.log" 2>&1 \
+        || fail "rho-self native-mac hashcycle build: $(tail -1 "$TMP/mac66.log")"
+    chmod +x "$TMP/mac66.mac-arm64"
+    o66=$(cap 20 "$TMP/mac66.mac-arm64" 2>&1)
+    o66rc=$(cap 20 "$TMP/mac66.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$o66rc" = 101 ] || fail "mac66 exec: expected rc=101, got '$o66rc'"
+    printf '%s\n' "$o66" | grep -q '^panic: hash cycle$' \
+        || fail "mac66 cycle line: ($o66)"
+    say "leg 4 ok: the hash cycle panics on the mac host (rc 101 + the wasm lane's line)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

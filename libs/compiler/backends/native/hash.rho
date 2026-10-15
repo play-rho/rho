@@ -1075,3 +1075,25 @@ pub fn rt_hash_memo_grow_amd64(mut a: Asm) {
   a.emit8(32);
   mn_ret(mut a);
 }
+// ---- k.h_acc_load() -> rax: the TOP frame's acc -------------
+// (the MAC BSS LAW's seat: the isel steps reach the acc through
+// these helpers — an isel fn never touches absolute bss)
+pub fn rt_h_acc_load_amd64(mut a: Asm) {
+  mn_movabs(mut a, 10, HASH_STATE);
+  ha_ld_rcx(mut a, 0);
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(65);
+  a.emit8(32);
+  mn_ret(mut a);
+}
+// ---- k.h_acc_store(rdi=v): [top frame + 32] = v -------------
+pub fn rt_h_acc_store_amd64(mut a: Asm) {
+  mn_movabs(mut a, 10, HASH_STATE);
+  ha_ld_rcx(mut a, 0);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(121);
+  a.emit8(32);
+  mn_ret(mut a);
+}
