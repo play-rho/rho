@@ -160,6 +160,18 @@ static void k_oom(KFn *f, u32 panic_fn) {
 // ---- alloc: k_alloc(size) -> ptr -------------------------------------------------------
 //
 // locals: 1 class idx, 2 ptr, 3 need, 4 class size, 5 delta pages
+//
+// THE UNSIGNED HEAP LAW (session 57): wasm memory addresses are
+// u32 by spec — the heap lawfully spans [0, 4 GiB) — but every
+// ADDRESS-ORDER compare inside must be UNSIGNED: with signed
+// compares a bump past 2^31 flips `need` negative, the grow is
+// skipped, and the handed-out block writes one-past-the-end (an
+// OOB trap on every host engine, not the defined panic; the
+// child-scale self build died exactly there on both roads). One
+// guard rides the entry: a single block at or past 0x7FFF0000
+// refuses — the header's size@12 word and the class math are
+// i32-sized, so no single block may cross 2^31 (the total heap
+// may; the block may not).
 static void build_alloc(KFn *f, KCtx ctx) {
     f->nparams = 1;
     f->params[0] = VT_I32;
@@ -168,6 +180,15 @@ static void build_alloc(KFn *f, KCtx ctx) {
     f->n = 0;
     f->nlocals = 6;
     for (int i = 0; i < 6; i++) f->locals[i] = VT_I32;
+
+    // a single block past 2^31 - 64 KiB cannot be described by
+    // the i32 header words — the defined OOM panic, up front
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_I32_CONST, (u32)0x7FFF0000);
+    k(f, OP_I32_GE_U, 0);
+    k_v(f, OP_IF);
+    k_oom(f, ctx.panic);
+    k(f, OP_END, 0);
 
     // class = class_of(size)
     k(f, OP_LOCAL_GET, 0); k(f, OP_CALL, ctx.class_of);
@@ -200,7 +221,7 @@ static void build_alloc(KFn *f, KCtx ctx) {
     k_v(f, OP_LOOP);
     k(f, OP_LOCAL_GET, 3);
     k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, K_HDR_BYTES); k(f, OP_I32_ADD, 0);
-    k(f, OP_I32_GE_S, 0);
+    k(f, OP_I32_GE_U, 0);   // unsigned: the reused block may live past 2^31
     k_v(f, OP_IF);
     k(f, OP_LOCAL_GET, 3); k(f, OP_I32_CONST, 0); K_MEM_STORE();
     k(f, OP_LOCAL_GET, 3); k(f, OP_I32_CONST, 4); k(f, OP_I32_SUB, 0);
@@ -248,13 +269,13 @@ static void build_alloc(KFn *f, KCtx ctx) {
     // if need > end: grow by ceil((need-end)/65536) pages; -1 -> panic
     k(f, OP_LOCAL_GET, 3);
     k(f, OP_I32_CONST, K_OFF_END); K_MEM_LOAD();
-    k(f, OP_I32_GT_S, 0);
+    k(f, OP_I32_GT_U, 0);    // unsigned: need may lawfully sit past 2^31
     k_v(f, OP_IF);
     k(f, OP_LOCAL_GET, 3);
     k(f, OP_I32_CONST, K_OFF_END); K_MEM_LOAD();
     k(f, OP_I32_SUB, 0);
     k(f, OP_I32_CONST, 65535); k(f, OP_I32_ADD, 0);
-    k(f, OP_I32_CONST, 16); k(f, OP_I32_SHR_S, 0);
+    k(f, OP_I32_CONST, 16); k(f, OP_I32_SHR_U, 0);   // the gap as u32 pages
     k(f, OP_MEMORY_GROW, 0);
     k(f, OP_I32_CONST, 0); k(f, OP_I32_LT_S, 0);
     k_v(f, OP_IF);

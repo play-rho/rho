@@ -37,6 +37,7 @@ ok   file:tests/corpus/091_compose_test.rho
 ok   file:tests/corpus/092_multiline_test.rho
 ok   file:tests/corpus/093_string_statics_test.rho
 ok   file:tests/corpus/094_pattern_width_test.rho
+ok   file:tests/corpus/095_heap_block_ceiling_test.rho
 ok   file:tests/diag/arity_test.rho
 ok   file:tests/diag/array_cap_test.rho
 ok   file:tests/diag/array_comptime_test.rho
@@ -335,4 +336,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-337/337 passed
+338/338 passed

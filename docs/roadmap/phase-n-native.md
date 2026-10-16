@@ -1200,3 +1200,55 @@ and `intrinsics.native` (D6).
       111/111 (the three guard pins re-pinned jbe/LS);
       battery_selfrun_tail 23/23; battery_macho 22/22; rho test
       tests 332/332.]
+      [SESSION 57 (2026-10-16), THE UNSIGNED HEAP LAW + THE RING'S
+      FIRST FULL FLIGHT: the native_ring's leg 2 (the self
+      compiler compiling ITSELF natively, interpreted road) died
+      at ~45 min with an OOB trap, and the wasm-MIRROR child road
+      (tools/self_mirror.sh --native --in-place --big, session
+      57's own fast leg-2 candidate) died at ~60s "out of memory"
+      — THE HUNT (probe ladder + /usr/bin/time + a temporary
+      size-naming kernel instrumentation, reverted): (1) THE
+      LAZY-JIT LAW — wasmtime compiles each fn on FIRST CALL, so
+      a mirror run's peak is the cranelift working set of the
+      CALLED fns (a hello-scale mirror peaks ~205 MiB, an
+      early-exit run of the same 1.9 MB driver 36 MiB); at the
+      default opt-level the child-scale JIT alone passes 2 GiB —
+      self_mirror's --big rides -O opt-level=0 + single-pass
+      regalloc + -W max-wasm-stack=1GiB (the check walk's
+      ~1600-frame recursion traps "call stack exhausted" at
+      opt-level=0's fatter frames otherwise — the pool-raise's
+      wasmtime twin); (2) THE SIGNED-HEAP DEFECT — the rt's grow
+      math was i32-SIGNED and past 2^31 `need` flipped negative,
+      the grow was SKIPPED, and the handed-out block wrote
+      one-past-the-end (a held-blocks probe faulted at exactly
+      `linear memory of size`); the child build's heap high-water
+      legitimately crosses 2 GiB of churn (its LIVE set peaks
+      ~0.6 GiB) so BOTH roads died at the flip; (3) no single
+      giant allocation exists (the instrumented 256 MiB entry
+      guard never fired before the old-message death). THE FIX
+      (boot kernel.c's build_alloc + the kernel_core.rho twin,
+      one law): every ADDRESS-ORDER compare UNSIGNED (the grow
+      condition, the page-count shift, the reuse zero-loop — the
+      pool-boundary tests were already unsigned, defect 78's
+      lesson) + an entry guard refusing a single block at or
+      past 0x7FFF0000 (the i32 header words cannot describe it;
+      the heap spans [0, 4 GiB), a block may not cross 2^31).
+      PROOFS: tools/heap_law.sh (2.1 GiB total heap, both roads,
+      RAM-gated); corpus 095 (the single-block ceiling's clean
+      panic); selftest 2154/2154 + rho test 338/338 + every
+      battery + kernel_battery green in the same tree; both
+      canaries refreshed (the deliberate emission change);
+      wasm-validate + wasmtime exec of the new-kernel corpus
+      module clean. RIDING: tools/self_mirror.sh --native/
+      --in-place/--big (the fast self road's native seat + the
+      big-target flags) and tools/heap_law.sh. THE REMAINING
+      BLOCKER for the MIRROR leg-2 (the interpreted road is the
+      ring's law): the high-water churn PASSES the 4 GiB wasm32
+      max — measured live, the mirror child under --big passed
+      its old 1.5 GiB death point after the fix (the law works)
+      and then refused cleanly at ~2.1 GiB of touched pages with
+      the bump at the 4 GiB wasm32 ceiling (lazy page commit
+      under-reports the span in RSS); the allocator cross-class
+      reuse cut is REGISTERED as the mirror leg-2's unlock. The
+      interpreted road (the C heap, no wasm32 max) carries the
+      ring.]

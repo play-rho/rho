@@ -1,0 +1,19 @@
+// spec: spec §9 — THE SINGLE-BLOCK CEILING (the unsigned heap
+// law's entry guard, session 57): the heap may span [0, 4 GiB) —
+// wasm addresses are u32 — but no SINGLE block may cross 2^31:
+// the header's size word and the class math are i32-sized. The
+// refusal is the defined OOM panic, fired up front BEFORE any
+// grow attempt (the test is cheap on every road: no memory is
+// touched). The positive twin — a total heap past 2^31 — rides
+// tools/heap_law.sh (2.1 GiB, RAM-gated, too heavy for a suite
+// row on the interpreted lane).
+// exit: 101
+// err: panic: out of memory
+// out: before
+use std.collections.ByteBuf;
+fn main() -> i32 {
+  printf("before\n");
+  let b = ByteBuf.with_capacity(2147418112);
+  printf("unreachable\n");
+  return 0;
+}

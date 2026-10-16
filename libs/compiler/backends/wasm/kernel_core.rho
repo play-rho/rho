@@ -98,7 +98,59 @@ use kernel_io.build_io_open;
 use kernel_io.build_io_close;
 use kernel_eq;
 use kernel_eq.EqInstall;
+// ---- the defined OOM tail (boot kernel.c's k_oom twin): the
+// message parks at the panic buffer's tail (1248) as immediate
+// stores — the panic line copy never reaches it ("out of memory",
+// 13 bytes) ---------------------------------------------------
+fn k_oom(mut f: KFn, ctx: KCtx) {
+  // "out of memory"
+  k(mut f, WOp.I32Const, 1248);
+  k(mut f, WOp.I32Const, 111);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1249);
+  k(mut f, WOp.I32Const, 117);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1250);
+  k(mut f, WOp.I32Const, 116);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1251);
+  k(mut f, WOp.I32Const, 32);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1252);
+  k(mut f, WOp.I32Const, 111);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1253);
+  k(mut f, WOp.I32Const, 102);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1254);
+  k(mut f, WOp.I32Const, 32);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1255);
+  k(mut f, WOp.I32Const, 109);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1256);
+  k(mut f, WOp.I32Const, 101);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1257);
+  k(mut f, WOp.I32Const, 109);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1258);
+  k(mut f, WOp.I32Const, 111);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1259);
+  k(mut f, WOp.I32Const, 114);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1260);
+  k(mut f, WOp.I32Const, 121);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1248);
+  k(mut f, WOp.I32Const, 13);
+  k(mut f, WOp.Call, ctx.panic_fn as u64);
+  k(mut f, WOp.Unreachable, 0);
+}
+
 // ---- class_of(size) -> first class >= size + header, else K_NCLASS -------------------
+
 fn build_class_of(mut f: KFn) {
   f.params.push(I32);
   f.results.push(I32);
@@ -155,6 +207,23 @@ fn build_alloc(mut f: KFn, ctx: KCtx) {
     f.locals.push(I32);
     i = i + 1;
   }
+  // THE UNSIGNED HEAP LAW (session 57, boot kernel.c's twin): wasm
+  // memory addresses are u32 by spec — the heap lawfully spans
+  // [0, 4 GiB) — and every ADDRESS-ORDER compare below is
+  // UNSIGNED; with signed compares a bump past 2^31 flips `need`
+  // negative, the grow is skipped, and the handed-out block writes
+  // one-past-the-end (an OOB trap, not the defined panic; the
+  // child-scale self build died exactly there on both roads). One
+  // guard rides the entry: a single block at or past 0x7FFF0000
+  // refuses — the header's size word and the class math are
+  // i32-sized, so no single block may cross 2^31 (the total heap
+  // may; the block may not).
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 2147418112);
+  k(mut f, WOp.I32GeU, 0);
+  k_v(mut f, WOp.If);
+  k_oom(mut f, ctx);
+  k_end(mut f);
   // class = class_of(size)
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.Call, ctx.class_of as u64);
@@ -208,7 +277,7 @@ fn build_alloc(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.I32Const, K_HDR_BYTES as u64);
   k(mut f, WOp.I32Add, 0);
-  k(mut f, WOp.I32GeS, 0);
+  k(mut f, WOp.I32GeU, 0);
   k_v(mut f, WOp.If);
   k(mut f, WOp.LocalGet, 3);
   k(mut f, WOp.I32Const, 0);
@@ -316,7 +385,7 @@ fn build_alloc(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.LocalGet, 3);
   k(mut f, WOp.I32Const, K_OFF_END as u64);
   k(mut f, WOp.I32Load, 0);
-  k(mut f, WOp.I32GtS, 0);
+  k(mut f, WOp.I32GtU, 0);
   k_v(mut f, WOp.If);
   k(mut f, WOp.LocalGet, 3);
   k(mut f, WOp.I32Const, K_OFF_END as u64);
@@ -325,7 +394,7 @@ fn build_alloc(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.I32Const, 65535);
   k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.I32Const, 16);
-  k(mut f, WOp.I32ShrS, 0);
+  k(mut f, WOp.I32ShrU, 0);
   k(mut f, WOp.MemoryGrow, 0);
   k(mut f, WOp.I32Const, 0);
   k(mut f, WOp.I32LtS, 0);

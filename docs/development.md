@@ -184,7 +184,56 @@ through the SELF compiler without the selfcli channel — boot
 compiles a one-off driver, wasmtime runs it (seconds, no lock, no
 interpreter fuel/pool budgets), and the strict engine checks the
 compiler's own emitted bytes along the way (the frozen-literal
-width defect was visible ONLY on this road).
+width defect was visible ONLY on this road). Flags:
+`--native` (mac-arm64, `--run` execs the binary on the host),
+`--in-place` (build where the source lives — module resolution
+is importer-dir relative), `--big` (the wasmtime flags below).
+
+### The mirror road's three memory laws (session 57's hunt)
+
+The child-scale mirror build (the self compiler building ITSELF)
+refuses on the wasm road today; the hunt isolated three laws,
+all measured on the mac host under `wasmtime run`:
+
+- **The lazy-JIT law**: wasmtime compiles each wasm fn on FIRST
+  CALL — a run's peak RSS is the cranelift working set of the
+  CALLED fns, not the whole module. A hello-scale mirror build
+  peaks ~205 MiB while an early-exit run of the same 1.9 MB
+  driver peaks 36 MiB. At the default opt-level the child-scale
+  build's JIT alone passes 2 GiB; `--big` rides
+  `-O opt-level=0 -O regalloc-algorithm=single-pass` (peak
+  2.24 → 1.48 GiB, death 60s → 173s) plus
+  `-W max-wasm-stack=1GiB` (the check walk's ~1600-frame
+  recursion traps "call stack exhausted" at opt-level=0's
+  fatter frames otherwise — the interpreted road's pool raise
+  has a wasmtime twin).
+- **The 2 GiB signed-heap ceiling — FIXED (the unsigned heap
+  law, session 57)**: the rt's grow math was i32-SIGNED (`need
+  > end`, `need - end`, shr 16); past 2^31 `need` flipped
+  negative, the grow was SKIPPED, and the handed-out block wrote
+  one-past-the-end — an OOB trap, not the spec's defined "out of
+  memory" panic (proved by a held-blocks probe faulting at
+  exactly `linear memory of size`; the child-scale self build
+  died there on BOTH roads). THE FIX (boot kernel.c's build_alloc
+  + the kernel_core.rho twin, byte-law-identical): every
+  ADDRESS-ORDER compare is now UNSIGNED (the grow condition, the
+  page-count shift, the reuse zero-loop), plus an entry guard —
+  a single block at or past 0x7FFF0000 refuses cleanly (the
+  i32 header words cannot describe it; the heap may span
+  [0, 4 GiB), a block may not cross 2^31). Proofs:
+  `tools/heap_law.sh` (a 2.1 GiB total heap runs clean on both
+  roads — RAM-gated, fuel-budgeted on the interp lane) and
+  corpus 095 (the single-block ceiling's clean panic, cheap on
+  every road). The pool-boundary tests were already unsigned
+  (defect 78's lesson); only the allocator's three sites
+  predated the discipline.
+- **The high-water law**: wasm memory never shrinks, so the rt
+  heap's high-water is CUMULATIVE allocation minus reuse — the
+  child build passes 2 GiB of churn while its LIVE set (the
+  interpreted road's RSS) sits at ~0.6 GiB peak and falls
+  between phases. The unsigned law raises the ceiling to the
+  wasm32 max (4 GiB); if churn ever passes that, the registered
+  allocator cut (better cross-class reuse) is the next move.
 
 ## Testing law
 
