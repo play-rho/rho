@@ -85,8 +85,20 @@ u32 k_emit(WModule *m, KFn *f, const char *name) {
 
 // ---- the size classes ----------------------------------------------------------------
 
+// THE CLASS LADDER (session 57): the geometric climb to 2 MiB —
+// the old table stopped at 2048 and every block past 2 KiB
+// bypassed the free lists (over-class frees leak, each realloc
+// bumps fresh); the self build's churn passed the 4 GiB wasm32
+// ceiling while its live set sat at ~0.6 GiB. Same-class growth
+// ladders (Vec doublings, builder buffers) now recycle each
+// other's deaths instead of piling onto the bump.
 static const u32 K_CLASSES[K_NCLASS] = {
-    16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048,
+    16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024,
+    1536, 2048,
+    3072, 4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152,
+    65536,
+    98304, 131072, 196608, 262144, 393216, 524288, 786432,
+    1048576, 1572864, 2097152,
 };
 
 // class_of(size) = first class >= size + header, else K_NCLASS (bump)

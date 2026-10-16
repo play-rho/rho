@@ -70,7 +70,7 @@ if [ "$INPLACE" = 1 ]; then
     STAGE=$SRC
 else
     STAGE="$WORK/$(basename "$SRC" .rho).rho"
-    cp "$SRC" "$STAGE"
+    [ "$SRC" = "$STAGE" ] || cp "$SRC" "$STAGE"
 fi
 
 if [ "$NATIVE" = 1 ]; then

@@ -51,31 +51,43 @@ m=$(printf '%s\n' "$last" | sed -n 's/^\([0-9][0-9]*\)\/\([0-9][0-9]*\) passed$/
 
 # ---- 2b: the self compiler's white-box blocks (H1.1+) ---------------------------------
 # the ported battery lives in the facade; legs 4/5 only COMPILE the
-# libs — this leg is the one that RUNS them. Measured 2026-10-07:
-# the grown battery (six files, selfrun alone 235s unloaded) needs
-# ~340s wall unloaded — the cap guards against wedges, not growth
+# libs — this leg is the one that RUNS them (eleven files now:
+# ten batteries + kernel_battery; selfrun alone is 235s unloaded)
 leg "2b" "self white-box blocks"
-# the six battery files are INDEPENDENT processes (no shared
-# state; the selfcli.txt collision is a rho-self-only law) —
-# they run concurrently, each capped, each reporting into its
-# own log; the wall drops from the ~300s serial sum to the
-# ~200s longest file (battery_selfrun). A red file fails the
-# leg with its tail
+# the battery files are INDEPENDENT processes (no shared
+# state; the selfcli.txt collision is a rho-self-only law).
+# They run in WAVES OF FOUR, each capped, each reporting into
+# its own log: a full parallel fan (11 files on the 12-core
+# dev host) trips memory pressure — each interpreted battery
+# holds GiB-scale pools — and the 550s cap truncates the slow
+# files mid-run (measured live, session 58: battery_front died
+# at 38/46 with zero FAILs). kernel_battery.rho joins the set
+# explicitly — the `battery_*` glob never matched it (the same
+# session's find: the kernel white-box pins rode sessions'
+# manual runs alone)
+KBAT="libs/compiler/battery_*.rho libs/compiler/kernel_battery.rho"
 {
-    pids=""
-    for bf in libs/compiler/battery_*.rho; do
-        cap 550 ./build/rho test "$bf" > "/tmp/gate-2b-$(basename "$bf").log" 2>&1 &
-        pids="$pids $!"
-    done
-    bad=0
-    for pid in $pids; do
-        wait "$pid" || bad=1
-    done
-    [ "$bad" = 0 ] || { for bf in libs/compiler/battery_*.rho; do
-        tail -3 "/tmp/gate-2b-$(basename "$bf").log"
-      done; fail "rho test libs/compiler (parallel files)"; }
     tot=0; pass=0
-    for bf in libs/compiler/battery_*.rho; do
+    set -- $KBAT
+    while [ $# -gt 0 ]; do
+        wave=""
+        n=0
+        for bf in "$@"; do
+            [ $n -eq 4 ] && break
+            cap 550 ./build/rho test "$bf" \
+                > "/tmp/gate-2b-$(basename "$bf").log" 2>&1 &
+            wave="$wave $!"
+            shift
+            n=$((n + 1))
+        done
+        for pid in $wave; do
+            wait "$pid" || { for f in $KBAT; do
+                [ -s "/tmp/gate-2b-$(basename "$f").log" ] \
+                    && tail -3 "/tmp/gate-2b-$(basename "$f").log"
+              done; fail "rho test libs/compiler (a wave file went red)"; }
+        done
+    done
+    for bf in $KBAT; do
         last=$(tail -1 "/tmp/gate-2b-$(basename "$bf").log")
         n=$(printf '%s\n' "$last" | sed -n 's/^\([0-9][0-9]*\)\/\([0-9][0-9]*\) passed$/\1/p')
         m=$(printf '%s\n' "$last" | sed -n 's/^\([0-9][0-9]*\)\/\([0-9][0-9]*\) passed$/\2/p')
@@ -83,7 +95,7 @@ leg "2b" "self white-box blocks"
         tot=$((tot + m)); pass=$((pass + n))
     done
     [ "$pass" = "$tot" ] && [ "$pass" -gt 0 ] || fail "2b count drift"
-    echo "self blocks: $pass/$tot passed (parallel)"
+    echo "self blocks: $pass/$tot passed (waves of four)"
 }
 
 # ---- 2c: self-built modules validate (the kernel-template law) --------------------------
@@ -476,9 +488,16 @@ for pf in docs/roadmap/*.md; do
     grep -q "TODO.md" "$pf" || { echo "NO BACKLINK: $pf"; bad=1; }
 done
 # 4) exactly one live log file, its first entry dated
-# the file-name class includes letters/dots (2026-10-13--10-14-n1.1-mach-o.md —
-# the [0-9-]-only class silently missed the live marker once the live log's
-# name grew letters, found by session 53's structure-debt sweep)
+# (the filename class includes letters and dots — e.g.
+# 2026-10-13--10-14-n1.1-mach-o.md; a digits-dashes-only class
+# silently missed the live marker once the live-log name grew
+# letters — the session-53 structure-debt sweep found it.
+# NOTE: keep apostrophes OUT of comments inside this block —
+# the whole leg is one single-quoted sh -c script, and a
+# stray one splices it mid-comment, unmooring the checks
+# below from their cap and their fail tail; that defect sat
+# unseen from session 53 to session 58, found because sh -n
+# refused the file)
 live=$(grep -o "status-log/[0-9a-zA-Z.-]*\.md.*— \*\*live\*\*" docs/status-log.md | head -1 | grep -o "status-log/[0-9a-zA-Z.-]*\.md" | head -1)
 [ -n "$live" ] || { echo "NO LIVE LOG MARKED"; bad=1; }
 [ -f "docs/$live" ] || { echo "LIVE LOG MISSING: $live"; bad=1; }

@@ -12,6 +12,59 @@ use backends.wasm.kernel_install;
 use backends.wasm.WOp;
 use backends.wasm.write;
 use backends.wasm.load;
+use std.collections.Vec;
+// the state segment's u32 at a little-endian offset
+fn state_u32(state: Vec[u8], off: usize) -> u32 {
+  return state.get(off).get() as u32 | state.get(off + 1).get() as u32 << 8 | state.get(off + 2).get() as u32 << 16 | state.get(off + 3).get() as u32 << 24;
+}
+test "the class ladder sits in the state segment (the twin table law)" {
+  // boot kernel.h's K_CLASSES and this compiler's kernel_base
+  // ladder must agree byte-for-byte — the free lists only
+  // recycle if BOTH twins bin by the same sizes. The white-box
+  // read pins the emitted table itself: 35 classes climbing
+  // geometrically to 2 MiB, strictly ascending, the first entry
+  // the 16-byte minimum block, and the free-list heads region
+  // (K_OFF_HEADS .. 1024, before the panic buffer) born zeroed.
+  let want: []u64 = [16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152, 65536, 98304, 131072, 196608, 262144, 393216, 524288, 786432, 1048576, 1572864, 2097152];
+  let mut m = wmod_new();
+  kernel_install(mut m, 0);
+  // the kernel state rides the data segment pinned at offset 0
+  let mut state = Vec[u8] { buf: [], n: 0 };
+  let mut di: usize = 0;
+  while di < m.datas.len() {
+    let d = m.datas.get(di).get();
+    if d.offset == 0 {
+      let mut j: usize = 0;
+      while j < d.bytes.len() {
+        state.push(d.bytes.get(j).get());
+        j = j + 1;
+      }
+    }
+    di = di + 1;
+  }
+  assert(state.len() >= 1024);
+  let mut i: usize = 0;
+  while i < 35 {
+    let got = state_u32(state, 16 + i * 4);
+    if got as u64 != want[i] {
+      printf("class {} = {} want {}\n", i, got, want[i]);
+      assert(false);
+    }
+    if i > 0 && got <= state_u32(state, 16 + (i - 1) * 4) {
+      printf("class {} not ascending\n", i);
+      assert(false);
+    }
+    i = i + 1;
+  }
+  let mut h: usize = 156;
+  while h < 1024 {
+    if state.get(h).get() != 0 {
+      printf("heads byte {} not zero\n", h);
+      assert(false);
+    }
+    h = h + 1;
+  }
+}
 test "kernel bodies end cleanly and stay bisectable" {
   let mut m = wmod_new();
   kernel_install(mut m, 0);

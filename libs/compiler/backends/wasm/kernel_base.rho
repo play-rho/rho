@@ -23,8 +23,14 @@ pub const K_OFF_END = 4;
 // the retain/release guards load this word, never a baked constant
 pub const K_OFF_POOLTOP = 12;
 pub const K_OFF_SCRATCH = 8;
-pub const K_NCLASS = 15;
-pub const K_OFF_HEADS = 76;
+// THE CLASS LADDER (session 57): the geometric climb to 2 MiB —
+// the old table stopped at 2048 and every block past 2 KiB
+// bypassed the free lists (over-class frees leak, each realloc
+// bumps fresh); the self build's churn passed the 4 GiB wasm32
+// ceiling while its live set sat at ~0.6 GiB (boot kernel.h's
+// twin — the tables must agree byte-for-byte)
+pub const K_NCLASS = 35;
+pub const K_OFF_HEADS = 156;
 // 16 + K_NCLASS * 4
 pub const K_HDR_BYTES = 16;
 pub const K_HEAP_BASE = 65536;
@@ -54,6 +60,26 @@ pub const C11 = 768;
 pub const C12 = 1024;
 pub const C13 = 1536;
 pub const C14 = 2048;
+pub const C15 = 3072;
+pub const C16 = 4096;
+pub const C17 = 6144;
+pub const C18 = 8192;
+pub const C19 = 12288;
+pub const C20 = 16384;
+pub const C21 = 24576;
+pub const C22 = 32768;
+pub const C23 = 49152;
+pub const C24 = 65536;
+pub const C25 = 98304;
+pub const C26 = 131072;
+pub const C27 = 196608;
+pub const C28 = 262144;
+pub const C29 = 393216;
+pub const C30 = 524288;
+pub const C31 = 786432;
+pub const C32 = 1048576;
+pub const C33 = 1572864;
+pub const C34 = 2097152;
 // the filled kernel ids (grows with the slices)
 pub struct KIds {
   // W.R10: the live import indices (user host imports may precede)

@@ -61,6 +61,26 @@ use kernel_base.C11;
 use kernel_base.C12;
 use kernel_base.C13;
 use kernel_base.C14;
+use kernel_base.C15;
+use kernel_base.C16;
+use kernel_base.C17;
+use kernel_base.C18;
+use kernel_base.C19;
+use kernel_base.C20;
+use kernel_base.C21;
+use kernel_base.C22;
+use kernel_base.C23;
+use kernel_base.C24;
+use kernel_base.C25;
+use kernel_base.C26;
+use kernel_base.C27;
+use kernel_base.C28;
+use kernel_base.C29;
+use kernel_base.C30;
+use kernel_base.C31;
+use kernel_base.C32;
+use kernel_base.C33;
+use kernel_base.C34;
 use kernel_base.k_end;
 use kernel_base.K_OFF_BUMP;
 use kernel_base.K_OFF_END;
@@ -148,9 +168,7 @@ fn k_oom(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.Call, ctx.panic_fn as u64);
   k(mut f, WOp.Unreachable, 0);
 }
-
 // ---- class_of(size) -> first class >= size + header, else K_NCLASS -------------------
-
 fn build_class_of(mut f: KFn) {
   f.params.push(I32);
   f.results.push(I32);
@@ -1212,6 +1230,26 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool) -> KIds {
   put_u32(mut state, 16 + 12 * 4, C12 as u32);
   put_u32(mut state, 16 + 13 * 4, C13 as u32);
   put_u32(mut state, 16 + 14 * 4, C14 as u32);
+  put_u32(mut state, 16 + 15 * 4, C15 as u32);
+  put_u32(mut state, 16 + 16 * 4, C16 as u32);
+  put_u32(mut state, 16 + 17 * 4, C17 as u32);
+  put_u32(mut state, 16 + 18 * 4, C18 as u32);
+  put_u32(mut state, 16 + 19 * 4, C19 as u32);
+  put_u32(mut state, 16 + 20 * 4, C20 as u32);
+  put_u32(mut state, 16 + 21 * 4, C21 as u32);
+  put_u32(mut state, 16 + 22 * 4, C22 as u32);
+  put_u32(mut state, 16 + 23 * 4, C23 as u32);
+  put_u32(mut state, 16 + 24 * 4, C24 as u32);
+  put_u32(mut state, 16 + 25 * 4, C25 as u32);
+  put_u32(mut state, 16 + 26 * 4, C26 as u32);
+  put_u32(mut state, 16 + 27 * 4, C27 as u32);
+  put_u32(mut state, 16 + 28 * 4, C28 as u32);
+  put_u32(mut state, 16 + 29 * 4, C29 as u32);
+  put_u32(mut state, 16 + 30 * 4, C30 as u32);
+  put_u32(mut state, 16 + 31 * 4, C31 as u32);
+  put_u32(mut state, 16 + 32 * 4, C32 as u32);
+  put_u32(mut state, 16 + 33 * 4, C33 as u32);
+  put_u32(mut state, 16 + 34 * 4, C34 as u32);
   put_str(mut state, K_MSG_EQCYCLE, "eq cycle");
   put_str(mut state, K_MSG_HASHCYCLE, "hash cycle");
   let d = WData { offset: 0, bytes: state };

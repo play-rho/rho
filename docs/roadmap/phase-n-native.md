@@ -1251,4 +1251,10 @@ and `intrinsics.native` (D6).
       under-reports the span in RSS); the allocator cross-class
       reuse cut is REGISTERED as the mirror leg-2's unlock. The
       interpreted road (the C heap, no wasm32 max) carries the
-      ring.]
+      ring. [THE CUT LANDED 2026-10-17, session 58 — THE CLASS
+      LADDER: the free-list size classes climb to 2 MiB (35
+      classes, both kernel twins byte-law-identical; proofs
+      tools/class_ladder.sh — 4 GiB of one-class churn on a
+      flat heap, red on a scratch 15-class build — corpus 096,
+      and the kernel_battery state-table pin). The mirror leg-2
+      re-flight under --big is the row's next move.]

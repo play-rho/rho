@@ -232,8 +232,18 @@ all measured on the mac host under `wasmtime run`:
   child build passes 2 GiB of churn while its LIVE set (the
   interpreted road's RSS) sits at ~0.6 GiB peak and falls
   between phases. The unsigned law raises the ceiling to the
-  wasm32 max (4 GiB); if churn ever passes that, the registered
-  allocator cut (better cross-class reuse) is the next move.
+  wasm32 max (4 GiB); churn past that needed the registered
+  allocator cut — **LANDED (the class ladder, session 58)**: the
+  free-list size classes climb geometrically to 2 MiB (35
+  classes; the B6 table stopped at 2048, so every block past
+  2 KiB was over-class — its death leaked, every growth rung
+  bumped fresh). Same-class growth ladders (Vec doublings,
+  builder buffers) now recycle each other's deaths; blocks past
+  2 MiB stay over-class (few, huge, fine). Proof:
+  `tools/class_ladder.sh` — 4 GiB of one-class churn under
+  wasmtime on a flat heap (red on a scratch 15-class build: the
+  defined OOM refusal at the wasm32 ceiling); integrity rides
+  corpus 096 and the kernel_battery state-table pin.
 
 ## Testing law
 

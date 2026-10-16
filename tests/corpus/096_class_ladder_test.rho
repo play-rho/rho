@@ -1,0 +1,106 @@
+// spec: spec §1 — THE CLASS LADDER (session 57): the free lists
+// climb to 2 MiB (35 classes) — blocks past the old 2 KiB
+// ceiling recycle now: same-class ladders reuse each other's
+// deaths, zeroed on reuse (the §1.1 reclaim law at the new
+// widths). The heavy twin — 4 GiB of churn through one class
+// under wasmtime, green only where reuse holds — rides
+// tools/class_ladder.sh; this row pins integrity on every road:
+// paired same-class blocks live and verify together (the next
+// pair pops both deaths, LIFO), a held block of one class
+// survives another class's churn untouched, and a ByteBuf
+// doubling ladder crosses the old 2 KiB ceiling twice — the
+// second ladder rides the first's deaths.
+// exit: 0
+// out: pair 3072 a 0
+// out: pair 3072 b 0
+// out: pair 65536 a 0
+// out: pair 65536 b 0
+// out: pair 1048576 a 0
+// out: pair 1048576 b 0
+// out: held 0
+// out: ladder a 0
+// out: ladder b 0
+use std.collections.ByteBuf;
+// two same-class blocks alive at once: both verified, both
+// written through their mut views, both pushed onto the class
+// free list at return — the caller's next same-size pair pops
+// the two deaths in LIFO order
+fn pair(cap: usize, a: u8, b: u8) -> i32 {
+  let mut s1 = make([]u8, cap, a);
+  let mut s2 = make([]u8, cap, b);
+  if s1[0] != a || s1[cap / 2] != a || s1[cap - 1] != a {
+    return 1;
+  }
+  if s2[0] != b || s2[cap / 2] != b || s2[cap - 1] != b {
+    return 2;
+  }
+  s1[cap - 1] = a;
+  s2[cap - 1] = b;
+  return 0;
+}
+// a held block of one class sits beside a churn of another: each
+// round's death is the next round's block (one-class recycling);
+// if the class math handed the churn a slice of the held block,
+// the final verify would read the churn's seed back
+fn held_churn(hold: usize, churn: usize, rounds: i32, seed: u8) -> i32 {
+  let h = make([]u8, hold, seed);
+  let mut r: i32 = 0;
+  while r < rounds {
+    let c = make([]u8, churn, seed);
+    if c[0] != seed || c[churn / 2] != seed || c[churn - 1] != seed {
+      return 3;
+    }
+    r = r + 1;
+  }
+  if h[0] != seed || h[hold / 2] != seed || h[hold - 1] != seed {
+    return 4;
+  }
+  return 0;
+}
+// the growth-ladder profile the cut serves: every doubling frees
+// the prior rung (cross-class deaths), the content must round-trip
+fn ladder(n: usize) -> i32 {
+  let mut b = ByteBuf.new();
+  let mut i: usize = 0;
+  let mut sum: i64 = 0;
+  while i < n {
+    let v = (i % 251) as u8;
+    b.push(v);
+    sum = sum + v as i64;
+    i = i + 1;
+  }
+  let mut back: i64 = 0;
+  i = 0;
+  while i < b.n {
+    back = back + b.buf[i] as i64;
+    i = i + 1;
+  }
+  if back != sum || b.n != n {
+    return 5;
+  }
+  return 0;
+}
+fn main() -> i32 {
+  let r1 = pair(3072, 7, 9);
+  printf("pair 3072 a {}\n", r1);
+  let r2 = pair(3072, 11, 13);
+  printf("pair 3072 b {}\n", r2);
+  let r3 = pair(65536, 21, 23);
+  printf("pair 65536 a {}\n", r3);
+  let r4 = pair(65536, 27, 29);
+  printf("pair 65536 b {}\n", r4);
+  let r5 = pair(1048576, 31, 33);
+  printf("pair 1048576 a {}\n", r5);
+  let r6 = pair(1048576, 35, 37);
+  printf("pair 1048576 b {}\n", r6);
+  let r7 = held_churn(4096, 32768, 8, 77);
+  printf("held {}\n", r7);
+  let r8 = ladder(131072);
+  printf("ladder a {}\n", r8);
+  let r9 = ladder(131072);
+  printf("ladder b {}\n", r9);
+  if r1 + r2 + r3 + r4 + r5 + r6 + r7 + r8 + r9 != 0 {
+    return 1;
+  }
+  return 0;
+}

@@ -451,6 +451,68 @@ test "wasm depth cap: the trip is panic: stack overflow (exit 101)" {
     },
   }
 }
+test "wasm locals pool capacity: a 1600-deep dive with 600-local frames returns clean" {
+  // boot's locals_pool_capacity twin (interp.c's 1<<26 pool, the
+  // session-56 raise): a legal-depth recursion (1600 frames under
+  // the 2048 cap) with 600-local frames — ~7.7 MiB of frame
+  // locals — runs to completion. The self executor's frames ride
+  // a growing arena (no fixed pool), so this row pins the same
+  // SHAPE: deep many-local frames load, execute, and unwind
+  // clean through the self writer/loader/executor pair
+  let mut m = wmod_new();
+  let mut ps = Vec[ValT] { buf: [], n: 0 };
+  ps.push(ValT.I64);
+  let mut rs = Vec[ValT] { buf: [], n: 0 };
+  rs.push(ValT.I64);
+  let wt = WType { params: ps, results: rs };
+  m.types.push(wt);
+  let mut ls = Vec[ValT] { buf: [], n: 0 };
+  let mut li = 0;
+  while li < 600 {
+    ls.push(ValT.I64);
+    li = li + 1;
+  }
+  let mut f = WFunc { tyidx: 0, locals: ls, code: Vec[WInstr] { buf: [], n: 0 }, name: "dive" };
+  // (func $dive (param i64) (result i64)
+  //    local.get 0; i64.const 0; i64.le_s
+  //    if (result i64) i64.const 42
+  //    else local.get 0; i64.const 1; i64.sub; call 0
+  //    end end)
+  // a raw wasm call stacks a frame every time (rho-level tail
+  // calls never reach this shape — the emitter turns them into
+  // loops), so the depth is real
+  f.code.push(instr(WOp.LocalGet, 0));
+  f.code.push(instr(WOp.I64Const, 0));
+  f.code.push(instr(WOp.I64LeS, 0));
+  let mut ifr = instr(WOp.If, 0);
+  ifr.bt = ValT.I64;
+  f.code.push(ifr);
+  f.code.push(instr(WOp.I64Const, 42));
+  f.code.push(instr(WOp.Else, 0));
+  f.code.push(instr(WOp.LocalGet, 0));
+  f.code.push(instr(WOp.I64Const, 1));
+  f.code.push(instr(WOp.I64Sub, 0));
+  f.code.push(instr(WOp.Call, 0));
+  f.code.push(instr(WOp.End, 0));
+  f.code.push(instr(WOp.End, 0));
+  m.funcs.push(f);
+  let e = WExport { kind: ExpKind.Func, name: "dive", idx: 0 };
+  m.exports.push(e);
+  let bin = write(m);
+  match load(bin.items()) {
+    Result.Ok(lm) => {
+      let mut args = Vec[u64] { buf: [], n: 0 };
+      args.push(1600);
+      let r = wasm_run(lm, "dive", args, 1 << 24);
+      assert(r.ok);
+      assert(!r.overflow);
+      assert(r.results.get(0).get() == 42);
+    },
+    Result.Err(err) => {
+      assert(false);
+    },
+  }
+}
 test "wasm loader: bad magic, truncated section, empty module" {
   let mut notwasm = Vec[u8] { buf: [], n: 0 };
   notwasm.push(110);

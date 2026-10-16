@@ -21,7 +21,7 @@
 //    8      scratch: number-to-text buffer cursor
 //    12     scratch: panic line buffer cursor
 //    16..   size-class table: K_NCLASS × u32 (total block bytes)
-//    76..   free-list heads: K_NCLASS × u32
+//    156..  free-list heads: K_NCLASS × u32
 //    1024   panic message buffer (256 bytes)
 //    1280   number text buffer (512 bytes)
 //    1792   iovec/nwritten scratch (64 bytes)
@@ -36,8 +36,15 @@
  * the retain/release guards load this word, never a baked const */
 #define K_OFF_POOLTOP  12
 #define K_OFF_SCRATCH  8
-#define K_NCLASS       15
-#define K_OFF_HEADS     (16 + K_NCLASS * 4)   // 76
+// THE CLASS LADDER (session 57): the B6-era table stopped at
+// 2048 — every block past 2 KiB bypassed the free lists entirely
+// (over-class frees leak, each realloc bumps fresh), which is
+// the child-scale high-water law's teeth: the self build's churn
+// passed the 4 GiB wasm32 ceiling while its live set sat at
+// ~0.6 GiB. The ladder now climbs geometrically to 2 MiB (35
+// classes); blocks past 2 MiB stay over-class (few, huge, fine).
+#define K_NCLASS       35
+#define K_OFF_HEADS     (16 + K_NCLASS * 4)   // 156
 
 // Block header (words): rc, wrc, vt, size → data at +16.
 // §1.6 (W.0.2.3g): word 2 is the VTABLE POINTER — a data-section

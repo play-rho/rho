@@ -136,6 +136,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | wasm | loop_factorial | facade:"wasm roundtrip: an iterative factorial through a loop" |  |
 | wasm | wasi_hello | facade:"wasm wasi: fd_write captures, proc_exit stops" |  |
 | wasm | depth_cap | facade:"wasm depth cap: the trip is panic: stack overflow (exit 101)" |  |
+| wasm | locals_pool_capacity | facade:"wasm locals pool capacity: a 1600-deep dive with 600-local frames returns clean" | session 56 added the boot case without regenerating the map; the row landed with session 58's gate heal |
 | wasm | malformed_refused | facade:"wasm loader: bad magic, truncated section, empty module" |  |
 | wasm | indirect_call | facade:"wasm call_indirect dispatches through the table" |  |
 | wasm | opcode_pins | facade:"wasm opcode bytes pinned against the spec" |  |
