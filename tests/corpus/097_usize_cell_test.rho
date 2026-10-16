@@ -1,0 +1,71 @@
+// spec: spec §20 — THE USIZE CELL (session 58): a usize slice
+// element parks at EIGHT bytes in its cell (boot's elem_size
+// default law — usize rides the u32 lane only in registers; the
+// self compiler's elem_width_of missed the kind entirely and
+// refused any usize-cell indexing with "this element kind rides
+// a later wave" — the mirror leg-2's find once the class ladder
+// let the child build past the old memory wall). The row pins
+// the whole surface on both roads: make/fill, index reads and
+// writes through fn edges, and a Vec[usize] row over 2^16 cells
+// (the width math must address every cell — an off-by-width
+// corrupts the tail).
+// exit: 0
+// out: fill 65536 ok
+// out: sum ok
+// out: write-back ok
+// out: fn-edge ok
+use std.collections.Vec;
+fn fill_cells(n: usize) -> Vec[usize] {
+  let mut v = Vec[usize] { buf: make([]usize, n, 0), n: 0 };
+  let mut i: usize = 0;
+  while i < n {
+    v.push(i % 65536);
+    i = i + 1;
+  }
+  return v;
+}
+fn sum_cells(v: Vec[usize]) -> u64 {
+  let mut acc: u64 = 0;
+  let mut i: usize = 0;
+  while i < v.n {
+    acc = acc + v.buf[i] as u64;
+    i = i + 1;
+  }
+  return acc;
+}
+fn bump(mut cell: Vec[usize], i: usize, by: usize) -> usize {
+  cell.buf[i] = cell.buf[i] + by;
+  return cell.buf[i];
+}
+fn main() -> i32 {
+  let n: usize = 65536;
+  let mut v = fill_cells(n);
+  if v.n != n {
+    printf("fill {} bad\n", v.n);
+    return 1;
+  }
+  printf("fill {} ok\n", v.n);
+  // i walks 0..65535 (n cells): the ladder sums to 65535*65536/2
+  let want: u64 = 2147450880;
+  let got = sum_cells(v);
+  if got != want {
+    printf("sum {} want {}\n", got as i64, want as i64);
+    return 1;
+  }
+  printf("sum ok\n");
+  let first = bump(mut v, 0, 41);
+  let last = bump(mut v, v.n - 1, 1);
+  if first != 41 || last != 65536 || v.buf[32768] != 32768 {
+    printf("write-back {} {} {}\n", first as i64, last as i64, v.buf[32768] as i64);
+    return 1;
+  }
+  printf("write-back ok\n");
+  // a usize cell across a fn edge both ways (param + result)
+  let mid = bump(mut v, 1, 100);
+  if mid != 101 || sum_cells(v) != want + 142 {
+    printf("fn-edge {} {}\n", mid as i64, sum_cells(v) as i64);
+    return 1;
+  }
+  printf("fn-edge ok\n");
+  return 0;
+}

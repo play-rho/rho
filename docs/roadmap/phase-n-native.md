@@ -1256,5 +1256,16 @@ and `intrinsics.native` (D6).
       classes, both kernel twins byte-law-identical; proofs
       tools/class_ladder.sh — 4 GiB of one-class churn on a
       flat heap, red on a scratch 15-class build — corpus 096,
-      and the kernel_battery state-table pin). The mirror leg-2
-      re-flight under --big is the row's next move.]
+      and the kernel_battery state-table pin). THE RE-FLIGHT
+      THEN FLEW: the mirror child passed every old death point
+      (~5 min, flat ~1.5 GiB heap) and died on the NEXT blocker
+      instead — the self elem_width_of table missed Ty.Usize
+      (boot parks the cell at 8; corpus 097 + the one-arm fix,
+      same session's second slice) — and after the arm the
+      CHILD LANDED: libs/compiler/zz_selfcli.wasm (3.68 MB,
+      wasm-validate clean, ~5.5 min under --big), and
+      tools/ring.sh --skip-child ran GREEN end-to-end:
+      boot == mirror == child-as-grandchild on hello's bytes.
+      THE WASM RING IS CLOSED. The row's remaining native legs:
+      the interpreted native child (native_ring leg 2, cap 3h)
+      and legs 3-4 on its artifact.]

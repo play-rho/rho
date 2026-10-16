@@ -8059,6 +8059,20 @@ fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
     Ty.U64 => {
       return Result.Ok(8);
     },
+    // THE USIZE CELL (session 58, boot emit_str.c's elem_size
+    // twin): a usize slice element parks at EIGHT bytes — boot's
+    // default arm (the i64/u64/f64 family) froze the cell law,
+    // and usize rides the u32 lane only in REGISTERS. The self
+    // table missed the kind entirely and refused every usize-cell
+    // container with "this element kind rides a later wave" —
+    // invisible to the corpus until the class ladder let the
+    // mirror child past the old memory wall (the child died
+    // lowering backends/wasm/lib.rho.write's Vec[usize]); corpus
+    // 097 is the parity pin (boot and self must emit the same
+    // cell math)
+    Ty.Usize => {
+      return Result.Ok(8);
+    },
     Ty.F64 => {
       return Result.Ok(8);
     },
