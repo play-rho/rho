@@ -7113,3 +7113,51 @@ test "native seam N1.1g cut 2: THE EQ ENGINE'S ARM64 SEAT (the byte pins — the
     },
   }
 }
+test "native rt: THE WEAK FAMILY (wretain/weak_get/wrelease — the wasm kernel_core twin, both ISAs)" {
+  // the ledger's kernel-surface law closed its named gap: the
+  // weak views' own count bumps at [p+4] (p = the BLOCK base),
+  // weak_get's masked death rides the SIGNED 32-bit test (rc <= 0
+  // dead — the §24 sentinel included; the amd64 test/jle pair and
+  // the arm64 cmp w/subs-wzr form), and wrelease's both-zero tail
+  // no-ops (the bump never reuses — k.free's honest law)
+  let names = Vec[string] { buf: ["k.wretain", "k.weak_get", "k.wrelease", "k.retain"], n: 4 };
+  match rt_fns_bytes_amd64(names) {
+    Result.Err(e) => {
+      panic("weak-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // wretain: mov eax,[rdi+4]; add eax,1; mov [rdi+4],eax; mov
+      // rax,rdi; ret — the count lane's whole body
+      assert(has_bytes(b, kb(Vec[u8] { buf: [139, 71, 4, 131, 192, 1, 137, 71, 4, 72, 137, 248, 195], n: 13 })));
+      // weak_get's death test: test rax,rax; jle none (0F 8E —
+      // the signed lane)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 133, 192, 15, 142], n: 5 })));
+      // the Some arm parks p in RBX across fn_k.retain (k.release's
+      // own law), seats the pair (rax=tag, rdx=ref), tag 1
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 137, 251, 72, 131, 236, 8], n: 7 })));
+      assert(has_bytes(b, kb(Vec[u8] { buf: [72, 137, 218, 184, 1, 0, 0, 0, 195], n: 9 })));
+      // wrelease: the count drops, a positive count on either
+      // lane pins (jg 0F 8F — signed)
+      assert(has_bytes(b, kb(Vec[u8] { buf: [139, 71, 4, 131, 232, 1, 137, 71, 4, 72, 133, 192, 15, 143], n: 14 })));
+    },
+  }
+  match rt_fns_bytes_arm64(names) {
+    Result.Err(e) => {
+      panic("weak-arm64: " + e);
+    },
+    Result.Ok(w) => {
+      // wretain: ldr w9,[x0,#4]; add w9,w9,#1; str w9,[x0,#4]; ret
+      assert(has_words(w, Vec[u32] { buf: [3107980297, 285213993, 3103785993, 3596551104], n: 4 }));
+      // weak_get's death test: ldr w9,[x0]; cmp w9,#0 (SUBS WZR —
+      // 0x7100013F, the 32-bit signed form a zero-extended load
+      // needs); b.LE (cond 13)
+      assert(has_words(w, Vec[u32] { buf: [3107979273, 1895825727, 1409286445], n: 3 }));
+      // the Some arm: x19 parks p across fn_k.retain, the pair
+      // seats (x0=tag, x1=ref), movz x0,#1
+      assert(has_words(w, Vec[u32] { buf: [2852127731, 4162785278], n: 2 }));
+      assert(has_words(w, Vec[u32] { buf: [2853372896, 2853372897, 3531604000], n: 3 }));
+      // wrelease: ldr w9,[x0,#4]; sub w9,w9,#1; str; cbnz
+      assert(has_words(w, Vec[u32] { buf: [3107980297, 1358955817, 3103785993, 3036676201], n: 4 }));
+    },
+  }
+}

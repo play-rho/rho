@@ -410,7 +410,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -784,6 +784,9 @@ if [ -x ./build/rho-self ]; then
     elif [ "$probe" = native72 ]; then
       [ "$rc" = 42 ] || fail "cli72 $arch: expected rc=42, got '${rc:-none}' ($out)"
       say "leg 3 ok: native72 $arch runs the boundary pool law (the empty string of a zero-byte pool, exit 42)"
+    elif [ "$probe" = native73 ]; then
+      [ "$rc" = 42 ] || fail "cli73 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      say "leg 3 ok: native73 $arch runs the weak family (views, the weak param, the copy, the masked death, exit 42)"
     elif [ "$probe" = native71 ]; then
       [ "$rc" = 42 ] || fail "cli71 $arch: expected rc=42, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^shared-ZQ71$' \
@@ -1158,6 +1161,37 @@ if [ -x ./build/rho-self ]; then
     o68=$(cap 20 "$TMP/mac68.mac-arm64" >/dev/null 2>&1; echo $?)
     [ "$o68" = 42 ] || fail "mac68 exec: expected rc=42, got '$o68'"
     say "leg 4 ok: the static cells exec on the mac host (every lane, exit 42)"
+    # N1.1i cut 2: the string statics (the pair cell) + the boundary
+    # pool law on the mac host — the prints-first seat
+    cp tests/ir/native69.rho "$TMP/mac69.rho"
+    cap 120 ./build/rho-self build "$TMP/mac69.rho" --target=native-mac-arm64 \
+        >"$TMP/mac69.log" 2>&1 \
+        || fail "rho-self native-mac string-statics build: $(tail -1 "$TMP/mac69.log")"
+    chmod +x "$TMP/mac69.mac-arm64"
+    o69=$(cap 20 "$TMP/mac69.mac-arm64" 2>/dev/null)
+    o69rc=$(cap 20 "$TMP/mac69.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$o69rc" = 42 ] || fail "mac69 exec: expected rc=42, got '$o69rc'"
+    printf '%s\n' "$o69" | grep -q '^label=eightchr brand=eightchr-x$' \
+        || fail "mac69 row: ($o69)"
+    say "leg 4 ok: the string statics exec on the mac host (the pair cell's lanes, exit 42)"
+    cp tests/ir/native72.rho "$TMP/mac72.rho"
+    cap 120 ./build/rho-self build "$TMP/mac72.rho" --target=native-mac-arm64 \
+        >"$TMP/mac72.log" 2>&1 \
+        || fail "rho-self native-mac boundary build: $(tail -1 "$TMP/mac72.log")"
+    chmod +x "$TMP/mac72.mac-arm64"
+    o72=$(cap 20 "$TMP/mac72.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$o72" = 42 ] || fail "mac72 exec: expected rc=42, got '$o72'"
+    say "leg 4 ok: the boundary pool law execs on the mac host (the empty string of a zero-byte pool, exit 42)"
+    # the weak family on the mac host (the mac table rides the
+    # seat-free linux arms — this row is that law's exec pin)
+    cp tests/ir/native73.rho "$TMP/mac73.rho"
+    cap 120 ./build/rho-self build "$TMP/mac73.rho" --target=native-mac-arm64 \
+        >"$TMP/mac73.log" 2>&1 \
+        || fail "rho-self native-mac weak build: $(tail -1 "$TMP/mac73.log")"
+    chmod +x "$TMP/mac73.mac-arm64"
+    o73=$(cap 20 "$TMP/mac73.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$o73" = 42 ] || fail "mac73 exec: expected rc=42, got '$o73'"
+    say "leg 4 ok: the weak family execs on the mac host (views, the masked death, exit 42)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

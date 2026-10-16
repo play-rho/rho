@@ -1,0 +1,46 @@
+// native73.rho — THE WEAK FAMILY's native E2E (the ledger's
+// kernel-surface inventory named wretain/weak_get/wrelease the
+// uninspected rows): views, probes through a weak param, the
+// weak COPY's own count, and the masked death — the target dies
+// inside its producing fn's scope, the view survives it, and the
+// probe reads None (rc <= 0 is dead to weak views; the block
+// stays pinned while wrc > 0, the bump's no-reuse law keeping
+// the bytes intact).
+struct T {
+  v: i32,
+}
+fn probe(w: weak[T]) -> i32 {
+  match w.get() {
+    Option.Some(g) => {
+      return g.v;
+    },
+    Option.None => {
+      return -1;
+    },
+  }
+}
+fn make_weak() -> weak[T] {
+  let t = T { v: 9 };
+  return weak.from(t);
+}
+fn main() -> i32 {
+  let t = T { v: 7 };
+  let w = weak.from(t);
+  if probe(w) != 7 {
+    return 1;
+  }
+  let w2 = w;
+  if probe(w2) != 7 {
+    return 2;
+  }
+  // the masked death: the target died inside make_weak's scope,
+  // the view survived it, both probes read None
+  let dead = make_weak();
+  if probe(dead) != -1 {
+    return 3;
+  }
+  if probe(dead) != -1 {
+    return 4;
+  }
+  return 42;
+}

@@ -346,6 +346,13 @@ pub fn mn_rep_stosb(mut a: Asm) {
   a.emit8(170);
 }
 // CMP Xn, Xm (SUBS XZR — sets the flags the b.cond reads)
+// cmp w-reg, imm12 (SUBS WZR, W, #imm — the 32-bit signed
+// compare: the weak-death lane reads the rc word's §24 sentinel
+// as dead; a zero-extended w-load compared in the 64-bit file
+// would read the sentinel alive)
+pub fn mn_cmp_w_imm(mut a: Asm, rn: i32, imm: i32) {
+  a.emit32le((1895825439 as i64 | imm as i64 << 10 | rn as i64 << 5) as u32);
+}
 pub fn mn_cmp_reg(mut a: Asm, rn: i32, rm: i32) {
   let w = 3942645760 as i64 | rm as i64 << 16 | rn as i64 << 5 | 31;
   a.emit32le(w as u32);
@@ -499,6 +506,20 @@ pub fn mn_jbe(mut a: Asm, label: string) {
 pub fn mn_ja(mut a: Asm, label: string) {
   a.emit8(15);
   a.emit8(135);
+  a.rel32(label, 0);
+}
+// jle rel32 (0F 8E — the signed weak-death test: rc <= 0 is dead
+// to weak views, the §24 sentinel included)
+pub fn mn_jle(mut a: Asm, label: string) {
+  a.emit8(15);
+  a.emit8(142);
+  a.rel32(label, 0);
+}
+// jg rel32 (0F 8F — the signed alive test: a count > 0 pins the
+// block past its own wrelease)
+pub fn mn_jg(mut a: Asm, label: string) {
+  a.emit8(15);
+  a.emit8(143);
   a.rel32(label, 0);
 }
 // call r64 (FF /2 — H1b: the walker's indirect call, the first

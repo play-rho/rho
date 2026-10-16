@@ -101,6 +101,9 @@ use mn.mn_je;
 use mn.mn_jns;
 use mn.mn_jb;
 use mn.mn_jbe;
+use mn.mn_jle;
+use mn.mn_jg;
+use mn.mn_cmp_w_imm;
 use mn.mn_ja;
 use mn.mn_call_reg;
 use mn.mn_cmp_r64_r64;
@@ -292,6 +295,9 @@ pub use mn.mn_je;
 pub use mn.mn_jns;
 pub use mn.mn_jb;
 pub use mn.mn_jbe;
+pub use mn.mn_jle;
+pub use mn.mn_jg;
+pub use mn.mn_cmp_w_imm;
 pub use mn.mn_ja;
 pub use mn.mn_call_reg;
 pub use mn.mn_cmp_r64_r64;
@@ -7328,12 +7334,12 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
             // at ANY offset — the enum payload lane parks at
             // tag+4; the sub-wide widths keep the alignment
             // demand (their scaled forms stay the only path)
-            if off as i64 < 0 || off as i64 > 32760 || (mem_scale(lw9) != 8 && off as i64 % (mem_scale(lw9) as i64) != 0) {
+            if off as i64 < 0 || off as i64 > 32760 || mem_scale(lw9) != 8 && off as i64 % (mem_scale(lw9) as i64) != 0 {
               return Result.Err("isel_arm64: " + f.name + ": load " + ir_ty_name(lw9) + " at +" + format("{}", off as i64) + " is width-misaligned for the imm12 scaling");
             }
           },
           IrOp.Store(sw9, _, _, off) => {
-            if off as i64 < 0 || off as i64 > 32760 || (mem_scale(sw9) != 8 && off as i64 % (mem_scale(sw9) as i64) != 0) {
+            if off as i64 < 0 || off as i64 > 32760 || mem_scale(sw9) != 8 && off as i64 % (mem_scale(sw9) as i64) != 0 {
               return Result.Err("isel_arm64: " + f.name + ": store " + ir_ty_name(sw9) + " at +" + format("{}", off as i64) + " is width-misaligned for the imm12 scaling");
             }
           },
@@ -9297,40 +9303,40 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                               a.label(lp + "reflw" + format("{}", p0 as i64));
                             }
                           } else {
-                          if lty == IrTy.U8 {
-                            let wb = 960495616 as i64 | off as i64 << 10 | br as i64 << 5 | dr as i64;
-                            a.emit32le(wb as u32);
-                          } else {
-                            if lty == IrTy.I8 {
-                              let ws = 964689920 as i64 | off as i64 << 10 | br as i64 << 5 | dr as i64;
-                              a.emit32le(ws as u32);
+                            if lty == IrTy.U8 {
+                              let wb = 960495616 as i64 | off as i64 << 10 | br as i64 << 5 | dr as i64;
+                              a.emit32le(wb as u32);
                             } else {
-                              if lty == IrTy.U16 {
-                                let wh = 2034237440 as i64 | (off / 2) as i64 << 10 | br as i64 << 5 | dr as i64;
-                                a.emit32le(wh as u32);
+                              if lty == IrTy.I8 {
+                                let ws = 964689920 as i64 | off as i64 << 10 | br as i64 << 5 | dr as i64;
+                                a.emit32le(ws as u32);
                               } else {
-                                if lty == IrTy.I16 {
-                                  let wsh = 2038431744 as i64 | (off / 2) as i64 << 10 | br as i64 << 5 | dr as i64;
-                                  a.emit32le(wsh as u32);
+                                if lty == IrTy.U16 {
+                                  let wh = 2034237440 as i64 | (off / 2) as i64 << 10 | br as i64 << 5 | dr as i64;
+                                  a.emit32le(wh as u32);
                                 } else {
-                                  // THE UNALIGNED-WIDE LAW (session
-                                  // 52): the wide lane at a 4-mod-8
-                                  // offset rides the x10 LEA + the
-                                  // zero-offset form (the enum
-                                  // payload seat at tag+4 — off/8
-                                  // truncates toward the tag word)
-                                  if off % 8 != 0 {
-                                    arm64_unaligned_lea(mut a, br, off);
-                                    let wl = 4181721088 as i64 | 10 << 5 | dr as i64;
-                                    a.emit32le(wl as u32);
+                                  if lty == IrTy.I16 {
+                                    let wsh = 2038431744 as i64 | (off / 2) as i64 << 10 | br as i64 << 5 | dr as i64;
+                                    a.emit32le(wsh as u32);
                                   } else {
-                                    let w = 4181721088 as i64 | (off / 8) as i64 << 10 | br as i64 << 5 | dr as i64;
-                                    a.emit32le(w as u32);
+                                    // THE UNALIGNED-WIDE LAW (session
+                                    // 52): the wide lane at a 4-mod-8
+                                    // offset rides the x10 LEA + the
+                                    // zero-offset form (the enum
+                                    // payload seat at tag+4 — off/8
+                                    // truncates toward the tag word)
+                                    if off % 8 != 0 {
+                                      arm64_unaligned_lea(mut a, br, off);
+                                      let wl = 4181721088 as i64 | 10 << 5 | dr as i64;
+                                      a.emit32le(wl as u32);
+                                    } else {
+                                      let w = 4181721088 as i64 | (off / 8) as i64 << 10 | br as i64 << 5 | dr as i64;
+                                      a.emit32le(w as u32);
+                                    }
                                   }
                                 }
                               }
                             }
-                          }
                           }
                         }
                         if h.scratch {
@@ -13541,6 +13547,57 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     mn_ret(mut a);
     return Result.Ok(0);
   }
+  // THE WEAK FAMILY (the wasm kernel_core twin): p is the BLOCK
+  // base (the struct-ref law — the header's wrc word rides +4)
+  // ---- k.wretain(rdi = p) -> rax = p: the weak count bumps ----
+  if name == "k.wretain" {
+    mn_mov_r32_mr_disp8(mut a, 0, 7, 4);
+    mn_add_r32_imm8(mut a, 0, 1);
+    mn_mov_mr_r32_disp8(mut a, 7, 0, 4);
+    mn_mov_r64_r64(mut a, 0, 7);
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
+  // ---- k.weak_get(rdi = p) -> (rax = tag, rdx = ref) -----------
+  // masked death: rc <= 0 is dead to weak views for the duration
+  // of the object's own drop (the §24 sentinel reads dead); Some
+  // carries a retain the consumer's keep owns. p parks in RBX
+  // across fn_k.retain (k.release's own law)
+  if name == "k.weak_get" {
+    mn_mov_r32_mr_disp8(mut a, 0, 7, 0);
+    mn_test_rr(mut a, 0, 0);
+    mn_jle(mut a, "rt_wget_none");
+    mn_mov_r64_r64(mut a, 3, 7);
+    mn_sub_rsp_imm8(mut a, 8);
+    mn_call(mut a, "fn_k.retain");
+    mn_add_rsp_imm8(mut a, 8);
+    mn_mov_r64_r64(mut a, 0, 3);
+    mn_mov_r64_r64(mut a, 2, 3);
+    mn_mov_r32_imm(mut a, 0, 1);
+    mn_ret(mut a);
+    a.label("rt_wget_none");
+    mn_mov_r64_r64(mut a, 2, 7);
+    mn_mov_r32_imm(mut a, 0, 0);
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
+  // ---- k.wrelease(rdi = p) -------------------------------------
+  // wrc--; a positive count on either lane pins the block; both
+  // at zero the wasm kernel free-lists it — the native bump
+  // never reuses, the tail no-ops (k.free's honest law)
+  if name == "k.wrelease" {
+    mn_mov_r32_mr_disp8(mut a, 0, 7, 4);
+    mn_sub_r32_imm8(mut a, 0, 1);
+    mn_mov_mr_r32_disp8(mut a, 7, 0, 4);
+    mn_test_rr(mut a, 0, 0);
+    mn_jg(mut a, "rt_wrel_done");
+    mn_mov_r32_mr_disp8(mut a, 0, 7, 0);
+    mn_test_rr(mut a, 0, 0);
+    mn_jg(mut a, "rt_wrel_done");
+    a.label("rt_wrel_done");
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
   if name == "k.buf_alloc" {
     // rdi = len, rsi = cap -> rax = the data ptr (block + 24);
     // the wasm buffer law: [len@16][cap@20] ride the payload's
@@ -16289,6 +16346,54 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     mn_ret64(mut a);
     return Result.Ok(0);
   }
+  // THE WEAK FAMILY's arm64 seat (the wasm kernel_core twin; the
+  // bodies are seat-free — plain [x0+4]/[x0] words — so ONE form
+  // serves linux and mac through both dispatchers)
+  // ---- k.wretain(x0 = p) -> x0: the weak count bumps ----------
+  if name == "k.wretain" {
+    mn_ldr_w_imm(mut a, 9, 0, 4);
+    mn_add_w_imm(mut a, 9, 9, 1);
+    mn_str_w_imm(mut a, 9, 0, 4);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  // ---- k.weak_get(x0 = p) -> (x0 = tag, x1 = ref) --------------
+  // masked death (rc <= 0); Some carries a retain the consumer's
+  // keep owns — p parks in x19 across fn_k.retain (k.release's
+  // own law), the park restores x0 for the tag lane
+  if name == "k.weak_get" {
+    mn_ldr_w_imm(mut a, 9, 0, 0);
+    mn_cmp_w_imm(mut a, 9, 0);
+    mn_bcond(mut a, "rt_wget_none", 13);
+    mn_mov_x(mut a, 19, 0);
+    mn_str_x30_pre(mut a);
+    mn_bl(mut a, "fn_k.retain");
+    mn_ldr_x30_post(mut a);
+    mn_mov_x(mut a, 0, 19);
+    mn_mov_x(mut a, 1, 19);
+    mn_movz(mut a, 0, 1);
+    mn_ret64(mut a);
+    a.label("rt_wget_none");
+    mn_mov_x(mut a, 1, 0);
+    mn_movz(mut a, 0, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  // ---- k.wrelease(x0 = p) -------------------------------------
+  // wrc--; a positive count on either lane pins the block; both
+  // at zero the wasm kernel free-lists it — the native bump
+  // never reuses, the tail no-ops (k.free's honest law)
+  if name == "k.wrelease" {
+    mn_ldr_w_imm(mut a, 9, 0, 4);
+    mn_sub_w_imm(mut a, 9, 9, 1);
+    mn_str_w_imm(mut a, 9, 0, 4);
+    mn_cbnz(mut a, 9, "rt_wrel_ret");
+    mn_ldr_w_imm(mut a, 9, 0, 0);
+    mn_cbnz(mut a, 9, "rt_wrel_ret");
+    a.label("rt_wrel_ret");
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
   if name == "k.buf_alloc" {
     // x0 = len, x1 = cap -> x0 = the data ptr; [len@16][cap@20]
     // ride the payload head, rc re-stamped 1 (x19/x20
@@ -17228,6 +17333,18 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
   }
   if name == "k.gstore_f" {
     rt_gstore_f_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  // THE WEAK FAMILY: the bodies are seat-free (plain [x0+4]/[x0]
+  // words) — the linux arms serve the mac table directly
+  if name == "k.wretain" || name == "k.weak_get" || name == "k.wrelease" {
+    let we = rt_emit_pt_arm64(name, mut a, 0);
+    match we {
+      Result.Err(we2) => {
+        return Result.Err(we2);
+      },
+      Result.Ok(_) => {},
+    }
     return Result.Ok(0);
   }
   return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the directives + the format verb + floats + io + the fnv hash family; the named walls are all down — the nsprint_* render cores wait for a mac consumer (the linux demo lanes' own))");

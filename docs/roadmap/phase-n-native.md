@@ -1097,6 +1097,22 @@ and `intrinsics.native` (D6).
       leftover (a byte-identical copy of zz_selfcli.rho from
       session 54's ring experiment, referenced nowhere) is
       deleted.]
+      [THE WEAK FAMILY LANDED 2026-10-16 session 55 (third
+      slice): k.wretain/k.weak_get/k.wrelease on every native
+      seat — the ledger's named kernel-surface gap closed (the
+      wasm kernel_core twin: the weak count at [p+4] over the
+      BLOCK base; weak_get's masked death through the SIGNED
+      32-bit test — rc <= 0 dead, the §24 sentinel included; the
+      arm64 seat needed the SUBS WZR w-form mn_cmp_w_imm, a
+      zero-extended w-load compared in the 64-bit file reads the
+      sentinel ALIVE; wrelease's both-zero tail no-ops — the
+      bump never reuses). The RC rewrite routes Retain/Release
+      over Weak; the mac table rides the seat-free linux arms;
+      the driver allowlist + rt.push grow the trio. PROOFS:
+      native73 (views, a weak param, the copy, the masked death)
+      rc 42 on all four roads; battery_native 112/112 (the NEW
+      byte-pin row both ISAs); the smoke's shared loop grows the
+      native73 pair + the mac leg-4 rows grow native69/72/73.]
       [THE RING'S CHECK BLOCKERS CLOSED 2026-10-16 session 56:
       THE PATTERN-LITERAL WIDTH LAW at every width (a bare integer
       literal pattern takes the scrutinee's width when the value

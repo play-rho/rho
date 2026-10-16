@@ -1675,7 +1675,16 @@ fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
                   ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.retain", ca) });
                   kept = false;
                 } else {
-                  return "native: retain over '" + rc_ty_name(ty) + "' rides a later slice";
+                  if ty == IrTy.Weak {
+                    // THE WEAK FAMILY: the view's own count bumps
+                    // (wrc at block+4); the result flows on as p
+                    let mut ca = Vec[Val] { buf: [], n: 0 };
+                    ca.push(v);
+                    ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.wretain", ca) });
+                    kept = false;
+                  } else {
+                    return "native: retain over '" + rc_ty_name(ty) + "' rides a later slice";
+                  }
                 }
               }
             },
@@ -1702,7 +1711,17 @@ fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
                   ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.release", ca) });
                   kept = false;
                 } else {
-                  return "native: release over '" + rc_ty_name(ty) + "' rides a later slice";
+                  if ty == IrTy.Weak {
+                    // THE WEAK FAMILY: wrc--; a positive count on
+                    // either lane pins the block (the bump never
+                    // reuses, the both-zero tail no-ops)
+                    let mut ca = Vec[Val] { buf: [], n: 0 };
+                    ca.push(v);
+                    ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.wrelease", ca) });
+                    kept = false;
+                  } else {
+                    return "native: release over '" + rc_ty_name(ty) + "' rides a later slice";
+                  }
                 }
               }
             },
@@ -3747,6 +3766,12 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                 rt.push("k.buf_alloc");
                 rt.push("k.sretain");
                 rt.push("k.srelease");
+                // THE WEAK FAMILY (the wasm kernel_core twin — the
+                // ledger's kernel-surface law: every family the
+                // lower can emit needs its native seats)
+                rt.push("k.wretain");
+                rt.push("k.weak_get");
+                rt.push("k.wrelease");
                 // H3 cut 3 + N1.1e: the concat family (the N-piece
                 // walk's builder + the amortized append) + the memcpy
                 // it all rides on — BOTH lanes now (the mac twins
@@ -4242,7 +4267,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                         match b8.insts.get(ii8).get().op {
                           IrOp.Call(tn8, _) => {
                             if len(tn8) as i32 >= 2 && tn8[0] == 107 && tn8[1] == 46 {
-                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.slice_copy" && bad == "" {
+                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.wretain" && tn8 != "k.weak_get" && tn8 != "k.wrelease" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.slice_copy" && bad == "" {
                                 bad = tn8;
                               }
                             }
