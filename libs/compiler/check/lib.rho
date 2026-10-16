@@ -984,9 +984,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         match w {
           Ty.Tuple(els) => {
             if len(els) != e.pats.len() {
-              bail(mut ck, "tuple consumer '" + render(w) + "' has "
-                + format("{}", len(els)) + " element(s) but the literal has "
-                + format("{}", e.pats.len()));
+              bail(mut ck, "tuple consumer '" + render(w) + "' has " + format("{}", len(els)) + " element(s) but the literal has " + format("{}", e.pats.len()));
             } else {
               wt = Option.Some(w);
             }
@@ -1030,9 +1028,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     match rt {
       Ty.Tuple(els) => {
         if e.ival >= len(els) as u64 {
-          bail(mut ck, "tuple index " + format("{}", e.ival)
-            + " is out of range for '" + render(rt) + "' (arity "
-            + format("{}", len(els)) + ")");
+          bail(mut ck, "tuple index " + format("{}", e.ival) + " is out of range for '" + render(rt) + "' (arity " + format("{}", len(els)) + ")");
           return Ty.Err;
         }
         return els[e.ival as usize];
@@ -1041,8 +1037,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         return Ty.Err;
       },
       _ => {
-        bail(mut ck, "a positional projection '." + format("{}", e.ival)
-          + "' needs a tuple receiver, found '" + render(rt) + "'");
+        bail(mut ck, "a positional projection '." + format("{}", e.ival) + "' needs a tuple receiver, found '" + render(rt) + "'");
         return Ty.Err;
       },
     }
@@ -2175,7 +2170,8 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       // member-signature substitution rides boot's shape compare;
       // self's satisfaction is name-keyed)
       if ts.decl.gparams.len() > 0 && d.texprs.len() != ts.decl.gparams.len() {
-        bail(mut ck, "'" + tn + "' takes " + format("{}", ts.decl.gparams.len() as i64) + " trait argument(s), got " + format("{}", d.texprs.len() as i64));
+        // boot check2.c's exact wording (session 58)
+        bail(mut ck, "impl of '" + tn + "' wants " + format("{}", ts.decl.gparams.len() as i64) + " trait argument(s), got " + format("{}", d.texprs.len() as i64));
         return;
       }
       if ts.decl.gparams.len() == 0 && d.texprs.len() > 0 {
@@ -2971,7 +2967,6 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           bail(mut ck, "'drop' runs at the death check and cannot be called — write a second, ordinary method for explicit close and call it from 'drop'");
           return rets.get(0).get();
         }
-
         if pf.gparams.len() > 0 {
           let its = ptys.get(0).get();
           let mut bound = true;
@@ -3934,8 +3929,8 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
     match rt {
       Ty.App(name, args) => {
         if has_visible_impl_hand(ck, ck.cur_mod, "Hash", name) {
-          // fall through to the method path below
         } else {
+          // fall through to the method path below
           if has_visible_impl_hand(ck, ck.cur_mod, "Eq", name) {
             bail(mut ck, "the default hash is retired by impl Eq for '" + name + "' (impl Hash to restore it)");
             return Ty.Err;
@@ -4158,7 +4153,6 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
       bail(mut ck, "'drop' runs at the death check and cannot be called — write a second, ordinary method for explicit close and call it from 'drop'");
       return Ty.Err;
     }
-
     // a GENERIC OWNER or a method with OWN parameters instantiates
     // at this call (H1.20 + W.0.2.3a: first-use registry order is
     // the driver's lowering order, exactly the free-fn law)
@@ -4226,10 +4220,15 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
     return rets.get(0).get();
   }
   if picks.len() > 1 {
-    bail(mut ck, "ambiguous method '" + e.name + "' for '" + owner + "'");
+    // boot check_stmt.c's exact wording (session 58): the owner-
+    // qualified method name, the same form as the miss below
+    bail(mut ck, "ambiguous method call '" + owner + "." + e.name + "'");
     return Ty.Err;
   }
-  bail(mut ck, "no method '" + e.name + "' matches the argument types");
+  // boot's exact overload-miss wording (session 58): the owner-
+  // qualified name — corpus count_vec_i32's expect substring
+  // pins it; self's bare 'no method' form lost it
+  bail(mut ck, "no overload of '" + owner + "." + e.name + "' matches the arguments");
   return Ty.Err;
 }
 // ---- fields --------------------------------------------------------------------------------
@@ -6380,7 +6379,6 @@ fn wr5_snap_scan_stmts(mut b: Node, base: string, snap: string, mut bad: Vec[boo
 // binding at the default width); a negated literal demands no
 // unsigned width (11c law 3's text); the literal must FIT. No
 // probes, no re-check — the demand site has everything typed.
-
 fn oin_is_open_init(e: Node) -> bool {
   let mut x = e;
   if x.kind == NodeKind.Unary && x.op == "-" {
@@ -6388,46 +6386,90 @@ fn oin_is_open_init(e: Node) -> bool {
   }
   return x.kind == NodeKind.Int && x.name == "";
 }
-
 fn oin_is_int_ty(t: Ty) -> bool {
   match t {
-    Ty.I8 => { return true; },
-    Ty.I16 => { return true; },
-    Ty.I32 => { return true; },
-    Ty.I64 => { return true; },
-    Ty.U8 => { return true; },
-    Ty.U16 => { return true; },
-    Ty.U32 => { return true; },
-    Ty.U64 => { return true; },
-    Ty.Usize => { return true; },
-    _ => { return false; },
+    Ty.I8 => {
+      return true;
+    },
+    Ty.I16 => {
+      return true;
+    },
+    Ty.I32 => {
+      return true;
+    },
+    Ty.I64 => {
+      return true;
+    },
+    Ty.U8 => {
+      return true;
+    },
+    Ty.U16 => {
+      return true;
+    },
+    Ty.U32 => {
+      return true;
+    },
+    Ty.U64 => {
+      return true;
+    },
+    Ty.Usize => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
   }
 }
-
 fn oin_is_unsigned(t: Ty) -> bool {
   match t {
-    Ty.U8 => { return true; },
-    Ty.U16 => { return true; },
-    Ty.U32 => { return true; },
-    Ty.U64 => { return true; },
-    Ty.Usize => { return true; },
-    _ => { return false; },
+    Ty.U8 => {
+      return true;
+    },
+    Ty.U16 => {
+      return true;
+    },
+    Ty.U32 => {
+      return true;
+    },
+    Ty.U64 => {
+      return true;
+    },
+    Ty.Usize => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
   }
 }
-
 fn oin_fits(v: u64, t: Ty) -> bool {
   match t {
-    Ty.I8 => { return v <= 127; },
-    Ty.I16 => { return v <= 32767; },
-    Ty.I32 => { return v <= 2147483647; },
-    Ty.I64 => { return v <= 9223372036854775807; },
-    Ty.U8 => { return v <= 255; },
-    Ty.U16 => { return v <= 65535; },
-    Ty.U32 => { return v <= 4294967295; },
-    _ => { return true; },
+    Ty.I8 => {
+      return v <= 127;
+    },
+    Ty.I16 => {
+      return v <= 32767;
+    },
+    Ty.I32 => {
+      return v <= 2147483647;
+    },
+    Ty.I64 => {
+      return v <= 9223372036854775807;
+    },
+    Ty.U8 => {
+      return v <= 255;
+    },
+    Ty.U16 => {
+      return v <= 65535;
+    },
+    Ty.U32 => {
+      return v <= 4294967295;
+    },
+    _ => {
+      return true;
+    },
   }
 }
-
 fn oin_mentions(e: Node, name: string) -> bool {
   if e.kind == NodeKind.Path {
     return e.segs.len() == 1 && e.segs.get(0).get() == name;
@@ -6518,7 +6560,6 @@ fn oin_mentions(e: Node, name: string) -> bool {
   }
   return false;
 }
-
 fn oin_stmt_mentions(st: Node, name: string) -> bool {
   let k = st.kind;
   if k == NodeKind.Let {
@@ -6674,7 +6715,6 @@ fn oin_stmt_mentions(st: Node, name: string) -> bool {
   }
   return false;
 }
-
 // 0 = frozen, 1 = blocked, 2 = refused
 fn oin_try_freeze2(mut ck: Ck, e: Node, want: Ty) -> i32 {
   if ck.cur_blk.len() == 0 || !oin_is_int_ty(want) {
@@ -6766,7 +6806,6 @@ fn oin_try_freeze2(mut ck: Ck, e: Node, want: Ty) -> i32 {
   ck.cur_blk.set(let_idx, letst2);
   return 0;
 }
-
 fn oin_bin_freeze2(mut ck: Ck, l: Node, r: Node, lt: Ty, rt: Ty) -> i32 {
   let a = oin_try_freeze2(mut ck, l, rt);
   if a != 1 {
@@ -6774,7 +6813,6 @@ fn oin_bin_freeze2(mut ck: Ck, l: Node, r: Node, lt: Ty, rt: Ty) -> i32 {
   }
   return oin_try_freeze2(mut ck, r, lt);
 }
-
 pub fn stmt_check(mut ck: Ck, mut s: Node) {
   if ck.err != "" {
     return;
@@ -6824,8 +6862,7 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
               let mut mi = ni + 1;
               while mi < names.len() {
                 if names.get(ni).get() == names.get(mi).get() {
-                  bail(mut ck, "binder '" + names.get(ni).get()
-                    + "' appears twice in one pattern");
+                  bail(mut ck, "binder '" + names.get(ni).get() + "' appears twice in one pattern");
                 }
                 mi = mi + 1;
               }
@@ -8066,40 +8103,40 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
                     }
                     pi = pi + 1;
                   }
-              if len(rs) == 1 {
-                let rt = rs[0];
-                let bad2 = match rt {
-                  Ty.Tuple(_) => " (a tuple is rho's by-value aggregate — return a struct reference or take an out-pointer)",
-                  Ty.Fn(_, _) => " (rho-internal shape)",
-                  Ty.Weak(_) => " (rho-internal shape)",
-                  Ty.Shared(_) => " (rho-internal shape)",
-                  Ty.Atomic(_) => " (rho-internal shape)",
-                  Ty.V128 => " (rho-internal shape)",
-                  _ => "",
-                };
-                if bad2 != "" {
-                  bail(mut ck, "the FFI whitelist: '" + render(rt) + "' never crosses the boundary" + bad2);
-                }
-              }
-              // the lane backstop (the emitter-side walk in boot):
-              // one lane per boundary seat — a payload enum's
-              // tag+row must not silently drop its tail lanes
-              let mut pi2: usize = 0;
-              while pi2 < len(ps) {
-                let pt2 = ps[pi2];
-                let seats = ffi_seat(ck, pt2);
-                if seats != 1 {
-                  bail(mut ck, "the FFI whitelist: extern '" + d.name + "' argument " + format("{}", pi2 + 1) + " lowers to " + format("{}", seats) + " lanes — one lane per boundary seat (pass a pointer or split the scalars)");
-                }
-                pi2 = pi2 + 1;
-              }
-              if len(rs) == 1 {
-                let rt2 = rs[0];
-                let seats2 = ffi_seat(ck, rt2);
-                if seats2 != 1 {
-                  bail(mut ck, "the FFI whitelist: extern '" + d.name + "' result lowers to " + format("{}", seats2) + " lanes — no sret lowering exists; return one lane");
-                }
-              }
+                  if len(rs) == 1 {
+                    let rt = rs[0];
+                    let bad2 = match rt {
+                      Ty.Tuple(_) => " (a tuple is rho's by-value aggregate — return a struct reference or take an out-pointer)",
+                      Ty.Fn(_, _) => " (rho-internal shape)",
+                      Ty.Weak(_) => " (rho-internal shape)",
+                      Ty.Shared(_) => " (rho-internal shape)",
+                      Ty.Atomic(_) => " (rho-internal shape)",
+                      Ty.V128 => " (rho-internal shape)",
+                      _ => "",
+                    };
+                    if bad2 != "" {
+                      bail(mut ck, "the FFI whitelist: '" + render(rt) + "' never crosses the boundary" + bad2);
+                    }
+                  }
+                  // the lane backstop (the emitter-side walk in boot):
+                  // one lane per boundary seat — a payload enum's
+                  // tag+row must not silently drop its tail lanes
+                  let mut pi2: usize = 0;
+                  while pi2 < len(ps) {
+                    let pt2 = ps[pi2];
+                    let seats = ffi_seat(ck, pt2);
+                    if seats != 1 {
+                      bail(mut ck, "the FFI whitelist: extern '" + d.name + "' argument " + format("{}", pi2 + 1) + " lowers to " + format("{}", seats) + " lanes — one lane per boundary seat (pass a pointer or split the scalars)");
+                    }
+                    pi2 = pi2 + 1;
+                  }
+                  if len(rs) == 1 {
+                    let rt2 = rs[0];
+                    let seats2 = ffi_seat(ck, rt2);
+                    if seats2 != 1 {
+                      bail(mut ck, "the FFI whitelist: extern '" + d.name + "' result lowers to " + format("{}", seats2) + " lanes — no sret lowering exists; return one lane");
+                    }
+                  }
                 },
                 _ => {},
               }
@@ -8133,6 +8170,11 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
     mi = mi + 1;
   }
   if ck.err != "" {
+    // session 58: boot prints every refusal the walk met — the
+    // second rides err2 (the two-line trait_arg_arity shape)
+    if ck.err2 != "" {
+      return Result.Err(ck.err + "\n" + ck.err2);
+    }
     return Result.Err(ck.err);
   }
   return Result.Ok(ck);
@@ -8228,6 +8270,11 @@ pub fn check_src_set(src: string, names: Vec[string], vals: Vec[string]) -> Resu
     j = j + 1;
   }
   if ck.err != "" {
+    // session 58: boot prints every refusal the walk met — the
+    // second rides err2 (the two-line trait_arg_arity shape)
+    if ck.err2 != "" {
+      return Result.Err(ck.err + "\n" + ck.err2);
+    }
     return Result.Err(ck.err);
   }
   return Result.Ok(ck);
@@ -8282,6 +8329,11 @@ pub fn check_src(src: string) -> Result[Ck, string] {
     j = j + 1;
   }
   if ck.err != "" {
+    // session 58: boot prints every refusal the walk met — the
+    // second rides err2 (the two-line trait_arg_arity shape)
+    if ck.err2 != "" {
+      return Result.Err(ck.err + "\n" + ck.err2);
+    }
     return Result.Err(ck.err);
   }
   return Result.Ok(ck);

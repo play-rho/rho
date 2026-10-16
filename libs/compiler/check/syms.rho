@@ -123,6 +123,16 @@ pub struct Ck {
   // the innermost scope's floor on the locals stack
   scope_floor: usize,
   err: string,
+  // THE SECOND DIAGNOSTIC (session 58): boot's checker prints
+  // every refusal its walk meets (the trait_arg_arity shape —
+  // the decl's seal AND the impl's arity, two lines); self kept
+  // the first alone and the second refusal vanished. The walk
+  // already continues past a bail (the decl loop has no error
+  // guard) — this slot carries the SECOND refusal so the funnel
+  // can print both. A cap of two, not all: the inner walks'
+  // early-outs keep the count bounded and boot's own output is
+  // what the substring pins ride
+  err2: string,
   // the fn under check: its return type (the ? channel law), the
   // live loop labels, and its generic parameters (bounds dispatch)
   cur_ret: Ty,
@@ -400,7 +410,7 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
   return Result.Ok(m);
 }
 pub fn check_graph(g: Graph) -> Result[Ck, string] {
-  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map[ModSyms, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[ModSyms], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, cur_mod: g.root, tail_offs: Vec[u32] { buf: [], n: 0 }, locals: Vec[Local] { buf: [], n: 0 }, scope_floor: 0, err: "", cur_ret: Ty.Unit, labels: Vec[string] { buf: [], n: 0 }, cur_gps: Vec[GParam] { buf: [], n: 0 }, alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map[CVal, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[CVal], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, ginsts: Vec[GInst] { buf: [], n: 0 }, statics: Vec[StaticSym] { buf: [], n: 0 }, tests: Vec[TestSym] { buf: [], n: 0 }, warns: Vec[string] { buf: [], n: 0 }, warns_on: true, in_unsafe: false, let_pat: false, cur_blk: Vec[Node] { buf: [], n: 0 }, cur_blk_i: 0 };
+  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map[ModSyms, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[ModSyms], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, cur_mod: g.root, tail_offs: Vec[u32] { buf: [], n: 0 }, locals: Vec[Local] { buf: [], n: 0 }, scope_floor: 0, err: "", err2: "", cur_ret: Ty.Unit, labels: Vec[string] { buf: [], n: 0 }, cur_gps: Vec[GParam] { buf: [], n: 0 }, alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map[CVal, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[CVal], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, ginsts: Vec[GInst] { buf: [], n: 0 }, statics: Vec[StaticSym] { buf: [], n: 0 }, tests: Vec[TestSym] { buf: [], n: 0 }, warns: Vec[string] { buf: [], n: 0 }, warns_on: true, in_unsafe: false, let_pat: false, cur_blk: Vec[Node] { buf: [], n: 0 }, cur_blk_i: 0 };
   match install_prelude(mut ck) {
     Result.Ok(p) => {
       ck.prelude = p;
@@ -770,11 +780,18 @@ pub fn method_candidates(ck: Ck, from: Module, owner: string, name: string) -> V
   }
   return out;
 }
-// the checker's error channel: the FIRST diagnostic wins (later
-// ones from the same walk stay silent — boot's diag law)
+// the checker's error channel: the FIRST diagnostic wins, the
+// SECOND rides err2 (session 58: boot prints every refusal the
+// walk meets — the two-line trait_arg_arity shape proved self
+// dropped the impl-side refusal; the walk continues past a bail,
+// so the second slot just records what the walk already found)
 pub fn bail(mut ck: Ck, msg: string) {
   if ck.err == "" {
     ck.err = msg;
+  } else {
+    if ck.err2 == "" {
+      ck.err2 = msg;
+    }
   }
 }
 // W.D7a: the advisory channel — recorded like a diagnostic, held

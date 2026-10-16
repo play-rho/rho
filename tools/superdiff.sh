@@ -54,10 +54,19 @@ for f in $(find tests -name '*_test.rho' | sort); do
     if [ "$s_rc" = 0 ]; then
         echo "FAIL self accepted a must-fail: $f"; failn=$((failn+1)); continue
     fi
+    # one FULL substring per expect line (session 58's harness
+    # fix: the old $(...) word-split loop fed each WORD to grep
+    # as its own pattern, and a leading-dash word — the arrow in
+    # iterator_seal's text, the -3000000000 literal — parsed as
+    # a grep OPTION and failed the row without ever comparing)
     ok=1
-    for sub in $(grep '^// expect:' "$f" | sed 's|^// expect: ||'); do
-        echo "$s_out" | grep -qF "$sub" || {
+    nexp=$(grep -c '^// expect:' "$f")
+    ei=1
+    while [ "$ei" -le "$nexp" ]; do
+        sub=$(grep '^// expect:' "$f" | sed -n "${ei}p" | sed 's|^// expect: ||')
+        printf '%s\n' "$s_out" | grep -qF -- "$sub" || {
             echo "FAIL expect-missing-self: $f [$sub]"; ok=0; break; }
+        ei=$((ei + 1))
     done
     [ $ok = 1 ] && pass=$((pass+1)) || failn=$((failn+1))
     continue
