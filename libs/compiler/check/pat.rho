@@ -17,6 +17,8 @@ use ty.render;
 use tyutil;
 use tyutil.is_handle;
 use tyutil.ty_is_err;
+use tyutil.int_fits;
+use tyutil.ty_is_int;
 use impls;
 use impls.has_visible_impl;
 use syms.declare;
@@ -72,9 +74,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
     match t {
       Ty.Tuple(els) => {
         if pat.pats.len() as i32 != len(els) as i32 {
-          bail(mut ck, "tuple pattern has " + format("{}", pat.pats.len())
-            + " element(s) but '" + render(t) + "' has "
-            + format("{}", len(els)));
+          bail(mut ck, "tuple pattern has " + format("{}", pat.pats.len()) + " element(s) but '" + render(t) + "' has " + format("{}", len(els)));
           return;
         }
         let mut i: usize = 0;
@@ -89,8 +89,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
         return;
       },
       _ => {
-        bail(mut ck, "a tuple pattern needs a tuple scrutinee, found '"
-          + render(t) + "'");
+        bail(mut ck, "a tuple pattern needs a tuple scrutinee, found '" + render(t) + "'");
         return;
       },
     }
@@ -131,6 +130,20 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
           lt = Ty.Bool;
         } else if l.kind == NodeKind.Float {
           lt = Ty.F64;
+        } else if ty_is_int(t) {
+          // THE PATTERN-LITERAL WIDTH LAW: a bare integer literal
+          // pattern takes the scrutinee's own width when its value
+          // fits — boot's expression law (an `x: u32 = 0` and an
+          // `x: i64 = 0` both need no cast) extended to patterns,
+          // at EVERY integer width, riding the SAME int_fits +
+          // range-bail law as expressions (boot's pattern site
+          // refuses an out-of-range literal with the identical
+          // wording); the enum-field patterns ride it (IrOp's u32
+          // slots, Val's i64 slots, matched with bare literals)
+          if !int_fits(t, l.ival, false) {
+            bail(mut ck, "integer literal " + format("{}", l.ival) + " does not fit '" + render(t) + "'");
+          }
+          lt = t;
         }
       },
       Option.None => {},
@@ -581,3 +594,4 @@ pub fn collect_variant_names(pat: Node, mut seen: Vec[string]) {
     }
   }
 }
+

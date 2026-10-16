@@ -1097,6 +1097,23 @@ and `intrinsics.native` (D6).
       leftover (a byte-identical copy of zz_selfcli.rho from
       session 54's ring experiment, referenced nowhere) is
       deleted.]
+      [THE RING'S CHECK BLOCKERS CLOSED 2026-10-16 session 56:
+      THE PATTERN-LITERAL WIDTH LAW at every width (a bare integer
+      literal pattern takes the scrutinee's width when the value
+      fits — boot's expression law extended to patterns; the u32
+      site was session 55's find, the i64 site the mirror's next
+      bail; out-of-range literals refuse through the width-aware
+      range pre-check) + THE INTERPRETER'S LOCALS POOL RAISED
+      (1 MiB → 64 MiB: the full-graph check walk stacks ~100-local
+      frames ~1600 deep under the interpreter and trapped the 1
+      MiB birth constant; the wasm-mirror road proved the
+      recursion finite first; the RHO_FUEL accommodation family).
+      PROOFS: corpus 094 + the three diag refusal edges (the
+      pattern u8/i64 rows + the expression i64 ceiling), both
+      roads; the wasm-mirror full-graph check green under wasmtime;
+      the interpreted full-graph check green under the raised pool;
+      the wasm/locals_pool_capacity selftest red-under-old/green-
+      under-new; selftest 2154/2154; rho test tests 336/336.]
       NEXT (the live view): the self → native ring as a
       time-capped CI step, then the N1.x close-out review (the
       mac image's __LINKEDIT signature thread, the arm64 eq

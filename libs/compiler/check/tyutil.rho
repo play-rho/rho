@@ -95,7 +95,12 @@ pub fn int_fits(t: Ty, v: u64, negated: bool) -> bool {
     return v <= 2147483647;
   }
   if same(t, Ty.I64) {
-    return true;
+    // the positive ceiling is 2^63-1 (boot's law — the wrapped
+    // MIN arrives only through the NEGATED arm below; `true`
+    // here let `let x: i64 = 2^63` wrap on self while boot
+    // refused it — an expression-path parity break found by the
+    // pattern-width hunt's mirror probe)
+    return v <= 9223372036854775807;
   }
   if same(t, Ty.U8) {
     return v <= 255;

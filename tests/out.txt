@@ -35,6 +35,8 @@ ok   file:tests/corpus/085_hash_cycle_test.rho
 ok   file:tests/corpus/090_modules_test.rho
 ok   file:tests/corpus/091_compose_test.rho
 ok   file:tests/corpus/092_multiline_test.rho
+ok   file:tests/corpus/093_string_statics_test.rho
+ok   file:tests/corpus/094_pattern_width_test.rho
 ok   file:tests/diag/arity_test.rho
 ok   file:tests/diag/array_cap_test.rho
 ok   file:tests/diag/array_comptime_test.rho
@@ -113,6 +115,7 @@ ok   file:tests/diag/index_bool_test.rho
 ok   file:tests/diag/index_float_string_test.rho
 ok   file:tests/diag/index_neg_unsigned_test.rho
 ok   file:tests/diag/index_width_tighten_test.rho
+ok   file:tests/diag/int_lit_i64_ceiling_test.rho
 ok   file:tests/diag/int_suffix_fit_test.rho
 ok   file:tests/diag/int_suffix_malformed_test.rho
 ok   file:tests/diag/int_suffix_neg_unsigned_test.rho
@@ -130,6 +133,8 @@ ok   file:tests/diag/method_gparam_unbound_test.rho
 ok   file:tests/diag/module_call_arg_type_test.rho
 ok   file:tests/diag/mut_receiver_test.rho
 ok   file:tests/diag/null_keyword_test.rho
+ok   file:tests/diag/pat_lit_width_signed_test.rho
+ok   file:tests/diag/pat_lit_width_test.rho
 ok   file:tests/diag/pattern_form_test.rho
 ok   file:tests/diag/ptr_eq_test.rho
 ok   file:tests/diag/qmark_channel_test.rho
@@ -329,4 +334,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-331/331 passed
+336/336 passed

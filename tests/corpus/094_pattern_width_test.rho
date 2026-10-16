@@ -1,0 +1,100 @@
+// spec: type-system §8 — THE PATTERN-LITERAL WIDTH LAW: a bare
+// integer literal pattern takes the scrutinee's own width when
+// its value fits (boot's expression law — an `x: u32 = 0` and an
+// `x: i64 = 0` both need no cast — extended to patterns, at
+// EVERY integer width); enum payloads with unsigned AND signed
+// slots matched with bare literals, the value-fit check at every
+// width
+// exit: 0
+// out: 7
+// out: 255
+// out: 7
+// out: 4
+enum Op {
+  Slot(u32, i32, u32),
+}
+enum Byte {
+  B(u8),
+}
+enum Wide {
+  Big(u64),
+}
+enum Signed {
+  S(i8, i16, i32, i64),
+}
+fn val(o: Op) -> i64 {
+  match o {
+    Op.Slot(0, n, 1) => {
+      return n as i64;
+    },
+    Op.Slot(_, n, _) => {
+      return 0 - n as i64;
+    },
+  }
+}
+fn bval(b: Byte) -> i64 {
+  match b {
+    Byte.B(255) => {
+      return 255;
+    },
+    Byte.B(n) => {
+      return n as i64;
+    },
+  }
+}
+// the u64 width's extreme: MAX64 itself is a bare literal pattern
+// (the always-true fit arm at the top of the domain)
+fn wval(w: Wide) -> i64 {
+  match w {
+    Wide.Big(18446744073709551615) => {
+      return -1;
+    },
+    Wide.Big(n) => {
+      return n as i64;
+    },
+  }
+}
+// the signed widths ride the same law (the ring's own site: Val's
+// i64 slots matched with bare literals); each width's literal arm
+// and the fall-through binder
+fn sval(s: Signed) -> i64 {
+  match s {
+    Signed.S(7, 7, 7, 7) => {
+      return 4;
+    },
+    Signed.S(a, b, c, d) => {
+      return a as i64 + b as i64 + c as i64 + d as i64;
+    },
+  }
+}
+fn main() -> i32 {
+  if val(Op.Slot(0, 7, 1)) != 7 {
+    return 1;
+  }
+  if val(Op.Slot(5, 3, 9)) != -3 {
+    return 2;
+  }
+  printf("{}\n", val(Op.Slot(0, 7, 1)));
+  if bval(Byte.B(255)) != 255 {
+    return 3;
+  }
+  if bval(Byte.B(9)) != 9 {
+    return 4;
+  }
+  printf("{}\n", bval(Byte.B(255)));
+  if wval(Wide.Big(7)) != 7 {
+    return 5;
+  }
+  if wval(Wide.Big(18446744073709551615)) != -1 {
+    return 6;
+  }
+  printf("{}\n", wval(Wide.Big(7)));
+  if sval(Signed.S(7, 7, 7, 7)) != 4 {
+    return 7;
+  }
+  if sval(Signed.S(1, 2, 3, 4)) != 10 {
+    return 8;
+  }
+  printf("{}\n", sval(Signed.S(7, 7, 7, 7)));
+  return 0;
+}

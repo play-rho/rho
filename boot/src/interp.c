@@ -2284,7 +2284,15 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
         memcpy(x.mem + m->data[i].offset, m->data[i].bytes, m->data[i].len);
     }
     x.fuel = fuel ? fuel : UINT64_MAX;
-    x.lcap = 1 << 20;   // 1 MiB of locals pool
+    // 64 MiB of locals pool: the frame depth is hard-capped at
+    // MAX_DEPTH (2048), so the pool only ever needs MAX_DEPTH
+    // frames' worth of (nlocals + 1) * 8 bytes. The 1 MiB birth
+    // constant sized B6-era frames; the self compiler's grown
+    // check walk (the N1.x ring's full-graph probe) stacks
+    // ~100-local frames ~1600 deep and trapped here — an
+    // accommodation in the RHO_FUEL family (capacity follows
+    // the tree, the trap contract stays for true runaways).
+    x.lcap = 1 << 26;
     x.lpool = malloc(x.lcap);
     x.ltop = 0;
 

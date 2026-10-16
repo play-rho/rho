@@ -1,0 +1,14 @@
+// spec: type-system §8 — THE PATTERN-LITERAL WIDTH LAW's signed
+// refusal edge: the width-aware range pre-check refuses an
+// out-of-range bare literal ahead of the retype (2^63 against
+// the i64 slot — the positive domain's ceiling)
+// expect: integer literal 9223372036854775808 does not fit 'i64'
+enum W {
+  Big(i64),
+}
+fn main() -> i32 {
+  match W.Big(9223372036854775807) {
+    W.Big(9223372036854775808) => { return 1; },
+    W.Big(_) => { return 0; },
+  }
+}

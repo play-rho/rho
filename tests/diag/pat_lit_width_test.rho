@@ -1,0 +1,14 @@
+// spec: type-system §8 — THE PATTERN-LITERAL WIDTH LAW's refusal
+// edge: a bare integer literal that does NOT fit the scrutinee's
+// width still refuses (256 against a u8 slot — boot's literal
+// range check fires ahead of the unify)
+// expect: integer literal 256 does not fit 'u8'
+enum Byte {
+  B(u8),
+}
+fn main() -> i32 {
+  match Byte.B(9) {
+    Byte.B(256) => { return 1; },
+    Byte.B(_) => { return 0; },
+  }
+}

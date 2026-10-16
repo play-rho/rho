@@ -222,6 +222,71 @@ static void depth_cap(void) {
     t_eq_i64((i64)run.exit_code, 101);
 }
 
+// the locals pool must cover MAX_DEPTH frames' worth of live
+// locals: a legal-depth recursion (1600 frames under the 2048
+// cap) with 600-local frames — 1600 x 601 x 8 B, ~7.7 MiB —
+// runs to completion. The 1 MiB birth constant sized B6-era
+// frames; the self compiler's grown check walk (the N1.x ring's
+// full-graph probe) stacks ~100-local frames ~1600 deep and
+// trapped "locals pool exhausted" mid-check — an accommodation
+// in the RHO_FUEL family (capacity follows the tree, the trap
+// contract stays for true runaways).
+static void locals_pool_capacity(void) {
+    diag_reset();
+    WModule *m = wmod_new();
+    WType t;
+    memset(&t, 0, sizeof t);
+    vpush(&t.params, VT_I64);
+    vpush(&t.results, VT_I64);
+    APUSH(m->types, t);
+    WFunc f;
+    memset(&f, 0, sizeof f);
+    f.typeidx = 0;
+    f.name = "dive";
+    f.idx = 0;
+    for (int i = 0; i < 600; i++) vpush(&f.locals, VT_I64);
+    // (func $dive (param i64) (result i64)
+    //    local.get 0; i64.const 0; i64.le_s
+    //    if (result i64) i64.const 42
+    //    else local.get 0; i64.const 1; i64.sub; call 0
+    //    end)
+    // a raw wasm call stacks a frame every time (rho-level tail
+    // calls never reach this shape — the emitter turns them into
+    // loops), so the depth is real
+    WInstr seq[] = {
+        instr(OP_LOCAL_GET, 0),
+        instr(OP_I64_CONST, 0),
+        instr(OP_I64_LE_S, 0),
+        instr(OP_IF, VT_I64),
+        instr(OP_I64_CONST, 42),
+        instr(OP_ELSE, 0),
+        instr(OP_LOCAL_GET, 0),
+        instr(OP_I64_CONST, 1),
+        instr(OP_I64_SUB, 0),
+        instr(OP_CALL, 0),
+        instr(OP_END, 0),
+        instr(OP_END, 0),
+    };
+    for (usize i = 0; i < sizeof seq / sizeof seq[0]; i++) {
+        WInstr w = seq[i];
+        APUSH(f.code, w);
+    }
+    APUSH(m->funcs, f);
+    WExport e = { .kind = EXP_FUNC, .name = "dive", .idx = 0 };
+    APUSH(m->exports, e);
+    WBuf *bin = wasm_write(m);
+    WModule *loaded = wasm_load(bin->buf, bin->len);
+    T_CHECK(loaded != NULL);
+    if (!loaded) return;
+    WRun run;
+    u64 args1[1] = { 1600 };
+    T_CHECK(wasm_run(loaded, "dive", args1, 1, 1 << 24, &run));
+    if (run.nresults >= 1)
+        t_eq_i64((i64)run.results[0], 42);
+    else
+        t_eq_i64((i64)run.nresults, 1);
+}
+
 static void malformed_refused(void) {
     diag_reset();
     static char cap[512];
@@ -459,6 +524,7 @@ static Test tests[] = {
     { "loop_factorial", loop_factorial },
     { "wasi_hello", wasi_hello },
     { "depth_cap", depth_cap },
+    { "locals_pool_capacity", locals_pool_capacity },
     { "malformed_refused", malformed_refused },
     { "indirect_call", indirect_call },
     { "opcode_pins", opcode_pins },
