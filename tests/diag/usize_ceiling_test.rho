@@ -1,0 +1,13 @@
+// spec: type-system §20 — THE USIZE CEILING: the wasm road's
+// size_t is 32-bit, so a positive usize literal caps at 2^32-1
+// (spec §20's lane law; the negated arm -4294967295 wraps the
+// u32 lane the same way on both compilers). The self compiler's
+// int_fits kept `true` here — `let n: usize = 4294967296` BUILT
+// on self while boot refused it (session 58's coverage-sweep
+// find, closed with the ceiling probe's exact wording).
+// expect: integer literal 4294967296 does not fit 'usize'
+fn main() -> i32 {
+  let n: usize = 4294967296;
+  printf("unreachable\n");
+  return 0;
+}

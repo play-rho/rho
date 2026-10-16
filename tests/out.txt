@@ -175,6 +175,7 @@ ok   file:tests/diag/unknown_name_test.rho
 ok   file:tests/diag/unsafe_arity_test.rho
 ok   file:tests/diag/unsafe_table_test.rho
 ok   file:tests/diag/unsafe_window_test.rho
+ok   file:tests/diag/usize_ceiling_test.rho
 ok   file:tests/diag/v128_arr_test.rho
 ok   file:tests/diag/v128_ffi_test.rho
 ok   file:tests/diag/v128_gated_test.rho
@@ -338,4 +339,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-340/340 passed
+341/341 passed

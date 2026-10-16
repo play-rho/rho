@@ -115,7 +115,12 @@ pub fn int_fits(t: Ty, v: u64, negated: bool) -> bool {
     return true;
   }
   if same(t, Ty.Usize) {
-    return true;
+    // THE USIZE CEILING (session 58): the wasm road's size_t is
+    // 32-bit — boot's ck_int_fits caps the positive literal at
+    // 2^32-1 (the negated arm below always did); `true` here let
+    // `let n: usize = 4294967296` build on self while boot
+    // refused it (found by the coverage sweep's ceiling probe)
+    return v <= 4294967295;
   }
   return false;
 }
