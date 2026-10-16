@@ -131,8 +131,11 @@ does not re-derive them:
   native rt seats on all lanes it may reach, (b) a battery row
   pinning the bytes, and (c) at least one E2E source test per
   lane that can exec. The wasm KIds list vs the native rt table
-  is the checklist (weak refs wretain/weak_get/wrelease and the
-  eq/hash walker fns are the known uninspected rows).
+  is the checklist (audited clean at session 56: the weak family
+  — wretain/weak_get/wrelease, native73 + the battery byte row —
+  and the eq/hash engines close the last named rows; the fnv_i32/
+  i64/f32/f64 arms fold inline, only fnv_bool/fnv_str ride rt
+  calls; the law stands guard for every future family).
 - **The smoke's leg 3 wall time** (~20-30 min): every native test
   × 2 arches through the interpreted self compiler (~8-10s per
   build). Inherent to the pre-native self-hosted lane; the
@@ -175,7 +178,13 @@ does not re-derive them:
 Every leg is time-capped; no unbounded waits. **Not gate legs, but
 run as release verification**: `tools/superdiff.sh` (the cross-
 compiler corpus column), `tools/ring.sh` (the self-host ring) and
-`tools/native_smoke.sh`.
+`tools/native_smoke.sh`. **The fast self road**:
+`tools/self_mirror.sh <file.rho> [--run]` builds one source
+through the SELF compiler without the selfcli channel — boot
+compiles a one-off driver, wasmtime runs it (seconds, no lock, no
+interpreter fuel/pool budgets), and the strict engine checks the
+compiler's own emitted bytes along the way (the frozen-literal
+width defect was visible ONLY on this road).
 
 ## Testing law
 
