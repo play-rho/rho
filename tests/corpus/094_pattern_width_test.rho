@@ -10,6 +10,7 @@
 // out: 255
 // out: 7
 // out: 4
+// out: 3
 enum Op {
   Slot(u32, i32, u32),
 }
@@ -18,6 +19,9 @@ enum Byte {
 }
 enum Wide {
   Big(u64),
+}
+enum Half {
+  H(u16, usize),
 }
 enum Signed {
   S(i8, i16, i32, i64),
@@ -67,6 +71,18 @@ fn sval(s: Signed) -> i64 {
     },
   }
 }
+// the u16/usize pair: the mid width and the index width (the
+// size_t seat on the wasm road is 32-bit — 2^32-1 fits)
+fn hval(h: Half) -> i64 {
+  match h {
+    Half.H(65535, 4294967295) => {
+      return 1;
+    },
+    Half.H(a, b) => {
+      return a as i64 + b as i64;
+    },
+  }
+}
 fn main() -> i32 {
   if val(Op.Slot(0, 7, 1)) != 7 {
     return 1;
@@ -96,5 +112,12 @@ fn main() -> i32 {
     return 8;
   }
   printf("{}\n", sval(Signed.S(7, 7, 7, 7)));
+  if hval(Half.H(65535, 4294967295)) != 1 {
+    return 9;
+  }
+  if hval(Half.H(1, 2)) != 3 {
+    return 10;
+  }
+  printf("{}\n", hval(Half.H(1, 2)));
   return 0;
 }

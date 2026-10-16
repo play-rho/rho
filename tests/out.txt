@@ -235,6 +235,7 @@ ok   file:tests/lang/index_lanes_trap_test.rho
 ok   file:tests/lang/index_usize_lit_test.rho
 ok   file:tests/lang/int_suffix_test.rho
 ok   file:tests/lang/labels_test.rho
+ok   file:tests/lang/let_frozen_width_test.rho
 ok   file:tests/lang/let_infer_test.rho
 ok   file:tests/lang/lints_test.rho
 ok   file:tests/lang/literals_test.rho
@@ -334,4 +335,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-336/336 passed
+337/337 passed

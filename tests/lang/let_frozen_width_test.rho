@@ -1,0 +1,39 @@
+// spec: type-system §2.2 — THE FROZEN-LITERAL WIDTH BRIDGE: an
+// open bare-literal let frozen to a WIDE integer at a demand site
+// emits its initializer at the SLOT's own width. The defect this
+// pins was invisible to every green lane — the lenient
+// interpreter ran the invalid module — and only a strict wasm
+// engine caught it (macho_static's compiled body, via the ring's
+// wasm-mirror road): the freeze retyped the local but not the
+// init literal, and an i32.const landed in the i64 slot.
+// exit: 0
+// out: 6
+// out: 5
+// out: -2
+fn main() -> i32 {
+  // the positive freeze: pi opens bare, freezes to i64 at the
+  // `pi < nc` demand, the initializer 0 rides the i64 slot
+  let nc: i64 = 4;
+  let mut pi = 0;
+  let mut s: i64 = 0;
+  while pi < nc {
+    s = s + pi;
+    pi = pi + 1;
+  }
+  printf("{}\n", s);
+  // the u64 freeze: the wide unsigned lane rides the same bridge
+  let big: u64 = 5;
+  let mut k = 0;
+  while k < big {
+    k = k + 1;
+  }
+  printf("{}\n", k as i64);
+  // the negated freeze: the unary's operand is the bridged const
+  let z: i64 = 2;
+  let mut m = -3;
+  if m < z {
+    m = m + 1;
+  }
+  printf("{}\n", m);
+  return 0;
+}

@@ -1130,6 +1130,24 @@ and `intrinsics.native` (D6).
       the interpreted full-graph check green under the raised pool;
       the wasm/locals_pool_capacity selftest red-under-old/green-
       under-new; selftest 2154/2154; rho test tests 336/336.]
+      [THE FROZEN-LITERAL WIDTH BRIDGE LANDED 2026-10-16 session 56
+      (second slice): boot's invalid-module defect — the ring's
+      wasm-MIRROR road (boot compiles the self compiler, wasmtime
+      runs it) caught "local.set expects [i64] but got i32" in
+      macho_static's compiled body; the 7-line repro is an open
+      bare-literal let frozen to i64 (W.0.2.4 4a) whose init
+      literal kept the stale i32 sem — the freeze deliberately
+      never retypes it (the range-bounds law reads that sem), and
+      the emitter followed it. THE FIX rides the EMITTER (the
+      ND_LET bridge to the slot's lane, post-check — a freeze-site
+      first cut broke int_suffix_range_mixed_test by feeding the
+      range law retyped evidence). PRE-EXISTING at HEAD~1,
+      invisible to the lenient interpreter and every green lane;
+      the self compiler is NOT affected (irgen types consts by
+      the IR op). PINNED by tests/lang/let_frozen_width_test.rho
+      on gate leg 5; selftest 2154/2154; rho test tests 337/337;
+      the canary byte-identical; corpus 094 grows the u16/usize
+      rows.]
       NEXT (the live view): the self → native ring as a
       time-capped CI step, then the N1.x close-out review (the
       mac image's __LINKEDIT signature thread, the arm64 eq

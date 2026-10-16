@@ -286,6 +286,34 @@ void emit_stmt(Em *em, Node *n) {
                 return;
             }
         }
+        // THE FROZEN-LITERAL WIDTH BRIDGE (the ring's wasm-mirror
+        // find): an open bare-literal let FROZEN to a wide integer
+        // at a demand site keeps its literal's default-i32 sem —
+        // the freeze deliberately retypes only the local, the let,
+        // and the demand operand, because the range-bounds law
+        // reads the init literal's sem as the bound's own-width
+        // evidence (0usize..5 refuses through it). The emitter
+        // bridges the const to the SLOT's lane post-check, so a
+        // frozen i64/u64 binding never takes an i32.const into
+        // its i64 slot (an invalid module under a strict engine
+        // the lenient interpreter ran anyway; macho_static's
+        // compiled body was the first catch)
+        {
+            Local *l0 = s ? s->loc : NULL;
+            Node *ini = n->u.let_.init;
+            if (l0 && ini && (lane_of(l0->ty) == VT_I64)) {
+                Node *lit = ini;
+                if (ini->kind == ND_UNARY) lit = ini->u.unary.opnd;
+                if (lit && lit->kind == ND_INT) {
+                    Sem *ls = sem_of(lit);
+                    if (!ls || lane_of(ls->ty) != VT_I64) {
+                        if (ls) ls->ty = l0->ty;
+                        Sem *us = ini->kind == ND_UNARY ? sem_of(ini) : NULL;
+                        if (us) us->ty = l0->ty;
+                    }
+                }
+            }
+        }
         emit_expr(em, n->u.let_.init);   // +1 owned if rc
         // bind the checker's Local to a fresh slot and store
         Local *loc = s ? s->loc : NULL;
