@@ -586,6 +586,18 @@ pub fn emit_conv(mut g: Gen, st: IrTy, t: IrTy) {
         ValT.F64 => {
           g.code.push(instr(WOp.F64PromoteF32, 0));
         },
+        // session 58's Cast lane law surfaced these: a cast's
+        // source lane now reaches irgen truthfully (the fold no
+        // longer erases it to the f64 immediate), so an
+        // f32-regional `as i32/i64` lowers as the direct
+        // saturating truncation (value-identical to the old
+        // promote-then-trunc — f32 promotes into f64 exactly)
+        ValT.I32 => {
+          g.code.push(instr(WOp.I32TruncSatF32, 0));
+        },
+        ValT.I64 => {
+          g.code.push(instr(WOp.I64TruncSatF32, 0));
+        },
         _ => {
           g.err = "irgen: this cast lane pair rides the battery";
         },

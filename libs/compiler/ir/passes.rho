@@ -408,8 +408,13 @@ fn subst_val(v: Val, sub: Vec[Option[Val]]) -> Val {
   }
   return v;
 }
-// substitute every operand of an op
-fn subst_op(op: IrOp, sub: Vec[Option[Val]]) -> IrOp {
+// substitute every operand of an op. cast_imm: whether an
+// IMMEDIATE may substitute into a Cast operand — the fold's
+// immediates are consts whose f32-slot reading an immediate
+// cannot carry (unsafe); the escape pass's immediates are
+// STORED values at the field's own lane, and f32 traffic is
+// banned from forwarding outright (safe)
+fn subst_op(op: IrOp, sub: Vec[Option[Val]], cast_imm: bool) -> IrOp {
   match op {
     IrOp.Bin(k, a, b) => {
       return IrOp.Bin(k, subst_val(a, sub), subst_val(b, sub));
@@ -418,7 +423,40 @@ fn subst_op(op: IrOp, sub: Vec[Option[Val]]) -> IrOp {
       return IrOp.Cmp(k, subst_val(a, sub), subst_val(b, sub));
     },
     IrOp.Cast(t, v) => {
-      return IrOp.Cast(t, subst_val(v, sub));
+      // LANE-AWARE (session 58): a Reg -> Reg substitution is
+      // LOAD FORWARDING (the escape pass) — the lane rides the
+      // register, apply it. An IMMEDIATE substitution is the
+      // fold's const — the cast's source lane would be erased
+      // (an f64 immediate for an f32-laned const lost its
+      // demoted reading; defect 82's float twin) — keep the
+      // register, the cast_op gate keeps its Const alive
+      match v {
+        Val.Reg(_) => {
+          match subst_val(v, sub) {
+            Val.Reg(nv) => {
+              return IrOp.Cast(t, Val.Reg(nv));
+            },
+            Val.I64(x2) => {
+              if cast_imm {
+                return IrOp.Cast(t, Val.I64(x2));
+              }
+              return IrOp.Cast(t, v);
+            },
+            Val.F64v(x3) => {
+              if cast_imm {
+                return IrOp.Cast(t, Val.F64v(x3));
+              }
+              return IrOp.Cast(t, v);
+            },
+            _ => {
+              return IrOp.Cast(t, v);
+            },
+          }
+        },
+        _ => {
+          return IrOp.Cast(t, v);
+        },
+      }
     },
     IrOp.Neg(v) => {
       return IrOp.Neg(subst_val(v, sub));
@@ -567,6 +605,11 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
   // those lanes off the register (IrTy carries no fn signature),
   // so their Const materializations must never fold into uses
   let mut callfn_arg = Vec[bool] { buf: make([]bool, nf.next_reg as i32, false), n: nf.next_reg as usize };
+  // regs read as Cast OPERANDS (defect 82's float twin, session
+  // 58): the cast's source lane is the register's own — an f64
+  // immediate substituted for an f32-laned const lost its
+  // demoted reading (0.1-at-f32 printed as the raw f64)
+  let mut cast_op = Vec[bool] { buf: make([]bool, nf.next_reg as i32, false), n: nf.next_reg as usize };
   {
     let mut bi0: usize = 0;
     while bi0 < nf.blocks.len() {
@@ -585,6 +628,14 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
                 _ => {},
               }
               ai0 = ai0 + 1;
+            }
+          },
+          IrOp.Cast(_, cv) => {
+            match cv {
+              Val.Reg(cr) => {
+                cast_op.set(cr as usize, true);
+              },
+              _ => {},
             }
           },
           _ => {},
@@ -610,7 +661,7 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
     let mut ii: usize = 0;
     while ii < b.insts.len() {
       let ins = b.insts.get(ii).get();
-      let op2 = subst_op(ins.op, sub);
+      let op2 = subst_op(ins.op, sub, false);
       let mut all_imm = true;
       // every operand immediate?
       match op2 {
@@ -652,7 +703,7 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
               true
             },
           };
-          if foldable && !ext_used.get(ins.dst as usize).get() && !callfn_arg.get(ins.dst as usize).get() {
+          if foldable && !ext_used.get(ins.dst as usize).get() && !callfn_arg.get(ins.dst as usize).get() && !cast_op.get(ins.dst as usize).get() {
             sub.set(ins.dst as usize, Option.Some(v));
             ii = ii + 1;
             continue;
@@ -689,9 +740,14 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
             nf.blocks.get(bi).get().term = Term.Trap(msg);
           },
           Result.Ok(Option.Some(v)) => {
-            if ext_used.get(ins.dst as usize).get() {
-              // keep the folded form materialized for other blocks
-              kept.push(Inst { dst: ins.dst, op: op2 });
+            if ext_used.get(ins.dst as usize).get() || cast_op.get(ins.dst as usize).get() {
+              // keep the folded form materialized for other
+              // blocks — and for Cast readers (the cast's source
+              // lane rides THIS register; the folded immediate
+              // would erase it — the mini repro of the f32
+              // narrowing fix's first cut: a compound chain
+              // folded away and the printf cast read a dead reg)
+              kept.push(Inst { dst: ins.dst, op: IrOp.Const(v) });
             } else {
               sub.set(ins.dst as usize, Option.Some(v));
             }
@@ -1681,7 +1737,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
         _ => {},
       }
       if !drop_inst {
-        let repl = Inst { dst: ins.dst, op: subst_op(ins.op, sub) };
+        let repl = Inst { dst: ins.dst, op: subst_op(ins.op, sub, true) };
         kept.push(repl);
       }
       ii = ii + 1;

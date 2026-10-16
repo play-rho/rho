@@ -1,0 +1,32 @@
+// spec: spec §20 — THE F32 NARROWING LAW (session 58): a float
+// literal at an f32 binding DEMOTES at the let — the value
+// stored is f32(0.1), and every promote back to f64 (the fmt
+// lane) reads the demoted bits. The self road kept the raw f64
+// twice over: its fold pass substituted the f64 immediate into
+// the cast (losing the lane), and its float_fits accepted
+// underflow-to-zero literals boot refuses (1e-46). Both are
+// boot's frozen readings; the row pins the narrowing at the
+// let, the min denormal, the fn-edge param, and the return
+// lane — on both roads, byte-identical stdout.
+// exit: 0
+// out: let 0.10000000149011612
+// out: denormal 1.4012984643248171e-45
+// out: edge 0.10000000149011612
+// out: back 0.20000000298023224
+fn show(x: f32) -> f32 {
+  return x;
+}
+fn twice(x: f32) -> f32 {
+  return x + x;
+}
+fn main() -> i32 {
+  let x: f32 = 0.1;
+  printf("let {}\n", x);
+  let d: f32 = 1e-45;
+  printf("denormal {}\n", d);
+  let y = show(0.1);
+  printf("edge {}\n", y);
+  let z = twice(0.1);
+  printf("back {}\n", z);
+  return 0;
+}

@@ -1,0 +1,13 @@
+// spec: type-system §20 — THE F32 UNDERFLOW EDGE: a positive
+// literal below half the min denormal (~7.2e-46) converts to
+// 0.0f — a value-destroying narrowing — and refuses (boot's
+// ck_float_fits law: f == 0 && v != 0). The self road's
+// float_fits kept a range-only form and accepted 1e-46 (session
+// 58's find); the predicate now rides the exact conversion law
+// and the refusal is word-for-word across both checkers.
+// expect: float literal out of range for 'f32'
+fn main() -> i32 {
+  let x: f32 = 1e-46;
+  printf("unreachable\n");
+  return 0;
+}

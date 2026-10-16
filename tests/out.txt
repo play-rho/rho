@@ -40,6 +40,7 @@ ok   file:tests/corpus/094_pattern_width_test.rho
 ok   file:tests/corpus/095_heap_block_ceiling_test.rho
 ok   file:tests/corpus/096_class_ladder_test.rho
 ok   file:tests/corpus/097_usize_cell_test.rho
+ok   file:tests/corpus/098_f32_narrowing_test.rho
 ok   file:tests/diag/arity_test.rho
 ok   file:tests/diag/array_cap_test.rho
 ok   file:tests/diag/array_comptime_test.rho
@@ -94,6 +95,7 @@ ok   file:tests/diag/extern_ffi_tuple_param_test.rho
 ok   file:tests/diag/extern_ffi_tuple_result_test.rho
 ok   file:tests/diag/extern_ffi_variadic_test.rho
 ok   file:tests/diag/extern_ffi_weak_param_test.rho
+ok   file:tests/diag/f32_underflow_test.rho
 ok   file:tests/diag/float_fit_test.rho
 ok   file:tests/diag/float_toolong_test.rho
 ok   file:tests/diag/fmt_dir_base_test.rho
@@ -339,4 +341,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-341/341 passed
+343/343 passed

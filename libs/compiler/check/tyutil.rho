@@ -129,7 +129,14 @@ pub fn float_fits(t: Ty, v: f64) -> bool {
     return true;
   }
   if same(t, Ty.F32) {
-    return v == 0.0 || v >= -3.4028234663852886e38 && v <= 3.4028234663852886e38;
+    // boot ck_float_fits' exact law (session 58): the f64 -> f32
+    // conversion must not UNDERFLOW to zero (a positive literal
+    // below half the min denormal becomes 0.0f — refuse it), and
+    // NaN/Inf refuse too — f - f == 0.0 is the finite test. The
+    // old range-only form accepted 1e-46 where boot refused
+    // (the coverage sweep's third find)
+    let f = v as f32;
+    return f - f == 0.0 && !(f == 0.0 && v != 0.0);
   }
   return false;
 }
