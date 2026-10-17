@@ -29,6 +29,10 @@ static const char *fixture(const char *name, const char *src) {
 }
 
 // Run `./build/rho test <dir> [filter]`, capturing stdout + exit.
+// The child runs with RHO_FUEL scrubbed: the selftest's pins ride
+// the DEFAULT budget — an ambient knob (the gate exports 2^36 for
+// the interpreted batteries) leaking in made the spin-fails-on-fuel
+// row burn 16x past its 45s wall cap.
 static int run_test(const char *dir, const char *filter,
                     char *out_buf, usize out_cap) {
     static char pcap[128], cpath[160], full[384];
@@ -36,11 +40,11 @@ static int run_test(const char *dir, const char *filter,
     snprintf(cpath, sizeof cpath, "%s/code", dir);
     if (filter)
         snprintf(full, sizeof full,
-                 "./build/rho test %s '%s' >%s 2>&1; echo $? >%s",
+                 "env -u RHO_FUEL ./build/rho test %s '%s' >%s 2>&1; echo $? >%s",
                  dir, filter, pcap, cpath);
     else
         snprintf(full, sizeof full,
-                 "./build/rho test %s >%s 2>&1; echo $? >%s",
+                 "env -u RHO_FUEL ./build/rho test %s >%s 2>&1; echo $? >%s",
                  dir, pcap, cpath);
     (void)system(full);
     if (out_buf && out_cap) {
