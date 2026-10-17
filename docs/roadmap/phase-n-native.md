@@ -1269,3 +1269,24 @@ and `intrinsics.native` (D6).
       THE WASM RING IS CLOSED. The row's remaining native legs:
       the interpreted native child (native_ring leg 2, cap 3h)
       and legs 3-4 on its artifact.]
+      [THE MANAGED SLICE-ELEMENT WALKERS LANDED 2026-10-17
+      session 59 — full record in the live log: the walker ids
+      continue the struct band (the wasm 7b law), the WalkStamp
+      rewrite (data-24 onto the block-base WalkStampId), the
+      synthesized per-kind cell loop, the empty-stamp guard;
+      native74 execs byte-identical on all four seats. THE
+      CHILD'S NEXT BLOCKERS, both probed to root and REGISTERED:
+      (1) THE PAIR-CELL ELEMENT SURFACE — the lowering's two
+      single-typed Buf2 Retain dsts (the retain-row defect) and
+      the Str-only parking paths gate the []string/[][]T element
+      class behind the named row-surface refusal, and behind
+      THEM sits an ARM64-ONLY park/reload defect (two full
+      pair-element reads in one fn silently feed garbage to the
+      first read's pair; amd64 and the wasm lane byte-correct on
+      the same IR — repro + byte trace in the log; the fix's own
+      cut precedes the surface); (2) THE FLOAT→U32 CAST — the
+      compiler's own source casts a float to u32 and the whole
+      float→int truncation family has no native seat (the N1.0
+      close-out's named refusal; cvttsd2si/cvttss2si amd64 +
+      FCVTZS arm64, pinned against the system assembler — the
+      pin-first law).]

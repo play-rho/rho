@@ -1,0 +1,72 @@
+// native74.rho — session 59's managed slice-element walker E2E:
+// the native seats' WalkStamp band. A counted slice block whose
+// elements are RC struct refs stamps a family walker; at the
+// block's death the walker releases each cell (k.release over
+// the 4-byte ref lanes — the bss table's slice band, ids
+// continuing the struct walkers), observable through the
+// elements' own Drop hooks; the retain side rides the range
+// clone + the fill loop (the lowering's own walks). The empty
+// stamped block must not walk. Pair-cell elements (strings,
+// nested slices) wait on the row surface's slice parking — a
+// named pre-existing refusal, registered as its own follow-up.
+struct Kid {
+  n: i64,
+}
+impl Drop for Kid {
+  fn drop(mut self) {
+    printf("d{}\n", self.n);
+  }
+}
+fn make_kids() -> []Kid {
+  let a = Kid { n: 10 };
+  let b = Kid { n: 11 };
+  return [a, b];
+}
+fn main() -> i32 {
+  // row 1: a slice literal of three refs — element reads live,
+  // the block's death walks the cells
+  {
+    let k1 = Kid { n: 1 };
+    let k2 = Kid { n: 2 };
+    let k3 = Kid { n: 3 };
+    let v = [k1, k2, k3];
+    if v[0].n + v[1].n + v[2].n != 6 {
+      return 1;
+    }
+  };
+  // row 2: the fn-edge slice — the return transfers the block,
+  // main's scope death walks it
+  let w = make_kids();
+  if len(w) as i64 != 2 {
+    return 2;
+  }
+  if w[1].n != 11 {
+    return 3;
+  }
+  // row 3: the fill-make stamps too — three retained cells, then
+  // the range clone's retain walk; every element drops EXACTLY
+  // once across both blocks' deaths
+  {
+    let base = make([]Kid, 3, Kid { n: 7 });
+    if len(base) as i64 != 3 {
+      return 6;
+    }
+    let head = base[0..2];
+    if len(head) as i64 != 2 {
+      return 7;
+    }
+    if head[0].n != 7 {
+      return 8;
+    }
+  };
+  // row 4: the EMPTY stamped block — count 0 with a fill value;
+  // the walker must not walk past the header
+  {
+    let e = make([]Kid, 0, Kid { n: 9 });
+    if len(e) as i64 != 0 {
+      return 9;
+    }
+  };
+  printf("ok74\n");
+  return 42;
+}

@@ -46,6 +46,8 @@ use ir.ir_fn_name;
 // N1.1g: the eq step synthesis rides the comparison plans
 use ir.CmpSlot;
 use ir.CmpKind;
+// session 59: the slice-element walker synth rides the Bin laws
+use ir.BinKind;
 use backends.native.isel_module_rt_amd64;
 use backends.native.isel_module_rt_arm64;
 use backends.native.elf_static;
@@ -3001,8 +3003,12 @@ fn native_synth_hashsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut,
   return Result.Ok(WalkersOut { fns: out, slots: slots });
 }
 fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, string] {
-  // the stamped ids, unique, ascending
+  // the stamped ids, unique, ascending; the SLICE-ELEMENT registry
+  // indices collect beside them (the wasm lane's 7b law, landed
+  // natively session 59: the stamp's operand is the slice DATA
+  // pointer, the walker ids continue the struct band)
   let mut ids = Vec[u32] { buf: [], n: 0 };
+  let mut slice_idx = Vec[u32] { buf: [], n: 0 };
   {
     let mut fi: usize = 0;
     while fi < funcs.len() {
@@ -3026,8 +3032,18 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
                 ids.push(id);
               }
             },
-            IrOp.WalkStamp(_, _) => {
-              return Result.Err("native: managed slice-element walkers ride a later cut");
+            IrOp.WalkStamp(_, sidx) => {
+              let mut seen2 = false;
+              let mut si2: usize = 0;
+              while si2 < slice_idx.len() {
+                if slice_idx.get(si2).get() == sidx {
+                  seen2 = true;
+                }
+                si2 = si2 + 1;
+              }
+              if !seen2 {
+                slice_idx.push(sidx);
+              }
             },
             _ => {},
           }
@@ -3147,7 +3163,193 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
     slots.push(WalkerSlot { id: id, fn_name: "k.walk." + format("{}", id as i64) });
     ii2 = ii2 + 1;
   }
+  // THE SLICE-ELEMENT BAND (the wasm lane's 7b law, session 59):
+  // ids continue the struct band — 1 + the struct-walker count +
+  // the registry index; one walker fn per STAMPED kind. The fn is
+  // the wasm gen_slice_walker_fn twin: cells = len@+16 >> shift (a
+  // PAIR element — string or slice — parks (ptr,len) in 8 bytes,
+  // ptr lane at cell+0 releasing through k.srelease, boot's
+  // k.walk.slicebuf law; an rc ref parks 4 bytes, Load(Ref) — the
+  // mac ref boundary reconstructs — releasing through k.release);
+  // cell i sits at base+24+i*cell. THE PARAM LANE LAW: the base
+  // rides I32 (the slice-pointer idiom — pointer values ride I32
+  // lanes through the whole IR; the X-form integer adds keep the
+  // full pointer bits, the rt dispatch hands the base in the
+  // first seat whatever the lane)
+  {
+    // ascending (deterministic images, the struct band's own law)
+    let mut i2: usize = 0;
+    while i2 < slice_idx.len() {
+      let mut j2: usize = 0;
+      while j2 + 1 < slice_idx.len() - i2 {
+        if slice_idx.get(j2).get() > slice_idx.get(j2 + 1).get() {
+          let t2 = slice_idx.get(j2).get();
+          slice_idx.set(j2, slice_idx.get(j2 + 1).get());
+          slice_idx.set(j2 + 1, t2);
+        }
+        j2 = j2 + 1;
+      }
+      i2 = i2 + 1;
+    }
+    let nwalk: u32 = ls.walkers.len() as u32;
+    let mut si3: usize = 0;
+    while si3 < slice_idx.len() {
+      let sidx = slice_idx.get(si3).get();
+      if sidx as usize >= ls.slice_elems.len() {
+        return Result.Err("native: slice-elem registry index " + format("{}", sidx as i64) + " has no element kind");
+      }
+      let swid: u32 = 1 + nwalk + sidx;
+      if swid > 1023 {
+        return Result.Err("native: the walker table holds 1024 slots (slice walker id " + format("{}", swid as i64) + ")");
+      }
+      out.push(synth_slice_walker(swid, ls.slice_elems.get(sidx as usize).get()));
+      slots.push(WalkerSlot { id: swid, fn_name: "k.walk." + format("{}", swid as i64) });
+      si3 = si3 + 1;
+    }
+  };
+  // THE STAMP REWRITE: WalkStamp(data, idx) becomes the block-base
+  // WalkStampId — the buffer block header is [rc@0][wrc@4][vt@8]
+  // [size@12][len@16][cap@20], data at base+24, so the base =
+  // data-24 and the walker seat rides base+8 = data-16 (the wasm
+  // emit's own address). The adjust lands as a plain I32 Bin — a
+  // fresh vreg appended to the func's file (vreg keeps
+  // next_reg == reg_tys.len, the file's invariant)
+  {
+    let mut fi3: usize = 0;
+    while fi3 < funcs.len() {
+      let mut f3 = funcs.get(fi3).get();
+      let mut bi4: usize = 0;
+      while bi4 < f3.blocks.len() {
+        let mut b4 = f3.blocks.get(bi4).get();
+        let mut ni4 = Vec[Inst] { buf: [], n: 0 };
+        let mut ii4: usize = 0;
+        while ii4 < b4.insts.len() {
+          let ins4 = b4.insts.get(ii4).get();
+          let mut done4 = false;
+          match ins4.op {
+            IrOp.WalkStamp(bop, sidx2) => {
+              match bop {
+                Val.Reg(_) => {},
+                _ => {
+                  return Result.Err("native: walk_stamp needs a register operand (the slice data pointer)");
+                },
+              }
+              let nwalk2: u32 = ls.walkers.len() as u32;
+              let adj = f3.vreg(IrTy.I32);
+              ni4.push(Inst { dst: adj, op: IrOp.Bin(BinKind.Add, bop, Val.I64(-24)) });
+              ni4.push(Inst { dst: 0, op: IrOp.WalkStampId(Val.Reg(adj), 1 + nwalk2 + sidx2) });
+              done4 = true;
+            },
+            _ => {},
+          }
+          if !done4 {
+            ni4.push(ins4);
+          }
+          ii4 = ii4 + 1;
+        }
+        b4.insts = ni4;
+        bi4 = bi4 + 1;
+      }
+      fi3 = fi3 + 1;
+    }
+  };
   return Result.Ok(WalkersOut { fns: out, slots: slots });
+}
+// the managed slice-element walker fn (the wasm
+// gen_slice_walker_fn twin — see the band comment above for the
+// cell laws). Blocks: 0 entry (len, cells, start ptr) -> 1 cond
+// (params i, p — check FIRST: an empty stamped block must not
+// load) -> 2 body (load the cell, release, advance) -> 3 exit
+fn synth_slice_walker(wid: u32, el: Ty) -> IrFunc {
+  let pair = match el {
+    Ty.Str => {
+      true
+    },
+    Ty.Slice(_) => {
+      true
+    },
+    _ => {
+      false
+    },
+  };
+  let shift: i64 = if pair {
+    3
+  } else {
+    2
+  };
+  let cellw: i64 = if pair {
+    8
+  } else {
+    4
+  };
+  let target = if pair {
+    "k.srelease"
+  } else {
+    "k.release"
+  };
+  let ldty = if pair {
+    IrTy.I32
+  } else {
+    IrTy.Ref
+  };
+  let mut tys = Vec[IrTy] { buf: [], n: 0 };
+  let mut lanes = Vec[u32] { buf: [], n: 0 };
+  let mut ti: usize = 0;
+  while ti < 14 {
+    if ti == 5 {
+      tys.push(ldty);
+    } else {
+      if ti == 6 {
+        tys.push(IrTy.I64);
+      } else {
+        tys.push(IrTy.I32);
+      }
+    }
+    lanes.push(1);
+    ti = ti + 1;
+  }
+  // block 0: bytes = [r0+16]; cells = bytes >> shift; p0 = r0+24
+  let mut b0 = Vec[Inst] { buf: [], n: 0 };
+  b0.push(Inst { dst: 1, op: IrOp.Load(IrTy.I32, Val.Reg(0), 16) });
+  b0.push(Inst { dst: 2, op: IrOp.Bin(BinKind.ShrU, Val.Reg(1), Val.I64(shift)) });
+  b0.push(Inst { dst: 3, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.I64(24)) });
+  // THE BLOCK-ARG REGISTER LAW: the isel demands register args —
+  // the induction zero materializes as a Const vreg (the loop
+  // skeleton's I64(0) filler rides a path that never runs)
+  b0.push(Inst { dst: 13, op: IrOp.Const(Val.I64(0)) });
+  let mut e0 = Vec[Val] { buf: [], n: 0 };
+  e0.push(Val.Reg(13));
+  e0.push(Val.Reg(3));
+  // block 1 (params i=r9, p=r10): done = i >= cells (unsigned)
+  let mut b1 = Vec[Inst] { buf: [], n: 0 };
+  b1.push(Inst { dst: 4, op: IrOp.Cmp(CmpKind.GeU, Val.Reg(9), Val.Reg(2)) });
+  let mut f1 = Vec[Val] { buf: [], n: 0 };
+  f1.push(Val.Reg(9));
+  f1.push(Val.Reg(10));
+  // block 2 (params i=r11, p=r12): cell = [p]; release(cell);
+  // i+1; p+cellw -> back to 1
+  let mut b2 = Vec[Inst] { buf: [], n: 0 };
+  b2.push(Inst { dst: 5, op: IrOp.Load(ldty, Val.Reg(12), 0) });
+  let mut ca = Vec[Val] { buf: [], n: 0 };
+  ca.push(Val.Reg(5));
+  b2.push(Inst { dst: 6, op: IrOp.Call(target, ca) });
+  b2.push(Inst { dst: 7, op: IrOp.Bin(BinKind.Add, Val.Reg(11), Val.I64(1)) });
+  b2.push(Inst { dst: 8, op: IrOp.Bin(BinKind.Add, Val.Reg(12), Val.I64(cellw)) });
+  let mut e2 = Vec[Val] { buf: [], n: 0 };
+  e2.push(Val.Reg(7));
+  e2.push(Val.Reg(8));
+  let mut blocks = Vec[IrBlock] { buf: [], n: 0 };
+  blocks.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: b0, term: Term.Br(1, e0) });
+  let mut p1 = Vec[IrParam] { buf: [], n: 0 };
+  p1.push(IrParam { reg: 9, ty: IrTy.I32 });
+  p1.push(IrParam { reg: 10, ty: IrTy.I32 });
+  blocks.push(IrBlock { id: 1, params: p1, insts: b1, term: Term.BrIf(Val.Reg(4), 3, Vec[Val] { buf: [], n: 0 }, 2, f1) });
+  let mut p2 = Vec[IrParam] { buf: [], n: 0 };
+  p2.push(IrParam { reg: 11, ty: IrTy.I32 });
+  p2.push(IrParam { reg: 12, ty: IrTy.I32 });
+  blocks.push(IrBlock { id: 2, params: p2, insts: b2, term: Term.Br(1, e2) });
+  blocks.push(IrBlock { id: 3, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.I64(0)) });
+  return IrFunc { name: "k.walk." + format("{}", wid as i64), params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I32 }], n: 1 }, ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: 14, reg_tys: tys, reg_lanes: lanes, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
 }
 // H3: the string pool — collect every BufLit over the REACHED fn
 // list in first-use order (deterministic; duplicates pool once),

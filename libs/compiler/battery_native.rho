@@ -2518,6 +2518,36 @@ test "native seam: a real rho source compiles to ELF on both arches; out-of-surf
     },
   }
 }
+test "native 59: the managed slice-element walker band — native74 builds on both arches (the WalkStamp refusal retired)" {
+  // session 59's cut: a slice block with RC struct-ref elements
+  // stamps a family walker (ids continue the struct band, the
+  // WalkStamp operand is the slice DATA pointer rewritten onto
+  // the block-base WalkStampId at data-24); the E2E (drops in
+  // order, the fill+range-clone retain side, the empty stamp)
+  // rides the smoke's exec rows on all four seats — this row
+  // pins the BUILD: the named refusal ("managed slice-element
+  // walkers ride a later cut") is gone and the image carries
+  // the THREE-segment kernel shape (RX + pool + bss: the
+  // walker table hop pulls the kernel in)
+  match build_native("tests/ir/native74.rho", "amd64") {
+    Result.Err(e) => {
+      panic("seam74-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(len(b) as i64 > 8192);
+    },
+  }
+  match build_native("tests/ir/native74.rho", "arm64") {
+    Result.Err(e) => {
+      panic("seam74-arm64: " + e);
+    },
+    Result.Ok(b2) => {
+      assert(b2[0] == 127 && b2[1] == 69 && b2[2] == 76 && b2[3] == 70);
+      assert(len(b2) as i64 > 8192);
+    },
+  }
+}
 test "isel float memory: the f64 lane rides movsd / the D-width LDR-STR (load/store tails)" {
   // amd64 load: movsd xmm0, [rax+8] — F2 0F 10 40 08; the f64
   // ret seats xmm0 (the idempotent movapd)
