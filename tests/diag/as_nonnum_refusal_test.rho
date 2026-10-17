@@ -6,11 +6,16 @@
 // this pins the non-numeric wall).
 // expect: 'as' cannot convert 'bool' to 'i32'
 // expect: 'as' cannot convert 'string' to 'i32'
+// expect: 'as' cannot convert 'v128' to 'i32'
 fn main() -> i32 {
   let b = true;
   let s = "ab";
   let x = b as i32;
   let y = s as i32;
+  unsafe {
+    let v = intrinsics.v128.splat_i32x4(7);
+    let z = v as i32;
+  }
   printf("unreachable {} {}\n", x, y);
   return 0;
 }
