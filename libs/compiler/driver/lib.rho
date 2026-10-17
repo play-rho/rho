@@ -1967,6 +1967,19 @@ fn rc_ty_name(t: IrTy) -> string {
     },
   }
 }
+// session 60: membership over the rt list (the float-formatter
+// seeding dedupes against the kcalls set — the module assembler
+// refuses duplicate fn names)
+fn rt_has(rt: Vec[string], name: string) -> bool {
+  let mut i: usize = 0;
+  while i < rt.len() {
+    if rt.get(i).get() == name {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
 fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) {
   // literal args become Const insts — Call args AND the Br/
   // BrIf term args (the loop headers' first edges carry the
@@ -2138,6 +2151,25 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) {
               f.reg_lanes.push(3);
               ni.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x)) });
               ni.push(Inst { dst: ins.dst, op: IrOp.SlotSet(k3, b3, Val.Reg(vreg), i3) });
+              rewrote = true;
+            },
+            _ => {},
+          }
+        },
+        // THE FLOAT->INT LITERAL LAW (session 60): a folded float
+        // immediate under a cast materializes as a Const inst —
+        // the cast-args-are-registers twin of the call law above;
+        // the isel's truncation seats read the source lane from
+        // the register (the f32 immediates never fold into casts
+        // — the cast lane law, session 58)
+        IrOp.Cast(to2, cv2) => {
+          match cv2 {
+            Val.F64v(x2) => {
+              let vreg = f.next_reg;
+              f.next_reg = f.next_reg + 1;
+              f.reg_lanes.push(3);
+              ni.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x2)) });
+              ni.push(Inst { dst: ins.dst, op: IrOp.Cast(to2, Val.Reg(vreg)) });
               rewrote = true;
             },
             _ => {},
@@ -4280,6 +4312,31 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   rt.push("bn_cmp");
                   rt.push("bn_sub");
                   rt.push("bn_is_zero");
+                  // session 60: the float formatter APPENDS its
+                  // digit pieces through k.append -> nmemcpy ->
+                  // k.buf_alloc -> k.alloc -> nalloc — a pure
+                  // float-print program trips NO k.* user call,
+                  // so the kcalls set never seeds them and the
+                  // mac build died on the dangling fn_k.append
+                  // label (the family's own dep chain, the k-set
+                  // dep law); deduped — the module assembler
+                  // refuses duplicate fn names and a kcall-using
+                  // program already rides the whole set
+                  if !rt_has(rt, "k.append") {
+                    rt.push("k.append");
+                  }
+                  if !rt_has(rt, "nmemcpy") {
+                    rt.push("nmemcpy");
+                  }
+                  if !rt_has(rt, "k.buf_alloc") {
+                    rt.push("k.buf_alloc");
+                  }
+                  if !rt_has(rt, "k.alloc") {
+                    rt.push("k.alloc");
+                  }
+                  if !rt_has(rt, "nalloc") {
+                    rt.push("nalloc");
+                  }
                 }
               };
               // THE EMPTY-POOL TOP LAW (the boundary pool law's

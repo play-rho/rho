@@ -103,6 +103,15 @@ use mn.mn_jb;
 use mn.mn_jbe;
 use mn.mn_jle;
 use mn.mn_jg;
+use mn.mn_jae;
+use mn.mn_jp;
+use mn.mn_js;
+use mn.mn_cmp_r32_r32;
+use mn.mn_cvttsd2si;
+use mn.mn_cvttss2si;
+use mn.mn_cvtsi2sd;
+use mn.mn_ucomisd;
+use mn.mn_ucomiss;
 use mn.mn_cmp_w_imm;
 use mn.mn_ja;
 use mn.mn_call_reg;
@@ -1389,6 +1398,30 @@ fn ir_ty_name(t: IrTy) -> string {
     },
   }
   return "";
+}
+// the unsigned IR lanes (the int->float seats' sign law: U-lanes
+// ride the unsigned converts; I64 IS signed — ty_sign_extends
+// answers a different question, the lane-0 WIDENING kind, and
+// leaves I64 off its list)
+fn ir_ty_unsigned(t: IrTy) -> bool {
+  match t {
+    IrTy.U8 => {
+      return true;
+    },
+    IrTy.U16 => {
+      return true;
+    },
+    IrTy.U32 => {
+      return true;
+    },
+    IrTy.U64 => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
+  }
+  return false;
 }
 // the SOURCE-side extension kind for a lane-0 -> lane-1 cast:
 // the i-class sign-extends, everything else zero-extends (the
@@ -2916,6 +2949,33 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 false
               },
             };
+            // THE FLOAT->INT TRUNCATION FAMILY (session 60): a
+            // float source under an int-lane target seats as the
+            // signed saturating truncation (boot's own law — the
+            // wasm lane's trunc_sat S form regardless of the
+            // target's sign)
+            let flt2int_ok = match cv {
+              Val.Reg(r2c) => {
+                lane_is_flty(lane_at(f, r2c as i32)) && (to == IrTy.I32 || to == IrTy.U32 || to == IrTy.I64 || to == IrTy.U64)
+              },
+              _ => {
+                false
+              },
+            };
+            // THE INT->FLOAT FAMILY (session 60): an int source
+            // under an f64 target (SCVTF/UCVTF; the f32 target
+            // keeps the wasm lane's refusal — parity law)
+            let int2flt_ok = match cv {
+              Val.Reg(r2c) => {
+                !lane_is_flty(lane_at(f, r2c as i32)) && to == IrTy.F64
+              },
+              Val.I64(_) => {
+                to == IrTy.F64
+              },
+              _ => {
+                false
+              },
+            };
             // the int casts need an INT source — a float source
             // under an int target sailed through this gate and
             // died in the emit walk's class confusion ("not a
@@ -2931,7 +2991,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 true
               },
             };
-            if (!cast_int_ok(to) || !int_src_ok) && !flt_ok {
+            if (!cast_int_ok(to) || !int_src_ok) && !flt_ok && !flt2int_ok && !int2flt_ok {
               return Result.Err("isel_amd64: the cast to '" + ir_ty_name(to) + "' is outside the integer slice (float/vector casts and the sub-32 truncations ride later cuts)");
             }
           },
@@ -3999,7 +4059,172 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               },
             }
           }
-          if !fltcast {
+          if !fltcast && (sln == 2 || sln == 3) {
+            // THE FLOAT->INT TRUNCATION FAMILY (session 60): the
+            // signed saturating law — boot's emission is the S
+            // trunc_sat form regardless of the target's sign
+            // (the wasm lane's law). THE FIXUP LAW: Intel's raw
+            // cvtt maps NaN and BOTH overflows onto the
+            // integer-indefinite MIN sentinel; trunc_sat wants
+            // NaN -> 0 and +overflow -> MAX, so the sentinel
+            // compare dispatches through ucomis against the
+            // 2^31/2^63 boundary (jae after ucomis is >= and
+            // unordered sets CF=1, so NaN falls to the PF test).
+            // Scratches: r10/r11 (the excluded pair) and xmm14
+            // (the excluded reload scratch — never a home)
+            let w64 = to == IrTy.I64 || to == IrTy.U64;
+            let h = sel_home(mut sel, ins.dst);
+            match amd64_regcode(h.reg) {
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+              Result.Ok(dr) => {
+                match sel_opnd(mut sel, mut a, cv) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(ys) => {
+                    match amd64_xmmcode(ys) {
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
+                      Result.Ok(sr2) => {
+                        let p0 = a.pos();
+                        let ldone = "cvtts" + format("{}", p0 as i64);
+                        let lmax = ldone + "x";
+                        let lzero = ldone + "z";
+                        if sln == 3 {
+                          mn_cvttsd2si(mut a, dr, sr2, w64);
+                        } else {
+                          mn_cvttss2si(mut a, dr, sr2, w64);
+                        }
+                        // THE SIGN-EXTENSION LAW: an i32-lane value
+                        // rides its 64-bit home SIGN-extended (the
+                        // int-cast path's own convention — the cmp
+                        // seat compares at 64 bits); the 32-bit
+                        // cvtt zero-extends, so the lane widens
+                        // through movsxd before any consumer reads
+                        // it (the -1-as-0xFFFFFFFF divergence)
+                        if !w64 {
+                          emit_movsxd(mut a, dr, dr);
+                        }
+                        // the sentinel rides its SIGN-extended
+                        // form (INT32_MIN as -2147483648)
+                        emit_movabs(mut a, 11, if w64 { -9223372036854775808 } else { -2147483648 });
+                        mn_cmp_r64_r64(mut a, dr, 11);
+                        mn_jne(mut a, ldone);
+                        // the boundary at the SOURCE width: 2^31
+                        // or 2^63 as f32/f64 bits (ucomiss reads
+                        // the low 32 of the movq)
+                        emit_movabs(mut a, 10, if sln == 3 {
+                          if w64 { 4890909195324358656 } else { 4746794007248502784 }
+                        } else {
+                          if w64 { 1593835520 } else { 1325400064 }
+                        });
+                        // movq xmm14, r10 — the lib's own insert
+                        // (6E; the mn twin's bytes are the
+                        // extract direction — its params are
+                        // (gpr, xmm))
+                        emit_movq_xmm_gpr(mut a, 14, 10);
+                        if sln == 3 {
+                          mn_ucomisd(mut a, sr2, 14);
+                        } else {
+                          mn_ucomiss(mut a, sr2, 14);
+                        }
+                        mn_jae(mut a, lmax);
+                        mn_jp(mut a, lzero);
+                        a.emit8(233);
+                        a.rel32(ldone, 0);
+                        a.label(lmax);
+                        emit_movabs(mut a, dr, if w64 { 9223372036854775807 } else { 2147483647 });
+                        a.emit8(233);
+                        a.rel32(ldone, 0);
+                        a.label(lzero);
+                        emit_movabs(mut a, dr, 0);
+                        a.label(ldone);
+                        if h.scratch {
+                          sel_store_back(mut sel, mut a, ins.dst, h.reg);
+                        }
+                      },
+                    }
+                  },
+                }
+              },
+            }
+          }
+          if !fltcast && !(sln == 2 || sln == 3) && dln == 3 {
+            // THE INT->FLOAT FAMILY (session 60): the f64 target
+            // from an int lane — signed rides cvtsi2sd directly;
+            // u32 zero-widens into the 64-bit cvt; u64 carries
+            // the halving fixup (bit-63 values overflow the
+            // signed cvt input: halve, OR the lost bit, double
+            // — the boot ConvertUI64 law's own bytes)
+            let uns = match cv {
+              Val.Reg(r2u) => {
+                if r2u < f.reg_tys.len() as u32 {
+                  ir_ty_unsigned(f.ty_of(r2u))
+                } else {
+                  false
+                }
+              },
+              _ => {
+                false
+              },
+            };
+            let h = sel_home(mut sel, ins.dst);
+            match amd64_xmmcode(h.reg) {
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+              Result.Ok(dr) => {
+                match sel_opnd(mut sel, mut a, cv) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(ys) => {
+                    match amd64_regcode(ys) {
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
+                      Result.Ok(sr) => {
+                        if !uns {
+                          mn_cvtsi2sd(mut a, dr, sr, sln == 1);
+                        } else {
+                          if sln == 0 {
+                            // u32: the 32-bit move zero-extends
+                            emit_rr32(mut a, 137, sr, 10);
+                            mn_cvtsi2sd(mut a, dr, 10, true);
+                          } else {
+                            let p1 = a.pos();
+                            let lhard = "cvtu64" + format("{}", p1 as i64);
+                            let ldone2 = lhard + "d";
+                            mn_test_rr(mut a, sr, sr);
+                            mn_js(mut a, lhard);
+                            mn_cvtsi2sd(mut a, dr, sr, true);
+                            a.emit8(233);
+                            a.rel32(ldone2, 0);
+                            a.label(lhard);
+                            mn_mov_r64_r64(mut a, 10, sr);
+                            mn_shr_r64_1(mut a, 10);
+                            mn_mov_r64_r64(mut a, 11, sr);
+                            mn_and_r_imm(mut a, 11, 1);
+                            mn_or_r64_r64(mut a, 10, 11);
+                            mn_cvtsi2sd(mut a, dr, 10, true);
+                            emit_f64_rr(mut a, 88, dr, dr);
+                            a.label(ldone2);
+                          }
+                        }
+                        if h.scratch {
+                          sel_store_back(mut sel, mut a, ins.dst, h.reg);
+                        }
+                      },
+                    }
+                  },
+                }
+              },
+            }
+          }
+          if !fltcast && !(sln == 2 || sln == 3) && dln != 3 {
             // the integer cast (9b cut 6): the operand seats at
             // its use, the lane/sign law routes the encoding
             let h = sel_home(mut sel, ins.dst);
@@ -7479,6 +7704,35 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                 false
               },
             };
+            // THE FLOAT->INT TRUNCATION FAMILY (session 60): a
+            // float source under an int-lane target seats as the
+            // signed saturating truncation (boot's own law — the
+            // wasm lane's trunc_sat S form regardless of the
+            // target's sign); on arm64 FCVTZS's own saturation
+            // IS the law (empirically pinned: NaN -> 0, overflow
+            // -> the limits)
+            let flt2int_ok = match cv {
+              Val.Reg(r2c) => {
+                lane_is_flty(lane_at(f, r2c as i32)) && (to == IrTy.I32 || to == IrTy.U32 || to == IrTy.I64 || to == IrTy.U64)
+              },
+              _ => {
+                false
+              },
+            };
+            // THE INT->FLOAT FAMILY (session 60): an int source
+            // under an f64 target (SCVTF/UCVTF; the f32 target
+            // keeps the wasm lane's refusal — parity law)
+            let int2flt_ok = match cv {
+              Val.Reg(r2c) => {
+                !lane_is_flty(lane_at(f, r2c as i32)) && to == IrTy.F64
+              },
+              Val.I64(_) => {
+                to == IrTy.F64
+              },
+              _ => {
+                false
+              },
+            };
             // the int casts need an INT source — a float source
             // under an int target sailed through this gate and
             // died in the emit walk's class confusion ("not a
@@ -7495,7 +7749,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                 true
               },
             };
-            if (!cast_int_ok(to) || !int_src_ok) && !flt_ok {
+            if (!cast_int_ok(to) || !int_src_ok) && !flt_ok && !flt2int_ok && !int2flt_ok {
               return Result.Err("isel_arm64: the cast to '" + ir_ty_name(to) + "' is outside the integer slice (float/vector casts and the sub-32 truncations ride later cuts)");
             }
           },
@@ -8582,7 +8836,112 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
               },
             }
           }
-          if !fltcast {
+          if !fltcast && (sln == 2 || sln == 3) {
+            // THE FLOAT->INT TRUNCATION FAMILY (session 60):
+            // FCVTZS alone — ARM's own saturation IS the wasm
+            // trunc_sat law (NaN -> 0, overflow -> the limits,
+            // truncation toward zero; empirically pinned on the
+            // host over the edge matrix). Encodings pinned against
+            // the system assembler: Wd,Sn = 1E380000, Xd,Sn =
+            // 9E380000, Wd,Dn = 1E780000, Xd,Dn = 9E780000
+            let w64 = to == IrTy.I64 || to == IrTy.U64;
+            let h = sel_home2(mut sel, ins.dst, "x11", "v31");
+            match arm64_regcode(h.reg) {
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+              Result.Ok(dr) => {
+                match sel_opnd64(mut sel, mut a, cv) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(ys) => {
+                    match arm64_vcode(ys) {
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
+                      Result.Ok(sr2) => {
+                        let base: i64 = if sln == 3 {
+                          if w64 { 2658664448 } else { 511180800 }
+                        } else {
+                          if w64 { 2654470144 } else { 506986496 }
+                        };
+                        let w = base | sr2 as i64 << 5 | dr as i64;
+                        a.emit32le(w as u32);
+                        // THE SIGN-EXTENSION LAW (the amd64 twin's
+                        // own): an i32-lane value rides its 64-bit
+                        // home SIGN-extended — the W-form FCVTZS
+                        // zero-extends, so the lane widens through
+                        // SXTW before any 64-bit-form consumer (the
+                        // cmp seat's X-form read -1 as 0xFFFFFFFF
+                        // and diverged)
+                        if !w64 {
+                          let sx = 2470476800 as i64 | dr as i64 << 5 | dr as i64;
+                          a.emit32le(sx as u32);
+                        }
+                        if h.scratch {
+                          sel_store_back64(mut sel, mut a, ins.dst, h.reg);
+                        }
+                      },
+                    }
+                  },
+                }
+              },
+            }
+          }
+          if !fltcast && !(sln == 2 || sln == 3) && dln == 3 {
+            // THE INT->FLOAT FAMILY (session 60): SCVTF/UCVTF
+            // Dd, Wn/Xn — one instruction both signs (encodings
+            // pinned against the system assembler: scvtf d,w =
+            // 1E620000 / scvtf d,x = 9E620000 / ucvtf d,w =
+            // 1E630000 / ucvtf d,x = 9E630000); the f32 target
+            // keeps the wasm lane's own refusal (parity law)
+            let uns = match cv {
+              Val.Reg(r2u) => {
+                if r2u < f.reg_tys.len() as u32 {
+                  ir_ty_unsigned(f.ty_of(r2u))
+                } else {
+                  false
+                }
+              },
+              _ => {
+                false
+              },
+            };
+            let h = sel_home2(mut sel, ins.dst, "x11", "v31");
+            match arm64_vcode(h.reg) {
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+              Result.Ok(dr) => {
+                match sel_opnd64(mut sel, mut a, cv) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(ys) => {
+                    match arm64_regcode(ys) {
+                      Result.Err(e) => {
+                        return Result.Err(e);
+                      },
+                      Result.Ok(sr) => {
+                        let base: i64 = if uns {
+                          if sln == 1 { 2657288192 } else { 509804544 }
+                        } else {
+                          if sln == 1 { 2657222656 } else { 509739008 }
+                        };
+                        let w = base | sr as i64 << 5 | dr as i64;
+                        a.emit32le(w as u32);
+                        if h.scratch {
+                          sel_store_back64(mut sel, mut a, ins.dst, h.reg);
+                        }
+                      },
+                    }
+                  },
+                }
+              },
+            }
+          }
+          if !fltcast && !(sln == 2 || sln == 3) && dln != 3 {
             // the integer cast (9b cut 6): the operand seats at
             // its use, the lane/sign law routes the encoding
             let h = sel_home2(mut sel, ins.dst, "x11", "v31");

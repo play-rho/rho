@@ -522,6 +522,121 @@ pub fn mn_jg(mut a: Asm, label: string) {
   a.emit8(143);
   a.rel32(label, 0);
 }
+// jae rel32 (0F 83 — the trunc-sat fixup's >=-boundary test: after
+// UCOMISD/UCOMISS the unordered case sets CF=1, so NaN never takes
+// this branch; x >= 2^31/2^63 saturates to the MAX)
+pub fn mn_jae(mut a: Asm, label: string) {
+  a.emit8(15);
+  a.emit8(131);
+  a.rel32(label, 0);
+}
+// jp rel32 (0F 8A — the trunc-sat fixup's NaN test: ucomis sets
+// PF only for unordered, and NaN is the only unordered that
+// reaches the sentinel compare)
+pub fn mn_jp(mut a: Asm, label: string) {
+  a.emit8(15);
+  a.emit8(138);
+  a.rel32(label, 0);
+}
+// js rel32 (0F 88 — the u64->f64 fixup's sign test: bit 63 set
+// means the unsigned value overflows the signed cvtsi2sd input)
+pub fn mn_js(mut a: Asm, label: string) {
+  a.emit8(15);
+  a.emit8(136);
+  a.rel32(label, 0);
+}
+// cmp r32, r32 (39 /r, NO REX.W — the trunc-sat fixup's 32-lane
+// sentinel test: a 32-bit cvtt result is ZERO-extended into the
+// full register, so the 64-bit compare read -1 as 0xFFFFFFFF
+// and every negative i32 diverged; the flags read r1-vs-r2)
+pub fn mn_cmp_r32_r32(mut a: Asm, r1: i32, r2: i32) {
+  if r1 >= 8 || r2 >= 8 {
+    let rex = 64 | r2 >> 3 << 2 | r1 >> 3;
+    a.emit8(rex as u8);
+  }
+  a.emit8(57);
+  let modrm = 192 | (r2 & 7) << 3 | r1 & 7;
+  a.emit8(modrm as u8);
+}
+// cvtsi2sd xmm, r32/r64 (F2 0F 2A /r, w=1 adds REX.W — pinned:
+// xmm0,eax = f2 0f 2a c0 / xmm0,rax = f2 48 0f 2a c0 /
+// xmm1,r8d = f2 41 0f 2a c8 / xmm1,r8 = f2 49 0f 2a c8; the
+// DST rides the reg field, the source the rm field)
+pub fn mn_cvtsi2sd(mut a: Asm, dr: i32, sr: i32, w: bool) {
+  a.emit8(242);
+  if w || dr >= 8 || sr >= 8 {
+    let rex = 64 | if w { 8 } else { 0 } | dr >> 3 << 2 | sr >> 3;
+    a.emit8(rex as u8);
+  }
+  a.emit8(15);
+  a.emit8(42);
+  let m = 192 | dr << 3 | sr & 7;
+  a.emit8(m as u8);
+}
+// cvttss2si r, xmm (F3 0F 2C /r — w=1 adds REX.W for the 64-bit
+// form; pinned against the system assembler:
+// eax,xmm0 = f3 0f 2c c0 / rax,xmm0 = f3 48 0f 2c c0). The raw
+// Intel truncation maps NaN and BOTH overflows onto the
+// "integer indefinite" MIN sentinel — the fixup sequence after
+// it restores the wasm trunc_sat law (NaN -> 0, +overflow -> MAX)
+pub fn mn_cvttss2si(mut a: Asm, dr: i32, sr: i32, w: bool) {
+  a.emit8(243);
+  // the DEST rides the reg field (REX.R at 8+), the SOURCE the
+  // rm field (REX.B at 8+) — the first cut had them swapped and
+  // the xmm0/eax first site masked it (both fields were 0)
+  if w || dr >= 8 || sr >= 8 {
+    let rex = 64 | if w { 8 } else { 0 } | dr >> 3 << 2 | sr >> 3;
+    a.emit8(rex as u8);
+  }
+  a.emit8(15);
+  a.emit8(44);
+  let m = 192 | dr << 3 | sr & 7;
+  a.emit8(m as u8);
+}
+// cvttsd2si r, xmm (F2 0F 2C /r — pinned: eax,xmm0 = f2 0f 2c c0,
+// rax,xmm0 = f2 48 0f 2c c0; dest in reg, source in rm)
+pub fn mn_cvttsd2si(mut a: Asm, dr: i32, sr: i32, w: bool) {
+  a.emit8(242);
+  if w || dr >= 8 || sr >= 8 {
+    let rex = 64 | if w { 8 } else { 0 } | dr >> 3 << 2 | sr >> 3;
+    a.emit8(rex as u8);
+  }
+  a.emit8(15);
+  a.emit8(44);
+  let m = 192 | dr << 3 | sr & 7;
+  a.emit8(m as u8);
+}
+// ucomisd subj, against (66 0F 2E /r — pinned: ucomisd xmm0, xmm1
+// = 66 0f 2e c1; the SUBJECT rides the REG field — the flags read
+// subject-vs-against (jae = subject >= against; unordered sets
+// CF so NaN never takes it); the xmm14 fixup boundary caught the
+// first cut's swapped fields)
+pub fn mn_ucomisd(mut a: Asm, subj: i32, against: i32) {
+  a.emit8(102);
+  if subj >= 8 || against >= 8 {
+    let rex = 64 | subj >> 3 << 2 | against >> 3;
+    a.emit8(rex as u8);
+  }
+  a.emit8(15);
+  a.emit8(46);
+  let m = 192 | subj << 3 | against & 7;
+  a.emit8(m as u8);
+}
+// ucomiss subj, against (BARE 0F 2E /r — NO prefix, the SD form's
+// own; pinned against the system assembler: ucomiss xmm0, xmm14 =
+// 41 0f 2e c6. The first cut rode an F3 prefix — F3 0F 2E is not
+// an encoding (#UD, the SIGILL) and the "pin" had been misread
+// off this compiler's own bytes, not the assembler's)
+pub fn mn_ucomiss(mut a: Asm, subj: i32, against: i32) {
+  if subj >= 8 || against >= 8 {
+    let rex = 64 | subj >> 3 << 2 | against >> 3;
+    a.emit8(rex as u8);
+  }
+  a.emit8(15);
+  a.emit8(46);
+  let m = 192 | subj << 3 | against & 7;
+  a.emit8(m as u8);
+}
 // call r64 (FF /2 — H1b: the walker's indirect call, the first
 // the native side ever emits)
 pub fn mn_call_reg(mut a: Asm, r: i32) {

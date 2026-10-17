@@ -410,7 +410,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -808,6 +808,17 @@ if [ -x ./build/rho-self ]; then
       cmp -s "$TMP/n75.$arch.exp" "$TMP/n75.$arch.out" \
         || fail "cli75 $arch: the pair-cell surface's stdout diverges from boot's reference ($(cat "$TMP/n75.$arch.out" | tr '\n' ' '))"
       say "leg 3 ok: native75 $arch runs the pair-cell element surface ([]string + [][]i32: reads, fills, clones, stores, packs — boot's bytes, exit 42)"
+    elif [ "$probe" = native76 ]; then
+      [ "$rc" = 42 ] || fail "cli76 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      # THE FLOAT<->INT CAST FAMILY: the whole stdout is
+      # byte-pinned against boot's reference (the signed-saturation
+      # law — trunc_sat S form regardless of the target's sign;
+      # arm64 rides FCVTZS alone, amd64 the cvtt+fixup)
+      printf '1 -1\n2147483647 2147483647 2147483647 -2147483648\n0 0\n9223372036854775807 -9223372036854775808\n2147483647 9223372036854775807\n2 2147483647 -2147483648 9223372036854775807\npre\n5\n65\n9\n-7.0 4000000000.0 18446744073709552000.0\n2.0\nok76\n' > "$TMP/n76.$arch.exp"
+      printf '%s\n' "$out" | grep -v '^rc=' > "$TMP/n76.$arch.out"
+      cmp -s "$TMP/n76.$arch.exp" "$TMP/n76.$arch.out" \
+        || fail "cli76 $arch: the cast family's stdout diverges from boot's reference ($(cat "$TMP/n76.$arch.out" | tr '\n' ' '))"
+      say "leg 3 ok: native76 $arch runs the float<->int cast family (trunc_sat S + int converts, all edges — boot's bytes, exit 42)"
     elif [ "$probe" = native71 ]; then
       [ "$rc" = 42 ] || fail "cli71 $arch: expected rc=42, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^shared-ZQ71$' \
@@ -1253,6 +1264,27 @@ if [ -x ./build/rho-self ]; then
     cmp -s "$TMP/mac75.exp" "$TMP/mac75.out" \
         || fail "mac75 pair-cell surface: ($(cat "$TMP/mac75.out" | tr '\n' ' '))"
     say "leg 4 ok: the pair-cell element surface execs on the mac host ([]string + [][]i32, boot's bytes, exit 42)"
+    # session 60's second cut: THE FLOAT<->INT CAST FAMILY on the
+    # mac host — and the ride-along: the float formatter's own
+    # rt dep chain (k.append -> nmemcpy -> k.buf_alloc -> k.alloc
+    # -> nalloc) now seeds under wants_nflt (a pure float-print
+    # program trips no k.* user call; the mac build died on the
+    # dangling fn_k.append label — a latent mac-lane defect this
+    # E2E caught). Fresh-name copy per the mac exec-cache law
+    cp tests/ir/native76.rho "$TMP/mac76.rho"
+    cap 120 ./build/rho-self build "$TMP/mac76.rho" --target=native-mac-arm64 \
+        >"$TMP/mac76.log" 2>&1 \
+        || fail "rho-self native-mac cast build: $(tail -1 "$TMP/mac76.log")"
+    cp "$TMP/mac76.mac-arm64" "$TMP/mac76.run"
+    chmod +x "$TMP/mac76.run"
+    o76=$(cap 20 "$TMP/mac76.run" 2>/dev/null)
+    o76rc=$(cap 20 "$TMP/mac76.run" >/dev/null 2>&1; echo $?)
+    [ "$o76rc" = 42 ] || fail "mac76 exec: expected rc=42, got '$o76rc'"
+    printf '1 -1\n2147483647 2147483647 2147483647 -2147483648\n0 0\n9223372036854775807 -9223372036854775808\n2147483647 9223372036854775807\n2 2147483647 -2147483648 9223372036854775807\npre\n5\n65\n9\n-7.0 4000000000.0 18446744073709552000.0\n2.0\nok76\n' > "$TMP/mac76.exp"
+    printf '%s\n' "$o76" > "$TMP/mac76.out"
+    cmp -s "$TMP/mac76.exp" "$TMP/mac76.out" \
+        || fail "mac76 cast family: ($(cat "$TMP/mac76.out" | tr '\n' ' '))"
+    say "leg 4 ok: the float<->int cast family execs on the mac host (trunc_sat edges + int converts, boot's bytes, exit 42)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

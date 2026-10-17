@@ -1,0 +1,124 @@
+// native76.rho — THE FLOAT->INT TRUNCATION FAMILY E2E (session
+// 60's second cut): f32/f64 -> i32/u32/i64/u64 seat natively on
+// both ISels. THE SIGNED-SATURATION LAW: boot's own emission is
+// the S trunc_sat form regardless of the target's sign (2^63 as
+// u32 saturates through INT32_MAX), so the native seats match
+// it — arm64 rides FCVTZS alone (ARM's saturation IS the wasm
+// trunc_sat law), amd64 rides cvttsd2si/cvttss2si + the fixup
+// (Intel maps NaN and BOTH overflows onto the integer-
+// indefinite MIN; the sentinel compare dispatches through
+// ucomis against the 2^31/2^63 boundary: >= boundary -> MAX,
+// NaN -> 0). Retires the native child's named blocker (the
+// compiler's own source casts a float to u32).
+fn scale(x: f64, k: f64) -> f64 {
+  return x * k;
+}
+fn main() -> i32 {
+  // row 1: the plain truncations, toward zero
+  let a: f64 = 1.9;
+  let b: f64 = -1.9;
+  if a as i32 != 1 {
+    return 1;
+  }
+  if b as i32 != -1 {
+    return 2;
+  }
+  printf("{} {}\n", a as i32, b as i32);
+  // row 2: THE SATURATION EDGES at the i32 lane — both overflows
+  // and NaN; multiple casts in one expression (the regression
+  // row: the second cast's seat read the first's source pre-fix)
+  let big: f64 = 1e300;
+  let neg: f64 = -1e300;
+  printf("{} {} {} {}\n", 2147483647.0 as i32, 2147483648.0 as i32, big as i32, neg as i32);
+  if big as i32 != 2147483647 {
+    return 3;
+  }
+  if neg as i32 != -2147483648 {
+    return 4;
+  }
+  let nan_v = 0.0 / 0.0;
+  if nan_v as i32 != 0 {
+    return 5;
+  }
+  printf("{} {}\n", nan_v as i32, (0.0 / 0.0) as u32);
+  // row 3: the i64 lane's own edges (2^63 both sides)
+  let two63: f64 = 9223372036854775808.0;
+  printf("{} {}\n", two63 as i64, neg as i64);
+  if two63 as i64 != 9223372036854775807 {
+    return 6;
+  }
+  if neg as i64 != -9223372036854775808 {
+    return 7;
+  }
+  // row 4: the u32/u64 targets ride the S form (boot's law: the
+  // saturation goes through the SIGNED lane's limits)
+  if two63 as u32 != 2147483647 {
+    return 8;
+  }
+  if a as u32 != 1 {
+    return 9;
+  }
+  printf("{} {}\n", two63 as u32, big as u64);
+  // row 5: the f32 sources — their own boundary forms
+  let f: f32 = 2.9;
+  let fbig: f32 = 1e30;
+  let fneg: f32 = -1e30;
+  if f as i32 != 2 {
+    return 10;
+  }
+  printf("{} {} {} {}\n", f as i32, fbig as i32, fneg as i32, fbig as i64);
+  if fbig as i32 != 2147483647 {
+    return 11;
+  }
+  if fneg as i32 != -2147483648 {
+    return 12;
+  }
+  // row 6: a spilled source — the value lives ACROSS calls, so
+  // the cast's operand reloads from its slot (the modrm-swap
+  // regression's own shape)
+  let live: f64 = scale(2.5, 2.0);
+  printf("pre\n");
+  printf("{}\n", live as i32);
+  if live as i32 != 5 {
+    return 13;
+  }
+  // row 7: casts under loop pressure (the interval walk's use
+  // counts; the induction rides its own lane)
+  let mut i: i32 = 0;
+  let mut acc: i32 = 0;
+  while i < 10 {
+    let t: f64 = (i as f64) * 1.5;
+    acc = acc + t as i32;
+    i = i + 1;
+  }
+  if acc != 65 {
+    return 14;
+  }
+  printf("{}\n", acc);
+  // row 8: the fn-edge — the cast result crosses a call boundary
+  // as an argument
+  printf("{}\n", scale(3.0, 3.0) as i32);
+  // row 9: THE INT->FLOAT FAMILY — signed lanes ride the direct
+  // convert; u32 zero-widens; u64 carries the halving fixup
+  // (bit-63 values overflow the signed cvt input on amd64; arm64
+  // rides UCVTF alone)
+  let si: i64 = -7;
+  let ui: u32 = 4000000000;
+  let ul: u64 = 18446744073709551615;
+  if si as f64 != -7.0 {
+    return 15;
+  }
+  if ui as f64 != 4000000000.0 {
+    return 16;
+  }
+  if ul as f64 != 18446744073709551616.0 {
+    return 17;
+  }
+  printf("{} {} {}\n", si as f64, ui as f64, ul as f64);
+  if (2 as f64) * 2.5 != 5.0 {
+    return 18;
+  }
+  printf("{}\n", 2 as f64);
+  printf("ok76\n");
+  return 42;
+}

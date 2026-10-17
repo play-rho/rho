@@ -1883,6 +1883,28 @@ fn eq_bytes(code: []u8, want: []u8) -> bool {
   }
   return true;
 }
+// session 60: a hex-string byte literal for the byte-pin rows
+// (the cast seats' pins run long — the decimal arrays were
+// unreadable against the disassembler's own output)
+fn hv(c: u8) -> i32 {
+  if c >= 48 && c <= 57 {
+    return (c - 48) as i32;
+  }
+  if c >= 97 && c <= 102 {
+    return (c - 87) as i32;
+  }
+  return -1;
+}
+fn bytes_of(s: string) -> []u8 {
+  let n = len(s) / 2;
+  let mut out = make([]u8, n, 0);
+  let mut i: usize = 0;
+  while i < n as usize {
+    out[i] = (hv(s[i * 2]) * 16 + hv(s[i * 2 + 1])) as u8;
+    i = i + 1;
+  }
+  return out;
+}
 // the LE 32-bit word at byte offset i (the arm64 rows pin words)
 fn wd(code: []u8, i: i32) -> i64 {
   return code[i as usize] as i64 | code[(i + 1) as usize] as i64 << 8 | code[(i + 2) as usize] as i64 << 16 | code[(i + 3) as usize] as i64 << 24;
@@ -2581,6 +2603,166 @@ test "native 60 (twin): the pair-cell element surface — native75 builds (arm64
     Result.Ok(b2) => {
       assert(b2[0] == 127 && b2[1] == 69 && b2[2] == 76 && b2[3] == 70);
       assert(len(b2) as i64 > 8192);
+    },
+  }
+}
+// session 60's cast-seat builders (the float<->int family's pin
+// rows share them): src lane + the cast inst, one fn, ret dst
+fn mk_f2i(lane_src: u32, to: IrTy, dst_ty: IrTy) -> IrFunc {
+  let lv = Vec[u32] { buf: [1, lane_src, 0], n: 3 };
+  let mut ps = Vec[IrParam] { buf: [], n: 0 };
+  ps.push(IrParam { reg: 0, ty: IrTy.I64 });
+  ps.push(IrParam { reg: 1, ty: IrTy.F64 });
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 2, op: IrOp.Cast(to, Val.Reg(1)) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
+  return IrFunc { name: "c", params: ps, ret: dst_ty, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [IrTy.I64, IrTy.F64, dst_ty], n: 3 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+}
+fn mk_i2f(src_lane: u32, src_ty: IrTy) -> IrFunc {
+  let lv = Vec[u32] { buf: [1, src_lane, 3], n: 3 };
+  let mut ps = Vec[IrParam] { buf: [], n: 0 };
+  ps.push(IrParam { reg: 0, ty: IrTy.I64 });
+  ps.push(IrParam { reg: 1, ty: src_ty });
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 2, op: IrOp.Cast(IrTy.F64, Val.Reg(1)) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
+  return IrFunc { name: "c", params: ps, ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [IrTy.I64, src_ty, IrTy.F64], n: 3 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+}
+test "native 61: THE FLOAT->INT TRUNCATION SEATS — the signed-saturation law, byte-pinned both ISAs" {
+  // amd64 f64->i32: cvttsd2si + movsxd (THE SIGN-EXTENSION LAW —
+  // an i32 lane rides its home sign-extended; the 32-bit cvtt
+  // zero-extends), the sign-extended INT32_MIN sentinel
+  // (0xFFFFFFFF80000000), the 2^31 f64 boundary into xmm14,
+  // UCOMISD (66 41 0F 2E — the subject in the REG field), jae/jp,
+  // MAX/0 — the whole fixup in one pin
+  match isel_amd64(mk_f2i(3, IrTy.I32, IrTy.I32)) {
+    Result.Err(e) => {
+      panic("f2i-amd: " + e);
+    },
+    Result.Ok(b) => {
+      let want = bytes_of("554889e54889f8f20f2cc04863c049bb00000080ffffffff4c39d80f853e00000049ba000000000000e041664d0f6ef266410f2ec60f830b0000000f8a14000000e91900000048b8ffffff7f00000000e90a00000048b800000000000000004889c0c9c3");
+      assert(eq_bytes(b, want));
+    },
+  }
+  // amd64 f32->i32: the BARE UCOMISS law — 0F 2E with NO prefix
+  // (the SD form's own; an F3 there is not an encoding, the
+  // first cut's SIGILL) and the 2^31 F32 boundary (0x4F000000)
+  match isel_amd64(mk_f2i(2, IrTy.I32, IrTy.I32)) {
+    Result.Err(e) => {
+      panic("f2i-amd-f32: " + e);
+    },
+    Result.Ok(b2) => {
+      let want2 = bytes_of("554889e54889f8f30f2cc04863c049bb00000080ffffffff4c39d80f853d00000049ba0000004f00000000664d0f6ef2410f2ec60f830b0000000f8a14000000e91900000048b8ffffff7f00000000e90a00000048b800000000000000004889c0c9c3");
+      assert(eq_bytes(b2, want2));
+    },
+  }
+  // amd64 f64->i64: the 64-bit sentinel (0x8000000000000000), the
+  // 2^63 f64 boundary, the INT64_MAX saturate — no movsxd
+  match isel_amd64(mk_f2i(3, IrTy.I64, IrTy.I64)) {
+    Result.Err(e) => {
+      panic("f2i-amd-64: " + e);
+    },
+    Result.Ok(b3) => {
+      let want3 = bytes_of("554889e54889f8f2480f2cc049bb00000000000000804c39d80f853e00000049ba000000000000e043664d0f6ef266410f2ec60f830b0000000f8a14000000e91900000048b8ffffffffffffff7fe90a00000048b800000000000000004889c0c9c3");
+      assert(eq_bytes(b3, want3));
+    },
+  }
+  // arm64: FCVTZS alone IS the trunc_sat law (NaN -> 0, overflow
+  // -> the limits — empirically pinned on the host); the W forms
+  // ride SXTW after them (the sign-extension law's arm64 twin)
+  match isel_arm64(mk_f2i(3, IrTy.I32, IrTy.I32)) {
+    Result.Err(e) => {
+      panic("f2i-arm: " + e);
+    },
+    Result.Ok(b4) => {
+      // fcvtzs w0, d0 (1E780000) + sxtw x0, w0 (93407C00) + ret
+      let want4 = bytes_of("0000781e007c4093c0035fd6");
+      assert(eq_bytes(b4, want4));
+    },
+  }
+  match isel_arm64(mk_f2i(3, IrTy.I64, IrTy.I64)) {
+    Result.Err(e) => {
+      panic("f2i-arm-64: " + e);
+    },
+    Result.Ok(b5) => {
+      // fcvtzs x0, d0 (9E780000) + ret — no sxtw at the 64-lane
+      let want5 = bytes_of("0000789ec0035fd6");
+      assert(eq_bytes(b5, want5));
+    },
+  }
+  match isel_arm64(mk_f2i(2, IrTy.I64, IrTy.I64)) {
+    Result.Err(e) => {
+      panic("f2i-arm-f32: " + e);
+    },
+    Result.Ok(b6) => {
+      // fcvtzs x0, s0 (9E380000) + ret
+      let want6 = bytes_of("0000389ec0035fd6");
+      assert(eq_bytes(b6, want6));
+    },
+  }
+}
+test "native 61 (twin): THE INT->FLOAT SEATS — signed/u32/u64 laws, byte-pinned both ISAs" {
+  // amd64 i64->f64: cvtsi2sd (F2 REX.W 0F 2A — the pinned
+  // reg-field dst) + the f64 ret seat
+  match isel_amd64(mk_i2f(1, IrTy.I64)) {
+    Result.Err(e) => {
+      panic("i2f-amd: " + e);
+    },
+    Result.Ok(b) => {
+      let want = bytes_of("554889e54889f84889f2f2480f2ac2660f28c0c9c3");
+      assert(eq_bytes(b, want));
+    },
+  }
+  // amd64 u32->f64: the 32-bit move zero-extends into r10
+  // (41 89 D2), then the 64-bit cvt
+  match isel_amd64(mk_i2f(0, IrTy.U32)) {
+    Result.Err(e) => {
+      panic("i2f-amd-u32: " + e);
+    },
+    Result.Ok(b2) => {
+      let want2 = bytes_of("554889e54889f84889f24189d2f2490f2ac2660f28c0c9c3");
+      assert(eq_bytes(b2, want2));
+    },
+  }
+  // amd64 u64->f64: THE HALVING FIXUP — test/js, the plain cvt,
+  // then shr-1 | &1 | cvt | addsd (bit-63 values overflow the
+  // signed cvt input; halve, OR the lost bit, double)
+  match isel_amd64(mk_i2f(1, IrTy.U64)) {
+    Result.Err(e) => {
+      panic("i2f-amd-u64: " + e);
+    },
+    Result.Ok(b3) => {
+      let want3 = bytes_of("554889e54889f84889f24885d20f880a000000f2480f2ac2e91d0000004989d249c1ea014989d34981e3010000004d09daf2490f2ac2f20f58c0660f28c0c9c3");
+      assert(eq_bytes(b3, want3));
+    },
+  }
+  // arm64: SCVTF/UCVTF one instruction each sign (9E622000 scvtf
+  // d,x / 9E630000 ucvtf d,x / 1E630000 ucvtf d,w — all pinned
+  // against the system assembler)
+  match isel_arm64(mk_i2f(1, IrTy.I64)) {
+    Result.Err(e) => {
+      panic("i2f-arm: " + e);
+    },
+    Result.Ok(b4) => {
+      assert(eq_bytes(b4, bytes_of("2000629ec0035fd6")));
+    },
+  }
+  match isel_arm64(mk_i2f(1, IrTy.U64)) {
+    Result.Err(e) => {
+      panic("i2f-arm-u64: " + e);
+    },
+    Result.Ok(b5) => {
+      assert(eq_bytes(b5, bytes_of("2000639ec0035fd6")));
+    },
+  }
+  match isel_arm64(mk_i2f(0, IrTy.U32)) {
+    Result.Err(e) => {
+      panic("i2f-arm-u32: " + e);
+    },
+    Result.Ok(b6) => {
+      assert(eq_bytes(b6, bytes_of("2000631ec0035fd6")));
     },
   }
 }
@@ -4016,7 +4198,9 @@ test "native 9b cut 6: the integer cast surface (both ISAs) and the by-name refu
       },
     }
   };
-  // the by-name refusals: a float target, a sub-32 truncation
+  // the by-name refusals: the int->f64 seat LANDED (session 60 —
+  // the pin flipped from refusal to the cvtsi2sd build); the
+  // sub-32 truncation family keeps its named refusal
   {
     let mut ps = Vec[IrParam] { buf: [], n: 0 };
     ps.push(IrParam { reg: 0, ty: IrTy.I64 });
@@ -4026,12 +4210,10 @@ test "native 9b cut 6: the integer cast surface (both ISAs) and the by-name refu
     b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(1)) });
     let ff = IrFunc { name: "cf", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: Vec[u32] { buf: [1, 3], n: 2 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
     match isel_amd64(ff) {
-      Result.Ok(_) => {
-        panic("the f64 cast must refuse");
-      },
       Result.Err(e) => {
-        assert(str_contains(e, "float/vector casts"));
+        panic("the int->f64 cast must build (session 60's seat): " + e);
       },
+      Result.Ok(_) => {},
     }
     let mut ps2 = Vec[IrParam] { buf: [], n: 0 };
     ps2.push(IrParam { reg: 0, ty: IrTy.I64 });

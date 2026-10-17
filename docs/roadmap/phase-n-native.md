@@ -1305,3 +1305,21 @@ and `intrinsics.native` (D6).
       on all six roads (native75); the row-surface refusals are
       gone. THE CHILD'S REMAINING NAMED BLOCKER: the float-to-u32
       cast family, unchanged.]
+      [THE FLOAT<->INT CAST FAMILY LANDED 2026-10-17 session 60's
+      second cut — the child's LAST named blocker retired; full
+      record in the live log: float->int is the SIGNED saturating
+      truncation regardless of the target's sign (boot's own
+      law), arm64 rides FCVTZS alone (ARM's saturation IS
+      trunc_sat, empirically pinned), amd64 rides cvtt + the
+      ucomis fixup (NaN->0, +overflow->MAX); int->float keys on
+      the source's sign (SCVTF/UCVTF; amd64's u64 carries the
+      halving fixup); THE SIGN-EXTENSION LAW — an i32 lane rides
+      its 64-bit home sign-extended (movsxd/SXTW after the 32-bit
+      cvtt). RIDE-ALONG: a latent mac-lane defect — pure
+      float-print programs never seeded the formatter's k.append
+      rt chain (dangling label; the wants_nflt seeding now rides
+      it, deduped). native76 execs byte-identical on all six
+      roads; battery_native 117/117 with the byte-pin rows. THE
+      CHILD'S NEXT BLOCKERS ARE NOW UNREGISTERED TERRITORY — the
+      native_ring leg 2 (the interpreted native child, cap 3h)
+      re-flights on this stack.]
