@@ -188,6 +188,10 @@ static u8 opcode_of(WOp op, u8 *prefix) {
     case OP_F32_DEMOTE_F64: return 0xB6;
     case OP_F32_CONVERT_S_I32: return 0xB2;
     case OP_F32_CONVERT_U_I32: return 0xB3;
+    // f32.convert_i64_s/u — 0xB4/0xB5, pinned against wat2wasm
+    // (the spec's own order: the f32 convert band precedes demote)
+    case OP_F32_CONVERT_S_I64: return 0xB4;
+    case OP_F32_CONVERT_U_I64: return 0xB5;
     case OP_F64_CONVERT_U_I32: return 0xB8;
     case OP_F64_CONVERT_U_I64: return 0xBA;
     case OP_F64_CONVERT_S_I32: return 0xB7;
@@ -648,6 +652,8 @@ static const char *wat_op(WOp op) {
     case OP_F64_DIV: return "f64.div";
     case OP_F32_CONVERT_S_I32: return "f32.convert_i32_s";
     case OP_F32_CONVERT_U_I32: return "f32.convert_i32_u";
+    case OP_F32_CONVERT_S_I64: return "f32.convert_i64_s";
+    case OP_F32_CONVERT_U_I64: return "f32.convert_i64_u";
     case OP_F64_CONVERT_U_I32: return "f64.convert_i32_u";
     case OP_F64_CONVERT_U_I64: return "f64.convert_i64_u";
     case OP_F64_CONVERT_S_I32: return "f64.convert_i32_s";

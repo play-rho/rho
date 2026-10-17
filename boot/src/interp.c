@@ -212,6 +212,8 @@ static WOp op_from_code(u8 prefix, u8 code) {
     case 0xAD: return OP_I64_EXTEND_I32_U;
     case 0xB2: return OP_F32_CONVERT_S_I32;
     case 0xB3: return OP_F32_CONVERT_U_I32;
+    case 0xB4: return OP_F32_CONVERT_S_I64;
+    case 0xB5: return OP_F32_CONVERT_U_I64;
     case 0xB8: return OP_F64_CONVERT_U_I32;
     case 0xBA: return OP_F64_CONVERT_U_I64;
     case 0xB6: return OP_F32_DEMOTE_F64;
@@ -2115,6 +2117,8 @@ static bool step(Exe *x) {
     case OP_F64_CONVERT_S_I64: push_f64(x, (double)(i64)pop(x)); return true;
     case OP_F32_CONVERT_S_I32: { float fr = (float)(i32)(u32)pop(x); push_f32(x, fr); return true; }
     case OP_F32_CONVERT_U_I32: { float fr = (float)(u32)pop(x); push_f32(x, fr); return true; }
+    case OP_F32_CONVERT_S_I64: { float fr = (float)(i64)pop(x); push_f32(x, fr); return true; }
+    case OP_F32_CONVERT_U_I64: { float fr = (float)pop(x); push_f32(x, fr); return true; }
     case OP_F64_CONVERT_U_I32: push_f64(x, (double)(u32)pop(x)); return true;
     case OP_F64_CONVERT_U_I64: push_f64(x, (double)pop(x)); return true;
     case OP_F32_DEMOTE_F64: { float fr = (float)f64_of(pop(x)); push_f32(x, fr); return true; }

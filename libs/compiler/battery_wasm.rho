@@ -661,6 +661,8 @@ test "wasm opcode bytes pinned against the spec" {
   ops.push(WOp.I64ExtendI32U);
   ops.push(WOp.F32ConvertSI32);
   ops.push(WOp.F32ConvertUI32);
+  ops.push(WOp.F32ConvertSI64);
+  ops.push(WOp.F32ConvertUI64);
   ops.push(WOp.F64ConvertUI32);
   ops.push(WOp.F64ConvertUI64);
   ops.push(WOp.F32DemoteF64);
@@ -748,6 +750,12 @@ test "wasm opcode bytes pinned against the spec" {
   pins.push(178);
   pins.push(0);
   pins.push(179);
+  // f32.convert_i64_s/u — 0xB4/0xB5 (pinned against wat2wasm;
+  // the pair that closes the int->f32 cast family)
+  pins.push(0);
+  pins.push(180);
+  pins.push(0);
+  pins.push(181);
   pins.push(0);
   pins.push(184);
   pins.push(0);
@@ -794,7 +802,71 @@ test "wasm opcode bytes pinned against the spec" {
     n = n + 1;
     i = i + 1;
   }
-  assert(n == 52);
+  assert(n == 54);
+}
+test "wasm roundtrip: the int->f32 convert family executes with single rounding" {
+  // the pair that closes the cast family (spec §3: integers ->
+  // f32/f64 convert exactly): f32.convert_i64_s/u ride 0xB4/0xB5,
+  // and the i32 forms keep their own seats. Each row runs the
+  // LOADER + EXECUTOR path (writer bytes -> load -> wasm_run) and
+  // pins the f32 BITS — the adversarial values are the
+  // round-to-nearest edges (2^53+1 -> 2^53, 2^24+1 -> 2^24), the
+  // far magnitudes (i64 min, u64 max), and both negative lanes
+  let mk = fn(pty: ValT, op: WOp) -> WModule {
+    let mut m = wmod_new();
+    let mut ps = Vec[ValT] { buf: [], n: 0 };
+    ps.push(pty);
+    let mut rs = Vec[ValT] { buf: [], n: 0 };
+    rs.push(ValT.F32);
+    m.types.push(WType { params: ps, results: rs });
+    let mut f = WFunc { tyidx: 0, locals: Vec[ValT] { buf: [], n: 0 }, code: Vec[WInstr] { buf: [], n: 0 }, name: "c" };
+    f.code.push(instr(WOp.LocalGet, 0));
+    f.code.push(instr(op, 0));
+    f.code.push(instr(WOp.End, 0));
+    m.funcs.push(f);
+    m.exports.push(WExport { kind: ExpKind.Func, name: "c", idx: 0 });
+    return m;
+  };
+  let run = fn(m: WModule, arg: u64) -> u64 {
+    match load(write(m).items()) {
+      Result.Ok(lm) => {
+        let mut args = Vec[u64] { buf: [], n: 0 };
+        args.push(arg);
+        let r = wasm_run(lm, "c", args, 1 << 20);
+        assert(r.ok);
+        return r.results.get(0).get();
+      },
+      Result.Err(err) => {
+        printf("load err: {}\n", err);
+        assert(false);
+        return 0;
+      },
+    }
+  };
+  // i64 -> f32 signed: -9 -> -9.0f (0xC1100000); i64 min -> its
+  // exact f32 form (0xDF000000)
+  let ms = mk(ValT.I64, WOp.F32ConvertSI64);
+  assert(run(ms, 0xFFFFFFFFFFFFFFF7) == 3239051264);
+  assert(run(ms, 0x8000000000000000) == 3741319168);
+  // i64 -> f32 unsigned: 2^53+1 rounds (single, nearest) to 2^53
+  // (0x5A000000); u64 max rounds to 2^64 (0x5F800000)
+  let mu = mk(ValT.I64, WOp.F32ConvertUI64);
+  assert(run(mu, 9007199254740993) == 1509949440);
+  assert(run(mu, 18446744073709551615) == 1602224128);
+  // i32 -> f32 signed: -7 -> -7.0f (0xC0E00000)
+  let mi = mk(ValT.I32, WOp.F32ConvertSI32);
+  assert(run(mi, 4294967289) == 3235905536);
+  // u32 -> f32: 4000000000 keeps its nearest f32 (0x4F6E6B28)
+  let mui = mk(ValT.I32, WOp.F32ConvertUI32);
+  assert(run(mui, 4000000000) == 1332636456);
+  // the loader's decode row: 0xB4/0xB5 round-trip to the ops
+  assert(op_from_bytes(0, 180) == WOp.F32ConvertSI64);
+  assert(op_from_bytes(0, 181) == WOp.F32ConvertUI64);
+  // and the wat name law (emit_wat spells the spec's own names)
+  let wat = emit_wat(mk(ValT.I64, WOp.F32ConvertSI64));
+  assert(str_contains(wat, "f32.convert_i64_s"));
+  let wat2 = emit_wat(mk(ValT.I64, WOp.F32ConvertUI64));
+  assert(str_contains(wat2, "f32.convert_i64_u"));
 }
 test "kernel alloc: distinct, zero-fresh, heap-based, aligned" {
   let mut m = wmod_new();

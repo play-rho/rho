@@ -380,6 +380,12 @@ fn op_name(op: WOp) -> string {
     WOp.F32ConvertUI32 => {
       return "f32.convert_i32_u";
     },
+    WOp.F32ConvertSI64 => {
+      return "f32.convert_i64_s";
+    },
+    WOp.F32ConvertUI64 => {
+      return "f32.convert_i64_u";
+    },
     WOp.F64ConvertUI32 => {
       return "f64.convert_i32_u";
     },

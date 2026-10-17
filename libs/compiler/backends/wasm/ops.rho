@@ -123,6 +123,8 @@ pub enum WOp {
   F32ConvertUI32,
   F64ConvertUI32,
   F64ConvertUI64,
+  F32ConvertSI64,
+  F32ConvertUI64,
   I32TruncSatF32,
   I32TruncSatF64,
   I64TruncSatF32,
@@ -491,6 +493,15 @@ pub fn op_bytes(op: WOp) -> OpBytes {
     },
     WOp.F32ConvertUI32 => {
       return ob(0, 179);
+    },
+    // f32.convert_i64_s/u — 0xB4/0xB5, pinned against wat2wasm
+    // (the f32 convert band precedes demote's 0xB6 in the spec's
+    // own order)
+    WOp.F32ConvertSI64 => {
+      return ob(0, 180);
+    },
+    WOp.F32ConvertUI64 => {
+      return ob(0, 181);
     },
     WOp.F64ConvertUI32 => {
       return ob(0, 184);
@@ -905,6 +916,12 @@ pub fn op_from_bytes(prefix: u8, code: u8) -> WOp {
   }
   if code == 179 {
     return WOp.F32ConvertUI32;
+  }
+  if code == 180 {
+    return WOp.F32ConvertSI64;
+  }
+  if code == 181 {
+    return WOp.F32ConvertUI64;
   }
   if code == 182 {
     return WOp.F32DemoteF64;

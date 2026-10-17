@@ -1690,6 +1690,9 @@ void emit_expr(Em *em, Node *n) {
             if (fl == VT_I32 && tl == VT_F32)
                 e(em, ty_is_unsigned(from) ? OP_F32_CONVERT_U_I32
                                            : OP_F32_CONVERT_S_I32, 0);
+            else if (fl == VT_I64 && tl == VT_F32)
+                e(em, ty_is_unsigned(from) ? OP_F32_CONVERT_U_I64
+                                           : OP_F32_CONVERT_S_I64, 0);
             else if (fl == VT_I32 && tl == VT_F64)
                 e(em, ty_is_unsigned(from) ? OP_F64_CONVERT_U_I32
                                            : OP_F64_CONVERT_S_I32, 0);

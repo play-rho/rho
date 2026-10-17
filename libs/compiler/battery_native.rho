@@ -2765,10 +2765,11 @@ test "native 61 (twin): THE INT->FLOAT SEATS — signed/u32/u64 laws, byte-pinne
       assert(eq_bytes(b6, bytes_of("2000631ec0035fd6")));
     },
   }
-  // THE NEGATIVE SIDE: the f32 TARGET keeps its named refusal on
-  // both isels (the wasm lane's own parity law — irgen refuses
-  // the int->f32 lane pair); and a raw f64 IMMEDIATE under an
-  // int-target cast refuses too (the driver's fixup materializes
+  // THE NEGATIVE SIDE: the f32 TARGET keeps its NAMED refusal on
+  // both isels — a deferral, not parity (the wasm lane seats the
+  // int->f32 family since the 0xB4/0xB5 cut; the native f32-int
+  // convert seat rides a later cut); and a raw f64 IMMEDIATE under
+  // an int-target cast refuses too (the driver's fixup materializes
   // literals BEFORE the isel — the cast-args-are-registers law;
   // an immediate reaching the isel means the driver step was
   // skipped)
@@ -2784,7 +2785,7 @@ test "native 61 (twin): THE INT->FLOAT SEATS — signed/u32/u64 laws, byte-pinne
     let f32f = IrFunc { name: "c", params: ps, ret: IrTy.F32, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
     match isel_amd64(f32f) {
       Result.Ok(_) => {
-        panic("the int->f32 cast must refuse on amd64 (the wasm parity law)");
+        panic("the int->f32 cast must refuse on amd64 (the native f32-int seat rides a later cut)");
       },
       Result.Err(e) => {
         assert(str_contains(e, "isel_amd64"));
@@ -2793,7 +2794,7 @@ test "native 61 (twin): THE INT->FLOAT SEATS — signed/u32/u64 laws, byte-pinne
     }
     match isel_arm64(f32f) {
       Result.Ok(_) => {
-        panic("the int->f32 cast must refuse on arm64 (the wasm parity law)");
+        panic("the int->f32 cast must refuse on arm64 (the native f32-int seat rides a later cut)");
       },
       Result.Err(e) => {
         assert(str_contains(e, "isel_arm64"));

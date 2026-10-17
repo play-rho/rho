@@ -2181,6 +2181,21 @@ fn step(mut x: Exe) -> i32 {
       push_f32(mut x, v as f64);
       return 0;
     },
+    WOp.F32ConvertSI64 => {
+      // single rounding by construction: the rho as narrows to
+      // the f32 lane directly, the promote is exact, and the
+      // push's demote is the identity (a double-round through
+      // f64 could diverge from the engine's direct convert on
+      // adversarial midpoints)
+      let v = pop(mut x) as i64;
+      push_f32(mut x, (v as f32) as f64);
+      return 0;
+    },
+    WOp.F32ConvertUI64 => {
+      let v = pop(mut x);
+      push_f32(mut x, (v as f32) as f64);
+      return 0;
+    },
     WOp.F64ConvertSI32 => {
       let v = (pop(mut x) as u32) as i32;
       push_f64(mut x, v as f64);

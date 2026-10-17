@@ -410,6 +410,8 @@ static void opcode_pins(void) {
         { OP_I64_EXTEND_I32_U, 0x00, 0xAD },
         { OP_F32_CONVERT_S_I32, 0x00, 0xB2 },
         { OP_F32_CONVERT_U_I32, 0x00, 0xB3 },
+        { OP_F32_CONVERT_S_I64, 0x00, 0xB4 },
+        { OP_F32_CONVERT_U_I64, 0x00, 0xB5 },
         { OP_F64_CONVERT_U_I32, 0x00, 0xB8 },
         { OP_F64_CONVERT_U_I64, 0x00, 0xBA },
         { OP_F32_DEMOTE_F64, 0x00, 0xB6 },

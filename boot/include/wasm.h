@@ -60,6 +60,10 @@ typedef enum {
     // W.0.2.3j: the SIMD family — 0xFD-prefixed; imm carries the
     // subopcode, t1 the lane immediate (extract/replace)
     OP_SIMD, OP_SIMD_V128_LOAD, OP_SIMD_V128_STORE,
+    // appended after the family tail: the f32<-i64 converts (the
+    // spec's 0xB4/0xB5), late additions kept at the enum's end so
+    // stale objects stay link-compatible through incremental builds
+    OP_F32_CONVERT_S_I64, OP_F32_CONVERT_U_I64,
 } WOp;
 
 typedef struct WInstr {

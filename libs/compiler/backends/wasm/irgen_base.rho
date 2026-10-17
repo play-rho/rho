@@ -540,6 +540,15 @@ pub fn emit_conv(mut g: Gen, st: IrTy, t: IrTy) {
             g.code.push(instr(WOp.F64ConvertUI32, 0));
           }
         },
+        // int -> f32 (spec §3: exact, round to nearest, narrow;
+        // the interpreter's own source rides this pair)
+        ValT.F32 => {
+          if is_signed_ty(st) {
+            g.code.push(instr(WOp.F32ConvertSI32, 0));
+          } else {
+            g.code.push(instr(WOp.F32ConvertUI32, 0));
+          }
+        },
         _ => {
           g.err = "irgen: this cast lane pair rides the battery";
         },
@@ -558,6 +567,15 @@ pub fn emit_conv(mut g: Gen, st: IrTy, t: IrTy) {
             g.code.push(instr(WOp.F64ConvertSI64, 0));
           } else {
             g.code.push(instr(WOp.F64ConvertUI64, 0));
+          }
+        },
+        // int -> f32 (spec §3; the i64 pair is the one boot
+        // itself miscompiled — the raw i64 rode the f32 slot)
+        ValT.F32 => {
+          if is_signed_ty(st) {
+            g.code.push(instr(WOp.F32ConvertSI64, 0));
+          } else {
+            g.code.push(instr(WOp.F32ConvertUI64, 0));
           }
         },
         _ => {
