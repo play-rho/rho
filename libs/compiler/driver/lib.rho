@@ -3234,10 +3234,17 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
                   return Result.Err("native: walk_stamp needs a register operand (the slice data pointer)");
                 },
               }
+              // THE DEAD-DST LAW: the stamp writes memory, but
+              // its dst field still DEFINES in the interval walk
+              // (the generic arm) — dst 0 would drag an early
+              // live value's start past the calls it spans (the
+              // two-read miscompile: the lit pair's consts stopped
+              // parking); a fresh dead vreg owns the slot
               let nwalk2: u32 = ls.walkers.len() as u32;
               let adj = f3.vreg(IrTy.I32);
+              let dead = f3.vreg(IrTy.I32);
               ni4.push(Inst { dst: adj, op: IrOp.Bin(BinKind.Add, bop, Val.I64(-24)) });
-              ni4.push(Inst { dst: 0, op: IrOp.WalkStampId(Val.Reg(adj), 1 + nwalk2 + sidx2) });
+              ni4.push(Inst { dst: dead, op: IrOp.WalkStampId(Val.Reg(adj), 1 + nwalk2 + sidx2) });
               done4 = true;
             },
             _ => {},

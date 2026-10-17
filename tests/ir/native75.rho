@@ -1,0 +1,106 @@
+// native75.rho — THE PAIR-CELL ELEMENT SURFACE E2E (session 60):
+// []string and [][]i32 element classes run natively — the pair
+// cell parks (ptr, len) in 8 bytes; the literal parks, the full
+// element read retains through the sretain call (THE
+// RETAINED-POINTER LAW: lane 0 parks the call result, never the
+// raw 4-byte lane — only the rt's dual test rebuilds a mac
+// window offset into a full pointer), the fill-make retains per
+// cell beyond the first on a fresh 2-lane row, and the range
+// clone retains per copied cell. Rows retire the named
+// refusals of session 59's probe ("slot_set rides the row
+// surface" at the fill's retain dst, the ARM64-only two-read
+// park defect — the stamp's dead dst dragged vreg 0's interval
+// start past the calls it spans).
+fn pick(ss: []string) -> string {
+  return ss[1];
+}
+fn vary(format_str: string, rest: string...) -> i32 {
+  printf("[{}] ({})\n", format_str, rest[0] + rest[1]);
+  return 0;
+}
+fn main() -> i32 {
+  // row 1: the two-full-reads signature (the ARM64 park defect's
+  // own repro): the first read's pair must survive the second
+  let v = ["abc", "de"];
+  let a = v[0];
+  let b = v[1];
+  printf("{}|{}\n", a, b);
+  if a != "abc" {
+    return 1;
+  }
+  if b != "de" {
+    return 2;
+  }
+  // row 2: the same read printed twice (the log's exact shape:
+  // two empty lines pre-fix)
+  printf("{}\n", a);
+  printf("{}\n", a);
+  // row 3: the fn-edge transfer — the pair crosses the return,
+  // the caller reads it
+  let c = pick(v);
+  if c != "de" {
+    return 3;
+  }
+  printf("{}\n", c);
+  // row 4: the string fill parks (ptr, len) per cell and retains
+  // per cell beyond the first
+  let strs = make([]string, 3, "xy");
+  if len(strs) as i64 != 3 {
+    return 4;
+  }
+  if strs[0] != "xy" || strs[2] != "xy" {
+    return 5;
+  }
+  printf("{} {} {}\n", strs[0], strs[1], strs[2]);
+  // row 5: the range clone's per-cell retain over pair cells
+  let head = strs[1..3];
+  if len(head) as i64 != 2 {
+    return 6;
+  }
+  if head[0] != "xy" {
+    return 7;
+  }
+  printf("{} {}\n", head[0], head[1]);
+  // row 6: the managed index store retires the old cell's +1 and
+  // parks the new pair
+  let mut words = ["one", "two", "three"];
+  words[1] = "TWO";
+  if words[1] != "TWO" {
+    return 8;
+  }
+  printf("{} {} {}\n", words[0], words[1], words[2]);
+  // row 7: the variadic pack builds a fresh []string block
+  vary("head", "ta", "il");
+  // row 8: nested slices — [][]i32 literals park pair cells too
+  let i1 = [1, 2, 3];
+  let i2 = [4, 5];
+  let vv = [i1, i2];
+  if len(vv) as i64 != 2 {
+    return 9;
+  }
+  if vv[1][0] != 4 || vv[0][2] != 3 {
+    return 10;
+  }
+  printf("{} {} {} {}\n", vv[0][0], vv[0][2], vv[1][0], vv[1][1]);
+  // row 9: the nested fill — make([][]i32, n, inner) retains the
+  // inner pair per cell on a fresh row
+  let grid = make([][]i32, 2, i1);
+  if len(grid) as i64 != 2 {
+    return 11;
+  }
+  if grid[0][1] != 2 || grid[1][0] != 1 {
+    return 12;
+  }
+  let inner = grid[1];
+  if len(inner) as i64 != 3 {
+    return 13;
+  }
+  printf("{} {} {}\n", grid[0][1], inner[0], inner[2]);
+  // row 10: the empty pair-cell fill must not walk
+  let empty = make([]string, 0, "z");
+  if len(empty) as i64 != 0 {
+    return 14;
+  }
+  printf("ok75\n");
+  return 42;
+}

@@ -2548,6 +2548,42 @@ test "native 59: the managed slice-element walker band — native74 builds on bo
     },
   }
 }
+test "native 60: the pair-cell element surface — native75 builds (amd64; the row-surface refusals retired)" {
+  // session 60's cut: []string and [][]i32 element classes build
+  // natively — the two named refusals of session 59's probe are
+  // gone ("slot_set rides the row surface" at the fill-retain's
+  // single-typed dst — the per-cell retain now seats on a fresh
+  // 2-lane row — and the pair read itself, now the field-read
+  // shape: the sretain call's result parks in lane 0, THE
+  // RETAINED-POINTER LAW a mac window offset must never ride a
+  // raw load base); the WalkStampId's dead dst seats on a fresh
+  // dead vreg (dst 0 dragged vreg 0's interval start — the
+  // ARM64-only two-read park defect). The E2E (the full stdout
+  // byte-pinned against boot) rides the smoke's exec rows on all
+  // four seats; this row and its arm64 twin pin the BUILD (one
+  // arch per block — a block with both builds crossed the
+  // runner's 45s wall cap)
+  match build_native("tests/ir/native75.rho", "amd64") {
+    Result.Err(e) => {
+      panic("seam75-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(len(b) as i64 > 8192);
+    },
+  }
+}
+test "native 60 (twin): the pair-cell element surface — native75 builds (arm64)" {
+  match build_native("tests/ir/native75.rho", "arm64") {
+    Result.Err(e) => {
+      panic("seam75-arm64: " + e);
+    },
+    Result.Ok(b2) => {
+      assert(b2[0] == 127 && b2[1] == 69 && b2[2] == 76 && b2[3] == 70);
+      assert(len(b2) as i64 > 8192);
+    },
+  }
+}
 test "isel float memory: the f64 lane rides movsd / the D-width LDR-STR (load/store tails)" {
   // amd64 load: movsd xmm0, [rax+8] — F2 0F 10 40 08; the f64
   // ret seats xmm0 (the idempotent movapd)

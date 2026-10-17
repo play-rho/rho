@@ -28,6 +28,14 @@ fail() { echo "GATE FAIL: $*"; exit 1; }
 cap() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 leg() { printf '== gate %s: %s\n' "$1" "$2"; }
 
+# session 60: THE FUEL LAW, RAISED TO THE TOP — the export lived
+# at leg 2e (fmt), but leg 2b's batteries grew past boot's default
+# 2^32 interpreter budget too (battery_native's 114th row, the
+# pair-cell surface's build pin — native74's 113 rode the razor's
+# edge); every interpreted leg rides the widened budget (the
+# smoke's own accommodation law, native_smoke.sh's RHO_FUEL)
+export RHO_FUEL=68719476736
+
 # ---- 1: pure-source rebuild + selftest -----------------------------------------------
 leg 1 "rebuild + selftest"
 cap 600 make clean >/dev/null || fail "clean"
@@ -266,9 +274,8 @@ echo "  name sections per policy + the wat dump sections present"
 leg "2e" "self fmt over the tree (fixpoint + re-parse)"
 # session 52: the fmt round-trip on the 17k native/lib.rho crossed
 # boot's default 2^32 interpreter fuel (the file grew past the
-# razor-thin margin) — the same accommodation law as the smoke's
-# RHO_FUEL raise; every fmt run rides the widened budget
-export RHO_FUEL=68719476736
+# razor-thin margin) — the accommodation now rides the top-of-file
+# RHO_FUEL raise (session 60 moved it there for leg 2b's batteries)
 cat > libs/compiler/zz_gate_fmt.rho <<'DRV'
 use driver;
 const path: string = "";

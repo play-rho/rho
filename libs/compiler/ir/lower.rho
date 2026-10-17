@@ -6235,9 +6235,9 @@ fn low_slice_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         }
       },
       Option.None => {
-        if same(el, Ty.Str) {
-          // a string cell: the (ptr, len) pair parks side by side;
-          // the +1 moves into the cell (no walker — boot leaks it)
+        if is_buf_ty(el) {
+          // a string/slice cell: the (ptr, len) pair parks side by
+          // side; the +1 moves into the cell (no walker — boot leaks it)
           let b = row_base_of(fv);
           let l0 = buf_lane(mut lw, b, 0, IrTy.I32);
           let _w0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(addr), Val.Reg(l0), 0));
@@ -6314,7 +6314,7 @@ fn low_pack_variadic(mut lw: Lower, e: Node, from: i32, el: Ty) -> Val {
         }
       },
       Option.None => {
-        if same(el, Ty.Str) {
+        if is_buf_ty(el) {
           let b = row_base_of(fv);
           let l0 = buf_lane(mut lw, b, 0, IrTy.I32);
           let _w0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(addr), Val.Reg(l0), 0));
@@ -8406,16 +8406,24 @@ fn low_index(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
               }
               out = Val.Reg(trow);
             } else {
-              if same(el, Ty.Str) {
-                // a string cell: the (ptr, len) pair loads side by
-                // side into a fresh Buf2, the ptr's +1 riding the
-                // read (boot sretains; pool pointers ride the guard)
+              if is_buf_ty(el) {
+                // a string/slice cell: the (ptr, len) pair loads
+                // lane by lane and the read retains through the
+                // sretain call — the struct-field read's own law.
+                // THE RETAINED-POINTER LAW: lane 0 parks keep (the
+                // call result), never the raw lane load — a mac
+                // cell lane holds the window OFFSET (4-byte lanes
+                // truncate), and only the rt's dual test rebuilds
+                // the full pointer; a raw offset parked here would
+                // fault the moment a chained read used it as a
+                // load base (boot sretains; pool pointers ride the
+                // guard)
+                let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(addr2), 0));
+                let p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(addr2), 4));
+                let keep = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sretain", vec1(Val.Reg(p0))));
                 let pr = lw.f.vregs_typed(IrTy.Buf2, lanes00());
-                let l0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(addr2), 0));
-                let _s0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(pr), Val.Reg(l0), 0));
-                let l1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(addr2), 4));
-                let _s1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(pr), Val.Reg(l1), 1));
-                let _sr = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Retain(Val.Reg(pr)));
+                let _s0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(pr), Val.Reg(keep), 0));
+                let _s1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(pr), Val.Reg(p1), 1));
                 out = Val.Reg(pr);
               } else {
                 let v2 = lw.f.emit(lw.cur, ir_ty(el), IrOp.Load(ir_ty(el), Val.Reg(addr2), 0));
@@ -8631,7 +8639,8 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         let cellp = lw.f.vregs_typed(IrTy.Buf2, lanes00());
         let c0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(addr3), 0));
         let _cs0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(cellp), Val.Reg(c0), 0));
-        let _crt = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Retain(Val.Reg(cellp)));
+        let rrow = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+        lw.f.emit_at(lw.cur, rrow, IrOp.Retain(Val.Reg(cellp)));
       } else {
         let sh = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Shl, Val.Reg(ipb), Val.I64(2)));
         let addr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(sh)));
@@ -8780,7 +8789,7 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       lw.dead = false;
       let dpb = lw.f.block_param(body, IrTy.I32);
       let ipb = lw.f.block_param(body, IrTy.I32);
-      if is_rc(lw, el) || same(el, Ty.Str) {
+      if is_rc(lw, el) {
         let nz = lw.f.emit(body, IrTy.Bool, IrOp.Cmp(CmpKind.GtU, Val.Reg(ipb), Val.I64(0)));
         let rt_b = new_block(mut lw);
         let skip_b = new_block(mut lw);
@@ -8788,7 +8797,18 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(nz), rt_b, Vec[Val] { buf: [], n: 0 }, skip_b, Vec[Val] { buf: [], n: 0 }));
         lw.cur = rt_b;
         lw.dead = false;
-        let _rt = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(fv));
+        // THE FILL-RETAIN ROW LAW: a pair fill (string/slice)
+        // seats the per-cell retain on a fresh 2-lane row — the
+        // native rc-rewrite rebuilds the retained pair through
+        // two slot_sets over the dst (a single-typed dst leaves
+        // the tail lane to the next allocation — low_path's own
+        // shape); a plain rc ref keeps the scalar seat
+        if is_buf_ty(el) {
+          let rtrow = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+          lw.f.emit_at(lw.cur, rtrow, IrOp.Retain(fv));
+        } else {
+          let _rt = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(fv));
+        }
         lw.f.set_term(lw.cur, Term.Br(rjoin, Vec[Val] { buf: [], n: 0 }));
         lw.cur = skip_b;
         lw.dead = false;
@@ -8819,8 +8839,8 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         Option.None => {
           let scaled2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Mul, Val.Reg(ipb), Val.I64(sz as i64)));
           let addr2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(scaled2)));
-          if same(el, Ty.Str) {
-            // a string fill: the (ptr, len) pair parks per cell
+          if is_buf_ty(el) {
+            // a string/slice fill: the (ptr, len) pair parks per cell
             let b = row_base_of(fv);
             let l0 = buf_lane(mut lw, b, 0, IrTy.I32);
             let _p0w = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(addr2), Val.Reg(l0), 0));

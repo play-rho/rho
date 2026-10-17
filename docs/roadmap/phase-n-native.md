@@ -1290,3 +1290,18 @@ and `intrinsics.native` (D6).
       close-out's named refusal; cvttsd2si/cvttss2si amd64 +
       FCVTZS arm64, pinned against the system assembler — the
       pin-first law).]
+      [THE PAIR-CELL ELEMENT SURFACE LANDED 2026-10-17 session 60
+      — blocker (1) above retired; full record in the live log:
+      the ARM64 park defect was the stamp's DEAD DST (dst 0
+      dragged vreg 0's interval start through the interval walk's
+      generic arm — a fresh dead vreg owns the slot), the fill's
+      per-cell retain seats on a fresh 2-lane row (the third
+      retain-row site), and THE RETAINED-POINTER LAW (the mac
+      chained-read fault-loop's root: a cell lane holds the
+      window OFFSET and only the rt's dual test rebuilds it — the
+      pair read now parks the k.sretain RESULT in lane 0, the
+      field read's own shape). []string and [][]i32 — literals,
+      reads, fills, clones, stores, packs — exec byte-identical
+      on all six roads (native75); the row-surface refusals are
+      gone. THE CHILD'S REMAINING NAMED BLOCKER: the float-to-u32
+      cast family, unchanged.]

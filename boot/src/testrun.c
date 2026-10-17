@@ -46,7 +46,20 @@
 // under that load a 20s wall tripped rows that pass unloaded
 // (the same accommodation law as the smoke's RHO_FUEL raise)
 #define CASE_CAP_S   45
-#define RUN_FUEL     ((u64)1 << 31)
+// session 60: the per-case fuel rides the RHO_FUEL knob with the
+// 2^31 default (battery_native's pair-cell row builds native75
+// through the in-wasm self compiler twice — one block over 2^31;
+// the harness fuel family's own accommodation law, drv_run's
+// RHO_FUEL the precedent — unset or unparsable keeps the default,
+// so the selftest's spin-fails-on-fuel pin is unmoved)
+static u64 run_fuel_case(void) {
+    const char *env = getenv("RHO_FUEL");
+    if (!env) return (u64)1 << 31;
+    char *end = NULL;
+    unsigned long long v = strtoull(env, &end, 10);
+    if (end == env || *end != '\0' || v == 0) return (u64)1 << 31;
+    return (u64)v;
+}
 #define SINK_CAP     (256 * 1024)
 #define REASON_CAP   512
 
@@ -476,7 +489,7 @@ static void run_case_child(const TCase *tc, int vfd) {
         char *o1, *o2;
         usize l1, l2;
         int code;
-        bool ok = wasm_run_capture(ld, "_start", RUN_FUEL, &o1, &l1,
+        bool ok = wasm_run_capture(ld, "_start", run_fuel_case(), &o1, &l1,
                                    &o2, &l2, &code);
         if (!ok) {
             // a trap never reaches a defined stop (fuel cap,
@@ -523,7 +536,7 @@ static void run_case_child(const TCase *tc, int vfd) {
         char *o1 = NULL, *o2 = NULL;
         usize l1 = 0, l2 = 0;
         int code = -1;
-        bool ok = wasm_run_capture(ld, "_start", RUN_FUEL, &o1, &l1,
+        bool ok = wasm_run_capture(ld, "_start", run_fuel_case(), &o1, &l1,
                                    &o2, &l2, &code);
         char why[REASON_CAP];
         if (!ok) {
