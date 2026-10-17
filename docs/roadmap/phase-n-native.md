@@ -1323,3 +1323,17 @@ and `intrinsics.native` (D6).
       CHILD'S NEXT BLOCKERS ARE NOW UNREGISTERED TERRITORY — the
       native_ring leg 2 (the interpreted native child, cap 3h)
       re-flights on this stack.]
+      [SESSION 61 LANDED 2026-10-17, three slices — full records
+      in the live log: (1) test 61's negative side completed
+      (both named refusals pinned on BOTH isels, each by isel
+      prefix); (2) THE INT->F32 CAST FAMILY — a spec-§3
+      miscompile on every road closed (boot had NO i64->f32 emit
+      arm: invalid modules + silent low-bits garbage; the self
+      compiler refused the pair; the opcodes 0xB4/0xB5 pinned
+      against wat2wasm; corpus 099 + battery_wasm execution row;
+      THE PHANTOM LESSON: hand-decimalized bit constants chased a
+      nonexistent miscompile — constants are computed with a
+      tool); (3) THE INT->F32 NATIVE SEAT — cvtsi2ss/SCVTF-S both
+      isels (the fall-through guard defect; the F15 constant law
+      re-hit), native77 E2E on all seats incl. the float->int
+      edge tail.]
