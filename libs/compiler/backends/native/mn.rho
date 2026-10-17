@@ -573,6 +573,22 @@ pub fn mn_cvtsi2sd(mut a: Asm, dr: i32, sr: i32, w: bool) {
   let m = 192 | dr << 3 | sr & 7;
   a.emit8(m as u8);
 }
+// cvtsi2ss xmm, r32/r64 (F3 0F 2A /r — the cvtsi2sd twin with
+// the F3 prefix; pinned against the system assembler:
+// xmm0,eax = f3 0f 2a c0 / xmm0,rax = f3 48 0f 2a c0 /
+// xmm1,r10 = f3 49 0f 2a ca; the DST rides the reg field, the
+// source the rm field)
+pub fn mn_cvtsi2ss(mut a: Asm, dr: i32, sr: i32, w: bool) {
+  a.emit8(243);
+  if w || dr >= 8 || sr >= 8 {
+    let rex = 64 | if w { 8 } else { 0 } | dr >> 3 << 2 | sr >> 3;
+    a.emit8(rex as u8);
+  }
+  a.emit8(15);
+  a.emit8(42);
+  let m = 192 | dr << 3 | sr & 7;
+  a.emit8(m as u8);
+}
 // cvttss2si r, xmm (F3 0F 2C /r — w=1 adds REX.W for the 64-bit
 // form; pinned against the system assembler:
 // eax,xmm0 = f3 0f 2c c0 / rax,xmm0 = f3 48 0f 2c c0). The raw

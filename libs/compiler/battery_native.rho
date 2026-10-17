@@ -2630,6 +2630,17 @@ fn mk_i2f(src_lane: u32, src_ty: IrTy) -> IrFunc {
   b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
   return IrFunc { name: "c", params: ps, ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [IrTy.I64, src_ty, IrTy.F64], n: 3 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
 }
+fn mk_i2f32(src_lane: u32, src_ty: IrTy) -> IrFunc {
+  let lv = Vec[u32] { buf: [1, src_lane, 2], n: 3 };
+  let mut ps = Vec[IrParam] { buf: [], n: 0 };
+  ps.push(IrParam { reg: 0, ty: IrTy.I64 });
+  ps.push(IrParam { reg: 1, ty: src_ty });
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 2, op: IrOp.Cast(IrTy.F32, Val.Reg(1)) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
+  return IrFunc { name: "c", params: ps, ret: IrTy.F32, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [IrTy.I64, src_ty, IrTy.F32], n: 3 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+}
 test "native 61: THE FLOAT->INT TRUNCATION SEATS — the signed-saturation law, byte-pinned both ISAs" {
   // amd64 f64->i32: cvttsd2si + movsxd (THE SIGN-EXTENSION LAW —
   // an i32 lane rides its home sign-extended; the 32-bit cvtt
@@ -2765,42 +2776,77 @@ test "native 61 (twin): THE INT->FLOAT SEATS — signed/u32/u64 laws, byte-pinne
       assert(eq_bytes(b6, bytes_of("2000631ec0035fd6")));
     },
   }
-  // THE NEGATIVE SIDE: the f32 TARGET keeps its NAMED refusal on
-  // both isels — a deferral, not parity (the wasm lane seats the
-  // int->f32 family since the 0xB4/0xB5 cut; the native f32-int
-  // convert seat rides a later cut); and a raw f64 IMMEDIATE under
-  // an int-target cast refuses too (the driver's fixup materializes
-  // literals BEFORE the isel — the cast-args-are-registers law;
-  // an immediate reaching the isel means the driver step was
-  // skipped)
+  // THE F32 TARGET SEATS (session 61 — the wasm lane's 0xB4/0xB5
+  // cut's native twin): amd64 cvtsi2ss (F3 0F 2A, the f64 seat's
+  // own laws — u32 zero-widens through the 32-bit move, u64
+  // carries the halving fixup with ADDSS doubling); arm64
+  // SCVTF/UCVTF S-forms (scvtf s,w = 1E220000 / s,x = 9E220000 /
+  // ucvtf s,w = 1E230000 / s,x = 9E230000 — pinned against the
+  // system assembler, the type bits drop 0x6 -> 0x2)
   {
-    let lv = Vec[u32] { buf: [1, 1, 2], n: 3 };
-    let mut ps = Vec[IrParam] { buf: [], n: 0 };
-    ps.push(IrParam { reg: 0, ty: IrTy.I64 });
-    ps.push(IrParam { reg: 1, ty: IrTy.I64 });
-    let mut i1 = Vec[Inst] { buf: [], n: 0 };
-    i1.push(Inst { dst: 2, op: IrOp.Cast(IrTy.F32, Val.Reg(1)) });
-    let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
-    b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
-    let f32f = IrFunc { name: "c", params: ps, ret: IrTy.F32, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
-    match isel_amd64(f32f) {
-      Result.Ok(_) => {
-        panic("the int->f32 cast must refuse on amd64 (the native f32-int seat rides a later cut)");
-      },
+    // amd64 i64->f32 signed: cvtsi2ss REX.W + the movss ret seat
+    match isel_amd64(mk_i2f32(1, IrTy.I64)) {
       Result.Err(e) => {
-        assert(str_contains(e, "isel_amd64"));
-        assert(str_contains(e, "float/vector casts"));
+        panic("i2f32-amd: " + e);
+      },
+      Result.Ok(b) => {
+        assert(eq_bytes(b, bytes_of("554889e54889f84889f2f3480f2ac2f30f10c0c9c3")));
       },
     }
-    match isel_arm64(f32f) {
-      Result.Ok(_) => {
-        panic("the int->f32 cast must refuse on arm64 (the native f32-int seat rides a later cut)");
-      },
+    // arm64 i64->f32 signed: SCVTF S0, X1 (9E220020)
+    match isel_arm64(mk_i2f32(1, IrTy.I64)) {
       Result.Err(e) => {
-        assert(str_contains(e, "isel_arm64"));
-        assert(str_contains(e, "float/vector casts"));
+        panic("i2f32-arm: " + e);
+      },
+      Result.Ok(b2) => {
+        assert(eq_bytes(b2, bytes_of("2000229ec0035fd6")));
       },
     }
+    // amd64 u32->f32: the 32-bit move zero-widens into r10, then
+    // the 64-bit cvtsi2ss (41 89 D2 + F3 49 0F 2A C2)
+    match isel_amd64(mk_i2f32(0, IrTy.U32)) {
+      Result.Err(e) => {
+        panic("i2f32-amd-u32: " + e);
+      },
+      Result.Ok(b3) => {
+        assert(eq_bytes(b3, bytes_of("554889e54889f84889f24189d2f3490f2ac2f30f10c0c9c3")));
+      },
+    }
+    // arm64 u32->f32: UCVTF S0, W1 (1E230020)
+    match isel_arm64(mk_i2f32(0, IrTy.U32)) {
+      Result.Err(e) => {
+        panic("i2f32-arm-u32: " + e);
+      },
+      Result.Ok(b4) => {
+        assert(eq_bytes(b4, bytes_of("2000231ec0035fd6")));
+      },
+    }
+    // amd64 u64->f32: THE HALVING FIXUP in f32 dress — test/js,
+    // the plain cvtsi2ss, shr-1 | &1 | cvt, then ADDSS xmm0
+    // (F3 0F 58 — the addsd twin), movss ret seat
+    match isel_amd64(mk_i2f32(1, IrTy.U64)) {
+      Result.Err(e) => {
+        panic("i2f32-amd-u64: " + e);
+      },
+      Result.Ok(b5) => {
+        assert(eq_bytes(b5, bytes_of("554889e54889f84889f24885d20f880a000000f3480f2ac2e91d0000004989d249c1ea014989d34981e3010000004d09daf3490f2ac2f30f58c0f30f10c0c9c3")));
+      },
+    }
+    // arm64 u64->f32: UCVTF S0, X1 (9E230020) — one instruction,
+    // no fixup (ARM's convert is exact)
+    match isel_arm64(mk_i2f32(1, IrTy.U64)) {
+      Result.Err(e) => {
+        panic("i2f32-arm-u64: " + e);
+      },
+      Result.Ok(b6) => {
+        assert(eq_bytes(b6, bytes_of("2000239ec0035fd6")));
+      },
+    }
+    // THE IMMEDIATE REFUSAL (the cast-args-are-registers law):
+    // a raw f64 IMMEDIATE under an int-target cast still refuses
+    // on both isels — the driver's fixup materializes literals
+    // BEFORE the isel; an immediate reaching the isel means the
+    // driver step was skipped
     let lv2 = Vec[u32] { buf: [1, 3], n: 2 };
     let mut ps2 = Vec[IrParam] { buf: [], n: 0 };
     ps2.push(IrParam { reg: 0, ty: IrTy.I64 });

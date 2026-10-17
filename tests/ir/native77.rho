@@ -1,0 +1,124 @@
+// native77.rho — THE INT->F32 NATIVE SEAT E2E: i32/u32/i64/u64 ->
+// f32 on both isels (the wasm lane seats the family since the
+// 0xB4/0xB5 cut; this file is the native twin's proof). The
+// consumers pin the f32 LANE itself (arithmetic + compare at f32
+// width), and the tail carries the float->int edge rows native76
+// lacked: -0.0, the f32 NaN source, the denormal source, and the
+// negative i32 -> f64 sign-extension consumer.
+fn i2f32s(x: i32) -> f32 {
+  return x as f32;
+}
+fn i2f32u(x: u32) -> f32 {
+  return x as f32;
+}
+fn l2f32s(x: i64) -> f32 {
+  return x as f32;
+}
+fn l2f32u(x: u64) -> f32 {
+  return x as f32;
+}
+fn scale(x: f64, k: f64) -> f64 {
+  return x * k;
+}
+fn main() -> i32 {
+  // row 1: the four seats, plain values through fn boundaries
+  printf("{} {} {} {}\n", i2f32s(-7), i2f32u(4000000000), l2f32s(-9), l2f32u(7));
+  if i2f32s(-7) as f64 != -7.0 {
+    return 1;
+  }
+  if i2f32u(4000000000) as f64 != 4000000000.0 {
+    return 2;
+  }
+  if l2f32s(-9) as f64 != -9.0 {
+    return 3;
+  }
+  if l2f32u(7) as f64 != 7.0 {
+    return 4;
+  }
+  // row 2: the round-to-nearest edges at the f32 mantissa —
+  // 2^53+1 -> 2^53 (u64), 2^24+1 -> 2^24 (i64), 2^24-1 exact
+  printf("{} {} {}\n", l2f32u(9007199254740993), l2f32s(16777217), l2f32s(16777215));
+  if l2f32u(9007199254740993) as f64 != 9007199254740992.0 {
+    return 5;
+  }
+  if l2f32s(16777217) as f64 != 16777216.0 {
+    return 6;
+  }
+  if l2f32s(16777215) as f64 != 16777215.0 {
+    return 7;
+  }
+  // row 3: the far magnitudes — i64 min and u64 max ride the
+  // f32 edges exactly (2^63, 2^64)
+  printf("{} {}\n", l2f32s(-9223372036854775807 - 1), l2f32u(18446744073709551615));
+  if l2f32s(-9223372036854775807 - 1) as f64 != -9223372036854775800.0 {
+    return 8;
+  }
+  if l2f32u(18446744073709551615) as f64 != 18446744073709552000.0 {
+    return 9;
+  }
+  // row 4: arithmetic CONSUMERS at the f32 width (the lane, not
+  // just the convert) and zero
+  let a = i2f32s(3);
+  let b = 0.5 as f32;
+  if (a + b) as f64 != 3.5 {
+    return 10;
+  }
+  printf("{} {}\n", a + b, i2f32s(0));
+  if i2f32s(0) as f64 != 0.0 {
+    return 11;
+  }
+  // row 5: a spilled source — the int lives ACROSS a call, so
+  // the convert's operand reloads from its slot
+  let live: i64 = 12345678901;
+  printf("pre\n");
+  printf("{}\n", l2f32s(live));
+  // f32 spacing at 2^33 is 1024: 12345678901 rounds DOWN to
+  // 12345678848 (the .05 fraction of the 1024-cell)
+  if l2f32s(live) as f64 != 12345678848.0 {
+    return 12;
+  }
+  let _ = scale(1.0, 1.0);
+  // row 6: converts under loop pressure (the interval walk)
+  let mut i: i32 = 0;
+  let mut acc: f32 = 0.0 as f32;
+  while i < 10 {
+    acc = acc + i2f32s(i);
+    i = i + 1;
+  }
+  if acc as f64 != 45.0 {
+    return 13;
+  }
+  printf("{}\n", acc);
+  // row 7: THE FLOAT->INT EDGE TAIL (native76's gaps): -0.0
+  // truncates to 0, an f32 NaN source truncates to 0, a
+  // denormal source truncates to 0, i64 min converts exactly
+  let nz: f64 = -0.0;
+  if nz as i32 != 0 {
+    return 14;
+  }
+  let fnan: f32 = 0.0 / 0.0;
+  if fnan as i32 != 0 {
+    return 15;
+  }
+  let tiny: f64 = 1e-300;
+  if tiny as i32 != 0 {
+    return 16;
+  }
+  printf("{} {} {}\n", nz as i32, fnan as i32, tiny as i32);
+  let imin: i64 = -9223372036854775807 - 1;
+  if imin as f64 != -9223372036854775800.0 {
+    return 17;
+  }
+  // row 8: the negative i32 -> f64 consumer (the sign-extension
+  // law's int->float side; -7 must not read 0xFFFFFFF9 as u32)
+  let ni: i32 = -7;
+  if ni as f64 != -7.0 {
+    return 18;
+  }
+  if (ni as f32) as f64 != -7.0 {
+    return 19;
+  }
+  printf("{} {}\n", ni as f64, ni as f32);
+  printf("ok77\n");
+  return 42;
+}
