@@ -268,7 +268,9 @@ pub fn macho_static(code: []u8) -> Result[[]u8, string] {
   let sig_off: i64 = le_off + 16;
   let ncslots: i64 = (sig_off + MACHO_PAGE - 1) / MACHO_PAGE;
   let cd_len: i64 = macho_cd_len(ncslots);
-  let sb_len: i64 = cd_len + 52;
+  // 36-byte superblob head + CD + the 12-byte requirements set + the
+  // 8-byte empty CMS wrapper
+  let sb_len: i64 = cd_len + 56;
   let le_len: i64 = (16 + sb_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
   cmds = macho_cmds(code, text_off, le_off, le_len, sig_off);
   // the image head: header + commands + code, padded to the page
@@ -318,10 +320,14 @@ pub fn macho_static(code: []u8) -> Result[[]u8, string] {
   }
   // ---- the ad-hoc signature (big-endian blobs) ----
   let img = out.items();
-  // the empty requirements set (12 bytes) — its hash rides slot -2
+  // the empty requirements set (12 bytes: magic, length, COUNT 0 —
+  // codesign's own ad-hoc shape; an 8-byte blob declaring length 12
+  // makes codesign --verify refuse the image outright) — its hash
+  // rides slot -2
   let req = W { b: Vec[u8] { buf: [], n: 0 } };
   w32be(mut req, CSMAGIC_REQ);
   w32be(mut req, 12);
+  w32be(mut req, 0);
   let reqh = sha256(req.b.items());
   // the CodeDirectory body
   let cd = W { b: Vec[u8] { buf: [], n: 0 } };
@@ -351,18 +357,22 @@ pub fn macho_static(code: []u8) -> Result[[]u8, string] {
     w8(mut cd, 0);
     zi2 = zi2 + 1;
   }
-  // the code hashes, one SHA-256 per 16 KiB page of [0, sig_off)
-  let mut page = make([]u8, MACHO_PAGE as usize, 0);
+  // the code hashes, one SHA-256 per 16 KiB page of [0, sig_off).
+  // THE LAST-PAGE RAW LAW: the final partial page hashes at its raw
+  // length, no zero padding — codesign's own convention (empirically
+  // pinned against its ad-hoc output; the padded form it refuses
+  // with "code or signature have been modified")
   let mut pi = 0;
   while pi < ncslots {
+    let base = pi * MACHO_PAGE;
+    let mut plen = sig_off - base;
+    if plen > MACHO_PAGE {
+      plen = MACHO_PAGE;
+    }
+    let mut page = make([]u8, plen as usize, 0);
     let mut bi = 0;
-    while bi < MACHO_PAGE {
-      let off = pi * MACHO_PAGE + bi;
-      if off < sig_off {
-        page[bi as usize] = img[off as usize];
-      } else {
-        page[bi as usize] = 0;
-      }
+    while bi < plen {
+      page[bi as usize] = img[(base + bi) as usize];
       bi = bi + 1;
     }
     let ph = sha256(page);
@@ -373,7 +383,9 @@ pub fn macho_static(code: []u8) -> Result[[]u8, string] {
     }
     pi = pi + 1;
   }
-  // the SuperBlob: index (CD at 36, requirements, the empty CMS wrapper)
+  // the SuperBlob: index (CD at 36, requirements, the empty CMS
+  // wrapper); the requirements body is the same 12 bytes slot -2
+  // hashed, so the CMS wrapper rides 12 bytes after it
   let mut sb = W { b: Vec[u8] { buf: [], n: 0 } };
   w32be(mut sb, CSMAGIC_SUPER);
   w32be(mut sb, sb_len);
@@ -383,14 +395,17 @@ pub fn macho_static(code: []u8) -> Result[[]u8, string] {
   w32be(mut sb, 2);
   w32be(mut sb, 36 + cd_len);
   w32be(mut sb, 65536);
-  w32be(mut sb, 36 + cd_len + 8);
+  w32be(mut sb, 36 + cd_len + 12);
   let mut si = 0;
   while si < cd.b.len() as i32 {
     sb.b.push(cd.b.items()[si as usize]);
     si = si + 1;
   }
-  w32be(mut sb, CSMAGIC_REQ);
-  w32be(mut sb, 12);
+  let mut ri2 = 0;
+  while ri2 < req.b.len() as i32 {
+    sb.b.push(req.b.items()[ri2 as usize]);
+    ri2 = ri2 + 1;
+  }
   w32be(mut sb, CSMAGIC_CMS);
   w32be(mut sb, 8);
   let mut fi = 0;

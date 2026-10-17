@@ -93,7 +93,15 @@ if [ "$(uname -s)" = "Darwin" ] && [ "$(uname -m)" = "arm64" ]; then
   chmod +x "$TMP/demo_mac"
   mrc=$(cap 20 "$TMP/demo_mac"; echo $?)
   [ "$mrc" = 42 ] || fail "mac demo exec: expected rc=42, got '$mrc'"
-  say "leg 1b ok: the Mach-O demo exits 42 directly on this darwin/arm64 host"
+  # session 62: the signature must satisfy codesign itself — the
+  # kernel's exec gate always accepted the image, but codesign
+  # --verify reads the page hashes and the requirements blob with
+  # its own conventions (the raw last page, the 12-byte empty set)
+  if command -v codesign >/dev/null 2>&1; then
+    codesign --verify "$TMP/demo_mac" 2>/dev/null \
+      || fail "mac demo signature: codesign --verify refuses the image"
+  fi
+  say "leg 1b ok: the Mach-O demo exits 42 directly on this darwin/arm64 host (codesign --verify clean)"
 else
   say "native_smoke: SKIP leg 1b (not darwin/arm64; the Mach-O demo needs the mac host)"
 fi

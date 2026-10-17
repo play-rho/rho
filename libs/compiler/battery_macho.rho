@@ -90,8 +90,8 @@ test "macho: the signature is self-consistent (superblob, codedir, page hash)" {
   let m = build_demo();
   // sig_off = le_off(16384) + 16 = 16400; the superblob magic BE
   assert(m[16400] == 250 && m[16401] == 222 && m[16402] == 12 && m[16403] == 192);
-  // sb length = 238, count = 3 (BE)
-  assert(m[16407] == 238);
+  // sb length = 242 (CD 186 + 36 head + 12 req + 8 CMS), count = 3 (BE)
+  assert(m[16407] == 242);
   assert(m[16411] == 3);
   // the CodeDirectory at blob offset 36: magic, v0x20100, adhoc
   let cd: usize = 16436;
@@ -115,6 +115,59 @@ test "macho: the signature is self-consistent (superblob, codedir, page hash)" {
   while hi < 32 {
     assert(m[cd + 122 + hi] == want[hi]);
     hi = hi + 1;
+  }
+}
+test "macho: the requirements set is codesign's 12-byte empty shape" {
+  // session 62's law: the empty requirements set is magic + length
+  // 12 + COUNT 0 — the 8-byte truncated form declares a length it
+  // does not carry and codesign --verify refuses the image
+  // ("invalid or unsupported format for signature"); pinned against
+  // codesign's own ad-hoc output on this host
+  let m = build_demo();
+  // the req body rides at sig_off + 36 + cd_len(186) = 16622
+  let rq: usize = 16622;
+  // fade0c01 BE, length 12, count 0
+  assert(m[rq] == 250 && m[rq + 1] == 222 && m[rq + 2] == 12 && m[rq + 3] == 1);
+  assert(m[rq + 4] == 0 && m[rq + 5] == 0 && m[rq + 6] == 0 && m[rq + 7] == 12);
+  assert(m[rq + 8] == 0 && m[rq + 9] == 0 && m[rq + 10] == 0 && m[rq + 11] == 0);
+  // the empty CMS wrapper rides 12 bytes later (the index's 3rd slot)
+  assert(m[rq + 12] == 250 && m[rq + 13] == 222 && m[rq + 14] == 11 && m[rq + 15] == 1);
+  assert(m[rq + 16] == 0 && m[rq + 17] == 0 && m[rq + 18] == 0 && m[rq + 19] == 8);
+  // special slot -2 (cd + 58, right after the ident) hashed the
+  // SAME 12 bytes the superblob carries at 16622
+  let mut h = make([]u8, 12, 0);
+  let mut i: usize = 0;
+  while i < 12 {
+    h[i] = m[rq + i];
+    i = i + 1;
+  }
+  let want = sha256(h);
+  let mut j: usize = 0;
+  while j < 32 {
+    assert(m[16436 + 58 + j] == want[j]);
+    j = j + 1;
+  }
+}
+test "macho: THE LAST-PAGE RAW LAW (the final partial page hashes unpadded)" {
+  // codesign hashes the final partial page of [0, codeLimit) at its
+  // RAW length — the zero-padded form matches nothing codesign
+  // computes and --verify refuses ("code or signature have been
+  // modified"); the demo's page 1 is the 16-byte linkedit head
+  // [16384, 16400)
+  let m = build_demo();
+  let mut tail = make([]u8, 16, 0);
+  let mut i: usize = 0;
+  while i < 16 {
+    tail[i] = m[16384 + i];
+    i = i + 1;
+  }
+  let want = sha256(tail);
+  // code[1] rides at cd + 122 + 32 = cd + 154
+  let cd: usize = 16436;
+  let mut j: usize = 0;
+  while j < 32 {
+    assert(m[cd + 154 + j] == want[j]);
+    j = j + 1;
   }
 }
 test "macho: two builds are byte-identical (the determinism law)" {

@@ -6,7 +6,7 @@ single section of `TODO.md` until 2026-10-11 (row **D1**), when the
 monolith was split and the log cut at session-date boundaries into the
 files below.
 
-**The live file is [`status-log/2026-10-13--10-14-n1.1-mach-o.md`](status-log/2026-10-13--10-14-n1.1-mach-o.md) —
+**The live file is [`status-log/2026-10-17--10-18-n1.1-tail.md`](status-log/2026-10-17--10-18-n1.1-tail.md) —
 new entries go to its top, and its heading keeps saying so.** When it
 approaches 1,000 lines, cut a new one at a session boundary, name it
 for the date span it covers, and move the entries down — never merge
@@ -14,7 +14,8 @@ two files back together.
 
 | file | span | lines | what it covers |
 | --- | --- | ---: | --- |
-| [`2026-10-13--10-14-n1.1-mach-o.md`](status-log/2026-10-13--10-14-n1.1-mach-o.md) — **live** | 2026-10-13 … 10-17 | 886 | the native wave N1.1: the Mach-O writer, the darwin tails, the printer lane, the counted-block kernel (the I32-lane law), the unsigned heap law + the class ladder + THE WASM RING CLOSES + the second diagnostic + the usize ceiling + the f32 narrowing law + the diag rows ride the floor + the managed slice-element walkers |
+| [`2026-10-17--10-18-n1.1-tail.md`](status-log/2026-10-17--10-18-n1.1-tail.md) — **live** | 2026-10-17 … 10-18 | 377 | the N1.1 tail: the class ladder, the usize ceiling, the wasm ring closing, the diag rows, the managed slice-element walkers, the pair-cell surface, the float↔int + int→f32 cast families, the signature thread closed (codesign --verify green) |
+| [`2026-10-13--10-14-n1.1-mach-o.md`](status-log/2026-10-13--10-14-n1.1-mach-o.md) | 2026-10-13 … 10-16 | 684 | the native wave N1.1: the Mach-O writer, the darwin tails, the printer lane, the counted-block kernel (the I32-lane law), the unsigned heap law, the pattern-width + frozen-literal bridges, the hash engine, the static cells, the one-pool law, the weak family, the ring's tools + check blockers |
 | [`2026-10-08--10-11.md`](status-log/2026-10-08--10-11.md) | 2026-10-08 … 10-13 | 986 | the production line's last waves (W.0.2.3d1/g/i/j), the native wave N1.0 slices 7a–11, defects 86–107, the rows R1–R6 |
 | [`2026-10-05--10-08.md`](status-log/2026-10-05--10-08.md) | 2026-10-05 … 10-08 | 1139 | the 0.2.2 kernel wave, the tuple + aggregate-value directives, the route directive, Phase H exit and the 0.2.0 release verification |
 | [`2026-10-01--10-05.md`](status-log/2026-10-01--10-05.md) | 2026-10-01 … 10-05 | 990 | H2.1/H2.2 — the differential floor and the child build — and the H1.21–H1.23 tail |

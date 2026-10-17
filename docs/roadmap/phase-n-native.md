@@ -891,17 +891,10 @@ and `intrinsics.native` (D6).
       native_ring leg 2 (the interpreted native child, cap 3h)
       re-flights on this stack.]
       NEXT (the live view): the self → native ring as a
-      time-capped CI step (leg 2 in flight on the session-61
-      stack), then the N1.x close-out review — the mac image's
-      __LINKEDIT signature thread (ROOT CAUSE DIAGNOSED session
-      61: the CodeDirectory blob stops at 186 bytes, exactly the
-      fixed head + the two special slots; the CODE-page hash
-      slots the header declares (nCode=2, 250 bytes needed) are
-      never written — the CDHash self-verifies, so the kernel's
-      adhoc gate passes, but codesign --verify reads past the
-      blob's edge and refuses; the fix is macho.rho's CD slot
-      emission + battery_macho byte rows), the arm64 eq twin's
-      residual refusals, std.native surface through rho-pkg.
+      time-capped CI step (leg 2 re-flights on the session-62
+      stack), then the N1.x close-out review — the arm64 eq
+      twin's residual refusals, std.native surface through
+      rho-pkg.
       [SESSION 61 LANDED 2026-10-17, three slices — full records
       in the live log: (1) test 61's negative side completed
       (both named refusals pinned on BOTH isels, each by isel
@@ -916,3 +909,23 @@ and `intrinsics.native` (D6).
       isels (the fall-through guard defect; the F15 constant law
       re-hit), native77 E2E on all seats incl. the float->int
       edge tail.]
+      [THE SIGNATURE THREAD CLOSED 2026-10-18 session 62 — full
+      record in the live log: `codesign --verify` passes on every
+      rho-built mac image. Session 61's registered root cause was
+      a MISREAD — the code-page hash slots were always written
+      (page 0's stored hash verifies against the image bytes);
+      the true defect is a CONVENTION TWIN: (1) THE LAST-PAGE
+      RAW LAW — codesign hashes the final partial page at its raw
+      length, NO zero padding (the padded form is exactly what
+      --verify refused: 'code or signature have been modified');
+      (2) THE 12-BYTE REQUIREMENTS SET — the empty set is magic +
+      length 12 + COUNT 0, not an 8-byte blob declaring length
+      12 (that form --verify refuses: 'invalid or unsupported
+      format for signature'), and special slot -2 hashes the
+      12-byte shape. Both laws pinned against codesign's own
+      ad-hoc output on this host (the ground-truth binary parsed
+      field by field); the kernel's exec gate accepted BOTH the
+      old and new forms, so execution was never the witness —
+      codesign --verify is. battery_macho 24/24 (two new rows:
+      the requirements shape + slot -2, the last-page raw law);
+      the smoke's mac leg grows the codesign --verify row.]
