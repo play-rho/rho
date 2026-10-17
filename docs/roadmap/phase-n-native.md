@@ -890,6 +890,18 @@ and `intrinsics.native` (D6).
       CHILD'S NEXT BLOCKERS ARE NOW UNREGISTERED TERRITORY — the
       native_ring leg 2 (the interpreted native child, cap 3h)
       re-flights on this stack.]
+      NEXT (the live view): the self → native ring as a
+      time-capped CI step (leg 2 in flight on the session-61
+      stack), then the N1.x close-out review — the mac image's
+      __LINKEDIT signature thread (ROOT CAUSE DIAGNOSED session
+      61: the CodeDirectory blob stops at 186 bytes, exactly the
+      fixed head + the two special slots; the CODE-page hash
+      slots the header declares (nCode=2, 250 bytes needed) are
+      never written — the CDHash self-verifies, so the kernel's
+      adhoc gate passes, but codesign --verify reads past the
+      blob's edge and refuses; the fix is macho.rho's CD slot
+      emission + battery_macho byte rows), the arm64 eq twin's
+      residual refusals, std.native surface through rho-pkg.
       [SESSION 61 LANDED 2026-10-17, three slices — full records
       in the live log: (1) test 61's negative side completed
       (both named refusals pinned on BOTH isels, each by isel
