@@ -11,3 +11,12 @@ fn main() -> i32 {
   printf("unreachable\n");
   return 0;
 }
+// THE OVERFLOW TWIN (session 61): a literal past the f32 max
+// (~3.4e38) refuses with the same line — the range law's two
+// edges, one wording
+// expect: float literal out of range for 'f32'
+fn dead() -> i32 {
+  let y: f32 = 1e40;
+  printf("unreachable\n");
+  return 0;
+}
