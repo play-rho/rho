@@ -38,3 +38,17 @@ tests/lang/block_comments_test.rho
 
 # W.0.2.3j: the SIMD register value rides the differential floor
 tests/lang/v128_test.rho
+
+# session 59 (session 58's registered opener): the DIAG rows ride
+# the floor — the gate's re-host leg runs each through the self
+# runner's must-fail law, and diffself demands every expect
+# substring on BOTH roads' diagnostics (self-road diagnostic
+# parity no longer rides superdiff alone). The four named in the
+# coverage note + the two same-class twins landed later in
+# session 58's own slices
+tests/diag/count_vec_i32_test.rho
+tests/diag/trait_arg_arity_test.rho
+tests/diag/iterator_seal_test.rho
+tests/diag/make_neg_unfit_test.rho
+tests/diag/usize_ceiling_test.rho
+tests/diag/f32_underflow_test.rho

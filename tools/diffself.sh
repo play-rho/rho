@@ -71,7 +71,10 @@ for prog in $(prog_list); do
     # harness raises the cap through RHO_FUEL (boot's default 2^32
     # is a spec-silent test-safety cap; the language law is
     # unchanged). Pure-throughput rows (031/wasm) ride Phase N.
-    s_out=$(cap 150 env RHO_FUEL=68719476736 "$SELF" run "$prog" $ssetargs 2>/dev/null)
+    # stderr is CAPTURED (not discarded): must-fail rows ride the
+    # floor since session 59, and their diagnostics must appear on
+    # the self road too (superdiff's law, ported to the floor)
+    s_out=$(cap 150 env RHO_FUEL=68719476736 "$SELF" run "$prog" $ssetargs 2>/tmp/diffself-s.err)
     s_rc=$?
     if [ "$b_out" != "$s_out" ] || [ "$b_rc" != "$s_rc" ]; then
         echo "divergence: $prog"
@@ -84,19 +87,27 @@ for prog in $(prog_list); do
         div=$((div + 1))
         continue
     fi
-    # the expect substrings (both sides already agreed; boot is the
-    # oracle, so checking once over its output suffices)
+    # the expect substrings must ride BOTH roads (session 59's
+    # floor law, superdiff's own): a must-fail row's diagnostics
+    # print on stderr (rho run prints refusals there) — each expect
+    # substring is checked against boot's channels AND the self
+    # road's, so a self-side wording drift fails the floor here,
+    # not only under superdiff
     exp_n=0
     miss_n=0
+    b_all="$b_out$(cat /tmp/diffself-b.err 2>/dev/null)"
+    s_all="$s_out$(cat /tmp/diffself-s.err 2>/dev/null)"
     while IFS= read -r line; do
         exp=$(printf '%s\n' "$line" | sed -n 's/.*\/\/ expect: //p')
         [ -n "$exp" ] || continue
         exp_n=$((exp_n + 1))
-        # a must-fail row's diagnostics ride stderr (rho run prints
-        # refusals there) — the check spans both channels
-        case "$b_out$(cat /tmp/diffself-b.err)" in
+        case "$b_all" in
         *"$exp"*) ;;
-        *) echo "expect miss: $prog wants '$exp'"; miss_n=$((miss_n + 1)) ;;
+        *) echo "expect miss (boot): $prog wants '$exp'"; miss_n=$((miss_n + 1)) ;;
+        esac
+        case "$s_all" in
+        *"$exp"*) ;;
+        *) echo "expect miss (self): $prog wants '$exp'"; miss_n=$((miss_n + 1)) ;;
         esac
     done < "$prog"
     [ "$miss_n" -eq 0 ] || div=$((div + 1))
