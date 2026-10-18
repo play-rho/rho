@@ -209,7 +209,7 @@ fn rt9b_body_amd64(msgaddr: i64, cp: []u8, wr: []u8, ms: []u8, ex: []u8) -> Resu
 fn rt9b_body_arm64(msgaddr: i64, cp: []u8, wr: []u8, ms: []u8, ex: []u8) -> Result[[]u8, string] {
   let mut a = Asm.new();
   let lo = msgaddr & 0xFFFF;
-  let hi = (msgaddr >> 16) & 0xFFFF;
+  let hi = msgaddr >> 16 & 0xFFFF;
   mn_sub_imm(mut a, 0, 31, 32);
   mn_movz(mut a, 1, lo as i32);
   mn_movk16(mut a, 1, hi as i32);
@@ -580,7 +580,6 @@ fn rt9d_body_arm64(pd: []u8, wr: []u8, ex: []u8) -> Result[[]u8, string] {
   };
   return a.finish_branches();
 }
-
 // H3 cut 7a: the render-into-buffer cores' exec proof — nsprint_i64
 // (-42), nsprint_u64 (MAX64), nsprint_bits (255 hex) each rendered
 // then written IMMEDIATELY (the red-zone slice dies at the next
@@ -628,35 +627,30 @@ fn rt7a_body_amd64(si: []u8, su: []u8, sb: []u8, wr: []u8, ex: []u8) -> Result[[
     a.emit8(si[z as usize]);
     z = z + 1;
   }
-
   a.label("fn_su");
   z = 0;
   while z < len(su) as i32 {
     a.emit8(su[z as usize]);
     z = z + 1;
   }
-
   a.label("fn_sb");
   z = 0;
   while z < len(sb) as i32 {
     a.emit8(sb[z as usize]);
     z = z + 1;
   }
-
   a.label("fn_wr");
   z = 0;
   while z < len(wr) as i32 {
     a.emit8(wr[z as usize]);
     z = z + 1;
   }
-
   a.label("fn_ex");
   z = 0;
   while z < len(ex) as i32 {
     a.emit8(ex[z as usize]);
     z = z + 1;
   }
-
   return a.finish();
 }
 fn rt7a_body_arm64(si: []u8, su: []u8, sb: []u8, wr: []u8, ex: []u8) -> Result[[]u8, string] {
@@ -707,38 +701,32 @@ fn rt7a_body_arm64(si: []u8, su: []u8, sb: []u8, wr: []u8, ex: []u8) -> Result[[
     a.emit8(si[z as usize]);
     z = z + 1;
   }
-
   a.label("fn_su");
   z = 0;
   while z < len(su) as i32 {
     a.emit8(su[z as usize]);
     z = z + 1;
   }
-
   a.label("fn_sb");
   z = 0;
   while z < len(sb) as i32 {
     a.emit8(sb[z as usize]);
     z = z + 1;
   }
-
   a.label("fn_wr");
   z = 0;
   while z < len(wr) as i32 {
     a.emit8(wr[z as usize]);
     z = z + 1;
   }
-
   a.label("fn_ex");
   z = 0;
   while z < len(ex) as i32 {
     a.emit8(ex[z as usize]);
     z = z + 1;
   }
-
   return a.finish_branches();
 }
-
 // F1: the bn kernels' exec-proof bodies — three bn slots on the
 // stack (a top word + 40 u32 limbs each), a 15-line walk over all
 // six kernels: tops after set64/shl/mul10, cmp's three verdicts
@@ -1067,7 +1055,6 @@ fn f1_body_arm64() -> Result[[]u8, string] {
   }
   return a.finish_branches();
 }
-
 // F2: the float-text exec proofs — the wasm lane's sprint_f64
 // goldens over nflt_sprint, both ISAs, one value per line (the
 // specials ride at the tail: inf/-inf/nan). exit(0); the smoke
@@ -1079,28 +1066,7 @@ fn f2_body_amd64() -> Result[[]u8, string] {
   a.emit8(236);
   a.emit32le(64);
   mn_movb_mr_imm8(mut a, 4, 0, 10);
-  let vals: []i64 = [
-    0,
-    -9223372036854775808,
-    4607182418800017408,
-    -4613937818241073152,
-    4591870180066957722,
-    4599075939470750515,
-    4614256656552045848,
-    4907451598986591450,
-    4547007122018943789,
-    4532020583610935537,
-    4921056587992461136,
-    1,
-    4503599627370496,
-    9218868437227405311,
-    4604084842976311981,
-    4599676419421066581,
-    4604084842976311981,
-    9218868437227405312,
-    -4503599627370496,
-    9221120237041090560
-  ];
+  let vals: []i64 = [0, -9223372036854775808, 4607182418800017408, -4613937818241073152, 4591870180066957722, 4599075939470750515, 4614256656552045848, 4907451598986591450, 4547007122018943789, 4532020583610935537, 4921056587992461136, 1, 4503599627370496, 9218868437227405311, 4604084842976311981, 4599676419421066581, 4604084842976311981, 9218868437227405312, -4503599627370496, 9221120237041090560];
   let mut i = 0;
   while i < len(vals) {
     mn_movabs(mut a, 0, vals[i]);
@@ -1133,34 +1099,12 @@ fn f2_body_amd64() -> Result[[]u8, string] {
   }
   return a.finish();
 }
-
 fn f2_body_arm64() -> Result[[]u8, string] {
   let mut a = Asm.new();
   mn_sub_imm(mut a, 31, 31, 64);
   mn_movz(mut a, 14, 10);
   mn_strb_imm(mut a, 14, 31, 0);
-  let vals: []i64 = [
-    0,
-    -9223372036854775808,
-    4607182418800017408,
-    -4613937818241073152,
-    4591870180066957722,
-    4599075939470750515,
-    4614256656552045848,
-    4907451598986591450,
-    4547007122018943789,
-    4532020583610935537,
-    4921056587992461136,
-    1,
-    4503599627370496,
-    9218868437227405311,
-    4604084842976311981,
-    4599676419421066581,
-    4604084842976311981,
-    9218868437227405312,
-    -4503599627370496,
-    9221120237041090560
-  ];
+  let vals: []i64 = [0, -9223372036854775808, 4607182418800017408, -4613937818241073152, 4591870180066957722, 4599075939470750515, 4614256656552045848, 4907451598986591450, 4547007122018943789, 4532020583610935537, 4921056587992461136, 1, 4503599627370496, 9218868437227405311, 4604084842976311981, 4599676419421066581, 4604084842976311981, 9218868437227405312, -4503599627370496, 9221120237041090560];
   let mut i = 0;
   while i < len(vals) {
     mn_movz(mut a, 9, (vals[i] & 65535) as i32);
@@ -1202,7 +1146,6 @@ fn f2_body_arm64() -> Result[[]u8, string] {
   }
   return a.finish_branches();
 }
-
 // F3: the fixed-precision float-text exec proofs — the wasm
 // lane's sprint_f64_fix goldens over nflt_sprint_fix, both ISAs,
 // one render per line. THE WALK COVERS THE DIRECTIVE DOMAIN'S
@@ -1213,46 +1156,9 @@ fn f2_body_arm64() -> Result[[]u8, string] {
 // and the below-the-window tinies (1e-10 at prec 30/2); exit(0);
 // the smoke asserts all 35 lines byte-identical across the roads
 fn f3_vals() -> []i64 {
-  let vals: []i64 = [
-    0, 2,
-    -9223372036854775808, 3,
-    4607182418800017408, 0,
-    -4613937818241073152, 1,
-    4591870180066957722, 4,
-    4599075939470750515, 17,
-    4591870180066957722, 20,
-    4547007122018943789, 6,
-    4532020583610935537, 8,
-    4907451598986591450, 0,
-    4936209963552724370, 2,
-    1, 2,
-    4604084842976311981, 5,
-    9221120237041090560, 4,
-    9218868437227405312, 1,
-    -9223372036854775808, 1,
-    9221120237041090560, 0,
-    9218868437227405311, 0,
-    9218868437227405311, 4,
-    4602678819172646912, 99,
-    4936209963552724370, 40,
-    4598175219545276416, 1,
-    4604930618986332160, 1,
-    4593671619917905920, 2,
-    4602678819172646912, 0,
-    4609434218613702656, 0,
-    4612811918334230528, 0,
-    4599976659396224614, 1,
-    4607173411600762667, 2,
-    4621819061293976178, 3,
-    4621537642612260864, 0,
-    4620974692658839552, 0,
-    4607182418800017408, 1,
-    4457293557087583675, 30,
-    4457293557087583675, 2
-  ];
+  let vals: []i64 = [0, 2, -9223372036854775808, 3, 4607182418800017408, 0, -4613937818241073152, 1, 4591870180066957722, 4, 4599075939470750515, 17, 4591870180066957722, 20, 4547007122018943789, 6, 4532020583610935537, 8, 4907451598986591450, 0, 4936209963552724370, 2, 1, 2, 4604084842976311981, 5, 9221120237041090560, 4, 9218868437227405312, 1, -9223372036854775808, 1, 9221120237041090560, 0, 9218868437227405311, 0, 9218868437227405311, 4, 4602678819172646912, 99, 4936209963552724370, 40, 4598175219545276416, 1, 4604930618986332160, 1, 4593671619917905920, 2, 4602678819172646912, 0, 4609434218613702656, 0, 4612811918334230528, 0, 4599976659396224614, 1, 4607173411600762667, 2, 4621819061293976178, 3, 4621537642612260864, 0, 4620974692658839552, 0, 4607182418800017408, 1, 4457293557087583675, 30, 4457293557087583675, 2];
   return vals;
 }
-
 fn f3_body_amd64() -> Result[[]u8, string] {
   let mut a = Asm.new();
   // the render window: 512 bytes, out at +48 (the deepest fix
@@ -1296,7 +1202,6 @@ fn f3_body_amd64() -> Result[[]u8, string] {
   }
   return a.finish();
 }
-
 fn f3_body_arm64() -> Result[[]u8, string] {
   let mut a = Asm.new();
   mn_sub_imm(mut a, 31, 31, 512);
@@ -1346,7 +1251,6 @@ fn f3_body_arm64() -> Result[[]u8, string] {
   }
   return a.finish_branches();
 }
-
 fn main() {
   printf("=amd64\n");
   dump(EM_X86_64, demo_exit_amd64());
@@ -1381,7 +1285,9 @@ fn main() {
   b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(6)) });
   let fa = IrFunc { name: "demo_isel", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 7, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes1(7), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(fa) {
-    Result.Err(e) => { printf("ERR isel {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR isel {}\n", e);
+    },
     Result.Ok(code) => {
       printf("=amd64isel\n");
       dump_r(EM_X86_64, entry_stub_amd64(code));
@@ -1389,7 +1295,9 @@ fn main() {
   }
   // the arm64 twin: 2*3 + 2 + 35 = 43 through isel_arm64
   match isel_arm64(fa) {
-    Result.Err(e) => { printf("ERR isel-arm {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR isel-arm {}\n", e);
+    },
     Result.Ok(code3) => {
       printf("=arm64isel\n");
       dump_r(EM_AARCH64, entry_stub_arm64(code3));
@@ -1406,7 +1314,9 @@ fn main() {
   b2.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.Reg(0)) });
   let fb = IrFunc { name: "demo_br", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b2, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes1(3), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(fb) {
-    Result.Err(e) => { printf("ERR isel2 {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR isel2 {}\n", e);
+    },
     Result.Ok(code2) => {
       printf("=amd64iselbr\n");
       dump_r(EM_X86_64, entry_stub_amd64(code2));
@@ -1414,7 +1324,9 @@ fn main() {
   }
   // the arm64 branch twin: 7 > 9 ? 9 : 7 = 7
   match isel_arm64(fb) {
-    Result.Err(e) => { printf("ERR isel-arm-br {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR isel-arm-br {}\n", e);
+    },
     Result.Ok(code4) => {
       printf("=arm64iselbr\n");
       dump_r(EM_AARCH64, entry_stub_arm64(code4));
@@ -1440,20 +1352,23 @@ fn main() {
   bsw.push(IrBlock { id: 1, params: psw, insts: isw, term: Term.Ret(Val.Reg(4)) });
   let fc = IrFunc { name: "swap", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bsw, next_reg: 5, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes1(5), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(fc) {
-    Result.Err(e) => { printf("ERR isel3 {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR isel3 {}\n", e);
+    },
     Result.Ok(code5) => {
       printf("=amd64iselswap\n");
       dump_r(EM_X86_64, entry_stub_amd64(code5));
     },
   }
   match isel_arm64(fc) {
-    Result.Err(e) => { printf("ERR isel-arm-swap {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR isel-arm-swap {}\n", e);
+    },
     Result.Ok(code6) => {
       printf("=arm64iselswap\n");
       dump_r(EM_AARCH64, entry_stub_arm64(code6));
     },
   }
-
   // slice H1a: the buf pair end to end. main calls
   // mkpair(111,222) -> the buf2 result seats (rax,rdx)/(x0,x1);
   // pairsum's buf2 param lands TWO argregs, slot_gets both lanes,
@@ -1489,7 +1404,9 @@ fn main() {
   mod_a.push(IrFunc { name: "mkpair", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }, IrParam { reg: 1, ty: IrTy.I64 }], n: 2 }, ret: IrTy.Buf2, ret_void: false, blocks: bh1k, next_reg: 8, reg_tys: tys8, reg_lanes: lanes1(8), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
   mod_a.push(IrFunc { name: "pairsum", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Buf2 }], n: 1 }, ret: IrTy.I64, ret_void: false, blocks: bh1p, next_reg: 5, reg_tys: tys5, reg_lanes: lanes1(5), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
   match isel_module_amd64(mod_a) {
-    Result.Err(e) => { printf("ERR h1a-amd64 {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR h1a-amd64 {}\n", e);
+    },
     Result.Ok(ch1) => {
       printf("=h1apair-amd64\n");
       dump_r(EM_X86_64, entry_stub_amd64(ch1));
@@ -1500,7 +1417,9 @@ fn main() {
   mod_b.push(IrFunc { name: "mkpair", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }, IrParam { reg: 1, ty: IrTy.I64 }], n: 2 }, ret: IrTy.Buf2, ret_void: false, blocks: bh1k, next_reg: 8, reg_tys: tys8, reg_lanes: lanes1(8), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
   mod_b.push(IrFunc { name: "pairsum", params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Buf2 }], n: 1 }, ret: IrTy.I64, ret_void: false, blocks: bh1p, next_reg: 5, reg_tys: tys5, reg_lanes: lanes1(5), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
   match isel_module_arm64(mod_b) {
-    Result.Err(e) => { printf("ERR h1a-arm64 {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR h1a-arm64 {}\n", e);
+    },
     Result.Ok(ch2) => {
       printf("=h1apair-arm64\n");
       dump_r(EM_AARCH64, entry_stub_arm64(ch2));
@@ -1541,22 +1460,34 @@ fn main() {
     let mut prtl = Vec[string] { buf: [], n: 0 };
     prtl.push("nexit");
     match isel_module_rt_w_amd64(pmods, prtl, wsl) {
-      Result.Err(e) => { printf("ERR wtprobe-amd64 {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR wtprobe-amd64 {}\n", e);
+      },
       Result.Ok(wtb) => {
         printf("=wtprobe-amd64\n");
         match entry_stub_amd64(wtb) {
-          Result.Err(e2) => { printf("ERR wtstub-amd64 {}\n", e2); },
-          Result.Ok(wts) => { dump_rw(EM_X86_64, wts); },
+          Result.Err(e2) => {
+            printf("ERR wtstub-amd64 {}\n", e2);
+          },
+          Result.Ok(wts) => {
+            dump_rw(EM_X86_64, wts);
+          },
         }
       },
     }
     match isel_module_rt_w_arm64(pmods, prtl, wsl) {
-      Result.Err(e) => { printf("ERR wtprobe {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR wtprobe {}\n", e);
+      },
       Result.Ok(wtb) => {
         printf("=wtprobe-arm64\n");
         match entry_stub_arm64(wtb) {
-          Result.Err(e3) => { printf("ERR wtstub {}\n", e3); },
-          Result.Ok(wts) => { dump_rw(EM_AARCH64, wts); },
+          Result.Err(e3) => {
+            printf("ERR wtstub {}\n", e3);
+          },
+          Result.Ok(wts) => {
+            dump_rw(EM_AARCH64, wts);
+          },
         }
       },
     }
@@ -1603,7 +1534,9 @@ fn main() {
     fns.push(fmain);
     fns.push(fh);
     match isel_module_amd64(fns) {
-      Result.Err(e) => { printf("ERR mod {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR mod {}\n", e);
+      },
       Result.Ok(code7) => {
         printf("=amd64call\n");
         dump_r(EM_X86_64, entry_stub_amd64(code7));
@@ -1613,7 +1546,9 @@ fn main() {
     fns2.push(fmain2);
     fns2.push(fh1);
     match isel_module_amd64(fns2) {
-      Result.Err(e) => { printf("ERR mod2 {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR mod2 {}\n", e);
+      },
       Result.Ok(code8) => {
         printf("=amd64call2\n");
         dump_r(EM_X86_64, entry_stub_amd64(code8));
@@ -1623,7 +1558,9 @@ fn main() {
     fns3.push(fmain);
     fns3.push(fh);
     match isel_module_arm64(fns3) {
-      Result.Err(e) => { printf("ERR mod-arm {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR mod-arm {}\n", e);
+      },
       Result.Ok(code9) => {
         printf("=arm64call\n");
         dump_r(EM_AARCH64, entry_stub_arm64(code9));
@@ -1633,7 +1570,9 @@ fn main() {
     fns4.push(fmain2);
     fns4.push(fh1);
     match isel_module_arm64(fns4) {
-      Result.Err(e) => { printf("ERR mod-arm2 {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR mod-arm2 {}\n", e);
+      },
       Result.Ok(code10) => {
         printf("=arm64call2\n");
         dump_r(EM_AARCH64, entry_stub_arm64(code10));
@@ -1651,28 +1590,34 @@ fn main() {
     let mut fns5 = Vec[IrFunc] { buf: [], n: 0 };
     fns5.push(mk_write_main(0x400000));
     match isel_module_rt_amd64(fns5, rt) {
-      Result.Err(e) => { printf("ERR rt {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR rt {}\n", e);
+      },
       Result.Ok(c1) => {
-        let addr = (0x400078 + 17) as i64 + (len(c1) as i64);
+        let addr = (0x400078 + 17) as i64 + len(c1) as i64;
         let mut fns6 = Vec[IrFunc] { buf: [], n: 0 };
         fns6.push(mk_write_main(addr));
         match isel_module_rt_amd64(fns6, rt) {
-          Result.Err(e2) => { printf("ERR rt2 {}\n", e2); },
+          Result.Err(e2) => {
+            printf("ERR rt2 {}\n", e2);
+          },
           Result.Ok(c2) => {
             match entry_stub_amd64(c2) {
-              Result.Err(e3) => { printf("ERR stub-amd64 {}\n", e3); },
+              Result.Err(e3) => {
+                printf("ERR stub-amd64 {}\n", e3);
+              },
               Result.Ok(stub) => {
-            let mut body = Vec[u8] { buf: [], n: 0 };
-            let mut k = 0;
-            while k < len(stub) as i32 {
-              body.push(stub[k as usize]);
-              k = k + 1;
-            }
-            body.push(msg.get(0).get());
-            body.push(msg.get(1).get());
-            body.push(msg.get(2).get());
-            printf("=amd64write\n");
-            dump(EM_X86_64, body.items());
+                let mut body = Vec[u8] { buf: [], n: 0 };
+                let mut k = 0;
+                while k < len(stub) as i32 {
+                  body.push(stub[k as usize]);
+                  k = k + 1;
+                }
+                body.push(msg.get(0).get());
+                body.push(msg.get(1).get());
+                body.push(msg.get(2).get());
+                printf("=amd64write\n");
+                dump(EM_X86_64, body.items());
               },
             }
           },
@@ -1685,28 +1630,34 @@ fn main() {
     let mut fns7 = Vec[IrFunc] { buf: [], n: 0 };
     fns7.push(mk_write_main(0x4000CC));
     match isel_module_rt_arm64(fns7, rt) {
-      Result.Err(e) => { printf("ERR rt-arm {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR rt-arm {}\n", e);
+      },
       Result.Ok(c3) => {
-        let addr = (0x400078 + 12) as i64 + (len(c3) as i64);
+        let addr = (0x400078 + 12) as i64 + len(c3) as i64;
         let mut fns8 = Vec[IrFunc] { buf: [], n: 0 };
         fns8.push(mk_write_main(addr));
         match isel_module_rt_arm64(fns8, rt) {
-          Result.Err(e2) => { printf("ERR rt-arm2 {}\n", e2); },
+          Result.Err(e2) => {
+            printf("ERR rt-arm2 {}\n", e2);
+          },
           Result.Ok(c4) => {
             match entry_stub_arm64(c4) {
-              Result.Err(e4) => { printf("ERR stub-arm64 {}\n", e4); },
+              Result.Err(e4) => {
+                printf("ERR stub-arm64 {}\n", e4);
+              },
               Result.Ok(stub2) => {
-            let mut body = Vec[u8] { buf: [], n: 0 };
-            let mut k = 0;
-            while k < len(stub2) as i32 {
-              body.push(stub2[k as usize]);
-              k = k + 1;
-            }
-            body.push(msg.get(0).get());
-            body.push(msg.get(1).get());
-            body.push(msg.get(2).get());
-            printf("=arm64write\n");
-            dump(EM_AARCH64, body.items());
+                let mut body = Vec[u8] { buf: [], n: 0 };
+                let mut k = 0;
+                while k < len(stub2) as i32 {
+                  body.push(stub2[k as usize]);
+                  k = k + 1;
+                }
+                body.push(msg.get(0).get());
+                body.push(msg.get(1).get());
+                body.push(msg.get(2).get());
+                printf("=arm64write\n");
+                dump(EM_AARCH64, body.items());
               },
             }
           },
@@ -1743,14 +1694,18 @@ fn main() {
   cbl.push(IrBlock { id: 2, params: cp2, insts: ci2, term: Term.Ret(Val.Reg(8)) });
   let fc2 = IrFunc { name: "cswap", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: cbl, next_reg: 9, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lanes1(9), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
   match isel_amd64(fc2) {
-    Result.Err(e) => { printf("ERR cswap {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR cswap {}\n", e);
+    },
     Result.Ok(cd) => {
       printf("=amd64cswap\n");
       dump_r(EM_X86_64, entry_stub_amd64(cd));
     },
   }
   match isel_arm64(fc2) {
-    Result.Err(e) => { printf("ERR cswap-arm {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR cswap-arm {}\n", e);
+    },
     Result.Ok(cd2) => {
       printf("=arm64cswap\n");
       dump_r(EM_AARCH64, entry_stub_arm64(cd2));
@@ -1794,7 +1749,9 @@ fn main() {
       fns.push(fmf);
       fns.push(fhf);
       match isel_module_amd64(fns) {
-        Result.Err(e) => { printf("ERR fadd {}\n", e); },
+        Result.Err(e) => {
+          printf("ERR fadd {}\n", e);
+        },
         Result.Ok(c) => {
           printf("=amd64fadd\n");
           dump_r(EM_X86_64, entry_stub_amd64(c));
@@ -1818,7 +1775,9 @@ fn main() {
     bl0.push(IrBlock { id: 2, params: Vec[IrParam] { buf: [], n: 0 }, insts: it4, term: Term.Ret(Val.Reg(4)) });
     let ffl = IrFunc { name: "main", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bl0, next_reg: 5, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv_l, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
     match isel_amd64(ffl) {
-      Result.Err(e) => { printf("ERR flt {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR flt {}\n", e);
+      },
       Result.Ok(c) => {
         printf("=amd64flt\n");
         dump_r(EM_X86_64, entry_stub_amd64(c));
@@ -1851,7 +1810,9 @@ fn main() {
     bn.push(IrBlock { id: 4, params: Vec[IrParam] { buf: [], n: 0 }, insts: i4, term: Term.Ret(Val.Reg(6)) });
     let fnan = IrFunc { name: "main", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bn, next_reg: 7, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv_n, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
     match isel_amd64(fnan) {
-      Result.Err(e) => { printf("ERR fnan {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR fnan {}\n", e);
+      },
       Result.Ok(c) => {
         printf("=amd64fnan\n");
         dump_r(EM_X86_64, entry_stub_amd64(c));
@@ -1864,7 +1825,9 @@ fn main() {
       fns.push(fmf);
       fns.push(fhf);
       match isel_module_arm64(fns) {
-        Result.Err(e) => { printf("ERR fadd-arm {}\n", e); },
+        Result.Err(e) => {
+          printf("ERR fadd-arm {}\n", e);
+        },
         Result.Ok(c) => {
           printf("=arm64fadd\n");
           dump_r(EM_AARCH64, entry_stub_arm64(c));
@@ -1872,14 +1835,18 @@ fn main() {
       }
     };
     match isel_arm64(ffl) {
-      Result.Err(e) => { printf("ERR flt-arm {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR flt-arm {}\n", e);
+      },
       Result.Ok(c) => {
         printf("=arm64flt\n");
         dump_r(EM_AARCH64, entry_stub_arm64(c));
       },
     }
     match isel_arm64(fnan) {
-      Result.Err(e) => { printf("ERR fnan-arm {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR fnan-arm {}\n", e);
+      },
       Result.Ok(c) => {
         printf("=arm64fnan\n");
         dump_r(EM_AARCH64, entry_stub_arm64(c));
@@ -1890,7 +1857,9 @@ fn main() {
   // check + lower + the reachability filter to native ELF (the
   // entry stub rides inside build_native now)
   match build_native("tests/ir/native1.rho", "amd64") {
-    Result.Err(e) => { printf("ERR src-amd64 {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR src-amd64 {}\n", e);
+    },
     Result.Ok(img) => {
       printf("=rhosrc-amd64\n");
       let mut i = 0;
@@ -1901,7 +1870,9 @@ fn main() {
     },
   }
   match build_native("tests/ir/native1.rho", "arm64") {
-    Result.Err(e) => { printf("ERR src-arm64 {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR src-arm64 {}\n", e);
+    },
     Result.Ok(img) => {
       printf("=rhosrc-arm64\n");
       let mut i = 0;
@@ -1915,7 +1886,9 @@ fn main() {
   // == 6.25 -> 42 (the arithmetic eq law on amd64, FCMP+CSET on
   // arm64 — all reached from rho source, no hand-built IR)
   match build_native("tests/ir/native3.rho", "amd64") {
-    Result.Err(e) => { printf("ERR flt-amd64 {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR flt-amd64 {}\n", e);
+    },
     Result.Ok(img) => {
       printf("=rhoflt-amd64\n");
       let mut i = 0;
@@ -1926,7 +1899,9 @@ fn main() {
     },
   }
   match build_native("tests/ir/native3.rho", "arm64") {
-    Result.Err(e) => { printf("ERR flt-arm64 {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR flt-arm64 {}\n", e);
+    },
     Result.Ok(img) => {
       printf("=rhoflt-arm64\n");
       let mut i = 0;
@@ -1941,7 +1916,9 @@ fn main() {
   // edges carry const args, materialized by the seam), the
   // fused compare: sum(1..10) = 55
   match build_native("tests/ir/native4.rho", "amd64") {
-    Result.Err(e) => { printf("ERR loop-amd64 {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR loop-amd64 {}\n", e);
+    },
     Result.Ok(img) => {
       printf("=rholoop-amd64\n");
       let mut i = 0;
@@ -1952,7 +1929,9 @@ fn main() {
     },
   }
   match build_native("tests/ir/native4.rho", "arm64") {
-    Result.Err(e) => { printf("ERR loop-arm64 {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR loop-arm64 {}\n", e);
+    },
     Result.Ok(img) => {
       printf("=rholoop-arm64\n");
       let mut i = 0;
@@ -1966,7 +1945,9 @@ fn main() {
   // udiv/urem fns called from main; signed trunc semantics and
   // the unsigned view over 2^63+1 (div, not idiv) -> 42
   match build_native("tests/ir/native5.rho", "amd64") {
-    Result.Err(e) => { printf("ERR div-amd64 {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR div-amd64 {}\n", e);
+    },
     Result.Ok(img) => {
       printf("=rhodiv-amd64\n");
       let mut i = 0;
@@ -1977,7 +1958,9 @@ fn main() {
     },
   }
   match build_native("tests/ir/native5.rho", "arm64") {
-    Result.Err(e) => { printf("ERR div-arm64 {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR div-arm64 {}\n", e);
+    },
     Result.Ok(img) => {
       printf("=rhodiv-arm64\n");
       let mut i = 0;
@@ -1993,7 +1976,9 @@ fn main() {
   // parks the div's operands sum/g in slots, the closing div
   // reads BOTH from spill slots) -> 42
   match build_native("tests/ir/native7b.rho", "amd64") {
-    Result.Err(e) => { printf("ERR spill-amd64 {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR spill-amd64 {}\n", e);
+    },
     Result.Ok(img) => {
       printf("=rhospill-amd64\n");
       let mut i = 0;
@@ -2007,7 +1992,9 @@ fn main() {
   // 15-slot disp8 ceiling lifted through the mod=10 tail) — the
   // sixteen-live frame rides slots past 15 -> 42
   match build_native("tests/ir/native7.rho", "amd64") {
-    Result.Err(e) => { printf("ERR spillw-amd64 {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR spillw-amd64 {}\n", e);
+    },
     Result.Ok(img) => {
       printf("=rhospillw-amd64\n");
       let mut i = 0;
@@ -2018,7 +2005,9 @@ fn main() {
     },
   }
   match build_native("tests/ir/native7.rho", "arm64") {
-    Result.Err(e) => { printf("ERR spill-arm64 {}\n", e); },
+    Result.Err(e) => {
+      printf("ERR spill-arm64 {}\n", e);
+    },
     Result.Ok(img) => {
       printf("=rhospill-arm64\n");
       let mut i = 0;
@@ -2028,7 +2017,6 @@ fn main() {
       }
     },
   }
-
   // 9b cut 1: the runtime lib's first execs — a PURE-MNEMONIC
   // caller drives nmemcpy/nmemset/nwrite over a stack scratch
   // (the segment is R+X; [rsp-24] is the writable window): copy
@@ -2036,27 +2024,41 @@ fn main() {
   // again, exit 42 — stdout "ABCZZZ"
   {
     match rt_fn_bytes_amd64("nmemcpy") {
-      Result.Err(e) => { printf("ERR rt-memcpy {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR rt-memcpy {}\n", e);
+      },
       Result.Ok(cp) => {
         match rt_fn_bytes_amd64("nwrite") {
-          Result.Err(e2) => { printf("ERR rt-write {}\n", e2); },
+          Result.Err(e2) => {
+            printf("ERR rt-write {}\n", e2);
+          },
           Result.Ok(wr) => {
             match rt_fn_bytes_amd64("nmemset") {
-              Result.Err(e3) => { printf("ERR rt-memset {}\n", e3); },
+              Result.Err(e3) => {
+                printf("ERR rt-memset {}\n", e3);
+              },
               Result.Ok(ms) => {
                 match rt_fn_bytes_amd64("nexit") {
-                  Result.Err(e4) => { printf("ERR rt-exit {}\n", e4); },
+                  Result.Err(e4) => {
+                    printf("ERR rt-exit {}\n", e4);
+                  },
                   Result.Ok(ex) => {
                     // pass 1 measures (dummy address), pass 2 seats
                     match rt9b_body_amd64(0 as i64, cp, wr, ms, ex) {
-                      Result.Err(e5) => { printf("ERR rt9b-asm {}\n", e5); },
+                      Result.Err(e5) => {
+                        printf("ERR rt9b-asm {}\n", e5);
+                      },
                       Result.Ok(body1) => {
-                        let msgaddr = (0x400078 + 17) as i64 + (len(body1) as i64);
+                        let msgaddr = (0x400078 + 17) as i64 + len(body1) as i64;
                         match rt9b_body_amd64(msgaddr, cp, wr, ms, ex) {
-                          Result.Err(e6) => { printf("ERR rt9b-asm2 {}\n", e6); },
+                          Result.Err(e6) => {
+                            printf("ERR rt9b-asm2 {}\n", e6);
+                          },
                           Result.Ok(body2) => {
                             match entry_stub_amd64(body2) {
-                              Result.Err(e7) => { printf("ERR rt9b-stub {}\n", e7); },
+                              Result.Err(e7) => {
+                                printf("ERR rt9b-stub {}\n", e7);
+                              },
                               Result.Ok(full) => {
                                 let mut img = Vec[u8] { buf: [], n: 0 };
                                 let mut q2 = 0;
@@ -2089,26 +2091,40 @@ fn main() {
   // the arm64 twin: same dance, [sp-32] scratch, "ABCZZZ" + 42
   {
     match rt_fn_bytes_arm64("nmemcpy") {
-      Result.Err(e) => { printf("ERR rt-memcpy-arm {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR rt-memcpy-arm {}\n", e);
+      },
       Result.Ok(cp) => {
         match rt_fn_bytes_arm64("nwrite") {
-          Result.Err(e2) => { printf("ERR rt-write-arm {}\n", e2); },
+          Result.Err(e2) => {
+            printf("ERR rt-write-arm {}\n", e2);
+          },
           Result.Ok(wr) => {
             match rt_fn_bytes_arm64("nmemset") {
-              Result.Err(e3) => { printf("ERR rt-memset-arm {}\n", e3); },
+              Result.Err(e3) => {
+                printf("ERR rt-memset-arm {}\n", e3);
+              },
               Result.Ok(ms) => {
                 match rt_fn_bytes_arm64("nexit") {
-                  Result.Err(e4) => { printf("ERR rt-exit-arm {}\n", e4); },
+                  Result.Err(e4) => {
+                    printf("ERR rt-exit-arm {}\n", e4);
+                  },
                   Result.Ok(ex) => {
                     match rt9b_body_arm64(0 as i64, cp, wr, ms, ex) {
-                      Result.Err(e5) => { printf("ERR rt9b-asm-arm {}\n", e5); },
+                      Result.Err(e5) => {
+                        printf("ERR rt9b-asm-arm {}\n", e5);
+                      },
                       Result.Ok(body1) => {
-                        let msgaddr = (0x400078 + 12) as i64 + (len(body1) as i64);
+                        let msgaddr = (0x400078 + 12) as i64 + len(body1) as i64;
                         match rt9b_body_arm64(msgaddr, cp, wr, ms, ex) {
-                          Result.Err(e6) => { printf("ERR rt9b-asm2-arm {}\n", e6); },
+                          Result.Err(e6) => {
+                            printf("ERR rt9b-asm2-arm {}\n", e6);
+                          },
                           Result.Ok(body2) => {
                             match entry_stub_arm64(body2) {
-                              Result.Err(e7) => { printf("ERR rt9b-stub-arm {}\n", e7); },
+                              Result.Err(e7) => {
+                                printf("ERR rt9b-stub-arm {}\n", e7);
+                              },
                               Result.Ok(full) => {
                                 let mut img = Vec[u8] { buf: [], n: 0 };
                                 let mut q2 = 0;
@@ -2144,22 +2160,34 @@ fn main() {
   // nalloc bumps over it)
   {
     match rt_fn_bytes_amd64("nalloc") {
-      Result.Err(e) => { printf("ERR rt-alloc {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR rt-alloc {}\n", e);
+      },
       Result.Ok(al) => {
         match rt_fn_bytes_amd64("nmemset") {
-          Result.Err(e2) => { printf("ERR rt-memset2 {}\n", e2); },
+          Result.Err(e2) => {
+            printf("ERR rt-memset2 {}\n", e2);
+          },
           Result.Ok(ms) => {
             match rt_fn_bytes_amd64("nwrite") {
-              Result.Err(e3) => { printf("ERR rt-write2 {}\n", e3); },
+              Result.Err(e3) => {
+                printf("ERR rt-write2 {}\n", e3);
+              },
               Result.Ok(wr) => {
                 match rt_fn_bytes_amd64("nexit") {
-                  Result.Err(e4) => { printf("ERR rt-exit2 {}\n", e4); },
+                  Result.Err(e4) => {
+                    printf("ERR rt-exit2 {}\n", e4);
+                  },
                   Result.Ok(ex) => {
                     match rt9c_body_amd64(al, ms, wr, ex) {
-                      Result.Err(e5) => { printf("ERR rt9c-asm {}\n", e5); },
+                      Result.Err(e5) => {
+                        printf("ERR rt9c-asm {}\n", e5);
+                      },
                       Result.Ok(body) => {
                         match entry_stub_amd64(body) {
-                          Result.Err(e6) => { printf("ERR rt9c-stub {}\n", e6); },
+                          Result.Err(e6) => {
+                            printf("ERR rt9c-stub {}\n", e6);
+                          },
                           Result.Ok(full) => {
                             printf("=amd64alloc\n");
                             // H2a: the window must cover the walker
@@ -2174,7 +2202,9 @@ fn main() {
                             // the window now matches the real
                             // driver's 64MiB law)
                             match elf_static_rw(EM_X86_64, full, 67108864) {
-                              Result.Err(e7) => { printf("ERR rt9c-elf {}\n", e7); },
+                              Result.Err(e7) => {
+                                printf("ERR rt9c-elf {}\n", e7);
+                              },
                               Result.Ok(img) => {
                                 let mut i = 0;
                                 while i < len(img) as i32 {
@@ -2199,26 +2229,40 @@ fn main() {
   // the arm64 twin
   {
     match rt_fn_bytes_arm64("nalloc") {
-      Result.Err(e) => { printf("ERR rt-alloc-arm {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR rt-alloc-arm {}\n", e);
+      },
       Result.Ok(al) => {
         match rt_fn_bytes_arm64("nmemset") {
-          Result.Err(e2) => { printf("ERR rt-memset2-arm {}\n", e2); },
+          Result.Err(e2) => {
+            printf("ERR rt-memset2-arm {}\n", e2);
+          },
           Result.Ok(ms) => {
             match rt_fn_bytes_arm64("nwrite") {
-              Result.Err(e3) => { printf("ERR rt-write2-arm {}\n", e3); },
+              Result.Err(e3) => {
+                printf("ERR rt-write2-arm {}\n", e3);
+              },
               Result.Ok(wr) => {
                 match rt_fn_bytes_arm64("nexit") {
-                  Result.Err(e4) => { printf("ERR rt-exit2-arm {}\n", e4); },
+                  Result.Err(e4) => {
+                    printf("ERR rt-exit2-arm {}\n", e4);
+                  },
                   Result.Ok(ex) => {
                     match rt9c_body_arm64(al, ms, wr, ex) {
-                      Result.Err(e5) => { printf("ERR rt9c-asm-arm {}\n", e5); },
+                      Result.Err(e5) => {
+                        printf("ERR rt9c-asm-arm {}\n", e5);
+                      },
                       Result.Ok(body) => {
                         match entry_stub_arm64(body) {
-                          Result.Err(e6) => { printf("ERR rt9c-stub-arm {}\n", e6); },
+                          Result.Err(e6) => {
+                            printf("ERR rt9c-stub-arm {}\n", e6);
+                          },
                           Result.Ok(full) => {
                             printf("=arm64alloc\n");
                             match elf_static_rw(EM_AARCH64, full, 67108864) {
-                              Result.Err(e7) => { printf("ERR rt9c-elf-arm {}\n", e7); },
+                              Result.Err(e7) => {
+                                printf("ERR rt9c-elf-arm {}\n", e7);
+                              },
                               Result.Ok(img) => {
                                 let mut i = 0;
                                 while i < len(img) as i32 {
@@ -2245,23 +2289,35 @@ fn main() {
   // (the digits ride the stack — no bss needed)
   {
     match rt_fn_bytes_amd64("nprint_i64") {
-      Result.Err(e) => { printf("ERR rt-print {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR rt-print {}\n", e);
+      },
       Result.Ok(pd) => {
         match rt_fn_bytes_amd64("nwrite") {
-          Result.Err(e2) => { printf("ERR rt-write3 {}\n", e2); },
+          Result.Err(e2) => {
+            printf("ERR rt-write3 {}\n", e2);
+          },
           Result.Ok(wr) => {
             match rt_fn_bytes_amd64("nexit") {
-              Result.Err(e3) => { printf("ERR rt-exit3 {}\n", e3); },
+              Result.Err(e3) => {
+                printf("ERR rt-exit3 {}\n", e3);
+              },
               Result.Ok(ex) => {
                 match rt9d_body_amd64(pd, wr, ex) {
-                  Result.Err(e4) => { printf("ERR rt9d-asm {}\n", e4); },
+                  Result.Err(e4) => {
+                    printf("ERR rt9d-asm {}\n", e4);
+                  },
                   Result.Ok(body) => {
                     match entry_stub_amd64(body) {
-                      Result.Err(e5) => { printf("ERR rt9d-stub {}\n", e5); },
+                      Result.Err(e5) => {
+                        printf("ERR rt9d-stub {}\n", e5);
+                      },
                       Result.Ok(full) => {
                         printf("=amd64print\n");
                         match elf_static(EM_X86_64, full) {
-                          Result.Err(e6) => { printf("ERR rt9d-elf {}\n", e6); },
+                          Result.Err(e6) => {
+                            printf("ERR rt9d-elf {}\n", e6);
+                          },
                           Result.Ok(img) => {
                             let mut i = 0;
                             while i < len(img) as i32 {
@@ -2284,23 +2340,35 @@ fn main() {
   // the arm64 twin
   {
     match rt_fn_bytes_arm64("nprint_i64") {
-      Result.Err(e) => { printf("ERR rt-print-arm {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR rt-print-arm {}\n", e);
+      },
       Result.Ok(pd) => {
         match rt_fn_bytes_arm64("nwrite") {
-          Result.Err(e2) => { printf("ERR rt-write3-arm {}\n", e2); },
+          Result.Err(e2) => {
+            printf("ERR rt-write3-arm {}\n", e2);
+          },
           Result.Ok(wr) => {
             match rt_fn_bytes_arm64("nexit") {
-              Result.Err(e3) => { printf("ERR rt-exit3-arm {}\n", e3); },
+              Result.Err(e3) => {
+                printf("ERR rt-exit3-arm {}\n", e3);
+              },
               Result.Ok(ex) => {
                 match rt9d_body_arm64(pd, wr, ex) {
-                  Result.Err(e4) => { printf("ERR rt9d-asm-arm {}\n", e4); },
+                  Result.Err(e4) => {
+                    printf("ERR rt9d-asm-arm {}\n", e4);
+                  },
                   Result.Ok(body) => {
                     match entry_stub_arm64(body) {
-                      Result.Err(e5) => { printf("ERR rt9d-stub-arm {}\n", e5); },
+                      Result.Err(e5) => {
+                        printf("ERR rt9d-stub-arm {}\n", e5);
+                      },
                       Result.Ok(full) => {
                         printf("=arm64print\n");
                         match elf_static(EM_AARCH64, full) {
-                          Result.Err(e6) => { printf("ERR rt9d-elf-arm {}\n", e6); },
+                          Result.Err(e6) => {
+                            printf("ERR rt9d-elf-arm {}\n", e6);
+                          },
                           Result.Ok(img) => {
                             let mut i = 0;
                             while i < len(img) as i32 {
@@ -2323,26 +2391,40 @@ fn main() {
   // H3 cut 7a: the render-into-buffer exec proofs
   {
     match rt_fn_bytes_amd64("nsprint_i64") {
-      Result.Err(e) => { printf("ERR 7a-si-a {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR 7a-si-a {}\n", e);
+      },
       Result.Ok(si) => {
         match rt_fn_bytes_amd64("nsprint_u64") {
-          Result.Err(e2) => { printf("ERR 7a-su-a {}\n", e2); },
+          Result.Err(e2) => {
+            printf("ERR 7a-su-a {}\n", e2);
+          },
           Result.Ok(su) => {
             match rt_fn_bytes_amd64("nsprint_bits") {
-              Result.Err(e3) => { printf("ERR 7a-sb-a {}\n", e3); },
+              Result.Err(e3) => {
+                printf("ERR 7a-sb-a {}\n", e3);
+              },
               Result.Ok(sb) => {
                 match rt_fn_bytes_amd64("nwrite") {
-                  Result.Err(e4) => { printf("ERR 7a-wr-a {}\n", e4); },
+                  Result.Err(e4) => {
+                    printf("ERR 7a-wr-a {}\n", e4);
+                  },
                   Result.Ok(wr) => {
                     match rt_fn_bytes_amd64("nexit") {
-                      Result.Err(e5) => { printf("ERR 7a-ex-a {}\n", e5); },
+                      Result.Err(e5) => {
+                        printf("ERR 7a-ex-a {}\n", e5);
+                      },
                       Result.Ok(ex) => {
                         match rt7a_body_amd64(si, su, sb, wr, ex) {
-                          Result.Err(e6) => { printf("ERR 7a-body-a {}\n", e6); },
+                          Result.Err(e6) => {
+                            printf("ERR 7a-body-a {}\n", e6);
+                          },
                           Result.Ok(body) => {
                             printf("=amd64sprint\n");
                             match elf_static(EM_X86_64, body) {
-                              Result.Err(e7) => { printf("ERR 7a-elf-a {}\n", e7); },
+                              Result.Err(e7) => {
+                                printf("ERR 7a-elf-a {}\n", e7);
+                              },
                               Result.Ok(img) => {
                                 let mut i = 0;
                                 while i < len(img) as i32 {
@@ -2366,26 +2448,40 @@ fn main() {
   };
   {
     match rt_fn_bytes_arm64("nsprint_i64") {
-      Result.Err(e) => { printf("ERR 7a-si-v {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR 7a-si-v {}\n", e);
+      },
       Result.Ok(si) => {
         match rt_fn_bytes_arm64("nsprint_u64") {
-          Result.Err(e2) => { printf("ERR 7a-su-v {}\n", e2); },
+          Result.Err(e2) => {
+            printf("ERR 7a-su-v {}\n", e2);
+          },
           Result.Ok(su) => {
             match rt_fn_bytes_arm64("nsprint_bits") {
-              Result.Err(e3) => { printf("ERR 7a-sb-v {}\n", e3); },
+              Result.Err(e3) => {
+                printf("ERR 7a-sb-v {}\n", e3);
+              },
               Result.Ok(sb) => {
                 match rt_fn_bytes_arm64("nwrite") {
-                  Result.Err(e4) => { printf("ERR 7a-wr-v {}\n", e4); },
+                  Result.Err(e4) => {
+                    printf("ERR 7a-wr-v {}\n", e4);
+                  },
                   Result.Ok(wr) => {
                     match rt_fn_bytes_arm64("nexit") {
-                      Result.Err(e5) => { printf("ERR 7a-ex-v {}\n", e5); },
+                      Result.Err(e5) => {
+                        printf("ERR 7a-ex-v {}\n", e5);
+                      },
                       Result.Ok(ex) => {
                         match rt7a_body_arm64(si, su, sb, wr, ex) {
-                          Result.Err(e6) => { printf("ERR 7a-body-v {}\n", e6); },
+                          Result.Err(e6) => {
+                            printf("ERR 7a-body-v {}\n", e6);
+                          },
                           Result.Ok(body) => {
                             printf("=arm64sprint\n");
                             match elf_static(EM_AARCH64, body) {
-                              Result.Err(e7) => { printf("ERR 7a-elf-v {}\n", e7); },
+                              Result.Err(e7) => {
+                                printf("ERR 7a-elf-v {}\n", e7);
+                              },
                               Result.Ok(img) => {
                                 let mut i = 0;
                                 while i < len(img) as i32 {
@@ -2412,10 +2508,14 @@ fn main() {
   // per line, then exit(7); asserted by native_smoke's bn rows)
   {
     match f1_body_amd64() {
-      Result.Err(e) => { printf("ERR f1-body-a {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR f1-body-a {}\n", e);
+      },
       Result.Ok(body) => {
         match entry_stub_amd64(body) {
-          Result.Err(e2) => { printf("ERR f1-stub-a {}\n", e2); },
+          Result.Err(e2) => {
+            printf("ERR f1-stub-a {}\n", e2);
+          },
           Result.Ok(full) => {
             printf("=amd64bn\n");
             dump(EM_X86_64, full);
@@ -2426,10 +2526,14 @@ fn main() {
   };
   {
     match f1_body_arm64() {
-      Result.Err(e) => { printf("ERR f1-body-v {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR f1-body-v {}\n", e);
+      },
       Result.Ok(body) => {
         match entry_stub_arm64(body) {
-          Result.Err(e2) => { printf("ERR f1-stub-v {}\n", e2); },
+          Result.Err(e2) => {
+            printf("ERR f1-stub-v {}\n", e2);
+          },
           Result.Ok(full) => {
             printf("=arm64bn\n");
             dump(EM_AARCH64, full);
@@ -2442,10 +2546,14 @@ fn main() {
   // byte-identical across the ISAs (asserted by native_smoke)
   {
     match f2_body_amd64() {
-      Result.Err(e) => { printf("ERR f2-body-a {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR f2-body-a {}\n", e);
+      },
       Result.Ok(body) => {
         match entry_stub_amd64(body) {
-          Result.Err(e2) => { printf("ERR f2-stub-a {}\n", e2); },
+          Result.Err(e2) => {
+            printf("ERR f2-stub-a {}\n", e2);
+          },
           Result.Ok(full) => {
             printf("=amd64f64\n");
             dump(EM_X86_64, full);
@@ -2456,10 +2564,14 @@ fn main() {
   };
   {
     match f3_body_amd64() {
-      Result.Err(e) => { printf("ERR f3-body-a {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR f3-body-a {}\n", e);
+      },
       Result.Ok(body) => {
         match entry_stub_amd64(body) {
-          Result.Err(e2) => { printf("ERR f3-stub-a {}\n", e2); },
+          Result.Err(e2) => {
+            printf("ERR f3-stub-a {}\n", e2);
+          },
           Result.Ok(full) => {
             printf("=amd64f64fix\n");
             dump(EM_X86_64, full);
@@ -2470,10 +2582,14 @@ fn main() {
   };
   {
     match f3_body_arm64() {
-      Result.Err(e) => { printf("ERR f3-body-v {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR f3-body-v {}\n", e);
+      },
       Result.Ok(body) => {
         match entry_stub_arm64(body) {
-          Result.Err(e2) => { printf("ERR f3-stub-v {}\n", e2); },
+          Result.Err(e2) => {
+            printf("ERR f3-stub-v {}\n", e2);
+          },
           Result.Ok(full) => {
             printf("=arm64f64fix\n");
             dump(EM_AARCH64, full);
@@ -2484,10 +2600,14 @@ fn main() {
   };
   {
     match f2_body_arm64() {
-      Result.Err(e) => { printf("ERR f2-body-v {}\n", e); },
+      Result.Err(e) => {
+        printf("ERR f2-body-v {}\n", e);
+      },
       Result.Ok(body) => {
         match entry_stub_arm64(body) {
-          Result.Err(e2) => { printf("ERR f2-stub-v {}\n", e2); },
+          Result.Err(e2) => {
+            printf("ERR f2-stub-v {}\n", e2);
+          },
           Result.Ok(full) => {
             printf("=arm64f64\n");
             dump(EM_AARCH64, full);
@@ -2495,5 +2615,5 @@ fn main() {
         }
       },
     }
-  };
+  }
 }

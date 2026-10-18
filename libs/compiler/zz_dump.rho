@@ -5,7 +5,10 @@ use ir.IrFunc;
 use backends.native.isel_amd64;
 fn dump_one(tag: string, f: IrFunc) -> i32 {
   match isel_amd64(f) {
-    Result.Err(e) => { printf("{} err: {}\n", tag, e); return 1; },
+    Result.Err(e) => {
+      printf("{} err: {}\n", tag, e);
+      return 1;
+    },
     Result.Ok(b) => {
       printf("{} len={}\n", tag, len(b));
       let mut i: usize = 0;

@@ -2085,7 +2085,6 @@ test "isel_amd64 7a: the literal-y eq/ne twin (the xmm15 bridge + the R-bit law)
     },
   }
 }
-
 test "isel_amd64 7a: the ordered compares swap (ucomisd y,x) and fuse (ja)" {
   // 1.5 < 2.5 fused into the brif: ucomisd xmm1, xmm0 (the
   // SWAP — a<b as b>a, ja is unordered-proof); ja .true (+5);

@@ -4,11 +4,19 @@ const path: string = "";
 const out: string = "";
 fn main() -> i32 {
   match build_wasm(path) {
-    Result.Err(e) => { printf("build err: {}\n", e); return 1; },
+    Result.Err(e) => {
+      printf("build err: {}\n", e);
+      return 1;
+    },
     Result.Ok(b) => {
       match io.write_file(out, str_from_bytes(b, len(b) as i32)) {
-        Result.Ok(_) => { return 0; },
-        Result.Err(e2) => { printf("io err: {}\n", e2); return 1; },
+        Result.Ok(_) => {
+          return 0;
+        },
+        Result.Err(e2) => {
+          printf("io err: {}\n", e2);
+          return 1;
+        },
       }
     },
   }
