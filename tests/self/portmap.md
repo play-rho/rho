@@ -41,7 +41,9 @@ carry the reason (boot-internal assertion, corpus-covered).
 | cli | set_form |  |  |
 | cli | arity |  |  |
 | cli | verbs_refuse_honestly |  |  |
+| cli | test_filter_word_is_path_shaped |  |  |
 | cli | build_flags_are_build_only |  |  |
+| cli | target_flag_law |  |  |
 | cli | timing_flag |  |  |
 | cli | bare_dash_is_a_path |  |  |
 | cli | import_memory_flags |  |  |
@@ -79,6 +81,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | parse | assign_ops | facade:"every compound assignment parses" |  |
 | parse | end_line_stamps | facade:"end_line stamps ride the constructs (B2.3)" |  |
 | parse | comment_side_table_rides | facade:"end_line stamps ride the constructs (B2.3)" | the comment-count/line asserts |
+| parse | line_table_edges | MISSING |  |
 | parse | parse_errors | facade:"the B2.2 error battery is named" | plus declaration refusals are named (H1.3) |
 | mod | module_vs_item | facade:"the module loader binds modules and items" | the CRLF load rides the same block (tests/self/modfix) |
 | mod | two_bases_user_shadows | facade:"the user's directory shadows the entry's" |  |
@@ -140,6 +143,9 @@ carry the reason (boot-internal assertion, corpus-covered).
 | wasm | malformed_refused | facade:"wasm loader: bad magic, truncated section, empty module" |  |
 | wasm | indirect_call | facade:"wasm call_indirect dispatches through the table" |  |
 | wasm | opcode_pins | facade:"wasm opcode bytes pinned against the spec" |  |
+| wasm | atomic_opcode_pins | MISSING |  |
+| wasm | atomic_exec_fold | MISSING |  |
+| wasm | atomic_loader_refusals | MISSING |  |
 | wasm | imported_memory | facade:"wasm writer: the imported memory rides the import section" | W.R10's writer tail left this row unmarked |
 | kernel | alloc_basics | facade:"kernel alloc: distinct, zero-fresh, heap-based, aligned" |  |
 | kernel | retain_release_reuse | facade:"kernel release: the freed block is reused and zeroed" |  |
@@ -154,6 +160,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | kernel | hash_engine |  |  |
 | kernel | bodies_end_cleanly | facade:"kernel bodies end cleanly and stay bisectable" | slice 1: over the core fn set |
 | kernel | f64_family_on_demand |  |  |
+| kernel | shared_twins_on_threads |  |  |
 | kernel | kernel_exact_set |  |  |
 | fmt | fixpoint_law |  |  |
 | fmt | comment_law |  |  |
@@ -175,6 +182,12 @@ carry the reason (boot-internal assertion, corpus-covered).
 | testrun | file_exit_pinned |  |  |
 | testrun | bound_call_is_direct |  |  |
 | testrun | file_exit_malformed_refuses |  |  |
+| testrun | concurrent_repeats_finals_out_exempt |  |  |
+| testrun | concurrent_final_mismatch_fails |  |  |
+| testrun | concurrent_exit_checked_every_run |  |  |
+| testrun | concurrent_marker_malformed_refuses |  |  |
+| testrun | concurrent_expect_conflict_refuses |  |  |
+| testrun | concurrent_final_must_be_line_aligned |  |  |
 | testrun | file_err_golden |  |  |
 | testrun | file_compile_fail_reports_diag |  |  |
 | testrun | expect_ok |  |  |
@@ -192,6 +205,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | testrun | blocks_not_run_under_run |  |  |
 | testrun | main_and_blocks_coexist |  |  |
 | testrun | entry_wasm_validates |  |  |
+| testrun | threads_target_build_e2e |  |  |
 | testrun | suites_green_fmt_clean_map_full |  |  |
 | sym | canary_byte_identical |  |  |
 | sym | symbol_policy |  |  |
