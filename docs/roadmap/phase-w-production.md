@@ -228,3 +228,19 @@ TODO items (in rough value order, none scheduled yet):
   parser reads only the last line, and the ok-line suffix is
   gated). Wrong-verb use refuses by name (clitest rows); boot's
   selftest carries them (2151 rows).
+- W.TV5 — DONE (2026-10-18 session 64): `tools/cap.sh` — the
+  protocol's "every test run is time-capped; no unbounded waits"
+  law made structural at the shell level, for every dev command
+  and trial run: the command is seated as its own process-group
+  leader (perl `setpgrp` before `exec` — macOS ships no
+  `setsid(1)`), a STREAM-SILENT watchdog TERMs then KILLs the
+  whole group on expiry (a wedged runner cannot leak children),
+  exit status is the command's own rc or 124 on timeout, and the
+  cap domain is 1..60s by construction (the session's hard law).
+  Tested by `tools/cap_test.sh` — five rows: rc passthrough,
+  timeout within bound, group kill leaves no orphans, stdout+
+  stderr passthrough, cap-domain refusal. The stream-silent
+  watchdog law is pinned by its own defect find: a killed
+  watchdog's orphaned sleep held a downstream pipe open ten
+  seconds past every quick command (row 1 of the first green
+  run) — the watchdog holds no fd on the command's streams.
