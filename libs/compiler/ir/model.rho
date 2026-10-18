@@ -405,8 +405,8 @@ pub fn ir_op_kind_name(op: IrOp) -> string {
     IrOp.SimdV128Load(_) => {
       return "SimdV128Load";
     },
-    IrOp.Atomic(sub, wide, _) => {
-      return "Atomic(" + format("{}", sub as i64) + "," + format("{}", wide) + ")";
+    IrOp.Atomic(sub, wide, off, _) => {
+      return "Atomic(" + format("{}", sub as i64) + "," + format("{}", wide) + "," + format("{}", off as i64) + ")";
     },
     IrOp.SimdV128Store(_, _) => {
       return "SimdV128Store";

@@ -1,0 +1,8 @@
+// spec: the io/syscall anchor family is call-site-only too (the
+// reserved-name law; W.0.2.3h h4 seats the twin on the self road —
+// a user fn wearing the same name shadows and stays valueable)
+// expect: 'io_read' cannot be taken as a value
+fn main() -> i32 {
+  let g = io_read;
+  return 0;
+}

@@ -4943,6 +4943,14 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
         },
         Result.Ok(c0) => {
           let mut ck0 = c0;
+          // W.0.2.3h h4 (§27-5): the capability const's default
+          // rides the target profile — have_threads is true exactly
+          // on the threads target. Applied ALWAYS (the prelude's
+          // literal is a placeholder) and BEFORE the --set loop,
+          // so an explicit --set wins either way; both the comptime
+          // fold and the lowering's const read resolve through
+          // ck.consts (boot's check_graph_set twin)
+          ck0.consts.put("have_threads", CVal.VB(threads));
           // the --set overrides land before folding (the const
           // folds see the overridden values)
           {

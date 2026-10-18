@@ -46,17 +46,20 @@ for f in $(find tests -name '*_test.rho' | sort); do
     # W.0.2.3h h4: the atomic corpus row needs the threads
     # profile at BUILD time (D19); superdiff's build lane carries
     # no --target — the row rides `rho test tests` (boot) and the
-    # selfcli channel (`rho-self test` + wasmtime, proven
+    #selfcli channel (`rho-self test` + wasmtime, proven
     # byte-identical) instead (io_test's own harness-artifact
     # class); the Shared corpus row rides the same law (slice 7
     # proved both roads byte-identical under wasmtime)
     *atomic_slot_test*|*shared_cell_test*) skip=$((skip+1)); continue ;;
-    # W.0.2.3h h4 slice 8a: the spawn anchor rides boot only — the
-    # self twin (the prelude's have_threads const + the anchors +
-    # the spawn emission) is slice 8b; these rows ride `rho test
-    # tests` (boot) until it lands (the recorded-deferral class,
-    # slice 6's own)
-    *spawn_weak_capture*|*have_threads_gate*|*spawn_refusal*|*spawn_join*) skip=$((skip+1)); continue ;;
+    # W.0.2.3h h4 slice 8b: the spawn JOIN row is the same class —
+    # it rides atomics (the counter cell), so the plain build lane
+    # refuses it on BOTH roads by D19's law; its roads-proven
+    # channels are `rho test tests` (boot: build+validate under
+    # the threads profile) and the wasmtime spawn leg (both roads,
+    # built with the threads target). The OTHER three spawn rows
+    # (the plain-profile panic, the gate, the weak diag) ride this
+    # differential clean
+    *spawn_join*) skip=$((skip+1)); continue ;;
   esac
   rm -f build/prog.boot.wasm
   sw="${f%.rho}.wasm"; rm -f "$sw"

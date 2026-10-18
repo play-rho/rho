@@ -43,6 +43,8 @@ ok   file:tests/corpus/097_usize_cell_test.rho
 ok   file:tests/corpus/098_f32_narrowing_test.rho
 ok   file:tests/corpus/099_int_f32_cast_test.rho
 ok   file:tests/corpus/100_enum_tag_as_test.rho
+ok   file:tests/diag/anchor_value_io_test.rho
+ok   file:tests/diag/anchor_value_test.rho
 ok   file:tests/diag/arity_test.rho
 ok   file:tests/diag/array_cap_test.rho
 ok   file:tests/diag/array_comptime_test.rho
@@ -361,4 +363,4 @@ ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_join_test.rho
-363/363 passed
+365/365 passed

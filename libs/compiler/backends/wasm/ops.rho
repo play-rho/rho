@@ -578,7 +578,7 @@ pub fn op_bytes(op: WOp) -> OpBytes {
 // family and notify/wait32 at 4 (2). Pinned against wat2wasm
 // --enable-threads (boot's atomic_natural_align twin).
 pub fn atomic_natural_align(sub: u64) -> u8 {
-  if sub == 0x11 || sub == 0x18 || sub == 0x1F || sub == 0x26 || sub == 0x49 || sub == 0x02 {
+  if sub == 0x11 || sub == 0x18 || sub == 0x1F || sub == 0x26 || sub == 0x49 || sub == 0x02 || sub == 0x34 {
     return 3;
   }
   return 2;
@@ -602,6 +602,11 @@ pub fn atomic_seated(sub: u64) -> bool {
     return true;
   }
   if sub == 0x48 || sub == 0x49 {
+    return true;
+  }
+  // W.0.2.3h h4 (§27-6): i64.atomic.rmw.or — the join mask's done
+  // bit (the spawn entry's mark, boot's emit_atomic_rmw_or64 twin)
+  if sub == 0x34 {
     return true;
   }
   return false;

@@ -612,6 +612,90 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     g.m.funcs.push(WFunc { tyidx: g.m.types.len() as i32 - 1, locals: Vec[ValT] { buf: [], n: 0 }, code: sc, name: "_start", pub_name: false });
     g.m.exports.push(WExport { kind: ExpKind.Func, name: "_start", idx: sidx });
   };
+  // W.0.2.3h h4 (§27-6): the child's entry — wasi_thread_start
+  // (tid, slot). Loads the parked [fnidx, box] pair with ATOMIC
+  // loads (acquire — the parent's park stores release-pair with
+  // them), calls the closure through the table (box as param 0,
+  // the (i32)->() shape every fn() closure wears), releases the
+  // box (the +1 the spawn MOVED in), then ORs the tid's done bit
+  // into the u64 join mask (i64.atomic.rmw.or). Emitted only when
+  // the program spawns under the threads profile — and a spawning
+  // module IMPORTS its shared memory from the host (boot's
+  // live-run chase find: wasmtime's children share only the
+  // host-provided memory)
+  if threads {
+    match g.fidx.get("ext:wasi:thread-spawn:i>i") {
+      Option.Some(_) => {
+        g.m.import_mem_mod = "env";
+        let mut ec = Vec[WInstr] { buf: [], n: 0 };
+        // fi = atomic.load(K_THR_BASE + slot*8)
+        ec.push(instr(WOp.LocalGet, 1));
+        ec.push(instr(WOp.I32Const, 3));
+        ec.push(instr(WOp.I32Shl, 0));
+        ec.push(instr(WOp.I32Const, 7168));
+        ec.push(instr(WOp.I32Add, 0));
+        ec.push(instr(WOp.Atomic, 0x10));
+        ec.push(instr(WOp.LocalSet, 2));
+        // box = atomic.load(+4)
+        ec.push(instr(WOp.LocalGet, 1));
+        ec.push(instr(WOp.I32Const, 3));
+        ec.push(instr(WOp.I32Shl, 0));
+        ec.push(instr(WOp.I32Const, 7172));
+        ec.push(instr(WOp.I32Add, 0));
+        ec.push(instr(WOp.Atomic, 0x10));
+        ec.push(instr(WOp.LocalSet, 3));
+        // call_indirect (box) -> () at table[fi]
+        ec.push(instr(WOp.LocalGet, 3));
+        ec.push(instr(WOp.LocalGet, 2));
+        let mut cps = Vec[ValT] { buf: [], n: 0 };
+        cps.push(ValT.I32);
+        let crs = Vec[ValT] { buf: [], n: 0 };
+        g.m.types.push(WType { params: cps, results: crs });
+        ec.push(instr(WOp.CallIndirect, (g.m.types.len() as i32 - 1) as u64));
+        // done |= 1 << (tid & 63) — atomically; the old value drops
+        ec.push(instr(WOp.I32Const, 7680));
+        ec.push(instr(WOp.I64Const, 1));
+        ec.push(instr(WOp.LocalGet, 0));
+        ec.push(instr(WOp.I32Const, 63));
+        ec.push(instr(WOp.I32And, 0));
+        ec.push(instr(WOp.I64ExtendI32U, 0));
+        ec.push(instr(WOp.I64Shl, 0));
+        ec.push(instr(WOp.Atomic, 0x34));
+        ec.push(instr(WOp.Drop, 0));
+        // NOTIFY the mask's waiters — the futex contract: an rmw
+        // does NOT wake a sleeping wait64 (wasmtime's -S threads
+        // proved it live: the parent slept forever while the bit
+        // stood set); wake ALL (count -1)
+        ec.push(instr(WOp.I32Const, 7680));
+        ec.push(instr(WOp.I32Const, 4294967295));
+        ec.push(instr(WOp.Atomic, 0x00));
+        ec.push(instr(WOp.Drop, 0));
+        // the spawn moved the closure's +1 in: the entry owns it
+        match g.fidx.get("k.release") {
+          Option.Some(rel) => {
+            ec.push(instr(WOp.LocalGet, 3));
+            ec.push(instr(WOp.Call, rel as u64));
+          },
+          Option.None => {
+            return Result.Err("irgen: the kernel release is unregistered");
+          },
+        }
+        ec.push(instr(WOp.End, 0));
+        let mut eps = Vec[ValT] { buf: [], n: 0 };
+        eps.push(ValT.I32);
+        eps.push(ValT.I32);
+        let ers = Vec[ValT] { buf: [], n: 0 };
+        g.m.types.push(WType { params: eps, results: ers });
+        let mut elocals = Vec[ValT] { buf: [], n: 0 };
+        elocals.push(ValT.I32);
+        elocals.push(ValT.I32);
+        let eidx = (g.m.imports.len() + g.m.funcs.len()) as i32;
+        g.m.funcs.push(WFunc { tyidx: g.m.types.len() as i32 - 1, locals: elocals, code: ec, name: "wasi_thread_start", pub_name: false });
+        g.m.exports.push(WExport { kind: ExpKind.Func, name: "wasi_thread_start", idx: eidx });
+      },
+      Option.None => {},
+    }
+  }
   // the test wrappers ride their own exports (H1.22): the runner
   // instantiates each fresh — per-case isolation without a fork
   let mut ti: usize = 0;

@@ -1738,7 +1738,7 @@ fn has_seq(hay: []u8, a: i32, b: i32, c: i32, d: i32) -> bool {
 }
 test "wasm h4: the atomic family's bytes and the single-threaded exec fold" {
   // every seated subopcode serializes FE <sub> <align> <off>
-  let mut subs = make([]i64, 13, 0);
+  let mut subs = make([]i64, 14, 0);
   subs[0] = 0x00;
   subs[1] = 0x01;
   subs[2] = 0x02;
@@ -1752,18 +1752,21 @@ test "wasm h4: the atomic family's bytes and the single-threaded exec fold" {
   subs[10] = 0x26;
   subs[11] = 0x48;
   subs[12] = 0x49;
+  // W.0.2.3h h4 (§27-6): i64.atomic.rmw.or — the join mask's mark
+  subs[13] = 0x34;
   // the natural alignment of every seat: 2 (i32 lanes), 3 for
-  // the six i64 ones — COMPUTED shape (atomic_natural_align's
+  // the seven i64 ones — COMPUTED shape (atomic_natural_align's
   // table), the first draft hand-filled 0s and missed every i32
-  let mut aligns = make([]i64, 13, 2);
+  let mut aligns = make([]i64, 14, 2);
   aligns[2] = 3;
   aligns[4] = 3;
   aligns[6] = 3;
   aligns[8] = 3;
   aligns[10] = 3;
   aligns[12] = 3;
+  aligns[13] = 3;
   let mut si: usize = 0;
-  while si < 13 {
+  while si < 14 {
     let mut m = wmod_new();
     let mut body = Vec[WInstr] { buf: [], n: 0 };
     let mut lg = instr(WOp.LocalGet, 0);
@@ -1850,12 +1853,25 @@ test "wasm h4: the atomic family's bytes and the single-threaded exec fold" {
   b3.push(instr(WOp.I32WrapI64, 0));
   b3.push(instr(WOp.LocalGet, 0));
   b3.push(instr(WOp.I32Add, 0));
+  b3.push(instr(WOp.LocalSet, 0));
+  // W.0.2.3h h4 (§27-6): the or64 fold — store 5 at +16, or 0x30
+  // into it: the OLD value (5) yields, the seat becomes 0x35; the
+  // fold closes as the result (5 + 152)
+  b3.push(instr(WOp.I32Const, 16));
+  b3.push(instr(WOp.I64Const, 5));
+  b3.push(instr(WOp.Atomic, 0x18));
+  b3.push(instr(WOp.I32Const, 16));
+  b3.push(instr(WOp.I64Const, 0x30));
+  b3.push(instr(WOp.Atomic, 0x34));
+  b3.push(instr(WOp.I32WrapI64, 0));
+  b3.push(instr(WOp.LocalGet, 0));
+  b3.push(instr(WOp.I32Add, 0));
   ktest_fn(mut m3, "t", mut b3, 0, 1);
   let ld3 = wkld(m3);
   let mut args3 = Vec[u64] { buf: [], n: 0 };
   let r3 = wasm_run(ld3, "t", args3, 1 << 22);
   assert(r3.ok);
-  assert((r3.results.get(0).get() as u32) as i32 == 152);
+  assert((r3.results.get(0).get() as u32) as i32 == 157);
 }
 test "wasm h4: loader refusals + the shared-memory flags law" {
   // a valid atomic module, then two byte-patched twins
@@ -2061,6 +2077,75 @@ test "wasm h4: the threads profile's shared-memory post-pass" {
       }
     },
     Result.Err(e) => {
+      assert(false);
+    },
+  }
+}
+test "wasm h4: the SPAWNING module's imported shared memory (§27-6)" {
+  // a spawning module imports its memory from the host (boot's
+  // live-run chase find): the import seat carries the SAME flags
+  // law as the defined one — 0x03 shared+max — and the loader (the
+  // interpreter acting as host) round-trips the flags and still
+  // instantiates the memory
+  let mut m = wmod_new();
+  m.mem_min = 1;
+  m.mem_max = 4;
+  m.mem_shared = true;
+  m.import_mem_mod = "env";
+  let mut body = Vec[WInstr] { buf: [], n: 0 };
+  body.push(instr(WOp.I32Const, 0));
+  body.push(instr(WOp.I64Const, 7));
+  body.push(instr(WOp.Atomic, 0x18));
+  body.push(instr(WOp.I32Const, 0));
+  body.push(instr(WOp.Atomic, 0x11));
+  body.push(instr(WOp.I32WrapI64, 0));
+  ktest_fn(mut m, "t", mut body, 0, 0);
+  let bin = write(m);
+  // the import entry's tail pins the law: "memory" then kind 0x02,
+  // flags 0x03 (shared+max), min 1, max 4
+  let mut pat = make([]i64, 14, 0);
+  pat[0] = 109;
+  pat[1] = 101;
+  pat[2] = 109;
+  pat[3] = 111;
+  pat[4] = 114;
+  pat[5] = 121;
+  pat[6] = 2;
+  pat[7] = 3;
+  pat[8] = 1;
+  pat[9] = 4;
+  let bs = bin.items();
+  let mut found = false;
+  let mut i: usize = 0;
+  while i + 10 <= len(bs) {
+    let mut ok2 = true;
+    let mut q: usize = 0;
+    while q < 10 {
+      if bs[i + q] != pat[q] as u8 {
+        ok2 = false;
+      }
+      q = q + 1;
+    }
+    if ok2 {
+      found = true;
+    }
+    i = i + 1;
+  }
+  assert(found);
+  match load(bs) {
+    Result.Ok(lm) => {
+      assert(lm.mem_shared);
+      assert(lm.mem_max == 4);
+      assert(lm.mem_min == 1);
+      assert(lm.import_mem_mod == "env");
+      // the host instantiates: the atomic round-trip runs on the
+      // imported memory (store 7, load 7 back — the fold's own law)
+      let mut args = Vec[u64] { buf: [], n: 0 };
+      let r = wasm_run(lm, "t", args, 1 << 20);
+      assert(r.ok);
+      assert((r.results.get(0).get() as u32) as i32 == 7);
+    },
+    Result.Err(_) => {
       assert(false);
     },
   }

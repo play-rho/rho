@@ -456,7 +456,82 @@ defect references resolve there.
       sub/mul ids (32-39, boot's append-only INTR_* contract) —
       the concurrent intrinsics moved to 48-55 and all eight lane
       shapes are pinned through battery_selfrun (the gate's leg
-      2b owns the re-collision class).]
+      2b owns the re-collision class). SLICE 8b (the SELF TWIN,
+      2026-10-19 session 67): every layer mirrors. THE COMPTIME
+      LAW FIRST: the self's lowerer walked BOTH if arms while the
+      checker checks only the live one (defect 92's lower-side
+      gap — a dead arm's unchecked code died 'not a local or a
+      const here'; healed as 8b-0, corpus row ctprune_test +
+      battery row), then have_threads rides ck.consts per the
+      target profile (build_wasm_g seats it BEFORE the --set loop
+      — an explicit --set wins either way). §27-3 seats the
+      spawn-boundary weak walk (boot's spawn_sees_weak twin, case
+      for case — the match scrutinee included on BOTH roads), and
+      the ANCHOR VALUE LAW lands with it: the prelude's anchors
+      are value-less (thread_spawn/thread_join/io family — boot's
+      emit_fn_is_valueable twin; a user fn wearing the name
+      shadows and stays valueable — fn_value_ref's candidate
+      collection gained the module-local shadow law that
+      missing law made 'let f = <user io_read>' die on the self
+      while calls resolved), pinned by the anchor_value diag rows.
+      THE EMISSION: low_call intercepts the anchor pair — the
+      plain tail is Term.Trap('thread: spawn refused by host')
+      (the corpus refusal row passes both roads), the threads
+      tail parks the closure pair through ATOMIC stores at the
+      claimed slot (rmw.add's old value; the 65th claim traps)
+      and calls 'ext:wasi:thread-spawn:i>i' — the W.R10 ext-key
+      pre-pass seats the import before the kernel, no new
+      machinery; thread_join is the done-bit wait64 loop in the
+      block IR. IrOp.Atomic GAINED its memarg offset (16 = the
+      rc cell's payload; 0 = the state-region seats), the 0xFE
+      family seats 0x34 (i64.atomic.rmw.or — wat name, natural
+      alignment, the interpreter's fold), and std.wasm's IMPORTED
+      memory gains the shared+max flags law (the reader gained it
+      too — and a min/max swap in the imported-limits read healed
+      with it). The state data segment ends BELOW the slots
+      (7168) exactly as boot's chase found; the wasi_thread_start
+      entry (acquire loads, call_indirect through the (i32)->()
+      shape, k.release of the moved +1, the or64 mark) exports
+      when the program spawns under the threads profile, and the
+      spawning module IMPORTS env.memory. THE NOTIFY FIND (both
+      roads): the entry's or64 does NOT wake a sleeping wait64 —
+      the futex contract demands memory.atomic.notify — wasmtime
+      -S threads proved it live (the parent slept forever while
+      the bit stood set; the join only worked when the parent's
+      spin lost the race); boot's entry carried the same latent
+      hole and gained the notify in the same slice. THE RUNNER:
+      `// concurrent: wasi` seats the marker (malformed refuses
+      with 'want true or wasi'), the run builds under the threads
+      profile + load-validates and rides the external engine
+      (boot's run_case_child twin); the runner's out/err compare
+      gained boot's ONLY-WHEN-PINNED law (the panic rows: the
+      message lands on stderr unpinned — the self compared
+      unconditionally and failed the refusal row the boot road
+      passed). The wasmtime leg GROWS spawn_leg(): every
+      concurrent:wasi row under tests/threads, BOTH roads (boot's
+      --target flag and the selfcli channel), validated
+      --enable-threads and run under -S threads — the pinned law
+      is the clean run (rc 0, no trap, joins return; the closure
+      body's partial visibility stays the recorded host quirk —
+      counter 8/0, the pin 300 unassertable). superdiff: the
+      spawn rows (panic/gate/diag) ride BOTH roads clean — 355
+      pass, the v128 PRE-EXISTING fail HEALED by the id move (the
+      sweep ledger row retires), spawn_join joins atomic_slot's
+      recorded skip (the plain build lane carries no --target;
+      D19 refuses the atomics on both roads — its channel is the
+      spawn leg). The E2E now runs LIVE on both roads: children
+      run their closure bodies (their prints surface), the done
+      bits propagate, joins return through the notify. PROOFS:
+      rho test tests 365/365; rho-self test 1/1 on every spawn
+      row; selftest 2267/0; battery_wasm 27/27 (the 0x34 seat +
+      fold + the shared-import row); battery_selfrun 28/28; the
+      seed canaries HOLD (boot's emission moved only under
+      threads+spawn); wasmtime leg 44/44 + threads 3/3 + spawn
+      2/2; tier-B fmt byte-clean. REMAINING OPEN under h4: (a)
+      the allocator lock (children that allocate race the kernel
+      free lists until a profile-gated lock lands — the corpus's
+      children stay allocation-free; §27-8's outside-the-floor
+      law), and (b) the native threads lane (0.3.0's N1.x).]
 - [x] **W.0.2.3i** `become` + the Iterator protocol with for-in. — full record in the W row archives (see the intro)
 - [x] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set). — full record in the W row archives (see the intro)
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled

@@ -494,14 +494,14 @@ fn subst_op(op: IrOp, sub: Vec[Option[Val]], cast_imm: bool) -> IrOp {
     // W.0.2.3h h4: the atomic family's operands substitute
     // (Reg->Reg forwarding rides the register); the sub/width
     // payload is opaque
-    IrOp.Atomic(asub, wide, ops) => {
+    IrOp.Atomic(asub, wide, aoff, ops) => {
       let mut out = Vec[Val] { buf: [], n: 0 };
       let mut i: usize = 0;
       while i < ops.len() {
         out.push(subst_val(ops.get(i).get(), sub));
         i = i + 1;
       }
-      return IrOp.Atomic(asub, wide, out);
+      return IrOp.Atomic(asub, wide, aoff, out);
     },
     IrOp.Retain(v) => {
       return IrOp.Retain(subst_val(v, sub));
@@ -860,7 +860,7 @@ fn op_uses(op: IrOp, r: u32) -> bool {
     // W.0.2.3h h4: every atomic operand is a use (DCE must keep
     // the cell's def alive — the alloc's dead-reg artifact was
     // the miscompile's face)
-    IrOp.Atomic(_, _, ops) => {
+    IrOp.Atomic(_, _, _, ops) => {
       return vals_use(ops, r);
     },
     IrOp.GSet(_, v) => {
@@ -1872,7 +1872,7 @@ fn esc_op_mentions(op: IrOp, r: u32, cand_of: Vec[i32], alias_cand: Vec[i32]) ->
     // the cell's reference FLOWS into an unknown-to-forwarding op,
     // so the object escapes (never frame-slotted; W.R3's own law:
     // an object that could be observed never frame-sits)
-    IrOp.Atomic(_, _, ops) => {
+    IrOp.Atomic(_, _, _, ops) => {
       return esc_hit_args(ops, r, cand_of, alias_cand);
     },
     IrOp.GSet(name, v) => {

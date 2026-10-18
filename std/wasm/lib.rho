@@ -282,8 +282,23 @@ pub fn Module.encode(self) -> Vec[u8] {
       put_name(mut s, self.import_mem_mod);
       put_name(mut s, "memory");
       s.push(2);
-      s.push(0);
-      put_uleb(mut s, self.mem_min as u64);
+      // W.0.2.3h h4 (§27-6): the SHARED import law (boot's writer
+      // twin) — wasmtime's wasi-threads children share ONLY a
+      // host-provided memory; a spawning module imports it with
+      // the same flags law as the defined seat (0x03 shared+max,
+      // 0x01 max, 0x00 bare min)
+      if self.mem_shared {
+        s.push(3);
+        put_uleb(mut s, self.mem_min as u64);
+        put_uleb(mut s, self.mem_max as u64);
+      } else if self.mem_max > 0 {
+        s.push(1);
+        put_uleb(mut s, self.mem_min as u64);
+        put_uleb(mut s, self.mem_max as u64);
+      } else {
+        s.push(0);
+        put_uleb(mut s, self.mem_min as u64);
+      }
     }
     sec(mut out, 2, s);
   }
@@ -564,18 +579,22 @@ fn parse_import_sec(mut rd: Rd, mut m: Module) -> Result[bool, string] {
     if kind == 2 {
       // W.R10: an imported memory — the interpreter is the host
       // here (it already shims clock/random), so the limits ARE
-      // the module's memory
+      // the module's memory. W.0.2.3h h4: the flags law matches
+      // the defined seat (0x03 shared+max — a spawning module's
+      // host memory; 0x02 memory64 still refuses); the wire order
+      // is [flags, min, max]
       let lflags = rd.byte()?;
-      if lflags > 1 {
+      if lflags != 0 && lflags != 1 && lflags != 3 {
         return Result.Err("memory limits flags");
       }
-      if lflags == 1 {
-        rd.uleb()?;
-      }
       let min = rd.uleb()? as i32;
+      if lflags == 1 || lflags == 3 {
+        m.mem_max = rd.uleb()? as i32;
+      }
       if min > m.mem_min {
         m.mem_min = min;
       }
+      m.mem_shared = lflags == 3;
       m.import_mem_mod = module;
       i = i + 1;
       continue;

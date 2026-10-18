@@ -1545,6 +1545,15 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         e(&em, OP_I64_SHL, 0);
         extern void emit_atomic_rmw_or64(Em *em);
         emit_atomic_rmw_or64(&em);
+        // W.0.2.3h h4 slice 8b: NOTIFY the mask's waiters — the
+        // futex contract: an rmw does NOT wake a sleeping wait64
+        // (wasmtime's -S threads proved it live on the self twin:
+        // the parent slept forever while the bit stood set); wake
+        // ALL (count -1)
+        e(&em, OP_I32_CONST, K_THR_DONE);
+        e(&em, OP_I32_CONST, (u64)(u32)(i32)-1);
+        atomic(&em, 0x00, 0);
+        e(&em, OP_DROP, 0);
         e(&em, OP_END, 0);
         em.m->funcs[wf2.idx - ALEN(em.m->imports)].code = em.code;
         em.m->funcs[wf2.idx - ALEN(em.m->imports)].locals = em.locals;

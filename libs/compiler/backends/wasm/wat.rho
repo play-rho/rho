@@ -80,6 +80,11 @@ fn op_name(op: WOp, imm: u64) -> string {
       if imm == 0x26 {
         return "i64.atomic.rmw.sub";
       }
+      // W.0.2.3h h4 (§27-6): the join mask's done-bit mark (boot's
+      // wat_atomic slice-8a fix twin — the name was missing there)
+      if imm == 0x34 {
+        return "i64.atomic.rmw.or";
+      }
       if imm == 0x48 {
         return "i32.atomic.rmw.cmpxchg";
       }
@@ -566,8 +571,18 @@ pub fn wat(m: WModule) -> string {
   };
   if len(m.import_mem_mod) > 0 && m.mem_min >= 0 {
     // W.R10: the imported memory renders as the memory-shaped
-    // import — no (memory N) line follows
-    parts.push("  (import \"" + m.import_mem_mod + "\" \"memory\" (memory " + format("{}", m.mem_min as i64) + "))\n");
+    // import — no (memory N) line follows; W.0.2.3h h4: the shared
+    // law renders (the spawning module's host memory)
+    let lim = if m.mem_shared {
+      format("{}", m.mem_min as i64) + " " + format("{}", m.mem_max as i64) + " shared"
+    } else {
+      if m.mem_max > 0 {
+        format("{}", m.mem_min as i64) + " " + format("{}", m.mem_max as i64)
+      } else {
+        format("{}", m.mem_min as i64)
+      }
+    };
+    parts.push("  (import \"" + m.import_mem_mod + "\" \"memory\" (memory " + lim + "))\n");
   }
   if table_size > 0 {
     parts.push("  (table " + format("{}", table_size as i64) + " funcref)\n");

@@ -338,6 +338,12 @@ pub struct Headers {
   final_lines: Vec[string],
   exit_code: i32,
   concurrent: bool,
+  // W.0.2.3h h4 (§27-8): the wasi value — the file spawns: the
+  // in-process runner cannot host threads (the wasi import has no
+  // seat here); the build + validate still prove the module, the
+  // RUN rides the external engine (the wasmtime threads leg, both
+  // roads)
+  conc_wasi: bool,
 }
 // collect the header comments — every comment line in the file, in
 // order; the value is the text after "// <word>:" with one leading
@@ -387,7 +393,7 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
       }
     },
   }
-  let mut h = Headers { out_lines: Vec[string] { buf: [], n: 0 }, err_lines: Vec[string] { buf: [], n: 0 }, expects: Vec[string] { buf: [], n: 0 }, set_names: Vec[string] { buf: [], n: 0 }, set_vals: Vec[string] { buf: [], n: 0 }, final_lines: Vec[string] { buf: [], n: 0 }, exit_code: 0, concurrent: false };
+  let mut h = Headers { out_lines: Vec[string] { buf: [], n: 0 }, err_lines: Vec[string] { buf: [], n: 0 }, expects: Vec[string] { buf: [], n: 0 }, set_names: Vec[string] { buf: [], n: 0 }, set_vals: Vec[string] { buf: [], n: 0 }, final_lines: Vec[string] { buf: [], n: 0 }, exit_code: 0, concurrent: false, conc_wasi: false };
   let mut i: usize = 0;
   while i < comments.len() {
     let text = comments.get(i).get();
@@ -418,13 +424,20 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
         }
       } else if starts_with(text, "// concurrent:") {
         // the marker law (W.0.2.3h h3, boot's pin_concurrent twin):
-        // the value is exactly `true` — anything else is a VISIBLE
+        // the value is exactly `true` — or `wasi` (h4 §27-8: the
+        // file spawns; this runner builds + validates, the run
+        // rides the external engine) — anything else is a VISIBLE
         // refusal, never a silent unmarked read
         let cv = header_value(text, "// concurrent:");
-        if cv != "true" {
-          return Result.Err("malformed // concurrent: '" + cv + "' — want true");
+        if cv == "true" {
+          h.concurrent = true;
+        } else {
+          if cv == "wasi" {
+            h.conc_wasi = true;
+          } else {
+            return Result.Err("malformed // concurrent: '" + cv + "' — want true or wasi");
+          }
         }
-        h.concurrent = true;
       } else if starts_with(text, "// final:") {
         h.final_lines.push(header_value(text, "// final:"));
       }
@@ -468,7 +481,8 @@ fn run_file_case(path: string) -> Verdict {
   }
   // W.0.2.3h h4: a concurrent-marked file compiles under the
   // threads profile (boot's testrun law — atomics ride it)
-  let bytes = match if h.concurrent {
+  let threads = h.concurrent || h.conc_wasi;
+  let bytes = match if threads {
     driver.build_wasm_set_threads(path, h.set_names, h.set_vals)
   } else {
     driver.build_wasm_set(path, h.set_names, h.set_vals)
@@ -484,6 +498,14 @@ fn run_file_case(path: string) -> Verdict {
       return Verdict { ok: false, why: "load: " + e };
     },
   };
+  // W.0.2.3h h4 (§27-8): a `// concurrent: wasi` file spawns: this
+  // runner cannot host threads (the wasi import has no in-process
+  // seat) — the build under the threads profile and the load
+  // VALIDATION above are this runner's share; the RUN rides the
+  // external engine (boot's run_case_child twin, verdict and all)
+  if h.conc_wasi {
+    return Verdict { ok: true, why: "" };
+  }
   // the concurrent protocol (W.0.2.3h h3, spec §12 + §8):
   // interleaving is nondeterministic, so stdout/stderr byte pins
   // do not apply — the runner verifies repeat-run invariants
@@ -525,23 +547,32 @@ fn run_file_case(path: string) -> Verdict {
   if code != h.exit_code {
     return Verdict { ok: false, why: "exit " + format("{}", code as i64) + " != " + format("{}", h.exit_code as i64) };
   }
-  let mut want_out = "";
-  let mut i: usize = 0;
-  while i < h.out_lines.len() {
-    want_out = want_out + h.out_lines.get(i).get() + "\n";
-    i = i + 1;
+  // boot's golden law (testrun.c): out/err compare ONLY when pins
+  // exist — a run may write more than it pins (the §3 panic rows:
+  // the message lands on stderr, unpinned, exit 101 IS the verdict;
+  // the self compared unconditionally and failed the spawn refusal
+  // row the boot road passed)
+  if h.out_lines.len() > 0 {
+    let mut want_out = "";
+    let mut i: usize = 0;
+    while i < h.out_lines.len() {
+      want_out = want_out + h.out_lines.get(i).get() + "\n";
+      i = i + 1;
+    }
+    if r.out1 != want_out {
+      return Verdict { ok: false, why: "stdout '" + r.out1 + "' != '" + want_out + "'" };
+    }
   }
-  if r.out1 != want_out {
-    return Verdict { ok: false, why: "stdout '" + r.out1 + "' != '" + want_out + "'" };
-  }
-  let mut want_err = "";
-  let mut j: usize = 0;
-  while j < h.err_lines.len() {
-    want_err = want_err + h.err_lines.get(j).get() + "\n";
-    j = j + 1;
-  }
-  if r.out2 != want_err {
-    return Verdict { ok: false, why: "stderr '" + r.out2 + "' != '" + want_err + "'" };
+  if h.err_lines.len() > 0 {
+    let mut want_err = "";
+    let mut j: usize = 0;
+    while j < h.err_lines.len() {
+      want_err = want_err + h.err_lines.get(j).get() + "\n";
+      j = j + 1;
+    }
+    if r.out2 != want_err {
+      return Verdict { ok: false, why: "stderr '" + r.out2 + "' != '" + want_err + "'" };
+    }
   }
   return Verdict { ok: true, why: "" };
 }

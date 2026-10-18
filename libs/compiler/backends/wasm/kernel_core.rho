@@ -1273,10 +1273,16 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bo
   m.imports.push(iex);
   let ird = WImport { module: "wasi_snapshot_preview1", field: "fd_read", tyidx: ty_base };
   m.imports.push(ird);
-  // state: bump/end init + the classes table + the cycle messages
+  // state: bump/end init + the classes table + the cycle messages.
+  // W.0.2.3h h4 (§27-6): the segment ends BELOW the spawn slots
+  // (7168) — a wasi-threads host builds a FRESH instance per child
+  // and re-applies active data segments to the shared memory: a
+  // segment covering the slots would wipe the parent's parks
+  // underneath the running handshake (boot's live-run chase find);
+  // 7168..8192 stays zero-filled, fresh per instantiation
   let mut state = Vec[u8] { buf: [], n: 0 };
   let mut si = 0;
-  while si < 8192 {
+  while si < 7168 {
     state.push(0);
     si = si + 1;
   }

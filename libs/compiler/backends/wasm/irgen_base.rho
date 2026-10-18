@@ -1352,10 +1352,11 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       load_val(mut g, v, IrTy.V128);
       g.code.push(instr(WOp.SimdV128Store, 0));
     },
-    IrOp.Atomic(sub, wide, ops) => {
+    IrOp.Atomic(sub, wide, off, ops) => {
       // W.0.2.3h h4: the addr lane rides first; the value lanes
-      // follow at the element's own width; the payload sits at the
-      // cell's +16 (the kernel header)
+      // follow at the element's own width; the memarg offset rides
+      // the op (16 = the rc cell's payload; 0 = an absolute
+      // state-region seat, the spawn handshake's geometry)
       load_val(mut g, ops.get(0).get(), IrTy.I32);
       let vl = if wide == 1 {
         IrTy.I64
@@ -1369,7 +1370,7 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
         load_val(mut g, ops.get(2).get(), vl);
       }
       let mut ai = instr(WOp.Atomic, sub);
-      ai.t1 = 16;
+      ai.t1 = off as i32;
       g.code.push(ai);
       if sub != 0x17 && sub != 0x18 {
         let dli = g.locs.get(ins.dst as usize).get();

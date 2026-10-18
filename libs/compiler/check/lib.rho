@@ -2624,6 +2624,290 @@ pub fn match_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   return out;
 }
 // ---- calls -------------------------------------------------------------------------------
+// W.0.2.3h h4 (§27-3): the spawn-boundary affinity walk — does
+// this closure body MENTION an outer weak-typed binding? A weak
+// view may be used only by the thread that created it; passing
+// one across a spawn boundary is a compile error (weak death
+// observation stays deterministic, spec §8). Boot's
+// spawn_sees_weak twin, case for case (a match's scrutinee and
+// arms included — both roads walk the same shape)
+fn spawn_sees_weak(ck: Ck, n: Node) -> bool {
+  if n.kind == NodeKind.Path {
+    if n.segs.len() == 1 {
+      match lookup_local(ck, n.segs.get(0).get()) {
+        Option.Some(t) => {
+          match t {
+            Ty.Weak(els) => {
+              return true;
+            },
+            _ => {},
+          }
+        },
+        Option.None => {},
+      }
+    }
+    return false;
+  }
+  if n.kind == NodeKind.Call {
+    match n.callee {
+      Option.Some(c) => {
+        if c.kind != NodeKind.Path && spawn_sees_weak(ck, c) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    let mut i: usize = 0;
+    while i < n.args.len() {
+      if spawn_sees_weak(ck, n.args.get(i).get()) {
+        return true;
+      }
+      i = i + 1;
+    }
+    return false;
+  }
+  if n.kind == NodeKind.Method {
+    match n.lhs {
+      Option.Some(r) => {
+        if spawn_sees_weak(ck, r) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    let mut i2: usize = 0;
+    while i2 < n.args.len() {
+      if spawn_sees_weak(ck, n.args.get(i2).get()) {
+        return true;
+      }
+      i2 = i2 + 1;
+    }
+    return false;
+  }
+  if n.kind == NodeKind.Closure {
+    match n.body {
+      Option.Some(b) => {
+        return spawn_sees_weak_stmt(ck, b);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if n.kind == NodeKind.Binary {
+    match n.lhs {
+      Option.Some(l) => {
+        if spawn_sees_weak(ck, l) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    match n.rhs {
+      Option.Some(r2) => {
+        if spawn_sees_weak(ck, r2) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if n.kind == NodeKind.Unary {
+    match n.expr1 {
+      Option.Some(u) => {
+        return spawn_sees_weak(ck, u);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if n.kind == NodeKind.Field {
+    match n.lhs {
+      Option.Some(f) => {
+        return spawn_sees_weak(ck, f);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if n.kind == NodeKind.Index {
+    match n.lhs {
+      Option.Some(r3) => {
+        if spawn_sees_weak(ck, r3) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    match n.idx {
+      Option.Some(x) => {
+        if spawn_sees_weak(ck, x) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if n.kind == NodeKind.If {
+    match n.cond {
+      Option.Some(c) => {
+        if spawn_sees_weak(ck, c) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    match n.then_blk {
+      Option.Some(tb) => {
+        if spawn_sees_weak_stmt(ck, tb) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    match n.else_blk {
+      Option.Some(eb) => {
+        if spawn_sees_weak_stmt(ck, eb) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if n.kind == NodeKind.Match {
+    match n.scrutinee {
+      Option.Some(sc) => {
+        if spawn_sees_weak(ck, sc) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    let mut ai: usize = 0;
+    while ai < n.arms.len() {
+      let arm = n.arms.get(ai).get();
+      match arm.guard {
+        Option.Some(g) => {
+          if spawn_sees_weak(ck, g) {
+            return true;
+          }
+        },
+        Option.None => {},
+      }
+      match arm.body {
+        Option.Some(ab) => {
+          if spawn_sees_weak_stmt(ck, ab) {
+            return true;
+          }
+        },
+        Option.None => {},
+      }
+      ai = ai + 1;
+    }
+    return false;
+  }
+  return false;
+}
+fn spawn_sees_weak_stmt(ck: Ck, n: Node) -> bool {
+  if n.kind == NodeKind.Block {
+    let mut i: usize = 0;
+    while i < n.stmts.len() {
+      if spawn_sees_weak_stmt(ck, n.stmts.get(i).get()) {
+        return true;
+      }
+      i = i + 1;
+    }
+    match n.tail {
+      Option.Some(t) => {
+        return spawn_sees_weak(ck, t);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if n.kind == NodeKind.Let {
+    match n.init {
+      Option.Some(iv) => {
+        return spawn_sees_weak(ck, iv);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if n.kind == NodeKind.Assign {
+    match n.lhs {
+      Option.Some(lh) => {
+        if lh.kind == NodeKind.Index {
+          match lh.lhs {
+            Option.Some(lr) => {
+              if spawn_sees_weak(ck, lr) {
+                return true;
+              }
+            },
+            Option.None => {},
+          }
+          match lh.idx {
+            Option.Some(lx) => {
+              if spawn_sees_weak(ck, lx) {
+                return true;
+              }
+            },
+            Option.None => {},
+          }
+        }
+        if lh.kind == NodeKind.Field {
+          match lh.lhs {
+            Option.Some(fr) => {
+              if spawn_sees_weak(ck, fr) {
+                return true;
+              }
+            },
+            Option.None => {},
+          }
+        }
+      },
+      Option.None => {},
+    }
+    match n.rhs {
+      Option.Some(rh) => {
+        return spawn_sees_weak(ck, rh);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if n.kind == NodeKind.ExprStmt || n.kind == NodeKind.Return || n.kind == NodeKind.Defer {
+    match n.expr1 {
+      Option.Some(x1) => {
+        return spawn_sees_weak(ck, x1);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if n.kind == NodeKind.While || n.kind == NodeKind.Loop {
+    match n.cond {
+      Option.Some(c2) => {
+        if spawn_sees_weak(ck, c2) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    match n.body {
+      Option.Some(b2) => {
+        if spawn_sees_weak_stmt(ck, b2) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  return spawn_sees_weak(ck, n);
+}
 fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   let mut callee: Option[Node] = Option.None;
   match e.callee {
@@ -2666,6 +2950,17 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         }
       }
       let name = c.segs.get(c.segs.len() - 1).get();
+      // W.0.2.3h h4 (§27-3): the spawn boundary's weak-affinity law
+      // — the closure argument may not mention an outer weak view
+      // (checked BEFORE the ordinary call flow so the refusal names
+      // the law; the anchor's own signature checks like any fn)
+      if c.segs.len() == 1 && name == "thread_spawn" && e.args.len() == 1 {
+        let a0n = e.args.get(0).get();
+        if a0n.kind == NodeKind.Closure && spawn_sees_weak(ck, a0n) {
+          bail(mut ck, "weak views are thread-affine (type-system §27-3): a spawn boundary may not capture one");
+          return Ty.Err;
+        }
+      }
       // W.R10: a two-segment extern call — the real host import;
       // args type against the annotated fn type (mirror of boot's
       // ck_call branch; the lowering resolves the name to the

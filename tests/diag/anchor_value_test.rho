@@ -1,0 +1,8 @@
+// spec: W.0.2.3h h4 (§27-6) — the spawn anchors are call-site
+// desugars; their value form has no single target (the
+// reserved-name law, boot's emit_fn_is_valueable twin)
+// expect: 'thread_spawn' cannot be taken as a value
+fn main() -> i32 {
+  let f = thread_spawn;
+  return 0;
+}

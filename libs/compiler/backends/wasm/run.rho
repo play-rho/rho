@@ -1738,6 +1738,20 @@ fn step(mut x: Exe) -> i32 {
         push(mut x, old2);
         return 0;
       }
+      if in2.imm == 0x34 {
+        // W.0.2.3h h4 (§27-6): i64.atomic.rmw.or — the join mask's
+        // done-bit mark, the add/sub family's own fold (old | v)
+        let v = pop(mut x);
+        let a = pop(mut x) + off;
+        if a + 8 > mem_size(x) as u64 {
+          trap(mut x, "out of bounds memory access");
+          return 2;
+        }
+        let old = rd_u64(x.mem, a);
+        wr_u64(mut x.mem, a, old | v);
+        push(mut x, old);
+        return 0;
+      }
       if in2.imm == 0x48 || in2.imm == 0x49 {
         // rmw.cmpxchg: addr, expected, replacement — old pushed;
         // the write lands only on a match

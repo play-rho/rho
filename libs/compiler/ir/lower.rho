@@ -2368,7 +2368,15 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     }
     // a NAMED fn in value position (defect 18's law): [trampoline
     // slot, 0] — plain fns only; anchors, generics, and variadics
-    // refuse by name (their value form has no single target)
+    // refuse by name (their value form has no single target).
+    // W.0.2.3h h4: the PRELUDE's anchors are value-less (boot's
+    // emit_fn_is_valueable twin — the reserved-name law); a USER
+    // fn wearing the same name shadows the anchor and stays
+    // valueable (module-local first, the lookup's own law)
+    if is_prelude_anchor(lw, name) {
+      lw.err = "lowering: '" + name + "' cannot be taken as a value (anchors desugar at call sites; generics and variadics land with H1.20)";
+      return Val.I64(0);
+    }
     match fn_value_ref(lw, name) {
       Option.Some(irname) => {
         let base = lw.f.vregs_typed(IrTy.Fn2, lanes00());
@@ -2434,6 +2442,40 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
 }
 // resolve a name as a fn VALUE (unique overload, plain fn): the
 // IR fn name it references, or None when this is not one
+// W.0.2.3h h4: is this name the PRELUDE's own anchor (value-less,
+// boot's anchors-map twin)? A module-local fn of the same name
+// shadows it; item imports answer through their own home
+fn is_prelude_anchor(lw: Lower, name: string) -> bool {
+  if name != "thread_spawn" && name != "thread_join" && name != "io_read" && name != "io_write" && name != "io_open" && name != "io_close" && name != "str_ptr" && name != "slice_ptr" && name != "str_from_bytes" {
+    return false;
+  }
+  match syms_of(lw.ck, lw.ck.cur_mod) {
+    Option.Some(ms) => {
+      match ms.fns.get(name) {
+        Option.Some(overs) => {
+          return overs.len() == 0;
+        },
+        Option.None => {},
+      }
+    },
+    Option.None => {},
+  }
+  match lw.ck.cur_mod.imports.get(name) {
+    Option.Some(b) => {
+      return false;
+    },
+    Option.None => {},
+  }
+  match lw.ck.pre.fns.get(name) {
+    Option.Some(overs2) => {
+      return overs2.len() > 0;
+    },
+    Option.None => {
+      return false;
+    },
+  }
+  return false;
+}
 fn fn_value_ref(lw: Lower, name: string) -> Option[string] {
   let mut cands = Vec[Node] { buf: [], n: 0 };
   let mut homes = Vec[Module] { buf: [], n: 0 };
@@ -2453,16 +2495,23 @@ fn fn_value_ref(lw: Lower, name: string) -> Option[string] {
     },
     Option.None => {},
   }
-  match lw.ck.pre.fns.get(name) {
-    Option.Some(overs) => {
-      let mut i: usize = 0;
-      while i < overs.len() {
-        cands.push(overs.get(i).get().f);
-        homes.push(overs.get(i).get().home);
-        i = i + 1;
-      }
-    },
-    Option.None => {},
+  // the shadow law (the call resolution's own): a module-local fn
+  // hides the prelude's same-named fn — the prelude's overloads
+  // join ONLY when the module itself declares none (a user
+  // io_read shadowing the anchor was two candidates and the value
+  // form died 'not a local or a const here' while calls resolved)
+  if cands.len() == 0 {
+    match lw.ck.pre.fns.get(name) {
+      Option.Some(overs) => {
+        let mut i: usize = 0;
+        while i < overs.len() {
+          cands.push(overs.get(i).get().f);
+          homes.push(overs.get(i).get().home);
+          i = i + 1;
+        }
+      },
+      Option.None => {},
+    }
   }
   // an item-imported fn value (use other.f; let g = f;): the
   // home's full overload set rides the name — the call law's
@@ -4929,7 +4978,7 @@ fn low_atomic(mut lw: Lower, e: Node, id: i32) -> Val {
         1
       } else {
         0
-      } as i32, ops));
+      } as i32, 16, ops));
     let _rl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
     return Val.Reg(d);
   }
@@ -4950,7 +4999,7 @@ fn low_atomic(mut lw: Lower, e: Node, id: i32) -> Val {
         1
       } else {
         0
-      } as i32, ops));
+      } as i32, 16, ops));
     let _rs = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
     return Val.I64(0);
   }
@@ -4980,7 +5029,7 @@ fn low_atomic(mut lw: Lower, e: Node, id: i32) -> Val {
       1
     } else {
       0
-    } as i32, ops));
+    } as i32, 16, ops));
     let _rf = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
     return Val.Reg(d);
   }
@@ -5005,7 +5054,7 @@ fn low_atomic(mut lw: Lower, e: Node, id: i32) -> Val {
       1
     } else {
       0
-    } as i32, ops));
+    } as i32, 16, ops));
   let d = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(old), ex));
   // the receiver read's +1 dies with the call (the intrinsic law
   // — no callee exists to own it; boot's slice-6 fix, the leak
@@ -12154,6 +12203,23 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     lw.err = "lowering: len takes a string or a slice here";
     return Val.I64(0);
   }
+  // W.0.2.3h h4 (§27-6): the spawn anchors — thread_spawn's tail is
+  // the FIXED, allocator-free wasi handshake (64 [fnidx, box] slots
+  // in the state region 7168..8192, claimed by rmw.add, the closure
+  // pair parked with atomic release stores, the wasi import called
+  // with the SLOT INDEX — never a pointer); thread_join is the
+  // done-bit futex wait. The plain profile's tail is the §3 named
+  // panic (the comptime-if over have_threads is the zero-size path)
+  if name == "thread_spawn" && e.args.len() == 1 {
+    return low_thread_spawn(mut lw, e);
+  }
+  if name == "thread_join" && e.args.len() == 1 {
+    return low_thread_join(mut lw, e);
+  }
+  // the spawn seats' fixed geometry (kernel.h's K_THR_* twin):
+  // 64 slots at 7168, the u64 join mask at 7680, the u32 claim
+  // counter at 7688; the state data segment ends below 7168 so a
+  // child's instantiation never wipes a park
   // the std.io syscall anchors (boot's emit law): io_read/io_write
   // ride their three i32 lanes straight to the kernel, io_open
   // splits the path pair into (ptr, len) ahead of the write flag,
@@ -12632,4 +12698,94 @@ fn vec2(a: Val, b: Val) -> Vec[Val] {
 }
 fn model_bin_sub() -> BinKind {
   return BinKind.Sub;
+}
+// W.0.2.3h h4 (§27-6): thread_spawn's tail. Plain profile: the §3
+// named panic (the comptime-if over have_threads is the zero-size
+// path — this row is the honesty backstop). Threads profile: claim
+// one of the 64 [fnidx, box] slots atomically (the rmw's OLD
+// value), park the closure pair — the value's +1s MOVE, no
+// counting, no heap — and pass the SLOT INDEX to the wasi import
+// (its wasm seat claims the index through the ext-key pre-pass,
+// W.R10's law; the module's wasi_thread_start entry loads the pair
+// back and releases the box after the call)
+fn low_thread_spawn(mut lw: Lower, e: Node) -> Val {
+  if !lw.threads {
+    lw.f.set_term(lw.cur, Term.Trap("thread: spawn refused by host"));
+    lw.dead = true;
+    return Val.I64(0);
+  }
+  let pv = low_expr(mut lw, e.args.get(0).get(), Option.None);
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let pair = materialize(mut lw, pv, IrTy.Fn2);
+  let fi = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(pair), 0));
+  let bx = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(pair), 1));
+  // slot = rmw.add(K_THR_CLAIM, 1) — the OLD value is the slot
+  let slot = lw.f.emit(lw.cur, IrTy.I32, IrOp.Atomic(0x1E, 0, 0, vec2(Val.I64(7688), Val.I64(1))));
+  // the table is finite: the 65th claim is the defined panic
+  let full = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GeU, Val.Reg(slot), Val.I64(64)));
+  let full_b = new_block(mut lw);
+  let park_b = new_block(mut lw);
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(full), full_b, Vec[Val] { buf: [], n: 0 }, park_b, Vec[Val] { buf: [], n: 0 }));
+  lw.f.set_term(full_b, Term.Trap("thread: the spawn slot table is full"));
+  lw.cur = park_b;
+  lw.dead = false;
+  // park [fnidx, box] at K_THR_BASE + slot*8 — ATOMIC stores
+  // (release): the child's entry acquire-pairs with them (plain
+  // stores on shared memory are no synchronization)
+  let sh = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Shl, Val.Reg(slot), Val.I64(3)));
+  let ad0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.I64(7168), Val.Reg(sh)));
+  let ad4 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(ad0), Val.I64(4)));
+  let _p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Atomic(0x17, 0, 0, vec2(Val.Reg(ad0), Val.Reg(fi))));
+  let _p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Atomic(0x17, 0, 0, vec2(Val.Reg(ad4), Val.Reg(bx))));
+  // tid = wasi thread-spawn(slot)
+  let tid = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("ext:wasi:thread-spawn:i>i", vec1(Val.Reg(slot))));
+  return Val.Reg(tid);
+}
+// W.0.2.3h h4 (§27-6): thread_join(tid) — the done-bit wait. The
+// mask loads atomically; the futex wait64 blocks until it CHANGES
+// (any bit; the loop re-tests). The plain profile panics (the
+// spawn it would wait on never started); the in-process runner
+// never reaches the threads tail (the conc:wasi law — build +
+// validate only)
+fn low_thread_join(mut lw: Lower, e: Node) -> Val {
+  if !lw.threads {
+    lw.f.set_term(lw.cur, Term.Trap("thread: spawn refused by host"));
+    lw.dead = true;
+    return Val.I64(0);
+  }
+  let tv = low_expr(mut lw, e.args.get(0).get(), Option.Some(Ty.I32));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let t = materialize(mut lw, tv, IrTy.I32);
+  let hdr = new_block(mut lw);
+  let tp = lw.f.block_param(hdr, IrTy.I32);
+  lw.f.set_term(lw.cur, Term.Br(hdr, vec1(Val.Reg(t))));
+  lw.cur = hdr;
+  lw.dead = false;
+  // done bit: (load64(K_THR_DONE) >> (t & 63)) & 1
+  let mask = lw.f.emit(lw.cur, IrTy.I64, IrOp.Atomic(0x11, 1, 0, vec1(Val.I64(7680))));
+  let b63 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.And, Val.Reg(tp), Val.I64(63)));
+  let wide = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, Val.Reg(b63)));
+  let shf = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.ShrU, Val.Reg(mask), Val.Reg(wide)));
+  let bit = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.And, Val.Reg(shf), Val.I64(1)));
+  let done = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Ne, Val.Reg(bit), Val.I64(0)));
+  let wait_b = new_block(mut lw);
+  let out_b = new_block(mut lw);
+  let wp = lw.f.block_param(wait_b, IrTy.I32);
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(done), out_b, Vec[Val] { buf: [], n: 0 }, wait_b, vec1(Val.Reg(tp))));
+  lw.cur = wait_b;
+  lw.dead = false;
+  // wait64(K_THR_DONE, expected, -1): the operand row is
+  // [addr(i32), expected(i64), timeout(i64)] — the expected loads
+  // through its OWN address push (the wait's addr stays)
+  let curm = lw.f.emit(lw.cur, IrTy.I64, IrOp.Atomic(0x11, 1, 0, vec1(Val.I64(7680))));
+  let st = lw.f.emit(lw.cur, IrTy.I32, IrOp.Atomic(0x02, 1, 0, vec3(Val.I64(7680), Val.Reg(curm), Val.I64(-1))));
+  let _dr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Drop(Val.Reg(st)));
+  lw.f.set_term(lw.cur, Term.Br(hdr, vec1(Val.Reg(wp))));
+  lw.cur = out_b;
+  lw.dead = false;
+  return Val.I64(0);
 }

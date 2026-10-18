@@ -100,6 +100,72 @@ def threads_leg():
             bad += 1
     if total:
         print(f"wasmtime threads leg: {total - bad}/{total} agree")
+    bad += spawn_leg()
+    return bad
+
+
+def spawn_leg():
+    """W.0.2.3h h4 slice 8b: the `// concurrent: wasi` rows (the
+    spawn surface) through BOTH roads — boot's --target flag and
+    the selfcli channel — validated and run under wasmtime -S
+    threads. The pinned law is the E2E's own: the module builds,
+    validates --enable-threads, and runs CLEAN (rc 0, no trap,
+    joins return — the done bits propagate); the closure body
+    riding the host quirk (wasmtime 40's experimental -S threads
+    never invokes it — recorded in the roadmap) keeps the final
+    pins unassertable here, exactly as boot's session probe."""
+    tdir = os.path.join(ROOT, "tests", "threads")
+    bad = 0
+    total = 0
+    for f in sorted(os.listdir(tdir)):
+        if not f.endswith("_test.rho"):
+            continue
+        src = os.path.join(tdir, f)
+        with open(src) as fh:
+            head = fh.read(4096)
+        if "// concurrent: wasi" not in head.split("fn ")[0]:
+            continue
+        for road, out in (("boot", os.path.join(BIN, "spawn_" + f + ".wasm")),
+                          ("self", src[:-4] + ".wasm")):
+            if road == "boot":
+                cmd = [os.path.join(ROOT, "build", "rho"), "build",
+                       "--target=wasm32-wasi-threads", src, "-o", out]
+            else:
+                cmd = [os.path.join(ROOT, "build", "rho-self"), "build",
+                       src, "--target=wasm32-wasi-threads"]
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True,
+                                   timeout=120, cwd=ROOT)
+            except subprocess.TimeoutExpired:
+                print(f"SPAWN BUILD TIMEOUT {road} {f}")
+                bad += 1
+                continue
+            if r.returncode != 0:
+                print(f"SPAWN BUILD {road} {f}: {r.stderr.strip()[:120]}")
+                bad += 1
+                continue
+            v = subprocess.run(["wasm-validate", "--enable-threads", out],
+                               capture_output=True, text=True, timeout=60)
+            if v.returncode != 0:
+                print(f"SPAWN VALIDATE {road} {f}: {v.stderr.strip()[:120]}")
+                bad += 1
+                continue
+            try:
+                p = subprocess.run(
+                    ["wasmtime", "run", "-S", "threads",
+                     "-W", "threads", "-W", "shared-memory", out],
+                    capture_output=True, text=True, timeout=60, cwd=ROOT)
+            except subprocess.TimeoutExpired:
+                print(f"SPAWN TIMEOUT {road} {f}")
+                bad += 1
+                continue
+            total += 1
+            if p.returncode != 0 or "panic:" in p.stderr:
+                print(f"SPAWN RUN {road} {f}: rc={p.returncode} "
+                      f"{p.stderr.strip()[:160]}")
+                bad += 1
+    if total:
+        print(f"wasmtime spawn leg: {total - bad}/{total} clean")
     return bad
 
 
