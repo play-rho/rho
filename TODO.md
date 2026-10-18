@@ -22,7 +22,7 @@ still resolves (`grep -rn '<id>' docs/`).
 | Phase P — rho-pkg | 0.2.x | [`docs/roadmap/phase-p-pkg.md`](docs/roadmap/phase-p-pkg.md) | done |
 | Phase E — LSP and plugins | 0.2.x+ | [`docs/roadmap/phase-e-lsp.md`](docs/roadmap/phase-e-lsp.md) | done |
 | Phase N — native backends | 0.3.0 | [`docs/roadmap/phase-n-native.md`](docs/roadmap/phase-n-native.md) | N1.0 done; **live** (N1.x) |
-| Phase W — the production line | 0.2.1+ | [`docs/roadmap/phase-w-production.md`](docs/roadmap/phase-w-production.md) | **live** (W.next, W.0.2.3h, W.register) |
+| Phase W — the production line | 0.2.1+ | [`docs/roadmap/phase-w-production.md`](docs/roadmap/phase-w-production.md) | **live** (W.register; 0.2.3 closed 2026-10-19) |
 | Phase W.0.2.4 — the inference & preservation ladder | 0.2.x | [`docs/roadmap/phase-w-0-2-4.md`](docs/roadmap/phase-w-0-2-4.md) | done |
 | Phase D — the documentation restructure | — | this file, below | done (D1–D3) |
 | the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-10-19-h4-tail.md`](docs/status-log/2026-10-19-h4-tail.md) |
@@ -49,13 +49,13 @@ the landed slices — lives in the phase file; this is the map onto them.
       arm64-linux (static ELF, raw syscalls), own assemblers,
       `std.native…` consumed through rho-pkg, and the self → native
       ring as a time-capped CI step. → same file
-- [ ] **W.next (0.2.3)** — the big three: the fixed ABI (§3, D29–D34),
+- [x] **W.next (0.2.3)** — the big three: the fixed ABI (§3, D29–D34),
       threads + capability gating (§4), traits/resources/`Drop`/
       `Default`/marker traits/derive (§5), method-level type
       parameters, `become` + Iterator, intrinsics.v128 — expanded into
       slices, each its own row in the phase file.
       → [`docs/roadmap/phase-w-production.md`](docs/roadmap/phase-w-production.md)
-- [ ] **W.0.2.3h** — threads + capability gating (§4): `Shared[T]` /
+- [x] **W.0.2.3h** — threads + capability gating (§4): `Shared[T]` /
       `Atomic[T]`, weak thread affinity, `// concurrent: true`,
       capability consts and the named host refusal; the type-system
       laws settled docs-first (session 21).

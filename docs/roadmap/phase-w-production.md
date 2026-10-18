@@ -67,7 +67,7 @@ defect references resolve there.
 - [x] **W.R5** Bounds-check elimination on checker-proven cases — full record in the W row archives (see the intro)
 - [x] **W.R16** THE INDEX/`LEN` UNIFICATION TO `usize` — the first — full record in the W row archives (see the intro)
 - [x] **W.next (0.2.2)** std productivity wave (Vec/Map API + — full record in the W row archives (see the intro)
-- [ ] **W.next (0.2.3)** the big three: fixed ABI (§3, D29–D34),
+- [x] **W.next (0.2.3)** the big three: fixed ABI (§3, D29–D34),
       threads + capability gating (§4), traits/resources/Drop/
       Default/marker traits/derive (§5), `Clone` (moved here from the
       register: §3.4 keeps the ABI free of a generic deep copy and
