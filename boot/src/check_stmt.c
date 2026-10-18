@@ -793,6 +793,48 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
     if (ck_is_intrinsic_call(e)) {
         return ck_intrinsic(c, e, want);
     }
+    // W.0.2.3h h4 (§27-2): Atomic.new(v) — the atomic slot's
+    // constructor. Parses as ND_METHOD (recv = the [Atomic] path)
+    // or ND_CALL (callee path [Atomic, new]); the element comes
+    // from the want's Atomic[...] when one rides, else the arg
+    {
+        bool is_new = false;
+        if (e->kind == ND_METHOD
+            && sym_eq(e->u.method.name, intern("new"))
+            && e->u.method.recv->kind == ND_PATH
+            && ALEN(e->u.method.recv->u.path.segs) == 1
+            && sym_eq(e->u.method.recv->u.path.segs[0], intern("Atomic")))
+            is_new = true;
+        if (e->kind == ND_CALL
+            && e->u.call.callee->kind == ND_PATH
+            && ALEN(e->u.call.callee->u.path.segs) == 2
+            && sym_eq(e->u.call.callee->u.path.segs[0], intern("Atomic"))
+            && sym_eq(e->u.call.callee->u.path.segs[1], intern("new")))
+            is_new = true;
+        if (is_new) {
+            usize na = e->kind == ND_CALL ? ALEN(e->u.call.args)
+                                          : ALEN(e->u.method.args);
+            if (na != 1) {
+                diag_err(e->span, "Atomic.new takes exactly one value");
+                return sem_set(e, ty_err())->ty;
+            }
+            Node *a0 = e->kind == ND_CALL ? e->u.call.args[0]
+                                          : e->u.method.args[0];
+            Ty *el = want && want->kind == TY_ATOMIC ? want->u.elem : NULL;
+            Ty *at = ck_expr(c, a0, el);
+            if (ty_is_err(at)) return sem_set(e, ty_err())->ty;
+            if (!el) el = at;
+            bool scalar = el->kind == TY_BOOL || ty_is_int(el);
+            if (!scalar) {
+                diag_err(e->span, "Atomic[%s] holds one integer or "
+                         "bool (type-system §27-2); a managed value "
+                         "rides Shared", ty_fmt(el));
+                return sem_set(e, ty_err())->ty;
+            }
+            sem_of(e)->atomic_op = 1;
+            return sem_set(e, ty_atomic(el))->ty;
+        }
+    }
     // the len() builtin: one buffer operand, usize result
     {
         Node *recv0 = NULL;
@@ -1165,6 +1207,69 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                                                im->u.impl_.gparams);
             }
             if (bret) return sem_set(e, bret)->ty;
+        }
+        // W.0.2.3h h4 (§27-2): the Atomic slot's five intrinsic
+        // methods — fixed signatures, the element's own type
+        if (rt->kind == TY_ATOMIC) {
+            Ty *el = rt->u.elem;
+            const char *nm = sym_str(e->u.method.name);
+            usize na = ALEN(e->u.method.args);
+            Sem *ms = sem_of(e);
+            if (strcmp(nm, "load") == 0) {
+                if (na != 0) {
+                    diag_err(e->span, "a.load() takes no arguments");
+                    return sem_set(e, ty_err())->ty;
+                }
+                ms->atomic_op = 2;
+                return sem_set(e, el)->ty;
+            }
+            if (strcmp(nm, "store") == 0 || strcmp(nm, "fetch_add") == 0
+                || strcmp(nm, "fetch_sub") == 0) {
+                const char *what = strcmp(nm, "store") == 0
+                                   ? "a.store(v)" : strcmp(nm, "fetch_add") == 0
+                                   ? "a.fetch_add(n)" : "a.fetch_sub(n)";
+                if (na != 1) {
+                    diag_err(e->span, "%s takes exactly one argument",
+                             what);
+                    return sem_set(e, ty_err())->ty;
+                }
+                Ty *at = ck_expr(c, e->u.method.args[0], el);
+                if (ty_is_err(at)) return sem_set(e, ty_err())->ty;
+                if (!ty_eq(at, el)) {
+                    diag_err(e->span, "%s wants '%s', got '%s'",
+                             what, ty_fmt(el), ty_fmt(at));
+                    return sem_set(e, ty_err())->ty;
+                }
+                ms->atomic_op = strcmp(nm, "store") == 0 ? 3
+                                : strcmp(nm, "fetch_add") == 0 ? 4 : 5;
+                // store mutates the slot and yields unit; the
+                // fetches yield the OLD value (the element's type)
+                return sem_set(e, strcmp(nm, "store") == 0
+                               ? ty_new(TY_UNIT) : el)->ty;
+            }
+            if (strcmp(nm, "cas") == 0) {
+                if (na != 2) {
+                    diag_err(e->span,
+                             "a.cas(expect, want) takes two arguments");
+                    return sem_set(e, ty_err())->ty;
+                }
+                for (usize i = 0; i < 2; i++) {
+                    Ty *at = ck_expr(c, e->u.method.args[i], el);
+                    if (ty_is_err(at)) return sem_set(e, ty_err())->ty;
+                    if (!ty_eq(at, el)) {
+                        diag_err(e->span,
+                                 "a.cas(expect, want) wants '%s', "
+                                 "got '%s'", ty_fmt(el), ty_fmt(at));
+                        return sem_set(e, ty_err())->ty;
+                    }
+                }
+                ms->atomic_op = 6;
+                return sem_set(e, ty_new(TY_BOOL))->ty;
+            }
+            diag_err(e->span, "Atomic[%s] has no method '%s' "
+                     "(type-system §27-2: load/store/fetch_add/"
+                     "fetch_sub/cas)", ty_fmt(el), nm);
+            return sem_set(e, ty_err())->ty;
         }
         if (!ty_is_err(rt))
             diag_err(e->span, "'%s' has no methods", ty_fmt(rt));

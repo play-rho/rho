@@ -53,8 +53,11 @@ ok   file:tests/diag/array_nevereq_test.rho
 ok   file:tests/diag/array_oob_test.rho
 ok   file:tests/diag/array_zero_test.rho
 ok   file:tests/diag/as_nonnum_refusal_test.rho
+ok   file:tests/diag/atomic_arity_refusal_test.rho
 ok   file:tests/diag/atomic_eq_test.rho
 ok   file:tests/diag/atomic_managed_test.rho
+ok   file:tests/diag/atomic_method_refusal_test.rho
+ok   file:tests/diag/atomic_profile_refusal_test.rho
 ok   file:tests/diag/bare_ctor_arity_test.rho
 ok   file:tests/diag/bare_ctor_infer_test.rho
 ok   file:tests/diag/bare_variant_payload_test.rho
@@ -201,6 +204,7 @@ ok   file:tests/eq/slotwise_test.rho
 ok   file:tests/lang/arith_test.rho
 ok   file:tests/lang/array_test.rho
 ok   file:tests/lang/as_test.rho
+ok   file:tests/lang/atomic_slot_test.rho
 ok   file:tests/lang/bare_variants_test.rho
 ok   file:tests/lang/become_test.rho
 ok   file:tests/lang/binder_shadow_pop_test.rho
@@ -345,4 +349,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-347/347 passed
+351/351 passed

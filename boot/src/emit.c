@@ -23,6 +23,7 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry);
 
 // the -g switch (spec §7): keep every fn name in the name section
 bool g_emit_debug_names = false;
+bool g_emit_threads = false;
 
 int emit_lane_bytes(ValType v);   // emit_enum.c
 
@@ -95,6 +96,9 @@ bool ty_is_pair(Ty *t) {
 bool ty_is_rc(Em *em, Ty *t) {
     if (!t) return false;
     if (t->kind == TY_FN) return true;   // fn values are managed
+    // W.0.2.3h h4: the Atomic slot is an rc-managed cell (one raw
+    // scalar field; the default walker releases nothing)
+    if (t->kind == TY_ATOMIC) return true;
     if (t->kind != TY_APP || !t->u.app.name.id) return false;
     TypeSym *ts = ck_lookup_type_emit(g_ck, em->cur_mod, t->u.app.name);
     return ts && ts->decl->kind == ND_STRUCT;
@@ -723,6 +727,17 @@ static void simd(Em *em, u64 subop, u32 lane) {
     APUSH(em->code, in);
 }
 
+// W.0.2.3h h4: push one atomic instruction — the 0xFE subopcode
+// in imm, the memarg offset in t1 (the simd twin's own shape)
+static void atomic(Em *em, u64 subop, u32 off) {
+    WInstr in;
+    memset(&in, 0, sizeof in);
+    in.op = OP_ATOMIC;
+    in.imm = subop;
+    in.t1 = off;
+    APUSH(em->code, in);
+}
+
 static void emit_intrinsic(Em *em, Node *n, int id) {
     Node **args = n->kind == ND_CALL ? n->u.call.args : n->u.method.args;
     usize na = ALEN(args);
@@ -1187,10 +1202,120 @@ void emit_static_read(Em *em, Node *n, Sem *s) {
     e(em, OP_GLOBAL_GET, base);
 }
 
+
+// W.0.2.3h h4 (§27-2): the Atomic slot's emission. The cell is a
+// one-field rc block — 16 header bytes (the fixed ABI; walker 0,
+// the default: a raw scalar releases nothing), the scalar at
+// +K_HDR_BYTES. new() is single-threaded construction (a plain
+// store — the cell cannot be visible to another thread before
+// publication); the five methods ride the 0xFE family at the
+// payload offset. The D19 guard: no atomic op emits on a
+// non-threads target — a named build-time refusal, never a probe.
+static void emit_atomic(Em *em, Node *n, Sem *s, Ty *t) {
+    if (!g_emit_threads) {
+        diag_err(n->span,
+                 "atomics ride the threads target (--target="
+                 "wasm32-wasi-threads; test files mark "
+                 "`// concurrent: true`)");
+        em->bad = true;
+        return;
+    }
+    int op = s->atomic_op;
+    Ty *el = NULL;
+    if (op == 1) {
+        // Atomic.new(v): the element rides the result type
+        el = t && t->kind == TY_ATOMIC ? t->u.elem : NULL;
+    } else {
+        // the methods: the receiver's Atomic element
+        Ty *rt = sem_of(n->u.method.recv)->ty;
+        el = rt && rt->kind == TY_ATOMIC ? rt->u.elem : NULL;
+    }
+    if (!el) {
+        diag_err(n->span, "emit: an atomic op without its element");
+        em->bad = true;
+        return;
+    }
+    bool wide = el->kind == TY_I64 || el->kind == TY_U64;
+    if (op == 1) {
+        // the cell: alloc, stamp walker 0's record, plain-store
+        // the initial value at the payload offset (fresh block:
+        // no thread can observe it before publication)
+        e(em, OP_I32_CONST, K_HDR_BYTES + (wide ? 8 : 4));
+        e(em, OP_CALL, k_ids.alloc);
+        u32 p = new_slot(em, ty_new(TY_I32));
+        e(em, OP_LOCAL_SET, p);
+        e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, 8); e(em, OP_I32_ADD, 0);
+        e(em, OP_I32_CONST, K_VT_BASE);   // walker 0: the default
+        e(em, OP_I32_STORE, 0);
+        e(em, OP_LOCAL_GET, p);
+        e(em, OP_I32_CONST, K_HDR_BYTES);
+        e(em, OP_I32_ADD, 0);
+        Node *a0 = n->kind == ND_CALL ? n->u.call.args[0]
+                                      : n->u.method.args[0];
+        emit_expr(em, a0);
+        if (wide) e(em, OP_I64_STORE, 0);
+        else e(em, OP_I32_STORE, 0);
+        e(em, OP_LOCAL_GET, p);
+        if (ty_is_rc(em, t)) e(em, OP_CALL, k_ids.retain);
+        return;
+    }
+    // the receiver: the cell's reference (an i32 lane)
+    emit_expr(em, n->u.method.recv);
+    u32 p = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_SET, p);
+    if (op == 2) {   // load
+        e(em, OP_LOCAL_GET, p);
+        atomic(em, wide ? 0x11 : 0x10, K_HDR_BYTES);
+        return;
+    }
+    if (op == 3) {   // store(v): unit — nothing yields
+        emit_expr(em, n->u.method.args[0]);
+        u32 v = new_slot(em, el);
+        emit_store_local(em, v, el);
+        e(em, OP_LOCAL_GET, p);
+        e(em, OP_LOCAL_GET, v);
+        atomic(em, wide ? 0x18 : 0x17, K_HDR_BYTES);
+        return;
+    }
+    if (op == 4 || op == 5) {   // fetch_add / fetch_sub
+        emit_expr(em, n->u.method.args[0]);
+        u32 v = new_slot(em, el);
+        emit_store_local(em, v, el);
+        e(em, OP_LOCAL_GET, p);
+        e(em, OP_LOCAL_GET, v);
+        if (op == 4) atomic(em, wide ? 0x1F : 0x1E, K_HDR_BYTES);
+        else atomic(em, wide ? 0x26 : 0x25, K_HDR_BYTES);
+        return;
+    }
+    // cas(expect, want): the old value lands; equal-to-expect is
+    // the bool (cmpxchg already wrote `want` on the match)
+    emit_expr(em, n->u.method.args[0]);
+    u32 ex = new_slot(em, el);
+    emit_store_local(em, ex, el);
+    emit_expr(em, n->u.method.args[1]);
+    u32 wv = new_slot(em, el);
+    emit_store_local(em, wv, el);
+    e(em, OP_LOCAL_GET, p);
+    e(em, OP_LOCAL_GET, ex);
+    e(em, OP_LOCAL_GET, wv);
+    atomic(em, wide ? 0x49 : 0x48, K_HDR_BYTES);
+    e(em, OP_LOCAL_GET, ex);
+    // the old-vs-expect compare rides the element's own width
+    e(em, wide ? OP_I64_EQ : OP_I32_EQ, 0);
+    return;
+}
+
 void emit_expr(Em *em, Node *n) {
     Sem *s = sem_of(n);
     Ty *t = s ? s->ty : NULL;
     ValType lane = lane_of(t);
+    // W.0.2.3h h4 (§27-2): the Atomic slot's intrinsic surface —
+    // the checker's atomic_op id drives a direct emission (the
+    // cast family's own shape: no callee exists to call)
+    if (s && s->atomic_op) {
+        emit_atomic(em, n, s, t);
+        return;
+    }
     switch (n->kind) {
     case ND_INT:
         if (lane == VT_I64) e(em, OP_I64_CONST, n->u.lit.ival);

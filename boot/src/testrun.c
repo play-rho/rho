@@ -590,7 +590,15 @@ static void run_case_child(const TCase *tc, int vfd) {
             verdict_write(vfd, false, tc->bad);
             _exit(1);
         }
+        {
+            extern bool g_emit_threads;
+            g_emit_threads = tc->concurrent;
+        }
         WModule *m = compile_case(tc->path, tc->sets, tc->nsets, sink);
+        {
+            extern bool g_emit_threads;
+            g_emit_threads = false;
+        }
         if (!m) {
             char why[REASON_CAP];
             first_diag_line(sink, why, sizeof why);

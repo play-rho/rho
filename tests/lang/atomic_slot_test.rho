@@ -1,0 +1,34 @@
+// spec: W.0.2.3h h4 — the Atomic slot's intrinsic surface (§27-2):
+// new/load/store/fetch_add/fetch_sub/cas over both lane widths,
+// single-threaded folds (deterministic — every output line rides a
+// final pin, the concurrent protocol's own full-coverage shape).
+// The concurrent marker builds the file under the threads profile
+// (§12 marks thread-using programs; atomics ride it — D19).
+// concurrent: true
+// final: olds 10 15 v 15 12 12 42 1
+// final: cas false true
+// final: w old 100 150
+// final: w cas true 200
+fn main() -> i32 {
+  let a = Atomic.new(10);
+  let old1 = a.fetch_add(5);
+  let v1 = a.load();
+  let old2 = a.fetch_sub(3);
+  let v2 = a.load();
+  let c1 = a.cas(99, 7);
+  let v3 = a.load();
+  let c2 = a.cas(v3, 42);
+  let v4 = a.load();
+  a.store(1);
+  let v5 = a.load();
+  printf("olds {} {} v {} {} {} {} {}\n", old1, old2, v1, v2, v3, v4, v5);
+  printf("cas {} {}\n", c1, c2);
+  let w = Atomic.new(100 as u64);
+  let wold = w.fetch_add(50);
+  let wv = w.load();
+  let wc = w.cas(150, 200);
+  let wv2 = w.load();
+  printf("w old {} {}\n", wold, wv);
+  printf("w cas {} {}\n", wc, wv2);
+  return 0;
+}

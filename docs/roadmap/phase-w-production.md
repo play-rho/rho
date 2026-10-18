@@ -203,12 +203,35 @@ defect references resolve there.
       the shared post-pass row), rho test tests 347/347, the
       seed canary byte-identical (the default target's bytes are
       unchanged — the pair-gate law), tier-B fmt byte-clean.
-      REMAINING under h4 (the next slices, honestly open):
-      Atomic[T]/Shared[T] EMISSION (the h2 payload_lanes backstop
-      retires when the constructor + method surface lowers onto
-      the seated ops — the profile guard: atomic emission refuses
-      on the non-threads target, known at build time), and the
-      SPAWN ANCHOR (the thread_spawn prelude anchor + the wasi
+      SLICE 4 (Atomic[T]'s scalar emission, boot, 2026-10-18
+      session 65): the §27-2 surface lands — Atomic.new(v) (both
+      parse shapes) + the five intrinsic methods (fixed
+      signatures, named arity/type refusals) seat in the checker
+      (Sem.atomic_op rides to the emitter, the intrinsic-call
+      law's own shape); the cell is a one-field rc block (16-byte
+      fixed-ABI header, walker 0 — a raw scalar releases nothing),
+      new() plain-stores the initial value at +16 (fresh block,
+      pre-publication), the methods emit the 0xFE family at the
+      payload offset, cas folds old==expect at the ELEMENT'S OWN
+      WIDTH (the first cut's i32.eq failed wide-lane validation).
+      THE PROFILE LAWS: g_emit_threads gates every atomic emission
+      (a named build-time refusal — D19); h2's payload_lanes guard
+      now admits Atomic under the threads profile (Shared still
+      refuses — its emission is a later slice); a `// concurrent:
+      true` file compiles under the threads profile (§12 marks
+      thread-USING programs — h3 and h4 meet: the corpus row's
+      every output line rides a final pin, full value coverage
+      under the repeat protocol). E2E: the corpus program
+      validates (--enable-threads) and runs under wasmtime -W
+      threads -W shared-memory with byte-identical stdout on both
+      lane widths. Pins: tests/lang/atomic_slot_test.rho (351/351,
+      out.txt regenerated) + three diag rows (the profile refusal
+      unmarked, the fixed arity, the closed method set); the self
+      road rides a RECORDED superdiff skip (io_test's own class —
+      the self twin is the next slice); selftest 2262/0; the seed
+      canary HOLDS. REMAINING under h4 (honestly open): the SELF
+      TWIN of the emission (checker + irgen), Shared[T]'s
+      emission, and the SPAWN ANCHOR (thread_spawn + the wasi
       spawn import + the join protocol).]
 - [x] **W.0.2.3i** `become` + the Iterator protocol with for-in. — full record in the W row archives (see the intro)
 - [x] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set). — full record in the W row archives (see the intro)

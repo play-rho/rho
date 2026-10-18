@@ -1,0 +1,6 @@
+// spec: W.0.2.3h h4 — the slot's method set is closed (§27-2)
+// expect: has no method 'zap'
+fn main() -> i32 {
+  let a = Atomic.new(0);
+  return a.zap();
+}

@@ -166,6 +166,10 @@ const char *rho_abi_header(void) {
 
 int drv_build(const Cli *c) {
     g_emit_debug_names = c->flag_g;
+    // W.0.2.3h h4: the target profile reaches the emitter (D19's
+    // build-time law — the default wasm32-wasi refuses atomics)
+    g_emit_threads = c->target
+                     && strcmp(c->target, "wasm32-wasi-threads") == 0;
     WModule *m = compile_path(c);
     if (!m) return diag_usage_hit() ? 2 : 1;
     // W.0.2.3h h4: the threads profile's memory law — the module

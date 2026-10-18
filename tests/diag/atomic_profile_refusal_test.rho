@@ -1,0 +1,7 @@
+// spec: W.0.2.3h h4 — the D19 law from the build side: atomics
+// ride the threads target; an unmarked program refuses by name
+// expect: atomics ride the threads target
+fn main() -> i32 {
+  let a = Atomic.new(0);
+  return a.load();
+}

@@ -16,6 +16,7 @@
 // the checker's own (ck_subst_ty over the decl's gparams).
 
 #include "emit_i.h"
+#include "emit.h"   // W.0.2.3h h4: g_emit_threads (the profile guard)
 #include "diag.h"
 
 typedef struct ELayout {
@@ -248,11 +249,18 @@ static ValType *payload_lanes(Em *em, Ty *t, u32 *n) {
         // atomics — a module using them would fail validation.
         // The refusal is the named diagnostic here, never a raw
         // validation failure; the surface rides the wasi-threads
-        // profile (or a --set have_threads dead branch prunes it)
-        diag_err(SPAN_NONE, "the wasm32-wasi profile carries no "
-                 "atomics: '%s' needs the wasi-threads profile "
-                 "(type-system §27)", ty_fmt(t));
-        em->bad = true;
+        // profile (or a --set have_threads dead branch prunes it).
+        // h4: under the threads profile the ATOMIC slot seats (a
+        // one-field rc cell, an i32 ref lane); Shared still
+        // refuses — its emission is a later slice
+        if (!g_emit_threads || t->kind == TY_SHARED) {
+            diag_err(SPAN_NONE, "the %s profile carries no "
+                     "atomics: '%s' needs the wasi-threads profile "
+                     "(type-system §27)",
+                     g_emit_threads ? "wasi-threads" : "wasm32-wasi",
+                     ty_fmt(t));
+            em->bad = true;
+        }
         ValType a = VT_I32;
         APUSH(ls, a);
     } else {

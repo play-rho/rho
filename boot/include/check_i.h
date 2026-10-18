@@ -31,6 +31,10 @@ typedef struct Sem {
     Node *enum_decl;    // the owning enum of a resolved variant
     bool local;         // resolved to a local binding
     bool builtin_len;   // the len() builtin (a buffer operand)
+    int atomic_op;      // W.0.2.3h h4 (§27-2): the Atomic slot's
+                        // intrinsic ops — 1 new, 2 load, 3 store,
+                        // 4 fetch_add, 5 fetch_sub, 6 cas (the
+                        // emitter reads it; 0 = not one)
     bool builtin_hash;  // the default hash (Hash native satisfaction)
     bool builtin_weak_get;   // w.get() — the masked-death probe
     bool builtin_as_slice;   // a.as_slice() — the array's dynamic view
