@@ -35,6 +35,74 @@ def goldens(path):
     return out, code, sets
 
 
+def finals(path):
+    """The `// final:` tail pins of a concurrent file (W.0.2.3h h3,
+    spec §12): the repeat-run invariants replace the byte pins."""
+    out = []
+    with open(path) as f:
+        for ln in f:
+            if ln.startswith("// final:"):
+                body = ln[len("// final:"):].rstrip("\n")
+                if body.startswith(" "):
+                    body = body[1:]
+                out.append(body)
+    return out
+
+
+def threads_leg():
+    """W.0.2.3h h4: the concurrent corpus (§12-marked files) under
+    the REAL engine — built with --target=wasm32-wasi-threads and
+    run under wasmtime -W threads -W shared-memory. The whole
+    stdout must END with the file's final pins in order (the h3
+    tail law); every concurrent file in tests/lang rides here, so
+    the atomic/shared emission can never drift from the external
+    oracle even though the in-process runner only folds."""
+    lang = os.path.join(ROOT, "tests", "lang")
+    bad = 0
+    total = 0
+    for f in sorted(os.listdir(lang)):
+        if not f.endswith("_test.rho"):
+            continue
+        src = os.path.join(lang, f)
+        with open(src) as fh:
+            head = fh.read(4096)
+        if "// concurrent: true" not in head.split("fn ")[0]:
+            continue
+        pins = finals(src)
+        if not pins:
+            continue
+        binp = os.path.join(BIN, "threads_" + f + ".wasm")
+        cmd = [os.path.join(ROOT, "build", "rho"), "build",
+               "--target=wasm32-wasi-threads", src, "-o", binp]
+        r = subprocess.run(cmd, capture_output=True, text=True,
+                           timeout=60, cwd=ROOT)
+        if r.returncode != 0:
+            print(f"THREADS BUILD {f}: {r.stderr.strip()[:120]}")
+            bad += 1
+            continue
+        try:
+            p = subprocess.run(
+                ["wasmtime", "run", "-W", "threads",
+                 "-W", "shared-memory", binp],
+                capture_output=True, text=True, timeout=60, cwd=ROOT)
+        except subprocess.TimeoutExpired:
+            print(f"THREADS TIMEOUT: {f}")
+            bad += 1
+            continue
+        total += 1
+        got = p.stdout.splitlines()
+        if p.returncode != 0:
+            print(f"THREADS EXIT {f}: got {p.returncode}")
+            bad += 1
+            continue
+        if got[-len(pins):] != pins if pins else False:
+            print(f"THREADS TAIL {f}:\n  got  {got}\n  want {pins}")
+            bad += 1
+    if total:
+        print(f"wasmtime threads leg: {total - bad}/{total} agree")
+    return bad
+
+
 def main():
     bad = 0
     total = 0
@@ -79,6 +147,7 @@ def main():
             print(f"STDOUT {f}:\n  got  {got_out}\n  want {want_out}")
             bad += 1
     print(f"wasmtime leg: {total - bad}/{total} agree")
+    bad += threads_leg()
     return 1 if bad else 0
 
 

@@ -81,7 +81,8 @@ void emit_capture_read(Em *em, Local *loc, u32 off) {
         e(em, OP_I32_CONST, off);
         e(em, OP_I32_ADD, 0);
         e(em, OP_I32_LOAD, 0);
-        e(em, OP_CALL, k_ids.retain);
+        // a captured Shared cell rides the atomic keep (§27-1)
+        e(em, OP_CALL, k_keep_of(ct));
     } else {
         // an unmanaged row, lane widths in order
         u32 bo = 0;
@@ -268,7 +269,8 @@ void emit_closure_walker(Em *em, Node *closure) {
             e(em, OP_I32_CONST, K_HDR_BYTES + cl.offs[i]);
             e(em, OP_I32_ADD, 0);
             e(em, OP_I32_LOAD, 0);
-            e(em, OP_CALL, k_ids.release);
+            // a captured Shared cell rides the atomic drop (§27-1)
+            e(em, OP_CALL, k_drop_of(ct));
         } else if (ty_is_buf(ct)) {
             // the captured pair: release the data pointer (slot 0)
             e(em, OP_LOCAL_GET, 0);
@@ -411,7 +413,8 @@ void emit_closure_value(Em *em, Node *n) {
             e(em, OP_I32_STORE, 0);
         } else if (ty_is_rc(em, ct)) {
             e(em, OP_LOCAL_GET, src);
-            e(em, OP_CALL, k_ids.retain);
+            // a captured Shared cell rides the atomic keep (§27-1)
+            e(em, OP_CALL, k_keep_of(ct));
             e(em, OP_LOCAL_SET, t1);
             e(em, OP_LOCAL_GET, box);
             e(em, OP_I32_CONST, off);
@@ -566,6 +569,38 @@ void emit_slicebuf_walker(Em *em) {
     em->m->funcs[wf.idx - ALEN(em->m->imports)].locals = em->locals;
 }
 
+// W.0.2.3h h4 (§27-1): the Shared[T] cell's drop walker — ONE fn
+// for every Shared[T] (the shape is T-independent): the payload at
+// +16 is the wrapped struct reference; its release is PLAIN (the
+// wrapped object is ordinary — spec §1.4's amendment touches only
+// the cell's own count lane)
+void emit_shared_walker(Em *em) {
+    WType wt;
+    memset(&wt, 0, sizeof wt);
+    ValType *wp = NULL;
+    ValType w0 = VT_I32;
+    APUSH(wp, w0);
+    wt.params = wp;
+    APUSH(em->m->types, wt);
+    WFunc wf;
+    memset(&wf, 0, sizeof wf);
+    wf.typeidx = ALEN(em->m->types) - 1;
+    wf.name = "k.walk.shared";
+    wf.idx = (u32)ALEN(em->m->imports) + (u32)ALEN(em->m->funcs);
+    em->code = NULL;
+    em->locals = NULL;
+    em->nlocals_alloc = 1;   // param 0: the cell
+    APUSH(em->m->funcs, wf);
+    e(em, OP_LOCAL_GET, 0);
+    e(em, OP_I32_CONST, K_HDR_BYTES);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_I32_LOAD, 0);
+    e(em, OP_CALL, k_ids.release);
+    e(em, OP_END, 0);
+    em->m->funcs[wf.idx - ALEN(em->m->imports)].code = em->code;
+    em->m->funcs[wf.idx - ALEN(em->m->imports)].locals = em->locals;
+}
+
 // A managed-element slice walker: the block's data (param 0) with
 // len@+16, elements from +24 — rc refs release per element (stride
 // 4). Enum elements are borrows (0.1.0) and never register a
@@ -617,7 +652,8 @@ void emit_slice_elem_walker(Em *em, Ty *el) {
     e(em, OP_I32_SHL, 0);
     e(em, OP_I32_ADD, 0);
     e(em, OP_I32_LOAD, 0);
-    e(em, OP_CALL, k_ids.release);
+    // a []Shared cell's element rides the atomic drop (§27-1)
+    e(em, OP_CALL, k_drop_of(el));
     e(em, OP_LOCAL_GET, i);
     e(em, OP_I32_CONST, 1);
     e(em, OP_I32_ADD, 0);
@@ -877,6 +913,15 @@ void emit_closure_prescan(Em *em) {
             map_put(em->slice_walker_ids, ty_fmt(el),
                     (void *)(uintptr_t)next_walker);
         }
+    // W.0.2.3h h4: the Shared[T] cell's walker — ONE fn for every
+    // Shared[T] (the shape is T-independent), reserved when the
+    // checker saw a Shared annotation or a Shared.from (the
+    // whole-program bool; before the closure walkers so their ids
+    // stay what this same walk assigned)
+    if (g_ck && g_ck->saw_shared) {
+        next_walker++;
+        em->shared_walker = next_walker;
+    }
     for (usize i = 0; i < em->nclosures; i++) {
         CapLayout cl;
         cap_layout(em, em->closures[i], &cl);

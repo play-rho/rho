@@ -154,7 +154,12 @@ ok   file:tests/diag/qmark_errtype_test.rho
 ok   file:tests/diag/rebind_test.rho
 ok   file:tests/diag/same_type_law_test.rho
 ok   file:tests/diag/shared_ffi_test.rho
+ok   file:tests/diag/shared_from_arity_test.rho
+ok   file:tests/diag/shared_from_nonstruct_test.rho
+ok   file:tests/diag/shared_get_arity_test.rho
+ok   file:tests/diag/shared_method_refusal_test.rho
 ok   file:tests/diag/shared_nonstruct_test.rho
+ok   file:tests/diag/shared_profile_refusal_test.rho
 ok   file:tests/diag/slice_bound_float_test.rho
 ok   file:tests/diag/slice_bound_neg_unsigned_test.rho
 ok   file:tests/diag/slice_bound_width_test.rho
@@ -277,6 +282,7 @@ ok   file:tests/lang/qmark_test.rho
 ok   file:tests/lang/rc_test.rho
 ok   file:tests/lang/shadow_test.rho
 ok   file:tests/lang/shared_atomic_decl_test.rho
+ok   file:tests/lang/shared_cell_test.rho
 ok   file:tests/lang/shortcircuit_test.rho
 ok   file:tests/lang/slice_fresh_copy_test.rho
 ok   file:tests/lang/slice_lanes_test.rho
@@ -350,4 +356,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-352/352 passed
+358/358 passed

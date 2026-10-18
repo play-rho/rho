@@ -1,0 +1,7 @@
+// spec: W.0.2.3h h4 (§27-1) — the wrap constructor takes a struct
+// reference only
+// expect: Shared.from wraps a struct reference
+fn main() -> i32 {
+  let s = Shared.from(3);
+  return 0;
+}

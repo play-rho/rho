@@ -1,0 +1,8 @@
+// spec: W.0.2.3h h4 (§27-1) — the closed method set: the receiver
+// method is get; the constructor is the Shared.from path
+// expect: Shared[T] has no method
+struct T { v: i32 }
+fn main() -> i32 {
+  let s = Shared.from(T { v: 1 });
+  return s.load();
+}

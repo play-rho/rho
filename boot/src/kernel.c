@@ -340,33 +340,12 @@ static void build_retain(KFn *f) {
     k(f, OP_LOCAL_GET, 0);
 }
 
-// release(p): rc--; at 0: walk drops (walker dispatch lands with the
-// emitters), then if wrc == 0 push to the free list — the dead block
-// stays in place while wrc > 0 (§1.1).
-static void build_release(KFn *f, KCtx ctx) {
-    f->nparams = 1;
-    f->params[0] = VT_I32;
-    f->n = 0;
-    f->nlocals = 2;
-    f->locals[0] = VT_I32;
-    f->locals[1] = VT_I32;
-    // pool pointers carry no header: release is a no-op
-    k(f, OP_LOCAL_GET, 0);
-    // the literal/pool boundary rides the state word (defect 78)
-    k(f, OP_I32_CONST, K_OFF_POOLTOP); K_MEM_LOAD();
-    k(f, OP_I32_LT_U, 0);
-    k_v(f, OP_IF);
-    k(f, OP_RETURN, 0);
-    k(f, OP_END, 0);
-    // rc = mem[p] - 1; mem[p] = rc
-    k(f, OP_LOCAL_GET, 0); K_MEM_LOAD(); k(f, OP_I32_CONST, 1);
-    k(f, OP_I32_SUB, 0); k(f, OP_LOCAL_SET, 1);
-    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 1); K_MEM_STORE();
-    // if rc != 0 return
-    k(f, OP_LOCAL_GET, 1);
-    k_v(f, OP_IF);
-    k(f, OP_RETURN, 0);
-    k(f, OP_END, 0);
+// the death tail one release owns when its decrement reaches 0:
+// the drop-walker dispatch (§1.6), the wrc linger check (§1.1) and
+// the free-list push. Shared by the plain and the atomic release
+// (W.0.2.3h h4) — the counting lane differs, the death path is
+// one law. Local 1 is the scratch (as in both callers).
+static void build_release_death_tail(KFn *f, KCtx ctx) {
     // drop walker through the vtable record (§1.6): vt@8 is the
     // record's data offset; the drop seat (record + 8) holds the
     // walker's table index — 0 = no walker (record 0). The old
@@ -414,6 +393,101 @@ static void build_release(KFn *f, KCtx ctx) {
     K_MEM_STORE();
 }
 
+// release(p): rc--; at 0: walk drops (walker dispatch lands with the
+// emitters), then if wrc == 0 push to the free list — the dead block
+// stays in place while wrc > 0 (§1.1).
+static void build_release(KFn *f, KCtx ctx) {
+    f->nparams = 1;
+    f->params[0] = VT_I32;
+    f->n = 0;
+    f->nlocals = 2;
+    f->locals[0] = VT_I32;
+    f->locals[1] = VT_I32;
+    // pool pointers carry no header: release is a no-op
+    k(f, OP_LOCAL_GET, 0);
+    // the literal/pool boundary rides the state word (defect 78)
+    k(f, OP_I32_CONST, K_OFF_POOLTOP); K_MEM_LOAD();
+    k(f, OP_I32_LT_U, 0);
+    k_v(f, OP_IF);
+    k(f, OP_RETURN, 0);
+    k(f, OP_END, 0);
+    // rc = mem[p] - 1; mem[p] = rc
+    k(f, OP_LOCAL_GET, 0); K_MEM_LOAD(); k(f, OP_I32_CONST, 1);
+    k(f, OP_I32_SUB, 0); k(f, OP_LOCAL_SET, 1);
+    k(f, OP_LOCAL_GET, 0); k(f, OP_LOCAL_GET, 1); K_MEM_STORE();
+    // if rc != 0 return
+    k(f, OP_LOCAL_GET, 1);
+    k_v(f, OP_IF);
+    k(f, OP_RETURN, 0);
+    k(f, OP_END, 0);
+    build_release_death_tail(f, ctx);
+}
+
+// W.0.2.3h h4 (§27-1): the Shared[T] cell's counting twins. Every
+// retain/release the counting law inserts on a Shared value is an
+// atomic RMW (spec §1.4's shared amendment) — the insertion stays
+// mechanical, only the count lane changes. Installed under the
+// threads profile ONLY: an uncalled atomic fn would still fail
+// -W no-threads validation (D19).
+// atain(p) -> p: mem[p] atomically += 1, the reference flows on
+static void build_atain(KFn *f) {
+    f->nparams = 1;
+    f->params[0] = VT_I32;
+    f->nresults = 1;
+    f->results[0] = VT_I32;
+    f->n = 0;
+    f->nlocals = 1;
+    f->locals[0] = VT_I32;
+    // pool pointers carry no header: retain is a no-op (the cell
+    // is always a heap block, but the guard is the counting law's
+    // own shape — one boundary check, defect 78's state word)
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_I32_CONST, K_OFF_POOLTOP); K_MEM_LOAD();
+    k(f, OP_I32_LT_U, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_RETURN, 0);
+    k(f, OP_END, 0);
+    // mem[p] atomically += 1 (rmw32.add); return p
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_I32_CONST, 1);
+    k(f, OP_ATOMIC, 0x1E);   // i32.atomic.rmw.add, offset 0 (the rc)
+    k(f, OP_DROP, 0);
+    k(f, OP_LOCAL_GET, 0);
+}
+
+// atrelease(p): the atomic decrement; the RMW's OLD value drives
+// the death check (old == 1 means the new count is exactly 0 —
+// one thread owns the death path), then the shared death tail
+static void build_atrelease(KFn *f, KCtx ctx) {
+    f->nparams = 1;
+    f->params[0] = VT_I32;
+    f->n = 0;
+    f->nlocals = 2;
+    f->locals[0] = VT_I32;
+    f->locals[1] = VT_I32;
+    // pool pointers carry no header: release is a no-op
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_I32_CONST, K_OFF_POOLTOP); K_MEM_LOAD();
+    k(f, OP_I32_LT_U, 0);
+    k_v(f, OP_IF);
+    k(f, OP_RETURN, 0);
+    k(f, OP_END, 0);
+    // old = rmw32.sub(mem[p], 1); if old != 1 return (old == 1 is
+    // the count landing at exactly 0)
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_I32_CONST, 1);
+    k(f, OP_ATOMIC, 0x25);   // i32.atomic.rmw.sub, offset 0 (the rc)
+    k(f, OP_LOCAL_SET, 1);
+    k(f, OP_LOCAL_GET, 1);
+    k(f, OP_I32_CONST, 1);
+    k(f, OP_I32_NE, 0);
+    k_v(f, OP_IF);
+    k(f, OP_RETURN, 0);
+    k(f, OP_END, 0);
+    build_release_death_tail(f, ctx);
+}
+
 static void build_wretain(KFn *f) {
     f->nparams = 1;
     f->params[0] = VT_I32;
@@ -430,9 +504,14 @@ static void build_wretain(KFn *f) {
 // weak_get(p) -> (tag, ref): None once the object died (rc <= 0 —
 // masked death, the block stays pinned while wrc > 0; the <= reads
 // the §24 sentinel as dead: a dying object is dead to weak views
-// for the duration of its own drop); Some carries a peek the
-// consumer's keep owns (an rc retain under it).
-static void build_weak_get(KFn *f, u32 retain) {
+// for the duration of its own drop). Some is a PEEK under the wrc
+// pin — NO retain here: the consumer's keep owns it (type-system
+// §9), and the one binding consumer (match) seats the keep at its
+// scrutinee (emit_match). The retain-on-peek form leaked the +1
+// at every tag-only consumer (the `w.get() != Option.None` shape)
+// — the object could never die past the probe; found by
+// W.0.2.3h's Shared corpus (the exact-count death oracle).
+static void build_weak_get(KFn *f) {
     f->nparams = 1;
     f->params[0] = VT_I32;
     f->nresults = 2;
@@ -450,9 +529,6 @@ static void build_weak_get(KFn *f, u32 retain) {
     k_t(f, OP_IF, VT_I32);
     k(f, OP_I32_CONST, 0);      // None
     k(f, OP_ELSE, 0);
-    k(f, OP_LOCAL_GET, 0);
-    k(f, OP_CALL, retain);
-    k(f, OP_DROP, 0);           // retain preserves its arg; the tag only
     k(f, OP_I32_CONST, 1);      // Some
     k(f, OP_END, 0);
     k(f, OP_LOCAL_GET, 0);      // the ref lane (0 under None)
@@ -1162,14 +1238,18 @@ static void build_sb_cat(KFn *f, KCtx ctx) {
 // ---- install ------------------------------------------------------------------------------
 
 u32 kernel_install(WModule *m, u32 nwalkers) {
-    return kernel_install_f(m, nwalkers, true);
+    return kernel_install_f(m, nwalkers, true, false);
 }
 
 // W.R4: the f64 text family installs only when the module uses a
 // float anywhere (the caller's conservative pre-pass; a false
 // negative would emit a call into a missing fn — the pre-pass
-// scans every checked type, so it cannot miss a live float)
-u32 kernel_install_f(WModule *m, u32 nwalkers, bool floats) {
+// scans every checked type, so it cannot miss a live float).
+// `threads` (W.0.2.3h h4) seats the Shared counting twins — the
+// same law for the atomic family: never installed on a profile
+// whose modules would not validate
+u32 kernel_install_f(WModule *m, u32 nwalkers, bool floats,
+                     bool threads) {
     memset(&k_ids, 0, sizeof k_ids);
 
     // W.R10: user host imports may already occupy the sections'
@@ -1326,12 +1406,26 @@ u32 kernel_install_f(WModule *m, u32 nwalkers, bool floats) {
     u32 release = k_emit(m, &f, "k.release");
     ctx.release = release;
 
+    // W.0.2.3h h4 (§27-1): the Shared cell's atomic counting twins,
+    // installed under the threads profile ONLY (an uncalled atomic
+    // fn would still fail -W no-threads validation — D19); the ids
+    // stay 0 otherwise and no emission can reach them (the Shared
+    // surface refuses on the plain profile before any call site)
+    if (threads) {
+        memset(&f, 0, sizeof f);
+        build_atain(&f);
+        k_ids.atain = k_emit(m, &f, "k.atain");
+        memset(&f, 0, sizeof f);
+        build_atrelease(&f, ctx);
+        k_ids.atrelease = k_emit(m, &f, "k.atrelease");
+    }
+
     memset(&f, 0, sizeof f);
     build_wretain(&f);
     u32 wretain = k_emit(m, &f, "k.wretain");
 
     memset(&f, 0, sizeof f);
-    build_weak_get(&f, ctx.retain);
+    build_weak_get(&f);
     u32 weak_get = k_emit(m, &f, "k.weak_get");
 
     memset(&f, 0, sizeof f);

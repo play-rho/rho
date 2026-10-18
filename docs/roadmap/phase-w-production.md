@@ -256,8 +256,86 @@ defect references resolve there.
       class). Proofs: battery_wasm 26/26; battery_selfrun_tail
       24/24; battery_front 46/46; selftest 2262/0; rho test
       tests 351/351; the seed canary HOLDS; tier-B fmt clean
-      (three drifted sources healed same-slice). REMAINING under
-      h4 (honestly open): Shared[T]'s emission and the SPAWN
+      (three drifted sources healed same-slice). SLICE 6 (the
+      Shared wrapper's emission, boot, 2026-10-18 session 66):
+      §27-1 lands on the boot road. THE KERNEL TWINS k.atain/
+      k.atrelease — the Shared cell's counting rides ATOMIC RMW
+      (rmw32.add/sub on the rc at +0; the release's OLD value
+      drives the once-only death check, then the FACTORED death
+      tail build_release_death_tail — the walker dispatch, the
+      wrc linger and the free-list push shared with the plain
+      release, no copy), installed under the threads profile
+      ONLY (an uncalled atomic fn would still fail -W no-threads
+      validation — D19; their ids stay 0 on plain). THE SURFACE:
+      Shared.from(v) (both parse shapes, the Atomic.new twin;
+      the operand's +1 MOVES into the cell — the wrap retains
+      nothing) and s.get() (one PLAIN retain on the wrapped
+      ordinary object — "borrows under the shared count" — the
+      caller's hold on the cell is the safety). THE COUNTING
+      SITES: ty_is_rc admits TY_SHARED and two pickers
+      k_keep_of/k_drop_of route every managed counting site
+      (binding reads, field reads/overwrites, struct-lit/walker/
+      closure/slice-element paths, enum/tuple row reads) to the
+      twins for Shared; when the twins are absent (plain) the
+      pickers answer the PLAIN pair — a Shared VALUE cannot flow
+      there (every constructor refuses) but a DECLARED field's
+      walker must still validate (the h2 decl-only rows: a call
+      to index 0 is an invalid module however dead). THE CELL:
+      one-field rc block, the payload at +16 stamped with THE
+      one shared_walker (T-independent: a plain release of the
+      wrapped ref — the wrapped object stays ordinary, §1.4's
+      amendment touches only the cell's own lane), reserved in
+      the prescan on ck.saw_shared (the whole-program bool —
+      set by the annotation law AND Shared.from, the inferred
+      let has no annotation), seated after the slice-elem family
+      and before the closure walkers. THREE LATENT DEFECTS THE
+      EXACT-COUNT ORACLE FOUND: (1) the intrinsic methods never
+      consumed the receiver read's +1 — the Atomic corpus had
+      LEAKED silently since slice 4 (walker 0 makes its counts
+      unobservable); every method now drops the receiver at its
+      tail (the Shared cell could never die); (2) elem_width
+      sized the W.0.2.3h cells 8 (the i64 fallthrough) — the
+      slice stride read garbage ("slice 71"); they are one i32
+      reference lane, 4; (3) ck_record_slice_elem and
+      slice_walker_of gated TY_APP — a []Shared registered no
+      family walker and its elements leaked at the block's
+      death; both now admit the cells. AND ONE PRE-EXISTING
+      KERNEL DEFECT, fixed in the seat: k.weak_get's Some
+      retained a peek NO consumer ever released — every tag-only
+      `w.get() != Option.None` leaked the object's +1 forever
+      (found because the Shared corpus pins death through Drop
+      hooks and weak observation; the plain-program twin b9
+      proves it predates h4). The peek now rides the wrc pin
+      (§9's "the consumer's keep owns it" — the consumer that
+      binds is MATCH: emit_match retains the scrutinee's payload
+      lane when the scrutinee IS a weak.get (Sem.weak_peek,
+      None's 0 rides the pool guard) and releases it at the
+      match's end; tag-only and let consumers take no keep).
+      THE KERNEL BYTES MOVED: the seed canary regenerated
+      (seed.wasm + seed.sha256, the gate's own same-commit law).
+      PINS: tests/lang/shared_cell_test.rho (358/358 — every
+      carrier: copies, arguments, fields literal/read/overwrite,
+      slice elements, closure captures; every output line a
+      final pin; drop 3/drop 7/drop 9 pin the exact-count death
+      order) + five diag rows (profile/from-arity/from-nonstruct/
+      get-arity/closed method set) + five kernel selftest rows
+      (the twins' presence law) + THE WASMTIME THREADS LEG:
+      tools/wasmtime_leg.py grows threads_leg() — every
+      // concurrent: true file under tests/lang builds with
+      --target=wasm32-wasi-threads and runs under wasmtime -W
+      threads -W shared-memory against its final pins (3/3;
+      the external oracle now guards the atomic AND shared
+      emission in the gate). superdiff: the five shared diag
+      rows + the corpus row ride a RECORDED skip (slice 7's
+      twin flips them; atomic_slot's own class); the remaining
+      2 fails (as_nonnum, v128) are PRE-EXISTING (proved against
+      the pre-slice tree; the sweep ledger owns them).
+      Verification: selftest 2267/0; rho test tests 358/358;
+      battery_wasm 26/26; wasmtime leg 44/44 + threads 3/3; fmt
+      fixpoint clean. REMAINING under
+      h4 (honestly open): the SELF TWIN of slice 6 (every layer
+      + the weak_get kernel mirror + the wasmtime-leg class) and
+      the SPAWN
       ANCHOR (thread_spawn + the wasi spawn import + the join
       protocol).]
 - [x] **W.0.2.3i** `become` + the Iterator protocol with for-in. — full record in the W row archives (see the intro)

@@ -142,8 +142,9 @@ static void emit_assign_target(Em *em, Node *lhs) {
             e(em, OP_I32_CONST,
               off + (ft->kind == TY_FN && !ty_is_buf(ft) ? 4 : 0));
             e(em, OP_I32_ADD, 0); e(em, OP_I32_LOAD, 0);
+            // a Shared-typed field's old +1 dies atomically (§27-1)
             e(em, OP_CALL, ty_is_buf(ft) ? k_ids.srelease
-                                         : k_ids.release);
+                                         : k_drop_of(ft));
         }
         if (ft && slots_of_ty(em, ft) > 1) {
             emit_row_store(em, p, off, v, ft);
@@ -1027,7 +1028,10 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                                   // behind the float gate — a no-float
                                   // module with a base directive still
                                   // calls it
-                                  ck_saw_float() || ck_saw_base());
+                                  ck_saw_float() || ck_saw_base(),
+                                  // W.0.2.3h h4: the Shared counting
+                                  // twins ride the threads profile
+                                  g_emit_threads);
     // (the pool base was set right after the prescan — the walker
     // count the records sizing rides is final there, before the
     // statics walk pools its constants)
@@ -1383,8 +1387,9 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                 e(&em, OP_I32_CONST, L->offs[fi]);
                 e(&em, OP_I32_ADD, 0);
                 e(&em, OP_I32_LOAD, 0);
+                // a Shared-typed field's +1 dies atomically (§27-1)
                 e(&em, OP_CALL, ty_is_buf(ft) ? k_ids.srelease
-                                              : k_ids.release);
+                                              : k_drop_of(ft));
             }
             e(&em, OP_END, 0);
             em.m->funcs[wf.idx - ALEN(em.m->imports)].code = em.code;
@@ -1411,6 +1416,17 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                          + (u32)ALEN(em.m->funcs) - 1;
                 APUSH(el.func_idxs, fi);
             }
+
+        // W.0.2.3h h4: the Shared[T] cell's walker — one fn, the
+        // id prescan reserved when the checker saw a Shared (the
+        // same position: after the slice-elem family, before the
+        // closure walkers)
+        if (em.shared_walker) {
+            emit_shared_walker(&em);
+            u32 fi = (u32)ALEN(em.m->imports)
+                     + (u32)ALEN(em.m->funcs) - 1;
+            APUSH(el.func_idxs, fi);
+        }
 
         // closures (B7.4): bodies in pre-scan order; managed-capture
         // walker fns join this same segment (ids continue); closure

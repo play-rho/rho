@@ -250,10 +250,10 @@ static ValType *payload_lanes(Em *em, Ty *t, u32 *n) {
         // The refusal is the named diagnostic here, never a raw
         // validation failure; the surface rides the wasi-threads
         // profile (or a --set have_threads dead branch prunes it).
-        // h4: under the threads profile the ATOMIC slot seats (a
-        // one-field rc cell, an i32 ref lane); Shared still
-        // refuses — its emission is a later slice
-        if (!g_emit_threads || t->kind == TY_SHARED) {
+        // h4: under the threads profile BOTH cells seat (Atomic's
+        // scalar slot; Shared's wrapper — a one-field rc cell, an
+        // i32 ref lane each)
+        if (!g_emit_threads) {
             diag_err(SPAN_NONE, "the %s profile carries no "
                      "atomics: '%s' needs the wasi-threads profile "
                      "(type-system §27)",
@@ -668,6 +668,16 @@ void emit_match(Em *em, Node *n, bool want_value) {
     emit_expr(em, scrut);
     u32 sb = new_slots_for(em, st);
     for (u32 k = sn; k > 0; k--) e(em, OP_LOCAL_SET, sb + k - 1);
+    // W.0.2.3h h4 (§9): a weak.get() scrutinee's Some row carries a
+    // peek THIS match owns — the consumer's keep, seated here and
+    // released at the match's end (every arm's borrow reads under
+    // it; tag-only and let consumers take no keep at all — the
+    // kernel's peek retains nothing, the leak law)
+    bool peek_keep = ss && ss->weak_peek && sn == 2;
+    if (peek_keep) {
+        e(em, OP_LOCAL_GET, sb + 1);
+        e(em, OP_CALL, k_ids.retain);   // None's 0 rides the pool guard
+    }
 
     // multi-slot results ride a result temp: wasm blocks declare at
     // most one inline result, so arms park into res and the match
@@ -734,6 +744,12 @@ void emit_match(Em *em, Node *n, bool want_value) {
     // payload trapped exactly there)
     if (st && (ty_is_buf(st) || ty_is_rc(em, st)))
         emit_value_release(em, st, sb);
+    // the weak.get() scrutinee's peek keep dies with the match (the
+    // same law as the +1 above — the arms' borrows are done)
+    if (peek_keep) {
+        e(em, OP_LOCAL_GET, sb + 1);
+        e(em, OP_CALL, k_ids.release);
+    }
     if (multi) {
         u32 rn;
         (void)payload_lanes(em, rt, &rn);
@@ -929,7 +945,8 @@ void emit_tuple_ix(Em *em, Node *n) {
         e(em, OP_LOCAL_GET, base + off + 1);
     } else {
         for (u32 k = 0; k < eln; k++) e(em, OP_LOCAL_GET, base + off + k);
-        if (ty_is_rc(em, et)) e(em, OP_CALL, k_ids.retain);
+        // a Shared element read takes its +1 atomically (§27-1)
+        if (ty_is_rc(em, et)) e(em, OP_CALL, k_keep_of(et));
     }
 }
 
@@ -1030,7 +1047,8 @@ void emit_array_ix(Em *em, Node *n) {
         e(em, OP_LOCAL_GET, base + off + 1);
     } else {
         for (u32 q = 0; q < eln; q++) e(em, OP_LOCAL_GET, base + off + q);
-        if (ty_is_rc(em, et)) e(em, OP_CALL, k_ids.retain);
+        // a Shared element read takes its +1 atomically (§27-1)
+        if (ty_is_rc(em, et)) e(em, OP_CALL, k_keep_of(et));
     }
 }
 

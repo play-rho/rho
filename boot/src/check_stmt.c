@@ -835,6 +835,58 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             return sem_set(e, ty_atomic(el))->ty;
         }
     }
+    // W.0.2.3h h4 (§27-1): Shared.from(v) — the wrap constructor,
+    // both parse shapes (the Atomic.new law's twin). The operand is
+    // a struct reference; its +1 MOVES into the cell (the emitter
+    // stores it without a retain). The result's element is the
+    // operand's own struct type (an expected Shared[T] wants T on
+    // the operand)
+    {
+        bool is_from = false;
+        if (e->kind == ND_METHOD
+            && sym_eq(e->u.method.name, intern("from"))
+            && e->u.method.recv->kind == ND_PATH
+            && ALEN(e->u.method.recv->u.path.segs) == 1
+            && sym_eq(e->u.method.recv->u.path.segs[0], intern("Shared")))
+            is_from = true;
+        if (e->kind == ND_CALL
+            && e->u.call.callee->kind == ND_PATH
+            && ALEN(e->u.call.callee->u.path.segs) == 2
+            && sym_eq(e->u.call.callee->u.path.segs[0], intern("Shared"))
+            && sym_eq(e->u.call.callee->u.path.segs[1], intern("from")))
+            is_from = true;
+        if (is_from) {
+            usize na = e->kind == ND_CALL ? ALEN(e->u.call.args)
+                                          : ALEN(e->u.method.args);
+            if (na != 1) {
+                diag_err(e->span, "Shared.from takes exactly one value");
+                return sem_set(e, ty_err())->ty;
+            }
+            Node *a0 = e->kind == ND_CALL ? e->u.call.args[0]
+                                          : e->u.method.args[0];
+            Ty *want_el = want && want->kind == TY_SHARED
+                              ? want->u.elem : NULL;
+            Ty *at = ck_expr(c, a0, want_el);
+            if (ty_is_err(at)) return sem_set(e, ty_err())->ty;
+            bool ref = at->kind == TY_APP && at->u.app.name.id;
+            if (ref) {
+                TypeSym *ts = ck_lookup_type(c, c->cur_mod,
+                                             at->u.app.name);
+                ref = ts && ts->decl->kind == ND_STRUCT;
+            }
+            if (!ref) {
+                diag_err(e->span, "Shared.from wraps a struct "
+                         "reference (type-system §27-1), got '%s'",
+                         ty_fmt(at));
+                return sem_set(e, ty_err())->ty;
+            }
+            // the emitter reserves the one shared cell walker on
+            // this flag — the annotation path is the other seat
+            c->saw_shared = true;
+            sem_of(e)->atomic_op = 7;
+            return sem_set(e, ty_shared(at))->ty;
+        }
+    }
     // the len() builtin: one buffer operand, usize result
     {
         Node *recv0 = NULL;
@@ -882,6 +934,7 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             Ty *elem = rt2->u.elem;
             APUSH(args, elem);
             s->builtin_weak_get = true;
+            s->weak_peek = true;
             return sem_set(e, ty_app(intern("Option"), args))->ty;
         }
         // a non-weak receiver falls through to method resolution
@@ -1269,6 +1322,29 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             diag_err(e->span, "Atomic[%s] has no method '%s' "
                      "(type-system §27-2: load/store/fetch_add/"
                      "fetch_sub/cas)", ty_fmt(el), nm);
+            return sem_set(e, ty_err())->ty;
+        }
+        // W.0.2.3h h4 (§27-1): the Shared wrapper's one method —
+        // s.get() borrows the wrapped struct reference out under
+        // the shared count (the closed set: from is the constructor
+        // path Shared.from, not a receiver method)
+        if (rt->kind == TY_SHARED) {
+            Ty *el = rt->u.elem;
+            const char *nm = sym_str(e->u.method.name);
+            usize na = ALEN(e->u.method.args);
+            Sem *ms = sem_of(e);
+            if (strcmp(nm, "get") == 0) {
+                if (na != 0) {
+                    diag_err(e->span, "s.get() takes no arguments");
+                    return sem_set(e, ty_err())->ty;
+                }
+                ms->atomic_op = 8;
+                return sem_set(e, el)->ty;
+            }
+            diag_err(e->span, "Shared[%s] has no method '%s' "
+                     "(type-system §27-1: the constructor is "
+                     "Shared.from(v), the receiver method is get)",
+                     ty_fmt(el), nm);
             return sem_set(e, ty_err())->ty;
         }
         if (!ty_is_err(rt))

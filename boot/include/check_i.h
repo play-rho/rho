@@ -37,6 +37,11 @@ typedef struct Sem {
                         // emitter reads it; 0 = not one)
     bool builtin_hash;  // the default hash (Hash native satisfaction)
     bool builtin_weak_get;   // w.get() — the masked-death probe
+    bool weak_peek;          // W.0.2.3h h4: this expression IS a
+                             // weak.get() — its Some row carries a
+                             // peek the consumer's keep owns (§9);
+                             // match seats the keep, tag-only reads
+                             // take none (the leak law's marker)
     bool builtin_as_slice;   // a.as_slice() — the array's dynamic view
     bool fn_value_call; // callee is a fn-typed value (table dispatch)
     struct Local *loc;  // the local (locals + captures)
@@ -123,6 +128,11 @@ struct Ck {
                              // emitter's per-kind slice walker family)
     Ty **slice_elem_list;    // the same in first-use order (walker ids
                              // are deterministic)
+    bool saw_shared;         // W.0.2.3h h4: a Shared[T] annotation
+                             // reached the element law — the emitter
+                             // reserves the one shared cell walker on
+                             // it (a whole-program bool: one fn for
+                             // every Shared[T], T-independent)
     bool in_decl_self;       // inside a trait member / impl method (Self legal)
     bool in_unsafe;          // W.R11: inside an unsafe { } block — the
                              // only place intrinsics.* resolve

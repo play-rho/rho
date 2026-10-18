@@ -99,9 +99,38 @@ bool ty_is_rc(Em *em, Ty *t) {
     // W.0.2.3h h4: the Atomic slot is an rc-managed cell (one raw
     // scalar field; the default walker releases nothing)
     if (t->kind == TY_ATOMIC) return true;
+    // W.0.2.3h h4 (§27-1): the Shared wrapper is an rc-managed cell
+    // (one reference field; the shared_walker releases it) — and
+    // its counting rides the ATOMIC twins, so every site that picks
+    // a counting callee on ty_is_rc must pick through k_keep_of/
+    // k_drop_of (spec §1.4's shared amendment)
+    if (t->kind == TY_SHARED) return true;
     if (t->kind != TY_APP || !t->u.app.name.id) return false;
     TypeSym *ts = ck_lookup_type_emit(g_ck, em->cur_mod, t->u.app.name);
     return ts && ts->decl->kind == ND_STRUCT;
+}
+
+// W.0.2.3h h4 (§27-1): the counting callee for a managed value — a
+// Shared[T] cell rides the atomic twins (k.atain/k.atrelease: every
+// retain/release the counting law inserts on it is an atomic RMW,
+// spec §1.4's shared amendment); every other managed kind the plain
+// pair. The buffer/weak forms stay kind-picked at their sites (a
+// Shared value is never a buffer or a weak view). When the twins
+// are absent (the plain profile installs none — D19), the plain
+// pair answers instead: a Shared VALUE cannot flow there (every
+// constructor refuses), but a DECLARED field's walker body must
+// still validate — the h2 decl-only rows' law (a call to index 0
+// with the wrong signature is an invalid module however dead)
+u32 k_keep_of(Ty *t) {
+    if (t && t->kind == TY_SHARED && k_ids.atain)
+        return k_ids.atain;
+    return k_ids.retain;
+}
+
+u32 k_drop_of(Ty *t) {
+    if (t && t->kind == TY_SHARED && k_ids.atrelease)
+        return k_ids.atrelease;
+    return k_ids.release;
 }
 
 static int slots_of(Ty *t) {
@@ -1263,9 +1292,16 @@ static void emit_atomic(Em *em, Node *n, Sem *s, Ty *t) {
     emit_expr(em, n->u.method.recv);
     u32 p = new_slot(em, ty_new(TY_I32));
     e(em, OP_LOCAL_SET, p);
+    // the receiver read's +1 is consumed HERE (the intrinsic path
+    // has no callee to own it — the counting law's method-call
+    // convention; the defect's first visible form was a Shared
+    // cell that never died, the Atomic corpus had leaked silently
+    // — walker 0 makes its counts unobservable)
     if (op == 2) {   // load
         e(em, OP_LOCAL_GET, p);
         atomic(em, wide ? 0x11 : 0x10, K_HDR_BYTES);
+        e(em, OP_LOCAL_GET, p);
+        e(em, OP_CALL, k_ids.release);
         return;
     }
     if (op == 3) {   // store(v): unit — nothing yields
@@ -1275,6 +1311,8 @@ static void emit_atomic(Em *em, Node *n, Sem *s, Ty *t) {
         e(em, OP_LOCAL_GET, p);
         e(em, OP_LOCAL_GET, v);
         atomic(em, wide ? 0x18 : 0x17, K_HDR_BYTES);
+        e(em, OP_LOCAL_GET, p);
+        e(em, OP_CALL, k_ids.release);
         return;
     }
     if (op == 4 || op == 5) {   // fetch_add / fetch_sub
@@ -1285,6 +1323,8 @@ static void emit_atomic(Em *em, Node *n, Sem *s, Ty *t) {
         e(em, OP_LOCAL_GET, v);
         if (op == 4) atomic(em, wide ? 0x1F : 0x1E, K_HDR_BYTES);
         else atomic(em, wide ? 0x26 : 0x25, K_HDR_BYTES);
+        e(em, OP_LOCAL_GET, p);
+        e(em, OP_CALL, k_ids.release);
         return;
     }
     // cas(expect, want): the old value lands; equal-to-expect is
@@ -1302,7 +1342,86 @@ static void emit_atomic(Em *em, Node *n, Sem *s, Ty *t) {
     e(em, OP_LOCAL_GET, ex);
     // the old-vs-expect compare rides the element's own width
     e(em, wide ? OP_I64_EQ : OP_I32_EQ, 0);
+    e(em, OP_LOCAL_GET, p);
+    e(em, OP_CALL, k_ids.release);
     return;
+}
+
+// W.0.2.3h h4 (§27-1): the Shared wrapper's emission. The cell is a
+// one-field rc block — 16 header bytes (the fixed ABI), the wrapped
+// struct reference at +K_HDR_BYTES; the cell's walker is THE one
+// shared_walker fn (the shape is T-independent: a plain release of
+// the wrapped reference at +16 — the wrapped object is ordinary,
+// its counting stays plain, spec §1.4's amendment). Shared.from
+// MOVES the operand's +1 into the cell (no retain on wrap); the
+// consumer's retain of the cell itself is the atomic atain (the
+// shared counting law). get() borrows the wrapped reference out
+// under the shared count — one plain retain on the ordinary object.
+static void emit_shared(Em *em, Node *n, Sem *s, Ty *t) {
+    if (!g_emit_threads) {
+        diag_err(n->span,
+                 "the Shared wrapper rides the threads target "
+                 "(--target=wasm32-wasi-threads; test files mark "
+                 "`// concurrent: true`)");
+        em->bad = true;
+        return;
+    }
+    if (s->atomic_op == 7) {
+        // Shared.from(v): the element rides the result type
+        Ty *el = t && t->kind == TY_SHARED ? t->u.elem : NULL;
+        if (!el) {
+            diag_err(n->span, "emit: a Shared.from without its element");
+            em->bad = true;
+            return;
+        }
+        if (!em->shared_walker) {
+            diag_err(n->span,
+                     "emit: the Shared cell's walker was not reserved");
+            em->bad = true;
+            return;
+        }
+        // the cell: alloc, stamp the shared walker's record, store
+        // the operand's reference at the payload offset — its +1
+        // MOVES in (the wrap retains nothing; the checker proved a
+        // struct reference)
+        e(em, OP_I32_CONST, K_HDR_BYTES + 4);
+        e(em, OP_CALL, k_ids.alloc);
+        u32 p = new_slot(em, ty_new(TY_I32));
+        e(em, OP_LOCAL_SET, p);
+        e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, 8); e(em, OP_I32_ADD, 0);
+        e(em, OP_I32_CONST, K_VT_BASE + K_VT_REC * em->shared_walker);
+        e(em, OP_I32_STORE, 0);
+        e(em, OP_LOCAL_GET, p);
+        e(em, OP_I32_CONST, K_HDR_BYTES);
+        e(em, OP_I32_ADD, 0);
+        Node *a0 = n->kind == ND_CALL ? n->u.call.args[0]
+                                      : n->u.method.args[0];
+        emit_expr(em, a0);
+        e(em, OP_I32_STORE, 0);
+        e(em, OP_LOCAL_GET, p);
+        // the consumer's +1: the ATOMIC retain (§1.4's amendment —
+        // the counting insertion is mechanical, only atomic here)
+        e(em, OP_CALL, k_keep_of(t));
+        return;
+    }
+    // s.get(): the receiver's cell reference; the payload load, then
+    // one PLAIN retain on the wrapped struct (the borrow's +1 — an
+    // ordinary object, its counting stays ordinary; the caller's
+    // hold on the cell is what makes the borrow safe). The receiver
+    // read's +1 is consumed here (the intrinsic law — no callee
+    // exists to own it); it rides the ATOMIC drop, and the borrow's
+    // own +1 already protects the wrapped object past any death the
+    // drop may trigger
+    emit_expr(em, n->u.method.recv);
+    u32 p = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_SET, p);
+    e(em, OP_LOCAL_GET, p);
+    e(em, OP_I32_CONST, K_HDR_BYTES);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_I32_LOAD, 0);
+    e(em, OP_CALL, k_ids.retain);
+    e(em, OP_LOCAL_GET, p);
+    e(em, OP_CALL, k_drop_of(sem_of(n->u.method.recv)->ty));
 }
 
 void emit_expr(Em *em, Node *n) {
@@ -1311,9 +1430,11 @@ void emit_expr(Em *em, Node *n) {
     ValType lane = lane_of(t);
     // W.0.2.3h h4 (§27-2): the Atomic slot's intrinsic surface —
     // the checker's atomic_op id drives a direct emission (the
-    // cast family's own shape: no callee exists to call)
+    // cast family's own shape: no callee exists to call).
+    // h4's Shared tail (§27-1) rides ids 7-8 — the same law
     if (s && s->atomic_op) {
-        emit_atomic(em, n, s, t);
+        if (s->atomic_op >= 7) emit_shared(em, n, s, t);
+        else emit_atomic(em, n, s, t);
         return;
     }
     switch (n->kind) {
@@ -1398,7 +1519,8 @@ void emit_expr(Em *em, Node *n) {
         int nsl = slots_of_ty(em, s->loc->ty);
         for (int k = 1; k < nsl; k++) e(em, OP_LOCAL_GET, base + k);
         // reading an rc binding copies: the expression owns +1
-        if (t && ty_is_rc(em, t)) e(em, OP_CALL, k_ids.retain);
+        // (a Shared binding's +1 rides the atomic twin — §27-1)
+        if (t && ty_is_rc(em, t)) e(em, OP_CALL, k_keep_of(t));
         return;
     }
     case ND_BINARY: {
@@ -1735,9 +1857,11 @@ void emit_expr(Em *em, Node *n) {
         }
         // the receiver's +1 was a temporary borrow for this load
         if (rs && rs->ty && ty_is_rc(em, rs->ty))
-            e(em, OP_LOCAL_GET, p), e(em, OP_CALL, k_ids.release);
+            e(em, OP_LOCAL_GET, p), e(em, OP_CALL, k_drop_of(rs->ty));
+        // the field's +1 (a Shared-typed field rides the atomic
+        // twin — §27-1)
         if (t && ty_is_rc(em, t))
-            e(em, OP_CALL, k_ids.retain);
+            e(em, OP_CALL, k_keep_of(t));
         return;
     }
     case ND_MATCH:

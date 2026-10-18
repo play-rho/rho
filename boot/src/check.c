@@ -723,6 +723,7 @@ static void check_annotation(Ck *c, Node *at, Ty *t) {
         // W.0.2.3h §27: the element laws — Shared wraps a struct
         // reference; Atomic holds one integer or bool (Managed
         // values never sit in the slot; Shared is the shared form)
+        if (t->kind == TY_SHARED) c->saw_shared = true;
         check_annotation(c, at, t->u.elem);
         if (!t->u.elem) return;
         if (t->kind == TY_ATOMIC) {

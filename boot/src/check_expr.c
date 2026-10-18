@@ -182,11 +182,18 @@ Map *ck_slice_elems(Ck *c) {
 // slice walker family); struct refs need per-element release at the
 // block's death. Enum rows are borrows (0.1.0) and register none —
 // and so do tuples (W.0.2.3b): the non-TY_APP gate below is the
-// tag-less row's borrow law too.
+// tag-less row's borrow law too. The W.0.2.3h cells (§27) are
+// rc-managed single-lane references: they register, and their
+// walker release rides the counting pick (k_drop_of — atomic for
+// Shared, plain for the single-owner Atomic slot).
 void ck_record_slice_elem(Ck *c, Ty *elem) {
-    if (!elem || elem->kind != TY_APP) return;
-    TypeSym *ts = ck_lookup_type(c, c->cur_mod, elem->u.app.name);
-    if (ts && ts->decl->kind == ND_ENUM) return;
+    if (!elem) return;
+    bool cell = elem->kind == TY_SHARED || elem->kind == TY_ATOMIC;
+    if (!cell && elem->kind != TY_APP) return;
+    if (!cell) {
+        TypeSym *ts = ck_lookup_type(c, c->cur_mod, elem->u.app.name);
+        if (ts && ts->decl->kind == ND_ENUM) return;
+    }
     const char *key = ty_fmt(elem);
     if (map_get(c->slice_elems, key)) return;
     map_put(c->slice_elems, key, elem);

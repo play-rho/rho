@@ -890,7 +890,7 @@ static void bodies_end_cleanly(void) {
 // a float-free module's kernel carries none of it
 static void f64_family_on_demand(void) {
     WModule *m = wmod_new();
-    kernel_install_f(m, 0, false);
+    kernel_install_f(m, 0, false, false);
     bool saw = false;
     for (usize i = 0; i < ALEN(m->funcs); i++)
         if (m->funcs[i].name
@@ -902,9 +902,42 @@ static void f64_family_on_demand(void) {
     t_ok(!saw, "the float family is absent without floats");
     u32 n_off = (u32)ALEN(m->funcs);
     WModule *m2 = wmod_new();
-    u32 n_on = kernel_install_f(m2, 0, true);
+    u32 n_on = kernel_install_f(m2, 0, true, false);
     t_ok(n_on - n_off == 14, "14 family fns ride the flag (%u vs %u)",
          n_on, n_off);
+}
+
+// W.0.2.3h h4 (§27-1): the Shared counting twins seat under the
+// threads profile only — the plain kernel carries no atomic fn
+// (an uncalled one would still fail -W no-threads validation)
+static void shared_twins_on_threads(void) {
+    WModule *m = wmod_new();
+    kernel_install_f(m, 0, false, false);
+    bool saw = false;
+    for (usize i = 0; i < ALEN(m->funcs); i++)
+        if (m->funcs[i].name
+            && (strstr(m->funcs[i].name, "atain") != NULL
+                || strstr(m->funcs[i].name, "atrelease") != NULL))
+            saw = true;
+    t_ok(!saw, "the Shared twins are absent on the plain profile");
+    t_ok(k_ids.atain == 0 && k_ids.atrelease == 0,
+         "their ids stay 0 (no emission can reach them)");
+    WModule *m2 = wmod_new();
+    kernel_install_f(m2, 0, false, true);
+    u32 a = 0, r = 0;
+    for (usize i = 0; i < ALEN(m2->funcs); i++) {
+        if (!m2->funcs[i].name) continue;
+        if (strcmp(m2->funcs[i].name, "k.atain") == 0) a++;
+        if (strcmp(m2->funcs[i].name, "k.atrelease") == 0) r++;
+    }
+    t_ok(a == 1 && r == 1,
+         "the threads profile installs k.atain/k.atrelease once");
+    t_ok(k_ids.atain != 0 && k_ids.atrelease != 0,
+         "their ids are live under threads");
+    // the plain kernel's fn count is unchanged (the canary's own
+    // law: same input, same bytes — the twins add nothing)
+    t_ok(ALEN(m2->funcs) == ALEN(m->funcs) + 2,
+         "the twins are exactly two fns");
 }
 
 // The kernel audit (S1.1): the exact installed surface. The kernel
@@ -1009,6 +1042,7 @@ static void kernel_exact_set(void) {
 
 static Test tests[] = {
     { "f64_family_on_demand (W.R4)", f64_family_on_demand },
+    { "shared_twins_on_threads (h4)", shared_twins_on_threads },
     { "alloc_basics", alloc_basics },
     { "eq_engine", eq_engine },
     { "hash_engine", hash_engine },

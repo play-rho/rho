@@ -1,0 +1,85 @@
+// spec: W.0.2.3h h4 — the Shared[T] wrapper's emission (§27-1):
+// the atomic-counting cell. The cell's own retains/releases are
+// atomic RMW (k.atain/k.atrelease); the wrapped object stays
+// ordinary — from moves its +1 in, get borrows it out under the
+// shared count. Single-threaded folds make every count exact and
+// observable: the weak view's death observation and the wrapped
+// struct's Drop hook pin the balance (spec §1.4), one carrier per
+// surface — copies, arguments, struct fields (literal, read,
+// overwrite), slice elements, closure captures. The concurrent
+// marker builds the file under the threads profile (§12 marks
+// thread-using programs; atomics ride it — D19); every output
+// line rides a final pin, full value coverage under the repeat
+// protocol.
+// concurrent: true
+// final: get 7
+// final: copy get 7
+// final: alive true
+// final: exercise 707
+// final: field 7
+// final: overwrite 3
+// final: holder alive true
+// final: slice 14
+// final: closure 7
+// final: nine 9
+// final: drop 9
+// final: nine dead true
+// final: drop 3
+// final: drop 7
+struct Cell {
+  v: i32,
+}
+impl Drop for Cell {
+  fn drop(mut self) {
+    printf("drop {}\n", self.v);
+  }
+}
+struct Holder {
+  s: Shared[Cell],
+}
+fn exercise(s: Shared[Cell]) -> i32 {
+  let g = s.get();
+  return g.v * 100 + s.get().v;
+}
+fn nine_make() -> weak[Cell] {
+  let t9 = Cell { v: 9 };
+  let w9 = weak.from(t9);
+  let s9 = Shared.from(t9);
+  let a = s9;
+  let b = a;
+  printf("nine {}\n", b.get().v);
+  // the scope deaths run before the value returns (LIFO): b, a,
+  // s9 take the cell to exactly 0 (the walker releases the inner
+  // once), then t9's own +1 dies — drop 9 fires HERE, before any
+  // caller can observe
+  return w9;
+}
+fn main() -> i32 {
+  let t = Cell { v: 7 };
+  let w = weak.from(t);
+  let s = Shared.from(t);
+  let g = s.get();
+  printf("get {}\n", g.v);
+  let s2 = s;
+  let g2 = s2.get();
+  printf("copy get {}\n", g2.v);
+  printf("alive {}\n", w.get() != Option.None);
+  let r = exercise(s2);
+  printf("exercise {}\n", r);
+  let mut h = Holder { s: s };
+  printf("field {}\n", h.s.get().v);
+  h.s = Shared.from(Cell { v: 3 });
+  printf("overwrite {}\n", h.s.get().v);
+  let h2 = h;
+  printf("holder alive {}\n", w.get() != Option.None);
+  let xs = [s, s2];
+  printf("slice {}\n", xs[0].get().v + xs[1].get().v);
+  let c = fn() -> i32 {
+    let g = s.get();
+    return g.v;
+  };
+  printf("closure {}\n", c());
+  let w9 = nine_make();
+  printf("nine dead {}\n", w9.get() == Option.None);
+  return 0;
+}

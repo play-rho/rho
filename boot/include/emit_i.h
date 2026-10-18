@@ -65,6 +65,9 @@ typedef struct Em {
     Node *cur_fn;       // the function being emitted (TCO detection)
     u32 slicebuf_walker;    // the []string rest-buffer walker id
     bool need_slicebuf_walker;
+    u32 shared_walker;   // W.0.2.3h h4: the Shared[T] cell's walker
+                         // id (0 = none; one fn for every Shared[T]
+                         // — the shape is T-independent)
     usize nclosures;
     usize nclosure_walkers;
     Layout **walkers;   // walker-id order (id 1..n)
@@ -188,6 +191,14 @@ bool emit_fn_is_valueable(Em *em, Node *fn);
 u32 emit_fnref_slot(Em *em, Node *fn);
 void emit_all_fnrefs(Em *em);
 void emit_slicebuf_walker(Em *em);
+// W.0.2.3h h4: the Shared[T] cell's walker fn — one plain release
+// of the wrapped reference at +16 (the wrapped object is ordinary)
+void emit_shared_walker(Em *em);
+// W.0.2.3h h4 (§27-1): the counting-callee pickers — a Shared[T]
+// cell rides the atomic twins (k.atain/k.atrelease), every other
+// managed kind the plain pair (spec §1.4's shared amendment)
+u32 k_keep_of(Ty *t);
+u32 k_drop_of(Ty *t);
 void emit_slice_elem_walker(Em *em, Ty *el);
 void emit_pack_variadic(Em *em, Node *call, usize from, Ty *elem);
 bool emit_capture_info(Em *em, Local *loc, u32 *off, u32 *idx);

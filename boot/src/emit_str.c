@@ -41,8 +41,9 @@ void emit_value_release(Em *em, Ty *t, u32 slot) {
         return;
     }
     if (ty_is_rc(em, t)) {
+        // a Shared cell's +1 dies by the atomic drop (§27-1)
         e(em, OP_LOCAL_GET, slot);
-        e(em, OP_CALL, k_ids.release);
+        e(em, OP_CALL, k_drop_of(t));
         return;
     }
     if (t && t->kind == TY_WEAK) {
@@ -67,7 +68,8 @@ void emit_discard_value(Em *em, Ty *t) {
         return;
     }
     if (ty_is_rc(em, t)) {
-        e(em, OP_CALL, k_ids.release);
+        // a Shared cell's +1 dies by the atomic drop (§27-1)
+        e(em, OP_CALL, k_drop_of(t));
         return;
     }
     if (t->kind == TY_WEAK) {
@@ -99,6 +101,10 @@ static u32 elem_width(Em *em, Ty *t) {
         }
         return 4;   // a struct reference
     }
+    // W.0.2.3h h4 (§27): the Atomic slot and the Shared wrapper
+    // are rc CELLS — one i32 reference lane each, like a struct
+    // reference (the elem_size fallthrough would size them 8)
+    if (t->kind == TY_ATOMIC || t->kind == TY_SHARED) return 4;
     if (t->kind == TY_TUPLE) {
         u32 ln;
         ValType *ls = lanes_of_ty(em, t, &ln);
@@ -318,7 +324,7 @@ void emit_index(Em *em, Node *n) {
         e(em, OP_I32_SHL, 0);
         e(em, OP_I32_ADD, 0);
         e(em, OP_I32_LOAD, 0);
-        e(em, OP_CALL, k_ids.retain);
+        e(em, OP_CALL, k_keep_of(el));
     } else {
         emit_elem_addr(em, b, i, elem_width(em, el));
         e(em, elem_load(el), 0);
@@ -330,7 +336,13 @@ void emit_index(Em *em, Node *n) {
 
 // the managed-element family walker id for an element kind (0 none)
 u32 slice_walker_of(Em *em, Ty *el) {
-    if (!el || el->kind != TY_APP) return 0;
+    // W.0.2.3h h4 (§27): the Shared/Atomic cells register like a
+    // struct reference — one i32 lane released per element at the
+    // block's death (the registration twin lives in
+    // ck_record_slice_elem)
+    if (!el) return 0;
+    if (el->kind != TY_APP && el->kind != TY_SHARED
+        && el->kind != TY_ATOMIC) return 0;
     void *hit = em->slice_walker_ids
                 ? map_get(em->slice_walker_ids, ty_fmt(el)) : NULL;
     return hit ? (u32)(uintptr_t)hit : 0;
@@ -506,7 +518,8 @@ void emit_slice(Em *em, Node *n) {
                 e(em, OP_I32_SHL, 0);
                 e(em, OP_I32_ADD, 0);
                 e(em, OP_I32_LOAD, 0);
-                e(em, OP_CALL, k_ids.retain);
+                // a []Shared element's copy keeps atomically (§27-1)
+                e(em, OP_CALL, k_keep_of(el2));
                 e(em, OP_DROP, 0);
             }
             e(em, OP_LOCAL_GET, k2);
@@ -638,7 +651,8 @@ void emit_make(Em *em, Node *n) {
             e(em, OP_DROP, 0);
         } else {
             e(em, OP_LOCAL_GET, v);
-            e(em, OP_CALL, k_ids.retain);
+            // a []Shared cell's element rides the atomic keep (§27-1)
+            e(em, OP_CALL, k_keep_of(el));
             e(em, OP_DROP, 0);
         }
         e(em, OP_END, 0);
@@ -759,7 +773,8 @@ void emit_as_slice(Em *em, Node *n) {
             e(em, OP_DROP, 0);
         } else if (ty_is_rc(em, el)) {
             e(em, OP_LOCAL_GET, v);
-            e(em, OP_CALL, k_ids.retain);
+            // a []Shared cell's element rides the atomic keep (§27-1)
+            e(em, OP_CALL, k_keep_of(el));
             e(em, OP_DROP, 0);
         }
     }
@@ -996,10 +1011,10 @@ void emit_index_store(Em *em, Node *lhs, Node *rhs) {
     }
     if (ty_is_rc(em, el)) {
         // the overwrite law: the cell's old +1 dies, the new +1
-        // moves in
+        // moves in (a []Shared element's old +1 dies atomically)
         emit_elem_addr(em, b, i, 4);
         e(em, OP_I32_LOAD, 0);
-        e(em, OP_CALL, k_ids.release);
+        e(em, OP_CALL, k_drop_of(el));
     }
     emit_elem_addr(em, b, i, elem_width(em, el));
     e(em, OP_LOCAL_GET, v);
@@ -1081,7 +1096,8 @@ void emit_index_store_target(Em *em, Node *lhs) {
     if (ty_is_rc(em, el)) {
         emit_elem_addr(em, b, i, 4);
         e(em, OP_I32_LOAD, 0);
-        e(em, OP_CALL, k_ids.release);
+        // a []Shared element's old +1 dies atomically (§27-1)
+        e(em, OP_CALL, k_drop_of(el));
     }
     if (slots_of_ty(em, el) > 1) {
         // a pair element (string/slice/fn): retire the old pair's +1
@@ -1342,7 +1358,7 @@ static void emit_show_parked(Em *em, Ty *st, u32 a0, ValType *lanes,
         (void)lanes_of_ty(em, st, &ln);
         for (u32 k = 0; k < ln; k++)
             e(em, OP_LOCAL_GET, a0 + j0 + k);
-        if (ty_is_rc(em, st)) e(em, OP_CALL, k_ids.retain);
+        if (ty_is_rc(em, st)) e(em, OP_CALL, k_keep_of(st));
         e(em, OP_CALL, (u32)(uintptr_t)idx);
         u32 P = new_slot(em, ty_new(TY_I32));
         u32 L = new_slot(em, ty_new(TY_I32));
