@@ -677,6 +677,12 @@ void emit_match(Em *em, Node *n, bool want_value) {
     if (peek_keep) {
         e(em, OP_LOCAL_GET, sb + 1);
         e(em, OP_CALL, k_ids.retain);   // None's 0 rides the pool guard
+        // retain RETURNS its argument — the kept reference lives
+        // in the scrutinee's slot, not on the stack; the undropped
+        // result leaked an i32 into every void-context match (the
+        // weak probe fn's both-arms-return shape tripped strict
+        // validation at the enclosing block's end)
+        e(em, OP_DROP, 0);
     }
 
     // multi-slot results ride a result temp: wasm blocks declare at
