@@ -55,6 +55,8 @@ ok   file:tests/diag/array_nevereq_test.rho
 ok   file:tests/diag/array_oob_test.rho
 ok   file:tests/diag/array_zero_test.rho
 ok   file:tests/diag/as_nonnum_refusal_test.rho
+ok   file:tests/diag/as_nonnum_str_refusal_test.rho
+ok   file:tests/diag/as_nonnum_v128_refusal_test.rho
 ok   file:tests/diag/atomic_arity_refusal_test.rho
 ok   file:tests/diag/atomic_eq_test.rho
 ok   file:tests/diag/atomic_float_refusal_test.rho
@@ -364,4 +366,4 @@ ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
-366/366 passed
+368/368 passed

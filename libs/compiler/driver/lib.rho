@@ -1685,7 +1685,27 @@ fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
                     ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.wretain", ca) });
                     kept = false;
                   } else {
-                    return "native: retain over '" + rc_ty_name(ty) + "' rides a later slice";
+                    if ty == IrTy.Fn2 {
+                      // THE FN PAIR (the wasm irgen's own law, the
+                      // native twin): the capture BOX (lane 1)
+                      // retains — named fns carry 0 and the kernel's
+                      // pool guard no-ops it — and the slot lane
+                      // copies; the dst pair rebuilds through the
+                      // two slot_sets (low_make's shape)
+                      let t0 = f.vreg(IrTy.I64);
+                      ni.push(Inst { dst: t0, op: IrOp.SlotGet(0, Val.Reg(r), 1) });
+                      let t1 = f.vreg(IrTy.I64);
+                      ni.push(Inst { dst: t1, op: IrOp.SlotGet(0, Val.Reg(r), 0) });
+                      let d = f.vreg(IrTy.I64);
+                      let mut ca2 = Vec[Val] { buf: [], n: 0 };
+                      ca2.push(Val.Reg(t0));
+                      ni.push(Inst { dst: d, op: IrOp.Call("k.retain", ca2) });
+                      ni.push(Inst { dst: f.vregs_typed(IrTy.Fn2, pair_lanes()), op: IrOp.SlotSet(0, Val.Reg(ins.dst), Val.Reg(t1), 0) });
+                      ni.push(Inst { dst: f.vregs_typed(IrTy.Fn2, pair_lanes()), op: IrOp.SlotSet(0, Val.Reg(ins.dst), Val.Reg(d), 1) });
+                      kept = false;
+                    } else {
+                      return "native: retain over '" + rc_ty_name(ty) + "' rides a later slice";
+                    }
                   }
                 }
               }
@@ -1722,7 +1742,19 @@ fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
                     ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.wrelease", ca) });
                     kept = false;
                   } else {
-                    return "native: release over '" + rc_ty_name(ty) + "' rides a later slice";
+                    if ty == IrTy.Fn2 {
+                      // THE FN PAIR's box lane (1) releases — the
+                      // retain twin's law (named fns carry 0 and
+                      // the pool guard no-ops the call)
+                      let t0 = f.vreg(IrTy.I64);
+                      ni.push(Inst { dst: t0, op: IrOp.SlotGet(0, Val.Reg(r), 1) });
+                      let mut ca3 = Vec[Val] { buf: [], n: 0 };
+                      ca3.push(Val.Reg(t0));
+                      ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.release", ca3) });
+                      kept = false;
+                    } else {
+                      return "native: release over '" + rc_ty_name(ty) + "' rides a later slice";
+                    }
                   }
                 }
               }

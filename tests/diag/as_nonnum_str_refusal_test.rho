@@ -1,0 +1,10 @@
+// spec: type-system §3's closing law — a string does not
+// participate in `as` in either direction (the bool row's twin;
+// split for the two roads' first-error diagnostics)
+// expect: 'as' cannot convert 'string' to 'i32'
+fn main() -> i32 {
+  let s = "ab";
+  let y = s as i32;
+  printf("unreachable {}\n", y);
+  return 0;
+}

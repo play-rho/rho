@@ -1,21 +1,16 @@
 // spec: type-system §3 — `as` is the only conversion, and only
 // the numeric lanes participate: "bool, string, slices, struct
 // references, and fn types do not participate in `as` in either
-// direction". The bool and string refusals, word-for-word (the
-// int->f32 family's seats made the matrix's positive side whole;
-// this pins the non-numeric wall).
+// direction". One row per kind: the two compilers' diagnostic
+// laws differ (boot accumulates every error, the self reports
+// the first and stops), so each row's single refusal carries the
+// wording on BOTH roads (the wall's three faces were one file
+// before — the string and v128 faces rode boot's accumulation
+// alone and the differential could never agree).
 // expect: 'as' cannot convert 'bool' to 'i32'
-// expect: 'as' cannot convert 'string' to 'i32'
-// expect: 'as' cannot convert 'v128' to 'i32'
 fn main() -> i32 {
   let b = true;
-  let s = "ab";
   let x = b as i32;
-  let y = s as i32;
-  unsafe {
-    let v = intrinsics.v128.splat_i32x4(7);
-    let z = v as i32;
-  }
-  printf("unreachable {} {}\n", x, y);
+  printf("unreachable {}\n", x);
   return 0;
 }

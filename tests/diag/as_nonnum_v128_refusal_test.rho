@@ -1,0 +1,12 @@
+// spec: type-system §3's closing law — the v128 register lane
+// does not participate in `as` (the bool row's twin; split for
+// the two roads' first-error diagnostics)
+// expect: 'as' cannot convert 'v128' to 'i32'
+fn main() -> i32 {
+  unsafe {
+    let v = intrinsics.v128.splat_i32x4(7);
+    let z = v as i32;
+    printf("unreachable {}\n", z);
+  }
+  return 0;
+}
