@@ -1,0 +1,16 @@
+// spec: W.0.2.3h h3 — the concurrent test protocol (§12): the
+// marker exempts the file from out/err byte pins; the runner
+// repeats the program and every run must exit cleanly with the
+// same stdout TAIL (the // final: pins — state, not schedule).
+// Each run appends one byte to the observation file: the repeat
+// count is observable from outside the language, while every
+// run's stdout stays identical (the agreement law's own shape).
+// concurrent: true
+// final: done
+// out: never compared — §12 exempts concurrent files
+use std.fs;
+fn main() -> i32 {
+  fs.append_file("/tmp/rho-conc-marker.log", "x");
+  printf("done\n");
+  return 0;
+}

@@ -1,0 +1,3 @@
+// a malformed marker fixture: anything but `true` refuses visibly
+// concurrent: yes
+fn main() -> i32 { return 0; }

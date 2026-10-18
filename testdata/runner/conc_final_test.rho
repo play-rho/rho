@@ -1,0 +1,8 @@
+// the final-mismatch fixture: every run's tail must agree with
+// the final pins — this one's does not
+// concurrent: true
+// final: done
+fn main() -> i32 {
+  printf("busy\n");
+  return 0;
+}

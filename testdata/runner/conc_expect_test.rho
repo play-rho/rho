@@ -1,0 +1,5 @@
+// the combination fixture: a must-fail never runs, so the
+// concurrent run protocol cannot combine with it
+// concurrent: true
+// expect: unknown type
+fn main() -> i32 { return 0; }

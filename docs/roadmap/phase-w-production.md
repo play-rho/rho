@@ -134,9 +134,48 @@ defect references resolve there.
       selftest 2099/0; suites 278/278; battery 220/220 (after
       the owner-generics graft fix); superdiff 273/0/5; typarity
       125/125; astparity 168/168; BOTH canaries unmoved; fmt
-      fixpoint both printers. h3 DEFERRED with rationale: the
-      // concurrent: true runner has nothing to run until h4's
-      spawn surface exists; the protocol text is law (§12).]
+      fixpoint both printers. h3 LANDED 2026-10-18 session 65 on
+      both compilers: the runner leg of the protocol — `//
+      concurrent: true` (value exactly `true`, anything else a
+      VISIBLE refusal, the B2 law's shape) exempts the file from
+      out/err byte pins (§8: output comparison cannot apply) and
+      switches the case to repeat-run invariants: 3 fresh
+      instances (wasm_run instantiates per call), every run
+      reaching the defined exit, every run's stdout TAIL agreeing
+      with the `// final:` pins (whole lines at a line boundary
+      that end the stream — state, not schedule; no pins vacuously
+      agree). The combination law: `// concurrent: true` + `//
+      expect:` refuses visibly (a must-fail fixture never runs).
+      Header refusals are byte-identical roads (the pin-law
+      class); run-failure reasons carry the run index (`run 1/3:
+      ...`) with newlines flattened one-line (boot's verdict_write
+      law, the self runner's flat_excerpt twin). The recorded
+      no-honest-user rationale is RETIRED by the no-skip
+      directive: the mechanics are covered by degenerate users
+      (the marker protocol has real semantics for thread-free
+      programs too — the repeat-exit + tail-agreement invariants),
+      while the full interleaving exercise honestly rides h4.
+      Pins: boot testruntest 7 rows (the repeat count OBSERVED via
+      a per-run appended byte — exactly 3 after `rho test`; the
+      out-exemption positive; final-mismatch, per-run exit,
+      malformed marker, expect-conflict, and line-alignment
+      negatives), tests/lang/concurrent_marker_test.rho (the
+      suite-visible fixture, both roads), the self battery row
+      "the concurrent protocol" (collect_headers parses + the
+      inert out pin + both refusals + the run law through
+      run_paths; battery_selfrun_tail 24/24), and the four
+      selfcli-channel probes (wording parity verified live). NOTE:
+      the self executor's io is the in-memory virtual fs (fd >= 4
+      parks in Exe.files — the sandbox's own law), so the
+      append-byte observation is boot-side only; the self side's
+      3-run count rides its code shape + the battery's pass/fail
+      matrix. Verification: selftest 2192/0; rho test tests
+      347/347 (out.txt regenerated); battery_selfrun_tail 24/24;
+      fmt fixpoint clean (runner + battery + fixture, tier B);
+      conformance map green. h4 (the wasi-threads profile) remains
+      open — the wasi-threads runtime slice (shared memory + the
+      atomic lanes + the spawn anchor), sliced per the no-skip
+      law.]
 - [x] **W.0.2.3i** `become` + the Iterator protocol with for-in. — full record in the W row archives (see the intro)
 - [x] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set). — full record in the W row archives (see the intro)
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled

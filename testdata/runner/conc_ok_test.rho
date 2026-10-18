@@ -1,0 +1,10 @@
+// the concurrent protocol's positive fixture (W.0.2.3h h3): the
+// marker parses, the out pin stays parsed-but-inert (§12's
+// exemption), and the case passes on repeats + final agreement
+// concurrent: true
+// final: done
+// out: inert under the marker
+fn main() -> i32 {
+  printf("done\n");
+  return 0;
+}

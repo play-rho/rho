@@ -335,7 +335,9 @@ pub struct Headers {
   expects: Vec[string],
   set_names: Vec[string],
   set_vals: Vec[string],
+  final_lines: Vec[string],
   exit_code: i32,
+  concurrent: bool,
 }
 // collect the header comments — every comment line in the file, in
 // order; the value is the text after "// <word>:" with one leading
@@ -385,7 +387,7 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
       }
     },
   }
-  let mut h = Headers { out_lines: Vec[string] { buf: [], n: 0 }, err_lines: Vec[string] { buf: [], n: 0 }, expects: Vec[string] { buf: [], n: 0 }, set_names: Vec[string] { buf: [], n: 0 }, set_vals: Vec[string] { buf: [], n: 0 }, exit_code: 0 };
+  let mut h = Headers { out_lines: Vec[string] { buf: [], n: 0 }, err_lines: Vec[string] { buf: [], n: 0 }, expects: Vec[string] { buf: [], n: 0 }, set_names: Vec[string] { buf: [], n: 0 }, set_vals: Vec[string] { buf: [], n: 0 }, final_lines: Vec[string] { buf: [], n: 0 }, exit_code: 0, concurrent: false };
   let mut i: usize = 0;
   while i < comments.len() {
     let text = comments.get(i).get();
@@ -414,9 +416,25 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
           h.set_names.push(take(kv, 0, eq as usize));
           h.set_vals.push(drop(kv, (eq + 1) as usize));
         }
+      } else if starts_with(text, "// concurrent:") {
+        // the marker law (W.0.2.3h h3, boot's pin_concurrent twin):
+        // the value is exactly `true` — anything else is a VISIBLE
+        // refusal, never a silent unmarked read
+        let cv = header_value(text, "// concurrent:");
+        if cv != "true" {
+          return Result.Err("malformed // concurrent: '" + cv + "' — want true");
+        }
+        h.concurrent = true;
+      } else if starts_with(text, "// final:") {
+        h.final_lines.push(header_value(text, "// final:"));
       }
     }
     i = i + 1;
+  }
+  // the combination law (§12): a must-fail fixture never runs, so
+  // the concurrent run protocol has nothing to say about it
+  if h.concurrent && h.expects.len() > 0 {
+    return Result.Err("'// concurrent: true' cannot combine with `// expect:` — a must-fail fixture never runs");
   }
   return Result.Ok(h);
 }
@@ -460,6 +478,35 @@ fn run_file_case(path: string) -> Verdict {
       return Verdict { ok: false, why: "load: " + e };
     },
   };
+  // the concurrent protocol (W.0.2.3h h3, spec §12 + §8):
+  // interleaving is nondeterministic, so stdout/stderr byte pins
+  // do not apply — the runner verifies repeat-run invariants
+  // instead: 3 fresh instances (boot's CONC_REPEAT), every run
+  // reaching the defined exit, every run's stdout TAIL agreeing
+  // with the // final: pins (state, not schedule). wasm_run
+  // instantiates fresh per call, so the repeats share only the
+  // loaded, immutable module
+  if h.concurrent {
+    let mut r_i: usize = 0;
+    while r_i < 3 {
+      let r = wasm_run(m, "main", Vec[u64] { buf: [], n: 0 }, case_fuel());
+      if len(r.trap) > 0 {
+        return Verdict { ok: false, why: "run " + format("{}", (r_i + 1) as i64) + "/3: " + r.trap };
+      }
+      let mut code = r.exit_code;
+      if code < 0 && r.results.len() > 0 {
+        code = (r.results.get(0).get() as u32) as i32;
+      }
+      if code != h.exit_code {
+        return Verdict { ok: false, why: "run " + format("{}", (r_i + 1) as i64) + "/3: exit " + format("{}", code as i64) + " want " + format("{}", h.exit_code as i64) };
+      }
+      if !final_tail_match(r.out1, h.final_lines) {
+        return Verdict { ok: false, why: "run " + format("{}", (r_i + 1) as i64) + "/3: final tail mismatch: got '" + flat_excerpt(r.out1) + "'" };
+      }
+      r_i = r_i + 1;
+    }
+    return Verdict { ok: true, why: "" };
+  }
   let r = wasm_run(m, "main", Vec[u64] { buf: [], n: 0 }, case_fuel());
   if len(r.trap) > 0 {
     return Verdict { ok: false, why: r.trap };
@@ -495,6 +542,45 @@ fn run_file_case(path: string) -> Verdict {
 // the comment's own text (bytes from the normalized source)
 fn comment_text(text: string, c: Comment) -> string {
   return text[c.off as usize..(c.off + c.len) as usize];
+}
+// the concurrent protocol's final law (W.0.2.3h h3, boot's
+// tail_lines_match twin): the // final: pins are the TAIL of
+// stdout — whole lines at a line boundary that end the stream.
+// No pins vacuously agree.
+fn final_tail_match(out: string, finals: Vec[string]) -> bool {
+  if finals.len() == 0 {
+    return true;
+  }
+  let mut want = "";
+  let mut i: usize = 0;
+  while i < finals.len() {
+    want = want + finals.get(i).get() + "\n";
+    i = i + 1;
+  }
+  if len(out) < len(want) {
+    return false;
+  }
+  let off = len(out) - len(want);
+  if off > 0 && out[off - 1] != 10 {
+    return false;
+  }
+  return take(out, off, len(want)) == want;
+}
+// a one-line excerpt for verdict reasons, boot's verdict_write
+// law: the first 120 bytes with newlines rendered as \n (a reason
+// never splits the report row)
+fn flat_excerpt(s: string) -> string {
+  let mut out = "";
+  let mut i: usize = 0;
+  while i < len(s) && i < 120 {
+    if s[i] == 10 {
+      out = out + "\\n";
+    } else {
+      out = out + take(s, i, 1);
+    }
+    i = i + 1;
+  }
+  return out;
 }
 // the value after "// <word>:" with one leading space stripped;
 // "<none>" when this comment is not that header

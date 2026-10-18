@@ -62,6 +62,12 @@ static u64 run_fuel_case(void) {
 }
 #define SINK_CAP     (256 * 1024)
 #define REASON_CAP   512
+// the concurrent protocol's repeat count (W.0.2.3h h3, spec §12:
+// "the program runs N times"): the runner fixes N = 3 — enough
+// runs that an interleaving-dependent tail has three chances to
+// disagree, cheap enough that a concurrent case stays inside the
+// wall cap's spirit (each run under the same CASE_CAP_S)
+#define CONC_REPEAT  3
 
 typedef struct {
     char *path;          // the file under test
@@ -75,8 +81,12 @@ typedef struct {
     usize nerr;
     char **expects;      // // expect: substrings (must-fail fixture)
     usize nexpect;
+    char **final_lines;  // // final: pins (concurrent: stdout tail)
+    usize nfinal;
     long exit_code;      // // exit: (default 0)
     char *bad;           // malformed header pin (B2): fail visibly
+    bool concurrent;     // // concurrent: true (§12: out/err pins
+                         // do not apply; repeats + final agreement)
     bool is_block;
     // block cases: the parent's loaded+checked graph, inherited
     // through fork (NULL = this case loads and checks itself)
@@ -138,11 +148,48 @@ static void first_diag_line(const char *sink, char *out, usize cap) {
     if (nl) *nl = 0;
 }
 
+// The concurrent protocol's final law (W.0.2.3h h3, spec §12):
+// `// final:` pins the TAIL of stdout — the last lines, state not
+// schedule. The pins must sit at a line boundary and end the
+// stream (same line+newline shape as the golden law, anchored at
+// the tail instead of the head). No pins vacuously agree.
+static bool tail_lines_match(const char *stream, char **lines, usize n) {
+    if (n == 0) return true;
+    usize want = 0;
+    for (usize i = 0; i < n; i++) want += strlen(lines[i]) + 1;
+    usize slen = strlen(stream);
+    if (slen < want) return false;
+    usize off = slen - want;
+    if (off > 0 && stream[off - 1] != '\n') return false;
+    const char *p = stream + off;
+    for (usize i = 0; i < n; i++) {
+        usize l = strlen(lines[i]);
+        if (strncmp(p, lines[i], l) != 0) return false;
+        p += l;
+        if (*p != '\n') return false;
+        p++;
+    }
+    return true;
+}
+
 // ---- header parsing -----------------------------------------------------------------
 //
 // Headers are recognized on any line: `// out:`, `// exit:`,
-// `// set:`, `// expect:`, `// err:`; one optional space after the
-// colon is stripped (so `// out:` alone pins an empty line).
+// `// set:`, `// expect:`, `// err:`, `// final:`, and
+// `// concurrent:`; one optional space after the colon is stripped
+// (so `// out:` alone pins an empty line).
+
+// the // concurrent: marker law (W.0.2.3h h3): the value is
+// exactly `true` — anything else is a VISIBLE refusal (the B2
+// law's shape: a typo must never silently read as unmarked).
+static char *pin_concurrent(const char *body, usize blen) {
+    if (blen == 4 && memcmp(body, "true", 4) == 0) return NULL;
+    char *msg = malloc(28 + blen + 20);
+    snprintf(msg, 28 + blen + 20,
+             "malformed // concurrent: '%.*s' — want true",
+             (int)blen, body);
+    return msg;
+}
 
 // the // exit: pin law (B2): [+-]?digits fitting i32 — anything
 // else is a VISIBLE refusal, never a silent 0. Same law + wording
@@ -182,13 +229,15 @@ static void parse_headers(const char *src, TCase *tc) {
             const char *tag;
             char which;
         } tags[] = {
-            { "// out:",    'o' },
-            { "// exit:",   'x' },
-            { "// set:",    's' },
-            { "// expect:", 'e' },
-            { "// err:",    'r' },
+            { "// out:",        'o' },
+            { "// exit:",       'x' },
+            { "// set:",        's' },
+            { "// expect:",     'e' },
+            { "// err:",        'r' },
+            { "// final:",      'f' },
+            { "// concurrent:", 'c' },
         };
-        for (usize t = 0; t < 5 && !body; t++) {
+        for (usize t = 0; t < 7 && !body; t++) {
             usize tl = strlen(tags[t].tag);
             if (len >= tl && memcmp(p, tags[t].tag, tl) == 0) {
                 body = p + tl;
@@ -219,18 +268,34 @@ static void parse_headers(const char *src, TCase *tc) {
                     }
                 } else if (tags[t].which == 'e') {
                     push_str(&tc->expects, &tc->nexpect, body, blen);
+                } else if (tags[t].which == 'c') {
+                    char *pin = pin_concurrent(body, blen);
+                    if (pin) {
+                        if (!tc->bad) tc->bad = pin;
+                    } else {
+                        tc->concurrent = true;
+                    }
                 }
-                // 'o' / 'r' handled below (need the line kept)
+                // 'o' / 'r' / 'f' handled below (need the line kept)
                 if (tags[t].which == 'o') {
                     push_str(&tc->out_lines, &tc->nout, body, blen);
                 } else if (tags[t].which == 'r') {
                     push_str(&tc->err_lines, &tc->nerr, body, blen);
+                } else if (tags[t].which == 'f') {
+                    push_str(&tc->final_lines, &tc->nfinal, body, blen);
                 }
             }
         }
         (void)body; (void)blen;
         if (!*eol) break;
         p = eol + 1;
+    }
+    // the combination law (§12): a must-fail fixture never runs,
+    // so the concurrent run protocol has nothing to say about it —
+    // combining the two is refused visibly, not silently resolved
+    if (tc->concurrent && tc->nexpect > 0 && !tc->bad) {
+        tc->bad = strdup("'// concurrent: true' cannot combine with "
+                         "`// expect:` — a must-fail fixture never runs");
     }
 }
 
@@ -392,8 +457,14 @@ static void run_case_child(const TCase *tc, int vfd) {
     sink[0] = 0;
 
     // must-fail fixtures: the compile fails and every substring
-    // renders. Nothing runs.
+    // renders. Nothing runs. A malformed pin (the concurrent
+    // conflict law included) refuses FIRST — a broken header is
+    // never silently resolved by the fixture's own protocol
     if (tc->nexpect > 0) {
+        if (tc->bad) {
+            verdict_write(vfd, false, tc->bad);
+            _exit(1);
+        }
         WModule *m = compile_case(tc->path, tc->sets, tc->nsets, sink);
         if (m) {
             verdict_write(vfd, false, "compiled but `// expect:` "
@@ -532,6 +603,53 @@ static void run_case_child(const TCase *tc, int vfd) {
         if (!ld) {
             verdict_write(vfd, false, "module reload failed");
             _exit(1);
+        }
+        // the concurrent protocol (W.0.2.3h h3, spec §12 + §8):
+        // interleaving is nondeterministic, so stdout/stderr byte
+        // pins do not apply — the runner verifies repeat-run
+        // invariants instead: CONC_REPEAT fresh instances, every
+        // run reaching the defined exit, every run's stdout TAIL
+        // agreeing with the // final: pins (state, not schedule).
+        // wasm_run builds a fresh instance per call (memory +
+        // globals + data segments re-seeded), so the repeats share
+        // only the loaded, immutable module
+        if (tc->concurrent) {
+            for (usize r = 0; r < CONC_REPEAT; r++) {
+                char *o1 = NULL, *o2 = NULL;
+                usize l1 = 0, l2 = 0;
+                int code = -1;
+                bool ok = wasm_run_capture(ld, "_start",
+                                           run_fuel_case(),
+                                           &o1, &l1, &o2, &l2, &code);
+                char why[REASON_CAP];
+                if (!ok) {
+                    first_diag_line(sink, why, sizeof why);
+                    char pre[64];
+                    snprintf(pre, sizeof pre, "run %zu/%zu: ",
+                             r + 1, (usize)CONC_REPEAT);
+                    strncat(pre, why[0] ? why : "trapped (no defined stop)",
+                            sizeof pre - strlen(pre) - 1);
+                    verdict_write(vfd, false, pre);
+                    _exit(1);
+                }
+                if (code != tc->exit_code) {
+                    snprintf(why, sizeof why,
+                             "run %zu/%zu: exit %d want %ld", r + 1,
+                             (usize)CONC_REPEAT, code, tc->exit_code);
+                    verdict_write(vfd, false, why);
+                    _exit(1);
+                }
+                if (!tail_lines_match(o1, tc->final_lines, tc->nfinal)) {
+                    snprintf(why, sizeof why,
+                             "run %zu/%zu: final tail mismatch: got "
+                             "'%.*s'", r + 1, (usize)CONC_REPEAT,
+                             (int)(l1 > 120 ? 120 : l1), o1);
+                    verdict_write(vfd, false, why);
+                    _exit(1);
+                }
+            }
+            verdict_write(vfd, true, NULL);
+            _exit(0);
         }
         char *o1 = NULL, *o2 = NULL;
         usize l1 = 0, l2 = 0;

@@ -279,6 +279,58 @@ test "the self runner: a malformed // exit: pin refuses visibly (B2)" {
     },
   }
 }
+test "the self runner: the concurrent protocol (W.0.2.3h h3)" {
+  // the marker + final pins parse (out pins stay parsed-but-inert
+  // — §12 exempts them at run time, it does not erase them)
+  match runner.collect_headers("testdata/runner/conc_ok_test.rho") {
+    Result.Err(e) => {
+      panic("conc headers: " + e);
+    },
+    Result.Ok(h) => {
+      assert(h.concurrent);
+      assert(h.final_lines.len() == 1);
+      assert(h.final_lines.get(0).get() == "done");
+      assert(h.out_lines.len() == 1);
+      assert(h.expects.len() == 0);
+    },
+  }
+  // the malformed marker refuses visibly — boot's exact wording
+  // (the pin-law class: header refusals are byte-identical roads)
+  match runner.collect_headers("testdata/runner/conc_typo_test.rho") {
+    Result.Err(e) => {
+      assert(str_contains(e, "malformed // concurrent: 'yes' — want true"));
+    },
+    Result.Ok(_) => {
+      panic("conc typo must refuse");
+    },
+  }
+  // the combination law: a must-fail fixture never runs
+  match runner.collect_headers("testdata/runner/conc_expect_test.rho") {
+    Result.Err(e) => {
+      assert(str_contains(e, "cannot combine with `// expect:`"));
+    },
+    Result.Ok(_) => {
+      panic("conc + expect must refuse");
+    },
+  }
+  // the run protocol: the marked case passes on repeats + final
+  // agreement (the out pin never applies); the mismatch fixture
+  // fails on run 1 with boot's flattened reason
+  let mut paths = make([]string, 2, "");
+  paths[0] = "testdata/runner/conc_ok_test.rho";
+  paths[1] = "testdata/runner/conc_final_test.rho";
+  match runner.run_paths(paths, "") {
+    Result.Err(e) => {
+      panic("conc run: " + e);
+    },
+    Result.Ok(r) => {
+      assert(r.total == 2);
+      assert(r.passed == 1);
+      assert(str_contains(r.text, "ok   file:testdata/runner/conc_ok_test.rho"));
+      assert(str_contains(r.text, "FAIL file:testdata/runner/conc_final_test.rho: run 1/3: final tail mismatch: got 'busy\\n'"));
+    },
+  }
+}
 test "the self runner: the substring filter and the honest zero-match" {
   let mut paths = make([]string, 1, "");
   paths[0] = "testdata/runner/blocks_fixture.rho";

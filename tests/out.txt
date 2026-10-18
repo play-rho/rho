@@ -209,6 +209,7 @@ ok   file:tests/lang/clone_test.rho
 ok   file:tests/lang/closure_big_tail_test.rho
 ok   file:tests/lang/closure_lanes_test.rho
 ok   file:tests/lang/compound_test.rho
+ok   file:tests/lang/concurrent_marker_test.rho
 ok   file:tests/lang/const_int_ty_test.rho
 ok   file:tests/lang/const_string_test.rho
 ok   file:tests/lang/const_test.rho
@@ -344,4 +345,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-346/346 passed
+347/347 passed

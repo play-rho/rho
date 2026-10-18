@@ -187,6 +187,129 @@ static void file_exit_malformed_refuses(void) {
          "expected the edge to parse: %s", out3);
 }
 
+// ---- the concurrent protocol (W.0.2.3h h3, spec §12) --------------------------------
+//
+// The agreement law's own shape: every run's stdout is IDENTICAL
+// (the final pins hold for each run), so the repeat count is
+// observed by a SIDE EFFECT — each run appends one byte to the
+// observation file; after `rho test` returns the file holds
+// exactly CONC_REPEAT bytes (1 would mean no repeats, 4+ an
+// over-run; boot's run count and the self runner's must agree).
+static const char *CONC_SRC =
+    "// concurrent: true\n"
+    "// final: done\n"
+    "// out: this line never appears — pinning does not apply\n"
+    "use std.fs;\n"
+    "fn main() -> i32 {\n"
+    "  fs.append_file(\"/tmp/rho-t8b-conc-obs.txt\", \"x\");\n"
+    "  printf(\"done\\n\");\n"
+    "  return 0;\n"
+    "}\n";
+
+static void concurrent_repeats_finals_out_exempt(void) {
+    const char *d = fixture("conc_marker_test.rho", CONC_SRC);
+    remove("/tmp/rho-t8b-conc-obs.txt");
+    char out[256];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 0);
+    t_ok(strstr(out, "ok   file:") != NULL,
+         "expected the concurrent case to pass: %s", out);
+    // the observation file proves exactly three fresh runs
+    FILE *f = fopen("/tmp/rho-t8b-conc-obs.txt", "rb");
+    t_ok(f != NULL, "the observation file must exist");
+    if (f) {
+        char obs[16] = {0};
+        usize got = fread(obs, 1, sizeof obs - 1, f);
+        fclose(f);
+        t_eq_i64((i64)got, 3);
+        t_ok(strcmp(obs, "xxx") == 0,
+             "expected three appended runs, got '%s'", obs);
+    }
+    // and a rerun from leftover observation state repeats the same
+    remove("/tmp/rho-t8b-conc-obs.txt");
+    code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 0);
+    t_ok(strstr(out, "ok   file:") != NULL,
+         "expected the rerun to pass: %s", out);
+    f = fopen("/tmp/rho-t8b-conc-obs.txt", "rb");
+    if (f) {
+        char obs[16] = {0};
+        usize got = fread(obs, 1, sizeof obs - 1, f);
+        fclose(f);
+        t_eq_i64((i64)got, 3);
+    }
+}
+
+static void concurrent_final_mismatch_fails(void) {
+    const char *d = fixture("conc_final_test.rho",
+        "// concurrent: true\n"
+        "// final: done\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"busy\\n\");\n"
+        "  return 0;\n"
+        "}\n");
+    char out[256];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "run 1/3: final tail mismatch") != NULL,
+         "expected the final mismatch to name the run: %s", out);
+}
+
+static void concurrent_exit_checked_every_run(void) {
+    const char *d = fixture("conc_exit_test.rho",
+        "// concurrent: true\n"
+        "fn main() -> i32 {\n"
+        "  return 7;\n"
+        "}\n");
+    char out[256];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "run 1/3: exit 7 want 0") != NULL,
+         "expected the per-run exit check: %s", out);
+}
+
+static void concurrent_marker_malformed_refuses(void) {
+    const char *d = fixture("conc_typo_test.rho",
+        "// concurrent: yes\n"
+        "fn main() -> i32 { return 0; }\n");
+    char out[256];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "malformed // concurrent: 'yes'") != NULL
+         && strstr(out, "want true") != NULL,
+         "expected the malformed-marker refusal: %s", out);
+}
+
+static void concurrent_expect_conflict_refuses(void) {
+    const char *d = fixture("conc_expect_test.rho",
+        "// concurrent: true\n"
+        "// expect: never checked\n"
+        "fn main() -> i32 { return 0; }\n");
+    char out[256];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "cannot combine with") != NULL,
+         "expected the combination refusal: %s", out);
+}
+
+static void concurrent_final_must_be_line_aligned(void) {
+    // the final pins ride LINE boundaries: a pin matching the
+    // suffix of a longer last line ("xreruns: 3" vs "runs: 3")
+    // must fail — state lines, not byte suffixes
+    const char *d = fixture("conc_align_test.rho",
+        "// concurrent: true\n"
+        "// final: runs: 3\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"xreruns: 3\\n\");\n"
+        "  return 0;\n"
+        "}\n");
+    char out[256];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "final tail mismatch") != NULL,
+         "expected the line-alignment law: %s", out);
+}
+
 static void file_err_golden(void) {
     // the panic line pins stderr; exit 101 pins the code
     const char *d = fixture("panic_test.rho",
@@ -591,6 +714,12 @@ static Test tests[] = {
     { "file golden byte-exact", file_golden_byte_exact },
     { "file exit pinned", file_exit_pinned },
     { "file exit malformed refuses (B2)", file_exit_malformed_refuses },
+    { "concurrent repeats, finals, out exempt (h3)", concurrent_repeats_finals_out_exempt },
+    { "concurrent final mismatch fails (h3)", concurrent_final_mismatch_fails },
+    { "concurrent exit checked every run (h3)", concurrent_exit_checked_every_run },
+    { "concurrent marker malformed refuses (h3)", concurrent_marker_malformed_refuses },
+    { "concurrent + expect conflict refuses (h3)", concurrent_expect_conflict_refuses },
+    { "concurrent final line-aligned (h3)", concurrent_final_must_be_line_aligned },
     { "bound call is direct (T1)", bound_call_is_direct },
     { "file err golden (panic)", file_err_golden },
     { "file compile fail reports diag", file_compile_fail_reports_diag },
