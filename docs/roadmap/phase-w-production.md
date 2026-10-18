@@ -221,6 +221,19 @@ TODO items (in rough value order, none scheduled yet):
   same libs/compiler graph. A serialized check-graph cache
   keyed on input mtimes/hashes removes it — a driver feature
   (graph serialization does not exist yet; NOT cheap).
+  RE-MEASURED 2026-10-18 session 64, after W.TV6 took the
+  quadratic out of the load: the replay cost is now ~2.5s per
+  battery invocation (battery_ir 13.1s → 3.7s whole-file), and
+  the selfrun files' cost is the interpreted run, which no
+  check-graph cache touches. The cache's ceiling is therefore
+  ~2.5s × the number of battery invocations in a dev loop; it
+  stays OPEN and unscheduled — the honest order is to re-profile
+  the remaining ~2.5s (checker? closures? arena?) before paying
+  for graph serialization. A wasm-binary-level result cache was
+  also sized and declined for now: each block case's entry
+  module is ~1.9MB (on-demand emission still reaches most of the
+  graph), so a full battery set is ~1.5GB on disk for the same
+  ~2.5s-per-invocation ceiling.
 - W.TV4 — DONE (2026-10-12 session 38): `rho test … --timing` —
   each ok line carries the case's wall time (`[12.7ms]`, ms with
   one decimal; fork+exec noise makes ns granularity meaningless);
@@ -244,3 +257,30 @@ TODO items (in rough value order, none scheduled yet):
   watchdog's orphaned sleep held a downstream pipe open ten
   seconds past every quick command (row 1 of the first green
   run) — the watchdog holds no fd on the command's streams.
+- W.TV6 — DONE (2026-10-18 session 64): BOOT'S PARSER END-LINE
+  STAMP WAS ACCIDENTALLY QUADRATIC — `p_stamp_end` recomputed the
+  line number by rescanning the file text from offset 0 on every
+  stamped node (O(file) per stamp, O(N·S) per parse); a 1-case
+  battery_ir profile put it at 65% of the whole invocation (2775
+  of 4238 samples in `mods_load`→`parse`). The self mirror never
+  had the defect — `libs/compiler/parse/pexpr.rho` builds a
+  `line_starts` table and binary-searches it (its own comment
+  names the O(n^2) scan it avoided, H1.4). Boot converges to the
+  mirror's law: P carries the line-start table (one O(n) scan
+  per file, `p_build_lines`), `p_line_of` binary-searches, the
+  stamp is O(1). BYTE-IDENTITY PROVEN pre/post fix: 622 tracked
+  .rho files × (`--dump-ast`, `--dump-tokens`, `--dump-types`)
+  byte-compared, zero diffs — the first A/B pass's 60 "diffs"
+  were `mods_std_dir` resolving std/ relative to the BINARY's own
+  path (the pre-fix copy sat in /tmp; both binaries seated in
+  build/ → clean); canary byte-identical + sha256 pinned; fmt
+  fixpoint green; selftest 2172/0 (a new `line_table_edges` row
+  pins the search's edges: an offset ON a newline, a line's
+  first byte, the last byte, one past the end, empty text, no
+  trailing newline); `rho test tests` 346/346. MEASURED:
+  battery_ir 13.1s → 3.7s (3.5x), battery_front ~16s → 13.9s,
+  selftest 33.4s → 30.7s; `rho test tests` unchanged (~11s —
+  small graphs never paid the quadratic); the selfrun batteries
+  are unchanged by design (their cost is the interpreted RUN,
+  not the load). TV3's own premise ("~9-10s loading + checking
+  per battery invocation") is now ~2.5s — see TV3's update.

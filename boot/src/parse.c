@@ -41,13 +41,42 @@ Node *p_new(P *p, NodeKind kind) {
     return node_new(kind, p_cur(p)->span);
 }
 
+// Fill the line-start table: offset where each 1-based line begins
+// (line 1 at 0; every line after a '\n' starts just past it). One
+// O(n) scan per file — the price the stamp's O(log n) lookups pay
+// down (the quadratic scan this table replaced was 65% of a battery
+// invocation's samples: one full-text rescan per stamped node).
+void p_build_lines(P *p, const char *text) {
+    u32 at = 0;   // line 1 starts at offset 0
+    APUSH(p->line_starts, at);
+    for (usize i = 0; text[i]; i++)
+        if (text[i] == '\n') {
+            at = (u32)(i + 1);
+            APUSH(p->line_starts, at);
+        }
+    p->nlines = ALEN(p->line_starts);
+}
+
+// The 1-based line containing byte offset `off` — binary search
+// over the line-start table; answers exactly what a newline count
+// over [0, off) would. The self mirror has held this shape since
+// H1.4 (libs/compiler/parse/pexpr.rho: "a per-stamp newline scan is
+// O(n^2) over a whole file"); boot's C side kept the scan, and the
+// battery load phase paid it on every stamped node.
+u32 p_line_of(P *p, u32 off) {
+    usize lo = 0, hi = p->nlines - 1;
+    while (lo < hi) {
+        usize mid = lo + (hi - lo + 1) / 2;
+        if (p->line_starts[mid] <= off) lo = mid;
+        else hi = mid - 1;
+    }
+    return (u32)(lo + 1);
+}
+
 void p_stamp_end(P *p, Node *n) {
     usize i = p->pos == 0 ? 0 : p->pos - 1;
     Span sp = p->toks[i].span;
-    u32 line = 1;
-    for (u32 i2 = 0; i2 < sp.off + sp.len && p->text[i2]; i2++)
-        if (p->text[i2] == '\n') line++;
-    n->end_line = line;
+    n->end_line = p_line_of(p, sp.off + sp.len);
 }
 
 void p_err(P *p, const char *fmt, ...) {
@@ -1078,6 +1107,7 @@ ParsedFile *parse_file(const char *fname, const char *norm_text) {
     p.toks = toks;
     p.fname = fname;
     p.text = norm_text;
+    p_build_lines(&p, norm_text);
     p.comments = comments;
     p.ok = true;
 
@@ -1101,6 +1131,7 @@ Node *parse_expr_string(const char *fname, const char *norm_text, bool *ok) {
     p.toks = toks;
     p.fname = fname;
     p.text = norm_text;
+    p_build_lines(&p, norm_text);
     Node *e = parse_expr(&p);
     if (!p_at(&p, T_EOF)) {
         p_err(&p, "unexpected '%s' after expression", tok_str(p_kind(&p)));

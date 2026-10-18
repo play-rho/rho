@@ -11,6 +11,11 @@ typedef struct {
     usize pos;
     const char *fname;
     const char *text;      // normalized source (for end_line stamps)
+    // byte offset where each 1-based line starts — line stamps
+    // binary-search this table (the self mirror's own law, H1.4:
+    // a per-stamp newline scan is O(n^2) over a whole file)
+    u32 *line_starts;
+    usize nlines;
     Comment *comments;
     bool ok;
     // Set while parsing an if/while condition or match scrutinee:
@@ -29,6 +34,8 @@ Token *p_expect(P *p, TokenKind k, const char *what);
 Sym p_expect_ident(P *p, const char *what);
 Node *p_new(P *p, NodeKind kind);
 void p_stamp_end(P *p, Node *n);          // B2.3 end_line stamp
+u32 p_line_of(P *p, u32 off);             // 1-based line of a byte offset
+void p_build_lines(P *p, const char *text); // fill the line-start table
 void p_err(P *p, const char *fmt, ...)
     __attribute__((format(printf, 2, 3)));
 void p_err_at(P *p, Token *t, const char *fmt, ...)

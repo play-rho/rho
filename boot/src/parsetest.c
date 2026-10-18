@@ -4,6 +4,7 @@
 
 #include "selftest.h"
 #include "parse.h"
+#include "parse_i.h"   // W.TV6: P + the line-start table under test
 #include "diag.h"
 
 static ParsedFile *parse_ok(const char *src) {
@@ -525,6 +526,33 @@ static void comment_side_table_rides(void) {
     t_eq_i64((i64)pf->comments[2].line, 4);
 }
 
+// W.TV6: the line-start table's own edges — the binary search
+// must answer exactly what the old per-stamp newline count did,
+// at every boundary the two could part ways: an offset ON a
+// newline, the first byte of a line, the last byte, one past the
+// end (an EOF token's span), and far past it, over the empty
+// text and a file with no trailing newline
+static void line_table_edges(void) {
+    P p;
+    memset(&p, 0, sizeof p);
+    p_build_lines(&p, "");
+    t_eq_i64((i64)p.nlines, 1);
+    t_eq_i64((i64)p_line_of(&p, 0), 1);
+    t_eq_i64((i64)p_line_of(&p, 999), 1);
+
+    memset(&p, 0, sizeof p);
+    p_build_lines(&p, "a\nbb\nccc");
+    t_eq_i64((i64)p.nlines, 3);
+    t_eq_i64((i64)p_line_of(&p, 0), 1);   // 'a'
+    t_eq_i64((i64)p_line_of(&p, 1), 1);   // the '\n' itself
+    t_eq_i64((i64)p_line_of(&p, 2), 2);   // line 2's first byte
+    t_eq_i64((i64)p_line_of(&p, 4), 2);   // line 2's '\n'
+    t_eq_i64((i64)p_line_of(&p, 5), 3);   // line 3 starts
+    t_eq_i64((i64)p_line_of(&p, 7), 3);   // the last byte
+    t_eq_i64((i64)p_line_of(&p, 8), 3);   // one past the end
+    t_eq_i64((i64)p_line_of(&p, 99999), 3);
+}
+
 // ---- the error battery -------------------------------------------------------------
 
 static void parse_errors(void) {
@@ -560,6 +588,7 @@ static Test tests[] = {
     { "assign_ops", assign_ops },
     { "end_line_stamps", end_line_stamps },
     { "comment_side_table_rides", comment_side_table_rides },
+    { "line_table_edges", line_table_edges },
     { "parse_errors", parse_errors },
     { 0, 0 },
 };
