@@ -304,9 +304,11 @@ pub enum IrOp {
   SimdV128Load(Val),
   SimdV128Store(Val, Val),
   // W.0.2.3h h4: one atomic lane op — the 0xFE subopcode, the
-  // width (1 = i64 lanes), and the operands (addr first, then the
-  // store/rmw/cmpxchg values)
-  Atomic(u64, i32, Vec[Val]),
+  // width (1 = i64 lanes), the memarg OFFSET (16 = the rc cell's
+  // payload law; 0 = an absolute state-region seat, the spawn
+  // handshake's own geometry), and the operands (addr first, then
+  // the store/rmw/cmpxchg values)
+  Atomic(u64, i32, u32, Vec[Val]),
   Call(string, Vec[Val]),
   // module statics (H1.20 slice 6): a mutable global per scalar
   // lane, keyed "home.name"; a string static is a (ptr, len) pair

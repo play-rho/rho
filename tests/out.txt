@@ -224,6 +224,7 @@ ok   file:tests/lang/concurrent_marker_test.rho
 ok   file:tests/lang/const_int_ty_test.rho
 ok   file:tests/lang/const_string_test.rho
 ok   file:tests/lang/const_test.rho
+ok   file:tests/lang/ctprune_test.rho
 ok   file:tests/lang/default_test.rho
 ok   file:tests/lang/defer_test.rho
 ok   file:tests/lang/derive_test.rho
@@ -360,4 +361,4 @@ ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_join_test.rho
-362/362 passed
+363/363 passed

@@ -54,6 +54,7 @@ use check.StaticSym;
 use check.ty_is_int;
 use check.ty_is_float;
 use check.expr_ty;
+use check.comptime_bool;
 use check.lookup_type;
 use check.lookup_type_closure;
 use check.visible_impls;
@@ -1650,6 +1651,28 @@ fn carry_args(lw: Lower, carried: Vec[string]) -> Vec[Val] {
 // the returned Val). Arms that die (return/panic/break) simply
 // don't reach the join.
 fn low_if(mut lw: Lower, s: Node, want: Option[Ty]) -> Val {
+  // W.0.2.3h h4 (boot's comptime-prune twin): a comptime-bool cond
+  // lowers ONLY the live arm, INLINE — no branch, no join. The
+  // checker never checked the dead arm (defect 92's law), so its
+  // names never resolved; walking it here lowered unchecked code
+  // ('nosuchname is not a local or a const here' — the lower-side
+  // gap of the B5.1 prune, the self twin of boot's slice-8a
+  // closure pre-scan find)
+  match comptime_bool(mut lw.ck, s.cond.get()) {
+    Option.Some(live) => {
+      if live {
+        return low_inline_arm(mut lw, s.then_blk.get(), want);
+      }
+      match s.else_blk {
+        Option.Some(eb) => {
+          return low_inline_arm(mut lw, eb, want);
+        },
+        Option.None => {},
+      }
+      return Val.I64(0);
+    },
+    Option.None => {},
+  }
   let c = low_expr(mut lw, s.cond.get(), Option.Some(Ty.Bool));
   if lw.err != "" || lw.dead {
     return Val.I64(0);
@@ -1747,6 +1770,15 @@ fn low_if(mut lw: Lower, s: Node, want: Option[Ty]) -> Val {
       return Val.I64(0);
     },
   }
+}
+// lower one arm of a comptime-folded if INLINE — the live arm is
+// straightline code in the CURRENT block (a bare else-if chain is
+// an expression; low_arm's own dispatch law)
+fn low_inline_arm(mut lw: Lower, body: Node, want: Option[Ty]) -> Val {
+  if body.kind == NodeKind.Block {
+    return low_block_value(mut lw, body, want);
+  }
+  return low_expr(mut lw, body, want);
 }
 // lower one arm's block-or-expr; when it lives, branch to the join
 // (with the value when the if is an expression). Returns deadness.

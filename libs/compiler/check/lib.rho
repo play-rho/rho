@@ -61,6 +61,7 @@ use comptime.comptime_bool;
 pub use comptime.eval_const;
 pub use comptime.fold_consts;
 pub use comptime.fold_statics;
+pub use comptime.comptime_bool;
 use syms.bail;
 pub use syms.bail;
 use impls;

@@ -1,0 +1,30 @@
+// spec: B5.1's comptime-if prune, the lower-side law (W.0.2.3h h4
+// slice 8b): a folded cond lowers ONLY the live arm — the dead
+// arm's names never resolved (the checker never walked it, defect
+// 92), so the lowering must never walk it either. A closure inside
+// the dead arm must not emit (boot's slice-8a pre-scan find, the
+// self twin); a comptime-true cond lowers its arm INLINE, and the
+// expression form folds to the live arm's value.
+// exit: 0
+// out: n 6
+// out: live 7
+const DEBUG: bool = false;
+fn main() -> i32 {
+  let mut n: i32 = 5;
+  if DEBUG {
+    n = nosuchname + 1;
+    let c = fn() {
+      n = also_missing();
+    };
+    c();
+  } else {
+    n = n + 1;
+  }
+  if true {
+    n = n + 0;
+  }
+  let live = if DEBUG { 0 } else { 7 };
+  printf("n {}\n", n);
+  printf("live {}\n", live);
+  return 0;
+}

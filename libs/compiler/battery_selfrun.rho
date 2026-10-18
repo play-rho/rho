@@ -203,6 +203,17 @@ test "the v128 sub/mul lane shapes through the self pipeline" {
   // pins the dispatch whole
   assert(r.out1 == "9 18 27 36\n99\n2.25\n2.375\n" + "3 6 9 12\n42\n6.0\n5.0\n");
 }
+test "the comptime-if prune: the dead arm never lowers" {
+  let r = self_run("tests/lang/ctprune_test.rho");
+  if !r.ok {
+    panic("ctprune did not run: " + r.trap);
+  }
+  // the checker never walked the dead arm (defect 92's law), so
+  // its unresolved names must never reach the block walk — and a
+  // closure parked there must not emit (the self twin of boot's
+  // slice-8a pre-scan find); the live arm lowers INLINE
+  assert(r.out1 == "n 6\nlive 7\n");
+}
 test "the hash engine: every kind boot-identical through self" {
   let r = self_run("tests/ir/eqengine.rho");
   if !r.ok {
