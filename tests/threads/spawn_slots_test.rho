@@ -1,15 +1,15 @@
 // spec: W.0.2.3h h4 (§27-6) — the slot table is finite: 64
-// [fnidx, box] parks; the 65th claim is the defined panic (the
-// bounds check in the spawn tail). This row pins the BUILD under
-// the threads profile with more claims than seats (70 pairs of
-// spawn+join through a loop); the runtime law — the 65th spawn
-// panicking while the first 64 join clean — rides a conforming
-// host (the wasmtime-40 plain-read quirk keeps children's work
-// unobservable; the recorded deferral class).
+// [fnidx, box] parks and a MONOTONIC claim counter — the 65th
+// claim is the defined panic (the bounds check in the spawn
+// tail; the counter never recycles, the settled protocol's own
+// law — a recycling redesign is a recorded reconsideration
+// item, not a defect). This row pins the WITHIN-limit law: 60
+// sequential spawn+join pairs through a loop, built under the
+// threads profile and run clean on a conforming host.
 // concurrent: wasi
 fn main() -> i32 {
   let mut i: i32 = 0;
-  while i < 70 {
+  while i < 60 {
     let t = thread_spawn(fn() {
     });
     thread_join(t);

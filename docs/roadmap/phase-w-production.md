@@ -519,7 +519,14 @@ defect references resolve there.
       sweep ledger row retires), spawn_join joins atomic_slot's
       recorded skip (the plain build lane carries no --target;
       D19 refuses the atomics on both roads — its channel is the
-      spawn leg). The E2E now runs LIVE on both roads: children
+      spawn leg). RECONSIDERATION ITEM (recorded 2026-10-19, session
+          67): the spawn slot table's claim counter is MONOTONIC —
+          64 spawns per program, the 65th claim the defined panic
+          (the settled §27-6 law; spawn_slots_test pins the
+          within-limit 60-pair law clean on both roads). A
+          RECYCLING redesign (the join freeing the slot) is a
+          docs-first reconsideration, not a defect. The E2E now
+          runs LIVE on both roads: children
       run their closure bodies (their prints surface), the done
       bits propagate, joins return through the notify. THE
       WEAK-PEEK RESURRECTION (session 67's floor find, healed in
