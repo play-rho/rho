@@ -537,3 +537,81 @@ five sections with no address of their own.
   ret), aggregate home-module targets, no derive/no default (the
   impl body IS the copy), no operator/walker interaction,
   generic impls ride §4.
+
+## 0.2.3 additive wave (W.0.2.3f — `Clone` lands, 2026-10-08)
+
+- The prelude declares the trait; both compilers carry the
+  seal/target/home/member laws; NO dispatch or lowering work was
+  needed (the §25 Self-substitution stamp + defect 108's routing
+  carry the calls; the copy dies by §24's counting). Pins:
+  clone_test (deep copy vs shallow-share contrast, enum target,
+  the generic bound, Clone-beside-Drop, the recursive list) + 4
+  diag rows, both runners byte-identical; BOTH canaries unmoved
+  (the trait DECL emits nothing; no existing fixture rides a
+  Clone impl).
+
+## 0.2.3 additive wave (W.0.2.3g — the fixed ABI, 2026-10-08)
+
+- DOCS FIRST (7c56be9): spec §1.1's rho_obj header amendment,
+  §1.6 the object ABI, syntax §4.3's FFI whitelist. LANDED
+  (g1-g4): every managed object carries the header first-field;
+  the walker-records segment sits at table offset 8192 with the
+  drop seats; k.alloc stamps the zero-record, k_release
+  call_indirects the record's drop seat; WalkStampId(Val, u32)
+  makes every header stamp an explicit IR op (a native backend
+  translates, never decodes baked constants). This is a
+  DELIBERATE EMISSION CHANGE: both canaries re-pinned per the
+  re-pin law (same source, new bytes, rebuild-deterministic);
+  the language surface is untouched (no program changes meaning
+  — abicheck.py pins the records law on emitted binaries, gate
+  leg 9b). The rho_* runtime exports + the C gate leg ride
+  native 0.3.0.
+
+## 0.2.3 additive wave (W.0.2.3h — threads + capability gating, 2026-10-18/19)
+
+- DOCS FIRST (838f6dd): type-system §27's eight laws + five
+  spec amendments. LANDED h1-h8b: `Shared[T]` (the
+  atomic-counting cell; weak affinity §27-3), `Atomic[T]`
+  (load/store/fetch_add/fetch_sub/cas over both lane widths),
+  the spawn anchor (`thread_spawn`/`thread_join` prelude fns,
+  the wasi-thread handshake, the futex NOTIFY law — an rmw does
+  not wake a sleeping wait64; the entry notifies after the
+  or64), the capability profiles (`wasm32-wasi` no atomics /
+  `wasm32-wasi-threads` shared+atomics / native atomics — D19's
+  named build-time refusals), `have_threads` (the seat is
+  SEALED: profile default + `--set` are the only faces —
+  type-system §27-5 law 5, pinned by have_threads_shadow), the
+  `// concurrent: true` test protocol (final-pin tails, repeat
+  count observable), the §27-8 cas allocator lock
+  (profile-gated, both roads), and the comptime-prune heal
+  (defect 92: the dead arm is never checked nor lowered). All
+  additive: the seats refuse by name on the plain profile (D19);
+  the plain-profile emission is unchanged (canaries unmoved
+  through the wave; the threads profile is a new target).
+
+## 0.2.3 additive wave (W.0.2.3i — `become` + Iterator + for-in, 2026-10-08)
+
+- `become expr;` parses into the return it desugars to (every
+  existing walk treats it so); the operand-is-a-call and
+  tail-position laws checked; self-recursion rides the TCO
+  park/cleanup/rebind/branch WITHOUT the defer guard (§28.1-4:
+  the death path runs before the jump); cross-fn shapes refuse
+  AT EMISSION by name (the wasm tail-call proposal follow-up;
+  the checker accepts so libraries can carry it). The Iterator
+  protocol + for-in desugar byte-proves against the handwritten
+  loop (leg 2f). Pins: become_test + forin rows + 3 diag rows;
+  canaries unmoved (a program without `become`/for-in emits
+  identical bytes).
+
+## 0.2.3 additive wave (W.0.2.3j — `intrinsics.v128`, 2026-10-09)
+
+- v128: a builtin register value (bindings/params/results only;
+  aggregate seats refuse with named diagnostics; never
+  printable/hashable/Eq/FFI; zero-safe, bitwise-copying). The
+  table (ids 16..44, append-only): splat/extract/replace,
+  lane-wise arith, shape-free bitops, 16-byte load/store through
+  a raw ptr. The lane_k defect (v128 wasm locals seated i32 —
+  the lenient self interpreter ran green where wasm-validate
+  refused) fixed at landing; gate leg 2c validates the
+  self-built v128 module. Pins: v128_test + 9 diag rows;
+  canaries unmoved (the seed rides no v128 seat).
