@@ -91,6 +91,27 @@ static void build_flags_are_build_only(void) {
     T_CHECK(strstr(cap, "'--emit-wat' is a build flag") != NULL);
     t_eq_i64(RUN("test", "f.rho", "--set", "k=1"), 2);
     T_CHECK(strstr(cap, "'--set' is not a test flag") != NULL);
+    // W.0.2.3h h4: the target profile rides the build verb only
+    t_eq_i64(RUN("run", "f.rho", "--target=wasm32-wasi"), 2);
+    T_CHECK(strstr(cap, "'--target=' is a build flag") != NULL);
+}
+
+// W.0.2.3h h4 (D19): the target profile is a build-time fact.
+// Boot seats the two wasm profiles; anything else refuses by name
+// (never probed, never silently defaulted)
+static void target_flag_law(void) {
+    t_eq_i64(RUN("build", "f.rho", "--target=amiga"), 2);
+    T_CHECK(strstr(cap, "unknown target 'amiga'") != NULL);
+    T_CHECK(strstr(cap, "(wasm32-wasi|wasm32-wasi-threads)") != NULL);
+    // the empty value refuses (the '=' typo shape)
+    t_eq_i64(RUN("build", "f.rho", "--target="), 2);
+    T_CHECK(strstr(cap, "unknown target ''") != NULL);
+    // both real profiles parse (the build then fails on the
+    // missing file — the flag itself is accepted)
+    t_eq_i64(RUN("build", "f.rho", "--target=wasm32-wasi"), 2);
+    T_CHECK(strstr(cap, "unknown target") == NULL);
+    t_eq_i64(RUN("build", "f.rho", "--target=wasm32-wasi-threads"), 2);
+    T_CHECK(strstr(cap, "unknown target") == NULL);
 }
 
 // W.TV4: --timing is a test-only flag — the per-case wall time rides
@@ -141,6 +162,7 @@ static Test tests[] = {
     { "verbs_refuse_honestly", verbs_refuse_honestly },
     { "test_filter_word_is_path_shaped", test_filter_word_is_path_shaped },
     { "build_flags_are_build_only", build_flags_are_build_only },
+    { "target_flag_law (h4)", target_flag_law },
     { "timing_flag", timing_flag },
     { "bare_dash_is_a_path", bare_dash_is_a_path },
     { "import_memory_flags", import_memory_flags },

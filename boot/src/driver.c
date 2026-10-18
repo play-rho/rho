@@ -168,6 +168,18 @@ int drv_build(const Cli *c) {
     g_emit_debug_names = c->flag_g;
     WModule *m = compile_path(c);
     if (!m) return diag_usage_hit() ? 2 : 1;
+    // W.0.2.3h h4: the threads profile's memory law — the module
+    // becomes a SHARED memory (max REQUIRED; the wasm32 ceiling
+    // 65536 pages is the law, the same ceiling the interpreters'
+    // MEM_PAGES_MAX already enforces, so the kernel's demand-grown
+    // heap keeps growing under the profile; engines reserve the
+    // max as address space, they do not commit it). Nothing else
+    // moves: the default target's bytes are unchanged (the
+    // pair-gate law)
+    if (c->target && strcmp(c->target, "wasm32-wasi-threads") == 0) {
+        m->mem_shared = true;
+        m->mem_max = 64 * 1024;
+    }
     WBuf *bin = wasm_write(m);
     const char *out = c->out ? c->out
         : arena_sprintf(g_ar, "%s", c->paths[0]);

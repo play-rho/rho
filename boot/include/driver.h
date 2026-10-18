@@ -33,6 +33,10 @@ typedef struct {
     long initial_memory;    // W.R10: --initial-memory pages (0 = default)
     bool import_memory;     // W.R10: --import-memory (memory rides imports)
     const char *import_module; // W.R10: --import-module (memory's module; default "env")
+    const char *target;     // W.0.2.3h h4: --target= (build only) — the
+                            // wasm profiles: wasm32-wasi (default),
+                            // wasm32-wasi-threads (shared memory; D19's
+                            // build-time law, never probed)
 } Cli;
 
 int cli_run(int argc, char **argv);   // returns the process exit code

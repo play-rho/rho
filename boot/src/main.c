@@ -135,6 +135,19 @@ int cli_run(int argc, char **argv) {
                                verb);
             const char *e = argv[++i];
             APUSH(c.exports, e);
+        } else if (strncmp(a, "--target=", 9) == 0) {
+            // W.0.2.3h h4 (D19): the target profile is a BUILD-TIME
+            // fact, never probed — boot seats the two wasm profiles
+            // (the native targets ride the self compiler's lane)
+            if (strcmp(verb, "build") != 0)
+                return refuse1("'--target=' is a build flag, not a '%s' flag",
+                               verb);
+            const char *t = a + 9;
+            if (strcmp(t, "wasm32-wasi") != 0
+                && strcmp(t, "wasm32-wasi-threads") != 0)
+                return refuse1("unknown target '%s' "
+                               "(wasm32-wasi|wasm32-wasi-threads)", t);
+            c.target = t;
         } else if (strcmp(a, "--no-warn") == 0) {
             // W.D7a: mute the advisory channel (any verb)
             diag_set_warnings(false);

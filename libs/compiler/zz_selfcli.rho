@@ -11,6 +11,7 @@ use std.collections.Vec;
 use driver;
 use runner;
 use backends.wasm.emit_wat;
+use backends.wasm.write;
 fn split_lines(txt: string) -> Vec[string] {
   let mut out = Vec[string] { buf: [], n: 0 };
   let mut at: usize = 0;
@@ -214,13 +215,32 @@ fn main() -> i32 {
             },
           }
         }
-        if target != "" && target != "wasm" {
+        // W.0.2.3h h4 (D19): the wasm profiles join the target
+        // surface — wasm32-wasi-threads marks the module's memory
+        // SHARED (max = the wasm32 ceiling 65536, the same law
+        // boot's --target= pins; the memory cannot grow past it,
+        // and the kernel's heap grows under it exactly as before)
+        if target != "" && target != "wasm" && target != "wasm32-wasi" && target != "wasm32-wasi-threads" {
           eprintf("rho-self: unknown target '{}'\n", target);
           return 2;
         }
         let dbg = has_flag(flags, 103);
         let quiet = has_flag(flags, 113);
-        let built = driver.build_full_exports(live[0], dbg, exports);
+        let mut built = driver.build_full_exports(live[0], dbg, exports);
+        if target == "wasm32-wasi-threads" {
+          // the threads profile's post-pass: the built module's
+          // memory becomes shared before the bytes are taken
+          match built {
+            Result.Ok(b0) => {
+              let mut b = b0;
+              b.m.mem_shared = true;
+              b.m.mem_max = 65536;
+              b.bytes = write(b.m).items();
+              built = Result.Ok(b);
+            },
+            Result.Err(_) => {},
+          }
+        }
         match built {
           Result.Err(e) => {
             // boot renders diagnostics as "path:line:col: error:

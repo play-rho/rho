@@ -2023,3 +2023,45 @@ test "wasm h4: loader refusals + the shared-memory flags law" {
     },
   }
 }
+test "wasm h4: the threads profile's shared-memory post-pass" {
+  // the selfcli lane's post-pass as a driver-level law: a built
+  // module becomes SHARED (flags 0x03, max = the wasm32 ceiling
+  // LEB 80 80 04) before the bytes are taken, and the program
+  // still runs identically (the heap grows under the max)
+  match driver.build_full("testdata/runner/conc_ok_test.rho", false) {
+    Result.Ok(b0) => {
+      let mut b = b0;
+      b.m.mem_shared = true;
+      b.m.mem_max = 65536;
+      let bytes = write(b.m).items();
+      // the section shape (the max's LEB tail varies with the
+      // page count — the load round-trip below is the authority):
+      // 05 <size> 01 03 <min-leb> <max-leb>
+      let mut found = false;
+      let mut i: usize = 0;
+      while i + 4 < len(bytes) {
+        if bytes[i] == 5 && bytes[i + 2] == 1 && bytes[i + 3] == 3 {
+          found = true;
+        }
+        i = i + 1;
+      }
+      assert(found);
+      match load(bytes) {
+        Result.Ok(lm) => {
+          assert(lm.mem_shared);
+          assert(lm.mem_max == 65536);
+          let mut args = Vec[u64] { buf: [], n: 0 };
+          let r = wasm_run(lm, "main", args, 1 << 22);
+          assert(r.ok);
+          assert(r.out1 == "done\n");
+        },
+        Result.Err(_) => {
+          assert(false);
+        },
+      }
+    },
+    Result.Err(e) => {
+      assert(false);
+    },
+  }
+}

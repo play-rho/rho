@@ -172,10 +172,44 @@ defect references resolve there.
       matrix. Verification: selftest 2192/0; rho test tests
       347/347 (out.txt regenerated); battery_selfrun_tail 24/24;
       fmt fixpoint clean (runner + battery + fixture, tier B);
-      conformance map green. h4 (the wasi-threads profile) remains
-      open — the wasi-threads runtime slice (shared memory + the
-      atomic lanes + the spawn anchor), sliced per the no-skip
-      law.]
+      conformance map green. h4 (the wasi-threads profile)
+      LANDED IN SLICES 2026-10-18 session 65 (the no-skip
+      directive): slice 1 seats boot's wasm layer (the 0xFE
+      family — 13 subopcodes pinned against wat2wasm
+      --enable-threads, the single-threaded exec fold, the
+      shared-memory flags law 0x00/0x01/0x03 with 0x02 refused);
+      slice 2 mirrors every self layer (ops/code/run/wat/model +
+      std.wasm, read_code -> Result for the named refusals);
+      slice 3 is the TARGET PROFILE (D19 made real): boot grows
+      `--target=wasm32-wasi|wasm32-wasi-threads` (build-only,
+      unknown targets refuse by name — never probed), the
+      threads post-pass marks the module's memory SHARED with
+      max = the wasm32 ceiling 65536 (the same law the
+      interpreters' MEM_PAGES_MAX already enforces; a shared
+      memory cannot grow past its max, and the kernel's heap
+      grows under it — the first cut pinned min==max and the
+      kernel's first grow hit the defined out-of-memory panic,
+      the fold the E2E caught); the selfcli TARGET: surface grows
+      the same two wasm names with the same post-pass over
+      BuildOut. THE EXTERNAL CONSUMER LEG: a real program built
+      with the threads target refuses PLAIN wasm-validate
+      ("memory may not be shared: threads not allowed" — D19 from
+      the consumer's own wording), validates + RUNS under
+      wasmtime -W threads -W shared-memory ("shared hello",
+      rc 0) on BOTH roads (boot's flag and the selfcli channel).
+      Slices 1-3 pins: selftest 2262/0 (the wasmtest trio + the
+      threads e2e + the clitest target law), battery_wasm 26/26
+      (the byte pins + the fold + the refusals + the flags law +
+      the shared post-pass row), rho test tests 347/347, the
+      seed canary byte-identical (the default target's bytes are
+      unchanged — the pair-gate law), tier-B fmt byte-clean.
+      REMAINING under h4 (the next slices, honestly open):
+      Atomic[T]/Shared[T] EMISSION (the h2 payload_lanes backstop
+      retires when the constructor + method surface lowers onto
+      the seated ops — the profile guard: atomic emission refuses
+      on the non-threads target, known at build time), and the
+      SPAWN ANCHOR (the thread_spawn prelude anchor + the wasi
+      spawn import + the join protocol).]
 - [x] **W.0.2.3i** `become` + the Iterator protocol with for-in. — full record in the W row archives (see the intro)
 - [x] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set). — full record in the W row archives (see the intro)
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled

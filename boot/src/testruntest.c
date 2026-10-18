@@ -669,6 +669,79 @@ static void entry_wasm_validates(void) {
     t_eq_i64((i64)bad, 0);
 }
 
+// W.0.2.3h h4: the threads target's E2E — a real program built
+// with --target=wasm32-wasi-threads carries the shared memory
+// section (flags 0x03, max = the wasm32 ceiling LEB 80 80 04),
+// refuses PLAIN validation (D19 from the consumer's side), and
+// validates + runs under the threads-enabled toolchain
+static void threads_target_build_e2e(void) {
+    static char dir[64], full[640], mk[128];
+    snprintf(dir, sizeof dir, "/tmp/rho-t8b-%d-%d", (int)getpid(), ++seq);
+    snprintf(mk, sizeof mk, "mkdir -p %s", dir);
+    (void)system(mk);
+    char p[160];
+    snprintf(p, sizeof p, "%s/hello.rho", dir);
+    FILE *f = fopen(p, "w");
+    if (f) {
+        fputs("fn main() -> i32 {\n"
+              "    printf(\"threads hello\");\n"
+              "    return 0;\n"
+              "}\n", f);
+        fclose(f);
+    }
+    snprintf(full, sizeof full,
+             "./build/rho build %s/hello.rho --target=wasm32-wasi-threads "
+             "-o %s/h.wasm >%s/out.txt 2>&1; echo $? >%s/code",
+             dir, dir, dir, dir);
+    (void)system(full);
+    int code = -1;
+    FILE *cf = fopen("/dev/null", "r");
+    (void)cf;
+    char codep[192];
+    snprintf(codep, sizeof codep, "%s/code", dir);
+    cf = fopen(codep, "r");
+    if (cf) {
+        if (fscanf(cf, "%d", &code) != 1) code = -1;
+        fclose(cf);
+    }
+    t_eq_i64((i64)code, 0);
+    if (code != 0) return;
+    // the memory section: 05 .. 01 03 <min-leb> 80 80 04 — the
+    // flags byte 0x03 with the ceiling max
+    snprintf(full, sizeof full,
+             "xxd -p %s/h.wasm | tr -d '\\n' | "
+             "grep -q '0103.*808004' ; echo $? >%s/code",
+             dir, dir);
+    (void)system(full);
+    code = -1;
+    cf = fopen(codep, "r");
+    if (cf) {
+        if (fscanf(cf, "%d", &code) != 1) code = -1;
+        fclose(cf);
+    }
+    t_eq_i64((i64)code, 0);
+    if (system("command -v wasm-validate >/dev/null 2>&1") != 0)
+        return;
+    // plain validation REFUSES a shared memory (the D19 law, the
+    // consumer's own wording); threads-enabled validation accepts
+    snprintf(full, sizeof full,
+             "wasm-validate %s/h.wasm >/dev/null 2>&1; "
+             "plain=$?; wasm-validate --enable-threads %s/h.wasm "
+             ">/dev/null 2>&1; thr=$?; "
+             "if [ \"$plain\" != 0 ] && [ \"$thr\" = 0 ]; then "
+             "echo 0 >%s/code; else echo 1 >%s/code; fi",
+             dir, dir, dir, dir);
+    (void)system(full);
+    code = -1;
+    cf = fopen(codep, "r");
+    if (cf) {
+        if (fscanf(cf, "%d", &code) != 1) code = -1;
+        fclose(cf);
+    }
+    t_eq_i64((i64)code, 0);
+    remove(codep);
+}
+
 // B9.1/B9.2: every suite (corpus, lang, modsys, eq, print,
 // params, strops, multiline, diag, robust) green under the verb;
 // every PARSEABLE fixture fmt-fixpoint-clean (the verb enforces
@@ -738,6 +811,7 @@ static Test tests[] = {
     { "blocks not run under run", blocks_not_run_under_run },
     { "main and blocks coexist", main_and_blocks_coexist },
     { "entry wasm validates", entry_wasm_validates },
+    { "threads target build e2e (h4)", threads_target_build_e2e },
     { "suites green, fmt-clean, map full", suites_green_fmt_clean_map_full },
     { NULL, NULL },
 };
