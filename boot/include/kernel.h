@@ -70,6 +70,12 @@
 #define K_THR_BASE     7168
 #define K_THR_DONE     (K_THR_BASE + K_THR_SLOTS * 8)   // 7680: u64
 #define K_THR_CLAIM    (K_THR_DONE + 8)                 // 7688: u32
+// W.0.2.3h h4 (§27-8): the kernel allocator's spin lock — u32,
+// cas-acquired (0 -> 1), release-stored back to 0. Held across
+// the allocator's state mutations (the class heads, the bump,
+// the free-list pushes); the death tail's WALKER runs OUTSIDE it
+// (a nested release would self-deadlock inside)
+#define K_THR_LOCK     (K_THR_CLAIM + 4)                 // 7692: u32
 // the pool's base once the records region is sized (1 + nwalkers)
 #define K_POOL_BASE_OF(nw) (K_VT_BASE + K_VT_REC * (1 + (u32)(nw)))
 

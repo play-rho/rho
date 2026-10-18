@@ -217,13 +217,42 @@ fn build_class_of(mut f: KFn) {
 // ---- alloc: k_alloc(size) -> ptr ----------------------------------------------------
 //
 // locals: 1 class idx, 2 ptr, 3 need, 4 class size, 5 delta pages
-fn build_alloc(mut f: KFn, ctx: KCtx) {
+// W.0.2.3h h4 (§27-8): the allocator's spin lock, threads profile
+// only (boot's k_thr_lock twin). Acquire: cas the lock word 0 -> 1
+// (the cmpxchg's OLD value is 0 exactly when this thread won); the
+// plain profile never emits a byte of it (the canary law)
+fn k_thr_lock(mut f: KFn) {
+  k_v(mut f, WOp.Block);
+  k_v(mut f, WOp.Loop);
+  k(mut f, WOp.I32Const, 7692);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.Atomic, 0x48);
+  k(mut f, WOp.I32Eqz, 0);
+  k(mut f, WOp.BrIf, 1);
+  k(mut f, WOp.Br, 0);
+  k_end(mut f);
+  k_end(mut f);
+}
+// the unlock: a release store back to 0
+fn k_thr_unlock(mut f: KFn) {
+  k(mut f, WOp.I32Const, 7692);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.Atomic, 0x17);
+}
+fn build_alloc(mut f: KFn, ctx: KCtx, thr: bool) {
   f.params.push(I32);
   f.results.push(I32);
   let mut i = 0;
   while i < 6 {
     f.locals.push(I32);
     i = i + 1;
+  }
+  // W.0.2.3h h4 (§27-8): the whole body mutates allocator state
+  // (class heads, the bump, the end word) — it rides the lock; the
+  // OOM panics never return (no unlock rides them)
+  if thr {
+    k_thr_lock(mut f);
   }
   // THE UNSIGNED HEAP LAW (session 57, boot kernel.c's twin): wasm
   // memory addresses are u32 by spec — the heap lawfully spans
@@ -322,6 +351,9 @@ fn build_alloc(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.I32Const, 8192);
   k(mut f, WOp.I32Store, 0);
+  if thr {
+    k_thr_unlock(mut f);
+  }
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.Return, 0);
   k_end(mut f);
@@ -488,6 +520,9 @@ fn build_alloc(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.I32Const, 8192);
   k(mut f, WOp.I32Store, 0);
+  if thr {
+    k_thr_unlock(mut f);
+  }
   k(mut f, WOp.LocalGet, 2);
 }
 // ---- rc/weak glue --------------------------------------------------------------------
@@ -651,7 +686,7 @@ fn build_realloc(mut f: KFn, ctx: KCtx) {
 // push — shared by the plain and the atomic release (W.0.2.3h h4,
 // boot's build_release_death_tail twin; the counting lane
 // differs, the death path is one law). local 1 is the scratch
-fn build_release_death_tail(mut f: KFn, ctx: KCtx) {
+fn build_release_death_tail(mut f: KFn, ctx: KCtx, thr: bool) {
   // drop walker through the vtable record (§1.6, W.0.2.3g): vt@8
   // is the record's data offset; the drop seat (record+8) holds
   // the walker's table index — 0 = no walker (record 0)
@@ -696,7 +731,12 @@ fn build_release_death_tail(mut f: KFn, ctx: KCtx) {
   k_v(mut f, WOp.If);
   k(mut f, WOp.Return, 0);
   k_end(mut f);
-  // mem[p] = heads[class]; heads[class] = p
+  // mem[p] = heads[class]; heads[class] = p — the free-list push
+  // is allocator state: it rides the lock (the WALKER above ran
+  // outside it — a nested release would self-deadlock inside)
+  if thr {
+    k_thr_lock(mut f);
+  }
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.LocalGet, 1);
   k(mut f, WOp.I32Const, 4);
@@ -712,8 +752,11 @@ fn build_release_death_tail(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.I32Store, 0);
+  if thr {
+    k_thr_unlock(mut f);
+  }
 }
-fn build_release(mut f: KFn, ctx: KCtx) {
+fn build_release(mut f: KFn, ctx: KCtx, thr: bool) {
   f.params.push(I32);
   f.locals.push(I32);
   f.locals.push(I32);
@@ -741,7 +784,7 @@ fn build_release(mut f: KFn, ctx: KCtx) {
   k_v(mut f, WOp.If);
   k(mut f, WOp.Return, 0);
   k_end(mut f);
-  build_release_death_tail(mut f, ctx);
+  build_release_death_tail(mut f, ctx, thr);
 }
 // W.0.2.3h h4 (§27-1): the Shared[T] cell's counting twins —
 // boot's build_atain/build_atrelease mirror. Every retain/release
@@ -775,7 +818,7 @@ fn build_atain(mut f: KFn) {
 // atrelease(p): the atomic decrement; the RMW's OLD value drives
 // the death check (old == 1 means the new count is exactly 0 —
 // one thread owns the death path), then the shared death tail
-fn build_atrelease(mut f: KFn, ctx: KCtx) {
+fn build_atrelease(mut f: KFn, ctx: KCtx, thr: bool) {
   f.params.push(I32);
   f.locals.push(I32);
   f.locals.push(I32);
@@ -799,7 +842,7 @@ fn build_atrelease(mut f: KFn, ctx: KCtx) {
   k_v(mut f, WOp.If);
   k(mut f, WOp.Return, 0);
   k_end(mut f);
-  build_release_death_tail(mut f, ctx);
+  build_release_death_tail(mut f, ctx, thr);
 }
 // wretain(p) -> p: the weak count bumps, the reference flows on
 fn build_wretain(mut f: KFn) {
@@ -1402,7 +1445,7 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bo
   ctx2.panic_fn = k_emit(mut m, mut f, "k.panic");
   ids.panic_fn = ctx2.panic_fn;
   f = knew();
-  build_alloc(mut f, ctx2);
+  build_alloc(mut f, ctx2, threads);
   ctx2.alloc = k_emit(mut m, mut f, "k.alloc");
   ids.alloc = ctx2.alloc;
   f = knew();
@@ -1410,7 +1453,7 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bo
   ctx2.retain = k_emit(mut m, mut f, "k.retain");
   ids.retain = ctx2.retain;
   f = knew();
-  build_release(mut f, ctx2);
+  build_release(mut f, ctx2, threads);
   ctx2.release = k_emit(mut m, mut f, "k.release");
   ids.release = ctx2.release;
   f = knew();
@@ -1429,7 +1472,7 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bo
     build_atain(mut f);
     ids.atain = k_emit(mut m, mut f, "k.atain");
     f = knew();
-    build_atrelease(mut f, ctx2);
+    build_atrelease(mut f, ctx2, threads);
     ids.atrelease = k_emit(mut m, mut f, "k.atrelease");
   }
   f = knew();

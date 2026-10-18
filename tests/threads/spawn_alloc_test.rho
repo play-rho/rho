@@ -1,0 +1,33 @@
+// spec: W.0.2.3h h4 (§27-8) — the allocator lock: children that
+// allocate no longer race the kernel's free lists (the cas spin,
+// profile-gated — the class heads, the bump, and the pushes ride
+// it; the death tail's walker stays outside). The children build
+// and drop fifty strings; the parent joins and prints. The live
+// race proof rides a conforming host (wasmtime 40's plain-read
+// quirk keeps the child's work unobservable — the recorded law);
+// here the row pins the build under the threads profile and the
+// validation.
+// concurrent: wasi
+// final: alloc done
+fn main() -> i32 {
+  let t1 = thread_spawn(fn() {
+    let mut i: i32 = 0;
+    while i < 50 {
+      let s = "x" + "y";
+      let _ = len(s);
+      i = i + 1;
+    }
+  });
+  let t2 = thread_spawn(fn() {
+    let mut i: i32 = 0;
+    while i < 50 {
+      let s = "a" + "b";
+      let _ = len(s);
+      i = i + 1;
+    }
+  });
+  thread_join(t1);
+  thread_join(t2);
+  printf("alloc done\n");
+  return 0;
+}

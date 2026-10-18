@@ -101,7 +101,32 @@ static const u32 K_CLASSES[K_NCLASS] = {
     1048576, 1572864, 2097152,
 };
 
-// class_of(size) = first class >= size + header, else K_NCLASS (bump)
+// class = class_of(size) = first class >= size + header, else K_NCLASS (bump)
+
+// W.0.2.3h h4 (§27-8): the allocator's spin lock, threads profile
+// only. Acquire: cas the lock word 0 -> 1 (the cmpxchg's OLD value
+// is 0 exactly when this thread won); the plain profile never
+// emits a byte of it (the canary law)
+static void k_thr_lock(KFn *f) {
+    k_v(f, OP_BLOCK);
+    k_v(f, OP_LOOP);
+    k(f, OP_I32_CONST, K_THR_LOCK);
+    k(f, OP_I32_CONST, 0);
+    k(f, OP_I32_CONST, 1);
+    k(f, OP_ATOMIC, 0x48);   // i32.atomic.rmw.cmpxchg: old pushed
+    k(f, OP_I32_EQZ, 0);
+    k(f, OP_BR_IF, 1);       // acquired: exit the block
+    k(f, OP_BR, 0);          // lost: spin
+    k(f, OP_END, 0);
+    k(f, OP_END, 0);
+}
+// the unlock: a release store back to 0
+static void k_thr_unlock(KFn *f) {
+    k(f, OP_I32_CONST, K_THR_LOCK);
+    k(f, OP_I32_CONST, 0);
+    k(f, OP_ATOMIC, 0x17);   // i32.atomic.store
+}
+
 static void build_class_of(KFn *f) {
     (void)0;
     f->nparams = 1;
@@ -184,7 +209,7 @@ static void k_oom(KFn *f, u32 panic_fn) {
 // refuses — the header's size@12 word and the class math are
 // i32-sized, so no single block may cross 2^31 (the total heap
 // may; the block may not).
-static void build_alloc(KFn *f, KCtx ctx) {
+static void build_alloc(KFn *f, KCtx ctx, bool thr) {
     f->nparams = 1;
     f->params[0] = VT_I32;
     f->nresults = 1;
@@ -192,6 +217,11 @@ static void build_alloc(KFn *f, KCtx ctx) {
     f->n = 0;
     f->nlocals = 6;
     for (int i = 0; i < 6; i++) f->locals[i] = VT_I32;
+
+    // W.0.2.3h h4 (§27-8): the whole body mutates allocator state
+    // (class heads, the bump, the end word) — it rides the lock;
+    // the OOM panics never return (no unlock rides them)
+    if (thr) k_thr_lock(f);
 
     // a single block past 2^31 - 64 KiB cannot be described by
     // the i32 header words — the defined OOM panic, up front
@@ -248,6 +278,7 @@ static void build_alloc(KFn *f, KCtx ctx) {
     k(f, OP_I32_CONST, 0); K_MEM_STORE();
     k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 8); k(f, OP_I32_ADD, 0);
     k(f, OP_I32_CONST, K_VT_BASE); K_MEM_STORE();
+    if (thr) k_thr_unlock(f);
     k(f, OP_LOCAL_GET, 2); k(f, OP_RETURN, 0);
     k(f, OP_END, 0);
     k(f, OP_END, 0);
@@ -307,6 +338,7 @@ static void build_alloc(KFn *f, KCtx ctx) {
     K_MEM_STORE();
     k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 8); k(f, OP_I32_ADD, 0);
     k(f, OP_I32_CONST, K_VT_BASE); K_MEM_STORE();
+    if (thr) k_thr_unlock(f);
     k(f, OP_LOCAL_GET, 2);
 }
 
@@ -345,7 +377,7 @@ static void build_retain(KFn *f) {
 // the free-list push. Shared by the plain and the atomic release
 // (W.0.2.3h h4) — the counting lane differs, the death path is
 // one law. Local 1 is the scratch (as in both callers).
-static void build_release_death_tail(KFn *f, KCtx ctx) {
+static void build_release_death_tail(KFn *f, KCtx ctx, bool thr) {
     // drop walker through the vtable record (§1.6): vt@8 is the
     // record's data offset; the drop seat (record + 8) holds the
     // walker's table index — 0 = no walker (record 0). The old
@@ -382,7 +414,10 @@ static void build_release_death_tail(KFn *f, KCtx ctx) {
     k_v(f, OP_IF);
     k(f, OP_RETURN, 0);
     k(f, OP_END, 0);
-    // mem[p] = heads[class]; heads[class] = p
+    // mem[p] = heads[class]; heads[class] = p — the free-list push
+    // is allocator state: it rides the lock (the WALKER above ran
+    // outside it — a nested release would self-deadlock inside)
+    if (thr) k_thr_lock(f);
     k(f, OP_LOCAL_GET, 0);
     k(f, OP_LOCAL_GET, 1); k(f, OP_I32_CONST, 4); k(f, OP_I32_MUL, 0);
     k(f, OP_I32_CONST, K_OFF_HEADS); k(f, OP_I32_ADD, 0); K_MEM_LOAD();
@@ -391,12 +426,13 @@ static void build_release_death_tail(KFn *f, KCtx ctx) {
     k(f, OP_I32_CONST, K_OFF_HEADS); k(f, OP_I32_ADD, 0);
     k(f, OP_LOCAL_GET, 0);
     K_MEM_STORE();
+    if (thr) k_thr_unlock(f);
 }
 
 // release(p): rc--; at 0: walk drops (walker dispatch lands with the
 // emitters), then if wrc == 0 push to the free list — the dead block
 // stays in place while wrc > 0 (§1.1).
-static void build_release(KFn *f, KCtx ctx) {
+static void build_release(KFn *f, KCtx ctx, bool thr) {
     f->nparams = 1;
     f->params[0] = VT_I32;
     f->n = 0;
@@ -420,7 +456,7 @@ static void build_release(KFn *f, KCtx ctx) {
     k_v(f, OP_IF);
     k(f, OP_RETURN, 0);
     k(f, OP_END, 0);
-    build_release_death_tail(f, ctx);
+    build_release_death_tail(f, ctx, thr);
 }
 
 // W.0.2.3h h4 (§27-1): the Shared[T] cell's counting twins. Every
@@ -459,7 +495,7 @@ static void build_atain(KFn *f) {
 // atrelease(p): the atomic decrement; the RMW's OLD value drives
 // the death check (old == 1 means the new count is exactly 0 —
 // one thread owns the death path), then the shared death tail
-static void build_atrelease(KFn *f, KCtx ctx) {
+static void build_atrelease(KFn *f, KCtx ctx, bool thr) {
     f->nparams = 1;
     f->params[0] = VT_I32;
     f->n = 0;
@@ -485,7 +521,7 @@ static void build_atrelease(KFn *f, KCtx ctx) {
     k_v(f, OP_IF);
     k(f, OP_RETURN, 0);
     k(f, OP_END, 0);
-    build_release_death_tail(f, ctx);
+    build_release_death_tail(f, ctx, thr);
 }
 
 static void build_wretain(KFn *f) {
@@ -1399,7 +1435,7 @@ u32 kernel_install_f(WModule *m, u32 nwalkers, bool floats,
     u32 panic = ctx.panic;
 
     memset(&f, 0, sizeof f);
-    build_alloc(&f, ctx);
+    build_alloc(&f, ctx, threads);
     u32 alloc = k_emit(m, &f, "k.alloc");
 
     memset(&f, 0, sizeof f);
@@ -1409,7 +1445,7 @@ u32 kernel_install_f(WModule *m, u32 nwalkers, bool floats,
     ctx.retain = retain;
 
     memset(&f, 0, sizeof f);
-    build_release(&f, ctx);
+    build_release(&f, ctx, threads);
     u32 release = k_emit(m, &f, "k.release");
     ctx.release = release;
 
@@ -1423,7 +1459,7 @@ u32 kernel_install_f(WModule *m, u32 nwalkers, bool floats,
         build_atain(&f);
         k_ids.atain = k_emit(m, &f, "k.atain");
         memset(&f, 0, sizeof f);
-        build_atrelease(&f, ctx);
+        build_atrelease(&f, ctx, threads);
         k_ids.atrelease = k_emit(m, &f, "k.atrelease");
     }
 

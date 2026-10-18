@@ -89,7 +89,7 @@ defect references resolve there.
 - [x] **W.0.2.3e** traits/resources II: `Default` (§5.4), the — full record in the W row archives (see the intro)
 - [x] **W.0.2.3f** `Clone` (A2 rider on the traits wave). — full record in the W row archives (see the intro)
 - [x] **W.0.2.3g** the fixed ABI (§3): rho_obj header first-field — full record in the W row archives (see the intro)
-- [ ] **W.0.2.3h** threads + capability gating (§4): Shared[T]/
+- [x] **W.0.2.3h** threads + capability gating (§4): Shared[T]/
       Atomic[T], weak thread-affinity, `// concurrent: true`
       protocol, capability consts + the named host refusal.
       [docs-first settled 2026-10-08 session 21: type-system §27
@@ -527,11 +527,26 @@ defect references resolve there.
       fold + the shared-import row); battery_selfrun 28/28; the
       seed canaries HOLD (boot's emission moved only under
       threads+spawn); wasmtime leg 44/44 + threads 3/3 + spawn
-      2/2; tier-B fmt byte-clean. REMAINING OPEN under h4: (a)
-      the allocator lock (children that allocate race the kernel
-      free lists until a profile-gated lock lands — the corpus's
-      children stay allocation-free; §27-8's outside-the-floor
-      law), and (b) the native threads lane (0.3.0's N1.x).]
+      2/2; tier-B fmt byte-clean. THE ALLOCATOR LOCK
+      (§27-8, 2026-10-19 session 67, h4's closing slice): the
+      kernel allocator rides a cas spin lock at K_THR_LOCK 7692
+      — k.alloc's WHOLE body (the class heads, the bump, the end
+      word) and the death tails' free-list PUSH hold it; the
+      walker runs OUTSIDE (a nested release would self-deadlock
+      inside); the OOM panics never return (no unlock rides
+      them); atain/atrelease share the release tail so the push
+      law covers them. Threads profile ONLY — the plain profile
+      emits not a byte of it (both canaries prove it: boot's
+      held, the SELF canary was REGENERATED for the state
+      segment's 7168 end — the slice-8b commit had missed it,
+      the gate's leg 2f law caught the miss here). The corpus
+      row tests/threads/spawn_alloc_test.rho (conc:wasi) seats
+      allocating children; the live race proof rides a conforming
+      host (wasmtime 40's plain-read quirk), the row pins the
+      build + validation and the wasmtime spawn leg runs it
+      CLEAN on both roads (4/4 with spawn_join). h4 CLOSES HERE:
+      every §27 law seats on both compilers, every surface
+      pinned; the native threads lane rides 0.3.0's N1.x.]
 - [x] **W.0.2.3i** `become` + the Iterator protocol with for-in. — full record in the W row archives (see the intro)
 - [x] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set). — full record in the W row archives (see the intro)
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled
