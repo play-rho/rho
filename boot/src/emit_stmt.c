@@ -1766,6 +1766,17 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         state[K_OFF_POOLTOP / 4] = base;
     }
     if (em.bad) return NULL;
+    // W.0.2.3h h4 (§27-6): a SPAWNING module imports its shared
+    // memory from the host — wasmtime's wasi-threads children
+    // share only the host-provided memory (a defined memory gives
+    // every thread its own copy: probed live, the child's atomic
+    // store never became visible). The driver's threads post-pass
+    // set the shared+max law already; the import rides the spawn
+    // flag, never the bare atomics profile
+    if (em.thr_spawn_used && g_emit_threads) {
+        em.m->import_memory = true;
+    }
+
     return em.m;
 }
 

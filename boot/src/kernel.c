@@ -1296,7 +1296,14 @@ u32 kernel_install_f(WModule *m, u32 nwalkers, bool floats,
         put_u32(16 + (u32)i * 4, K_CLASSES[i]);
     put_str(K_MSG_EQCYCLE, "eq cycle");
     put_str(K_MSG_HASHCYCLE, "hash cycle");
-    WData d = { .bytes = k_state, .len = 8192, .offset = 0 };
+    // W.0.2.3h h4 (§27-6): the state segment ends BELOW the spawn
+    // slots (7168) — wasmtime's wasi-threads builds a FRESH
+    // instance per child and re-applies active data segments to
+    // the shared memory: a segment covering the slots would wipe
+    // the parent's parks underneath the running handshake (the
+    // child then read fi=0, called the table dummy and trapped
+    // "type mismatch" — the find of the live-run chase)
+    WData d = { .bytes = k_state, .len = K_THR_BASE, .offset = 0 };
     APUSH(m->data, d);
     // the vtable records (§1.6, W.0.2.3g): one per walker id plus
     // the all-zero record 0, 8 u32 seats each; the drop seat

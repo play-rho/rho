@@ -392,8 +392,30 @@ WBuf *wasm_write(WModule *m) {
             wbuf_str(&s, m->import_module ? m->import_module : "env");
             wbuf_str(&s, "memory");
             wbuf_u8(&s, 0x02);   // memory import
-            wbuf_u8(&s, 0x00);   // limits: no max
-            wbuf_leb(&s, m->mem_min);
+            // W.0.2.3h h4 (§27-6): the SHARED import — wasmtime's
+            // wasi-threads child threads share ONLY a host-provided
+            // memory (a module-DEFINED memory gives every thread
+            // its own copy: probed live — the child's atomic store
+            // never became visible). The shared flag requires the
+            // max, the defined-memory law's own shape
+            if (m->mem_shared) {
+                if (!m->mem_max) {
+                    diag_err(SPAN_NONE,
+                             "wasm: a shared memory requires a max "
+                             "(the threads profile's law)");
+                    return NULL;
+                }
+                wbuf_u8(&s, 0x03);
+                wbuf_leb(&s, m->mem_min);
+                wbuf_leb(&s, m->mem_max);
+            } else if (m->mem_max) {
+                wbuf_u8(&s, 0x01);
+                wbuf_leb(&s, m->mem_min);
+                wbuf_leb(&s, m->mem_max);
+            } else {
+                wbuf_u8(&s, 0x00);   // no max
+                wbuf_leb(&s, m->mem_min);
+            }
         }
         write_section(out, 2, &s);
     }

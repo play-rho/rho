@@ -424,11 +424,30 @@ defect references resolve there.
       never invoked our closure (the plain-store race WAS found
       and fixed — atomic release/acquire pairs now; the remaining
       gap is the host contract's invocation timing — probes
-      recorded in the session log); the E2E row rides
-      concurrent:wasi (build+validate green; the live run rides
-      the external lane when the contract pins); (b) SLICE 8b —
-      the SELF TWIN (the prelude const + anchors + the emission +
-      the marker's runner seat); (c) THE ALLOCATOR LOCK —
+      recorded in the session log — then TWO MORE REAL FINDS
+      landed: the module must IMPORT its shared memory from the
+      host ("env" "memory" — a module-DEFINED memory gives every
+      child its own copy: probed live, the child's atomic store
+      never became visible; the writer's import-memory path grew
+      the shared+max limits, and a spawning module rides it), and
+      the STATE DATA SEGMENT covered the slot table — wasmtime
+      builds a FRESH instance per child and re-applies active
+      segments to the shared memory, wiping the parent's parks
+      (the segment now ends below K_THR_BASE; the child then
+      stopped trapping); the E2E now runs CLEAN end-to-end under
+      wasmtime — no trap, joins return, done-bits propagate
+      child→parent — but the closure body still does not run:
+      the child's PLAIN loads/stores read zero where its own
+      ATOMIC RMW works (a self-test probe pinned it: store 4242,
+      load back 0, same thread) — an instance-memory quirk of
+      wasmtime 40's experimental -S threads (the crate is
+      REMOVED upstream; the surface is dying there). The E2E row
+      rides concurrent:wasi (build+validate green; the live run
+      waits on a host that honors the model — or the 0.3.0
+      native threads lane); (b) SLICE 8b — the SELF TWIN (the
+      prelude const + anchors + the emission + the marker's
+      runner seat; the prelude TEXT is already synced); (c) THE
+      ALLOCATOR LOCK —
       children that allocate race the kernel's free lists until a
       profile-gated lock lands (the E2E's children are
       allocation-free by construction; §27-8's outside-the-floor
