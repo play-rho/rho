@@ -567,7 +567,19 @@ static void build_weak_get(KFn *f) {
     k(f, OP_ELSE, 0);
     k(f, OP_I32_CONST, 1);      // Some
     k(f, OP_END, 0);
-    k(f, OP_LOCAL_GET, 0);      // the ref lane (0 under None)
+    // the ref lane: 0 under None — the peek keep (the match's
+    // park retain, §9) feeds on this lane, and a NONZERO lane
+    // under None RESURRECTED the dead object (retain(p) wrote rc
+    // 0 -> 1; the next probe read Some off the stale payload —
+    // the linger law's own find, the floor battery's weak row).
+    // select keeps the tag's single-result if shape (a two-value
+    // arm would need a multi-value blocktype): dead ? 0 : p
+    k(f, OP_I32_CONST, 0);      // val1: the None lane
+    k(f, OP_LOCAL_GET, 0);      // val2: p
+    k(f, OP_LOCAL_GET, 1);
+    k(f, OP_I32_CONST, 0);
+    k(f, OP_I32_LE_S, 0);       // the dead cond, recomputed
+    k(f, OP_SELECT, 0);
 }
 
 // wrelease(p): wrc--; when wrc reaches 0 and rc is already 0 the

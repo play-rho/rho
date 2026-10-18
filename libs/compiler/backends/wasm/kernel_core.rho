@@ -887,7 +887,18 @@ fn build_weak_get(mut f: KFn) {
   // Some
   k(mut f, WOp.I32Const, 1);
   k_end(mut f);
+  // the ref lane: 0 under None — the peek keep (the match's park
+  // retain, §9) feeds on this lane, and a NONZERO lane under None
+  // RESURRECTED the dead object (retain(p) wrote rc 0 -> 1; the
+  // next probe read Some off the stale payload — the linger law's
+  // own find, the floor battery's weak row; boot's select twin:
+  // dead ? 0 : p — the tag's if keeps its single-result shape)
+  k(mut f, WOp.I32Const, 0);
   k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32LeS, 0);
+  k(mut f, WOp.Select, 0);
 }
 // wrelease(p): wrc--; when both counts sit at 0 the block dies
 fn build_wrelease(mut f: KFn, ctx: KCtx) {

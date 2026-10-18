@@ -1,0 +1,33 @@
+// spec: §1.1/§9 — the linger law and the peek keep: a DEAD object
+// under a live view probes None REPEATEDLY. The peek keep (the
+// match park's retain, §9) feeds on the weak.get row's ref lane —
+// a nonzero lane under None retained the dead block (rc 0 -> 1)
+// and the NEXT probe read Some off the stale payload (the slice-6
+// peek-law find, healed 2026-10-19; both roads, the kernel twin).
+// exit: 0
+// out: -1 -1 -1
+struct T {
+  v: i32,
+}
+fn probe(w: weak[T]) -> i32 {
+  match w.get() {
+    Option.Some(g) => {
+      return g.v;
+    },
+    Option.None => {
+      return -1;
+    },
+  }
+}
+fn make_weak() -> weak[T] {
+  let t = T { v: 7 };
+  return weak.from(t);
+}
+fn main() -> i32 {
+  let dead = make_weak();
+  let a = probe(dead);
+  let b = probe(dead);
+  let c = probe(dead);
+  printf("{} {} {}\n", a, b, c);
+  return 0;
+}

@@ -400,6 +400,20 @@ if command -v wasm-validate >/dev/null 2>&1; then
              tests/strops/*_test.rho tests/multiline/*_test.rho \
              tests/robust/*_test.rho tests/canary/seed.rho; do
         b=/tmp/gate-bin/$(echo "$f" | tr / _).wasm
+        # W.0.2.3h h4: the CONCURRENT corpus rides the threads
+        # target (D19 — atomics refuse the plain profile at
+        # build); those binaries validate under --enable-threads
+        # (the shared memory + the 0xFE family)
+        case "$f" in
+            *atomic_slot_test*|*shared_cell_test*)
+                cap 60 ./build/rho build "$f" \
+                    --target=wasm32-wasi-threads -o "$b" >/dev/null 2>&1 \
+                    || fail "build $f"
+                count=$((count + 1))
+                cap 60 wasm-validate --enable-threads "$b" 2>/dev/null \
+                    || fail "wasm-validate --enable-threads $f"
+                continue ;;
+        esac
         cap 60 ./build/rho build "$f" -o "$b" >/dev/null 2>&1 \
             || fail "build $f"
         count=$((count + 1))

@@ -306,6 +306,7 @@ ok   file:tests/lang/unsafe_test.rho
 ok   file:tests/lang/v128_test.rho
 ok   file:tests/lang/vec_heap_string_test.rho
 ok   file:tests/lang/walker_word_zero_test.rho
+ok   file:tests/lang/weak_linger_test.rho
 ok   file:tests/lang/wide_enum_row_test.rho
 ok   file:tests/modsys/crossmod_fold_test.rho
 ok   file:tests/modsys/method_visibility_test.rho
@@ -368,4 +369,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-370/370 passed
+371/371 passed

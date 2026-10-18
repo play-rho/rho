@@ -521,7 +521,17 @@ defect references resolve there.
       D19 refuses the atomics on both roads — its channel is the
       spawn leg). The E2E now runs LIVE on both roads: children
       run their closure bodies (their prints surface), the done
-      bits propagate, joins return through the notify. PROOFS:
+      bits propagate, joins return through the notify. THE
+      WEAK-PEEK RESURRECTION (session 67's floor find, healed in
+      the h4 close): slice 6's peek law moved the keep from the
+      kernel's Some arm to the match's park — but weak_get's None
+      row carried the VIEW POINTER on its ref lane, so the park's
+      retain wrote rc 0 -> 1 on a dead object and the NEXT probe
+      read Some off the stale payload (both roads, latent since
+      slice 6; the floor battery's weak row caught it at the
+      first full gate since). The None row's ref lane is 0 now
+      (select-shaped — the tag's if keeps its single-result
+      blocktype); corpus row weak_linger_test pins the class. PROOFS:
       rho test tests 365/365; rho-self test 1/1 on every spawn
       row; selftest 2267/0; battery_wasm 27/27 (the 0x34 seat +
       fold + the shared-import row); battery_selfrun 28/28; the
