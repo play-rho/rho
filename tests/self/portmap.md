@@ -143,9 +143,9 @@ carry the reason (boot-internal assertion, corpus-covered).
 | wasm | malformed_refused | facade:"wasm loader: bad magic, truncated section, empty module" |  |
 | wasm | indirect_call | facade:"wasm call_indirect dispatches through the table" |  |
 | wasm | opcode_pins | facade:"wasm opcode bytes pinned against the spec" |  |
-| wasm | atomic_opcode_pins | MISSING |  |
-| wasm | atomic_exec_fold | MISSING |  |
-| wasm | atomic_loader_refusals | MISSING |  |
+| wasm | atomic_opcode_pins | facade:"wasm h4: the atomic family's bytes and the single-threaded exec fold" | the byte-pin half; boot pins 13 seats, self pins 14 (adds §27-6 i64.atomic.rmw.or) |
+| wasm | atomic_exec_fold | facade:"wasm h4: the atomic family's bytes and the single-threaded exec fold" | the exec half: store/add/sub/xchg/wait/notify fold to 152 |
+| wasm | atomic_loader_refusals | facade:"wasm h4: loader refusals + the shared-memory flags law" |  |
 | wasm | imported_memory | facade:"wasm writer: the imported memory rides the import section" | W.R10's writer tail left this row unmarked |
 | kernel | alloc_basics | facade:"kernel alloc: distinct, zero-fresh, heap-based, aligned" |  |
 | kernel | retain_release_reuse | facade:"kernel release: the freed block is reused and zeroed" |  |
