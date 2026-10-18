@@ -1142,10 +1142,14 @@ capability, never a runtime probe**. Eight laws:
 5. **Capability is a root const**: `have_threads: bool` is a
    build parameter (`spec` §6, `--set have_threads=false`);
    dead-branch pruning removes the unavailable path at compile
-   time — zero size, zero runtime cost. When a program spawns on
-   a host that refuses, the **named panic** `thread: spawn
-   refused by host` closes the gap (both halves: compile-time
-   pruning for size, the runtime panic for honesty).
+   time — zero size, zero runtime cost. The seat is **sealed**:
+   the target profile seats the default and `--set` is the one
+   override face — a user redeclaration of the name never flips
+   the gate (the fold resolves the seat on every road; pinned by
+   `tests/lang/have_threads_shadow_test.rho`). When a program
+   spawns on a host that refuses, the **named panic** `thread:
+   spawn refused by host` closes the gap (both halves:
+   compile-time pruning for size, the runtime panic for honesty).
 6. **The spawn surface is a prelude anchor** (`thread_spawn`),
    like the io syscall anchors — call sites desugar to the
    target's tail; on `wasm32-wasi` (no atomics — the module would

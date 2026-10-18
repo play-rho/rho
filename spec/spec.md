@@ -321,9 +321,11 @@ weak back-edge pattern never meets these panics.
   pruned (reachability prunes modules).
 - **Capability consts** (W.0.2.3h): `have_threads: bool` is the
   thread capability — an ordinary overridable root const whose
-  dead branches prune whole (`--set have_threads=false`); a spawn
-  on a refusing host is the named panic in §3, never a silent
-  no-op.
+  dead branches prune whole (`--set have_threads=false`); the
+  seat is sealed to the profile default plus `--set` (a user
+  redeclaration of the name never flips the gate —
+  type-system §27-5 law 5); a spawn on a refusing host is the
+  named panic in §3, never a silent no-op.
 
 ## 7. Compilation model
 
