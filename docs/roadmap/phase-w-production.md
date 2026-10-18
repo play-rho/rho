@@ -382,9 +382,57 @@ defect references resolve there.
       canary regenerated (seed.self.wasm + sha, determinism
       proven first: two rebuilds byte-identical); the fmt
       fixpoint healed irgen_base's one PRE-EXISTING drift (an
-      inline if from the slice-5 era). REMAINING under h4: the
-      SPAWN ANCHOR (thread_spawn + the wasi spawn import + the
-      join protocol + have_threads + the named panic).]
+      inline if from the slice-5 era). SLICE 8a (the spawn anchor,
+      boot, 2026-10-18 session 66): the surface lands with every
+      deterministic law tested. HAVE_THREADS: the prelude declares
+      the const; the checker applies its value per the TARGET
+      PROFILE unconditionally (the prelude's literal is a
+      placeholder — the fold only walks root consts, and the
+      prelude's konst read needed the konst SEM SLOT the prelude
+      ladder never set); --set overrides either way; the
+      comptime-if prunes the dead path whole. THE ANCHORS:
+      thread_spawn(f: fn()) -> i32 / thread_join(tid) — prelude
+      anchors in the io family (never emitted, reserved-skipped).
+      The threads tail: an ALLOCATOR-FREE handshake — 64 fixed
+      [fnidx, box] slots in the state region 7168..8192 claimed
+      by rmw.add, the closure pair parked with ATOMIC stores
+      (release), the wasi import ("wasi" "thread-spawn",
+      (i32)->i32 — pinned against wasmtime 40 live) called with
+      the SLOT INDEX; the module EXPORTS wasi_thread_start (the
+      (tid, slot) entry: acquire loads, the fn-value call through
+      the deduped signature seat, the box's moved +1 released,
+      the tid's done bit OR'd into the u64 join mask via
+      i64.atomic.rmw.or 0x34 — pinned against wat2wasm); join =
+      the futex wait64 loop on the mask. The plain tail: the §3
+      NAMED PANIC 'thread: spawn refused by host'. The slot
+      table's 65th claim is the defined panic. §27-3 SEATED: the
+      spawn boundary's weak-affinity refusal (the closure body's
+      outer weak mentions — a checker walk at the call). THE
+      MARKER LAW: `// concurrent: wasi` — the runner builds +
+      validates, the run rides the external lane (spec §12
+      amended). TWO LATENT BOOT DEFECTS FIXED IN THE SEAT: (1)
+      the closure pre-scan walked comptime-DEAD branches and
+      emitted never-checked closures (the first call inside died
+      "call without resolution"; probeable with a USER const
+      since B5.1); both pre-scans (closures + the spawn walker)
+      are liveness-aware now; (2) wat_atomic's table lacked
+      rmw.or (the spawn module's wat dump printed "?atomic"). The
+      canary regenerated (the prelude grew). HONESTLY OPEN under
+      h4 (the recorded tail): (a) THE LIVE RUN — the module
+      validates (--enable-threads) and every deterministic law
+      passes, but under wasmtime 40 -S threads the CHILD ENTRY
+      never invoked our closure (the plain-store race WAS found
+      and fixed — atomic release/acquire pairs now; the remaining
+      gap is the host contract's invocation timing — probes
+      recorded in the session log); the E2E row rides
+      concurrent:wasi (build+validate green; the live run rides
+      the external lane when the contract pins); (b) SLICE 8b —
+      the SELF TWIN (the prelude const + anchors + the emission +
+      the marker's runner seat); (c) THE ALLOCATOR LOCK —
+      children that allocate race the kernel's free lists until a
+      profile-gated lock lands (the E2E's children are
+      allocation-free by construction; §27-8's outside-the-floor
+      law covers the gap).]
 - [x] **W.0.2.3i** `become` + the Iterator protocol with for-in. — full record in the W row archives (see the intro)
 - [x] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set). — full record in the W row archives (see the intro)
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled

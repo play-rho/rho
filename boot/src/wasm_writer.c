@@ -75,7 +75,8 @@ static void wbuf_f64(WBuf *b, double f) {
 // wat2wasm --enable-threads (2026-10-18).
 u8 atomic_natural_align(u64 sub) {
     switch (sub) {
-    case 0x11: case 0x18: case 0x1F: case 0x26: case 0x49: case 0x02:
+    case 0x11: case 0x18: case 0x1F: case 0x26: case 0x34:
+    case 0x49: case 0x02:
         return 3;
     default:
         return 2;
@@ -91,6 +92,7 @@ bool wasm_atomic_seated(u64 sub) {
     case 0x17: case 0x18:
     case 0x1E: case 0x1F:
     case 0x25: case 0x26:
+    case 0x34:
     case 0x48: case 0x49:
         return true;
     default:
@@ -762,6 +764,10 @@ static const char *wat_atomic(u64 sub) {
     case 0x1F: return "i64.atomic.rmw.add";
     case 0x25: return "i32.atomic.rmw.sub";
     case 0x26: return "i64.atomic.rmw.sub";
+    // W.0.2.3h h4 (§27-6): the join mask's completion mark — the
+    // spawn entry's own seat (pinned against wat2wasm: fe 34)
+    case 0x33: return "i32.atomic.rmw.or";
+    case 0x34: return "i64.atomic.rmw.or";
     case 0x48: return "i32.atomic.rmw.cmpxchg";
     case 0x49: return "i64.atomic.rmw.cmpxchg";
     default: return "?atomic";

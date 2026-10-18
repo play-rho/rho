@@ -638,3 +638,10 @@ is nondeterministic); the runner verifies **repeat-run invariants**
 instead — the program runs N times, every run must exit cleanly
 and agree on any `// final:` lines (state, not schedule). Such
 cases are excluded from the canary and from byte comparison.
+
+**`// concurrent: wasi`** (W.0.2.3h h4) marks a file test whose
+program SPAWNS: the in-process runner cannot host threads (the
+`wasi` spawn import has no in-process seat), so this runner's
+share is the build under the threads profile plus module
+validation — the run rides the external engine lane, where the
+spawn's `// final:` pins apply unchanged.

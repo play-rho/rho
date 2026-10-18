@@ -489,6 +489,13 @@ bool ck_apply_set(Ck *c, const char *name, const char *value, Node **out) {
     *out = NULL;
     ModSyms *rs = ck_syms_of(c, c->g->root);
     Node *k = rs ? map_get(rs->consts, name) : NULL;
+    if (!k && c->pre) {
+        // W.0.2.3h h4 (§27-5): the CAPABILITY consts live in the
+        // prelude — have_threads is overridable like any root
+        // const (the target profile seats its default)
+        ModSyms *ps = ck_syms_of(c, c->prelude);
+        k = ps ? map_get(ps->consts, name) : NULL;
+    }
     if (!k) {
         diag_usage("--set: '%s' is not a root const", name);
         return false;

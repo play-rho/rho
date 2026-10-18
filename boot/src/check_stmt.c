@@ -783,6 +783,73 @@ bad:
     return sem_set(e, ty_err())->ty;
 }
 
+// W.0.2.3h h4 (§27-3): the spawn-boundary affinity walk — does
+// this closure body MENTION an outer weak-typed binding? A weak
+// view may be used only by the thread that created it; passing
+// one across a spawn boundary is a compile error (weak death
+// observation stays deterministic, spec §8)
+static bool spawn_sees_weak(Ck *c, Node *n);
+
+static bool spawn_sees_weak_stmt(Ck *c, Node *n) {
+    if (!n) return false;
+    switch (n->kind) {
+    case ND_BLOCK:
+        for (usize i = 0; i < ALEN(n->u.block.stmts); i++)
+            if (spawn_sees_weak_stmt(c, n->u.block.stmts[i]))
+                return true;
+        return spawn_sees_weak(c, n->u.block.tail);
+    case ND_LET: return spawn_sees_weak(c, n->u.let_.init);
+    case ND_ASSIGN: return spawn_sees_weak(c, n->u.assign.rhs);
+    case ND_EXPR_STMT: case ND_RETURN: case ND_DEFER:
+        return spawn_sees_weak(c, n->u.expr1);
+    case ND_IF:
+        return spawn_sees_weak(c, n->u.if_.cond)
+               || spawn_sees_weak_stmt(c, n->u.if_.then_blk)
+               || spawn_sees_weak_stmt(c, n->u.if_.else_blk);
+    case ND_WHILE: case ND_LOOP:
+        return spawn_sees_weak(c, n->u.loop_.cond)
+               || spawn_sees_weak_stmt(c, n->u.loop_.body);
+    default: return spawn_sees_weak(c, n);
+    }
+}
+
+static bool spawn_sees_weak(Ck *c, Node *n) {
+    if (!n) return false;
+    switch (n->kind) {
+    case ND_PATH:
+        if (ALEN(n->u.path.segs) == 1) {
+            Sym nm = n->u.path.segs[0];
+            if (c->cur)
+                for (Local *l = c->cur->locals; l; l = l->up)
+                    if (sym_eq(l->name, nm))
+                        return l->ty && l->ty->kind == TY_WEAK;
+        }
+        return false;
+    case ND_CALL:
+        if (n->u.call.callee && n->u.call.callee->kind != ND_PATH
+            && spawn_sees_weak(c, n->u.call.callee)) return true;
+        for (usize i = 0; i < ALEN(n->u.call.args); i++)
+            if (spawn_sees_weak(c, n->u.call.args[i])) return true;
+        return false;
+    case ND_METHOD:
+        if (spawn_sees_weak(c, n->u.method.recv)) return true;
+        for (usize i = 0; i < ALEN(n->u.method.args); i++)
+            if (spawn_sees_weak(c, n->u.method.args[i])) return true;
+        return false;
+    case ND_CLOSURE:
+        return spawn_sees_weak_stmt(c, n->u.fn.body);
+    case ND_BINARY:
+        return spawn_sees_weak(c, n->u.binary.l)
+               || spawn_sees_weak(c, n->u.binary.r);
+    case ND_UNARY: return spawn_sees_weak(c, n->u.unary.opnd);
+    case ND_FIELD: return spawn_sees_weak(c, n->u.field.recv);
+    case ND_INDEX:
+        return spawn_sees_weak(c, n->u.index.recv)
+               || spawn_sees_weak(c, n->u.index.idx);
+    default: return false;
+    }
+}
+
 Ty *ck_call(Ck *c, Node *e, Ty *want) {
     Sem *s = sem_of(e);
     // W.R11: the intrinsics.* window — resolves ONLY inside unsafe;
@@ -792,6 +859,24 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
     // parenthesized callee path would be ND_CALL with 3 segs.
     if (ck_is_intrinsic_call(e)) {
         return ck_intrinsic(c, e, want);
+    }
+    // W.0.2.3h h4 (§27-3): the spawn boundary's weak-affinity law —
+    // the closure argument may not mention an outer weak view
+    // (checked BEFORE the ordinary call flow so the refusal names
+    // the law; the anchor's own signature checks like any fn)
+    if (e->kind == ND_CALL
+        && e->u.call.callee->kind == ND_PATH
+        && ALEN(e->u.call.callee->u.path.segs) == 1
+        && sym_eq(e->u.call.callee->u.path.segs[0],
+                  intern("thread_spawn"))
+        && ALEN(e->u.call.args) == 1) {
+        if (e->u.call.args[0]->kind == ND_CLOSURE
+            && spawn_sees_weak(c, e->u.call.args[0])) {
+            diag_err(e->span, "weak views are thread-affine "
+                     "(type-system §27-3): a spawn boundary may not "
+                     "capture one");
+            return sem_set(e, ty_err())->ty;
+        }
     }
     // W.0.2.3h h4 (§27-2): Atomic.new(v) — the atomic slot's
     // constructor. Parses as ND_METHOD (recv = the [Atomic] path)

@@ -103,7 +103,7 @@ void emit_capture_read(Em *em, Local *loc, u32 off) {
 
 // find or register (box, param lanes) -> (ret lanes) in the module's
 // type list; linear search (type counts stay small)
-static u32 sig_type_idx(Em *em, ValType *ps, usize np, ValType *rs,
+u32 sig_type_idx(Em *em, ValType *ps, usize np, ValType *rs,
                         usize nr) {
     for (usize i = 0; i < ALEN(em->m->types); i++) {
         WType *t = &em->m->types[i];
@@ -748,6 +748,21 @@ static void scan_fnref(Em *em, Node *n) {
     em->fnrefs[em->nfnrefs++] = s->fn;
 }
 
+// W.0.2.3h h4 (the comptime-dead closure find): the pre-scans
+// must walk only the LIVE branch of a comptime-pruned if — a
+// closure inside a dead branch was collected and emitted while
+// its body never checked (the callee sems empty: "call without
+// resolution" on the FIRST call inside it). Latent since B5.1's
+// pruning; found by the spawn anchor's have_threads gate row
+static bool comptime_then_only(Node *n) {
+    Sem *s = sem_of(n);
+    return s && s->comptime_live == 1;
+}
+static bool comptime_else_only(Node *n) {
+    Sem *s = sem_of(n);
+    return s && s->comptime_live == -1;
+}
+
 static void scan_expr(Em *em, Node *n) {
     if (!n) return;
     switch (n->kind) {
@@ -810,6 +825,14 @@ static void scan_expr(Em *em, Node *n) {
         return;
     case ND_IF:
         scan_expr(em, n->u.if_.cond);
+        if (comptime_then_only(n)) {
+            scan_closures(em, n->u.if_.then_blk);
+            return;
+        }
+        if (comptime_else_only(n)) {
+            scan_closures(em, n->u.if_.else_blk);
+            return;
+        }
         scan_closures(em, n->u.if_.then_blk);
         scan_closures(em, n->u.if_.else_blk);
         return;
@@ -864,6 +887,14 @@ static void scan_closures(Em *em, Node *n) {
         return;
     case ND_IF:
         scan_expr(em, n->u.if_.cond);
+        if (comptime_then_only(n)) {
+            scan_closures(em, n->u.if_.then_blk);
+            return;
+        }
+        if (comptime_else_only(n)) {
+            scan_closures(em, n->u.if_.else_blk);
+            return;
+        }
         scan_closures(em, n->u.if_.then_blk);
         scan_closures(em, n->u.if_.else_blk);
         return;

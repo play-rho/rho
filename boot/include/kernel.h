@@ -58,6 +58,18 @@
 #define K_HEAP_BASE    65536
 #define K_VT_BASE      8192
 #define K_VT_REC       32
+// W.0.2.3h h4 (§27-6): the spawn handshake's FIXED, allocator-free
+// seats — 64 [fnidx, box] slots (the parent claims one atomically
+// and parks the closure pair; the wasi start_arg carries the SLOT
+// INDEX, never a pointer), then the u64 join mask (the entry ORs
+// 1<<tid on completion; thread_join waits on it through the futex
+// wait64) and the slot-claim counter. The region 7168..8192 is
+// free state (the float scratch ends well below 7168); wasm's
+// zero-fill is the initializer, fresh per instantiation
+#define K_THR_SLOTS    64
+#define K_THR_BASE     7168
+#define K_THR_DONE     (K_THR_BASE + K_THR_SLOTS * 8)   // 7680: u64
+#define K_THR_CLAIM    (K_THR_DONE + 8)                 // 7688: u32
 // the pool's base once the records region is sized (1 + nwalkers)
 #define K_POOL_BASE_OF(nw) (K_VT_BASE + K_VT_REC * (1 + (u32)(nw)))
 

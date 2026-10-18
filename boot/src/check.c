@@ -567,6 +567,9 @@ Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs) {
             memset(s, 0, sizeof *s);
             s->item = pk;
             s->home = c->prelude;
+            // W.0.2.3h h4: the konst slot rides (have_threads is
+            // read like any const — the emit side folds it)
+            s->konst = pk;
             s->ty = pk->u.konst.ty ? pk->u.konst.ty : ty_err();
             return s;
         }
@@ -1248,6 +1251,10 @@ static void check_module_bodies(Ck *c, Module *m) {
 
 static void scan_decls_float(ModGraph *g);
 
+// the emitter's threads-profile flag (the capability const's
+// default carrier — declared locally to avoid emit.h's collisions)
+extern bool g_emit_threads;
+
 bool check_graph_set(ModGraph *g, const char **names, const char **values,
                      usize nsets) {
     g_saw_float = false;   // W.R4: per-compile reset (the driver's
@@ -1276,6 +1283,20 @@ bool check_graph_set(ModGraph *g, const char **names, const char **values,
     for (usize i = 0; i < ALEN(g->modules); i++)
         collect_module_syms(ck, g->modules[i]);
 
+    // W.0.2.3h h4 (§27-5): the capability const's value rides the
+    // target profile — have_threads is true exactly on the threads
+    // target. Applied ALWAYS (the prelude's literal is a
+    // placeholder; the fold only walks root consts, so the
+    // prelude's own const would never fold without this); a --set
+    // override (either way) lands AFTER and wins
+    {
+        Node *hk = NULL;
+        const char *hv = g_emit_threads ? "true" : "false";
+        if (!ck_apply_set(ck, "have_threads", hv, &hk)) {
+            ck->ok = false;
+            return false;
+        }
+    }
     // build parameters first, then the fold fixpoint (B5.1)
     for (usize i = 0; i < nsets; i++) {
         Node *k;

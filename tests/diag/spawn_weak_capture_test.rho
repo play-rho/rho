@@ -1,0 +1,16 @@
+// spec: W.0.2.3h §27-3 — weak is thread-affine: passing a weak
+// view across a spawn boundary (a captured weak) is a compile
+// error — weak death observation stays deterministic
+// expect: weak views are thread-affine
+struct T {
+  v: i32,
+}
+fn main() -> i32 {
+  let t = T { v: 1 };
+  let w = weak.from(t);
+  let sp = thread_spawn(fn() {
+    let g = w.get();
+  });
+  thread_join(sp);
+  return 0;
+}

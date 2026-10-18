@@ -86,6 +86,10 @@ typedef struct {
     long exit_code;      // // exit: (default 0)
     char *bad;           // malformed header pin (B2): fail visibly
     bool concurrent;     // // concurrent: true (§12: out/err pins
+    bool conc_wasi;    // // concurrent: wasi — the run rides
+                       // the EXTERNAL engine only (§27-8: the
+                       // spawn surface; this runner builds +
+                       // validates, never interprets)
                          // do not apply; repeats + final agreement)
     bool is_block;
     // block cases: the parent's loaded+checked graph, inherited
@@ -182,11 +186,20 @@ static bool tail_lines_match(const char *stream, char **lines, usize n) {
 // the // concurrent: marker law (W.0.2.3h h3): the value is
 // exactly `true` — anything else is a VISIBLE refusal (the B2
 // law's shape: a typo must never silently read as unmarked).
-static char *pin_concurrent(const char *body, usize blen) {
+static char *pin_concurrent(const char *body, usize blen, bool *wasi) {
     if (blen == 4 && memcmp(body, "true", 4) == 0) return NULL;
+    // W.0.2.3h h4 (§27-8): the wasi value — the file spawns: the
+    // in-process runner cannot host threads (the import does not
+    // exist there); the build + validate still prove the module,
+    // the RUN rides the external engine (tools/wasmtime_leg.py's
+    // threads leg, both roads)
+    if (blen == 4 && memcmp(body, "wasi", 4) == 0) {
+        *wasi = true;
+        return NULL;
+    }
     char *msg = malloc(28 + blen + 20);
     snprintf(msg, 28 + blen + 20,
-             "malformed // concurrent: '%.*s' — want true",
+             "malformed // concurrent: '%.*s' — want true or wasi",
              (int)blen, body);
     return msg;
 }
@@ -269,7 +282,9 @@ static void parse_headers(const char *src, TCase *tc) {
                 } else if (tags[t].which == 'e') {
                     push_str(&tc->expects, &tc->nexpect, body, blen);
                 } else if (tags[t].which == 'c') {
-                    char *pin = pin_concurrent(body, blen);
+                    bool wasi_v = false;
+                    char *pin = pin_concurrent(body, blen, &wasi_v);
+                    if (!pin && wasi_v) tc->conc_wasi = true;
                     if (pin) {
                         if (!tc->bad) tc->bad = pin;
                     } else {
@@ -621,6 +636,16 @@ static void run_case_child(const TCase *tc, int vfd) {
         // wasm_run builds a fresh instance per call (memory +
         // globals + data segments re-seeded), so the repeats share
         // only the loaded, immutable module
+        // W.0.2.3h h4 (§27-8): a `// concurrent: wasi` file spawns:
+        // this runner cannot host threads (the wasi import has no
+        // in-process seat) — the build under the threads profile
+        // and the wasm_load VALIDATION above are this runner's
+        // share; the RUN rides the external engine
+        // (tools/wasmtime_leg.py's threads leg, both roads)
+        if (tc->conc_wasi) {
+            verdict_write(vfd, true, NULL);
+            _exit(0);
+        }
         if (tc->concurrent) {
             for (usize r = 0; r < CONC_REPEAT; r++) {
                 char *o1 = NULL, *o2 = NULL;

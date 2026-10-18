@@ -65,6 +65,12 @@ typedef struct Em {
     Node *cur_fn;       // the function being emitted (TCO detection)
     u32 slicebuf_walker;    // the []string rest-buffer walker id
     bool need_slicebuf_walker;
+    u32 thr_spawn_import;   // W.0.2.3h h4 (§27-6): the wasi
+                            // thread-spawn import's index + 1 (0 =
+                            // absent — the plain profile or an
+                            // unused anchor)
+    bool thr_spawn_used;    // a thread_spawn call site exists: the
+                            // entry fn + export ride it
     u32 shared_walker;   // W.0.2.3h h4: the Shared[T] cell's walker
                          // id (0 = none; one fn for every Shared[T]
                          // — the shape is T-independent)
@@ -191,6 +197,13 @@ bool emit_fn_is_valueable(Em *em, Node *fn);
 u32 emit_fnref_slot(Em *em, Node *fn);
 void emit_all_fnrefs(Em *em);
 void emit_slicebuf_walker(Em *em);
+// W.0.2.3h h4: the 0xFE family's one-instruction push (the spawn
+// handshake's own seat)
+void atomic(Em *em, u64 subop, u32 off);
+// the deduping signature-type seat (W.0.2.3h h4: the spawn entry
+// reuses it — an identical shape must share the index)
+u32 sig_type_idx(Em *em, ValType *ps, usize np, ValType *rs,
+                 usize nr);
 // W.0.2.3h h4: the Shared[T] cell's walker fn — one plain release
 // of the wrapped reference at +16 (the wrapped object is ordinary)
 void emit_shared_walker(Em *em);

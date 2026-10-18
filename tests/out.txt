@@ -163,6 +163,7 @@ ok   file:tests/diag/shared_profile_refusal_test.rho
 ok   file:tests/diag/slice_bound_float_test.rho
 ok   file:tests/diag/slice_bound_neg_unsigned_test.rho
 ok   file:tests/diag/slice_bound_width_test.rho
+ok   file:tests/diag/spawn_weak_capture_test.rho
 ok   file:tests/diag/static_privacy_test.rho
 ok   file:tests/diag/string_index_neg_unsigned_test.rho
 ok   file:tests/diag/struct_field_type_test.rho
@@ -246,6 +247,7 @@ ok   file:tests/lang/for_range_adapt_test.rho
 ok   file:tests/lang/for_test.rho
 ok   file:tests/lang/generic_trait_test.rho
 ok   file:tests/lang/generics_test.rho
+ok   file:tests/lang/have_threads_gate_test.rho
 ok   file:tests/lang/if_tail_discard_test.rho
 ok   file:tests/lang/imm_lane_test.rho
 ok   file:tests/lang/index_cast_wrap_inbounds_test.rho
@@ -288,6 +290,7 @@ ok   file:tests/lang/slice_fresh_copy_test.rho
 ok   file:tests/lang/slice_lanes_test.rho
 ok   file:tests/lang/slice_lanes_trap_test.rho
 ok   file:tests/lang/slice_managed_test.rho
+ok   file:tests/lang/spawn_refusal_test.rho
 ok   file:tests/lang/static_floats_test.rho
 ok   file:tests/lang/statics_bool_test.rho
 ok   file:tests/lang/tuple_field_test.rho
@@ -356,4 +359,5 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-358/358 passed
+ok   file:tests/threads/spawn_join_test.rho
+362/362 passed

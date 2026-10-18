@@ -734,6 +734,127 @@ static u32 emit_fn(Em *em, Node *fn) {
 
 // ---- the program ------------------------------------------------------------------------------
 
+// W.0.2.3h h4 (§27-6): does this fn's body call thread_spawn?
+// The spawn import pre-pass walks every emitted fn's tree (the
+// anchor name matches the prelude's; the checker resolved every
+// callee, so the name alone cannot alias a user fn — a user fn
+// with this name would have shadowed... no: the prelude's status
+// law refuses the shadow, so the name IS the anchor)
+static bool spawn_walk_expr(Node *n);
+
+static bool spawn_walk_stmt(Node *n) {
+    if (!n) return false;
+    switch (n->kind) {
+    case ND_BLOCK:
+        for (usize i = 0; i < ALEN(n->u.block.stmts); i++)
+            if (spawn_walk_stmt(n->u.block.stmts[i])) return true;
+        return spawn_walk_expr(n->u.block.tail);
+    case ND_LET: return spawn_walk_expr(n->u.let_.init);
+    case ND_ASSIGN:
+        if (n->u.assign.lhs)
+            switch (n->u.assign.lhs->kind) {
+            case ND_INDEX:
+                if (spawn_walk_expr(n->u.assign.lhs->u.index.recv))
+                    return true;
+                if (spawn_walk_expr(n->u.assign.lhs->u.index.idx))
+                    return true;
+                break;
+            case ND_FIELD:
+                if (spawn_walk_expr(n->u.assign.lhs->u.field.recv))
+                    return true;
+                break;
+            default: break;
+            }
+        return spawn_walk_expr(n->u.assign.rhs);
+    case ND_EXPR_STMT: case ND_RETURN: case ND_DEFER:
+        return spawn_walk_expr(n->u.expr1);
+    case ND_IF: {
+        // the comptime-dead branch never emits: no import rides it
+        Sem *cs = sem_of(n);
+        if (cs && cs->comptime_live == 1)
+            return spawn_walk_stmt(n->u.if_.then_blk);
+        if (cs && cs->comptime_live == -1)
+            return n->u.if_.else_blk
+                   ? spawn_walk_stmt(n->u.if_.else_blk) : false;
+        return spawn_walk_expr(n->u.if_.cond)
+               || spawn_walk_stmt(n->u.if_.then_blk)
+               || spawn_walk_stmt(n->u.if_.else_blk);
+    }
+    case ND_WHILE: case ND_LOOP:
+        return spawn_walk_expr(n->u.loop_.cond)
+               || spawn_walk_stmt(n->u.loop_.body);
+    case ND_MATCH:
+        if (spawn_walk_expr(n->u.match_.scrutinee)) return true;
+        for (usize i = 0; i < ALEN(n->u.match_.arms); i++) {
+            if (spawn_walk_expr(n->u.match_.arms[i]->u.arm.guard))
+                return true;
+            if (spawn_walk_stmt(n->u.match_.arms[i]->u.arm.body))
+                return true;
+        }
+        return false;
+    default: return spawn_walk_expr(n);
+    }
+}
+
+static bool spawn_walk_expr(Node *n) {
+    if (!n) return false;
+    switch (n->kind) {
+    case ND_CALL: {
+        Node *c = n->u.call.callee;
+        if (c && c->kind == ND_PATH && ALEN(c->u.path.segs) == 1
+            && sym_eq(c->u.path.segs[0], intern("thread_spawn")))
+            return true;
+        if (c && c->kind == ND_PATH) {
+            Sem *cs = sem_of(c);
+            if (cs && cs->fn
+                && sym_eq(cs->fn->u.fn.name, intern("thread_spawn")))
+                return true;
+        } else if (spawn_walk_expr(c)) return true;
+        for (usize i = 0; i < ALEN(n->u.call.args); i++)
+            if (spawn_walk_expr(n->u.call.args[i])) return true;
+        return false;
+    }
+    case ND_METHOD:
+        if (spawn_walk_expr(n->u.method.recv)) return true;
+        for (usize i = 0; i < ALEN(n->u.method.args); i++)
+            if (spawn_walk_expr(n->u.method.args[i])) return true;
+        return false;
+    case ND_CLOSURE: return spawn_walk_stmt(n->u.fn.body);
+    case ND_BINARY:
+        return spawn_walk_expr(n->u.binary.l)
+               || spawn_walk_expr(n->u.binary.r);
+    case ND_UNARY: return spawn_walk_expr(n->u.unary.opnd);
+    case ND_FIELD: return spawn_walk_expr(n->u.field.recv);
+    case ND_INDEX:
+        return spawn_walk_expr(n->u.index.recv)
+               || spawn_walk_expr(n->u.index.idx);
+    case ND_SLICE:
+        return spawn_walk_expr(n->u.range.recv)
+               || spawn_walk_expr(n->u.range.lo)
+               || spawn_walk_expr(n->u.range.hi);
+    case ND_SLICE_LIT:
+        for (usize i = 0; i < ALEN(n->u.elems); i++)
+            if (spawn_walk_expr(n->u.elems[i])) return true;
+        return false;
+    case ND_STRUCT_LIT:
+        for (usize i = 0; i < ALEN(n->u.agg.fvals); i++)
+            if (spawn_walk_expr(n->u.agg.fvals[i])) return true;
+        return false;
+    case ND_MAKE:
+        if (spawn_walk_expr(n->u.make.count)) return true;
+        if (n->u.make.fill) return spawn_walk_expr(n->u.make.fill);
+        return false;
+    case ND_Q: case ND_AS: case ND_PANIC:
+        if (spawn_walk_expr(n->u.expr1)) return true;
+        return n->kind == ND_AS ? spawn_walk_expr(n->u.as_.expr) : false;
+    default: return false;
+    }
+}
+
+static bool fn_uses_thread_spawn(Node *fn) {
+    return spawn_walk_stmt(fn->u.fn.body);
+}
+
 WModule *emit_program(ModGraph *g) {
     return emit_program_with_entry(g, NULL);
 }
@@ -817,7 +938,11 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                     || sym_eq(d->u.fn.name, intern("io_close"))
                     || sym_eq(d->u.fn.name, intern("str_ptr"))
                     || sym_eq(d->u.fn.name, intern("slice_ptr"))
-                    || sym_eq(d->u.fn.name, intern("str_from_bytes"))) continue;
+                    || sym_eq(d->u.fn.name, intern("str_from_bytes"))
+                    // W.0.2.3h h4: the spawn anchors desugar at
+                    // their call sites (§27-6)
+                    || sym_eq(d->u.fn.name, intern("thread_spawn"))
+                    || sym_eq(d->u.fn.name, intern("thread_join"))) continue;
                 emit_closure_scan_into(&em, d);
             }
         }
@@ -1020,6 +1145,39 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         }
     }
 
+    // W.0.2.3h h4 (§27-6): the spawn import pre-pass — a walk for
+    // thread_spawn call sites; the import claims its index BEFORE
+    // the kernel (W.R10's law), under the threads profile only
+    // (the plain profile's anchor is the §3 panic — no import)
+    {
+        bool used = false;
+        for (usize mi = 0; mi < ALEN(g->modules) && !used; mi++)
+            for (usize di = 0; di < ALEN(g->modules[mi]->pf->decls); di++) {
+                Node *d = g->modules[mi]->pf->decls[di];
+                if (d->kind == ND_FN && fn_uses_thread_spawn(d)) {
+                    used = true;
+                    break;
+                }
+            }
+        if (g_emit_threads && used) {
+            WType wt;
+            memset(&wt, 0, sizeof wt);
+            ValType *ps = NULL, *rs = NULL;
+            ValType a = VT_I32, r = VT_I32;
+            APUSH(ps, a);
+            APUSH(rs, r);
+            wt.params = ps;
+            wt.results = rs;
+            u32 tidx = (u32)ALEN(em.m->types);
+            APUSH(em.m->types, wt);
+            WImport wi = { .module = "wasi", .name = "thread-spawn",
+                           .typeidx = tidx };
+            em.thr_spawn_import = (u32)ALEN(em.m->imports) + 1;
+            APUSH(em.m->imports, wi);
+            em.thr_spawn_used = true;
+        }
+    }
+
     em.nkernel = kernel_install_f(em.m,
                                   (u32)ALEN(em.walkers)
                                   + (u32)em.nclosure_walkers,
@@ -1074,7 +1232,10 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                     || sym_eq(d->u.fn.name, intern("io_close"))
                     || sym_eq(d->u.fn.name, intern("str_ptr"))
                     || sym_eq(d->u.fn.name, intern("slice_ptr"))
-                    || sym_eq(d->u.fn.name, intern("str_from_bytes")))
+                    || sym_eq(d->u.fn.name, intern("str_from_bytes"))
+                    // W.0.2.3h h4 (§27-6): the spawn anchors
+                    || sym_eq(d->u.fn.name, intern("thread_spawn"))
+                    || sym_eq(d->u.fn.name, intern("thread_join")))
                     continue;
                 RESERVE(d);
             }
@@ -1168,7 +1329,10 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                     || sym_eq(d->u.fn.name, intern("io_close"))
                     || sym_eq(d->u.fn.name, intern("str_ptr"))
                     || sym_eq(d->u.fn.name, intern("slice_ptr"))
-                    || sym_eq(d->u.fn.name, intern("str_from_bytes"))) {
+                    || sym_eq(d->u.fn.name, intern("str_from_bytes"))
+                    // W.0.2.3h h4 (§27-6): the spawn anchor family
+                    || sym_eq(d->u.fn.name, intern("thread_spawn"))
+                    || sym_eq(d->u.fn.name, intern("thread_join"))) {
                 map_put(em.anchors, ptr_key(d), (void *)(uintptr_t)1);
                 continue;
             }
@@ -1309,6 +1473,84 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         APUSH(em.m->funcs, wf);
         WExport ex = { .kind = EXP_FUNC, .name = "_start", .idx = wf.idx };
         APUSH(em.m->exports, ex);
+    }
+
+    // W.0.2.3h h4 (§27-6): the wasi_thread_start export — the
+    // child's entry. Loads the parked [fnidx, box] pair (the slot
+    // index rides the spawn arg), calls the closure through the
+    // fn-value convention (box as param 0), releases the box (the
+    // +1 the spawn moved in), ORs the tid's done bit into the
+    // join mask. Emitted only when the program spawns under the
+    // threads profile
+    if (em.thr_spawn_used && em.thr_spawn_import) {
+        WType wt2;
+        memset(&wt2, 0, sizeof wt2);
+        ValType *ps2 = NULL;
+        ValType a2 = VT_I32;
+        APUSH(ps2, a2);
+        APUSH(ps2, a2);
+        wt2.params = ps2;
+        u32 et = (u32)ALEN(em.m->types);
+        APUSH(em.m->types, wt2);
+        // the closure call signature: (box) -> () — through the
+        // DEDUPING type seat (an identical shape reuses the
+        // closure's own type index; call_indirect's runtime check
+        // is structural but the index must exist once, stably)
+        ValType *cp2 = NULL;
+        ValType cb2 = VT_I32;
+        APUSH(cp2, cb2);
+        u32 cit = sig_type_idx(&em, cp2, 1, NULL, 0);
+        WFunc wf2;
+        memset(&wf2, 0, sizeof wf2);
+        wf2.typeidx = et;
+        wf2.name = "wasi_thread_start";
+        wf2.idx = (u32)ALEN(em.m->imports) + (u32)ALEN(em.m->funcs);
+        em.code = NULL;
+        em.locals = NULL;
+        em.nlocals_alloc = 2;   // params 0,1: tid, slot
+        APUSH(em.m->funcs, wf2);
+        // fi = mem[K_THR_BASE + slot*8]; box = mem[+4] — ATOMIC
+        // loads (acquire): the parent's park stores release-pair
+        // with them (plain loads on shared memory race)
+        e(&em, OP_LOCAL_GET, 1);
+        e(&em, OP_I32_CONST, 3);
+        e(&em, OP_I32_SHL, 0);
+        e(&em, OP_I32_CONST, K_THR_BASE);
+        e(&em, OP_I32_ADD, 0);
+        atomic(&em, 0x10, 0);
+        u32 fi = new_slot(&em, ty_new(TY_I32));
+        e(&em, OP_LOCAL_SET, fi);
+        e(&em, OP_LOCAL_GET, 1);
+        e(&em, OP_I32_CONST, 3);
+        e(&em, OP_I32_SHL, 0);
+        e(&em, OP_I32_CONST, K_THR_BASE + 4);
+        e(&em, OP_I32_ADD, 0);
+        atomic(&em, 0x10, 0);
+        u32 bx = new_slot(&em, ty_new(TY_I32));
+        e(&em, OP_LOCAL_SET, bx);
+        // call_indirect (box) -> () at table[fi]
+        e(&em, OP_LOCAL_GET, bx);
+        e(&em, OP_LOCAL_GET, fi);
+        e(&em, OP_CALL_INDIRECT, cit);
+        // the spawn moved the closure's +1 in: the entry owns it
+        e(&em, OP_LOCAL_GET, bx);
+        e(&em, OP_CALL, k_ids.release);
+        // done |= 1 << (tid & 63) — atomically
+        e(&em, OP_I32_CONST, K_THR_DONE);
+        e(&em, OP_I64_CONST, 1);
+        e(&em, OP_LOCAL_GET, 0);
+        e(&em, OP_I32_CONST, 63);
+        e(&em, OP_I32_AND, 0);
+        e(&em, OP_I64_EXTEND_I32_U, 0);
+        e(&em, OP_I64_SHL, 0);
+        extern void emit_atomic_rmw_or64(Em *em);
+        emit_atomic_rmw_or64(&em);
+        e(&em, OP_END, 0);
+        em.m->funcs[wf2.idx - ALEN(em.m->imports)].code = em.code;
+        em.m->funcs[wf2.idx - ALEN(em.m->imports)].locals = em.locals;
+        WExport ex2 = { .kind = EXP_FUNC, .name = "wasi_thread_start",
+                        .idx = wf2.idx };
+        APUSH(em.m->exports, ex2);
     }
 
     // drop walkers: one fn per walker id; the table lists a dummy at

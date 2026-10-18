@@ -1,0 +1,13 @@
+// spec: W.0.2.3h §27-5/§3 — the honesty backstop: an UNGATED spawn
+// on the plain profile is the named panic (the comptime-if over
+// have_threads is the zero-size path; this row is the other half)
+// exit: 101
+// out: before
+fn main() -> i32 {
+  printf("before\n");
+  let t = thread_spawn(fn() {
+    printf("never\n");
+  });
+  printf("after {}\n", t);
+  return 0;
+}

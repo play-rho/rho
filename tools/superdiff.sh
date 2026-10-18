@@ -51,6 +51,12 @@ for f in $(find tests -name '*_test.rho' | sort); do
     # class); the Shared corpus row rides the same law (slice 7
     # proved both roads byte-identical under wasmtime)
     *atomic_slot_test*|*shared_cell_test*) skip=$((skip+1)); continue ;;
+    # W.0.2.3h h4 slice 8a: the spawn anchor rides boot only — the
+    # self twin (the prelude's have_threads const + the anchors +
+    # the spawn emission) is slice 8b; these rows ride `rho test
+    # tests` (boot) until it lands (the recorded-deferral class,
+    # slice 6's own)
+    *spawn_weak_capture*|*have_threads_gate*|*spawn_refusal*|*spawn_join*) skip=$((skip+1)); continue ;;
   esac
   rm -f build/prog.boot.wasm
   sw="${f%.rho}.wasm"; rm -f "$sw"

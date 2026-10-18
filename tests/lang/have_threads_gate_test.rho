@@ -1,0 +1,18 @@
+// spec: W.0.2.3h §27-5 — the capability const: have_threads rides
+// the target profile (false on wasm32-wasi); dead-branch pruning
+// removes the spawn path whole — zero size, zero runtime cost, and
+// the ungated-refusal row's twin proves the pruning is real
+// exit: 0
+// out: gate false
+// out: done
+fn main() -> i32 {
+  printf("gate {}\n", have_threads);
+  if have_threads {
+    let t = thread_spawn(fn() {
+      printf("never\n");
+    });
+    thread_join(t);
+  }
+  printf("done\n");
+  return 0;
+}

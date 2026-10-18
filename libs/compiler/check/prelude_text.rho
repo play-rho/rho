@@ -107,6 +107,23 @@ fn eprintf(s: string, rest: string...) {
 }
 // the std.io syscall anchors (S1.1): call sites desugar to the
 // kernel tails — never emitted as fns
+// W.0.2.3h (§27-5): the thread capability const — a build
+// parameter whose default rides the target profile (false on
+// wasm32-wasi, true on wasm32-wasi-threads; --set overrides
+// both). Comptime-if over it prunes the unavailable path whole —
+// zero size, zero runtime cost; an ungated spawn is the §3 named
+// panic
+const have_threads: bool = false;
+// W.0.2.3h (§27-6): the spawn anchor — call sites desugar to the
+// target's tail (the wasi-threads import under the threads
+// profile; the named refusal otherwise); never emitted as a fn.
+// The join protocol: the entry marks the tid's done bit, join
+// waits on it through the futex
+fn thread_spawn(f: fn()) -> i32 {
+  return -1;
+}
+fn thread_join(tid: i32) {
+}
 fn io_read(fd: i32, buf: i32, cap: i32) -> i32 {
   return 0;
 }

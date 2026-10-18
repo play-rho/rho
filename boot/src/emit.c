@@ -758,13 +758,127 @@ static void simd(Em *em, u64 subop, u32 lane) {
 
 // W.0.2.3h h4: push one atomic instruction — the 0xFE subopcode
 // in imm, the memarg offset in t1 (the simd twin's own shape)
-static void atomic(Em *em, u64 subop, u32 off) {
+void atomic(Em *em, u64 subop, u32 off) {
     WInstr in;
     memset(&in, 0, sizeof in);
     in.op = OP_ATOMIC;
     in.imm = subop;
     in.t1 = off;
     APUSH(em->code, in);
+}
+
+// W.0.2.3h h4 (§27-6): the join mask's completion mark —
+// i64.atomic.rmw.or (0x34, pinned against wat2wasm); the old
+// value drops
+void emit_atomic_rmw_or64(Em *em) {
+    atomic(em, 0x34, 0);
+    e(em, OP_DROP, 0);
+}
+
+// W.0.2.3h h4 (§27-6): the spawn anchor's threads tail. The
+// handshake is FIXED and allocator-free: claim one of the 64
+// [fnidx, box] slots atomically (the rmw's OLD value is the
+// slot), park the closure pair — the value's +1s MOVE, no
+// counting, no heap — and pass the SLOT INDEX to the wasi import
+// (never a pointer). The module's wasi_thread_start export loads
+// the pair, calls the closure, releases the box (the moved +1)
+// and ORs the tid's done bit into the join mask
+static void emit_thread_spawn(Em *em, Node *n) {
+    if (!g_emit_threads || !em->thr_spawn_import) {
+        // the honesty backstop (§3's named panic): an ungated
+        // spawn on a refusing host; the comptime-if over
+        // have_threads is the zero-size path
+        emit_panic(em, "thread: spawn refused by host");
+        e(em, OP_I32_CONST, (u64)(u32)(i32)-1);
+        return;
+    }
+    emit_expr(em, n->u.call.args[0]);   // the closure (fi, box)
+    u32 v = new_slot(em, ty_new(TY_I32));
+    u32 b = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_SET, b);
+    e(em, OP_LOCAL_SET, v);
+    // slot = atomic.rmw.add(K_THR_CLAIM, 1) — the OLD value
+    e(em, OP_I32_CONST, K_THR_CLAIM);
+    e(em, OP_I32_CONST, 1);
+    atomic(em, 0x1E, 0);
+    u32 sl = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_SET, sl);
+    // the table is finite: the 65th spawn is the defined panic
+    e(em, OP_LOCAL_GET, sl);
+    e(em, OP_I32_CONST, K_THR_SLOTS);
+    e(em, OP_I32_GE_U, 0);
+    ebtv(em, OP_IF);
+    emit_panic(em, "thread: the spawn slot table is full");
+    e(em, OP_END, 0);
+    // park [fnidx, box] at K_THR_BASE + slot*8 — ATOMIC stores
+    // (release): the child's entry loads acquire-pair with them;
+    // plain stores on shared memory are no synchronization (the
+    // first cut trapped "type mismatch" reading the zero-filled
+    // slot and calling the table's dummy)
+    e(em, OP_I32_CONST, K_THR_BASE);
+    e(em, OP_LOCAL_GET, sl);
+    e(em, OP_I32_CONST, 3);
+    e(em, OP_I32_SHL, 0);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_LOCAL_GET, v);
+    atomic(em, 0x17, 0);
+    e(em, OP_I32_CONST, K_THR_BASE);
+    e(em, OP_LOCAL_GET, sl);
+    e(em, OP_I32_CONST, 3);
+    e(em, OP_I32_SHL, 0);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_I32_CONST, 4);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_LOCAL_GET, b);
+    atomic(em, 0x17, 0);
+    // tid = wasi thread-spawn(slot)
+    e(em, OP_LOCAL_GET, sl);
+    e(em, OP_CALL, em->thr_spawn_import - 1);
+}
+
+// thread_join(tid): the done-bit wait — the mask's current value
+// loads atomically; the futex wait64 blocks until it CHANGES
+// (any bit; the loop re-tests). The interpreter never reaches
+// here (the spawn panicked first); under wasmtime this is the
+// real blocking join
+static void emit_thread_join(Em *em, Node *n) {
+    if (!g_emit_threads || !em->thr_spawn_import) {
+        emit_panic(em, "thread: spawn refused by host");
+        return;
+    }
+    emit_expr(em, n->u.call.args[0]);
+    u32 t = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_SET, t);
+    ebtv(em, OP_BLOCK);
+    frame_open(em, 0, SYM_NONE);
+    ebtv(em, OP_LOOP);
+    frame_open(em, 1, SYM_NONE);
+    // if (atomic.load64(K_THR_DONE) >> (t & 63)) & 1: return
+    e(em, OP_I32_CONST, K_THR_DONE);
+    atomic(em, 0x11, 0);
+    e(em, OP_LOCAL_GET, t);
+    e(em, OP_I32_CONST, 63);
+    e(em, OP_I32_AND, 0);
+    e(em, OP_I64_EXTEND_I32_U, 0);
+    e(em, OP_I64_SHR_U, 0);
+    e(em, OP_I64_CONST, 1);
+    e(em, OP_I64_AND, 0);
+    e(em, OP_I64_EQZ, 0);
+    e(em, OP_BR_IF, 1);
+    // wait64(K_THR_DONE, expected, -1): the operand row is
+    // [addr(i32), expected(i64), timeout(i64)] — the expected
+    // loads through its OWN address push (the wait's addr stays)
+    e(em, OP_I32_CONST, K_THR_DONE);
+    e(em, OP_I32_CONST, K_THR_DONE);
+    atomic(em, 0x11, 0);
+    e(em, OP_I64_CONST, (u64)(i64)-1);
+    atomic(em, 0x02, 0);
+    e(em, OP_DROP, 0);
+    e(em, OP_BR, 0);
+    e(em, OP_END, 0);
+    frame_close(em);
+    e(em, OP_END, 0);
+    frame_close(em);
 }
 
 static void emit_intrinsic(Em *em, Node *n, int id) {
@@ -1045,6 +1159,15 @@ static void emit_call(Em *em, Node *n) {
             emit_expr(em, n->u.call.args[1]);
             e(em, OP_CALL, k_ids.slice_copy);
             emit_expr(em, n->u.call.args[1]);
+            return;
+        }
+        // W.0.2.3h h4 (§27-6): the spawn anchor family
+        if (sym_eq(fn->u.fn.name, intern("thread_spawn"))) {
+            emit_thread_spawn(em, n);
+            return;
+        }
+        if (sym_eq(fn->u.fn.name, intern("thread_join"))) {
+            emit_thread_join(em, n);
             return;
         }
         bool epr = sym_eq(fn->u.fn.name, intern("eprintf"));
