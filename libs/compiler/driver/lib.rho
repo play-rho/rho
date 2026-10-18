@@ -4999,6 +4999,24 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                 }
                 di = di + 1;
               }
+              // W.0.2.3h h4 (§27-5): the CAPABILITY consts live in
+              // the prelude — have_threads is overridable like any
+              // root const (boot's ck_apply_set fallback twin; the
+              // target profile seats its default, --set wins)
+              match decl {
+                Option.None => {
+                  let pre = ck0.prelude;
+                  let mut pi: usize = 0;
+                  while pi < pre.pf.decls.len() {
+                    let pd = pre.pf.decls.get(pi).get();
+                    if pd.kind == NodeKind.ConstDecl && pd.name == name {
+                      decl = Option.Some(pd);
+                    }
+                    pi = pi + 1;
+                  }
+                },
+                Option.Some(_) => {},
+              }
               match decl {
                 Option.None => {
                   return Result.Err("--set: '" + name + "' is not a root const");

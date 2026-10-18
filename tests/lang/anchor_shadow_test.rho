@@ -1,0 +1,15 @@
+// spec: W.0.2.3h h4 — the anchor VALUE law's shadow half: the
+// prelude's anchors are value-less (the anchor_value diag rows),
+// but a USER fn wearing an anchor's name shadows it and stays
+// valueable — the module-local candidate wins the lookup, the
+// prelude's overloads never join (fn_value_ref's shadow law).
+// exit: 0
+// out: 6
+fn io_read(a: i32, b: i32, c: i32) -> i32 {
+  return a + b + c;
+}
+fn main() -> i32 {
+  let f = io_read;
+  printf("{}\n", f(1, 2, 3));
+  return 0;
+}

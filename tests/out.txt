@@ -212,6 +212,7 @@ ok   file:tests/eq/impl_dispatch_test.rho
 ok   file:tests/eq/instance_steps_test.rho
 ok   file:tests/eq/ord_test.rho
 ok   file:tests/eq/slotwise_test.rho
+ok   file:tests/lang/anchor_shadow_test.rho
 ok   file:tests/lang/arith_test.rho
 ok   file:tests/lang/array_test.rho
 ok   file:tests/lang/as_test.rho
@@ -366,4 +367,5 @@ ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
-368/368 passed
+ok   file:tests/threads/spawn_slots_test.rho
+370/370 passed
