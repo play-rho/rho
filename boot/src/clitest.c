@@ -74,6 +74,16 @@ static void verbs_refuse_honestly(void) {
     T_CHECK(diag_errors() == 0);   // not a compile error — the verb is unfinished
 }
 
+// session 64: the trailing [filter] word narrows only when it is
+// not path-shaped — a '/' inside makes it a PATH (the runner's own
+// law, testrun.c). Pinned after it bit the battery-batching
+// workflow: a slash-bearing block name filtered nothing, the whole
+// file ran under a per-file cap, and the rows looked like hangs.
+static void test_filter_word_is_path_shaped(void) {
+    t_eq_i64(RUN("test", "a.rho", "i32/f32"), 1);
+    T_CHECK(strstr(cap, "cannot read 'i32/f32'") != NULL);
+}
+
 static void build_flags_are_build_only(void) {
     t_eq_i64(RUN("run", "f.rho", "-g"), 2);
     T_CHECK(strstr(cap, "'-g' is a build flag") != NULL);
@@ -129,6 +139,7 @@ static Test tests[] = {
     { "set_form", set_form },
     { "arity", arity },
     { "verbs_refuse_honestly", verbs_refuse_honestly },
+    { "test_filter_word_is_path_shaped", test_filter_word_is_path_shaped },
     { "build_flags_are_build_only", build_flags_are_build_only },
     { "timing_flag", timing_flag },
     { "bare_dash_is_a_path", bare_dash_is_a_path },

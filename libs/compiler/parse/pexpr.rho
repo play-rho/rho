@@ -421,8 +421,7 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
     p.pos = p.pos + 1;
     if p_at(p, TokKind.RP) {
       p.pos = p.pos + 1;
-      return Result.Err(("'()' never parses: the unit "
-        + "type is unnameable"));
+      return Result.Err("'()' never parses: the unit " + "type is unnameable");
     }
     let first = match parse_type(mut p) {
       Result.Ok(t) => t,
@@ -462,9 +461,7 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
         return Result.Err(e);
       },
     }
-    return Result.Err(("'(' never groups one type — "
-      + "write the type alone; a 1-tuple takes a trailing comma "
-      + "'(T,)'"));
+    return Result.Err("'(' never groups one type — " + "write the type alone; a 1-tuple takes a trailing comma " + "'(T,)'");
   }
   if k as i32 == TokKind.LBrack as i32 {
     p.pos = p.pos + 1;
@@ -1190,7 +1187,8 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
     p.pos = p.pos + 1;
     let mut n = node(NodeKind.Int, t.span);
     n.ival = t.ival;
-    n.name = t.text;   // CUT 11c: the width suffix, "" when bare
+    // CUT 11c: the width suffix, "" when bare
+    n.name = t.text;
     p_stamp_end(p, mut n);
     return Result.Ok(n);
   }
@@ -1199,7 +1197,8 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
     p.pos = p.pos + 1;
     let mut n = node(NodeKind.Float, t.span);
     n.fval = t.fval;
-    n.name = t.text;   // W.0.2.4b: the verbatim spelling (fmt replay)
+    // W.0.2.4b: the verbatim spelling (fmt replay)
+    n.name = t.text;
     p_stamp_end(p, mut n);
     return Result.Ok(n);
   }
@@ -1396,8 +1395,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
     if p_at(p, TokKind.RP) {
       // '()' never parses — the unit value has no literal
       p.pos = p.pos + 1;
-      return Result.Err("'()' never parses: the unit value has no "
-        + "literal and the unit type is unnameable");
+      return Result.Err("'()' never parses: the unit value has no " + "literal and the unit type is unnameable");
     }
     let save = p.no_struct_lit;
     p.no_struct_lit = false;
@@ -1422,8 +1420,7 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
         }
         if p_at(p, TokKind.RP) {
           if n.pats.len() > 1 {
-            return Result.Err("trailing comma in tuple literal "
-              + "(only the 1-tuple carries one)");
+            return Result.Err("trailing comma in tuple literal " + "(only the 1-tuple carries one)");
           }
           break;
         }
@@ -1578,8 +1575,7 @@ pub fn parse_pattern(mut p: P) -> Result[Node, string] {
     p.pos = p.pos + 1;
     if p_at(p, TokKind.RP) {
       p.pos = p.pos + 1;
-      return Result.Err("'()' never parses: the unit value has no "
-        + "literal and the unit type is unnameable");
+      return Result.Err("'()' never parses: the unit value has no " + "literal and the unit type is unnameable");
     }
     let mut n = node(NodeKind.PatTuple, p_span(p));
     loop {
@@ -1607,8 +1603,7 @@ pub fn parse_pattern(mut p: P) -> Result[Node, string] {
       }
       if p_at(p, TokKind.RP) {
         if n.pats.len() > 1 {
-          return Result.Err("trailing comma in tuple pattern "
-            + "(only the 1-tuple carries one)");
+          return Result.Err("trailing comma in tuple pattern " + "(only the 1-tuple carries one)");
         }
         break;
       }

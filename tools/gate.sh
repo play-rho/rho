@@ -338,6 +338,25 @@ want=$(cut -d' ' -f1 tests/canary/seed.sha256)
 [ "$sha" = "$want" ] || fail "canary digest drift"
 
 # ---- 4: fmt fixpoint -----------------------------------------------------------------
+# session 64: the sweep grows the two blind spots the drift audit
+# found — libs/compiler's two-level sources (parse/pexpr.rho,
+# check/pat.rho sat outside every glob) and the top-level
+# battery/kernel/zz files. tests/diag stays OUT by design: error
+# fixtures may be unparseable (fmt refuses) and reformatting would
+# move the line numbers their // expect: pins ride on.
+#
+# TWO TIERS (session 65, making the session-64 claim true): the
+# fmt-succeeds check alone catches unparseable files and format
+# non-fixpoints, NOT byte drift — a file landing unformatted
+# still passed it. Tier B byte-compares fmt output to the file
+# for the class the drift audit healed: libs/compiler's two-level
+# sources and the top-level battery/kernel/zz files (46 files,
+# all at fixpoint since the heal). The REST of the tree stays
+# tier A deliberately: boot's fmt and the self fmt disagree on
+# inline if arms (session 61's recorded law — the standing law is
+# the SELF fmt's idempotence, leg 2e, not boot byte-fixpoint),
+# tests/lang+corpus compact one-liners are parser coverage, and
+# healing them away would delete that coverage.
 leg 4 "fmt fixpoint"
 cap 300 sh -c '
 bad=0
@@ -346,11 +365,25 @@ for f in tests/corpus/*_test.rho tests/lang/*_test.rho \
          tests/print/*_test.rho tests/params/*_test.rho \
          tests/std/*_test.rho \
          std/*/lib.rho libs/compiler/lib.rho \
-         libs/compiler/*/lib.rho libs/compiler/*/*/*.rho \
+         libs/compiler/*/lib.rho libs/compiler/*/*.rho \
+         libs/compiler/*/*/*.rho \
+         libs/compiler/battery_*.rho libs/compiler/kernel_battery.rho \
+         libs/compiler/zz_*.rho \
          tests/ir/*.rho \
          tests/strops/*_test.rho tests/multiline/*_test.rho \
          tests/robust/*_test.rho; do
     ./build/rho fmt "$f" -o /dev/null >/dev/null 2>&1 || bad=1
+done
+[ "$bad" = 0 ] || exit 1
+# tier B: the drift-audit class must sit AT the boot-fmt fixpoint
+# byte-for-byte — the accidental-landing drift cannot return
+for f in libs/compiler/*/*.rho \
+         libs/compiler/battery_*.rho libs/compiler/kernel_battery.rho \
+         libs/compiler/zz_*.rho; do
+    ./build/rho fmt "$f" -o /tmp/gate-fmt-tierb.rho >/dev/null 2>&1 \
+        || { echo "  tier B fmt FAIL: $f"; bad=1; continue; }
+    cmp -s /tmp/gate-fmt-tierb.rho "$f" \
+        || { echo "  tier B DRIFT: $f"; bad=1; }
 done
 exit $bad' || fail "fmt fixpoint"
 

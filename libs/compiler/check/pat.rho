@@ -594,4 +594,3 @@ pub fn collect_variant_names(pat: Node, mut seen: Vec[string]) {
     }
   }
 }
-
