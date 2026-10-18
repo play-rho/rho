@@ -1,0 +1,74 @@
+// spec §3 — an enum operand casts by TAG (`e as i32`, the i32
+// slot; the payload stays parked). The pair had no corpus row
+// until the ring's leg-2 flight died on it: the shared lower
+// emitted TagOf (the boot lane's op) and every native isel
+// refuses it by name — fmt's own `kind as i32` walk is the mass
+// consumer. The lower now rides the match lowering's law
+// (SlotGet 0, the row's first lane); this row pins the surface
+// on the interp + wasm roads through fn boundaries (the const
+// folder cannot mask the read).
+// exit: 0
+// out: 0 1 2 3
+// out: 6
+// out: 0
+// out: 2 k
+enum Kind {
+  Leaf,
+  Pair,
+  Wide(i64),
+  Text(string),
+}
+// the degenerate row: a ONE-variant enum is the tag-only row
+// (EnumAs(1), slot_get idx 0 with no tails)
+enum One {
+  Only,
+}
+fn tag_of(e: Kind) -> i32 {
+  return e as i32;
+}
+fn tag_one(e: One) -> i32 {
+  return e as i32;
+}
+fn main() -> i32 {
+  // every variant's tag through fn boundaries, payloads parked
+  printf("{} {} {} {}\n", tag_of(Kind.Leaf), tag_of(Kind.Pair), tag_of(Kind.Wide(77)), tag_of(Kind.Text("x")));
+  // runtime-selected variants in a loop (the walk pressure the
+  // fmt module rides)
+  let mut s = 0;
+  let mut i = 0;
+  while i < 4 {
+    let e = if i == 0 {
+      Kind.Leaf
+    } else if i == 1 {
+      Kind.Pair
+    } else if i == 2 {
+      Kind.Wide(i as i64 * 10)
+    } else {
+      Kind.Text("k")
+    };
+    let t = e as i32;
+    if t == 2 {
+      s = s + 2;
+    } else {
+      s = s + t;
+    }
+    i = i + 1;
+  }
+  printf("{}\n", s);
+  // the one-variant row + the match seat (the SlotGet-0 law's
+  // other consumer) stay green together
+  printf("{}\n", tag_one(One.Only));
+  let e2 = Kind.Wide(9);
+  match e2 {
+    Kind.Wide(v) => {
+      printf("{} {}\n", e2 as i32, "k");
+      if v != 9 {
+        return 1;
+      }
+    },
+    _ => {
+      return 2;
+    },
+  }
+  return 0;
+}

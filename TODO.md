@@ -2,7 +2,7 @@
 
 Work started 2026-09-27. This file is the binding index for the rho
 language toolchain in this repository: the protocol every phase obeys,
-the map of the phases, the six open rows, and where the session log
+the map of the phases, the five open rows, and where the session log
 lives. **The roadmap is split** (row **D1**, 2026-10-11) — this file
 was a 9,107-line monolith, which had grown past the point where a row
 could be found or edited; each phase now owns a file under
@@ -24,14 +24,13 @@ still resolves (`grep -rn '<id>' docs/`).
 | Phase N — native backends | 0.3.0 | [`docs/roadmap/phase-n-native.md`](docs/roadmap/phase-n-native.md) | N1.0 done; **live** (N1.x) |
 | Phase W — the production line | 0.2.1+ | [`docs/roadmap/phase-w-production.md`](docs/roadmap/phase-w-production.md) | **live** (W.next, W.0.2.3h, W.register) |
 | Phase W.0.2.4 — the inference & preservation ladder | 0.2.x | [`docs/roadmap/phase-w-0-2-4.md`](docs/roadmap/phase-w-0-2-4.md) | done |
-| Phase D — the documentation restructure | — | this file, below | in flight (D1 done; D2/D3 open) |
-| the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-10-08--10-11.md`](docs/status-log/2026-10-08--10-11.md) |
+| Phase D — the documentation restructure | — | this file, below | done (D1–D3) |
+| the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-10-17--10-18-n1.1-tail.md`](docs/status-log/2026-10-17--10-18-n1.1-tail.md) |
 
 ## The open rows
 
-Five product rows are open (plus the Phase D documentation rows at the
-end of this file). The full row — the pins, the acceptance, the landed
-slices — lives in the phase file; this is the map onto them.
+Five product rows are open. The full row — the pins, the acceptance,
+the landed slices — lives in the phase file; this is the map onto them.
 
 - [x] **N1.0** — the native backends' internals (regalloc, ABI
       tables, asm infra, the arm64 + amd64 integer/float ISels,

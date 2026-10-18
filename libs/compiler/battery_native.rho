@@ -2654,6 +2654,35 @@ test "native 60 (twin): the pair-cell element surface — native75 builds (arm64
     },
   }
 }
+test "native 63: the enum-tag as builds — native79 (amd64; the TagOf leak closed)" {
+  // the ring leg-2 find: `e as i32` lowered to TagOf (the boot
+  // lane's op) and BOTH native isels refused it by name — the
+  // fmt module's own `kind as i32` walk is the mass consumer.
+  // The lower now rides the match lowering's law (SlotGet 0,
+  // the row's first lane; wasm bytes identical — the lane conv
+  // is the identity on the i32 tag lane). This row and its arm64
+  // twin pin the BUILD (the E2E rides the smoke's exec rows)
+  match build_native("tests/ir/native79.rho", "amd64") {
+    Result.Err(e) => {
+      panic("seam79-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(len(b) as i64 > 4000);
+    },
+  }
+}
+test "native 63 (twin): the enum-tag as builds — native79 (arm64)" {
+  match build_native("tests/ir/native79.rho", "arm64") {
+    Result.Err(e) => {
+      panic("seam79-arm64: " + e);
+    },
+    Result.Ok(b2) => {
+      assert(b2[0] == 127 && b2[1] == 69 && b2[2] == 76 && b2[3] == 70);
+      assert(len(b2) as i64 > 4000);
+    },
+  }
+}
 // session 60's cast-seat builders (the float<->int family's pin
 // rows share them): src lane + the cast inst, one fn, ret dst
 fn mk_f2i(lane_src: u32, to: IrTy, dst_ty: IrTy) -> IrFunc {

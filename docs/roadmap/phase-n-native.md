@@ -911,12 +911,23 @@ and `intrinsics.native` (D6).
       all six roads; the "arm64 eq twin's residual refusals"
       phrase below was STALE — session 62's probe found the
       seats already agree, nothing refuses for this class.]
+      [THE TAGOF LEAK CLOSED 2026-10-18 session 63 — full
+      record in the live log: the ring's 10-17 leg-2 flight died
+      at 'tag_of is the boot lane's op' — the shared lower's
+      enum-as-i32 seat still emitted IrOp.TagOf (the refusal's
+      own comment names the row law) and fmt's `kind as i32`
+      walk is the mass consumer. The one emit now rides the
+      match lowering's law (SlotGet(0,row,0)); wasm bytes
+      identical (the native79 module + the seed canary prove
+      it); corpus 100 + native79 (all five seats) + the battery
+      build rows close the coverage gap. The ring re-flights on
+      this stack.]
       NEXT (the live view): the self → native ring as a
-      time-capped CI step (leg 2 re-flights on the session-62
-      stack; its 10-17 flight died on the fmt module's
-      `kind as i32` — the TagOf leak to the native isels), then
+      time-capped CI step (leg 2 re-flights on the session-63
+      stack — the TagOf blocker closed), then
       the N1.x close-out review — std.native surface through
-      rho-pkg.
+      rho-pkg (its registered prerequisite, cross-module Call,
+      landed with seam 8h/R3).
       [SESSION 61 LANDED 2026-10-17, three slices — full records
       in the live log: (1) test 61's negative side completed
       (both named refusals pinned on BOTH isels, each by isel

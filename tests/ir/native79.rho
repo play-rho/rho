@@ -1,0 +1,78 @@
+// native79.rho — THE ENUM-TAG AS E2E: `e as i32` (the tag slot
+// read) on every seat. The ring's 10-17 leg-2 flight died on
+// exactly this shape: the shared lower emitted TagOf (the boot
+// lane's op) and the native isels refuse it by name; the fix
+// rides the match lowering's own law — SlotGet(0, row, 0), the
+// row's first lane (both native isels already seat the whole
+// SlotGet surface, EnumAs rows included). The wasm road's bytes
+// never move: TagOf emitted bare local.get/local.set, and
+// SlotGet's lane conv is the identity on the tag's i32 lane.
+// The compiler's own fmt module is the mass consumer
+// (`n.kind as i32` on every node walk) — this row is the
+// ring-leg-2 unblocker.
+enum Kind {
+  Leaf,
+  Pair,
+  Wide(i64),
+  Text(string),
+}
+fn tag_of(e: Kind) -> i32 {
+  return e as i32;
+}
+fn main() -> i32 {
+  // the degenerate rows through a fn boundary (defeats folding)
+  if tag_of(Kind.Leaf) != 0 {
+    return 2;
+  }
+  if tag_of(Kind.Pair) != 1 {
+    return 3;
+  }
+  // the payload rows: the tag reads slot 0 with the payload
+  // parked behind it (the wide + the ref payload class)
+  if tag_of(Kind.Wide(77)) != 2 {
+    return 4;
+  }
+  if tag_of(Kind.Text("x")) != 3 {
+    return 5;
+  }
+  // runtime-selected variants in a loop (the walk pressure the
+  // fmt module rides: a match on the tag, payload reads behind)
+  let mut sum: i32 = 0;
+  let mut i = 0;
+  while i < 4 {
+    let e = if i == 0 {
+      Kind.Leaf
+    } else if i == 1 {
+      Kind.Pair
+    } else if i == 2 {
+      Kind.Wide(i as i64 * 10)
+    } else {
+      Kind.Text("k")
+    };
+    let t = tag_of(e);
+    if t == 2 {
+      sum = sum + 2;
+    } else {
+      sum = sum + t;
+    }
+    i = i + 1;
+  }
+  if sum != 6 {
+    return 6;
+  }
+  // the match seat itself stays green (the SlotGet(0,row,0) law's
+  // other consumer)
+  let e2 = Kind.Wide(9);
+  match e2 {
+    Kind.Wide(v) => {
+      if v != 9 {
+        return 7;
+      }
+    },
+    _ => {
+      return 8;
+    },
+  }
+  printf("etag ok\n");
+  return 42;
+}

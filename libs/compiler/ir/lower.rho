@@ -3569,7 +3569,14 @@ fn low_as(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           }
           match v {
             Val.Reg(b) => {
-              let tag = lw.f.emit(lw.cur, IrTy.I32, IrOp.TagOf(Val.Reg(b)));
+              // the tag read rides the match lowering's own law
+              // (SlotGet 0 — the row's first lane), never TagOf:
+              // TagOf is the boot lane's op and the native isels
+              // refuse it by name (the ring leg-2 find: fmt's
+              // `kind as i32` reached the isel and died); the
+              // wasm road's bytes never move — the lane conv is
+              // the identity on the tag's i32 lane
+              let tag = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 0));
               return Val.Reg(tag);
             },
             _ => {

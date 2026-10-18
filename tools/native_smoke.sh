@@ -418,7 +418,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -847,6 +847,14 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^eqf ok$' \
         || fail "cli78 $arch: the float-eq row is missing ($out)"
       say "leg 3 ok: native78 $arch runs the float-slot eq family (numeric slots, NaN, the f64 payload — exit 42)"
+    elif [ "$probe" = native79 ]; then
+      [ "$rc" = 42 ] || fail "cli79 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      # THE ENUM-TAG AS E2E: `e as i32` (the tag slot read) — the
+      # ring leg-2 unblocker; every variant through fn boundaries,
+      # the payload rows parked, the walk loop, the match seat
+      printf '%s\n' "$out" | grep -q '^etag ok$' \
+        || fail "cli79 $arch: the enum-tag row is missing ($out)"
+      say "leg 3 ok: native79 $arch runs the enum-tag as family (tag-only + payload rows, the match seat — exit 42)"
     elif [ "$probe" = native71 ]; then
       [ "$rc" = 42 ] || fail "cli71 $arch: expected rc=42, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^shared-ZQ71$' \
@@ -1341,6 +1349,20 @@ if [ -x ./build/rho-self ]; then
     cmp -s "$TMP/mac78.exp" "$TMP/mac78.out" \
         || fail "mac78 float-eq: ($(cat "$TMP/mac78.out" | tr '\n' ' '))"
     say "leg 4 ok: the float-slot eq family execs on the mac host (numeric slots, NaN, the f64 payload — exit 42)"
+    cp tests/ir/native79.rho "$TMP/mac79.rho"
+    cap 120 ./build/rho-self build "$TMP/mac79.rho" --target=native-mac-arm64 \
+        >"$TMP/mac79.log" 2>&1 \
+        || fail "rho-self native-mac enum-tag build: $(tail -1 "$TMP/mac79.log")"
+    cp "$TMP/mac79.mac-arm64" "$TMP/mac79.run"
+    chmod +x "$TMP/mac79.run"
+    o79=$(cap 20 "$TMP/mac79.run" 2>/dev/null)
+    o79rc=$(cap 20 "$TMP/mac79.run" >/dev/null 2>&1; echo $?)
+    [ "$o79rc" = 42 ] || fail "mac79 exec: expected rc=42, got '$o79rc'"
+    printf 'etag ok\n' > "$TMP/mac79.exp"
+    printf '%s\n' "$o79" > "$TMP/mac79.out"
+    cmp -s "$TMP/mac79.exp" "$TMP/mac79.out" \
+        || fail "mac79 enum-tag: ($(cat "$TMP/mac79.out" | tr '\n' ' '))"
+    say "leg 4 ok: the enum-tag as family execs on the mac host (the ring leg-2 unblocker — exit 42)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi
