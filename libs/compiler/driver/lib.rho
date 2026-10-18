@@ -1233,7 +1233,7 @@ fn render_ty(t: Ty) -> string {
 fn dump_types_pat_binders(out: string, n: Node, d: i32) -> string {
   let k = n.kind;
   if k == NodeKind.PatBind {
-    return dump_binder(out, "let", n.name, n.ty_ann, d);
+    return dump_binder(out, "let", n.name, n.ty_ann, d, "<error>");
   }
   if k == NodeKind.PatTuple || k == NodeKind.PatOr {
     let mut o = out;
@@ -1264,14 +1264,21 @@ fn dump_types_pat_binders(out: string, n: Node, d: i32) -> string {
   }
   return out;
 }
-fn dump_binder(out: string, kind: string, name: string, t: Option[Ty], d: i32) -> string {
+// the None-placeholder is caller law (the h4 typarity find):
+// a LET/pattern binder the checker reached always carries its
+// back-filled ty_ann — None means never checked (a comptime-dead
+// arm's names) and renders boot's sem-default '<error>'; a bare
+// self param is CHECKED but deliberately keeps no type — boot's
+// NULL sem ty — and renders '<inferred>' (consts/statics keep
+// their own '<inferred>' law at their own site)
+fn dump_binder(out: string, kind: string, name: string, t: Option[Ty], d: i32, none_word: string) -> string {
   let line = indent_of(d) + kind + " " + name + ": ";
   match t {
     Option.Some(a) => {
       return out + line + render_ty(a) + "\n";
     },
     Option.None => {
-      return out + line + "<inferred>\n";
+      return out + line + none_word + "\n";
     },
   }
 }
@@ -1302,7 +1309,7 @@ fn dump_types_stmts(out: string, n: Node, d: i32, ck: Ck) -> string {
       },
       Option.None => {},
     }
-    return dump_binder(out, "let", n.name, n.ty_ann, d);
+    return dump_binder(out, "let", n.name, n.ty_ann, d, "<error>");
   }
   if n.kind == NodeKind.If {
     let mut o = dump_types_stmts(out, n.then_blk.get(), d, ck);
@@ -1364,7 +1371,7 @@ fn dump_types_fn_body(out: string, f: Node, d: i32, ck: Ck) -> string {
         Option.None => {},
       }
     }
-    o = dump_binder(o, "param", f.params.get(i).get().name, pt, d);
+    o = dump_binder(o, "param", f.params.get(i).get().name, pt, d, "<inferred>");
     i = i + 1;
   }
   match f.body {

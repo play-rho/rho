@@ -254,6 +254,7 @@ ok   file:tests/lang/for_test.rho
 ok   file:tests/lang/generic_trait_test.rho
 ok   file:tests/lang/generics_test.rho
 ok   file:tests/lang/have_threads_gate_test.rho
+ok   file:tests/lang/have_threads_shadow_test.rho
 ok   file:tests/lang/if_tail_discard_test.rho
 ok   file:tests/lang/imm_lane_test.rho
 ok   file:tests/lang/index_cast_wrap_inbounds_test.rho
@@ -369,4 +370,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-371/371 passed
+372/372 passed

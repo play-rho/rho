@@ -58,6 +58,7 @@ use comptime.eval_ubin;
 use comptime.fold_consts;
 use comptime.fold_statics;
 use comptime.comptime_bool;
+use comptime.seed_prelude_consts;
 pub use comptime.eval_const;
 pub use comptime.fold_consts;
 pub use comptime.fold_statics;
@@ -146,7 +147,6 @@ use syms.lookup_type_closure;
 use syms.method_candidates;
 use syms.syms_of;
 use syms.fn_type_of;
-use syms.check_graph;
 use ty;
 use ty.Ty;
 use ty.same;
@@ -179,7 +179,24 @@ pub use syms.Ck;
 pub use syms.GInst;
 pub use syms.StaticSym;
 pub use syms.TestSym;
-pub use syms.check_graph;
+// boot folds the prelude's consts on every check road (its
+// ck_fold_all sweeps the graph's modules, the prelude among
+// them); the wrapper seats those defaults after the graph pass
+// so every entry — build, dump, check_src — folds the capability
+// const alike (the h4 typarity find: a dead-arm prune must fold
+// have_threads on the dump road too)
+pub fn check_graph(g: Graph) -> Result[Ck, string] {
+  match syms.check_graph(g) {
+    Result.Ok(c0) => {
+      let mut ck = c0;
+      seed_prelude_consts(mut ck);
+      return Result.Ok(ck);
+    },
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+  }
+}
 pub use syms.Local;
 pub use syms.CVal;
 pub use syms.lookup_type;

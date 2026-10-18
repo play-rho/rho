@@ -1,0 +1,17 @@
+// spec: W.0.2.3h §27-5 — the capability const is sealed to the
+// profile's seat: a user redeclaration of have_threads never
+// flips the gate (the fold resolves the prelude/profile value on
+// every road — the dump road included, empirically pinned against
+// boot; --set is the one override face). The gated arm prunes
+// whole on the plain profile, zero size, zero runtime cost.
+// exit: 0
+// out: else
+const have_threads: bool = true;
+fn main() -> i32 {
+  if have_threads {
+    printf("gated\n");
+  } else {
+    printf("else\n");
+  }
+  return 0;
+}

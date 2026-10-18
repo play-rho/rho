@@ -494,6 +494,33 @@ pub fn fold_statics(mut ck: Ck, m: Module) {
     di = di + 1;
   }
 }
+// boot's ck_fold_all sweeps every module of the graph — the
+// prelude included — and its fold resolves the capability const
+// to the prelude's value even when a user module declares the
+// name (empirically pinned: a user 'const have_threads = true'
+// still folds false on boot's dump road; the build road's
+// profile put and --set overwrite the default AFTER
+// check_graph, and both win). The dump path's dead-arm prune
+// needs this seed to fold have_threads alike (the h4 typarity
+// find); the seed also pre-empts the user fold, which is boot's
+// own resolution order
+pub fn seed_prelude_consts(mut ck: Ck) {
+  let mut pi: usize = 0;
+  while pi < ck.prelude.pf.decls.len() {
+    let pd = ck.prelude.pf.decls.get(pi).get();
+    if pd.kind == NodeKind.ConstDecl && !ck.consts.has(pd.name) {
+      let mut vis = Vec[string] { buf: [], n: 0 };
+      vis.push(pd.name);
+      match eval_const(mut ck, pd.init.get(), Option.None, vis.items()) {
+        Result.Ok(v) => {
+          ck.consts.put(pd.name, v);
+        },
+        Result.Err(_) => {},
+      }
+    }
+    pi = pi + 1;
+  }
+}
 // a comptime-bool condition prunes: Some(true/false) when the cond
 // folds, None when it does not
 pub fn comptime_bool(mut ck: Ck, e: Node) -> Option[bool] {
