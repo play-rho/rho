@@ -55,6 +55,7 @@ ok   file:tests/diag/array_zero_test.rho
 ok   file:tests/diag/as_nonnum_refusal_test.rho
 ok   file:tests/diag/atomic_arity_refusal_test.rho
 ok   file:tests/diag/atomic_eq_test.rho
+ok   file:tests/diag/atomic_float_refusal_test.rho
 ok   file:tests/diag/atomic_managed_test.rho
 ok   file:tests/diag/atomic_method_refusal_test.rho
 ok   file:tests/diag/atomic_profile_refusal_test.rho
@@ -349,4 +350,4 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
-351/351 passed
+352/352 passed

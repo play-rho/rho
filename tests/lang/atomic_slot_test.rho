@@ -9,6 +9,7 @@
 // final: cas false true
 // final: w old 100 150
 // final: w cas true 200
+// final: b true true false true
 fn main() -> i32 {
   let a = Atomic.new(10);
   let old1 = a.fetch_add(5);
@@ -30,5 +31,12 @@ fn main() -> i32 {
   let wv2 = w.load();
   printf("w old {} {}\n", wold, wv);
   printf("w cas {} {}\n", wc, wv2);
+  let b = Atomic.new(true);
+  let b0 = b.load();
+  let b1 = b.cas(true, false);
+  let b2 = b.load();
+  b.store(true);
+  let b3 = b.load();
+  printf("b {} {} {} {}\n", b0, b1, b2, b3);
   return 0;
 }

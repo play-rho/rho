@@ -1,0 +1,7 @@
+// spec: W.0.2.3h h4 — §27-2's element law at the expression site:
+// a float literal never rides the atomic slot
+// expect: Atomic[f64] holds one integer or bool
+fn main() -> i32 {
+  let a = Atomic.new(1.5);
+  return 0;
+}

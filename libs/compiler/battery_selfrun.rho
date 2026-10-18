@@ -526,7 +526,7 @@ b7:
   %19 = const 1
   br b3(%19)
 b8:
-  %20 = tag_of %0
+  %20 = slot_get 0 %0[0]
   ret %20
 b9:
   br b10
