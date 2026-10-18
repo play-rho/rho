@@ -294,3 +294,23 @@ TODO items (in rough value order, none scheduled yet):
   session's 60s command cap (24/24; the whole file exceeds one
   cap — its blocks build whole native images through the
   interpreted self compiler).
+- W.TV7 — DONE (2026-10-18 session 64): THE INTERPRETER'S ENV
+  KNOBS WERE READ PER CALL — `getenv("RHO_CHECK_STACK")` sat on
+  the wasm function-RETURN path of `wasm_run`'s loop: every
+  interpreted call return paid a locked linear scan of the
+  environment array (~33% of a selfrun battery's samples — 258
+  of ~800 leaf samples in `__findenv_locked`, called straight
+  from `wasm_run`). The same shape sat on EVERY host call
+  (`RHO_TRACE_HOST` in `call_import`). Every env knob in
+  interp.c now reads ONCE per process via the file's own
+  `trace_on` lazy-static precedent (RHO_TRACE_LOAD, TRAP_DEBUG,
+  TRACE_HOST shared by its two sites, CHECK_STACK, DUMP_MEM);
+  semantics unchanged — the knobs still switch (verified live:
+  RHO_CHECK_STACK=1 prints its [ret] rows, RHO_TRACE_HOST=1 its
+  [host] rows). MEASURED (controlled, same day): selfrun_tail
+  39.9s → 31.5s (-21%); selfrun_floor 47s (the session-38
+  ledger) → 34.7s; `rho test tests` 10.7 → 9.5s; selftest
+  2172/0. The remaining selfrun cost is the interpreter's real
+  work (`step` dispatch, `push`) — the ledger's own answer
+  stands: finish the native ring rather than fight the
+  interpreter.

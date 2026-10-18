@@ -344,7 +344,9 @@ WModule *wasm_load(const u8 *bytes, usize len) {
         u8 id = rd_u8(&r);
         u64 size = rd_leb_u(&r);
         usize end = r.p + size;
-        if (getenv("RHO_TRACE_LOAD"))
+        static int trace_load = -1;
+        if (trace_load < 0) trace_load = getenv("RHO_TRACE_LOAD") ? 1 : 0;
+        if (trace_load)
             fprintf(stderr, "[load] section %u size=%" PRIu64 "\n", id,
                     (u64)size);
         switch (id) {
@@ -738,10 +740,16 @@ static u64 pop(Exe *x) {
 static u64 g_oob_addr;
 static bool g_oob_hit;
 
+// RHO_TRACE_HOST, read once for both host-call sites (call_import
+// sits on EVERY host call — the getenv-was-hot lesson again)
+static int g_trace_host = -1;
+
 static void trap(Exe *x, const char *why) {
     if (!x->trapped) {
         x->trapped = true;
-        if (getenv("RHO_TRAP_DEBUG") && x->nframes > 0) {
+        static int trap_debug = -1;
+        if (trap_debug < 0) trap_debug = getenv("RHO_TRAP_DEBUG") ? 1 : 0;
+        if (trap_debug && x->nframes > 0) {
             Frame *f = &x->frames[x->nframes - 1];
             diag_err(SPAN_NONE,
                      "wasm trap: %s [fn #%u pc %zu depth %u mem %zu pages]",
@@ -820,7 +828,9 @@ static u32 host_fd_write(Exe *x, u64 fd, u64 iovs, u64 iovs_len, u64 nwr) {
             if ((u64)ptr + len > (u64)x->mem_pages * 65536ULL) return 8;
             ssize_t n = write((int)fd, x->mem + ptr, len);
             if (n < 0) {
-                if (getenv("RHO_TRACE_HOST"))
+                if (g_trace_host < 0)
+                    g_trace_host = getenv("RHO_TRACE_HOST") ? 1 : 0;
+                if (g_trace_host)
                     fprintf(stderr, "[host] write(%" PRIu64 ") failed: %s\n",
                             fd, strerror(errno));
                 if (nwr + 4 <= (u64)x->mem_pages * 65536ULL) {
@@ -943,7 +953,8 @@ static u32 host_path_op(Exe *x, u64 *args, usize nargs, void *unused,
 static bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
                         u64 *result, bool *has_result) {
     WImport *imp = &x->m->imports[imp_idx];
-    if (getenv("RHO_TRACE_HOST")) {
+    if (g_trace_host < 0) g_trace_host = getenv("RHO_TRACE_HOST") ? 1 : 0;
+    if (g_trace_host) {
         fprintf(stderr, "[host] %s.%s(%" PRIu64 ", %" PRIu64 ", %" PRIu64 ", %" PRIu64 ")\n",
                 imp->module, imp->name,
                 nargs > 0 ? args[0] : 0, nargs > 1 ? args[1] : 0,
@@ -2318,7 +2329,14 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
             Frame *done = &x.frames[x.nframes - 1];
             x.ltop = done->lpool_mark;   // unwind the locals pool
             WType *rt = &m->types[m->funcs[done->func - nimp].typeidx];
-            if (getenv("RHO_CHECK_STACK"))
+            // env knobs on per-call paths are read ONCE per process
+            // (the trace_on law): a getenv in this return path was a
+            // locked linear scan of the environment on EVERY function
+            // return — 33% of a selfrun battery's samples
+            static int check_stack = -1;
+            if (check_stack < 0)
+                check_stack = getenv("RHO_CHECK_STACK") ? 1 : 0;
+            if (check_stack)
                 fprintf(stderr, "[ret] fn=%u top=%zu base=%zu nr=%zu\n",
                         done->func, x.vs.top, done->base, ALEN(rt->results));
             // a fn's result row may carry any width (an enum's
@@ -2347,7 +2365,9 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
                 push(&x, keep[k]);
         }
     }
-    if (getenv("RHO_DUMP_MEM")) {
+    static int dump_mem = -1;
+    if (dump_mem < 0) dump_mem = getenv("RHO_DUMP_MEM") ? 1 : 0;
+    if (dump_mem) {
         fprintf(stderr, "[mem 1280..1308]");
         for (int i = 1280; i < 1308; i++)
             fprintf(stderr, "%c", x.mem[i] >= 32 && x.mem[i] < 127 ? x.mem[i] : '.');
