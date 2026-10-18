@@ -124,6 +124,9 @@ pub struct CapEnt {
 }
 pub struct Lower {
   ck: Ck,
+  // W.0.2.3h h4: the threads profile rides the Lower (the native
+  // lane flag's own carrier law — D19's build-time fact)
+  threads: bool,
   f: IrFunc,
   // the block under construction
   cur: u32,

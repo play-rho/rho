@@ -43,9 +43,12 @@ pass=0; failn=0; skip=0
 for f in $(find tests -name '*_test.rho' | sort); do
   case "$f" in
     *io_test*|*process_test*|*083*|*time_now*|*rand_os*) skip=$((skip+1)); continue ;;
-    # W.0.2.3h h4 slice 4: the Atomic slot rides boot's emitter;
-    # the self compiler's twin is the next slice — the skip flips
-    # the day it lands (the recorded-deferral class, io_test's own)
+    # W.0.2.3h h4: the atomic corpus row needs the threads
+    # profile at BUILD time (D19); superdiff's build lane carries
+    # no --target — the row rides `rho test tests` (boot) and the
+    # selfcli channel (`rho-self test` + wasmtime, proven
+    # byte-identical) instead (io_test's own harness-artifact
+    # class)
     *atomic_slot_test*) skip=$((skip+1)); continue ;;
   esac
   rm -f build/prog.boot.wasm

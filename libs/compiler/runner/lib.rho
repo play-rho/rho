@@ -466,7 +466,13 @@ fn run_file_case(path: string) -> Verdict {
       },
     }
   }
-  let bytes = match driver.build_wasm_set(path, h.set_names, h.set_vals) {
+  // W.0.2.3h h4: a concurrent-marked file compiles under the
+  // threads profile (boot's testrun law — atomics ride it)
+  let bytes = match if h.concurrent {
+    driver.build_wasm_set_threads(path, h.set_names, h.set_vals)
+  } else {
+    driver.build_wasm_set(path, h.set_names, h.set_vals)
+  } {
     Result.Ok(b) => b,
     Result.Err(e) => {
       return Verdict { ok: false, why: "build: " + e };

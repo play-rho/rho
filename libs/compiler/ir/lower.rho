@@ -416,12 +416,17 @@ pub fn ir_fn_name(m: Module, f: Node) -> string {
 // ---- the lowering state ------------------------------------------------------------------
 // ---- the entry ---------------------------------------------------------------------------
 pub fn lower_fn_all(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node) -> Result[Vec[IrFunc], string] {
-  return lower_fn_all_t(mut ck, ls, es, m, f, false);
+  return lower_fn_all_t2(mut ck, ls, es, m, f, false, false);
 }
-// H3: the native twin — the flag rides the Lower (fmt calls
-// desugar per call site onto the native write surface; every
-// other walk is the same code)
+// H3: the native twin's wrapper (threads stays false — the native
+// atomic seat rides Phase N; the wasm lane's own wrapper below)
 pub fn lower_fn_all_t(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node, native: bool) -> Result[Vec[IrFunc], string] {
+  return lower_fn_all_t2(mut ck, ls, es, m, f, native, false);
+}
+// W.0.2.3h h4: the canonical entry — the native lane flag AND the
+// threads profile both ride the Lower (D19's build-time fact; fmt
+// calls desugar per call site onto the native write surface)
+pub fn lower_fn_all_t2(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node, native: bool, threads: bool) -> Result[Vec[IrFunc], string] {
   ck.cur_mod = m;
   // the emit-side ladder: a clone's concrete types may name
   // modules this context never imported (boot's
@@ -465,7 +470,7 @@ pub fn lower_fn_all_t(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node
       ir_ty(ret_t)
     },
   };
-  let mut lw = Lower { ck: ck, f: func_new(ir_fn_name(m, f), ret_lane, void_ret), cur: 0, dead: false, binds: Vec[Bind] { buf: [], n: 0 }, floor: 0, loops: Vec[LoopCtx] { buf: [], n: 0 }, nloops: 0, scopes: Vec[LScope] { buf: [], n: 0 }, nscopes: 0, ls: ls, es: es, err: "", caps: Vec[CapEnt] { buf: [], n: 0 }, box_reg: 0, clos: Vec[IrFunc] { buf: [], n: 0 }, nclos: 0, native: native };
+  let mut lw = Lower { ck: ck, threads: threads, f: func_new(ir_fn_name(m, f), ret_lane, void_ret), cur: 0, dead: false, binds: Vec[Bind] { buf: [], n: 0 }, floor: 0, loops: Vec[LoopCtx] { buf: [], n: 0 }, nloops: 0, scopes: Vec[LScope] { buf: [], n: 0 }, nscopes: 0, ls: ls, es: es, err: "", caps: Vec[CapEnt] { buf: [], n: 0 }, box_reg: 0, clos: Vec[IrFunc] { buf: [], n: 0 }, nclos: 0, native: native };
   match ret_lanes {
     Option.Some(ls3) => {
       lw.f.set_ret_lanes(ls3);
@@ -3084,7 +3089,7 @@ fn low_closure_fn(mut lw: Lower, e: Node, fname: string, caps: Vec[CapEnt]) -> R
       ir_ty(ret_t)
     },
   };
-  let mut lw2 = Lower { ck: lw.ck, f: func_new(fname, ret_lane, void_ret), cur: 0, dead: false, binds: Vec[Bind] { buf: [], n: 0 }, floor: 0, loops: Vec[LoopCtx] { buf: [], n: 0 }, nloops: 0, scopes: Vec[LScope] { buf: [], n: 0 }, nscopes: 0, ls: lw.ls, es: lw.es, err: "", caps: caps, box_reg: 0, clos: lw.clos, nclos: 0, native: lw.native };
+  let mut lw2 = Lower { ck: lw.ck, threads: lw.threads, f: func_new(fname, ret_lane, void_ret), cur: 0, dead: false, binds: Vec[Bind] { buf: [], n: 0 }, floor: 0, loops: Vec[LoopCtx] { buf: [], n: 0 }, nloops: 0, scopes: Vec[LScope] { buf: [], n: 0 }, nscopes: 0, ls: lw.ls, es: lw.es, err: "", caps: caps, box_reg: 0, clos: lw.clos, nclos: 0, native: lw.native };
   lw2.f.takes_box = true;
   match ret_lanes {
     Option.Some(ls3) => {
@@ -3611,6 +3616,11 @@ fn is_rc(lw: Lower, t: Ty) -> bool {
   }
   match t {
     Ty.Fn(_, _) => {
+      return true;
+    },
+    // W.0.2.3h h4: the Atomic slot is an rc-managed cell (one raw
+    // scalar field; walker 0 — the default — releases nothing)
+    Ty.Atomic(_) => {
       return true;
     },
     _ => {},
@@ -4797,9 +4807,169 @@ fn low_weak_get(mut lw: Lower, e: Node, recv: Node, elem: Ty) -> Val {
 // W.R11: the intrinsics table's lowering — boot's emit sequences
 // composed from the IR's own ops (the names resolve through irgen's
 // fn table; alloc/free ride the header-adjust pair the kernel owns)
+// W.0.2.3h h4 (§27-2): the Atomic slot's lowering — boot's twin
+// law for law: the cell is a one-field rc block (16-byte kernel
+// header; walker 0, the zero-fresh default, releases nothing),
+// the scalar at +16; new() plain-stores (a fresh block cannot be
+// visible to another thread before publication); the methods emit
+// the 0xFE family at the payload offset, cas folds old==expect at
+// the element's own width. The D19 guard rides the Lower's threads
+// flag — a build-time refusal, never a probe.
+fn low_atomic(mut lw: Lower, e: Node, id: i32) -> Val {
+  if !lw.threads {
+    if lw.native {
+      lw.err = "atomics outside the wasm32-wasi-threads target (the native atomic seat rides Phase N)";
+    } else {
+      lw.err = "atomics ride the threads target (--target=wasm32-wasi-threads; test files mark `// concurrent: true`)";
+    }
+    return Val.I64(0);
+  }
+  let recv = e.lhs.get();
+  let mut elem = Ty.Err;
+  if id == 32 {
+    // Atomic.new(v): the element rides the expression's own type
+    match expr_ty(mut lw.ck, e, Option.None) {
+      Ty.Atomic(aels) => {
+        if len(aels) == 1 {
+          elem = aels[0];
+        }
+      },
+      _ => {},
+    }
+  } else {
+    match expr_ty(mut lw.ck, recv, Option.None) {
+      Ty.Atomic(aels) => {
+        if len(aels) == 1 {
+          elem = aels[0];
+        }
+      },
+      _ => {},
+    }
+  }
+  if same(elem, Ty.Err) {
+    lw.err = "lowering: an atomic op without its element";
+    return Val.I64(0);
+  }
+  let wide = same(elem, Ty.I64) || same(elem, Ty.U64);
+  let lane = if wide {
+    IrTy.I64
+  } else {
+    IrTy.I32
+  };
+  if id == 32 {
+    let v = low_expr(mut lw, e.args.get(0).get(), Option.Some(elem));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let size = if wide {
+      24
+    } else {
+      20
+    };
+    let p = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64(size as i64))));
+    let _ = lw.f.emit(lw.cur, lane, IrOp.Store(lane, Val.Reg(p), v, 16));
+    let r = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(p)));
+    return Val.Reg(r);
+  }
+  let base = low_expr(mut lw, recv, Option.None);
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  if id == 33 {
+    // load
+    let ops = vec1(base);
+    let d = lw.f.emit(lw.cur, lane, IrOp.Atomic((0x10 + if wide {
+      1
+    } else {
+      0
+    }) as u64, if wide {
+        1
+      } else {
+        0
+      } as i32, ops));
+    return Val.Reg(d);
+  }
+  if id == 34 {
+    // store: unit
+    let v = low_expr(mut lw, e.args.get(0).get(), Option.Some(elem));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let mut ops = Vec[Val] { buf: [], n: 0 };
+    ops.push(base);
+    ops.push(v);
+    let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.Atomic((0x17 + if wide {
+      1
+    } else {
+      0
+    }) as u64, if wide {
+        1
+      } else {
+        0
+      } as i32, ops));
+    return Val.I64(0);
+  }
+  if id == 35 || id == 36 {
+    // fetch_add / fetch_sub — the OLD value yields
+    let v = low_expr(mut lw, e.args.get(0).get(), Option.Some(elem));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let mut ops = Vec[Val] { buf: [], n: 0 };
+    ops.push(base);
+    ops.push(v);
+    let sub = if id == 35 {
+      if wide {
+        0x1F
+      } else {
+        0x1E
+      }
+    } else {
+      if wide {
+        0x26
+      } else {
+        0x25
+      }
+    };
+    let d = lw.f.emit(lw.cur, lane, IrOp.Atomic(sub as u64, if wide {
+      1
+    } else {
+      0
+    } as i32, ops));
+    return Val.Reg(d);
+  }
+  // cas: the old value folds against expect at the element's width
+  let ex = low_expr(mut lw, e.args.get(0).get(), Option.Some(elem));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let wv = low_expr(mut lw, e.args.get(1).get(), Option.Some(elem));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let mut ops = Vec[Val] { buf: [], n: 0 };
+  ops.push(base);
+  ops.push(ex);
+  ops.push(wv);
+  let old = lw.f.emit(lw.cur, lane, IrOp.Atomic(if wide {
+    0x49
+  } else {
+    0x48
+  } as u64, if wide {
+      1
+    } else {
+      0
+    } as i32, ops));
+  let d = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(old), ex));
+  return Val.Reg(d);
+}
 fn low_intrinsic(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let id = e.intr;
   // W.0.2.3j (§19.1): the v128 table rides its own lowering
+  if id >= 32 {
+    // W.0.2.3h h4 (§27-2): the Atomic slot's own table
+    return low_atomic(mut lw, e, id);
+  }
   if id >= 16 {
     return low_intrinsic_v128(mut lw, e, id);
   }

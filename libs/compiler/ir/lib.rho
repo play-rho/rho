@@ -49,6 +49,8 @@ use passes;
 pub use lower.lower_fn;
 pub use lower.lower_fn_all;
 pub use lower.lower_fn_all_t;
+// W.0.2.3h h4: the canonical entry (native + threads flags)
+pub use lower.lower_fn_all_t2;
 pub use lower.ir_fn_name;
 pub use lower.ir_ty;
 pub struct Pass {

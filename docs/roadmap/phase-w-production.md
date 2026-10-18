@@ -229,10 +229,37 @@ defect references resolve there.
       unmarked, the fixed arity, the closed method set); the self
       road rides a RECORDED superdiff skip (io_test's own class —
       the self twin is the next slice); selftest 2262/0; the seed
-      canary HOLDS. REMAINING under h4 (honestly open): the SELF
-      TWIN of the emission (checker + irgen), Shared[T]'s
-      emission, and the SPAWN ANCHOR (thread_spawn + the wasi
-      spawn import + the join protocol).]
+      canary HOLDS. SLICE 5 (the self twin, 2026-10-18 session
+      65): every layer mirrors — the checker's two intercepts
+      (Atomic.new + the five methods, e.intr ids 32-37, boot's
+      wording), IrOp.Atomic (sub/width/operands — the Simd
+      family's own shape), the lowering (the cell rides the self's
+      header-ref law: k.alloc(16+w) + plain Store at +16 +
+      Retain; the D19 guard on Lower.threads — the native flag's
+      own carrier, threaded build_wasm_g -> lower_into ->
+      lower_fn_all_t2), irgen's arm (t1=16 memarg), and THE PASS
+      PIPELINE'S THREE ARMS — the find of the slice: the passes'
+      per-op matches treated the unknown Atomic as opaquely
+      useless — DCE ate the cell's def, the escape analysis
+      frame-slotted the object, and the module read garbage
+      (wasmtime agreed with the interpreter: the module itself
+      was wrong). subst_op substitutes the operands, the use-walk
+      counts them, esc_op_mentions marks the cell escaping (W.R3's
+      own law: an object flowing into an unknown op never
+      frame-sits). THE E2E: the corpus row rides the SELF road
+      (`rho-self test` 1/1 — the runner's concurrent->threads
+      seat) AND the self-built module runs under wasmtime -W
+      threads -W shared-memory with BYTE-IDENTICAL stdout to
+      boot's, rc 0. The superdiff skip's reason moved: not the
+      missing twin (it landed) but superdiff's build lane
+      carrying no --target (io_test's own harness-artifact
+      class). Proofs: battery_wasm 26/26; battery_selfrun_tail
+      24/24; battery_front 46/46; selftest 2262/0; rho test
+      tests 351/351; the seed canary HOLDS; tier-B fmt clean
+      (three drifted sources healed same-slice). REMAINING under
+      h4 (honestly open): Shared[T]'s emission and the SPAWN
+      ANCHOR (thread_spawn + the wasi spawn import + the join
+      protocol).]
 - [x] **W.0.2.3i** `become` + the Iterator protocol with for-in. — full record in the W row archives (see the intro)
 - [x] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set). — full record in the W row archives (see the intro)
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled

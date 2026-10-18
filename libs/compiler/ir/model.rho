@@ -294,6 +294,10 @@ pub enum IrOp {
   Simd(u64, i32, Vec[Val]),
   SimdV128Load(Val),
   SimdV128Store(Val, Val),
+  // W.0.2.3h h4: one atomic lane op — the 0xFE subopcode, the
+  // width (1 = i64 lanes), and the operands (addr first, then the
+  // store/rmw/cmpxchg values)
+  Atomic(u64, i32, Vec[Val]),
   Call(string, Vec[Val]),
   // module statics (H1.20 slice 6): a mutable global per scalar
   // lane, keyed "home.name"; a string static is a (ptr, len) pair
@@ -384,6 +388,9 @@ pub fn ir_op_kind_name(op: IrOp) -> string {
     },
     IrOp.SimdV128Load(_) => {
       return "SimdV128Load";
+    },
+    IrOp.Atomic(sub, wide, _) => {
+      return "Atomic(" + format("{}", sub as i64) + "," + format("{}", wide) + ")";
     },
     IrOp.SimdV128Store(_, _) => {
       return "SimdV128Store";

@@ -4720,8 +4720,8 @@ fn lower_into_t(mut funcs: Vec[IrFunc], ck: Ck, ls: Layouts, es: Vec[ELay], m: M
 fn lower_into_native(mut funcs: Vec[IrFunc], ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, d: Node, who: string) -> string {
   return lower_into_t(mut funcs, ck, ls, es, m, d, who, true);
 }
-fn lower_into(mut funcs: Vec[IrFunc], ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, d: Node, who: string) -> string {
-  match ir.lower_fn_all(ck, ls, es, m, d) {
+fn lower_into(mut funcs: Vec[IrFunc], ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, d: Node, who: string, threads: bool) -> string {
+  match ir.lower_fn_all_t2(ck, ls, es, m, d, false, threads) {
     Result.Err(e) => {
       return "lower " + m.path + "." + who + ": " + e;
     },
@@ -4840,7 +4840,7 @@ pub fn build_wasm(path: string) -> Result[[]u8, string] {
   let names = Vec[string] { buf: [], n: 0 };
   let vals = Vec[string] { buf: [], n: 0 };
   let no_exports = Vec[string] { buf: [], n: 0 };
-  match build_wasm_g(path, false, false, names, vals, no_exports) {
+  match build_wasm_g(path, false, false, names, vals, no_exports, false) {
     Result.Err(e) => {
       return Result.Err(e);
     },
@@ -4853,7 +4853,7 @@ pub fn build_wasm(path: string) -> Result[[]u8, string] {
 // root const of the loaded root (the --set law, check_src_set's)
 pub fn build_wasm_set(path: string, names: Vec[string], vals: Vec[string]) -> Result[[]u8, string] {
   let no_exports = Vec[string] { buf: [], n: 0 };
-  match build_wasm_g(path, false, false, names, vals, no_exports) {
+  match build_wasm_g(path, false, false, names, vals, no_exports, false) {
     Result.Err(e) => {
       return Result.Err(e);
     },
@@ -4869,7 +4869,7 @@ pub fn build_wasm_tests(path: string) -> Result[BuildOut, string] {
   let names = Vec[string] { buf: [], n: 0 };
   let vals = Vec[string] { buf: [], n: 0 };
   let no_exports = Vec[string] { buf: [], n: 0 };
-  return build_wasm_g(path, true, false, names, vals, no_exports);
+  return build_wasm_g(path, true, false, names, vals, no_exports, false);
 }
 // the build verb with the symbol policy's -g (H1.23): debug
 // names keep every fn in the artifact's name section
@@ -4877,7 +4877,7 @@ pub fn build_wasm_debug(path: string, debug: bool) -> Result[[]u8, string] {
   let names = Vec[string] { buf: [], n: 0 };
   let vals = Vec[string] { buf: [], n: 0 };
   let no_exports = Vec[string] { buf: [], n: 0 };
-  match build_wasm_g(path, false, debug, names, vals, no_exports) {
+  match build_wasm_g(path, false, debug, names, vals, no_exports, false) {
     Result.Err(e) => {
       return Result.Err(e);
     },
@@ -4893,7 +4893,7 @@ pub fn build_full(path: string, debug: bool) -> Result[BuildOut, string] {
   let names = Vec[string] { buf: [], n: 0 };
   let vals = Vec[string] { buf: [], n: 0 };
   let no_exports = Vec[string] { buf: [], n: 0 };
-  return build_wasm_g(path, false, debug, names, vals, no_exports);
+  return build_wasm_g(path, false, debug, names, vals, no_exports, false);
 }
 // W.R10 tail: the build verb + --export f (repeatable) — the
 // request protocol's EXPORT:f lines land here; boot's
@@ -4902,9 +4902,29 @@ pub fn build_full(path: string, debug: bool) -> Result[BuildOut, string] {
 pub fn build_full_exports(path: string, debug: bool, exports: Vec[string]) -> Result[BuildOut, string] {
   let names = Vec[string] { buf: [], n: 0 };
   let vals = Vec[string] { buf: [], n: 0 };
-  return build_wasm_g(path, false, debug, names, vals, exports);
+  return build_wasm_g(path, false, debug, names, vals, exports, false);
 }
-fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[string], set_vals: Vec[string], exports: Vec[string]) -> Result[BuildOut, string] {
+// W.0.2.3h h4: the threads-profile build — the selfcli's
+// TARGET:wasm32-wasi-threads entry (D19 rides the lower; the
+// module's memory becomes shared in the caller's post-pass)
+pub fn build_full_threads(path: string, debug: bool, exports: Vec[string]) -> Result[BuildOut, string] {
+  return build_wasm_g(path, false, debug, Vec[string] { buf: [], n: 0 }, Vec[string] { buf: [], n: 0 }, exports, true);
+}
+// the runner's seat: a `// concurrent: true` file test compiles
+// under the threads profile (boot's testrun law — §12 marks
+// thread-USING programs; atomics ride the threads target)
+pub fn build_wasm_set_threads(path: string, names: Vec[string], vals: Vec[string]) -> Result[[]u8, string] {
+  let no_exports = Vec[string] { buf: [], n: 0 };
+  match build_wasm_g(path, false, false, names, vals, no_exports, true) {
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+    Result.Ok(b) => {
+      return Result.Ok(b.bytes);
+    },
+  }
+}
+fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[string], set_vals: Vec[string], exports: Vec[string], threads: bool) -> Result[BuildOut, string] {
   match modsys.load(path) {
     Result.Err(e) => {
       return Result.Err("load: " + e);
@@ -4994,7 +5014,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                         Option.None => {},
                       }
                     }
-                    let le = lower_into(mut funcs, ck, ls, es, m, d, d.name);
+                    let le = lower_into(mut funcs, ck, ls, es, m, d, d.name, threads);
                     if le != "" {
                       return Result.Err(le);
                     }
@@ -5004,7 +5024,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                     while ki < d.methods.len() {
                       let mm = d.methods.get(ki).get();
                       if mm.gparams.len() == 0 {
-                        let le2 = lower_into(mut funcs, ck, ls, es, m, mm, mm.owner + "." + mm.name);
+                        let le2 = lower_into(mut funcs, ck, ls, es, m, mm, mm.owner + "." + mm.name, threads);
                         if le2 != "" {
                           return Result.Err(le2);
                         }
@@ -5043,7 +5063,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                       Option.None => {},
                     }
                   }
-                  let le5 = lower_into(mut funcs, ck, ls, es, pm, d2, d2.name);
+                  let le5 = lower_into(mut funcs, ck, ls, es, pm, d2, d2.name, threads);
                   if le5 != "" {
                     return Result.Err(le5);
                   }
@@ -5056,7 +5076,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               let mut ii: usize = 0;
               while ii < ck.ginsts.len() {
                 let inst = ck.ginsts.get(ii).get();
-                let le3 = lower_into(mut funcs, ck, ls, es, inst.home, inst.clone, inst.clone.name);
+                let le3 = lower_into(mut funcs, ck, ls, es, inst.home, inst.clone, inst.clone.name, threads);
                 if le3 != "" {
                   return Result.Err(le3);
                 }
@@ -5077,7 +5097,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   wrap.name = "$test" + format("{}", ti as i64);
                   wrap.body = t.decl.body;
                   let ir_name = t.home.path + "." + wrap.name;
-                  let le4 = lower_into(mut funcs, ck, ls, es, t.home, wrap, wrap.name);
+                  let le4 = lower_into(mut funcs, ck, ls, es, t.home, wrap, wrap.name, threads);
                   if le4 != "" {
                     return Result.Err(le4);
                   }

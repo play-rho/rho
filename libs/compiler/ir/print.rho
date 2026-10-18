@@ -76,6 +76,9 @@ fn op_text(op: IrOp) -> string {
     IrOp.SimdV128Store(a, v) => {
       return "v128.store " + render_val(a) + ", " + render_val(v);
     },
+    IrOp.Atomic(sub, wide, _) => {
+      return "atomic " + format("{}", sub as i64) + " w" + format("{}", wide);
+    },
     IrOp.Bin(k, a, b) => {
       return "bin " + bin_name(k) + " " + render_val(a) + ", " + render_val(b);
     },

@@ -226,7 +226,14 @@ fn main() -> i32 {
         }
         let dbg = has_flag(flags, 103);
         let quiet = has_flag(flags, 113);
-        let mut built = driver.build_full_exports(live[0], dbg, exports);
+        // W.0.2.3h h4: the threads profile rides the BUILD (D19's
+        // guard fires in the lower); the post-pass marks the
+        // memory shared before the bytes are taken
+        let mut built = if target == "wasm32-wasi-threads" {
+          driver.build_full_threads(live[0], dbg, exports)
+        } else {
+          driver.build_full_exports(live[0], dbg, exports)
+        };
         if target == "wasm32-wasi-threads" {
           // the threads profile's post-pass: the built module's
           // memory becomes shared before the bytes are taken

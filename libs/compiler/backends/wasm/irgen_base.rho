@@ -1352,6 +1352,26 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       load_val(mut g, v, IrTy.V128);
       g.code.push(instr(WOp.SimdV128Store, 0));
     },
+    IrOp.Atomic(sub, wide, ops) => {
+      // W.0.2.3h h4: the addr lane rides first; the value lanes
+      // follow at the element's own width; the payload sits at the
+      // cell's +16 (the kernel header)
+      load_val(mut g, ops.get(0).get(), IrTy.I32);
+      let vl = if wide == 1 { IrTy.I64 } else { IrTy.I32 };
+      if ops.len() > 1 {
+        load_val(mut g, ops.get(1).get(), vl);
+      }
+      if ops.len() > 2 {
+        load_val(mut g, ops.get(2).get(), vl);
+      }
+      let mut ai = instr(WOp.Atomic, sub);
+      ai.t1 = 16;
+      g.code.push(ai);
+      if sub != 0x17 && sub != 0x18 {
+        let dli = g.locs.get(ins.dst as usize).get();
+        g.code.push(instr(WOp.LocalSet, dli as u64));
+      }
+    },
     IrOp.Drop(v) => {
       load_val(mut g, v, IrTy.I32);
       g.code.push(instr(WOp.Drop, 0));
