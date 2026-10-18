@@ -1,0 +1,30 @@
+use battery_native.mk_feq_fn;
+use battery_native.mk_feq_lit_fn;
+use ir.CmpKind;
+use ir.IrFunc;
+use backends.native.isel_amd64;
+fn dump_one(tag: string, f: IrFunc) -> i32 {
+  match isel_amd64(f) {
+    Result.Err(e) => { printf("{} err: {}\n", tag, e); return 1; },
+    Result.Ok(b) => {
+      printf("{} len={}\n", tag, len(b));
+      let mut i: usize = 0;
+      while i < len(b) {
+        printf("{},", b[i] as i64);
+        i = i + 1;
+      }
+      printf("\n");
+    },
+  }
+  return 0;
+}
+fn main() -> i32 {
+  let r1 = dump_one("FEQ", mk_feq_fn(4.0, CmpKind.FEq));
+  let r2 = dump_one("FNE", mk_feq_fn(5.0, CmpKind.FNe));
+  let r3 = dump_one("FEQLIT", mk_feq_lit_fn(CmpKind.FEq));
+  let r4 = dump_one("FNELIT", mk_feq_lit_fn(CmpKind.FNe));
+  if r1 + r2 + r3 + r4 != 0 {
+    return 1;
+  }
+  return 0;
+}

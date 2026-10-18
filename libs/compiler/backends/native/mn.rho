@@ -198,10 +198,14 @@ pub fn mn_shl_r64_imm(mut a: Asm, r: i32, n: i32) {
   a.emit8(n as u8);
 }
 // movq r64, xmm (66 REX.W 0F 7E /r — the f64 lane's bits read;
-// reg seats the XMM, rm the GPR, B extends it)
+// reg seats the XMM, rm the GPR; R extends the xmm source, B the
+// gpr dest — the R bit was MISSING until session 62's rhoflt
+// find: every xmm8-15 source silently encoded as its low twin
+// (movq rcx, xmm14 read xmm6) and the eq literal path compared
+// the wrong register's bits)
 pub fn mn_movq_xmm_gpr(mut a: Asm, dr: i32, xr: i32) {
   a.emit8(102);
-  let rex = 72 | dr >> 3;
+  let rex = 72 | dr >> 3 | xr >> 3 << 2;
   a.emit8(rex as u8);
   a.emit8(15);
   a.emit8(126);
@@ -209,10 +213,12 @@ pub fn mn_movq_xmm_gpr(mut a: Asm, dr: i32, xr: i32) {
   a.emit8(m as u8);
 }
 // movq xmm, r64 (66 REX.W 0F 6E /r — the seat twin, the demo's
-// bit-pattern floats ride it)
+// bit-pattern floats ride it; R extends the xmm DEST — the same
+// session-62 class: without it a park into xmm15 landed in xmm7
+// and the subsd read the stale seat)
 pub fn mn_movq_gpr_xmm(mut a: Asm, xr: i32, sr: i32) {
   a.emit8(102);
-  let rex = 72 | sr >> 3;
+  let rex = 72 | sr >> 3 | xr >> 3 << 2;
   a.emit8(rex as u8);
   a.emit8(15);
   a.emit8(110);

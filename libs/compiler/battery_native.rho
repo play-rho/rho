@@ -1999,7 +1999,7 @@ test "isel_amd64 7a: f64 consts bridge movabs r10 + movq; the mul rides mulsd" {
     },
   }
 }
-fn mk_feq_fn(second: f64, kind: CmpKind) -> IrFunc {
+pub fn mk_feq_fn(second: f64, kind: CmpKind) -> IrFunc {
   let mut lv = Vec[u32] { buf: [3, 3, 1], n: 3 };
   let mut i1 = Vec[Inst] { buf: [], n: 0 };
   i1.push(Inst { dst: 0, op: IrOp.Const(Val.F64v(4.0)) });
@@ -2009,35 +2009,83 @@ fn mk_feq_fn(second: f64, kind: CmpKind) -> IrFunc {
   b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
   return IrFunc { name: "fc", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
 }
-test "isel_amd64 7a: eq/ne ride the arithmetic NaN law (subsd + integer flags)" {
-  // THE ARITHMETIC LAW: movapd xmm14,a; subsd xmm14,b; movq
-  // rcx,xmm14; xor eax,eax; shl rcx,1; sete — NaN never lands
-  // +-0 (NaN != NaN), -0.0-+0.0 = -0.0 loses its sign to the
-  // shift, and the verdict rides INTEGER flags alone (both
-  // docker amd64 layers mis-execute the unordered ucomisd
-  // flags: Rosetta garbles PF/CF position-dependently, qemu
-  // clears CF — the 7a exec proofs caught both)
+// the literal-y twin: the cmp's second operand rides a bare
+// F64v (native3's `b == 6.25` shape — the seat the both-reg rows
+// never touch; the xmm15 bridge + term 2's bits carry)
+pub fn mk_feq_lit_fn(kind: CmpKind) -> IrFunc {
+  let mut lv = Vec[u32] { buf: [3, 3, 1], n: 3 };
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 0, op: IrOp.Const(Val.F64v(4.0)) });
+  i1.push(Inst { dst: 2, op: IrOp.Cmp(kind, Val.Reg(0), Val.F64v(6.25)) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
+  return IrFunc { name: "fcl", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+}
+test "isel_amd64 7a: eq/ne ride THE HYBRID LAW (term 1 the old subsd arithmetic + term 2 the inf pair)" {
+  // THE HYBRID LAW (session 62: the arithmetic law alone was
+  // INFINITY-UNSAFE — bits(a-b)<<1==0 turns inf==inf FALSE, for
+  // inf-inf is NaN; caught by native78's +inf row, wasm and
+  // arm64 right, amd64 alone wrong):
+  //   eq ⟺ (a-b)<<1 == 0              — TERM 1, the old law
+  //   whole (NaN never lands +-0; -0.0 loses its sign to the
+  //   shift — NaN and +-0 NEVER read bits: the emulated layer's
+  //   bits reads of NaN are not trustworthy, and term 1 needs
+  //   none)
+  //        OR (a == b  AND  |a| == INF_PATTERN) — TERM 2, the
+  //   infinity pair: same raw bits, same sign, the sign-dropped
+  //   magnitude exactly 0x7FF0000000000000 (f32: 0x7F800000 —
+  //   NOT the all-ones magnitude, that is -1's; the first draft
+  //   compared against it and every inf row failed). Bits reads
+  //   of inf are exact. Integer flags, ZF-only latches (the
+  //   docker amd64 layers garble the ucomisd unordered flags;
+  //   a seta draft fell to the emulated CF); ne = eq xor 1
   match isel_amd64(mk_feq_fn(4.0, CmpKind.FEq)) {
     Result.Err(e) => {
       panic("feq: " + e);
     },
     Result.Ok(b) => {
-      let mut want = Vec[u8] { buf: [85, 72, 137, 229, 73, 186, 0, 0, 0, 0, 0, 0, 16, 64, 102, 73, 15, 110, 194, 73, 186, 0, 0, 0, 0, 0, 0, 16, 64, 102, 73, 15, 110, 202, 102, 68, 15, 40, 240, 242, 68, 15, 92, 241, 102, 76, 15, 126, 241, 49, 192, 72, 209, 225, 15, 148, 192, 72, 137, 192, 201, 195], n: 62 };
+      let mut want = Vec[u8] { buf: [85, 72, 137, 229, 73, 186, 0, 0, 0, 0, 0, 0, 16, 64, 102, 73, 15, 110, 194, 73, 186, 0, 0, 0, 0, 0, 0, 16, 64, 102, 73, 15, 110, 202, 102, 68, 15, 40, 240, 102, 76, 15, 126, 241, 102, 73, 15, 126, 202, 242, 68, 15, 92, 241, 49, 192, 102, 77, 15, 126, 243, 73, 193, 227, 1, 15, 148, 192, 73, 49, 202, 73, 187, 255, 255, 255, 255, 255, 255, 255, 127, 76, 33, 217, 73, 187, 0, 0, 0, 0, 0, 0, 240, 127, 76, 49, 217, 76, 9, 209, 65, 15, 148, 194, 69, 15, 182, 210, 76, 9, 208, 72, 137, 192, 201, 195], n: 116 };
       assert(eq_bytes(b, want.items()));
     },
   }
-  // ne: NaN-4.0 stays NaN -> the shifted bits differ from zero
-  // -> setne
+  // ne: the same verdict, inverted (xor 1)
   match isel_amd64(mk_feq_fn(5.0, CmpKind.FNe)) {
     Result.Err(e) => {
       panic("fne: " + e);
     },
     Result.Ok(b) => {
-      let mut want = Vec[u8] { buf: [85, 72, 137, 229, 73, 186, 0, 0, 0, 0, 0, 0, 16, 64, 102, 73, 15, 110, 194, 73, 186, 0, 0, 0, 0, 0, 0, 20, 64, 102, 73, 15, 110, 202, 102, 68, 15, 40, 240, 242, 68, 15, 92, 241, 102, 76, 15, 126, 241, 49, 192, 72, 209, 225, 15, 149, 192, 72, 137, 192, 201, 195], n: 62 };
+      let mut want = Vec[u8] { buf: [85, 72, 137, 229, 73, 186, 0, 0, 0, 0, 0, 0, 16, 64, 102, 73, 15, 110, 194, 73, 186, 0, 0, 0, 0, 0, 0, 20, 64, 102, 73, 15, 110, 202, 102, 68, 15, 40, 240, 102, 76, 15, 126, 241, 102, 73, 15, 126, 202, 242, 68, 15, 92, 241, 49, 192, 102, 77, 15, 126, 243, 73, 193, 227, 1, 15, 148, 192, 73, 49, 202, 73, 187, 255, 255, 255, 255, 255, 255, 255, 127, 76, 33, 217, 73, 187, 0, 0, 0, 0, 0, 0, 240, 127, 76, 49, 217, 76, 9, 209, 65, 15, 148, 194, 69, 15, 182, 210, 76, 9, 208, 131, 240, 1, 72, 137, 192, 201, 195], n: 119 };
       assert(eq_bytes(b, want.items()));
     },
   }
 }
+test "isel_amd64 7a: the literal-y eq/ne twin (the xmm15 bridge + the R-bit law)" {
+  // THE LITERAL SEAT (session 62's rhoflt find): the both-reg
+  // rows above never touch y-as-literal — the bridge through
+  // xmm15 (movq xmm15, r10 rides REX.WRB; without the R bit it
+  // landed in xmm7 and the subsd read the STALE seat — native3's
+  // 6.25==6.25 execed rc 7 on the docker amd64 seat) and term
+  // 2's r10 carry (the literal's own bits, straight off movabs)
+  match isel_amd64(mk_feq_lit_fn(CmpKind.FEq)) {
+    Result.Err(e) => {
+      panic("feqlit: " + e);
+    },
+    Result.Ok(b) => {
+      let mut want = Vec[u8] { buf: [85, 72, 137, 229, 73, 186, 0, 0, 0, 0, 0, 0, 16, 64, 102, 73, 15, 110, 194, 102, 68, 15, 40, 240, 102, 76, 15, 126, 241, 73, 186, 0, 0, 0, 0, 0, 0, 25, 64, 102, 77, 15, 110, 250, 242, 69, 15, 92, 247, 49, 192, 102, 77, 15, 126, 243, 73, 193, 227, 1, 15, 148, 192, 73, 49, 202, 73, 187, 255, 255, 255, 255, 255, 255, 255, 127, 76, 33, 217, 73, 187, 0, 0, 0, 0, 0, 0, 240, 127, 76, 49, 217, 76, 9, 209, 65, 15, 148, 194, 69, 15, 182, 210, 76, 9, 208, 72, 137, 192, 201, 195], n: 111 };
+      assert(eq_bytes(b, want.items()));
+    },
+  }
+  match isel_amd64(mk_feq_lit_fn(CmpKind.FNe)) {
+    Result.Err(e) => {
+      panic("fnelit: " + e);
+    },
+    Result.Ok(b) => {
+      let mut want = Vec[u8] { buf: [85, 72, 137, 229, 73, 186, 0, 0, 0, 0, 0, 0, 16, 64, 102, 73, 15, 110, 194, 102, 68, 15, 40, 240, 102, 76, 15, 126, 241, 73, 186, 0, 0, 0, 0, 0, 0, 25, 64, 102, 77, 15, 110, 250, 242, 69, 15, 92, 247, 49, 192, 102, 77, 15, 126, 243, 73, 193, 227, 1, 15, 148, 192, 73, 49, 202, 73, 187, 255, 255, 255, 255, 255, 255, 255, 127, 76, 33, 217, 73, 187, 0, 0, 0, 0, 0, 0, 240, 127, 76, 49, 217, 76, 9, 209, 65, 15, 148, 194, 69, 15, 182, 210, 76, 9, 208, 131, 240, 1, 72, 137, 192, 201, 195], n: 114 };
+      assert(eq_bytes(b, want.items()));
+    },
+  }
+}
+
 test "isel_amd64 7a: the ordered compares swap (ucomisd y,x) and fuse (ja)" {
   // 1.5 < 2.5 fused into the brif: ucomisd xmm1, xmm0 (the
   // SWAP — a<b as b>a, ja is unordered-proof); ja .true (+5);
@@ -5687,6 +5735,37 @@ test "native rt F2: the float-text walk's mnemonics pin their bytes" {
     },
     Result.Err(e) => {
       panic("movqs-rb: " + e);
+    },
+  }
+  // THE HIGH-XMM TWIN ROWS (session 62's rhoflt find): both movq
+  // helpers' REX never set the R bit — every xmm8-15 source (or
+  // dest) silently encoded as its low twin (a park into xmm15
+  // landed in xmm7; the eq literal bridge subtracted the stale
+  // seat and rhoflt execed rc 7, native3's 6.25==6.25 false).
+  // The R-bit rows pin the fixed encodings: movq rcx, xmm15
+  // (REX.WR) and movq xmm15, r10 (REX.WRB)
+  let mut b8r = Asm.new();
+  mn_movq_xmm_gpr(mut b8r, 1, 15);
+  match b8r.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 76 && b[2] == 15);
+      assert(b[3] == 126 && b[4] == 249);
+    },
+    Result.Err(e) => {
+      panic("movq-r15: " + e);
+    },
+  }
+  let mut b8s = Asm.new();
+  mn_movq_gpr_xmm(mut b8s, 15, 10);
+  match b8s.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 77 && b[2] == 15);
+      assert(b[3] == 110 && b[4] == 250);
+    },
+    Result.Err(e) => {
+      panic("movqs-x15: " + e);
     },
   }
   // movzx r64, byte [base+idx] (REX.WRB 0F B6 /r + SIB x1): the

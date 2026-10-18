@@ -1,0 +1,122 @@
+// native78.rho — THE FLOAT-SLOT EQ E2E: struct == over float
+// fields on every seat (the unpinned corner: native60, the eq
+// engine's E2E, carries no float fields). The wasm road's law is
+// numeric slot equality — +0.0 == -0.0 TRUE on both widths, NaN
+// != NaN so a NaN slot fails eq even against the same-valued
+// struct — and this row proves all three native seats agree,
+// plus the enum lane's f64 payload (the wide-payload class).
+// Session 62's probe found the seats already agree (the
+// "arm64 eq twin's residual refusals" phrase in the roadmap was
+// stale — nothing refuses for this class); this row pins it.
+struct F {
+  a: f64,
+  b: f32,
+  c: i64,
+}
+enum FT {
+  N,
+  V(f64),
+}
+struct FE {
+  t: FT,
+  s: string,
+}
+fn main() -> i32 {
+  // +0.0 == -0.0 numerically on both float widths
+  let x = F { a: 0.0, b: 0.0, c: 1 };
+  let y = F { a: -0.0, b: -0.0, c: 1 };
+  if !(x == y) {
+    return 2;
+  }
+  // magnitude differences fail, per-lane
+  if x == (F { a: 1.0, b: 0.0, c: 1 }) {
+    return 3;
+  }
+  if x == (F { a: 0.0, b: 1.5, c: 1 }) {
+    return 4;
+  }
+  if x == (F { a: 0.0, b: 0.0, c: 2 }) {
+    return 5;
+  }
+  // NaN: the numeric law — f64.ne is TRUE on NaN, so a NaN slot
+  // fails eq even against the same-valued struct
+  let n1 = F { a: 0.0 / 0.0, b: 0.0, c: 3 };
+  if n1 == (F { a: 0.0 / 0.0, b: 0.0, c: 3 }) {
+    return 6;
+  }
+  // the f32 lane's own NaN (the CS_F32 seat of the same law —
+  // NaN rides TERM 1 of the hybrid, no bits read)
+  let n2 = F { a: 0.0, b: 0.0 / 0.0, c: 3 };
+  if n2 == (F { a: 0.0, b: 0.0 / 0.0, c: 3 }) {
+    return 10;
+  }
+  // infinities: +inf equals +inf, never -inf (both widths)
+  let i1 = F { a: 1.0 / 0.0, b: 2.0, c: 4 };
+  if !(i1 == (F { a: 1.0 / 0.0, b: 2.0, c: 4 })) {
+    return 11;
+  }
+  if i1 == (F { a: -1.0 / 0.0, b: 2.0, c: 4 }) {
+    return 12;
+  }
+  let i2 = F { a: 2.0, b: 1.0 / 0.0, c: 4 };
+  if !(i2 == (F { a: 2.0, b: 1.0 / 0.0, c: 4 })) {
+    return 13;
+  }
+  if i2 == (F { a: 2.0, b: -1.0 / 0.0, c: 4 }) {
+    return 14;
+  }
+  // the f32 denormal slot (the subnormal lane)
+  let d1 = F { a: 2.0, b: 1.0e-42, c: 5 };
+  if !(d1 == (F { a: 2.0, b: 1.0e-42, c: 5 })) {
+    return 15;
+  }
+  if d1 == (F { a: 2.0, b: 0.0, c: 5 }) {
+    return 16;
+  }
+  // the enum lane's f64 payload (the wide-payload class)
+  let e1 = FE { t: FT.V(2.5), s: "k" };
+  let e2 = FE { t: FT.V(2.5), s: "k" };
+  if !(e1 == e2) {
+    return 7;
+  }
+  if e1 == (FE { t: FT.V(-0.0), s: "k" }) {
+    return 8;
+  }
+  let e3 = FE { t: FT.V(0.0), s: "k" };
+  let e4 = FE { t: FT.V(-0.0), s: "k" };
+  if !(e3 == e4) {
+    return 9;
+  }
+  // THE LITERAL SEATS through fn boundaries (the rhoflt shape —
+  // y rides a bare literal, bridged through the park register;
+  // the f32 twin rides the movd bridge)
+  if !eqf64lit(6.25) {
+    return 17;
+  }
+  if eqf64lit(6.5) {
+    return 18;
+  }
+  if eqf64lit(0.0 / 0.0) {
+    return 19;
+  }
+  if !eqf32lit(1.5) {
+    return 20;
+  }
+  if eqf32lit(2.5) {
+    return 21;
+  }
+  if eqf32lit(0.0 / 0.0) {
+    return 22;
+  }
+  if eqf32lit(1.0 / 0.0) {
+    return 23;
+  }
+  printf("eqf ok\n");
+  return 42;
+}
+fn eqf64lit(v: f64) -> bool {
+  return v == 6.25;
+}
+fn eqf32lit(v: f32) -> bool {
+  return v == 1.5;
+}

@@ -209,6 +209,30 @@ test "macho: a larger image grows the page count and stays lawful" {
   // hashOff = 122 still (ident is fixed); codeLimit = 32784
   let cl = m[(cd + 32) as usize] as i64 * 16777216 + m[(cd + 33) as usize] as i64 * 65536 + m[(cd + 34) as usize] as i64 * 256 + m[(cd + 35) as usize] as i64;
   assert(cl == 32784);
+  // the last-page raw law at the SECOND geometry: page 2 is the
+  // 16-byte tail [32768, 32784) — hashed RAW, and provably NOT the
+  // zero-padded form (the writer's geometry always leaves a 16-byte
+  // tail: sig_off = le_off + 16 over a page-aligned le_off)
+  let mut tail = make([]u8, 16, 0);
+  let mut ti: usize = 0;
+  while ti < 16 {
+    tail[ti] = m[(32768 + ti) as usize];
+    ti = ti + 1;
+  }
+  let want = sha256(tail);
+  let mut tj: usize = 0;
+  while tj < 32 {
+    assert(m[cd + 122 + 64 + tj] == want[tj]);
+    tj = tj + 1;
+  }
+  let mut pad = make([]u8, MACHO_PAGE as usize, 0);
+  let mut pk: usize = 0;
+  while pk < 16 {
+    pad[pk] = tail[pk];
+    pk = pk + 1;
+  }
+  let padded = sha256(pad);
+  assert(padded[0] != want[0] || padded[15] != want[15]);
 }
 test "macho: refusals are by name (empty image, the sanity cap)" {
   match macho_static(make([]u8, 0)) {

@@ -890,10 +890,32 @@ and `intrinsics.native` (D6).
       CHILD'S NEXT BLOCKERS ARE NOW UNREGISTERED TERRITORY — the
       native_ring leg 2 (the interpreted native child, cap 3h)
       re-flights on this stack.]
+      [THE FLOAT-EQ HYBRID LAW + THE R-BIT CLASS LANDED 2026-10-18
+      session 62's second slice — full record in the live log:
+      amd64's arithmetic eq law was INFINITY-UNSAFE (inf−inf is
+      NaN, so bits(a−b)<<1==0 read inf==inf FALSE); the hybrid
+      keeps term 1 whole and adds TERM 2, the infinity pair
+      (same raw bits AND sign-dropped magnitude == INF_PATTERN —
+      0x7FF0000000000000 / f32 0x7F800000, never the all-ones
+      mask). The finish's own find: BOTH movq mnemonics built
+      REX without the R bit — every xmm8-15 operand encoded as
+      its low twin; the eq literal bridge parked into xmm7 (not
+      xmm15), the subsd read the stale seat, and native3 execed
+      rc 7 (caught by the smoke's rhoflt leg, NOT by the battery
+      — the 7a pins never touched y-as-literal; the coverage
+      law: the pin matrix must cover reg/literal/spill on each
+      side). conv_mov_amd64's two f64 slot bridges also called
+      the wrong-direction helper (latent since R1). native78
+      (the float-slot eq E2E, +0.0==-0.0 / NaN / ±inf / the
+      denormal / the enum payload / the literal seats) green on
+      all six roads; the "arm64 eq twin's residual refusals"
+      phrase below was STALE — session 62's probe found the
+      seats already agree, nothing refuses for this class.]
       NEXT (the live view): the self → native ring as a
       time-capped CI step (leg 2 re-flights on the session-62
-      stack), then the N1.x close-out review — the arm64 eq
-      twin's residual refusals, std.native surface through
+      stack; its 10-17 flight died on the fmt module's
+      `kind as i32` — the TagOf leak to the native isels), then
+      the N1.x close-out review — std.native surface through
       rho-pkg.
       [SESSION 61 LANDED 2026-10-17, three slices — full records
       in the live log: (1) test 61's negative side completed

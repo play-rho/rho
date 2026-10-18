@@ -1,0 +1,30 @@
+use driver.build_native;
+use driver.build_native_mac;
+use std.io;
+const path: string = "";
+const seat: string = "";
+const out: string = "";
+fn main() -> i32 {
+  if seat == "mac" {
+    match build_native_mac(path) {
+      Result.Err(e) => { printf("build err: {}\n", e); return 1; },
+      Result.Ok(b) => {
+        match io.write_file(out, str_from_bytes(b, len(b) as i32)) {
+          Result.Ok(_) => { return 0; },
+          Result.Err(e2) => { printf("io err: {}\n", e2); return 1; },
+        }
+      },
+    }
+  } else {
+    match build_native(path, seat) {
+      Result.Err(e) => { printf("build err: {}\n", e); return 1; },
+      Result.Ok(b) => {
+        match io.write_file(out, str_from_bytes(b, len(b) as i32)) {
+          Result.Ok(_) => { return 0; },
+          Result.Err(e2) => { printf("io err: {}\n", e2); return 1; },
+        }
+      },
+    }
+  }
+  return 0;
+}

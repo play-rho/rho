@@ -1225,24 +1225,6 @@ fn emit_xor32_1(mut a: Asm, r: i32) {
   a.emit8(m as u8);
   a.emit8(1);
 }
-// subsd xmm14, [rbp-8(slot)-8] — the both-spilled eq/ne arm (the
-// second operand rides its slot; the first owns the reload
-// scratch)
-fn emit_subsd_mem(mut a: Asm, slot: i32) {
-  a.emit8(242);
-  a.emit8(68);
-  a.emit8(15);
-  a.emit8(92);
-  emit_slot_modrm(mut a, 14, slot);
-}
-// subss xmm14, [rbp-8(slot)-8] — the f32 twin (F3, opcode 5C)
-fn emit_subss_mem(mut a: Asm, slot: i32) {
-  a.emit8(243);
-  a.emit8(68);
-  a.emit8(15);
-  a.emit8(92);
-  emit_slot_modrm(mut a, 14, slot);
-}
 // movq rcx, xmm14 (the bits bridge — 66 REX.W+R 0F 7E /r)
 fn emit_movq_gpr_xmm14(mut a: Asm) {
   a.emit8(102);
@@ -1252,21 +1234,183 @@ fn emit_movq_gpr_xmm14(mut a: Asm) {
   let m = 192 | (14 & 7) << 3 | 1;
   a.emit8(m as u8);
 }
-// shl rcx, 1 — drops the sign bit (+-0 both test as zero);
-// the shift's own ZF carries the verdict
-fn emit_shl1_rcx(mut a: Asm) {
-  a.emit8(72);
-  a.emit8(209);
-  a.emit8(225);
-}
 // movd ecx, xmm14 + shl ecx, 1 — the f32 eq/ne tail (the bits
 // are FOUR; the 32-bit shift drops the sign, ZF the verdict)
 fn emit_movd_ecx_xmm14(mut a: Asm) {
   mn_movd_gpr_xmm(mut a, 1, 14);
 }
-fn emit_shl1_ecx32(mut a: Asm) {
-  a.emit8(209);
-  a.emit8(225);
+// shl r, 1 — ALWAYS the C1 /4 ib long form, never the D1 /4
+// one-bit short form: TODAY's docker amd64 layer (session 62's
+// hand-asm bisect, value-pinned) mis-executes REX'd D1 shl —
+// 0x7FF0000000000000<<1 read back 0xE0.. — while the imm8 form
+// of the same shift computes it right; the bits-equal law's
+// sign-drop on both float widths
+fn emit_shl1_r(mut a: Asm, r: i32, w64: i32) {
+  let mut rex = r >> 3;
+  if w64 == 1 {
+    rex = rex | 8;
+  }
+  if rex != 0 {
+    let rb = 64 | rex;
+    a.emit8(rb as u8);
+  }
+  a.emit8(193);
+  // C1 is the imm8 GROUP opcode: the reg field is the OPERATION
+  // (/4 = shl), the register rides rm — a reg-field register here
+  // would emit ROL (the first draft's bug, caught by the docker
+  // exec of the probe)
+  let m = 224 | r & 7;
+  a.emit8(m as u8);
+  a.emit8(1);
+}
+// and r, r (21 /r — reg=sr rm=dr; the bits-equal tail's mantissa
+// mask and the NaN combine; REX.W only on the f64 lane — THE
+// UNIFORM-WIDTH LAW: a lane's tail rides ONE width throughout,
+// the docker amd64 layer mis-executes the mixed-width chain the
+// first f32 draft rode (32-bit shls feeding a 64-bit or/and)
+fn emit_and_r_r(mut a: Asm, dr: i32, sr: i32, w64: i32) {
+  let mut rex = sr >> 3 << 2 | dr >> 3;
+  if w64 == 1 {
+    rex = rex | 8;
+  }
+  if rex != 0 {
+    let rb = 64 | rex;
+    a.emit8(rb as u8);
+  }
+  a.emit8(33);
+  let m = 192 | (sr & 7) << 3 | dr & 7;
+  a.emit8(m as u8);
+}
+// or r, r (09 /r) and cmp r, r (39 /r) at the lane's width
+fn emit_or_r_r(mut a: Asm, dr: i32, sr: i32, w64: i32) {
+  let mut rex = sr >> 3 << 2 | dr >> 3;
+  if w64 == 1 {
+    rex = rex | 8;
+  }
+  if rex != 0 {
+    let rb = 64 | rex;
+    a.emit8(rb as u8);
+  }
+  a.emit8(9);
+  let m = 192 | (sr & 7) << 3 | dr & 7;
+  a.emit8(m as u8);
+}
+fn emit_xor_r_r(mut a: Asm, dr: i32, sr: i32, w64: i32) {
+  let mut rex = sr >> 3 << 2 | dr >> 3;
+  if w64 == 1 {
+    rex = rex | 8;
+  }
+  if rex != 0 {
+    let rb = 64 | rex;
+    a.emit8(rb as u8);
+  }
+  a.emit8(49);
+  let m = 192 | (sr & 7) << 3 | dr & 7;
+  a.emit8(m as u8);
+}
+fn emit_cmp_r_r(mut a: Asm, r1: i32, r2: i32, w64: i32) {
+  let mut rex = r2 >> 3 << 2 | r1 >> 3;
+  if w64 == 1 {
+    rex = rex | 8;
+  }
+  if rex != 0 {
+    let rb = 64 | rex;
+    a.emit8(rb as u8);
+  }
+  a.emit8(57);
+  let m = 192 | (r2 & 7) << 3 | r1 & 7;
+  a.emit8(m as u8);
+}
+// mov r, imm32 at 32-bit width (B8+r id, zero-extended — the f32
+// lane's mask carry; the f64 lane rides movabs)
+fn emit_mov_r_imm32(mut a: Asm, r: i32, v: i32) {
+  if r > 7 {
+    a.emit8(65);
+  }
+  let rb2 = 184 + (r & 7);
+  a.emit8(rb2 as u8);
+  a.emit32le(v as u32);
+}
+// shr r, imm8 at the lane's width (C1 /5 ib)
+fn emit_shr_r_imm(mut a: Asm, r: i32, n: i32, w64: i32) {
+  let mut rex = r >> 3;
+  if w64 == 1 {
+    rex = rex | 8;
+  }
+  if rex != 0 {
+    let rb = 64 | rex;
+    a.emit8(rb as u8);
+  }
+  a.emit8(193);
+  let m = 224 | r & 7;
+  a.emit8(m as u8);
+  a.emit8(n as u8);
+}
+// cmp r, imm32 at the lane's width (81 /7 id)
+fn emit_cmp_r_imm(mut a: Asm, r: i32, v: i32, w64: i32) {
+  let mut rex = r >> 3;
+  if w64 == 1 {
+    rex = rex | 8;
+  }
+  if rex != 0 {
+    let rb = 64 | rex;
+    a.emit8(rb as u8);
+  }
+  a.emit8(129);
+  let m = 248 | r & 7;
+  a.emit8(m as u8);
+  a.emit32le(v as u32);
+}
+// subsd/subss xmm14, [rbp-8(slot)-8] — the hybrid law's term-1
+// subtraction (the arithmetic law's own emitter, restored: NaN
+// and +-0 are term 1's job and never read bits)
+fn emit_subsd_mem(mut a: Asm, slot: i32) {
+  a.emit8(242);
+  a.emit8(68);
+  a.emit8(15);
+  a.emit8(92);
+  emit_slot_modrm(mut a, 14, slot);
+}
+fn emit_subss_mem(mut a: Asm, slot: i32) {
+  a.emit8(243);
+  a.emit8(68);
+  a.emit8(15);
+  a.emit8(92);
+  emit_slot_modrm(mut a, 14, slot);
+}
+// mov r, [rbp-8(slot)-8] (8B /r — the bits-equal law's y read:
+// the operand's raw bits straight off its spill slot, 48 for
+// the f64 lane, plain 32 for f32)
+fn emit_mov_r_slot(mut a: Asm, w64: i32, r: i32, slot: i32) {
+  if w64 == 1 {
+    a.emit8(72);
+  }
+  let mut rex = r >> 3;
+  if rex != 0 {
+    let rb = 64 | rex;
+    a.emit8(rb as u8);
+  }
+  a.emit8(139);
+  emit_slot_modrm(mut a, r, slot);
+}
+// mov r, xmm — THE BITS READ (66 0F 7E /r reg=xmm rm=gpr for the
+// f64 lane with REX.R carrying xmm8-15 and REX.B the gpr; the
+// f32 twin rides movd with no REX.W). Not mn_movq_xmm_gpr: its
+// REX never sets the R bit, which mis-encodes every xmm8-15 read
+fn emit_movbits_gpr_xmm(mut a: Asm, w64: i32, r: i32, xr: i32) {
+  a.emit8(102);
+  let mut rex = xr >> 3 << 2 | r >> 3;
+  if w64 == 1 {
+    rex = rex | 8;
+  }
+  if rex != 0 {
+    let rb = 64 | rex;
+    a.emit8(rb as u8);
+  }
+  a.emit8(15);
+  a.emit8(126);
+  let m = 192 | (xr & 7) << 3 | r & 7;
+  a.emit8(m as u8);
 }
 // the SysV float argregs seat per class (each class counts its
 // own positions — a mixed call runs the two counters apart)
@@ -2117,7 +2261,10 @@ fn conv_mov_amd64(mut a: Asm, tlk: i32, slk: i32, dst: i32, src: i32) -> Result[
     return Result.Ok(0);
   }
   if slk == 3 && tlk == 1 {
-    mn_movq_gpr_xmm(mut a, dst, src);
+    // f64 slot value into its i64 unified slot: the bits ride
+    // movq GPR <- XMM (the direction the first draft had wrong —
+    // the gpr<-xmm twin, not the xmm<-gpr park)
+    mn_movq_xmm_gpr(mut a, dst, src);
     return Result.Ok(0);
   }
   if slk == 0 && tlk == 3 {
@@ -2126,7 +2273,10 @@ fn conv_mov_amd64(mut a: Asm, tlk: i32, slk: i32, dst: i32, src: i32) -> Result[
     return Result.Ok(0);
   }
   if slk == 3 && tlk == 0 {
-    mn_movq_gpr_xmm(mut a, 10, src);
+    // f64 slot value into its i32 unified slot: park the 64 bits
+    // in r10 through movq GPR <- XMM, then wrap to 32 (the same
+    // direction fix — the park is a gpr, never an xmm)
+    mn_movq_xmm_gpr(mut a, 10, src);
     emit_rr32(mut a, 137, 10, dst);
     return Result.Ok(0);
   }
@@ -4690,27 +4840,38 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             },
           }
           if k == CmpKind.FEq || k == CmpKind.FNe {
-            // THE ARITHMETIC LAW: eq(a,b) ⟺ bits(a-b) << 1 == 0 —
-            // NaN-NaN and NaN-x stay NaN (magnitude never zero),
-            // -0.0-+0.0 = -0.0 loses its sign to the shift. The
-            // verdict rides INTEGER flags alone: both docker amd64
-            // layers mis-execute the unordered ucomisd flags
-            // (Rosetta: PF/CF position-dependent garbage; qemu:
-            // CF cleared), caught by the 7a exec proofs. eq/ne
-            // never fuse (no branch-side ucomisd exists here)
+            // THE HYBRID LAW (session 62: the arithmetic law it
+            // descends from was INFINITY-UNSAFE — bits(a-b)<<1==0
+            // turns inf==inf FALSE, for inf-inf is NaN; caught by
+            // native78's +inf row, wasm-and-arm64 right, amd64
+            // alone wrong):
+            //   eq ⟺ (a - b) << 1 == 0          — TERM 1, the old
+            //   arithmetic law whole: NaN never lands +-0, and
+            //   -0.0-(+0.0) loses its sign to the shift (NaN and
+            //   +-0 NEVER read bits — the emulated layer's bits
+            //   reads of NaN are not trustworthy)
+            //   OR (a == b  AND  |a| == MAX64)  — TERM 2, the
+            //   infinity pair: same raw bits (same sign) and the
+            //   sign-dropped magnitude equal to the all-ones
+            //   mask — exactly +-inf; bits reads of inf are
+            //   exact. The verdict rides INTEGER flags and ZF-only
+            // latches throughout (both docker amd64 layers
+            // mis-execute the unordered ucomisd flags; a seta
+            // draft fell to the emulated CF). eq/ne never fuse;
+            // term 1 keeps the old law's proven exec skeleton
             let h = sel_home(mut sel, ins.dst);
             match amd64_regcode(h.reg) {
               Result.Err(e) => {
                 return Result.Err(e);
               },
               Result.Ok(dr) => {
+                let mut w64v = 1;
+                if cln == 2 {
+                  w64v = 0;
+                }
+                // seat x into xmm14 (the reload scratch)
                 if both {
                   emit_flt_load(mut a, cln, 14, xslot);
-                  if cln == 2 {
-                    emit_subss_mem(mut a, yslot);
-                  } else {
-                    emit_subsd_mem(mut a, yslot);
-                  }
                 } else {
                   if xspill {
                     emit_flt_load(mut a, cln, 14, xslot);
@@ -4731,79 +4892,89 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                       },
                     }
                   }
-                  if yspill {
-                    if cln == 2 {
-                      emit_subss_mem(mut a, yslot);
-                    } else {
-                      emit_subsd_mem(mut a, yslot);
-                    }
+                }
+                // rcx = bits(a), captured BEFORE the subtraction
+                emit_movbits_gpr_xmm(mut a, w64v, 1, 14);
+                // r10 = bits(b): the slot straight off memory, a
+                // literal straight off its bits, a register
+                // through the bits read
+                if both || yspill {
+                  emit_mov_r_slot(mut a, w64v, 10, yslot);
+                  if cln == 2 {
+                    emit_subss_mem(mut a, yslot);
                   } else {
-                    // a literal y bridges through sel_opnd's
-                    // xmm14 — the SAME register that holds x's
-                    // seat: the subsd would read y-y and eq
-                    // would always hold (8i). Bridge the literal
-                    // through xmm15 (the def park — free here);
-                    // an f32 compare's literal rides the F32 BITS
-                    // through movd (F4b)
-                    match y {
-                      Val.F64v(yv) => {
-                        if cln == 2 {
-                          let bits32 = f32_bits(yv as f32) as i64;
-                          emit_movabs(mut a, 10, bits32);
-                          mn_movd_xmm_gpr(mut a, 15, 10);
-                          mn_f32_rr(mut a, 92, 14, 15);
-                        } else {
-                          let bits = f64_bits(yv) as i64;
-                          emit_movabs(mut a, 10, bits);
-                          emit_movq_xmm_gpr(mut a, 15, 10);
-                          emit_f64_rr(mut a, 92, 14, 15);
-                        }
-                      },
-                      _ => {
-                        match sel_opnd(mut sel, mut a, y) {
-                          Result.Err(e) => {
-                            return Result.Err(e);
-                          },
-                          Result.Ok(ys) => {
-                            match amd64_xmmcode(ys) {
-                              Result.Err(e) => {
-                                return Result.Err(e);
-                              },
-                              Result.Ok(yr) => {
-                                if cln == 2 {
-                                  mn_f32_rr(mut a, 92, 14, yr);
-                                } else {
-                                  emit_f64_rr(mut a, 92, 14, yr);
-                                }
-                              },
-                            }
-                          },
-                        }
-                      },
-                    }
+                    emit_subsd_mem(mut a, yslot);
+                  }
+                } else {
+                  match y {
+                    Val.F64v(yv) => {
+                      if cln == 2 {
+                        emit_movabs(mut a, 10, f32_bits(yv as f32) as i64);
+                        mn_movd_xmm_gpr(mut a, 15, 10);
+                        mn_f32_rr(mut a, 92, 14, 15);
+                      } else {
+                        emit_movabs(mut a, 10, f64_bits(yv) as i64);
+                        mn_movq_gpr_xmm(mut a, 15, 10);
+                        emit_f64_rr(mut a, 92, 14, 15);
+                      }
+                    },
+                    _ => {
+                      match sel_opnd(mut sel, mut a, y) {
+                        Result.Err(e) => {
+                          return Result.Err(e);
+                        },
+                        Result.Ok(ys) => {
+                          match amd64_xmmcode(ys) {
+                            Result.Err(e) => {
+                              return Result.Err(e);
+                            },
+                            Result.Ok(yr) => {
+                              emit_movbits_gpr_xmm(mut a, w64v, 10, yr);
+                              if cln == 2 {
+                                mn_f32_rr(mut a, 92, 14, yr);
+                              } else {
+                                emit_f64_rr(mut a, 92, 14, yr);
+                              }
+                            },
+                          }
+                        },
+                      }
+                    },
                   }
                 }
-                // the bits to RCX (free — the shift reserve),
-                // sign out; the shl's own ZF is the verdict; the
-                // bool dst zeroes first (setcc writes one byte —
-                // the shifted bits must never leak into it).
-                // The f32 tail moves FOUR bits and shifts ecx
-                // at 32-bit width (F4b)
-                if cln == 2 {
-                  emit_movd_ecx_xmm14(mut a);
-                } else {
-                  emit_movq_gpr_xmm14(mut a);
-                }
+                // TERM 1: bits(a-b)<<1 == 0 — the old law's own
+                // tail (r11 = the difference's bits, the shift
+                // drops the sign, the shl's ZF is the verdict)
                 emit_xor32(mut a, dr);
+                emit_movbits_gpr_xmm(mut a, w64v, 11, 14);
+                emit_shl1_r(mut a, 11, w64v);
+                emit_setcc(mut a, 4, dr);
+                // TERM 2: the infinity pair — (a^b) | (|a| ^ M0)
+                // == 0 ⟺ same raw bits AND sign-dropped magnitude
+                // all-ones (f32's M0 is 0x7FFFFFFF)
+                emit_xor_r_r(mut a, 10, 1, w64v);
                 if cln == 2 {
-                  emit_shl1_ecx32(mut a);
+                  emit_movabs(mut a, 11, 2147483647);
                 } else {
-                  emit_shl1_rcx(mut a);
+                  emit_movabs(mut a, 11, 9223372036854775807);
                 }
-                if k == CmpKind.FEq {
-                  emit_setcc(mut a, 4, dr);
+                emit_and_r_r(mut a, 1, 11, w64v);
+                // |a| ^ INF_PATTERN: the sign-dropped magnitude
+                // of +-inf (NOT the all-ones magnitude — that is
+                // -1's; the first draft compared against it and
+                // every inf row failed)
+                if cln == 2 {
+                  emit_movabs(mut a, 11, 2139095040);
                 } else {
-                  emit_setcc(mut a, 5, dr);
+                  emit_movabs(mut a, 11, 9218868437227405312);
+                }
+                emit_xor_r_r(mut a, 1, 11, w64v);
+                emit_or_r_r(mut a, 1, 10, w64v);
+                emit_setcc(mut a, 4, 10);
+                emit_movzx8(mut a, 10);
+                emit_or_r_r(mut a, dr, 10, w64v);
+                if k == CmpKind.FNe {
+                  emit_xor32_1(mut a, dr);
                 }
                 if h.scratch {
                   sel_store_back(mut sel, mut a, ins.dst, h.reg);
