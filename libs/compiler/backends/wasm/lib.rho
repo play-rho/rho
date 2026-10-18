@@ -168,6 +168,9 @@ pub fn write(m: WModule) -> Vec[u8] {
   }
   sm.table_min = m.table_min;
   sm.mem_min = m.mem_min;
+  // W.0.2.3h h4: the threads profile's memory law rides the bridge
+  sm.mem_max = m.mem_max;
+  sm.mem_shared = m.mem_shared;
   sm.import_mem_mod = m.import_mem_mod;
   let mut gi: usize = 0;
   while gi < m.globals.len() {

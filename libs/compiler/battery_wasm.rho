@@ -1723,3 +1723,303 @@ test "kernel fill tails: sb_fill pads spaces, sb_zfill pads zeros around a sign"
   assert(r.out1 == "   0007-007abc");
   assert(r.results.get(0).get() == 3);
 }
+// ---- W.0.2.3h h4: the atomic family's self twin (slice 2) ------------------------------
+// does a byte window live in the serialized module (the pin law:
+// the expected literals are wat2wasm's own bytes, boot's twin)
+fn has_seq(hay: []u8, a: i32, b: i32, c: i32, d: i32) -> bool {
+  let mut i: usize = 0;
+  while i + 4 <= len(hay) {
+    if hay[i] == a as u8 && hay[i + 1] == b as u8 && hay[i + 2] == c as u8 && hay[i + 3] == d as u8 {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
+test "wasm h4: the atomic family's bytes and the single-threaded exec fold" {
+  // every seated subopcode serializes FE <sub> <align> <off>
+  let mut subs = make([]i64, 13, 0);
+  subs[0] = 0x00;
+  subs[1] = 0x01;
+  subs[2] = 0x02;
+  subs[3] = 0x10;
+  subs[4] = 0x11;
+  subs[5] = 0x17;
+  subs[6] = 0x18;
+  subs[7] = 0x1E;
+  subs[8] = 0x1F;
+  subs[9] = 0x25;
+  subs[10] = 0x26;
+  subs[11] = 0x48;
+  subs[12] = 0x49;
+  // the natural alignment of every seat: 2 (i32 lanes), 3 for
+  // the six i64 ones — COMPUTED shape (atomic_natural_align's
+  // table), the first draft hand-filled 0s and missed every i32
+  let mut aligns = make([]i64, 13, 2);
+  aligns[2] = 3;
+  aligns[4] = 3;
+  aligns[6] = 3;
+  aligns[8] = 3;
+  aligns[10] = 3;
+  aligns[12] = 3;
+  let mut si: usize = 0;
+  while si < 13 {
+    let mut m = wmod_new();
+    let mut body = Vec[WInstr] { buf: [], n: 0 };
+    let mut lg = instr(WOp.LocalGet, 0);
+    lg.t1 = 0;
+    body.push(lg);
+    body.push(instr(WOp.Atomic, subs[si] as u64));
+    body.push(instr(WOp.Drop, 0));
+    ktest_fn(mut m, "t", mut body, 1, 0);
+    let bin = write(m);
+    assert(has_seq(bin.items(), 254, subs[si] as i32, aligns[si] as i32, 0));
+    si = si + 1;
+  }
+  // the offset immediate rides t1: FE 10 02 08
+  let mut m2 = wmod_new();
+  let mut body2 = Vec[WInstr] { buf: [], n: 0 };
+  let mut at = instr(WOp.Atomic, 0x10);
+  at.t1 = 8;
+  body2.push(instr(WOp.LocalGet, 0));
+  body2.push(at);
+  body2.push(instr(WOp.Drop, 0));
+  ktest_fn(mut m2, "t", mut body2, 1, 0);
+  let bin2 = write(m2);
+  assert(has_seq(bin2.items(), 254, 0x10, 2, 8));
+  // the exec fold (boot's atomic_exec_fold twin, answer for
+  // answer): store 10; add->10; sub->15; xchg99->12; xchg12->12
+  // (match, mem 7); wait32(12)->1; wait32(7)->2; notify->0;
+  // store64 100; add64->100. 10+15+12+12+1+2+0+100 = 152
+  let mut m3 = wmod_new();
+  m3.mem_min = 1;
+  let mut b3 = Vec[WInstr] { buf: [], n: 0 };
+  b3.push(instr(WOp.I32Const, 40));
+  b3.push(instr(WOp.I32Const, 10));
+  b3.push(instr(WOp.Atomic, 0x17));
+  b3.push(instr(WOp.I32Const, 40));
+  b3.push(instr(WOp.I32Const, 5));
+  b3.push(instr(WOp.Atomic, 0x1E));
+  b3.push(instr(WOp.LocalSet, 0));
+  b3.push(instr(WOp.I32Const, 40));
+  b3.push(instr(WOp.I32Const, 3));
+  b3.push(instr(WOp.Atomic, 0x25));
+  b3.push(instr(WOp.LocalGet, 0));
+  b3.push(instr(WOp.I32Add, 0));
+  b3.push(instr(WOp.LocalSet, 0));
+  b3.push(instr(WOp.I32Const, 40));
+  b3.push(instr(WOp.I32Const, 99));
+  b3.push(instr(WOp.I32Const, 7));
+  b3.push(instr(WOp.Atomic, 0x48));
+  b3.push(instr(WOp.LocalGet, 0));
+  b3.push(instr(WOp.I32Add, 0));
+  b3.push(instr(WOp.LocalSet, 0));
+  b3.push(instr(WOp.I32Const, 40));
+  b3.push(instr(WOp.I32Const, 12));
+  b3.push(instr(WOp.I32Const, 7));
+  b3.push(instr(WOp.Atomic, 0x48));
+  b3.push(instr(WOp.LocalGet, 0));
+  b3.push(instr(WOp.I32Add, 0));
+  b3.push(instr(WOp.LocalSet, 0));
+  b3.push(instr(WOp.I32Const, 40));
+  b3.push(instr(WOp.I32Const, 12));
+  b3.push(instr(WOp.I64Const, (-1 as i64) as u64));
+  b3.push(instr(WOp.Atomic, 0x01));
+  b3.push(instr(WOp.LocalGet, 0));
+  b3.push(instr(WOp.I32Add, 0));
+  b3.push(instr(WOp.LocalSet, 0));
+  b3.push(instr(WOp.I32Const, 40));
+  b3.push(instr(WOp.I32Const, 7));
+  b3.push(instr(WOp.I64Const, (-1 as i64) as u64));
+  b3.push(instr(WOp.Atomic, 0x01));
+  b3.push(instr(WOp.LocalGet, 0));
+  b3.push(instr(WOp.I32Add, 0));
+  b3.push(instr(WOp.LocalSet, 0));
+  b3.push(instr(WOp.I32Const, 40));
+  b3.push(instr(WOp.I32Const, 1));
+  b3.push(instr(WOp.Atomic, 0x00));
+  b3.push(instr(WOp.LocalGet, 0));
+  b3.push(instr(WOp.I32Add, 0));
+  b3.push(instr(WOp.LocalSet, 0));
+  b3.push(instr(WOp.I32Const, 8));
+  b3.push(instr(WOp.I64Const, 100));
+  b3.push(instr(WOp.Atomic, 0x18));
+  b3.push(instr(WOp.I32Const, 8));
+  b3.push(instr(WOp.I64Const, 50));
+  b3.push(instr(WOp.Atomic, 0x1F));
+  b3.push(instr(WOp.I32WrapI64, 0));
+  b3.push(instr(WOp.LocalGet, 0));
+  b3.push(instr(WOp.I32Add, 0));
+  ktest_fn(mut m3, "t", mut b3, 0, 1);
+  let ld3 = wkld(m3);
+  let mut args3 = Vec[u64] { buf: [], n: 0 };
+  let r3 = wasm_run(ld3, "t", args3, 1 << 22);
+  assert(r3.ok);
+  assert((r3.results.get(0).get() as u32) as i32 == 152);
+}
+test "wasm h4: loader refusals + the shared-memory flags law" {
+  // a valid atomic module, then two byte-patched twins
+  let mut m = wmod_new();
+  let mut body = Vec[WInstr] { buf: [], n: 0 };
+  body.push(instr(WOp.LocalGet, 0));
+  body.push(instr(WOp.Atomic, 0x10));
+  body.push(instr(WOp.Drop, 0));
+  ktest_fn(mut m, "t", mut body, 1, 0);
+  let bin = write(m);
+  // find FE 10 02 00 and patch in a copy
+  let mut at: usize = 0;
+  let mut found = false;
+  let mut i: usize = 0;
+  while i + 4 <= len(bin.items()) {
+    if bin.items()[i] == 254 && bin.items()[i + 1] == 0x10 {
+      at = i;
+      found = true;
+    }
+    i = i + 1;
+  }
+  assert(found);
+  let mut bad1 = Vec[u8] { buf: [], n: 0 };
+  let mut k: usize = 0;
+  while k < len(bin.items()) {
+    if k == at + 1 {
+      bad1.push(0x77);
+    } else {
+      bad1.push(bin.items()[k]);
+    }
+    k = k + 1;
+  }
+  match load(bad1.items()) {
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "unseated atomic subopcode"));
+    },
+  }
+  let mut bad2 = Vec[u8] { buf: [], n: 0 };
+  let mut k2: usize = 0;
+  while k2 < len(bin.items()) {
+    if k2 == at + 2 {
+      bad2.push(3);
+    } else {
+      bad2.push(bin.items()[k2]);
+    }
+    k2 = k2 + 1;
+  }
+  match load(bad2.items()) {
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "alignment above natural"));
+    },
+  }
+  // the shared memory flags law: (memory 1 4 shared) pins the
+  // section bytes 05 04 01 03 01 04 and round-trips the flags
+  let mut sm = wmod_new();
+  sm.mem_min = 1;
+  sm.mem_max = 4;
+  sm.mem_shared = true;
+  let sb = write(sm);
+  let mut sfound = false;
+  let mut j: usize = 0;
+  while j + 6 <= len(sb.items()) {
+    if sb.items()[j] == 5 && sb.items()[j + 1] == 4 && sb.items()[j + 2] == 1 && sb.items()[j + 3] == 3 && sb.items()[j + 4] == 1 && sb.items()[j + 5] == 4 {
+      sfound = true;
+    }
+    j = j + 1;
+  }
+  assert(sfound);
+  match load(sb.items()) {
+    Result.Ok(lm) => {
+      assert(lm.mem_shared);
+      assert(lm.mem_max == 4);
+    },
+    Result.Err(_) => {
+      assert(false);
+    },
+  }
+}
+test "wasm h4: loader refusals + the shared-memory flags law" {
+  // a valid atomic module, then two byte-patched twins
+  let mut m = wmod_new();
+  let mut body = Vec[WInstr] { buf: [], n: 0 };
+  body.push(instr(WOp.LocalGet, 0));
+  body.push(instr(WOp.Atomic, 0x10));
+  body.push(instr(WOp.Drop, 0));
+  ktest_fn(mut m, "t", mut body, 1, 0);
+  let bin = write(m);
+  // find FE 10 02 00 and patch in a copy
+  let mut at: usize = 0;
+  let mut found = false;
+  let mut i: usize = 0;
+  while i + 4 <= len(bin.items()) {
+    if bin.items()[i] == 254 && bin.items()[i + 1] == 0x10 {
+      at = i;
+      found = true;
+    }
+    i = i + 1;
+  }
+  assert(found);
+  let mut bad1 = Vec[u8] { buf: [], n: 0 };
+  let mut k: usize = 0;
+  while k < len(bin.items()) {
+    if k == at + 1 {
+      bad1.push(0x77);
+    } else {
+      bad1.push(bin.items()[k]);
+    }
+    k = k + 1;
+  }
+  match load(bad1.items()) {
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "unseated atomic subopcode"));
+    },
+  }
+  let mut bad2 = Vec[u8] { buf: [], n: 0 };
+  let mut k2: usize = 0;
+  while k2 < len(bin.items()) {
+    if k2 == at + 2 {
+      bad2.push(3);
+    } else {
+      bad2.push(bin.items()[k2]);
+    }
+    k2 = k2 + 1;
+  }
+  match load(bad2.items()) {
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "alignment above natural"));
+    },
+  }
+  // the shared memory flags law: (memory 1 4 shared) pins the
+  // section bytes 05 04 01 03 01 04 and round-trips the flags
+  let mut sm = wmod_new();
+  sm.mem_min = 1;
+  sm.mem_max = 4;
+  sm.mem_shared = true;
+  let sb = write(sm);
+  let mut sfound = false;
+  let mut j: usize = 0;
+  while j + 6 <= len(sb.items()) {
+    if sb.items()[j] == 5 && sb.items()[j + 1] == 4 && sb.items()[j + 2] == 1 && sb.items()[j + 3] == 3 && sb.items()[j + 4] == 1 && sb.items()[j + 5] == 4 {
+      sfound = true;
+    }
+    j = j + 1;
+  }
+  assert(sfound);
+  match load(sb.items()) {
+    Result.Ok(lm) => {
+      assert(lm.mem_shared);
+      assert(lm.mem_max == 4);
+    },
+    Result.Err(_) => {
+      assert(false);
+    },
+  }
+}

@@ -143,6 +143,14 @@ pub enum WOp {
   Simd,
   SimdV128Load,
   SimdV128Store,
+  // W.0.2.3h h4 (the wasi-threads profile): the 0xFE atomic
+  // family — the SIMD family's own carrier shape (imm = the
+  // subopcode, t1 = the memarg offset). The seated subops (pinned
+  // against wat2wasm --enable-threads, boot's twin table):
+  //   00 notify  01 wait32  02 wait64
+  //   10/11 i32/i64 atomic load   17/18 atomic store
+  //   1E/1F rmw.add  25/26 rmw.sub  48/49 rmw.cmpxchg
+  Atomic,
 }
 // the spec bytes of one opcode: prefix 0 = single byte, 0xFC the
 // sat-trunc family (their codes ride a uleb that stays one byte)
@@ -557,8 +565,46 @@ pub fn op_bytes(op: WOp) -> OpBytes {
     WOp.SimdV128Store => {
       return ob(253, 11);
     },
+    // W.0.2.3h h4: serialized by encode_instr's own 0xFE path
+    // (the marker keeps the match exhaustive)
+    WOp.Atomic => {
+      return ob(254, 0);
+    },
   }
   return ob(0, 255);
+}
+// W.0.2.3h h4: the natural alignment (log2 bytes) of one seated
+// atomic subopcode — i64 lanes and wait64 align at 8 (3), the i32
+// family and notify/wait32 at 4 (2). Pinned against wat2wasm
+// --enable-threads (boot's atomic_natural_align twin).
+pub fn atomic_natural_align(sub: u64) -> u8 {
+  if sub == 0x11 || sub == 0x18 || sub == 0x1F || sub == 0x26 || sub == 0x49 || sub == 0x02 {
+    return 3;
+  }
+  return 2;
+}
+// the seated subopcode set (read_code refuses anything else — a
+// named refusal, never a silent NOP; boot's wasm_atomic_seated twin)
+pub fn atomic_seated(sub: u64) -> bool {
+  if sub == 0x00 || sub == 0x01 || sub == 0x02 {
+    return true;
+  }
+  if sub == 0x10 || sub == 0x11 {
+    return true;
+  }
+  if sub == 0x17 || sub == 0x18 {
+    return true;
+  }
+  if sub == 0x1E || sub == 0x1F {
+    return true;
+  }
+  if sub == 0x25 || sub == 0x26 {
+    return true;
+  }
+  if sub == 0x48 || sub == 0x49 {
+    return true;
+  }
+  return false;
 }
 // bytes -> op: Nop doubles as the unknown-code answer (the loader
 // treats it as a no-op, mirroring boot's tolerance)
@@ -577,6 +623,11 @@ pub fn op_from_bytes(prefix: u8, code: u8) -> WOp {
       return WOp.I64TruncSatF64;
     }
     return WOp.Nop;
+  }
+  if prefix == 254 {
+    // W.0.2.3h h4: the atomic family — the subopcode rides imm
+    // (read_code's own 0xFE path sets it); the exec arm keys on it
+    return WOp.Atomic;
   }
   if code == 0 {
     return WOp.Unreachable;

@@ -198,6 +198,11 @@ pub struct Module {
   funcs: Vec[i32],
   table_min: i32,
   mem_min: i32,
+  // W.0.2.3h h4: the threads profile's memory law — a shared
+  // memory (flags 0x03) REQUIRES a max; 0 = absent keeps the
+  // historical min-only section (flags 0x00)
+  mem_max: i32,
+  mem_shared: bool,
   // W.R10: non-empty = the one memory rides the import section
   // (kind 0x02) under this module name instead of a defined
   // memory section — the --import-memory writer surface
@@ -210,7 +215,7 @@ pub struct Module {
   names: Vec[NameEnt],
 }
 pub fn new_module() -> Module {
-  return Module { types: Vec[FuncType] { buf: [], n: 0 }, imports: Vec[Import] { buf: [], n: 0 }, funcs: Vec[i32] { buf: [], n: 0 }, table_min: -1, mem_min: -1, import_mem_mod: "", globals: Vec[Global] { buf: [], n: 0 }, exports: Vec[Export] { buf: [], n: 0 }, elems: Vec[Elem] { buf: [], n: 0 }, codes: Vec[Func] { buf: [], n: 0 }, datas: Vec[Data] { buf: [], n: 0 }, names: Vec[NameEnt] { buf: [], n: 0 } };
+  return Module { types: Vec[FuncType] { buf: [], n: 0 }, imports: Vec[Import] { buf: [], n: 0 }, funcs: Vec[i32] { buf: [], n: 0 }, table_min: -1, mem_min: -1, mem_max: 0, mem_shared: false, import_mem_mod: "", globals: Vec[Global] { buf: [], n: 0 }, exports: Vec[Export] { buf: [], n: 0 }, elems: Vec[Elem] { buf: [], n: 0 }, codes: Vec[Func] { buf: [], n: 0 }, datas: Vec[Data] { buf: [], n: 0 }, names: Vec[NameEnt] { buf: [], n: 0 } };
 }
 // ---- encoding --------------------------------------------------------------------------
 fn sec(mut out: Vec[u8], id: u8, payload: Vec[u8]) {
@@ -301,10 +306,23 @@ pub fn Module.encode(self) -> Vec[u8] {
     sec(mut out, 4, s);
   }
   if self.mem_min >= 0 && len(self.import_mem_mod) == 0 {
+    // W.0.2.3h h4: the flags law (boot's twin, pinned against
+    // wat2wasm's `(memory 1 4 shared)`): 0x00 min-only, 0x01
+    // min+max, 0x03 shared (max required)
     let mut s = Vec[u8] { buf: [], n: 0 };
     put_uleb(mut s, 1);
-    s.push(0);
-    put_uleb(mut s, self.mem_min as u64);
+    if self.mem_shared {
+      s.push(3);
+      put_uleb(mut s, self.mem_min as u64);
+      put_uleb(mut s, self.mem_max as u64);
+    } else if self.mem_max > 0 {
+      s.push(1);
+      put_uleb(mut s, self.mem_min as u64);
+      put_uleb(mut s, self.mem_max as u64);
+    } else {
+      s.push(0);
+      put_uleb(mut s, self.mem_min as u64);
+    }
     sec(mut out, 5, s);
   }
   if self.globals.len() > 0 {
@@ -648,8 +666,18 @@ pub fn decode(b: []u8) -> Result[Module, string] {
         return Result.Err("two memories");
       }
       rd_count(mut srd)?;
-      srd.want(0)?;
+      let flags = srd.byte()?;
+      // W.0.2.3h h4: 0x00 min-only, 0x01 min+max, 0x03 shared
+      // (max required); anything else (0x02 memory64 and friends)
+      // refuses
+      if flags != 0 && flags != 1 && flags != 3 {
+        return Result.Err("memory flags");
+      }
       m.mem_min = srd.uleb()? as i32;
+      if flags == 1 || flags == 3 {
+        m.mem_max = srd.uleb()? as i32;
+      }
+      m.mem_shared = flags == 3;
     } else if id == 6 {
       parse_global_sec(mut srd, mut m)?;
     } else if id == 7 {

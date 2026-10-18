@@ -128,6 +128,10 @@ pub struct WModule {
   // -1 = no table/memory section
   table_min: i32,
   mem_min: i32,
+  // W.0.2.3h h4: the threads profile's memory law (0 = no max;
+  // shared requires one — the flags-0x03 law)
+  mem_max: i32,
+  mem_shared: bool,
   // W.R10: non-empty = the memory rides the import section under
   // this module name (--import-memory's writer surface)
   import_mem_mod: string,
@@ -137,5 +141,5 @@ pub struct WModule {
   debug_names: bool,
 }
 pub fn wmod_new() -> WModule {
-  return WModule { types: Vec[WType] { buf: [], n: 0 }, imports: Vec[WImport] { buf: [], n: 0 }, funcs: Vec[WFunc] { buf: [], n: 0 }, globals: Vec[WGlobal] { buf: [], n: 0 }, exports: Vec[WExport] { buf: [], n: 0 }, elems: Vec[WElem] { buf: [], n: 0 }, datas: Vec[WData] { buf: [], n: 0 }, table_min: -1, mem_min: -1, import_mem_mod: "", lib_artifact: false, debug_names: false };
+  return WModule { types: Vec[WType] { buf: [], n: 0 }, imports: Vec[WImport] { buf: [], n: 0 }, funcs: Vec[WFunc] { buf: [], n: 0 }, globals: Vec[WGlobal] { buf: [], n: 0 }, exports: Vec[WExport] { buf: [], n: 0 }, elems: Vec[WElem] { buf: [], n: 0 }, datas: Vec[WData] { buf: [], n: 0 }, table_min: -1, mem_min: -1, mem_max: 0, mem_shared: false, import_mem_mod: "", lib_artifact: false, debug_names: false };
 }

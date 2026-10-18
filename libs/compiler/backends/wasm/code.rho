@@ -13,6 +13,8 @@ use ops;
 use ops.WOp;
 use ops.op_bytes;
 use ops.op_from_bytes;
+use ops.atomic_natural_align;
+use ops.atomic_seated;
 use ops.OpBytes;
 use std.wasm;
 use std.wasm.Rd;
@@ -53,6 +55,22 @@ pub fn encode_instr(mut out: Vec[u8], in2: WInstr) {
     }
     wasm.put_uleb(mut out, 4);
     wasm.put_uleb(mut out, 0);
+    return;
+  }
+  if in2.op == WOp.Atomic {
+    // W.0.2.3h h4: the threads family — 0xFE + LEB subopcode
+    // (imm), then the memarg: natural alignment by lane width
+    // (i32/notify/wait32 align 2, i64/wait64 align 3 — pinned
+    // against wat2wasm, boot's atomic_natural_align twin) and the
+    // offset immediate (t1, -1 = none reads 0)
+    out.push(254);
+    wasm.put_uleb(mut out, in2.imm);
+    wasm.put_uleb(mut out, atomic_natural_align(in2.imm) as u64);
+    if in2.t1 > 0 {
+      wasm.put_uleb(mut out, in2.t1 as u64);
+    } else {
+      wasm.put_uleb(mut out, 0);
+    }
     return;
   }
   let b = op_bytes(in2.op);
@@ -130,7 +148,7 @@ fn rdb(mut rd: Rd) -> i32 {
 }
 // the flat instruction list off a body slice; stops after the
 // function's final END
-pub fn read_code(body: []u8) -> Vec[WInstr] {
+pub fn read_code(body: []u8) -> Result[Vec[WInstr], string] {
   let mut out = Vec[WInstr] { buf: [], n: 0 };
   let mut rd = wasm.rd_new(body);
   let mut depth = 0;
@@ -139,7 +157,7 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
     let first = match rd.byte() {
       Result.Ok(b) => b,
       Result.Err(_) => {
-        return out;
+        return Result.Ok(out);
       },
     };
     let mut prefix: u8 = 0;
@@ -151,7 +169,7 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
       let sub = match rd.uleb() {
         Result.Ok(v) => v,
         Result.Err(_) => {
-          return out;
+          return Result.Ok(out);
         },
       };
       let mut sin = instr(WOp.Simd, sub);
@@ -160,7 +178,7 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
         sin.t1 = match rd.byte() {
           Result.Ok(b) => b as i32,
           Result.Err(_) => {
-            return out;
+            return Result.Ok(out);
           },
         };
       } else if sub <= 0x0B {
@@ -182,9 +200,43 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
       code = match rd.byte() {
         Result.Ok(b) => b,
         Result.Err(_) => {
-          return out;
+          return Result.Ok(out);
         },
       };
+    }
+    if first == 254 {
+      // W.0.2.3h h4: the atomic family — subopcode in imm, memarg
+      // offset in t1. An unseated subopcode or an alignment above
+      // natural is a NAMED refusal (boot's r.bad twin — the
+      // threads proposal's validation law), never a silent NOP
+      let sub = match rd.uleb() {
+        Result.Ok(v) => v,
+        Result.Err(_) => {
+          return Result.Ok(out);
+        },
+      };
+      if !atomic_seated(sub) {
+        return Result.Err("wasm: unseated atomic subopcode " + format("{}", sub as i64));
+      }
+      let align = match rd.uleb() {
+        Result.Ok(v) => v,
+        Result.Err(_) => {
+          return Result.Ok(out);
+        },
+      };
+      if align > atomic_natural_align(sub) as u64 {
+        return Result.Err("wasm: atomic alignment above natural");
+      }
+      let off = match rd.uleb() {
+        Result.Ok(v) => v,
+        Result.Err(_) => {
+          return Result.Ok(out);
+        },
+      };
+      let mut ain = instr(WOp.Atomic, sub);
+      ain.t1 = off as i32;
+      out.push(ain);
+      continue;
     }
     let op = op_from_bytes(prefix, code);
     let mut in2 = instr(op, 0);
@@ -194,7 +246,7 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
         let bt = match rd.byte() {
           Result.Ok(b) => b,
           Result.Err(_) => {
-            return out;
+            return Result.Ok(out);
           },
         };
         if bt == 64 {
@@ -207,7 +259,7 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
         in2.imm = match rd.uleb() {
           Result.Ok(v) => v,
           Result.Err(_) => {
-            return out;
+            return Result.Ok(out);
           },
         };
       },
@@ -216,7 +268,7 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
         in2.imm = match rd.uleb() {
           Result.Ok(v) => v,
           Result.Err(_) => {
-            return out;
+            return Result.Ok(out);
           },
         };
         let _ = rd.byte();
@@ -225,7 +277,7 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
         let count = match rd.uleb() {
           Result.Ok(v) => v,
           Result.Err(_) => {
-            return out;
+            return Result.Ok(out);
           },
         };
         in2.imm = count;
@@ -234,7 +286,7 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
           let t = match rd.uleb() {
             Result.Ok(v) => v as i32,
             Result.Err(_) => {
-              return out;
+              return Result.Ok(out);
             },
           };
           in2.targets.push(t);
@@ -245,7 +297,7 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
         in2.imm = match rd.sleb() {
           Result.Ok(v) => (v as u32) as u64,
           Result.Err(_) => {
-            return out;
+            return Result.Ok(out);
           },
         };
       },
@@ -253,7 +305,7 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
         in2.imm = match rd.sleb() {
           Result.Ok(v) => v as u64,
           Result.Err(_) => {
-            return out;
+            return Result.Ok(out);
           },
         };
       },
@@ -265,7 +317,7 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
         while k < 4 {
           let b = rdb(mut rd);
           if b < 0 {
-            return out;
+            return Result.Ok(out);
           }
           bits = bits + b as f64 * pow2(k as i64 * 8);
           k = k + 1;
@@ -278,7 +330,7 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
         while k < 8 {
           let b = rdb(mut rd);
           if b < 0 {
-            return out;
+            return Result.Ok(out);
           }
           bits = bits | b as u64 << k as u64 * 8;
           k = k + 1;
@@ -290,7 +342,7 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
         in2.imm = match rd.uleb() {
           Result.Ok(v) => v,
           Result.Err(_) => {
-            return out;
+            return Result.Ok(out);
           },
         };
       },
@@ -300,7 +352,7 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
       WOp.End => {
         if depth == 0 {
           out.push(in2);
-          return out;
+          return Result.Ok(out);
         }
         depth = depth - 1;
       },
@@ -308,7 +360,7 @@ pub fn read_code(body: []u8) -> Vec[WInstr] {
     }
     out.push(in2);
   }
-  return out;
+  return Result.Ok(out);
 }
 // 2^n by exact doubling/halving (f64 steps are exact; subnormal
 // results included)

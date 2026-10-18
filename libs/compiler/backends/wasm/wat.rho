@@ -33,7 +33,7 @@ fn vt_name(t: ValT) -> string {
   }
   return "?";
 }
-fn op_name(op: WOp) -> string {
+fn op_name(op: WOp, imm: u64) -> string {
   match op {
     WOp.Simd => {
       return "simd";
@@ -43,6 +43,50 @@ fn op_name(op: WOp) -> string {
     },
     WOp.SimdV128Store => {
       return "v128.store";
+    },
+    WOp.Atomic => {
+      // W.0.2.3h h4: the wat name rides the subopcode (boot's
+      // wat_atomic twin)
+      if imm == 0x00 {
+        return "memory.atomic.notify";
+      }
+      if imm == 0x01 {
+        return "memory.atomic.wait32";
+      }
+      if imm == 0x02 {
+        return "memory.atomic.wait64";
+      }
+      if imm == 0x10 {
+        return "i32.atomic.load";
+      }
+      if imm == 0x11 {
+        return "i64.atomic.load";
+      }
+      if imm == 0x17 {
+        return "i32.atomic.store";
+      }
+      if imm == 0x18 {
+        return "i64.atomic.store";
+      }
+      if imm == 0x1E {
+        return "i32.atomic.rmw.add";
+      }
+      if imm == 0x1F {
+        return "i64.atomic.rmw.add";
+      }
+      if imm == 0x25 {
+        return "i32.atomic.rmw.sub";
+      }
+      if imm == 0x26 {
+        return "i64.atomic.rmw.sub";
+      }
+      if imm == 0x48 {
+        return "i32.atomic.rmw.cmpxchg";
+      }
+      if imm == 0x49 {
+        return "i64.atomic.rmw.cmpxchg";
+      }
+      return "?atomic";
     },
     WOp.Unreachable => {
       return "unreachable";
@@ -594,7 +638,14 @@ pub fn wat(m: WModule) -> string {
     }
   };
   if m.mem_min >= 0 && len(m.import_mem_mod) == 0 {
-    parts.push("  (memory " + format("{}", m.mem_min as i64) + ")\n");
+    // W.0.2.3h h4: the threads profile's memory renders its shape
+    if m.mem_shared {
+      parts.push("  (memory " + format("{}", m.mem_min as i64) + " " + format("{}", m.mem_max as i64) + " shared)\n");
+    } else if m.mem_max > 0 {
+      parts.push("  (memory " + format("{}", m.mem_min as i64) + " " + format("{}", m.mem_max as i64) + ")\n");
+    } else {
+      parts.push("  (memory " + format("{}", m.mem_min as i64) + ")\n");
+    }
   }
   {
     let mut i: usize = 0;
@@ -644,7 +695,7 @@ fn wat_body(mut parts: Vec[string], f: WFunc) {
         parts.push("    f64.const " + format("{}", in2.fimm) + "\n");
       },
       WOp.LocalGet | WOp.LocalSet | WOp.LocalTee | WOp.GlobalGet | WOp.GlobalSet | WOp.Call | WOp.Br | WOp.BrIf => {
-        parts.push("    " + op_name(in2.op) + " " + format("{}", in2.imm) + "\n");
+        parts.push("    " + op_name(in2.op, in2.imm) + " " + format("{}", in2.imm) + "\n");
       },
       WOp.CallIndirect => {
         parts.push(" call_indirect (type $t" + format("{}", in2.imm) + ")\n");
@@ -674,7 +725,7 @@ fn wat_body(mut parts: Vec[string], f: WFunc) {
         parts.push("    end\n");
       },
       _ => {
-        parts.push("    " + op_name(in2.op) + "\n");
+        parts.push("    " + op_name(in2.op, in2.imm) + "\n");
       },
     }
     pc = pc + 1;

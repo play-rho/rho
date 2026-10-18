@@ -94,6 +94,9 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
   }
   m.table_min = sm.table_min;
   m.mem_min = sm.mem_min;
+  // W.0.2.3h h4: the threads profile's memory law rides the load
+  m.mem_max = sm.mem_max;
+  m.mem_shared = sm.mem_shared;
   m.import_mem_mod = sm.import_mem_mod;
   let mut gi: usize = 0;
   while gi < sm.globals.len() {
@@ -156,7 +159,15 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
   while ci < sm.codes.len() && ci < m.funcs.len() {
     let mut f = m.funcs.get(ci).get();
     f.locals = decode_locals(sm.codes.get(ci).get().locals);
-    f.code = read_code(sm.codes.get(ci).get().body);
+    // W.0.2.3h h4: read_code's named refusals (the unseated
+    // atomic subopcode, an alignment above natural) propagate —
+    // a silent truncation would hand exec a wrong body
+    f.code = match read_code(sm.codes.get(ci).get().body) {
+      Result.Ok(list) => list,
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    };
     resolve_targets(f.code);
     ci = ci + 1;
   }
@@ -1622,6 +1633,143 @@ fn step(mut x: Exe) -> i32 {
       }
       wr_u64(mut x.mem, a, v);
       return 0;
+    },
+    WOp.Atomic => {
+      // W.0.2.3h h4: the atomic family's single-threaded fold
+      // (boot's twin, answer for answer): loads/stores/rmw are
+      // their plain twins; notify wakes nothing (0); wait answers
+      // 1 (not-equal) or 2 (timed-out — a matching wait would
+      // deadlock, and the deterministic fold is the immediate
+      // timeout; the clock/random shims' own law)
+      let off = in2.t1 as u64;
+      if in2.imm == 0x00 {
+        // notify: addr, count
+        let _count = pop(mut x);
+        let a = pop(mut x) + off;
+        if a >= mem_size(x) as u64 {
+          trap(mut x, "out of bounds memory access");
+          return 2;
+        }
+        push(mut x, 0);
+        return 0;
+      }
+      if in2.imm == 0x01 || in2.imm == 0x02 {
+        // wait32/wait64: addr, expected, timeout
+        let _timeout = pop(mut x);
+        let expected = pop(mut x);
+        let a = pop(mut x) + off;
+        if in2.imm == 0x01 {
+          if a + 4 > mem_size(x) as u64 {
+            trap(mut x, "out of bounds memory access");
+            return 2;
+          }
+          let v = rd_u32(x.mem, a) as u64;
+          push(mut x, if v != m32(expected) { 1 } else { 2 });
+          return 0;
+        }
+        if a + 8 > mem_size(x) as u64 {
+          trap(mut x, "out of bounds memory access");
+          return 2;
+        }
+        let v2 = rd_u64(x.mem, a);
+        push(mut x, if v2 != expected { 1 } else { 2 });
+        return 0;
+      }
+      if in2.imm == 0x10 || in2.imm == 0x11 {
+        // atomic loads
+        let a = pop(mut x) + off;
+        if in2.imm == 0x10 {
+          if a + 4 > mem_size(x) as u64 {
+            trap(mut x, "out of bounds memory access");
+            return 2;
+          }
+          push(mut x, rd_u32(x.mem, a) as u64);
+          return 0;
+        }
+        if a + 8 > mem_size(x) as u64 {
+          trap(mut x, "out of bounds memory access");
+          return 2;
+        }
+        push(mut x, rd_u64(x.mem, a));
+        return 0;
+      }
+      if in2.imm == 0x17 || in2.imm == 0x18 {
+        // atomic stores
+        let v = pop(mut x);
+        let a = pop(mut x) + off;
+        if in2.imm == 0x17 {
+          if a + 4 > mem_size(x) as u64 {
+            trap(mut x, "out of bounds memory access");
+            return 2;
+          }
+          wr_u32(mut x.mem, a, m32(v) as u32);
+          return 0;
+        }
+        if a + 8 > mem_size(x) as u64 {
+          trap(mut x, "out of bounds memory access");
+          return 2;
+        }
+        wr_u64(mut x.mem, a, v);
+        return 0;
+      }
+      if in2.imm == 0x1E || in2.imm == 0x1F || in2.imm == 0x25 || in2.imm == 0x26 {
+        // rmw.add / rmw.sub — the OLD value is the answer
+        let v = pop(mut x);
+        let a = pop(mut x) + off;
+        let wide = in2.imm == 0x1F || in2.imm == 0x26;
+        if wide {
+          if a + 8 > mem_size(x) as u64 {
+            trap(mut x, "out of bounds memory access");
+            return 2;
+          }
+          let old = rd_u64(x.mem, a);
+          let nv = if in2.imm == 0x1E || in2.imm == 0x1F { old + v } else { old - v };
+          wr_u64(mut x.mem, a, nv);
+          push(mut x, old);
+          return 0;
+        }
+        if a + 4 > mem_size(x) as u64 {
+          trap(mut x, "out of bounds memory access");
+          return 2;
+        }
+        let old2 = rd_u32(x.mem, a) as u64;
+        let nv2 = if in2.imm == 0x1E { m32(old2 + v) } else { m32(old2 - v) };
+        wr_u32(mut x.mem, a, nv2 as u32);
+        push(mut x, old2);
+        return 0;
+      }
+      if in2.imm == 0x48 || in2.imm == 0x49 {
+        // rmw.cmpxchg: addr, expected, replacement — old pushed;
+        // the write lands only on a match
+        let repl = pop(mut x);
+        let expected2 = pop(mut x);
+        let a = pop(mut x) + off;
+        let wide = in2.imm == 0x49;
+        if wide {
+          if a + 8 > mem_size(x) as u64 {
+            trap(mut x, "out of bounds memory access");
+            return 2;
+          }
+          let old = rd_u64(x.mem, a);
+          if old == expected2 {
+            wr_u64(mut x.mem, a, repl);
+          }
+          push(mut x, old);
+          return 0;
+        }
+        if a + 4 > mem_size(x) as u64 {
+          trap(mut x, "out of bounds memory access");
+          return 2;
+        }
+        let old2 = rd_u32(x.mem, a) as u64;
+        if old2 == m32(expected2) {
+          wr_u32(mut x.mem, a, m32(repl) as u32);
+        }
+        push(mut x, old2);
+        return 0;
+      }
+      trap(mut x, "unimplemented atomic subopcode");
+      return 2;
     },
     WOp.MemorySize => {
       push(mut x, x.mem_pages as u64);
