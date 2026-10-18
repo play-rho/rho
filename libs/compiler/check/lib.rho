@@ -3738,7 +3738,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
       bail(mut ck, "Atomic[" + render(el) + "] holds one integer or bool (type-system §27-2); a managed value rides Shared");
       return Ty.Err;
     }
-    e.intr = 32;
+    e.intr = 48;
     return Ty.Atomic(make([]Ty, 1, el));
   }
   // W.0.2.3h h4 (§27-1): Shared.from(v) — the wrap constructor
@@ -3780,7 +3780,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
       bail(mut ck, "Shared.from wraps a struct reference (type-system §27-1), got '" + render(at2) + "'");
       return Ty.Err;
     }
-    e.intr = 38;
+    e.intr = 54;
     return Ty.Shared(make([]Ty, 1, at2));
   }
   // Enum.Variant(payload) — a variant constructor through the
@@ -4045,7 +4045,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
             bail(mut ck, "a.load() takes no arguments");
             return Ty.Err;
           }
-          e.intr = 33;
+          e.intr = 49;
           return el;
         }
         if e.name == "store" || e.name == "fetch_add" || e.name == "fetch_sub" {
@@ -4069,13 +4069,13 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
             return Ty.Err;
           }
           if e.name == "store" {
-            e.intr = 34;
+            e.intr = 50;
             return Ty.Unit;
           }
           if e.name == "fetch_add" {
-            e.intr = 35;
+            e.intr = 51;
           } else {
-            e.intr = 36;
+            e.intr = 52;
           }
           return el;
         }
@@ -4096,7 +4096,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
             }
             i2 = i2 + 1;
           }
-          e.intr = 37;
+          e.intr = 53;
           return Ty.Bool;
         }
         bail(mut ck, "Atomic[" + render(el) + "] has no method '" + e.name + "' (type-system §27-2: load/store/fetch_add/fetch_sub/cas)");
@@ -4115,7 +4115,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
             bail(mut ck, "s.get() takes no arguments");
             return Ty.Err;
           }
-          e.intr = 39;
+          e.intr = 55;
           return el;
         }
         bail(mut ck, "Shared[" + render(el) + "] has no method '" + e.name + "' (type-system §27-1: the constructor is Shared.from(v), the receiver method is get)");

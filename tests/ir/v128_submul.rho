@@ -1,0 +1,36 @@
+// W.0.2.3h h4 slice 8b prelude: every sub/mul lane shape through
+// the whole pipeline — the eight v128 ids (32..39, boot's INTR_*
+// append-only contract) that the Atomic/Shared intrinsic seats
+// shadowed on the self road until the id move (48..55). One print
+// per opcode lane; the battery row pins the bytes.
+fn main() -> i32 {
+  unsafe {
+    // sub_i32x4 (id 32): (10,20,30,40) - (1,2,3,4)
+    let a = intrinsics.v128.replace_i32x4(intrinsics.v128.replace_i32x4(intrinsics.v128.replace_i32x4(intrinsics.v128.splat_i32x4(10), 1, 20), 2, 30), 3, 40);
+    let b = intrinsics.v128.replace_i32x4(intrinsics.v128.replace_i32x4(intrinsics.v128.replace_i32x4(intrinsics.v128.splat_i32x4(1), 1, 2), 2, 3), 3, 4);
+    let s32 = intrinsics.v128.sub_i32x4(a, b);
+    printf("{} {} {} {}\n", intrinsics.v128.extract_i32x4(s32, 0), intrinsics.v128.extract_i32x4(s32, 1), intrinsics.v128.extract_i32x4(s32, 2), intrinsics.v128.extract_i32x4(s32, 3));
+    // sub_i64x2 (id 33): 100 - 1
+    let s64 = intrinsics.v128.sub_i64x2(intrinsics.v128.splat_i64x2(100), intrinsics.v128.splat_i64x2(1));
+    printf("{}\n", intrinsics.v128.extract_i64x2(s64, 1));
+    // sub_f32x4 (id 34): 2.5 - 0.25
+    let sf32 = intrinsics.v128.sub_f32x4(intrinsics.v128.splat_f32x4(2.5), intrinsics.v128.splat_f32x4(0.25));
+    printf("{}\n", intrinsics.v128.extract_f32x4(sf32, 2));
+    // sub_f64x2 (id 35): 3.5 - 1.125
+    let sf64 = intrinsics.v128.sub_f64x2(intrinsics.v128.splat_f64x2(3.5), intrinsics.v128.splat_f64x2(1.125));
+    printf("{}\n", intrinsics.v128.extract_f64x2(sf64, 0));
+    // mul_i32x4 (id 36): (1,2,3,4) * 3
+    let m32 = intrinsics.v128.mul_i32x4(b, intrinsics.v128.splat_i32x4(3));
+    printf("{} {} {} {}\n", intrinsics.v128.extract_i32x4(m32, 0), intrinsics.v128.extract_i32x4(m32, 1), intrinsics.v128.extract_i32x4(m32, 2), intrinsics.v128.extract_i32x4(m32, 3));
+    // mul_i64x2 (id 37): 7 * 6
+    let m64 = intrinsics.v128.mul_i64x2(intrinsics.v128.splat_i64x2(7), intrinsics.v128.splat_i64x2(6));
+    printf("{}\n", intrinsics.v128.extract_i64x2(m64, 0));
+    // mul_f32x4 (id 38): 1.5 * 4.0
+    let mf32 = intrinsics.v128.mul_f32x4(intrinsics.v128.splat_f32x4(1.5), intrinsics.v128.splat_f32x4(4.0));
+    printf("{}\n", intrinsics.v128.extract_f32x4(mf32, 3));
+    // mul_f64x2 (id 39): 2.5 * 2.0
+    let mf64 = intrinsics.v128.mul_f64x2(intrinsics.v128.splat_f64x2(2.5), intrinsics.v128.splat_f64x2(2.0));
+    printf("{}\n", intrinsics.v128.extract_f64x2(mf64, 1));
+  }
+  return 0;
+}

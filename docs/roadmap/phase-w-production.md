@@ -451,7 +451,12 @@ defect references resolve there.
       children that allocate race the kernel's free lists until a
       profile-gated lock lands (the E2E's children are
       allocation-free by construction; §27-8's outside-the-floor
-      law covers the gap).]
+      law covers the gap). DEFECT HEALED 2026-10-19 session 67,
+      pre-8b: the slices-5/7 self seats had shadowed the v128
+      sub/mul ids (32-39, boot's append-only INTR_* contract) —
+      the concurrent intrinsics moved to 48-55 and all eight lane
+      shapes are pinned through battery_selfrun (the gate's leg
+      2b owns the re-collision class).]
 - [x] **W.0.2.3i** `become` + the Iterator protocol with for-in. — full record in the W row archives (see the intro)
 - [x] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set). — full record in the W row archives (see the intro)
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled

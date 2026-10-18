@@ -4837,7 +4837,7 @@ fn low_atomic(mut lw: Lower, e: Node, id: i32) -> Val {
   }
   let recv = e.lhs.get();
   let mut elem = Ty.Err;
-  if id == 32 {
+  if id == 48 {
     // Atomic.new(v): the element rides the expression's own type
     match expr_ty(mut lw.ck, e, Option.None) {
       Ty.Atomic(aels) => {
@@ -4867,7 +4867,7 @@ fn low_atomic(mut lw: Lower, e: Node, id: i32) -> Val {
   } else {
     IrTy.I32
   };
-  if id == 32 {
+  if id == 48 {
     let v = low_expr(mut lw, e.args.get(0).get(), Option.Some(elem));
     if lw.err != "" || lw.dead {
       return Val.I64(0);
@@ -4886,7 +4886,7 @@ fn low_atomic(mut lw: Lower, e: Node, id: i32) -> Val {
   if lw.err != "" || lw.dead {
     return Val.I64(0);
   }
-  if id == 33 {
+  if id == 49 {
     // load
     let ops = vec1(base);
     let d = lw.f.emit(lw.cur, lane, IrOp.Atomic((0x10 + if wide {
@@ -4901,7 +4901,7 @@ fn low_atomic(mut lw: Lower, e: Node, id: i32) -> Val {
     let _rl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
     return Val.Reg(d);
   }
-  if id == 34 {
+  if id == 50 {
     // store: unit
     let v = low_expr(mut lw, e.args.get(0).get(), Option.Some(elem));
     if lw.err != "" || lw.dead {
@@ -4922,7 +4922,7 @@ fn low_atomic(mut lw: Lower, e: Node, id: i32) -> Val {
     let _rs = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
     return Val.I64(0);
   }
-  if id == 35 || id == 36 {
+  if id == 51 || id == 52 {
     // fetch_add / fetch_sub — the OLD value yields
     let v = low_expr(mut lw, e.args.get(0).get(), Option.Some(elem));
     if lw.err != "" || lw.dead {
@@ -4931,7 +4931,7 @@ fn low_atomic(mut lw: Lower, e: Node, id: i32) -> Val {
     let mut ops = Vec[Val] { buf: [], n: 0 };
     ops.push(base);
     ops.push(v);
-    let sub = if id == 35 {
+    let sub = if id == 51 {
       if wide {
         0x1F
       } else {
@@ -4998,7 +4998,7 @@ fn low_shared(mut lw: Lower, e: Node, id: i32) -> Val {
     }
     return Val.I64(0);
   }
-  if id == 38 {
+  if id == 54 {
     let v = low_expr(mut lw, e.args.get(0).get(), Option.None);
     if lw.err != "" || lw.dead {
       return Val.I64(0);
@@ -5027,11 +5027,11 @@ fn low_shared(mut lw: Lower, e: Node, id: i32) -> Val {
 fn low_intrinsic(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let id = e.intr;
   // W.0.2.3j (§19.1): the v128 table rides its own lowering
-  if id >= 38 {
+  if id >= 54 {
     // W.0.2.3h h4 (§27-1): the Shared wrapper's own table
     return low_shared(mut lw, e, id);
   }
-  if id >= 32 {
+  if id >= 48 {
     // W.0.2.3h h4 (§27-2): the Atomic slot's own table
     return low_atomic(mut lw, e, id);
   }

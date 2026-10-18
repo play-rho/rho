@@ -192,6 +192,17 @@ test "managed slice elements: walkers, retains, pair cells" {
   // cell 0; managed stores retire the old cell
   assert(r.out1 == "3 cd abcdef\n2 10\n2 10\n3 33\n2 zz\n" + "[head] (tail)\n");
 }
+test "the v128 sub/mul lane shapes through the self pipeline" {
+  let r = self_run("tests/ir/v128_submul.rho");
+  if !r.ok {
+    panic("v128_submul did not run: " + r.trap);
+  }
+  // the eight sub/mul ids (32..39, boot's INTR_* contract) once
+  // shadowed by the Atomic/Shared seats (48..55 after the move) —
+  // a re-collision dies at build (the D19 refusal), so this row
+  // pins the dispatch whole
+  assert(r.out1 == "9 18 27 36\n99\n2.25\n2.375\n" + "3 6 9 12\n42\n6.0\n5.0\n");
+}
 test "the hash engine: every kind boot-identical through self" {
   let r = self_run("tests/ir/eqengine.rho");
   if !r.ok {
