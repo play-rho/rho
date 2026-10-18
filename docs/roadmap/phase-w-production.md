@@ -216,24 +216,29 @@ TODO items (in rough value order, none scheduled yet):
   per-container form. Measured 66/66 rows green at 376s wall vs
   ~480s (~100s saved; the ledger's 2-3 min estimate was for the
   whole script — the remaining spawns are the bespoke rows').
-- W.TV3 — a checked-graph cache for `rho test` invocations:
-  every battery invocation pays ~9-10s loading + checking the
-  same libs/compiler graph. A serialized check-graph cache
-  keyed on input mtimes/hashes removes it — a driver feature
-  (graph serialization does not exist yet; NOT cheap).
-  RE-MEASURED 2026-10-18 session 64, after W.TV6 took the
-  quadratic out of the load: the replay cost is now ~2.5s per
-  battery invocation (battery_ir 13.1s → 3.7s whole-file), and
-  the selfrun files' cost is the interpreted run, which no
-  check-graph cache touches. The cache's ceiling is therefore
-  ~2.5s × the number of battery invocations in a dev loop; it
-  stays OPEN and unscheduled — the honest order is to re-profile
-  the remaining ~2.5s (checker? closures? arena?) before paying
-  for graph serialization. A wasm-binary-level result cache was
-  also sized and declined for now: each block case's entry
-  module is ~1.9MB (on-demand emission still reaches most of the
-  graph), so a full battery set is ~1.5GB on disk for the same
-  ~2.5s-per-invocation ceiling.
+- W.TV3 — DONE (2026-10-18 session 64) — ACHIEVED BY W.TV6, NOT
+  BY A CACHE: the row's cost ("every battery invocation pays
+  ~9-10s loading + checking the same libs/compiler graph") was
+  measured to its root this session — 65% of a battery
+  invocation's samples sat in the parser's accidentally
+  quadratic end-line stamp — and W.TV6 removed it. Direct
+  measurement after the fix: `rho check` of the whole
+  libs/compiler graph (zz_selfcli.rho, the same module tree the
+  batteries load) is **0.29s**; a 1-case battery_ir invocation
+  is 0.65s (0.29 load+check + ~0.36 for the case's own
+  emit/write/reload/interp run); the 9-case file 3.7s. The
+  serialized check-graph cache is DECLINED with measurements:
+  its ceiling was the replay cost, which is now sub-second —
+  graph serialization (never cheap) would buy ~0.3s per
+  invocation. A wasm-binary-level result cache was also sized
+  and declined: each block case's entry module is ~1.9MB
+  (on-demand emission still reaches most of the graph), so a
+  battery set is ~1.5GB on disk for the same sub-second
+  ceiling. The remaining battery wall time is the per-case
+  pipeline (emit + wasm_write + wasm_load + the interpreted
+  run) — that is real work, not replay; the selfrun batteries'
+  cost is the interpreted run by design (the ledger's own
+  answer: finish the native ring).
 - W.TV4 — DONE (2026-10-12 session 38): `rho test … --timing` —
   each ok line carries the case's wall time (`[12.7ms]`, ms with
   one decimal; fork+exec noise makes ns granularity meaningless);
@@ -283,4 +288,9 @@ TODO items (in rough value order, none scheduled yet):
   small graphs never paid the quadratic); the selfrun batteries
   are unchanged by design (their cost is the interpreted RUN,
   not the load). TV3's own premise ("~9-10s loading + checking
-  per battery invocation") is now ~2.5s — see TV3's update.
+  per battery invocation") is now 0.29s, measured directly by
+  `rho check` over the same graph — TV3 is closed BY this row.
+  battery_macho verified in 24 single-block slices under the
+  session's 60s command cap (24/24; the whole file exceeds one
+  cap — its blocks build whole native images through the
+  interpreted self compiler).
