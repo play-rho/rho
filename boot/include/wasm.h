@@ -64,6 +64,17 @@ typedef enum {
     // spec's 0xB4/0xB5), late additions kept at the enum's end so
     // stale objects stay link-compatible through incremental builds
     OP_F32_CONVERT_S_I64, OP_F32_CONVERT_U_I64,
+    // W.0.2.3h h4 (the wasi-threads profile): the 0xFE-prefixed
+    // atomic family, one WOp carrying the LEB subopcode (imm) and
+    // the memarg offset (t1) — the SIMD family's own shape. The
+    // seated subops (pinned against wat2wasm --enable-threads):
+    //   0x00 memory.atomic.notify   0x01 wait32   0x02 wait64
+    //   0x10 i32.atomic.load        0x11 i64.atomic.load
+    //   0x17 i32.atomic.store       0x18 i64.atomic.store
+    //   0x1E i32.rmw.add            0x1F i64.rmw.add
+    //   0x25 i32.rmw.sub            0x26 i64.rmw.sub
+    //   0x48 i32.rmw.cmpxchg        0x49 i64.rmw.cmpxchg
+    OP_ATOMIC,
 } WOp;
 
 typedef struct WInstr {
@@ -126,6 +137,11 @@ typedef struct WModule {
     WData *data;
     WElem *elems;         // element segments (table of func idxs)
     u32 mem_min;          // pages (64 KiB each)
+    // W.0.2.3h h4: the threads profile's memory law — a shared
+    // memory (flags 0x03) REQUIRES a max; 0 = absent keeps the
+    // historical min-only section (flags 0x00)
+    u32 mem_max;
+    bool mem_shared;
     const char *name;     // module name for WAT
     // W.R10: --import-memory — the one memory rides the import
     // section (kind 0x02) under import_module (default "env")
@@ -156,6 +172,12 @@ WBuf *wasm_write(WModule *m);
 
 // The spec bytes of one opcode (test hook; prefix 0 = single byte).
 bool wasm_op_bytes(WOp op, u8 *prefix, u8 *code);
+
+// W.0.2.3h h4: the atomic family's helpers — natural alignment
+// (log2 bytes) of one seated subopcode, and the seated set itself
+// (the loader and the interpreter refuse anything else loudly).
+u8 atomic_natural_align(u64 sub);
+bool wasm_atomic_seated(u64 sub);
 
 // The WAT text form (debug dump; --emit-wat).
 const char *wasm_wat(WModule *m);

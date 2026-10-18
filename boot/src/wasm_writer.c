@@ -1,6 +1,7 @@
 // wasm_writer.c — the module model, binary serializer, WAT printer.
 
 #include "wasm.h"
+#include "diag.h"
 
 #include <stdarg.h>
 #include <string.h>
@@ -68,12 +69,43 @@ static void wbuf_f64(WBuf *b, double f) {
 
 // ---- opcode encoding ---------------------------------------------------------------
 
+// W.0.2.3h h4: the natural alignment (log2 bytes) of one seated
+// atomic subopcode — i64 lanes and wait64 align at 8 (3), the
+// i32 family and notify/wait32 at 4 (2). Pinned against
+// wat2wasm --enable-threads (2026-10-18).
+u8 atomic_natural_align(u64 sub) {
+    switch (sub) {
+    case 0x11: case 0x18: case 0x1F: case 0x26: case 0x49: case 0x02:
+        return 3;
+    default:
+        return 2;
+    }
+}
+
+// the seated subopcode set (the loader refuses anything else — a
+// named refusal, never a silent NOP)
+bool wasm_atomic_seated(u64 sub) {
+    switch (sub) {
+    case 0x00: case 0x01: case 0x02:
+    case 0x10: case 0x11:
+    case 0x17: case 0x18:
+    case 0x1E: case 0x1F:
+    case 0x25: case 0x26:
+    case 0x48: case 0x49:
+        return true;
+    default:
+        return false;
+    }
+}
+
 static u8 opcode_of(WOp op, u8 *prefix) {
     *prefix = 0;
     switch (op) {
     case OP_SIMD: case OP_SIMD_V128_LOAD: case OP_SIMD_V128_STORE:
-        return 0xFF;   // W.0.2.3j: serialized by write_instr's own
-                      // prefix path (0xFD + LEB subopcode)
+    case OP_ATOMIC:
+        return 0xFF;   // W.0.2.3j / W.0.2.3h h4: serialized by
+                      // write_instr's own prefix path (0xFD/0xFE
+                      // + LEB subopcode)
     case OP_UNREACHABLE: return 0x00;
     case OP_NOP: return 0x01;
     case OP_BLOCK: return 0x02;
@@ -236,6 +268,17 @@ static void write_instr(WBuf *b, WInstr *in) {
         wbuf_leb(b, 0);   // offset
         return;
     }
+    if (in->op == OP_ATOMIC) {
+        // W.0.2.3h h4: the threads family — 0xFE + LEB subopcode
+        // (imm), then the memarg: natural alignment by lane width
+        // (pinned against wat2wasm: i32/notify/wait32 align 2,
+        // i64/wait64 align 3) and the offset immediate (t1)
+        wbuf_u8(b, 0xFE);
+        wbuf_leb(b, in->imm);
+        wbuf_leb(b, atomic_natural_align(in->imm));
+        wbuf_leb(b, in->t1 == 0xFFFFFFFFu ? 0 : in->t1);
+        return;
+    }
     u8 prefix;
     u8 op = opcode_of(in->op, &prefix);
     if (prefix) wbuf_u8(b, prefix);
@@ -378,10 +421,30 @@ WBuf *wasm_write(WModule *m) {
     // memory section (one memory, min pages) — skipped when the
     // memory rides the import section (W.R10 --import-memory)
     if (m->mem_min && !m->import_memory) {
+        // W.0.2.3h h4: the flags law — 0x00 min-only (default),
+        // 0x01 min+max, 0x03 shared (max REQUIRED: every engine
+        // refuses a shared memory without one). Pinned against
+        // wat2wasm's `(memory 1 4 shared)` output: 05 04 01 03 01 04
+        if (m->mem_shared && !m->mem_max) {
+            diag_err(SPAN_NONE,
+                     "wasm: a shared memory requires a max (the "
+                     "threads profile's law)");
+            return NULL;   // the buffer is arena-owned, never freed
+        }
         WBuf s = {0};
         wbuf_leb(&s, 1);
-        wbuf_u8(&s, 0x00);   // no max
-        wbuf_leb(&s, m->mem_min);
+        if (m->mem_shared) {
+            wbuf_u8(&s, 0x03);
+            wbuf_leb(&s, m->mem_min);
+            wbuf_leb(&s, m->mem_max);
+        } else if (m->mem_max) {
+            wbuf_u8(&s, 0x01);
+            wbuf_leb(&s, m->mem_min);
+            wbuf_leb(&s, m->mem_max);
+        } else {
+            wbuf_u8(&s, 0x00);   // no max
+            wbuf_leb(&s, m->mem_min);
+        }
         write_section(out, 5, &s);
     }
 
@@ -684,6 +747,27 @@ static const char *wat_op(WOp op) {
 // with sanitized unique ids ($f<idx>_<name>), globals, memory,
 // exports, data — with no size cap (the arena grows; the old fixed
 // 64 KiB buffer truncated real programs mid-fn).
+
+// W.0.2.3h h4: the wat text names of the seated atomic subopcodes
+static const char *wat_atomic(u64 sub) {
+    switch (sub) {
+    case 0x00: return "memory.atomic.notify";
+    case 0x01: return "memory.atomic.wait32";
+    case 0x02: return "memory.atomic.wait64";
+    case 0x10: return "i32.atomic.load";
+    case 0x11: return "i64.atomic.load";
+    case 0x17: return "i32.atomic.store";
+    case 0x18: return "i64.atomic.store";
+    case 0x1E: return "i32.atomic.rmw.add";
+    case 0x1F: return "i64.atomic.rmw.add";
+    case 0x25: return "i32.atomic.rmw.sub";
+    case 0x26: return "i64.atomic.rmw.sub";
+    case 0x48: return "i32.atomic.rmw.cmpxchg";
+    case 0x49: return "i64.atomic.rmw.cmpxchg";
+    default: return "?atomic";
+    }
+}
+
 static void wat_cat(WBuf *b, const char *fmt, ...) {
     va_list ap, ap2;
     va_start(ap, fmt);
@@ -794,6 +878,10 @@ const char *wasm_wat(WModule *m) {
             case OP_IF: wat_cat(&b, "    if\n"); break;
             case OP_ELSE: wat_cat(&b, "    else\n"); break;
             case OP_END: wat_cat(&b, "    end\n"); break;
+            case OP_ATOMIC:
+                // W.0.2.3h h4: the wat name rides the subopcode
+                wat_cat(&b, "    %s\n", wat_atomic(in->imm));
+                break;
             default: wat_cat(&b, "    %s\n", wat_op(in->op)); break;
             }
         }
@@ -828,8 +916,15 @@ const char *wasm_wat(WModule *m) {
         }
         wat_cat(&b, "))\n");
     }
-    if (m->mem_min && !m->import_memory)
-        wat_cat(&b, "  (memory %u)\n", m->mem_min);
+    if (m->mem_min && !m->import_memory) {
+        if (m->mem_shared)
+            wat_cat(&b, "  (memory %u %u shared)\n",
+                    m->mem_min, m->mem_max);
+        else if (m->mem_max)
+            wat_cat(&b, "  (memory %u %u)\n", m->mem_min, m->mem_max);
+        else
+            wat_cat(&b, "  (memory %u)\n", m->mem_min);
+    }
     for (usize i = 0; i < ALEN(m->exports); i++)
         wat_cat(&b, "  (export \"%s\" (%s %u))\n",
                 m->exports[i].name,

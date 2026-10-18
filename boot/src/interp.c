@@ -235,7 +235,7 @@ static void rd_instrs(Rd *r, WInstr **out) {
         u8 first = rd_u8(r);
         if (r->bad) return;
         u8 prefix = 0, code = first;
-        if (first == 0xFC || first == 0xFD) {
+        if (first == 0xFC || first == 0xFD || first == 0xFE) {
             prefix = first;
             code = rd_u8(r);
             if (r->bad) return;
@@ -265,6 +265,25 @@ static void rd_instrs(Rd *r, WInstr **out) {
                     else { /* other loads ride a later cut */ }
                 }
             }
+            APUSH(*out, in);
+            continue;
+        }
+        if (prefix == 0xFE) {
+            // W.0.2.3h h4: the atomic family — subopcode in imm,
+            // memarg offset in t1. An unseated subopcode or an
+            // alignment above natural is a LOAD refusal (the
+            // threads proposal's own validation law), never a
+            // silent NOP
+            if (!wasm_atomic_seated(code)) { r->bad = true; return; }
+            u64 align = rd_leb_u(r);
+            if (r->bad) return;
+            if (align > atomic_natural_align(code)) {
+                r->bad = true; return;
+            }
+            in.op = OP_ATOMIC;
+            in.imm = code;
+            in.t1 = (u32)rd_leb_u(r);   // memarg offset
+            if (r->bad) return;
             APUSH(*out, in);
             continue;
         }
@@ -469,8 +488,17 @@ WModule *wasm_load(const u8 *bytes, usize len) {
             u64 count = rd_leb_u(&r);
             (void)count;
             u8 flags = rd_u8(&r);
-            (void)flags;
+            // W.0.2.3h h4: the flags law (the writer's own): 0x00
+            // min-only, 0x01 min+max, 0x03 shared (max required);
+            // anything else (0x02 memory64 and friends) refuses
+            if (flags != 0x00 && flags != 0x01 && flags != 0x03) {
+                r.bad = true;
+                break;
+            }
             m->mem_min = (u32)rd_leb_u(&r);
+            if (flags == 0x01 || flags == 0x03)
+                m->mem_max = (u32)rd_leb_u(&r);
+            m->mem_shared = flags == 0x03;
             break;
         }
         case 6: {   // globals
@@ -1948,6 +1976,118 @@ static bool step(Exe *x) {
         if (a + 8 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         memcpy(x->mem + a, &v, 8);
         return true;
+    }
+    case OP_ATOMIC: {
+        // W.0.2.3h h4: the atomic family, single-threaded fold.
+        // loads/stores/rmw are their plain twins (no other thread
+        // exists, so sequential consistency is trivial); notify
+        // wakes NOTHING (0 — no waiters can exist); wait compares
+        // the cell against the expected value and answers 1
+        // (not-equal) or 2 (timed-out) — a matching wait would
+        // deadlock forever, and the deterministic fold is the
+        // immediate timeout: no wall clock, no sleeping (the
+        // clock/random shims' own law — the answer IS the contract)
+        u64 sub = in->imm;
+        a = in->t1 == 0xFFFFFFFFu ? 0 : in->t1;   // memarg offset
+        switch (sub) {
+        case 0x00: {   // memory.atomic.notify: addr, count
+            pop(x);   // count (no waiters exist single-threaded)
+            a += pop(x);
+            if (a >= x->mem_pages * 65536ULL) {
+                trap_oob(x, a); return false;
+            }
+            push(x, 0);
+            return true;
+        }
+        case 0x01: {   // wait32: addr, expected(i32), timeout(i64)
+            u64 timeout = pop(x);
+            (void)timeout;
+            u32 expected = (u32)pop(x);
+            a += pop(x);
+            if (a + 4 > x->mem_pages * 65536ULL) {
+                trap_oob(x, a); return false;
+            }
+            u32 v = 0;
+            for (int k = 0; k < 4; k++)
+                v |= (u32)x->mem[a + k] << (8 * k);
+            push(x, v != expected ? 1 : 2);
+            return true;
+        }
+        case 0x02: {   // wait64: addr, expected(i64), timeout(i64)
+            u64 timeout = pop(x);
+            (void)timeout;
+            u64 expected = pop(x);
+            a += pop(x);
+            if (a + 8 > x->mem_pages * 65536ULL) {
+                trap_oob(x, a); return false;
+            }
+            u64 v = 0;
+            for (int k = 0; k < 8; k++)
+                v |= (u64)x->mem[a + k] << (8 * k);
+            push(x, v != expected ? 1 : 2);
+            return true;
+        }
+        case 0x10: case 0x11: {   // atomic loads
+            a += pop(x);
+            usize w = sub == 0x11 ? 8 : 4;
+            if (a + w > x->mem_pages * 65536ULL) {
+                trap_oob(x, a); return false;
+            }
+            u64 v = 0;
+            for (usize k = 0; k < w; k++)
+                v |= (u64)x->mem[a + k] << (8 * k);
+            push(x, v);
+            return true;
+        }
+        case 0x17: case 0x18: {   // atomic stores
+            u64 v = pop(x);
+            a += pop(x);
+            usize w = sub == 0x18 ? 8 : 4;
+            if (a + w > x->mem_pages * 65536ULL) {
+                trap_oob(x, a); return false;
+            }
+            memcpy(x->mem + a, &v, w);
+            return true;
+        }
+        case 0x1E: case 0x1F:     // rmw.add
+        case 0x25: case 0x26: {   // rmw.sub
+            u64 v = pop(x);
+            a += pop(x);
+            usize w = (sub == 0x1F || sub == 0x26) ? 8 : 4;
+            if (a + w > x->mem_pages * 65536ULL) {
+                trap_oob(x, a); return false;
+            }
+            u64 old = 0;
+            for (usize k = 0; k < w; k++)
+                old |= (u64)x->mem[a + k] << (8 * k);
+            u64 nv = (sub == 0x1E || sub == 0x1F) ? old + v : old - v;
+            memcpy(x->mem + a, &nv, w);
+            push(x, old);
+            return true;
+        }
+        case 0x48: case 0x49: {   // rmw.cmpxchg: addr, expected, repl
+            u64 repl = pop(x);
+            u64 expected = pop(x);
+            a += pop(x);
+            usize w = sub == 0x49 ? 8 : 4;
+            if (w == 4) {
+                repl &= 0xFFFFFFFF;
+                expected &= 0xFFFFFFFF;
+            }
+            if (a + w > x->mem_pages * 65536ULL) {
+                trap_oob(x, a); return false;
+            }
+            u64 old = 0;
+            for (usize k = 0; k < w; k++)
+                old |= (u64)x->mem[a + k] << (8 * k);
+            if (old == expected) memcpy(x->mem + a, &repl, w);
+            push(x, old);
+            return true;
+        }
+        default:
+            trap(x, "unimplemented atomic subopcode");
+            return false;
+        }
     }
     case OP_MEMORY_SIZE:
         push(x, (unsigned)x->mem_pages);
