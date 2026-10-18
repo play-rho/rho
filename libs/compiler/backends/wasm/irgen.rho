@@ -66,6 +66,7 @@ use model.WElem;
 use model.ExpKind;
 use check.Ty;
 use ty.render;
+use ty.same;
 use parse.Node;
 use ops;
 use ops.WOp;
@@ -76,7 +77,7 @@ use kernel_base.K_HEAP_BASE;
 use kernel_base.K_OFF_BUMP;
 use kernel_base.K_OFF_END;
 use kernel_base.K_OFF_POOLTOP;
-use kernel_core.kernel_install;
+use kernel_core.kernel_install_f;
 use ir.ir_fn_name;
 use ir.IrParam;
 use ir.IrBlock;
@@ -125,13 +126,13 @@ fn vec3w(a: i32, b: i32, c: i32) -> Vec[i32] {
   out.push(c);
   return out;
 }
-pub fn gen_module2(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: Vec[TestExport]) -> Result[WModule, string] {
-  return gen_module_g(mut funcs, ls, statics, tests);
+pub fn gen_module2(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: Vec[TestExport], threads: bool) -> Result[WModule, string] {
+  return gen_module_g(mut funcs, ls, statics, tests, threads);
 }
 pub fn gen_module(mut funcs: Vec[IrFunc], ls: Layouts) -> Result[WModule, string] {
   let none = Vec[GDef] { buf: [], n: 0 };
   let ntests = Vec[TestExport] { buf: [], n: 0 };
-  return gen_module_g(mut funcs, ls, none, ntests);
+  return gen_module_g(mut funcs, ls, none, ntests, false);
 }
 // W.R10: scan the IR for extern-call keys ("ext:<mod>:<name>:
 // <params>><ret>") — each distinct key (first-seen order) becomes
@@ -242,7 +243,7 @@ fn ext_import_of(key: string) -> Result[ExtImp, string] {
   }
   return Result.Ok(ExtImp { module: mod_s, field: nm, params: ps, results: rs });
 }
-fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: Vec[TestExport]) -> Result[WModule, string] {
+fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: Vec[TestExport], threads: bool) -> Result[WModule, string] {
   let nwalkers = ls.walkers.len();
   let mut m = model.wmod_new();
   // W.R10: the user host imports claim their indices first
@@ -262,9 +263,14 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   }
   // W.0.2.3g: the records must cover EVERY walker id — the struct
   // + closure walkers (1..nwalkers) AND the slice-elem family
-  // (nwalkers+1..nwalkers+slice_elems) the codegen assigns later
+  // (nwalkers+1..nwalkers+slice_elems) the codegen assigns later.
+  // W.0.2.3h h4: the Shared[T] CELL walker rides the SAME family
+  // registry — the from() lowering registers the sentinel kind
+  // Shared[bool] (an impossible element: the §27-1 element law
+  // refuses non-struct wraps), so the stamp's registry index and
+  // the table seat stay automatic (no lower/gen id drift)
   let nwalk_total = nwalkers as i32 + ls.slice_elems.len() as i32;
-  let kids = kernel_install(mut m, nwalk_total);
+  let kids = kernel_install_f(mut m, nwalk_total, true, threads);
   let mut g = Gen { m: m, ids: kids, drop_hooks: Vec[DropHook] { buf: [], n: 0 }, fidx: new_iidx(), f: funcs.get(0).get(), code: Vec[WInstr] { buf: [], n: 0 }, locs: Vec[i32] { buf: [], n: 0 }, lanes: Vec[ValT] { buf: [], n: 0 }, blocal: 0, pool: 0, pool_of: Map[i32, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[i32], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, fnslots: new_fnslots(), nres_of: new_iidx(), planes_of: Map[Vec[ValT], string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[Vec[ValT]], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, gidx: new_iidx(), err: "", eq_base: 0, hash_base: 0, nwalk: 0, pool_base: 8192 + 32 * (1 + nwalk_total) };
   // the statics' globals pre-create with their comptime inits
   // (H1.20 slice 6); a string spans (ptr, len) with its bytes in
@@ -778,6 +784,20 @@ fn gen_walker_fn(mut g: Gen, l: Layout, my_idx: i32) -> WFunc {
         code.push(instr(WOp.I32Load, 0));
         code.push(instr(WOp.Call, g.ids.wrelease as u64));
       },
+      // W.0.2.3h h4 (§27-1): the Shared field's atomic death (the
+      // plain pair answers when the twins are absent)
+      WalkAct.WArel(off) => {
+        let arel = if g.ids.atrelease > 0 {
+          g.ids.atrelease
+        } else {
+          g.ids.release
+        };
+        code.push(instr(WOp.LocalGet, 0));
+        code.push(instr(WOp.I32Const, off as u64));
+        code.push(instr(WOp.I32Add, 0));
+        code.push(instr(WOp.I32Load, 0));
+        code.push(instr(WOp.Call, arel as u64));
+      },
     }
     ai = ai + 1;
   }
@@ -790,6 +810,35 @@ fn gen_walker_fn(mut g: Gen, l: Layout, my_idx: i32) -> WFunc {
 // would release 4x the owned cells — defect 23's law), each cell
 // releasing through k.release
 fn gen_slice_walker_fn(mut g: Gen, el: Ty) -> WFunc {
+  // W.0.2.3h h4 (§27-1): the SENTINEL kind Shared[bool] is the
+  // Shared[T] CELL's own walker seat (an impossible slice element
+  // — the element law refuses non-struct wraps; from() registers
+  // it): ONE fn for every Shared[T], T-independent — a plain
+  // release of the wrapped reference at +16 (the wrapped object
+  // is ordinary; §1.4's amendment touches only the cell's count);
+  // boot's emit_shared_walker twin
+  // the SENTINEL is exactly Shared[bool] — a real slice element
+  // can never be it (the §27-1 element law refuses non-struct
+  // wraps); a []Shared[Struct] slice takes the per-element LOOP
+  // below (its cells releasing through the atomic twin)
+  let cell_seat = match el {
+    Ty.Shared(sels) => {
+      len(sels) == 1 && same(sels[0], Ty.Bool)
+    },
+    _ => {
+      false
+    },
+  };
+  if cell_seat {
+    let mut scode = Vec[WInstr] { buf: [], n: 0 };
+    scode.push(instr(WOp.LocalGet, 0));
+    scode.push(instr(WOp.I32Const, 16));
+    scode.push(instr(WOp.I32Add, 0));
+    scode.push(instr(WOp.I32Load, 0));
+    scode.push(instr(WOp.Call, g.ids.release as u64));
+    scode.push(instr(WOp.End, 0));
+    return WFunc { tyidx: g.ids.walker_type, locals: Vec[ValT] { buf: [], n: 0 }, code: scode, name: "k.walk.shared", pub_name: false };
+  }
   let mut code = Vec[WInstr] { buf: [], n: 0 };
   // a PAIR element (string or slice, defect 78's third root): the
   // cell is 8 bytes (ptr, len) and the ptr lane releases through
@@ -841,7 +890,23 @@ fn gen_slice_walker_fn(mut g: Gen, el: Ty) -> WFunc {
   if pair {
     code.push(instr(WOp.Call, g.ids.srelease as u64));
   } else {
-    code.push(instr(WOp.Call, g.ids.release as u64));
+    // W.0.2.3h h4 (§27-1): a Shared cell element rides the atomic
+    // drop; the plain pair answers when the twins are absent (the
+    // walker body must validate on either profile)
+    let shared_el = match el {
+      Ty.Shared(_) => {
+        true
+      },
+      _ => {
+        false
+      },
+    };
+    let callee = if shared_el && g.ids.atrelease > 0 {
+      g.ids.atrelease
+    } else {
+      g.ids.release
+    };
+    code.push(instr(WOp.Call, callee as u64));
   }
   code.push(instr(WOp.LocalGet, 2));
   code.push(instr(WOp.I32Const, 1));

@@ -1357,7 +1357,11 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       // follow at the element's own width; the payload sits at the
       // cell's +16 (the kernel header)
       load_val(mut g, ops.get(0).get(), IrTy.I32);
-      let vl = if wide == 1 { IrTy.I64 } else { IrTy.I32 };
+      let vl = if wide == 1 {
+        IrTy.I64
+      } else {
+        IrTy.I32
+      };
       if ops.len() > 1 {
         load_val(mut g, ops.get(1).get(), vl);
       }
@@ -1538,8 +1542,23 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
             let d1 = g.locs.get((ins.dst + 1) as usize).get();
             g.code.push(instr(WOp.LocalSet, d1 as u64));
           } else {
+            // W.0.2.3h h4 (§27-1): a Shared cell rides the ATOMIC
+            // twin k.atain (the plain pair answers when the twins
+            // are absent — the module stays valid either way)
+            let keep_callee = match v {
+              Val.Reg(r4s) => {
+                if g.f.ty_of(r4s) == IrTy.Shared && g.ids.atain > 0 {
+                  g.ids.atain
+                } else {
+                  g.ids.retain
+                }
+              },
+              _ => {
+                g.ids.retain
+              },
+            };
             load_val(mut g, v, IrTy.Ref);
-            g.code.push(instr(WOp.Call, g.ids.retain as u64));
+            g.code.push(instr(WOp.Call, keep_callee as u64));
             let dli = g.locs.get(ins.dst as usize).get();
             g.code.push(instr(WOp.LocalSet, dli as u64));
           }
@@ -1549,7 +1568,10 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
     IrOp.Release(v) => {
       // k.release(p): void — rc drops, the walker frees at 0
       // (buffers: k.srelease on the data ptr; fn pairs: k.release
-      // on the capture box, lane 1)
+      // on the capture box, lane 1; W.0.2.3h h4 §27-1: a Shared
+      // cell rides the ATOMIC twin k.atrelease — the plain pair
+      // answers when the twins are absent, keeping the module
+      // valid on either profile)
       match v {
         Val.Reg(r5) => {
           if g.f.ty_of(r5) == IrTy.Buf2 {
@@ -1565,8 +1587,13 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
                 g.code.push(instr(WOp.LocalGet, boxi as u64));
                 g.code.push(instr(WOp.Call, g.ids.release as u64));
               } else {
+                let rel_callee = if g.f.ty_of(r5) == IrTy.Shared && g.ids.atrelease > 0 {
+                  g.ids.atrelease
+                } else {
+                  g.ids.release
+                };
                 load_val(mut g, v, IrTy.Ref);
-                g.code.push(instr(WOp.Call, g.ids.release as u64));
+                g.code.push(instr(WOp.Call, rel_callee as u64));
               }
             }
           }
@@ -1662,6 +1689,28 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
         },
         _ => {
           g.err = "irgen: walk_stamp_id on an immediate";
+        },
+      }
+    },
+    IrOp.WalkStampReg(b5r, idx5r) => {
+      // W.0.2.3h h4 (§27-1): the Shared cell's stamp — the
+      // cell-BASE geometry of WalkStampId (+8) with the registry
+      // index of WalkStamp (the table id assigns HERE: 1 + the
+      // final struct-walker count + idx; the sentinel kind
+      // Shared[bool] owns the seat)
+      match b5r {
+        Val.Reg(r5r) => {
+          let li5r = g.locs.get(r5r as usize).get();
+          let widr: i32 = 1 + g.nwalk + idx5r as i32;
+          let rec_offr: i32 = 8192 + 32 * widr;
+          g.code.push(instr(WOp.LocalGet, li5r as u64));
+          g.code.push(instr(WOp.I32Const, 8));
+          g.code.push(instr(WOp.I32Add, 0));
+          g.code.push(instr(WOp.I32Const, rec_offr as u64));
+          g.code.push(instr(WOp.I32Store, 0));
+        },
+        _ => {
+          g.err = "irgen: walk_stamp_reg on an immediate";
         },
       }
     },

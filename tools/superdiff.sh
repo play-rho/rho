@@ -48,13 +48,9 @@ for f in $(find tests -name '*_test.rho' | sort); do
     # no --target — the row rides `rho test tests` (boot) and the
     # selfcli channel (`rho-self test` + wasmtime, proven
     # byte-identical) instead (io_test's own harness-artifact
-    # class)
-    *atomic_slot_test*) skip=$((skip+1)); continue ;;
-    # W.0.2.3h h4 slice 6: the Shared wrapper rides boot's emitter
-    # (kernel twins + checker + the counting pickers); the self
-    # compiler's twin is the next slice — these flips the day it
-    # lands (the recorded-deferral class, atomic_slot's own)
-    *shared_from_*|*shared_get_*|*shared_method_*|*shared_profile_*|*shared_cell_*) skip=$((skip+1)); continue ;;
+    # class); the Shared corpus row rides the same law (slice 7
+    # proved both roads byte-identical under wasmtime)
+    *atomic_slot_test*|*shared_cell_test*) skip=$((skip+1)); continue ;;
   esac
   rm -f build/prog.boot.wasm
   sw="${f%.rho}.wasm"; rm -f "$sw"

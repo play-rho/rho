@@ -70,6 +70,10 @@ pub enum WalkAct {
   WRel(u32),
   WSrel(u32),
   WWrel(u32),
+  // W.0.2.3h h4 (§27-1): a Shared-typed field's +1 dies through
+  // the ATOMIC twin (k.atrelease; the plain pair answers when the
+  // twins are absent — the walker body validates either way)
+  WArel(u32),
 }
 // resolve the walk acts for a field list (the one classification
 // — layout_of and the closure-box registration both call it)
@@ -102,6 +106,15 @@ pub fn walk_acts_for(ck: Ck, home: Module, ftys: Vec[Ty], offs: Vec[u32]) -> Vec
       },
       Ty.Weak(_) => {
         acts.push(WalkAct.WWrel(off));
+      },
+      // W.0.2.3h h4 (§27): the Atomic slot is a single-OWNER cell
+      // (its count stays plain); the Shared wrapper's field death
+      // rides the atomic twin
+      Ty.Atomic(_) => {
+        acts.push(WalkAct.WRel(off));
+      },
+      Ty.Shared(_) => {
+        acts.push(WalkAct.WArel(off));
       },
       _ => {},
     }
@@ -499,6 +512,15 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
     }
     match ft {
       Ty.Fn(_, _) => {
+        walker = 1;
+      },
+      // W.0.2.3h h4 (§27): the cells are rc-managed one-lane
+      // references — a cell field forces the walker (Shared dies
+      // through WArel, Atomic through the plain WRel)
+      Ty.Atomic(_) => {
+        walker = 1;
+      },
+      Ty.Shared(_) => {
         walker = 1;
       },
       _ => {},

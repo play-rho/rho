@@ -3741,6 +3741,48 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
     e.intr = 32;
     return Ty.Atomic(make([]Ty, 1, el));
   }
+  // W.0.2.3h h4 (§27-1): Shared.from(v) — the wrap constructor
+  // (the Atomic.new law's twin). The operand is a struct
+  // reference; its +1 MOVES into the cell (the lowering stores it
+  // without a retain); the result's element is the operand's own
+  // struct type (an expected Shared[T] wants T on the operand)
+  if recv.kind == NodeKind.Path && recv.segs.len() == 1 && recv.segs.get(0).get() == "Shared" && e.name == "from" {
+    if e.args.len() != 1 {
+      bail(mut ck, "Shared.from takes exactly one value");
+      return Ty.Err;
+    }
+    let mut want_el2: Option[Ty] = Option.None;
+    match want {
+      Option.Some(Ty.Shared(wels)) => {
+        if len(wels) == 1 {
+          want_el2 = Option.Some(wels[0]);
+        }
+      },
+      _ => {},
+    }
+    let at2 = expr_ty(mut ck, e.args.get(0).get(), want_el2);
+    if same(at2, Ty.Err) {
+      return Ty.Err;
+    }
+    let mut ref_ok = false;
+    match at2 {
+      Ty.App(aname, _) => {
+        match lookup_type(ck, ck.cur_mod, aname) {
+          Option.Some(ts2) => {
+            ref_ok = ts2.decl.kind == NodeKind.StructDecl;
+          },
+          Option.None => {},
+        }
+      },
+      _ => {},
+    }
+    if !ref_ok {
+      bail(mut ck, "Shared.from wraps a struct reference (type-system §27-1), got '" + render(at2) + "'");
+      return Ty.Err;
+    }
+    e.intr = 38;
+    return Ty.Shared(make([]Ty, 1, at2));
+  }
   // Enum.Variant(payload) — a variant constructor through the
   // method shape
   if recv.kind == NodeKind.Path && recv.segs.len() == 1 {
@@ -4058,6 +4100,25 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
           return Ty.Bool;
         }
         bail(mut ck, "Atomic[" + render(el) + "] has no method '" + e.name + "' (type-system §27-2: load/store/fetch_add/fetch_sub/cas)");
+        return Ty.Err;
+      }
+    },
+    // W.0.2.3h h4 (§27-1): the Shared wrapper's one method —
+    // s.get() borrows the wrapped struct reference out under the
+    // shared count (the closed set: from is the constructor path
+    // Shared.from, not a receiver method); boot's twin
+    Ty.Shared(sels) => {
+      if len(sels) == 1 {
+        let el = sels[0];
+        if e.name == "get" {
+          if e.args.len() != 0 {
+            bail(mut ck, "s.get() takes no arguments");
+            return Ty.Err;
+          }
+          e.intr = 39;
+          return el;
+        }
+        bail(mut ck, "Shared[" + render(el) + "] has no method '" + e.name + "' (type-system §27-1: the constructor is Shared.from(v), the receiver method is get)");
         return Ty.Err;
       }
     },

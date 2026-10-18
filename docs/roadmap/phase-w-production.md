@@ -332,12 +332,59 @@ defect references resolve there.
       the pre-slice tree; the sweep ledger owns them).
       Verification: selftest 2267/0; rho test tests 358/358;
       battery_wasm 26/26; wasmtime leg 44/44 + threads 3/3; fmt
-      fixpoint clean. REMAINING under
-      h4 (honestly open): the SELF TWIN of slice 6 (every layer
-      + the weak_get kernel mirror + the wasmtime-leg class) and
-      the SPAWN
-      ANCHOR (thread_spawn + the wasi spawn import + the join
-      protocol).]
+      fixpoint clean. SLICE 7 (the Shared twin, self, 2026-10-18
+      session 66): every layer mirrors. THE LANE: IrTy.Shared —
+      one i32 lane like Weak, and the counting routes BY LANE in
+      irgen's Retain/Release arms (k.atain/k.atrelease with the
+      plain-pair fallback when the twins are absent — the ids
+      default -1, and the first cut's `!= 0` guard PASSED -1
+      through to the LEB writer: "integer representation too
+      long" from wasmtime on the h2 decl row; the guards are
+      `> 0`). ir_ty maps Ty.Shared to the lane, is_rc admits it
+      — every generic counting site picks the twin with NO
+      per-site audit (the lane IS the picker; boot's per-site
+      audit was the price of its typeless emitter). THE WALKER:
+      ONE T-independent cell walker seated through the SLICE-ELEM
+      REGISTRY — from() registers the SENTINEL kind Shared[bool]
+      (an impossible element: the §27-1 element law refuses
+      non-struct wraps), stamps via the NEW IrOp.WalkStampReg
+      (cell-base geometry, registry-region id — no lower/gen id
+      drift by construction; subst/use/escape arms mirrored), and
+      gen_slice_walker_fn emits the single-release body for the
+      sentinel EXACTLY (Shared[bool] — the first cut matched any
+      Shared element and a []Shared[Cell] slice got the cell
+      walker instead of the per-element loop: "slice 14" then no
+      deaths; a real Shared element's loop releases through the
+      atomic twin). THE STRUCT WALKER: WalkAct.WArel (lay's
+      classification + irgen's arm + the native driver's release
+      table) — a Shared-typed FIELD dies through the twin; the
+      cells also force the walker bit (a first draft missed it:
+      the holder never walked, drop 3 never fired). THE ESCAPE
+      GATE: a Shared-typed Retain never aliases (the counting is
+      a real call on the pointer — the candidate escapes; slice
+      5's Atomic lesson, the counting twin's shape). THE DEFECT
+      MIRRORS: the Atomic methods' receiver +1s now die with the
+      call (the leak boot's slice 6 found — the self had carried
+      it since slice 5); elem_width_of seats the cells at 4; the
+      kernel weak_get peek retain is GONE and MATCH is the
+      consumer that keeps (low_match: the weak.get scrutinee's
+      payload lane retained at the park, released at the join —
+      None's 0 lane rides the kernel guards). PROOFS: the corpus
+      rides BOTH roads — `rho-self test` 1/1 AND the selfcli
+      TARGET:wasm32-wasi-threads channel builds it under wasmtime
+      -W threads -W shared-memory with stdout BYTE-IDENTICAL to
+      boot's pins; superdiff 349 pass (the five shared diag rows
+      now agree on both roads; the two remaining fails — as_nonnum,
+      v128 — are PRE-EXISTING, the sweep ledger owns them); the
+      atomic corpus 1/1 on the self road; battery_front 46/46,
+      battery_ir 9/9, battery_stmt 49/49, battery_selfrun 26/26,
+      battery_wasm 26/26, battery_selfrun_tail 24/24; the SELF
+      canary regenerated (seed.self.wasm + sha, determinism
+      proven first: two rebuilds byte-identical); the fmt
+      fixpoint healed irgen_base's one PRE-EXISTING drift (an
+      inline if from the slice-5 era). REMAINING under h4: the
+      SPAWN ANCHOR (thread_spawn + the wasi spawn import + the
+      join protocol + have_threads + the named panic).]
 - [x] **W.0.2.3i** `become` + the Iterator protocol with for-in. — full record in the W row archives (see the intro)
 - [x] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set). — full record in the W row archives (see the intro)
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled

@@ -356,6 +356,11 @@ pub fn ir_ty(t: Ty) -> IrTy {
     Ty.Weak(_) => {
       return IrTy.Weak;
     },
+    // W.0.2.3h h4 (§27-1): the Shared cell's own lane — irgen's
+    // Retain/Release arms route it to the ATOMIC twins
+    Ty.Shared(_) => {
+      return IrTy.Shared;
+    },
     _ => {
       return IrTy.Ref;
     },
@@ -3623,6 +3628,12 @@ fn is_rc(lw: Lower, t: Ty) -> bool {
     Ty.Atomic(_) => {
       return true;
     },
+    // W.0.2.3h h4 (§27-1): the Shared wrapper is an rc-managed
+    // cell whose counting rides the ATOMIC twins (irgen routes
+    // by the Shared lane type)
+    Ty.Shared(_) => {
+      return true;
+    },
     _ => {},
   }
   match t {
@@ -4887,6 +4898,7 @@ fn low_atomic(mut lw: Lower, e: Node, id: i32) -> Val {
       } else {
         0
       } as i32, ops));
+    let _rl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
     return Val.Reg(d);
   }
   if id == 34 {
@@ -4907,6 +4919,7 @@ fn low_atomic(mut lw: Lower, e: Node, id: i32) -> Val {
       } else {
         0
       } as i32, ops));
+    let _rs = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
     return Val.I64(0);
   }
   if id == 35 || id == 36 {
@@ -4936,6 +4949,7 @@ fn low_atomic(mut lw: Lower, e: Node, id: i32) -> Val {
     } else {
       0
     } as i32, ops));
+    let _rf = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
     return Val.Reg(d);
   }
   // cas: the old value folds against expect at the element's width
@@ -4961,11 +4975,62 @@ fn low_atomic(mut lw: Lower, e: Node, id: i32) -> Val {
       0
     } as i32, ops));
   let d = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(old), ex));
+  // the receiver read's +1 dies with the call (the intrinsic law
+  // — no callee exists to own it; boot's slice-6 fix, the leak
+  // every Atomic corpus row carried silently since slice 4)
+  let _rc = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
   return Val.Reg(d);
+}
+// W.0.2.3h h4 (§27-1): the Shared wrapper's lowering — boot's
+// twin. from() MOVES the operand's +1 into the cell (a one-field
+// rc block, the shared walker's sentinel stamped at +8); the
+// consumer's +1 rides the ATOMIC keep (the Shared-typed Retain
+// routes to k.atain in irgen). get() borrows the wrapped ordinary
+// object with one PLAIN retain under the shared count, then
+// consumes the receiver read's +1 (the Shared-typed Release routes
+// to k.atrelease)
+fn low_shared(mut lw: Lower, e: Node, id: i32) -> Val {
+  if !lw.threads {
+    if lw.native {
+      lw.err = "the Shared wrapper outside the wasm32-wasi-threads target (the native seat rides Phase N)";
+    } else {
+      lw.err = "the Shared wrapper rides the threads target (--target=wasm32-wasi-threads; test files mark `// concurrent: true`)";
+    }
+    return Val.I64(0);
+  }
+  if id == 38 {
+    let v = low_expr(mut lw, e.args.get(0).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let p = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64(20))));
+    // the sentinel kind Shared[bool]: an impossible slice element
+    // (the §27-1 element law refuses non-struct wraps) — the
+    // registry seat of the ONE T-independent cell walker
+    let sentinel = Ty.Shared(make([]Ty, 1, Ty.Bool));
+    let widx = lw.ls.slice_elem_register(sentinel, "Shared[bool]");
+    let _ws1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.WalkStampReg(Val.Reg(p), widx));
+    let _st1 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Store(IrTy.Ref, Val.Reg(p), v, 16));
+    let r = lw.f.emit(lw.cur, IrTy.Shared, IrOp.Retain(Val.Reg(p)));
+    return Val.Reg(r);
+  }
+  let recv = e.lhs.get();
+  let base = low_expr(mut lw, recv, Option.None);
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let inner = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Load(IrTy.Ref, base, 16));
+  let kept = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(inner)));
+  let _rb1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
+  return Val.Reg(kept);
 }
 fn low_intrinsic(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let id = e.intr;
   // W.0.2.3j (§19.1): the v128 table rides its own lowering
+  if id >= 38 {
+    // W.0.2.3h h4 (§27-1): the Shared wrapper's own table
+    return low_shared(mut lw, e, id);
+  }
   if id >= 32 {
     // W.0.2.3h h4 (§27-2): the Atomic slot's own table
     return low_atomic(mut lw, e, id);
@@ -8353,6 +8418,16 @@ fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
       }
       return Result.Ok(w);
     },
+    // W.0.2.3h h4 (§27): the Atomic slot and the Shared wrapper
+    // are rc CELLS — one i32 reference lane each, like a struct
+    // reference (boot's elem_width fix: the fallthrough would
+    // size them 8 and the slice stride read garbage)
+    Ty.Atomic(_) => {
+      return Result.Ok(4);
+    },
+    Ty.Shared(_) => {
+      return Result.Ok(4);
+    },
     _ => {
       return Result.Err("this element kind rides a later wave");
     },
@@ -9406,6 +9481,28 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       }
     },
   }
+  // W.0.2.3h h4 (§9): a weak.get() scrutinee's Some row carries
+  // a peek THIS match owns — the consumer's keep, seated here and
+  // released at the join (every arm's borrow reads under it;
+  // tag-only and let consumers take no keep — the kernel's peek
+  // retains nothing, the leak law; boot's emit_match twin)
+  let mut peek_keep = false;
+  let sc0 = e.scrutinee.get();
+  if sc0.kind == NodeKind.Method && sc0.name == "get" && sc0.args.len() == 0 {
+    let wty0 = expr_ty(mut lw.ck, sc0.lhs.get(), Option.None);
+    if lw.ck.err != "" {
+      lw.ck.err = "";
+    }
+    match wty0 {
+      Ty.Weak(_) => {
+        peek_keep = slanes.len() == 2;
+      },
+      _ => {},
+    }
+  }
+  if peek_keep {
+    let _pk = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(sbase + 1)));
+  }
   // the arm blocks, the join, the unreachable tail
   let mut arm_bs = Vec[u32] { buf: [], n: 0 };
   let mut ai: usize = 0;
@@ -9597,6 +9694,11 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   while ci2 < carried.len() {
     rebind(mut lw, carried.get(ci2).get(), cpregs.get(ci2).get());
     ci2 = ci2 + 1;
+  }
+  // the weak.get() scrutinee's peek keep dies with the match (the
+  // arms' borrows are done)
+  if peek_keep {
+    let _pr = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(sbase + 1)));
   }
   if is_value {
     return Val.Reg(jreg);

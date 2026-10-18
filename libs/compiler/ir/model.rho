@@ -68,6 +68,12 @@ pub enum IrTy {
   // with the masked-death count in its header; retain/release route
   // to k.wretain/k.wrelease
   Weak,
+  // W.0.2.3h h4 (§27-1): the Shared[T] cell — one i32 lane (the
+  // wrapper block's pointer); managed through the ATOMIC twins
+  // (k.atain/k.atrelease under the threads profile; the plain
+  // pair answers when the twins are absent — a Shared VALUE
+  // cannot flow there, but the declared surface must validate)
+  Shared,
   // W.0.2.3j (§19.1): the SIMD register — one v128 lane
   V128,
 }
@@ -120,6 +126,9 @@ pub fn ty_name(t: IrTy) -> string {
     },
     IrTy.Weak => {
       return "weak";
+    },
+    IrTy.Shared => {
+      return "shared";
     },
     IrTy.V128 => {
       return "v128";
@@ -359,6 +368,11 @@ pub enum IrOp {
   // walker id (the struct-literal and closure-box shapes — the
   // id was final at lower time); the operand is the block BASE
   WalkStampId(Val, u32),
+  // W.0.2.3h h4 (§27-1): the Shared cell's stamp — the cell-BASE
+  // geometry of WalkStampId with the SLICE-ELEM REGISTRY index of
+  // WalkStamp (the table id = 1 + the final struct-walker count +
+  // idx; the sentinel kind Shared[bool] owns the seat)
+  WalkStampReg(Val, u32),
 }
 // the op SHAPE for refusal diagnostics (N1.1f cut 6: the isel
 // fallbacks refused namelessly — "op not in the integer slice"
@@ -460,6 +474,9 @@ pub fn ir_op_kind_name(op: IrOp) -> string {
     },
     IrOp.WalkStampId(_, _) => {
       return "WalkStampId";
+    },
+    IrOp.WalkStampReg(_, _) => {
+      return "WalkStampReg";
     },
   }
 }

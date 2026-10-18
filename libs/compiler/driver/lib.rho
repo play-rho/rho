@@ -3155,6 +3155,13 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
           boff = off2;
           target = "k.wrelease";
         },
+        // W.0.2.3h h4 (§27-1): a Shared field's death through the
+        // atomic twin — the native lane's own release table names
+        // it; the wasm irgen owns the real arm
+        WalkAct.WArel(off2) => {
+          boff = off2;
+          target = "k.atrelease";
+        },
       }
       // R4 THE WIDTH LAW: the load mirrors the STORE width per
       // field kind — Str/Slice/Fn fields park their ptr/box
@@ -5157,7 +5164,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                 names.push(test_exports.get(te).get().export);
                 te = te + 1;
               }
-              match gen_module2(mut funcs, ls, gdefs, test_exports) {
+              match gen_module2(mut funcs, ls, gdefs, test_exports, threads) {
                 Result.Err(e) => {
                   return Result.Err("gen: " + e);
                 },

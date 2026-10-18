@@ -646,34 +646,12 @@ fn build_realloc(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.Call, ctx.release as u64);
   k(mut f, WOp.LocalGet, 3);
 }
-fn build_release(mut f: KFn, ctx: KCtx) {
-  f.params.push(I32);
-  f.locals.push(I32);
-  f.locals.push(I32);
-  // pool pointers carry no header: release is a no-op
-  k(mut f, WOp.LocalGet, 0);
-  // the literal/pool boundary rides the state word (defect 78's
-  // relocated heap): literals may extend past K_HEAP_BASE
-  k(mut f, WOp.I32Const, K_OFF_POOLTOP as u64);
-  k(mut f, WOp.I32Load, 0);
-  k(mut f, WOp.I32LtU, 0);
-  k_v(mut f, WOp.If);
-  k(mut f, WOp.Return, 0);
-  k_end(mut f);
-  // rc = mem[p] - 1; mem[p] = rc
-  k(mut f, WOp.LocalGet, 0);
-  k(mut f, WOp.I32Load, 0);
-  k(mut f, WOp.I32Const, 1);
-  k(mut f, WOp.I32Sub, 0);
-  k(mut f, WOp.LocalSet, 1);
-  k(mut f, WOp.LocalGet, 0);
-  k(mut f, WOp.LocalGet, 1);
-  k(mut f, WOp.I32Store, 0);
-  // if rc != 0 return
-  k(mut f, WOp.LocalGet, 1);
-  k_v(mut f, WOp.If);
-  k(mut f, WOp.Return, 0);
-  k_end(mut f);
+// the death tail one release owns when its decrement reaches 0:
+// the drop-walker dispatch, the wrc linger check and the free-list
+// push — shared by the plain and the atomic release (W.0.2.3h h4,
+// boot's build_release_death_tail twin; the counting lane
+// differs, the death path is one law). local 1 is the scratch
+fn build_release_death_tail(mut f: KFn, ctx: KCtx) {
   // drop walker through the vtable record (§1.6, W.0.2.3g): vt@8
   // is the record's data offset; the drop seat (record+8) holds
   // the walker's table index — 0 = no walker (record 0)
@@ -735,6 +713,94 @@ fn build_release(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.I32Store, 0);
 }
+fn build_release(mut f: KFn, ctx: KCtx) {
+  f.params.push(I32);
+  f.locals.push(I32);
+  f.locals.push(I32);
+  // pool pointers carry no header: release is a no-op
+  k(mut f, WOp.LocalGet, 0);
+  // the literal/pool boundary rides the state word (defect 78's
+  // relocated heap): literals may extend past K_HEAP_BASE
+  k(mut f, WOp.I32Const, K_OFF_POOLTOP as u64);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32LtU, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
+  // rc = mem[p] - 1; mem[p] = rc
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.LocalSet, 1);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Store, 0);
+  // if rc != 0 return
+  k(mut f, WOp.LocalGet, 1);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
+  build_release_death_tail(mut f, ctx);
+}
+// W.0.2.3h h4 (§27-1): the Shared[T] cell's counting twins —
+// boot's build_atain/build_atrelease mirror. Every retain/release
+// the counting law inserts on a Shared value is an atomic RMW
+// (spec §1.4's shared amendment). Installed under the threads
+// profile ONLY (an uncalled atomic fn would still fail -W
+// no-threads validation — D19).
+// atain(p) -> p: mem[p] atomically += 1, the reference flows on
+fn build_atain(mut f: KFn) {
+  f.params.push(I32);
+  f.results.push(I32);
+  f.locals.push(I32);
+  // pool pointers carry no header: retain is a no-op (the cell is
+  // always a heap block, but the guard is the counting law's own
+  // shape — defect 78's state word)
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, K_OFF_POOLTOP as u64);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32LtU, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
+  // mem[p] atomically += 1 (rmw32.add); return p
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.Atomic, 0x1E);
+  k(mut f, WOp.Drop, 0);
+  k(mut f, WOp.LocalGet, 0);
+}
+// atrelease(p): the atomic decrement; the RMW's OLD value drives
+// the death check (old == 1 means the new count is exactly 0 —
+// one thread owns the death path), then the shared death tail
+fn build_atrelease(mut f: KFn, ctx: KCtx) {
+  f.params.push(I32);
+  f.locals.push(I32);
+  f.locals.push(I32);
+  // pool pointers carry no header: release is a no-op
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, K_OFF_POOLTOP as u64);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32LtU, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
+  // old = rmw32.sub(mem[p], 1); if old != 1 return (old == 1 is
+  // the count landing at exactly 0)
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.Atomic, 0x25);
+  k(mut f, WOp.LocalSet, 1);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Ne, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
+  build_release_death_tail(mut f, ctx);
+}
 // wretain(p) -> p: the weak count bumps, the reference flows on
 fn build_wretain(mut f: KFn) {
   f.params.push(I32);
@@ -753,9 +819,14 @@ fn build_wretain(mut f: KFn) {
 }
 // weak_get(p) -> (tag, ref): None once the object died (rc <= 0 —
 // masked death; the <= reads the §24 sentinel as dead: a dying
-// object is dead to weak views for the duration of its own drop);
-// Some carries a peek the consumer's keep owns
-fn build_weak_get(mut f: KFn, retain: i32) {
+// object is dead to weak views for the duration of its own drop).
+// Some is a PEEK under the wrc pin — NO retain here: the
+// consumer's keep owns it (type-system §9), and the one binding
+// consumer (match) seats the keep at its scrutinee. The
+// retain-on-peek form leaked the +1 at every tag-only consumer
+// (the `w.get() != Option.None` shape) — found by W.0.2.3h's
+// Shared corpus (the exact-count death oracle); boot's twin
+fn build_weak_get(mut f: KFn) {
   f.params.push(I32);
   f.results.push(I32);
   f.results.push(I32);
@@ -770,9 +841,6 @@ fn build_weak_get(mut f: KFn, retain: i32) {
   // None
   k(mut f, WOp.I32Const, 0);
   k(mut f, WOp.Else, 0);
-  k(mut f, WOp.LocalGet, 0);
-  k(mut f, WOp.Call, retain as u64);
-  k(mut f, WOp.Drop, 0);
   // Some
   k(mut f, WOp.I32Const, 1);
   k_end(mut f);
@@ -1175,9 +1243,9 @@ fn build_strequal(mut f: KFn) {
 // casts; a false negative would emit a call into a missing fn,
 // and every float type originates from one of those three)
 pub fn kernel_install(mut m: WModule, nwalkers: i32) -> KIds {
-  return kernel_install_f(mut m, nwalkers, true);
+  return kernel_install_f(mut m, nwalkers, true, false);
 }
-pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool) -> KIds {
+pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bool) -> KIds {
   // W.R10: user host imports may occupy the sections' heads — the
   // kernel's import and type indices ride the live bases
   let ty_base = m.types.len() as i32;
@@ -1343,8 +1411,21 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool) -> KIds {
   build_wretain(mut f);
   ids.wretain = k_emit(mut m, mut f, "k.wretain");
   f = knew();
-  build_weak_get(mut f, ids.retain);
+  build_weak_get(mut f);
   ids.weak_get = k_emit(mut m, mut f, "k.weak_get");
+  // W.0.2.3h h4 (§27-1): the Shared counting twins ride the
+  // threads profile only (D19 — an uncalled atomic fn would still
+  // fail -W no-threads validation); the ids stay 0 otherwise and
+  // no emission can reach them (the Shared surface refuses on the
+  // plain profile before any call site)
+  if threads {
+    f = knew();
+    build_atain(mut f);
+    ids.atain = k_emit(mut m, mut f, "k.atain");
+    f = knew();
+    build_atrelease(mut f, ctx2);
+    ids.atrelease = k_emit(mut m, mut f, "k.atrelease");
+  }
   f = knew();
   build_wrelease(mut f, ctx2);
   ids.wrelease = k_emit(mut m, mut f, "k.wrelease");

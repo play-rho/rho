@@ -536,6 +536,9 @@ fn subst_op(op: IrOp, sub: Vec[Option[Val]], cast_imm: bool) -> IrOp {
     IrOp.WalkStampId(b3, id3) => {
       return IrOp.WalkStampId(subst_val(b3, sub), id3);
     },
+    IrOp.WalkStampReg(b3r, id3r) => {
+      return IrOp.WalkStampReg(subst_val(b3r, sub), id3r);
+    },
     IrOp.Release(v) => {
       return IrOp.Release(subst_val(v, sub));
     },
@@ -933,6 +936,10 @@ fn op_uses(op: IrOp, r: u32) -> bool {
       let i3 = id4;
       return val_uses(b4, r);
     },
+    IrOp.WalkStampReg(b4r, id4r) => {
+      let i3r = id4r;
+      return val_uses(b4r, r);
+    },
     _ => {
       return false;
     },
@@ -1225,6 +1232,15 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
           IrOp.Retain(v) => {
             match v {
               Val.Reg(x) => {
+                // W.0.2.3h h4 (§27-1): a Shared cell's retain routes
+                // to k.atain — a CALL on the block pointer — so it
+                // can never be a frame-slot alias; the object
+                // escapes (slice 5's Atomic lesson, the counting
+                // twin's own shape)
+                if nf.reg_tys.get(x as usize).get() == IrTy.Shared {
+                  aii = aii + 1;
+                  continue;
+                }
                 let mut src = -1;
                 if cand_of.get(x as usize).get() >= 0 {
                   src = cand_of.get(x as usize).get();
@@ -1285,8 +1301,14 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
             // alias; anything else already escaped above)
             match v {
               Val.Reg(x) => {
-                if !esc_in_set(x, r, cand_of, alias_cand) {
+                // W.0.2.3h h4: a Shared cell's counting is a real
+                // call on the pointer — never frame-slotted
+                if nf.reg_tys.get(x as usize).get() == IrTy.Shared {
                   bad.set(ci as usize, true);
+                } else {
+                  if !esc_in_set(x, r, cand_of, alias_cand) {
+                    bad.set(ci as usize, true);
+                  }
                 }
               },
               _ => {
@@ -1898,6 +1920,10 @@ fn esc_op_mentions(op: IrOp, r: u32, cand_of: Vec[i32], alias_cand: Vec[i32]) ->
     IrOp.WalkStampId(v2, id5) => {
       let i4 = id5;
       return esc_hit(v2, r, cand_of, alias_cand);
+    },
+    IrOp.WalkStampReg(v2r, id5r) => {
+      let i4r = id5r;
+      return esc_hit(v2r, r, cand_of, alias_cand);
     },
     _ => {
       return false;
