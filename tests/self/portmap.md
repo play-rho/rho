@@ -81,7 +81,7 @@ carry the reason (boot-internal assertion, corpus-covered).
 | parse | assign_ops | facade:"every compound assignment parses" |  |
 | parse | end_line_stamps | facade:"end_line stamps ride the constructs (B2.3)" |  |
 | parse | comment_side_table_rides | facade:"end_line stamps ride the constructs (B2.3)" | the comment-count/line asserts |
-| parse | line_table_edges | MISSING |  |
+| parse | line_table_edges | facade:"the line table edges: empty and multi-line texts" |  |
 | parse | parse_errors | facade:"the B2.2 error battery is named" | plus declaration refusals are named (H1.3) |
 | mod | module_vs_item | facade:"the module loader binds modules and items" | the CRLF load rides the same block (tests/self/modfix) |
 | mod | two_bases_user_shadows | facade:"the user's directory shadows the entry's" |  |

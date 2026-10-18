@@ -22,6 +22,7 @@ use pexpr.gparam;
 pub use pexpr.node;
 pub use pexpr.gparam;
 pub use pexpr.p_line_of;
+pub use pexpr.p_new;
 use pexpr.is_expr;
 use pexpr.p_line_of;
 use pexpr.P;

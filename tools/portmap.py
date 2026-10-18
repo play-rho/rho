@@ -41,6 +41,8 @@ LANDED = {
 # by editing this table — the map regenerates deterministically.
 # Facade white-box blocks are named `facade:"<block title>"`.
 MARKS = {
+    ("parse", "line_table_edges"): ('facade:"the line table edges: empty and multi-line texts"', ""),
+
     ("kernel", "alloc_basics"): ('facade:"kernel alloc: distinct, zero-fresh, heap-based, aligned"', ""),
     ("kernel", "retain_release_reuse"): ('facade:"kernel release: the freed block is reused and zeroed"', ""),
     ("kernel", "weak_pinning"): ('facade:"kernel weak: a view pins a dead block until the last view dies"', ""),
