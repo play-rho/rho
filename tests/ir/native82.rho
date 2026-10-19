@@ -1,0 +1,77 @@
+// native82.rho — THE SCALAR-TOP MATCH E2E (the ring leg-2's
+// 10-20 blocker): a TOP-LEVEL literal pattern's scrutinee is a
+// scalar by the checker's law, and the lower now compares the
+// scrutinee's own register (THE SCALAR-TOP LAW) — the old
+// unconditional slot_get read "lane 0" of a non-row base, which
+// the wasm lane's local.get silently satisfied and the native
+// isels' row surface refused by name (the child build's own
+// `match g.m.elems.len() > 0` was the first consumer). Every
+// scalar class rides: bool (the Cmp-defined scrutinee, both
+// arms), int, the or-alternatives (hit and miss), float (the
+// FEq seat), and the wildcard fallthrough — a wrong arm trips
+// the value checks (exit N).
+fn bigger(x: i32) -> bool {
+  return x > 10;
+}
+fn main() -> i32 {
+  // the bool top — the ring's exact shape
+  match bigger(11) {
+    true => {},
+    false => {
+      return 1;
+    },
+  }
+  match bigger(5) {
+    true => {
+      return 2;
+    },
+    false => {},
+  }
+  // the int top — the hit arm and the wildcard fallthrough
+  let n: i32 = 7;
+  match n {
+    3 => {
+      return 3;
+    },
+    7 => {},
+    _ => {
+      return 4;
+    },
+  }
+  match n {
+    1 | 2 | 7 => {},
+    _ => {
+      return 5;
+    },
+  }
+  match n {
+    1 | 2 => {
+      return 6;
+    },
+    _ => {},
+  }
+  // the float top — the FEq seat
+  let w: f64 = 2.5;
+  match w {
+    1.5 => {
+      return 7;
+    },
+    2.5 => {},
+    _ => {
+      return 8;
+    },
+  }
+  // the u-scalar top
+  let u: u32 = 9;
+  match u {
+    4 => {
+      return 9;
+    },
+    9 => {},
+    _ => {
+      return 10;
+    },
+  }
+  printf("scalar-top ok\n");
+  return 42;
+}

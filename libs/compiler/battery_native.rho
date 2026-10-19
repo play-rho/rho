@@ -6850,6 +6850,39 @@ test "native seam 70b: THE SLOT-REUSE COLORING — the honest ceiling still fire
     }
   }
 }
+test "native seam 71: THE SCALAR-TOP MATCH LAW — a top-level literal pattern compares the scrutinee itself (no slot_get over a non-row)" {
+  // the ring leg-2's 10-20 blocker: the lower's pattern-lit read
+  // emitted SlotGet(0, scrutinee, 0) UNCONDITIONALLY — for an
+  // enum row that is the lane read, but a TOP-LEVEL literal
+  // pattern's scrutinee is a SCALAR (bool from a Cmp, i32, f64)
+  // and the native isels' row surface refused it by name (the
+  // wasm lane's local.get satisfied it silently — the child
+  // build's `match g.m.elems.len() > 0` was the first native
+  // consumer). The direct arm now compares the scrutinee's own
+  // register; this row pins that the full scalar family (bool
+  // both arms, int hit + wildcard, or-alternatives, float FEq,
+  // u32) BUILDS on both isels — before the law it refused at
+  // the first arm. The honest gates stay: a hand-built scalar
+  // slot_get still refuses (H1a's pin above).
+  {
+    match build_native("tests/ir/native82.rho", "amd64") {
+      Result.Err(e) => {
+        panic("scalar-top amd64 must build: " + e);
+      },
+      Result.Ok(b) => {
+        assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      },
+    }
+    match build_native("tests/ir/native82.rho", "arm64") {
+      Result.Err(e) => {
+        panic("scalar-top arm64 must build: " + e);
+      },
+      Result.Ok(b) => {
+        assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      },
+    }
+  }
+}
 test "native seam R3: the io syscall family's bytes pin exactly (read/write/close, both ISAs)" {
   // the three trivial tails: eax/x8 = nr; syscall/svc; ret —
   // the exact bytes pinned (the io_open path-copy and the

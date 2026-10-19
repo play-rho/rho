@@ -9801,7 +9801,7 @@ fn low_pattern(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes:
   }
   if k == NodeKind.PatLit {
     let ok_b = new_block(mut lw);
-    low_pat_lit(mut lw, pat, sbase, slanes, 0, fail_b, ok_b, ir_ty(st));
+    low_pat_lit(mut lw, pat, sbase, slanes, 0, fail_b, ok_b, ir_ty(st), true);
     return;
   }
   if k == NodeKind.PatVariant {
@@ -9847,7 +9847,17 @@ fn low_pat_tuple(mut lw: Lower, pat: Node, sbase: u32, slanes: Vec[u32], st: Ty,
 // a literal against one slot: read the slot, compare, branch.
 // The continuation is ok_b (a fresh block for a lone pattern, the
 // shared ok block for an or-alternative).
-fn low_pat_lit(mut lw: Lower, pat: Node, sbase: u32, slanes: Vec[u32], slot: u32, fail_b: u32, ok_b: u32, cty: IrTy) {
+// THE SCALAR-TOP LAW (the ring leg-2's 10-20 find): a TOP-LEVEL
+// literal pattern's scrutinee is a SCALAR by the checker's law
+// (enums ride PatVariant, tuples ride PatTuple) — the old
+// unconditional SlotGet read "lane 0" of a non-row base (a bool
+// from a Cmp, an i64, an f64), which the wasm lane's local.get
+// silently satisfied and the native isels' row surface refused
+// by name (the first consumer was the child build's own
+// `match g.m.elems.len() > 0`). The direct arm compares the
+// scrutinee's own register; row contexts (tuple elements, enum
+// payloads, or-alternative binders) keep the slot read.
+fn low_pat_lit(mut lw: Lower, pat: Node, sbase: u32, slanes: Vec[u32], slot: u32, fail_b: u32, ok_b: u32, cty: IrTy, direct: bool) {
   let lit = match pat.expr1 {
     Option.Some(l0) => l0,
     Option.None => {
@@ -9859,7 +9869,11 @@ fn low_pat_lit(mut lw: Lower, pat: Node, sbase: u32, slanes: Vec[u32], slot: u32
   // only parks the bits (a float field in an i64 slot reads back
   // through reinterpret)
   let k = slanes.get(slot as usize).get();
-  let sv = lw.f.emit(lw.cur, cty, IrOp.SlotGet(k, Val.Reg(sbase), slot));
+  let svv: Val = if direct {
+    Val.Reg(sbase)
+  } else {
+    Val.Reg(lw.f.emit(lw.cur, cty, IrOp.SlotGet(k, Val.Reg(sbase), slot)))
+  };
   let lv: Val = match lit.kind {
     NodeKind.Int => {
       Val.I64(lit.ival as i64)
@@ -9885,7 +9899,7 @@ fn low_pat_lit(mut lw: Lower, pat: Node, sbase: u32, slanes: Vec[u32], slot: u32
   } else {
     CmpKind.Eq
   };
-  let eqr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(ck2, Val.Reg(sv), Val.Reg(lr)));
+  let eqr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(ck2, svv, Val.Reg(lr)));
   lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(eqr), ok_b, Vec[Val] { buf: [], n: 0 }, fail_b, Vec[Val] { buf: [], n: 0 }));
   lw.cur = ok_b;
   lw.dead = false;
@@ -10010,7 +10024,7 @@ fn low_subpat(mut lw: Lower, sub: Node, sbase: u32, slanes: Vec[u32], slot: u32,
   }
   if k == NodeKind.PatLit {
     let ok_b = new_block(mut lw);
-    low_pat_lit(mut lw, sub, sbase, slanes, slot, fail_b, ok_b, ir_ty(ft));
+    low_pat_lit(mut lw, sub, sbase, slanes, slot, fail_b, ok_b, ir_ty(ft), false);
     return;
   }
   if k == NodeKind.PatVariant {
@@ -10285,7 +10299,7 @@ fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes: 
       low_pat_variant(mut lw, alt, sbase, sopt, slanes, next_b, Option.Some(oj));
     } else {
       if alt.kind == NodeKind.PatLit {
-        low_pat_lit(mut lw, alt, sbase, slanes, 0, next_b, ok_b, ir_ty(st));
+        low_pat_lit(mut lw, alt, sbase, slanes, 0, next_b, ok_b, ir_ty(st), true);
       } else {
         if alt.kind == NodeKind.PatTuple {
           // W.0.2.3b: a tuple alternative — elementwise sub-pattern

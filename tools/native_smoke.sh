@@ -418,7 +418,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -864,6 +864,15 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^44 -1 4464 25536$' \
         || fail "cli80 $arch: the wrap-boundary row is wrong ($out)"
       say "leg 3 ok: native80 $arch runs the sub-32 truncation family (u8/i8/u16/i16 wrap + widen — exit 42)"
+    elif [ "$probe" = native82 ]; then
+      [ "$rc" = 42 ] || fail "cli82 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      # THE SCALAR-TOP MATCH E2E: bool/int/float/u32 tops +
+      # or-alternatives — the lower compares the scrutinee's own
+      # register (the ring leg-2's 10-20 blocker; the old
+      # slot_get-over-a-scalar refused on the native row surface)
+      printf '%s\n' "$out" | grep -q '^scalar-top ok$' \
+        || fail "cli82 $arch: the scalar-top row is wrong ($out)"
+      say "leg 3 ok: native82 $arch runs the scalar-top match family (bool/int/float/or rows, value-checked — exit 42)"
     elif [ "$probe" = native71 ]; then
       [ "$rc" = 42 ] || fail "cli71 $arch: expected rc=42, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^shared-ZQ71$' \
@@ -1426,6 +1435,20 @@ if [ -x ./build/rho-self ]; then
     cmp -s "$TMP/mac81.exp" "$TMP/mac81.out" \
         || fail "mac81 park: ($(cat "$TMP/mac81.out" | tr '\n' ' '))"
     say "leg 4 ok: the slot-reuse park chain execs on the mac host (600 reused seats, value-checked — exit 42)"
+    cp tests/ir/native82.rho "$TMP/mac82.rho"
+    cap 120 ./build/rho-self build "$TMP/mac82.rho" --target=native-mac-arm64 \
+        >"$TMP/mac82.log" 2>&1 \
+        || fail "rho-self native-mac scalar-top build: $(tail -1 "$TMP/mac82.log")"
+    cp "$TMP/mac82.mac-arm64" "$TMP/mac82.run"
+    chmod +x "$TMP/mac82.run"
+    o82=$(cap 20 "$TMP/mac82.run" 2>/dev/null)
+    o82rc=$(cap 20 "$TMP/mac82.run" >/dev/null 2>&1; echo $?)
+    [ "$o82rc" = 42 ] || fail "mac82 exec: expected rc=42, got '$o82rc'"
+    printf 'scalar-top ok\n' > "$TMP/mac82.exp"
+    printf '%s\n' "$o82" > "$TMP/mac82.out"
+    cmp -s "$TMP/mac82.exp" "$TMP/mac82.out" \
+        || fail "mac82 scalar-top: ($(cat "$TMP/mac82.out" | tr '\n' ' '))"
+    say "leg 4 ok: the scalar-top match family execs on the mac host (bool/int/float/or rows, value-checked — exit 42)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi
