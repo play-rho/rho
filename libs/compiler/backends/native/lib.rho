@@ -1621,6 +1621,18 @@ fn ir_ty_name(t: IrTy) -> string {
     IrTy.Ref => {
       return "ref";
     },
+    IrTy.EnumAs(n) => {
+      return "enum" + format("{}", n as i64);
+    },
+    IrTy.Buf2 => {
+      return "buf2";
+    },
+    IrTy.Fn2 => {
+      return "fn2";
+    },
+    IrTy.Weak => {
+      return "weak";
+    },
     _ => {
       return "ty";
     },
@@ -2841,6 +2853,254 @@ fn isel_use_counts(f: IrFunc) -> Vec[i32] {
   }
   return Vec[i32] { buf: out, n: f.next_reg as usize };
 }
+// THE SLOT-REUSE COLORING (the ring's 10-19 leg-2 blocker retired
+// at the root): every granting walk — the slot-only rows, the
+// spilled assigns, the call parks, the row-seat lanes — funnels
+// into ONE need-set, and the slots are colored over the SAME
+// linear intervals the register file already trusts (linear_scan's
+// expiry law): a slot frees when its owner's end < the next
+// start, and a freed slot is reused (first-fit lowest index —
+// deterministic). The frame is sized by the MAX SIMULTANEOUS
+// parked set, not the total distinct vregs ever parked: the
+// child build's isel_one_amd64 demanded 79,008 bytes under the
+// old total-count law, ~99% of them dead at any point; under
+// coloring the giant fns ride small frames and the 32KB/4096-slot
+// ceilings return to sanity bounds. The walk is a LINEAR SWEEP in
+// block/inst order (no sort — the sweep is O(insts), an order
+// sort on a 10k-vreg fn exhausted the interpreter budget on its
+// own): the interval-head starters (the slot-only rows and the
+// fn params) grant first in vreg order, then every def position
+// grants its dst (and its row tails) on first sight.
+fn slot_reuse_color(mut sel: Sel, f: IrFunc, base: Vec[i32], ivs: Vec[Interval], slot_needs: Vec[bool], nr: usize) -> i32 {
+  // THE EDGE-HANDOFF LAW (the native7b loop-carried corruption):
+  // a slot-homed block param's seat is WRITTEN by every incoming
+  // edge's pm (pm_edge parks the arg into the param's slot), and
+  // a BACKEDGE writes it LINEARLY AFTER the param's own last use
+  // — without the extension the coloring reuses that seat for a
+  // still-live body value and the handoff clobbers it. The
+  // param's effective interval spans ALL its block's incoming
+  // edge positions (both directions: an early edge's write needs
+  // the seat held BEFORE the block, a backedge's write AFTER the
+  // uses).
+  let nb = f.blocks.len();
+  let mut emin = Vec[i32] { buf: [], n: 0 };
+  let mut emax = Vec[i32] { buf: [], n: 0 };
+  {
+    let mut bi0: usize = 0;
+    while bi0 < nb {
+      emin.push(2147483647);
+      emax.push(0);
+      bi0 = bi0 + 1;
+    }
+    let mut bi1: usize = 0;
+    while bi1 < nb {
+      let tpos1 = base.get(bi1).get() + 1 + f.blocks.get(bi1).get().insts.len() as i32;
+      match f.blocks.get(bi1).get().term {
+        Term.Br(t1, _) => {
+          if t1 < nb as u32 {
+            if tpos1 < emin.get(t1 as usize).get() {
+              emin.set(t1 as usize, tpos1);
+            }
+            if tpos1 > emax.get(t1 as usize).get() {
+              emax.set(t1 as usize, tpos1);
+            }
+          }
+        },
+        Term.BrIf(_, bt1, _, bf1, _) => {
+          if bt1 < nb as u32 {
+            if tpos1 < emin.get(bt1 as usize).get() {
+              emin.set(bt1 as usize, tpos1);
+            }
+            if tpos1 > emax.get(bt1 as usize).get() {
+              emax.set(bt1 as usize, tpos1);
+            }
+          }
+          if bf1 < nb as u32 {
+            if tpos1 < emin.get(bf1 as usize).get() {
+              emin.set(bf1 as usize, tpos1);
+            }
+            if tpos1 > emax.get(bf1 as usize).get() {
+              emax.set(bf1 as usize, tpos1);
+            }
+          }
+        },
+        _ => {},
+      }
+      bi1 = bi1 + 1;
+    }
+  };
+  // the effective grant intervals: the params' extended, the
+  // rest the walk's own
+  let mut estart = Vec[i32] { buf: [], n: 0 };
+  let mut eend = Vec[i32] { buf: [], n: 0 };
+  {
+    let mut bi2: usize = 0;
+    while bi2 < nb {
+      let b2p = f.blocks.get(bi2).get();
+      let mut qi2: usize = 0;
+      while qi2 < b2p.params.len() {
+        let pr2 = b2p.params.get(qi2).get().reg as usize;
+        if pr2 < nr {
+          while estart.len() <= pr2 {
+            estart.push(0);
+            eend.push(0);
+          }
+        }
+        qi2 = qi2 + 1;
+      }
+      bi2 = bi2 + 1;
+    }
+    let mut r3: usize = 0;
+    while r3 < nr {
+      if r3 >= estart.len() {
+        estart.push(0);
+        eend.push(0);
+      }
+      estart.set(r3, ivs.get(r3).get().start);
+      eend.set(r3, ivs.get(r3).get().end);
+      r3 = r3 + 1;
+    }
+    let mut bi3: usize = 0;
+    while bi3 < nb {
+      let b3p = f.blocks.get(bi3).get();
+      let mut qi3: usize = 0;
+      while qi3 < b3p.params.len() {
+        let pr3 = b3p.params.get(qi3).get().reg as usize;
+        if pr3 < nr {
+          let mut st3 = estart.get(pr3).get();
+          let mut en3 = eend.get(pr3).get();
+          if emin.get(bi3).get() < st3 {
+            st3 = emin.get(bi3).get();
+          }
+          if emax.get(bi3).get() > en3 {
+            en3 = emax.get(bi3).get();
+          }
+          estart.set(pr3, st3);
+          eend.set(pr3, en3);
+        }
+        qi3 = qi3 + 1;
+      }
+      bi3 = bi3 + 1;
+    }
+  };
+  // the grant walk order: the interval-head starters (the
+  // slot-only rows, the fn params — start <= 0) in vreg order,
+  // then the linear sweep (a block's params define at its base,
+  // an inst's dst and its row tails at its position; first sight
+  // grants — a redefined vreg keeps its first seat, conservative:
+  // the interval's own start takes the LAST def). A Store defines
+  // nothing (its dst field is unused) — the interval walk's own
+  // law
+  let mut order = Vec[i32] { buf: [], n: 0 };
+  let mut seen = Vec[bool] { buf: [], n: 0 };
+  {
+    let mut r: usize = 0;
+    while r < nr {
+      seen.push(false);
+      r = r + 1;
+    }
+    let mut r2: usize = 0;
+    while r2 < nr {
+      if slot_needs.get(r2).get() && ivs.get(r2).get().start <= 0 {
+        seen.set(r2, true);
+        order.push(r2 as i32);
+      }
+      r2 = r2 + 1;
+    }
+  };
+  {
+    let mut bi: usize = 0;
+    while bi < f.blocks.len() {
+      let b = f.blocks.get(bi).get();
+      {
+        let mut qi: usize = 0;
+        while qi < b.params.len() {
+          let pr = b.params.get(qi).get().reg as usize;
+          if pr < nr && slot_needs.get(pr).get() && !seen.get(pr).get() {
+            seen.set(pr, true);
+            order.push(pr as i32);
+          }
+          qi = qi + 1;
+        }
+      };
+      let mut ii: usize = 0;
+      while ii < b.insts.len() {
+        let dst = b.insts.get(ii).get().dst as usize;
+        match b.insts.get(ii).get().op {
+          IrOp.Store(_, _, _, _) => {},
+          _ => {
+            if dst < nr && slot_needs.get(dst).get() && !seen.get(dst).get() {
+              seen.set(dst, true);
+              order.push(dst as i32);
+            }
+            if dst < f.reg_tys.len() && dst + 1 < nr {
+              let mut dq: usize = 1;
+              while dq < row_w(f, dst) as usize {
+                if dst + dq < nr && slot_needs.get(dst + dq).get() && !seen.get(dst + dq).get() {
+                  seen.set(dst + dq, true);
+                  order.push((dst + dq) as i32);
+                }
+                dq = dq + 1;
+              }
+            }
+          },
+        }
+        ii = ii + 1;
+      }
+      bi = bi + 1;
+    }
+  };
+  // the coloring: owner_end[s] is the current owner's last use;
+  // first-fit the lowest dead seat (strict <, linear_scan's
+  // expiry). min_end is a LOWER BOUND on the owners' ends
+  // (stale-low after a reuse — the scan is the truth); while
+  // min_end >= the next start no slot can be free, so the
+  // all-live fn (the honest ceiling's shape) never pays the
+  // O(slots) scan — the coloring stays linear where nothing dies
+  let mut owner_end = Vec[i32] { buf: [], n: 0 };
+  let mut min_end: i64 = 2147483647;
+  let mut oi: usize = 0;
+  while oi < order.len() {
+    let v = order.get(oi).get() as usize;
+    let ivs_v = ivs.get(v).get().start;
+    let mut iv_start = ivs_v;
+    if v < estart.len() && estart.get(v).get() < iv_start {
+      iv_start = estart.get(v).get();
+    }
+    let mut iv_end = ivs.get(v).get().end;
+    if v < eend.len() && eend.get(v).get() > iv_end {
+      iv_end = eend.get(v).get();
+    }
+    let mut got: i32 = -1;
+    if min_end < iv_start as i64 {
+      let mut s: i32 = 0;
+      let mut mn: i64 = 2147483647;
+      while s < owner_end.len() as i32 {
+        let oe = owner_end.get(s as usize).get() as i64;
+        if got < 0 && oe < iv_start as i64 {
+          got = s;
+        }
+        if oe < mn {
+          mn = oe;
+        }
+        s = s + 1;
+      }
+      min_end = mn;
+    }
+    if got < 0 {
+      got = owner_end.len() as i32;
+      owner_end.push(iv_end);
+      if iv_end as i64 < min_end {
+        min_end = iv_end as i64;
+      }
+    } else {
+      owner_end.set(got as usize, iv_end);
+    }
+    sel.slot_of.set(v, got);
+    oi = oi + 1;
+  }
+  return owner_end.len() as i32;
+}
 pub fn isel_amd64(f: IrFunc) -> Result[[]u8, string] {
   let mut a = Asm.new();
   let no_fns = Vec[string] { buf: [], n: 0 };
@@ -2925,6 +3185,102 @@ fn row_tails_ok(f: IrFunc, r: u32) -> bool {
     q = q + 1;
   }
   return true;
+}
+// the row-surface refusals' base diagnostic: the vreg id, its
+// reg_tys entry (or its absence — an out-of-table base is the
+// silent non-row), and the defining op kind with its seat (a
+// param base names its block; the self build's row-surface
+// refusals became locatable without a debugger)
+fn def_op_diag(f: IrFunc, v: u32) -> string {
+  let mut out = "";
+  let mut bi: usize = 0;
+  while bi < f.blocks.len() {
+    let b = f.blocks.get(bi).get();
+    let mut ii: usize = 0;
+    while ii < b.insts.len() {
+      let ins = b.insts.get(ii).get();
+      if ins.dst == v {
+        let tag = match ins.op {
+          IrOp.GGet(_) => {
+            "GGet"
+          },
+          IrOp.GSet(_, _) => {
+            "GSet"
+          },
+          IrOp.Const(_) => {
+            "Const"
+          },
+          IrOp.Call(_, _) => {
+            "Call"
+          },
+          IrOp.SlotGet(_, _, _) => {
+            "SlotGet"
+          },
+          IrOp.SlotSet(_, _, _, _) => {
+            "SlotSet"
+          },
+          IrOp.BufLit(_) => {
+            "BufLit"
+          },
+          IrOp.FnRef(_) => {
+            "FnRef"
+          },
+          IrOp.Bin(_, _, _) => {
+            "Bin"
+          },
+          IrOp.Cmp(_, _, _) => {
+            "Cmp"
+          },
+          IrOp.Load(_, _, _) => {
+            "Load"
+          },
+          IrOp.Atomic(_, _, _, _) => {
+            "Atomic"
+          },
+          _ => {
+            "other"
+          },
+        };
+        out = tag + "@b" + format("{}", bi as i64) + "i" + format("{}", ii as i64);
+      }
+      ii = ii + 1;
+    }
+    match b.term {
+      Term.Ret(rv) => {
+        match rv {
+          Val.Reg(r) => {
+            if r == v {
+              out = out + "+ret";
+            }
+          },
+          _ => {},
+        }
+      },
+      _ => {},
+    }
+    let mut pi: usize = 0;
+    while pi < b.params.len() {
+      if b.params.get(pi).get().reg == v {
+        out = "param@b" + format("{}", bi as i64);
+      }
+      pi = pi + 1;
+    }
+    bi = bi + 1;
+  }
+  return out;
+}
+fn base_diag(f: IrFunc, v: Val) -> string {
+  match v {
+    Val.Reg(r) => {
+      if r as usize >= f.reg_tys.len() {
+        return "v" + format("{}", r as i64) + " (no ty)";
+      }
+      return "v" + format("{}", r as i64) + " " + ir_ty_name(f.reg_tys.get(r as usize).get()) + " def=" + def_op_diag(f, r);
+    },
+    _ => {
+      return "(not a reg)";
+    },
+  }
 }
 // a slot op's base: a proper row with the idx inside and the
 // tails whole (slot_pair_ok's generalization — a Buf2 pair still
@@ -3085,12 +3441,12 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           },
           IrOp.SlotGet(k2, b2, i2) => {
             if !slot_row_ok(f, b2, i2) {
-              return Result.Err("isel_amd64: slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind " + format("{}", k2 as i64) + ")");
+              return Result.Err("isel_amd64: " + f.name + ": slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind " + format("{}", k2 as i64) + ") at base " + base_diag(f, b2) + " idx " + format("{}", i2 as i64));
             }
           },
           IrOp.SlotSet(k3, b3, sv, i3) => {
             if !slot_row_ok(f, b3, i3) {
-              return Result.Err("isel_amd64: slot_set rides the row surface — a proper row base, the idx inside, the tails whole (kind " + format("{}", k3 as i64) + ")");
+              return Result.Err("isel_amd64: " + f.name + ": slot_set rides the row surface — a proper row base, the idx inside, the tails whole (kind " + format("{}", k3 as i64) + ") at base " + base_diag(f, b3) + " idx " + format("{}", i3 as i64));
             }
             match sv {
               Val.Reg(_) => {},
@@ -3844,22 +4200,23 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       sel.lane_of.push(lane_at(f, r as i32));
       r = r + 1;
     }
-    // the slot-only rows take their spill slots straight from
-    // the shared counter
-    let mut sr: usize = 0;
-    while sr < nr {
-      if slotonly.get(sr).get() {
-        sel.slot_of.set(sr, sel.frameslots);
-        sel.frameslots = sel.frameslots + 1;
-      }
-      sr = sr + 1;
+  };
+  // THE SLOT-REUSE LAW: the register homes land first, then every
+  // granting predicate — the slot-only rows, the spilled assigns,
+  // the call parks, the row-seat lanes — funnels into ONE
+  // need-set, and slot_reuse_color assigns the slots by interval
+  let mut slot_needs = Vec[bool] { buf: [], n: 0 };
+  {
+    let mut r: usize = 0;
+    while r < nr {
+      slot_needs.push(slotonly.get(r).get());
+      r = r + 1;
     }
     let mut ai: usize = 0;
     while ai < len(assigns) {
       let a = assigns[ai];
       if a.spill {
-        sel.slot_of.set(a.vreg as usize, sel.frameslots);
-        sel.frameslots = sel.frameslots + 1;
+        slot_needs.set(a.vreg as usize, true);
       } else {
         sel.reg_of.set(a.vreg as usize, a.reg);
       }
@@ -3869,8 +4226,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
     while fi < len(fassigns) {
       let a = fassigns[fi];
       if a.spill {
-        sel.slot_of.set(a.vreg as usize, sel.frameslots);
-        sel.frameslots = sel.frameslots + 1;
+        slot_needs.set(a.vreg as usize, true);
       } else {
         sel.reg_of.set(a.vreg as usize, a.reg);
       }
@@ -3894,36 +4250,39 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             let cpos = bs2 + 1 + ii2 as i32;
             // H1a: a buf2 call result's SECOND lane is born at the
             // call too (never parked, never reloaded)
-            let pdst = b2.insts.get(ii2).get().dst as usize < f.reg_tys.len() && is_row(f, b2.insts.get(ii2).get().dst as usize);
+            let dst2 = b2.insts.get(ii2).get().dst as usize;
+            let pdst = dst2 < f.reg_tys.len() && is_row(f, dst2);
+            let dstw2 = row_w(f, dst2) as usize;
+            // the args park themselves and their row lanes (R1)
+            // unconditionally — a reg-homed lane takes its seat
+            // here, once per call; the old per-candidate rescan
+            // (the args loop INSIDE the vreg sweep) was the isel's
+            // own quad on the format chains (native81's 600-row
+            // build died on the interpreter budget inside it)
+            let mut ci: usize = 0;
+            while ci < cargs.len() {
+              match cargs.get(ci).get() {
+                Val.Reg(r2) => {
+                  let mut q: usize = 0;
+                  while q < row_w(f, r2 as usize) as usize {
+                    let vr = r2 as usize + q;
+                    if vr < nr && sel.reg_of.get(vr).get() != "" {
+                      slot_needs.set(vr, true);
+                    }
+                    q = q + 1;
+                  }
+                },
+                _ => {},
+              }
+              ci = ci + 1;
+            }
+            // live across (defined at/before, used after; the dst
+            // and its buf2 tail lane are born at the call)
             let mut ri: usize = 0;
             while ri < nr {
               let iv = ivs.get(ri).get();
-              let mut needs = false;
-              // an arg: its value feeds an argreg load
-              let mut ci: usize = 0;
-              while ci < cargs.len() {
-                match cargs.get(ci).get() {
-                  Val.Reg(r2) => {
-                    if r2 as usize == ri {
-                      needs = true;
-                    }
-                    // a row arg parks ALL its lanes (R1)
-                    if ri > r2 as usize && ri < r2 as usize + row_w(f, r2 as usize) as usize {
-                      needs = true;
-                    }
-                  },
-                  _ => {},
-                }
-                ci = ci + 1;
-              }
-              // live across (defined at/before, used after; the
-              // dst and its buf2 tail lane are born at the call)
-              if ri != b2.insts.get(ii2).get().dst as usize && !(pdst && ri > b2.insts.get(ii2).get().dst as usize && ri < b2.insts.get(ii2).get().dst as usize + row_w(f, b2.insts.get(ii2).get().dst as usize) as usize) && iv.start <= cpos && iv.end > cpos {
-                needs = true;
-              }
-              if needs && sel.reg_of.get(ri).get() != "" && sel.slot_of.get(ri).get() < 0 {
-                sel.slot_of.set(ri, sel.frameslots);
-                sel.frameslots = sel.frameslots + 1;
+              if ri != dst2 && !(pdst && ri > dst2 && ri < dst2 + dstw2) && iv.start <= cpos && iv.end > cpos && sel.reg_of.get(ri).get() != "" {
+                slot_needs.set(ri, true);
               }
               ri = ri + 1;
             }
@@ -3955,10 +4314,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               let mut q: u32 = 0;
               while q < row_w(f, idst) {
                 let vr = (b4.insts.get(ii4).get().dst + q) as usize;
-                if sel.slot_of.get(vr).get() < 0 {
-                  sel.slot_of.set(vr, sel.frameslots);
-                  sel.frameslots = sel.frameslots + 1;
-                }
+                slot_needs.set(vr, true);
                 q = q + 1;
               }
             }
@@ -3975,10 +4331,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 let mut q: u32 = 0;
                 while q < row_w(f, r4 as usize) {
                   let vv = (r4 + q) as usize;
-                  if sel.slot_of.get(vv).get() < 0 {
-                    sel.slot_of.set(vv, sel.frameslots);
-                    sel.frameslots = sel.frameslots + 1;
-                  }
+                  slot_needs.set(vv, true);
                   q = q + 1;
                 }
               }
@@ -3991,11 +4344,14 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       bi4 = bi4 + 1;
     }
   };
+  // the one coloring pass over the collected need-set
+  sel.frameslots = slot_reuse_color(mut sel, f, base, ivs, slot_needs, nr);
   // the frame ceiling: the disp8 floor (-128) lifted through the
   // mod=10 disp32 tail (emit_slot_modrm) — 4096 slots (32KB) is
-  // the sanity cap, far past any fn the surface can build today
+  // the sanity cap (the ring's child build was the first fn past
+  // it; the refusal names the fn)
   if sel.frameslots > 4096 {
-    return Result.Err("isel_amd64: frame over 4096 slots (the 32KB frame ceiling)");
+    return Result.Err("isel_amd64: " + f.name + ": frame over 4096 slots (the 32KB frame ceiling), wanted " + format("{}", sel.frameslots as i64));
   }
   // prologue: push rbp; mov rbp,rsp; sub rsp, framesz (aligned)
   a.emit8(85);
@@ -7906,12 +8262,12 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
           },
           IrOp.SlotGet(k2, b2, i2) => {
             if !slot_row_ok(f, b2, i2) {
-              return Result.Err("isel_arm64: slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind " + format("{}", k2 as i64) + ")");
+              return Result.Err("isel_arm64: " + f.name + ": slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind " + format("{}", k2 as i64) + ") at base " + base_diag(f, b2) + " idx " + format("{}", i2 as i64));
             }
           },
           IrOp.SlotSet(k3, b3, sv, i3) => {
             if !slot_row_ok(f, b3, i3) {
-              return Result.Err("isel_arm64: slot_set rides the row surface — a proper row base, the idx inside, the tails whole (kind " + format("{}", k3 as i64) + ")");
+              return Result.Err("isel_arm64: " + f.name + ": slot_set rides the row surface — a proper row base, the idx inside, the tails whole (kind " + format("{}", k3 as i64) + ") at base " + base_diag(f, b3) + " idx " + format("{}", i3 as i64));
             }
             match sv {
               Val.Reg(_) => {},
@@ -8645,22 +9001,24 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
       sel.lane_of.push(lane_at(f, r as i32));
       r = r + 1;
     }
-    // the slot-only rows take their spill slots straight from
-    // the shared counter (the amd64 twin's law)
-    let mut sr: usize = 0;
-    while sr < nr {
-      if slotonly.get(sr).get() {
-        sel.slot_of.set(sr, sel.frameslots);
-        sel.frameslots = sel.frameslots + 1;
-      }
-      sr = sr + 1;
+  };
+  // THE SLOT-REUSE LAW (the amd64 twin): the register homes land
+  // first, then every granting predicate — the slot-only rows, the
+  // spilled assigns, the call parks, the row-seat lanes — funnels
+  // into ONE need-set, and slot_reuse_color assigns the slots by
+  // interval
+  let mut slot_needs = Vec[bool] { buf: [], n: 0 };
+  {
+    let mut r: usize = 0;
+    while r < nr {
+      slot_needs.push(slotonly.get(r).get());
+      r = r + 1;
     }
     let mut ai = 0;
     while ai < len(assigns) as i32 {
       let a2 = assigns[ai as usize];
       if a2.spill {
-        sel.slot_of.set(a2.vreg as usize, sel.frameslots);
-        sel.frameslots = sel.frameslots + 1;
+        slot_needs.set(a2.vreg as usize, true);
       } else {
         sel.reg_of.set(a2.vreg as usize, a2.reg);
       }
@@ -8670,8 +9028,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
     while fi < len(fassigns) as i32 {
       let a2 = fassigns[fi as usize];
       if a2.spill {
-        sel.slot_of.set(a2.vreg as usize, sel.frameslots);
-        sel.frameslots = sel.frameslots + 1;
+        slot_needs.set(a2.vreg as usize, true);
       } else {
         sel.reg_of.set(a2.vreg as usize, a2.reg);
       }
@@ -8694,33 +9051,36 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
             let cpos = bs2 + 1 + ii2 as i32;
             // H1a: a buf2 call result's SECOND lane is born at the
             // call too (never parked, never reloaded)
-            let pdst = b2.insts.get(ii2).get().dst as usize < f.reg_tys.len() && is_row(f, b2.insts.get(ii2).get().dst as usize);
+            let dst2 = b2.insts.get(ii2).get().dst as usize;
+            let pdst = dst2 < f.reg_tys.len() && is_row(f, dst2);
+            let dstw2 = row_w(f, dst2) as usize;
+            // the args park themselves and their row lanes (R1)
+            // unconditionally — once per call, not per candidate
+            // vreg (the amd64 twin's quad law)
+            let mut ci: usize = 0;
+            while ci < cargs.len() {
+              match cargs.get(ci).get() {
+                Val.Reg(r2) => {
+                  let mut q: usize = 0;
+                  while q < row_w(f, r2 as usize) as usize {
+                    let vr = r2 as usize + q;
+                    if vr < nr && sel.reg_of.get(vr).get() != "" {
+                      slot_needs.set(vr, true);
+                    }
+                    q = q + 1;
+                  }
+                },
+                _ => {},
+              }
+              ci = ci + 1;
+            }
+            // live across (defined at/before, used after; the dst
+            // and its buf2 tail lane are born at the call)
             let mut ri: usize = 0;
             while ri < nr {
               let iv = ivs.get(ri).get();
-              let mut needs = false;
-              let mut ci: usize = 0;
-              while ci < cargs.len() {
-                match cargs.get(ci).get() {
-                  Val.Reg(r2) => {
-                    if r2 as usize == ri {
-                      needs = true;
-                    }
-                    // a row arg parks ALL its lanes (R1)
-                    if ri > r2 as usize && ri < r2 as usize + row_w(f, r2 as usize) as usize {
-                      needs = true;
-                    }
-                  },
-                  _ => {},
-                }
-                ci = ci + 1;
-              }
-              if ri != b2.insts.get(ii2).get().dst as usize && !(pdst && ri > b2.insts.get(ii2).get().dst as usize && ri < b2.insts.get(ii2).get().dst as usize + row_w(f, b2.insts.get(ii2).get().dst as usize) as usize) && iv.start <= cpos && iv.end > cpos {
-                needs = true;
-              }
-              if needs && sel.reg_of.get(ri).get() != "" && sel.slot_of.get(ri).get() < 0 {
-                sel.slot_of.set(ri, sel.frameslots);
-                sel.frameslots = sel.frameslots + 1;
+              if ri != dst2 && !(pdst && ri > dst2 && ri < dst2 + dstw2) && iv.start <= cpos && iv.end > cpos && sel.reg_of.get(ri).get() != "" {
+                slot_needs.set(ri, true);
               }
               ri = ri + 1;
             }
@@ -8755,10 +9115,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
               let mut q: u32 = 0;
               while q < row_w(f, idst) {
                 let vr = (b4.insts.get(ii4).get().dst + q) as usize;
-                if sel.slot_of.get(vr).get() < 0 {
-                  sel.slot_of.set(vr, sel.frameslots);
-                  sel.frameslots = sel.frameslots + 1;
-                }
+                slot_needs.set(vr, true);
                 q = q + 1;
               }
             }
@@ -8775,10 +9132,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                 let mut q: u32 = 0;
                 while q < row_w(f, r4 as usize) {
                   let vv = (r4 + q) as usize;
-                  if sel.slot_of.get(vv).get() < 0 {
-                    sel.slot_of.set(vv, sel.frameslots);
-                    sel.frameslots = sel.frameslots + 1;
-                  }
+                  slot_needs.set(vv, true);
                   q = q + 1;
                 }
               }
@@ -8791,6 +9145,9 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
       bi4 = bi4 + 1;
     }
   };
+  // the one coloring pass over the collected need-set (the amd64
+  // twin's law)
+  sel.frameslots = slot_reuse_color(mut sel, f, base, ivs, slot_needs, nr);
   // a fn that CALLS is non-leaf: x30 (LR) must survive its own
   // bl — the frame grows a 16-aligned LR slot at [sp,#fs]
   let mut any_call = false;
@@ -8829,7 +9186,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
     // does; F3's float suite was the first main() past the cap).
     // The ceiling is the STR/LDR scaled reach: 32760 bytes
     if fsz > 32760 {
-      return Result.Err("isel_arm64: frame over the 32KB slot ceiling (the STR imm12 reach)");
+      return Result.Err("isel_arm64: " + f.name + ": frame over the 32KB slot ceiling (the STR imm12 reach), wanted " + format("{}", fsz as i64) + " bytes");
     }
     let mut rem = fsz;
     while rem > 4095 {

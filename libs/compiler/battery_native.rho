@@ -16,6 +16,7 @@ use backends.native.isel_amd64;
 use backends.native.isel_arm64;
 use backends.native.isel_module_amd64;
 use backends.native.isel_module_arm64;
+use backends.native.isel_module_rt_arm64;
 use backends.native.reg_of;
 use backends.native.elf_static;
 use backends.native.elf_static_rw;
@@ -1389,7 +1390,7 @@ test "H1a: the honest gates refuse by name (slot rides buf2 only; pairs never cr
         panic("H1a: an i64 slot_get base must refuse");
       },
       Result.Err(e) => {
-        assert(e == "isel_amd64: slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind 0)");
+        assert(e == "isel_amd64: g0: slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind 0) at base v0 i64 def=param@b0 idx 0");
       },
     }
     let mut ig2 = Vec[Inst] { buf: [], n: 0 };
@@ -1402,7 +1403,7 @@ test "H1a: the honest gates refuse by name (slot rides buf2 only; pairs never cr
         panic("H1a: an i64 slot_get base must refuse (arm64)");
       },
       Result.Err(e) => {
-        assert(e == "isel_arm64: slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind 0)");
+        assert(e == "isel_arm64: g1: slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind 0) at base v0 i64 def=param@b0 idx 0");
       },
     }
   };
@@ -3430,13 +3431,13 @@ test "native seam 8i: the spill slots under real source (the edge pm + the both-
         if b[i as usize] == 72 && b[(i + 1) as usize] == 129 && b[(i + 2) as usize] == 236 {
           has_frame = true;
         }
-        // session 51's refresh: the exclusion pushed the slots
-        // out — the param store [rbp-48] (48 89 75 D0), the
-        // loop cmp r10,[rbp-128] (4C 3B 55 80)
+        // the coloring's refresh (the edge-handoff law): the
+        // param store [rbp-0x30] (48 89 75 D0), the loop cmp
+        // r10,[rbp-0x70] (4C 3B 55 90)
         if b[i as usize] == 72 && b[(i + 1) as usize] == 137 && b[(i + 2) as usize] == 117 && b[(i + 3) as usize] == 208 {
           has_store = true;
         }
-        if b[i as usize] == 76 && b[(i + 1) as usize] == 57 && b[(i + 2) as usize] == 85 && b[(i + 3) as usize] == 128 {
+        if b[i as usize] == 76 && b[(i + 1) as usize] == 57 && b[(i + 2) as usize] == 85 && b[(i + 3) as usize] == 144 {
           has_mcmp = true;
         }
         i = i + 1;
@@ -3461,8 +3462,9 @@ test "native seam 8i: the spill slots under real source (the edge pm + the both-
       let mut has_sdiv = false;
       let mut i = 0;
       while i + 8 <= len(b) as i32 {
-        // LDR x10, [sp, #0xb0]; STR x10, [sp, #0x90] (the p pair)
-        if wd(b, i) == 4181744618 && wd(b, i + 4) == 4177546218 {
+        // LDR x10, [sp, #0x90]; STR x10, [sp, #0x80] (the p pair —
+        // the edge-handoff law's refresh)
+        if wd(b, i) == 4181740522 && wd(b, i + 4) == 4177544170 {
           has_bridge = true;
         }
         // sdiv Xd, x10, x17 — the both-spilled operands ride the
@@ -3491,9 +3493,9 @@ test "native seam 8i: the spill slots under real source (the edge pm + the both-
       let mut has_disp32 = false;
       let mut i = 0;
       while i + 7 <= len(b) as i32 {
-        // (session 51's refresh: 4C 89 9D B8 FE FF FF = mov
-        // [rbp-0x148], r11 — one of the exclusion's wider set)
-        if b[i as usize] == 76 && b[(i + 1) as usize] == 137 && b[(i + 2) as usize] == 157 && b[(i + 3) as usize] == 184 && b[(i + 4) as usize] == 254 && b[(i + 5) as usize] == 255 && b[(i + 6) as usize] == 255 {
+        // (the edge-handoff law's refresh: 4C 89 9D 18 FF FF FF =
+        // mov [rbp-0xE8], r11)
+        if b[i as usize] == 76 && b[(i + 1) as usize] == 137 && b[(i + 2) as usize] == 157 && b[(i + 3) as usize] == 24 && b[(i + 4) as usize] == 255 && b[(i + 5) as usize] == 255 && b[(i + 6) as usize] == 255 {
           has_disp32 = true;
         }
         i = i + 1;
@@ -6652,7 +6654,7 @@ test "native seam R1: the row surface — rows build on both isels, the honest g
         panic("R1: a slot idx beyond the width must refuse");
       },
       Result.Err(e) => {
-        assert(e == "isel_amd64: slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind 0)");
+        assert(e == "isel_amd64: rx: slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind 0) at base v0 enum3 def=param@b0 idx 3");
       },
     }
     match isel_arm64(fx) {
@@ -6660,7 +6662,7 @@ test "native seam R1: the row surface — rows build on both isels, the honest g
         panic("R1: a slot idx beyond the width must refuse (arm64)");
       },
       Result.Err(e) => {
-        assert(e == "isel_arm64: slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind 0)");
+        assert(e == "isel_arm64: rx: slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind 0) at base v0 enum3 def=param@b0 idx 3");
       },
     }
   };
@@ -6738,6 +6740,112 @@ test "native seam R1: the row surface — rows build on both isels, the honest g
       },
       Result.Err(e) => {
         assert(str_contains(e, "exceeds the ret seats"));
+      },
+    }
+  }
+}
+test "native seam 70: THE SLOT-REUSE COLORING — the frame is the max simultaneous parked set, not the total (the ring's leg-2 root fix)" {
+  // THE LAW: every granting walk funnels into one need-set and
+  // slot_reuse_color seats the parks by linear interval (a slot
+  // frees when its owner's end < the next start). The child build
+  // died on isel_one_amd64 wanting 79,008 bytes under the old
+  // total-count law — 9,876 slots, ~99% dead at any point.
+  //
+  // section 1 — the sequential-park chain (the child-build shape
+  // in miniature): 600 iterations of {a fresh const feeding
+  // k.release}. Every const parks at its own call; under the old
+  // total-count law the frame carried one seat per distinct vreg
+  // (600 seats = a 4,800-byte frame; the child build's real
+  // shape crossed the 4096-slot ceiling); under the coloring each
+  // const dies at its call and the next REUSES the seat — the
+  // frame is a handful of slots (seam 70b pins the ceiling
+  // itself)
+  {
+    let n = 600;
+    let mut ii = Vec[Inst] { buf: [], n: 0 };
+    let mut k = 0;
+    while k < n {
+      ii.push(Inst { dst: k as u32, op: IrOp.Const(Val.I64((k + 1) as i64)) });
+      let mut one = Vec[Val] { buf: [], n: 0 };
+      one.push(Val.Reg(k as u32));
+      ii.push(Inst { dst: (n + 1) as u32, op: IrOp.Call("k.release", one) });
+      k = k + 1;
+    }
+    let mut bb = Vec[IrBlock] { buf: [], n: 0 };
+    bb.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ii, term: Term.Ret(Val.I64(0)) });
+    let f = IrFunc { name: "chain", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bb, next_reg: (n + 2) as u32, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(n + 2), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    let mut fns = Vec[IrFunc] { buf: [], n: 0 };
+    fns.push(f);
+    let rt = Vec[string] { buf: ["k.release"], n: 1 };
+    match isel_module_rt_amd64(fns, rt) {
+      Result.Err(e) => {
+        panic("the sequential-park chain must build (amd64): " + e);
+      },
+      Result.Ok(b) => {
+        // every frame in the module is SMALL (sub rsp, imm32 with
+        // imm <= 128 — the old law's 4200-seat main frame was
+        // 33,600 bytes)
+        let mut i = 0;
+        while i + 7 <= len(b) as i32 {
+          if b[i as usize] == 72 && b[(i + 1) as usize] == 129 && b[(i + 2) as usize] == 236 {
+            let fr = b[(i + 3) as usize] as i64 | b[(i + 4) as usize] as i64 << 8 | b[(i + 5) as usize] as i64 << 16 | b[(i + 6) as usize] as i64 << 24;
+            assert(fr >= 0 && fr <= 128);
+          }
+          i = i + 1;
+        }
+      },
+    }
+    match isel_module_rt_arm64(fns, rt) {
+      Result.Err(e) => {
+        panic("the sequential-park chain must build (arm64): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+  }
+}
+test "native seam 70b: THE SLOT-REUSE COLORING — the honest ceiling still fires (4200 never-defined sources refuse by name)" {
+  // 4200 sources with NO defining inst (the hand-built twin of
+  // the never-def slot-area rows): each keeps start=0 and its end
+  // at its use, so every one is memory-only and NOTHING dies
+  // before the next grant — the coloring has nothing to reuse,
+  // the frame crosses the 4096-slot / 32KB bounds, and BOTH isels
+  // refuse BY NAME with the fn's name and the wanted size (the
+  // vehicle is all-linear: no defining insts, so linear_scan
+  // never sees the 4200)
+  {
+    let n = 4200;
+    let mut ii = Vec[Inst] { buf: [], n: 0 };
+    let mut k = 0;
+    while k < n {
+      ii.push(Inst { dst: n as u32, op: IrOp.Bin(BinKind.Add, Val.Reg(n as u32), Val.Reg(k as u32)) });
+      k = k + 1;
+    }
+    let mut bb = Vec[IrBlock] { buf: [], n: 0 };
+    bb.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ii, term: Term.Ret(Val.Reg(n as u32)) });
+    let f = IrFunc { name: "wide", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bb, next_reg: (n + 1) as u32, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(n + 1), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_amd64(f) {
+      Result.Ok(_) => {
+        panic("wide: 4200 never-releasing seats must refuse (amd64)");
+      },
+      Result.Err(e) => {
+        assert(str_contains(e, "isel_amd64: wide: frame over 4096 slots"));
+      },
+    }
+    let mut ii2 = Vec[Inst] { buf: [], n: 0 };
+    let mut k2 = 0;
+    while k2 < n {
+      ii2.push(Inst { dst: n as u32, op: IrOp.Bin(BinKind.Add, Val.Reg(n as u32), Val.Reg(k2 as u32)) });
+      k2 = k2 + 1;
+    }
+    let mut bb2 = Vec[IrBlock] { buf: [], n: 0 };
+    bb2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: ii2, term: Term.Ret(Val.Reg(n as u32)) });
+    let f2 = IrFunc { name: "wide", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bb2, next_reg: (n + 1) as u32, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(n + 1), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_arm64(f2) {
+      Result.Ok(_) => {
+        panic("wide: 4200 never-releasing seats must refuse (arm64)");
+      },
+      Result.Err(e) => {
+        assert(str_contains(e, "isel_arm64: wide: frame over the 32KB slot ceiling"));
       },
     }
   }
@@ -7115,13 +7223,16 @@ test "native seam session 51: the callee-saved exclusion — a pressure fn spill
   match isel_module_amd64(fns) {
     Result.Ok(b) => {
       assert(len(b) as i32 == 548);
-      // the head: push rbp; mov rbp,rsp; sub rsp,96; mov rax,rdi;
-      // movabs rax,1; park [rbp-40]; reload rdi; call rel32
+      // the head: push rbp; mov rbp,rsp; sub rsp,80 (the coloring
+      // reuses the early parks' slots — the old total-count frame
+      // was 96); mov rax,rdi; movabs rax,1; park [rbp-8]; reload
+      // rdi; call rel32
       assert(b[0] == 85 && b[1] == 72 && b[2] == 137 && b[3] == 229);
-      assert(b[4] == 72 && b[5] == 129 && b[6] == 236 && b[7] == 96);
+      assert(b[4] == 72 && b[5] == 129 && b[6] == 236 && b[7] == 80);
       assert(b[14] == 72 && b[15] == 184 && b[16] == 1);
-      // the pressure spill: mov [rbp-40],rax = 48 89 45 D8
-      assert(b[24] == 72 && b[25] == 137 && b[26] == 69 && b[27] == 216);
+      // the pressure spill: mov [rbp-8],rax = 48 89 45 F8 (the
+      // coloring's seat — was [rbp-40] under the total-count law)
+      assert(b[24] == 72 && b[25] == 137 && b[26] == 69 && b[27] == 248);
       // THE LAW SCAN: no callee-saved destination mov anywhere —
       // mov rbx,rax = 48 89 C3; mov r12/r13/r14/r15,rax = 49 89
       // C4/C5/C6/C7; mov rbx,rdx/rsi/rdi = 48 89 DA/DE/F3-forms.

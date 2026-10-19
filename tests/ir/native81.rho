@@ -1,0 +1,1816 @@
+// native81.rho — THE SLOT-REUSE COLORING E2E (the ring leg-2's
+// root fix under execution): 600 sequential string rows, each
+// built by the format builder (its own call chain of parks) and
+// consumed by a string compare (k.strequal — the row parks its
+// lanes at the call, then dies). Under the old total-count law
+// the frame carried one seat per distinct parked vreg; under the
+// coloring each dead row's seat is REUSED by the next — a reuse
+// that fired early would corrupt a later compare's reload and
+// trip the value checks (exit N / missing row).
+fn mk(n: i32) -> string {
+  return format("s{}", n);
+}
+fn main() -> i32 {
+  if mk(1) != "s1" {
+    return 1;
+  }
+  if mk(2) != "s2" {
+    return 2;
+  }
+  if mk(3) != "s3" {
+    return 3;
+  }
+  if mk(4) != "s4" {
+    return 4;
+  }
+  if mk(5) != "s5" {
+    return 5;
+  }
+  if mk(6) != "s6" {
+    return 6;
+  }
+  if mk(7) != "s7" {
+    return 7;
+  }
+  if mk(8) != "s8" {
+    return 8;
+  }
+  if mk(9) != "s9" {
+    return 9;
+  }
+  if mk(10) != "s10" {
+    return 10;
+  }
+  if mk(11) != "s11" {
+    return 11;
+  }
+  if mk(12) != "s12" {
+    return 12;
+  }
+  if mk(13) != "s13" {
+    return 13;
+  }
+  if mk(14) != "s14" {
+    return 14;
+  }
+  if mk(15) != "s15" {
+    return 15;
+  }
+  if mk(16) != "s16" {
+    return 16;
+  }
+  if mk(17) != "s17" {
+    return 17;
+  }
+  if mk(18) != "s18" {
+    return 18;
+  }
+  if mk(19) != "s19" {
+    return 19;
+  }
+  if mk(20) != "s20" {
+    return 20;
+  }
+  if mk(21) != "s21" {
+    return 21;
+  }
+  if mk(22) != "s22" {
+    return 22;
+  }
+  if mk(23) != "s23" {
+    return 23;
+  }
+  if mk(24) != "s24" {
+    return 24;
+  }
+  if mk(25) != "s25" {
+    return 25;
+  }
+  if mk(26) != "s26" {
+    return 26;
+  }
+  if mk(27) != "s27" {
+    return 27;
+  }
+  if mk(28) != "s28" {
+    return 28;
+  }
+  if mk(29) != "s29" {
+    return 29;
+  }
+  if mk(30) != "s30" {
+    return 30;
+  }
+  if mk(31) != "s31" {
+    return 31;
+  }
+  if mk(32) != "s32" {
+    return 32;
+  }
+  if mk(33) != "s33" {
+    return 33;
+  }
+  if mk(34) != "s34" {
+    return 34;
+  }
+  if mk(35) != "s35" {
+    return 35;
+  }
+  if mk(36) != "s36" {
+    return 36;
+  }
+  if mk(37) != "s37" {
+    return 37;
+  }
+  if mk(38) != "s38" {
+    return 38;
+  }
+  if mk(39) != "s39" {
+    return 39;
+  }
+  if mk(40) != "s40" {
+    return 40;
+  }
+  if mk(41) != "s41" {
+    return 41;
+  }
+  if mk(42) != "s42" {
+    return 42;
+  }
+  if mk(43) != "s43" {
+    return 43;
+  }
+  if mk(44) != "s44" {
+    return 44;
+  }
+  if mk(45) != "s45" {
+    return 45;
+  }
+  if mk(46) != "s46" {
+    return 46;
+  }
+  if mk(47) != "s47" {
+    return 47;
+  }
+  if mk(48) != "s48" {
+    return 48;
+  }
+  if mk(49) != "s49" {
+    return 49;
+  }
+  if mk(50) != "s50" {
+    return 50;
+  }
+  if mk(51) != "s51" {
+    return 51;
+  }
+  if mk(52) != "s52" {
+    return 52;
+  }
+  if mk(53) != "s53" {
+    return 53;
+  }
+  if mk(54) != "s54" {
+    return 54;
+  }
+  if mk(55) != "s55" {
+    return 55;
+  }
+  if mk(56) != "s56" {
+    return 56;
+  }
+  if mk(57) != "s57" {
+    return 57;
+  }
+  if mk(58) != "s58" {
+    return 58;
+  }
+  if mk(59) != "s59" {
+    return 59;
+  }
+  if mk(60) != "s60" {
+    return 60;
+  }
+  if mk(61) != "s61" {
+    return 61;
+  }
+  if mk(62) != "s62" {
+    return 62;
+  }
+  if mk(63) != "s63" {
+    return 63;
+  }
+  if mk(64) != "s64" {
+    return 64;
+  }
+  if mk(65) != "s65" {
+    return 65;
+  }
+  if mk(66) != "s66" {
+    return 66;
+  }
+  if mk(67) != "s67" {
+    return 67;
+  }
+  if mk(68) != "s68" {
+    return 68;
+  }
+  if mk(69) != "s69" {
+    return 69;
+  }
+  if mk(70) != "s70" {
+    return 70;
+  }
+  if mk(71) != "s71" {
+    return 71;
+  }
+  if mk(72) != "s72" {
+    return 72;
+  }
+  if mk(73) != "s73" {
+    return 73;
+  }
+  if mk(74) != "s74" {
+    return 74;
+  }
+  if mk(75) != "s75" {
+    return 75;
+  }
+  if mk(76) != "s76" {
+    return 76;
+  }
+  if mk(77) != "s77" {
+    return 77;
+  }
+  if mk(78) != "s78" {
+    return 78;
+  }
+  if mk(79) != "s79" {
+    return 79;
+  }
+  if mk(80) != "s80" {
+    return 80;
+  }
+  if mk(81) != "s81" {
+    return 81;
+  }
+  if mk(82) != "s82" {
+    return 82;
+  }
+  if mk(83) != "s83" {
+    return 83;
+  }
+  if mk(84) != "s84" {
+    return 84;
+  }
+  if mk(85) != "s85" {
+    return 85;
+  }
+  if mk(86) != "s86" {
+    return 86;
+  }
+  if mk(87) != "s87" {
+    return 87;
+  }
+  if mk(88) != "s88" {
+    return 88;
+  }
+  if mk(89) != "s89" {
+    return 89;
+  }
+  if mk(90) != "s90" {
+    return 90;
+  }
+  if mk(91) != "s91" {
+    return 91;
+  }
+  if mk(92) != "s92" {
+    return 92;
+  }
+  if mk(93) != "s93" {
+    return 93;
+  }
+  if mk(94) != "s94" {
+    return 94;
+  }
+  if mk(95) != "s95" {
+    return 95;
+  }
+  if mk(96) != "s96" {
+    return 96;
+  }
+  if mk(97) != "s97" {
+    return 97;
+  }
+  if mk(98) != "s98" {
+    return 98;
+  }
+  if mk(99) != "s99" {
+    return 99;
+  }
+  if mk(100) != "s100" {
+    return 100;
+  }
+  if mk(101) != "s101" {
+    return 101;
+  }
+  if mk(102) != "s102" {
+    return 102;
+  }
+  if mk(103) != "s103" {
+    return 103;
+  }
+  if mk(104) != "s104" {
+    return 104;
+  }
+  if mk(105) != "s105" {
+    return 105;
+  }
+  if mk(106) != "s106" {
+    return 106;
+  }
+  if mk(107) != "s107" {
+    return 107;
+  }
+  if mk(108) != "s108" {
+    return 108;
+  }
+  if mk(109) != "s109" {
+    return 109;
+  }
+  if mk(110) != "s110" {
+    return 110;
+  }
+  if mk(111) != "s111" {
+    return 111;
+  }
+  if mk(112) != "s112" {
+    return 112;
+  }
+  if mk(113) != "s113" {
+    return 113;
+  }
+  if mk(114) != "s114" {
+    return 114;
+  }
+  if mk(115) != "s115" {
+    return 115;
+  }
+  if mk(116) != "s116" {
+    return 116;
+  }
+  if mk(117) != "s117" {
+    return 117;
+  }
+  if mk(118) != "s118" {
+    return 118;
+  }
+  if mk(119) != "s119" {
+    return 119;
+  }
+  if mk(120) != "s120" {
+    return 120;
+  }
+  if mk(121) != "s121" {
+    return 121;
+  }
+  if mk(122) != "s122" {
+    return 122;
+  }
+  if mk(123) != "s123" {
+    return 123;
+  }
+  if mk(124) != "s124" {
+    return 124;
+  }
+  if mk(125) != "s125" {
+    return 125;
+  }
+  if mk(126) != "s126" {
+    return 126;
+  }
+  if mk(127) != "s127" {
+    return 127;
+  }
+  if mk(128) != "s128" {
+    return 128;
+  }
+  if mk(129) != "s129" {
+    return 129;
+  }
+  if mk(130) != "s130" {
+    return 130;
+  }
+  if mk(131) != "s131" {
+    return 131;
+  }
+  if mk(132) != "s132" {
+    return 132;
+  }
+  if mk(133) != "s133" {
+    return 133;
+  }
+  if mk(134) != "s134" {
+    return 134;
+  }
+  if mk(135) != "s135" {
+    return 135;
+  }
+  if mk(136) != "s136" {
+    return 136;
+  }
+  if mk(137) != "s137" {
+    return 137;
+  }
+  if mk(138) != "s138" {
+    return 138;
+  }
+  if mk(139) != "s139" {
+    return 139;
+  }
+  if mk(140) != "s140" {
+    return 140;
+  }
+  if mk(141) != "s141" {
+    return 141;
+  }
+  if mk(142) != "s142" {
+    return 142;
+  }
+  if mk(143) != "s143" {
+    return 143;
+  }
+  if mk(144) != "s144" {
+    return 144;
+  }
+  if mk(145) != "s145" {
+    return 145;
+  }
+  if mk(146) != "s146" {
+    return 146;
+  }
+  if mk(147) != "s147" {
+    return 147;
+  }
+  if mk(148) != "s148" {
+    return 148;
+  }
+  if mk(149) != "s149" {
+    return 149;
+  }
+  if mk(150) != "s150" {
+    return 150;
+  }
+  if mk(151) != "s151" {
+    return 151;
+  }
+  if mk(152) != "s152" {
+    return 152;
+  }
+  if mk(153) != "s153" {
+    return 153;
+  }
+  if mk(154) != "s154" {
+    return 154;
+  }
+  if mk(155) != "s155" {
+    return 155;
+  }
+  if mk(156) != "s156" {
+    return 156;
+  }
+  if mk(157) != "s157" {
+    return 157;
+  }
+  if mk(158) != "s158" {
+    return 158;
+  }
+  if mk(159) != "s159" {
+    return 159;
+  }
+  if mk(160) != "s160" {
+    return 160;
+  }
+  if mk(161) != "s161" {
+    return 161;
+  }
+  if mk(162) != "s162" {
+    return 162;
+  }
+  if mk(163) != "s163" {
+    return 163;
+  }
+  if mk(164) != "s164" {
+    return 164;
+  }
+  if mk(165) != "s165" {
+    return 165;
+  }
+  if mk(166) != "s166" {
+    return 166;
+  }
+  if mk(167) != "s167" {
+    return 167;
+  }
+  if mk(168) != "s168" {
+    return 168;
+  }
+  if mk(169) != "s169" {
+    return 169;
+  }
+  if mk(170) != "s170" {
+    return 170;
+  }
+  if mk(171) != "s171" {
+    return 171;
+  }
+  if mk(172) != "s172" {
+    return 172;
+  }
+  if mk(173) != "s173" {
+    return 173;
+  }
+  if mk(174) != "s174" {
+    return 174;
+  }
+  if mk(175) != "s175" {
+    return 175;
+  }
+  if mk(176) != "s176" {
+    return 176;
+  }
+  if mk(177) != "s177" {
+    return 177;
+  }
+  if mk(178) != "s178" {
+    return 178;
+  }
+  if mk(179) != "s179" {
+    return 179;
+  }
+  if mk(180) != "s180" {
+    return 180;
+  }
+  if mk(181) != "s181" {
+    return 181;
+  }
+  if mk(182) != "s182" {
+    return 182;
+  }
+  if mk(183) != "s183" {
+    return 183;
+  }
+  if mk(184) != "s184" {
+    return 184;
+  }
+  if mk(185) != "s185" {
+    return 185;
+  }
+  if mk(186) != "s186" {
+    return 186;
+  }
+  if mk(187) != "s187" {
+    return 187;
+  }
+  if mk(188) != "s188" {
+    return 188;
+  }
+  if mk(189) != "s189" {
+    return 189;
+  }
+  if mk(190) != "s190" {
+    return 190;
+  }
+  if mk(191) != "s191" {
+    return 191;
+  }
+  if mk(192) != "s192" {
+    return 192;
+  }
+  if mk(193) != "s193" {
+    return 193;
+  }
+  if mk(194) != "s194" {
+    return 194;
+  }
+  if mk(195) != "s195" {
+    return 195;
+  }
+  if mk(196) != "s196" {
+    return 196;
+  }
+  if mk(197) != "s197" {
+    return 197;
+  }
+  if mk(198) != "s198" {
+    return 198;
+  }
+  if mk(199) != "s199" {
+    return 199;
+  }
+  if mk(200) != "s200" {
+    return 200;
+  }
+  if mk(201) != "s201" {
+    return 201;
+  }
+  if mk(202) != "s202" {
+    return 202;
+  }
+  if mk(203) != "s203" {
+    return 203;
+  }
+  if mk(204) != "s204" {
+    return 204;
+  }
+  if mk(205) != "s205" {
+    return 205;
+  }
+  if mk(206) != "s206" {
+    return 206;
+  }
+  if mk(207) != "s207" {
+    return 207;
+  }
+  if mk(208) != "s208" {
+    return 208;
+  }
+  if mk(209) != "s209" {
+    return 209;
+  }
+  if mk(210) != "s210" {
+    return 210;
+  }
+  if mk(211) != "s211" {
+    return 211;
+  }
+  if mk(212) != "s212" {
+    return 212;
+  }
+  if mk(213) != "s213" {
+    return 213;
+  }
+  if mk(214) != "s214" {
+    return 214;
+  }
+  if mk(215) != "s215" {
+    return 215;
+  }
+  if mk(216) != "s216" {
+    return 216;
+  }
+  if mk(217) != "s217" {
+    return 217;
+  }
+  if mk(218) != "s218" {
+    return 218;
+  }
+  if mk(219) != "s219" {
+    return 219;
+  }
+  if mk(220) != "s220" {
+    return 220;
+  }
+  if mk(221) != "s221" {
+    return 221;
+  }
+  if mk(222) != "s222" {
+    return 222;
+  }
+  if mk(223) != "s223" {
+    return 223;
+  }
+  if mk(224) != "s224" {
+    return 224;
+  }
+  if mk(225) != "s225" {
+    return 225;
+  }
+  if mk(226) != "s226" {
+    return 226;
+  }
+  if mk(227) != "s227" {
+    return 227;
+  }
+  if mk(228) != "s228" {
+    return 228;
+  }
+  if mk(229) != "s229" {
+    return 229;
+  }
+  if mk(230) != "s230" {
+    return 230;
+  }
+  if mk(231) != "s231" {
+    return 231;
+  }
+  if mk(232) != "s232" {
+    return 232;
+  }
+  if mk(233) != "s233" {
+    return 233;
+  }
+  if mk(234) != "s234" {
+    return 234;
+  }
+  if mk(235) != "s235" {
+    return 235;
+  }
+  if mk(236) != "s236" {
+    return 236;
+  }
+  if mk(237) != "s237" {
+    return 237;
+  }
+  if mk(238) != "s238" {
+    return 238;
+  }
+  if mk(239) != "s239" {
+    return 239;
+  }
+  if mk(240) != "s240" {
+    return 240;
+  }
+  if mk(241) != "s241" {
+    return 241;
+  }
+  if mk(242) != "s242" {
+    return 242;
+  }
+  if mk(243) != "s243" {
+    return 243;
+  }
+  if mk(244) != "s244" {
+    return 244;
+  }
+  if mk(245) != "s245" {
+    return 245;
+  }
+  if mk(246) != "s246" {
+    return 246;
+  }
+  if mk(247) != "s247" {
+    return 247;
+  }
+  if mk(248) != "s248" {
+    return 248;
+  }
+  if mk(249) != "s249" {
+    return 249;
+  }
+  if mk(250) != "s250" {
+    return 250;
+  }
+  if mk(251) != "s251" {
+    return 251;
+  }
+  if mk(252) != "s252" {
+    return 252;
+  }
+  if mk(253) != "s253" {
+    return 253;
+  }
+  if mk(254) != "s254" {
+    return 254;
+  }
+  if mk(255) != "s255" {
+    return 255;
+  }
+  if mk(256) != "s256" {
+    return 256;
+  }
+  if mk(257) != "s257" {
+    return 257;
+  }
+  if mk(258) != "s258" {
+    return 258;
+  }
+  if mk(259) != "s259" {
+    return 259;
+  }
+  if mk(260) != "s260" {
+    return 260;
+  }
+  if mk(261) != "s261" {
+    return 261;
+  }
+  if mk(262) != "s262" {
+    return 262;
+  }
+  if mk(263) != "s263" {
+    return 263;
+  }
+  if mk(264) != "s264" {
+    return 264;
+  }
+  if mk(265) != "s265" {
+    return 265;
+  }
+  if mk(266) != "s266" {
+    return 266;
+  }
+  if mk(267) != "s267" {
+    return 267;
+  }
+  if mk(268) != "s268" {
+    return 268;
+  }
+  if mk(269) != "s269" {
+    return 269;
+  }
+  if mk(270) != "s270" {
+    return 270;
+  }
+  if mk(271) != "s271" {
+    return 271;
+  }
+  if mk(272) != "s272" {
+    return 272;
+  }
+  if mk(273) != "s273" {
+    return 273;
+  }
+  if mk(274) != "s274" {
+    return 274;
+  }
+  if mk(275) != "s275" {
+    return 275;
+  }
+  if mk(276) != "s276" {
+    return 276;
+  }
+  if mk(277) != "s277" {
+    return 277;
+  }
+  if mk(278) != "s278" {
+    return 278;
+  }
+  if mk(279) != "s279" {
+    return 279;
+  }
+  if mk(280) != "s280" {
+    return 280;
+  }
+  if mk(281) != "s281" {
+    return 281;
+  }
+  if mk(282) != "s282" {
+    return 282;
+  }
+  if mk(283) != "s283" {
+    return 283;
+  }
+  if mk(284) != "s284" {
+    return 284;
+  }
+  if mk(285) != "s285" {
+    return 285;
+  }
+  if mk(286) != "s286" {
+    return 286;
+  }
+  if mk(287) != "s287" {
+    return 287;
+  }
+  if mk(288) != "s288" {
+    return 288;
+  }
+  if mk(289) != "s289" {
+    return 289;
+  }
+  if mk(290) != "s290" {
+    return 290;
+  }
+  if mk(291) != "s291" {
+    return 291;
+  }
+  if mk(292) != "s292" {
+    return 292;
+  }
+  if mk(293) != "s293" {
+    return 293;
+  }
+  if mk(294) != "s294" {
+    return 294;
+  }
+  if mk(295) != "s295" {
+    return 295;
+  }
+  if mk(296) != "s296" {
+    return 296;
+  }
+  if mk(297) != "s297" {
+    return 297;
+  }
+  if mk(298) != "s298" {
+    return 298;
+  }
+  if mk(299) != "s299" {
+    return 299;
+  }
+  if mk(300) != "s300" {
+    return 300;
+  }
+  if mk(301) != "s301" {
+    return 301;
+  }
+  if mk(302) != "s302" {
+    return 302;
+  }
+  if mk(303) != "s303" {
+    return 303;
+  }
+  if mk(304) != "s304" {
+    return 304;
+  }
+  if mk(305) != "s305" {
+    return 305;
+  }
+  if mk(306) != "s306" {
+    return 306;
+  }
+  if mk(307) != "s307" {
+    return 307;
+  }
+  if mk(308) != "s308" {
+    return 308;
+  }
+  if mk(309) != "s309" {
+    return 309;
+  }
+  if mk(310) != "s310" {
+    return 310;
+  }
+  if mk(311) != "s311" {
+    return 311;
+  }
+  if mk(312) != "s312" {
+    return 312;
+  }
+  if mk(313) != "s313" {
+    return 313;
+  }
+  if mk(314) != "s314" {
+    return 314;
+  }
+  if mk(315) != "s315" {
+    return 315;
+  }
+  if mk(316) != "s316" {
+    return 316;
+  }
+  if mk(317) != "s317" {
+    return 317;
+  }
+  if mk(318) != "s318" {
+    return 318;
+  }
+  if mk(319) != "s319" {
+    return 319;
+  }
+  if mk(320) != "s320" {
+    return 320;
+  }
+  if mk(321) != "s321" {
+    return 321;
+  }
+  if mk(322) != "s322" {
+    return 322;
+  }
+  if mk(323) != "s323" {
+    return 323;
+  }
+  if mk(324) != "s324" {
+    return 324;
+  }
+  if mk(325) != "s325" {
+    return 325;
+  }
+  if mk(326) != "s326" {
+    return 326;
+  }
+  if mk(327) != "s327" {
+    return 327;
+  }
+  if mk(328) != "s328" {
+    return 328;
+  }
+  if mk(329) != "s329" {
+    return 329;
+  }
+  if mk(330) != "s330" {
+    return 330;
+  }
+  if mk(331) != "s331" {
+    return 331;
+  }
+  if mk(332) != "s332" {
+    return 332;
+  }
+  if mk(333) != "s333" {
+    return 333;
+  }
+  if mk(334) != "s334" {
+    return 334;
+  }
+  if mk(335) != "s335" {
+    return 335;
+  }
+  if mk(336) != "s336" {
+    return 336;
+  }
+  if mk(337) != "s337" {
+    return 337;
+  }
+  if mk(338) != "s338" {
+    return 338;
+  }
+  if mk(339) != "s339" {
+    return 339;
+  }
+  if mk(340) != "s340" {
+    return 340;
+  }
+  if mk(341) != "s341" {
+    return 341;
+  }
+  if mk(342) != "s342" {
+    return 342;
+  }
+  if mk(343) != "s343" {
+    return 343;
+  }
+  if mk(344) != "s344" {
+    return 344;
+  }
+  if mk(345) != "s345" {
+    return 345;
+  }
+  if mk(346) != "s346" {
+    return 346;
+  }
+  if mk(347) != "s347" {
+    return 347;
+  }
+  if mk(348) != "s348" {
+    return 348;
+  }
+  if mk(349) != "s349" {
+    return 349;
+  }
+  if mk(350) != "s350" {
+    return 350;
+  }
+  if mk(351) != "s351" {
+    return 351;
+  }
+  if mk(352) != "s352" {
+    return 352;
+  }
+  if mk(353) != "s353" {
+    return 353;
+  }
+  if mk(354) != "s354" {
+    return 354;
+  }
+  if mk(355) != "s355" {
+    return 355;
+  }
+  if mk(356) != "s356" {
+    return 356;
+  }
+  if mk(357) != "s357" {
+    return 357;
+  }
+  if mk(358) != "s358" {
+    return 358;
+  }
+  if mk(359) != "s359" {
+    return 359;
+  }
+  if mk(360) != "s360" {
+    return 360;
+  }
+  if mk(361) != "s361" {
+    return 361;
+  }
+  if mk(362) != "s362" {
+    return 362;
+  }
+  if mk(363) != "s363" {
+    return 363;
+  }
+  if mk(364) != "s364" {
+    return 364;
+  }
+  if mk(365) != "s365" {
+    return 365;
+  }
+  if mk(366) != "s366" {
+    return 366;
+  }
+  if mk(367) != "s367" {
+    return 367;
+  }
+  if mk(368) != "s368" {
+    return 368;
+  }
+  if mk(369) != "s369" {
+    return 369;
+  }
+  if mk(370) != "s370" {
+    return 370;
+  }
+  if mk(371) != "s371" {
+    return 371;
+  }
+  if mk(372) != "s372" {
+    return 372;
+  }
+  if mk(373) != "s373" {
+    return 373;
+  }
+  if mk(374) != "s374" {
+    return 374;
+  }
+  if mk(375) != "s375" {
+    return 375;
+  }
+  if mk(376) != "s376" {
+    return 376;
+  }
+  if mk(377) != "s377" {
+    return 377;
+  }
+  if mk(378) != "s378" {
+    return 378;
+  }
+  if mk(379) != "s379" {
+    return 379;
+  }
+  if mk(380) != "s380" {
+    return 380;
+  }
+  if mk(381) != "s381" {
+    return 381;
+  }
+  if mk(382) != "s382" {
+    return 382;
+  }
+  if mk(383) != "s383" {
+    return 383;
+  }
+  if mk(384) != "s384" {
+    return 384;
+  }
+  if mk(385) != "s385" {
+    return 385;
+  }
+  if mk(386) != "s386" {
+    return 386;
+  }
+  if mk(387) != "s387" {
+    return 387;
+  }
+  if mk(388) != "s388" {
+    return 388;
+  }
+  if mk(389) != "s389" {
+    return 389;
+  }
+  if mk(390) != "s390" {
+    return 390;
+  }
+  if mk(391) != "s391" {
+    return 391;
+  }
+  if mk(392) != "s392" {
+    return 392;
+  }
+  if mk(393) != "s393" {
+    return 393;
+  }
+  if mk(394) != "s394" {
+    return 394;
+  }
+  if mk(395) != "s395" {
+    return 395;
+  }
+  if mk(396) != "s396" {
+    return 396;
+  }
+  if mk(397) != "s397" {
+    return 397;
+  }
+  if mk(398) != "s398" {
+    return 398;
+  }
+  if mk(399) != "s399" {
+    return 399;
+  }
+  if mk(400) != "s400" {
+    return 400;
+  }
+  if mk(401) != "s401" {
+    return 401;
+  }
+  if mk(402) != "s402" {
+    return 402;
+  }
+  if mk(403) != "s403" {
+    return 403;
+  }
+  if mk(404) != "s404" {
+    return 404;
+  }
+  if mk(405) != "s405" {
+    return 405;
+  }
+  if mk(406) != "s406" {
+    return 406;
+  }
+  if mk(407) != "s407" {
+    return 407;
+  }
+  if mk(408) != "s408" {
+    return 408;
+  }
+  if mk(409) != "s409" {
+    return 409;
+  }
+  if mk(410) != "s410" {
+    return 410;
+  }
+  if mk(411) != "s411" {
+    return 411;
+  }
+  if mk(412) != "s412" {
+    return 412;
+  }
+  if mk(413) != "s413" {
+    return 413;
+  }
+  if mk(414) != "s414" {
+    return 414;
+  }
+  if mk(415) != "s415" {
+    return 415;
+  }
+  if mk(416) != "s416" {
+    return 416;
+  }
+  if mk(417) != "s417" {
+    return 417;
+  }
+  if mk(418) != "s418" {
+    return 418;
+  }
+  if mk(419) != "s419" {
+    return 419;
+  }
+  if mk(420) != "s420" {
+    return 420;
+  }
+  if mk(421) != "s421" {
+    return 421;
+  }
+  if mk(422) != "s422" {
+    return 422;
+  }
+  if mk(423) != "s423" {
+    return 423;
+  }
+  if mk(424) != "s424" {
+    return 424;
+  }
+  if mk(425) != "s425" {
+    return 425;
+  }
+  if mk(426) != "s426" {
+    return 426;
+  }
+  if mk(427) != "s427" {
+    return 427;
+  }
+  if mk(428) != "s428" {
+    return 428;
+  }
+  if mk(429) != "s429" {
+    return 429;
+  }
+  if mk(430) != "s430" {
+    return 430;
+  }
+  if mk(431) != "s431" {
+    return 431;
+  }
+  if mk(432) != "s432" {
+    return 432;
+  }
+  if mk(433) != "s433" {
+    return 433;
+  }
+  if mk(434) != "s434" {
+    return 434;
+  }
+  if mk(435) != "s435" {
+    return 435;
+  }
+  if mk(436) != "s436" {
+    return 436;
+  }
+  if mk(437) != "s437" {
+    return 437;
+  }
+  if mk(438) != "s438" {
+    return 438;
+  }
+  if mk(439) != "s439" {
+    return 439;
+  }
+  if mk(440) != "s440" {
+    return 440;
+  }
+  if mk(441) != "s441" {
+    return 441;
+  }
+  if mk(442) != "s442" {
+    return 442;
+  }
+  if mk(443) != "s443" {
+    return 443;
+  }
+  if mk(444) != "s444" {
+    return 444;
+  }
+  if mk(445) != "s445" {
+    return 445;
+  }
+  if mk(446) != "s446" {
+    return 446;
+  }
+  if mk(447) != "s447" {
+    return 447;
+  }
+  if mk(448) != "s448" {
+    return 448;
+  }
+  if mk(449) != "s449" {
+    return 449;
+  }
+  if mk(450) != "s450" {
+    return 450;
+  }
+  if mk(451) != "s451" {
+    return 451;
+  }
+  if mk(452) != "s452" {
+    return 452;
+  }
+  if mk(453) != "s453" {
+    return 453;
+  }
+  if mk(454) != "s454" {
+    return 454;
+  }
+  if mk(455) != "s455" {
+    return 455;
+  }
+  if mk(456) != "s456" {
+    return 456;
+  }
+  if mk(457) != "s457" {
+    return 457;
+  }
+  if mk(458) != "s458" {
+    return 458;
+  }
+  if mk(459) != "s459" {
+    return 459;
+  }
+  if mk(460) != "s460" {
+    return 460;
+  }
+  if mk(461) != "s461" {
+    return 461;
+  }
+  if mk(462) != "s462" {
+    return 462;
+  }
+  if mk(463) != "s463" {
+    return 463;
+  }
+  if mk(464) != "s464" {
+    return 464;
+  }
+  if mk(465) != "s465" {
+    return 465;
+  }
+  if mk(466) != "s466" {
+    return 466;
+  }
+  if mk(467) != "s467" {
+    return 467;
+  }
+  if mk(468) != "s468" {
+    return 468;
+  }
+  if mk(469) != "s469" {
+    return 469;
+  }
+  if mk(470) != "s470" {
+    return 470;
+  }
+  if mk(471) != "s471" {
+    return 471;
+  }
+  if mk(472) != "s472" {
+    return 472;
+  }
+  if mk(473) != "s473" {
+    return 473;
+  }
+  if mk(474) != "s474" {
+    return 474;
+  }
+  if mk(475) != "s475" {
+    return 475;
+  }
+  if mk(476) != "s476" {
+    return 476;
+  }
+  if mk(477) != "s477" {
+    return 477;
+  }
+  if mk(478) != "s478" {
+    return 478;
+  }
+  if mk(479) != "s479" {
+    return 479;
+  }
+  if mk(480) != "s480" {
+    return 480;
+  }
+  if mk(481) != "s481" {
+    return 481;
+  }
+  if mk(482) != "s482" {
+    return 482;
+  }
+  if mk(483) != "s483" {
+    return 483;
+  }
+  if mk(484) != "s484" {
+    return 484;
+  }
+  if mk(485) != "s485" {
+    return 485;
+  }
+  if mk(486) != "s486" {
+    return 486;
+  }
+  if mk(487) != "s487" {
+    return 487;
+  }
+  if mk(488) != "s488" {
+    return 488;
+  }
+  if mk(489) != "s489" {
+    return 489;
+  }
+  if mk(490) != "s490" {
+    return 490;
+  }
+  if mk(491) != "s491" {
+    return 491;
+  }
+  if mk(492) != "s492" {
+    return 492;
+  }
+  if mk(493) != "s493" {
+    return 493;
+  }
+  if mk(494) != "s494" {
+    return 494;
+  }
+  if mk(495) != "s495" {
+    return 495;
+  }
+  if mk(496) != "s496" {
+    return 496;
+  }
+  if mk(497) != "s497" {
+    return 497;
+  }
+  if mk(498) != "s498" {
+    return 498;
+  }
+  if mk(499) != "s499" {
+    return 499;
+  }
+  if mk(500) != "s500" {
+    return 500;
+  }
+  if mk(501) != "s501" {
+    return 501;
+  }
+  if mk(502) != "s502" {
+    return 502;
+  }
+  if mk(503) != "s503" {
+    return 503;
+  }
+  if mk(504) != "s504" {
+    return 504;
+  }
+  if mk(505) != "s505" {
+    return 505;
+  }
+  if mk(506) != "s506" {
+    return 506;
+  }
+  if mk(507) != "s507" {
+    return 507;
+  }
+  if mk(508) != "s508" {
+    return 508;
+  }
+  if mk(509) != "s509" {
+    return 509;
+  }
+  if mk(510) != "s510" {
+    return 510;
+  }
+  if mk(511) != "s511" {
+    return 511;
+  }
+  if mk(512) != "s512" {
+    return 512;
+  }
+  if mk(513) != "s513" {
+    return 513;
+  }
+  if mk(514) != "s514" {
+    return 514;
+  }
+  if mk(515) != "s515" {
+    return 515;
+  }
+  if mk(516) != "s516" {
+    return 516;
+  }
+  if mk(517) != "s517" {
+    return 517;
+  }
+  if mk(518) != "s518" {
+    return 518;
+  }
+  if mk(519) != "s519" {
+    return 519;
+  }
+  if mk(520) != "s520" {
+    return 520;
+  }
+  if mk(521) != "s521" {
+    return 521;
+  }
+  if mk(522) != "s522" {
+    return 522;
+  }
+  if mk(523) != "s523" {
+    return 523;
+  }
+  if mk(524) != "s524" {
+    return 524;
+  }
+  if mk(525) != "s525" {
+    return 525;
+  }
+  if mk(526) != "s526" {
+    return 526;
+  }
+  if mk(527) != "s527" {
+    return 527;
+  }
+  if mk(528) != "s528" {
+    return 528;
+  }
+  if mk(529) != "s529" {
+    return 529;
+  }
+  if mk(530) != "s530" {
+    return 530;
+  }
+  if mk(531) != "s531" {
+    return 531;
+  }
+  if mk(532) != "s532" {
+    return 532;
+  }
+  if mk(533) != "s533" {
+    return 533;
+  }
+  if mk(534) != "s534" {
+    return 534;
+  }
+  if mk(535) != "s535" {
+    return 535;
+  }
+  if mk(536) != "s536" {
+    return 536;
+  }
+  if mk(537) != "s537" {
+    return 537;
+  }
+  if mk(538) != "s538" {
+    return 538;
+  }
+  if mk(539) != "s539" {
+    return 539;
+  }
+  if mk(540) != "s540" {
+    return 540;
+  }
+  if mk(541) != "s541" {
+    return 541;
+  }
+  if mk(542) != "s542" {
+    return 542;
+  }
+  if mk(543) != "s543" {
+    return 543;
+  }
+  if mk(544) != "s544" {
+    return 544;
+  }
+  if mk(545) != "s545" {
+    return 545;
+  }
+  if mk(546) != "s546" {
+    return 546;
+  }
+  if mk(547) != "s547" {
+    return 547;
+  }
+  if mk(548) != "s548" {
+    return 548;
+  }
+  if mk(549) != "s549" {
+    return 549;
+  }
+  if mk(550) != "s550" {
+    return 550;
+  }
+  if mk(551) != "s551" {
+    return 551;
+  }
+  if mk(552) != "s552" {
+    return 552;
+  }
+  if mk(553) != "s553" {
+    return 553;
+  }
+  if mk(554) != "s554" {
+    return 554;
+  }
+  if mk(555) != "s555" {
+    return 555;
+  }
+  if mk(556) != "s556" {
+    return 556;
+  }
+  if mk(557) != "s557" {
+    return 557;
+  }
+  if mk(558) != "s558" {
+    return 558;
+  }
+  if mk(559) != "s559" {
+    return 559;
+  }
+  if mk(560) != "s560" {
+    return 560;
+  }
+  if mk(561) != "s561" {
+    return 561;
+  }
+  if mk(562) != "s562" {
+    return 562;
+  }
+  if mk(563) != "s563" {
+    return 563;
+  }
+  if mk(564) != "s564" {
+    return 564;
+  }
+  if mk(565) != "s565" {
+    return 565;
+  }
+  if mk(566) != "s566" {
+    return 566;
+  }
+  if mk(567) != "s567" {
+    return 567;
+  }
+  if mk(568) != "s568" {
+    return 568;
+  }
+  if mk(569) != "s569" {
+    return 569;
+  }
+  if mk(570) != "s570" {
+    return 570;
+  }
+  if mk(571) != "s571" {
+    return 571;
+  }
+  if mk(572) != "s572" {
+    return 572;
+  }
+  if mk(573) != "s573" {
+    return 573;
+  }
+  if mk(574) != "s574" {
+    return 574;
+  }
+  if mk(575) != "s575" {
+    return 575;
+  }
+  if mk(576) != "s576" {
+    return 576;
+  }
+  if mk(577) != "s577" {
+    return 577;
+  }
+  if mk(578) != "s578" {
+    return 578;
+  }
+  if mk(579) != "s579" {
+    return 579;
+  }
+  if mk(580) != "s580" {
+    return 580;
+  }
+  if mk(581) != "s581" {
+    return 581;
+  }
+  if mk(582) != "s582" {
+    return 582;
+  }
+  if mk(583) != "s583" {
+    return 583;
+  }
+  if mk(584) != "s584" {
+    return 584;
+  }
+  if mk(585) != "s585" {
+    return 585;
+  }
+  if mk(586) != "s586" {
+    return 586;
+  }
+  if mk(587) != "s587" {
+    return 587;
+  }
+  if mk(588) != "s588" {
+    return 588;
+  }
+  if mk(589) != "s589" {
+    return 589;
+  }
+  if mk(590) != "s590" {
+    return 590;
+  }
+  if mk(591) != "s591" {
+    return 591;
+  }
+  if mk(592) != "s592" {
+    return 592;
+  }
+  if mk(593) != "s593" {
+    return 593;
+  }
+  if mk(594) != "s594" {
+    return 594;
+  }
+  if mk(595) != "s595" {
+    return 595;
+  }
+  if mk(596) != "s596" {
+    return 596;
+  }
+  if mk(597) != "s597" {
+    return 597;
+  }
+  if mk(598) != "s598" {
+    return 598;
+  }
+  if mk(599) != "s599" {
+    return 599;
+  }
+  if mk(600) != "s600" {
+    return 600;
+  }
+  printf("park81 ok\n");
+  return 42;
+}

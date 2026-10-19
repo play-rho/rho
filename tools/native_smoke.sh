@@ -879,6 +879,32 @@ if [ -x ./build/rho-self ]; then
     fi
    done
   done
+  # THE SLOT-REUSE COLORING E2E (the ring leg-2's root fix under
+  # execution): native81 is the one probe too heavy for the
+  # shared loop's 120s cap — a 600-row format chain builds in
+  # ~362s interpreted (the call-park args hoist cut it from
+  # budget-exhaustion; the remaining O(calls*vregs) live-across
+  # scan is the N1.x named debt), so it rides its own leg with an
+  # honest cap. 600 sequential string rows, each parked at its
+  # compare and reused by the next — a premature reuse corrupts a
+  # reload and trips the value checks (exit N / missing row)
+  for arch in amd64 arm64; do
+    cp tests/ir/native81.rho "$TMP/park81_$arch.rho"
+    cap 500 ./build/rho-self build "$TMP/park81_$arch.rho" --target=native-$arch \
+        >"$TMP/park81_$arch.log" 2>&1 \
+        || fail "rho-self park81 build $arch: $(tail -1 "$TMP/park81_$arch.log")"
+    [ -s "$TMP/park81_$arch.$arch" ] || fail "no park81 $arch artifact"
+    case "$arch" in amd64) platform=linux/amd64 ;; arm64) platform=linux/arm64 ;; esac
+    cp "$TMP/park81_$arch.$arch" "$TMP/demo"
+    out=$(cap 55 docker run --rm --platform "$platform" \
+          -v "$TMP:/smoke" "$ALPINE" \
+          sh -c 'chmod +x /smoke/demo && /smoke/demo; echo rc=$?' 2>&1)
+    rc=$(printf '%s\n' "$out" | sed -n 's/^rc=//p')
+    [ "$rc" = 42 ] || fail "park81 $arch: expected rc=42, got '${rc:-none}' ($out)"
+    printf '%s\n' "$out" | grep -q '^park81 ok$' \
+        || fail "park81 $arch: the park row is wrong ($out)"
+    say "leg 3 ok: native81 $arch runs the slot-reuse park chain (600 reused seats, value-checked — exit 42)"
+  done
   # N1.1h cut 2: native65/66 ride the shared probe loop above
   # (both arches exec — the eq cut-2 guard pattern)
   # N1.1i cut 2: native69 (the string statics E2E) rides the
@@ -1386,6 +1412,20 @@ if [ -x ./build/rho-self ]; then
     cmp -s "$TMP/mac80.exp" "$TMP/mac80.out" \
         || fail "mac80 sub32: ($(cat "$TMP/mac80.out" | tr '\n' ' '))"
     say "leg 4 ok: the sub-32 truncation family execs on the mac host (u8/i8/u16/i16 wrap + widen, boot's bytes — exit 42)"
+    cp tests/ir/native81.rho "$TMP/mac81.rho"
+    cap 500 ./build/rho-self build "$TMP/mac81.rho" --target=native-mac-arm64 \
+        >"$TMP/mac81.log" 2>&1 \
+        || fail "rho-self native-mac park81 build: $(tail -1 "$TMP/mac81.log")"
+    cp "$TMP/mac81.mac-arm64" "$TMP/mac81.run"
+    chmod +x "$TMP/mac81.run"
+    o81=$(cap 20 "$TMP/mac81.run" 2>/dev/null)
+    o81rc=$(cap 20 "$TMP/mac81.run" >/dev/null 2>&1; echo $?)
+    [ "$o81rc" = 42 ] || fail "mac81 exec: expected rc=42, got '$o81rc'"
+    printf 'park81 ok\n' > "$TMP/mac81.exp"
+    printf '%s\n' "$o81" > "$TMP/mac81.out"
+    cmp -s "$TMP/mac81.exp" "$TMP/mac81.out" \
+        || fail "mac81 park: ($(cat "$TMP/mac81.out" | tr '\n' ' '))"
+    say "leg 4 ok: the slot-reuse park chain execs on the mac host (600 reused seats, value-checked — exit 42)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi
