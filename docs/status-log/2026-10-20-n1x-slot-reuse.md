@@ -12,6 +12,63 @@ is [TODO.md](../../TODO.md).
 
 ---
 
+### 2026-10-20 (session 72) — W.0.2.5 REGISTERED: two spec/emit pattern divergences found by the coverage sweep (string literal patterns, struct patterns)
+
+- Session brief: review the uncommitted tree (none — clean at
+  839606c), then continue per TODO.md with the 0.2.x line first.
+  Start 05:12 CST, 10h mark 15:12. The ring re-flight
+  (ring71b, launched 04:34, cap ~07:34) was IN THE AIR the whole
+  time — the selfcli lock held by leg 2 makes rho-self unusable
+  and build/rho (rho-self's runtime) un-rebuildable, so this cut
+  is docs + wasm-road work only; the native verification of the
+  coverage probe below rides the post-flight cuts.
+- **THE COVERAGE SWEEP'S FIND** (the trigger for everything in
+  this cut): session 71's scalar-top law split low_pat_lit into
+  a DIRECT arm (top-level scalars — native82 pins it) and the
+  ROW arm (slot read kept for enum payloads and tuple elements)
+  — and the ROW arm had no native-road coverage at all, the
+  bool/float payload literal classes had NO coverage on ANY road
+  (the enum_lanes fixtures BIND, they never match literals), and
+  the int payload family (094's shapes) had none beyond the wasm
+  lane — the lenient-lane divergence class the scalar-top law
+  itself retired. native83 (the row-context literal-pattern
+  E2E: bool/float payload lits under mixed and i64-won lanes,
+  computed float scrutinees, u8/i8/i16 payload widths with the
+  grammar's no-sign literal law ridden by binder-arm value
+  checks, tuple element lits, a second-slot literal with a
+  guard, payload-lit or-alternatives) is WRITTEN and wasm-green
+  (`row-lit ok`, exit 42, fmt-clean); its smoke legs (probe
+  list + leg 3 + the mac lane) are staged; it lands with its
+  native verification after the flight.
+- **THE TWO SPEC/EMIT DIVERGENCES** (each probed to root through
+  boot before registering): (1) STRING LITERAL PATTERNS — §7's
+  literal class is `int | float | bool | string`, the
+  exhaustiveness law names the string scrutinee class, both
+  compilers parse + check the form, and both EMITS refuse
+  (boot's `emit: string literal patterns ride B7.3`,
+  emit_enum.c; the self lower's `rides H1.18 (strings)`
+  backstop) — B7.3 and H1.18 both landed without the pattern
+  arm, so both wave names are stale and no row owns it. (2)
+  STRUCT PATTERNS — §7 specifies the class whole (fields,
+  irrefutability, the struct-scrutinee exhaustiveness law),
+  B2.2's parser and H1.8 slice 1's checker landed it, and both
+  emits refuse (boot's `struct patterns ride a later wave`,
+  emit_enum.c; the self lower's catch-all `rides a later
+  slice`). The freeze-audit §7 bullet CLAIMED both classes
+  "lands" citing lang/match + corpus/021 — neither fixture
+  carries either form; the audit is corrected in the same
+  commit, and the completions are registered as the W.0.2.5
+  rows (docs/roadmap/phase-w-0-2-5.md): the emit finishing is
+  closing the frozen law, not extending it.
+- The refusal pin that lands WITH this registration:
+  tests/diag/pat_string_lit_test.rho (the string-lit-pattern
+  refusal, `// expect: string literal patterns` — the negative
+  side had no pin either); it RETIRES in the W.0.2.5a commit.
+  Verification: the diag suite 163/163 with it; both new files
+  fmt-clean.
+
+---
+
 ### 2026-10-20 (session 71) — THE SLOT-REUSE COLORING: the ring leg-2's root fix landed (the frame is the max simultaneous parked set, not the total)
 
 - Session brief: review and land session 70's uncommitted tree,

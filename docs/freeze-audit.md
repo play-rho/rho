@@ -73,6 +73,18 @@ bullet below reflects it.
   scrutinee kind (diag/exhaustive — including all-diverging
   matches, fixed at the freeze); pattern form law
   (diag/pattern_form).
+  **CORRECTED 2026-10-20 (session 72, the W.0.2.5 registration):
+  the claim over-reached on two classes. "Struct patterns" and
+  the string half of "literals" PARSE and CHECK (B2.2, H1.8
+  slice 1) but REFUSE AT EMIT in both compilers ("struct
+  patterns ride a later wave" / "string literal patterns ride
+  B7.3" — boot's emit_enum.c, the self lower's twin arms), and
+  neither cited fixture (lang/match, corpus/021) carries a
+  struct-pattern or string-literal arm, so the cites never
+  proved them. The int/float/bool literal, binder, `_`,
+  variant, or-pattern and guard classes stand as claimed. The
+  two emit completions are registered as the W.0.2.5 rows
+  (docs/roadmap/phase-w-0-2-5.md).**
 - §8 fmt: **lands** (B8.1; the fixpoint enforced in the verb,
   re-verified over every parseable fixture by the gate; the
   corpus is fmt-clean by law). §8 now points at

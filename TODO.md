@@ -24,12 +24,13 @@ still resolves (`grep -rn '<id>' docs/`).
 | Phase N — native backends | 0.3.0 | [`docs/roadmap/phase-n-native.md`](docs/roadmap/phase-n-native.md) | N1.0 done; **live** (N1.x) |
 | Phase W — the production line | 0.2.1+ | [`docs/roadmap/phase-w-production.md`](docs/roadmap/phase-w-production.md) | **live** (W.register; 0.2.3 closed 2026-10-19) |
 | Phase W.0.2.4 — the inference & preservation ladder | 0.2.x | [`docs/roadmap/phase-w-0-2-4.md`](docs/roadmap/phase-w-0-2-4.md) | done |
+| Phase W.0.2.5 — the pattern-family conformance completion | 0.2.x | [`docs/roadmap/phase-w-0-2-5.md`](docs/roadmap/phase-w-0-2-5.md) | **live** (registered 2026-10-20) |
 | Phase D — the documentation restructure | — | this file, below | done (D1–D3) |
 | the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-10-20-n1x-slot-reuse.md`](docs/status-log/2026-10-20-n1x-slot-reuse.md) |
 
 ## The open rows
 
-Five product rows are open. The full row — the pins, the acceptance,
+Six product rows are open. The full row — the pins, the acceptance,
 the landed slices — lives in the phase file; this is the map onto them.
 
 - [x] **N1.0** — the native backends' internals (regalloc, ABI
@@ -60,6 +61,14 @@ the landed slices — lives in the phase file; this is the map onto them.
       capability consts and the named host refusal; the type-system
       laws settled docs-first (session 21).
       → same file
+- [ ] **W.0.2.5** — the pattern-family conformance completion:
+      string literal patterns (§7's literal class) and struct
+      patterns (§7's struct_pat, fully specified) — both parse and
+      check in both compilers and refuse at EMIT in both, with
+      stale wave names and no owning row until this registration
+      (found session 72's coverage sweep; the freeze-audit §7
+      claim for struct patterns corrected with it).
+      → [`docs/roadmap/phase-w-0-2-5.md`](docs/roadmap/phase-w-0-2-5.md)
 - [ ] **N1.0/N1.x (0.3.0)** — the native backends become a scheduled
       release (plan §2.4). → the Phase N file
 - [ ] **W.register (0.4.0)** — the breaking register, now ordered and

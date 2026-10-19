@@ -1,0 +1,17 @@
+// spec: syntax §7 — a string literal is in the pattern grammar's
+// literal class, but string-value patterns ride B7.3's named
+// refusal (the checker gates it before the lower's literal arm —
+// which carries its own backstop for the same class)
+// expect: string literal patterns
+fn main() -> i32 {
+  let s: string = "abc";
+  match s {
+    "xyz" => {
+      return 1;
+    },
+    _ => {
+      return 2;
+    },
+  }
+  return 0;
+}
