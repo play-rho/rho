@@ -975,6 +975,27 @@ and `intrinsics.native` (D6).
       sweep is still O(calls × vregs) — the linear fix is an
       active-set sweep (interval bucketing + amortized
       compaction), its own cut; measured shape in the live log.]
+      [THE SCALAR-TOP MATCH LAW LANDED 2026-10-20 session 71's
+      second cut — the ring's 10-20 leg-2 blocker retired at the
+      LOWER; full record in the live log: the pattern-lit read
+      emitted SlotGet(0, scrutinee, 0) unconditionally — the lane
+      read for an enum row, but a top-level literal pattern's
+      scrutinee is a SCALAR by the checker's law, and the child
+      build's own `match g.m.elems.len() > 0` (a Cmp-defined
+      bool) was the first native consumer; the wasm lane's
+      local.get had satisfied the read silently all along (the
+      divergence was hidden by the lenient lane). low_pat_lit's
+      direct arm compares the scrutinee's own register for the
+      top-level scalar contexts (low_pattern's PatLit arm,
+      low_pat_or's scalar alternatives); row contexts keep the
+      slot read; the IR carries no slot op over a non-row
+      anywhere the surface can build one, and the honest gates
+      stay whole (a hand-built scalar slot_get still refuses —
+      H1a's pin). native82 — the full scalar family (bool both
+      arms, int hit + wildcard, or-alternatives, float FEq,
+      u32) — execs 42 value-checked on docker amd64 AND the mac
+      host; battery seam 71 (124/124); corpus 372/372 unchanged
+      on the wasm road.]
       NEXT (the live view): the self → native ring as a
       time-capped CI step (leg 2 re-flights on the session-71
       stack — the slot-reuse coloring + the args hoist are the

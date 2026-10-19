@@ -74,8 +74,43 @@ is [TODO.md](../../TODO.md).
   smoke carries it on DEDICATED legs (its 361s build outruns
   the shared probe loop's 120s cap — cap 500, both arches,
   plus the mac lane's own leg).
-- The ring leg-2 re-flight launched detached at 01:22 (log
-  /tmp/ring71.log, marker /tmp/ring71.done, cap 3h): the
-  coloring shrinks the child build's frames and the hoist
-  shrinks its isel time — the first flight past the ceiling.
-  Outcome recorded in the next entry.
+---
+
+### 2026-10-20 (session 71, the second cut) — THE SCALAR-TOP MATCH LAW: the ring's 10-20 leg-2 blocker (a slot_get over a non-row) retired at the lower
+
+- **The flight's outcome** (01:22 → 03:39, 2h17m — under the 3h
+  cap, PROGRESSING the whole way): leg 1 green; leg 2 died PAST
+  the frame ceiling, deep in the child's own wasm backend —
+  `isel_arm64: irgen.rho.gen_module_g: slot_get rides the row
+  surface ... at base v1206 bool def=Cmp@b62i8 idx 0`. The base
+  diagnostic this session made permanent named the file, the fn,
+  the vreg, its type, and its defining op — the hunt was one
+  read, not a debugger arc.
+- **The root**: the lower's pattern-lit read (low_pat_lit)
+  emitted `SlotGet(0, scrutinee, 0)` UNCONDITIONALLY — the lane
+  read for an enum row, but a TOP-LEVEL literal pattern's
+  scrutinee is a SCALAR by the checker's law (enums ride
+  PatVariant, tuples ride PatTuple), and the child's own
+  `match g.m.elems.len() > 0` (a Cmp-defined bool) was the
+  first native consumer. The wasm lane's local.get satisfied
+  the read silently — the divergence was always there, hidden
+  by the lenient lane.
+- **The law**: low_pat_lit's direct arm — the top-level scalar
+  contexts (low_pattern's PatLit arm, low_pat_or's scalar
+  alternatives) compare the scrutinee's own register; row
+  contexts (tuple elements at their slot offsets, enum payload
+  lits) keep the slot read. The IR now carries no slot op over
+  a non-row anywhere the surface can build one; the honest
+  gates stay whole (a hand-built scalar slot_get still refuses
+  — H1a's pin holds).
+- Verification: native82 — the full scalar family (bool both
+  arms, int hit + wildcard, or-alternatives hit/miss, float
+  FEq, u32) — execs rc=42 with value checks on docker amd64
+  AND the mac host; battery seam 71 pins both-isel builds
+  (124/124); the corpus rides the wasm road unchanged
+  (372/372 — the semantics identical, the sv copy local just
+  disappears from the bytes); the smoke carries the probe row
+  + the mac lane (663b4a6).
+- The ring re-flights at 04:34 (log /tmp/ring71b.log, marker
+  /tmp/ring71b.done) — the second flight past a retired
+  blocker in one session.
