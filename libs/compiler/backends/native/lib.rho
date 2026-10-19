@@ -736,7 +736,71 @@ fn emit_amd64_cast(mut a: Asm, to: IrTy, src_lane: i32, src_sign: bool, sr: i32,
     emit_movsxd(mut a, sr, dr);
     return;
   }
+  // THE SUB-32 TRUNCATION FAMILY (the ring's 10-19 leg-2
+  // blocker): the wasm lane wraps at the target's width
+  // (emit_wrap's law) and the movzx/movsx register form is the
+  // same wrap in one instruction — the low byte/word read is
+  // source-lane-independent (a 64-bit source's low sub-word IS
+  // the wrapped i32's). The TARGET's sign picks the opcode (zx
+  // zero-extends, sx sign-extends); encodings pinned against
+  // the system assembler: 0F B6 movzx r32,r/m8 / 0F B7 r32,r/m16
+  // / 0F BE movsx r32,r/m8 / 0F BF r32,r/m16, REX only when a
+  // high register needs it (45 0F B6 C0 for r8b->r8d).
+  // THE SIGN-EXTENSION LAW (session 60's own, re-hit TWICE in
+  // this seat): a SIGNED 32-bit-lane value rides its 64-bit
+  // home sign-extended — the movsx 32-bit form zero-extends
+  // the top, so the signed targets widen through movsxd before
+  // any 64-bit-form consumer (the E2E's cmp row caught it; the
+  // unsigned kinds ride zero-extended by the zx form itself)
+  if to == IrTy.U8 || to == IrTy.U16 || to == IrTy.I8 || to == IrTy.I16 {
+    let opc2 = if to == IrTy.U8 {
+      182
+    } else {
+      if to == IrTy.U16 {
+        183
+      } else {
+        if to == IrTy.I8 {
+          190
+        } else {
+          191
+        }
+      }
+    };
+    emit_amd64_movx(mut a, opc2, sr, dr);
+    if to == IrTy.I8 || to == IrTy.I16 {
+      emit_movsxd(mut a, dr, dr);
+    }
+    return;
+  }
+  // the same law at the 32-bit target: a SIGNED-kind source
+  // under an i32 target (the i8/i16 -> i32 widening pair — the
+  // wasm lane's no-op wrap) keeps the sign-extended home; the
+  // unsigned kinds and the 64-bit source (its own list, by
+  // design) ride the W-form zero-extension
+  if to == IrTy.I32 && src_sign {
+    emit_movsxd(mut a, sr, dr);
+    return;
+  }
   emit_rr32(mut a, 137, sr, dr);
+}
+// movzx/movsx r32, r/m8|16 — the register-register form of the
+// sub-32 truncation seat; REX rides when a high register demands
+// it (0x40 | R<<2 | B — the canonical no-REX form for low-low,
+// matching the pinned assembler bytes). THE BYTE-FORM REX LAW:
+// without a REX the byte file's rm 4..7 reads ah/ch/dh/bh —
+// sil/dil (both ALLOCATABLE) demand a bare 0x40 (the assembler's
+// own bytes: movzx eax,sil = 40 0F B6 C6); the WORD forms need
+// none (rm 4..7 reads sp/bp/si/di either way)
+pub fn emit_amd64_movx(mut a: Asm, opc2: i32, sr: i32, dr: i32) {
+  let byty = opc2 == 182 || opc2 == 190;
+  if dr >= 8 || sr >= 8 || byty && sr >= 4 {
+    let rex = 64 | dr >> 3 << 2 | sr >> 3;
+    a.emit8(rex as u8);
+  }
+  a.emit8(15);
+  a.emit8(opc2 as u8);
+  let m = 192 | (dr & 7) << 3 | sr & 7;
+  a.emit8(m as u8);
 }
 // ---- slice 7a: the F64 lane helpers (amd64 SSE2) ---------------------------
 //
@@ -1450,9 +1514,16 @@ fn fn_has_div(f: IrFunc) -> bool {
 }
 // the integer-cast law (9b cut 6): the cast's TARGET must seat
 // an existing register class — the 32-bit class (I32/U32/Usize/
-// Bool) and the 64-bit class (I64/U64); float/vector targets and
-// the sub-32 truncation classes (the wasm lane truncates there,
-// the native reg class does not exist) refuse by name
+// Bool) and the 64-bit class (I64/U64); float/vector targets
+// refuse by name. THE SUB-32 TRUNCATION FAMILY (U8/U16/I8/I16)
+// seats with the ring's leg-2 blocker (the 10-19 flight): the
+// wasm lane wraps at the target's width (emit_wrap's law — u8
+// &255, i8 shl24/sar24, u16 &65535, i16 shl16/sar16) and the
+// native seat is the same law in one instruction — movzx/movsx
+// r32, r/m8|16 (amd64) and uxtb/uxth/sxtb/sxth (arm64); a FLOAT
+// source under a sub-32 target still refuses by name (the
+// int_src_ok gate — the float families seat only their own
+// widths until a fixture demands more)
 fn cast_int_ok(to: IrTy) -> bool {
   match to {
     IrTy.I32 => {
@@ -1465,6 +1536,18 @@ fn cast_int_ok(to: IrTy) -> bool {
       return true;
     },
     IrTy.U64 => {
+      return true;
+    },
+    IrTy.U8 => {
+      return true;
+    },
+    IrTy.U16 => {
+      return true;
+    },
+    IrTy.I8 => {
+      return true;
+    },
+    IrTy.I16 => {
       return true;
     },
     _ => {
@@ -1776,6 +1859,50 @@ fn emit_arm64_cast(mut a: Asm, to: IrTy, src_lane: i32, src_sign: bool, sr: i32,
     // SXTW Xd, Wn (SBFM Xd, Xn, #0, #31)
     let w = 2470476800 as i64 | sr as i64 << 5 | dr as i64;
     a.emit32le(w as u32);
+    return;
+  }
+  // THE SUB-32 TRUNCATION FAMILY (the ring's 10-19 leg-2
+  // blocker): uxtb/uxth/sxtb/sxth Wd, Wn — the wasm lane's
+  // emit_wrap law in one instruction (the low sub-word read is
+  // source-lane-independent; the TARGET's sign picks u- vs
+  // s-). Encodings pinned against the system assembler:
+  // uxtb w0,w1 = 53001C20 / uxth = 53003C00-band / sxtb w4,w5 =
+  // 13001CA4 / sxth = 13003C00-band. THE SIGN-EXTENSION LAW
+  // (session 60's own, re-hit): the W forms zero-extend the 64-
+  // bit home, so a SIGNED target widens through SXTW before any
+  // 64-bit-form consumer (the E2E's cmp row caught it; the
+  // unsigned kinds ride zero-extended by the uxtb form itself)
+  if to == IrTy.U8 || to == IrTy.U16 || to == IrTy.I8 || to == IrTy.I16 {
+    let base: i64 = if to == IrTy.U8 {
+      1392516096
+    } else {
+      if to == IrTy.U16 {
+        1392524288
+      } else {
+        if to == IrTy.I8 {
+          318774272
+        } else {
+          318782464
+        }
+      }
+    };
+    let w = base | sr as i64 << 5 | dr as i64;
+    a.emit32le(w as u32);
+    if to == IrTy.I8 || to == IrTy.I16 {
+      let sx = 2470476800 as i64 | dr as i64 << 5 | dr as i64;
+      a.emit32le(sx as u32);
+    }
+    return;
+  }
+  // the same law at the 32-bit target: a SIGNED-kind source
+  // under an i32 target (the i8/i16 -> i32 widening pair — the
+  // wasm lane's no-op wrap) keeps the sign-extended home; the
+  // unsigned kinds and the 64-bit source (its own list, by
+  // design) ride the W-form zero-extension (the bisect's find:
+  // the ORR re-zeroed what the cast seat had just sign-extended)
+  if to == IrTy.I32 && src_sign {
+    let sx = 2470476800 as i64 | sr as i64 << 5 | dr as i64;
+    a.emit32le(sx as u32);
     return;
   }
   // ORR Wd, WZR, Ws — the W form (truncates; zeroes the top)
@@ -3143,7 +3270,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               },
             };
             if (!cast_int_ok(to) || !int_src_ok) && !flt_ok && !flt2int_ok && !int2flt_ok {
-              return Result.Err("isel_amd64: the cast to '" + ir_ty_name(to) + "' is outside the integer slice (float/vector casts and the sub-32 truncations ride later cuts)");
+              return Result.Err("isel_amd64: the cast to '" + ir_ty_name(to) + "' is outside the integer slice (float/vector targets and float sources under int targets refuse until a fixture demands them)");
             }
           },
           IrOp.Neg(nv) => {
@@ -4261,16 +4388,28 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                         }
                         // the sentinel rides its SIGN-extended
                         // form (INT32_MIN as -2147483648)
-                        emit_movabs(mut a, 11, if w64 { -9223372036854775808 } else { -2147483648 });
+                        emit_movabs(mut a, 11, if w64 {
+                          -9223372036854775808
+                        } else {
+                          -2147483648
+                        });
                         mn_cmp_r64_r64(mut a, dr, 11);
                         mn_jne(mut a, ldone);
                         // the boundary at the SOURCE width: 2^31
                         // or 2^63 as f32/f64 bits (ucomiss reads
                         // the low 32 of the movq)
                         emit_movabs(mut a, 10, if sln == 3 {
-                          if w64 { 4890909195324358656 } else { 4746794007248502784 }
+                          if w64 {
+                            4890909195324358656
+                          } else {
+                            4746794007248502784
+                          }
                         } else {
-                          if w64 { 1593835520 } else { 1325400064 }
+                          if w64 {
+                            1593835520
+                          } else {
+                            1325400064
+                          }
                         });
                         // movq xmm14, r10 — the lib's own insert
                         // (6E; the mn twin's bytes are the
@@ -4287,7 +4426,11 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                         a.emit8(233);
                         a.rel32(ldone, 0);
                         a.label(lmax);
-                        emit_movabs(mut a, dr, if w64 { 9223372036854775807 } else { 2147483647 });
+                        emit_movabs(mut a, dr, if w64 {
+                          9223372036854775807
+                        } else {
+                          2147483647
+                        });
                         a.emit8(233);
                         a.rel32(ldone, 0);
                         a.label(lzero);
@@ -7943,7 +8086,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
               },
             };
             if (!cast_int_ok(to) || !int_src_ok) && !flt_ok && !flt2int_ok && !int2flt_ok {
-              return Result.Err("isel_arm64: the cast to '" + ir_ty_name(to) + "' is outside the integer slice (float/vector casts and the sub-32 truncations ride later cuts)");
+              return Result.Err("isel_arm64: the cast to '" + ir_ty_name(to) + "' is outside the integer slice (float/vector targets and float sources under int targets refuse until a fixture demands them)");
             }
           },
           IrOp.Neg(nv) => {
@@ -9055,9 +9198,17 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                       },
                       Result.Ok(sr2) => {
                         let base: i64 = if sln == 3 {
-                          if w64 { 2658664448 } else { 511180800 }
+                          if w64 {
+                            2658664448
+                          } else {
+                            511180800
+                          }
                         } else {
-                          if w64 { 2654470144 } else { 506986496 }
+                          if w64 {
+                            2654470144
+                          } else {
+                            506986496
+                          }
                         };
                         let w = base | sr2 as i64 << 5 | dr as i64;
                         a.emit32le(w as u32);
@@ -9123,15 +9274,31 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                         let base: i64 = if dln == 2 {
                           // the S-form band (the f32 target)
                           if uns {
-                            if sln == 1 { 2653093888 } else { 505610240 }
+                            if sln == 1 {
+                              2653093888
+                            } else {
+                              505610240
+                            }
                           } else {
-                            if sln == 1 { 2653028352 } else { 505544704 }
+                            if sln == 1 {
+                              2653028352
+                            } else {
+                              505544704
+                            }
                           }
                         } else {
                           if uns {
-                            if sln == 1 { 2657288192 } else { 509804544 }
+                            if sln == 1 {
+                              2657288192
+                            } else {
+                              509804544
+                            }
                           } else {
-                            if sln == 1 { 2657222656 } else { 509739008 }
+                            if sln == 1 {
+                              2657222656
+                            } else {
+                              509739008
+                            }
                           }
                         };
                         let w = base | sr as i64 << 5 | dr as i64;

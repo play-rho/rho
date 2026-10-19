@@ -1,0 +1,69 @@
+// native80.rho — THE SUB-32 TRUNCATION FAMILY E2E: `x as u8/
+// i8/u16/i16` on every seat. The ring's 10-19 leg-2 flight died
+// on exactly this class: the compiler's own byte-writer files
+// (emit/elf/macho/hash) all ride `(v & 255) as u8`, and the
+// isels refused every sub-32 integer cast by name. The seat is
+// the wasm lane's own emit_wrap law in one instruction — movzx/
+// movsx r32, r/m8|16 (amd64) and uxtb/uxth/sxtb/sxth (arm64),
+// encodings pinned against the system assembler. This row is
+// the ring-leg-2 unblocker.
+fn via_u8(x: i32) -> u8 {
+  return x as u8;
+}
+fn via_i8(x: i32) -> i8 {
+  return x as i8;
+}
+fn via_u16(x: i32) -> u16 {
+  return x as u16;
+}
+fn via_i16(x: i32) -> i16 {
+  return x as i16;
+}
+fn via_u8_wide(x: i64) -> u8 {
+  return x as u8;
+}
+fn main() -> i32 {
+  // the wrap law at every width's boundary (through fn
+  // boundaries — defeats any folding)
+  if via_u8(300) != 44 {
+    return 2;
+  }
+  if via_u8(255) != 255 || via_u8(256) != 0 || via_u8(257) != 1 {
+    return 3;
+  }
+  let lo128: i32 = 128;
+  let hi129: i32 = 0 - 129;
+  if via_i8(127) as i32 != 127 || via_i8(lo128) as i32 != 0 - 128 || via_i8(hi129) as i32 != 127 {
+    return 4;
+  }
+  if via_u16(70000) != 4464 || via_u16(65535) != 65535 || via_u16(65536) != 0 {
+    return 5;
+  }
+  let hi32768: i32 = 32768;
+  if via_i16(32767) as i32 != 32767 || via_i16(hi32768) as i32 != 0 - 32768 || via_i16(0 - 40000) as i32 != 25536 {
+    return 6;
+  }
+  // the i64 source lane: wrap-to-32 then narrow (the emit_conv
+  // law's i64 branch — the low sub-word is the wrapped value)
+  if via_u8_wide(0x123456FF) != 255 {
+    return 7;
+  }
+  // byte arithmetic + stores round-trip (the writer files' own
+  // shape: mask, cast, push into a byte buffer)
+  let mut acc: u32 = 0;
+  let mut i: i32 = 0;
+  while i < 300 {
+    let b = i as u8;
+    acc = acc + b as u32;
+    i = i + 97;
+  }
+  // the accumulator: i rides 0, 97, 194, 291 — the wrapped
+  // bytes 0 + 97 + 194 + (291 & 255 = 35) = 326 (computed with
+  // a tool; the first draft hand-summed 686 and was wrong)
+  if acc != 326 {
+    return 8;
+  }
+  // the print seat (the u8 value rides the 32-bit lane)
+  printf("{} {} {} {}\n", via_u8(300), via_i8(0 - 1), via_u16(70000), via_i16(0 - 40000));
+  return 42;
+}

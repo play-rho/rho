@@ -79,6 +79,7 @@ use backends.native.mn_fmov_w_s;
 use backends.native.mn_fmov_s_w;
 use backends.native.mn_movsxd_rr;
 use backends.native.mn_sxtw;
+use backends.native.emit_amd64_movx;
 use backends.native.mn_ldr_s_imm;
 use backends.native.mn_str_s_imm;
 use backends.native.F32_FADD;
@@ -4268,10 +4269,11 @@ test "native 9b cut 6: the integer cast surface (both ISAs) and the by-name refu
   // from lane 0 extends by the SOURCE's recorded sign (i32
   // sign-extends through movsxd/SXTW — S1; u-class zero-extends
   // through the top-zeroing 32-bit move — Z1); a lane-0 target
-  // truncates (T1). Float/vector targets and the sub-32
-  // truncation classes refuse BY NAME (the exec proof is
-  // tests/ir/native11.rho: the sign/zero/truncate branches make
-  // the encodings observable, rc 84 on all three roads)
+  // truncates (T1). Float/vector targets refuse BY NAME; the
+  // sub-32 truncation family SEATS (session 69's leg-2 unblock,
+  // the byte pins in the ring's own row below; the exec proof is
+  // tests/ir/native80.rho: every width's wrap boundary rides the
+  // fn boundary — rc 42 on all seats)
   {
     let mut ps = Vec[IrParam] { buf: [], n: 0 };
     ps.push(IrParam { reg: 0, ty: IrTy.I32 });
@@ -4385,7 +4387,11 @@ test "native 9b cut 6: the integer cast surface (both ISAs) and the by-name refu
   };
   // the by-name refusals: the int->f64 seat LANDED (session 60 —
   // the pin flipped from refusal to the cvtsi2sd build); the
-  // sub-32 truncation family keeps its named refusal
+  // sub-32 truncation family LANDED TOO (session 69 — the u8
+  // row below builds on BOTH isels now); the honest remaining
+  // refusal for the family is the float SOURCE under a sub-32
+  // int target (the int_src_ok gate — a float's bits are not a
+  // wrapped int; the float->int family seats only its own widths)
   {
     let mut ps = Vec[IrParam] { buf: [], n: 0 };
     ps.push(IrParam { reg: 0, ty: IrTy.I64 });
@@ -4408,11 +4414,41 @@ test "native 9b cut 6: the integer cast surface (both ISAs) and the by-name refu
     b2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i2, term: Term.Ret(Val.Reg(1)) });
     let fu = IrFunc { name: "cu", params: ps2, ret: IrTy.I64, ret_void: false, blocks: b2, next_reg: 2, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: Vec[u32] { buf: [1, 0], n: 2 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
     match isel_arm64(fu) {
+      Result.Err(e) => {
+        panic("the u8 truncation must build on arm64 (session 69's seat): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+    match isel_amd64(fu) {
+      Result.Err(e) => {
+        panic("the u8 truncation must build on amd64 (session 69's seat): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+    // the float-source refusal, both isels, by name
+    let mut ps3 = Vec[IrParam] { buf: [], n: 0 };
+    ps3.push(IrParam { reg: 0, ty: IrTy.F64 });
+    let mut i3 = Vec[Inst] { buf: [], n: 0 };
+    i3.push(Inst { dst: 1, op: IrOp.Cast(IrTy.U8, Val.Reg(0)) });
+    let mut b3 = Vec[IrBlock] { buf: [], n: 0 };
+    b3.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i3, term: Term.Ret(Val.Reg(1)) });
+    let ff2 = IrFunc { name: "cfu", params: ps3, ret: IrTy.I64, ret_void: false, blocks: b3, next_reg: 2, reg_tys: Vec[IrTy] { buf: [IrTy.F64, IrTy.U8], n: 2 }, reg_lanes: Vec[u32] { buf: [3, 0], n: 2 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_amd64(ff2) {
       Result.Ok(_) => {
-        panic("the u8 truncation must refuse");
+        panic("a float source under a u8 target must refuse on amd64");
       },
       Result.Err(e) => {
-        assert(str_contains(e, "sub-32 truncations"));
+        assert(str_contains(e, "outside the integer slice"));
+        assert(str_contains(e, "'u8'"));
+      },
+    }
+    match isel_arm64(ff2) {
+      Result.Ok(_) => {
+        panic("a float source under a u8 target must refuse on arm64");
+      },
+      Result.Err(e) => {
+        assert(str_contains(e, "outside the integer slice"));
+        assert(str_contains(e, "'u8'"));
       },
     }
   }
@@ -7622,6 +7658,203 @@ test "native rt: THE WEAK FAMILY (wretain/weak_get/wrelease — the wasm kernel_
       assert(has_words(w, Vec[u32] { buf: [2853372896, 2853372897, 3531604000], n: 3 }));
       // wrelease: ldr w9,[x0,#4]; sub w9,w9,#1; str; cbnz
       assert(has_words(w, Vec[u32] { buf: [3107980297, 1358955817, 3103785993, 3036676201], n: 4 }));
+    },
+  }
+}
+// ---- session 69: THE SUB-32 TRUNCATION FAMILY (the ring's leg-2
+// unblock) — `x as u8/i8/u16/i16` seats on both isels as one
+// instruction: movzx/movsx r32, r/m8|16 (amd64) and uxtb/uxth/
+// sxtb/sxth (arm64), encodings pinned against the system
+// assembler (clang's own bytes). The sign-extension law rides the
+// family: a signed target widens through movsxd/SXTW after the
+// 32-bit form (the movsx W-form zero-extends the top), and the
+// i8/i16 -> i32 widening pair keeps the sign-extended home
+// (movsxd/SXTW; the u-kinds ride the zero-extending move/ORR-W —
+// the old fall-through zero-extended SIGNED widens too, printing
+// (-1 as i8) as i32 == 255)
+fn mk_sub32(to: IrTy) -> IrFunc {
+  let lv = Vec[u32] { buf: [1, 0, 0], n: 3 };
+  let mut ps = Vec[IrParam] { buf: [], n: 0 };
+  ps.push(IrParam { reg: 0, ty: IrTy.I64 });
+  ps.push(IrParam { reg: 1, ty: IrTy.I32 });
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 2, op: IrOp.Cast(to, Val.Reg(1)) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
+  return IrFunc { name: "c", params: ps, ret: to, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [IrTy.I64, IrTy.I32, to], n: 3 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+}
+fn mk_widen32(src: IrTy) -> IrFunc {
+  let lv = Vec[u32] { buf: [1, 0, 0], n: 3 };
+  let mut ps = Vec[IrParam] { buf: [], n: 0 };
+  ps.push(IrParam { reg: 0, ty: IrTy.I64 });
+  ps.push(IrParam { reg: 1, ty: src });
+  let mut i1 = Vec[Inst] { buf: [], n: 0 };
+  i1.push(Inst { dst: 2, op: IrOp.Cast(IrTy.I32, Val.Reg(1)) });
+  let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+  b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(2)) });
+  return IrFunc { name: "c", params: ps, ret: IrTy.I32, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec[IrTy] { buf: [IrTy.I64, src, IrTy.I32], n: 3 }, reg_lanes: lv, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+}
+test "native seam session 69: THE SUB-32 TRUNCATION FAMILY pins its bytes on both ISAs (the ring's leg-2 unblock)" {
+  // amd64: the source vreg seats rdx, the dst rax — the cast cell
+  // rides offset 10 (push rbp; mov rbp,rsp; mov rax,rdi; mov
+  // rdx,rsi). u8: movzx eax,dl = 0F B6 C2; u16: movzx eax,dx =
+  // 0F B7 C2 (no follow-up — the zx form zero-extends the whole
+  // home); i8: movsx eax,dl = 0F BE C2 THEN movsxd rax,eax =
+  // 48 63 C0; i16: movsx eax,dx = 0F BF C2 then the same widen
+  {
+    match isel_amd64(mk_sub32(IrTy.U8)) {
+      Result.Ok(b) => {
+        assert(len(b) == 18);
+        assert(b[10] == 15 && b[11] == 182 && b[12] == 194);
+        assert(b[13] == 72 && b[14] == 137 && b[15] == 192);
+      },
+      Result.Err(e) => {
+        panic("sub32 u8 amd64: " + e);
+      },
+    }
+    match isel_amd64(mk_sub32(IrTy.U16)) {
+      Result.Ok(b) => {
+        assert(len(b) == 18);
+        assert(b[10] == 15 && b[11] == 183 && b[12] == 194);
+      },
+      Result.Err(e) => {
+        panic("sub32 u16 amd64: " + e);
+      },
+    }
+    match isel_amd64(mk_sub32(IrTy.I8)) {
+      Result.Ok(b) => {
+        assert(len(b) == 21);
+        assert(b[10] == 15 && b[11] == 190 && b[12] == 194);
+        assert(b[13] == 72 && b[14] == 99 && b[15] == 192);
+      },
+      Result.Err(e) => {
+        panic("sub32 i8 amd64: " + e);
+      },
+    }
+    match isel_amd64(mk_sub32(IrTy.I16)) {
+      Result.Ok(b) => {
+        assert(len(b) == 21);
+        assert(b[10] == 15 && b[11] == 191 && b[12] == 194);
+        assert(b[13] == 72 && b[14] == 99 && b[15] == 192);
+      },
+      Result.Err(e) => {
+        panic("sub32 i16 amd64: " + e);
+      },
+    }
+  };
+  // arm64: the param rides x1, the dst x0 — uxtb w0,w1 =
+  // 53001C20 / uxth = 53003C20 / sxtb = 13001C20 / sxth =
+  // 13003C20; the signed pair follows with sxtw x0,w0 =
+  // 93407C00-band (the W forms zero the top)
+  {
+    match isel_arm64(mk_sub32(IrTy.U8)) {
+      Result.Ok(b) => {
+        assert(len(b) == 8);
+        assert(wd(b, 0) == 1392516128);
+        assert(wd(b, 4) == 3596551104);
+      },
+      Result.Err(e) => {
+        panic("sub32 u8 arm64: " + e);
+      },
+    }
+    match isel_arm64(mk_sub32(IrTy.U16)) {
+      Result.Ok(b) => {
+        assert(len(b) == 8);
+        assert(wd(b, 0) == 1392524320);
+      },
+      Result.Err(e) => {
+        panic("sub32 u16 arm64: " + e);
+      },
+    }
+    match isel_arm64(mk_sub32(IrTy.I8)) {
+      Result.Ok(b) => {
+        assert(len(b) == 12);
+        assert(wd(b, 0) == 318774304);
+        assert(wd(b, 4) == 2470476800);
+      },
+      Result.Err(e) => {
+        panic("sub32 i8 arm64: " + e);
+      },
+    }
+    match isel_arm64(mk_sub32(IrTy.I16)) {
+      Result.Ok(b) => {
+        assert(len(b) == 12);
+        assert(wd(b, 0) == 318782496);
+        assert(wd(b, 4) == 2470476800);
+      },
+      Result.Err(e) => {
+        panic("sub32 i16 arm64: " + e);
+      },
+    }
+  };
+  // THE WIDENING PAIR (i8/i16 -> i32 keeps the sign-extended
+  // home): i8 -> i32 seats movsxd rax,edx = 48 63 C2 (amd64) and
+  // sxtw x0,w1 = 93407C20 (arm64); u8 -> i32 rides the
+  // zero-extenders — mov eax,edx = 89 D0 / orr w0,wzr,w1 =
+  // 2A0103E0
+  match isel_amd64(mk_widen32(IrTy.I8)) {
+    Result.Ok(b) => {
+      assert(len(b) == 18);
+      assert(b[10] == 72 && b[11] == 99 && b[12] == 194);
+    },
+    Result.Err(e) => {
+      panic("widen i8 amd64: " + e);
+    },
+  }
+  match isel_amd64(mk_widen32(IrTy.U8)) {
+    Result.Ok(b) => {
+      assert(len(b) == 17);
+      assert(b[10] == 137 && b[11] == 208);
+    },
+    Result.Err(e) => {
+      panic("widen u8 amd64: " + e);
+    },
+  }
+  match isel_arm64(mk_widen32(IrTy.I8)) {
+    Result.Ok(b) => {
+      assert(len(b) == 8);
+      assert(wd(b, 0) == 2470476832);
+    },
+    Result.Err(e) => {
+      panic("widen i8 arm64: " + e);
+    },
+  }
+  match isel_arm64(mk_widen32(IrTy.U8)) {
+    Result.Ok(b) => {
+      assert(len(b) == 8);
+      assert(wd(b, 0) == 704709600);
+    },
+    Result.Err(e) => {
+      panic("widen u8 arm64: " + e);
+    },
+  }
+  // THE BYTE-FORM REX LAW (the review's own find): without a REX
+  // the byte file's rm 4..7 reads ah/ch/dh/bh — sil/dil (both
+  // ALLOCATABLE) demand a bare 0x40; the word forms need none.
+  // Every row is the assembler's own byte: movzx eax,sil =
+  // 40 0F B6 C6 / movzx eax,spl = 40 0F B6 C4 / movsx eax,dil =
+  // 40 0F BE C7 / movzx r8d,r8b = 45 0F B6 C0 / movzx eax,si =
+  // 0F B7 C6 (word — no REX) / movzx eax,dl = 0F B6 C2 (low-low
+  // canonical)
+  let mut m = Asm.new();
+  emit_amd64_movx(mut m, 182, 6, 0);
+  emit_amd64_movx(mut m, 182, 4, 0);
+  emit_amd64_movx(mut m, 190, 7, 0);
+  emit_amd64_movx(mut m, 182, 8, 8);
+  emit_amd64_movx(mut m, 183, 6, 0);
+  emit_amd64_movx(mut m, 182, 2, 0);
+  match m.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 22);
+      assert(b[0] == 64 && b[1] == 15 && b[2] == 182 && b[3] == 198);
+      assert(b[4] == 64 && b[5] == 15 && b[6] == 182 && b[7] == 196);
+      assert(b[8] == 64 && b[9] == 15 && b[10] == 190 && b[11] == 199);
+      assert(b[12] == 69 && b[13] == 15 && b[14] == 182 && b[15] == 192);
+      assert(b[16] == 15 && b[17] == 183 && b[18] == 198);
+      assert(b[19] == 15 && b[20] == 182 && b[21] == 194);
+    },
+    Result.Err(e) => {
+      panic("rex law: " + e);
     },
   }
 }

@@ -922,9 +922,27 @@ and `intrinsics.native` (D6).
       it); corpus 100 + native79 (all five seats) + the battery
       build rows close the coverage gap. The ring re-flights on
       this stack.]
+      [THE SUB-32 TRUNCATION FAMILY LANDED 2026-10-19 session 69
+      — the ring's 10-19 leg-2 blocker retired; full record in
+      the live log: `x as u8/i8/u16/i16` seats as ONE
+      instruction per isel (movzx/movsx r32, r/m8|16 amd64;
+      uxtb/uxth/sxtb/sxth arm64 — the wasm lane's emit_wrap law
+      natively, every encoding pinned against the system
+      assembler), the SIGN-EXTENSION LAW rides the family (a
+      signed target widens through movsxd/SXTW; the i8/i16->i32
+      widening pair keeps the sign-extended home — the old
+      fall-through zero-extended signed widens, `(-1 as i8) as
+      i32` read 255), and THE BYTE-FORM REX LAW is the review's
+      own find (without a REX the byte file's rm 4..7 reads
+      ah/ch/dh/bh — sil/dil are allocatable and demanded a bare
+      0x40; pinned row-by-row against clang's own bytes). The
+      float source under a sub-32 int target keeps its named
+      refusal; native80 E2Es byte-identical on all five seats
+      (boot-wasm, self-wasm, mac, docker amd64/arm64); the smoke
+      owns the row (probe list + the mac lane).]
       NEXT (the live view): the self → native ring as a
-      time-capped CI step (leg 2 re-flights on the session-63
-      stack — the TagOf blocker closed), then
+      time-capped CI step (leg 2 re-flights on the session-69
+      stack — the sub-32 blocker closed), then
       the N1.x close-out review — std.native surface through
       rho-pkg (its registered prerequisite, cross-module Call,
       landed with seam 8h/R3).
