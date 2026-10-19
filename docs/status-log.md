@@ -6,7 +6,7 @@ single section of `TODO.md` until 2026-10-11 (row **D1**), when the
 monolith was split and the log cut at session-date boundaries into the
 files below.
 
-**The live file is [`status-log/2026-10-19-h4-tail.md`](status-log/2026-10-19-h4-tail.md) —
+**The live file is [`status-log/2026-10-20-n1x-slot-reuse.md`](status-log/2026-10-20-n1x-slot-reuse.md) —
 new entries go to its top, and its heading keeps saying so.** When it
 approaches 1,000 lines, cut a new one at a session boundary, name it
 for the date span it covers, and move the entries down — never merge
@@ -14,7 +14,8 @@ two files back together.
 
 | file | span | lines | what it covers |
 | --- | --- | ---: | --- |
-| [`2026-10-19-h4-tail.md`](status-log/2026-10-19-h4-tail.md) — **live** | 2026-10-19 … | 293 | the W.0.2.3h h4 tail closed whole (the intrinsic-id collision healed, slice 8b the self spawn twin, the allocator lock, the native Fn-value gap, the weak-peek + boot peek-keep heals) and the 0.2.x close-out: session 68's port map closed whole + the typarity heal (the dead-arm dump law, the capability-const seal) |
+| [`2026-10-20-n1x-slot-reuse.md`](status-log/2026-10-20-n1x-slot-reuse.md) — **live** | 2026-10-20 … | 70 | the N1.x ring leg-2 root fix: the slot-reuse coloring (the frame is the max simultaneous parked set, not the total), the edge-handoff law, the call-park args hoist, native81 the 600-row reuse E2E on dedicated smoke legs (both arches exec 42) |
+| [`2026-10-19-h4-tail.md`](status-log/2026-10-19-h4-tail.md) | 2026-10-19 | 293 | the W.0.2.3h h4 tail closed whole (the intrinsic-id collision healed, slice 8b the self spawn twin, the allocator lock, the native Fn-value gap, the weak-peek + boot peek-keep heals) and the 0.2.x close-out: session 68's port map closed whole + the typarity heal (the dead-arm dump law, the capability-const seal) |
 | [`2026-10-17--10-18-n1.1-tail.md`](status-log/2026-10-17--10-18-n1.1-tail.md) | 2026-10-17 … 10-18 | 956 | the N1.1 tail: the class ladder, the usize ceiling, the wasm ring closing, the diag rows, the managed slice-element walkers, the pair-cell surface, the float↔int + int→f32 cast families, the signature thread closed (codesign --verify green), the float-eq hybrid law + the R-bit class, the TagOf leak closed; sessions 64–65: the 60-second law (cap.sh), the parser end-line fix, the env-knob caching, the fmt tier-B byte check, W.0.2.3h h3 (the concurrent test protocol) + h4 slices 1–5 (the wasm atomic family, the threads profile, Atomic[T] emitting on both roads) |
 | [`2026-10-13--10-14-n1.1-mach-o.md`](status-log/2026-10-13--10-14-n1.1-mach-o.md) | 2026-10-13 … 10-16 | 684 | the native wave N1.1: the Mach-O writer, the darwin tails, the printer lane, the counted-block kernel (the I32-lane law), the unsigned heap law, the pattern-width + frozen-literal bridges, the hash engine, the static cells, the one-pool law, the weak family, the ring's tools + check blockers |
 | [`2026-10-08--10-11.md`](status-log/2026-10-08--10-11.md) | 2026-10-08 … 10-13 | 986 | the production line's last waves (W.0.2.3d1/g/i/j), the native wave N1.0 slices 7a–11, defects 86–107, the rows R1–R6 |

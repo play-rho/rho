@@ -940,9 +940,45 @@ and `intrinsics.native` (D6).
       refusal; native80 E2Es byte-identical on all five seats
       (boot-wasm, self-wasm, mac, docker amd64/arm64); the smoke
       owns the row (probe list + the mac lane).]
+      [THE SLOT-REUSE COLORING LANDED 2026-10-20 session 71 —
+      the ring's 10-19 leg-2 ROOT blocker retired (the frame
+      ceiling itself, not another missing seat); full record in
+      the live log: every slot-granting walk (the slot-only
+      rows, the spilled assigns, the call parks, the row-seat
+      lanes) funnels into ONE need-set and seats by LINEAR
+      INTERVAL — owner's end < next start frees, first-fit
+      lowest (linear_scan's own expiry law; the min_end lower
+      bound keeps the all-live fn off the O(slots) scan) — so
+      the frame is the MAX SIMULTANEOUS parked set, not the
+      total distinct vregs ever parked (the child build wanted
+      79,008 bytes / 9,876 seats under the old total-count law,
+      ~99% dead at any point). THE EDGE-HANDOFF LAW rides it: a
+      slot-homed block param's seat is written by EVERY incoming
+      edge's pm, so the param's effective interval spans all its
+      block's edge positions both directions (the backedge's
+      write is linearly AFTER the param's own last use). The
+      honest ceilings still fire and now name the fn + the
+      wanted size; the row-surface refusals name the base vreg,
+      its type (compound variants self-named now), and its
+      defining op. RIDE-ALONG: THE CALL-PARK ARGS HOIST — the
+      args loop out of the per-candidate vreg sweep (args park
+      unconditionally; their lanes take the need-set directly,
+      once per call); the rescan was the isel's own quad on the
+      format chains (native81's 600-row build died on the
+      interpreter budget inside it; ~361s after, byte-identical
+      battery pins both sides of the hoist). native81 — 600
+      sequential format rows, each parked at its compare and
+      reused by the next, value-checked — execs 42 on the mac
+      host AND docker amd64; the smoke carries it on DEDICATED
+      legs (cap 500; the build outruns the shared probe loop's
+      120s). NAMED DEBT (the N1.x ledger): the live-across park
+      sweep is still O(calls × vregs) — the linear fix is an
+      active-set sweep (interval bucketing + amortized
+      compaction), its own cut; measured shape in the live log.]
       NEXT (the live view): the self → native ring as a
-      time-capped CI step (leg 2 re-flights on the session-69
-      stack — the sub-32 blocker closed), then
+      time-capped CI step (leg 2 re-flights on the session-71
+      stack — the slot-reuse coloring + the args hoist are the
+      first past the frame ceiling), then
       the N1.x close-out review — std.native surface through
       rho-pkg (its registered prerequisite, cross-module Call,
       landed with seam 8h/R3).

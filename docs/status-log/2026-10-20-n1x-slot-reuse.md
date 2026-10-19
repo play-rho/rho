@@ -1,0 +1,81 @@
+# Status log — 2026-10-20 …
+
+**LIVE** — the newest sessions land here, newest entry first. Covers
+the N1.x ring leg-2 root fix (the slot-reuse coloring) and its
+follow-on work.
+
+Session log of the rho roadmap: newest entry first. Cut at the
+session-69/71 boundary out of
+[2026-10-19-h4-tail.md](2026-10-19-h4-tail.md)
+on 2026-10-20. The index is [docs/status-log.md](../status-log.md); the roadmap index
+is [TODO.md](../../TODO.md).
+
+---
+
+### 2026-10-20 (session 71) — THE SLOT-REUSE COLORING: the ring leg-2's root fix landed (the frame is the max simultaneous parked set, not the total)
+
+- Session brief: review and land session 70's uncommitted tree,
+  then continue per TODO.md — the live row is N1.x (the ring
+  re-flight past the 32KB-frame ceiling). Start 00:26 CST, 10h
+  mark 10:26.
+- **Where the ring died** (session 69's detached flight, log
+  /tmp/ring69.log): leg 1 green; leg 2 refused at
+  `isel_arm64: zz_selfcli.rho: frame over the 32KB slot ceiling`
+  — the child build's isel wanted 79,008 bytes of frame under
+  the OLD total-count slot law (9,876 seats, one per distinct
+  vreg ever parked, ~99% dead at any point). Session 70 cut the
+  root fix overnight; this session reviewed, completed, and
+  landed it (7a48313).
+- **THE LAW**: every slot-granting walk — the slot-only rows,
+  the spilled assigns, the call parks, the row-seat lanes —
+  funnels into ONE need-set, and `slot_reuse_color` seats it by
+  linear interval over the same expiry law linear_scan trusts
+  (owner's end < next start frees; first-fit lowest index,
+  deterministic; the min_end lower bound keeps the all-live fn
+  off the O(slots) scan). **THE EDGE-HANDOFF LAW** rides with
+  it: a slot-homed block param's seat is written by EVERY
+  incoming edge's pm — a backedge writes it linearly after the
+  param's own last use — so the param's effective interval spans
+  all its block's edge positions (both directions; native7b's
+  loop-carried corruption was the shape this guards).
+- **The review's own finds, fixed before landing**: (1) the two
+  honest-gate battery rows (H1a/R1) asserted refusal strings
+  that predated the base-diagnostic — the asserts now pin the
+  real strings; (2) `def_op_diag` still wore its TEMPORARY
+  DEBUG comment — it is the permanent refusal diagnostic now
+  (the fn, the vreg, its type, its defining op kind + seat);
+  (3) `ir_ty_name`'s catch-all printed every compound variant
+  as "ty" — EnumAs(n)/Buf2/Fn2/Weak name themselves now; (4)
+  `mk_pressure_mod`'s pub (a leftover from a deleted mirror
+  probe) reverted.
+- **THE CALL-PARK ARGS HOIST** (the E2E's own find): native81's
+  600-row format chain exhausted the interpreter budget in the
+  isel's call-park walk — the args loop sat INSIDE the
+  per-candidate vreg sweep (O(calls × cargs × nr)). Args park
+  unconditionally, so their lanes take slot_needs directly, once
+  per call; both isels' twins hoisted, byte-identical pins held
+  (battery_native 123/123 before and after). Measured: the
+  600-row build went from budget-exhaustion to ~361s. The
+  remaining O(calls × nr) live-across sweep is REGISTERED as
+  the N1.x named debt — the linear fix is an active-set sweep
+  (interval bucketing + compaction), its own cut.
+- **The measurements behind the resize decisions** (the bisect,
+  100/300/600 rows × int/format shapes): 100-format 15s,
+  300-format 119s (pre-hoist), 600-int 77s, 600-format 362s
+  mac + 360s amd64 (post-hoist). The format shape carries the
+  quad (string rows + parks multiply vregs per row); the int
+  shape is linear-ish.
+- Verification: battery_native 123/123 (twice — the polish pass
+  and the hoist pass, the second proving byte-identity); fmt
+  fixpoint applied (lib.rho reflowed 286 bytes); native81 E2E
+  — 600 sequential format rows, each parked at its compare and
+  reused by the next — execs rc=42 with `park81 ok` value
+  checks on the mac host (arm64) AND docker linux/amd64; the
+  smoke carries it on DEDICATED legs (its 361s build outruns
+  the shared probe loop's 120s cap — cap 500, both arches,
+  plus the mac lane's own leg).
+- The ring leg-2 re-flight launched detached at 01:22 (log
+  /tmp/ring71.log, marker /tmp/ring71.done, cap 3h): the
+  coloring shrinks the child build's frames and the hoist
+  shrinks its isel time — the first flight past the ceiling.
+  Outcome recorded in the next entry.

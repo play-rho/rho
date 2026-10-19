@@ -25,7 +25,7 @@ still resolves (`grep -rn '<id>' docs/`).
 | Phase W — the production line | 0.2.1+ | [`docs/roadmap/phase-w-production.md`](docs/roadmap/phase-w-production.md) | **live** (W.register; 0.2.3 closed 2026-10-19) |
 | Phase W.0.2.4 — the inference & preservation ladder | 0.2.x | [`docs/roadmap/phase-w-0-2-4.md`](docs/roadmap/phase-w-0-2-4.md) | done |
 | Phase D — the documentation restructure | — | this file, below | done (D1–D3) |
-| the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-10-19-h4-tail.md`](docs/status-log/2026-10-19-h4-tail.md) |
+| the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-10-20-n1x-slot-reuse.md`](docs/status-log/2026-10-20-n1x-slot-reuse.md) |
 
 ## The open rows
 
