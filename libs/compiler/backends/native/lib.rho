@@ -2511,6 +2511,81 @@ fn lane0_signed(f: IrFunc, r: u32) -> bool {
   let t = f.reg_tys.get(r as usize).get();
   return t == IrTy.I32 || t == IrTy.I8 || t == IrTy.I16;
 }
+// the dst's recorded type for the narrow-domain wrap (out-of-table
+// defaults U32 — the driver-appended tail's seat, and U32 is the
+// one lane-0 kind whose wrap is NOTHING: the W write's own
+// zero-extension, exactly the old lane0_signed default's bytes)
+fn ty_at(f: IrFunc, r: u32) -> IrTy {
+  if r as usize >= f.reg_tys.len() {
+    return IrTy.U32;
+  }
+  return f.reg_tys.get(r as usize).get();
+}
+// THE NARROW-DOMAIN WRAP (session 76 — the wasm emit_wrap law's
+// native twin): a sub-32 int value's canonical form is the
+// extension of its OWN-width bits, not its dword's — arithmetic
+// computes in the i32 domain (wasm's law) and the result folds
+// back to the domain (127i8 + 1 = 128 in the lane, -128 in the
+// domain). The sub-32 CAST family's own encodings: sxtb/sxth
+// (movsx r32, r/m8|16) truncate-then-extend, the signed kinds
+// then widen to the 64-bit home through sxtw/movsxd (the W forms
+// zero the top); the unsigned kinds ride the uxtb/uxth
+// (movzx) zero-extension itself. An I32 dst keeps the form law's
+// sxtw/movsxd; U32/Bool/rows ride the W write (no wrap)
+fn amd64_wrap_narrow(mut a: Asm, dt: IrTy, dr: i32) {
+  if dt == IrTy.I8 || dt == IrTy.U8 || dt == IrTy.I16 || dt == IrTy.U16 {
+    let opc2 = if dt == IrTy.U8 {
+      182
+    } else {
+      if dt == IrTy.U16 {
+        183
+      } else {
+        if dt == IrTy.I8 {
+          190
+        } else {
+          191
+        }
+      }
+    };
+    emit_amd64_movx(mut a, opc2, dr, dr);
+    if dt == IrTy.I8 || dt == IrTy.I16 {
+      emit_movsxd(mut a, dr, dr);
+    }
+    return;
+  }
+  if dt == IrTy.I32 {
+    emit_movsxd(mut a, dr, dr);
+  }
+}
+// the arm64 twin (the cast emitter's pinned bases: uxtb 0x53001C00,
+// uxth 0x53003C00, sxtb 0x13001C00, sxth 0x13003C00; the signed
+// kinds then SXTW to the home)
+fn arm64_wrap_narrow(mut a: Asm, dt: IrTy, rd: i32) {
+  if dt == IrTy.I8 || dt == IrTy.I16 {
+    let base: i64 = if dt == IrTy.I8 {
+      318774272
+    } else {
+      318782464
+    };
+    let w = base | rd as i64 << 5 | rd as i64;
+    a.emit32le(w as u32);
+    mn_sxtw(mut a, rd, rd);
+    return;
+  }
+  if dt == IrTy.U8 || dt == IrTy.U16 {
+    let base: i64 = if dt == IrTy.U8 {
+      1392516096
+    } else {
+      1392524288
+    };
+    let w = base | rd as i64 << 5 | rd as i64;
+    a.emit32le(w as u32);
+    return;
+  }
+  if dt == IrTy.I32 {
+    mn_sxtw(mut a, rd, rd);
+  }
+}
 // R1: seat a slot_set's value into the slot vreg WITH the park
 // conv (the value's lane → the slot's unified lane): homed — the
 // conv lands straight in the home; spilled — it parks through
@@ -5229,7 +5304,10 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                         if fln == 0 {
                           // the form law: neg r32 (wasm's i32
                           // wrap, -(-2^31) wraps to itself) then
-                          // movsxd canonicalizes
+                          // the narrow-domain wrap canonicalizes
+                          // (the i8/i16 MINs fold back in range;
+                          // I32 keeps movsxd; the unsigned 32s
+                          // ride the W write's zero-extension)
                           let rex = 64 | dr >> 3;
                           if rex != 64 {
                             a.emit8(rex as u8);
@@ -5237,7 +5315,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                           let mneg = 192 | 3 << 3 | dr & 7;
                           a.emit8(247);
                           a.emit8(mneg as u8);
-                          mn_movsxd_rr(mut a, dr, dr);
+                          amd64_wrap_narrow(mut a, ty_at(f, ins.dst), dr);
                         } else {
                           mn_neg(mut a, dr);
                         }
@@ -5273,6 +5351,14 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                     Result.Ok(xr) => {
                       emit_rr(mut a, 137, xr, dr);
                       mn_not(mut a, dr);
+                      // boot's UN_BITNOT law: an unsigned sub-32
+                      // dst zeroes the top back (~5u8 = 250, not
+                      // the lane's -6); signed lanes stay
+                      // sign-extended through ^-1
+                      let ntu = ty_at(f, ins.dst);
+                      if ntu == IrTy.U8 || ntu == IrTy.U16 {
+                        amd64_wrap_narrow(mut a, ntu, dr);
+                      }
                       if h2.scratch {
                         sel_store_back(mut sel, mut a, ins.dst, h2.reg);
                       }
@@ -5467,12 +5553,20 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                               Result.Ok(yr) => {
                                 if k == BinKind.DivS || k == BinKind.DivU || k == BinKind.RemS || k == BinKind.RemU {
                                   emit_amd64_divrem(mut a, k == BinKind.DivS || k == BinKind.RemS, k == BinKind.RemS || k == BinKind.RemU, yr, dr, lp + "dz" + format("{}", bi as i64) + "_" + format("{}", ii as i64));
+                                  // the narrow-domain wrap (the wasm
+                                  // emit_wrap law's twin): MIN / -1
+                                  // leaves 2^w in the lane — an i8
+                                  // quotient folds back to -128
+                                  amd64_wrap_narrow(mut a, ty_at(f, ins.dst), dr);
                                 } else {
-                                  // the form law's canonicalize:
-                                  // movsxd for the SIGNED dsts;
-                                  // the unsigned W write already
-                                  // zero-extends (its own form)
-                                  let sg0 = lane0_signed(f, ins.dst);
+                                  // the form law's canonicalize grew
+                                  // into the narrow-domain wrap: the
+                                  // sub-32 dsts fold to their OWN
+                                  // width (movsx/movzx byte/word, the
+                                  // signed kinds then movsxd); I32
+                                  // keeps movsxd; the unsigned W
+                                  // writes already zero-extend
+                                  let dt0 = ty_at(f, ins.dst);
                                   if k == BinKind.Shl || k == BinKind.ShrS || k == BinKind.ShrU {
                                     emit_rr(mut a, 137, yr, 1);
                                     let r1 = 72 | dr >> 3;
@@ -5485,9 +5579,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                                       }
                                       a.emit8(211);
                                       a.emit8(r2 as u8);
-                                      if sg0 {
-                                        mn_movsxd_rr(mut a, dr, dr);
-                                      }
+                                      amd64_wrap_narrow(mut a, dt0, dr);
                                     } else {
                                       a.emit8(r1 as u8);
                                       a.emit8(211);
@@ -5512,9 +5604,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                                         a.emit8(15);
                                         a.emit8(175);
                                         a.emit8(r2 as u8);
-                                        if sg0 {
-                                          mn_movsxd_rr(mut a, dr, dr);
-                                        }
+                                        amd64_wrap_narrow(mut a, dt0, dr);
                                       } else {
                                         a.emit8(r1 as u8);
                                         a.emit8(15);
@@ -5524,9 +5614,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                                     } else {
                                       if fln == 0 {
                                         emit_rr32(mut a, bin_rm_r_opcode(k), yr, dr);
-                                        if sg0 {
-                                          mn_movsxd_rr(mut a, dr, dr);
-                                        }
+                                        amd64_wrap_narrow(mut a, dt0, dr);
                                       } else {
                                         emit_rr(mut a, bin_rm_r_opcode(k), yr, dr);
                                       }
@@ -8067,7 +8155,7 @@ fn arm64_load_imm(mut a: Asm, rd: i32, v: i64) {
 // lived here: a lone sf=0 MADD truncated EVERY i64 product past
 // 2^32 (the form law's cut found it — no prior E2E had ever
 // multiplied big i64s on the native roads)
-fn arm64_bin(mut a: Asm, k: BinKind, rd: i32, rn: i32, rm: i32, ln: i32, sgn: bool) {
+fn arm64_bin(mut a: Asm, k: BinKind, rd: i32, rn: i32, rm: i32, ln: i32, dt: IrTy) {
   let sf = ln == 1;
   let w0 = !sf;
   if k == BinKind.Add {
@@ -8077,8 +8165,8 @@ fn arm64_bin(mut a: Asm, k: BinKind, rd: i32, rn: i32, rm: i32, ln: i32, sgn: bo
       184549376
     } as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
-    if w0 && sgn {
-      mn_sxtw(mut a, rd, rd);
+    if w0 {
+      arm64_wrap_narrow(mut a, dt, rd);
     }
     return;
   }
@@ -8089,8 +8177,8 @@ fn arm64_bin(mut a: Asm, k: BinKind, rd: i32, rn: i32, rm: i32, ln: i32, sgn: bo
       1258291200
     } as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
-    if w0 && sgn {
-      mn_sxtw(mut a, rd, rd);
+    if w0 {
+      arm64_wrap_narrow(mut a, dt, rd);
     }
     return;
   }
@@ -8103,8 +8191,8 @@ fn arm64_bin(mut a: Asm, k: BinKind, rd: i32, rn: i32, rm: i32, ln: i32, sgn: bo
       452984832
     } as i64 | (rm << 16) as i64 | (31 << 10) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
-    if w0 && sgn {
-      mn_sxtw(mut a, rd, rd);
+    if w0 {
+      arm64_wrap_narrow(mut a, dt, rd);
     }
     return;
   }
@@ -8115,8 +8203,8 @@ fn arm64_bin(mut a: Asm, k: BinKind, rd: i32, rn: i32, rm: i32, ln: i32, sgn: bo
       167772160
     } as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
-    if w0 && sgn {
-      mn_sxtw(mut a, rd, rd);
+    if w0 {
+      arm64_wrap_narrow(mut a, dt, rd);
     }
     return;
   }
@@ -8127,8 +8215,8 @@ fn arm64_bin(mut a: Asm, k: BinKind, rd: i32, rn: i32, rm: i32, ln: i32, sgn: bo
       704643072
     } as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
-    if w0 && sgn {
-      mn_sxtw(mut a, rd, rd);
+    if w0 {
+      arm64_wrap_narrow(mut a, dt, rd);
     }
     return;
   }
@@ -8139,8 +8227,8 @@ fn arm64_bin(mut a: Asm, k: BinKind, rd: i32, rn: i32, rm: i32, ln: i32, sgn: bo
       1241513984
     } as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
-    if w0 && sgn {
-      mn_sxtw(mut a, rd, rd);
+    if w0 {
+      arm64_wrap_narrow(mut a, dt, rd);
     }
     return;
   }
@@ -8152,8 +8240,8 @@ fn arm64_bin(mut a: Asm, k: BinKind, rd: i32, rn: i32, rm: i32, ln: i32, sgn: bo
       448798720
     } as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
-    if w0 && sgn {
-      mn_sxtw(mut a, rd, rd);
+    if w0 {
+      arm64_wrap_narrow(mut a, dt, rd);
     }
     return;
   }
@@ -8166,8 +8254,8 @@ fn arm64_bin(mut a: Asm, k: BinKind, rd: i32, rn: i32, rm: i32, ln: i32, sgn: bo
       448799744
     } as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
-    if w0 && sgn {
-      mn_sxtw(mut a, rd, rd);
+    if w0 {
+      arm64_wrap_narrow(mut a, dt, rd);
     }
     return;
   }
@@ -8179,8 +8267,8 @@ fn arm64_bin(mut a: Asm, k: BinKind, rd: i32, rn: i32, rm: i32, ln: i32, sgn: bo
     448800768
   } as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
   a.emit32le(w as u32);
-  if w0 && sgn {
-    mn_sxtw(mut a, rd, rd);
+  if w0 {
+    arm64_wrap_narrow(mut a, dt, rd);
   }
 }
 // a spill load into x10
@@ -10253,10 +10341,13 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                         mn_mov_x(mut a, dr, sr2);
                         if nl == 0 {
                           // the form law: SUB Wd, WZR, Wd (wasm's
-                          // i32 wrap) then SXTW canonicalizes
+                          // i32 wrap) then the narrow-domain wrap
+                          // canonicalizes (an i8 MIN neg folds back
+                          // in range through sxtb; I32 keeps sxtw;
+                          // the unsigned 32 rides the W write)
                           let wsub = 1258291200 as i64 | (dr << 16) as i64 | (31 << 5) as i64 | dr as i64;
                           a.emit32le(wsub as u32);
-                          mn_sxtw(mut a, dr, dr);
+                          arm64_wrap_narrow(mut a, ty_at(f, ins.dst), dr);
                         } else {
                           mn_sub_x(mut a, dr, 31, dr);
                         }
@@ -10291,9 +10382,16 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                     },
                     Result.Ok(sr2) => {
                       mn_mov_x(mut a, dr, sr2);
-                      // MVN Xd, Xd = ORN Xd, XZR, Xd (0xAA200000)
+                      // MVN Xd, Xd = ORN Xd, XZR, Xd (0xAA200000);
+                      // an unsigned sub-32 dst zeroes the top back
+                      // (boot's UN_BITNOT law — signed lanes stay
+                      // sign-extended through ^-1, no wrap)
                       let w = 2854223872 as i64 | dr as i64 << 16 | 31 << 5 | dr as i64;
                       a.emit32le(w as u32);
+                      let nta = ty_at(f, ins.dst);
+                      if nta == IrTy.U8 || nta == IrTy.U16 {
+                        arm64_wrap_narrow(mut a, nta, dr);
+                      }
                       if h.scratch {
                         sel_store_back64(mut sel, mut a, ins.dst, h.reg);
                       }
@@ -10449,8 +10547,9 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                         if k == BinKind.RemS || k == BinKind.RemU {
                           arm64_srem_tail(mut a, dr, dr, 10, 17);
                         }
+                        arm64_wrap_narrow(mut a, ty_at(f, ins.dst), dr);
                       } else {
-                        arm64_bin(mut a, k, dr, 10, 17, fln, lane0_signed(f, ins.dst));
+                        arm64_bin(mut a, k, dr, 10, 17, fln, ty_at(f, ins.dst));
                       }
                       if h.scratch {
                         sel_store_back64(mut sel, mut a, ins.dst, h.reg);
@@ -10504,8 +10603,9 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                                     } else {
                                       arm64_sdiv(mut a, sg, dr, sxr, yr);
                                     }
+                                    arm64_wrap_narrow(mut a, ty_at(f, ins.dst), dr);
                                   } else {
-                                    arm64_bin(mut a, k, dr, sxr, yr, fln, lane0_signed(f, ins.dst));
+                                    arm64_bin(mut a, k, dr, sxr, yr, fln, ty_at(f, ins.dst));
                                   }
                                   if h.scratch {
                                     sel_store_back64(mut sel, mut a, ins.dst, h.reg);

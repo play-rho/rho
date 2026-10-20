@@ -215,7 +215,6 @@ ok   file:tests/eq/instance_steps_test.rho
 ok   file:tests/eq/ord_test.rho
 ok   file:tests/eq/slotwise_test.rho
 ok   file:tests/lang/anchor_shadow_test.rho
-ok   file:tests/lang/int_form_test.rho
 ok   file:tests/lang/arith_test.rho
 ok   file:tests/lang/array_test.rho
 ok   file:tests/lang/as_test.rho
@@ -265,6 +264,8 @@ ok   file:tests/lang/index_cast_wrap_trap_test.rho
 ok   file:tests/lang/index_lanes_test.rho
 ok   file:tests/lang/index_lanes_trap_test.rho
 ok   file:tests/lang/index_usize_lit_test.rho
+ok   file:tests/lang/int_form_edge_test.rho
+ok   file:tests/lang/int_form_test.rho
 ok   file:tests/lang/int_suffix_test.rho
 ok   file:tests/lang/labels_test.rho
 ok   file:tests/lang/let_frozen_width_test.rho
@@ -376,4 +377,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-378/378 passed
+379/379 passed

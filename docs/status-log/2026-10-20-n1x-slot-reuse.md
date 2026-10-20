@@ -12,6 +12,97 @@ is [TODO.md](../../TODO.md).
 
 ---
 
+### 2026-10-21 (session 76) — THE SUB-32 NARROW DISCIPLINE + THE LITERAL LANE BRIDGE: the staged edge seats' native verification found four defect classes; superdiff found boot's invalid-wasm literal
+
+- Session brief: review the uncommitted tree (session 75's staged
+  int-form edge seats — native86's three rows + the
+  int_form_edge_test wasm-road value), improve, verify whole,
+  commit; then continue per TODO.md (the reg_tys named debt, the
+  ring). Start 01:58 CST, 10h mark 11:58.
+- THE FLIGHT IN THE AIR AT REVIEW TIME: ring75 (launched 00:44 by
+  session 75's tail, /tmp/ring75.log) held the selfcli lock
+  through leg 2. The no-rho-self/no-gate/no-compiler-edit
+  constraints held; the boot-only legs ran meanwhile: selftest
+  2267/2267, corpus 379/379, diag 164/164, fmt fixpoint clean,
+  the canary stable, the conformance map no-empty-rows. THE
+  FLIGHT'S OUTCOME: leg 2 ran its FULL 3h cap at ~100% CPU with
+  no diagnostic — the active-set sweep did NOT bring the
+  interpreted child under 3h (a patience death, not a defect;
+  the orphan killed, the lock healed per the stale-owner law).
+  The cap question stays open for the row: raise it, or profile
+  the child's remaining hot loops with progress markers.
+- THE REVIEW'S OWN EXTENSION of the staged edge test: the staged
+  rows covered each width's POSITIVE wrap only — added the
+  NEGATIVE direction (i8: -128 + -1 = 127; i16: -32768 + -1 =
+  32767 — the signed canonicalization's other half, the domain
+  minima built behind fn boundaries per the opacity law), the
+  i16/u16 add wraps whole, the SUB wrap at INT32_MIN, and the
+  UNSIGNED mask endpoints (4294967295 >> 31 = 1; >> 32 =
+  identity — the count-mask law's own row, the unsigned twin of
+  the signed road's 1 << 32).
+- **THE STAGED SEATS' NATIVE RUN FOUND THE CLASS WHOLE** (rc 21
+  on the mac host, then on docker amd64): add8(127i8, 1i8) read
+  128 where wasm reads -128 — the native isels had NO twin of
+  the wasm irgen's emit_wrap (every Bin's sub-32-typed dst
+  canonicalizes to its OWN width). The probe ladder widened it
+  to FOUR defect classes across the roads:
+  (A) THE NATIVE BIN WRAP — both isels, every int Bin kind: the
+  dst computes in the i32 domain and never folds back to the
+  domain width;
+  (B) THE SELF NEG WRAP — boot's UN_NEG is multiply-by-(-1)
+  WITH the narrow wrap ("the narrow wrap folds MIN*-1 back into
+  range"); the self compiler's 0-x had no wrap: -(-128i8) read
+  128 on self-wasm AND every native road (boot reads -128);
+  (D) THE SELF UNSIGNED NOT WRAP — boot zeroes the top back for
+  unsigned narrow lanes (~5u8 = 250); the self's xor-all-ones
+  left the lane's -6 on BOTH self roads;
+  (E) THE SHIFT-COUNT WIDTH MASK — spec §4 masks the count by
+  the LEFT OPERAND'S width (1i8 << 8 shifts by 0, << 9 by 1);
+  boot masks at emit; the self compiler masked to 31 on both
+  roads (1i8 << 8 read 0 everywhere but boot).
+  Plus the review's own find: amd64's Neg canonicalized lane-0
+  dsts with an UNCONDITIONAL movsxd — an unsigned 32-typed neg
+  read sign-extended garbage in any 64-bit consumer.
+- THE FIXES: (1) the shared lower seats spec §4's count mask as
+  a same-typed And on the COUNT operand (narrow_shift_count —
+  both backends carry it, the roads' own 31/63 count laws never
+  conflict with the pre-masked count); (2) the wasm irgen's Neg
+  int lane and unsigned Not gain emit_wrap; (3) both native
+  isels gain amd64/arm64_wrap_narrow (the sub-32 CAST family's
+  own encodings: movsx/movzx r32,r/m8|16 and sxtb/sxth/uxtb/
+  uxth, the signed kinds then widening to the 64-bit home) —
+  seated in the Bin arms (arm64_bin's sgn param became the dst
+  TYPE; the divrem paths wrap too), the Neg arms (the
+  unconditional sxtw/movsxd replaced by the wrap), and the
+  unsigned Not arms; ty_at reads the dst's recorded type
+  (out-of-table defaults U32 — the one lane-0 kind whose wrap
+  is nothing, exactly the old lane0_signed default's bytes).
+- **THE BOOT FIND** (superdiff's re-flight, the differential
+  working as designed): pat_row_lit_test's BOOT artifact has
+  been INVALID WASM since 24ec927 — the row-context literal
+  compare under a MIXED unified lane pushed the literal
+  unbridged (i32.const 1 under f64.eq; f64.const under i64.eq
+  in the mirror shape) — boot's own lenient interpreter
+  compared the BITS and passed, `rho test tests` was green, and
+  session 73's superdiff-green claim did not cover this file's
+  final landing (the partial-re-flight lesson's FOURTH
+  instance). THE LITERAL LANE BRIDGE in emit_enum.c: the
+  literal emits in its OWN lane (the pattern's static type),
+  then the existing emit_lane_conv bridges bit-exactly to the
+  slot's unified lane. The self compiler already bridged
+  (native83's landing had verified its side).
+- Verification: native86 — returns 20-37's family green on ALL
+  FIVE roads (boot-wasm, self-wasm, mac, docker amd64, docker
+  arm64; `form-law ok`, 42); the edge test boot==self-wasm
+  byte-identical (20 stdout rows); corpus 379/379; diag
+  164/164; selftest 2267/2267; the canary unchanged; battery
+  _native 127/127 (the byte pins held — the hand-built rows'
+  type files default empty/U32, no wrap fires); superdiff
+  370/0/9; the full native_smoke re-flown WHOLE — PASS (leg 3
+  both arches + native81's dedicated legs + the mac leg 4).
+
+---
+
 ### 2026-10-20 (session 75, second cut) — THE ACTIVE-SET SWEEP: the O(calls × vregs) live-across debt retired (both isels linear)
 
 - The cut: session 71 registered the debt (after the args hoist,

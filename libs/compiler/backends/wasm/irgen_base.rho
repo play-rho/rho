@@ -1279,6 +1279,12 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
             load_val(mut g, v, t);
             g.code.push(instr(WOp.I32Sub, 0));
           }
+          // THE NARROW-DOMAIN WRAP (session 76, boot's UN_NEG law):
+          // a sub-32 int neg folds MIN back into range (-(-2^7) =
+          // 128 wraps to -128); boot multiplies by -1 with the
+          // same wrap — 0-x is the same value in the mod-2^32
+          // lane, the wrap is what was missing
+          emit_wrap(mut g, t);
         },
       }
       let dli = g.locs.get(ins.dst as usize).get();
@@ -1296,6 +1302,13 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
           g.code.push(instr(WOp.I32Const, 4294967295));
           g.code.push(instr(WOp.I32Xor, 0));
         },
+      }
+      // THE UNSIGNED NARROW WRAP (session 76, boot's UN_BITNOT
+      // law): signed lanes stay sign-extended through ^-1, but an
+      // unsigned sub-32 lane's ~x leaves the all-ones top — the
+      // zero mask back (~5u8 = 250, not the lane's -6)
+      if t == IrTy.U8 || t == IrTy.U16 {
+        emit_wrap(mut g, t);
       }
       let dli = g.locs.get(ins.dst as usize).get();
       g.code.push(instr(WOp.LocalSet, dli as u64));

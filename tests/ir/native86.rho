@@ -13,6 +13,7 @@ enum Carrier {
   Wide(i32),
   Tiny(i8),
   Big(u32),
+  Med(i16),
 }
 fn chain(v: i32) -> i32 {
   let a = v * 3;
@@ -29,6 +30,56 @@ fn wrapmul(a: i32, b: i32) -> i32 {
 }
 fn wrapu(a: u32, b: u32) -> u32 {
   return a + b;
+}
+fn add8(a: i8, b: i8) -> i8 {
+  return a + b;
+}
+fn addu8(a: u8, b: u8) -> u8 {
+  return a + b;
+}
+fn add16(a: i16, b: i16) -> i16 {
+  return a + b;
+}
+fn addu16(a: u16, b: u16) -> u16 {
+  return a + b;
+}
+// the domain minima and -1 behind fn boundaries (the grammar's
+// no-sign literal law; the const folder would fold an inline
+// chain — opacity is a REQUIREMENT of every isel probe)
+fn m8() -> i8 {
+  let a = 0i8 - 127;
+  return a - 1i8;
+}
+fn n8() -> i8 {
+  return 0i8 - 1;
+}
+fn m16() -> i16 {
+  let a = 0i16 - 32767;
+  return a - 1i16;
+}
+fn n16() -> i16 {
+  return 0i16 - 1;
+}
+fn wrapsub(a: i32, b: i32) -> i32 {
+  return a - b;
+}
+// the unary narrow seats: neg at the domain MIN, bitnot over the
+// unsigned domain, the shift-count mask by the OPERAND'S width,
+// and MIN / -1 (spec §4 at the width)
+fn neg8(v: i8) -> i8 {
+  return -v;
+}
+fn not8(v: u8) -> u8 {
+  return ~v;
+}
+fn shl8(v: i8, n: i8) -> i8 {
+  return v << n;
+}
+fn shlu8(v: u8, n: u8) -> u8 {
+  return v << n;
+}
+fn div8(a: i8, b: i8) -> i8 {
+  return a / b;
 }
 fn negate(v: i32) -> i32 {
   return -v;
@@ -135,6 +186,78 @@ fn main() -> i32 {
     _ => {
       return 19;
     },
+  }
+  // the edge seats (the session-75 coverage sweep): the UNSIGNED
+  // logical shift of a big u32 (the W write's own zero-extension
+  // IS the unsigned canonical form — no lane had ever seated it),
+  // the i8 add's domain wrap, and the i16 payload park
+  if wrapu(4294967295, 0) >> 1 != 2147483647 {
+    return 20;
+  }
+  if add8(127i8, 1i8) as i32 != 0 - 128 {
+    return 21;
+  }
+  match Carrier.Med(0 - 300i16) {
+    Carrier.Med(m) => {
+      if m as i32 != 0 - 300 {
+        return 22;
+      }
+    },
+    _ => {
+      return 23;
+    },
+  }
+  // the edge seats' own extension (the session-76 review): the
+  // shift-count endpoints on the UNSIGNED road (31, and 32 where
+  // the mask law itself is the row — 32 & 31 = 0, identity), the
+  // NEGATIVE-direction sub-32 wraps (-128 + -1, -32768 + -1 —
+  // the signed canonicalization's other half), the i16/u16 add
+  // wraps, the u8 wrap, and the SUB wrap at INT32_MIN
+  if wrapu(4294967295, 0) >> 31 != 1 {
+    return 24;
+  }
+  if wrapu(4294967295, 0) >> 32 != 4294967295 {
+    return 25;
+  }
+  if add8(m8(), n8()) as i32 != 127 {
+    return 26;
+  }
+  if add16(32767i16, 1i16) as i32 != 0 - 32768 {
+    return 27;
+  }
+  if add16(m16(), n16()) as i32 != 32767 {
+    return 28;
+  }
+  if addu16(65535u16, 1u16) as i32 != 0 {
+    return 29;
+  }
+  if addu8(200u8, 100u8) as i32 != 44 {
+    return 30;
+  }
+  if wrapsub(0 - 2147483647 - 1, 1) != 2147483647 {
+    return 31;
+  }
+  // the unary narrow seats (the session-76 review's finds — each
+  // row was a real road divergence: the self compiler's Neg and
+  // unsigned Not lacked boot's narrow wrap, and no road masked
+  // the shift count by the OPERAND's width)
+  if neg8(m8()) as i32 != 0 - 128 {
+    return 32;
+  }
+  if not8(5u8) as i32 != 250 {
+    return 33;
+  }
+  if shl8(1i8, 8i8) as i32 != 1 {
+    return 34;
+  }
+  if shl8(1i8, 9i8) as i32 != 2 {
+    return 35;
+  }
+  if shlu8(1u8, 9u8) as i32 != 2 {
+    return 36;
+  }
+  if div8(m8(), n8()) as i32 != 0 - 128 {
+    return 37;
   }
   printf("form-law ok\n");
   return 42;

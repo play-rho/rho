@@ -3306,6 +3306,29 @@ fn cval_of(v: CVal) -> Val {
 }
 // the binop law: same type both sides (the checker unified them);
 // the operands lower at the binop's own decided type
+// spec §4's narrow shift-count law (session 76): the shift count
+// masks by the LEFT operand's WIDTH — 1 << 33 on i32 shifts by 1,
+// and at i8 the width is 8 (1i8 << 8 shifts by 0, << 9 by 1).
+// Boot's emit masks the count at emission (i32.const bits-1;
+// i32.and over the loaded count); the shared lower seats the same
+// mask as a same-typed And on the COUNT operand, so both backends
+// carry it — the roads' own count laws (31/63) never conflict,
+// the pre-masked count is already under the width
+fn narrow_shift_count(mut lw: Lower, r: Val, ot: Ty) -> Val {
+  let bits: i64 = if same(ot, Ty.I8) || same(ot, Ty.U8) {
+    8
+  } else {
+    if same(ot, Ty.I16) || same(ot, Ty.U16) {
+      16
+    } else {
+      0
+    }
+  };
+  if bits == 0 {
+    return r;
+  }
+  return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.And, r, Val.I64(bits - 1))));
+}
 fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let op = e.op;
   // short-circuit booleans: lhs ? rhs : false (&&), lhs ? true :
@@ -3497,13 +3520,13 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.RemS, l, r)));
     }
     if op == "<<" {
-      return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.Shl, l, r)));
+      return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.Shl, l, narrow_shift_count(mut lw, r, ot))));
     }
     if op == ">>" {
       if uns {
-        return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.ShrU, l, r)));
+        return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.ShrU, l, narrow_shift_count(mut lw, r, ot))));
       }
-      return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.ShrS, l, r)));
+      return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.ShrS, l, narrow_shift_count(mut lw, r, ot))));
     }
     if op == "&" {
       return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.And, l, r)));

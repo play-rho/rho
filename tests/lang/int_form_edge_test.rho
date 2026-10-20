@@ -1,0 +1,140 @@
+// spec: the int form laws' edge seats (the N1.x LANE-0 FORM
+// LAW's remaining corners, wasm-road values — the native roads
+// proved byte-consistent on the family): the UNSIGNED logical
+// shift of a big u32 (the W write's own zero-extension is the
+// unsigned canonical form), the sub-32 arithmetic wraps (an i8
+// add at 127 wraps to -128 through the i32 domain then the
+// store truncates), the shift counts 0 and 31 (the mask law's
+// own endpoints), and the i16 payload park (the one lane the
+// form-law family had never seated)
+// exit: 0
+// out: ushr=2147483647
+// out: ushr0=4294967295
+// out: ushr31=1
+// out: ushrmask=4294967295
+// out: i8wrap=-128
+// out: i8wrapneg=127
+// out: u8wrap=44
+// out: i16wrap=-32768
+// out: i16wrapneg=32767
+// out: u16wrap=0
+// out: sh0=-7
+// out: sh31=-1
+// out: wrapsub=2147483647
+// out: negmin8=-128
+// out: not5=250
+// out: sh8=1
+// out: sh9=2
+// out: shu9=2
+// out: divmin8=-128
+// out: park16=-300
+enum Carrier {
+  Med(i16),
+}
+fn ushift(v: u32, n: u32) -> u32 {
+  return v >> n;
+}
+fn add8(a: i8, b: i8) -> i8 {
+  return a + b;
+}
+fn addu8(a: u8, b: u8) -> u8 {
+  return a + b;
+}
+fn add16(a: i16, b: i16) -> i16 {
+  return a + b;
+}
+fn addu16(a: u16, b: u16) -> u16 {
+  return a + b;
+}
+// the domain minima and -1 built behind fn boundaries (the
+// grammar's no-sign literal law keeps -128i8 unwritable; the
+// const folder would fold an inline chain)
+fn m8() -> i8 {
+  let a = 0i8 - 127;
+  return a - 1i8;
+}
+fn n8() -> i8 {
+  return 0i8 - 1;
+}
+fn m16() -> i16 {
+  let a = 0i16 - 32767;
+  return a - 1i16;
+}
+fn n16() -> i16 {
+  return 0i16 - 1;
+}
+fn wrapsub(a: i32, b: i32) -> i32 {
+  return a - b;
+}
+// the unary narrow seats: neg at the domain MIN, bitnot over the
+// unsigned domain, and the shift-count mask by the OPERAND'S
+// width (spec §4: 1 << 33 on i32 shifts by 1 — at i8 the width
+// is 8, so << 8 shifts by 0 and << 9 shifts by 1)
+fn neg8(v: i8) -> i8 {
+  return -v;
+}
+fn not8(v: u8) -> u8 {
+  return ~v;
+}
+fn shl8(v: i8, n: i8) -> i8 {
+  return v << n;
+}
+fn shlu8(v: u8, n: u8) -> u8 {
+  return v << n;
+}
+fn div8(a: i8, b: i8) -> i8 {
+  return a / b;
+}
+fn shiftl(v: i32, n: i32) -> i32 {
+  return v >> n;
+}
+fn main() -> i32 {
+  // the unsigned right shift: logical, over the full u32 domain
+  printf("ushr={}\n", ushift(4294967295, 1) as i64);
+  // count 0: identity (the mask law's low endpoint)
+  printf("ushr0={}\n", ushift(4294967295, 0) as i64);
+  // count 31: the mask law's high endpoint on the unsigned road
+  printf("ushr31={}\n", ushift(4294967295, 31) as i64);
+  // count 32: the mask itself (32 & 31 = 0, identity again —
+  // the unsigned twin of the signed road's 1 << 32 row)
+  printf("ushrmask={}\n", ushift(4294967295, 32) as i64);
+  // the i8 add wraps at the domain edge: 127 + 1 = -128
+  printf("i8wrap={}\n", add8(127i8, 1i8) as i32);
+  // ...and at the negative edge: -128 + -1 = 127 (the wrap's
+  // other direction — the signed canonicalization's own half)
+  printf("i8wrapneg={}\n", add8(m8(), n8()) as i32);
+  // the u8 add wraps past the domain edge: 200 + 100 = 300
+  // mod 256 = 44
+  printf("u8wrap={}\n", addu8(200u8, 100u8) as i32);
+  // the i16 wraps, both directions
+  printf("i16wrap={}\n", add16(32767i16, 1i16) as i32);
+  printf("i16wrapneg={}\n", add16(m16(), n16()) as i32);
+  // the u16 add wraps to 0
+  printf("u16wrap={}\n", addu16(65535u16, 1u16) as i32);
+  // the arithmetic shift's endpoints: count 0 keeps, count 31
+  // fills a negative whole
+  printf("sh0={}\n", shiftl(0 - 7, 0));
+  printf("sh31={}\n", shiftl(0 - 1, 31));
+  // the sub wrap at INT32_MIN: -2^31 - 1 wraps to INT32_MAX
+  printf("wrapsub={}\n", wrapsub(0 - 2147483647 - 1, 1));
+  // the unary narrow seats: neg at the i8 MIN folds back in
+  // range, bitnot over the u8 domain zeroes the top, the shift
+  // count masks by the operand's own width (8), and MIN / -1
+  // keeps MIN (spec §4, the width's wrap)
+  printf("negmin8={}\n", neg8(m8()) as i32);
+  printf("not5={}\n", not8(5u8) as i32);
+  printf("sh8={}\n", shl8(1i8, 8i8) as i32);
+  printf("sh9={}\n", shl8(1i8, 9i8) as i32);
+  printf("shu9={}\n", shlu8(1u8, 9u8) as i32);
+  printf("divmin8={}\n", div8(m8(), n8()) as i32);
+  // the i16 payload park: a negative beyond the i8 range
+  match Carrier.Med(0 - 300i16) {
+    Carrier.Med(m) => {
+      printf("park16={}\n", m as i32);
+    },
+    _ => {
+      return 3;
+    },
+  }
+  return 0;
+}

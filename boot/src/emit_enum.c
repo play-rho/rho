@@ -523,17 +523,31 @@ static void emit_pat_test(Em *em, Node *pat, u32 sb, ValType *row,
         Node *lit = pat->u.expr1;
         ValType lane = row[0];
         e(em, OP_LOCAL_GET, sb);
+        // THE LITERAL LANE BRIDGE (session 76's superdiff find):
+        // the compare rides the SLOT's unified lane (a bool or
+        // int payload under an f64/f32-won mixed lane reinterprets
+        // its bits wide; an f64 payload under an i64-won lane parks
+        // its bits) — the literal must arrive at that same lane or
+        // the module is ill-typed (wasmtime refuses; boot's own
+        // lenient interpreter happened to compare the bits and
+        // passed). The literal emits in its OWN lane (the pattern's
+        // static type), then the one conv bridges bit-exactly.
+        ValType own = ps && ps->ty ? lane_of(ps->ty) : lane;
+        if (own == VT_V128) own = lane;
         switch (lit->kind) {
         case ND_INT:
-            if (lane == VT_I64) e(em, OP_I64_CONST, lit->u.lit.ival);
+            if (own == VT_I64) e(em, OP_I64_CONST, lit->u.lit.ival);
             else e(em, OP_I32_CONST, (u64)(u32)(i32)lit->u.lit.ival);
+            emit_lane_conv(em, own, lane);
             break;
         case ND_BOOL:
             e(em, OP_I32_CONST, lit->u.lit.bval ? 1 : 0);
+            emit_lane_conv(em, VT_I32, lane);
             break;
         case ND_FLOAT:
-            if (lane == VT_F32) ef(em, OP_F32_CONST, (float)lit->u.lit.fval);
+            if (own == VT_F32) ef(em, OP_F32_CONST, (float)lit->u.lit.fval);
             else ef(em, OP_F64_CONST, lit->u.lit.fval);
+            emit_lane_conv(em, own, lane);
             break;
         case ND_STRING: {
             // W.0.2.5a: byte equality through k.strequal — the
