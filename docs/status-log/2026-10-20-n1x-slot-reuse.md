@@ -12,6 +12,74 @@ is [TODO.md](../../TODO.md).
 
 ---
 
+### 2026-10-21 (session 76, second cut) — THE LITERAL-FIELD STORE LAW + THE TYPE-FILE INVARIANT: a pre-existing amd64 segfault (ByteBuf.with_capacity) fixed and pinned; the driver fixup's reg_tys recorded
+
+- THE FIND'S PATH: the reg_tys cut's byte-delta check (a
+  ByteBuf + loop + literal-args program, built pre/post the
+  fixup edit) segfaulted on linux-amd64 — PRE-EXISTING (the
+  pre-fix binary crashed identically; 9ae47c0 green, 21395d5
+  red — a bisect through the 10-13..10-18 window could not pin
+  a single commit, the skips were the era's mid-edit trees).
+  The probe ladder isolated it past std: `Box { buf:
+  make([]u8, N, 0), n: 0 }` INLINE (the staged local always
+  ran clean), BOTH field orders, 2-field only (a 1-field
+  slice struct green), amd64 ONLY (mac + arm64 clean),
+  crashing BEFORE any output.
+- THE DEFECT, one look at the disassembly: the struct ctor's
+  `n: usize = 0` field store loaded the base into r10, then
+  the VALUE's literal bridge ALSO seated its movabs in r10 —
+  clobbering the base — and the store wrote through the zeroed
+  register (`mov %r10, 0x18(%r10)` → NULL+0x18). THE CLASS:
+  sel_opnd's shared r10 serves BOTH spilled-int reloads and
+  I64 literal bridges; a Store needs both operands alive at the
+  memory op. The Cmp arm had solved its own twin long ago (the
+  spilled side rides its slot in memory); the arm64 twin never
+  had the class (its scratch law reloads x10 against literals'
+  x17).
+- THE FIX (the Store arm's pre-block): a spilled base with an
+  I64 literal value seats the VALUE first (r10, surviving to
+  the store) and the base rides r11 (free mid-arm — a Store
+  parks no def); an F64v literal's r10 is consumed by its movq
+  into xmm14, so the base's reload follows it back into r10.
+  The both-spilled r11 pre-load keeps its own path.
+- THE PIN: native87 (the literal-field store family — inline
+  makes + literal fields, both orders, the f64 twin, the staged
+  control, the std with_capacity shape, the fn-edge twin;
+  `litstore ok`, exit 42) rides the smoke's leg 3 (both
+  arches) + the mac leg 4; the wasm-road value landed as
+  tests/lang/struct_lit_store_test.rho (6 stdout rows,
+  boot==self byte-identical — the wasm lane was right all
+  along). Every repro (gt1..gtg) green on all native roads.
+- THE REG_TYS SETTLEMENT (session 75's named debt): all ELEVEN
+  materialization sites in native_fixup_calls now record
+  reg_tys beside reg_lanes (I64/F64, F32 by the callee's param
+  lane) — the stamp rewrite's vreg() allocations land at their
+  TRUE indices (before, id 132's type sat at index 124, and
+  every dst-keyed isel rule silently defaulted past the hole).
+  THE HONEST GATE: the fixup returns a named refusal when the
+  walk breaks the invariant (next_reg == reg_tys.len() ==
+  reg_lanes.len()); proved red/green by removing one push
+  ("the const fixup desynced the type file in ... (reg_tys 83,
+  reg_lanes 86, next_reg 86)"). BYTE-NEUTRAL on both ISAs
+  (cmp'd pre/post on a walker + literal-args program): the
+  stamp adjust's class is caught by the widened-feed seat /
+  the Ref operand arm (fln=1) or the propagation flip — the
+  dst's own type never changes the bytes today; the fix's
+  value is the truthful indices, the guard, and the
+  diagnostics for every FUTURE dst-keyed rule.
+- Verification: corpus 380/380 (struct_lit_store_test the new
+  row), diag 164/164, selftest 2267/2267, battery_native
+  127/127 (twice — the store fix and the fixup edit separately
+  byte-neutral to the pins), superdiff 371/0/9, the full
+  native_smoke re-flown WHOLE with native87 in both legs —
+  PASS. A bisect-era `make` had silently rebuilt build/rho from
+  a pre-fix checkout — the re-flown superdiff caught it
+  (pat_row_lit rc 0/1) before anything landed; the lesson rides
+  the era's own law: the from-scratch verification re-runs the
+  gate on the BINARY, not the tree.
+
+---
+
 ### 2026-10-21 (session 76) — THE SUB-32 NARROW DISCIPLINE + THE LITERAL LANE BRIDGE: the staged edge seats' native verification found four defect classes; superdiff found boot's invalid-wasm literal
 
 - Session brief: review the uncommitted tree (session 75's staged

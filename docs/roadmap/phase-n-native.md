@@ -1133,7 +1133,10 @@ and `intrinsics.native` (D6).
       every dst-keyed isel rule silently defaults on that tail
       (lane typing, the ref guard's dst arm, lane0_signed); the
       honest fix records the tail's types at the rewrite — its
-      own small cut. Full record in the live log.]
+      own small cut. Full record in the live log. SETTLED
+      2026-10-21 (session 76's second cut — see the landed
+      entry below): every materialization records both files,
+      and the fixup guards the invariant by name.]
       [SESSION 75's SECOND CUT LANDED 2026-10-20 — THE ACTIVE-SET
       SWEEP, the O(calls × vregs) live-across named debt RETIRED
       (session 71 registered it after the args hoist; session 73's
@@ -1213,6 +1216,37 @@ and `intrinsics.native` (D6).
       defects); the orphan killed, the lock healed. The cap
       question stays open for the row. Full record in the live
       log.]
+      [SESSION 76's SECOND CUT LANDED 2026-10-21 — THE
+      LITERAL-FIELD STORE LAW + THE TYPE-FILE INVARIANT. THE
+      FIND: the reg_tys byte-delta check segfaulted on
+      linux-amd64 — a PRE-EXISTING defect (9ae47c0 green,
+      21395d5 red, no single commit pinnable through the era's
+      mid-edit trees): `Box { buf: make([]u8, N, 0), n: 0 }`
+      INLINE crashed before any output (the staged local ran
+      clean; 1-field structs clean; mac + arm64 clean). THE
+      DEFECT: the amd64 Store arm's spilled base and the
+      literal value's movabs bridge BOTH seat in r10 — the
+      value clobbered the base and `n: usize = 0` wrote
+      through NULL+0x18 (ByteBuf.with_capacity IS this shape).
+      THE FIX: the spilled-base-with-literal-value shapes seat
+      the value first (an int literal's r10 survives to the
+      store, the base rides the def-free r11; a float
+      literal's r10 dies into xmm14, the base's reload follows
+      it back into r10). PINNED: native87 (the family E2E,
+      smoke legs 3+4) + tests/lang/struct_lit_store_test.rho
+      (the wasm value, boot==self identical). THE REG_TYS
+      DEBT SETTLED with it: all eleven native_fixup_calls
+      materializations record reg_tys beside reg_lanes — the
+      stamp rewrite's vreg() types land at their TRUE indices
+      (they used to land on the consts' indices, silently
+      mistyping the hole) — and the fixup refuses BY NAME if
+      the walk breaks next_reg == reg_tys.len() ==
+      reg_lanes.len() (proved red/green by removing one push).
+      Byte-neutral on both ISAs (cmp'd; the stamp-adj class
+      rides the widened-feed/Ref-operand arms). Gates: corpus
+      380/380, diag 164/164, selftest 2267/2267,
+      battery_native 127/127, superdiff 371/0/9, the full
+      smoke PASS with native87. Full record in the live log.]
       [SESSION 61 LANDED 2026-10-17, three slices — full records
       in the live log: (1) test 61's negative side completed
       (both named refusals pinned on BOTH isels, each by isel

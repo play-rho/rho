@@ -1,0 +1,72 @@
+// native87.rho — THE LITERAL-FIELD STORE E2E (session 76's find,
+// the ByteBuf.with_capacity segfault — amd64 only, pre-existing
+// since the 10-13..10-18 window): a struct ctor's field store
+// over a SPILLED base with a LITERAL value clobbered the base's
+// r10 seat with the value's own movabs bridge — `n: usize = 0`
+// wrote through the ZEROED register ([0+0x18] → SIGSEGV before
+// any output; the arm64 twin never had the class — its scratch
+// law reloads x10 against literals' x17). Every row rides the
+// INLINE-make shape (the staged local always ran clean — the
+// seat collision is register-pressure-shaped); a wrong row
+// trips the value checks (exit N); the full pass prints + exits
+// 42.
+use std.collections.ByteBuf;
+struct Box2 {
+  buf: []u8,
+  n: usize,
+}
+struct Box2r {
+  n: usize,
+  buf: []u8,
+}
+struct FBox {
+  buf: []u8,
+  f: f64,
+}
+fn mk2(cap: usize) -> Box2 {
+  return Box2 { buf: make([]u8, cap, 0), n: 0 };
+}
+fn main() -> i32 {
+  // the minimized repro whole: inline make + literal fields,
+  // both field orders, the f64 literal twin, the staged control
+  let a = Box2 { buf: make([]u8, 8, 0), n: 0 };
+  if len(a.buf) != 8 {
+    return 1;
+  }
+  if a.n != 0 {
+    return 2;
+  }
+  let b = Box2r { n: 3, buf: make([]u8, 4, 0) };
+  if b.n != 3 {
+    return 3;
+  }
+  if len(b.buf) != 4 {
+    return 4;
+  }
+  let c = FBox { buf: make([]u8, 8, 0), f: 1.5 };
+  if c.f != 1.5 {
+    return 5;
+  }
+  let s = make([]u8, 6, 0);
+  let d = Box2 { buf: s, n: 1 };
+  if len(d.buf) != 6 {
+    return 6;
+  }
+  if d.n != 1 {
+    return 7;
+  }
+  // the std shape (the original segfault): with_capacity is the
+  // make + literal-field ctor pair behind the std facade
+  let mut bb = ByteBuf.with_capacity(8);
+  bb.push_bytes(make([]u8, 4, 0)[0..4]);
+  if bb.n != 4 {
+    return 8;
+  }
+  // the fn-edge twin (the ctor + ret crossing back)
+  let e = mk2(5);
+  if len(e.buf) != 5 {
+    return 9;
+  }
+  printf("litstore ok\n");
+  return 42;
+}

@@ -1,0 +1,52 @@
+// spec: spec §1 — a struct literal's field stores write every
+// field's value at its offset (the wasm-road value of session
+// 76's literal-field store find: the inline-make ctor shape
+// segfaulted on the linux-amd64 road — the spilled base's r10
+// seat clobbered by the literal value's own bridge; the wasm
+// lane was right all along, this fixture pins the family)
+// exit: 0
+// out: len=8 n=0
+// out: rev len=4 n=3
+// out: flt=1.5
+// out: staged len=6 n=1
+// out: cap len=8
+// out: edge len=5
+use std.collections.ByteBuf;
+struct Box2 {
+  buf: []u8,
+  n: usize,
+}
+struct Box2r {
+  n: usize,
+  buf: []u8,
+}
+struct FBox {
+  buf: []u8,
+  f: f64,
+}
+fn mk2(cap: usize) -> Box2 {
+  return Box2 { buf: make([]u8, cap, 0), n: 0 };
+}
+fn main() -> i32 {
+  // the inline-make ctor: make's result feeds the buf field
+  // store directly while the literal fields park their own
+  let a = Box2 { buf: make([]u8, 8, 0), n: 0 };
+  printf("len={} n={}\n", len(a.buf), a.n);
+  // the reversed field order
+  let b = Box2r { n: 3, buf: make([]u8, 4, 0) };
+  printf("rev len={} n={}\n", len(b.buf), b.n);
+  // the float literal field
+  let c = FBox { buf: make([]u8, 8, 0), f: 1.5 };
+  printf("flt={}\n", c.f);
+  // the staged control (the local first)
+  let s = make([]u8, 6, 0);
+  let d = Box2 { buf: s, n: 1 };
+  printf("staged len={} n={}\n", len(d.buf), d.n);
+  // the std facade's own shape (with_capacity IS this ctor)
+  let e = ByteBuf.with_capacity(8);
+  printf("cap len={}\n", len(e.buf));
+  // the fn-edge twin
+  let g = mk2(5);
+  printf("edge len={}\n", len(g.buf));
+  return 0;
+}

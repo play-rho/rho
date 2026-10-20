@@ -6395,6 +6395,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           // (the resolver park, excluded from allocation, free
           // mid-instruction; the Bin law's memory twin)
           let mut bs_pre = "";
+          let mut vs_pre = "";
           {
             let mut bx2 = false;
             let mut by2 = false;
@@ -6419,6 +6420,40 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             if bx2 && by2 {
               emit_spill_load(mut a, 11, bslot2);
               bs_pre = "r11";
+            } else {
+              // THE LITERAL-VALUE LAW (session 76's gt6 find, the
+              // ByteBuf.with_capacity segfault — amd64 only): a
+              // spilled base and a LITERAL value both seat in r10
+              // — the plain order (base first, then the value's
+              // movabs bridge) CLOBBERED the base and the store
+              // wrote through the zeroed register (n: usize = 0
+              // faulted at [0+0x18]; the arm64 twin never had the
+              // class — its scratch law reloads x10 vs literals
+              // x17). An int literal parks in r10 and must SURVIVE
+              // to the store, so the base rides r11 (free mid-arm
+              // — a Store parks no def); a float literal's r10 is
+              // consumed by its movq into xmm14, so the base's
+              // reload follows it back into r10
+              match val {
+                Val.I64(x3) => {
+                  if bx2 {
+                    emit_movabs(mut a, 10, x3);
+                    emit_spill_load(mut a, 11, bslot2);
+                    bs_pre = "r11";
+                    vs_pre = "r10";
+                  }
+                },
+                Val.F64v(x3) => {
+                  if bx2 {
+                    emit_movabs(mut a, 10, f64_bits(x3) as i64);
+                    emit_movq_xmm_gpr(mut a, 14, 10);
+                    emit_spill_load(mut a, 10, bslot2);
+                    bs_pre = "r10";
+                    vs_pre = "xmm14";
+                  }
+                },
+                _ => {},
+              }
             }
           };
           let bs_r: Result[string, string] = if bs_pre != "" {
@@ -6431,7 +6466,12 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               return Result.Err(e);
             },
             Result.Ok(bs_) => {
-              match sel_opnd(mut sel, mut a, val) {
+              let vs_r: Result[string, string] = if vs_pre != "" {
+                Result.Ok(vs_pre)
+              } else {
+                sel_opnd(mut sel, mut a, val)
+              };
+              match vs_r {
                 Result.Err(e) => {
                   return Result.Err(e);
                 },

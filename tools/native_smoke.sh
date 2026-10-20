@@ -418,7 +418,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82 native83 native84 native85 native86; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82 native83 native84 native85 native86 native87; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -894,6 +894,18 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^form-law ok$' \
         || fail "cli86 $arch: the form-law row is wrong ($out)"
       say "leg 3 ok: native86 $arch runs the lane-0 form law family (negatives, wraps, casts, payload parks — value-checked, exit 42)"
+    elif [ "$probe" = native87 ]; then
+      [ "$rc" = 42 ] || fail "cli87 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      # THE LITERAL-FIELD STORE E2E (session 76's ByteBuf
+      # segfault find, amd64-only): a struct ctor's field store
+      # over a spilled base with a literal value clobbered the
+      # base's r10 seat with the value's movabs bridge —
+      # with_capacity's n: usize = 0 wrote through NULL+0x18
+      # before any output (the staged-local shape always ran
+      # clean; the arm64 twin's x10/x17 law never had the class)
+      printf '%s\n' "$out" | grep -q '^litstore ok$' \
+        || fail "cli87 $arch: the litstore row is wrong ($out)"
+      say "leg 3 ok: native87 $arch runs the literal-field store family (inline makes + literal fields, both orders, the f64 twin — value-checked, exit 42)"
     elif [ "$probe" = native84 ]; then
       [ "$rc" = 42 ] || fail "cli84 $arch: expected rc=42, got '${rc:-none}' ($out)"
       # THE STRING-LITERAL PATTERN E2E (W.0.2.5a on the native
@@ -1544,6 +1556,20 @@ if [ -x ./build/rho-self ]; then
     cmp -s "$TMP/mac86.exp" "$TMP/mac86.out" \
         || fail "mac86 formlaw: ($(cat "$TMP/mac86.out" | tr '\n' ' '))"
     say "leg 4 ok: the lane-0 form law family execs on the mac host (negatives, wraps, casts, payload parks — value-checked, exit 42)"
+    cp tests/ir/native87.rho "$TMP/mac87.rho"
+    cap 120 ./build/rho-self build "$TMP/mac87.rho" --target=native-mac-arm64 \
+        > "$TMP/mac87.log" 2>&1 \
+        || fail "rho-self native-mac litstore build: $(tail -1 "$TMP/mac87.log")"
+    cp "$TMP/mac87.mac-arm64" "$TMP/mac87.run"
+    chmod +x "$TMP/mac87.run"
+    o87=$(cap 20 "$TMP/mac87.run" 2>/dev/null)
+    o87rc=$(cap 20 "$TMP/mac87.run" >/dev/null 2>&1; echo $?)
+    [ "$o87rc" = 42 ] || fail "mac87 exec: expected rc=42, got '$o87rc'"
+    printf 'litstore ok\n' > "$TMP/mac87.exp"
+    printf '%s\n' "$o87" > "$TMP/mac87.out"
+    cmp -s "$TMP/mac87.exp" "$TMP/mac87.out" \
+        || fail "mac87 litstore: ($(cat "$TMP/mac87.out" | tr '\n' ' '))"
+    say "leg 4 ok: the literal-field store family execs on the mac host (inline makes + literal fields — value-checked, exit 42)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi
