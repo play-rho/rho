@@ -418,13 +418,13 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82 native84 native85; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
         >"$TMP/cli9_$arch.log" 2>&1 \
-        || fail "rho-self native9 build $arch: $(tail -1 "$TMP/cli9_$arch.log")"
-    [ -s "$TMP/cli9_$arch.$arch" ] || fail "no native9 $arch artifact"
+        || fail "rho-self probe build $arch: $(tail -1 "$TMP/cli9_$arch.log")"
+    [ -s "$TMP/cli9_$arch.$arch" ] || fail "no probe $arch artifact"
     case "$arch" in amd64) platform=linux/amd64 ;; arm64) platform=linux/arm64 ;; esac
     cp "$TMP/cli9_$arch.$arch" "$TMP/demo"
     out=$(cap 55 docker run --rm --platform "$platform" \
@@ -873,6 +873,24 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^scalar-top ok$' \
         || fail "cli82 $arch: the scalar-top row is wrong ($out)"
       say "leg 3 ok: native82 $arch runs the scalar-top match family (bool/int/float/or rows, value-checked — exit 42)"
+    elif [ "$probe" = native84 ]; then
+      [ "$rc" = 42 ] || fail "cli84 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      # THE STRING-LITERAL PATTERN E2E (W.0.2.5a on the native
+      # roads): byte equality through k.strequal's seat — the
+      # tops, the or-alternatives, the empty string, the computed
+      # scrutinee, and the row contexts (tuple element, payload)
+      printf '%s\n' "$out" | grep -q '^strpat ok$' \
+        || fail "cli84 $arch: the strpat row is wrong ($out)"
+      say "leg 3 ok: native84 $arch runs the string-literal pattern family (byte equality, row contexts, value-checked — exit 42)"
+    elif [ "$probe" = native85 ]; then
+      [ "$rc" = 42 ] || fail "cli85 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      # THE STRUCT-PATTERN E2E (W.0.2.5b on the native roads):
+      # fields test at their byte offsets in the referenced
+      # object (the borrow law — loads only, no retains), the
+      # string-field literal composing k.strequal inside the arm
+      printf '%s\n' "$out" | grep -q '^structpat ok$' \
+        || fail "cli85 $arch: the structpat row is wrong ($out)"
+      say "leg 3 ok: native85 $arch runs the struct-pattern family (byte-offset field tests, nested + generic + string/f64 fields, value-checked — exit 42)"
     elif [ "$probe" = native71 ]; then
       [ "$rc" = 42 ] || fail "cli71 $arch: expected rc=42, got '${rc:-none}' ($out)"
       printf '%s\n' "$out" | grep -q '^shared-ZQ71$' \
@@ -1449,6 +1467,34 @@ if [ -x ./build/rho-self ]; then
     cmp -s "$TMP/mac82.exp" "$TMP/mac82.out" \
         || fail "mac82 scalar-top: ($(cat "$TMP/mac82.out" | tr '\n' ' '))"
     say "leg 4 ok: the scalar-top match family execs on the mac host (bool/int/float/or rows, value-checked — exit 42)"
+    cp tests/ir/native84.rho "$TMP/mac84.rho"
+    cap 120 ./build/rho-self build "$TMP/mac84.rho" --target=native-mac-arm64 \
+        > "$TMP/mac84.log" 2>&1 \
+        || fail "rho-self native-mac strpat build: $(tail -1 "$TMP/mac84.log")"
+    cp "$TMP/mac84.mac-arm64" "$TMP/mac84.run"
+    chmod +x "$TMP/mac84.run"
+    o84=$(cap 20 "$TMP/mac84.run" 2>/dev/null)
+    o84rc=$(cap 20 "$TMP/mac84.run" >/dev/null 2>&1; echo $?)
+    [ "$o84rc" = 42 ] || fail "mac84 exec: expected rc=42, got '$o84rc'"
+    printf 'strpat ok\n' > "$TMP/mac84.exp"
+    printf '%s\n' "$o84" > "$TMP/mac84.out"
+    cmp -s "$TMP/mac84.exp" "$TMP/mac84.out" \
+        || fail "mac84 strpat: ($(cat "$TMP/mac84.out" | tr '\n' ' '))"
+    say "leg 4 ok: the string-literal pattern family execs on the mac host (byte equality, row contexts, value-checked — exit 42)"
+    cp tests/ir/native85.rho "$TMP/mac85.rho"
+    cap 120 ./build/rho-self build "$TMP/mac85.rho" --target=native-mac-arm64 \
+        > "$TMP/mac85.log" 2>&1 \
+        || fail "rho-self native-mac structpat build: $(tail -1 "$TMP/mac85.log")"
+    cp "$TMP/mac85.mac-arm64" "$TMP/mac85.run"
+    chmod +x "$TMP/mac85.run"
+    o85=$(cap 20 "$TMP/mac85.run" 2>/dev/null)
+    o85rc=$(cap 20 "$TMP/mac85.run" >/dev/null 2>&1; echo $?)
+    [ "$o85rc" = 42 ] || fail "mac85 exec: expected rc=42, got '$o85rc'"
+    printf 'structpat ok\n' > "$TMP/mac85.exp"
+    printf '%s\n' "$o85" > "$TMP/mac85.out"
+    cmp -s "$TMP/mac85.exp" "$TMP/mac85.out" \
+        || fail "mac85 structpat: ($(cat "$TMP/mac85.out" | tr '\n' ' '))"
+    say "leg 4 ok: the struct-pattern family execs on the mac host (byte-offset field tests, nested + generic + string/f64 fields, value-checked — exit 42)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

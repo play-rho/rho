@@ -12,6 +12,150 @@ is [TODO.md](../../TODO.md).
 
 ---
 
+### 2026-10-20 (session 73) — W.0.2.5 LANDED WHOLE: string-literal + struct patterns emit on both roads; the ring re-flight's cap outcome
+
+- Session brief: review the uncommitted tree (session 72's
+  staged W.0.2.5 boot-side emit + fixtures), complete and land
+  it, then continue per TODO.md. Start 07:18 CST, 10h mark
+  17:18. The ring re-flight (ring71b) was STILL IN THE AIR at
+  review time — the no-rho-self/no-gate/no-compiler-edit
+  constraints held until it landed.
+- **The ring re-flight's outcome** (04:34 → 07:34, killed by
+  its own 3h cap): leg 1 green; leg 2 (the native child — the
+  self compiler compiling itself natively under the
+  interpreter) ran the FULL cap at ~99% CPU with NO defect
+  diagnostic and did not finish — the deepest flight yet
+  (flight 1 died at the frame ceiling; flight 1b at the
+  scalar-top slot_get; this one died of patience, not
+  defects). The cap's alarm killed the wrapper but orphaned
+  the build process (180+ min CPU at kill time); the orphan
+  was killed and the selfcli lock healed (stale-owner law).
+  The open question for the N1.x row: raise the cap (a
+  completion-vs-wedge decision needs evidence — e.g. an
+  irgen-phase progress marker) or profile the remaining hot
+  loop first; the named live-across sweep debt is the prime
+  suspect.
+- **W.0.2.5a + W.0.2.5b LANDED** (the registration's two rows,
+  one landing commit): boot's emit_enum.c seats the
+  string-literal arm (k.strequal over the parked lanes — the
+  ptr lane rides the pre-switch push; the literal folds into
+  the pool, the concat folder's law) and the struct-pattern
+  walk (fields load at their byte offsets into fresh slots,
+  the sub-pattern recurses — the field-access emit's own load
+  shape, layout_of under the struct's HOME module); the self
+  lower seats the twins (low_pat_lit's NodeKind.Str arm BEFORE
+  the scalar-top split — a string scrutinee is always a row;
+  pat_field_base/low_pat_struct/collect_binders/the struct
+  or-alternative with loaded rows as join temps).
+- **The three checker finds the probes surfaced** (each fixed
+  in the landing commit): (1) a GENERIC struct instance's
+  field binders wore the raw 'T' in BOTH checkers —
+  bind_pattern (boot) and pat_binders/pat_irrefutable (self)
+  now substitute the scrutinee's type arguments (the
+  member-access law's twin); (2) the SELF match_exhaustive
+  returned false for a struct scrutinee WITHOUT bailing — the
+  acceptance gap hid behind the lower's stale refusal all
+  along; it now refuses with boot's message (pinned by
+  tests/diag/pat_struct_exhaustive_test.rho on both roads);
+  (3) the self low_match granted a string scrutinee ONE scalar
+  lane — the Buf2 pair needs two (latent: no lane-reading
+  pattern arm existed before 5a).
+- **THE NESTED OR-BINDER DEFECT** (found by this session's own
+  edge-case sweep, a PRE-EXISTING class): a binder nested
+  inside a row sub-pattern of an or-alternative — `(0, (b, c))
+  | (1, (b, c))`, or a struct field's sub-pattern — never
+  parked as the self road's join temp; the join block read a 0
+  placeholder and the arm body printed zeros (boot correct all
+  along; the tuple twin latent since W.0.2.3b). The fix threads
+  the OrJoin through every nested pattern walk — low_pattern's
+  PatBind parks its value when a join rides, and the tuple/
+  struct/variant sub-walks pass it down — with the ornest rows
+  (tuple_test.rho, pat_struct_test.rho) pinning both parkings
+  (the first alternative's hit and the second's). RE-LEARNED
+  the hard way: this edit landed WHILE a smoke battery was
+  mid-flight — the battery's later rho-self invocations read
+  the edited compiler, tainting the run (the session-56
+  no-edits-during-smoke law); the run was killed and re-flown
+  clean.
+- **THE PEEK-KEEP NATIVE DEFECT** (the smoke's own find, born in
+  48a7d04 with the weak.get peek law itself): the h4 slice's
+  `Retain(Reg(sbase+1))` keyed the Some row's i32 LANE type —
+  the native driver's retain gate refuses non-managed regs, but
+  the wasm road has no such gate, so only the native build of
+  the weak family refused (`native: retain over 'a non-managed
+  value'`, native73's row; the h4 sessions verified the peek on
+  the wasm road only, and the smoke had not run whole since).
+  Bisected from native73's smoke failure across the history
+  (2f9516f green → 48a7d04 red). THE FIX CAME IN TWO LAYERS,
+  each exposed by fixing the one before: (1) the lower's peek
+  now emits boot's twin — a DIRECT k.retain/k.release CALL over
+  the slot read (the gate's own Ref-arm rewrite shape, seated
+  on both roads' kcall tables); (2) with the build unblocked,
+  native73 EXECUTED wrong (rc 4: the masked-death row) — the
+  native weak_get twins parked the DEAD BLOCK'S POINTER in the
+  None row's payload lane (`mov x1,x0` / `mov rdx,rdi`; the
+  wasm twin parks 0), and the peek's retain over it
+  RESURRECTED the dead block's rc (probe #2 read Some). The
+  None path now parks 0 (the wasm twin's law, boot's own
+  comment had named it: "None's 0 rides the pool guard") and
+  the native k.retain/k.release twins (amd64, arm64-linux, mac)
+  grew the ZERO GUARD — the wasm pool-guard's native twin
+  (test/cbz → ret), so a None payload retains/releases
+  nothing. Battery pins: the H2a blob lengths re-pinned
+  (amd64 284→309, arm64 288→304) and the weak-family block
+  grew the None-parks-0 + zero-guard byte/word pins on both
+  ISAs. weak_linger_test byte-identical on both roads after.
+  The smoke's shared-loop fail() label still says "native9" —
+  a stale label from the loop's single-probe era (it named
+  native73's failure misleadingly); to be reworded with the
+  next smoke edit.
+- **The review's own improvements to the staged tree**: the
+  struct-pattern emit resolves the layout under ts->home (the
+  variant arm's ps->home law); the staged native84 probe split
+  into native84 (string-lit patterns) + native85 (struct
+  patterns) so each row's acceptance carries its own probe;
+  the or_join_tail helper deduplicated the tuple and struct
+  or-alternative tails.
+- native83 (session 72's row-context literal-pattern E2E)
+  landed with its staged smoke legs — the bool/float payload
+  literal classes now have native-road coverage.
+- Verification: `rho test tests` 377/377 (boot); diag 164/164
+  with the pat_string_lit refusal pin RETIRED (5a's law) and
+  pat_struct_field_test.rho added (the unknown-field negative —
+  both compilers' diagnostics share the `no field 'z'`
+  substring); selftest 2267/0; both roads byte-identical on
+  pat_string_test, pat_struct_test, tuple_test (the ornest
+  rows), pat_row_lit_test, and native84/85 (wasm lanes);
+  superdiff 367 pass / 0 fail / 9 skip (harness artifacts,
+  re-flown clean after the mid-flight-edit taint was caught);
+  battery_native 124/124 (the peek re-pins); native_smoke legs
+  3+4 green for native84/85 (both arches + the mac host lane —
+  the final re-flight after the native83 stage-out).
+- **THE SUB-32 NEGATIVE-PAYLOAD ISEL DEFECT** (native83's own
+  find, the probe's exact purpose — REGISTERED, not yet fixed):
+  a NEGATIVE sub-32/int payload binder misreads on BOTH native
+  isels — the park stores the 32-bit word (`mov w11,w0`; `str
+  x11` parks 0x00000000FFFFFFFF) while the read and the compare
+  run 64-bit (`ldr x10`; `cmp x0, x17` with the full -1) —
+  `Neg.S(0-1, 0-2)`'s binder a reads 4294967295 ≠ -1 (rc 16;
+  the same class takes H.P(0-7)'s n and every negative i32
+  computed payload; POSITIVE values pass — the u8-255 rows were
+  green — which is why no prior E2E caught it: no fixture ever
+  matched a negative literal payload or bound a negative one
+  on the native roads). Repro: /tmp/negmin.rho (boot 42,
+  self-wasm 42, mac-native 16). The fix needs the isel's
+  lane-0 slot law settled (sign-extend at the park, or the
+  width-correct read+compare) — its own N1.x cut; native83
+  (the row-context literal E2E) stays STAGED with it, its
+  wasm-road value landed now as
+  tests/lang/pat_row_lit_test.rho (both roads byte-identical,
+  the class's first coverage on any road). The smoke's stale
+  single-probe-era fail() label ("rho-self native9 build")
+  reworded to "probe build" — it named native73's failure
+  misleadingly during the bisect.
+
+---
+
 ### 2026-10-20 (session 72) — W.0.2.5 REGISTERED: two spec/emit pattern divergences found by the coverage sweep (string literal patterns, struct patterns)
 
 - Session brief: review the uncommitted tree (none — clean at

@@ -19,6 +19,8 @@
 // out: nested=5 6
 // out: guard=1
 // out: orpat=y
+// out: ornest=5 6
+// out: ornest2=5 6
 // out: eq=1
 // out: ne=1
 // out: bad=0
@@ -93,6 +95,19 @@ fn main() -> i32 {
   match (1, "y") {
     (0, w) | (1, w) => { printf("orpat={}\n", w); },
     _ => { printf("orpat=none\n"); },
+  }
+  // a NESTED row binder inside the or-alternative (the join-temp
+  // law's deep shape — both parkings pinned: the first
+  // alternative's hit and the second's; the 0-placeholder defect
+  // class W.0.2.5b's oj threading fixed)
+  let nt: (i32, (i32, i32)) = (1, (5, 6));
+  match nt {
+    (1, (b, c)) | (0, (b, c)) => { printf("ornest={} {}\n", b, c); },
+    _ => { printf("ornest=none\n"); },
+  }
+  match nt {
+    (9, (b, c)) | (1, (b, c)) => { printf("ornest2={} {}\n", b, c); },
+    _ => { printf("ornest2=none\n"); },
   }
   // == and hash: slotwise defaults, hash congruent with ==
   let u = (1, "x");

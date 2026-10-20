@@ -14,7 +14,7 @@ finishing the emit is closing the frozen law, not extending it.
 Both rows are ADDITIVE: programs refused today start compiling;
 nothing that compiles changes meaning.
 
-- [ ] **W.0.2.5a STRING LITERAL PATTERNS.** The §7 literal class
+- [x] **W.0.2.5a STRING LITERAL PATTERNS.** The §7 literal class
       is `int | float | bool | string`, and the
       exhaustiveness law names the string scrutinee class
       ("integers, floats, strings — requires `_`") — a match on
@@ -36,7 +36,17 @@ nothing that compiles changes meaning.
       registration) RETIRES in the completing commit, both roads
       byte-compared, and the native roads ride the probe family
       (the strequal seat is already pinned there).
-- [ ] **W.0.2.5b STRUCT PATTERNS.** §7 specifies the class whole:
+      LANDED 2026-10-20 (session 73): boot's literal arm calls
+      k.strequal over the parked lanes (the ptr lane rides the
+      pre-switch push, the len lane + the pooled literal follow —
+      the concat folder's own pool law); the self lower seats
+      the NodeKind.Str arm in low_pat_lit BEFORE the scalar-top
+      split (a string scrutinee is always a ROW — a top-level
+      one parks as a Buf2 pair, so `direct` never rides; the
+      low_match slanes fallback grants strings the TWO i32
+      lanes, fixing a latent single-lane park). The refusal pin
+      retired with it.
+- [x] **W.0.2.5b STRUCT PATTERNS.** §7 specifies the class whole:
       `Pt { x: pat, … }` matches the referenced object's fields,
       irrefutable when every field sub-pattern is, and a struct
       scrutinee is exhaustive only through `_` or one
@@ -46,7 +56,7 @@ nothing that compiles changes meaning.
       declaration" — the exhaustiveness law included), and BOTH
       EMITS refuse: boot `emit: struct patterns ride a later
       wave` (emit_enum.c), self `lowering: this pattern kind
-      rides a later slice` (low_pattern's catch-all). THE
+      rides a later slice` (low_pattern's catch-all). The
       FREEZE-AUDIT §7 CLAIM ("lands — … struct patterns …",
       citing lang/match + corpus/021) is WRONG: neither fixture
       carries a struct-pattern arm; corrected at the audit's §7
@@ -60,3 +70,35 @@ nothing that compiles changes meaning.
       slot-read row surface — the same arm native83 pins), and
       the form-error diag rows (pattern_form) extended if the
       surface needs them.
+      LANDED 2026-10-20 (session 73), with four checker/lower
+      finds the probes surfaced: (1) a GENERIC instance's field
+      binders wore the raw 'T' in both checkers (boot's
+      bind_pattern and self's pat_binders now substitute the
+      scrutinee's type arguments — the member-access law's
+      twin; self's pat_irrefutable likewise); (2) the self
+      checker's match_exhaustive returned false for a struct
+      scrutinee WITHOUT bailing — the acceptance gap hid behind
+      the lower's stale refusal; it now refuses with boot's
+      message; (3) the self lower seats the whole walk: fields
+      load at their byte offsets through pat_field_base (the
+      borrow law — loads only, no retains; pairs/tuples/enums
+      load lane rows, scalars and nested struct refs load one
+      value), low_pat_struct recurses on the fresh rows,
+      collect_binders walks the field sub-patterns for the
+      or-join, and the struct or-alternative parks loaded rows
+      as join temps (an already-materialized value takes no
+      slot reads); (4) THE NESTED OR-BINDER DEFECT (a
+      PRE-EXISTING class the struct probe exposed): a binder
+      nested inside a ROW sub-pattern of an or-alternative
+      (`(0, (b, c)) | (1, (b, c))`, `Line { a: Pt { x: nx, … },
+      … } | …`) never parked as the join temp on the self road —
+      the join read a 0 placeholder and the arm body saw 0s
+      (boot correct all along); the fix threads the OrJoin
+      through EVERY nested pattern walk (low_pattern's PatBind
+      parks its value when a join rides, and the tuple/struct/
+      variant sub-walks pass it down), pinned by the ornest
+      rows in tuple_test.rho (the tuple twin of the defect —
+      latent since W.0.2.3b) and pat_struct_test.rho. The
+      exhaustiveness diag row
+      (tests/diag/pat_struct_exhaustive_test.rho) pins (2) on
+      both roads.

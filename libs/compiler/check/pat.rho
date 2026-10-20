@@ -255,6 +255,16 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
               bail(mut ck, "a struct pattern needs a struct scrutinee");
               return;
             }
+            // W.0.2.5b: a generic instance substitutes its args
+            // into each field's declared type (boot's ck_subst_ty
+            // law — the binder wore the raw 'T' before)
+            let mut gnames = Vec[string] { buf: [], n: 0 };
+            let mut gi: usize = 0;
+            while gi < ts.decl.gparams.len() {
+              gnames.push(ts.decl.gparams.get(gi).get().name);
+              gi = gi + 1;
+            }
+            let has_sub = gnames.len() == len(args);
             let mut j: usize = 0;
             while j < pat.fnames.len() {
               let fname = pat.fnames.get(j).get();
@@ -271,6 +281,9 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
               if !found {
                 bail(mut ck, "no field '" + fname + "' in '" + name + "'");
                 return;
+              }
+              if has_sub {
+                ft = tyutil.ty_gsub(ft, gnames, args);
               }
               pat_binders(mut ck, mut pat.fpats.get(j).get(), ft);
               j = j + 1;
@@ -418,12 +431,20 @@ pub fn pat_irrefutable(pat: Node, t: Ty, ck: Ck) -> bool {
     match t {
       Ty.App(name, args) => {
         // a struct-pattern arm is irrefutable when every subpattern
-        // is (fields may be omitted)
+        // is (fields may be omitted); the generic instance's field
+        // types substitute first (W.0.2.5b — the binder law's twin)
         match lookup_type(ck, ck.cur_mod, name) {
           Option.Some(ts) => {
             if ts.decl.kind != NodeKind.StructDecl {
               return false;
             }
+            let mut gnames = Vec[string] { buf: [], n: 0 };
+            let mut gi: usize = 0;
+            while gi < ts.decl.gparams.len() {
+              gnames.push(ts.decl.gparams.get(gi).get().name);
+              gi = gi + 1;
+            }
+            let has_sub = gnames.len() == len(args);
             let mut j: usize = 0;
             while j < pat.fpats.len() {
               let mut ft = Ty.Err;
@@ -433,6 +454,9 @@ pub fn pat_irrefutable(pat: Node, t: Ty, ck: Ck) -> bool {
                   ft = ts.decl.fields.get(di).get().ty;
                 }
                 di = di + 1;
+              }
+              if has_sub {
+                ft = tyutil.ty_gsub(ft, gnames, args);
               }
               if !pat_irrefutable(pat.fpats.get(j).get(), ft, ck) {
                 return false;
@@ -542,6 +566,11 @@ pub fn match_exhaustive(mut ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
             }
             return true;
           }
+          // W.0.2.5b: a struct scrutinee — '_' (checked above) or
+          // one irrefutable struct-pattern arm closes coverage
+          // (boot's law; the old silent return false hid behind
+          // the lower's stale refusal)
+          bail(mut ck, "match on a struct needs '_' or an irrefutable struct-pattern arm");
           return false;
         },
         Option.None => {

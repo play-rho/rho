@@ -1563,7 +1563,9 @@ test "rt H2a: the counted-block kernel pins (both ISAs, the walker table hop byt
       panic("k-amd64: " + e);
     },
     Result.Ok(b) => {
-      assert(len(b) == 284);
+      if len(b) != 309 {
+        panic("amd64 blob len=" + format("{}", len(b) as i64));
+      }
       // k.alloc: lea rdi,[rdi+23] + and rdi,-8 (total =
       // align8(size+16)); the fresh block rides zeroed bss, only
       // size@12 stamps (89 70 0C = mov [rax+12], esi)
@@ -1608,7 +1610,9 @@ test "rt H2a: the counted-block kernel pins (both ISAs, the walker table hop byt
       panic("k-arm64: " + e);
     },
     Result.Ok(b) => {
-      assert(len(b) == 288);
+      if len(b) != 304 {
+        panic("arm64 blob len=" + format("{}", len(b) as i64));
+      }
       // k.alloc: ADD X0,X0,#23 + BIC through x10, the size@12
       // W-store (STR W13,[X0,#12] = B9 00 0C 0D — the total
       // parks in X13: nalloc scratches x9..x12 with its own

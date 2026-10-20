@@ -1003,6 +1003,21 @@ and `intrinsics.native` (D6).
       the N1.x close-out review — std.native surface through
       rho-pkg (its registered prerequisite, cross-module Call,
       landed with seam 8h/R3).
+      [NAMED DEFECT (2026-10-20 session 73, native83's find):
+      THE SUB-32/INT NEGATIVE-PAYLOAD SLOT LAW — a negative
+      payload value parked in a lane-0 slot loses its sign in
+      the upper word on BOTH isels (the park's 32-bit move; the
+      read and the 64-bit compare then read 0x00000000FFFFFFFF
+      ≠ -1). Positive values always passed, so no prior E2E had
+      ever matched or bound a negative payload on the native
+      roads. Repro staged with native83 (tests/ir/native83.rho,
+      held out of the smoke until the fix lands;
+      /tmp/negmin.rho is the minimal shape: boot 42, self-wasm
+      42, native 16). The wasm-road value landed as
+      tests/lang/pat_row_lit_test.rho. The fix settles the
+      lane-0 slot law (sign-extend at the park, or width-correct
+      read+compare) — its own cut, before the native83 smoke
+      legs.]
       [SESSION 61 LANDED 2026-10-17, three slices — full records
       in the live log: (1) test 61's negative side completed
       (both named refusals pinned on BOTH isels, each by isel

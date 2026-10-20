@@ -1779,6 +1779,17 @@ static void bind_pattern(Ck *c, Node *p, Ty *t, Map *reuse) {
             diag_err(p->span, "'%s' is not a struct", ty_fmt(t));
             return;
         }
+        // a generic struct instance: field tys substitute from the
+        // scrutinee's type arguments (the variant arm's own law —
+        // found by W.0.2.5b's probe: the binder wore the raw 'T')
+        Subst *subs = NULL;
+        GParam *gps = ts->decl->u.struct_.gparams;
+        if (ALEN(gps) && ALEN(t->u.app.args) == ALEN(gps)) {
+            for (usize i = 0; i < ALEN(gps); i++) {
+                Subst sb = { gps[i].name, t->u.app.args[i] };
+                APUSH(subs, sb);
+            }
+        }
         for (usize i = 0; i < ALEN(p->u.pat_struct.fpats); i++) {
             Field *hit = NULL;
             for (usize k = 0; k < ALEN(ts->decl->u.struct_.fields); k++)
@@ -1790,7 +1801,8 @@ static void bind_pattern(Ck *c, Node *p, Ty *t, Map *reuse) {
                          sym_str(p->u.pat_struct.fnames[i]));
                 continue;
             }
-            bind_pattern(c, p->u.pat_struct.fpats[i], hit->ty, reuse);
+            Ty *ft = subs ? ck_subst_ty(c, hit->ty, subs) : hit->ty;
+            bind_pattern(c, p->u.pat_struct.fpats[i], ft, reuse);
         }
         return;
     }

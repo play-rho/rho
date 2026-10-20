@@ -151,6 +151,8 @@ ok   file:tests/diag/mut_receiver_test.rho
 ok   file:tests/diag/null_keyword_test.rho
 ok   file:tests/diag/pat_lit_width_signed_test.rho
 ok   file:tests/diag/pat_lit_width_test.rho
+ok   file:tests/diag/pat_struct_exhaustive_test.rho
+ok   file:tests/diag/pat_struct_field_test.rho
 ok   file:tests/diag/pattern_form_test.rho
 ok   file:tests/diag/ptr_eq_test.rho
 ok   file:tests/diag/qmark_channel_test.rho
@@ -283,6 +285,9 @@ ok   file:tests/lang/ok_or_test.rho
 ok   file:tests/lang/option_test.rho
 ok   file:tests/lang/overload_test.rho
 ok   file:tests/lang/panic_test.rho
+ok   file:tests/lang/pat_row_lit_test.rho
+ok   file:tests/lang/pat_string_test.rho
+ok   file:tests/lang/pat_struct_test.rho
 ok   file:tests/lang/pattern_borrow_test.rho
 ok   file:tests/lang/pool_overflow_test.rho
 ok   file:tests/lang/precedence_test.rho
@@ -370,4 +375,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-372/372 passed
+377/377 passed

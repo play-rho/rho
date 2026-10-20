@@ -19,6 +19,10 @@
 #include "emit.h"   // W.0.2.3h h4: g_emit_threads (the profile guard)
 #include "diag.h"
 
+// W.0.2.5a: the string-literal pattern folds into the pool (the
+// per-file law emit_str.c/emit.c already ride)
+#define POOL_BASE (em->pool_base)
+
 typedef struct ELayout {
     Node *decl;         // the enum declaration
     u32 nslots;         // 1 + max payload slot count
@@ -531,9 +535,25 @@ static void emit_pat_test(Em *em, Node *pat, u32 sb, ValType *row,
             if (lane == VT_F32) ef(em, OP_F32_CONST, (float)lit->u.lit.fval);
             else ef(em, OP_F64_CONST, lit->u.lit.fval);
             break;
+        case ND_STRING: {
+            // W.0.2.5a: byte equality through k.strequal — the
+            // scrutinee parks [ptr, len] (ty_is_pair's row); the
+            // literal folds into the pool (the concat folder's own
+            // law — pool bytes are static, no retain). The ptr lane
+            // is already on the stack (the pre-switch push every
+            // arm's first operand rides)
+            e(em, OP_LOCAL_GET, sb + 1);
+            e(em, OP_I32_CONST, POOL_BASE
+               + pool_add(em, lit->u.lit.sval, lit->u.lit.slen));
+            e(em, OP_I32_CONST, (u64)lit->u.lit.slen);
+            e(em, OP_CALL, k_ids.strequal);
+            e(em, OP_I32_EQZ, 0);
+            e(em, OP_BR_IF, arm_depth);
+            return;
+        }
         default:
-            diag_err(pat->span, "emit: string literal patterns ride "
-                     "B7.3 (string values)");
+            diag_err(pat->span, "emit: this literal pattern kind "
+                     "has no seat");
             em->bad = true;
             return;
         }
@@ -622,10 +642,58 @@ static void emit_pat_test(Em *em, Node *pat, u32 sb, ValType *row,
         frame_close(em);
         return;
     }
-    case ND_PAT_STRUCT:
-        diag_err(pat->span, "emit: struct patterns ride a later wave");
-        em->bad = true;
+    case ND_PAT_STRUCT: {
+        // W.0.2.5b: fields test at their byte offsets in the
+        // referenced object — the scrutinee's ref parks at sb (one
+        // lane); each named field's row loads into fresh slots and
+        // the sub-pattern recurses on them (the field-access emit's
+        // own load shape). Unnamed fields carry no test (the
+        // checker's law: they read as `_`)
+        if (!st || st->kind != TY_APP) {
+            diag_err(pat->span, "emit: a struct pattern on a "
+                     "non-struct scrutinee");
+            em->bad = true;
+            return;
+        }
+        TypeSym *ts = ck_lookup_type_emit(g_ck, em->cur_mod,
+                                          st->u.app.name);
+        Node *decl = ts ? ts->decl : NULL;
+        if (!decl || decl->kind != ND_STRUCT) {
+            diag_err(pat->span, "emit: a struct pattern on a "
+                     "non-struct scrutinee");
+            em->bad = true;
+            return;
+        }
+        // the struct's home module rides the layout (field types
+        // resolve there — the variant arm's own ps->home law)
+        Layout *L = layout_of(em, decl, ts->home, st);
+        if (!L) return;
+        usize nf = ALEN(decl->u.struct_.fields);
+        for (usize k = 0; k < nf; k++) {
+            Field *f = &decl->u.struct_.fields[k];
+            Node *sub = NULL;
+            for (usize j = 0; j < ALEN(pat->u.pat_struct.fnames); j++)
+                if (pat->u.pat_struct.fnames[j].id
+                    && sym_eq(pat->u.pat_struct.fnames[j], f->name))
+                    sub = pat->u.pat_struct.fpats[j];
+            if (!sub) continue;
+            Ty *ft = L->ftys[k];   // the instance's substitution
+            u32 ln;
+            ValType *fl = lanes_of_ty(em, ft, &ln);
+            u32 b = new_slots_for(em, ft);
+            u32 off = L->offs[k];
+            for (u32 lane_i = ln; lane_i > 0; lane_i--) {
+                e(em, OP_LOCAL_GET, sb);
+                e(em, OP_I32_CONST,
+                  off + row_byte_offset(fl, ln, lane_i - 1));
+                e(em, OP_I32_ADD, 0);
+                e(em, row_load_op(fl[lane_i - 1]), 0);
+                e(em, OP_LOCAL_SET, b + lane_i - 1);
+            }
+            emit_pat_test(em, sub, b, fl, ft, arm_depth);
+        }
         return;
+    }
     case ND_PAT_TUPLE: {
         // W.0.2.3b: elementwise — sub-patterns test at their lane
         // offsets in the parked row (binders copy lanes, the

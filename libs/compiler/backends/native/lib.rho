@@ -14594,11 +14594,19 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     return Result.Ok(0);
   }
   if name == "k.retain" {
-    // rdi = p -> rax = p; [p]++ (the i32 count lane)
+    // rdi = p -> rax = p; [p]++ (the i32 count lane). THE ZERO
+    // GUARD (the wasm pool-guard's native twin): a None row's
+    // payload lane carries 0 — retaining nothing no-ops (the
+    // peek law's own words: "None's 0 rides the pool guard")
+    mn_test_rr(mut a, 7, 7);
+    mn_je(mut a, "rt_kret_zero");
     mn_mov_r32_mr_disp8(mut a, 0, 7, 0);
     mn_add_r32_imm8(mut a, 0, 1);
     mn_mov_mr_r32_disp8(mut a, 7, 0, 0);
     mn_mov_r64_r64(mut a, 0, 7);
+    mn_ret(mut a);
+    a.label("rt_kret_zero");
+    mn_mov_r32_imm(mut a, 0, 0);
     mn_ret(mut a);
     return Result.Ok(0);
   }
@@ -14606,7 +14614,11 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     // rdi = p; rc--; at 0: the walker id at [p+8] hops the bss
     // WALKER TABLE (1024 slots at BSS_BASE) and calls the fn —
     // the first indirect call the native side ever emits; then
-    // the wrc check pins the dead block for weak views
+    // the wrc check pins the dead block for weak views.
+    // The zero guard rides the retain's twin law (a None row's
+    // payload releases nothing)
+    mn_test_rr(mut a, 7, 7);
+    mn_je(mut a, "rt_krel_zero");
     mn_mov_r32_mr_disp8(mut a, 0, 7, 0);
     mn_sub_r32_imm8(mut a, 0, 1);
     mn_mov_mr_r32_disp8(mut a, 7, 0, 0);
@@ -14632,6 +14644,8 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     mn_test_rr(mut a, 0, 0);
     mn_jne(mut a, "rt_krel_done");
     a.label("rt_krel_done");
+    mn_ret(mut a);
+    a.label("rt_krel_zero");
     mn_ret(mut a);
     return Result.Ok(0);
   }
@@ -14664,7 +14678,10 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     mn_mov_r32_imm(mut a, 0, 1);
     mn_ret(mut a);
     a.label("rt_wget_none");
-    mn_mov_r64_r64(mut a, 2, 7);
+    // None parks 0 in the payload lane (the wasm twin's law —
+    // the peek's retain/release read it; a dead block's pointer
+    // there resurrected its rc on the retain)
+    mn_mov_r32_imm(mut a, 2, 0);
     mn_mov_r32_imm(mut a, 0, 0);
     mn_ret(mut a);
     return Result.Ok(0);
@@ -17399,10 +17416,15 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     return Result.Ok(0);
   }
   if name == "k.retain" {
-    // x0 = p -> x0 = p; [p]++ (the i32 count lane)
+    // x0 = p -> x0 = p; [p]++ (the i32 count lane). The zero
+    // guard rides the wasm pool-guard's law (a None row's
+    // payload carries 0 — retaining nothing no-ops)
+    mn_cbz(mut a, 0, "rt_kret_zero");
     mn_ldr_w(mut a, 9, 0);
     mn_add_w_imm(mut a, 9, 9, 1);
     mn_str_w(mut a, 9, 0);
+    mn_ret64(mut a);
+    a.label("rt_kret_zero");
     mn_ret64(mut a);
     return Result.Ok(0);
   }
@@ -17414,6 +17436,8 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     // and returns with x0 = its return value — the wrc read must
     // see p, not the walker's leftovers; x19 callee-saved, never
     // in the isel's reduced file). Then the wrc check
+    // The zero guard rides the retain's twin law
+    mn_cbz(mut a, 0, "rt_krel_zero");
     mn_ldr_w(mut a, 9, 0);
     mn_sub_w_imm(mut a, 9, 9, 1);
     mn_str_w(mut a, 9, 0);
@@ -17431,6 +17455,8 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     mn_ldr_w_imm(mut a, 9, 19, 4);
     mn_cbnz(mut a, 9, "rt_krel_ret");
     a.label("rt_krel_ret");
+    mn_ret64(mut a);
+    a.label("rt_krel_zero");
     mn_ret64(mut a);
     return Result.Ok(0);
   }
@@ -17462,7 +17488,10 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     mn_movz(mut a, 0, 1);
     mn_ret64(mut a);
     a.label("rt_wget_none");
-    mn_mov_x(mut a, 1, 0);
+    // None parks 0 in the payload lane (the wasm twin's law —
+    // the peek's retain/release read it; a dead block's pointer
+    // there resurrected its rc on the retain)
+    mn_movz(mut a, 1, 0);
     mn_movz(mut a, 0, 0);
     mn_ret64(mut a);
     return Result.Ok(0);
@@ -17651,7 +17680,10 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     // arriving from a 4-byte lane is the window OFFSET (<
     // 64MiB) — the sretain law's own dual test rebuilds the
     // pointer before any deref (a full pointer is >= 4GiB, the
-    // window base; deterministic both ways)
+    // window base; deterministic both ways). The zero guard
+    // rides ahead of it (the wasm pool-guard's law — a None
+    // row's payload carries 0, retaining nothing no-ops)
+    mn_cbz(mut a, 0, "rt_mkret_zero");
     mn_movz(mut a, 10, 0);
     mn_movk16(mut a, 10, 1024);
     mn_cmp_reg(mut a, 0, 10);
@@ -17662,12 +17694,17 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     mn_add_w_imm(mut a, 9, 9, 1);
     mn_str_w(mut a, 9, 0);
     mn_ret64(mut a);
+    a.label("rt_mkret_zero");
+    mn_ret64(mut a);
     return Result.Ok(0);
   }
   if name == "k.release" {
     // the linux twin with the walker lookup re-based: the table
     // rides [x27, id*8]; the ref boundary normalizes first (the
-    // retain arm's own dual test)
+    // retain arm's own dual test); the zero guard rides ahead of
+    // it (the retain twin's law — a None payload releases
+    // nothing)
+    mn_cbz(mut a, 0, "rt_mkrel_zero");
     mn_movz(mut a, 10, 0);
     mn_movk16(mut a, 10, 1024);
     mn_cmp_reg(mut a, 0, 10);
@@ -17689,6 +17726,8 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     mn_ldr_w_imm(mut a, 9, 19, 4);
     mn_cbnz(mut a, 9, "rt_mkrel_ret");
     a.label("rt_mkrel_ret");
+    mn_ret64(mut a);
+    a.label("rt_mkrel_zero");
     mn_ret64(mut a);
     return Result.Ok(0);
   }

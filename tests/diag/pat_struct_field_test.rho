@@ -1,0 +1,20 @@
+// spec: syntax §7 — STRUCT PATTERNS' field row (W.0.2.5b's
+// negative side): a named field must exist on the declaration
+// (both compilers' diagnostics share the substring)
+// expect: no field 'z'
+struct Pt {
+  x: i32,
+  y: i32,
+}
+fn main() -> i32 {
+  let p = Pt { x: 1, y: 2 };
+  match p {
+    Pt { x: _, y: _, z: 3 } => {
+      return 1;
+    },
+    _ => {
+      return 2;
+    },
+  }
+  return 0;
+}

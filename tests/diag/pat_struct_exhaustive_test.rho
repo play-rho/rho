@@ -1,0 +1,20 @@
+// spec: syntax §7 — a struct scrutinee is exhaustive only through
+// '_' or one irrefutable struct-pattern arm; literal field arms
+// are refutable and never close coverage (W.0.2.5b's negative row)
+// expect: match on a struct needs '_' or an irrefutable struct-pattern arm
+struct Pt {
+  x: i32,
+  y: i32,
+}
+fn main() -> i32 {
+  let p = Pt { x: 1, y: 2 };
+  match p {
+    Pt { x: 0, y: q } => {
+      return q;
+    },
+    Pt { x: 1, y: q } => {
+      return q;
+    },
+  }
+  return 0;
+}

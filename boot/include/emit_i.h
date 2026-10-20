@@ -277,6 +277,10 @@ void emit_row_store(Em *em, u32 p, u32 off, u32 v, Ty *ft);
 u32 slice_walker_of(Em *em, Ty *el);
 void emit_static_read(Em *em, Node *n, Sem *s);
 int emit_lane_bytes(ValType v);
+// W.0.2.5b: shared with emit_enum.c's struct-pattern arm (the
+// field rows load from the referenced object by byte offset)
+u32 row_byte_offset(ValType *lanes, u32 n, u32 k);
+WOp row_load_op(ValType lane);
 
 // emit_stmt.c (the emit.c split): shared helpers the statement layer
 // calls across the file boundary (pure moves from emit.c)

@@ -1,0 +1,72 @@
+// native84.rho — THE STRING-LITERAL PATTERN E2E (W.0.2.5a on the
+// native roads): byte equality through k.strequal (the seat
+// N1.1f-1 landed natively) — the tops (hit, miss, the
+// or-alternatives), the empty string, a computed scrutinee, and
+// the row contexts (a tuple element, an enum payload) riding the
+// same parked-lane reads. A wrong arm trips the value checks
+// (exit N); the full pass prints + exits 42.
+fn pick(n: i32) -> string {
+  if n == 0 {
+    return "alpha";
+  }
+  return "beta";
+}
+fn main() -> i32 {
+  // the tops — hit, miss, the or-alternatives
+  match pick(0) {
+    "alpha" => {},
+    _ => {
+      return 1;
+    },
+  }
+  match pick(1) {
+    "alpha" => {
+      return 2;
+    },
+    _ => {},
+  }
+  match pick(1) {
+    "alpha" | "beta" => {},
+    _ => {
+      return 3;
+    },
+  }
+  // the empty string and a computed scrutinee
+  let e: string = "";
+  match e {
+    "" => {},
+    _ => {
+      return 4;
+    },
+  }
+  let c: string = "com" + "puted";
+  match c {
+    "computed" => {},
+    _ => {
+      return 5;
+    },
+  }
+  // the row contexts: a tuple element and an enum payload
+  match ("left", 3) {
+    ("left", n) => {
+      if n != 3 {
+        return 6;
+      }
+    },
+    _ => {
+      return 7;
+    },
+  }
+  let o: Option[string] = Option.Some("pay");
+  match o {
+    Option.Some("pay") => {},
+    Option.Some(_) => {
+      return 8;
+    },
+    Option.None => {
+      return 9;
+    },
+  }
+  printf("strpat ok\n");
+  return 42;
+}

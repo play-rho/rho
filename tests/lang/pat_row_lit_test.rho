@@ -1,0 +1,186 @@
+// spec: syntax §7 — ROW-CONTEXT LITERAL PATTERNS: a literal in a
+// row context (an enum payload slot, a tuple element) keeps the
+// slot read and compares in the value's own kind — the
+// scalar-top law's OTHER arm (session 72's coverage sweep found
+// the bool/float payload literal classes had NO coverage on any
+// road; the wasm lanes land here, the native E2E rides the
+// staged native83 probe with the isel fix it exposed)
+// exit: 0
+// out: row-lit ok
+enum F {
+  N,
+  B(bool),
+  D(f64),
+}
+enum H {
+  P(i64),
+  Q(f64),
+}
+enum Byte {
+  Bu(u8),
+}
+enum Neg {
+  S(i8, i16),
+}
+enum Pair2 {
+  T(i32, f64),
+}
+fn main() -> i32 {
+  // the bool payload literal — the true/false arms both ways
+  match F.B(true) {
+    F.B(true) => {},
+    F.B(false) => {
+      return 1;
+    },
+    _ => {
+      return 2;
+    },
+  }
+  match F.B(false) {
+    F.B(true) => {
+      return 3;
+    },
+    F.B(false) => {},
+    _ => {
+      return 4;
+    },
+  }
+  // the float payload literal under the MIXED lane (bool + f64
+  // unify; the f64 bits park wide and reinterpret back)
+  match F.D(1.5) {
+    F.D(1.5) => {},
+    F.D(2.5) => {
+      return 5;
+    },
+    _ => {
+      return 6;
+    },
+  }
+  match F.D(2.5) {
+    F.D(1.5) => {
+      return 7;
+    },
+    F.D(2.5) => {},
+    _ => {
+      return 8;
+    },
+  }
+  // a computed float scrutinee (not a ctor immediate) — the
+  // bits come from arithmetic, then ride the same lane read
+  let w: f64 = 0.5 + 1.0;
+  match F.D(w) {
+    F.D(1.5) => {},
+    _ => {
+      return 9;
+    },
+  }
+  // the i64-vs-f64 lane: Q's f64 parks under the i64 winner
+  match H.Q(2.5) {
+    H.Q(2.5) => {},
+    _ => {
+      return 10;
+    },
+  }
+  // the int payload widths: the u8 extreme's hit + miss, the
+  // signed sub-32 pair with the negative lane through the
+  // binder arm's value check
+  match Byte.Bu(255) {
+    Byte.Bu(255) => {},
+    Byte.Bu(_) => {
+      return 11;
+    },
+  }
+  match Byte.Bu(200) {
+    Byte.Bu(255) => {
+      return 12;
+    },
+    Byte.Bu(m) => {
+      if m != 200 {
+        return 13;
+      }
+    },
+  }
+  match Neg.S(1, 2) {
+    Neg.S(1, 2) => {},
+    Neg.S(_, _) => {
+      return 14;
+    },
+  }
+  match Neg.S(0 - 1, 0 - 2) {
+    Neg.S(1, 2) => {
+      return 15;
+    },
+    Neg.S(a, b) => {
+      if a != -1 {
+        return 16;
+      }
+      if b != -2 {
+        return 17;
+      }
+    },
+  }
+  match H.P(0 - 7) {
+    H.P(7) => {
+      return 18;
+    },
+    H.P(n) => {
+      if n != -7 {
+        return 19;
+      }
+    },
+    _ => {
+      return 20;
+    },
+  }
+  // the tuple element literals — int, float, bool
+  match (7, 3) {
+    (7, 3) => {},
+    (7, _) => {
+      return 21;
+    },
+    _ => {
+      return 22;
+    },
+  }
+  match (2.5, 1) {
+    (2.5, n) => {
+      if n != 1 {
+        return 23;
+      }
+    },
+    _ => {
+      return 24;
+    },
+  }
+  match (true, 5) {
+    (true, m) => {
+      if m != 5 {
+        return 25;
+      }
+    },
+    _ => {
+      return 26;
+    },
+  }
+  // a literal at the SECOND payload slot (offset > 1, past the
+  // first field's span) with a binder beside it, and a guard
+  match Pair2.T(9, 0.5) {
+    Pair2.T(9, 0.5) => {},
+    Pair2.T(n, f) if n == 9 && f == 0.5 => {
+      return 27;
+    },
+    _ => {
+      return 28;
+    },
+  }
+  // or-alternatives over payload-lit variants (the OrJoin path
+  // with zero binders — every alternative binds the same names)
+  match F.D(2.5) {
+    F.D(1.5) | F.D(2.5) => {},
+    _ => {
+      return 29;
+    },
+  }
+  printf("row-lit ok\n");
+  return 0;
+}

@@ -281,14 +281,14 @@ static u32 ty_field_align(Ty *t) {
 // ---- multi-slot rows: a pair or an enum value in memory/locals -----------------------
 
 // byte offset of slot k within a row laid out in lane order
-static u32 row_byte_offset(ValType *lanes, u32 n, u32 k) {
+u32 row_byte_offset(ValType *lanes, u32 n, u32 k) {
     u32 bo = 0;
     for (u32 i = 0; i < k && i < n; i++)
         bo += (u32)emit_lane_bytes(lanes[i]);
     return bo;
 }
 
-static WOp row_load_op(ValType lane) {
+WOp row_load_op(ValType lane) {
     switch (lane) {
     case VT_I64: return OP_I64_LOAD;
     case VT_F64: return OP_F64_LOAD;

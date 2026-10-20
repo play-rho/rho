@@ -1,0 +1,105 @@
+// native85.rho — THE STRUCT-PATTERN E2E (W.0.2.5b on the native
+// roads): fields test at their byte offsets in the referenced
+// object (the borrow law — loads only, no retains) — literal
+// fields, binder fields, the subset form, a nested struct
+// pattern, the generic instance's substituted binder, and the
+// composed rows (a string field's binder AND literal — k.strequal
+// inside the arm; an f64 field's literal through FEq). A wrong
+// arm trips the value checks (exit N); the full pass prints +
+// exits 42.
+struct Pt {
+  x: i32,
+  y: i32,
+}
+struct Box2 {
+  s: string,
+  n: i32,
+}
+struct Wrap[T] {
+  v: T,
+}
+struct Box3 {
+  w: f64,
+  tag: i32,
+}
+struct Line {
+  a: Pt,
+  b: Pt,
+}
+fn main() -> i32 {
+  // the tops — literal fields, binders, the subset form
+  let p = Pt { x: 1, y: 2 };
+  match p {
+    Pt { x: 0, y: _ } => {
+      return 10;
+    },
+    Pt { x: 1, y: q } => {
+      if q != 2 {
+        return 11;
+      }
+    },
+    _ => {
+      return 12;
+    },
+  }
+  match p {
+    Pt { y: 2 } => {},
+    _ => {
+      return 13;
+    },
+  }
+  // a STRING field binder (the borrow law: loads, no retains)
+  let b = Box2 { s: "held", n: 7 };
+  match b {
+    Box2 { s: w, n: 7 } => {
+      if w != "held" {
+        return 14;
+      }
+    },
+    _ => {
+      return 15;
+    },
+  }
+  // a STRING field LITERAL (the strequal call inside the arm)
+  match b {
+    Box2 { s: "held", n: m } => {
+      if m != 7 {
+        return 16;
+      }
+    },
+    _ => {
+      return 17;
+    },
+  }
+  // the generic instance's binder (the substituted type)
+  let g: Wrap[i32] = Wrap[i32] { v: 7 };
+  match g {
+    Wrap { v: gv } => {
+      if gv + 1 != 8 {
+        return 18;
+      }
+    },
+  }
+  // the f64 field's literal rides FEq through the slot lane
+  let c2 = Box3 { w: 2.5, tag: 9 };
+  match c2 {
+    Box3 { w: 2.5, tag: 9 } => {},
+    _ => {
+      return 19;
+    },
+  }
+  // a NESTED struct pattern over a struct-typed field
+  let l = Line { a: Pt { x: 6, y: 7 }, b: Pt { x: 8, y: 9 } };
+  match l {
+    Line { a: Pt { x: 6, y: ay }, b: _ } => {
+      if ay != 7 {
+        return 20;
+      }
+    },
+    _ => {
+      return 21;
+    },
+  }
+  printf("structpat ok\n");
+  return 42;
+}

@@ -1,0 +1,153 @@
+// spec: syntax §7 — STRUCT PATTERNS (W.0.2.5b): `Pt { x: pat, … }`
+// matches the referenced object's fields; irrefutable when every
+// field sub-pattern is; a struct scrutinee is exhaustive only
+// through `_` or one irrefutable struct-pattern arm. Fields test
+// at their byte offsets in the referenced object; unnamed fields
+// carry no test (a pattern may name any subset of the fields)
+// exit: 0
+// out: lit 2
+// out: sub 4
+// out: nest 7
+// out: guard 1
+// out: or1 2
+// out: or2 9
+// out: ornest1 5 4
+// out: ornest2 5 4
+// out: var 1 2
+// out: gen 8
+// out: irref 3 4
+// out: f64 2.5
+struct Pt {
+  x: i32,
+  y: i32,
+}
+struct Line {
+  a: Pt,
+  b: Pt,
+}
+struct Cell {
+  n: i32,
+  w: f64,
+}
+struct Wrap[T] {
+  v: T,
+}
+fn main() -> i32 {
+  let p = Pt { x: 1, y: 2 };
+  // the literal field's hit; the miss falls through to the binder arm
+  match p {
+    Pt { x: 0, y: q } => {
+      printf("lit {}\n", q);
+    },
+    Pt { x: 1, y: q } => {
+      printf("lit {}\n", q);
+    },
+    _ => {
+      printf("lit miss\n");
+    },
+  }
+  // a SUBSET pattern: only y is named; x rides unnamed (no test)
+  let s = Pt { x: 4, y: 5 };
+  match s {
+    Pt { y: 5 } => {
+      printf("sub {}\n", s.x);
+    },
+    _ => {
+      printf("sub miss\n");
+    },
+  }
+  // a nested struct pattern over a struct-typed field
+  let l = Line { a: Pt { x: 6, y: 7 }, b: Pt { x: 8, y: 9 } };
+  match l {
+    Line { a: Pt { x: 6, y: ay }, b: _ } => {
+      printf("nest {}\n", ay);
+    },
+    _ => {
+      printf("nest miss\n");
+    },
+  }
+  // a guard over a binder field
+  match p {
+    Pt { x: gx } if gx == 1 => {
+      printf("guard {}\n", gx);
+    },
+    _ => {
+      printf("guard miss\n");
+    },
+  }
+  // or-alternatives bind the identical name set — the hit and the
+  // miss rows
+  match p {
+    Pt { x: 0, y: oy } | Pt { x: 1, y: oy } => {
+      printf("or1 {}\n", oy);
+    },
+    _ => {
+      printf("or1 miss\n");
+    },
+  }
+  match s {
+    Pt { x: 0, y: oy } | Pt { x: 9, y: oy } => {
+      printf("or2 miss\n");
+    },
+    Pt { x: ox, y: oy } => {
+      printf("or2 {}\n", ox + oy);
+    },
+  }
+  // NESTED struct binders inside or-alternatives (the join-temp
+  // law's deep shape — both parkings pinned: the first
+  // alternative's hit and the second's; the 0-placeholder defect
+  // class W.0.2.5b's oj threading fixed)
+  let lo = Line { a: Pt { x: 3, y: 4 }, b: Pt { x: 5, y: 6 } };
+  match lo {
+    Line { a: Pt { x: 3, y: ny }, b: Pt { x: nx, y: _ } } | Line { a: Pt { x: 0, y: ny }, b: Pt { x: nx, y: _ } } => {
+      printf("ornest1 {} {}\n", nx, ny);
+    },
+    _ => {
+      printf("ornest1 miss\n");
+    },
+  }
+  match lo {
+    Line { a: Pt { x: 0, y: ny }, b: Pt { x: nx, y: _ } } | Line { a: Pt { x: 3, y: ny }, b: Pt { x: nx, y: _ } } => {
+      printf("ornest2 {} {}\n", nx, ny);
+    },
+    _ => {
+      printf("ornest2 miss\n");
+    },
+  }
+  // a struct pattern nested in a variant payload
+  let o = Option.Some(Pt { x: 1, y: 2 });
+  match o {
+    Option.Some(Pt { x: vx, y: vy }) => {
+      printf("var {} {}\n", vx, vy);
+    },
+    Option.None => {
+      printf("var none\n");
+    },
+  }
+  // a GENERIC instance: the binder wears the substituted type
+  // (the checker's fix rides this row — the raw 'T' refused +)
+  let w: Wrap[i32] = Wrap[i32] { v: 7 };
+  match w {
+    Wrap { v: g } => {
+      printf("gen {}\n", g + 1);
+    },
+  }
+  // the irrefutable arm alone closes a struct scrutinee (no `_`)
+  let q = Pt { x: 3, y: 4 };
+  match q {
+    Pt { x: ix, y: iy } => {
+      printf("irref {} {}\n", ix, iy);
+    },
+  }
+  // an f64 field's literal rides the slot lane's FEq compare
+  let c = Cell { n: 1, w: 2.5 };
+  match c {
+    Cell { n: 1, w: 2.5 } => {
+      printf("f64 {}\n", c.w);
+    },
+    _ => {
+      printf("f64 miss\n");
+    },
+  }
+  return 0;
+}

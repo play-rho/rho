@@ -1,0 +1,122 @@
+// spec: syntax §7 — STRING LITERAL PATTERNS (W.0.2.5a): the
+// literal class includes string; a string scrutinee matches its
+// literal arms by byte equality (k.strequal — the == law), with
+// or-alternatives, guards, and the row contexts (a tuple element,
+// an enum payload) riding the same read
+// exit: 0
+// out: miss _ ok
+// out: lit2 ok
+// out: or1 or2
+// out: guard7
+// out: empty
+// out: comp ok
+// out: esc ok
+// out: tup 3
+// out: pay ok
+fn pick(n: i32) -> string {
+  if n == 0 {
+    return "alpha";
+  }
+  return "beta";
+}
+fn main() -> i32 {
+  // the miss falls to `_`; the hit arm binds nothing
+  let s: string = "xyz";
+  match s {
+    "abc" => {
+      printf("hit\n");
+    },
+    _ => {
+      printf("miss _ ok\n");
+    },
+  }
+  match pick(0) {
+    "alpha" => {
+      printf("lit2 ok\n");
+    },
+    _ => {
+      printf("lit2 miss\n");
+    },
+  }
+  // or-alternatives over string literals — the hit and the miss
+  match pick(1) {
+    "alpha" | "beta" => {
+      printf("or1 ");
+    },
+    _ => {
+      printf("or1 miss ");
+    },
+  }
+  match pick(2) {
+    "alpha" | "gamma" => {
+      printf("or2 miss ");
+    },
+    _ => {
+      printf("or2\n");
+    },
+  }
+  // a guard after the literal arm (the guard runs post-match,
+  // the binder in scope — the concat rides the runtime bytes)
+  let g: string = "seven";
+  match g {
+    w if w == "se" + "ven" => {
+      printf("guard7\n");
+    },
+    _ => {
+      printf("guard miss\n");
+    },
+  }
+  // the empty string is a literal arm too
+  let e: string = "";
+  match e {
+    "" => {
+      printf("empty\n");
+    },
+    _ => {
+      printf("empty miss\n");
+    },
+  }
+  // a computed scrutinee (the pool literal vs runtime bytes)
+  let c: string = "com" + "puted";
+  match c {
+    "computed" => {
+      printf("comp ok\n");
+    },
+    _ => {
+      printf("comp miss\n");
+    },
+  }
+  // escapes decode before the compare
+  let t: string = "a\tb";
+  match t {
+    "a\tb" => {
+      printf("esc ok\n");
+    },
+    _ => {
+      printf("esc miss\n");
+    },
+  }
+  // a row context: the string as a TUPLE ELEMENT literal
+  match ("left", 3) {
+    ("left", n) => {
+      printf("tup {}\n", n);
+    },
+    _ => {
+      printf("tup miss\n");
+    },
+  }
+  // a row context: the string as an ENUM PAYLOAD literal
+  let o: Option[string] = Option.Some("pay");
+  match o {
+    Option.Some("pay") => {
+      printf("pay ok\n");
+    },
+    Option.Some(_) => {
+      printf("pay miss\n");
+    },
+    Option.None => {
+      printf("pay none\n");
+    },
+  }
+  return 0;
+}
