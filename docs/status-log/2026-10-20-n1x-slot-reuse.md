@@ -12,6 +12,44 @@ is [TODO.md](../../TODO.md).
 
 ---
 
+### 2026-10-20 (session 75, second cut) — THE ACTIVE-SET SWEEP: the O(calls × vregs) live-across debt retired (both isels linear)
+
+- The cut: session 71 registered the debt (after the args hoist,
+  the remaining per-call nr-scan was the isel's quad); session
+  73's ring flight ran the FULL 3h cap with no diagnostic — the
+  sweep was the prime suspect. The re-cut: candidates ride START
+  order via a COUNTING SORT over the position space (base is
+  monotonic across blocks; the key domain is one past the last
+  term position), and the per-call scan is one fused pass over
+  the ACTIVE list — births enter (start <= cpos), dead entries
+  drop (end <= cpos), live survivors FLAG AND LEAVE (slot_needs
+  is sticky — a flagged vreg never rides a scan again), and the
+  birth call's own dst + row tails keep their seat for the later
+  calls they survive. Each vreg enters once and leaves once: the
+  whole sweep is O(insts + vregs + calls).
+- EQUIVALENCE, proved two ways: (1) the differential driver —
+  the boundary shape (a param live across a call; a const born
+  before one call, dying as the next call's arg; a call's OWN
+  dst surviving its birth call and parking at the later one)
+  built byte-identical under the old scan and the new sweep on
+  BOTH isels (186/164 bytes, compared in full); (2) the battery
+  — the same shape's exact bytes pinned as the regression hold
+  (127/127; the prologue's frame size IS the slot set's
+  observable).
+- Measured: native81's 600-row build 361s -> 343s (modest — the
+  shape's fn carries ~600 calls × ~3.6k vregs ≈ 2M checks ≈ 18s
+  of interpreter time; the old law's cost scales exactly with
+  that product). The payoff target is the ring child's big fns
+  (thousands of calls × ~10k vregs = O(10^8) checks under the
+  old law). Corpus 378/378 unchanged; the smoke re-flown whole.
+- The capture-driver lesson (twice re-learned): hand-built call
+  rows must ride the RT module emitters (`isel_module_rt_*` with
+  the rt list — bare `isel_amd64` refuses out-of-module callees
+  by design), and call args must be REGISTER values (a literal
+  arg refuses; seat the const first).
+
+---
+
 ### 2026-10-20 (session 75) — THE WIDEN PROPAGATION: the form law's mac correction (mac74's walker segfaults; session 74's smoke claim was partial AGAIN)
 
 - Session brief: review the uncommitted tree (session 74's

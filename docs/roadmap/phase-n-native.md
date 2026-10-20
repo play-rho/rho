@@ -1134,6 +1134,29 @@ and `intrinsics.native` (D6).
       (lane typing, the ref guard's dst arm, lane0_signed); the
       honest fix records the tail's types at the rewrite — its
       own small cut. Full record in the live log.]
+      [SESSION 75's SECOND CUT LANDED 2026-10-20 — THE ACTIVE-SET
+      SWEEP, the O(calls × vregs) live-across named debt RETIRED
+      (session 71 registered it after the args hoist; session 73's
+      full-cap ring flight named it the prime suspect for the
+      child build's patience death). The reg-homed candidates now
+      ride START order (a counting sort over the position space —
+      the block/inst walk's own domain, no comparison sort), and
+      the per-call scan holds only UNFLAGGED live vregs: every
+      survivor of a call's fused scan flags and leaves (slot_needs
+      is sticky), so each vreg rides a scan O(1) times and the
+      whole sweep is linear — the flagged set provably the old
+      nr-scan's set (start <= cpos < end over reg-homed, the
+      birth call's own dst + row tails excluded, keeping their
+      chance at the later calls they survive). Both isels' twins
+      seated. PROOF: the differential driver (the boundary shape
+      — a param live across a call, a const live between two
+      calls, a call dst surviving its birth call) byte-identical
+      pre/post on BOTH isels; the battery pins the shape's exact
+      bytes (127/127 — the frame size is the slot set's
+      observable); corpus 378/378; native81's 600-row build 361s
+      -> 343s (the shape's fn is small; the payoff scales with
+      calls × vregs — the ring child's big fns were O(10^8)
+      checks under the old law); the full smoke re-flown whole.]
       [SESSION 61 LANDED 2026-10-17, three slices — full records
       in the live log: (1) test 61's negative side completed
       (both named refusals pinned on BOTH isels, each by isel

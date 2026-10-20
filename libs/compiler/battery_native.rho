@@ -8190,5 +8190,72 @@ test "native seam session 75: the mac widen propagation (producer -> param -> ad
     assert(rf.reg_tys.get(0).get() == IrTy.Buf2);
     assert(rf.reg_lanes.get(1).get() == 1);
     assert(rf.reg_tys.get(1).get() == IrTy.Buf2);
-  };
+  }
+}
+test "native seam session 75b: the live-across active-set sweep pins its boundaries (byte-identical to the old nr-scan)" {
+  // THE ACTIVE-SET SWEEP's equivalence pin: the boundary shape
+  // — a param live across a call, a const live from before one
+  // call to its arg seat at the next, a call's OWN dst surviving
+  // its birth call to park at the later one — must build the
+  // EXACT bytes the old O(calls x vregs) scan built (the
+  // differential driver proved full byte-identity pre/post; the
+  // pins below are the regression hold: the frame size is the
+  // slot set's observable)
+  let mut im = Vec[Inst] { buf: [], n: 0 };
+  im.push(Inst { dst: 1, op: IrOp.Const(Val.I64(5)) });
+  im.push(Inst { dst: 2, op: IrOp.Const(Val.I64(1)) });
+  let mut ca = Vec[Val] { buf: [], n: 0 };
+  ca.push(Val.Reg(1));
+  im.push(Inst { dst: 3, op: IrOp.Call("k.release", ca) });
+  im.push(Inst { dst: 4, op: IrOp.Bin(BinKind.Add, Val.Reg(3), Val.Reg(0)) });
+  let mut ca2 = Vec[Val] { buf: [], n: 0 };
+  ca2.push(Val.Reg(2));
+  im.push(Inst { dst: 5, op: IrOp.Call("k.release", ca2) });
+  im.push(Inst { dst: 6, op: IrOp.Bin(BinKind.Add, Val.Reg(5), Val.Reg(3)) });
+  let mut bm = Vec[IrBlock] { buf: [], n: 0 };
+  bm.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: im, term: Term.Ret(Val.Reg(6)) });
+  let p0 = Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I64 }], n: 1 };
+  let f = IrFunc { name: "swp", params: p0, ret: IrTy.I64, ret_void: false, blocks: bm, next_reg: 7, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: iv64(7), ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  let mut fns = Vec[IrFunc] { buf: [], n: 0 };
+  fns.push(f);
+  let rt = Vec[string] { buf: ["k.release"], n: 1 };
+  match isel_module_rt_amd64(fns, rt) {
+    Result.Err(e) => {
+      panic("swp-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) as i32 == 186);
+      // the prologue's frame: sub rsp,32 — FOUR 8-byte slots
+      // (p0 parks at call1; v2 parks at call1; v3 parks at
+      // call2; the args' own seats) — the slot set the sweep
+      // must reproduce exactly
+      assert(b[4] == 72 && b[5] == 129 && b[6] == 236 && b[7] == 32);
+      // v0's park after its def seat: mov [rbp-8],rbp-reg
+      assert(b[34] == 72 && b[35] == 137 && b[36] == 69);
+      // the second call's park of v3 (the birth-call survivor)
+      assert(b[55] == 72 && b[56] == 137 && b[57] == 199);
+    },
+  }
+  let mut fns2 = Vec[IrFunc] { buf: [], n: 0 };
+  fns2.push(f);
+  let rt2 = Vec[string] { buf: ["k.release"], n: 1 };
+  match isel_module_rt_arm64(fns2, rt2) {
+    Result.Err(e) => {
+      panic("swp-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) as i32 == 164);
+      // PACIBSP; STUR X0,[SP,#-32] (the param's park — the
+      // frame's four seats ride the negative-immediate stores)
+      assert(wd(b, 0) == 3506488319);
+      assert(wd(b, 16) == 4177527776);
+      // the const seats: MOVZ X1,#5; MOVZ X2,#1
+      assert(wd(b, 8) == 3531604129);
+      assert(wd(b, 12) == 3531604002);
+      // the second call's park of v3 (the birth-call survivor)
+      assert(wd(b, 76) == 2852193248);
+      // the epilogue's RET
+      assert(wd(b, 88) == 3596551104);
+    },
+  }
 }

@@ -4299,6 +4299,78 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       fi = fi + 1;
     }
   };
+  // THE ACTIVE-SET SWEEP (the N1.x named debt retired — the
+  // live-across walk was O(calls × vregs), the ring leg-2's
+  // patience killer): the reg-homed candidates ride START order
+  // (a counting sort over the position space — deterministic,
+  // no comparison sort), and the active list holds only
+  // UNFLAGGED live vregs: every survivor of a call's scan flags
+  // and leaves (slot_needs is sticky), so each vreg rides a
+  // scan O(1) times and the whole sweep is linear. The flagged
+  // set is the old per-call nr-scan's set exactly — start <=
+  // cpos < end over reg-homed vregs, the call's own dst + row
+  // tails excluded at their birth call (they keep their chance
+  // at the later calls they survive)
+  let mut lacand = Vec[usize] { buf: [], n: 0 };
+  let mut lanext: usize = 0;
+  let mut laact = Vec[usize] { buf: [], n: 0 };
+  {
+    // the key domain: one past the last block's term position
+    let mut lspan: i32 = 0;
+    let mut lsb: usize = 0;
+    while lsb < f.blocks.len() {
+      let llim = base.get(lsb).get() + f.blocks.get(lsb).get().insts.len() as i32 + 2;
+      if llim > lspan {
+        lspan = llim;
+      }
+      lsb = lsb + 1;
+    }
+    let mut lkcnt = Vec[i32] { buf: [], n: 0 };
+    let mut lkoff = Vec[i32] { buf: [], n: 0 };
+    {
+      let mut lhk: usize = 0;
+      while lhk < lspan as usize + 2 {
+        lkcnt.push(0);
+        lkoff.push(0);
+        lhk = lhk + 1;
+      }
+    };
+    let mut lnh: usize = 0;
+    {
+      let mut lhr: usize = 0;
+      while lhr < nr {
+        if sel.reg_of.get(lhr).get() != "" {
+          let lst = ivs.get(lhr).get().start;
+          lkcnt.set((lst + 1) as usize, lkcnt.get((lst + 1) as usize).get() + 1);
+          lnh = lnh + 1;
+        }
+        lhr = lhr + 1;
+      }
+    };
+    // the placed order: lkoff[i] = the first seat for start i-1
+    let mut lacc: i32 = 0;
+    {
+      let mut lki: usize = 0;
+      while lki < lspan as usize + 2 {
+        lkoff.set(lki, lacc);
+        lacc = lacc + lkcnt.get(lki).get();
+        lki = lki + 1;
+      }
+    };
+    lacand = Vec[usize] { buf: make([]usize, lnh, 0), n: lnh };
+    {
+      let mut lhp: usize = 0;
+      while lhp < nr {
+        if sel.reg_of.get(lhp).get() != "" {
+          let lst2 = ivs.get(lhp).get().start;
+          let lat = lkoff.get((lst2 + 1) as usize).get();
+          lacand.set(lat as usize, lhp);
+          lkoff.set((lst2 + 1) as usize, lat + 1);
+        }
+        lhp = lhp + 1;
+      }
+    }
+  };
   // the call slots ride the same frame: every Call's args and
   // live-across values need a slot BEFORE the prologue sizes the
   // frame (the through-memory discipline — a reg-homed value
@@ -4343,14 +4415,33 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               ci = ci + 1;
             }
             // live across (defined at/before, used after; the dst
-            // and its buf2 tail lane are born at the call)
+            // and its buf2 tail lane are born at the call) — the
+            // active-set scan: the births first (every candidate
+            // defined at/before the call enters), then ONE fused
+            // pass — dead entries drop, live survivors flag and
+            // leave (slot_needs is sticky — a flagged vreg never
+            // rides a scan again), and the birth call's own dst +
+            // tails keep their seat for the later calls
+            while lanext < lacand.len() && ivs.get(lacand.get(lanext).get()).get().start <= cpos {
+              laact.push(lacand.get(lanext).get());
+              lanext = lanext + 1;
+            }
+            let mut law: usize = 0;
             let mut ri: usize = 0;
-            while ri < nr {
-              let iv = ivs.get(ri).get();
-              if ri != dst2 && !(pdst && ri > dst2 && ri < dst2 + dstw2) && iv.start <= cpos && iv.end > cpos && sel.reg_of.get(ri).get() != "" {
-                slot_needs.set(ri, true);
+            while ri < laact.len() {
+              let vr = laact.get(ri).get();
+              if ivs.get(vr).get().end > cpos {
+                if vr == dst2 || pdst && vr > dst2 && vr < dst2 + dstw2 {
+                  laact.set(law, vr);
+                  law = law + 1;
+                } else {
+                  slot_needs.set(vr, true);
+                }
               }
               ri = ri + 1;
+            }
+            while laact.len() > law {
+              let _lad = laact.pop();
             }
           },
           _ => {},
@@ -9288,6 +9379,75 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
     }
   };
   // (the shared asm arrives pre-built; the prologue follows)
+  // THE ACTIVE-SET SWEEP (the amd64 twin's law — the N1.x named
+  // debt retired): the reg-homed candidates ride START order (a
+  // counting sort over the position space), and the active list
+  // holds only UNFLAGGED live vregs — every survivor of a call's
+  // scan flags and leaves (slot_needs is sticky), so each vreg
+  // rides a scan O(1) times and the whole sweep is linear; the
+  // flagged set is the old per-call nr-scan's set exactly (the
+  // birth call's own dst + row tails excluded, keeping their
+  // chance at the later calls they survive)
+  let mut lacand = Vec[usize] { buf: [], n: 0 };
+  let mut lanext: usize = 0;
+  let mut laact = Vec[usize] { buf: [], n: 0 };
+  {
+    // the key domain: one past the last block's term position
+    let mut lspan: i32 = 0;
+    let mut lsb: usize = 0;
+    while lsb < f.blocks.len() {
+      let llim = base.get(lsb).get() + f.blocks.get(lsb).get().insts.len() as i32 + 2;
+      if llim > lspan {
+        lspan = llim;
+      }
+      lsb = lsb + 1;
+    }
+    let mut lkcnt = Vec[i32] { buf: [], n: 0 };
+    let mut lkoff = Vec[i32] { buf: [], n: 0 };
+    {
+      let mut lhk: usize = 0;
+      while lhk < lspan as usize + 2 {
+        lkcnt.push(0);
+        lkoff.push(0);
+        lhk = lhk + 1;
+      }
+    };
+    let mut lnh: usize = 0;
+    {
+      let mut lhr: usize = 0;
+      while lhr < nr {
+        if sel.reg_of.get(lhr).get() != "" {
+          let lst = ivs.get(lhr).get().start;
+          lkcnt.set((lst + 1) as usize, lkcnt.get((lst + 1) as usize).get() + 1);
+          lnh = lnh + 1;
+        }
+        lhr = lhr + 1;
+      }
+    };
+    // the placed order: lkoff[i] = the first seat for start i-1
+    let mut lacc: i32 = 0;
+    {
+      let mut lki: usize = 0;
+      while lki < lspan as usize + 2 {
+        lkoff.set(lki, lacc);
+        lacc = lacc + lkcnt.get(lki).get();
+        lki = lki + 1;
+      }
+    };
+    lacand = Vec[usize] { buf: make([]usize, lnh, 0), n: lnh };
+    {
+      let mut lhp: usize = 0;
+      while lhp < nr {
+        if sel.reg_of.get(lhp).get() != "" {
+          let lst2 = ivs.get(lhp).get().start;
+          let lat = lkoff.get((lst2 + 1) as usize).get();
+          lacand.set(lat as usize, lhp);
+          lkoff.set((lst2 + 1) as usize, lat + 1);
+        }
+        lhp = lhp + 1;
+      }
+    }
+  };
   // the call slots ride the same frame (the amd64 twin): every
   // Call's args and live-across values need a slot BEFORE the
   // prologue sizes the frame
@@ -9327,14 +9487,31 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
               ci = ci + 1;
             }
             // live across (defined at/before, used after; the dst
-            // and its buf2 tail lane are born at the call)
+            // and its buf2 tail lane are born at the call) — the
+            // active-set scan (the amd64 twin's law): births,
+            // then ONE fused pass — dead entries drop, live
+            // survivors flag and leave, the birth call's own dst +
+            // tails keep their seat for the later calls
+            while lanext < lacand.len() && ivs.get(lacand.get(lanext).get()).get().start <= cpos {
+              laact.push(lacand.get(lanext).get());
+              lanext = lanext + 1;
+            }
+            let mut law: usize = 0;
             let mut ri: usize = 0;
-            while ri < nr {
-              let iv = ivs.get(ri).get();
-              if ri != dst2 && !(pdst && ri > dst2 && ri < dst2 + dstw2) && iv.start <= cpos && iv.end > cpos && sel.reg_of.get(ri).get() != "" {
-                slot_needs.set(ri, true);
+            while ri < laact.len() {
+              let vr = laact.get(ri).get();
+              if ivs.get(vr).get().end > cpos {
+                if vr == dst2 || pdst && vr > dst2 && vr < dst2 + dstw2 {
+                  laact.set(law, vr);
+                  law = law + 1;
+                } else {
+                  slot_needs.set(vr, true);
+                }
               }
               ri = ri + 1;
+            }
+            while laact.len() > law {
+              let _lad = laact.pop();
             }
           },
           _ => {},
