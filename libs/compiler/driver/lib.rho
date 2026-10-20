@@ -3737,6 +3737,14 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               return Result.Err("check: " + e);
             },
             Result.Ok(ck) => {
+              // THE PROGRESS MARKERS (session 76, the ring's
+              // patience question): the capped leg-2 flights die
+              // with no diagnostic — a wedge and a slow build are
+              // indistinguishable at the cap. One stderr line per
+              // phase (and per lowered module) makes the next
+              // flight's log readable at a glance; artifacts are
+              // untouched (stderr never rides the bytes)
+              eprintf("native: checked\n");
               let ls = ir.assign_layouts(ck);
               let es = ir.assign_es(ck);
               let mut funcs = Vec[IrFunc] { buf: [], n: 0 };
@@ -3746,6 +3754,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               let mut mi: usize = 0;
               while mi < ck.g.modules.len() {
                 let m = ck.g.modules.get(mi).get();
+                eprintf("native: lower {} ({} fns)\n", m.path, funcs.len() as i64);
                 let mut di: usize = 0;
                 while di < m.pf.decls.len() {
                   let d = m.pf.decls.get(di).get();
@@ -3857,6 +3866,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               if mac == 1 {
                 pstrs = native_mac_print_rewrite(funcs);
               }
+              eprintf("native: rewrites ({} fns)\n", funcs.len() as i64);
               // H1b: the refcount ops rewrite onto the kernel-call
               // surface BEFORE the const fixup (the rewrite's own
               // operands are all registers)
@@ -4526,6 +4536,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               };
               let gseed: i64 = GCELL_BASE + gbytes;
               if arch == "amd64" {
+                eprintf("native: isel amd64 ({} fns)\n", ordered.len() as i64);
                 match isel_module_rt_wpg_amd64(ordered, rt, wslots, pool_top, gcells, gseed) {
                   Result.Err(e) => {
                     return Result.Err("native: " + e);
@@ -4638,6 +4649,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   rt.push("mac.print");
                   rt.push("mac.eprint");
                 }
+                eprintf("native: isel mac-arm64 ({} fns)\n", ordered.len() as i64);
                 match isel_module_rt_mac_g_arm64(ordered, rt, wslots, 0, pool, gcells, gseed) {
                   Result.Err(e) => {
                     return Result.Err("native: " + e);
@@ -4662,6 +4674,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                 }
               }
               if arch == "arm64" {
+                eprintf("native: isel arm64 ({} fns)\n", ordered.len() as i64);
                 match isel_module_rt_wpg_arm64(ordered, rt, wslots, pool_top, gcells, gseed) {
                   Result.Err(e) => {
                     return Result.Err("native: " + e);
