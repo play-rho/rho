@@ -418,7 +418,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82 native84 native85; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82 native83 native84 native85 native86; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -873,6 +873,27 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^scalar-top ok$' \
         || fail "cli82 $arch: the scalar-top row is wrong ($out)"
       say "leg 3 ok: native82 $arch runs the scalar-top match family (bool/int/float/or rows, value-checked — exit 42)"
+    elif [ "$probe" = native83 ]; then
+      [ "$rc" = 42 ] || fail "cli83 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      # THE ROW-CONTEXT LITERAL PATTERN E2E (session 72's staged
+      # probe, unstaged by the lane-0 form law): bool/float/int
+      # payload literals at every lane width — the NEGATIVE
+      # sub-32/int payloads were the named defect (the parked
+      # slot's upper word lost the sign on both isels; positive
+      # values passed always, so no prior E2E had caught it)
+      printf '%s\n' "$out" | grep -q '^row-lit ok$' \
+        || fail "cli83 $arch: the row-lit row is wrong ($out)"
+      say "leg 3 ok: native83 $arch runs the row-context literal family (bool/float/int payload literals, negative sub-32 rows — value-checked, exit 42)"
+    elif [ "$probe" = native86 ]; then
+      [ "$rc" = 42 ] || fail "cli86 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      # THE LANE-0 FORM LAW E2E (N1.x's settlement): negative i32
+      # arithmetic, the wrap boundaries, the shift-count mask,
+      # big/negative i64 products, the i64->i32 cast wrap, the
+      # enum payload parks, the unsigned compare — all through
+      # runtime-opaque operands
+      printf '%s\n' "$out" | grep -q '^form-law ok$' \
+        || fail "cli86 $arch: the form-law row is wrong ($out)"
+      say "leg 3 ok: native86 $arch runs the lane-0 form law family (negatives, wraps, casts, payload parks — value-checked, exit 42)"
     elif [ "$probe" = native84 ]; then
       [ "$rc" = 42 ] || fail "cli84 $arch: expected rc=42, got '${rc:-none}' ($out)"
       # THE STRING-LITERAL PATTERN E2E (W.0.2.5a on the native
@@ -1495,6 +1516,34 @@ if [ -x ./build/rho-self ]; then
     cmp -s "$TMP/mac85.exp" "$TMP/mac85.out" \
         || fail "mac85 structpat: ($(cat "$TMP/mac85.out" | tr '\n' ' '))"
     say "leg 4 ok: the struct-pattern family execs on the mac host (byte-offset field tests, nested + generic + string/f64 fields, value-checked — exit 42)"
+    cp tests/ir/native83.rho "$TMP/mac83.rho"
+    cap 120 ./build/rho-self build "$TMP/mac83.rho" --target=native-mac-arm64 \
+        > "$TMP/mac83.log" 2>&1 \
+        || fail "rho-self native-mac rowlit build: $(tail -1 "$TMP/mac83.log")"
+    cp "$TMP/mac83.mac-arm64" "$TMP/mac83.run"
+    chmod +x "$TMP/mac83.run"
+    o83=$(cap 20 "$TMP/mac83.run" 2>/dev/null)
+    o83rc=$(cap 20 "$TMP/mac83.run" >/dev/null 2>&1; echo $?)
+    [ "$o83rc" = 42 ] || fail "mac83 exec: expected rc=42, got '$o83rc'"
+    printf 'row-lit ok\n' > "$TMP/mac83.exp"
+    printf '%s\n' "$o83" > "$TMP/mac83.out"
+    cmp -s "$TMP/mac83.exp" "$TMP/mac83.out" \
+        || fail "mac83 rowlit: ($(cat "$TMP/mac83.out" | tr '\n' ' '))"
+    say "leg 4 ok: the row-context literal family execs on the mac host (bool/float/int payload literals, negative sub-32 rows — value-checked, exit 42)"
+    cp tests/ir/native86.rho "$TMP/mac86.rho"
+    cap 120 ./build/rho-self build "$TMP/mac86.rho" --target=native-mac-arm64 \
+        > "$TMP/mac86.log" 2>&1 \
+        || fail "rho-self native-mac formlaw build: $(tail -1 "$TMP/mac86.log")"
+    cp "$TMP/mac86.mac-arm64" "$TMP/mac86.run"
+    chmod +x "$TMP/mac86.run"
+    o86=$(cap 20 "$TMP/mac86.run" 2>/dev/null)
+    o86rc=$(cap 20 "$TMP/mac86.run" >/dev/null 2>&1; echo $?)
+    [ "$o86rc" = 42 ] || fail "mac86 exec: expected rc=42, got '$o86rc'"
+    printf 'form-law ok\n' > "$TMP/mac86.exp"
+    printf '%s\n' "$o86" > "$TMP/mac86.out"
+    cmp -s "$TMP/mac86.exp" "$TMP/mac86.out" \
+        || fail "mac86 formlaw: ($(cat "$TMP/mac86.out" | tr '\n' ' '))"
+    say "leg 4 ok: the lane-0 form law family execs on the mac host (negatives, wraps, casts, payload parks — value-checked, exit 42)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

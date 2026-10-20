@@ -1018,6 +1018,122 @@ and `intrinsics.native` (D6).
       lane-0 slot law (sign-extend at the park, or width-correct
       read+compare) — its own cut, before the native83 smoke
       legs.]
+      [LANDED 2026-10-20 (session 74) — THE LANE-0 FORM LAW, the
+      defect's settlement and the SWEEP BEYOND IT. The cut's own
+      ground-truth probe (runtime-opaque negatives through fn
+      boundaries — the const folder had masked the arithmetic
+      class in every earlier repro) found the registered defect
+      was ONE INSTANCE of a whole missing discipline, four
+      divergences deep on arm64, two on amd64: (1) THE MADD
+      SF-BIT — arm64's register mul emitted sf=0 MADD
+      unconditionally: EVERY i64 product past 2^32 truncated
+      (2^40*4 read 0; no prior E2E had ever multiplied big i64s
+      natively); (2) THE LANE-0 ARITHMETIC FORMS — a lane-0 op
+      computed in mixed widths (arm64's mul was W-form zeroing
+      the top while add/sub ran X-form; amd64 all X-form), so
+      wasm's mod-2^32 semantics diverged on wrap (INT32_MAX +
+      INT32_MAX read 4294967294 ≠ -2) and on negative canonical
+      forms; (3) THE I64->I32 CAST zero-extended its truncation
+      ((0-1i64) as i32 compared ≠ -1, both isels); (4) THE
+      REGISTERED SLOT PARK (the payload bind class). THE SETTLED
+      LAW: a lane-0 int value's CANONICAL GPR form is the
+      extended 64-bit form of its 32-bit bits — sign-extended
+      for the signed class (I32/I8/I16 — the loads' own movsxd
+      law, generalized to every producer), zero-extended for the
+      unsigned kinds and the row lanes; lane-0 ARITHMETIC
+      computes in the W forms (exactly wasm's mod-2^32 domain,
+      the shift-count mask to 31 included) then canonicalizes
+      (sxtw/movsxd for signed dsts; the W write itself
+      zero-extends the unsigned); the I32 cast target is
+      wrap-then-sign-extend for EVERY source; a parked slot's
+      upper dword is don't-care bytes — every lane-0 READ
+      normalizes to the reader's own canonical form (slot_park's
+      sgn0 seat); int compares stay 64-bit over canonical forms.
+      Seated: arm64_bin (lane+sign aware, the MADD sf fix),
+      amd64's Bin op forms (32-bit + movsxd), Neg (W-form + extend),
+      both cast emitters' I32 tail, both slot_park twins.
+      Battery pins updated to the law (the ct cast row, the
+      u8-widen row — one law now, not a per-source exception).
+      E2Es: native86 (the form-law family, all roads 42),
+      native83 UNSTAGED into the smoke (its negative rows were
+      the probe's exact purpose); the wasm-road value landed as
+      tests/lang/int_form_test.rho (both roads byte-identical).
+      [NAMED DEBT (session 74): the canonicalize instruction is
+      UNCONDITIONAL per lane-0 op — a smarter isel could elide
+      the sxtw/movsxd when the dst feeds only low-dword
+      consumers (32-bit stores, w-form reads); measured and
+      seated only if a real workload shows the cost.]
+      [THIRD FIND of the same cut — THE ADDRESS-TYPE LAW (mac51's
+      segfault, the form law's own correction): elem_addr and the
+      fill loops type the element-address chain IrTy.I32 (the
+      wasm32-compat fiction), but the native roads carry FULL
+      64-bit pointers in those lane-0 vregs — the W-form law
+      truncated one at the dword and strb'd through the wild
+      address (rc 139, the counted-block kernel's store loop).
+      The lower now types the address chain IrTy.Ref end to end
+      (twelve sites; wasm bytes unchanged — Ref's lane is 0) and
+      both isel Bin dispatches carry the REF-WIDTH GUARD (a
+      ref-touching Bin parks in the 64-bit domain). native51
+      green again on all roads.]
+      [SECOND FIND of the same cut — THE INT SCRATCH LAW (the
+      smoke's own catch, PRE-EXISTING at 24ec927): the arm64 int
+      Cmp seated both literal operands on the one literal
+      scratch x17 (cmp x17,x17 — always equal); the amd64 twin's
+      r10/r11 law never had its arm64 port, and W.0.2.5b's
+      const struct scrutinee put a literal-vs-literal compare in
+      an E2E (native85's `Pt { x: 0 }` arm matched everything,
+      rc 10). Fixed with the collision law (y seats through the
+      other park — x10 for literals, x17 for spilled reloads —
+      BEFORE any colliding write; the both-spilled class rode
+      the same gap); battery-pinned (the int-scratch row's exact
+      bytes) and E2E-pinned (native85 all roads 42). Session
+      73's "legs 3+4 green for native84/85" claim could not be
+      reproduced at HEAD — its final re-flight must have been
+      partial; the lesson is recorded in the live log.]
+      [SESSION 75 LANDED 2026-10-20 — THE WIDEN PROPAGATION, the
+      form law's mac correction (session 74's own smoke claim
+      was partial AGAIN: the from-scratch re-flight caught mac74
+      — the walker family — segfaulting rc 139 before any
+      output, past every leg session 74 had recorded). The class
+      whole: the mac road's LANE-0 WIDENING flipped the pointer
+      PRODUCERS (buf_alloc/sretain/builder dsts) to lane 1, but
+      every lane-0 CARRIER of those pointers stayed lane 0 — and
+      the W-form law then truncated the full >4GiB pointer at
+      the dword. Three seats of the same defect: (1) the stamp
+      rewrite's data-24 adjust (a driver-appended Bin whose vreg
+      sits PAST the type file's end — measured in mini's main:
+      reg_tys.len() 124 < next_reg 132 — so no dst-keyed isel
+      rule can even see it); (2) the slice fill loop's DATA
+      PARAM (loop-carried across br edges — the producer lists
+      never see phis) and its data+off add; (3) k.slice_copy's
+      dst (absent from the producer list entirely) feeding the
+      clone's stamp and cell walk. THE FIX, two layers: THE
+      WIDENED-FEED SEAT — both isels' ref-width guards now park
+      a lane-0 dst FED by a lane-1 int operand in the 64-bit
+      domain (the type-hole tail's only possible cover, since
+      the pass cannot reach untyped vregs); and THE WIDEN
+      PROPAGATION — widen_buf_lane0_mac sweeps to a FIXPOINT:
+      the producer lists (grown by the pointer-producer
+      predicate: slice_copy, strcat2, realloc, sb_cat, alloc,
+      retain join buf_alloc/sretain/append/nb_*), a lane-1-fed
+      Bin dst, and a block param fed by a lane-1 edge arg all
+      flip monotonically 0->1 until stable (pointer chains ride
+      2-3 sweeps); honest i32 lanes (counters, byte-count muls)
+      stay lane 0, Ref-typed dsts keep their own guard. Pinned:
+      the battery's white-box propagation row (the loop shape's
+      flips AND stays, plus the Buf2 lane-only law), mini/mini3/
+      mini5 + native74 + native55 green on the mac host, corpus
+      378/378, battery 126/126, the full smoke PASS (the third
+      flight: 1 caught mac74, 2 caught the propagation's own
+      row-surface bug at mac55 — a Buf2 param must flip its LANE
+      ONLY, never its type — 3 green end to end).
+      NAMED DEBT (session 75): the driver rewrite's appended
+      vregs land OUTSIDE reg_tys/reg_lanes (the type file stops
+      at the lower's last recorded vreg while next_reg grows) —
+      every dst-keyed isel rule silently defaults on that tail
+      (lane typing, the ref guard's dst arm, lane0_signed); the
+      honest fix records the tail's types at the rewrite — its
+      own small cut. Full record in the live log.]
       [SESSION 61 LANDED 2026-10-17, three slices — full records
       in the live log: (1) test 61's negative side completed
       (both named refusals pinned on BOTH isels, each by isel

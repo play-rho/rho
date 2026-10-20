@@ -638,89 +638,225 @@ pub fn IrFunc.lane_of(self, reg: u32) -> u32 {
 // coherent because every field read crosses sretain, whose dual
 // test normalizes the truncated offset back to the full pointer
 pub fn IrFunc.widen_buf_lane0_mac(mut self) {
-  let mut bi: usize = 0;
-  while bi < self.blocks.len() {
-    let nb = self.blocks.get(bi).get().insts.len();
-    let mut ii: usize = 0;
-    while ii < nb {
-      let ins = self.blocks.get(bi).get().insts.get(ii).get();
-      let dst = ins.dst;
-      match ins.op {
-        IrOp.SlotGet(_, bb, ln) => {
-          if ln == 0 {
-            match bb {
-              Val.Reg(b) => {
-                let isbuf = match self.reg_tys.get(b as usize).get() {
-                  IrTy.Buf2 => {
-                    true
-                  },
-                  _ => {
-                    false
-                  },
-                };
-                if isbuf {
-                  self.reg_lanes.set(b as usize, 1 as u32);
+  // THE FIXPOINT PROPAGATION (mac74's finds, the form law's mac
+  // correction): the producer lists below widen the pointer
+  // PRODUCERS, but a pointer's lane-0 CARRIERS — the block
+  // params it rides across loop iterations, the adds that
+  // compute over it — stayed lane 0, and the W-form law then
+  // truncated the full pointer at the dword (the slice fill's
+  // data+off add and the clone's cell walk — the walker
+  // family's segfaults). The pass now sweeps to a fixpoint:
+  // producers flip, a lane-1-fed Bin dst flips, a block param
+  // fed by a lane-1 edge arg flips — every flip is a monotone
+  // 0->1 move, so the sweep settles (pointer chains ride 2-3
+  // passes in practice)
+  let mut changed = true;
+  while changed {
+    changed = false;
+    let mut bi: usize = 0;
+    while bi < self.blocks.len() {
+      let nb = self.blocks.get(bi).get().insts.len();
+      let mut ii: usize = 0;
+      while ii < nb {
+        let ins = self.blocks.get(bi).get().insts.get(ii).get();
+        let dst = ins.dst;
+        match ins.op {
+          IrOp.SlotGet(_, bb, ln) => {
+            if ln == 0 {
+              match bb {
+                Val.Reg(b) => {
+                  let isbuf = match self.reg_tys.get(b as usize).get() {
+                    IrTy.Buf2 => {
+                      true
+                    },
+                    _ => {
+                      false
+                    },
+                  };
+                  if isbuf {
+                    if self.reg_lanes.get(b as usize).get() == 0 {
+                      self.reg_lanes.set(b as usize, 1 as u32);
+                      changed = true;
+                    }
+                    if dst as usize < self.reg_tys.len() && !(self.reg_tys.get(dst as usize).get() == IrTy.I64 && self.reg_lanes.get(dst as usize).get() == 1) {
+                      self.reg_tys.set(dst as usize, IrTy.I64);
+                      self.reg_lanes.set(dst as usize, 1 as u32);
+                      changed = true;
+                    }
+                  }
+                },
+                _ => {},
+              }
+            }
+          },
+          IrOp.SlotSet(_, bb, _, ln) => {
+            if ln == 0 {
+              match bb {
+                Val.Reg(b) => {
+                  let isbuf2 = match self.reg_tys.get(b as usize).get() {
+                    IrTy.Buf2 => {
+                      true
+                    },
+                    _ => {
+                      false
+                    },
+                  };
+                  if isbuf2 {
+                    if self.reg_lanes.get(b as usize).get() == 0 {
+                      self.reg_lanes.set(b as usize, 1 as u32);
+                      changed = true;
+                    }
+                  }
+                },
+                _ => {},
+              }
+            }
+          },
+          IrOp.Bin(_, bx, by) => {
+            // THE CARRIER PROPAGATION: a lane-0 dst computing
+            // over a lane-1 operand carries the same pointer —
+            // flip it or the W-form law truncates the value the
+            // reg holds (Ref-typed dsts keep their own guard;
+            // the driver-appended tail past the type file's end
+            // cannot flip — the isel's widened-feed seat covers
+            // exactly that tail)
+            let mut feed1 = false;
+            match bx {
+              Val.Reg(bxr) => {
+                if bxr as usize < self.reg_lanes.len() && self.reg_lanes.get(bxr as usize).get() == 1 {
+                  feed1 = true;
+                }
+              },
+              _ => {},
+            }
+            match by {
+              Val.Reg(byr) => {
+                if byr as usize < self.reg_lanes.len() && self.reg_lanes.get(byr as usize).get() == 1 {
+                  feed1 = true;
+                }
+              },
+              _ => {},
+            }
+            if feed1 && dst as usize < self.reg_tys.len() && dst as usize < self.reg_lanes.len() && self.reg_lanes.get(dst as usize).get() == 0 && self.reg_tys.get(dst as usize).get() == IrTy.I32 {
+              self.reg_tys.set(dst as usize, IrTy.I64);
+              self.reg_lanes.set(dst as usize, 1 as u32);
+              changed = true;
+            }
+          },
+          IrOp.Call(tn, _) => {
+            // the pointer-producer predicate: every k.* whose
+            // call YIELDS a heap pointer widens its dst (the
+            // original trio grew the form-law-era finds:
+            // slice_copy's dst fed the clone's stamp adjust and
+            // its loop params; strcat2/realloc/sb_cat/alloc/
+            // retain are the same predicate's remaining seats)
+            if tn == "k.sretain" || tn == "k.buf_alloc" || tn == "k.slice_copy" || tn == "k.strcat2" || tn == "k.realloc" || tn == "k.sb_cat" || tn == "k.alloc" || tn == "k.retain" {
+              // N1.1f cut 3: a Buf2 ROW dst keeps its row surface —
+              // the format verb types buf_alloc's dst as a row and
+              // SlotGets its lanes (low_fmt_call_native), while
+              // low_make types it scalar; the scalar flip clobbered
+              // the row base and the whole format verb refused at
+              // the isel's slot_row_ok. A row dst only widens its
+              // lane-0 slot; a scalar dst flips whole to i64
+              if dst as usize < self.reg_tys.len() && self.reg_tys.get(dst as usize).get() == IrTy.Buf2 {
+                if self.reg_lanes.get(dst as usize).get() == 0 {
+                  self.reg_lanes.set(dst as usize, 1 as u32);
+                  changed = true;
+                }
+              } else {
+                if dst as usize < self.reg_tys.len() && dst as usize < self.reg_lanes.len() && !(self.reg_tys.get(dst as usize).get() == IrTy.I64 && self.reg_lanes.get(dst as usize).get() == 1) {
                   self.reg_tys.set(dst as usize, IrTy.I64);
                   self.reg_lanes.set(dst as usize, 1 as u32);
+                  changed = true;
                 }
-              },
-              _ => {},
+              }
             }
+            // N1.1f cut 3: the builder-ptr composites — their scalar
+            // I32 dsts are pointer lanes (the len reload derefs
+            // [np-8] after every append); they travel full on the
+            // mac lane or the truncation would fault at the reload
+            if tn == "k.append" || tn == "nb_appi" || tn == "nb_appu" || tn == "nb_appb" || tn == "nb_pads" || tn == "nb_appbool" || tn == "nb_appflt" {
+              if dst as usize < self.reg_tys.len() && self.reg_tys.get(dst as usize).get() != IrTy.Buf2 {
+                if dst as usize < self.reg_lanes.len() && !(self.reg_tys.get(dst as usize).get() == IrTy.I64 && self.reg_lanes.get(dst as usize).get() == 1) {
+                  self.reg_tys.set(dst as usize, IrTy.I64);
+                  self.reg_lanes.set(dst as usize, 1 as u32);
+                  changed = true;
+                }
+              }
+            }
+          },
+          _ => {},
+        }
+        ii = ii + 1;
+      }
+      // THE PARAM PROPAGATION: a block param fed by a lane-1
+      // edge arg carries the same pointer across the edge —
+      // flip it or the body's W-form adds truncate it (the fill
+      // loop's data param was mac74's second segfault)
+      match self.blocks.get(bi).get().term {
+        Term.Br(bt, args) => {
+          if self.widen_edge_args_mac(bt as usize, args) {
+            changed = true;
           }
         },
-        IrOp.SlotSet(_, bb, _, ln) => {
-          if ln == 0 {
-            match bb {
-              Val.Reg(b) => {
-                let isbuf2 = match self.reg_tys.get(b as usize).get() {
-                  IrTy.Buf2 => {
-                    true
-                  },
-                  _ => {
-                    false
-                  },
-                };
-                if isbuf2 {
-                  self.reg_lanes.set(b as usize, 1 as u32);
-                }
-              },
-              _ => {},
-            }
+        Term.BrIf(_, bt, at, be, ae) => {
+          if self.widen_edge_args_mac(bt as usize, at) {
+            changed = true;
+          }
+          if self.widen_edge_args_mac(be as usize, ae) {
+            changed = true;
           }
         },
-        IrOp.Call(tn, _) => {
-          if tn == "k.sretain" || tn == "k.buf_alloc" {
-            // N1.1f cut 3: a Buf2 ROW dst keeps its row surface —
-            // the format verb types buf_alloc's dst as a row and
-            // SlotGets its lanes (low_fmt_call_native), while
-            // low_make types it scalar; the scalar flip clobbered
-            // the row base and the whole format verb refused at
-            // the isel's slot_row_ok. A row dst only widens its
-            // lane-0 slot; a scalar dst flips whole to i64
-            if dst as usize < self.reg_tys.len() && self.reg_tys.get(dst as usize).get() == IrTy.Buf2 {
-              self.reg_lanes.set(dst as usize, 1 as u32);
-            } else {
-              self.reg_tys.set(dst as usize, IrTy.I64);
-              self.reg_lanes.set(dst as usize, 1 as u32);
-            }
-          }
-          // N1.1f cut 3: the builder-ptr composites — their scalar
-          // I32 dsts are pointer lanes (the len reload derefs
-          // [np-8] after every append); they travel full on the
-          // mac lane or the truncation would fault at the reload
-          if tn == "k.append" || tn == "nb_appi" || tn == "nb_appu" || tn == "nb_appb" || tn == "nb_pads" || tn == "nb_appbool" || tn == "nb_appflt" {
-            if dst as usize < self.reg_tys.len() && self.reg_tys.get(dst as usize).get() != IrTy.Buf2 {
-              self.reg_tys.set(dst as usize, IrTy.I64);
-              self.reg_lanes.set(dst as usize, 1 as u32);
+        _ => {},
+      }
+      bi = bi + 1;
+    }
+  }
+}
+// flip every lane-0 param of block bt whose incoming arg rides
+// lane 1 (the fixpoint's term side; monotone with the inst
+// side). THE ROW-SURFACE LAW (mac55's find, the propagation's
+// own correction): a Buf2 param fed by a widened base flips its
+// LANE ONLY — the original SlotSet arm's own law (the row's
+// type is the row's surface; a whole-type flip broke the edge's
+// move-a-row-whole check); only the scalar I32 fiction flips
+// whole, and Ref/EnumAs/float params never flip (their carriers
+// are not the fiction's seats)
+pub fn IrFunc.widen_edge_args_mac(mut self, bt: usize, args: Vec[Val]) -> bool {
+  if bt >= self.blocks.len() {
+    return false;
+  }
+  let mut flipped = false;
+  let nparams = self.blocks.get(bt).get().params.len();
+  let mut i: usize = 0;
+  while i < args.len() {
+    if i < nparams {
+      match args.get(i).get() {
+        Val.Reg(r) => {
+          if r as usize < self.reg_lanes.len() && self.reg_lanes.get(r as usize).get() == 1 {
+            let pr = self.blocks.get(bt).get().params.get(i).get().reg as usize;
+            if pr < self.reg_tys.len() && pr < self.reg_lanes.len() && self.reg_lanes.get(pr).get() == 0 {
+              match self.reg_tys.get(pr).get() {
+                IrTy.Buf2 => {
+                  self.reg_lanes.set(pr, 1 as u32);
+                  flipped = true;
+                },
+                IrTy.I32 => {
+                  self.reg_tys.set(pr, IrTy.I64);
+                  self.reg_lanes.set(pr, 1 as u32);
+                  flipped = true;
+                },
+                _ => {},
+              }
             }
           }
         },
         _ => {},
       }
-      ii = ii + 1;
     }
-    bi = bi + 1;
+    i = i + 1;
   }
+  return flipped;
 }
 // append a parameter (assigning its register) and return it
 pub fn IrFunc.param(mut self, ty: IrTy) -> u32 {

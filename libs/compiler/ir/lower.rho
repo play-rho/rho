@@ -1345,7 +1345,7 @@ fn low_index_store(mut lw: Lower, s: Node) {
       let lk = tl.get(li2).get();
       let lt = ty_of_lane(lk);
       let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(vb), li2 as u32));
-      let a3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo2 as i64)));
+      let a3 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo2 as i64)));
       let _w3 = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a3), Val.Reg(lv), 0));
       if lk == 1 || lk == 3 {
         bo2 = bo2 + 8;
@@ -1364,7 +1364,7 @@ fn low_index_store(mut lw: Lower, s: Node) {
         let lk = sub.lanes.get(li).get();
         let lt = ty_of_lane(lk);
         let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(row_base_of(fv)), li as u32));
-        let a2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
+        let a2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
         let w = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a2), Val.Reg(lv), 0));
         if lk == 1 || lk == 3 {
           bo = bo + 8;
@@ -5126,7 +5126,7 @@ fn low_intrinsic(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       return Val.I64(0);
     }
     let base = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(n)));
-    return Val.Reg(lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(base), Val.I64(16))));
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(base), Val.I64(16))));
   }
   if id == 2 {
     // free(p) -> k.release(p - 16)
@@ -5134,7 +5134,7 @@ fn low_intrinsic(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     if lw.err != "" || lw.dead {
       return Val.I64(0);
     }
-    let hb = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, p, Val.I64(16)));
+    let hb = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, p, Val.I64(16)));
     let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(hb))));
     return Val.I64(0);
   }
@@ -5146,13 +5146,13 @@ fn low_intrinsic(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     if lw.err != "" || lw.dead {
       return Val.I64(0);
     }
-    let hb = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, p, Val.I64(16)));
+    let hb = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, p, Val.I64(16)));
     let mut args = Vec[Val] { buf: [], n: 0 };
     args.push(Val.Reg(hb));
     args.push(old);
     args.push(nw);
     let base = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.realloc", args));
-    return Val.Reg(lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(base), Val.I64(16))));
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(base), Val.I64(16))));
   }
   if id == 4 || id == 5 || id == 6 {
     // memcpy/memmove/memset(d, s|byte, n)
@@ -5232,7 +5232,7 @@ fn low_intrinsic(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     if lw.err != "" || lw.dead {
       return Val.I64(0);
     }
-    return Val.Reg(lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, p, n)));
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, p, n)));
   }
   if id == 12 {
     // reinterpret: the identity
@@ -5655,7 +5655,7 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         let mut i: u32 = 0;
         while i < n {
           let off = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(i as i64 * (sz as i64))));
-          let addr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(d), Val.Reg(off)));
+          let addr = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(d), Val.Reg(off)));
           match el_lanes {
             Option.Some(sub) => {
               let mut bo: u32 = 0;
@@ -5667,7 +5667,7 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                 let a2 = if bo == 0 {
                   addr
                 } else {
-                  lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)))
+                  lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)))
                 };
                 let _ = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a2), Val.Reg(lv), 0));
                 bo = bo + 4;
@@ -5682,7 +5682,7 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                 let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(base), i * 2));
                 let l0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(base), i * 2 + 1));
                 let _b0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(addr), Val.Reg(p0), 0));
-                let a3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(4)));
+                let a3 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(4)));
                 let _b1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(a3), Val.Reg(l0), 0));
                 let keep = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sretain", vec1(Val.Reg(p0))));
                 let _kr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.srelease", vec1(Val.Reg(keep))));
@@ -6380,7 +6380,7 @@ fn low_append_stmt(mut lw: Lower, name: string, b: Bind, tail: Node, t: Ty) {
   lw.cur = done_b;
   lw.dead = false;
   // the new pair: (np, len@np-8)
-  let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
+  let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
   let nl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
   let out = lw.f.vregs_typed(IrTy.Buf2, lanes00());
   let w0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(np), 0));
@@ -6504,7 +6504,7 @@ fn low_slice_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       return Val.I64(0);
     }
     let off = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(i as i64 * (sz as i64))));
-    let addr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(d), Val.Reg(off)));
+    let addr = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(d), Val.Reg(off)));
     let sl_el_is_row = match el {
       Ty.Tuple(_) => true,
       Ty.Array(_, _) => true,
@@ -6526,7 +6526,7 @@ fn low_slice_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         let a2 = if bo == 0 {
           addr
         } else {
-          lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)))
+          lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)))
         };
         let _ = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a2), Val.Reg(lv), 0));
         if lk == 1 || lk == 3 {
@@ -6547,7 +6547,7 @@ fn low_slice_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           let lk = sub.lanes.get(li).get();
           let lt = ty_of_lane(lk);
           let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(row_base_of(fv)), li as u32));
-          let a2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
+          let a2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
           let w2 = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a2), Val.Reg(lv), 0));
           if lk == 1 || lk == 3 {
             bo = bo + 8;
@@ -6617,7 +6617,7 @@ fn low_pack_variadic(mut lw: Lower, e: Node, from: i32, el: Ty) -> Val {
       return Val.I64(0);
     }
     let off = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64((i - from as usize) as i64 * (sz as i64))));
-    let addr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(d), Val.Reg(off)));
+    let addr = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(d), Val.Reg(off)));
     match el_lanes {
       Option.Some(sub) => {
         let mut bo: u32 = 0;
@@ -6626,7 +6626,7 @@ fn low_pack_variadic(mut lw: Lower, e: Node, from: i32, el: Ty) -> Val {
           let lk = sub.lanes.get(li).get();
           let lt = ty_of_lane(lk);
           let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(row_base_of(fv)), li as u32));
-          let a2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
+          let a2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
           let w2 = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a2), Val.Reg(lv), 0));
           if lk == 1 || lk == 3 {
             bo = bo + 8;
@@ -6807,7 +6807,7 @@ fn fmt_hole(mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32, ai: usize) -> u32 {
         return sb;
       }
       // the value: (sub, len@sub-8)
-      let subm = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(sub), Val.I64(8)));
+      let subm = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(sub), Val.I64(8)));
       let lv = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(subm), 0));
       let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
       let _s0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(pb), Val.Reg(sub), 0));
@@ -7129,7 +7129,7 @@ fn nb_append(mut lw: Lower, mut b: NBld, p: u32, l: u32) {
   }
   let np = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.append", vec4(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(p), Val.Reg(l))));
   b.sb0 = np;
-  let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
+  let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
   b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
 }
 // append a pooled literal
@@ -7154,7 +7154,7 @@ fn nb_pads(mut lw: Lower, mut b: NBld, cnt: u32) {
   }
   let np = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("nb_pads", vec3(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(cnt))));
   b.sb0 = np;
-  let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
+  let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
   b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
 }
 // the row arc's fmt cut: the native aggregate element walk —
@@ -7181,7 +7181,7 @@ fn ntuple_show(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: u32, mut s
     let bv = lw.f.emit(lw.cur, IrTy.Bool, IrOp.SlotGet(0, Val.Reg(row), off));
     let np = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("nb_appbool", vec3(Val.Reg(sub.sb0), Val.Reg(sub.sbl), Val.Reg(bv))));
     sub.sb0 = np;
-    let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
+    let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
     sub.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
     return;
   }
@@ -7254,7 +7254,7 @@ fn ntuple_show(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: u32, mut s
   if same(st, Ty.F64) {
     let np = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("nb_appflt", vec6(Val.Reg(sub.sb0), Val.Reg(sub.sbl), Val.Reg(lv), Val.I64(-1), Val.I64(0), Val.I64(0))));
     sub.sb0 = np;
-    let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
+    let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
     sub.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
     return;
   }
@@ -7262,7 +7262,7 @@ fn ntuple_show(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: u32, mut s
     let up = lw.f.emit(lw.cur, IrTy.F64, IrOp.Cast(IrTy.F64, Val.Reg(lv)));
     let np = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("nb_appflt", vec6(Val.Reg(sub.sb0), Val.Reg(sub.sbl), Val.Reg(up), Val.I64(-1), Val.I64(0), Val.I64(0))));
     sub.sb0 = np;
-    let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
+    let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
     sub.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
     return;
   }
@@ -7280,7 +7280,7 @@ fn ntuple_show(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: u32, mut s
   };
   let np = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call(callee, vec5(Val.Reg(sub.sb0), Val.Reg(sub.sbl), Val.Reg(wide), Val.I64(0), Val.I64(0))));
   sub.sb0 = np;
-  let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
+  let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
   sub.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
 }
 // the clamped pads ride cut 7c's composite append cores (one rt
@@ -7433,7 +7433,7 @@ fn nfmt_hole_b(mut lw: Lower, mut b: NBld, arg: Node, d: FmtSpec) {
     let cr = materialize(mut lw, v, IrTy.Bool);
     let np5 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("nb_appbool", vec3(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(cr))));
     b.sb0 = np5;
-    let lenp5 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(np5), Val.I64(8)));
+    let lenp5 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(np5), Val.I64(8)));
     b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp5), 0));
     return;
   }
@@ -7513,7 +7513,7 @@ fn nfmt_hole_b(mut lw: Lower, mut b: NBld, arg: Node, d: FmtSpec) {
       if lw.err != "" {
         return;
       }
-      let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(sub.sb0), Val.I64(8)));
+      let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(sub.sb0), Val.I64(8)));
       let lv = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
       let align4: u8 = if d.align == 0 {
         60
@@ -7593,7 +7593,7 @@ fn nfmt_hole_b(mut lw: Lower, mut b: NBld, arg: Node, d: FmtSpec) {
     }
     let np = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("nb_appflt", vec6(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(fv), Val.I64(prec), Val.I64(d.width as i64), Val.I64(zalign))));
     b.sb0 = np;
-    let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
+    let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
     b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
     return;
   }
@@ -7663,7 +7663,7 @@ fn nfmt_hole_b(mut lw: Lower, mut b: NBld, arg: Node, d: FmtSpec) {
       }
       let npb = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("nb_appb", vec6(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(wide), Val.I64(bspec), Val.I64(d.width as i64), Val.I64(zalign3))));
       b.sb0 = npb;
-      let lenp3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(npb), Val.I64(8)));
+      let lenp3 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(npb), Val.I64(8)));
       b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp3), 0));
       return;
     }
@@ -7703,7 +7703,7 @@ fn nfmt_hole_b(mut lw: Lower, mut b: NBld, arg: Node, d: FmtSpec) {
     };
     let np = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call(callee, vec5(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(wide), Val.I64(d.width as i64), Val.I64(zalign))));
     b.sb0 = np;
-    let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
+    let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
     b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
     return;
   }
@@ -7961,7 +7961,7 @@ fn nfmt_hole(mut lw: Lower, arg: Node, fd: i64, d: FmtSpec) {
       if lw.err != "" {
         return;
       }
-      let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(sub.sb0), Val.I64(8)));
+      let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(sub.sb0), Val.I64(8)));
       let lv = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
       let align2: u8 = if d.align == 0 {
         // the wasm lane's own default: text aligns LEFT
@@ -8331,7 +8331,7 @@ fn low_fmt_call(mut lw: Lower, e: Node, is_fmt: bool, fd: i64) -> Val {
   let fin = cur;
   if is_fmt {
     // the value: (sb, len@sb-8) — one +1 held by the block
-    let lenp = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(fin), Val.I64(8)));
+    let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(fin), Val.I64(8)));
     let ln = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
     let out = lw.f.vregs_typed(IrTy.Buf2, lanes00());
     let w0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(fin), 0));
@@ -8340,7 +8340,7 @@ fn low_fmt_call(mut lw: Lower, e: Node, is_fmt: bool, fd: i64) -> Val {
   }
   // printf: io_write(fd, sb, len); the builder's +1 drops
   let f0 = buf_lane(mut lw, fin, 0, IrTy.I32);
-  let lenp2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(fin), Val.I64(8)));
+  let lenp2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(fin), Val.I64(8)));
   let f1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp2), 0));
   let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.io_write", vec3(Val.I64(fd), Val.Reg(f0), Val.Reg(f1))));
   let _rr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(fin)));
@@ -8530,10 +8530,19 @@ fn bounds_check(mut lw: Lower, lenr: u32, idxr: u32, trap_b: u32) {
   lw.dead = false;
 }
 // ptr + idx*scale as one address register
+// THE ADDRESS-TYPE LAW (the lane-0 form law's correction,
+// native51's segfault): the element-address chain is REF-typed
+// end to end — on the native roads these lane-0 vregs carry
+// FULL 64-bit pointers (the mac window's rebased bases parked
+// whole in the 8-byte slots), so the W-form arithmetic law must
+// never touch them (an add w + sxtw truncated a heap pointer at
+// the dword and strb'd through the wild address). The wasm road
+// is untouched: Ref's lane is 0, the same i32 local and op
+// forms byte-for-byte
 fn elem_addr(mut lw: Lower, base: u32, idx: u32, sz: u32) -> u32 {
-  let p0 = buf_lane(mut lw, base, 0, IrTy.I32);
+  let p0 = buf_lane(mut lw, base, 0, IrTy.Ref);
   if sz == 1 {
-    return lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(p0), Val.Reg(idx)));
+    return lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(p0), Val.Reg(idx)));
   }
   if sz == 2 || sz == 4 || sz == 8 {
     let sh: i64 = if sz == 2 {
@@ -8545,11 +8554,11 @@ fn elem_addr(mut lw: Lower, base: u32, idx: u32, sz: u32) -> u32 {
         3
       }
     };
-    let scaled = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Shl, Val.Reg(idx), Val.I64(sh)));
-    return lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(p0), Val.Reg(scaled)));
+    let scaled = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Shl, Val.Reg(idx), Val.I64(sh)));
+    return lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(p0), Val.Reg(scaled)));
   }
-  let muled = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Mul, Val.Reg(idx), Val.I64(sz as i64)));
-  return lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(p0), Val.Reg(muled)));
+  let muled = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Mul, Val.Reg(idx), Val.I64(sz as i64)));
+  return lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(p0), Val.Reg(muled)));
 }
 // W.R16: an index/bound value may ride any integer width (plus a
 // string receiver's historical float) — land it on the i32 lane:
@@ -8686,7 +8695,7 @@ fn low_index(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
             while li < el_lay.lanes.len() {
               let lk = el_lay.lanes.get(li).get();
               let lt = ty_of_lane(lk);
-              let a2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
+              let a2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
               let lv = lw.f.emit(lw.cur, lt, IrOp.Load(lt, Val.Reg(a2), 0));
               let w = lw.f.emit(lw.cur, lt, IrOp.SlotSet(lk, Val.Reg(row), Val.Reg(lv), li as u32));
               if lk == 1 || lk == 3 {
@@ -8727,7 +8736,7 @@ fn low_index(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
               while li2 < tl.len() {
                 let lk = tl.get(li2).get();
                 let lt = ty_of_lane(lk);
-                let a3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(addr2), Val.I64(bo2 as i64)));
+                let a3 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr2), Val.I64(bo2 as i64)));
                 let lv = lw.f.emit(lw.cur, lt, IrOp.Load(lt, Val.Reg(a3), 0));
                 let _w3 = lw.f.emit(lw.cur, lt, IrOp.SlotSet(lk, Val.Reg(trow), Val.Reg(lv), li2 as u32));
                 if lk == 1 || lk == 3 {
@@ -8968,7 +8977,7 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       // the data ptr)
       if is_buf_ty(el2) {
         let sh3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Shl, Val.Reg(ipb), Val.I64(3)));
-        let addr3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(sh3)));
+        let addr3 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(sh3)));
         let cellp = lw.f.vregs_typed(IrTy.Buf2, lanes00());
         let c0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(addr3), 0));
         let _cs0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(cellp), Val.Reg(c0), 0));
@@ -8976,7 +8985,7 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         lw.f.emit_at(lw.cur, rrow, IrOp.Retain(Val.Reg(cellp)));
       } else {
         let sh = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Shl, Val.Reg(ipb), Val.I64(2)));
-        let addr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(sh)));
+        let addr = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(sh)));
         let cell = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Load(IrTy.Ref, Val.Reg(addr), 0));
         let _rt = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(cell)));
       }
@@ -9158,8 +9167,8 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
             let lt = ty_of_lane(lk);
             let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(row_base_of(fv)), li as u32));
             let scaled = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Mul, Val.Reg(ipb), Val.I64(sz as i64)));
-            let addr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(scaled)));
-            let a2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
+            let addr = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(scaled)));
+            let a2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
             let w2 = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a2), Val.Reg(lv), 0));
             if lk == 1 || lk == 3 {
               bo = bo + 8;
@@ -9171,7 +9180,7 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         },
         Option.None => {
           let scaled2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Mul, Val.Reg(ipb), Val.I64(sz as i64)));
-          let addr2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(scaled2)));
+          let addr2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(scaled2)));
           if is_buf_ty(el) {
             // a string/slice fill: the (ptr, len) pair parks per cell
             let b = row_base_of(fv);

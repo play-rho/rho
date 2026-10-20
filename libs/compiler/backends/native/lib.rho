@@ -772,12 +772,14 @@ fn emit_amd64_cast(mut a: Asm, to: IrTy, src_lane: i32, src_sign: bool, sr: i32,
     }
     return;
   }
-  // the same law at the 32-bit target: a SIGNED-kind source
-  // under an i32 target (the i8/i16 -> i32 widening pair — the
-  // wasm lane's no-op wrap) keeps the sign-extended home; the
-  // unsigned kinds and the 64-bit source (its own list, by
-  // design) ride the W-form zero-extension
-  if to == IrTy.I32 && src_sign {
+  // THE FORM LAW at the 32-bit target: an I32 target's
+  // canonical form is movsxd of the source's dword — wrap-then-
+  // sign-extend, right for EVERY source (the i8/i16 widening
+  // pair's no-op wrap, a 64-bit source's i64.wrap_i32, and an
+  // unsigned source's reinterpreted bits — 0x80000000 IS
+  // -2147483648 as an i32); the unsigned 32 targets ride the
+  // W-form zero-extension (their own canonical form)
+  if to == IrTy.I32 {
     emit_movsxd(mut a, sr, dr);
     return;
   }
@@ -1906,13 +1908,14 @@ fn emit_arm64_cast(mut a: Asm, to: IrTy, src_lane: i32, src_sign: bool, sr: i32,
     }
     return;
   }
-  // the same law at the 32-bit target: a SIGNED-kind source
-  // under an i32 target (the i8/i16 -> i32 widening pair — the
-  // wasm lane's no-op wrap) keeps the sign-extended home; the
-  // unsigned kinds and the 64-bit source (its own list, by
-  // design) ride the W-form zero-extension (the bisect's find:
-  // the ORR re-zeroed what the cast seat had just sign-extended)
-  if to == IrTy.I32 && src_sign {
+  // THE FORM LAW at the 32-bit target: an I32 target's
+  // canonical form is SXTW of the source's dword — wrap-then-
+  // sign-extend, right for EVERY source (the i8/i16 widening
+  // pair's no-op wrap, a 64-bit source's i64.wrap_i32, and an
+  // unsigned source's reinterpreted bits — 0x80000000 IS
+  // -2147483648 as an i32); the unsigned 32 targets ride the
+  // W form (their zero-extended canonical form)
+  if to == IrTy.I32 {
     let sx = 2470476800 as i64 | sr as i64 << 5 | dr as i64;
     a.emit32le(sx as u32);
     return;
@@ -2492,6 +2495,22 @@ fn conv_mov_arm64(mut a: Asm, tlk: i32, slk: i32, dst: i32, src: i32) -> Result[
   }
   return Result.Err("isel_arm64: no lane conversion " + format("{}", slk) + " -> " + format("{}", tlk) + " (v128 rows ride a later cut)");
 }
+// THE LANE-0 FORM LAW (N1.x, the negative-payload slot defect's
+// settlement): a lane-0 int value's CANONICAL GPR form is the
+// extended 64-bit form of its 32-bit bits — sign-extended for
+// the signed class (I32/I8/I16 — the loads' own movsxd law,
+// generalized), zero-extended for everything else (U32/U8/U16/
+// Bool/Ref and the row lanes' EnumAs). The parked slot's upper
+// dword is DON'T-CARE bytes: every lane-0 READ normalizes to the
+// reader's own canonical form, and int compares stay 64-bit over
+// canonical forms (0x00000000FFFFFFFF ≠ -1 was the defect).
+fn lane0_signed(f: IrFunc, r: u32) -> bool {
+  if r as usize >= f.reg_tys.len() {
+    return false;
+  }
+  let t = f.reg_tys.get(r as usize).get();
+  return t == IrTy.I32 || t == IrTy.I8 || t == IrTy.I16;
+}
 // R1: seat a slot_set's value into the slot vreg WITH the park
 // conv (the value's lane → the slot's unified lane): homed — the
 // conv lands straight in the home; spilled — it parks through
@@ -2499,15 +2518,27 @@ fn conv_mov_arm64(mut a: Asm, tlk: i32, slk: i32, dst: i32, src: i32) -> Result[
 // free at a slot move) then the width store-back
 fn slot_park_amd64(mut sel: Sel, mut a: Asm, f: IrFunc, svreg: u32, sv: Val) -> Result[i32, string] {
   let tlk = lane_at(f, svreg as i32);
+  // the form law: a SIGNED lane-0 dst normalizes through
+  // movsxd (truncates the dword and sign-extends — both the 0->0
+  // canonicalize and the 1->0 park in one op); float-source
+  // parks keep the conv (bits, no sign semantics)
+  let sgn0 = tlk == 0 && lane0_signed(f, svreg);
   let mut slk = 1;
+  let mut src_int = true;
   match sv {
     Val.Reg(sr0) => {
       slk = lane_at(f, sr0 as i32);
+      if slk == 2 || slk == 3 {
+        src_int = false;
+      }
       // the same-lane fast path is the OLD vmove law EXACTLY —
       // every buf2-pair byte stays identical (the battery pins)
-      if slk == tlk {
+      if slk == tlk && !(sgn0 && src_int) {
         return vmove_amd64(mut sel, mut a, svreg, sr0);
       }
+    },
+    Val.F64v(_) => {
+      src_int = false;
     },
     _ => {},
   }
@@ -2550,6 +2581,11 @@ fn slot_park_amd64(mut sel: Sel, mut a: Asm, f: IrFunc, svreg: u32, sv: Val) -> 
             }
           },
         }
+        if sgn0 && src_int {
+          // the form law's seat: movsxd straight into the home
+          mn_movsxd_rr(mut a, dcode, srcode);
+          return Result.Ok(0);
+        }
         return conv_mov_amd64(mut a, tlk, slk, dcode, srcode);
       }
       let slot = sel.slot_of.get(svreg as usize).get();
@@ -2562,6 +2598,13 @@ fn slot_park_amd64(mut sel: Sel, mut a: Asm, f: IrFunc, svreg: u32, sv: Val) -> 
         }
         emit_flt_store(mut a, tlk, 14, slot);
       } else {
+        if sgn0 && src_int {
+          // the form law's spilled seat: extend in the scratch,
+          // park the canonical 8 bytes
+          mn_movsxd_rr(mut a, 10, srcode);
+          emit_spill_store(mut a, 10, slot);
+          return Result.Ok(0);
+        }
         match conv_mov_amd64(mut a, tlk, slk, 10, srcode) {
           Result.Err(e) => {
             return Result.Err(e);
@@ -2577,14 +2620,25 @@ fn slot_park_amd64(mut sel: Sel, mut a: Asm, f: IrFunc, svreg: u32, sv: Val) -> 
 // the arm64 twin (the scratch pair x11 / v31)
 fn slot_park_arm64(mut sel: Sel, mut a: Asm, f: IrFunc, svreg: u32, sv: Val) -> Result[i32, string] {
   let tlk = lane_at(f, svreg as i32);
+  // the form law's arm64 seat: a SIGNED lane-0 dst normalizes
+  // through SXTW (truncates the dword and sign-extends — both
+  // the 0->0 canonicalize and the 1->0 park in one op)
+  let sgn0 = tlk == 0 && lane0_signed(f, svreg);
   let mut slk = 1;
+  let mut src_int = true;
   match sv {
     Val.Reg(sr0) => {
       slk = lane_at(f, sr0 as i32);
+      if slk == 2 || slk == 3 {
+        src_int = false;
+      }
       // the same-lane fast path is the old vmove law exactly
-      if slk == tlk {
+      if slk == tlk && !(sgn0 && src_int) {
         return vmove_arm64(mut sel, mut a, svreg, sr0);
       }
+    },
+    Val.F64v(_) => {
+      src_int = false;
     },
     _ => {},
   }
@@ -2627,6 +2681,11 @@ fn slot_park_arm64(mut sel: Sel, mut a: Asm, f: IrFunc, svreg: u32, sv: Val) -> 
             }
           },
         }
+        if sgn0 && src_int {
+          // the form law's seat: SXTW straight into the home
+          mn_sxtw(mut a, dcode, srcode);
+          return Result.Ok(0);
+        }
         return conv_mov_arm64(mut a, tlk, slk, dcode, srcode);
       }
       let off = sel.slot_of.get(svreg as usize).get() * 8;
@@ -2639,6 +2698,13 @@ fn slot_park_arm64(mut sel: Sel, mut a: Asm, f: IrFunc, svreg: u32, sv: Val) -> 
         }
         arm64_dflt_store(mut a, tlk, 31, off);
       } else {
+        if sgn0 && src_int {
+          // the form law's spilled seat: extend in the scratch,
+          // park the canonical 8 bytes
+          mn_sxtw(mut a, 11, srcode);
+          arm64_spill_store(mut a, 11, off);
+          return Result.Ok(0);
+        }
         match conv_mov_arm64(mut a, tlk, slk, 11, srcode) {
           Result.Err(e) => {
             return Result.Err(e);
@@ -5069,7 +5135,21 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                       },
                       Result.Ok(xr) => {
                         emit_rr(mut a, 137, xr, dr);
-                        mn_neg(mut a, dr);
+                        if fln == 0 {
+                          // the form law: neg r32 (wasm's i32
+                          // wrap, -(-2^31) wraps to itself) then
+                          // movsxd canonicalizes
+                          let rex = 64 | dr >> 3;
+                          if rex != 64 {
+                            a.emit8(rex as u8);
+                          }
+                          let mneg = 192 | 3 << 3 | dr & 7;
+                          a.emit8(247);
+                          a.emit8(mneg as u8);
+                          mn_movsxd_rr(mut a, dr, dr);
+                        } else {
+                          mn_neg(mut a, dr);
+                        }
                         if h2.scratch {
                           sel_store_back(mut sel, mut a, ins.dst, h2.reg);
                         }
@@ -5118,7 +5198,57 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           // scratch when both spill (the old load-x-load-y shape
           // silently clobbered x's reload; 7a's law)
           let flt = lane_is_flty(lane_at(f, ins.dst as i32));
-          let fln = lane_at(f, ins.dst as i32);
+          let mut fln = lane_at(f, ins.dst as i32);
+          // THE REF-WIDTH GUARD (native51's find, the form law's
+          // own correction): a Bin touching a REF parks in the
+          // 64-bit domain — the address add (base + index)
+          // carries a FULL pointer on the native roads (the mac
+          // window's rebased base), and the W-form law would
+          // truncate it at the dword and the canonicalize mangle
+          // it (strb through the wild pointer segfaulted the
+          // counted-block kernel's store loop). THE WIDENED-FEED
+          // SEAT (mac74's find, the guard's second correction):
+          // a lane-0 dst FED by a lane-1 int operand is the mac
+          // widening's pointer class — the stamp rewrite's
+          // data-24 adjust rides exactly here (a fresh untyped
+          // lane-0 Bin over the widened buf_alloc dst; the
+          // driver-appended vregs sit past the type file's end,
+          // so no dst-keyed rule can see them) — it parks in the
+          // 64-bit domain with the refs. Only the mac widening
+          // ever mixes the widths: the lower emits uniform-width
+          // Bins and casts between them, and the linux roads
+          // never widen
+          {
+            let mut refy = false;
+            if ins.dst as usize < f.reg_tys.len() && f.reg_tys.get(ins.dst as usize).get() == IrTy.Ref {
+              refy = true;
+            }
+            match x {
+              Val.Reg(rx) => {
+                if rx as usize < f.reg_tys.len() && f.reg_tys.get(rx as usize).get() == IrTy.Ref {
+                  refy = true;
+                }
+                if lane_at(f, rx as i32) == 1 {
+                  refy = true;
+                }
+              },
+              _ => {},
+            }
+            match y {
+              Val.Reg(ry2) => {
+                if ry2 as usize < f.reg_tys.len() && f.reg_tys.get(ry2 as usize).get() == IrTy.Ref {
+                  refy = true;
+                }
+                if lane_at(f, ry2 as i32) == 1 {
+                  refy = true;
+                }
+              },
+              _ => {},
+            }
+            if refy {
+              fln = 1;
+            }
+          };
           match sel_opnd(mut sel, mut a, x) {
             Result.Err(e) => {
               return Result.Err(e);
@@ -5226,7 +5356,13 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                       Result.Ok(xr) => {
                         // mov dst, x FIRST (x is safe before y's
                         // reload); op dst, y (shifts park the
-                        // count in rcx)
+                        // count in rcx). THE LANE-0 FORM LAW: a
+                        // lane-0 op computes in the 32-bit form
+                        // (exactly wasm's mod-2^32 semantics —
+                        // the add/sub/mul wrap, the shift count
+                        // masks to 31) and canonicalizes with
+                        // movsxd (the signed 64-bit form every
+                        // 64-bit compare reads)
                         emit_rr(mut a, 137, xr, dr);
                         match sel_opnd(mut sel, mut a, y) {
                           Result.Err(e) => {
@@ -5241,13 +5377,31 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                                 if k == BinKind.DivS || k == BinKind.DivU || k == BinKind.RemS || k == BinKind.RemU {
                                   emit_amd64_divrem(mut a, k == BinKind.DivS || k == BinKind.RemS, k == BinKind.RemS || k == BinKind.RemU, yr, dr, lp + "dz" + format("{}", bi as i64) + "_" + format("{}", ii as i64));
                                 } else {
+                                  // the form law's canonicalize:
+                                  // movsxd for the SIGNED dsts;
+                                  // the unsigned W write already
+                                  // zero-extends (its own form)
+                                  let sg0 = lane0_signed(f, ins.dst);
                                   if k == BinKind.Shl || k == BinKind.ShrS || k == BinKind.ShrU {
                                     emit_rr(mut a, 137, yr, 1);
                                     let r1 = 72 | dr >> 3;
                                     let r2 = 192 | shift_ext(k) << 3 | dr & 7;
-                                    a.emit8(r1 as u8);
-                                    a.emit8(211);
-                                    a.emit8(r2 as u8);
+                                    if fln == 0 {
+                                      // the 32-bit shift: cl masks
+                                      // to 31 (wasm's i32 law)
+                                      if r1 != 72 {
+                                        a.emit8((r1 - 8) as u8);
+                                      }
+                                      a.emit8(211);
+                                      a.emit8(r2 as u8);
+                                      if sg0 {
+                                        mn_movsxd_rr(mut a, dr, dr);
+                                      }
+                                    } else {
+                                      a.emit8(r1 as u8);
+                                      a.emit8(211);
+                                      a.emit8(r2 as u8);
+                                    }
                                   } else {
                                     if k == BinKind.Mul {
                                       // imul dst, src: the 0F AF /r
@@ -5259,12 +5413,32 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                                       // the first docker-up exec)
                                       let r1 = 72 | dr >> 3 << 2 | yr >> 3;
                                       let r2 = 192 | (dr & 7) << 3 | yr & 7;
-                                      a.emit8(r1 as u8);
-                                      a.emit8(15);
-                                      a.emit8(175);
-                                      a.emit8(r2 as u8);
+                                      if fln == 0 {
+                                        let r1w = r1 - 8;
+                                        if r1w != 64 {
+                                          a.emit8(r1w as u8);
+                                        }
+                                        a.emit8(15);
+                                        a.emit8(175);
+                                        a.emit8(r2 as u8);
+                                        if sg0 {
+                                          mn_movsxd_rr(mut a, dr, dr);
+                                        }
+                                      } else {
+                                        a.emit8(r1 as u8);
+                                        a.emit8(15);
+                                        a.emit8(175);
+                                        a.emit8(r2 as u8);
+                                      }
                                     } else {
-                                      emit_rr(mut a, bin_rm_r_opcode(k), yr, dr);
+                                      if fln == 0 {
+                                        emit_rr32(mut a, bin_rm_r_opcode(k), yr, dr);
+                                        if sg0 {
+                                          mn_movsxd_rr(mut a, dr, dr);
+                                        }
+                                      } else {
+                                        emit_rr(mut a, bin_rm_r_opcode(k), yr, dr);
+                                      }
                                     }
                                   }
                                 }
@@ -7793,52 +7967,130 @@ fn arm64_load_imm(mut a: Asm, rd: i32, v: i64) {
     hw = hw + 1;
   }
 }
-// the register-register integer ops
-fn arm64_bin(mut a: Asm, k: BinKind, rd: i32, rn: i32, rm: i32) {
+// the register-register integer ops. THE LANE-0 FORM LAW: a
+// lane-0 op computes in the 32-bit form (exactly wasm's mod-2^32
+// semantics — the add/sub/mul wrap, the shift-count masks) and
+// canonicalizes the result — SXTW for the SIGNED class, the
+// plain W write for the unsigned kinds (it zero-extends the top
+// already); lane 1 keeps the X forms. The MADD sf-bit defect
+// lived here: a lone sf=0 MADD truncated EVERY i64 product past
+// 2^32 (the form law's cut found it — no prior E2E had ever
+// multiplied big i64s on the native roads)
+fn arm64_bin(mut a: Asm, k: BinKind, rd: i32, rn: i32, rm: i32, ln: i32, sgn: bool) {
+  let sf = ln == 1;
+  let w0 = !sf;
   if k == BinKind.Add {
-    let w = 2332033024 as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
+    let w = if sf {
+      2332033024
+    } else {
+      184549376
+    } as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
+    if w0 && sgn {
+      mn_sxtw(mut a, rd, rd);
+    }
     return;
   }
   if k == BinKind.Sub {
-    let w = 3405774848 as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
+    let w = if sf {
+      3405774848
+    } else {
+      1258291200
+    } as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
+    if w0 && sgn {
+      mn_sxtw(mut a, rd, rd);
+    }
     return;
   }
   if k == BinKind.Mul {
-    // MADD rd, rn, rm, XZR
-    let w = 452984832 as i64 | (rm << 16) as i64 | (31 << 10) as i64 | (rn << 5) as i64 | rd as i64;
+    // MADD rd, rn, rm, XZR (sf rides the lane — the defect's own
+    // bit: sf=0 truncated the 64-bit products)
+    let w = if sf {
+      2600468480
+    } else {
+      452984832
+    } as i64 | (rm << 16) as i64 | (31 << 10) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
+    if w0 && sgn {
+      mn_sxtw(mut a, rd, rd);
+    }
     return;
   }
   if k == BinKind.And {
-    let w = 2315255808 as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
+    let w = if sf {
+      2315255808
+    } else {
+      167772160
+    } as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
+    if w0 && sgn {
+      mn_sxtw(mut a, rd, rd);
+    }
     return;
   }
   if k == BinKind.Or {
-    let w = 2852126720 as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
+    let w = if sf {
+      2852126720
+    } else {
+      704643072
+    } as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
+    if w0 && sgn {
+      mn_sxtw(mut a, rd, rd);
+    }
     return;
   }
   if k == BinKind.Xor {
-    let w = 3388997632 as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
+    let w = if sf {
+      3388997632
+    } else {
+      1241513984
+    } as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
+    if w0 && sgn {
+      mn_sxtw(mut a, rd, rd);
+    }
     return;
   }
   if k == BinKind.Shl {
-    let w = 2596282368 as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
+    // LSLV — the W form masks the count to 31 (wasm's i32 law)
+    let w = if sf {
+      2596282368
+    } else {
+      448798720
+    } as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
+    if w0 && sgn {
+      mn_sxtw(mut a, rd, rd);
+    }
     return;
   }
   if k == BinKind.ShrU {
-    let w = 2596283392 as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
+    // the UNSIGNED lane-0 shift: the W write's zero-extension IS
+    // the canonical form (shr_u of a u32 rides here)
+    let w = if sf {
+      2596283392
+    } else {
+      448799744
+    } as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
     a.emit32le(w as u32);
+    if w0 && sgn {
+      mn_sxtw(mut a, rd, rd);
+    }
     return;
   }
-  // ShrS: ASRV
-  let w = 2596284416 as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
+  // ShrS: ASRV (the W form's dword shift over the canonical low
+  // half = wasm's arithmetic shift, SXTW re-canonicalizes)
+  let w = if sf {
+    2596284416
+  } else {
+    448800768
+  } as i64 | (rm << 16) as i64 | (rn << 5) as i64 | rd as i64;
   a.emit32le(w as u32);
+  if w0 && sgn {
+    mn_sxtw(mut a, rd, rd);
+  }
 }
 // a spill load into x10
 fn arm64_spill_load(mut a: Asm, off: i32) {
@@ -9822,7 +10074,15 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                       },
                       Result.Ok(sr2) => {
                         mn_mov_x(mut a, dr, sr2);
-                        mn_sub_x(mut a, dr, 31, dr);
+                        if nl == 0 {
+                          // the form law: SUB Wd, WZR, Wd (wasm's
+                          // i32 wrap) then SXTW canonicalizes
+                          let wsub = 1258291200 as i64 | (dr << 16) as i64 | (31 << 5) as i64 | dr as i64;
+                          a.emit32le(wsub as u32);
+                          mn_sxtw(mut a, dr, dr);
+                        } else {
+                          mn_sub_x(mut a, dr, 31, dr);
+                        }
                         if h.scratch {
                           sel_store_back64(mut sel, mut a, ins.dst, h.reg);
                         }
@@ -9875,7 +10135,56 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
           // rides both reads (an f32 literal as x is the same
           // low-half-0.0 class)
           let flt = lane_is_flty(lane_at(f, ins.dst as i32));
-          let fln = lane_at(f, ins.dst as i32);
+          let mut fln = lane_at(f, ins.dst as i32);
+          // THE REF-WIDTH GUARD (native51's find): a ref-touching
+          // Bin parks in the 64-bit domain — the W-form law
+          // truncates a full pointer at the dword (the amd64
+          // twin of the mac segfault class). THE WIDENED-FEED
+          // SEAT (mac74's find, the guard's second correction):
+          // a lane-0 dst FED by a lane-1 int operand is THIS
+          // road's own pointer class — the mac widening retypes
+          // the buf_alloc/sretain/builder dsts to lane 1, and
+          // the stamp rewrite's data-24 adjust computes over
+          // them from a fresh UNTYPED lane-0 vreg (the
+          // driver-appended tail sits past the type file's end,
+          // so no dst-keyed rule can see it); the W-form add
+          // truncated the >4GiB base and the walker stamp wrote
+          // through the wild address (the walker family's
+          // segfault, before ANY output). The lower emits
+          // uniform-width Bins and casts between them — only the
+          // widening ever mixes the widths, so the feed check is
+          // this class exactly
+          {
+            let mut refy = false;
+            if ins.dst as usize < f.reg_tys.len() && f.reg_tys.get(ins.dst as usize).get() == IrTy.Ref {
+              refy = true;
+            }
+            match x {
+              Val.Reg(rx) => {
+                if rx as usize < f.reg_tys.len() && f.reg_tys.get(rx as usize).get() == IrTy.Ref {
+                  refy = true;
+                }
+                if lane_at(f, rx as i32) == 1 {
+                  refy = true;
+                }
+              },
+              _ => {},
+            }
+            match y {
+              Val.Reg(ry2) => {
+                if ry2 as usize < f.reg_tys.len() && f.reg_tys.get(ry2 as usize).get() == IrTy.Ref {
+                  refy = true;
+                }
+                if lane_at(f, ry2 as i32) == 1 {
+                  refy = true;
+                }
+              },
+              _ => {},
+            }
+            if refy {
+              fln = 1;
+            }
+          };
           match sel_opndf_w(mut sel, mut a, x, fln) {
             Result.Err(e) => {
               return Result.Err(e);
@@ -9964,7 +10273,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                           arm64_srem_tail(mut a, dr, dr, 10, 17);
                         }
                       } else {
-                        arm64_bin(mut a, k, dr, 10, 17);
+                        arm64_bin(mut a, k, dr, 10, 17, fln, lane0_signed(f, ins.dst));
                       }
                       if h.scratch {
                         sel_store_back64(mut sel, mut a, ins.dst, h.reg);
@@ -10019,7 +10328,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                                       arm64_sdiv(mut a, sg, dr, sxr, yr);
                                     }
                                   } else {
-                                    arm64_bin(mut a, k, dr, sxr, yr);
+                                    arm64_bin(mut a, k, dr, sxr, yr, fln, lane0_signed(f, ins.dst));
                                   }
                                   if h.scratch {
                                     sel_store_back64(mut sel, mut a, ins.dst, h.reg);
@@ -10230,47 +10539,90 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
               }
             }
           } else {
+            // THE INT SCRATCH LAW (the amd64 r10/r11 twin;
+            // W.0.2.5b's const struct-pattern probe exposed the
+            // gap): two LITERALS share the one literal scratch
+            // x17 — the second ladder would clobber the first
+            // and the compare would read the scratch against
+            // itself (always equal — the `Pt { x: 0 }` arm
+            // matched everything); two SPILLED reloads share
+            // x10 the same way. y seats BEFORE any colliding
+            // write, through the other park
             match sel_opnd64(mut sel, mut a, x) {
               Result.Err(e) => {
                 return Result.Err(e);
               },
               Result.Ok(xs) => {
-                match sel_opnd64(mut sel, mut a, y) {
+                let mut ys = "";
+                match y {
+                  Val.I64(yv) => {
+                    if xs == "x17" {
+                      arm64_load_imm(mut a, 10, yv);
+                      ys = "x10";
+                    } else {
+                      arm64_load_imm(mut a, 17, yv);
+                      ys = "x17";
+                    }
+                  },
+                  _ => {
+                    // a spilled y reloads through x10 — x's own
+                    // reload park when x spills too; the both-
+                    // spilled shape re-seats y through x17
+                    let mut ysp = false;
+                    let mut yslot3 = 0;
+                    match y {
+                      Val.Reg(r3) => {
+                        if sel.reg_of.get(r3 as usize).get() == "" && !lane_is_flty(sel.lane_of.get(r3 as usize).get()) {
+                          ysp = true;
+                          yslot3 = sel.slot_of.get(r3 as usize).get() * 8;
+                        }
+                      },
+                      _ => {},
+                    }
+                    if ysp && xs == "x10" {
+                      arm64_spill_load_r(mut a, 17, yslot3);
+                      ys = "x17";
+                    } else {
+                      match sel_opnd64(mut sel, mut a, y) {
+                        Result.Err(e) => {
+                          return Result.Err(e);
+                        },
+                        Result.Ok(s2) => {
+                          ys = s2;
+                        },
+                      }
+                    }
+                  },
+                }
+                match arm64_regcode(xs) {
                   Result.Err(e) => {
                     return Result.Err(e);
                   },
-                  Result.Ok(ys) => {
-                    match arm64_regcode(xs) {
+                  Result.Ok(xr) => {
+                    match arm64_regcode(ys) {
                       Result.Err(e) => {
                         return Result.Err(e);
                       },
-                      Result.Ok(xr) => {
-                        match arm64_regcode(ys) {
-                          Result.Err(e) => {
-                            return Result.Err(e);
-                          },
-                          Result.Ok(yr) => {
-                            // SUBS XZR, Xn, Xm
-                            let w = 3942645791 as i64 | (yr << 16) as i64 | (xr << 5) as i64;
-                            a.emit32le(w as u32);
-                            if !fuse {
-                              let h = sel_home2(mut sel, ins.dst, "x11", "v31");
-                              match arm64_regcode(h.reg) {
-                                Result.Err(e) => {
-                                  return Result.Err(e);
-                                },
-                                Result.Ok(dr) => {
-                                  // CSET Xd, cond = CSINC Xd,XZR,XZR,~cond
-                                  let inv = arm64_cond(k) ^ 1;
-                                  let w2 = 2594113504 as i64 | (inv << 12) as i64 | dr as i64;
-                                  a.emit32le(w2 as u32);
-                                  if h.scratch {
-                                    sel_store_back64(mut sel, mut a, ins.dst, h.reg);
-                                  }
-                                },
+                      Result.Ok(yr) => {
+                        // SUBS XZR, Xn, Xm
+                        let w = 3942645791 as i64 | (yr << 16) as i64 | (xr << 5) as i64;
+                        a.emit32le(w as u32);
+                        if !fuse {
+                          let h = sel_home2(mut sel, ins.dst, "x11", "v31");
+                          match arm64_regcode(h.reg) {
+                            Result.Err(e) => {
+                              return Result.Err(e);
+                            },
+                            Result.Ok(dr) => {
+                              // CSET Xd, cond = CSINC Xd,XZR,XZR,~cond
+                              let inv = arm64_cond(k) ^ 1;
+                              let w2 = 2594113504 as i64 | (inv << 12) as i64 | dr as i64;
+                              a.emit32le(w2 as u32);
+                              if h.scratch {
+                                sel_store_back64(mut sel, mut a, ins.dst, h.reg);
                               }
-                            }
-                          },
+                            },
+                          }
                         }
                       },
                     }

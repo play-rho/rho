@@ -1,0 +1,141 @@
+// native86.rho — THE LANE-0 FORM LAW E2E (N1.x's settlement of
+// the sub-32/int negative-payload slot defect): every row rides
+// RUNTIME-OPAQUE operands (fn boundaries defeat the const
+// folder) — negative i32 arithmetic, the wrap boundaries, the
+// shift-count mask, big and negative i64 products, the i64->i32
+// cast's wrap, the enum payload parks (negative i32/i8, big
+// u32), and the unsigned compare. Before the law, the native
+// isels lost the sign in the parked slot's upper word and let
+// 64-bit ops run over 32-bit forms (boot/wasm right, both native
+// roads wrong); a wrong arm trips the value checks (exit N); the
+// full pass prints + exits 42.
+enum Carrier {
+  Wide(i32),
+  Tiny(i8),
+  Big(u32),
+}
+fn chain(v: i32) -> i32 {
+  let a = v * 3;
+  let b = a + a;
+  let c = b / 4;
+  let d = b % 4;
+  return c * 4 + d;
+}
+fn wrapadd(a: i32, b: i32) -> i32 {
+  return a + b;
+}
+fn wrapmul(a: i32, b: i32) -> i32 {
+  return a * b;
+}
+fn wrapu(a: u32, b: u32) -> u32 {
+  return a + b;
+}
+fn negate(v: i32) -> i32 {
+  return -v;
+}
+fn shiftl(v: i32, n: i32) -> i32 {
+  return v << n;
+}
+fn shiftr(v: i32, n: i32) -> i32 {
+  return v >> n;
+}
+fn grow(v: i64, k: i64) -> i64 {
+  return v * k;
+}
+fn narrow(v: i64) -> i32 {
+  return v as i32;
+}
+fn main() -> i32 {
+  // the negative chain, whole through div/rem: (-2*3)*2 = -12
+  let n = chain(0 - 2);
+  if n != -12 {
+    return 1;
+  }
+  // the arithmetic shift of a negative fills ones; the count
+  // masks to 31 (1 << 32 == 1)
+  if shiftr(0 - 1, 4) != -1 {
+    return 2;
+  }
+  if shiftl(1, 32) != 1 {
+    return 3;
+  }
+  // the wrap boundaries: INT32_MAX + INT32_MAX, * 2, u32 + 1,
+  // neg at INT32_MIN
+  if wrapadd(2147483647, 2147483647) != -2 {
+    return 4;
+  }
+  if wrapmul(2147483647, 2) != -2 {
+    return 5;
+  }
+  if wrapu(4294967295, 1) != 0 {
+    return 6;
+  }
+  if negate(0 - 2147483647 - 1) != 0 - 2147483647 - 1 {
+    return 7;
+  }
+  // the i64 products: 2^40 * 4, and -(2^34) * 2
+  let mut b: i64 = 1;
+  let mut i = 0;
+  while i < 40 {
+    b = b + b;
+    i = i + 1;
+  }
+  if grow(b, 4) != 4398046511104 {
+    return 8;
+  }
+  if grow(0i64 - 17179869184, 2) != -34359738368 {
+    return 9;
+  }
+  // the i64->i32 cast: a negative keeps its value, a big value
+  // wraps to its low dword
+  if narrow(0i64 - 5) != -5 {
+    return 10;
+  }
+  if narrow(4294967296i64 + 5) != 5 {
+    return 11;
+  }
+  // the enum payload parks: negative i32 (binder + literal arm),
+  // negative i8, big u32 under the unsigned compare
+  match Carrier.Wide(0 - 7) {
+    Carrier.Wide(w) => {
+      if w != -7 {
+        return 12;
+      }
+    },
+    _ => {
+      return 13;
+    },
+  }
+  match Carrier.Wide(0 - 9) {
+    Carrier.Wide(w2) => {
+      if w2 != -9 {
+        return 14;
+      }
+    },
+    _ => {
+      return 15;
+    },
+  }
+  match Carrier.Tiny(0 - 1i8) {
+    Carrier.Tiny(t) => {
+      if t != -1 {
+        return 16;
+      }
+    },
+    _ => {
+      return 17;
+    },
+  }
+  match Carrier.Big(4000000000) {
+    Carrier.Big(g) => {
+      if g <= 1000000000 {
+        return 18;
+      }
+    },
+    _ => {
+      return 19;
+    },
+  }
+  printf("form-law ok\n");
+  return 42;
+}

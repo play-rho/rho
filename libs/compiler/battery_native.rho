@@ -4372,11 +4372,14 @@ test "native 9b cut 6: the integer cast surface (both ISAs) and the by-name refu
         panic("ct-amd64: " + e);
       },
       Result.Ok(b) => {
-        assert(len(b) == 14);
-        // the truncation seats edx then the ret seats rax (the
-        // param stays live through the cast — H1b's gap fix)
-        assert(b[7] == 137 && b[8] == 194);
-        assert(b[9] == 72 && b[10] == 137 && b[11] == 208);
+        assert(len(b) == 15);
+        // THE FORM LAW (N1.x): an i32 target's canonical form is
+        // movsxd of the source's dword — wrap-then-sign-extend
+        // (the old W-form zero-extension broke negative compares:
+        // (0-1i64) as i32 read 0x00000000FFFFFFFF). movsxd rdx,
+        // eax (48 63 D0), then the ret seats rax (48 89 D0)
+        assert(b[7] == 72 && b[8] == 99 && b[9] == 208);
+        assert(b[10] == 72 && b[11] == 137 && b[12] == 208);
       },
     }
     match isel_arm64(f) {
@@ -4384,8 +4387,10 @@ test "native 9b cut 6: the integer cast surface (both ISAs) and the by-name refu
         panic("ct-arm64: " + e);
       },
       Result.Ok(b) => {
-        // MOV W1, W0; MOV X0, X1; RET (the same live-param shape)
-        assert(wd(b, 0) == 704644065);
+        // THE FORM LAW: SXTW X1, W0 (wrap-then-sign-extend), then
+        // the ret seats x0: MOV X0, X1; RET (the same live-param
+        // shape)
+        assert(wd(b, 0) == 2470476801);
         assert(wd(b, 4) == 2852193248);
         assert(wd(b, 8) == 3596551104);
       },
@@ -7935,11 +7940,12 @@ test "native seam session 69: THE SUB-32 TRUNCATION FAMILY pins its bytes on bot
       },
     }
   };
-  // THE WIDENING PAIR (i8/i16 -> i32 keeps the sign-extended
-  // home): i8 -> i32 seats movsxd rax,edx = 48 63 C2 (amd64) and
-  // sxtw x0,w1 = 93407C20 (arm64); u8 -> i32 rides the
-  // zero-extenders — mov eax,edx = 89 D0 / orr w0,wzr,w1 =
-  // 2A0103E0
+  // THE WIDENING PAIR (the form law's own seat): i8/i16 -> i32
+  // AND u8 -> i32 both seat the sign-extender now — an I32
+  // target's canonical form is the sign-extended dword whatever
+  // the source's class (a u8's domain never sets bit 31, so the
+  // u8 row's VALUE is unchanged; the BYTES pin the one law):
+  // movsxd rax,edx = 48 63 C2 (amd64) / sxtw x0,w1 (arm64)
   match isel_amd64(mk_widen32(IrTy.I8)) {
     Result.Ok(b) => {
       assert(len(b) == 18);
@@ -7951,8 +7957,8 @@ test "native seam session 69: THE SUB-32 TRUNCATION FAMILY pins its bytes on bot
   }
   match isel_amd64(mk_widen32(IrTy.U8)) {
     Result.Ok(b) => {
-      assert(len(b) == 17);
-      assert(b[10] == 137 && b[11] == 208);
+      assert(len(b) == 18);
+      assert(b[10] == 72 && b[11] == 99 && b[12] == 194);
     },
     Result.Err(e) => {
       panic("widen u8 amd64: " + e);
@@ -7970,7 +7976,7 @@ test "native seam session 69: THE SUB-32 TRUNCATION FAMILY pins its bytes on bot
   match isel_arm64(mk_widen32(IrTy.U8)) {
     Result.Ok(b) => {
       assert(len(b) == 8);
-      assert(wd(b, 0) == 704709600);
+      assert(wd(b, 0) == 2470476832);
     },
     Result.Err(e) => {
       panic("widen u8 arm64: " + e);
@@ -8005,4 +8011,184 @@ test "native seam session 69: THE SUB-32 TRUNCATION FAMILY pins its bytes on bot
       panic("rex law: " + e);
     },
   }
+}
+test "native N1.x: the arm64 int scratch law (the cmp both-literal seat)" {
+  // two literal operands share the ONE literal scratch x17 —
+  // before the law, y's ladder clobbered x's copy and the
+  // compare read the scratch against itself (always equal; the
+  // `Pt { x: 0 }` arm matched EVERYTHING on the arm64 roads —
+  // native85's row, exposed by the const-folded struct field).
+  // The law seats y through the reload park x10 (free
+  // mid-compare): MOVZ X17,#1; MOVZ X10,#0; SUBS XZR,X17,X10;
+  // CSET X0,eq; RET — the amd64 r10/r11 twin's shape
+  {
+    let mut i1 = Vec[Inst] { buf: [], n: 0 };
+    i1.push(Inst { dst: 0, op: IrOp.Cmp(CmpKind.Eq, Val.I64(1), Val.I64(0)) });
+    let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+    b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(0)) });
+    let f = IrFunc { name: "cl", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 1, reg_tys: Vec[IrTy] { buf: [IrTy.Bool], n: 1 }, reg_lanes: Vec[u32] { buf: [0], n: 1 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_arm64(f) {
+      Result.Err(e) => {
+        panic("cl-arm64: " + e);
+      },
+      Result.Ok(b) => {
+        assert(len(b) == 20);
+        // MOVZ X17, #1 — x's literal takes the literal scratch
+        assert(wd(b, 0) == 3531604017);
+        // MOVZ X10, #0 — y's literal re-seats through the reload
+        // park (the collision seat; NOT x17 again)
+        assert(wd(b, 4) == 3531603978);
+        // SUBS XZR, X17, X10 — the operands distinct
+        assert(wd(b, 8) == 3943301695);
+        // CSET X0, eq; RET
+        assert(wd(b, 12) == 2594117600);
+        assert(wd(b, 16) == 3596551104);
+      },
+    }
+  };
+  // the both-spilled twin: two spilled i64 locals compare — x
+  // reloads through x10, y through x17 (never the same park);
+  // a fn of eight forced spills with one late compare
+  {
+    let mut ps = Vec[IrParam] { buf: [], n: 0 };
+    ps.push(IrParam { reg: 0, ty: IrTy.I64 });
+    let mut i1 = Vec[Inst] { buf: [], n: 0 };
+    let mut k = 0;
+    while k < 9 {
+      i1.push(Inst { dst: (k + 1) as u32, op: IrOp.Const(Val.I64((k + 3) as i64)) });
+      k = k + 1;
+    }
+    i1.push(Inst { dst: 10, op: IrOp.Cmp(CmpKind.Eq, Val.Reg(4), Val.Reg(5)) });
+    let mut t1 = Vec[Inst] { buf: [], n: 0 };
+    t1.push(Inst { dst: 10, op: IrOp.Cmp(CmpKind.Eq, Val.Reg(4), Val.Reg(5)) });
+    let mut b1 = Vec[IrBlock] { buf: [], n: 0 };
+    b1.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: i1, term: Term.Ret(Val.Reg(10)) });
+    let f = IrFunc { name: "cs", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 11, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: Vec[u32] { buf: [], n: 0 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    match isel_arm64(f) {
+      Result.Err(e) => {
+        panic("cs-arm64: " + e);
+      },
+      // the both-spilled shape BUILDS under the law (the y
+      // re-seat through x17); the exec proof is the E2E probes
+      Result.Ok(_) => {},
+    }
+  }
+}
+test "native seam session 75: the mac widen propagation (producer -> param -> add; the counters stay)" {
+  // mac74's finds, pinned white-box: the W-form law truncated
+  // every lane-0 CARRIER of a widened pointer (the slice fill's
+  // loop param data+off add, the clone's cell walk). The widen
+  // pass now propagates to a fixpoint — a producer flips, a
+  // block param fed by a lane-1 edge arg flips, a lane-1-fed
+  // Bin dst flips — while the honest i32 lanes (the counters,
+  // the byte-count mul) stay lane 0 and a Ref-typed dst keeps
+  // its own guard (never flips to I64)
+  let mut b0i = Vec[Inst] { buf: [], n: 0 };
+  b0i.push(Inst { dst: 0, op: IrOp.Const(Val.I64(3)) });
+  b0i.push(Inst { dst: 1, op: IrOp.Bin(BinKind.Mul, Val.Reg(0), Val.I64(4)) });
+  let mut ca = Vec[Val] { buf: [], n: 0 };
+  ca.push(Val.Reg(1));
+  ca.push(Val.Reg(1));
+  b0i.push(Inst { dst: 2, op: IrOp.Call("k.buf_alloc", ca) });
+  let mut b0p = Vec[IrParam] { buf: [], n: 0 };
+  let mut a0 = Vec[Val] { buf: [], n: 0 };
+  a0.push(Val.Reg(2));
+  a0.push(Val.Reg(0));
+  let b0 = IrBlock { id: 0, params: b0p, insts: b0i, term: Term.Br(1, a0) };
+  let mut b1i = Vec[Inst] { buf: [], n: 0 };
+  b1i.push(Inst { dst: 5, op: IrOp.Cmp(CmpKind.LtS, Val.Reg(4), Val.Reg(0)) });
+  let mut b1p = Vec[IrParam] { buf: [], n: 0 };
+  b1p.push(IrParam { reg: 3, ty: IrTy.I32 });
+  b1p.push(IrParam { reg: 4, ty: IrTy.I32 });
+  let mut a1 = Vec[Val] { buf: [], n: 0 };
+  a1.push(Val.Reg(3));
+  a1.push(Val.Reg(4));
+  let mut a2 = Vec[Val] { buf: [], n: 0 };
+  a2.push(Val.Reg(3));
+  let b1 = IrBlock { id: 1, params: b1p, insts: b1i, term: Term.BrIf(Val.Reg(5), 2, a1, 3, a2) };
+  let mut b2i = Vec[Inst] { buf: [], n: 0 };
+  b2i.push(Inst { dst: 8, op: IrOp.Bin(BinKind.Mul, Val.Reg(7), Val.I64(4)) });
+  b2i.push(Inst { dst: 9, op: IrOp.Bin(BinKind.Add, Val.Reg(6), Val.Reg(8)) });
+  b2i.push(Inst { dst: 10, op: IrOp.Bin(BinKind.Add, Val.Reg(7), Val.I64(1)) });
+  let mut b2p = Vec[IrParam] { buf: [], n: 0 };
+  b2p.push(IrParam { reg: 6, ty: IrTy.I32 });
+  b2p.push(IrParam { reg: 7, ty: IrTy.I32 });
+  let mut a3 = Vec[Val] { buf: [], n: 0 };
+  a3.push(Val.Reg(9));
+  a3.push(Val.Reg(10));
+  let b2 = IrBlock { id: 2, params: b2p, insts: b2i, term: Term.Br(1, a3) };
+  let mut b3i = Vec[Inst] { buf: [], n: 0 };
+  let mut b3p = Vec[IrParam] { buf: [], n: 0 };
+  b3p.push(IrParam { reg: 11, ty: IrTy.I32 });
+  let b3 = IrBlock { id: 3, params: b3p, insts: b3i, term: Term.Ret(Val.Reg(11)) };
+  let mut blks = Vec[IrBlock] { buf: [], n: 0 };
+  blks.push(b0);
+  blks.push(b1);
+  blks.push(b2);
+  blks.push(b3);
+  let mut tys = Vec[IrTy] { buf: [], n: 0 };
+  let mut lns = Vec[u32] { buf: [], n: 0 };
+  let mut k: usize = 0;
+  while k < 12 {
+    tys.push(IrTy.I32);
+    lns.push(0);
+    k = k + 1;
+  }
+  let mut f = IrFunc { name: "wp", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I32, ret_void: false, blocks: blks, next_reg: 12, reg_tys: tys, reg_lanes: lns, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  f.widen_buf_lane0_mac();
+  // the producer flips whole (scalar buf_alloc dst -> I64/lane 1)
+  assert(f.reg_lanes.get(2).get() == 1);
+  assert(f.reg_tys.get(2).get() == IrTy.I64);
+  // the loop's data param (fed by the producer's edge) flips,
+  // the body's add dst over it flips, and the exit param fed by
+  // the add flips — the pointer chain rides lane 1 end to end
+  assert(f.reg_lanes.get(3).get() == 1);
+  assert(f.reg_lanes.get(6).get() == 1);
+  assert(f.reg_lanes.get(9).get() == 1);
+  assert(f.reg_lanes.get(11).get() == 1);
+  assert(f.reg_tys.get(9).get() == IrTy.I64);
+  // the honest i32s stay: the count const, the byte-count mul,
+  // the index param, the offset mul, the counter bump
+  assert(f.reg_lanes.get(0).get() == 0);
+  assert(f.reg_lanes.get(1).get() == 0);
+  assert(f.reg_lanes.get(4).get() == 0);
+  assert(f.reg_lanes.get(7).get() == 0);
+  assert(f.reg_lanes.get(8).get() == 0);
+  assert(f.reg_lanes.get(10).get() == 0);
+  // THE ROW-SURFACE LAW (mac55's find, the propagation's own
+  // correction): a Buf2 param fed by a widened base flips its
+  // LANE ONLY — the type stays Buf2 (a whole-type flip broke
+  // the isel's edge move-a-row-whole check and the fnv family
+  // refused to build)
+  {
+    let mut rb0i = Vec[Inst] { buf: [], n: 0 };
+    let mut rca = Vec[Val] { buf: [], n: 0 };
+    rca.push(Val.I64(12));
+    rca.push(Val.I64(12));
+    rb0i.push(Inst { dst: 0, op: IrOp.Call("k.buf_alloc", rca) });
+    let mut ra0 = Vec[Val] { buf: [], n: 0 };
+    ra0.push(Val.Reg(0));
+    let rb0 = IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: rb0i, term: Term.Br(1, ra0) };
+    let mut rb1i = Vec[Inst] { buf: [], n: 0 };
+    let mut rb1p = Vec[IrParam] { buf: [], n: 0 };
+    rb1p.push(IrParam { reg: 1, ty: IrTy.Buf2 });
+    let rb1 = IrBlock { id: 1, params: rb1p, insts: rb1i, term: Term.Ret(Val.Reg(1)) };
+    let mut rblks = Vec[IrBlock] { buf: [], n: 0 };
+    rblks.push(rb0);
+    rblks.push(rb1);
+    let mut rtys = Vec[IrTy] { buf: [], n: 0 };
+    let mut rlns = Vec[u32] { buf: [], n: 0 };
+    rtys.push(IrTy.Buf2);
+    rlns.push(0);
+    rtys.push(IrTy.Buf2);
+    rlns.push(0);
+    let mut rf = IrFunc { name: "wr", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.Buf2, ret_void: false, blocks: rblks, next_reg: 2, reg_tys: rtys, reg_lanes: rlns, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+    rf.widen_buf_lane0_mac();
+    // the row dst widens its lane-0 slot only (the producer arm's
+    // own Buf2 branch), and the row PARAM follows lane-only
+    assert(rf.reg_lanes.get(0).get() == 1);
+    assert(rf.reg_tys.get(0).get() == IrTy.Buf2);
+    assert(rf.reg_lanes.get(1).get() == 1);
+    assert(rf.reg_tys.get(1).get() == IrTy.Buf2);
+  };
 }
