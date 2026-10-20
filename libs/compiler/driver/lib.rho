@@ -2019,11 +2019,19 @@ fn rt_has(rt: Vec[string], name: string) -> bool {
   }
   return false;
 }
-fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) {
+fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
   // literal args become Const insts — Call args AND the Br/
   // BrIf term args (the loop headers' first edges carry the
   // initial counter values as literals); the vregs ride lane
-  // 1 / lane 3 by the literal's kind
+  // 1 / lane 3 by the literal's kind. THE TYPE-FILE LAW
+  // (session 76, the reg_tys named debt's settlement): every
+  // materialization records BOTH files — reg_tys AND reg_lanes
+  // — keeping the invariant next_reg == reg_tys.len() ==
+  // reg_lanes.len() (before the fix, reg_tys sat short of
+  // next_reg and the stamp rewrite's vreg() allocations landed
+  // at SHIFTED indices: id 132's type sat at index 124, and
+  // every dst-keyed isel rule silently defaulted past the
+  // hole). The tail guard refuses by name if the walk breaks.
   let mut bi: usize = 0;
   while bi < f.blocks.len() {
     let mut b = f.blocks.get(bi).get();
@@ -2038,6 +2046,7 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) {
             Val.I64(x) => {
               let vreg = f.next_reg;
               f.next_reg = f.next_reg + 1;
+              f.reg_tys.push(IrTy.I64);
               f.reg_lanes.push(1);
               b.insts.push(Inst { dst: vreg, op: IrOp.Const(Val.I64(x)) });
               nargs.push(Val.Reg(vreg));
@@ -2045,6 +2054,7 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) {
             Val.F64v(x) => {
               let vreg = f.next_reg;
               f.next_reg = f.next_reg + 1;
+              f.reg_tys.push(IrTy.F64);
               f.reg_lanes.push(3);
               b.insts.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x)) });
               nargs.push(Val.Reg(vreg));
@@ -2065,6 +2075,7 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) {
             Val.I64(x) => {
               let vreg = f.next_reg;
               f.next_reg = f.next_reg + 1;
+              f.reg_tys.push(IrTy.I64);
               f.reg_lanes.push(1);
               b.insts.push(Inst { dst: vreg, op: IrOp.Const(Val.I64(x)) });
               nat.push(Val.Reg(vreg));
@@ -2072,6 +2083,7 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) {
             Val.F64v(x) => {
               let vreg = f.next_reg;
               f.next_reg = f.next_reg + 1;
+              f.reg_tys.push(IrTy.F64);
               f.reg_lanes.push(3);
               b.insts.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x)) });
               nat.push(Val.Reg(vreg));
@@ -2089,6 +2101,7 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) {
             Val.I64(x) => {
               let vreg = f.next_reg;
               f.next_reg = f.next_reg + 1;
+              f.reg_tys.push(IrTy.I64);
               f.reg_lanes.push(1);
               b.insts.push(Inst { dst: vreg, op: IrOp.Const(Val.I64(x)) });
               nae.push(Val.Reg(vreg));
@@ -2096,6 +2109,7 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) {
             Val.F64v(x) => {
               let vreg = f.next_reg;
               f.next_reg = f.next_reg + 1;
+              f.reg_tys.push(IrTy.F64);
               f.reg_lanes.push(3);
               b.insts.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x)) });
               nae.push(Val.Reg(vreg));
@@ -2136,6 +2150,7 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) {
               Val.I64(x) => {
                 let vreg = f.next_reg;
                 f.next_reg = f.next_reg + 1;
+                f.reg_tys.push(IrTy.I64);
                 f.reg_lanes.push(1);
                 ni.push(Inst { dst: vreg, op: IrOp.Const(Val.I64(x)) });
                 nargs.push(Val.Reg(vreg));
@@ -2155,6 +2170,12 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) {
                 }
                 let vreg = f.next_reg;
                 f.next_reg = f.next_reg + 1;
+                let cty = if pln == 2 {
+                  IrTy.F32
+                } else {
+                  IrTy.F64
+                };
+                f.reg_tys.push(cty);
                 f.reg_lanes.push(pln as u32);
                 ni.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x)) });
                 nargs.push(Val.Reg(vreg));
@@ -2179,6 +2200,7 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) {
             Val.I64(x) => {
               let vreg = f.next_reg;
               f.next_reg = f.next_reg + 1;
+              f.reg_tys.push(IrTy.I64);
               f.reg_lanes.push(1);
               ni.push(Inst { dst: vreg, op: IrOp.Const(Val.I64(x)) });
               ni.push(Inst { dst: ins.dst, op: IrOp.SlotSet(k3, b3, Val.Reg(vreg), i3) });
@@ -2187,6 +2209,7 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) {
             Val.F64v(x) => {
               let vreg = f.next_reg;
               f.next_reg = f.next_reg + 1;
+              f.reg_tys.push(IrTy.F64);
               f.reg_lanes.push(3);
               ni.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x)) });
               ni.push(Inst { dst: ins.dst, op: IrOp.SlotSet(k3, b3, Val.Reg(vreg), i3) });
@@ -2206,6 +2229,7 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) {
             Val.F64v(x2) => {
               let vreg = f.next_reg;
               f.next_reg = f.next_reg + 1;
+              f.reg_tys.push(IrTy.F64);
               f.reg_lanes.push(3);
               ni.push(Inst { dst: vreg, op: IrOp.Const(Val.F64v(x2)) });
               ni.push(Inst { dst: ins.dst, op: IrOp.Cast(to2, Val.Reg(vreg)) });
@@ -2224,6 +2248,14 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) {
     f.blocks.get(bi).get().insts = ni;
     bi = bi + 1;
   }
+  // THE TYPE-FILE INVARIANT's honest gate: after the fixup every
+  // fn's three files agree (the stamp rewrite's vreg() seats
+  // then land at their TRUE indices — its I32 entries used to
+  // land on the consts' indices, silently mistyping the hole)
+  if f.reg_tys.len() != f.next_reg as usize || f.reg_lanes.len() != f.next_reg as usize {
+    return "native: the const fixup desynced the type file in '" + f.name + "' (reg_tys " + format("{}", f.reg_tys.len() as i64) + ", reg_lanes " + format("{}", f.reg_lanes.len() as i64) + ", next_reg " + format("{}", f.next_reg as i64) + ")";
+  }
+  return "";
 }
 // ---- H2a: the native walker synthesis ---------------------------------------
 //
@@ -3872,11 +3904,16 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   fi = fi + 1;
                 }
               };
-              // const call args materialize
+              // const call args materialize (the type-file law:
+              // every materialization records BOTH files, and
+              // the walk's guard refuses a desync by name)
               {
                 let mut fi: usize = 0;
                 while fi < funcs.len() {
-                  native_fixup_calls(mut funcs.get(fi).get(), sigs);
+                  let fe = native_fixup_calls(mut funcs.get(fi).get(), sigs);
+                  if fe != "" {
+                    return Result.Err(fe);
+                  }
                   fi = fi + 1;
                 }
               };
