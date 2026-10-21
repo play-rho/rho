@@ -1,0 +1,9 @@
+// spec: type-system §6 (field access) — a field access on a
+// non-struct width names the width (boot's form; the self
+// twin's "field access needs a struct reference" retired)
+// expect: 'usize' has no fields
+fn main() -> i32 {
+  let u: usize = 2;
+  printf("{}\n", u.x);
+  return 0;
+}

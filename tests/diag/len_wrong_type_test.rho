@@ -1,0 +1,9 @@
+// spec: std (len) — len applies to string or slice; the
+// refusal names the operand's width (boot's form; the self
+// twin's word order retired)
+// expect: len applies to string or slice, got 'i32'
+fn main() -> i32 {
+  let x: i32 = 5;
+  printf("{}\n", len(x));
+  return 0;
+}

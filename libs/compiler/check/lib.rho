@@ -1243,7 +1243,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
             di = di + 1;
           }
           if !found {
-            bail(mut ck, "no field '" + fname + "' in '" + tname + "'");
+            bail(mut ck, "'" + tname + "' has no field '" + fname + "'");
             return Ty.Err;
           }
           // a Var field's value binds its variable (inference)
@@ -3074,7 +3074,7 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
           },
           _ => {
             if !ty_is_err(at) {
-              bail(mut ck, "len takes a slice or a string, got '" + render(at) + "'");
+              bail(mut ck, "len applies to string or slice, got '" + render(at) + "'");
             }
             return Ty.Err;
           },
@@ -4540,7 +4540,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
     },
     _ => {
       if !ty_is_err(rt) {
-        bail(mut ck, "the method receiver is not a struct reference: '" + render(rt) + "'");
+        bail(mut ck, "'" + render(rt) + "' has no methods");
       }
       return Ty.Err;
     },
@@ -4881,7 +4881,7 @@ fn field_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
             }
             i = i + 1;
           }
-          bail(mut ck, "no field '" + e.name + "' in '" + name + "'");
+          bail(mut ck, "'" + name + "' has no field '" + e.name + "'");
           return Ty.Err;
         },
         Option.None => {
@@ -4892,7 +4892,7 @@ fn field_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     },
     _ => {
       if !ty_is_err(rt) {
-        bail(mut ck, "field access needs a struct reference, got '" + render(rt) + "'");
+        bail(mut ck, "'" + render(rt) + "' has no fields");
       }
       return Ty.Err;
     },

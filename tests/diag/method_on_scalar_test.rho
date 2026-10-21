@@ -1,0 +1,10 @@
+// spec: type-system §6 (methods) — a method call on a
+// non-struct width names the width (boot's form; the self
+// twin's receiver sentence retired)
+// expect: 'i32' has no methods
+fn main() -> i32 {
+  let x: i32 = 5;
+  let y = x.foo();
+  printf("{}\n", y as i32);
+  return 0;
+}

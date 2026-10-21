@@ -1,0 +1,13 @@
+// spec: type-system §6 (field access) — an unknown field on a
+// known struct names the struct and the field (boot's form,
+// the struct-literal lane agrees; the self twin's "no field X
+// in Y" retired)
+// expect: 'P' has no field 'nope'
+struct P {
+  x: i32,
+}
+fn main() -> i32 {
+  let p = P { x: 1 };
+  printf("{}\n", p.nope);
+  return 0;
+}
