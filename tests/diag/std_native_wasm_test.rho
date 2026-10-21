@@ -1,0 +1,11 @@
+// spec: type-system §19.2 — the target split holds TRANSITIVELY
+// through the safe wrapper: std.native's facade opens the unsafe
+// window over intrinsics.native, and a WASM build importing the
+// module refuses through the wrapper (the span names the std
+// source) — never silent wrong code on the wrong road
+// expect: names native facts
+use std.native;
+fn main() -> i32 {
+  let v = native.isa();
+  return 0;
+}

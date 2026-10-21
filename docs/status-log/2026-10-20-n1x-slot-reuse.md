@@ -12,6 +12,56 @@ is [TODO.md](../../TODO.md).
 
 ---
 
+### 2026-10-21/22 (session 78, fourth cut) — THE REVIEW: the std.native arc closed the N1.0 way — refusal inventories re-pinned, three gates whole, session 73's stale self-canary found + settled, the ring flown
+
+The review's own order: the verification chain first. THE
+FIND: the gate's 2f (the self determinism canary) failed at the
+first full run — bisected to 24ec927 (session 73's W.0.2.5 emit
+work; sessions 74-76 never ran 2f), verified LAWFUL (the new
+seed artifact validates, runs byte-identical, rebuilds
+deterministically), pin + digest refreshed in the review commit.
+THE GATES: native_smoke PASS (both docker arches over every
+probe incl. native88/90 + the mac lane with the vendor, pkg E2E,
+precedence, and arity legs); the gate GREEN whole (14 legs);
+superdiff 375:0 (the new diag rows ride it). THE RING: leg 1
+green; leg 2 (the 3h-capped whole-compiler native self-build)
+flown on the session-76+78 stack — CAP DEATH at 02:18 inside
+emit/write, the phases measured whole for the first time
+(lowering 1h57m / rewrites ~1.5m / isel 24m / emit-write ≥39m
+unfinished, no FAIL — patience, not a defect; ring76's death
+was the same tail). The cap-killed interpreter flew on as an
+orphan probe (the artifact's arrival measures the tail; the
+lock self-healed by the stale-owner law). The refusal inventory
++ the standing debts + the 0.3.0 remainder live in the phase
+file's review block. Also landed with the review: the transitive
+std.native diag pin (both runners) + the vendor-precedence smoke
+probe (the root module beats the vendor, both roads).
+
+The commit's own review pass (session 79, before landing)
+tightened four seats, all verified green on the held tree:
+battery 132/132 (RHO_FUEL law), suites 384/384, superdiff
+375:0, leg-14 docs guard whole, battery fmt fixpoint. (1) THE
+WASM-LEGALITY ROWS: the review's reach-map and split rows pinned
+only the REFUSAL side; native89/91's "builds + runs on the wasm
+roads" claims were pinned nowhere (an earlier battery comment
+even named native_diff's refusal leg as the carrier — it never
+was) — both grew build_wasm Ok rows (magic-checked), and both
+programs were exec-proven under boot+wasmtime first ("wasi ok"
+/ "wasm ok", rc 0). (2) THE BOOT PRECEDENCE TWIN: the review
+text claimed the precedence probe "both roads" but only the
+self-native lane existed — the smoke grew the rho-run twin over
+the same fixture tree (root geomx v*3=21 beats the vendor's
+v*2=14, exec-verified under boot before the edit landed).
+(3) The N1.0 record archive indexed at its true 792 lines.
+(4) THE 11a-r2 FIND, registered for the next cut: the 0.3.0
+breaking window's range tail (both-bare-literal ranges default
+usize, N1.0 slice 11's registered 11a-r2) is UNLANDED and the
+review's 0.3.0 remainder line missed it; spec §20's "negative
+literal follows §3's wrap" sentence is STALE (11c's by-name
+refusal is the law, syntax §2.2 law 3) — both ride the cut.
+
+---
+
 ### 2026-10-21 (session 78, third cut) — 9c-3 LANDED: std.native + THE PKG E2E — the module facade over the facts table, the verb-discipline package built natively, and the STD REACH MAP probed per seat
 
 std/native/lib.rho: isa/os/page_size as plain library fns over

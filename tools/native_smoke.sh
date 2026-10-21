@@ -1676,7 +1676,25 @@ if [ -x ./build/rho-self ]; then
     [ "$ssrc" != 0 ] || fail "the vendored-std collision built (it must refuse)"
     grep -q "nothing outside the reserved std/ may be named 'std'" "$TMP/nov/stduse.log" \
         || fail "the vendored-std refusal does not name the law: $(tail -1 "$TMP/nov/stduse.log")"
-    say "leg 4 ok: the self vendor base — the vendored dep builds + execs natively (twice=42 six=6); the bad-use and vendored-std refusals name their laws"
+    # the PRECEDENCE pin: [m.dir, root.dir] before the vendor
+    # base — the same name in both places binds the ROOT one (a
+    # vendor never masks the tree's own module)
+    printf 'pub fn twice(v: i64) -> i64 {\n  return v * 3;\n}\n' > "$TMP/nov/src/geomx.rho"
+    printf 'use geomx;\nfn main() -> i32 {\n  printf("three={}", geomx.twice(7));\n  return 0;\n}\n' > "$TMP/nov/src/prec.rho"
+    cap 120 ./build/rho-self build "$TMP/nov/src/prec.rho" --target=native-mac-arm64 \
+        > "$TMP/nov/prec.log" 2>&1 \
+        || fail "the precedence build: $(tail -1 "$TMP/nov/prec.log")"
+    chmod +x "$TMP/nov/src/prec.mac-arm64"
+    pout=$(cap 20 "$TMP/nov/src/prec.mac-arm64" 2>/dev/null)
+    printf '%s\n' "$pout" | grep -q '^three=21$' \
+        || fail "the precedence row is wrong (vendor masked the root module: $pout)"
+    # the precedence pin's BOOT twin: the SAME tree through boot's
+    # own road (rho run, the Phase P resolution that carried
+    # vendor/ first) — the root module wins on both roads
+    bpout=$(cap 55 ./build/rho run "$TMP/nov/src/prec.rho" 2>/dev/null)
+    printf '%s\n' "$bpout" | grep -q '^three=21$' \
+        || fail "the boot precedence row is wrong (vendor masked the root module under boot: $bpout)"
+    say "leg 4 ok: the self vendor base — the vendored dep builds + execs natively (twice=42 six=6); the bad-use, vendored-std, and precedence laws named (precedence both roads)"
     # 9c-1/9c-3: THE PKG E2E — a fixture package under the pkg
     # discipline (rho.toml + lock, a vendored dep) whose program
     # consumes BOTH the vendored module and std.native, built

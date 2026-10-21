@@ -8267,8 +8267,12 @@ test "native seam session 75b: the live-across active-set sweep pins its boundar
 // split refuses by name on each wrong road. These rows pin the
 // NATIVE side: the fold builds per arch (native88's E2E exec rows
 // ride the smoke's seats) and the wasm table refuses on this road
-// (native89's wasm lane builds + runs — its pin lives in
-// native_diff's refusal leg and the diag suite's wasm side).
+// (native89's wasm lane builds — pinned by the row below; its
+// wasm RUN rides the wasm road's own fact, memory_size is that
+// road's kernel table, exercised by every wasm exec the gates
+// run). NOTE: an earlier wording claimed native_diff's refusal
+// leg carried this pin — it never did (the review's audit); the
+// battery row is the pin.
 test "native 9c-2: the facts triple builds on both arches (the driver's per-seat fold)" {
   match build_native("tests/ir/native88.rho", "amd64") {
     Result.Err(e) => {
@@ -8304,6 +8308,17 @@ test "native 9c-2: the wasm table refuses on the native road by name (the split'
     },
     Result.Err(e2) => {
       assert(str_contains(e2, "intrinsics.wasm.memory_size names the linear memory"));
+    },
+  }
+  // the mirror's other half, pinned: the same program is LEGAL
+  // on the wasm road (memory_size is that road's own fact) — the
+  // refusal is the native seats' law, never the program's
+  match build_wasm("tests/ir/native89.rho") {
+    Result.Err(e) => {
+      panic("wasm-intrinsic-wasm: " + e);
+    },
+    Result.Ok(w) => {
+      assert(w[0] == 0 && w[1] == 97 && w[2] == 115 && w[3] == 109);
     },
   }
 }
@@ -8362,6 +8377,41 @@ test "native 9c-3: std.native wraps the facts (the module seat builds on both ar
     },
     Result.Err(e) => {
       assert(str_contains(e, "names native facts"));
+    },
+  }
+}
+test "native 9c-3 (the review's seat): the reach map's refusal class is executable — the wasi window refuses on every native seat" {
+  // std.wasi/fs/process + rand.seed_from_os + time.now are
+  // wasm-legal (native91 builds + runs on the wasm roads); every
+  // native seat refuses them with the ONE shared law. The later
+  // 0.3.x cuts (the native seats for these components) flip this
+  // pin the native2 way — the refusal's retirement is the cut's
+  // own gate
+  match build_native("tests/ir/native91.rho", "amd64") {
+    Result.Ok(_) => {
+      panic("the wasi window built on the native road amd64 (the map's law must hold)");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the wasm kernel fns are not native fns"));
+    },
+  }
+  match build_native("tests/ir/native91.rho", "arm64") {
+    Result.Ok(_) => {
+      panic("the wasi window built on the native road arm64 (the map's law must hold)");
+    },
+    Result.Err(e2) => {
+      assert(str_contains(e2, "the wasm kernel fns are not native fns"));
+    },
+  }
+  // the map's other half, pinned: the same program is LEGAL on
+  // the wasm road (the wasi imports are that road's kernel) —
+  // the refusal is the native seats' law, never the program's
+  match build_wasm("tests/ir/native91.rho") {
+    Result.Err(e) => {
+      panic("wasi-window-wasm: " + e);
+    },
+    Result.Ok(w) => {
+      assert(w[0] == 0 && w[1] == 97 && w[2] == 115 && w[3] == 109);
     },
   }
 }
