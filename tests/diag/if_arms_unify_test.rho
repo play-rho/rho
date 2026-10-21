@@ -1,0 +1,10 @@
+// spec: type-system §2 (the value lanes) — an if expression's
+// arms must share one value type (the condition is runtime — a
+// comptime-true one prunes the dead arm and never unifies)
+// expect: if arms must unify ('i32' vs 'i64')
+fn main() -> i32 {
+  let u: usize = 2;
+  let v = if u == 2 { 1 } else { 3i64 };
+  printf("{}\n", v as i32);
+  return 0;
+}

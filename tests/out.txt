@@ -72,6 +72,7 @@ ok   file:tests/diag/become_not_call_test.rho
 ok   file:tests/diag/become_not_tail_test.rho
 ok   file:tests/diag/block_comment_unterminated_test.rho
 ok   file:tests/diag/bounds_arity_test.rho
+ok   file:tests/diag/break_unknown_label_test.rho
 ok   file:tests/diag/clone_bad_shape_test.rho
 ok   file:tests/diag/clone_builtin_target_test.rho
 ok   file:tests/diag/clone_foreign_home_test.rho
@@ -136,6 +137,7 @@ ok   file:tests/diag/for_range_neg_unsigned_test.rho
 ok   file:tests/diag/for_range_not_int_test.rho
 ok   file:tests/diag/for_var_immutable_test.rho
 ok   file:tests/diag/generic_slice_bound_test.rho
+ok   file:tests/diag/if_arms_unify_test.rho
 ok   file:tests/diag/if_cond_bool_test.rho
 ok   file:tests/diag/index_bool_test.rho
 ok   file:tests/diag/index_float_string_test.rho
@@ -166,6 +168,7 @@ ok   file:tests/diag/let_infer_tail_prior_test.rho
 ok   file:tests/diag/make_count_type_test.rho
 ok   file:tests/diag/make_neg_unfit_test.rho
 ok   file:tests/diag/match_arm_let_test.rho
+ok   file:tests/diag/match_arms_unify_test.rho
 ok   file:tests/diag/method_gparam_shadow_test.rho
 ok   file:tests/diag/method_gparam_unbound_test.rho
 ok   file:tests/diag/method_on_scalar_test.rho
@@ -180,6 +183,7 @@ ok   file:tests/diag/pattern_form_test.rho
 ok   file:tests/diag/payload_field_type_test.rho
 ok   file:tests/diag/payload_type_test.rho
 ok   file:tests/diag/ptr_eq_test.rho
+ok   file:tests/diag/q_on_scalar_test.rho
 ok   file:tests/diag/qmark_channel_test.rho
 ok   file:tests/diag/qmark_errtype_test.rho
 ok   file:tests/diag/rebind_test.rho
@@ -204,11 +208,13 @@ ok   file:tests/diag/store_lane_refusal_test.rho
 ok   file:tests/diag/store_mut_binding_test.rho
 ok   file:tests/diag/string_index_neg_unsigned_test.rho
 ok   file:tests/diag/struct_field_type_test.rho
+ok   file:tests/diag/struct_lit_unknown_field_test.rho
 ok   file:tests/diag/trait_arg_arity_test.rho
 ok   file:tests/diag/trait_no_args_test.rho
 ok   file:tests/diag/trait_satisfaction_test.rho
 ok   file:tests/diag/tuple_comptime_test.rho
 ok   file:tests/diag/tuple_exhaustive_test.rho
+ok   file:tests/diag/tuple_index_oob_test.rho
 ok   file:tests/diag/tuple_let_mut_head_test.rho
 ok   file:tests/diag/tuple_let_refutable_test.rho
 ok   file:tests/diag/tuple_mut_arm_test.rho
@@ -417,4 +423,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-419/419 passed
+425/425 passed

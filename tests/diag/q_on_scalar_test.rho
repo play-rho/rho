@@ -1,0 +1,9 @@
+// spec: type-system §13 (the ? channel) — '?' applies to Option
+// or Result; on a scalar it names the width
+// expect: '?' applies to Option or Result, got 'i32'
+fn main() -> i32 {
+  let x: i32 = 5;
+  let y = x?;
+  printf("{}\n", y);
+  return 0;
+}

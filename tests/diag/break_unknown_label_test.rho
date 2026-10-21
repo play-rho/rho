@@ -1,0 +1,7 @@
+// spec: syntax §5 (labels) — a break to a name no enclosing
+// loop carries refuses by name
+// expect: unknown label 'nowhere'
+fn main() -> i32 {
+  break nowhere;
+  return 0;
+}

@@ -1,0 +1,9 @@
+// spec: type-system §4 (tuples) — a literal tuple index past the
+// arity names the tuple and the arity
+// expect: tuple index 5 is out of range for '(i32, i32)' (arity 2)
+fn main() -> i32 {
+  let t = (1, 2);
+  let z: i32 = t.5;
+  printf("{}\n", z);
+  return 0;
+}

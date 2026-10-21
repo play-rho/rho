@@ -1,0 +1,9 @@
+// spec: type-system §7 (match) — a value match's arms must share
+// one value type
+// expect: match arms must unify ('i32' vs 'i64')
+fn main() -> i32 {
+  let k: i32 = 1;
+  let v = match k { 1 => 1, _ => 3i64 };
+  printf("{}\n", v as i32);
+  return 0;
+}

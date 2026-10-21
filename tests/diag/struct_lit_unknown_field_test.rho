@@ -1,0 +1,12 @@
+// spec: type-system §6 (struct literals) — an unknown field in
+// a struct literal names the struct and the field (the access
+// lane's twin text)
+// expect: 'P' has no field 'z'
+struct P {
+  x: i32,
+}
+fn main() -> i32 {
+  let p = P { x: 1, z: 2 };
+  printf("{}\n", p.x);
+  return 0;
+}
