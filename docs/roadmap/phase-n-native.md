@@ -396,6 +396,45 @@ and `intrinsics.native` (D6).
       rand-os/time-now seats). WHAT REMAINS FOR 0.3.0: the ring
       as a time-capped CI step (tonight's flight is the
       evidence), then the release cut itself.]
+      [11a-r2 LANDED 2026-10-22 (session 80) — the 0.3.0
+      breaking window's RANGE TAIL whole, plus the W.0.2.4a
+      nested-demand reach it needed: when BOTH range bounds are
+      bare literals the range defaults to USIZE (the escape
+      stays `1..10i32`; a negated bound refuses by name —
+      syntax §2.2 law 3's arm; §20's stale wrap sentence
+      removed). The review's draft assumed the open accumulator
+      (`let mut s = 0; for i in 1..10 { s += i }`) rides the
+      W.0.2.4a freeze — it did NOT: the freeze was same-block
+      only. THREE finds fixed with twins: (1) THE FRAME CHAIN —
+      the checker carries the block frames (boot: OinFrame
+      depth-stack, high-water slots — a pointer-restore pop
+      leaves stale frames on in-place APUSH growth, found by
+      two consecutive accumulator loops; self: Vec[OinFrame]
+      popped by length — rho Vecs alias), a nested demand
+      freezes an outer open let with the prior-mention scan
+      covering every frame between plus each containing
+      statement's pre-parts (the demand's own subtree excluded:
+      boot by pointer, self by parser span — unique per node,
+      never 0 for a parsed block; desugared off-0 blocks take
+      the by-kind path), CUT at capture boundaries (a closure
+      body never freezes an outer binding); (2) BOOT'S STALE-LT
+      assignment compare (the self re-reads its locals, free by
+      construction); (3) the prior-mention walker's BLIND SPOTS
+      (closure bodies, value-position blocks/match/loop — a
+      mention under them left the binding emittable at two
+      widths, latent since W.0.2.4a). Seats: for_range_default +
+      let_infer_nested (lang) and the negated/suffixed/i32acc +
+      four blocking rows (diag) on BOTH compilers — the blocked
+      pins ride the operator form (the assignment-lane refusal
+      text diverges across the compilers, a pre-standing debt
+      named in the log); lang 105/105 + diag 173/173, gate
+      GREEN whole (canary byte-identical — the seed has no
+      both-bare site), superdiff 383:0. The tree's 12 both-bare
+      sites all ride the freeze or the escape; libs/std/prelude
+      carry none (the self-build is untouched). Also with the
+      cut: native_ring's leg-2 cap parameterized
+      (RHO_RING2_CAP, default 10800) for the release-cut
+      re-flight.]
       [NAMED DEFECT (2026-10-20 session 73, native83's find):
       THE SUB-32/INT NEGATIVE-PAYLOAD SLOT LAW — a negative
       payload value parked in a lane-0 slot loses its sign in

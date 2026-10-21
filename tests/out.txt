@@ -121,6 +121,8 @@ ok   file:tests/diag/fmt_dir_zeroalign_test.rho
 ok   file:tests/diag/fmt_dir_zerowidth_test.rho
 ok   file:tests/diag/fmt_stray_brace_test.rho
 ok   file:tests/diag/for_not_slice_test.rho
+ok   file:tests/diag/for_range_default_i32acc_test.rho
+ok   file:tests/diag/for_range_default_neg_test.rho
 ok   file:tests/diag/for_range_lit_too_big_test.rho
 ok   file:tests/diag/for_range_mixed_test.rho
 ok   file:tests/diag/for_range_neg_unsigned_test.rho
@@ -138,9 +140,13 @@ ok   file:tests/diag/int_suffix_neg_unsigned_test.rho
 ok   file:tests/diag/int_suffix_range_mixed_test.rho
 ok   file:tests/diag/iterator_moved_test.rho
 ok   file:tests/diag/iterator_seal_test.rho
+ok   file:tests/diag/let_infer_blockexpr_prior_test.rho
+ok   file:tests/diag/let_infer_closure_pin_test.rho
 ok   file:tests/diag/let_infer_conflict_test.rho
 ok   file:tests/diag/let_infer_fit_test.rho
+ok   file:tests/diag/let_infer_ifarm_prior_test.rho
 ok   file:tests/diag/let_infer_neg_unsigned_test.rho
+ok   file:tests/diag/let_infer_nested_prior_test.rho
 ok   file:tests/diag/make_count_type_test.rho
 ok   file:tests/diag/make_neg_unfit_test.rho
 ok   file:tests/diag/match_arm_let_test.rho
@@ -171,6 +177,7 @@ ok   file:tests/diag/slice_bound_neg_unsigned_test.rho
 ok   file:tests/diag/slice_bound_width_test.rho
 ok   file:tests/diag/spawn_weak_capture_test.rho
 ok   file:tests/diag/static_privacy_test.rho
+ok   file:tests/diag/std_native_wasm_test.rho
 ok   file:tests/diag/string_index_neg_unsigned_test.rho
 ok   file:tests/diag/struct_field_type_test.rho
 ok   file:tests/diag/trait_arg_arity_test.rho
@@ -254,6 +261,7 @@ ok   file:tests/lang/fn_fields_test.rho
 ok   file:tests/lang/fn_values_test.rho
 ok   file:tests/lang/for_in_iterator_test.rho
 ok   file:tests/lang/for_range_adapt_test.rho
+ok   file:tests/lang/for_range_default_test.rho
 ok   file:tests/lang/for_test.rho
 ok   file:tests/lang/generic_trait_test.rho
 ok   file:tests/lang/generics_test.rho
@@ -271,6 +279,7 @@ ok   file:tests/lang/int_form_test.rho
 ok   file:tests/lang/int_suffix_test.rho
 ok   file:tests/lang/labels_test.rho
 ok   file:tests/lang/let_frozen_width_test.rho
+ok   file:tests/lang/let_infer_nested_test.rho
 ok   file:tests/lang/let_infer_test.rho
 ok   file:tests/lang/lints_test.rho
 ok   file:tests/lang/literals_test.rho
@@ -381,4 +390,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-383/383 passed
+392/392 passed

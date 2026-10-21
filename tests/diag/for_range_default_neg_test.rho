@@ -1,0 +1,11 @@
+// spec: type-system §20 (CUT 11a-r2) + syntax §2.2 law 3 — a
+// both-bare range defaults to usize, so a NEGATED bound refuses
+// by name (the default is an unsigned site; `-1i32..3i32` is
+// the escape)
+// expect: a negated literal cannot be 'usize'
+fn main() -> i32 {
+  for i in -1..3 {
+    printf("");
+  }
+  return 0;
+}

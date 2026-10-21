@@ -21,7 +21,9 @@ its context demands. **Consumers**, exhaustively:
 - an arm of a match/if whose other arms determine the type.
 
 With no consumer: integers are `i32`, floats are `f64`, and the value
-must fit. `bool` and `string` literals always have their own type.
+must fit (the one range-position exception: a both-bare-literal
+range defaults to `usize` — §20, cut 11a-r2). `bool` and `string`
+literals always have their own type.
 
 **Context-driven freezing for bare-literal lets (W.0.2.4a).** A
 `let` whose initializer is a bare integer literal (optionally
@@ -31,14 +33,24 @@ law, an index or slice bound about to refuse `usize`, an
 assignment whose typed right side disagrees — an open binding on
 one side *freezes* to the other side's integer type, exactly as
 if the annotation had been written, and checking continues. The
-freeze is blocked when the binding was mentioned by an earlier
-statement of the same block (that site already typed it at the
-default width — the binding must never emit at two widths); a
-negated literal adopts no unsigned type (the suffix law's own
-refusal text), and the literal must fit the frozen type (the
-annotated-let law's text, never a silent wrap). The first demand
-wins: a later site demanding a different width meets the frozen
-binding and refuses with the ordinary same-type text.
+demand site may stand in any nested block of the let's own
+function (11a-r2's nested-demand reach): the first demand inside
+a loop body, an if arm, or a match arm freezes the outer binding
+the same way — a closure body is the one boundary (a capture
+copies the value at one width, so a closure's read pins the
+binding and never freezes it). The freeze is blocked when the
+binding was mentioned by anything checked before the demand —
+an earlier statement of the let's block, or of any block between
+it and the demand, or the containing statement's own earlier
+parts (a loop's condition, an if's earlier arms) — that site
+already typed it at the default width, and a binding must never
+emit at two widths; a blocked freeze leaves today's ordinary
+error. A negated literal adopts no unsigned type (the suffix
+law's own refusal text), and the literal must fit the frozen
+type (the annotated-let law's text, never a silent wrap). The
+first demand wins: a later site demanding a different width
+meets the frozen binding and refuses with the ordinary
+same-type text.
 A literal that cannot fit its consumer is a compile error (never a
 silent wrap). For floats, **fit** means finite and representable: a
 literal that rounds to ±inf, or to zero from a nonzero literal, is
@@ -742,8 +754,17 @@ bound's type (`for i in 0..len(xs)` and `for i in n..5` with
 `n: usize` type the literals as `usize`; the loop variable follows).
 The literal must fit the adopted type (the `let`-annotation fits
 law); two computed bounds of different types still refuse (§5's
-one-type law); a negative literal under an unsigned adopted type
-follows §3's wrap (`for i in -1..n` is the empty range).
+one-type law); a **negated** literal never adopts an unsigned type
+at the range position — it refuses by name (syntax §2.2 law 3's
+adaptive arm; the wrap sentence this paragraph long carried
+predated 11c's refusal and was never the law the compilers ran).
+When **both bounds are bare literals** the range defaults to
+`usize`, not `i32` (slice 11's cut 11a-r2, the 0.3.0 breaking
+window's range tail, 2026-10-22): the zero-ceremony index loop
+`for i in 0..3 { xs[i] }` needs no suffix, an open bare-literal
+accumulator freezes to `usize` at the `+=` (§2.2's W.0.2.4a
+law), and the escapes stay explicit — `1..10i32` keeps the i32
+range, and a negated bound refuses by the law above.
 
 **A count OF things is `usize`** (N1.0 slice 11b, 2026-10-10) —
 the sentence this section needed so the next `n: i32` never

@@ -1,0 +1,63 @@
+// spec: type-system §2.2 (W.0.2.4a, 11a-r2's nested-demand
+// reach) — an open bare-literal let freezes at its first demand
+// wherever that demand stands: inside a loop body whose
+// condition never mentions the binding, inside an if arm, inside
+// a match arm, or as the operator form of an assignment whose
+// rhs check does the freezing itself. The prior-mention block
+// through the same nested frames is the diag rows' law; a
+// closure body never freezes an outer binding (the capture
+// copies at one width — its read pins, the diag row).
+// exit: 0
+// out: a=3
+// out: b=3
+// out: c=3
+// out: d=3
+// out: e=3
+fn main() -> i32 {
+  let n: usize = 3;
+  // a while-body first demand (the cond mentions only the flag)
+  let mut a = 0;
+  let mut go = true;
+  while go {
+    a += n;
+    go = false;
+  }
+  printf("a={}\n", a);
+  // an if arm's demand
+  let mut b = 0;
+  if n == 3 {
+    b = b + n;
+  }
+  printf("b={}\n", b);
+  // a match arm's demand (earlier arms mention nothing)
+  let mut c = 0;
+  match n {
+    2 => {
+      printf("");
+    },
+    3 => {
+      c = c + n;
+    },
+    _ => {
+      printf("");
+    },
+  }
+  printf("c={}\n", c);
+  // the operator form of the assignment demand: the rhs check
+  // itself freezes the lhs binding before the pair compares
+  let mut d = 0;
+  d = d + n;
+  printf("d={}\n", d);
+  // two nested frames deep: a for-range body inside a while
+  // body, the accumulator declared outside both
+  let mut e = 0;
+  let mut once = true;
+  while once {
+    for i in 1..3 {
+      e = e + i;
+    }
+    once = false;
+  }
+  printf("e={}\n", e);
+  return 0;
+}

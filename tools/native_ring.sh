@@ -77,8 +77,14 @@ if [ "$SKIP_CHILD" = 0 ]; then
     # the whole-compiler native codegen under the interpreter —
     # the slow leg (the wasm child's own law: the cap kills
     # wedges, not patience); the g/w flags ride the wasm lane
-    # only, the native path ignores them
-    cap 10800 env RHO_FUEL=17592186044416 ./build/rho-self build \
+    # only, the native path ignores them. The default cap is the
+    # CI form (3h — ring78 measured lowering 1h57m + isel 24m +
+    # the emit/write tail ≥1h46m unfinished, so a default run
+    # caps inside emit/write: a wedge dies, patience doesn't);
+    # the release cut re-flies with RHO_RING2_CAP raised (the
+    # 0.3.0 record's own flight)
+    RING2_CAP="${RHO_RING2_CAP:-10800}"
+    cap "$RING2_CAP" env RHO_FUEL=17592186044416 ./build/rho-self build \
         libs/compiler/zz_selfcli.rho --target=native-mac-arm64 \
         || fail "native child build (the self compiler compiling itself natively)"
     [ -s libs/compiler/zz_selfcli.mac-arm64 ] || fail "native child artifact missing"

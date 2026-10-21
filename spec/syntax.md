@@ -87,7 +87,8 @@ the §2.2 default above still holds in full. With one, nine laws:
    NAME: an unsigned type has no value to name, and the wrap would
    put a huge count exactly where the author wrote "minus one". The
    rule also covers a negated literal that reaches an unsigned site
-   by adaptation (a range's bound, an index, a slice bound).
+   by adaptation or by the both-bare range default (a range's
+   bound, an index, a slice bound).
    `make`'s count is the exception by §20's compat lane: a negated
    bare literal keeps the `i32` lane there and the negative panics
    at runtime (`type-system.md` §20). **Binary `-` on unsigned

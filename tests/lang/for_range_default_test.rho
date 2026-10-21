@@ -1,0 +1,43 @@
+// spec: type-system §20 (N1.0 slice 11 cut 11a-r2, 0.3.0's
+// breaking window) — when BOTH range bounds are bare literals
+// the range defaults to USIZE, not i32 (the index currency's own
+// position; the escape is the suffixed range `1..10i32`). The
+// loop variable is a usize and indexes directly; an OPEN
+// bare-literal accumulator freezes to usize at the += demand
+// (W.0.2.4a — the common `let mut s = 0` shape never breaks).
+// exit: 0
+// out: sum=45
+// out: direct=6
+// out: esc=45
+// out: desc=0
+fn main() -> i32 {
+  // both bare: i is usize; the open sum freezes at the +=
+  let mut sum = 0;
+  for i in 1..10 {
+    sum += i;
+  }
+  printf("sum={}\n", sum);
+  // the loop variable indexes directly — this row refused with
+  // "index needs usize, got 'i32'" before 11a-r2 landed
+  let xs = [1, 2, 3];
+  let mut direct = 0;
+  for i in 0..3 {
+    direct += xs[i];
+  }
+  printf("direct={}\n", direct);
+  // the escape: a suffixed bound keeps the old both-literal
+  // path (no adaptation, no default) — the i32 range, the open
+  // accumulator freezes i32
+  let mut esc = 0;
+  for i in 1..10i32 {
+    esc += i;
+  }
+  printf("esc={}\n", esc);
+  // a descending both-bare range: usize lo >= hi, zero turns
+  let mut desc = 0;
+  for k in 3..1 {
+    desc += k;
+  }
+  printf("desc={}\n", desc);
+  return 0;
+}

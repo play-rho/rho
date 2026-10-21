@@ -182,6 +182,25 @@ pub struct Ck {
   // iteration
   cur_blk: Vec[Node],
   cur_blk_i: usize,
+  // 11a-r2's nested-demand reach: the block frame chain beneath
+  // cur_blk — frame f's block and the index of its statement
+  // under check (whose nested block became frame f+1). A demand
+  // inside a nested block freezes an outer open let exactly as a
+  // same-block one, blocked by any prior mention through the
+  // whole chain. A pop drops the Vec's length (rho Vecs alias —
+  // a saved value would share the growth). Cut at fn and closure
+  // bodies: a capture copies at one width.
+  oin_frames: Vec[OinFrame],
+}
+// 11a-r2's nested-demand reach: one block-iteration frame on the
+// checker's chain (Ck.oin_frames) — blk is the block node itself
+// (the exclusion child when the containing statement's pre-parts
+// are scanned for prior mentions), stmts its statement list, i
+// the index under check
+pub struct OinFrame {
+  blk: Node,
+  stmts: Vec[Node],
+  i: usize,
 }
 fn new_syms() -> ModSyms {
   return ModSyms { fns: Map[Vec[FnSym], string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[Vec[FnSym]], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, types: Map[TypeSym, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[TypeSym], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, consts: Map[Node, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[Node], 8, Option.None), state: make([]u8, 8, 0), count: 0 } };
@@ -417,7 +436,7 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
   return Result.Ok(m);
 }
 pub fn check_graph(g: Graph) -> Result[Ck, string] {
-  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map[ModSyms, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[ModSyms], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, cur_mod: g.root, tail_offs: Vec[u32] { buf: [], n: 0 }, locals: Vec[Local] { buf: [], n: 0 }, scope_floor: 0, err: "", err2: "", cur_ret: Ty.Unit, labels: Vec[string] { buf: [], n: 0 }, cur_gps: Vec[GParam] { buf: [], n: 0 }, alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map[CVal, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[CVal], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, ginsts: Vec[GInst] { buf: [], n: 0 }, statics: Vec[StaticSym] { buf: [], n: 0 }, tests: Vec[TestSym] { buf: [], n: 0 }, warns: Vec[string] { buf: [], n: 0 }, warns_on: true, in_unsafe: false, road: 0, let_pat: false, cur_blk: Vec[Node] { buf: [], n: 0 }, cur_blk_i: 0 };
+  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map[ModSyms, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[ModSyms], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, cur_mod: g.root, tail_offs: Vec[u32] { buf: [], n: 0 }, locals: Vec[Local] { buf: [], n: 0 }, scope_floor: 0, err: "", err2: "", cur_ret: Ty.Unit, labels: Vec[string] { buf: [], n: 0 }, cur_gps: Vec[GParam] { buf: [], n: 0 }, alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map[CVal, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[CVal], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, ginsts: Vec[GInst] { buf: [], n: 0 }, statics: Vec[StaticSym] { buf: [], n: 0 }, tests: Vec[TestSym] { buf: [], n: 0 }, warns: Vec[string] { buf: [], n: 0 }, warns_on: true, in_unsafe: false, road: 0, let_pat: false, cur_blk: Vec[Node] { buf: [], n: 0 }, cur_blk_i: 0, oin_frames: Vec[OinFrame] { buf: [], n: 0 } };
   match install_prelude(mut ck) {
     Result.Ok(p) => {
       ck.prelude = p;

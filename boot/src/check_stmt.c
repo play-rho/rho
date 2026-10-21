@@ -1963,6 +1963,18 @@ static bool range_bound_is_literal(Node *e) {
            && e->u.unary.opnd->kind == ND_INT;
 }
 
+// CUT 11a-r2: a BARE (unsuffixed) integer literal bound — the
+// suffix types its own bound and never rides the both-bare
+// default (the escape `1..10i32` keeps the old path)
+static bool range_bound_is_bare_lit(Node *e) {
+    if (!e) return false;
+    if (e->kind == ND_INT)
+        return !ty_of_int_suffix(e->u.lit.isuff);
+    return e->kind == ND_UNARY && e->u.unary.op == UN_NEG
+           && e->u.unary.opnd->kind == ND_INT
+           && !ty_of_int_suffix(e->u.unary.opnd->u.lit.isuff);
+}
+
 static void desugar_for(Node *n, bool iter_mode, Ty *lo_ann, Ty *hi_ann) {
     char nb[40];
     snprintf(nb, sizeof nb, "__for%u_lo", n->span.off);
@@ -3766,105 +3778,139 @@ static bool oin_fits(u64 v, Ty *t) {
 }
 
 // does the expr mention the name anywhere (the blocked-freeze
-// scan: a prior statement already typed the binding)
-static bool oin_mentions(Node *e, Sym name) {
-    if (!e) return false;
+// scan: a prior statement already typed the binding). excl is
+// 11a-r2's nested-demand form: the ONE child subtree that leads
+// to the demand site itself (skipped — its own frame's indices
+// carry its prior statements)
+static bool oin_stmt_mentions_ex(Node *st, Sym name, Node *excl);
+
+static bool oin_mentions_ex(Node *e, Sym name, Node *excl) {
+    if (!e || e == excl) return false;
     if (e->kind == ND_PATH && ALEN(e->u.path.segs) == 1
         && sym_eq(e->u.path.segs[0], name))
         return true;
     switch (e->kind) {
     case ND_BINARY:
-        return oin_mentions(e->u.binary.l, name)
-               || oin_mentions(e->u.binary.r, name);
+        return oin_mentions_ex(e->u.binary.l, name, excl)
+               || oin_mentions_ex(e->u.binary.r, name, excl);
     case ND_UNARY:
-        return oin_mentions(e->u.unary.opnd, name);
+        return oin_mentions_ex(e->u.unary.opnd, name, excl);
     case ND_AS:
-        return oin_mentions(e->u.as_.expr, name);
+        return oin_mentions_ex(e->u.as_.expr, name, excl);
     case ND_FIELD:
-        return oin_mentions(e->u.field.recv, name);
+        return oin_mentions_ex(e->u.field.recv, name, excl);
     case ND_INDEX:
-        return oin_mentions(e->u.index.recv, name)
-               || oin_mentions(e->u.index.idx, name);
+        return oin_mentions_ex(e->u.index.recv, name, excl)
+               || oin_mentions_ex(e->u.index.idx, name, excl);
     case ND_SLICE:
-        return oin_mentions(e->u.range.recv, name)
-               || oin_mentions(e->u.range.lo, name)
-               || oin_mentions(e->u.range.hi, name);
+        return oin_mentions_ex(e->u.range.recv, name, excl)
+               || oin_mentions_ex(e->u.range.lo, name, excl)
+               || oin_mentions_ex(e->u.range.hi, name, excl);
     case ND_CALL:
-        if (oin_mentions(e->u.call.callee, name)) return true;
+        if (oin_mentions_ex(e->u.call.callee, name, excl)) return true;
         for (usize i = 0; i < ALEN(e->u.call.args); i++)
-            if (oin_mentions(e->u.call.args[i], name)) return true;
+            if (oin_mentions_ex(e->u.call.args[i], name, excl)) return true;
         return false;
     case ND_METHOD:
-        if (oin_mentions(e->u.method.recv, name)) return true;
+        if (oin_mentions_ex(e->u.method.recv, name, excl)) return true;
         for (usize i = 0; i < ALEN(e->u.method.args); i++)
-            if (oin_mentions(e->u.method.args[i], name)) return true;
+            if (oin_mentions_ex(e->u.method.args[i], name, excl)) return true;
         return false;
     case ND_STRUCT_LIT: case ND_VARIANT:
         for (usize i = 0; i < ALEN(e->u.agg.fvals); i++)
-            if (oin_mentions(e->u.agg.fvals[i], name)) return true;
+            if (oin_mentions_ex(e->u.agg.fvals[i], name, excl)) return true;
         return false;
     case ND_SLICE_LIT: case ND_TUPLE:
         for (usize i = 0; i < ALEN(e->u.elems); i++)
-            if (oin_mentions(e->u.elems[i], name)) return true;
+            if (oin_mentions_ex(e->u.elems[i], name, excl)) return true;
         return false;
     case ND_ARRAY_REP:
-        return oin_mentions(e->u.arep.val, name);
+        return oin_mentions_ex(e->u.arep.val, name, excl);
     case ND_IF:
-        return oin_mentions(e->u.if_.cond, name)
-               || oin_mentions(e->u.if_.then_blk, name)
-               || oin_mentions(e->u.if_.else_blk, name);
+        return oin_mentions_ex(e->u.if_.cond, name, excl)
+               || oin_stmt_mentions_ex(e->u.if_.then_blk, name, excl)
+               || oin_stmt_mentions_ex(e->u.if_.else_blk, name, excl);
+    // the value-position compound forms (a block, a match, a
+    // loop) and closures: 11a-r2's review closed the walker's
+    // gaps here — a mention under any of them already typed the
+    // binding at the default width, so the freeze must not fire
+    // (a closure's capture copies at one width; its body's reads
+    // pin it)
+    case ND_BLOCK: {
+        for (usize i = 0; i < ALEN(e->u.block.stmts); i++)
+            if (oin_stmt_mentions_ex(e->u.block.stmts[i], name, excl))
+                return true;
+        return oin_mentions_ex(e->u.block.tail, name, excl);
+    }
+    case ND_MATCH:
+        if (oin_mentions_ex(e->u.match_.scrutinee, name, excl)) return true;
+        for (usize i = 0; i < ALEN(e->u.match_.arms); i++)
+            if (oin_stmt_mentions_ex(e->u.match_.arms[i], name, excl))
+                return true;
+        return false;
+    case ND_WHILE: case ND_LOOP:
+        return oin_mentions_ex(e->u.loop_.cond, name, excl)
+               || oin_stmt_mentions_ex(e->u.loop_.body, name, excl);
+    case ND_CLOSURE:
+        return oin_stmt_mentions_ex(e->u.fn.body, name, excl);
+    default:
+        return false;
+    }
+}
+
+static bool oin_stmt_mentions_ex(Node *st, Sym name, Node *excl) {
+    if (!st || st == excl) return false;
+    switch (st->kind) {
+    case ND_LET:
+        if (st->u.let_.name.id && sym_eq(st->u.let_.name, name))
+            return true;   // the rebind itself ends openness
+        return oin_mentions_ex(st->u.let_.init, name, excl)
+               || (st->u.let_.pat
+                   && oin_mentions_ex((Node *)st->u.let_.pat, name, excl));
+    case ND_ASSIGN:
+        return oin_mentions_ex(st->u.assign.lhs, name, excl)
+               || oin_mentions_ex(st->u.assign.rhs, name, excl);
+    case ND_EXPR_STMT: case ND_RETURN: case ND_DEFER: case ND_Q:
+    case ND_PANIC:
+        return oin_mentions_ex(st->u.expr1, name, excl);
+    case ND_IF:
+        return oin_mentions_ex(st->u.if_.cond, name, excl)
+               || oin_stmt_mentions_ex(st->u.if_.then_blk, name, excl)
+               || oin_stmt_mentions_ex(st->u.if_.else_blk, name, excl);
+    case ND_WHILE: case ND_LOOP:
+        return oin_mentions_ex(st->u.loop_.cond, name, excl)
+               || oin_stmt_mentions_ex(st->u.loop_.body, name, excl);
+    case ND_FOR:
+        if (st->u.for_.var.id && sym_eq(st->u.for_.var, name))
+            return true;   // the loop var shadows
+        return oin_mentions_ex(st->u.for_.iter, name, excl)
+               || oin_mentions_ex(st->u.for_.hi, name, excl)
+               || oin_stmt_mentions_ex(st->u.for_.body, name, excl);
+    case ND_MATCH:
+        if (oin_mentions_ex(st->u.match_.scrutinee, name, excl)) return true;
+        for (usize i = 0; i < ALEN(st->u.match_.arms); i++)
+            if (oin_stmt_mentions_ex(st->u.match_.arms[i], name, excl))
+                return true;
+        return false;
+    case ND_ARM:
+        return oin_mentions_ex(st->u.arm.guard, name, excl)
+               || oin_stmt_mentions_ex(st->u.arm.body, name, excl);
+    case ND_BLOCK:
+        for (usize i = 0; i < ALEN(st->u.block.stmts); i++)
+            if (oin_stmt_mentions_ex(st->u.block.stmts[i], name, excl))
+                return true;
+        return oin_mentions_ex(st->u.block.tail, name, excl);
+    case ND_UNSAFE:
+        return oin_stmt_mentions_ex(st->u.expr1, name, excl);
+    case ND_CLOSURE:
+        return oin_stmt_mentions_ex(st->u.fn.body, name, excl);
     default:
         return false;
     }
 }
 
 static bool oin_stmt_mentions(Node *st, Sym name) {
-    if (!st) return false;
-    switch (st->kind) {
-    case ND_LET:
-        if (st->u.let_.name.id && sym_eq(st->u.let_.name, name))
-            return true;   // the rebind itself ends openness
-        return oin_mentions(st->u.let_.init, name)
-               || (st->u.let_.pat
-                   && oin_mentions((Node *)st->u.let_.pat, name));
-    case ND_ASSIGN:
-        return oin_mentions(st->u.assign.lhs, name)
-               || oin_mentions(st->u.assign.rhs, name);
-    case ND_EXPR_STMT: case ND_RETURN: case ND_DEFER: case ND_Q:
-    case ND_PANIC:
-        return oin_mentions(st->u.expr1, name);
-    case ND_IF:
-        return oin_mentions(st->u.if_.cond, name)
-               || oin_stmt_mentions(st->u.if_.then_blk, name)
-               || oin_stmt_mentions(st->u.if_.else_blk, name);
-    case ND_WHILE: case ND_LOOP:
-        return oin_mentions(st->u.loop_.cond, name)
-               || oin_stmt_mentions(st->u.loop_.body, name);
-    case ND_FOR:
-        if (st->u.for_.var.id && sym_eq(st->u.for_.var, name))
-            return true;   // the loop var shadows
-        return oin_mentions(st->u.for_.iter, name)
-               || oin_mentions(st->u.for_.hi, name)
-               || oin_stmt_mentions(st->u.for_.body, name);
-    case ND_MATCH:
-        if (oin_mentions(st->u.match_.scrutinee, name)) return true;
-        for (usize i = 0; i < ALEN(st->u.match_.arms); i++)
-            if (oin_stmt_mentions(st->u.match_.arms[i], name))
-                return true;
-        return false;
-    case ND_ARM:
-        return oin_mentions(st->u.arm.guard, name)
-               || oin_stmt_mentions(st->u.arm.body, name);
-    case ND_BLOCK:
-        for (usize i = 0; i < ALEN(st->u.block.stmts); i++)
-            if (oin_stmt_mentions(st->u.block.stmts[i], name))
-                return true;
-        return oin_mentions(st->u.block.tail, name);
-    case ND_UNSAFE:
-        return oin_stmt_mentions(st->u.expr1, name);
-    default:
-        return false;
-    }
+    return oin_stmt_mentions_ex(st, name, NULL);
 }
 
 // try the freeze at a demand site: e is the operand whose side is
@@ -3887,21 +3933,45 @@ int oin_try_freeze2(Ck *c, Node *e, Ty *want) {
         return OIN_BLOCKED;
     Local *loc = r->loc;
     Node *let = loc->let;
-    // the current statement must live in the SAME block as the
-    // let — cur_blk_i == cur_blk_n is the TAIL position (one past
-    // the last statement; a unit body's trailing while rides it)
+    // the current statement must live in a frame of the chain —
+    // cur_blk_i == cur_blk_n is the TAIL position (one past the
+    // last statement; a unit body's trailing while rides it)
     if (!c->cur_blk || c->cur_blk_i > c->cur_blk_n) return OIN_BLOCKED;
-    bool in_same_block = false;
-    usize let_idx = 0;
-    for (usize i = 0; i < c->cur_blk_n; i++)
-        if (c->cur_blk[i] == let) { let_idx = i; in_same_block = true; break; }
-    if (!in_same_block || let_idx > c->cur_blk_i) return OIN_BLOCKED;
+    // 11a-r2's nested-demand reach: the let may sit in ANY frame
+    // of the chain (the top first — the same-block case); the
+    // prior-mention scan then covers every frame between
+    usize top = c->oin_depth;
+    usize let_frame = top, let_idx = 0;
+    bool found = false;
+    for (usize f = top; f-- > 0; ) {
+        for (usize i = 0; i < c->oin_chain[f].n; i++)
+            if (c->oin_chain[f].stmts[i] == let) {
+                let_frame = f;
+                let_idx = i;
+                found = true;
+                break;
+            }
+        if (found) break;
+    }
+    if (!found || let_idx > c->oin_chain[let_frame].i) return OIN_BLOCKED;
     // a PRIOR mention blocks the freeze (that site already typed
     // the binding at the default width) — the current statement
-    // is the demand site itself and always mentions the name
-    for (usize i = let_idx + 1; i < c->cur_blk_i; i++)
-        if (oin_stmt_mentions(c->cur_blk[i], loc->name))
+    // is the demand site itself and always mentions the name.
+    // Through the chain: each frame's statements before the one
+    // whose nested block descends, plus that statement's own
+    // pre-parts (the while's cond, the if's earlier arms) with
+    // the demand's own child subtree excluded
+    for (usize f = let_frame; f < top; f++) {
+        OinFrame *fr = &c->oin_chain[f];
+        usize start = (f == let_frame) ? let_idx + 1 : 0;
+        for (usize k = start; k < fr->i; k++)
+            if (oin_stmt_mentions(fr->stmts[k], loc->name))
+                return OIN_BLOCKED;
+        if (f + 1 < top
+            && oin_stmt_mentions_ex(fr->stmts[fr->i], loc->name,
+                                    c->oin_chain[f + 1].blk))
             return OIN_BLOCKED;
+    }
     bool neg = false;
     if (!oin_open_init(let->u.let_.init, &neg)) return OIN_BLOCKED;
     if (neg && oin_unsigned(want)) {
@@ -4060,6 +4130,20 @@ static void ck_stmt(Ck *c, Node *s) {
         }
         Ty *lt = ck_expr(c, lhs, NULL);
         Ty *rt = ck_expr(c, s->u.assign.rhs, lt);
+        // 11a-r2's review: the rhs check may itself have frozen
+        // an open lhs binding (s = s + u froze s inside the binop
+        // before this pair compared) — re-read the local before
+        // comparing, so the assignment demand agrees with the
+        // freeze the operator already made
+        if (lhs->kind == ND_PATH && ALEN(lhs->u.path.segs) == 1
+            && !ty_eq(lt, rt) && !ty_is_err(lt) && !ty_is_err(rt)) {
+            bool through = false;
+            Local *rl = lvalue_root_local(c, lhs, &through);
+            if (rl && rl->ty && !ty_eq(rl->ty, lt)) {
+                lt = rl->ty;
+                sem_of(lhs)->ty = lt;
+            }
+        }
         if (!ty_eq(lt, rt) && !ty_is_err(lt) && !ty_is_err(rt)) {
             // W.0.2.4a: an OPEN bare-literal binding on the lhs
             // freezes to the typed rhs — the re-check agrees
@@ -4233,6 +4317,30 @@ static void ck_stmt(Ck *c, Node *s) {
                         else hi_ann = other;
                     }
                 }
+            } else if (lo_lit && hi_lit
+                       && range_bound_is_bare_lit(s->u.for_.iter)
+                       && range_bound_is_bare_lit(s->u.for_.hi)) {
+                // CUT 11a-r2 (0.3.0's breaking window, the range
+                // tail): BOTH bounds bare literals — the range
+                // defaults to USIZE, not i32 (§20; a suffixed
+                // bound keeps the old no-adapt path, so `1..10i32`
+                // is the registered escape). A NEGATED bound refuses
+                // by name — the default is an unsigned site
+                // (syntax §2.2 law 3's arm)
+                Node *neg_side = NULL;
+                if (s->u.for_.iter->kind == ND_UNARY
+                    && s->u.for_.iter->u.unary.op == UN_NEG)
+                    neg_side = s->u.for_.iter;
+                if (!neg_side && s->u.for_.hi->kind == ND_UNARY
+                    && s->u.for_.hi->u.unary.op == UN_NEG)
+                    neg_side = s->u.for_.hi;
+                if (neg_side) {
+                    diag_err(neg_side->span,
+                             "a negated literal cannot be 'usize'");
+                } else {
+                    lo_ann = ty_new(TY_USIZE);
+                    hi_ann = lo_ann;
+                }
             }
         }
         desugar_for(s, iter_mode, lo_ann, hi_ann);
@@ -4306,10 +4414,22 @@ Ty *ck_block(Ck *c, Node *b, Ty *want) {
     // block iterates — an open bare-literal let reads it
     Node **save_blk = c->cur_blk;
     usize save_n = c->cur_blk_n, save_i = c->cur_blk_i;
+    // 11a-r2's nested-demand reach: the frame chain entry this
+    // block rides (cur_blk trio stays the top frame's mirror —
+    // every pre-chain reader sees no change). The push reuses
+    // high-water slots; the matching pop is a depth drop
+    OinFrame *save_chain = c->oin_chain;
+    usize save_depth = c->oin_depth;
+    OinFrame fr = { .blk = b, .stmts = b->u.block.stmts,
+                    .n = ALEN(b->u.block.stmts), .i = 0 };
+    if (c->oin_depth == ALEN(c->oin_chain)) APUSH(c->oin_chain, fr);
+    else c->oin_chain[c->oin_depth] = fr;
+    c->oin_depth++;
     c->cur_blk = b->u.block.stmts;
     c->cur_blk_n = ALEN(b->u.block.stmts);
     for (usize i = 0; i < ALEN(b->u.block.stmts); i++) {
         c->cur_blk_i = i;
+        c->oin_chain[c->oin_depth - 1].i = i;
         ck_stmt(c, b->u.block.stmts[i]);
     }
     // W.0.2.4a: the TAIL checks one past the last statement — a
@@ -4319,12 +4439,24 @@ Ty *ck_block(Ck *c, Node *b, Ty *want) {
     c->cur_blk = save_blk;
     c->cur_blk_n = save_n;
     c->cur_blk_i = save_i;
+    c->oin_chain = save_chain;
+    c->oin_depth = save_depth;
     Ty *t = ty_unit();
     if (b->u.block.tail) {
         c->cur_blk = b->u.block.stmts;
         c->cur_blk_n = ALEN(b->u.block.stmts);
         c->cur_blk_i = c->cur_blk_n;
+        // the tail re-entry rides its own frame (position one
+        // past the last statement)
+        OinFrame tf = { .blk = b, .stmts = b->u.block.stmts,
+                        .n = ALEN(b->u.block.stmts),
+                        .i = ALEN(b->u.block.stmts) };
+        if (c->oin_depth == ALEN(c->oin_chain)) APUSH(c->oin_chain, tf);
+        else c->oin_chain[c->oin_depth] = tf;
+        c->oin_depth++;
         t = ck_expr(c, b->u.block.tail, want);
+        c->oin_chain = save_chain;
+        c->oin_depth = save_depth;
         c->cur_blk = save_blk;
         c->cur_blk_n = save_n;
         c->cur_blk_i = save_i;
@@ -4528,6 +4660,19 @@ void ck_fn_body(Ck *c, Node *fn, Ty **param_tys, Ty *ret, Param *params,
     CkFn *saved = c->cur;
     cf.parent = saved;
     c->cur = &cf;
+    // 11a-r2's nested-demand reach: a fn body starts its own
+    // frame chain — a closure body (whose locals reach the outer
+    // scope through the capture frame) must never freeze an outer
+    // open binding: the capture copies the value at one width,
+    // a mid-body freeze would emit the binding at two
+    Node **save_blk = c->cur_blk;
+    usize save_n = c->cur_blk_n, save_i = c->cur_blk_i;
+    OinFrame *save_chain = c->oin_chain;
+    usize save_depth = c->oin_depth;
+    c->cur_blk = NULL;
+    c->cur_blk_n = c->cur_blk_i = 0;
+    c->oin_chain = NULL;
+    c->oin_depth = 0;
     if (inherit_locals) {
         // closures see the enclosing chain (through the capture frame)
         cf.locals = saved->locals;
@@ -4561,6 +4706,11 @@ void ck_fn_body(Ck *c, Node *fn, Ty **param_tys, Ty *ret, Param *params,
                  "has type '%s'", ty_fmt(ret), ty_fmt(tail));
     }
     ck_record_param_locals(fn, cf.param_locals);
+    c->cur_blk = save_blk;
+    c->cur_blk_n = save_n;
+    c->cur_blk_i = save_i;
+    c->oin_chain = save_chain;
+    c->oin_depth = save_depth;
     c->cur = saved;
 }
 

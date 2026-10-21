@@ -175,6 +175,7 @@ pub use syms.TypeSym;
 pub use syms.ModSyms;
 pub use syms.Sem;
 use syms.Local;
+use syms.OinFrame;
 pub use syms.Ck;
 pub use syms.GInst;
 pub use syms.StaticSym;
@@ -1428,6 +1429,11 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       declare(mut ck, pr.name, pt, pr.is_mut);
       pi = pi + 1;
     }
+    // 11a-r2's nested-demand reach: a closure body never freezes
+    // an outer open binding — the capture copies the value at one
+    // width, a mid-body freeze would emit the binding at two
+    let save_frames = ck.oin_frames;
+    ck.oin_frames = Vec[OinFrame] { buf: [], n: 0 };
     match e.body {
       Option.Some(b) => {
         capture_scan(mut ck, b, closure_floor);
@@ -1435,6 +1441,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       },
       Option.None => {},
     }
+    ck.oin_frames = save_frames;
     // pop the closure's params and binders
     let mut j = closure_floor;
     while j < ck.locals.len() {
@@ -4920,6 +4927,22 @@ fn neg_bare_lit(e: Node) -> bool {
     Option.None => true,
   }
 }
+// CUT 11a-r2: a BARE (unsuffixed) integer literal bound — the
+// suffix types its own bound and never rides the both-bare
+// default (the escape `1..10i32` keeps the old path)
+fn range_bound_is_bare_lit(e: Node) -> bool {
+  if e.kind == NodeKind.Int {
+    match int_suffix_ty(e.name) {
+      Option.Some(_) => {
+        return false;
+      },
+      Option.None => {
+        return true;
+      },
+    }
+  }
+  return neg_bare_lit(e);
+}
 fn is_int_ty(t: Ty) -> bool {
   return same(t, Ty.I8) || same(t, Ty.I16) || same(t, Ty.I32) || same(t, Ty.I64) || same(t, Ty.U8) || same(t, Ty.U16) || same(t, Ty.U32) || same(t, Ty.U64) || same(t, Ty.Usize);
 }
@@ -6999,30 +7022,41 @@ fn oin_fits(v: u64, t: Ty) -> bool {
     },
   }
 }
-fn oin_mentions(e: Node, name: string) -> bool {
+// does the expr mention the name anywhere (the blocked-freeze
+// scan: a prior statement already typed the binding). excl_off
+// is 11a-r2's nested-demand form: the byte offset of the ONE
+// child subtree that leads to the demand site itself (skipped —
+// its own frame's indices carry its prior statements). Parser
+// spans are unique per node and never 0 for a block; a desugared
+// node rides 0, which never matches (its frames take the
+// by-kind boundary path instead)
+fn oin_mentions_ex(e: Node, name: string, excl_off: u32) -> bool {
+  if excl_off != 0 && e.span.off == excl_off {
+    return false;
+  }
   if e.kind == NodeKind.Path {
     return e.segs.len() == 1 && e.segs.get(0).get() == name;
   }
   let k = e.kind;
   if k == NodeKind.Binary {
-    return oin_mentions(e.lhs.get(), name) || oin_mentions(e.rhs.get(), name);
+    return oin_mentions_ex(e.lhs.get(), name, excl_off) || oin_mentions_ex(e.rhs.get(), name, excl_off);
   }
   if k == NodeKind.Unary {
-    return oin_mentions(e.expr1.get(), name);
+    return oin_mentions_ex(e.expr1.get(), name, excl_off);
   }
   if k == NodeKind.As {
-    return oin_mentions(e.expr1.get(), name);
+    return oin_mentions_ex(e.expr1.get(), name, excl_off);
   }
   if k == NodeKind.Field {
-    return oin_mentions(e.lhs.get(), name);
+    return oin_mentions_ex(e.lhs.get(), name, excl_off);
   }
   if k == NodeKind.Index {
-    if oin_mentions(e.lhs.get(), name) {
+    if oin_mentions_ex(e.lhs.get(), name, excl_off) {
       return true;
     }
     match e.idx {
       Option.Some(ix) => {
-        return oin_mentions(ix, name);
+        return oin_mentions_ex(ix, name, excl_off);
       },
       Option.None => {
         return false;
@@ -7030,12 +7064,12 @@ fn oin_mentions(e: Node, name: string) -> bool {
     }
   }
   if k == NodeKind.Slice {
-    if oin_mentions(e.lhs.get(), name) {
+    if oin_mentions_ex(e.lhs.get(), name, excl_off) {
       return true;
     }
     match e.lo {
       Option.Some(x) => {
-        if oin_mentions(x, name) {
+        if oin_mentions_ex(x, name, excl_off) {
           return true;
         }
       },
@@ -7043,7 +7077,7 @@ fn oin_mentions(e: Node, name: string) -> bool {
     }
     match e.hi {
       Option.Some(x) => {
-        if oin_mentions(x, name) {
+        if oin_mentions_ex(x, name, excl_off) {
           return true;
         }
       },
@@ -7052,12 +7086,12 @@ fn oin_mentions(e: Node, name: string) -> bool {
     return false;
   }
   if k == NodeKind.Call {
-    if oin_mentions(e.callee.get(), name) {
+    if oin_mentions_ex(e.callee.get(), name, excl_off) {
       return true;
     }
     let mut i: usize = 0;
     while i < e.args.len() {
-      if oin_mentions(e.args.get(i).get(), name) {
+      if oin_mentions_ex(e.args.get(i).get(), name, excl_off) {
         return true;
       }
       i = i + 1;
@@ -7065,12 +7099,12 @@ fn oin_mentions(e: Node, name: string) -> bool {
     return false;
   }
   if k == NodeKind.Method {
-    if oin_mentions(e.lhs.get(), name) {
+    if oin_mentions_ex(e.lhs.get(), name, excl_off) {
       return true;
     }
     let mut i2: usize = 0;
     while i2 < e.args.len() {
-      if oin_mentions(e.args.get(i2).get(), name) {
+      if oin_mentions_ex(e.args.get(i2).get(), name, excl_off) {
         return true;
       }
       i2 = i2 + 1;
@@ -7080,16 +7114,108 @@ fn oin_mentions(e: Node, name: string) -> bool {
   if k == NodeKind.StructLit || k == NodeKind.SliceLit || k == NodeKind.Tuple || k == NodeKind.ArrayRep {
     let mut i3: usize = 0;
     while i3 < e.fvals.len() {
-      if oin_mentions(e.fvals.get(i3).get(), name) {
+      if oin_mentions_ex(e.fvals.get(i3).get(), name, excl_off) {
         return true;
       }
       i3 = i3 + 1;
     }
     return false;
   }
+  // the value-position compound forms (an if, a block, a match,
+  // a loop) and closures: 11a-r2's review closed the walker's
+  // gaps here — a mention under any of them already typed the
+  // binding at the default width, so the freeze must not fire
+  // (a closure's capture copies at one width; its body's reads
+  // pin it)
+  if k == NodeKind.If {
+    match e.cond {
+      Option.Some(cd) => {
+        if oin_mentions_ex(cd, name, excl_off) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    if oin_stmt_mentions_ex(e.then_blk.get(), name, excl_off) {
+      return true;
+    }
+    match e.else_blk {
+      Option.Some(b) => {
+        return oin_stmt_mentions_ex(b, name, excl_off);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if k == NodeKind.Block {
+    let mut bi2: usize = 0;
+    while bi2 < e.stmts.len() {
+      if oin_stmt_mentions_ex(e.stmts.get(bi2).get(), name, excl_off) {
+        return true;
+      }
+      bi2 = bi2 + 1;
+    }
+    match e.tail {
+      Option.Some(t) => {
+        return oin_mentions_ex(t, name, excl_off);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if k == NodeKind.Match {
+    match e.scrutinee {
+      Option.Some(sc) => {
+        if oin_mentions_ex(sc, name, excl_off) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    let mut ai2: usize = 0;
+    while ai2 < e.arms.len() {
+      if oin_stmt_mentions_ex(e.arms.get(ai2).get(), name, excl_off) {
+        return true;
+      }
+      ai2 = ai2 + 1;
+    }
+    return false;
+  }
+  if k == NodeKind.While || k == NodeKind.Loop {
+    match e.cond {
+      Option.Some(cd) => {
+        if oin_mentions_ex(cd, name, excl_off) {
+          return true;
+        }
+      },
+      Option.None => {},
+    }
+    match e.body {
+      Option.Some(b) => {
+        return oin_stmt_mentions_ex(b, name, excl_off);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if k == NodeKind.Closure {
+    match e.body {
+      Option.Some(b) => {
+        return oin_stmt_mentions_ex(b, name, excl_off);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
   return false;
 }
-fn oin_stmt_mentions(st: Node, name: string) -> bool {
+fn oin_mentions(e: Node, name: string) -> bool {
+  return oin_mentions_ex(e, name, 0);
+}
+fn oin_stmt_mentions_ex(st: Node, name: string, excl_off: u32) -> bool {
+  if excl_off != 0 && st.span.off == excl_off {
+    return false;
+  }
   let k = st.kind;
   if k == NodeKind.Let {
     if st.name != "" && st.name == name {
@@ -7097,7 +7223,7 @@ fn oin_stmt_mentions(st: Node, name: string) -> bool {
     }
     match st.init {
       Option.Some(iv) => {
-        return oin_mentions(iv, name);
+        return oin_mentions_ex(iv, name, excl_off);
       },
       Option.None => {
         return false;
@@ -7105,12 +7231,12 @@ fn oin_stmt_mentions(st: Node, name: string) -> bool {
     }
   }
   if k == NodeKind.Assign {
-    return oin_mentions(st.lhs.get(), name) || oin_mentions(st.rhs.get(), name);
+    return oin_mentions_ex(st.lhs.get(), name, excl_off) || oin_mentions_ex(st.rhs.get(), name, excl_off);
   }
   if k == NodeKind.ExprStmt || k == NodeKind.Return || k == NodeKind.Defer || k == NodeKind.Q || k == NodeKind.Panic {
     match st.expr1 {
       Option.Some(x) => {
-        return oin_mentions(x, name);
+        return oin_mentions_ex(x, name, excl_off);
       },
       Option.None => {
         return false;
@@ -7120,18 +7246,18 @@ fn oin_stmt_mentions(st: Node, name: string) -> bool {
   if k == NodeKind.If {
     match st.cond {
       Option.Some(cd) => {
-        if oin_mentions(cd, name) {
+        if oin_mentions_ex(cd, name, excl_off) {
           return true;
         }
       },
       Option.None => {},
     }
-    if oin_stmt_mentions(st.then_blk.get(), name) {
+    if oin_stmt_mentions_ex(st.then_blk.get(), name, excl_off) {
       return true;
     }
     match st.else_blk {
       Option.Some(b) => {
-        return oin_stmt_mentions(b, name);
+        return oin_stmt_mentions_ex(b, name, excl_off);
       },
       Option.None => {},
     }
@@ -7140,7 +7266,7 @@ fn oin_stmt_mentions(st: Node, name: string) -> bool {
   if k == NodeKind.While || k == NodeKind.Loop {
     match st.cond {
       Option.Some(cd) => {
-        if oin_mentions(cd, name) {
+        if oin_mentions_ex(cd, name, excl_off) {
           return true;
         }
       },
@@ -7148,7 +7274,7 @@ fn oin_stmt_mentions(st: Node, name: string) -> bool {
     }
     match st.body {
       Option.Some(b) => {
-        return oin_stmt_mentions(b, name);
+        return oin_stmt_mentions_ex(b, name, excl_off);
       },
       Option.None => {},
     }
@@ -7160,7 +7286,7 @@ fn oin_stmt_mentions(st: Node, name: string) -> bool {
     }
     match st.init {
       Option.Some(it) => {
-        if oin_mentions(it, name) {
+        if oin_mentions_ex(it, name, excl_off) {
           return true;
         }
       },
@@ -7168,7 +7294,7 @@ fn oin_stmt_mentions(st: Node, name: string) -> bool {
     }
     match st.hi {
       Option.Some(h) => {
-        if oin_mentions(h, name) {
+        if oin_mentions_ex(h, name, excl_off) {
           return true;
         }
       },
@@ -7176,7 +7302,7 @@ fn oin_stmt_mentions(st: Node, name: string) -> bool {
     }
     match st.body {
       Option.Some(b) => {
-        return oin_stmt_mentions(b, name);
+        return oin_stmt_mentions_ex(b, name, excl_off);
       },
       Option.None => {},
     }
@@ -7185,7 +7311,7 @@ fn oin_stmt_mentions(st: Node, name: string) -> bool {
   if k == NodeKind.Match {
     match st.scrutinee {
       Option.Some(sc) => {
-        if oin_mentions(sc, name) {
+        if oin_mentions_ex(sc, name, excl_off) {
           return true;
         }
       },
@@ -7193,7 +7319,7 @@ fn oin_stmt_mentions(st: Node, name: string) -> bool {
     }
     let mut ai: usize = 0;
     while ai < st.arms.len() {
-      if oin_stmt_mentions(st.arms.get(ai).get(), name) {
+      if oin_stmt_mentions_ex(st.arms.get(ai).get(), name, excl_off) {
         return true;
       }
       ai = ai + 1;
@@ -7203,7 +7329,7 @@ fn oin_stmt_mentions(st: Node, name: string) -> bool {
   if k == NodeKind.Arm {
     match st.guard {
       Option.Some(g) => {
-        if oin_mentions(g, name) {
+        if oin_mentions_ex(g, name, excl_off) {
           return true;
         }
       },
@@ -7211,7 +7337,7 @@ fn oin_stmt_mentions(st: Node, name: string) -> bool {
     }
     match st.body {
       Option.Some(b) => {
-        return oin_stmt_mentions(b, name);
+        return oin_stmt_mentions_ex(b, name, excl_off);
       },
       Option.None => {},
     }
@@ -7220,14 +7346,14 @@ fn oin_stmt_mentions(st: Node, name: string) -> bool {
   if k == NodeKind.Block {
     let mut i: usize = 0;
     while i < st.stmts.len() {
-      if oin_stmt_mentions(st.stmts.get(i).get(), name) {
+      if oin_stmt_mentions_ex(st.stmts.get(i).get(), name, excl_off) {
         return true;
       }
       i = i + 1;
     }
     match st.tail {
       Option.Some(t) => {
-        return oin_mentions(t, name);
+        return oin_mentions_ex(t, name, excl_off);
       },
       Option.None => {},
     }
@@ -7236,13 +7362,25 @@ fn oin_stmt_mentions(st: Node, name: string) -> bool {
   if k == NodeKind.Unsafe {
     match st.expr1 {
       Option.Some(x) => {
-        return oin_stmt_mentions(x, name);
+        return oin_stmt_mentions_ex(x, name, excl_off);
+      },
+      Option.None => {},
+    }
+    return false;
+  }
+  if k == NodeKind.Closure {
+    match st.body {
+      Option.Some(b) => {
+        return oin_stmt_mentions_ex(b, name, excl_off);
       },
       Option.None => {},
     }
     return false;
   }
   return false;
+}
+fn oin_stmt_mentions(st: Node, name: string) -> bool {
+  return oin_stmt_mentions_ex(st, name, 0);
 }
 // 0 = frozen, 1 = blocked, 2 = refused
 fn oin_try_freeze2(mut ck: Ck, e: Node, want: Ty) -> i32 {
@@ -7272,32 +7410,89 @@ fn oin_try_freeze2(mut ck: Ck, e: Node, want: Ty) -> i32 {
   if !found {
     return 1;
   }
-  // find the let statement in the current block by its span.off
+  // 11a-r2's nested-demand reach: the let may sit in ANY frame of
+  // the chain (the top first — the same-block case); the
+  // prior-mention scan then covers every frame between
+  let top = ck.oin_frames.len();
+  let mut let_frame = top;
   let mut let_idx: usize = 0;
-  let mut in_same_block = false;
-  let mut bi: usize = 0;
-  while bi < ck.cur_blk.len() {
-    if ck.cur_blk.get(bi).get().span.off == open_off {
-      let_idx = bi;
-      in_same_block = true;
+  let mut let_blks: Vec[Node] = Vec[Node] { buf: [], n: 0 };
+  let mut let_found = false;
+  let mut f = top;
+  while f > 0 {
+    f = f - 1;
+    let mut bi: usize = 0;
+    while bi < ck.oin_frames.get(f).get().stmts.len() {
+      if ck.oin_frames.get(f).get().stmts.get(bi).get().span.off == open_off {
+        let_frame = f;
+        let_idx = bi;
+        let_blks = ck.oin_frames.get(f).get().stmts;
+        let_found = true;
+        break;
+      }
+      bi = bi + 1;
+    }
+    if let_found {
       break;
     }
-    bi = bi + 1;
   }
   // cur_blk_i == len is the TAIL position (one past the last
   // statement; a unit body's trailing while rides it)
-  if !in_same_block || let_idx > ck.cur_blk_i {
+  if !let_found || let_idx > ck.oin_frames.get(let_frame).get().i {
     return 1;
   }
-  // a PRIOR mention blocks (strictly before the demanding stmt)
-  let mut pi: usize = let_idx + 1;
-  while pi < ck.cur_blk_i {
-    if oin_stmt_mentions(ck.cur_blk.get(pi).get(), name) {
-      return 1;
+  // a PRIOR mention blocks (that site already typed the binding
+  // at the default width) — the current statement is the demand
+  // site itself and always mentions the name. Through the chain:
+  // each frame's statements before the one whose nested block
+  // descends, plus that statement's own pre-parts — the while's
+  // cond; a desugared block boundary contributes nothing (its
+  // child IS the statement); anything else scans the statement
+  // with the demand's own child subtree excluded by its parser
+  // span (unique per node, never 0 for a parsed block)
+  let mut f2 = let_frame;
+  while f2 < top {
+    let fri = ck.oin_frames.get(f2).get();
+    let start = if f2 == let_frame {
+      let_idx + 1
+    } else {
+      0 as usize
+    };
+    let mut pi: usize = start;
+    while pi < fri.i {
+      if oin_stmt_mentions(fri.stmts.get(pi).get(), name) {
+        return 1;
+      }
+      pi = pi + 1;
     }
-    pi = pi + 1;
+    if f2 + 1 < top {
+      let am = fri.stmts.get(fri.i).get();
+      if am.kind == NodeKind.Block {
+      } else {
+        // the desugared for's rewritten statement — the child IS it
+        if am.kind == NodeKind.While {
+          // only the cond precedes the body (desugared or parsed)
+          match am.cond {
+            Option.Some(cd) => {
+              if oin_mentions(cd, name) {
+                return 1;
+              }
+            },
+            Option.None => {},
+          }
+        } else {
+          if am.kind != NodeKind.Loop {
+            let excl = ck.oin_frames.get(f2 + 1).get().blk.span.off;
+            if oin_stmt_mentions_ex(am, name, excl) {
+              return 1;
+            }
+          }
+        }
+      }
+    }
+    f2 = f2 + 1;
   }
-  let letst = ck.cur_blk.get(let_idx).get();
+  let letst = let_blks.get(let_idx).get();
   let init = match letst.init {
     Option.Some(iv) => {
       iv
@@ -7330,9 +7525,9 @@ fn oin_try_freeze2(mut ck: Ck, e: Node, want: Ty) -> i32 {
   lo2.ty = want;
   lo2.open_off = 0;
   ck.locals.set(li, lo2);
-  let mut letst2 = ck.cur_blk.get(let_idx).get();
+  let mut letst2 = let_blks.get(let_idx).get();
   letst2.ty_ann = Option.Some(want);
-  ck.cur_blk.set(let_idx, letst2);
+  let_blks.set(let_idx, letst2);
   return 0;
 }
 fn oin_bin_freeze2(mut ck: Ck, l: Node, r: Node, lt: Ty, rt: Ty) -> i32 {
@@ -7622,6 +7817,21 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
           } else {
             hi_ann = Option.Some(other);
           }
+        }
+      } else {
+        if lo_lit && hi_lit && range_bound_is_bare_lit(s.init.get()) && range_bound_is_bare_lit(s.hi.get()) {
+          // CUT 11a-r2 (0.3.0's breaking window, the range tail):
+          // BOTH bounds bare literals — the range defaults to
+          // USIZE, not i32 (§20; a suffixed bound keeps the old
+          // no-adapt path, so `1..10i32` is the registered
+          // escape). A NEGATED bound refuses by name — the
+          // default is an unsigned site (syntax §2.2 law 3)
+          if neg_bare_lit(s.init.get()) || neg_bare_lit(s.hi.get()) {
+            bail(mut ck, "a negated literal cannot be 'usize'");
+            return;
+          }
+          lo_ann = Option.Some(Ty.Usize);
+          hi_ann = Option.Some(Ty.Usize);
         }
       }
     }
@@ -8133,6 +8343,12 @@ pub fn fn_check(mut ck: Ck, f: Node) {
   let mut body_t = Ty.Unit;
   let mut body_div = false;
   ck.tail_offs = Vec[u32] { buf: [], n: 0 };
+  // 11a-r2's nested-demand reach: a fn body starts its own frame
+  // chain — an instantiation clone re-checked mid-statement must
+  // not see the caller's frames (its names cannot reach them,
+  // and the cut keeps the chain honest)
+  let save_frames = ck.oin_frames;
+  ck.oin_frames = Vec[OinFrame] { buf: [], n: 0 };
   match f.body {
     Option.Some(b) => {
       tail_set_walk(b, mut ck.tail_offs);
@@ -8141,6 +8357,7 @@ pub fn fn_check(mut ck: Ck, f: Node) {
     },
     Option.None => {},
   }
+  ck.oin_frames = save_frames;
   // the definite-exit law: the tail has the return type, or the
   // body diverges; a unit body discards any tail
   if !same(ret_t, Ty.Unit) && !ty_is_err(body_t) {
@@ -8165,21 +8382,30 @@ fn check_block_scope(mut ck: Ck, mut b: Node) {
   // block iterates — an open bare-literal let reads it
   let save_blk = ck.cur_blk;
   let save_i = ck.cur_blk_i;
+  // 11a-r2's nested-demand reach: this block rides the frame
+  // chain; the pop below drops the length (rho Vecs alias — a
+  // saved value would share the growth)
+  ck.oin_frames.push(OinFrame { blk: b, stmts: b.stmts, i: 0 });
   ck.cur_blk = b.stmts;
   let mut i: usize = 0;
   while i < b.stmts.len() {
     ck.cur_blk_i = i;
+    let mut topfr = ck.oin_frames.get(ck.oin_frames.len() - 1).get();
+    topfr.i = i;
     stmt_check(mut ck, mut b.stmts.get(i).get());
     i = i + 1;
   }
+  let _fr0 = ck.oin_frames.pop();
   ck.cur_blk = save_blk;
   ck.cur_blk_i = save_i;
   match b.tail {
     Option.Some(t) => {
       // W.0.2.4a: the TAIL checks one past the last statement
+      ck.oin_frames.push(OinFrame { blk: b, stmts: b.stmts, i: b.stmts.len() });
       ck.cur_blk = b.stmts;
       ck.cur_blk_i = b.stmts.len();
       expr_ty(mut ck, t, Option.None);
+      let _tailfr = ck.oin_frames.pop();
       ck.cur_blk = save_blk;
       ck.cur_blk_i = save_i;
     },
@@ -8216,10 +8442,16 @@ pub fn block_ty(mut ck: Ck, b: Node, want: Option[Ty]) -> Ty {
   // block iterates — an open bare-literal let reads it
   let save_blk = ck.cur_blk;
   let save_i = ck.cur_blk_i;
+  // 11a-r2's nested-demand reach: this block rides the frame
+  // chain; the pop below drops the length (rho Vecs alias — a
+  // saved value would share the growth)
+  ck.oin_frames.push(OinFrame { blk: b, stmts: b.stmts, i: 0 });
   ck.cur_blk = b.stmts;
   let mut i: usize = 0;
   while i < b.stmts.len() {
     ck.cur_blk_i = i;
+    let mut topfr = ck.oin_frames.get(ck.oin_frames.len() - 1).get();
+    topfr.i = i;
     stmt_check(mut ck, mut b.stmts.get(i).get());
     i = i + 1;
   }
@@ -8227,9 +8459,11 @@ pub fn block_ty(mut ck: Ck, b: Node, want: Option[Ty]) -> Ty {
   match b.tail {
     Option.Some(t) => {
       // W.0.2.4a: the TAIL checks one past the last statement
+      ck.oin_frames.push(OinFrame { blk: b, stmts: b.stmts, i: b.stmts.len() });
       ck.cur_blk = b.stmts;
       ck.cur_blk_i = b.stmts.len();
       out = expr_ty(mut ck, t, want);
+      let _tailfr = ck.oin_frames.pop();
       ck.cur_blk = save_blk;
       ck.cur_blk_i = save_i;
     },
@@ -8242,6 +8476,7 @@ pub fn block_ty(mut ck: Ck, b: Node, want: Option[Ty]) -> Ty {
     j = j + 1;
   }
   ck.scope_floor = outer;
+  let _fr = ck.oin_frames.pop();
   // W.R5 cut 3: the signed idiom's proof runs here, where the
   // block's statement list (the anchor + the write region) is
   // in hand

@@ -12,6 +12,77 @@ is [TODO.md](../../TODO.md).
 
 ---
 
+### 2026-10-22 (session 80) — 11a-r2 LANDED whole: the range tail of 0.3.0's breaking window + W.0.2.4a's nested-demand reach (three finds fixed on the way); the ring re-flight staged
+
+The registered cut (2026-10-11's §767, re-registered by the
+review's find): when BOTH range bounds are bare literals the
+range defaults to USIZE — `for i in 1..10 { xs[i] }` needs no
+suffix; the escape stays `1..10i32`; a negated bound refuses by
+name (§20's stale "negative literal follows §3's wrap" sentence
+removed — 11c's refusal was always the law the compilers ran).
+Session 79 drafted it; this session's review found the draft
+UNFLYABLE: the spec sentence "an open bare-literal accumulator
+freezes to usize at the +=" was FALSE of both compilers — the
+freeze was same-block only and the for-body demand sits a frame
+deeper. THREE FINDS, all fixed with twins:
+
+(1) THE NESTED-DEMAND REACH. The checker now carries the block
+frame chain (boot: an OinFrame depth-stack on Ck with
+high-water slot reuse — a pointer-restore pop leaves stale
+frames whenever APUSH grows in place, the probe that found it
+was two consecutive accumulator loops, the second wrongly
+blocked by the first's ghost frames; self: Vec[OinFrame] popped
+by LENGTH — rho Vecs alias, a saved value would share the
+growth). A demand in any nested block freezes an outer open let
+exactly as a same-block one; the prior-mention scan covers every
+frame between the let and the demand PLUS each containing
+statement's pre-parts (a while's cond, an if's earlier arms)
+with the demand's own subtree excluded — boot by node pointer,
+self by parser span.off (unique per node; a parsed block never
+sits at offset 0, the desugared for's off-0 blocks take the
+by-kind boundary path: Block → nothing, While → cond only).
+The chain is CUT at capture boundaries (ck_fn_body / fn_check +
+the closure branch): a closure body never freezes an outer
+binding — the capture copies at one width.
+
+(2) BOOT'S STALE-LT ASSIGNMENT COMPARE (`s = s + u`: the lhs
+typed before the rhs check, the rhs's binop froze the binding
+mid-statement, the outer compare saw the stale i32 and refused;
+the self re-reads its locals, free by construction). The
+assignment re-reads the local before comparing.
+
+(3) THE PRIOR-MENTION WALKER'S BLIND SPOTS (both compilers,
+latent since W.0.2.4a): closure bodies, value-position blocks,
+match/loop expressions were invisible to the scan — a mention
+under any of them left the binding "open" and a later freeze
+would emit it at two widths. All closed.
+
+THE SEATS: for_range_default (lang: sum=45 direct=6 esc=45
+desc=0) + let_infer_nested (while-body / if-arm / match-arm /
+two-deep / operator-assign demands) on BOTH compilers;
+for_range_default_neg + for_range_default_i32acc + four
+blocking rows (printf-before-loop, then-arm-blocks-else,
+closure-pin, blockexpr-pin) as diag on BOTH — the blocked pins
+ride the OPERATOR form because the assignment-lane refusal text
+diverges across the two compilers ("assignment types differ" vs
+"the assignment to 's' wants") — a PRE-STANDING divergence the
+corpus has always avoided pinning, named here as debt.
+VERIFICATION: lang 105/105 + diag 173/173 under boot; gate
+GREEN whole (14 legs; canary byte-identical — the seed carries
+no both-bare site; fmt fixpoint after the drift heal);
+superdiff 383:0. The tree's 12 both-bare sites all ride the
+freeze or the escape; libs/std/prelude carry none.
+
+SESSION FINDS (the meta): RING78's orphan probe — the review
+intentionally left the cap-killed interpreter flying to measure
+the emit/write tail whole — was killed at 03:25 by this
+session's opener (a leftover-process judgment made before the
+roadmap's probe note was read; the artifact never arrived, the
+tail's lower bound stands at ≥1h46m past isel). The re-flight
+rides this commit with the cap raised (RHO_RING2_CAP,
+native_ring's leg-2 now parameterized): the ring CI step and
+the 0.3.0 release cut follow it.
+
 ### 2026-10-21/22 (session 78, fourth cut) — THE REVIEW: the std.native arc closed the N1.0 way — refusal inventories re-pinned, three gates whole, session 73's stale self-canary found + settled, the ring flown
 
 The review's own order: the verification chain first. THE

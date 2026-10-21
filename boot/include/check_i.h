@@ -105,6 +105,16 @@ typedef struct CkFn {
     bool in_defer;
 } CkFn;
 
+// 11a-r2's nested-demand reach: one block-iteration frame on the
+// checker's chain (Ck.oin_chain). blk is the block node itself —
+// the exclusion child when the containing statement's pre-parts
+// are scanned for prior mentions.
+typedef struct OinFrame {
+    Node *blk;
+    Node **stmts;
+    usize n, i;
+} OinFrame;
+
 struct Ck {
     ModGraph *g;
     Module *prelude;         // the loaded prelude module
@@ -145,6 +155,20 @@ struct Ck {
     // statement under check; NULL outside block iteration
     Node **cur_blk;
     usize cur_blk_n, cur_blk_i;
+    // 11a-r2's nested-demand reach: the block frame chain beneath
+    // cur_blk (the top frame mirrors it). Entry f names a block
+    // iteration in progress; f.i is the index of the statement
+    // under check, whose nested block became frame f+1. A demand
+    // inside a nested block freezes an outer open let exactly as
+    // a same-block one, blocked by any prior mention through the
+    // whole chain. oin_depth is the live height (the array is a
+    // high-water mark — a pop is a depth drop, never a pointer
+    // restore: an in-place APUSH move would leave stale frames).
+    // Cut at capture boundaries (ck_fn_body): a closure body
+    // never freezes an outer binding — the capture copies at one
+    // width.
+    OinFrame *oin_chain;
+    usize oin_depth;
     Node **oin_seen;   // W.0.2.4a: one shared visited buffer per
                        // check (cleared per scan) — the walk's
                        // totality guard

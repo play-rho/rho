@@ -1,0 +1,17 @@
+// spec: type-system §2.2 (W.0.2.4a, 11a-r2) — a block
+// EXPRESSION's statements are mentions like any other: a
+// statement tail under a value-position block was invisible to
+// the prior-mention scan (the walker's gap), and the mention
+// pins the open binding at the default width — the later demand
+// refuses
+// expect: operator '+' needs both sides the same type ('i32' vs 'usize'); widen explicitly with as
+fn main() -> i32 {
+  let mut s = 0;
+  let t = {
+    printf("{}", s);
+    1
+  };
+  let u: usize = 2;
+  s = s + u;
+  return t;
+}
