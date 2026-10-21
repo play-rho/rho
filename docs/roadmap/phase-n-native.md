@@ -996,13 +996,26 @@ and `intrinsics.native` (D6).
       u32) — execs 42 value-checked on docker amd64 AND the mac
       host; battery seam 71 (124/124); corpus 372/372 unchanged
       on the wasm road.]
+      [THE RING's 10-21 second flight (ring76, 05:59->08:09):
+      leg 1 green; leg 2 flew ON the markers stack itself and
+      died WITH its session ~50 min short of the cap (no FAIL,
+      no cap message — the orphan kill, the lock healed by the
+      stale-owner law). The markers placed the child for the
+      first time: the whole lowering walk (56 modules, 1597
+      fns) AND the rewrites (2017 fns) completed in ~2h10m,
+      the last marker is 'isel mac-arm64 (2154 fns)' — the
+      final heavy phase ENTERED, unfinished at the kill. So
+      ring75's cap death is half-answered: no phase wedges,
+      and lowering+rewrites fit; the open question is only
+      the tail — whether isel (+ emit/write) fit what remains
+      of the 3h. The re-flight answers it.]
       NEXT (the live view): the self → native ring as a
-      time-capped CI step (leg 2 re-flights on the session-71
-      stack — the slot-reuse coloring + the args hoist are the
-      first past the frame ceiling), then
-      the N1.x close-out review — std.native surface through
-      rho-pkg (its registered prerequisite, cross-module Call,
-      landed with seam 8h/R3).
+      time-capped CI step — leg 2 re-flights on the session-76
+      stack (the sub-32 narrow discipline, the literal-field
+      store law, the type-file invariant, THE PROGRESS
+      MARKERS), then the N1.x close-out review — std.native
+      surface through rho-pkg (its registered prerequisite,
+      cross-module Call, landed with seam 8h/R3).
       [NAMED DEFECT (2026-10-20 session 73, native83's find):
       THE SUB-32/INT NEGATIVE-PAYLOAD SLOT LAW — a negative
       payload value parked in a lane-0 slot loses its sign in
