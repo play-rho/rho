@@ -1,0 +1,14 @@
+// spec: type-system §3 (enum payloads) — a typed payload value
+// at another width names the 1-based payload index and the bare
+// variant (boot's form; the self twin's generic "the payload
+// wants" retired for it)
+// expect: payload 1 of 'A' must be 'i32', got 'usize'
+enum E {
+  A(i32),
+}
+fn main() -> i32 {
+  let u: usize = 2;
+  let e = E.A(u);
+  printf("1\n");
+  return 0;
+}

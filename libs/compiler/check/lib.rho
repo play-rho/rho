@@ -3436,7 +3436,11 @@ fn variant_ctor_ty(mut ck: Ck, e: Node, decl: Node, vname: string, want: Option[
               vi = vi + 1;
             }
           } else {
-            unify_assign(mut ck, known, at, "the payload");
+            // boot's named form: the payload's 1-based index and
+            // the bare variant name
+            if !same(known, at) && !ty_is_err(at) {
+              bail(mut ck, "payload " + format("{}", pi as i64 + 1) + " of '" + vname + "' must be '" + render(known) + "', got '" + render(at) + "'");
+            }
           }
           pi = pi + 1;
         }
@@ -3473,7 +3477,10 @@ fn variant_ctor_ty(mut ck: Ck, e: Node, decl: Node, vname: string, want: Option[
           return Ty.Err;
         }
         let got = expr_ty(mut ck, e.args.get(fi).get(), Option.Some(want_f));
-        unify_assign(mut ck, want_f, got, "the payload field[FLD] '" + fname + "'");
+        // boot's named-field payload form
+        if !same(want_f, got) && !ty_is_err(got) {
+          bail(mut ck, "payload '" + fname + "' of '" + vname + "' must be '" + render(want_f) + "', got '" + render(got) + "'");
+        }
         fi = fi + 1;
       }
       let mut di2: usize = 0;

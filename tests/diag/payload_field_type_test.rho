@@ -1,0 +1,18 @@
+// spec: type-system §3 (enum payloads, the struct form) — a
+// typed named-field payload at another width names the field
+// and the bare variant (boot's form; the self twin's
+// "the payload field[FLD]" retired for it)
+// expect: payload 'x' of 'XY' must be 'i32', got 'usize'
+enum Pt {
+  XY { x: i32, y: i32 },
+}
+fn main() -> i32 {
+  let u: usize = 2;
+  let p = Pt.XY(x: u, y: 1);
+  match p {
+    Pt.XY { x, y } => {
+      printf("{}\n", x);
+    },
+  }
+  return 0;
+}

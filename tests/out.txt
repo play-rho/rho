@@ -169,6 +169,8 @@ ok   file:tests/diag/pat_lit_width_test.rho
 ok   file:tests/diag/pat_struct_exhaustive_test.rho
 ok   file:tests/diag/pat_struct_field_test.rho
 ok   file:tests/diag/pattern_form_test.rho
+ok   file:tests/diag/payload_field_type_test.rho
+ok   file:tests/diag/payload_type_test.rho
 ok   file:tests/diag/ptr_eq_test.rho
 ok   file:tests/diag/qmark_channel_test.rho
 ok   file:tests/diag/qmark_errtype_test.rho
@@ -407,4 +409,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-409/409 passed
+411/411 passed
