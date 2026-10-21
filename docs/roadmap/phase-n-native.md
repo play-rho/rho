@@ -468,6 +468,19 @@ and `intrinsics.native` (D6).
       whole session), the self lane green on the oin family
       whole, canary byte-identical, self-build whole. The full
       gate rides the flight's landing.]
+      [SESSION 81'S AUDIT (2026-10-22, cuts 1-7) settled the
+      assignment-lane TEXT debt the 11a-r2 record above names:
+      the refusal is named by the binding on both compilers
+      ("the assignment to 's' wants 'i32', got 'usize'"; the
+      store lane names its root), the blocked pins no longer
+      ride the operator form, and under the debt sat SELF'S
+      UNCHECKED STORE LANE (a typed rhs at another width
+      emitted a raw narrowing store — 3e9 read back
+      -1294967296) plus the same want-without-compare hole in
+      the return/condition/fn-value/extern lanes (BOTH twins
+      on the call family) and boot's silent const-assign — all
+      closed with twins, the whole sweep in the live log's
+      session-81 entry.]
       [NAMED DEFECT (2026-10-20 session 73, native83's find):
       THE SUB-32/INT NEGATIVE-PAYLOAD SLOT LAW — a negative
       payload value parked in a lane-0 slot loses its sign in
