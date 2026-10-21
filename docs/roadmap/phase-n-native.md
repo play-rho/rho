@@ -1016,6 +1016,52 @@ and `intrinsics.native` (D6).
       MARKERS), then the N1.x close-out review — std.native
       surface through rho-pkg (its registered prerequisite,
       cross-module Call, landed with seam 8h/R3).
+      [THE CLOSE-OUT REGISTERED 2026-10-21 session 77
+      (docs-only; ring77 in the air while the review's probe
+      work was read-only): the std.native arc expands into
+      three cuts + the review, each its own commit.
+      **9c-1 — THE SELF VENDOR BASE**: the self modsys's
+      resolve_use carries bases [m.dir, root.dir] ONLY — boot's
+      mods.c has had vendor/ as a first-segment base after the
+      root since Phase P, so a rho-pkg package (a vendored
+      second module) consumed by a NATIVE build does not
+      RESOLVE on the self lane today; the port walks the
+      ancestors of the root's dir, each d/vendor as a base
+      AFTER the two (the nearest ancestor whose vendor resolves
+      the use), plus boot's vendor/std collision arm of the
+      reserved-name refusal. Acceptance: a temp fixture tree
+      (rho.toml + vendor/<dep>/lib.rho) whose program consumes
+      the dep, built on BOTH roads — boot wasm (green today)
+      and rho-self native (the new seat) — same program, both
+      lanes resolve; the smoke grows the leg; refusal pins:
+      the vendored-std collision, the unresolved-missing-dep
+      (vendor never masks a bad use).
+      **9c-2 — intrinsics.native (D6, plan §2.4's second
+      surface move)**: spec §19's table grows its third target
+      split, naming NATIVE facts the wasm twin's way —
+      native.isa() -> i32 (0=amd64, 1=arm64),
+      native.os() -> i32 (0=linux, 1=darwin),
+      native.page_size() -> i32 (4096 linux both ISAs, 16384
+      darwin-arm64): compile-time constants of the TARGET (a
+      cross compiler knows them; each native backend folds
+      them, they are never runtime calls); the wasm road
+      REFUSES all three by name (the split's own law, the
+      memory_grow twin's mirror). Both compilers' checkers
+      grow the ids; the wasm refusal pins on the unsafe
+      window's test; the native folds pin in the battery's
+      byte rows + a native88 E2E asserting the values per
+      seat. **9c-3 — std.native + THE PKG E2E**: a
+      std/native/lib.rho facade wrapping the intrinsics (the
+      unsafe window is lexical; std code may open it) —
+      pub fn isa()/os()/page_size() — consumed by a fixture
+      package built natively through the vendor discipline
+      (riding 9c-1) on the mac + docker seats; the std reach
+      map (which std components run on each native seat
+      today, each refusal named) lands with it. THE REVIEW
+      then closes the row the N1.0 way: the named-refusal
+      inventory re-verified, gates whole, the ring's cap
+      question answered, the map + the record in this file
+      and the live log.]
       [NAMED DEFECT (2026-10-20 session 73, native83's find):
       THE SUB-32/INT NEGATIVE-PAYLOAD SLOT LAW — a negative
       payload value parked in a lane-0 slot loses its sign in
