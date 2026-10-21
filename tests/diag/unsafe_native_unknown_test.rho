@@ -1,0 +1,12 @@
+// spec: type-system §19.2 — the native facts table's own name
+// law: the closed set is isa/os/page_size; anything else in the
+// intrinsics.native namespace is an unknown intrinsic on EVERY
+// road (the id never resolves — this fires before the road split,
+// so the pin holds under both compilers' wasm roads alike)
+// expect: unknown intrinsic 'intrinsics.native.bogus'
+fn main() -> i32 {
+  unsafe {
+    let x = intrinsics.native.bogus();
+  }
+  return 0;
+}

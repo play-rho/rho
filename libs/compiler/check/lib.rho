@@ -3520,6 +3520,43 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
   if wasm && nm == "memory_grow" {
     id = 14;
   }
+  // 9c-2 (type-system §19.2, D6): the native facts table — the
+  // wasm twin's mirror. The ids are append-only (56..58 continue
+  // the cross-compiler contract's table; boot reserves the same
+  // block and refuses the namespace by name on its wasm-only
+  // road)
+  let natns = ns == "native";
+  if natns && nm == "isa" {
+    id = 56;
+  }
+  if natns && nm == "os" {
+    id = 57;
+  }
+  if natns && nm == "page_size" {
+    id = 58;
+  }
+  // THE SPLIT'S OWN LAW (§19.2): each table refuses on the other
+  // side's road BY NAME — a wasm build never gains a machine
+  // fact, a native build never gains a linear-memory probe; never
+  // silent wrong code
+  if natns && id >= 56 && ck.road == 0 {
+    bail(mut ck, "intrinsics.native." + nm + " names native facts (type-system §19.2: the wasm roads never gain a machine fact — the native backends are the compiler's own lane)");
+    let mut i: usize = 0;
+    while i < e.args.len() {
+      expr_ty(mut ck, e.args.get(i).get(), Option.None);
+      i = i + 1;
+    }
+    return Ty.Err;
+  }
+  if (id == 13 || id == 14) && ck.road != 0 {
+    bail(mut ck, "intrinsics.wasm." + nm + " names the linear memory (type-system §19.2: the native roads never gain a portable probe — the wasm table is the wasm roads' own)");
+    let mut i: usize = 0;
+    while i < e.args.len() {
+      expr_ty(mut ck, e.args.get(i).get(), Option.None);
+      i = i + 1;
+    }
+    return Ty.Err;
+  }
   // W.0.2.3j (§19.1): the v128 minimal set — the ids are boot's
   // INTR_* numbers (append-only, the cross-compiler contract)
   let v128ns = ns == "v128";
@@ -3858,6 +3895,17 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
       return Ty.Err;
     }
     expr_ty(mut ck, e.args.get(0).get(), Option.None);
+    e.intr = id;
+    return Ty.I32;
+  }
+  // 9c-2 (§19.2): the native facts — no args, the target's own
+  // i32 constants (the road check already refused the wasm side;
+  // the lowering folds, they are never runtime calls)
+  if id >= 56 {
+    if na != 0 {
+      bail(mut ck, "intrinsics.native." + nm + " takes no args");
+      return Ty.Err;
+    }
     e.intr = id;
     return Ty.I32;
   }

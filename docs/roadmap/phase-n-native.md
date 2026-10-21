@@ -1062,6 +1062,20 @@ and `intrinsics.native` (D6).
       inventory re-verified, gates whole, the ring's cap
       question answered, the map + the record in this file
       and the live log.]
+      [9c-2 LANDED 2026-10-21 (session 78) — intrinsics.native
+      whole: the self checker's road flag (Ck.road, the native
+      driver marks its seat before check_all), ids 56..58
+      appended (boot's enum reserves the block), the mutual
+      refusal BY NAME at check on each wrong road, the per-seat
+      fold at lowering (isa/os/page_size; never runtime calls).
+      Pins: native88 E2E on all three seats (value-checked per
+      seat — the smoke's docker arch legs + the mac lane),
+      native89 + the battery's mirror rows (wasm.* refuses on
+      both native arches; its wasm lane builds + runs), the diag
+      pair under both runners (the wasm side's refusal + the
+      closed-set name law), the smoke's arity probe. The canary
+      stayed byte-identical. 9c-1 (the self vendor base) is
+      next, then 9c-3 (std.native + the pkg E2E).]
       [NAMED DEFECT (2026-10-20 session 73, native83's find):
       THE SUB-32/INT NEGATIVE-PAYLOAD SLOT LAW — a negative
       payload value parked in a lane-0 slot loses its sign in

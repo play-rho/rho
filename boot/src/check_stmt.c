@@ -546,6 +546,24 @@ static Ty *ck_intrinsic(Ck *c, Node *e, Ty *want) {
         else if (strcmp(nm, "load") == 0) id = INTR_V128_LOAD;
         else if (strcmp(nm, "store") == 0) id = INTR_V128_STORE;
     }
+    else if (strcmp(ns, "native") == 0
+             && (strcmp(nm, "isa") == 0 || strcmp(nm, "os") == 0
+                 || strcmp(nm, "page_size") == 0)) {
+        // 9c-2 (type-system §19.2, D6): intrinsics.native.* names
+        // NATIVE facts — compile-time constants of the target the
+        // native backends fold. Boot is the wasm-only toolchain:
+        // the whole table refuses by name on this road (the
+        // split's own law, the memory_grow twin's mirror; self
+        // mirrors the text, road 0). A name outside the closed
+        // set is an unknown intrinsic on every road alike (the
+        // generic bail below renders it)
+        diag_err(e->span, "intrinsics.native.%s names native facts "
+                 "(type-system §19.2: the wasm roads never gain a "
+                 "machine fact — the native backends are the "
+                 "compiler's own lane)", nm);
+        for (usize i = 0; i < na; i++) ck_expr(c, intr_arg(e, i), NULL);
+        return sem_set(e, ty_err())->ty;
+    }
     else if (wasm && strcmp(nm, "table_size") == 0) {
         // rides a later cut: table.size is a prefixed opcode (0xFC
         // 0x10) the writers do not carry, and the table is kernel-

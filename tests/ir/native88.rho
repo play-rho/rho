@@ -1,0 +1,21 @@
+// native88.rho — THE NATIVE FACTS E2E (N1.x 9c-2, D6): spec §19's
+// third target split, the memory_grow twin's mirror. The values
+// are compile-time constants of the TARGET folded by the driver
+// rewrite (never runtime calls) — so the EXPECTATION is the
+// seat's own triple, asserted by the running lane (mac-arm64:
+// "isa=1 os=1 page=16384"; linux-amd64: "isa=0 os=0 page=4096";
+// linux-arm64: "isa=1 os=0 page=4096"), the source prints + exits
+// 42. The WASM road refuses the table by name (the split's own
+// law) — pinned in the diag suite (unsafe_native_test), not here.
+fn main() -> i32 {
+  let mut isa = 0;
+  let mut os = 0;
+  let mut pg = 0;
+  unsafe {
+    isa = intrinsics.native.isa();
+    os = intrinsics.native.os();
+    pg = intrinsics.native.page_size();
+  }
+  printf("isa={} os={} page={}\n", isa, os, pg);
+  return 42;
+}

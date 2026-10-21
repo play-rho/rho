@@ -5130,6 +5130,38 @@ fn low_shared(mut lw: Lower, e: Node, id: i32) -> Val {
 }
 fn low_intrinsic(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let id = e.intr;
+  // 9c-2 (§19.2): the native facts — compile-time constants of
+  // the TARGET, folded here (never runtime calls); the checker's
+  // road split already refused the wrong road by name
+  if id >= 56 {
+    if lw.ck.road == 0 {
+      // the defense seat: the wasm road refuses at check, so this
+      // arm only fires if that refusal was bypassed — never
+      // silent wrong code
+      lw.err = "lowering: intrinsics.native reached the wasm road (the check-time refusal was bypassed)";
+      return Val.I64(0);
+    }
+    // road 1 = amd64/linux, 2 = arm64/linux, 3 = arm64/mac
+    if id == 56 {
+      return Val.I64(if lw.ck.road == 1 {
+        0
+      } else {
+        1
+      });
+    }
+    if id == 57 {
+      return Val.I64(if lw.ck.road == 3 {
+        1
+      } else {
+        0
+      });
+    }
+    return Val.I64(if lw.ck.road == 3 {
+      16384
+    } else {
+      4096
+    });
+  }
   // W.0.2.3j (§19.1): the v128 table rides its own lowering
   if id >= 54 {
     // W.0.2.3h h4 (§27-1): the Shared wrapper's own table

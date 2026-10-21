@@ -8259,3 +8259,50 @@ test "native seam session 75b: the live-across active-set sweep pins its boundar
     },
   }
 }
+// ---- 9c-2: the native facts table (type-system §19.2, D6) -------------------------
+//
+// intrinsics.native.{isa,os,page_size} are compile-time constants
+// of the TARGET the native roads fold (never runtime calls); the
+// split refuses by name on each wrong road. These rows pin the
+// NATIVE side: the fold builds per arch (native88's E2E exec rows
+// ride the smoke's seats) and the wasm table refuses on this road
+// (native89's wasm lane builds + runs — its pin lives in
+// native_diff's refusal leg and the diag suite's wasm side).
+test "native 9c-2: the facts triple builds on both arches (the driver's per-seat fold)" {
+  match build_native("tests/ir/native88.rho", "amd64") {
+    Result.Err(e) => {
+      panic("facts-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(b[18] == 62 && b[19] == 0);
+    },
+  }
+  match build_native("tests/ir/native88.rho", "arm64") {
+    Result.Err(e) => {
+      panic("facts-arm64: " + e);
+    },
+    Result.Ok(b2) => {
+      assert(b2[0] == 127 && b2[1] == 69 && b2[2] == 76 && b2[3] == 70);
+      assert(b2[18] == 183 && b2[19] == 0);
+    },
+  }
+}
+test "native 9c-2: the wasm table refuses on the native road by name (the split's mirror)" {
+  match build_native("tests/ir/native89.rho", "amd64") {
+    Result.Ok(_) => {
+      panic("the wasm intrinsic built on the native road amd64 (the split must refuse)");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "intrinsics.wasm.memory_size names the linear memory"));
+    },
+  }
+  match build_native("tests/ir/native89.rho", "arm64") {
+    Result.Ok(_) => {
+      panic("the wasm intrinsic built on the native road arm64 (the split must refuse)");
+    },
+    Result.Err(e2) => {
+      assert(str_contains(e2, "intrinsics.wasm.memory_size names the linear memory"));
+    },
+  }
+}

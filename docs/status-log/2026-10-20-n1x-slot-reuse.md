@@ -12,6 +12,48 @@ is [TODO.md](../../TODO.md).
 
 ---
 
+### 2026-10-21 (session 78) — 9c-2 LANDED: intrinsics.native (D6), the native facts table — the third target split, folded per seat, the mutual refusal by name pinned on both roads; the session-76 laws' coverage thickened first
+
+Session 77's registered close-out arc, first code cut. The
+coverage thickening landed first (74256b4): the sub-32/i64
+shift-count endpoints + the i16 divrem wrap (native86 + the
+int_form_edge twin), the movabs literal-field bridge + the
+two-literal park + the f32 twin (native87 + the struct_lit_store
+twin) — all roads verified (the wasm lang twins green, both ELF
+arches + the mac seat rc 42).
+
+**9c-2 (spec §19.2)**: `intrinsics.native.{isa,os,page_size}` —
+compile-time constants of the target (isa 0=amd64 1=arm64; os
+0=linux 1=darwin; page 4096 the linux seats, 16384 darwin-arm64).
+The self checker grows the road flag (`Ck.road`: 0 wasm the
+default, 1 amd64/linux, 2 arm64/linux, 3 arm64/mac — set by
+`build_native_os` before `check_all`), assigns ids 56..58
+(append-only, the cross-compiler contract; boot's enum reserves
+the block with a comment), refuses each table on the wrong road
+BY NAME at check (a wasm build consuming native.* : "names native
+facts"; a native build consuming wasm.* : "names the linear
+memory"), and the lowering folds the facts per seat at the
+lowering walk (never runtime calls; a road-0 fold arm refuses as
+the bypass defense). Boot refuses the whole native table by name
+at check (wasm-only toolchain; a name outside the closed set
+stays "unknown intrinsic" in BOTH compilers — the first boot
+draft caught that itself under the diag runner). Pins: native88
+E2E (the smoke's cli9 leg per docker arch + the mac lane —
+`isa=0/1 os=0/1 page=4096/16384`, all three seats
+value-checked); native89 (the wasm.* refusal's native side —
+wasm lane builds + runs, native refuses, battery row both
+arches); tests/diag/unsafe_native_test.rho (the wasm side, both
+runners) + unsafe_native_unknown_test.rho (the closed-set name
+law, both runners); the smoke's arity probe (isa takes no args);
+two battery rows (the fold builds per arch, the mirror refuses
+per arch). The canary stayed byte-identical (the wasm emission
+unperturbed). Found on the way (review inventory): a v128 value
+on a native road refuses by the stack-args lane law ("the slice
+is i64/f64-only") — a refusal, never silent, but not its own
+law's name; recorded for the review's refusal inventory.
+
+---
+
 ### 2026-10-21 (session 76, second cut) — THE LITERAL-FIELD STORE LAW + THE TYPE-FILE INVARIANT: a pre-existing amd64 segfault (ByteBuf.with_capacity) fixed and pinned; the driver fixup's reg_tys recorded
 
 - THE FIND'S PATH: the reg_tys cut's byte-delta check (a

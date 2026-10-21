@@ -1,0 +1,18 @@
+// native89.rho — the §19.2 mutual-refusal pin's native side:
+// intrinsics.wasm.* names the LINEAR MEMORY, and the native roads
+// refuse the whole table by name (the split's own law — the wasm
+// table is the wasm roads' own, exactly as the native facts table
+// never gains a wasm seat; pinned from the wasm side by
+// tests/diag/unsafe_native_test.rho). The wasm lane builds and
+// runs (memory_size is its own fact); the native build refuses
+// with "names the linear memory".
+fn main() -> i32 {
+  unsafe {
+    let pages = intrinsics.wasm.memory_size();
+    if pages < 1 {
+      return 1;
+    }
+  }
+  printf("wasm ok\n");
+  return 0;
+}

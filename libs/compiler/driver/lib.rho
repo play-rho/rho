@@ -3732,7 +3732,20 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
           return Result.Err("check: " + e);
         },
         Result.Ok(c0) => {
-          match check.check_all(c0) {
+          // 9c-2 (type-system §19.2): the road flag the native
+          // facts table rides — 1 amd64/linux, 2 arm64/linux,
+          // 3 arm64/mac (0 is the wasm road's default; the
+          // checker refuses each table on the wrong road by
+          // name, the lowering folds the facts per seat)
+          let mut cn = c0;
+          cn.road = if mac == 1 {
+            3
+          } else if arch == "amd64" {
+            1
+          } else {
+            2
+          };
+          match check.check_all(cn) {
             Result.Err(e) => {
               return Result.Err("check: " + e);
             },

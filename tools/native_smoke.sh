@@ -418,7 +418,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82 native83 native84 native85 native86 native87; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82 native83 native84 native85 native86 native87 native88; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -906,6 +906,19 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q '^litstore ok$' \
         || fail "cli87 $arch: the litstore row is wrong ($out)"
       say "leg 3 ok: native87 $arch runs the literal-field store family (inline makes + literal fields, both orders, the f64 twin — value-checked, exit 42)"
+    elif [ "$probe" = native88 ]; then
+      [ "$rc" = 42 ] || fail "cli88 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      # THE NATIVE FACTS E2E (9c-2, D6): the target's own triple —
+      # the EXPECTATION is the seat (the values are compile-time
+      # constants the driver folds; a wrong fold prints wrong
+      # values here)
+      case "$arch" in
+        amd64) want='^isa=0 os=0 page=4096$' ;;
+        arm64) want='^isa=1 os=0 page=4096$' ;;
+      esac
+      printf '%s\n' "$out" | grep -q "$want" \
+        || fail "cli88 $arch: the facts row is wrong (wanted $want, got $out)"
+      say "leg 3 ok: native88 $arch prints the target's own facts triple (isa/os/page_size — the driver's fold, value-checked, exit 42)"
     elif [ "$probe" = native84 ]; then
       [ "$rc" = 42 ] || fail "cli84 $arch: expected rc=42, got '${rc:-none}' ($out)"
       # THE STRING-LITERAL PATTERN E2E (W.0.2.5a on the native
@@ -1570,6 +1583,32 @@ if [ -x ./build/rho-self ]; then
     cmp -s "$TMP/mac87.exp" "$TMP/mac87.out" \
         || fail "mac87 litstore: ($(cat "$TMP/mac87.out" | tr '\n' ' '))"
     say "leg 4 ok: the literal-field store family execs on the mac host (inline makes + literal fields — value-checked, exit 42)"
+    cp tests/ir/native88.rho "$TMP/mac88.rho"
+    cap 120 ./build/rho-self build "$TMP/mac88.rho" --target=native-mac-arm64 \
+        > "$TMP/mac88.log" 2>&1 \
+        || fail "rho-self native-mac facts build: $(tail -1 "$TMP/mac88.log")"
+    cp "$TMP/mac88.mac-arm64" "$TMP/mac88.run"
+    chmod +x "$TMP/mac88.run"
+    o88=$(cap 20 "$TMP/mac88.run" 2>/dev/null)
+    o88rc=$(cap 20 "$TMP/mac88.run" >/dev/null 2>&1; echo $?)
+    [ "$o88rc" = 42 ] || fail "mac88 exec: expected rc=42, got '$o88rc'"
+    printf 'isa=1 os=1 page=16384\n' > "$TMP/mac88.exp"
+    printf '%s\n' "$o88" > "$TMP/mac88.out"
+    cmp -s "$TMP/mac88.exp" "$TMP/mac88.out" \
+        || fail "mac88 facts: ($(cat "$TMP/mac88.out" | tr '\n' ' '))"
+    say "leg 4 ok: the native facts triple execs on the mac host (isa=1 os=1 page=16384 — the driver's fold, exit 42)"
+    # the facts' arity law (the road's own): no args, ever — a
+    # probe on the mac seat (the wasm road refuses the table
+    # before arity; only a native road reaches this arm)
+    printf 'fn main() -> i32 {\n  unsafe {\n    let v = intrinsics.native.isa(1);\n  }\n  return 0;\n}\n' \
+        > "$TMP/natarg.rho"
+    cap 120 ./build/rho-self build "$TMP/natarg.rho" --target=native-mac-arm64 \
+        > "$TMP/natarg.log" 2>&1
+    narc=$?
+    [ "$narc" != 0 ] || fail "the facts arity built (isa takes no args)"
+    grep -q "intrinsics.native.isa takes no args" "$TMP/natarg.log" \
+        || fail "the facts arity refusal does not name the law: $(tail -1 "$TMP/natarg.log")"
+    say "leg 4 ok: the facts' arity refusal names its law (isa takes no args)"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

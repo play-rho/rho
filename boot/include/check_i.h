@@ -180,6 +180,11 @@ enum {
     INTR_V128_MUL_F32X4, INTR_V128_MUL_F64X2,
     INTR_V128_BITAND, INTR_V128_BITOR, INTR_V128_BITXOR,
     INTR_V128_LOAD, INTR_V128_STORE,
+    // 9c-2 (§19.2): the native facts block — ids 56..58 are
+    // RESERVED to intrinsics.native.{isa,os,page_size}. Boot is
+    // the wasm-only toolchain and refuses the namespace by name
+    // at check (no id ever resolves here); self assigns the same
+    // numbers and folds them on its native roads
 };
 
 struct Local {

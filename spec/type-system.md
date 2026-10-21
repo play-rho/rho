@@ -615,11 +615,33 @@ a portable primitive):
 | `wasm.memory_size()` | `() -> i32` | pages |
 | `wasm.memory_grow(d)` | `(i32) -> i32` | pages before, −1 on refusal |
 | `wasm.table_size()` | — | deferred: the table is kernel-internal; a later 0.2.x cut carries it |
+| `native.isa()` | `() -> i32` | the target's ISA: 0 = amd64, 1 = arm64 (0.3.0, D6) |
+| `native.os()` | `() -> i32` | the target's OS: 0 = linux, 1 = darwin |
+| `native.page_size()` | `() -> i32` | the target's mmap page constant (16384 darwin-arm64; 4096 the linux seats) |
 
 The kernel's `k.memcpy`/`k.memmove`/`k.memset`/`k.realloc` are the
 mechanism's audited growth (spec.md §9): raw bytes over the linear
 memory, outside the object world — a raw block carries no header
 discipline the compiler will defend.
+
+### 19.2 The native facts table (0.3.0, D6)
+
+`intrinsics.native` is the wasm table's mirror on the native side:
+it names **target facts**, and the split is the whole law — the
+entries are **compile-time constants of the target** (a cross
+compiler knows them; the native backends fold them at lowering,
+they are never runtime calls), and each table refuses on the
+other side's builds BY NAME: a wasm build consuming
+`intrinsics.native.*` refuses (the wasm roads never gain a
+machine fact), and a native build consuming `intrinsics.wasm.*`
+refuses symmetrically (the linear memory's probes never become
+portable). The refusals are named diagnostics at CHECK — the
+wasm-only toolchain refuses the native table outright; the self
+compiler carries the build's road through its checker (wasm the
+default, the native driver marks its seat) and refuses each
+table on the wrong road — never silent wrong code. The safe
+wrapper surface over this table is `std.native`
+(the 0.3.0 wave's `std.native…` component, plan §2.4).
 
 ### 19.1 The `v128` register value (W.0.2.3j, 0.2.x additive)
 

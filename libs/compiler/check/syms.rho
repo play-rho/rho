@@ -166,6 +166,13 @@ pub struct Ck {
   warns_on: bool,
   // W.R11: inside an unsafe { } block — the intrinsics gate
   in_unsafe: bool,
+  // 9c-2 (type-system §19.2): the build's road — 0 the wasm road
+  // (the default; every wasm build), 1 native-amd64/linux, 2
+  // native-arm64/linux, 3 native-arm64/mac. The native facts
+  // table rides it: intrinsics.native.* folds only on 1..3,
+  // intrinsics.wasm.* only on 0 — the split refuses by name at
+  // check on the wrong road
+  road: i32,
   // W.0.2.3b: inside a destructuring let's pattern — the one place
   // `mut` binders are legal (match arms refuse them)
   let_pat: bool,
@@ -410,7 +417,7 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
   return Result.Ok(m);
 }
 pub fn check_graph(g: Graph) -> Result[Ck, string] {
-  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map[ModSyms, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[ModSyms], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, cur_mod: g.root, tail_offs: Vec[u32] { buf: [], n: 0 }, locals: Vec[Local] { buf: [], n: 0 }, scope_floor: 0, err: "", err2: "", cur_ret: Ty.Unit, labels: Vec[string] { buf: [], n: 0 }, cur_gps: Vec[GParam] { buf: [], n: 0 }, alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map[CVal, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[CVal], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, ginsts: Vec[GInst] { buf: [], n: 0 }, statics: Vec[StaticSym] { buf: [], n: 0 }, tests: Vec[TestSym] { buf: [], n: 0 }, warns: Vec[string] { buf: [], n: 0 }, warns_on: true, in_unsafe: false, let_pat: false, cur_blk: Vec[Node] { buf: [], n: 0 }, cur_blk_i: 0 };
+  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map[ModSyms, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[ModSyms], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, cur_mod: g.root, tail_offs: Vec[u32] { buf: [], n: 0 }, locals: Vec[Local] { buf: [], n: 0 }, scope_floor: 0, err: "", err2: "", cur_ret: Ty.Unit, labels: Vec[string] { buf: [], n: 0 }, cur_gps: Vec[GParam] { buf: [], n: 0 }, alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map[CVal, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[CVal], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, ginsts: Vec[GInst] { buf: [], n: 0 }, statics: Vec[StaticSym] { buf: [], n: 0 }, tests: Vec[TestSym] { buf: [], n: 0 }, warns: Vec[string] { buf: [], n: 0 }, warns_on: true, in_unsafe: false, road: 0, let_pat: false, cur_blk: Vec[Node] { buf: [], n: 0 }, cur_blk_i: 0 };
   match install_prelude(mut ck) {
     Result.Ok(p) => {
       ck.prelude = p;
