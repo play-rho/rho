@@ -103,6 +103,7 @@ ok   file:tests/diag/enum_recursion_test.rho
 ok   file:tests/diag/enum_slice_payload_test.rho
 ok   file:tests/diag/escape_bad_test.rho
 ok   file:tests/diag/exhaustive_test.rho
+ok   file:tests/diag/extern_arg_type_test.rho
 ok   file:tests/diag/extern_ffi_fn_param_test.rho
 ok   file:tests/diag/extern_ffi_multilane_test.rho
 ok   file:tests/diag/extern_ffi_option_param_test.rho
@@ -416,4 +417,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-418/418 passed
+419/419 passed

@@ -1,0 +1,13 @@
+// spec: module-system (W.R10) — the extern import's argument
+// law is the call lane's own: a TYPED argument at another width
+// refuses by position (the want adapts literals only; the
+// extern lane had the want-without-compare hole in BOTH
+// compilers — a bool rode into the i32 import parameter)
+// expect: argument 2 of 'random_get' must be 'i32', got 'bool'
+extern "wasi_snapshot_preview1" "random_get" : fn(i32, i32) -> i32;
+fn main() -> i32 {
+  let rb = make([]u8, 8, 0);
+  let rc = random_get(slice_ptr(rb), true);
+  printf("rc={}\n", rc);
+  return 0;
+}

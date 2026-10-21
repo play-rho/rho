@@ -3050,7 +3050,15 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
                         if i2 < len(ps2) {
                           pw2 = Option.Some(ps2[i2 as usize]);
                         }
-                        expr_ty(mut ck, e.args.get(i2).get(), pw2);
+                        let at2 = expr_ty(mut ck, e.args.get(i2).get(), pw2);
+                        // the call lane's same-type law (the want
+                        // adapts literals only — the extern lane had
+                        // the want-without-compare hole in BOTH
+                        // twins)
+                        if i2 < len(ps2) && !same(ps2[i2 as usize], at2) && !ty_is_err(at2) {
+                          bail(mut ck, "argument " + format("{}", i2 as i64 + 1) + " of '" + name + "' must be '" + render(ps2[i2 as usize]) + "', got '" + render(at2) + "'");
+                          return Ty.Err;
+                        }
                         i2 = i2 + 1;
                       }
                       if e.args.len() != len(ps2) {

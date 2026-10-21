@@ -1165,10 +1165,19 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             if (r->item && r->item->kind == ND_EXTERN
                 && r->item->u.konst.ext_mod) {
                 Ty *ct = r->item->u.konst.ty;
-                for (usize i = 0; i < ALEN(e->u.call.args); i++)
-                    ck_expr(c, e->u.call.args[i],
-                            i < ALEN(ct->u.fn.params) ? ct->u.fn.params[i]
-                                                      : NULL);
+                for (usize i = 0; i < ALEN(e->u.call.args); i++) {
+                    Ty *pw = i < ALEN(ct->u.fn.params)
+                             ? ct->u.fn.params[i] : NULL;
+                    Ty *at = ck_expr(c, e->u.call.args[i], pw);
+                    // the call lane's same-type law (the want adapts
+                    // literals only — the extern lane had the hole
+                    // in BOTH twins)
+                    if (pw && !ty_eq(pw, at) && !ty_is_err(at))
+                        diag_err(e->u.call.args[i]->span, "argument %zu of "
+                                 "'%s' must be '%s', got '%s'", i + 1,
+                                 sym_str(callee->u.path.segs[ALEN(callee->u.path.segs) - 1]),
+                                 ty_fmt(pw), ty_fmt(at));
+                }
                 if (ALEN(e->u.call.args) != ALEN(ct->u.fn.params)) {
                     diag_err(e->span, "'%s' takes %zu argument(s), got %zu",
                              sym_str(callee->u.path.segs[ALEN(callee->u.path.segs) - 1]),
