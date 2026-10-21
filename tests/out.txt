@@ -57,6 +57,7 @@ ok   file:tests/diag/array_zero_test.rho
 ok   file:tests/diag/as_nonnum_refusal_test.rho
 ok   file:tests/diag/as_nonnum_str_refusal_test.rho
 ok   file:tests/diag/as_nonnum_v128_refusal_test.rho
+ok   file:tests/diag/assign_lane_refusal_test.rho
 ok   file:tests/diag/atomic_arity_refusal_test.rho
 ok   file:tests/diag/atomic_eq_test.rho
 ok   file:tests/diag/atomic_float_refusal_test.rho
@@ -184,6 +185,8 @@ ok   file:tests/diag/slice_bound_width_test.rho
 ok   file:tests/diag/spawn_weak_capture_test.rho
 ok   file:tests/diag/static_privacy_test.rho
 ok   file:tests/diag/std_native_wasm_test.rho
+ok   file:tests/diag/store_lane_refusal_test.rho
+ok   file:tests/diag/store_mut_binding_test.rho
 ok   file:tests/diag/string_index_neg_unsigned_test.rho
 ok   file:tests/diag/struct_field_type_test.rho
 ok   file:tests/diag/trait_arg_arity_test.rho
@@ -325,6 +328,7 @@ ok   file:tests/lang/slice_managed_test.rho
 ok   file:tests/lang/spawn_refusal_test.rho
 ok   file:tests/lang/static_floats_test.rho
 ok   file:tests/lang/statics_bool_test.rho
+ok   file:tests/lang/store_lane_freeze_test.rho
 ok   file:tests/lang/struct_lit_store_test.rho
 ok   file:tests/lang/tuple_field_test.rho
 ok   file:tests/lang/tuple_test.rho
@@ -397,4 +401,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-399/399 passed
+403/403 passed

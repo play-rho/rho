@@ -1,0 +1,15 @@
+// spec: type-system §2.2 (W.0.2.4a) — the assignment lane's
+// mismatch refusal is NAMED by the target binding (the
+// pre-parity divergence — boot's "assignment types differ" vs
+// the self's named form — kept the blocked pins riding the
+// operator form; the texts now agree and the lane is pinnable):
+// the earlier printf blocked the freeze, so the open binding
+// met the typed rhs at the default width
+// expect: the assignment to 's' wants 'i32', got 'usize'
+fn main() -> i32 {
+  let u: usize = 2;
+  let mut s = 0;
+  printf("{}", s);
+  s = u;
+  return 0;
+}

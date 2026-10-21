@@ -2506,7 +2506,7 @@ fn assign_check(mut ck: Ck, s: Node) {
       if lhs.kind == NodeKind.Path {
         bail(mut ck, "assignment to '" + name + "' requires a mut binding ('let mut')");
       }
-      bail(mut ck, "storing through '" + name + "' requires a mut binding ('let mut')");
+      bail(mut ck, "storing through '" + name + "' requires a mut binding ('let mut' or a mut parameter)");
     }
     if idx >= 0 && lhs.kind == NodeKind.Path && !is_handle(ck.locals.get(idx as usize).get().ty) {
     }
@@ -2566,7 +2566,37 @@ fn assign_check(mut ck: Ck, s: Node) {
   if ty_is_err(lt) {
     expr_ty(mut ck, s.rhs.get(), Option.None);
   } else {
-    expr_ty(mut ck, s.rhs.get(), Option.Some(lt));
+    let rt = expr_ty(mut ck, s.rhs.get(), Option.Some(lt));
+    // the store lane's own same-type law (boot's assign arm): the
+    // want hint adapts LITERALS only — a typed rhs at another
+    // width refuses by name, never silently truncates (the
+    // element/field store hole: the want-adaptation masked the
+    // missing compare, a typed usize stored through an i32 slot
+    // emitted a raw narrowing store)
+    if !same(lt, rt) && !ty_is_err(rt) {
+      // W.0.2.4a: an OPEN binding on either side freezes to the
+      // other's width first (boot's oin_bin_freeze seat — the
+      // re-check agrees; 2 = the neg/fit law already refused)
+      let fz = oin_bin_freeze2(mut ck, lhs, s.rhs.get(), lt, rt);
+      let mut rt_f = rt;
+      if fz == 0 {
+        let rt2 = expr_ty(mut ck, s.rhs.get(), Option.Some(lt));
+        if same(lt, rt2) || ty_is_err(rt2) {
+          return;
+        }
+        rt_f = rt2;
+      } else {
+        if fz == 2 {
+          return;
+        }
+      }
+      if root.kind == NodeKind.Path && root.segs.len() == 1 {
+        let rname = root.segs.get(0).get();
+        unify_assign(mut ck, lt, rt_f, "the store through '" + rname + "'");
+      } else {
+        unify_assign(mut ck, lt, rt_f, "the store");
+      }
+    }
   }
 }
 // an arm body is a block or a bare expression

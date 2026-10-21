@@ -1,0 +1,16 @@
+// spec: type-system §2.2 (W.0.2.4a) — the STORE lane's own
+// freeze seat: an open bare-literal binding on the RIGHT of an
+// element store freezes to the slot's element width exactly as
+// the assignment lane's lhs does (boot's oin_bin_freeze seat,
+// both sides tried; the self twin's tail now mirrors it — the
+// want hint adapts literals, an OPEN binding freezes, a TYPED
+// value at another width refuses by name, never truncates)
+// exit: 0
+// out: s=0 v=0
+fn main() -> i32 {
+  let mut xs = make([]usize, 2, 0);
+  let mut s = 0;
+  xs[0] = s;
+  printf("s={} v={}\n", s as i32, xs[0] as i32);
+  return 0;
+}

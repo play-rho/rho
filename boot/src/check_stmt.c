@@ -4172,8 +4172,25 @@ static void ck_stmt(Ck *c, Node *s) {
                     lt = lt2;
                 }
             } else {
-            diag_err(s->span, "assignment types differ ('%s' vs '%s')",
-                     ty_fmt(lt), ty_fmt(rt));
+            // the named refusal (the self twin's law): a 1-seg
+            // path lhs names the binding; a store-through names
+            // its root; anything else keeps the generic pair
+            Node *lh = s->u.assign.lhs;
+            if (lh->kind == ND_PATH && ALEN(lh->u.path.segs) == 1)
+                diag_err(s->span, "the assignment to '%s' wants '%s', "
+                         "got '%s'", sym_str(lh->u.path.segs[0]),
+                         ty_fmt(lt), ty_fmt(rt));
+            else {
+                bool thr = false;
+                Local *rl = lvalue_root_local(c, lh, &thr);
+                if (rl)
+                    diag_err(s->span, "the store through '%s' wants '%s', "
+                             "got '%s'", sym_str(rl->name),
+                             ty_fmt(lt), ty_fmt(rt));
+                else
+                    diag_err(s->span, "assignment types differ ('%s' vs '%s')",
+                             ty_fmt(lt), ty_fmt(rt));
+            }
             }
         }
         // W.D7b lint: string '+=' allocates a fresh string each
@@ -4795,9 +4812,14 @@ void ck_assign_mut_law(Ck *c, Node *s) {
     bool through = false;
     Local *root = lvalue_root_local(c, s->u.assign.lhs, &through);
     if (root && !root->is_mut) {
-        diag_err(s->u.assign.lhs->span,
-                 "storing through '%s' requires a mut binding "
-                 "('let mut' or a mut parameter)", sym_str(root->name));
+        Node *lh = s->u.assign.lhs;
+        if (lh->kind == ND_PATH && ALEN(lh->u.path.segs) == 1)
+            diag_err(lh->span, "assignment to '%s' requires a mut "
+                     "binding ('let mut')", sym_str(root->name));
+        else
+            diag_err(lh->span, "storing through '%s' requires a mut "
+                     "binding ('let mut' or a mut parameter)",
+                     sym_str(root->name));
     }
 }
 

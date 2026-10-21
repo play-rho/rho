@@ -1,0 +1,14 @@
+// spec: type-system §1's no-silent-wrap law at the store lane —
+// a TYPED value at a different width never silently stores
+// through an element slot (the self compiler once accepted this
+// and the lowering emitted a raw narrowing store — 3000000000
+// read back as -1294967296; the want hint adapts literals only,
+// and the compare the hint masked is the law). The refusal is
+// NAMED by the store's root binding, both compilers, one text.
+// expect: the store through 'xs' wants 'i32', got 'usize'
+fn main() -> i32 {
+  let u: usize = 2;
+  let mut xs = make([]i32, 2, 0);
+  xs[0] = u;
+  return 0;
+}

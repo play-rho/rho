@@ -1,0 +1,11 @@
+// spec: type-system §11 (mut is a declaration-site view) — the
+// mut law's STORE form names the root binding and the way out
+// (a mut binding or a mut parameter); the path form's own text
+// is the for_var_immutable row. Both compilers, one text each.
+// expect: storing through 'xs' requires a mut binding ('let mut' or a mut parameter)
+fn main() -> i32 {
+  let u: usize = 2;
+  let xs = make([]i32, 2, 0);
+  xs[0] = u as i32;
+  return 0;
+}
