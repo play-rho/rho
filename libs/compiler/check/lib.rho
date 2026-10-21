@@ -7754,9 +7754,20 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
         if !same(ck.cur_ret, Ty.Unit) {
           want = Option.Some(ck.cur_ret);
         }
-        expr_ty(mut ck, x, want);
+        let t = expr_ty(mut ck, x, want);
+        // the want hint adapts literals only — a TYPED operand at
+        // another width refuses (boot's return arm; the missing
+        // compare let a usize return out of an i32 fn and the
+        // lowering emitted a raw narrowing tail)
+        if !same(ck.cur_ret, Ty.Unit) && !same(t, ck.cur_ret) && !ty_is_err(t) {
+          bail(mut ck, "return type '" + render(t) + "' does not match '" + render(ck.cur_ret) + "'");
+        }
       },
-      Option.None => {},
+      Option.None => {
+        if !same(ck.cur_ret, Ty.Unit) {
+          bail(mut ck, "this function returns '" + render(ck.cur_ret) + "'; return needs a value");
+        }
+      },
     }
     return;
   }

@@ -171,6 +171,8 @@ ok   file:tests/diag/ptr_eq_test.rho
 ok   file:tests/diag/qmark_channel_test.rho
 ok   file:tests/diag/qmark_errtype_test.rho
 ok   file:tests/diag/rebind_test.rho
+ok   file:tests/diag/return_needs_value_test.rho
+ok   file:tests/diag/return_type_refusal_test.rho
 ok   file:tests/diag/same_type_law_test.rho
 ok   file:tests/diag/shared_ffi_test.rho
 ok   file:tests/diag/shared_from_arity_test.rho
@@ -401,4 +403,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-403/403 passed
+405/405 passed

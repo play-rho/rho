@@ -1,0 +1,11 @@
+// spec: type-system §2 (the fn's answer) — a bare return from
+// a non-unit fn refuses by naming the fn's own type (the self
+// compiler once accepted it silently — the bare-return arm had
+// no check at all)
+// expect: this function returns 'i32'; return needs a value
+fn f() -> i32 {
+  return;
+}
+fn main() -> i32 {
+  return f();
+}

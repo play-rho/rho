@@ -1,0 +1,18 @@
+// spec: type-system §1 (no silent wrap) at the return lane — a
+// TYPED operand at another width never returns out silently
+// (the self compiler once accepted this and the lowering
+// emitted a raw narrowing tail: 3000000000 returned out of an
+// i32 fn as -1294967296); the want hint adapts literals only.
+// Return is NOT a W.0.2.4a freeze seat — an OPEN bare-literal
+// binding returned from a typed fn meets the same refusal (the
+// freeze seats are the operator, the index bound, and the
+// assignment lanes).
+// expect: return type 'usize' does not match 'i32'
+fn f() -> i32 {
+  let u: usize = 2;
+  return u;
+}
+fn main() -> i32 {
+  printf("{}\n", f());
+  return 0;
+}
