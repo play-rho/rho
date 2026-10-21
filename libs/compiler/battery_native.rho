@@ -8306,3 +8306,29 @@ test "native 9c-2: the wasm table refuses on the native road by name (the split'
     },
   }
 }
+test "native 9c-1: a vendored dependency resolves on the native roads (the self vendor base)" {
+  // the rho-pkg layout (vendor/<dep>/lib.rho) as a first-segment
+  // base after [m.dir, root.dir] — boot has carried it since
+  // Phase P; this row is the SELF native seat (the suite's
+  // vendor_base_test is the wasm seat, the smoke's mac lane the
+  // exec seat). The fixture rides the repo's own tree
+  // (tests/modsys/vendor/geomx), built IN PLACE so the vendor
+  // walk sees the tree
+  match build_native("tests/modsys/vendor_base_test.rho", "amd64") {
+    Result.Err(e) => {
+      panic("vendor-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(b[18] == 62 && b[19] == 0);
+    },
+  }
+  match build_native("tests/modsys/vendor_base_test.rho", "arm64") {
+    Result.Err(e) => {
+      panic("vendor-arm64: " + e);
+    },
+    Result.Ok(b2) => {
+      assert(b2[18] == 183 && b2[19] == 0);
+    },
+  }
+}

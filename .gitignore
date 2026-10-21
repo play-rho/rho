@@ -4,6 +4,11 @@ build/
 *.wat
 .DS_Store
 vendor/
+# the vendor-base probe tree is a COMMITTED fixture (N1.x 9c-1):
+# the modsys law's own name must ride the tree — the suite's
+# wasm seat resolves through it (boot's Phase P vendor base and
+# the self port alike), the negation follows the canary precedent
+!tests/modsys/vendor/
 # the determinism canaries are COMMITTED artifacts (B8.3, H1.23):
 # the gate byte-compares a fresh build against each, so both ride
 # the tree

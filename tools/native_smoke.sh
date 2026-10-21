@@ -1609,6 +1609,45 @@ if [ -x ./build/rho-self ]; then
     grep -q "intrinsics.native.isa takes no args" "$TMP/natarg.log" \
         || fail "the facts arity refusal does not name the law: $(tail -1 "$TMP/natarg.log")"
     say "leg 4 ok: the facts' arity refusal names its law (isa takes no args)"
+    # 9c-1: THE SELF VENDOR BASE — the rho-pkg layout resolves on
+    # the native lane (boot has carried vendor/ since Phase P; the
+    # self modsys grows it here). The fixture rides the repo's own
+    # tree (tests/modsys/vendor/geomx — the suite's wasm seat);
+    # this leg is the native exec seat, plus the two refusal pins
+    # on a dynamically built tree: vendor never masks a bad use,
+    # and the vendored-std collision names the reserved law
+    cap 120 ./build/rho-self build tests/modsys/vendor_base_test.rho --target=native-mac-arm64 \
+        > "$TMP/vbt.log" 2>&1 \
+        || fail "the vendor base build: $(tail -1 "$TMP/vbt.log")"
+    chmod +x tests/modsys/vendor_base_test.mac-arm64
+    vout=$(cap 20 ./tests/modsys/vendor_base_test.mac-arm64 2>/dev/null)
+    vrc=$(cap 20 ./tests/modsys/vendor_base_test.mac-arm64 >/dev/null 2>&1; echo $?)
+    rm -f tests/modsys/vendor_base_test.mac-arm64
+    [ "$vrc" = 0 ] || fail "the vendor binary: expected rc=0, got '$vrc'"
+    printf 'twice=42\nsix=6\n' > "$TMP/vbt.exp"
+    printf '%s\n' "$vout" > "$TMP/vbt.out"
+    cmp -s "$TMP/vbt.exp" "$TMP/vbt.out" \
+        || fail "the vendor row: ($(cat "$TMP/vbt.out" | tr '\n' ' '))"
+    rm -rf "$TMP/nov"
+    mkdir -p "$TMP/nov/vendor/geomx" "$TMP/nov/src"
+    cp tests/modsys/vendor/geomx/lib.rho "$TMP/nov/vendor/geomx/lib.rho"
+    printf 'use nosuch;\nfn main() -> i32 { return 0; }\n' > "$TMP/nov/src/main.rho"
+    cap 120 ./build/rho-self build "$TMP/nov/src/main.rho" --target=native-mac-arm64 \
+        > "$TMP/nov/main.log" 2>&1
+    norc=$?
+    [ "$norc" != 0 ] || fail "a bad use through the vendor built (vendor never masks it)"
+    grep -q "unresolved use 'nosuch'" "$TMP/nov/main.log" \
+        || fail "the bad-use refusal does not name the law: $(tail -1 "$TMP/nov/main.log")"
+    mkdir -p "$TMP/nov/vendor/std"
+    printf 'pub fn evil() -> i32 { return 1; }\n' > "$TMP/nov/vendor/std/lib.rho"
+    printf 'use std.io;\nfn main() -> i32 { return 0; }\n' > "$TMP/nov/src/stduse.rho"
+    cap 120 ./build/rho-self build "$TMP/nov/src/stduse.rho" --target=native-mac-arm64 \
+        > "$TMP/nov/stduse.log" 2>&1
+    ssrc=$?
+    [ "$ssrc" != 0 ] || fail "the vendored-std collision built (it must refuse)"
+    grep -q "nothing outside the reserved std/ may be named 'std'" "$TMP/nov/stduse.log" \
+        || fail "the vendored-std refusal does not name the law: $(tail -1 "$TMP/nov/stduse.log")"
+    say "leg 4 ok: the self vendor base — the vendored dep builds + execs natively (twice=42 six=6); the bad-use and vendored-std refusals name their laws"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

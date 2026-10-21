@@ -1,0 +1,5 @@
+// geomx — the vendored dependency fixture (N1.x 9c-1's probe
+// tree, the rho-pkg layout: vendor/<dep>/lib.rho)
+pub fn twice(v: i64) -> i64 {
+  return v * 2;
+}

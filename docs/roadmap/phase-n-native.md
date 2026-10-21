@@ -1076,6 +1076,22 @@ and `intrinsics.native` (D6).
       closed-set name law), the smoke's arity probe. The canary
       stayed byte-identical. 9c-1 (the self vendor base) is
       next, then 9c-3 (std.native + the pkg E2E).]
+      [9c-1 LANDED 2026-10-21 (session 78) — THE SELF VENDOR BASE
+      whole: the self modsys's resolve_use grows the ancestor
+      vendor walk (each ancestor's vendor/ a first-segment base
+      AFTER [m.dir, root.dir] — the nearest ancestor whose vendor
+      RESOLVES the use wins; no is_dir primitive on these roads,
+      so the resolution itself is the existence test) plus
+      boot's vendored-std collision arm (a vendor/std anywhere
+      above the root names the reserved law's refusal). Seats:
+      the suite's wasm fixture (tests/modsys/vendor_base_test +
+      the vendor/geomx tree — module AND item imports), the
+      battery's both-arch build rows, the smoke's mac exec leg
+      (twice=42 six=6) with the two refusal pins on a dynamic
+      tree (the bad use vendor never masks; the vendored-std
+      collision) — boot's own Phase P refusals re-probed green.
+      modsys 6/6, std 30/30, the canary byte-identical. 9c-3
+      (std.native + the pkg E2E) remains.]
       [NAMED DEFECT (2026-10-20 session 73, native83's find):
       THE SUB-32/INT NEGATIVE-PAYLOAD SLOT LAW — a negative
       payload value parked in a lane-0 slot loses its sign in

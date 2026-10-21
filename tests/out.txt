@@ -194,6 +194,8 @@ ok   file:tests/diag/tuple_weak_elem_test.rho
 ok   file:tests/diag/unit_bind_test.rho
 ok   file:tests/diag/unknown_name_test.rho
 ok   file:tests/diag/unsafe_arity_test.rho
+ok   file:tests/diag/unsafe_native_test.rho
+ok   file:tests/diag/unsafe_native_unknown_test.rho
 ok   file:tests/diag/unsafe_table_test.rho
 ok   file:tests/diag/unsafe_window_test.rho
 ok   file:tests/diag/usize_ceiling_test.rho
@@ -322,6 +324,7 @@ ok   file:tests/modsys/method_visibility_test.rho
 ok   file:tests/modsys/payload_field_test.rho
 ok   file:tests/modsys/pub_use_test.rho
 ok   file:tests/modsys/use_forms_test.rho
+ok   file:tests/modsys/vendor_base_test.rho
 ok   file:tests/multiline/escapes_test.rho
 ok   file:tests/multiline/verbatim_test.rho
 ok   file:tests/params/comptime_width_set_test.rho
@@ -378,4 +381,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-380/380 passed
+383/383 passed

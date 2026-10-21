@@ -1,0 +1,16 @@
+// spec: module-system §5 (rho-pkg Phase P) — vendor/ is a
+// first-segment base AFTER [m.dir, root.dir] on both compilers'
+// roads: boot has carried it since Phase P, the self modsys
+// grows it in N1.x 9c-1 (the self NATIVE lane is the new seat —
+// pinned natively by the smoke + the battery row; this file is
+// the suite's wasm seat). The fixture tree: vendor/geomx/.
+// exit: 0
+// out: twice=42
+// out: six=6
+use geomx;
+use geomx.twice as dbl;
+fn main() -> i32 {
+  printf("twice={}\n", geomx.twice(21));
+  printf("six={}\n", dbl(3));
+  return 0;
+}

@@ -380,6 +380,26 @@ fn resolve_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string] {
     if readable(path_join(m.dir, "std.rho")) || readable(path_join(path_join(m.dir, "std"), "lib.rho")) || readable(path_join(g.root.dir, "std.rho")) || readable(path_join(path_join(g.root.dir, "std"), "lib.rho")) {
       return Result.Err("nothing outside the reserved std/ may be named 'std'");
     }
+    // 9c-1: the vendored-std collision (boot's Phase P arm) — a
+    // vendor/std package anywhere above the root is the same
+    // refusal (the reserved name may not be shadowed by a
+    // vendored package either)
+    {
+      let mut vd = g.root.dir;
+      let mut vi: usize = 0;
+      while vi < 128 {
+        if readable(path_join(path_join(vd, "vendor"), "std/lib.rho")) {
+          return Result.Err("nothing outside the reserved std/ may be named 'std'");
+        }
+        let up = dir_of(vd);
+        if up == vd {
+          vi = 128;
+        } else {
+          vd = up;
+        }
+        vi = vi + 1;
+      }
+    };
     let base = match std_base() {
       Result.Ok(b) => b,
       Result.Err(e) => {
@@ -419,6 +439,36 @@ fn resolve_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string] {
     }
     bi = bi + 1;
   }
+  // 9c-1: THE VENDOR BASE (rho-pkg's discipline, Phase P's boot
+  // law): after [m.dir, root.dir], each ancestor's vendor/ is a
+  // first-segment base — the NEAREST ancestor whose vendor
+  // resolves the use wins. There is no is_dir primitive on these
+  // roads, so the resolution itself is the existence test (a
+  // vendor that holds nothing for the name keeps walking, exactly
+  // like a base that does not exist)
+  {
+    let mut vd = g.root.dir;
+    let mut vi: usize = 0;
+    while vi < 128 {
+      match try_base(mut g, m, segs, path_join(vd, "vendor"), 0, as_name) {
+        Result.Ok(Option.Some(b)) => {
+          m.imports.put(b.name, b);
+          return Result.Ok(true);
+        },
+        Result.Ok(Option.None) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      }
+      let up = dir_of(vd);
+      if up == vd {
+        vi = 128;
+      } else {
+        vd = up;
+      }
+      vi = vi + 1;
+    }
+  };
   return Result.Err("unresolved use '" + dotted + "'");
 }
 // `pub use` re-exports land in m.reexports; legal only in a facade.

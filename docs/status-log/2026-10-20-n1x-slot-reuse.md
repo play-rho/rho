@@ -12,6 +12,33 @@ is [TODO.md](../../TODO.md).
 
 ---
 
+### 2026-10-21 (session 78, second cut) — 9c-1 LANDED: THE SELF VENDOR BASE — the rho-pkg layout resolves on the self native lane (the registered gap closed); the vendored-std collision and the bad-use refusal pinned
+
+The registered vendor-base gap (session 77's close-out): the
+self modsys's resolve_use carried [m.dir, root.dir] only, so a
+rho-pkg package's vendored dep did not resolve on the native
+lane. The port walks the ancestors of the root's dir, each
+d/vendor a first-segment base AFTER the two — the nearest
+ancestor whose vendor RESOLVES the use wins (boot picks the
+nearest vendor dir then resolves within it; without an is_dir
+primitive the resolution is the existence test, nearest-first
+order keeping the discipline's precedence). The std arm grows
+boot's vendored-std collision (a vendor/std above the root names
+"nothing outside the reserved std/ may be named 'std'"). Seats:
+tests/modsys/vendor_base_test.rho + the vendor/geomx tree (the
+suite's wasm seat, module AND item imports through the base —
+boot + self runners green), the battery's both-arch
+build_native rows, the smoke's mac exec leg (twice=42 six=6) +
+the two refusal pins on a dynamic tree (the bad use vendor
+never masks — "unresolved use 'nosuch'"; the vendored-std
+collision), with boot's own Phase P arms re-probed green on
+the same tree. modsys 6/6, tests/std 30/30, selftest 2267/2267,
+the canary byte-identical. The exec seat builds the fixture IN
+PLACE (a /tmp copy loses the vendor walk's tree — the artifact
+is removed after, the ring's zz_selfcli precedent).
+
+---
+
 ### 2026-10-21 (session 78) — 9c-2 LANDED: intrinsics.native (D6), the native facts table — the third target split, folded per seat, the mutual refusal by name pinned on both roads; the session-76 laws' coverage thickened first
 
 Session 77's registered close-out arc, first code cut. The
