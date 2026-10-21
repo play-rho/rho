@@ -1,0 +1,12 @@
+// spec: type-system §17 (fn values) — the arity law rides
+// UNCONDITIONALLY (a unit-returning fn called at the wrong
+// arity is as wrong; boot once gated the check on a non-unit
+// return, self had none at all)
+// expect: 'g' takes 1 argument(s), got 0
+fn main() -> i32 {
+  let g = fn(a: i32) {
+    printf("{}\n", a);
+  };
+  g();
+  return 0;
+}

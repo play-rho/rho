@@ -1122,15 +1122,26 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                 // any path read (the value rides the box)
                 ck_note_path_capture(c, r, callee);
                 Ty *ct = r->local && r->loc ? r->loc->ty : r->ty;
-                for (usize i = 0; i < ALEN(e->u.call.args); i++)
-                    ck_expr(c, e->u.call.args[i],
-                            i < ALEN(ct->u.fn.params) ? ct->u.fn.params[i]
-                                                      : NULL);
-                if (ct->u.fn.ret->kind != TY_UNIT
-                    && ALEN(e->u.call.args) != ALEN(ct->u.fn.params)) {
+                Sym nmv = callee->u.path.segs[ALEN(callee->u.path.segs) - 1];
+                for (usize i = 0; i < ALEN(e->u.call.args); i++) {
+                    Ty *pw = i < ALEN(ct->u.fn.params)
+                             ? ct->u.fn.params[i] : NULL;
+                    Ty *at = ck_expr(c, e->u.call.args[i], pw);
+                    // the call lane's same-type law (the want adapts
+                    // literals only — a typed argument at another
+                    // width refuses by position; the want-without-
+                    // compare hole was BOTH twins')
+                    if (pw && !ty_eq(pw, at) && !ty_is_err(at))
+                        diag_err(e->u.call.args[i]->span, "argument %zu of "
+                                 "'%s' must be '%s', got '%s'", i + 1,
+                                 sym_str(nmv), ty_fmt(pw), ty_fmt(at));
+                }
+                // the arity law rides unconditionally (a unit-return
+                // fn called at the wrong arity is as wrong)
+                if (ALEN(e->u.call.args) != ALEN(ct->u.fn.params)) {
                     diag_err(e->span, "'%s' takes %zu argument(s), got %zu",
-                             sym_str(callee->u.path.segs[ALEN(callee->u.path.segs) - 1]),
-                             ALEN(ct->u.fn.params), ALEN(e->u.call.args));
+                             sym_str(nmv), ALEN(ct->u.fn.params),
+                             ALEN(e->u.call.args));
                 }
                 s->fn_value_call = true;
                 return sem_set(e, ct->u.fn.ret)->ty;
@@ -4810,9 +4821,9 @@ static Local *lvalue_root_local(Ck *c, Node *lhs, bool *through_handle) {
 
 void ck_assign_mut_law(Ck *c, Node *s) {
     bool through = false;
-    Local *root = lvalue_root_local(c, s->u.assign.lhs, &through);
+    Node *lh = s->u.assign.lhs;
+    Local *root = lvalue_root_local(c, lh, &through);
     if (root && !root->is_mut) {
-        Node *lh = s->u.assign.lhs;
         if (lh->kind == ND_PATH && ALEN(lh->u.path.segs) == 1)
             diag_err(lh->span, "assignment to '%s' requires a mut "
                      "binding ('let mut')", sym_str(root->name));
@@ -4820,6 +4831,17 @@ void ck_assign_mut_law(Ck *c, Node *s) {
             diag_err(lh->span, "storing through '%s' requires a mut "
                      "binding ('let mut' or a mut parameter)",
                      sym_str(root->name));
+        return;
+    }
+    // a const root is not a local — the mut law above cannot see
+    // it (spec: a const is immutable and folded at compile time;
+    // the assignment once fell through unchecked and the emitter
+    // dropped the store silently)
+    if (!root && lh->kind == ND_PATH && ALEN(lh->u.path.segs) == 1) {
+        Sem *r = ck_resolve_path(c, c->cur_mod, lh->u.path.segs);
+        if (r && r->item && r->item->kind == ND_CONST)
+            diag_err(lh->span, "cannot assign to const '%s'",
+                     sym_str(lh->u.path.segs[0]));
     }
 }
 

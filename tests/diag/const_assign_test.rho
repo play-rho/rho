@@ -1,0 +1,12 @@
+// spec: syntax §7 (const) — a const is immutable and folded at
+// compile time; the assignment refuses AT CHECK by name (boot
+// once accepted the statement silently — the emitter dropped
+// the store and the const kept its folded value; self refused
+// only at the lowerer's no-binding text)
+// expect: cannot assign to const 'K'
+const K: i32 = 5;
+fn main() -> i32 {
+  K = 6;
+  printf("{}\n", K);
+  return 0;
+}

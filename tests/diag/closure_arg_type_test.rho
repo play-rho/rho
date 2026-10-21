@@ -1,0 +1,14 @@
+// spec: type-system §17 (fn values) — a fn-typed value called
+// with a TYPED argument at another width refuses by position
+// (the want adapts literals only; BOTH compilers once threaded
+// the param as a want with no compare — a bool flowed into an
+// i32 param and printed as 1)
+// expect: argument 1 of 'g' must be 'i32', got 'bool'
+fn main() -> i32 {
+  let g = fn(a: i32) -> i32 {
+    return a + 1;
+  };
+  let r = g(true);
+  printf("r={}\n", r);
+  return 0;
+}

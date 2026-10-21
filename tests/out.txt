@@ -77,7 +77,10 @@ ok   file:tests/diag/clone_builtin_target_test.rho
 ok   file:tests/diag/clone_foreign_home_test.rho
 ok   file:tests/diag/clone_mut_self_test.rho
 ok   file:tests/diag/clone_sealed_test.rho
+ok   file:tests/diag/closure_arg_type_test.rho
+ok   file:tests/diag/closure_arity_test.rho
 ok   file:tests/diag/comptime_cond_type_test.rho
+ok   file:tests/diag/const_assign_test.rho
 ok   file:tests/diag/const_literal_fit_neg_test.rho
 ok   file:tests/diag/const_literal_fit_test.rho
 ok   file:tests/diag/count_utf8_step_i32_test.rho
@@ -413,4 +416,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-415/415 passed
+418/418 passed

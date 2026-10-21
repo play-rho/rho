@@ -2512,6 +2512,19 @@ fn assign_check(mut ck: Ck, s: Node) {
       }
       bail(mut ck, "storing through '" + name + "' requires a mut binding ('let mut' or a mut parameter)");
     }
+    if idx < 0 {
+      // a const root is not a local — the mut law above cannot
+      // see it (spec: a const is immutable and folded at compile
+      // time; the check-side refusal once fell through to the
+      // lowerer's no-binding text)
+      match ck.consts.get(name) {
+        Option.Some(_) => {
+          bail(mut ck, "cannot assign to const '" + name + "'");
+          return;
+        },
+        Option.None => {},
+      }
+    }
     if idx >= 0 && lhs.kind == NodeKind.Path && !is_handle(ck.locals.get(idx as usize).get().ty) {
     }
     // §28.2-2: a store rebinds the slot — a consumed Iterator
@@ -3093,8 +3106,20 @@ fn call_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
                   if i < len(ps) {
                     pw = Option.Some(ps[i as usize]);
                   }
-                  expr_ty(mut ck, e.args.get(i).get(), pw);
+                  let at = expr_ty(mut ck, e.args.get(i).get(), pw);
+                  // the call lane's same-type law (the want adapts
+                  // literals only — a typed argument at another
+                  // width refuses by position; the want-without-
+                  // compare hole was BOTH twins')
+                  if i < len(ps) && !same(ps[i as usize], at) && !ty_is_err(at) {
+                    bail(mut ck, "argument " + format("{}", i as i64 + 1) + " of '" + name + "' must be '" + render(ps[i as usize]) + "', got '" + render(at) + "'");
+                    return Ty.Err;
+                  }
                   i = i + 1;
+                }
+                if e.args.len() != len(ps) {
+                  bail(mut ck, "'" + name + "' takes " + format("{}", len(ps) as i64) + " argument(s), got " + format("{}", e.args.len() as i64));
+                  return Ty.Err;
                 }
                 if len(rs) > 0 {
                   return rs[0];
