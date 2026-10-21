@@ -1,0 +1,32 @@
+// std.native — the native facts table's safe wrapper (type-system
+// §19.2, the 0.3.0 wave's std.native component, plan §2.4):
+// isa/os/page_size as plain library fns over the unsafe window
+// (the window is lexical; std code may open it). The values are
+// compile-time constants of the TARGET — the wrapper adds the
+// module seat, not indirection. The wasm roads refuse the
+// underlying table BY NAME and the refusal holds TRANSITIVELY
+// through this module: a wasm build importing std.native refuses
+// through the same law (pinned by the battery's transitive row
+// and the smoke's pkg E2E), so this file is never consumed on
+// the wasm lanes — the gate's wasm-validate leg passes it by.
+pub fn isa() -> i32 {
+  let mut v = 0;
+  unsafe {
+    v = intrinsics.native.isa();
+  }
+  return v;
+}
+pub fn os() -> i32 {
+  let mut v = 0;
+  unsafe {
+    v = intrinsics.native.os();
+  }
+  return v;
+}
+pub fn page_size() -> i32 {
+  let mut v = 0;
+  unsafe {
+    v = intrinsics.native.page_size();
+  }
+  return v;
+}

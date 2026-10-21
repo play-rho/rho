@@ -1,0 +1,15 @@
+// native90.rho — std.native's E2E (9c-3): the safe wrapper over
+// the native facts table consumed as a MODULE (use std.native),
+// the pkg discipline's own shape. The values are the seat's own
+// triple (the wrapper adds the module seat, not indirection);
+// the WASM road refuses transitively through the module (the
+// split's law holds through wrappers — the battery's transitive
+// row + the smoke's refusal probe pin it).
+use std.native;
+fn main() -> i32 {
+  let isa = native.isa();
+  let os = native.os();
+  let pg = native.page_size();
+  printf("isa={} os={} page={}\n", isa, os, pg);
+  return 42;
+}

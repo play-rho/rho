@@ -418,7 +418,7 @@ if [ -x ./build/rho-self ]; then
   # pool) execs 42 with its full stdout asserted; native16 (the
   # stderr lane + the empty-string edge) execs 43 with both
   # streams asserted
-  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82 native83 native84 native85 native86 native87 native88; do
+  for probe in native2 native9 native10 native11 native12 native13 native14 native15 native16 native17 native18 native19 native21 native23 native24 native26 native27 native28 native29 native30 native20 native31 native32 native33 native34 native35 native40 native41 native42 native43 native54 native55 native56 native57 native58 native59 native60 native61 native62 native63 native64 native65 native66 native68 native69 native70 native71 native72 native73 native74 native75 native76 native77 native78 native79 native80 native82 native83 native84 native85 native86 native87 native88 native90; do
    for arch in amd64 arm64; do
     cp tests/ir/$probe.rho "$TMP/cli9_$arch.rho"
     cap 120 ./build/rho-self build "$TMP/cli9_$arch.rho" --target=native-$arch \
@@ -919,6 +919,18 @@ if [ -x ./build/rho-self ]; then
       printf '%s\n' "$out" | grep -q "$want" \
         || fail "cli88 $arch: the facts row is wrong (wanted $want, got $out)"
       say "leg 3 ok: native88 $arch prints the target's own facts triple (isa/os/page_size — the driver's fold, value-checked, exit 42)"
+    elif [ "$probe" = native90 ]; then
+      [ "$rc" = 42 ] || fail "cli90 $arch: expected rc=42, got '${rc:-none}' ($out)"
+      # THE STD.NATIVE E2E (9c-3): the safe wrapper consumed as a
+      # MODULE — the same per-seat triple as native88 through the
+      # facade (the wrapper adds the seat, not indirection)
+      case "$arch" in
+        amd64) want='^isa=0 os=0 page=4096$' ;;
+        arm64) want='^isa=1 os=0 page=4096$' ;;
+      esac
+      printf '%s\n' "$out" | grep -q "$want" \
+        || fail "cli90 $arch: the std.native row is wrong (wanted $want, got $out)"
+      say "leg 3 ok: native90 $arch prints the seat's triple through the std.native module (isa/os/page_size — value-checked, exit 42)"
     elif [ "$probe" = native84 ]; then
       [ "$rc" = 42 ] || fail "cli84 $arch: expected rc=42, got '${rc:-none}' ($out)"
       # THE STRING-LITERAL PATTERN E2E (W.0.2.5a on the native
@@ -1597,6 +1609,23 @@ if [ -x ./build/rho-self ]; then
     cmp -s "$TMP/mac88.exp" "$TMP/mac88.out" \
         || fail "mac88 facts: ($(cat "$TMP/mac88.out" | tr '\n' ' '))"
     say "leg 4 ok: the native facts triple execs on the mac host (isa=1 os=1 page=16384 — the driver's fold, exit 42)"
+    # the std base resolves from the CWD (the smoke runs at the
+    # repo root), so the $TMP copy sees std/native like every
+    # other leg
+    cp tests/ir/native90.rho "$TMP/mac90.rho"
+    cap 120 ./build/rho-self build "$TMP/mac90.rho" --target=native-mac-arm64 \
+        > "$TMP/mac90.log" 2>&1 \
+        || fail "rho-self native-mac std.native build: $(tail -1 "$TMP/mac90.log")"
+    cp "$TMP/mac90.mac-arm64" "$TMP/mac90.run"
+    chmod +x "$TMP/mac90.run"
+    o90=$(cap 20 "$TMP/mac90.run" 2>/dev/null)
+    o90rc=$(cap 20 "$TMP/mac90.run" >/dev/null 2>&1; echo $?)
+    [ "$o90rc" = 42 ] || fail "mac90 exec: expected rc=42, got '$o90rc'"
+    printf 'isa=1 os=1 page=16384\n' > "$TMP/mac90.exp"
+    printf '%s\n' "$o90" > "$TMP/mac90.out"
+    cmp -s "$TMP/mac90.exp" "$TMP/mac90.out" \
+        || fail "mac90 std.native: ($(cat "$TMP/mac90.out" | tr '\n' ' '))"
+    say "leg 4 ok: std.native's module facade execs on the mac host (isa=1 os=1 page=16384 — exit 42)"
     # the facts' arity law (the road's own): no args, ever — a
     # probe on the mac seat (the wasm road refuses the table
     # before arity; only a native road reaches this arm)
@@ -1648,6 +1677,60 @@ if [ -x ./build/rho-self ]; then
     grep -q "nothing outside the reserved std/ may be named 'std'" "$TMP/nov/stduse.log" \
         || fail "the vendored-std refusal does not name the law: $(tail -1 "$TMP/nov/stduse.log")"
     say "leg 4 ok: the self vendor base — the vendored dep builds + execs natively (twice=42 six=6); the bad-use and vendored-std refusals name their laws"
+    # 9c-1/9c-3: THE PKG E2E — a fixture package under the pkg
+    # discipline (rho.toml + lock, a vendored dep) whose program
+    # consumes BOTH the vendored module and std.native, built
+    # natively by the self compiler (the vendor base is the new
+    # seat: boot has carried it since Phase P; the self modsys
+    # grows it in this cut). The fixture builds through the VERBS
+    # (rho.toml is the writer's exact grammar — hand-written
+    # manifests refuse)
+    rm -rf "$TMP/pkgnat"
+    mkdir -p "$TMP/pkgnat/vendor/geom" "$TMP/pkgnat/src"
+    printf '// geom — the vendored dependency (a second module)\npub fn twice(v: i64) -> i64 {\n  return v * 2;\n}\n' \
+        > "$TMP/pkgnat/vendor/geom/lib.rho"
+    printf 'use geom;\nuse std.native;\nfn main() -> i32 {\n  printf("twice={} seat={} page={}\\n", geom.twice(21), native.isa() * 10 + native.os(), native.page_size());\n  return 42;\n}\n' \
+        > "$TMP/pkgnat/src/main.rho"
+    # the smoke's cwd is the repo root (the top cd); save the
+    # absolute rho for the fixture subshell
+    RHOABS="$PWD/build/rho"
+    ( cd "$TMP/pkgnat" && cap 30 "$RHOABS" pkg init consumer \
+        && cap 30 "$RHOABS" pkg add vendor/geom geom \
+        && cap 30 "$RHOABS" pkg lock ) >"$TMP/pkgnat.verbs" 2>&1 \
+        || fail "the pkg verbs: $(cat "$TMP/pkgnat.verbs")"
+    [ -f "$TMP/pkgnat/rho.toml" ] && [ -f "$TMP/pkgnat/rho.lock" ] \
+        || fail "the pkg verbs left no manifest/lock"
+    cap 120 ./build/rho-self build "$TMP/pkgnat/src/main.rho" --target=native-mac-arm64 \
+        > "$TMP/pkgnat.log" 2>&1 \
+        || fail "rho-self native pkg build: $(tail -1 "$TMP/pkgnat.log")"
+    cp "$TMP/pkgnat/src/main.mac-arm64" "$TMP/pkgnat.run"
+    chmod +x "$TMP/pkgnat.run"
+    opkg=$(cap 20 "$TMP/pkgnat.run" 2>/dev/null)
+    opkgrc=$(cap 20 "$TMP/pkgnat.run" >/dev/null 2>&1; echo $?)
+    [ "$opkgrc" = 42 ] || fail "the pkg binary: expected rc=42, got '$opkgrc'"
+    printf 'twice=42 seat=11 page=16384\n' > "$TMP/pkgnat.exp"
+    printf '%s\n' "$opkg" > "$TMP/pkgnat.out"
+    cmp -s "$TMP/pkgnat.exp" "$TMP/pkgnat.out" \
+        || fail "the pkg row: ($(cat "$TMP/pkgnat.out" | tr '\n' ' '))"
+    # the refusal pins ride the same fixture: the vendored-std
+    # collision and the wasm-road refusal of std.native (the
+    # target split holds transitively through the wrapper)
+    mkdir -p "$TMP/pkgnat/vendor/std"
+    printf 'pub fn evil() -> i32 { return 1; }\n' > "$TMP/pkgnat/vendor/std/lib.rho"
+    printf 'use std.io;\nfn main() -> i32 { return 0; }\n' > "$TMP/pkgnat/src/stduse.rho"
+    cap 120 ./build/rho-self build "$TMP/pkgnat/src/stduse.rho" --target=native-mac-arm64 \
+        > "$TMP/stduse.log" 2>&1
+    ssrc=$?
+    [ "$ssrc" != 0 ] || fail "the vendored-std collision built (it must refuse)"
+    grep -q "nothing outside the reserved std/ may be named 'std'" "$TMP/stduse.log" \
+        || fail "the vendored-std refusal does not name the law: $(tail -1 "$TMP/stduse.log")"
+    rm -rf "$TMP/pkgnat/vendor/std"
+    cap 120 ./build/rho-self build "$TMP/pkgnat/src/main.rho" > "$TMP/natwasm.log" 2>&1
+    nwrc=$?
+    [ "$nwrc" != 0 ] || fail "the wasm build of std.native succeeded (the split must refuse)"
+    grep -q "names native facts" "$TMP/natwasm.log" \
+        || fail "the wasm refusal does not name the split: $(tail -1 "$TMP/natwasm.log")"
+    say "leg 4 ok: the pkg E2E — a vendored dep + std.native built natively under the lock (twice=42 seat=11 page=16384); the vendored-std and target-split refusals name their laws"
   else
     say "native_smoke: SKIP leg 4 (not darwin/arm64; the mac lane needs the mac host)"
   fi

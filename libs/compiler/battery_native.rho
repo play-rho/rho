@@ -89,6 +89,7 @@ use backends.native.F32_FMUL;
 use backends.native.F32_FDIV;
 use battery_stmt.str_contains;
 use driver.build_native;
+use driver.build_wasm;
 use std.collections.Vec;
 use ir.IrFunc;
 use ir.IrBlock;
@@ -8329,6 +8330,38 @@ test "native 9c-1: a vendored dependency resolves on the native roads (the self 
     },
     Result.Ok(b2) => {
       assert(b2[18] == 183 && b2[19] == 0);
+    },
+  }
+}
+test "native 9c-3: std.native wraps the facts (the module seat builds on both arches; the wasm road refuses transitively)" {
+  // the safe wrapper over intrinsics.native (§19.2): use
+  // std.native consumes the MODULE; the wrapper adds the seat,
+  // not indirection. The transitive pin: a WASM build importing
+  // the module refuses through the wrapper (the split's law
+  // holds through wrappers — never silent wrong code)
+  match build_native("tests/ir/native90.rho", "amd64") {
+    Result.Err(e) => {
+      panic("stdnative-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(b[18] == 62 && b[19] == 0);
+    },
+  }
+  match build_native("tests/ir/native90.rho", "arm64") {
+    Result.Err(e) => {
+      panic("stdnative-arm64: " + e);
+    },
+    Result.Ok(b2) => {
+      assert(b2[18] == 183 && b2[19] == 0);
+    },
+  }
+  match build_wasm("tests/ir/native90.rho") {
+    Result.Ok(_) => {
+      panic("the wasm road built std.native (the split must hold transitively)");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "names native facts"));
     },
   }
 }

@@ -1092,6 +1092,33 @@ and `intrinsics.native` (D6).
       collision) — boot's own Phase P refusals re-probed green.
       modsys 6/6, std 30/30, the canary byte-identical. 9c-3
       (std.native + the pkg E2E) remains.]
+      [9c-3 LANDED 2026-10-21 (session 78) — std.native + THE PKG
+      E2E whole: std/native/lib.rho (isa/os/page_size as plain
+      library fns over the unsafe window — the module seat, not
+      indirection), consumed by tests/ir/native90 (all three
+      seats value-checked: the smoke's docker arch legs + mac
+      lane) and THE PKG E2E (a fixture package under the VERB
+      discipline — rho pkg init/add/lock — whose program consumes
+      BOTH the vendored geom dep and std.native, built natively
+      by the self compiler: twice=42 seat=11 page=16384, plus the
+      transitive wasm refusal + the vendored-std collision on
+      the verb tree). The gate's wasm-validate leg passes
+      std/native/lib.rho by (a wasm build refuses it BY LAW,
+      transitively — the battery's transitive row pins the
+      refusal). THE STD REACH MAP (probed on the mac-arm64 +
+      amd64-linux seats, 2026-10-21; arm64-linux shares both
+      proven classes): GREEN whole — collections (ByteBuf,
+      exec-proven native87), encoding, hash, io (print/eprintf
+      exec-proven every E2E; read_file exec-proven R5), json,
+      utf8, wasm (the binary-format lib), native (this cut);
+      GREEN pure-path with the wasi path refused by name — rand
+      (new/next_u64 green; seed_from_os → wasi random_get), time
+      (from_unix* green; now() → clock_time_get); REFUSED — fs
+      (path_filestat_get), process (args_sizes_get), wasi
+      (fd_fdstat_get): the shared named refusal "ext:wasi_
+      snapshot_preview1:* is outside the module (the wasm kernel
+      fns are not native fns)" — native seats for these ride
+      later 0.3.x cuts. THE REVIEW closes the row next.]
       [NAMED DEFECT (2026-10-20 session 73, native83's find):
       THE SUB-32/INT NEGATIVE-PAYLOAD SLOT LAW — a negative
       payload value parked in a lane-0 slot loses its sign in

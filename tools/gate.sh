@@ -399,6 +399,15 @@ if command -v wasm-validate >/dev/null 2>&1; then
              std/*/lib.rho libs/compiler/lib.rho \
              tests/strops/*_test.rho tests/multiline/*_test.rho \
              tests/robust/*_test.rho tests/canary/seed.rho; do
+        # 9c-3 (type-system §19.2): std/native is the native roads'
+        # own module — its body opens intrinsics.native inside
+        # the unsafe window, and a wasm build refuses the table BY
+        # NAME (transitively through the module, the split's law;
+        # pinned by the battery's transitive row). There is no
+        # wasm binary to validate, so the leg passes it by — the
+        # module's own seats are the battery's both-arch builds
+        # and the smoke's exec rows
+        [ "$f" = "std/native/lib.rho" ] && continue
         b=/tmp/gate-bin/$(echo "$f" | tr / _).wasm
         # W.0.2.3h h4: the CONCURRENT corpus rides the threads
         # target (D19 — atomics refuse the plain profile at

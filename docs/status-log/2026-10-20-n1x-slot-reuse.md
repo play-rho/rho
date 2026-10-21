@@ -12,6 +12,36 @@ is [TODO.md](../../TODO.md).
 
 ---
 
+### 2026-10-21 (session 78, third cut) — 9c-3 LANDED: std.native + THE PKG E2E — the module facade over the facts table, the verb-discipline package built natively, and the STD REACH MAP probed per seat
+
+std/native/lib.rho: isa/os/page_size as plain library fns over
+the unsafe window (the window is lexical; std code may open it).
+The module seat proves itself on all three native seats
+(tests/ir/native90 — value-checked in the smoke's docker arch
+legs + the mac lane; the battery builds both arches), and the
+wasm road refuses TRANSITIVELY through the module (both
+compilers, span into the std source — the battery's transitive
+row pins it; the gate's wasm-validate leg passes the file by,
+the law named in the leg). THE PKG E2E: a fixture package built
+through the VERBS (rho pkg init/add/lock — rho.toml + lock are
+the writer's grammar), consuming BOTH the vendored geom dep
+(through 9c-1's vendor base) and std.native, compiled by the
+self compiler natively — twice=42 seat=11 page=16384, exit 42;
+the vendored-std collision and the transitive wasm refusal pin
+on the same verb tree. THE STD REACH MAP (each cell probed, not
+guessed — one consumer per component on the mac-arm64 +
+amd64-linux seats): collections/encoding/hash/io/json/utf8/
+wasm/native whole-green (io's read_file is the R5 proof); rand
++ time green on their pure paths with the wasi paths refused by
+name (seed_from_os → random_get, now() → clock_time_get); fs/
+process/wasi refused outright — "ext:wasi_snapshot_preview1:* is
+outside the module (the wasm kernel fns are not native fns)" —
+later 0.3.x cuts carry the native seats. Found on the way: a
+stray `rho pkg init` at the repo root writes rho.toml there
+(the verbs are cwd-lawful; cleaned, no tree damage).
+
+---
+
 ### 2026-10-21 (session 78, second cut) — 9c-1 LANDED: THE SELF VENDOR BASE — the rho-pkg layout resolves on the self native lane (the registered gap closed); the vendored-std collision and the bad-use refusal pinned
 
 The registered vendor-base gap (session 77's close-out): the
