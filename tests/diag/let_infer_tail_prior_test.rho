@@ -1,0 +1,20 @@
+// spec: type-system §2.2 (W.0.2.4a, 11a-r2's tail-expr reach) —
+// a demand inside a block nested in a block EXPRESSION'S TAIL
+// meets the tail's own mentions: the first argument named the
+// accumulator before the child block (args type left to right),
+// so the open binding was already read at the default width and
+// the freeze refuses — the tail's pre-parts are the prior-
+// mention scan's own seat (a statement fetch at the tail
+// position would walk off the stmts array; this row pins the
+// scan that replaced it)
+// expect: operator '+' needs both sides the same type ('i32' vs 'usize'); widen explicitly with as
+fn pick(a: i32, b: usize) -> i32 {
+  return a + b as i32;
+}
+fn main() -> i32 {
+  let u: usize = 2;
+  let mut s = 0;
+  let t = { pick(s, { s + u }) };
+  printf("t={}\n", t);
+  return 0;
+}

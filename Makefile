@@ -50,4 +50,9 @@ test: $(BUILD)/rho
 	./tools/gate.sh
 
 clean:
-	rm -rf $(BUILD)
+# build/ring is the native child's park (native_ring.sh's cache:
+# a >4h interpreted artifact, reused by the ring's --skip-child
+# CI form) — clean rebuilds the toolchain, it does not burn the
+# cache
+	@mkdir -p $(BUILD)
+	@find $(BUILD) -mindepth 1 -maxdepth 1 -not -name ring -exec rm -rf {} +

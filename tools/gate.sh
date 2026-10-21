@@ -580,6 +580,28 @@ done
 echo "  the map resolves, sizes lawful, one dated live log, open rows defined"' \
     || fail "the docs structural guard"
 
+# ---- 15: the native ring, CI form (N1.x's time-capped step) ---------------------------
+# legs 1+3+4 over the PARKED child (--skip-child, minutes): the
+# full child rebuild is the release cut's own flight with the cap
+# raised (RHO_RING2_CAP; ring78 measured the interpreted child
+# past 3h — lowering 1h57m, isel 24m, the emit/write tail ≥1h46m
+# unfinished — so a default-cap run dies inside emit/write: the
+# cap kills wedges, not patience). make clean preserves
+# build/ring (the cache law), so the park survives this gate's
+# leg 1. No parked child yet (or off the mac seat, or no
+# wasmtime): the leg SKIPS loudly — the release cut parks one.
+if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] \
+    && command -v wasmtime >/dev/null 2>&1 \
+    && [ -x ./build/rho-self ]; then
+    if [ -s build/ring/zz_selfcli.mac-arm64 ]; then
+        leg 15 "native ring CI form (--skip-child: legs 1+3+4 over the parked child)"
+        cap 1200 ./tools/native_ring.sh --skip-child \
+            || fail "native ring --skip-child (the parked child diverged from this tree? re-park it)"
+    else
+        echo "  (leg 15 SKIPPED: no parked native child — the release cut parks one)"
+    fi
+fi
+
 echo
 echo "GATE GREEN: selftest + suites + self white-box + canary + fmt + \
-$count validated binaries + wasmtime corpus + full map + dump determinism + port map + self lexer parity + self parser parity + truncation fuzz + self checker types parity + docs structure"
+$count validated binaries + wasmtime corpus + full map + dump determinism + port map + self lexer parity + self parser parity + truncation fuzz + self checker types parity + docs structure + the native ring CI form"

@@ -1,0 +1,20 @@
+// spec: type-system §2.2 (W.0.2.4a, 11a-r2) — the match's earlier
+// arms are checked before a later arm's demand: a mention in arm
+// one blocks arm two's freeze (the prior-mention scan covers the
+// containing statement's pre-parts — the scrutinee and every
+// earlier arm)
+// expect: operator '+' needs both sides the same type ('i32' vs 'usize'); widen explicitly with as
+fn main() -> i32 {
+  let mut s = 0;
+  let u: usize = 2;
+  let k: i32 = 1;
+  match k {
+    1 => {
+      printf("{}", s);
+    },
+    _ => {
+      s = s + u;
+    },
+  }
+  return 0;
+}

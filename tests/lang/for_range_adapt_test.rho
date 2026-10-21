@@ -5,8 +5,10 @@
 // needs no `as usize`); a typed lo with a literal hi (`n..5`) rides
 // the same law; wide/narrow lanes adapt by the other bound; a
 // negative literal under an unsigned other bound REFUSES (11c law
-// 3's adaptive arm — for_range_neg_unsigned_test.rho); both-literal
-// ranges keep the i32 default (for_test.rho's rows).
+// 3's adaptive arm — for_range_neg_unsigned_test.rho); both-BARE-
+// literal ranges default usize since 11a-r2
+// (for_range_default_test.rho); a suffixed bound keeps the old
+// no-adapt path (for_test.rho's rows ride the freeze).
 // exit: 0
 // out: lens=60
 // out: un=60

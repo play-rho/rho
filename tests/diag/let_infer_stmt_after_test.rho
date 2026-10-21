@@ -1,0 +1,19 @@
+// spec: type-system §2.2 (W.0.2.4a) — the containing statement's
+// mention scan is ORDER-INSENSITIVE (conservative, the law both
+// compilers have always shipped): a mention of the open binding
+// anywhere in the demand's own statement outside the nested
+// block pins the binding at the default width — even one that
+// would textually type after the demand (the second argument) —
+// because the scan sees the statement whole, and refusing keeps
+// the emit single-width without leaning on check-order
+// subtleties inside one expression
+// expect: operator '+' needs both sides the same type ('i32' vs 'usize'); widen explicitly with as
+fn pick2(a: usize, b: usize) -> usize {
+  return a + b;
+}
+fn main() -> i32 {
+  let u: usize = 2;
+  let mut s = 0;
+  pick2({ s + u }, s);
+  return 0;
+}

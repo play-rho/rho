@@ -435,6 +435,39 @@ and `intrinsics.native` (D6).
       cut: native_ring's leg-2 cap parameterized
       (RHO_RING2_CAP, default 10800) for the release-cut
       re-flight.]
+      [11a-r2 REVIEW LANDED 2026-10-22 (session 81) — the held
+      set's pre-gate review closed the EMPTY-TAIL family whole:
+      the guard fix's new seat (a demand in a zero-statement
+      block's TAIL) had never been driven through the self
+      compiler, and the tail-position frame pair through
+      neither. Three twin fixes: (1) THE TAIL-FRAME PAIR walks
+      off the stmts array (BOTH compilers, latent since 11a-r2)
+      — boot SEGFAULTED on `{ { s + u } }` (stmts[0] of an empty
+      array; the non-empty shape passed on arena luck); a frame
+      at the tail position now hangs its child from the TAIL
+      EXPRESSION and the scan's seat is the tail expr minus the
+      demand's child subtree — a coverage BIRTH (the tail's
+      pre-parts, e.g. `pick(s, { s + u })`'s first argument,
+      were scanned by no one); (2) SELF'S block_ty rode TWO
+      frames for one block (the statement frame stayed through
+      the tail check; boot's ck_block and self's own
+      check_block_scope pop BEFORE the tail re-entry — the
+      single-frame law restored); (3) SELF NEVER CHECKED DEFER
+      BODIES (stmt_check had no Defer arm; the body typed only
+      at the lowering's re-walk, no frame chain — `defer d =
+      d + u` could not freeze; boot's arm is the law: an
+      assign-form body rides the assign check). The scan's own
+      law written into spec §2.2: the one-statement/tail scan
+      is conservative and ORDER-INSENSITIVE (both compilers
+      have always shipped it for statements — a mention
+      anywhere outside the demand's child blocks, even after
+      it). Seats: let_infer_nested_test2's block-in-tail rows
+      (t3/t4) + four diag rows (tail_prior / tail_after /
+      stmt_after / defer_check) on BOTH runners; boot 399/399
+      on the isolated lane (the ring80 flight held build/ the
+      whole session), the self lane green on the oin family
+      whole, canary byte-identical, self-build whole. The full
+      gate rides the flight's landing.]
       [NAMED DEFECT (2026-10-20 session 73, native83's find):
       THE SUB-32/INT NEGATIVE-PAYLOAD SLOT LAW — a negative
       payload value parked in a lane-0 slot loses its sign in

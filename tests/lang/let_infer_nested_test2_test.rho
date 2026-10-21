@@ -1,0 +1,63 @@
+// spec: type-system §2.2 (W.0.2.4a, 11a-r2's nested-demand
+// reach, the tail seats) — a demand in a block EXPRESSION'S TAIL
+// freezes an outer open let through the tail's own frame, the
+// slice-for's desugared chain (the index path: let s = seq;
+// let n = len(s); let mut i: usize) carries the accumulator
+// demand the same way, a defer body / an unsafe window are
+// ordinary nested blocks to the reach (checked at their
+// statement, one width), and a block nested IN a tail rides the
+// tail's own expression scan (the frame sits one past its last
+// statement — the empty and the statement-led shapes both
+// freeze; the tail's mention refusals are the diag rows
+// let_infer_tail_prior / let_infer_tail_after). The closure
+// boundary's refusal is the diag row (let_infer_closure_pin);
+// these are the positive seats the review's chain walk owes.
+// exit: 0
+// out: t=2
+// out: s=14
+// out: d=0
+// out: w=2
+// out: t3=2
+// out: t4=2
+fn main() -> i32 {
+  let u: usize = 2;
+  // the demand stands in the inner block's TAIL expression (one
+  // past its zero statements — the tail frame)
+  let mut s = 0;
+  let t = { s + u };
+  printf("t={}\n", t);
+  // the slice-for: the accumulator freezes inside the loop body
+  // two frames under the desugar (the seq temp carries the
+  // elements, the index walks usize)
+  let xs = make([]usize, 2, 7);
+  let mut acc = 0;
+  for x in xs {
+    acc += x;
+  }
+  printf("s={}\n", acc);
+  // a defer body's demand: checked at the defer statement, the
+  // binding emits at one width however late it runs (the printf
+  // observes the pre-defer value — the defer fires at the exit)
+  let mut d = 0;
+  defer d = d + u;
+  printf("d={}\n", d);
+  // an unsafe window's demand: the body is an ordinary block
+  let mut w = 0;
+  unsafe {
+    w = w + u;
+  }
+  printf("w={}\n", w);
+  // a block nested in a tail: the outer block's tail IS the
+  // inner block — the tail frame (one past zero statements)
+  // pairs with the inner block's own frames
+  let mut s3 = 0;
+  let t3 = { { s3 + u } };
+  printf("t3={}\n", t3);
+  // the statement-led shape: the tail's frame sits one past the
+  // last statement, the child block hangs from the tail
+  // expression after it
+  let mut s4 = 0;
+  let t4 = { let z = 1; { s4 + u } };
+  printf("t4={}\n", t4);
+  return 0;
+}

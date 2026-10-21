@@ -45,12 +45,18 @@ it and the demand, or the containing statement's own earlier
 parts (a loop's condition, an if's earlier arms) — that site
 already typed it at the default width, and a binding must never
 emit at two widths; a blocked freeze leaves today's ordinary
-error. A negated literal adopts no unsigned type (the suffix
-law's own refusal text), and the literal must fit the frozen
-type (the annotated-let law's text, never a silent wrap). The
-first demand wins: a later site demanding a different width
-meets the frozen binding and refuses with the ordinary
-same-type text.
+error. The one-statement scan itself is conservative and
+order-insensitive: it sees the containing statement (and, in a
+block expression, the tail expression carrying the demand's
+block) whole, minus the demand's own child subtree — a mention
+anywhere in it blocks, even one that would textually type after
+the demand (the check order inside one expression is not a law
+to lean on). A negated literal adopts no unsigned type (the
+suffix law's own refusal text), and the literal must fit the
+frozen type (the annotated-let law's text, never a silent
+wrap). The first demand wins: a later site demanding a
+different width meets the frozen binding and refuses with the
+ordinary same-type text.
 A literal that cannot fit its consumer is a compile error (never a
 silent wrap). For floats, **fit** means finite and representable: a
 literal that rounds to ±inf, or to zero from a nonzero literal, is
@@ -762,7 +768,7 @@ When **both bounds are bare literals** the range defaults to
 `usize`, not `i32` (slice 11's cut 11a-r2, the 0.3.0 breaking
 window's range tail, 2026-10-22): the zero-ceremony index loop
 `for i in 0..3 { xs[i] }` needs no suffix, an open bare-literal
-accumulator freezes to `usize` at the `+=` (§2.2's W.0.2.4a
+accumulator freezes to `usize` at the `+=` (§1's W.0.2.4a
 law), and the escapes stay explicit — `1..10i32` keeps the i32
 range, and a negated bound refuses by the law above.
 

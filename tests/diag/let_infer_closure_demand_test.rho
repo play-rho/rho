@@ -1,0 +1,15 @@
+// spec: type-system §2.2 (W.0.2.4a, 11a-r2) — the capture
+// boundary: a demand INSIDE a closure body never freezes an
+// outer open binding (the capture copies the value at one
+// width — the binding is pinned at the default the moment the
+// closure reads it). The body's own same-type law then refuses
+// with the ordinary operator text.
+// expect: operator '+' needs both sides the same type ('i32' vs 'usize'); widen explicitly with as
+fn main() -> i32 {
+  let s = 0;
+  let u: usize = 2;
+  let g = fn() -> i32 {
+    return (s + u) as i32;
+  };
+  return g();
+}

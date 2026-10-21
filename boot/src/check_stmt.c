@@ -3924,7 +3924,7 @@ static bool oin_stmt_mentions(Node *st, Sym name) {
 #define OIN_REFUSED 2
 
 int oin_try_freeze2(Ck *c, Node *e, Ty *want) {
-    if (!c->cur_blk || !oin_int_ty(want)) return OIN_BLOCKED;
+    if (c->oin_depth == 0 || !oin_int_ty(want)) return OIN_BLOCKED;
     if (c->in_oin) return OIN_BLOCKED;
     if (!e || e->kind != ND_PATH || ALEN(e->u.path.segs) != 1)
         return OIN_BLOCKED;
@@ -3935,8 +3935,10 @@ int oin_try_freeze2(Ck *c, Node *e, Ty *want) {
     Node *let = loc->let;
     // the current statement must live in a frame of the chain —
     // cur_blk_i == cur_blk_n is the TAIL position (one past the
-    // last statement; a unit body's trailing while rides it)
-    if (!c->cur_blk || c->cur_blk_i > c->cur_blk_n) return OIN_BLOCKED;
+    // last statement; a unit body's trailing while rides it; a
+    // zero-statement block's tail rides an empty stmts array —
+    // cur_blk NULL with a frame on the chain is that legal seat)
+    if (c->oin_depth == 0 || c->cur_blk_i > c->cur_blk_n) return OIN_BLOCKED;
     // 11a-r2's nested-demand reach: the let may sit in ANY frame
     // of the chain (the top first — the same-block case); the
     // prior-mention scan then covers every frame between
@@ -3967,10 +3969,23 @@ int oin_try_freeze2(Ck *c, Node *e, Ty *want) {
         for (usize k = start; k < fr->i; k++)
             if (oin_stmt_mentions(fr->stmts[k], loc->name))
                 return OIN_BLOCKED;
-        if (f + 1 < top
-            && oin_stmt_mentions_ex(fr->stmts[fr->i], loc->name,
-                                    c->oin_chain[f + 1].blk))
-            return OIN_BLOCKED;
+        if (f + 1 < top) {
+            if (fr->i < fr->n) {
+                if (oin_stmt_mentions_ex(fr->stmts[fr->i], loc->name,
+                                         c->oin_chain[f + 1].blk))
+                    return OIN_BLOCKED;
+            } else if (fr->blk->u.block.tail
+                       && oin_mentions_ex(fr->blk->u.block.tail,
+                                          loc->name,
+                                          c->oin_chain[f + 1].blk)) {
+                // the frame sits one past its last statement: the
+                // child frame hangs from the TAIL EXPRESSION, and
+                // the tail's own pre-parts — everything but the
+                // child — are the scan (a statement fetch at
+                // i == n would walk off the array)
+                return OIN_BLOCKED;
+            }
+        }
     }
     bool neg = false;
     if (!oin_open_init(let->u.let_.init, &neg)) return OIN_BLOCKED;

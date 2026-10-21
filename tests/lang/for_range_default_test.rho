@@ -10,6 +10,7 @@
 // out: direct=6
 // out: esc=45
 // out: desc=0
+// out: big=2
 fn main() -> i32 {
   // both bare: i is usize; the open sum freezes at the +=
   let mut sum = 0;
@@ -39,5 +40,13 @@ fn main() -> i32 {
     desc += k;
   }
   printf("desc={}\n", desc);
+  // a both-bare range past i32's range: the literals fit the
+  // usize default (the OLD i32 default refused them — a lawful
+  // widening of the new window)
+  let mut big = 0;
+  for b in 3000000000..3000000002 {
+    big = big + 1;
+  }
+  printf("big={}\n", big);
   return 0;
 }

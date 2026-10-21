@@ -1,10 +1,21 @@
 #!/bin/sh
-# release.sh — build the 0.2.0 release artifacts (TODO H2.3):
+# release.sh — build the release artifacts (written for 0.2.0's
+# TODO H2.3; 0.3.0 extends it, plan §2.4 — the native backends
+# release: the ring child rides as a mac artifact when its
+# flight has parked one, and the ring's CI form (--skip-child,
+# minutes) is a release verification leg):
 #   rho-boot-<ver>-darwin-aarch64     (native clang)
 #   rho-boot-<ver>-linux-arm64        (aarch64-linux-musl cross)
 #   rho-boot-<ver>-linux-amd64        (x86_64-linux-musl cross)
 #   rho-<ver>.wasm                    (the self-hosted compiler, one
 #                                      module, built by boot — spec §10)
+#   rho-self-<ver>-mac-arm64          (the self compiler compiled BY
+#                                      ITSELF natively — the ring's
+#                                      child, when a flight parked
+#                                      one under build/ring; the
+#                                      full flight is cut with
+#                                      RHO_RING2_CAP raised and its
+#                                      record lands in the log)
 #   SHA256SUMS                        (over every artifact)
 #
 # Laws: every leg time-capped; the wasm artifact wasm-validates and
@@ -12,7 +23,7 @@
 # cross toolchains SKIP their leg with a loud warning (the release is
 # only cut whole — check the log).
 #
-# Usage: tools/release.sh <version>   (e.g. tools/release.sh 0.2.0)
+# Usage: tools/release.sh <version>   (e.g. tools/release.sh 0.3.0)
 
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -135,6 +146,26 @@ for bin in "$DIST"/rho-boot-*; do
 done
 
 echo "== SHA256SUMS"
+
+# 0.3.0 (plan §2.4): the ring's CI form is a release leg — legs
+# 1+3+4 over the parked child (minutes; the full child flight is
+# the release's own evidence, cut beforehand with RHO_RING2_CAP
+# raised); the child itself ships as the mac native artifact when
+# its flight parked one
+if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] \
+    && command -v wasmtime >/dev/null 2>&1; then
+    if [ -s build/ring/zz_selfcli.mac-arm64 ]; then
+        echo "== the native ring, CI form (release leg)"
+        cap 1200 ./tools/native_ring.sh --skip-child \
+            || fail "native ring --skip-child (the release tree and the parked child diverge)"
+        cp build/ring/zz_selfcli.mac-arm64 \
+            "$DIST/rho-self-$VER-mac-arm64" || fail "ring child copy"
+    else
+        echo "WARNING: no parked ring child — SKIPPING rho-self-$VER-mac-arm64 \
+and the ring release leg (fly tools/native_ring.sh with RHO_RING2_CAP raised, then re-cut)"
+    fi
+fi
+
 ( cd "$DIST" && shasum -a 256 * > SHA256SUMS ) || fail "shasum"
 cat "$DIST/SHA256SUMS"
 
