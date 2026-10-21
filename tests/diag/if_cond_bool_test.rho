@@ -1,0 +1,13 @@
+// spec: type-system §1 (the bool lanes) — a non-comptime if
+// condition of a typed non-bool width refuses WITH the got
+// (boot's if-expression text; the self twin's non-comptime path
+// once threaded the bool want with no compare — a typed cond
+// compiled and the lowering read the raw word as the branch)
+// expect: the condition must be bool, got 'usize'
+fn main() -> i32 {
+  let u: usize = 2;
+  if u {
+    printf("t\n");
+  }
+  return 0;
+}

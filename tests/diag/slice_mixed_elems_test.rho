@@ -1,0 +1,11 @@
+// spec: type-system §1 (slice literals) — the elements of one
+// slice literal share one type; a typed element at another width
+// names both (boot's law text — the self twin's generic
+// "the slice element wants" retired for it)
+// expect: slice elements must share one type ('usize' vs 'i32')
+fn main() -> i32 {
+  let u: usize = 2;
+  let a = [u, 1i32];
+  printf("{}\n", a[0] as i32);
+  return 0;
+}

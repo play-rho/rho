@@ -1156,7 +1156,9 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
             let mut i: usize = 0;
             while i < e.pats.len() {
               let et = expr_ty(mut ck, e.pats.get(i).get(), Option.Some(els[0]));
-              unify_assign(mut ck, els[0], et, "the slice element");
+              if !same(els[0], et) {
+                bail(mut ck, "slice elements must share one type ('" + render(els[0]) + "' vs '" + render(et) + "')");
+              }
               i = i + 1;
             }
             return w;
@@ -1174,7 +1176,9 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     let mut i: usize = 1;
     while i < e.pats.len() {
       let et = expr_ty(mut ck, e.pats.get(i).get(), Option.Some(t0));
-      unify_assign(mut ck, t0, et, "the slice element");
+      if !same(t0, et) {
+        bail(mut ck, "slice elements must share one type ('" + render(t0) + "' vs '" + render(et) + "')");
+      }
       i = i + 1;
     }
     return Ty.Slice(make([]Ty, 1, t0));
@@ -7615,7 +7619,11 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
         }
         if s.ty_ann != Option.None {
           let got = expr_ty(mut ck, s.init.get(), Option.Some(dt));
-          unify_assign(mut ck, dt, got, "the let annotation");
+          // boot's destructuring form (no binder name — the
+          // pattern binds many)
+          if !same(dt, got) && !ty_is_err(got) {
+            bail(mut ck, "let is annotated '" + render(dt) + "' but the initializer has type '" + render(got) + "'");
+          }
         }
         if ty_is_err(dt) {
           return;
@@ -7690,7 +7698,11 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
     }
     if s.ty_ann != Option.None {
       let got = expr_ty(mut ck, s.init.get(), Option.Some(t));
-      unify_assign(mut ck, t, got, "the let annotation");
+      // boot's named form (the binding names itself in the
+      // refusal — the unify_assign generic retired here)
+      if !same(t, got) && !ty_is_err(got) {
+        bail(mut ck, "let '" + s.name + "' is annotated '" + render(t) + "' but the initializer has type '" + render(got) + "'");
+      }
     }
     if same(t, Ty.Unit) {
       bail(mut ck, "unit cannot be bound");
@@ -7817,7 +7829,13 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
       },
       Option.None => {},
     }
-    expr_ty(mut ck, s.cond.get(), Option.Some(Ty.Bool));
+    // the non-comptime path owes the same bool law (the want
+    // hint adapts literals only — a typed cond refuses, boot's
+    // if-expression text)
+    let lc2 = expr_ty(mut ck, s.cond.get(), Option.Some(Ty.Bool));
+    if !same(lc2, Ty.Bool) && !ty_is_err(lc2) {
+      bail(mut ck, "the condition must be bool, got '" + render(lc2) + "'");
+    }
     stmt_check(mut ck, mut s.then_blk.get());
     match s.else_blk {
       Option.Some(b) => {
@@ -8102,7 +8120,12 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
     return;
   }
   if k == NodeKind.While {
-    expr_ty(mut ck, s.cond.get(), Option.Some(Ty.Bool));
+    // the cond owes the bool law (boot's while text — no got; the
+    // want hint adapts literals only)
+    let wct = expr_ty(mut ck, s.cond.get(), Option.Some(Ty.Bool));
+    if !same(wct, Ty.Bool) {
+      bail(mut ck, "the condition must be bool");
+    }
     // W.R5 cut 2: a `i < len(s)` guard proves `s[i]` for the
     // iteration prefix before any write to i or rebinding of
     // s — mark what proves, leave everything else checked.

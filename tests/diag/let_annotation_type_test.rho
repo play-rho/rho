@@ -1,0 +1,11 @@
+// spec: type-system §2 (annotation pins) — an annotated let
+// whose initializer carries a typed other width names the
+// binding and both widths (boot's named form — the self twin's
+// generic "the let annotation wants" retired for it)
+// expect: let 'q' is annotated 'i32' but the initializer has type 'usize'
+fn main() -> i32 {
+  let u: usize = 2;
+  let q: i32 = u;
+  printf("{}\n", q);
+  return 0;
+}

@@ -1,0 +1,12 @@
+// spec: type-system §1 (the bool lanes) — a while condition of a
+// typed non-bool width refuses WITHOUT the got (boot's while
+// text, the two texts are the twins' own law); the self twin's
+// arm once threaded the bool want with no compare
+// expect: the condition must be bool
+fn main() -> i32 {
+  let u: usize = 2;
+  while u {
+    break;
+  }
+  return 0;
+}
