@@ -23,6 +23,22 @@ struct FBox {
   buf: []u8,
   f: f64,
 }
+// the movabs-displacement class (a literal past imm32 forces the
+// true bridge), the two-literal park over one base, and the f32
+// literal twin
+struct BigBox {
+  buf: []u8,
+  wide: i64,
+}
+struct TwoLit {
+  buf: []u8,
+  n: usize,
+  m: usize,
+}
+struct F32Box {
+  buf: []u8,
+  g: f32,
+}
 fn mk2(cap: usize) -> Box2 {
   return Box2 { buf: make([]u8, cap, 0), n: 0 };
 }
@@ -66,6 +82,21 @@ fn main() -> i32 {
   let e = mk2(5);
   if len(e.buf) != 5 {
     return 9;
+  }
+  // the big-literal field: 2^33 rides the movabs bridge proper
+  let h = BigBox { buf: make([]u8, 4, 0), wide: 8589934592 };
+  if h.wide != 8589934592 {
+    return 10;
+  }
+  // two literal fields parked over one spilled base
+  let i = TwoLit { buf: make([]u8, 2, 0), n: 3, m: 4 };
+  if i.n + i.m != 7 {
+    return 11;
+  }
+  // the f32 literal twin
+  let j = F32Box { buf: make([]u8, 4, 0), g: 2.5 };
+  if j.g != 2.5 {
+    return 12;
   }
   printf("litstore ok\n");
   return 42;

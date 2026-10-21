@@ -28,6 +28,13 @@
 // out: shu9=2
 // out: divmin8=-128
 // out: park16=-300
+// out: shl16x16=1
+// out: shl16x17=2
+// out: shlu16x17=2
+// out: shl64x64=1
+// out: shl64x65=6
+// out: sar64x64=-1
+// out: divmin16=-32768
 enum Carrier {
   Med(i16),
 }
@@ -88,6 +95,26 @@ fn div8(a: i8, b: i8) -> i8 {
 fn shiftl(v: i32, n: i32) -> i32 {
   return v >> n;
 }
+// the i16/u16 count mask (the sub-32 law's own constant, 15 — a
+// copy-pasted 7 from the i8 arm would pass every i8 row) and the
+// i64 count law's own endpoints (the roads' mod-64 domain: count
+// 64 shifts by 0, 65 by 1 — pinned so an isel that ever folds the
+// count wrong trips here)
+fn shl16(v: i16, n: i16) -> i16 {
+  return v << n;
+}
+fn shlu16(v: u16, n: u16) -> u16 {
+  return v << n;
+}
+fn shl64(v: i64, n: i64) -> i64 {
+  return v << n;
+}
+fn sar64(v: i64, n: i64) -> i64 {
+  return v >> n;
+}
+fn div16(a: i16, b: i16) -> i16 {
+  return a / b;
+}
 fn main() -> i32 {
   // the unsigned right shift: logical, over the full u32 domain
   printf("ushr={}\n", ushift(4294967295, 1) as i64);
@@ -136,5 +163,16 @@ fn main() -> i32 {
       return 3;
     },
   }
+  // the i16/u16 count masks at their own width (16 shifts by 0,
+  // 17 by 1) and the i64 count endpoints (64 by 0, 65 by 1; a
+  // negative arithmetic shift by 64 keeps the sign whole)
+  printf("shl16x16={}\n", shl16(1i16, 16i16) as i32);
+  printf("shl16x17={}\n", shl16(1i16, 17i16) as i32);
+  printf("shlu16x17={}\n", shlu16(1u16, 17u16) as i32);
+  printf("shl64x64={}\n", shl64(1, 64));
+  printf("shl64x65={}\n", shl64(3, 65));
+  printf("sar64x64={}\n", sar64(0 - 1, 64));
+  // the i16 divrem wrap: MIN / -1 keeps MIN (the width's own law)
+  printf("divmin16={}\n", div16(m16(), n16()) as i32);
   return 0;
 }

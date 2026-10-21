@@ -78,6 +78,21 @@ fn shl8(v: i8, n: i8) -> i8 {
 fn shlu8(v: u8, n: u8) -> u8 {
   return v << n;
 }
+fn shl16(v: i16, n: i16) -> i16 {
+  return v << n;
+}
+fn shlu16(v: u16, n: u16) -> u16 {
+  return v << n;
+}
+fn shl64(v: i64, n: i64) -> i64 {
+  return v << n;
+}
+fn sar64(v: i64, n: i64) -> i64 {
+  return v >> n;
+}
+fn div16(a: i16, b: i16) -> i16 {
+  return a / b;
+}
 fn div8(a: i8, b: i8) -> i8 {
   return a / b;
 }
@@ -258,6 +273,33 @@ fn main() -> i32 {
   }
   if div8(m8(), n8()) as i32 != 0 - 128 {
     return 37;
+  }
+  // the i16/u16 count masks (the sub-32 law's own constant, 15 —
+  // a copy-pasted 7 from the i8 arm would pass every i8 row), the
+  // i64 count law's endpoints (the roads' mod-64 domain — count
+  // 64 shifts by 0, 65 by 1, a negative arithmetic shift by 64
+  // keeps the sign whole), and the i16 divrem wrap at MIN / -1
+  // (failure codes skip 41/42 — 42 is the pass code)
+  if shl16(1i16, 16i16) as i32 != 1 {
+    return 38;
+  }
+  if shl16(1i16, 17i16) as i32 != 2 {
+    return 39;
+  }
+  if shlu16(1u16, 17u16) as i32 != 2 {
+    return 40;
+  }
+  if shl64(1, 64) != 1 {
+    return 43;
+  }
+  if shl64(3, 65) != 6 {
+    return 44;
+  }
+  if sar64(0 - 1, 64) != 0 - 1 {
+    return 45;
+  }
+  if div16(m16(), n16()) as i32 != 0 - 32768 {
+    return 46;
   }
   printf("form-law ok\n");
   return 42;
