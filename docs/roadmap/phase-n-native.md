@@ -240,13 +240,18 @@ and `intrinsics.native` (D6).
       and lowering+rewrites fit; the open question is only
       the tail — whether isel (+ emit/write) fit what remains
       of the 3h. The re-flight answers it.]
-      NEXT (the live view): the self → native ring as a
-      time-capped CI step — leg 2 re-flights on the session-76
-      stack (the sub-32 narrow discipline, the literal-field
-      store law, the type-file invariant, THE PROGRESS
-      MARKERS), then the N1.x close-out review — std.native
-      surface through rho-pkg (its registered prerequisite,
-      cross-module Call, landed with seam 8h/R3).
+      NEXT (the live view): the 0.3.0 release cut — the close-out
+      arc and its review are LANDED (the records below); ring82
+      (the release cut's flight on the session-83 stack: the
+      Unreachable seat, the closure return frame, the bound-
+      method Self resolution) parks the native child, then
+      tools/release.sh 0.3.0 cuts the artifacts (the ring's CI
+      form over the parked child is a release leg) and the tag
+      lands. The interpreted child's runtime (~4.5h whole) and
+      the smoke's fuel accommodation (2^38 since session 83 —
+      the 11a-r2/session-81 stack pushed native81's build past
+      2^36, pre-existing at af496d9) are the row's standing
+      measurements.
       [THE CLOSE-OUT REGISTERED 2026-10-21 session 77
       (docs-only; ring77 in the air while the review's probe
       work was read-only): the std.native arc expands into

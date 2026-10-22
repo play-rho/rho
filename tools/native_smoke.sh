@@ -15,8 +15,14 @@ cd "$(dirname "$0")/.."
 # the mac lane's widening pass pushed native55's build past boot's
 # default 2^32 (the first run of cut 6's fnv row trapped "instruction
 # budget exhausted"); the self-heavy legs (diffself/typarity/ring)
-# already raise the cap through RHO_FUEL — the same law here
-export RHO_FUEL=68719476736
+# already raise the cap through RHO_FUEL — the same law here.
+# Session 83's re-flight: the 11a-r2/session-81 stack (the frame
+# chain, the return-lane compares) pushed native81's 600-row build
+# past 2^36 (pre-existing at af496d9, proved on a worktree; no
+# full smoke had run since session 78) — the budget rides 2^38,
+# the same accommodation law (2^37 fits native81 whole, the head-
+# room is for the corpus's growth)
+export RHO_FUEL=274877906944
 
 cap() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 say()  { printf '%s\n' "$*"; }
