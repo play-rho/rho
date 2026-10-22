@@ -605,3 +605,76 @@ test "driver --dump-ir: the fixture lowers whole, passes included" {
   // empty pipeline is the plain dump
   assert(driver.dump_ir("tests/ir/fix1.rho", "") == plain);
 }
+// session 82: the escape pass's own white-box row — the pass had
+// none (fold/tco/concat each had theirs; escape rode the corpus
+// goldens alone). Four shapes pin the substitution walk's laws:
+// the vanishing literal (loads forward as REGS — escape runs
+// alone here, fold is a different pass), the ESCAPING negative
+// (an aggregate returned keeps its alloc/stores/retain), the
+// reg-forward, and the cross-block ret rewrite (subst_term's own
+// arm). The goldens are the pass's real text (lower_pass, one
+// pass, no pipeline)
+test "ir escape: the non-escaping literal vanishes, the escaping one keeps" {
+  let got = lower_pass("struct Pair { a: i32, b: i32, }\nfn e() -> i32 {\n  let p = Pair { a: 1, b: 2 };\n  return p.a + p.b;\n}\nfn main() { return; }", "e", "escape");
+  let want = """fn @<src>.e() -> i32 {
+b0:
+  %1 = const 1
+  %3 = const 2
+  %12 = bin add %1, %3
+  ret %12
+}
+""";
+  if got != want {
+    panic("esc1 GOT:\n" + got + "WANT:\n" + want);
+  }
+  // the negative: the aggregate RETURNS — alloc, both stores, and
+  // the retain all stay
+  let got2 = lower_pass("struct Pair { a: i32, b: i32, }\nfn keeps(x: i32) -> Pair {\n  return Pair { a: x, b: 2 };\n}\nfn main() { return; }", "keeps", "escape");
+  let want2 = """fn @<src>.keeps(i32 %0) -> ref {
+b0(i32 %0):
+  %1 = call @k.alloc(24)
+  %2 = store i32 %1+16, %0
+  %3 = const 2
+  %4 = store i32 %1+20, %3
+  %5 = retain %1
+  ret %5
+}
+""";
+  if got2 != want2 {
+    panic("esc2 GOT:\n" + got2 + "WANT:\n" + want2);
+  }
+  // a stored REG forwards: q = p.a reads %0 (the loads vanish, the
+  // add's operands substitute)
+  let got3 = lower_pass("struct Pair { a: i32, b: i32, }\nfn fwd(x: i32) -> i32 {\n  let p = Pair { a: x, b: 3 };\n  let q = p.a;\n  return q + x;\n}\nfn main() { return; }", "fwd", "escape");
+  let want3 = """fn @<src>.fwd(i32 %0) -> i32 {
+b0(i32 %0):
+  %3 = const 3
+  %9 = bin add %0, %0
+  ret %9
+}
+""";
+  if got3 != want3 {
+    panic("esc3 GOT:\n" + got3 + "WANT:\n" + want3);
+  }
+  // cross-block: the loads' registers rewrite the RET operands in
+  // the successor blocks (the term substitution's own law)
+  let got4 = lower_pass("struct Pair { a: i32, b: i32, }\nfn brif(x: i32) -> i32 {\n  let p = Pair { a: x, b: 7 };\n  if p.a > 1 { return p.b; }\n  return p.a;\n}\nfn main() { return; }", "brif", "escape");
+  let want4 = """fn @<src>.brif(i32 %0) -> i32 {
+b0(i32 %0):
+  %3 = const 7
+  %9 = cmp gt_s %0, 1
+  br_if %9 -> b1, b2
+b1:
+  ret %3
+b2:
+  br b3
+b3:
+  ret %0
+}
+""";
+  if got4 != want4 {
+    panic("esc4 GOT:\n" + got4 + "WANT:\n" + want4);
+  }
+  // deterministic: the same fn escapes to the same text
+  assert(lower_pass("struct Pair { a: i32, b: i32, }\nfn e() -> i32 {\n  let p = Pair { a: 1, b: 2 };\n  return p.a + p.b;\n}\nfn main() { return; }", "e", "escape") == got);
+}

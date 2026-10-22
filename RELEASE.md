@@ -1,136 +1,176 @@
-# rho v0.2.2 — the production line
+# rho v0.3.0 — the native backends
 
 rho is a small, hand-forged systems language whose core promise is
 **zero undefined behavior**: every violation is a defined panic, every
 corner is specified. One binary toolchain, reference-counted memory,
 deterministic compilation (same input → byte-identical output).
 
-v0.2.2 ships the two waves of the 0.2.x production line
-(docs/production-plan.md): **0.2.1 — the production floor** and
-**0.2.2 — index unification + standard-library productivity**. Both
-are additive on the frozen 0.1.0 surface: every 0.1.0 program still
-compiles to the same bytes.
+v0.3.0 ships the native line (plan §2.4): beside the wasm road, the
+toolchain now compiles whole programs to **native arm64 and amd64** —
+macOS (Mach-O64, ad-hoc codesigned, runs directly on the host) and
+Linux (static ELF over raw syscalls, no libc) — with the project's own
+assemblers and register allocator, and the language's own std-library
+surface (`std.native`) consumed through rho-pkg. The release's own
+evidence is the **native ring**: the self compiler compiling ITSELF to
+a native binary, then that binary rebuilding the corpus
+byte-identically to the interpreted mirror.
 
-## What landed since v0.2.0
+## The breaking window (read this first)
 
-**Language + toolchain (0.2.1)**
+Two laws tighten with 0.3.0 (the single breaking window of the 0.2.x
+line, plan §2.2/D35):
 
-- `for i in a..b` / `for x in slice` with labels (desugars to the
-  handwritten index loop — leg 2f proves byte-identity), statements
-  in match arms, nested block comments.
-- `?` across channels + `Option.ok_or` / `ok_or_else`.
-- Host FFI: the two-segment `extern` route (real wasm imports),
-  `--export`, `--import-memory` / `--import-module`, `--no-entry`,
-  `--initial-memory`.
-- `unsafe { … }` + `ptr[T]` + the closed intrinsic table
-  (`intrinsics.core`: alloc/free/realloc/memcpy/memmove/memset/
-  size_of/align_of/load/store/ptr_add/reinterpret;
-  `intrinsics.wasm`: memory_size/memory_grow).
-- Advisory warnings (`--no-warn` mutes) with the string-`+=` and
-  constructor-named-binding lints.
-- The formatter's layout law: braces always break, no width budget,
-  no exceptions (closures included).
-- Optimizations with byte-stable canaries: escape analysis /
-  frame-slot allocation (non-escaping aggregates never allocate),
-  bounds-check elimination on checker-proven accesses, on-demand
-  emission extended to user-type walkers, static dispatch pinned
-  (no non-kernel `call_indirect`).
+- **The index tightening** — an index, a slice bound, and a `make`
+  count are `usize` exactly: `xs[i]` with `i: i32` now refuses
+  (`index needs usize, got 'i32'`) instead of adapting. The escape is
+  `xs[i as usize]`.
+- **The bare range default** — when BOTH bounds of a range are bare
+  literals the range defaults to `usize`: `for i in 1..10 { xs[i] }`
+  needs no suffix. The escape stays `1..10i32`; a negated bare bound
+  refuses by name. An open `let mut s = 0` accumulator freezes to
+  `usize` at the `+=`, through nested blocks (the W.0.2.4a frame-chain
+  law).
 
-**Libraries (0.2.1 + 0.2.2)**
+Everything else since v0.2.2 is additive: every 0.1.0/0.2.x program
+outside the two laws above still compiles to the same bytes.
 
-- `std.time` (clock anchor + fake-clock pinning + the pure-integer
-  Hinnant calendar + RFC3339 UTC format/parse) and `std.rand`
-  (SplitMix64, explicit seed, byte-pinned distributions).
-- The index/`len` unification law: `len` returns `usize`, counters
-  and lengths write themselves without casts (the ~1000 `as i32`
-  sites in std are gone); index-demands-`usize` rides the 0.3.0
-  breaking window by design.
-- `std.collections`: `Vec` / `Map` with private fields and the full
-  constructor/entry API (`new`, `with_capacity`, `pop`, `insert`,
-  `remove_at`, entry + `reserve`), stable `sort`, `binary_search`,
-  `bytes_starts_with` / `bytes_contains`, integer/float `parse` /
-  `to_text`, zero-allocation `fold` / `map` / `filter` pipelines.
-- `std.io`: `ByteBuf` accumulators; `read_file` / `read_line`
-  rewritten O(n) on them.
-- `std.encoding` (hex + RFC 4648 base64), `std.hash` (fnv1a64 +
-  a line-faithful SHA-256 port, streaming and one-shot),
-  `std.json`, `std.utf8`, `std.wasm` (the module writer surface).
-- **The kernel wave**: `std.fs` (metadata/exists, mkdir/rename/
-  remove family, `read_dir` across 4K cookie pages, append, seek /
-  tell, the >4K path refusal), `std.process` (args/environ/getenv/
-  exit/stdio handles), `std.wasi` (fd_stat/fd_size/poll_read).
-  Syscalls ride the extern route — one owner per import name — and
-  every Err text agrees across the in-process interpreter and
-  wasmtime (errno folds through WASI's own table).
+## What landed since v0.2.2
 
-**Verification growth**
+**Language + type system (the 0.2.3 ladder, both compilers)**
 
-The suites reached 210 files; the property suites (props/props2/
-props_fs, ~1500 deterministic LCG rounds per run) run identically
-under both compilers' own binaries and caught four real defects at
-landing (a Vec UAF, JSON decimal misrounding, a stale-nwritten cell
-on failed writes, rename(a,a) deleting its node). Defects through
-#102 are closed; the differential floor (`tools/diffself.sh`) holds
-boot and the self-hosted compiler to identical stdout/exit on every
-floor program.
+- Method-level type parameters; **tuples** (tag-less inline rows,
+  `payload-slot cap` enforced); **array types `[N]T`** (fixed-arity
+  inline rows, ≤512 bytes / ≤128 lanes); string literal and struct
+  patterns (parse + check; emit rides the 0.4.0 register).
+- The traits/resources wave: `Drop` (RAII with the deferred-release
+  walker law), `Default`, `Clone`, marker traits, `derive`.
+- **The fixed ABI (§3)** — the rho_obj header first-field layout, the
+  vtable-record table at a pinned base, walker ids assigned at gen
+  time (the record law is asserted on emitted binaries, not promised
+  in docs).
+- **Threads + capability gating (§4)**: `Shared[T]` / `Atomic[T]`,
+  weak thread affinity, `// concurrent: true`, capability consts and
+  the named host refusal; the Atomic emission verified on both the
+  wasm and native roads.
+- `become` + the Iterator protocol with for-in; `intrinsics.v128`
+  (the SIMD minimal set); `intrinsics.native` (plan D6).
+- W.0.2.4's **inference & preservation ladder**: open-`let` freezing
+  at the operator/index/assignment seats, the prior-mention scan
+  (conservative and order-insensitive, pinned in spec §2.2), the
+  nested-demand frame chain cut at capture boundaries.
+
+**The native line (N1.0 + N1.x)**
+
+- Shared regalloc/ABI/asm infrastructure, the arm64 + amd64
+  integer/float ISels, row (multi-lane) values at call boundaries —
+  register seats per class with the stack arg window — and the
+  walker width law for managed memory on native.
+- Object formats: **Mach-O64** with ad-hoc codesign (macOS arm64),
+  **static ELF** over raw syscalls (linux amd64 + arm64); the
+  project's own two assemblers; string statics, the counted-block
+  kernel, the concat/format/float/io/fnv/eq/hash kernel families —
+  each pinned by byte-identical stdout against the wasm road on all
+  seats (mac host, docker amd64, docker arm64).
+- The sub-32 integer discipline (narrow wraps at every Bin/Neg/Not
+  seat, spec §4's shift-count mask by the LEFT operand's width), the
+  literal lane bridge, the slot-reuse coloring register allocator.
+- **`std.native`** components consumed through rho-pkg (the vendored
+  dependency resolves and builds on the native roads).
+- The **differential native leg**: the same program built by boot
+  (wasm), by the self compiler (wasm), and natively on both ISAs —
+  byte-identical stdout and exit codes across all roads.
+
+**The parity audit (session 81)** — both compilers swept lane by
+lane: the store/return/condition/fn-value/extern call lanes gained
+the missing want-compare checks in BOTH twins (a typed value at
+another width used to compile and silently wrap on the self road);
+the refusal texts are byte-identical across the compilers on every
+probed lane; the const-assign hole and the fn-value call lane's
+missing argument checks closed in both at once.
+
+**The wide-row seat law (session 82)** — the native ABI seats row
+values in registers at call boundaries (8 gpr + 8 float per class on
+arm64, 5 gpr on amd64); wide IR enums (IrOp, Term) never cross a
+call by value — they ride heap boxes, and the gate checks the law
+statically (leg 9c) because the wasm road cannot see it.
 
 ## Artifacts
 
 | file | what it is |
 | --- | --- |
-| `rho-boot-0.2.2-darwin-aarch64` | the boot compiler for Apple Silicon macOS |
-| `rho-boot-0.2.2-linux-arm64` | the boot compiler for 64-bit ARM Linux (static, musl) |
-| `rho-boot-0.2.2-linux-amd64` | the boot compiler for x86-64 Linux (static, musl) |
-| `rho-0.2.2.wasm` | the self-hosted compiler as one wasm32-wasi module (built by boot; `-g` names) |
+| `rho-boot-0.3.0-darwin-aarch64` | the boot compiler for Apple Silicon macOS |
+| `rho-boot-0.3.0-linux-arm64` | the boot compiler for 64-bit ARM Linux (static, musl) |
+| `rho-boot-0.3.0-linux-amd64` | the boot compiler for x86-64 Linux (static, musl) |
+| `rho-0.3.0.wasm` | the self-hosted compiler as one wasm32-wasi module (built by boot; `-g` names; rebuilds byte-identically) |
+| `rho-self-0.3.0-mac-arm64` | the self compiler compiled BY ITSELF natively (the ring's parked child) |
 | `SHA256SUMS` | SHA-256 over every artifact |
 
-`rho-boot` implements the verbs `build / check / fmt / run / test`, the
-package manager `pkg init / add / install / lock / vendor / build`
-(packages are directories behind `lib.rho` facades; a deterministic
-lockfile; vendored trees the module loader consumes directly), and
-`rho lsp` (stdio JSON-RPC: diagnostics byte-identical with `rho check`,
-hover, go-to-definition, completion, format). It emits wasm32-wasi, runs
-programs in its own in-process interpreter (with the deterministic
-syscall shims: empty args/environ, the fake clock, the pinned PRNG
-entropy), and never depends on anything outside libc.
+`rho-boot` implements the verbs `build / check / fmt / run / test`
+(wasm32-wasi emission), the package manager `pkg init / add /
+install / lock / vendor / build`, and `rho lsp`. The self-hosted
+compiler adds the native targets
+(`native-mac-arm64` / `native-arm64` / `native-amd64`) through its
+request channel (the `rho-self` wrapper). Both run programs in the
+in-process interpreter with deterministic syscall shims; boot never
+depends on anything outside libc.
 
 ## Verify
 
 ```sh
 shasum -a 256 -c SHA256SUMS
-wasm-validate rho-0.2.2.wasm
+wasm-validate rho-0.3.0.wasm
 
 # the determinism law, live: rebuild the canary, byte-compare
-./rho-boot-0.2.2-darwin-aarch64 build seed.rho -o mine.wasm   # seed.rho = tests/canary/seed.rho
-cmp mine.wasm seed.wasm   # byte-identical to the committed pin
+./rho-boot-0.3.0-darwin-aarch64 build seed.rho -o mine.wasm   # seed.rho = tests/canary/seed.rho
+cmp mine.wasm seed.wasm          # byte-identical to the committed pin
 ```
+
+The native road lives in the self-hosted compiler (boot, the C seed,
+emits wasm only). From a repo checkout the wrapper drives it:
+
+```sh
+make && ./build/rho-self build hello.rho --target=native-mac-arm64
+./hello.mac-arm64                # stdout + exit byte-identical to the wasm road
+```
+
+The shipped `rho-self-0.3.0-mac-arm64` is that compiler itself,
+compiled by itself: it reads the same request file
+(`build/selfcli.txt`) directly.
 
 Every `rho-boot` binary produces the same bytes for the same input on
 every platform — the release gate runs each binary's full suites and
 byte-compares the canary across all three builds (the linux legs run
-under docker: arm64 native, amd64 under qemu), and the self compiler's
-own artifact rebuilds byte-identically (`tools/release.sh` enforces
-all of it before staging).
+under docker: arm64 native, amd64 under qemu), and the self
+compiler's own artifact rebuilds byte-identically (`tools/release.sh`
+enforces all of it before staging).
 
-## The ring (why you can trust the wasm)
+## The rings (why you can trust the compilers)
 
 ```
-boot (C, the trust root)
-  └─ builds the self compiler → rho.wasm          (the mirror)
-       └─ compiles ITSELF → the child             (wasm-validates)
-            └─ builds hello under wasmtime → the grandchild
-                 └─ output byte-identical to boot's hello
+wasm ring:  boot (C, the trust root)
+              └─ interprets the self compiler → builds hello     (the mirror)
+                   └─ compiles ITSELF → the child               (wasm-validates)
+                        └─ rebuilds hello under wasmtime         (the grandchild)
+                             └─ bytes + output identical to boot's
+
+native ring: the self compiler, interpreted, builds hello NATIVELY (leg 1)
+              └─ compiles ITSELF to a native binary — the child  (leg 2)
+                   └─ the child rebuilds hello: bytes identical
+                     to the interpreted mirror's, on either host  (leg 3)
+                   └─ the child builds hello natively too;
+                     that binary runs with boot's output         (leg 4)
 ```
 
-`tools/ring.sh` runs the whole chain time-capped; it is the H2.2 exit
-gate and a release precondition.
+`tools/ring.sh` and `tools/native_ring.sh` run the chains
+time-capped; both are release preconditions (the native ring's
+release form reuses the parked child — minutes, not hours).
 
 ## Running the wasm compiler
 
 The module is a wasm32-wasi command with `_start`:
 
 ```sh
-wasmtime run --dir . rho-0.2.2.wasm        # reads build/selfcli.txt
+wasmtime run --dir . rho-0.3.0.wasm        # reads build/selfcli.txt
 ```
 
 The self compiler has no argv surface (strictly-0.1.0 rho); the shim
@@ -140,12 +180,11 @@ own interpreter runs it directly.
 ## Compatibility
 
 The 0.1.0 language surface is frozen (grammar, type system, prelude,
-panic catalog). The 0.2.x line is additive only
-(docs/production-plan.md §0); every wave lands on both compilers in
-the same commit with byte-stable canaries. Next on the line: 0.2.3
-(the fixed ABI, threads + capability gating, traits/Drop/Default/
-derive + `Clone`, method-level type parameters, `become` + Iterator),
-then the 0.3.0 native backends and the 0.4.0 breaking register.
+panic catalog); the 0.2.x line is additive only except the single
+breaking window named above. Next on the line: 0.4.0 — the breaking
+register (associated types, `#[repr(C)]` by-value aggregates,
+`dyn`/trait objects, then `std.regex`/`std.net`/`std.term`), and the
+compiler's own file-size refactor registered post-0.3.0.
 
 ## License
 
