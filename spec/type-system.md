@@ -144,6 +144,14 @@ it is ambiguous. Trait satisfaction is not this rule — it is the
 impl-block lookup of §4. Receiver `mut`-ness is not a resolution
 axis: two candidates differing only in `mut self` are an ambiguity.
 
+A fn-typed VALUE called in place (a closure or an fn binding) has
+ONE signature — no resolution: each argument types against its
+parameter by the consumer rule (§1), and a typed argument at
+another width refuses by position ("argument 1 of 'g' must be
+'i32', got 'bool'"); the arity law rides unconditionally (a
+unit-returning fn at the wrong arity refuses the same). The
+extern import lane rides the same two laws.
+
 ## 6. Method visibility is import-scoped
 
 The candidate set for `x.m(args)`:
