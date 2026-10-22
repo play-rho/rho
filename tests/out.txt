@@ -80,6 +80,7 @@ ok   file:tests/diag/clone_mut_self_test.rho
 ok   file:tests/diag/clone_sealed_test.rho
 ok   file:tests/diag/closure_arg_type_test.rho
 ok   file:tests/diag/closure_arity_test.rho
+ok   file:tests/diag/closure_ret_frame_test.rho
 ok   file:tests/diag/comptime_cond_type_test.rho
 ok   file:tests/diag/const_assign_test.rho
 ok   file:tests/diag/const_literal_fit_neg_test.rho
@@ -423,4 +424,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-425/425 passed
+426/426 passed

@@ -1438,6 +1438,13 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     // width, a mid-body freeze would emit the binding at two
     let save_frames = ck.oin_frames;
     ck.oin_frames = Vec[OinFrame] { buf: [], n: 0 };
+    // boot's ck_fn_body law: the body checks under its OWN ret
+    // (a return inside a closure body answers the CLOSURE, never
+    // the enclosing fn — session 81's return-lane compare made
+    // the missing frame loud: the body's returns matched against
+    // the OUTER fn's cur_ret)
+    let saved_ret = ck.cur_ret;
+    ck.cur_ret = ret_t;
     match e.body {
       Option.Some(b) => {
         capture_scan(mut ck, b, closure_floor);
@@ -1445,6 +1452,7 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
       },
       Option.None => {},
     }
+    ck.cur_ret = saved_ret;
     ck.oin_frames = save_frames;
     // pop the closure's params and binders
     let mut j = closure_floor;
@@ -4396,8 +4404,33 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
                   let mut mi: usize = 0;
                   while mi < ts.decl.members.len() {
                     let mem = ts.decl.members.get(mi).get();
-                    if mem.name == e.name {
-                      return fn_ret_of(mem);
+                    if mem.name == e.name && mem.params.len() == e.args.len() + 1 {
+                      // boot's ck_bound_method law whole: the
+                      // member's Self resolves against the RECEIVER
+                      // — the ret AND every parameter (ty_gsub's
+                      // SelfT arm) — and each argument types against
+                      // its substituted parameter by the consumer
+                      // rule. fn_ret_of rode the raw decl: the ret
+                      // kept an unresolved SelfT (session 81's
+                      // return-lane compare made it loud —
+                      // 'Pair[Self]' vs 'Pair[T]'), and the args
+                      // were never checked on this path at all
+                      let mut snames = Vec[string] { buf: [], n: 0 };
+                      snames.push("Self");
+                      let recv = make([]Ty, 1, Ty.Var(n));
+                      let mut ai: usize = 0;
+                      while ai < e.args.len() {
+                        let mut want: Option[Ty] = Option.None;
+                        match mem.params.get(ai + 1).get().ty {
+                          Option.Some(pt) => {
+                            want = Option.Some(ty_gsub(pt, snames, recv));
+                          },
+                          Option.None => {},
+                        }
+                        let _ = expr_ty(mut ck, e.args.get(ai).get(), want);
+                        ai = ai + 1;
+                      }
+                      return ty_gsub(fn_ret_of(mem), snames, recv);
                     }
                     mi = mi + 1;
                   }

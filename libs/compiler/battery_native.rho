@@ -8415,3 +8415,72 @@ test "native 9c-3 (the review's seat): the reach map's refusal class is executab
     },
   }
 }
+test "ring81: the Unreachable term seats — a no-break loop's dead exit tail traps, both isels (the byte pin)" {
+  // ring81's leg-2 death: vfs_file_ancestor (the compiler's own
+  // source, the first fn with the shape) hit "term not in the
+  // slice" — lower.rho's law (defect 72's settlement) KEEPS a
+  // no-break loop's exit block on its default Term.Unreachable,
+  // and no isel walk had the arm. The emission's old silent `_`
+  // fallback was the second half of the class: no bytes at all,
+  // a fall-through into whatever block laid out next. The seat:
+  // ud2 (0f 0b) amd64, brk #1 (0xd4200020 — clang's own
+  // __builtin_trap seat) arm64, both pinned against the system
+  // assembler. Red/green proved on the tree (the stash law):
+  // without the arm this row dies with the ring's own refusal
+  // text, fn named.
+  let mut bf = Vec[IrBlock] { buf: [], n: 0 };
+  bf.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Unreachable() });
+  let ff = IrFunc { name: "u", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bf, next_reg: 0, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: Vec[u32] { buf: [], n: 0 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_amd64(ff) {
+    Result.Err(e) => {
+      panic("unreachable-amd64 (the seat must exist): " + e);
+    },
+    Result.Ok(b) => {
+      // 55 48 89 e5 0f 0b — prologue then ud2, the last two bytes
+      assert(len(b) == 6);
+      assert(b[4] == 15 && b[5] == 11);
+    },
+  }
+  let mut bf2 = Vec[IrBlock] { buf: [], n: 0 };
+  bf2.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Unreachable() });
+  let ff2 = IrFunc { name: "u", params: Vec[IrParam] { buf: [], n: 0 }, ret: IrTy.I64, ret_void: false, blocks: bf2, next_reg: 0, reg_tys: Vec[IrTy] { buf: [], n: 0 }, reg_lanes: Vec[u32] { buf: [], n: 0 }, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  match isel_arm64(ff2) {
+    Result.Err(e) => {
+      panic("unreachable-arm64 (the seat must exist): " + e);
+    },
+    Result.Ok(b2) => {
+      // the leaf fn's whole body is brk #1: 20 00 20 d4
+      assert(len(b2) == 4);
+      assert(wd(b2, 0) == 3558866976);
+    },
+  }
+}
+test "ring81: the no-break loop builds whole on both native roads (native92 — vfs_file_ancestor's shape through the real lowerer)" {
+  // the E2E lane's build half: the same shape the ring died on,
+  // lowered by the production path (not hand-built IR). The exec
+  // proof rides the smoke's legs (the mac lane + both docker
+  // arches); this row pins that the build no longer refuses —
+  // and that the wasm road stays green beside it (the class was
+  // always native-only: the wasm lanes emit their own
+  // OP_UNREACHABLE behind the loop close).
+  match build_native("tests/ir/native92.rho", "amd64") {
+    Result.Err(e) => {
+      panic("no-break-loop-amd64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native92.rho", "arm64") {
+    Result.Err(e) => {
+      panic("no-break-loop-arm64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_wasm("tests/ir/native92.rho") {
+    Result.Err(e) => {
+      panic("no-break-loop-wasm: " + e);
+    },
+    Result.Ok(w) => {
+      assert(w[0] == 0 && w[1] == 97 && w[2] == 115 && w[3] == 109);
+    },
+  }
+}

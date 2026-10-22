@@ -3877,6 +3877,10 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         },
         Term.Trap(_) => {},
         // the panic law lowers inline (the emission walk)
+        Term.Unreachable => {},
+        // a no-break loop's dead exit tail keeps its default term
+        // (lower.rho's law, defect 72's settlement) — the isel
+        // walk only checks it (no vregs, no block args)
         _ => {
           return Result.Err("isel_amd64: term not in the slice; fn " + f.name + ")");
         },
@@ -7388,7 +7392,18 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           a.rel32(lp + "b" + format("{}", bt as i64), 0);
         }
       },
-      _ => {},
+      // the dead exit tail of a no-break loop (lower.rho's
+      // Unreachable law): ud2 = 0f 0b, pinned against the system
+      // assembler — never entered by construction, but the seat
+      // never rides layout luck (a silent fall-through into the
+      // next block's code would be undefined)
+      Term.Unreachable => {
+        a.emit8(15);
+        a.emit8(11);
+      },
+      _ => {
+        return Result.Err("isel_amd64: term not in the slice (the emission); fn " + f.name + ")");
+      },
     }
     bi = bi + 1;
   }
@@ -9021,6 +9036,10 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
         },
         Term.Trap(_) => {},
         // the panic law lowers inline (the emission walk)
+        Term.Unreachable => {},
+        // a no-break loop's dead exit tail keeps its default term
+        // (lower.rho's law, defect 72's settlement) — the isel
+        // walk only checks it (no vregs, no block args)
         _ => {
           return Result.Err("isel_arm64: term not in the slice; fn " + f.name + ")");
         },
@@ -12205,7 +12224,18 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
           a.note_branch(lp + "b" + format("{}", bt as i64), 335544320 as u32, 26);
         }
       },
-      _ => {},
+      // the dead exit tail of a no-break loop (lower.rho's
+      // Unreachable law): brk #1 = 0xd4200020, the platform trap
+      // (clang's own __builtin_trap seat), pinned against the
+      // system assembler — never entered by construction, but the
+      // seat never rides layout luck (a silent fall-through into
+      // the next block's code would be undefined)
+      Term.Unreachable => {
+        a.emit32le(3558866976 as u32);
+      },
+      _ => {
+        return Result.Err("isel_arm64: term not in the slice (the emission); fn " + f.name + ")");
+      },
     }
     bi = bi + 1;
   }

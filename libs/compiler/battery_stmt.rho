@@ -959,7 +959,11 @@ test "variant constructors type their payloads" {
       assert(false);
     },
     Result.Err(e) => {
-      assert(str_contains(e, "wants 'u32', got 'string'"));
+      // the payload lane's text (session 81's unification — both
+      // compilers agree byte-for-byte; this needle rode the
+      // pre-unification wording and never failed only because no
+      // gate ran the battery whole across the era)
+      assert(str_contains(e, "payload 'x' of 'C' must be 'u32', got 'string'"));
     },
   }
   match check.check_src("enum W[T] { No }\nfn main() { let w = W.No; return; }") {

@@ -499,6 +499,46 @@ and `intrinsics.native` (D6).
       bare or Result[/Option[/tuple-wrapped; the seat class is
       invisible to every wasm-road test, so the leg is the only
       witness that fires before a flight does.]
+      [SESSION 83 (2026-10-23) — RING81'S FINDING CLOSED: THE
+      UNREACHABLE TERM'S NATIVE SEAT. Ring81 (the release cut's
+      raised-cap flight, 19:52→01:00) died past the ret-seats
+      era whole — lowering + rewrites completed (2025 fns), the
+      isel refused a TERM VARIANT: "term not in the slice; fn
+      …vfs_file_ancestor", the compiler's own first no-break
+      `loop` (the body only returns/continues). lower.rho's law
+      (defect 72's settlement) KEEPS such a loop's exit block on
+      block_new()'s default Term.Unreachable — lawful IR since
+      the model's birth, printed, pass-tolerated, never given an
+      isel seat; the wasm backends walk the AST (their own
+      OP_UNREACHABLE behind the loop close), so the class was
+      invisible to every wasm-road test, a native flight's own
+      find. THE FIX's own review found the second half: both
+      EMISSION term fallbacks were SILENT `_ => {}` — the arm
+      alone would have emitted no bytes and fallen through into
+      the next block's code (surviving only because the dead
+      tail is always the fn's last block today); the fallbacks
+      are named refusals now (the fn rides, session 82's law).
+      THE SEAT: ud2 (0f 0b) amd64, brk #1 (0xd4200020, clang's
+      own __builtin_trap encoding) arm64, both pinned against
+      the system assembler; red/green proved on the real path
+      (stash → the ring's own refusal, fn named). SEATS:
+      native92 (the no-break family, values checked) execs 42 on
+      all FIVE roads; the battery's white-box byte pin (amd64
+      `55 48 89 e5 0f 0b`, arm64 the bare `20 00 20 d4`) + the
+      build row; the smoke's both-arch probe leg + the mac lane.
+      corpus 425/425 + the new diag row 426/426 whole,
+      battery_native 134/134, battery_selfrun_floor 20/20
+      again — THE GATE'S OWN SECOND FIND, pre-existing at HEAD
+      (the stash proof): the self checker's CLOSURE arm never
+      swapped ck.cur_ret to the closure's ret, so session 81's
+      return-lane compare made every closure body with a return
+      refuse against the OUTER fn's ret (and the distinguishing
+      shape — outer -> string, closure -> i32, `return "str"`
+      inside — COMPILED on the self road where boot refused);
+      the twin of boot's ck_fn_body frame law landed with the
+      diag pin (closure_ret_frame_test, both runners, identical
+      text); fmt fixpoint; the native proof rides the re-flight
+      (ring82).]
       [SESSION 81'S AUDIT (2026-10-22, cuts 1-7) settled the
       assignment-lane TEXT debt the 11a-r2 record above names:
       the refusal is named by the binding on both compilers

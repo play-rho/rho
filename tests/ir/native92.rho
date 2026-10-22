@@ -1,0 +1,47 @@
+// native92.rho — THE NO-BREAK LOOP'S EXIT TAIL (ring81's find,
+// the Unreachable term's first E2E): a loop whose body always
+// returns or continues — no break anywhere — leaves the exit
+// block UNREACHABLE, and lower.rho's law (defect 72's
+// settlement) keeps its default Term.Unreachable instead of
+// resurrecting it. The wasm roads always seated the class
+// (OP_UNREACHABLE behind the loop close); the native isels
+// refused it ("term not in the slice", ring81's leg-2 death at
+// vfs_file_ancestor — the first fn in the compiler's own source
+// with the shape). This pin is the class's exec seat: the
+// returns fire, the values check, and the dead tail rides the
+// trap bytes nobody ever enters.
+fn no_break_find(n: i32) -> i32 {
+  let mut cur = n;
+  loop {
+    if cur % 7 == 0 {
+      return cur;
+    }
+    cur = cur - 1;
+  }
+}
+// the second shape: the loop body returns from BOTH arms (the
+// tail continue is the only fall-through — vfs_file_ancestor's
+// own shape: return false / return true / cur = par)
+fn no_break_ternary(n: i32) -> i32 {
+  let mut cur = n;
+  loop {
+    if cur < 10 {
+      return 0 - cur;
+    }
+    if cur % 3 == 0 {
+      return cur * 2;
+    }
+    cur = cur - 4;
+  }
+}
+fn main() -> i32 {
+  let a = no_break_find(100);
+  let b = no_break_find(41);
+  let c = no_break_ternary(50);
+  let d = no_break_ternary(7);
+  printf("a={} b={} c={} d={}\n", a, b, c, d);
+  if a == 98 && b == 35 && c == 84 && d == 0 - 7 {
+    return 42;
+  }
+  return 1;
+}

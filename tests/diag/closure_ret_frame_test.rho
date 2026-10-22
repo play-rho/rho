@@ -1,0 +1,18 @@
+// spec: type-system §17 (fn values) — a return inside a closure
+// body answers the CLOSURE's own ret, never the enclosing fn's
+// (boot's ck_fn_body frame law; session 81's return-lane compare
+// made the self's missing frame loud — the body's returns matched
+// the OUTER fn's cur_ret, so this exact shape COMPILED on the
+// self road while boot refused, and every closure-returning
+// corpus row refused the other way round)
+// expect: return type 'string' does not match 'i32'
+fn outer() -> string {
+  let f = fn(x: i32) -> i32 {
+    return "str";
+  };
+  return "abc";
+}
+fn main() -> i32 {
+  printf("{}\n", outer());
+  return 0;
+}
