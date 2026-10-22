@@ -399,6 +399,7 @@ pub use mn.mn_mov_x;
 // float ops, calls, loads/stores, and block ARGS refuse by
 // name — later slices.
 use ir.IrFunc;
+use ir.OpRef;
 use ir.IrParam;
 use ir.IrBlock;
 use ir.Inst;
@@ -3671,7 +3672,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 ci2 = ci2 + 1;
               }
               if si2 > ARGWIN_CAP {
-                return Result.Err("isel_amd64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots");
+                return Result.Err("isel_amd64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots; fn " + f.name + ")");
               }
             };
             // H1a: a Buf2 call result defines TWO adjacent vregs
@@ -3795,7 +3796,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
             }
           },
           _ => {
-            return Result.Err("isel_amd64: op '" + ir_op_kind_name(b.insts.get(ii).get().op) + "' not in the integer slice");
+            return Result.Err("isel_amd64: op '" + ir_op_kind_name(OpRef { op: b.insts.get(ii).get().op }) + "' not in the integer slice");
           },
         }
         ii = ii + 1;
@@ -3877,7 +3878,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         Term.Trap(_) => {},
         // the panic law lowers inline (the emission walk)
         _ => {
-          return Result.Err("isel_amd64: term not in the slice");
+          return Result.Err("isel_amd64: term not in the slice; fn " + f.name + ")");
         },
       }
       bi = bi + 1;
@@ -4652,7 +4653,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         if gc > 0 {
           if gi + gc > 6 {
             if si + gc > ARGWIN_CAP {
-              return Result.Err("isel_amd64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots");
+              return Result.Err("isel_amd64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots; fn " + f.name + ")");
             }
             let mut q2: usize = 0;
             while q2 < glanes.len() {
@@ -4689,7 +4690,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         if fc > 0 {
           if fi + fc > 8 {
             if si + fc > ARGWIN_CAP {
-              return Result.Err("isel_amd64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots");
+              return Result.Err("isel_amd64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots; fn " + f.name + ")");
             }
             let mut q3: usize = 0;
             while q3 < flanes.len() {
@@ -4731,7 +4732,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       if lane_is_flty(pln) {
         if fi >= 8 {
           if si >= ARGWIN_CAP {
-            return Result.Err("isel_amd64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots");
+            return Result.Err("isel_amd64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots; fn " + f.name + ")");
           }
           sparams.push(vreg);
           sseat.push(si);
@@ -4759,7 +4760,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       } else {
         if gi >= 6 {
           if si >= ARGWIN_CAP {
-            return Result.Err("isel_amd64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots");
+            return Result.Err("isel_amd64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots; fn " + f.name + ")");
           }
           sparams.push(vreg);
           sseat.push(si);
@@ -6893,7 +6894,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 }
               };
               if gc2 > 5 || fc2 > 8 {
-                return Result.Err("isel_amd64: a row call result exceeds the ret seats (5 gpr + 8 float; reg " + format("{}", ins.dst as i64) + ")");
+                return Result.Err("isel_amd64: a row call result exceeds the ret seats (5 gpr + 8 float; fn " + f.name + ", reg " + format("{}", ins.dst as i64) + ")");
               }
               // phase A: every seat parks to its lane's slot
               {
@@ -7156,7 +7157,7 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 }
               };
               if gc > 5 || fc > 8 {
-                return Result.Err("isel_amd64: a row return exceeds the ret seats (5 gpr + 8 float — split the payload or heap it; reg " + format("{}", r as i64) + ")");
+                return Result.Err("isel_amd64: a row return exceeds the ret seats (5 gpr + 8 float — split the payload or heap it; fn " + f.name + ", reg " + format("{}", r as i64) + ")");
               }
               // phase A: park every homed lane to its slot
               {
@@ -8815,7 +8816,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                 ci2 = ci2 + 1;
               }
               if si2 > ARGWIN_CAP {
-                return Result.Err("isel_arm64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots");
+                return Result.Err("isel_arm64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots; fn " + f.name + ")");
               }
             };
             // H1a: a Buf2 call result defines TWO adjacent vregs
@@ -8941,7 +8942,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
             }
           },
           _ => {
-            return Result.Err("isel_arm64: op '" + ir_op_kind_name(b.insts.get(ii).get().op) + "' not in the integer slice");
+            return Result.Err("isel_arm64: op '" + ir_op_kind_name(OpRef { op: b.insts.get(ii).get().op }) + "' not in the integer slice");
           },
         }
         ii = ii + 1;
@@ -9021,7 +9022,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
         Term.Trap(_) => {},
         // the panic law lowers inline (the emission walk)
         _ => {
-          return Result.Err("isel_arm64: term not in the slice");
+          return Result.Err("isel_arm64: term not in the slice; fn " + f.name + ")");
         },
       }
       bi = bi + 1;
@@ -9810,7 +9811,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
         if gc > 0 {
           if gi + gc > 8 {
             if si + gc > ARGWIN_CAP {
-              return Result.Err("isel_arm64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots");
+              return Result.Err("isel_arm64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots; fn " + f.name + ")");
             }
             let mut q2: usize = 0;
             while q2 < glanes.len() {
@@ -9847,7 +9848,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
         if fc > 0 {
           if fi + fc > 8 {
             if si + fc > ARGWIN_CAP {
-              return Result.Err("isel_arm64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots");
+              return Result.Err("isel_arm64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots; fn " + f.name + ")");
             }
             let mut q3: usize = 0;
             while q3 < flanes.len() {
@@ -9894,7 +9895,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
       if lane_is_flty(pln) {
         if fi >= 8 {
           if si >= ARGWIN_CAP {
-            return Result.Err("isel_arm64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots");
+            return Result.Err("isel_arm64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots; fn " + f.name + ")");
           }
           sparams.push(vreg);
           sseat.push(si);
@@ -9917,7 +9918,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
       } else {
         if gi >= 8 {
           if si >= ARGWIN_CAP {
-            return Result.Err("isel_arm64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots");
+            return Result.Err("isel_arm64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots; fn " + f.name + ")");
           }
           sparams.push(vreg);
           sseat.push(si);
@@ -11664,7 +11665,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                 }
               };
               if gc2 > 8 || fc2 > 8 {
-                return Result.Err("isel_arm64: a row call result exceeds the ret seats (8 gpr + 8 float; reg " + format("{}", ins.dst as i64) + ")");
+                return Result.Err("isel_arm64: a row call result exceeds the ret seats (8 gpr + 8 float; fn " + f.name + ", reg " + format("{}", ins.dst as i64) + ")");
               }
               // phase A: every seat parks to its lane's slot
               {

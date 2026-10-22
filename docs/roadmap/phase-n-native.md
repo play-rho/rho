@@ -468,6 +468,37 @@ and `intrinsics.native` (D6).
       whole session), the self lane green on the oin family
       whole, canary byte-identical, self-build whole. The full
       gate rides the flight's landing.]
+      [SESSION 82 (2026-10-22) — RING80'S FINDING CLOSED: the
+      wide-row seat law. Ring80's leg 2 died at the isel
+      (ret-seats refusal, reg 434): the self compiler's own
+      subst_op RETURNED IrOp by value, and lay.rho's payload
+      law (nested enums widen by their full row; string
+      payloads seat two lanes) makes IrOp.Store a 10-lane gpr
+      row — past arm64's 8 ret seats (args were never the
+      failure: the 12-slot window spills what the register
+      seats refuse). The law: IrOp and Term never cross a call
+      by value — both ride heap boxes (OpRef/TermRef) rewritten
+      IN PLACE (one box per walk, hoisted above the inst loop —
+      the staged two-box form allocated twice per inst). The
+      audit's own find: subst_term -> Term was the ONE other
+      >5-lane survivor (BrIf = 8 lanes; arm64 takes it exactly,
+      amd64's 5-gpr ret law does NOT — the future amd64 ring
+      would have refused it 2h in, ring80's own shape); boxed
+      with the same law, the read-only Term args stay by-value
+      (8 lanes ride the arg window on both ISAs). With it the
+      isel refusals NAME THE FN (every arg-window/ret-seat/
+      not-in-slice text on both isels). Gates: corpus 425/425
+      (after the fifth stale-binary instance — build/rho was
+      ring80-era while boot/src carried session 81's cuts; the
+      same 7 rows green on the rebuild), battery_ir 9/9,
+      battery_native 132/132, canary byte-identical twice, fmt
+      fixpoint, the store family through rho-self, the self-
+      build whole; the native proof rides the re-flight. With
+      the cut the gate gains leg 9c (tools/seatlaw.sh, red/green
+      proved): no production fn returns IrOp/Term by value —
+      bare or Result[/Option[/tuple-wrapped; the seat class is
+      invisible to every wasm-road test, so the leg is the only
+      witness that fires before a flight does.]
       [SESSION 81'S AUDIT (2026-10-22, cuts 1-7) settled the
       assignment-lane TEXT debt the 11a-r2 record above names:
       the refusal is named by the binding on both compilers

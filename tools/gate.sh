@@ -483,6 +483,14 @@ exit $bad' || fail "dump determinism"
 leg 9 "port map"
 cap 60 python3 tools/portmap.py --check || fail "port map drift"
 
+# ---- 9c: the wide-row seat law, statically (session 82, ring80's
+# class): no production fn may RETURN IrOp/Term by value (bare or
+# Result[/Option[/tuple-wrapped — the 10/9/8-lane rows exceed the
+# native ret seats; the wasm road cannot see the law, so without
+# this leg the first witness is a native ring flight hours in)
+leg "9c" "wide-row seat law (no by-value IrOp/Term returns)"
+cap 60 ./tools/seatlaw.sh || fail "the seat law (tools/seatlaw.sh)"
+
 # ---- 9b: the wasm-side ABI conformance leg (W.0.2.3g, plan §3.7's
 # wasm cut): the vtable-record law asserted on an EMITTED binary —
 # records at 8192, drop seats hold their walker ids, the pool

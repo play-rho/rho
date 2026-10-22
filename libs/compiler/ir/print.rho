@@ -23,6 +23,7 @@ use model.IrTy;
 use model.BinKind;
 use model.CmpKind;
 use model.IrOp;
+use model.OpRef;
 use model.Term;
 use model.Val;
 use model.render_val;
@@ -53,8 +54,8 @@ fn args_text(args: Vec[Val]) -> string {
   }
   return out;
 }
-fn op_text(op: IrOp) -> string {
-  match op {
+fn op_text(ob: OpRef) -> string {
+  match ob.op {
     IrOp.Const(v) => {
       return "const " + val_or_none(v);
     },
@@ -234,7 +235,7 @@ pub fn print_func(f: IrFunc) -> string {
     let mut ii: usize = 0;
     while ii < b.insts.len() {
       let ins = b.insts.get(ii).get();
-      out = out + "  %" + format("{}", ins.dst as i64) + " = " + op_text(ins.op) + "\n";
+      out = out + "  %" + format("{}", ins.dst as i64) + " = " + op_text(OpRef { op: ins.op }) + "\n";
       ii = ii + 1;
     }
     // a void function's ret carries a placeholder value that never

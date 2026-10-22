@@ -379,8 +379,11 @@ pub enum IrOp {
 // the op SHAPE for refusal diagnostics (N1.1f cut 6: the isel
 // fallbacks refused namelessly — "op not in the integer slice"
 // named no op, and the bisect paid for the missing word)
-pub fn ir_op_kind_name(op: IrOp) -> string {
-  match op {
+pub struct OpRef {
+  op: IrOp,
+}
+pub fn ir_op_kind_name(ob: OpRef) -> string {
+  match ob.op {
     IrOp.Const(_) => {
       return "Const";
     },
@@ -493,6 +496,11 @@ pub enum Term {
   BrIf(Val, u32, Vec[Val], u32, Vec[Val]),
   Trap(string),
   Unreachable,
+}
+// the Term twin of OpRef (subst_term's seat law — BrIf's 8-lane
+// row exceeds amd64's 5 gpr ret seats; see passes.rho's box law)
+pub struct TermRef {
+  term: Term,
 }
 pub struct IrParam {
   reg: u32,

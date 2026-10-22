@@ -19,6 +19,8 @@ use model.IrTy;
 use model.BinKind;
 use model.CmpKind;
 use model.IrOp;
+use model.OpRef;
+use model.TermRef;
 use model.Term;
 use model.Inst;
 use model.IrParam;
@@ -174,8 +176,8 @@ fn mask_shift(b: i64, t: IrTy) -> i64 {
 // means the op TRAPS at these values (the fold materializes the
 // panic), Option.None means the op does not fold (ambiguous law or
 // non-foldable shape — it stays as an instruction)
-fn try_fold(op: IrOp, dst_ty: IrTy) -> Result[Option[Val], string] {
-  match op {
+fn try_fold(ob: OpRef, dst_ty: IrTy) -> Result[Option[Val], string] {
+  match ob.op {
     IrOp.Bin(k, a, b) => {
       // float kinds fold in f64
       match k {
@@ -414,13 +416,22 @@ fn subst_val(v: Val, sub: Vec[Option[Val]]) -> Val {
 // cannot carry (unsafe); the escape pass's immediates are
 // STORED values at the field's own lane, and f32 traffic is
 // banned from forwarding outright (safe)
-fn subst_op(op: IrOp, sub: Vec[Option[Val]], cast_imm: bool) -> IrOp {
-  match op {
+// the native ABI seats row values at call boundaries in registers
+// (8 gpr + 8 float per class on arm64, 5 gpr on amd64) — IrOp's
+// wide variants (Store 10 lanes, SlotSet 9) exceed the ret seats,
+// and Term's BrIf (8 lanes) exceeds amd64's 5, so neither enum
+// may cross a call by value: both ride a heap box (OpRef/TermRef,
+// model.rho — the refusal text's own remedy: heap it). The box is
+// seeded with the source and rewritten IN PLACE — one box per walk
+fn subst_op(mut ob: OpRef, sub: Vec[Option[Val]], cast_imm: bool) {
+  match ob.op {
     IrOp.Bin(k, a, b) => {
-      return IrOp.Bin(k, subst_val(a, sub), subst_val(b, sub));
+      ob.op = IrOp.Bin(k, subst_val(a, sub), subst_val(b, sub));
+      return;
     },
     IrOp.Cmp(k, a, b) => {
-      return IrOp.Cmp(k, subst_val(a, sub), subst_val(b, sub));
+      ob.op = IrOp.Cmp(k, subst_val(a, sub), subst_val(b, sub));
+      return;
     },
     IrOp.Cast(t, v) => {
       // LANE-AWARE (session 58): a Reg -> Reg substitution is
@@ -434,35 +445,44 @@ fn subst_op(op: IrOp, sub: Vec[Option[Val]], cast_imm: bool) -> IrOp {
         Val.Reg(_) => {
           match subst_val(v, sub) {
             Val.Reg(nv) => {
-              return IrOp.Cast(t, Val.Reg(nv));
+              ob.op = IrOp.Cast(t, Val.Reg(nv));
+              return;
             },
             Val.I64(x2) => {
               if cast_imm {
-                return IrOp.Cast(t, Val.I64(x2));
+                ob.op = IrOp.Cast(t, Val.I64(x2));
+                return;
               }
-              return IrOp.Cast(t, v);
+              ob.op = IrOp.Cast(t, v);
+              return;
             },
             Val.F64v(x3) => {
               if cast_imm {
-                return IrOp.Cast(t, Val.F64v(x3));
+                ob.op = IrOp.Cast(t, Val.F64v(x3));
+                return;
               }
-              return IrOp.Cast(t, v);
+              ob.op = IrOp.Cast(t, v);
+              return;
             },
             _ => {
-              return IrOp.Cast(t, v);
+              ob.op = IrOp.Cast(t, v);
+              return;
             },
           }
         },
         _ => {
-          return IrOp.Cast(t, v);
+          ob.op = IrOp.Cast(t, v);
+          return;
         },
       }
     },
     IrOp.Neg(v) => {
-      return IrOp.Neg(subst_val(v, sub));
+      ob.op = IrOp.Neg(subst_val(v, sub));
+      return;
     },
     IrOp.Not(v) => {
-      return IrOp.Not(subst_val(v, sub));
+      ob.op = IrOp.Not(subst_val(v, sub));
+      return;
     },
     IrOp.Call(name, args) => {
       let mut out = Vec[Val] { buf: [], n: 0 };
@@ -471,13 +491,16 @@ fn subst_op(op: IrOp, sub: Vec[Option[Val]], cast_imm: bool) -> IrOp {
         out.push(subst_val(args.get(i).get(), sub));
         i = i + 1;
       }
-      return IrOp.Call(name, out);
+      ob.op = IrOp.Call(name, out);
+      return;
     },
     IrOp.GSet(key, v) => {
-      return IrOp.GSet(key, subst_val(v, sub));
+      ob.op = IrOp.GSet(key, subst_val(v, sub));
+      return;
     },
     IrOp.CallFn(pair, args, nret) => {
-      return IrOp.CallFn(subst_val(pair, sub), args, nret);
+      ob.op = IrOp.CallFn(subst_val(pair, sub), args, nret);
+      return;
     },
     // args stay UNsubstituted: the lowering parks every arg in
     // a typed reg because IrTy carries no fn signature — an
@@ -486,10 +509,12 @@ fn subst_op(op: IrOp, sub: Vec[Option[Val]], cast_imm: bool) -> IrOp {
     // 82: an i64 immediate became an i32 lane and trapped; an
     // f64 one made the fn type-invalid)
     IrOp.Load(t, a, off) => {
-      return IrOp.Load(t, subst_val(a, sub), off);
+      ob.op = IrOp.Load(t, subst_val(a, sub), off);
+      return;
     },
     IrOp.Store(t, a, v, off) => {
-      return IrOp.Store(t, subst_val(a, sub), subst_val(v, sub), off);
+      ob.op = IrOp.Store(t, subst_val(a, sub), subst_val(v, sub), off);
+      return;
     },
     // W.0.2.3h h4: the atomic family's operands substitute
     // (Reg->Reg forwarding rides the register); the sub/width
@@ -501,19 +526,24 @@ fn subst_op(op: IrOp, sub: Vec[Option[Val]], cast_imm: bool) -> IrOp {
         out.push(subst_val(ops.get(i).get(), sub));
         i = i + 1;
       }
-      return IrOp.Atomic(asub, wide, aoff, out);
+      ob.op = IrOp.Atomic(asub, wide, aoff, out);
+      return;
     },
     IrOp.Retain(v) => {
-      return IrOp.Retain(subst_val(v, sub));
+      ob.op = IrOp.Retain(subst_val(v, sub));
+      return;
     },
     IrOp.TagOf(v) => {
-      return IrOp.TagOf(subst_val(v, sub));
+      ob.op = IrOp.TagOf(subst_val(v, sub));
+      return;
     },
     IrOp.SlotGet(k, row, idx) => {
-      return IrOp.SlotGet(k, subst_val(row, sub), idx);
+      ob.op = IrOp.SlotGet(k, subst_val(row, sub), idx);
+      return;
     },
     IrOp.SlotSet(k, row, v, idx) => {
-      return IrOp.SlotSet(k, subst_val(row, sub), subst_val(v, sub), idx);
+      ob.op = IrOp.SlotSet(k, subst_val(row, sub), subst_val(v, sub), idx);
+      return;
     },
     IrOp.EnumCtor(args, n) => {
       let mut out = Vec[Val] { buf: [], n: 0 };
@@ -522,36 +552,47 @@ fn subst_op(op: IrOp, sub: Vec[Option[Val]], cast_imm: bool) -> IrOp {
         out.push(subst_val(args.get(i).get(), sub));
         i = i + 1;
       }
-      return IrOp.EnumCtor(out, n);
+      ob.op = IrOp.EnumCtor(out, n);
+      return;
     },
     IrOp.BufLit(s) => {
-      return IrOp.BufLit(s);
+      ob.op = IrOp.BufLit(s);
+      return;
     },
     IrOp.CloRef(n, b) => {
-      return IrOp.CloRef(n, subst_val(b, sub));
+      ob.op = IrOp.CloRef(n, subst_val(b, sub));
+      return;
     },
     IrOp.WalkStamp(b, idx) => {
-      return IrOp.WalkStamp(subst_val(b, sub), idx);
+      ob.op = IrOp.WalkStamp(subst_val(b, sub), idx);
+      return;
     },
     IrOp.WalkStampId(b3, id3) => {
-      return IrOp.WalkStampId(subst_val(b3, sub), id3);
+      ob.op = IrOp.WalkStampId(subst_val(b3, sub), id3);
+      return;
     },
     IrOp.WalkStampReg(b3r, id3r) => {
-      return IrOp.WalkStampReg(subst_val(b3r, sub), id3r);
+      ob.op = IrOp.WalkStampReg(subst_val(b3r, sub), id3r);
+      return;
     },
     IrOp.Release(v) => {
-      return IrOp.Release(subst_val(v, sub));
+      ob.op = IrOp.Release(subst_val(v, sub));
+      return;
     },
     _ => {
-      return op;
+      return;
     },
   }
-  return op;
+  return;
 }
-fn subst_term(t: Term, sub: Vec[Option[Val]]) -> Term {
-  match t {
+// the Term twin of subst_op's box law: BrIf's 8-lane row exceeds
+// amd64's 5 gpr ret seats (arm64's 8 passes exactly), so the term
+// rewrites in place through a heap box — never by value
+fn subst_term(mut tb: TermRef, sub: Vec[Option[Val]]) {
+  match tb.term {
     Term.Ret(v) => {
-      return Term.Ret(subst_val(v, sub));
+      tb.term = Term.Ret(subst_val(v, sub));
+      return;
     },
     Term.Br(b, args) => {
       let mut out = Vec[Val] { buf: [], n: 0 };
@@ -560,7 +601,8 @@ fn subst_term(t: Term, sub: Vec[Option[Val]]) -> Term {
         out.push(subst_val(args.get(i).get(), sub));
         i = i + 1;
       }
-      return Term.Br(b, out);
+      tb.term = Term.Br(b, out);
+      return;
     },
     Term.BrIf(c, bt, at, be, ae) => {
       let mut a1 = Vec[Val] { buf: [], n: 0 };
@@ -575,13 +617,14 @@ fn subst_term(t: Term, sub: Vec[Option[Val]]) -> Term {
         a2.push(subst_val(ae.get(j).get(), sub));
         j = j + 1;
       }
-      return Term.BrIf(subst_val(c, sub), bt, a1, be, a2);
+      tb.term = Term.BrIf(subst_val(c, sub), bt, a1, be, a2);
+      return;
     },
     _ => {
-      return t;
+      return;
     },
   }
-  return t;
+  return;
 }
 // the fold pass: one forward walk per block, substituting folded
 // constants into every later operand; a trapping fold truncates the
@@ -596,7 +639,7 @@ fn used_outside(nf: IrFunc, def_block: Vec[i32], r: u32) -> bool {
       let b = nf.blocks.get(bi).get();
       let mut ii: usize = 0;
       while ii < b.insts.len() {
-        if op_uses(b.insts.get(ii).get().op, r) {
+        if op_uses(OpRef { op: b.insts.get(ii).get().op }, r) {
           return true;
         }
         ii = ii + 1;
@@ -667,6 +710,9 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
       r0 = r0 + 1;
     }
   };
+  // one op box for the whole walk — re-seeded per inst, rewritten
+  // in place (the alloc never rides the per-inst loop)
+  let mut box2 = OpRef { op: IrOp.MemSize };
   let mut bi: usize = 0;
   while bi < nf.blocks.len() {
     let b = nf.blocks.get(bi).get();
@@ -676,7 +722,9 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
     let mut ii: usize = 0;
     while ii < b.insts.len() {
       let ins = b.insts.get(ii).get();
-      let op2 = subst_op(ins.op, sub, false);
+      box2.op = ins.op;
+      subst_op(mut box2, sub, false);
+      let op2 = box2.op;
       let mut all_imm = true;
       // every operand immediate?
       match op2 {
@@ -746,7 +794,7 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
         continue;
       }
       if all_imm {
-        match try_fold(op2, nf.ty_of(ins.dst)) {
+        match try_fold(OpRef { op: op2 }, nf.ty_of(ins.dst)) {
           Result.Err(msg) => {
             // the panic materializes: truncate here, trap the block
             trapped = true;
@@ -778,8 +826,9 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
     }
     if !trapped {
       nf.blocks.get(bi).get().insts = kept;
-      let t = nf.blocks.get(bi).get().term;
-      nf.blocks.get(bi).get().term = subst_term(t, sub);
+      let tbox = TermRef { term: nf.blocks.get(bi).get().term };
+      subst_term(mut tbox, sub);
+      nf.blocks.get(bi).get().term = tbox.term;
     }
     bi = bi + 1;
   }
@@ -798,7 +847,7 @@ fn reg_used(f: IrFunc, r: u32, skip_block: u32, skip_inst: usize) -> bool {
         continue;
       }
       let ins = b.insts.get(ii).get();
-      match op_uses(ins.op, r) {
+      match op_uses(OpRef { op: ins.op }, r) {
         true => {
           return true;
         },
@@ -837,8 +886,8 @@ fn vals_use(vs: Vec[Val], r: u32) -> bool {
   }
   return false;
 }
-fn op_uses(op: IrOp, r: u32) -> bool {
-  match op {
+fn op_uses(ob: OpRef, r: u32) -> bool {
+  match ob.op {
     IrOp.Bin(k, a, b) => {
       return val_uses(a, r) || val_uses(b, r);
     },
@@ -1067,7 +1116,7 @@ fn single_use(f: IrFunc, r: u32, user_block: u32, user_idx: usize) -> bool {
         ii = ii + 1;
         continue;
       }
-      if op_uses(b.insts.get(ii).get().op, r) {
+      if op_uses(OpRef { op: b.insts.get(ii).get().op }, r) {
         uses = uses + 1;
       }
       ii = ii + 1;
@@ -1287,7 +1336,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
           ci = ci + 1;
           continue;
         }
-        if !esc_op_mentions(ins.op, r, cand_of, alias_cand) {
+        if !esc_op_mentions(OpRef { op: ins.op }, r, cand_of, alias_cand) {
           ci = ci + 1;
           continue;
         }
@@ -1713,6 +1762,8 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   };
   // the rewrite walk: drop the live candidates' allocs, stores,
   // retains, and releases; the loads vanish via sub
+  // one op box for the whole rewrite (fold_func's own law)
+  let mut boxr = OpRef { op: IrOp.MemSize };
   let mut rw: usize = 0;
   while rw < nf.blocks.len() {
     let b = nf.blocks.get(rw).get();
@@ -1777,7 +1828,9 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
         _ => {},
       }
       if !drop_inst {
-        let repl = Inst { dst: ins.dst, op: subst_op(ins.op, sub, true) };
+        boxr.op = ins.op;
+        subst_op(mut boxr, sub, true);
+        let repl = Inst { dst: ins.dst, op: boxr.op };
         kept.push(repl);
       }
       ii = ii + 1;
@@ -1785,7 +1838,9 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
     // the substitution is UNCONDITIONAL: a consumer of a
     // substituted load may sit in a block that drops nothing
     nf.blocks.get(rw).get().insts = kept;
-    nf.blocks.get(rw).get().term = subst_term(b.term, sub);
+    let tbox = TermRef { term: b.term };
+    subst_term(mut tbox, sub);
+    nf.blocks.get(rw).get().term = tbox.term;
     rw = rw + 1;
   }
   return nf;
@@ -1845,8 +1900,8 @@ fn esc_mentions_args(args: Vec[Val], r: u32) -> bool {
   return false;
 }
 // does the op mention the candidate r or any of its aliases?
-fn esc_op_mentions(op: IrOp, r: u32, cand_of: Vec[i32], alias_cand: Vec[i32]) -> bool {
-  match op {
+fn esc_op_mentions(ob: OpRef, r: u32, cand_of: Vec[i32], alias_cand: Vec[i32]) -> bool {
+  match ob.op {
     IrOp.Const(v) => {
       return esc_hit(v, r, cand_of, alias_cand);
     },
