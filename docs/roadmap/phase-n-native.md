@@ -241,17 +241,28 @@ and `intrinsics.native` (D6).
       the tail — whether isel (+ emit/write) fit what remains
       of the 3h. The re-flight answers it.]
       NEXT (the live view): the 0.3.0 release cut — the close-out
-      arc and its review are LANDED (the records below); ring82
-      (the release cut's flight on the session-83 stack: the
-      Unreachable seat, the closure return frame, the bound-
-      method Self resolution) parks the native child, then
-      tools/release.sh 0.3.0 cuts the artifacts (the ring's CI
-      form over the parked child is a release leg) and the tag
-      lands. The interpreted child's runtime (~4.5h whole) and
-      the smoke's fuel accommodation (2^38 since session 83 —
-      the 11a-r2/session-81 stack pushed native81's build past
-      2^36, pre-existing at af496d9) are the row's standing
-      measurements.
+      arc and its review are LANDED (the records below); the
+      release flight's saga: ring82 died without a verdict
+      (session teardown, stale lock), ring82b (16:52 → 22:55,
+      RHO_RING2_CAP=6h) died AT CAP in leg 2's emit/write tail
+      (lowering ~2h + isel + a tail that outran every prior
+      measure; no wedge — patience was the only thing short).
+      Session 86 landed the fully-proven prep ladder FIRST (the
+      interpreter's two perf cuts, -26.2% measured — every
+      interpreted lane including the child build rides them; the
+      native lib.rho split complete, 19,588 → 942, pure moves
+      with the collision-law find on the way) and re-flies as
+      ring82c on that stack with RHO_RING2_CAP=32400; when it
+      parks the native child, tools/release.sh 0.3.0 cuts the
+      artifacts (the ring's CI form over the parked child is a
+      release leg) and the tag lands. The interpreted child's
+      runtime on the fast stack (~4.5-5h at the old pace, the
+      DT cut should pull it under 4h) and the smoke's fuel
+      accommodation (2^38 since session 83) are the row's
+      standing measurements; session 85's wasmtime-lane
+      experiment (the FULL native self-build in ~11 minutes
+      under wasmtime vs 4.5h+ interpreted) is the standing
+      policy question for the dev lane.
       [THE CLOSE-OUT REGISTERED 2026-10-21 session 77
       (docs-only; ring77 in the air while the review's probe
       work was read-only): the std.native arc expands into

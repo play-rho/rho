@@ -82,30 +82,44 @@ fmt-clean and gate leg 4 proves the fixpoint.
 | `wip/` | design sketches — not part of any build |
 
 **File-size law**: no source file exceeds 2,000 lines. The law is
-**currently violated** — worst `backends/native/lib.rho` (16.9k
-after the N1.1f-cut-6 fnv.rho seam landed 2026-10-15; 17.1k
-before it), `ir/lower.rho` (12.3k) and `check/lib.rho`
-(8.3k) — and the repayment is staged: the first pure-move cuts
-landed 2026-10-14 (`backends/native/regfile.rho` — regs/ABI/
-targets/regalloc; `emit.rho` — the Asm builder; `mn.rho` — the
-mnemonic layer, 124 fns; each proven inert by the byte pins and
-both canaries). The remaining `lib.rho` seams are mapped: the
-amd64 isel helpers (491-2133 band), the shared lane-park/parallel-
-move twins (2134-2652, 5953-6490), the amd64 isel body (2653-5952),
-the arm64 isel (6491-9954), `rt_amd64` (the runtime + F1-F3 amd64,
-~11001-14778), `rt_arm64` + module assembly (14779-17027) — the
-cross-band inventory: `rt_amd64` calls `rt_emit_pt_arm64`, the
-arm64 print builders reference the amd64 twins in shared emit
-helpers, and dozens of private `fn emit_*` helpers cross the
-rt/isel seam (they must go `pub` at the cut). THE SPLIT LAW from
-the first stage: sibling files import by bare stem, `pub use` in
+**currently violated** — worst `ir/lower.rho` (13.1k),
+`check/lib.rho` (9.3k), `battery_native.rho` (8.5k),
+`driver/lib.rho` (5.5k), `boot/src/check_stmt.c` (5.3k), and the
+native package's split-era siblings (`iselh.rho` 4.4k,
+`amd64_isel.rho` 4.1k, `rt_arm64.rho` 3.8k, `arm64_isel.rho`
+3.8k, `rt_amd64.rho` 3.2k) — the repayment is staged: the first
+pure-move cuts landed 2026-10-14 (`regfile.rho`, `emit.rho`,
+`mn.rho`), and **the whole mapped `lib.rho` seam ladder LANDED
+2026-10-23 (session 86)**: `fnv.rho` before it, then `rt_arm64`,
+`rt_amd64` (+`emit_io_open_amd64`), `iselh` (the gating cut — the
+shared selector state, both ISAs' emit helpers, the pm twins,
+`row_w`/`is_row`; 126 private fns went `pub` at the cut), the
+entry stubs + `pair_tail_ok` join, and the isel bodies
+(`amd64_isel.rho`/`arm64_isel.rho`) — `lib.rho` is the facade at
+942 lines, every cut a pure move proven by the byte pins + both
+canaries + the batteries. The remaining >2k native siblings need
+REAL refactoring (the one-fn isel bodies, the rt dispatchers), not
+moves — that is the staged-modernization wave's own work, as is
+the lower/check split (the `ck`/`lw` state threads everywhere; no
+pure seams remain there). New surface lands in new files.
+THE SPLIT LAWS (three from the first stage, three more from the
+ladder): (1) sibling files import by bare stem, `pub use` in
 `lib.rho` re-exports per-symbol (the braced form binds but does
-NOT re-export), and on case-insensitive filesystems a module file
-must never share its name with an exported type (`asm.rho` vs
-`pub struct Asm` resolved as the file — cost the rename to
-`emit.rho`/`regfile.rho`). The staged-modernization plan folds the
-rest into the post-0.3.0 wave; new surface lands in new files (the
-`W.0.2.3b` tuple slice was the first planned that way).
+NOT re-export); (2) a module file must never share its stem with
+a facade-exported TYPE on case-insensitive filesystems
+(`asm.rho` vs `pub struct Asm`) — NOR, exact-case, with ANY
+exported symbol (`isel_amd64.rho` shadowed the pub fn
+`isel_amd64` on battery_native's item-level import: the resolver
+stats the file first, interior files are package-private from
+outside, and the whole battery module refused — pinned by
+`tests/modsys/collide_*`); (3) the first stage's mapped seams;
+(4) siblings may import siblings (spec §4) but NEVER their own
+facade — helper layers move BEFORE the bodies that call them;
+(5) the leaf test for a candidate band is a comment-AND-string-
+stripped scan: refusal-message strings ("isel_amd64: not a gpr")
+read as calls in a naive grep and fake a dependency edge;
+(6) `rho fmt` prints to stdout — the fixpoint check compares
+stdout, never mtime.
 
 **Docs size law** (the `D1` split, 2026-10-11): `TODO.md` was a
 9,107-line monolith and is now an index; the same 2,000-line law binds
