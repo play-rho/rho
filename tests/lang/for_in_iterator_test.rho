@@ -16,7 +16,9 @@
 // out: w=hey
 // out: early-9
 // out: reborn-7
-struct Countdown { n: i32 }
+struct Countdown {
+  n: i32,
+}
 impl Iterator[i32] for Countdown {
   fn next(mut self) -> Option[i32] {
     if self.n > 0 {
@@ -26,7 +28,10 @@ impl Iterator[i32] for Countdown {
     return Option.None;
   }
 }
-struct Wrap[T] { v: T, times: i32 }
+struct Wrap[T] {
+  v: T,
+  times: i32,
+}
 impl[T] Iterator[T] for Wrap[T] {
   fn next(mut self) -> Option[T] {
     if self.times > 0 {

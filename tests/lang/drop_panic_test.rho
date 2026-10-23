@@ -3,14 +3,16 @@
 // law); the guard's death line is absent from stdout.
 // exit: 101
 // out: before
-struct P { n: i32 }
+struct P {
+  n: i32,
+}
 impl Drop for P {
   fn drop(mut self) {
     printf("p dead\n");
   }
 }
 fn main() -> i32 {
-  let p = P{n: 1};
+  let p = P { n: 1 };
   printf("before\n");
   panic("boom");
 }

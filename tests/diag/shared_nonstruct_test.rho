@@ -1,4 +1,8 @@
 // spec: type-system §27-1 — Shared[T] wraps a struct reference
 // expect: wraps a struct reference
-struct W { s: Shared[i32] }
-fn main() -> i32 { return 0; }
+struct W {
+  s: Shared[i32],
+}
+fn main() -> i32 {
+  return 0;
+}

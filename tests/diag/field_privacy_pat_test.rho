@@ -1,0 +1,12 @@
+// spec: type-system §29 (W.0.3.0a) — binding a package-private field
+// in a struct pattern outside the declaring package tree refuses
+// expect: the field 'buf' of 'Vec' is package-private
+use std.collections.Vec;
+fn main() -> i32 {
+  let v: Vec[i32] = Vec.default();
+  match v {
+    Vec { buf: b, n: k } => {
+      return 0;
+    },
+  }
+}

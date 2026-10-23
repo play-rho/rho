@@ -8,6 +8,7 @@
 // helpers the isel bodies share go pub at the cut, the seam map's
 // own law).
 use std.collections.Vec;
+use std.collections.vec_of;
 use std.wasm.f64_bits;
 use std.wasm.f32_bits;
 use regfile.Reg;
@@ -1605,7 +1606,7 @@ pub fn emit_spill_load(mut a: Asm, dst: i32, slot: i32) {
 // (i-class) over the same SIB/REX law the word loads ride; opc2
 // < 0 means the one-byte opcode form
 pub fn emit_amd64_loadx(mut a: Asm, dr: i32, br: i32, off: i32, rexw: bool, opc2: i32) {
-  let mut pre = Vec[i32] { buf: [], n: 0 };
+  let mut pre: Vec[i32] = Vec.default();
   pre.push(15);
   pre.push(opc2);
   if off < 128 {
@@ -2636,7 +2637,7 @@ pub fn isel_use_counts(f: IrFunc) -> Vec[i32] {
     }
     bi = bi + 1;
   }
-  return Vec[i32] { buf: out, n: f.next_reg as usize };
+  return vec_of(out);
 }
 // THE SLOT-REUSE COLORING (the ring's 10-19 leg-2 blocker retired
 // at the root): every granting walk — the slot-only rows, the
@@ -2668,8 +2669,8 @@ pub fn slot_reuse_color(mut sel: Sel, f: IrFunc, base: Vec[i32], ivs: Vec[Interv
   // the seat held BEFORE the block, a backedge's write AFTER the
   // uses).
   let nb = f.blocks.len();
-  let mut emin = Vec[i32] { buf: [], n: 0 };
-  let mut emax = Vec[i32] { buf: [], n: 0 };
+  let mut emin: Vec[i32] = Vec.default();
+  let mut emax: Vec[i32] = Vec.default();
   {
     let mut bi0: usize = 0;
     while bi0 < nb {
@@ -2716,8 +2717,8 @@ pub fn slot_reuse_color(mut sel: Sel, f: IrFunc, base: Vec[i32], ivs: Vec[Interv
   };
   // the effective grant intervals: the params' extended, the
   // rest the walk's own
-  let mut estart = Vec[i32] { buf: [], n: 0 };
-  let mut eend = Vec[i32] { buf: [], n: 0 };
+  let mut estart: Vec[i32] = Vec.default();
+  let mut eend: Vec[i32] = Vec.default();
   {
     let mut bi2: usize = 0;
     while bi2 < nb {
@@ -2776,8 +2777,8 @@ pub fn slot_reuse_color(mut sel: Sel, f: IrFunc, base: Vec[i32], ivs: Vec[Interv
   // the interval's own start takes the LAST def). A Store defines
   // nothing (its dst field is unused) — the interval walk's own
   // law
-  let mut order = Vec[i32] { buf: [], n: 0 };
-  let mut seen = Vec[bool] { buf: [], n: 0 };
+  let mut order: Vec[i32] = Vec.default();
+  let mut seen: Vec[bool] = Vec.default();
   {
     let mut r: usize = 0;
     while r < nr {
@@ -2842,7 +2843,7 @@ pub fn slot_reuse_color(mut sel: Sel, f: IrFunc, base: Vec[i32], ivs: Vec[Interv
   // min_end >= the next start no slot can be free, so the
   // all-live fn (the honest ceiling's shape) never pays the
   // O(slots) scan — the coloring stays linear where nothing dies
-  let mut owner_end = Vec[i32] { buf: [], n: 0 };
+  let mut owner_end: Vec[i32] = Vec.default();
   let mut min_end: i64 = 2147483647;
   let mut oi: usize = 0;
   while oi < order.len() {
@@ -3186,7 +3187,7 @@ pub fn pm_emit_mov_amd64_w(mut a: Asm, dst: string, src: string, lane: i32) -> R
 // their homed dsts last (their slots were never touched, and the
 // dst homes are no pm targets so nothing overwrites them)
 pub fn pm_edge_amd64(mut sel: Sel, mut a: Asm, f: IrFunc, tgt: IrBlock, args: Vec[Val]) -> Result[i32, string] {
-  let mut pairs = Vec[PmPair] { buf: [], n: 0 };
+  let mut pairs: Vec[PmPair] = Vec.default();
   let mut qi: usize = 0;
   while qi < args.len() {
     match args.get(qi).get() {
@@ -3454,7 +3455,7 @@ pub fn pm_mov_arm64(mut a: Asm, dst: string, src: string) -> Result[bool, string
 // slot-slot bridge rides x10/x17-free paths: LDR x10, [sp]; STR
 // x10, [sp], the float bridge through v30)
 pub fn pm_edge_arm64(mut sel: Sel, mut a: Asm, f: IrFunc, tgt: IrBlock, args: Vec[Val]) -> Result[i32, string] {
-  let mut pairs = Vec[PmPair] { buf: [], n: 0 };
+  let mut pairs: Vec[PmPair] = Vec.default();
   let mut qi: usize = 0;
   while qi < args.len() {
     match args.get(qi).get() {

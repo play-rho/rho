@@ -91,20 +91,20 @@ pub fn elf_static_pool(machine: i32, code: []u8, pool: []u8, bsssz: i64) -> Resu
   // the code offset: each phdr shifts it past 64 + 56*phnum (the
   // writer's own law — e_entry, filesz, and the code all move
   // together)
-  let phnum: i64 = 1 + (if has_pool {
+  let phnum: i64 = 1 + if has_pool {
     1
   } else {
     0
-  }) + (if bsssz > 0 {
-    1
-  } else {
-    0
-  });
+  } + if bsssz > 0 {
+      1
+    } else {
+      0
+    };
   let mut coff: i64 = 64 + 56 * phnum;
   if machine != EM_X86_64 && machine != EM_AARCH64 {
     return Result.Err("elf: unknown e_machine " + format("{}", machine as i64));
   }
-  let w = W { b: Vec[u8] { buf: [], n: 0 } };
+  let w = W { b: Vec.default() };
   // e_ident: \x7fELF, 64-bit, little-endian, version 1, SysV
   w8(mut w, 127);
   // E

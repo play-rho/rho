@@ -18,7 +18,7 @@ use std.time.days_from_civil;
 fn main() -> i32 {
   printf("days={}\n", days_from_civil(2026, 10, 6));
   let c = time.civil_from_days(20732);
-  printf("back={}-{}-{}\n", c.y, c.m, c.d);
+  printf("back={}-{}-{}\n", c.y(), c.m(), c.d());
   printf("epoch={}\n", time.format_rfc3339(time.from_unix(0, 0)));
   let t = time.from_unix(days_from_civil(2026, 10, 6) * 86400 + 12 * 3600 + 34 * 60 + 56, 123456789);
   printf("frac={}\n", time.format_rfc3339(t));

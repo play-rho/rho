@@ -149,7 +149,7 @@ static bool fmt_dir_type_ok(const FmtDir *d, Ty *t, Node *arg) {
 // module's registry) — callers copy before mutating (the generic
 // instantiation rebinds the call to a clone).
 static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
-                               bool *arg_mut, usize nargs) {
+                               bool *arg_mut, usize nargs, Ty *want) {
     (void)arg_mut;   // marker pairing is B4.3's law
     Overload *hit = NULL;
     Subst *hit_subs = NULL;
@@ -245,6 +245,31 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
                 if (!tgs[g] || tgs[g]->kind == TY_VAR
                     || tgs[g]->kind == TY_ERR)
                     bound = false;
+            if (!bound && !generic_ctx) {
+                // §25 (W.0.3.0a): a self-less associated ctor takes
+                // its instance from the CONSUMER's want — the
+                // variant-ctor law's own: `let v: Vec[i32] =
+                // Vec.default();`
+                if (want && want->kind == TY_APP && hit->fn->u.fn.owner.id
+                    && sym_eq(want->u.app.name, hit->fn->u.fn.owner)
+                    && ALEN(want->u.app.args)
+                       == ALEN(hit->fn->u.fn.gparams)) {
+                    Subst *subs2 = NULL;
+                    for (usize g = 0; g < ALEN(hit->fn->u.fn.gparams);
+                         g++) {
+                        Subst sb = { hit->fn->u.fn.gparams[g].name,
+                                     want->u.app.args[g] };
+                        APUSH(subs2, sb);
+                    }
+                    hit_subs = subs2;
+                    tgs = subst_targets(c, hit->fn, hit_subs);
+                    bound = true;
+                    for (usize g = 0; g < ALEN(tgs); g++)
+                        if (!tgs[g] || tgs[g]->kind == TY_VAR
+                            || tgs[g]->kind == TY_ERR)
+                            bound = false;
+                }
+            }
             if (!bound && !generic_ctx) {
                 diag_err(e->span, "cannot infer the type "
                          "argument(s) of '%s'",
@@ -394,6 +419,20 @@ static Ty *check_variant_ctor(Ck *c, Node *e, Sem *vs, Ty *want) {
             diag_err(args[i]->span, "variant '%s' has no payload field '%s'",
                      sym_str(v->name), sym_str(names[i]));
             continue;
+        }
+        // §29 rides variant payload construction identically
+        {
+            Module *vhome = NULL;
+            TypeSym *vts = ck_lookup_type(c, c->cur_mod, en->u.enum_.name);
+            if (vts && vts->decl == en) vhome = vts->home;
+            if (!ck_field_visible(c, vhome, hit->is_pub)) {
+                diag_err(args[i]->span,
+                         "the field '%s' of '%s.%s' is package-private "
+                         "inside '%s'", sym_str(names[i]),
+                         sym_str(en->u.enum_.name), sym_str(v->name),
+                         ck_field_pkg(vhome));
+                continue;
+            }
         }
         Ty *pt = subs ? ck_subst_ty(c, hit->ty, subs) : hit->ty;
         Ty *t = ck_expr(c, args[i], pt);
@@ -1210,7 +1249,7 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             }
             Overload *hit = pick_overload(c, e, cands, e->u.call.args,
                                           e->u.call.arg_mut,
-                                          ALEN(e->u.call.args));
+                                          ALEN(e->u.call.args), want);
             if (!hit) return sem_set(e, ty_err())->ty;
             // §24-8: the death-check hook is never callable by name
             if (ck_is_drop_method(c, hit->fn)) {
@@ -1358,7 +1397,7 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             }
             Overload *hit = pick_overload(c, e, assoc, e->u.method.args,
                                           e->u.method.arg_mut,
-                                          ALEN(e->u.method.args));
+                                          ALEN(e->u.method.args), want);
             if (!hit) return sem_set(e, ty_err())->ty;
             s->fn = hit->fn;
             s->home = hit->home;
@@ -1788,6 +1827,17 @@ static void bind_pattern(Ck *c, Node *p, Ty *t, Map *reuse) {
                              sym_str(v->name), sym_str(b->u.name));
                     continue;
                 }
+                // §29 rides variant payload fields: binding a
+                // package-private payload field outside the
+                // declaring tree refuses
+                if (!ck_field_visible(c, ts->home, hit->is_pub)) {
+                    diag_err(p->span,
+                             "the field '%s' of '%s.%s' is package-private "
+                             "inside '%s'", sym_str(b->u.name),
+                             sym_str(en->u.enum_.name), sym_str(vname),
+                             ck_field_pkg(ts->home));
+                    continue;
+                }
                 Ty *pt = subs ? ck_subst_ty(c, hit->ty, subs) : hit->ty;
                 if (reuse) {
                     Local *hit2 = map_get(reuse, sym_str(b->u.name));
@@ -1837,6 +1887,16 @@ static void bind_pattern(Ck *c, Node *p, Ty *t, Map *reuse) {
             if (!hit) {
                 diag_err(p->span, "'%s' has no field '%s'", ty_fmt(t),
                          sym_str(p->u.pat_struct.fnames[i]));
+                continue;
+            }
+            // §29: binding a package-private field in a pattern
+            // refuses outside the declaring tree
+            if (!ck_field_visible(c, ts->home, hit->is_pub)) {
+                diag_err(p->span,
+                         "the field '%s' of '%s' is package-private "
+                         "inside '%s'",
+                         sym_str(p->u.pat_struct.fnames[i]),
+                         sym_str(t->u.app.name), ck_field_pkg(ts->home));
                 continue;
             }
             Ty *ft = subs ? ck_subst_ty(c, hit->ty, subs) : hit->ty;

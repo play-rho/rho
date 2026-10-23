@@ -1,6 +1,8 @@
 // spec: W.0.2.3h h4 (§27-1) — s.get() takes no arguments
 // expect: s.get() takes no arguments
-struct T { v: i32 }
+struct T {
+  v: i32,
+}
 fn probe(s: Shared[T]) -> i32 {
   return s.get(1).v;
 }

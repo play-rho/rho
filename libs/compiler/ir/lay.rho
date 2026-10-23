@@ -38,20 +38,20 @@ use std.collections.Vec;
 pub const LHDR: u32 = 16;
 pub struct Layout {
   // home.path + "." + decl.name (unique per graph)
-  key: string,
-  decl: Node,
-  home: Module,
+  pub key: string,
+  pub decl: Node,
+  pub home: Module,
   // per-field byte offsets (the header included)
-  offs: Vec[u32],
+  pub offs: Vec[u32],
   // per-field types
-  ftys: Vec[Ty],
-  size: u32,
+  pub ftys: Vec[Ty],
+  pub size: u32,
   // 0 = no managed fields; else the walker-table id
-  walker: u32,
+  pub walker: u32,
   // §24: the Drop impl's method node (None = no hook) — the
   // walker calls it before the field releases; irgen computes the
   // lowered fn name (home rides this Layout)
-  drop_m: Option[Node],
+  pub drop_m: Option[Node],
   // THE WALK ACTS (the walker law's single home): what the death
   // walk does per field, resolved HERE at layout time — an rc
   // ref releases at its 4-byte lane, a buffer sreleases its ptr
@@ -62,7 +62,7 @@ pub struct Layout {
   // self compiler's two lanes both released enum-field tag words
   // as refs (boot's ty_is_rc guard skipped them — the lanes had
   // drifted apart with no test row over the shape)
-  acts: Vec[WalkAct],
+  pub acts: Vec[WalkAct],
 }
 // one field's death-walk step: the kernel call by name with the
 // value loaded from the field's (4-byte) lane at the byte offset
@@ -78,7 +78,7 @@ pub enum WalkAct {
 // resolve the walk acts for a field list (the one classification
 // — layout_of and the closure-box registration both call it)
 pub fn walk_acts_for(ck: Ck, home: Module, ftys: Vec[Ty], offs: Vec[u32]) -> Vec[WalkAct] {
-  let mut acts = Vec[WalkAct] { buf: [], n: 0 };
+  let mut acts: Vec[WalkAct] = Vec.default();
   let mut i: usize = 0;
   while i < ftys.len() {
     let ft = ftys.get(i).get();
@@ -165,27 +165,27 @@ pub fn ELay.packed_off(self: ELay, slot: u32) -> u32 {
   return bo;
 }
 pub struct Layouts {
-  entries: Vec[Layout],
+  pub entries: Vec[Layout],
   // the layouts that carry managed fields, in id order (id = i+1)
-  walkers: Vec[Layout],
+  pub walkers: Vec[Layout],
   // the managed slice-ELEMENT kinds (H1.20 slice 7b): rc struct
   // references in first-use order — each stamps a per-kind walker
   // (release per cell) right after the struct walkers in the
   // dispatch table; string elements never register (boot's law:
   // their cell counts leak until the 0.2 walker engine)
-  slice_elems: Vec[Ty],
-  slice_elem_keys: Vec[string],
+  pub slice_elems: Vec[Ty],
+  pub slice_elem_keys: Vec[string],
   // the comparison-step registry (H1.20 slice 5): layout keys in
   // first-use order — the table ids assign at GEN time (after the
   // lazy walker growth settles), and the IR references entries by
   // registry index (IrOp.EqStep), never by baked id. The plans
   // ride parallel to the layouts.
-  cmp_keys: Vec[string],
-  cmp_lays: Vec[Layout],
-  cmp_plans: Vec[Vec[CmpSlot]],
+  pub cmp_keys: Vec[string],
+  pub cmp_lays: Vec[Layout],
+  pub cmp_plans: Vec[Vec[CmpSlot]],
 }
 pub fn new_layouts() -> Layouts {
-  return Layouts { entries: Vec[Layout] { buf: [], n: 0 }, walkers: Vec[Layout] { buf: [], n: 0 }, slice_elems: Vec[Ty] { buf: [], n: 0 }, slice_elem_keys: Vec[string] { buf: [], n: 0 }, cmp_keys: Vec[string] { buf: [], n: 0 }, cmp_lays: Vec[Layout] { buf: [], n: 0 }, cmp_plans: Vec[Vec[CmpSlot]] { buf: [], n: 0 } };
+  return Layouts { entries: Vec.default(), walkers: Vec.default(), slice_elems: Vec.default(), slice_elem_keys: Vec.default(), cmp_keys: Vec.default(), cmp_lays: Vec.default(), cmp_plans: Vec.default() };
 }
 // register a managed slice-element kind (idempotent by rendered
 // key); returns the registry index the lowering rides in
@@ -215,7 +215,7 @@ pub fn Layouts.cmp_register(mut self: Layouts, l: Layout) -> usize {
   }
   self.cmp_keys.push(l.key);
   self.cmp_lays.push(l);
-  self.cmp_plans.push(Vec[CmpSlot] { buf: [], n: 0 });
+  self.cmp_plans.push(Vec.default());
   return self.cmp_keys.len() - 1;
 }
 // fill a reserved entry's plan (index from cmp_register)
@@ -250,28 +250,28 @@ pub fn layout_key(home: Module, decl: Node) -> string {
 fn elem_lane_row(ck: Ck, ls: Layouts, home: Module, t: Ty) -> Result[Vec[u32], string] {
   match t {
     Ty.I64 | Ty.U64 => {
-      let mut r = Vec[u32] { buf: [], n: 0 };
+      let mut r: Vec[u32] = Vec.default();
       r.push(1);
       return Result.Ok(r);
     },
     Ty.F64 => {
-      let mut r = Vec[u32] { buf: [], n: 0 };
+      let mut r: Vec[u32] = Vec.default();
       r.push(3);
       return Result.Ok(r);
     },
     Ty.F32 => {
-      let mut r = Vec[u32] { buf: [], n: 0 };
+      let mut r: Vec[u32] = Vec.default();
       r.push(2);
       return Result.Ok(r);
     },
     Ty.Str | Ty.Slice(_) | Ty.Fn(_, _) => {
-      let mut r = Vec[u32] { buf: [], n: 0 };
+      let mut r: Vec[u32] = Vec.default();
       r.push(0);
       r.push(0);
       return Result.Ok(r);
     },
     Ty.Tuple(elems) => {
-      let mut out: Vec[u32] = Vec[u32] { buf: [], n: 0 };
+      let mut out: Vec[u32] = Vec.default();
       let mut i: usize = 0;
       while i < len(elems) {
         match elem_lane_row(ck, ls, home, elems[i]) {
@@ -293,7 +293,7 @@ fn elem_lane_row(ck: Ck, ls: Layouts, home: Module, t: Ty) -> Result[Vec[u32], s
     Ty.Array(aels, n) => {
       // W.0.2.3c: the element's lane row repeated N times (the
       // cap refuses at the lowering's sizing site)
-      let mut out: Vec[u32] = Vec[u32] { buf: [], n: 0 };
+      let mut out: Vec[u32] = Vec.default();
       if len(aels) > 0 {
         match elem_lane_row(ck, ls, home, aels[0]) {
           Result.Ok(sub) => {
@@ -329,7 +329,7 @@ fn elem_lane_row(ck: Ck, ls: Layouts, home: Module, t: Ty) -> Result[Vec[u32], s
               },
             }
           }
-          let mut r = Vec[u32] { buf: [], n: 0 };
+          let mut r: Vec[u32] = Vec.default();
           r.push(0);
           return Result.Ok(r);
         },
@@ -339,12 +339,12 @@ fn elem_lane_row(ck: Ck, ls: Layouts, home: Module, t: Ty) -> Result[Vec[u32], s
       }
     },
     _ => {
-      let mut r = Vec[u32] { buf: [], n: 0 };
+      let mut r: Vec[u32] = Vec.default();
       r.push(0);
       return Result.Ok(r);
     },
   }
-  let mut r = Vec[u32] { buf: [], n: 0 };
+  let mut r: Vec[u32] = Vec.default();
   r.push(0);
   return Result.Ok(r);
 }
@@ -488,8 +488,8 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
   if decl.gparams.len() > 0 {
     return Result.Err("layout: generic '" + decl.name + "' rides H1.20 (monomorphization)");
   }
-  let mut offs = Vec[u32] { buf: [], n: 0 };
-  let mut ftys = Vec[Ty] { buf: [], n: 0 };
+  let mut offs: Vec[u32] = Vec.default();
+  let mut ftys: Vec[Ty] = Vec.default();
   let mut walker: u32 = 0;
   let mut off: u32 = LHDR;
   let mut i: usize = 0;
@@ -678,7 +678,7 @@ fn inst_struct_decl(decl: Node, names: Vec[string], args: []Ty, sfx: string) -> 
   let mut fi: usize = 0;
   while fi < decl.fields.len() {
     let f = decl.fields.get(fi).get();
-    cl.fields.push(Field { name: f.name, ty: ty_gsub(f.ty, names, args), line: 0 });
+    cl.fields.push(Field { name: f.name, ty: ty_gsub(f.ty, names, args), line: 0, is_pub: f.is_pub });
     fi = fi + 1;
   }
   return cl;
@@ -690,17 +690,17 @@ fn inst_enum_decl(decl: Node, names: Vec[string], args: []Ty, sfx: string) -> No
   let mut vi: usize = 0;
   while vi < decl.variants.len() {
     let v = decl.variants.get(vi).get();
-    let mut tt = Vec[Ty] { buf: [], n: 0 };
+    let mut tt: Vec[Ty] = Vec.default();
     let mut tk: usize = 0;
     while tk < v.tuple_tys.len() {
       tt.push(ty_gsub(v.tuple_tys.get(tk).get(), names, args));
       tk = tk + 1;
     }
-    let mut fs = Vec[Field] { buf: [], n: 0 };
+    let mut fs: Vec[Field] = Vec.default();
     let mut fk: usize = 0;
     while fk < v.fields.len() {
       let fl = v.fields.get(fk).get();
-      fs.push(Field { name: fl.name, ty: ty_gsub(fl.ty, names, args), line: 0 });
+      fs.push(Field { name: fl.name, ty: ty_gsub(fl.ty, names, args), line: 0, is_pub: fl.is_pub });
       fk = fk + 1;
     }
     cl.variants.push(VariantDef { name: v.name, form: v.form, tuple_tys: tt, fields: fs, line: 0 });
@@ -710,7 +710,7 @@ fn inst_enum_decl(decl: Node, names: Vec[string], args: []Ty, sfx: string) -> No
 }
 // the gparam names of a decl
 fn gparam_names(decl: Node) -> Vec[string] {
-  let mut names = Vec[string] { buf: [], n: 0 };
+  let mut names: Vec[string] = Vec.default();
   let mut i: usize = 0;
   while i < decl.gparams.len() {
     names.push(decl.gparams.get(i).get().name);
@@ -837,7 +837,7 @@ pub fn assign_layouts(ck: Ck) -> Layouts {
 // converse). Non-generic enums only this wave (the prelude's
 // Option/Result instantiate with H1.20's monomorphization).
 pub fn new_es() -> Vec[ELay] {
-  return Vec[ELay] { buf: [], n: 0 };
+  return Vec.default();
 }
 pub struct ELay {
   key: string,
@@ -1073,13 +1073,13 @@ pub fn elayout_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, decl: No
     return Result.Err("layout: generic '" + decl.name + "' rides H1.20 (monomorphization)");
   }
   // per-variant rows
-  let mut vtys = Vec[Vec[Ty]] { buf: [], n: 0 };
-  let mut vslots = Vec[u32] { buf: [], n: 0 };
+  let mut vtys: Vec[Vec[Ty]] = Vec.default();
+  let mut vslots: Vec[u32] = Vec.default();
   let mut maxs: u32 = 0;
   let mut vi: usize = 0;
   while vi < decl.variants.len() {
     let v = decl.variants.get(vi).get();
-    let mut row = Vec[Ty] { buf: [], n: 0 };
+    let mut row: Vec[Ty] = Vec.default();
     let mut n: u32 = 0;
     let mut fi = 0;
     while fi < variant_payload_len(v) {
@@ -1105,7 +1105,7 @@ pub fn elayout_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, decl: No
   }
   // unify per slot
   let nslots: u32 = 1 + maxs;
-  let mut lanes = Vec[u32] { buf: [], n: 0 };
+  let mut lanes: Vec[u32] = Vec.default();
   lanes.push(0);
   let mut si: u32 = 1;
   while si < nslots {

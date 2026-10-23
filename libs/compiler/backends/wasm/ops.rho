@@ -155,8 +155,8 @@ pub enum WOp {
 // the spec bytes of one opcode: prefix 0 = single byte, 0xFC the
 // sat-trunc family (their codes ride a uleb that stays one byte)
 pub struct OpBytes {
-  prefix: u8,
-  code: u8,
+  pub prefix: u8,
+  pub code: u8,
 }
 pub fn ob(prefix: u8, code: u8) -> OpBytes {
   return OpBytes { prefix: prefix, code: code };

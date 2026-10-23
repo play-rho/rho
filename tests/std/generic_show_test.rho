@@ -8,11 +8,17 @@
 // out: empty []
 use std.collections.Vec;
 fn main() -> i32 {
-  let v = Vec[i32] { buf: [1, 2], n: 2 };
-  let s = Vec[string] { buf: ["x", "yz"], n: 2 };
-  let nested = Vec[Vec[i32]] { buf: [v, v], n: 2 };
+  let mut v: Vec[i32] = Vec.default();
+  v.push(1);
+  v.push(2);
+  let mut s: Vec[string] = Vec.default();
+  s.push("x");
+  s.push("yz");
+  let mut nested: Vec[Vec[i32]] = Vec.default();
+  nested.push(v);
+  nested.push(v);
   printf("{} {} {}\n", v, s, nested);
-  let e = Vec[i32] { buf: [], n: 0 };
+  let e: Vec[i32] = Vec.default();
   printf("empty {}\n", e);
   return 0;
 }

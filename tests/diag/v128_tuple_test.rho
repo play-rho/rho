@@ -2,7 +2,9 @@
 // bindings, parameters, results only in this cut; a tuple lane
 // refuses (16-byte lane alignment rides the layout wave)
 // expect: v128 is a register value
-fn m() -> (i32, v128) { unreachable() }
+fn m() -> (i32, v128) {
+  unreachable()
+}
 fn main() -> i32 {
   return 0;
 }

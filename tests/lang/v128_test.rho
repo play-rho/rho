@@ -33,11 +33,7 @@ fn main() -> i32 {
     let a = intrinsics.v128.splat_i32x4(5);
     let b = intrinsics.v128.splat_i32x4(7);
     let c = intrinsics.v128.add_i32x4(a, b);
-    printf("{} {} {} {}\n",
-      intrinsics.v128.extract_i32x4(c, 0),
-      intrinsics.v128.extract_i32x4(c, 1),
-      intrinsics.v128.extract_i32x4(c, 2),
-      intrinsics.v128.extract_i32x4(c, 3));
+    printf("{} {} {} {}\n", intrinsics.v128.extract_i32x4(c, 0), intrinsics.v128.extract_i32x4(c, 1), intrinsics.v128.extract_i32x4(c, 2), intrinsics.v128.extract_i32x4(c, 3));
     let d = intrinsics.v128.replace_i32x4(c, 2, 99);
     printf("{}\n", intrinsics.v128.extract_i32x4(d, 2));
     let e = intrinsics.v128.mul_i32x4(d, intrinsics.v128.splat_i32x4(3));
@@ -52,11 +48,9 @@ fn main() -> i32 {
     let w = intrinsics.v128.splat_i64x2(21);
     printf("{}\n", sum2(w));
     // the float shapes
-    let fd = intrinsics.v128.mul_f64x2(intrinsics.v128.splat_f64x2(1.5),
-                                       intrinsics.v128.splat_f64x2(4.0));
+    let fd = intrinsics.v128.mul_f64x2(intrinsics.v128.splat_f64x2(1.5), intrinsics.v128.splat_f64x2(4.0));
     printf("{}\n", intrinsics.v128.extract_f64x2(fd, 1));
-    let fs = intrinsics.v128.add_f32x4(intrinsics.v128.splat_f32x4(0.5),
-                                       intrinsics.v128.splat_f32x4(0.25));
+    let fs = intrinsics.v128.add_f32x4(intrinsics.v128.splat_f32x4(0.5), intrinsics.v128.splat_f32x4(0.25));
     printf("{}\n", intrinsics.v128.extract_f32x4(fs, 3));
     // load/store round-trips through a raw block (§19's ptr law)
     let p = intrinsics.core.alloc(32);
@@ -67,12 +61,10 @@ fn main() -> i32 {
     // sub_i64x2 + replace_i64x2 through a fn RESULT (the value
     // path): (30, 30) - (33, 33) = (-3, -3); lane 1 becomes 201;
     // widened 201-199=... keep it simple arithmetic
-    let neg = intrinsics.v128.sub_i64x2(intrinsics.v128.splat_i64x2(30),
-                                        intrinsics.v128.splat_i64x2(33));
+    let neg = intrinsics.v128.sub_i64x2(intrinsics.v128.splat_i64x2(30), intrinsics.v128.splat_i64x2(33));
     printf("{}\n", intrinsics.v128.extract_i64x2(neg, 0) + intrinsics.v128.extract_i64x2(neg, 1));
     let rep = intrinsics.v128.replace_i64x2(neg, 1, 201);
-    let got = intrinsics.v128.extract_i32x4(intrinsics.v128.mul_i32x4(widen(2), widen(3)), 0)
-              + (intrinsics.v128.extract_i64x2(rep, 1) as i32);
+    let got = intrinsics.v128.extract_i32x4(intrinsics.v128.mul_i32x4(widen(2), widen(3)), 0) + intrinsics.v128.extract_i64x2(rep, 1) as i32;
     printf("{}\n", got + 195);
   }
   return 0;

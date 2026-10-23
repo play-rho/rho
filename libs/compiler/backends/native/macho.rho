@@ -21,7 +21,6 @@
 // already name); refusals are by name (empty code, the sanity caps).
 use std.collections.Vec;
 use std.hash.sha256;
-
 // the mach_header_64 constants (little-endian container)
 pub const MH_EXECUTE: i32 = 2;
 // MH_NOUNDEFS | MH_DYLDLINK | MH_TWOLEVEL | MH_PIE (the ld default set;
@@ -35,7 +34,6 @@ pub const MACHO_PAGE: i64 = 16384;
 // the image sanity cap (the elf writer's own law): a code image past
 // 64 MiB refuses by name instead of hashing 4096+ pages forever
 pub const MACHO_CODE_CAP: i64 = 67108864;
-
 struct W {
   b: Vec[u8],
 }
@@ -77,7 +75,6 @@ fn uuid_bytes() -> []u8 {
   let b: []u8 = [1, 35, 69, 103, 137, 171, 205, 239, 1, 35, 69, 103, 137, 171, 205, 239];
   return b;
 }
-
 // one segment_command_64 (+ its sections)
 fn macho_seg(mut w: W, name: string, vmaddr: i64, vmsize: i64, fileoff: i64, filesize: i64, maxprot: i64, initprot: i64, nsects: i64) {
   w32le(mut w, 25);
@@ -117,7 +114,6 @@ fn cstr16(mut w: W, s: string) {
     i = i + 1;
   }
 }
-
 // the demo payload: exit(42) through the macOS arm64 syscall convention
 // (x16 = nr | 0x2000000, svc #0) — the twin of elf's demo_exit_arm64
 pub fn demo_exit_mac_arm64() -> []u8 {
@@ -144,11 +140,10 @@ pub fn demo_exit_mac_arm64() -> []u8 {
   b[15] = 212;
   return b;
 }
-
 // the load command stream; the sizes feed the text_off fixpoint, so it
 // runs more than once per build (pure byte assembly, no state)
 fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64) -> W {
-  let w = W { b: Vec[u8] { buf: [], n: 0 } };
+  let w = W { b: Vec.default() };
   let vmsz = le_off;
   // LC_SEGMENT_64 __PAGEZERO (4 GiB guard, nothing mapped)
   macho_seg(mut w, "__PAGEZERO", 0, 4294967296, 0, 0, 0, 0, 0);
@@ -230,14 +225,12 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64)
   w32le(mut w, le_len - 16);
   return w;
 }
-
 // the CodeDirectory's exact byte length for a page count: 48 fixed
 // bytes (v0x20100 — the shape codesign itself writes for ad-hoc), the
 // 10-byte ident run, two special slots, then one hash per page
 fn macho_cd_len(ncslots: i64) -> i64 {
   return 48 + 10 + 64 + 32 * ncslots;
 }
-
 // write one static arm64-mac executable: `code` is the entry image
 // (entered through LC_MAIN at the __TEXT offset the commands pick).
 // The result is the whole file — deterministic byte-for-byte.
@@ -278,9 +271,9 @@ pub fn macho_static(code: []u8) -> Result[[]u8, string] {
   let le_len: i64 = (16 + sb_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
   cmds = macho_cmds(code, text_off, le_off, le_len, sig_off);
   // the image head: header + commands + code, padded to the page
-  let mut out = Vec[u8] { buf: [], n: 0 };
+  let mut out: Vec[u8] = Vec.default();
   // the header
-  let h = W { b: Vec[u8] { buf: [], n: 0 } };
+  let h = W { b: Vec.default() };
   w32le(mut h, MH_MAGIC_64);
   w32le(mut h, CPU_TYPE_ARM64 as i64);
   w32le(mut h, 0);
@@ -333,13 +326,13 @@ pub fn macho_static(code: []u8) -> Result[[]u8, string] {
   // codesign's own ad-hoc shape; an 8-byte blob declaring length 12
   // makes codesign --verify refuse the image outright) — its hash
   // rides slot -2
-  let req = W { b: Vec[u8] { buf: [], n: 0 } };
+  let req = W { b: Vec.default() };
   w32be(mut req, CSMAGIC_REQ);
   w32be(mut req, 12);
   w32be(mut req, 0);
   let reqh = sha256(req.b.items());
   // the CodeDirectory body
-  let cd = W { b: Vec[u8] { buf: [], n: 0 } };
+  let cd = W { b: Vec.default() };
   w32be(mut cd, CSMAGIC_CD);
   w32be(mut cd, cd_len);
   w32be(mut cd, 131328);
@@ -395,7 +388,7 @@ pub fn macho_static(code: []u8) -> Result[[]u8, string] {
   // the SuperBlob: index (CD at 36, requirements, the empty CMS
   // wrapper); the requirements body is the same 12 bytes slot -2
   // hashed, so the CMS wrapper rides 12 bytes after it
-  let mut sb = W { b: Vec[u8] { buf: [], n: 0 } };
+  let mut sb = W { b: Vec.default() };
   w32be(mut sb, CSMAGIC_SUPER);
   w32be(mut sb, sb_len);
   w32be(mut sb, 3);

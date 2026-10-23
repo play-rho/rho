@@ -1,10 +1,14 @@
 // spec: type-system §26 — the Clone member's shape is sealed: one
 // IMMUTABLE self (a copy does not mutate its source)
 // expect: shape is sealed
-struct M { n: i32 }
+struct M {
+  n: i32,
+}
 impl Clone for M {
   fn clone(mut self) -> Self {
     return M { n: self.n };
   }
 }
-fn main() -> i32 { return 0; }
+fn main() -> i32 {
+  return 0;
+}

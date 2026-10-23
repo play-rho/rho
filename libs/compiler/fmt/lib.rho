@@ -53,7 +53,7 @@ fn take(s: string, off: i32, n: i32) -> string {
   return out;
 }
 fn big_mul_small(a: Vec[u32], m: u32) -> Vec[u32] {
-  let mut out = Vec[u32] { buf: [], n: 0 };
+  let mut out: Vec[u32] = Vec.default();
   let mut carry: u64 = 0;
   let mut i: usize = 0;
   while i < a.len() {
@@ -71,7 +71,7 @@ fn big_mul_small(a: Vec[u32], m: u32) -> Vec[u32] {
 fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
   // little-endian limbs: whole 32-bit shifts insert ZERO limbs at
   // the FRONT (the least-significant end)
-  let mut out = Vec[u32] { buf: [], n: 0 };
+  let mut out: Vec[u32] = Vec.default();
   let mut k = bits;
   while k >= 32 {
     out.push(0);
@@ -102,16 +102,16 @@ fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
 // the exact decimal digits of the big integer, most significant
 // first: repeated division by 10^9 peels nine digits at a time
 fn big_digits(a: Vec[u32]) -> string {
-  let mut cur = Vec[u32] { buf: [], n: 0 };
+  let mut cur: Vec[u32] = Vec.default();
   let mut i: usize = 0;
   while i < a.len() {
     cur.push(a.get(i).get());
     i = i + 1;
   }
-  let mut chunks = Vec[string] { buf: [], n: 0 };
+  let mut chunks: Vec[string] = Vec.default();
   while cur.len() > 1 || cur.get(0).get() > 0 {
     let mut rem: u64 = 0;
-    let mut q = Vec[u32] { buf: [], n: 0 };
+    let mut q: Vec[u32] = Vec.default();
     let mut j: usize = cur.len();
     while j > 0 {
       j = j - 1;
@@ -120,7 +120,7 @@ fn big_digits(a: Vec[u32]) -> string {
       rem = acc % 1000000000;
     }
     // q was built most-significant-first; trim and reverse
-    let mut trimmed = Vec[u32] { buf: [], n: 0 };
+    let mut trimmed: Vec[u32] = Vec.default();
     let mut lead = true;
     let mut j2: usize = 0;
     while j2 < q.len() {
@@ -133,7 +133,7 @@ fn big_digits(a: Vec[u32]) -> string {
       trimmed.push(v);
       j2 = j2 + 1;
     }
-    let mut nq = Vec[u32] { buf: [], n: 0 };
+    let mut nq: Vec[u32] = Vec.default();
     let mut j3: usize = trimmed.len();
     while j3 > 0 {
       j3 = j3 - 1;
@@ -261,7 +261,7 @@ fn exact17(x: f64) -> F17 {
     eb as i32 - 1075
   };
   // D = N * 2^p * 5^q; value = D / 10^q
-  let mut d = Vec[u32] { buf: [], n: 0 };
+  let mut d: Vec[u32] = Vec.default();
   d.push((n & 4294967295) as u32);
   d.push((n >> 32) as u32);
   if k > 0 {
@@ -450,7 +450,7 @@ struct F {
   sdepth: i32,
 }
 fn f_new(text: string, comments: Vec[Comment]) -> F {
-  let mut starts = Vec[u32] { buf: [], n: 0 };
+  let mut starts: Vec[u32] = Vec.default();
   starts.push(0);
   let n = len(text) as i32;
   let mut i = 0;
@@ -460,7 +460,7 @@ fn f_new(text: string, comments: Vec[Comment]) -> F {
     }
     i = i + 1;
   }
-  return F { buf: Vec[u8] { buf: [], n: 0 }, comments: comments, next: 0, text: text, line_starts: starts, sdepth: 0 };
+  return F { buf: Vec.default(), comments: comments, next: 0, text: text, line_starts: starts, sdepth: 0 };
 }
 // CUT 11c: one byte as a one-char string (the literal-spelling
 // slice reprints byte-wise), and the canonical hex-digit case
@@ -1653,6 +1653,9 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
         }
         leading(mut f, fl, 1);
         put_indent(mut f, 1);
+        if fd.is_pub {
+          put(mut f, "pub ");
+        }
         put(mut f, fd.name);
         put(mut f, ": ");
         put(mut f, render(fd.ty));
@@ -1705,6 +1708,9 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
           while t < v.fields.len() {
             if t > 0 {
               put(mut f, ", ");
+            }
+            if v.fields.get(t).get().is_pub {
+              put(mut f, "pub ");
             }
             put(mut f, v.fields.get(t).get().name);
             put(mut f, ": ");

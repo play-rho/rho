@@ -6,6 +6,7 @@
 // and both canaries prove the split inert); the helpers live in
 // iselh.rho, the runtime family in rt_arm64.rho.
 use std.collections.Vec;
+use std.collections.vec_of;
 use std.wasm.f64_bits;
 use std.wasm.f32_bits;
 use regfile.CLS_GPR;
@@ -109,7 +110,7 @@ use ir.IrTy;
 use iselh.pair_tail_ok;
 pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
   let mut a = Asm.new();
-  let no_fns = Vec[string] { buf: [], n: 0 };
+  let no_fns: Vec[string] = Vec.default();
   match isel_one_arm64(mut a, f, no_fns, "") {
     Result.Err(e) => {
       return Result.Err(e);
@@ -145,7 +146,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
       li = li + 1;
     }
   };
-  let mut base = Vec[i32] { buf: [], n: 0 };
+  let mut base: Vec[i32] = Vec.default();
   {
     let mut acc = 0;
     let mut bi: usize = 0;
@@ -521,7 +522,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
     }
   };
   let nr = f.next_reg as usize;
-  let mut ivs = Vec[Interval] { buf: [], n: 0 };
+  let mut ivs: Vec[Interval] = Vec.default();
   {
     let mut r: usize = 0;
     while r < nr {
@@ -889,8 +890,8 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
   // halves — never touched, the x19+ twins), v30/v31 the reload
   // and def parks. The two scans share ONE spill-slot counter
   let tgt = target_arm64_linux();
-  let mut reduced = Target { name: tgt.name + "-isel", arch: tgt.arch, os: tgt.os, abi: tgt.abi, regs: Vec[Reg] { buf: [], n: 0 }, ptr_bits: tgt.ptr_bits };
-  let mut freduced = Target { name: tgt.name + "-fisel", arch: tgt.arch, os: tgt.os, abi: tgt.abi, regs: Vec[Reg] { buf: [], n: 0 }, ptr_bits: tgt.ptr_bits };
+  let mut reduced = Target { name: tgt.name + "-isel", arch: tgt.arch, os: tgt.os, abi: tgt.abi, regs: Vec.default(), ptr_bits: tgt.ptr_bits };
+  let mut freduced = Target { name: tgt.name + "-fisel", arch: tgt.arch, os: tgt.os, abi: tgt.abi, regs: Vec.default(), ptr_bits: tgt.ptr_bits };
   {
     let mut ri: usize = 0;
     while ri < tgt.regs.len() {
@@ -905,14 +906,14 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
       ri = ri + 1;
     }
   };
-  let mut givs = Vec[Interval] { buf: [], n: 0 };
-  let mut fivs = Vec[Interval] { buf: [], n: 0 };
+  let mut givs: Vec[Interval] = Vec.default();
+  let mut fivs: Vec[Interval] = Vec.default();
   // the amd64 twin's law (H3 cut 3 first-exec): a vreg with no
   // defining inst (the slot-area pairs) keeps start=0, so the
   // scan seats it from the fn head and the call parks snapshot
   // unwritten homes (entry garbage) into its slot — such vregs
   // ride MEMORY ONLY (a slot, no home)
-  let mut b0param = Vec[bool] { buf: [], n: 0 };
+  let mut b0param: Vec[bool] = Vec.default();
   {
     let mut r: usize = 0;
     while r < nr {
@@ -937,7 +938,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
       }
     }
   };
-  let mut slotonly = Vec[bool] { buf: [], n: 0 };
+  let mut slotonly: Vec[bool] = Vec.default();
   {
     let mut r: usize = 0;
     while r < nr {
@@ -956,7 +957,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
   };
   let assigns = linear_scan(reduced, givs.items());
   let fassigns = linear_scan(freduced, fivs.items());
-  let mut sel = Sel { reg_of: Vec[string] { buf: [], n: 0 }, slot_of: Vec[i32] { buf: [], n: 0 }, lane_of: Vec[i32] { buf: [], n: 0 }, frameslots: 0, use_of: isel_use_counts(f) };
+  let mut sel = Sel { reg_of: Vec.default(), slot_of: Vec.default(), lane_of: Vec.default(), frameslots: 0, use_of: isel_use_counts(f) };
   {
     let mut r: usize = 0;
     while r < nr {
@@ -971,7 +972,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
   // spilled assigns, the call parks, the row-seat lanes — funnels
   // into ONE need-set, and slot_reuse_color assigns the slots by
   // interval
-  let mut slot_needs = Vec[bool] { buf: [], n: 0 };
+  let mut slot_needs: Vec[bool] = Vec.default();
   {
     let mut r: usize = 0;
     while r < nr {
@@ -1009,9 +1010,9 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
   // flagged set is the old per-call nr-scan's set exactly (the
   // birth call's own dst + row tails excluded, keeping their
   // chance at the later calls they survive)
-  let mut lacand = Vec[usize] { buf: [], n: 0 };
+  let mut lacand: Vec[usize] = Vec.default();
   let mut lanext: usize = 0;
-  let mut laact = Vec[usize] { buf: [], n: 0 };
+  let mut laact: Vec[usize] = Vec.default();
   {
     // the key domain: one past the last block's term position
     let mut lspan: i32 = 0;
@@ -1023,8 +1024,8 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
       }
       lsb = lsb + 1;
     }
-    let mut lkcnt = Vec[i32] { buf: [], n: 0 };
-    let mut lkoff = Vec[i32] { buf: [], n: 0 };
+    let mut lkcnt: Vec[i32] = Vec.default();
+    let mut lkoff: Vec[i32] = Vec.default();
     {
       let mut lhk: usize = 0;
       while lhk < lspan as usize + 2 {
@@ -1055,7 +1056,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
         lki = lki + 1;
       }
     };
-    lacand = Vec[usize] { buf: make([]usize, lnh, 0), n: lnh };
+    lacand = vec_of(make([]usize, lnh, 0));
     {
       let mut lhp: usize = 0;
       while lhp < nr {
@@ -1263,13 +1264,13 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
   // clobber an argreg a later landing still reads; a Buf2
   // param's two lanes are the shape that forces it here)
   {
-    let mut pairs = Vec[PmPair] { buf: [], n: 0 };
+    let mut pairs: Vec[PmPair] = Vec.default();
     // the stack-args slice: params past the seats collect here
     // and land AFTER the pm (the x11/d31 shuttles)
-    let mut sparams = Vec[u32] { buf: [], n: 0 };
-    let mut sseat = Vec[i32] { buf: [], n: 0 };
+    let mut sparams: Vec[u32] = Vec.default();
+    let mut sseat: Vec[i32] = Vec.default();
     // the window row's lane (0 = gpr, 2/3 the float width)
-    let mut sfp = Vec[i32] { buf: [], n: 0 };
+    let mut sfp: Vec[i32] = Vec.default();
     let mut si = 0;
     let mut pi: usize = 0;
     let mut gi = 0;
@@ -1285,8 +1286,8 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
           return Result.Err("isel_arm64: a row param needs its adjacent lane vregs (reg " + format("{}", vreg as i64) + ")");
         }
         let w = row_w(f, vreg as usize);
-        let mut glanes = Vec[u32] { buf: [], n: 0 };
-        let mut flanes = Vec[u32] { buf: [], n: 0 };
+        let mut glanes: Vec[u32] = Vec.default();
+        let mut flanes: Vec[u32] = Vec.default();
         {
           let mut q: u32 = 0;
           while q < w {
@@ -2906,10 +2907,10 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
           // stores through x11/d31 reading the S-compensated
           // slots, the BL, add S
           {
-            let mut wslot = Vec[i32] { buf: [], n: 0 };
-            let mut wseat = Vec[i32] { buf: [], n: 0 };
+            let mut wslot: Vec[i32] = Vec.default();
+            let mut wseat: Vec[i32] = Vec.default();
             // the window row's lane (0 = gpr, 2/3 the float width)
-            let mut wfp = Vec[i32] { buf: [], n: 0 };
+            let mut wfp: Vec[i32] = Vec.default();
             let mut ci: usize = 0;
             let mut gi = 0;
             let mut fi = 0;
@@ -2921,8 +2922,8 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                   // twin walk (never split within a class)
                   if r2 as usize < f.reg_tys.len() && is_row(f, r2 as usize) {
                     let w = row_w(f, r2 as usize);
-                    let mut glanes = Vec[u32] { buf: [], n: 0 };
-                    let mut flanes = Vec[u32] { buf: [], n: 0 };
+                    let mut glanes: Vec[u32] = Vec.default();
+                    let mut flanes: Vec[u32] = Vec.default();
                     {
                       let mut q: u32 = 0;
                       while q < w {
@@ -3718,7 +3719,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
 // lay out sequentially, each stamped fn_<name>, the first fn is
 // the entry; the BL notes resolve at the one finish_branches
 pub fn isel_module_arm64(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
-  let mut names = Vec[string] { buf: [], n: 0 };
+  let mut names: Vec[string] = Vec.default();
   {
     let mut fi: usize = 0;
     while fi < funcs.len() {

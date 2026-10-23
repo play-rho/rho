@@ -13,7 +13,11 @@ fn pick2(a: usize, b: usize) -> usize {
 fn main() -> i32 {
   let u: usize = 2;
   let mut s = 0;
-  let t = { pick2({ s + u }, s) };
+  let t = {
+    pick2({
+      s + u
+    }, s)
+  };
   printf("t={}\n", t as i32);
   return 0;
 }

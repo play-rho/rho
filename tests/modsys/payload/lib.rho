@@ -1,9 +1,0 @@
-// fixture: a struct that crosses a module boundary only as a
-// generic instance's payload type (the consumer never imports the
-// name — found by the H1.22 runner battery, defect 56)
-pub struct Rep {
-  n: i32,
-}
-pub fn fetch() -> Result[Rep, string] {
-  return Result.Ok(Rep { n: 7 });
-}

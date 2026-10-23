@@ -96,6 +96,7 @@ use parse.Param;
 use parse.VariantDef;
 use parse.Field;
 use std.collections.Vec;
+use std.collections.vec_of;
 use lower_state;
 use lower_state.Lower;
 use lower_state.Bind;
@@ -150,7 +151,7 @@ pub fn row_lanes_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty) -> Result[Opt
               if sub.len() as u32 * n > 128 || bytes * n > 512 {
                 return Result.Err("array '" + render(t) + "' exceeds the inline cap (N x element width <= 512 bytes and lanes <= 128); a heap buffer (make, slices) is the large path");
               }
-              let mut out = Vec[u32] { buf: [], n: 0 };
+              let mut out: Vec[u32] = Vec.default();
               let mut i: u32 = 0;
               while i < n {
                 let mut j: usize = 0;
@@ -174,7 +175,7 @@ pub fn row_lanes_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty) -> Result[Opt
               if n > 128 || lw2 * n > 512 {
                 return Result.Err("array '" + render(t) + "' exceeds the inline cap (N x element width <= 512 bytes and lanes <= 128); a heap buffer (make, slices) is the large path");
               }
-              let mut out = Vec[u32] { buf: [], n: 0 };
+              let mut out: Vec[u32] = Vec.default();
               let mut i: u32 = 0;
               while i < n {
                 out.push(lk);
@@ -193,7 +194,7 @@ pub fn row_lanes_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty) -> Result[Opt
       // W.0.2.3b: the tag-less row — each element's own lanes,
       // concatenated in element order; weak and fn elements refuse
       // (the enum-payload law)
-      let mut out = Vec[u32] { buf: [], n: 0 };
+      let mut out: Vec[u32] = Vec.default();
       let mut i: usize = 0;
       while i < len(elems) {
         match elems[i] {
@@ -229,20 +230,20 @@ pub fn row_lanes_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty) -> Result[Opt
       return Result.Ok(Option.Some(out));
     },
     Ty.Str => {
-      let mut ls2 = Vec[u32] { buf: [], n: 0 };
+      let mut ls2: Vec[u32] = Vec.default();
       ls2.push(0);
       ls2.push(0);
       return Result.Ok(Option.Some(ls2));
     },
     Ty.Slice(els) => {
-      let mut ls2 = Vec[u32] { buf: [], n: 0 };
+      let mut ls2: Vec[u32] = Vec.default();
       ls2.push(0);
       ls2.push(0);
       return Result.Ok(Option.Some(ls2));
     },
     Ty.Fn(_, _) => {
       // the fn-value pair: (slot, box), both i32 lanes
-      let mut ls2 = Vec[u32] { buf: [], n: 0 };
+      let mut ls2: Vec[u32] = Vec.default();
       ls2.push(0);
       ls2.push(0);
       return Result.Ok(Option.Some(ls2));
@@ -438,9 +439,9 @@ pub fn lower_fn_all_t2(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Nod
   // modules this context never imported (boot's
   // ck_lookup_type_emit walks the whole graph)
   ck.emit_ladder = true;
-  ck.labels = Vec[string] { buf: [], n: 0 };
-  ck.cur_gps = Vec[GParam] { buf: [], n: 0 };
-  let mut gnames = Vec[string] { buf: [], n: 0 };
+  ck.labels = Vec.default();
+  ck.cur_gps = Vec.default();
+  let mut gnames: Vec[string] = Vec.default();
   let mut gi: usize = 0;
   while gi < f.gparams.len() {
     gnames.push(f.gparams.get(gi).get().name);
@@ -476,7 +477,7 @@ pub fn lower_fn_all_t2(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Nod
       ir_ty(ret_t)
     },
   };
-  let mut lw = Lower { ck: ck, threads: threads, f: func_new(ir_fn_name(m, f), ret_lane, void_ret), cur: 0, dead: false, binds: Vec[Bind] { buf: [], n: 0 }, floor: 0, loops: Vec[LoopCtx] { buf: [], n: 0 }, nloops: 0, scopes: Vec[LScope] { buf: [], n: 0 }, nscopes: 0, ls: ls, es: es, err: "", caps: Vec[CapEnt] { buf: [], n: 0 }, box_reg: 0, clos: Vec[IrFunc] { buf: [], n: 0 }, nclos: 0, native: native };
+  let mut lw = Lower { ck: ck, threads: threads, f: func_new(ir_fn_name(m, f), ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls: ls, es: es, err: "", caps: Vec.default(), box_reg: 0, clos: Vec.default(), nclos: 0, native: native };
   match ret_lanes {
     Option.Some(ls3) => {
       lw.f.set_ret_lanes(ls3);
@@ -579,7 +580,7 @@ pub fn lower_fn_all_t2(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Nod
     return Result.Err(lw.err);
   }
   // the fn first, then its closures in discovery order
-  let mut out = Vec[IrFunc] { buf: [], n: 0 };
+  let mut out: Vec[IrFunc] = Vec.default();
   out.push(lw.f);
   let mut ci: usize = 0;
   while ci < lw.clos.len() {
@@ -868,7 +869,7 @@ fn low_stmt(mut lw: Lower, s: Node) {
         return;
       }
       let mut b2 = lw.f.blocks.get(lw.cur as usize).get();
-      let mut kept = Vec[Inst] { buf: [], n: 0 };
+      let mut kept: Vec[Inst] = Vec.default();
       let mut ki: usize = 0;
       while ki < b2.insts.len() {
         if b2.insts.get(ki).get().dst as i32 != call_dst {
@@ -917,7 +918,7 @@ fn low_stmt(mut lw: Lower, s: Node) {
         if lw.err != "" {
           return;
         }
-        let mut args = Vec[Val] { buf: [], n: 0 };
+        let mut args: Vec[Val] = Vec.default();
         let mut i: usize = 0;
         while i < lc.carried.len() {
           match lookup_bind(lw, lc.carried.get(i).get()) {
@@ -991,7 +992,7 @@ fn low_let(mut lw: Lower, s: Node) {
           if lw.err != "" || lw.dead {
             return;
           }
-          let mut tlanes = Vec[u32] { buf: [], n: 0 };
+          let mut tlanes: Vec[u32] = Vec.default();
           let mut i = 0;
           while i < len(elems) as i32 {
             let el = tuple_elem_lanes(mut lw, elems[i as usize]);
@@ -1572,13 +1573,13 @@ fn low_field_store(mut lw: Lower, s: Node) {
 // locals, so an assign inside an arm survives the join by itself;
 // the IR carries each through a join param instead
 fn carried_names2(lw: Lower, bodies: Vec[Node]) -> Vec[string] {
-  let mut all = Vec[string] { buf: [], n: 0 };
+  let mut all: Vec[string] = Vec.default();
   let mut i: usize = 0;
   while i < bodies.len() {
     collect_assigned(mut all, bodies.get(i).get());
     i = i + 1;
   }
-  let mut out = Vec[string] { buf: [], n: 0 };
+  let mut out: Vec[string] = Vec.default();
   let mut j: usize = 0;
   while j < all.len() {
     let nm = all.get(j).get();
@@ -1596,7 +1597,7 @@ fn carried_names2(lw: Lower, bodies: Vec[Node]) -> Vec[string] {
 }
 // one join param per carried name (rows for enums), regs returned
 fn carry_params(mut lw: Lower, join: u32, carried: Vec[string]) -> Vec[u32] {
-  let mut regs = Vec[u32] { buf: [], n: 0 };
+  let mut regs: Vec[u32] = Vec.default();
   let mut i: usize = 0;
   while i < carried.len() {
     let nm = carried.get(i).get();
@@ -1631,7 +1632,7 @@ fn carry_params(mut lw: Lower, join: u32, carried: Vec[string]) -> Vec[u32] {
 }
 // the carried names' current registers as branch args
 fn carry_args(lw: Lower, carried: Vec[string]) -> Vec[Val] {
-  let mut out = Vec[Val] { buf: [], n: 0 };
+  let mut out: Vec[Val] = Vec.default();
   let mut i: usize = 0;
   while i < carried.len() {
     match lookup_bind(lw, carried.get(i).get()) {
@@ -1682,7 +1683,7 @@ fn low_if(mut lw: Lower, s: Node, want: Option[Ty]) -> Val {
   let else_b = new_block(mut lw);
   let join = new_block(mut lw);
   // names assigned inside the arms ride the join (boot's locals)
-  let mut abodies = Vec[Node] { buf: [], n: 0 };
+  let mut abodies: Vec[Node] = Vec.default();
   abodies.push(s.then_blk.get());
   match s.else_blk {
     Option.Some(eb0) => {
@@ -1718,7 +1719,7 @@ fn low_if(mut lw: Lower, s: Node, want: Option[Ty]) -> Val {
     },
     Option.None => {},
   }
-  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), then_b, Vec[Val] { buf: [], n: 0 }, else_b, Vec[Val] { buf: [], n: 0 }));
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), then_b, Vec.default(), else_b, Vec.default()));
   // then arm
   lw.cur = then_b;
   lw.dead = false;
@@ -1730,7 +1731,7 @@ fn low_if(mut lw: Lower, s: Node, want: Option[Ty]) -> Val {
   let else_dead = match s.else_blk {
     Option.Some(eb) => low_arm(mut lw, eb, want, join, vreg, carried),
     Option.None => {
-      let mut eargs = Vec[Val] { buf: [], n: 0 };
+      let mut eargs: Vec[Val] = Vec.default();
       let mut ci: usize = 0;
       while ci < carried.len() {
         match lookup_bind(lw, carried.get(ci).get()) {
@@ -1804,7 +1805,7 @@ fn low_arm(mut lw: Lower, body: Node, want: Option[Ty], join: u32, vreg: Option[
   let ended = lw.dead;
   let bad = lw.err != "";
   if !bad && !ended {
-    let mut args = Vec[Val] { buf: [], n: 0 };
+    let mut args: Vec[Val] = Vec.default();
     match vreg {
       Option.Some(_) => {
         let t = match want {
@@ -1942,9 +1943,9 @@ fn walk_opt_child(mut names: Vec[string], o: Option[Node]) {
 }
 // the carried set: assigned names that bind at loop entry
 fn carried_names(lw: Lower, body: Node) -> Vec[string] {
-  let mut names = Vec[string] { buf: [], n: 0 };
+  let mut names: Vec[string] = Vec.default();
   collect_assigned(mut names, body);
-  let mut out = Vec[string] { buf: [], n: 0 };
+  let mut out: Vec[string] = Vec.default();
   let mut i: usize = 0;
   while i < names.len() {
     let name = names.get(i).get();
@@ -1967,7 +1968,7 @@ fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
   let header = new_block(mut lw);
   let exit = new_block(mut lw);
   // entry edge with the pre-loop registers
-  let mut entry = Vec[Val] { buf: [], n: 0 };
+  let mut entry: Vec[Val] = Vec.default();
   let mut i: usize = 0;
   while i < carried.len() {
     match lookup_bind(lw, carried.get(i).get()) {
@@ -1983,7 +1984,7 @@ fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
   lw.f.set_term(lw.cur, Term.Br(header, entry));
   // header params rebind the carried names for the body; the exit
   // params wait in the ctx for the loop's end
-  let mut exit_regs = Vec[u32] { buf: [], n: 0 };
+  let mut exit_regs: Vec[u32] = Vec.default();
   let mut bi: usize = 0;
   while bi < carried.len() {
     let name = carried.get(bi).get();
@@ -1994,7 +1995,7 @@ fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
           Result.Ok(o) => o,
           Result.Err(msg) => {
             lw.err = "lowering: " + msg;
-            return LoopCtx { header: header, exit: exit, carried: Vec[string] { buf: [], n: 0 }, exit_regs: Vec[u32] { buf: [], n: 0 }, label: label, scope_idx: -1, nbreaks: 0 };
+            return LoopCtx { header: header, exit: exit, carried: Vec.default(), exit_regs: Vec.default(), label: label, scope_idx: -1, nbreaks: 0 };
           },
         };
         match ce {
@@ -2028,7 +2029,7 @@ fn rebind_after_loop(mut lw: Lower, lc: LoopCtx) {
 }
 // the block-argument rows: current env registers in carried order
 fn now_args(lw: Lower, lc: LoopCtx) -> Vec[Val] {
-  let mut args = Vec[Val] { buf: [], n: 0 };
+  let mut args: Vec[Val] = Vec.default();
   let mut i: usize = 0;
   while i < lc.carried.len() {
     match lookup_bind(lw, lc.carried.get(i).get()) {
@@ -2085,7 +2086,7 @@ fn low_while(mut lw: Lower, s: Node) {
   // past the header, and wiring the header would overwrite the
   // region's entry (the diamond went unreachable, the BrIf read
   // the never-fed join param — the &&-in-while-cond defect)
-  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), body_b, Vec[Val] { buf: [], n: 0 }, lc.exit, now_args(lw, lc)));
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), body_b, Vec.default(), lc.exit, now_args(lw, lc)));
   lw.cur = body_b;
   lw.dead = false;
   // the body's scope takes the next index (low_block_stmt pushes
@@ -2110,7 +2111,7 @@ fn low_loop(mut lw: Lower, s: Node) {
   let body_b = new_block(mut lw);
   // an unconditional header: straight into the body (the body
   // block has no params — the env rebinding carries the values)
-  lw.f.set_term(lc.header, Term.Br(body_b, Vec[Val] { buf: [], n: 0 }));
+  lw.f.set_term(lc.header, Term.Br(body_b, Vec.default()));
   lw.cur = body_b;
   lw.dead = false;
   lc.scope_idx = lw.nscopes;
@@ -2253,8 +2254,8 @@ fn low_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       return Val.I64(0);
     }
     let p = materialize(mut lw, pv, IrTy.Ref);
-    let w = lw.f.emit(lw.cur, IrTy.Weak, IrOp.Call("k.wretain", Vec[Val] { buf: make([]Val, 1, Val.Reg(p)), n: 1 }));
-    let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.release", Vec[Val] { buf: make([]Val, 1, Val.Reg(p)), n: 1 }));
+    let w = lw.f.emit(lw.cur, IrTy.Weak, IrOp.Call("k.wretain", vec_of(make([]Val, 1, Val.Reg(p)))));
+    let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.release", vec_of(make([]Val, 1, Val.Reg(p)))));
     return Val.Reg(w);
   }
   // statement-form tails: a block's last line may be a while/loop
@@ -2390,7 +2391,7 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     // the enum
     match bare_ctor_enum(mut lw, name, want) {
       Option.Some(el) => {
-        let mut nargs = Vec[Node] { buf: [], n: 0 };
+        let mut nargs: Vec[Node] = Vec.default();
         return low_variant_ctor(mut lw, el.decl, el, name, nargs, empty_names());
       },
       Option.None => {},
@@ -2426,7 +2427,7 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           match elay_for(mut lw, Ty.App(ename, iargs)) {
             Result.Ok(el) => {
               if variant_index_of(el.decl, uname) >= 0 {
-                let mut nargs = Vec[Node] { buf: [], n: 0 };
+                let mut nargs: Vec[Node] = Vec.default();
                 return low_variant_ctor(mut lw, ts.decl, el, uname, nargs, empty_names());
               }
             },
@@ -2477,8 +2478,8 @@ fn is_prelude_anchor(lw: Lower, name: string) -> bool {
   return false;
 }
 fn fn_value_ref(lw: Lower, name: string) -> Option[string] {
-  let mut cands = Vec[Node] { buf: [], n: 0 };
-  let mut homes = Vec[Module] { buf: [], n: 0 };
+  let mut cands: Vec[Node] = Vec.default();
+  let mut homes: Vec[Module] = Vec.default();
   match syms_of(lw.ck, lw.ck.cur_mod) {
     Option.Some(ms) => {
       match ms.fns.get(name) {
@@ -2559,7 +2560,7 @@ fn fn_value_ref(lw: Lower, name: string) -> Option[string] {
   return Option.Some(ir_fn_name(homes.get(0).get(), d));
 }
 fn empty_names() -> Vec[string] {
-  return Vec[string] { buf: [], n: 0 };
+  return Vec.default();
 }
 fn is_slice_ty(t: Ty) -> bool {
   match t {
@@ -2668,7 +2669,7 @@ fn low_cap_read(mut lw: Lower, ce: CapEnt) -> Val {
 // the byte widths of a type's lanes, in box order (pairs are two
 // i32s; enum rows ride the layout's per-slot lanes)
 fn cap_widths(mut lw: Lower, t: Ty) -> Result[Vec[u32], string] {
-  let mut out = Vec[u32] { buf: [], n: 0 };
+  let mut out: Vec[u32] = Vec.default();
   if is_buf_ty(t) || is_fn_ty(t) {
     out.push(4);
     out.push(4);
@@ -2719,7 +2720,7 @@ fn cap_widths(mut lw: Lower, t: Ty) -> Result[Vec[u32], string] {
 // scope stack (params, lets, pattern binders, nested-closure
 // params shadow exactly as the checker's locals did)
 fn closure_caps(mut lw: Lower, clo: Node) -> Vec[CapEnt] {
-  let mut st = CapScan { decls: Vec[string] { buf: [], n: 0 }, floors: Vec[i32] { buf: [], n: 0 }, nf: 0, caps: Vec[CapEnt] { buf: [], n: 0 } };
+  let mut st = CapScan { decls: Vec.default(), floors: Vec.default(), nf: 0, caps: Vec.default() };
   let mut pi: usize = 0;
   while pi < clo.params.len() {
     st.decls.push(clo.params.get(pi).get().name);
@@ -2973,8 +2974,8 @@ fn low_closure(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let mut wid: u32 = 0;
   if managed {
     wid = lw.ls.walkers.len() as u32 + 1;
-    let mut wtys = Vec[Ty] { buf: [], n: 0 };
-    let mut woffs = Vec[u32] { buf: [], n: 0 };
+    let mut wtys: Vec[Ty] = Vec.default();
+    let mut woffs: Vec[u32] = Vec.default();
     let mut wi2: usize = 0;
     while wi2 < caps.len() {
       let ce2 = caps.get(wi2).get();
@@ -3175,7 +3176,7 @@ fn low_closure_fn(mut lw: Lower, e: Node, fname: string, caps: Vec[CapEnt]) -> R
       ir_ty(ret_t)
     },
   };
-  let mut lw2 = Lower { ck: lw.ck, threads: lw.threads, f: func_new(fname, ret_lane, void_ret), cur: 0, dead: false, binds: Vec[Bind] { buf: [], n: 0 }, floor: 0, loops: Vec[LoopCtx] { buf: [], n: 0 }, nloops: 0, scopes: Vec[LScope] { buf: [], n: 0 }, nscopes: 0, ls: lw.ls, es: lw.es, err: "", caps: caps, box_reg: 0, clos: lw.clos, nclos: 0, native: lw.native };
+  let mut lw2 = Lower { ck: lw.ck, threads: lw.threads, f: func_new(fname, ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls: lw.ls, es: lw.es, err: "", caps: caps, box_reg: 0, clos: lw.clos, nclos: 0, native: lw.native };
   lw2.f.takes_box = true;
   match ret_lanes {
     Option.Some(ls3) => {
@@ -3343,11 +3344,11 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     let const_b = new_block(mut lw);
     let join = new_block(mut lw);
     let jreg = lw.f.block_param(join, IrTy.Bool);
-    let no_args = Vec[Val] { buf: [], n: 0 };
+    let no_args: Vec[Val] = Vec.default();
     if op == "&&" {
-      lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(lr), rhs_b, no_args, const_b, Vec[Val] { buf: [], n: 0 }));
+      lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(lr), rhs_b, no_args, const_b, Vec.default()));
     } else {
-      lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(lr), const_b, Vec[Val] { buf: [], n: 0 }, rhs_b, no_args));
+      lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(lr), const_b, Vec.default(), rhs_b, no_args));
     }
     // the rhs edge — the terminator lands on lw.cur, NOT the
     // region's entry: a rhs with nested control flow (a bounds
@@ -3363,7 +3364,7 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     }
     if !lw.dead {
       let rr = materialize(mut lw, r, IrTy.Bool);
-      let mut a1 = Vec[Val] { buf: [], n: 0 };
+      let mut a1: Vec[Val] = Vec.default();
       a1.push(Val.Reg(rr));
       lw.f.set_term(lw.cur, Term.Br(join, a1));
     }
@@ -3376,7 +3377,7 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       1
     };
     let cr = lw.f.emit(const_b, IrTy.Bool, IrOp.Const(Val.I64(cv)));
-    let mut a2 = Vec[Val] { buf: [], n: 0 };
+    let mut a2: Vec[Val] = Vec.default();
     a2.push(Val.Reg(cr));
     lw.f.set_term(const_b, Term.Br(join, a2));
     lw.cur = join;
@@ -3862,7 +3863,7 @@ fn impl_method_for(mut lw: Lower, t: Ty, trait_name: string, member: string) -> 
             while gi < im.methods.len() {
               let mm = im.methods.get(gi).get();
               if mm.name == member && mm.gparams.len() == len(targs) {
-                let mut names = Vec[string] { buf: [], n: 0 };
+                let mut names: Vec[string] = Vec.default();
                 let mut ni: usize = 0;
                 while ni < mm.gparams.len() {
                   names.push(mm.gparams.get(ni).get().name);
@@ -4025,12 +4026,12 @@ fn hash_fold_row(mut lw: Lower, acc: u32, row: u32, el: ELay) -> u32 {
       let nxt = new_block(mut lw);
       let join = new_block(mut lw);
       let jb = lw.f.block_param(join, IrTy.I64);
-      lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(hit), body_b, Vec[Val] { buf: [], n: 0 }, nxt, Vec[Val] { buf: [], n: 0 }));
+      lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(hit), body_b, Vec.default(), nxt, Vec.default()));
       // the join's entry value: acc folds nothing when the tag
       // misses — the incoming acc2 passes through the nxt edge
       lw.cur = nxt;
       lw.dead = false;
-      let mut nargs = Vec[Val] { buf: [], n: 0 };
+      let mut nargs: Vec[Val] = Vec.default();
       nargs.push(Val.Reg(acc2));
       lw.f.set_term(nxt, Term.Br(join, nargs));
       // the body folds the payload slots
@@ -4124,7 +4125,7 @@ fn hash_fold_row(mut lw: Lower, acc: u32, row: u32, el: ELay) -> u32 {
         }
         fi = fi + 1;
       }
-      let mut bargs = Vec[Val] { buf: [], n: 0 };
+      let mut bargs: Vec[Val] = Vec.default();
       bargs.push(Val.Reg(accb));
       lw.f.set_term(lw.cur, Term.Br(join, bargs));
       lw.cur = join;
@@ -4211,7 +4212,7 @@ fn cmp_scalar_slot(t: Ty, off: u32) -> CmpSlot {
 // child step, nested tuples recurse). A tuple field/payload rides
 // these steps; nothing new for the emitters to learn
 fn cmp_tuple_steps(mut lw: Lower, t: Ty, base: u32) -> Result[Vec[CmpSlot], string] {
-  let mut out = Vec[CmpSlot] { buf: [], n: 0 };
+  let mut out: Vec[CmpSlot] = Vec.default();
   match t {
     Ty.Array(aels, n2) => {
       // W.0.2.3c: N copies of the element's steps at strided lane
@@ -4344,11 +4345,11 @@ fn cmp_tuple_steps(mut lw: Lower, t: Ty, base: u32) -> Result[Vec[CmpSlot], stri
 // the plan for one enum row at base: per variant, the payload
 // slots at their packed absolute offsets
 fn cmp_enum_plan(mut lw: Lower, el: ELay, base: u32) -> Result[CmpSlot, string] {
-  let mut variants = Vec[Vec[CmpSlot]] { buf: [], n: 0 };
+  let mut variants: Vec[Vec[CmpSlot]] = Vec.default();
   let mut vi: usize = 0;
   while vi < el.decl.variants.len() {
     let v = el.decl.variants.get(vi).get();
-    let mut vp = Vec[CmpSlot] { buf: [], n: 0 };
+    let mut vp: Vec[CmpSlot] = Vec.default();
     let mut slot: u32 = 1;
     let mut fi = 0;
     let np = lay.variant_payload_len(v);
@@ -4445,7 +4446,7 @@ fn cmp_enum_plan(mut lw: Lower, el: ELay, base: u32) -> Result[CmpSlot, string] 
 // the plan for one layout's fields (weak fields invisible; the
 // checker's never-list refused slice/fn fields already)
 fn cmp_plan_of(mut lw: Lower, l: Layout) -> Result[Vec[CmpSlot], string] {
-  let mut plan = Vec[CmpSlot] { buf: [], n: 0 };
+  let mut plan: Vec[CmpSlot] = Vec.default();
   let mut i: usize = 0;
   while i < l.ftys.len() {
     let ft = l.ftys.get(i).get();
@@ -4533,7 +4534,7 @@ fn cmp_register_for(mut lw: Lower, l: Layout) -> i32 {
   if planned {
     return idx;
   }
-  let mut marker = Vec[CmpSlot] { buf: [], n: 0 };
+  let mut marker: Vec[CmpSlot] = Vec.default();
   marker.push(CmpSlot.CI32(0));
   lw.ls.cmp_set_plan(idx as usize, marker);
   match cmp_plan_of(mut lw, l) {
@@ -4668,7 +4669,7 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   // form has no single target)
   let recv0 = e.lhs.get();
   if recv0.kind == NodeKind.Path {
-    let mut combined = Vec[string] { buf: [], n: 0 };
+    let mut combined: Vec[string] = Vec.default();
     let mut ci: usize = 0;
     while ci < recv0.segs.len() {
       combined.push(recv0.segs.get(ci).get());
@@ -4741,7 +4742,7 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                 match elay_for(mut lw, Ty.App(ename, iargs)) {
                   Result.Ok(el) => {
                     if variant_index_of(el.decl, e.name) >= 0 {
-                      let mut nargs = Vec[Node] { buf: [], n: 0 };
+                      let mut nargs: Vec[Node] = Vec.default();
                       return low_variant_ctor(mut lw, ts.decl, el, e.name, nargs, empty_names());
                     }
                   },
@@ -4754,7 +4755,7 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           match elay_for(mut lw, Ty.App(ename, ls_empty())) {
             Result.Ok(el) => {
               if variant_index_of(el.decl, e.name) >= 0 {
-                let mut nargs = Vec[Node] { buf: [], n: 0 };
+                let mut nargs: Vec[Node] = Vec.default();
                 return low_variant_ctor(mut lw, ts.decl, el, e.name, nargs, empty_names());
               }
             },
@@ -4906,8 +4907,8 @@ fn low_weak_get(mut lw: Lower, e: Node, recv: Node, elem: Ty) -> Val {
       match oe {
         Option.Some(oel) => {
           let base = lw.f.vregs_typed(row_ir_ty_of(oty, oel.lanes), oel.lanes);
-          lw.f.emit_at(lw.cur, base, IrOp.Call("k.weak_get", Vec[Val] { buf: make([]Val, 1, Val.Reg(p)), n: 1 }));
-          let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.wrelease", Vec[Val] { buf: make([]Val, 1, Val.Reg(p)), n: 1 }));
+          lw.f.emit_at(lw.cur, base, IrOp.Call("k.weak_get", vec_of(make([]Val, 1, Val.Reg(p)))));
+          let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.wrelease", vec_of(make([]Val, 1, Val.Reg(p)))));
           return Val.Reg(base);
         },
         Option.None => {
@@ -5011,7 +5012,7 @@ fn low_atomic(mut lw: Lower, e: Node, id: i32) -> Val {
     if lw.err != "" || lw.dead {
       return Val.I64(0);
     }
-    let mut ops = Vec[Val] { buf: [], n: 0 };
+    let mut ops: Vec[Val] = Vec.default();
     ops.push(base);
     ops.push(v);
     let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.Atomic((0x17 + if wide {
@@ -5032,7 +5033,7 @@ fn low_atomic(mut lw: Lower, e: Node, id: i32) -> Val {
     if lw.err != "" || lw.dead {
       return Val.I64(0);
     }
-    let mut ops = Vec[Val] { buf: [], n: 0 };
+    let mut ops: Vec[Val] = Vec.default();
     ops.push(base);
     ops.push(v);
     let sub = if id == 51 {
@@ -5065,7 +5066,7 @@ fn low_atomic(mut lw: Lower, e: Node, id: i32) -> Val {
   if lw.err != "" || lw.dead {
     return Val.I64(0);
   }
-  let mut ops = Vec[Val] { buf: [], n: 0 };
+  let mut ops: Vec[Val] = Vec.default();
   ops.push(base);
   ops.push(ex);
   ops.push(wv);
@@ -5202,7 +5203,7 @@ fn low_intrinsic(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       return Val.I64(0);
     }
     let hb = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, p, Val.I64(16)));
-    let mut args = Vec[Val] { buf: [], n: 0 };
+    let mut args: Vec[Val] = Vec.default();
     args.push(Val.Reg(hb));
     args.push(old);
     args.push(nw);
@@ -5217,7 +5218,7 @@ fn low_intrinsic(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     if lw.err != "" || lw.dead {
       return Val.I64(0);
     }
-    let mut args = Vec[Val] { buf: [], n: 0 };
+    let mut args: Vec[Val] = Vec.default();
     args.push(a);
     args.push(b);
     args.push(c);
@@ -5538,7 +5539,7 @@ fn low_intrinsic_v128(mut lw: Lower, e: Node, id: i32) -> Val {
       if lw.err != "" || lw.dead {
         return Val.I64(0);
       }
-      let mut ops2 = Vec[Val] { buf: [], n: 0 };
+      let mut ops2: Vec[Val] = Vec.default();
       ops2.push(v);
       ops2.push(x);
       return Val.Reg(lw.f.emit(lw.cur, IrTy.V128, IrOp.Simd(v128_subop(id), lane, ops2)));
@@ -5557,7 +5558,7 @@ fn low_intrinsic_v128(mut lw: Lower, e: Node, id: i32) -> Val {
   if lw.err != "" || lw.dead {
     return Val.I64(0);
   }
-  let mut ops2 = Vec[Val] { buf: [], n: 0 };
+  let mut ops2: Vec[Val] = Vec.default();
   ops2.push(a);
   ops2.push(b);
   return Val.Reg(lw.f.emit(lw.cur, IrTy.V128, IrOp.Simd(v128_subop(id), -1, ops2)));
@@ -5579,7 +5580,7 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   // as the direct named call — no receiver, generics and
   // variadics ride their own slices
   if recv.kind == NodeKind.Path {
-    let mut combined = Vec[string] { buf: [], n: 0 };
+    let mut combined: Vec[string] = Vec.default();
     let mut si: usize = 0;
     while si < recv.segs.len() {
       combined.push(recv.segs.get(si).get());
@@ -5601,7 +5602,7 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
             match q.home {
               Option.Some(h) => {
                 if plain && fd.params.len() == e.args.len() {
-                  let mut args = Vec[Val] { buf: [], n: 0 };
+                  let mut args: Vec[Val] = Vec.default();
                   let mut ai: usize = 0;
                   while ai < e.args.len() {
                     let pt = match fd.params.get(ai).get().ty {
@@ -6015,8 +6016,24 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           if lw.ck.err != "" {
             lw.ck.err = "";
           }
+          // the ASSOCIATED form's receiver is a bare type name —
+          // it types as nothing; the checker stamped the call's
+          // instance on texprs (W.0.3.0a)
+          let mut rty2 = rty;
+          let mut rty_ok = false;
+          match rty2 {
+            Ty.App(rn0, _) => {
+              if rn0 == target.f.owner {
+                rty_ok = true;
+              }
+            },
+            _ => {},
+          }
+          if !rty_ok && e.texprs.len() > 0 {
+            rty2 = e.texprs.get(0).get();
+          }
           let mut found = false;
-          match rty {
+          match rty2 {
             Ty.App(rn, ra) => {
               if rn == target.f.owner {
                 // W.0.2.3a: the registry key is the receiver's owner
@@ -6045,8 +6062,8 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                 }
                 let mut own_tys = make([]Ty, nown, Ty.Err);
                 if nown > 0 {
-                  let mut onames = Vec[string] { buf: [], n: 0 };
-                  let mut own_tysv = Vec[Ty] { buf: [], n: 0 };
+                  let mut onames: Vec[string] = Vec.default();
+                  let mut own_tysv: Vec[Ty] = Vec.default();
                   let mut on: usize = 0;
                   while on < target.f.gparams.len() {
                     let onm2 = target.f.gparams.get(on).get().name;
@@ -6064,7 +6081,7 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                     }
                     on = on + 1;
                   }
-                  let mut gnames = Vec[string] { buf: [], n: 0 };
+                  let mut gnames: Vec[string] = Vec.default();
                   let mut gn: usize = 0;
                   while gn < ots.decl.gparams.len() {
                     gnames.push(ots.decl.gparams.get(gn).get().name);
@@ -6072,7 +6089,7 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                   }
                   // gparamize over owner AND own names: the method's
                   // own variables must reach Var form to bind
-                  let mut cnames = Vec[string] { buf: [], n: 0 };
+                  let mut cnames: Vec[string] = Vec.default();
                   let mut cn: usize = 0;
                   while cn < gnames.len() {
                     cnames.push(gnames.get(cn).get());
@@ -6160,7 +6177,7 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   // the receiver's +1 moves into param 0 (an associated call
   // passes plain args), then the args at their param types
-  let mut args = Vec[Val] { buf: [], n: 0 };
+  let mut args: Vec[Val] = Vec.default();
   if !assoc {
     let rt = expr_ty(mut lw.ck, recv, Option.None);
     if lw.ck.err != "" {
@@ -6233,7 +6250,7 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
 // pool (immortal); heap blocks carry the 24-byte header. Every
 // buffer-typed expression yields +1 (boot's B7.3 law).
 fn lanes0() -> Vec[u32] {
-  let mut ls1 = Vec[u32] { buf: [], n: 0 };
+  let mut ls1: Vec[u32] = Vec.default();
   ls1.push(0);
   return ls1;
 }
@@ -6269,7 +6286,7 @@ fn static_ty_of(lw: Lower, name: string) -> Option[Ty] {
 // a static value's register lanes: a scalar's single lane, a
 // string's (ptr, len) pair
 fn row_lanes_simple(t: Ty) -> Vec[u32] {
-  let mut out = Vec[u32] { buf: [], n: 0 };
+  let mut out: Vec[u32] = Vec.default();
   if same(t, Ty.Str) {
     out.push(0);
     out.push(0);
@@ -6315,7 +6332,7 @@ fn collect_cat_pieces(mut lw: Lower, n: Node, mut out: Vec[Node]) {
 }
 // s + t (+ u ...): boot's concat law
 fn low_concat(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
-  let mut pieces = Vec[Node] { buf: [], n: 0 };
+  let mut pieces: Vec[Node] = Vec.default();
   collect_cat_pieces(mut lw, e, mut pieces);
   let np = pieces.len();
   // all-literal chains fold into the pool at lowering time
@@ -6362,7 +6379,7 @@ fn low_concat(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   // N pieces: park every pair, total the lens, one block with
   // headroom, one fill per piece, every piece's +1 releases
-  let mut bases = Vec[u32] { buf: [], n: 0 };
+  let mut bases: Vec[u32] = Vec.default();
   let mut qi: usize = 0;
   while qi < np {
     let pv = low_expr(mut lw, pieces.get(qi).get(), Option.None);
@@ -6426,11 +6443,11 @@ fn low_append_stmt(mut lw: Lower, name: string, b: Bind, tail: Node, t: Ty) {
   let differs = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Ne, Val.Reg(np), Val.Reg(s0)));
   let keep_b = new_block(mut lw);
   let done_b = new_block(mut lw);
-  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(differs), keep_b, Vec[Val] { buf: [], n: 0 }, done_b, Vec[Val] { buf: [], n: 0 }));
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(differs), keep_b, Vec.default(), done_b, Vec.default()));
   lw.cur = keep_b;
   lw.dead = false;
   let _ro = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(b.reg)));
-  lw.f.set_term(lw.cur, Term.Br(done_b, Vec[Val] { buf: [], n: 0 }));
+  lw.f.set_term(lw.cur, Term.Br(done_b, Vec.default()));
   lw.dead = true;
   lw.cur = done_b;
   lw.dead = false;
@@ -6493,7 +6510,7 @@ fn low_buf_eq(mut lw: Lower, e: Node, ne: bool) -> Val {
   return Val.Reg(eq);
 }
 fn vec4(a: Val, b: Val, c: Val, d2: Val) -> Vec[Val] {
-  let mut v = Vec[Val] { buf: [], n: 0 };
+  let mut v: Vec[Val] = Vec.default();
   v.push(a);
   v.push(b);
   v.push(c);
@@ -6775,7 +6792,7 @@ fn fmt_hole(mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32, ai: usize) -> u32 {
     // whichever arm ran (reading the join's own param before
     // entering it would read an unwritten local)
     let jsb = lw.f.block_param(j, IrTy.I32);
-    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), t_b, Vec[Val] { buf: [], n: 0 }, f_b, Vec[Val] { buf: [], n: 0 }));
+    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), t_b, Vec.default(), f_b, Vec.default()));
     let mut ti = 0;
     while ti < 2 {
       let cur2 = if ti == 0 {
@@ -6831,7 +6848,7 @@ fn fmt_hole(mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32, ai: usize) -> u32 {
           jsb2 = fmt_sb_fill(mut lw, jsb2, cnt2);
         }
       }
-      let mut args = Vec[Val] { buf: [], n: 0 };
+      let mut args: Vec[Val] = Vec.default();
       args.push(Val.Reg(jsb2));
       lw.f.set_term(lw.cur, Term.Br(j, args));
       lw.dead = true;
@@ -6890,17 +6907,17 @@ fn fmt_hole(mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32, ai: usize) -> u32 {
         let nop_b = new_block(mut lw);
         let pj = new_block(mut lw);
         let pjsb = lw.f.block_param(pj, IrTy.I32);
-        lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(pos), pad_b, Vec[Val] { buf: [], n: 0 }, nop_b, Vec[Val] { buf: [], n: 0 }));
+        lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(pos), pad_b, Vec.default(), nop_b, Vec.default()));
         lw.cur = pad_b;
         lw.dead = false;
         let padded = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sb_fill", vec3(Val.Reg(sb2), Val.I64(32), Val.Reg(cnt))));
-        let mut pargs = Vec[Val] { buf: [], n: 0 };
+        let mut pargs: Vec[Val] = Vec.default();
         pargs.push(Val.Reg(padded));
         lw.f.set_term(lw.cur, Term.Br(pj, pargs));
         lw.dead = true;
         lw.cur = nop_b;
         lw.dead = false;
-        let mut nargs2 = Vec[Val] { buf: [], n: 0 };
+        let mut nargs2: Vec[Val] = Vec.default();
         nargs2.push(Val.Reg(sb2));
         lw.f.set_term(lw.cur, Term.Br(pj, nargs2));
         lw.dead = true;
@@ -6926,17 +6943,17 @@ fn fmt_hole(mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32, ai: usize) -> u32 {
         let nop_b2 = new_block(mut lw);
         let pj2 = new_block(mut lw);
         let pjsb2 = lw.f.block_param(pj2, IrTy.I32);
-        lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(pos2), pad_b2, Vec[Val] { buf: [], n: 0 }, nop_b2, Vec[Val] { buf: [], n: 0 }));
+        lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(pos2), pad_b2, Vec.default(), nop_b2, Vec.default()));
         lw.cur = pad_b2;
         lw.dead = false;
         let padded2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sb_fill", vec3(Val.Reg(sb4), Val.I64(32), Val.Reg(cnt2))));
-        let mut pargs2 = Vec[Val] { buf: [], n: 0 };
+        let mut pargs2: Vec[Val] = Vec.default();
         pargs2.push(Val.Reg(padded2));
         lw.f.set_term(lw.cur, Term.Br(pj2, pargs2));
         lw.dead = true;
         lw.cur = nop_b2;
         lw.dead = false;
-        let mut nargs3 = Vec[Val] { buf: [], n: 0 };
+        let mut nargs3: Vec[Val] = Vec.default();
         nargs3.push(Val.Reg(sb4));
         lw.f.set_term(lw.cur, Term.Br(pj2, nargs3));
         lw.dead = true;
@@ -7135,14 +7152,14 @@ fn fmt_hole(mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32, ai: usize) -> u32 {
   return sb;
 }
 fn vec3(a: Val, b: Val, c: Val) -> Vec[Val] {
-  let mut v = Vec[Val] { buf: [], n: 0 };
+  let mut v: Vec[Val] = Vec.default();
   v.push(a);
   v.push(b);
   v.push(c);
   return v;
 }
 fn vec5(a: Val, b: Val, c: Val, d2: Val, e: Val) -> Vec[Val] {
-  let mut v = Vec[Val] { buf: [], n: 0 };
+  let mut v: Vec[Val] = Vec.default();
   v.push(a);
   v.push(b);
   v.push(c);
@@ -7151,7 +7168,7 @@ fn vec5(a: Val, b: Val, c: Val, d2: Val, e: Val) -> Vec[Val] {
   return v;
 }
 fn vec6(a: Val, b: Val, c: Val, d2: Val, e: Val, f2: Val) -> Vec[Val] {
-  let mut v = Vec[Val] { buf: [], n: 0 };
+  let mut v: Vec[Val] = Vec.default();
   v.push(a);
   v.push(b);
   v.push(c);
@@ -7881,7 +7898,7 @@ fn nfmt_hole(mut lw: Lower, arg: Node, fd: i64, d: FmtSpec) {
     let t_b = new_block(mut lw);
     let f_b = new_block(mut lw);
     let j = new_block(mut lw);
-    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), t_b, Vec[Val] { buf: [], n: 0 }, f_b, Vec[Val] { buf: [], n: 0 }));
+    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), t_b, Vec.default(), f_b, Vec.default()));
     let mut ti: usize = 0;
     while ti < 2 {
       let cur2 = if ti == 0 {
@@ -7928,7 +7945,7 @@ fn nfmt_hole(mut lw: Lower, arg: Node, fd: i64, d: FmtSpec) {
       } else {
         nfmt_run(mut lw, txt, fd);
       }
-      lw.f.set_term(lw.cur, Term.Br(j, Vec[Val] { buf: [], n: 0 }));
+      lw.f.set_term(lw.cur, Term.Br(j, Vec.default()));
       lw.dead = true;
       ti = ti + 1;
     }
@@ -8580,7 +8597,7 @@ fn oob_trap(mut lw: Lower, msg: string) -> u32 {
 fn bounds_check(mut lw: Lower, lenr: u32, idxr: u32, trap_b: u32) {
   let bad = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GeU, Val.Reg(idxr), Val.Reg(lenr)));
   let ok_b = new_block(mut lw);
-  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad), trap_b, Vec[Val] { buf: [], n: 0 }, ok_b, Vec[Val] { buf: [], n: 0 }));
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad), trap_b, Vec.default(), ok_b, Vec.default()));
   lw.cur = ok_b;
   lw.dead = false;
 }
@@ -8659,7 +8676,7 @@ fn low_idx_slot(mut lw: Lower, e_idx: Node, base: u32, check: bool) -> Result[u3
       let bad = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GeU, Val.Reg(w), Val.Reg(len64)));
       let trap_b = oob_trap(mut lw, "index out of bounds");
       let ok_b = new_block(mut lw);
-      lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad), trap_b, Vec[Val] { buf: [], n: 0 }, ok_b, Vec[Val] { buf: [], n: 0 }));
+      lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad), trap_b, Vec.default(), ok_b, Vec.default()));
       lw.cur = ok_b;
       lw.dead = false;
     }
@@ -8927,13 +8944,13 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     let trap_b = oob_trap(mut lw, "slice out of bounds");
     let bad1 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.LtU, Val.Reg(hi_w), Val.Reg(lo_w)));
     let ok1 = new_block(mut lw);
-    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad1), trap_b, Vec[Val] { buf: [], n: 0 }, ok1, Vec[Val] { buf: [], n: 0 }));
+    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad1), trap_b, Vec.default(), ok1, Vec.default()));
     lw.cur = ok1;
     lw.dead = false;
     let len64 = lane_to_i64(mut lw, Val.Reg(lenr), Ty.Usize);
     let bad2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GtU, Val.Reg(hi_w), Val.Reg(len64)));
     let ok2 = new_block(mut lw);
-    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad2), trap_b, Vec[Val] { buf: [], n: 0 }, ok2, Vec[Val] { buf: [], n: 0 }));
+    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad2), trap_b, Vec.default(), ok2, Vec.default()));
     lw.cur = ok2;
     lw.dead = false;
     lo = lw.f.emit(lw.cur, IrTy.I32, IrOp.Cast(IrTy.I32, Val.Reg(lo_w)));
@@ -8963,12 +8980,12 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     let trap_b = oob_trap(mut lw, "slice out of bounds");
     let bad1 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.LtU, Val.Reg(hi), Val.Reg(lo)));
     let ok1 = new_block(mut lw);
-    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad1), trap_b, Vec[Val] { buf: [], n: 0 }, ok1, Vec[Val] { buf: [], n: 0 }));
+    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad1), trap_b, Vec.default(), ok1, Vec.default()));
     lw.cur = ok1;
     lw.dead = false;
     let bad2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GtU, Val.Reg(hi), Val.Reg(lenr)));
     let ok2 = new_block(mut lw);
-    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad2), trap_b, Vec[Val] { buf: [], n: 0 }, ok2, Vec[Val] { buf: [], n: 0 }));
+    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad2), trap_b, Vec.default(), ok2, Vec.default()));
     lw.cur = ok2;
     lw.dead = false;
   }
@@ -9006,7 +9023,7 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       let body = new_block(mut lw);
       let done = new_block(mut lw);
       let dp = lw.f.block_param(done, IrTy.I32);
-      let mut hargs = Vec[Val] { buf: [], n: 0 };
+      let mut hargs: Vec[Val] = Vec.default();
       hargs.push(Val.Reg(np));
       hargs.push(Val.Reg(i0));
       lw.f.set_term(lw.cur, Term.Br(head, hargs));
@@ -9015,10 +9032,10 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       let dph = lw.f.block_param(head, IrTy.I32);
       let iph = lw.f.block_param(head, IrTy.I32);
       let more = lw.f.emit(head, IrTy.Bool, IrOp.Cmp(CmpKind.LtU, Val.Reg(iph), Val.Reg(cnt2)));
-      let mut bargs = Vec[Val] { buf: [], n: 0 };
+      let mut bargs: Vec[Val] = Vec.default();
       bargs.push(Val.Reg(dph));
       bargs.push(Val.Reg(iph));
-      let mut dargs = Vec[Val] { buf: [], n: 0 };
+      let mut dargs: Vec[Val] = Vec.default();
       dargs.push(Val.Reg(dph));
       lw.f.set_term(head, Term.BrIf(Val.Reg(more), body, bargs, done, dargs));
       lw.cur = body;
@@ -9045,7 +9062,7 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         let _rt = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(cell)));
       }
       let nxi = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(ipb), Val.I64(1)));
-      let mut nbargs = Vec[Val] { buf: [], n: 0 };
+      let mut nbargs: Vec[Val] = Vec.default();
       nbargs.push(Val.Reg(dpb));
       nbargs.push(Val.Reg(nxi));
       lw.f.set_term(lw.cur, Term.Br(head, nbargs));
@@ -9132,7 +9149,7 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     let trap_b = oob_trap(mut lw, "make count negative");
     let bad = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.LtS, Val.Reg(cnt), Val.I64(0)));
     let ok_b = new_block(mut lw);
-    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad), trap_b, Vec[Val] { buf: [], n: 0 }, ok_b, Vec[Val] { buf: [], n: 0 }));
+    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad), trap_b, Vec.default(), ok_b, Vec.default()));
     lw.cur = ok_b;
     lw.dead = false;
   }
@@ -9162,7 +9179,7 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       let done = new_block(mut lw);
       let jp = lw.f.block_param(done, IrTy.I32);
       let ipe = lw.f.block_param(done, IrTy.I32);
-      let mut hargs = Vec[Val] { buf: [], n: 0 };
+      let mut hargs: Vec[Val] = Vec.default();
       hargs.push(Val.Reg(d));
       hargs.push(Val.Reg(i0));
       lw.f.set_term(lw.cur, Term.Br(head, hargs));
@@ -9172,10 +9189,10 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       let dph = lw.f.block_param(head, IrTy.I32);
       let iph = lw.f.block_param(head, IrTy.I32);
       let more = lw.f.emit(head, IrTy.Bool, IrOp.Cmp(CmpKind.LtS, Val.Reg(iph), Val.Reg(cnt)));
-      let mut bargs = Vec[Val] { buf: [], n: 0 };
+      let mut bargs: Vec[Val] = Vec.default();
       bargs.push(Val.Reg(dph));
       bargs.push(Val.Reg(iph));
-      let mut dargs = Vec[Val] { buf: [], n: 0 };
+      let mut dargs: Vec[Val] = Vec.default();
       dargs.push(Val.Reg(dph));
       dargs.push(Val.Reg(iph));
       lw.f.set_term(head, Term.BrIf(Val.Reg(more), body, bargs, done, dargs));
@@ -9191,7 +9208,7 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         let rt_b = new_block(mut lw);
         let skip_b = new_block(mut lw);
         let rjoin = new_block(mut lw);
-        lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(nz), rt_b, Vec[Val] { buf: [], n: 0 }, skip_b, Vec[Val] { buf: [], n: 0 }));
+        lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(nz), rt_b, Vec.default(), skip_b, Vec.default()));
         lw.cur = rt_b;
         lw.dead = false;
         // THE FILL-RETAIN ROW LAW: a pair fill (string/slice)
@@ -9206,10 +9223,10 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         } else {
           let _rt = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(fv));
         }
-        lw.f.set_term(lw.cur, Term.Br(rjoin, Vec[Val] { buf: [], n: 0 }));
+        lw.f.set_term(lw.cur, Term.Br(rjoin, Vec.default()));
         lw.cur = skip_b;
         lw.dead = false;
-        lw.f.set_term(lw.cur, Term.Br(rjoin, Vec[Val] { buf: [], n: 0 }));
+        lw.f.set_term(lw.cur, Term.Br(rjoin, Vec.default()));
         lw.cur = rjoin;
         lw.dead = false;
       }
@@ -9250,7 +9267,7 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         },
       }
       let inc = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(ipb), Val.I64(1)));
-      let mut hargs2 = Vec[Val] { buf: [], n: 0 };
+      let mut hargs2: Vec[Val] = Vec.default();
       hargs2.push(Val.Reg(dpb));
       hargs2.push(Val.Reg(inc));
       lw.f.set_term(lw.cur, Term.Br(head, hargs2));
@@ -9608,7 +9625,7 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       }
     },
   };
-  let mut slanes = Vec[u32] { buf: [], n: 0 };
+  let mut slanes: Vec[u32] = Vec.default();
   match sopt {
     Option.Some(el) => {
       slanes = el.lanes;
@@ -9665,7 +9682,7 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     let _pk = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.retain", vec1(Val.Reg(pv))));
   }
   // the arm blocks, the join, the unreachable tail
-  let mut arm_bs = Vec[u32] { buf: [], n: 0 };
+  let mut arm_bs: Vec[u32] = Vec.default();
   let mut ai: usize = 0;
   while ai < e.arms.len() {
     arm_bs.push(new_block(mut lw));
@@ -9708,7 +9725,7 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     }
   }
   // names assigned inside arm bodies ride the join (boot's locals)
-  let mut abodies = Vec[Node] { buf: [], n: 0 };
+  let mut abodies: Vec[Node] = Vec.default();
   let mut ai3: usize = 0;
   while ai3 < e.arms.len() {
     match e.arms.get(ai3).get().body {
@@ -9726,7 +9743,7 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   // dispatch: straight into arm 0 (each arm's own fail edges
   // chain to the next)
-  lw.f.set_term(lw.cur, Term.Br(arm_bs.get(0).get(), Vec[Val] { buf: [], n: 0 }));
+  lw.f.set_term(lw.cur, Term.Br(arm_bs.get(0).get(), Vec.default()));
   // arms
   let mut i2: usize = 0;
   while i2 < e.arms.len() {
@@ -9768,7 +9785,7 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         }
         let cr = materialize(mut lw, c, IrTy.Bool);
         let pass_b = new_block(mut lw);
-        lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), pass_b, Vec[Val] { buf: [], n: 0 }, fail_b, Vec[Val] { buf: [], n: 0 }));
+        lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), pass_b, Vec.default(), fail_b, Vec.default()));
         lw.cur = pass_b;
         lw.dead = false;
       },
@@ -9793,7 +9810,7 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         return Val.I64(0);
       }
       if !lw.dead {
-        let mut args = Vec[Val] { buf: [], n: 0 };
+        let mut args: Vec[Val] = Vec.default();
         if is_value {
           if jis_row {
             match v {
@@ -9939,7 +9956,7 @@ fn pat_field_base(mut lw: Lower, base: u32, off: u32, ft: Ty) -> (u32, Option[EL
       // a scalar or a nested struct ref: one plain load — the
       // nested struct pattern re-walks from that ref
       let nb = lw.f.emit(lw.cur, ir_ty(ft), IrOp.Load(ir_ty(ft), Val.Reg(base), off));
-      let mut fl = Vec[u32] { buf: [], n: 0 };
+      let mut fl: Vec[u32] = Vec.default();
       fl.push(lane_k(ir_ty(ft)));
       return (nb, Option.None, fl);
     },
@@ -10099,7 +10116,7 @@ fn low_pat_lit(mut lw: Lower, pat: Node, sbase: u32, slanes: Vec[u32], slot: u32
     let lp = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(litb), 0));
     let ll = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(litb), 1));
     let eq = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.strequal", vec4(Val.Reg(sp), Val.Reg(sl), Val.Reg(lp), Val.Reg(ll))));
-    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(eq), ok_b, Vec[Val] { buf: [], n: 0 }, fail_b, Vec[Val] { buf: [], n: 0 }));
+    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(eq), ok_b, Vec.default(), fail_b, Vec.default()));
     lw.cur = ok_b;
     lw.dead = false;
     return;
@@ -10139,7 +10156,7 @@ fn low_pat_lit(mut lw: Lower, pat: Node, sbase: u32, slanes: Vec[u32], slot: u32
     CmpKind.Eq
   };
   let eqr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(ck2, svv, Val.Reg(lr)));
-  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(eqr), ok_b, Vec[Val] { buf: [], n: 0 }, fail_b, Vec[Val] { buf: [], n: 0 }));
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(eqr), ok_b, Vec.default(), fail_b, Vec.default()));
   lw.cur = ok_b;
   lw.dead = false;
 }
@@ -10177,7 +10194,7 @@ fn low_pat_variant(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], sla
   let tagv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(sbase), 0));
   let eqr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(tagv), Val.I64(vi as i64)));
   let sub_b = new_block(mut lw);
-  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(eqr), sub_b, Vec[Val] { buf: [], n: 0 }, fail_b, Vec[Val] { buf: [], n: 0 }));
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(eqr), sub_b, Vec.default(), fail_b, Vec.default()));
   lw.cur = sub_b;
   lw.dead = false;
   let v = e0.decl.variants.get(vi as usize).get();
@@ -10226,7 +10243,7 @@ fn low_pat_variant(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], sla
   // the or-alternative's binders ride to the shared ok
   match oj {
     Option.Some(o) => {
-      let mut args = Vec[Val] { buf: [], n: 0 };
+      let mut args: Vec[Val] = Vec.default();
       let mut ni: usize = 0;
       while ni < o.names.len() {
         let nm = o.names.get(ni).get();
@@ -10503,7 +10520,7 @@ fn collect_binders(mut lw: Lower, pat: Node, sopt: Option[ELay], st: Ty, mut nam
 // alternatives' shared shape)
 fn or_join_tail(mut lw: Lower, oj: OrJoin) {
   if !lw.dead {
-    let mut args = Vec[Val] { buf: [], n: 0 };
+    let mut args: Vec[Val] = Vec.default();
     let mut ni2: usize = 0;
     while ni2 < oj.names.len() {
       let nm = oj.names.get(ni2).get();
@@ -10531,11 +10548,11 @@ fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes: 
   if na == 0 {
     return;
   }
-  let mut names = Vec[string] { buf: [], n: 0 };
-  let mut tys = Vec[Ty] { buf: [], n: 0 };
+  let mut names: Vec[string] = Vec.default();
+  let mut tys: Vec[Ty] = Vec.default();
   collect_binders(mut lw, pat.pats.get(0).get(), sopt, st, mut names, mut tys);
   let ok_b = new_block(mut lw);
-  let mut pregs = Vec[u32] { buf: [], n: 0 };
+  let mut pregs: Vec[u32] = Vec.default();
   let mut ni: usize = 0;
   while ni < names.len() {
     let bt = tys.get(ni).get();
@@ -10591,7 +10608,7 @@ fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes: 
       fail_b
     };
     if alt.kind == NodeKind.PatVariant {
-      let oj = OrJoin { ok_b: ok_b, names: names, temps: Vec[u32] { buf: [], n: 0 }, tnames: Vec[string] { buf: [], n: 0 } };
+      let oj = OrJoin { ok_b: ok_b, names: names, temps: Vec.default(), tnames: Vec.default() };
       low_pat_variant(mut lw, alt, sbase, sopt, slanes, next_b, Option.Some(oj));
     } else {
       if alt.kind == NodeKind.PatLit {
@@ -10600,7 +10617,7 @@ fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes: 
         if alt.kind == NodeKind.PatTuple {
           // W.0.2.3b: a tuple alternative — elementwise sub-pattern
           // tests against the parked row, temps through the join
-          let oj = OrJoin { ok_b: ok_b, names: names, temps: Vec[u32] { buf: [], n: 0 }, tnames: Vec[string] { buf: [], n: 0 } };
+          let oj = OrJoin { ok_b: ok_b, names: names, temps: Vec.default(), tnames: Vec.default() };
           let mut slot: u32 = 0;
           match st {
             Ty.Tuple(elems) => {
@@ -10634,7 +10651,7 @@ fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes: 
             // too) rides low_pattern with the join, parking its
             // value as a temp (a loaded value is already
             // materialized — no slot reads)
-            let mut oj = OrJoin { ok_b: ok_b, names: names, temps: Vec[u32] { buf: [], n: 0 }, tnames: Vec[string] { buf: [], n: 0 } };
+            let mut oj = OrJoin { ok_b: ok_b, names: names, temps: Vec.default(), tnames: Vec.default() };
             match layout_for(mut lw, st) {
               Result.Err(msg) => {
                 lw.err = "lowering: a struct pattern's scrutinee " + msg;
@@ -10733,7 +10750,7 @@ fn low_q(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let eqr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(tagv), Val.I64(fvi as i64)));
   let fail_b = new_block(mut lw);
   let ok_b = new_block(mut lw);
-  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(eqr), fail_b, Vec[Val] { buf: [], n: 0 }, ok_b, Vec[Val] { buf: [], n: 0 }));
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(eqr), fail_b, Vec.default(), ok_b, Vec.default()));
   // fail: build the fn-channel fail row (lane-converted) and
   // return it through the fn's own unwind
   lw.cur = fail_b;
@@ -10785,7 +10802,7 @@ fn low_q(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   // pair (defect 76: rd_new(take(...)?) fed one lane to a two-lane
   // param; boot's `?` pair law, B7.2)
   if is_buf_ty(pt) {
-    let mut pair_lanes = Vec[u32] { buf: [], n: 0 };
+    let mut pair_lanes: Vec[u32] = Vec.default();
     pair_lanes.push(lane_k(IrTy.I32));
     pair_lanes.push(lane_k(IrTy.I32));
     let pbase = lw.f.vregs_typed(IrTy.Buf2, pair_lanes);
@@ -10836,13 +10853,13 @@ fn tuple_elem_lanes(mut lw: Lower, et: Ty) -> Vec[u32] {
   match et {
     Ty.Weak(_) => {
       lw.err = "lowering: tuple '" + render(et) + "': weak and fn elements ride the weak-views wave";
-      let mut one = Vec[u32] { buf: [], n: 0 };
+      let mut one: Vec[u32] = Vec.default();
       one.push(0);
       return one;
     },
     Ty.Fn(_, _) => {
       lw.err = "lowering: tuple '" + render(et) + "': weak and fn elements ride the weak-views wave";
-      let mut one = Vec[u32] { buf: [], n: 0 };
+      let mut one: Vec[u32] = Vec.default();
       one.push(0);
       return one;
     },
@@ -10855,7 +10872,7 @@ fn tuple_elem_lanes(mut lw: Lower, et: Ty) -> Vec[u32] {
           return ls2;
         },
         Option.None => {
-          let mut one = Vec[u32] { buf: [], n: 0 };
+          let mut one: Vec[u32] = Vec.default();
           one.push(lane_k(ir_ty(et)));
           return one;
         },
@@ -10863,7 +10880,7 @@ fn tuple_elem_lanes(mut lw: Lower, et: Ty) -> Vec[u32] {
     },
     Result.Err(msg) => {
       lw.err = "lowering: " + msg;
-      let mut one = Vec[u32] { buf: [], n: 0 };
+      let mut one: Vec[u32] = Vec.default();
       one.push(0);
       return one;
     },
@@ -10879,7 +10896,7 @@ fn low_tuple_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   match t {
     Ty.Tuple(elems) => {
-      let mut lanes = Vec[u32] { buf: [], n: 0 };
+      let mut lanes: Vec[u32] = Vec.default();
       let mut i = 0;
       while i < len(elems) as i32 {
         let el = tuple_elem_lanes(mut lw, elems[i as usize]);
@@ -10941,7 +10958,7 @@ fn low_tuple_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
 fn array_elem_lanes(mut lw: Lower, t: Ty) -> Vec[u32] {
   let full = tuple_elem_lanes(mut lw, t);
   if lw.err != "" {
-    let mut z = Vec[u32] { buf: [], n: 0 };
+    let mut z: Vec[u32] = Vec.default();
     z.push(0);
     return z;
   }
@@ -10950,7 +10967,7 @@ fn array_elem_lanes(mut lw: Lower, t: Ty) -> Vec[u32] {
       if len(aels) > 0 && n > 0 {
         return tuple_elem_lanes(mut lw, aels[0]);
       }
-      let mut z = Vec[u32] { buf: [], n: 0 };
+      let mut z: Vec[u32] = Vec.default();
       z.push(0);
       return z;
     },
@@ -11165,7 +11182,7 @@ fn low_tuple_ix(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         return Val.I64(0);
       }
       // the row's own lanes (the recv's full row)
-      let mut tlanes = Vec[u32] { buf: [], n: 0 };
+      let mut tlanes: Vec[u32] = Vec.default();
       let mut i = 0;
       while i < len(elems) as i32 {
         let el2 = tuple_elem_lanes(mut lw, elems[i as usize]);
@@ -11764,7 +11781,7 @@ fn tuple_show_parked(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: u32,
     let f_b = new_block(mut lw);
     let j = new_block(mut lw);
     let jsb = lw.f.block_param(j, IrTy.I32);
-    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bv), t_b, Vec[Val] { buf: [], n: 0 }, f_b, Vec[Val] { buf: [], n: 0 }));
+    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bv), t_b, Vec.default(), f_b, Vec.default()));
     let mut ti = 0;
     while ti < 2 {
       let cur2 = if ti == 0 {
@@ -11780,7 +11797,7 @@ fn tuple_show_parked(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: u32,
         "false"
       };
       let jsb2 = fmt_cat_lit(mut lw, sub, txt);
-      let mut args = Vec[Val] { buf: [], n: 0 };
+      let mut args: Vec[Val] = Vec.default();
       args.push(Val.Reg(jsb2));
       lw.f.set_term(lw.cur, Term.Br(j, args));
       lw.dead = true;
@@ -12041,12 +12058,12 @@ fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
   let eq_b = new_block(mut lw);
   let join = new_block(mut lw);
   let jb = lw.f.block_param(join, IrTy.Bool);
-  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(teq), eq_b, Vec[Val] { buf: [], n: 0 }, neq_b, Vec[Val] { buf: [], n: 0 }));
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(teq), eq_b, Vec.default(), neq_b, Vec.default()));
   // tags differ: false
   lw.cur = neq_b;
   lw.dead = false;
   let f0 = lw.f.emit(neq_b, IrTy.Bool, IrOp.Const(Val.I64(0)));
-  let mut fargs = Vec[Val] { buf: [], n: 0 };
+  let mut fargs: Vec[Val] = Vec.default();
   fargs.push(Val.Reg(f0));
   lw.f.set_term(neq_b, Term.Br(join, fargs));
   // tags equal: the live variant's slots (only payload-carrying
@@ -12063,7 +12080,7 @@ fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
       let hit = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(tv), Val.I64(vi as i64)));
       let body_b = new_block(mut lw);
       let nxt = new_block(mut lw);
-      lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(hit), body_b, Vec[Val] { buf: [], n: 0 }, nxt, Vec[Val] { buf: [], n: 0 }));
+      lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(hit), body_b, Vec.default(), nxt, Vec.default()));
       // the variant's fields, anded
       lw.cur = body_b;
       lw.dead = false;
@@ -12183,7 +12200,7 @@ fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
         }
         fi = fi + 1;
       }
-      let mut bargs = Vec[Val] { buf: [], n: 0 };
+      let mut bargs: Vec[Val] = Vec.default();
       match acc {
         Option.Some(a) => {
           bargs.push(Val.Reg(a));
@@ -12201,7 +12218,7 @@ fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
   }
   if !any {
     let t1 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Const(Val.I64(1)));
-    let mut targs = Vec[Val] { buf: [], n: 0 };
+    let mut targs: Vec[Val] = Vec.default();
     targs.push(Val.Reg(t1));
     lw.f.set_term(lw.cur, Term.Br(join, targs));
   } else {
@@ -12211,7 +12228,7 @@ fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
     // E.U` unreachable). Equal tags over a payload-less variant
     // compare true.
     let t2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Const(Val.I64(1)));
-    let mut uargs = Vec[Val] { buf: [], n: 0 };
+    let mut uargs: Vec[Val] = Vec.default();
     uargs.push(Val.Reg(t2));
     lw.f.set_term(lw.cur, Term.Br(join, uargs));
   }
@@ -12264,13 +12281,13 @@ fn tvar_name(t: Ty) -> string {
   return "";
 }
 fn low_generic_target(mut lw: Lower, e: Node, target: Node) -> Result[GTgt, string] {
-  let mut names = Vec[string] { buf: [], n: 0 };
+  let mut names: Vec[string] = Vec.default();
   let mut g: usize = 0;
   while g < target.gparams.len() {
     names.push(target.gparams.get(g).get().name);
     g = g + 1;
   }
-  let mut tvec = Vec[Ty] { buf: [], n: 0 };
+  let mut tvec: Vec[Ty] = Vec.default();
   let mut pre: usize = 0;
   while pre < names.len() {
     tvec.push(Ty.Err);
@@ -12391,7 +12408,7 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
             if it.kind == NodeKind.ExternDecl && len(it.ext_mod) > 0 {
               match it.ty_ann {
                 Option.Some(Ty.Fn(ps2, rs2)) => {
-                  let mut args = Vec[Val] { buf: [], n: 0 };
+                  let mut args: Vec[Val] = Vec.default();
                   let mut ai: usize = 0;
                   while ai < e.args.len() {
                     let mut pw: Option[Ty] = Option.None;
@@ -12699,8 +12716,8 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     Option.None => {},
   }
   // the candidates: this module's overload set, then the prelude's
-  let mut cands = Vec[Node] { buf: [], n: 0 };
-  let mut homes = Vec[Module] { buf: [], n: 0 };
+  let mut cands: Vec[Node] = Vec.default();
+  let mut homes: Vec[Module] = Vec.default();
   match syms_of(lw.ck, lw.ck.cur_mod) {
     Option.Some(ms) => {
       match ms.fns.get(name) {
@@ -12849,7 +12866,7 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   } else {
     tfixed
   };
-  let mut args = Vec[Val] { buf: [], n: 0 };
+  let mut args: Vec[Val] = Vec.default();
   let mut ai: usize = 0;
   while ai < nfixed as usize {
     let pt = match target.params.get(ai).get().ty {
@@ -12923,7 +12940,7 @@ fn emit_piece(mut lw: Lower, fd: i64, piece: string) -> i32 {
   let sb1 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.sb_cat", vec2(Val.Reg(sb0), Val.StrV(piece))));
   let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(model_bin_sub(), Val.Reg(sb1), Val.I64(8)));
   let lv = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
-  let mut wargs = Vec[Val] { buf: [], n: 0 };
+  let mut wargs: Vec[Val] = Vec.default();
   wargs.push(Val.I64(fd));
   wargs.push(Val.Reg(sb1));
   wargs.push(Val.Reg(lv));
@@ -12946,7 +12963,7 @@ fn low_fn_value_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     return Val.I64(0);
   }
   // the param types from the fn type
-  let mut pts = Vec[Ty] { buf: [], n: 0 };
+  let mut pts: Vec[Ty] = Vec.default();
   match ct {
     Ty.Fn(ps, rs) => {
       let mut i: usize = 0;
@@ -12961,7 +12978,7 @@ fn low_fn_value_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   if lw.err != "" || lw.dead {
     return Val.I64(0);
   }
-  let mut args = Vec[Val] { buf: [], n: 0 };
+  let mut args: Vec[Val] = Vec.default();
   let mut ai: usize = 0;
   while ai < e.args.len() {
     let pt = pts.get(ai).get();
@@ -13015,12 +13032,12 @@ fn low_fn_value_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   return Val.I64(0);
 }
 fn vec1(a: Val) -> Vec[Val] {
-  let mut v = Vec[Val] { buf: [], n: 0 };
+  let mut v: Vec[Val] = Vec.default();
   v.push(a);
   return v;
 }
 fn vec2(a: Val, b: Val) -> Vec[Val] {
-  let mut v = Vec[Val] { buf: [], n: 0 };
+  let mut v: Vec[Val] = Vec.default();
   v.push(a);
   v.push(b);
   return v;
@@ -13056,7 +13073,7 @@ fn low_thread_spawn(mut lw: Lower, e: Node) -> Val {
   let full = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GeU, Val.Reg(slot), Val.I64(64)));
   let full_b = new_block(mut lw);
   let park_b = new_block(mut lw);
-  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(full), full_b, Vec[Val] { buf: [], n: 0 }, park_b, Vec[Val] { buf: [], n: 0 }));
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(full), full_b, Vec.default(), park_b, Vec.default()));
   lw.f.set_term(full_b, Term.Trap("thread: the spawn slot table is full"));
   lw.cur = park_b;
   lw.dead = false;
@@ -13104,7 +13121,7 @@ fn low_thread_join(mut lw: Lower, e: Node) -> Val {
   let wait_b = new_block(mut lw);
   let out_b = new_block(mut lw);
   let wp = lw.f.block_param(wait_b, IrTy.I32);
-  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(done), out_b, Vec[Val] { buf: [], n: 0 }, wait_b, vec1(Val.Reg(tp))));
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(done), out_b, Vec.default(), wait_b, vec1(Val.Reg(tp))));
   lw.cur = wait_b;
   lw.dead = false;
   // wait64(K_THR_DONE, expected, -1): the operand row is

@@ -39,7 +39,7 @@ fn unwound(n: i32) -> i32 {
 }
 fn pick(c: bool, n: i32) -> i32 {
   match c {
-    true => become pick(false, n - 1),
+    true => return pick(false, n - 1),
     false => return n,
   }
 }

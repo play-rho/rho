@@ -6,7 +6,9 @@ enum Shape {
 fn main() -> i32 {
   let s = Shape.Circle(1);
   match s {
-    Shape.Circle => { return 0; },
+    Shape.Circle => {
+      return 0;
+    },
   }
   return 0;
 }

@@ -3,7 +3,9 @@
 // named binding after the 'for' refuses — rebind a copy before
 // the loop to keep it
 // expect: was moved into its 'for' loop
-struct C { n: i32 }
+struct C {
+  n: i32,
+}
 impl Iterator[i32] for C {
   fn next(mut self) -> Option[i32] {
     return Option.None;

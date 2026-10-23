@@ -621,7 +621,7 @@ pub fn isel_module_rt_w_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[
 // H3: pool_top threads into the rt emission (the sretain/
 // srelease guards); 0 keeps every pool-free image byte-identical
 pub fn isel_module_rt_wp_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64) -> Result[[]u8, string] {
-  let none = Vec[GCell] { buf: [], n: 0 };
+  let none: Vec[GCell] = Vec.default();
   return isel_module_rt_wpg_amd64(funcs, rt, walkers, pool_top, none, 16520);
 }
 // N1.1i cut 1: the statics' twin — the init fill rides the
@@ -629,7 +629,7 @@ pub fn isel_module_rt_wp_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec
 // the absolute cell, the store), and the nalloc seed threads to
 // the rt emission so the first block never lands on a cell
 pub fn isel_module_rt_wpg_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
-  let mut names = Vec[string] { buf: [], n: 0 };
+  let mut names: Vec[string] = Vec.default();
   {
     let mut fi: usize = 0;
     while fi < funcs.len() {
@@ -721,7 +721,7 @@ pub fn isel_module_rt_wpg_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
   return a.finish();
 }
 pub fn isel_module_rt_amd64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8, string] {
-  let none = Vec[WalkerSlot] { buf: [], n: 0 };
+  let none: Vec[WalkerSlot] = Vec.default();
   return isel_module_rt_w_amd64(funcs, rt, none);
 }
 pub fn isel_module_rt_w_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot]) -> Result[[]u8, string] {
@@ -729,7 +729,7 @@ pub fn isel_module_rt_w_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[
 }
 // H3: the pool-top twin of the arm64 module emitter
 pub fn isel_module_rt_wp_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64) -> Result[[]u8, string] {
-  let none = Vec[GCell] { buf: [], n: 0 };
+  let none: Vec[GCell] = Vec.default();
   return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 0, make([]u8, 0), none, 16520);
 }
 // N1.1i cut 1: the linux arm64 twin of the statics' variant
@@ -744,7 +744,7 @@ pub fn isel_module_rt_mac_g_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: 
   return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, vpool, gcells, gseed);
 }
 pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8) -> Result[[]u8, string] {
-  let none = Vec[GCell] { buf: [], n: 0 };
+  let none: Vec[GCell] = Vec.default();
   return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, vpool, none, 16520);
 }
 pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
@@ -758,7 +758,7 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
       wi = wi + 1;
     }
   }
-  let mut names = Vec[string] { buf: [], n: 0 };
+  let mut names: Vec[string] = Vec.default();
   {
     let mut fi: usize = 0;
     while fi < funcs.len() {
@@ -940,7 +940,7 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
   return a.finish_branches();
 }
 pub fn isel_module_rt_arm64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8, string] {
-  let none = Vec[WalkerSlot] { buf: [], n: 0 };
+  let none: Vec[WalkerSlot] = Vec.default();
   return isel_module_rt_w_arm64(funcs, rt, none);
 }
 // ---- the ELF64 writer (slice 2) -------------------------------------------------

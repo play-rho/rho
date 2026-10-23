@@ -240,6 +240,11 @@ Ty *fn_type_of(Ck *c, Node *fn);
 ModSyms *ck_syms_of(Ck *c, Module *m);
 TypeSym *ck_lookup_type(Ck *c, Module *from, Sym name);
 TypeSym *ck_lookup_type_emit(Ck *c, Module *from, Sym name);   // module → root consts n/a → prelude
+// §29 (W.0.3.0a): the field-visibility pair (check.c) — the
+// package-scope predicate and the scope name for refusal texts
+bool ck_field_visible(Ck *c, Module *home, bool is_pub);
+const char *ck_field_pkg(Module *home);
+Module *ck_home_of_decl(Ck *c, Node *decl);   // §29: a payload decl's home
 Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs);      // qualified/unqualified value+type paths
 Overload *ck_method_candidates(Ck *c, Module *from, Sym owner, Sym name, usize *n_out);
 

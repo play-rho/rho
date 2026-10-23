@@ -96,7 +96,7 @@ pub fn self_run(path: string) -> WRun {
           panic("load " + path + ": " + e2);
         },
         Result.Ok(ld) => {
-          let mut args = Vec[u64] { buf: [], n: 0 };
+          let mut args: Vec[u64] = Vec.default();
           return wasm_run(ld, "main", args, 1 << 23);
         },
       }
@@ -211,7 +211,7 @@ test "W.R5 cut 3 (slice 10): the signed idiom is refused, the usize twin runs" {
   let refused1 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
   let refused2 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  i = 2;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
   let refused3 = "fn sum(xs: []i32) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    if t == 0 {\n      t += xs[i];\n    }\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
-  let mut refuses = Vec[string] { buf: [], n: 0 };
+  let mut refuses: Vec[string] = Vec.default();
   refuses.push(refused1);
   refuses.push(refused2);
   refuses.push(refused3);
@@ -286,7 +286,7 @@ test "W.R5 cut 3 (slice 10): the shape matrix over the retyped guards" {
   let free1 = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    t += xs[i];\n    i = i + 2;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
   let free2 = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    defer i = i + 1;\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
   let free3 = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  i = i + 3;\n  let mut t = 0;\n  while i < len(xs) {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
-  let mut frees = Vec[string] { buf: [], n: 0 };
+  let mut frees: Vec[string] = Vec.default();
   frees.push(free1);
   frees.push(free2);
   frees.push(free3);
@@ -315,7 +315,7 @@ test "W.R5 cut 3 (slice 10): the shape matrix over the retyped guards" {
   let keep1 = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    while t < 3 {\n      i += 1;\n    }\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
   let keep2 = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    let i: usize = 1;\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
   let keep3 = "fn sum(xs: []i32) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    i += 1;\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
-  let mut keeps = Vec[string] { buf: [], n: 0 };
+  let mut keeps: Vec[string] = Vec.default();
   keeps.push(keep1);
   keeps.push(keep2);
   keeps.push(keep3);
@@ -348,7 +348,7 @@ test "W.R5 cut 4: a snapshot let n = len(s) proves like the call form" {
   // on). Every other shape keeps its check.
   let free1 = "fn sum(xs: []i32) -> i32 {\n  let n = len(xs);\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
   let free2 = "fn sum(xs: []i32) -> i32 {\n  let n = len(xs);\n  let mut t = 0;\n  let mut i: usize = 0;\n  while i < n {\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
-  let mut frees = Vec[string] { buf: [], n: 0 };
+  let mut frees: Vec[string] = Vec.default();
   frees.push(free1);
   frees.push(free2);
   let mut fi: usize = 0;
@@ -378,7 +378,7 @@ test "W.R5 cut 4: a snapshot let n = len(s) proves like the call form" {
   let keep4 = "fn sum(v: []i32, w: []i32) -> i32 {\n  let mut s = v;\n  let n = len(s);\n  s = w;\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    t += s[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let a = [1, 2, 3];\n  let b = [7];\n  printf(\"{}\\n\", sum(a, b));\n  return 0;\n}\n";
   let keep5 = "fn sum(xs: []i32) -> i32 {\n  let n = len(xs);\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    let n = 9;\n    t += xs[i];\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
   let keep6 = "fn sum(xs: []i32) -> i32 {\n  let n = len(xs);\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    i += 1;\n    t += xs[i];\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [1, 2, 3];\n  printf(\"{}\\n\", sum(v));\n  return 0;\n}\n";
-  let mut keeps = Vec[string] { buf: [], n: 0 };
+  let mut keeps: Vec[string] = Vec.default();
   keeps.push(keep1);
   keeps.push(keep2);
   keeps.push(keep3);
@@ -428,7 +428,7 @@ test "defect 86: a pattern binding of a tracked name never forges a proof" {
   let keep2 = "fn sum(xs: []i32, o: Option[i32]) -> i32 {\n  let mut i = 0;\n  let mut t = 0;\n  while i < len(xs) as i32 {\n    match o {\n      Option.Some(i) => { t += xs[i]; },\n      Option.None => { t += 1; },\n    }\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10, 20, 30];\n  printf(\"{}\\n\", sum(v, Option.Some(999)));\n  return 0;\n}\n";
   let keep3 = "enum E { A(usize), B(usize), N }\nfn sum(xs: []i32, e: E) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    match e {\n      E.A(i) | E.B(i) => { t += xs[i]; },\n      E.N => { t += 1; },\n    }\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10, 20, 30];\n  printf(\"{}\\n\", sum(v, E.A(999)));\n  return 0;\n}\n";
   let frees = "fn sum(xs: []i32, o: Option[usize]) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < len(xs) {\n    match o {\n      Option.Some(k) => { t += xs[i]; },\n      Option.None => { t += 1; },\n    }\n    i += 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10, 20, 30];\n  printf(\"{}\\n\", sum(v, Option.Some(9)));\n  return 0;\n}\n";
-  let mut keeps = Vec[string] { buf: [], n: 0 };
+  let mut keeps: Vec[string] = Vec.default();
   keeps.push(keep1);
   keeps.push(keep3);
   let mut ki: usize = 0;
@@ -517,7 +517,7 @@ test "W.R5 cut 5 (slice 10): the usize if len-guard proves its branch" {
   let free6 = "fn get(ps: []i32, n: usize) -> i32 {\n  let mut i: usize = 0;\n  i = i + 1;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1));\n  return 0;\n}\n";
   let free7 = "fn get(ps: []i32, n: usize) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) {\n      t += ps[i];\n    }\n    i = i + 2;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10, 20, 30];\n  printf(\"{}\\n\", get(v, 3));\n  return 0;\n}\n";
   let free8 = "fn get(ps: []i32, n: usize, m: usize) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    let mut j: usize = 0;\n    while j < m {\n      i = i + 1;\n      j = j + 1;\n    }\n    if i < len(ps) {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1, 1));\n  return 0;\n}\n";
-  let mut frees = Vec[string] { buf: [], n: 0 };
+  let mut frees: Vec[string] = Vec.default();
   frees.push(free1);
   frees.push(free2);
   frees.push(free3);
@@ -568,7 +568,7 @@ test "W.R5 cut 5 (slice 10): the if-guard keep family keeps every check" {
   let keep2 = "fn get(ps: []i32, n: usize) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) {\n      let ps = [9, 9, 9, 9, 9];\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1));\n  return 0;\n}\n";
   let keep3 = "fn get(ps: []i32, n: usize, f: bool) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    if f && i < len(ps) {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1, true));\n  return 0;\n}\n";
   let keep4 = "fn get(ps: []i32, n: usize) -> i32 {\n  let mut i: usize = 0;\n  let mut t = 0;\n  while i < n {\n    if i < len(ps) {\n      t += 1;\n    } else {\n      t += ps[i];\n    }\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  let v = [10];\n  printf(\"{}\\n\", get(v, 1));\n  return 0;\n}\n";
-  let mut keeps = Vec[string] { buf: [], n: 0 };
+  let mut keeps: Vec[string] = Vec.default();
   keeps.push(keep1);
   keeps.push(keep2);
   keeps.push(keep3);
@@ -605,7 +605,7 @@ test "W.R5 cut 6: const-width windows prove their constant-index accesses" {
   let free5 = "fn probe() -> i32 {\n  let buf = make([]i32, 4, 7);\n  let harm = 3;\n  let harm2 = harm + 1;\n  return buf[1] + harm2;\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe());\n  return 0;\n}\n";
   let free6 = "fn probe() -> i32 {\n  let v = [1, 2];\n  let mut t = 0;\n  if t == 0 {\n    t += v[1];\n  }\n  let mut i = 0;\n  while i < 1 {\n    t += v[0];\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe());\n  return 0;\n}\n";
   let free7 = "fn probe() -> i32 {\n  let mut buf = make([]i32, 4, 7);\n  buf[0] = 9;\n  return buf[1];\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe());\n  return 0;\n}\n";
-  let mut frees = Vec[string] { buf: [], n: 0 };
+  let mut frees: Vec[string] = Vec.default();
   frees.push(free1);
   frees.push(free2);
   frees.push(free3);
@@ -650,7 +650,7 @@ test "W.R5 cut 6: the nested-shape frees drop their checks" {
   let free5 = "fn probe() -> i32 {\n  let buf = make([]i32, 4, 7);\n  let harm = 3;\n  let harm2 = harm + 1;\n  return buf[1] + harm2;\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe());\n  return 0;\n}\n";
   let free6 = "fn probe() -> i32 {\n  let v = [1, 2];\n  let mut t = 0;\n  if t == 0 {\n    t += v[1];\n  }\n  let mut i = 0;\n  while i < 1 {\n    t += v[0];\n    i = i + 1;\n  }\n  return t;\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe());\n  return 0;\n}\n";
   let free7 = "fn probe() -> i32 {\n  let mut buf = make([]i32, 4, 7);\n  buf[0] = 9;\n  return buf[1];\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe());\n  return 0;\n}\n";
-  let mut frees = Vec[string] { buf: [], n: 0 };
+  let mut frees: Vec[string] = Vec.default();
   frees.push(free5);
   frees.push(free6);
   frees.push(free7);
@@ -687,7 +687,7 @@ test "W.R5 cut 6: the const-width keep family keeps every check" {
   let keep5 = "fn probe(n: i32) -> i32 {\n  let buf = make([]i32, n, 7);\n  return buf[0];\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe(4));\n  return 0;\n}\n";
   let keep6 = "fn g(v: []i32) -> i32 {\n  return v[0];\n}\nfn probe() -> i32 {\n  return g([11]);\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe());\n  return 0;\n}\n";
   let keep7 = "fn probe(n: i32) -> i32 {\n  let buf = make([]i32, 4, 7);\n  match Option.Some([9]) {\n    Option.Some(buf) => {\n      return buf[2];\n    },\n    Option.None => {\n      return 0;\n    },\n  }\n}\nfn main() -> i32 {\n  printf(\"{}\\n\", probe(4));\n  return 0;\n}\n";
-  let mut keeps = Vec[string] { buf: [], n: 0 };
+  let mut keeps: Vec[string] = Vec.default();
   keeps.push(keep1);
   keeps.push(keep2);
   keeps.push(keep3);

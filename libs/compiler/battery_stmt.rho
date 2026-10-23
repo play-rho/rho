@@ -541,7 +541,7 @@ pub fn load_check(path: string) -> Result[Ck, string] {
   }
 }
 pub fn vec1(a: string) -> Vec[string] {
-  let mut v = Vec[string] { buf: [], n: 0 };
+  let mut v: Vec[string] = Vec.default();
   v.push(a);
   return v;
 }
@@ -621,7 +621,7 @@ test "the resolution ladder: items, root consts, prelude" {
       // side's consts need a use — never global
       assert(check.resolve_path(ck, ck.g.root, vec1("SIDE")) == Option.None);
       // qualified through the module binding
-      let mut segs = Vec[string] { buf: [], n: 0 };
+      let mut segs: Vec[string] = Vec.default();
       segs.push("side");
       segs.push("sf");
       let sf = check.resolve_path(ck, ck.g.root, segs);

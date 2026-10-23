@@ -530,7 +530,7 @@ fn join_parts(parts: Vec[string]) -> string {
   return str_from_bytes(buf, total);
 }
 pub fn wat(m: WModule) -> string {
-  let mut parts = Vec[string] { buf: [], n: 0 };
+  let mut parts: Vec[string] = Vec.default();
   // the fn ids resolve table indexes for the elem dump
   let mut table_size: usize = 0;
   {

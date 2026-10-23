@@ -1,6 +1,10 @@
 // spec: type-system §25 — the byte law cannot derive a
 // never-listed slot
 // expect: cannot derive
-struct Bad { s: []i32 }
+struct Bad {
+  s: []i32,
+}
 derive Eq for Bad;
-fn main() -> i32 { return 0; }
+fn main() -> i32 {
+  return 0;
+}

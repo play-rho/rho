@@ -14,6 +14,8 @@ fn pick2(a: usize, b: usize) -> usize {
 fn main() -> i32 {
   let u: usize = 2;
   let mut s = 0;
-  pick2({ s + u }, s);
+  pick2({
+    s + u
+  }, s);
   return 0;
 }

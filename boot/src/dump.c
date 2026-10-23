@@ -191,8 +191,14 @@ static void dump_node(Out *o, Node *n, int d) {
         o_str(o, "\n");
         for (usize i = 0; i < ALEN(n->u.struct_.fields); i++) {
             o_indent(o, d + 1);
-            o_fmt(o, "field %s: %s\n", sym_str(n->u.struct_.fields[i].name),
-                  ty_fmt(n->u.struct_.fields[i].ty));
+            if (n->u.struct_.fields[i].is_pub)   // §29
+                o_fmt(o, "field pub %s: %s\n",
+                      sym_str(n->u.struct_.fields[i].name),
+                      ty_fmt(n->u.struct_.fields[i].ty));
+            else
+                o_fmt(o, "field %s: %s\n",
+                      sym_str(n->u.struct_.fields[i].name),
+                      ty_fmt(n->u.struct_.fields[i].ty));
         }
         break;
     case ND_ENUM:
@@ -212,7 +218,8 @@ static void dump_node(Out *o, Node *n, int d) {
             } else if (v->form == 2) {
                 o_str(o, " {");
                 for (usize t = 0; t < ALEN(v->fields); t++)
-                    o_fmt(o, "%s%s: %s", t ? ", " : "",
+                    o_fmt(o, "%s%s%s: %s", t ? ", " : "",
+                          v->fields[t].is_pub ? "pub " : "",   // §29
                           sym_str(v->fields[t].name), ty_fmt(v->fields[t].ty));
                 o_str(o, "}");
             }

@@ -13,7 +13,7 @@ use runner;
 use backends.wasm.emit_wat;
 use backends.wasm.write;
 fn split_lines(txt: string) -> Vec[string] {
-  let mut out = Vec[string] { buf: [], n: 0 };
+  let mut out: Vec[string] = Vec.default();
   let mut at: usize = 0;
   let mut start: usize = 0;
   while at <= len(txt) {
@@ -74,9 +74,9 @@ fn main() -> i32 {
       let mut flags = "";
       let mut target = "";
       let mut target_seen = false;
-      let mut setn = Vec[string] { buf: [], n: 0 };
-      let mut setv = Vec[string] { buf: [], n: 0 };
-      let mut exports = Vec[string] { buf: [], n: 0 };
+      let mut setn: Vec[string] = Vec.default();
+      let mut setv: Vec[string] = Vec.default();
+      let mut exports: Vec[string] = Vec.default();
       let mut npaths: usize = 0;
       let mut paths = make([]string, lines.len() - 1, "");
       let mut i: usize = 1;

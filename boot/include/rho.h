@@ -191,9 +191,11 @@ typedef struct {
     bool variadic;        // `T...` — last parameter only
 } Param;
 
-typedef struct { Sym name; Ty *ty; Span span; } Field;   // struct fields,
-                                        // named payloads; span = the field
-                                        // name token (0,0 = unstamped)
+typedef struct { Sym name; Ty *ty; Span span; bool is_pub; } Field;
+                                        // struct fields, named payloads;
+                                        // span = the field name token
+                                        // (0,0 = unstamped); is_pub is
+                                        // the §29 package-privacy opt-out
 
 
 #endif // RHO_H

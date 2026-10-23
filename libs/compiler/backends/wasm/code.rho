@@ -27,7 +27,7 @@ use model.instr;
 use std.collections.Vec;
 // ---- encode ---------------------------------------------------------------------------
 pub fn encode_code(code: Vec[WInstr]) -> []u8 {
-  let out = Vec[u8] { buf: [], n: 0 };
+  let out: Vec[u8] = Vec.default();
   let mut i: usize = 0;
   while i < code.len() {
     encode_instr(mut out, code.get(i).get());
@@ -149,7 +149,7 @@ fn rdb(mut rd: Rd) -> i32 {
 // the flat instruction list off a body slice; stops after the
 // function's final END
 pub fn read_code(body: []u8) -> Result[Vec[WInstr], string] {
-  let mut out = Vec[WInstr] { buf: [], n: 0 };
+  let mut out: Vec[WInstr] = Vec.default();
   let mut rd = wasm.rd_new(body);
   let mut depth = 0;
   let mut alive = true;
@@ -443,7 +443,7 @@ struct OpenBlock {
 pub fn resolve_targets(code: Vec[WInstr]) {
   // the open-block stack, sp-indexed (Vec carries no pop); entries
   // above sp are stale and never read
-  let mut stack = Vec[OpenBlock] { buf: [], n: 0 };
+  let mut stack: Vec[OpenBlock] = Vec.default();
   let mut sp: usize = 0;
   let n = code.len();
   let mut pc: usize = 0;
@@ -451,7 +451,7 @@ pub fn resolve_targets(code: Vec[WInstr]) {
     let op = code.get(pc).get().op;
     match op {
       WOp.Block | WOp.Loop | WOp.If => {
-        let ob = OpenBlock { open_pc: pc as i32, is_loop: op == WOp.Loop, is_if: op == WOp.If, saw_else: false, else_pc: 0, brs: Vec[i32] { buf: [], n: 0 } };
+        let ob = OpenBlock { open_pc: pc as i32, is_loop: op == WOp.Loop, is_if: op == WOp.If, saw_else: false, else_pc: 0, brs: Vec.default() };
         if sp == stack.len() {
           stack.push(ob);
         } else {

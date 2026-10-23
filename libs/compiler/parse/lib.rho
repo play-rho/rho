@@ -123,6 +123,8 @@ fn parse_struct(mut p: P) -> Result[Node, string] {
   if !p_at(p, TokKind.RBrace) {
     loop {
       let fspan = p_span(p);
+      // §29: 'pub' on a field is the package-privacy opt-out
+      let f_pub = p_eat(mut p, TokKind.Pub);
       let fname = match p_expect_ident(mut p, "a field name") {
         Result.Ok(x) => x,
         Result.Err(e) => {
@@ -141,7 +143,7 @@ fn parse_struct(mut p: P) -> Result[Node, string] {
           return Result.Err(e);
         },
       };
-      n.fields.push(Field { name: fname, ty: t, line: p_line_of(p, fspan.off) });
+      n.fields.push(Field { name: fname, ty: t, line: p_line_of(p, fspan.off), is_pub: f_pub });
       if !p_eat(mut p, TokKind.Comma) {
         break;
       }
@@ -184,7 +186,7 @@ fn parse_enum(mut p: P) -> Result[Node, string] {
   if !p_at(p, TokKind.RBrace) {
     loop {
       let vspan = p_span(p);
-      let mut v = VariantDef { name: "", form: 0, tuple_tys: Vec[Ty] { buf: [], n: 0 }, fields: Vec[Field] { buf: [], n: 0 }, line: 0 };
+      let mut v = VariantDef { name: "", form: 0, tuple_tys: Vec.default(), fields: Vec.default(), line: 0 };
       v.name = match p_expect_ident(mut p, "a variant name") {
         Result.Ok(x) => x,
         Result.Err(e) => {
@@ -221,6 +223,8 @@ fn parse_enum(mut p: P) -> Result[Node, string] {
         if !p_at(p, TokKind.RBrace) {
           loop {
             let pfspan = p_span(p);
+            // §29 rides variant payload fields identically
+            let pf_pub = p_eat(mut p, TokKind.Pub);
             let fname = match p_expect_ident(mut p, "a payload field name") {
               Result.Ok(x) => x,
               Result.Err(e) => {
@@ -239,7 +243,7 @@ fn parse_enum(mut p: P) -> Result[Node, string] {
                 return Result.Err(e);
               },
             };
-            v.fields.push(Field { name: fname, ty: t, line: p_line_of(p, pfspan.off) });
+            v.fields.push(Field { name: fname, ty: t, line: p_line_of(p, pfspan.off), is_pub: pf_pub });
             if !p_eat(mut p, TokKind.Comma) {
               break;
             }
@@ -367,7 +371,7 @@ fn parse_impl(mut p: P) -> Result[Node, string] {
       return Result.Err(e);
     },
   };
-  let mut segs = Vec[string] { buf: [], n: 0 };
+  let mut segs: Vec[string] = Vec.default();
   let tname = match p_expect_ident(mut p, "a trait name") {
     Result.Ok(x) => x,
     Result.Err(e) => {
@@ -591,8 +595,8 @@ fn parse_const_static_extern(mut p: P) -> Result[Node, string] {
 fn parse_use_decl(mut p: P, pubf: bool) -> Result[Vec[Node], string] {
   let start = p_span(p);
   p.pos = p.pos + 1;
-  let mut out = Vec[Node] { buf: [], n: 0 };
-  let mut segs = Vec[string] { buf: [], n: 0 };
+  let mut out: Vec[Node] = Vec.default();
+  let mut segs: Vec[string] = Vec.default();
   let first = match p_expect_ident(mut p, "a use path segment") {
     Result.Ok(x) => x,
     Result.Err(e) => {
@@ -730,7 +734,7 @@ fn parse_test(mut p: P) -> Result[Node, string] {
 }
 // ---- the module --------------------------------------------------------------------------------
 fn parse_decls(mut p: P) -> Result[Vec[Node], string] {
-  let mut out = Vec[Node] { buf: [], n: 0 };
+  let mut out: Vec[Node] = Vec.default();
   let mut pubf = false;
   if p_at(p, TokKind.Pub) {
     pubf = true;
@@ -745,7 +749,7 @@ fn parse_decls(mut p: P) -> Result[Vec[Node], string] {
   // desugars to one derived impl node per trait
   if k as i32 == TokKind.Ident as i32 && p_text(p, 0) == "derive" && p.toks.get((p.pos + 1) as usize).get().kind as i32 == TokKind.Ident as i32 {
     p.pos = p.pos + 1;
-    let mut tnames = Vec[string] { buf: [], n: 0 };
+    let mut tnames: Vec[string] = Vec.default();
     loop {
       match p_expect_ident(mut p, "a trait name after 'derive'") {
         Result.Ok(t) => {
@@ -903,7 +907,7 @@ pub fn parse_file(src: string) -> Result[ParsedFile, string] {
     },
   };
   let mut p = p_new(scan.toks, src);
-  let mut out = Vec[Node] { buf: [], n: 0 };
+  let mut out: Vec[Node] = Vec.default();
   while !p_at(p, TokKind.Eof) {
     let before = p.pos;
     let ds = match parse_decls(mut p) {

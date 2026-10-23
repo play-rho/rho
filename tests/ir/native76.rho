@@ -87,7 +87,7 @@ fn main() -> i32 {
   let mut i: i32 = 0;
   let mut acc: i32 = 0;
   while i < 10 {
-    let t: f64 = (i as f64) * 1.5;
+    let t: f64 = i as f64 * 1.5;
     acc = acc + t as i32;
     i = i + 1;
   }
@@ -115,7 +115,7 @@ fn main() -> i32 {
     return 17;
   }
   printf("{} {} {}\n", si as f64, ui as f64, ul as f64);
-  if (2 as f64) * 2.5 != 5.0 {
+  if 2 as f64 * 2.5 != 5.0 {
     return 18;
   }
   printf("{}\n", 2 as f64);

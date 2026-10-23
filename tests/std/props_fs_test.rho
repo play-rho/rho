@@ -69,7 +69,7 @@ fn main() -> i32 {
   let mut seed: u64 = 777001;
   // family 1: the tree round-trip — 40 distinct names, sizes 0..40
   let mut tree_ok = true;
-  let mut names = Vec[string] { buf: [], n: 0 };
+  let mut names: Vec[string] = Vec.default();
   while names.len() < 40 {
     seed = lcg(seed);
     let nm = name_of(seed % 1000);

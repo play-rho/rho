@@ -28,7 +28,7 @@ use std.collections.Vec;
 // a body's deep clone with Self bound away (the trait-default
 // path's shape): every node fresh, every type position substituted
 pub fn clone_subst_node(n: Node, self_ty: Ty) -> Node {
-  let mut names = Vec[string] { buf: [], n: 0 };
+  let mut names: Vec[string] = Vec.default();
   names.push("Self");
   let tys = make([]Ty, 1, self_ty);
   return clone_mono_node(n, names, tys);
@@ -185,7 +185,7 @@ pub fn clone_mono_node(n: Node, names: Vec[string], tys: []Ty) -> Node {
   let mut gi: usize = 0;
   while gi < n.gparams.len() {
     let g = n.gparams.get(gi).get();
-    let mut bnd = Vec[string] { buf: [], n: 0 };
+    let mut bnd: Vec[string] = Vec.default();
     let mut bi: usize = 0;
     while bi < g.bounds.len() {
       bnd.push(g.bounds.get(bi).get());
@@ -211,24 +211,24 @@ pub fn clone_mono_node(n: Node, names: Vec[string], tys: []Ty) -> Node {
   let mut fi: usize = 0;
   while fi < n.fields.len() {
     let fl = n.fields.get(fi).get();
-    let fq = Field { name: fl.name, ty: ty_gsub(fl.ty, names, tys), line: 0 };
+    let fq = Field { name: fl.name, ty: ty_gsub(fl.ty, names, tys), line: 0, is_pub: fl.is_pub };
     m.fields.push(fq);
     fi = fi + 1;
   }
   let mut vi: usize = 0;
   while vi < n.variants.len() {
     let vd = n.variants.get(vi).get();
-    let mut tt = Vec[Ty] { buf: [], n: 0 };
+    let mut tt: Vec[Ty] = Vec.default();
     let mut tk: usize = 0;
     while tk < vd.tuple_tys.len() {
       tt.push(ty_gsub(vd.tuple_tys.get(tk).get(), names, tys));
       tk = tk + 1;
     }
-    let mut fs = Vec[Field] { buf: [], n: 0 };
+    let mut fs: Vec[Field] = Vec.default();
     let mut fk: usize = 0;
     while fk < vd.fields.len() {
       let fl = vd.fields.get(fk).get();
-      let fq = Field { name: fl.name, ty: ty_gsub(fl.ty, names, tys), line: 0 };
+      let fq = Field { name: fl.name, ty: ty_gsub(fl.ty, names, tys), line: 0, is_pub: fl.is_pub };
       fs.push(fq);
       fk = fk + 1;
     }
@@ -324,7 +324,7 @@ pub fn clone_default_member(mem: Node, target: string, self_ty: Ty) -> Node {
   let mut gi: usize = 0;
   while gi < mem.gparams.len() {
     let g = mem.gparams.get(gi).get();
-    let mut bnd = Vec[string] { buf: [], n: 0 };
+    let mut bnd: Vec[string] = Vec.default();
     let mut bi: usize = 0;
     while bi < g.bounds.len() {
       bnd.push(g.bounds.get(bi).get());
@@ -505,7 +505,7 @@ pub fn capture_scan(mut ck: Ck, n: Node, floor: usize) {
     }
     return;
   }
-  let kids = Vec[Node] { buf: [], n: 0 };
+  let kids: Vec[Node] = Vec.default();
   collect_children(n, mut kids);
   let mut ci: usize = 0;
   while ci < kids.len() {

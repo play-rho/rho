@@ -28,7 +28,7 @@ fn main() -> i32 {
   }
   match wasi.fd_stat(fd) {
     Result.Ok(st) => {
-      printf("fd-stat {}\n", st.kind as i32);
+      printf("fd-stat {}\n", st.kind() as i32);
     },
     Result.Err(e) => {
       printf("fd-stat err\n");

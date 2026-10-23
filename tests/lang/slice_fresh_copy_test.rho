@@ -16,13 +16,13 @@
 // out: field-alias 90 copy-only 99
 use std.collections.Vec;
 fn main() -> i32 {
-  let mut v = Vec[u8] { buf: [], n: 0 };
+  let mut v: Vec[u8] = Vec.default();
   let mut i = 0;
   while i < 64 {
     v.push(i as u8);
     i = i + 1;
   }
-  let mut neighbors = Vec[string] { buf: [], n: 0 };
+  let mut neighbors: Vec[string] = Vec.default();
   neighbors.push("alpha");
   neighbors.push("beta");
   // binding mints copy A; stores land in A and read back from A
@@ -72,7 +72,7 @@ fn main() -> i32 {
   // contrast lane: a chained FIELD store aliases the real buffer
   // (the field pair points into the vec's own data) — chain.rho's
   // lane from the defect-79 dig, kept as the pinned contrast
-  let mut hv = Vec[Holder] { buf: [], n: 0 };
+  let mut hv: Vec[Holder] = Vec.default();
   hv.push(Holder { buf: make([]u8, 4, 7), n: 1 });
   hv.get(0).get().buf[0] = 90;
   if hv.get(0).get().buf[0] as i32 != 90 {

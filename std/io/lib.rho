@@ -4,7 +4,6 @@
 // str_from_bytes) carry them into rho. No new kernel surface beyond
 // the mechanism (the audit test pins it).
 use std.collections.ByteBuf;
-
 const chunk: i32 = 4096;
 // Read a whole file as a string. Err on any failure.
 pub fn read_file(path: string) -> Result[string, string] {

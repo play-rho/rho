@@ -6,13 +6,13 @@
 use std.collections.Vec;
 pub struct FmtSpec {
   // 0 default, '<' '>' '^'
-  align: u8,
-  zero: bool,
-  width: i32,
-  has_prec: bool,
-  prec: i32,
+  pub align: u8,
+  pub zero: bool,
+  pub width: i32,
+  pub has_prec: bool,
+  pub prec: i32,
   // 0 none, 'x' 'X' 'o' 'b'
-  base_ch: u8,
+  pub base_ch: u8,
 }
 pub fn fmtd_default() -> FmtSpec {
   return FmtSpec { align: 0, zero: false, width: 0, has_prec: false, prec: 0, base_ch: 0 };
@@ -89,7 +89,7 @@ pub fn fmtd_parse(s: string) -> Result[FmtSpec, string] {
 // the hole directives in order, or the first scan error with its
 // byte position (boot's fmt_scan messages verbatim)
 pub fn fmt_scan_holes(s: string) -> Result[Vec[FmtSpec], string] {
-  let mut holes = Vec[FmtSpec] { buf: [], n: 0 };
+  let mut holes: Vec[FmtSpec] = Vec.default();
   let n = len(s) as i32;
   let mut i = 0;
   while i < n {

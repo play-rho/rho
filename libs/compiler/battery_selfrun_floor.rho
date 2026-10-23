@@ -97,7 +97,7 @@ pub fn self_run(path: string) -> WRun {
           panic("load " + path + ": " + e2);
         },
         Result.Ok(ld) => {
-          let mut args = Vec[u64] { buf: [], n: 0 };
+          let mut args: Vec[u64] = Vec.default();
           return wasm_run(ld, "main", args, 1 << 23);
         },
       }

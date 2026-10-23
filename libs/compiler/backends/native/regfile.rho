@@ -11,11 +11,11 @@ use std.collections.Vec;
 // never allocate (the platform register, the frame pointer, the
 // link register where the ABI keeps it reserved).
 pub struct Reg {
-  name: string,
+  pub name: string,
   // true = float/vector class
-  fpr: bool,
-  callee_saved: bool,
-  reserved: bool,
+  pub fpr: bool,
+  pub callee_saved: bool,
+  pub reserved: bool,
 }
 fn reg(name: string) -> Reg {
   return Reg { name: name, fpr: false, callee_saved: false, reserved: false };
@@ -39,32 +39,32 @@ fn freg_cs(name: string) -> Reg {
 // registers, the callee-saved set, stack alignment, and the shadow
 // space (win64's 32 caller-reserved bytes; 0 everywhere else).
 pub struct Abi {
-  name: string,
-  arg_regs: []string,
-  farg_regs: []string,
-  ret_reg: string,
-  fret_reg: string,
-  callee_saved: []string,
-  stack_align: i32,
-  shadow_space: i32,
+  pub name: string,
+  pub arg_regs: []string,
+  pub farg_regs: []string,
+  pub ret_reg: string,
+  pub fret_reg: string,
+  pub callee_saved: []string,
+  pub stack_align: i32,
+  pub shadow_space: i32,
 }
 // ---- the target -----------------------------------------------------------------
 pub struct Target {
   // "darwin-arm64", "linux-amd64", ...
-  name: string,
+  pub name: string,
   // "arm64" | "amd64"
-  arch: string,
+  pub arch: string,
   // "darwin" | "linux" | "windows"
-  os: string,
-  abi: Abi,
-  regs: Vec[Reg],
-  ptr_bits: i32,
+  pub os: string,
+  pub abi: Abi,
+  pub regs: Vec[Reg],
+  pub ptr_bits: i32,
 }
 fn arm64_regs() -> Vec[Reg] {
   // x18 is the platform register (reserved); x29 the frame pointer,
   // x30 the link register — both reserved for the frame policy.
   // v8..v15 are callee-saved (the low d8..d15 halves).
-  let mut rs = Vec[Reg] { buf: [], n: 0 };
+  let mut rs: Vec[Reg] = Vec.default();
   let mut i = 0;
   while i <= 30 {
     let nm = format("x{}", i);
@@ -108,18 +108,18 @@ fn push8(mut names: Vec[string], a: string, b: string, c: string, d: string, e: 
   names.push(h);
 }
 fn abi_arm64() -> Abi {
-  let mut args = Vec[string] { buf: [], n: 0 };
+  let mut args: Vec[string] = Vec.default();
   push8(mut args, "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7");
-  let mut fargs = Vec[string] { buf: [], n: 0 };
+  let mut fargs: Vec[string] = Vec.default();
   push8(mut fargs, "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7");
-  let mut cs = Vec[string] { buf: [], n: 0 };
+  let mut cs: Vec[string] = Vec.default();
   push8(mut cs, "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26");
   return Abi { name: "aapcs64", arg_regs: args.items(), farg_regs: fargs.items(), ret_reg: "x0", fret_reg: "v0", callee_saved: cs.items(), stack_align: 16, shadow_space: 0 };
 }
 fn amd64_regs() -> Vec[Reg] {
   // canonical order: caller-saved temps first, then callee-saved,
   // with rbp/rsp reserved. xmm0..xmm15 all caller-saved.
-  let mut rs = Vec[Reg] { buf: [], n: 0 };
+  let mut rs: Vec[Reg] = Vec.default();
   rs.push(reg("rax"));
   rs.push(reg("rcx"));
   rs.push(reg("rdx"));
@@ -144,21 +144,21 @@ fn amd64_regs() -> Vec[Reg] {
   return rs;
 }
 fn abi_sysv() -> Abi {
-  let mut args = Vec[string] { buf: [], n: 0 };
+  let mut args: Vec[string] = Vec.default();
   push8(mut args, "rdi", "rsi", "rdx", "rcx", "r8", "r9", "", "");
-  let mut fargs = Vec[string] { buf: [], n: 0 };
+  let mut fargs: Vec[string] = Vec.default();
   push8(mut fargs, "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7");
-  let mut cs = Vec[string] { buf: [], n: 0 };
+  let mut cs: Vec[string] = Vec.default();
   push4(mut cs, "rbx", "r12", "r13", "r14");
   return Abi { name: "sysv", arg_regs: args.items(), farg_regs: fargs.items(), ret_reg: "rax", fret_reg: "xmm0", callee_saved: cs.items(), stack_align: 16, shadow_space: 0 };
 }
 fn abi_win64() -> Abi {
   // the structurally different row — here as data per the H1.1 law
-  let mut args = Vec[string] { buf: [], n: 0 };
+  let mut args: Vec[string] = Vec.default();
   push8(mut args, "rcx", "rdx", "r8", "r9", "", "", "", "");
-  let mut fargs = Vec[string] { buf: [], n: 0 };
+  let mut fargs: Vec[string] = Vec.default();
   push4(mut fargs, "xmm0", "xmm1", "xmm2", "xmm3");
-  let mut cs = Vec[string] { buf: [], n: 0 };
+  let mut cs: Vec[string] = Vec.default();
   push4(mut cs, "rbx", "r12", "r13", "r14");
   return Abi { name: "win64", arg_regs: args.items(), farg_regs: fargs.items(), ret_reg: "rax", fret_reg: "xmm0", callee_saved: cs.items(), stack_align: 16, shadow_space: 32 };
 }
@@ -186,19 +186,19 @@ pub fn target_amd64_windows() -> Target {
 pub const CLS_GPR: i32 = 0;
 pub const CLS_FPR: i32 = 1;
 pub struct Interval {
-  vreg: i32,
+  pub vreg: i32,
   // CLS_GPR | CLS_FPR
-  cls: i32,
-  start: i32,
-  end: i32,
+  pub cls: i32,
+  pub start: i32,
+  pub end: i32,
 }
 pub struct Assign {
-  vreg: i32,
+  pub vreg: i32,
   // "" when spilled
-  reg: string,
-  spill: bool,
+  pub reg: string,
+  pub spill: bool,
   // spill slot ordinal, -1 when in a register
-  slot: i32,
+  pub slot: i32,
 }
 fn iv_less(a: Interval, b: Interval) -> bool {
   if a.start != b.start {

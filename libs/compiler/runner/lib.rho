@@ -101,9 +101,9 @@ pub fn case_fuel() -> u64 {
   return 2147483648;
 }
 pub struct RunReport {
-  text: string,
-  passed: i32,
-  total: i32,
+  pub text: string,
+  pub passed: i32,
+  pub total: i32,
 }
 pub struct Row {
   // display "file:<path>" / "block:<path>:<name>"
@@ -131,8 +131,8 @@ pub struct Verdict {
 // no compilation at collection; a file whose blocks all filter
 // out never builds)
 pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
-  let mut ctx = Ctx { mods: Vec[ModRef] { buf: [], n: 0 } };
-  let mut rows = Vec[Row] { buf: [], n: 0 };
+  let mut ctx = Ctx { mods: Vec.default() };
+  let mut rows: Vec[Row] = Vec.default();
   let mut pi: usize = 0;
   while pi < len(paths) {
     let p = paths[pi];
@@ -203,7 +203,7 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
   // name-sort the whole collection (rows are small; a stable
   // insertion sort over the display keeps equal names in decl
   // order)
-  let mut order = Vec[Row] { buf: [], n: 0 };
+  let mut order: Vec[Row] = Vec.default();
   let mut ri: usize = 0;
   while ri < rows.len() {
     let mut at = order.len();
@@ -257,7 +257,7 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
 // one block entry in its own fresh instance (the isolation law:
 // wasm_run instantiates per call — fresh memory, fresh heap)
 fn run_block_case(m: WModule, export: string) -> Verdict {
-  let r = wasm_run(m, export, Vec[u64] { buf: [], n: 0 }, case_fuel());
+  let r = wasm_run(m, export, Vec.default(), case_fuel());
   return judge_run(r);
 }
 // the shared judgment: a trap text is the refusal (fuel exhaustion
@@ -307,7 +307,7 @@ fn case_name(disp: string) -> string {
 // quote — a text scan, never a compile (duplicate names ride the
 // export dedup law)
 fn scan_test_blocks(src: string) -> Vec[string] {
-  let mut out = Vec[string] { buf: [], n: 0 };
+  let mut out: Vec[string] = Vec.default();
   let n = len(src);
   let mut i: usize = 0;
   while i + 5 < n {
@@ -330,20 +330,20 @@ fn scan_test_blocks(src: string) -> Vec[string] {
 }
 // ---- file tests (B8.2's protocol) ------------------------------------------------------
 pub struct Headers {
-  out_lines: Vec[string],
-  err_lines: Vec[string],
-  expects: Vec[string],
-  set_names: Vec[string],
-  set_vals: Vec[string],
-  final_lines: Vec[string],
-  exit_code: i32,
-  concurrent: bool,
+  pub out_lines: Vec[string],
+  pub err_lines: Vec[string],
+  pub expects: Vec[string],
+  pub set_names: Vec[string],
+  pub set_vals: Vec[string],
+  pub final_lines: Vec[string],
+  pub exit_code: i32,
+  pub concurrent: bool,
   // W.0.2.3h h4 (§27-8): the wasi value — the file spawns: the
   // in-process runner cannot host threads (the wasi import has no
   // seat here); the build + validate still prove the module, the
   // RUN rides the external engine (the wasmtime threads leg, both
   // roads)
-  conc_wasi: bool,
+  pub conc_wasi: bool,
 }
 // collect the header comments — every comment line in the file, in
 // order; the value is the text after "// <word>:" with one leading
@@ -365,7 +365,7 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
   // header scan is textual when the parse fails (boot's runner
   // scans text; the must-fail build below re-reports the parse
   // error for the substring law)
-  let mut comments = Vec[string] { buf: [], n: 0 };
+  let mut comments: Vec[string] = Vec.default();
   match parse.parse_file(norm) {
     Result.Ok(p2) => {
       let mut ci: usize = 0;
@@ -393,7 +393,7 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
       }
     },
   }
-  let mut h = Headers { out_lines: Vec[string] { buf: [], n: 0 }, err_lines: Vec[string] { buf: [], n: 0 }, expects: Vec[string] { buf: [], n: 0 }, set_names: Vec[string] { buf: [], n: 0 }, set_vals: Vec[string] { buf: [], n: 0 }, final_lines: Vec[string] { buf: [], n: 0 }, exit_code: 0, concurrent: false, conc_wasi: false };
+  let mut h = Headers { out_lines: Vec.default(), err_lines: Vec.default(), expects: Vec.default(), set_names: Vec.default(), set_vals: Vec.default(), final_lines: Vec.default(), exit_code: 0, concurrent: false, conc_wasi: false };
   let mut i: usize = 0;
   while i < comments.len() {
     let text = comments.get(i).get();
@@ -517,7 +517,7 @@ fn run_file_case(path: string) -> Verdict {
   if h.concurrent {
     let mut r_i: usize = 0;
     while r_i < 3 {
-      let r = wasm_run(m, "main", Vec[u64] { buf: [], n: 0 }, case_fuel());
+      let r = wasm_run(m, "main", Vec.default(), case_fuel());
       if len(r.trap) > 0 {
         return Verdict { ok: false, why: "run " + format("{}", (r_i + 1) as i64) + "/3: " + r.trap };
       }
@@ -535,7 +535,7 @@ fn run_file_case(path: string) -> Verdict {
     }
     return Verdict { ok: true, why: "" };
   }
-  let r = wasm_run(m, "main", Vec[u64] { buf: [], n: 0 }, case_fuel());
+  let r = wasm_run(m, "main", Vec.default(), case_fuel());
   if len(r.trap) > 0 {
     return Verdict { ok: false, why: r.trap };
   }

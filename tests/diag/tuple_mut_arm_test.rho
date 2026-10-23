@@ -3,7 +3,9 @@
 // expect: live in a destructuring let
 fn main() -> i32 {
   match (1, 2) {
-    (mut a, _) => { return a; },
+    (mut a, _) => {
+      return a;
+    },
   }
   return 0;
 }

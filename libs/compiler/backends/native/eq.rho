@@ -248,7 +248,6 @@ fn eq_trap(mut a: Asm) {
   a.emit8(15);
   a.emit8(5);
 }
-
 // ---- k.eq(rdi=step, rsi=a, rdx=b) -> eax: the engine loop ---
 pub fn rt_eq_amd64(mut a: Asm) {
   mn_movabs(mut a, 12, EQ_STATE);

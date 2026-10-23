@@ -6,6 +6,8 @@
 use syms;
 use syms.Ck;
 use syms.bail;
+use syms.field_visible;
+use syms.field_pkg;
 use syms.lookup_type;
 use syms.lookup_type_closure;
 use syms.method_candidates;
@@ -51,7 +53,7 @@ pub fn refine_bare_variant(mut ck: Ck, mut pat: Node, t: Ty) -> i32 {
                   return 2;
                 }
                 pat.kind = NodeKind.PatVariant;
-                let mut sg = Vec[string] { buf: [], n: 0 };
+                let mut sg: Vec[string] = Vec.default();
                 sg.push(pat.name);
                 pat.segs = sg;
                 return 1;
@@ -178,7 +180,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
               Option.Some(v) => {
                 // the payload types ride the enum's own variables —
                 // substitute the scrutinee's instance
-                let mut gnames = Vec[string] { buf: [], n: 0 };
+                let mut gnames: Vec[string] = Vec.default();
                 let mut gi2: usize = 0;
                 while gi2 < ts.decl.gparams.len() {
                   gnames.push(ts.decl.gparams.get(gi2).get().name);
@@ -210,6 +212,13 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
                       if v.fields.get(di).get().name == fname {
                         found = true;
                         ft = ty_gsub(ty_gparamize(v.fields.get(di).get().ty, gnames), gnames, args);
+                        // §29 rides variant payload fields: binding
+                        // a package-private payload field outside
+                        // the declaring tree refuses
+                        if !field_visible(ck, ts.home, v.fields.get(di).get().is_pub) {
+                          bail(mut ck, "the field '" + fname + "' of '" + name + "." + vname + "' is package-private inside '" + field_pkg(ts.home) + "'");
+                          return;
+                        }
                       }
                       di = di + 1;
                     }
@@ -258,7 +267,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
             // W.0.2.5b: a generic instance substitutes its args
             // into each field's declared type (boot's ck_subst_ty
             // law — the binder wore the raw 'T' before)
-            let mut gnames = Vec[string] { buf: [], n: 0 };
+            let mut gnames: Vec[string] = Vec.default();
             let mut gi: usize = 0;
             while gi < ts.decl.gparams.len() {
               gnames.push(ts.decl.gparams.get(gi).get().name);
@@ -275,6 +284,12 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
                 if ts.decl.fields.get(di).get().name == fname {
                   found = true;
                   ft = ts.decl.fields.get(di).get().ty;
+                  // §29: binding a package-private field in a
+                  // pattern refuses outside the declaring tree
+                  if !field_visible(ck, ts.home, ts.decl.fields.get(di).get().is_pub) {
+                    bail(mut ck, "the field '" + fname + "' of '" + name + "' is package-private inside '" + field_pkg(ts.home) + "'");
+                    return;
+                  }
                 }
                 di = di + 1;
               }
@@ -367,7 +382,7 @@ pub fn variant_struct_pat(pat: Node) -> Node {
 }
 // the binder names a pattern declares, in order
 pub fn binder_names(pat: Node) -> Vec[string] {
-  let mut out = Vec[string] { buf: [], n: 0 };
+  let mut out: Vec[string] = Vec.default();
   collect_binders(pat, mut out);
   return out;
 }
@@ -438,7 +453,7 @@ pub fn pat_irrefutable(pat: Node, t: Ty, ck: Ck) -> bool {
             if ts.decl.kind != NodeKind.StructDecl {
               return false;
             }
-            let mut gnames = Vec[string] { buf: [], n: 0 };
+            let mut gnames: Vec[string] = Vec.default();
             let mut gi: usize = 0;
             while gi < ts.decl.gparams.len() {
               gnames.push(ts.decl.gparams.get(gi).get().name);
@@ -540,7 +555,7 @@ pub fn match_exhaustive(mut ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
       match lookup_type(ck, ck.cur_mod, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.EnumDecl {
-            let mut seen = Vec[string] { buf: [], n: 0 };
+            let mut seen: Vec[string] = Vec.default();
             let mut ai: usize = 0;
             while ai < arms.len() {
               let pat = arms.get(ai).get().lhs.get();

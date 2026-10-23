@@ -10,13 +10,13 @@ use std.utf8;
 use std.utf8.Step;
 fn main() -> i32 {
   let a = "hello";
-  printf("ascii={} first={} last={}\n", utf8.cp_count(a), utf8.step(a, 0).get().cp, utf8.step(a, 4).get().cp);
+  printf("ascii={} first={} last={}\n", utf8.cp_count(a), utf8.step(a, 0).get().cp(), utf8.step(a, 4).get().cp());
   let cn = "语言";
   let cps = utf8.chars(cn);
   printf("cn={} cps={}|{}|\n", utf8.cp_count(cn), cps.get(0).get(), cps.get(1).get());
   let e = utf8.cp_to_str(128512);
   let st = utf8.step(e, 0).get();
-  printf("emoji={} cp={}\n", utf8.cp_count(e), st.cp);
+  printf("emoji={} cp={}\n", utf8.cp_count(e), st.cp());
   printf("enc={} ", utf8.cp_to_str(24322));
   let b4 = utf8.cp_to_str(128512);
   printf("enc4={} {} {} {}\n", b4[0] as i32, b4[1] as i32, b4[2] as i32, b4[3] as i32);

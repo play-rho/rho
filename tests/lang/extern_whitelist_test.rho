@@ -9,13 +9,18 @@
 // inert under the whitelist (it never crosses anything).
 // exit: 0
 // out: declared 5
-enum Flag { Off, On }
-struct P { x: i32 }
-extern "wasi_snapshot_preview1" "fd_close": fn(string) -> i32;
-extern "wasi_snapshot_preview1" "fd_sync": fn([]u8) -> i32;
-extern "wasi_snapshot_preview1" "fd_tell": fn(P, Flag) -> i32;
-extern "wasi_snapshot_preview1" "sched_yield": fn() -> Flag;
-extern "wasi_snapshot_preview1" "random_get": fn(ptr[u8], i32) -> bool;
+enum Flag {
+  Off,
+  On,
+}
+struct P {
+  x: i32,
+}
+extern "wasi_snapshot_preview1" "fd_close" : fn(string) -> i32;
+extern "wasi_snapshot_preview1" "fd_sync" : fn([]u8) -> i32;
+extern "wasi_snapshot_preview1" "fd_tell" : fn(P, Flag) -> i32;
+extern "wasi_snapshot_preview1" "sched_yield" : fn() -> Flag;
+extern "wasi_snapshot_preview1" "random_get" : fn(ptr[u8], i32) -> bool;
 extern inert_shape: fn((i32, i32)) -> fn() -> i32;
 fn main() -> i32 {
   printf("declared 5\n");

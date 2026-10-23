@@ -176,7 +176,7 @@ pub struct Lower {
 // continue unwind the scopes they cross.
 pub fn push_scope(mut lw: Lower) -> i32 {
   let idx = lw.nscopes;
-  let sc = LScope { floor: lw.binds.len() as i32, lfloor: lw.ck.locals.len() as i32, defers: Vec[Node] { buf: [], n: 0 } };
+  let sc = LScope { floor: lw.binds.len() as i32, lfloor: lw.ck.locals.len() as i32, defers: Vec.default() };
   if idx < lw.scopes.len() as i32 {
     lw.scopes.set(idx as usize, sc);
   } else {
@@ -248,7 +248,7 @@ pub fn materialize(mut lw: Lower, v: Val, t: IrTy) -> u32 {
   return 0;
 }
 pub fn lanes00() -> Vec[u32] {
-  let mut ls2 = Vec[u32] { buf: [], n: 0 };
+  let mut ls2: Vec[u32] = Vec.default();
   ls2.push(0);
   ls2.push(0);
   return ls2;

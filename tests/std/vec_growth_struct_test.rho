@@ -11,7 +11,7 @@ struct Tk {
 }
 fn main() -> i32 {
   // under the initial capacity: the walker window must stay clean
-  let mut v = Vec[Tk] { buf: [], n: 0 };
+  let mut v: Vec[Tk] = Vec.default();
   v.push(Tk { kind: 1, text: "a" });
   v.push(Tk { kind: 2, text: "b" });
   v.push(Tk { kind: 3, text: "c" });
@@ -20,7 +20,7 @@ fn main() -> i32 {
   // past the initial capacity: growth copies into a fresh buffer
   // that replaces the old one, and the dead one's walker may only
   // release the cells it owns
-  let mut g = Vec[Tk] { buf: [], n: 0 };
+  let mut g: Vec[Tk] = Vec.default();
   let mut i = 0;
   while i < 40 {
     g.push(Tk { kind: i, text: "t" });

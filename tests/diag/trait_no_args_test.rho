@@ -4,10 +4,14 @@
 trait Plain {
   fn ping(self) -> i32,
 }
-struct C { n: i32 }
+struct C {
+  n: i32,
+}
 impl Plain[i32] for C {
   fn ping(self) -> i32 {
     return self.n;
   }
 }
-fn main() -> i32 { return 0; }
+fn main() -> i32 {
+  return 0;
+}

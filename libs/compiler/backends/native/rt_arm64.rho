@@ -3827,14 +3827,14 @@ pub fn rt_fns_bytes_arm64_mac(names: Vec[string]) -> Result[[]u8, string] {
 // f64 encoding's low half is NOT the f32 encoding, defect 83's
 // fill twin)
 pub struct GCell {
-  off: i64,
-  is_f: i32,
-  ival: i64,
-  fval: f64,
+  pub off: i64,
+  pub is_f: i32,
+  pub ival: i64,
+  pub fval: f64,
 }
 // a walker table slot: the id (1..1023, matching WalkStampId's
 // stamp) and the image fn that owns it
 pub struct WalkerSlot {
-  id: u32,
-  fn_name: string,
+  pub id: u32,
+  pub fn_name: string,
 }

@@ -4,6 +4,7 @@
 // with the H1.x waves. Boot's CLI grammar is the oracle (clitest
 // pins it; the corpus diffself floor pins the behavior).
 use std.collections.Vec;
+use std.collections.vec_of;
 use std.collections.Map;
 use lex;
 use lex.TokKind;
@@ -114,12 +115,12 @@ pub fn verb_name(v: Verb) -> string {
   }
 }
 pub struct Cli {
-  verb: Verb,
-  paths: Vec[string],
-  usage_error: bool,
+  pub verb: Verb,
+  pub paths: Vec[string],
+  pub usage_error: bool,
 }
 pub fn cli_new() -> Cli {
-  return Cli { verb: Verb.Check, paths: Vec[string] { buf: [], n: 0 }, usage_error: false };
+  return Cli { verb: Verb.Check, paths: Vec.default(), usage_error: false };
 }
 // boot's argument grammar: the verb is args[1] (after the program
 // name), unknown verbs are USAGE refusals (exit 2), paths collect
@@ -365,7 +366,12 @@ fn dump_node(n: Node, d: i32) -> string {
     out = out + "\n";
     let mut i: usize = 0;
     while i < n.fields.len() {
-      out = out + ind(d + 1) + "field " + n.fields.get(i).get().name + ": " + check.render(n.fields.get(i).get().ty) + "\n";
+      let fd = n.fields.get(i).get();
+      if fd.is_pub {
+        out = out + ind(d + 1) + "field pub " + fd.name + ": " + check.render(fd.ty) + "\n";
+      } else {
+        out = out + ind(d + 1) + "field " + fd.name + ": " + check.render(fd.ty) + "\n";
+      }
       i = i + 1;
     }
     return out;
@@ -397,6 +403,9 @@ fn dump_node(n: Node, d: i32) -> string {
         while t < v.fields.len() {
           if t > 0 {
             out = out + ", ";
+          }
+          if v.fields.get(t).get().is_pub {
+            out = out + "pub ";
           }
           out = out + v.fields.get(t).get().name + ": " + check.render(v.fields.get(t).get().ty);
           t = t + 1;
@@ -1360,7 +1369,7 @@ fn dump_types_fn_body(out: string, f: Node, d: i32, ck: Ck) -> string {
       match check.lookup_type(ck, ck.cur_mod, f.owner) {
         Option.Some(ots2) => {
           if ots2.decl.gparams.len() > 0 {
-            let mut targs = Vec[Ty] { buf: [], n: 0 };
+            let mut targs: Vec[Ty] = Vec.default();
             let mut si: usize = 0;
             while si < ots2.decl.gparams.len() {
               targs.push(Ty.Var(ots2.decl.gparams.get(si).get().name));
@@ -1398,7 +1407,7 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
     // renders the grafted VIEW without mutating (the lowering's
     // own-parameter counting reads the raw node — mutating here
     // broke the monomorphization's substitution)
-    let mut gnames = Vec[string] { buf: [], n: 0 };
+    let mut gnames: Vec[string] = Vec.default();
     if n.owner != "" {
       match check.lookup_type(ck, ck.cur_mod, n.owner) {
         Option.Some(ots) => {
@@ -1460,7 +1469,7 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
         match check.lookup_type(ck, ck.cur_mod, n.owner) {
           Option.Some(ots2) => {
             if ots2.decl.gparams.len() > 0 {
-              let mut targs = Vec[Ty] { buf: [], n: 0 };
+              let mut targs: Vec[Ty] = Vec.default();
               let mut si: usize = 0;
               while si < ots2.decl.gparams.len() {
                 targs.push(Ty.Var(ots2.decl.gparams.get(si).get().name));
@@ -1653,7 +1662,7 @@ fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
   let mut bi: usize = 0;
   while bi < f.blocks.len() {
     let mut b = f.blocks.get(bi).get();
-    let mut ni = Vec[Inst] { buf: [], n: 0 };
+    let mut ni: Vec[Inst] = Vec.default();
     let mut ii: usize = 0;
     while ii < b.insts.len() {
       let ins = b.insts.get(ii).get();
@@ -1670,7 +1679,7 @@ fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
                 let t1 = f.vreg(IrTy.I64);
                 ni.push(Inst { dst: t1, op: IrOp.SlotGet(0, Val.Reg(r), 1) });
                 let d = f.vreg(IrTy.I64);
-                let mut ca = Vec[Val] { buf: [], n: 0 };
+                let mut ca: Vec[Val] = Vec.default();
                 ca.push(Val.Reg(t0));
                 ni.push(Inst { dst: d, op: IrOp.Call("k.sretain", ca) });
                 // the dst pair rebuilds: lane 0 = the retained
@@ -1680,7 +1689,7 @@ fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
                 kept = false;
               } else {
                 if ty == IrTy.Ref {
-                  let mut ca = Vec[Val] { buf: [], n: 0 };
+                  let mut ca: Vec[Val] = Vec.default();
                   ca.push(v);
                   ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.retain", ca) });
                   kept = false;
@@ -1688,7 +1697,7 @@ fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
                   if ty == IrTy.Weak {
                     // THE WEAK FAMILY: the view's own count bumps
                     // (wrc at block+4); the result flows on as p
-                    let mut ca = Vec[Val] { buf: [], n: 0 };
+                    let mut ca: Vec[Val] = Vec.default();
                     ca.push(v);
                     ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.wretain", ca) });
                     kept = false;
@@ -1705,7 +1714,7 @@ fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
                       let t1 = f.vreg(IrTy.I64);
                       ni.push(Inst { dst: t1, op: IrOp.SlotGet(0, Val.Reg(r), 0) });
                       let d = f.vreg(IrTy.I64);
-                      let mut ca2 = Vec[Val] { buf: [], n: 0 };
+                      let mut ca2: Vec[Val] = Vec.default();
                       ca2.push(Val.Reg(t0));
                       ni.push(Inst { dst: d, op: IrOp.Call("k.retain", ca2) });
                       ni.push(Inst { dst: f.vregs_typed(IrTy.Fn2, pair_lanes()), op: IrOp.SlotSet(0, Val.Reg(ins.dst), Val.Reg(t1), 0) });
@@ -1730,13 +1739,13 @@ fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
               if ty == IrTy.Buf2 {
                 let t0 = f.vreg(IrTy.I64);
                 ni.push(Inst { dst: t0, op: IrOp.SlotGet(0, Val.Reg(r), 0) });
-                let mut ca = Vec[Val] { buf: [], n: 0 };
+                let mut ca: Vec[Val] = Vec.default();
                 ca.push(Val.Reg(t0));
                 ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.srelease", ca) });
                 kept = false;
               } else {
                 if ty == IrTy.Ref {
-                  let mut ca = Vec[Val] { buf: [], n: 0 };
+                  let mut ca: Vec[Val] = Vec.default();
                   ca.push(v);
                   ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.release", ca) });
                   kept = false;
@@ -1745,7 +1754,7 @@ fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
                     // THE WEAK FAMILY: wrc--; a positive count on
                     // either lane pins the block (the bump never
                     // reuses, the both-zero tail no-ops)
-                    let mut ca = Vec[Val] { buf: [], n: 0 };
+                    let mut ca: Vec[Val] = Vec.default();
                     ca.push(v);
                     ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.wrelease", ca) });
                     kept = false;
@@ -1756,7 +1765,7 @@ fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
                       // the pool guard no-ops the call)
                       let t0 = f.vreg(IrTy.I64);
                       ni.push(Inst { dst: t0, op: IrOp.SlotGet(0, Val.Reg(r), 1) });
-                      let mut ca3 = Vec[Val] { buf: [], n: 0 };
+                      let mut ca3: Vec[Val] = Vec.default();
                       ca3.push(Val.Reg(t0));
                       ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.release", ca3) });
                       kept = false;
@@ -1811,7 +1820,7 @@ fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string], offs: Vec[i64]) -> s
   let mut bi: usize = 0;
   while bi < f.blocks.len() {
     let mut b = f.blocks.get(bi).get();
-    let mut ni = Vec[Inst] { buf: [], n: 0 };
+    let mut ni: Vec[Inst] = Vec.default();
     let mut ii: usize = 0;
     while ii < b.insts.len() {
       let ins = b.insts.get(ii).get();
@@ -1843,17 +1852,17 @@ fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string], offs: Vec[i64]) -> s
             // pair's lane 0); a pool literal retains as a no-op
             let o0 = f.vreg(IrTy.I64);
             ni.push(Inst { dst: o0, op: IrOp.Const(Val.I64(coff)) });
-            let mut cg0 = Vec[Val] { buf: [], n: 0 };
+            let mut cg0: Vec[Val] = Vec.default();
             cg0.push(Val.Reg(o0));
             let q0 = f.vreg(IrTy.I64);
             ni.push(Inst { dst: q0, op: IrOp.Call("k.gload", cg0) });
-            let mut cr0 = Vec[Val] { buf: [], n: 0 };
+            let mut cr0: Vec[Val] = Vec.default();
             cr0.push(Val.Reg(q0));
             let q0r = f.vreg(IrTy.I64);
             ni.push(Inst { dst: q0r, op: IrOp.Call("k.sretain", cr0) });
             let o1 = f.vreg(IrTy.I64);
             ni.push(Inst { dst: o1, op: IrOp.Const(Val.I64(coff + 8)) });
-            let mut cg1 = Vec[Val] { buf: [], n: 0 };
+            let mut cg1: Vec[Val] = Vec.default();
             cg1.push(Val.Reg(o1));
             let q1 = f.vreg(IrTy.I64);
             ni.push(Inst { dst: q1, op: IrOp.Call("k.gload", cg1) });
@@ -1863,7 +1872,7 @@ fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string], offs: Vec[i64]) -> s
           } else {
             let o = f.vreg(IrTy.I64);
             ni.push(Inst { dst: o, op: IrOp.Const(Val.I64(coff)) });
-            let mut ca = Vec[Val] { buf: [], n: 0 };
+            let mut ca: Vec[Val] = Vec.default();
             ca.push(Val.Reg(o));
             if gcell_lane_is_float(lt) {
               ni.push(Inst { dst: ins.dst, op: IrOp.Call("k.gload_f", ca) });
@@ -1909,23 +1918,23 @@ fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string], offs: Vec[i64]) -> s
                 ni.push(Inst { dst: p1, op: IrOp.SlotGet(0, Val.Reg(pr), 1) });
                 let oo = f.vreg(IrTy.I64);
                 ni.push(Inst { dst: oo, op: IrOp.Const(Val.I64(coff2)) });
-                let mut cgo = Vec[Val] { buf: [], n: 0 };
+                let mut cgo: Vec[Val] = Vec.default();
                 cgo.push(Val.Reg(oo));
                 let oldp = f.vreg(IrTy.I64);
                 ni.push(Inst { dst: oldp, op: IrOp.Call("k.gload", cgo) });
                 let os0 = f.vreg(IrTy.I64);
                 ni.push(Inst { dst: os0, op: IrOp.Const(Val.I64(coff2)) });
-                let mut cs0 = Vec[Val] { buf: [], n: 0 };
+                let mut cs0: Vec[Val] = Vec.default();
                 cs0.push(Val.Reg(os0));
                 cs0.push(Val.Reg(p0));
                 ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.gstore", cs0) });
                 let os1 = f.vreg(IrTy.I64);
                 ni.push(Inst { dst: os1, op: IrOp.Const(Val.I64(coff2 + 8)) });
-                let mut cs1 = Vec[Val] { buf: [], n: 0 };
+                let mut cs1: Vec[Val] = Vec.default();
                 cs1.push(Val.Reg(os1));
                 cs1.push(Val.Reg(p1));
                 ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.gstore", cs1) });
-                let mut crl = Vec[Val] { buf: [], n: 0 };
+                let mut crl: Vec[Val] = Vec.default();
                 crl.push(Val.Reg(oldp));
                 ni.push(Inst { dst: f.vreg(IrTy.I64), op: IrOp.Call("k.srelease", crl) });
               }
@@ -1962,7 +1971,7 @@ fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string], offs: Vec[i64]) -> s
             }
             let o = f.vreg(IrTy.I64);
             ni.push(Inst { dst: o, op: IrOp.Const(Val.I64(coff2)) });
-            let mut ca = Vec[Val] { buf: [], n: 0 };
+            let mut ca: Vec[Val] = Vec.default();
             ca.push(Val.Reg(o));
             ca.push(vv);
             if isf {
@@ -1991,7 +2000,7 @@ fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string], offs: Vec[i64]) -> s
 }
 // two GPR lanes (the buf2 pair's rows)
 fn pair_lanes() -> Vec[u32] {
-  return Vec[u32] { buf: [1, 1], n: 2 };
+  return vec_of([1u32, 1u32]);
 }
 // the refcount refusals name their lane
 fn rc_ty_name(t: IrTy) -> string {
@@ -2036,11 +2045,11 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
   let mut bi: usize = 0;
   while bi < f.blocks.len() {
     let mut b = f.blocks.get(bi).get();
-    let mut ni = Vec[Inst] { buf: [], n: 0 };
+    let mut ni: Vec[Inst] = Vec.default();
     // the term's args materialize into the block's tail insts
     match b.term {
       Term.Br(bt, targs) => {
-        let mut nargs = Vec[Val] { buf: [], n: 0 };
+        let mut nargs: Vec[Val] = Vec.default();
         let mut ci: usize = 0;
         while ci < targs.len() {
           match targs.get(ci).get() {
@@ -2069,7 +2078,7 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
         b.term = Term.Br(bt, nargs);
       },
       Term.BrIf(c, bt, at, be, ae) => {
-        let mut nat = Vec[Val] { buf: [], n: 0 };
+        let mut nat: Vec[Val] = Vec.default();
         let mut ci: usize = 0;
         while ci < at.len() {
           match at.get(ci).get() {
@@ -2095,7 +2104,7 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
           }
           ci = ci + 1;
         }
-        let mut nae = Vec[Val] { buf: [], n: 0 };
+        let mut nae: Vec[Val] = Vec.default();
         let mut cj: usize = 0;
         while cj < ae.len() {
           match ae.get(cj).get() {
@@ -2131,7 +2140,7 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
       let mut rewrote = false;
       match ins.op {
         IrOp.Call(cname, cargs) => {
-          let mut nargs = Vec[Val] { buf: [], n: 0 };
+          let mut nargs: Vec[Val] = Vec.default();
           let mut ci: usize = 0;
           let mut any_const = false;
           // F4: the callee's param lanes seat the const's width
@@ -2339,12 +2348,12 @@ fn EqSyn.close_check(mut self: EqSyn, c: u32, nxt: u32) {
   // next block mid-plan, the rejoin at a plan/body tail — the
   // first draft's fixed blocks.len()+1 pointed the LAST check's
   // fallthrough into the fail block itself)
-  self.blocks.push(IrBlock { id: self.blocks.len() as u32, params: Vec[IrParam] { buf: [], n: 0 }, insts: self.cur, term: Term.BrIf(Val.Reg(c), self.fail_id, Vec[Val] { buf: [], n: 0 }, nxt, Vec[Val] { buf: [], n: 0 }) });
-  self.cur = Vec[Inst] { buf: [], n: 0 };
+  self.blocks.push(IrBlock { id: self.blocks.len() as u32, params: Vec.default(), insts: self.cur, term: Term.BrIf(Val.Reg(c), self.fail_id, Vec.default(), nxt, Vec.default()) });
+  self.cur = Vec.default();
 }
 fn EqSyn.close_br(mut self: EqSyn, tgt: u32) {
-  self.blocks.push(IrBlock { id: self.blocks.len() as u32, params: Vec[IrParam] { buf: [], n: 0 }, insts: self.cur, term: Term.Br(tgt, Vec[Val] { buf: [], n: 0 }) });
-  self.cur = Vec[Inst] { buf: [], n: 0 };
+  self.blocks.push(IrBlock { id: self.blocks.len() as u32, params: Vec.default(), insts: self.cur, term: Term.Br(tgt, Vec.default()) });
+  self.cur = Vec.default();
 }
 fn EqSyn.ld(mut self: EqSyn, t: IrTy, base: u32, off: u32) -> u32 {
   self.cur.push(Inst { dst: self.nr, op: IrOp.Load(t, Val.Reg(base), off) });
@@ -2447,7 +2456,7 @@ fn eq_emit(mut s: EqSyn, plan: Vec[CmpSlot], rejoin: u32) -> string {
         let l1 = s.ld(IrTy.I32, s.a, loff);
         let p2 = s.ld(IrTy.I32, s.b, off);
         let l2 = s.ld(IrTy.I32, s.b, loff);
-        let mut ca = Vec[Val] { buf: [], n: 0 };
+        let mut ca: Vec[Val] = Vec.default();
         ca.push(Val.Reg(p1));
         ca.push(Val.Reg(l1));
         ca.push(Val.Reg(p2));
@@ -2461,7 +2470,7 @@ fn eq_emit(mut s: EqSyn, plan: Vec[CmpSlot], rejoin: u32) -> string {
         let sid = s.konst((EQSTEP_BASE + child as u32) as i64);
         let fa = s.ld(IrTy.Ref, s.a, off);
         let fb = s.ld(IrTy.Ref, s.b, off);
-        let mut ca = Vec[Val] { buf: [], n: 0 };
+        let mut ca: Vec[Val] = Vec.default();
         ca.push(Val.Reg(sid));
         ca.push(Val.Reg(fa));
         ca.push(Val.Reg(fb));
@@ -2534,8 +2543,8 @@ fn eq_emit(mut s: EqSyn, plan: Vec[CmpSlot], rejoin: u32) -> string {
             } else {
               after
             };
-            s.blocks.push(IrBlock { id: s.blocks.len() as u32, params: Vec[IrParam] { buf: [], n: 0 }, insts: s.cur, term: Term.BrIf(Val.Reg(cg), body_first, Vec[Val] { buf: [], n: 0 }, false_tgt, Vec[Val] { buf: [], n: 0 }) });
-            s.cur = Vec[Inst] { buf: [], n: 0 };
+            s.blocks.push(IrBlock { id: s.blocks.len() as u32, params: Vec.default(), insts: s.cur, term: Term.BrIf(Val.Reg(cg), body_first, Vec.default(), false_tgt, Vec.default()) });
+            s.cur = Vec.default();
             let e = eq_emit(mut s, vp, after);
             if e != "" {
               return e;
@@ -2590,7 +2599,7 @@ fn native_synth_eqsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
   // the used EqStep registry indices, unique ascending; the op
   // rewrites onto the table-id Const (the isel never sees an
   // EqStep — the native_lower_pool law's own)
-  let mut idxs = Vec[i32] { buf: [], n: 0 };
+  let mut idxs: Vec[i32] = Vec.default();
   {
     let mut fi: usize = 0;
     while fi < funcs.len() {
@@ -2634,7 +2643,7 @@ fn native_synth_eqsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
     let mut grew = true;
     while grew {
       grew = false;
-      let mut kids = Vec[i32] { buf: [], n: 0 };
+      let mut kids: Vec[i32] = Vec.default();
       let mut ci: usize = 0;
       while ci < idxs.len() {
         let ci2 = idxs.get(ci).get();
@@ -2679,8 +2688,8 @@ fn native_synth_eqsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
       i = i + 1;
     }
   };
-  let mut out = Vec[IrFunc] { buf: [], n: 0 };
-  let mut slots = Vec[WalkerSlot] { buf: [], n: 0 };
+  let mut out: Vec[IrFunc] = Vec.default();
+  let mut slots: Vec[WalkerSlot] = Vec.default();
   let mut ii2: usize = 0;
   while ii2 < idxs.len() {
     let idx = idxs.get(ii2).get();
@@ -2689,7 +2698,7 @@ fn native_synth_eqsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
     }
     let plan = ls.cmp_plans.get(idx as usize).get();
     let nchk = eqstep_blocks(plan);
-    let mut s = EqSyn { blocks: Vec[IrBlock] { buf: [], n: 0 }, cur: Vec[Inst] { buf: [], n: 0 }, tys: Vec[IrTy] { buf: [], n: 0 }, lanes: Vec[u32] { buf: [], n: 0 }, nr: 2, a: 0, b: 1, fail_id: nchk as u32, ret_id: nchk as u32 + 1 };
+    let mut s = EqSyn { blocks: Vec.default(), cur: Vec.default(), tys: Vec.default(), lanes: Vec.default(), nr: 2, a: 0, b: 1, fail_id: nchk as u32, ret_id: nchk as u32 + 1 };
     s.tys.push(IrTy.Ref);
     s.tys.push(IrTy.Ref);
     s.lanes.push(1);
@@ -2699,17 +2708,17 @@ fn native_synth_eqsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
       return Result.Err("native: eq step " + format("{}", idx as i64) + ": " + e);
     }
     // the fail + ret blocks (the emission promised their ids)
-    let mut fi2 = Vec[Inst] { buf: [], n: 0 };
-    let mut ca2 = Vec[Val] { buf: [], n: 0 };
+    let mut fi2: Vec[Inst] = Vec.default();
+    let mut ca2: Vec[Val] = Vec.default();
     let _ = s.call("k.eq_fail", ca2, IrTy.I64, 1);
     fi2 = s.cur;
-    s.cur = Vec[Inst] { buf: [], n: 0 };
+    s.cur = Vec.default();
     if s.blocks.len() as u32 != nchk as u32 {
       return Result.Err("native: eq step " + format("{}", idx as i64) + " block count drift (" + format("{}", s.blocks.len() as i64) + " vs " + format("{}", nchk as i64) + ")");
     }
-    s.blocks.push(IrBlock { id: s.blocks.len() as u32, params: Vec[IrParam] { buf: [], n: 0 }, insts: fi2, term: Term.Ret(Val.I64(0)) });
-    s.blocks.push(IrBlock { id: s.blocks.len() as u32, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.I64(0)) });
-    out.push(IrFunc { name: "k.cmp." + format("{}", idx as i64), params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Ref }, IrParam { reg: 1, ty: IrTy.Ref }], n: 2 }, ret: IrTy.I64, ret_void: false, blocks: s.blocks, next_reg: s.nr, reg_tys: s.tys, reg_lanes: s.lanes, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+    s.blocks.push(IrBlock { id: s.blocks.len() as u32, params: Vec.default(), insts: fi2, term: Term.Ret(Val.I64(0)) });
+    s.blocks.push(IrBlock { id: s.blocks.len() as u32, params: Vec.default(), insts: Vec.default(), term: Term.Ret(Val.I64(0)) });
+    out.push(IrFunc { name: "k.cmp." + format("{}", idx as i64), params: vec_of([IrParam { reg: 0, ty: IrTy.Ref }, IrParam { reg: 1, ty: IrTy.Ref }]), ret: IrTy.I64, ret_void: false, blocks: s.blocks, next_reg: s.nr, reg_tys: s.tys, reg_lanes: s.lanes, ret_lanes: Vec.default(), any_defer: false, takes_box: false });
     slots.push(WalkerSlot { id: EQSTEP_BASE + idx as u32, fn_name: "k.cmp." + format("{}", idx as i64) });
     ii2 = ii2 + 1;
   }
@@ -2777,12 +2786,12 @@ struct HashSyn {
   st: u32,
 }
 fn HashSyn.close_brif(mut self: HashSyn, c: u32, t: u32, f: u32) {
-  self.blocks.push(IrBlock { id: self.blocks.len() as u32, params: Vec[IrParam] { buf: [], n: 0 }, insts: self.cur, term: Term.BrIf(Val.Reg(c), t, Vec[Val] { buf: [], n: 0 }, f, Vec[Val] { buf: [], n: 0 }) });
-  self.cur = Vec[Inst] { buf: [], n: 0 };
+  self.blocks.push(IrBlock { id: self.blocks.len() as u32, params: Vec.default(), insts: self.cur, term: Term.BrIf(Val.Reg(c), t, Vec.default(), f, Vec.default()) });
+  self.cur = Vec.default();
 }
 fn HashSyn.close_ret(mut self: HashSyn) {
-  self.blocks.push(IrBlock { id: self.blocks.len() as u32, params: Vec[IrParam] { buf: [], n: 0 }, insts: self.cur, term: Term.Ret(Val.I64(0)) });
-  self.cur = Vec[Inst] { buf: [], n: 0 };
+  self.blocks.push(IrBlock { id: self.blocks.len() as u32, params: Vec.default(), insts: self.cur, term: Term.Ret(Val.I64(0)) });
+  self.cur = Vec.default();
 }
 fn HashSyn.ld(mut self: HashSyn, t: IrTy, base: u32, off: u32) -> u32 {
   self.cur.push(Inst { dst: self.nr, op: IrOp.Load(t, Val.Reg(base), off) });
@@ -2837,11 +2846,11 @@ fn HashSyn.call(mut self: HashSyn, name: string, args: Vec[Val], rty: IrTy, rlan
 // acc access rides the rt helpers (k.h_acc_load/k.h_acc_store),
 // which own the seat (absolute linux, x27+16448 mac)
 fn HashSyn.acc_load(mut self: HashSyn) -> u32 {
-  let mut ca = Vec[Val] { buf: [], n: 0 };
+  let mut ca: Vec[Val] = Vec.default();
   return self.call("k.h_acc_load", ca, IrTy.I64, 1);
 }
 fn HashSyn.acc_store(mut self: HashSyn, v: u32) {
-  let mut ca = Vec[Val] { buf: [], n: 0 };
+  let mut ca: Vec[Val] = Vec.default();
   ca.push(Val.Reg(v));
   let _ = self.call("k.h_acc_store", ca, IrTy.I64, 1);
 }
@@ -2852,7 +2861,7 @@ fn HashSyn.fold_val(mut self: HashSyn, cs: CmpSlot) {
   match cs {
     CmpSlot.CI32(off) => {
       let v = self.ld(IrTy.I32, self.ptr, off);
-      let mut ca = Vec[Val] { buf: [], n: 0 };
+      let mut ca: Vec[Val] = Vec.default();
       ca.push(Val.Reg(acc));
       ca.push(Val.Reg(v));
       let r = self.call("k.fnv_i32", ca, IrTy.I64, 1);
@@ -2860,7 +2869,7 @@ fn HashSyn.fold_val(mut self: HashSyn, cs: CmpSlot) {
     },
     CmpSlot.CBool(off) => {
       let v = self.ld(IrTy.I32, self.ptr, off);
-      let mut ca = Vec[Val] { buf: [], n: 0 };
+      let mut ca: Vec[Val] = Vec.default();
       ca.push(Val.Reg(acc));
       ca.push(Val.Reg(v));
       let r = self.call("k.fnv_bool", ca, IrTy.I64, 1);
@@ -2868,7 +2877,7 @@ fn HashSyn.fold_val(mut self: HashSyn, cs: CmpSlot) {
     },
     CmpSlot.CI64(off) => {
       let v = self.ld(IrTy.I64, self.ptr, off);
-      let mut ca = Vec[Val] { buf: [], n: 0 };
+      let mut ca: Vec[Val] = Vec.default();
       ca.push(Val.Reg(acc));
       ca.push(Val.Reg(v));
       let r = self.call("k.fnv_i64", ca, IrTy.I64, 1);
@@ -2876,7 +2885,7 @@ fn HashSyn.fold_val(mut self: HashSyn, cs: CmpSlot) {
     },
     CmpSlot.CF32(off) => {
       let v = self.ld(IrTy.F32, self.ptr, off);
-      let mut ca = Vec[Val] { buf: [], n: 0 };
+      let mut ca: Vec[Val] = Vec.default();
       ca.push(Val.Reg(acc));
       ca.push(Val.Reg(v));
       let r = self.call("k.fnv_f32", ca, IrTy.I64, 1);
@@ -2884,7 +2893,7 @@ fn HashSyn.fold_val(mut self: HashSyn, cs: CmpSlot) {
     },
     CmpSlot.CF64(off) => {
       let v = self.ld(IrTy.F64, self.ptr, off);
-      let mut ca = Vec[Val] { buf: [], n: 0 };
+      let mut ca: Vec[Val] = Vec.default();
       ca.push(Val.Reg(acc));
       ca.push(Val.Reg(v));
       let r = self.call("k.fnv_f64", ca, IrTy.I64, 1);
@@ -2893,7 +2902,7 @@ fn HashSyn.fold_val(mut self: HashSyn, cs: CmpSlot) {
     CmpSlot.CStr(off, loff) => {
       let p = self.ld(IrTy.I32, self.ptr, off);
       let l = self.ld(IrTy.I32, self.ptr, loff);
-      let mut ca = Vec[Val] { buf: [], n: 0 };
+      let mut ca: Vec[Val] = Vec.default();
       ca.push(Val.Reg(acc));
       ca.push(Val.Reg(p));
       ca.push(Val.Reg(l));
@@ -2903,7 +2912,7 @@ fn HashSyn.fold_val(mut self: HashSyn, cs: CmpSlot) {
     CmpSlot.CRef(off, child) => {
       let sid = self.konst((HASHSTEP_BASE + child as u32) as i64, IrTy.I64, 1);
       let f = self.ld(IrTy.Ref, self.ptr, off);
-      let mut ca = Vec[Val] { buf: [], n: 0 };
+      let mut ca: Vec[Val] = Vec.default();
       ca.push(Val.Reg(sid));
       ca.push(Val.Reg(f));
       let _ = self.call("k.h_push", ca, IrTy.I64, 1);
@@ -2913,7 +2922,7 @@ fn HashSyn.fold_val(mut self: HashSyn, cs: CmpSlot) {
       // here is the nested payload the flattener refused
       let acc9 = self.acc_load();
       let tv = self.ld(IrTy.I32, self.ptr, base);
-      let mut ca9 = Vec[Val] { buf: [], n: 0 };
+      let mut ca9: Vec[Val] = Vec.default();
       ca9.push(Val.Reg(acc9));
       ca9.push(Val.Reg(tv));
       let r9 = self.call("k.fnv_i32", ca9, IrTy.I64, 1);
@@ -2930,7 +2939,7 @@ fn hash_emit(mut s: HashSyn, phases: Vec[HPhase]) {
   let c255 = s.cmp(CmpKind.Eq, s.phase, k255);
   s.close_brif(c255, 1, 2);
   // block 1: the count
-  s.blocks.push(IrBlock { id: s.blocks.len() as u32, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.I64(phases.len() as i64)) });
+  s.blocks.push(IrBlock { id: s.blocks.len() as u32, params: Vec.default(), insts: Vec.default(), term: Term.Ret(Val.I64(phases.len() as i64)) });
   // the phase chain: check(i) -> fold(i) / check(i+1); every
   // fold block is straight-line + Ret (a guarded body opens with
   // ONE BrIf whose false edge is the block's own Ret)
@@ -2971,7 +2980,7 @@ fn hash_emit(mut s: HashSyn, phases: Vec[HPhase]) {
       HPhase.PTag(base) => {
         let acc2 = s.acc_load();
         let tv = s.ld(IrTy.I32, s.ptr, base);
-        let mut ca2 = Vec[Val] { buf: [], n: 0 };
+        let mut ca2: Vec[Val] = Vec.default();
         ca2.push(Val.Reg(acc2));
         ca2.push(Val.Reg(tv));
         let r2 = s.call("k.fnv_i32", ca2, IrTy.I64, 1);
@@ -2992,7 +3001,7 @@ fn native_synth_hashsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut,
   // the used HashStep registry indices, unique ascending; the op
   // rewrites onto the table-id Const (the isel never sees a
   // HashStep — the native_lower_pool law's own)
-  let mut idxs = Vec[i32] { buf: [], n: 0 };
+  let mut idxs: Vec[i32] = Vec.default();
   {
     let mut fi: usize = 0;
     while fi < funcs.len() {
@@ -3036,7 +3045,7 @@ fn native_synth_hashsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut,
     let mut grew = true;
     while grew {
       grew = false;
-      let mut kids = Vec[i32] { buf: [], n: 0 };
+      let mut kids: Vec[i32] = Vec.default();
       let mut ci: usize = 0;
       while ci < idxs.len() {
         let ci2 = idxs.get(ci).get();
@@ -3080,8 +3089,8 @@ fn native_synth_hashsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut,
       i = i + 1;
     }
   };
-  let mut out = Vec[IrFunc] { buf: [], n: 0 };
-  let mut slots = Vec[WalkerSlot] { buf: [], n: 0 };
+  let mut out: Vec[IrFunc] = Vec.default();
+  let mut slots: Vec[WalkerSlot] = Vec.default();
   let mut ii2: usize = 0;
   while ii2 < idxs.len() {
     let idx = idxs.get(ii2).get();
@@ -3089,18 +3098,18 @@ fn native_synth_hashsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut,
       return Result.Err("native: hash step " + format("{}", idx as i64) + " has no comparison plan");
     }
     let plan = ls.cmp_plans.get(idx as usize).get();
-    let mut phases = Vec[HPhase] { buf: [], n: 0 };
+    let mut phases: Vec[HPhase] = Vec.default();
     let fe = hash_phases(plan, mut phases);
     if fe != "" {
       return Result.Err("native: hash step " + format("{}", idx as i64) + ": " + fe);
     }
-    let mut s = HashSyn { blocks: Vec[IrBlock] { buf: [], n: 0 }, cur: Vec[Inst] { buf: [], n: 0 }, tys: Vec[IrTy] { buf: [], n: 0 }, lanes: Vec[u32] { buf: [], n: 0 }, nr: 2, ptr: 0, phase: 1, st: 0 };
+    let mut s = HashSyn { blocks: Vec.default(), cur: Vec.default(), tys: Vec.default(), lanes: Vec.default(), nr: 2, ptr: 0, phase: 1, st: 0 };
     s.tys.push(IrTy.Ref);
     s.tys.push(IrTy.I32);
     s.lanes.push(1);
     s.lanes.push(0);
     hash_emit(mut s, phases);
-    out.push(IrFunc { name: "k.hash." + format("{}", idx as i64), params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Ref }, IrParam { reg: 1, ty: IrTy.I32 }], n: 2 }, ret: IrTy.I64, ret_void: false, blocks: s.blocks, next_reg: s.nr, reg_tys: s.tys, reg_lanes: s.lanes, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+    out.push(IrFunc { name: "k.hash." + format("{}", idx as i64), params: vec_of([IrParam { reg: 0, ty: IrTy.Ref }, IrParam { reg: 1, ty: IrTy.I32 }]), ret: IrTy.I64, ret_void: false, blocks: s.blocks, next_reg: s.nr, reg_tys: s.tys, reg_lanes: s.lanes, ret_lanes: Vec.default(), any_defer: false, takes_box: false });
     slots.push(WalkerSlot { id: HASHSTEP_BASE + idx as u32, fn_name: "k.hash." + format("{}", idx as i64) });
     ii2 = ii2 + 1;
   }
@@ -3111,8 +3120,8 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
   // indices collect beside them (the wasm lane's 7b law, landed
   // natively session 59: the stamp's operand is the slice DATA
   // pointer, the walker ids continue the struct band)
-  let mut ids = Vec[u32] { buf: [], n: 0 };
-  let mut slice_idx = Vec[u32] { buf: [], n: 0 };
+  let mut ids: Vec[u32] = Vec.default();
+  let mut slice_idx: Vec[u32] = Vec.default();
   {
     let mut fi: usize = 0;
     while fi < funcs.len() {
@@ -3174,8 +3183,8 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
       i = i + 1;
     }
   };
-  let mut out = Vec[IrFunc] { buf: [], n: 0 };
-  let mut slots = Vec[WalkerSlot] { buf: [], n: 0 };
+  let mut out: Vec[IrFunc] = Vec.default();
+  let mut slots: Vec[WalkerSlot] = Vec.default();
   let mut ii2: usize = 0;
   while ii2 < ids.len() {
     let id = ids.get(ii2).get();
@@ -3183,11 +3192,11 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
       return Result.Err("native: walker id " + format("{}", id as i64) + " has no layout");
     }
     let l = ls.walkers.get(id as usize - 1).get();
-    let mut insts = Vec[Inst] { buf: [], n: 0 };
+    let mut insts: Vec[Inst] = Vec.default();
     let mut nr: u32 = 1;
-    let mut tys = Vec[IrTy] { buf: [], n: 0 };
+    let mut tys: Vec[IrTy] = Vec.default();
     tys.push(IrTy.Ref);
-    let mut lanes = Vec[u32] { buf: [], n: 0 };
+    let mut lanes: Vec[u32] = Vec.default();
     lanes.push(1);
     // §24: the death hook rides first — the sentinel parks rc at
     // -2 while the body runs (transient retains never re-fire the
@@ -3196,7 +3205,7 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
     match l.drop_m {
       Option.Some(dm) => {
         insts.push(Inst { dst: 0, op: IrOp.Store(IrTy.I32, Val.Reg(0), Val.I64(-2), 0) });
-        let mut ca = Vec[Val] { buf: [], n: 0 };
+        let mut ca: Vec[Val] = Vec.default();
         ca.push(Val.Reg(0));
         insts.push(Inst { dst: nr, op: IrOp.Call(ir_fn_name(l.home, dm), ca) });
         nr = nr + 1;
@@ -3260,7 +3269,7 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
       nr = nr + 1;
       tys.push(ldty);
       lanes.push(1);
-      let mut ca2 = Vec[Val] { buf: [], n: 0 };
+      let mut ca2: Vec[Val] = Vec.default();
       ca2.push(Val.Reg(nr - 1));
       insts.push(Inst { dst: nr, op: IrOp.Call(target, ca2) });
       nr = nr + 1;
@@ -3268,9 +3277,9 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
       lanes.push(1);
       ai2 = ai2 + 1;
     }
-    let mut blocks = Vec[IrBlock] { buf: [], n: 0 };
-    blocks.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: insts, term: Term.Ret(Val.I64(0)) });
-    out.push(IrFunc { name: "k.walk." + format("{}", id as i64), params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.Ref }], n: 1 }, ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: nr, reg_tys: tys, reg_lanes: lanes, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false });
+    let mut blocks: Vec[IrBlock] = Vec.default();
+    blocks.push(IrBlock { id: 0, params: Vec.default(), insts: insts, term: Term.Ret(Val.I64(0)) });
+    out.push(IrFunc { name: "k.walk." + format("{}", id as i64), params: vec_of([IrParam { reg: 0, ty: IrTy.Ref }]), ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: nr, reg_tys: tys, reg_lanes: lanes, ret_lanes: Vec.default(), any_defer: false, takes_box: false });
     slots.push(WalkerSlot { id: id, fn_name: "k.walk." + format("{}", id as i64) });
     ii2 = ii2 + 1;
   }
@@ -3332,7 +3341,7 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
       let mut bi4: usize = 0;
       while bi4 < f3.blocks.len() {
         let mut b4 = f3.blocks.get(bi4).get();
-        let mut ni4 = Vec[Inst] { buf: [], n: 0 };
+        let mut ni4: Vec[Inst] = Vec.default();
         let mut ii4: usize = 0;
         while ii4 < b4.insts.len() {
           let ins4 = b4.insts.get(ii4).get();
@@ -3410,8 +3419,8 @@ fn synth_slice_walker(wid: u32, el: Ty) -> IrFunc {
   } else {
     IrTy.Ref
   };
-  let mut tys = Vec[IrTy] { buf: [], n: 0 };
-  let mut lanes = Vec[u32] { buf: [], n: 0 };
+  let mut tys: Vec[IrTy] = Vec.default();
+  let mut lanes: Vec[u32] = Vec.default();
   let mut ti: usize = 0;
   while ti < 14 {
     if ti == 5 {
@@ -3427,7 +3436,7 @@ fn synth_slice_walker(wid: u32, el: Ty) -> IrFunc {
     ti = ti + 1;
   }
   // block 0: bytes = [r0+16]; cells = bytes >> shift; p0 = r0+24
-  let mut b0 = Vec[Inst] { buf: [], n: 0 };
+  let mut b0: Vec[Inst] = Vec.default();
   b0.push(Inst { dst: 1, op: IrOp.Load(IrTy.I32, Val.Reg(0), 16) });
   b0.push(Inst { dst: 2, op: IrOp.Bin(BinKind.ShrU, Val.Reg(1), Val.I64(shift)) });
   b0.push(Inst { dst: 3, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.I64(24)) });
@@ -3435,39 +3444,39 @@ fn synth_slice_walker(wid: u32, el: Ty) -> IrFunc {
   // the induction zero materializes as a Const vreg (the loop
   // skeleton's I64(0) filler rides a path that never runs)
   b0.push(Inst { dst: 13, op: IrOp.Const(Val.I64(0)) });
-  let mut e0 = Vec[Val] { buf: [], n: 0 };
+  let mut e0: Vec[Val] = Vec.default();
   e0.push(Val.Reg(13));
   e0.push(Val.Reg(3));
   // block 1 (params i=r9, p=r10): done = i >= cells (unsigned)
-  let mut b1 = Vec[Inst] { buf: [], n: 0 };
+  let mut b1: Vec[Inst] = Vec.default();
   b1.push(Inst { dst: 4, op: IrOp.Cmp(CmpKind.GeU, Val.Reg(9), Val.Reg(2)) });
-  let mut f1 = Vec[Val] { buf: [], n: 0 };
+  let mut f1: Vec[Val] = Vec.default();
   f1.push(Val.Reg(9));
   f1.push(Val.Reg(10));
   // block 2 (params i=r11, p=r12): cell = [p]; release(cell);
   // i+1; p+cellw -> back to 1
-  let mut b2 = Vec[Inst] { buf: [], n: 0 };
+  let mut b2: Vec[Inst] = Vec.default();
   b2.push(Inst { dst: 5, op: IrOp.Load(ldty, Val.Reg(12), 0) });
-  let mut ca = Vec[Val] { buf: [], n: 0 };
+  let mut ca: Vec[Val] = Vec.default();
   ca.push(Val.Reg(5));
   b2.push(Inst { dst: 6, op: IrOp.Call(target, ca) });
   b2.push(Inst { dst: 7, op: IrOp.Bin(BinKind.Add, Val.Reg(11), Val.I64(1)) });
   b2.push(Inst { dst: 8, op: IrOp.Bin(BinKind.Add, Val.Reg(12), Val.I64(cellw)) });
-  let mut e2 = Vec[Val] { buf: [], n: 0 };
+  let mut e2: Vec[Val] = Vec.default();
   e2.push(Val.Reg(7));
   e2.push(Val.Reg(8));
-  let mut blocks = Vec[IrBlock] { buf: [], n: 0 };
-  blocks.push(IrBlock { id: 0, params: Vec[IrParam] { buf: [], n: 0 }, insts: b0, term: Term.Br(1, e0) });
-  let mut p1 = Vec[IrParam] { buf: [], n: 0 };
+  let mut blocks: Vec[IrBlock] = Vec.default();
+  blocks.push(IrBlock { id: 0, params: Vec.default(), insts: b0, term: Term.Br(1, e0) });
+  let mut p1: Vec[IrParam] = Vec.default();
   p1.push(IrParam { reg: 9, ty: IrTy.I32 });
   p1.push(IrParam { reg: 10, ty: IrTy.I32 });
-  blocks.push(IrBlock { id: 1, params: p1, insts: b1, term: Term.BrIf(Val.Reg(4), 3, Vec[Val] { buf: [], n: 0 }, 2, f1) });
-  let mut p2 = Vec[IrParam] { buf: [], n: 0 };
+  blocks.push(IrBlock { id: 1, params: p1, insts: b1, term: Term.BrIf(Val.Reg(4), 3, Vec.default(), 2, f1) });
+  let mut p2: Vec[IrParam] = Vec.default();
   p2.push(IrParam { reg: 11, ty: IrTy.I32 });
   p2.push(IrParam { reg: 12, ty: IrTy.I32 });
   blocks.push(IrBlock { id: 2, params: p2, insts: b2, term: Term.Br(1, e2) });
-  blocks.push(IrBlock { id: 3, params: Vec[IrParam] { buf: [], n: 0 }, insts: Vec[Inst] { buf: [], n: 0 }, term: Term.Ret(Val.I64(0)) });
-  return IrFunc { name: "k.walk." + format("{}", wid as i64), params: Vec[IrParam] { buf: [IrParam { reg: 0, ty: IrTy.I32 }], n: 1 }, ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: 14, reg_tys: tys, reg_lanes: lanes, ret_lanes: Vec[u32] { buf: [], n: 0 }, any_defer: false, takes_box: false };
+  blocks.push(IrBlock { id: 3, params: Vec.default(), insts: Vec.default(), term: Term.Ret(Val.I64(0)) });
+  return IrFunc { name: "k.walk." + format("{}", wid as i64), params: vec_of([IrParam { reg: 0, ty: IrTy.I32 }]), ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: 14, reg_tys: tys, reg_lanes: lanes, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
 }
 // H3: the string pool — collect every BufLit over the REACHED fn
 // list in first-use order (deterministic; duplicates pool once),
@@ -3479,8 +3488,8 @@ fn synth_slice_walker(wid: u32, el: Ty) -> IrFunc {
 // The isel never sees a BufLit; the pair's two lanes were
 // allocated by the lowering itself.
 fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Result[[]u8, string] {
-  let mut strs = Vec[string] { buf: [], n: 0 };
-  let mut offs = Vec[i64] { buf: [], n: 0 };
+  let mut strs: Vec[string] = Vec.default();
+  let mut offs: Vec[i64] = Vec.default();
   let mut total: i64 = 0;
   // N1.1j: THE ONE-POOL LAW - the print rewrite's strings seed
   // the table first (their cumulative offsets match mac_pool_off's
@@ -3506,7 +3515,7 @@ fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Result
     let mut bi: usize = 0;
     while bi < f.blocks.len() {
       let mut b = f.blocks.get(bi).get();
-      let mut ni = Vec[Inst] { buf: [], n: 0 };
+      let mut ni: Vec[Inst] = Vec.default();
       let mut ii: usize = 0;
       while ii < b.insts.len() {
         let ins = b.insts.get(ii).get();
@@ -3588,11 +3597,11 @@ fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
     let mut f = funcs.get(fi).get();
     // the rewritten runs' pair bases: their Releases drop at push
     // time (position-independent — the pipeline may place them)
-    let mut drops = Vec[u32] { buf: [], n: 0 };
+    let mut drops: Vec[u32] = Vec.default();
     let mut bi: usize = 0;
     while bi < f.blocks.len() {
       let mut b = f.blocks.get(bi).get();
-      let mut ni = Vec[Inst] { buf: [], n: 0 };
+      let mut ni: Vec[Inst] = Vec.default();
       let mut ii: usize = 0;
       while ii < b.insts.len() {
         let ins = b.insts.get(ii).get();
@@ -3634,7 +3643,7 @@ fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
                       // window pool (seeded first), the address
                       // reconstructs through x27
                       let off = mac_pool_off(mut pool, sv);
-                      let mut av = Vec[Val] { buf: [], n: 0 };
+                      let mut av: Vec[Val] = Vec.default();
                       av.push(Val.I64(33554432 + off));
                       av.push(Val.I64(len(sv) as i64));
                       ni.push(Inst { dst: b.insts.get(ii + 3).get().dst, op: IrOp.Call("mac.print", av) });
@@ -3648,7 +3657,7 @@ fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
                           Val.I64(fdv) => {
                             if fdv == 2 {
                               let off = mac_pool_off(mut pool, sv);
-                              let mut av = Vec[Val] { buf: [], n: 0 };
+                              let mut av: Vec[Val] = Vec.default();
                               av.push(Val.I64(33554432 + off));
                               av.push(Val.I64(len(sv) as i64));
                               ni.push(Inst { dst: b.insts.get(ii + 3).get().dst, op: IrOp.Call("mac.eprint", av) });
@@ -3707,7 +3716,7 @@ struct MacPool {
   tot: i64,
 }
 fn new_mac_pool() -> MacPool {
-  return MacPool { strs: Vec[string] { buf: [], n: 0 }, seen: Map[i64, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[i64], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, tot: 0 };
+  return MacPool { strs: Vec.default(), seen: Map.default(), tot: 0 };
 }
 // the pool offset of s (dedup by first use; push when new) — the
 // session-84 perf cut: the linear scan was O(N^2) RC'd string
@@ -3778,7 +3787,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               eprintf("native: checked\n");
               let ls = ir.assign_layouts(ck);
               let es = ir.assign_es(ck);
-              let mut funcs = Vec[IrFunc] { buf: [], n: 0 };
+              let mut funcs: Vec[IrFunc] = Vec.default();
               // the same lower walks as build_wasm_g (no test
               // wrappers on the native road): every module, the
               // prelude's plain fns, the generic instances
@@ -3868,12 +3877,12 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               // F4: the callee signature table — a float const
               // arg materializes at the CALLEE's param lane (an
               // f32 arg rides the S width); both fixups read it
-              let mut sigs = Vec[CalleeSig] { buf: [], n: 0 };
+              let mut sigs: Vec[CalleeSig] = Vec.default();
               {
                 let mut fi2: usize = 0;
                 while fi2 < funcs.len() {
                   let cf = funcs.get(fi2).get();
-                  let mut lanes2 = Vec[i32] { buf: [], n: 0 };
+                  let mut lanes2: Vec[i32] = Vec.default();
                   let mut pi2: usize = 0;
                   while pi2 < cf.params.len() {
                     let pr = cf.params.get(pi2).get().reg;
@@ -3893,7 +3902,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               // means their k.srelease calls never exist, so the
               // printer lane stays kernel-free (the k.* gate then
               // only fires for real allocator users)
-              let mut pstrs = Vec[string] { buf: [], n: 0 };
+              let mut pstrs: Vec[string] = Vec.default();
               if mac == 1 {
                 pstrs = native_mac_print_rewrite(funcs);
               }
@@ -3916,8 +3925,8 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               // the rc pass's own law: the rewrite's operands
               // are registers; the off consts materialize here)
               {
-                let mut skeys = Vec[string] { buf: [], n: 0 };
-                let mut soffs = Vec[i64] { buf: [], n: 0 };
+                let mut skeys: Vec[string] = Vec.default();
+                let mut soffs: Vec[i64] = Vec.default();
                 {
                   let mut si: usize = 0;
                   let mut cur: i64 = GCELL_BASE;
@@ -3962,7 +3971,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               // walk, so the walkers' drop hooks pull their user
               // fns into the image; the stub fills the bss walker
               // table from the slots
-              let mut wslots = Vec[WalkerSlot] { buf: [], n: 0 };
+              let mut wslots: Vec[WalkerSlot] = Vec.default();
               match native_synth_walkers(funcs, ls) {
                 Result.Err(e) => {
                   return Result.Err(e);
@@ -4029,9 +4038,9 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               // edge ever names them, but their drop hooks pull
               // user fns
               let entry = path + ".main";
-              let mut ordered = Vec[IrFunc] { buf: [], n: 0 };
-              let mut seen = Vec[string] { buf: [], n: 0 };
-              let mut queue = Vec[string] { buf: [], n: 0 };
+              let mut ordered: Vec[IrFunc] = Vec.default();
+              let mut seen: Vec[string] = Vec.default();
+              let mut queue: Vec[string] = Vec.default();
               queue.push(entry);
               seen.push(entry);
               {
@@ -4084,7 +4093,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               if ordered.len() == 0 {
                 return Result.Err("native: no '" + entry + "' (the entry fn must exist)");
               }
-              let mut rt = Vec[string] { buf: [], n: 0 };
+              let mut rt: Vec[string] = Vec.default();
               rt.push("nwrite");
               rt.push("nexit");
               // H1b: the counted-block kernel links ONLY when a
@@ -4162,7 +4171,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               // shifted every printed literal onto the static's
               // bytes — the mac-only miscompile; linux has no
               // print rewrite, its seed is statics-only)
-              let mut pseed = Vec[string] { buf: [], n: 0 };
+              let mut pseed: Vec[string] = Vec.default();
               if mac == 1 {
                 let mut psi: usize = 0;
                 while psi < pstrs.len() {
@@ -4481,7 +4490,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               // static (deterministic in ck.statics' order), the
               // band past the nalloc cell; the seed grows so the
               // first block never lands on a cell
-              let mut gcells = Vec[GCell] { buf: [], n: 0 };
+              let mut gcells: Vec[GCell] = Vec.default();
               {
                 // the string cells need their POOL offsets — THE
                 // PRINTS-FIRST LAW's own walk: on mac the prints
@@ -4876,16 +4885,16 @@ fn lower_into(mut funcs: Vec[IrFunc], ck: Ck, ls: Layouts, es: Vec[ELay], m: Mod
 // A lowering refusal for a later battery's surface rides Err
 // honestly — the floor only carries what lowered clean.
 pub struct BuildOut {
-  bytes: []u8,
+  pub bytes: []u8,
   // the test wrappers' export names in decl order (H1.22); empty
   // when built without tests
-  test_exports: Vec[string],
+  pub test_exports: Vec[string],
   // the module itself (H1.23): --emit-wat prints it before the
   // bytes (the loader loses fn names)
-  m: WModule,
+  pub m: WModule,
   // W.D7a: the advisory channel's lines (the CLI prints them to
   // stderr after a clean build; the runner ignores them)
-  warns: Vec[string],
+  pub warns: Vec[string],
 }
 // the run verb over one file (boot's drv_run law, the selfcli
 // entry): build, load, run main at the 2^32 outer fuel; the
@@ -4906,7 +4915,7 @@ pub fn run_file_set(path: string, names: Vec[string], vals: Vec[string]) -> i32 
           return 1;
         },
         Result.Ok(m) => {
-          let none = Vec[u64] { buf: [], n: 0 };
+          let none: Vec[u64] = Vec.default();
           let r = wasm_run(m, "main", none, 4294967296);
           if len(r.trap) > 0 {
             eprintf("trapped: {}\n", r.trap);
@@ -4941,7 +4950,7 @@ pub fn run_file(path: string) -> i32 {
           return 1;
         },
         Result.Ok(m) => {
-          let none = Vec[u64] { buf: [], n: 0 };
+          let none: Vec[u64] = Vec.default();
           let r = wasm_run(m, "main", none, 4294967296);
           if len(r.trap) > 0 {
             eprintf("trapped: {}\n", r.trap);
@@ -4964,9 +4973,9 @@ pub fn run_file(path: string) -> i32 {
   }
 }
 pub fn build_wasm(path: string) -> Result[[]u8, string] {
-  let names = Vec[string] { buf: [], n: 0 };
-  let vals = Vec[string] { buf: [], n: 0 };
-  let no_exports = Vec[string] { buf: [], n: 0 };
+  let names: Vec[string] = Vec.default();
+  let vals: Vec[string] = Vec.default();
+  let no_exports: Vec[string] = Vec.default();
   match build_wasm_g(path, false, false, names, vals, no_exports, false) {
     Result.Err(e) => {
       return Result.Err(e);
@@ -4979,7 +4988,7 @@ pub fn build_wasm(path: string) -> Result[[]u8, string] {
 // a file test with `// set:` overrides (B8.2): each name must be a
 // root const of the loaded root (the --set law, check_src_set's)
 pub fn build_wasm_set(path: string, names: Vec[string], vals: Vec[string]) -> Result[[]u8, string] {
-  let no_exports = Vec[string] { buf: [], n: 0 };
+  let no_exports: Vec[string] = Vec.default();
   match build_wasm_g(path, false, false, names, vals, no_exports, false) {
     Result.Err(e) => {
       return Result.Err(e);
@@ -4993,17 +5002,17 @@ pub fn build_wasm_set(path: string, names: Vec[string], vals: Vec[string]) -> Re
 // exported unit fn — one module, many entries, the runner
 // instantiates each fresh (per-case isolation without a fork)
 pub fn build_wasm_tests(path: string) -> Result[BuildOut, string] {
-  let names = Vec[string] { buf: [], n: 0 };
-  let vals = Vec[string] { buf: [], n: 0 };
-  let no_exports = Vec[string] { buf: [], n: 0 };
+  let names: Vec[string] = Vec.default();
+  let vals: Vec[string] = Vec.default();
+  let no_exports: Vec[string] = Vec.default();
   return build_wasm_g(path, true, false, names, vals, no_exports, false);
 }
 // the build verb with the symbol policy's -g (H1.23): debug
 // names keep every fn in the artifact's name section
 pub fn build_wasm_debug(path: string, debug: bool) -> Result[[]u8, string] {
-  let names = Vec[string] { buf: [], n: 0 };
-  let vals = Vec[string] { buf: [], n: 0 };
-  let no_exports = Vec[string] { buf: [], n: 0 };
+  let names: Vec[string] = Vec.default();
+  let vals: Vec[string] = Vec.default();
+  let no_exports: Vec[string] = Vec.default();
   match build_wasm_g(path, false, debug, names, vals, no_exports, false) {
     Result.Err(e) => {
       return Result.Err(e);
@@ -5017,9 +5026,9 @@ pub fn build_wasm_debug(path: string, debug: bool) -> Result[[]u8, string] {
 // the bytes and the module (the WAT prints from it — a second
 // nested build never fits one interpreter budget)
 pub fn build_full(path: string, debug: bool) -> Result[BuildOut, string] {
-  let names = Vec[string] { buf: [], n: 0 };
-  let vals = Vec[string] { buf: [], n: 0 };
-  let no_exports = Vec[string] { buf: [], n: 0 };
+  let names: Vec[string] = Vec.default();
+  let vals: Vec[string] = Vec.default();
+  let no_exports: Vec[string] = Vec.default();
   return build_wasm_g(path, false, debug, names, vals, no_exports, false);
 }
 // W.R10 tail: the build verb + --export f (repeatable) — the
@@ -5027,21 +5036,21 @@ pub fn build_full(path: string, debug: bool) -> Result[BuildOut, string] {
 // compile_path law mirrored (the named pub fn exports by its
 // emitted symbol)
 pub fn build_full_exports(path: string, debug: bool, exports: Vec[string]) -> Result[BuildOut, string] {
-  let names = Vec[string] { buf: [], n: 0 };
-  let vals = Vec[string] { buf: [], n: 0 };
+  let names: Vec[string] = Vec.default();
+  let vals: Vec[string] = Vec.default();
   return build_wasm_g(path, false, debug, names, vals, exports, false);
 }
 // W.0.2.3h h4: the threads-profile build — the selfcli's
 // TARGET:wasm32-wasi-threads entry (D19 rides the lower; the
 // module's memory becomes shared in the caller's post-pass)
 pub fn build_full_threads(path: string, debug: bool, exports: Vec[string]) -> Result[BuildOut, string] {
-  return build_wasm_g(path, false, debug, Vec[string] { buf: [], n: 0 }, Vec[string] { buf: [], n: 0 }, exports, true);
+  return build_wasm_g(path, false, debug, Vec.default(), Vec.default(), exports, true);
 }
 // the runner's seat: a `// concurrent: true` file test compiles
 // under the threads profile (boot's testrun law — §12 marks
 // thread-USING programs; atomics ride the threads target)
 pub fn build_wasm_set_threads(path: string, names: Vec[string], vals: Vec[string]) -> Result[[]u8, string] {
-  let no_exports = Vec[string] { buf: [], n: 0 };
+  let no_exports: Vec[string] = Vec.default();
   match build_wasm_g(path, false, false, names, vals, no_exports, true) {
     Result.Err(e) => {
       return Result.Err(e);
@@ -5140,7 +5149,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               // impl methods included — lowers
               let ls = ir.assign_layouts(ck);
               let es = ir.assign_es(ck);
-              let mut funcs = Vec[IrFunc] { buf: [], n: 0 };
+              let mut funcs: Vec[IrFunc] = Vec.default();
               let mut mi: usize = 0;
               while mi < ck.g.modules.len() {
                 let m = ck.g.modules.get(mi).get();
@@ -5240,9 +5249,9 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               // test$<name> (duplicates gain #k — wasm export
               // names must stay unique); the sorted run order is
               // the runner's, not the lowering's
-              let mut test_exports = Vec[TestExport] { buf: [], n: 0 };
+              let mut test_exports: Vec[TestExport] = Vec.default();
               if with_tests {
-                let mut seen = Vec[string] { buf: [], n: 0 };
+                let mut seen: Vec[string] = Vec.default();
                 let mut ti: usize = 0;
                 while ti < ck.tests.len() {
                   let t = ck.tests.get(ti).get();
@@ -5274,7 +5283,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               // the statics' globals ride the module (H1.20
               // slice 6): one GDef per folded static — a string
               // spans (ptr, len) with its bytes in the pool
-              let mut gdefs = Vec[GDef] { buf: [], n: 0 };
+              let mut gdefs: Vec[GDef] = Vec.default();
               {
                 let mut si: usize = 0;
                 while si < ck.statics.len() {
@@ -5304,7 +5313,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   si = si + 1;
                 }
               };
-              let mut names = Vec[string] { buf: [], n: 0 };
+              let mut names: Vec[string] = Vec.default();
               let mut te: usize = 0;
               while te < test_exports.len() {
                 names.push(test_exports.get(te).get().export);

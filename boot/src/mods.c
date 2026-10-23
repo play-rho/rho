@@ -213,6 +213,12 @@ static bool path_in_package(const char *path, const char *pkg) {
            && (path[n] == '/' || path[n] == '\0');
 }
 
+// §29's field-visibility predicate — the item-privacy law's own,
+// published for the checker (was static; W.0.3.0a).
+bool mods_path_in_package(const char *path, const char *pkg) {
+    return path_in_package(path, pkg);
+}
+
 // ---- use resolution ----------------------------------------------------------------
 //
 // Walk the segments under a base directory. Intermediate segments

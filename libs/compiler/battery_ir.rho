@@ -107,7 +107,7 @@ test "ir printer: block-parameter SSA goldens (max, a loop, a trap guard)" {
   f.push_block(ir.block_new(1));
   f.push_block(ir.block_new(2));
   let c = f.emit(0, IrTy.Bool, IrOp.Cmp(CmpKind.GtS, Val.Reg(a), Val.Reg(b)));
-  f.set_term(0, Term.BrIf(Val.Reg(c), 1, Vec[Val] { buf: [], n: 0 }, 2, Vec[Val] { buf: [], n: 0 }));
+  f.set_term(0, Term.BrIf(Val.Reg(c), 1, Vec.default(), 2, Vec.default()));
   f.set_term(1, Term.Ret(Val.Reg(a)));
   f.set_term(2, Term.Ret(Val.Reg(b)));
   let want_max = """fn @max(i32 %0, i32 %1) -> i32 {
@@ -134,17 +134,17 @@ b2:
   s.push_block(ir.block_new(2));
   let n1 = s.block_param(1, IrTy.I32);
   let acc = s.block_param(1, IrTy.I32);
-  let mut a0 = Vec[Val] { buf: [], n: 0 };
+  let mut a0: Vec[Val] = Vec.default();
   a0.push(Val.Reg(n));
   a0.push(Val.I64(0));
   s.set_term(0, Term.Br(1, a0));
   let sum = s.emit(1, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(acc), Val.Reg(n1)));
   let n2 = s.emit(1, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(n1), Val.I64(1)));
   let more = s.emit(1, IrTy.Bool, IrOp.Cmp(CmpKind.GtS, Val.Reg(n2), Val.I64(0)));
-  let mut a1 = Vec[Val] { buf: [], n: 0 };
+  let mut a1: Vec[Val] = Vec.default();
   a1.push(Val.Reg(n2));
   a1.push(Val.Reg(sum));
-  s.set_term(1, Term.BrIf(Val.Reg(more), 1, a1, 2, Vec[Val] { buf: [], n: 0 }));
+  s.set_term(1, Term.BrIf(Val.Reg(more), 1, a1, 2, Vec.default()));
   s.set_term(2, Term.Ret(Val.Reg(acc)));
   let want_sum = """fn @sum_to(i32 %0) -> i32 {
 b0:
@@ -170,7 +170,7 @@ b2:
   d.push_block(ir.block_new(1));
   d.push_block(ir.block_new(2));
   let zero = d.emit(0, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(y), Val.I64(0)));
-  d.set_term(0, Term.BrIf(Val.Reg(zero), 2, Vec[Val] { buf: [], n: 0 }, 1, Vec[Val] { buf: [], n: 0 }));
+  d.set_term(0, Term.BrIf(Val.Reg(zero), 2, Vec.default(), 1, Vec.default()));
   let q = d.emit(1, IrTy.I64, IrOp.Bin(BinKind.DivS, Val.Reg(x), Val.Reg(y)));
   d.set_term(1, Term.Ret(Val.Reg(q)));
   d.set_term(2, Term.Trap("division by zero"));
@@ -533,11 +533,11 @@ test "ir concat: a single-use left chain reuses its buffer" {
   let a = f.param(IrTy.Ref);
   let b = f.param(IrTy.Ref);
   f.push_block(ir.block_new(0));
-  let mut a1 = Vec[Val] { buf: [], n: 0 };
+  let mut a1: Vec[Val] = Vec.default();
   a1.push(Val.Reg(a));
   a1.push(Val.Reg(b));
   let c1 = f.emit(0, IrTy.Ref, IrOp.Call("k.strcat2", a1));
-  let mut a2 = Vec[Val] { buf: [], n: 0 };
+  let mut a2: Vec[Val] = Vec.default();
   a2.push(Val.Reg(c1));
   a2.push(Val.Reg(a));
   let c2 = f.emit(0, IrTy.Ref, IrOp.Call("k.strcat2", a2));
@@ -566,11 +566,11 @@ b0:
   let x = f2.param(IrTy.Ref);
   let y = f2.param(IrTy.Ref);
   f2.push_block(ir.block_new(0));
-  let mut s1 = Vec[Val] { buf: [], n: 0 };
+  let mut s1: Vec[Val] = Vec.default();
   s1.push(Val.Reg(x));
   s1.push(Val.Reg(y));
   let s = f2.emit(0, IrTy.Ref, IrOp.Call("k.strcat2", s1));
-  let mut s2 = Vec[Val] { buf: [], n: 0 };
+  let mut s2: Vec[Val] = Vec.default();
   s2.push(Val.Reg(s));
   s2.push(Val.Reg(y));
   let outer = f2.emit(0, IrTy.Ref, IrOp.Call("k.strcat2", s2));

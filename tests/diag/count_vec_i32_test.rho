@@ -6,7 +6,7 @@
 // expect: no overload of 'Vec.get' matches the arguments
 use std.collections.Vec;
 fn main() -> i32 {
-  let mut v = Vec[i32] { buf: [], n: 0 };
+  let mut v: Vec[i32] = Vec.default();
   v.push(10);
   let neg: i32 = -1;
   let got = v.get(neg);

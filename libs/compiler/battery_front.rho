@@ -1498,12 +1498,12 @@ test "the line table edges: empty and multi-line texts" {
   // table answers 1-based lines at and past every boundary — the
   // newline itself belongs to the line it ends, one past the end
   // belongs to the last line (the port-map counterpart row)
-  let etoks = Vec[Token] { buf: [], n: 0 };
+  let etoks: Vec[Token] = Vec.default();
   let ep = parse.p_new(etoks, "");
   assert(ep.line_starts.len() == 1);
   assert(parse.p_line_of(ep, 0) == 1);
   assert(parse.p_line_of(ep, 999) == 1);
-  let toks2 = Vec[Token] { buf: [], n: 0 };
+  let toks2: Vec[Token] = Vec.default();
   let p2 = parse.p_new(toks2, "a\nbb\nccc");
   assert(p2.line_starts.len() == 3);
   assert(parse.p_line_of(p2, 0) == 1);

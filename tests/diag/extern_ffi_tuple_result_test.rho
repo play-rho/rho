@@ -1,5 +1,7 @@
 // spec: spec.md §1.6 — the FFI whitelist: a tuple result never
 // crosses (no sret lowering exists)
 // expect: never crosses the boundary
-extern "env" "pair_out": fn() -> (i32, i32);
-fn main() -> i32 { return 0; }
+extern "env" "pair_out" : fn() -> (i32, i32);
+fn main() -> i32 {
+  return 0;
+}

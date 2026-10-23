@@ -1308,18 +1308,18 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bo
   ids.fd_write = imp_base;
   ids.proc_exit = imp_base + 1;
   // imports first: fd_write 0, proc_exit 1, fd_read 2
-  let mut fdp = Vec[ValT] { buf: [], n: 0 };
+  let mut fdp: Vec[ValT] = Vec.default();
   fdp.push(I32);
   fdp.push(I32);
   fdp.push(I32);
   fdp.push(I32);
-  let mut fdr = Vec[ValT] { buf: [], n: 0 };
+  let mut fdr: Vec[ValT] = Vec.default();
   fdr.push(I32);
   let tfd = WType { params: fdp, results: fdr };
   m.types.push(tfd);
-  let mut exp_ = Vec[ValT] { buf: [], n: 0 };
+  let mut exp_: Vec[ValT] = Vec.default();
   exp_.push(I32);
-  let tex = WType { params: exp_, results: Vec[ValT] { buf: [], n: 0 } };
+  let tex = WType { params: exp_, results: Vec.default() };
   m.types.push(tex);
   let ifd = WImport { module: "wasi_snapshot_preview1", field: "fd_write", tyidx: ty_base };
   m.imports.push(ifd);
@@ -1334,7 +1334,7 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bo
   // segment covering the slots would wipe the parent's parks
   // underneath the running handshake (boot's live-run chase find);
   // 7168..8192 stays zero-filled, fresh per instantiation
-  let mut state = Vec[u8] { buf: [], n: 0 };
+  let mut state: Vec[u8] = Vec.default();
   let mut si = 0;
   while si < 7168 {
     state.push(0);
@@ -1387,7 +1387,7 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bo
   // is the record's own walker id. The string pool shifts past
   // (irgen's pool base)
   {
-    let mut recs = Vec[u8] { buf: [], n: 0 };
+    let mut recs: Vec[u8] = Vec.default();
     let mut ri = 0;
     while ri < 32 * (1 + nwalkers) {
       recs.push(0);
@@ -1411,16 +1411,16 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bo
   let ctx = KCtx { memcpy: -1, memmove: -1, memset: -1, fd_write: imp_base, proc_exit: imp_base + 1, fd_read: imp_base + 2, class_of: -1, panic_fn: -1, alloc: -1, retain: -1, release: -1, nwalkers: nwalkers, walker_type: -1, buf_alloc: -1, buf_fill: -1, strcat2: -1, append: -1, append_ch: -1, srelease: -1, bn_set64: -1, bn_shl: -1, bn_mul10: -1, bn_cmp: -1, bn_sub: -1, bn_is_zero: -1, fmt_digits: -1, fmt_digits_sprint: -1, path_open: -1, fd_close: -1 };
   // the drop-walker signature (i32) -> (): type 2, before any
   // kernel fn types — release dispatches through it
-  let mut wp = Vec[ValT] { buf: [], n: 0 };
+  let mut wp: Vec[ValT] = Vec.default();
   wp.push(I32);
-  let tw = WType { params: wp, results: Vec[ValT] { buf: [], n: 0 } };
+  let tw = WType { params: wp, results: Vec.default() };
   m.types.push(tw);
   let mut ctx2 = ctx;
   ctx2.walker_type = ty_base + 2;
   ids.walker_type = ty_base + 2;
   // the syscall-tail imports: path_open (nine lanes) + fd_close,
   // imports 3 and 4; their types ride after the walker's
-  let mut pop_ = Vec[ValT] { buf: [], n: 0 };
+  let mut pop_: Vec[ValT] = Vec.default();
   let mut poi = 0;
   while poi < 5 {
     pop_.push(I32);
@@ -1430,14 +1430,14 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bo
   pop_.push(I64);
   pop_.push(I32);
   pop_.push(I32);
-  let mut por_ = Vec[ValT] { buf: [], n: 0 };
+  let mut por_: Vec[ValT] = Vec.default();
   por_.push(I32);
   let tpo = WType { params: pop_, results: por_ };
   m.types.push(tpo);
   let tpo_idx = m.types.len() - 1;
-  let mut fcp = Vec[ValT] { buf: [], n: 0 };
+  let mut fcp: Vec[ValT] = Vec.default();
   fcp.push(I32);
-  let mut fcr = Vec[ValT] { buf: [], n: 0 };
+  let mut fcr: Vec[ValT] = Vec.default();
   fcr.push(I32);
   let tfc = WType { params: fcp, results: fcr };
   m.types.push(tfc);
@@ -1676,8 +1676,8 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bo
   ids.hash_step_type = eqres.hash_step_type;
   // exports for testing (the program's own exports join later);
   // the memory export is a WASI command requirement
-  let mut names = Vec[string] { buf: [], n: 0 };
-  let mut idxs = Vec[i32] { buf: [], n: 0 };
+  let mut names: Vec[string] = Vec.default();
+  let mut idxs: Vec[i32] = Vec.default();
   names.push("alloc");
   idxs.push(ids.alloc);
   names.push("retain");

@@ -108,8 +108,8 @@ pub enum TokKind {
 }
 // a byte span into the normalized source text
 pub struct Span {
-  off: u32,
-  len: u32,
+  pub off: u32,
+  pub len: u32,
 }
 pub fn span(off: u32, len: u32) -> Span {
   return Span { off: off, len: len };
@@ -122,14 +122,14 @@ pub fn Span.covers(self, b: Span) -> bool {
 // identifiers, the decimal value for ints, the exact double for
 // floats (bits travel via std.wasm when a backend needs them)
 pub struct Token {
-  kind: TokKind,
-  span: Span,
-  text: string,
-  ival: u64,
-  fval: f64,
+  pub kind: TokKind,
+  pub span: Span,
+  pub text: string,
+  pub ival: u64,
+  pub fval: f64,
   // the literal was triple-quoted (fmt replays verbatim); a
   // zero-safe field, so ordinary constructions read false
-  triple: bool,
+  pub triple: bool,
 }
 pub fn token(kind: TokKind, sp: Span) -> Token {
   return Token { kind: kind, span: sp, text: "", ival: 0, fval: 0.0 };
@@ -767,7 +767,7 @@ fn punct_kind(src: string, at: i32) -> Option[Punct] {
 // boundary, and the inf/underflow refusals all fall out of the
 // same division.
 fn big_of_u64(v: u64) -> Vec[u32] {
-  let mut out = Vec[u32] { buf: [], n: 0 };
+  let mut out: Vec[u32] = Vec.default();
   if v == 0 {
     return out;
   }
@@ -801,7 +801,7 @@ fn big_trim(a: Vec[u32]) -> Vec[u32] {
   while n > 0 && a.get(n - 1).get() == 0 {
     n = n - 1;
   }
-  let mut out = Vec[u32] { buf: [], n: 0 };
+  let mut out: Vec[u32] = Vec.default();
   let mut i: usize = 0;
   while i < n {
     out.push(a.get(i).get());
@@ -812,11 +812,11 @@ fn big_trim(a: Vec[u32]) -> Vec[u32] {
 // a << bits, bits ≥ 0
 fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
   if big_is_zero(a) {
-    return Vec[u32] { buf: [], n: 0 };
+    return Vec.default();
   }
   let limbs = bits / 32;
   let shift = bits % 32;
-  let mut out = Vec[u32] { buf: [], n: 0 };
+  let mut out: Vec[u32] = Vec.default();
   let mut li = 0;
   while li < limbs {
     out.push(0);
@@ -847,7 +847,7 @@ fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
 }
 // a = a * m + add (m, add < 2^32); decimal accumulation
 fn big_mul_add(a: Vec[u32], m: u32, add: u32) -> Vec[u32] {
-  let mut out = Vec[u32] { buf: [], n: 0 };
+  let mut out: Vec[u32] = Vec.default();
   let mut carry: u64 = add as u64;
   let n = a.len();
   let mut i: usize = 0;
@@ -865,7 +865,7 @@ fn big_mul_add(a: Vec[u32], m: u32, add: u32) -> Vec[u32] {
 }
 // schoolbook product (u32 × u64-accumulate limbs)
 fn big_mul(a: Vec[u32], b: Vec[u32]) -> Vec[u32] {
-  let mut out = Vec[u32] { buf: [], n: 0 };
+  let mut out: Vec[u32] = Vec.default();
   let an = a.len();
   let bn = b.len();
   let mut i: usize = 0;
@@ -914,7 +914,7 @@ fn big_cmp(a: Vec[u32], b: Vec[u32]) -> i32 {
 }
 // a - b, requires a ≥ b
 fn big_sub(a: Vec[u32], b: Vec[u32]) -> Vec[u32] {
-  let mut out = Vec[u32] { buf: [], n: 0 };
+  let mut out: Vec[u32] = Vec.default();
   let mut borrow: u64 = 0;
   let n = a.len();
   let mut i: usize = 0;
@@ -944,8 +944,8 @@ struct BigDiv {
 // binary long division (shift-subtract); sizes here stay ≤ ~1700
 // bits, so the bit loop is the whole cost
 fn big_divmod(a: Vec[u32], b: Vec[u32]) -> BigDiv {
-  let mut r = Vec[u32] { buf: [], n: 0 };
-  let mut q = Vec[u32] { buf: [], n: 0 };
+  let mut r: Vec[u32] = Vec.default();
+  let mut q: Vec[u32] = Vec.default();
   let total = big_bitlen(a);
   let qlen = (total + 31) / 32;
   let mut i = 0;
@@ -1053,7 +1053,7 @@ pub fn f64_of_decimal(digits: string, e10: i64) -> Result[f64, string] {
     return Result.Ok(0.0);
   }
   // mantissa bignum from the remaining significant digits
-  let mut m = Vec[u32] { buf: [], n: 0 };
+  let mut m: Vec[u32] = Vec.default();
   let mut i: usize = s;
   let mut dcount = 0;
   while i <= e {
@@ -1351,7 +1351,7 @@ fn scan_string(src: string, start: i32) -> Result[StrTok, string] {
     if i + 2 >= n {
       return Result.Err("unterminated triple-quoted string literal");
     }
-    let mut bytes = Vec[u8] { buf: [], n: 0 };
+    let mut bytes: Vec[u8] = Vec.default();
     let mut k = start + 3;
     while k < i {
       bytes.push(src[k as usize]);
@@ -1363,7 +1363,7 @@ fn scan_string(src: string, start: i32) -> Result[StrTok, string] {
     return Result.Ok(StrTok { tok: t, end: i + 3 });
   }
   // single-line: escapes decode, raw newline/NUL never ride
-  let mut bytes = Vec[u8] { buf: [], n: 0 };
+  let mut bytes: Vec[u8] = Vec.default();
   let mut i = start + 1;
   let mut closed = -1;
   while i < n && closed < 0 {
@@ -1399,13 +1399,13 @@ fn scan_string(src: string, start: i32) -> Result[StrTok, string] {
 // starting at '//', excluding the newline; line is 1-based.
 // Comments never form tokens — fmt replays them from this table.
 pub struct Comment {
-  line: u32,
-  off: u32,
-  len: u32,
+  pub line: u32,
+  pub off: u32,
+  pub len: u32,
 }
 pub struct ScanOut {
-  toks: Vec[Token],
-  comments: Vec[Comment],
+  pub toks: Vec[Token],
+  pub comments: Vec[Comment],
 }
 // ---- normalization (B1.1's law; the H1.5 loader's front door) ------------------------
 //
@@ -1418,7 +1418,7 @@ fn utf8_err(off: i32) -> string {
 }
 pub fn normalize(src: string) -> Result[string, string] {
   let n = len(src) as i32;
-  let mut out = Vec[u8] { buf: [], n: 0 };
+  let mut out: Vec[u8] = Vec.default();
   let mut i = 0;
   while i < n {
     let c = src[i as usize];
@@ -1475,8 +1475,8 @@ pub fn normalize(src: string) -> Result[string, string] {
 // the stream ends at eof: an Eof token terminates it (an embedded
 // NUL byte ends it early, exactly as boot's C-string peek does)
 pub fn scan_full(src: string) -> Result[ScanOut, string] {
-  let mut out = Vec[Token] { buf: [], n: 0 };
-  let mut cms = Vec[Comment] { buf: [], n: 0 };
+  let mut out: Vec[Token] = Vec.default();
+  let mut cms: Vec[Comment] = Vec.default();
   let mut at = 0;
   let mut line: u32 = 1;
   let n = len(src) as i32;

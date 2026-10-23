@@ -19,7 +19,7 @@
 use std.collections.Vec;
 use std.collections.Map;
 fn main() -> i32 {
-  let mut v = Vec[i32] { buf: [], n: 0 };
+  let mut v: Vec[i32] = Vec.default();
   v.push(10);
   v.push(20);
   v.push(30);
@@ -40,16 +40,22 @@ fn main() -> i32 {
   printf("\n");
   let snapshot = v.items();
   printf("items={} copy={}\n", len(snapshot) as i32, snapshot[0]);
-  let a = Vec[i32] { buf: [1, 2], n: 2 };
-  let b = Vec[i32] { buf: [1, 2], n: 2 };
-  let c = Vec[i32] { buf: [1, 3], n: 2 };
+  let mut a: Vec[i32] = Vec.default();
+  a.push(1);
+  a.push(2);
+  let mut b: Vec[i32] = Vec.default();
+  b.push(1);
+  b.push(2);
+  let mut c: Vec[i32] = Vec.default();
+  c.push(1);
+  c.push(3);
   printf("eq={} neq={}\n", a == b, a == c);
   printf("show={}\n", v.to_str());
-  let mut words = Vec[string] { buf: [], n: 0 };
+  let mut words: Vec[string] = Vec.default();
   words.push("alpha");
   words.push("beta");
   printf("strs={}\n", words.to_str());
-  let mut grew = Vec[i32] { buf: [], n: 0 };
+  let mut grew: Vec[i32] = Vec.default();
   let mut i = 0;
   while i < 40 {
     grew.push(i);
@@ -63,7 +69,7 @@ fn main() -> i32 {
     gi = gi + 1;
   }
   printf("grew={} sum={}\n", grew.len(), sum);
-  let mut m = Map[i32, string] { keys: [], vals: [], state: [], count: 0 };
+  let mut m: Map[i32, string] = Map.default();
   m.put("a", 1);
   printf("m1={}\n", m.get("a").get());
   m.put("b", 2);
@@ -89,7 +95,7 @@ fn main() -> i32 {
       printf("after-rm=a{}\n", m.get("a").get());
     },
   }
-  let mut m2 = Map[string, string] { keys: [], vals: [], state: [], count: 0 };
+  let mut m2: Map[string, string] = Map.default();
   m2.put("k1", "v1");
   m2.put("k2", "v2");
   printf("each-order=");
@@ -97,7 +103,7 @@ fn main() -> i32 {
     printf("{}:{}|", k, val);
   });
   printf("\n");
-  let mut big = Map[i32, i32] { keys: [], vals: [], state: [], count: 0 };
+  let mut big: Map[i32, i32] = Map.default();
   let mut j = 0;
   while j < 100 {
     big.put(j * 31, j);

@@ -8,7 +8,7 @@ struct P {
   x: i32,
 }
 fn main() -> i32 {
-  let v = Vec[P] { buf: [], n: 0 };
+  let v: Vec[P] = Vec.default();
   printf("{}\n", v);
   return 0;
 }

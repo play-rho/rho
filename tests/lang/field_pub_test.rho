@@ -1,0 +1,15 @@
+// spec: type-system §29 (W.0.3.0a) — the pub opt-out: a pub field is
+// touchable wherever the struct is; a bare field only inside its
+// package (the fixture's bump touches secret at home, legally)
+// exit: 0
+// out: 7
+use fieldpub;
+use fieldpub.Cell;
+use fieldpub.qcell;
+fn main() -> i32 {
+  let mut c = qcell(5);
+  c.v = c.v + 1;
+  let got = c.bump();
+  printf("{}\n", got);
+  return got - 7;
+}

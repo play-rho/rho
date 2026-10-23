@@ -33,32 +33,32 @@ use std.collections.Map;
 use std.collections.Vec;
 pub struct FnSym {
   // the overload node and its home module
-  f: Node,
-  home: Module,
+  pub f: Node,
+  pub home: Module,
 }
 pub struct TypeSym {
-  decl: Node,
-  home: Module,
+  pub decl: Node,
+  pub home: Module,
 }
 pub struct ModSyms {
   // name -> the overload set (free fns and methods together;
   // methods carry their owner on the node)
-  fns: Map[Vec[FnSym], string],
-  types: Map[TypeSym, string],
-  consts: Map[Node, string],
+  pub fns: Map[Vec[FnSym], string],
+  pub types: Map[TypeSym, string],
+  pub consts: Map[Node, string],
 }
 // one resolved name: what it binds and where it lives
 pub struct Sem {
   // a function binding (one overload, or the representative of a
   // set the call site must resolve)
-  f: Option[Node],
+  pub f: Option[Node],
   // a value binding (const/static/extern)
-  item: Option[Node],
-  home: Option[Module],
+  pub item: Option[Node],
+  pub home: Option[Module],
   // the bound type — a fn's signature, a const's annotation
-  ty: Ty,
+  pub ty: Ty,
   // true when the name carries more than one overload
-  overloaded: bool,
+  pub overloaded: bool,
 }
 // a folded const value (comptime)
 pub enum CVal {
@@ -69,60 +69,60 @@ pub enum CVal {
   VS(string),
 }
 pub struct Local {
-  name: string,
-  ty: Ty,
-  is_mut: bool,
+  pub name: string,
+  pub ty: Ty,
+  pub is_mut: bool,
   // W.0.2.3i2: an Iterator operand moved into its for — reads
   // after the loop refuse (§28.2-2); a store rebinds and clears
-  consumed: bool,
+  pub consumed: bool,
   // W.0.2.4a: a bare-literal let with no annotation stays OPEN —
   // the let stmt's span.off while open, 0 once frozen/not open
-  open_off: u32,
+  pub open_off: u32,
 }
 // one monomorphized generic-fn instance (the registry's dedupe
 // key: the decl pointer + the type-argument list)
 pub struct GInst {
-  f: Node,
-  home: Module,
-  targs: []Ty,
-  clone: Node,
+  pub f: Node,
+  pub home: Module,
+  pub targs: []Ty,
+  pub clone: Node,
 }
 // a `test "name" { ... }` block (H1.22): the body checks as a
 // synthesized unit fn (boot's wrapper law); the runner emits each
 // as its own entry
 pub struct TestSym {
-  name: string,
-  home: Module,
-  decl: Node,
+  pub name: string,
+  pub home: Module,
+  pub decl: Node,
 }
 // a `static mut` decl (H1.20 slice 6): module state — one mutable
 // global per scalar lane, the comptime-folded initializer emitted
 // as the global's init; reads and writes stay module-private
 pub struct StaticSym {
-  name: string,
-  home: Module,
-  ty: Ty,
+  pub name: string,
+  pub home: Module,
+  pub ty: Ty,
   // the folded initializer (VI for ints, VF for floats, VS for
   // strings)
-  val: CVal,
+  pub val: CVal,
 }
 pub struct Ck {
-  g: Graph,
-  prelude: Module,
-  pre: ModSyms,
+  pub g: Graph,
+  pub prelude: Module,
+  pub pre: ModSyms,
   // W.0.2.3i3 (§28.1-5): the span offsets of the tail-position
   // statements — where a 'become' may stand (identity by source
   // position; the tree has no node identity)
-  tail_offs: Vec[u32],
+  pub tail_offs: Vec[u32],
   // per-module symbol tables, keyed by module path
-  syms: Map[ModSyms, string],
+  pub syms: Map[ModSyms, string],
   // the checking state (H1.7): the module under check, the scope
   // stack, and the first refusal
-  cur_mod: Module,
-  locals: Vec[Local],
+  pub cur_mod: Module,
+  pub locals: Vec[Local],
   // the innermost scope's floor on the locals stack
-  scope_floor: usize,
-  err: string,
+  pub scope_floor: usize,
+  pub err: string,
   // THE SECOND DIAGNOSTIC (session 58): boot's checker prints
   // every refusal its walk meets (the trait_arg_arity shape —
   // the decl's seal AND the impl's arity, two lines); self kept
@@ -132,56 +132,56 @@ pub struct Ck {
   // can print both. A cap of two, not all: the inner walks'
   // early-outs keep the count bounded and boot's own output is
   // what the substring pins ride
-  err2: string,
+  pub err2: string,
   // the fn under check: its return type (the ? channel law), the
   // live loop labels, and its generic parameters (bounds dispatch)
-  cur_ret: Ty,
-  labels: Vec[string],
-  cur_gps: Vec[GParam],
+  pub cur_ret: Ty,
+  pub labels: Vec[string],
+  pub cur_gps: Vec[GParam],
   // a monomorphized clone re-checks at the instantiation site,
   // which may not import the names the clone's body uses — the
   // generic's home module resolves as the fallback ladder rung
   // (boot's alt_home)
-  alt_home: Module,
+  pub alt_home: Module,
   // the LOWERING re-walks checked trees whose types may name
   // modules the lowering context never imported — the emit-side
   // ladder (boot's ck_lookup_type_emit) is graph-wide; the check
   // phase keeps the strict import-scoped law
-  emit_ladder: bool,
+  pub emit_ladder: bool,
   // the folded const values (comptime)
-  consts: Map[CVal, string],
+  pub consts: Map[CVal, string],
   // the generic-fn monomorphization registry (H1.20): first-use
   // order is the driver's lowering order; the clones re-checked
   // here carry concrete types for the lowering
-  ginsts: Vec[GInst],
+  pub ginsts: Vec[GInst],
   // the statics registry (H1.20 slice 6): one entry per static
   // mut decl, module-private
-  statics: Vec[StaticSym],
+  pub statics: Vec[StaticSym],
   // the test blocks in first-decl order (H1.22); the runner sorts
   // by name for display and execution order
-  tests: Vec[TestSym],
+  pub tests: Vec[TestSym],
   // W.D7a: the advisory channel — never a refusal, never the
   // first-error bail; warns_on=false mutes (--no-warn)
-  warns: Vec[string],
-  warns_on: bool,
+  pub warns: Vec[string],
+  pub warns_on: bool,
   // W.R11: inside an unsafe { } block — the intrinsics gate
-  in_unsafe: bool,
+  pub in_unsafe: bool,
   // 9c-2 (type-system §19.2): the build's road — 0 the wasm road
   // (the default; every wasm build), 1 native-amd64/linux, 2
   // native-arm64/linux, 3 native-arm64/mac. The native facts
   // table rides it: intrinsics.native.* folds only on 1..3,
   // intrinsics.wasm.* only on 0 — the split refuses by name at
   // check on the wrong road
-  road: i32,
+  pub road: i32,
   // W.0.2.3b: inside a destructuring let's pattern — the one place
   // `mut` binders are legal (match arms refuse them)
-  let_pat: bool,
+  pub let_pat: bool,
   // W.0.2.4a: the current block's statements + the index under
   // check — an open bare-literal let scans the tail for width
   // demands (context-driven inference); empty Vec outside block
   // iteration
-  cur_blk: Vec[Node],
-  cur_blk_i: usize,
+  pub cur_blk: Vec[Node],
+  pub cur_blk_i: usize,
   // 11a-r2's nested-demand reach: the block frame chain beneath
   // cur_blk — frame f's block and the index of its statement
   // under check (whose nested block became frame f+1). A demand
@@ -190,7 +190,7 @@ pub struct Ck {
   // whole chain. A pop drops the Vec's length (rho Vecs alias —
   // a saved value would share the growth). Cut at fn and closure
   // bodies: a capture copies at one width.
-  oin_frames: Vec[OinFrame],
+  pub oin_frames: Vec[OinFrame],
 }
 // 11a-r2's nested-demand reach: one block-iteration frame on the
 // checker's chain (Ck.oin_frames) — blk is the block node itself
@@ -203,7 +203,7 @@ pub struct OinFrame {
   i: usize,
 }
 fn new_syms() -> ModSyms {
-  return ModSyms { fns: Map[Vec[FnSym], string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[Vec[FnSym]], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, types: Map[TypeSym, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[TypeSym], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, consts: Map[Node, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[Node], 8, Option.None), state: make([]u8, 8, 0), count: 0 } };
+  return ModSyms { fns: Map.default(), types: Map.default(), consts: Map.default() };
 }
 // build one module's tables from its parsed declarations; the
 // loader already refused duplicate types and non-fn items
@@ -248,7 +248,7 @@ fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
       }
     }
     if d.kind == NodeKind.Fn {
-      let mut overs = Vec[FnSym] { buf: [], n: 0 };
+      let mut overs: Vec[FnSym] = Vec.default();
       match ms.fns.get(d.name) {
         Option.Some(existing) => {
           let mut j: usize = 0;
@@ -267,7 +267,7 @@ fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
       let mut k: usize = 0;
       while k < d.methods.len() {
         let f = d.methods.get(k).get();
-        let mut overs = Vec[FnSym] { buf: [], n: 0 };
+        let mut overs: Vec[FnSym] = Vec.default();
         match ms.fns.get(f.name) {
           Option.Some(existing) => {
             let mut j: usize = 0;
@@ -298,7 +298,7 @@ pub fn syms_of(ck: Ck, m: Module) -> Option[ModSyms] {
 // a fn's type: the param annotations plus the ret (a one-element
 // slice, unit when unannotated — the fix-19 lane law)
 pub fn fn_type_of(f: Node) -> Ty {
-  let mut ps = Vec[Ty] { buf: [], n: 0 };
+  let mut ps: Vec[Ty] = Vec.default();
   let mut i: usize = 0;
   while i < f.params.len() {
     match f.params.get(i).get().ty {
@@ -311,7 +311,7 @@ pub fn fn_type_of(f: Node) -> Ty {
     }
     i = i + 1;
   }
-  let mut rs = Vec[Ty] { buf: [], n: 0 };
+  let mut rs: Vec[Ty] = Vec.default();
   match f.ret {
     Option.Some(t) => {
       rs.push(t);
@@ -413,7 +413,7 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
   while i < pf.decls.len() {
     let d = pf.decls.get(i).get();
     if d.kind == NodeKind.Fn {
-      let mut overs = Vec[FnSym] { buf: [], n: 0 };
+      let mut overs: Vec[FnSym] = Vec.default();
       match ck.pre.fns.get(d.name) {
         Option.Some(existing) => {
           let mut j: usize = 0;
@@ -436,7 +436,7 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
   return Result.Ok(m);
 }
 pub fn check_graph(g: Graph) -> Result[Ck, string] {
-  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map[ModSyms, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[ModSyms], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, cur_mod: g.root, tail_offs: Vec[u32] { buf: [], n: 0 }, locals: Vec[Local] { buf: [], n: 0 }, scope_floor: 0, err: "", err2: "", cur_ret: Ty.Unit, labels: Vec[string] { buf: [], n: 0 }, cur_gps: Vec[GParam] { buf: [], n: 0 }, alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map[CVal, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[CVal], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, ginsts: Vec[GInst] { buf: [], n: 0 }, statics: Vec[StaticSym] { buf: [], n: 0 }, tests: Vec[TestSym] { buf: [], n: 0 }, warns: Vec[string] { buf: [], n: 0 }, warns_on: true, in_unsafe: false, road: 0, let_pat: false, cur_blk: Vec[Node] { buf: [], n: 0 }, cur_blk_i: 0, oin_frames: Vec[OinFrame] { buf: [], n: 0 } };
+  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map.default(), cur_mod: g.root, tail_offs: Vec.default(), locals: Vec.default(), scope_floor: 0, err: "", err2: "", cur_ret: Ty.Unit, labels: Vec.default(), cur_gps: Vec.default(), alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default(), warns_on: true, in_unsafe: false, road: 0, let_pat: false, cur_blk: Vec.default(), cur_blk_i: 0, oin_frames: Vec.default() };
   match install_prelude(mut ck) {
     Result.Ok(p) => {
       ck.prelude = p;
@@ -762,7 +762,7 @@ fn closure_has(m: Module, of: Module) -> bool {
   return false;
 }
 pub fn method_candidates(ck: Ck, from: Module, owner: string, name: string) -> Vec[FnSym] {
-  let mut out = Vec[FnSym] { buf: [], n: 0 };
+  let mut out: Vec[FnSym] = Vec.default();
   let mut i: usize = 0;
   while i < ck.g.modules.len() {
     let m = ck.g.modules.get(i).get();
@@ -827,6 +827,32 @@ pub fn advise(mut ck: Ck, msg: string) {
   if ck.warns_on {
     ck.warns.push(msg);
   }
+}
+// §29 (W.0.3.0a): the field-visibility law's shared pair. A
+// non-pub field is touchable (read, write, literal naming,
+// pattern binding) only inside the declaring package's directory
+// tree; a packageless decl (a plain file module) scopes to its
+// own path. The predicate is the item-privacy law's own
+// path_in_package. field_visible decides; field_pkg names the
+// scope in the refusal text (byte-identical in boot).
+pub fn field_visible(ck: Ck, home: Module, is_pub: bool) -> bool {
+  if is_pub {
+    return true;
+  }
+  // a clone re-check walks the GENERIC's body — the toucher is
+  // the body's home module, not the instantiation site (the
+  // alt_home rung, lookup_type's own law)
+  let mut from = ck.cur_mod;
+  if ck.alt_home.path != "<none>" {
+    from = ck.alt_home;
+  }
+  return modsys.path_in_package(from.path, field_pkg(home));
+}
+pub fn field_pkg(home: Module) -> string {
+  if home.pkg_dir == "" {
+    return home.path;
+  }
+  return home.pkg_dir;
 }
 pub fn declare(mut ck: Ck, name: string, t: Ty, mutable: bool) {
   // W.D7b lint: a binding named like a prelude variant — the bare
@@ -905,7 +931,7 @@ pub fn unify_assign(mut ck: Ck, want_t: Ty, got: Ty, what: string) -> bool {
 // the candidate set for one name in scope: the module's overload
 // set (and the prelude's), keeping exact-arity fits
 pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
-  let mut out = Vec[Node] { buf: [], n: 0 };
+  let mut out: Vec[Node] = Vec.default();
   match syms_of(ck, ck.cur_mod) {
     Option.Some(ms) => {
       match ms.fns.get(name) {

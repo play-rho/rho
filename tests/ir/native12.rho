@@ -7,7 +7,6 @@ fn sum(xs: []i64) -> i32 {
   }
   return s as i32;
 }
-
 fn main() -> i32 {
   let mut xs = make([]i64, 4);
   xs[0] = 40;

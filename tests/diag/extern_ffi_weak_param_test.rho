@@ -1,6 +1,10 @@
 // spec: spec.md §1.6 — the FFI whitelist: weak views are
 // rho-internal shapes
 // expect: rho-internal shape
-struct W { n: i32 }
-extern "env" "take_w": fn(weak[W]) -> i32;
-fn main() -> i32 { return 0; }
+struct W {
+  n: i32,
+}
+extern "env" "take_w" : fn(weak[W]) -> i32;
+fn main() -> i32 {
+  return 0;
+}

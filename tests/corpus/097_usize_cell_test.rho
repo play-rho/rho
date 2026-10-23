@@ -16,7 +16,7 @@
 // out: fn-edge ok
 use std.collections.Vec;
 fn fill_cells(n: usize) -> Vec[usize] {
-  let mut v = Vec[usize] { buf: make([]usize, n, 0), n: 0 };
+  let mut v: Vec[usize] = Vec.default();
   let mut i: usize = 0;
   while i < n {
     v.push(i % 65536);
@@ -27,24 +27,24 @@ fn fill_cells(n: usize) -> Vec[usize] {
 fn sum_cells(v: Vec[usize]) -> u64 {
   let mut acc: u64 = 0;
   let mut i: usize = 0;
-  while i < v.n {
-    acc = acc + v.buf[i] as u64;
+  while i < v.len() {
+    acc = acc + v.get(i).get() as u64;
     i = i + 1;
   }
   return acc;
 }
 fn bump(mut cell: Vec[usize], i: usize, by: usize) -> usize {
-  cell.buf[i] = cell.buf[i] + by;
-  return cell.buf[i];
+  cell.set(i, cell.get(i).get() + by);
+  return cell.get(i).get();
 }
 fn main() -> i32 {
   let n: usize = 65536;
   let mut v = fill_cells(n);
-  if v.n != n {
-    printf("fill {} bad\n", v.n);
+  if v.len() != n {
+    printf("fill {} bad\n", v.len());
     return 1;
   }
-  printf("fill {} ok\n", v.n);
+  printf("fill {} ok\n", v.len());
   // i walks 0..65535 (n cells): the ladder sums to 65535*65536/2
   let want: u64 = 2147450880;
   let got = sum_cells(v);
@@ -54,9 +54,9 @@ fn main() -> i32 {
   }
   printf("sum ok\n");
   let first = bump(mut v, 0, 41);
-  let last = bump(mut v, v.n - 1, 1);
-  if first != 41 || last != 65536 || v.buf[32768] != 32768 {
-    printf("write-back {} {} {}\n", first as i64, last as i64, v.buf[32768] as i64);
+  let last = bump(mut v, v.len() - 1, 1);
+  if first != 41 || last != 65536 || v.get(32768).get() != 32768 {
+    printf("write-back {} {} {}\n", first as i64, last as i64, v.get(32768).get() as i64);
     return 1;
   }
   printf("write-back ok\n");

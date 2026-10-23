@@ -23,7 +23,11 @@ fn main() -> i32 {
   if true {
     n = n + 0;
   }
-  let live = if DEBUG { 0 } else { 7 };
+  let live = if DEBUG {
+    0
+  } else {
+    7
+  };
   printf("n {}\n", n);
   printf("live {}\n", live);
   return 0;

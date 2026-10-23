@@ -1403,16 +1403,16 @@ pub struct EqInstall {
 }
 pub fn kernel_eq_install_f(mut m: WModule, ctx: KCtx, mut kids: KIds, floats: bool) -> EqInstall {
   // the step dispatch types
-  let mut ps = Vec[ValT] { buf: [], n: 0 };
+  let mut ps: Vec[ValT] = Vec.default();
   ps.push(ValT.I32);
   ps.push(ValT.I32);
-  let t_eq = WType { params: ps, results: Vec[ValT] { buf: [], n: 0 } };
+  let t_eq = WType { params: ps, results: Vec.default() };
   m.types.push(t_eq);
   let eq_step_type = m.types.len() as i32 - 1;
-  let mut ps2 = Vec[ValT] { buf: [], n: 0 };
+  let mut ps2: Vec[ValT] = Vec.default();
   ps2.push(ValT.I32);
   ps2.push(ValT.I32);
-  let mut rs2 = Vec[ValT] { buf: [], n: 0 };
+  let mut rs2: Vec[ValT] = Vec.default();
   rs2.push(ValT.I32);
   let t_hash = WType { params: ps2, results: rs2 };
   m.types.push(t_hash);

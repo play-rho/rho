@@ -71,11 +71,11 @@ fn ladder(n: usize) -> i32 {
   }
   let mut back: i64 = 0;
   i = 0;
-  while i < b.n {
-    back = back + b.buf[i] as i64;
+  while i < b.len() {
+    back = back + b.get(i).get() as i64;
     i = i + 1;
   }
-  if back != sum || b.n != n {
+  if back != sum || b.len() != n {
     return 5;
   }
   return 0;

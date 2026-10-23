@@ -27,37 +27,37 @@ use std.collections.Vec;
 use std.collections.Map;
 // ---- the model -------------------------------------------------------------------------
 pub struct Module {
-  path: string,
-  dir: string,
-  name: string,
-  is_facade: bool,
-  is_root: bool,
+  pub path: string,
+  pub dir: string,
+  pub name: string,
+  pub is_facade: bool,
+  pub is_root: bool,
   // "" when no enclosing package was found above the module
-  pkg_dir: string,
+  pub pkg_dir: string,
   // 0 fresh, 1 mid-load (a re-entry is a cycle), 2 done
-  load_state: i32,
-  pf: ParsedFile,
+  pub load_state: i32,
+  pub pf: ParsedFile,
   // declared items by name (fns share a name — the dup law binds
   // types and consts)
-  items: Map[Node, string],
-  imports: Map[Binding, string],
-  reexports: Map[Binding, string],
+  pub items: Map[Node, string],
+  pub imports: Map[Binding, string],
+  pub reexports: Map[Binding, string],
   // closure(M) = {M} plus every transitively imported module
-  closure: Vec[Module],
+  pub closure: Vec[Module],
 }
 pub struct Binding {
-  name: string,
-  is_module: bool,
+  pub name: string,
+  pub is_module: bool,
   // BIND_ITEM: the declared node and its home module
-  item: Option[Node],
-  home: Option[Module],
+  pub item: Option[Node],
+  pub home: Option[Module],
   // BIND_MODULE: the bound module
-  m: Option[Module],
+  pub m: Option[Module],
 }
 pub struct Graph {
-  root: Module,
-  modules: Vec[Module],
-  by_path: Map[Module, string],
+  pub root: Module,
+  pub modules: Vec[Module],
+  pub by_path: Map[Module, string],
 }
 pub fn item_binding(name: string, it: Node, home: Module) -> Binding {
   return Binding { name: name, is_module: false, item: Option.Some(it), home: Option.Some(home), m: Option.None };
@@ -114,7 +114,9 @@ fn stem_of(p: string) -> string {
   return base;
 }
 // is `path` inside package directory `pkg` (or the facade itself)?
-fn path_in_package(path: string, pkg: string) -> bool {
+// §29's field-visibility predicate rides it (the item-privacy law's
+// own), so it travels past this module
+pub fn path_in_package(path: string, pkg: string) -> bool {
   if pkg == "" {
     return false;
   }
@@ -166,7 +168,7 @@ fn std_base() -> Result[string, string] {
 // a one-module graph over a synthesized root (in-memory checking:
 // the white-box battery's check_src path)
 pub fn graph_of(mut root: Module) -> Graph {
-  let mut g = Graph { root: root, modules: Vec[Module] { buf: [], n: 0 }, by_path: new_map_module() };
+  let mut g = Graph { root: root, modules: Vec.default(), by_path: new_map_module() };
   g.modules.push(root);
   g.by_path.put(root.path, root);
   root.closure.push(root);
@@ -175,20 +177,20 @@ pub fn graph_of(mut root: Module) -> Graph {
 // a module-shaped shell for synthesized modules (the checker's
 // prelude): empty tables, the given path, load_state 2
 pub fn pseudo_module(path: string) -> Module {
-  let mut m = Module { path: path, dir: dir_of(path), name: stem_of(path), is_facade: false, is_root: false, pkg_dir: "", load_state: 2, pf: blank_file(), items: new_map_node(), imports: new_map_binding(), reexports: new_map_binding(), closure: Vec[Module] { buf: [], n: 0 } };
+  let mut m = Module { path: path, dir: dir_of(path), name: stem_of(path), is_facade: false, is_root: false, pkg_dir: "", load_state: 2, pf: blank_file(), items: new_map_node(), imports: new_map_binding(), reexports: new_map_binding(), closure: Vec.default() };
   return m;
 }
 fn blank_file() -> ParsedFile {
-  return ParsedFile { decls: Vec[Node] { buf: [], n: 0 }, comments: Vec[Comment] { buf: [], n: 0 } };
+  return ParsedFile { decls: Vec.default(), comments: Vec.default() };
 }
 fn new_map_node() -> Map[Node, string] {
-  return Map[Node, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[Node], 8, Option.None), state: make([]u8, 8, 0), count: 0 };
+  return Map.default();
 }
 fn new_map_binding() -> Map[Binding, string] {
-  return Map[Binding, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[Binding], 8, Option.None), state: make([]u8, 8, 0), count: 0 };
+  return Map.default();
 }
 fn new_map_module() -> Map[Module, string] {
-  return Map[Module, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[Module], 8, Option.None), state: make([]u8, 8, 0), count: 0 };
+  return Map.default();
 }
 // ---- module construction ---------------------------------------------------------------
 fn item_name_of(d: Node) -> string {
@@ -199,7 +201,7 @@ fn item_name_of(d: Node) -> string {
   return "";
 }
 fn mod_new(mut g: Graph, path: string, is_root: bool) -> Module {
-  let mut m = Module { path: path, dir: dir_of(path), name: stem_of(path), is_facade: stem_of(path) == "lib", is_root: is_root, pkg_dir: "", load_state: 0, pf: blank_file(), items: new_map_node(), imports: new_map_binding(), reexports: new_map_binding(), closure: Vec[Module] { buf: [], n: 0 } };
+  let mut m = Module { path: path, dir: dir_of(path), name: stem_of(path), is_facade: stem_of(path) == "lib", is_root: is_root, pkg_dir: "", load_state: 0, pf: blank_file(), items: new_map_node(), imports: new_map_binding(), reexports: new_map_binding(), closure: Vec.default() };
   m.pkg_dir = find_pkg_dir(m.dir);
   g.by_path.put(path, m);
   g.modules.push(m);
@@ -713,7 +715,7 @@ pub fn load(entry: string) -> Result[Graph, string] {
   if !readable(entry) {
     return Result.Err("cannot read '" + entry + "'");
   }
-  let mut g = Graph { root: Module { path: "", dir: ".", name: "", is_facade: false, is_root: true, pkg_dir: "", load_state: 0, pf: blank_file(), items: new_map_node(), imports: new_map_binding(), reexports: new_map_binding(), closure: Vec[Module] { buf: [], n: 0 } }, modules: Vec[Module] { buf: [], n: 0 }, by_path: new_map_module() };
+  let mut g = Graph { root: Module { path: "", dir: ".", name: "", is_facade: false, is_root: true, pkg_dir: "", load_state: 0, pf: blank_file(), items: new_map_node(), imports: new_map_binding(), reexports: new_map_binding(), closure: Vec.default() }, modules: Vec.default(), by_path: new_map_module() };
   let mut root = mod_new(mut g, entry, true);
   g.root = root;
   root.load_state = 1;

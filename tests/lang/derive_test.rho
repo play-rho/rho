@@ -7,10 +7,18 @@
 // out: h1=true h2=true h3=false
 // out: enum-eq=true
 // out: cross=true
-struct Pt { x: i32, y: i64 }
-derive Eq, Hash for Pt;
-enum Shape { Dot, Sq(i32, i32) }
-derive Eq, Hash for Shape;
+struct Pt {
+  x: i32,
+  y: i64,
+}
+derive Eq for Pt;
+derive Hash for Pt;
+enum Shape {
+  Dot,
+  Sq(i32, i32),
+}
+derive Eq for Shape;
+derive Hash for Shape;
 fn needs_eq[T: Eq](a: T, b: T) -> bool {
   return a == b;
 }
@@ -18,9 +26,9 @@ fn needs_hash[T: Hash](a: T) -> bool {
   return a.hash() == a.hash();
 }
 fn main() -> i32 {
-  let a = Pt{x: 1, y: 2};
-  let b = Pt{x: 1, y: 2};
-  let c = Pt{x: 1, y: 3};
+  let a = Pt { x: 1, y: 2 };
+  let b = Pt { x: 1, y: 2 };
+  let c = Pt { x: 1, y: 3 };
   printf("eq={} neq={}\n", a == b, a == c);
   printf("bound={}\n", needs_eq(a, b));
   printf("h1={} h2={} h3={}\n", a.hash() == b.hash(), needs_hash(a), a.hash() == c.hash());

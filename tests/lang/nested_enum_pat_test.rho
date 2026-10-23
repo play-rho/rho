@@ -25,10 +25,18 @@ fn probe(ops: []Op) -> i32 {
   let mut i: usize = 0;
   while i < len(ops) {
     match ops[i] {
-      Op.Bin(Kin.Add, _, _) => { got = got * 10 + 1; },
-      Op.Bin(Kin.Sub, _, _) => { got = got * 10 + 2; },
-      Op.Bin(Kin.Mul, _, _) => { got = got * 10 + 3; },
-      Op.Other(_) => { got = got * 10 + 4; },
+      Op.Bin(Kin.Add, _, _) => {
+        got = got * 10 + 1;
+      },
+      Op.Bin(Kin.Sub, _, _) => {
+        got = got * 10 + 2;
+      },
+      Op.Bin(Kin.Mul, _, _) => {
+        got = got * 10 + 3;
+      },
+      Op.Other(_) => {
+        got = got * 10 + 4;
+      },
     }
     i = i + 1;
   }
@@ -39,9 +47,15 @@ fn fprobe(ops: []FOp) -> i32 {
   let mut i: usize = 0;
   while i < len(ops) {
     match ops[i] {
-      FOp.FBin(Kin.Add, _) => { got = got * 10 + 1; },
-      FOp.FBin(Kin.Sub, _) => { got = got * 10 + 2; },
-      FOp.FOther(_) => { got = got * 10 + 4; },
+      FOp.FBin(Kin.Add, _) => {
+        got = got * 10 + 1;
+      },
+      FOp.FBin(Kin.Sub, _) => {
+        got = got * 10 + 2;
+      },
+      FOp.FOther(_) => {
+        got = got * 10 + 4;
+      },
     }
     i = i + 1;
   }

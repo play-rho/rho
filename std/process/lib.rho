@@ -31,7 +31,7 @@ fn pair_second(pair: []u8) -> i32 {
 // host-private addressing — the byte walk is the portable read;
 // the selector is a bool — externs are not first-class values)
 fn raw_list(count: i32, bufsize: i32, want_args: bool) -> Vec[string] {
-  let mut out = Vec[string] { buf: [], n: 0 };
+  let mut out: Vec[string] = Vec.default();
   if count <= 0 {
     return out;
   }

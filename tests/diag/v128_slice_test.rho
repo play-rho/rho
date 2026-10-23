@@ -2,7 +2,9 @@
 // bindings, parameters, results only in this cut; a slice element
 // refuses (the layout wave)
 // expect: v128 is a register value
-fn s(v: []v128) -> i32 { return 0; }
+fn s(v: []v128) -> i32 {
+  return 0;
+}
 fn main() -> i32 {
   return 0;
 }

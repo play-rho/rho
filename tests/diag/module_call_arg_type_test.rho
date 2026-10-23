@@ -5,7 +5,7 @@
 use std.wasm;
 use std.collections.Vec;
 fn main() -> i32 {
-  let mut v = Vec[u8] { buf: [], n: 0 };
+  let mut v: Vec[u8] = Vec.default();
   let d = 1.5;
   wasm.put_f32(mut v, d);
   return 0;

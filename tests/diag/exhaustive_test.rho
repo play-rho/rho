@@ -7,7 +7,9 @@ enum E {
 fn main() -> i32 {
   let e = E.A;
   match e {
-    E.A => { return 0; },
+    E.A => {
+      return 0;
+    },
   }
   return 0;
 }

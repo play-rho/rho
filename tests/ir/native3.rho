@@ -1,7 +1,6 @@
 fn scale(w: f64, k: f64) -> f64 {
   return w * k;
 }
-
 fn main() -> i32 {
   let a: f64 = scale(2.5, 1.5);
   let b: f64 = a + 2.5;

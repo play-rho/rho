@@ -29,7 +29,7 @@ test "the class ladder sits in the state segment (the twin table law)" {
   let mut m = wmod_new();
   kernel_install(mut m, 0);
   // the kernel state rides the data segment pinned at offset 0
-  let mut state = Vec[u8] { buf: [], n: 0 };
+  let mut state: Vec[u8] = Vec.default();
   let mut di: usize = 0;
   while di < m.datas.len() {
     let d = m.datas.get(di).get();

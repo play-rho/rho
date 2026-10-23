@@ -65,7 +65,7 @@ fn main() -> i32 {
   printf("staged len={} n={}\n", len(d.buf), d.n);
   // the std facade's own shape (with_capacity IS this ctor)
   let e = ByteBuf.with_capacity(8);
-  printf("cap len={}\n", len(e.buf));
+  printf("cap len={}\n", e.capacity());
   // the fn-edge twin
   let g = mk2(5);
   printf("edge len={}\n", len(g.buf));

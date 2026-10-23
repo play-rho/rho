@@ -135,7 +135,7 @@ fn main() -> i32 {
   round = 0;
   while round < 200 {
     seed = lcg(seed);
-    let mut vv = Vec[i64] { buf: [], n: 0 };
+    let mut vv: Vec[i64] = Vec.default();
     let n = (seed % 30) as i32;
     let mut rec = make([]i64, n, 0);
     let mut i: i32 = 0;
@@ -170,7 +170,11 @@ fn main() -> i32 {
       Option.None => {},
     }
     // insert then remove_at the same slot: identity
-    let mut w = Vec[i32] { buf: [10, 20, 30, 40], n: 4 };
+    let mut w: Vec[i32] = Vec.default();
+    w.push(10);
+    w.push(20);
+    w.push(30);
+    w.push(40);
     seed = lcg(seed);
     let at = (seed % 5) as usize;
     seed = lcg(seed);
@@ -184,7 +188,11 @@ fn main() -> i32 {
           if got != val {
             ins_ok = false;
           }
-          let expect = Vec[i32] { buf: [10, 20, 30, 40], n: 4 };
+          let mut expect: Vec[i32] = Vec.default();
+          expect.push(10);
+          expect.push(20);
+          expect.push(30);
+          expect.push(40);
           if w.len() != expect.len() {
             ins_ok = false;
           }
@@ -286,19 +294,19 @@ fn main() -> i32 {
       }
       match step(piece, 0) {
         Option.Some(st2) => {
-          if st2.cp != cp as i32 {
+          if st2.cp() != cp as i32 {
             utf_ok = false;
           }
-          if cls == 0 && st2.width != 1 {
+          if cls == 0 && st2.width() != 1 {
             utf_ok = false;
           }
-          if cls == 1 && st2.width != 2 {
+          if cls == 1 && st2.width() != 2 {
             utf_ok = false;
           }
-          if cls == 2 && st2.width != 3 {
+          if cls == 2 && st2.width() != 3 {
             utf_ok = false;
           }
-          if cls == 3 && st2.width != 4 {
+          if cls == 3 && st2.width() != 4 {
             utf_ok = false;
           }
         },

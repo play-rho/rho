@@ -7,4 +7,6 @@ fn main() -> i32 {
   let s = Shared.from(t);
   return s.get().v;
 }
-struct T { v: i32 }
+struct T {
+  v: i32,
+}

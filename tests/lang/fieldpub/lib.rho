@@ -1,0 +1,13 @@
+// fixture (§29): pub fields cross the package; bare fields stay home
+pub struct Cell {
+  pub v: i32,
+  secret: i32,
+}
+pub fn Cell.bump(mut self) -> i32 {
+  self.secret = self.secret + 1;
+  self.v = self.v + self.secret;
+  return self.v;
+}
+pub fn qcell(v: i32) -> Cell {
+  return Cell { v: v, secret: 0 };
+}

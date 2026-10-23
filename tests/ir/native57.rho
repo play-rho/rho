@@ -5,12 +5,12 @@
 // default fuel; native55 is the full E2E over every key kind).
 use std.collections.Map;
 fn main() -> i32 {
-  let mut m = Map[i32, i64] { keys: [], vals: [], state: [], count: 0 };
+  let mut m: Map[i32, i64] = Map.default();
   m.put(-2, 11);
   m.put(7, 22);
   match m.get(-2) {
     Option.Some(v) => {
-      printf("v={} h={}\n", v, (-2).hash());
+      printf("v={} h={}\n", v, -2.hash());
     },
     Option.None => {
       return 3;

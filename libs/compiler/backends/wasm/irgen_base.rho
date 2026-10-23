@@ -177,7 +177,7 @@ pub fn reg(mut g: Gen, name: string, idx: i32) {
   g.fidx.put(name, idx);
 }
 pub fn new_fnslots() -> Map[i32, string] {
-  return Map[i32, string] { keys: make([]Option[string], 16, Option.None), vals: make([]Option[i32], 16, Option.None), state: make([]u8, 16, 0), count: 0 };
+  return Map.default();
 }
 // find the IrFunc a fn-value name references
 pub fn fn_target(funcs: Vec[IrFunc], name: string) -> Option[IrFunc] {
@@ -192,7 +192,7 @@ pub fn fn_target(funcs: Vec[IrFunc], name: string) -> Option[IrFunc] {
   return Option.None;
 }
 pub fn new_iidx() -> Map[i32, string] {
-  return Map[i32, string] { keys: make([]Option[string], 16, Option.None), vals: make([]Option[i32], 16, Option.None), state: make([]u8, 16, 0), count: 0 };
+  return Map.default();
 }
 pub fn ends_with(s: string, suf: string) -> bool {
   if len(s) < len(suf) {
@@ -756,7 +756,7 @@ pub fn emit_lane_conv_w(mut g: Gen, from: ValT, to: ValT) {
 }
 pub fn gen_one(mut g: Gen, f: IrFunc) -> WFunc {
   g.f = f;
-  g.code = Vec[WInstr] { buf: [], n: 0 };
+  g.code = Vec.default();
   // vreg → local mapping: params first, then $b, then the rest.
   // A row spans its slots as adjacent registers and every slot's
   // local carries the SLOT's unified lane (reg_lanes) — so np
@@ -767,9 +767,9 @@ pub fn gen_one(mut g: Gen, f: IrFunc) -> WFunc {
     np = np + lane_count(f.params.get(p0).get().ty) as i32;
     p0 = p0 + 1;
   }
-  let mut locs = Vec[i32] { buf: [], n: 0 };
-  let mut lanes = Vec[ValT] { buf: [], n: 0 };
-  let mut extra = Vec[ValT] { buf: [], n: 0 };
+  let mut locs: Vec[i32] = Vec.default();
+  let mut lanes: Vec[ValT] = Vec.default();
+  let mut extra: Vec[ValT] = Vec.default();
   let mut r = 0;
   while r < f.next_reg as i32 {
     let lt = vt_of_k(f.lane_of(r as u32));
@@ -786,7 +786,7 @@ pub fn gen_one(mut g: Gen, f: IrFunc) -> WFunc {
   g.lanes = lanes;
   g.blocal = np;
   // local layout: fn params 0..np-1, then $b, then the rest
-  let mut fixed = Vec[ValT] { buf: [], n: 0 };
+  let mut fixed: Vec[ValT] = Vec.default();
   fixed.push(ValT.I32);
   let mut ei: usize = 0;
   while ei < extra.len() {
@@ -837,7 +837,7 @@ pub fn gen_one(mut g: Gen, f: IrFunc) -> WFunc {
   g.code.push(instr(WOp.End, 0));
   // the type: params expand rows slot-by-slot; a row ret takes
   // one result per slot lane
-  let mut ps = Vec[ValT] { buf: [], n: 0 };
+  let mut ps: Vec[ValT] = Vec.default();
   let mut pi: usize = 0;
   while pi < f.params.len() {
     let pr = f.params.get(pi).get();
@@ -849,7 +849,7 @@ pub fn gen_one(mut g: Gen, f: IrFunc) -> WFunc {
     }
     pi = pi + 1;
   }
-  let mut rs = Vec[ValT] { buf: [], n: 0 };
+  let mut rs: Vec[ValT] = Vec.default();
   if !f.ret_void {
     if f.ret_lanes.len() > 0 {
       let mut q2: u32 = 0;
@@ -1038,7 +1038,7 @@ pub fn pool_str(mut g: Gen, s: string) -> i32 {
   }
   let off = g.pool_base + g.pool;
   g.pool_of.put(s, off);
-  let mut d = Vec[u8] { buf: [], n: 0 };
+  let mut d: Vec[u8] = Vec.default();
   let mut i: usize = 0;
   while i < len(s) {
     d.push(s[i]);
@@ -1860,10 +1860,10 @@ pub fn gen_call_fn(mut g: Gen, pair: Val, args: Vec[Val], dst: u32, nret: u32) {
   // the signature: (box i32, arg lanes...) -> the TARGET's ret
   // lanes (call_indirect demands the exact type of the table
   // entry; a unit call parks a dead bool dst but takes no result)
-  let mut ps = Vec[ValT] { buf: [], n: 0 };
+  let mut ps: Vec[ValT] = Vec.default();
   ps.push(ValT.I32);
   let nres = nret;
-  let mut rs = Vec[ValT] { buf: [], n: 0 };
+  let mut rs: Vec[ValT] = Vec.default();
   {
     let mut dq: u32 = 0;
     while dq < nres {
@@ -1994,7 +1994,7 @@ pub fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
           }
           at2 = at2 + 1;
         }
-        let mut pl = Vec[ValT] { buf: [], n: 0 };
+        let mut pl: Vec[ValT] = Vec.default();
         if colons >= 3 {
           let mut c2 = 0;
           let mut at3: usize = 0;
@@ -2024,7 +2024,10 @@ pub fn gen_call(mut g: Gen, name: string, args: Vec[Val], dst: u32) {
       } else {
         match g.planes_of.get(name) {
           Option.Some(pl) => pl,
-          Option.None => Vec[ValT] { buf: [], n: 0 },
+          Option.None => {
+            let mut empty: Vec[ValT] = Vec.default();
+            empty
+          },
         }
       };
       // the callee's WFunc is not materialized yet (a generic

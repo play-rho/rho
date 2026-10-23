@@ -30,10 +30,10 @@ struct Deep {
 }
 impl Drop for Kid {
   fn drop(mut self) {
-    // the walker dispatch through the I32 field load (a
-    // full-width load misaligned the second field's release)
   }
 }
+// the walker dispatch through the I32 field load (a
+// full-width load misaligned the second field's release)
 fn main() -> i32 {
   // two refs: the minimal crash shape (pre-fix: amd64 SEGV,
   // arm64 build refusal)

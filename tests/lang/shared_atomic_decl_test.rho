@@ -5,8 +5,14 @@
 // wasi-threads profile — h2 pins the type seats only.
 // exit: 0
 // out: declared
-struct P { x: i32 }
-struct Cells { a: Atomic[i32], b: Atomic[bool], s: Shared[P] }
+struct P {
+  x: i32,
+}
+struct Cells {
+  a: Atomic[i32],
+  b: Atomic[bool],
+  s: Shared[P],
+}
 fn main() -> i32 {
   printf("declared\n");
   return 0;

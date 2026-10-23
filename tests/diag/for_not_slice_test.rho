@@ -3,6 +3,8 @@
 // expect: 'for' iterates a slice (or a range with '..')
 fn main() -> i32 {
   let s = "hello";
-  for c in s { printf(""); }
+  for c in s {
+    printf("");
+  }
   return 0;
 }

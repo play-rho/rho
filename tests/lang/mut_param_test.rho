@@ -41,7 +41,7 @@ fn main() -> i32 {
   let s1 = bumpstr(mut s0, 1);
   let mut bx = Box { inner: [0, 0] };
   let c = take(mut bx.inner, 4);
-  let mut out = Vec[u8] { buf: make([]u8, 0, 0), n: 0 };
+  let mut out: Vec[u8] = Vec.default();
   put_uleb(mut out, 300);
   printf("second={} both={} {} field={} uleb={}\n", a, b, s1, c, out.len());
   return 0;

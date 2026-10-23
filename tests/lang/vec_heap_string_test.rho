@@ -21,7 +21,7 @@ fn heap_str(fill: u8, n: i32) -> string {
 fn main() -> i32 {
   let s = heap_str(46, 3);
   printf("before [{}]\n", s);
-  let mut v = Vec[string] { buf: [], n: 0 };
+  let mut v: Vec[string] = Vec.default();
   v.push(s);
   v.push(s);
   v.push(s);

@@ -1101,6 +1101,7 @@ char *fmt_parsed_file(ParsedFile *pf, const char *norm_text) {
                 if (fl > last_field_line) fl = 0;   // never claim past
                 f_leading(&f, fl, 1);
                 f_indent(&f, 1);
+                if (fd->is_pub) f_str(&f, "pub ");   // §29
                 f_fmt(&f, "%s: ", sym_str(fd->name));
                 f_ty(&f, fd->ty);
                 f_str(&f, ",");
@@ -1143,6 +1144,7 @@ char *fmt_parsed_file(ParsedFile *pf, const char *norm_text) {
                     f_str(&f, " { ");
                     for (usize t = 0; t < ALEN(v->fields); t++) {
                         if (t) f_str(&f, ", ");
+                        if (v->fields[t].is_pub) f_str(&f, "pub ");   // §29
                         f_fmt(&f, "%s: ", sym_str(v->fields[t].name));
                         f_ty(&f, v->fields[t].ty);
                     }

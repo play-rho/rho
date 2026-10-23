@@ -1175,9 +1175,28 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             diag_err(e->span, "'%s' is not a struct type", ty_fmt(t));
             return sem_set(e, ty_err())->ty;
         }
+        // §29: the declaring package's scope rides the TypeSym (the
+        // decl stamp alone carries no home — a payload type the
+        // consumer never imported by name recovers it from the
+        // graph's items maps)
+        Module *fhome = NULL;
+        {
+            TypeSym *hts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
+            if (hts && hts->decl == sd) fhome = hts->home;
+        }
+        if (!fhome) fhome = ck_home_of_decl(c, sd);
         for (usize i = 0; i < ALEN(sd->u.struct_.fields); i++) {
             Field *f = &sd->u.struct_.fields[i];
             if (!sym_eq(f->name, e->u.field.name)) continue;
+            // §29: reading (or storing through) a package-private
+            // field outside the declaring package tree refuses
+            if (!ck_field_visible(c, fhome, f->is_pub)) {
+                diag_err(e->span,
+                         "the field '%s' of '%s' is package-private "
+                         "inside '%s'", sym_str(e->u.field.name),
+                         sym_str(t->u.app.name), ck_field_pkg(fhome));
+                return sem_set(e, ty_err())->ty;
+            }
             s->field = (Node *)f;
             // a generic instance substitutes its args into the
             // field's declared type (Box[T].v : T — the receiver's T)
@@ -1630,6 +1649,16 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
                 diag_err(e->u.agg.fvals[i]->span,
                          "'%s' has no field '%s'", sym_str(segs[0]),
                          sym_str(e->u.agg.fnames[i]));
+                ck_expr(c, e->u.agg.fvals[i], NULL);
+                continue;
+            }
+            // §29: naming a package-private field in a literal
+            // outside the declaring package tree refuses
+            if (!ck_field_visible(c, ts->home, hit->is_pub)) {
+                diag_err(e->u.agg.fvals[i]->span,
+                         "the field '%s' of '%s' is package-private "
+                         "inside '%s'", sym_str(e->u.agg.fnames[i]),
+                         sym_str(segs[0]), ck_field_pkg(ts->home));
                 ck_expr(c, e->u.agg.fvals[i], NULL);
                 continue;
             }

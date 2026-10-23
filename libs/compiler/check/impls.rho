@@ -34,24 +34,24 @@ use std.collections.Vec;
 // (or a Result, whose variants carry them) retires the default;
 // weak slots are invisible; enum payloads are their arg graph.
 pub struct ImplSym {
-  trait_name: string,
-  target: string,
-  methods: Vec[Node],
-  home: Module,
+  pub trait_name: string,
+  pub target: string,
+  pub methods: Vec[Node],
+  pub home: Module,
   // §25: a derived impl (no members — the native default IS the
   // body); the hand-visible predicates skip these
-  derived: bool,
+  pub derived: bool,
   // an impl with targs (`impl[T] ... for Vec[T]`) instantiates
   // per use (defect 97: the Show dispatch mints the owner-method
   // clone at the check site, the lowering finds it in the
   // registry) — plain impls dispatch as before
-  generic: bool,
+  pub generic: bool,
   // the impl's own targs' names, in declaration order (the
   // owner's gparams they bind)
-  targ_names: Vec[string],
+  pub targ_names: Vec[string],
   // the impl's own targs' bounds (same order; empty strings =
   // unbounded)
-  targ_bounds: Vec[Vec[string]],
+  pub targ_bounds: Vec[Vec[string]],
 }
 pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
   match t {
@@ -498,12 +498,12 @@ pub fn q_channel_ok(mut ck: Ck, chan: string, op: Ty) -> bool {
   return false;
 }
 pub fn impls_of_module(ck: Ck, m: Module) -> Vec[ImplSym] {
-  let mut out = Vec[ImplSym] { buf: [], n: 0 };
+  let mut out: Vec[ImplSym] = Vec.default();
   let mut i: usize = 0;
   while i < m.pf.decls.len() {
     let d = m.pf.decls.get(i).get();
     if d.kind == NodeKind.ImplDecl {
-      let mut ms = Vec[Node] { buf: [], n: 0 };
+      let mut ms: Vec[Node] = Vec.default();
       let mut j: usize = 0;
       while j < d.methods.len() {
         ms.push(d.methods.get(j).get());
@@ -513,8 +513,8 @@ pub fn impls_of_module(ck: Ck, m: Module) -> Vec[ImplSym] {
       if d.trait_segs.len() > 0 {
         tn = d.trait_segs.get(0).get();
       }
-      let mut tnames = Vec[string] { buf: [], n: 0 };
-      let mut tbounds = Vec[Vec[string]] { buf: [], n: 0 };
+      let mut tnames: Vec[string] = Vec.default();
+      let mut tbounds: Vec[Vec[string]] = Vec.default();
       let mut ti: usize = 0;
       while ti < d.targs.len() {
         // the impl decl's targs carry NAMES only (the bounds are
@@ -522,7 +522,7 @@ pub fn impls_of_module(ck: Ck, m: Module) -> Vec[ImplSym] {
         // over a non-Show element refuses at the clone's lowering
         // — the printable walk there)
         tnames.push(d.targs.get(ti).get());
-        let empty = Vec[string] { buf: [], n: 0 };
+        let empty: Vec[string] = Vec.default();
         tbounds.push(empty);
         ti = ti + 1;
       }
@@ -534,7 +534,7 @@ pub fn impls_of_module(ck: Ck, m: Module) -> Vec[ImplSym] {
 }
 // every impl visible to `from` (its module and the use closure)
 pub fn visible_impls(ck: Ck, from: Module) -> Vec[ImplSym] {
-  let mut out = Vec[ImplSym] { buf: [], n: 0 };
+  let mut out: Vec[ImplSym] = Vec.default();
   let mut i: usize = 0;
   while i < ck.g.modules.len() {
     let m = ck.g.modules.get(i).get();

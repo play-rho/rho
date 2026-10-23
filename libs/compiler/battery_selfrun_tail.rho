@@ -96,7 +96,7 @@ pub fn self_run(path: string) -> WRun {
           panic("load " + path + ": " + e2);
         },
         Result.Ok(ld) => {
-          let mut args = Vec[u64] { buf: [], n: 0 };
+          let mut args: Vec[u64] = Vec.default();
           return wasm_run(ld, "main", args, 1 << 23);
         },
       }
@@ -215,7 +215,7 @@ test "the self runner: blocks, file tests, must-fail, one report" {
   paths[0] = "testdata/runner/blocks_fixture.rho";
   paths[1] = "tests/self/runner/file_ok_test.rho";
   paths[2] = "tests/self/runner/file_expect_test.rho";
-  paths[3] = "tests/modsys/payload_field_test.rho";
+  paths[3] = "tests/lang/field_pub_test.rho";
   match runner.run_paths(paths, "") {
     Result.Err(e) => {
       panic("run_paths: " + e);
@@ -232,7 +232,7 @@ test "the self runner: blocks, file tests, must-fail, one report" {
       // the cross-module payload fixture rides the file-case path
       // (defect 56's end-to-end pin: build + run through the self
       // compiler, fields read without importing the name)
-      assert(str_contains(r.text, "ok   file:tests/modsys/payload_field_test.rho"));
+      assert(str_contains(r.text, "ok   file:tests/lang/field_pub_test.rho"));
       assert(str_contains(r.text, "6/7 passed"));
     },
   }
@@ -415,7 +415,7 @@ test "the symbol policy: lib artifacts name pub fns, -g names all, cli none" {
   }
 }
 fn split_lines_t1(txt: string) -> Vec[string] {
-  let mut out = Vec[string] { buf: [], n: 0 };
+  let mut out: Vec[string] = Vec.default();
   let mut at: usize = 0;
   let mut start: usize = 0;
   while at <= len(txt) {
@@ -531,7 +531,7 @@ test "W.R3 cut 2: cross-block forwarding eliminates loop- and branch-carried rea
   let free1 = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = P { x: 1, y: 2 };\n  let mut t = 0;\n  let mut i = 0;\n  while i < 3 {\n    t += p.x;\n    i += 1;\n  }\n  return t + p.y;\n}\n";
   let free2 = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = P { x: 7, y: 3 };\n  let c = 1;\n  if c > 0 {\n    return p.x;\n  }\n  return p.y;\n}\n";
   let free3 = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = P { x: 5, y: 6 };\n  let mut t = 0;\n  let mut i = 0;\n  while i < 2 {\n    let mut j = 0;\n    while j < 2 {\n      t += p.y;\n      j += 1;\n    }\n    i += 1;\n  }\n  return t + p.x;\n}\n";
-  let mut frees = Vec[string] { buf: [], n: 0 };
+  let mut frees: Vec[string] = Vec.default();
   frees.push(free1);
   frees.push(free2);
   frees.push(free3);
@@ -573,7 +573,7 @@ test "W.R3 cut 2: the forwarding keep family keeps every block" {
   // join: the may-set at the read mixes the pre-loop zero store
   // with the in-loop fresh store — no single same-block source
   let keep4 = "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let mut p = P { x: 0, y: 0 };\n  let mut i = 0;\n  while i < 3 {\n    p = P { x: i, y: 2 };\n    i += 1;\n  }\n  return p.x;\n}\n";
-  let mut keeps = Vec[string] { buf: [], n: 0 };
+  let mut keeps: Vec[string] = Vec.default();
   keeps.push(keep1);
   keeps.push(keep2);
   keeps.push(keep3);
@@ -839,15 +839,15 @@ test "law 3's adaptive arm at the index/bound sites — defect 94's closure, sel
   // a huge index exactly where the author wrote "minus one" (the
   // shapes compiled and trapped OOB at runtime on both compilers,
   // measured 2026-10-10). The suffixed -1i32 keeps law 1's lane.
-  let mut lanes = Vec[string] { buf: [], n: 0 };
+  let mut lanes: Vec[string] = Vec.default();
   lanes.push("fn main() -> i32 {\n  let xs = make([]i32, 4);\n  return xs[-1];\n}\n");
   lanes.push("fn main() -> i32 {\n  let s = \"abc\";\n  return s[-1] as i32;\n}\n");
   lanes.push("fn main() -> i32 {\n  let a: [i32; 2] = [1, 2];\n  return a[-1];\n}\n");
   lanes.push("fn main() -> i32 {\n  let xs = make([]i32, 4);\n  let s = xs[0..-1];\n  printf(\"len={}\\n\", len(s));\n  return 0;\n}\n");
   lanes.push("fn main() -> i32 {\n  let xs = make([]i32, 4);\n  let s = xs[-1..2];\n  printf(\"len={}\\n\", len(s));\n  return 0;\n}\n");
   let mut i: usize = 0;
-  while i < lanes.n {
-    match io.write_file("/tmp/law3idx.rho", lanes.buf[i]) {
+  while i < lanes.len() {
+    match io.write_file("/tmp/law3idx.rho", lanes.get(i).get()) {
       Result.Err(e) => {
         panic("write: " + e);
       },

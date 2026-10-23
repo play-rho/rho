@@ -21,7 +21,7 @@ pub struct Diags {
   items: Vec[Diag],
 }
 pub fn diags_new() -> Diags {
-  return Diags { items: Vec[Diag] { buf: [], n: 0 } };
+  return Diags { items: Vec.default() };
 }
 pub fn Diags.report(mut self, d: Diag) {
   self.items.push(d);

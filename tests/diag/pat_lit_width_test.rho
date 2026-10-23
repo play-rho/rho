@@ -8,7 +8,11 @@ enum Byte {
 }
 fn main() -> i32 {
   match Byte.B(9) {
-    Byte.B(256) => { return 1; },
-    Byte.B(_) => { return 0; },
+    Byte.B(256) => {
+      return 1;
+    },
+    Byte.B(_) => {
+      return 0;
+    },
   }
 }

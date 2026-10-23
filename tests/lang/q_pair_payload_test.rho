@@ -14,7 +14,7 @@ pub fn len_of(b: []u8) -> usize {
   return len(b);
 }
 fn run() -> Result[usize, string] {
-  let mut v = Vec[u8] { buf: make([]u8, 0, 0), n: 0 };
+  let mut v: Vec[u8] = Vec.default();
   v.push(65);
   v.push(66);
   let s = take2(v, 2 as i32)?;

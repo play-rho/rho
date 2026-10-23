@@ -16,8 +16,12 @@
 // out: --
 // out: sum=60
 // out: after-mutate n1=10 c.val=99
-struct Inner { n: i32 }
-struct Outer { inner: Inner }
+struct Inner {
+  n: i32,
+}
+struct Outer {
+  inner: Inner,
+}
 impl Clone for Outer {
   fn clone(self) -> Self {
     return Outer { inner: Inner { n: self.inner.n } };
@@ -33,7 +37,10 @@ fn deep() -> i32 {
   printf("shared={}\n", orig.inner.n);
   return 0;
 }
-enum Shape { Cir(i32), Sq(i32) }
+enum Shape {
+  Cir(i32),
+  Sq(i32),
+}
 impl Clone for Shape {
   fn clone(self) -> Self {
     return match self {
@@ -48,13 +55,19 @@ fn shapes() -> i32 {
   printf("shape={}\n", a == b);
   return 0;
 }
-struct Pt { x: i32, y: i32 }
+struct Pt {
+  x: i32,
+  y: i32,
+}
 impl Clone for Pt {
   fn clone(self) -> Self {
     return Pt { x: self.x, y: self.y };
   }
 }
-struct Pair[T] { a: T, b: T }
+struct Pair[T] {
+  a: T,
+  b: T,
+}
 impl[T: Clone] Clone for Pair[T] {
   fn clone(self) -> Self {
     return Pair[T] { a: self.a.clone(), b: self.b.clone() };
@@ -66,7 +79,9 @@ fn pairs() -> i32 {
   printf("pair q.a.x={} q.b.y={}\n", q.a.x, q.b.y);
   return 0;
 }
-struct Guard { label: string }
+struct Guard {
+  label: string,
+}
 impl Drop for Guard {
   fn drop(mut self) {
     printf("guard({}) dead\n", self.label);
@@ -83,7 +98,10 @@ fn guards() -> i32 {
   printf("copied label={}\n", cp.label);
   return 0;
 }
-struct Node { val: i32, next: ?Node }
+struct Node {
+  val: i32,
+  next: Option[Node],
+}
 impl Clone for Node {
   fn clone(self) -> Self {
     match self.next {

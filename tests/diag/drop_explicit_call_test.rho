@@ -1,12 +1,14 @@
 // spec: type-system §24-8 — drop cannot be called
 // expect: cannot be called
-struct F { n: i32 }
+struct F {
+  n: i32,
+}
 impl Drop for F {
   fn drop(mut self) {
   }
 }
 fn main() -> i32 {
-  let f = F{n: 1};
+  let f = F { n: 1 };
   f.drop();
   return 0;
 }

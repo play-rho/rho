@@ -2,7 +2,9 @@
 // expect: element(s)
 fn main() -> i32 {
   match (1, 2, 3) {
-    (a, b) => { return a; },
+    (a, b) => {
+      return a;
+    },
   }
   return 0;
 }

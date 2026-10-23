@@ -6,7 +6,6 @@
 fn greet(name: string) -> string {
   return name;
 }
-
 fn main() -> i32 {
   let s = "Hello, native world!";
   let t = greet(s);

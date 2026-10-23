@@ -97,7 +97,7 @@ pub fn self_run(path: string) -> WRun {
           panic("load " + path + ": " + e2);
         },
         Result.Ok(ld) => {
-          let mut args = Vec[u64] { buf: [], n: 0 };
+          let mut args: Vec[u64] = Vec.default();
           return wasm_run(ld, "main", args, 1 << 23);
         },
       }
@@ -285,9 +285,9 @@ test "consts fold: literals, references, wrapping, content ==" {
   }
 }
 test "--set overrides root consts, range-checked" {
-  let mut names = Vec[string] { buf: [], n: 0 };
+  let mut names: Vec[string] = Vec.default();
   names.push("DEBUG");
-  let mut vals = Vec[string] { buf: [], n: 0 };
+  let mut vals: Vec[string] = Vec.default();
   vals.push("true");
   match check.check_src_set("const DEBUG: bool = false;\nconst N: i32 = 3;\nfn main() {\n  if DEBUG { let x = \"dead\"; }\n  let m = N * 2;\n  return;\n}\n", names, vals) {
     Result.Ok(ck) => {},
@@ -295,9 +295,9 @@ test "--set overrides root consts, range-checked" {
       assert(false);
     },
   }
-  let mut bn = Vec[string] { buf: [], n: 0 };
+  let mut bn: Vec[string] = Vec.default();
   bn.push("N");
-  let mut bv = Vec[string] { buf: [], n: 0 };
+  let mut bv: Vec[string] = Vec.default();
   bv.push("99999999999");
   match check.check_src_set("const N: i32 = 3;\nfn main() { return; }\n", bn, bv) {
     Result.Ok(ck) => {
@@ -307,9 +307,9 @@ test "--set overrides root consts, range-checked" {
       assert(str_contains(e, "out of range"));
     },
   }
-  let mut un = Vec[string] { buf: [], n: 0 };
+  let mut un: Vec[string] = Vec.default();
   un.push("NOPE");
-  let mut uv = Vec[string] { buf: [], n: 0 };
+  let mut uv: Vec[string] = Vec.default();
   uv.push("1");
   match check.check_src_set("const N: i32 = 3;\nfn main() { return; }\n", un, uv) {
     Result.Ok(ck) => {

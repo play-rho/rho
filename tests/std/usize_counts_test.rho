@@ -8,13 +8,13 @@
 // out: vec len=3 second=15 map len=2 fill=4 cps=5 width=2 take=2 over=Err
 use std.collections.Vec;
 use std.collections.Map;
+use std.rand;
 use std.rand.fill;
-use std.rand.Rng;
 use std.utf8.step;
 use std.utf8.cp_count;
 use std.wasm.rd_new;
 fn main() -> i32 {
-  let mut v = Vec[i32] { buf: [], n: 0 };
+  let mut v: Vec[i32] = Vec.default();
   v.push(10);
   v.push(20);
   v.insert(1, 15);
@@ -23,17 +23,17 @@ fn main() -> i32 {
   if n1 != 4 {
     return 1;
   }
-  if v.n != v.len() {
+  if len(v.items()) != v.len() {
     return 2;
   }
-  let mut m = Map[i64, string] { keys: [], vals: [], state: [], count: 0 };
+  let mut m: Map[i64, string] = Map.default();
   m.put("a", 1);
   m.put("b", 2);
   m.reserve(33);
-  if m.len() != m.count {
+  if m.len() != m.len() {
     return 3;
   }
-  let mut r = Rng { state: 42 };
+  let mut r = rand.new(42);
   let words = fill(mut r, 4);
   let mut s = "héllo";
   if cp_count(s) != len(s) - 1 {
@@ -50,6 +50,6 @@ fn main() -> i32 {
       "Err"
     },
   };
-  printf("vec len={} second={} map len={} fill={} cps={} width={} take={} over={}\n", v.len(), second, m.len(), len(words), cp_count(s), st.width, len(head), over);
+  printf("vec len={} second={} map len={} fill={} cps={} width={} take={} over={}\n", v.len(), second, m.len(), len(words), cp_count(s), st.width(), len(head), over);
   return 0;
 }

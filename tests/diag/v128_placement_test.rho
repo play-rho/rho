@@ -2,7 +2,9 @@
 // bindings, parameters, results only in this cut; a struct field
 // refuses (16-byte field alignment rides the layout wave)
 // expect: v128 is a register value
-struct S { v: v128 }
+struct S {
+  v: v128,
+}
 fn main() -> i32 {
   return 0;
 }

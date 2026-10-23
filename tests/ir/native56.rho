@@ -24,7 +24,7 @@ fn main() -> i32 {
   if ~xl != -6 {
     return 5;
   }
-  if -(-xi) != 5 {
+  if --xi != 5 {
     return 6;
   }
   // the value-producing if matrix that refused to BUILD before
@@ -32,10 +32,26 @@ fn main() -> i32 {
   let a: i32 = -2;
   let b: i32 = -2;
   let c: i32 = 77;
-  let m = if a == b { 3 } else { 4 };
-  let n = if a == b { 5 } else { 6 };
-  let o = if a == c { 7 } else { 8 };
-  let p = if a == -2 { 9 } else { 10 };
+  let m = if a == b {
+    3
+  } else {
+    4
+  };
+  let n = if a == b {
+    5
+  } else {
+    6
+  };
+  let o = if a == c {
+    7
+  } else {
+    8
+  };
+  let p = if a == -2 {
+    9
+  } else {
+    10
+  };
   if m != 3 || n != 5 || o != 8 || p != 9 {
     return 7;
   }

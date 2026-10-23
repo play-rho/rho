@@ -117,6 +117,9 @@ ok   file:tests/diag/extern_ffi_variadic_test.rho
 ok   file:tests/diag/extern_ffi_weak_param_test.rho
 ok   file:tests/diag/f32_underflow_test.rho
 ok   file:tests/diag/field_on_scalar_test.rho
+ok   file:tests/diag/field_privacy_access_test.rho
+ok   file:tests/diag/field_privacy_lit_test.rho
+ok   file:tests/diag/field_privacy_pat_test.rho
 ok   file:tests/diag/field_unknown_test.rho
 ok   file:tests/diag/float_fit_test.rho
 ok   file:tests/diag/float_toolong_test.rho
@@ -183,6 +186,7 @@ ok   file:tests/diag/pat_lit_width_test.rho
 ok   file:tests/diag/pat_struct_exhaustive_test.rho
 ok   file:tests/diag/pat_struct_field_test.rho
 ok   file:tests/diag/pattern_form_test.rho
+ok   file:tests/diag/payload_field_privacy_test.rho
 ok   file:tests/diag/payload_field_type_test.rho
 ok   file:tests/diag/payload_type_test.rho
 ok   file:tests/diag/ptr_eq_test.rho
@@ -291,6 +295,7 @@ ok   file:tests/lang/expr_test.rho
 ok   file:tests/lang/extern_ffi_test.rho
 ok   file:tests/lang/extern_whitelist_test.rho
 ok   file:tests/lang/f32_cmp_lane_test.rho
+ok   file:tests/lang/field_pub_test.rho
 ok   file:tests/lang/fn_fields_test.rho
 ok   file:tests/lang/fn_values_test.rho
 ok   file:tests/lang/for_in_iterator_test.rho
@@ -366,7 +371,6 @@ ok   file:tests/lang/weak_linger_test.rho
 ok   file:tests/lang/wide_enum_row_test.rho
 ok   file:tests/modsys/crossmod_fold_test.rho
 ok   file:tests/modsys/method_visibility_test.rho
-ok   file:tests/modsys/payload_field_test.rho
 ok   file:tests/modsys/pub_use_test.rho
 ok   file:tests/modsys/use_forms_test.rho
 ok   file:tests/modsys/vendor_base_test.rho
@@ -426,4 +430,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-428/428 passed
+432/432 passed

@@ -23,7 +23,7 @@ fn heap_str(n: i32) -> string {
 // the vec (and its stamped buffer block) dies at return; every
 // cell it owns releases through the buffer's walker
 fn churn_vec(s: string, n: i32) -> i32 {
-  let mut v = Vec[string] { buf: [], n: 0 };
+  let mut v: Vec[string] = Vec.default();
   let mut i = 0;
   while i < n {
     v.push(s);

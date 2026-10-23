@@ -4,7 +4,11 @@
 // expect: if arms must unify ('i32' vs 'i64')
 fn main() -> i32 {
   let u: usize = 2;
-  let v = if u == 2 { 1 } else { 3i64 };
+  let v = if u == 2 {
+    1
+  } else {
+    3i64
+  };
   printf("{}\n", v as i32);
   return 0;
 }

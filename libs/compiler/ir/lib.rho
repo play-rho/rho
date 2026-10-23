@@ -62,7 +62,7 @@ pub struct Pipeline {
   passes: Vec[Pass],
 }
 pub fn pipeline_new() -> Pipeline {
-  return Pipeline { passes: Vec[Pass] { buf: [], n: 0 } };
+  return Pipeline { passes: Vec.default() };
 }
 // the default pipeline (H1.14): fold, then TCO, then concat
 // flattening — the order boot's phases run in

@@ -14,19 +14,25 @@
 // out: box dead
 // out: --
 // out: boxes 3 dead
-struct Box[T] { v: T }
+struct Box[T] {
+  v: T,
+}
 impl[T] Drop for Box[T] {
   fn drop(mut self) {
     printf("box dead\n");
   }
 }
-struct Wrap[T] { inner: T }
+struct Wrap[T] {
+  inner: T,
+}
 impl[T: Show] Drop for Wrap[T] {
   fn drop(mut self) {
     printf("wrap({}) dead\n", self.inner);
   }
 }
-struct Outer[T] { kid: Box[T] }
+struct Outer[T] {
+  kid: Box[T],
+}
 impl[T] Drop for Outer[T] {
   fn drop(mut self) {
     printf("inner box dead\n");
@@ -44,7 +50,10 @@ fn nested() -> i32 {
   printf("made {}\n", o.kid.v);
   return 0;
 }
-struct Count[T] { items: T, n: i32 }
+struct Count[T] {
+  items: T,
+  n: i32,
+}
 impl[T] Drop for Count[T] {
   fn drop(mut self) {
     printf("boxes {} dead\n", self.n);

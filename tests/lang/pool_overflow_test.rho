@@ -24,7 +24,7 @@ fn main() -> i32 {
   // heap churn FIRST: pre-fix, the allocator started at 65536 and
   // its first blocks stamped the pool's tail literals — the reads
   // below must see the pristine bytes
-  let mut v = Vec[string] { buf: [], n: 0 };
+  let mut v: Vec[string] = Vec.default();
   v.push(s0[0..8]);
   v.push(s7[7292..7300]);
   let t = str_from_bytes(make([]u8, 8, 65), 8);

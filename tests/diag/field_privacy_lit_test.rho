@@ -1,0 +1,9 @@
+// spec: type-system §29 (W.0.3.0a) — naming a package-private field
+// in a struct literal outside the declaring package tree refuses
+// (Vec's buf/n are std-internal since the law)
+// expect: the field 'buf' of 'Vec' is package-private
+use std.collections.Vec;
+fn main() -> i32 {
+  let v: Vec[i32] = Vec[i32] { buf: [], n: 0 };
+  return 0;
+}

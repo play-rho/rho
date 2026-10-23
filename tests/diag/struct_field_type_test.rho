@@ -3,7 +3,9 @@
 // annotation enforces; found by std.wasm: a []u8 silently took a
 // Vec[u8] field and the emitter laid the lanes wrong)
 // expect: field 's' is 'string' but the initializer has type 'i32'
-struct R { s: string }
+struct R {
+  s: string,
+}
 fn main() -> i32 {
   let r = R { s: 5 };
   return 0;

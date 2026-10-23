@@ -1,10 +1,14 @@
 // spec: type-system §24-5 — the no-resurrect law: binding self to
 // a name refuses (the alias would outlive the death check)
 // expect: no-resurrect
-struct F { n: i32 }
+struct F {
+  n: i32,
+}
 impl Drop for F {
   fn drop(mut self) {
     let alias = self;
   }
 }
-fn main() -> i32 { return 0; }
+fn main() -> i32 {
+  return 0;
+}

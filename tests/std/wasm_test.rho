@@ -27,7 +27,7 @@ fn nib(c: u8) -> u8 {
   return c - 97 + 10;
 }
 fn from_hex(s: string) -> Vec[u8] {
-  let mut out = Vec[u8] { buf: [], n: 0 };
+  let mut out: Vec[u8] = Vec.default();
   let mut i: usize = 0;
   while i + 1 < len(s) {
     out.push(nib(s[i]) << 4 | nib(s[i + 1]));
@@ -47,12 +47,12 @@ fn to_hex(b: []u8) -> string {
   return out;
 }
 fn uleb_hex(v: u64) -> string {
-  let out = Vec[u8] { buf: [], n: 0 };
+  let out: Vec[u8] = Vec.default();
   wasm.put_uleb(mut out, v);
   return to_hex(out.items());
 }
 fn sleb_hex(v: i64) -> string {
-  let out = Vec[u8] { buf: [], n: 0 };
+  let out: Vec[u8] = Vec.default();
   wasm.put_sleb(mut out, v);
   return to_hex(out.items());
 }
@@ -157,44 +157,44 @@ fn check_bits() -> bool {
 }
 fn sample_module() -> Module {
   let mut m = wasm.new_module();
-  let mut p1 = Vec[u8] { buf: [], n: 0 };
+  let mut p1: Vec[u8] = Vec.default();
   p1.push(127);
   p1.push(127);
-  let mut r1 = Vec[u8] { buf: [], n: 0 };
+  let mut r1: Vec[u8] = Vec.default();
   r1.push(127);
-  let mut p2 = Vec[u8] { buf: [], n: 0 };
-  let mut r2 = Vec[u8] { buf: [], n: 0 };
+  let mut p2: Vec[u8] = Vec.default();
+  let mut r2: Vec[u8] = Vec.default();
   r2.push(126);
-  m.types.push(FuncType { params: p1, results: r1 });
-  m.types.push(FuncType { params: p2, results: r2 });
-  m.imports.push(Import { module: "wasi_snapshot_preview1", field: "fd_write", tyidx: 0 });
-  m.funcs.push(1);
-  m.funcs.push(0);
-  m.table_min = 2;
-  m.mem_min = 1;
-  let mut init = Vec[u8] { buf: [], n: 0 };
+  m.add_type(FuncType.new(p1, r1));
+  m.add_type(FuncType.new(p2, r2));
+  m.add_import(Import.new("wasi_snapshot_preview1", "fd_write", 0));
+  m.add_func(1);
+  m.add_func(0);
+  m.set_table_min(2);
+  m.set_mem_min(1);
+  let mut init: Vec[u8] = Vec.default();
   init.push(65);
   init.push(0);
   init.push(11);
-  m.globals.push(Global { ty: 127, mutability: 1, init: init });
-  m.exports.push(Export { name: "run", kind: 0, idx: 0 });
-  m.exports.push(Export { name: "memory", kind: 2, idx: 0 });
-  let mut ef = Vec[i32] { buf: [], n: 0 };
+  m.add_global(Global.new(127, 1, init));
+  m.add_export(Export.new("run", 0, 0));
+  m.add_export(Export.new("memory", 2, 0));
+  let mut ef: Vec[i32] = Vec.default();
   ef.push(0);
   ef.push(1);
-  m.elems.push(Elem { offset: 0, funcs: ef });
-  let mut l1 = Vec[u8] { buf: [], n: 0 };
+  m.add_elem(Elem.new(0, ef));
+  let mut l1: Vec[u8] = Vec.default();
   l1.push(1);
   l1.push(2);
   l1.push(127);
   let body = make([]u8, 1, 11);
-  m.codes.push(Func { locals: l1, body: body });
-  m.codes.push(Func { locals: Vec[u8] { buf: [], n: 0 }, body: body });
-  let mut db = Vec[u8] { buf: [], n: 0 };
+  m.add_code(Func.new(l1, body));
+  m.add_code(Func.new(Vec.default(), body));
+  let mut db: Vec[u8] = Vec.default();
   db.push(104);
   db.push(105);
-  m.datas.push(Data { offset: 1024, bytes: db });
-  m.names.push(NameEnt { idx: 0, name: "run" });
+  m.add_data(Data.new(1024, db));
+  m.add_name(NameEnt.new(0, "run"));
   return m;
 }
 fn check_self() -> bool {
@@ -224,10 +224,10 @@ fn check_boot() -> bool {
         Result.Ok(m) => {
           let again = m.encode();
           let ok = again == bytes;
-          let mem_ok = m.mem_min >= 1;
-          let imp_ok = m.imports.len() >= 1 && m.funcs.len() == m.codes.len();
-          let named = m.names.len() > 0;
-          printf("boot={} nfuncs={} mem={} imports={} names={}\n", ok, m.funcs.len(), m.mem_min, m.imports.len(), named);
+          let mem_ok = m.mem_min() >= 1;
+          let imp_ok = m.len_imports() >= 1 && m.len_funcs() == m.len_codes();
+          let named = m.len_names() > 0;
+          printf("boot={} nfuncs={} mem={} imports={} names={}\n", ok, m.len_funcs(), m.mem_min(), m.len_imports(), named);
           return ok && mem_ok && imp_ok && named;
         },
       }

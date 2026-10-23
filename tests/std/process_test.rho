@@ -37,7 +37,7 @@ fn main() -> i32 {
   let msg = "stdout-hello\n";
   let n = io_write(STDOUT_FD, str_ptr(msg), len(msg) as i32);
   // the K=V walk's edge cases, exercised directly on a literal list
-  let mut pairs = Vec[string] { buf: [], n: 0 };
+  let mut pairs: Vec[string] = Vec.default();
   pairs.push("A=1");
   pairs.push("B=two words");
   printf("split {} {}\n", find_val(pairs, "A"), find_val(pairs, "B"));

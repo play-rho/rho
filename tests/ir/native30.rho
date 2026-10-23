@@ -7,10 +7,18 @@
 // folded form directly. Every row byte-identical on all three
 // roads.
 fn pick(b: bool) -> i64 {
-  return if b { 7 } else { 9 };
+  return if b {
+    7
+  } else {
+    9
+  };
 }
 fn pick2(b: bool) -> i64 {
-  return if b { -3 } else { 4 };
+  return if b {
+    -3
+  } else {
+    4
+  };
 }
 fn main() -> i32 {
   printf("{}\n", pick(true));

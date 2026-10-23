@@ -1,7 +1,9 @@
 // spec: type-system §22 law 2 — weak and fn elements refuse (the
 // enum-payload law)
 // expect: weak-views wave
-struct P { x: i32 }
+struct P {
+  x: i32,
+}
 fn main() -> i32 {
   let p = P { x: 1 };
   let w = weak.from(p);

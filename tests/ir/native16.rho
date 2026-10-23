@@ -10,7 +10,6 @@ fn tag(s: string, n: i64) -> string {
   }
   return "";
 }
-
 fn main() -> i32 {
   eprintf("warning: the native stderr lane\n");
   let a = tag("alpha", 1);

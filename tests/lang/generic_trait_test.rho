@@ -13,7 +13,9 @@
 trait Feed[T] {
   fn take(mut self) -> Option[T],
 }
-struct C { n: i32 }
+struct C {
+  n: i32,
+}
 impl Feed[i32] for C {
   fn take(mut self) -> Option[i32] {
     if self.n > 0 {
@@ -22,7 +24,10 @@ impl Feed[i32] for C {
     return Option.None;
   }
 }
-struct Wrap[T] { v: T, n: i32 }
+struct Wrap[T] {
+  v: T,
+  n: i32,
+}
 impl[T] Feed[T] for Wrap[T] {
   fn take(mut self) -> Option[T] {
     if self.n > 0 {
@@ -34,18 +39,30 @@ impl[T] Feed[T] for Wrap[T] {
 fn main() -> i32 {
   let mut c = C { n: 2 };
   match c.take() {
-    Option.Some(v) => { printf("v={}\n", v); },
-    Option.None => { printf("none-c\n"); },
+    Option.Some(v) => {
+      printf("v={}\n", v);
+    },
+    Option.None => {
+      printf("none-c\n");
+    },
   }
   let mut w = Wrap[string] { v: "hey", n: 1 };
   match w.take() {
-    Option.Some(s) => { printf("s={}\n", s); },
-    Option.None => { printf("none-w\n"); },
+    Option.Some(s) => {
+      printf("s={}\n", s);
+    },
+    Option.None => {
+      printf("none-w\n");
+    },
   }
   let mut dead = Wrap[i32] { v: 9, n: 0 };
   match dead.take() {
-    Option.Some(x) => { printf("x={}\n", x); },
-    Option.None => { printf("none\n"); },
+    Option.Some(x) => {
+      printf("x={}\n", x);
+    },
+    Option.None => {
+      printf("none\n");
+    },
   }
   return 0;
 }

@@ -189,7 +189,7 @@ fn main() -> i32 {
   if !(deep1 == deep2) {
     return 13;
   }
-  let deep3 = Wrap { p: (Par { kid: b, n: 1 }) };
+  let deep3 = Wrap { p: Par { kid: b, n: 1 } };
   if !(deep1 == deep3) {
     return 14;
   }

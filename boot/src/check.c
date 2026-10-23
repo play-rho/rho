@@ -364,6 +364,37 @@ TypeSym *ck_lookup_type_emit(Ck *c, Module *from, Sym name) {
     return NULL;
 }
 
+// §29 (W.0.3.0a): the field-visibility law's shared pair. A non-pub
+// field is touchable (read, write, literal naming, pattern binding,
+// variant payload construction) only inside the declaring package's
+// directory tree; a packageless decl (a plain file module) scopes to
+// its own path. The predicate is the item-privacy law's own
+// mods_path_in_package. No home known — do not refuse.
+bool ck_field_visible(Ck *c, Module *home, bool is_pub) {
+    if (is_pub) return true;
+    if (!home || !c->cur_mod) return true;
+    // a clone re-check walks the GENERIC's body — the toucher is
+    // the body's home module, not the instantiation site (the
+    // alt_home rung, ck_lookup_type's own law)
+    Module *from = c->alt_home ? c->alt_home : c->cur_mod;
+    return mods_path_in_package(from->path, ck_field_pkg(home));
+}
+// the declaring module of a decl whose type reached the consumer
+// through a signature (a payload type never imported by name — the
+// annotation stamp carries the decl but not the home). Walks the
+// graph's items maps by pointer identity; NULL when nowhere found.
+Module *ck_home_of_decl(Ck *c, Node *decl) {
+    for (usize i = 0; i < ALEN(c->g->modules); i++) {
+        Module *m = c->g->modules[i];
+        if (map_get(m->items, sym_str(decl_name(decl))) == decl)
+            return m;
+    }
+    return NULL;
+}
+const char *ck_field_pkg(Module *home) {
+    return home->pkg_dir ? home->pkg_dir : home->path;
+}
+
 TypeSym *ck_lookup_type(Ck *c, Module *from, Sym name) {
     const char *key = sym_str(name);
     ModSyms *ms = ck_syms_of(c, from);

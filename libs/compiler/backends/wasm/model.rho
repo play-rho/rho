@@ -54,43 +54,43 @@ pub fn valt_of(code: u8) -> ValT {
   return ValT.I32;
 }
 pub struct WType {
-  params: Vec[ValT],
-  results: Vec[ValT],
+  pub params: Vec[ValT],
+  pub results: Vec[ValT],
 }
 pub struct WInstr {
-  op: WOp,
+  pub op: WOp,
   // indices, blocktype bits, const payloads, branch depths
-  imm: u64,
+  pub imm: u64,
   // float const payloads
-  fimm: f64,
+  pub fimm: f64,
   // resolved targets (load time): BR/BLOCK/LOOP t1, IF t2;
   // -1 = the branch leaves the function
-  t1: i32,
-  t2: i32,
+  pub t1: i32,
+  pub t2: i32,
   // br_table targets (imm = count, targets[count] = default)
-  targets: Vec[i32],
+  pub targets: Vec[i32],
   // block type for BLOCK/LOOP/IF
-  bt: ValT,
-  bt_void: bool,
+  pub bt: ValT,
+  pub bt_void: bool,
 }
 pub fn instr(op: WOp, imm: u64) -> WInstr {
-  return WInstr { op: op, imm: imm, fimm: 0.0, t1: 0, t2: 0, targets: Vec[i32] { buf: [], n: 0 }, bt: ValT.I32, bt_void: false };
+  return WInstr { op: op, imm: imm, fimm: 0.0, t1: 0, t2: 0, targets: Vec.default(), bt: ValT.I32, bt_void: false };
 }
 pub struct WImport {
-  module: string,
-  field: string,
-  tyidx: i32,
+  pub module: string,
+  pub field: string,
+  pub tyidx: i32,
 }
 pub struct WFunc {
-  tyidx: i32,
+  pub tyidx: i32,
   // additional locals beyond the params, in order
-  locals: Vec[ValT],
+  pub locals: Vec[ValT],
   // the flat instruction list, END-terminated
-  code: Vec[WInstr],
-  name: string,
+  pub code: Vec[WInstr],
+  pub name: string,
   // the symbol policy (H1.23, spec §7): pub top-level user fns
   // keep their names in lib artifacts' name section
-  pub_name: bool,
+  pub pub_name: bool,
 }
 pub struct WGlobal {
   ty: ValT,
@@ -104,42 +104,42 @@ pub enum ExpKind {
   Global,
 }
 pub struct WExport {
-  kind: ExpKind,
-  name: string,
-  idx: i32,
+  pub kind: ExpKind,
+  pub name: string,
+  pub idx: i32,
 }
 pub struct WElem {
   // active at the i32.const offset, funcs in table order
-  offset: i32,
-  funcs: Vec[i32],
+  pub offset: i32,
+  pub funcs: Vec[i32],
 }
 pub struct WData {
-  offset: i32,
-  bytes: Vec[u8],
+  pub offset: i32,
+  pub bytes: Vec[u8],
 }
 pub struct WModule {
-  types: Vec[WType],
-  imports: Vec[WImport],
-  funcs: Vec[WFunc],
-  globals: Vec[WGlobal],
-  exports: Vec[WExport],
-  elems: Vec[WElem],
-  datas: Vec[WData],
+  pub types: Vec[WType],
+  pub imports: Vec[WImport],
+  pub funcs: Vec[WFunc],
+  pub globals: Vec[WGlobal],
+  pub exports: Vec[WExport],
+  pub elems: Vec[WElem],
+  pub datas: Vec[WData],
   // -1 = no table/memory section
-  table_min: i32,
-  mem_min: i32,
+  pub table_min: i32,
+  pub mem_min: i32,
   // W.0.2.3h h4: the threads profile's memory law (0 = no max;
   // shared requires one — the flags-0x03 law)
-  mem_max: i32,
-  mem_shared: bool,
+  pub mem_max: i32,
+  pub mem_shared: bool,
   // W.R10: non-empty = the memory rides the import section under
   // this module name (--import-memory's writer surface)
-  import_mem_mod: string,
+  pub import_mem_mod: string,
   // the symbol policy (H1.23, spec §7): a main-less artifact is a
   // lib (pub names survive); debug_names (-g) keeps every name
-  lib_artifact: bool,
-  debug_names: bool,
+  pub lib_artifact: bool,
+  pub debug_names: bool,
 }
 pub fn wmod_new() -> WModule {
-  return WModule { types: Vec[WType] { buf: [], n: 0 }, imports: Vec[WImport] { buf: [], n: 0 }, funcs: Vec[WFunc] { buf: [], n: 0 }, globals: Vec[WGlobal] { buf: [], n: 0 }, exports: Vec[WExport] { buf: [], n: 0 }, elems: Vec[WElem] { buf: [], n: 0 }, datas: Vec[WData] { buf: [], n: 0 }, table_min: -1, mem_min: -1, mem_max: 0, mem_shared: false, import_mem_mod: "", lib_artifact: false, debug_names: false };
+  return WModule { types: Vec.default(), imports: Vec.default(), funcs: Vec.default(), globals: Vec.default(), exports: Vec.default(), elems: Vec.default(), datas: Vec.default(), table_min: -1, mem_min: -1, mem_max: 0, mem_shared: false, import_mem_mod: "", lib_artifact: false, debug_names: false };
 }

@@ -12,7 +12,6 @@ fn bsum(s: string) -> i64 {
   }
   return sum;
 }
-
 fn main() -> i32 {
   let s = "Hello, bytes!";
   let sum = bsum(s);

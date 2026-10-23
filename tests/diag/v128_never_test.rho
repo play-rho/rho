@@ -5,6 +5,10 @@ fn main() -> i32 {
   unsafe {
     let a = intrinsics.v128.splat_i32x4(5);
     let b = intrinsics.v128.splat_i32x4(5);
-    return if a == b { 1 } else { 0 };
+    return if a == b {
+      1
+    } else {
+      0
+    };
   }
 }

@@ -46,7 +46,7 @@ fn main() -> i32 {
   let w1 = fs.append_file(root + "/a.txt", "hello ");
   match fs.metadata(root + "/a.txt") {
     Result.Ok(st) => {
-      printf("kinds {} {}\n", st.kind as i32, if fs.is_dir(root) {
+      printf("kinds {} {}\n", st.kind() as i32, if fs.is_dir(root) {
         1
       } else {
         0

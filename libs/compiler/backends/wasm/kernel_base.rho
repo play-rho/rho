@@ -83,75 +83,75 @@ pub const C34 = 2097152;
 // the filled kernel ids (grows with the slices)
 pub struct KIds {
   // W.R10: the live import indices (user host imports may precede)
-  fd_write: i32,
-  proc_exit: i32,
-  class_of: i32,
+  pub fd_write: i32,
+  pub proc_exit: i32,
+  pub class_of: i32,
   // (panic the FIELD would collide with the divergence keyword)
-  panic_fn: i32,
-  alloc: i32,
-  retain: i32,
-  release: i32,
-  wretain: i32,
-  weak_get: i32,
-  wrelease: i32,
+  pub panic_fn: i32,
+  pub alloc: i32,
+  pub retain: i32,
+  pub release: i32,
+  pub wretain: i32,
+  pub weak_get: i32,
+  pub wrelease: i32,
   // W.0.2.3h h4 (§27-1): the Shared cell's atomic counting twins
   // (0 on the plain profile — never installed, never called)
-  atain: i32,
-  atrelease: i32,
-  print_i64: i32,
-  print_u64: i32,
-  strequal: i32,
-  strcat2: i32,
-  buf_alloc: i32,
-  append: i32,
-  append_ch: i32,
-  slice_copy: i32,
-  sretain: i32,
-  srelease: i32,
-  sb_cat: i32,
-  print_f64: i32,
-  sprint_i64: i32,
-  sprint_u64: i32,
-  sprint_f64: i32,
-  sprint_bits: i32,
-  sprint_f64_fix: i32,
-  bn_set64: i32,
-  bn_shl: i32,
-  bn_mul10: i32,
-  bn_cmp: i32,
-  bn_sub: i32,
-  bn_is_zero: i32,
-  io_read: i32,
+  pub atain: i32,
+  pub atrelease: i32,
+  pub print_i64: i32,
+  pub print_u64: i32,
+  pub strequal: i32,
+  pub strcat2: i32,
+  pub buf_alloc: i32,
+  pub append: i32,
+  pub append_ch: i32,
+  pub slice_copy: i32,
+  pub sretain: i32,
+  pub srelease: i32,
+  pub sb_cat: i32,
+  pub print_f64: i32,
+  pub sprint_i64: i32,
+  pub sprint_u64: i32,
+  pub sprint_f64: i32,
+  pub sprint_bits: i32,
+  pub sprint_f64_fix: i32,
+  pub bn_set64: i32,
+  pub bn_shl: i32,
+  pub bn_mul10: i32,
+  pub bn_cmp: i32,
+  pub bn_sub: i32,
+  pub bn_is_zero: i32,
+  pub io_read: i32,
   // W.R11: the raw-memory mechanism
-  memcpy: i32,
-  memmove: i32,
-  memset: i32,
-  realloc: i32,
-  io_write: i32,
-  io_open: i32,
-  io_close: i32,
-  sb_fill: i32,
-  sb_zfill: i32,
+  pub memcpy: i32,
+  pub memmove: i32,
+  pub memset: i32,
+  pub realloc: i32,
+  pub io_write: i32,
+  pub io_open: i32,
+  pub io_close: i32,
+  pub sb_fill: i32,
+  pub sb_zfill: i32,
   // the comparison engines (H1.20's B7.5 port)
-  eq: i32,
-  eq_push: i32,
-  eq_fail: i32,
-  hash: i32,
-  h_push: i32,
-  fnv_bool: i32,
-  fnv_i32: i32,
-  fnv_i64: i32,
-  fnv_f32: i32,
-  fnv_f64: i32,
-  fnv_str: i32,
+  pub eq: i32,
+  pub eq_push: i32,
+  pub eq_fail: i32,
+  pub hash: i32,
+  pub h_push: i32,
+  pub fnv_bool: i32,
+  pub fnv_i32: i32,
+  pub fnv_i64: i32,
+  pub fnv_f32: i32,
+  pub fnv_f64: i32,
+  pub fnv_str: i32,
   // the step dispatch type indices (the engine's own
   // call_indirect types; the generated steps share them)
-  eq_step_type: i32,
-  hash_step_type: i32,
+  pub eq_step_type: i32,
+  pub hash_step_type: i32,
   // the drop-walker fn type ((i32) -> ()): the generated walkers
   // declare it — extern types may shift the live base (defect 102)
-  walker_type: i32,
-  n: i32,
+  pub walker_type: i32,
+  pub n: i32,
 }
 pub fn new_kids() -> KIds {
   return KIds { fd_write: -1, proc_exit: -1, class_of: -1, panic_fn: -1, alloc: -1, retain: -1, release: -1, wretain: -1, weak_get: -1, wrelease: -1, atain: -1, atrelease: -1, print_i64: -1, print_u64: -1, strequal: -1, strcat2: -1, buf_alloc: -1, append: -1, append_ch: -1, slice_copy: -1, sretain: -1, srelease: -1, sb_cat: -1, print_f64: -1, sprint_i64: -1, sprint_u64: -1, sprint_f64: -1, sprint_bits: -1, sprint_f64_fix: -1, bn_set64: -1, bn_shl: -1, bn_mul10: -1, bn_cmp: -1, bn_sub: -1, bn_is_zero: -1, io_read: -1, memcpy: -1, memmove: -1, memset: -1, realloc: -1, io_write: -1, io_open: -1, io_close: -1, sb_fill: -1, sb_zfill: -1, eq: -1, eq_push: -1, eq_fail: -1, hash: -1, h_push: -1, fnv_bool: -1, fnv_i32: -1, fnv_i64: -1, fnv_f32: -1, fnv_f64: -1, fnv_str: -1, eq_step_type: -1, hash_step_type: -1, walker_type: -1, n: 0 };
@@ -164,7 +164,7 @@ pub struct KFn {
   locals: Vec[ValT],
 }
 pub fn knew() -> KFn {
-  return KFn { code: Vec[WInstr] { buf: [], n: 0 }, params: Vec[ValT] { buf: [], n: 0 }, results: Vec[ValT] { buf: [], n: 0 }, locals: Vec[ValT] { buf: [], n: 0 } };
+  return KFn { code: Vec.default(), params: Vec.default(), results: Vec.default(), locals: Vec.default() };
 }
 pub fn k(mut f: KFn, op: WOp, imm: u64) {
   f.code.push(instr(op, imm));
@@ -185,13 +185,13 @@ pub fn k_t(mut f: KFn, op: WOp, bt: ValT) {
 // section precedes, so the fn's index is imports + existing funcs
 pub fn k_emit(mut m: WModule, mut f: KFn, name: string) -> i32 {
   k_end(mut f);
-  let mut ps = Vec[ValT] { buf: [], n: 0 };
+  let mut ps: Vec[ValT] = Vec.default();
   let mut i: usize = 0;
   while i < f.params.len() {
     ps.push(f.params.get(i).get());
     i = i + 1;
   }
-  let mut rs = Vec[ValT] { buf: [], n: 0 };
+  let mut rs: Vec[ValT] = Vec.default();
   i = 0;
   while i < f.results.len() {
     rs.push(f.results.get(i).get());

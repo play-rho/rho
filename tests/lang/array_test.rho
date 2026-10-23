@@ -84,7 +84,7 @@ fn main() -> i32 {
   let r = mk2();
   printf("ret={} {}\n", r[0], r[1]);
   // generic instantiation: Vec over an array element type
-  let mut xs = Vec[[i32; 4]] { buf: [], n: 0 };
+  let mut xs: Vec[[i32; 4]] = Vec.default();
   xs.push([1, 2, 3, 4]);
   xs.push([5, 6, 7, 8]);
   let cell = xs.get(1).get_or([0; 4]);

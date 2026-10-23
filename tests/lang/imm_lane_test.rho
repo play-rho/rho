@@ -9,7 +9,7 @@ pub fn take_f32(x: f32) -> f32 {
   return x;
 }
 fn main() {
-  let mut v = Vec[u64] { buf: make([]u64, 0, 0), n: 0 };
+  let mut v: Vec[u64] = Vec.default();
   v.push(0);
   v.push(42);
   let b = take_f32(1.5);

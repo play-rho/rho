@@ -1,0 +1,11 @@
+// spec: type-system §29 (W.0.3.0a) — reading and storing through a
+// package-private field outside the declaring package tree both
+// refuse (the read and the store lanes)
+// expect: the field 'n' of 'Vec' is package-private
+use std.collections.Vec;
+fn main() -> i32 {
+  let mut v: Vec[i32] = Vec.default();
+  let leak = v.n;
+  v.n = 0;
+  return leak;
+}

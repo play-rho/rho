@@ -366,7 +366,7 @@ pub fn fold_consts(mut ck: Ck, m: Module) {
     let mut d = m.pf.decls.get(di).get();
     if d.kind == NodeKind.ConstDecl {
       if !ck.consts.has(d.name) {
-        let mut vis = Vec[string] { buf: [], n: 0 };
+        let mut vis: Vec[string] = Vec.default();
         vis.push(d.name);
         let mut want: Option[Ty] = Option.None;
         match d.ty_ann {
@@ -450,7 +450,7 @@ pub fn fold_statics(mut ck: Ck, m: Module) {
       }
       match d.init {
         Option.Some(iv) => {
-          let mut vis = Vec[string] { buf: [], n: 0 };
+          let mut vis: Vec[string] = Vec.default();
           vis.push(d.name);
           match eval_const(mut ck, iv, want, vis.items()) {
             Result.Ok(v) => {
@@ -509,7 +509,7 @@ pub fn seed_prelude_consts(mut ck: Ck) {
   while pi < ck.prelude.pf.decls.len() {
     let pd = ck.prelude.pf.decls.get(pi).get();
     if pd.kind == NodeKind.ConstDecl && !ck.consts.has(pd.name) {
-      let mut vis = Vec[string] { buf: [], n: 0 };
+      let mut vis: Vec[string] = Vec.default();
       vis.push(pd.name);
       match eval_const(mut ck, pd.init.get(), Option.None, vis.items()) {
         Result.Ok(v) => {
@@ -524,7 +524,7 @@ pub fn seed_prelude_consts(mut ck: Ck) {
 // a comptime-bool condition prunes: Some(true/false) when the cond
 // folds, None when it does not
 pub fn comptime_bool(mut ck: Ck, e: Node) -> Option[bool] {
-  let vis = Vec[string] { buf: [], n: 0 };
+  let vis: Vec[string] = Vec.default();
   match eval_const(mut ck, e, Option.Some(Ty.Bool), vis.items()) {
     Result.Ok(CVal.VB(b)) => {
       return Option.Some(b);
@@ -551,7 +551,7 @@ pub fn parse_set_value(val: string, t: Ty) -> Result[CVal, string] {
   if ty_is_float(t) {
     // decimal digits + exponent through the lexer's
     // correctly-rounded parser (boot's strtod law)
-    let mut digs = Vec[u8] { buf: [], n: 0 };
+    let mut digs: Vec[u8] = Vec.default();
     let mut e10: i64 = 0;
     let mut seen_dot = false;
     let mut any = false;

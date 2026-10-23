@@ -605,7 +605,7 @@ rule not implemented. The map fills in as the suites land (B9.x);
 | T10/§15 `==` law, Eq/Ord/Hash, never-list, cycle panics | eq, corpus |
 | T12 `?` channel law | lang/qmark, diag |
 | T14 mut view (stores, receivers, markers) | lang/mut, diag |
-| §29 field privacy (package-scoped default, pub opt-out, four refusal lanes) | diag/field_privacy_{lit,access,pat}, modsys/payload_field |
+| §29 field privacy (package-scoped default, pub opt-out, four refusal lanes) | diag/{field_privacy_lit,field_privacy_access,field_privacy_pat,payload_field_privacy}, lang/field_pub |
 | T16/§16 Show printable law | lang/print |
 | T20/§20 `usize` index currency; index + slice-bound SITES demand `usize` exactly (slice 10); the explicit cast path wraps by §3, pinned on both faces | lang/{index_lanes,slice_lanes,index_lanes_trap,slice_lanes_trap,index_usize_lit,index_cast_wrap_trap,index_cast_wrap_inbounds,for_range_adapt}, diag/{index_bool,index_float_string,index_width_tighten,slice_bound_float,slice_bound_width} |
 | T22/§22 tuples: identity, projection, patterns/destructuring, defaults, comptime refusal | lang/tuple, diag |

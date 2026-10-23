@@ -5,19 +5,28 @@
 // out: n=0 tag=zero
 // out: mode=true
 // out: d2=14
-struct Counter { n: i32, tag: string }
+struct Counter {
+  n: i32,
+  tag: string,
+}
 impl Default for Counter {
   fn default() -> Self {
     return Counter { n: 0, tag: "zero" };
   }
 }
-enum Mode { Off, On(i32) }
+enum Mode {
+  Off,
+  On(i32),
+}
 impl Default for Mode {
   fn default() -> Self {
     return Mode.Off;
   }
 }
-struct Two { a: i32, b: i32 }
+struct Two {
+  a: i32,
+  b: i32,
+}
 impl Default for Two {
   fn default() -> Self {
     return Two { a: 7, b: 7 };

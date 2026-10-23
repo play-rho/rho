@@ -4,10 +4,14 @@
 trait Feed[T] {
   fn next(mut self) -> Option[T],
 }
-struct C { n: i32 }
+struct C {
+  n: i32,
+}
 impl Feed for C {
   fn next(mut self) -> Option[i32] {
     return Option.None;
   }
 }
-fn main() -> i32 { return 0; }
+fn main() -> i32 {
+  return 0;
+}

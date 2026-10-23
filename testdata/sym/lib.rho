@@ -1,7 +1,7 @@
 // symbol-policy fixture (H1.23): one pub fn, one private fn — a
 // lib artifact names only the pub one; -g names both
 pub struct Q {
-  v: i32,
+  pub v: i32,
 }
 pub fn helper(q: Q) -> i32 {
   return q.v * 2;

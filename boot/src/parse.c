@@ -414,12 +414,14 @@ static Node *parse_struct(P *p) {
     if (!p_at(p, T_RBRACE)) {
         for (;;) {
             Span fsp = p_cur(p)->span;
+            // §29: 'pub' on a field is the package-privacy opt-out
+            bool f_pub = p_eat(p, T_PUB);
             Sym fname = p_expect_ident(p, "a field name");
             if (fname.id == 0) return n;
             p_expect(p, T_COLON, "':' in field");
             Ty *t = parse_type(p);
             if (!t) return n;
-            Field f = { .name = fname, .ty = t, .span = fsp };
+            Field f = { .name = fname, .ty = t, .span = fsp, .is_pub = f_pub };
             APUSH(n->u.struct_.fields, f);
             if (!p_eat(p, T_COMMA)) break;
             if (p_at(p, T_RBRACE)) break;   // trailing comma legal
@@ -460,12 +462,14 @@ static Node *parse_enum(P *p) {
                 if (!p_at(p, T_RBRACE)) {
                     for (;;) {
                         Span fsp = p_cur(p)->span;
+                        // §29 rides variant payload fields identically
+                        bool f_pub = p_eat(p, T_PUB);
                         Sym fname = p_expect_ident(p, "a payload field name");
                         if (fname.id == 0) return n;
                         p_expect(p, T_COLON, "':' in payload field");
                         Ty *t = parse_type(p);
                         if (!t) return n;
-                        Field f = { .name = fname, .ty = t, .span = fsp };
+                        Field f = { .name = fname, .ty = t, .span = fsp, .is_pub = f_pub };
                         APUSH(v.fields, f);
                         if (!p_eat(p, T_COMMA)) break;
                         if (p_at(p, T_RBRACE)) break;

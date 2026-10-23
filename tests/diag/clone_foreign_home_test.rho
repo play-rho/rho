@@ -3,6 +3,10 @@
 // expect: home module
 use clonemod.Foreign;
 impl Clone for Foreign {
-  fn clone(self) -> Self { return Foreign { n: self.n }; }
+  fn clone(self) -> Self {
+    return Foreign { n: self.n };
+  }
 }
-fn main() -> i32 { return 0; }
+fn main() -> i32 {
+  return 0;
+}

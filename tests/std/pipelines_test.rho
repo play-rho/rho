@@ -28,7 +28,7 @@ fn dbl(x: i32) -> i32 {
   return x * 2;
 }
 fn tovec(x: i32) -> Vec[u8] {
-  let mut out = Vec[u8] { buf: [], n: 0 };
+  let mut out: Vec[u8] = Vec.default();
   out.push(x as u8 + 10);
   return out;
 }

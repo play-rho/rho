@@ -1,12 +1,10 @@
 struct Inner {
   v: i64,
 }
-
 struct Outer {
   inner: Inner,
   x: i64,
 }
-
 impl Drop for Outer {
   fn drop(mut self) {
     // the death hook reads a field through the raw block — a
@@ -14,7 +12,6 @@ impl Drop for Outer {
     let t = self.x;
   }
 }
-
 fn main() -> i32 {
   let i = Inner { v: 20 };
   let a = Outer { inner: i, x: 1 };

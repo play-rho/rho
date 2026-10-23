@@ -80,150 +80,152 @@ pub enum NodeKind {
 // (syntax §4.1): [A, B: Eq] = two parameters; [T: Show, Eq] and
 // [A: Show, B] = one parameter plus tail bounds.
 pub struct GParam {
-  name: string,
-  bounds: Vec[string],
+  pub name: string,
+  pub bounds: Vec[string],
 }
 pub fn gparam(name: string) -> GParam {
-  return GParam { name: name, bounds: Vec[string] { buf: [], n: 0 } };
+  return GParam { name: name, bounds: Vec.default() };
 }
 // a parameter: `mut` is a view on handle bindings; a bare `self`
 // receiver carries no type (None renders as _bare in the dump);
 // `...` marks the final variadic rest parameter
 pub struct Param {
-  name: string,
-  ty: Option[Ty],
-  is_mut: bool,
-  variadic: bool,
+  pub name: string,
+  pub ty: Option[Ty],
+  pub is_mut: bool,
+  pub variadic: bool,
 }
 // `line` is the 1-based source line of the field's NAME token (0 =
 // unstamped/synthesized) — fmt's comment law claims leading
-// comments per stamped line (B8.1's exact model)
+// comments per stamped line (B8.1's exact model). `is_pub` is the
+// §29 field-visibility opt-out (a bare field is package-private)
 pub struct Field {
-  name: string,
-  ty: Ty,
-  line: u32,
+  pub name: string,
+  pub ty: Ty,
+  pub line: u32,
+  pub is_pub: bool,
 }
 // an enum variant: form 0 unit, 1 tuple, 2 struct; `line` is the
 // variant NAME's line (0 = unstamped/synthesized)
 pub struct VariantDef {
-  name: string,
-  form: i32,
-  tuple_tys: Vec[Ty],
-  fields: Vec[Field],
-  line: u32,
+  pub name: string,
+  pub form: i32,
+  pub tuple_tys: Vec[Ty],
+  pub fields: Vec[Field],
+  pub line: u32,
 }
 // One node for every grammar production, kind-tagged with optional
 // payloads per kind (partial literals fill the zero-safe defaults).
 // Spans are byte offsets into the normalized (\n-only) text; the
 // end_line stamp for fmt is H1.4 (B2.3) and stays 0 here.
 pub struct Node {
-  kind: NodeKind,
-  span: Span,
-  end_line: u32,
-  is_pub: bool,
+  pub kind: NodeKind,
+  pub span: Span,
+  pub end_line: u32,
+  pub is_pub: bool,
   // W.R11: the resolved intrinsic id (0 = none; the checker sets,
   // the irgen reads — 1..14 mirror boot's INTR_* table)
-  intr: i32,
+  pub intr: i32,
   // W.R5: skip the bounds check — set by the for desugar on ITS
   // OWN generated seq[i] access (the loop guard + the length
   // snapshot + fixed-length slices prove it; type-system law:
   // unproven accesses always keep the check)
-  no_bcheck: bool,
+  pub no_bcheck: bool,
   // names — decl names, the method name, the binder
-  name: string,
+  pub name: string,
   // `fn Owner.name` — "" when the fn is free
-  owner: string,
+  pub owner: string,
   // fn signatures, closures, trait members
-  gparams: Vec[GParam],
-  params: Vec[Param],
-  ret: Option[Ty],
-  body: Option[Node],
+  pub gparams: Vec[GParam],
+  pub params: Vec[Param],
+  pub ret: Option[Ty],
+  pub body: Option[Node],
   // struct declarations
-  fields: Vec[Field],
+  pub fields: Vec[Field],
   // enum declarations
-  variants: Vec[VariantDef],
+  pub variants: Vec[VariantDef],
   // trait members (body-less = signature, with body = default)
-  members: Vec[Node],
+  pub members: Vec[Node],
   // impl declarations
-  trait_segs: Vec[string],
-  target: string,
-  targs: Vec[string],
-  methods: Vec[Node],
+  pub trait_segs: Vec[string],
+  pub target: string,
+  pub targs: Vec[string],
+  pub methods: Vec[Node],
   // §25: a `derive Trait for T;` desugar — no members, the
   // native default IS the body
-  derived: bool,
+  pub derived: bool,
   // const / static / extern
-  ty_ann: Option[Ty],
-  init: Option[Node],
+  pub ty_ann: Option[Ty],
+  pub init: Option[Node],
   // use (the brace form expands to one node per item)
-  use_segs: Vec[string],
-  use_as: string,
-  use_star: bool,
+  pub use_segs: Vec[string],
+  pub use_as: string,
+  pub use_star: bool,
   // test blocks
-  test_name: string,
+  pub test_name: string,
   // statements
-  stmts: Vec[Node],
-  tail: Option[Node],
-  expr1: Option[Node],
-  is_mut: bool,
-  plain: bool,
-  assign_op: string,
-  lhs: Option[Node],
-  rhs: Option[Node],
-  cond: Option[Node],
-  then_blk: Option[Node],
-  else_blk: Option[Node],
-  label: string,
-  scrutinee: Option[Node],
-  arms: Vec[Node],
-  guard: Option[Node],
+  pub stmts: Vec[Node],
+  pub tail: Option[Node],
+  pub expr1: Option[Node],
+  pub is_mut: bool,
+  pub plain: bool,
+  pub assign_op: string,
+  pub lhs: Option[Node],
+  pub rhs: Option[Node],
+  pub cond: Option[Node],
+  pub then_blk: Option[Node],
+  pub else_blk: Option[Node],
+  pub label: string,
+  pub scrutinee: Option[Node],
+  pub arms: Vec[Node],
+  pub guard: Option[Node],
   // expressions
-  ival: u64,
-  fval: f64,
-  bval: bool,
-  sval: string,
+  pub ival: u64,
+  pub fval: f64,
+  pub bval: bool,
+  pub sval: string,
   // verbatim triple-quoted source (fmt replay only)
-  triple: bool,
+  pub triple: bool,
   // path / variant / struct-lit type paths
-  segs: Vec[string],
+  pub segs: Vec[string],
   // struct-lit explicit generics (Pair[i32, string] { ... })
-  texprs: Vec[Ty],
+  pub texprs: Vec[Ty],
   // aggregate field names / values
-  fnames: Vec[string],
-  fvals: Vec[Node],
-  callee: Option[Node],
-  args: Vec[Node],
-  arg_mut: Vec[bool],
-  arg_names: Vec[string],
-  idx: Option[Node],
-  lo: Option[Node],
-  hi: Option[Node],
+  pub fnames: Vec[string],
+  pub fvals: Vec[Node],
+  pub callee: Option[Node],
+  pub args: Vec[Node],
+  pub arg_mut: Vec[bool],
+  pub arg_names: Vec[string],
+  pub idx: Option[Node],
+  pub lo: Option[Node],
+  pub hi: Option[Node],
   // make([]T, count[, fill])
-  elem: Option[Ty],
-  count: Option[Node],
-  fill: Option[Node],
+  pub elem: Option[Ty],
+  pub count: Option[Node],
+  pub fill: Option[Node],
   // operator spellings ("+", "<<", "-" for unary)
-  op: string,
+  pub op: string,
   // `as` target
-  to: Option[Ty],
+  pub to: Option[Ty],
   // W.R10: the two-segment extern's module string ("" = one-segment)
-  ext_mod: string,
+  pub ext_mod: string,
   // patterns: positional subpatterns / field subpatterns
-  pats: Vec[Node],
-  fpats: Vec[Node],
+  pub pats: Vec[Node],
+  pub fpats: Vec[Node],
   // W.0.2.3i3: a Return parsed from 'become' (§28.1) — the
   // guaranteed tail call; checker laws + lowering differ, every
   // other walk treats it as the return it desugars into
-  is_become: bool,
+  pub is_become: bool,
 }
 pub fn node(kind: NodeKind, sp: Span) -> Node {
-  return Node { kind: kind, span: sp, end_line: 0, is_pub: false, intr: 0, no_bcheck: false, name: "", owner: "", gparams: Vec[GParam] { buf: [], n: 0 }, params: Vec[Param] { buf: [], n: 0 }, ret: Option.None, body: Option.None, fields: Vec[Field] { buf: [], n: 0 }, variants: Vec[VariantDef] { buf: [], n: 0 }, members: Vec[Node] { buf: [], n: 0 }, trait_segs: Vec[string] { buf: [], n: 0 }, target: "", targs: Vec[string] { buf: [], n: 0 }, methods: Vec[Node] { buf: [], n: 0 }, derived: false, ty_ann: Option.None, init: Option.None, use_segs: Vec[string] { buf: [], n: 0 }, use_as: "", use_star: false, test_name: "", stmts: Vec[Node] { buf: [], n: 0 }, tail: Option.None, expr1: Option.None, is_mut: false, plain: false, assign_op: "", lhs: Option.None, rhs: Option.None, cond: Option.None, then_blk: Option.None, else_blk: Option.None, label: "", scrutinee: Option.None, arms: Vec[Node] { buf: [], n: 0 }, guard: Option.None, ival: 0, fval: 0.0, bval: false, sval: "", triple: false, segs: Vec[string] { buf: [], n: 0 }, texprs: Vec[Ty] { buf: [], n: 0 }, fnames: Vec[string] { buf: [], n: 0 }, fvals: Vec[Node] { buf: [], n: 0 }, callee: Option.None, args: Vec[Node] { buf: [], n: 0 }, arg_mut: Vec[bool] { buf: [], n: 0 }, arg_names: Vec[string] { buf: [], n: 0 }, idx: Option.None, lo: Option.None, hi: Option.None, elem: Option.None, count: Option.None, fill: Option.None, op: "", to: Option.None, ext_mod: "", pats: Vec[Node] { buf: [], n: 0 }, fpats: Vec[Node] { buf: [], n: 0 }, is_become: false };
+  return Node { kind: kind, span: sp, end_line: 0, is_pub: false, intr: 0, no_bcheck: false, name: "", owner: "", gparams: Vec.default(), params: Vec.default(), ret: Option.None, body: Option.None, fields: Vec.default(), variants: Vec.default(), members: Vec.default(), trait_segs: Vec.default(), target: "", targs: Vec.default(), methods: Vec.default(), derived: false, ty_ann: Option.None, init: Option.None, use_segs: Vec.default(), use_as: "", use_star: false, test_name: "", stmts: Vec.default(), tail: Option.None, expr1: Option.None, is_mut: false, plain: false, assign_op: "", lhs: Option.None, rhs: Option.None, cond: Option.None, then_blk: Option.None, else_blk: Option.None, label: "", scrutinee: Option.None, arms: Vec.default(), guard: Option.None, ival: 0, fval: 0.0, bval: false, sval: "", triple: false, segs: Vec.default(), texprs: Vec.default(), fnames: Vec.default(), fvals: Vec.default(), callee: Option.None, args: Vec.default(), arg_mut: Vec.default(), arg_names: Vec.default(), idx: Option.None, lo: Option.None, hi: Option.None, elem: Option.None, count: Option.None, fill: Option.None, op: "", to: Option.None, ext_mod: "", pats: Vec.default(), fpats: Vec.default(), is_become: false };
 }
 pub struct ParsedFile {
-  decls: Vec[Node],
+  pub decls: Vec[Node],
   // the comment side-table rides the parse (B2.3: fmt replays
   // comments from it; they never form tokens)
-  comments: Vec[Comment],
+  pub comments: Vec[Comment],
 }
 // true when the node can carry a value — expression kinds plus the
 // control forms usable as expressions
@@ -242,20 +244,20 @@ pub fn is_expr(n: Node) -> bool {
 }
 // ---- token plumbing ---------------------------------------------------------------------
 pub struct P {
-  toks: Vec[Token],
-  pos: i32,
+  pub toks: Vec[Token],
+  pub pos: i32,
   // struct literals are unavailable in condition/scrutinee position
   // (syntax §6.2): the '{' there belongs to the following block
-  no_struct_lit: bool,
+  pub no_struct_lit: bool,
   // the normalized text — end_line stamps count its newlines (B2.3)
-  text: string,
+  pub text: string,
   // byte offset where each 1-based line starts — line stamps
   // binary-search this table (a per-stamp newline scan is O(n^2)
   // over a whole file; fmt's comment law rides the same stamps)
-  line_starts: Vec[u32],
+  pub line_starts: Vec[u32],
 }
 pub fn p_new(toks: Vec[Token], text: string) -> P {
-  let mut starts = Vec[u32] { buf: [], n: 0 };
+  let mut starts: Vec[u32] = Vec.default();
   starts.push(0);
   let n = len(text);
   let mut i: usize = 0;
@@ -430,7 +432,7 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
       },
     };
     if p_eat(mut p, TokKind.Comma) {
-      let mut elems = Vec[Ty] { buf: [], n: 0 };
+      let mut elems: Vec[Ty] = Vec.default();
       elems.push(first);
       loop {
         if p_at(p, TokKind.RP) {
@@ -542,7 +544,7 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
         return Result.Err(e);
       },
     }
-    let mut ps = Vec[Ty] { buf: [], n: 0 };
+    let mut ps: Vec[Ty] = Vec.default();
     if !p_at(p, TokKind.RP) {
       loop {
         let t = match parse_type(mut p) {
@@ -637,7 +639,7 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
       return Result.Ok(Ty.Atomic(one2));
     }
     p.pos = p.pos + 1;
-    let mut args = Vec[Ty] { buf: [], n: 0 };
+    let mut args: Vec[Ty] = Vec.default();
     if p_at(p, TokKind.LBrack) {
       p.pos = p.pos + 1;
       loop {
@@ -668,7 +670,7 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
 }
 // ---- generics -----------------------------------------------------------------------------
 pub fn parse_generics(mut p: P) -> Result[Vec[GParam], string] {
-  let mut out = Vec[GParam] { buf: [], n: 0 };
+  let mut out: Vec[GParam] = Vec.default();
   if !p_eat(mut p, TokKind.LBrack) {
     return Result.Ok(out);
   }
@@ -718,7 +720,7 @@ pub fn parse_generics(mut p: P) -> Result[Vec[GParam], string] {
 // param := 'mut'? 'self' | 'mut'? ident ':' type '...'?
 // No trailing comma in parameter lists (syntax §4.1).
 pub fn parse_params(mut p: P) -> Result[Vec[Param], string] {
-  let mut out = Vec[Param] { buf: [], n: 0 };
+  let mut out: Vec[Param] = Vec.default();
   match p_expect(mut p, TokKind.LP, "'('") {
     Result.Ok(_) => {},
     Result.Err(e) => {

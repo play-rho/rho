@@ -28,6 +28,7 @@ use model.IrBlock;
 use model.IrFunc;
 use model.block_new;
 use std.collections.Vec;
+use std.collections.vec_of;
 // ---- the pass table ---------------------------------------------------------------------
 pub fn run_pass(name: string, f: IrFunc) -> Result[IrFunc, string] {
   if name == "fold" {
@@ -45,7 +46,7 @@ pub fn run_pass(name: string, f: IrFunc) -> Result[IrFunc, string] {
   return Result.Err("unknown pass '" + name + "'");
 }
 pub fn pass_names() -> Vec[string] {
-  let mut out = Vec[string] { buf: [], n: 0 };
+  let mut out: Vec[string] = Vec.default();
   out.push("fold");
   out.push("tco");
   out.push("concat");
@@ -485,7 +486,7 @@ fn subst_op(mut ob: OpRef, sub: Vec[Option[Val]], cast_imm: bool) {
       return;
     },
     IrOp.Call(name, args) => {
-      let mut out = Vec[Val] { buf: [], n: 0 };
+      let mut out: Vec[Val] = Vec.default();
       let mut i: usize = 0;
       while i < args.len() {
         out.push(subst_val(args.get(i).get(), sub));
@@ -520,7 +521,7 @@ fn subst_op(mut ob: OpRef, sub: Vec[Option[Val]], cast_imm: bool) {
     // (Reg->Reg forwarding rides the register); the sub/width
     // payload is opaque
     IrOp.Atomic(asub, wide, aoff, ops) => {
-      let mut out = Vec[Val] { buf: [], n: 0 };
+      let mut out: Vec[Val] = Vec.default();
       let mut i: usize = 0;
       while i < ops.len() {
         out.push(subst_val(ops.get(i).get(), sub));
@@ -546,7 +547,7 @@ fn subst_op(mut ob: OpRef, sub: Vec[Option[Val]], cast_imm: bool) {
       return;
     },
     IrOp.EnumCtor(args, n) => {
-      let mut out = Vec[Val] { buf: [], n: 0 };
+      let mut out: Vec[Val] = Vec.default();
       let mut i: usize = 0;
       while i < args.len() {
         out.push(subst_val(args.get(i).get(), sub));
@@ -595,7 +596,7 @@ fn subst_term(mut tb: TermRef, sub: Vec[Option[Val]]) {
       return;
     },
     Term.Br(b, args) => {
-      let mut out = Vec[Val] { buf: [], n: 0 };
+      let mut out: Vec[Val] = Vec.default();
       let mut i: usize = 0;
       while i < args.len() {
         out.push(subst_val(args.get(i).get(), sub));
@@ -605,13 +606,13 @@ fn subst_term(mut tb: TermRef, sub: Vec[Option[Val]]) {
       return;
     },
     Term.BrIf(c, bt, at, be, ae) => {
-      let mut a1 = Vec[Val] { buf: [], n: 0 };
+      let mut a1: Vec[Val] = Vec.default();
       let mut i: usize = 0;
       while i < at.len() {
         a1.push(subst_val(at.get(i).get(), sub));
         i = i + 1;
       }
-      let mut a2 = Vec[Val] { buf: [], n: 0 };
+      let mut a2: Vec[Val] = Vec.default();
       let mut j: usize = 0;
       while j < ae.len() {
         a2.push(subst_val(ae.get(j).get(), sub));
@@ -657,17 +658,17 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
   // the defining block per register (-1: a param or undefined);
   // a register read past its own block must keep its defining
   // instruction (Const or folded) materialized
-  let mut def_block = Vec[i32] { buf: make([]i32, nf.next_reg as i32, -1), n: nf.next_reg as usize };
-  let mut ext_used = Vec[bool] { buf: make([]bool, nf.next_reg as i32, false), n: nf.next_reg as usize };
+  let mut def_block = vec_of(make([]i32, nf.next_reg as i32, -1));
+  let mut ext_used = vec_of(make([]bool, nf.next_reg as i32, false));
   // regs read as CallFn ARGUMENTS (defect 82): the emission types
   // those lanes off the register (IrTy carries no fn signature),
   // so their Const materializations must never fold into uses
-  let mut callfn_arg = Vec[bool] { buf: make([]bool, nf.next_reg as i32, false), n: nf.next_reg as usize };
+  let mut callfn_arg = vec_of(make([]bool, nf.next_reg as i32, false));
   // regs read as Cast OPERANDS (defect 82's float twin, session
   // 58): the cast's source lane is the register's own — an f64
   // immediate substituted for an f32-laned const lost its
   // demoted reading (0.1-at-f32 printed as the raw f64)
-  let mut cast_op = Vec[bool] { buf: make([]bool, nf.next_reg as i32, false), n: nf.next_reg as usize };
+  let mut cast_op = vec_of(make([]bool, nf.next_reg as i32, false));
   {
     let mut bi0: usize = 0;
     while bi0 < nf.blocks.len() {
@@ -716,8 +717,8 @@ pub fn fold_func(f: IrFunc) -> IrFunc {
   let mut bi: usize = 0;
   while bi < nf.blocks.len() {
     let b = nf.blocks.get(bi).get();
-    let mut sub = Vec[Option[Val]] { buf: make([]Option[Val], nf.next_reg as i32, Option.None), n: nf.next_reg as usize };
-    let mut kept = Vec[Inst] { buf: [], n: 0 };
+    let mut sub = vec_of(make([]Option[Val], nf.next_reg as i32, Option.None));
+    let mut kept: Vec[Inst] = Vec.default();
     let mut trapped = false;
     let mut ii: usize = 0;
     while ii < b.insts.len() {
@@ -1082,7 +1083,7 @@ pub fn tco_func(f: IrFunc) -> IrFunc {
       Option.Some(args) => {
         // drop the call, keep the epilogue releases, branch to
         // the entry with the new row
-        let mut kept = Vec[Inst] { buf: [], n: 0 };
+        let mut kept: Vec[Inst] = Vec.default();
         let mut k: usize = 0;
         while k < call_idx as usize {
           kept.push(b.insts.get(k).get());
@@ -1163,7 +1164,7 @@ pub fn concat_flat(f: IrFunc) -> IrFunc {
                   jj = jj + 1;
                 }
                 if left_cat && single_use(nf, l, bi as u32, ii) {
-                  let mut nargs = Vec[Val] { buf: [], n: 0 };
+                  let mut nargs: Vec[Val] = Vec.default();
                   nargs.push(args.get(0).get());
                   nargs.push(args.get(1).get());
                   let repl = Inst { dst: ins.dst, op: IrOp.Call("k.append", nargs) };
@@ -1205,17 +1206,17 @@ pub fn concat_flat(f: IrFunc) -> IrFunc {
 pub fn escape_func(f: IrFunc) -> IrFunc {
   let mut nf = f;
   let nr = nf.next_reg as usize;
-  let mut cand_of = Vec[i32] { buf: make([]i32, nr, -1), n: nr };
-  let mut cands = Vec[u32] { buf: [], n: 0 };
-  let mut bad = Vec[bool] { buf: [], n: 0 };
+  let mut cand_of = vec_of(make([]i32, nr, -1));
+  let mut cands: Vec[u32] = Vec.default();
+  let mut bad: Vec[bool] = Vec.default();
   // per candidate: the load dsts (for the CallFn-arg guard) and
   // the offset/type pairs (consistency: one lane per offset)
-  let mut ldsts = Vec[Vec[u32]] { buf: [], n: 0 };
-  let mut coffs = Vec[Vec[u32]] { buf: [], n: 0 };
-  let mut ctys = Vec[Vec[IrTy]] { buf: [], n: 0 };
-  let mut def_block = Vec[i32] { buf: make([]i32, nr, -1), n: nr };
+  let mut ldsts: Vec[Vec[u32]] = Vec.default();
+  let mut coffs: Vec[Vec[u32]] = Vec.default();
+  let mut ctys: Vec[Vec[IrTy]] = Vec.default();
+  let mut def_block = vec_of(make([]i32, nr, -1));
   // regs read as CallFn ARGUMENTS (defect 82)
-  let mut callfn_arg = Vec[bool] { buf: make([]bool, nr, false), n: nr };
+  let mut callfn_arg = vec_of(make([]bool, nr, false));
   let mut bi0: usize = 0;
   while bi0 < nf.blocks.len() {
     let b0 = nf.blocks.get(bi0).get();
@@ -1244,9 +1245,9 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
                   cand_of.set(ins.dst as usize, cands.len() as i32);
                   cands.push(ins.dst);
                   bad.push(false);
-                  ldsts.push(Vec[u32] { buf: [], n: 0 });
-                  coffs.push(Vec[u32] { buf: [], n: 0 });
-                  ctys.push(Vec[IrTy] { buf: [], n: 0 });
+                  ldsts.push(Vec.default());
+                  coffs.push(Vec.default());
+                  ctys.push(Vec.default());
                 }
               },
               _ => {},
@@ -1267,7 +1268,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   // memory. An alias is the dst of Retain(x) in the alloc's own
   // defining block with x already mapping to the candidate; a
   // retain anywhere else escapes. iterated to a fixpoint.
-  let mut alias_cand = Vec[i32] { buf: make([]i32, nr, -1), n: nr };
+  let mut alias_cand = vec_of(make([]i32, nr, -1));
   let mut changed = true;
   while changed {
     changed = false;
@@ -1447,7 +1448,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
     ci3 = ci3 + 1;
   }
   // rewrite: substitute the loads, drop the allocs/stores/releases
-  let mut live = Vec[bool] { buf: [], n: 0 };
+  let mut live: Vec[bool] = Vec.default();
   {
     let mut ci: usize = 0;
     while ci < cands.len() {
@@ -1483,9 +1484,9 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   // the same program order, so a monotone cursor resolves each
   // store's id in O(1) (the linear esc_store_id scan was the
   // pass's quadratic term; measured: battery_selfrun 290s->177s)
-  let mut s_cand = Vec[i32] { buf: [], n: 0 };
-  let mut s_val = Vec[Val] { buf: [], n: 0 };
-  let mut s_first = Vec[i32] { buf: make([]i32, nf.blocks.len(), -1), n: nf.blocks.len() };
+  let mut s_cand: Vec[i32] = Vec.default();
+  let mut s_val: Vec[Val] = Vec.default();
+  let mut s_first = vec_of(make([]i32, nf.blocks.len(), -1));
   {
     let mut bi: usize = 0;
     while bi < nf.blocks.len() {
@@ -1517,12 +1518,12 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
     }
   };
   // the load sites (live candidates only): block, idx, dst, cand
-  let mut ld_blk = Vec[u32] { buf: [], n: 0 };
-  let mut ld_idx = Vec[i32] { buf: [], n: 0 };
-  let mut ld_dst = Vec[u32] { buf: [], n: 0 };
-  let mut ld_cand = Vec[i32] { buf: [], n: 0 };
-  let mut ld_off = Vec[u32] { buf: [], n: 0 };
-  let mut ld_ans = Vec[Vec[i32]] { buf: [], n: 0 };
+  let mut ld_blk: Vec[u32] = Vec.default();
+  let mut ld_idx: Vec[i32] = Vec.default();
+  let mut ld_dst: Vec[u32] = Vec.default();
+  let mut ld_cand: Vec[i32] = Vec.default();
+  let mut ld_off: Vec[u32] = Vec.default();
+  let mut ld_ans: Vec[Vec[i32]] = Vec.default();
   {
     let mut bi: usize = 0;
     while bi < nf.blocks.len() {
@@ -1541,7 +1542,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
                   ld_dst.push(ins.dst);
                   ld_cand.push(ci);
                   ld_off.push(off);
-                  ld_ans.push(Vec[i32] { buf: [], n: 0 });
+                  ld_ans.push(Vec.default());
                 }
               },
               _ => {},
@@ -1555,11 +1556,11 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
     }
   };
   // successors per block (from the terminators)
-  let mut succs = Vec[Vec[u32]] { buf: [], n: 0 };
+  let mut succs: Vec[Vec[u32]] = Vec.default();
   {
     let mut bi: usize = 0;
     while bi < nf.blocks.len() {
-      let mut ss = Vec[u32] { buf: [], n: 0 };
+      let mut ss: Vec[u32] = Vec.default();
       match nf.blocks.get(bi).get().term {
         Term.Br(bt, _) => {
           ss.push(bt);
@@ -1576,12 +1577,12 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   };
   // the per-block in-states (sparse) and reachability
   let nb = nf.blocks.len();
-  let mut reached = Vec[bool] { buf: make([]bool, nb, false), n: nb };
-  let mut instate = Vec[EscState] { buf: [], n: 0 };
+  let mut reached = vec_of(make([]bool, nb, false));
+  let mut instate: Vec[EscState] = Vec.default();
   {
     let mut bi: usize = 0;
     while bi < nb {
-      instate.push(EscState { keys: Vec[i32] { buf: [], n: 0 }, sets: Vec[Vec[i32]] { buf: [], n: 0 } });
+      instate.push(EscState { keys: Vec.default(), sets: Vec.default() });
       bi = bi + 1;
     }
   };
@@ -1612,7 +1613,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
                 if ci >= 0 && !bad.get(ci as usize).get() {
                   // a strong update: this store is the only one
                   // that may be last from here to the block's end
-                  let mut one = Vec[i32] { buf: [], n: 0 };
+                  let mut one: Vec[i32] = Vec.default();
                   one.push(scur);
                   scur = scur + 1;
                   esc_sp_set(mut st.keys, mut st.sets, ci * 128 + off as i32, one);
@@ -1671,7 +1672,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   }
   // the per-load decision: singleton (or all-equal) sets
   // substitute; anything else rejects the candidate
-  let mut sub = Vec[Option[Val]] { buf: make([]Option[Val], nr, Option.None), n: nr };
+  let mut sub = vec_of(make([]Option[Val], nr, Option.None));
   {
     let mut j: usize = 0;
     while j < ld_dst.len() {
@@ -1685,7 +1686,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
         continue;
       }
       // the distinct ids in the answer
-      let mut ids = Vec[i32] { buf: [], n: 0 };
+      let mut ids: Vec[i32] = Vec.default();
       let mut q: usize = 0;
       while q < ans.len() {
         esc_set_add(mut ids, ans.get(q).get());
@@ -1767,7 +1768,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   let mut rw: usize = 0;
   while rw < nf.blocks.len() {
     let b = nf.blocks.get(rw).get();
-    let mut kept = Vec[Inst] { buf: [], n: 0 };
+    let mut kept: Vec[Inst] = Vec.default();
     let mut ii: usize = 0;
     while ii < b.insts.len() {
       let ins = b.insts.get(ii).get();
@@ -2073,10 +2074,10 @@ fn esc_sp_set(mut keys: Vec[i32], mut sets: Vec[Vec[i32]], key: i32, s: Vec[i32]
 fn esc_sp_get(keys: Vec[i32], sets: Vec[Vec[i32]], key: i32) -> Vec[i32] {
   let i = esc_sp_find(keys, key);
   if i < 0 {
-    return Vec[i32] { buf: [], n: 0 };
+    return Vec.default();
   }
   let sv = sets.get(i as usize).get();
-  let mut out = Vec[i32] { buf: [], n: 0 };
+  let mut out: Vec[i32] = Vec.default();
   let mut q: usize = 0;
   while q < sv.len() {
     out.push(sv.get(q).get());
@@ -2085,13 +2086,13 @@ fn esc_sp_get(keys: Vec[i32], sets: Vec[Vec[i32]], key: i32) -> Vec[i32] {
   return out;
 }
 fn esc_sp_copy(st: EscState) -> EscState {
-  let mut keys = Vec[i32] { buf: [], n: 0 };
-  let mut sets = Vec[Vec[i32]] { buf: [], n: 0 };
+  let mut keys: Vec[i32] = Vec.default();
+  let mut sets: Vec[Vec[i32]] = Vec.default();
   let mut i: usize = 0;
   while i < st.keys.len() {
     keys.push(st.keys.get(i).get());
     let sv = st.sets.get(i).get();
-    let mut one = Vec[i32] { buf: [], n: 0 };
+    let mut one: Vec[i32] = Vec.default();
     let mut q: usize = 0;
     while q < sv.len() {
       one.push(sv.get(q).get());
@@ -2113,7 +2114,7 @@ fn esc_sp_join(mut dst: EscState, src: EscState) -> bool {
     let sv = src.sets.get(i).get();
     let j = esc_sp_find(dst.keys, key);
     if j < 0 {
-      let mut one = Vec[i32] { buf: [], n: 0 };
+      let mut one: Vec[i32] = Vec.default();
       let mut q: usize = 0;
       while q < sv.len() {
         one.push(sv.get(q).get());

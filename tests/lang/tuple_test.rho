@@ -35,9 +35,14 @@
 // out: arg=3
 // out: ret=9 8
 use std.collections.Vec;
-struct Pt { x: i32, y: i32 }
+struct Pt {
+  x: i32,
+  y: i32,
+}
 impl Show for Pt {
-  fn to_str(self) -> string { return "Pt"; }
+  fn to_str(self) -> string {
+    return "Pt";
+  }
 }
 fn sum2(t: (i32, i64)) -> i32 {
   return t.0 as i32 + t.1 as i32;
@@ -74,27 +79,47 @@ fn main() -> i32 {
   // a variant payload, a guard, and an or-pattern
   let s = (1, "x");
   match s {
-    (n, x) => { printf("pat={} {}\n", n, x); },
+    (n, x) => {
+      printf("pat={} {}\n", n, x);
+    },
   }
   match (0, "zero") {
-    (1, w) => { printf("litpat={}\n", w); },
-    (0, w) => { printf("litpat={}\n", w); },
-    _ => { printf("litpat=none\n"); },
+    (1, w) => {
+      printf("litpat={}\n", w);
+    },
+    (0, w) => {
+      printf("litpat={}\n", w);
+    },
+    _ => {
+      printf("litpat=none\n");
+    },
   }
   let o = Option.Some((5, 6));
   match o {
-    Option.Some((x, y)) => { printf("nested={} {}\n", x, y); },
-    Option.None => { printf("nested=none\n"); },
+    Option.Some((x, y)) => {
+      printf("nested={} {}\n", x, y);
+    },
+    Option.None => {
+      printf("nested=none\n");
+    },
   }
   match (1, 2) {
-    (n, _) if n > 0 => { printf("guard={}\n", n); },
-    _ => { printf("guard=0\n"); },
+    (n, _) if n > 0 => {
+      printf("guard={}\n", n);
+    },
+    _ => {
+      printf("guard=0\n");
+    },
   }
   // or-patterns bind the identical name set (the §7 law) — the
   // tuple element carries it
   match (1, "y") {
-    (0, w) | (1, w) => { printf("orpat={}\n", w); },
-    _ => { printf("orpat=none\n"); },
+    (0, w) | (1, w) => {
+      printf("orpat={}\n", w);
+    },
+    _ => {
+      printf("orpat=none\n");
+    },
   }
   // a NESTED row binder inside the or-alternative (the join-temp
   // law's deep shape — both parkings pinned: the first
@@ -102,21 +127,40 @@ fn main() -> i32 {
   // class W.0.2.5b's oj threading fixed)
   let nt: (i32, (i32, i32)) = (1, (5, 6));
   match nt {
-    (1, (b, c)) | (0, (b, c)) => { printf("ornest={} {}\n", b, c); },
-    _ => { printf("ornest=none\n"); },
+    (1, (b, c)) | (0, (b, c)) => {
+      printf("ornest={} {}\n", b, c);
+    },
+    _ => {
+      printf("ornest=none\n");
+    },
   }
   match nt {
-    (9, (b, c)) | (1, (b, c)) => { printf("ornest2={} {}\n", b, c); },
-    _ => { printf("ornest2=none\n"); },
+    (9, (b, c)) | (1, (b, c)) => {
+      printf("ornest2={} {}\n", b, c);
+    },
+    _ => {
+      printf("ornest2=none\n");
+    },
   }
   // == and hash: slotwise defaults, hash congruent with ==
   let u = (1, "x");
   let v2 = (1, "y");
-  if s == u { printf("eq=1\n"); } else { printf("eq=0\n"); }
-  if s != v2 { printf("ne=1\n"); } else { printf("ne=0\n"); }
-  if s == v2 { printf("bad=1\n"); } else { printf("bad=0\n"); }
-  printf("hash={} {} {}\n", s.hash() == u.hash(),
-         s.hash() == s.hash(), s.hash() == v2.hash());
+  if s == u {
+    printf("eq=1\n");
+  } else {
+    printf("eq=0\n");
+  }
+  if s != v2 {
+    printf("ne=1\n");
+  } else {
+    printf("ne=0\n");
+  }
+  if s == v2 {
+    printf("bad=1\n");
+  } else {
+    printf("bad=0\n");
+  }
+  printf("hash={} {} {}\n", s.hash() == u.hash(), s.hash() == s.hash(), s.hash() == v2.hash());
   // the {} builtin rendering: bare strings, nested tuples, the
   // 1-tuple's comma, and the width/align directives around it
   printf("show={}\n", (1, "x", 2.5, true));
@@ -124,15 +168,19 @@ fn main() -> i32 {
   printf("one-show={}\n", one);
   printf("width=[{:^11}]\n", (1, "x"));
   // generics: a Vec of tuples, Option of a tuple
-  let mut xs = Vec[(i32, i64)] { buf: [], n: 0 };
+  let mut xs: Vec[(i32, i64)] = Vec.default();
   xs.push((2, 3));
   xs.push((4, 5));
   let row = xs.get(0).get_or((0, 0));
   printf("gen={} {}\n", row.0, row.1 as i32);
   let po: Option[(i32, i32)] = Option.Some((8, 9));
   match po {
-    Option.Some((x, y)) => { printf("opt={}\n", x); },
-    Option.None => { printf("opt=none\n"); },
+    Option.Some((x, y)) => {
+      printf("opt={}\n", x);
+    },
+    Option.None => {
+      printf("opt=none\n");
+    },
   }
   // assignment copies the row (the enum-value law: lanes, borrows)
   let mut cp = (1, 2);

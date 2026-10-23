@@ -80,4 +80,8 @@ void mods_overlay_set(const char *path, const char *norm_text);
 bool mods_overlay_has(const char *path);
 const char *mod_dir_of(const char *path);
 
+// §29 (W.0.3.0a): the field-visibility predicate — is `path` inside
+// package directory `pkg`? The item-privacy law's own check, shared.
+bool mods_path_in_package(const char *path, const char *pkg);
+
 #endif // MODS_H

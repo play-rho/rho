@@ -8,7 +8,11 @@ enum W {
 }
 fn main() -> i32 {
   match W.Big(9223372036854775807) {
-    W.Big(9223372036854775808) => { return 1; },
-    W.Big(_) => { return 0; },
+    W.Big(9223372036854775808) => {
+      return 1;
+    },
+    W.Big(_) => {
+      return 0;
+    },
   }
 }

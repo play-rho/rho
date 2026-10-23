@@ -3,4 +3,6 @@
 fn probe(a: Atomic[i32], b: Atomic[i32]) -> bool {
   return a == b;
 }
-fn main() -> i32 { return 0; }
+fn main() -> i32 {
+  return 0;
+}

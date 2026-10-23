@@ -36,7 +36,9 @@
 // out: outer box dying
 // out: inner 9 dead
 // out: drop 1
-struct Guard { n: i32 }
+struct Guard {
+  n: i32,
+}
 impl Drop for Guard {
   fn drop(mut self) {
     printf("drop {}\n", self.n);
@@ -49,17 +51,22 @@ fn Guard.close(mut self) -> i32 {
   return 0;
 }
 fn scoped() -> i32 {
-  let b = Guard{n: 2};
+  let b = Guard { n: 2 };
   printf("mid\n");
   return 0;
 }
-struct Inner { n: i32 }
+struct Inner {
+  n: i32,
+}
 impl Drop for Inner {
   fn drop(mut self) {
     printf("inner {} dead\n", self.n);
   }
 }
-struct Outer { tag: string, kid: Inner }
+struct Outer {
+  tag: string,
+  kid: Inner,
+}
 impl Drop for Outer {
   fn drop(mut self) {
     // the hook sees its fields alive: the kid's own death prints
@@ -68,63 +75,69 @@ impl Drop for Outer {
   }
 }
 fn shared() -> i32 {
-  let a = Guard{n: 7};
+  let a = Guard { n: 7 };
   let b = a;
   printf("shared once\n");
   return 0;
 }
 fn helper_probe() -> i32 {
-  let mut g = Guard{n: 4};
+  let mut g = Guard { n: 4 };
   g.close();
   return 0;
 }
-struct Deferred { n: i32 }
+struct Deferred {
+  n: i32,
+}
 impl Drop for Deferred {
   fn drop(mut self) {
     printf("drop {}\n", self.n);
   }
 }
 fn defer_scope() -> i32 {
-  let d = Deferred{n: 5};
+  let d = Deferred { n: 5 };
   defer printf("deferred\n");
   return 0;
 }
 use std.collections.Vec;
-struct Cell { v: i32 }
+struct Cell {
+  v: i32,
+}
 impl Drop for Cell {
   fn drop(mut self) {
     printf("cell {} dead\n", self.v);
   }
 }
 fn container() -> i32 {
-  let mut v = Vec[Cell] { buf: [], n: 0 };
-  v.push(Cell{v: 10});
-  v.push(Cell{v: 20});
+  let mut v: Vec[Cell] = Vec.default();
+  v.push(Cell { v: 10 });
+  v.push(Cell { v: 20 });
   printf("vec body done\n");
   return 0;
 }
 fn captured() -> i32 {
-  let g = Guard{n: 8};
+  let g = Guard { n: 8 };
   let f = fn() -> i32 {
     return g.n;
   };
   printf("use={}\n", f());
   return 0;
 }
-struct WeakTarget { n: i32 }
+struct WeakTarget {
+  n: i32,
+}
 fn mkweak() -> weak[WeakTarget] {
-  let t = WeakTarget{n: 3};
+  let t = WeakTarget { n: 3 };
   return weak.from(t);
 }
 fn main() -> i32 {
-  let a = Guard{n: 1};
+  let a = Guard { n: 1 };
   scoped();
   printf("end\n");
   printf("--\n");
-  let o = Outer{tag: "box", kid: Inner{n: 9}};
+  let o = Outer { tag: "box", kid: Inner { n: 9 } };
   printf("--\n");
-  let mut x = Inner{n: 1};
-  x = Inner{n: 2};
+  let mut x = Inner { n: 1 };
+  x = Inner { n: 2 };
   printf("after overwrite\n");
   printf("--\n");
   shared();

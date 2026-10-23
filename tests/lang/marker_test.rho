@@ -5,11 +5,17 @@
 // out: sent=5
 // out: both=6
 // out: chain=5
-trait Sendable { }
-struct Msg { v: i32 }
-impl Sendable for Msg { }
-trait Tagged { }
-impl Tagged for Msg { }
+trait Sendable {
+}
+struct Msg {
+  v: i32,
+}
+impl Sendable for Msg {
+}
+trait Tagged {
+}
+impl Tagged for Msg {
+}
 fn send[T: Sendable](m: T) -> i32 {
   return 5;
 }
@@ -20,7 +26,7 @@ fn chain[T: Sendable](m: T) -> i32 {
   return send(m);
 }
 fn main() -> i32 {
-  let m = Msg{v: 5};
+  let m = Msg { v: 5 };
   printf("sent={}\n", send(m));
   printf("both={}\n", both(m));
   printf("chain={}\n", chain(m));

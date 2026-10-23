@@ -9,11 +9,11 @@
 fn main() -> i32 {
   let mut got = 0;
   let n: i32 = -3;
-  if (n as i64) < 0 {
+  if n as i64 < 0 {
     got = got + 1;
   }
   let u: u32 = 4294967295;
-  if (u as u64) > 4000000000 {
+  if u as u64 > 4000000000 {
     got = got + 10;
   }
   let big: i64 = 4294967296 + 5;
@@ -22,6 +22,6 @@ fn main() -> i32 {
   }
   let t = (big % 100) as i32;
   let i: usize = 2;
-  got = got + t + (i as i32);
+  got = got + t + i as i32;
   return got;
 }
