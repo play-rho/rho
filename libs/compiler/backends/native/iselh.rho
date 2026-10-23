@@ -46,6 +46,15 @@ use ir.Val;
 use ir.BinKind;
 use ir.CmpKind;
 use ir.IrTy;
+use mn.mn_mov_r64_r64;
+use mn.mn_call;
+use mn.mn_bl;
+use mn.mn_lsr_x_imm;
+use mn.mn_movn_x;
+use mn.mn_bic;
+use mn.mn_cbz;
+use mn.mn_movk_hw;
+use mn.mn_movk16;
 struct SelHome {
   reg: string,
   scratch: bool,
@@ -4275,4 +4284,116 @@ pub fn bin_f64_ok64(k: BinKind) -> bool {
     return true;
   }
   return false;
+}
+// ---- slice 6b: the tiny native runtime -----------------------------------
+//
+// The wasm kernel fns are NOT native fns; the native runtime
+// grows its own lib — exit+write first, linux raw syscalls
+// (amd64 write=1/exit=60; arm64 x8=64/93). The runtime fns are
+// module fns authored as bytes: nwrite(fd, buf, len) returns the
+// byte count, nexit(code) never returns.
+// the ELF entry stubs (the docker-up defect's fix): isel output
+// is a CALLED fn (prologue/epilogue) — a bare ret at the entry
+// pops argc as its target. The stub CALLS the first fn, then
+// exits with its result: amd64 call rel32 (the fn follows the
+// whole 17-byte stub, rel32 = 12) + mov rdi,rax + mov rax,60 +
+// syscall; arm64 bl +3 (the fn sits 12 bytes on) + MOV X8,#93 +
+// SVC #0, x30 lands on the tail
+// 9a: the stubs re-authored through the mnemonic layer — the
+// call/bl target the tail label, the fixups patch to the exact
+// positional constants the hand-authored bytes carried
+pub fn entry_stub_amd64(code: []u8) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  mn_call(mut a, "entry_tail_amd64");
+  mn_mov_r64_r64(mut a, 7, 0);
+  mn_mov_r64_imm32(mut a, 0, 60);
+  mn_syscall(mut a);
+  a.label("entry_tail_amd64");
+  let mut i = 0;
+  while i < len(code) as i32 {
+    a.emit8(code[i as usize]);
+    i = i + 1;
+  }
+  return a.finish();
+}
+pub fn entry_stub_arm64(code: []u8) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  // bl .tail (the fn 12 bytes on); movz x8,#93; svc #0 — x30
+  // lands on the tail
+  mn_bl(mut a, "entry_tail_arm64");
+  mn_movz(mut a, 8, 93);
+  mn_svc(mut a, 0);
+  a.label("entry_tail_arm64");
+  let mut i = 0;
+  while i < len(code) as i32 {
+    a.emit8(code[i as usize]);
+    i = i + 1;
+  }
+  return a.finish_branches();
+}
+// N1.1b: the darwin twin — same shape, the macOS syscall seat:
+// exit rides x16 = 1 | 0x2000000 (the Unix class rides movk's
+// upper half), so the pair is movz x16,#1; movk x16,#0x200,lsl#16
+pub fn entry_stub_arm64_mac(code: []u8) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  // N1.1d: park X27 = the heap window — one 4GiB+64MiB anon mmap,
+  // the base aligned UP to the next 4GiB boundary. PAGEZERO owns
+  // the low 4GiB (the hint probe refuses any lower ask), and the
+  // I32-LANE LAW makes the alignment load-bearing: pointer values
+  // ride I32 lanes through the whole IR (the wasm ABI's blood),
+  // so every 32-bit truncation of a window pointer (an sxtw conv,
+  // an ldr-w field lane) must be exactly the window OFFSET — true
+  // iff the base is 4GiB-aligned; the rt boundary (k.sretain/
+  // srelease) reconstructs the full pointer with one x27 add
+  mn_movz(mut a, 0, 0);
+  mn_movz(mut a, 1, 0);
+  mn_movk16(mut a, 1, 1024);
+  mn_movk_hw(mut a, 1, 1, 2);
+  mn_movz(mut a, 2, 3);
+  mn_movz(mut a, 3, 4098);
+  mn_movn_x(mut a, 4, 0);
+  mn_movz(mut a, 5, 0);
+  mn_movz(mut a, 16, 197);
+  mn_movk16(mut a, 16, 512);
+  mn_svc(mut a, 0);
+  // the diagnostics: a wild x27 wedges opaquely (the inode law's
+  // cousin in observability) — the NULL/low landing and the -1
+  // error both exit 9 loudly instead
+  mn_lsr_x_imm(mut a, 9, 0, 32);
+  mn_cbz(mut a, 9, "entry_winfail");
+  mn_lsr_x_imm(mut a, 9, 0, 63);
+  mn_cbnz(mut a, 9, "entry_winfail");
+  // x27 = (x0 + 4GiB-1) & ~(4GiB-1) — the ADD carries into the
+  // boundary, the BIC clears the mask bits (align up; the mapping
+  // is 4GiB+64MiB so the aligned window always fits inside). The
+  // mask is the ZERO-extended low-32 word — movn's -1 is 64-bit
+  // all-ones and would zero x27 outright
+  mn_movz(mut a, 9, 65535);
+  mn_movk16(mut a, 9, 65535);
+  mn_add_rr(mut a, 10, 0, 9);
+  mn_bic(mut a, 27, 10, 9);
+  mn_bl(mut a, "entry_tail_arm64_mac");
+  mn_movz(mut a, 16, 1);
+  mn_movk16(mut a, 16, 512);
+  mn_svc(mut a, 0);
+  a.label("entry_winfail");
+  mn_movz(mut a, 0, 9);
+  mn_movz(mut a, 16, 1);
+  mn_movk16(mut a, 16, 512);
+  mn_svc(mut a, 0);
+  a.label("entry_tail_arm64_mac");
+  let mut i = 0;
+  while i < len(code) as i32 {
+    a.emit8(code[i as usize]);
+    i = i + 1;
+  }
+  return a.finish_branches();
+}
+// a Buf2 VALUE occupies two adjacent Buf2-typed vregs (r, r+1)
+pub fn pair_tail_ok(f: IrFunc, r: u32) -> bool {
+  let ri = r as usize;
+  if ri + 1 >= f.reg_tys.len() {
+    return false;
+  }
+  return f.reg_tys.get(ri + 1).get() == IrTy.Buf2;
 }
