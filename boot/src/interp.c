@@ -743,7 +743,7 @@ static float f32_of(u64 v);
 static void push_f64(Exe *x, double d);
 static void push_f32(Exe *x, float f);
 
-static void push(Exe *x, u64 v) {
+__attribute__((always_inline)) static inline void push(Exe *x, u64 v) {
     if (x->vs.top == x->vs.cap) {
         // grow in place when top of arena, else reallocate
         usize ncap = x->vs.cap ? x->vs.cap * 2 : 1024;
