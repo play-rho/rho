@@ -81,6 +81,8 @@ ok   file:tests/diag/clone_sealed_test.rho
 ok   file:tests/diag/closure_arg_type_test.rho
 ok   file:tests/diag/closure_arity_test.rho
 ok   file:tests/diag/closure_ret_frame_test.rho
+ok   file:tests/diag/collide_item_import_test.rho
+ok   file:tests/diag/collide_qualified_test.rho
 ok   file:tests/diag/comptime_cond_type_test.rho
 ok   file:tests/diag/const_assign_test.rho
 ok   file:tests/diag/const_literal_fit_neg_test.rho
@@ -362,8 +364,6 @@ ok   file:tests/lang/vec_heap_string_test.rho
 ok   file:tests/lang/walker_word_zero_test.rho
 ok   file:tests/lang/weak_linger_test.rho
 ok   file:tests/lang/wide_enum_row_test.rho
-ok   file:tests/modsys/collide_item_import_test.rho
-ok   file:tests/modsys/collide_qualified_test.rho
 ok   file:tests/modsys/crossmod_fold_test.rho
 ok   file:tests/modsys/method_visibility_test.rho
 ok   file:tests/modsys/payload_field_test.rho
