@@ -1666,6 +1666,142 @@ static bool step_simd(Exe *x, u64 sub, u32 lane) {
 }
 
 static bool step(Exe *x) {
+    static void *const dispatch[] = {
+    [OP_UNREACHABLE] = &&L_OP_UNREACHABLE,
+    [OP_NOP] = &&L_OP_NOP,
+    [OP_BLOCK] = &&L_OP_BLOCK,
+    [OP_LOOP] = &&L_OP_LOOP,
+    [OP_IF] = &&L_OP_IF,
+    [OP_ELSE] = &&L_OP_ELSE,
+    [OP_END] = &&L_OP_END,
+    [OP_BR] = &&L_OP_BR,
+    [OP_BR_IF] = &&L_OP_BR_IF,
+    [OP_BR_TABLE] = &&L_OP_BR_TABLE,
+    [OP_RETURN] = &&L_OP_RETURN,
+    [OP_CALL] = &&L_OP_CALL,
+    [OP_CALL_INDIRECT] = &&L_OP_CALL_INDIRECT,
+    [OP_DROP] = &&L_OP_DROP,
+    [OP_SELECT] = &&L_OP_SELECT,
+    [OP_LOCAL_GET] = &&L_OP_LOCAL_GET,
+    [OP_LOCAL_SET] = &&L_OP_LOCAL_SET,
+    [OP_LOCAL_TEE] = &&L_OP_LOCAL_TEE,
+    [OP_GLOBAL_GET] = &&L_OP_GLOBAL_GET,
+    [OP_GLOBAL_SET] = &&L_OP_GLOBAL_SET,
+    [OP_I32_CONST] = &&L_OP_I32_CONST,
+    [OP_I64_CONST] = &&L_OP_I64_CONST,
+    [OP_F32_CONST] = &&L_OP_F32_CONST,
+    [OP_F64_CONST] = &&L_OP_F64_CONST,
+    [OP_I32_LOAD8_U] = &&L_OP_I32_LOAD8_U,
+    [OP_I32_LOAD8_S] = &&L_BAD,
+    [OP_I32_LOAD16_S] = &&L_OP_I32_LOAD16_S,
+    [OP_I32_LOAD16_U] = &&L_OP_I32_LOAD16_U,
+    [OP_I32_LOAD] = &&L_OP_I32_LOAD,
+    [OP_I64_LOAD] = &&L_OP_I64_LOAD,
+    [OP_F32_LOAD] = &&L_OP_F32_LOAD,
+    [OP_F64_LOAD] = &&L_OP_F64_LOAD,
+    [OP_I32_STORE8] = &&L_OP_I32_STORE8,
+    [OP_I32_STORE16] = &&L_OP_I32_STORE16,
+    [OP_I32_STORE] = &&L_OP_I32_STORE,
+    [OP_I64_STORE] = &&L_OP_I64_STORE,
+    [OP_F32_STORE] = &&L_OP_F32_STORE,
+    [OP_F64_STORE] = &&L_OP_F64_STORE,
+    [OP_MEMORY_SIZE] = &&L_OP_MEMORY_SIZE,
+    [OP_MEMORY_GROW] = &&L_OP_MEMORY_GROW,
+    [OP_I32_EQZ] = &&L_OP_I32_EQZ,
+    [OP_I32_EQ] = &&L_OP_I32_EQ,
+    [OP_I32_NE] = &&L_OP_I32_NE,
+    [OP_I32_LT_S] = &&L_OP_I32_LT_S,
+    [OP_I32_LT_U] = &&L_OP_I32_LT_U,
+    [OP_I32_GT_S] = &&L_OP_I32_GT_S,
+    [OP_I32_GT_U] = &&L_OP_I32_GT_U,
+    [OP_I32_LE_S] = &&L_OP_I32_LE_S,
+    [OP_I32_LE_U] = &&L_OP_I32_LE_U,
+    [OP_I32_GE_S] = &&L_OP_I32_GE_S,
+    [OP_I32_GE_U] = &&L_OP_I32_GE_U,
+    [OP_I32_DIV_U] = &&L_OP_I32_DIV_U,
+    [OP_I32_REM_U] = &&L_OP_I32_REM_U,
+    [OP_I64_EQZ] = &&L_OP_I64_EQZ,
+    [OP_I64_EQ] = &&L_OP_I64_EQ,
+    [OP_I64_NE] = &&L_OP_I64_NE,
+    [OP_I64_LT_S] = &&L_OP_I64_LT_S,
+    [OP_I64_LT_U] = &&L_OP_I64_LT_U,
+    [OP_I64_GT_S] = &&L_OP_I64_GT_S,
+    [OP_I64_GT_U] = &&L_OP_I64_GT_U,
+    [OP_I64_LE_S] = &&L_OP_I64_LE_S,
+    [OP_I64_LE_U] = &&L_OP_I64_LE_U,
+    [OP_I64_GE_S] = &&L_OP_I64_GE_S,
+    [OP_I64_GE_U] = &&L_OP_I64_GE_U,
+    [OP_I64_DIV_U] = &&L_OP_I64_DIV_U,
+    [OP_I64_REM_U] = &&L_OP_I64_REM_U,
+    [OP_F32_EQ] = &&L_OP_F32_EQ,
+    [OP_F32_NE] = &&L_OP_F32_NE,
+    [OP_F32_LT] = &&L_OP_F32_LT,
+    [OP_F32_GT] = &&L_OP_F32_GT,
+    [OP_F32_LE] = &&L_OP_F32_LE,
+    [OP_F32_GE] = &&L_OP_F32_GE,
+    [OP_F64_EQ] = &&L_OP_F64_EQ,
+    [OP_F64_NE] = &&L_OP_F64_NE,
+    [OP_F64_LT] = &&L_OP_F64_LT,
+    [OP_F64_GT] = &&L_OP_F64_GT,
+    [OP_F64_LE] = &&L_OP_F64_LE,
+    [OP_F64_GE] = &&L_OP_F64_GE,
+    [OP_I32_ADD] = &&L_OP_I32_ADD,
+    [OP_I32_SUB] = &&L_OP_I32_SUB,
+    [OP_I32_MUL] = &&L_OP_I32_MUL,
+    [OP_I32_DIV_S] = &&L_OP_I32_DIV_S,
+    [OP_I32_REM_S] = &&L_OP_I32_REM_S,
+    [OP_I32_AND] = &&L_OP_I32_AND,
+    [OP_I32_OR] = &&L_OP_I32_OR,
+    [OP_I32_XOR] = &&L_OP_I32_XOR,
+    [OP_I32_SHL] = &&L_OP_I32_SHL,
+    [OP_I32_SHR_S] = &&L_OP_I32_SHR_S,
+    [OP_I32_SHR_U] = &&L_OP_I32_SHR_U,
+    [OP_I64_ADD] = &&L_OP_I64_ADD,
+    [OP_I64_SUB] = &&L_OP_I64_SUB,
+    [OP_I64_MUL] = &&L_OP_I64_MUL,
+    [OP_I64_DIV_S] = &&L_OP_I64_DIV_S,
+    [OP_I64_REM_S] = &&L_OP_I64_REM_S,
+    [OP_I64_AND] = &&L_OP_I64_AND,
+    [OP_I64_OR] = &&L_OP_I64_OR,
+    [OP_I64_XOR] = &&L_OP_I64_XOR,
+    [OP_I64_SHL] = &&L_OP_I64_SHL,
+    [OP_I64_SHR_S] = &&L_OP_I64_SHR_S,
+    [OP_I64_SHR_U] = &&L_OP_I64_SHR_U,
+    [OP_F32_ADD] = &&L_OP_F32_ADD,
+    [OP_F32_SUB] = &&L_OP_F32_SUB,
+    [OP_F32_MUL] = &&L_OP_F32_MUL,
+    [OP_F32_DIV] = &&L_OP_F32_DIV,
+    [OP_F64_ADD] = &&L_OP_F64_ADD,
+    [OP_F64_SUB] = &&L_OP_F64_SUB,
+    [OP_F64_MUL] = &&L_OP_F64_MUL,
+    [OP_F64_DIV] = &&L_OP_F64_DIV,
+    [OP_F32_CONVERT_S_I32] = &&L_OP_F32_CONVERT_S_I32,
+    [OP_F64_CONVERT_S_I32] = &&L_OP_F64_CONVERT_S_I32,
+    [OP_F64_CONVERT_S_I64] = &&L_OP_F64_CONVERT_S_I64,
+    [OP_F32_CONVERT_U_I32] = &&L_OP_F32_CONVERT_U_I32,
+    [OP_F64_CONVERT_U_I32] = &&L_OP_F64_CONVERT_U_I32,
+    [OP_F64_CONVERT_U_I64] = &&L_OP_F64_CONVERT_U_I64,
+    [OP_I32_TRUNC_SAT_F32] = &&L_OP_I32_TRUNC_SAT_F32,
+    [OP_I32_TRUNC_SAT_F64] = &&L_OP_I32_TRUNC_SAT_F64,
+    [OP_I64_TRUNC_SAT_F32] = &&L_OP_I64_TRUNC_SAT_F32,
+    [OP_I64_TRUNC_SAT_F64] = &&L_OP_I64_TRUNC_SAT_F64,
+    [OP_F32_DEMOTE_F64] = &&L_OP_F32_DEMOTE_F64,
+    [OP_F64_PROMOTE_F32] = &&L_OP_F64_PROMOTE_F32,
+    [OP_I32_WRAP_I64] = &&L_OP_I32_WRAP_I64,
+    [OP_I64_EXTEND_I32_S] = &&L_OP_I64_EXTEND_I32_S,
+    [OP_I64_EXTEND_I32_U] = &&L_OP_I64_EXTEND_I32_U,
+    [OP_I32_REINTERPRET_F32] = &&L_OP_I32_REINTERPRET_F32,
+    [OP_I64_REINTERPRET_F64] = &&L_OP_I64_REINTERPRET_F64,
+    [OP_F32_REINTERPRET_I32] = &&L_OP_F32_REINTERPRET_I32,
+    [OP_F64_REINTERPRET_I64] = &&L_OP_F64_REINTERPRET_I64,
+    [OP_SIMD] = &&L_OP_SIMD,
+    [OP_SIMD_V128_LOAD] = &&L_OP_SIMD_V128_LOAD,
+    [OP_SIMD_V128_STORE] = &&L_OP_SIMD_V128_STORE,
+    [OP_F32_CONVERT_S_I64] = &&L_OP_F32_CONVERT_S_I64,
+    [OP_F32_CONVERT_U_I64] = &&L_OP_F32_CONVERT_U_I64,
+    [OP_ATOMIC] = &&L_OP_ATOMIC,
+    };
+next_instr: ;
     Frame *f = &x->frames[x->nframes - 1];
     WInstr *in = &f->code[f->pc++];
     if (trace_on < 0) trace_on = getenv("RHO_TRACE_WASM") ? 1 : 0;
@@ -1678,22 +1814,22 @@ static bool step(Exe *x) {
         return false;
     }
     u64 a, b;
-    switch (in->op) {
-    case OP_UNREACHABLE:
+    goto *dispatch[in->op];
+    L_OP_UNREACHABLE:
         trap(x, "unreachable executed");
         return false;
-    case OP_NOP:
-        return true;
-    case OP_BLOCK: case OP_LOOP: {
+    L_OP_NOP:
+        goto next_instr;
+    L_OP_BLOCK: L_OP_LOOP: {
         u32 arity = in->bt_void ? 0 : 1;
         f->labels[f->nlabels].pc = in->t1;   // branch target (loop: itself)
         f->labels[f->nlabels].height = x->vs.top - f->base;
         f->labels[f->nlabels].is_loop = in->op == OP_LOOP;
         f->labels[f->nlabels].arity = arity;
         f->nlabels++;
-        return true;
+        goto next_instr;
     }
-    case OP_IF: {
+    L_OP_IF: {
         u64 cond = pop(x);
         u32 arity = in->bt_void ? 0 : 1;
         // both arms share the after-END branch target; the false arm
@@ -1704,30 +1840,30 @@ static bool step(Exe *x) {
         f->labels[f->nlabels].arity = arity;
         f->nlabels++;
         if (!cond) f->pc = in->t2;
-        return true;
+        goto next_instr;
     }
-    case OP_ELSE:
+    L_OP_ELSE:
         // the then-arm completed: leave the block (past END)
         if (f->nlabels) f->nlabels--;
         f->pc = in->t1;
-        return true;
-    case OP_END:
+        goto next_instr;
+    L_OP_END:
         // the function body is an implicit block: the END that finds
         // no open label completes the function
         if (f->nlabels == 0) return false;
         f->nlabels--;
-        return true;
-    case OP_BR: case OP_BR_IF: {
+        goto next_instr;
+    L_OP_BR: L_OP_BR_IF: {
         if (in->op == OP_BR_IF) {
             u64 cond = pop(x);
-            if (!cond) return true;
+            if (!cond) goto next_instr;
         }
         if (in->t1 == UINT32_MAX) return false;   // branch = return
         return do_br(x, (u32)in->imm);
     }
-    case OP_RETURN:
+    L_OP_RETURN:
         return false;
-    case OP_CALL: {
+    L_OP_CALL: {
         u32 target = (u32)in->imm;
         u32 nimp = (u32)ALEN(x->m->imports);
         if (target < nimp) {
@@ -1744,7 +1880,7 @@ static bool step(Exe *x) {
                 return false;
             if (x->exited) return false;
             if (has_result) push(x, result);
-            return true;
+            goto next_instr;
         }
         WFunc *fn = &x->m->funcs[target - nimp];
         WType *t = &x->m->types[fn->typeidx];
@@ -1777,9 +1913,9 @@ static bool step(Exe *x) {
         x->vs.top -= np;
         nf->base = x->vs.top;
         x->nframes++;
-        return true;
+        goto next_instr;
     }
-    case OP_CALL_INDIRECT: {
+    L_OP_CALL_INDIRECT: {
         u64 ti = pop(x);
         if (ti >= x->nftable) {
             trap(x, "undefined table element");
@@ -1818,166 +1954,166 @@ static bool step(Exe *x) {
         x->vs.top -= np;
         nf->base = x->vs.top;
         x->nframes++;
-        return true;
+        goto next_instr;
     }
-    case OP_DROP:
+    L_OP_DROP:
         pop(x);
-        return true;
-    case OP_SELECT: {
+        goto next_instr;
+    L_OP_SELECT: {
         u64 cond = pop(x);
         u64 b2 = pop(x);
         u64 a2 = pop(x);
         push(x, cond ? a2 : b2);
-        return true;
+        goto next_instr;
     }
-    case OP_LOCAL_GET:
+    L_OP_LOCAL_GET:
         if (trace_on > 0)
             fprintf(stderr, "[lget] fn=%u idx=%" PRIu64 " =%" PRIu64 "\n", f->func,
                     (u64)in->imm,
                     (u64)f->locals[in->imm]);
         push(x, f->locals[in->imm]);
-        return true;
-    case OP_LOCAL_SET:
+        goto next_instr;
+    L_OP_LOCAL_SET:
         f->locals[in->imm] = pop(x);
         if (trace_on > 0)
             fprintf(stderr, "[lset] fn=%u idx=%" PRIu64 " =%" PRIu64 "\n", f->func,
                     (u64)in->imm,
                     (u64)f->locals[in->imm]);
-        return true;
-    case OP_LOCAL_TEE:
+        goto next_instr;
+    L_OP_LOCAL_TEE:
         f->locals[in->imm] = x->vs.vals[x->vs.top - 1];
-        return true;
-    case OP_GLOBAL_GET:
+        goto next_instr;
+    L_OP_GLOBAL_GET:
         push(x, x->globals[in->imm]);
-        return true;
-    case OP_GLOBAL_SET:
+        goto next_instr;
+    L_OP_GLOBAL_SET:
         x->globals[in->imm] = pop(x);
-        return true;
-    case OP_I32_CONST: push(x, in->imm); return true;
-    case OP_I64_CONST: push(x, in->imm); return true;
-    case OP_F32_CONST: {
+        goto next_instr;
+    L_OP_I32_CONST: push(x, in->imm); goto next_instr;
+    L_OP_I64_CONST: push(x, in->imm); goto next_instr;
+    L_OP_F32_CONST: {
         float fl = (float)in->fimm;
         u32 bits;
         memcpy(&bits, &fl, 4);
         push(x, bits);
-        return true;
+        goto next_instr;
     }
-    case OP_F64_CONST: {
+    L_OP_F64_CONST: {
         u64 bits;
         memcpy(&bits, &in->fimm, 8);
         push(x, bits);
-        return true;
+        goto next_instr;
     }
-    case OP_SIMD_V128_LOAD: {
+    L_OP_SIMD_V128_LOAD: {
         u64 a = pop(x);
         if (a + 16 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         u64 lo = 0, hi = 0;
         for (int k = 0; k < 8; k++) lo |= (u64)x->mem[a + k] << (8 * k);
         for (int k = 0; k < 8; k++) hi |= (u64)x->mem[a + 8 + k] << (8 * k);
         push_v128(x, lo, hi);
-        return true;
+        goto next_instr;
     }
-    case OP_SIMD_V128_STORE: {
+    L_OP_SIMD_V128_STORE: {
         u64 vi = pop(x);
         u64 a = pop(x);
         if (a + 16 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         u64 lo = x->vpool[vi * 2], hi = x->vpool[vi * 2 + 1];
         for (int k = 0; k < 8; k++) x->mem[a + k] = (u8)(lo >> (8 * k));
         for (int k = 0; k < 8; k++) x->mem[a + 8 + k] = (u8)(hi >> (8 * k));
-        return true;
+        goto next_instr;
     }
-    case OP_SIMD:
-        return step_simd(x, in->imm, in->t1);
-    case OP_I32_LOAD8_U: {
+    L_OP_SIMD:
+        { if (step_simd(x, in->imm, in->t1)) goto next_instr; return false; }
+    L_OP_I32_LOAD8_U: {
         a = pop(x);
         if (a >= x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         push(x, x->mem[a]);
-        return true;
+        goto next_instr;
     }
-    case OP_I32_LOAD16_S: {
+    L_OP_I32_LOAD16_S: {
         a = pop(x);
         if (a + 2 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         u16 v;
         memcpy(&v, x->mem + a, 2);
         push(x, (u64)(i64)(i16)v);
-        return true;
+        goto next_instr;
     }
-    case OP_I32_LOAD16_U: {
+    L_OP_I32_LOAD16_U: {
         a = pop(x);
         if (a + 2 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         u16 v;
         memcpy(&v, x->mem + a, 2);
         push(x, v);
-        return true;
+        goto next_instr;
     }
-    case OP_I32_LOAD: {
+    L_OP_I32_LOAD: {
         a = pop(x);
         if (a + 4 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         u32 v = 0;
         for (int k = 0; k < 4; k++) v |= (u32)x->mem[a + k] << (8 * k);
         push(x, v);
-        return true;
+        goto next_instr;
     }
-    case OP_I64_LOAD: {
+    L_OP_I64_LOAD: {
         a = pop(x);
         if (a + 8 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         u64 v = 0;
         for (int k = 0; k < 8; k++) v |= (u64)x->mem[a + k] << (8 * k);
         push(x, v);
-        return true;
+        goto next_instr;
     }
-    case OP_F32_LOAD: {
+    L_OP_F32_LOAD: {
         a = pop(x);
         if (a + 4 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         u32 v = 0;
         for (int k = 0; k < 4; k++) v |= (u32)x->mem[a + k] << (8 * k);
         push(x, v);
-        return true;
+        goto next_instr;
     }
-    case OP_F64_LOAD: {
+    L_OP_F64_LOAD: {
         a = pop(x);
         if (a + 8 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         u64 v = 0;
         for (int k = 0; k < 8; k++) v |= (u64)x->mem[a + k] << (8 * k);
         push(x, v);
-        return true;
+        goto next_instr;
     }
-    case OP_I32_STORE8: {
+    L_OP_I32_STORE8: {
         u64 v = pop(x) & 0xFF;
         a = pop(x);
         if (a >= x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         x->mem[a] = (u8)v;
-        return true;
+        goto next_instr;
     }
-    case OP_I32_STORE16: {
+    L_OP_I32_STORE16: {
         u64 v = pop(x) & 0xFFFF;
         a = pop(x);
         if (a + 2 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         memcpy(x->mem + a, &v, 2);
-        return true;
+        goto next_instr;
     }
-    case OP_I32_STORE: {
+    L_OP_I32_STORE: {
         u64 v = pop(x) & 0xFFFFFFFF;
         a = pop(x);
         if (a + 4 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         memcpy(x->mem + a, &v, 4);
-        return true;
+        goto next_instr;
     }
-    case OP_F32_STORE: {
+    L_OP_F32_STORE: {
         u64 v = pop(x);
         a = pop(x);
         if (a + 4 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         memcpy(x->mem + a, &v, 4);
-        return true;
+        goto next_instr;
     }
-    case OP_I64_STORE: case OP_F64_STORE: {
+    L_OP_I64_STORE: L_OP_F64_STORE: {
         u64 v = pop(x);
         a = pop(x);
         if (a + 8 > x->mem_pages * 65536ULL) { trap_oob(x, a); return false; }
         memcpy(x->mem + a, &v, 8);
-        return true;
+        goto next_instr;
     }
-    case OP_ATOMIC: {
+    L_OP_ATOMIC: {
         // W.0.2.3h h4: the atomic family, single-threaded fold.
         // loads/stores/rmw are their plain twins (no other thread
         // exists, so sequential consistency is trivial); notify
@@ -1997,7 +2133,7 @@ static bool step(Exe *x) {
                 trap_oob(x, a); return false;
             }
             push(x, 0);
-            return true;
+            goto next_instr;
         }
         case 0x01: {   // wait32: addr, expected(i32), timeout(i64)
             u64 timeout = pop(x);
@@ -2011,7 +2147,7 @@ static bool step(Exe *x) {
             for (int k = 0; k < 4; k++)
                 v |= (u32)x->mem[a + k] << (8 * k);
             push(x, v != expected ? 1 : 2);
-            return true;
+            goto next_instr;
         }
         case 0x02: {   // wait64: addr, expected(i64), timeout(i64)
             u64 timeout = pop(x);
@@ -2025,7 +2161,7 @@ static bool step(Exe *x) {
             for (int k = 0; k < 8; k++)
                 v |= (u64)x->mem[a + k] << (8 * k);
             push(x, v != expected ? 1 : 2);
-            return true;
+            goto next_instr;
         }
         case 0x10: case 0x11: {   // atomic loads
             a += pop(x);
@@ -2037,7 +2173,7 @@ static bool step(Exe *x) {
             for (usize k = 0; k < w; k++)
                 v |= (u64)x->mem[a + k] << (8 * k);
             push(x, v);
-            return true;
+            goto next_instr;
         }
         case 0x17: case 0x18: {   // atomic stores
             u64 v = pop(x);
@@ -2047,7 +2183,7 @@ static bool step(Exe *x) {
                 trap_oob(x, a); return false;
             }
             memcpy(x->mem + a, &v, w);
-            return true;
+            goto next_instr;
         }
         case 0x1E: case 0x1F:     // rmw.add
         case 0x25: case 0x26: {   // rmw.sub
@@ -2063,7 +2199,7 @@ static bool step(Exe *x) {
             u64 nv = (sub == 0x1E || sub == 0x1F) ? old + v : old - v;
             memcpy(x->mem + a, &nv, w);
             push(x, old);
-            return true;
+            goto next_instr;
         }
         case 0x48: case 0x49: {   // rmw.cmpxchg: addr, expected, repl
             u64 repl = pop(x);
@@ -2082,27 +2218,27 @@ static bool step(Exe *x) {
                 old |= (u64)x->mem[a + k] << (8 * k);
             if (old == expected) memcpy(x->mem + a, &repl, w);
             push(x, old);
-            return true;
+            goto next_instr;
         }
         default:
             trap(x, "unimplemented atomic subopcode");
             return false;
         }
     }
-    case OP_MEMORY_SIZE:
+    L_OP_MEMORY_SIZE:
         push(x, (unsigned)x->mem_pages);
-        return true;
-    case OP_MEMORY_GROW: {
+        goto next_instr;
+    L_OP_MEMORY_GROW: {
         u64 delta = pop(x);
         if (x->mem_pages + delta > MEM_PAGES_MAX) {
             push(x, (u64)(i64)-1);
-            return true;
+            goto next_instr;
         }
         u32 old = x->mem_pages;
         u8 *nm2 = realloc(x->mem, (x->mem_pages + delta) * 65536);
         if (!nm2 && delta) {
             push(x, (u64)(i64)-1);
-            return true;
+            goto next_instr;
         }
         if (delta) {
             memset(nm2 + x->mem_pages * 65536, 0, delta * 65536);
@@ -2110,208 +2246,208 @@ static bool step(Exe *x) {
             x->mem_pages += (u32)delta;
         }
         push(x, old);
-        return true;
+        goto next_instr;
     }
     // 32-bit integer ops (wrap the u64 lanes)
     #define I32_BIN(op_expr) do { \
         b = pop(x); a = pop(x); \
         push(x, (u32)(op_expr)); \
-        return true; \
+        goto next_instr; \
     } while (0)
-    case OP_I32_ADD: I32_BIN(a + b);
-    case OP_I32_SUB: I32_BIN(a - b);
-    case OP_I32_MUL: I32_BIN(a * b);
-    case OP_I32_DIV_S: {
+    L_OP_I32_ADD: I32_BIN(a + b);
+    L_OP_I32_SUB: I32_BIN(a - b);
+    L_OP_I32_MUL: I32_BIN(a * b);
+    L_OP_I32_DIV_S: {
         b = pop(x); a = pop(x);
         i32 va = (i32)(u32)a, vb2 = (i32)(u32)b;
         if (vb2 == 0) { trap(x, "integer divide by zero"); return false; }
-        if (va == INT32_MIN && vb2 == -1) { push(x, (u32)INT32_MIN); return true; }
+        if (va == INT32_MIN && vb2 == -1) { push(x, (u32)INT32_MIN); goto next_instr; }
         push(x, (u32)(va / vb2));
-        return true;
+        goto next_instr;
     }
-    case OP_I32_REM_S: {
+    L_OP_I32_REM_S: {
         b = pop(x); a = pop(x);
         i32 va = (i32)(u32)a, vb2 = (i32)(u32)b;
         if (vb2 == 0) { trap(x, "integer divide by zero"); return false; }
-        if (va == INT32_MIN && vb2 == -1) { push(x, 0); return true; }
+        if (va == INT32_MIN && vb2 == -1) { push(x, 0); goto next_instr; }
         push(x, (u32)(va % vb2));
-        return true;
+        goto next_instr;
     }
-    case OP_I32_DIV_U: {
+    L_OP_I32_DIV_U: {
         b = pop(x); a = pop(x);
         if (!b) { trap(x, "integer divide by zero"); return false; }
         push(x, (u32)a / (u32)b);
-        return true;
+        goto next_instr;
     }
-    case OP_I32_REM_U: {
+    L_OP_I32_REM_U: {
         b = pop(x); a = pop(x);
         if (!b) { trap(x, "integer divide by zero"); return false; }
         push(x, (u32)a % (u32)b);
-        return true;
+        goto next_instr;
     }
-    case OP_I32_AND: I32_BIN(a & b);
-    case OP_I32_OR: I32_BIN(a | b);
-    case OP_I32_XOR: I32_BIN(a ^ b);
-    case OP_I32_SHL: I32_BIN(a << (b & 31));
-    case OP_I32_SHR_S: {
+    L_OP_I32_AND: I32_BIN(a & b);
+    L_OP_I32_OR: I32_BIN(a | b);
+    L_OP_I32_XOR: I32_BIN(a ^ b);
+    L_OP_I32_SHL: I32_BIN(a << (b & 31));
+    L_OP_I32_SHR_S: {
         b = pop(x); a = pop(x);
         push(x, (u32)((i32)(u32)a >> (b & 31)));
-        return true;
+        goto next_instr;
     }
-    case OP_I32_SHR_U: {
+    L_OP_I32_SHR_U: {
         b = pop(x); a = pop(x);
         push(x, (u32)a >> (b & 31));
-        return true;
+        goto next_instr;
     }
-    case OP_I32_EQZ: push(x, (u32)(u32)pop(x) == 0 ? 1 : 0); return true;
-    case OP_I32_EQ: { b = pop(x); a = pop(x); push(x, (u32)a == (u32)b ? 1 : 0); return true; }
-    case OP_I32_NE: { b = pop(x); a = pop(x); push(x, (u32)a != (u32)b ? 1 : 0); return true; }
-    case OP_I32_LT_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a < (i32)(u32)b ? 1 : 0); return true; }
-    case OP_I32_LT_U: { b = pop(x); a = pop(x); push(x, (u32)a < (u32)b ? 1 : 0); return true; }
-    case OP_I32_GT_U: { b = pop(x); a = pop(x); push(x, (u32)a > (u32)b ? 1 : 0); return true; }
-    case OP_I32_LE_U: { b = pop(x); a = pop(x); push(x, (u32)a <= (u32)b ? 1 : 0); return true; }
-    case OP_I32_GE_U: { b = pop(x); a = pop(x); push(x, (u32)a >= (u32)b ? 1 : 0); return true; }
-    case OP_I32_GT_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a > (i32)(u32)b ? 1 : 0); return true; }
-    case OP_I32_LE_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a <= (i32)(u32)b ? 1 : 0); return true; }
-    case OP_I32_GE_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a >= (i32)(u32)b ? 1 : 0); return true; }
+    L_OP_I32_EQZ: push(x, (u32)(u32)pop(x) == 0 ? 1 : 0); goto next_instr;
+    L_OP_I32_EQ: { b = pop(x); a = pop(x); push(x, (u32)a == (u32)b ? 1 : 0); goto next_instr; }
+    L_OP_I32_NE: { b = pop(x); a = pop(x); push(x, (u32)a != (u32)b ? 1 : 0); goto next_instr; }
+    L_OP_I32_LT_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a < (i32)(u32)b ? 1 : 0); goto next_instr; }
+    L_OP_I32_LT_U: { b = pop(x); a = pop(x); push(x, (u32)a < (u32)b ? 1 : 0); goto next_instr; }
+    L_OP_I32_GT_U: { b = pop(x); a = pop(x); push(x, (u32)a > (u32)b ? 1 : 0); goto next_instr; }
+    L_OP_I32_LE_U: { b = pop(x); a = pop(x); push(x, (u32)a <= (u32)b ? 1 : 0); goto next_instr; }
+    L_OP_I32_GE_U: { b = pop(x); a = pop(x); push(x, (u32)a >= (u32)b ? 1 : 0); goto next_instr; }
+    L_OP_I32_GT_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a > (i32)(u32)b ? 1 : 0); goto next_instr; }
+    L_OP_I32_LE_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a <= (i32)(u32)b ? 1 : 0); goto next_instr; }
+    L_OP_I32_GE_S: { b = pop(x); a = pop(x); push(x, (i32)(u32)a >= (i32)(u32)b ? 1 : 0); goto next_instr; }
     // 64-bit
-    case OP_I64_ADD: { b = pop(x); a = pop(x); push(x, a + b); return true; }
-    case OP_I64_SUB: { b = pop(x); a = pop(x); push(x, a - b); return true; }
-    case OP_I64_MUL: { b = pop(x); a = pop(x); push(x, a * b); return true; }
-    case OP_I64_DIV_S: {
+    L_OP_I64_ADD: { b = pop(x); a = pop(x); push(x, a + b); goto next_instr; }
+    L_OP_I64_SUB: { b = pop(x); a = pop(x); push(x, a - b); goto next_instr; }
+    L_OP_I64_MUL: { b = pop(x); a = pop(x); push(x, a * b); goto next_instr; }
+    L_OP_I64_DIV_S: {
         b = pop(x); a = pop(x);
         if (b == 0) { trap(x, "integer divide by zero"); return false; }
-        if ((i64)a == INT64_MIN && (i64)b == -1) { push(x, a); return true; }
+        if ((i64)a == INT64_MIN && (i64)b == -1) { push(x, a); goto next_instr; }
         push(x, (u64)((i64)a / (i64)b));
-        return true;
+        goto next_instr;
     }
-    case OP_I64_REM_S: {
+    L_OP_I64_REM_S: {
         b = pop(x); a = pop(x);
         if (b == 0) { trap(x, "integer divide by zero"); return false; }
-        if ((i64)a == INT64_MIN && (i64)b == -1) { push(x, 0); return true; }
+        if ((i64)a == INT64_MIN && (i64)b == -1) { push(x, 0); goto next_instr; }
         push(x, (u64)((i64)a % (i64)b));
-        return true;
+        goto next_instr;
     }
-    case OP_I64_DIV_U: {
+    L_OP_I64_DIV_U: {
         b = pop(x); a = pop(x);
         if (!b) { trap(x, "integer divide by zero"); return false; }
         push(x, a / b);
-        return true;
+        goto next_instr;
     }
-    case OP_I64_REM_U: {
+    L_OP_I64_REM_U: {
         b = pop(x); a = pop(x);
         if (!b) { trap(x, "integer divide by zero"); return false; }
         push(x, a % b);
-        return true;
+        goto next_instr;
     }
-    case OP_I64_AND: { b = pop(x); a = pop(x); push(x, a & b); return true; }    case OP_I64_OR: { b = pop(x); a = pop(x); push(x, a | b); return true; }
-    case OP_I64_XOR: { b = pop(x); a = pop(x); push(x, a ^ b); return true; }
-    case OP_I64_SHL: { b = pop(x); a = pop(x); push(x, a << (b & 63)); return true; }
-    case OP_I64_SHR_S: { b = pop(x); a = pop(x); push(x, (u64)((i64)a >> (b & 63))); return true; }
-    case OP_I64_SHR_U: { b = pop(x); a = pop(x); push(x, a >> (b & 63)); return true; }
-    case OP_I64_EQZ: push(x, pop(x) == 0 ? 1 : 0); return true;
-    case OP_I64_EQ: { b = pop(x); a = pop(x); push(x, a == b ? 1 : 0); return true; }
-    case OP_I64_NE: { b = pop(x); a = pop(x); push(x, a != b ? 1 : 0); return true; }
-    case OP_I64_LT_S: { b = pop(x); a = pop(x); push(x, (i64)a < (i64)b ? 1 : 0); return true; }
-    case OP_I64_GT_S: { b = pop(x); a = pop(x); push(x, (i64)a > (i64)b ? 1 : 0); return true; }
-    case OP_I64_LE_S: { b = pop(x); a = pop(x); push(x, (i64)a <= (i64)b ? 1 : 0); return true; }
-    case OP_I64_GE_S: { b = pop(x); a = pop(x); push(x, (i64)a >= (i64)b ? 1 : 0); return true; }
-    case OP_I64_LT_U: { b = pop(x); a = pop(x); push(x, a < b ? 1 : 0); return true; }
-    case OP_I64_GT_U: { b = pop(x); a = pop(x); push(x, a > b ? 1 : 0); return true; }
-    case OP_I64_LE_U: { b = pop(x); a = pop(x); push(x, a <= b ? 1 : 0); return true; }
-    case OP_I64_GE_U: { b = pop(x); a = pop(x); push(x, a >= b ? 1 : 0); return true; }
+    L_OP_I64_AND: { b = pop(x); a = pop(x); push(x, a & b); goto next_instr; }    L_OP_I64_OR: { b = pop(x); a = pop(x); push(x, a | b); goto next_instr; }
+    L_OP_I64_XOR: { b = pop(x); a = pop(x); push(x, a ^ b); goto next_instr; }
+    L_OP_I64_SHL: { b = pop(x); a = pop(x); push(x, a << (b & 63)); goto next_instr; }
+    L_OP_I64_SHR_S: { b = pop(x); a = pop(x); push(x, (u64)((i64)a >> (b & 63))); goto next_instr; }
+    L_OP_I64_SHR_U: { b = pop(x); a = pop(x); push(x, a >> (b & 63)); goto next_instr; }
+    L_OP_I64_EQZ: push(x, pop(x) == 0 ? 1 : 0); goto next_instr;
+    L_OP_I64_EQ: { b = pop(x); a = pop(x); push(x, a == b ? 1 : 0); goto next_instr; }
+    L_OP_I64_NE: { b = pop(x); a = pop(x); push(x, a != b ? 1 : 0); goto next_instr; }
+    L_OP_I64_LT_S: { b = pop(x); a = pop(x); push(x, (i64)a < (i64)b ? 1 : 0); goto next_instr; }
+    L_OP_I64_GT_S: { b = pop(x); a = pop(x); push(x, (i64)a > (i64)b ? 1 : 0); goto next_instr; }
+    L_OP_I64_LE_S: { b = pop(x); a = pop(x); push(x, (i64)a <= (i64)b ? 1 : 0); goto next_instr; }
+    L_OP_I64_GE_S: { b = pop(x); a = pop(x); push(x, (i64)a >= (i64)b ? 1 : 0); goto next_instr; }
+    L_OP_I64_LT_U: { b = pop(x); a = pop(x); push(x, a < b ? 1 : 0); goto next_instr; }
+    L_OP_I64_GT_U: { b = pop(x); a = pop(x); push(x, a > b ? 1 : 0); goto next_instr; }
+    L_OP_I64_LE_U: { b = pop(x); a = pop(x); push(x, a <= b ? 1 : 0); goto next_instr; }
+    L_OP_I64_GE_U: { b = pop(x); a = pop(x); push(x, a >= b ? 1 : 0); goto next_instr; }
     // floats (bit patterns in the lanes; convert on entry)
     #define F64_OF(v) f64_of(v)
-    case OP_F64_ADD: { b = pop(x); a = pop(x); push_f64(x, f64_of(a) + f64_of(b)); return true; }
-    case OP_F64_SUB: { b = pop(x); a = pop(x); push_f64(x, f64_of(a) - f64_of(b)); return true; }
-    case OP_F64_MUL: { b = pop(x); a = pop(x); push_f64(x, f64_of(a) * f64_of(b)); return true; }
-    case OP_F64_DIV: { b = pop(x); a = pop(x); push_f64(x, f64_of(a) / f64_of(b)); return true; }
-    case OP_F64_EQ: { b = pop(x); a = pop(x); push(x, f64_of(a) == f64_of(b) ? 1 : 0); return true; }
-    case OP_F64_NE: { b = pop(x); a = pop(x); push(x, f64_of(a) != f64_of(b) ? 1 : 0); return true; }
-    case OP_F64_LT: { b = pop(x); a = pop(x); push(x, f64_of(a) < f64_of(b) ? 1 : 0); return true; }
-    case OP_F64_GT: { b = pop(x); a = pop(x); push(x, f64_of(a) > f64_of(b) ? 1 : 0); return true; }
-    case OP_F64_LE: { b = pop(x); a = pop(x); push(x, f64_of(a) <= f64_of(b) ? 1 : 0); return true; }
-    case OP_F64_GE: { b = pop(x); a = pop(x); push(x, f64_of(a) >= f64_of(b) ? 1 : 0); return true; }
+    L_OP_F64_ADD: { b = pop(x); a = pop(x); push_f64(x, f64_of(a) + f64_of(b)); goto next_instr; }
+    L_OP_F64_SUB: { b = pop(x); a = pop(x); push_f64(x, f64_of(a) - f64_of(b)); goto next_instr; }
+    L_OP_F64_MUL: { b = pop(x); a = pop(x); push_f64(x, f64_of(a) * f64_of(b)); goto next_instr; }
+    L_OP_F64_DIV: { b = pop(x); a = pop(x); push_f64(x, f64_of(a) / f64_of(b)); goto next_instr; }
+    L_OP_F64_EQ: { b = pop(x); a = pop(x); push(x, f64_of(a) == f64_of(b) ? 1 : 0); goto next_instr; }
+    L_OP_F64_NE: { b = pop(x); a = pop(x); push(x, f64_of(a) != f64_of(b) ? 1 : 0); goto next_instr; }
+    L_OP_F64_LT: { b = pop(x); a = pop(x); push(x, f64_of(a) < f64_of(b) ? 1 : 0); goto next_instr; }
+    L_OP_F64_GT: { b = pop(x); a = pop(x); push(x, f64_of(a) > f64_of(b) ? 1 : 0); goto next_instr; }
+    L_OP_F64_LE: { b = pop(x); a = pop(x); push(x, f64_of(a) <= f64_of(b) ? 1 : 0); goto next_instr; }
+    L_OP_F64_GE: { b = pop(x); a = pop(x); push(x, f64_of(a) >= f64_of(b) ? 1 : 0); goto next_instr; }
     // conversions
-    case OP_I32_WRAP_I64: push(x, pop(x) & 0xFFFFFFFF); return true;
-    case OP_I64_EXTEND_I32_S: push(x, (u64)(i64)(i32)(u32)pop(x)); return true;
-    case OP_I64_EXTEND_I32_U: push(x, (u64)(u32)pop(x)); return true;
-    case OP_I32_REINTERPRET_F32: {
+    L_OP_I32_WRAP_I64: push(x, pop(x) & 0xFFFFFFFF); goto next_instr;
+    L_OP_I64_EXTEND_I32_S: push(x, (u64)(i64)(i32)(u32)pop(x)); goto next_instr;
+    L_OP_I64_EXTEND_I32_U: push(x, (u64)(u32)pop(x)); goto next_instr;
+    L_OP_I32_REINTERPRET_F32: {
         float f = f32_of(pop(x));
         u32 bits;
         memcpy(&bits, &f, 4);
         push(x, bits);
-        return true;
+        goto next_instr;
     }
-    case OP_I64_REINTERPRET_F64: {
+    L_OP_I64_REINTERPRET_F64: {
         double d = f64_of(pop(x));
         u64 bits;
         memcpy(&bits, &d, 8);
         push(x, bits);
-        return true;
+        goto next_instr;
     }
-    case OP_F32_REINTERPRET_I32: {
+    L_OP_F32_REINTERPRET_I32: {
         u32 bits = (u32)pop(x);
         float f;
         memcpy(&f, &bits, 4);
         push_f32(x, f);
-        return true;
+        goto next_instr;
     }
-    case OP_F64_REINTERPRET_I64: {
+    L_OP_F64_REINTERPRET_I64: {
         u64 bits = pop(x);
         double d;
         memcpy(&d, &bits, 8);
         push_f64(x, d);
-        return true;
+        goto next_instr;
     }
-    case OP_F64_CONVERT_S_I32: push_f64(x, (double)(i32)(u32)pop(x)); return true;
-    case OP_F64_CONVERT_S_I64: push_f64(x, (double)(i64)pop(x)); return true;
-    case OP_F32_CONVERT_S_I32: { float fr = (float)(i32)(u32)pop(x); push_f32(x, fr); return true; }
-    case OP_F32_CONVERT_U_I32: { float fr = (float)(u32)pop(x); push_f32(x, fr); return true; }
-    case OP_F32_CONVERT_S_I64: { float fr = (float)(i64)pop(x); push_f32(x, fr); return true; }
-    case OP_F32_CONVERT_U_I64: { float fr = (float)pop(x); push_f32(x, fr); return true; }
-    case OP_F64_CONVERT_U_I32: push_f64(x, (double)(u32)pop(x)); return true;
-    case OP_F64_CONVERT_U_I64: push_f64(x, (double)pop(x)); return true;
-    case OP_F32_DEMOTE_F64: { float fr = (float)f64_of(pop(x)); push_f32(x, fr); return true; }
-    case OP_F64_PROMOTE_F32: push_f64(x, (double)f32_of(pop(x))); return true;
-    case OP_I32_TRUNC_SAT_F32: case OP_I32_TRUNC_SAT_F64: {
+    L_OP_F64_CONVERT_S_I32: push_f64(x, (double)(i32)(u32)pop(x)); goto next_instr;
+    L_OP_F64_CONVERT_S_I64: push_f64(x, (double)(i64)pop(x)); goto next_instr;
+    L_OP_F32_CONVERT_S_I32: { float fr = (float)(i32)(u32)pop(x); push_f32(x, fr); goto next_instr; }
+    L_OP_F32_CONVERT_U_I32: { float fr = (float)(u32)pop(x); push_f32(x, fr); goto next_instr; }
+    L_OP_F32_CONVERT_S_I64: { float fr = (float)(i64)pop(x); push_f32(x, fr); goto next_instr; }
+    L_OP_F32_CONVERT_U_I64: { float fr = (float)pop(x); push_f32(x, fr); goto next_instr; }
+    L_OP_F64_CONVERT_U_I32: push_f64(x, (double)(u32)pop(x)); goto next_instr;
+    L_OP_F64_CONVERT_U_I64: push_f64(x, (double)pop(x)); goto next_instr;
+    L_OP_F32_DEMOTE_F64: { float fr = (float)f64_of(pop(x)); push_f32(x, fr); goto next_instr; }
+    L_OP_F64_PROMOTE_F32: push_f64(x, (double)f32_of(pop(x))); goto next_instr;
+    L_OP_I32_TRUNC_SAT_F32: L_OP_I32_TRUNC_SAT_F64: {
         double d = in->op == OP_I32_TRUNC_SAT_F32 ? (double)f32_of(pop(x))
                                                   : f64_of(pop(x));
         if (isnan(d)) push(x, 0);
         else if (d >= 2147483647.0) push(x, (u32)INT32_MAX);
         else if (d <= -2147483648.0) push(x, (u32)INT32_MIN);
         else push(x, (u32)(i32)trunc(d));
-        return true;
+        goto next_instr;
     }
-    case OP_I64_TRUNC_SAT_F32: case OP_I64_TRUNC_SAT_F64: {
+    L_OP_I64_TRUNC_SAT_F32: L_OP_I64_TRUNC_SAT_F64: {
         double d = in->op == OP_I64_TRUNC_SAT_F32 ? (double)f32_of(pop(x))
                                                   : f64_of(pop(x));
         if (isnan(d)) push(x, 0);
         else if (d >= 9223372036854775807.0) push(x, (u64)INT64_MAX);
         else if (d <= -9223372036854775808.0) push(x, (u64)INT64_MIN);
         else push(x, (u64)(i64)trunc(d));
-        return true;
+        goto next_instr;
     }
-    case OP_F32_EQ: case OP_F32_NE: case OP_F32_LT: case OP_F32_GT:
-    case OP_F32_LE: case OP_F32_GE:
-    case OP_F32_ADD: case OP_F32_SUB: case OP_F32_MUL: case OP_F32_DIV: {
+    L_OP_F32_EQ: L_OP_F32_NE: L_OP_F32_LT: L_OP_F32_GT:
+    L_OP_F32_LE: L_OP_F32_GE:
+    L_OP_F32_ADD: L_OP_F32_SUB: L_OP_F32_MUL: L_OP_F32_DIV: {
         // route f32 pairs through f64 lanes (round via float each op)
         b = pop(x); a = pop(x);
         float fa = f32_of(a), fb2 = f32_of(b);
         switch (in->op) {
-        case OP_F32_ADD: push_f32(x, fa + fb2); return true;
-        case OP_F32_SUB: push_f32(x, fa - fb2); return true;
-        case OP_F32_MUL: push_f32(x, fa * fb2); return true;
-        case OP_F32_DIV: push_f32(x, fa / fb2); return true;
-        case OP_F32_EQ: push(x, fa == fb2 ? 1 : 0); return true;
-        case OP_F32_NE: push(x, fa != fb2 ? 1 : 0); return true;
-        case OP_F32_LT: push(x, fa < fb2 ? 1 : 0); return true;
-        case OP_F32_GT: push(x, fa > fb2 ? 1 : 0); return true;
-        case OP_F32_LE: push(x, fa <= fb2 ? 1 : 0); return true;
-        default: push(x, fa >= fb2 ? 1 : 0); return true;
+        case OP_F32_ADD: push_f32(x, fa + fb2); goto next_instr;
+        case OP_F32_SUB: push_f32(x, fa - fb2); goto next_instr;
+        case OP_F32_MUL: push_f32(x, fa * fb2); goto next_instr;
+        case OP_F32_DIV: push_f32(x, fa / fb2); goto next_instr;
+        case OP_F32_EQ: push(x, fa == fb2 ? 1 : 0); goto next_instr;
+        case OP_F32_NE: push(x, fa != fb2 ? 1 : 0); goto next_instr;
+        case OP_F32_LT: push(x, fa < fb2 ? 1 : 0); goto next_instr;
+        case OP_F32_GT: push(x, fa > fb2 ? 1 : 0); goto next_instr;
+        case OP_F32_LE: push(x, fa <= fb2 ? 1 : 0); goto next_instr;
+        default: push(x, fa >= fb2 ? 1 : 0); goto next_instr;
         }
     }
-    case OP_BR_TABLE: {
+    L_OP_BR_TABLE: {
         u64 v = pop(x);
         u64 count = in->imm;
         u64 which = v < count ? v : count;
@@ -2319,10 +2455,9 @@ static bool step(Exe *x) {
         // of the label stack is a return, which do_br reports itself
         return do_br(x, in->targets[which]);
     }
-    default:
+    L_BAD:
         trap(x, "unimplemented opcode");
         return false;
-    }
 }
 
 static double f64_of(u64 v) {
