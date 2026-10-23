@@ -4381,6 +4381,10 @@ pub fn entry_stub_arm64_mac(code: []u8) -> Result[[]u8, string] {
   mn_movz(mut a, 16, 1);
   mn_movk16(mut a, 16, 512);
   mn_svc(mut a, 0);
+  // page-align the embedded module image (see Asm.pad_to_page):
+  // the module's far-pair notes are exact iff the module's buffer
+  // page grid == the runtime vaddr page grid
+  a.pad_to_page();
   a.label("entry_tail_arm64_mac");
   let mut i = 0;
   while i < len(code) as i32 {

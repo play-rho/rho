@@ -792,7 +792,14 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
   // module's own Asm) because the macho_pool label is local to it
   // — the ADR note resolves in-builder; the stub stays untouched
   if mac == 1 && len(vpool) > 0 {
-    a.note_branch("macho_pool2", 268435456 as u32 | 9, 21);
+    // ADRP X9, macho_pool2 + ADD X9, X9, #:page12 — the +-4GiB
+    // far pair (widths 22+12). The old bare ADR (width 21,
+    // +-1MiB) wrapped once the native child crossed 1MiB of
+    // image: the head's pool-copy read faulted ~700KiB below
+    // __TEXT (the session-84 sandbox find, the spread-probe
+    // family pins it)
+    a.note_branch("macho_pool2", 2415919113 as u32, 22);
+    a.note_branch("macho_pool2", 2432696617 as u32, 12);
     mn_movz(mut a, 10, 0);
     mn_movk16(mut a, 10, 512);
     mn_movz(mut a, 11, len(vpool) as i32 & 65535);
@@ -839,7 +846,20 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
     let mut wi: usize = 0;
     while wi < walkers.len() {
       let w = walkers.get(wi).get();
-      a.note_branch("fn_" + w.fn_name, 268435456 as u32 | 9, 21);
+      // the far pair for every walker fn — ADRP+ADD (widths 22+12,
+      // +-4GiB), MAC ONLY this cut: the head references fns across
+      // the whole image and ADR's +-1MiB reach wrapped past 1MiB
+      // (the child's 2165 fns span ~8MiB). The linux seat keeps
+      // ADR for now — its CODE_OFF (120) is not page-aligned, so
+      // the far pair needs the ELF-side alignment cut first (the
+      // registered debt; linux images stay under the ADR law until
+      // then, byte pins unchanged)
+      if mac == 1 {
+        a.note_branch("fn_" + w.fn_name, 2415919113 as u32, 22);
+        a.note_branch("fn_" + w.fn_name, 2432696617 as u32, 12);
+      } else {
+        a.note_branch("fn_" + w.fn_name, 268435456 as u32 | 9, 21);
+      }
       if mac == 1 {
         // N1.1d: the walker table rides the parked window's head —
         // [x27, id*8], the str imm12 scaling by 8 keeps the law
@@ -899,9 +919,10 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
     }
     ri = ri + 1;
   }
-  // N1.1c: the darwin pool rides at the image tail — the ADR note
-  // in mac.print resolves against it (the +-1MiB ADR reach is the
-  // image-size law on the mac lane)
+  // N1.1c: the darwin pool rides at the image tail — the head's
+  // copy note rides the ADRP+ADD far pair since the session-84
+  // find (+-4GiB): the old +-1MiB ADR image-size law on the mac
+  // lane is RETIRED (it wrapped silently on images past 1MiB)
   // N1.1e: the value pool — EVERY literal in the lower-pool's own
   // first-use order (the Consts' 32MiB+off offsets index it); the
   // head's copy loop carries it into the window. N1.1j: THE

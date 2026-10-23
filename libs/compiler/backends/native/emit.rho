@@ -42,6 +42,17 @@ pub fn Asm.note_branch(mut self, label: string, word: u32, width: i32) {
   self.br_ats.push(self.bytes.len() as i32);
   self.emit32le(word);
 }
+// pad with NOPs (0xD503201F = 3573751839) to the next 4096
+// boundary — the mac entry stub pads so the embedded module
+// image starts PAGE-ALIGNED in the final image: the ADRP+ADD
+// far pair (widths 22+12) resolves in module-buffer coordinates,
+// exact iff the buffer's page grid coincides with the runtime
+// vaddr grid (macho_static's text_off rides the same alignment)
+pub fn Asm.pad_to_page(mut self) {
+  while self.bytes.len() % 4096 != 0 {
+    self.emit32le(3573751839);
+  }
+}
 // the rel32 fixups, then the arm64 branch notes
 pub fn Asm.finish_branches(mut self) -> Result[[]u8, string] {
   let pre = self.finish();
@@ -74,8 +85,30 @@ pub fn Asm.finish_branches(mut self) -> Result[[]u8, string] {
                 let full = w | (bdisp & 3) as u32 << 29 | (bdisp >> 2 & 524287) as u32 << 5;
                 self.patch_word(at, full);
               } else {
-                let full = w | ((disp & 524287) << 5) as u32;
-                self.patch_word(at, full);
+                if width == 22 {
+                  // ADRP Xd, label: PAGE-granular from the note's
+                  // own PAGE (at & ~0xFFF — the idiom's base; a
+                  // bare (to-at)>>12 misses by one page whenever
+                  // the note's page-offset exceeds the label's),
+                  // the same immlo/immhi seats as ADR, +-4GiB —
+                  // the far pair's first half (the image-tail pool
+                  // and the walker fns outgrew ADR's +-1MiB reach
+                  // when the native child crossed 1MiB of image)
+                  let pdisp = (to - (at & -4096)) >> 12;
+                  let full = w | (pdisp & 3) as u32 << 29 | (pdisp >> 2 & 524287) as u32 << 5;
+                  self.patch_word(at, full);
+                } else {
+                  if width == 12 {
+                    // ADD Xd, Xd, #imm12: the label's low 12 page
+                    // bits (to & 0xFFF) at 21:10, unsigned — the
+                    // far pair's second half
+                    let full = w | (to & 4095) as u32 << 10;
+                    self.patch_word(at, full);
+                  } else {
+                    let full = w | ((disp & 524287) << 5) as u32;
+                    self.patch_word(at, full);
+                  }
+                }
               }
             }
           },

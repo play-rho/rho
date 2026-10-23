@@ -255,7 +255,11 @@ pub fn macho_static(code: []u8) -> Result[[]u8, string] {
   let mut cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16);
   let mut guard: i64 = 0;
   while guard < 8 {
-    let want: i64 = (32 + cmds.b.len() as i64 + 3) / 4 * 4;
+    // page-aligned (was align4): the entry image's far-pair notes
+    // (ADRP+ADD, the session-84 mac fix) resolve in module-buffer
+    // coordinates — exact iff the image sits on the runtime page
+    // grid (the entry stub pads the module to page in step)
+    let want: i64 = (32 + cmds.b.len() as i64 + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
     if want == text_off {
       break;
     }
@@ -297,6 +301,11 @@ pub fn macho_static(code: []u8) -> Result[[]u8, string] {
   }
   if out.len() as i64 > text_off {
     return Result.Err("macho: the command stream overran text_off (internal)");
+  }
+  // fill the page-alignment gap (zeros, never executed — the
+  // entry lands on the code image at text_off)
+  while out.len() as i64 < text_off {
+    out.push(0);
   }
   ci = 0;
   while ci < len(code) as i32 {
