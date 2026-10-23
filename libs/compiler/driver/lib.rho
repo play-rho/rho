@@ -4,6 +4,7 @@
 // with the H1.x waves. Boot's CLI grammar is the oracle (clitest
 // pins it; the corpus diffself floor pins the behavior).
 use std.collections.Vec;
+use std.collections.Map;
 use lex;
 use lex.TokKind;
 use lex.ScanOut;
@@ -3581,7 +3582,7 @@ fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Result
 // the pool gate refuses it by name. Returns the pool strings in
 // first-use order (the pool's own determinism law).
 fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
-  let mut strs = Vec[string] { buf: [], n: 0 };
+  let mut pool = new_mac_pool();
   let mut fi: usize = 0;
   while fi < funcs.len() {
     let mut f = funcs.get(fi).get();
@@ -3632,7 +3633,7 @@ fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
                       // ONE-POOL law: the string rides the shared
                       // window pool (seeded first), the address
                       // reconstructs through x27
-                      let off = mac_pool_off(mut strs, sv);
+                      let off = mac_pool_off(mut pool, sv);
                       let mut av = Vec[Val] { buf: [], n: 0 };
                       av.push(Val.I64(33554432 + off));
                       av.push(Val.I64(len(sv) as i64));
@@ -3646,7 +3647,7 @@ fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
                         match args.get(0).get() {
                           Val.I64(fdv) => {
                             if fdv == 2 {
-                              let off = mac_pool_off(mut strs, sv);
+                              let off = mac_pool_off(mut pool, sv);
                               let mut av = Vec[Val] { buf: [], n: 0 };
                               av.push(Val.I64(33554432 + off));
                               av.push(Val.I64(len(sv) as i64));
@@ -3696,20 +3697,37 @@ fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
     }
     fi = fi + 1;
   }
-  return strs;
+  return pool.strs;
 }
-// the pool offset of s (dedup by first use; push when new)
-fn mac_pool_off(mut strs: Vec[string], s: string) -> i64 {
-  let mut o: i64 = 0;
-  let mut i: usize = 0;
-  while i < strs.len() {
-    if strs.get(i).get() == s {
+// the mac print pool: strs in first-use order + the dedup index +
+// the running byte total (the next new entry's offset)
+struct MacPool {
+  strs: Vec[string],
+  seen: Map[i64, string],
+  tot: i64,
+}
+fn new_mac_pool() -> MacPool {
+  return MacPool { strs: Vec[string] { buf: [], n: 0 }, seen: Map[i64, string] { keys: make([]Option[string], 8, Option.None), vals: make([]Option[i64], 8, Option.None), state: make([]u8, 8, 0), count: 0 }, tot: 0 };
+}
+// the pool offset of s (dedup by first use; push when new) — the
+// session-84 perf cut: the linear scan was O(N^2) RC'd string
+// compares and owned ~90% of native build time at pool sizes past
+// a few thousand strings (the spread-probe profile: retain+release
+// 53%, Vec.len 17%); the Map dedups O(1). The first-use order and
+// cumulative-offset law are IDENTICAL to the linear scan, so the
+// emitted pool bytes stay byte-identical (the determinism law is
+// the proof)
+fn mac_pool_off(mut p: MacPool, s: string) -> i64 {
+  match p.seen.get(s) {
+    Option.Some(o) => {
       return o;
-    }
-    o = o + len(strs.get(i).get()) as i64;
-    i = i + 1;
+    },
+    Option.None => {},
   }
-  strs.push(s);
+  let o = p.tot;
+  p.seen.put(s, o);
+  p.strs.push(s);
+  p.tot = o + len(s) as i64;
   return o;
 }
 pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
