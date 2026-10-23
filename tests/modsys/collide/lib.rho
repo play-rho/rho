@@ -1,0 +1,7 @@
+// the facade exports probe() — the symbol the interior file
+// probe.rho shadows; helper rides as the plain re-export control
+use probe.helper;
+pub use probe.helper;
+pub fn probe() -> i32 {
+  return 7;
+}

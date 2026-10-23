@@ -1,0 +1,10 @@
+// spec: module-system §4 — the QUALIFIED form through the facade
+// binding is untouched by the file-shadow: the symbol stays
+// reachable as collide.probe() (the twin of the refusal pin)
+// exit: 0
+// out: 7
+use collide;
+fn main() -> i32 {
+  printf("{}\n", collide.probe());
+  return 0;
+}

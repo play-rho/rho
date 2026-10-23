@@ -1,0 +1,8 @@
+// the interior file whose STEM collides with an exported fn of
+// the facade (the amd64_isel.rho find, session 86: a same-named
+// file shadows the symbol for ITEM-LEVEL imports from outside —
+// the resolver stats the file first, and an interior file is
+// package-private per spec §4)
+pub fn helper() -> i32 {
+  return 1;
+}

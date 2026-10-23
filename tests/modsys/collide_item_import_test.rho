@@ -1,0 +1,10 @@
+// spec: module-system §4 — an interior file's stem shadows a
+// facade-exported symbol for item-level imports from outside:
+// 'use collide.probe;' resolves to the FILE first, and interior
+// files are package-private — the import refuses (the split-law
+// pin: never name a module file after an exported symbol)
+// expect: is package-private inside
+use collide.probe;
+fn main() -> i32 {
+  return probe();
+}
