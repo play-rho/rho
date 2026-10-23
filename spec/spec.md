@@ -545,12 +545,16 @@ ABI, threads with capability gating, the traits/resources family
 (`Drop`, `Default`, `derive Eq, Hash`, marker traits, `Clone`),
 method-level type parameters, **tuples (`type-system.md` §22,
 W.0.2.3b)**, `become` with an `Iterator` protocol,
-and the SIMD intrinsic set. **ONE exception is carved out and it is
-scheduled, not immediate**: the index **tightening** — an index
-position must be `usize` exactly, slice bounds included. It is the
-single breaking change in the whole line, it lands with 0.3.0, and
-§20 records the two transitional acceptances it removes. Nothing
-else in 0.2.x may relax a diagnostic into a refusal.
+and the SIMD intrinsic set. **TWO exceptions are carved out and
+they are scheduled, not immediate**: the index **tightening** — an
+index position must be `usize` exactly, slice bounds included,
+with §20 recording the two transitional acceptances it removes —
+and the **field privacy law** (W.0.3.0a, `type-system.md` §29):
+struct fields are package-private by default, the `pub` field
+modifier is the opt-out, and the four touching lanes refuse by
+name outside the declaring package's directory tree. Both land
+with 0.3.0. Nothing else in 0.2.x may relax a diagnostic into a
+refusal.
 
 **0.3.0 — the native backends.** A target, not a language change:
 the language law above is unchanged, and the counting model stays
@@ -601,6 +605,7 @@ rule not implemented. The map fills in as the suites land (B9.x);
 | T10/§15 `==` law, Eq/Ord/Hash, never-list, cycle panics | eq, corpus |
 | T12 `?` channel law | lang/qmark, diag |
 | T14 mut view (stores, receivers, markers) | lang/mut, diag |
+| §29 field privacy (package-scoped default, pub opt-out, four refusal lanes) | diag/field_privacy_{lit,access,pat}, modsys/payload_field |
 | T16/§16 Show printable law | lang/print |
 | T20/§20 `usize` index currency; index + slice-bound SITES demand `usize` exactly (slice 10); the explicit cast path wraps by §3, pinned on both faces | lang/{index_lanes,slice_lanes,index_lanes_trap,slice_lanes_trap,index_usize_lit,index_cast_wrap_trap,index_cast_wrap_inbounds,for_range_adapt}, diag/{index_bool,index_float_string,index_width_tighten,slice_bound_float,slice_bound_width} |
 | T22/§22 tuples: identity, projection, patterns/destructuring, defaults, comptime refusal | lang/tuple, diag |

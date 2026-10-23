@@ -17,7 +17,7 @@ byte-identically to the interpreted mirror.
 
 ## The breaking window (read this first)
 
-Two laws tighten with 0.3.0 (the single breaking window of the 0.2.x
+Three laws tighten with 0.3.0 (the single breaking window of the 0.2.x
 line, plan §2.2/D35):
 
 - **The index tightening** — an index, a slice bound, and a `make`
@@ -30,9 +30,16 @@ line, plan §2.2/D35):
   refuses by name. An open `let mut s = 0` accumulator freezes to
   `usize` at the `+=`, through nested blocks (the W.0.2.4a frame-chain
   law).
+- **The field privacy law** (W.0.3.0a, `type-system.md` §29) — struct
+  fields are package-private by default: reading, writing, naming in
+  a struct literal, or binding in a struct pattern outside the
+  declaring package's directory tree now refuses by name. The escape
+  is the constructor surface (`Vec[string].default()` and the
+  builder/getter family; std adopts it wholesale in the same cut) or
+  marking the field `pub`.
 
 Everything else since v0.2.2 is additive: every 0.1.0/0.2.x program
-outside the two laws above still compiles to the same bytes.
+outside the three laws above still compiles to the same bytes.
 
 ## What landed since v0.2.2
 

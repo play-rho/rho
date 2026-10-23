@@ -272,7 +272,7 @@ parameter with two bounds; `[A: Show, B]` = one parameter with bounds
 ```
 struct  := 'struct' name generics? '{' fields '}'
 fields  := field (',' field)* ','?
-field   := ident ':' type
+field   := 'pub'? ident ':' type
 enum    := 'enum' name generics? '{' variants '}'
 variant := name | name '(' types ')' | name '{' fields '}'
 trait    := 'trait' name '{' sigs '}'
@@ -283,6 +283,10 @@ impl     := 'impl' generics? path 'for' impltype '{' fndecl* '}'
 impltype := ident ['[' ident (',' ident)* ']']
 ```
 
+- A field may carry `pub`; a bare field is **package-private**
+  (`type-system.md` §29 names the law and its four refusal lanes).
+  The modifier seats on struct fields and struct-form variant
+  payload fields alike (the `variant` rule shares `fields`).
 - Trait signatures use the method form: `fn to_str(self) -> string`.
   Signatures may name `Self` where a type is expected. A member
   with a body (`fndecl`) is a **default**: impls may omit it

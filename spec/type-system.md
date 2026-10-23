@@ -1284,3 +1284,40 @@ seal). Five laws:
 
 The prelude grows no adapters in this wave — `Map.entries`,
 `Vec.iter`, and the combinators are std surface for later waves.
+
+## 29. Field visibility is package-scoped (W.0.3.0a, the 0.3.0 window)
+
+A struct field is **package-private by default**; `pub` on the field
+is the opt-out (`syntax.md` §4.2 seats the modifier; enum
+struct-form variant payload fields share it). Before this law the
+modifier seat did not exist and every field was public — the
+encapsulation gap this law closes.
+
+1. **The scope of a private field** is the declaring package's
+   directory tree: the declaring module, every module of the same
+   package, and every sub-package nested under the declaring
+   package's directory (`module-system.md` §4). The predicate is
+   one law, the same `path_in_package` the item-privacy law rides:
+   the touching module's path lies inside the declaring struct's
+   package directory.
+2. **Touching has four lanes, all refused identically outside the
+   tree**: reading `v.f`, writing `v.f = e`, naming the field in a
+   struct literal (`T { f: e }` — a struct whose fields are all
+   private is constructible only through its constructor surface),
+   and binding it in a struct pattern. Tuple projections (`.0`)
+   are not field touches; tuple-form variant payloads construct
+   through the variant constructor, not the fields.
+3. **`pub` fields** are visible wherever the struct is — exactly
+   the pre-law behavior. A struct may mix `pub` and private
+   fields; the zero-safe omitted-field law (§ of struct literals)
+   rides unchanged on whatever fields a literal may legally name.
+4. **The constructor surface is ordinary code**: `Default` impls,
+   `new`-family associated functions, getters, and builder methods
+   are how a private-field struct meets the world. With this law
+   std moves wholesale to that surface: `Vec`/`Map`/`ByteBuf`
+   gain `Default` impls in the same cut (`Vec[string].default()`
+   is the empty-vector expression; the struct literal naming
+   `buf`/`n` is std-internal now).
+5. The refusal is a named diagnostic quoting the field, the
+   struct, and the declaring package — both compilers
+   byte-identically (the differential law).

@@ -627,3 +627,20 @@ five sections with no address of their own.
   refused) fixed at landing; gate leg 2c validates the
   self-built v128 module. Pins: v128_test + 9 diag rows;
   canaries unmoved (the seed rides no v128 seat).
+
+## 0.3.0 window law (W.0.3.0a — field privacy, 2026-10-24)
+
+- The 0.2.x "never a new refusal" line gains its SECOND window
+  exception (after the index tightening): struct fields are
+  package-private by default, `pub` on the field is the opt-out
+  (`type-system.md` §29; grammar `field := 'pub'? ident ':' type`
+  — no new keyword, `pub` already lexes). The four touching lanes
+  — read, write, struct-literal naming, struct-pattern binding —
+  refuse by name outside the declaring package's directory tree;
+  the predicate is the item-privacy law's own `path_in_package`.
+  Registered docs-first (session 87); the std adoption (Default
+  impls + the std.wasm builder family) and the tree migration
+  land in the same arc. Before this law `module-system.md` §5
+  recorded the opposite ("fields carry no visibility at all");
+  that paragraph is rewritten, the N1.0 slice-11b sizing note
+  kept as history.

@@ -67,18 +67,16 @@ private (global state never crosses modules). `main` is reserved in
 the root module: `fn main` must exist in the entry file; a `main`
 anywhere else is an error.
 
-**Fields carry no visibility at all** — the grammar is
-`field := ident ':' type` (`syntax.md` §struct), so there is no
-modifier to write and **every field is public and frozen**, exactly
-like a `pub` item. A field is therefore part of the module's
-published surface even when the struct's declaration is bare: any
-importer may read and write `v.n`, and **changing a field's TYPE is a
-breaking change**, not a private refactor. This is the sizing fact
-behind `TODO.md` N1.0 slice 11b — `Vec.n: i32` → `usize` reaches
-every importer, and so does every user struct that copies the `n: i32
-length idiom. (It is also why "make the field private first" is not
-an available migration here: the language has no private field to
-move it to.)
+**Fields are package-private by default; `pub` is the opt-out** —
+`field := 'pub'? ident ':' type` (`syntax.md` §struct). A bare field
+is touchable (read, write, literal naming, pattern binding) only
+inside the declaring package's directory tree; a `pub` field is
+visible wherever the struct is. `type-system.md` §29 names the law
+and its four refusal lanes. Before 0.3.0 the modifier seat did not
+exist and every field was public and frozen — the sizing fact behind
+`TODO.md` N1.0 slice 11b (`Vec.n: i32` → `usize` reached every
+importer; the "make the field private first" migration that note
+called unavailable became the law itself with 0.3.0).
 
 ## 6. `pub use` — the four forms
 

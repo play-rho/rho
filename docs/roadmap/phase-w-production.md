@@ -568,6 +568,17 @@ defect references resolve there.
 - [x] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set). — full record in the W row archives (see the intro)
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled
       release (plan §2.4) — see Phase N above.
+- [ ] **W.0.3.0a (0.3.0 window)** the field privacy law — registered
+      2026-10-24 (session 87, docs-first): fields package-private by
+      default, `pub` opt-out, the four-lane refusal outside the
+      declaring package tree (`type-system.md` §29). Both compilers
+      enforce; std adopts the constructor surface wholesale
+      (`Default` impls for Vec/Map/ByteBuf, the std.wasm
+      builder/getter family); the tree migrates every cross-package
+      field touch (~2,530 constructions, ~90 reads/writes). Pins:
+      diag/field_privacy_{lit,access,pat} + the payload_field flip;
+      canary re-pins ride the migration (deliberate emission
+      change, same-commit law).
 - [ ] **W.register (0.4.0)** the breaking register, now ordered and
       scheduled after native (plan §2.5, D35; promoted from the old
       unscheduled 0.3.0 register). **Item (1) tuples was PULLED

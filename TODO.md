@@ -2,7 +2,7 @@
 
 Work started 2026-09-27. This file is the binding index for the rho
 language toolchain in this repository: the protocol every phase obeys,
-the map of the phases, the five open rows, and where the session log
+the map of the phases, the six open rows, and where the session log
 lives. **The roadmap is split** (row **D1**, 2026-10-11) — this file
 was a 9,107-line monolith, which had grown past the point where a row
 could be found or edited; each phase now owns a file under
@@ -30,7 +30,7 @@ still resolves (`grep -rn '<id>' docs/`).
 
 ## The open rows
 
-Six product rows are open. The full row — the pins, the acceptance,
+Seven product rows are open. The full row — the pins, the acceptance,
 the landed slices — lives in the phase file; this is the map onto them.
 
 - [x] **N1.0** — the native backends' internals (regalloc, ABI
@@ -78,6 +78,17 @@ the landed slices — lives in the phase file; this is the map onto them.
       → [`docs/roadmap/phase-w-0-2-5.md`](docs/roadmap/phase-w-0-2-5.md)
 - [ ] **N1.0/N1.x (0.3.0)** — the native backends become a scheduled
       release (plan §2.4). → the Phase N file
+- [ ] **W.0.3.0a** — the field privacy law rides 0.3.0's breaking
+      window (registered 2026-10-24, session 87, docs-first):
+      struct fields are package-private by default, `pub` on the
+      field is the opt-out, four touching lanes (read, write,
+      literal naming, pattern binding) refuse by name outside the
+      declaring package's directory tree (`type-system.md` §29);
+      both compilers enforce byte-identically; std moves wholesale
+      to the constructor surface (`Vec`/`Map`/`ByteBuf` `Default`
+      impls, the `std.wasm` builder/getter family) and the tree
+      migrates off every cross-package field touch.
+      → [`docs/roadmap/phase-w-production.md`](docs/roadmap/phase-w-production.md)
 - [ ] **W.register (0.4.0)** — the breaking register, now ordered and
       scheduled after native (plan §2.5, D35): tuples (pulled forward
       to `W.0.2.3b`), associated types, `#[repr(C)]` by-value
