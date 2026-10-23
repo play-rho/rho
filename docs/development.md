@@ -112,7 +112,7 @@ exported symbol (`isel_amd64.rho` shadowed the pub fn
 `isel_amd64` on battery_native's item-level import: the resolver
 stats the file first, interior files are package-private from
 outside, and the whole battery module refused — pinned by
-`tests/modsys/collide_*`); (3) the first stage's mapped seams;
+`tests/diag/collide_*`); (3) the first stage's mapped seams;
 (4) siblings may import siblings (spec §4) but NEVER their own
 facade — helper layers move BEFORE the bodies that call them;
 (5) the leaf test for a candidate band is a comment-AND-string-

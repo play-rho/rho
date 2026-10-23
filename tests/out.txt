@@ -362,6 +362,8 @@ ok   file:tests/lang/vec_heap_string_test.rho
 ok   file:tests/lang/walker_word_zero_test.rho
 ok   file:tests/lang/weak_linger_test.rho
 ok   file:tests/lang/wide_enum_row_test.rho
+ok   file:tests/modsys/collide_item_import_test.rho
+ok   file:tests/modsys/collide_qualified_test.rho
 ok   file:tests/modsys/crossmod_fold_test.rho
 ok   file:tests/modsys/method_visibility_test.rho
 ok   file:tests/modsys/payload_field_test.rho
@@ -424,4 +426,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-426/426 passed
+428/428 passed
