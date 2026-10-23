@@ -30,7 +30,7 @@ still resolves (`grep -rn '<id>' docs/`).
 
 ## The open rows
 
-Seven product rows are open. The full row — the pins, the acceptance,
+Six product rows are open (W.0.3.0a landed 2026-10-24, session 87). The full row — the pins, the acceptance,
 the landed slices — lives in the phase file; this is the map onto them.
 
 - [x] **N1.0** — the native backends' internals (regalloc, ABI
@@ -78,7 +78,7 @@ the landed slices — lives in the phase file; this is the map onto them.
       → [`docs/roadmap/phase-w-0-2-5.md`](docs/roadmap/phase-w-0-2-5.md)
 - [ ] **N1.0/N1.x (0.3.0)** — the native backends become a scheduled
       release (plan §2.4). → the Phase N file
-- [ ] **W.0.3.0a** — the field privacy law rides 0.3.0's breaking
+- [x] **W.0.3.0a** — the field privacy law rides 0.3.0's breaking
       window (registered 2026-10-24, session 87, docs-first):
       struct fields are package-private by default, `pub` on the
       field is the opt-out, four touching lanes (read, write,

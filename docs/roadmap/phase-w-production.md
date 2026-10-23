@@ -568,7 +568,7 @@ defect references resolve there.
 - [x] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set). — full record in the W row archives (see the intro)
 - [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled
       release (plan §2.4) — see Phase N above.
-- [ ] **W.0.3.0a (0.3.0 window)** the field privacy law — registered
+- [x] **W.0.3.0a (0.3.0 window)** the field privacy law — LANDED — registered
       2026-10-24 (session 87, docs-first): fields package-private by
       default, `pub` opt-out, the four-lane refusal outside the
       declaring package tree (`type-system.md` §29). Both compilers
