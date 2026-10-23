@@ -160,10 +160,29 @@ pub struct CivilDate {
   m: i64,
   d: i64,
 }
+// §29 (W.0.3.0a): the reader triple
+pub fn CivilDate.y(self) -> i64 {
+  return self.y;
+}
+pub fn CivilDate.m(self) -> i64 {
+  return self.m;
+}
+pub fn CivilDate.d(self) -> i64 {
+  return self.d;
+}
 pub struct CivilTime {
   h: i64,
   mi: i64,
   s: i64,
+}
+pub fn CivilTime.h(self) -> i64 {
+  return self.h;
+}
+pub fn CivilTime.mi(self) -> i64 {
+  return self.mi;
+}
+pub fn CivilTime.s(self) -> i64 {
+  return self.s;
 }
 fn civil_time_of(t: Time) -> CivilTime {
   let secs = unix_secs(t);

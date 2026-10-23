@@ -23,6 +23,10 @@ pub const FILETYPE_REG: u8 = 4;
 pub struct FdStat {
   kind: u8,
 }
+// §29 (W.0.3.0a): the reader
+pub fn FdStat.kind(self) -> u8 {
+  return self.kind;
+}
 fn rd_u32(b: []u8, i: i32) -> u32 {
   return b[i as usize] as u32 | b[(i + 1) as usize] as u32 << 8 | b[(i + 2) as usize] as u32 << 16 | b[(i + 3) as usize] as u32 << 24;
 }

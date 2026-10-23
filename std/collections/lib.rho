@@ -22,6 +22,19 @@ pub struct Vec[T] {
   buf: []T,
   n: usize,
 }
+// §29 (W.0.3.0a): the fields are package-private now — these are
+// the published constructors. Vec[U].default() is the empty-vector
+// expression everywhere outside this package.
+impl[T] Default for Vec[T] {
+  fn default() -> Self {
+    return Vec[T] { buf: [], n: 0 };
+  }
+}
+// the seeded constructor: adopts the slice's storage (the literal
+// adoption law the field literal had); T infers from the argument
+pub fn vec_of[T](xs: []T) -> Vec[T] {
+  return Vec[T] { buf: xs, n: len(xs) };
+}
 fn next_cap(cur: usize) -> usize {
   if cur < 4 {
     return 4;
@@ -301,6 +314,11 @@ pub struct Map[V, K: Eq, Hash] {
   state: []u8,
   count: usize,
 }
+impl[V, K: Eq, Hash] Default for Map[V, K] {
+  fn default() -> Self {
+    return Map[V, K] { keys: [], vals: [], state: [], count: 0 };
+  }
+}
 pub fn Map.len(self) -> usize {
   return self.count;
 }
@@ -465,6 +483,11 @@ pub struct ByteBuf {
   buf: []u8,
   n: usize,
 }
+impl Default for ByteBuf {
+  fn default() -> Self {
+    return ByteBuf { buf: [], n: 0 };
+  }
+}
 pub fn ByteBuf.new() -> ByteBuf {
   return ByteBuf { buf: [], n: 0 };
 }
@@ -519,6 +542,17 @@ pub fn ByteBuf.push_str(mut self, s: string) {
 }
 pub fn ByteBuf.len(self) -> usize {
   return self.n;
+}
+// the buffer's whole extent — the capacity, not the fill (the
+// with_capacity reader side)
+pub fn ByteBuf.capacity(self) -> usize {
+  return len(self.buf);
+}
+pub fn ByteBuf.get(self, i: usize) -> Option[u8] {
+  if i >= self.n {
+    return Option.None;
+  }
+  return Option.Some(self.buf[i]);
 }
 pub fn ByteBuf.items(self) -> []u8 {
   return self.buf[0..self.n];

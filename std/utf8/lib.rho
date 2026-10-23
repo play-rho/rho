@@ -13,6 +13,13 @@ pub struct Step {
   cp: i32,
   width: usize,
 }
+// §29 (W.0.3.0a): the fields are package-private — the reader pair
+pub fn Step.cp(self) -> i32 {
+  return self.cp;
+}
+pub fn Step.width(self) -> usize {
+  return self.width;
+}
 // Decode one code point at byte offset `at`. None at or past the
 // end, or when the sequence there is malformed.
 pub fn step(s: string, at: usize) -> Option[Step] {
@@ -150,7 +157,7 @@ fn slice_to_str(buf: []u8, n: i32) -> string {
 }
 // Every code point of a valid string, in order.
 pub fn chars(s: string) -> Vec[i32] {
-  let mut out = Vec[i32] { buf: [], n: 0 };
+  let mut out: Vec[i32] = Vec.default();
   let mut at: usize = 0;
   let n = len(s);
   while at < n {

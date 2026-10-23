@@ -215,7 +215,205 @@ pub struct Module {
   names: Vec[NameEnt],
 }
 pub fn new_module() -> Module {
-  return Module { types: Vec[FuncType] { buf: [], n: 0 }, imports: Vec[Import] { buf: [], n: 0 }, funcs: Vec[i32] { buf: [], n: 0 }, table_min: -1, mem_min: -1, mem_max: 0, mem_shared: false, import_mem_mod: "", globals: Vec[Global] { buf: [], n: 0 }, exports: Vec[Export] { buf: [], n: 0 }, elems: Vec[Elem] { buf: [], n: 0 }, codes: Vec[Func] { buf: [], n: 0 }, datas: Vec[Data] { buf: [], n: 0 }, names: Vec[NameEnt] { buf: [], n: 0 } };
+  return Module { types: Vec.default(), imports: Vec.default(), funcs: Vec.default(), table_min: -1, mem_min: -1, mem_max: 0, mem_shared: false, import_mem_mod: "", globals: Vec.default(), exports: Vec.default(), elems: Vec.default(), codes: Vec.default(), datas: Vec.default(), names: Vec.default() };
+}
+// ---- the published construction surface (W.0.3.0a) -----------------------
+//
+// §29 made the section structs' fields package-private; these
+// constructors are how out-of-package builders (the wasm backend
+// bridge, the tests) raise them.
+pub fn FuncType.new(params: Vec[u8], results: Vec[u8]) -> FuncType {
+  return FuncType { params: params, results: results };
+}
+pub fn Import.new(module: string, field: string, tyidx: i32) -> Import {
+  return Import { module: module, field: field, tyidx: tyidx };
+}
+pub fn Export.new(name: string, kind: u8, idx: i32) -> Export {
+  return Export { name: name, kind: kind, idx: idx };
+}
+pub fn Global.new(ty: u8, mutability: u8, init: Vec[u8]) -> Global {
+  return Global { ty: ty, mutability: mutability, init: init };
+}
+pub fn Func.new(locals: Vec[u8], body: []u8) -> Func {
+  return Func { locals: locals, body: body };
+}
+pub fn Elem.new(offset: i32, funcs: Vec[i32]) -> Elem {
+  return Elem { offset: offset, funcs: funcs };
+}
+pub fn Data.new(offset: i32, bytes: Vec[u8]) -> Data {
+  return Data { offset: offset, bytes: bytes };
+}
+pub fn NameEnt.new(idx: i32, name: string) -> NameEnt {
+  return NameEnt { idx: idx, name: name };
+}
+// Module's builder side: the section pushers and the scalar setters
+pub fn Module.add_type(mut self, t: FuncType) {
+  self.types.push(t);
+}
+pub fn Module.add_import(mut self, w: Import) {
+  self.imports.push(w);
+}
+pub fn Module.add_func(mut self, tyidx: i32) {
+  self.funcs.push(tyidx);
+}
+pub fn Module.add_global(mut self, g: Global) {
+  self.globals.push(g);
+}
+pub fn Module.add_export(mut self, x: Export) {
+  self.exports.push(x);
+}
+pub fn Module.add_elem(mut self, e: Elem) {
+  self.elems.push(e);
+}
+pub fn Module.add_code(mut self, f: Func) {
+  self.codes.push(f);
+}
+pub fn Module.add_data(mut self, d: Data) {
+  self.datas.push(d);
+}
+pub fn Module.add_name(mut self, n: NameEnt) {
+  self.names.push(n);
+}
+pub fn Module.set_table_min(mut self, v: i32) {
+  self.table_min = v;
+}
+pub fn Module.set_mem_min(mut self, v: i32) {
+  self.mem_min = v;
+}
+pub fn Module.set_mem_max(mut self, v: i32) {
+  self.mem_max = v;
+}
+pub fn Module.set_mem_shared(mut self, v: bool) {
+  self.mem_shared = v;
+}
+pub fn Module.set_import_mem_mod(mut self, v: string) {
+  self.import_mem_mod = v;
+}
+// Module's reader side: the section walkers and the scalar getters
+// (the differential runner's loader and the tests consume a decoded
+// module through these alone)
+pub fn Module.len_types(self) -> usize {
+  return self.types.len();
+}
+pub fn Module.each_type(self, f: fn(Vec[u8], Vec[u8])) {
+  let mut i: usize = 0;
+  while i < self.types.len() {
+    f(self.types.get(i).get().params, self.types.get(i).get().results);
+    i = i + 1;
+  }
+}
+pub fn Module.len_imports(self) -> usize {
+  return self.imports.len();
+}
+pub fn Module.each_import(self, f: fn(string, string, i32)) {
+  let mut i: usize = 0;
+  while i < self.imports.len() {
+    f(self.imports.get(i).get().module, self.imports.get(i).get().field, self.imports.get(i).get().tyidx);
+    i = i + 1;
+  }
+}
+pub fn Module.len_funcs(self) -> usize {
+  return self.funcs.len();
+}
+pub fn Module.func_tyidx_at(self, i: usize) -> i32 {
+  return self.funcs.get(i).get();
+}
+pub fn Module.each_func_ty(self, f: fn(i32)) {
+  let mut i: usize = 0;
+  while i < self.funcs.len() {
+    f(self.funcs.get(i).get());
+    i = i + 1;
+  }
+}
+pub fn Module.code_locals_at(self, i: usize) -> Vec[u8] {
+  return self.codes.get(i).get().locals;
+}
+pub fn Module.code_body_at(self, i: usize) -> []u8 {
+  return self.codes.get(i).get().body;
+}
+pub fn Module.len_globals(self) -> usize {
+  return self.globals.len();
+}
+pub fn Module.each_global(self, f: fn(u8, u8, Vec[u8])) {
+  let mut i: usize = 0;
+  while i < self.globals.len() {
+    f(self.globals.get(i).get().ty, self.globals.get(i).get().mutability, self.globals.get(i).get().init);
+    i = i + 1;
+  }
+}
+pub fn Module.len_exports(self) -> usize {
+  return self.exports.len();
+}
+pub fn Module.each_export(self, f: fn(string, u8, i32)) {
+  let mut i: usize = 0;
+  while i < self.exports.len() {
+    f(self.exports.get(i).get().name, self.exports.get(i).get().kind, self.exports.get(i).get().idx);
+    i = i + 1;
+  }
+}
+pub fn Module.len_elems(self) -> usize {
+  return self.elems.len();
+}
+pub fn Module.each_elem(self, f: fn(i32, Vec[i32])) {
+  let mut i: usize = 0;
+  while i < self.elems.len() {
+    f(self.elems.get(i).get().offset, self.elems.get(i).get().funcs);
+    i = i + 1;
+  }
+}
+pub fn Module.len_codes(self) -> usize {
+  return self.codes.len();
+}
+pub fn Module.each_code(self, f: fn(Vec[u8], []u8)) {
+  let mut i: usize = 0;
+  while i < self.codes.len() {
+    f(self.codes.get(i).get().locals, self.codes.get(i).get().body);
+    i = i + 1;
+  }
+}
+// the code section pairs with the func section BY POSITION — the
+// loader's walk needs the index
+pub fn Module.each_code_indexed(self, f: fn(usize, Vec[u8], []u8)) {
+  let mut i: usize = 0;
+  while i < self.codes.len() {
+    f(i, self.codes.get(i).get().locals, self.codes.get(i).get().body);
+    i = i + 1;
+  }
+}
+pub fn Module.len_datas(self) -> usize {
+  return self.datas.len();
+}
+pub fn Module.each_data(self, f: fn(i32, Vec[u8])) {
+  let mut i: usize = 0;
+  while i < self.datas.len() {
+    f(self.datas.get(i).get().offset, self.datas.get(i).get().bytes);
+    i = i + 1;
+  }
+}
+pub fn Module.len_names(self) -> usize {
+  return self.names.len();
+}
+pub fn Module.each_name(self, f: fn(i32, string)) {
+  let mut i: usize = 0;
+  while i < self.names.len() {
+    f(self.names.get(i).get().idx, self.names.get(i).get().name);
+    i = i + 1;
+  }
+}
+pub fn Module.table_min(self) -> i32 {
+  return self.table_min;
+}
+pub fn Module.mem_min(self) -> i32 {
+  return self.mem_min;
+}
+pub fn Module.mem_max(self) -> i32 {
+  return self.mem_max;
+}
+pub fn Module.mem_shared(self) -> bool {
+  return self.mem_shared;
+}
+pub fn Module.import_mem_mod(self) -> string {
+  return self.import_mem_mod;
 }
 // ---- encoding --------------------------------------------------------------------------
 fn sec(mut out: Vec[u8], id: u8, payload: Vec[u8]) {
@@ -235,7 +433,7 @@ fn vput(mut v: Vec[u8], b: []u8) {
   }
 }
 pub fn Module.encode(self) -> Vec[u8] {
-  let mut out = Vec[u8] { buf: [], n: 0 };
+  let mut out: Vec[u8] = Vec.default();
   out.push(0);
   out.push(97);
   out.push(115);
@@ -245,7 +443,7 @@ pub fn Module.encode(self) -> Vec[u8] {
   out.push(0);
   out.push(0);
   if self.types.len() > 0 {
-    let mut s = Vec[u8] { buf: [], n: 0 };
+    let mut s: Vec[u8] = Vec.default();
     put_uleb(mut s, self.types.len() as u64);
     let mut i: usize = 0;
     while i < self.types.len() {
@@ -260,7 +458,7 @@ pub fn Module.encode(self) -> Vec[u8] {
     sec(mut out, 1, s);
   }
   if self.imports.len() > 0 || len(self.import_mem_mod) > 0 && self.mem_min >= 0 {
-    let mut s = Vec[u8] { buf: [], n: 0 };
+    let mut s: Vec[u8] = Vec.default();
     let mut count = self.imports.len();
     if len(self.import_mem_mod) > 0 && self.mem_min >= 0 {
       count = count + 1;
@@ -303,7 +501,7 @@ pub fn Module.encode(self) -> Vec[u8] {
     sec(mut out, 2, s);
   }
   if self.funcs.len() > 0 {
-    let mut s = Vec[u8] { buf: [], n: 0 };
+    let mut s: Vec[u8] = Vec.default();
     put_uleb(mut s, self.funcs.len() as u64);
     let mut i: usize = 0;
     while i < self.funcs.len() {
@@ -313,7 +511,7 @@ pub fn Module.encode(self) -> Vec[u8] {
     sec(mut out, 3, s);
   }
   if self.table_min >= 0 {
-    let mut s = Vec[u8] { buf: [], n: 0 };
+    let mut s: Vec[u8] = Vec.default();
     put_uleb(mut s, 1);
     s.push(112);
     s.push(0);
@@ -324,7 +522,7 @@ pub fn Module.encode(self) -> Vec[u8] {
     // W.0.2.3h h4: the flags law (boot's twin, pinned against
     // wat2wasm's `(memory 1 4 shared)`): 0x00 min-only, 0x01
     // min+max, 0x03 shared (max required)
-    let mut s = Vec[u8] { buf: [], n: 0 };
+    let mut s: Vec[u8] = Vec.default();
     put_uleb(mut s, 1);
     if self.mem_shared {
       s.push(3);
@@ -341,7 +539,7 @@ pub fn Module.encode(self) -> Vec[u8] {
     sec(mut out, 5, s);
   }
   if self.globals.len() > 0 {
-    let mut s = Vec[u8] { buf: [], n: 0 };
+    let mut s: Vec[u8] = Vec.default();
     put_uleb(mut s, self.globals.len() as u64);
     let mut i: usize = 0;
     while i < self.globals.len() {
@@ -354,7 +552,7 @@ pub fn Module.encode(self) -> Vec[u8] {
     sec(mut out, 6, s);
   }
   if self.exports.len() > 0 {
-    let mut s = Vec[u8] { buf: [], n: 0 };
+    let mut s: Vec[u8] = Vec.default();
     put_uleb(mut s, self.exports.len() as u64);
     let mut i: usize = 0;
     while i < self.exports.len() {
@@ -367,7 +565,7 @@ pub fn Module.encode(self) -> Vec[u8] {
     sec(mut out, 7, s);
   }
   if self.elems.len() > 0 {
-    let mut s = Vec[u8] { buf: [], n: 0 };
+    let mut s: Vec[u8] = Vec.default();
     put_uleb(mut s, self.elems.len() as u64);
     let mut i: usize = 0;
     while i < self.elems.len() {
@@ -387,12 +585,12 @@ pub fn Module.encode(self) -> Vec[u8] {
     sec(mut out, 9, s);
   }
   if self.codes.len() > 0 {
-    let mut s = Vec[u8] { buf: [], n: 0 };
+    let mut s: Vec[u8] = Vec.default();
     put_uleb(mut s, self.codes.len() as u64);
     let mut i: usize = 0;
     while i < self.codes.len() {
       let f = self.codes.get(i).get();
-      let mut entry = Vec[u8] { buf: [], n: 0 };
+      let mut entry: Vec[u8] = Vec.default();
       if f.locals.len() == 0 {
         entry.push(0);
       }
@@ -405,7 +603,7 @@ pub fn Module.encode(self) -> Vec[u8] {
     sec(mut out, 10, s);
   }
   if self.datas.len() > 0 {
-    let mut s = Vec[u8] { buf: [], n: 0 };
+    let mut s: Vec[u8] = Vec.default();
     put_uleb(mut s, self.datas.len() as u64);
     let mut i: usize = 0;
     while i < self.datas.len() {
@@ -421,7 +619,7 @@ pub fn Module.encode(self) -> Vec[u8] {
     sec(mut out, 11, s);
   }
   if self.names.len() > 0 {
-    let content = Vec[u8] { buf: [], n: 0 };
+    let content: Vec[u8] = Vec.default();
     put_uleb(mut content, self.names.len() as u64);
     let mut i: usize = 0;
     while i < self.names.len() {
@@ -430,11 +628,11 @@ pub fn Module.encode(self) -> Vec[u8] {
       put_name(mut content, ne.name);
       i = i + 1;
     }
-    let mut sub = Vec[u8] { buf: [], n: 0 };
+    let mut sub: Vec[u8] = Vec.default();
     sub.push(1);
     put_uleb(mut sub, content.len() as u64);
     vput(mut sub, content.items());
-    let s = Vec[u8] { buf: [], n: 0 };
+    let s: Vec[u8] = Vec.default();
     put_name(mut s, "name");
     vput(mut s, sub.items());
     sec(mut out, 0, s);
@@ -560,9 +758,9 @@ fn parse_type_sec(mut rd: Rd, mut m: Module) -> Result[bool, string] {
     let params = rd.take(np as usize)?;
     let nr = rd_count(mut rd)?;
     let results = rd.take(nr as usize)?;
-    let pv = Vec[u8] { buf: [], n: 0 };
+    let pv: Vec[u8] = Vec.default();
     vput(mut pv, params);
-    let rv = Vec[u8] { buf: [], n: 0 };
+    let rv: Vec[u8] = Vec.default();
     vput(mut rv, results);
     m.types.push(FuncType { params: pv, results: rv });
     i = i + 1;
@@ -614,7 +812,7 @@ fn parse_global_sec(mut rd: Rd, mut m: Module) -> Result[bool, string] {
   while i < n {
     let ty = rd.byte()?;
     let mutability = rd.byte()?;
-    let mut init = Vec[u8] { buf: [], n: 0 };
+    let mut init: Vec[u8] = Vec.default();
     let op = rd.byte()?;
     init.push(op);
     if op == 65 || op == 66 {
@@ -723,7 +921,7 @@ pub fn decode(b: []u8) -> Result[Module, string] {
         let off = srd.sleb()? as i32;
         srd.want(11)?;
         let nf = rd_count(mut srd)?;
-        let mut fv = Vec[i32] { buf: [], n: 0 };
+        let mut fv: Vec[i32] = Vec.default();
         let mut k = 0;
         while k < nf {
           fv.push(srd.uleb()? as i32);
@@ -739,7 +937,7 @@ pub fn decode(b: []u8) -> Result[Module, string] {
         let esize = srd.uleb()? as usize;
         let mut body_rd = rd_new(srd.take(esize)?);
         let ngroups = body_rd.uleb()? as i32;
-        let mut locals = Vec[u8] { buf: [], n: 0 };
+        let mut locals: Vec[u8] = Vec.default();
         put_uleb(mut locals, ngroups as u64);
         let mut g = 0;
         while g < ngroups {
@@ -761,7 +959,7 @@ pub fn decode(b: []u8) -> Result[Module, string] {
         srd.want(11)?;
         let nb = rd_count(mut srd)?;
         let bytes = srd.take(nb as usize)?;
-        let bv = Vec[u8] { buf: [], n: 0 };
+        let bv: Vec[u8] = Vec.default();
         vput(mut bv, bytes);
         m.datas.push(Data { offset: off, bytes: bv });
         i = i + 1;

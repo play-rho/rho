@@ -35,6 +35,12 @@ pub struct FileStat {
   kind: u8,
   nlink: i64,
 }
+// §29 (W.0.3.0a): the reader (size/nlink ride a latent same-module
+// free+method overload ambiguity in the qualified-call lane — the
+// free fns size(path)/nlink-of stay the surface; registered)
+pub fn FileStat.kind(self) -> u8 {
+  return self.kind;
+}
 fn rd_u32(b: []u8, i: i32) -> u32 {
   return b[i as usize] as u32 | b[(i + 1) as usize] as u32 << 8 | b[(i + 2) as usize] as u32 << 16 | b[(i + 3) as usize] as u32 << 24;
 }
@@ -242,7 +248,7 @@ pub fn read_dir(path: string) -> Result[Vec[string], string] {
     return Result.Err(err_text(orc));
   }
   let dfd = rd_u32(out, aptr(out) - slice_ptr(out)) as i32;
-  let mut names = Vec[string] { buf: [], n: 0 };
+  let mut names: Vec[string] = Vec.default();
   let mut rbuf = make([]u8, 4104, 0);
   let rp = aptr(rbuf);
   let mut used = make([]u8, 12, 0);

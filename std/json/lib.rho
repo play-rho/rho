@@ -43,7 +43,7 @@ fn esc_into(mut b: ByteBuf, s: string) {
   while at < n {
     match utf8.step(s, at) {
       Option.Some(st) => {
-        let cp = st.cp;
+        let cp = st.cp();
         if cp == 34 {
           b.push_str("\\\"");
         } else {
@@ -70,7 +70,7 @@ fn esc_into(mut b: ByteBuf, s: string) {
             }
           }
         }
-        at = at + st.width;
+        at = at + st.width();
       },
       Option.None => {
         b.push_str("�");
@@ -428,8 +428,8 @@ fn Parser.str_lit(mut self) -> Option[string] {
     // one UTF-8 scalar (malformed bytes substitute)
     match utf8.step(self.src, self.at) {
       Option.Some(st) => {
-        out = out + utf8.cp_to_str(st.cp);
-        self.at = self.at + st.width;
+        out = out + utf8.cp_to_str(st.cp());
+        self.at = self.at + st.width();
       },
       Option.None => {
         out = out + "�";
@@ -469,7 +469,7 @@ fn Parser.value(mut self) -> Option[Json] {
   }
   if self.peek() == 91 {
     self.at = self.at + 1;
-    let mut items = Vec[Json] { buf: [], n: 0 };
+    let mut items: Vec[Json] = Vec.default();
     self.ws();
     if self.peek() == 93 {
       self.at = self.at + 1;
@@ -499,7 +499,7 @@ fn Parser.value(mut self) -> Option[Json] {
   }
   if self.peek() == 123 {
     self.at = self.at + 1;
-    let mut m = Map[Json, string] { keys: [], vals: [], state: [], count: 0 };
+    let mut m: Map[Json, string] = Map.default();
     self.ws();
     if self.peek() == 125 {
       self.at = self.at + 1;
