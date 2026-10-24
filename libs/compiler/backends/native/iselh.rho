@@ -1455,6 +1455,52 @@ pub fn emit_arm64_trap_seq(mut a: Asm, full: string, ml: string) {
   mn_movz(mut a, 8, 93);
   mn_svc(mut a, 0);
 }
+// THE DARWIN TWIN (defect 3's child flight): the linux seq's
+// syscall seats are x8/64/93 — on darwin the number rides X16
+// with the BSD class bit (the rt's own nwrite law: write =
+// 0x2000004, exit = 0x2000001). The linux numbers on darwin are
+// foreign syscalls: the write EFAULTs/ENOSYSs MUTE and the
+// "exit" returns — execution falls through into whatever fn
+// follows the lane (the child's nalloc oom fell straight into
+// k.alloc and storm-pushed x30 frames to the stack guard — the
+// session's SIGSEGV-with-no-output)
+pub fn emit_arm64_trap_seq_mac(mut a: Asm, full: string, ml: string) {
+  let ov = ml + "over";
+  a.note_branch(ov, 335544320 as u32, 26);
+  a.label(ml);
+  {
+    let mut z = 0;
+    while z < len(full) as i32 {
+      a.emit8(full[z as usize]);
+      z = z + 1;
+    }
+    let mut pad = 4 - len(full) as i32 % 4;
+    if pad == 4 {
+      pad = 0;
+    }
+    let mut q = 0;
+    while q < pad {
+      a.emit8(0);
+      q = q + 1;
+    }
+  };
+  a.label(ov);
+  // ADR X1, .msg (the message rides adjacent, inside ADR's reach)
+  a.note_branch(ml, 268435456 as u32 | 1 as u32 & 31, 21);
+  let wfd = 1384120320 as i64 | 2 as i64 << 5;
+  a.emit32le(wfd as u32);
+  let wln = 1384120320 as i64 | len(full) as i64 << 5 | 2;
+  a.emit32le(wln as u32);
+  // write(2, msg, len) — x16 = 0x2000004, the mac rt's own law
+  mn_movz(mut a, 16, 4);
+  mn_movk16(mut a, 16, 512);
+  mn_svc(mut a, 0);
+  // exit(101) — x16 = 0x2000001
+  mn_movz(mut a, 0, 101);
+  mn_movz(mut a, 16, 1);
+  mn_movk16(mut a, 16, 512);
+  mn_svc(mut a, 0);
+}
 // the divisor's runtime-zero check (cut 5): CBNZ Xm, .div — the
 // trap sequence sits between, zero falls into it; nonzero
 // branches past to the division (the wasm lane's inline check,
@@ -1462,6 +1508,14 @@ pub fn emit_arm64_trap_seq(mut a: Asm, full: string, ml: string) {
 pub fn emit_arm64_divcheck(mut a: Asm, m: i32, dzp: string) {
   mn_cbnz(mut a, m, dzp + "div");
   emit_arm64_trap_seq(mut a, "panic: division by zero\n", dzp + "m");
+  a.label(dzp + "div");
+}
+// the darwin twin (defect 3's child flight): the linux trap
+// seq's syscalls are foreign on darwin — the x16 seat or the
+// trap falls through into the next fn's code
+pub fn emit_arm64_divcheck_mac(mut a: Asm, m: i32, dzp: string) {
+  mn_cbnz(mut a, m, dzp + "div");
+  emit_arm64_trap_seq_mac(mut a, "panic: division by zero\n", dzp + "m");
   a.label(dzp + "div");
 }
 // arm64: SDIV/UDIV Xd, Xn, Xm (three-register, no fixed file)
@@ -3300,111 +3354,89 @@ pub fn pm_edge_amd64(mut sel: Sel, mut a: Asm, f: IrFunc, tgt: IrBlock, args: Ve
 }
 pub fn pm_amd64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
   let mut left = pairs.len();
-  // the independent sweep: a dst that no pending src reads
-  let mut progress = true;
-  while progress && left > 0 {
-    progress = false;
-    let mut i: usize = 0;
-    while i < pairs.len() {
-      let pr = pairs.get(i).get();
-      if pr.done {
+  let mut parks = 0;
+  while left > 0 {
+    // the independent sweep: a dst that no pending src reads
+    let mut progress = true;
+    while progress && left > 0 {
+      progress = false;
+      let mut i: usize = 0;
+      while i < pairs.len() {
+        let pr = pairs.get(i).get();
+        if pr.done {
+          i = i + 1;
+          continue;
+        }
+        let mut needed = false;
+        let mut j: usize = 0;
+        while j < pairs.len() {
+          let q = pairs.get(j).get();
+          if !q.done && q.src == pr.dst && q.src != q.dst {
+            needed = true;
+          }
+          j = j + 1;
+        }
+        if !needed {
+          match pm_emit_mov_amd64_w(mut a, pr.dst, pr.src, pr.lane) {
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
+            Result.Ok(_) => {},
+          }
+          pairs.get(i).get().done = true;
+          left = left - 1;
+          progress = true;
+        }
         i = i + 1;
-        continue;
       }
-      let mut needed = false;
-      let mut j: usize = 0;
-      while j < pairs.len() {
-        let q = pairs.get(j).get();
-        if !q.done && q.src == pr.dst && q.src != q.dst {
-          needed = true;
-        }
-        j = j + 1;
-      }
-      if !needed {
-        match pm_emit_mov_amd64_w(mut a, pr.dst, pr.src, pr.lane) {
-          Result.Err(e) => {
-            return Result.Err(e);
-          },
-          Result.Ok(_) => {},
-        }
-        pairs.get(i).get().done = true;
-        left = left - 1;
-        progress = true;
-      }
-      i = i + 1;
     }
-  }
-  if left == 0 {
-    return Result.Ok(0);
-  }
-  // a cycle remains: park one value in the class's scratch (r11
-  // gpr / xmm14 f64), sweep again, then deliver the park last
-  let mut park_idx = -1;
-  {
-    let mut i: usize = 0;
-    while i < pairs.len() {
-      if !pairs.get(i).get().done {
-        park_idx = i as i32;
-        i = pairs.len();
-      }
-      i = i + 1;
+    if left == 0 {
+      return Result.Ok(0);
     }
-  };
-  if park_idx < 0 {
-    return Result.Ok(0);
+    // a cycle remains: park one value in the class's scratch (r11
+    // gpr / xmm14 f64), re-point its source, sweep again — DISJOINT
+    // CYCLES each need their own park (the old one-shot law left
+    // every further 2-cycle unresolved, its moves silently
+    // unemitted, and the block edge handed the successor wrong
+    // seats)
+    let mut park_idx = -1;
+    {
+      let mut i: usize = 0;
+      while i < pairs.len() {
+        if !pairs.get(i).get().done {
+          park_idx = i as i32;
+          i = pairs.len();
+        }
+        i = i + 1;
+      }
+    };
+    if park_idx < 0 {
+      return Result.Ok(0);
+    }
+    parks = parks + 1;
+    if parks > pairs.len() as i32 {
+      return Result.Err("pm_amd64: the cycle park bound was exceeded (a pair set of " + format("{}", pairs.len() as i64) + " cannot need more parks)");
+    }
+    // the park register follows the pair's class: r11 (gpr) or
+    // xmm14 (f64) — both excluded from allocation, both free at a
+    // block edge
+    let mut parkreg = "r11";
+    match amd64_xmmcode(pairs.get(park_idx as usize).get().dst) {
+      Result.Ok(_) => {
+        parkreg = "xmm14";
+      },
+      Result.Err(_) => {},
+    }
+    match pm_emit_mov_amd64_w(mut a, parkreg, pairs.get(park_idx as usize).get().src, pairs.get(park_idx as usize).get().lane) {
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+      Result.Ok(_) => {},
+    }
+    pairs.get(park_idx as usize).get().src = parkreg;
   }
-  // the park register follows the pair's class: r11 (gpr) or
-  // xmm14 (f64) — both excluded from allocation, both free at a
-  // block edge
-  let mut parkreg = "r11";
-  match amd64_xmmcode(pairs.get(park_idx as usize).get().dst) {
-    Result.Ok(_) => {
-      parkreg = "xmm14";
-    },
-    Result.Err(_) => {},
-  }
-  match pm_emit_mov_amd64_w(mut a, parkreg, pairs.get(park_idx as usize).get().src, pairs.get(park_idx as usize).get().lane) {
-    Result.Err(e) => {
-      return Result.Err(e);
-    },
-    Result.Ok(_) => {},
-  }
-  pairs.get(park_idx as usize).get().src = parkreg;
   // the swept remainder (the cycle minus the parked slot is a
   // chain now)
-  let mut chain = true;
-  while chain && left > 0 {
-    chain = false;
-    let mut i: usize = 0;
-    while i < pairs.len() {
-      let pr = pairs.get(i).get();
-      if pr.done {
-        i = i + 1;
-        continue;
-      }
-      let mut needed = false;
-      let mut j: usize = 0;
-      while j < pairs.len() {
-        let q = pairs.get(j).get();
-        if !q.done && q.src == pr.dst && q.src != q.dst {
-          needed = true;
-        }
-        j = j + 1;
-      }
-      if !needed {
-        match pm_emit_mov_amd64_w(mut a, pr.dst, pr.src, pr.lane) {
-          Result.Err(e) => {
-            return Result.Err(e);
-          },
-          Result.Ok(_) => {},
-        }
-        pairs.get(i).get().done = true;
-        left = left - 1;
-        chain = true;
-      }
-      i = i + 1;
-    }
-  }
   return Result.Ok(0);
 }
 // the arm64 twin of the resolver (slice 5c): MOV Xd, Xs is
@@ -3567,42 +3599,8 @@ pub fn pm_edge_arm64(mut sel: Sel, mut a: Asm, f: IrFunc, tgt: IrBlock, args: Ve
 }
 pub fn pm_arm64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
   let mut left = pairs.len();
-  let mut round = 0;
-  while round < 2 && left > 0 {
-    if round == 1 {
-      // a cycle remains: park the first pending pair's value in
-      // x16, re-point its source, sweep the now-chain
-      let mut park = -1;
-      {
-        let mut i: usize = 0;
-        while i < pairs.len() {
-          if !pairs.get(i).get().done {
-            park = i as i32;
-            i = pairs.len();
-          }
-          i = i + 1;
-        }
-      };
-      if park < 0 {
-        return Result.Ok(0);
-      }
-      // the park register follows the pair's class: x16 (gpr)
-      // or v30 (f64) — both excluded from allocation
-      let mut parkreg = "x16";
-      match arm64_vcode(pairs.get(park as usize).get().dst) {
-        Result.Ok(_) => {
-          parkreg = "v30";
-        },
-        Result.Err(_) => {},
-      }
-      match pm_mov_arm64(mut a, parkreg, pairs.get(park as usize).get().src) {
-        Result.Err(e) => {
-          return Result.Err(e);
-        },
-        Result.Ok(_) => {},
-      }
-      pairs.get(park as usize).get().src = parkreg;
-    }
+  let mut parks = 0;
+  while left > 0 {
     let mut progress = true;
     while progress && left > 0 {
       progress = false;
@@ -3636,7 +3634,49 @@ pub fn pm_arm64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
         i = i + 1;
       }
     }
-    round = round + 1;
+    if left == 0 {
+      return Result.Ok(0);
+    }
+    // a cycle remains: park the first pending pair's value in the
+    // class's park register, re-point its source, and sweep again
+    // — DISJOINT CYCLES each need their own park (the sha_block
+    // shape's reversed handoff rode three at once; the old one-shot
+    // law left the two 2-cycles unresolved, their moves silently
+    // unemitted, and the loop edge handed the body wrong seats)
+    let mut park = -1;
+    {
+      let mut i: usize = 0;
+      while i < pairs.len() {
+        if !pairs.get(i).get().done {
+          park = i as i32;
+          i = pairs.len();
+        }
+        i = i + 1;
+      }
+    };
+    if park < 0 {
+      return Result.Ok(0);
+    }
+    parks = parks + 1;
+    if parks > pairs.len() as i32 {
+      return Result.Err("pm_arm64: the cycle park bound was exceeded (a pair set of " + format("{}", pairs.len() as i64) + " cannot need more parks)");
+    }
+    // the park register follows the pair's class: x16 (gpr)
+    // or v30 (f64) — both excluded from allocation
+    let mut parkreg = "x16";
+    match arm64_vcode(pairs.get(park as usize).get().dst) {
+      Result.Ok(_) => {
+        parkreg = "v30";
+      },
+      Result.Err(_) => {},
+    }
+    match pm_mov_arm64(mut a, parkreg, pairs.get(park as usize).get().src) {
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+      Result.Ok(_) => {},
+    }
+    pairs.get(park as usize).get().src = parkreg;
   }
   return Result.Ok(0);
 }

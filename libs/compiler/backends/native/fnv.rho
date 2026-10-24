@@ -250,12 +250,15 @@ pub fn emit_fnvs_arm64(mut a: Asm, name: string) {
 }
 // k.fnv_str(acc, ptr, len) — fold the CONTENT bytes (the wasm
 // twin's loop law). mac=1 runs the dual-test normalizer on the
-// ptr first (a pooled literal reaches here as a 32MiB+off
-// window const)
+// ptr first (a pooled literal reaches here as a 1GiB+off
+// window-relative const — the pool base's own law, the k.retain
+// family's 2GiB dual test; the stale 64MiB bound skipped the add
+// and the loop read absolute 1GiB+off — defect 93's find, the
+// string .hash() hang)
 pub fn emit_fnvstr_arm64(mut a: Asm, mac: i32) {
   if mac == 1 {
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cmp_reg(mut a, 1, 10);
     mn_bcond(mut a, "rt_mfs_p", 2);
     mn_add_rr(mut a, 1, 1, 27);

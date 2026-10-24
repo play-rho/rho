@@ -53,7 +53,7 @@ use mn.mn_add_r_imm8;
 use mn.mn_add_rsp_imm8;
 use mn.mn_sub_rsp_imm8;
 use mn.mn_dec_r64;
-const HASH_STATE: i64 = 6291456 + 16448;
+const HASH_STATE: i64 = 6291456 + 32832;
 // the FNV offset basis (the wasm K_FNV_OFFSET law): the frame
 // acc seeds here; 0xCBF29CE484222325 as a signed i64 (the F15
 // law's own: python-verified, never hand-derived)

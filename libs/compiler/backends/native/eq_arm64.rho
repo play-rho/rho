@@ -46,8 +46,8 @@ use mn.mn_str_x30_pre;
 use mn.mn_ldr_x30_post;
 use mn.mn_svc;
 // the state block's window-relative seat (the amd64 twin's own;
-// the hash engine's block reserves +16448..16512)
-const EQ_STATE_OFF: i64 = 16384;
+// the hash engine's block reserves +32832..32896)
+const EQ_STATE_OFF: i64 = 32768;
 // RET (0xD65F03C0) — mn_ret is the x86 one-byte form; the arm64
 // stream desynced 3 bytes per fn behind it (the first exec's
 // SIGILL was the misaligned tail)
@@ -77,11 +77,11 @@ fn eqa_state(mut a: Asm, rd: i32, mac: i32) {
     // the window BASE (the walker-table region — the first mac
     // exec stored the engine state into the table's zeros and
     // the push wrote through sp=0+24)
-    mn_movz(mut a, rd, 16384);
+    mn_movz(mut a, rd, 32768);
     mn_add_rr(mut a, rd, 27, rd);
     return;
   }
-  mn_movz(mut a, rd, 16384);
+  mn_movz(mut a, rd, 32768);
   mn_movk16(mut a, rd, 96);
 }
 // the step-table hop base: linux 0x600000 absolute; mac the

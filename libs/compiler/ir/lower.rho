@@ -7990,7 +7990,10 @@ fn nfmt_hole(mut lw: Lower, arg: Node, fd: i64, d: FmtSpec) {
     if fd == 1 {
       let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("nprint_str", vec2(Val.Reg(p0), Val.Reg(p1))));
     } else {
-      let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("nwrite", vec3(Val.I64(fd), Val.Reg(p0), Val.Reg(p1))));
+      // defect 93: the RUNTIME pair rides the fd-2 twin (never
+      // the raw nwrite stub — a mac-seat pool const ptr would
+      // EFAULT silently; the twin carries the dual test)
+      let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("nprint_str_err", vec2(Val.Reg(p0), Val.Reg(p1))));
     }
     if d.width > 0 && align2 == 60 {
       let diff2 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));

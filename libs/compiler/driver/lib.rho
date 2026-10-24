@@ -45,6 +45,9 @@ use ir.IrBlock;
 use ir.IrParam;
 use ir.IrTy;
 use ir.ir_fn_name;
+use ir.func_new;
+use ir.block_new;
+use ir.lane_k;
 // N1.1g: the eq step synthesis rides the comparison plans
 use ir.CmpSlot;
 use ir.CmpKind;
@@ -1806,7 +1809,7 @@ fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
 // pointer), a gset store DROPS the cell's previous pointer (the
 // front-end retains a live rhs / a consumed temp hands its
 // producing ref over — the static always holds exactly one).
-const GCELL_BASE: i64 = 16520;
+const GCELL_BASE: i64 = 32904;
 fn gcell_lane_is_float(t: IrTy) -> bool {
   if t == IrTy.F64 {
     return true;
@@ -2286,7 +2289,7 @@ struct WalkersOut {
 // (the registry index rides on top; the bss table spans both
 // regions and the demand-zero window pays only for touched
 // pages)
-const EQSTEP_BASE: u32 = 1024;
+const EQSTEP_BASE: u32 = 2048;
 // the eq step builder: the blocks/chains emission state (the
 // Lower/Gen precedent — one mutable struct threads the walk)
 struct EqSyn {
@@ -2693,6 +2696,9 @@ fn native_synth_eqsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
   let mut ii2: usize = 0;
   while ii2 < idxs.len() {
     let idx = idxs.get(ii2).get();
+    if idx >= 1024 {
+      return Result.Err("native: the eq registry exceeds the 1024-slot table band (eq step " + format("{}", idx as i64) + " — the fixpoint's children included)");
+    }
     if idx < 0 || idx >= ls.cmp_plans.len() as i32 {
       return Result.Err("native: eq step " + format("{}", idx as i64) + " has no comparison plan");
     }
@@ -2724,11 +2730,14 @@ fn native_synth_eqsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
   }
   return Result.Ok(WalkersOut { fns: out, slots: slots });
 }
-// N1.1h cut 1: the hash step table's band — the eq ids own
-// 1024..1535, the hash ids continue at 1536 (the registry index
-// rides on top of BOTH bands; the 512-layout cap is the table's
-// named ceiling)
-const HASHSTEP_BASE: u32 = 1536;
+// N1.1h cut 1: the hash step table's band — defect 3's child
+// flight DOUBLED the bands (the field-privacy tree's hash
+// registry grew past 512 and the fill wrote walker fns over the
+// engines' state and nalloc's cell): the eq ids own 2048..3071,
+// the hash ids 3072..4095, the walkers 1..2047 (the 1024-slot
+// caps are the table's named ceilings; the table spans 4096
+// slots = 32KB, the state blocks re-based past it)
+const HASHSTEP_BASE: u32 = 3072;
 // THE FLATTENED PHASE LAW: the wasm steps fold an enum's tag
 // then the live variant's payload inline; the native synthesis
 // FLATTENS instead — the tag folds in its own phase, then every
@@ -3013,8 +3022,8 @@ fn native_synth_hashsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut,
         while ii < b.insts.len() {
           match b.insts.get(ii).get().op {
             IrOp.HashStep(idx) => {
-              if idx >= 512 {
-                return Result.Err("native: the comparison registry (eq+hash) exceeds the 512-layout table band (hash step " + format("{}", idx as i64) + ")");
+              if idx >= 1024 {
+                return Result.Err("native: the comparison registry (eq+hash) exceeds the 1024-slot table band (hash step " + format("{}", idx as i64) + ")");
               }
               let id = HASHSTEP_BASE + idx;
               b.insts.set(ii, Inst { dst: b.insts.get(ii).get().dst, op: IrOp.Const(Val.I64(id as i64)) });
@@ -3094,6 +3103,9 @@ fn native_synth_hashsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut,
   let mut ii2: usize = 0;
   while ii2 < idxs.len() {
     let idx = idxs.get(ii2).get();
+    if idx >= 1024 {
+      return Result.Err("native: the hash registry exceeds the 1024-slot table band (hash step " + format("{}", idx as i64) + " — the fixpoint's children included)");
+    }
     if idx < 0 || idx >= ls.cmp_plans.len() as i32 {
       return Result.Err("native: hash step " + format("{}", idx as i64) + " has no comparison plan");
     }
@@ -3319,8 +3331,8 @@ fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, s
         return Result.Err("native: slice-elem registry index " + format("{}", sidx as i64) + " has no element kind");
       }
       let swid: u32 = 1 + nwalk + sidx;
-      if swid > 1023 {
-        return Result.Err("native: the walker table holds 1024 slots (slice walker id " + format("{}", swid as i64) + ")");
+      if swid > 2047 {
+        return Result.Err("native: the walker table holds 2048 walker slots (slice walker id " + format("{}", swid as i64) + ")");
       }
       out.push(synth_slice_walker(swid, ls.slice_elems.get(sidx as usize).get()));
       slots.push(WalkerSlot { id: swid, fn_name: "k.walk." + format("{}", swid as i64) });
@@ -3644,7 +3656,7 @@ fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
                       // reconstructs through x27
                       let off = mac_pool_off(mut pool, sv);
                       let mut av: Vec[Val] = Vec.default();
-                      av.push(Val.I64(33554432 + off));
+                      av.push(Val.I64(1073741824 + off));
                       av.push(Val.I64(len(sv) as i64));
                       ni.push(Inst { dst: b.insts.get(ii + 3).get().dst, op: IrOp.Call("mac.print", av) });
                       drops.push(base);
@@ -3658,7 +3670,7 @@ fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
                             if fdv == 2 {
                               let off = mac_pool_off(mut pool, sv);
                               let mut av: Vec[Val] = Vec.default();
-                              av.push(Val.I64(33554432 + off));
+                              av.push(Val.I64(1073741824 + off));
                               av.push(Val.I64(len(sv) as i64));
                               ni.push(Inst { dst: b.insts.get(ii + 3).get().dst, op: IrOp.Call("mac.eprint", av) });
                               drops.push(base);
@@ -3738,6 +3750,213 @@ fn mac_pool_off(mut p: MacPool, s: string) -> i64 {
   p.strs.push(s);
   p.tot = o + len(s) as i64;
   return o;
+}
+// THE FN-VALUE TRAMPOLINES (defect 3, the wasm irgen's own law):
+// a CallFn always passes the capture box as param 0 (boot's
+// fn-value ABI — low_closure_fn gives every closure body its box
+// param 0, capture-free included), but a PLAIN fn's param 0 is
+// its first declared param. The wasm road adapts through
+// trampoline TABLE entries (gen_fnref_tramp drops the box and
+// tails the target; a takes_box closure body seats directly).
+// The native road owns no table: this pass rewrites every FnRef
+// over a plain fn onto a synthesized trampoline fn
+// ("k.fnt$"+target, param 0 = the dropped box, body = the target
+// call + ret), so the isel's BLR/call-r10 law stays uniform.
+// CloRef targets are closure bodies — their param 0 already IS
+// the box — and never rewrite
+fn ty_row_w_native(t: IrTy) -> u32 {
+  match t {
+    IrTy.EnumAs(n) => {
+      return n;
+    },
+    IrTy.Buf2 => {
+      return 2;
+    },
+    IrTy.Fn2 => {
+      return 2;
+    },
+    _ => {
+      return 1;
+    },
+  }
+  return 1;
+}
+fn native_fntramp_for(tf: IrFunc) -> IrFunc {
+  let mut t = func_new("k.fnt$" + tf.name, tf.ret, tf.ret_void);
+  t.takes_box = true;
+  {
+    let mut ri: usize = 0;
+    while ri < tf.ret_lanes.len() {
+      t.ret_lanes.push(tf.ret_lanes.get(ri).get());
+      ri = ri + 1;
+    }
+  };
+  t.push_block(block_new(0));
+  // param 0 = the capture box the CallFn ABI hands every fn
+  // value (plain fns carry none; the trampoline drops it)
+  let boxp = t.param(IrTy.Ref);
+  t.blocks.get(0).get().params.push(IrParam { reg: boxp, ty: IrTy.Ref });
+  let mut cargs: Vec[Val] = Vec.default();
+  {
+    let mut pi: usize = 0;
+    while pi < tf.params.len() {
+      let pp = tf.params.get(pi).get();
+      let w = ty_row_w_native(pp.ty);
+      let mut lanes: Vec[u32] = Vec.default();
+      {
+        let mut q: u32 = 0;
+        while q < w {
+          let lnp = if pp.reg + q < tf.reg_lanes.len() as u32 {
+            tf.reg_lanes.get((pp.reg + q) as usize).get()
+          } else {
+            lane_k(pp.ty)
+          };
+          lanes.push(lnp);
+          q = q + 1;
+        }
+      };
+      // param_row allocates the width AND records the signature
+      // entry (low_closure_fn's own law); block 0's seat list
+      // carries the same base
+      let base = t.param_row(pp.ty, lanes);
+      t.blocks.get(0).get().params.push(IrParam { reg: base, ty: pp.ty });
+      cargs.push(Val.Reg(base));
+      pi = pi + 1;
+    }
+  };
+  // the call + the ret (row dsts park their width; a void call
+  // owns its dead bool dst — the lower's own law)
+  let dst = if ty_row_w_native(tf.ret) > 1 {
+    let mut rl: Vec[u32] = Vec.default();
+    if tf.ret_lanes.len() > 0 {
+      let mut ri2: usize = 0;
+      while ri2 < tf.ret_lanes.len() {
+        rl.push(tf.ret_lanes.get(ri2).get());
+        ri2 = ri2 + 1;
+      }
+    } else {
+      rl.push(0);
+      rl.push(0);
+    }
+    t.vregs_typed(tf.ret, rl)
+  } else {
+    if tf.ret_void {
+      t.vreg(IrTy.Bool)
+    } else {
+      t.vreg(tf.ret)
+    }
+  };
+  t.emit_at(0, dst, IrOp.Call(tf.name, cargs));
+  if tf.ret_void {
+    t.set_term(0, Term.Ret(Val.I64(0)));
+  } else {
+    t.set_term(0, Term.Ret(Val.Reg(dst)));
+  }
+  return t;
+}
+fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] {
+  // the pass-one scan: every FnRef over a found, boxless target
+  // collects (dedup, scan order) — the rewrite rides pass two so
+  // one walk owns both
+  let mut targets: Vec[string] = Vec.default();
+  {
+    let mut fi: usize = 0;
+    while fi < funcs.len() {
+      let f = funcs.get(fi).get();
+      let mut bi: usize = 0;
+      while bi < f.blocks.len() {
+        let b = f.blocks.get(bi).get();
+        let mut ii: usize = 0;
+        while ii < b.insts.len() {
+          match b.insts.get(ii).get().op {
+            IrOp.FnRef(nm) => {
+              let mut dupe = false;
+              let mut di: usize = 0;
+              while di < targets.len() {
+                if targets.get(di).get() == nm {
+                  dupe = true;
+                }
+                di = di + 1;
+              }
+              if !dupe {
+                let mut fj: usize = 0;
+                while fj < funcs.len() {
+                  if funcs.get(fj).get().name == nm {
+                    if !funcs.get(fj).get().takes_box {
+                      targets.push(nm);
+                    }
+                    fj = funcs.len();
+                  }
+                  fj = fj + 1;
+                }
+              }
+            },
+            _ => {},
+          }
+          ii = ii + 1;
+        }
+        bi = bi + 1;
+      }
+      fi = fi + 1;
+    }
+  };
+  // pass two: the rewrite (a target that never lowered stays
+  // untouched — the isel's own gate refuses it by name)
+  {
+    let mut fi: usize = 0;
+    while fi < funcs.len() {
+      let f = funcs.get(fi).get();
+      let mut bi: usize = 0;
+      while bi < f.blocks.len() {
+        let mut b = f.blocks.get(bi).get();
+        let mut ni: Vec[Inst] = Vec.default();
+        let mut ii: usize = 0;
+        while ii < b.insts.len() {
+          let ins = b.insts.get(ii).get();
+          let mut keep = ins;
+          match ins.op {
+            IrOp.FnRef(nm) => {
+              let mut hit = false;
+              let mut di2: usize = 0;
+              while di2 < targets.len() {
+                if targets.get(di2).get() == nm {
+                  hit = true;
+                }
+                di2 = di2 + 1;
+              }
+              if hit {
+                keep = Inst { dst: ins.dst, op: IrOp.FnRef("k.fnt$" + nm) };
+              }
+            },
+            _ => {},
+          }
+          ni.push(keep);
+          ii = ii + 1;
+        }
+        b.insts = ni;
+        bi = bi + 1;
+      }
+      fi = fi + 1;
+    }
+  };
+  // the trampolines (deterministic: the scan's own order)
+  let mut out: Vec[IrFunc] = Vec.default();
+  {
+    let mut ti: usize = 0;
+    while ti < targets.len() {
+      let nm = targets.get(ti).get();
+      let mut fj2: usize = 0;
+      while fj2 < funcs.len() {
+        if funcs.get(fj2).get().name == nm {
+          out.push(native_fntramp_for(funcs.get(fj2).get()));
+          fj2 = funcs.len();
+        }
+        fj2 = fj2 + 1;
+      }
+      ti = ti + 1;
+    }
+  };
+  return Result.Ok(out);
 }
 pub fn build_native(path: string, arch: string) -> Result[[]u8, string] {
   return build_native_os(path, arch, 0);
@@ -4031,6 +4250,24 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   }
                 },
               }
+              // defect 3: THE FN-VALUE TRAMPOLINES — every FnRef
+              // over a plain fn (no phantom box param) rewrites
+              // onto a synthesized trampoline body, so the isel's
+              // CallFn law stays uniform (box always param 0); the
+              // pass runs before reachability so the trampolines
+              // pull their targets into the image
+              match native_synth_fntramps(funcs) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(tfs) => {
+                  let mut ti: usize = 0;
+                  while ti < tfs.len() {
+                    funcs.push(tfs.get(ti).get());
+                    ti = ti + 1;
+                  }
+                },
+              }
               // reachability from the entry (BFS over Call
               // targets; the prelude's dead fns drop out). The
               // walkers seed the queue too — they ride the image's
@@ -4075,6 +4312,38 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                               si3 = si3 + 1;
                             }
                             if !known2 {
+                              seen.push(tn);
+                              queue.push(tn);
+                            }
+                          },
+                          // defect 3: the fn-value edges pull their
+                          // targets too (the FnRef names the
+                          // trampoline after the rewrite; a CloRef
+                          // names the closure body itself)
+                          IrOp.FnRef(tn) => {
+                            let mut knownf = false;
+                            let mut sf3: usize = 0;
+                            while sf3 < seen.len() {
+                              if seen.get(sf3).get() == tn {
+                                knownf = true;
+                              }
+                              sf3 = sf3 + 1;
+                            }
+                            if !knownf {
+                              seen.push(tn);
+                              queue.push(tn);
+                            }
+                          },
+                          IrOp.CloRef(tn, _) => {
+                            let mut knownc = false;
+                            let mut sc3: usize = 0;
+                            while sc3 < seen.len() {
+                              if seen.get(sc3).get() == tn {
+                                knownc = true;
+                              }
+                              sc3 = sc3 + 1;
+                            }
+                            if !knownc {
                               seen.push(tn);
                               queue.push(tn);
                             }
@@ -4192,7 +4461,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                 }
               };
               match native_lower_pool(ordered, if mac == 1 {
-                33554432
+                1073741824
               } else {
                 5242880
               }, pseed) {
@@ -4256,7 +4525,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                     while ii5 < b5.insts.len() {
                       match b5.insts.get(ii5).get().op {
                         IrOp.Call(tn2, _) => {
-                          if tn2 == "nprint_str" || tn2 == "nprint_i64" || tn2 == "nprint_u64" || tn2 == "nprint_i64_err" || tn2 == "nprint_u64_err" {
+                          if tn2 == "nprint_str" || tn2 == "nprint_str_err" || tn2 == "nprint_i64" || tn2 == "nprint_u64" || tn2 == "nprint_i64_err" || tn2 == "nprint_u64_err" {
                             wants_nprint = true;
                           }
                           if tn2 == "npad" || tn2 == "npad_err" {
@@ -4318,7 +4587,10 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   rt.push("nprint_i64");
                   rt.push("nprint_u64");
                   // H3 cut 4: the eprintf-int twins (fd 2) — the
-                  // same conditional link law
+                  // same conditional link law; defect 93 added the
+                  // string twin (the eprintf hole's runtime pair
+                  // reconstructs on the mac seat inside the rt fn)
+                  rt.push("nprint_str_err");
                   rt.push("nprint_i64_err");
                   rt.push("nprint_u64_err");
                 }
@@ -4519,7 +4791,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                       // rt boundary's dual test), the len its own
                       // cell
                       let pbase: i64 = if mac == 1 {
-                        33554432
+                        1073741824
                       } else {
                         5242880
                       };

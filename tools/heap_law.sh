@@ -36,7 +36,7 @@ cat > "$PROBE" <<'EOF'
 use std.collections.ByteBuf;
 use std.collections.Vec;
 fn main() -> i32 {
-  let mut held = Vec[ByteBuf] { buf: [], n: 0 };
+  let mut held: Vec[ByteBuf] = Vec.default();
   let mut i: i64 = 0;
   while i < 34 {
     held.push(ByteBuf.with_capacity(67108864));

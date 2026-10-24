@@ -293,8 +293,8 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                     return Result.Err("isel_amd64: walk_stamp_id needs a register base");
                   },
                 }
-                if id7 > 1023 {
-                  return Result.Err("isel_amd64: the walker table holds 1024 slots (id " + format("{}", id7 as i64) + ")");
+                if id7 > 2047 {
+                  return Result.Err("isel_amd64: the walker table holds 2048 walker slots (id " + format("{}", id7 as i64) + ")");
                 }
               },
               _ => {},
@@ -471,6 +471,108 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               },
             }
           },
+          IrOp.FnRef(nm) => {
+            // the Fn2 family (defect 3): the dst pair needs its
+            // adjacent same-typed lane vreg, and the target must
+            // ride the module's own fn surface (the driver
+            // rewrites the name onto the trampoline when the fn
+            // takes no box)
+            if !row_tails_ok(f, b.insts.get(ii).get().dst) {
+              return Result.Err("isel_amd64: a fn_ref result needs its adjacent lane vreg (fn " + f.name + ")");
+            }
+            let mut hitf = false;
+            let mut ki2: usize = 0;
+            while ki2 < known.len() {
+              if known.get(ki2).get() == nm {
+                hitf = true;
+              }
+              ki2 = ki2 + 1;
+            }
+            if !hitf {
+              return Result.Err("isel_amd64: fn value '" + nm + "' is outside the module (fn " + f.name + ")");
+            }
+          },
+          IrOp.CloRef(nm, bv) => {
+            if !row_tails_ok(f, b.insts.get(ii).get().dst) {
+              return Result.Err("isel_amd64: a clo_ref result needs its adjacent lane vreg (fn " + f.name + ")");
+            }
+            match bv {
+              Val.Reg(_) => {},
+              _ => {
+                return Result.Err("isel_amd64: clo_ref needs a register box (fn " + f.name + ")");
+              },
+            }
+            let mut hitc = false;
+            let mut ki3: usize = 0;
+            while ki3 < known.len() {
+              if known.get(ki3).get() == nm {
+                hitc = true;
+              }
+              ki3 = ki3 + 1;
+            }
+            if !hitc {
+              return Result.Err("isel_amd64: closure '" + nm + "' is outside the module (fn " + f.name + ")");
+            }
+          },
+          IrOp.CallFn(pair, fargs, _) => {
+            // the indirect twin of the Call gate: the box rides
+            // param 0 (one GPR seat), the args walk their rows,
+            // the window caps; the dst follows the Call result law
+            match pair {
+              Val.Reg(pr2) => {
+                if pr2 >= f.reg_tys.len() as u32 || f.reg_tys.get(pr2 as usize).get() != IrTy.Fn2 || !row_tails_ok(f, pr2) {
+                  return Result.Err("isel_amd64: call_fn needs a proper fn2 pair operand (fn " + f.name + ")");
+                }
+              },
+              _ => {
+                return Result.Err("isel_amd64: call_fn needs a register pair (fn " + f.name + ")");
+              },
+            }
+            let mut gi3: i32 = 1;
+            let mut fi3: i32 = 0;
+            let mut si3: i32 = 0;
+            let mut ci3: usize = 0;
+            while ci3 < fargs.len() {
+              match fargs.get(ci3).get() {
+                Val.Reg(r3) => {
+                  let mut gc3: i32 = 0;
+                  let mut fc3: i32 = 0;
+                  let mut q3: u32 = 0;
+                  while q3 < row_w(f, r3 as usize) {
+                    if lane_is_flty(lane_at(f, (r3 + q3) as i32)) {
+                      fc3 = fc3 + 1;
+                    } else {
+                      gc3 = gc3 + 1;
+                    }
+                    q3 = q3 + 1;
+                  }
+                  if gc3 > 0 {
+                    if gi3 + gc3 > 6 {
+                      si3 = si3 + gc3;
+                    }
+                    gi3 = gi3 + gc3;
+                  }
+                  if fc3 > 0 {
+                    if fi3 + fc3 > 8 {
+                      si3 = si3 + fc3;
+                    }
+                    fi3 = fi3 + fc3;
+                  }
+                },
+                _ => {
+                  return Result.Err("isel_amd64: call_fn args must be register values (fn " + f.name + ")");
+                },
+              }
+              ci3 = ci3 + 1;
+            }
+            if si3 > ARGWIN_CAP {
+              return Result.Err("isel_amd64: the arg window holds " + format("{}", ARGWIN_CAP as i64) + " slots; fn " + f.name + ")");
+            }
+            let fdst = b.insts.get(ii).get().dst;
+            if fdst as usize < f.reg_tys.len() && is_row(f, fdst as usize) && !row_tails_ok(f, fdst) {
+              return Result.Err("isel_amd64: a row call_fn result needs its adjacent lane vregs (reg " + format("{}", fdst as i64) + "; fn " + f.name + ")");
+            }
+          },
           _ => {
             return Result.Err("isel_amd64: op '" + ir_op_kind_name(OpRef { op: b.insts.get(ii).get().op }) + "' not in the integer slice");
           },
@@ -621,6 +723,37 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 ivs.get(ins.dst as usize + dq2).get().start = pos;
               }
               dq2 = dq2 + 1;
+            }
+          },
+          IrOp.FnRef(_) => {
+            // the Fn2 pair defines BOTH its lanes with the one op
+            ivs.get(ins.dst as usize).get().start = pos;
+            let mut dqf: usize = 1;
+            while dqf < row_w(f, ins.dst as usize) as usize {
+              if ins.dst as usize + dqf < nr {
+                ivs.get(ins.dst as usize + dqf).get().start = pos;
+              }
+              dqf = dqf + 1;
+            }
+          },
+          IrOp.CloRef(_, _) => {
+            ivs.get(ins.dst as usize).get().start = pos;
+            let mut dqc: usize = 1;
+            while dqc < row_w(f, ins.dst as usize) as usize {
+              if ins.dst as usize + dqc < nr {
+                ivs.get(ins.dst as usize + dqc).get().start = pos;
+              }
+              dqc = dqc + 1;
+            }
+          },
+          IrOp.CallFn(_, _, _) => {
+            ivs.get(ins.dst as usize).get().start = pos;
+            let mut dqk: usize = 1;
+            while dqk < row_w(f, ins.dst as usize) as usize {
+              if ins.dst as usize + dqk < nr {
+                ivs.get(ins.dst as usize + dqk).get().start = pos;
+              }
+              dqk = dqk + 1;
             }
           },
           _ => {
@@ -775,24 +908,69 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           },
           IrOp.Call(_, cargs) => {
             // a call USES its args (the dst's def rides the
-            // generic non-Store arm above); a buf2 arg's second
-            // lane rides with it (the argreg load reads its slot)
+            // generic non-Store arm above); every arg's ROW lanes
+            // ride with it (R1 — the buf2 pair's second lane was
+            // the old special case; the Fn2 value arg needs the
+            // same law or the box lane's home dies at birth)
             let mut ci: usize = 0;
             while ci < cargs.len() {
               match cargs.get(ci).get() {
                 Val.Reg(r) => {
-                  if ivs.get(r as usize).get().end < pos {
-                    ivs.get(r as usize).get().end = pos;
-                  }
-                  if r as usize + 1 < nr && r as usize < f.reg_tys.len() && f.reg_tys.get(r as usize).get() == IrTy.Buf2 {
-                    if ivs.get(r as usize + 1).get().end < pos {
-                      ivs.get(r as usize + 1).get().end = pos;
+                  let mut qcr: u32 = 0;
+                  while qcr < row_w(f, r as usize) {
+                    if r as usize + qcr as usize < nr && ivs.get(r as usize + qcr as usize).get().end < pos {
+                      ivs.get(r as usize + qcr as usize).get().end = pos;
                     }
+                    qcr = qcr + 1;
                   }
                 },
                 _ => {},
               }
               ci = ci + 1;
+            }
+          },
+          IrOp.CloRef(_, bv2) => {
+            // the box operand is a use (the lane-1 park reads it)
+            match bv2 {
+              Val.Reg(r) => {
+                if ivs.get(r as usize).get().end < pos {
+                  ivs.get(r as usize).get().end = pos;
+                }
+              },
+              _ => {},
+            }
+          },
+          IrOp.CallFn(pair2, cargs2, _) => {
+            // the pair's BOTH lanes are uses (the address rides
+            // the call scratch, the box the first arg seat), and
+            // every arg walks its row lanes (R1)
+            match pair2 {
+              Val.Reg(pr3) => {
+                let mut q4: u32 = 0;
+                while q4 < row_w(f, pr3 as usize) {
+                  if pr3 as usize + q4 as usize < nr && ivs.get(pr3 as usize + q4 as usize).get().end < pos {
+                    ivs.get(pr3 as usize + q4 as usize).get().end = pos;
+                  }
+                  q4 = q4 + 1;
+                }
+              },
+              _ => {},
+            }
+            let mut ci4: usize = 0;
+            while ci4 < cargs2.len() {
+              match cargs2.get(ci4).get() {
+                Val.Reg(r4c) => {
+                  let mut q5: u32 = 0;
+                  while q5 < row_w(f, r4c as usize) {
+                    if r4c as usize + q5 as usize < nr && ivs.get(r4c as usize + q5 as usize).get().end < pos {
+                      ivs.get(r4c as usize + q5 as usize).get().end = pos;
+                    }
+                    q5 = q5 + 1;
+                  }
+                },
+                _ => {},
+              }
+              ci4 = ci4 + 1;
             }
           },
           _ => {},
@@ -804,14 +982,14 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         Term.Ret(v) => {
           match v {
             Val.Reg(r) => {
-              if ivs.get(r as usize).get().end < tpos {
-                ivs.get(r as usize).get().end = tpos;
-              }
-              // a buf2 return uses BOTH its lanes
-              if r as usize + 1 < nr && r as usize < f.reg_tys.len() && f.reg_tys.get(r as usize).get() == IrTy.Buf2 {
-                if ivs.get(r as usize + 1).get().end < tpos {
-                  ivs.get(r as usize + 1).get().end = tpos;
+              // a row return uses ALL its lanes (R1 — the buf2
+              // pair's second lane was the old special case)
+              let mut qr: u32 = 0;
+              while qr < row_w(f, r as usize) {
+                if r as usize + qr as usize < nr && ivs.get(r as usize + qr as usize).get().end < tpos {
+                  ivs.get(r as usize + qr as usize).get().end = tpos;
                 }
+                qr = qr + 1;
               }
             },
             _ => {},
@@ -822,15 +1000,15 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           while qi < args.len() {
             match args.get(qi).get() {
               Val.Reg(r) => {
-                if ivs.get(r as usize).get().end < tpos {
-                  ivs.get(r as usize).get().end = tpos;
-                }
-                // H3 cut 5: a buf2 edge arg uses BOTH its lanes at
-                // the edge (the tail's home must live to the pm)
-                if r as usize + 1 < nr && r as usize < f.reg_tys.len() && f.reg_tys.get(r as usize).get() == IrTy.Buf2 {
-                  if ivs.get(r as usize + 1).get().end < tpos {
-                    ivs.get(r as usize + 1).get().end = tpos;
+                // H3 cut 5 + R1: an edge arg uses ALL its row
+                // lanes at the edge (the tails' homes must live
+                // to the pm)
+                let mut qe: u32 = 0;
+                while qe < row_w(f, r as usize) {
+                  if r as usize + qe as usize < nr && ivs.get(r as usize + qe as usize).get().end < tpos {
+                    ivs.get(r as usize + qe as usize).get().end = tpos;
                   }
+                  qe = qe + 1;
                 }
               },
               _ => {},
@@ -851,13 +1029,12 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           while qi < at.len() {
             match at.get(qi).get() {
               Val.Reg(r) => {
-                if ivs.get(r as usize).get().end < tpos {
-                  ivs.get(r as usize).get().end = tpos;
-                }
-                if r as usize + 1 < nr && r as usize < f.reg_tys.len() && f.reg_tys.get(r as usize).get() == IrTy.Buf2 {
-                  if ivs.get(r as usize + 1).get().end < tpos {
-                    ivs.get(r as usize + 1).get().end = tpos;
+                let mut qe2: u32 = 0;
+                while qe2 < row_w(f, r as usize) {
+                  if r as usize + qe2 as usize < nr && ivs.get(r as usize + qe2 as usize).get().end < tpos {
+                    ivs.get(r as usize + qe2 as usize).get().end = tpos;
                   }
+                  qe2 = qe2 + 1;
                 }
               },
               _ => {},
@@ -868,13 +1045,12 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
           while ri < ae.len() {
             match ae.get(ri).get() {
               Val.Reg(r) => {
-                if ivs.get(r as usize).get().end < tpos {
-                  ivs.get(r as usize).get().end = tpos;
-                }
-                if r as usize + 1 < nr && r as usize < f.reg_tys.len() && f.reg_tys.get(r as usize).get() == IrTy.Buf2 {
-                  if ivs.get(r as usize + 1).get().end < tpos {
-                    ivs.get(r as usize + 1).get().end = tpos;
+                let mut qe2: u32 = 0;
+                while qe2 < row_w(f, r as usize) {
+                  if r as usize + qe2 as usize < nr && ivs.get(r as usize + qe2 as usize).get().end < tpos {
+                    ivs.get(r as usize + qe2 as usize).get().end = tpos;
                   }
+                  qe2 = qe2 + 1;
                 }
               },
               _ => {},
@@ -1200,6 +1376,63 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
               let _lad = laact.pop();
             }
           },
+          IrOp.CallFn(pair3, cargs3, _) => {
+            // the indirect call parks the same set (the CallFn
+            // twin): the pair's own lanes ride as operands — the
+            // address through the call scratch, the box as the
+            // first arg seat — so BOTH need their slots too
+            let cpos3 = bs2 + 1 + ii2 as i32;
+            let dst3 = b2.insts.get(ii2).get().dst as usize;
+            let pdst3 = dst3 < f.reg_tys.len() && is_row(f, dst3);
+            let dstw3 = row_w(f, dst3) as usize;
+            {
+              let mut park3: Vec[Val] = Vec.default();
+              park3.push(pair3);
+              let mut pc3: usize = 0;
+              while pc3 < cargs3.len() {
+                park3.push(cargs3.get(pc3).get());
+                pc3 = pc3 + 1;
+              }
+              let mut ci5: usize = 0;
+              while ci5 < park3.len() {
+                match park3.get(ci5).get() {
+                  Val.Reg(r5p) => {
+                    let mut q6: usize = 0;
+                    while q6 < row_w(f, r5p as usize) as usize {
+                      let vr5 = r5p as usize + q6;
+                      if vr5 < nr && sel.reg_of.get(vr5).get() != "" {
+                        slot_needs.set(vr5, true);
+                      }
+                      q6 = q6 + 1;
+                    }
+                  },
+                  _ => {},
+                }
+                ci5 = ci5 + 1;
+              }
+            };
+            while lanext < lacand.len() && ivs.get(lacand.get(lanext).get()).get().start <= cpos3 {
+              laact.push(lacand.get(lanext).get());
+              lanext = lanext + 1;
+            }
+            let mut law3: usize = 0;
+            let mut ri6: usize = 0;
+            while ri6 < laact.len() {
+              let vr6 = laact.get(ri6).get();
+              if ivs.get(vr6).get().end > cpos3 {
+                if vr6 == dst3 || pdst3 && vr6 > dst3 && vr6 < dst3 + dstw3 {
+                  laact.set(law3, vr6);
+                  law3 = law3 + 1;
+                } else {
+                  slot_needs.set(vr6, true);
+                }
+              }
+              ri6 = ri6 + 1;
+            }
+            while laact.len() > law3 {
+              let _lad3 = laact.pop();
+            }
+          },
           _ => {},
         }
         ii2 = ii2 + 1;
@@ -1229,6 +1462,19 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                 let vr = (b4.insts.get(ii4).get().dst + q) as usize;
                 slot_needs.set(vr, true);
                 q = q + 1;
+              }
+            }
+          },
+          IrOp.CallFn(_, _, _) => {
+            // the indirect twin: a row CallFn result parks through
+            // the slots exactly like a Call's (nret lanes)
+            let idst3 = b4.insts.get(ii4).get().dst as usize;
+            if idst3 < f.reg_tys.len() && is_row(f, idst3) {
+              let mut q7: u32 = 0;
+              while q7 < row_w(f, idst3) {
+                let vr7 = (b4.insts.get(ii4).get().dst + q7) as usize;
+                slot_needs.set(vr7, true);
+                q7 = q7 + 1;
               }
             }
           },
@@ -3618,6 +3864,588 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
                         },
                         Result.Ok(hr) => {
                           emit_spill_load(mut a, hr, slot);
+                        },
+                      }
+                    }
+                  }
+                  q = q + 1;
+                }
+              }
+            } else if lane_is_flty(lane_at(f, ins.dst as i32)) {
+              let home = sel.reg_of.get(ins.dst as usize).get();
+              if home != "" {
+                match amd64_xmmcode(home) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(hr) => {
+                    if hr != 0 {
+                      emit_flt_rrmove(mut a, lane_at(f, ins.dst as i32), hr, 0);
+                    }
+                  },
+                }
+              } else {
+                emit_flt_store(mut a, lane_at(f, ins.dst as i32), 0, sel.slot_of.get(ins.dst as usize).get());
+              }
+            } else {
+              let home = sel.reg_of.get(ins.dst as usize).get();
+              if home != "" {
+                match amd64_regcode(home) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(hr) => {
+                    if hr != 0 {
+                      emit_rr(mut a, 137, 0, hr);
+                    }
+                  },
+                }
+              } else {
+                emit_spill_store(mut a, 0, sel.slot_of.get(ins.dst as usize).get());
+              }
+            }
+          };
+          // the live-across reloads (the args that died at the
+          // call stay parked; their slots are dead)
+          {
+            let mut ri: usize = 0;
+            while ri < nr {
+              let iv = ivs.get(ri).get();
+              if ri != ins.dst as usize && !(pdst && ri > ins.dst as usize && ri < ins.dst as usize + row_w(f, ins.dst as usize) as usize) && iv.start <= cpos && iv.end > cpos && sel.reg_of.get(ri).get() != "" {
+                let home = sel.reg_of.get(ri).get();
+                if lane_is_flty(lane_at(f, ri as i32)) {
+                  match amd64_xmmcode(home) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(hr) => {
+                      emit_flt_load(mut a, lane_at(f, ri as i32), hr, sel.slot_of.get(ri).get());
+                    },
+                  }
+                } else {
+                  match amd64_regcode(home) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(hr) => {
+                      emit_spill_load(mut a, hr, sel.slot_of.get(ri).get());
+                    },
+                  }
+                }
+              }
+              ri = ri + 1;
+            }
+          }
+        },
+        IrOp.FnRef(nm) => {
+          // THE FN2 VALUE SEAT (defect 3, the arm64 twin): lane 0
+          // = the fn's own address, lane 1 = 0. &fn rides the
+          // rip-relative lea disp32 (4C 8D 15 rel32 — REX.W+R for
+          // the r10 destination) the walker fill's own form; r10
+          // is the reload scratch, never allocated; the wasm
+          // road's trampoline slot is the table fiction's own
+          // answer, native needs no table
+          a.emit8(76);
+          a.emit8(141);
+          a.emit8(21);
+          a.rel32("fn_" + nm, 0);
+          // lane 0 seats r10
+          let h0f = sel.reg_of.get(ins.dst as usize).get();
+          if h0f != "" {
+            match amd64_regcode(h0f) {
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+              Result.Ok(hr) => {
+                if hr != 10 {
+                  emit_rr(mut a, 137, 10, hr);
+                }
+              },
+            }
+          } else {
+            emit_spill_store(mut a, 10, sel.slot_of.get(ins.dst as usize).get());
+          }
+          // lane 1 = 0: xor r11d, r11d zero-extends, the store
+          // parks it (r11 the pm scratch, free at the seat)
+          emit_rr32(mut a, 49, 11, 11);
+          let h1f = sel.reg_of.get(ins.dst as usize + 1).get();
+          if h1f != "" {
+            match amd64_regcode(h1f) {
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+              Result.Ok(hr2) => {
+                emit_rr(mut a, 137, 11, hr2);
+              },
+            }
+          } else {
+            emit_spill_store(mut a, 11, sel.slot_of.get(ins.dst as usize + 1).get());
+          }
+        },
+        IrOp.CloRef(nm, bv) => {
+          // the closure's own pair: lane 0 = the closure body's
+          // address (its param 0 IS the box — the call convention
+          // with no trampoline), lane 1 = the capture box, which
+          // arrives owning its +1 (low_closure's Retain; the
+          // native rc rewrite releases the box lane at the pair's
+          // death — the count moves, nothing doubles here)
+          a.emit8(76);
+          a.emit8(141);
+          a.emit8(21);
+          a.rel32("fn_" + nm, 0);
+          // the box seats FIRST (its home may be recycled into the
+          // pair's lanes at this same position — the value is read
+          // into its seat before any lane write can claim it)
+          match sel_opnd(mut sel, mut a, bv) {
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
+            Result.Ok(bs) => {
+              let h1c = sel.reg_of.get(ins.dst as usize + 1).get();
+              if h1c != "" {
+                if h1c != bs {
+                  match amd64_regcode(h1c) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(h1cc) => {
+                      match amd64_regcode(bs) {
+                        Result.Err(e2) => {
+                          return Result.Err(e2);
+                        },
+                        Result.Ok(bsc) => {
+                          emit_rr(mut a, 137, bsc, h1cc);
+                        },
+                      }
+                    },
+                  }
+                }
+              } else {
+                match amd64_regcode(bs) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(src) => {
+                    emit_spill_store(mut a, src, sel.slot_of.get(ins.dst as usize + 1).get());
+                  },
+                }
+              }
+            },
+          }
+          // lane 0 seats r10 last
+          let h0c = sel.reg_of.get(ins.dst as usize).get();
+          if h0c != "" {
+            match amd64_regcode(h0c) {
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+              Result.Ok(hr3) => {
+                if hr3 != 10 {
+                  emit_rr(mut a, 137, 10, hr3);
+                }
+              },
+            }
+          } else {
+            emit_spill_store(mut a, 10, sel.slot_of.get(ins.dst as usize).get());
+          }
+        },
+        IrOp.CallFn(pair, cargs, _) => {
+          // the indirect call, the Call arm's own discipline: park
+          // the operands (the pair's lanes ride as args — the
+          // address through r10, the box through the first arg
+          // seat), load rdi = the box then the declared args per
+          // class, r10 = the address lane, call r10, reload, seat
+          // rax — the ret law the Call arm owns, nret lanes wide
+          let cpos = base.get(bi).get() + 1 + ii as i32;
+          let mut pr: u32 = 0;
+          match pair {
+            Val.Reg(r) => {
+              pr = r;
+            },
+            _ => {
+              return Result.Err("isel_amd64: call_fn needs a register pair (fn " + f.name + ")");
+            },
+          }
+          // the park set: the pair's two lanes + the args
+          let mut pargs: Vec[Val] = Vec.default();
+          pargs.push(Val.Reg(pr));
+          pargs.push(Val.Reg(pr + 1));
+          {
+            let mut pi2: usize = 0;
+            while pi2 < cargs.len() {
+              pargs.push(cargs.get(pi2).get());
+              pi2 = pi2 + 1;
+            }
+          };
+          let pdst = ins.dst as usize < f.reg_tys.len() && is_row(f, ins.dst as usize);
+          {
+            let mut ri: usize = 0;
+            while ri < nr {
+              let iv = ivs.get(ri).get();
+              let mut park = false;
+              let mut ci: usize = 0;
+              while ci < pargs.len() {
+                match pargs.get(ci).get() {
+                  Val.Reg(r2) => {
+                    if r2 as usize == ri {
+                      park = true;
+                    }
+                    if ri > r2 as usize && ri < r2 as usize + row_w(f, r2 as usize) as usize {
+                      park = true;
+                    }
+                  },
+                  _ => {},
+                }
+                ci = ci + 1;
+              }
+              if ri != ins.dst as usize && !(pdst && ri > ins.dst as usize && ri < ins.dst as usize + row_w(f, ins.dst as usize) as usize) && iv.start <= cpos && iv.end > cpos {
+                park = true;
+              }
+              if park && sel.reg_of.get(ri).get() != "" {
+                let home = sel.reg_of.get(ri).get();
+                if lane_is_flty(lane_at(f, ri as i32)) {
+                  match amd64_xmmcode(home) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(hr) => {
+                      emit_flt_store(mut a, lane_at(f, ri as i32), hr, sel.slot_of.get(ri).get());
+                    },
+                  }
+                } else {
+                  match amd64_regcode(home) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(hr) => {
+                      emit_spill_store(mut a, hr, sel.slot_of.get(ri).get());
+                    },
+                  }
+                }
+              }
+              ri = ri + 1;
+            }
+          };
+          // the argregs: rdi = the box (the pair's lane 1), then
+          // the declared args — the Call walk verbatim (the slot
+          // reads ride rbp, immune to the window sub)
+          {
+            let mut wslot: Vec[i32] = Vec.default();
+            let mut wseat: Vec[i32] = Vec.default();
+            let mut wfp: Vec[i32] = Vec.default();
+            // the fn-value ABI: the box rides param 0 (the pair's
+            // lane 1's slot)
+            match amd64_regcode("rdi") {
+              Result.Err(e) => {
+                return Result.Err(e);
+              },
+              Result.Ok(dcode) => {
+                emit_spill_load(mut a, dcode, sel.slot_of.get((pr + 1) as usize).get());
+              },
+            }
+            let mut gi = 1;
+            let mut fi = 0;
+            let mut ci: usize = 0;
+            while ci < cargs.len() {
+              match cargs.get(ci).get() {
+                Val.Reg(r2) => {
+                  let slot2 = sel.slot_of.get(r2 as usize).get();
+                  if r2 as usize < f.reg_tys.len() && is_row(f, r2 as usize) {
+                    let w = row_w(f, r2 as usize);
+                    let mut glanes: Vec[u32] = Vec.default();
+                    let mut flanes: Vec[u32] = Vec.default();
+                    {
+                      let mut q: u32 = 0;
+                      while q < w {
+                        if lane_is_flty(lane_at(f, (r2 + q) as i32)) {
+                          flanes.push(q);
+                        } else {
+                          glanes.push(q);
+                        }
+                        q = q + 1;
+                      }
+                    };
+                    let gc = glanes.len() as i32;
+                    let fc = flanes.len() as i32;
+                    if gc > 0 {
+                      if gi + gc > 6 {
+                        let mut q2: usize = 0;
+                        while q2 < glanes.len() {
+                          wslot.push(sel.slot_of.get((r2 + glanes.get(q2).get()) as usize).get());
+                          wseat.push(wseat.len() as i32);
+                          wfp.push(0);
+                          q2 = q2 + 1;
+                        }
+                      } else {
+                        let mut q2: usize = 0;
+                        while q2 < glanes.len() {
+                          match amd64_regcode(sysv_argreg(gi + q2 as i32)) {
+                            Result.Err(e) => {
+                              return Result.Err(e);
+                            },
+                            Result.Ok(arc) => {
+                              emit_spill_load(mut a, arc, sel.slot_of.get((r2 + glanes.get(q2).get()) as usize).get());
+                            },
+                          }
+                          q2 = q2 + 1;
+                        }
+                      }
+                      gi = gi + gc;
+                    }
+                    if fc > 0 {
+                      if fi + fc > 8 {
+                        let mut q3: usize = 0;
+                        while q3 < flanes.len() {
+                          wslot.push(sel.slot_of.get((r2 + flanes.get(q3).get()) as usize).get());
+                          wseat.push(wseat.len() as i32);
+                          wfp.push(lane_at(f, (r2 + flanes.get(q3).get()) as i32));
+                          q3 = q3 + 1;
+                        }
+                      } else {
+                        let mut q3: usize = 0;
+                        while q3 < flanes.len() {
+                          let fln = lane_at(f, (r2 + flanes.get(q3).get()) as i32);
+                          match amd64_xmmcode(sysv_fargreg(fi + q3 as i32)) {
+                            Result.Err(e) => {
+                              return Result.Err(e);
+                            },
+                            Result.Ok(arc) => {
+                              emit_flt_load(mut a, fln, arc, sel.slot_of.get((r2 + flanes.get(q3).get()) as usize).get());
+                            },
+                          }
+                          q3 = q3 + 1;
+                        }
+                      }
+                      fi = fi + fc;
+                    }
+                  } else if lane_is_flty(lane_at(f, r2 as i32)) {
+                    let cln = lane_at(f, r2 as i32);
+                    if fi >= 8 {
+                      wslot.push(slot2);
+                      wseat.push(wseat.len() as i32);
+                      wfp.push(cln);
+                    } else {
+                      match amd64_xmmcode(sysv_fargreg(fi)) {
+                        Result.Err(e) => {
+                          return Result.Err(e);
+                        },
+                        Result.Ok(arc) => {
+                          emit_flt_load(mut a, cln, arc, slot2);
+                        },
+                      }
+                    }
+                    fi = fi + 1;
+                  } else {
+                    if gi >= 6 {
+                      wslot.push(slot2);
+                      wseat.push(wseat.len() as i32);
+                      wfp.push(0);
+                    } else {
+                      match amd64_regcode(sysv_argreg(gi)) {
+                        Result.Err(e) => {
+                          return Result.Err(e);
+                        },
+                        Result.Ok(arc) => {
+                          emit_spill_load(mut a, arc, slot2);
+                        },
+                      }
+                    }
+                    gi = gi + 1;
+                  }
+                },
+                _ => {},
+              }
+              ci = ci + 1;
+            }
+            // r10 = the address lane (the parks guaranteed the
+            // pair's slots; the lea materialized &fn into r10 for
+            // the FnRef/CloRef seats — here the address is runtime
+            // data, a plain load from the pair's lane-0 slot)
+            emit_spill_load(mut a, 10, sel.slot_of.get(pr as usize).get());
+            if wslot.len() > 0 {
+              let raw = wslot.len() as i32 * 8;
+              let s = (raw + 15) / 16 * 16;
+              a.emit8(72);
+              a.emit8(129);
+              a.emit8(236);
+              a.emit32le(s as u32);
+              let mut wi: usize = 0;
+              while wi < wslot.len() {
+                let wln2 = wfp.get(wi).get();
+                if lane_is_flty(wln2) {
+                  emit_flt_load(mut a, wln2, 15, wslot.get(wi).get());
+                  if wln2 == 2 {
+                    emit_win_f32(mut a, 15, wseat.get(wi).get() * 8);
+                  } else {
+                    emit_win_f64(mut a, 15, wseat.get(wi).get() * 8);
+                  }
+                } else {
+                  emit_spill_load(mut a, 0, wslot.get(wi).get());
+                  emit_win_gpr(mut a, 0, wseat.get(wi).get() * 8);
+                }
+                wi = wi + 1;
+              }
+              // call r10 (FF /2 — 41? no: r10's rex is the B bit:
+              // 41 FF D2)
+              a.emit8(65);
+              a.emit8(255);
+              a.emit8(210);
+              // add rsp, imm32 (81 /0 — the sub's mirror)
+              a.emit8(72);
+              a.emit8(129);
+              a.emit8(196);
+              a.emit32le(s as u32);
+            } else {
+              a.emit8(65);
+              a.emit8(255);
+              a.emit8(210);
+            }
+          };
+          // the dst: the Call arm's seating law verbatim (rax/rdx,
+          // the swap parks through r10; wider rows two-phase
+          // through the slots; floats xmm0)
+          {
+            if pdst && row_w(f, ins.dst as usize) == 2 {
+              let h0 = sel.reg_of.get(ins.dst as usize).get();
+              let h1 = sel.reg_of.get(ins.dst as usize + 1).get();
+              let mut h0c: i32 = -1;
+              if h0 != "" {
+                match amd64_regcode(h0) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(hr) => {
+                    h0c = hr;
+                  },
+                }
+              }
+              let mut h1c: i32 = -1;
+              if h1 != "" {
+                match amd64_regcode(h1) {
+                  Result.Err(e) => {
+                    return Result.Err(e);
+                  },
+                  Result.Ok(hr) => {
+                    h1c = hr;
+                  },
+                }
+              }
+              if h0c == 2 && h1c == 0 {
+                // the swap: r10 parks rdx, then both lanes seat
+                emit_rr(mut a, 137, 2, 10);
+                if h0 != "" {
+                  emit_rr(mut a, 137, 0, h0c);
+                } else {
+                  emit_spill_store(mut a, 0, sel.slot_of.get(ins.dst as usize).get());
+                }
+                if h1 != "" {
+                  emit_rr(mut a, 137, 10, h1c);
+                } else {
+                  emit_spill_store(mut a, 10, sel.slot_of.get(ins.dst as usize + 1).get());
+                }
+              } else {
+                if h0c == 2 {
+                  if h1 != "" {
+                    if h1c != 2 {
+                      emit_rr(mut a, 137, 2, h1c);
+                    }
+                  } else {
+                    emit_spill_store(mut a, 2, sel.slot_of.get(ins.dst as usize + 1).get());
+                  }
+                  if h0 != "" {
+                    if h0c != 0 {
+                      emit_rr(mut a, 137, 0, h0c);
+                    }
+                  } else {
+                    emit_spill_store(mut a, 0, sel.slot_of.get(ins.dst as usize).get());
+                  }
+                } else {
+                  if h0 != "" {
+                    if h0c != 0 {
+                      emit_rr(mut a, 137, 0, h0c);
+                    }
+                  } else {
+                    emit_spill_store(mut a, 0, sel.slot_of.get(ins.dst as usize).get());
+                  }
+                  if h1 != "" {
+                    if h1c != 2 {
+                      emit_rr(mut a, 137, 2, h1c);
+                    }
+                  } else {
+                    emit_spill_store(mut a, 2, sel.slot_of.get(ins.dst as usize + 1).get());
+                  }
+                }
+              }
+            } else if pdst {
+              let w = row_w(f, ins.dst as usize);
+              {
+                let mut q0: u32 = 0;
+                while q0 < w {
+                  let vr0 = (ins.dst + q0) as usize;
+                  if sel.slot_of.get(vr0).get() < 0 {
+                    sel.slot_of.set(vr0, sel.frameslots);
+                    sel.frameslots = sel.frameslots + 1;
+                  }
+                  q0 = q0 + 1;
+                }
+              };
+              let gret2 = vec_of([0, 2, 1, 8, 9]);
+              let mut gc2: u32 = 0;
+              let mut fc2: u32 = 0;
+              {
+                let mut q: u32 = 0;
+                while q < w {
+                  if lane_is_flty(lane_at(f, (ins.dst + q) as i32)) {
+                    fc2 = fc2 + 1;
+                  } else {
+                    gc2 = gc2 + 1;
+                  }
+                  q = q + 1;
+                }
+              };
+              if gc2 > 5 || fc2 > 8 {
+                return Result.Err("isel_amd64: a row call_fn result exceeds the ret seats (5 gpr + 8 float; fn " + f.name + ", reg " + format("{}", ins.dst as i64) + ")");
+              }
+              {
+                let mut q: u32 = 0;
+                let mut gk2: usize = 0;
+                let mut fk2: i32 = 0;
+                while q < w {
+                  let vr = (ins.dst + q) as usize;
+                  let slot3 = sel.slot_of.get(vr).get();
+                  if lane_is_flty(lane_at(f, vr as i32)) {
+                    emit_flt_store(mut a, lane_at(f, vr as i32), fk2, slot3);
+                    fk2 = fk2 + 1;
+                  } else {
+                    emit_spill_store(mut a, gret2.get(gk2).get(), slot3);
+                    gk2 = gk2 + 1;
+                  }
+                  q = q + 1;
+                }
+              };
+              {
+                let mut q: u32 = 0;
+                while q < w {
+                  let vr = (ins.dst + q) as usize;
+                  let home = sel.reg_of.get(vr).get();
+                  if home != "" {
+                    let slot4 = sel.slot_of.get(vr).get();
+                    if lane_is_flty(lane_at(f, vr as i32)) {
+                      match amd64_xmmcode(home) {
+                        Result.Err(e) => {
+                          return Result.Err(e);
+                        },
+                        Result.Ok(hr) => {
+                          emit_flt_load(mut a, lane_at(f, vr as i32), hr, slot4);
+                        },
+                      }
+                    } else {
+                      match amd64_regcode(home) {
+                        Result.Err(e) => {
+                          return Result.Err(e);
+                        },
+                        Result.Ok(hr) => {
+                          emit_spill_load(mut a, hr, slot4);
                         },
                       }
                     }

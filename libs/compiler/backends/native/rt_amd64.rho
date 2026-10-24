@@ -2322,7 +2322,7 @@ fn emit_bn_is_zero_amd64(mut a: Asm, pfx: string) {
   mn_ret(mut a);
 }
 pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
-  return rt_emit_pt_amd64_seed(name, mut a, pool_top, 16520);
+  return rt_emit_pt_amd64_seed(name, mut a, pool_top, 32904);
 }
 // N1.1i cut 1: the seed twin — the nalloc band's first block
 // rides past the static cells (16520 when no statics ride, so
@@ -2472,9 +2472,10 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     // uninitialized — seat 8 past the cell itself; rdi = size,
     // rax = the 8-aligned block)
     // N1.1g cut 1: the cell moved past the eq/hash state blocks
-    // (the table now spans 2048 slots — walkers 1..1023, eq
-    // steps 1024..2047; the engines' state rides +16384..16512)
-    mn_movabs(mut a, 0, 6307968);
+    // (defect 3's child flight doubled the bands: walkers
+    // 1..2047, eq 2048..3071, hash 3072..4095; the engines'
+    // state rides +32768..32896, nalloc's cell +32896)
+    mn_movabs(mut a, 0, 6324352);
     mn_mov_r_mr(mut a, 1, 0);
     mn_test_rr(mut a, 1, 1);
     mn_jne(mut a, "rt_alloc_have");
@@ -2514,6 +2515,18 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     mn_mov_r64_r64(mut a, 2, 6);
     mn_mov_r64_r64(mut a, 6, 7);
     mn_mov_r64_imm32(mut a, 7, 1);
+    mn_mov_r32_imm(mut a, 0, 1);
+    mn_syscall(mut a);
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
+  if name == "nprint_str_err" {
+    // defect 93: the eprintf string hole's fd-2 twin (the arm64
+    // mac seat carries the pool-reconstruction dual test; the
+    // linux lanes ride absolute pool addresses, the raw write)
+    mn_mov_r64_r64(mut a, 2, 6);
+    mn_mov_r64_r64(mut a, 6, 7);
+    mn_mov_r64_imm32(mut a, 7, 2);
     mn_mov_r32_imm(mut a, 0, 1);
     mn_syscall(mut a);
     mn_ret(mut a);

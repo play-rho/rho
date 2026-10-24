@@ -22,8 +22,11 @@ fn build_demo() -> []u8 {
 }
 test "macho: the header is byte-pinned (magic, cpu, type, flags)" {
   let m = build_demo();
-  // the demo image: 2 pages of __TEXT + the 16K linkedit reservation
-  assert(len(m) == 32768);
+  // the demo image: the page-aligned __TEXT (2 pages — the header,
+  // the commands, the zero fill, the code at text_off 16384) + the
+  // 16K linkedit reservation (session 84: text_off rides the 16K
+  // page grid so the entry stub's far-pair notes stay exact)
+  assert(len(m) == 49152);
   // 0xfeedfacf le
   assert(m[0] == 207 && m[1] == 250 && m[2] == 237 && m[3] == 254);
   // cputype CPU_TYPE_ARM64 (0x0100000C) le
@@ -54,51 +57,55 @@ test "macho: the command walk lands (segments, dylinker, main, sig)" {
     off = off + sz as usize;
     i = i + 1;
   }
-  // the table ends where the aligned code begins (text_off 588 for
-  // the demo payload — the fixpoint's converged answer)
+  // the table ends at 588 (32 + 556) — the command stream is
+  // byte-identical to the pre-alignment shape (no command grew);
+  // the page-alignment zero fill carries the image from there to
+  // text_off 16384 (the fixpoint's converged answer)
   assert(off == 588);
   // sizeofcmds
   let sc = m[20] as i32 | m[21] as i32 << 8;
   assert(sc == 556);
-  // the demo payload rides at text_off
-  assert(m[588] == 64 && m[589] == 5 && m[590] == 128 && m[591] == 210);
+  // the demo payload rides at text_off — the page grid's own seat
+  assert(m[16384] == 64 && m[16385] == 5 && m[16386] == 128 && m[16387] == 210);
 }
 test "macho: the LC_MAIN entry and the __text section name the code" {
   let m = build_demo();
-  // __TEXT's __text section: addr = TEXT_BASE + 588, size 16, offset 588
-  // (the section struct sits at 104 + 72 = 176; addr at +32, size at
-  // +40, offset at +48)
+  // __TEXT's __text section: addr = TEXT_BASE + 16384, size 16,
+  // offset 16384 (the section struct sits at 104 + 72 = 176; addr
+  // at +32, size at +40, offset at +48)
   let sect = 176;
-  // addr = 0x10000024C (TEXT_BASE + 588): the high half's 0x01 rides
-  // at +36 (LE), the top three bytes stay zero
+  // addr = 0x100004000 (TEXT_BASE + 16384): the 0x40 rides at +33
+  // (LE), the high half's 0x01 at +36, the rest stay zero
   let a0 = m[(sect + 32) as usize] as i64;
   let a1 = m[(sect + 33) as usize] as i64;
   let a4 = m[(sect + 36) as usize] as i64;
-  assert(a0 == 76 && a1 == 2 && a4 == 1);
+  assert(a0 == 0 && a1 == 64 && a4 == 1);
   let sz = m[(sect + 40) as usize] as i64;
   assert(sz == 16);
   let so = m[(sect + 48) as usize] as i32 | m[(sect + 49) as usize] as i32 << 8;
-  assert(so == 588);
+  assert(so == 16384);
   // LC_MAIN sits at 32 + 72 + 152 + 72 + 24 + 80 + 28 + 24 + 32 = 516;
-  // entryoff (u64 le) = 588
+  // entryoff (u64 le) = 16384
   let main_off = 516;
   let e0 = m[(main_off + 8) as usize] as i64;
   let e1 = m[(main_off + 9) as usize] as i64;
-  assert(e0 == 76 && e1 == 2);
+  assert(e0 == 0 && e1 == 64);
 }
 test "macho: the signature is self-consistent (superblob, codedir, page hash)" {
   let m = build_demo();
-  // sig_off = le_off(16384) + 16 = 16400; the superblob magic BE
-  assert(m[16400] == 250 && m[16401] == 222 && m[16402] == 12 && m[16403] == 192);
-  // sb length = 242 (CD 186 + 36 head + 12 req + 8 CMS), count = 3 (BE)
-  assert(m[16407] == 242);
-  assert(m[16411] == 3);
+  // sig_off = le_off(32768) + 16 = 32784; the superblob magic BE
+  assert(m[32784] == 250 && m[32785] == 222 && m[32786] == 12 && m[32787] == 192);
+  // sb length = 274 = 0x112 BE (CD 218 + 36 head + 12 req + 8 CMS —
+  // the page-aligned text_off grew the demo to 3 code slots, the CD
+  // by one 32-byte hash), count = 3 (BE)
+  assert(m[32790] == 1 && m[32791] == 18);
+  assert(m[32795] == 3);
   // the CodeDirectory at blob offset 36: magic, v0x20100, adhoc
-  let cd: usize = 16436;
+  let cd: usize = 32820;
   assert(m[cd] == 250 && m[cd + 1] == 222 && m[cd + 2] == 12 && m[cd + 3] == 2);
   // codeLimit = sig_off (BE at cd+32..36)
   let cl = m[(cd + 32) as usize] as i64 * 16777216 + m[(cd + 33) as usize] as i64 * 65536 + m[(cd + 34) as usize] as i64 * 256 + m[(cd + 35) as usize] as i64;
-  assert(cl == 16400);
+  assert(cl == 32784);
   // hashSize 32, hashType 2, pageSize log2 14
   assert(m[(cd + 36) as usize] == 32 && m[(cd + 37) as usize] == 2 && m[(cd + 39) as usize] == 14);
   // the stored code[0] hash equals sha256 of the first 16K page —
@@ -124,8 +131,8 @@ test "macho: the requirements set is codesign's 12-byte empty shape" {
   // ("invalid or unsupported format for signature"); pinned against
   // codesign's own ad-hoc output on this host
   let m = build_demo();
-  // the req body rides at sig_off + 36 + cd_len(186) = 16622
-  let rq: usize = 16622;
+  // the req body rides at sig_off + 36 + cd_len(218) = 33038
+  let rq: usize = 33038;
   // fade0c01 BE, length 12, count 0
   assert(m[rq] == 250 && m[rq + 1] == 222 && m[rq + 2] == 12 && m[rq + 3] == 1);
   assert(m[rq + 4] == 0 && m[rq + 5] == 0 && m[rq + 6] == 0 && m[rq + 7] == 12);
@@ -134,7 +141,7 @@ test "macho: the requirements set is codesign's 12-byte empty shape" {
   assert(m[rq + 12] == 250 && m[rq + 13] == 222 && m[rq + 14] == 11 && m[rq + 15] == 1);
   assert(m[rq + 16] == 0 && m[rq + 17] == 0 && m[rq + 18] == 0 && m[rq + 19] == 8);
   // special slot -2 (cd + 58, right after the ident) hashed the
-  // SAME 12 bytes the superblob carries at 16622
+  // SAME 12 bytes the superblob carries at 33038
   let mut h = make([]u8, 12, 0);
   let mut i: usize = 0;
   while i < 12 {
@@ -144,7 +151,7 @@ test "macho: the requirements set is codesign's 12-byte empty shape" {
   let want = sha256(h);
   let mut j: usize = 0;
   while j < 32 {
-    assert(m[16436 + 58 + j] == want[j]);
+    assert(m[32820 + 58 + j] == want[j]);
     j = j + 1;
   }
 }
@@ -152,21 +159,24 @@ test "macho: THE LAST-PAGE RAW LAW (the final partial page hashes unpadded)" {
   // codesign hashes the final partial page of [0, codeLimit) at its
   // RAW length — the zero-padded form matches nothing codesign
   // computes and --verify refuses ("code or signature have been
-  // modified"); the demo's page 1 is the 16-byte linkedit head
-  // [16384, 16400)
+  // modified"); the demo's page 2 is the 16-byte linkedit head
+  // [32768, 32784) — the THIRD slot since text_off moved to the
+  // page grid (session 84), and the old pin's cd+154 read now sits
+  // in the zero fill (the all-zero "hash" that first flagged the
+  // row — the raw hash itself never moved off the law)
   let m = build_demo();
   let mut tail = make([]u8, 16, 0);
   let mut i: usize = 0;
   while i < 16 {
-    tail[i] = m[16384 + i];
+    tail[i] = m[32768 + i];
     i = i + 1;
   }
   let want = sha256(tail);
-  // code[1] rides at cd + 122 + 32 = cd + 154
-  let cd: usize = 16436;
+  // code[2] rides at cd + 122 + 64 = cd + 186
+  let cd: usize = 32820;
   let mut j: usize = 0;
   while j < 32 {
-    assert(m[cd + 154 + j] == want[j]);
+    assert(m[cd + 186 + j] == want[j]);
     j = j + 1;
   }
 }
@@ -181,8 +191,8 @@ test "macho: two builds are byte-identical (the determinism law)" {
   }
 }
 test "macho: a larger image grows the page count and stays lawful" {
-  // a payload past one page: the second code hash must cover the
-  // spill (page 2 is [16384, sig_off) — small, zero-padded in the hash)
+  // a payload past one page: the page count grows with le_off and
+  // the last-page raw law holds at the grown geometry
   let mut code = make([]u8, 17000);
   let mut i: usize = 0;
   while i < 17000 {
@@ -198,31 +208,32 @@ test "macho: a larger image grows the page count and stays lawful" {
       return;
     },
   };
-  // text grows past the first page: le_off = 32768, sig_off = 32784
-  assert(len(m) == 49152);
-  // nCode slots = ceil(32784 / 16384) = 3; cd length grows by 64
-  let cd: usize = 32820;
+  // text rides at 16384; the 17000-byte payload spills a page:
+  // le_off = 49152, sig_off = 49168
+  assert(len(m) == 65536);
+  // nCode slots = ceil(49168 / 16384) = 4; the CD grows 32 a slot
+  let cd: usize = 49204;
   // nCode (BE at cd+24..28) — after identOff/nSpec fields: cd+8 ver,
   // +12 flags, +16 hashOff, +20 identOff, +24 nSpec, +28 nCode
   let nc = m[cd + 28] as i64 * 16777216 + m[cd + 29] as i64 * 65536 + m[cd + 30] as i64 * 256 + m[cd + 31] as i64;
-  assert(nc == 3);
-  // hashOff = 122 still (ident is fixed); codeLimit = 32784
+  assert(nc == 4);
+  // hashOff = 122 still (ident is fixed); codeLimit = 49168
   let cl = m[(cd + 32) as usize] as i64 * 16777216 + m[(cd + 33) as usize] as i64 * 65536 + m[(cd + 34) as usize] as i64 * 256 + m[(cd + 35) as usize] as i64;
-  assert(cl == 32784);
-  // the last-page raw law at the SECOND geometry: page 2 is the
-  // 16-byte tail [32768, 32784) — hashed RAW, and provably NOT the
+  assert(cl == 49168);
+  // the last-page raw law at the SECOND geometry: page 3 is the
+  // 16-byte tail [49152, 49168) — hashed RAW, and provably NOT the
   // zero-padded form (the writer's geometry always leaves a 16-byte
   // tail: sig_off = le_off + 16 over a page-aligned le_off)
   let mut tail = make([]u8, 16, 0);
   let mut ti: usize = 0;
   while ti < 16 {
-    tail[ti] = m[(32768 + ti) as usize];
+    tail[ti] = m[(49152 + ti) as usize];
     ti = ti + 1;
   }
   let want = sha256(tail);
   let mut tj: usize = 0;
   while tj < 32 {
-    assert(m[cd + 122 + 64 + tj] == want[tj]);
+    assert(m[cd + 122 + 96 + tj] == want[tj]);
     tj = tj + 1;
   }
   let mut pad = make([]u8, MACHO_PAGE as usize, 0);
@@ -263,8 +274,10 @@ test "macho: the mac entry stub rides the x16 syscall seat (exit pair)" {
   // N1.1d: the window prologue (the mmap ask, the two failure
   // diagnostics, the 4GiB align-up), then bl +0 (patched by
   // finish_branches), the post-main exit pair, the winfail exit 9,
-  // then the code — 104 head bytes + 4
-  assert(len(s) == 112);
+  // then session 84's pad_to_page (NOPs to the 4096 grid — the
+  // module image must start page-aligned or the far pair's notes
+  // go wild past 1MiB) and the code: 108 head bytes + pad + 4
+  assert(len(s) == 4100);
   // the mmap ask rides 4GiB+64MiB: movk x1,#1,lsl#32 = f2c00021
   assert(s[12] == 33 && s[13] == 0 && s[14] == 192 && s[15] == 242);
   // the -1 diagnostic: lsr x9,x0,#63 = d37ffc09; cbnz = b5000129
@@ -281,6 +294,13 @@ test "macho: the mac entry stub rides the x16 syscall seat (exit pair)" {
   assert(s[80] == 48 && s[81] == 0 && s[82] == 128 && s[83] == 210);
   // winfail exits 9 loudly: movz x0,#9 = d2800120
   assert(s[92] == 32 && s[93] == 1 && s[94] == 128 && s[95] == 210);
+  // the pad: NOPs (0xD503201F) ride from the winfail exit to the
+  // page — the first word after the 108-byte head, and the last
+  // before the code
+  assert(s[108] == 31 && s[109] == 32 && s[110] == 3 && s[111] == 213);
+  assert(s[4092] == 31 && s[4093] == 32 && s[4094] == 3 && s[4095] == 213);
+  // the code rides AT the page (the far pair's own grid)
+  assert(s[4096] == 0 && s[4097] == 0 && s[4098] == 0 && s[4099] == 0);
 }
 test "macho: the mac rt table's syscall bytes (nwrite/nexit, the named refusals)" {
   // nwrite: movz x16,#4; movk x16,#0x200,lsl#16; svc; ret
@@ -328,8 +348,12 @@ test "macho: the mac rt table's syscall bytes (nwrite/nexit, the named refusals)
   assert(len(x) == 12);
   assert(x[0] == 48 && x[1] == 0 && x[2] == 128 && x[3] == 210);
   // N1.1d: the counted-block kernel rides — nalloc's bump cell
-  // re-based onto the parked window: add x9,x27,#0x4080 = 91020369
-  // (N1.1g cut 1: past the eq/hash engine state blocks)
+  // re-based onto the parked window. Defect 3's child flight: the
+  // bare ADD #imm12 SILENTLY overflowed (16512's bit overlapped
+  // the sh field; the cell read landed on walker slot 16 and a
+  // real image's fn pointer poisoned the head) — the cell now
+  // rides movz x9,#0x8080 + add x9,x27,x9 (the eq engine's own
+  // IMM12-CEILING law), past the doubled table's state blocks
   let mut a4 = Asm.new();
   match rt_emit_pt_arm64_mac("nalloc", mut a4, 0) {
     Result.Err(e) => {
@@ -347,8 +371,9 @@ test "macho: the mac rt table's syscall bytes (nwrite/nexit, the named refusals)
       return;
     },
   };
-  assert(len(n) == 76);
-  assert(n[0] == 105 && n[1] == 3 && n[2] == 2 && n[3] == 145);
+  assert(len(n) == 132);
+  assert(n[0] == 9 && n[1] == 16 && n[2] == 144 && n[3] == 210);
+  assert(n[4] == 105 && n[5] == 3 && n[6] == 9 && n[7] == 139);
   // k.sretain carries the I32-lane law's boundary — the dual-test
   // normalizer's add x0,x0,x27 = 8b1b0000 sits before the guard
   let mut a5 = Asm.new();
@@ -410,7 +435,10 @@ test "macho: build_native_mac lands the whole lane (deterministic, twice)" {
       return;
     },
   };
-  assert(len(a) == 32768);
+  // the whole lane at the page-grid geometry: text_off 16384 (the
+  // far pair's own law), the stub + module inside the page, le_off
+  // 32768 — the 16K linkedit reservation closes the file at 49152
+  assert(len(a) == 49152);
   // the mach header (the writer's own pins hold on the real build)
   assert(a[0] == 207 && a[1] == 250 && a[2] == 237 && a[3] == 254);
   let b2 = match build_native_mac("tests/ir/native48.rho") {
@@ -851,12 +879,13 @@ test "macho: the counted-block kernel lands (native51 builds, deterministic, the
   // the walker fill's window store rides the image: str x9,[x27,
   // id*8] with id 0 (str x9,[x27] = f9000369) — native51's slice
   // drop carries no walker, so the ROW asserts the nalloc cell
-  // ride instead: the built image contains add x9,x27,#0x4080
-  // (N1.1g cut 1 moved the cell past the eq/hash engine state)
+  // ride instead: the built image contains movz x9,#0x8080 +
+  // add x9,x27,x9 (defect 3's doubled table + the imm12 ceiling
+  // fix — the old bare ADD's word 91020369 pinned the overflow)
   let mut has_cell = false;
   let mut i2: usize = 0;
-  while i2 + 4 <= len(a) as usize {
-    if a[i2] == 105 && a[i2 + 1] == 3 && a[i2 + 2] == 2 && a[i2 + 3] == 145 {
+  while i2 + 8 <= len(a) as usize {
+    if a[i2] == 9 && a[i2 + 1] == 16 && a[i2 + 2] == 144 && a[i2 + 3] == 210 && a[i2 + 4] == 105 && a[i2 + 5] == 3 && a[i2 + 6] == 9 && a[i2 + 7] == 139 {
       has_cell = true;
     }
     i2 = i2 + 1;

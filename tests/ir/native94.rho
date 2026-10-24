@@ -1,0 +1,31 @@
+// native94.rho — defect 93's fixture: the mac seat's pool law at
+// the two seats that still deref a string pointer OUTSIDE the
+// kernel family. A .hash() over a string LITERAL rides k.fnv_str
+// with a window-relative pool const (the 1GiB base's own form),
+// and an eprintf STRING hole whose value is a call-returned
+// literal rides the fd-2 writer — both must reconstruct the
+// pointer through the parked window base (the retain family's
+// 2GiB dual test) or the first reads absolute 1GiB+off and spins
+// while the second EFAULTs SILENTLY (the empty hole)
+fn tag(i: i64) -> string {
+  if i == 0 {
+    return "alpha";
+  }
+  return "beta";
+}
+fn main() -> i32 {
+  // the literal .hash(): the pool const reaches k.fnv_str raw
+  let h1 = "abc".hash();
+  let h2 = tag(0).hash();
+  if h1 != "abc".hash() {
+    return 1;
+  }
+  if h2 != "alpha".hash() {
+    return 2;
+  }
+  // the eprintf string hole: a RUNTIME pair (the call-returned
+  // literal) over fd 2 — the write must reconstruct the pointer
+  eprintf("T1 {} {} {}\n", tag(0), 7, tag(1));
+  printf("h1={} h2={}\n", h1, h2);
+  return 0;
+}

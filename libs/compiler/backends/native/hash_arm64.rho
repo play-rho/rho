@@ -48,7 +48,7 @@ use mn.mn_orr_x;
 use mn.mn_str_x30_pre;
 use mn.mn_ldr_x30_post;
 use mn.mn_svc;
-const HASH_STATE_OFF: i64 = 16448;
+const HASH_STATE_OFF: i64 = 32832;
 // RET (0xD65F03C0) — mn_ret is the x86 one-byte form
 fn haA_ret(mut a: Asm) {
   a.emit32le(3596551104);
@@ -71,11 +71,11 @@ fn haA_cmp_imm(mut a: Asm, rn: i32, imm: i32) {
 // CEILING — a bare ADD #16448 truncates to #0)
 fn haA_state(mut a: Asm, rd: i32, mac: i32) {
   if mac == 1 {
-    mn_movz(mut a, rd, 16448);
+    mn_movz(mut a, rd, 32832);
     mn_add_rr(mut a, rd, 27, rd);
     return;
   }
-  mn_movz(mut a, rd, 16448);
+  mn_movz(mut a, rd, 32832);
   mn_movk16(mut a, rd, 96);
 }
 // the step-table hop base: linux 0x600000 absolute; mac the

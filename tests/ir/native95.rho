@@ -1,0 +1,89 @@
+// native95.rho — defect 94's fixture: the pm resolver's disjoint
+// cycle law. Eight u32 values LOADED FROM A STRUCT-SLICE FIELD,
+// live ACROSS calls (ror32, kconst) inside a rotation loop: the
+// loop-entry edge's parallel move rides THREE disjoint register
+// cycles at once (the (x0 x8 x1 x7) chain plus the (x2 x6) and
+// (x3 x5) swaps), and the old one-park resolver silently dropped
+// the two 2-cycles — the loop body then read b/c/e/f from each
+// other's seats (the sha_block digest corruption)
+pub struct S95 {
+  h: []u32,
+}
+fn ror32(x: u32, n: u32) -> u32 {
+  return x >> n | x << 32 - n;
+}
+fn kconst(i: usize) -> u32 {
+  let ks: []u32 = [1116352408, 1899447441, 3049323471];
+  return ks[i & 2];
+}
+fn mix(mut s: S95, w: []u32) {
+  let mut a = s.h[0];
+  let mut b = s.h[1];
+  let mut c = s.h[2];
+  let mut d = s.h[3];
+  let mut e = s.h[4];
+  let mut f = s.h[5];
+  let mut g = s.h[6];
+  let mut hh = s.h[7];
+  let mut i: usize = 0;
+  while i < 4 {
+    let s1 = ror32(e, 6) ^ ror32(e, 11) ^ ror32(e, 25);
+    let ch = e & f ^ ~e & g;
+    let t1 = hh + s1 + ch + kconst(i) + w[i & 3];
+    let s0 = ror32(a, 2) ^ ror32(a, 13) ^ ror32(a, 22);
+    let maj = a & b ^ a & c ^ b & c;
+    let t2 = s0 + maj;
+    hh = g;
+    g = f;
+    f = e;
+    e = d + t1;
+    d = c;
+    c = b;
+    b = a;
+    a = t1 + t2;
+    i = i + 1;
+  }
+  s.h[0] = a;
+  s.h[1] = b;
+  s.h[2] = c;
+  s.h[3] = d;
+  s.h[4] = e;
+  s.h[5] = f;
+  s.h[6] = g;
+  s.h[7] = hh;
+}
+fn main() -> i32 {
+  let mut s = S95 { h: [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225] };
+  let mut w = make([]u32, 4, 0);
+  w[0] = 1633837924;
+  w[1] = 2147483648;
+  w[2] = 3221225472;
+  w[3] = 99816;
+  mix(mut s, w);
+  printf("a={} b={} c={} d={} e={} f={} g={} h={}\n", s.h[0] as i64, s.h[1] as i64, s.h[2] as i64, s.h[3] as i64, s.h[4] as i64, s.h[5] as i64, s.h[6] as i64, s.h[7] as i64);
+  if s.h[0] != 1008583897 {
+    return 1;
+  }
+  if s.h[1] != 3438126923 {
+    return 2;
+  }
+  if s.h[2] != 505210481 {
+    return 3;
+  }
+  if s.h[3] != 1567288241 {
+    return 4;
+  }
+  if s.h[4] != 3384975939 {
+    return 5;
+  }
+  if s.h[5] != 582378076 {
+    return 6;
+  }
+  if s.h[6] != 1033983600 {
+    return 7;
+  }
+  if s.h[7] != 4197074438 {
+    return 8;
+  }
+  return 0;
+}

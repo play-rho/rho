@@ -670,37 +670,64 @@ pub fn IrFunc.widen_buf_lane0_mac(mut self) {
         let dst = ins.dst;
         match ins.op {
           IrOp.SlotGet(_, bb, ln) => {
-            if ln == 0 {
-              match bb {
-                Val.Reg(b) => {
-                  let isbuf = match self.reg_tys.get(b as usize).get() {
-                    IrTy.Buf2 => {
-                      true
-                    },
-                    _ => {
-                      false
-                    },
-                  };
-                  if isbuf {
-                    if self.reg_lanes.get(b as usize).get() == 0 {
-                      self.reg_lanes.set(b as usize, 1 as u32);
-                      changed = true;
-                    }
-                    if dst as usize < self.reg_tys.len() && !(self.reg_tys.get(dst as usize).get() == IrTy.I64 && self.reg_lanes.get(dst as usize).get() == 1) {
-                      self.reg_tys.set(dst as usize, IrTy.I64);
-                      self.reg_lanes.set(dst as usize, 1 as u32);
-                      changed = true;
-                    }
+            match bb {
+              Val.Reg(b) => {
+                let isbuf = ln == 0 && match self.reg_tys.get(b as usize).get() {
+                  IrTy.Buf2 => {
+                    true
+                  },
+                  _ => {
+                    false
+                  },
+                };
+                if isbuf {
+                  if self.reg_lanes.get(b as usize).get() == 0 {
+                    self.reg_lanes.set(b as usize, 1 as u32);
+                    changed = true;
                   }
-                },
-                _ => {},
-              }
+                  if dst as usize < self.reg_tys.len() && !(self.reg_tys.get(dst as usize).get() == IrTy.I64 && self.reg_lanes.get(dst as usize).get() == 1) {
+                    self.reg_tys.set(dst as usize, IrTy.I64);
+                    self.reg_lanes.set(dst as usize, 1 as u32);
+                    changed = true;
+                  }
+                }
+                // defect 3: THE FN2 TWIN — both pair lanes are
+                // pointer lanes (lane 0 = the fn's address, lane 1
+                // = the capture box), so EVERY slot_get over an
+                // Fn2 base widens BOTH the base's lane vregs (a
+                // lane-0 ride would sxtw/W-form the box at the rc
+                // rewrite's reads) and the dst whole
+                let isfn2 = match self.reg_tys.get(b as usize).get() {
+                  IrTy.Fn2 => {
+                    true
+                  },
+                  _ => {
+                    false
+                  },
+                };
+                if isfn2 && ln < 2 {
+                  if self.reg_lanes.get(b as usize).get() == 0 {
+                    self.reg_lanes.set(b as usize, 1 as u32);
+                    changed = true;
+                  }
+                  if b as usize + 1 < self.reg_lanes.len() && self.reg_lanes.get(b as usize + 1).get() == 0 {
+                    self.reg_lanes.set(b as usize + 1, 1 as u32);
+                    changed = true;
+                  }
+                  if dst as usize < self.reg_tys.len() && !(self.reg_tys.get(dst as usize).get() == IrTy.I64 && self.reg_lanes.get(dst as usize).get() == 1) {
+                    self.reg_tys.set(dst as usize, IrTy.I64);
+                    self.reg_lanes.set(dst as usize, 1 as u32);
+                    changed = true;
+                  }
+                }
+              },
+              _ => {},
             }
           },
           IrOp.SlotSet(_, bb, _, ln) => {
-            if ln == 0 {
-              match bb {
-                Val.Reg(b) => {
+            match bb {
+              Val.Reg(b) => {
+                if ln == 0 {
                   let isbuf2 = match self.reg_tys.get(b as usize).get() {
                     IrTy.Buf2 => {
                       true
@@ -715,9 +742,33 @@ pub fn IrFunc.widen_buf_lane0_mac(mut self) {
                       changed = true;
                     }
                   }
-                },
-                _ => {},
-              }
+                }
+                // defect 3: the Fn2 twin — a slot_set onto the
+                // pair rebuilds the rc rewrite's retain shape;
+                // both the base's lane vregs are pointers (either
+                // lane index), widen them
+                if ln < 2 {
+                  let isfn2s = match self.reg_tys.get(b as usize).get() {
+                    IrTy.Fn2 => {
+                      true
+                    },
+                    _ => {
+                      false
+                    },
+                  };
+                  if isfn2s {
+                    if self.reg_lanes.get(b as usize).get() == 0 {
+                      self.reg_lanes.set(b as usize, 1 as u32);
+                      changed = true;
+                    }
+                    if b as usize + 1 < self.reg_lanes.len() && self.reg_lanes.get(b as usize + 1).get() == 0 {
+                      self.reg_lanes.set(b as usize + 1, 1 as u32);
+                      changed = true;
+                    }
+                  }
+                }
+              },
+              _ => {},
             }
           },
           IrOp.Bin(_, bx, by) => {
@@ -749,6 +800,34 @@ pub fn IrFunc.widen_buf_lane0_mac(mut self) {
               self.reg_tys.set(dst as usize, IrTy.I64);
               self.reg_lanes.set(dst as usize, 1 as u32);
               changed = true;
+            }
+          },
+          // defect 3: THE FN2 PRODUCERS — a fn-value pair's lane 0
+          // is the fn's own ADDRESS (a full 64-bit pointer into a
+          // 4GiB+ text on the mac lane); both lanes ride lane 1
+          // or the W-form law truncates the address at the moves
+          IrOp.FnRef(_) => {
+            if dst as usize < self.reg_tys.len() && self.reg_tys.get(dst as usize).get() == IrTy.Fn2 {
+              if self.reg_lanes.get(dst as usize).get() == 0 {
+                self.reg_lanes.set(dst as usize, 1 as u32);
+                changed = true;
+              }
+              if dst as usize + 1 < self.reg_lanes.len() && self.reg_lanes.get(dst as usize + 1).get() == 0 {
+                self.reg_lanes.set(dst as usize + 1, 1 as u32);
+                changed = true;
+              }
+            }
+          },
+          IrOp.CloRef(_, _) => {
+            if dst as usize < self.reg_tys.len() && self.reg_tys.get(dst as usize).get() == IrTy.Fn2 {
+              if self.reg_lanes.get(dst as usize).get() == 0 {
+                self.reg_lanes.set(dst as usize, 1 as u32);
+                changed = true;
+              }
+              if dst as usize + 1 < self.reg_lanes.len() && self.reg_lanes.get(dst as usize + 1).get() == 0 {
+                self.reg_lanes.set(dst as usize + 1, 1 as u32);
+                changed = true;
+              }
             }
           },
           IrOp.Call(tn, _) => {
@@ -853,6 +932,16 @@ pub fn IrFunc.widen_edge_args_mac(mut self, bt: usize, args: Vec[Val]) -> bool {
                   self.reg_tys.set(pr, IrTy.I64);
                   self.reg_lanes.set(pr, 1 as u32);
                   flipped = true;
+                },
+                // defect 3: an Fn2 row param fed by a widened pair
+                // flips BOTH its lane vregs (lane only — the row's
+                // surface is the row's own)
+                IrTy.Fn2 => {
+                  self.reg_lanes.set(pr, 1 as u32);
+                  flipped = true;
+                  if pr + 1 < self.reg_lanes.len() && self.reg_lanes.get(pr + 1).get() == 0 {
+                    self.reg_lanes.set(pr + 1, 1 as u32);
+                  }
                 },
                 _ => {},
               }

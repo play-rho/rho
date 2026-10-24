@@ -1,0 +1,50 @@
+// native93.rho — defect 3's fixture: the Fn2 value family end to
+// end. A named fn in value position (the FnRef + trampoline road),
+// a capturing closure (the box alloc + CloRef road), a
+// capture-free closure literal, and a closure VALUE riding a
+// callback parameter — the three seats both native isels grew, and
+// the wasm road's own existing law (the same source builds all
+// three roads; the byte law keeps the wasm lane untouched)
+fn add(a: i64, b: i64) -> i64 {
+  return a + b;
+}
+fn apply(f: fn(i64, i64) -> i64, x: i64, y: i64) -> i64 {
+  return f(x, y);
+}
+fn make_adder(n: i64) -> fn(i64) -> i64 {
+  let g = fn(k: i64) -> i64 {
+    return n + k;
+  };
+  return g;
+}
+fn main() -> i32 {
+  let r1 = apply(add, 2, 3);
+  let add5 = make_adder(5);
+  let r2 = add5(10);
+  let add7 = make_adder(7);
+  let r3 = add7(1) + add5(2);
+  let sub = fn(a: i64, b: i64) -> i64 {
+    return a - b;
+  };
+  let r4 = sub(9, 4);
+  let r5 = apply(fn(a: i64, b: i64) -> i64 {
+    return a * b;
+  }, 6, 7);
+  printf("r1={} r2={} r3={} r4={} r5={}\n", r1, r2, r3, r4, r5);
+  if r1 != 5 {
+    return 1;
+  }
+  if r2 != 15 {
+    return 1;
+  }
+  if r3 != 15 {
+    return 1;
+  }
+  if r4 != 5 {
+    return 1;
+  }
+  if r5 != 42 {
+    return 1;
+  }
+  return 0;
+}

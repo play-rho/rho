@@ -622,7 +622,7 @@ pub fn isel_module_rt_w_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[
 // srelease guards); 0 keeps every pool-free image byte-identical
 pub fn isel_module_rt_wp_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64) -> Result[[]u8, string] {
   let none: Vec[GCell] = Vec.default();
-  return isel_module_rt_wpg_amd64(funcs, rt, walkers, pool_top, none, 16520);
+  return isel_module_rt_wpg_amd64(funcs, rt, walkers, pool_top, none, 32904);
 }
 // N1.1i cut 1: the statics' twin — the init fill rides the
 // prologue (the walker fill's own seam: movabs the value, movabs
@@ -730,7 +730,7 @@ pub fn isel_module_rt_w_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[
 // H3: the pool-top twin of the arm64 module emitter
 pub fn isel_module_rt_wp_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64) -> Result[[]u8, string] {
   let none: Vec[GCell] = Vec.default();
-  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 0, make([]u8, 0), none, 16520);
+  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 0, make([]u8, 0), none, 32904);
 }
 // N1.1i cut 1: the linux arm64 twin of the statics' variant
 pub fn isel_module_rt_wpg_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
@@ -745,7 +745,7 @@ pub fn isel_module_rt_mac_g_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: 
 }
 pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8) -> Result[[]u8, string] {
   let none: Vec[GCell] = Vec.default();
-  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, vpool, none, 16520);
+  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, vpool, none, 32904);
 }
 pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
   // N1.1d: the mac lane rides the lane-0 widening FIRST (after
@@ -801,7 +801,7 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
     a.note_branch("macho_pool2", 2415919113 as u32, 22);
     a.note_branch("macho_pool2", 2432696617 as u32, 12);
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 512);
+    mn_movk16(mut a, 10, 16384);
     mn_movz(mut a, 11, len(vpool) as i32 & 65535);
     mn_movk16(mut a, 11, len(vpool) as i32 >> 16 & 65535);
     a.label("entry_pool_loop");

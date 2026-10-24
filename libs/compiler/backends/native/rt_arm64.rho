@@ -7,6 +7,8 @@
 // pins and both canaries prove the split inert).
 use std.collections.Vec;
 use emit.Asm;
+use iselh.emit_arm64_trap_seq;
+use iselh.emit_arm64_trap_seq_mac;
 use mn.mn_bl;
 use mn.mn_movz;
 use mn.mn_svc;
@@ -2116,7 +2118,7 @@ fn emit_kcopy_arm64(mut a: Asm) {
 // new-surface-in-new-files seam (a pure move; the dispatch sites
 // below and in the mac table call through the use imports)
 pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
-  return rt_emit_pt_arm64_seed(name, mut a, pool_top, 16520);
+  return rt_emit_pt_arm64_seed(name, mut a, pool_top, 32904);
 }
 pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64) -> Result[i32, string] {
   if name == "nwrite" {
@@ -2205,7 +2207,7 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     // N1.1g cut 1: the cell moved past the engine state (the
     // 2048-slot table + the eq/hash blocks) — also closes the
     // old arm64 hazard where +2048 sat INSIDE the table region
-    mn_movz(mut a, 9, 16512);
+    mn_movz(mut a, 9, 32896);
     mn_movk16(mut a, 9, 96);
     mn_ldr_x(mut a, 10, 9);
     mn_cbnz(mut a, 10, "rt_alloc_have");
@@ -2241,6 +2243,18 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     mn_mov_x(mut a, 2, 1);
     mn_mov_x(mut a, 1, 0);
     mn_movz(mut a, 0, 1);
+    mn_movz(mut a, 8, 64);
+    mn_svc(mut a, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "nprint_str_err" {
+    // defect 93: the eprintf string hole's fd-2 twin — the
+    // runtime (ptr, len) pair rides write(2, ..) (linux: the
+    // pool rides absolute addresses, no reconstruction)
+    mn_mov_x(mut a, 2, 1);
+    mn_mov_x(mut a, 1, 0);
+    mn_movz(mut a, 0, 2);
     mn_movz(mut a, 8, 64);
     mn_svc(mut a, 0);
     mn_ret64(mut a);
@@ -2864,7 +2878,7 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
 // rt fn refuses BY NAME until its mac variant lands (the
 // allocator's mmap flags and the io family ride later cuts)
 pub fn rt_emit_pt_arm64_mac(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
-  return rt_emit_pt_arm64_mac_seed(name, mut a, pool_top, 16520);
+  return rt_emit_pt_arm64_mac_seed(name, mut a, pool_top, 32904);
 }
 pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64) -> Result[i32, string] {
   if name == "nwrite" {
@@ -2914,7 +2928,15 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     // N1.1e: the 32MiB heap ceiling — the pool copy sits at
     // [x27+32MiB..) and must never be bumped into; overrun exits
     // 8 loudly (the winfail law's budget twin)
-    mn_add_imm(mut a, 9, 27, 16512);
+    // THE IMM12 CEILING (defect 3's child flight): the cell rides
+    // past the 4095-byte ADD reach — the bare mn_add_imm silently
+    // overlaps the sh bit and the cell read landed on walker slot
+    // 16 ([x27+128]): a small image's empty slot seeded fine,
+    // a real image's fn pointer poisoned the head and every
+    // alloc died "out of memory" at startup. movz + add_rr, the
+    // eq engine's own law
+    mn_movz(mut a, 9, 32896);
+    mn_add_rr(mut a, 9, 27, 9);
     mn_ldr_x(mut a, 10, 9);
     mn_cbnz(mut a, 10, "rt_mall_have");
     mn_movz(mut a, 10, gseed as i32);
@@ -2924,17 +2946,27 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     mn_movz(mut a, 12, 7);
     mn_bic(mut a, 11, 11, 12);
     mn_movz(mut a, 12, 0);
-    mn_movk16(mut a, 12, 512);
+    // the heap ceiling rides 1GiB since the session-84 find: the
+    // 32MiB law starved the native child silently (bare exit 8, no
+    // message). Defect 3's flight PROVED 2GiB unsound: pool
+    // offsets ride the i32 lane fiction and 2GiB's bit-31
+    // sign-extends under every W-form read — the ceiling stays
+    // 1GiB until the lane law itself is re-based
+    mn_movk16(mut a, 12, 16384);
     mn_cmp_reg(mut a, 11, 12);
     mn_bcond(mut a, "rt_mall_oom", 2);
     mn_str_x(mut a, 11, 9);
     mn_add_rr(mut a, 0, 9, 10);
     mn_ret64(mut a);
     a.label("rt_mall_oom");
-    mn_movz(mut a, 0, 8);
-    mn_movz(mut a, 16, 1);
-    mn_movk16(mut a, 16, 512);
-    mn_svc(mut a, 0);
+    // the OOM lane TALKS before it dies (the wasm kernel's own
+    // text; the native seat was mute — the silent-exit-8 night).
+    // THE DARWIN TWIN (defect 3's child flight): the linux trap
+    // seq's syscalls are foreign on darwin — the write goes mute,
+    // the exit returns, and the fallthrough lands in k.alloc
+    // (the next rt fn) — the storm pushed x30 frames to the
+    // stack guard with no output at all
+    emit_arm64_trap_seq_mac(mut a, "panic: out of memory\n", "rt_mall_oom_msg");
     return Result.Ok(0);
   }
   if name == "k.alloc" {
@@ -2966,7 +2998,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     // row's payload carries 0, retaining nothing no-ops)
     mn_cbz(mut a, 0, "rt_mkret_zero");
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cmp_reg(mut a, 0, 10);
     mn_bcond(mut a, "rt_mkret_full", 2);
     mn_add_rr(mut a, 0, 0, 27);
@@ -2987,7 +3019,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     // nothing)
     mn_cbz(mut a, 0, "rt_mkrel_zero");
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cmp_reg(mut a, 0, 10);
     mn_bcond(mut a, "rt_mkrel_full", 2);
     mn_add_rr(mut a, 0, 0, 27);
@@ -3046,19 +3078,19 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
       "rt_mksl_pool"
     };
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cbz(mut a, 0, pool_lbl);
     mn_cmp_reg(mut a, 0, 10);
     mn_bcond(mut a, norm_lbl, 2);
     mn_add_rr(mut a, 0, 0, 27);
     a.label(norm_lbl);
-    // the window-membership guard at the HEAP ceiling (N1.1e: 32MiB
-    // — below it a counted block, the refcount path; the pool copy
-    // at [x27+32MiB..) and everything outside no-ops; the linux
+    // the window-membership guard at the HEAP ceiling (1GiB;
+    // below it a counted block, the refcount path; the pool copy
+    // at [x27+1GiB..) and everything outside no-ops; the linux
     // twin's below-pool-top law re-based)
     mn_sub_x(mut a, 9, 0, 27);
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 512);
+    mn_movk16(mut a, 10, 16384);
     mn_cmp_reg(mut a, 9, 10);
     mn_bcond(mut a, pool_lbl, 2);
     if name == "k.sretain" {
@@ -3088,7 +3120,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     // concat family arrive as pool consts (32MiB+off, the
     // pool-in-window law), heap lanes as offsets or fulls
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cmp_reg(mut a, 0, 10);
     mn_bcond(mut a, "rt_mmc_df", 2);
     mn_add_rr(mut a, 0, 0, 27);
@@ -3124,7 +3156,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     // operands ride as pool consts which nmemcpy's normalizers
     // heal; buf_alloc hands out window blocks either way
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cmp_reg(mut a, 0, 10);
     mn_bcond(mut a, "rt_msc_p1", 2);
     mn_add_rr(mut a, 0, 0, 27);
@@ -3177,7 +3209,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     // pool copy, the image — always grow, the linux pool law's
     // mac twin); the dual-test normalizers on both ptr args first
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cmp_reg(mut a, 0, 10);
     mn_bcond(mut a, "rt_mka_s", 2);
     mn_add_rr(mut a, 0, 0, 27);
@@ -3202,7 +3234,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     // the cap read would fault; a pooled append always grows
     mn_sub_x(mut a, 9, 19, 27);
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 512);
+    mn_movk16(mut a, 10, 16384);
     mn_cmp_reg(mut a, 9, 10);
     mn_bcond(mut a, "rt_mkap_grow", 2);
     mn_sub_imm(mut a, 9, 0, 4);
@@ -3280,7 +3312,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     // mac seat; the dual-test normalizer first (field lanes
     // truncate to offsets, slots travel full)
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cbz(mut a, 0, "rt_mps_zero");
     mn_cmp_reg(mut a, 0, 10);
     mn_bcond(mut a, "rt_mps_p", 2);
@@ -3297,6 +3329,31 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     mn_ret64(mut a);
     return Result.Ok(0);
   }
+  if name == "nprint_str_err" {
+    // defect 93: the eprintf string hole's fd-2 twin — a RUNTIME
+    // (ptr, len) pair (a call-returned literal, a concat result)
+    // reached the raw nwrite stub as a window-relative pool const
+    // and the write EFAULTed SILENTLY (the child's empty
+    // ir_ty_name traces); the same dual-test reconstruction as
+    // nprint_str, fd 2 baked (the _err int twins' own law)
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cbz(mut a, 0, "rt_mpse_zero");
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_mpse_p", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_mpse_p");
+    mn_mov_x(mut a, 2, 1);
+    mn_mov_x(mut a, 1, 0);
+    mn_movz(mut a, 0, 2);
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_ret64(mut a);
+    a.label("rt_mpse_zero");
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
   if name == "k.strequal" {
     // N1.1f: content equality on the mac seat — the dual-test
     // normalizer heals both ptr lanes first (the reconstruction
@@ -3306,7 +3363,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     mn_cmp_reg(mut a, 1, 3);
     mn_bcond(mut a, "rt_mse_ne", 1);
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cmp_reg(mut a, 0, 10);
     mn_bcond(mut a, "rt_mse_p1", 2);
     mn_add_rr(mut a, 0, 0, 27);
@@ -3339,7 +3396,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     // so the reconstruction test heals it before the shared
     // core (the syscall seat threads mac)
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cmp_reg(mut a, 0, 10);
     mn_bcond(mut a, "rt_mnp_p", 2);
     mn_add_rr(mut a, 0, 0, 27);
@@ -3349,7 +3406,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
   }
   if name == "npad_err" {
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cmp_reg(mut a, 0, 10);
     mn_bcond(mut a, "rt_mnq_p", 2);
     mn_add_rr(mut a, 0, 0, 27);
@@ -3370,7 +3427,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     // the pooled zeros run rides x2 — normalize at entry, before
     // the core parks it in the run pair
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cmp_reg(mut a, 2, 10);
     mn_bcond(mut a, "rt_mzi_p", 2);
     mn_add_rr(mut a, 2, 2, 27);
@@ -3380,7 +3437,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
   }
   if name == "nprint_u64_z" {
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cmp_reg(mut a, 2, 10);
     mn_bcond(mut a, "rt_mzu_p", 2);
     mn_add_rr(mut a, 2, 2, 27);
@@ -3390,7 +3447,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
   }
   if name == "nprint_i64_z_err" {
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cmp_reg(mut a, 2, 10);
     mn_bcond(mut a, "rt_mzj_p", 2);
     mn_add_rr(mut a, 2, 2, 27);
@@ -3400,7 +3457,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
   }
   if name == "nprint_u64_z_err" {
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cmp_reg(mut a, 2, 10);
     mn_bcond(mut a, "rt_mzv_p", 2);
     mn_add_rr(mut a, 2, 2, 27);
@@ -3425,7 +3482,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     // the pooled zeros run rides x4 — normalize BEFORE the core
     // parks it at [sp,#0]
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cmp_reg(mut a, 4, 10);
     mn_bcond(mut a, "rt_mby_p", 2);
     mn_add_rr(mut a, 4, 4, 27);
@@ -3435,7 +3492,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
   }
   if name == "nprint_bits_z_err" {
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cmp_reg(mut a, 4, 10);
     mn_bcond(mut a, "rt_mbw_p", 2);
     mn_add_rr(mut a, 4, 4, 27);
@@ -3531,7 +3588,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     // const or a truncated lane) — the reconstruction test heals
     // it or the kernel EFAULTs on the unmapped 32MiB window const
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cmp_reg(mut a, 1, 10);
     mn_bcond(mut a, "rt_miwv_p", 2);
     mn_add_rr(mut a, 1, 1, 27);
@@ -3548,7 +3605,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
   }
   if name == "k.io_read" {
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cmp_reg(mut a, 1, 10);
     mn_bcond(mut a, "rt_mird_p", 2);
     mn_add_rr(mut a, 1, 1, 27);
@@ -3583,7 +3640,7 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     // takes the path directly). The path ptr normalizes first
     // (a pool const or a truncated field lane)
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 1024);
+    mn_movk16(mut a, 10, 32768);
     mn_cmp_reg(mut a, 0, 10);
     mn_bcond(mut a, "rt_mio_p", 2);
     mn_add_rr(mut a, 0, 0, 27);

@@ -46,7 +46,7 @@ use mn.mn_add_r_imm8;
 use mn.mn_add_rsp_imm8;
 use mn.mn_sub_rsp_imm8;
 use mn.mn_dec_r64;
-const EQ_STATE: i64 = 6291456 + 16384;
+const EQ_STATE: i64 = 6291456 + 32768;
 // ---- the r12-based state forms (r12 = the state base in every
 // fn that loads it; REX.WB fixed bytes, no generality) --------
 // mov rax, qword [r12+disp8] (49 8B 44 24 dd)

@@ -89,7 +89,9 @@ use backends.native.F32_FMUL;
 use backends.native.F32_FDIV;
 use battery_stmt.str_contains;
 use driver.build_native;
+use driver.build_native_mac;
 use driver.build_wasm;
+use backends.native.rt_emit_pt_arm64_mac;
 use std.collections.Vec;
 use std.collections.vec_of;
 use ir.IrFunc;
@@ -3786,11 +3788,12 @@ test "native 9b cut 2: the bump allocator + the RW bss segment (both ISAs)" {
     },
     Result.Ok(b) => {
       assert(len(b) == 52);
-      // movabs rax, 0x604080 (LE: 80 40 60 then five zeros —
-      // N1.1g cut 1 moved the cell past the eq/hash state blocks
-      // at +16384..16512; it was 0x600020)
+      // movabs rax, 0x608080 (LE: 80 80 60 then five zeros —
+      // defect 3's child flight moved the cell past the DOUBLED
+      // table + state blocks at +32768..32896; it was 0x604080,
+      // before that 0x600020)
       assert(b[0] == 72 && b[1] == 184);
-      assert(b[2] == 128 && b[3] == 64 && b[4] == 96);
+      assert(b[2] == 128 && b[3] == 128 && b[4] == 96);
       assert(b[5] == 0 && b[6] == 0 && b[7] == 0);
       assert(b[8] == 0 && b[9] == 0);
       // mov rcx,[rax]; test rcx,rcx
@@ -3799,9 +3802,9 @@ test "native 9b cut 2: the bump allocator + the RW bss segment (both ISAs)" {
       // jne rel32 — the fixup patches to +7 (over the lazy-init mov)
       assert(b[16] == 15 && b[17] == 133);
       assert(b[18] == 7 && b[19] == 0 && b[20] == 0 && b[21] == 0);
-      // mov rcx,0x4088 (the first-free seat — the cell +8,
-      // 16520; was 8200)
-      assert(b[22] == 72 && b[23] == 199 && b[24] == 193 && b[25] == 136 && b[26] == 64);
+      // mov rcx,0x8088 (the first-free seat — the cell +8,
+      // 32904; was 0x4088, before that 8200)
+      assert(b[22] == 72 && b[23] == 199 && b[24] == 193 && b[25] == 136 && b[26] == 128);
       // add rdi,7 — THE EPSILON (bytes 29..32; 26..28 the imm32 tail)
       assert(b[29] == 72 && b[30] == 131 && b[31] == 199 && b[32] == 7);
       // lea rdx,[rcx+rdi]; and rdx,-8 (the align-UP)
@@ -3822,8 +3825,9 @@ test "native 9b cut 2: the bump allocator + the RW bss segment (both ISAs)" {
     },
     Result.Ok(b) => {
       assert(len(b) == 48);
-      // movz x9,#0
-      assert(wd(b, 0) == 3532132361);
+      // movz x9,#0x8080 (the cell at +32896 — defect 3's doubled
+      // bands; was a bare #0 with the cell in the movk half)
+      assert(wd(b, 0) == 3532656649);
       // movk x9,#0x60,lsl#16 -> 0x600000
       assert(wd(b, 4) == 4070575113);
       // ldr x10,[x9]
@@ -3833,8 +3837,8 @@ test "native 9b cut 2: the bump allocator + the RW bss segment (both ISAs)" {
       // the register into imm19 and the word read CBZ x0):
       // 0xB5000000 | 2<<5 | 10
       assert(wd(b, 12) == 3036676170);
-      // movz x10,#8
-      assert(wd(b, 16) == 3532132618);
+      // movz x10,#0x8088 (the gseed seat, 32904; was 8)
+      assert(wd(b, 16) == 3532656906);
       // add x11,x10,x0
       assert(wd(b, 20) == 2332033355);
       // add x11,x11,#7 (the epsilon twin)
@@ -7330,11 +7334,12 @@ test "native rt N1.1g: the eq engine pins its law bytes (amd64 — the worklist/
     Result.Ok(b) => {
       assert(len(b) == 1455);
       // k.eq parks its state base in r12 (49 BC + EQ_STATE
-      // 0x604000) and the run bottom as an OFFSET: sub r14,r13
-      // rides the 29 /r form (4F 29 EE — the 2B form swaps the
-      // operand seats; the draft's modrm under it subtracted r14
-      // FROM r13, destroying the sbase park)
-      assert(has_bytes(b, kb(vec_of([73u8, 188u8, 0u8, 64u8, 96u8, 0u8]))));
+      // 0x608000 — defect 3's doubled table moved the block past
+      // +32768; was 0x604000) and the run bottom as an OFFSET:
+      // sub r14,r13 rides the 29 /r form (4F 29 EE — the 2B form
+      // swaps the operand seats; the draft's modrm under it
+      // subtracted r14 FROM r13, destroying the sbase park)
+      assert(has_bytes(b, kb(vec_of([73u8, 188u8, 0u8, 128u8, 96u8, 0u8]))));
       assert(has_bytes(b, kb(vec_of([79u8, 41u8, 238u8]))));
       // the offset bound: sub r15,sbase (4C 2B F8) then the
       // SIGNED jl (0F 8C) — the offset goes NEGATIVE below the
@@ -7420,8 +7425,8 @@ test "native rt N1.1h: the hash engine pins its law bytes (amd64 — the phase m
       // the state ladder: movabs r10/r12, 0x604040 (49 BA/BC +
       // 40 40 60 00 — the hash block at +16448, the seat eq.rho's
       // own comment reserves)
-      assert(has_bytes(b, kb(vec_of([73u8, 186u8, 64u8, 64u8, 96u8]))));
-      assert(has_bytes(b, kb(vec_of([73u8, 188u8, 64u8, 64u8, 96u8]))));
+      assert(has_bytes(b, kb(vec_of([73u8, 186u8, 64u8, 128u8, 96u8]))));
+      assert(has_bytes(b, kb(vec_of([73u8, 188u8, 64u8, 128u8, 96u8]))));
       // THE FNV SEED: movabs rax, 0xCBF29CE484222325 (48 B8 25
       // 23 22 84 E4 9C F2 CB — the wasm K_FNV_OFFSET law; the
       // draft's hand-derived decimal was wrong by two digits, the
@@ -7504,9 +7509,10 @@ test "native rt N1.1h cut 2: THE HASH ENGINE'S ARM64 SEAT (the byte pins — the
       panic("hash-mac: " + e);
     },
     Result.Ok(b2) => {
-      // movz x9,#16448 (0x4040); add x9,x27,x9 — THE IMM12
-      // CEILING: a bare ADD #16448 truncates to #0
-      let mut x27 = vec_of([3532130313u32, 2332623721u32]);
+      // movz x9,#32832 (0x8040 — defect 3's doubled table moved
+      // the block past +32768; was #16448/#0x4040); add
+      // x9,x27,x9 — THE IMM12 CEILING: a bare ADD truncates to #0
+      let mut x27 = vec_of([3532654601u32, 2332623721u32]);
       assert(has_words(b2, x27));
     },
   }
@@ -7750,9 +7756,11 @@ test "native seam N1.1g cut 2: THE EQ ENGINE'S ARM64 SEAT (the byte pins — the
       // worklist corruption)
       let mut lrp = vec_of([4162785278u32]);
       assert(has_words(b, lrp));
-      // the engine's state ladder: movz x20, #0x4000; movk #0x60
-      // (the linux absolute seat — mac routes through x27)
-      let mut lad = vec_of([3532128276u32, 4070575124u32]);
+      // the engine's state ladder: movz x20, #0x8000 (defect
+      // 3's doubled table moved the block past +32768; was
+      // #0x4000); movk #0x60 (the linux absolute seat — mac
+      // routes through x27)
+      let mut lad = vec_of([3532652564u32, 4070575124u32]);
       assert(has_words(b, lad));
       // THE EOR MIX (CA010000 = eor x0, x0, x1): the draft's
       // 0xCB... constant decoded SUB — the hashes collided into
@@ -8488,6 +8496,280 @@ test "ring81: the no-break loop builds whole on both native roads (native92 — 
     },
     Result.Ok(w) => {
       assert(w[0] == 0 && w[1] == 97 && w[2] == 115 && w[3] == 109);
+    },
+  }
+}
+test "native defect 3: THE FN2 SEATS pin their bytes (FnRef/CloRef/CallFn — ADR/lea, the zero lane, box-first, BLR/call-r10)" {
+  // the defect's own shape, hand-built (the byte-pin law): a
+  // plain fn taken as a VALUE (the FnRef road — the driver's
+  // trampoline rewrite rides the E2E row below), the pair's zero
+  // box lane, and the indirect call through the pair — the box
+  // rides param 0 (boot's fn-value ABI, the wasm gen_call_fn
+  // twin), the address rides the x16/r10 scratch (both outside
+  // allocation), and the linux arm64 lane materializes &fn with
+  // ADR (width 21; the mac lane's ADRP+ADD far pair rides the
+  // module image, where the walker fill's own bytes prove it).
+  // Red/green proved on the tree: without the arms this row dies
+  // with the ring's own refusal text, fn named
+  let mut bt: Vec[IrBlock] = Vec.default();
+  let mut it: Vec[Inst] = Vec.default();
+  it.push(Inst { dst: 2, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.Reg(1)) });
+  bt.push(IrBlock { id: 0, params: Vec.default(), insts: it, term: Term.Ret(Val.Reg(2)) });
+  let tgt = IrFunc { name: "tgt", params: vec_of([IrParam { reg: 0, ty: IrTy.I64 }, IrParam { reg: 1, ty: IrTy.I64 }]), ret: IrTy.I64, ret_void: false, blocks: bt, next_reg: 3, reg_tys: vec_of([IrTy.I64, IrTy.I64, IrTy.I64]), reg_lanes: iv64(3), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  let mut bu: Vec[IrBlock] = Vec.default();
+  let mut iu: Vec[Inst] = Vec.default();
+  iu.push(Inst { dst: 0, op: IrOp.FnRef("tgt") });
+  iu.push(Inst { dst: 2, op: IrOp.Const(Val.I64(2)) });
+  iu.push(Inst { dst: 3, op: IrOp.Const(Val.I64(3)) });
+  iu.push(Inst { dst: 4, op: IrOp.CallFn(Val.Reg(0), vec_of([Val.Reg(2), Val.Reg(3)]), 1) });
+  bu.push(IrBlock { id: 0, params: Vec.default(), insts: iu, term: Term.Ret(Val.Reg(4)) });
+  let mut tu2: Vec[IrTy] = Vec.default();
+  tu2.push(IrTy.Fn2);
+  tu2.push(IrTy.Fn2);
+  tu2.push(IrTy.I64);
+  tu2.push(IrTy.I64);
+  tu2.push(IrTy.I64);
+  let mut ln2: Vec[u32] = Vec.default();
+  ln2.push(0);
+  ln2.push(0);
+  ln2.push(1);
+  ln2.push(1);
+  ln2.push(1);
+  let u = IrFunc { name: "u", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: bu, next_reg: 5, reg_tys: tu2, reg_lanes: ln2, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  let mut fs: Vec[IrFunc] = Vec.default();
+  fs.push(u);
+  fs.push(tgt);
+  match isel_module_arm64(fs) {
+    Result.Err(e) => {
+      panic("fn2-arm64 (the seats must exist): " + e);
+    },
+    Result.Ok(b) => {
+      // prologue (sub 0x30 + the LR park), then the seat walk
+      assert(len(b) == 96);
+      // ADR X16, fn_tgt (0x10000270)
+      assert(wd(b, 8) == 268436080);
+      // MOV X0, X16  (ORR X0, XZR, X16 — lane 0)
+      assert(wd(b, 12) == 2853176288);
+      // MOV X1, XZR  (ORR X1, XZR, XZR — the ZERO box lane)
+      assert(wd(b, 16) == 2854159329);
+      // MOVZ W2, #2
+      assert(wd(b, 20) == 3531604034);
+      // MOVZ W3, #3
+      assert(wd(b, 24) == 3531604067);
+      // LDR X0, [SP, #8]  — the BOX rides param 0 first
+      assert(wd(b, 44) == 4181723104);
+      // LDR X1, [SP, #0x10]
+      assert(wd(b, 48) == 4181724129);
+      // LDR X2, [SP, #0x18]
+      assert(wd(b, 52) == 4181725154);
+      // LDR X16, [SP]     — the address lane last
+      assert(wd(b, 56) == 4181722096);
+      // BLR X16 (0xD63F0200)
+      assert(wd(b, 60) == 3594453504);
+      // MOV X4, X0 — the call's ret seat
+      assert(wd(b, 64) == 2852127716);
+    },
+  }
+  let mut fs2: Vec[IrFunc] = Vec.default();
+  fs2.push(u);
+  fs2.push(tgt);
+  match isel_module_amd64(fs2) {
+    Result.Err(e) => {
+      panic("fn2-amd64 (the seats must exist): " + e);
+    },
+    Result.Ok(b2) => {
+      assert(len(b2) == 111);
+      // 4c 8d 15 rel32 — lea r10, [rip+fn_tgt] (REX.W+R for the
+      // r10 destination; 48 would seat rdx)
+      assert(b2[11] == 76 && b2[12] == 141 && b2[13] == 21);
+      assert(wd(b2, 14) == 72);
+      // 4c 89 d0 — mov rax, r10 (lane 0); 45 31 db — xor r11d
+      // (the zero); 4c 89 da — mov rdx, r11 (the box lane)
+      assert(b2[18] == 76 && b2[19] == 137 && b2[20] == 208);
+      assert(b2[21] == 69 && b2[22] == 49 && b2[23] == 219);
+      assert(b2[24] == 76 && b2[25] == 137 && b2[26] == 218);
+      // the parks: [rbp-8] = the address (48 89 45 f8),
+      // [rbp-0x10] = the box (48 89 55 f0)
+      assert(b2[47] == 72 && b2[48] == 137 && b2[49] == 69 && b2[50] == 248);
+      assert(b2[51] == 72 && b2[52] == 137 && b2[53] == 85 && b2[54] == 240);
+      // 48 8b 7d f0 — mov rdi, [rbp-0x10]: the BOX rides param 0
+      assert(b2[63] == 72 && b2[64] == 139 && b2[65] == 125 && b2[66] == 240);
+      // 4c 8b 55 f8 — mov r10, [rbp-8]: the address; 41 ff d2 —
+      // call r10 (FF /2 with REX.B)
+      assert(b2[75] == 76 && b2[76] == 139 && b2[77] == 85 && b2[78] == 248);
+      assert(b2[79] == 65 && b2[80] == 255 && b2[81] == 210);
+    },
+  }
+}
+test "native defect 3: the closure value family builds whole on both native roads (native93 — the Fn2 E2E row)" {
+  // the E2E lane's build half: the named fn as a value (the
+  // driver's trampoline synthesis rewrites FnRef onto k.fnt$),
+  // the capturing closure (box alloc + CloRef + the rc rewrite's
+  // box-lane retain/release), the capture-free literal, and the
+  // closure riding a callback param. The exec proof rides the
+  // smoke's legs; this row pins that both native roads BUILD and
+  // the wasm road stays green beside them (the byte law's own
+  // witness — the wasm lane never changed)
+  match build_native("tests/ir/native93.rho", "amd64") {
+    Result.Err(e) => {
+      panic("fn2-family-amd64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native93.rho", "arm64") {
+    Result.Err(e) => {
+      panic("fn2-family-arm64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native_mac("tests/ir/native93.rho") {
+    Result.Err(e) => {
+      panic("fn2-family-mac-arm64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_wasm("tests/ir/native93.rho") {
+    Result.Err(e) => {
+      panic("fn2-family-wasm: " + e);
+    },
+    Result.Ok(w) => {
+      assert(w[0] == 0 && w[1] == 97 && w[2] == 115 && w[3] == 109);
+    },
+  }
+}
+test "native defect 93: the mac seat's pool law at the string derefs (fnv_str's guard + the eprintf hole's fd-2 twin)" {
+  // THE STALE-BOUND CLASS: the pool moved to window+1GiB (the
+  // prints-first law's own base) but k.fnv_str's mac normalizer
+  // still tested the retired 32MiB-pool's 64MiB bound — a pooled
+  // literal's 1GiB+off ptr skipped the x27 reconstruction and the
+  // content loop read absolute 1GiB+off forever (the string
+  // .hash() hang). The guard must carry the retain family's OWN
+  // 2GiB dual test (a full pointer sits past PAGEZERO; window
+  // offsets — pool consts and heap lanes — stay under 2GiB)
+  let mut a1 = Asm.new();
+  match rt_emit_pt_arm64_mac("k.fnv_str", mut a1, 0) {
+    Result.Err(e) => {
+      panic("fnvstr-mac: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match a1.finish() {
+    Result.Err(e) => {
+      panic("fnvstr-mac-finish: " + e);
+    },
+    Result.Ok(g) => {
+      // movz x10,#0 = 0A 00 80 D2; movk x10,#0x8000,lsl#16 (the
+      // 2GiB bound) = 0A 00 B0 F2; then cmp x1,x10 = 3F 00 0A EB
+      // and the b.hs over the add x1,x1,x27 = 21 00 1B 8B; the
+      // linux seat's 44 pinned bytes ride after (the loop + ret)
+      assert(len(g) == 64);
+      assert(g[0] == 10 && g[1] == 0 && g[2] == 128 && g[3] == 210);
+      assert(g[4] == 10 && g[5] == 0 && g[6] == 176 && g[7] == 242);
+      assert(g[8] == 63 && g[9] == 0 && g[10] == 10 && g[11] == 235);
+      assert(g[16] == 33 && g[17] == 0 && g[18] == 27 && g[19] == 139);
+    },
+  }
+  // THE RAW-WRITER CLASS: an eprintf STRING hole whose value is a
+  // runtime pair (a call-returned literal) lowered to the raw
+  // nwrite stub — the pool const ptr EFAULTed SILENTLY and the
+  // hole printed empty (the native child's nameless traces). The
+  // fd-2 twin carries the same dual test with fd 2 baked (the
+  // _err int twins' own law)
+  let mut a2 = Asm.new();
+  match rt_emit_pt_arm64_mac("nprint_str_err", mut a2, 0) {
+    Result.Err(e) => {
+      panic("nprint_str_err-mac: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match a2.finish() {
+    Result.Err(e) => {
+      panic("nprint_str_err-mac-finish: " + e);
+    },
+    Result.Ok(w) => {
+      // the guard head is fnv_str's own, then the fd-2 write
+      // tail: mov x2,x1 / mov x1,x0, mov x0,#2 = 40 00 80 D2,
+      // the darwin syscall pair 90 00 80 D2 / 10 40 A0 F2, svc,
+      // ret (and the zero guard's own ret at the tail)
+      assert(len(w) == 56);
+      assert(w[0] == 10 && w[1] == 0 && w[2] == 128 && w[3] == 210);
+      assert(w[4] == 10 && w[5] == 0 && w[6] == 176 && w[7] == 242);
+      assert(w[32] == 64 && w[33] == 0 && w[34] == 128 && w[35] == 210);
+      assert(w[36] == 144 && w[37] == 0 && w[38] == 128 && w[39] == 210);
+      assert(w[40] == 16 && w[41] == 64 && w[42] == 160 && w[43] == 242);
+      assert(w[44] == 1 && w[45] == 0 && w[46] == 0 && w[47] == 212);
+      assert(w[48] == 192 && w[49] == 3 && w[50] == 95 && w[51] == 214);
+    },
+  }
+  // THE E2E WITNESS: the fixture builds on every road (the exec
+  // proof rides the smoke's legs — the mac leg must print both
+  // eprintf holes and matching literal hashes)
+  match build_native_mac("tests/ir/native94.rho") {
+    Result.Err(e) => {
+      panic("pool-law-mac-arm64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native94.rho", "amd64") {
+    Result.Err(e) => {
+      panic("pool-law-amd64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native94.rho", "arm64") {
+    Result.Err(e) => {
+      panic("pool-law-arm64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_wasm("tests/ir/native94.rho") {
+    Result.Err(e) => {
+      panic("pool-law-wasm: " + e);
+    },
+    Result.Ok(w2) => {
+      assert(w2[0] == 0 && w2[1] == 97 && w2[2] == 115 && w2[3] == 109);
+    },
+  }
+}
+test "native defect 94: the pm resolver parks EVERY disjoint cycle (the sha_block loop handoff's reversed seat perm)" {
+  // THE ONE-PARK LAW'S SILENT DROP: a block edge's parallel move
+  // can carry SEVERAL disjoint register cycles at once — the
+  // sha_block shape's loop entry (eight struct-slice-loaded u32s
+  // live across ror32/kconst calls, rotated in the body) hands
+  // the successor a reversal perm: the (x0 x8 x1 x7) chain plus
+  // the (x2 x6) and (x3 x5) swaps. The old resolver parked ONE
+  // value and swept twice; the two 2-cycles stayed deadlocked,
+  // their moves silently unemitted, and the body read b/c/e/f
+  // from each other's seats (round 0's e already printed c's IV;
+  // the sha256 page-hash flight killed every child-built binary
+  // at exec). The resolver now parks per remaining cycle until
+  // the pair set drains — the E2E witness below builds the exact
+  // shape on every road and the fixture checks all eight digests
+  // (exit 1..8 on a wrong lane)
+  match build_native_mac("tests/ir/native95.rho") {
+    Result.Err(e) => {
+      panic("pm-cycle-mac-arm64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native95.rho", "amd64") {
+    Result.Err(e) => {
+      panic("pm-cycle-amd64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native95.rho", "arm64") {
+    Result.Err(e) => {
+      panic("pm-cycle-arm64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_wasm("tests/ir/native95.rho") {
+    Result.Err(e) => {
+      panic("pm-cycle-wasm: " + e);
+    },
+    Result.Ok(w2) => {
+      assert(w2[0] == 0 && w2[1] == 97 && w2[2] == 115 && w2[3] == 109);
     },
   }
 }

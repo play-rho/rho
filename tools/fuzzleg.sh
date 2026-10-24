@@ -60,7 +60,7 @@ done
     gen 'use std.collections.Vec;'
     gen 'use std.io;'
     gen 'fn main() -> i32 {'
-    gen '  let mut files = Vec[string] { buf: [], n: 0 };'
+    gen '  let mut files: Vec[string] = Vec.default();'
     i=0
     while [ "$i" -lt "$n" ]; do
         gen "  files.push(\"$TMP/t$i.rho\");"
