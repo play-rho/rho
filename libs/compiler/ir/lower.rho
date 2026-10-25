@@ -6566,6 +6566,25 @@ fn low_slice_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     },
   };
   let n: i64 = e.pats.len() as i64;
+  if n == 0 {
+    // THE NULL EMPTY SLICE (the memory wall's own law): a
+    // zero-length literal owns no block — the (0, 0) pair rides
+    // two const lanes and every boundary's zero guard owns the
+    // null ptr (retain/release/sretain/srelease all test 0
+    // first; a length-0 span never reads its base). The type
+    // walk above still ran: the element registrations (elay,
+    // width) keep the walker and compare tables byte-identical,
+    // so only the dead buf_alloc call leaves the image — a
+    // program with no empty literal builds the exact bytes it
+    // always did. Every Vec.default()/Map.default() field (the
+    // Node constructor's twenty empty Vecs among them) stops
+    // paying a counted block per construction.
+    let z = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(0)));
+    let outz = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+    let wz0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(outz), Val.Reg(z), 0));
+    let wz1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(outz), Val.Reg(z), 1));
+    return Val.Reg(outz);
+  }
   let bytes = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(n * (sz as i64))));
   let d = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.buf_alloc", vec2(Val.Reg(bytes), Val.Reg(bytes))));
   stamp_slice_walker(mut lw, d, el);

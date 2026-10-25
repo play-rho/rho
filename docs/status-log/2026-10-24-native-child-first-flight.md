@@ -149,3 +149,51 @@ child (build/ring/zz_selfcli.mac-arm64, minted from this tree: leg 3
 the child's wasm bytes == the mirror, leg 4 the child's own NATIVE
 hello execs — output + exit == boot). The wasm byte law held at every
 step of the arc. The parked child rides the next release cut.
+
+---
+### 2026-10-25 (sessions 90–91) — the ring closes: the FIRST COMPLETE native self-compile (7:49.44, codesign-valid, the grandchild rebuilds hello byte-identical) — the wall's root cause was the bump road never recycling; the free-list ladder lands LIVE; and the orchestrator's own two finds after the subagent quota died: the Bin-operand recon's integer poisoning and its mute-print twin
+
+The day opened on the memory wall's honest ledger (OOM at 1GiB/3.1s,
+1.94GiB/116s, check-completing at 2.03GiB) and closed with the ring
+whole. The arc: E measured the root cause — the native rt's k.free was
+a bare `ret`, nalloc a pure bump, so the heap held the TOTAL
+ALLOCATION FOOTPRINT (the wasm kernel has recycled since session 58 —
+that asymmetry was the entire wall; the true live set is ~1.66GB); the
+cuts (empty-slice null pairs, the decl-identity law replacing check's
+two quadratic deep-eq scans) brought check whole; F landed the RC
+elision's lawful tiers (and rejected the 1.38x substitution class with
+its two isel seat laws — the elision is LOAD-BEARING for the mint
+since the empty-slice pairs widened the monster fns past the 32KB
+slot ceiling); G ported the 0x7F000000 window and the class ladder
+(quarantined behind MAC_FREE_LIST until H's find); H root-caused the
+io-path UAF with hardware watchpoints — k.release's arm64 twins parked
+the dying block in x19 ACROSS the walker blr, the nested release
+reused it, the last cell's block was freed twice and the class list
+self-linked — the STP/LDP x30,x19 pair park heals it and the ladder
+went LIVE.
+
+The quota died mid-H; the orchestrator flew the rest by hand. The
+9-hunk git-apply bisect (every variant minted and flown against the
+HEAD-green oracle) found: the Bin-operand ref-const reconned ANY
+positive integer (lengths became 61M monsters — the 43s burn), and
+narrowed to the pool band it poisoned the driver's own pool-base
+arithmetic (the movk #3,lsl32 slice — x27 rides at 12GiB — the
+child-built native hello ran rc=0 printing NOTHING). The producer-side
+recon cannot tell construction from use; the class belongs to the
+consumers (the load-base law, the lane-0 SlotGet recon) — the Bin
+recon is gone. The `false &&` orphan on the SlotGet feed-class guard
+was restored with it.
+
+THE NUMBERS: boot -> module 0.38s (<=10s MET); module -> child 3:53
+(wasmtime); child -> child 7:49.44 (the first-ever completion 7:00.34),
+codesign-valid; grandchild -> hello 0.452s, byte-identical (f561697c),
+runs. The churn probe: 562.7MiB bump vs 138.5MiB ladder. The speed
+ledger toward the 2s bar: the elision's classes measured 1.1-1.2x on
+generated code; the registered next arcs are the substitution class's
+frame work, module parallelism, and the warm incremental cache.
+
+Verification: the gate green whole on the final tree (the parked child
+re-parked from it; the native ring's leg 4 — the child's own native
+hello — prints and matches boot). corpus 432/432; battery_native
+138/138; battery_macho 24/24 (the nalloc row re-measured at 464); both
+canaries byte-pinned, no refresh; seatlaw; fmt fixpoint everywhere.

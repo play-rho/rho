@@ -558,13 +558,19 @@ pub fn collect_children(n: Node, mut kids: Vec[Node]) {
     j3 = j3 + 1;
   }
 }
-// the module a fn decl calls home (pointer identity over the
-// prelude + the graph's modules; linear — instantiation is rare
-// and deduped)
+// the module a fn decl calls home (decl identity over the prelude
+// + the graph's modules; linear — instantiation is rare and
+// deduped). THE DECL-IDENTITY LAW: `==` on a Node is the derived
+// STRUCTURAL eq — the engine walked whole fn bodies per decl per
+// call here (the checker's own hot k.eq at self scale, instantiated
+// generics especially). Name + owner + the decl's span offset seat
+// at most one decl per module, so the identity compare is exact —
+// and the walk stays O(decls) scalar compares
 pub fn home_of_fn(ck: Ck, f: Node) -> Module {
   let mut di: usize = 0;
   while di < ck.prelude.pf.decls.len() {
-    if ck.prelude.pf.decls.get(di).get() == f {
+    let d = ck.prelude.pf.decls.get(di).get();
+    if d.name == f.name && d.owner == f.owner && d.span.off == f.span.off {
       return ck.prelude;
     }
     di = di + 1;
@@ -574,7 +580,8 @@ pub fn home_of_fn(ck: Ck, f: Node) -> Module {
     let m = ck.g.modules.get(mi).get();
     let mut dj: usize = 0;
     while dj < m.pf.decls.len() {
-      if m.pf.decls.get(dj).get() == f {
+      let d2 = m.pf.decls.get(dj).get();
+      if d2.name == f.name && d2.owner == f.owner && d2.span.off == f.span.off {
         return m;
       }
       dj = dj + 1;

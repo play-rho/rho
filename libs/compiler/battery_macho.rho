@@ -259,6 +259,7 @@ test "macho: refusals are by name (empty image, the sanity cap)" {
 use backends.native.entry_stub_arm64_mac;
 use backends.native.rt_emit_pt_arm64_mac;
 use backends.native.Asm;
+use backends.native.MAC_FREE_LIST;
 use driver.build_native_mac;
 test "macho: the mac entry stub rides the x16 syscall seat (exit pair)" {
   let code = make([]u8, 4);
@@ -371,7 +372,25 @@ test "macho: the mac rt table's syscall bytes (nwrite/nexit, the named refusals)
       return;
     },
   };
-  assert(len(n) == 132);
+  // THE FREE-LIST GATE'S RE-PIN: MAC_FREE_LIST branches the
+  // body. 0 (the quarantine default — the measured load-path
+  // borrow-lifetime UAF keeps the ladder out of the emission):
+  // the old 132-byte law, the ceiling now seat-baked at
+  // 0x7EFF8100 (the pool base MINUS the cell offset — the heap
+  // stays strictly under the 2GiB top-band). 1: the seed branch
+  // lazily fills THE CLASS LADDER'S table at [x27+32904, +35*8)
+  // (session 58's ladder, the mac port) and the body grows to
+  // 464. The head words keep their law both ways: movz x9,#32896
+  // (the cell) + add x9,x27,x9
+  if MAC_FREE_LIST == 1 {
+    // 464 = the ladder-on body (the seed branch's lazy class-table
+    // fill + the ceiling seat-baked at 0x7EFF8100); the 496 pin was
+    // a draft from a mid-flight tree — re-measured on the final
+    // emission via the facade probe
+    assert(len(n) == 464);
+  } else {
+    assert(len(n) == 132);
+  }
   assert(n[0] == 9 && n[1] == 16 && n[2] == 144 && n[3] == 210);
   assert(n[4] == 105 && n[5] == 3 && n[6] == 9 && n[7] == 139);
   // k.sretain carries the I32-lane law's boundary — the dual-test

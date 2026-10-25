@@ -1007,6 +1007,22 @@ pub fn mn_str_x30_pre(mut a: Asm) {
 pub fn mn_ldr_x30_post(mut a: Asm) {
   a.emit32le(4165011454 as u32);
 }
+// STP X30, X19, [SP, #-16]! — THE WALKER PARK (the recursion law):
+// k.release parks its block in x19 across the walker blr, but the
+// walker releases the block's cells through k.srelease -> k.release,
+// and the recursion REUSES x19 — the outer tail then hands the LAST
+// CELL's block to k.free a second time (the double push self-links
+// the class list; every later pop hands the live block out again).
+// The pair park seats x19 beside the return address; x19 is safe
+// across k.retain/k.alloc (no call back into k.release), never
+// across the walker
+pub fn mn_stp_x30_x19_pre(mut a: Asm) {
+  a.emit32le(2847887358 as u32);
+}
+// LDP X30, X19, [SP], #16 — the walker park's restore
+pub fn mn_ldp_x30_x19_post(mut a: Asm) {
+  a.emit32le(2831241214 as u32);
+}
 // LDR Wt, [Xn] / STR Wt, [Xn] (the i32 header lanes)
 pub fn mn_ldr_w(mut a: Asm, rt: i32, rn: i32) {
   let w = 3107979264 as i64 | rn as i64 << 5 | rt as i64;

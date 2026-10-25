@@ -48,6 +48,7 @@ use ir.ir_fn_name;
 use ir.func_new;
 use ir.block_new;
 use ir.lane_k;
+use ir.lane_count;
 // N1.1g: the eq step synthesis rides the comparison plans
 use ir.CmpSlot;
 use ir.CmpKind;
@@ -1656,12 +1657,628 @@ struct CalleeSig {
   name: string,
   planes: Vec[i32],
 }
+// ---- N1.2: the rc elision — the native road's retain/release cut -------------
+//
+// Profiling the self-compile (wasmtime perfmap + macOS sample) put
+// 71-93% of the compiler's own native cycles inside k.retain /
+// k.release calls: lower's counting law plants a Retain/Release
+// pair around every managed temporary (the copy idiom alone —
+// x.get(i).get() = load, retain, read the lanes, release), and the
+// rewrite below turned each into a kernel call. This pre-pass drops
+// the PROVABLY dead counts before the rewrite emits anything, under
+// two laws. The wasm road never runs it (native_lower_rc is the
+// native lane's own) — hello.wasm's bytes are the proof.
+//
+// THE WINDOW LAW: a Retain at i with operand r and dst d, the FIRST
+// Release(d) at j in the same block, and nothing between naming r.
+// The pair nets zero and cannot be observed inside the window:
+// nothing between can drop r's own +1 (every count-dropping shape —
+// a release, a consuming call argument, an ownership-moving store —
+// names its operand, and the window names r nowhere), so the object
+// cannot reach count 0 while the window is open. The FIRST
+// Release(d) is the matching one: the stream lower emits is
+// RC-balanced, so a consuming use of d inside the window cannot
+// coexist with a later release of d. The retain becomes a FREE
+// BITWISE COPY of r into d (the rewrite's own slot_get/slot_set
+// materialization minus the kernel call; scalars ride a +0 add the
+// isel's ref-width guard owns) and the release leaves — d's value,
+// lifetime, and frame slots match the un-elided stream exactly, so
+// every seat law downstream (the call_fn pair's slot backing, the
+// frame's slot economy) holds by construction. RC_ELIDE_WIN tiers
+// the window: 0 off, 1 the empty window (the adjacent pair), 2 only
+// pure register computation between (no calls, no loads or stores,
+// no branches), 3 the full anchored window — any inst that does not
+// name r may sit between; the receiver-borrow and concat shapes
+// carry calls and stores there, and a pinned object cannot be freed
+// under them.
+//
+// THE IMMORTAL LAW: a Retain/Release whose operand's sole def is a
+// BufLit (the string pool — sretain/srelease's pool guard no-ops)
+// or an FnRef (the capture-free pair — lane 1 carries box 0 and
+// retain/release's zero guard no-ops). The kernel call observes
+// nothing and counts nothing: the retain becomes the same bitwise
+// copy, the release leaves outright.
+//
+// Weak views stay off the cut (their counting rides wrc at [p+4]
+// and the wretain/wrelease pair keeps its calls — a +0 copy would
+// sit a W-form truncation on a full-width view pointer). PLAIN
+// REFS stay off it too (the mac road's own find): k.retain is not
+// just a count bump — it REBUILDS a window offset into a full
+// pointer before returning it, and the retained temp's consumers
+// lean on that representation; a bitwise copy of a lane-0 anchor
+// promises no such thing (the child's second flight died reading
+// [0x4000060d]). The pairs are safe beside it — srelease/sretain
+// normalize internally but return their input unmodified, and the
+// lanes round-trip through the slot parks bit-exactly.
+const RC_ELIDE_WIN: i32 = 3;
+const RC_ELIDE_IMMORTAL: i32 = 1;
+// the per-fn window budget (the frame-headroom law above)
+const RC_ELIDE_WIN_MAX: i64 = 24;
+// the rc types the copy downgrade owns (Weak and plain Refs
+// refuse in the header's laws; anything else refuses by name in
+// the rewrite — the elision stays off it)
+fn rc_elide_ty_ok(t: IrTy) -> bool {
+  if t == IrTy.Buf2 {
+    return true;
+  }
+  return t == IrTy.Fn2;
+}
+// does the Val name the register?
+fn rc_val_names(v: Val, r: u32) -> bool {
+  match v {
+    Val.Reg(x) => {
+      if x == r {
+        return true;
+      }
+      return false;
+    },
+    _ => {
+      return false;
+    },
+  }
+}
+// does the op name r in any operand seat? (an unknown shape answers
+// true — doubt closes a window, it never opens one)
+fn rc_op_names(o: IrOp, r: u32) -> bool {
+  match o {
+    IrOp.Const(v) => {
+      return rc_val_names(v, r);
+    },
+    IrOp.Bin(k, a, b) => {
+      if rc_val_names(a, r) {
+        return true;
+      }
+      return rc_val_names(b, r);
+    },
+    IrOp.Cmp(k, a, b) => {
+      if rc_val_names(a, r) {
+        return true;
+      }
+      return rc_val_names(b, r);
+    },
+    IrOp.Cast(t, v) => {
+      return rc_val_names(v, r);
+    },
+    IrOp.Neg(v) => {
+      return rc_val_names(v, r);
+    },
+    IrOp.Not(v) => {
+      return rc_val_names(v, r);
+    },
+    IrOp.Simd(sub, lane, vals) => {
+      let mut i: usize = 0;
+      while i < vals.len() {
+        if rc_val_names(vals.get(i).get(), r) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    IrOp.SimdV128Load(v) => {
+      return rc_val_names(v, r);
+    },
+    IrOp.SimdV128Store(a, b) => {
+      if rc_val_names(a, r) {
+        return true;
+      }
+      return rc_val_names(b, r);
+    },
+    IrOp.Atomic(sub, wide, off, vals) => {
+      let mut i: usize = 0;
+      while i < vals.len() {
+        if rc_val_names(vals.get(i).get(), r) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    IrOp.Call(nm, args) => {
+      let mut i: usize = 0;
+      while i < args.len() {
+        if rc_val_names(args.get(i).get(), r) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    IrOp.GGet(nm) => {
+      return false;
+    },
+    IrOp.GSet(nm, v) => {
+      return rc_val_names(v, r);
+    },
+    IrOp.Load(t, base, off) => {
+      return rc_val_names(base, r);
+    },
+    IrOp.Store(t, base, val, off) => {
+      if rc_val_names(base, r) {
+        return true;
+      }
+      return rc_val_names(val, r);
+    },
+    IrOp.Retain(v) => {
+      return rc_val_names(v, r);
+    },
+    IrOp.Release(v) => {
+      return rc_val_names(v, r);
+    },
+    IrOp.TagOf(v) => {
+      return rc_val_names(v, r);
+    },
+    IrOp.SlotGet(s, v, off) => {
+      return rc_val_names(v, r);
+    },
+    IrOp.SlotSet(s, base, val, off) => {
+      if rc_val_names(base, r) {
+        return true;
+      }
+      return rc_val_names(val, r);
+    },
+    IrOp.EnumCtor(vals, tag) => {
+      let mut i: usize = 0;
+      while i < vals.len() {
+        if rc_val_names(vals.get(i).get(), r) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    IrOp.BufLit(s) => {
+      return false;
+    },
+    IrOp.FnRef(nm) => {
+      return false;
+    },
+    IrOp.CallFn(fv, args, n) => {
+      if rc_val_names(fv, r) {
+        return true;
+      }
+      let mut i: usize = 0;
+      while i < args.len() {
+        if rc_val_names(args.get(i).get(), r) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    IrOp.CloRef(nm, bv) => {
+      return rc_val_names(bv, r);
+    },
+    IrOp.EqStep(idx) => {
+      return false;
+    },
+    IrOp.HashStep(idx) => {
+      return false;
+    },
+    IrOp.MemSize => {
+      return false;
+    },
+    IrOp.MemGrow(v) => {
+      return rc_val_names(v, r);
+    },
+    IrOp.Drop(v) => {
+      return rc_val_names(v, r);
+    },
+    IrOp.WalkStamp(v, idx) => {
+      return rc_val_names(v, r);
+    },
+    IrOp.WalkStampId(v, idx) => {
+      return rc_val_names(v, r);
+    },
+    IrOp.WalkStampReg(v, idx) => {
+      return rc_val_names(v, r);
+    },
+  }
+}
+// THE ANCHOR-OWNERSHIP LAW: the window's pin is r's OWN +1 — a
+// Retain whose operand is a raw BORROW (a slot_get of a row lane, a
+// ctor lane — scan_full's flight: a payload extract anchored a
+// window while the enclosing object held the only count) names no
+// count it can lend, so the pair must stay. An operand owns its
+// count when its def is a call, an indirect call, a managed load,
+// a gget, a retain (one that stays), a closure literal, or a
+// pool/fn-table literal (immortal — no count to lend but none
+// needed). Everything else — extracts, ctor lanes, the +0 copies
+// this pass itself emits — borrows, and a borrowed anchor closes
+// the window.
+fn rc_def_owns(o: IrOp) -> bool {
+  match o {
+    IrOp.Call(_, _) => {
+      return true;
+    },
+    IrOp.CallFn(_, _, _) => {
+      return true;
+    },
+    IrOp.Load(_, _, _) => {
+      return true;
+    },
+    IrOp.GGet(_) => {
+      return true;
+    },
+    IrOp.Retain(_) => {
+      return true;
+    },
+    IrOp.CloRef(_, _) => {
+      return true;
+    },
+    IrOp.BufLit(_) => {
+      return true;
+    },
+    IrOp.FnRef(_) => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
+  }
+}
+fn rc_op_pure(o: IrOp) -> bool {
+  match o {
+    IrOp.Const(_) => {
+      return true;
+    },
+    IrOp.Bin(_, _, _) => {
+      return true;
+    },
+    IrOp.Cmp(_, _, _) => {
+      return true;
+    },
+    IrOp.Cast(_, _) => {
+      return true;
+    },
+    IrOp.Neg(_) => {
+      return true;
+    },
+    IrOp.Not(_) => {
+      return true;
+    },
+    IrOp.TagOf(_) => {
+      return true;
+    },
+    IrOp.SlotGet(_, _, _) => {
+      return true;
+    },
+    IrOp.EnumCtor(_, _) => {
+      return true;
+    },
+    IrOp.BufLit(_) => {
+      return true;
+    },
+    IrOp.FnRef(_) => {
+      return true;
+    },
+    IrOp.EqStep(_) => {
+      return true;
+    },
+    IrOp.HashStep(_) => {
+      return true;
+    },
+    IrOp.MemSize => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
+  }
+}
+// the free bitwise copy: r's value moves into d, no count bumps
+// anywhere. Pairs mirror the rewrite's own materialization shape
+// exactly (slot_get the lanes, slot_set them into d's row — the
+// same insts it emits around the kernel call); scalars ride a +0
+// add, a shape the isel's ref-width guard already owns (a Ref dst
+// forces the 64-bit domain — the W-form would truncate a full
+// pointer, which is also why Weak stays off the cut)
+fn rc_push_copy(mut f: IrFunc, mut ni: Vec[Inst], d: u32, r: u32, ty: IrTy) {
+  if ty == IrTy.Buf2 || ty == IrTy.Fn2 {
+    let t0 = f.vreg(IrTy.I64);
+    ni.push(Inst { dst: t0, op: IrOp.SlotGet(0, Val.Reg(r), 0) });
+    let t1 = f.vreg(IrTy.I64);
+    ni.push(Inst { dst: t1, op: IrOp.SlotGet(0, Val.Reg(r), 1) });
+    // the parks seat d ITSELF as their dst (a same-width row — the
+    // emission's vmove lands on d's own lanes, a no-op) so the
+    // copy adds no fresh rows for the slot coloring to seat
+    ni.push(Inst { dst: d, op: IrOp.SlotSet(0, Val.Reg(d), Val.Reg(t0), 0) });
+    ni.push(Inst { dst: d, op: IrOp.SlotSet(0, Val.Reg(d), Val.Reg(t1), 1) });
+    return;
+  }
+  ni.push(Inst { dst: d, op: IrOp.Bin(BinKind.Add, Val.Reg(r), Val.I64(0)) });
+}
+fn native_rc_elide(mut f: IrFunc) -> i64 {
+  let mut dropped: i64 = 0;
+  // THE WINDOW BUDGET: the copy's fresh rows cost the slot coloring
+  // a little reuse per window, and a fn whose frame already rides
+  // the isel's 32KB slot ceiling (the STR imm12 reach) tips over —
+  // isel_one_amd64's 607 windows wanted 35536 bytes. The budget
+  // keeps the cut where frames have headroom (every measured
+  // workload's fns sit under twenty windows); the split-frame isel
+  // work retires the debt for the monsters.
+  let mut wins: i64 = 0;
+  let nr = f.next_reg as usize;
+  // the immortal table over the defs: 1 = a pool literal (BufLit),
+  // 2 = a capture-free pair (FnRef); a param or any other def stays
+  // 0 (SSA — one def per reg). The owns table rides beside it: does
+  // the reg's def carry its own +1 (the anchor-ownership law)?
+  // zbits tracks the NULL-ROW class per reg: bit 0 set when lane 0
+  // parks a const 0, bit 1 when lane 1 does — a row with both bits
+  // is the empty slice's (0,0) pair and every rc op over it rides
+  // the kernel's zero guard as a no-op.
+  let mut immortal = vec_of(make([]i32, nr, 0));
+  let mut owns = vec_of(make([]bool, nr, false));
+  let mut zbits = vec_of(make([]i32, nr, 0));
+  {
+    let mut pi: usize = 0;
+    while pi < f.params.len() {
+      let pr = f.params.get(pi).get().reg;
+      if pr as usize < nr {
+        owns.set(pr as usize, true);
+      }
+      pi = pi + 1;
+    }
+    let mut bi: usize = 0;
+    while bi < f.blocks.len() {
+      let b = f.blocks.get(bi).get();
+      {
+        let mut qi: usize = 0;
+        while qi < b.params.len() {
+          let qr = b.params.get(qi).get().reg;
+          if qr as usize < nr {
+            owns.set(qr as usize, true);
+          }
+          qi = qi + 1;
+        }
+      };
+      let mut ii: usize = 0;
+      while ii < b.insts.len() {
+        let ins = b.insts.get(ii).get();
+        if ins.dst as usize < nr {
+          match ins.op {
+            IrOp.BufLit(_) => {
+              immortal.set(ins.dst as usize, 1);
+            },
+            IrOp.FnRef(_) => {
+              immortal.set(ins.dst as usize, 2);
+            },
+            _ => {},
+          }
+          if rc_def_owns(ins.op) {
+            owns.set(ins.dst as usize, true);
+          }
+          // LANE-0 INHERITANCE: a pair row BUILT by a lane-0
+          // slot_set whose value itself owns (k.strcat2's result —
+          // the concat and fmt builders) owns its count; a row
+          // parked from another row's lanes (the match-bind's
+          // payload copy) borrows — the scrutinee keeps the count.
+          // The count rides lane 0 alone (lane 1 is the len). The
+          // same walk seats the null-row bits.
+          match ins.op {
+            IrOp.SlotSet(_, _, sv, idx) => {
+              if ins.dst as usize < nr && idx < 2 {
+                match sv {
+                  Val.Reg(sr) => {
+                    if idx == 0 && sr as usize < nr && owns.get(sr as usize).get() {
+                      owns.set(ins.dst as usize, true);
+                    }
+                  },
+                  Val.I64(xv) => {
+                    if xv == 0 {
+                      let bit = if idx == 0 {
+                        1
+                      } else {
+                        2
+                      };
+                      zbits.set(ins.dst as usize, zbits.get(ins.dst as usize).get() | bit);
+                    }
+                  },
+                  _ => {},
+                }
+              }
+            },
+            _ => {},
+          }
+          if (zbits.get(ins.dst as usize).get() & 3) == 3 {
+            immortal.set(ins.dst as usize, 3);
+          }
+        }
+        ii = ii + 1;
+      }
+      bi = bi + 1;
+    }
+  };
+  // the cut: one left-to-right walk per block, the copy downgrades
+  // pushed in place; windows jump past their own release
+  let mut bi: usize = 0;
+  while bi < f.blocks.len() {
+    let mut b = f.blocks.get(bi).get();
+    let mut ni: Vec[Inst] = Vec.default();
+    let mut ii: usize = 0;
+    while ii < b.insts.len() {
+      let ins = b.insts.get(ii).get();
+      let mut cut = false;
+      match ins.op {
+        IrOp.Retain(v0) => {
+          match v0 {
+            Val.Reg(r) => {
+              let ty = f.ty_of(r);
+              let r_imm = r as usize < nr && immortal.get(r as usize).get() != 0;
+              if r_imm && RC_ELIDE_IMMORTAL > 0 && rc_elide_ty_ok(ty) && wins < RC_ELIDE_WIN_MAX {
+                // the pool/fn-table guard no-ops the count — the
+                // call leaves, the bitwise copy stays. THE BUDGET
+                // OWNS THIS ARM TOO: the copy parks fresh rows the
+                // same way a window's does, and the null empty
+                // slice (lower's (0,0) pair) multiplied the
+                // immortal windows in the isel monsters past every
+                // frame's headroom — isel_one_amd64 rode 31440 to
+                // 35536 and the STR imm12 ceiling refused. The
+                // window budget law is the pass's own; the immortal
+                // arm now rides it (the release-side drop stays
+                // uncapped — a dropped call plants no rows)
+                rc_push_copy(mut f, mut ni, ins.dst, r, ty);
+                // the copy's row IS the immortal (bitwise r) — mark
+                // it so the matching release of the ROW drops too
+                // (the table cannot see through the copy's parks)
+                if ins.dst as usize < nr {
+                  immortal.set(ins.dst as usize, immortal.get(r as usize).get());
+                }
+                dropped = dropped + 1;
+                wins = wins + 1;
+                cut = true;
+              } else {
+                if RC_ELIDE_WIN > 0 && rc_elide_ty_ok(ty) && wins < RC_ELIDE_WIN_MAX && r as usize < nr && owns.get(r as usize).get() {
+                  // the window scan: the FIRST release of d whose
+                  // in-between insts keep the anchor's +1 alive —
+                  // and the anchor-ownership law at the gate: a
+                  // borrowed operand (a row-lane extract) lends no
+                  // count, the window never opens on it
+                  let d = ins.dst;
+                  let mut k = ii + 1;
+                  let mut jj: i64 = -1;
+                  while k < b.insts.len() {
+                    let mid = b.insts.get(k).get();
+                    let mut hit = false;
+                    match mid.op {
+                      IrOp.Release(v1) => {
+                        match v1 {
+                          Val.Reg(x1) => {
+                            if x1 == d {
+                              hit = true;
+                            }
+                          },
+                          _ => {},
+                        }
+                      },
+                      _ => {},
+                    }
+                    if hit {
+                      jj = k as i64;
+                      break;
+                    }
+                    // tier 1 admits only the empty window
+                    if RC_ELIDE_WIN == 1 {
+                      break;
+                    }
+                    // tier 2 admits only pure register computation
+                    // between; tier 3 the anchored window (an inst
+                    // naming r closes it — doubt never opens one)
+                    if RC_ELIDE_WIN < 3 {
+                      if !rc_op_pure(mid.op) {
+                        break;
+                      }
+                    } else {
+                      if rc_op_names(mid.op, r) {
+                        break;
+                      }
+                    }
+                    k = k + 1;
+                  }
+                  if jj >= 0 {
+                    // the copy keeps d's own value and lifetime —
+                    // every downstream seat law sees the shape the
+                    // un-elided rewrite would have emitted, minus
+                    // the two kernel calls; the window's own body
+                    // rides on into the new stream untouched
+                    rc_push_copy(mut f, mut ni, d, r, ty);
+                    // the body rides on untouched EXCEPT the
+                    // immortal releases inside it (the pool guard
+                    // no-ops them anywhere they sit — a literal
+                    // temp's release inside a window leaves too)
+                    let mut m = ii + 1;
+                    while m < jj as usize {
+                      let mid = b.insts.get(m).get();
+                      let mut mid_cut = false;
+                      match mid.op {
+                        IrOp.Release(v2) => {
+                          match v2 {
+                            Val.Reg(r2m) => {
+                              if r2m as usize < nr && immortal.get(r2m as usize).get() != 0 {
+                                mid_cut = true;
+                                dropped = dropped + 1;
+                              }
+                            },
+                            _ => {},
+                          }
+                        },
+                        _ => {},
+                      }
+                      if !mid_cut {
+                        ni.push(mid);
+                      }
+                      m = m + 1;
+                    }
+                    dropped = dropped + 2;
+                    wins = wins + 1;
+                    ii = jj as usize;
+                    cut = true;
+                  }
+                }
+              }
+            },
+            _ => {},
+          }
+        },
+        IrOp.Release(v0) => {
+          match v0 {
+            Val.Reg(r) => {
+              if RC_ELIDE_IMMORTAL > 0 && r as usize < nr && immortal.get(r as usize).get() != 0 {
+                // the pool/fn-table guard no-ops the call — nothing
+                // observed, nothing counted, the op leaves
+                dropped = dropped + 1;
+                cut = true;
+              }
+            },
+            _ => {},
+          }
+        },
+        _ => {},
+      }
+      if !cut {
+        ni.push(ins);
+      }
+      ii = ii + 1;
+    }
+    b.insts = ni;
+    bi = bi + 1;
+  }
+  return dropped;
+}
 fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
   // pad the type rows so the fresh vregs index true (a fixup
   // const vreg grows lanes only; I64 is its true scalar class)
   while f.reg_tys.len() < f.next_reg as usize {
     f.reg_tys.push(IrTy.I64);
   }
+  // N1.2: the elision first — the copy downgrades and drops land
+  // before any kernel call exists; the rewrite below owns the rest
+  {
+    let el = native_rc_elide(mut f);
+    if el > 0 {
+      eprintf("native: rc elision cut {} calls in {}\n", el, f.name);
+    }
+  };
   let mut bi: usize = 0;
   while bi < f.blocks.len() {
     let mut b = f.blocks.get(bi).get();
@@ -1809,7 +2426,14 @@ fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
 // pointer), a gset store DROPS the cell's previous pointer (the
 // front-end retains a live rhs / a consumed temp hands its
 // producing ref over — the static always holds exactly one).
-const GCELL_BASE: i64 = 32904;
+// THE SEAT LAW (the window's fixed bands, the free-list rebalance):
+// walker table [0, 32768), eq state 32768, hash state 32832, the
+// nalloc bump cell 32896, THE CLASS LADDER'S TABLE
+// [32904, 33184) (35 u64 seats — nalloc's seed branch fills it)
+// and ITS HEADS [33184, 33464) (demand-zero), the statics' gcells
+// from GCELL_BASE — the bump seed (gseed = GCELL_BASE + gbytes)
+// clears every band before the first block lands
+const GCELL_BASE: i64 = 33464;
 fn gcell_lane_is_float(t: IrTy) -> bool {
   if t == IrTy.F64 {
     return true;
@@ -3579,6 +4203,15 @@ fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Result
   if total > 1048576 {
     return Result.Err("native: the string pool over its 1MiB budget (" + format("{}", total) + " bytes)");
   }
+  // THE 16MiB RESERVE LAW (the 2GiB top-band's own): the pool
+  // rides [base, 0x80000000) and the dual test owns everything
+  // below 2GiB — a pool running past the band's top would push
+  // its consts onto the >= 2GiB side (full pointers, no window
+  // reconstruction) and the first deref faults. native_lower_pool
+  // refuses by name before any image is emitted
+  if base + total >= 2147483648 {
+    return Result.Err("native_lower_pool: the pool overflows the 16MiB top-band reserve (base " + format("{}", base) + " + " + format("{}", total) + " bytes past 0x80000000)");
+  }
   let mut pool = make([]u8, total as usize, 0);
   let mut pi: usize = 0;
   while pi < strs.len() {
@@ -3650,13 +4283,15 @@ fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
                 match cl {
                   IrOp.Call(tn, args) => {
                     if tn == "nprint_str" && args.len() == 2 {
-                      // stdout: mac.print(32MiB+off, len) - the
+                      // stdout: mac.print(0x7F000000+off, len) - the
                       // ONE-POOL law: the string rides the shared
                       // window pool (seeded first), the address
-                      // reconstructs through x27
+                      // reconstructs through x27; the pool rides the
+                      // 2GiB top-band (16MiB reserve under the
+                      // ceiling, the dual test's own side)
                       let off = mac_pool_off(mut pool, sv);
                       let mut av: Vec[Val] = Vec.default();
-                      av.push(Val.I64(1073741824 + off));
+                      av.push(Val.I64(2130706432 + off));
                       av.push(Val.I64(len(sv) as i64));
                       ni.push(Inst { dst: b.insts.get(ii + 3).get().dst, op: IrOp.Call("mac.print", av) });
                       drops.push(base);
@@ -3670,7 +4305,7 @@ fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
                             if fdv == 2 {
                               let off = mac_pool_off(mut pool, sv);
                               let mut av: Vec[Val] = Vec.default();
-                              av.push(Val.I64(1073741824 + off));
+                              av.push(Val.I64(2130706432 + off));
                               av.push(Val.I64(len(sv) as i64));
                               ni.push(Inst { dst: b.insts.get(ii + 3).get().dst, op: IrOp.Call("mac.eprint", av) });
                               drops.push(base);
@@ -4461,7 +5096,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                 }
               };
               match native_lower_pool(ordered, if mac == 1 {
-                1073741824
+                2130706432
               } else {
                 5242880
               }, pseed) {
@@ -4791,7 +5426,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                       // rt boundary's dual test), the len its own
                       // cell
                       let pbase: i64 = if mac == 1 {
-                        1073741824
+                        2130706432
                       } else {
                         5242880
                       };

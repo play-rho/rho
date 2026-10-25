@@ -250,6 +250,12 @@ use mn.mn_movk16;
 use mn.mn_mov_x;
 use rt_arm64.rt_emit_arm64;
 pub use rt_arm64.rt_emit_arm64;
+// THE FREE-LIST GATE (rt_arm64's own const — the batteries'
+// rows branch on it): 0 keeps the ladder machinery out of the
+// emission (the measured load-path UAF's quarantine), 1 emits
+// the free lists whole
+use rt_arm64.MAC_FREE_LIST;
+pub use rt_arm64.MAC_FREE_LIST;
 use rt_arm64.rt_emit_pt_arm64;
 pub use rt_arm64.rt_emit_pt_arm64;
 use rt_arm64.rt_emit_pt_arm64_seed;
@@ -745,7 +751,9 @@ pub fn isel_module_rt_mac_g_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: 
 }
 pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8) -> Result[[]u8, string] {
   let none: Vec[GCell] = Vec.default();
-  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, vpool, none, 32904);
+  // the default seed clears the class ladder's bands (the table
+  // [32904, 33184) + the heads [33184, 33464)) — GCELL_BASE's own
+  return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, vpool, none, 33464);
 }
 pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
   // N1.1d: the mac lane rides the lane-0 widening FIRST (after
@@ -797,11 +805,13 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
     // +-1MiB) wrapped once the native child crossed 1MiB of
     // image: the head's pool-copy read faulted ~700KiB below
     // __TEXT (the session-84 sandbox find, the spread-probe
-    // family pins it)
+    // family pins it). The dst rides the 2GiB top-band
+    // (0x7F000000, the 16MiB reserve under the ceiling — the
+    // dual test's own side, 0x7F000000+off consts resolve here)
     a.note_branch("macho_pool2", 2415919113 as u32, 22);
     a.note_branch("macho_pool2", 2432696617 as u32, 12);
     mn_movz(mut a, 10, 0);
-    mn_movk16(mut a, 10, 16384);
+    mn_movk16(mut a, 10, 32512);
     mn_movz(mut a, 11, len(vpool) as i32 & 65535);
     mn_movk16(mut a, 11, len(vpool) as i32 >> 16 & 65535);
     a.label("entry_pool_loop");
@@ -832,7 +842,17 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
         }
       }
       if mac == 1 {
-        mn_str_x_imm(mut a, 0, 27, c.off as i32);
+        // THE BASE-REGISTER LAW (the free-list rebalance's own
+        // catch): the cells ride past GCELL_BASE (33464) — past
+        // the str imm12's scaled 32760 reach (a bare
+        // mn_str_x_imm(x27, off) wraps into the opcode bits and
+        // the store goes SIMD — the child's statics landed ON the
+        // class heads and the first pop died on head=1). The
+        // cell address rides x10 through the offset ladder, like
+        // the gload/gstore rt twins' own seat law
+        arm64_load_imm(mut a, 10, c.off);
+        mn_add_rr(mut a, 10, 27, 10);
+        mn_str_x(mut a, 0, 10);
       } else {
         arm64_load_imm(mut a, 10, 6291456 + c.off);
         mn_str_x(mut a, 0, 10);

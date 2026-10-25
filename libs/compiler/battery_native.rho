@@ -26,6 +26,7 @@ use backends.native.demo_exit_amd64;
 use backends.native.rt_fn_bytes_amd64;
 use backends.native.rt_fns_bytes_amd64;
 use backends.native.rt_fns_bytes_arm64;
+use backends.native.MAC_FREE_LIST;
 use backends.native.rt_fns_bytes_arm64_mac;
 use backends.native.elf_static_pool;
 use backends.native.rt_fns_bytes_amd64_pool;
@@ -1639,13 +1640,20 @@ test "rt H2a: the counted-block kernel pins (both ISAs, the walker table hop byt
       // ladder (movz x9,#0; movk x9,#96), the shifted table load
       // (F8 7A 6A 2A = LDR X10,[X9,X10,LSL #3] — the S bit rides
       // bit 12; the first exec caught the draft's unshifted hop
-      // reading the wrong slot), the x30 park, BLR X10 (D6 3F 01
-      // 40), the restore
+      // reading the wrong slot), then THE WALKER PARK (the
+      // recursion law's RE-PIN, the free-list gate's fix): the
+      // pair park STP X30,X19,[SP,#-16]! (FE 4F BF A9) / BLR X10
+      // (D6 3F 01 40) / LDP X30,X19,[SP],#16 (FE 4F C1 A8) — the
+      // walker releases the block's cells through k.srelease ->
+      // k.release and the nested call REUSES x19, so the park
+      // must save x19 beside the return address; the old bare-x30
+      // park handed the tail the last cell's block (the double
+      // k.free that self-linked the class list)
       assert(has_bytes(b, kb(vec_of([9u8, 0u8, 64u8, 185u8, 41u8, 5u8, 0u8, 81u8, 9u8, 0u8, 0u8, 185u8]))));
       assert(has_bytes(b, kb(vec_of([243u8, 3u8, 0u8, 170u8]))));
       assert(has_bytes(b, kb(vec_of([10u8, 8u8, 128u8, 185u8]))));
       assert(has_bytes(b, kb(vec_of([9u8, 0u8, 128u8, 210u8, 9u8, 12u8, 160u8, 242u8, 42u8, 121u8, 106u8, 248u8]))));
-      assert(has_bytes(b, kb(vec_of([254u8, 15u8, 31u8, 248u8, 64u8, 1u8, 63u8, 214u8, 254u8, 7u8, 65u8, 248u8]))));
+      assert(has_bytes(b, kb(vec_of([254u8, 79u8, 191u8, 169u8, 64u8, 1u8, 63u8, 214u8, 254u8, 79u8, 193u8, 168u8]))));
       // the wrc lane reads the PARKED p (B9 40 06 69 = ldr w9,[x19,#4])
       assert(has_bytes(b, kb(vec_of([105u8, 6u8, 64u8, 185u8]))));
       // k.buf_alloc: rc=1 (MOVZ X9,#1; STR W9,[X0]), len@16,
@@ -2589,9 +2597,14 @@ test "native seam: a real rho source compiles to ELF on both arches; out-of-surf
       panic("the string program must build now: " + e);
     },
     Result.Ok(b) => {
-      // phnum 3: RX + the pool (the literal) + the bss window
-      // (len's release pulls the kernel in)
-      assert(b[56] == 3 && b[57] == 0);
+      // N1.2 (the rc elision's immortal law): phnum 2 — RX + the
+      // pool (the literal). The fixture's ONLY kernel user was the
+      // literal pair's release, and native_rc_elide drops a
+      // release whose operand's def is a BufLit (srelease's pool
+      // guard no-ops the call) — with it the bss window leaves the
+      // image; the pre-elision row pinned phnum 3 for exactly that
+      // released literal
+      assert(b[56] == 2 && b[57] == 0);
     },
   }
   match build_native("tests/ir/native1.rho", "riscv") {
@@ -7788,8 +7801,12 @@ test "native rt: THE WEAK FAMILY (wretain/weak_get/wrelease — the wasm kernel_
   // weak_get's masked death rides the SIGNED 32-bit test (rc <= 0
   // dead — the §24 sentinel included; the amd64 test/jle pair and
   // the arm64 cmp w/subs-wzr form), and wrelease's both-zero tail
-  // no-ops (the bump never reuses — k.free's honest law)
-  let names = vec_of(["k.wretain", "k.weak_get", "k.wrelease", "k.retain"]);
+  // hands to k.free — THE FREE-LIST REBALANCE'S RE-PIN: the mac
+  // twin pushes the class list (session 58's ladder); the linux
+  // twin's k.free stays the honest no-op ret. The names list
+  // grows k.free — the handoff's own dep (the arm64 build refused
+  // on the dangling fn_k.free label)
+  let names = vec_of(["k.wretain", "k.weak_get", "k.wrelease", "k.retain", "k.free"]);
   match rt_fns_bytes_amd64(names) {
     Result.Err(e) => {
       panic("weak-amd64: " + e);
@@ -7825,8 +7842,19 @@ test "native rt: THE WEAK FAMILY (wretain/weak_get/wrelease — the wasm kernel_
       // seats (x0=tag, x1=ref), movz x0,#1
       assert(has_words(w, vec_of([2852127731u32, 4162785278u32])));
       assert(has_words(w, vec_of([2853372896u32, 2853372897u32, 3531604000u32])));
-      // wrelease: ldr w9,[x0,#4]; sub w9,w9,#1; str; cbnz
-      assert(has_words(w, vec_of([3107980297u32, 1358955817u32, 3103785993u32, 3036676201u32])));
+      // wrelease: ldr w9,[x0,#4]; sub w9,w9,#1; str; cbnz — THE
+      // FREE-LIST GATE branches the tail (MAC_FREE_LIST): at 0
+      // the both-zero tail no-ops as the pre-ladder law did (the
+      // short cbnz offset 3036676201); at 1 the tail parks x30
+      // and calls fn_k.free (the mac twin pushes the class list,
+      // the linux twin no-ops) — the offset grows to 3036676297
+      // and the handoff words land before the ret
+      if MAC_FREE_LIST == 1 {
+        assert(has_words(w, vec_of([3107980297u32, 1358955817u32, 3103785993u32, 3036676297u32])));
+        assert(has_words(w, vec_of([4162785278u32, 2483027977u32, 4165011454u32])));
+      } else {
+        assert(has_words(w, vec_of([3107980297u32, 1358955817u32, 3103785993u32, 3036676201u32])));
+      }
     },
   }
 }

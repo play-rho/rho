@@ -236,10 +236,22 @@ pub fn materialize(mut lw: Lower, v: Val, t: IrTy) -> u32 {
     _ => {
       // a ROW-typed immediate (a string const into Buf2) parks
       // into pre-allocated adjacent registers — emit alone
-      // allocates only the first lane
+      // allocates only the first lane. A STRING immediate rides
+      // BufLit, never Const: the native pool rewrite and both
+      // isels own BufLit as THE literal op, while a Const(StrV)
+      // escaped the mac pool walk and the isel preflight refused
+      // it by name (the comptime const-string read — the first
+      // child-flight class of latent native defect)
       if t == IrTy.Buf2 || t == IrTy.Fn2 {
         let base = lw.f.vregs_typed(t, lanes00());
-        lw.f.emit_at(lw.cur, base, IrOp.Const(v));
+        match v {
+          Val.StrV(sv) => {
+            lw.f.emit_at(lw.cur, base, IrOp.BufLit(sv));
+          },
+          _ => {
+            lw.f.emit_at(lw.cur, base, IrOp.Const(v));
+          },
+        }
         return base;
       }
       return lw.f.emit(lw.cur, t, IrOp.Const(v));

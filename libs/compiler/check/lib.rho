@@ -1585,7 +1585,16 @@ fn instantiate_with(mut ck: Ck, f: Node, home: Module, names: Vec[string], targs
   let mut i: usize = 0;
   while i < ck.ginsts.len() {
     let gi = ck.ginsts.get(i).get();
-    if gi.f == f && targs_same(gi.targs, targs) {
+    // THE DECL-IDENTITY LAW (the memory wall's quadratic): `==`
+    // on a Node is the DERIVED structural eq — the engine walks
+    // the whole fn body per scan step, and the registry's linear
+    // dedupe scan made that bodies x instances of deep compares
+    // (the checker's hottest k.eq caller at self scale). The
+    // registry's key is the DECL's identity plus the targs (its
+    // own comment's law): name + owner + home path + the decl's
+    // span offset — a module cannot seat two same-named decls at
+    // one byte offset, so the identity is exact
+    if gi.f.name == f.name && gi.f.owner == f.owner && gi.home.path == home.path && gi.f.span.off == f.span.off && targs_same(gi.targs, targs) {
       return gi.clone;
     }
     i = i + 1;

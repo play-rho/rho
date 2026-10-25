@@ -22,6 +22,7 @@ use mn.F32_FMUL;
 use mn.mn_movz;
 use mn.mn_cmp_reg;
 use mn.mn_bcond;
+use mn.mn_cbz;
 use mn.mn_add_imm;
 use mn.mn_sub_imm;
 use mn.mn_ldr_x_imm;
@@ -128,9 +129,6 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
 pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> Result[bool, string] {
   return isel_one_mac_arm64(mut a, f, known, lp, 0);
 }
-// N1.1d: the darwin twin threads the window-park flag — x27
-// holds the heap window base on the mac lane and leaves the
-// allocatable file (the linux codegen is byte-untouched)
 pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string, mac: i32) -> Result[bool, string] {
   // the stack-args slice: no param-count gate — the landing's
   // walk seats x0..x7 / v0..v7 and the rest lands from the
@@ -2025,6 +2023,30 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                 },
                 Result.Ok(dr) => {
                   arm64_load_imm(mut a, dr, x);
+                  // THE POOL-BAND FULL SEAT (the second child-flight
+                  // find, the literal byte-read segfault): a Const in
+                  // the pool band [0x7E000000, 0x80000000) seated on
+                  // a BUF2 ROW's lane is a pool literal's
+                  // window-relative pointer (the BufLit rewrite's
+                  // two-plain-Consts law). The rc elision
+                  // copy-propagates the pair lane straight into index
+                  // adds — the slot_get whose lane-0 reconstruction
+                  // once healed the value died with the elided pair,
+                  // and the raw offset reached the deref unmapped.
+                  // The const SEATS FULL here (one add per literal;
+                  // every dual-test consumer passes it through
+                  // idempotently). THE ROW GUARD: a SCALAR pool-band
+                  // const (the driver's own pool-base arithmetic)
+                  // is an INT, never a pointer — seating it full
+                  // poisoned native_lower_pool's own band check in
+                  // the child's self-compile (the loud 46516 refusal
+                  // was this, not a real overflow). mac.print's
+                  // INLINE args stay window-relative — they are
+                  // Val.I64 call operands, not Const insts, and the
+                  // rt adds x27 itself
+                  if mac == 1 && x >= 2130706432 && x < 2147483648 && ins.dst as usize < f.reg_tys.len() && f.reg_tys.get(ins.dst as usize).get() == IrTy.Buf2 {
+                    mn_add_rr(mut a, dr, dr, 27);
+                  }
                   if h.scratch {
                     sel_store_back64(mut sel, mut a, ins.dst, h.reg);
                   }
@@ -2246,6 +2268,17 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
               fln = 1;
             }
           };
+          // THE BIN-OPERAND RECON IS GONE (the mute-print find):
+          // reconning a pool-band const at the PRODUCER poisoned
+          // the driver's own pool-base arithmetic (2130706432 +
+          // off gained the window base mid-construction — the
+          // movk #3,lsl32 slice, a wild 0x3_7F00xxxx pointer and
+          // a mute EFAULT write), and the broad first form reconned
+          // plain integer lengths into monsters (the child's
+          // native-build burn). The feed class is owned by the
+          // CONSUMERS: the load-base law below and the lane-0
+          // SlotGet recon — a pool const reaches a deref only
+          // through those seats, and they recons idempotently
           match sel_opndf_w(mut sel, mut a, x, fln) {
             Result.Err(e) => {
               return Result.Err(e);
@@ -2384,6 +2417,12 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                                   return Result.Err(e);
                                 },
                                 Result.Ok(yr) => {
+                                  // NOTE: y (the offset side of a
+                                  // Ref-y add) NEVER reconstructs —
+                                  // its rawseats are indices and
+                                  // counters, not pointers; the
+                                  // dead y_recon stays recorded for
+                                  // the shape's documentation
                                   if k == BinKind.DivS || k == BinKind.DivU || k == BinKind.RemS || k == BinKind.RemU {
                                     let sg = k == BinKind.DivS || k == BinKind.RemS;
                                     let rm2 = k == BinKind.RemS || k == BinKind.RemU;
@@ -2704,11 +2743,49 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
           }
         },
         IrOp.Load(lty, base, off) => {
-          match sel_opnd64(mut sel, mut a, base) {
+          // THE CONST-BASE LAW (the mac road's own): a load base
+          // materialized from an IMMEDIATE below the window top is
+          // a window-relative value (the pool pair's ptr lane —
+          // the comptime const-string read folding its base into
+          // the addr add). sel_opnd64 parks the raw const in x17
+          // and the deref read the unmapped low 4GiB (PAGEZERO);
+          // the dual law of every ref boundary applies HERE too —
+          // below 2GiB the base reconstructs through x27 before
+          // the access, above it the value is already absolute
+          let mut base_is_const_win = false;
+          match base {
+            Val.I64(x0) => {
+              if mac == 1 && x0 < 2147483648 {
+                arm64_load_imm(mut a, 17, x0);
+                mn_add_rr(mut a, 17, 17, 27);
+                base_is_const_win = true;
+              }
+            },
+            _ => {},
+          }
+          let base_op = base;
+          let sel_base: Result[string, string] = if base_is_const_win {
+            Result.Ok("x17")
+          } else {
+            sel_opnd64(mut sel, mut a, base_op)
+          };
+          match sel_base {
             Result.Err(e) => {
               return Result.Err(e);
             },
-            Result.Ok(bs_) => {
+            Result.Ok(bs0) => {
+              // THE LANE-0 BASE LAW (the second child-flight find,
+              // the literal byte-read segfault): a REGISTER base in
+              // an un-widened lane-0 seat reaches the deref RAW —
+              // the loop-carried pair lane fed by the raw pool const
+              // (the block param the widening's edge rule could not
+              // flip: its feed IS the lane-0 const). The dual law of
+              // every ref boundary owns this seat too — below 2GiB
+              // the base rebuilds through x27 in the x17 mirror
+              // (idempotent for full pointers, cbz-guarded for the
+              // null lane; x17 is the intra-call scratch the const
+              // arm above already claims, x10 the excluded scratch)
+              let bs_ = bs0;
               let h = sel_home2(mut sel, ins.dst, "x11", "v31");
               // the float lanes ride the D/S-width LDR (7b's
               // memory tail; F4c the S width)
@@ -2876,6 +2953,71 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                   return Result.Err(e);
                 },
                 Result.Ok(_) => {},
+              }
+              // THE LANE-0 REF RECONSTRUCTION (the mac road's
+              // addr-math half): a Buf2 pair's PTR lane read as a
+              // REF feeds elem_addr's adds raw — heap pairs park
+              // FULL pointers (the 4GiB-aligned window keeps them
+              // >= 2GiB; the dual test passes them through) but a
+              // POOL pair parks the window-relative const (< 2GiB)
+              // and the first index dereferenced PAGEZERO (the
+              // comptime const-string read). The dual law of every
+              // ref boundary owns this lane too: below 2GiB the
+              // value rebuilds through x27 before any use
+              //
+              // THE WIDENED-FEED HALF (the rc-elision seam's own
+              // law): widen_buf_lane0_mac retypes every Buf2
+              // lane-0 read's dst to I64 (lane 1), so the Ref
+              // guard alone misses the widened seat — and the
+              // elided sretain copy parks the RAW window offset
+              // where the kernel call once returned the normalized
+              // FULL pointer (the child's load/lex flight died
+              // comparing a raw 0x7F000000+off const byte). The
+              // guard now owns the feed CLASS whole: every
+              // lane-0 read over a Buf2 base reconstructs, Ref-typed
+              // or widened — the dual test stays idempotent (a
+              // recon'd full pointer passes straight through), and
+              // the len lane (i2 == 1) never rides it
+              let base_buf2 = i2 == 0 && r as usize < f.reg_tys.len() && f.reg_tys.get(r as usize).get() == IrTy.Buf2;
+              if mac == 1 && ins.dst as usize < f.reg_tys.len() && (f.reg_tys.get(ins.dst as usize).get() == IrTy.Ref || base_buf2) {
+                let home_r = sel.reg_of.get(ins.dst as usize).get();
+                if home_r != "" {
+                  match arm64_regcode(home_r) {
+                    Result.Err(_) => {},
+                    Result.Ok(dr2) => {
+                      // THE ZERO GUARD (k.retain's own law, ahead of
+                      // the dual test): a null lane (an empty slice
+                      // literal's pair, an unset field) parks RAW 0 —
+                      // reconstructing it onto x27 would hand the
+                      // retain path a bogus block header at x27-24
+                      // (the load/lex flight's second crash). Zero
+                      // stays zero; the kernel's own cbz owns it
+                      let p1 = a.pos();
+                      mn_cbz(mut a, dr2, lp + "laneref" + format("{}", p1 as i64));
+                      mn_movz(mut a, 10, 0);
+                      mn_movk16(mut a, 10, 32768);
+                      mn_cmp_reg(mut a, dr2, 10);
+                      mn_bcond(mut a, lp + "laneref" + format("{}", p1 as i64), 2);
+                      mn_add_rr(mut a, dr2, dr2, 27);
+                      a.label(lp + "laneref" + format("{}", p1 as i64));
+                    },
+                  }
+                } else {
+                  let sl2 = sel.slot_of.get(ins.dst as usize).get();
+                  arm64_spill_load_r(mut a, 10, sl2 * 8);
+                  // the spilled twin: the same zero guard ahead of
+                  // the dual test (the load happens either way; the
+                  // store-back rides both exits)
+                  let p2 = a.pos();
+                  mn_cbz(mut a, 10, lp + "laneref" + format("{}", p2 as i64));
+                  mn_movz(mut a, 11, 0);
+                  mn_movk16(mut a, 11, 32768);
+                  mn_cmp_reg(mut a, 10, 11);
+                  mn_bcond(mut a, lp + "laneref" + format("{}", p2 as i64), 2);
+                  mn_add_rr(mut a, 10, 10, 27);
+                  a.label(lp + "laneref" + format("{}", p2 as i64));
+                  arm64_spill_store(mut a, 10, sl2 * 8);
+                }
               }
             },
             _ => {
