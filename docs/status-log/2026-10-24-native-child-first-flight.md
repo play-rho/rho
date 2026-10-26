@@ -783,3 +783,37 @@ completely (PARK:K == PARK:0 on every shape class incl.
 closures, generics, the proc anchors). The 5:41.07 baseline
 stands. /tmp/fx carries the whole body (gated off in the repo;
 the repo rides e4b2b94).
+
+---
+### 2026-10-27 (session 94, 02:40) — THE PARALLEL SELF-COMPILE FLIES: 3:01.77 wall vs 6:55.52 sequential (2.3-2.4x); the byte law needs one more divergence class (the IR-dump bisect is the registered next move)
+
+THE BREAKTHROUGH: the per-record fragment files (build/
+parw1_<k>_<pid>_<ord>, each ~1-5KB, the parent opens/parses/
+discards per record) broke the OOM wall — the parent's peak
+extra dropped to one record's text + its IR. THE PARALLEL
+SELF-COMPILE COMPLETED, TWICE: 2:52.93 wall / 312.80s user
+(pre-es-replay) and 3:01.77 / 297.91s (with the es replay) vs
+6:55.52 / 412.15s sequential SAME-TREE — **2.3-2.4x wall, and
+the USER time dropped 27%** (the fork+COW+per-record pipeline
+does less total work than the sequential single walk). exit 0,
+the artifact runs, 2447 fns.
+
+THE FOURTH LAZY REGISTRY (es): the enum-row registry (lay's
+elayout_of_inst → es.push) is ALSO lazy and per-worker — the
+EDelta stream (tag 7; ser_elay lives inside lay — the ELay
+fields are package-private; a mk_elay constructor + a lay-side
+Ty serializer bridge the package line) rides home and the parent
+replays it into its own es, keyed idempotent. All four fixtures
+stay PARK:4 == PARK:0 byte-exact through the whole stack.
+
+THE REMAINING DIVERGENCE (the honest ledger): the parallel child
+vs the sequential child still differ ~7.9MB of 9.8MB (same
+length — pervasive renumbering, not corruption; the child RUNS).
+The suspects, in order: ls.entries (layout_of's lazy cache —
+consulted by the parent's post-phases?), the pool/rt band
+ordering, or a fifth registry. THE REGISTERED NEXT MOVE (30
+minutes): the IR-dump bisect — `rho build --dump-ir` (or the
+driver's dump path) on the SAME tree with PARK:0 vs PARK:4,
+diff the two IR texts; the first divergent fn names the
+registry. /tmp/fx carries everything (the probes, the persisted
+fragments, the bisector skeleton in driver/zz_rp595.rho).
