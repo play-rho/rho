@@ -855,3 +855,5 @@ session's ledger: the parallel self-compile FLIES (3:01 vs 6:55,
 user -27%), all four fixtures byte-exact, and the last law
 between the fork and the byte-perfect child is now named and
 costed. /tmp/fx carries the whole body with every probe.
+
+### Session 94 final datum (03:50): wave-0 ATTEMPTED same-night — fixtures 97/96 stay green, 98/100 REGRESS (the warm table changes the real wave's lowering vs the cold sequential walk — the fifth law cuts BOTH ways); the stamp-digest bisect on native98 (seconds per cycle) is the next session's first move. /tmp/fx carries wave-0 live; the repo stays docs-only.
