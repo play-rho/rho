@@ -274,3 +274,57 @@ substitution class's 1.38x territory is real but it lives in the
 ownership-transfer analysis, not the knob. The budget stays 24 in
 the tree (neutral knob, no landing); the split-frame seat it
 blocked is open for whoever designs that class.
+
+---
+### 2026-10-26 (session 92, later) — the next RC class flies and hits its own law: the A-class profile (47,286 plain-Ref ops, 14,723 window-eligible), a 3.35x cut measured — and TWO defects, one fixed, one standing
+
+THE PROFILE (instrumented mint, the honest map of the 97k uncut
+ops): A=47,286 retains refused by the TYPE gate — ALL plain Ref,
+ZERO Weaks — with G=44,952 stayed releases as their twins (92k of
+the 97k mass; cross-block D=1,971 and ownership B=2,551 are
+sideshows). The window law holds for 14,723 of them (Aelig, a
+read-only probe). THE CLASS: the Ref window — same window+owns
+laws, the substitution reproducing k.retain's OUTPUT contract
+minus the count traffic (k.rn_norm on mac — the normalize leaf
+with k.retain's own dual test; the bitwise +0 copy on
+linux/amd64 where k.retain is bitwise). The mint: 22,470 cuts vs
+6,706 (3.35x), 1,237 fns, the child 425KB smaller — and the
+child dies at its first request parse (collections_test rc=139,
+the walker-recursion cascade on corrupted counts).
+
+DEFECT 1 (FOUND AND FIXED — the W-form truncation): the bitwise
+copy emitted as ADD W3,W0,W17 — the 32-bit W-form — because the
+retain's dst rides a PADDED I64 reg_tys entry (native_lower_rc's
+pad law) and the isel's ref-width guard checks reg_tys[dst]==Ref;
+the truncated copy = the raw window offset without x27 = wild
+loads. THE RETYPING LAW: the elide seats the copy's dst row as
+Ref outright (f.reg_tys.set(d, Ref)) so the guard fires; on mac
+the rn_norm call replaces the copy outright (the call seats x0
+whole). Byte-level forensics: the module dumps each's image bytes
+via label_offset; the W-add was visible in the prologue diff.
+
+DEFECT 2 (STANDING — the shared-anchor loop interaction): with
+the fix in, a TWO-WINDOW loop kills it. Vec.each$i32's shape: the
+loop header's receiver-borrow (retain(self)→6; load self.n;
+release) and the body's element borrow (retain(self)→13; loads;
+sretain(elem); slotsets; release) — EACH WINDOW ALONE CUTS GREEN
+(the WSEL selector matrix, verified twice), BOTH TOGETHER = the
+cascade (xmini: 3 pushes + each(fn{printf}) — rc 139, no output,
+first iteration). The IR streams dump clean (retain r1→11 kept,
+its release kept; r0's pair cut; counts balanced on paper); the
+emitted bytes differ only in the two call substitutions. The
+mechanism is unidentified after IR dumps, byte diffs, the WSEL
+matrix, and lldb walks (the crash is a walker storm 32KB-deep in
+a corrupted heap — the first corruption site was not reachable
+before the stack died). The repro chain lives in /tmp/rcx (the
+xmini fixture, the WSEL selector, the window/operand dumps, the
+EACHIMG byte dump); the class is NOT landed — the tree stays at
+3f45e41. The next session's entry: find the first-corruption
+site (a watchpoint on the Vec's count word at the first each
+call), or bisect the two windows' EMITTED code against the
+stock's by substitution order.
+
+The honest speed ledger: the A-class is the real territory (the
+only lever measured to move the cut count at scale), it is one
+defect away from measurable — and the split-frame seat it needed
+is landed and proven.
