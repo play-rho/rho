@@ -258,3 +258,19 @@ far-seat ADD in mass (3310, the arc's own flight number).
 The seat is open: the substitution-class elision re-flies on it
 next (the 1.38x prototype's two isel seat laws), toward the 2s
 bar.
+
+The re-flight flew the same evening (sandbox, tree untouched
+beyond the commit): RC_ELIDE_WIN_MAX 24 -> unlimited. Both mints
+green — the unlimited mint is the FAR SEAT'S FIRST REAL FLIGHT
+(the compiler's own monster fns seat through x28, 3:44.8) — but
+the verdict is NEUTRAL: cuts 5890 -> 6706 (+816), child proxy
+(compiles the compiler to wasm) 4:32.8 vs 4:33.4 same-day
+baseline — inside noise. THE INSTRUMENTED MINT'S MAP: 103,969 RC
+ops seen, 6,706 cut — 6.4%. The budget was never the binder; the
+LAWS are (the window scan is BLOCK-LOCAL, plain Refs and Weaks
+refuse outright, borrowed anchors close windows). The
+substitution class's 1.38x territory is real but it lives in the
+97k uncut ops — the next class needs cross-block windows or an
+ownership-transfer analysis, not the knob. The budget stays 24 in
+the tree (neutral knob, no landing); the split-frame seat it
+blocked is open for whoever designs that class.
