@@ -1324,6 +1324,24 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
             {
               let mut park3: Vec[Val] = Vec.default();
               park3.push(pair3);
+              // THE PAIR-LANE MIRROR (the A-class row-tail find):
+              // the walk's park set rides BOTH pair lanes as bases
+              // (pargs = [pr, pr+1, ...args]) — the tail rule off
+              // the second lane drags ITS row tails into the park,
+              // and the scan must mark exactly what the park parks:
+              // pushing only the base here left lane tails unseated
+              // — the masked -1 slot wrote [sp,#-8] every loop
+              // iteration (the xmini stack smash; the same latent
+              // defect crashed algorithms_test and props_test at
+              // HEAD whenever the live-across interval accident
+              // did not seat the tail — std fixtures never rode a
+              // native gate lane, so nothing saw it)
+              match pair3 {
+                Val.Reg(pr4) => {
+                  park3.push(Val.Reg(pr4 + 1));
+                },
+                _ => {},
+              }
               let mut pc3: usize = 0;
               while pc3 < cargs3.len() {
                 park3.push(cargs3.get(pc3).get());

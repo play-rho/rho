@@ -3014,6 +3014,14 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     mn_ret(mut a);
     return Result.Ok(0);
   }
+  if name == "k.rn_norm" {
+    // THE A-CLASS LEAF'S AMD64 SEAT (the identity): k.retain
+    // returns p unchanged (rax = rdi) — the elision's call-form
+    // substitution needs exactly that minus the count traffic
+    mn_mov_r64_r64(mut a, 0, 7);
+    mn_ret(mut a);
+    return Result.Ok(0);
+  }
   if name == "k.retain" {
     // rdi = p -> rax = p; [p]++ (the i32 count lane). THE ZERO
     // GUARD (the wasm pool-guard's native twin): a None row's

@@ -1908,8 +1908,15 @@ fn rc_op_names(o: IrOp, r: u32) -> bool {
 // the window.
 fn rc_def_owns(o: IrOp) -> bool {
   match o {
-    IrOp.Call(_, _) => {
-      return true;
+    // THE ALLOCATOR EXCEPTION (the dmini find): k.alloc and its
+    // family return rc=0 blocks — the +1 comes from the retain
+    // the lower emits at the binding, NOT the call. An alloc-
+    // anchored window opens on an anchor with no count of its
+    // own: the interior release fires the walker at 0 mid-window
+    // (the mini printed orig=0 — the read raced its own drop,
+    // and the full clone_test poisoned the free lists)
+    IrOp.Call(nm, _) => {
+      return nm != "k.alloc" && nm != "k.buf_alloc" && nm != "nalloc";
     },
     IrOp.CallFn(_, _, _) => {
       return true;
@@ -1993,7 +2000,23 @@ fn rc_op_pure(o: IrOp) -> bool {
 // add, a shape the isel's ref-width guard already owns (a Ref dst
 // forces the 64-bit domain — the W-form would truncate a full
 // pointer, which is also why Weak stays off the cut)
-fn rc_push_copy(mut f: IrFunc, mut ni: Vec[Inst], d: u32, r: u32, ty: IrTy) {
+fn rc_push_copy(mut f: IrFunc, mut ni: Vec[Inst], d: u32, r: u32, ty: IrTy, mac: i32) {
+  // THE REF WINDOW CLASS (the A-class cut): the substitution rides
+  // k.rn_norm on EVERY road — mac's leaf normalizes (the dual
+  // test + x27, k.retain's own boundary contract), the linux and
+  // amd64 seats are the identity twin — because a call dst seats
+  // x0 WHOLE (no ref-width guard needed) and never touches
+  // reg_tys. The bitwise +0 copy truncated in the W-form (the
+  // dst's padded I64 entry defeats the isel's ref-width guard),
+  // and RETYPING the dst dissolved row lanes (a Fn2 pair's lane 1
+  // lost its slot — the masked [sp,#-8] park store). The call
+  // disturbs nothing the coloring groups by
+  if ty == IrTy.Ref {
+    let mut ca: Vec[Val] = Vec.default();
+    ca.push(Val.Reg(r));
+    ni.push(Inst { dst: d, op: IrOp.Call("k.rn_norm", ca) });
+    return;
+  }
   if ty == IrTy.Buf2 || ty == IrTy.Fn2 {
     let t0 = f.vreg(IrTy.I64);
     ni.push(Inst { dst: t0, op: IrOp.SlotGet(0, Val.Reg(r), 0) });
@@ -2008,7 +2031,7 @@ fn rc_push_copy(mut f: IrFunc, mut ni: Vec[Inst], d: u32, r: u32, ty: IrTy) {
   }
   ni.push(Inst { dst: d, op: IrOp.Bin(BinKind.Add, Val.Reg(r), Val.I64(0)) });
 }
-fn native_rc_elide(mut f: IrFunc) -> i64 {
+fn native_rc_elide(mut f: IrFunc, mac: i32) -> i64 {
   let mut dropped: i64 = 0;
   // THE WINDOW BUDGET: the copy's fresh rows cost the slot coloring
   // a little reuse per window, and a fn whose frame already rides
@@ -2137,7 +2160,7 @@ fn native_rc_elide(mut f: IrFunc) -> i64 {
                 // window budget law is the pass's own; the immortal
                 // arm now rides it (the release-side drop stays
                 // uncapped — a dropped call plants no rows)
-                rc_push_copy(mut f, mut ni, ins.dst, r, ty);
+                rc_push_copy(mut f, mut ni, ins.dst, r, ty, mac);
                 // the copy's row IS the immortal (bitwise r) — mark
                 // it so the matching release of the ROW drops too
                 // (the table cannot see through the copy's parks)
@@ -2148,7 +2171,7 @@ fn native_rc_elide(mut f: IrFunc) -> i64 {
                 wins = wins + 1;
                 cut = true;
               } else {
-                if RC_ELIDE_WIN > 0 && rc_elide_ty_ok(ty) && wins < RC_ELIDE_WIN_MAX && r as usize < nr && owns.get(r as usize).get() {
+                if RC_ELIDE_WIN > 0 && (rc_elide_ty_ok(ty) || ty == IrTy.Ref) && wins < RC_ELIDE_WIN_MAX && r as usize < nr && owns.get(r as usize).get() {
                   // the window scan: the FIRST release of d whose
                   // in-between insts keep the anchor's +1 alive —
                   // and the anchor-ownership law at the gate: a
@@ -2201,7 +2224,7 @@ fn native_rc_elide(mut f: IrFunc) -> i64 {
                     // un-elided rewrite would have emitted, minus
                     // the two kernel calls; the window's own body
                     // rides on into the new stream untouched
-                    rc_push_copy(mut f, mut ni, d, r, ty);
+                    rc_push_copy(mut f, mut ni, d, r, ty, mac);
                     // the body rides on untouched EXCEPT the
                     // immortal releases inside it (the pool guard
                     // no-ops them anywhere they sit — a literal
@@ -2265,7 +2288,7 @@ fn native_rc_elide(mut f: IrFunc) -> i64 {
   }
   return dropped;
 }
-fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
+fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig], mac: i32) -> string {
   // pad the type rows so the fresh vregs index true (a fixup
   // const vreg grows lanes only; I64 is its true scalar class)
   while f.reg_tys.len() < f.next_reg as usize {
@@ -2274,7 +2297,7 @@ fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
   // N1.2: the elision first — the copy downgrades and drops land
   // before any kernel call exists; the rewrite below owns the rest
   {
-    let el = native_rc_elide(mut f);
+    let el = native_rc_elide(mut f, mac);
     if el > 0 {
       eprintf("native: rc elision cut {} calls in {}\n", el, f.name);
     }
@@ -4767,7 +4790,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               {
                 let mut fi: usize = 0;
                 while fi < funcs.len() {
-                  let rce = native_lower_rc(mut funcs.get(fi).get(), sigs);
+                  let rce = native_lower_rc(mut funcs.get(fi).get(), sigs, mac);
                   if rce != "" {
                     return Result.Err(rce);
                   }
@@ -5044,6 +5067,9 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                 rt.push("k.buf_alloc");
                 rt.push("k.sretain");
                 rt.push("k.srelease");
+                // the A-class elision's leaf (every road: mac
+                // normalizes, the others ride the identity twin)
+                rt.push("k.rn_norm");
                 // THE WEAK FAMILY (the wasm kernel_core twin — the
                 // ledger's kernel-surface law: every family the
                 // lower can emit needs its native seats)
@@ -5574,7 +5600,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                         match b8.insts.get(ii8).get().op {
                           IrOp.Call(tn8, _) => {
                             if len(tn8) as i32 >= 2 && tn8[0] == 107 && tn8[1] == 46 {
-                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.wretain" && tn8 != "k.weak_get" && tn8 != "k.wrelease" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.slice_copy" && bad == "" {
+                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.rn_norm" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.wretain" && tn8 != "k.weak_get" && tn8 != "k.wrelease" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.slice_copy" && bad == "" {
                                 bad = tn8;
                               }
                             }

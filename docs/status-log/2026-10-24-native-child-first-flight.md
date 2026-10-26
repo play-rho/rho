@@ -394,3 +394,57 @@ and correct; the WSEL selector, the dumps, and every trace ride
 must ALSO mark its lanes in slot_needs (or the park must grant a
 slot on demand BEFORE the frame is sized — impossible mid-walk;
 the pre-pass is the seat).
+
+---
+### 2026-10-26 (session 93) — THE A-CLASS LANDS: the Ref window class cuts 22,516 ops (3.36x) and the native self-compile drops 7:49.44 -> 5:41 (1.37x user time, 1.40x in the best run) — three laws en route, one of them a latent HEAD defect the landing heals
+
+The registered entry (an arg joins cargs between the passes)
+unraveled in one probe: nothing joins — the PARK's set is
+[Reg(pr), Reg(pr+1), ...args] (BOTH pair lanes as bases; the tail
+rule off lane 1 drags ITS row tails into the park) while the
+SCAN's set carried only the pair base. THE PAIR-LANE MIRROR: the
+scan now pushes the second lane too — it marks exactly what the
+park parks. Vreg 13 seated at slot 8 (stock's own seat), the
+xmini stack smash gone. THE SAME ASYMMETRY IS A LATENT HEAD
+DEFECT: algorithms_test and props_test SEGFAULT at pristine HEAD
+(the live-across interval accident that seated their tails does
+not hold there) — std fixtures never rode a native gate lane, so
+nothing ever saw it; the mirror heals both (the differential
+scan's only remaining "diffs" are those two rows, patched green
+vs stock crashing).
+
+THE SECOND LAW (the allocator exception): clone_test still
+crashed — the dmini strip printed orig=0 (should be 1). k.alloc
+returns rc=0 blocks; the +1 comes from the retain at the binding,
+NOT the call — but rc_def_owns's Call arm marked alloc results
+owned, so a window anchored on one opened with no count of its
+own and the interior release fired the walker at 0 mid-window
+(the read raced its own drop; the full clone_test poisoned the
+free lists — the x11=9 freelist pop). rc_def_owns now excludes
+k.alloc/k.buf_alloc/nalloc. THE THIRD LAW (the call-form
+substitution, from the prior session): k.rn_norm on every road —
+mac's leaf is k.retain's own dual-test boundary minus the count
+ops (word-for-word pinned in the battery, finish_branches — the
+raw finish() leaves the branch offsets zero, the artifact pins
+ride the resolved form), linux/amd64 are the identity twin.
+
+THE MEASURED ARC (all on this tree's own module, the sandbox
+method): mint 3:42.2 green, cuts 6,706 -> 22,516 (1,236 fns);
+the differential scan across print/std/lang fixtures IDENTICAL to
+stock everywhere stock runs; the child proxy (compiles the
+compiler to wasm) 4:32.27 -> 3:39.67 same-day pair (1.24x); THE
+FULL NATIVE SELF-COMPILE 7:49.44 -> 5:41.07 (465.76s -> 339.76s
+user = 1.37x; the best run 325.18s = 1.43x) — F's 1.38x prototype
+number CONFIRMED; codesign valid; THE GRANDCHILD SEED CANARY
+BYTE-IDENTICAL (the ring law holds through the elided child).
+F's number was real; the budget knob was never the binder.
+
+Pins: tests/ir/native97.rho (the allocator-exception shape —
+the clone chain, the shallow alias, the mutation through it) +
+battery_native +2 rows (the E2E build row x3 roads + wasm; the
+three leaves' bytes — mac word-for-word, the twins ret-only /
+mov rax,rdi;ret), 141/141. Verification: the gate green whole in
+this commit's own run. The <=2s ledger: 5:41 cold; the next
+levers stay module parallelism and the warm cache, and the A-class
+frame is proven — deeper classes (cross-block windows, D=1,971)
+now have both the seat and the method.

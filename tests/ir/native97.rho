@@ -1,0 +1,41 @@
+// native97.rho — the A-class RC elision's law fixture: the
+// allocator-exception shape. `orig` is a k.alloc result (rc=0 —
+// the +1 comes from the retain at the binding, NOT the call), so
+// a Ref window anchored on it would open with no count of its
+// own and the interior release fires the walker at 0 mid-window:
+// the read raced its own drop and printed orig=0 (the mini that
+// found the law; the full clone_test poisoned the free lists on
+// the same shape). The clone chain, the shallow alias, and the
+// mutation-through-alias exercise the retained-temp lanes the
+// k.rn_norm substitution seats.
+struct Inner {
+  n: i32,
+}
+struct Outer {
+  inner: Inner,
+}
+impl Clone for Inner {
+  fn clone(self) -> Self {
+    return Inner { n: self.n };
+  }
+}
+impl Clone for Outer {
+  fn clone(self) -> Self {
+    return Outer { inner: self.inner.clone() };
+  }
+}
+fn deep() -> i32 {
+  let orig = Outer { inner: Inner { n: 1 } };
+  let mut cp = orig.clone();
+  cp.inner.n = 5;
+  printf("orig={} cp={}\n", orig.inner.n, cp.inner.n);
+  let mut shallow = orig;
+  shallow.inner.n = 9;
+  printf("shared={}\n", orig.inner.n);
+  return 0;
+}
+fn main() -> i32 {
+  deep();
+  printf("done\n");
+  return 0;
+}
