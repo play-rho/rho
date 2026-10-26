@@ -448,3 +448,44 @@ this commit's own run. The <=2s ledger: 5:41 cold; the next
 levers stay module parallelism and the warm cache, and the A-class
 frame is proven — deeper classes (cross-block windows, D=1,971)
 now have both the seat and the method.
+
+---
+### 2026-10-26 (session 93, later) — the post-A-class profile: the remaining 5:41 lives in the RT KERNEL BAND (the rc dual-test pair, the string builders, the normalizers), and the x26 hoist attempt (its own honest break)
+
+THE PROFILE (timestamped phase timeline + slide-corrected raw-byte
+decode of the sample PCs — trace-time offsets drift from the final
+layout, so byte-level decode of the SAMPLED binary is the only
+truth): lower = 226 of 228 seconds (99% of wall; per-module cost
+uniform, ~26ms/fn); inside it the hot code is NOT user fns but
+the RT BAND — the top shapes by raw bytes: the 2GiB DUAL-TEST
+PAIR (movz x10,#0; movk x10,#0x8000,lsl16; cmp) riding EVERY
+remaining rc boundary call (retain/sretain/release/rn_norm/
+srelease — ~81k uncut ops each paying 2 instructions + fetches
+to rebuild a constant), the k.alloc ladder/scrub loops, and the
+string-append family. An earlier fn-map mapping that named
+hash_fold_row 59.5% was WRONG (the map came from a differently-
+laid-out traced child — the zero-call probe disproved it in one
+run; the raw-byte decode is the correction).
+
+THE x26 HOIST (attempted, NOT landed): x26 = the free callee-
+saved register (the x28 far seat's twin), 2GiB set once at the
+entry head, every dual test becomes a single cmp — 21 sites
+replaced (18 rt triples + 3 cbz-variants + 2 isel recons).
+xmini/clone/drop_generic green; collections_test dies at rc=139
+in a byte-copy loop reading a bad string pointer, x26 correctly
+holding 2GiB at the crash — the break survived the systematic
+sweep (no leftover cmp sites, no x26 clobberers in the pool or
+rt, the cbz-variant order preserved). The experiment rides
+/tmp/hx for the next session (the candidate nobody checked: the
+ISEL's 2 replaced recons — revert just those two and retest;
+their load-path normalize may interact with the load's OWN x10
+usage downstream).
+
+THE STRATEGIC MAP for the <=2s ledger: the remaining cost is
+per-OP rt overhead on an ~81k-op mass — the levers in yield
+order: (1) the ownership-transfer class (the 32k window-closed
+Refs — the real next elision), (2) the x26 hoist (once the break
+falls), (3) cross-block D (+2k), (4) module parallelism (the
+structural 2-4x, multi-session). The A-class's 1.37-1.43x was
+the proof the method scales; the seat and the toolchain are all
+in the tree or the sandboxes.
