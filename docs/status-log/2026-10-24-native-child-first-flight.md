@@ -900,3 +900,36 @@ given the layout) — or accept the warm cmp table as the
 SEQUENTIAL default (run the same warm pass before the seq loop;
 both roads see identical tables, the byte law closes by
 construction).
+
+---
+### 2026-10-27 (session 95, morning) — THE SYMMETRIC WARM closes the fifth law: ZERO divergent fns (2263/2263 identical IR digests); the byte law stands at 34 BYTES (two movz pool offsets +1, the signature cascade)
+
+THE SYMMETRIC WARM (the byte law's closer): the sequential road
+now runs the SAME wave-0 warm pass (fork 1 warm worker, collect
+the four delta streams, driver-frame replay — instances rebuilt
+via layout_of_inst with the real ck, boxes seated, slices/cmps/
+enums keyed) BEFORE its own loop — both roads lower against
+IDENTICAL tables from fn 0. THE PROOF CASCADE: all four fixtures
+PARK:4 == PARK:0 byte-exact; THE FULL SELF-COMPILE: **zero
+divergent fns** (the per-fn stamp digest over all 2263 — every
+WalkStampId/WalkStamp/EqStep/HashStep id identical). THE BYTE
+LAW: 34 bytes remain (was 7,969,848) — TWO movz x2,#imm pool
+loads at 0x201b0/0x20314 differing by exactly +1 (imm16 2054→
+2055, 2048→2049: one pool ENTRY before offset 2048 is one byte
+longer on the par road) plus the 32-byte code-signature cascade.
+The remaining suspect: the value pool's first-use seat — the
+worker lowers with a PER-WORKER pool and the parent's
+lower_native_pool re-seats; a one-entry dedup drift between the
+worker's pool and the parent's rebuild is the named next probe
+(dump the pool table both roads — the builder's own table, one
+print, minutes).
+
+THE TIMING (honest, probes still compiled in): par 4:20.39 wall
+/ 367.67s user vs seq 16:36.27 / 987.93s (the seq road now pays
+the symmetric warm's 2x lower — the PAR road is the artifact
+road; its fair baseline vs the OLD seq 7:26.90/443.42s is
+1.71x wall / 1.20x user with the warm included, and the warm is
+removable from the par road now that the completion law retired
+the instance registries — the next cut trims wave-0 to the cmp/
+box surface only). The probes ride stderr and add image bytes;
+the landed cut strips them.
