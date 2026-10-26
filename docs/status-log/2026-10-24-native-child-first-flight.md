@@ -857,3 +857,46 @@ between the fork and the byte-perfect child is now named and
 costed. /tmp/fx carries the whole body with every probe.
 
 ### Session 94 final datum (03:50): wave-0 ATTEMPTED same-night — fixtures 97/96 stay green, 98/100 REGRESS (the warm table changes the real wave's lowering vs the cold sequential walk — the fifth law cuts BOTH ways); the stamp-digest bisect on native98 (seconds per cycle) is the next session's first move. /tmp/fx carries wave-0 live; the repo stays docs-only.
+
+---
+### 2026-10-27 (session 95, dawn) — THE COMPLETION LAW LANDS IN THE SANDBOX + the idempotent box law; fixtures ALL GREEN; the last 11 divergences named: the CHECKER-RE-ENTRY fns (the cmp/eq registry's own warm-up law)
+
+THE CUT 2C STACK (all in /tmp/fx, all fixture-proven): (1) THE
+COMPLETION LAW — assign_layouts pre-registers every generic
+STRUCT instance from ck.ginsts (its own deterministic check
+order) and assign_es every generic ENUM instance; the lazy
+first-use registration retires and the table is COMPLETE before
+any fn lowers. (2) THE IDEMPOTENT BOX LAW — low_closure reuses
+a seated capture box by its unique fn-name key on re-lower (the
+bug the WK-probe caught was a one-line overwrite: `wid = reuse`
+immediately clobbered by the unconditional `wid = len+1`).
+(3) Wave-0 rides fresh tables (the warm workers lower against
+assign-layouts-fresh state; the four delta streams ride home
+through bare mut Vecs — the reliable copy-out law — and the
+DRIVER replays them in its own frame: instances REBUILT via
+layout_of_inst with the real ck, closure boxes seated as
+projections).
+
+PROOF: all four fixtures (97/96/98/**100**) PARK:4 == PARK:0
+byte-exact. THE SELF-COMPILE: 3:53.19 wall / 349.37s user (par)
+vs 7:26.90 / 443.42s (seq) — 1.9x wall, user -21%.
+
+THE REMAINING ELEVEN (identical before and after the completion
+law — the law correctly retired the INSTANCE registries, these
+are a different surface): check_impl_decl 28→307,
+variant_ctor_ty 0→9, field_ty 0→342, stmt_check 0→9,
+match_exhaustive 0→9, payload_slots 10→16, low_method 28→307,
+fmt_hole 0→9, tuple_show_parked 0→9, low_generic_target 63→342
+(+1 more) — ALL CHECKER-RE-ENTRY fns (expr_ty paths the lower
+re-enters) whose LOWERING OUTCOME differs: seq emits NO registry
+op, par emits ONE (ids 9/307/342 = the cmp/eq band) at the SAME
+inst count — the compare registry's own warm-up law (a pre-
+planned cmp entry makes the lower emit an EqStep/HashStep
+directly; cold it emits a different op of the same count). THE
+REGISTERED FINAL MOVE: complete the cmp registry the same way —
+pre-register every impl-Eq type's layout in the completion pass
+(the checker knows the Eq impls; cmp_plan_of is deterministic
+given the layout) — or accept the warm cmp table as the
+SEQUENTIAL default (run the same warm pass before the seq loop;
+both roads see identical tables, the byte law closes by
+construction).
