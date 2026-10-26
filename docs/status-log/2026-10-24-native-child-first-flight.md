@@ -369,3 +369,28 @@ seats x0 whole (no ref-width guard needed) and never touches
 reg_tys, so the row structure and its slot law stay intact. That
 plus the park-needs-a-slot guard (the R5 pattern) is the class's
 landing shape.
+
+THE SECOND DEFECT'S LAST THREAD (the session's final probes, the
+hard stop): the causal chain is now complete to the marking. The
+cut drops Release(13) -> vreg 13's interval shrinks [20,27] to
+[20,22] -> the live-across marking at the mid-window sretain call
+(stock's accidental slot source) vanishes -> the coloring never
+seats 13 -> slot_of[13] stays -1 (the pre-fill) -> the CallFn
+park's row-tail clause stores at the masked -1 (-8 & 4095 = 4095
+-> [sp,#0x7ff8]). The attempted fixes: the row-tail slot law
+(marking args' tails unconditionally in the needs-scan) did NOT
+take — because the needs-scan sees the CallFn's args as (11, 27)
+while the walk's park sees (11, 12, 27): **AN ARG IS GAINED
+BETWEEN THE PASSES** — the elem row's Reg(12) joins cargs after
+the needs-scan ran. Where that insertion happens (the params
+landing's pm? the walk's own arg materialization? a second
+pass over a rewritten stream?) is the next session's entry
+point — one probe: dump cargs at BOTH passes with the block/inst
+index, and bisect the pass order in isel_one_mac_arm64's head.
+The call-form substitution (k.rn_norm on every road, the
+identity twins built for linux/arm64 and amd64) is in the sandbox
+and correct; the WSEL selector, the dumps, and every trace ride
+/tmp/rcx. THE LAW for landing: whatever pass inserts the row arg
+must ALSO mark its lanes in slot_needs (or the park must grant a
+slot on demand BEFORE the frame is sized — impossible mid-walk;
+the pre-pass is the seat).
