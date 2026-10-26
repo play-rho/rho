@@ -817,3 +817,41 @@ driver's dump path) on the SAME tree with PARK:0 vs PARK:4,
 diff the two IR texts; the first divergent fn names the
 registry. /tmp/fx carries everything (the probes, the persisted
 fragments, the bisector skeleton in driver/zz_rp595.rho).
+
+---
+### 2026-10-27 (session 94, 03:20 close-out) — THE FIFTH LAW (the bisect's verdict): THE LOWER IS REGISTRY-WARM-UP-ORDER-DEPENDENT — 27 fns' IR differs structurally; wave-0 pre-warming is the registered design
+
+THE BISECT CASCADE (three digests, all decisive): (1) the fn
+digest (name + inst count over the reassembled funcs) — 2347/2347
+IDENTICAL; (2) the rc-elision cut totals — 23,404 == 23,404;
+(3) THE STAMP DIGEST (per-fn rolling hash over WalkStampId/
+WalkStamp/EqStep/HashStep ids) — **27 fns DIVERGE** (first:
+check_impl_decl 28 vs 307; variant_ctor_ty seq=0 par=9 — a fn
+with NO registry ops in sequential HAS one in parallel at the
+same inst count). Wave-2 exonerated (wave-1-only builds show the
+same divergence).
+
+THE LAW: the lazy registries do not just NAME things — they feed
+BACK into lowering behavior. A generic instance's layout_of_inst
+CREATES the layout (assigning walker = len+1, stamping the IR)
+when absent but REUSES silently when present; the cmp registry's
+marker/plan dance likewise. Sequential at ordinal N has every
+registration from ordinals 0..N-1; worker k at its ordinal N has
+only ITS OWN stride's — so the worker lowers a STRUCTURALLY
+different IR for fns whose behavior crosses the warm-up state.
+The renumbering remap cannot heal an IR that differs in shape.
+
+THE REGISTERED DESIGN (cut 2c): WAVE-0 PRE-WARMING — a first
+parallel wave lowers every ordinal DISCARDING the IR but
+collecting the four delta streams; the parent replays them into
+its tables (every key now known); the REAL workers then fork
+against the fully-warmed tables and their lowering becomes
+lookup-only (order-invariant, deterministic IR). Cost: 2x the
+parallel lower (~2x90s) — still ~2x total vs sequential. The
+alternative (making the lower warm-up-invariant at the source:
+layout_of_inst stamping the walker at USE when absent) is a
+compiler-semantics change with its own determinism proof. The
+session's ledger: the parallel self-compile FLIES (3:01 vs 6:55,
+user -27%), all four fixtures byte-exact, and the last law
+between the fork and the byte-perfect child is now named and
+costed. /tmp/fx carries the whole body with every probe.
