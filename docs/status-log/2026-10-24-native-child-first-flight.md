@@ -328,3 +328,31 @@ The honest speed ledger: the A-class is the real territory (the
 only lever measured to move the cut count at scale), it is one
 defect away from measurable — and the split-frame seat it needed
 is landed and proven.
+
+THE SECOND DEFECT'S FULL MECHANISM (chased to the word, same
+evening): the crash is NOT recursion — it is `str x3,[sp,#0x7ff8]`
+emitted INSIDE Vec.each's callback park, executing every loop
+iteration, marching nothing — writing 32KB past a 96-byte frame
+until the guard page. The chain: sel.slot_of is pre-filled -1
+(arm64_isel:1141); the copy's dst vreg 13 parks at the CallFn
+with slot -1; off = -1*8 = -8; the near form's mask
+`(-8/8 & 4095)` = 4095 → imm12 4095 → [sp,#0x7ff8]. VREG 13 =
+LANE 1 OF THE FN2 CALLBACK ROW (11,12)+(12,13) — the CallFn's
+args park row tails unconditionally, and stock assigns slot 8 to
+the same vreg 13 (verified by trace: SSTOCK13 slot=8) through a
+path the cut disturbs — the needs-scan's CallFn arm (1315-1348)
+should mark it and every gate checks green on paper; the precise
+law that stock's 13 rides and the cut's 13 loses is the one open
+question (next probe: slot_needs[13] + the coloring's order
+membership at 2870 in both builds). The tools that cracked it,
+all in /tmp/rcx: the WSEL selector (per-window cut control), the
+window/operand IR dumps, the EACHIMG image-byte dump via
+label_offset, the NEGSLOT/PARK13/ARGPARK isel traces, and the
+lldb watchpoint (the Vec's count NEVER moved — the object was
+never the victim; the stack was). THREE genuine laws recorded
+for whoever finishes: (1) the W-form retyping law (landed in the
+sandbox, correct); (2) A HOMED VREG THAT PARKS MUST HAVE A SLOT —
+the R5 pre-pass pattern extended to every park clause is the
+likely fix; (3) the mask `& 4095` on negative offsets is a
+silent-corruption seat — a named refusal (or the far seat's
+`off > 32760` extended to `off < 0`) belongs in the helpers.
