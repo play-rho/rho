@@ -1,0 +1,1084 @@
+// irser.rho — the IR fragment codec (the fork-parallel native
+// build's wave-1 channel): IrFunc -> bytes -> IrFunc, exact. The
+// lower is 68% of the native self-build's wall; forked workers
+// lower strided work items and ship the IR back through files —
+// the parent reassembles IN ORDINAL ORDER and the existing
+// sequential tail (rewrites, walker/eq synth, isel inputs) runs
+// untouched: byte-identity with the sequential build holds by
+// construction, pinned by the par0-vs-parK artifact diff.
+//
+// The encoding is a flat little-endian byte stream: u8 tags ride
+// declaration order (IrOp's 32 variants, Val's 4, IrTy's 18,
+// BinKind 17, CmpKind 15, Term 5); lengths are u32; i64/u64 ride
+// as two u32 halves (no u64 push on the byte vec). F64v rides
+// std.wasm.f64_bits + the local inverse (the round-trip probe
+// zz_f64t pinned it over both zeros, inf, subnormals, and nan's
+// canonical fold — bits(of_bits(bits(v))) == bits(v)).
+use std.collections.Vec;
+use std.wasm.f64_bits;
+use ir.IrFunc;
+use ir.Inst;
+use ir.IrOp;
+use ir.Val;
+use ir.Term;
+use ir.IrBlock;
+use ir.IrParam;
+use ir.IrTy;
+use ir.CmpKind;
+use ir.BinKind;
+// ---- the write side ---------------------------------------------------------
+pub fn ser_u8(mut b: Vec[u8], v: u8) {
+  b.push(v);
+}
+pub fn ser_u32(mut b: Vec[u8], v: u32) {
+  b.push((v & 255) as u8);
+  b.push((v >> 8 & 255) as u8);
+  b.push((v >> 16 & 255) as u8);
+  b.push((v >> 24 & 255) as u8);
+}
+pub fn ser_i32(mut b: Vec[u8], v: i32) {
+  ser_u32(mut b, v as u32);
+}
+pub fn ser_i64(mut b: Vec[u8], v: i64) {
+  ser_u32(mut b, (v as u64 & 4294967295) as u32);
+  ser_u32(mut b, (v as u64 >> 32 & 4294967295) as u32);
+}
+pub fn ser_u64(mut b: Vec[u8], v: u64) {
+  ser_u32(mut b, (v & 4294967295) as u32);
+  ser_u32(mut b, (v >> 32 & 4294967295) as u32);
+}
+pub fn ser_str(mut b: Vec[u8], s: string) {
+  ser_u32(mut b, len(s) as u32);
+  let mut i: usize = 0;
+  while i < len(s) {
+    b.push(s[i]);
+    i = i + 1;
+  }
+}
+pub fn ser_ty(mut b: Vec[u8], t: IrTy) {
+  match t {
+    IrTy.I8 => {
+      ser_u8(mut b, 0);
+    },
+    IrTy.I16 => {
+      ser_u8(mut b, 1);
+    },
+    IrTy.I32 => {
+      ser_u8(mut b, 2);
+    },
+    IrTy.I64 => {
+      ser_u8(mut b, 3);
+    },
+    IrTy.U8 => {
+      ser_u8(mut b, 4);
+    },
+    IrTy.U16 => {
+      ser_u8(mut b, 5);
+    },
+    IrTy.U32 => {
+      ser_u8(mut b, 6);
+    },
+    IrTy.U64 => {
+      ser_u8(mut b, 7);
+    },
+    IrTy.F32 => {
+      ser_u8(mut b, 8);
+    },
+    IrTy.F64 => {
+      ser_u8(mut b, 9);
+    },
+    IrTy.Bool => {
+      ser_u8(mut b, 10);
+    },
+    IrTy.Ref => {
+      ser_u8(mut b, 11);
+    },
+    IrTy.EnumAs(n) => {
+      ser_u8(mut b, 12);
+      ser_u32(mut b, n);
+    },
+    IrTy.Buf2 => {
+      ser_u8(mut b, 13);
+    },
+    IrTy.Fn2 => {
+      ser_u8(mut b, 14);
+    },
+    IrTy.Weak => {
+      ser_u8(mut b, 15);
+    },
+    IrTy.Shared => {
+      ser_u8(mut b, 16);
+    },
+    IrTy.V128 => {
+      ser_u8(mut b, 17);
+    },
+  }
+}
+pub fn ser_val(mut b: Vec[u8], v: Val) {
+  match v {
+    Val.Reg(r) => {
+      ser_u8(mut b, 0);
+      ser_u32(mut b, r);
+    },
+    Val.I64(x) => {
+      ser_u8(mut b, 1);
+      ser_i64(mut b, x);
+    },
+    Val.F64v(x) => {
+      ser_u8(mut b, 2);
+      ser_u64(mut b, f64_bits(x));
+    },
+    Val.StrV(s) => {
+      ser_u8(mut b, 3);
+      ser_str(mut b, s);
+    },
+  }
+}
+pub fn ser_bin(mut b: Vec[u8], k: BinKind) {
+  match k {
+    BinKind.Add => {
+      ser_u8(mut b, 0);
+    },
+    BinKind.Sub => {
+      ser_u8(mut b, 1);
+    },
+    BinKind.Mul => {
+      ser_u8(mut b, 2);
+    },
+    BinKind.DivS => {
+      ser_u8(mut b, 3);
+    },
+    BinKind.DivU => {
+      ser_u8(mut b, 4);
+    },
+    BinKind.RemS => {
+      ser_u8(mut b, 5);
+    },
+    BinKind.RemU => {
+      ser_u8(mut b, 6);
+    },
+    BinKind.Shl => {
+      ser_u8(mut b, 7);
+    },
+    BinKind.ShrS => {
+      ser_u8(mut b, 8);
+    },
+    BinKind.ShrU => {
+      ser_u8(mut b, 9);
+    },
+    BinKind.And => {
+      ser_u8(mut b, 10);
+    },
+    BinKind.Or => {
+      ser_u8(mut b, 11);
+    },
+    BinKind.Xor => {
+      ser_u8(mut b, 12);
+    },
+    BinKind.FAdd => {
+      ser_u8(mut b, 13);
+    },
+    BinKind.FSub => {
+      ser_u8(mut b, 14);
+    },
+    BinKind.FMul => {
+      ser_u8(mut b, 15);
+    },
+    BinKind.FDiv => {
+      ser_u8(mut b, 16);
+    },
+  }
+}
+pub fn ser_cmp(mut b: Vec[u8], k: CmpKind) {
+  match k {
+    CmpKind.Eq => {
+      ser_u8(mut b, 0);
+    },
+    CmpKind.Ne => {
+      ser_u8(mut b, 1);
+    },
+    CmpKind.LtS => {
+      ser_u8(mut b, 2);
+    },
+    CmpKind.LtU => {
+      ser_u8(mut b, 3);
+    },
+    CmpKind.GtS => {
+      ser_u8(mut b, 4);
+    },
+    CmpKind.GtU => {
+      ser_u8(mut b, 5);
+    },
+    CmpKind.LeS => {
+      ser_u8(mut b, 6);
+    },
+    CmpKind.LeU => {
+      ser_u8(mut b, 7);
+    },
+    CmpKind.GeS => {
+      ser_u8(mut b, 8);
+    },
+    CmpKind.GeU => {
+      ser_u8(mut b, 9);
+    },
+    CmpKind.FEq => {
+      ser_u8(mut b, 10);
+    },
+    CmpKind.FNe => {
+      ser_u8(mut b, 11);
+    },
+    CmpKind.FLt => {
+      ser_u8(mut b, 12);
+    },
+    CmpKind.FGt => {
+      ser_u8(mut b, 13);
+    },
+    CmpKind.FLe => {
+      ser_u8(mut b, 14);
+    },
+    CmpKind.FGe => {
+      ser_u8(mut b, 15);
+    },
+  }
+}
+fn ser_vals(mut b: Vec[u8], vs: Vec[Val]) {
+  ser_u32(mut b, vs.len() as u32);
+  let mut i: usize = 0;
+  while i < vs.len() {
+    ser_val(mut b, vs.get(i).get());
+    i = i + 1;
+  }
+}
+pub fn ser_op(mut b: Vec[u8], o: IrOp) {
+  match o {
+    IrOp.Const(v) => {
+      ser_u8(mut b, 0);
+      ser_val(mut b, v);
+    },
+    IrOp.Bin(k, x, y) => {
+      ser_u8(mut b, 1);
+      ser_bin(mut b, k);
+      ser_val(mut b, x);
+      ser_val(mut b, y);
+    },
+    IrOp.Cmp(k, x, y) => {
+      ser_u8(mut b, 2);
+      ser_cmp(mut b, k);
+      ser_val(mut b, x);
+      ser_val(mut b, y);
+    },
+    IrOp.Cast(t, v) => {
+      ser_u8(mut b, 3);
+      ser_ty(mut b, t);
+      ser_val(mut b, v);
+    },
+    IrOp.Neg(v) => {
+      ser_u8(mut b, 4);
+      ser_val(mut b, v);
+    },
+    IrOp.Not(v) => {
+      ser_u8(mut b, 5);
+      ser_val(mut b, v);
+    },
+    IrOp.Simd(sub, lane, vs) => {
+      ser_u8(mut b, 6);
+      ser_u64(mut b, sub);
+      ser_i32(mut b, lane);
+      ser_vals(mut b, vs);
+    },
+    IrOp.Atomic(sub, wide, off, vs) => {
+      ser_u8(mut b, 7);
+      ser_u64(mut b, sub);
+      ser_i32(mut b, wide);
+      ser_u32(mut b, off);
+      ser_vals(mut b, vs);
+    },
+    IrOp.Call(nm, vs) => {
+      ser_u8(mut b, 8);
+      ser_str(mut b, nm);
+      ser_vals(mut b, vs);
+    },
+    IrOp.GGet(nm) => {
+      ser_u8(mut b, 9);
+      ser_str(mut b, nm);
+    },
+    IrOp.GSet(nm, v) => {
+      ser_u8(mut b, 10);
+      ser_str(mut b, nm);
+      ser_val(mut b, v);
+    },
+    IrOp.Load(t, base, off) => {
+      ser_u8(mut b, 11);
+      ser_ty(mut b, t);
+      ser_val(mut b, base);
+      ser_u32(mut b, off);
+    },
+    IrOp.Store(t, base, val, off) => {
+      ser_u8(mut b, 12);
+      ser_ty(mut b, t);
+      ser_val(mut b, base);
+      ser_val(mut b, val);
+      ser_u32(mut b, off);
+    },
+    IrOp.Retain(v) => {
+      ser_u8(mut b, 13);
+      ser_val(mut b, v);
+    },
+    IrOp.Release(v) => {
+      ser_u8(mut b, 14);
+      ser_val(mut b, v);
+    },
+    IrOp.TagOf(v) => {
+      ser_u8(mut b, 15);
+      ser_val(mut b, v);
+    },
+    IrOp.SlotGet(w, base, off) => {
+      ser_u8(mut b, 16);
+      ser_u32(mut b, w);
+      ser_val(mut b, base);
+      ser_u32(mut b, off);
+    },
+    IrOp.SlotSet(w, base, val, off) => {
+      ser_u8(mut b, 17);
+      ser_u32(mut b, w);
+      ser_val(mut b, base);
+      ser_val(mut b, val);
+      ser_u32(mut b, off);
+    },
+    IrOp.EnumCtor(vs, tag) => {
+      ser_u8(mut b, 18);
+      ser_vals(mut b, vs);
+      ser_u32(mut b, tag);
+    },
+    IrOp.BufLit(s) => {
+      ser_u8(mut b, 19);
+      ser_str(mut b, s);
+    },
+    IrOp.FnRef(nm) => {
+      ser_u8(mut b, 20);
+      ser_str(mut b, nm);
+    },
+    IrOp.CallFn(fv, vs, n) => {
+      ser_u8(mut b, 21);
+      ser_val(mut b, fv);
+      ser_vals(mut b, vs);
+      ser_u32(mut b, n);
+    },
+    IrOp.CloRef(nm, bv) => {
+      ser_u8(mut b, 22);
+      ser_str(mut b, nm);
+      ser_val(mut b, bv);
+    },
+    IrOp.EqStep(idx) => {
+      ser_u8(mut b, 23);
+      ser_u32(mut b, idx);
+    },
+    IrOp.HashStep(idx) => {
+      ser_u8(mut b, 24);
+      ser_u32(mut b, idx);
+    },
+    IrOp.MemSize => {
+      ser_u8(mut b, 25);
+    },
+    IrOp.MemGrow(v) => {
+      ser_u8(mut b, 26);
+      ser_val(mut b, v);
+    },
+    IrOp.Drop(v) => {
+      ser_u8(mut b, 27);
+      ser_val(mut b, v);
+    },
+    IrOp.WalkStamp(v, idx) => {
+      ser_u8(mut b, 28);
+      ser_val(mut b, v);
+      ser_u32(mut b, idx);
+    },
+    IrOp.WalkStampId(v, idx) => {
+      ser_u8(mut b, 29);
+      ser_val(mut b, v);
+      ser_u32(mut b, idx);
+    },
+    IrOp.WalkStampReg(v, idx) => {
+      ser_u8(mut b, 30);
+      ser_val(mut b, v);
+      ser_u32(mut b, idx);
+    },
+    IrOp.SimdV128Load(v) => {
+      ser_u8(mut b, 31);
+      ser_val(mut b, v);
+    },
+    IrOp.SimdV128Store(a2, b2) => {
+      ser_u8(mut b, 32);
+      ser_val(mut b, a2);
+      ser_val(mut b, b2);
+    },
+  }
+}
+pub fn ser_term(mut b: Vec[u8], t: Term) {
+  match t {
+    Term.Ret(v) => {
+      ser_u8(mut b, 0);
+      ser_val(mut b, v);
+    },
+    Term.Br(id, vs) => {
+      ser_u8(mut b, 1);
+      ser_u32(mut b, id);
+      ser_vals(mut b, vs);
+    },
+    Term.BrIf(c, t1, vs1, t2, vs2) => {
+      ser_u8(mut b, 2);
+      ser_val(mut b, c);
+      ser_u32(mut b, t1);
+      ser_vals(mut b, vs1);
+      ser_u32(mut b, t2);
+      ser_vals(mut b, vs2);
+    },
+    Term.Trap(s) => {
+      ser_u8(mut b, 3);
+      ser_str(mut b, s);
+    },
+    Term.Unreachable => {
+      ser_u8(mut b, 4);
+    },
+  }
+}
+pub fn ser_irfn(mut b: Vec[u8], f: IrFunc) {
+  ser_str(mut b, f.name);
+  ser_u32(mut b, f.params.len() as u32);
+  let mut i: usize = 0;
+  while i < f.params.len() {
+    ser_u32(mut b, f.params.get(i).get().reg);
+    ser_ty(mut b, f.params.get(i).get().ty);
+    i = i + 1;
+  }
+  ser_ty(mut b, f.ret);
+  ser_u8(mut b, if f.ret_void {
+    1
+  } else {
+    0
+  });
+  ser_u32(mut b, f.blocks.len() as u32);
+  let mut bi: usize = 0;
+  while bi < f.blocks.len() {
+    let blk = f.blocks.get(bi).get();
+    ser_u32(mut b, blk.id);
+    ser_u32(mut b, blk.params.len() as u32);
+    let mut pi: usize = 0;
+    while pi < blk.params.len() {
+      ser_u32(mut b, blk.params.get(pi).get().reg);
+      ser_ty(mut b, blk.params.get(pi).get().ty);
+      pi = pi + 1;
+    }
+    ser_u32(mut b, blk.insts.len() as u32);
+    let mut ii: usize = 0;
+    while ii < blk.insts.len() {
+      let ins = blk.insts.get(ii).get();
+      ser_u32(mut b, ins.dst);
+      ser_op(mut b, ins.op);
+      ii = ii + 1;
+    }
+    ser_term(mut b, blk.term);
+    bi = bi + 1;
+  }
+  ser_u32(mut b, f.next_reg);
+  ser_u32(mut b, f.reg_tys.len() as u32);
+  let mut ti: usize = 0;
+  while ti < f.reg_tys.len() {
+    ser_ty(mut b, f.reg_tys.get(ti).get());
+    ti = ti + 1;
+  }
+  ser_u32(mut b, f.reg_lanes.len() as u32);
+  let mut li: usize = 0;
+  while li < f.reg_lanes.len() {
+    ser_u32(mut b, f.reg_lanes.get(li).get());
+    li = li + 1;
+  }
+  ser_u32(mut b, f.ret_lanes.len() as u32);
+  let mut ri: usize = 0;
+  while ri < f.ret_lanes.len() {
+    ser_u32(mut b, f.ret_lanes.get(ri).get());
+    ri = ri + 1;
+  }
+  ser_u8(mut b, if f.any_defer {
+    1
+  } else {
+    0
+  });
+  ser_u8(mut b, if f.takes_box {
+    1
+  } else {
+    0
+  });
+}
+// ---- the read side ----------------------------------------------------------
+pub struct Rd {
+  pub b: []u8,
+  pub at: usize,
+  pub err: string,
+}
+pub fn rd_new(b: []u8) -> Rd {
+  return Rd { b: b, at: 0, err: "" };
+}
+pub fn rd_u8(mut r: Rd) -> u8 {
+  if r.at >= len(r.b) {
+    r.err = "irser: eof";
+    return 0;
+  }
+  let v = r.b[r.at];
+  r.at = r.at + 1;
+  return v;
+}
+pub fn rd_u32(mut r: Rd) -> u32 {
+  let a = rd_u8(mut r) as u32;
+  let b2 = rd_u8(mut r) as u32;
+  let c = rd_u8(mut r) as u32;
+  let d = rd_u8(mut r) as u32;
+  return a | b2 << 8 | c << 16 | d << 24;
+}
+pub fn rd_i32(mut r: Rd) -> i32 {
+  return rd_u32(mut r) as i32;
+}
+pub fn rd_i64(mut r: Rd) -> i64 {
+  let lo = rd_u32(mut r) as u64;
+  let hi = rd_u32(mut r) as u64;
+  return (lo | hi << 32) as i64;
+}
+pub fn rd_u64(mut r: Rd) -> u64 {
+  let lo = rd_u32(mut r) as u64;
+  let hi = rd_u32(mut r) as u64;
+  return lo | hi << 32;
+}
+pub fn rd_str(mut r: Rd) -> string {
+  let n = rd_u32(mut r);
+  let mut bs: Vec[u8] = Vec.default();
+  let mut i: u32 = 0;
+  while i < n {
+    bs.push(rd_u8(mut r));
+    i = i + 1;
+  }
+  if r.err != "" {
+    return "";
+  }
+  let v = bs.items();
+  return str_from_bytes(v, n as i32);
+}
+pub fn rd_ty(mut r: Rd) -> IrTy {
+  let t = rd_u8(mut r);
+  if t == 0 {
+    return IrTy.I8;
+  }
+  if t == 1 {
+    return IrTy.I16;
+  }
+  if t == 2 {
+    return IrTy.I32;
+  }
+  if t == 3 {
+    return IrTy.I64;
+  }
+  if t == 4 {
+    return IrTy.U8;
+  }
+  if t == 5 {
+    return IrTy.U16;
+  }
+  if t == 6 {
+    return IrTy.U32;
+  }
+  if t == 7 {
+    return IrTy.U64;
+  }
+  if t == 8 {
+    return IrTy.F32;
+  }
+  if t == 9 {
+    return IrTy.F64;
+  }
+  if t == 10 {
+    return IrTy.Bool;
+  }
+  if t == 11 {
+    return IrTy.Ref;
+  }
+  if t == 12 {
+    return IrTy.EnumAs(rd_u32(mut r));
+  }
+  if t == 13 {
+    return IrTy.Buf2;
+  }
+  if t == 14 {
+    return IrTy.Fn2;
+  }
+  if t == 15 {
+    return IrTy.Weak;
+  }
+  if t == 16 {
+    return IrTy.Shared;
+  }
+  if t == 17 {
+    return IrTy.V128;
+  }
+  r.err = "irser: bad ty tag";
+  return IrTy.I32;
+}
+pub fn f64_of_bits(b: u64) -> f64 {
+  let sign = b >> 63;
+  let be = b >> 52 & 2047;
+  let mant = b & 4503599627370495;
+  if be == 2047 {
+    if mant == 0 {
+      let mut inf = 1.7976931348623157e308 * 2.0;
+      if sign == 1 {
+        inf = -inf;
+      }
+      return inf;
+    }
+    return 0.0 / 0.0;
+  }
+  let mut v: f64 = 0.0;
+  if be == 0 {
+    v = mant as f64;
+    let mut i: i32 = 0;
+    while i < 1074 {
+      v = v * 0.5;
+      i = i + 1;
+    }
+  } else {
+    let sig = (mant + 4503599627370496) as f64;
+    v = sig;
+    let e2 = be as i32 - 1075;
+    if e2 >= 0 {
+      let mut i: i32 = 0;
+      while i < e2 {
+        v = v * 2.0;
+        i = i + 1;
+      }
+    } else {
+      let mut i: i32 = 0;
+      while i < -e2 {
+        v = v * 0.5;
+        i = i + 1;
+      }
+    }
+  }
+  if sign == 1 {
+    v = -v;
+  }
+  return v;
+}
+pub fn rd_val(mut r: Rd) -> Val {
+  let t = rd_u8(mut r);
+  if t == 0 {
+    return Val.Reg(rd_u32(mut r));
+  }
+  if t == 1 {
+    return Val.I64(rd_i64(mut r));
+  }
+  if t == 2 {
+    return Val.F64v(f64_of_bits(rd_u64(mut r)));
+  }
+  if t == 3 {
+    return Val.StrV(rd_str(mut r));
+  }
+  r.err = "irser: bad val tag";
+  return Val.I64(0);
+}
+pub fn rd_bin(mut r: Rd) -> BinKind {
+  let t = rd_u8(mut r);
+  if t == 0 {
+    return BinKind.Add;
+  }
+  if t == 1 {
+    return BinKind.Sub;
+  }
+  if t == 2 {
+    return BinKind.Mul;
+  }
+  if t == 3 {
+    return BinKind.DivS;
+  }
+  if t == 4 {
+    return BinKind.DivU;
+  }
+  if t == 5 {
+    return BinKind.RemS;
+  }
+  if t == 6 {
+    return BinKind.RemU;
+  }
+  if t == 7 {
+    return BinKind.Shl;
+  }
+  if t == 8 {
+    return BinKind.ShrS;
+  }
+  if t == 9 {
+    return BinKind.ShrU;
+  }
+  if t == 10 {
+    return BinKind.And;
+  }
+  if t == 11 {
+    return BinKind.Or;
+  }
+  if t == 12 {
+    return BinKind.Xor;
+  }
+  if t == 13 {
+    return BinKind.FAdd;
+  }
+  if t == 14 {
+    return BinKind.FSub;
+  }
+  if t == 15 {
+    return BinKind.FMul;
+  }
+  if t == 16 {
+    return BinKind.FDiv;
+  }
+  r.err = "irser: bad bin tag";
+  return BinKind.Add;
+}
+pub fn rd_cmp(mut r: Rd) -> CmpKind {
+  let t = rd_u8(mut r);
+  if t == 0 {
+    return CmpKind.Eq;
+  }
+  if t == 1 {
+    return CmpKind.Ne;
+  }
+  if t == 2 {
+    return CmpKind.LtS;
+  }
+  if t == 3 {
+    return CmpKind.LtU;
+  }
+  if t == 4 {
+    return CmpKind.GtS;
+  }
+  if t == 5 {
+    return CmpKind.GtU;
+  }
+  if t == 6 {
+    return CmpKind.LeS;
+  }
+  if t == 7 {
+    return CmpKind.LeU;
+  }
+  if t == 8 {
+    return CmpKind.GeS;
+  }
+  if t == 9 {
+    return CmpKind.GeU;
+  }
+  if t == 10 {
+    return CmpKind.FEq;
+  }
+  if t == 11 {
+    return CmpKind.FNe;
+  }
+  if t == 12 {
+    return CmpKind.FLt;
+  }
+  if t == 13 {
+    return CmpKind.FGt;
+  }
+  if t == 14 {
+    return CmpKind.FLe;
+  }
+  if t == 15 {
+    return CmpKind.FGe;
+  }
+  r.err = "irser: bad cmp tag";
+  return CmpKind.Eq;
+}
+fn rd_vals(mut r: Rd) -> Vec[Val] {
+  let n = rd_u32(mut r);
+  let mut vs: Vec[Val] = Vec.default();
+  let mut i: u32 = 0;
+  while i < n {
+    vs.push(rd_val(mut r));
+    i = i + 1;
+  }
+  return vs;
+}
+// the wide-row seat law: IrOp/Term/IrFunc never cross a call as
+// a RESULT (args ride the 12-slot window fine) — the decode side
+// writes through out-params instead (field assigns of literals)
+pub fn rd_op_into(mut r: Rd, mut ins: Inst) -> string {
+  let t = rd_u8(mut r);
+  if t == 0 {
+    ins.op = IrOp.Const(rd_val(mut r));
+    return "";
+  }
+  if t == 1 {
+    let k = rd_bin(mut r);
+    let x = rd_val(mut r);
+    let y = rd_val(mut r);
+    ins.op = IrOp.Bin(k, x, y);
+    return "";
+  }
+  if t == 2 {
+    let k = rd_cmp(mut r);
+    let x = rd_val(mut r);
+    let y = rd_val(mut r);
+    ins.op = IrOp.Cmp(k, x, y);
+    return "";
+  }
+  if t == 3 {
+    let ty = rd_ty(mut r);
+    ins.op = IrOp.Cast(ty, rd_val(mut r));
+    return "";
+  }
+  if t == 4 {
+    ins.op = IrOp.Neg(rd_val(mut r));
+    return "";
+  }
+  if t == 5 {
+    ins.op = IrOp.Not(rd_val(mut r));
+    return "";
+  }
+  if t == 6 {
+    let sub = rd_u64(mut r);
+    let lane = rd_i32(mut r);
+    ins.op = IrOp.Simd(sub, lane, rd_vals(mut r));
+    return "";
+  }
+  if t == 7 {
+    let sub = rd_u64(mut r);
+    let wide = rd_i32(mut r);
+    let off = rd_u32(mut r);
+    ins.op = IrOp.Atomic(sub, wide, off, rd_vals(mut r));
+    return "";
+  }
+  if t == 8 {
+    let nm = rd_str(mut r);
+    ins.op = IrOp.Call(nm, rd_vals(mut r));
+    return "";
+  }
+  if t == 9 {
+    ins.op = IrOp.GGet(rd_str(mut r));
+    return "";
+  }
+  if t == 10 {
+    let nm = rd_str(mut r);
+    ins.op = IrOp.GSet(nm, rd_val(mut r));
+    return "";
+  }
+  if t == 11 {
+    let ty = rd_ty(mut r);
+    let base = rd_val(mut r);
+    ins.op = IrOp.Load(ty, base, rd_u32(mut r));
+    return "";
+  }
+  if t == 12 {
+    let ty = rd_ty(mut r);
+    let base = rd_val(mut r);
+    let val = rd_val(mut r);
+    ins.op = IrOp.Store(ty, base, val, rd_u32(mut r));
+    return "";
+  }
+  if t == 13 {
+    ins.op = IrOp.Retain(rd_val(mut r));
+    return "";
+  }
+  if t == 14 {
+    ins.op = IrOp.Release(rd_val(mut r));
+    return "";
+  }
+  if t == 15 {
+    ins.op = IrOp.TagOf(rd_val(mut r));
+    return "";
+  }
+  if t == 16 {
+    let w = rd_u32(mut r);
+    let base = rd_val(mut r);
+    ins.op = IrOp.SlotGet(w, base, rd_u32(mut r));
+    return "";
+  }
+  if t == 17 {
+    let w = rd_u32(mut r);
+    let base = rd_val(mut r);
+    let val = rd_val(mut r);
+    ins.op = IrOp.SlotSet(w, base, val, rd_u32(mut r));
+    return "";
+  }
+  if t == 18 {
+    let vs = rd_vals(mut r);
+    ins.op = IrOp.EnumCtor(vs, rd_u32(mut r));
+    return "";
+  }
+  if t == 19 {
+    ins.op = IrOp.BufLit(rd_str(mut r));
+    return "";
+  }
+  if t == 20 {
+    ins.op = IrOp.FnRef(rd_str(mut r));
+    return "";
+  }
+  if t == 21 {
+    let fv = rd_val(mut r);
+    let vs = rd_vals(mut r);
+    ins.op = IrOp.CallFn(fv, vs, rd_u32(mut r));
+    return "";
+  }
+  if t == 22 {
+    let nm = rd_str(mut r);
+    ins.op = IrOp.CloRef(nm, rd_val(mut r));
+    return "";
+  }
+  if t == 23 {
+    ins.op = IrOp.EqStep(rd_u32(mut r));
+    return "";
+  }
+  if t == 24 {
+    ins.op = IrOp.HashStep(rd_u32(mut r));
+    return "";
+  }
+  if t == 25 {
+    ins.op = IrOp.MemSize;
+    return "";
+  }
+  if t == 26 {
+    ins.op = IrOp.MemGrow(rd_val(mut r));
+    return "";
+  }
+  if t == 27 {
+    ins.op = IrOp.Drop(rd_val(mut r));
+    return "";
+  }
+  if t == 28 {
+    let v = rd_val(mut r);
+    ins.op = IrOp.WalkStamp(v, rd_u32(mut r));
+    return "";
+  }
+  if t == 29 {
+    let v = rd_val(mut r);
+    ins.op = IrOp.WalkStampId(v, rd_u32(mut r));
+    return "";
+  }
+  if t == 30 {
+    let v = rd_val(mut r);
+    ins.op = IrOp.WalkStampReg(v, rd_u32(mut r));
+    return "";
+  }
+  if t == 31 {
+    ins.op = IrOp.SimdV128Load(rd_val(mut r));
+    return "";
+  }
+  if t == 32 {
+    let x = rd_val(mut r);
+    let y = rd_val(mut r);
+    ins.op = IrOp.SimdV128Store(x, y);
+    return "";
+  }
+  return "irser: bad op tag";
+}
+pub fn rd_term_into(mut r: Rd, mut blk: IrBlock) -> string {
+  let t = rd_u8(mut r);
+  if t == 0 {
+    blk.term = Term.Ret(rd_val(mut r));
+    return "";
+  }
+  if t == 1 {
+    let id = rd_u32(mut r);
+    blk.term = Term.Br(id, rd_vals(mut r));
+    return "";
+  }
+  if t == 2 {
+    let c = rd_val(mut r);
+    let t1 = rd_u32(mut r);
+    let vs1 = rd_vals(mut r);
+    let t2 = rd_u32(mut r);
+    let vs2 = rd_vals(mut r);
+    blk.term = Term.BrIf(c, t1, vs1, t2, vs2);
+    return "";
+  }
+  if t == 3 {
+    blk.term = Term.Trap(rd_str(mut r));
+    return "";
+  }
+  if t == 4 {
+    blk.term = Term.Unreachable;
+    return "";
+  }
+  return "irser: bad term tag";
+}
+pub fn rd_irfn_into(mut r: Rd, mut f: IrFunc) -> string {
+  f.name = rd_str(mut r);
+  let np = rd_u32(mut r);
+  let mut i: u32 = 0;
+  while i < np {
+    let reg = rd_u32(mut r);
+    let ty = rd_ty(mut r);
+    f.params.push(IrParam { reg: reg, ty: ty });
+    i = i + 1;
+  }
+  f.ret = rd_ty(mut r);
+  let rv = rd_u8(mut r);
+  f.ret_void = rv == 1;
+  let nb = rd_u32(mut r);
+  let mut blocks: Vec[IrBlock] = Vec.default();
+  let mut bi: u32 = 0;
+  while bi < nb {
+    let id = rd_u32(mut r);
+    let npp = rd_u32(mut r);
+    let mut bps: Vec[IrParam] = Vec.default();
+    let mut pi: u32 = 0;
+    while pi < npp {
+      let reg = rd_u32(mut r);
+      let ty = rd_ty(mut r);
+      bps.push(IrParam { reg: reg, ty: ty });
+      pi = pi + 1;
+    }
+    let ni = rd_u32(mut r);
+    let mut insts: Vec[Inst] = Vec.default();
+    let mut ii: u32 = 0;
+    while ii < ni {
+      let dst = rd_u32(mut r);
+      let mut ins = Inst { dst: dst, op: IrOp.MemSize };
+      let oe = rd_op_into(mut r, mut ins);
+      if oe != "" {
+        return oe;
+      }
+      insts.push(ins);
+      ii = ii + 1;
+    }
+    blocks.push(IrBlock { id: id, params: bps, insts: insts, term: Term.Unreachable });
+    let mut blk = blocks.get(blocks.len() - 1).get();
+    let te = rd_term_into(mut r, mut blk);
+    if te != "" {
+      return te;
+    }
+    blocks.set(blocks.len() - 1, blk);
+    bi = bi + 1;
+  }
+  f.blocks = blocks;
+  f.next_reg = rd_u32(mut r);
+  let nt = rd_u32(mut r);
+  let mut ti: u32 = 0;
+  while ti < nt {
+    f.reg_tys.push(rd_ty(mut r));
+    ti = ti + 1;
+  }
+  let nl = rd_u32(mut r);
+  let mut li: u32 = 0;
+  while li < nl {
+    f.reg_lanes.push(rd_u32(mut r));
+    li = li + 1;
+  }
+  let nr = rd_u32(mut r);
+  let mut ri: u32 = 0;
+  while ri < nr {
+    f.ret_lanes.push(rd_u32(mut r));
+    ri = ri + 1;
+  }
+  let ad = rd_u8(mut r);
+  let tb = rd_u8(mut r);
+  f.any_defer = ad == 1;
+  f.takes_box = tb == 1;
+  if r.err != "" {
+    return r.err;
+  }
+  return "";
+}

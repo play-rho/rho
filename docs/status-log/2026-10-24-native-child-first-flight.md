@@ -664,3 +664,67 @@ re-parked child: grandchild wasm == the mirror's bytes,
 native-on-native runs). CUT 2 (the fork-parallel lower itself)
 rides the registered design above — the seat it needs is now in
 the tree.
+
+---
+### 2026-10-26 (session 93, the cut-2 night) — CUT 2a LANDS (the IR codec, inert) + THE LAZY-REGISTRATION LAW fully diagnosed: cut 2b is the renumbering
+
+THE MEASURED SPLIT (timestamped phases, the sequential self-build):
+load+check ~2s; LOWER 265.4s (68%); rewrites+rc 23.8s (6%); isel+
+write ~100s (26%). The hybrid architecture (wave-1 ships IR,
+wave-2 ships Asm fragments; the parent keeps the cross-fn middle
+tail verbatim) stands; the expected yield ~4.3-4.8x (~1:25).
+
+BUILT AND PROVEN (the /tmp/fx record): the IR codec (driver/
+irser.rho — all 33 IrOp variants, every Val/Ty/Term shape; the
+decode side rides OUT-PARAMS — the wide-row seat law refused
+rd_irfn returning IrFunc by value; f64 rides std.wasm.f64_bits +
+the local inverse, round-trip pinned over both zeros, inf,
+subnormals, and nan's canonical fold), the Asm fragment codec +
+merge (parasm.rho), the module-isel head/tail extraction
+(isel_par_head/one/tail_arm64 — VERBATIM seams, byte-neutral:
+native96/97/98 artifacts byte-identical through the refactor),
+the full two-wave orchestration (work-list flattener mirroring
+the sequential walk, fork/reap/read/reassemble, the PARK:n knob
+in zz_selfcli), and THE PAR PROOF: PARK:4 == PARK:0 byte-for-
+byte on every closure-free fixture, and the ALL-SERIAL mode
+(PARK:99) byte-exact including closures.
+
+THE BLOCKER, FULLY DIAGNOSED — THE LAZY-REGISTRATION LAW: the
+lower registers walker layouts into ls.walkers LAZILY with
+GLOBAL-SEQUENTIAL ids in first-encounter order — closure capture
+boxes (low_closure: wid = len+1 at each push) AND GENERIC-
+INSTANCE layouts (lay.rho's layout_of_inst, the same lazy law).
+A strided fork's private COW registrations collide, and the
+interleaved NON-closure items shift the ids (a closure-only
+serial pre-phase is NOT enough — the instance registrations ride
+every generic-using fn, nearly all of them). The propagation
+sub-mystery also fell: rho's Vec is {buf, n} with n INLINE — a
+push mutates the struct copy it runs on; the sequential driver's
+ls grows through the lower's INTERNAL mut-lw chain (every hop
+mut, copy-out at each return) — a helper-frame serial phase
+cannot grow the driver's binding, the DRIVER-FRAME inline loop
+can (proven by the wasm fallback's counters), and a
+lower_fn_all_t2 write-back (ls = lw.ls) works on the module but
+SIGBUSes boot's interpreter (the scaffolding was reverted — the
+inert cut needs none of it).
+
+CUT 2B — THE RENUMBERING (the design, ready): workers ship their
+walkers-delta KEYS (the closure fname / the instance signature)
+in encounter order beside each fragment; the parent replays the
+registrations in (ordinal, encounter) order against its own ls —
+idempotent by key, the ids match the sequential build's own —
+and remaps every WalkStamp/WalkStampId/WalkStampReg id in the
+decoded fragments local->global. Then un-gate. The parked record
+(/tmp/fx) carries the whole body — the gated par_wave1 in the
+driver, parasm, the backends extraction, the knob — every piece
+compiles and the proofs above hold.
+
+LANDED THIS CUT (inert, byte-neutral by the gate's own run): the
+IR codec + its battery row (battery_irser.rho — split from
+battery_ir at the interpreted-memory cliff; a synthetic fn
+exercising every op shape round-trips byte-for-byte), the
+closure fixture (tests/ir/native100.rho — the two-phase law's
+probe), and the boot prelude's seven anchor decls (the forward
+sync of 97f501a's self-side prelude — boot's own canary re-pinned
+in the same commit per the law; cut 2b's driver code needs them
+the moment it lands).

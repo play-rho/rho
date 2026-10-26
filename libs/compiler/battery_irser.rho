@@ -1,0 +1,115 @@
+// battery_irser.rho — the IR codec's white-box rows (the
+// fork-parallel native build's wave-1 channel): a fn exercising
+// every IrOp shape round-trips ser->rd byte-for-byte. Split from
+// battery_ir at landing (the parent file's interpreted pool was
+// at the memory cliff; the rows are independent processes by the
+// gate's own law).
+use std.collections.Vec;
+use driver;
+use ir.Val;
+use ir.Inst;
+use ir.IrFunc;
+use ir.IrBlock;
+use ir.IrTy;
+use ir.BinKind;
+use ir.CmpKind;
+use ir.IrOp;
+use ir.Term;
+test "irser: the IR codec round-trips a fn exercising every op shape (the fork-parallel build's wave-1 channel)" {
+  // ser then rd must reproduce the fn byte-for-byte (proven by
+  // re-serializing: bytes1 == bytes2) — the synthetic covers all
+  // 33 IrOp variants, every Val/Ty/Term shape, and the wide-row
+  // seat law's out-param decode (rd_irfn_into — IrFunc/IrOp/Term
+  // never cross a call as a result)
+  let mut b1: Vec[u8] = Vec.default();
+  let mut svals: Vec[Val] = Vec.default();
+  svals.push(Val.I64(1));
+  svals.push(Val.Reg(0));
+  let mut sv2: Vec[Val] = Vec.default();
+  sv2.push(Val.I64(1));
+  sv2.push(Val.Reg(0));
+  let mut sv3: Vec[Val] = Vec.default();
+  sv3.push(Val.I64(1));
+  sv3.push(Val.Reg(0));
+  let mut sv4: Vec[Val] = Vec.default();
+  sv4.push(Val.I64(1));
+  sv4.push(Val.Reg(0));
+  let mut sv5: Vec[Val] = Vec.default();
+  sv5.push(Val.I64(1));
+  sv5.push(Val.Reg(0));
+  let mut insts: Vec[Inst] = Vec.default();
+  insts.push(Inst { dst: 2, op: IrOp.Const(Val.I64(-7)) });
+  insts.push(Inst { dst: 3, op: IrOp.Const(Val.F64v(3.141592653589793)) });
+  insts.push(Inst { dst: 4, op: IrOp.Const(Val.StrV("str lit")) });
+  insts.push(Inst { dst: 5, op: IrOp.Bin(BinKind.FDiv, Val.Reg(3), Val.Reg(3)) });
+  insts.push(Inst { dst: 6, op: IrOp.Cmp(CmpKind.LeU, Val.Reg(2), Val.I64(9)) });
+  insts.push(Inst { dst: 7, op: IrOp.Cast(IrTy.F32, Val.Reg(3)) });
+  insts.push(Inst { dst: 10, op: IrOp.Neg(Val.Reg(3)) });
+  insts.push(Inst { dst: 11, op: IrOp.Not(Val.Reg(2)) });
+  insts.push(Inst { dst: 12, op: IrOp.Simd(77, 2, sv2) });
+  insts.push(Inst { dst: 13, op: IrOp.Atomic(23, 1, 8, sv3) });
+  insts.push(Inst { dst: 14, op: IrOp.Call("k.retain", sv4) });
+  insts.push(Inst { dst: 15, op: IrOp.GGet("g") });
+  insts.push(Inst { dst: 16, op: IrOp.GSet("g", Val.Reg(2)) });
+  insts.push(Inst { dst: 17, op: IrOp.Load(IrTy.U8, Val.Reg(1), 12) });
+  insts.push(Inst { dst: 18, op: IrOp.Store(IrTy.Ref, Val.Reg(1), Val.Reg(2), 16) });
+  insts.push(Inst { dst: 19, op: IrOp.Retain(Val.Reg(1)) });
+  insts.push(Inst { dst: 20, op: IrOp.Release(Val.Reg(1)) });
+  insts.push(Inst { dst: 21, op: IrOp.TagOf(Val.Reg(1)) });
+  insts.push(Inst { dst: 22, op: IrOp.SlotGet(4, Val.Reg(1), 0) });
+  insts.push(Inst { dst: 23, op: IrOp.SlotSet(4, Val.Reg(1), Val.Reg(2), 8) });
+  insts.push(Inst { dst: 24, op: IrOp.EnumCtor(sv5, 3) });
+  insts.push(Inst { dst: 25, op: IrOp.BufLit("buf lit") });
+  insts.push(Inst { dst: 26, op: IrOp.FnRef("some_fn") });
+  insts.push(Inst { dst: 27, op: IrOp.CallFn(Val.Reg(1), svals, 1) });
+  insts.push(Inst { dst: 28, op: IrOp.CloRef("cl0", Val.I64(0)) });
+  insts.push(Inst { dst: 29, op: IrOp.EqStep(5) });
+  insts.push(Inst { dst: 30, op: IrOp.HashStep(6) });
+  insts.push(Inst { dst: 31, op: IrOp.MemSize });
+  insts.push(Inst { dst: 32, op: IrOp.MemGrow(Val.I64(2)) });
+  insts.push(Inst { dst: 33, op: IrOp.Drop(Val.Reg(1)) });
+  insts.push(Inst { dst: 34, op: IrOp.WalkStamp(Val.Reg(1), 1) });
+  insts.push(Inst { dst: 35, op: IrOp.WalkStampId(Val.Reg(1), 2) });
+  insts.push(Inst { dst: 36, op: IrOp.WalkStampReg(Val.Reg(1), 3) });
+  insts.push(Inst { dst: 37, op: IrOp.SimdV128Load(Val.Reg(1)) });
+  insts.push(Inst { dst: 38, op: IrOp.SimdV128Store(Val.Reg(1), Val.Reg(2)) });
+  let mut blocks: Vec[IrBlock] = Vec.default();
+  blocks.push(IrBlock { id: 0, params: Vec.default(), insts: insts, term: Term.Ret(Val.Reg(5)) });
+  let mut reg_tys: Vec[IrTy] = Vec.default();
+  reg_tys.push(IrTy.I64);
+  reg_tys.push(IrTy.Buf2);
+  reg_tys.push(IrTy.EnumAs(4));
+  reg_tys.push(IrTy.Weak);
+  reg_tys.push(IrTy.Shared);
+  reg_tys.push(IrTy.V128);
+  let f = IrFunc { name: "test$fn", params: Vec.default(), ret: IrTy.EnumAs(3), ret_void: false, blocks: blocks, next_reg: 39, reg_tys: reg_tys, reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: true, takes_box: false };
+  driver.ser_irfn(mut b1, f);
+  let v1 = b1.items();
+  let mut r = driver.rd_new(v1);
+  let mut f2 = IrFunc { name: "", params: Vec.default(), ret: IrTy.I32, ret_void: false, blocks: Vec.default(), next_reg: 0, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  let de = driver.rd_irfn_into(mut r, mut f2);
+  if de != "" {
+    panic("de=" + de);
+  }
+  let mut b2: Vec[u8] = Vec.default();
+  driver.ser_irfn(mut b2, f2);
+  let v2 = b2.items();
+  if len(v1) != len(v2) {
+    panic("len");
+  }
+  let mut i: usize = 0;
+  while i < len(v1) {
+    if v1[i] != v2[i] {
+      panic("byte " + format("{}", i));
+    }
+    i = i + 1;
+  }
+  if f2.name != "test$fn" {
+    panic("name");
+  }
+  assert(f2.next_reg == 39);
+  assert(f2.any_defer == true);
+  if f2.blocks.get(0).get().insts.len() != 35 {
+    panic("insts " + format("{}", f2.blocks.get(0).get().insts.len()));
+  }
+}

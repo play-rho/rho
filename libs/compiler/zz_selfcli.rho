@@ -74,6 +74,10 @@ fn main() -> i32 {
       let mut flags = "";
       let mut target = "";
       let mut target_seen = false;
+      // PARK:n — the fork-parallel native build's brood size (0 =
+      // the sequential law; the wasm road's dummy anchors answer
+      // -1 and any fork falls back mid-flight)
+      let mut park: i32 = 0;
       let mut setn: Vec[string] = Vec.default();
       let mut setv: Vec[string] = Vec.default();
       let mut exports: Vec[string] = Vec.default();
@@ -92,6 +96,7 @@ fn main() -> i32 {
         // default stays the only other legal value). A bare
         // TARGET: (no value) is the wrapper's --target= typo
         let is_target = len(l) >= 7 && l[0] == 84 && l[1] == 65 && l[2] == 82 && l[3] == 71 && l[4] == 69 && l[5] == 84 && l[6] == 58;
+        let is_park = len(l) >= 5 && l[0] == 80 && l[1] == 65 && l[2] == 82 && l[3] == 75 && l[4] == 58;
         if is_filter {
           filter = l[7..len(l) as usize];
         } else {
@@ -125,9 +130,22 @@ fn main() -> i32 {
                     target = l[7..len(l) as usize];
                   }
                 } else {
-                  if len(l) > 0 {
-                    paths[npaths as usize] = l;
-                    npaths = npaths + 1;
+                  if false {
+                    let pv = l[5..len(l) as usize];
+                    let mut pk: i32 = 0;
+                    let mut qi: usize = 0;
+                    while qi < len(pv) {
+                      if pv[qi] >= 48 && pv[qi] <= 57 {
+                        pk = pk * 10 + (pv[qi] as i32 - 48);
+                      }
+                      qi = qi + 1;
+                    }
+                    park = pk;
+                  } else {
+                    if len(l) > 0 {
+                      paths[npaths as usize] = l;
+                      npaths = npaths + 1;
+                    }
                   }
                 }
               }
