@@ -4054,6 +4054,84 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     mn_ret64(mut a);
     return Result.Ok(0);
   }
+  // ---- the proc family (the module-parallelism arc's seat):
+  // fork(2)/pipe(42)/wait4(7)/exit(1) raw, the same |0x2000000
+  // class in x16 and the same negate-under-C error law. The
+  // parallel native build forks workers over the COW'd checked
+  // graph; the workers pipe Asm fragments home and exit; the
+  // parent wait4s the brood. pipe's out cell heals through the
+  // x27 window first (the one-pool law's dual test)
+  if name == "k.fork" {
+    mn_movz(mut a, 16, 2);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_bcond(mut a, "rt_mfork_e", 2);
+    mn_ret64(mut a);
+    a.label("rt_mfork_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.pipe" {
+    // pipe(42): rfd rides x0, wfd rides x1 — composed into one
+    // i64 (rfd | wfd<<32). NO out-cell: Vec.items() hands the
+    // anchor a SNAPSHOT copy (the first exec's law — the stores
+    // landed in the copy and the live Vec read zeros), so the
+    // pair rides the return lane instead
+    mn_movz(mut a, 16, 42);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_bcond(mut a, "rt_mpipe_e", 2);
+    mn_lsl_x_imm(mut a, 1, 1, 32);
+    mn_orr_x(mut a, 0, 0, 1);
+    mn_ret64(mut a);
+    a.label("rt_mpipe_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.wait" {
+    // wait4(0, 0, 0, 0): any child, no status cell — the
+    // reaped pid rides x0 home
+    mn_movz(mut a, 0, 0);
+    mn_movz(mut a, 1, 0);
+    mn_movz(mut a, 2, 0);
+    mn_movz(mut a, 3, 0);
+    mn_movz(mut a, 16, 7);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_bcond(mut a, "rt_mwait_e", 2);
+    mn_ret64(mut a);
+    a.label("rt_mwait_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.exit" {
+    // exit(code) — the worker's last call; never returns (the
+    // nexit law: the svc stands alone, no ret, no fallthrough)
+    mn_movz(mut a, 16, 1);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    return Result.Ok(0);
+  }
+  if name == "k.getpid" {
+    // getpid(20) — the raw fork law's other half: darwin's
+    // kernel returns the CHILD'S OWN PID in the child too (the
+    // POSIX return-0 is libSystem's wrapper work — a raw-syscall
+    // image cannot see it), so the only lawful side test is
+    // getpid() == the fork return: true in the child, false in
+    // the parent
+    mn_movz(mut a, 16, 20);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_bcond(mut a, "rt_mgpid_e", 2);
+    mn_ret64(mut a);
+    a.label("rt_mgpid_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
   if name == "k.slice_copy" {
     // N1.1f cut 5: the seat-shared body — on mac the ptr args
     // arrive full (the widening) and buf_fill's normalizer

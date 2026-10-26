@@ -9049,3 +9049,163 @@ test "the k.rn_norm leaves' bytes: mac's normalize boundary word-for-word with k
     },
   }
 }
+test "the proc family's leaves' bytes: fork/getpid/pipe/wait/exit raw on the mac seat (the module-parallelism arc's foundation)" {
+  // THE LAW (probed on this machine, macOS 26 arm64): darwin's
+  // syscalls ride x16 with the 0x200 class page, errors return
+  // POSITIVE errno under C (negated in-leaf to the callers' <0
+  // convention), and the RAW FORK returns the child's OWN pid in
+  // the child too — the POSIX return-0 is libSystem's wrapper
+  // work (the getpid side test is the only lawful discriminator;
+  // the anchors' law, pinned by native98/99's execs)
+  let mut leaves: Vec[string] = Vec.default();
+  leaves.push("k.fork");
+  leaves.push("k.getpid");
+  leaves.push("k.pipe");
+  let mut i: usize = 0;
+  while i < leaves.len() {
+    let mut a = Asm.new();
+    match rt_emit_pt_arm64_mac(leaves.get(i).get(), mut a, 0) {
+      Result.Err(e) => {
+        panic(leaves.get(i).get() + ": " + e);
+      },
+      Result.Ok(_) => {},
+    }
+    match a.finish_branches() {
+      Result.Err(e) => {
+        panic(leaves.get(i).get() + "-finish: " + e);
+      },
+      Result.Ok(g) => {
+        // the shared shape: movz x16,#N / movk x16,#0x200,lsl#16
+        // / svc / b.hs err / ret (exit ends at the svc — the
+        // noreturn law; wait heads four zero-movz; pipe composes
+        // rfd | wfd<<32 in the return lane — no out-cell, the
+        // items() snapshot law)
+        assert(g[4] == 16 && g[5] == 64 && g[6] == 160 && g[7] == 242);
+        assert(g[8] == 1 && g[9] == 0 && g[10] == 0 && g[11] == 212);
+      },
+    }
+    i = i + 1;
+  }
+  // wait leaf whole: 44 bytes — four zero-movz (x0..x3), then
+  // the syscall triple, b.hs, ret, neg, ret (wait4's any-child
+  // form); pinned against the flight artifact
+  let mut aw = Asm.new();
+  match rt_emit_pt_arm64_mac("k.wait", mut aw, 0) {
+    Result.Err(e) => {
+      panic("wait: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match aw.finish_branches() {
+    Result.Err(e) => {
+      panic("wait-finish: " + e);
+    },
+    Result.Ok(gw) => {
+      assert(len(gw) == 44);
+      assert(gw[0] == 0 && gw[1] == 0 && gw[2] == 128 && gw[3] == 210);
+      assert(gw[4] == 1 && gw[5] == 0 && gw[6] == 128 && gw[7] == 210);
+      assert(gw[16] == 240 && gw[17] == 0 && gw[18] == 128 && gw[19] == 210);
+      assert(gw[24] == 1 && gw[25] == 0 && gw[26] == 0 && gw[27] == 212);
+      assert(gw[32] == 192 && gw[33] == 3 && gw[34] == 95 && gw[35] == 214);
+    },
+  }
+  // fork leaf whole: 28 bytes (movz 2 / movk / svc / b.hs / ret
+  // / neg x0 / ret) — pinned against the flight artifact
+  let mut af = Asm.new();
+  match rt_emit_pt_arm64_mac("k.fork", mut af, 0) {
+    Result.Err(e) => {
+      panic("fork: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match af.finish_branches() {
+    Result.Err(e) => {
+      panic("fork-finish: " + e);
+    },
+    Result.Ok(g) => {
+      assert(len(g) == 28);
+      assert(g[0] == 80 && g[1] == 0 && g[2] == 128 && g[3] == 210);
+      assert(g[16] == 192 && g[17] == 3 && g[18] == 95 && g[19] == 214);
+      assert(g[20] == 224 && g[21] == 3 && g[22] == 0 && g[23] == 203);
+    },
+  }
+  // exit leaf whole: the bare 12-byte triple, no ret (never
+  // returns — the nexit law)
+  let mut ax = Asm.new();
+  match rt_emit_pt_arm64_mac("k.exit", mut ax, 0) {
+    Result.Err(e) => {
+      panic("exit: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match ax.finish_branches() {
+    Result.Err(e) => {
+      panic("exit-finish: " + e);
+    },
+    Result.Ok(g2) => {
+      assert(len(g2) == 12);
+      assert(g2[0] == 48 && g2[1] == 0 && g2[2] == 128 && g2[3] == 210);
+      assert(g2[8] == 1 && g2[9] == 0 && g2[10] == 0 && g2[11] == 212);
+    },
+  }
+  // pipe leaf whole: 36 bytes — the composed pair (lsl x1,x1,#32
+  // = d3 60 7c 21; orr x0,x0,x1 = aa 01 00 00)
+  let mut ap = Asm.new();
+  match rt_emit_pt_arm64_mac("k.pipe", mut ap, 0) {
+    Result.Err(e) => {
+      panic("pipe: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match ap.finish_branches() {
+    Result.Err(e) => {
+      panic("pipe-finish: " + e);
+    },
+    Result.Ok(g3) => {
+      assert(len(g3) == 36);
+      assert(g3[16] == 33 && g3[17] == 124 && g3[18] == 96 && g3[19] == 211);
+      assert(g3[20] == 0 && g3[21] == 0 && g3[22] == 1 && g3[23] == 170);
+      assert(g3[24] == 192 && g3[25] == 3 && g3[26] == 95 && g3[27] == 214);
+    },
+  }
+}
+test "the proc anchors' roads: mac builds whole, wasm compiles the dummy bodies, the linux native roads refuse by name" {
+  // native98 (the E2E fixture — fork/pipe/read/write/wait, the
+  // getpid side test) rides the mac seat; the wasm road lowers
+  // the plain bodies (never called there); the linux native
+  // roads refuse through the anchors' own named law (the mac
+  // window heap is the seat's own — the twins join with the
+  // arc's port)
+  match build_native_mac("tests/ir/native98.rho") {
+    Result.Err(e) => {
+      panic("proc-mac: " + e);
+    },
+    Result.Ok(b) => {
+      assert(b[0] == 207 && b[1] == 250 && b[2] == 237 && b[3] == 254);
+    },
+  }
+  match build_wasm("tests/ir/native98.rho") {
+    Result.Err(e) => {
+      panic("proc-wasm: " + e);
+    },
+    Result.Ok(w) => {
+      assert(w[0] == 0 && w[1] == 97 && w[2] == 115 && w[3] == 109);
+    },
+  }
+  match build_native("tests/ir/native98.rho", "arm64") {
+    Result.Err(e) => {
+      assert(str_contains(e, "the proc anchors ride the mac native road today"));
+    },
+    Result.Ok(_) => {
+      panic("proc-linux-arm64: expected the named refusal");
+    },
+  }
+  match build_native("tests/ir/native98.rho", "amd64") {
+    Result.Err(e) => {
+      assert(str_contains(e, "the proc anchors ride the mac native road today"));
+    },
+    Result.Ok(_) => {
+      panic("proc-linux-amd64: expected the named refusal");
+    },
+  }
+}

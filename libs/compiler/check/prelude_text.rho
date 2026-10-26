@@ -136,6 +136,35 @@ fn io_open(path: string, write: bool) -> i32 {
 fn io_close(fd: i32) -> i32 {
   return 0;
 }
+// the proc anchors (the module-parallelism arc's seat): the
+// native mac road intercepts these at the lower (the k.fork/
+// k.pipe/k.wait/k.exit/k.io_write leaves); every other road
+// lowers the plain bodies — the wasm lane compiles them, no
+// caller runs them there. native_pipe writes [rfd, wfd] into
+// the two-cell out slice; native_read/native_write ride the
+// io leaves with the window-relative buffer lane (the one-pool
+// law's dual test heals it in the leaf)
+fn native_fork() -> i64 {
+  return -1;
+}
+fn native_getpid() -> i64 {
+  return -1;
+}
+fn native_pipe() -> i64 {
+  return -1;
+}
+fn native_wait() -> i64 {
+  return -1;
+}
+fn native_exit(code: i32) -> i64 {
+  return -1;
+}
+fn native_read(fd: i64, buf: []u8, cap: i64) -> i64 {
+  return -1;
+}
+fn native_write(fd: i64, buf: []u8, len: i64) -> i64 {
+  return -1;
+}
 fn str_ptr(s: string) -> i32 {
   return 0;
 }

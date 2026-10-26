@@ -1,0 +1,71 @@
+// native98.rho — the proc family's E2E (the module-parallelism
+// arc's seat): fork, pipe, read, write, wait on the real mac
+// road — the exact worker protocol the fork-parallel build
+// rides (a child computes bytes, pipes them home, exits; the
+// parent reads, waits, and proves the pid law). The wasm road
+// compiles the dummy bodies and never runs; the linux native
+// roads refuse by name (the mac window law's own seat).
+use std.collections.Vec;
+fn main() -> i32 {
+  let pp = native_pipe();
+  if pp < 0 {
+    printf("pipe failed\n");
+    return 1;
+  }
+  let rfd = (pp & 4294967295) as i32;
+  let wfd = (pp >> 32) as i32;
+  let pid = native_fork();
+  if pid < 0 {
+    printf("fork failed\n");
+    return 1;
+  }
+  // THE RAW FORK LAW: darwin's kernel hands the child its own
+  // pid (the return-0 convention is libSystem's wrapper work —
+  // a raw-syscall image never sees it), so getpid names the side
+  if pid == native_getpid() {
+    // the worker: build the fragment, ship it, exit
+    let mut msg: Vec[u8] = Vec.default();
+    let mut i: i32 = 0;
+    while i < 16 {
+      let v: i32 = 65 + i % 7;
+      msg.push(v as u8);
+      i = i + 1;
+    }
+    let w = native_write(wfd as i64, msg.items(), msg.len() as i64);
+    if w != 16 {
+      native_exit(2);
+    }
+    native_exit(0);
+    return 1;
+  }
+  // the parent: read the fragment whole, reap the worker. The
+  // view IS the read target (items() snapshots — the bytes land
+  // in the view's own data; the compare reads the same view)
+  let mut buf: Vec[u8] = Vec.default();
+  let mut j: i32 = 0;
+  while j < 16 {
+    buf.push(0 as u8);
+    j = j + 1;
+  }
+  let view = buf.items();
+  let n = native_read(rfd as i64, view, 16);
+  let mut wp = native_wait();
+  while wp == -4 {
+    wp = native_wait();
+  }
+  let mut ok = n == 16;
+  let mut k: i32 = 0;
+  while k < 16 {
+    let want: i32 = 65 + k % 7;
+    if view[k as usize] != want as u8 {
+      ok = false;
+    }
+    k = k + 1;
+  }
+  if ok && wp == pid {
+    printf("frag ok\n");
+    return 0;
+  }
+  printf("frag bad n={} wp={}\n", n, wp);
+  return 1;
+}

@@ -1,0 +1,28 @@
+// native99.rho — the proc family's isolation probe: THE RAW
+// FORK LAW (darwin's kernel returns the child's own pid in the
+// child too — the POSIX return-0 is libSystem's wrapper work),
+// so the side test rides getpid: p == getpid() names the child.
+// Also proves the child's exit sticks and the parent's wait
+// reaps (the EINTR retry is wait4's own flake law).
+use std.collections.Vec;
+fn main() -> i32 {
+  let p = native_fork();
+  let me = native_getpid();
+  if p < 0 {
+    printf("fork failed\n");
+    return 1;
+  }
+  if p == me {
+    printf("child branch\n");
+    native_exit(5);
+    printf("child fell through\n");
+    return 9;
+  }
+  printf("parent side\n");
+  let mut wp = native_wait();
+  while wp == -4 {
+    wp = native_wait();
+  }
+  printf("reaped {}\n", wp == p);
+  return 0;
+}

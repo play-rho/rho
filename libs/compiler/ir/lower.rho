@@ -12651,6 +12651,93 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       return Val.Reg(lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.io_close", vec1(Val.Reg(f0)))));
     }
   }
+  // the proc anchors (the module-parallelism arc's seat): the
+  // mac native road rides the raw leaves; the wasm road lowers
+  // the plain bodies (never called there); the linux native
+  // roads refuse by name (the leaves' 64-bit heap lanes are the
+  // mac window law's own — the twins join with the arc's port)
+  if name == "native_fork" || name == "native_pipe" || name == "native_wait" || name == "native_exit" || name == "native_read" || name == "native_write" || name == "native_getpid" {
+    if lw.native {
+      if lw.ck.road == 3 {
+        if name == "native_fork" {
+          if e.args.len() == 0 {
+            return Val.Reg(lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.fork", Vec.default())));
+          }
+        }
+        if name == "native_getpid" {
+          if e.args.len() == 0 {
+            return Val.Reg(lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.getpid", Vec.default())));
+          }
+        }
+        if name == "native_wait" {
+          if e.args.len() == 0 {
+            return Val.Reg(lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.wait", Vec.default())));
+          }
+        }
+        if name == "native_exit" {
+          if e.args.len() == 1 {
+            let cv = low_expr(mut lw, e.args.get(0).get(), Option.Some(Ty.I32));
+            if lw.err != "" || lw.dead {
+              return Val.I64(0);
+            }
+            let c0 = materialize(mut lw, cv, IrTy.I32);
+            let _ex = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.exit", vec1(Val.Reg(c0))));
+            // never returns: the block's lawful tail (the Unreachable
+            // seat's own era) — nothing may ride the dead value
+            lw.f.set_term(lw.cur, Term.Trap("proc: exit never returns"));
+            lw.dead = true;
+            return Val.I64(0);
+          }
+        }
+        if name == "native_pipe" {
+          if e.args.len() == 0 {
+            // the composed pair: rfd | wfd<<32 rides x0 home
+            return Val.Reg(lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.pipe", Vec.default())));
+          }
+        }
+        if name == "native_read" || name == "native_write" {
+          if e.args.len() == 3 {
+            let a0 = low_expr(mut lw, e.args.get(0).get(), Option.Some(Ty.I64));
+            if lw.err != "" || lw.dead {
+              return Val.I64(0);
+            }
+            let at = expr_ty(mut lw.ck, e.args.get(1).get(), Option.None);
+            if lw.ck.err != "" {
+              lw.err = "lowering: " + lw.ck.err;
+              return Val.I64(0);
+            }
+            if !is_slice_ty(at) {
+              lw.err = "lowering: the proc io anchors take a byte slice";
+              return Val.I64(0);
+            }
+            let bv = low_expr(mut lw, e.args.get(1).get(), Option.Some(at));
+            if lw.err != "" || lw.dead {
+              return Val.I64(0);
+            }
+            let a2 = low_expr(mut lw, e.args.get(2).get(), Option.Some(Ty.I64));
+            if lw.err != "" || lw.dead {
+              return Val.I64(0);
+            }
+            let f0 = materialize(mut lw, a0, IrTy.I64);
+            let b = materialize(mut lw, bv, IrTy.Buf2);
+            let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 0));
+            let f2 = materialize(mut lw, a2, IrTy.I64);
+            let callee = if name == "native_write" {
+              "k.io_write"
+            } else {
+              "k.io_read"
+            };
+            let rr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call(callee, vec3(Val.Reg(f0), Val.Reg(p0), Val.Reg(f2))));
+            let _rp4 = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(b)));
+            return Val.Reg(rr);
+          }
+        }
+      } else {
+        lw.err = "lowering: the proc anchors ride the mac native road today (the fork-parallel build's own seat)";
+        return Val.I64(0);
+      }
+    }
+  }
   if name == "str_from_bytes" {
     if e.args.len() == 2 {
       // the O(n) []u8 -> string conversion: a fresh counted copy

@@ -505,3 +505,162 @@ materialization. The hoist is NOT landed (the tree keeps 278e70b;
 LEDGER: the A-class (1.37-1.43x) remains the session's win; the
 remaining levers by expected yield: the ownership-transfer class
 (the 32k window-closed Refs), module parallelism, cross-block D.
+
+---
+### 2026-10-26 (session 93, night) — the ownership-transfer class's first cut measured: THE SIBLING CROSSING IS A ZERO-YIELD NON-WIN (the histogram counted interior namers, not breakers)
+
+THE CUT (implemented whole in /tmp/ox, differential-clean, then
+measured): the window law's tier-3 scan breaks on ANY inst naming
+r — but a namer that is itself Retain(r) RAISES the anchor's
+count; the proof only needs closure on count-DROPPING shapes, so
+crossing sibling retains is strictly SAFER. The instrumentation
+histogram said 83% of named closures (10,824 of 13,040) were
+exactly Retain(r) namers — the chained-copy idiom. The crossing
+was applied at the tier-3 gate (only IrOp.Retain(Val.Reg(r3))
+with r3 == r crosses; Release(r)/stores/slotsets keep breaking),
+instrumentation stripped, the module rebuilt (0 errors), quick
+fixtures green, and the FULL DIFFERENTIAL vs the landed A-class
+module byte-identical on collections_test/clone_test/
+drop_generic_test/native96/native97.
+
+THE MEASUREMENT KILLS IT: the fresh child's full native
+self-compile cuts 22,512 (1,236 fns) vs the A-class baseline's
+22,516 — ZERO within source drift (the crossing's own code in
+driver/lib.rho shifted a handful of windows). The 10,824
+histogram population was INTERIOR namers — retains sitting inside
+windows whose scan STILL dies at a later release/store/breaker —
+not first-breaker populations; crossing them only extends dead
+scans deeper into the fn. The wall time 6:10.61 (369.15s user vs
+339.76s) is contention-suspect (a second zz_child was visible
+mid-run; load 2.5) but irrelevant: zero yield means NOT LANDED
+either way. THE REACHABLE breaker classes stay what they always
+were: N:release 2,073 + N:store/slotset ~137 (count-dropping and
+aliasing — the law itself keeps them closed) and blkend 7,182
+(the cross-block class, the harder dominance proof). THE HONEST
+LEDGER RE-RANKS: module parallelism is now the top lever (lower
+= 99% of wall, ~26ms/fn uniform, 12 cores idle); cross-block D
+second (~+32% cuts ceiling, ~1.1x); the x26 and the crossing are
+the session's two measured dead ends. /tmp/ox carries the
+crossing for the record; the tree keeps 278e70b.
+
+THE PIVOT (per the registered plan): the module-parallelism arc
+begins — threads/Shared/Atomic are in the language since
+0.2.3h h3/h4 (the concurrent protocol, the threads profile, the
+allocator lock); the lower phase walks modules SEQUENTIALLY
+today (the run.log order: io, collections, driver, lex, parse,
+ty, pexpr, modsys, check/*, ir/*, backends/*, ~2339 fns whole).
+The seam: check stays sequential (the graph's dependencies),
+lower goes per-module parallel (each module's IR is independent
+once the checked graph + layouts exist), emit stays sequential
+in module order — the artifact stays byte-identical to the
+sequential build (the same emission order, the same bytes; the
+wasm road keeps its byte law untouched, the native road gains
+the parallel lower only).
+
+---
+### 2026-10-26 (session 93, night cont.) — THE NATIVE THREADS SEAT IS IMPOSSIBLE RAW (the kernel forces _pthread_start): the module-parallelism arc rides FORK instead
+
+THE PROBES (C, syscall(2) + lldb, this machine, macOS 26 arm64):
+the threads profile's spawn lowers to a WASI import (wasm-only);
+a native seat would need raw bsdthread_create. SYS number is 360
+(0x168 — 331 is the intel-era number, returns 0 silently). The
+kernel ACCEPTS the call (thread port returned) with x2 == x3 ==
+an attr struct (readable neighborhood; with CUSTOM the 3rd param
+is the attr pointer too) and flags 0x090008ff (TSD_BASE|CUSTOM|
+QOS) — but the thread's ENTRY is always _pthread_start in
+libsystem_pthread.dylib (lldb: thread #2 stops at
+_pthread_start+68's brk #0xc473, the cookie check), even with
+TSD_BASE dropped: the kernel boots bsdthread_create threads
+through libpthread's entry unconditionally, and _pthread_start
+validates the pthread struct (cookie x16 vs x0) before running
+any user fn — a hand-forged image with no libSystem cannot
+satisfy it (the struct is private/versioned; faking it is
+OS-fragile). Threads on the native road are DEAD without a
+libSystem link lane (a whole writer arc: LC_LOAD_DYLIB, dyld
+fixups, GOT/stubs — registered as the far-future alternative).
+
+THE ROUTE THAT LIVES: PROCESS PARALLELISM VIA FORK — fork/pipe/
+read/write-fd/wait4 are plain BSD syscalls (2/42/3/4/7), no
+libSystem anywhere; the rt already writes fd 2 raw (eprintf).
+THE DESIGN (registered, the arc's shape): the fork-parallel
+native build. Parent: load+check+layouts serial (the graph is
+checker-complete before lower — ck.ginsts is the checker's own
+instance list, so the WHOLE fn work list is enumerable pre-lower
+with deterministic ordinals: modules' plain fns+methods, prelude
+plain fns, then ginsts). fork K workers (COW shares the checked
+graph free); worker k lowers fns k, k+K, ... (lower_into_native
+is per-fn pure over ck/ls/es), runs the per-fn pipeline, isels
+into its own Asm, and pipes back (ordinal, bytes, labels, fixups,
+branch notes) — the Asm builder already expresses EVERY cross-fn
+reference as a label (rel32 fixups; branch notes width 26/19/21/
+22/12 incl. the ADRP+ADD far pair), so no IR serialization ever
+crosses the pipe. Parent reassembles fragments IN ORDINAL ORDER
+(byte-identical to the sequential build by construction — same
+fn order, same bytes, the same finish_branches math at global
+coordinates), then the writer runs once. Two known seams to mind:
+the callee sigs table (built from lowered IR today — workers need
+it check-derived or two-wave), and the cross-fn rewrites (mac
+print's pstrs pool + the kcall rewrite must be per-fn-local or
+parented). Expected yield: lower = 99% of the 5:41; K=8-12
+workers → ~3-10x on the wave, ceiling set by the serial
+load+check head.
+
+---
+### 2026-10-26 (session 93, night end) — THE FORK SEAT LANDS: the proc family (fork/getpid/pipe/wait/exit + the io ride) whole on the mac road, the parallel build's foundation proven by exec
+
+THE CUT (cut 1 of the module-parallelism arc): five raw-syscall
+leaves in the mac rt band — k.fork(2), k.getpid(20), k.pipe(42),
+k.wait(7 = wait4 any-child), k.exit(1) — each the |0x2000000 x16
+class, the negate-under-C error law (the io family's own), the
+exit leaf bare svc (the nexit noreturn law). Seven prelude
+anchors (native_fork/getpid/pipe/wait/exit/read/write) ride a
+native-only interception at the lower's anchor block (road 3
+only; the wasm road lowers the plain dummy bodies — compiles,
+never runs; the linux native roads REFUSE BY NAME — the mac
+window heap is the seat's own, the twins join with the arc's
+port); native_read/native_write reuse the k.io_read/k.io_write
+leaves with the slice's data lane (the dual test heals the
+window ptr in-leaf). The driver links the family conditionally
+(wants_proc: fork/getpid/pipe/wait/exit travel together) and the
+kcall whitelist names all five.
+
+THREE MAC LAWS THE FIRST EXEC CAUGHT (each a probe under lldb,
+each now pinned in the leaf/anchor comments): (1) THE RAW FORK
+LAW — darwin's kernel hands the CHILD its own pid in x0 too
+(observed at the svc return: child x0=0x116ef = its own pid);
+the POSIX return-0 is libSystem's wrapper work, invisible to a
+raw-syscall image — getpid() == the fork return names the child
+(k.getpid's reason to exist). (2) THE SNAPSHOT LAW — Vec.items()
+hands a SNAPSHOT: the first pipe leaf wrote the fd pair through
+an out-slice ptr and the live Vec read zeros (lldb: the stores
+landed at the snapshot's data, fds.get(0) stayed 0); the fix is
+NO out-cell — pipe composes rfd | wfd<<32 into the x0 return
+(lsl/orr), and read/write anchors document that a READ INTO a
+snapshot must be consumed THROUGH THE SAME VIEW (the fixture's
+law). (3) svc errors return POSITIVE errno under C (the io
+family's law, inherited — every leaf negates under b.hs).
+
+THE PROOF: tests/ir/native98.rho (the full worker protocol —
+pipe, fork, the getpid side test, the child builds 16 bytes,
+ships them through the pipe, exits; the parent reads THROUGH THE
+VIEW, waits, compares — "frag ok", 3x stable) and native99.rho
+(the isolation probe: the child branch taken, exit sticks,
+"reaped true"). Battery_native +2 rows (141 -> 143): the five
+leaves' byte pins (rt_emit_pt_arm64_mac + finish_branches, whole
+leaves pinned — fork 28B, wait 44B, exit 12B, pipe 36B incl. the
+composed pair's d3 60 7c 21 / aa 01 00 00) and the roads row
+(mac builds the fixture, wasm compiles it, BOTH linux roads
+refuse the exact named text). THE CANARY RE-PINNED in the same
+commit (the prelude's seven dummy fns shift every wasm artifact;
+two fresh builds byte-identical, the new sha rides the tree).
+The ring's parked child re-minted through the fast wasmtime lane
+(3:46; the interpreted leg-2 path stays the CI form).
+
+Verification: GATE GREEN whole in this commit's own run (27
+legs: selftest + suites + 143/143 battery_native incl. the new
+rows + canary on the fresh pin + fmt fixpoint + 230 validated
+binaries + the corpus + the parities + the native ring with the
+re-parked child: grandchild wasm == the mirror's bytes,
+native-on-native runs). CUT 2 (the fork-parallel lower itself)
+rides the registered design above — the seat it needs is now in
+the tree.
