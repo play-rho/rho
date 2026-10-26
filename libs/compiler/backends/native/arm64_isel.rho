@@ -1485,10 +1485,12 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
     // cap splits into 4095-byte SUBs + the remainder (the
     // intermediate sps carry no alignment law — only the total
     // does; F3's float suite was the first main() past the cap).
-    // The ceiling is the STR/LDR scaled reach: 32760 bytes
-    if fsz > 32760 {
-      return Result.Err("isel_arm64: " + f.name + ": frame over the 32KB slot ceiling (the STR imm12 reach), wanted " + format("{}", fsz as i64) + " bytes");
-    }
+    // THE 32KB CEILING IS GONE (the split-frame law): slots past
+    // the STR/LDR imm12 reach (32760) seat through the far seat —
+    // x28 = sp+off at each access (the callee-saved register the
+    // allocator never touches; the helpers' own arm). The
+    // arg-window reads keep their named refusals (the
+    // S-compensated window is its own law)
     let mut rem = fsz;
     while rem > 4095 {
       let w = 3506438144 as i64 | (4095 << 10) as i64 | (31 << 5) as i64 | 31 as i64;
@@ -1501,9 +1503,9 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
     }
   }
   if any_call {
-    // STR X30, [sp, #lr_at]
-    let w = 4177526784 as i64 | (lr_at / 8 << 10) as i64 | (31 << 5) as i64 | 30 as i64;
-    a.emit32le(w as u32);
+    // STR X30, [sp, #lr_at] (the helper ride: the far seat seats
+    // a monster frame's LR park too)
+    arm64_spill_store(mut a, 30, lr_at);
   }
   // params: the argregs -> homes, PER CLASS (7b): each class
   // counts its own positions apart (a mixed signature seats
@@ -1617,11 +1619,9 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
                   if home != "" {
                     pairs.push(PmPair { dst: home, src: seat, done: false, lane: fln });
                   } else {
-                    if fln == 2 {
-                      mn_str_s_imm(mut a, ar, 31, sel.slot_of.get(vr).get() * 8);
-                    } else {
-                      arm64_dspill_store(mut a, ar, sel.slot_of.get(vr).get() * 8);
-                    }
+                    // the dflt ride: the far seat seats a monster
+                    // frame's f32/f64 landing stores too
+                    arm64_dflt_store(mut a, fln, ar, sel.slot_of.get(vr).get() * 8);
                   }
                 },
               }
@@ -1651,11 +1651,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
         if home != "" {
           pairs.push(PmPair { dst: home, src: "v" + format("{}", fi as i64), done: false, lane: pln });
         } else {
-          if pln == 2 {
-            mn_str_s_imm(mut a, fi, 31, sel.slot_of.get(vreg as usize).get() * 8);
-          } else {
-            arm64_dspill_store(mut a, fi, sel.slot_of.get(vreg as usize).get() * 8);
-          }
+          arm64_dflt_store(mut a, pln, fi, sel.slot_of.get(vreg as usize).get() * 8);
         }
         fi = fi + 1;
       } else {
@@ -1691,7 +1687,11 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
     // argregs dead by now. d31 (the def park), NEVER d16: v16 is
     // allocatable, and the pm may have landed a float param's
     // home there — a d16 shuttle would clobber it
-    if fsz + si * 8 > 32760 {
+    // the imm12 reach law holds only when window params EXIST —
+    // an empty window reads nothing (the unconditional form was
+    // dead conservatism under the old frame cap; with the
+    // split-frame law a paramless monster fn must not refuse)
+    if sparams.len() > 0 && fsz + si * 8 > 32760 {
       return Result.Err("isel_arm64: the arg window's landing read is past the imm12 reach (the frame is too large for stack args)");
     }
     {
@@ -1721,11 +1721,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
               },
             }
           } else {
-            if wln == 2 {
-              mn_str_s_imm(mut a, 31, 31, sel.slot_of.get(vr).get() * 8);
-            } else {
-              arm64_dspill_store(mut a, 31, sel.slot_of.get(vr).get() * 8);
-            }
+            arm64_dflt_store(mut a, wln, 31, sel.slot_of.get(vr).get() * 8);
           }
         } else {
           mn_ldr_x_imm(mut a, 11, 31, soff);
@@ -4465,9 +4461,9 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
         }
         // epilogue: the LR park back, then the frame drop
         if any_call {
-          // LDR X30, [sp, #lr_at]
-          let w = 4181721088 as i64 | (lr_at / 8 << 10) as i64 | (31 << 5) as i64 | 30 as i64;
-          a.emit32le(w as u32);
+          // LDR X30, [sp, #lr_at] (the helper ride — the far
+          // seat's twin)
+          arm64_spill_load_r(mut a, 30, lr_at);
         }
         if fsz > 0 {
           // the mirror of the prologue's split (4095-byte ADDs +

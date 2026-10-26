@@ -1505,13 +1505,11 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
   };
   // the one coloring pass over the collected need-set
   sel.frameslots = slot_reuse_color(mut sel, f, base, ivs, slot_needs, nr);
-  // the frame ceiling: the disp8 floor (-128) lifted through the
-  // mod=10 disp32 tail (emit_slot_modrm) — 4096 slots (32KB) is
-  // the sanity cap (the ring's child build was the first fn past
-  // it; the refusal names the fn)
-  if sel.frameslots > 4096 {
-    return Result.Err("isel_amd64: " + f.name + ": frame over 4096 slots (the 32KB frame ceiling), wanted " + format("{}", sel.frameslots as i64));
-  }
+  // the frame ceiling is GONE (the split-frame law's amd64 twin —
+  // the arm64 far seat has no twin here): emit_slot_modrm's
+  // mod=10 disp32 tail already seats every offset a frame can
+  // want (the old 4096-slot sanity cap refused the ring child's
+  // first monster fn; the disp8 floor lift was the real law)
   // prologue: push rbp; mov rbp,rsp; sub rsp, framesz (aligned)
   a.emit8(85);
   a.emit8(72);

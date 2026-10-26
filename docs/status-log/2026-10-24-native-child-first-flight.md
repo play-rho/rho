@@ -197,3 +197,64 @@ re-parked from it; the native ring's leg 4 — the child's own native
 hello — prints and matches boot). corpus 432/432; battery_native
 138/138; battery_macho 24/24 (the nalloc row re-measured at 464); both
 canaries byte-pinned, no refresh; seatlaw; fmt fixpoint everywhere.
+
+---
+### 2026-10-26 (session 92) — the 32KB ceiling falls: the split-frame law (the far seat through x28) opens the substitution-class elision's registered blocker
+
+The speed ledger's next registered arc was the substitution-class
+RC elision (measured 1.38x on generated code) — rejected whole
+because its frames cross the isels' 32KB slot ceiling, and the
+elision itself is LOAD-BEARING for the mint (WIN=0 cannot mint).
+This session cut the ceiling itself.
+
+THE LAW: on mac-arm64 every frame-slot access past the STR/LDR
+imm12 reach (32760 = 4095 scaled words) now seats through the FAR
+SEAT — x28 = sp+off materialized per access (movz; ADD X28,SP,X28;
+the register-base access). x28 is the callee-saved register the
+allocator never touches (the pool is caller-saved x0..x9,x12..x15
+only), never a scratch, never written by the rt — dead between
+its accesses by construction. The far arms live in the isel
+helpers themselves (arm64_spill_store/load_r, the dspill twins,
+the dflt S/D dispatch), so every site that routes through them —
+the call parks, the reloads, the param landings, the LR park and
+its epilogue reload (now helper rides) — is far-seated whole. The
+amd64 twin dropped its 4096-slot sanity cap (emit_slot_modrm's
+mod=10 disp32 tail already seats every offset; nothing else
+capped). The arg-window reads keep their named refusals (the
+S-compensated window is its own deferred law), with one real fix:
+the landing-read guard now fires only when window params EXIST (a
+paramless monster fn was refused by dead conservatism).
+
+THE CUT'S OWN CRASH, found by the first exec: `ADD X28,SP,X28`
+must ride the EXTENDED-register form (8b3c63fc, option=011 UXTX)
+— the shifted-register twin reads Rn=31 as XZR, not SP, so the
+first draft silently added ZERO and parked x30 at absolute
+0x85d0 (= lr_at itself, SIGSEGV in the prologue). mn_add_sp_rr
+now carries the clang-pinned word; every far form (str/ldr x/d/s
+register-base over x28) is pinned against the system assembler
+and asserted in battery_native's white-box row, beside the NEAR
+byte law (under the reach the words are the pre-cut era's own —
+existing frames' bytes unchanged; the self canary
+byte-identical).
+
+THE PIN: tests/ir/native96.rho (generated, 8.6k lines) — main
+seats 4284 slots (34272 bytes): 4200 i32 + 60 f64 + 20 f32 lets
+all live across one barrier call, then summed. RED on the pre-cut
+module: "frame over the 32KB slot ceiling ... wanted 34272
+bytes". GREEN on the cut: all three native roads build, the
+mac-arm64 artifact (3310 far adds, the LR park among them) execs
+byte-identical to the wasm road — i=26457922 d=2655.0 f=285,
+exit 0. The battery carries the fast white-box pins (seam 70b
+rewritten — the hand-built 4200-seat fn now BUILDS on both isels,
+each artifact carrying its class mark: the disp32 tail on amd64,
+the far-seat ADD on arm64; +1 byte row, 139/139) — the full-
+fixture E2E cannot ride the interpreted battery (one build runs
+minutes under rho run, past the 45s case cap), so the gate grows
+leg 2h: the self MODULE on the wasmtime road (the sandbox method,
+own cwd + request file, no selfcli-lock contention) builds
+native96 on all four roads and scans the mac artifact for the
+far-seat ADD in mass (3310, the arc's own flight number).
+
+The seat is open: the substitution-class elision re-flies on it
+next (the 1.38x prototype's two isel seat laws), toward the 2s
+bar.

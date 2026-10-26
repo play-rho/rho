@@ -145,6 +145,52 @@ for gm in tests/ir/eqengine.rho tests/lang/v128_test.rho; do
 done
 rm -f libs/compiler/zz_gate.rho
 
+# ---- 2i: the split-frame E2E (session 92) ----------------------------------------------
+# native96 is the 34KB-frame fixture (4284 slots past the old
+# STR/LDR imm12 ceiling; the far seat through x28 is the law that
+# lifted it). The interpreted battery cannot carry the row — one
+# build of the 8.6k-line fixture runs minutes under rho run — but
+# the self MODULE on the wasmtime road does each build in seconds,
+# and the module IS the self compiler with the edited isel: the
+# lane pins the law at the very seat it changed. The sandbox form
+# (own cwd copy + own request file) sidesteps the selfcli lock by
+# construction — nothing near build/selfcli.txt is touched
+leg "2i" "split-frame E2E: the self module builds the 34KB-frame fixture (native96)"
+FST=$(mktemp -d /tmp/gate-farseat.XXXXXX) || fail "mktemp farseat"
+mkdir -p "$FST/build" "$FST/tests/ir"
+cp -r std "$FST"/ || { rm -rf "$FST"; fail "farseat std copy"; }
+cp tests/ir/native96.rho "$FST/tests/ir/" || { rm -rf "$FST"; fail "farseat fixture copy"; }
+cap 90 ./build/rho build libs/compiler/zz_selfcli.rho -g -o "$FST/mod.wasm" \
+    || { rm -rf "$FST"; fail "farseat module build"; }
+for tgt in native-mac-arm64 native-amd64 native-arm64; do
+    printf 'build\ntests/ir/native96.rho\nTARGET:%s\n' "$tgt" > "$FST/build/selfcli.txt"
+    ( cd "$FST" && cap 300 wasmtime run --dir . mod.wasm >/dev/null 2>&1 ) \
+        || { rm -rf "$FST"; fail "farseat build: $tgt"; }
+    [ -s "$FST/tests/ir/native96.${tgt#native-}" ] \
+        || { rm -rf "$FST"; fail "farseat artifact missing: $tgt"; }
+done
+printf 'build\ntests/ir/native96.rho\n' > "$FST/build/selfcli.txt"
+( cd "$FST" && cap 300 wasmtime run --dir . mod.wasm >/dev/null 2>&1 ) \
+    || { rm -rf "$FST"; fail "farseat build: wasm"; }
+[ -s "$FST/tests/ir/native96.wasm" ] \
+    || { rm -rf "$FST"; fail "farseat wasm artifact missing"; }
+if command -v wasm-validate >/dev/null 2>&1; then
+    wasm-validate "$FST/tests/ir/native96.wasm" \
+        || { rm -rf "$FST"; fail "farseat wasm artifact does not validate"; }
+fi
+# the mac artifact carries the far seat in mass: every far access
+# materializes x28 = sp+off, and the ADD word (8b3c63fc, the
+# extended form whose shifted twin silently read XZR) is the
+# class mark (the arc's own exec flight measured 3310)
+python3 -c "
+import struct
+d = open('$FST/tests/ir/native96.mac-arm64', 'rb').read()
+n = d.count(struct.pack('<I', 0x8b3c63fc))
+assert n > 100, 'far seat missing: %d' % n
+print('  far-seat adds in the mac artifact:', n)
+" || { rm -rf "$FST"; fail "farseat far-seat scan"; }
+rm -rf "$FST"
+
 # ---- 2d: self re-hosts its suites under its own runner (H1.22) --------------------------
 # the floor manifest's *_test.rho rows as FILE cases through
 # rho-self (the self runner compiles + runs each under its own

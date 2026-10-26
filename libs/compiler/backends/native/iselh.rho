@@ -38,7 +38,10 @@ use mn.mn_fmov_s_w;
 use mn.mn_sxtw;
 use mn.mn_ldr_s_imm;
 use mn.mn_str_s_imm;
+use mn.mn_ldr_x;
+use mn.mn_str_x;
 use mn.mn_add_rr;
+use mn.mn_add_sp_rr;
 use ir.IrFunc;
 use ir.IrBlock;
 use ir.IrOp;
@@ -4025,11 +4028,29 @@ fn arm64_spill_load(mut a: Asm, off: i32) {
 }
 // a spill load into any GPR (x17 rides the both-spilled law)
 pub fn arm64_spill_load_r(mut a: Asm, rd: i32, off: i32) {
+  // THE FAR SEAT (the split-frame law): a slot past the STR/LDR
+  // imm12 reach (32760) seats through x28 = sp+off — the
+  // dedicated far-frame address register (callee-saved, never a
+  // home, never a scratch, dead between its accesses — nothing
+  // else in the generated code or the rt ever writes x28)
+  if off > 32760 {
+    arm64_load_imm(mut a, 28, off as i64);
+    mn_add_sp_rr(mut a, 28, 28);
+    mn_ldr_x(mut a, rd, 28);
+    return;
+  }
   let w = 4181721088 as i64 | ((off / 8 & 4095) << 10) as i64 | (31 << 5) as i64 | rd as i64;
   a.emit32le(w as u32);
 }
 // a spill store from xs
 pub fn arm64_spill_store(mut a: Asm, xs: i32, off: i32) {
+  // the far seat's twin (the split-frame law)
+  if off > 32760 {
+    arm64_load_imm(mut a, 28, off as i64);
+    mn_add_sp_rr(mut a, 28, 28);
+    mn_str_x(mut a, xs, 28);
+    return;
+  }
   let w = 4177526784 as i64 | ((off / 8 & 4095) << 10) as i64 | (31 << 5) as i64 | xs as i64;
   a.emit32le(w as u32);
 }
@@ -4190,11 +4211,29 @@ pub fn arm64_vcode(name: string) -> Result[i32, string] {
 }
 // LDR Ddt, [sp, #off] — the f64 spill reload
 pub fn arm64_dspill_load(mut a: Asm, dt: i32, off: i32) {
+  // the far seat's f64 twin (the split-frame law — the
+  // register-base LDR D, [x28] pinned against the system
+  // assembler: fd4003__ is the zero-imm word's form)
+  if off > 32760 {
+    arm64_load_imm(mut a, 28, off as i64);
+    mn_add_sp_rr(mut a, 28, 28);
+    let w = 4248829952 as i64 | (28 << 5) as i64 | dt as i64;
+    a.emit32le(w as u32);
+    return;
+  }
   let w = 4248829952 as i64 | ((off / 8 & 4095) << 10) as i64 | (31 << 5) as i64 | dt as i64;
   a.emit32le(w as u32);
 }
 // STR Dst, [sp, #off] — the f64 spill store
 pub fn arm64_dspill_store(mut a: Asm, st: i32, off: i32) {
+  // the far seat's store twin (STR D, [x28]: fd0003__)
+  if off > 32760 {
+    arm64_load_imm(mut a, 28, off as i64);
+    mn_add_sp_rr(mut a, 28, 28);
+    let w = 4244635648 as i64 | (28 << 5) as i64 | st as i64;
+    a.emit32le(w as u32);
+    return;
+  }
   let w = 4244635648 as i64 | ((off / 8 & 4095) << 10) as i64 | (31 << 5) as i64 | st as i64;
   a.emit32le(w as u32);
 }
@@ -4241,6 +4280,21 @@ pub fn arm64_fbin(mut a: Asm, k: BinKind, d: i32, n: i32, m: i32) {
 // ---- CUT F4c: the S-width dispatch helpers (the f32 seat) —
 // every D-width float emit site rides its twin
 pub fn arm64_dflt_load(mut a: Asm, lane: i32, dt: i32, off: i32) {
+  // the far seat's float dispatch (the split-frame law): the
+  // S/D register-base forms over x28 (bd4003__/fd4003__ pinned
+  // against the system assembler)
+  if off > 32760 {
+    arm64_load_imm(mut a, 28, off as i64);
+    mn_add_sp_rr(mut a, 28, 28);
+    if lane == 2 {
+      let w = 3175088128 as i64 | (28 << 5) as i64 | dt as i64;
+      a.emit32le(w as u32);
+    } else {
+      let w = 4248829952 as i64 | (28 << 5) as i64 | dt as i64;
+      a.emit32le(w as u32);
+    }
+    return;
+  }
   if lane == 2 {
     mn_ldr_s_imm(mut a, dt, 31, off);
   } else {
@@ -4248,6 +4302,19 @@ pub fn arm64_dflt_load(mut a: Asm, lane: i32, dt: i32, off: i32) {
   }
 }
 pub fn arm64_dflt_store(mut a: Asm, lane: i32, st: i32, off: i32) {
+  // the far seat's store twin (bd0003__/fd0003__)
+  if off > 32760 {
+    arm64_load_imm(mut a, 28, off as i64);
+    mn_add_sp_rr(mut a, 28, 28);
+    if lane == 2 {
+      let w = 3170893824 as i64 | (28 << 5) as i64 | st as i64;
+      a.emit32le(w as u32);
+    } else {
+      let w = 4244635648 as i64 | (28 << 5) as i64 | st as i64;
+      a.emit32le(w as u32);
+    }
+    return;
+  }
   if lane == 2 {
     mn_str_s_imm(mut a, st, 31, off);
   } else {

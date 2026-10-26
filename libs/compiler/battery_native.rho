@@ -36,6 +36,10 @@ use backends.native.entry_stub_amd64;
 use backends.native.entry_stub_arm64;
 use backends.native.demo_exit_arm64;
 use backends.native.mn_ldr32_idx;
+use backends.native.arm64_spill_store;
+use backends.native.arm64_spill_load_r;
+use backends.native.arm64_dflt_store;
+use backends.native.arm64_dflt_load;
 use backends.native.mn_str32_idx;
 use backends.native.mn_imul_r64;
 use backends.native.mn_ldr_w_lsl2;
@@ -6792,8 +6796,8 @@ test "native seam 70: THE SLOT-REUSE COLORING — the frame is the max simultane
   // (600 seats = a 4,800-byte frame; the child build's real
   // shape crossed the 4096-slot ceiling); under the coloring each
   // const dies at its call and the next REUSES the seat — the
-  // frame is a handful of slots (seam 70b pins the ceiling
-  // itself)
+  // frame is a handful of slots (seam 70b pins the far seat the
+  // ceiling's fall left behind)
   {
     let n = 600;
     let mut ii: Vec[Inst] = Vec.default();
@@ -6837,15 +6841,21 @@ test "native seam 70: THE SLOT-REUSE COLORING — the frame is the max simultane
     }
   }
 }
-test "native seam 70b: THE SLOT-REUSE COLORING — the honest ceiling still fires (4200 never-defined sources refuse by name)" {
+test "native seam 70b: THE SLOT-REUSE COLORING — 4200 never-defined sources seat through the far seat (the 32KB ceiling lifted)" {
   // 4200 sources with NO defining inst (the hand-built twin of
   // the never-def slot-area rows): each keeps start=0 and its end
   // at its use, so every one is memory-only and NOTHING dies
-  // before the next grant — the coloring has nothing to reuse,
-  // the frame crosses the 4096-slot / 32KB bounds, and BOTH isels
-  // refuse BY NAME with the fn's name and the wanted size (the
+  // before the next grant — the coloring has nothing to reuse and
+  // the frame crosses the old 4096-slot / 32KB bounds (the
   // vehicle is all-linear: no defining insts, so linear_scan
-  // never sees the 4200)
+  // never sees the 4200). THE SPLIT-FRAME LAW LIFTED BOTH
+  // CEILINGS: amd64 seats every offset through emit_slot_modrm's
+  // disp32 tail (the old 4096-slot sanity cap dropped with it),
+  // arm64 seats the far slots through x28 = sp+off — both now
+  // BUILD, and each artifact carries its own class mark (the
+  // disp32 tail's 4C 89 9D; the far seat's ADD X28,SP,X28 =
+  // FC 63 3C 8B, the extended-form word the shifted twin
+  // silently read as XZR)
   {
     let n = 4200;
     let mut ii: Vec[Inst] = Vec.default();
@@ -6858,11 +6868,27 @@ test "native seam 70b: THE SLOT-REUSE COLORING — the honest ceiling still fire
     bb.push(IrBlock { id: 0, params: Vec.default(), insts: ii, term: Term.Ret(Val.Reg(n as u32)) });
     let f = IrFunc { name: "wide", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: bb, next_reg: (n + 1) as u32, reg_tys: Vec.default(), reg_lanes: iv64(n + 1), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
     match isel_amd64(f) {
-      Result.Ok(_) => {
-        panic("wide: 4200 never-releasing seats must refuse (amd64)");
-      },
       Result.Err(e) => {
-        assert(str_contains(e, "isel_amd64: wide: frame over 4096 slots"));
+        panic("wide: the 4200-seat frame must build (amd64): " + e);
+      },
+      Result.Ok(b) => {
+        // the 4200-seat frame rides the prologue's own law: SUB
+        // RSP, imm32 (48 81 EC) with the imm32 PAST the old 32KB
+        // bound — the disp32 tail's loads (4C 8B 9D-class, this
+        // shape only ever loads its never-defined sources) are
+        // the tail of the same law
+        let mut has_big = false;
+        let mut q = 0;
+        while q + 7 <= len(b) as i32 {
+          if b[q as usize] == 72 && b[(q + 1) as usize] == 129 && b[(q + 2) as usize] == 236 {
+            let fs = b[(q + 3) as usize] as i64 | b[(q + 4) as usize] as i64 << 8 | b[(q + 5) as usize] as i64 << 16 | b[(q + 6) as usize] as i64 << 24;
+            if fs > 32768 {
+              has_big = true;
+            }
+          }
+          q = q + 1;
+        }
+        assert(has_big);
       },
     }
     let mut ii2: Vec[Inst] = Vec.default();
@@ -6875,11 +6901,20 @@ test "native seam 70b: THE SLOT-REUSE COLORING — the honest ceiling still fire
     bb2.push(IrBlock { id: 0, params: Vec.default(), insts: ii2, term: Term.Ret(Val.Reg(n as u32)) });
     let f2 = IrFunc { name: "wide", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: bb2, next_reg: (n + 1) as u32, reg_tys: Vec.default(), reg_lanes: iv64(n + 1), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
     match isel_arm64(f2) {
-      Result.Ok(_) => {
-        panic("wide: 4200 never-releasing seats must refuse (arm64)");
-      },
       Result.Err(e) => {
-        assert(str_contains(e, "isel_arm64: wide: frame over the 32KB slot ceiling"));
+        panic("wide: the 4200-seat frame must build (arm64): " + e);
+      },
+      Result.Ok(b2) => {
+        // the far seat lives in the artifact: FC 63 3C 8B
+        let mut has_far = false;
+        let mut q2 = 0;
+        while q2 + 4 <= len(b2) as i32 {
+          if b2[q2 as usize] == 252 && b2[(q2 + 1) as usize] == 99 && b2[(q2 + 2) as usize] == 60 && b2[(q2 + 3) as usize] == 139 {
+            has_far = true;
+          }
+          q2 = q2 + 1;
+        }
+        assert(has_far);
       },
     }
   }
@@ -8798,6 +8833,107 @@ test "native defect 94: the pm resolver parks EVERY disjoint cycle (the sha_bloc
     },
     Result.Ok(w2) => {
       assert(w2[0] == 0 && w2[1] == 97 && w2[2] == 115 && w2[3] == 109);
+    },
+  }
+}
+test "the far seat's bytes: near forms unchanged, far forms the x28 = sp+off law (every word pinned against the system assembler)" {
+  // THE EXTENDED-FORM ADD LAW: `add x28, sp, x28` is 8b3c63fc
+  // (option=011 UXTX) — the SHIFTED-register twin's Rn=31 reads
+  // XZR, not SP, so mn_add_rr(rd, 31, rm) silently adds ZERO (the
+  // cut's first crash: x30 parked at absolute 0x85d0 = lr_at,
+  // SIGSEGV in the prologue). The far seat: mov x28,#0x9c40 (the
+  // offset), add x28,sp,x28, then the register-base access
+  let mut a1 = Asm.new();
+  arm64_spill_store(mut a1, 30, 40000);
+  match a1.finish() {
+    Result.Err(e) => {
+      panic("farseat-bytes-store: " + e);
+    },
+    Result.Ok(g) => {
+      assert(len(g) == 12);
+      // mov x28,#0x9c40 / add x28,sp,x28 / str x30,[x28]
+      assert(g[0] == 28 && g[1] == 136 && g[2] == 147 && g[3] == 210);
+      assert(g[4] == 252 && g[5] == 99 && g[6] == 60 && g[7] == 139);
+      assert(g[8] == 158 && g[9] == 3 && g[10] == 0 && g[11] == 249);
+    },
+  }
+  // THE NEAR BYTE LAW: under the reach the words are the pre-cut
+  // era's own — every existing frame's bytes unchanged (the wasm
+  // byte law's native twin)
+  let mut a2 = Asm.new();
+  arm64_spill_store(mut a2, 30, 100);
+  match a2.finish() {
+    Result.Err(e) => {
+      panic("farseat-bytes-near: " + e);
+    },
+    Result.Ok(g2) => {
+      assert(len(g2) == 4);
+      // str x30,[sp,#100]
+      assert(g2[0] == 254 && g2[1] == 51 && g2[2] == 0 && g2[3] == 249);
+    },
+  }
+  // the far loads, every width class: x (the spill reload), d
+  // (the f64 seat), s (the f32 seat) — one address law, three
+  // register-base forms (f9400387 / fd400384 / bd400386)
+  let mut a3 = Asm.new();
+  arm64_spill_load_r(mut a3, 7, 40000);
+  match a3.finish() {
+    Result.Err(e) => {
+      panic("farseat-bytes-xload: " + e);
+    },
+    Result.Ok(g3) => {
+      assert(len(g3) == 12);
+      assert(g3[8] == 135 && g3[9] == 3 && g3[10] == 64 && g3[11] == 249);
+    },
+  }
+  let mut a4 = Asm.new();
+  arm64_dflt_load(mut a4, 3, 4, 40000);
+  match a4.finish() {
+    Result.Err(e) => {
+      panic("farseat-bytes-dload: " + e);
+    },
+    Result.Ok(g4) => {
+      assert(len(g4) == 12);
+      // ldr d4,[x28]
+      assert(g4[8] == 132 && g4[9] == 3 && g4[10] == 64 && g4[11] == 253);
+    },
+  }
+  let mut a5 = Asm.new();
+  arm64_dflt_store(mut a5, 2, 5, 40000);
+  match a5.finish() {
+    Result.Err(e) => {
+      panic("farseat-bytes-sstore: " + e);
+    },
+    Result.Ok(g5) => {
+      assert(len(g5) == 12);
+      // str s5,[x28]
+      assert(g5[8] == 133 && g5[9] == 3 && g5[10] == 0 && g5[11] == 189);
+    },
+  }
+  let mut a6 = Asm.new();
+  arm64_dflt_load(mut a6, 2, 6, 40000);
+  match a6.finish() {
+    Result.Err(e) => {
+      panic("farseat-bytes-sload: " + e);
+    },
+    Result.Ok(g6) => {
+      assert(len(g6) == 12);
+      // ldr s6,[x28]
+      assert(g6[8] == 134 && g6[9] == 3 && g6[10] == 64 && g6[11] == 189);
+    },
+  }
+  // the f32 near twin: str s5,[sp,#100] (the S-width imm12 is
+  // WORD-scaled — 100/4 = 25 — the landing store's own pre-cut
+  // word; the dflt dispatch changed nothing under it)
+  let mut a7 = Asm.new();
+  arm64_dflt_store(mut a7, 2, 5, 100);
+  match a7.finish() {
+    Result.Err(e) => {
+      panic("farseat-bytes-snear: " + e);
+    },
+    Result.Ok(g7) => {
+      assert(len(g7) == 4);
+      assert(g7[0] == 229 && g7[1] == 103 && g7[2] == 0 && g7[3] == 189);
     },
   }
 }

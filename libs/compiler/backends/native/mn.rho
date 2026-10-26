@@ -1223,6 +1223,15 @@ pub fn mn_add_rr(mut a: Asm, rd: i32, rn: i32, rm: i32) {
   let w = 2332033024 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;
   a.emit32le(w as u32);
 }
+// ADD Xd, SP, Xm (the far seat's own add — the EXTENDED-register
+// form, option=011 UXTX #0: the shifted twin's Rn=31 reads XZR,
+// NOT SP, so `mn_add_rr(rd, 31, rm)` silently adds zero — the
+// split-frame law's first crash; pinned against the system
+// assembler: add x28, sp, x28 = 8b3c63fc)
+pub fn mn_add_sp_rr(mut a: Asm, rd: i32, rm: i32) {
+  let w = 2334154752 as i64 | rm as i64 << 16 | (31 << 5) as i64 | rd as i64;
+  a.emit32le(w as u32);
+}
 // SUB Xd, Xn, Xm (rn=31 (xzr) is NEG)
 pub fn mn_sub_x(mut a: Asm, rd: i32, rn: i32, rm: i32) {
   let w = 3405774848 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;
