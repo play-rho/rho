@@ -489,3 +489,19 @@ falls), (3) cross-block D (+2k), (4) module parallelism (the
 structural 2-4x, multi-session). The A-class's 1.37-1.43x was
 the proof the method scales; the seat and the toolchain are all
 in the tree or the sandboxes.
+
+AMENDMENT (the same evening): the x26 hoist's break fell — nmemcpy
+and k.strcat2 run TWO normalizer cmps off ONE const setup, and
+the blind triple-replacement deleted the setup leaving the second
+cmp on stale x10 (the exact wild-src crash; the sweep missed it
+because the leftover grep keyed on the first operand). With the
+multi-cmp sites fully converted (22 sites total) everything runs
+green — AND THE MEASUREMENT KILLS IT: the self-compile 6:04.57
+user (363.66s) vs the A-class baseline 5:41.07 (339.76s) — a NON-
+WIN, likely noise-negative. The 2GiB pair rides the I-cache for
+free; the dual test's cost is the cmp+branch, not the constant
+materialization. The hoist is NOT landed (the tree keeps 278e70b;
+/tmp/hx carries the working version for the record). THE HONEST
+LEDGER: the A-class (1.37-1.43x) remains the session's win; the
+remaining levers by expected yield: the ownership-transfer class
+(the 32k window-closed Refs), module parallelism, cross-block D.
