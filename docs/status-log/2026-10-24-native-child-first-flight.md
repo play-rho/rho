@@ -728,3 +728,58 @@ probe), and the boot prelude's seven anchor decls (the forward
 sync of 97f501a's self-side prelude — boot's own canary re-pinned
 in the same commit per the law; cut 2b's driver code needs them
 the moment it lands).
+
+---
+### 2026-10-27 (session 94, the cut-2b night) — THE RENUMBERING WORKS (all fixtures byte-exact incl. closures + generics); the self-compile's last blocker is THE PARENT-SIDE MEMORY CEILING (the sequential build rides <3MB under the window wall)
+
+BUILT AND PROVEN (all in /tmp/fx, unparked and LIVE): the full
+cut-2b renumbering — the wlog/slog/clog delta logs (Lower fields,
+written back through bare-Vec mut params, the funcs-accumulation
+copy-out law; the wasm road rides dummy logs, zero change), the
+Ty codec (26 variants incl. the nested Fn/App/Array forms) and
+the CmpSlot codec (incl. CEnum rows), the driver-side REPLAY
+(keyed idempotent by (ordinal, encounter) — the ids match the
+sequential build's own) with the stamp remaps (WalkStampId/Reg =
+walker ids, WalkStamp = the SLICE-ELEM registry id, EqStep/
+HashStep = the compare-registry id), and THE PROOF: PARK:4 ==
+PARK:0 byte-for-byte on native96/97/98/**100** — the closure
+fixture and the generic-heavy fixture both GREEN. The full fork
+ran: 8 workers at ~270% CPU (PARK:8 dies at 8×COW footprint —
+PARK:4 fits), all fragment files written with pid-unique names
+(the stale-file trap killed — io_open lacks O_TRUNC), all four
+streams parsed whole, the replay ran, ordinals 3..416 replayed.
+
+THREE DEFECTS THE NIGHT CAUGHT (each found by probe-bisection,
+each a law now): (1) THE DOUBLE LOWERING — the seq loop ran
+after a successful par wave (24+24=48 fns; cut 2a's gate never
+needed the wrapper) — the seq lower is now fenced behind
+park2==0. (2) THE WORKER-GLOBAL ID LAW — the slice/cmp registry
+ids are WORKER-STREAM-GLOBAL (continuous across items), not
+ordinal-local: the CRef children (ix=8,9 in a 7-entry segment)
+proved it — the deltas now ship their ACTUAL local ids
+(SDelta/CDelta.local_id) and the replay pairs ride them. (3) THE
+STDERR-OFFSET RACE — forked children inherit the parent's file
+offset: concurrent eprintfs overwrote each other (the vanishing
+panic lines) — child prints stripped.
+
+THE LAST BLOCKER (fully localized, the next cut's first move):
+"panic: out of memory" in the PARENT during fragment-file parse
+— the sequential self-build rides <3MB under the 2GiB window
+ceiling, so even ONE read_file copy (2.6MB) + the out-vecs
+overflows it (the string-backed reader saved two copies and it
+still died at the same ordinal 416 — the txt itself is the
+straw). THE FIX (design ready): per-RECORD fragment files —
+each worker writes its item's fragment as its OWN small file
+(build/parw1_<k>_<pid>_<ord>, ~1-5KB each; the parent's peak
+extra = one item's txt + its decoded IR); the parent opens/
+parses/discards per record, never holding a whole stream. The
+directory entry count (~2316/worker) is the only new cost. The
+alternative (a chunked streaming reader with a reused window +
+partial-record carry) is registered as the fallback.
+
+THE HONEST LEDGER: no parallel self-compile timing yet (the OOM
+walls it); the fixtures prove the renumbering's CORRECTNESS
+completely (PARK:K == PARK:0 on every shape class incl.
+closures, generics, the proc anchors). The 5:41.07 baseline
+stands. /tmp/fx carries the whole body (gated off in the repo;
+the repo rides e4b2b94).
