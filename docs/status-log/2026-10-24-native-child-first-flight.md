@@ -356,3 +356,16 @@ the R5 pre-pass pattern extended to every park clause is the
 likely fix; (3) the mask `& 4095` on negative offsets is a
 silent-corruption seat — a named refusal (or the far seat's
 `off > 32760` extended to `off < 0`) belongs in the helpers.
+
+AMENDMENT (the same evening, the last probe): the W-form
+RETYPING law recorded above is itself the row-breaker — d=13 was
+LANE 1 of the Fn2 callback pair at 12, and reg_tys.set(d, Ref)
+dissolves the pair the needs-scan's row-walk relies on (the
+grouping that carries lane 1 to its slot). THE CLEAN NEXT MOVE:
+drop the retyping entirely and substitute via a CALL on ALL roads
+— k.rn_norm on mac (the normalize leaf, already built), a 2-byte
+bitwise twin (mov rax,rdi; ret) on linux/amd64 — a call dst
+seats x0 whole (no ref-width guard needed) and never touches
+reg_tys, so the row structure and its slot law stay intact. That
+plus the park-needs-a-slot guard (the R5 pattern) is the class's
+landing shape.
