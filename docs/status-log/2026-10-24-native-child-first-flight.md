@@ -933,3 +933,5 @@ removable from the par road now that the completion law retired
 the instance registries — the next cut trims wave-0 to the cmp/
 box surface only). The probes ride stderr and add image bytes;
 the landed cut strips them.
+
+### Session 95 final probe: THE POOL TABLE IS IDENTICAL (2421/2421 entries, every offset+length equal) — the 34 remaining bytes are TWO movz-low16 immediates differing by +1 (not pool offsets; adjacent address pairs in early fns) + the signature cascade. The IR digests: zero divergent fns of 2263. The next probe (registered): locate the fn containing 0x201b0 by scanning for the fn-label map in the writer's debug form, or dump the Const operands feeding those two movz sites (a +1 in an address constant's low half — the macho_pool2 ADRP+ADD far-pair seat or a stack/walker-table base). /tmp/fx carries the full body with every probe; the repo rides docs-only (7e6bfc5).
