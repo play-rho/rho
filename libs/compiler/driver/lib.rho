@@ -119,6 +119,8 @@ use backends.wasm.load;
 use backends.wasm.wasm_run;
 use std.wasm;
 use std.io;
+use std.process;
+use std.hash.sha256;
 use fmt;
 use fmt.g17;
 pub use fmt.g17;
@@ -5194,6 +5196,11 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                 // seat): fork/pipe/wait/exit link together when
                 // any proc anchor rides the graph
                 let mut wants_proc = false;
+                // the exec family (the native run lane's seat):
+                // exec/waitpid/chmod/mkdir travel together (the
+                // run lane needs all four; std.process's spawn
+                // surface names them)
+                let mut wants_exec = false;
                 // R3: str_from_bytes' counted copy (the io suite
                 // reaches it through read_file's to_string)
                 let mut wants_scopy = false;
@@ -5252,6 +5259,9 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                           }
                           if tn2 == "k.fork" || tn2 == "k.getpid" || tn2 == "k.pipe" || tn2 == "k.wait" || tn2 == "k.exit" {
                             wants_proc = true;
+                          }
+                          if tn2 == "k.exec" || tn2 == "k.waitpid" || tn2 == "k.chmod" || tn2 == "k.mkdir" {
+                            wants_exec = true;
                           }
                           if tn2 == "k.slice_copy" {
                             wants_scopy = true;
@@ -5409,6 +5419,16 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                   rt.push("k.pipe");
                   rt.push("k.wait");
                   rt.push("k.exit");
+                }
+                if wants_exec {
+                  // the exec family (the native run lane's seat):
+                  // the run cache's write-chmod-exec protocol
+                  // names all four (spawn_wait rides fork through
+                  // wants_proc's own arm)
+                  rt.push("k.exec");
+                  rt.push("k.waitpid");
+                  rt.push("k.chmod");
+                  rt.push("k.mkdir");
                 }
                 if wants_nflt {
                   // F3: the float text family — the sprint cores
@@ -5648,7 +5668,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                         match b8.insts.get(ii8).get().op {
                           IrOp.Call(tn8, _) => {
                             if len(tn8) as i32 >= 2 && tn8[0] == 107 && tn8[1] == 46 {
-                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.rn_norm" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.wretain" && tn8 != "k.weak_get" && tn8 != "k.wrelease" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.fork" && tn8 != "k.getpid" && tn8 != "k.pipe" && tn8 != "k.wait" && tn8 != "k.exit" && tn8 != "k.slice_copy" && bad == "" {
+                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.rn_norm" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.wretain" && tn8 != "k.weak_get" && tn8 != "k.wrelease" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.fork" && tn8 != "k.getpid" && tn8 != "k.pipe" && tn8 != "k.wait" && tn8 != "k.exit" && tn8 != "k.exec" && tn8 != "k.waitpid" && tn8 != "k.chmod" && tn8 != "k.mkdir" && tn8 != "k.slice_copy" && bad == "" {
                                 bad = tn8;
                               }
                             }
@@ -5918,7 +5938,166 @@ pub fn run_file_set(path: string, names: Vec[string], vals: Vec[string]) -> i32 
     },
   }
 }
+// THE PER-OS RUN DISPATCH (the native exec lane's row table): one
+// row per (os,isa) the backends can write, the three slots the
+// lane dispatches on — the artifact writer, the exec shim, the
+// signing policy. The shim's syscall numbers live in the per-OS
+// tables beside the rt seats (backends/native: rt_arm64 carries
+// the darwin + aarch64-linux rows, rt_amd64 the x86_64-linux
+// one); the writer is the road's own (macho_static folds its
+// ad-hoc signature INTO the artifact — the signing is the
+// writer's law; the elf roads are unsigned by design). A row
+// whose shim is absent at runtime — the wasm road, the
+// interpreter, any host without its seat — falls back to the VM
+// lane whole (the probe answers -1); the VM stays the universal
+// road. Windows/PE: no writer exists today; when one lands its
+// row (the PE writer + a CreateProcess shim + its own signing
+// policy) seats in this table without touching the lane.
+struct RunOsRow {
+  os: string,
+  isa: string,
+  ext: string,
+  mac: i32,
+  writer: string,
+  signing: string,
+}
+fn run_os_rows() -> Vec[RunOsRow] {
+  let mut rows: Vec[RunOsRow] = Vec.default();
+  rows.push(RunOsRow { os: "mac", isa: "arm64", ext: "mac-arm64", mac: 1, writer: "macho", signing: "ad-hoc self (in-writer)" });
+  rows.push(RunOsRow { os: "linux", isa: "amd64", ext: "amd64", mac: 0, writer: "elf", signing: "none" });
+  rows.push(RunOsRow { os: "linux", isa: "arm64", ext: "arm64", mac: 0, writer: "elf", signing: "none" });
+  return rows;
+}
+// the run-cache digest: 16 hex chars of the source's SHA-256 —
+// the compiler's own byte law makes the artifact a pure function
+// of the source, so the digest keys the cell honestly (same
+// source -> same artifact -> one build, exec many)
+fn run_hex16(d: []u8) -> string {
+  let hex: string = "0123456789abcdef";
+  let mut s = "";
+  let mut i: usize = 0;
+  while i < 8 {
+    let b = d[i] as i32;
+    let hi = b >> 4;
+    let lo = b & 15;
+    s = s + hex[hi as usize..(hi + 1) as usize];
+    s = s + hex[lo as usize..(lo + 1) as usize];
+    i = i + 1;
+  }
+  return s;
+}
+fn run_src_bytes(src: string) -> []u8 {
+  let mut b = make([]u8, len(src), 0);
+  let mut i: usize = 0;
+  while i < len(src) {
+    b[i] = src[i];
+    i = i + 1;
+  }
+  return b;
+}
+// the native exec lane's whole attempt: probe the host row, build
+// the target through that row's writer, seat the artifact in the
+// run cache, spawn-and-wait it home. None = the lane refused (no
+// row, no build, no seat) and the caller falls back to the VM
+// lane UNCHANGED — the fuel law lives at the fork below (this
+// lane's own spawn composition): the VM keeps its budget, the
+// spawned image has none, it rides the hardware to its own exit
+fn run_file_native(path: string) -> Option[i32] {
+  let host = process.run_host();
+  if host < 0 {
+    return Option.None;
+  }
+  let rows = run_os_rows();
+  if host >= rows.len() as i64 {
+    return Option.None;
+  }
+  let row = rows.get(host as usize).get();
+  match io.read_file(path) {
+    Result.Err(_) => {
+      return Option.None;
+    },
+    Result.Ok(src) => {
+      let cache = "build/run-cache/" + run_hex16(sha256(run_src_bytes(src))) + "." + row.ext;
+      let mut have = true;
+      match io.read_file(cache) {
+        Result.Err(_) => {
+          have = false;
+        },
+        Result.Ok(_) => {},
+      }
+      if !have {
+        let built = if row.mac == 1 {
+          build_native_os(path, "arm64", 1)
+        } else {
+          build_native_os(path, row.isa, 0)
+        };
+        match built {
+          Result.Err(_) => {
+            return Option.None;
+          },
+          Result.Ok(img) => {
+            // EEXIST is the non-error (the first run's cell)
+            let _md = process.mkdir("build/run-cache", 493);
+            match io.write_file(cache, str_from_bytes(img, len(img) as i32)) {
+              Result.Err(_) => {
+                return Option.None;
+              },
+              Result.Ok(_) => {},
+            }
+            // io_open writes 0644; an exec'd artifact wants the x
+            // bit (0755 = 493)
+            if process.chmod(cache, 493) < 0 {
+              return Option.None;
+            }
+          },
+        }
+      }
+      eprintf("run: native {}-{} via {} (signing: {})\n", row.os, row.isa, row.writer, row.signing);
+      // THE SPAWN COMPOSITION (the lane that owns the fork): fork,
+      // the child execs the artifact (its exit IS the relay), the
+      // parent reaps through the row's waitpid seat. THE FUEL LAW:
+      // this fork's child rides the hardware — a native image has
+      // NO fuel budget; the VM lane below keeps its own
+      // (wasm_run's), untouched by this branch. -1 = the lane
+      // refused (the fork stub on non-native roads, a failed
+      // exec) — the caller falls back to the VM whole
+      let fr = native_fork();
+      if fr < 0 {
+        return Option.None;
+      }
+      // darwin's raw fork law: the kernel hands the CHILD its own
+      // pid too — getpid() == the fork return names the child
+      if native_getpid() == fr {
+        let e = process.exec(cache);
+        // exec never returns through success; a failure must not
+        // fall back into the parent's control flow — 126, the
+        // shell's cannot-exec convention
+        if e != 0 {
+          native_exit(126);
+        }
+        native_exit(0);
+      }
+      let code = process.exit_code(process.waitpid(fr));
+      if code < 0 {
+        return Option.None;
+      }
+      return Option.Some(code);
+    },
+  }
+}
 pub fn run_file(path: string) -> i32 {
+  // THE NATIVE LANE FIRST (the per-OS dispatch above): a live
+  // host row builds-and-execs the target through its writer and
+  // shim; every refusal falls through to the VM lane below,
+  // unchanged — the VM is the universal road (a wasm-road or
+  // interpreted run never reaches the seats: the probe answers
+  // -1 and the attempt is a no-op)
+  match run_file_native(path) {
+    Option.Some(code) => {
+      return code;
+    },
+    Option.None => {},
+  }
   match build_wasm(path) {
     Result.Err(e) => {
       eprintf("{}\n", e);

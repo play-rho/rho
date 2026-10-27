@@ -2122,6 +2122,174 @@ fn emit_kcopy_arm64(mut a: Asm) {
 pub fn rt_emit_pt_arm64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   return rt_emit_pt_arm64_seed(name, mut a, pool_top, 32904);
 }
+// ---- the exec family (the native run lane's seat): the OS
+// number tables + four leaves shared by BOTH arm64 lanes. The
+// row carries every per-OS law beside the numbers: the syscall
+// seat (darwin x16 = nr | 0x2000000 via movk 512; linux x8
+// plain), the error law (darwin's positive errno under C negates
+// under b.hs; linux's kernel answers negative already), the
+// path healing (the mac window's dual test + x27; the linux
+// lane's pointers arrive full), and the below-sp window offset
+// (8191 mac / 4104 linux — each lane's own SP law)
+struct ExecRowArm64 {
+  nr_exec: i32,
+  nr_wait: i32,
+  nr_chmod: i32,
+  nr_mkdir: i32,
+  darwin: i32,
+}
+fn exec_row_arm64(darwin: i32) -> ExecRowArm64 {
+  if darwin == 1 {
+    // darwin arm64: execve 59, wait4 7, chmod 15, mkdir 136
+    return ExecRowArm64 { nr_exec: 59, nr_wait: 7, nr_chmod: 15, nr_mkdir: 136, darwin: 1 };
+  }
+  // aarch64 linux (asm-generic): execve 221, wait4 260,
+  // chmod 53, mkdir 34
+  return ExecRowArm64 { nr_exec: 221, nr_wait: 260, nr_chmod: 53, nr_mkdir: 34, darwin: 0 };
+}
+// the shared path-copy head: cap (4096, the io law), the mac
+// heal, the below-sp window, the NUL-terminated copy. x0 full
+// path ptr home, x5 = window base, x1 = len preserved
+fn emit_exec_path_arm64(mut a: Asm, pfx: string, r: ExecRowArm64) {
+  mn_movz(mut a, 9, 4096);
+  mn_cmp_reg(mut a, 1, 9);
+  mn_bcond(mut a, pfx + "fail", 2);
+  if r.darwin == 1 {
+    // the window-relative dual test (io_open's rt_mio_p law)
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, pfx + "heal", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label(pfx + "heal");
+    mn_sub_imm(mut a, 5, 31, 4095);
+    mn_sub_x(mut a, 5, 5, 9);
+  } else {
+    mn_sub_imm(mut a, 5, 31, 4095);
+    mn_sub_imm(mut a, 5, 5, 9);
+  }
+  mn_movz(mut a, 3, 0);
+  a.label(pfx + "loop");
+  mn_cmp_reg(mut a, 3, 1);
+  mn_bcond(mut a, pfx + "done", 2);
+  mn_ldrb_idx(mut a, 9, 0, 3);
+  mn_strb_idx(mut a, 9, 5, 3);
+  mn_add_imm(mut a, 3, 3, 1);
+  mn_b(mut a, pfx + "loop");
+  a.label(pfx + "done");
+  // strb wzr, [x5, x1]
+  mn_strb_idx(mut a, 31, 5, 1);
+}
+// the shared error tail: darwin negates the positive errno under
+// C; linux returns the kernel's own negative word
+fn emit_exec_err_arm64(mut a: Asm, pfx: string, r: ExecRowArm64) {
+  if r.darwin == 1 {
+    mn_ret64(mut a);
+    a.label(pfx + "err");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+  } else {
+    mn_ret64(mut a);
+  }
+}
+// k.exec(ptr=x0, len=x1) — execve(path, {path, 0}, {0}); never
+// returns through success, so the fallthrough ret is dead code
+fn emit_exec_arm64(mut a: Asm, r: ExecRowArm64) {
+  emit_exec_path_arm64(mut a, "rt_mex_", r);
+  // argv at x5-32 = {healed path, 0}, envp at x5-16 = {0}
+  mn_sub_imm(mut a, 6, 5, 32);
+  mn_sub_imm(mut a, 4, 5, 16);
+  mn_str_x_imm(mut a, 0, 6, 0);
+  mn_str_x_imm(mut a, 31, 6, 8);
+  mn_str_x_imm(mut a, 31, 4, 0);
+  mn_mov_x(mut a, 1, 6);
+  mn_mov_x(mut a, 2, 4);
+  if r.darwin == 1 {
+    mn_movz(mut a, 16, r.nr_exec);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    mn_movz(mut a, 8, r.nr_exec);
+  }
+  mn_svc(mut a, 0);
+  if r.darwin == 1 {
+    mn_bcond(mut a, "rt_mex_err", 2);
+  }
+  emit_exec_err_arm64(mut a, "rt_mex_", r);
+  a.label("rt_mex_fail");
+  mn_movn_x(mut a, 0, 0);
+  mn_ret64(mut a);
+}
+// k.waitpid(pid=x0) — wait4(pid, &status, 0, 0); the status
+// rides home composed pid | status<<32 (the pipe leaf's
+// no-out-cell law: Vec snapshots cannot carry an out cell)
+fn emit_waitpid_arm64(mut a: Asm, r: ExecRowArm64) {
+  mn_movz(mut a, 9, 4096);
+  mn_sub_imm(mut a, 5, 31, 4095);
+  if r.darwin == 1 {
+    mn_sub_x(mut a, 5, 5, 9);
+  } else {
+    mn_sub_imm(mut a, 5, 5, 9);
+  }
+  mn_mov_x(mut a, 1, 5);
+  mn_movz(mut a, 2, 0);
+  mn_movz(mut a, 3, 0);
+  if r.darwin == 1 {
+    mn_movz(mut a, 16, r.nr_wait);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    mn_movz(mut a, 8, r.nr_wait);
+  }
+  mn_svc(mut a, 0);
+  if r.darwin == 1 {
+    mn_bcond(mut a, "rt_mwp_err", 2);
+  }
+  mn_ldr_w_imm(mut a, 9, 5, 0);
+  mn_lsl_x_imm(mut a, 9, 9, 32);
+  mn_orr_x(mut a, 0, 0, 9);
+  emit_exec_err_arm64(mut a, "rt_mwp_", r);
+}
+// k.chmod(ptr=x0, len=x1, mode=x2) — chmod(path, mode); the
+// run-cache artifact's x bit (io_open writes 0644)
+fn emit_chmod_arm64(mut a: Asm, r: ExecRowArm64) {
+  emit_exec_path_arm64(mut a, "rt_mcm_", r);
+  mn_mov_x(mut a, 0, 5);
+  mn_mov_x(mut a, 1, 2);
+  if r.darwin == 1 {
+    mn_movz(mut a, 16, r.nr_chmod);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    mn_movz(mut a, 8, r.nr_chmod);
+  }
+  mn_svc(mut a, 0);
+  if r.darwin == 1 {
+    mn_bcond(mut a, "rt_mcm_err", 2);
+  }
+  emit_exec_err_arm64(mut a, "rt_mcm_", r);
+  a.label("rt_mcm_fail");
+  mn_movn_x(mut a, 0, 0);
+  mn_ret64(mut a);
+}
+// k.mkdir(ptr=x0, len=x1, mode=x2) — mkdir(path, mode); EEXIST
+// is the run lane's non-error (the cache dir probe)
+fn emit_mkdir_arm64(mut a: Asm, r: ExecRowArm64) {
+  emit_exec_path_arm64(mut a, "rt_mmk_", r);
+  mn_mov_x(mut a, 0, 5);
+  mn_mov_x(mut a, 1, 2);
+  if r.darwin == 1 {
+    mn_movz(mut a, 16, r.nr_mkdir);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    mn_movz(mut a, 8, r.nr_mkdir);
+  }
+  mn_svc(mut a, 0);
+  if r.darwin == 1 {
+    mn_bcond(mut a, "rt_mmk_err", 2);
+  }
+  emit_exec_err_arm64(mut a, "rt_mmk_", r);
+  a.label("rt_mmk_fail");
+  mn_movn_x(mut a, 0, 0);
+  mn_ret64(mut a);
+}
 pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64) -> Result[i32, string] {
   if name == "nwrite" {
     // movz x8,#64; svc #0; ret
@@ -2162,6 +2330,24 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
   }
   if name == "k.io_open" {
     return emit_io_open_arm64(mut a);
+  }
+  // the exec family (the native run lane's seat): the aarch64
+  // linux row of the OS number table above
+  if name == "k.exec" {
+    emit_exec_arm64(mut a, exec_row_arm64(0));
+    return Result.Ok(0);
+  }
+  if name == "k.waitpid" {
+    emit_waitpid_arm64(mut a, exec_row_arm64(0));
+    return Result.Ok(0);
+  }
+  if name == "k.chmod" {
+    emit_chmod_arm64(mut a, exec_row_arm64(0));
+    return Result.Ok(0);
+  }
+  if name == "k.mkdir" {
+    emit_mkdir_arm64(mut a, exec_row_arm64(0));
+    return Result.Ok(0);
   }
   if name == "k.slice_copy" {
     // R3/N1.1f cut 5: the seat-shared body (emit_kcopy_arm64)
@@ -4130,6 +4316,24 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     a.label("rt_mgpid_e");
     mn_sub_x(mut a, 0, 31, 0);
     mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  // the exec family (the native run lane's seat): the darwin row
+  // of the OS number table above
+  if name == "k.exec" {
+    emit_exec_arm64(mut a, exec_row_arm64(1));
+    return Result.Ok(0);
+  }
+  if name == "k.waitpid" {
+    emit_waitpid_arm64(mut a, exec_row_arm64(1));
+    return Result.Ok(0);
+  }
+  if name == "k.chmod" {
+    emit_chmod_arm64(mut a, exec_row_arm64(1));
+    return Result.Ok(0);
+  }
+  if name == "k.mkdir" {
+    emit_mkdir_arm64(mut a, exec_row_arm64(1));
     return Result.Ok(0);
   }
   if name == "k.slice_copy" {

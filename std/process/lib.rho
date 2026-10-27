@@ -99,3 +99,73 @@ fn starts_with(s: string, pre: string) -> bool {
 pub fn exit(code: i32) {
   proc_exit(code);
 }
+// the native exec family's seat anchors (the run lane's own arc):
+// call sites are intercepted BY NAME at the native lower (the
+// k.exec/k.waitpid/k.chmod/k.mkdir seats, one syscall-number
+// table per (os,isa) row beside the rt emitters); every other
+// road lowers these plain bodies — the REFUSAL-BY-VALUE law (the
+// fork stub's own): a wasm-road or interpreted run reads -1 and
+// falls back, never traps. exec replaces the process on success
+// (the value rides home only on failure); waitpid composes
+// pid | raw_status<<32 (the pipe leaf's no-out-cell law)
+fn native_run_host() -> i64 {
+  return -1;
+}
+fn native_exec(path: string) -> i64 {
+  return -1;
+}
+fn native_waitpid(pid: i64) -> i64 {
+  return -1;
+}
+fn native_chmod(path: string, mode: i32) -> i64 {
+  return -1;
+}
+fn native_mkdir(path: string, mode: i32) -> i64 {
+  return -1;
+}
+// the host's run-dispatch row (-1 = no native exec lane: the
+// wasm road, the interpreter, any host without a seat; 0 =
+// mac-arm64, 1 = linux-amd64, 2 = linux-arm64 — the lower bakes
+// the row as a const per road)
+pub fn run_host() -> i64 {
+  return native_run_host();
+}
+// replace this process with the executable at `path`; the value
+// rides home only when the exec failed (-errno, or -1 when the
+// seat is absent)
+pub fn exec(path: string) -> i64 {
+  return native_exec(path);
+}
+// reap one named child: pid | raw_status<<32 home, -1 when the
+// seat is absent, the negated errno on wait failure
+pub fn waitpid(pid: i64) -> i64 {
+  return native_waitpid(pid);
+}
+// the x-bit seat (io_open writes 0644; an exec'd artifact wants
+// 0755 = 493)
+pub fn chmod(path: string, mode: i32) -> i64 {
+  return native_chmod(path, mode);
+}
+// the run-cache directory seat (EEXIST is the caller's non-error)
+pub fn mkdir(path: string, mode: i32) -> i64 {
+  return native_mkdir(path, mode);
+}
+// the raw status decode: waitpid's composed word -> the exit
+// code (the shell's 128+sig convention for a signaled child).
+// The fork+exec+wait COMPOSITION itself is the run lane's own
+// (driver.run_file_native): the fork anchor is the prelude's
+// mac-road family — a fork call site here would refuse every
+// linux-native importer of this module whole (spawn_wait's law;
+// the port is the registered arc), so the portable surface stops
+// at the seats and the spawn rides the lane that owns the fork
+pub fn exit_code(composed: i64) -> i32 {
+  if composed < 0 {
+    return -1;
+  }
+  let st = composed >> 32;
+  let sig = st & 127;
+  if sig == 0 {
+    return (st >> 8 & 255) as i32;
+  }
+  return 128 + sig as i32;
+}

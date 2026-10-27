@@ -9265,3 +9265,206 @@ test "the row-valued if-expression joins whole on every road (native102 — the 
     },
   }
 }
+test "the exec family's leaves' bytes: exec/waitpid/chmod/mkdir on every lane's number table (the native run lane's seat)" {
+  // THE PER-OS NUMBER TABLES, pinned at the seats: darwin arm64
+  // rides x16 = nr | 0x2000000 (execve 59, wait4 7, chmod 15,
+  // mkdir 136 — the negate-under-C error law, the 2GiB dual-test
+  // path heal, the sp-8191 window); aarch64 linux rides x8 plain
+  // (221/260/53/34 — the raw negative errno, the sp-4104 window,
+  // full pointers); x86_64 linux rides rax (59/61/90/83 — the
+  // moved-rsp window). waitpid composes pid | status<<32 on every
+  // lane (the no-out-cell law); exec's success never returns
+  // (the fallthrough ret is dead code)
+  let mut am = Asm.new();
+  match rt_emit_pt_arm64_mac("k.exec", mut am, 0) {
+    Result.Err(e) => {
+      panic("exec-mac: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match am.finish_branches() {
+    Result.Err(e) => {
+      panic("exec-mac-finish: " + e);
+    },
+    Result.Ok(g) => {
+      // 136 bytes: the cap, the 2GiB heal (cmp/b.hs/add x27),
+      // the sp-8191 window, the copy, argv/envp at x5-32/x5-16,
+      // the syscall triple, the error tail, the -1 fail cell
+      assert(len(g) == 136);
+      // movz x16,#59 / movk x16,#0x200,lsl#16 / svc #0
+      assert(g[100] == 112 && g[101] == 7 && g[102] == 128 && g[103] == 210);
+      assert(g[104] == 16 && g[105] == 64 && g[106] == 160 && g[107] == 242);
+      assert(g[108] == 1 && g[109] == 0 && g[110] == 0 && g[111] == 212);
+    },
+  }
+  let mut amg2 = Asm.new();
+  match rt_emit_pt_arm64_mac("k.waitpid", mut amg2, 0) {
+    Result.Err(e) => {
+      panic("waitpid-mac: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match amg2.finish_branches() {
+    Result.Err(e) => {
+      panic("waitpid-mac-finish: " + e);
+    },
+    Result.Ok(g2) => {
+      assert(len(g2) == 64);
+      // movz x16,#7 (wait4) then the compose tail: ldr w9 /
+      // lsl #32 / orr x0,x0,x9 — the composed reap
+      assert(g2[24] == 240 && g2[25] == 0 && g2[26] == 128 && g2[27] == 210);
+      assert(g2[48] == 0 && g2[49] == 0 && g2[50] == 9 && g2[51] == 170);
+    },
+  }
+  let mut amg3 = Asm.new();
+  match rt_emit_pt_arm64_mac("k.chmod", mut amg3, 0) {
+    Result.Err(e) => {
+      panic("chmod-mac: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match amg3.finish_branches() {
+    Result.Err(e) => {
+      panic("chmod-mac-finish: " + e);
+    },
+    Result.Ok(g3) => {
+      assert(len(g3) == 116);
+      // movz x16,#15 at the syscall seat
+      assert(g3[80] == 240 && g3[81] == 1 && g3[82] == 128 && g3[83] == 210);
+    },
+  }
+  let mut amg4 = Asm.new();
+  match rt_emit_pt_arm64_mac("k.mkdir", mut amg4, 0) {
+    Result.Err(e) => {
+      panic("mkdir-mac: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match amg4.finish_branches() {
+    Result.Err(e) => {
+      panic("mkdir-mac-finish: " + e);
+    },
+    Result.Ok(g4) => {
+      assert(len(g4) == 116);
+      // movz x16,#136 at the syscall seat
+      assert(g4[80] == 16 && g4[81] == 17 && g4[82] == 128 && g4[83] == 210);
+    },
+  }
+  // the aarch64-linux twins: x8 plain, the raw negative errno
+  match rt_fn_bytes_arm64("k.exec") {
+    Result.Err(e) => {
+      panic("exec-larm: " + e);
+    },
+    Result.Ok(g5) => {
+      assert(len(g5) == 100);
+      // movz x8,#221 / svc — no negate (the kernel answers
+      // negative), the sp-4104 window, no heal (full pointers)
+      assert(g5[80] == 168 && g5[81] == 27 && g5[82] == 128 && g5[83] == 210);
+    },
+  }
+  match rt_fn_bytes_arm64("k.waitpid") {
+    Result.Err(e) => {
+      panic("waitpid-larm: " + e);
+    },
+    Result.Ok(g6) => {
+      assert(len(g6) == 48);
+      // movz x8,#260; single ret (no error block)
+      assert(g6[24] == 136 && g6[25] == 32 && g6[26] == 128 && g6[27] == 210);
+      assert(g6[44] == 192 && g6[45] == 3 && g6[46] == 95 && g6[47] == 214);
+    },
+  }
+  match rt_fn_bytes_arm64("k.chmod") {
+    Result.Err(e) => {
+      panic("chmod-larm: " + e);
+    },
+    Result.Ok(g7) => {
+      assert(len(g7) == 80);
+      assert(g7[60] == 168 && g7[61] == 6 && g7[62] == 128 && g7[63] == 210);
+    },
+  }
+  match rt_fn_bytes_arm64("k.mkdir") {
+    Result.Err(e) => {
+      panic("mkdir-larm: " + e);
+    },
+    Result.Ok(g8) => {
+      assert(len(g8) == 80);
+      assert(g8[60] == 72 && g8[61] == 4 && g8[62] == 128 && g8[63] == 210);
+    },
+  }
+  // the x86_64-linux twins: rax plain, the moved-rsp window
+  match rt_fn_bytes_amd64("k.exec") {
+    Result.Err(e) => {
+      panic("exec-lamd: " + e);
+    },
+    Result.Ok(g9) => {
+      assert(len(g9) == 116);
+      // mov eax,59 (B8 3B 00 00 00) / syscall (0F 05)
+      assert(g9[95] == 184 && g9[96] == 59 && g9[97] == 0 && g9[98] == 0 && g9[99] == 0);
+      assert(g9[100] == 15 && g9[101] == 5);
+    },
+  }
+  match rt_fn_bytes_amd64("k.waitpid") {
+    Result.Err(e) => {
+      panic("waitpid-lamd: " + e);
+    },
+    Result.Ok(g10) => {
+      assert(len(g10) == 34);
+      assert(g10[11] == 184 && g10[12] == 61 && g10[13] == 0 && g10[14] == 0);
+      assert(g10[16] == 15 && g10[17] == 5);
+    },
+  }
+  match rt_fn_bytes_amd64("k.chmod") {
+    Result.Err(e) => {
+      panic("chmod-lamd: " + e);
+    },
+    Result.Ok(g11) => {
+      assert(len(g11) == 86);
+      assert(g11[65] == 184 && g11[66] == 90 && g11[67] == 0 && g11[68] == 0);
+    },
+  }
+  match rt_fn_bytes_amd64("k.mkdir") {
+    Result.Err(e) => {
+      panic("mkdir-lamd: " + e);
+    },
+    Result.Ok(g12) => {
+      assert(len(g12) == 86);
+      assert(g12[65] == 184 && g12[66] == 83 && g12[67] == 0 && g12[68] == 0);
+    },
+  }
+}
+test "the exec family rides every road it seats (native103 — the wasm road's refusal-by-value witness)" {
+  // the mac seat: every anchor intercepts at the lower (road 3)
+  match build_native_mac("tests/ir/native103.rho") {
+    Result.Err(e) => {
+      panic("exec-family-mac-arm64: " + e);
+    },
+    Result.Ok(b13) => {
+      assert(b13[0] == 207 && b13[1] == 250 && b13[2] == 237 && b13[3] == 254);
+    },
+  }
+  // the wasm road: the plain bodies lower whole (never called
+  // into a trap — the CI witness is process_spawn_test's exec)
+  match build_wasm("tests/ir/native103.rho") {
+    Result.Err(e) => {
+      panic("exec-family-wasm: " + e);
+    },
+    Result.Ok(w13) => {
+      assert(w13[0] == 0 && w13[1] == 97 && w13[2] == 115 && w13[3] == 109);
+    },
+  }
+  // the linux roads: the twins' own number tables seat the exec
+  // anchors whole (the fixture is spawn-free by law — the fork
+  // composition is the run lane's own, not an importer's)
+  match build_native("tests/ir/native103.rho", "amd64") {
+    Result.Err(e13) => {
+      panic("exec-family-linux-amd64: " + e13);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native103.rho", "arm64") {
+    Result.Err(e14) => {
+      panic("exec-family-linux-arm64: " + e14);
+    },
+    Result.Ok(_) => {},
+  }
+}

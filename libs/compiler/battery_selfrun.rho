@@ -718,3 +718,16 @@ test "lowering + tco: defer runs LIFO and disables TCO" {
   assert(str_contains(got2, "call @k.buf_alloc"));
 }
 // the floor's struct rows: boot-identical through self
+// the exec family's wasm-road witness (the native run lane's
+// seat): every anchor lowers its plain body — the refusal-by-
+// value law (the fork stub's own); the program runs, prints its
+// mark, exits 0 (the native roads carry the seats; the run
+// lane's own E2E rides the child)
+test "std.process's spawn surface refuses by value on the wasm road (native103)" {
+  let r = self_run("tests/ir/native103.rho");
+  if !r.ok {
+    panic("native103 did not run: " + r.trap);
+  }
+  assert(r.out1 == "exec seats refuse by value\n");
+  assert(r.results.get(0).get() == 0);
+}

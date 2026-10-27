@@ -1,0 +1,31 @@
+// spec: the native run lane's seat — std.process's portable exec
+// surface refuses by value wherever its seats are absent (the
+// wasm road and the interpreter lower the plain anchor bodies;
+// the native roads intercept them — the fork stub's own law,
+// never a trap). The run lane's dispatch reads the probe and
+// falls back to the VM whole on every refusal.
+// exit: 0
+// out: exec seats refuse by value
+use std.process;
+fn main() -> i32 {
+  if process.run_host() != -1 {
+    return 1;
+  }
+  if process.exec("/no/such/artifact") != -1 {
+    return 2;
+  }
+  if process.waitpid(1) != -1 {
+    return 3;
+  }
+  if process.chmod("/no/such/file", 493) != -1 {
+    return 4;
+  }
+  if process.mkdir("/no/such/dir", 493) != -1 {
+    return 5;
+  }
+  if process.exit_code(-1) != -1 {
+    return 6;
+  }
+  printf("exec seats refuse by value\n");
+  return 0;
+}

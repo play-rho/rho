@@ -12759,6 +12759,87 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       }
     }
   }
+  // the exec anchors (the native run lane's seat, std.process's
+  // spawn family): every native road seats the posix trio's
+  // twins — the per-(os,isa) syscall-number tables live beside
+  // the rt emitters (road 3 darwin |0x2000000 class, roads 1/2
+  // the linux x86_64/aarch64 numbers). The wasm road lowers the
+  // plain refusal bodies (never called there: the run lane reads
+  // the host probe first — a wasm-road run keeps the VM
+  // fallback, never traps). native_run_host bakes the dispatch
+  // row as a CONST (0 mac-arm64, 1 linux-amd64, 2 linux-arm64)
+  // so the lane's row pick is a runtime value compare
+  if name == "native_exec" || name == "native_waitpid" || name == "native_chmod" || name == "native_mkdir" || name == "native_run_host" {
+    if lw.native {
+      if lw.ck.road == 3 || lw.ck.road == 1 || lw.ck.road == 2 {
+        if name == "native_run_host" {
+          if e.args.len() == 0 {
+            let row: i64 = if lw.ck.road == 3 {
+              0
+            } else if lw.ck.road == 1 {
+              1
+            } else {
+              2
+            };
+            return Val.I64(row);
+          }
+        }
+        if name == "native_exec" {
+          if e.args.len() == 1 {
+            let pv = low_expr(mut lw, e.args.get(0).get(), Option.Some(Ty.Str));
+            if lw.err != "" || lw.dead {
+              return Val.I64(0);
+            }
+            let b = materialize(mut lw, pv, IrTy.Buf2);
+            let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 0));
+            let p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 1));
+            let rr = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.exec", vec2(Val.Reg(p0), Val.Reg(p1))));
+            // the pair outlives the kernel's read of the path
+            // bytes (the io_open law — release after the call)
+            let _rp5 = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(b)));
+            return Val.Reg(rr);
+          }
+        }
+        if name == "native_waitpid" {
+          if e.args.len() == 1 {
+            let pv = low_expr(mut lw, e.args.get(0).get(), Option.Some(Ty.I64));
+            if lw.err != "" || lw.dead {
+              return Val.I64(0);
+            }
+            let p0 = materialize(mut lw, pv, IrTy.I64);
+            return Val.Reg(lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.waitpid", vec1(Val.Reg(p0)))));
+          }
+        }
+        if name == "native_chmod" || name == "native_mkdir" {
+          if e.args.len() == 2 {
+            let pv = low_expr(mut lw, e.args.get(0).get(), Option.Some(Ty.Str));
+            if lw.err != "" || lw.dead {
+              return Val.I64(0);
+            }
+            let b = materialize(mut lw, pv, IrTy.Buf2);
+            let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 0));
+            let p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 1));
+            let mv = low_expr(mut lw, e.args.get(1).get(), Option.Some(Ty.I32));
+            if lw.err != "" || lw.dead {
+              return Val.I64(0);
+            }
+            let m0 = materialize(mut lw, mv, IrTy.I32);
+            let callee = if name == "native_chmod" {
+              "k.chmod"
+            } else {
+              "k.mkdir"
+            };
+            let rr = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call(callee, vec3(Val.Reg(p0), Val.Reg(p1), Val.Reg(m0))));
+            let _rp6 = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(b)));
+            return Val.Reg(rr);
+          }
+        }
+      } else {
+        lw.err = "lowering: the exec anchors ride the native roads (the run lane's own seat)";
+        return Val.I64(0);
+      }
+    }
+  }
   if name == "str_from_bytes" {
     if e.args.len() == 2 {
       // the O(n) []u8 -> string conversion: a fresh counted copy

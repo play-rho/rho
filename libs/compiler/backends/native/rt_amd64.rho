@@ -176,6 +176,211 @@ fn emit_io_open_amd64(mut a: Asm) -> Result[i32, string] {
 pub fn rt_emit_amd64(name: string, mut a: Asm) -> Result[i32, string] {
   return rt_emit_pt_amd64(name, mut a, 0);
 }
+// ---- the exec family (the native run lane's seat): the x86_64
+// linux row of the per-OS number tables (execve 59, wait4 61,
+// chmod 90, mkdir 83 — the arm64 twins' table-mates in
+// rt_arm64.rho). The raw-byte law is io_open's own: the path
+// copies onto a moved-rsp window NUL-terminated (rsp may move
+// freely on this lane — syscalls do not police alignment), the
+// kernel's negative errno rides rax home raw (the linux error
+// law)
+// the shared path-copy head: cap 4096, copy to [rsp+i+disp],
+// NUL at [rsp+len+disp]; rdi (the full ptr) parked in r8
+fn emit_exec_path_amd64(mut a: Asm, pfx: string, disp: i32) {
+  // cap: rsi > 4096 fails (r11 the compare scratch)
+  mn_movabs(mut a, 11, 4096);
+  mn_cmp_r64_r64(mut a, 6, 11);
+  a.emit8(15);
+  a.emit8(131);
+  a.rel32(pfx + "fail", 0);
+  // sub rsp, 4104+disp32window (the disp-32 form covers both
+  // window shapes)
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(236);
+  let win: i32 = 4104 + disp;
+  a.emit32le(win as u32);
+  // xor ecx, ecx
+  a.emit8(49);
+  a.emit8(201);
+  a.label(pfx + "loop");
+  // cmp rcx, rsi; jae done
+  mn_cmp_r64_r64(mut a, 1, 6);
+  a.emit8(15);
+  a.emit8(131);
+  a.rel32(pfx + "cpdone", 0);
+  // mov al, [rdi+rcx] (8A 04 0F)
+  a.emit8(138);
+  a.emit8(4);
+  a.emit8(15);
+  if disp == 0 {
+    // mov [rsp+rcx], al (88 04 0C)
+    a.emit8(136);
+    a.emit8(4);
+    a.emit8(12);
+  } else {
+    // mov [rsp+rcx+disp8], al (88 44 0C <disp8>)
+    a.emit8(136);
+    a.emit8(68);
+    a.emit8(12);
+    a.emit8(disp as u8);
+  }
+  // inc rcx (48 FF C1); jmp loop
+  a.emit8(72);
+  a.emit8(255);
+  a.emit8(193);
+  a.emit8(233);
+  a.rel32(pfx + "loop", 0);
+  a.label(pfx + "cpdone");
+  if disp == 0 {
+    // mov byte [rsp+rsi], 0 (C6 04 34 00)
+    a.emit8(198);
+    a.emit8(4);
+    a.emit8(52);
+    a.emit8(0);
+  } else {
+    // mov byte [rsp+rsi+disp8], 0 (C6 44 34 <disp8> 00)
+    a.emit8(198);
+    a.emit8(68);
+    a.emit8(52);
+    a.emit8(disp as u8);
+    a.emit8(0);
+  }
+}
+// the shared tail: add rsp, 4104+disp; ret; the fail cell
+fn emit_exec_tail_amd64(mut a: Asm, pfx: string, disp: i32) {
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(196);
+  let win: i32 = 4104 + disp;
+  a.emit32le(win as u32);
+  mn_ret(mut a);
+  a.label(pfx + "fail");
+  mn_mov_r32_imm(mut a, 0, -1);
+  mn_ret(mut a);
+}
+// k.exec(ptr=rdi, len=rsi) — execve(path, {path, 0}, {0}); the
+// window: argv at [rsp..rsp+16], the path at [rsp+32..]; never
+// returns through success (the fallthrough ret is dead code)
+fn emit_exec_amd64(mut a: Asm) {
+  emit_exec_path_amd64(mut a, "ex64_", 32);
+  // mov r8, rdi — the full path ptr (rdi still holds it; the
+  // head's copy only READS [rdi+rcx])
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(248);
+  // argv[0] = the full path (r8), argv[1] = 0, envp[0] = 0
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(4);
+  a.emit8(36);
+  a.emit8(72);
+  a.emit8(199);
+  a.emit8(68);
+  a.emit8(36);
+  a.emit8(8);
+  a.emit32le(0);
+  a.emit8(72);
+  a.emit8(199);
+  a.emit8(68);
+  a.emit8(36);
+  a.emit8(16);
+  a.emit32le(0);
+  // lea rdi, [rsp+32]; mov rsi, rsp; lea rdx, [rsp+16]
+  a.emit8(72);
+  a.emit8(141);
+  a.emit8(124);
+  a.emit8(36);
+  a.emit8(32);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(230);
+  a.emit8(72);
+  a.emit8(141);
+  a.emit8(84);
+  a.emit8(36);
+  a.emit8(16);
+  // execve = 59
+  mn_mov_r32_imm(mut a, 0, 59);
+  mn_syscall(mut a);
+  emit_exec_tail_amd64(mut a, "ex64_", 32);
+}
+// k.waitpid(pid=rdi) — wait4(pid, &status, 0, 0); the status
+// rides home composed pid | status<<32 (the no-out-cell law)
+fn emit_waitpid_amd64(mut a: Asm) {
+  // sub rsp, 16; mov rsi, rsp
+  a.emit8(72);
+  a.emit8(131);
+  a.emit8(236);
+  a.emit8(16);
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(230);
+  // xor edx, edx; xor r10d, r10d
+  a.emit8(49);
+  a.emit8(210);
+  a.emit8(69);
+  a.emit8(210);
+  // wait4 = 61
+  mn_mov_r32_imm(mut a, 0, 61);
+  mn_syscall(mut a);
+  // mov r8d, [rsp]; shl r8, 32; or rax, r8; add rsp, 16; ret
+  a.emit8(68);
+  a.emit8(139);
+  a.emit8(4);
+  a.emit8(36);
+  a.emit8(73);
+  a.emit8(193);
+  a.emit8(224);
+  a.emit8(32);
+  a.emit8(76);
+  a.emit8(9);
+  a.emit8(192);
+  a.emit8(72);
+  a.emit8(131);
+  a.emit8(196);
+  a.emit8(16);
+  mn_ret(mut a);
+}
+// k.chmod(ptr=rdi, len=rsi, mode=rdx) — the run-cache artifact's
+// x bit (io_open writes 0644); mode parked in r8 across the copy
+fn emit_chmod_amd64(mut a: Asm) {
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(208);
+  emit_exec_path_amd64(mut a, "cm64_", 0);
+  // lea rdi, [rsp]; mov esi, r8d
+  a.emit8(72);
+  a.emit8(141);
+  a.emit8(60);
+  a.emit8(36);
+  a.emit8(65);
+  a.emit8(137);
+  a.emit8(198);
+  // chmod = 90
+  mn_mov_r32_imm(mut a, 0, 90);
+  mn_syscall(mut a);
+  emit_exec_tail_amd64(mut a, "cm64_", 0);
+}
+// k.mkdir(ptr=rdi, len=rsi, mode=rdx) — the run-cache dir seat
+// (EEXIST is the caller's non-error)
+fn emit_mkdir_amd64(mut a: Asm) {
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(208);
+  emit_exec_path_amd64(mut a, "mk64_", 0);
+  a.emit8(72);
+  a.emit8(141);
+  a.emit8(60);
+  a.emit8(36);
+  a.emit8(65);
+  a.emit8(137);
+  a.emit8(198);
+  // mkdir = 83
+  mn_mov_r32_imm(mut a, 0, 83);
+  mn_syscall(mut a);
+  emit_exec_tail_amd64(mut a, "mk64_", 0);
+}
 // H3: pool_top > 0 names the string pool's exclusive top (the
 // first address past the pool segment) — the sretain/srelease
 // guards compare it so pooled literals skip the counting law.
@@ -2368,6 +2573,24 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
   }
   if name == "k.io_open" {
     return emit_io_open_amd64(mut a);
+  }
+  // the exec family (the native run lane's seat): the x86_64
+  // linux row of the per-OS number tables
+  if name == "k.exec" {
+    emit_exec_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.waitpid" {
+    emit_waitpid_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.chmod" {
+    emit_chmod_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.mkdir" {
+    emit_mkdir_amd64(mut a);
+    return Result.Ok(0);
   }
   if name == "k.slice_copy" {
     // R3: slice_copy(src=rdi, a=rsi, b=rdx) -> the fresh counted

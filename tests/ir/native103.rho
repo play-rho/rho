@@ -1,0 +1,39 @@
+// native103.rho — the exec family's refusal law as an executable
+// pin (the native run lane's seat): std.process's portable exec
+// surface answers -1 wherever its seats are absent — this file's
+// CI witness is the wasm road, where every anchor lowers its
+// plain body (the fork stub's own law: refusal by value, never a
+// trap). Every native road intercepts the anchors at the lower
+// (the mac seat flies through the run lane's own E2E; the linux
+// twins seat with their own syscall numbers — this fixture is
+// spawn-free by law: the fork+exec+wait composition is the run
+// lane's own, and a fork call site in an imported module would
+// refuse every linux-native importer whole).
+use std.process;
+fn main() -> i32 {
+  // the host probe: -1 on the wasm road and under the
+  // interpreter — no live dispatch row
+  if process.run_host() != -1 {
+    return 1;
+  }
+  // the seat probes: each plain body answers -1
+  if process.exec("/no/such/artifact") != -1 {
+    return 2;
+  }
+  if process.waitpid(1) != -1 {
+    return 3;
+  }
+  if process.chmod("/no/such/file", 493) != -1 {
+    return 4;
+  }
+  if process.mkdir("/no/such/dir", 493) != -1 {
+    return 5;
+  }
+  // the status decode over a refused seat is inert (composed -1
+  // stays -1 — the composition's refusal relay)
+  if process.exit_code(-1) != -1 {
+    return 6;
+  }
+  printf("exec seats refuse by value\n");
+  return 0;
+}
