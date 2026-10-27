@@ -1130,3 +1130,29 @@ red/green ladder. When mint #4 lands its child must be
 byte-identical to the wasmtime child (same sources, same compiler
 logic, hosts differ) — the cross-host parity check the byte law
 predicts; a diff there is a finding, not a nuisance.
+
+## Session 95 (Oct 28, ~01:40): CUT B'S E2E GREEN — and THE GENERATION-LAG LAW
+
+The native run lane's end-to-end proof ran against a child minted
+through the wasmtime lane from the landing tree: the fixture
+executed THROUGH THE CHILD'S RUN VERB on the native row (dispatch
+stderr: 'run: native mac-arm64 via macho (signing: ad-hoc self
+(in-writer))'), under env -i PATH=/nonexistent — no tool could
+have been invoked; the exit code 42 and stdout both relayed; the
+content-addressed run-cache cell (sha256-16 of the source)
+exists, codesign -v VERIFIES it (the external tool verifies
+only), and it execs to 42 standalone. The script's own set -e
+killed it at the child's rc=42 — patched in the banked copy
+(build/natrun-bank/e2e_cutB.sh); the manual assertions completed
+the ladder.
+
+THE GENERATION-LAG LAW (the gen-4 lesson): a child's EMISSION
+LOGIC comes from the BUILDING compiler's vintage, not the target
+sources' — gen-3 (pre-NATRUN) building today's sources produced
+a gen-4 with NO exec seats (run_host probed -1, the run lane
+silently fell back to the VM — exit codes identical, only the
+missing dispatch line and run-cache told the truth). The toolchain
+ladder therefore advances one generation per hop: a new backend
+feature reaches the parked child only when a NATRUN-era compiler
+builds it (the wasmtime lane or a boot mint — both interpret
+TODAY's sources; the parked child alone lags one behind).
