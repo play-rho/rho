@@ -1,0 +1,33 @@
+// The standing debt's exact shape: a struct with a Vec[T] field
+// carrying a Default impl (type-system §25, W.0.3.0a's constructor
+// surface). The impl body names Vec.default() — the self-less
+// associated ctor — at a concrete consumer type.
+//
+// STATUS (2026-10-27, /tmp/ag_vec investigation):
+//   * rho-self (the self-hosted compiler): checks, compiles, runs
+//     — prints "len=0", exit 0.
+//   * rho (boot): REFUSES —
+//       zz_vecdef.rho:26:26: error: field 'items' is 'Vec[i32]' but
+//       the initializer has type 'Self'
+//     (the annotated-let form refuses identically: "let 'v' is
+//     annotated 'Vec[i32]' but the initializer has type 'Self'").
+//     Root cause: boot checks every module's impl bodies before
+//     std's impl pass grafts [T] into Vec.default's gparams, so
+//     pick_overload's §25 want lane (check_stmt.c, the
+//     "self-less associated ctor takes its instance from the
+//     CONSUMER's want" branch) sees gparams==0 and never fires;
+//     the raw SelfT ret escapes. See /tmp/ag_vec/REPORT.md.
+use std.collections.Vec;
+struct Wrap {
+  items: Vec[i32],
+}
+impl Default for Wrap {
+  fn default() -> Self {
+    return Wrap { items: Vec.default() };
+  }
+}
+fn main() -> i32 {
+  let w = Wrap.default();
+  printf("len={}\n", w.items.len());
+  return 0;
+}

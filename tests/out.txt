@@ -252,6 +252,7 @@ ok   file:tests/diag/v128_placement_test.rho
 ok   file:tests/diag/v128_print_test.rho
 ok   file:tests/diag/v128_slice_test.rho
 ok   file:tests/diag/v128_tuple_test.rho
+ok   file:tests/diag/vec_default_impl_body_test.rho
 ok   file:tests/diag/vec_nonshow_test.rho
 ok   file:tests/diag/while_cond_bool_test.rho
 ok   file:tests/eq/enum_impl_test.rho
@@ -430,4 +431,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-432/432 passed
+433/433 passed
