@@ -25,6 +25,7 @@ still resolves (`grep -rn '<id>' docs/`).
 | Phase W — the production line | 0.2.1+ | [`docs/roadmap/phase-w-production.md`](docs/roadmap/phase-w-production.md) | **live** (W.register; 0.2.3 closed 2026-10-19) |
 | Phase W.0.2.4 — the inference & preservation ladder | 0.2.x | [`docs/roadmap/phase-w-0-2-4.md`](docs/roadmap/phase-w-0-2-4.md) | done |
 | Phase W.0.2.5 — the pattern-family conformance completion | 0.2.x | [`docs/roadmap/phase-w-0-2-5.md`](docs/roadmap/phase-w-0-2-5.md) | done (landed 2026-10-20) |
+| Phase W.0.5 — the portability line: windows | 0.5.0 | [`docs/roadmap/phase-w-0-5-windows.md`](docs/roadmap/phase-w-0-5-windows.md) | registered (2026-10-28) |
 | Phase D — the documentation restructure | — | this file, below | done (D1–D3) |
 | the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-10-21--10-22-n1x-native-close.md`](docs/status-log/2026-10-21--10-22-n1x-native-close.md) |
 
@@ -94,6 +95,38 @@ the landed slices — lives in the phase file; this is the map onto them.
       to `W.0.2.3b`), associated types, `#[repr(C)]` by-value
       aggregates, `dyn`/trait objects, then `std.regex`/`std.net`/
       `std.term`. → the Phase W file
+- [ ] **N1.d1/N1.d2 (0.3.x) — the debuggability register** (2026-10-28,
+      session 95, user directive): panic backtrace (symbol seat +
+      fp-chain walk + one panic print law — the trap seats exist since
+      session 83, the names and the walk do not) then DWARF v1 line
+      tables = debugger integration (lldb by name and by line on a
+      self-built child). → [`docs/roadmap/phase-n-native.md`](docs/roadmap/phase-n-native.md)
+- [ ] **W.weak (0.3.x, additive)** — weak references land spec §1.1's
+      own promise (wrc at offset 4, the Drop sentinel, the rc+wrc
+      reclaim gate — lawed since 0.1.0, never surfaced): `weak[T]`,
+      `weak.get()`, the runtime seats, the stdlib cycle-breakers that
+      leak by construction today, the RC re-measure weak-aware.
+      → the Phase W file
+- [ ] **W.ffi-native (0.4.0)** — the native C-ABI lane riding
+      W.register's `#[repr(C)]`: dlopen seats, `extern "C"`, varargs
+      tail, the capability interlock; the wasm road's W.R10 is not
+      this. → the Phase W file
+- [ ] **W.ulc (0.4.x)** — user-level concurrency, profile-first
+      (threads' own §4 treatment: stack-switch seats, scheduler shape,
+      the RC/fuel interaction table, decided docs-first).
+      → the Phase W file
+- [ ] **W.0.5 (windows)** — PE/COFF writer + Win64 ABI isel +
+      DLL-import kernel tails + CreateProcess on the dispatch table's
+      reserved row; cross-produced, wasmtime-minted first child.
+      → [`docs/roadmap/phase-w-0-5-windows.md`](docs/roadmap/phase-w-0-5-windows.md)
+
+Sequencing of the new register (the user directive: windows last,
+the rest soon): the 0.3.0 tag closes → **N1.d1** (smallest,
+user-visible) ∥ the speed arcs already in flight (I-1..I-4, C-1..C-4)
+→ **W.weak** (closes a spec gap; unblocks the leaking stdlib shapes)
+→ **N1.d2** (debugger seat) → the 0.4.0 window carries
+**W.register + W.ffi-native** together → **W.ulc** → **0.5.0
+windows**.
 
 ## The mission
 

@@ -752,3 +752,49 @@ TODO items (in rough value order, none scheduled yet):
   work (`step` dispatch, `push`) — the ledger's own answer
   stands: finish the native ring rather than fight the
   interpreter.
+
+## The 0.3.x/0.4.0 additions — the runtime-surface register (2026-10-28, session 95, user directive)
+
+- [ ] **W.weak (0.3.x, additive) — WEAK REFERENCES LAND THE SPEC'S
+  OWN PROMISE**: §1.1 has carried weak views since 0.1.0 — the
+  block header's `wrc` at offset 4, the Drop-time negative
+  sentinel (`weak.get()` is None while the hook runs), the
+  reclaim gate (memory reusable only when `rc` AND `wrc` both
+  reach 0) — with zero language surface ever landed. This row
+  lands it whole: `weak[T]` (a managed value — copies retain wrc,
+  destructions release, §1.4's pure-local law), `weak.get() ->
+  ?T` (aliveness is `rc > 0`), the runtime wrc seats on every
+  road (the wasm VM's header twin included), the stdlib
+  cycle-breaking shapes that TODAY LEAK BY CONSTRUCTION (parent
+  pointers, observers, caches — a `Weak` companion on Map/Vec),
+  and the RC campaign's follow-on re-measured weak-aware (the
+  no-go'd transfer classes re-histogrammed with weak views in
+  the corpus). Acceptance: a parent↔child cycle fixture provably
+  FREES (red today — it leaks; the allocator's free-count probe
+  is the witness), spec-law battery rows on both compilers
+  byte-identical, and no elision regression (battery_ir +
+  battery_native whole).
+- [ ] **W.ffi-native (0.4.0, rides W.register's #[repr(C)]) — THE
+  NATIVE C-ABI LANE**: W.R10 landed the wasm road's host FFI; the
+  native road has none. Rides `#[repr(C)]` (already ordered in
+  the W.register row): C-layout aggregates by value across the
+  boundary, `extern "C"` declarations binding dlopen'd symbols
+  (dlopen/dlsym/dlclose seats following the NATRUN syscall-seat
+  conventions), the varargs tail (amd64 `al`), and the FFI
+  whitelist's capability/thread interlock (the wasm lane's own
+  law mirrored). Acceptance: a fixture calls libsystem's strlen
+  AND a C-compiled helper dylib on both the mac and linux rows;
+  every unmappable C type refuses BY NAME (the zero-UB promise
+  holds at the boundary); refusal texts pinned both roads.
+- [ ] **W.ulc (0.4.x) — USER-LEVEL CONCURRENCY, PROFILE-FIRST**:
+  the landed threads (0.2.3h) are OS threads; user-level
+  scheduling is a different animal and gets threads' own
+  treatment — the profile law written DOCS-FIRST before any code:
+  the stack-switch primitives (per-platform asm seats on all
+  three native lanes), the scheduler shape (cooperative yield vs
+  work-stealing — decided by the profile, not by fashion), the
+  interaction table with the RC kernel (a switch point is a
+  release point), the fuel law's native-lane answer, and the
+  relationship to the fork-par compile lanes (process-parallel
+  compilation stays fork; ulc is for programs). Registration
+  only; nothing starts before the profile row is green.

@@ -846,3 +846,35 @@ and `intrinsics.native` (D6).
       codesign --verify is. battery_macho 24/24 (two new rows:
       the requirements shape + slot -2, the last-page raw law);
       the smoke's mac leg grows the codesign --verify row.]
+
+## The post-0.3.0 native line — the debuggability register (2026-10-28, session 95, user directive: everything here lands before/with 0.4.0; windows rides 0.5.0)
+
+- [ ] **N1.d1 (0.3.x) — PANIC BACKTRACE**: every defined panic
+  prints the frame chain with function names before it exits. The
+  trap seats exist (ud2/brk #1, the Unreachable law, session 83);
+  what is missing is the walk and the names. Three seats: (a) the
+  SYMBOL SEAT — macho linkedit symtab + the ELF twin (fn start +
+  name, deterministic order), hashed into the self-sign's pages;
+  (b) the PANIC RUNTIME — the trap handler walks the frame-pointer
+  chain (the prologues already pin fp: x29 on arm64, `55 48 89 e5`
+  on amd64 — battery_native's own byte pins), resolving each
+  return address through the symbol seat to name+offset; (c) the
+  PANIC ENTRY LAWS — every refusal/trap lane routes through one
+  print form (the divergence law: no cleanup on panic, but the
+  backtrace rides BEFORE the exit). Acceptance: a panicking
+  fixture prints ≥8 resolved frames on mac-arm64 and both ELF
+  roads, byte-pinned panic text; the wasm road keeps its trap
+  form (the VM's own law); the smoke grows a panic leg.
+- [ ] **N1.d2 (0.3.x→0.4.0) — DWARF v1, THE DEBUGGER SEAT**:
+  .debug_line line tables generated from the lower's per-fn spans
+  through the isels' address maps — the determinism law extends
+  to debug sections whole (the byte-law pair carries them; the
+  self-sign hashes them; dump determinism covers them). With d1's
+  symbol seat this is DEBUGGER INTEGRATION v1: lldb breakpoints
+  by fn name AND by source line on a self-built child, backtraces
+  showing rho source lines. Acceptance: an lldb session script
+  (a battery row of its own kind — the script pins the
+  breakpoint hit and the line shown), section-presence byte rows,
+  and the pair discipline re-flown (a fixture's artifact with
+  debug sections on vs off differs ONLY in the debug payload —
+  the code bytes identical).
