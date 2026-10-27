@@ -1,0 +1,258 @@
+# Incremental compilation — the design
+
+The acceptance goal is a 2-second edit-recompile cycle for the rho
+self-build. The cold roads cannot reach it: the sequential law
+(`driver/lib.rho`'s `build_native_os`, line 4658) measures ~391s on
+the self tree, and the fork-parallel lower (`par.rho`'s
+`build_native_os_par`, line 144; the PARK:K waves) lands ~223s wall
+at PARK:4 over ~2350 lower items. Both roads are bounded below by
+"lower every fn" — the only registered path under 2s is to not lower
+what did not change. The incremental road is a CACHE over the
+existing pipeline under one non-negotiable constraint inherited
+whole: **the byte law** — an incremental build must produce bytes
+identical to a cold build of the same tree (PARK:K == PARK:0 == INC,
+proven by pair compares). Three landed laws carry the design:
+
+- **THE COMPLETION LAW** (`ir/lay.rho:1111-1129`, the enum half at
+  `1471-1504`): `assign_layouts`/`assign_es` pre-register every
+  generic instance from `ck.ginsts` before any fn lowers; the lazy
+  first-use surface left is closure boxes, slice elems, cmp plans,
+  enum-row leftovers.
+- **THE WARM-ORDER LAW** (the symmetric warm, `par.rho:819-1007`):
+  both roads of a byte-law pair run the SAME wave-0 warm pass and
+  replay its four delta streams (WDelta/SDelta/CDelta/EDelta) in
+  (ordinal, encounter) order, so every fn lowers against IDENTICAL
+  tables in the SAME order. A fn's IR is a function of those tables.
+- **THE CHILD-ID REMAP LAW** (`par.rho:417-807`): worker fragments
+  carry worker-LOCAL registry ids; the parent replays the deltas
+  key-idempotently (first encounter owns the global id) and rewrites
+  every `WalkStamp`/`WalkStampId`/`WalkStampReg`/`EqStep`/`HashStep`
+  id local→global through the record's own pairs.
+
+The per-record channel this design caches is ALREADY BUILT:
+`par_w1_worker` (`par.rho:2164-2356`) writes one self-delimiting
+record per item — tag 1 = the fn's post-pipeline serialized IR
+(`ser_irfn` through `ir.default_pipeline()` = fold/tco/concat/
+escape, `ir/lib.rho:79`), tags 4/5/6/7 = the four delta segments in
+encounter order with their `local_id`s, tag 3 = the trailer — to
+`build/parw1_<k>_<pid>_<ord>` (~1-5KB each). The cache is this
+record, content-addressed and persisted.
+
+## 1. The cache unit and the key
+
+**THE ITEM LAW.** The unit is the par_item (`par.rho:2076-2147`):
+one plain fn or method per module in graph order, then the prelude's
+plain fns, then one item per `ck.ginsts` instance. The ordinal is
+per-build; the cache IDENTITY is the name — `m.path + "." +
+ir_fn_name(...)` — never the ordinal (an inserted fn shifts every
+later ordinal; names do not move).
+
+**THE STATE-IN-KEY LAW.** The key is a digest of: (1) the fn's
+source text (for a ginst item, the instance key `layout_key + "$" +
+args_key`); (2) the module's use/reexport closure digest (`modsys`'s
+`Module.closure`, hashed file by file — an edit to ANY file in the
+closure changes the types the fn may resolve); (3) the compiler's
+own version tag (a `pub const` in `driver/lib.rho` bumped at every
+landing; see §4 for the drift backstop); (4) the road (arch × mac ×
+`cn.road` 1/2/3 — the native facts table folds per seat,
+`par.rho:161-167`); and (5) **the registry-table state the fn was
+lowered against** — the warm-table digest.
+
+Why (5) is mandatory — the fifth law's own proof: the lazy registries
+feed back into lowering behavior. A fn's IR embeds registry ids
+assigned by first-use order (the stamp ops), and its SHAPE depends
+on table state — the bisect's verdict (session 95's eleven
+checker-re-entry fns: `check_impl_decl` 28 vs 307) was that a
+pre-seated cmp plan makes the lower emit an `EqStep` where a cold
+table emits a different op of the same count. Identical source
+against different warm states produces different bytes; a
+source-only key is unsound. Under the symmetric warm the state is a
+GRAPH-level function (every key seated before fn 0 lowers), so the
+warm digest is taken once per build, not per item.
+
+## 2. The replay problem
+
+Incremental hits skip lowering, but the registries still need their
+identical final tables — the tail (walker/eq/hash synth, the bss
+slots) reads `ls.walkers`/`ls.cmp_plans`/`es` whole.
+
+**THE DELTA-REPLAY LAW.** The deltas ARE the table: each cached
+record carries its item's four delta segments in encounter order;
+replaying them in ordinal order (the exact loops at
+`par.rho:439-807`, keyed idempotent, first encounter owning the id)
+rebuilds the final tables without lowering anything. A miss lowers
+through `lower_fn_all_t2_w` (`ir/lower.rho:414`) — which logs the
+same deltas — so hits and misses replay through one code path. The
+warm pass is replaced the same way: replay cached deltas instead of
+warm-lowering every item (the warm wave's cost is a second full
+lower; under the cache it is a table rebuild).
+
+**THE ID-DRIFT HAZARD.** Registry ids are sequence numbers in
+first-encounter order over the ordinal walk. A changed fn that
+introduces a NEW registry key at ordinal K (a new closure-box
+walker, a new cmp key) shifts the id of every key first-encountered
+after K — every later cached fragment's embedded stamps go stale.
+The resolution is **THE REBASE**, the child-id remap law generalized
+from worker-local to record-local: a cached fragment never stores
+raw global ids. Its own registrations ride the delta segments as
+`local_id`s (the wave-1 format verbatim); its INHERITED references —
+ids the item READ without registering (seated by an earlier ordinal
+or the completion law) — gain one new record segment (tag 8: the
+inheritance list, stamp-site → registry key). At replay every stamp
+resolves key→current-id through the live table; the remap walk at
+`par.rho:706-790` already does this shape of pass per record — it
+grows the inherited-id arm. A dangling inherited key (the earlier
+item that seated it changed and no longer registers it) refuses
+loudly and the item re-lowers.
+
+Two honest caveats. First, rebase heals id drift, never shape drift
+— a fragment's SHAPE is valid only if the keys IT touches were
+seated the same way, which the warm digest in the key guards.
+Second, the conservative pre-rebase fallback (I-3's first form): if
+the warm KEY SET changed beyond the edited item's own keys, every
+later item misses and re-lowers — correct, slower, and the gate
+always prefers a miss to an unsound hit (**THE MISS-BY-DEFAULT
+LAW**).
+
+## 3. Invalidation granularity
+
+Four classes, cheapest detection first:
+
+- **Single-fn body edit, registry surface unchanged** (the common
+  loop): one key misses; the item re-lowers (~113ms, the measured
+  265.4s/2347); all other items hit and rebase. No cascade.
+- **A new registry key** (new closure shape, compared type, slice
+  elem): the warm digest changes. Items TOUCHING the new key miss
+  (their touched-keys list, cached in the manifest, says who); the
+  rest hit with rebased ids. Before tag-8 lands, this class degrades
+  to tail-miss (§2's fallback).
+- **Checker-level change — a new ginst in `ck.ginsts`**: the
+  completion law seats it inside `assign_layouts`' deterministic
+  walk, shifting walker-table ids mid-prefix. Conservative gate: ANY
+  ginst-set change → full re-lower (the measured ginst set is small;
+  `assign_layouts`/`assign_es` re-run cheaply every build — the gate
+  is one digest compare). I-3's rebase can narrow this later — a new
+  ginst adds a layout no existing fn touches, so shapes stay valid
+  and only ids rebind — but only after the pair discipline proves
+  rebase on the simpler classes.
+- **Compiler-self change**: the version tag refuses the whole cache
+  in one compare. A new type/method/static additionally folds the
+  statics digest into the key (the statics rewrite embeds absolute
+  `GCELL_BASE` band offsets, `par.rho:1145-1174`) and the synth
+  caches key on the final table digest (§5).
+
+## 4. Storage: the manifest, the store, and trust
+
+**The manifest** (`build/inc/manifest`, rewritten atomically on each
+mint): schema tag; compiler version tag; road; the warm digest; the
+final table digest; one row per item — name key, source digest,
+closure digest, record path, record checksum (FNV — the `k.fnv_*`
+seats exist), post-pipeline IR digest (the isel-fragment key, §5),
+the `CalleeSig` row, the literal-list digest, the touched-keys list.
+**The store**: the parw1 record format verbatim, one file per item
+at `build/inc/rec_<key>` — the per-record-file memory law (the
+parent rides <3MB under the 2GiB window ceiling; whole-stream reads
+died at ordinal 416) carries over unchanged; the decode side is
+`par_wave1`'s reader reused. `make clean` already preserves
+`build/ring` under "the cache law" (gate.sh:644); `build/inc` joins
+it. Unreferenced records sweep at mint.
+
+**Trust.** Determinism is a PROVEN property, not an assumption: gate
+leg 2f builds the canary seed twice through the self compiler and
+byte-compares against the pinned `tests/canary/seed.self.wasm`.
+Exploit it three ways: (1) record checksums catch bit rot; (2) the
+warm/table digests catch logical drift (a hit across a state change
+is impossible by construction of the key); (3) the byte law closes
+the loop — every gate run adds an incremental-vs-cold pair on a
+fixture (the PARK-pair harness, one more column), so a cache bug is
+a red gate, not a silent miscompile. The version tag's drift risk (a
+forgotten bump) is backstopped by the ring: the parked-child
+divergence check (gate leg 15) fires on any compiler change that
+moved cold bytes.
+
+## 5. The honest arithmetic — what 2s requires
+
+The measured sequential split (session 93's timestamped phases, the
+self tree): load+check ~2s; LOWER 265.4s (68%); rewrites+rc 23.8s
+(6%); isel+write ~100s (26%). Per item: lower ≈ 113ms. An edit cycle
+caching ONLY the lower costs: check (~0.4s boot seat; ~2s measured
+self seat) + delta replay (<1s — the parent already replays the
+whole delta set inside the par wall's frame) + 1 lower (0.1s) +
+**rewrites 23.8s + isel+write ~100s** ≈ **~126s**. The tail is the
+build. Each tail phase gains a per-fn (or table-keyed) cache:
+
+- **REWRITES** (`native_lower_rc`, `native_rewrite_statics`,
+  `native_fixup_calls` — per-fn loops over `funcs`): cache the
+  POST-REWRITE IR per item; the cross-fn inputs are cheap to digest
+  (the `CalleeSig` table from cached sig rows, the statics band).
+  The mac print rewrite's `pstrs` ride the literal-list digest.
+- **SYNTH** (walkers/eq/hash/tramps): pure functions of the replayed
+  tables — cache the synthesized fn list keyed by the final table
+  digest; a no-table-change edit costs nothing.
+- **REACHABILITY**: cache per-fn edge lists (Call/FnRef/CloRef
+  targets, tiny); the BFS then walks ~2350 name lists, milliseconds.
+- **ISEL**: the per-fn fragment concept EXISTS — wave-2's
+  `par_w2_worker` isels strided fns into private Asms through
+  `isel_par_one_arm64`, and `asm_frag_merge` reassembles in ordinal
+  order (the Asm fragment codec, `backends/native/parasm.rho`).
+  Cache the Asm fragment per fn keyed by (post-rewrite IR digest,
+  rt-table digest, pool base, gcells/gseed); the merge + head/tail +
+  entry stub + macho writer stay live and linear.
+- **POOL**: `native_lower_pool` seats literals in first-use order
+  over the REACHED list with dedup (a literal sharing a print string
+  seats on the same bytes, driver/lib.rho:4183+) — offsets shift when
+  ANY earlier fn's literals change. Honest proposal: do NOT
+  partition yet. Keep the one-pool law; cache per-fn literal lists
+  so assembly and the per-fn `BufLit`→Const patching are linear
+  scans; measure. If patching pins hot, THEN land **THE
+  SEGMENTED-POOL LAW** (per-fn segments at fn-keyed bases, dedup
+  within segment) as its own cut — it changes cold bytes and re-proves
+  the pair discipline from scratch; not smuggled in here.
+
+The floor with the tail cached: ~0.4s check (boot seat) + ~0.5-1.0s
+(replay + decode of ~2350 records, ~5-10MB, + the rebase walk) +
+0.1s lower + 0.1s isel + linear write ≈ **1.2-2s on the boot seat**.
+The self seat's ~2s measured load+check is the residual wall — a
+check-side cache is the named follow-on arc, out of scope here. The
+par lane is mac-seat-only today (the park knob's own law,
+par.rho:143); the incremental lane inherits that seat — the dev
+edit loop.
+
+## 6. The staged landing plan
+
+Four cuts, smallest first, each independently green or red under the
+byte-law pair discipline:
+
+- **I-1 — THE MINT (write-only, inert).** The par build writes
+  content-addressed records + the manifest beside its normal
+  artifact; no reads. The record grows the tag-8 inheritance segment
+  (inert until I-3). Proof: the mint build's own PARK:4 == PARK:0
+  pair unchanged; a record round-trip battery row (battery_irser's
+  form). Risk: nil — the artifact path is untouched.
+- **I-2 — THE TABLE REPLAY (warm-from-cache).** The warm pass
+  replays cached deltas instead of warm-lowering; the real lower
+  still runs full. Proof: the rebuilt warm tables' digest == the
+  warm-lowered tables' digest, and the PARK pair stays byte-exact —
+  the replay law isolated before any fragment is trusted.
+- **I-3 — THE LOWER SKIP (fragments + rebase).** Hits decode their
+  cached IR and rebase through tag-4/5/6/7 local ids (the existing
+  remap) — first WITHOUT tag-8 (warm-key-set changes degrade to the
+  tail-miss fallback), then WITH tag-8, narrowing §3's class two and
+  the ginst gate. Proof ladder: fixtures 96/97/98/100/101 incremental ==
+  cold byte-for-byte, then the self tree, then the single-fn-edit
+  harness (a real body tweak on a fixture — the canary's shape) as a
+  standing gate row.
+- **I-4 — THE TAIL (the 2s cut).** Post-rewrite IR cache, table-
+  keyed synth cache, per-fn edge lists, literal lists, Asm-fragment
+  cache keyed by post-rewrite IR digest; the segmented-pool law only
+  if measurement demands it, as its own re-proof. Proof: the same
+  incremental == cold pair on the mac seat plus the TIMING ROW — the
+  edit cycle measured, acceptance < 2s on the boot seat.
+
+Named risks, held honestly: the 34-byte residue class (two movz
+immediates + the signature cascade, session 94's close-out) says the
+mac writer still hides an order-sensitive seat — an incremental
+divergence may re-find it, a feature of the harness; the check
+phase's ~2s self-seat cost bounds the self-hosted loop until the
+check arc; and a forgotten tag bump is made loud by the ring's
+divergence leg.

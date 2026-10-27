@@ -1,0 +1,74 @@
+// native102.rho — the row-valued if-expression's edge-order law
+// (the wave-2 flip's own find, session 95): low_if seats the join's
+// carried-name params FIRST and the value param LAST, but low_arm
+// fed the value arg FIRST — a row value (Result[[]u8, string])
+// landed on a 1-lane carried param and both isels refused the edge
+// ("a block edge must move a row whole"). The trigger needs all
+// three: a row-typed if-expression value, a side-effect statement
+// in the producing arm (the statement makes the assigned name
+// carried — the join grows the extra param the value then missed
+// by one slot), and a non-comptime cond (a folded if builds no
+// join at all). The same source builds every road; the wasm lane
+// is the CI-executable witness, the native lanes are the refusal's
+// own seats.
+fn w2(park: i32, b: []u8) -> Result[[]u8, string] {
+  if park > 100 {
+    return Result.Ok(b);
+  }
+  return Result.Err("par: isel fork refused");
+}
+fn seq(b: []u8) -> Result[[]u8, string] {
+  return Result.Ok(b);
+}
+fn pick(park2: i32, b: []u8) -> i32 {
+  let mut seq_fb = false;
+  let isel_res: Result[[]u8, string] = if park2 > 0 {
+    match w2(park2, b) {
+      Result.Err(e2) => {
+        if e2 == "par: isel fork refused" {
+          seq_fb = true;
+          seq(b)
+        } else {
+          Result.Err(e2)
+        }
+      },
+      Result.Ok(bs) => {
+        Result.Ok(bs)
+      },
+    }
+  } else {
+    seq(b)
+  };
+  match isel_res {
+    Result.Err(e) => {
+      return 0 - 1;
+    },
+    Result.Ok(bs) => {
+      if seq_fb {
+        return len(bs) as i32 + 100;
+      }
+      return len(bs) as i32;
+    },
+  }
+}
+fn main() -> i32 {
+  let b: []u8 = make([]u8, 8, 65);
+  // the fallback lane: the Err arm's flag must ride the join as a
+  // carried name beside the row value (the misordered edge's own
+  // shape); 108 = 8 + 100, the flag's mark
+  let a = pick(len(b) as i32, b);
+  if a != 108 {
+    return 1;
+  }
+  // the else lane: no fork request, straight through the join
+  let c = pick(0 - 1, b);
+  if c != 8 {
+    return 2;
+  }
+  // the Ok lane: the wave path succeeded, no fallback flag
+  let d = pick(200, b);
+  if d != 8 {
+    return 3;
+  }
+  return 0;
+}

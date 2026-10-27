@@ -966,3 +966,140 @@ twins and cannot check the current sources) — the extraction is
 pure code motion of the proven monolith; the byte law's proof
 record (zero-diff pair, 225/81/17 tables) stands for the code
 as landed.
+
+**THE ELISION HISTOGRAM (the same evening's measured redirect)**: the
+cross-block RC-elision class was prototyped in a sandbox (the full
+report + diff held in the flight record) and the verdict is an honest
+near-negative that REDIRECTS the arc: over 9 rc-heavy fixtures (113
+fns, 293 RC ops, 90 cut by the landed pass), the uncut retains split
+67% borrow-anchored (the anchor-ownership law refuses) / 30% true
+escapes into consuming call args and returns / **3% cross-block —
+exactly one instance**. The structural find: THIS IR HAS NO PHI JOINS
+(block params exist only on multi-flight loop headers; if-arms flow
+by dominance), so the cross-block class is not "release in block B"
+but "ONE owning retain, releases duplicated per exit arm" — the
+prototyped all-releases single-owner cut fires exactly once and is
+correct (9/9 artifacts byte-output-identical, exit-identical), a
+marginal lever not worth its complexity (not landed, the neutral
+law). The mass lives elsewhere: **173 unpaired scope-exit releases
+(85% of uncut ops)** — the named next class is release-side
+ownership-transfer analysis (the scope-exit law plants a release at
+every arm; a def whose +1 crossed a call boundary could transfer
+ownership instead), then enclosing-object pin analysis for the
+borrow-anchored 67%. More window geometry has no constituency in
+this IR.
+
+**THE VEC-DEFAULT FIND (the debt's premise retired)**: the standing
+"Default for Vec[T] missing" debt dissolved under investigation —
+the impl EXISTS (W.0.3.0a's §29 constructor surface, std/collections
+line 28) and there is no derive(Default) in the language (§25 grows
+Eq/Hash only). The residue is a BOOT-ONLY checker divergence, proven
+by instrumentation: inside any trait-impl member body, Vec.default()
+(the self-less associated ctor) refuses under boot ("field 'items'
+is 'Vec[i32]' but the initializer has type 'Self'") while the
+SELF-HOSTED compiler accepts and runs every probed shape. Root
+cause: boot checks impl bodies for all modules BEFORE std's
+graft/pin pass reaches the node (check_module_annotations' owner-
+gparam merge), so pick_overload's want lane sees gparams=0 with a
+raw SelfT ret and its arity gate (keyed on the MEMBER's gparams)
+never fires; the self twin keys the same lane off the OWNER STRUCT's
+declared gparams (static information, check/lib.rho:4430-4460, with
+instantiate_method binding Self inside the clone) and so never
+diverges. Two fix proposals registered (the pass-order split —
+structurally honest; the lane fix — mirrors the twin but must not
+re-run the unguarded gparam merge, which doubles on a second pass);
+the battery row is drafted red-on-boot-today. Banked: the fixture
+(tests/diag/vec_default_impl_body_test.rho) and the full report
+(docs/status-log/2026-10-27-vec-default-boot-divergence.md); the fix
+is its own boot arc (trust-root surgery + the canary law), not a
+side-quest. Second wave noted: generic-fn bodies fail in BOTH
+compilers at default$T lowering — a separate, larger surface.
+
+## Session 95 (Oct 27, night): the flip's first full compile — the ARM-EDGE ORDER defect, mint #3's death and the 0.76s repro
+
+The wave-2 gate flip (`if park2 > 0`, par.rho's isel dispatch) was
+fixture-proven but never WHOLE-compiled: fixtures don't compile
+par.rho, and pre-flip the `if false &&` constant-fold removed the
+expression subtree before isel ever saw it — the flip's own shape
+had zero compile mileage. The first two builders to attempt it
+refused identically:
+
+- the build/ring parked child (Oct 26 vintage, no PARK line in its
+  parser) died at `isel_arm64: a block edge must move a row whole
+  (reg 8151 -> param 8069)` — first blamed on vintage (it predates
+  the split-frame and A-class commits), then
+- the 0.76s BOOT-INTERPRETED repro proved TODAY's compiler refuses
+  the same shape: `let r: Result[[]u8, string] = if c { fb = true;
+  produce_row } else { produce_row };` — mint #3 (2h27m into its
+  lower phase) was doomed to die at isel on the same fn and was
+  killed to save the hour.
+
+THE DEFECT (ir/lower.rho, low_if + low_arm): the join block's
+PARAM order is carried-names-first (carry_params runs before the
+value param is seated — a 1-lane i64 param for every name assigned
+inside an arm), value-last; low_arm fed the edge VALUE-first,
+carried-after — with both present, the row value landed on a
+1-lane carried param and the isel's row-whole edge law
+(iselh.rho:3134 `term_edge_pair_ok`, pinned white-box in
+battery_native rows 1509/1517) refused the width mismatch. The
+trigger needs all three of: a row-typed if-EXPRESSION value, a
+side-effect statement in the producing arm (the statement makes
+the assigned name carried — without it the join has no extra
+param and the single value edge is aligned), and a non-comptime
+cond (comptime_bool folds the if inline — no join at all; this
+masked the shape in every small fixture). low_match was audited
+and is CLEAN (its value param seats before carry_params, both
+sides consistent — the mirror that exposed low_if as the lone
+defect).
+
+THE FIX: low_arm feeds the edge carried-first, value-last —
+matching the join's own param order (the missing-else path's
+carried-only args stay prefix-aligned exactly as before; the
+want-without-else shape remains checker-forbidden). Proofs: the
+red/green ladder on /tmp probes (edge1 = the flip's exact shape,
+edge8/9 the isolated pair — non-comptime cond with/without the
+side effect; red re-proven by stashing the fix, green with it);
+tests/ir/native102.rho lands the shape as the standing fixture
+(all four roads build, mac execs 0 — the fallback flag's 108 mark
+rides the carried param); battery_native +1 row (145); canary
+BYTE-IDENTICAL (the fix is provably additive — every previously
+accepted program had aligned edges, the misordered IR was always
+isel-refused, and the wasm road walks the AST so it never saw
+the join); battery_ir 10/10, battery_irser 1/1 unchanged.
+
+Method notes for the ledger: (1) a parked child's VINTAGE bounds
+what it can compile — the request-channel PARK line postdates the
+build/ring child, and "refused" there says nothing about today's
+compiler until the same shape is probed through boot (0.76s, the
+sandbox-cwd channel method); (2) the flip's proof obligation was
+always the SELF-build, which is why mint #4 (RHO_FUEL=2^42 — the
+fuel gate killed mint #4's first attempt in seconds) rides the
+fixed tree; (3) interpreted-mint failures are informative, not
+wasted — mint #3's doomed hour bought the isolation of a real
+language defect no wasm-road test could ever see.
+
+## Session 95 (Oct 27, night): the release-side transfer class CLOSED no-go — the 85% histogram's own decomposition
+
+The elision histogram's named next class (85% uncut = unpaired
+scope-exit releases -> ownership-transfer analysis) was built,
+measured, and honestly retired in one arc. THE LAW: reads always
+retain (low_path), so a bind's +1 never moves to a consumer; the
+only transfer seats are call args/params, the return tail, field
+stores, and GSet's retained rhs — the fn-value receiver is a
+BORROW by law, killing the largest idiom from the class. THE
+MASS (119 fixtures, 293 fns, 5,271 RC ops dumped): the transfer-
+dead pairs number NINE (~0.4% of uncut) — the 85% decomposes
+instead into ~50% retain-dst temps whose elision windows broke on
+SIBLING retains (679 receiver/element borrows — the enclosing-
+object pin analysis is the real next class) and ~50% owns-def
+scope deaths that are LEGITIMATE, never transfer-dead (the
+caller-side interprocedural pair analysis is their only road).
+THE PROTOTYPE (RC_XFER_RET, const flag, default OFF): correct on
+the whole corpus — fires on exactly the 4 predicted fns, +8 ops,
+all artifacts byte-identical, batteries green — and is NOT
+landing: ~0.2% of uncut releases sits far below the measured
+neutral floor. Banked: build/rc-bank/ (report + diff), the
+prototype commit rides the rcwt worktree (91fc264, durable in
+.git). The negative result is the deliverable: it redirects the
+RC campaign to the two named real classes with their risks
+pre-assessed.

@@ -9237,3 +9237,31 @@ test "cut 2b/2c: the nested CRef eq family builds whole on every road (native101
     },
   }
 }
+test "the row-valued if-expression joins whole on every road (native102 — the arm-edge order law's seat, the wave-2 flip's find)" {
+  match build_native_mac("tests/ir/native102.rho") {
+    Result.Err(e) => {
+      panic("edge-order-mac-arm64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native102.rho", "amd64") {
+    Result.Err(e) => {
+      panic("edge-order-amd64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native102.rho", "arm64") {
+    Result.Err(e) => {
+      panic("edge-order-arm64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_wasm("tests/ir/native102.rho") {
+    Result.Err(e) => {
+      panic("edge-order-wasm: " + e);
+    },
+    Result.Ok(w) => {
+      assert(w[0] == 0 && w[1] == 97 && w[2] == 115 && w[3] == 109);
+    },
+  }
+}

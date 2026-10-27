@@ -1790,19 +1790,11 @@ fn low_arm(mut lw: Lower, body: Node, want: Option[Ty], join: u32, vreg: Option[
   let ended = lw.dead;
   let bad = lw.err != "";
   if !bad && !ended {
+    // the join's param order is low_if's own: the carried names'
+    // params seat first (carry_params), the value param last —
+    // the edge must feed that order or a row value lands on a
+    // 1-lane carried param (the isel's row-whole edge law refuses)
     let mut args: Vec[Val] = Vec.default();
-    match vreg {
-      Option.Some(_) => {
-        let t = match want {
-          Option.Some(w) => w,
-          Option.None => Ty.Bool,
-        };
-        let r = materialize(mut lw, v, ir_ty(t));
-        args.push(Val.Reg(r));
-      },
-      Option.None => {},
-    }
-    // the carried names' current registers follow the value
     let mut ci: usize = 0;
     while ci < carried.len() {
       match lookup_bind(lw, carried.get(ci).get()) {
@@ -1814,6 +1806,17 @@ fn low_arm(mut lw: Lower, body: Node, want: Option[Ty], join: u32, vreg: Option[
         },
       }
       ci = ci + 1;
+    }
+    match vreg {
+      Option.Some(_) => {
+        let t = match want {
+          Option.Some(w) => w,
+          Option.None => Ty.Bool,
+        };
+        let r = materialize(mut lw, v, ir_ty(t));
+        args.push(Val.Reg(r));
+      },
+      Option.None => {},
     }
     lw.f.set_term(lw.cur, Term.Br(join, args));
     lw.dead = true;
