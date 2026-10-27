@@ -80,6 +80,13 @@ use lay.ELay;
 use lay.CmpSlot;
 use lay.elayout_of;
 use lay.layout_of_inst;
+use model.ir_fn_name;
+use lay.layout_of_inst_w;
+use lay.WDelta;
+use lay.SDelta;
+use lay.CDelta;
+use lay.EDelta;
+use lay.elayout_of_inst_w;
 use lay.elayout_of_inst;
 use lay.enum_row_width;
 use lay.new_es;
@@ -271,6 +278,10 @@ pub fn row_lanes_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty) -> Result[Opt
 // row shape), None for every scalar/struct-ref kind. Generic
 // instances refuse BY WAVE (H1.20's monomorphization).
 pub fn elay_of_ty(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty) -> Result[Option[ELay], string] {
+  let mut de2: Vec[EDelta] = Vec.default();
+  return elay_of_ty_w(ck, ls, mut es, t, mut de2);
+}
+pub fn elay_of_ty_w(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty, mut elog: Vec[EDelta]) -> Result[Option[ELay], string] {
   match t {
     Ty.App(name, args) => {
       match lookup_type_closure(ck, ck.cur_mod, name) {
@@ -278,7 +289,7 @@ pub fn elay_of_ty(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty) -> Result[Optio
           if ts.decl.kind == NodeKind.EnumDecl {
             // a generic enum rows per INSTANCE (H1.20)
             if len(args) > 0 {
-              match elayout_of_inst(ck, ls, mut es, ts.home, ts.decl, args) {
+              match elayout_of_inst_w(ck, ls, mut es, ts.home, ts.decl, args, mut elog) {
                 Result.Ok(e) => {
                   return Result.Ok(Option.Some(e));
                 },
@@ -375,51 +386,6 @@ pub fn ir_ty(t: Ty) -> IrTy {
 // home declares an overload set, the arity and the rendered param
 // types pin the overload (same-arity same-types duplicates refuse
 // at load)
-pub fn ir_fn_name(m: Module, f: Node) -> string {
-  let own = if f.owner == "" {
-    ""
-  } else {
-    f.owner + "."
-  };
-  let base = m.path + "." + own + f.name;
-  let mut overs = 0;
-  let mut i: usize = 0;
-  while i < m.pf.decls.len() {
-    let d = m.pf.decls.get(i).get();
-    if d.kind == NodeKind.Fn && d.name == f.name && d.owner == f.owner {
-      overs = overs + 1;
-    }
-    if d.kind == NodeKind.ImplDecl {
-      let mut k: usize = 0;
-      while k < d.methods.len() {
-        let mm = d.methods.get(k).get();
-        if mm.name == f.name && mm.owner == f.owner {
-          overs = overs + 1;
-        }
-        k = k + 1;
-      }
-    }
-    i = i + 1;
-  }
-  if overs <= 1 {
-    return base;
-  }
-  let mut sig = "#" + format("{}", f.params.len() as i64);
-  let mut pi: usize = 0;
-  while pi < f.params.len() {
-    sig = sig + ".";
-    match f.params.get(pi).get().ty {
-      Option.Some(t) => {
-        sig = sig + render(t);
-      },
-      Option.None => {
-        sig = sig + "_";
-      },
-    }
-    pi = pi + 1;
-  }
-  return base + sig;
-}
 // ---- the lowering state ------------------------------------------------------------------
 // ---- the entry ---------------------------------------------------------------------------
 pub fn lower_fn_all(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node) -> Result[Vec[IrFunc], string] {
@@ -434,6 +400,18 @@ pub fn lower_fn_all_t(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node
 // threads profile both ride the Lower (D19's build-time fact; fmt
 // calls desugar per call site onto the native write surface)
 pub fn lower_fn_all_t2(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node, native: bool, threads: bool) -> Result[Vec[IrFunc], string] {
+  let mut dw2: Vec[WDelta] = Vec.default();
+  let mut ds2: Vec[SDelta] = Vec.default();
+  let mut dc2: Vec[CDelta] = Vec.default();
+  let mut de2: Vec[EDelta] = Vec.default();
+  return lower_fn_all_t2_w(mut ck, ls, es, m, f, native, threads, mut dw2, mut ds2, mut dc2, mut de2);
+}
+// the logging twin (cut 2b): the walk's lazy walker
+// registrations append to wlog and ride back through the mut
+// param — the fork-parallel worker's seat; every sequential
+// caller rides the delegating form above (a dummy log, zero
+// behavior change)
+pub fn lower_fn_all_t2_w(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node, native: bool, threads: bool, mut wlog: Vec[WDelta], mut slog: Vec[SDelta], mut clog: Vec[CDelta], mut elog: Vec[EDelta]) -> Result[Vec[IrFunc], string] {
   ck.cur_mod = m;
   // the emit-side ladder: a clone's concrete types may name
   // modules this context never imported (boot's
@@ -477,7 +455,7 @@ pub fn lower_fn_all_t2(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Nod
       ir_ty(ret_t)
     },
   };
-  let mut lw = Lower { ck: ck, threads: threads, f: func_new(ir_fn_name(m, f), ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls: ls, es: es, err: "", caps: Vec.default(), box_reg: 0, clos: Vec.default(), nclos: 0, native: native };
+  let mut lw = Lower { ck: ck, threads: threads, f: func_new(ir_fn_name(m, f), ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls: ls, es: es, err: "", caps: Vec.default(), box_reg: 0, clos: Vec.default(), nclos: 0, native: native, wlog: wlog, slog: slog, clog: clog, elog: elog };
   match ret_lanes {
     Option.Some(ls3) => {
       lw.f.set_ret_lanes(ls3);
@@ -587,6 +565,13 @@ pub fn lower_fn_all_t2(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Nod
     out.push(lw.clos.get(ci).get());
     ci = ci + 1;
   }
+  // the registry-delta write-backs (cut 2b): the registration
+  // deltas ride the bare-Vec mut params home — the funcs
+  // accumulation's own copy-out law
+  wlog = lw.wlog;
+  slog = lw.slog;
+  clog = lw.clog;
+  elog = lw.elog;
   return Result.Ok(out);
 }
 // the single-fn view (the white-box battery's door): the fn,
@@ -1232,7 +1217,7 @@ fn low_array_ix_store(mut lw: Lower, s: Node) {
       if lw.err != "" || lw.dead {
         return;
       }
-      if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty(lw.ck, lw.ls, mut lw.es, et) {
+      if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
         Result.Ok(Option.None) => true,
         _ => false,
       } {
@@ -1289,7 +1274,7 @@ fn low_index_store(mut lw: Lower, s: Node) {
       Ty.Err
     },
   };
-  let el_lanes = match elay_of_ty(lw.ck, lw.ls, mut lw.es, el) {
+  let el_lanes = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, el, mut lw.elog) {
     Result.Err(msg) => {
       lw.err = "lowering: " + msg;
       return;
@@ -1456,7 +1441,7 @@ fn low_field_store(mut lw: Lower, s: Node) {
       };
       let mut fe: Option[ELay] = Option.None;
       if !same(ft, Ty.Str) && !is_slice_ty(ft) && !is_fn_ty(ft) && !ft_is_tuple {
-        match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+        match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ft, mut lw.elog) {
           Result.Err(msg) => {
             lw.err = "lowering: " + msg;
             return;
@@ -2631,7 +2616,7 @@ fn low_cap_read(mut lw: Lower, ce: CapEnt) -> Val {
     lw.f.emit_at(lw.cur, base2, IrOp.Retain(Val.Reg(raw2)));
     return Val.Reg(base2);
   }
-  let re = match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+  let re = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
     Result.Ok(o) => o,
     Result.Err(msg) => {
       lw.err = "lowering: " + msg;
@@ -2675,7 +2660,7 @@ fn cap_widths(mut lw: Lower, t: Ty) -> Result[Vec[u32], string] {
     out.push(4);
     return Result.Ok(out);
   }
-  match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+  match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
     Result.Err(msg) => {
       return Result.Err(msg);
     },
@@ -2973,7 +2958,27 @@ fn low_closure(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   lw.nclos = lw.nclos + 1;
   let mut wid: u32 = 0;
   if managed {
-    wid = lw.ls.walkers.len() as u32 + 1;
+    // cut 2c — THE IDEMPOTENT BOX LAW: the capture box is keyed
+    // by its unique fn name; a RE-lower (the fork-parallel wave)
+    // reuses the seated box instead of re-registering — the
+    // lowering becomes warm-up-invariant, the fifth law's remedy
+    // at its own site
+    let mut reuse: u32 = 0;
+    {
+      let mut wi0: usize = 0;
+      while wi0 < lw.ls.walkers.len() {
+        if lw.ls.walkers.get(wi0).get().key == fname {
+          reuse = lw.ls.walkers.get(wi0).get().walker;
+        }
+        wi0 = wi0 + 1;
+      }
+    };
+    if reuse > 0 {
+      wid = reuse;
+    }
+    if reuse == 0 {
+      wid = lw.ls.walkers.len() as u32 + 1;
+    }
     let mut wtys: Vec[Ty] = Vec.default();
     let mut woffs: Vec[u32] = Vec.default();
     let mut wi2: usize = 0;
@@ -2986,7 +2991,10 @@ fn low_closure(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       wi2 = wi2 + 1;
     }
     let wacts = walk_acts_for(lw.ck, lw.ck.cur_mod, wtys, woffs);
-    lw.ls.walkers.push(Layout { key: fname, decl: e, home: lw.ck.cur_mod, offs: woffs, ftys: wtys, size: off, walker: wid, drop_m: Option.None, acts: wacts });
+    if reuse == 0 {
+      lw.wlog.push(WDelta { key: fname, home_path: lw.ck.cur_mod.path, drop_name: "", acts: wacts, local_id: wid, offs: woffs, ftys: wtys, size: off, kind: 0, decl_name: "", args: Vec.default() });
+      lw.ls.walkers.push(Layout { key: fname, decl: e, home: lw.ck.cur_mod, offs: woffs, ftys: wtys, size: off, walker: wid, drop_m: Option.None, acts: wacts });
+    }
   }
   // the body fn (appended to the shared bag)
   match low_closure_fn(mut lw, e, fname, caps) {
@@ -3063,7 +3071,7 @@ fn cap_store(mut lw: Lower, boxr: u32, off: u32, b: Bind) {
     let _w3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(boxr), Val.Reg(l1), off + 4));
     return;
   }
-  let re = match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+  let re = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
     Result.Ok(o) => o,
     Result.Err(msg) => {
       lw.err = "lowering: " + msg;
@@ -3110,7 +3118,7 @@ fn cap_relay_store(mut lw: Lower, boxr: u32, off: u32, cs: CapEnt) {
     let _s1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(boxr), Val.Reg(p1), off + 4));
     return;
   }
-  let re = match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+  let re = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
     Result.Ok(o) => o,
     Result.Err(msg) => {
       lw.err = "lowering: " + msg;
@@ -3176,7 +3184,7 @@ fn low_closure_fn(mut lw: Lower, e: Node, fname: string, caps: Vec[CapEnt]) -> R
       ir_ty(ret_t)
     },
   };
-  let mut lw2 = Lower { ck: lw.ck, threads: lw.threads, f: func_new(fname, ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls: lw.ls, es: lw.es, err: "", caps: caps, box_reg: 0, clos: lw.clos, nclos: 0, native: lw.native };
+  let mut lw2 = Lower { ck: lw.ck, threads: lw.threads, f: func_new(fname, ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls: lw.ls, es: lw.es, err: "", caps: caps, box_reg: 0, clos: lw.clos, nclos: 0, native: lw.native, wlog: lw.wlog, slog: lw.slog, clog: lw.clog, elog: lw.elog };
   lw2.f.takes_box = true;
   match ret_lanes {
     Option.Some(ls3) => {
@@ -3266,6 +3274,13 @@ fn low_closure_fn(mut lw: Lower, e: Node, fname: string, caps: Vec[CapEnt]) -> R
   if lw2.err != "" {
     return Result.Err(lw2.err);
   }
+  // the nested-lower log write-backs (cut 2b): the closure
+  // body's own registrations (nested closures, instances) join
+  // the parent walk's logs
+  lw.wlog = lw2.wlog;
+  lw.slog = lw2.slog;
+  lw.clog = lw2.clog;
+  lw.elog = lw2.elog;
   return Result.Ok(lw2.f);
 }
 // the row IrTy of a Ty (Buf2 for pairs, EnumAs for enum rows);
@@ -3435,7 +3450,7 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   // enums: == / != by the span law (tag first, then the LIVE
   // variant's payload slots in that variant's own lanes)
   if op == "==" || op == "!=" {
-    match elay_of_ty(lw.ck, lw.ls, mut lw.es, ot) {
+    match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ot, mut lw.elog) {
       Result.Err(msg) => {
         lw.err = "lowering: " + msg;
         return Val.I64(0);
@@ -3670,7 +3685,7 @@ fn low_as(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   // an enum operand casts by TAG (the i32 slot; the payload
   // stays parked)
-  match elay_of_ty(lw.ck, lw.ls, mut lw.es, st) {
+  match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, st, mut lw.elog) {
     Result.Err(msg) => {
       lw.err = "lowering: " + msg;
       return Val.I64(0);
@@ -3772,7 +3787,7 @@ fn layout_for(mut lw: Lower, t: Ty) -> Result[Layout, string] {
           // a generic struct lays out per INSTANCE (H1.20: the
           // concrete-decl clone, lazily)
           if len(args) > 0 {
-            return layout_of_inst(lw.ck, mut lw.ls, ts.home, ts.decl, args);
+            return layout_of_inst_w(lw.ck, mut lw.ls, ts.home, ts.decl, args, mut lw.wlog);
           }
           return lay.layout_of(lw.ck, mut lw.ls, ts.home, ts.decl);
         },
@@ -3904,7 +3919,7 @@ fn low_impl_eq(mut lw: Lower, e: Node, im: ImplM, t: Ty, ne: bool) -> Val {
     return Val.I64(0);
   }
   let name = ir_fn_name(im.home, im.m);
-  let is_row = match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+  let is_row = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
     Result.Ok(Option.Some(_)) => true,
     _ => false,
   };
@@ -3938,7 +3953,7 @@ fn low_impl_lt(mut lw: Lower, e: Node, im: ImplM, t: Ty, op: string) -> Val {
     return Val.I64(0);
   }
   let name = ir_fn_name(im.home, im.m);
-  let is_row = match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+  let is_row = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
     Result.Ok(Option.Some(_)) => true,
     _ => false,
   };
@@ -4042,7 +4057,7 @@ fn hash_fold_row(mut lw: Lower, acc: u32, row: u32, el: ELay) -> u32 {
       let mut fi = 0;
       while fi < np {
         let ft = lay.variant_payload_ty(v, fi);
-        match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+        match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ft, mut lw.elog) {
           Result.Err(msg) => {
             lw.err = "lowering: " + msg;
             return 0;
@@ -4150,7 +4165,7 @@ fn low_scalar_hash(mut lw: Lower, e: Node, t: Ty) -> Val {
     let off = lw.f.emit(lw.cur, IrTy.I64, IrOp.Const(Val.I64(-3750763034362895579)));
     return Val.Reg(lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.fnv_str", vec3(Val.Reg(off), Val.Reg(p0), Val.Reg(p1)))));
   }
-  match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+  match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
     Result.Err(msg) => {
       lw.err = "lowering: " + msg;
       return Val.I64(0);
@@ -4284,7 +4299,7 @@ fn cmp_tuple_steps(mut lw: Lower, t: Ty, base: u32) -> Result[Vec[CmpSlot], stri
             }
           },
           _ => {
-            match elay_of_ty(lw.ck, lw.ls, mut lw.es, et) {
+            match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
               Result.Err(msg) => {
                 return Result.Err(msg);
               },
@@ -4356,7 +4371,7 @@ fn cmp_enum_plan(mut lw: Lower, el: ELay, base: u32) -> Result[CmpSlot, string] 
     while fi < np {
       let ft = lay.variant_payload_ty(v, fi);
       let off = base + el.packed_off(slot);
-      match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+      match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ft, mut lw.elog) {
         Result.Err(msg) => {
           return Result.Err(msg);
         },
@@ -4480,7 +4495,7 @@ fn cmp_plan_of(mut lw: Lower, l: Layout) -> Result[Vec[CmpSlot], string] {
         }
       },
       _ => {
-        match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+        match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ft, mut lw.elog) {
           Result.Err(msg) => {
             return Result.Err(msg);
           },
@@ -4540,6 +4555,7 @@ fn cmp_register_for(mut lw: Lower, l: Layout) -> i32 {
   match cmp_plan_of(mut lw, l) {
     Result.Ok(plan) => {
       lw.ls.cmp_set_plan(idx as usize, plan);
+      lw.clog.push(CDelta { key: l.key, plan: plan, local_id: idx as u32 });
     },
     Result.Err(msg) => {
       lw.err = "lowering: comparison step for '" + l.key + "': " + msg;
@@ -4592,7 +4608,7 @@ fn low_struct_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         } else {
           // an enum-typed field copies its whole row in
           let mut fe: Option[ELay] = Option.None;
-          match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+          match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ft, mut lw.elog) {
             Result.Err(msg) => {
               lw.err = "lowering: " + msg;
               return Val.I64(0);
@@ -4823,7 +4839,7 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         return Val.Reg(out);
       }
       // an enum-typed field loads its whole row out
-      match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+      match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ft, mut lw.elog) {
         Result.Err(msg) => {
           lw.err = "lowering: " + msg;
           return Val.I64(0);
@@ -4898,7 +4914,7 @@ fn low_weak_get(mut lw: Lower, e: Node, recv: Node, elem: Ty) -> Val {
   }
   let p = materialize(mut lw, rv, IrTy.Weak);
   let oty = Ty.App("Option", make([]Ty, 1, elem));
-  match elay_of_ty(lw.ck, lw.ls, mut lw.es, oty) {
+  match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, oty, mut lw.elog) {
     Result.Err(msg) => {
       lw.err = "lowering: " + msg;
       return Val.I64(0);
@@ -5114,6 +5130,7 @@ fn low_shared(mut lw: Lower, e: Node, id: i32) -> Val {
     // registry seat of the ONE T-independent cell walker
     let sentinel = Ty.Shared(make([]Ty, 1, Ty.Bool));
     let widx = lw.ls.slice_elem_register(sentinel, "Shared[bool]");
+    lw.slog.push(SDelta { key: "Shared[bool]", el: sentinel, local_id: widx });
     let _ws1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.WalkStampReg(Val.Reg(p), widx));
     let _st1 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Store(IrTy.Ref, Val.Reg(p), v, 16));
     let r = lw.f.emit(lw.cur, IrTy.Shared, IrOp.Retain(Val.Reg(p)));
@@ -5697,7 +5714,7 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         let bytes = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(n as i64 * (sz as i64))));
         let d = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.buf_alloc", vec2(Val.Reg(bytes), Val.Reg(bytes))));
         stamp_slice_walker(mut lw, d, el);
-        let el_lanes = match elay_of_ty(lw.ck, lw.ls, mut lw.es, el) {
+        let el_lanes = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, el, mut lw.elog) {
           Result.Err(msg) => {
             lw.err = "lowering: " + msg;
             return Val.I64(0);
@@ -5813,7 +5830,7 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         // not a struct: scalars, strings, and enum rows fold
         // inline (slices and everything else fall through to the
         // ordinary method path, which refuses by name)
-        let is_row = match elay_of_ty(lw.ck, lw.ls, mut lw.es, ht) {
+        let is_row = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ht, mut lw.elog) {
           Result.Ok(Option.Some(_)) => true,
           _ => false,
         };
@@ -6524,6 +6541,7 @@ fn vec4(a: Val, b: Val, c: Val, d2: Val) -> Vec[Val] {
 fn stamp_slice_walker(mut lw: Lower, d: u32, el: Ty) {
   if is_rc(lw, el) {
     let idx = lw.ls.slice_elem_register(el, render(el));
+    lw.slog.push(SDelta { key: render(el), el: el, local_id: idx });
     let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.WalkStamp(Val.Reg(d), idx));
   }
 }
@@ -6547,7 +6565,7 @@ fn low_slice_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       Ty.Err
     },
   };
-  let el_lanes = match elay_of_ty(lw.ck, lw.ls, mut lw.es, el) {
+  let el_lanes = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, el, mut lw.elog) {
     Result.Err(msg) => {
       lw.err = "lowering: " + msg;
       return Val.I64(0);
@@ -6679,7 +6697,7 @@ fn low_slice_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
 // boot leaks those counts until 0.2). Returns the (data, count)
 // pair.
 fn low_pack_variadic(mut lw: Lower, e: Node, from: i32, el: Ty) -> Val {
-  let el_lanes = match elay_of_ty(lw.ck, lw.ls, mut lw.es, el) {
+  let el_lanes = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, el, mut lw.elog) {
     Result.Err(msg) => {
       lw.err = "lowering: " + msg;
       return Val.I64(0);
@@ -8764,7 +8782,7 @@ fn low_index(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     let v = lw.f.emit(lw.cur, IrTy.U8, IrOp.Load(IrTy.U8, Val.Reg(addr), 0));
     out = Val.Reg(v);
   } else {
-    match elay_of_ty(lw.ck, lw.ls, mut lw.es, el) {
+    match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, el, mut lw.elog) {
       Result.Err(msg) => {
         lw.err = "lowering: " + msg;
         return Val.I64(0);
@@ -9127,7 +9145,7 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       Ty.Err
     },
   };
-  let el_lanes = match elay_of_ty(lw.ck, lw.ls, mut lw.es, el) {
+  let el_lanes = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, el, mut lw.elog) {
     Result.Err(msg) => {
       lw.err = "lowering: " + msg;
       return Val.I64(0);
@@ -9314,7 +9332,7 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
 // is the parked walker-engine work, boot's law).
 // the ELay of a Ty that must be an enum (the row shape)
 fn elay_for(mut lw: Lower, t: Ty) -> Result[ELay, string] {
-  match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+  match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
     Result.Ok(o) => {
       match o {
         Option.Some(e) => {
@@ -9334,7 +9352,7 @@ fn elay_for(mut lw: Lower, t: Ty) -> Result[ELay, string] {
 // elay_of_ty with the error folded away (refusals read as
 // not-an-enum; the strict errors flow through the other callers)
 fn elay_opt(mut lw: Lower, t: Ty) -> Option[ELay] {
-  match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+  match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
     Result.Ok(o) => {
       return o;
     },
@@ -9391,7 +9409,7 @@ fn span_of(mut lw: Lower, t: Ty) -> u32 {
     },
     _ => {},
   }
-  match elay_of_ty(lw.ck, lw.ls, mut lw.es, t) {
+  match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
     Result.Ok(Option.Some(sub)) => {
       return sub.nslots;
     },
@@ -9476,7 +9494,7 @@ fn low_variant_ctor(mut lw: Lower, decl: Node, e: ELay, vname: string, args: Vec
   while k2 < np {
     let ft = lay.variant_payload_ty(v, k2);
     let ai = field_arg_index(v, k2, args.len() as i32, arg_names);
-    match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+    match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ft, mut lw.elog) {
       Result.Err(msg) => {
         lw.err = "lowering: " + msg;
         return Val.I64(0);
@@ -9617,7 +9635,7 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     lw.err = "lowering: " + lw.ck.err;
     return Val.I64(0);
   }
-  let sopt = match elay_of_ty(lw.ck, lw.ls, mut lw.es, st) {
+  let sopt = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, st, mut lw.elog) {
     Result.Err(msg) => {
       lw.err = "lowering: the scrutinee " + msg;
       return Val.I64(0);
@@ -9961,7 +9979,7 @@ fn pat_field_base(mut lw: Lower, base: u32, off: u32, ft: Ty) -> (u32, Option[EL
     }
     return (nb, Option.None, el);
   }
-  match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+  match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ft, mut lw.elog) {
     Result.Ok(Option.Some(sub)) => {
       // an enum field: the whole slot row loads out (enum_row_load)
       let out = enum_row_load(mut lw, sub, Val.Reg(base), off);
@@ -10307,7 +10325,7 @@ fn low_subpat(mut lw: Lower, sub: Node, sbase: u32, slanes: Vec[u32], slot: u32,
   }
   if k == NodeKind.PatVariant {
     // a nested enum payload: copy the sub-row out, then test it
-    let fe = match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+    let fe = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ft, mut lw.elog) {
       Result.Ok(o) => o,
       Result.Err(msg) => {
         lw.err = "lowering: " + msg;
@@ -10390,7 +10408,7 @@ fn bind_or_temp(mut lw: Lower, name: string, sbase: u32, slanes: Vec[u32], slot:
         lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false, consumed: false });
         return;
       }
-      match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+      match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ft, mut lw.elog) {
         Result.Ok(Option.Some(sub)) => {
           let nb = lw.f.vregs_row(sub.lanes);
           copy_row(mut lw, sbase, slanes, slot, nb, sub_el_lanes(sub), 0, sub.nslots);
@@ -10425,7 +10443,7 @@ fn bind_or_temp(mut lw: Lower, name: string, sbase: u32, slanes: Vec[u32], slot:
         o.tnames.push(name);
         return;
       }
-      match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+      match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ft, mut lw.elog) {
         Result.Ok(Option.Some(sub)) => {
           let nb = lw.f.vregs_row(sub.lanes);
           copy_row(mut lw, sbase, slanes, slot, nb, sub.lanes, 0, sub.nslots);
@@ -10600,7 +10618,7 @@ fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes: 
       ni = ni + 1;
       continue;
     }
-    match elay_of_ty(lw.ck, lw.ls, mut lw.es, bt) {
+    match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, bt, mut lw.elog) {
       Result.Err(msg) => {
         lw.err = "lowering: " + msg;
         return;
@@ -10778,7 +10796,7 @@ fn low_q(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   lw.cur = fail_b;
   lw.dead = false;
   let ret_t = lw.ck.cur_ret;
-  let re = match elay_of_ty(lw.ck, lw.ls, mut lw.es, ret_t) {
+  let re = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ret_t, mut lw.elog) {
     Result.Ok(Option.Some(x)) => x,
     _ => el,
   };
@@ -10831,7 +10849,7 @@ fn low_q(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     copy_row(mut lw, sbase, el.lanes, 1, pbase, pair_lanes, 0, 2);
     return Val.Reg(pbase);
   }
-  match elay_of_ty(lw.ck, lw.ls, mut lw.es, pt) {
+  match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, pt, mut lw.elog) {
     Result.Ok(Option.Some(pe)) => {
       let pbase = lw.f.vregs_row(pe.lanes);
       copy_row(mut lw, sbase, el.lanes, 1, pbase, pe.lanes, 0, pe.nslots);
@@ -10945,7 +10963,7 @@ fn low_tuple_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         if lw.err != "" || lw.dead {
           return Val.I64(0);
         }
-        if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty(lw.ck, lw.ls, mut lw.es, et) {
+        if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
           Result.Ok(Option.None) => true,
           _ => false,
         } {
@@ -11025,7 +11043,7 @@ fn low_array_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         if lw.err != "" || lw.dead {
           return Val.I64(0);
         }
-        if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty(lw.ck, lw.ls, mut lw.es, et) {
+        if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
           Result.Ok(Option.None) => true,
           _ => false,
         } {
@@ -11078,7 +11096,7 @@ fn low_array_rep(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       }
       let full = tuple_elem_lanes(mut lw, t);
       let base = lw.f.vregs_typed(row_ir_ty_of(t, full), full);
-      if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty(lw.ck, lw.ls, mut lw.es, et) {
+      if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
         Result.Ok(Option.None) => true,
         _ => false,
       } {
@@ -11144,7 +11162,7 @@ fn low_array_ix(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       }
       let full = tuple_elem_lanes(mut lw, at);
       let base = materialize(mut lw, v, row_ir_ty_of(at, full));
-      if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty(lw.ck, lw.ls, mut lw.es, et) {
+      if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
         Result.Ok(Option.None) => true,
         _ => false,
       } {
@@ -11226,7 +11244,7 @@ fn low_tuple_ix(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         return Val.I64(0);
       }
       let base = materialize(mut lw, v, row_ir_ty_of(tt, tlanes));
-      if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty(lw.ck, lw.ls, mut lw.es, et) {
+      if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
         Result.Ok(Option.None) => true,
         _ => false,
       } {
@@ -11282,7 +11300,7 @@ fn tuple_row_eq(mut lw: Lower, lb: u32, rb: u32, t: Ty, lanes: Vec[u32]) -> u32 
         if lw.err != "" {
           return 0;
         }
-        let fe = match elay_of_ty(lw.ck, lw.ls, mut lw.es, et) {
+        let fe = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
           Result.Ok(o) => o,
           Result.Err(msg) => {
             lw.err = "lowering: " + msg;
@@ -11434,7 +11452,7 @@ fn array_row_eq(mut lw: Lower, lb: u32, rb: u32, t: Ty, lanes: Vec[u32]) -> u32 
       let mut slot: u32 = 0;
       let mut i: u32 = 0;
       while i < n {
-        let fe = match elay_of_ty(lw.ck, lw.ls, mut lw.es, et) {
+        let fe = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
           Result.Ok(o) => o,
           Result.Err(msg) => {
             lw.err = "lowering: " + msg;
@@ -11601,7 +11619,7 @@ fn hash_fold_array(mut lw: Lower, acc: u32, row: u32, t: Ty, lanes: Vec[u32]) ->
       if lw.err != "" {
         return 0;
       }
-      let fe = match elay_of_ty(lw.ck, lw.ls, mut lw.es, et) {
+      let fe = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
         Result.Ok(o) => o,
         Result.Err(msg) => {
           lw.err = "lowering: " + msg;
@@ -11714,7 +11732,7 @@ fn hash_fold_tuple(mut lw: Lower, acc: u32, row: u32, t: Ty, lanes: Vec[u32]) ->
         if lw.err != "" {
           return 0;
         }
-        let fe = match elay_of_ty(lw.ck, lw.ls, mut lw.es, et) {
+        let fe = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
           Result.Ok(o) => o,
           Result.Err(msg) => {
             lw.err = "lowering: " + msg;
@@ -11915,7 +11933,7 @@ fn tuple_show_parked(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: u32,
           }
           let ir_name = ir_fn_name(im.home, call_fn);
           let mut fe: Option[ELay] = Option.None;
-          match elay_of_ty(lw.ck, lw.ls, mut lw.es, st) {
+          match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, st, mut lw.elog) {
             Result.Ok(o2) => {
               fe = o2;
             },
@@ -11995,7 +12013,7 @@ fn tuple_bind_pat(mut lw: Lower, p: Node, t: Ty, base: u32, tlanes: Vec[u32], of
           return;
         }
         if sub.kind == NodeKind.PatBind {
-          if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty(lw.ck, lw.ls, mut lw.es, et) {
+          if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
             Result.Ok(Option.None) => true,
             _ => false,
           } {
@@ -12112,7 +12130,7 @@ fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {
       let np = lay.variant_payload_len(v);
       while fi < np {
         let ft = lay.variant_payload_ty(v, fi);
-        match elay_of_ty(lw.ck, lw.ls, mut lw.es, ft) {
+        match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ft, mut lw.elog) {
           Result.Err(msg) => {
             lw.err = "lowering: " + msg;
             return 0;

@@ -25,6 +25,16 @@ use ir.IrBlock;
 use ir.IrParam;
 use ir.IrTy;
 use ir.CmpKind;
+use ty.Ty;
+use ir.ELay;
+use ir.mk_elay;
+use parse.Node;
+use parse.NodeKind;
+use lex.Span;
+use modsys.Module;
+use parse.ParsedFile;
+use std.collections.Map;
+use ir.CmpSlot;
 use ir.BinKind;
 // ---- the write side ---------------------------------------------------------
 pub fn ser_u8(mut b: Vec[u8], v: u8) {
@@ -512,11 +522,15 @@ pub fn ser_irfn(mut b: Vec[u8], f: IrFunc) {
 }
 // ---- the read side ----------------------------------------------------------
 pub struct Rd {
-  pub b: []u8,
+  // string-backed (the native window's memory law: read_file
+  // hands ONE owned copy; a second byte-vec + a third snapshot
+  // per fragment file pushed the parallel parent past the heap
+  // ceiling — the reader indexes the string directly)
+  pub b: string,
   pub at: usize,
   pub err: string,
 }
-pub fn rd_new(b: []u8) -> Rd {
+pub fn rd_new(b: string) -> Rd {
   return Rd { b: b, at: 0, err: "" };
 }
 pub fn rd_u8(mut r: Rd) -> u8 {
@@ -524,7 +538,7 @@ pub fn rd_u8(mut r: Rd) -> u8 {
     r.err = "irser: eof";
     return 0;
   }
-  let v = r.b[r.at];
+  let v = r.b[r.at] as u8;
   r.at = r.at + 1;
   return v;
 }
@@ -1081,4 +1095,350 @@ pub fn rd_irfn_into(mut r: Rd, mut f: IrFunc) -> string {
     return r.err;
   }
   return "";
+}
+// ---- the checker-Ty codec (the slice-elem delta's payload) -------------------
+pub fn ser_ty_rho(mut b: Vec[u8], t: Ty) {
+  match t {
+    Ty.Unit => {
+      ser_u8(mut b, 0);
+    },
+    Ty.Err => {
+      ser_u8(mut b, 1);
+    },
+    Ty.I8 => {
+      ser_u8(mut b, 2);
+    },
+    Ty.I16 => {
+      ser_u8(mut b, 3);
+    },
+    Ty.I32 => {
+      ser_u8(mut b, 4);
+    },
+    Ty.I64 => {
+      ser_u8(mut b, 5);
+    },
+    Ty.U8 => {
+      ser_u8(mut b, 6);
+    },
+    Ty.U16 => {
+      ser_u8(mut b, 7);
+    },
+    Ty.U32 => {
+      ser_u8(mut b, 8);
+    },
+    Ty.U64 => {
+      ser_u8(mut b, 9);
+    },
+    Ty.Usize => {
+      ser_u8(mut b, 10);
+    },
+    Ty.F32 => {
+      ser_u8(mut b, 11);
+    },
+    Ty.F64 => {
+      ser_u8(mut b, 12);
+    },
+    Ty.Bool => {
+      ser_u8(mut b, 13);
+    },
+    Ty.Str => {
+      ser_u8(mut b, 14);
+    },
+    Ty.Slice(ts) => {
+      ser_u8(mut b, 15);
+      ser_tys_rho(mut b, ts);
+    },
+    Ty.Weak(ts) => {
+      ser_u8(mut b, 16);
+      ser_tys_rho(mut b, ts);
+    },
+    Ty.Ptr(ts) => {
+      ser_u8(mut b, 17);
+      ser_tys_rho(mut b, ts);
+    },
+    Ty.Shared(ts) => {
+      ser_u8(mut b, 18);
+      ser_tys_rho(mut b, ts);
+    },
+    Ty.Atomic(ts) => {
+      ser_u8(mut b, 19);
+      ser_tys_rho(mut b, ts);
+    },
+    Ty.V128 => {
+      ser_u8(mut b, 20);
+    },
+    Ty.Fn(ps, rs) => {
+      ser_u8(mut b, 21);
+      ser_tys_rho(mut b, ps);
+      ser_tys_rho(mut b, rs);
+    },
+    Ty.App(nm, ts) => {
+      ser_u8(mut b, 22);
+      ser_str(mut b, nm);
+      ser_tys_rho(mut b, ts);
+    },
+    Ty.Var(nm) => {
+      ser_u8(mut b, 23);
+      ser_str(mut b, nm);
+    },
+    Ty.SelfT => {
+      ser_u8(mut b, 24);
+    },
+    Ty.Tuple(ts) => {
+      ser_u8(mut b, 25);
+      ser_tys_rho(mut b, ts);
+    },
+    Ty.Array(ts, n) => {
+      ser_u8(mut b, 26);
+      ser_tys_rho(mut b, ts);
+      ser_u32(mut b, n);
+    },
+  }
+}
+fn ser_tys_rho(mut b: Vec[u8], ts: []Ty) {
+  ser_u32(mut b, len(ts) as u32);
+  let mut i: usize = 0;
+  while i < len(ts) {
+    ser_ty_rho(mut b, ts[i]);
+    i = i + 1;
+  }
+}
+pub fn rd_ty_rho(mut r: Rd) -> Ty {
+  let t = rd_u8(mut r);
+  if t == 0 {
+    return Ty.Unit;
+  }
+  if t == 1 {
+    return Ty.Err;
+  }
+  if t == 2 {
+    return Ty.I8;
+  }
+  if t == 3 {
+    return Ty.I16;
+  }
+  if t == 4 {
+    return Ty.I32;
+  }
+  if t == 5 {
+    return Ty.I64;
+  }
+  if t == 6 {
+    return Ty.U8;
+  }
+  if t == 7 {
+    return Ty.U16;
+  }
+  if t == 8 {
+    return Ty.U32;
+  }
+  if t == 9 {
+    return Ty.U64;
+  }
+  if t == 10 {
+    return Ty.Usize;
+  }
+  if t == 11 {
+    return Ty.F32;
+  }
+  if t == 12 {
+    return Ty.F64;
+  }
+  if t == 13 {
+    return Ty.Bool;
+  }
+  if t == 14 {
+    return Ty.Str;
+  }
+  if t == 15 {
+    return Ty.Slice(rd_tys_rho(mut r));
+  }
+  if t == 16 {
+    return Ty.Weak(rd_tys_rho(mut r));
+  }
+  if t == 17 {
+    return Ty.Ptr(rd_tys_rho(mut r));
+  }
+  if t == 18 {
+    return Ty.Shared(rd_tys_rho(mut r));
+  }
+  if t == 19 {
+    return Ty.Atomic(rd_tys_rho(mut r));
+  }
+  if t == 20 {
+    return Ty.V128;
+  }
+  if t == 21 {
+    let ps = rd_tys_rho(mut r);
+    return Ty.Fn(ps, rd_tys_rho(mut r));
+  }
+  if t == 22 {
+    let nm = rd_str(mut r);
+    return Ty.App(nm, rd_tys_rho(mut r));
+  }
+  if t == 23 {
+    return Ty.Var(rd_str(mut r));
+  }
+  if t == 24 {
+    return Ty.SelfT;
+  }
+  if t == 25 {
+    return Ty.Tuple(rd_tys_rho(mut r));
+  }
+  if t == 26 {
+    let ts = rd_tys_rho(mut r);
+    return Ty.Array(ts, rd_u32(mut r));
+  }
+  r.err = "irser: bad Ty tag";
+  return Ty.Err;
+}
+fn rd_tys_rho(mut r: Rd) -> []Ty {
+  let n = rd_u32(mut r);
+  let mut out: Vec[Ty] = Vec.default();
+  let mut i: u32 = 0;
+  while i < n {
+    out.push(rd_ty_rho(mut r));
+    i = i + 1;
+  }
+  let v = out.items();
+  return v;
+}
+// ---- the CmpSlot codec (the cmp-plan delta's payload) ------------------------
+pub fn ser_cmpslot(mut b: Vec[u8], c: CmpSlot) {
+  match c {
+    CmpSlot.CI32(o) => {
+      ser_u8(mut b, 0);
+      ser_u32(mut b, o);
+    },
+    CmpSlot.CI64(o) => {
+      ser_u8(mut b, 1);
+      ser_u32(mut b, o);
+    },
+    CmpSlot.CF32(o) => {
+      ser_u8(mut b, 2);
+      ser_u32(mut b, o);
+    },
+    CmpSlot.CF64(o) => {
+      ser_u8(mut b, 3);
+      ser_u32(mut b, o);
+    },
+    CmpSlot.CBool(o) => {
+      ser_u8(mut b, 4);
+      ser_u32(mut b, o);
+    },
+    CmpSlot.CStr(o, o2) => {
+      ser_u8(mut b, 5);
+      ser_u32(mut b, o);
+      ser_u32(mut b, o2);
+    },
+    CmpSlot.CRef(o, ix) => {
+      ser_u8(mut b, 6);
+      ser_u32(mut b, o);
+      ser_i32(mut b, ix);
+    },
+    CmpSlot.CEnum(o, rows) => {
+      ser_u8(mut b, 7);
+      ser_u32(mut b, o);
+      ser_u32(mut b, rows.len() as u32);
+      let mut ri: usize = 0;
+      while ri < rows.len() {
+        let row = rows.get(ri).get();
+        ser_u32(mut b, row.len() as u32);
+        let mut si: usize = 0;
+        while si < row.len() {
+          ser_cmpslot(mut b, row.get(si).get());
+          si = si + 1;
+        }
+        ri = ri + 1;
+      }
+    },
+  }
+}
+pub fn rd_cmpslot(mut r: Rd) -> CmpSlot {
+  let t = rd_u8(mut r);
+  if t == 0 {
+    return CmpSlot.CI32(rd_u32(mut r));
+  }
+  if t == 1 {
+    return CmpSlot.CI64(rd_u32(mut r));
+  }
+  if t == 2 {
+    return CmpSlot.CF32(rd_u32(mut r));
+  }
+  if t == 3 {
+    return CmpSlot.CF64(rd_u32(mut r));
+  }
+  if t == 4 {
+    return CmpSlot.CBool(rd_u32(mut r));
+  }
+  if t == 5 {
+    let o = rd_u32(mut r);
+    return CmpSlot.CStr(o, rd_u32(mut r));
+  }
+  if t == 6 {
+    let o = rd_u32(mut r);
+    return CmpSlot.CRef(o, rd_i32(mut r));
+  }
+  if t == 7 {
+    let o = rd_u32(mut r);
+    let nr = rd_u32(mut r);
+    let mut rows: Vec[Vec[CmpSlot]] = Vec.default();
+    let mut ri: u32 = 0;
+    while ri < nr {
+      let ns = rd_u32(mut r);
+      let mut row: Vec[CmpSlot] = Vec.default();
+      let mut si: u32 = 0;
+      while si < ns {
+        row.push(rd_cmpslot(mut r));
+        si = si + 1;
+      }
+      rows.push(row);
+      ri = ri + 1;
+    }
+    return CmpSlot.CEnum(o, rows);
+  }
+  r.err = "irser: bad CmpSlot tag";
+  return CmpSlot.CI32(0);
+}
+// ---- the ELay reader (the es delta's payload; mirrors lay's ser_elay) ----
+pub fn rd_elay(mut r: Rd) -> Result[ELay, string] {
+  let nslots = rd_u32(mut r);
+  let nl = rd_u32(mut r);
+  let mut lanes: Vec[u32] = Vec.default();
+  let mut li: u32 = 0;
+  while li < nl {
+    lanes.push(rd_u32(mut r));
+    li = li + 1;
+  }
+  let nv = rd_u32(mut r);
+  let mut vtys: Vec[Vec[Ty]] = Vec.default();
+  let mut vi: u32 = 0;
+  while vi < nv {
+    let nr = rd_u32(mut r);
+    let mut row: Vec[Ty] = Vec.default();
+    let mut ri: u32 = 0;
+    while ri < nr {
+      row.push(rd_ty_rho(mut r));
+      ri = ri + 1;
+    }
+    vtys.push(row);
+    vi = vi + 1;
+  }
+  let nvs = rd_u32(mut r);
+  let mut vslots: Vec[u32] = Vec.default();
+  let mut vs: u32 = 0;
+  while vs < nvs {
+    vslots.push(rd_u32(mut r));
+    vs = vs + 1;
+  }
+  if r.err != "" {
+    return Result.Err(r.err);
+  }
+  return Result.Ok(mk_elay("", irser_dummy_node(), irser_dummy_module(), nslots, lanes, vtys, vslots));
+}
+fn irser_dummy_node() -> Node {
+  return Node { kind: NodeKind.Fn, span: Span { off: 0, len: 0 }, end_line: 0, is_pub: false, intr: 0, no_bcheck: false, name: "", owner: "", gparams: Vec.default(), params: Vec.default(), ret: Option.None, body: Option.None, fields: Vec.default(), variants: Vec.default(), members: Vec.default(), trait_segs: Vec.default(), target: "", targs: Vec.default(), methods: Vec.default(), derived: false, ty_ann: Option.None, init: Option.None, use_segs: Vec.default(), use_as: "", use_star: false, test_name: "", stmts: Vec.default(), tail: Option.None, expr1: Option.None, is_mut: false, plain: false, assign_op: "", lhs: Option.None, rhs: Option.None, cond: Option.None, then_blk: Option.None, else_blk: Option.None, label: "", scrutinee: Option.None, arms: Vec.default(), guard: Option.None, ival: 0, fval: 0.0, bval: false, sval: "", triple: false, segs: Vec.default(), texprs: Vec.default(), fnames: Vec.default(), fvals: Vec.default(), callee: Option.None, args: Vec.default(), arg_mut: Vec.default(), arg_names: Vec.default(), idx: Option.None, lo: Option.None, hi: Option.None, elem: Option.None, count: Option.None, fill: Option.None, op: "", to: Option.None, ext_mod: "", pats: Vec.default(), fpats: Vec.default(), is_become: false };
+}
+fn irser_dummy_module() -> Module {
+  return Module { path: "", dir: "", name: "", is_facade: false, is_root: false, pkg_dir: "", load_state: 0, pf: ParsedFile { decls: Vec.default(), comments: Vec.default() }, items: Map.default(), imports: Map.default(), reexports: Map.default(), closure: Vec.default() };
 }

@@ -29,6 +29,9 @@ use regfile.reg_of;
 use regfile.linear_scan;
 use emit.Fixup;
 use emit.Asm;
+use parasm;
+pub use parasm.asm_frag_ser;
+pub use parasm.asm_frag_merge;
 pub use regfile.CLS_GPR;
 pub use regfile.CLS_FPR;
 pub use regfile.Reg;
@@ -794,6 +797,53 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
       i = i + 1;
     }
   };
+  match isel_par_head_arm64(funcs, walkers, mac, vpool, gcells) {
+    Result.Err(eh) => {
+      return Result.Err(eh);
+    },
+    Result.Ok(ah) => {
+      let mut a = ah;
+      let mut fi: usize = 0;
+      while fi < funcs.len() {
+        let f = funcs.get(fi).get();
+        a.label("fn_" + f.name);
+        if mac == 1 {
+          match isel_one_mac_arm64(mut a, f, names, "fn_" + f.name + "_", 1) {
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
+            Result.Ok(_) => {},
+          }
+        } else {
+          match isel_one_arm64(mut a, f, names, "fn_" + f.name + "_") {
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
+            Result.Ok(_) => {},
+          }
+        }
+        fi = fi + 1;
+      }
+      match isel_par_tail_arm64(mut a, rt, mac, vpool, pool_top, gseed) {
+        Result.Err(et) => {
+          return Result.Err(et);
+        },
+        Result.Ok(bs) => {
+          return Result.Ok(bs);
+        },
+      }
+      return Result.Err("isel: unreachable");
+    },
+  }
+  return Result.Err("isel: head unreachable");
+}
+// isel_par_head_arm64 — the module Asm's head (the fork-parallel
+// isel shares it with the sequential path): the pool-copy
+// prologue, the statics' init fill, the walker-table fill, and
+// the entry branch to the first fn. EXTRACTED VERBATIM from
+// isel_module_rt_wpx_arm64 (the pure-seam law: bytes-neutral,
+// pinned by the artifact diff).
+pub fn isel_par_head_arm64(funcs: Vec[IrFunc], walkers: Vec[WalkerSlot], mac: i32, vpool: []u8, gcells: Vec[GCell]) -> Result[Asm, string] {
   let mut a = Asm.new();
   // N1.1e: THE POOL-IN-WINDOW LAW — before anything else runs, the
   // image-tail pool copies into the window at [x27+32MiB, +len):
@@ -901,27 +951,13 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
   if walkers.len() > 0 && funcs.len() > 0 {
     mn_b(mut a, "fn_" + funcs.get(0).get().name);
   }
-  let mut fi: usize = 0;
-  while fi < funcs.len() {
-    let f = funcs.get(fi).get();
-    a.label("fn_" + f.name);
-    if mac == 1 {
-      match isel_one_mac_arm64(mut a, f, names, "fn_" + f.name + "_", 1) {
-        Result.Err(e) => {
-          return Result.Err(e);
-        },
-        Result.Ok(_) => {},
-      }
-    } else {
-      match isel_one_arm64(mut a, f, names, "fn_" + f.name + "_") {
-        Result.Err(e) => {
-          return Result.Err(e);
-        },
-        Result.Ok(_) => {},
-      }
-    }
-    fi = fi + 1;
-  }
+  return Result.Ok(a);
+}
+// isel_par_tail_arm64 — the module Asm's tail: the rt band, the
+// value-pool data, and the global finish_branches (every fixup
+// and branch note resolves at final coordinates). EXTRACTED
+// VERBATIM (the pure-seam law above).
+pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, pool_top: i64, gseed: i64) -> Result[[]u8, string] {
   let mut ri: usize = 0;
   while ri < rt.len() {
     let nm = rt.get(ri).get();
@@ -962,6 +998,32 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
     }
   }
   return a.finish_branches();
+}
+// isel_par_one_arm64 — one fn's isel into a FRESH Asm, serialized
+// as a merge fragment (the fork-parallel isel's worker unit): the
+// mac widening + the label + the isel, all per-fn pure. The
+// fragment's bytes/labels/fixups/branch-notes join the module
+// Asm at ordinal offset in asm_frag_merge (parasm.rho).
+pub fn isel_par_one_arm64(mut f: IrFunc, names: Vec[string], mac: i32) -> Result[Vec[u8], string] {
+  f.widen_buf_lane0_mac();
+  let mut a = Asm.new();
+  a.label("fn_" + f.name);
+  if mac == 1 {
+    match isel_one_mac_arm64(mut a, f, names, "fn_" + f.name + "_", 1) {
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+      Result.Ok(_) => {},
+    }
+  } else {
+    match isel_one_arm64(mut a, f, names, "fn_" + f.name + "_") {
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+      Result.Ok(_) => {},
+    }
+  }
+  return Result.Ok(parasm.asm_frag_ser(a));
 }
 pub fn isel_module_rt_arm64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8, string] {
   let none: Vec[WalkerSlot] = Vec.default();

@@ -1,0 +1,39 @@
+// native101.rho — the warm child-id remap's seat (the two-movz
+// law): nested struct equality rides CRef children — the parent
+// plan's k.eq_push seat names the child's registry index, and a
+// strided warm worker's shipped index is its OWN table's, not the
+// merged build's (the wrong child routed the wrong comparator at
+// runtime; the byte diff was only the symptom). This fixture is
+// the routing's runtime proof: the differing string field must
+// break the compare through the nested CRef chain, and the equal
+// pair must compare equal through it (the same source builds
+// every road; the wasm lane is the CI-executable witness)
+struct Inner {
+  a: i32,
+  b: string,
+}
+struct Outer {
+  x: Inner,
+  y: Inner,
+  tag: u32,
+}
+fn main() -> i32 {
+  let p = Outer { x: Inner { a: 1, b: "one" }, y: Inner { a: 2, b: "two" }, tag: 7 };
+  let q = Outer { x: Inner { a: 1, b: "one" }, y: Inner { a: 2, b: "two" }, tag: 7 };
+  let r = Outer { x: Inner { a: 1, b: "one" }, y: Inner { a: 2, b: "three" }, tag: 7 };
+  let s = Outer { x: Inner { a: 1, b: "one" }, y: Inner { a: 2, b: "two" }, tag: 8 };
+  if p != q {
+    printf("eq-deep broke\n");
+    return 1;
+  }
+  if p == r {
+    printf("ne-deep-string broke\n");
+    return 1;
+  }
+  if p == s {
+    printf("ne-tag broke\n");
+    return 1;
+  }
+  printf("nested-eq-ok\n");
+  return 0;
+}

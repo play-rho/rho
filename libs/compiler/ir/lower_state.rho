@@ -5,6 +5,10 @@
 // table (lookup/rebind/materialize). Called by every lowering layer;
 // calls nothing above itself.
 use model.Val;
+use lay.WDelta;
+use lay.SDelta;
+use lay.CDelta;
+use lay.EDelta;
 use model.IrTy;
 use model.BinKind;
 use model.CmpKind;
@@ -164,6 +168,19 @@ pub struct Lower {
   // per-call-site write sequence — the wasm builder kernel has
   // no native twin
   native: bool,
+  // the lazy walker-registration delta log (cut 2b's law): every
+  // registration the walk performs (closure boxes, generic
+  // instances) appends its WDelta here; lower_fn_all_t2 writes
+  // the log back through its mut param (the bare-Vec copy-out
+  // law — the funcs accumulation's own shape) so the
+  // fork-parallel workers can ship their deltas home. Empty and
+  // unused on every sequential path.
+  wlog: Vec[WDelta],
+  // the slice-element and compare registry deltas (the same law)
+  slog: Vec[SDelta],
+  clog: Vec[CDelta],
+  // the enum-row registry delta (the same law)
+  elog: Vec[EDelta],
 }
 // ---- scopes: the counting law's death side ------------------------------------------------
 //

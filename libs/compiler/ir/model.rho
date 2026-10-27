@@ -15,6 +15,10 @@ use std.collections.Vec;
 // an IR value: constants and virtual register references (block
 // parameters are registers; SSA is by construction of the
 // lowering)
+use modsys.Module;
+use parse.Node;
+use parse.NodeKind;
+use check.render;
 pub enum Val {
   Reg(u32),
   I64(i64),
@@ -1006,4 +1010,49 @@ pub fn IrFunc.emit(mut self, id: u32, ty: IrTy, op: IrOp) -> u32 {
 }
 pub fn IrFunc.set_term(mut self, id: u32, t: Term) {
   self.blocks.get(id as usize).get().term = t;
+}
+pub fn ir_fn_name(m: Module, f: Node) -> string {
+  let own = if f.owner == "" {
+    ""
+  } else {
+    f.owner + "."
+  };
+  let base = m.path + "." + own + f.name;
+  let mut overs = 0;
+  let mut i: usize = 0;
+  while i < m.pf.decls.len() {
+    let d = m.pf.decls.get(i).get();
+    if d.kind == NodeKind.Fn && d.name == f.name && d.owner == f.owner {
+      overs = overs + 1;
+    }
+    if d.kind == NodeKind.ImplDecl {
+      let mut k: usize = 0;
+      while k < d.methods.len() {
+        let mm = d.methods.get(k).get();
+        if mm.name == f.name && mm.owner == f.owner {
+          overs = overs + 1;
+        }
+        k = k + 1;
+      }
+    }
+    i = i + 1;
+  }
+  if overs <= 1 {
+    return base;
+  }
+  let mut sig = "#" + format("{}", f.params.len() as i64);
+  let mut pi: usize = 0;
+  while pi < f.params.len() {
+    sig = sig + ".";
+    match f.params.get(pi).get().ty {
+      Option.Some(t) => {
+        sig = sig + render(t);
+      },
+      Option.None => {
+        sig = sig + "_";
+      },
+    }
+    pi = pi + 1;
+  }
+  return base + sig;
 }

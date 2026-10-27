@@ -1,0 +1,3008 @@
+// par.rho — the fork-parallel native build (cut 2b/2c of the
+// module-parallelism arc): the warm wave, the fork waves, the
+// delta replays and the child-id remap live HERE, one module
+// over from the driver — every `use driver` closure (the
+// batteries above all) stays the historical weight, and the
+// self-build's entry (zz_selfcli) is the sole importer of the
+// park knob.
+use std.collections.Vec;
+use std.collections.vec_of;
+use std.collections.Map;
+use lex;
+use lex.TokKind;
+use lex.ScanOut;
+use lex.Token;
+use parse;
+use modsys;
+use ty;
+use ty.Ty;
+use ty.same;
+use check.Ck;
+use check.lookup_type;
+use driver;
+use driver.lower_into_native;
+use driver.native_synth_walkers;
+use driver.native_lower_pool;
+use driver.native_lower_rc;
+use driver.native_mac_print_rewrite;
+use driver.native_rewrite_statics;
+use driver.native_fixup_calls;
+use driver.native_synth_eqsteps;
+use driver.native_synth_hashsteps;
+use driver.native_synth_fntramps;
+use driver.rt_has;
+use driver.CalleeSig;
+use driver.GCELL_BASE;
+use driver.rd_irfn_into;
+use driver.rd_new as rd_new_v;
+use driver.ser_ty_rho;
+use driver.rd_ty_rho;
+use driver.ser_cmpslot;
+use driver.rd_cmpslot;
+use ir.ser_elay;
+use driver.rd_elay;
+use ir.lower_fn_all_t2_w;
+use driver.ser_irfn;
+use driver.ser_u8;
+use driver.ser_u32;
+use driver.ser_str;
+use driver.rd_u8;
+use driver.rd_u32;
+use driver.rd_str;
+use backends.native.isel_par_head_arm64;
+use backends.native.isel_par_one_arm64;
+use backends.native.isel_par_tail_arm64;
+use backends.native.asm_frag_merge;
+use backends.native.Asm;
+use ir.WDelta;
+use ir.layout_of_inst_w;
+use ir.SDelta;
+use ir.CDelta;
+use ir.EDelta;
+use ir.ELay;
+use parse.NodeKind;
+use lex.Span;
+use ir.Layout;
+use ir.WalkAct;
+use check.TypeSym;
+use check.GInst;
+use check.StaticSym;
+use check.TestSym;
+use check.CVal;
+use modsys.Graph;
+use modsys.Module;
+use parse.Node;
+use parse.Param;
+use parse.GParam;
+use parse.Field;
+use parse.VariantDef;
+use parse.ParsedFile;
+use check;
+use ir;
+use ir.IrFunc;
+use ir.Layouts;
+use ir.Inst;
+use ir.IrOp;
+use ir.Val;
+use ir.Term;
+use ir.IrBlock;
+use ir.IrParam;
+use ir.IrTy;
+use ir.ir_fn_name;
+use ir.func_new;
+use ir.block_new;
+use ir.lane_k;
+use ir.lane_count;
+use ir.CmpSlot;
+use ir.CmpKind;
+use ir.BinKind;
+use backends.native.isel_module_rt_amd64;
+use backends.native.isel_module_rt_arm64;
+use backends.native.elf_static;
+use backends.native.elf_static_rw;
+use backends.native.EM_X86_64;
+use backends.native.EM_AARCH64;
+use backends.native.entry_stub_amd64;
+use backends.native.entry_stub_arm64;
+use backends.native.isel_module_rt_w_amd64;
+use backends.native.isel_module_rt_w_arm64;
+use backends.native.isel_module_rt_wp_amd64;
+use backends.native.isel_module_rt_wpg_amd64;
+use backends.native.isel_module_rt_wpg_arm64;
+use backends.native.isel_module_rt_mac_g_arm64;
+use backends.native.GCell;
+use backends.native.isel_module_rt_wp_arm64;
+use backends.native.isel_module_rt_mac_arm64;
+use backends.native.entry_stub_arm64_mac;
+use backends.native.macho_static;
+use backends.native.elf_static_pool;
+use backends.native.WalkerSlot;
+use backends.wasm.gen_module;
+use backends.wasm.gen_module2;
+use backends.wasm.TestExport;
+use backends.wasm.GDef;
+use backends.wasm.write;
+use backends.wasm.WModule;
+use backends.wasm.WExport;
+use backends.wasm.ExpKind;
+use backends.wasm.emit_wat;
+use backends.wasm.load;
+use backends.wasm.wasm_run;
+use std.wasm;
+use std.io;
+use fmt;
+use fmt.g17;
+// the fork-parallel native build's knob (cut 2a of the
+// module-parallelism arc): park = the worker brood's size.
+// -1 = THE COLD SEQUENTIAL LAW (every existing caller — no warm
+//   wave, no fork, the historical artifact bytes the battery
+//   pins ride on); 0 = the self-build pair's sequential road
+//   (the SYMMETRIC WARM first — both roads of a byte-law pair
+//   lower against identical tables); K>0 asks for the fork
+//   waves themselves (a fork-stub road falls back to the warm
+//   sequential lane). The mac seat only.
+pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32) -> Result[[]u8, string] {
+  match modsys.load(path) {
+    Result.Err(e) => {
+      return Result.Err("load: " + e);
+    },
+    Result.Ok(g) => {
+      match check.check_graph(g) {
+        Result.Err(e) => {
+          return Result.Err("check: " + e);
+        },
+        Result.Ok(c0) => {
+          // 9c-2 (type-system §19.2): the road flag the native
+          // facts table rides — 1 amd64/linux, 2 arm64/linux,
+          // 3 arm64/mac (0 is the wasm road's default; the
+          // checker refuses each table on the wrong road by
+          // name, the lowering folds the facts per seat)
+          let mut cn = c0;
+          cn.road = if mac == 1 {
+            3
+          } else if arch == "amd64" {
+            1
+          } else {
+            2
+          };
+          match check.check_all(cn) {
+            Result.Err(e) => {
+              return Result.Err("check: " + e);
+            },
+            Result.Ok(ck) => {
+              // THE PROGRESS MARKERS (session 76, the ring's
+              // patience question): the capped leg-2 flights die
+              // with no diagnostic — a wedge and a slow build are
+              // indistinguishable at the cap. One stderr line per
+              // phase (and per lowered module) makes the next
+              // flight's log readable at a glance; artifacts are
+              // untouched (stderr never rides the bytes)
+              eprintf("native: checked\n");
+              let mut ls = ir.assign_layouts(ck);
+              let mut es = ir.assign_es(ck);
+              let mut funcs: Vec[IrFunc] = Vec.default();
+              let mut park2 = park;
+              if mac != 1 {
+                if park2 > 0 {
+                  park2 = 0;
+                }
+              }
+              if park2 > 0 {
+                // THE FORK WAVE (cut 2b, LIVE): the lower rides K
+                // COW'd workers; the fragments + their
+                // registration deltas ride home, and THE REPLAY
+                // runs in this frame — the walkers table grows
+                // by this frame's own pushes (the sequential
+                // loop's law), the registrations re-keyed in
+                // (ordinal, encounter) order so the merged ids
+                // are the sequential build's own. A -1 from the
+                // anchor family (the wasm road's dummy bodies,
+                // or real fork exhaustion) falls back to the
+                // loop below — the artifact identical either way
+                let piv = par_items(ck);
+                // WAVE-0: warm the four registries in THIS frame
+                let mut wds: Vec[Vec[WDelta]] = Vec.default();
+                let mut sds0: Vec[Vec[SDelta]] = Vec.default();
+                let mut cds0: Vec[Vec[CDelta]] = Vec.default();
+                let mut eds0: Vec[Vec[EDelta]] = Vec.default();
+                {
+                  let mut zi: usize = 0;
+                  while zi < piv.len() {
+                    wds.push(Vec.default());
+                    sds0.push(Vec.default());
+                    cds0.push(Vec.default());
+                    eds0.push(Vec.default());
+                    zi = zi + 1;
+                  }
+                };
+                let w0e = par_warm_wave(mut ck, park2, ls, es, piv, mut wds, mut sds0, mut cds0, mut eds0);
+                if w0e != "" {
+                  if w0e == "par: fallback" {
+                    park2 = 0;
+                  } else {
+                    return Result.Err(w0e);
+                  }
+                }
+                if park2 > 0 {
+                  // the driver-frame warm replay: instances
+                  // REBUILT via layout_of_inst (real ck, real
+                  // decls); closure boxes seated as projections;
+                  // slices/cmps/enums keyed idempotent
+                  let mut rkeys0: Vec[string] = Vec.default();
+                  let mut skeys0: Vec[string] = Vec.default();
+                  let mut ckeys0: Vec[string] = Vec.default();
+                  let mut ekeys0: Vec[string] = Vec.default();
+                  // the per-worker local->global cmp rows (the
+                  // child-id remap's map; stride k -> row o%park)
+                  let mut wcmap: Vec[Vec[u32]] = Vec.default();
+                  let mut oi0: usize = 0;
+                  while oi0 < piv.len() {
+                    let dw0 = wds.get(oi0).get();
+                    let mut di0: usize = 0;
+                    while di0 < dw0.len() {
+                      let d0 = dw0.get(di0).get();
+                      let mut found0 = false;
+                      {
+                        let mut ki0: usize = 0;
+                        while ki0 < rkeys0.len() {
+                          if rkeys0.get(ki0).get() == d0.key {
+                            found0 = true;
+                          }
+                          ki0 = ki0 + 1;
+                        }
+                      };
+                      if !found0 {
+                        rkeys0.push(d0.key);
+                        if d0.kind == 1 {
+                          let mut home0: Option[Module] = Option.None;
+                          {
+                            let mut mi0: usize = 0;
+                            while mi0 < ck.g.modules.len() {
+                              if ck.g.modules.get(mi0).get().path == d0.home_path {
+                                home0 = Option.Some(ck.g.modules.get(mi0).get());
+                              }
+                              mi0 = mi0 + 1;
+                            }
+                          };
+                          match home0 {
+                            Option.Some(hm0) => {
+                              let mut decl0: Option[Node] = Option.None;
+                              {
+                                let mut dj0: usize = 0;
+                                while dj0 < hm0.pf.decls.len() {
+                                  if hm0.pf.decls.get(dj0).get().name == d0.decl_name {
+                                    decl0 = Option.Some(hm0.pf.decls.get(dj0).get());
+                                  }
+                                  dj0 = dj0 + 1;
+                                }
+                              };
+                              match decl0 {
+                                Option.Some(dd0) => {
+                                  let throwaway0: Vec[WDelta] = Vec.default();
+                                  let vv0 = d0.args.items();
+                                  let _ = layout_of_inst_w(ck, mut ls, hm0, dd0, vv0, mut throwaway0);
+                                },
+                                Option.None => {},
+                              }
+                            },
+                            Option.None => {},
+                          }
+                        } else {
+                          let mut lastdot0: i64 = -1;
+                          let mut si1: i64 = 0;
+                          while si1 < len(d0.drop_name) as i64 {
+                            if d0.drop_name[si1 as usize] == 46 {
+                              lastdot0 = si1;
+                            }
+                            si1 = si1 + 1;
+                          }
+                          let hp0b = if lastdot0 < 0 {
+                            ""
+                          } else {
+                            d0.drop_name[0..lastdot0 as usize]
+                          };
+                          ls.walkers.push(Layout { key: d0.key, decl: par_dummy_node(""), home: par_dummy_module(hp0b), offs: d0.offs, ftys: d0.ftys, size: d0.size, walker: ls.walkers.len() as u32 + 1, drop_m: Option.None, acts: d0.acts });
+                        }
+                      }
+                      di0 = di0 + 1;
+                    }
+                    let sw0 = sds0.get(oi0).get();
+                    let mut si0: usize = 0;
+                    while si0 < sw0.len() {
+                      let sd0 = sw0.get(si0).get();
+                      let mut found5 = false;
+                      {
+                        let mut ki5: usize = 0;
+                        while ki5 < skeys0.len() {
+                          if skeys0.get(ki5).get() == sd0.key {
+                            found5 = true;
+                          }
+                          ki5 = ki5 + 1;
+                        }
+                      };
+                      if !found5 {
+                        skeys0.push(sd0.key);
+                        ls.slice_elems.push(sd0.el);
+                        ls.slice_elem_keys.push(sd0.key);
+                      }
+                      si0 = si0 + 1;
+                    }
+                    let cw0 = cds0.get(oi0).get();
+                    let mut ci0: usize = 0;
+                    while ci0 < cw0.len() {
+                      let cd0 = cw0.get(ci0).get();
+                      let mut found6 = false;
+                      let mut fidx6: usize = 0;
+                      {
+                        let mut ki6: usize = 0;
+                        while ki6 < ckeys0.len() {
+                          if ckeys0.get(ki6).get() == cd0.key {
+                            found6 = true;
+                            fidx6 = ki6;
+                          }
+                          ki6 = ki6 + 1;
+                        }
+                      };
+                      // THE CHILD-ID REMAP: grow the owning
+                      // worker's local->global row by this seat;
+                      // the skip fills it too — a cross-worker
+                      // first-use (another worker's earlier delta
+                      // seated the key) makes this delta the
+                      // echo, and the owning worker's later plans
+                      // reference the key by ITS local id (a map
+                      // hole would ride the raw local id)
+                      let wown = oi0 % (park2 as usize);
+                      while wcmap.len() <= wown {
+                        wcmap.push(Vec.default());
+                      }
+                      let mut wrow: Vec[u32] = wcmap.get(wown).get();
+                      while wrow.len() <= cd0.local_id as usize {
+                        wrow.push(0);
+                      }
+                      if found6 {
+                        wrow.set(cd0.local_id as usize, fidx6 as u32);
+                      } else {
+                        ckeys0.push(cd0.key);
+                        wrow.set(cd0.local_id as usize, ls.cmp_keys.len() as u32);
+                        ls.cmp_keys.push(cd0.key);
+                        ls.cmp_lays.push(Layout { key: cd0.key, decl: par_dummy_node(""), home: par_dummy_module(""), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: 0, drop_m: Option.None, acts: Vec.default() });
+                        ls.cmp_plans.push(warm_remap_cplan(cd0.plan, wrow));
+                      }
+                      wcmap.set(wown, wrow);
+                      ci0 = ci0 + 1;
+                    }
+                    let ew0 = eds0.get(oi0).get();
+                    let mut ei0: usize = 0;
+                    while ei0 < ew0.len() {
+                      let ed0 = ew0.get(ei0).get();
+                      let mut found7 = false;
+                      {
+                        let mut ki7: usize = 0;
+                        while ki7 < ekeys0.len() {
+                          if ekeys0.get(ki7).get() == ed0.key {
+                            found7 = true;
+                          }
+                          ki7 = ki7 + 1;
+                        }
+                      };
+                      if !found7 {
+                        ekeys0.push(ed0.key);
+                        es.push(ed0.elay);
+                      }
+                      ei0 = ei0 + 1;
+                    }
+                    oi0 = oi0 + 1;
+                  }
+                }
+                let mut w1o = ParW1Out { frags: Vec.default(), deltas: Vec.default(), slices: Vec.default(), cmps: Vec.default(), enums: Vec.default() };
+                {
+                  let mut zi: usize = 0;
+                  while zi < piv.len() {
+                    w1o.frags.push(Vec.default());
+                    w1o.deltas.push(Vec.default());
+                    w1o.slices.push(Vec.default());
+                    w1o.cmps.push(Vec.default());
+                    w1o.enums.push(Vec.default());
+                    zi = zi + 1;
+                  }
+                };
+                let we = par_wave1(ck, ls, es, park2, mut w1o);
+                if we != "" {
+                  if we == "par: fallback" {
+                    park2 = 0;
+                  } else {
+                    return Result.Err(we);
+                  }
+                }
+                if park2 > 0 {
+                  // THE REPLAY: ordinals ascending; each delta
+                  // entry keys into the merged table (idempotent
+                  // — the first encounter owns the id), and the
+                  // fragment's worker-local stamp ids remap
+                  // local->global through this ordinal's pairs
+                  let wbase = ls.walkers.len() as u32;
+                  let sbase = ls.slice_elems.len() as u32;
+                  let cbase = ls.cmp_keys.len() as u32;
+                  let mut rkeys: Vec[string] = Vec.default();
+                  let mut rids: Vec[u32] = Vec.default();
+                  let mut next_id = wbase + 1;
+                  let mut skeys: Vec[string] = Vec.default();
+                  let mut sids: Vec[u32] = Vec.default();
+                  let mut snext = sbase;
+                  let mut ckeys: Vec[string] = Vec.default();
+                  let mut cids: Vec[u32] = Vec.default();
+                  let mut cnext = cbase;
+                  let ebase = es.len() as u32;
+                  let mut ekeys: Vec[string] = Vec.default();
+                  let mut eids: Vec[u32] = Vec.default();
+                  let mut oi: usize = 0;
+                  while oi < piv.len() {
+                    let ds = w1o.deltas.get(oi).get();
+                    if ds.len() > 0 || w1o.slices.get(oi).get().len() > 0 || w1o.cmps.get(oi).get().len() > 0 {
+                      // a no-delta ordinal's fragment carries no
+                      // worker-local ids (every seat was inherited)
+                      // — the remap walk would be a full pass over
+                      // nothing, so the guard stays
+                      let mut lids: Vec[u32] = Vec.default();
+                      let mut gids: Vec[u32] = Vec.default();
+                      // the slice-elem deltas: replay by key
+                      let sds = w1o.slices.get(oi).get();
+                      let mut slocals: Vec[u32] = Vec.default();
+                      let mut sglobs: Vec[u32] = Vec.default();
+                      {
+                        let mut si3: usize = 0;
+                        while si3 < sds.len() {
+                          slocals.push(sds.get(si3).get().local_id);
+                          si3 = si3 + 1;
+                        }
+                      };
+                      {
+                        let mut si4: usize = 0;
+                        while si4 < sds.len() {
+                          let sd = sds.get(si4).get();
+                          let mut found2 = false;
+                          {
+                            let mut ki3: usize = 0;
+                            while ki3 < skeys.len() {
+                              if skeys.get(ki3).get() == sd.key {
+                                found2 = true;
+                                sglobs.push(sids.get(ki3).get());
+                              }
+                              ki3 = ki3 + 1;
+                            }
+                          };
+                          if !found2 {
+                            sglobs.push(snext);
+                            skeys.push(sd.key);
+                            sids.push(snext);
+                            // THE COPY-IN MIRROR: the sequential
+                            // road's loop-time registrations die in
+                            // the by-value ls (lower_fn_all_t's own
+                            // law); every real-wave slice delta is
+                            // a pipeline-time echo (lower-time needs
+                            // are warm-seated), so the table takes
+                            // no new seats here — the roads' slice
+                            // tables end equal (the dedup bookkeep
+                            // stays so the stamp remap stays total;
+                            // a stamp that ever rode one of these
+                            // ids would refuse at synth, loudly)
+                            snext = snext + 1;
+                          }
+                          si4 = si4 + 1;
+                        }
+                      };
+                      // the enum-row deltas: replay by key into es
+                      let eds = w1o.enums.get(oi).get();
+                      {
+                        let mut ei5: usize = 0;
+                        while ei5 < eds.len() {
+                          let ed = eds.get(ei5).get();
+                          let mut efound = false;
+                          {
+                            let mut ki5: usize = 0;
+                            while ki5 < ekeys.len() {
+                              if ekeys.get(ki5).get() == ed.key {
+                                efound = true;
+                              }
+                              ki5 = ki5 + 1;
+                            }
+                          };
+                          if !efound {
+                            ekeys.push(ed.key);
+                            eids.push(es.len() as u32);
+                            es.push(ed.elay);
+                          }
+                          ei5 = ei5 + 1;
+                        }
+                      };
+                      // the compare deltas: replay by key, the
+                      // plan's CRef children remapped through the
+                      // so-far map (children register first — the
+                      // delta's own order)
+                      let cds = w1o.cmps.get(oi).get();
+                      let mut clocals: Vec[u32] = Vec.default();
+                      let mut cglobs: Vec[u32] = Vec.default();
+                      {
+                        let mut ci3: usize = 0;
+                        while ci3 < cds.len() {
+                          clocals.push(cds.get(ci3).get().local_id);
+                          ci3 = ci3 + 1;
+                        }
+                      };
+                      {
+                        let mut ci4: usize = 0;
+                        while ci4 < cds.len() {
+                          let cd = cds.get(ci4).get();
+                          let mut found3 = false;
+                          {
+                            let mut ki4: usize = 0;
+                            while ki4 < ckeys.len() {
+                              if ckeys.get(ki4).get() == cd.key {
+                                found3 = true;
+                                cglobs.push(cids.get(ki4).get());
+                              }
+                              ki4 = ki4 + 1;
+                            }
+                          };
+                          if !found3 {
+                            cglobs.push(cnext);
+                            ckeys.push(cd.key);
+                            cids.push(cnext);
+                            // remap the plan's CRef children
+                            let mut pl2: Vec[CmpSlot] = Vec.default();
+                            {
+                              let mut pi3: usize = 0;
+                              while pi3 < cd.plan.len() {
+                                match cd.plan.get(pi3).get() {
+                                  CmpSlot.CRef(o6, ix6) => {
+                                    let mut ix7 = ix6;
+                                    if ix6 >= 0 {
+                                      let mut j6: usize = 0;
+                                      while j6 < clocals.len() {
+                                        if clocals.get(j6).get() == ix6 as u32 {
+                                          ix7 = cglobs.get(j6).get() as i32;
+                                        }
+                                        j6 = j6 + 1;
+                                      }
+                                    }
+                                    pl2.push(CmpSlot.CRef(o6, ix7));
+                                  },
+                                  CmpSlot.CEnum(o7, rows7) => {
+                                    let mut rrows: Vec[Vec[CmpSlot]] = Vec.default();
+                                    let mut ri5: usize = 0;
+                                    while ri5 < rows7.len() {
+                                      let row7 = rows7.get(ri5).get();
+                                      let mut rrow: Vec[CmpSlot] = Vec.default();
+                                      let mut si7: usize = 0;
+                                      while si7 < row7.len() {
+                                        match row7.get(si7).get() {
+                                          CmpSlot.CRef(o8, ix8) => {
+                                            let mut ix9 = ix8;
+                                            if ix8 >= 0 {
+                                              let mut j7: usize = 0;
+                                              while j7 < clocals.len() {
+                                                if clocals.get(j7).get() == ix8 as u32 {
+                                                  ix9 = cglobs.get(j7).get() as i32;
+                                                }
+                                                j7 = j7 + 1;
+                                              }
+                                            }
+                                            rrow.push(CmpSlot.CRef(o8, ix9));
+                                          },
+                                          CmpSlot.CI32(o) => {
+                                            rrow.push(CmpSlot.CI32(o));
+                                          },
+                                          CmpSlot.CI64(o) => {
+                                            rrow.push(CmpSlot.CI64(o));
+                                          },
+                                          CmpSlot.CF32(o) => {
+                                            rrow.push(CmpSlot.CF32(o));
+                                          },
+                                          CmpSlot.CF64(o) => {
+                                            rrow.push(CmpSlot.CF64(o));
+                                          },
+                                          CmpSlot.CBool(o) => {
+                                            rrow.push(CmpSlot.CBool(o));
+                                          },
+                                          CmpSlot.CStr(o, o2) => {
+                                            rrow.push(CmpSlot.CStr(o, o2));
+                                          },
+                                          CmpSlot.CEnum(o9, rows9) => {
+                                            rrow.push(CmpSlot.CEnum(o9, rows9));
+                                          },
+                                        }
+                                        si7 = si7 + 1;
+                                      }
+                                      rrows.push(rrow);
+                                      ri5 = ri5 + 1;
+                                    }
+                                    pl2.push(CmpSlot.CEnum(o7, rrows));
+                                  },
+                                  CmpSlot.CI32(o) => {
+                                    pl2.push(CmpSlot.CI32(o));
+                                  },
+                                  CmpSlot.CI64(o) => {
+                                    pl2.push(CmpSlot.CI64(o));
+                                  },
+                                  CmpSlot.CF32(o) => {
+                                    pl2.push(CmpSlot.CF32(o));
+                                  },
+                                  CmpSlot.CF64(o) => {
+                                    pl2.push(CmpSlot.CF64(o));
+                                  },
+                                  CmpSlot.CBool(o) => {
+                                    pl2.push(CmpSlot.CBool(o));
+                                  },
+                                  CmpSlot.CStr(o, o2) => {
+                                    pl2.push(CmpSlot.CStr(o, o2));
+                                  },
+                                }
+                                pi3 = pi3 + 1;
+                              }
+                            };
+                            ls.cmp_keys.push(cd.key);
+                            ls.cmp_lays.push(Layout { key: cd.key, decl: par_dummy_node(""), home: par_dummy_module(""), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: 0, drop_m: Option.None, acts: Vec.default() });
+                            ls.cmp_plans.push(pl2);
+                            cnext = cnext + 1;
+                          }
+                          ci4 = ci4 + 1;
+                        }
+                      };
+                      let mut di: usize = 0;
+                      while di < ds.len() {
+                        let d = ds.get(di).get();
+                        lids.push(d.local_id);
+                        let mut found = false;
+                        {
+                          let mut ki2: usize = 0;
+                          while ki2 < rkeys.len() {
+                            if rkeys.get(ki2).get() == d.key {
+                              found = true;
+                              gids.push(rids.get(ki2).get());
+                            }
+                            ki2 = ki2 + 1;
+                          }
+                        };
+                        if !found {
+                          gids.push(next_id);
+                          rkeys.push(d.key);
+                          rids.push(next_id);
+                          // THE RECONSTRUCTION: exactly the fields
+                          // the walker synth reads — the resolved
+                          // hook name re-resolves through the
+                          // last-dot split (a zero Module counts
+                          // no overloads, the empty owner adds no
+                          // dot), decl/ftys/offs never ride
+                          // find the LAST dot ("" needs no split —
+                          // the closure boxes carry no hook)
+                          let mut lastdot: i64 = -1;
+                          let mut si: i64 = 0;
+                          while si < len(d.drop_name) as i64 {
+                            if d.drop_name[si as usize] == 46 {
+                              lastdot = si;
+                            }
+                            si = si + 1;
+                          }
+                          let hp = if lastdot < 0 {
+                            ""
+                          } else {
+                            d.drop_name[0..lastdot as usize]
+                          };
+                          let dn2 = if lastdot < 0 {
+                            ""
+                          } else {
+                            d.drop_name[lastdot as usize + 1..len(d.drop_name) as usize]
+                          };
+                          let dm: Option[Node] = if d.drop_name == "" {
+                            Option.None
+                          } else {
+                            Option.Some(par_dummy_node(dn2))
+                          };
+                          ls.walkers.push(Layout { key: d.key, decl: par_dummy_node(""), home: par_dummy_module(hp), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: next_id, drop_m: dm, acts: d.acts });
+                          next_id = next_id + 1;
+                        }
+                        di = di + 1;
+                      }
+                      // remap this ordinal fragment's stamps
+                      let mut fg = w1o.frags.get(oi).get();
+                      let mut fi2: usize = 0;
+                      while fi2 < fg.len() {
+                        let mut f3 = fg.get(fi2).get();
+                        let mut bi3: usize = 0;
+                        while bi3 < f3.blocks.len() {
+                          let mut b3 = f3.blocks.get(bi3).get();
+                          let mut ii3: usize = 0;
+                          while ii3 < b3.insts.len() {
+                            let mut ins3 = b3.insts.get(ii3).get();
+                            match ins3.op {
+                              IrOp.WalkStamp(v3, id3) => {
+                                // WalkStamp carries the SLICE-ELEM
+                                // registry index (0-based, worker-local
+                                // from the same sbase) — remap through
+                                // this ordinal's slice pairs
+                                if id3 >= sbase {
+                                  let mut j3b: usize = 0;
+                                  while j3b < slocals.len() {
+                                    if slocals.get(j3b).get() == id3 {
+                                      ins3.op = IrOp.WalkStamp(v3, sglobs.get(j3b).get());
+                                    }
+                                    j3b = j3b + 1;
+                                  }
+                                }
+                              },
+                              IrOp.WalkStampId(v4, id4) => {
+                                if id4 > wbase {
+                                  let mut j4: usize = 0;
+                                  while j4 < lids.len() {
+                                    if lids.get(j4).get() == id4 {
+                                      ins3.op = IrOp.WalkStampId(v4, gids.get(j4).get());
+                                    }
+                                    j4 = j4 + 1;
+                                  }
+                                }
+                              },
+                              IrOp.WalkStampReg(v5, id5) => {
+                                if id5 > wbase {
+                                  let mut j5: usize = 0;
+                                  while j5 < lids.len() {
+                                    if lids.get(j5).get() == id5 {
+                                      ins3.op = IrOp.WalkStampReg(v5, gids.get(j5).get());
+                                    }
+                                    j5 = j5 + 1;
+                                  }
+                                }
+                              },
+                              IrOp.EqStep(ix10) => {
+                                // the compare-registry index
+                                // (0-based, worker-local from cbase)
+                                if ix10 >= cbase {
+                                  let mut j10: usize = 0;
+                                  while j10 < clocals.len() {
+                                    if clocals.get(j10).get() == ix10 {
+                                      ins3.op = IrOp.EqStep(cglobs.get(j10).get());
+                                    }
+                                    j10 = j10 + 1;
+                                  }
+                                }
+                              },
+                              IrOp.HashStep(ix11) => {
+                                if ix11 >= cbase {
+                                  let mut j11: usize = 0;
+                                  while j11 < clocals.len() {
+                                    if clocals.get(j11).get() == ix11 {
+                                      ins3.op = IrOp.HashStep(cglobs.get(j11).get());
+                                    }
+                                    j11 = j11 + 1;
+                                  }
+                                }
+                              },
+                              _ => {},
+                            }
+                            b3.insts.set(ii3, ins3);
+                            ii3 = ii3 + 1;
+                          }
+                          f3.blocks.set(bi3, b3);
+                          bi3 = bi3 + 1;
+                        }
+                        fg.set(fi2, f3);
+                        fi2 = fi2 + 1;
+                      }
+                      w1o.frags.set(oi, fg);
+                    }
+                    oi = oi + 1;
+                  }
+                  // flatten in ordinal order
+                  let mut oi2: usize = 0;
+                  while oi2 < piv.len() {
+                    let fg2 = w1o.frags.get(oi2).get();
+                    if fg2.len() == 0 {
+                      return Result.Err("par: no IR for ordinal " + format("{}", oi2) + " (a worker died)");
+                    }
+                    let mut gi2: usize = 0;
+                    while gi2 < fg2.len() {
+                      funcs.push(fg2.get(gi2).get());
+                      gi2 = gi2 + 1;
+                    }
+                    oi2 = oi2 + 1;
+                  }
+                }
+              }
+              // the sequential lower rides ONLY when the fork
+              // wave did not fill funcs (the fallback and the
+              // park=0 law); a successful par wave already
+              // produced the whole funcs list in ordinal order.
+              // park2 == -1 is the COLD sequential lane — every
+              // historical caller (the batteries' byte pins ride
+              // its artifact); the warm belongs to the self-build
+              // pair's own road alone
+              if park2 < 1 {
+                // THE SYMMETRIC WARM (the byte law's closer): the
+                // sequential road runs the SAME warm pass the
+                // fork road warms from — both roads lower against
+                // identical tables from fn 0; the eleven checker-
+                // re-entry divergences (the cmp/eq warm-up law)
+                // cease to distinguish the roads
+                if park2 == 0 {
+                  {
+                    let mut wds2: Vec[Vec[WDelta]] = Vec.default();
+                    let mut sds2: Vec[Vec[SDelta]] = Vec.default();
+                    let mut cds2: Vec[Vec[CDelta]] = Vec.default();
+                    let mut eds2: Vec[Vec[EDelta]] = Vec.default();
+                    let piv2 = par_items(ck);
+                    {
+                      let mut zi2: usize = 0;
+                      while zi2 < piv2.len() {
+                        wds2.push(Vec.default());
+                        sds2.push(Vec.default());
+                        cds2.push(Vec.default());
+                        eds2.push(Vec.default());
+                        zi2 = zi2 + 1;
+                      }
+                    };
+                    let w0e2 = par_warm_wave(mut ck, 1, ls, es, piv2, mut wds2, mut sds2, mut cds2, mut eds2);
+                    if w0e2 != "" && w0e2 != "par: fallback" {
+                      return Result.Err(w0e2);
+                    }
+                    let mut rkeys0: Vec[string] = Vec.default();
+                    let mut skeys0: Vec[string] = Vec.default();
+                    let mut ckeys0: Vec[string] = Vec.default();
+                    let mut ekeys0: Vec[string] = Vec.default();
+                    // the single warm worker owns every ordinal —
+                    // one local->global row (the identity in order)
+                    let mut wcmap: Vec[Vec[u32]] = Vec.default();
+                    let mut oi0: usize = 0;
+                    while oi0 < piv2.len() {
+                      let dw0 = wds2.get(oi0).get();
+                      let mut di0: usize = 0;
+                      while di0 < dw0.len() {
+                        let d0 = dw0.get(di0).get();
+                        let mut found0 = false;
+                        {
+                          let mut ki0: usize = 0;
+                          while ki0 < rkeys0.len() {
+                            if rkeys0.get(ki0).get() == d0.key {
+                              found0 = true;
+                            }
+                            ki0 = ki0 + 1;
+                          }
+                        };
+                        if !found0 {
+                          rkeys0.push(d0.key);
+                          if d0.kind == 1 {
+                            let mut home0: Option[Module] = Option.None;
+                            {
+                              let mut mi0: usize = 0;
+                              while mi0 < ck.g.modules.len() {
+                                if ck.g.modules.get(mi0).get().path == d0.home_path {
+                                  home0 = Option.Some(ck.g.modules.get(mi0).get());
+                                }
+                                mi0 = mi0 + 1;
+                              }
+                            };
+                            match home0 {
+                              Option.Some(hm0) => {
+                                let mut decl0: Option[Node] = Option.None;
+                                {
+                                  let mut dj0: usize = 0;
+                                  while dj0 < hm0.pf.decls.len() {
+                                    if hm0.pf.decls.get(dj0).get().name == d0.decl_name {
+                                      decl0 = Option.Some(hm0.pf.decls.get(dj0).get());
+                                    }
+                                    dj0 = dj0 + 1;
+                                  }
+                                };
+                                match decl0 {
+                                  Option.Some(dd0) => {
+                                    let throwaway0: Vec[WDelta] = Vec.default();
+                                    let vv0 = d0.args.items();
+                                    let _ = layout_of_inst_w(ck, mut ls, hm0, dd0, vv0, mut throwaway0);
+                                  },
+                                  Option.None => {},
+                                }
+                              },
+                              Option.None => {},
+                            }
+                          } else {
+                            let mut lastdot0: i64 = -1;
+                            let mut si1: i64 = 0;
+                            while si1 < len(d0.drop_name) as i64 {
+                              if d0.drop_name[si1 as usize] == 46 {
+                                lastdot0 = si1;
+                              }
+                              si1 = si1 + 1;
+                            }
+                            let hp0b = if lastdot0 < 0 {
+                              ""
+                            } else {
+                              d0.drop_name[0..lastdot0 as usize]
+                            };
+                            ls.walkers.push(Layout { key: d0.key, decl: par_dummy_node(""), home: par_dummy_module(hp0b), offs: d0.offs, ftys: d0.ftys, size: d0.size, walker: ls.walkers.len() as u32 + 1, drop_m: Option.None, acts: d0.acts });
+                          }
+                        }
+                        di0 = di0 + 1;
+                      }
+                      let sw0 = sds2.get(oi0).get();
+                      let mut si0: usize = 0;
+                      while si0 < sw0.len() {
+                        let sd0 = sw0.get(si0).get();
+                        let mut found5 = false;
+                        {
+                          let mut ki5: usize = 0;
+                          while ki5 < skeys0.len() {
+                            if skeys0.get(ki5).get() == sd0.key {
+                              found5 = true;
+                            }
+                            ki5 = ki5 + 1;
+                          }
+                        };
+                        if !found5 {
+                          skeys0.push(sd0.key);
+                          ls.slice_elems.push(sd0.el);
+                          ls.slice_elem_keys.push(sd0.key);
+                        }
+                        si0 = si0 + 1;
+                      }
+                      let cw0 = cds2.get(oi0).get();
+                      let mut ci0: usize = 0;
+                      while ci0 < cw0.len() {
+                        let cd0 = cw0.get(ci0).get();
+                        let mut found6 = false;
+                        let mut fidx6: usize = 0;
+                        {
+                          let mut ki6: usize = 0;
+                          while ki6 < ckeys0.len() {
+                            if ckeys0.get(ki6).get() == cd0.key {
+                              found6 = true;
+                              fidx6 = ki6;
+                            }
+                            ki6 = ki6 + 1;
+                          }
+                        };
+                        // the single worker's row (identity in
+                        // order) — the found-branch fill rides the
+                        // same law as the strided replay (a rebuild
+                        // echo would miss its map entry otherwise)
+                        while wcmap.len() < 1 {
+                          wcmap.push(Vec.default());
+                        }
+                        let mut wrow: Vec[u32] = wcmap.get(0).get();
+                        while wrow.len() <= cd0.local_id as usize {
+                          wrow.push(0);
+                        }
+                        if found6 {
+                          wrow.set(cd0.local_id as usize, fidx6 as u32);
+                        } else {
+                          ckeys0.push(cd0.key);
+                          wrow.set(cd0.local_id as usize, ls.cmp_keys.len() as u32);
+                          ls.cmp_keys.push(cd0.key);
+                          ls.cmp_lays.push(Layout { key: cd0.key, decl: par_dummy_node(""), home: par_dummy_module(""), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: 0, drop_m: Option.None, acts: Vec.default() });
+                          ls.cmp_plans.push(warm_remap_cplan(cd0.plan, wrow));
+                        }
+                        wcmap.set(0, wrow);
+                        ci0 = ci0 + 1;
+                      }
+                      let ew0 = eds2.get(oi0).get();
+                      let mut ei0: usize = 0;
+                      while ei0 < ew0.len() {
+                        let ed0 = ew0.get(ei0).get();
+                        let mut found7 = false;
+                        {
+                          let mut ki7: usize = 0;
+                          while ki7 < ekeys0.len() {
+                            if ekeys0.get(ki7).get() == ed0.key {
+                              found7 = true;
+                            }
+                            ki7 = ki7 + 1;
+                          }
+                        };
+                        if !found7 {
+                          ekeys0.push(ed0.key);
+                          es.push(ed0.elay);
+                        }
+                        ei0 = ei0 + 1;
+                      }
+                      oi0 = oi0 + 1;
+                    }
+                  }
+                }
+                // the same lower walks as build_wasm_g (no test
+                // wrappers on the native road): every module, the
+                // prelude's plain fns, the generic instances
+                let mut mi: usize = 0;
+                while mi < ck.g.modules.len() {
+                  let m = ck.g.modules.get(mi).get();
+                  eprintf("native: lower {} ({} fns)\n", m.path, funcs.len() as i64);
+                  let mut di: usize = 0;
+                  while di < m.pf.decls.len() {
+                    let d = m.pf.decls.get(di).get();
+                    if d.kind == NodeKind.Fn {
+                      if d.gparams.len() > 0 {
+                        di = di + 1;
+                        continue;
+                      }
+                      if d.owner != "" {
+                        match lookup_type(ck, m, d.owner) {
+                          Option.Some(ots) => {
+                            if ots.decl.gparams.len() > 0 {
+                              di = di + 1;
+                              continue;
+                            }
+                          },
+                          Option.None => {},
+                        }
+                      }
+                      let le = lower_into_native(mut funcs, ck, mut ls, es, m, d, d.name);
+                      if le != "" {
+                        return Result.Err(le);
+                      }
+                    }
+                    if d.kind == NodeKind.ImplDecl {
+                      let mut ki: usize = 0;
+                      while ki < d.methods.len() {
+                        let mm = d.methods.get(ki).get();
+                        if mm.gparams.len() == 0 {
+                          let le2 = lower_into_native(mut funcs, ck, mut ls, es, m, mm, mm.owner + "." + mm.name);
+                          if le2 != "" {
+                            return Result.Err(le2);
+                          }
+                        }
+                        ki = ki + 1;
+                      }
+                    }
+                    di = di + 1;
+                  }
+                  mi = mi + 1;
+                }
+                {
+                  let pm = ck.prelude;
+                  let mut di2: usize = 0;
+                  while di2 < pm.pf.decls.len() {
+                    let d2 = pm.pf.decls.get(di2).get();
+                    if d2.kind != NodeKind.Fn || d2.gparams.len() > 0 {
+                      di2 = di2 + 1;
+                      continue;
+                    }
+                    if d2.owner != "" {
+                      match lookup_type(ck, pm, d2.owner) {
+                        Option.Some(ots) => {
+                          if ots.decl.gparams.len() > 0 {
+                            di2 = di2 + 1;
+                            continue;
+                          }
+                        },
+                        Option.None => {},
+                      }
+                    }
+                    let le5 = lower_into_native(mut funcs, ck, mut ls, es, pm, d2, d2.name);
+                    if le5 != "" {
+                      return Result.Err(le5);
+                    }
+                    di2 = di2 + 1;
+                  }
+                };
+                {
+                  let mut ii2: usize = 0;
+                  while ii2 < ck.ginsts.len() {
+                    let inst = ck.ginsts.get(ii2).get();
+                    let le3 = lower_into_native(mut funcs, ck, mut ls, es, inst.home, inst.clone, inst.clone.name);
+                    if le3 != "" {
+                      return Result.Err(le3);
+                    }
+                    ii2 = ii2 + 1;
+                  }
+                }
+              }
+              // F4: the callee signature table — a float const
+              // arg materializes at the CALLEE's param lane (an
+              // f32 arg rides the S width); both fixups read it
+              let mut sigs: Vec[CalleeSig] = Vec.default();
+              {
+                let mut fi2: usize = 0;
+                while fi2 < funcs.len() {
+                  let cf = funcs.get(fi2).get();
+                  let mut lanes2: Vec[i32] = Vec.default();
+                  let mut pi2: usize = 0;
+                  while pi2 < cf.params.len() {
+                    let pr = cf.params.get(pi2).get().reg;
+                    let mut pln2 = 1;
+                    if pr < cf.reg_lanes.len() as u32 {
+                      pln2 = cf.reg_lanes.get(pr as usize).get() as i32;
+                    }
+                    lanes2.push(pln2);
+                    pi2 = pi2 + 1;
+                  }
+                  sigs.push(CalleeSig { name: cf.name, planes: lanes2 });
+                  fi2 = fi2 + 1;
+                }
+              };
+              // N1.1c: the mac print rewrite rides BEFORE the rc
+              // rewrite — deleting the literal runs' Releases here
+              // means their k.srelease calls never exist, so the
+              // printer lane stays kernel-free (the k.* gate then
+              // only fires for real allocator users)
+              let mut pstrs: Vec[string] = Vec.default();
+              if mac == 1 {
+                pstrs = native_mac_print_rewrite(funcs);
+              }
+              eprintf("native: rewrites ({} fns)\n", funcs.len() as i64);
+              // H1b: the refcount ops rewrite onto the kernel-call
+              // surface BEFORE the const fixup (the rewrite's own
+              // operands are all registers)
+              {
+                let mut fi: usize = 0;
+                while fi < funcs.len() {
+                  let rce = native_lower_rc(mut funcs.get(fi).get(), sigs, mac);
+                  if rce != "" {
+                    return Result.Err(rce);
+                  }
+                  fi = fi + 1;
+                }
+              };
+              // N1.1i cut 1: the static cells rewrite (GGet/GSet
+              // onto k.gload/k.gstore — before the const fixup,
+              // the rc pass's own law: the rewrite's operands
+              // are registers; the off consts materialize here)
+              {
+                let mut skeys: Vec[string] = Vec.default();
+                let mut soffs: Vec[i64] = Vec.default();
+                {
+                  let mut si: usize = 0;
+                  let mut cur: i64 = GCELL_BASE;
+                  while si < ck.statics.len() {
+                    let st2 = ck.statics.get(si).get();
+                    skeys.push(st2.home.path + "." + st2.name);
+                    soffs.push(cur);
+                    let mut wdt: i64 = 8;
+                    match st2.val {
+                      CVal.VS(_) => {
+                        wdt = 16;
+                      },
+                      _ => {},
+                    }
+                    cur = cur + wdt;
+                    si = si + 1;
+                  }
+                };
+                let mut fi: usize = 0;
+                while fi < funcs.len() {
+                  let se = native_rewrite_statics(mut funcs.get(fi).get(), skeys, soffs);
+                  if se != "" {
+                    return Result.Err(se);
+                  }
+                  fi = fi + 1;
+                }
+              };
+              // const call args materialize (the type-file law:
+              // every materialization records BOTH files, and
+              // the walk's guard refuses a desync by name)
+              {
+                let mut fi: usize = 0;
+                while fi < funcs.len() {
+                  let fe = native_fixup_calls(mut funcs.get(fi).get(), sigs);
+                  if fe != "" {
+                    return Result.Err(fe);
+                  }
+                  fi = fi + 1;
+                }
+              };
+              // H2a: the walker synthesis — BEFORE the reachability
+              // walk, so the walkers' drop hooks pull their user
+              // fns into the image; the stub fills the bss walker
+              // table from the slots
+              let mut wslots: Vec[WalkerSlot] = Vec.default();
+              match native_synth_walkers(funcs, ls) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(wo) => {
+                  let mut wi: usize = 0;
+                  while wi < wo.fns.len() {
+                    funcs.push(wo.fns.get(wi).get());
+                    wi = wi + 1;
+                  }
+                  wslots = wo.slots;
+                },
+              }
+              // N1.1g cut 1: the eq step synthesis — same law as
+              // the walkers (synth before reachability; the
+              // steps' k.eq_fail/k.strequal calls pull the rt
+              // fns; the slots join the ONE bss table's fill at
+              // ids 1024+); the pass also rewrites every EqStep
+              // onto its table-id Const
+              match native_synth_eqsteps(funcs, ls) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(eo) => {
+                  let mut ei: usize = 0;
+                  while ei < eo.fns.len() {
+                    funcs.push(eo.fns.get(ei).get());
+                    ei = ei + 1;
+                  }
+                  let mut ei2: usize = 0;
+                  while ei2 < eo.slots.len() {
+                    wslots.push(eo.slots.get(ei2).get());
+                    ei2 = ei2 + 1;
+                  }
+                },
+              }
+              // N1.1h cut 1: the hash step synthesis — the same
+              // law (synth before reachability; the steps'
+              // k.fnv_*/k.h_push calls pull the rt fns; the
+              // slots join the ONE bss table's fill at ids
+              // 1536+); the pass also rewrites every HashStep
+              // onto its table-id Const
+              match native_synth_hashsteps(funcs, ls) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(ho) => {
+                  let mut hi: usize = 0;
+                  while hi < ho.fns.len() {
+                    funcs.push(ho.fns.get(hi).get());
+                    hi = hi + 1;
+                  }
+                  let mut hi2: usize = 0;
+                  while hi2 < ho.slots.len() {
+                    wslots.push(ho.slots.get(hi2).get());
+                    hi2 = hi2 + 1;
+                  }
+                },
+              }
+              // defect 3: THE FN-VALUE TRAMPOLINES — every FnRef
+              // over a plain fn (no phantom box param) rewrites
+              // onto a synthesized trampoline body, so the isel's
+              // CallFn law stays uniform (box always param 0); the
+              // pass runs before reachability so the trampolines
+              // pull their targets into the image
+              match native_synth_fntramps(funcs) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(tfs) => {
+                  let mut ti: usize = 0;
+                  while ti < tfs.len() {
+                    funcs.push(tfs.get(ti).get());
+                    ti = ti + 1;
+                  }
+                },
+              }
+              // reachability from the entry (BFS over Call
+              // targets; the prelude's dead fns drop out). The
+              // walkers seed the queue too — they ride the image's
+              // INDIRECT-call surface (the bss table), so no Call
+              // edge ever names them, but their drop hooks pull
+              // user fns
+              let entry = path + ".main";
+              let mut ordered: Vec[IrFunc] = Vec.default();
+              let mut seen: Vec[string] = Vec.default();
+              let mut queue: Vec[string] = Vec.default();
+              queue.push(entry);
+              seen.push(entry);
+              {
+                let mut wi2: usize = 0;
+                while wi2 < wslots.len() {
+                  queue.push(wslots.get(wi2).get().fn_name);
+                  seen.push(wslots.get(wi2).get().fn_name);
+                  wi2 = wi2 + 1;
+                }
+              };
+              let mut head: usize = 0;
+              while head < queue.len() {
+                let want = queue.get(head).get();
+                head = head + 1;
+                let mut fi2: usize = 0;
+                while fi2 < funcs.len() {
+                  if funcs.get(fi2).get().name == want {
+                    let f2 = funcs.get(fi2).get();
+                    let mut bi3: usize = 0;
+                    while bi3 < f2.blocks.len() {
+                      let b3 = f2.blocks.get(bi3).get();
+                      let mut ii3: usize = 0;
+                      while ii3 < b3.insts.len() {
+                        match b3.insts.get(ii3).get().op {
+                          IrOp.Call(tn, _) => {
+                            let mut known2 = false;
+                            let mut si3: usize = 0;
+                            while si3 < seen.len() {
+                              if seen.get(si3).get() == tn {
+                                known2 = true;
+                              }
+                              si3 = si3 + 1;
+                            }
+                            if !known2 {
+                              seen.push(tn);
+                              queue.push(tn);
+                            }
+                          },
+                          // defect 3: the fn-value edges pull their
+                          // targets too (the FnRef names the
+                          // trampoline after the rewrite; a CloRef
+                          // names the closure body itself)
+                          IrOp.FnRef(tn) => {
+                            let mut knownf = false;
+                            let mut sf3: usize = 0;
+                            while sf3 < seen.len() {
+                              if seen.get(sf3).get() == tn {
+                                knownf = true;
+                              }
+                              sf3 = sf3 + 1;
+                            }
+                            if !knownf {
+                              seen.push(tn);
+                              queue.push(tn);
+                            }
+                          },
+                          IrOp.CloRef(tn, _) => {
+                            let mut knownc = false;
+                            let mut sc3: usize = 0;
+                            while sc3 < seen.len() {
+                              if seen.get(sc3).get() == tn {
+                                knownc = true;
+                              }
+                              sc3 = sc3 + 1;
+                            }
+                            if !knownc {
+                              seen.push(tn);
+                              queue.push(tn);
+                            }
+                          },
+                          _ => {},
+                        }
+                        ii3 = ii3 + 1;
+                      }
+                      bi3 = bi3 + 1;
+                    }
+                    ordered.push(f2);
+                  }
+                  fi2 = fi2 + 1;
+                }
+              }
+              if ordered.len() == 0 {
+                return Result.Err("native: no '" + entry + "' (the entry fn must exist)");
+              }
+              let mut rt: Vec[string] = Vec.default();
+              rt.push("nwrite");
+              rt.push("nexit");
+              // H1b: the counted-block kernel links ONLY when a
+              // k.* call rides the image (the refcount rewrites
+              // emit them; a kernel-free program keeps the
+              // historical one-segment image byte-identical) — and
+              // then the image grows the RW bss window the kernel
+              // allocates over
+              let mut kcalls = false;
+              let mut kfirst = "";
+              {
+                let mut fi3: usize = 0;
+                while fi3 < ordered.len() {
+                  let f3 = ordered.get(fi3).get();
+                  let mut bi4: usize = 0;
+                  while bi4 < f3.blocks.len() {
+                    let b4 = f3.blocks.get(bi4).get();
+                    let mut ii4: usize = 0;
+                    while ii4 < b4.insts.len() {
+                      match b4.insts.get(ii4).get().op {
+                        IrOp.Call(tn, _) => {
+                          if len(tn) as i32 >= 2 && tn[0] == 107 && tn[1] == 46 {
+                            kcalls = true;
+                            if kfirst == "" {
+                              kfirst = tn;
+                            }
+                          }
+                        },
+                        _ => {},
+                      }
+                      ii4 = ii4 + 1;
+                    }
+                    bi4 = bi4 + 1;
+                  }
+                  fi3 = fi3 + 1;
+                }
+              };
+              if kcalls {
+                rt.push("nalloc");
+                rt.push("k.alloc");
+                rt.push("k.free");
+                rt.push("k.retain");
+                rt.push("k.release");
+                rt.push("k.buf_alloc");
+                rt.push("k.sretain");
+                rt.push("k.srelease");
+                // the A-class elision's leaf (every road: mac
+                // normalizes, the others ride the identity twin)
+                rt.push("k.rn_norm");
+                // THE WEAK FAMILY (the wasm kernel_core twin — the
+                // ledger's kernel-surface law: every family the
+                // lower can emit needs its native seats)
+                rt.push("k.wretain");
+                rt.push("k.weak_get");
+                rt.push("k.wrelease");
+                // H3 cut 3 + N1.1e: the concat family (the N-piece
+                // walk's builder + the amortized append) + the memcpy
+                // it all rides on — BOTH lanes now (the mac twins
+                // normalize their ptr args; the literal operands ride
+                // the pool-in-window consts)
+                rt.push("nmemcpy");
+                rt.push("k.strcat2");
+                rt.push("k.buf_fill");
+                rt.push("k.append");
+              }
+              // H3: the string pool — BufLit rewrites onto two
+              // Consts (the absolute pool address + the length)
+              // over the REACHED list; the pool bytes ride their
+              // own read-only segment and the kernel guards
+              // compare the pool top
+              let mut pool: []u8 = make([]u8, 0);
+              // N1.1i cut 2: the statics' strings join the pool
+              // seed AFTER the print strings — THE PRINTS-FIRST
+              // LAW: the print rewrite's 32MiB+off consts were
+              // assigned by mac_pool_off over the prints ALONE,
+              // so the shared table must seat the prints at those
+              // same offsets (statics prepended before them
+              // shifted every printed literal onto the static's
+              // bytes — the mac-only miscompile; linux has no
+              // print rewrite, its seed is statics-only)
+              let mut pseed: Vec[string] = Vec.default();
+              if mac == 1 {
+                let mut psi: usize = 0;
+                while psi < pstrs.len() {
+                  pseed.push(pstrs.get(psi).get());
+                  psi = psi + 1;
+                }
+              }
+              {
+                let mut si: usize = 0;
+                while si < ck.statics.len() {
+                  match ck.statics.get(si).get().val {
+                    CVal.VS(sv) => {
+                      pseed.push(sv);
+                    },
+                    _ => {},
+                  }
+                  si = si + 1;
+                }
+              };
+              match native_lower_pool(ordered, if mac == 1 {
+                2130706432
+              } else {
+                5242880
+              }, pseed) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(pbytes) => {
+                  pool = pbytes;
+                },
+              }
+              // the printers the fmt walk may name — they join the
+              // rt list only when a call rides the image (the
+              // kernel's own conditional link law)
+              {
+                let mut wants_nprint = false;
+                // H3 cut 6a: the spaces pad (the width/align
+                // directives on text holes)
+                let mut wants_npad = false;
+                // H3 cut 6b: the int directive family (ndigits +
+                // the zero-fill renders)
+                let mut wants_ndig = false;
+                let mut wants_nz = false;
+                // H3 cut 6c: the base family (x/X/o/b)
+                let mut wants_nb = false;
+                let mut wants_nbz = false;
+                // H3 cut 7a: the render-into-buffer cores (the
+                // format verb's kernels)
+                let mut wants_nsprint = false;
+                // H3 cut 7c: the composite append cores (the
+                // format verb's int holes — the scratch law)
+                let mut wants_nbapp = false;
+                // F3: the float text family (the sprint cores +
+                // the two fmt-lane composites ride the bn set)
+                let mut wants_nflt = false;
+                // R3: the io syscall family (the std.io arc's
+                // kernel fns — conditional link like the rest)
+                let mut wants_io = false;
+                // the proc family (the module-parallelism arc's
+                // seat): fork/pipe/wait/exit link together when
+                // any proc anchor rides the graph
+                let mut wants_proc = false;
+                // R3: str_from_bytes' counted copy (the io suite
+                // reaches it through read_file's to_string)
+                let mut wants_scopy = false;
+                // N1.1f: string equality's kernel (the span eq and
+                // the Eq walkers name it — all three native seats)
+                let mut wants_streq = false;
+                // N1.1f cut 6: the FNV hash family (hashed
+                // collections + .hash() — the kernel_eq twin)
+                let mut wants_fnv = false;
+                // N1.1g cut 1: the eq engine (struct == through
+                // the comparison steps — the kernel_eq twin)
+                let mut wants_eq = false;
+                let mut wants_hash = false;
+                // N1.1i cut 1: the static cells (GGet/GSet's
+                // consumer — the rewritten calls name the family)
+                let mut wants_statics = false;
+                let mut fi4: usize = 0;
+                while fi4 < ordered.len() {
+                  let f4 = ordered.get(fi4).get();
+                  let mut bi5: usize = 0;
+                  while bi5 < f4.blocks.len() {
+                    let b5 = f4.blocks.get(bi5).get();
+                    let mut ii5: usize = 0;
+                    while ii5 < b5.insts.len() {
+                      match b5.insts.get(ii5).get().op {
+                        IrOp.Call(tn2, _) => {
+                          if tn2 == "nprint_str" || tn2 == "nprint_str_err" || tn2 == "nprint_i64" || tn2 == "nprint_u64" || tn2 == "nprint_i64_err" || tn2 == "nprint_u64_err" {
+                            wants_nprint = true;
+                          }
+                          if tn2 == "npad" || tn2 == "npad_err" {
+                            wants_npad = true;
+                          }
+                          if tn2 == "ndigits_i64" || tn2 == "ndigits_u64" {
+                            wants_ndig = true;
+                          }
+                          if tn2 == "nprint_i64_z" || tn2 == "nprint_u64_z" || tn2 == "nprint_i64_z_err" || tn2 == "nprint_u64_z_err" {
+                            wants_nz = true;
+                          }
+                          if tn2 == "nprint_bits" || tn2 == "nprint_bits_err" || tn2 == "ndigits_base" {
+                            wants_nb = true;
+                          }
+                          if tn2 == "nprint_bits_z" || tn2 == "nprint_bits_z_err" {
+                            wants_nbz = true;
+                          }
+                          if tn2 == "nsprint_i64" || tn2 == "nsprint_u64" || tn2 == "nsprint_bits" {
+                            wants_nsprint = true;
+                          }
+                          if tn2 == "nb_appi" || tn2 == "nb_appu" || tn2 == "nb_appb" || tn2 == "nb_pads" || tn2 == "nb_appbool" {
+                            wants_nbapp = true;
+                          }
+                          if tn2 == "nflt_sprint" || tn2 == "nflt_sprint_fix" || tn2 == "nb_appflt" || tn2 == "nflt_print" {
+                            wants_nflt = true;
+                          }
+                          if tn2 == "k.io_open" || tn2 == "k.io_read" || tn2 == "k.io_write" || tn2 == "k.io_close" {
+                            wants_io = true;
+                          }
+                          if tn2 == "k.fork" || tn2 == "k.getpid" || tn2 == "k.pipe" || tn2 == "k.wait" || tn2 == "k.exit" {
+                            wants_proc = true;
+                          }
+                          if tn2 == "k.slice_copy" {
+                            wants_scopy = true;
+                          }
+                          if tn2 == "k.strequal" {
+                            wants_streq = true;
+                          }
+                          if tn2 == "k.fnv_bool" || tn2 == "k.fnv_i32" || tn2 == "k.fnv_i64" || tn2 == "k.fnv_f32" || tn2 == "k.fnv_f64" || tn2 == "k.fnv_str" {
+                            wants_fnv = true;
+                          }
+                          if tn2 == "k.eq" {
+                            wants_eq = true;
+                          }
+                          if tn2 == "k.hash" || tn2 == "k.h_push" {
+                            wants_hash = true;
+                          }
+                          if tn2 == "k.gload" || tn2 == "k.gload_f" || tn2 == "k.gstore" || tn2 == "k.gstore32" || tn2 == "k.gstore_f" {
+                            wants_statics = true;
+                          }
+                        },
+                        _ => {},
+                      }
+                      ii5 = ii5 + 1;
+                    }
+                    bi5 = bi5 + 1;
+                  }
+                  fi4 = fi4 + 1;
+                }
+                if wants_nprint {
+                  rt.push("nprint_str");
+                  rt.push("nprint_i64");
+                  rt.push("nprint_u64");
+                  // H3 cut 4: the eprintf-int twins (fd 2) — the
+                  // same conditional link law; defect 93 added the
+                  // string twin (the eprintf hole's runtime pair
+                  // reconstructs on the mac seat inside the rt fn)
+                  rt.push("nprint_str_err");
+                  rt.push("nprint_i64_err");
+                  rt.push("nprint_u64_err");
+                }
+                if wants_npad {
+                  rt.push("npad");
+                  rt.push("npad_err");
+                }
+                if wants_ndig {
+                  rt.push("ndigits_i64");
+                  rt.push("ndigits_u64");
+                }
+                if wants_nz {
+                  rt.push("nprint_i64_z");
+                  rt.push("nprint_u64_z");
+                  rt.push("nprint_i64_z_err");
+                  rt.push("nprint_u64_z_err");
+                }
+                if wants_nb {
+                  rt.push("ndigits_base");
+                  rt.push("nprint_bits");
+                  rt.push("nprint_bits_err");
+                }
+                if wants_nbz {
+                  rt.push("nprint_bits_z");
+                  rt.push("nprint_bits_z_err");
+                }
+                if wants_nsprint {
+                  // H3 cut 7a: the render-into-buffer twins travel
+                  // together (the family law)
+                  rt.push("nsprint_i64");
+                  rt.push("nsprint_u64");
+                  rt.push("nsprint_bits");
+                }
+                if wants_nbapp {
+                  // H3 cut 7c: the composites CALL k.append (the
+                  // scratch law) — the same k-set dep law: a
+                  // format-verb user always trips kcalls
+                  rt.push("nb_appi");
+                  rt.push("nb_appu");
+                  // H3 cut 7c-2: the base family's composite
+                  rt.push("nb_appb");
+                  // H3 cut 7c-3: the string directives' pads
+                  rt.push("nb_pads");
+                  // H3 cut 7c-4: the bool composite
+                  rt.push("nb_appbool");
+                }
+                if wants_scopy {
+                  rt.push("k.slice_copy");
+                }
+                if wants_streq {
+                  // N1.1f: the equality kernel links only when a
+                  // compare rides (the conditional-link law — the
+                  // byte pins over the kernel-free images hold)
+                  rt.push("k.strequal");
+                }
+                if wants_fnv {
+                  // N1.1f cut 6: the FNV family travels together
+                  // (the wasm kernel_eq family law — one Map user
+                  // links the whole set)
+                  rt.push("k.fnv_bool");
+                  rt.push("k.fnv_i32");
+                  rt.push("k.fnv_i64");
+                  rt.push("k.fnv_f32");
+                  rt.push("k.fnv_f64");
+                  rt.push("k.fnv_str");
+                }
+                if wants_eq {
+                  // N1.1g cut 1: the eq engine travels together
+                  // (the worklist, the memo, the sentinel law)
+                  rt.push("k.eq");
+                  rt.push("k.eq_scratch");
+                  rt.push("k.eq_push");
+                  rt.push("k.eq_grow");
+                  rt.push("k.eq_fail");
+                  rt.push("k.eq_memo_find");
+                  rt.push("k.eq_memo_grey");
+                  rt.push("k.eq_memo_grow");
+                }
+                if wants_hash {
+                  // N1.1h cut 1: the hash engine travels together
+                  // (the phase machine, the 1-key memo, the fnv
+                  // fold — the wasm kernel hash family law)
+                  rt.push("k.hash");
+                  rt.push("k.hash_scratch");
+                  rt.push("k.h_push");
+                  rt.push("k.h_grow");
+                  rt.push("k.hash_memo_find");
+                  rt.push("k.hash_memo_grey");
+                  rt.push("k.hash_memo_grow");
+                  rt.push("k.h_acc_load");
+                  rt.push("k.h_acc_store");
+                }
+                if wants_statics {
+                  // N1.1i cut 1: the static cells travel together
+                  // (the int + float load/store pairs — one
+                  // static user links the whole set)
+                  rt.push("k.gload");
+                  rt.push("k.gstore");
+                  rt.push("k.gstore32");
+                  rt.push("k.gload_f");
+                  rt.push("k.gstore_f");
+                }
+                if wants_io {
+                  // R3: the io family travels together (the
+                  // four syscalls — open reads, write writes)
+                  rt.push("k.io_open");
+                  rt.push("k.io_read");
+                  rt.push("k.io_write");
+                  rt.push("k.io_close");
+                }
+                if wants_proc {
+                  // the proc family (the parallel build's seat):
+                  // fork/pipe/wait/exit travel together (the
+                  // worker protocol needs all four; the io ride
+                  // flips wants_io through its own scan arm)
+                  rt.push("k.fork");
+                  rt.push("k.getpid");
+                  rt.push("k.pipe");
+                  rt.push("k.wait");
+                  rt.push("k.exit");
+                }
+                if wants_nflt {
+                  // F3: the float text family — the sprint cores
+                  // and both fmt-lane composites; the bn_* kernel
+                  // set is the family's own dep chain (the wasm
+                  // lane's kernel_flt law, hand-ported in F1)
+                  rt.push("nflt_sprint");
+                  rt.push("nflt_sprint_fix");
+                  rt.push("nb_appflt");
+                  rt.push("nflt_print");
+                  rt.push("bn_digstep");
+                  rt.push("bn_set64");
+                  rt.push("bn_shl");
+                  rt.push("bn_mul10");
+                  rt.push("bn_cmp");
+                  rt.push("bn_sub");
+                  rt.push("bn_is_zero");
+                  // session 60: the float formatter APPENDS its
+                  // digit pieces through k.append -> nmemcpy ->
+                  // k.buf_alloc -> k.alloc -> nalloc — a pure
+                  // float-print program trips NO k.* user call,
+                  // so the kcalls set never seeds them and the
+                  // mac build died on the dangling fn_k.append
+                  // label (the family's own dep chain, the k-set
+                  // dep law); deduped — the module assembler
+                  // refuses duplicate fn names and a kcall-using
+                  // program already rides the whole set
+                  if !rt_has(rt, "k.append") {
+                    rt.push("k.append");
+                  }
+                  if !rt_has(rt, "nmemcpy") {
+                    rt.push("nmemcpy");
+                  }
+                  if !rt_has(rt, "k.buf_alloc") {
+                    rt.push("k.buf_alloc");
+                  }
+                  if !rt_has(rt, "k.alloc") {
+                    rt.push("k.alloc");
+                  }
+                  if !rt_has(rt, "nalloc") {
+                    rt.push("nalloc");
+                  }
+                }
+              };
+              // THE EMPTY-POOL TOP LAW (the boundary pool law's
+              // driver side): whenever the kernel rides, the top
+              // is the base + the pool length EVEN AT ZERO — the
+              // empty string of a zero-byte pool seats at the
+              // base, exactly one-past, and the guards' jbe/LS
+              // side must own it (pool_top 0 kept the dead
+              // compare for those images and the guard fell to
+              // the counted-block path — the p4 segfault). A
+              // kernel-free image keeps 0 (no guard ever runs)
+              let pool_top: i64 = if len(pool) > 0 || kcalls {
+                5242880 + len(pool) as i64
+              } else {
+                0
+              };
+              // N1.1i cut 1: the static cells — one per declared
+              // static (deterministic in ck.statics' order), the
+              // band past the nalloc cell; the seed grows so the
+              // first block never lands on a cell
+              let mut gcells: Vec[GCell] = Vec.default();
+              {
+                // the string cells need their POOL offsets — THE
+                // PRINTS-FIRST LAW's own walk: on mac the prints
+                // own the pool head (mac_pool_off's assignment),
+                // the statics seat past them — mirroring pseed's
+                // own order; linux (no print rewrite) starts at 0
+                let mut poolcur: i64 = 0;
+                if mac == 1 {
+                  let mut psi: usize = 0;
+                  while psi < pstrs.len() {
+                    poolcur = poolcur + len(pstrs.get(psi).get()) as i64;
+                    psi = psi + 1;
+                  }
+                }
+                let mut si: usize = 0;
+                let mut coff3: i64 = GCELL_BASE;
+                while si < ck.statics.len() {
+                  let st2 = ck.statics.get(si).get();
+                  let mut gc = GCell { off: coff3, is_f: 0, ival: 0, fval: 0.0 };
+                  let mut wdt: i64 = 8;
+                  match st2.val {
+                    CVal.VS(sv) => {
+                      // N1.1i cut 2: THE PAIR CELL — the ptr rides
+                      // the pool-relative const (the fill writes
+                      // it; every consumer reconstructs through the
+                      // rt boundary's dual test), the len its own
+                      // cell
+                      let pbase: i64 = if mac == 1 {
+                        2130706432
+                      } else {
+                        5242880
+                      };
+                      gc.ival = pbase + poolcur;
+                      gcells.push(gc);
+                      gcells.push(GCell { off: coff3 + 8, is_f: 0, ival: len(sv) as i64, fval: 0.0 });
+                      wdt = 16;
+                      poolcur = poolcur + len(sv) as i64;
+                    },
+                    CVal.VI(iv) => {
+                      gc.ival = iv;
+                      gcells.push(gc);
+                    },
+                    CVal.VU(uv) => {
+                      gc.ival = uv as i64;
+                      gcells.push(gc);
+                    },
+                    CVal.VF(fv) => {
+                      // the F32 static's cell carries the f32
+                      // encoding (the movss consumers)
+                      if same(st2.ty, Ty.F32) {
+                        gc.is_f = 2;
+                      } else {
+                        gc.is_f = 1;
+                      }
+                      gc.fval = fv;
+                      gcells.push(gc);
+                    },
+                    CVal.VB(bv) => {
+                      if bv {
+                        gc.ival = 1;
+                      }
+                      gcells.push(gc);
+                    },
+                  }
+                  coff3 = coff3 + wdt;
+                  si = si + 1;
+                }
+              };
+              let mut gbytes: i64 = 0;
+              {
+                let mut si: usize = 0;
+                while si < ck.statics.len() {
+                  match ck.statics.get(si).get().val {
+                    CVal.VS(sv2) => {
+                      gbytes = gbytes + 16;
+                    },
+                    _ => {
+                      gbytes = gbytes + 8;
+                    },
+                  }
+                  si = si + 1;
+                }
+              };
+              let gseed: i64 = GCELL_BASE + gbytes;
+              if arch == "amd64" {
+                eprintf("native: isel amd64 ({} fns)\n", ordered.len() as i64);
+                match isel_module_rt_wpg_amd64(ordered, rt, wslots, pool_top, gcells, gseed) {
+                  Result.Err(e) => {
+                    return Result.Err("native: " + e);
+                  },
+                  Result.Ok(code0) => {
+                    match entry_stub_amd64(code0) {
+                      Result.Err(e2) => {
+                        return Result.Err("stub: " + e2);
+                      },
+                      Result.Ok(stub) => {
+                        // the kernel's bss window: 64 MiB of
+                        // demand-zero pages (nalloc's own cap law)
+                        // N1.1i: the statics' init fill writes
+                        // absolute cells even in a kernel-free
+                        // program — the window rides statics too
+                        let bsssz: i64 = if kcalls || gcells.len() > 0 {
+                          67108864
+                        } else {
+                          0
+                        };
+                        match elf_static_pool(EM_X86_64, stub, pool, bsssz) {
+                          Result.Err(e) => {
+                            return Result.Err("elf: " + e);
+                          },
+                          Result.Ok(img) => {
+                            return Result.Ok(img);
+                          },
+                        }
+                      },
+                    }
+                  },
+                }
+              }
+              if arch == "arm64" && mac == 1 {
+                // N1.1b's cut-1 gates: the darwin lane refuses BY
+                // NAME the surfaces whose tails wait — string
+                // literals (the pool rewrite already consumed the
+                // BufLits; a non-empty pool IS the literal surface,
+                // and it rides absolute addresses the mac kernel's
+                // enforced PIE would slide — the pool cut re-homes
+                // them PC-relative) and the k.* kernel family (the
+                // allocator's mmap flags differ on mac)
+                // N1.1c: the rewrite already ran (before the rc
+                // pass); every OTHER literal consumer (holes,
+                // directives, concat, compares) refuses below
+                {
+                  let mut mi2: usize = 0;
+                  let mut leftover = false;
+                  while mi2 < ordered.len() && !leftover {
+                    let mf = ordered.get(mi2).get();
+                    let mut bi6: usize = 0;
+                    while bi6 < mf.blocks.len() && !leftover {
+                      let b6 = mf.blocks.get(bi6).get();
+                      let mut ii6: usize = 0;
+                      while ii6 < b6.insts.len() {
+                        match b6.insts.get(ii6).get().op {
+                          IrOp.BufLit(_) => {
+                            leftover = true;
+                          },
+                          _ => {},
+                        }
+                        ii6 = ii6 + 1;
+                      }
+                      bi6 = bi6 + 1;
+                    }
+                    mi2 = mi2 + 1;
+                  }
+                  if leftover {
+                    return Result.Err("native-mac: this literal shape waits for a later darwin cut (whole-string printf/eprintf ride N1.1c)");
+                  }
+                };
+                // N1.1j: THE ONE-POOL LAW - the print strings ride
+                // the shared window pool (the seed above); the
+                // image-tail macho_pool and its bytes retire
+                // N1.1d: the counted-block kernel rides (nalloc +
+                // alloc/free/retain/release over the parked x27
+                // window); every other k.* fn still refuses by name
+                {
+                  let mut bad = "";
+                  let mut mi4: usize = 0;
+                  while mi4 < ordered.len() && bad == "" {
+                    let mf4 = ordered.get(mi4).get();
+                    let mut bi8: usize = 0;
+                    while bi8 < mf4.blocks.len() && bad == "" {
+                      let b8 = mf4.blocks.get(bi8).get();
+                      let mut ii8: usize = 0;
+                      while ii8 < b8.insts.len() {
+                        match b8.insts.get(ii8).get().op {
+                          IrOp.Call(tn8, _) => {
+                            if len(tn8) as i32 >= 2 && tn8[0] == 107 && tn8[1] == 46 {
+                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.rn_norm" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.wretain" && tn8 != "k.weak_get" && tn8 != "k.wrelease" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.fork" && tn8 != "k.getpid" && tn8 != "k.pipe" && tn8 != "k.wait" && tn8 != "k.exit" && tn8 != "k.slice_copy" && bad == "" {
+                                bad = tn8;
+                              }
+                            }
+                          },
+                          _ => {},
+                        }
+                        ii8 = ii8 + 1;
+                      }
+                      bi8 = bi8 + 1;
+                    }
+                    mi4 = mi4 + 1;
+                  }
+                  if bad != "" {
+                    return Result.Err("native-mac: the kernel fn '" + bad + "' waits for a later darwin cut (N1.1f carries the counted-block kernel + the concat family + equality)");
+                  }
+                };
+                // the printers the rewrite names join the rt table
+                if pstrs.len() > 0 {
+                  rt.push("mac.print");
+                  rt.push("mac.eprint");
+                }
+                eprintf("native: isel mac-arm64 ({} fns)\n", ordered.len() as i64);
+                let isel_res = if false && park2 > 0 {
+                  // the second fork wave (cut 2b's seat: workers
+                  // isel strided fns into private Asms, the
+                  // fragments merge by ordinal — asm_frag_merge +
+                  // the global finish_branches; unreachable while
+                  // the wave-1 gate holds)
+                  par_wave2(ordered, rt, wslots, pool, gcells, gseed, park2)
+                } else {
+                  isel_module_rt_mac_g_arm64(ordered, rt, wslots, 0, pool, gcells, gseed)
+                };
+                match isel_res {
+                  Result.Err(e) => {
+                    return Result.Err("native: " + e);
+                  },
+                  Result.Ok(code0) => {
+                    match entry_stub_arm64_mac(code0) {
+                      Result.Err(e2) => {
+                        return Result.Err("stub: " + e2);
+                      },
+                      Result.Ok(stub) => {
+                        match macho_static(stub) {
+                          Result.Err(e) => {
+                            return Result.Err("macho: " + e);
+                          },
+                          Result.Ok(img) => {
+                            return Result.Ok(img);
+                          },
+                        }
+                      },
+                    }
+                  },
+                }
+              }
+              if arch == "arm64" {
+                eprintf("native: isel arm64 ({} fns)\n", ordered.len() as i64);
+                match isel_module_rt_wpg_arm64(ordered, rt, wslots, pool_top, gcells, gseed) {
+                  Result.Err(e) => {
+                    return Result.Err("native: " + e);
+                  },
+                  Result.Ok(code0) => {
+                    match entry_stub_arm64(code0) {
+                      Result.Err(e2) => {
+                        return Result.Err("stub: " + e2);
+                      },
+                      Result.Ok(stub) => {
+                        let bsssz2: i64 = if kcalls || gcells.len() > 0 {
+                          67108864
+                        } else {
+                          0
+                        };
+                        match elf_static_pool(EM_AARCH64, stub, pool, bsssz2) {
+                          Result.Err(e) => {
+                            return Result.Err("elf: " + e);
+                          },
+                          Result.Ok(img) => {
+                            return Result.Ok(img);
+                          },
+                        }
+                      },
+                    }
+                  },
+                }
+              }
+              return Result.Err("native: unknown arch '" + arch + "' (amd64|arm64)");
+            },
+          }
+        },
+      }
+    },
+  }
+  return Result.Err("native: unreachable");
+}
+struct ParItem {
+  m: Module,
+  d: Node,
+  who: string,
+}
+fn par_items(ck: Ck) -> Vec[ParItem] {
+  let mut items: Vec[ParItem] = Vec.default();
+  let mut mi: usize = 0;
+  while mi < ck.g.modules.len() {
+    let m = ck.g.modules.get(mi).get();
+    let mut di: usize = 0;
+    while di < m.pf.decls.len() {
+      let d = m.pf.decls.get(di).get();
+      if d.kind == NodeKind.Fn {
+        if d.gparams.len() == 0 {
+          let mut skip = false;
+          if d.owner != "" {
+            match lookup_type(ck, m, d.owner) {
+              Option.Some(ots) => {
+                if ots.decl.gparams.len() > 0 {
+                  skip = true;
+                }
+              },
+              Option.None => {},
+            }
+          }
+          if !skip {
+            items.push(ParItem { m: m, d: d, who: d.name });
+          }
+        }
+      }
+      if d.kind == NodeKind.ImplDecl {
+        let mut ki: usize = 0;
+        while ki < d.methods.len() {
+          let mm = d.methods.get(ki).get();
+          if mm.gparams.len() == 0 {
+            items.push(ParItem { m: m, d: mm, who: mm.owner + "." + mm.name });
+          }
+          ki = ki + 1;
+        }
+      }
+      di = di + 1;
+    }
+    mi = mi + 1;
+  }
+  let pm = ck.prelude;
+  let mut di2: usize = 0;
+  while di2 < pm.pf.decls.len() {
+    let d2 = pm.pf.decls.get(di2).get();
+    if d2.kind == NodeKind.Fn {
+      if d2.gparams.len() == 0 {
+        let mut skip2 = false;
+        if d2.owner != "" {
+          match lookup_type(ck, pm, d2.owner) {
+            Option.Some(ots2) => {
+              if ots2.decl.gparams.len() > 0 {
+                skip2 = true;
+              }
+            },
+            Option.None => {},
+          }
+        }
+        if !skip2 {
+          items.push(ParItem { m: pm, d: d2, who: d2.name });
+        }
+      }
+    }
+    di2 = di2 + 1;
+  }
+  let mut ii2: usize = 0;
+  while ii2 < ck.ginsts.len() {
+    let inst = ck.ginsts.get(ii2).get();
+    items.push(ParItem { m: inst.home, d: inst.clone, who: inst.clone.name });
+    ii2 = ii2 + 1;
+  }
+  return items;
+}
+fn par_w1_file(k: i32, pid: i64) -> string {
+  return format("build/parw1_{}_{}", k, pid);
+}
+fn par_w1_file_rec(k: i32, pid: i64, ordn: i32) -> string {
+  return format("build/parw1_{}_{}_{}", k, pid, ordn);
+}
+fn par_w0_file_rec(k: i32, pid: i64, ordn: i32) -> string {
+  return format("build/parw0_{}_{}_{}", k, pid, ordn);
+}
+fn par_w2_file(k: i32, pid: i64) -> string {
+  return format("build/parw2_{}_{}", k, pid);
+}
+// the wave-1 worker (runs INSIDE the forked child): lower the
+// strided items, serialize each fn through the pipeline, write
+// the fragment file, exit. Error records ride the same stream so
+// the parent reports the honest lowering refusal
+fn par_w1_worker(k: i32, park: i32, mut ck: Ck, ls: Layouts, es: Vec[ELay], items: Vec[ParItem], warm: i32) -> i32 {
+  // PER-RECORD FILES (the memory law): the parent rides <3MB
+  // under the window ceiling — a whole-stream read_file (2.6MB)
+  // overflowed it mid-parse. Each item's record lands in its OWN
+  // small file (build/parw1_<k>_<pid>_<ord>, ~1-5KB): the
+  // parent's peak extra = one item's text + its decoded IR.
+  // Each record is self-delimiting (no trailer needed).
+  let pid = native_getpid();
+  let mut wlog: Vec[WDelta] = Vec.default();
+  let mut slog: Vec[SDelta] = Vec.default();
+  let mut clog: Vec[CDelta] = Vec.default();
+  let mut elog: Vec[EDelta] = Vec.default();
+  let mut o: usize = k as usize;
+  while o < items.len() {
+    let it = items.get(o).get();
+    let pre = wlog.len();
+    let spre = slog.len();
+    let cpre = clog.len();
+    let epre = elog.len();
+    match lower_fn_all_t2_w(mut ck, ls, es, it.m, it.d, true, false, mut wlog, mut slog, mut clog, mut elog) {
+      Result.Err(e) => {
+        let mut eb: Vec[u8] = Vec.default();
+        ser_u8(mut eb, 2);
+        let msg = "lower " + it.m.path + "." + it.who + ": " + e;
+        ser_str(mut eb, msg);
+        let evs = eb.items();
+        let es2 = str_from_bytes(evs, eb.len() as i32);
+        let _ = io.write_file(par_w1_file_rec(k, pid, o as i32), es2);
+        return 4;
+      },
+      Result.Ok(all) => {
+        let mut out: Vec[u8] = Vec.default();
+        ser_u8(mut out, 1);
+        ser_u32(mut out, o as u32);
+        // WAVE-0 (warm==1): the IR is DISCARDED — only the
+        // registration deltas ride home; the real wave re-lowers
+        // against the warmed tables
+        ser_u32(mut out, if warm == 1 {
+          0
+        } else {
+          all.len() as u32
+        });
+        let mut i2: usize = 0;
+        let mut wfail = "";
+        while i2 < all.len() && wfail == "" && warm == 0 {
+          let pl = ir.default_pipeline();
+          match pl.apply(all.get(i2).get()) {
+            Result.Err(e2) => {
+              wfail = "pass " + it.m.path + "." + it.who + ": " + e2;
+            },
+            Result.Ok(pf) => {
+              let mut fb: Vec[u8] = Vec.default();
+              ser_irfn(mut fb, pf);
+              ser_u32(mut out, fb.len() as u32);
+              let mut bi: usize = 0;
+              while bi < fb.len() {
+                out.push(fb.get(bi).get());
+                bi = bi + 1;
+              }
+            },
+          }
+          i2 = i2 + 1;
+        }
+        if wfail != "" {
+          let mut eb2: Vec[u8] = Vec.default();
+          ser_u8(mut eb2, 2);
+          ser_str(mut eb2, wfail);
+          let evs2 = eb2.items();
+          let es3 = str_from_bytes(evs2, eb2.len() as i32);
+          let _ = io.write_file(par_w1_file_rec(k, pid, o as i32), es3);
+          return 4;
+        }
+        // the walker delta segment (tag 4)
+        ser_u8(mut out, 4);
+        ser_u32(mut out, o as u32);
+        let nd = wlog.len() - pre;
+        ser_u32(mut out, nd as u32);
+        let mut di: usize = pre;
+        while di < wlog.len() {
+          let d = wlog.get(di).get();
+          ser_str(mut out, d.key);
+          ser_str(mut out, d.home_path);
+          ser_str(mut out, d.drop_name);
+          ser_u32(mut out, d.local_id);
+          ser_u32(mut out, d.size);
+          ser_u32(mut out, d.offs.len() as u32);
+          let mut oi3: usize = 0;
+          while oi3 < d.offs.len() {
+            ser_u32(mut out, d.offs.get(oi3).get());
+            oi3 = oi3 + 1;
+          }
+          ser_u32(mut out, d.ftys.len() as u32);
+          let mut ti4: usize = 0;
+          while ti4 < d.ftys.len() {
+            ser_ty_rho(mut out, d.ftys.get(ti4).get());
+            ti4 = ti4 + 1;
+          }
+          ser_u8(mut out, d.kind);
+          ser_str(mut out, d.decl_name);
+          ser_u32(mut out, d.args.len() as u32);
+          let mut ai4: usize = 0;
+          while ai4 < d.args.len() {
+            ser_ty_rho(mut out, d.args.get(ai4).get());
+            ai4 = ai4 + 1;
+          }
+          ser_u32(mut out, d.acts.len() as u32);
+          let mut ai: usize = 0;
+          while ai < d.acts.len() {
+            match d.acts.get(ai).get() {
+              WalkAct.WRel(bo) => {
+                ser_u8(mut out, 0);
+                ser_u32(mut out, bo);
+              },
+              WalkAct.WSrel(bo) => {
+                ser_u8(mut out, 1);
+                ser_u32(mut out, bo);
+              },
+              WalkAct.WWrel(bo) => {
+                ser_u8(mut out, 2);
+                ser_u32(mut out, bo);
+              },
+              WalkAct.WArel(bo) => {
+                ser_u8(mut out, 3);
+                ser_u32(mut out, bo);
+              },
+            }
+            ai = ai + 1;
+          }
+          di = di + 1;
+        }
+        // the slice segment (tag 5)
+        ser_u8(mut out, 5);
+        ser_u32(mut out, o as u32);
+        let nsd = slog.len() - spre;
+        ser_u32(mut out, nsd as u32);
+        let mut si2: usize = spre;
+        while si2 < slog.len() {
+          ser_str(mut out, slog.get(si2).get().key);
+          ser_ty_rho(mut out, slog.get(si2).get().el);
+          ser_u32(mut out, slog.get(si2).get().local_id);
+          si2 = si2 + 1;
+        }
+        // the compare segment (tag 6)
+        ser_u8(mut out, 6);
+        ser_u32(mut out, o as u32);
+        let ncd = clog.len() - cpre;
+        ser_u32(mut out, ncd as u32);
+        let mut ci2: usize = cpre;
+        while ci2 < clog.len() {
+          ser_str(mut out, clog.get(ci2).get().key);
+          ser_u32(mut out, clog.get(ci2).get().local_id);
+          ser_u32(mut out, clog.get(ci2).get().plan.len() as u32);
+          let mut pi: usize = 0;
+          while pi < clog.get(ci2).get().plan.len() {
+            ser_cmpslot(mut out, clog.get(ci2).get().plan.get(pi).get());
+            pi = pi + 1;
+          }
+          ci2 = ci2 + 1;
+        }
+        // the enum-row segment (tag 7)
+        ser_u8(mut out, 7);
+        ser_u32(mut out, o as u32);
+        let ned = elog.len() - epre;
+        ser_u32(mut out, ned as u32);
+        let mut ei: usize = epre;
+        while ei < elog.len() {
+          ser_str(mut out, elog.get(ei).get().key);
+          ser_u32(mut out, elog.get(ei).get().local_id);
+          ser_elay(mut out, elog.get(ei).get().elay);
+          ei = ei + 1;
+        }
+        // the record trailer (tag 3 + the count of segment kinds)
+        ser_u8(mut out, 3);
+        ser_u32(mut out, 4);
+        let vs = out.items();
+        let s = str_from_bytes(vs, out.len() as i32);
+        let fname = if warm == 1 {
+          par_w0_file_rec(k, pid, o as i32)
+        } else {
+          par_w1_file_rec(k, pid, o as i32)
+        };
+        match io.write_file(fname, s) {
+          Result.Err(_) => {
+            return 5;
+          },
+          Result.Ok(_) => {},
+        }
+      },
+    }
+    o = o + park as usize;
+  }
+  return 0;
+}
+// the per-ordinal reassembly record (cut 2b): the fragment's
+// fns (stamps still worker-local) + its registration delta
+struct ParW1Out {
+  frags: Vec[Vec[IrFunc]],
+  deltas: Vec[Vec[WDelta]],
+  slices: Vec[Vec[SDelta]],
+  cmps: Vec[Vec[CDelta]],
+  enums: Vec[Vec[EDelta]],
+}
+// wave 1 (cut 2b, LIVE): fork the brood, reap, read, decode; the
+// ordinal-indexed pieces ride home through the out-params (the
+// bare-Vec copy-out law). The REPLAY (the registration merge +
+// stamp remap) lives in the DRIVER'S OWN FRAME — its ls binding
+// grows by its own pushes, the sequential loop's own law.
+// WAVE-0 (the fifth law's remedy): the pre-warming wave — each
+// worker lowers its stride against FRESH tables DISCARDING the
+// IR; the four delta streams ride home through bare mut Vec
+// params (the reliable copy-out law) and the DRIVER replays them
+// in its own frame (the seq-loop propagation law)
+// THE WARM CHILD-ID REMAP (the two-movz law): a warm worker's
+// shipped plan carries CRef children indexed into ITS OWN table
+// (every fork's cmp registry starts empty — no seats ride the
+// fork); at stride 1 local == global, so the verbatim push was
+// lawful, but a strided worker's first-use order interleaves
+// with its siblings' and the child indices drift — the k.eq_push
+// seat would route the WRONG child comparator at runtime (the
+// byte diff is the symptom; the routing is the defect). wrow is
+// the owning worker's local->global map, grown by the replay as
+// it seats each key — children first, guaranteed by the cmp
+// builder's own recursive registration order; at stride 1 the
+// map is the identity, so the sequential road's bytes do not
+// move.
+fn warm_remap_cplan(plan: Vec[CmpSlot], wrow: Vec[u32]) -> Vec[CmpSlot] {
+  let mut out: Vec[CmpSlot] = Vec.default();
+  let mut pi: usize = 0;
+  while pi < plan.len() {
+    match plan.get(pi).get() {
+      CmpSlot.CRef(o, ix) => {
+        let mut ix2 = ix;
+        if ix >= 0 && ix as usize < wrow.len() {
+          ix2 = wrow.get(ix as usize).get() as i32;
+        }
+        out.push(CmpSlot.CRef(o, ix2));
+      },
+      CmpSlot.CEnum(o, rows) => {
+        let mut rrows: Vec[Vec[CmpSlot]] = Vec.default();
+        let mut ri: usize = 0;
+        while ri < rows.len() {
+          rrows.push(warm_remap_cplan(rows.get(ri).get(), wrow));
+          ri = ri + 1;
+        }
+        out.push(CmpSlot.CEnum(o, rrows));
+      },
+      CmpSlot.CI32(o) => {
+        out.push(CmpSlot.CI32(o));
+      },
+      CmpSlot.CI64(o) => {
+        out.push(CmpSlot.CI64(o));
+      },
+      CmpSlot.CF32(o) => {
+        out.push(CmpSlot.CF32(o));
+      },
+      CmpSlot.CF64(o) => {
+        out.push(CmpSlot.CF64(o));
+      },
+      CmpSlot.CBool(o) => {
+        out.push(CmpSlot.CBool(o));
+      },
+      CmpSlot.CStr(o, o2) => {
+        out.push(CmpSlot.CStr(o, o2));
+      },
+    }
+    pi = pi + 1;
+  }
+  return out;
+}
+fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: Vec[ParItem], mut wdeltas: Vec[Vec[WDelta]], mut sdeltas: Vec[Vec[SDelta]], mut cdeltas: Vec[Vec[CDelta]], mut edeltas: Vec[Vec[EDelta]]) -> string {
+  // WAVE-0 TRIMMED (the completion law's retirement): the warm
+  // workers fork with THIS frame's completed tables — every
+  // generic instance is pre-seated by assign_layouts/assign_es,
+  // so the warm surface is the lazy remainder only (cmp plans,
+  // capture boxes); recomputing fresh tables per worker would
+  // re-register the completed face and ship it home as noise
+  let mut k0: i32 = 0;
+  let mut pids0: Vec[i64] = Vec.default();
+  while k0 < park {
+    let r0 = native_fork();
+    if r0 < 0 {
+      if k0 == 0 {
+        return "par: fallback";
+      }
+      return "par: wave-0 fork failed mid-brood";
+    }
+    if native_getpid() == r0 {
+      let rc0 = par_w1_worker(k0, park, mut ck, ls, es, items, 1);
+      native_exit(rc0);
+      return "par: wave-0 child escaped exit";
+    }
+    pids0.push(r0);
+    k0 = k0 + 1;
+  }
+  let mut w0: i32 = 0;
+  while w0 < park {
+    let _ = native_wait();
+    w0 = w0 + 1;
+  }
+  let mut oi0: usize = 0;
+  while oi0 < items.len() {
+    let wk0 = oi0 % (park as usize);
+    match io.read_file(par_w0_file_rec(wk0 as i32, pids0.get(wk0).get(), oi0 as i32)) {
+      Result.Err(_) => {
+        return "par: wave-0 worker left no record for ordinal " + format("{}", oi0);
+      },
+      Result.Ok(txt0) => {
+        let mut r3 = rd_new_v(txt0);
+        let mut stop0 = false;
+        while !stop0 {
+          let tag0 = rd_u8(mut r3);
+          if r3.err != "" {
+            return "par: wave-0 ordinal " + format("{}", oi0) + " record corrupt";
+          }
+          if tag0 == 1 {
+            let _ = rd_u32(mut r3);
+            let nf0 = rd_u32(mut r3);
+            let mut fi0: u32 = 0;
+            while fi0 < nf0 {
+              let bl0 = rd_u32(mut r3);
+              r3.at = r3.at + bl0 as usize;
+              fi0 = fi0 + 1;
+            }
+          } else {
+            if tag0 == 4 {
+              let _ = rd_u32(mut r3);
+              let nd0 = rd_u32(mut r3);
+              let mut ds0: Vec[WDelta] = Vec.default();
+              let mut di0: u32 = 0;
+              while di0 < nd0 {
+                let key0 = rd_str(mut r3);
+                let hp0 = rd_str(mut r3);
+                let dn0 = rd_str(mut r3);
+                let lid0 = rd_u32(mut r3);
+                let wsz0 = rd_u32(mut r3);
+                let nof0 = rd_u32(mut r3);
+                let mut woffs0: Vec[u32] = Vec.default();
+                let mut oi6: u32 = 0;
+                while oi6 < nof0 {
+                  woffs0.push(rd_u32(mut r3));
+                  oi6 = oi6 + 1;
+                }
+                let nft0 = rd_u32(mut r3);
+                let mut wftys0: Vec[Ty] = Vec.default();
+                let mut ti6: u32 = 0;
+                while ti6 < nft0 {
+                  wftys0.push(rd_ty_rho(mut r3));
+                  ti6 = ti6 + 1;
+                }
+                let wkind0 = rd_u8(mut r3);
+                let wdname0 = rd_str(mut r3);
+                let nargs0 = rd_u32(mut r3);
+                let mut wargs0: Vec[Ty] = Vec.default();
+                let mut ai6: u32 = 0;
+                while ai6 < nargs0 {
+                  wargs0.push(rd_ty_rho(mut r3));
+                  ai6 = ai6 + 1;
+                }
+                let na0 = rd_u32(mut r3);
+                let mut acts0: Vec[WalkAct] = Vec.default();
+                let mut ai0: u32 = 0;
+                while ai0 < na0 {
+                  let at0 = rd_u8(mut r3);
+                  let bo0 = rd_u32(mut r3);
+                  if at0 == 0 {
+                    acts0.push(WalkAct.WRel(bo0));
+                  } else {
+                    if at0 == 1 {
+                      acts0.push(WalkAct.WSrel(bo0));
+                    } else {
+                      if at0 == 2 {
+                        acts0.push(WalkAct.WWrel(bo0));
+                      } else {
+                        acts0.push(WalkAct.WArel(bo0));
+                      }
+                    }
+                  }
+                  ai0 = ai0 + 1;
+                }
+                ds0.push(WDelta { key: key0, home_path: hp0, drop_name: dn0, acts: acts0, local_id: lid0, offs: woffs0, ftys: wftys0, size: wsz0, kind: wkind0, decl_name: wdname0, args: wargs0 });
+                di0 = di0 + 1;
+              }
+              wdeltas.set(oi0, ds0);
+            }
+            if tag0 == 5 {
+              let _ = rd_u32(mut r3);
+              let ns0 = rd_u32(mut r3);
+              let mut sds0: Vec[SDelta] = Vec.default();
+              let mut si0: u32 = 0;
+              while si0 < ns0 {
+                let sk0 = rd_str(mut r3);
+                let el0 = rd_ty_rho(mut r3);
+                let slid0 = rd_u32(mut r3);
+                sds0.push(SDelta { key: sk0, el: el0, local_id: slid0 });
+                si0 = si0 + 1;
+              }
+              sdeltas.set(oi0, sds0);
+            }
+            if tag0 == 6 {
+              let _ = rd_u32(mut r3);
+              let nc0 = rd_u32(mut r3);
+              let mut cds0: Vec[CDelta] = Vec.default();
+              let mut ci0: u32 = 0;
+              while ci0 < nc0 {
+                let ck0 = rd_str(mut r3);
+                let clid0 = rd_u32(mut r3);
+                let np0 = rd_u32(mut r3);
+                let mut pl0: Vec[CmpSlot] = Vec.default();
+                let mut pi0: u32 = 0;
+                while pi0 < np0 {
+                  pl0.push(rd_cmpslot(mut r3));
+                  pi0 = pi0 + 1;
+                }
+                cds0.push(CDelta { key: ck0, plan: pl0, local_id: clid0 });
+                ci0 = ci0 + 1;
+              }
+              cdeltas.set(oi0, cds0);
+            }
+            if tag0 == 7 {
+              let _ = rd_u32(mut r3);
+              let ne0 = rd_u32(mut r3);
+              let mut eds0: Vec[EDelta] = Vec.default();
+              let mut ei0: u32 = 0;
+              while ei0 < ne0 {
+                let ek0 = rd_str(mut r3);
+                let elid0 = rd_u32(mut r3);
+                match rd_elay(mut r3) {
+                  Result.Err(_) => {
+                    return "par: wave-0 elay decode";
+                  },
+                  Result.Ok(el0b) => {
+                    eds0.push(EDelta { key: ek0, elay: el0b, local_id: elid0 });
+                  },
+                }
+                ei0 = ei0 + 1;
+              }
+              edeltas.set(oi0, eds0);
+            }
+            if tag0 == 3 {
+              rd_u32(mut r3);
+              stop0 = true;
+            }
+          }
+        }
+      },
+    }
+    oi0 = oi0 + 1;
+  }
+  return "";
+}
+fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out) -> string {
+  let items = par_items(ck);
+  let mut pk: i32 = park;
+  if items.len() < pk as usize {
+    pk = items.len() as i32;
+  }
+  // the wave-0 fallback can retire park2 to 0 mid-block — the
+  // wave must refuse before its stride divides (the wasm road's
+  // fork stub rides exactly this path on every PARK>0 request)
+  if pk < 1 {
+    return "par: fallback";
+  }
+  let mut k: i32 = 0;
+  let mut forked: i32 = 0;
+  let mut pids: Vec[i64] = Vec.default();
+  while k < pk {
+    let r = native_fork();
+    if r < 0 {
+      if forked == 0 {
+        return "par: fallback";
+      }
+      return "par: fork failed mid-brood";
+    }
+    if native_getpid() == r {
+      // THE RAW FORK LAW: getpid names the child — the stride is
+      // this iteration's k, the exit never returns
+      let rc = par_w1_worker(k, pk, mut ck, ls, es, items, 0);
+      native_exit(rc);
+      return "par: child escaped exit";
+    }
+    pids.push(r);
+    forked = forked + 1;
+    k = k + 1;
+  }
+  let mut w: i32 = 0;
+  while w < pk {
+    let _wp = native_wait();
+    w = w + 1;
+  }
+  // PER-RECORD reads: each ordinal's own small file (the memory
+  // law — one record's text in memory at a time); worker o % pk
+  // owns ordinal o under the uniform stride
+  let mut oi: usize = 0;
+  while oi < items.len() {
+    let wk = oi % (pk as usize);
+    match io.read_file(par_w1_file_rec(wk as i32, pids.get(wk).get(), oi as i32)) {
+      Result.Err(_) => {
+        return "par: worker " + format("{}", wk) + " left no record for ordinal " + format("{}", oi);
+      },
+      Result.Ok(txt) => {
+        let mut r2 = rd_new_v(txt);
+        let mut stop = false;
+        while !stop {
+          let tag = rd_u8(mut r2);
+          if r2.err != "" {
+            return "par: ordinal " + format("{}", oi) + " record corrupt";
+          }
+          if tag == 1 {
+            let ord = rd_u32(mut r2);
+            let nf = rd_u32(mut r2);
+            let mut got: Vec[IrFunc] = Vec.default();
+            let mut fi: u32 = 0;
+            let mut badread = "";
+            while fi < nf && badread == "" {
+              let blen = rd_u32(mut r2);
+              let before = r2.at;
+              let mut f2 = IrFunc { name: "", params: Vec.default(), ret: IrTy.I32, ret_void: false, blocks: Vec.default(), next_reg: 0, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+              let de = rd_irfn_into(mut r2, mut f2);
+              if de != "" {
+                badread = "par: ordinal " + format("{}", oi) + " ir decode: " + de;
+              } else {
+                if r2.at != before + blen as usize {
+                  badread = "par: ordinal " + format("{}", oi) + " ir length drift";
+                } else {
+                  got.push(f2);
+                }
+              }
+              fi = fi + 1;
+            }
+            if badread != "" {
+              return badread;
+            }
+            if ord as usize != oi {
+              return "par: ordinal drift " + format("{}", ord);
+            }
+            out.frags.set(oi, got);
+          } else {
+            if tag == 2 {
+              return rd_str(mut r2);
+            }
+            if tag == 4 {
+              let dord = rd_u32(mut r2);
+              let nd = rd_u32(mut r2);
+              let mut ds: Vec[WDelta] = Vec.default();
+              let mut di: u32 = 0;
+              while di < nd {
+                let key = rd_str(mut r2);
+                let hp = rd_str(mut r2);
+                let dn = rd_str(mut r2);
+                let lid = rd_u32(mut r2);
+                let wsize = rd_u32(mut r2);
+                let nof = rd_u32(mut r2);
+                let mut woffs: Vec[u32] = Vec.default();
+                let mut oi5: u32 = 0;
+                while oi5 < nof {
+                  woffs.push(rd_u32(mut r2));
+                  oi5 = oi5 + 1;
+                }
+                let nft = rd_u32(mut r2);
+                let mut wftys: Vec[Ty] = Vec.default();
+                let mut ti5: u32 = 0;
+                while ti5 < nft {
+                  wftys.push(rd_ty_rho(mut r2));
+                  ti5 = ti5 + 1;
+                }
+                let wkind = rd_u8(mut r2);
+                let wdname = rd_str(mut r2);
+                let nargs = rd_u32(mut r2);
+                let mut wargs: Vec[Ty] = Vec.default();
+                let mut ai5: u32 = 0;
+                while ai5 < nargs {
+                  wargs.push(rd_ty_rho(mut r2));
+                  ai5 = ai5 + 1;
+                }
+                let na = rd_u32(mut r2);
+                let mut acts: Vec[WalkAct] = Vec.default();
+                let mut ai: u32 = 0;
+                while ai < na {
+                  let at = rd_u8(mut r2);
+                  let bo = rd_u32(mut r2);
+                  if at == 0 {
+                    acts.push(WalkAct.WRel(bo));
+                  } else {
+                    if at == 1 {
+                      acts.push(WalkAct.WSrel(bo));
+                    } else {
+                      if at == 2 {
+                        acts.push(WalkAct.WWrel(bo));
+                      } else {
+                        acts.push(WalkAct.WArel(bo));
+                      }
+                    }
+                  }
+                  ai = ai + 1;
+                }
+                ds.push(WDelta { key: key, home_path: hp, drop_name: dn, acts: acts, local_id: lid, offs: woffs, ftys: wftys, size: wsize, kind: wkind, decl_name: wdname, args: wargs });
+                di = di + 1;
+              }
+              if r2.err != "" {
+                return "par: ordinal " + format("{}", dord) + " walker delta corrupt";
+              }
+              out.deltas.set(oi, ds);
+            }
+            if tag == 5 {
+              let sord = rd_u32(mut r2);
+              let nsd = rd_u32(mut r2);
+              let mut sds: Vec[SDelta] = Vec.default();
+              let mut si4: u32 = 0;
+              while si4 < nsd {
+                let skey = rd_str(mut r2);
+                let sel = rd_ty_rho(mut r2);
+                let slid = rd_u32(mut r2);
+                sds.push(SDelta { key: skey, el: sel, local_id: slid });
+                si4 = si4 + 1;
+              }
+              if r2.err != "" {
+                return "par: ordinal " + format("{}", sord) + " slice delta corrupt";
+              }
+              out.slices.set(oi, sds);
+            }
+            if tag == 6 {
+              let cord = rd_u32(mut r2);
+              let ncd = rd_u32(mut r2);
+              let mut cds: Vec[CDelta] = Vec.default();
+              let mut ci4: u32 = 0;
+              while ci4 < ncd {
+                let ckey = rd_str(mut r2);
+                let clid = rd_u32(mut r2);
+                let npl = rd_u32(mut r2);
+                let mut pl: Vec[CmpSlot] = Vec.default();
+                let mut pi2: u32 = 0;
+                while pi2 < npl {
+                  pl.push(rd_cmpslot(mut r2));
+                  pi2 = pi2 + 1;
+                }
+                cds.push(CDelta { key: ckey, plan: pl, local_id: clid });
+                ci4 = ci4 + 1;
+              }
+              if r2.err != "" {
+                return "par: ordinal " + format("{}", cord) + " cmp delta corrupt";
+              }
+              out.cmps.set(oi, cds);
+            }
+            if tag == 7 {
+              let eord = rd_u32(mut r2);
+              let ned = rd_u32(mut r2);
+              let mut eds: Vec[EDelta] = Vec.default();
+              let mut ei4: u32 = 0;
+              while ei4 < ned {
+                let ekey = rd_str(mut r2);
+                let elid = rd_u32(mut r2);
+                match rd_elay(mut r2) {
+                  Result.Err(ee) => {
+                    return "par: ordinal " + format("{}", eord) + " elay decode: " + ee;
+                  },
+                  Result.Ok(el2) => {
+                    eds.push(EDelta { key: ekey, elay: el2, local_id: elid });
+                  },
+                }
+                ei4 = ei4 + 1;
+              }
+              if r2.err != "" {
+                return "par: ordinal " + format("{}", eord) + " enum delta corrupt";
+              }
+              out.enums.set(oi, eds);
+            }
+            if tag == 3 {
+              rd_u32(mut r2);
+              stop = true;
+            }
+          }
+        }
+      },
+    }
+    oi = oi + 1;
+  }
+  return "";
+}
+// the wave-2 worker: isel the strided fns into private Asms,
+// serialize the fragments, write, exit
+fn par_w2_worker(k: i32, park: i32, ordered: Vec[IrFunc], rt: Vec[string]) -> i32 {
+  let mut names: Vec[string] = Vec.default();
+  let mut ni: usize = 0;
+  while ni < ordered.len() {
+    names.push(ordered.get(ni).get().name);
+    ni = ni + 1;
+  }
+  let mut ri: usize = 0;
+  while ri < rt.len() {
+    names.push(rt.get(ri).get());
+    ri = ri + 1;
+  }
+  let mut out: Vec[u8] = Vec.default();
+  let mut done: u32 = 0;
+  let mut o: usize = k as usize;
+  while o < ordered.len() {
+    let mut f = ordered.get(o).get();
+    match isel_par_one_arm64(mut f, names, 1) {
+      Result.Err(e) => {
+        ser_u8(mut out, 2);
+        let msg = "isel " + f.name + ": " + e;
+        ser_str(mut out, msg);
+        o = ordered.len();
+      },
+      Result.Ok(frag) => {
+        ser_u8(mut out, 1);
+        ser_u32(mut out, o as u32);
+        ser_u32(mut out, frag.len() as u32);
+        let mut bi: usize = 0;
+        while bi < frag.len() {
+          out.push(frag.get(bi).get());
+          bi = bi + 1;
+        }
+        done = done + 1;
+      },
+    }
+    o = o + park as usize;
+  }
+  ser_u8(mut out, 3);
+  ser_u32(mut out, done);
+  let vs = out.items();
+  let s = str_from_bytes(vs, out.len() as i32);
+  match io.write_file(par_w2_file(k, native_getpid()), s) {
+    Result.Err(_) => {
+      return 5;
+    },
+    Result.Ok(_) => {},
+  }
+  return 0;
+}
+// wave 2: the head in the parent, the fn band in the brood, the
+// merge + tail in the parent (unreachable while wave 1 is gated)
+fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot], pool: []u8, gcells: Vec[GCell], gseed: i64, park: i32) -> Result[[]u8, string] {
+  let e0: Vec[u8] = Vec.default();
+  let frag0 = e0.items();
+  let mut a = Asm.new();
+  match isel_par_head_arm64(ordered, wslots, 1, pool, gcells) {
+    Result.Err(eh) => {
+      return Result.Err(eh);
+    },
+    Result.Ok(ah) => {
+      a = ah;
+    },
+  }
+  let mut k: i32 = 0;
+  let mut forked: i32 = 0;
+  let mut pids2: Vec[i64] = Vec.default();
+  while k < park {
+    let r = native_fork();
+    if r < 0 {
+      if forked == 0 {
+        return Result.Err("par: isel fork refused");
+      }
+      return Result.Err("par: isel fork failed mid-brood");
+    }
+    if native_getpid() == r {
+      let rc = par_w2_worker(k, park, ordered, rt);
+      native_exit(rc);
+      return Result.Err("par: isel child escaped exit");
+    }
+    pids2.push(r);
+    forked = forked + 1;
+    k = k + 1;
+  }
+  let mut w: i32 = 0;
+  while w < park {
+    let _wp = native_wait();
+    w = w + 1;
+  }
+  let mut frags: Vec[[]u8] = Vec.default();
+  {
+    let mut fi: usize = 0;
+    while fi < ordered.len() {
+      frags.push(frag0);
+      fi = fi + 1;
+    }
+  };
+  let mut ki: i32 = 0;
+  while ki < park {
+    match io.read_file(par_w2_file(ki, pids2.get(ki as usize).get())) {
+      Result.Err(_) => {
+        return Result.Err("par: isel worker " + format("{}", ki) + " left no fragment file");
+      },
+      Result.Ok(txt) => {
+        let mut r2 = rd_new_v(txt);
+        let mut seen: u32 = 0;
+        let mut stop = false;
+        while !stop {
+          let tag = rd_u8(mut r2);
+          if r2.err != "" {
+            return Result.Err("par: isel worker " + format("{}", ki) + " stream corrupt");
+          }
+          if tag == 1 {
+            let ord = rd_u32(mut r2);
+            let flen = rd_u32(mut r2);
+            let mut fb: Vec[u8] = Vec.default();
+            let mut bi: u32 = 0;
+            while bi < flen {
+              fb.push(rd_u8(mut r2));
+              bi = bi + 1;
+            }
+            if r2.err != "" {
+              return Result.Err("par: isel worker " + format("{}", ki) + " fragment short");
+            }
+            frags.set(ord as usize, fb.items());
+            seen = seen + 1;
+          } else {
+            if tag == 2 {
+              let msg = rd_str(mut r2);
+              return Result.Err(msg);
+            } else {
+              let cnt = rd_u32(mut r2);
+              if cnt != seen {
+                return Result.Err("par: isel worker " + format("{}", ki) + " incomplete");
+              }
+              stop = true;
+            }
+          }
+        }
+      },
+    }
+    ki = ki + 1;
+  }
+  let mut oi: usize = 0;
+  while oi < ordered.len() {
+    let fg = frags.get(oi).get();
+    if len(fg) == 0 {
+      return Result.Err("par: no isel fragment for ordinal " + format("{}", oi) + " (a worker died)");
+    }
+    match asm_frag_merge(mut a, fg) {
+      Result.Err(e) => {
+        return Result.Err("par: fragment merge: " + e);
+      },
+      Result.Ok(_) => {},
+    }
+    oi = oi + 1;
+  }
+  match isel_par_tail_arm64(mut a, rt, 1, pool, 0, gseed) {
+    Result.Err(et) => {
+      return Result.Err(et);
+    },
+    Result.Ok(bs) => {
+      return Result.Ok(bs);
+    },
+  }
+  return Result.Err("par: tail unreachable");
+}
+// // a fully-initialized name-only Node (the reconstructed walker
+// layouts' decl/drop seats — the fields the synth never reads;
+// rho's partial literals cover only zero-safe fields)
+fn par_dummy_node(nm: string) -> Node {
+  return Node { kind: NodeKind.Fn, span: Span { off: 0, len: 0 }, end_line: 0, is_pub: false, intr: 0, no_bcheck: false, name: nm, owner: "", gparams: Vec.default(), params: Vec.default(), ret: Option.None, body: Option.None, fields: Vec.default(), variants: Vec.default(), members: Vec.default(), trait_segs: Vec.default(), target: "", targs: Vec.default(), methods: Vec.default(), derived: false, ty_ann: Option.None, init: Option.None, use_segs: Vec.default(), use_as: "", use_star: false, test_name: "", stmts: Vec.default(), tail: Option.None, expr1: Option.None, is_mut: false, plain: false, assign_op: "", lhs: Option.None, rhs: Option.None, cond: Option.None, then_blk: Option.None, else_blk: Option.None, label: "", scrutinee: Option.None, arms: Vec.default(), guard: Option.None, ival: 0, fval: 0.0, bval: false, sval: "", triple: false, segs: Vec.default(), texprs: Vec.default(), fnames: Vec.default(), fvals: Vec.default(), callee: Option.None, args: Vec.default(), arg_mut: Vec.default(), arg_names: Vec.default(), idx: Option.None, lo: Option.None, hi: Option.None, elem: Option.None, count: Option.None, fill: Option.None, op: "", to: Option.None, ext_mod: "", pats: Vec.default(), fpats: Vec.default(), is_become: false };
+}
+// a fully-initialized path-only Module (the reconstructed walker
+// layouts' home seat — ir_fn_name reads path + pf.decls only,
+// and the empty decls count no overloads)
+fn par_dummy_module(pth: string) -> Module {
+  return Module { path: pth, dir: "", name: "", is_facade: false, is_root: false, pkg_dir: "", load_state: 0, pf: ParsedFile { decls: Vec.default(), comments: Vec.default() }, items: Map.default(), imports: Map.default(), reexports: Map.default(), closure: Vec.default() };
+}

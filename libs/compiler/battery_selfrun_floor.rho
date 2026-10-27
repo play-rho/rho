@@ -475,3 +475,22 @@ test "fmt: the if-expression and closure statement shapes" {
   assert(!str_contains(got4, "i32 { return 7; }"));
   assert(!str_contains(got4, "\nreturn x + 1;\n};"));
 }
+// cut 2b/2c's runtime seat: the nested CRef eq chain (the warm
+// child-id remap — the two-movz law's own family). A shipped plan
+// carrying a worker-local child index routes the WRONG comparator
+// at runtime — only an exec row sees it (byte compares never did;
+// the wasm lane is the CI-executable witness)
+test "the nested CRef eq family: the child-id remap's runtime seat (native101)" {
+  let r = self_run("tests/ir/native101.rho");
+  if !r.ok {
+    panic("native101 did not run: " + r.trap);
+  }
+  let want = "nested-eq-ok\n";
+  if r.out1 != want {
+    panic("native101 GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  // the lane's clean-return law: a main that returns 0 never
+  // rides proc_exit, so the runner reports its -1 sentinel —
+  // the output equality IS the pass condition here
+  assert(r.exit_code != 101);
+}

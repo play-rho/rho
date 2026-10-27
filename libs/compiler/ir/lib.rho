@@ -36,6 +36,16 @@ pub use lay.assign_layouts;
 pub use lay.layout_of;
 pub use lay.new_layouts;
 pub use lay.layout_key;
+pub use lay.WDelta;
+pub use lay.SDelta;
+pub use lay.CDelta;
+pub use lay.EDelta;
+pub use lay.ELay;
+pub use lay.ser_elay;
+pub use lay.mk_elay;
+pub use lower.lower_fn_all_t2_w;
+pub use lay.WalkAct;
+pub use lay.layout_of_inst_w;
 pub use lay.LHDR;
 pub use lay.Layout;
 pub use lay.Layouts;
@@ -53,7 +63,7 @@ pub use lower.lower_fn_all;
 pub use lower.lower_fn_all_t;
 // W.0.2.3h h4: the canonical entry (native + threads flags)
 pub use lower.lower_fn_all_t2;
-pub use lower.ir_fn_name;
+pub use model.ir_fn_name;
 pub use lower.ir_ty;
 pub struct Pass {
   name: string,

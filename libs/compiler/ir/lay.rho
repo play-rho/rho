@@ -66,6 +66,245 @@ pub struct Layout {
 }
 // one field's death-walk step: the kernel call by name with the
 // value loaded from the field's (4-byte) lane at the byte offset
+// the fork-parallel build's registration delta (cut 2b): the
+// lower registers walker layouts LAZILY with global-sequential
+// ids (first-encounter order); workers log each registration's
+// serializable projection here — the parent replays them in
+// (ordinal, encounter) order, idempotent by key, so the merged
+// table's ids match the sequential build's own. The projection
+// carries exactly what the walker synth reads (the resolved
+// drop-hook name + the walk acts); decl/ftys/offs never ride.
+// the slice-element registry's delta (cut 2b): {key, el} — the
+// parent replays by key, the sidx remap rides WalkStamp ops
+// the enum-row registry's delta (the same law): {key, elay} —
+// the parent replays into its own es; the shipped local index is
+// the es position (used only for the remap bookkeeping)
+// the ELay byte serializer (the fields are package-private; the
+// driver-side worker rides this — lay knows its own rows)
+// the checker-Ty serializer (cut 2b's es delta needs it inside
+// the package; the driver-side reader keeps its own copy — the
+// two must stay in sync, pinned by the round-trip battery row)
+pub fn ser_ty_rho_pub(mut b: Vec[u8], t: Ty) {
+  match t {
+    Ty.Unit => {
+      b.push(0);
+    },
+    Ty.Err => {
+      b.push(1);
+    },
+    Ty.I8 => {
+      b.push(2);
+    },
+    Ty.I16 => {
+      b.push(3);
+    },
+    Ty.I32 => {
+      b.push(4);
+    },
+    Ty.I64 => {
+      b.push(5);
+    },
+    Ty.U8 => {
+      b.push(6);
+    },
+    Ty.U16 => {
+      b.push(7);
+    },
+    Ty.U32 => {
+      b.push(8);
+    },
+    Ty.U64 => {
+      b.push(9);
+    },
+    Ty.Usize => {
+      b.push(10);
+    },
+    Ty.F32 => {
+      b.push(11);
+    },
+    Ty.F64 => {
+      b.push(12);
+    },
+    Ty.Bool => {
+      b.push(13);
+    },
+    Ty.Str => {
+      b.push(14);
+    },
+    Ty.Slice(ts) => {
+      b.push(15);
+      ser_tys_rho_pub(mut b, ts);
+    },
+    Ty.Weak(ts) => {
+      b.push(16);
+      ser_tys_rho_pub(mut b, ts);
+    },
+    Ty.Ptr(ts) => {
+      b.push(17);
+      ser_tys_rho_pub(mut b, ts);
+    },
+    Ty.Shared(ts) => {
+      b.push(18);
+      ser_tys_rho_pub(mut b, ts);
+    },
+    Ty.Atomic(ts) => {
+      b.push(19);
+      ser_tys_rho_pub(mut b, ts);
+    },
+    Ty.V128 => {
+      b.push(20);
+    },
+    Ty.Fn(ps, rs) => {
+      b.push(21);
+      ser_tys_rho_pub(mut b, ps);
+      ser_tys_rho_pub(mut b, rs);
+    },
+    Ty.App(nm, ts) => {
+      b.push(22);
+      ser_str_pub(mut b, nm);
+      ser_tys_rho_pub(mut b, ts);
+    },
+    Ty.Var(nm) => {
+      b.push(23);
+      ser_str_pub(mut b, nm);
+    },
+    Ty.SelfT => {
+      b.push(24);
+    },
+    Ty.Tuple(ts) => {
+      b.push(25);
+      ser_tys_rho_pub(mut b, ts);
+    },
+    Ty.Array(ts, n) => {
+      b.push(26);
+      ser_tys_rho_pub(mut b, ts);
+      b.push((n & 255) as u8);
+      b.push((n >> 8 & 255) as u8);
+      b.push((n >> 16 & 255) as u8);
+      b.push((n >> 24 & 255) as u8);
+    },
+  }
+}
+fn ser_tys_rho_pub(mut b: Vec[u8], ts: []Ty) {
+  b.push((len(ts) as u32 & 255) as u8);
+  b.push((len(ts) as u32 >> 8 & 255) as u8);
+  b.push((len(ts) as u32 >> 16 & 255) as u8);
+  b.push((len(ts) as u32 >> 24 & 255) as u8);
+  let mut i: usize = 0;
+  while i < len(ts) {
+    ser_ty_rho_pub(mut b, ts[i]);
+    i = i + 1;
+  }
+}
+fn ser_str_pub(mut b: Vec[u8], s: string) {
+  b.push((len(s) as u32 & 255) as u8);
+  b.push((len(s) as u32 >> 8 & 255) as u8);
+  b.push((len(s) as u32 >> 16 & 255) as u8);
+  b.push((len(s) as u32 >> 24 & 255) as u8);
+  let mut i: usize = 0;
+  while i < len(s) {
+    b.push(s[i]);
+    i = i + 1;
+  }
+}
+pub fn mk_elay(key: string, decl: Node, home: Module, nslots: u32, lanes: Vec[u32], vtys: Vec[Vec[Ty]], vslots: Vec[u32]) -> ELay {
+  return ELay { key: key, decl: decl, home: home, nslots: nslots, lanes: lanes, vtys: vtys, vslots: vslots };
+}
+pub fn ser_elay(mut b: Vec[u8], el: ELay) {
+  b.push((el.nslots & 255) as u8);
+  b.push((el.nslots >> 8 & 255) as u8);
+  b.push((el.nslots >> 16 & 255) as u8);
+  b.push((el.nslots >> 24 & 255) as u8);
+  let mut li: usize = 0;
+  b.push((el.lanes.len() as u32 & 255) as u8);
+  b.push((el.lanes.len() as u32 >> 8 & 255) as u8);
+  b.push((el.lanes.len() as u32 >> 16 & 255) as u8);
+  b.push((el.lanes.len() as u32 >> 24 & 255) as u8);
+  while li < el.lanes.len() {
+    let v = el.lanes.get(li).get();
+    b.push((v & 255) as u8);
+    b.push((v >> 8 & 255) as u8);
+    b.push((v >> 16 & 255) as u8);
+    b.push((v >> 24 & 255) as u8);
+    li = li + 1;
+  }
+  let mut vi: usize = 0;
+  b.push((el.vtys.len() as u32 & 255) as u8);
+  b.push((el.vtys.len() as u32 >> 8 & 255) as u8);
+  b.push((el.vtys.len() as u32 >> 16 & 255) as u8);
+  b.push((el.vtys.len() as u32 >> 24 & 255) as u8);
+  while vi < el.vtys.len() {
+    let row = el.vtys.get(vi).get();
+    b.push((row.len() as u32 & 255) as u8);
+    b.push((row.len() as u32 >> 8 & 255) as u8);
+    b.push((row.len() as u32 >> 16 & 255) as u8);
+    b.push((row.len() as u32 >> 24 & 255) as u8);
+    let mut ri: usize = 0;
+    while ri < row.len() {
+      ser_ty_rho_pub(mut b, row.get(ri).get());
+      ri = ri + 1;
+    }
+    vi = vi + 1;
+  }
+  let mut vs: usize = 0;
+  b.push((el.vslots.len() as u32 & 255) as u8);
+  b.push((el.vslots.len() as u32 >> 8 & 255) as u8);
+  b.push((el.vslots.len() as u32 >> 16 & 255) as u8);
+  b.push((el.vslots.len() as u32 >> 24 & 255) as u8);
+  while vs < el.vslots.len() {
+    let v2 = el.vslots.get(vs).get();
+    b.push((v2 & 255) as u8);
+    b.push((v2 >> 8 & 255) as u8);
+    b.push((v2 >> 16 & 255) as u8);
+    b.push((v2 >> 24 & 255) as u8);
+    vs = vs + 1;
+  }
+}
+pub struct EDelta {
+  pub key: string,
+  pub elay: ELay,
+  pub local_id: u32,
+}
+pub struct SDelta {
+  pub key: string,
+  pub el: Ty,
+  // the worker's OWN registry index at registration (the stream
+  // is worker-global, not ordinal-local — the parent's remap
+  // rides the shipped id)
+  pub local_id: u32,
+}
+// the compare registry's delta: the key + the FINAL plan (the
+// CRef children's registry indices are worker-local and remap at
+// replay, children-first by the delta's own order)
+pub struct CDelta {
+  pub key: string,
+  pub plan: Vec[CmpSlot],
+  // the worker's own registry index (the same law as SDelta's)
+  pub local_id: u32,
+}
+pub struct WDelta {
+  pub key: string,
+  pub home_path: string,
+  pub drop_name: string,
+  pub acts: Vec[WalkAct],
+  pub local_id: u32,
+  // the full-layout projection (cut 2c): wave-0 warms ls.ENTRIES
+  // too — layout_of_inst's ls.find reads entries, so an
+  // entries-cold table makes the real wave RE-CREATE (and
+  // re-register) instances the warm pass already seated (the
+  // duplicate Vec$u8 walker, the native98 bisect's verdict)
+  pub offs: Vec[u32],
+  pub ftys: Vec[Ty],
+  pub size: u32,
+  // kind 0 = closure box (the projection IS the layout; the decl
+  // seat is never read); kind 1 = generic instance (the parent
+  // REBUILDS it via layout_of_inst with the real ck — the entry's
+  // decl is consulted by later lowering, dummies broke it)
+  pub kind: u8,
+  pub decl_name: string,
+  pub args: Vec[Ty],
+}
+use model.ir_fn_name;
 pub enum WalkAct {
   WRel(u32),
   WSrel(u32),
@@ -720,7 +959,24 @@ fn gparam_names(decl: Node) -> Vec[string] {
 }
 // a generic struct instance's layout (lazy; the walker id, when
 // the concrete fields are managed, continues the walker table)
+fn vec_tys(ts: []Ty) -> Vec[Ty] {
+  let mut out: Vec[Ty] = Vec.default();
+  let mut i: usize = 0;
+  while i < len(ts) {
+    out.push(ts[i]);
+    i = i + 1;
+  }
+  return out;
+}
 pub fn layout_of_inst(ck: Ck, mut ls: Layouts, home: Module, decl: Node, args: []Ty) -> Result[Layout, string] {
+  let mut dw: Vec[WDelta] = Vec.default();
+  return layout_of_inst_w(ck, mut ls, home, decl, args, mut dw);
+}
+// the logging twin (the fork-parallel lower's worker seat): the
+// lazy registration also appends its WDelta to the log — the
+// sequential callers ride the delegating form above (a dummy
+// log, zero behavior change)
+pub fn layout_of_inst_w(ck: Ck, mut ls: Layouts, home: Module, decl: Node, args: []Ty, mut wlog: Vec[WDelta]) -> Result[Layout, string] {
   let sfx = args_key(args);
   let key = layout_key(home, decl) + "$" + sfx;
   match ls.find(key) {
@@ -758,12 +1014,28 @@ pub fn layout_of_inst(ck: Ck, mut ls: Layouts, home: Module, decl: Node, args: [
     // the lazy id: assign now, in creation order (the pre-pass's
     // renumbering already ran)
     out.walker = ls.walkers.len() as u32 + 1;
+    // the RESOLVED hook name (ir_fn_name's own law — the owner
+    // dot, the overload suffix): the parent reconstructs a
+    // (home, dm) pair that re-resolves to exactly this string
+    // (the last-dot split; a zero Module counts no overloads)
+    let mut dn = "";
+    match out.drop_m {
+      Option.Some(dm2) => {
+        dn = ir_fn_name(home, dm2);
+      },
+      Option.None => {},
+    }
+    wlog.push(WDelta { key: out.key, home_path: home.path, drop_name: dn, acts: out.acts, local_id: out.walker, offs: out.offs, ftys: out.ftys, size: out.size, kind: 1, decl_name: decl.name, args: vec_tys(args) });
     ls.walkers.push(out);
   }
   return Result.Ok(out);
 }
 // a generic enum instance's row layout (lazy)
 pub fn elayout_of_inst(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, decl: Node, args: []Ty) -> Result[ELay, string] {
+  let mut de: Vec[EDelta] = Vec.default();
+  return elayout_of_inst_w(ck, ls, mut es, home, decl, args, mut de);
+}
+pub fn elayout_of_inst_w(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, decl: Node, args: []Ty, mut elog: Vec[EDelta]) -> Result[ELay, string] {
   let sfx = args_key(args);
   let key = layout_key(home, decl) + "$" + sfx;
   let mut i: usize = 0;
@@ -780,6 +1052,7 @@ pub fn elayout_of_inst(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, dec
     return Result.Err("layout: '" + decl.name + "' takes " + format("{}", decl.gparams.len() as i64) + " type argument(s), got " + format("{}", len(args) as i64));
   }
   let cl = inst_enum_decl(decl, gparam_names(decl), args, sfx);
+  let prelen = es.len();
   let out = match elayout_of(ck, ls, mut es, home, cl) {
     Result.Err(msg) => {
       return Result.Err(msg);
@@ -787,6 +1060,15 @@ pub fn elayout_of_inst(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, dec
     Result.Ok(e) => {
       e
     },
+  };
+  // cut 2b: the enum-row registrations this call performed (the
+  // recursive walk may push several) ride the delta log
+  {
+    let mut ei2: usize = prelen;
+    while ei2 < es.len() {
+      elog.push(EDelta { key: es.get(ei2).get().key, elay: es.get(ei2).get(), local_id: ei2 as u32 });
+      ei2 = ei2 + 1;
+    }
   };
   return Result.Ok(out);
 }
@@ -826,6 +1108,25 @@ pub fn assign_layouts(ck: Ck) -> Layouts {
     }
     ei = ei + 1;
   }
+  // CUT 2C — THE COMPLETION LAW: every generic INSTANCE the
+  // checker minted (ck.ginsts, its own deterministic order)
+  // pre-registers now — the lazy first-use registration retires
+  // and the table is COMPLETE before any fn lowers. The warm-up
+  // order the fifth law named ceases to exist: sequential and
+  // forked lowers see the SAME table from fn 0, the IR is
+  // warm-up-invariant by construction, and the fork-parallel
+  // build is trivially sound (no delta streams, no remap)
+  {
+    let mut gi: usize = 0;
+    while gi < ck.ginsts.len() {
+      let inst = ck.ginsts.get(gi).get();
+      if inst.f.kind == NodeKind.StructDecl {
+        let tw: Vec[WDelta] = Vec.default();
+        let _ = layout_of_inst_w(ck, mut ls, inst.home, inst.f, inst.targs, mut tw);
+      }
+      gi = gi + 1;
+    }
+  };
   return ls;
 }
 // ---- the enum rows (H1.17) -----------------------------------------------------------------
@@ -1187,5 +1488,19 @@ pub fn assign_es(ck: Ck) -> Vec[ELay] {
     }
     mi = mi + 1;
   }
+  // CUT 2C — the completion law's enum half: every generic ENUM
+  // instance pre-registers (the same retirement of the lazy
+  // first-use row)
+  {
+    let mut gi2: usize = 0;
+    while gi2 < ck.ginsts.len() {
+      let inst2 = ck.ginsts.get(gi2).get();
+      if inst2.f.kind == NodeKind.EnumDecl {
+        let tw2: Vec[EDelta] = Vec.default();
+        let _ = elayout_of_inst_w(ck, ls, mut es, inst2.home, inst2.f, inst2.targs, mut tw2);
+      }
+      gi2 = gi2 + 1;
+    }
+  };
   return es;
 }

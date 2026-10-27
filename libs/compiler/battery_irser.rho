@@ -85,7 +85,10 @@ test "irser: the IR codec round-trips a fn exercising every op shape (the fork-p
   let f = IrFunc { name: "test$fn", params: Vec.default(), ret: IrTy.EnumAs(3), ret_void: false, blocks: blocks, next_reg: 39, reg_tys: reg_tys, reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: true, takes_box: false };
   driver.ser_irfn(mut b1, f);
   let v1 = b1.items();
-  let mut r = driver.rd_new(v1);
+  // the codec's read side rides string-backed records (the
+  // per-record files law); the battery converts its byte vector
+  let s1 = str_from_bytes(v1, b1.len() as i32);
+  let mut r = driver.rd_new(s1);
   let mut f2 = IrFunc { name: "", params: Vec.default(), ret: IrTy.I32, ret_void: false, blocks: Vec.default(), next_reg: 0, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
   let de = driver.rd_irfn_into(mut r, mut f2);
   if de != "" {

@@ -21,6 +21,35 @@ use irser;
 pub use irser.ser_irfn;
 pub use irser.rd_irfn_into;
 pub use irser.rd_new;
+pub use irser.ser_ty_rho;
+pub use irser.rd_ty_rho;
+pub use irser.ser_cmpslot;
+pub use irser.rd_cmpslot;
+pub use irser.rd_elay;
+pub use irser.rd_u8;
+pub use irser.rd_u32;
+pub use irser.rd_str;
+pub use irser.ser_u8;
+pub use irser.ser_u32;
+pub use irser.ser_str;
+use irser.rd_new as rd_new_v;
+use backends.native.isel_par_head_arm64;
+use backends.native.isel_par_one_arm64;
+use backends.native.isel_par_tail_arm64;
+use backends.native.asm_frag_merge;
+use backends.native.Asm;
+use ir.WDelta;
+use ir.layout_of_inst_w;
+use ir.SDelta;
+use ir.CDelta;
+use ir.EDelta;
+use ir.ser_elay;
+use ir.ELay;
+use parse.NodeKind;
+use lex.Span;
+use ir.Layout;
+use ir.lower_fn_all_t2_w;
+use ir.WalkAct;
 use check.TypeSym;
 use check.GInst;
 use check.StaticSym;
@@ -29,7 +58,6 @@ use check.CVal;
 use modsys.Graph;
 use modsys.Module;
 use parse.Node;
-use parse.NodeKind;
 use parse.Param;
 use parse.GParam;
 use parse.Field;
@@ -39,8 +67,6 @@ use check;
 use ir;
 use ir.IrFunc;
 use ir.Layouts;
-use ir.WalkAct;
-use ir.ELay;
 use ir.Inst;
 use ir.IrOp;
 use ir.Val;
@@ -90,7 +116,6 @@ use backends.wasm.ExpKind;
 use backends.wasm.emit_wat;
 use backends.wasm.load;
 use backends.wasm.wasm_run;
-use ty.Ty;
 use std.wasm;
 use std.io;
 use fmt;
@@ -1657,9 +1682,9 @@ fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
 // for plain refs; the buf2 pair's data pointer extracts through
 // slot_get and the retained pair rebuilds through two slot_sets
 // over the original dst pair (low_make's own shape)
-struct CalleeSig {
-  name: string,
-  planes: Vec[i32],
+pub struct CalleeSig {
+  pub name: string,
+  pub planes: Vec[i32],
 }
 // ---- N1.2: the rc elision — the native road's retain/release cut -------------
 //
@@ -2292,7 +2317,7 @@ fn native_rc_elide(mut f: IrFunc, mac: i32) -> i64 {
   }
   return dropped;
 }
-fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig], mac: i32) -> string {
+pub fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig], mac: i32) -> string {
   // pad the type rows so the fresh vregs index true (a fixup
   // const vreg grows lanes only; I64 is its true scalar class)
   while f.reg_tys.len() < f.next_reg as usize {
@@ -2460,14 +2485,14 @@ fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig], mac: i32) -> string {
 // and ITS HEADS [33184, 33464) (demand-zero), the statics' gcells
 // from GCELL_BASE — the bump seed (gseed = GCELL_BASE + gbytes)
 // clears every band before the first block lands
-const GCELL_BASE: i64 = 33464;
+pub const GCELL_BASE: i64 = 33464;
 fn gcell_lane_is_float(t: IrTy) -> bool {
   if t == IrTy.F64 {
     return true;
   }
   return t == IrTy.F32;
 }
-fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string], offs: Vec[i64]) -> string {
+pub fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string], offs: Vec[i64]) -> string {
   while f.reg_tys.len() < f.next_reg as usize {
     f.reg_tys.push(IrTy.I64);
   }
@@ -2673,7 +2698,7 @@ fn rc_ty_name(t: IrTy) -> string {
 // session 60: membership over the rt list (the float-formatter
 // seeding dedupes against the kcalls set — the module assembler
 // refuses duplicate fn names)
-fn rt_has(rt: Vec[string], name: string) -> bool {
+pub fn rt_has(rt: Vec[string], name: string) -> bool {
   let mut i: usize = 0;
   while i < rt.len() {
     if rt.get(i).get() == name {
@@ -2683,7 +2708,7 @@ fn rt_has(rt: Vec[string], name: string) -> bool {
   }
   return false;
 }
-fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
+pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
   // literal args become Const insts — Call args AND the Br/
   // BrIf term args (the loop headers' first edges carry the
   // initial counter values as literals); the vregs ride lane
@@ -2931,9 +2956,9 @@ fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
 // BEFORE the reachability walk so the drop hooks pull their user
 // fns into the image. The entry stub fills the bss walker table
 // (id -> fn address) before main runs.
-struct WalkersOut {
-  fns: Vec[IrFunc],
-  slots: Vec[WalkerSlot],
+pub struct WalkersOut {
+  pub fns: Vec[IrFunc],
+  pub slots: Vec[WalkerSlot],
 }
 // N1.1g cut 1: the eq step table's base — the walker ids own
 // 1..1023 (the stamped law), the eq step ids continue at 1024
@@ -3249,7 +3274,7 @@ fn eqstep_children(plan: Vec[CmpSlot], mut out: Vec[i32]) {
     i = i + 1;
   }
 }
-fn native_synth_eqsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, string] {
+pub fn native_synth_eqsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, string] {
   // the used EqStep registry indices, unique ascending; the op
   // rewrites onto the table-id Const (the isel never sees an
   // EqStep — the native_lower_pool law's own)
@@ -3657,7 +3682,7 @@ fn hash_emit(mut s: HashSyn, phases: Vec[HPhase]) {
   // the chain's terminal Ret (any phase past the count)
   s.close_ret();
 }
-fn native_synth_hashsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, string] {
+pub fn native_synth_hashsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, string] {
   // the used HashStep registry indices, unique ascending; the op
   // rewrites onto the table-id Const (the isel never sees a
   // HashStep — the native_lower_pool law's own)
@@ -3778,7 +3803,7 @@ fn native_synth_hashsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut,
   }
   return Result.Ok(WalkersOut { fns: out, slots: slots });
 }
-fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, string] {
+pub fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, string] {
   // the stamped ids, unique, ascending; the SLICE-ELEMENT registry
   // indices collect beside them (the wasm lane's 7b law, landed
   // natively session 59: the stamp's operand is the slice DATA
@@ -4150,7 +4175,7 @@ fn synth_slice_walker(wid: u32, el: Ty) -> IrFunc {
 // (32MiB + off — window-relative, the dual test reconstructs).
 // The isel never sees a BufLit; the pair's two lanes were
 // allocated by the lowering itself.
-fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Result[[]u8, string] {
+pub fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Result[[]u8, string] {
   let mut strs: Vec[string] = Vec.default();
   let mut offs: Vec[i64] = Vec.default();
   let mut total: i64 = 0;
@@ -4262,7 +4287,7 @@ fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Result
 // (holes, directives, concat, compares) stays for later cuts and
 // the pool gate refuses it by name. Returns the pool strings in
 // first-use order (the pool's own determinism law).
-fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
+pub fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
   let mut pool = new_mac_pool();
   let mut fi: usize = 0;
   while fi < funcs.len() {
@@ -4516,7 +4541,7 @@ fn native_fntramp_for(tf: IrFunc) -> IrFunc {
   }
   return t;
 }
-fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] {
+pub fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] {
   // the pass-one scan: every FnRef over a found, boxless target
   // collects (dedup, scan order) — the rewrite rides pass two so
   // one walk owns both
@@ -4695,7 +4720,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                         Option.None => {},
                       }
                     }
-                    let le = lower_into_native(mut funcs, ck, ls, es, m, d, d.name);
+                    let le = lower_into_native(mut funcs, ck, mut ls, es, m, d, d.name);
                     if le != "" {
                       return Result.Err(le);
                     }
@@ -4705,7 +4730,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                     while ki < d.methods.len() {
                       let mm = d.methods.get(ki).get();
                       if mm.gparams.len() == 0 {
-                        let le2 = lower_into_native(mut funcs, ck, ls, es, m, mm, mm.owner + "." + mm.name);
+                        let le2 = lower_into_native(mut funcs, ck, mut ls, es, m, mm, mm.owner + "." + mm.name);
                         if le2 != "" {
                           return Result.Err(le2);
                         }
@@ -4737,7 +4762,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                       Option.None => {},
                     }
                   }
-                  let le5 = lower_into_native(mut funcs, ck, ls, es, pm, d2, d2.name);
+                  let le5 = lower_into_native(mut funcs, ck, mut ls, es, pm, d2, d2.name);
                   if le5 != "" {
                     return Result.Err(le5);
                   }
@@ -4748,7 +4773,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                 let mut ii2: usize = 0;
                 while ii2 < ck.ginsts.len() {
                   let inst = ck.ginsts.get(ii2).get();
-                  let le3 = lower_into_native(mut funcs, ck, ls, es, inst.home, inst.clone, inst.clone.name);
+                  let le3 = lower_into_native(mut funcs, ck, mut ls, es, inst.home, inst.clone, inst.clone.name);
                   if le3 != "" {
                     return Result.Err(le3);
                   }
@@ -5723,7 +5748,7 @@ pub fn dump_ir(path: string, after: string) -> string {
               return "checkerror " + e;
             },
             Result.Ok(ck) => {
-              let ls = ir.assign_layouts(ck);
+              let mut ls = ir.assign_layouts(ck);
               let es = ir.assign_es(ck);
               let mut out = "";
               let mut mi: usize = 0;
@@ -5784,8 +5809,8 @@ pub fn dump_ir(path: string, after: string) -> string {
 // threads true (fmt calls desugar per call site onto the write
 // surface); the walk, the pass pipeline, and everything else are
 // the shared code, so the wasm lane stays byte-identical
-fn lower_into_t(mut funcs: Vec[IrFunc], ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, d: Node, who: string, native: bool) -> string {
-  match ir.lower_fn_all_t(ck, ls, es, m, d, native) {
+fn lower_into_t(mut funcs: Vec[IrFunc], ck: Ck, mut ls: Layouts, es: Vec[ELay], m: Module, d: Node, who: string, native: bool) -> string {
+  match ir.lower_fn_all_t(ck, mut ls, es, m, d, native) {
     Result.Err(e) => {
       return "lower " + m.path + "." + who + ": " + e;
     },
@@ -5808,11 +5833,11 @@ fn lower_into_t(mut funcs: Vec[IrFunc], ck: Ck, ls: Layouts, es: Vec[ELay], m: M
   }
   return "";
 }
-fn lower_into_native(mut funcs: Vec[IrFunc], ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, d: Node, who: string) -> string {
-  return lower_into_t(mut funcs, ck, ls, es, m, d, who, true);
+pub fn lower_into_native(mut funcs: Vec[IrFunc], ck: Ck, mut ls: Layouts, es: Vec[ELay], m: Module, d: Node, who: string) -> string {
+  return lower_into_t(mut funcs, ck, mut ls, es, m, d, who, true);
 }
-fn lower_into(mut funcs: Vec[IrFunc], ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, d: Node, who: string, threads: bool) -> string {
-  match ir.lower_fn_all_t2(ck, ls, es, m, d, false, threads) {
+fn lower_into(mut funcs: Vec[IrFunc], ck: Ck, mut ls: Layouts, es: Vec[ELay], m: Module, d: Node, who: string, threads: bool) -> string {
+  match ir.lower_fn_all_t2(ck, mut ls, es, m, d, false, threads) {
     Result.Err(e) => {
       return "lower " + m.path + "." + who + ": " + e;
     },
@@ -6102,7 +6127,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               // the layout pre-passes (walker ids + field
               // offsets; the enum row table), then every fn —
               // impl methods included — lowers
-              let ls = ir.assign_layouts(ck);
+              let mut ls = ir.assign_layouts(ck);
               let es = ir.assign_es(ck);
               let mut funcs: Vec[IrFunc] = Vec.default();
               let mut mi: usize = 0;
@@ -6131,7 +6156,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                         Option.None => {},
                       }
                     }
-                    let le = lower_into(mut funcs, ck, ls, es, m, d, d.name, threads);
+                    let le = lower_into(mut funcs, ck, mut ls, es, m, d, d.name, threads);
                     if le != "" {
                       return Result.Err(le);
                     }
@@ -6141,7 +6166,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                     while ki < d.methods.len() {
                       let mm = d.methods.get(ki).get();
                       if mm.gparams.len() == 0 {
-                        let le2 = lower_into(mut funcs, ck, ls, es, m, mm, mm.owner + "." + mm.name, threads);
+                        let le2 = lower_into(mut funcs, ck, mut ls, es, m, mm, mm.owner + "." + mm.name, threads);
                         if le2 != "" {
                           return Result.Err(le2);
                         }
@@ -6180,7 +6205,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                       Option.None => {},
                     }
                   }
-                  let le5 = lower_into(mut funcs, ck, ls, es, pm, d2, d2.name, threads);
+                  let le5 = lower_into(mut funcs, ck, mut ls, es, pm, d2, d2.name, threads);
                   if le5 != "" {
                     return Result.Err(le5);
                   }
@@ -6193,7 +6218,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               let mut ii: usize = 0;
               while ii < ck.ginsts.len() {
                 let inst = ck.ginsts.get(ii).get();
-                let le3 = lower_into(mut funcs, ck, ls, es, inst.home, inst.clone, inst.clone.name, threads);
+                let le3 = lower_into(mut funcs, ck, mut ls, es, inst.home, inst.clone, inst.clone.name, threads);
                 if le3 != "" {
                   return Result.Err(le3);
                 }
@@ -6214,7 +6239,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   wrap.name = "$test" + format("{}", ti as i64);
                   wrap.body = t.decl.body;
                   let ir_name = t.home.path + "." + wrap.name;
-                  let le4 = lower_into(mut funcs, ck, ls, es, t.home, wrap, wrap.name, threads);
+                  let le4 = lower_into(mut funcs, ck, mut ls, es, t.home, wrap, wrap.name, threads);
                   if le4 != "" {
                     return Result.Err(le4);
                   }
@@ -6516,3 +6541,12 @@ pub fn fmt_file_out(path: string, out_path: string) -> Result[usize, string] {
     },
   }
 }
+// ---- the fork-parallel native build (cut 2a: the machinery, gated) ----------
+// The two waves share one law: the work is enumerable with
+// deterministic ordinals BEFORE the fork (the sequential walk's
+// own order), each worker strides k, k+K, ... over the COW'd
+// graph, and the parent reassembles IN ORDINAL ORDER — the fn
+// band and the IR are the sequential build's own, byte for byte.
+// The fragment files ride std.io (write_file/read_file over the
+// io anchors); a parse stops after exactly the expected records,
+// so a longer stale file from a prior run never leaks in.

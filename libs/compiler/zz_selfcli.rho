@@ -9,6 +9,7 @@
 use std.io;
 use std.collections.Vec;
 use driver;
+use par;
 use runner;
 use backends.wasm.emit_wat;
 use backends.wasm.write;
@@ -130,7 +131,7 @@ fn main() -> i32 {
                     target = l[7..len(l) as usize];
                   }
                 } else {
-                  if false {
+                  if is_park {
                     let pv = l[5..len(l) as usize];
                     let mut pk: i32 = 0;
                     let mut qi: usize = 0;
@@ -215,7 +216,7 @@ fn main() -> i32 {
         // table, the Mach-O64 writer; the artifact is
         // <stem>.mac-arm64 (exec'd directly on the darwin host)
         if target == "native-mac-arm64" {
-          match driver.build_native_mac(live[0]) {
+          match par.build_native_os_par(live[0], "arm64", 1, park) {
             Result.Err(e) => {
               eprintf("{}: {}\n", live[0], e);
               return 1;

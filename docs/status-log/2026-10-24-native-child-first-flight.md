@@ -935,3 +935,34 @@ box surface only). The probes ride stderr and add image bytes;
 the landed cut strips them.
 
 ### Session 95 final probe: THE POOL TABLE IS IDENTICAL (2421/2421 entries, every offset+length equal) — the 34 remaining bytes are TWO movz-low16 immediates differing by +1 (not pool offsets; adjacent address pairs in early fns) + the signature cascade. The IR digests: zero divergent fns of 2263. The next probe (registered): locate the fn containing 0x201b0 by scanning for the fn-label map in the writer's debug form, or dump the Const operands feeding those two movz sites (a +1 in an address constant's low half — the macho_pool2 ADRP+ADD far-pair seat or a stack/walker-table base). /tmp/fx carries the full body with every probe; the repo rides docs-only (7e6bfc5).
+
+**THE LANDING'S OWN TWO FINDS (the same day)**: (1) boot's
+test-runner children SEGFAULTED on every `use driver` battery —
+battery_stmt's `use driver` pulled the par body (~1,938 lines)
+into every battery closure and the forked interpreter children
+crossed an arena cliff (0/24 signal-11 blocks, deterministic on
+a clean machine; the pre-reboot "wedges" were the same fault on
+a degraded host — 16 unkillable UE processes, 7.7GB swap, fixed
+by the reboot). THE CURE IS ARCHITECTURAL: the par body moved to
+its own module — libs/compiler/par.rho (the knob, the waves,
+the replays, the remap, the workers, the dummies) — and the
+driver kept the ORIGINAL sequential build_native_os (restored
+verbatim from the tree, its lower_into calls lifted to the mut-ls
+form). Every `use driver` closure is the historical weight again;
+zz_selfcli is the sole importer of the par lane (`use par;` +
+par.build_native_os_par). THE PARK SENTINEL (-1 = cold
+sequential, 0 = the pair's warmed road, K = the waves) keeps the
+batteries' byte pins on the historical cold-lane artifacts and
+the self-build pair on its warmed law. (2) the selfrun lane's
+clean-return law: a wasm main returning 0 never rides proc_exit,
+so the runner reports its -1 sentinel — the native101 exec row's
+exit assert rode that law (out1 equality is the pass condition).
+Post-reboot gate: front 47/47, ir 10/10, irser 1/1, macho
+24/24, native 144/144 (the native101 row in), floor 21/21.
+
+The extracted form's pair re-proof rides the next native mint
+(the interpreted lane is 3h; the parked child predates the _w
+twins and cannot check the current sources) — the extraction is
+pure code motion of the proven monolith; the byte law's proof
+record (zero-diff pair, 225/81/17 tables) stands for the code
+as landed.

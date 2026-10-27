@@ -1,0 +1,157 @@
+// parasm.rho — the Asm fragment codec + merge (the fork-parallel
+// native build's wave-2 channel): a worker's per-fn Asm — bytes,
+// labels/offsets, rel32 fixups, arm64 branch notes — serializes
+// to a flat byte stream; the parent merges fragments IN ORDINAL
+// ORDER into the module Asm with base-adjusted coordinates, and
+// the stock finish_branches resolves every cross-fn reference
+// globally. The fn band's byte layout is the sequential build's
+// own (same fn order, same emission) — byte-identity with the
+// sequential artifact holds by construction, pinned by the
+// par0-vs-parK diff. Lives beside emit.rho for the Asm fields'
+// package privacy (the facade re-exports).
+use std.collections.Vec;
+use std.collections.Map;
+use emit.Asm;
+use emit.Fixup;
+
+// ---- the write side ---------------------------------------------------------
+pub fn par_u8(mut b: Vec[u8], v: u8) {
+  b.push(v);
+}
+pub fn par_u32(mut b: Vec[u8], v: u32) {
+  b.push((v & 255) as u8);
+  b.push((v >> 8 & 255) as u8);
+  b.push((v >> 16 & 255) as u8);
+  b.push((v >> 24 & 255) as u8);
+}
+pub fn par_str(mut b: Vec[u8], s: string) {
+  par_u32(mut b, len(s) as u32);
+  let mut i: usize = 0;
+  while i < len(s) {
+    b.push(s[i]);
+    i = i + 1;
+  }
+}
+pub fn asm_frag_ser(a: Asm) -> Vec[u8] {
+  let mut b: Vec[u8] = Vec.default();
+  par_u32(mut b, a.bytes.len() as u32);
+  let mut i: usize = 0;
+  while i < a.bytes.len() {
+    b.push(a.bytes.get(i).get());
+    i = i + 1;
+  }
+  par_u32(mut b, a.labels.len() as u32);
+  let mut li: usize = 0;
+  while li < a.labels.len() {
+    par_str(mut b, a.labels.get(li).get());
+    par_u32(mut b, a.offsets.get(li).get() as u32);
+    li = li + 1;
+  }
+  par_u32(mut b, a.fixups.len() as u32);
+  let mut fi: usize = 0;
+  while fi < a.fixups.len() {
+    let fx = a.fixups.get(fi).get();
+    par_u32(mut b, fx.at as u32);
+    par_str(mut b, fx.label);
+    par_u32(mut b, fx.addend as u32);
+    fi = fi + 1;
+  }
+  par_u32(mut b, a.br_labels.len() as u32);
+  let mut bi: usize = 0;
+  while bi < a.br_labels.len() {
+    par_str(mut b, a.br_labels.get(bi).get());
+    par_u32(mut b, a.br_words.get(bi).get());
+    par_u32(mut b, a.br_widths.get(bi).get() as u32);
+    par_u32(mut b, a.br_ats.get(bi).get() as u32);
+    bi = bi + 1;
+  }
+  return b;
+}
+
+// ---- the read/merge side ----------------------------------------------------
+pub struct PRd {
+  pub b: []u8,
+  pub at: usize,
+  pub err: string,
+}
+fn pu8(mut r: PRd) -> u8 {
+  if r.at >= len(r.b) {
+    r.err = "parasm: eof";
+    return 0;
+  }
+  let v = r.b[r.at];
+  r.at = r.at + 1;
+  return v;
+}
+fn pu32(mut r: PRd) -> u32 {
+  let a = pu8(mut r) as u32;
+  let b2 = pu8(mut r) as u32;
+  let c = pu8(mut r) as u32;
+  let d = pu8(mut r) as u32;
+  return a | b2 << 8 | c << 16 | d << 24;
+}
+fn pstr(mut r: PRd) -> string {
+  let n = pu32(mut r);
+  let mut bs: Vec[u8] = Vec.default();
+  let mut i: u32 = 0;
+  while i < n {
+    bs.push(pu8(mut r));
+    i = i + 1;
+  }
+  if r.err != "" {
+    return "";
+  }
+  let v = bs.items();
+  return str_from_bytes(v, n as i32);
+}
+// merge one fragment at the parent's current tail: every
+// coordinate rides base = bytes.len() at entry; labels join with
+// the same first-match lmap law as Asm.label
+pub fn asm_frag_merge(mut a: Asm, frag: []u8) -> Result[i32, string] {
+  let mut r = PRd { b: frag, at: 0, err: "" };
+  let base = a.bytes.len() as i32;
+  let nb = pu32(mut r);
+  let mut i: u32 = 0;
+  while i < nb {
+    a.emit8(pu8(mut r));
+    i = i + 1;
+  }
+  let nl = pu32(mut r);
+  let mut li: u32 = 0;
+  while li < nl {
+    let nm = pstr(mut r);
+    let off = pu32(mut r);
+    a.labels.push(nm);
+    a.offsets.push(base + off as i32);
+    if !a.lmap.has(nm) {
+      a.lmap.put(nm, (a.offsets.len() - 1) as i32);
+    }
+    li = li + 1;
+  }
+  let nf = pu32(mut r);
+  let mut fi: u32 = 0;
+  while fi < nf {
+    let at = pu32(mut r);
+    let lb = pstr(mut r);
+    let ad = pu32(mut r);
+    a.fixups.push(Fixup { at: base + at as i32, label: lb, addend: ad as i32 });
+    fi = fi + 1;
+  }
+  let nbn = pu32(mut r);
+  let mut bi: u32 = 0;
+  while bi < nbn {
+    let lb = pstr(mut r);
+    let w = pu32(mut r);
+    let wd = pu32(mut r);
+    let at = pu32(mut r);
+    a.br_labels.push(lb);
+    a.br_words.push(w);
+    a.br_widths.push(wd as i32);
+    a.br_ats.push(base + at as i32);
+    bi = bi + 1;
+  }
+  if r.err != "" {
+    return Result.Err(r.err);
+  }
+  return Result.Ok(0);
+}

@@ -9209,3 +9209,31 @@ test "the proc anchors' roads: mac builds whole, wasm compiles the dummy bodies,
     },
   }
 }
+test "cut 2b/2c: the nested CRef eq family builds whole on every road (native101 — the warm child-id remap's seat)" {
+  match build_native_mac("tests/ir/native101.rho") {
+    Result.Err(e) => {
+      panic("nested-eq-mac-arm64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native101.rho", "amd64") {
+    Result.Err(e) => {
+      panic("nested-eq-amd64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native101.rho", "arm64") {
+    Result.Err(e) => {
+      panic("nested-eq-arm64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_wasm("tests/ir/native101.rho") {
+    Result.Err(e) => {
+      panic("nested-eq-wasm: " + e);
+    },
+    Result.Ok(w) => {
+      assert(w[0] == 0 && w[1] == 97 && w[2] == 115 && w[3] == 109);
+    },
+  }
+}
