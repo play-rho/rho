@@ -1,0 +1,50 @@
+// spec: §1.1 — the weak back-edge breaks the parent<->child cycle:
+// every pair DIES (rc reaches 0 through the weak view — the Drop
+// hooks count the deaths) and the allocator reclaims both blocks
+// (rc AND wrc at 0, the §1.1 gate; the heap-bump probe witnesses
+// the reuse: ten iterations, the bump of one). The Vec is the
+// zero-safe hole the cycle's construction needs (Option fields
+// leak their payloads today — the enum-row defect, named in the
+// W.weak cut-1 record). The bump pin is the BOOT road's number;
+// the self road's twin (66448) rides the battery row — the two
+// roads' Vec buffers diverge by a pre-existing 48-byte emitter
+// difference (the vec_only probe, W.weak cut-1 record).
+// probe: heap
+// exit: 0
+// out: parents=10 children=10
+// out: heap: bump=66496
+use std.collections.Vec;
+struct Child {
+  parent: weak[Parent],
+}
+struct Parent {
+  kids: Vec[Child],
+  n: i32,
+}
+static mut parents: i32 = 0;
+static mut children: i32 = 0;
+impl Drop for Parent {
+  fn drop(mut self) {
+    parents = parents + 1;
+  }
+}
+impl Drop for Child {
+  fn drop(mut self) {
+    children = children + 1;
+  }
+}
+fn pair(n: i32) -> i32 {
+  let mut p = Parent { n: n, kids: Vec.default() };
+  let c = Child { parent: weak.from(p) };
+  p.kids.push(c);
+  return p.n;
+}
+fn main() -> i32 {
+  let mut i: i32 = 0;
+  while i < 10 {
+    pair(i);
+    i = i + 1;
+  }
+  printf("parents={} children={}\n", parents, children);
+  return 0;
+}

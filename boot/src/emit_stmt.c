@@ -136,15 +136,20 @@ static void emit_assign_target(Em *em, Node *lhs) {
         e(em, OP_LOCAL_SET, p);
         // managed overwrite: release the old, store the new (the +1
         // ownership moves into the field); fn-typed fields keep the
-        // box at the pair's second slot
-        if (ft && (ty_is_rc(em, ft) || ty_is_buf(ft))) {
+        // box at the pair's second slot; W.weak cut 1: a weak-typed
+        // field's old VIEW dies through wrelease (§1.4 — every
+        // destruction of a weak view releases wrc; the view it
+        // replaces would else pin a dead block forever)
+        if (ft && (ty_is_rc(em, ft) || ty_is_buf(ft)
+                   || ft->kind == TY_WEAK)) {
             e(em, OP_LOCAL_GET, p);
             e(em, OP_I32_CONST,
               off + (ft->kind == TY_FN && !ty_is_buf(ft) ? 4 : 0));
             e(em, OP_I32_ADD, 0); e(em, OP_I32_LOAD, 0);
             // a Shared-typed field's old +1 dies atomically (§27-1)
-            e(em, OP_CALL, ty_is_buf(ft) ? k_ids.srelease
-                                         : k_drop_of(ft));
+            e(em, OP_CALL, ft->kind == TY_WEAK ? k_ids.wrelease
+                     : ty_is_buf(ft) ? k_ids.srelease
+                                     : k_drop_of(ft));
         }
         if (ft && slots_of_ty(em, ft) > 1) {
             emit_row_store(em, p, off, v, ft);

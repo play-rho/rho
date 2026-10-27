@@ -1,0 +1,32 @@
+// spec: §1.1/§1.4 — every destruction of a weak view releases
+// wrc: overwriting a weak-typed field releases the view it
+// replaces (the managed-overwrite law's weak lane — the replaced
+// view would else pin a dead block forever). The heap-bump probe
+// is the witness: each iteration's target dies parked under the
+// holder's view, the NEXT overwrite releases that view, the dead
+// block reclaims, and the new target reuses it — five iterations,
+// one rotating block (the pre-fix bump was 66000: every target
+// parked forever, six leaked blocks; both roads byte-identical
+// since the fix).
+// probe: heap
+// exit: 0
+// out: done
+// out: heap: bump=65856
+struct T {
+  v: i32,
+}
+struct Holder {
+  w: weak[T],
+}
+fn main() -> i32 {
+  let t0 = T { v: 0 };
+  let mut h = Holder { w: weak.from(t0) };
+  let mut i: i32 = 0;
+  while i < 5 {
+    let t = T { v: i + 1 };
+    h.w = weak.from(t);
+    i = i + 1;
+  }
+  printf("done\n");
+  return 0;
+}

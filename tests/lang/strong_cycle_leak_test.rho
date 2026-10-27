@@ -1,0 +1,48 @@
+// spec: §1.1 — the strong-strong twin LEAKS BY CONSTRUCTION: the
+// cycle holds every rc above 0, no Drop hook ever fires, no block
+// ever reaches the free list (§1.1's closing law — no garbage
+// collector is ever promised; the weak back-edge is the language's
+// own cycle breaker, pinned by weak_cycle_test beside this row).
+// The heap-bump probe is the red witness: ten pairs, the bump of
+// ten (the weak twin's bump is one). The bump pin is the BOOT
+// road's number; the self road's twin (67744) rides the battery
+// row (the Vec-buffer divergence, weak_cycle_test's note).
+// probe: heap
+// exit: 0
+// out: parents=0 children=0
+// out: heap: bump=68224
+use std.collections.Vec;
+struct Child {
+  parent: Parent,
+}
+struct Parent {
+  kids: Vec[Child],
+  n: i32,
+}
+static mut parents: i32 = 0;
+static mut children: i32 = 0;
+impl Drop for Parent {
+  fn drop(mut self) {
+    parents = parents + 1;
+  }
+}
+impl Drop for Child {
+  fn drop(mut self) {
+    children = children + 1;
+  }
+}
+fn pair(n: i32) -> i32 {
+  let mut p = Parent { n: n, kids: Vec.default() };
+  let c = Child { parent: p };
+  p.kids.push(c);
+  return p.n;
+}
+fn main() -> i32 {
+  let mut i: i32 = 0;
+  while i < 10 {
+    pair(i);
+    i = i + 1;
+  }
+  printf("parents={} children={}\n", parents, children);
+  return 0;
+}

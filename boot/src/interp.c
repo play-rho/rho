@@ -2490,7 +2490,8 @@ static void push_f32(Exe *x, float f) {
 // the panic line compare the buffers). exit -1 normalizes to 0.
 bool wasm_run_capture(WModule *m, const char *export_name, u64 fuel,
                       char **out1, usize *len1,
-                      char **out2, usize *len2, int *exit_code) {
+                      char **out2, usize *len2, int *exit_code,
+                      u32 *heap_bump) {
     cap_on = true;
     cap_len[0] = cap_len[1] = 0;
     if (cap_buf[0]) cap_buf[0][0] = 0;
@@ -2508,6 +2509,7 @@ bool wasm_run_capture(WModule *m, const char *export_name, u64 fuel,
         if (len2) *len2 = cap_len[1];
     }
     if (exit_code) *exit_code = run.exit_code < 0 ? 0 : run.exit_code;
+    if (heap_bump) *heap_bump = run.heap_bump;
     return ok;
 }
 
@@ -2653,6 +2655,12 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
     }
     out->steps = fuel ? fuel - x.fuel : 0;
     out->overflow = false;
+    // W.weak cut 1 (spec §12's // probe: law): the heap-bump state
+    // word, read before the instance's memory dies — the runner's
+    // allocation-count witness (the kernel's state data segment
+    // seeds it at K_HEAP_BASE, so a run that never allocates still
+    // reports the base)
+    memcpy(&out->heap_bump, x.mem, 4);
     free(x.mem);
     free(x.lpool);
     if (x.exited) {

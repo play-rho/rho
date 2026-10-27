@@ -774,6 +774,67 @@ TODO items (in rough value order, none scheduled yet):
   is the witness), spec-law battery rows on both compilers
   byte-identical, and no elision regression (battery_ir +
   battery_native whole).
+  [CUT 1 LANDED 2026-10-27 — the audit finding first: the row's
+  "zero language surface" premise was STALE; `weak[T]`/
+  `weak.from`/`weak.get`/the wrc counting twins on BOTH wasm
+  kernels AND every native seat had already landed through
+  W.0.2.3h (sessions 65-67) and N1.1 (session 55,
+  k.wretain/k.weak_get/k.wrelease on rt_amd64/rt_arm64, native73
+  execs all four roads) — cut 1's real work was the ROW'S OWN
+  ACCEPTANCE plus the seats the audit found missing: (1) THE
+  HEAP-BUMP PROBE — a new §12 protocol row `// probe: heap`
+  (spec amended): after a clean run the runner appends the
+  allocator's final bump word to the captured stdout as one
+  ordinary pin line (`heap: bump=<n>`), the allocation-count
+  witness — a reclaimed block is reused (bump flat), a
+  leaked/parked one never returns (bump grows); seated in BOTH
+  runners (boot testrun.c + self runner/lib.rho, WRun.heap_bump
+  in interp.c and run.rho — the state word read before the
+  instance's memory dies; malformed values and the
+  expect/concurrent combinations refuse by name, byte-identical
+  roads; 4 testruntest rows). (2) THE CYCLE FIXTURE —
+  tests/lang/weak_cycle_test.rho (GREEN: Vec is the zero-safe
+  hole the construction needs — Option fields leak today, see
+  the finds; 10 iterations, parents=10 children=10, bump 66496
+  boot / 66448 self — one pair's worth of blocks) beside
+  strong_cycle_leak_test.rho (RED: the strong-strong twin,
+  parents=0 children=0, bump 68224 boot / 67744 self — §1.1's
+  closing no-GC law pinned as the leak's own number). (3) THE
+  SENTINEL AT LANGUAGE LEVEL — weak_during_drop_test.rho
+  (alive=true, then None DURING the target's own drop, through
+  §24-5's allowed self.method() receiver — the shape the
+  kerneltest comment had called impossible; byte-identical
+  roads, bump 65840). (4) THE PARK/COPY/OVERWRITE LAWS —
+  weak_pin_test.rho (a view pins a dead block; a param copy's
+  death does not unpin; bump 65840) and weak_overwrite_test.rho
+  — which found and HEALED a real defect on BOTH roads: a
+  weak-typed field's overwrite NEVER released the view it
+  replaced (the old target parked forever; the pre-fix bump
+  66000 → 65856 post-fix, byte-identical roads). (5) THE SELF
+  ROAD'S STALE H1.20 GATE LIFTED — a weak STRUCT FIELD refused
+  to lower on self ("rides H1.20 (weak)") while boot accepted
+  it; lay.rho's gate was stale (the walker's WWrel and every
+  counting site already routed the Weak lane) — the gate lifts,
+  the walker bit forces, and lower.rho's overwrite gains the
+  Weak-lane release (boot's emit_stmt twin). TWO PRE-EXISTING
+  FINDS RECORDED, NOT FIXED (out of the weak lane, in the
+  freeze-audit note): enum payloads of let bindings never
+  release (Option.Some(Inner) leaks the payload, both roads
+  byte-identically — the cycle fixture rides Vec because of it),
+  and the roads' FIRST VEC BUFFER differs by 48 bytes (a
+  pre-existing emitter divergence the probe exposed; the cycle
+  pair pins bumps road-locally — boot in the fixtures, self in
+  the battery rows). PINS: the 5 fixtures (3 ride the re-host
+  floor, byte-identical bumps) + 3 battery rows in
+  battery_selfrun_floor (self_run all five, out1 equality +
+  WRun.heap_bump asserted) + 4 testruntest probe rows + the
+  canaries UNMOVED (the emission changes touch only
+  weak-field-overwrite programs — the seeds carry none).
+  Verification: selftest 2277/0; rho test tests 439/439 (out.txt
+  regenerated); the re-host floor green; battery rows 3/3.
+  CUT 2 OWES: the stdlib Weak companions (Map/Vec), the RC
+  campaign re-measure, and the enum-payload release defect (the
+  Option field hole).]
 - [ ] **W.ffi-native (0.4.0, rides W.register's #[repr(C)]) — THE
   NATIVE C-ABI LANE**: W.R10 landed the wasm road's host FFI; the
   native road has none. Rides `#[repr(C)]` (already ordered in

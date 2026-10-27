@@ -52,3 +52,12 @@ tests/diag/iterator_seal_test.rho
 tests/diag/make_neg_unfit_test.rho
 tests/diag/usize_ceiling_test.rho
 tests/diag/f32_underflow_test.rho
+
+# W.weak cut 1: the weak-law rows whose bumps are byte-identical
+# on both roads ride the re-host floor (the cycle pair's Vec
+# buffers diverge cross-road by the pre-existing 48-byte emitter
+# difference — those two pin their bumps road-locally: boot in the
+# fixtures, self in the battery rows)
+tests/lang/weak_during_drop_test.rho
+tests/lang/weak_pin_test.rho
+tests/lang/weak_overwrite_test.rho

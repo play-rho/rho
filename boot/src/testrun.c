@@ -91,6 +91,13 @@ typedef struct {
                        // spawn surface; this runner builds +
                        // validates, never interprets)
                          // do not apply; repeats + final agreement)
+    // W.weak cut 1 (§12): // probe: heap — after a clean run the
+    // runner appends the allocator's final bump state word to the
+    // captured stdout as one pin line ("heap: bump=<n>"), the
+    // allocation-count witness (a leaked block never returns to
+    // the free list; a reclaimed one is reused and the bump
+    // stays flat)
+    bool probe_heap;
     bool is_block;
     // block cases: the parent's loaded+checked graph, inherited
     // through fork (NULL = this case loads and checks itself)
@@ -249,8 +256,9 @@ static void parse_headers(const char *src, TCase *tc) {
             { "// err:",        'r' },
             { "// final:",      'f' },
             { "// concurrent:", 'c' },
+            { "// probe:",      'p' },
         };
-        for (usize t = 0; t < 7 && !body; t++) {
+        for (usize t = 0; t < 8 && !body; t++) {
             usize tl = strlen(tags[t].tag);
             if (len >= tl && memcmp(p, tags[t].tag, tl) == 0) {
                 body = p + tl;
@@ -290,6 +298,20 @@ static void parse_headers(const char *src, TCase *tc) {
                     } else {
                         tc->concurrent = true;
                     }
+                } else if (tags[t].which == 'p') {
+                    // the probe law (§12, W.weak cut 1): the only
+                    // probe is the heap — the value is exactly
+                    // `heap`, anything else a VISIBLE refusal (the
+                    // B2 pin law's shape)
+                    if (blen == 4 && memcmp(body, "heap", 4) == 0) {
+                        tc->probe_heap = true;
+                    } else if (!tc->bad) {
+                        char *msg = malloc(24 + blen + 18);
+                        snprintf(msg, 24 + blen + 18,
+                                 "malformed // probe: '%.*s' — want heap",
+                                 (int)blen, body);
+                        tc->bad = msg;
+                    }
                 }
                 // 'o' / 'r' / 'f' handled below (need the line kept)
                 if (tags[t].which == 'o') {
@@ -311,6 +333,19 @@ static void parse_headers(const char *src, TCase *tc) {
     if (tc->concurrent && tc->nexpect > 0 && !tc->bad) {
         tc->bad = strdup("'// concurrent: true' cannot combine with "
                          "`// expect:` — a must-fail fixture never runs");
+    }
+    // the probe laws (§12, W.weak cut 1): the heap probe reads one
+    // defined run's final state — a must-fail fixture never runs,
+    // and the repeat protocol has no single heap state to pin
+    if (tc->probe_heap && tc->nexpect > 0 && !tc->bad) {
+        tc->bad = strdup("'// probe: heap' cannot combine with "
+                         "`// expect:` — a must-fail fixture never runs");
+    }
+    if (tc->probe_heap && (tc->concurrent || tc->conc_wasi)
+        && !tc->bad) {
+        tc->bad = strdup("'// probe: heap' cannot combine with "
+                         "`// concurrent:` — the probe reads one "
+                         "defined run");
     }
 }
 
@@ -576,7 +611,7 @@ static void run_case_child(const TCase *tc, int vfd) {
         usize l1, l2;
         int code;
         bool ok = wasm_run_capture(ld, "_start", run_fuel_case(), &o1, &l1,
-                                   &o2, &l2, &code);
+                                   &o2, &l2, &code, NULL);
         if (!ok) {
             // a trap never reaches a defined stop (fuel cap,
             // unreachable): the trap diag renders into the sink
@@ -653,7 +688,7 @@ static void run_case_child(const TCase *tc, int vfd) {
                 int code = -1;
                 bool ok = wasm_run_capture(ld, "_start",
                                            run_fuel_case(),
-                                           &o1, &l1, &o2, &l2, &code);
+                                           &o1, &l1, &o2, &l2, &code, NULL);
                 char why[REASON_CAP];
                 if (!ok) {
                     first_diag_line(sink, why, sizeof why);
@@ -687,8 +722,9 @@ static void run_case_child(const TCase *tc, int vfd) {
         char *o1 = NULL, *o2 = NULL;
         usize l1 = 0, l2 = 0;
         int code = -1;
+        u32 heap_bump = 0;
         bool ok = wasm_run_capture(ld, "_start", run_fuel_case(), &o1, &l1,
-                                   &o2, &l2, &code);
+                                   &o2, &l2, &code, &heap_bump);
         char why[REASON_CAP];
         if (!ok) {
             first_diag_line(sink, why, sizeof why);
@@ -701,6 +737,22 @@ static void run_case_child(const TCase *tc, int vfd) {
                      tc->exit_code);
             verdict_write(vfd, false, why);
             _exit(1);
+        }
+        // the heap probe (§12, W.weak cut 1): one pin line, the
+        // allocator's final bump word, appended to the captured
+        // stdout BEFORE the golden compare — the allocation-count
+        // witness rides the ordinary // out: pins
+        if (tc->probe_heap) {
+            char line[40];
+            int n = snprintf(line, sizeof line, "heap: bump=%u\n",
+                             heap_bump);
+            usize need = l1 + (usize)n + 1;
+            char *grown = realloc(o1, need);
+            if (grown) {
+                memcpy(grown + l1, line, (usize)n + 1);
+                o1 = grown;
+                l1 += (usize)n;
+            }
         }
         if (tc->nout > 0 && !lines_match(o1, tc->out_lines, tc->nout)) {
             snprintf(why, sizeof why,

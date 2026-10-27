@@ -250,6 +250,12 @@ pub struct WRun {
   pub out1: string,
   pub out2: string,
   pub trap: string,
+  // W.weak cut 1 (spec §12's // probe: law): the final value of
+  // the kernel state word at K_OFF_BUMP (linear memory 0), read
+  // before the instance's memory dies — boot's WRun.heap_bump
+  // twin, the runner's allocation-count witness. 0 when the run
+  // never started.
+  pub heap_bump: u32,
 }
 struct Label {
   pc: i32,
@@ -2548,7 +2554,7 @@ pub fn wasm_run_trace(m: WModule, export_name: string, args: Vec[u64], fuel: u64
   return r;
 }
 pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> WRun {
-  let mut out = WRun { ok: false, results: Vec.default(), exit_code: -1, overflow: false, steps: 0, out1: "", out2: "", trap: "" };
+  let mut out = WRun { ok: false, results: Vec.default(), exit_code: -1, overflow: false, steps: 0, out1: "", out2: "", trap: "", heap_bump: 0 };
   let nimp = m.imports.len();
   let mut target = -1;
   let mut ei: usize = 0;
@@ -2676,6 +2682,10 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
   out.steps = fuel0 - x.fuel;
   out.out1 = str_from_bytes(x.cap1.items(), x.cap1.len() as i32);
   out.out2 = str_from_bytes(x.cap2.items(), x.cap2.len() as i32);
+  // W.weak cut 1: the heap-bump state word, read before the
+  // instance's memory dies (boot's memcpy twin; the kernel's state
+  // data segment seeds it at K_HEAP_BASE)
+  out.heap_bump = rd_u32(x.mem, 0);
   if x.exited {
     out.exit_code = x.exit_code;
     if x.exit_code == 101 {

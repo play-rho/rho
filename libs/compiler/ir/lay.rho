@@ -595,9 +595,10 @@ fn field_refusal(t: Ty) -> string {
     // a managed pair like Str (H1.18's law): the walker's
     // srelease covers every element kind
     // Ty.Fn fields are pairs (slot, box) — H1.19 landed them
-    Ty.Weak(wt) => {
-      return "rides H1.20 (weak)";
-    },
+    // W.weak cut 1: Ty.Weak fields are LEGAL — one lane, the
+    // walker's WWrel releases the view at the block's death (the
+    // H1.20 gate was stale; every counting site routes the Weak
+    // lane — boot's emit law, §1.4)
     Ty.Var(vn) => {
       return "is a type variable here";
     },
@@ -760,6 +761,13 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
         walker = 1;
       },
       Ty.Shared(_) => {
+        walker = 1;
+      },
+      // W.weak cut 1: a weak field is a managed one-lane view —
+      // the walker's WWrel releases it at the block's death (the
+      // boot emit law: only rc refs, buffers, and weak do walker
+      // work; a missing walker bit pins every view forever)
+      Ty.Weak(_) => {
         walker = 1;
       },
       _ => {},

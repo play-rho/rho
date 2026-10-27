@@ -310,6 +310,76 @@ static void concurrent_final_must_be_line_aligned(void) {
          "expected the line-alignment law: %s", out);
 }
 
+// W.weak cut 1 (§12): the heap-bump probe — the allocation-count
+// witness. A probe-marked file appends the allocator's final bump
+// state word to the captured stdout as one ordinary pin line; the
+// value is deterministic (the allocator hands addresses in order,
+// the free lists pop LIFO) and byte-identical across both roads'
+// VMs on Vec-free programs
+static void probe_heap_appends_pin_line(void) {
+    const char *d = fixture("probe_heap_test.rho",
+        "// probe: heap\n"
+        "// out: hi\n"
+        "// out: heap: bump=65536\n"
+        "fn main() -> i32 {\n"
+        "  printf(\"hi\\n\");\n"
+        "  return 0;\n"
+        "}\n");
+    char out[256];
+    int code = run_test(d, NULL, out, sizeof out);
+    // the pin above is deliberately WRONG (printf's own machinery
+    // allocates) — the failure line must carry the real number,
+    // proving the probe line landed and compared as a golden
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "heap: bump=65") != NULL,
+         "expected the probe line in the golden mismatch: %s", out);
+}
+
+static void probe_heap_passes_with_right_pin(void) {
+    const char *d = fixture("probe_heap_ok_test.rho",
+        "// probe: heap\n"
+        "// out: heap: bump=65536\n"
+        "fn main() -> i32 { return 0; }\n");
+    char out[256];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 0);
+    t_ok(strstr(out, "1/1 passed") != NULL,
+         "expected the probe pin to hold: %s", out);
+}
+
+static void probe_heap_malformed_refuses(void) {
+    const char *d = fixture("probe_typo_test.rho",
+        "// probe: stack\n"
+        "fn main() -> i32 { return 0; }\n");
+    char out[256];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "malformed // probe: 'stack'") != NULL
+         && strstr(out, "want heap") != NULL,
+         "expected the malformed-probe refusal: %s", out);
+}
+
+static void probe_heap_conflicts_refuse(void) {
+    const char *d = fixture("probe_expect_test.rho",
+        "// probe: heap\n"
+        "// expect: never runs\n"
+        "fn main() -> i32 { return 0; }\n");
+    char out[256];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "'// probe: heap' cannot combine with") != NULL,
+         "expected the probe/expect conflict refusal: %s", out);
+    const char *d2 = fixture("probe_conc_test.rho",
+        "// probe: heap\n"
+        "// concurrent: true\n"
+        "fn main() -> i32 { return 0; }\n");
+    char out2[256];
+    int code2 = run_test(d2, NULL, out2, sizeof out2);
+    t_eq_i64(code2, 1);
+    t_ok(strstr(out2, "'// probe: heap' cannot combine with") != NULL,
+         "expected the probe/concurrent conflict refusal: %s", out2);
+}
+
 static void file_err_golden(void) {
     // the panic line pins stderr; exit 101 pins the code
     const char *d = fixture("panic_test.rho",
@@ -793,6 +863,10 @@ static Test tests[] = {
     { "concurrent marker malformed refuses (h3)", concurrent_marker_malformed_refuses },
     { "concurrent + expect conflict refuses (h3)", concurrent_expect_conflict_refuses },
     { "concurrent final line-aligned (h3)", concurrent_final_must_be_line_aligned },
+    { "probe heap appends the pin line (W.weak)", probe_heap_appends_pin_line },
+    { "probe heap holds with the right pin (W.weak)", probe_heap_passes_with_right_pin },
+    { "probe heap malformed refuses (W.weak)", probe_heap_malformed_refuses },
+    { "probe heap conflicts refuse (W.weak)", probe_heap_conflicts_refuse },
     { "bound call is direct (T1)", bound_call_is_direct },
     { "file err golden (panic)", file_err_golden },
     { "file compile fail reports diag", file_compile_fail_reports_diag },

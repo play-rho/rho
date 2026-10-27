@@ -494,3 +494,71 @@ test "the nested CRef eq family: the child-id remap's runtime seat (native101)" 
   // the output equality IS the pass condition here
   assert(r.exit_code != 101);
 }
+// ---- W.weak cut 1: the §1.1 laws through the self pipeline ------------------------
+// the parent<->child cycle (the row's own acceptance): the weak
+// back-edge frees the pair every iteration — deaths counted by
+// the Drop hooks, reclamation witnessed by the heap bump (the
+// runner's // probe: seat, WRun.heap_bump — ten iterations, the
+// bump of one). The SELF road's number; boot's fixture pin is the
+// boot road's twin (the two roads' Vec buffers diverge by a
+// pre-existing 48-byte emitter difference, named in the fixtures)
+test "W.weak: the weak cycle frees — deaths and the flat bump through self" {
+  let r = self_run("tests/lang/weak_cycle_test.rho");
+  if !r.ok {
+    panic("weak_cycle did not run: " + r.trap);
+  }
+  let want = "parents=10 children=10\n";
+  if r.out1 != want {
+    panic("weak_cycle GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.heap_bump == 66448);
+}
+// the strong-strong twin: §1.1's closing law — no garbage
+// collector is ever promised; the cycle holds every rc above 0
+// and the blocks never return (the red witness's number)
+test "W.weak: the strong twin leaks by construction — the no-GC law through self" {
+  let r = self_run("tests/lang/strong_cycle_leak_test.rho");
+  if !r.ok {
+    panic("strong_cycle did not run: " + r.trap);
+  }
+  let want = "parents=0 children=0\n";
+  if r.out1 != want {
+    panic("strong_cycle GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  // the weak twin's 66448 plus the ten pairs' worth of blocks
+  // that never returned (1296 bytes of leak)
+  assert(r.heap_bump == 67744);
+}
+// the sentinel law (a dying object is dead to weak views for the
+// duration of its own drop), the park/copy laws (a view pins a
+// dead block; a copy's death does not unpin), and the overwrite
+// release (the replaced view dies) — byte-identical to boot's
+// fixture pins (the re-host floor carries the same rows)
+test "W.weak: the drop sentinel, the park, and the overwrite release through self" {
+  let r = self_run("tests/lang/weak_during_drop_test.rho");
+  if !r.ok {
+    panic("weak_during_drop did not run: " + r.trap);
+  }
+  let want = "alive=true\nduring-drop: None\n";
+  if r.out1 != want {
+    panic("weak_during_drop GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.heap_bump == 65840);
+  let p = self_run("tests/lang/weak_pin_test.rho");
+  if !p.ok {
+    panic("weak_pin did not run: " + p.trap);
+  }
+  let want2 = "dead=true\ndead=true\n";
+  if p.out1 != want2 {
+    panic("weak_pin GOT:\n" + p.out1 + "WANT:\n" + want2);
+  }
+  assert(p.heap_bump == 65840);
+  let o = self_run("tests/lang/weak_overwrite_test.rho");
+  if !o.ok {
+    panic("weak_overwrite did not run: " + o.trap);
+  }
+  if o.out1 != "done\n" {
+    panic("weak_overwrite GOT:\n" + o.out1);
+  }
+  assert(o.heap_bump == 65856);
+}

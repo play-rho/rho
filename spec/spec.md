@@ -652,3 +652,20 @@ program SPAWNS: the in-process runner cannot host threads (the
 share is the build under the threads profile plus module
 validation — the run rides the external engine lane, where the
 spawn's `// final:` pins apply unchanged.
+
+**`// probe: heap`** (W.weak) marks a file test that reads the
+allocator's final state: after a clean run the runner appends one
+line to the captured stdout — `heap: bump=<n>`, the final value of
+the kernel's heap bump word (§1.1's state region) — and it pins
+through the ordinary `// out:` law like any program line. The
+value is an **allocation-count witness**: a block that returns to
+the free list is reused by later allocations (the bump stays
+flat), a leaked or parked block never returns (the bump grows).
+The probe reads one defined run: it cannot combine with
+`// expect:` (a must-fail fixture never runs) or `// concurrent:`
+(the repeat protocol has no single heap state); a value other than
+`heap` refuses by name. The bump is deterministic per program
+(addresses hand out in order, the free lists pop LIFO); the two
+compilers agree byte-for-byte wherever their allocation sequences
+agree — a divergence is a program whose emission differs between
+the roads, itself a finding.

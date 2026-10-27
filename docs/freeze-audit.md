@@ -644,3 +644,29 @@ five sections with no address of their own.
   recorded the opposite ("fields carry no visibility at all");
   that paragraph is rewritten, the N1.0 slice-11b sizing note
   kept as history.
+
+## 0.3.x window law (W.weak cut 1 — weak views' runtime laws, 2026-10-27)
+
+- The weak surface itself predates the freeze (§1.1 lawed it at
+  0.1.0; `weak.from`/`weak.get`/the wrc twins landed with
+  W.0.2.3h and N1.1); cut 1 lands the ROW's own acceptance: the
+  parent↔child cycle that frees (tests/lang/weak_cycle_test —
+  the strong twin strong_cycle_leak_test pins §1.1's closing
+  no-GC law), the get-during-drop sentinel at the language level
+  (weak_during_drop_test, through §24-5's allowed self.method()
+  receiver), the park/copy laws (weak_pin_test) and the
+  overwrite release (weak_overwrite_test — a real defect healed:
+  a weak-typed field's overwrite never released the view it
+  replaced, on BOTH roads). The self road's stale H1.20 layout
+  gate (a weak struct field refused to lower) lifts with the
+  walker bit; the counting sites already routed the Weak lane.
+- spec.md §12 gains the `// probe: heap` protocol row: the
+  allocation-count witness (the runner appends the final bump
+  state word as one pinnable stdout line; malformed values and
+  the expect/concurrent combinations refuse by name). Found on
+  the way, NOT fixed here (out of the weak lane, recorded): enum
+  payloads of let bindings never release (Option[Some(Inner)]
+  leaks the payload on both roads, byte-identically), and the
+  two roads' first Vec buffer differs by 48 bytes (a pre-existing
+  emitter divergence the probe exposed — the cycle pair pins its
+  bumps road-locally, everything else byte-identical).

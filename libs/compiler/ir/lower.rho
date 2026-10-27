@@ -1540,7 +1540,14 @@ fn low_field_store(mut lw: Lower, s: Node) {
         return;
       }
       // managed overwrite: release the old, store the new (the
-      // value's +1 moves into the field)
+      // value's +1 moves into the field); W.weak cut 1: a weak
+      // field's old VIEW dies through the Weak lane's release
+      // (irgen routes k.wrelease by lane; §1.4 — the replaced view
+      // would else pin a dead block forever)
+      if is_weak_ty(ft) {
+        let old = lw.f.emit(lw.cur, IrTy.Weak, IrOp.Load(IrTy.Weak, Val.Reg(rr), off));
+        let _ = lw.f.emit(lw.cur, IrTy.Weak, IrOp.Release(Val.Reg(old)));
+      }
       if is_rc(lw, ft) {
         let old = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Load(IrTy.Ref, Val.Reg(rr), off));
         let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(old)));

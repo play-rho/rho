@@ -190,6 +190,13 @@ typedef struct {
     int exit_code;       // proc_exit hit: -1 when not
     bool overflow;       // the call-depth cap tripped
     u64 steps;           // executed instructions (time-cap fuel)
+    // W.weak cut 1 — the heap-bump probe: the final value of the
+    // kernel state word at K_OFF_BUMP (linear memory 0), read
+    // before the instance's memory is freed. Test-protocol seat
+    // only (spec §12's // probe: header); 0 when the run never
+    // started. Deterministic per program: the allocator hands
+    // addresses in order and the free lists pop LIFO.
+    u32 heap_bump;
 } WRun;
 
 // Load (parse+validate) a binary module. NULL + diagnostic on failure.
@@ -201,8 +208,11 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
               usize nargs, u64 fuel, WRun *out);
 // The test runner's isolation: fds 1/2 append to returned buffers
 // (caller frees) instead of the process streams; exit -1 -> 0.
+// `heap_bump` (nullable) receives the final K_OFF_BUMP state word —
+// the §12 // probe: seat; NULL ignores it.
 bool wasm_run_capture(WModule *m, const char *export_name, u64 fuel,
                       char **out1, usize *len1,
-                      char **out2, usize *len2, int *exit_code);
+                      char **out2, usize *len2, int *exit_code,
+                      u32 *heap_bump);
 
 #endif // WASM_H

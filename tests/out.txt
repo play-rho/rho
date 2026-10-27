@@ -360,6 +360,7 @@ ok   file:tests/lang/spawn_refusal_test.rho
 ok   file:tests/lang/static_floats_test.rho
 ok   file:tests/lang/statics_bool_test.rho
 ok   file:tests/lang/store_lane_freeze_test.rho
+ok   file:tests/lang/strong_cycle_leak_test.rho
 ok   file:tests/lang/struct_lit_store_test.rho
 ok   file:tests/lang/tuple_field_test.rho
 ok   file:tests/lang/tuple_test.rho
@@ -368,7 +369,11 @@ ok   file:tests/lang/unsafe_test.rho
 ok   file:tests/lang/v128_test.rho
 ok   file:tests/lang/vec_heap_string_test.rho
 ok   file:tests/lang/walker_word_zero_test.rho
+ok   file:tests/lang/weak_cycle_test.rho
+ok   file:tests/lang/weak_during_drop_test.rho
 ok   file:tests/lang/weak_linger_test.rho
+ok   file:tests/lang/weak_overwrite_test.rho
+ok   file:tests/lang/weak_pin_test.rho
 ok   file:tests/lang/wide_enum_row_test.rho
 ok   file:tests/modsys/crossmod_fold_test.rho
 ok   file:tests/modsys/method_visibility_test.rho
@@ -432,4 +437,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-434/434 passed
+439/439 passed

@@ -344,6 +344,11 @@ pub struct Headers {
   // RUN rides the external engine (the wasmtime threads leg, both
   // roads)
   pub conc_wasi: bool,
+  // W.weak cut 1 (§12): // probe: heap — after a clean run the
+  // runner appends the allocator's final bump state word to the
+  // captured stdout as one pin line ("heap: bump=<n>"), boot's
+  // testrun twin (the allocation-count witness)
+  pub probe_heap: bool,
 }
 // collect the header comments — every comment line in the file, in
 // order; the value is the text after "// <word>:" with one leading
@@ -393,7 +398,7 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
       }
     },
   }
-  let mut h = Headers { out_lines: Vec.default(), err_lines: Vec.default(), expects: Vec.default(), set_names: Vec.default(), set_vals: Vec.default(), final_lines: Vec.default(), exit_code: 0, concurrent: false, conc_wasi: false };
+  let mut h = Headers { out_lines: Vec.default(), err_lines: Vec.default(), expects: Vec.default(), set_names: Vec.default(), set_vals: Vec.default(), final_lines: Vec.default(), exit_code: 0, concurrent: false, conc_wasi: false, probe_heap: false };
   let mut i: usize = 0;
   while i < comments.len() {
     let text = comments.get(i).get();
@@ -440,6 +445,16 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
         }
       } else if starts_with(text, "// final:") {
         h.final_lines.push(header_value(text, "// final:"));
+      } else if starts_with(text, "// probe:") {
+        // the probe law (§12, W.weak cut 1; boot's pin twin): the
+        // only probe is the heap — the value is exactly `heap`,
+        // anything else a VISIBLE refusal (the B2 law's shape)
+        let pv = header_value(text, "// probe:");
+        if pv == "heap" {
+          h.probe_heap = true;
+        } else {
+          return Result.Err("malformed // probe: '" + pv + "' — want heap");
+        }
       }
     }
     i = i + 1;
@@ -448,6 +463,16 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
   // the concurrent run protocol has nothing to say about it
   if h.concurrent && h.expects.len() > 0 {
     return Result.Err("'// concurrent: true' cannot combine with `// expect:` — a must-fail fixture never runs");
+  }
+  // the probe laws (§12, W.weak cut 1; boot's testrun twin): the
+  // heap probe reads one defined run's final state — a must-fail
+  // fixture never runs, and the repeat protocol has no single
+  // heap state to pin
+  if h.probe_heap && h.expects.len() > 0 {
+    return Result.Err("'// probe: heap' cannot combine with `// expect:` — a must-fail fixture never runs");
+  }
+  if h.probe_heap && (h.concurrent || h.conc_wasi) {
+    return Result.Err("'// probe: heap' cannot combine with `// concurrent:` — the probe reads one defined run");
   }
   return Result.Ok(h);
 }
@@ -547,6 +572,14 @@ fn run_file_case(path: string) -> Verdict {
   if code != h.exit_code {
     return Verdict { ok: false, why: "exit " + format("{}", code as i64) + " != " + format("{}", h.exit_code as i64) };
   }
+  // the heap probe (§12, W.weak cut 1): one pin line, the
+  // allocator's final bump word, appended to the captured stdout
+  // BEFORE the golden compare — boot's testrun twin; the
+  // allocation-count witness rides the ordinary // out: pins
+  let mut got_out = r.out1;
+  if h.probe_heap {
+    got_out = got_out + "heap: bump=" + format("{}", r.heap_bump as i64) + "\n";
+  }
   // boot's golden law (testrun.c): out/err compare ONLY when pins
   // exist — a run may write more than it pins (the §3 panic rows:
   // the message lands on stderr, unpinned, exit 101 IS the verdict;
@@ -559,8 +592,8 @@ fn run_file_case(path: string) -> Verdict {
       want_out = want_out + h.out_lines.get(i).get() + "\n";
       i = i + 1;
     }
-    if r.out1 != want_out {
-      return Verdict { ok: false, why: "stdout '" + r.out1 + "' != '" + want_out + "'" };
+    if got_out != want_out {
+      return Verdict { ok: false, why: "stdout '" + got_out + "' != '" + want_out + "'" };
     }
   }
   if h.err_lines.len() > 0 {
