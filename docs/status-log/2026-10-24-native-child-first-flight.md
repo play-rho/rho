@@ -1177,3 +1177,24 @@ tools/bootstrap.sh with the measurement — bump again if an
 audit ever traps there. The interpreted self-build's true total
 cost stands at >5h: the audit path's price, never the
 bootstrap's.
+
+## Session 95 (Oct 28, morning): the RC campaign's fn-local road closes — the pin class refuted by its own law
+
+The second named real class (the enclosing-object pin analysis, the
+679 sibling-broken borrows) closed NO-GO with the mass decomposing
+under the law: 684 of 686 are read-into-TRANSFER temps (reads
+whose +1 legitimately MOVES into field stores or call args — real
+ownership, uncuttable fn-locally; receivers ARE transfers by
+lower.rho:6182-6197, elements are owns-defs), leaving 2 borrows —
+pin yield +2 ops = 0.05% of uncut, ~42 ops of the self tree's
+~81k RT band. The naive sibling admission REGRESSES (−6); the
+bounded-scan guard is load-bearing (an unbounded body re-walk is
+unsound — the crossing-window splice, demonstrated); the +38 body-
+re-walk lever is named but not prototyped. The prototype
+(RC_PIN_ELIDE, flag-off commit 8041099 in /tmp/rcpinwt) fires in
+exactly two fns, +12 calls, all 22 artifacts exec-identical,
+batteries green — and does not land. VERDICT: the fn-local road
+is EXHAUSTED; the interprocedural class (CalleeSig consume-vs-
+borrow table, field-store pairing, all-exit-arm proofs — spec'd
+whole in build/rcpin-bank/REPORT.md) is the RC campaign's only
+remaining road, an arc of its own.
