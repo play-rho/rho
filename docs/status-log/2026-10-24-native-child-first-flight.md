@@ -1156,3 +1156,24 @@ ladder therefore advances one generation per hop: a new backend
 feature reaches the parked child only when a NATRUN-era compiler
 builds it (the wasmtime lane or a boot mint — both interpret
 TODAY's sources; the parked child alone lags one behind).
+
+## Session 95 (Oct 28, 03:4x): mint #4's fuel death — the audit path's own fuel law
+
+mint #4 (boot-interpreted, 2^42 fuel, the fixed tree) died at
+~5h with 'wasm trap: instruction budget exhausted' — inside the
+isel tail, the one segment no prior mint had ever reached (mint
+#3 was killed at lower; #1/#2 died at 30min) — so its duration
+was uncharted and the 2^42 estimate inherited the blind spot.
+Loss contained: the wave-2 proof had already closed through the
+wasmtime child (the chain, gen-3 parked, the commits landed);
+mint #4's only remaining value was the full-tree cross-host
+parity, which the fixture scale now carries: **zz_pareq and
+native102 built through BOTH hosts — boot's interpreted self
+road and the wasmtime module road — byte-identical artifacts**
+(same compiler sources, same logic, hosts differ; the parity law
+holds at every scale testable tonight). THE FUEL LAW: the audit
+path rides 2^46 (64x the burn observed before death), stated in
+tools/bootstrap.sh with the measurement — bump again if an
+audit ever traps there. The interpreted self-build's true total
+cost stands at >5h: the audit path's price, never the
+bootstrap's.

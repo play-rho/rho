@@ -40,4 +40,7 @@ fi
 
 echo "== level 3: the interpreted mint (AUDIT ONLY — ~3h; from-zero, zero-tools) =="
 printf 'build\nlibs/compiler/zz_selfcli.rho\nTARGET:native-mac-arm64\n' > build/selfcli.txt
-exec env RHO_FUEL=$((1<<42)) ./build/rho run libs/compiler/zz_selfcli.rho
+# measured burn (session 95): the full interpreted self-build exhausted 2^42
+# ~5h in, inside the isel tail — the audit path rides 2^46 (64x the burn
+# observed before death; bump again if an audit ever traps here)
+exec env RHO_FUEL=$((1<<46)) ./build/rho run libs/compiler/zz_selfcli.rho
