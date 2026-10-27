@@ -521,7 +521,7 @@ pub fn ser_irfn(mut b: Vec[u8], f: IrFunc) {
   });
 }
 // ---- the read side ----------------------------------------------------------
-pub struct Rd {
+pub struct RdRec {
   // string-backed (the native window's memory law: read_file
   // hands ONE owned copy; a second byte-vec + a third snapshot
   // per fragment file pushed the parallel parent past the heap
@@ -530,10 +530,10 @@ pub struct Rd {
   pub at: usize,
   pub err: string,
 }
-pub fn rd_new(b: string) -> Rd {
-  return Rd { b: b, at: 0, err: "" };
+pub fn rd_new(b: string) -> RdRec {
+  return RdRec { b: b, at: 0, err: "" };
 }
-pub fn rd_u8(mut r: Rd) -> u8 {
+pub fn rd_u8(mut r: RdRec) -> u8 {
   if r.at >= len(r.b) {
     r.err = "irser: eof";
     return 0;
@@ -542,27 +542,27 @@ pub fn rd_u8(mut r: Rd) -> u8 {
   r.at = r.at + 1;
   return v;
 }
-pub fn rd_u32(mut r: Rd) -> u32 {
+pub fn rd_u32(mut r: RdRec) -> u32 {
   let a = rd_u8(mut r) as u32;
   let b2 = rd_u8(mut r) as u32;
   let c = rd_u8(mut r) as u32;
   let d = rd_u8(mut r) as u32;
   return a | b2 << 8 | c << 16 | d << 24;
 }
-pub fn rd_i32(mut r: Rd) -> i32 {
+pub fn rd_i32(mut r: RdRec) -> i32 {
   return rd_u32(mut r) as i32;
 }
-pub fn rd_i64(mut r: Rd) -> i64 {
+pub fn rd_i64(mut r: RdRec) -> i64 {
   let lo = rd_u32(mut r) as u64;
   let hi = rd_u32(mut r) as u64;
   return (lo | hi << 32) as i64;
 }
-pub fn rd_u64(mut r: Rd) -> u64 {
+pub fn rd_u64(mut r: RdRec) -> u64 {
   let lo = rd_u32(mut r) as u64;
   let hi = rd_u32(mut r) as u64;
   return lo | hi << 32;
 }
-pub fn rd_str(mut r: Rd) -> string {
+pub fn rd_str(mut r: RdRec) -> string {
   let n = rd_u32(mut r);
   let mut bs: Vec[u8] = Vec.default();
   let mut i: u32 = 0;
@@ -576,7 +576,7 @@ pub fn rd_str(mut r: Rd) -> string {
   let v = bs.items();
   return str_from_bytes(v, n as i32);
 }
-pub fn rd_ty(mut r: Rd) -> IrTy {
+pub fn rd_ty(mut r: RdRec) -> IrTy {
   let t = rd_u8(mut r);
   if t == 0 {
     return IrTy.I8;
@@ -680,7 +680,7 @@ pub fn f64_of_bits(b: u64) -> f64 {
   }
   return v;
 }
-pub fn rd_val(mut r: Rd) -> Val {
+pub fn rd_val(mut r: RdRec) -> Val {
   let t = rd_u8(mut r);
   if t == 0 {
     return Val.Reg(rd_u32(mut r));
@@ -697,7 +697,7 @@ pub fn rd_val(mut r: Rd) -> Val {
   r.err = "irser: bad val tag";
   return Val.I64(0);
 }
-pub fn rd_bin(mut r: Rd) -> BinKind {
+pub fn rd_bin(mut r: RdRec) -> BinKind {
   let t = rd_u8(mut r);
   if t == 0 {
     return BinKind.Add;
@@ -753,7 +753,7 @@ pub fn rd_bin(mut r: Rd) -> BinKind {
   r.err = "irser: bad bin tag";
   return BinKind.Add;
 }
-pub fn rd_cmp(mut r: Rd) -> CmpKind {
+pub fn rd_cmp(mut r: RdRec) -> CmpKind {
   let t = rd_u8(mut r);
   if t == 0 {
     return CmpKind.Eq;
@@ -806,7 +806,7 @@ pub fn rd_cmp(mut r: Rd) -> CmpKind {
   r.err = "irser: bad cmp tag";
   return CmpKind.Eq;
 }
-fn rd_vals(mut r: Rd) -> Vec[Val] {
+fn rd_vals(mut r: RdRec) -> Vec[Val] {
   let n = rd_u32(mut r);
   let mut vs: Vec[Val] = Vec.default();
   let mut i: u32 = 0;
@@ -819,7 +819,7 @@ fn rd_vals(mut r: Rd) -> Vec[Val] {
 // the wide-row seat law: IrOp/Term/IrFunc never cross a call as
 // a RESULT (args ride the 12-slot window fine) — the decode side
 // writes through out-params instead (field assigns of literals)
-pub fn rd_op_into(mut r: Rd, mut ins: Inst) -> string {
+pub fn rd_op_into(mut r: RdRec, mut ins: Inst) -> string {
   let t = rd_u8(mut r);
   if t == 0 {
     ins.op = IrOp.Const(rd_val(mut r));
@@ -988,7 +988,7 @@ pub fn rd_op_into(mut r: Rd, mut ins: Inst) -> string {
   }
   return "irser: bad op tag";
 }
-pub fn rd_term_into(mut r: Rd, mut blk: IrBlock) -> string {
+pub fn rd_term_into(mut r: RdRec, mut blk: IrBlock) -> string {
   let t = rd_u8(mut r);
   if t == 0 {
     blk.term = Term.Ret(rd_val(mut r));
@@ -1018,7 +1018,7 @@ pub fn rd_term_into(mut r: Rd, mut blk: IrBlock) -> string {
   }
   return "irser: bad term tag";
 }
-pub fn rd_irfn_into(mut r: Rd, mut f: IrFunc) -> string {
+pub fn rd_irfn_into(mut r: RdRec, mut f: IrFunc) -> string {
   f.name = rd_str(mut r);
   let np = rd_u32(mut r);
   let mut i: u32 = 0;
@@ -1203,7 +1203,7 @@ fn ser_tys_rho(mut b: Vec[u8], ts: []Ty) {
     i = i + 1;
   }
 }
-pub fn rd_ty_rho(mut r: Rd) -> Ty {
+pub fn rd_ty_rho(mut r: RdRec) -> Ty {
   let t = rd_u8(mut r);
   if t == 0 {
     return Ty.Unit;
@@ -1292,7 +1292,7 @@ pub fn rd_ty_rho(mut r: Rd) -> Ty {
   r.err = "irser: bad Ty tag";
   return Ty.Err;
 }
-fn rd_tys_rho(mut r: Rd) -> []Ty {
+fn rd_tys_rho(mut r: RdRec) -> []Ty {
   let n = rd_u32(mut r);
   let mut out: Vec[Ty] = Vec.default();
   let mut i: u32 = 0;
@@ -1354,7 +1354,7 @@ pub fn ser_cmpslot(mut b: Vec[u8], c: CmpSlot) {
     },
   }
 }
-pub fn rd_cmpslot(mut r: Rd) -> CmpSlot {
+pub fn rd_cmpslot(mut r: RdRec) -> CmpSlot {
   let t = rd_u8(mut r);
   if t == 0 {
     return CmpSlot.CI32(rd_u32(mut r));
@@ -1401,7 +1401,7 @@ pub fn rd_cmpslot(mut r: Rd) -> CmpSlot {
   return CmpSlot.CI32(0);
 }
 // ---- the ELay reader (the es delta's payload; mirrors lay's ser_elay) ----
-pub fn rd_elay(mut r: Rd) -> Result[ELay, string] {
+pub fn rd_elay(mut r: RdRec) -> Result[ELay, string] {
   let nslots = rd_u32(mut r);
   let nl = rd_u32(mut r);
   let mut lanes: Vec[u32] = Vec.default();

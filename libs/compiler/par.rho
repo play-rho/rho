@@ -1982,13 +1982,27 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32) -> R
                   rt.push("mac.eprint");
                 }
                 eprintf("native: isel mac-arm64 ({} fns)\n", ordered.len() as i64);
-                let isel_res = if false && park2 > 0 {
-                  // the second fork wave (cut 2b's seat: workers
-                  // isel strided fns into private Asms, the
-                  // fragments merge by ordinal — asm_frag_merge +
-                  // the global finish_branches; unreachable while
-                  // the wave-1 gate holds)
-                  par_wave2(ordered, rt, wslots, pool, gcells, gseed, park2)
+                // WAVE-2 (LIVE): workers isel strided fns into
+                // private Asms, the fragments merge by ordinal
+                // (asm_frag_merge) and the tail finalizes against
+                // the parent's global tables — a fork refusal (the
+                // stub roads, exhaustion) falls back to the
+                // sequential module fn, the wave-1 law's own shape
+                let mut seq_fb = false;
+                let isel_res: Result[[]u8, string] = if park2 > 0 {
+                  match par_wave2(ordered, rt, wslots, pool, gcells, gseed, park2) {
+                    Result.Err(e2) => {
+                      if e2 == "par: isel fork refused" {
+                        seq_fb = true;
+                        isel_module_rt_mac_g_arm64(ordered, rt, wslots, 0, pool, gcells, gseed)
+                      } else {
+                        Result.Err(e2)
+                      }
+                    },
+                    Result.Ok(bs) => {
+                      Result.Ok(bs)
+                    },
+                  }
                 } else {
                   isel_module_rt_mac_g_arm64(ordered, rt, wslots, 0, pool, gcells, gseed)
                 };

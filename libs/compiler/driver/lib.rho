@@ -21,6 +21,7 @@ use irser;
 pub use irser.ser_irfn;
 pub use irser.rd_irfn_into;
 pub use irser.rd_new;
+pub use irser.RdRec;
 pub use irser.ser_ty_rho;
 pub use irser.rd_ty_rho;
 pub use irser.ser_cmpslot;

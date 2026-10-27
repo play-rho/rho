@@ -1103,3 +1103,30 @@ prototype commit rides the rcwt worktree (91fc264, durable in
 .git). The negative result is the deliverable: it redirects the
 RC campaign to the two named real classes with their risks
 pre-assessed.
+
+## Session 95 (Oct 28, early hours): THE BOOTSTRAP LADDER — the 3h mint demoted to audit path, and the chain that closed wave-2
+
+THE WASMTIME FIRST-MINT (the session-85 experiment finally flown):
+boot compiles the compiler to wasm in ONE SECOND (2.2MB module,
+C speed), wasmtime JITs it, and the FULL native self-build (2501
+fns, sequential — the wasm road has no fork) runs in 4:16 —
+**42x under the 3h interpreted mint**. tools/bootstrap.sh lands
+the ladder as law: parked child -> wasmtime first-mint ->
+interpreted mint (audit only, zero-tools from-zero). A fresh
+machine is ~5.5 minutes to a parked toolchain: make (1 min) +
+build (1s) + wasmtime (4:16) + park.
+
+THE CHAIN (child7 := the wasmtime-minted child, today's sources
+whole): fixture pair BYTE-EQUAL + exec; full par (wave-1+2)
+206s exit 0 — the flip's fork-isel road runs the whole tree;
+full seq 717s; **THE WAVE-2 BYTE LAW: ZERO DIFF** (PARK:4 ==
+PARK:0); gen-3 PARKED to build/ring (the pre-wave2 child kept
+beside it). All three timings rode a machine sharing a core with
+mint #4 — honest contention, stated. The flip's whole-tree
+compile now holds across THREE provenances: the wasmtime-minted
+child (this chain), the boot-interpreted mint #4 (in flight,
+past lower+rewrites at press time), and the lower fix's own
+red/green ladder. When mint #4 lands its child must be
+byte-identical to the wasmtime child (same sources, same compiler
+logic, hosts differ) — the cross-host parity check the byte law
+predicts; a diff there is a finding, not a nuisance.
