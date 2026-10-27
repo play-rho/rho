@@ -1388,6 +1388,24 @@ test "method receivers bind the owner instance" {
     },
   }
 }
+test "a self-less generic associated ctor binds from want inside an impl body" {
+  // §25 + W.0.3.0a: the instance-from-want law holds inside a
+  // trait-impl member body too — the ctor's generic-ness rides the
+  // OWNER's declared gparams, never the member node's own graft
+  // state, so the consumer impl may sit BEFORE the ctor's impl
+  // (the hazard order: boot once refused exactly this file order —
+  // "field 'items' is 'G[i32]' but the initializer has type
+  // 'Self'" — until pick_overload took its arity from the owner;
+  // check_src's graph carries no std, so the row brings its own
+  // generic struct — the both-roads std-shape pin is
+  // tests/diag/vec_default_impl_body_test.rho)
+  match check.check_src("struct G[T] { v: i32, }\nstruct Wrap { items: G[i32], }\nimpl Default for Wrap { fn default() -> Self { return Wrap { items: G.default() }; } }\nimpl[T] Default for G[T] { fn default() -> Self { return G[T] { v: 0 }; } }\nfn main() -> i32 { let w = Wrap.default(); return w.items.v; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      assert(false);
+    },
+  }
+}
 test "bare variants refine by the scrutinee and the consumer" {
   // or-pattern over bare unit variants: they are not binders
   match check.check_src("enum Color { Red, Green, Blue }\nfn color_n(c: Color) -> i32 {\n  match c {\n    Red | Blue => { return 1; },\n    Green => { return 2; },\n  }\n}\nfn main() -> i32 { return 0; }") {

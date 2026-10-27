@@ -233,6 +233,45 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
         }
     }
     if (hits == 1) {
+        // §25 (the self lane's own law, check/lib.rho's twin): the
+        // generic-ness of a self-less associated ctor rides the
+        // OWNER's declared gparams. An impl member's own [T]
+        // grafts in the impl-bodies pass of its HOME module — a
+        // consumer's impl body can check before that pass pins the
+        // node, so gparams sit empty and the raw SelfT ret escapes.
+        // Graft the owner's gparams and stamp Self with the owner
+        // instance over fresh tvars here (the later graft sees them
+        // seated and skips — idempotent, the annotation pass's own
+        // law for struct methods).
+        if (!ALEN(hit->fn->u.fn.gparams) && hit->fn->u.fn.owner.id) {
+            TypeSym *ots = ck_lookup_type(c, c->cur_mod,
+                                          hit->fn->u.fn.owner);
+            if (ots && ots->decl->kind == ND_STRUCT
+                && ALEN(ots->decl->u.struct_.gparams)) {
+                Subst *osubs = NULL;
+                Ty **tinst = NULL;
+                for (usize g = 0;
+                     g < ALEN(ots->decl->u.struct_.gparams); g++) {
+                    GParam gp = ots->decl->u.struct_.gparams[g];
+                    Ty *tv = ty_var(gp.name);
+                    Subst s = { gp.name, tv };
+                    APUSH(osubs, s);
+                    APUSH(tinst, tv);
+                    APUSH(hit->fn->u.fn.gparams, gp);
+                }
+                Subst sf = { SYM_NONE,
+                             ty_app(hit->fn->u.fn.owner, tinst) };
+                APUSH(osubs, sf);
+                for (usize p = 0; p < ALEN(hit->fn->u.fn.params); p++)
+                    if (hit->fn->u.fn.params[p].ty)
+                        hit->fn->u.fn.params[p].ty =
+                            ck_subst_ty(c, hit->fn->u.fn.params[p].ty,
+                                        osubs);
+                if (hit->fn->u.fn.ret)
+                    hit->fn->u.fn.ret =
+                        ck_subst_ty(c, hit->fn->u.fn.ret, osubs);
+            }
+        }
         if (ALEN(hit->fn->u.fn.gparams)) {
             Ty **tgs = subst_targets(c, hit->fn, hit_subs);
             // inside another generic's template body a tvar target
