@@ -5,10 +5,14 @@
 // through boot's interpreter. The language has no argv yet, so
 // the file IS the argv. Verbs: run (boot's drv_run law), test
 // (the runner's exit law), build (the artifact + the symbol
-// policy: <path>.wasm, and <path>.wat when w rides the flags).
+// policy: <path>.wasm, and <path>.wat when w rides the flags),
+// ckdigest (the check-cache digest mint — docs/check-cache.md
+// C-1: drop build/ck-manifest beside a normal check, inert).
 use std.io;
 use std.collections.Vec;
 use driver;
+use driver.CACHE_VER;
+use ckcache;
 use par;
 use runner;
 use backends.wasm.emit_wat;
@@ -332,6 +336,27 @@ fn main() -> i32 {
                 return 0;
               },
             }
+          },
+        }
+      }
+      // the check-cache digest mint (docs/check-cache.md cut
+      // C-1): load + check the tree, mint the source/interface/
+      // order-frame/fold-prefix digests, drop build/ck-manifest —
+      // INERT (no reader exists; the replay is C-2's). SET:
+      // lines ride like the build road's --set (they are key
+      // elements, §2(4))
+      if verb == "ckdigest" {
+        if npaths != 1 {
+          eprintf("rho-self: ckdigest takes one path\n");
+          return 2;
+        }
+        match ckcache.verb_ckdigest(live[0], CACHE_VER, setn, setv) {
+          Result.Err(e) => {
+            eprintf("{}: {}\n", live[0], e);
+            return 1;
+          },
+          Result.Ok(_) => {
+            return 0;
           },
         }
       }

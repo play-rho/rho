@@ -74,6 +74,10 @@ use ir.Layouts;
 use check.FnSym;
 use check.ModSyms;
 use check.Sem;
+use ckcache;
+use ckcache.DgRow;
+use std.io;
+use std.hash.fnv1a64;
 use check.TypeSym;
 use std.collections.Vec;
 // white-box blocks live HERE — the facade is its own root, so
@@ -1514,4 +1518,249 @@ test "the line table edges: empty and multi-line texts" {
   assert(parse.p_line_of(p2, 7) == 3);
   assert(parse.p_line_of(p2, 8) == 3);
   assert(parse.p_line_of(p2, 99999) == 3);
+}
+// ---- the check-cache digest mint (docs/check-cache.md C-1) ------------------------------
+//
+// The proof seat the roadmap names (battery_front's own): the
+// determinism rows (same tree twice, byte-identical digests) and
+// the sensitivity battery (a dep BODY edit leaves every iface
+// unchanged while the owner's source digest moves and consumers
+// still hit; a signature edit flips exactly the owning module's
+// iface and the dependents' keys per the key law; the fold-prefix
+// backstop catches the private-const edit no interface digest
+// sees; a new use edge re-frames the order). Red/green is pure
+// digest compare — the mint reads nothing (C-1: inert).
+fn ckb_put(name: string, text: string) {
+  match io.write_file("build/" + name, text) {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      panic("ckb fixture: " + e);
+    },
+  }
+}
+// the fixture tree: main (root, a private const MP) uses mid (a
+// pub const + a private const + the consumer fn) uses dep (a pub
+// struct, a pub const, a private const, the editable fn). Frame
+// order [main, mid, dep] — root first, the closure in pre-order.
+fn ckb_dep(body: string) {
+  ckb_put("ckm_dep.rho", "pub struct DBox { pub v: i32 }\npub const DK: i32 = 7;\nconst DP: i32 = 11;\npub fn dep_pub(x: i32) -> i32 { " + body + " }\n");
+}
+fn ckb_dep_sig() {
+  ckb_put("ckm_dep.rho", "pub struct DBox { pub v: i32 }\npub const DK: i32 = 7;\nconst DP: i32 = 11;\npub fn dep_pub(x: i32, y: i32) -> i32 { return x + y + DP + DK; }\n");
+}
+fn ckb_mid(mk_pub: i32) {
+  ckb_put("ckm_mid.rho", "use ckm_dep;\npub const MK_PUB: i32 = " + format("{}", mk_pub) + ";\nconst MK: i32 = 11;\npub fn use_mid(x: i32) -> i32 { return x + MK + ckm_dep.dep_pub(x); }\n");
+}
+fn ckb_mid_arity2() {
+  ckb_put("ckm_mid.rho", "use ckm_dep;\npub const MK_PUB: i32 = 7;\nconst MK: i32 = 11;\npub fn use_mid(x: i32) -> i32 { return x + MK + ckm_dep.dep_pub(x, 2); }\n");
+}
+fn ckb_main(mp: i32, extra: bool) {
+  if extra {
+    ckb_put("ckm_main.rho", "use ckm_mid;\nuse ckm_extra;\nconst MP: i32 = " + format("{}", mp) + ";\npub fn main() -> i32 { return ckm_mid.use_mid(1); }\n");
+  } else {
+    ckb_put("ckm_main.rho", "use ckm_mid;\nconst MP: i32 = " + format("{}", mp) + ";\npub fn main() -> i32 { return ckm_mid.use_mid(1); }\n");
+  }
+}
+fn ckb_tree(dep_body: string, mk_pub: i32, mp: i32) {
+  ckb_dep(dep_body);
+  ckb_mid(mk_pub);
+  ckb_main(mp, false);
+}
+fn ckb_ck(entry: string) -> Ck {
+  let g = match modsys.load(entry) {
+    Result.Ok(g) => g,
+    Result.Err(e) => {
+      panic("ckb load: " + e);
+    },
+  };
+  let c0 = match check.check_graph(g) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("ckb check: " + e);
+    },
+  };
+  let ck = match check.check_all(c0) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("ckb check_all: " + e);
+    },
+  };
+  return ck;
+}
+fn ckb_rows(ck: Ck) -> Vec[DgRow] {
+  let names: Vec[string] = Vec.default();
+  let vals: Vec[string] = Vec.default();
+  let r = match ckcache.digest_rows(ck, "ckb", ck.road, false, names, vals) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("ckb digest: " + e);
+    },
+  };
+  return r;
+}
+fn ckb_manifest(ck: Ck) -> string {
+  let names: Vec[string] = Vec.default();
+  let vals: Vec[string] = Vec.default();
+  let t = match ckcache.manifest_text(ck, "ckb", ck.road, false, names, vals) {
+    Result.Ok(t) => t,
+    Result.Err(e) => {
+      panic("ckb manifest: " + e);
+    },
+  };
+  return t;
+}
+test "ckcache: the rolling fnv is std.hash's fnv1a64" {
+  let s = "ckb-rho-digest-probe";
+  let mut b = make([]u8, len(s), 0);
+  let mut i: usize = 0;
+  while i < len(s) {
+    b[i] = s[i];
+    i = i + 1;
+  }
+  assert(ckcache.fnv_of_text(s) == fnv1a64(b));
+}
+test "ckcache: determinism — the same tree twice, byte-identical digests" {
+  ckb_tree("return x + DP + DK;", 7, 5);
+  // two cold walks, two independent graphs and checker states
+  let ck1 = ckb_ck("build/ckm_main.rho");
+  let ck2 = ckb_ck("build/ckm_main.rho");
+  assert(ckb_manifest(ck1) == ckb_manifest(ck2));
+  let r1 = ckb_rows(ck1);
+  let r2 = ckb_rows(ck2);
+  assert(r1.len() == 3);
+  assert(r2.len() == 3);
+  let mut i: usize = 0;
+  while i < 3 {
+    assert(r1.get(i).get().path == r2.get(i).get().path);
+    assert(r1.get(i).get().src == r2.get(i).get().src);
+    assert(r1.get(i).get().iface == r2.get(i).get().iface);
+    assert(r1.get(i).get().key == r2.get(i).get().key);
+    assert(r1.get(i).get().foldp == r2.get(i).get().foldp);
+    i = i + 1;
+  }
+  // the order frame: root first, the use closure in pre-order
+  assert(r1.get(0).get().path == "build/ckm_main.rho");
+  assert(r1.get(1).get().path == "build/ckm_mid.rho");
+  assert(r1.get(2).get().path == "build/ckm_dep.rho");
+}
+test "ckcache: a dep body edit leaves every iface unchanged, consumers still hit" {
+  ckb_tree("return x + DP + DK;", 7, 5);
+  let ra = ckb_rows(ckb_ck("build/ckm_main.rho"));
+  ckb_dep("let t = x + DP;\n  return t + DK;");
+  let rb = ckb_rows(ckb_ck("build/ckm_main.rho"));
+  assert(ra.len() == rb.len());
+  // BODIES ARE EXCLUDED: every module's interface digest is
+  // unchanged (§2 — that exclusion is the entire win)
+  assert(ra.get(0).get().iface == rb.get(0).get().iface);
+  assert(ra.get(1).get().iface == rb.get(1).get().iface);
+  assert(ra.get(2).get().iface == rb.get(2).get().iface);
+  // the edited module's source digest moves; the others' do not
+  assert(ra.get(0).get().src == rb.get(0).get().src);
+  assert(ra.get(1).get().src == rb.get(1).get().src);
+  assert(ra.get(2).get().src != rb.get(2).get().src);
+  // the consumers' keys still hit — no closure iface, no fold
+  // prefix, no frame element moved
+  assert(ra.get(0).get().key == rb.get(0).get().key);
+  assert(ra.get(1).get().key == rb.get(1).get().key);
+  // the owner's own key misses (its own source digest moved)
+  assert(ra.get(2).get().key != rb.get(2).get().key);
+  // and no fold prefix moved (no const changed anywhere)
+  assert(ra.get(0).get().foldp == rb.get(0).get().foldp);
+  assert(ra.get(1).get().foldp == rb.get(1).get().foldp);
+  assert(ra.get(2).get().foldp == rb.get(2).get().foldp);
+}
+test "ckcache: a signature edit flips exactly the owner's iface, dependents' keys move" {
+  ckb_tree("return x + DP + DK;", 7, 5);
+  let ra = ckb_rows(ckb_ck("build/ckm_main.rho"));
+  // the signature edit forces the call site's edit (mid's BODY
+  // changes, never its own signature)
+  ckb_dep_sig();
+  ckb_mid_arity2();
+  let rb = ckb_rows(ckb_ck("build/ckm_main.rho"));
+  assert(ra.len() == rb.len());
+  // exactly the owning module's interface digest flips; main's
+  // and mid's signature surfaces are unchanged
+  assert(ra.get(0).get().iface == rb.get(0).get().iface);
+  assert(ra.get(1).get().iface == rb.get(1).get().iface);
+  assert(ra.get(2).get().iface != rb.get(2).get().iface);
+  // source moved where text moved: dep's signature, mid's call
+  assert(ra.get(0).get().src == rb.get(0).get().src);
+  assert(ra.get(1).get().src != rb.get(1).get().src);
+  assert(ra.get(2).get().src != rb.get(2).get().src);
+  // the key law: every module whose closure carries dep misses
+  // (main transitively, mid directly, dep through its own src)
+  assert(ra.get(0).get().key != rb.get(0).get().key);
+  assert(ra.get(1).get().key != rb.get(1).get().key);
+  assert(ra.get(2).get().key != rb.get(2).get().key);
+  // no const changed: every fold prefix holds
+  assert(ra.get(0).get().foldp == rb.get(0).get().foldp);
+  assert(ra.get(1).get().foldp == rb.get(1).get().foldp);
+  assert(ra.get(2).get().foldp == rb.get(2).get().foldp);
+}
+test "ckcache: a pub const value edit rides the iface and cascades through the fold prefix" {
+  ckb_tree("return x + DP + DK;", 7, 5);
+  let ra = ckb_rows(ckb_ck("build/ckm_main.rho"));
+  ckb_tree("return x + DP + DK;", 9, 5);
+  let rb = ckb_rows(ckb_ck("build/ckm_main.rho"));
+  // the folded VALUE rides the owner's iface (§2: a dep const's
+  // value is consumer-visible through the comptime fold); the
+  // other ifaces hold
+  assert(ra.get(0).get().iface == rb.get(0).get().iface);
+  assert(ra.get(1).get().iface != rb.get(1).get().iface);
+  assert(ra.get(2).get().iface == rb.get(2).get().iface);
+  assert(ra.get(0).get().src == rb.get(0).get().src);
+  assert(ra.get(1).get().src != rb.get(1).get().src);
+  assert(ra.get(2).get().src == rb.get(2).get().src);
+  // main misses through its closure pair; mid through its own
+  // src; dep — past the const in fold order — misses through
+  // §2(6) (only const-affecting edits cascade through (6))
+  assert(ra.get(0).get().key != rb.get(0).get().key);
+  assert(ra.get(1).get().key != rb.get(1).get().key);
+  assert(ra.get(2).get().key != rb.get(2).get().key);
+  // the prefix at seats BEFORE the const's module holds; the
+  // seats after it move
+  assert(ra.get(0).get().foldp == rb.get(0).get().foldp);
+  assert(ra.get(1).get().foldp == rb.get(1).get().foldp);
+  assert(ra.get(2).get().foldp != rb.get(2).get().foldp);
+}
+test "ckcache: the fold-prefix backstop — a private const edit no iface sees" {
+  ckb_tree("return x + DP + DK;", 7, 5);
+  let ra = ckb_rows(ckb_ck("build/ckm_main.rho"));
+  // MP is private and read by no one: invisible to every
+  // interface digest, caught only by the rolling prefix
+  ckb_tree("return x + DP + DK;", 7, 6);
+  let rb = ckb_rows(ckb_ck("build/ckm_main.rho"));
+  assert(ra.get(0).get().iface == rb.get(0).get().iface);
+  assert(ra.get(1).get().iface == rb.get(1).get().iface);
+  assert(ra.get(2).get().iface == rb.get(2).get().iface);
+  assert(ra.get(0).get().src != rb.get(0).get().src);
+  assert(ra.get(1).get().src == rb.get(1).get().src);
+  assert(ra.get(2).get().src == rb.get(2).get().src);
+  // the backstop: every seat after main's turn refuses
+  assert(ra.get(0).get().key != rb.get(0).get().key);
+  assert(ra.get(1).get().key != rb.get(1).get().key);
+  assert(ra.get(2).get().key != rb.get(2).get().key);
+  assert(ra.get(0).get().foldp == rb.get(0).get().foldp);
+  assert(ra.get(1).get().foldp != rb.get(1).get().foldp);
+  assert(ra.get(2).get().foldp != rb.get(2).get().foldp);
+}
+test "ckcache: a new use edge re-frames the order — the whole-graph refuse" {
+  ckb_tree("return x + DP + DK;", 7, 5);
+  ckb_put("ckm_extra.rho", "pub fn extra_fn() -> i32 { return 1; }\n");
+  let cka = ckb_ck("build/ckm_main.rho");
+  ckb_main(5, true);
+  let ckb = ckb_ck("build/ckm_main.rho");
+  // §2(5): the ordered module-path list digest moves with the
+  // frame — one compare refuses the whole graph
+  assert(ckcache.order_frame_digest(cka) != ckcache.order_frame_digest(ckb));
+  let ra = ckb_rows(cka);
+  let rb = ckb_rows(ckb);
+  assert(ra.len() == 3);
+  assert(rb.len() == 4);
+  // mid's and dep's interfaces are unchanged (their text never
+  // moved); main's OWN iface moves with its binding map (§2: the
+  // use/reexport binding map is an interface element) — the frame
+  // is the whole-graph refusal, not any single surface
+  assert(ra.get(1).get().iface == rb.get(1).get().iface);
+  assert(ra.get(2).get().iface == rb.get(2).get().iface);
 }

@@ -1,0 +1,661 @@
+// compiler.ckcache — the check-side cache's DIGEST MINT (docs/
+// check-cache.md, cut C-1): a pure function over the CHECKED
+// module graph that computes, per module, the source digest (§2(1)
+// — over the NORMALIZED text, the parse input, never the raw
+// file), the interface digest (§2 THE KEY LAW — the exported
+// signature surface: bodies excluded, derived summaries riding in
+// place of source where they are what consumers observe: folded
+// const values, has-default bits), the order-frame digest (§2(5)
+// — the ordered module-path list of g.modules), and the
+// fold-prefix digest (§2(6) — the soundness backstop the bare-
+// name const map forces). C-1 is INERT BY LAW: the mint writes
+// one file and nothing reads it; check itself is untouched; the
+// replay is C-2's, the rebase C-3's.
+//
+// The mint drops build/ck-manifest (flat beside the build): a
+// directory under build/ cannot be created from the interpreted
+// or wasm roads (std/process's mkdir is refusal-by-value off the
+// native seats), and C-1 has no reader to please. C-2's store
+// (records, checksums, the atomic rewrite) moves the manifest to
+// §5's build/ck/ with the directory law of its own gate.
+//
+// This module never `use driver` (the par.rho extraction law,
+// session 95: a use-driver closure pulling the body forked
+// interpreter children over an arena cliff) — the version tag
+// rides IN as a parameter; the caller owns driver.CACHE_VER.
+use modsys;
+use modsys.Module;
+use modsys.Binding;
+use parse.Node;
+use parse.NodeKind;
+use parse.GParam;
+use ty.Ty;
+use ty.render;
+use check;
+use check.Ck;
+use check.CVal;
+use lex;
+use std.io;
+use std.collections.Map;
+use std.collections.Vec;
+// ---- the rolling fnv (std/hash/lib.rho:7's own constants, stepped in place) -----------
+//
+// r_bytes from r_init over a string IS fnv1a64 over those bytes
+// (the battery row pins the equivalence); 0x1f closes a field,
+// 0x1e closes a record — the stream is unambiguous (no rho
+// identifier, path, or rendered type contains either byte).
+fn r_init() -> u64 {
+  return 14695981039346656037;
+}
+fn r_step(h: u64, b: u8) -> u64 {
+  return (h ^ b as u64) * 1099511628211;
+}
+fn r_bytes(h: u64, s: string) -> u64 {
+  let mut hh = h;
+  let mut i: usize = 0;
+  while i < len(s) {
+    hh = r_step(hh, s[i]);
+    i = i + 1;
+  }
+  return hh;
+}
+fn r_f(h: u64, s: string) -> u64 {
+  return r_step(r_bytes(h, s), 31);
+}
+fn r_n(h: u64, v: u64) -> u64 {
+  return r_f(h, format("{}", v));
+}
+fn r_e(h: u64) -> u64 {
+  return r_step(h, 30);
+}
+fn dg_hex(v: u64) -> string {
+  return format("{:016x}", v);
+}
+// fnv1a64 over a text — the named primitive itself, exposed so
+// the battery pins the rolling form against it
+pub fn fnv_of_text(s: string) -> u64 {
+  return r_bytes(r_init(), s);
+}
+// ---- the small canonical encoders -------------------------------------------------------
+// a folded const's canonical text; a string rides length-first
+// so no value can fake the next field
+fn cval_text(v: CVal) -> string {
+  match v {
+    CVal.VI(i) => {
+      return "i" + format("{}", i);
+    },
+    CVal.VU(u) => {
+      return "u" + format("{}", u);
+    },
+    CVal.VF(f) => {
+      return "f" + format("{}", f);
+    },
+    CVal.VB(b) => {
+      if b {
+        return "b1";
+      }
+      return "b0";
+    },
+    CVal.VS(s) => {
+      return "s" + format("{}", len(s)) + ":" + s;
+    },
+  }
+}
+fn ty_text(t: Option[Ty]) -> string {
+  match t {
+    Option.Some(tt) => {
+      return render(tt);
+    },
+    Option.None => {
+      return "<none>";
+    },
+  }
+}
+// gparams with bounds (§2: "gparams (with bounds)")
+fn r_gparams(h: u64, gps: Vec[GParam]) -> u64 {
+  let mut hh = h;
+  hh = r_n(hh, gps.len() as u64);
+  let mut i: usize = 0;
+  while i < gps.len() {
+    let g = gps.get(i).get();
+    hh = r_f(hh, g.name);
+    hh = r_n(hh, g.bounds.len() as u64);
+    let mut j: usize = 0;
+    while j < g.bounds.len() {
+      hh = r_f(hh, g.bounds.get(j).get());
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  return hh;
+}
+// every fn/method signature row — name, owner, gparams, param
+// types + mut/variadic bits, ret. Param NAMES are excluded:
+// invisible to callers, and excluding them is what makes a
+// rename a non-event (§2)
+fn r_sig(h: u64, f: Node) -> u64 {
+  let mut hh = h;
+  hh = r_f(hh, f.name);
+  hh = r_f(hh, f.owner);
+  hh = r_gparams(hh, f.gparams);
+  hh = r_n(hh, f.params.len() as u64);
+  let mut i: usize = 0;
+  while i < f.params.len() {
+    let p = f.params.get(i).get();
+    hh = r_f(hh, ty_text(p.ty));
+    if p.is_mut {
+      hh = r_f(hh, "mut");
+    } else {
+      hh = r_f(hh, "cnst");
+    }
+    if p.variadic {
+      hh = r_f(hh, "var");
+    } else {
+      hh = r_f(hh, "fix");
+    }
+    i = i + 1;
+  }
+  hh = r_f(hh, ty_text(f.ret));
+  return hh;
+}
+// the use/reexport binding map — a facade's pub use changes how
+// ITS items resolve for importers (§2); key-slot order is a pure
+// function of the inserted set (std.collections' open-addressed
+// table over the deterministic string hash)
+fn r_binding_map(h: u64, mp: Map[Binding, string]) -> u64 {
+  let mut hh = h;
+  hh = r_n(hh, mp.len() as u64);
+  let ks = mp.keys();
+  let mut i: usize = 0;
+  while i < ks.len() {
+    let b = mp.get(ks.get(i).get()).get();
+    hh = r_f(hh, b.name);
+    if b.is_module {
+      hh = r_f(hh, "M");
+      hh = r_f(hh, b.m.get().path);
+    } else {
+      hh = r_f(hh, "I");
+      hh = r_f(hh, b.home.get().path);
+      hh = r_f(hh, b.item.get().name);
+    }
+    i = i + 1;
+  }
+  return hh;
+}
+// ---- the digests ------------------------------------------------------------------------
+// §2(1): M's source digest — over the NORMALIZED text (the parse
+// input, not the raw file); a comment-only or line-ending edit
+// that normalize erases moves nothing
+pub fn src_digest(path: string) -> Result[u64, string] {
+  let raw = match io.read_file(path) {
+    Result.Ok(t) => t,
+    Result.Err(e) => {
+      return Result.Err("cannot read '" + path + "': " + e);
+    },
+  };
+  let norm = match lex.normalize(raw) {
+    Result.Ok(t) => t,
+    Result.Err(e) => {
+      return Result.Err(path + ": " + e);
+    },
+  };
+  return Result.Ok(fnv_of_text(norm));
+}
+// §2 THE INTERFACE DIGEST: fnv1a64 over, in decl order, the
+// module path; every pub type decl's signature surface (name,
+// gparams with bounds, field names/types/visibility, variant
+// rows, trait member signatures plus a has-default bit); every
+// fn/method signature; every impl decl ((trait, target, targs,
+// gparams) plus the provided-method name set); every pub const's
+// name AND FOLDED VALUE; every extern's name + type; the
+// use/reexport binding map. BODIES ARE EXCLUDED — that exclusion
+// is the entire win. Methods gather closure-wide regardless of
+// pub (syms' own candidate law), so every fn/method rides; types
+// and consts are pub-only per the law; statics are module-private
+// and never ride. A pub const whose bare name an earlier module
+// or the prelude seed already seated carries the SEATED value —
+// the reading every consumer's fold observes.
+pub fn iface_digest(ck: Ck, m: Module) -> u64 {
+  let mut h = r_init();
+  h = r_f(h, m.path);
+  let mut di: usize = 0;
+  while di < m.pf.decls.len() {
+    let d = m.pf.decls.get(di).get();
+    if d.kind == NodeKind.Fn {
+      h = r_f(h, "fn");
+      h = r_sig(h, d);
+      h = r_e(h);
+    } else if d.kind == NodeKind.StructDecl {
+      if d.is_pub {
+        h = r_f(h, "struct");
+        h = r_f(h, d.name);
+        h = r_gparams(h, d.gparams);
+        let mut fi: usize = 0;
+        while fi < d.fields.len() {
+          let fl = d.fields.get(fi).get();
+          h = r_f(h, fl.name);
+          h = r_f(h, render(fl.ty));
+          if fl.is_pub {
+            h = r_f(h, "pub");
+          } else {
+            h = r_f(h, "prv");
+          }
+          fi = fi + 1;
+        }
+        h = r_e(h);
+      }
+    } else if d.kind == NodeKind.EnumDecl {
+      if d.is_pub {
+        h = r_f(h, "enum");
+        h = r_f(h, d.name);
+        h = r_gparams(h, d.gparams);
+        let mut vi: usize = 0;
+        while vi < d.variants.len() {
+          let vd = d.variants.get(vi).get();
+          h = r_f(h, vd.name);
+          h = r_n(h, vd.form as u64);
+          h = r_n(h, vd.tuple_tys.len() as u64);
+          let mut ti: usize = 0;
+          while ti < vd.tuple_tys.len() {
+            h = r_f(h, render(vd.tuple_tys.get(ti).get()));
+            ti = ti + 1;
+          }
+          h = r_n(h, vd.fields.len() as u64);
+          let mut fi2: usize = 0;
+          while fi2 < vd.fields.len() {
+            let fl2 = vd.fields.get(fi2).get();
+            h = r_f(h, fl2.name);
+            h = r_f(h, render(fl2.ty));
+            if fl2.is_pub {
+              h = r_f(h, "pub");
+            } else {
+              h = r_f(h, "prv");
+            }
+            fi2 = fi2 + 1;
+          }
+          vi = vi + 1;
+        }
+        h = r_e(h);
+      }
+    } else if d.kind == NodeKind.TraitDecl {
+      if d.is_pub {
+        h = r_f(h, "trait");
+        h = r_f(h, d.name);
+        h = r_gparams(h, d.gparams);
+        let mut mi2: usize = 0;
+        while mi2 < d.members.len() {
+          let mm = d.members.get(mi2).get();
+          if mm.kind == NodeKind.Fn {
+            h = r_f(h, "m");
+            h = r_sig(h, mm);
+            // the has-default bit (a body is a default)
+            match mm.body {
+              Option.Some(_) => {
+                h = r_f(h, "def1");
+              },
+              Option.None => {
+                h = r_f(h, "def0");
+              },
+            }
+          }
+          mi2 = mi2 + 1;
+        }
+        h = r_e(h);
+      }
+    } else if d.kind == NodeKind.ImplDecl {
+      h = r_f(h, "impl");
+      let mut tp = "";
+      let mut si: usize = 0;
+      while si < d.trait_segs.len() {
+        if si > 0 {
+          tp = tp + ".";
+        }
+        tp = tp + d.trait_segs.get(si).get();
+        si = si + 1;
+      }
+      h = r_f(h, tp);
+      h = r_f(h, d.target);
+      h = r_n(h, d.targs.len() as u64);
+      let mut ti2: usize = 0;
+      while ti2 < d.targs.len() {
+        h = r_f(h, d.targs.get(ti2).get());
+        ti2 = ti2 + 1;
+      }
+      h = r_gparams(h, d.gparams);
+      if d.derived {
+        h = r_f(h, "d1");
+      } else {
+        h = r_f(h, "d0");
+      }
+      // the provided-method NAME SET, decl order (deterministic)
+      let mut ki: usize = 0;
+      while ki < d.methods.len() {
+        let mm2 = d.methods.get(ki).get();
+        match mm2.body {
+          Option.Some(_) => {
+            h = r_f(h, mm2.name);
+          },
+          Option.None => {},
+        }
+        ki = ki + 1;
+      }
+      h = r_e(h);
+    } else if d.kind == NodeKind.ConstDecl {
+      if d.is_pub {
+        h = r_f(h, "const");
+        h = r_f(h, d.name);
+        match ck.consts.get(d.name) {
+          Option.Some(v) => {
+            h = r_f(h, cval_text(v));
+          },
+          Option.None => {
+            h = r_f(h, "<unfolded>");
+          },
+        }
+        h = r_e(h);
+      }
+    } else if d.kind == NodeKind.ExternDecl {
+      h = r_f(h, "extern");
+      h = r_f(h, d.name);
+      h = r_f(h, ty_text(d.ty_ann));
+      h = r_e(h);
+    }
+    di = di + 1;
+  }
+  h = r_f(h, "imports");
+  h = r_binding_map(h, m.imports);
+  h = r_f(h, "reexports");
+  h = r_binding_map(h, m.reexports);
+  return h;
+}
+// §2(5) THE ORDER FRAME: the ordered module-path list digest of
+// g.modules — an edit that adds a use edge re-frames everything;
+// refuse whole, one compare, rare
+pub fn order_frame_digest(ck: Ck) -> u64 {
+  let mut h = r_init();
+  let mut i: usize = 0;
+  while i < ck.g.modules.len() {
+    h = r_f(h, ck.g.modules.get(i).get().path);
+    i = i + 1;
+  }
+  return h;
+}
+// §2(4): the road + set-map digest — the road (ck.road 0..3) and
+// the set-map name→value list with the threads flag are key
+// elements (the wasm road's pre-puts fold per build)
+pub fn setmap_digest(road: i32, threads: bool, setn: Vec[string], setv: Vec[string]) -> u64 {
+  let mut h = r_init();
+  h = r_n(h, road as u64);
+  if threads {
+    h = r_f(h, "t1");
+  } else {
+    h = r_f(h, "t0");
+  }
+  h = r_n(h, setn.len() as u64);
+  let mut i: usize = 0;
+  while i < setn.len() {
+    h = r_f(h, setn.get(i).get());
+    h = r_f(h, setv.get(i).get());
+    i = i + 1;
+  }
+  return h;
+}
+// §2(6) THE FOLD-PREFIX DIGEST: a rolling fnv over (path, const
+// name, folded value) for every const folded before M's turn,
+// replayed in the walk's own order (g.modules order, decl order
+// within the module, first-wins). Row i holds the digest after
+// modules [0..i) — strictly before module i's turn. A name the
+// prelude seed or the road's pre-puts already seated folds
+// nowhere (the walk skips it); the replay attributes the row to
+// the declaring module WITH THE SEATED VALUE — the reading every
+// later fold reads, which is the sound attribution: an init edit
+// that does not move the seated value moves no digest, exactly
+// as no fold observed it.
+pub fn fold_prefixes(ck: Ck) -> Vec[u64] {
+  let mut out: Vec[u64] = Vec.default();
+  let mut seen: Map[bool, string] = Map.default();
+  let mut h = r_init();
+  let mut mi: usize = 0;
+  while mi < ck.g.modules.len() {
+    out.push(h);
+    let m = ck.g.modules.get(mi).get();
+    let mut di: usize = 0;
+    while di < m.pf.decls.len() {
+      let d = m.pf.decls.get(di).get();
+      if d.kind == NodeKind.ConstDecl {
+        if !seen.has(d.name) {
+          match ck.consts.get(d.name) {
+            Option.Some(v) => {
+              h = r_f(h, m.path);
+              h = r_f(h, d.name);
+              h = r_f(h, cval_text(v));
+              seen.put(d.name, true);
+            },
+            Option.None => {},
+          }
+        }
+      }
+      di = di + 1;
+    }
+    mi = mi + 1;
+  }
+  return out;
+}
+// §2 THE STATE-IN-KEY LAW, CHECK SIDE: key(M) folds (1) src(M);
+// (2) every (D.path, iface(D)) of M's use/reexport closure in
+// closure order; (3) the version tag; (4) the road+set-map
+// digest; (5) the order frame; (6) the fold prefix at M's seat
+pub fn key_digest(m: Module, ifaces: Map[string, string], src: u64, ver: string, sm: u64, of: u64, fp: u64) -> u64 {
+  let mut h = r_init();
+  h = r_f(h, ver);
+  h = r_n(h, src);
+  let mut i: usize = 0;
+  while i < m.closure.len() {
+    let cm = m.closure.get(i).get();
+    h = r_f(h, cm.path);
+    match ifaces.get(cm.path) {
+      Option.Some(ix) => {
+        h = r_f(h, ix);
+      },
+      Option.None => {
+        h = r_f(h, "<miss>");
+      },
+    }
+    i = i + 1;
+  }
+  h = r_n(h, sm);
+  h = r_n(h, of);
+  h = r_n(h, fp);
+  return h;
+}
+// ---- the manifest ------------------------------------------------------------------------
+pub struct DgRow {
+  pub path: string,
+  pub src: u64,
+  pub iface: u64,
+  pub key: u64,
+  pub foldp: u64,
+}
+// every module's four digests, g.modules order. Pure: no reads,
+// no writes — the battery's determinism/sensitivity rows and the
+// verb share this one body.
+pub fn digest_rows(ck: Ck, ver: string, road: i32, threads: bool, setn: Vec[string], setv: Vec[string]) -> Result[Vec[DgRow], string] {
+  let sm = setmap_digest(road, threads, setn, setv);
+  let of = order_frame_digest(ck);
+  let fps = fold_prefixes(ck);
+  let mut ifaces: Map[string, string] = Map.default();
+  let mut rows: Vec[DgRow] = Vec.default();
+  let mut mi: usize = 0;
+  while mi < ck.g.modules.len() {
+    let m = ck.g.modules.get(mi).get();
+    let ifv = iface_digest(ck, m);
+    ifaces.put(m.path, dg_hex(ifv));
+    let src = match src_digest(m.path) {
+      Result.Ok(v) => v,
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    };
+    rows.push(DgRow { path: m.path, src: src, iface: ifv, key: 0, foldp: fps.get(mi).get() });
+    mi = mi + 1;
+  }
+  // the key pass runs after every iface is seated (a closure may
+  // point at any module of the frame)
+  let mut mi2: usize = 0;
+  while mi2 < rows.len() {
+    let m2 = ck.g.modules.get(mi2).get();
+    let mut r = rows.get(mi2).get();
+    r.key = key_digest(m2, ifaces, r.src, ver, sm, of, r.foldp);
+    mi2 = mi2 + 1;
+  }
+  return Result.Ok(rows);
+}
+// the manifest text (§5's C-1 half): schema tag; version tag;
+// road + set-map digest with the threads flag; the order-frame
+// digest; one row per module — path, source digest, iface, key,
+// fold-prefix, and the closure's (path, iface) pairs. The record
+// path + FNV checksum columns are C-2's (no record exists yet).
+pub fn manifest_text(ck: Ck, ver: string, road: i32, threads: bool, setn: Vec[string], setv: Vec[string]) -> Result[string, string] {
+  let rows = match digest_rows(ck, ver, road, threads, setn, setv) {
+    Result.Ok(r) => r,
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+  };
+  let mut hexes: Map[string, string] = Map.default();
+  let mut ri: usize = 0;
+  while ri < rows.len() {
+    hexes.put(rows.get(ri).get().path, dg_hex(rows.get(ri).get().iface));
+    ri = ri + 1;
+  }
+  let mut out = "schema ck1-mint\n";
+  out = out + "version " + ver + "\n";
+  out = out + "road " + format("{}", road);
+  if threads {
+    out = out + " threads 1";
+  } else {
+    out = out + " threads 0";
+  }
+  out = out + " setmap " + dg_hex(setmap_digest(road, threads, setn, setv)) + "\n";
+  out = out + "orderframe " + dg_hex(order_frame_digest(ck)) + "\n";
+  let mut mi: usize = 0;
+  while mi < ck.g.modules.len() {
+    let m = ck.g.modules.get(mi).get();
+    let r = rows.get(mi).get();
+    out = out + "mod " + r.path + "\n";
+    out = out + "  src " + dg_hex(r.src) + "\n";
+    out = out + "  iface " + dg_hex(r.iface) + "\n";
+    out = out + "  key " + dg_hex(r.key) + "\n";
+    out = out + "  foldprefix " + dg_hex(r.foldp) + "\n";
+    let mut ci: usize = 0;
+    while ci < m.closure.len() {
+      let cm = m.closure.get(ci).get();
+      let mut ix = "<miss>";
+      match hexes.get(cm.path) {
+        Option.Some(v) => {
+          ix = v;
+        },
+        Option.None => {},
+      }
+      out = out + "  dep " + cm.path + " " + ix + "\n";
+      ci = ci + 1;
+    }
+    mi = mi + 1;
+  }
+  return Result.Ok(out);
+}
+// ---- the verb body -----------------------------------------------------------------------
+// the channel verb's seat — mirrors the wasm build road's law
+// exactly (§2(4)): the have_threads pre-put lands after
+// check_graph and BEFORE the --set loop, so an explicit --set
+// wins either way; the mint then folds digests over the checked
+// graph and drops build/ck-manifest (C-1: WRITTEN AND NEVER
+// READ — the replay is C-2's)
+pub fn verb_ckdigest(path: string, ver: string, setn: Vec[string], setv: Vec[string]) -> Result[string, string] {
+  let g = match modsys.load(path) {
+    Result.Ok(g2) => g2,
+    Result.Err(e) => {
+      return Result.Err("load: " + e);
+    },
+  };
+  let c0 = match check.check_graph(g) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      return Result.Err("check: " + e);
+    },
+  };
+  let mut ck0 = c0;
+  ck0.consts.put("have_threads", CVal.VB(false));
+  {
+    let mut si: usize = 0;
+    while si < setn.len() {
+      let name = setn.get(si).get();
+      let val = setv.get(si).get();
+      let mut decl: Option[Node] = Option.None;
+      let mut di: usize = 0;
+      while di < g.root.pf.decls.len() {
+        let dd = g.root.pf.decls.get(di).get();
+        if dd.kind == NodeKind.ConstDecl && dd.name == name {
+          decl = Option.Some(dd);
+        }
+        di = di + 1;
+      }
+      match decl {
+        Option.None => {
+          let pre = ck0.prelude;
+          let mut pi: usize = 0;
+          while pi < pre.pf.decls.len() {
+            let pd = pre.pf.decls.get(pi).get();
+            if pd.kind == NodeKind.ConstDecl && pd.name == name {
+              decl = Option.Some(pd);
+            }
+            pi = pi + 1;
+          }
+        },
+        Option.Some(_) => {},
+      }
+      match decl {
+        Option.None => {
+          return Result.Err("--set: '" + name + "' is not a root const");
+        },
+        Option.Some(d) => {
+          let mut ann = Ty.Bool;
+          match d.ty_ann {
+            Option.Some(t) => {
+              ann = t;
+            },
+            Option.None => {},
+          }
+          match check.parse_set_value(val, ann) {
+            Result.Ok(v) => {
+              ck0.consts.put(name, v);
+            },
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
+          }
+        },
+      }
+      si = si + 1;
+    }
+  };
+  let ckc = match check.check_all(ck0) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      return Result.Err("check: " + e);
+    },
+  };
+  let txt = match manifest_text(ckc, ver, ckc.road, false, setn, setv) {
+    Result.Ok(t) => t,
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+  };
+  match io.write_file("build/ck-manifest", txt) {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      return Result.Err("cannot write build/ck-manifest: " + e);
+    },
+  }
+  return Result.Ok(txt);
+}
