@@ -45,7 +45,12 @@ use ir.lower_fn_all_t2_w;
 use driver.ser_irfn;
 use driver.ser_u8;
 use driver.ser_u32;
+use driver.ser_u64;
 use driver.ser_str;
+use driver.ser_i32;
+use driver.inc_rec_build;
+use driver.inc_inh_of;
+use driver.IncInh;
 use driver.rd_u8;
 use driver.rd_u32;
 use driver.rd_str;
@@ -130,6 +135,7 @@ use backends.wasm.load;
 use backends.wasm.wasm_run;
 use std.wasm;
 use std.io;
+use std.hash.fnv1a64;
 use fmt;
 use fmt.g17;
 // the fork-parallel native build's knob (cut 2a of the
@@ -394,7 +400,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32) -> R
                     oi0 = oi0 + 1;
                   }
                 }
-                let mut w1o = ParW1Out { frags: Vec.default(), deltas: Vec.default(), slices: Vec.default(), cmps: Vec.default(), enums: Vec.default() };
+                let mut w1o = ParW1Out { frags: Vec.default(), deltas: Vec.default(), slices: Vec.default(), cmps: Vec.default(), enums: Vec.default(), inc: Vec.default(), inc_warm: 0 };
                 {
                   let mut zi: usize = 0;
                   while zi < piv.len() {
@@ -805,6 +811,10 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32) -> R
                     }
                     oi2 = oi2 + 1;
                   }
+                  // I-1: the mint's close — the final table digest
+                  // over the replayed tables plus the manifest
+                  // (write-only; the read cut is I-2)
+                  inc_manifest(park2, w1o.inc_warm, inc_tables_digest(ls, es), w1o.inc);
                 }
               }
               // the sequential lower rides ONLY when the fork
@@ -2377,6 +2387,22 @@ struct ParW1Out {
   slices: Vec[Vec[SDelta]],
   cmps: Vec[Vec[CDelta]],
   enums: Vec[Vec[EDelta]],
+  // I-1 (the mint): one manifest row per minted record, and the
+  // warm digest the records were keyed against
+  inc: Vec[IncRow],
+  inc_warm: u64,
+}
+// one manifest row: the item's stable identity, where its record
+// landed, and the cheap per-item digests the later cuts key on
+struct IncRow {
+  nkey: string,
+  sdig: u64,
+  rpath: string,
+  rsum: u64,
+  sname: string,
+  planes: Vec[i32],
+  ldig: u64,
+  touched: Vec[string],
 }
 // wave 1 (cut 2b, LIVE): fork the brood, reap, read, decode; the
 // ordinal-indexed pieces ride home through the out-params (the
@@ -2638,6 +2664,15 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out) -
   if pk < 1 {
     return "par: fallback";
   }
+  // I-1 (the mint): the fork-state bases + the warm digest, both
+  // taken before the brood forks — every worker lowers against
+  // this state, and the store's records key on it
+  let inc_wbase = ls.walkers.len() as u32;
+  let inc_sbase = ls.slice_elems.len() as u32;
+  let inc_cbase = ls.cmp_keys.len() as u32;
+  out.inc_warm = inc_tables_digest(ls, es);
+  let mut inc_bad = false;
+  let mut inc_rows: Vec[IncRow] = out.inc;
   let mut k: i32 = 0;
   let mut forked: i32 = 0;
   let mut pids: Vec[i64] = Vec.default();
@@ -2845,6 +2880,16 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out) -
             if tag == 3 {
               rd_u32(mut r2);
               stop = true;
+              // I-1 (the mint): the record is complete — persist
+              // it under its content key (a write failure stops
+              // the mint softly; the wave itself never reads it)
+              if !inc_bad {
+                let me = inc_mint_one(items, oi, out.frags.get(oi).get(), out.deltas.get(oi).get(), out.slices.get(oi).get(), out.cmps.get(oi).get(), out.enums.get(oi).get(), ls, inc_wbase, inc_sbase, inc_cbase, out.inc_warm, mut inc_rows);
+                if me != "" {
+                  eprintf("native: inc mint stopped: {}\n", me);
+                  inc_bad = true;
+                }
+              }
             }
           }
         }
@@ -2852,7 +2897,259 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out) -
     }
     oi = oi + 1;
   }
+  out.inc = inc_rows;
   return "";
+}
+// ---- I-1: THE MINT (write-only, inert) -------------------------------
+// A successful fork wave persists one record per item plus a
+// manifest under build/inc beside the artifact. Nothing in the
+// build path READS the store (that cut is I-2) and a failed
+// write is a soft miss (one stderr line, the mint stops) — the
+// artifact bytes ride the wave channel alone.
+// the compiler's own version tag: fnv1a64 over the compiler's
+// rho sources at the landing (`find libs/compiler std -name
+// '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
+// order). Recompute at every compiler landing — the ring's
+// parked-child divergence leg backstops a forgotten bump
+const INC_VTAG: u64 = 4440703216357825835;
+fn inc_hex16(v: u64) -> string {
+  let mut bs: Vec[u8] = Vec.default();
+  let mut i: i32 = 15;
+  while i >= 0 {
+    let n: i32 = (v >> i as u64 * 4 & 15) as i32;
+    let mut c: i32 = 87 + n;
+    if n < 10 {
+      c = 48 + n;
+    }
+    bs.push(c as u8);
+    i = i - 1;
+  }
+  let bv = bs.items();
+  return str_from_bytes(bv, bs.len() as i32);
+}
+// the table-state digest: the four registries' identities in
+// table order (the walker/slice/cmp key lists, the es rows
+// through ser_elay). Ids are first-encounter order over exactly
+// these keys and the replay law rebuilds the tables BY KEY, so
+// the key lists are the state a fragment's stamps index into
+fn inc_tables_digest(ls: Layouts, es: Vec[ELay]) -> u64 {
+  let mut b: Vec[u8] = Vec.default();
+  let mut wi: usize = 0;
+  while wi < ls.walkers.len() {
+    ser_str(mut b, ls.walkers.get(wi).get().key);
+    wi = wi + 1;
+  }
+  let mut si: usize = 0;
+  while si < ls.slice_elem_keys.len() {
+    ser_str(mut b, ls.slice_elem_keys.get(si).get());
+    si = si + 1;
+  }
+  let mut ci: usize = 0;
+  while ci < ls.cmp_keys.len() {
+    ser_str(mut b, ls.cmp_keys.get(ci).get());
+    ci = ci + 1;
+  }
+  let mut ei: usize = 0;
+  while ei < es.len() {
+    ser_elay(mut b, es.get(ei).get());
+    ei = ei + 1;
+  }
+  let bv = b.items();
+  return fnv1a64(bv);
+}
+// the item's source digest: the decl's own span text plus its
+// item name (a ginst's clone carries the instance key in its
+// name; the template's span text alone would collide across
+// instances). The embedded prelude has no source file — its
+// items digest the name alone (the prelude text is a function of
+// the compiler itself; the version tag owns its drift). An
+// unreadable file folds the name alone, never a build error
+fn inc_src_digest(it: ParItem) -> u64 {
+  let src = if it.m.path == "<prelude>" {
+    ""
+  } else {
+    match io.read_file(it.m.path) {
+      Result.Ok(t) => t,
+      Result.Err(_) => "",
+    }
+  };
+  let mut b: Vec[u8] = Vec.default();
+  let off = it.d.span.off as usize;
+  let mut i: usize = 0;
+  while i < it.d.span.len as usize && off + i < len(src) {
+    b.push(src[off + i]);
+    i = i + 1;
+  }
+  ser_u8(mut b, 255);
+  ser_str(mut b, it.who);
+  let bv = b.items();
+  return fnv1a64(bv);
+}
+fn inc_touch(mut ts: Vec[string], k: string) {
+  let mut i: usize = 0;
+  while i < ts.len() {
+    if ts.get(i).get() == k {
+      return;
+    }
+    i = i + 1;
+  }
+  ts.push(k);
+}
+// mint one item: the store record from the replay's own pieces
+// (the fragment still worker-local — the store's law), persisted
+// under its content key, plus the manifest row
+fn inc_mint_one(items: Vec[ParItem], oi: usize, fns: Vec[IrFunc], wds: Vec[WDelta], sds: Vec[SDelta], cds: Vec[CDelta], eds: Vec[EDelta], ls: Layouts, wbase: u32, sbase: u32, cbase: u32, warm: u64, mut rows: Vec[IncRow]) -> string {
+  let it = items.get(oi).get();
+  let inh = inc_inh_of(fns, ls, wbase, sbase, cbase);
+  let rb = inc_rec_build(oi as u32, fns, wds, sds, cds, eds, inh);
+  let nkey = ir_fn_name(it.m, it.d);
+  let sdig = inc_src_digest(it);
+  // the record's content key: the name key + the source digest +
+  // the version tag + the warm digest. The park never rides the
+  // key — the byte law makes records road-interchangeable; the
+  // same inputs give the same bytes (the determinism law), so a
+  // rewrite under the same key is byte-identical by construction
+  // and the mac io seat's no-trunc open is harmless
+  let mut kb: Vec[u8] = Vec.default();
+  ser_str(mut kb, nkey);
+  ser_u64(mut kb, sdig);
+  ser_u64(mut kb, INC_VTAG);
+  ser_u64(mut kb, warm);
+  let kv = kb.items();
+  let rpath = "build/inc/rec_" + inc_hex16(fnv1a64(kv));
+  let rv = rb.items();
+  let rs = str_from_bytes(rv, rb.len() as i32);
+  match io.write_file(rpath, rs) {
+    Result.Err(_) => {
+      return "inc: write " + rpath;
+    },
+    Result.Ok(_) => {},
+  }
+  // the CalleeSig row: the parent's F4 walk over the item's own
+  // fn (the fragment's first IrFunc, the lower's own law)
+  let mut planes: Vec[i32] = Vec.default();
+  let mut sname = "";
+  if fns.len() > 0 {
+    let cf = fns.get(0).get();
+    sname = cf.name;
+    let mut pi: usize = 0;
+    while pi < cf.params.len() {
+      let pr = cf.params.get(pi).get().reg;
+      let mut pln = 1;
+      if pr < cf.reg_lanes.len() as u32 {
+        pln = cf.reg_lanes.get(pr as usize).get() as i32;
+      }
+      planes.push(pln);
+      pi = pi + 1;
+    }
+  }
+  // the literal-list digest: the BufLit strings in walk order
+  let mut lb: Vec[u8] = Vec.default();
+  let mut fi: usize = 0;
+  while fi < fns.len() {
+    let f2 = fns.get(fi).get();
+    let mut bi: usize = 0;
+    while bi < f2.blocks.len() {
+      let b2 = f2.blocks.get(bi).get();
+      let mut ii: usize = 0;
+      while ii < b2.insts.len() {
+        match b2.insts.get(ii).get().op {
+          IrOp.BufLit(s) => {
+            ser_str(mut lb, s);
+          },
+          _ => {},
+        }
+        ii = ii + 1;
+      }
+      bi = bi + 1;
+    }
+    fi = fi + 1;
+  }
+  let lv = lb.items();
+  let ldig = fnv1a64(lv);
+  // the touched-keys list: this item's delta keys then its
+  // inherited keys, deduped in first-encounter order
+  let mut touched: Vec[string] = Vec.default();
+  let mut di: usize = 0;
+  while di < wds.len() {
+    inc_touch(mut touched, wds.get(di).get().key);
+    di = di + 1;
+  }
+  let mut si: usize = 0;
+  while si < sds.len() {
+    inc_touch(mut touched, sds.get(si).get().key);
+    si = si + 1;
+  }
+  let mut ci: usize = 0;
+  while ci < cds.len() {
+    inc_touch(mut touched, cds.get(ci).get().key);
+    ci = ci + 1;
+  }
+  let mut ei: usize = 0;
+  while ei < eds.len() {
+    inc_touch(mut touched, eds.get(ei).get().key);
+    ei = ei + 1;
+  }
+  let mut hi: usize = 0;
+  while hi < inh.len() {
+    inc_touch(mut touched, inh.get(hi).get().key);
+    hi = hi + 1;
+  }
+  rows.push(IncRow { nkey: nkey, sdig: sdig, rpath: rpath, rsum: fnv1a64(rv), sname: sname, planes: planes, ldig: ldig, touched: touched });
+  return "";
+}
+// the manifest: schema 1, the version tag, the park, the warm
+// and final table digests, one row per minted item. The mac io
+// seat opens without O_TRUNC (rt_arm64's 513 law), so the file
+// leads with its body length and closes with the body's fnv — a
+// later shorter rewrite fences its own stale tail
+fn inc_manifest(park: i32, warm: u64, fin: u64, rows: Vec[IncRow]) {
+  let mut body: Vec[u8] = Vec.default();
+  ser_u8(mut body, 1);
+  ser_u64(mut body, INC_VTAG);
+  ser_i32(mut body, park);
+  ser_u64(mut body, warm);
+  ser_u64(mut body, fin);
+  ser_u32(mut body, rows.len() as u32);
+  let mut ri: usize = 0;
+  while ri < rows.len() {
+    let r = rows.get(ri).get();
+    ser_str(mut body, r.nkey);
+    ser_u64(mut body, r.sdig);
+    ser_str(mut body, r.rpath);
+    ser_u64(mut body, r.rsum);
+    ser_str(mut body, r.sname);
+    ser_u32(mut body, r.planes.len() as u32);
+    let mut pi: usize = 0;
+    while pi < r.planes.len() {
+      ser_i32(mut body, r.planes.get(pi).get());
+      pi = pi + 1;
+    }
+    ser_u64(mut body, r.ldig);
+    ser_u32(mut body, r.touched.len() as u32);
+    let mut ti: usize = 0;
+    while ti < r.touched.len() {
+      ser_str(mut body, r.touched.get(ti).get());
+      ti = ti + 1;
+    }
+    ri = ri + 1;
+  }
+  let bv = body.items();
+  let mut f: Vec[u8] = Vec.default();
+  ser_u32(mut f, body.len() as u32);
+  let mut bi2: usize = 0;
+  while bi2 < body.len() {
+    f.push(body.get(bi2).get());
+    bi2 = bi2 + 1;
+  }
+  ser_u64(mut f, fnv1a64(bv));
+  let fv = f.items();
+  match io.write_file("build/inc/manifest", str_from_bytes(fv, f.len() as i32)) {
+    Result.Err(_) => {
+      eprintf("native: inc manifest write failed (build/inc missing?)\n");
+    },
+    Result.Ok(_) => {},
+  }
 }
 // the wave-2 worker: isel the strided fns into private Asms,
 // serialize the fragments, write, exit

@@ -25,7 +25,7 @@ $(BUILD)/rho-pkg: $(BUILD)/rho
 	ln -sf rho $@
 
 $(BUILD)/rho: $(BOOT_OBJ)
-	@mkdir -p $(BUILD)
+	@mkdir -p $(BUILD) $(BUILD)/inc
 	$(CC) $(CFLAGS) -o $@ $(BOOT_OBJ)
 
 # rho-self (H1.22): the self-hosted compiler behind boot's
@@ -52,7 +52,7 @@ test: $(BUILD)/rho
 clean:
 # build/ring is the native child's park (native_ring.sh's cache:
 # a >4h interpreted artifact, reused by the ring's --skip-child
-# CI form) — clean rebuilds the toolchain, it does not burn the
-# cache
+# CI form) and build/inc is the incremental mint's store — clean
+# rebuilds the toolchain, it does not burn the caches
 	@mkdir -p $(BUILD)
-	@find $(BUILD) -mindepth 1 -maxdepth 1 -not -name ring -exec rm -rf {} +
+	@find $(BUILD) -mindepth 1 -maxdepth 1 -not -name ring -not -name inc -exec rm -rf {} +

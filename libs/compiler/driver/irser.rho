@@ -36,6 +36,13 @@ use parse.ParsedFile;
 use std.collections.Map;
 use ir.CmpSlot;
 use ir.BinKind;
+use ir.WDelta;
+use ir.SDelta;
+use ir.CDelta;
+use ir.EDelta;
+use ir.WalkAct;
+use ir.ser_elay;
+use ir.Layouts;
 // ---- the write side ---------------------------------------------------------
 pub fn ser_u8(mut b: Vec[u8], v: u8) {
   b.push(v);
@@ -1441,4 +1448,371 @@ fn irser_dummy_node() -> Node {
 }
 fn irser_dummy_module() -> Module {
   return Module { path: "", dir: "", name: "", is_facade: false, is_root: false, pkg_dir: "", load_state: 0, pf: ParsedFile { decls: Vec.default(), comments: Vec.default() }, items: Map.default(), imports: Map.default(), reexports: Map.default(), closure: Vec.default() };
+}
+// ---- the I-1 store codec (the incremental mint's record; the
+// wave-1 format verbatim + the tag-8 inheritance segment) --------
+// One inherited stamp-site row: the fragment reads a registry id
+// it never registered (seated by an earlier ordinal or the
+// completion law). kind: 0 WalkStampId, 1 WalkStampReg (the
+// walker table, 1-based ids <= wbase), 2 WalkStamp (the
+// slice-elem table, 0-based ids < sbase), 3 EqStep, 4 HashStep
+// (the cmp table, 0-based ids < cbase)
+pub struct IncInh {
+  pub kind: u8,
+  pub key: string,
+}
+// THE INHERITANCE WALK: over the post-pipeline fragment in fn/
+// block/inst order (the replay remap's own order, so a later
+// rebase can zip sites with rows). ls is the forked table state
+// the worker lowered against; ids at or past the bases are the
+// worker's own seats (they ride tags 4/5/6/7, never this list)
+pub fn inc_inh_of(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbase: u32) -> Vec[IncInh] {
+  let mut out: Vec[IncInh] = Vec.default();
+  let mut fi: usize = 0;
+  while fi < fns.len() {
+    let f = fns.get(fi).get();
+    let mut bi: usize = 0;
+    while bi < f.blocks.len() {
+      let b = f.blocks.get(bi).get();
+      let mut ii: usize = 0;
+      while ii < b.insts.len() {
+        match b.insts.get(ii).get().op {
+          IrOp.WalkStampId(_, id) => {
+            if id >= 1 && id <= wbase {
+              out.push(IncInh { kind: 0, key: ls.walkers.get(id as usize - 1).get().key });
+            }
+          },
+          IrOp.WalkStampReg(_, id) => {
+            if id >= 1 && id <= wbase {
+              out.push(IncInh { kind: 1, key: ls.walkers.get(id as usize - 1).get().key });
+            }
+          },
+          IrOp.WalkStamp(_, id) => {
+            if id < sbase {
+              out.push(IncInh { kind: 2, key: ls.slice_elem_keys.get(id as usize).get() });
+            }
+          },
+          IrOp.EqStep(ix) => {
+            if ix < cbase {
+              out.push(IncInh { kind: 3, key: ls.cmp_keys.get(ix as usize).get() });
+            }
+          },
+          IrOp.HashStep(ix) => {
+            if ix < cbase {
+              out.push(IncInh { kind: 4, key: ls.cmp_keys.get(ix as usize).get() });
+            }
+          },
+          _ => {},
+        }
+        ii = ii + 1;
+      }
+      bi = bi + 1;
+    }
+    fi = fi + 1;
+  }
+  return out;
+}
+// the full store record: tag 1 the pipelined fns, tags 4/5/6/7
+// the four delta segments, tag 8 the inheritance list, tag 3 the
+// trailer (5 segment kinds). THE FORMAT LAW: tags 1/4/5/6/7 and
+// the trailer mirror par_w1_worker's writer byte for byte — any
+// format change lands in both (the mint ships this builder, the
+// wave ships its own; the store's decode proves them equal)
+pub fn inc_rec_build(ordn: u32, fns: Vec[IrFunc], wds: Vec[WDelta], sds: Vec[SDelta], cds: Vec[CDelta], eds: Vec[EDelta], inh: Vec[IncInh]) -> Vec[u8] {
+  let mut b: Vec[u8] = Vec.default();
+  ser_u8(mut b, 1);
+  ser_u32(mut b, ordn);
+  ser_u32(mut b, fns.len() as u32);
+  let mut fi: usize = 0;
+  while fi < fns.len() {
+    let mut fb: Vec[u8] = Vec.default();
+    ser_irfn(mut fb, fns.get(fi).get());
+    ser_u32(mut b, fb.len() as u32);
+    let mut bi: usize = 0;
+    while bi < fb.len() {
+      b.push(fb.get(bi).get());
+      bi = bi + 1;
+    }
+    fi = fi + 1;
+  }
+  ser_u8(mut b, 4);
+  ser_u32(mut b, ordn);
+  ser_u32(mut b, wds.len() as u32);
+  let mut di: usize = 0;
+  while di < wds.len() {
+    let d = wds.get(di).get();
+    ser_str(mut b, d.key);
+    ser_str(mut b, d.home_path);
+    ser_str(mut b, d.drop_name);
+    ser_u32(mut b, d.local_id);
+    ser_u32(mut b, d.size);
+    ser_u32(mut b, d.offs.len() as u32);
+    let mut oi: usize = 0;
+    while oi < d.offs.len() {
+      ser_u32(mut b, d.offs.get(oi).get());
+      oi = oi + 1;
+    }
+    ser_u32(mut b, d.ftys.len() as u32);
+    let mut ti: usize = 0;
+    while ti < d.ftys.len() {
+      ser_ty_rho(mut b, d.ftys.get(ti).get());
+      ti = ti + 1;
+    }
+    ser_u8(mut b, d.kind);
+    ser_str(mut b, d.decl_name);
+    ser_u32(mut b, d.args.len() as u32);
+    let mut ai2: usize = 0;
+    while ai2 < d.args.len() {
+      ser_ty_rho(mut b, d.args.get(ai2).get());
+      ai2 = ai2 + 1;
+    }
+    ser_u32(mut b, d.acts.len() as u32);
+    let mut ai: usize = 0;
+    while ai < d.acts.len() {
+      match d.acts.get(ai).get() {
+        WalkAct.WRel(bo) => {
+          ser_u8(mut b, 0);
+          ser_u32(mut b, bo);
+        },
+        WalkAct.WSrel(bo) => {
+          ser_u8(mut b, 1);
+          ser_u32(mut b, bo);
+        },
+        WalkAct.WWrel(bo) => {
+          ser_u8(mut b, 2);
+          ser_u32(mut b, bo);
+        },
+        WalkAct.WArel(bo) => {
+          ser_u8(mut b, 3);
+          ser_u32(mut b, bo);
+        },
+      }
+      ai = ai + 1;
+    }
+    di = di + 1;
+  }
+  ser_u8(mut b, 5);
+  ser_u32(mut b, ordn);
+  ser_u32(mut b, sds.len() as u32);
+  let mut si: usize = 0;
+  while si < sds.len() {
+    ser_str(mut b, sds.get(si).get().key);
+    ser_ty_rho(mut b, sds.get(si).get().el);
+    ser_u32(mut b, sds.get(si).get().local_id);
+    si = si + 1;
+  }
+  ser_u8(mut b, 6);
+  ser_u32(mut b, ordn);
+  ser_u32(mut b, cds.len() as u32);
+  let mut ci: usize = 0;
+  while ci < cds.len() {
+    ser_str(mut b, cds.get(ci).get().key);
+    ser_u32(mut b, cds.get(ci).get().local_id);
+    ser_u32(mut b, cds.get(ci).get().plan.len() as u32);
+    let mut pi: usize = 0;
+    while pi < cds.get(ci).get().plan.len() {
+      ser_cmpslot(mut b, cds.get(ci).get().plan.get(pi).get());
+      pi = pi + 1;
+    }
+    ci = ci + 1;
+  }
+  ser_u8(mut b, 7);
+  ser_u32(mut b, ordn);
+  ser_u32(mut b, eds.len() as u32);
+  let mut ei: usize = 0;
+  while ei < eds.len() {
+    ser_str(mut b, eds.get(ei).get().key);
+    ser_u32(mut b, eds.get(ei).get().local_id);
+    ser_elay(mut b, eds.get(ei).get().elay);
+    ei = ei + 1;
+  }
+  ser_u8(mut b, 8);
+  ser_u32(mut b, ordn);
+  ser_u32(mut b, inh.len() as u32);
+  let mut ii2: usize = 0;
+  while ii2 < inh.len() {
+    ser_u8(mut b, inh.get(ii2).get().kind);
+    ser_str(mut b, inh.get(ii2).get().key);
+    ii2 = ii2 + 1;
+  }
+  ser_u8(mut b, 3);
+  ser_u32(mut b, 5);
+  return b;
+}
+// the store's decode side: the whole record through out-params
+// (the copy-out law), "" on a clean stop at the trailer with the
+// stream fully consumed. Mirrors par_wave1's reader over the
+// minted form (the tag-8 arm is the one addition)
+pub fn inc_rec_scan(txt: string, mut fns: Vec[IrFunc], mut wds: Vec[WDelta], mut sds: Vec[SDelta], mut cds: Vec[CDelta], mut eds: Vec[EDelta], mut inh: Vec[IncInh]) -> string {
+  let mut r = rd_new(txt);
+  let mut stop = false;
+  while !stop {
+    let tag = rd_u8(mut r);
+    if r.err != "" {
+      return "inc: record head corrupt: " + r.err;
+    }
+    if tag == 1 {
+      let _ = rd_u32(mut r);
+      let nf = rd_u32(mut r);
+      let mut fi: u32 = 0;
+      while fi < nf {
+        let blen = rd_u32(mut r);
+        let before = r.at;
+        let mut f2 = IrFunc { name: "", params: Vec.default(), ret: IrTy.I32, ret_void: false, blocks: Vec.default(), next_reg: 0, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+        let de = rd_irfn_into(mut r, mut f2);
+        if de != "" {
+          return "inc: ir decode: " + de;
+        }
+        if r.at != before + blen as usize {
+          return "inc: ir length drift";
+        }
+        fns.push(f2);
+        fi = fi + 1;
+      }
+    } else {
+      if tag == 2 {
+        return "inc: worker error record: " + rd_str(mut r);
+      }
+      if tag == 4 {
+        let _ = rd_u32(mut r);
+        let nd = rd_u32(mut r);
+        let mut di: u32 = 0;
+        while di < nd {
+          let key = rd_str(mut r);
+          let hp = rd_str(mut r);
+          let dn = rd_str(mut r);
+          let lid = rd_u32(mut r);
+          let wsize = rd_u32(mut r);
+          let nof = rd_u32(mut r);
+          let mut woffs: Vec[u32] = Vec.default();
+          let mut oi: u32 = 0;
+          while oi < nof {
+            woffs.push(rd_u32(mut r));
+            oi = oi + 1;
+          }
+          let nft = rd_u32(mut r);
+          let mut wftys: Vec[Ty] = Vec.default();
+          let mut ti: u32 = 0;
+          while ti < nft {
+            wftys.push(rd_ty_rho(mut r));
+            ti = ti + 1;
+          }
+          let wkind = rd_u8(mut r);
+          let wdname = rd_str(mut r);
+          let nargs = rd_u32(mut r);
+          let mut wargs: Vec[Ty] = Vec.default();
+          let mut ai2: u32 = 0;
+          while ai2 < nargs {
+            wargs.push(rd_ty_rho(mut r));
+            ai2 = ai2 + 1;
+          }
+          let na = rd_u32(mut r);
+          let mut acts: Vec[WalkAct] = Vec.default();
+          let mut ai: u32 = 0;
+          while ai < na {
+            let at = rd_u8(mut r);
+            let bo = rd_u32(mut r);
+            if at == 0 {
+              acts.push(WalkAct.WRel(bo));
+            } else {
+              if at == 1 {
+                acts.push(WalkAct.WSrel(bo));
+              } else {
+                if at == 2 {
+                  acts.push(WalkAct.WWrel(bo));
+                } else {
+                  acts.push(WalkAct.WArel(bo));
+                }
+              }
+            }
+            ai = ai + 1;
+          }
+          wds.push(WDelta { key: key, home_path: hp, drop_name: dn, acts: acts, local_id: lid, offs: woffs, ftys: wftys, size: wsize, kind: wkind, decl_name: wdname, args: wargs });
+          di = di + 1;
+        }
+        if r.err != "" {
+          return "inc: walker delta corrupt: " + r.err;
+        }
+      }
+      if tag == 5 {
+        let _ = rd_u32(mut r);
+        let nsd = rd_u32(mut r);
+        let mut si: u32 = 0;
+        while si < nsd {
+          let skey = rd_str(mut r);
+          let sel = rd_ty_rho(mut r);
+          let slid = rd_u32(mut r);
+          sds.push(SDelta { key: skey, el: sel, local_id: slid });
+          si = si + 1;
+        }
+        if r.err != "" {
+          return "inc: slice delta corrupt: " + r.err;
+        }
+      }
+      if tag == 6 {
+        let _ = rd_u32(mut r);
+        let ncd = rd_u32(mut r);
+        let mut ci: u32 = 0;
+        while ci < ncd {
+          let ckey = rd_str(mut r);
+          let clid = rd_u32(mut r);
+          let npl = rd_u32(mut r);
+          let mut pl: Vec[CmpSlot] = Vec.default();
+          let mut pi: u32 = 0;
+          while pi < npl {
+            pl.push(rd_cmpslot(mut r));
+            pi = pi + 1;
+          }
+          cds.push(CDelta { key: ckey, plan: pl, local_id: clid });
+          ci = ci + 1;
+        }
+        if r.err != "" {
+          return "inc: cmp delta corrupt: " + r.err;
+        }
+      }
+      if tag == 7 {
+        let _ = rd_u32(mut r);
+        let ned = rd_u32(mut r);
+        let mut ei: u32 = 0;
+        while ei < ned {
+          let ekey = rd_str(mut r);
+          let elid = rd_u32(mut r);
+          match rd_elay(mut r) {
+            Result.Err(ee) => {
+              return "inc: elay decode: " + ee;
+            },
+            Result.Ok(el) => {
+              eds.push(EDelta { key: ekey, elay: el, local_id: elid });
+            },
+          }
+          ei = ei + 1;
+        }
+        if r.err != "" {
+          return "inc: enum delta corrupt: " + r.err;
+        }
+      }
+      if tag == 8 {
+        let _ = rd_u32(mut r);
+        let n8 = rd_u32(mut r);
+        let mut ii2: u32 = 0;
+        while ii2 < n8 {
+          let k8 = rd_u8(mut r);
+          let key8 = rd_str(mut r);
+          inh.push(IncInh { kind: k8, key: key8 });
+          ii2 = ii2 + 1;
+        }
+        if r.err != "" {
+          return "inc: inheritance segment corrupt: " + r.err;
+        }
+      }
+      if tag == 3 {
+        let _ = rd_u32(mut r);
+        stop = true;
+      }
+    }
+  }
+  if r.at != len(r.b) {
+    return "inc: trailing bytes past the trailer";
+  }
+  return "";
 }

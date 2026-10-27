@@ -6,6 +6,13 @@
 // gate's own law).
 use std.collections.Vec;
 use driver;
+use modsys;
+use modsys.Module;
+use check;
+use check.Ck;
+use parse;
+use lex.Span;
+use ir;
 use ir.Val;
 use ir.Inst;
 use ir.IrFunc;
@@ -15,6 +22,16 @@ use ir.BinKind;
 use ir.CmpKind;
 use ir.IrOp;
 use ir.Term;
+use ir.Layout;
+use ir.Layouts;
+use ir.ELay;
+use ir.WDelta;
+use ir.SDelta;
+use ir.CDelta;
+use ir.EDelta;
+use parse.Node;
+use parse.NodeKind;
+use driver.IncInh;
 test "irser: the IR codec round-trips a fn exercising every op shape (the fork-parallel build's wave-1 channel)" {
   // ser then rd must reproduce the fn byte-for-byte (proven by
   // re-serializing: bytes1 == bytes2) — the synthetic covers all
@@ -114,5 +131,188 @@ test "irser: the IR codec round-trips a fn exercising every op shape (the fork-p
   assert(f2.any_defer == true);
   if f2.blocks.get(0).get().insts.len() != 35 {
     panic("insts " + format("{}", f2.blocks.get(0).get().insts.len()));
+  }
+}
+// lower one fn of a real fixture exactly as the wave-1 worker
+// does (the native lane, fresh delta logs against the GIVEN table
+// state, the default pipeline); the pieces ride home by the
+// copy-out law, "" on success
+fn inc_lower_piped(ck: Ck, m: Module, d: Node, ls: Layouts, es: Vec[ELay], mut piped: Vec[IrFunc], mut wl: Vec[WDelta], mut sl: Vec[SDelta], mut cl: Vec[CDelta], mut el: Vec[EDelta]) -> string {
+  match ir.lower_fn_all_t2_w(ck, ls, es, m, d, true, false, mut wl, mut sl, mut cl, mut el) {
+    Result.Err(e) => {
+      return "lower " + m.path + "." + d.name + ": " + e;
+    },
+    Result.Ok(all) => {
+      let mut pi: usize = 0;
+      while pi < all.len() {
+        let pl = ir.default_pipeline();
+        match pl.apply(all.get(pi).get()) {
+          Result.Err(e2) => {
+            return "pass " + m.path + "." + d.name + ": " + e2;
+          },
+          Result.Ok(pf) => {
+            piped.push(pf);
+          },
+        }
+        pi = pi + 1;
+      }
+    },
+  }
+  return "";
+}
+// mint one record through the store's builder, decode it with the
+// store's reader, and rebuild from the decoded pieces: "" only
+// when every count matches, every fn re-serializes to its plan's
+// bytes, and the whole record rebuilds byte-identically
+fn inc_rt_check(ordn: u32, piped: Vec[IrFunc], wl: Vec[WDelta], sl: Vec[SDelta], cl: Vec[CDelta], el: Vec[EDelta], inh: Vec[IncInh]) -> string {
+  let rb = driver.inc_rec_build(ordn, piped, wl, sl, cl, el, inh);
+  let rv = rb.items();
+  let rs = str_from_bytes(rv, rb.len() as i32);
+  let mut dcs: Vec[IrFunc] = Vec.default();
+  let mut dw: Vec[WDelta] = Vec.default();
+  let mut ds: Vec[SDelta] = Vec.default();
+  let mut dc: Vec[CDelta] = Vec.default();
+  let mut de: Vec[EDelta] = Vec.default();
+  let mut di2: Vec[IncInh] = Vec.default();
+  let se = driver.inc_rec_scan(rs, mut dcs, mut dw, mut ds, mut dc, mut de, mut di2);
+  if se != "" {
+    return "scan: " + se;
+  }
+  if dcs.len() != piped.len() {
+    return "fn count " + format("{}", dcs.len() as i64);
+  }
+  if dw.len() != wl.len() {
+    return "walker delta count";
+  }
+  if ds.len() != sl.len() {
+    return "slice delta count";
+  }
+  if dc.len() != cl.len() {
+    return "cmp delta count";
+  }
+  if de.len() != el.len() {
+    return "enum delta count";
+  }
+  if di2.len() != inh.len() {
+    return "inh count " + format("{}", di2.len() as i64);
+  }
+  let mut bi: usize = 0;
+  while bi < piped.len() {
+    let mut b1: Vec[u8] = Vec.default();
+    driver.ser_irfn(mut b1, piped.get(bi).get());
+    let mut b2: Vec[u8] = Vec.default();
+    driver.ser_irfn(mut b2, dcs.get(bi).get());
+    if b1.len() != b2.len() {
+      return "fn bytes len";
+    }
+    let v1 = b1.items();
+    let v2 = b2.items();
+    let mut qi: usize = 0;
+    while qi < len(v1) {
+      if v1[qi] != v2[qi] {
+        return "fn bytes at " + format("{}", qi as i64);
+      }
+      qi = qi + 1;
+    }
+    bi = bi + 1;
+  }
+  let rb2 = driver.inc_rec_build(ordn, dcs, dw, ds, dc, de, di2);
+  if rb2.len() != rb.len() {
+    return "rebuild len";
+  }
+  let rv2 = rb2.items();
+  let mut qi2: usize = 0;
+  while qi2 < len(rv) {
+    if rv[qi2] != rv2[qi2] {
+      return "rebuild at " + format("{}", qi2 as i64);
+    }
+    qi2 = qi2 + 1;
+  }
+  return "";
+}
+// load + check a real fixture and hand back the checked graph
+// (the build's own prologue, on the default road — the facts
+// table rides the roads the codec never touches; the vec-default
+// boot divergence keeps Vec.default fixtures off the mac road
+// under boot's checker, the live log's own open row)
+fn inc_checked(path: string) -> Ck {
+  match modsys.load(path) {
+    Result.Err(e) => {
+      panic("load " + path + ": " + e);
+    },
+    Result.Ok(g) => {
+      match check.check_graph(g) {
+        Result.Err(e2) => {
+          panic("check " + path + ": " + e2);
+        },
+        Result.Ok(ck0) => {
+          match check.check_all(ck0) {
+            Result.Err(e3) => {
+              panic("check " + path + ": " + e3);
+            },
+            Result.Ok(ck) => {
+              return ck;
+            },
+          }
+        },
+      }
+    },
+  }
+  panic("unreachable");
+}
+// the root module's fn decl by name
+fn inc_fn_of(ck: Ck, name: string) -> Node {
+  let mut di: usize = 0;
+  while di < ck.g.root.pf.decls.len() {
+    let d = ck.g.root.pf.decls.get(di).get();
+    if d.kind == NodeKind.Fn && d.name == name {
+      return d;
+    }
+    di = di + 1;
+  }
+  panic("no fn '" + name + "' in the fixture");
+}
+test "irser: the I-1 store record round-trips a real fixture item (the mint's builder + reader)" {
+  // a real item through the store's exact codec path: lower
+  // hash_law's main the way the wave-1 worker does (native lane,
+  // fresh delta logs, the default pipeline), walk the inheritance
+  // off the table state the lower started against, mint the
+  // record with the mint's own builder, decode it with the
+  // store's reader, and rebuild from the decoded pieces — the
+  // whole record must come back byte-identical (fns, the four
+  // delta segments, tag 8, the trailer) and the decoded fn must
+  // re-serialize to the freshly built plan's bytes (the row
+  // above's own form). The fixture gives BOTH mint surfaces at
+  // once: the K/Node2/N3 struct walkers are PRE-SEATED by
+  // assign_layouts, so every struct-lit stamp rides the tag-8
+  // inheritance list; the eq/hash compares seat the cmp registry
+  // lazily, so their plans ride the tag-6 segment as worker-
+  // local deltas
+  let ck = inc_checked("tests/eq/hash_law_test.rho");
+  let d = inc_fn_of(ck, "main");
+  let ls = ir.assign_layouts(ck);
+  let es = ir.assign_es(ck);
+  let mut p0: Vec[IrFunc] = Vec.default();
+  let mut w0: Vec[WDelta] = Vec.default();
+  let mut s0: Vec[SDelta] = Vec.default();
+  let mut c0: Vec[CDelta] = Vec.default();
+  let mut e0: Vec[EDelta] = Vec.default();
+  let le = inc_lower_piped(ck, ck.g.root, d, ls, es, mut p0, mut w0, mut s0, mut c0, mut e0);
+  if le != "" {
+    panic(le);
+  }
+  let wb0 = ls.walkers.len() as u32;
+  let sb0 = ls.slice_elems.len() as u32;
+  let cb0 = ls.cmp_keys.len() as u32;
+  let inh0 = driver.inc_inh_of(p0, ls, wb0, sb0, cb0);
+  let re0 = inc_rt_check(0, p0, w0, s0, c0, e0, inh0);
+  if re0 != "" {
+    panic(re0);
+  }
+  if inh0.len() == 0 {
+    panic("hash_law main inherits no pre-seated stamps");
+  }
+  if c0.len() == 0 {
+    panic("hash_law main seats no cmp deltas");
   }
 }
