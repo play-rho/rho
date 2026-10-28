@@ -1,0 +1,8 @@
+// callee.rho — the cross-module SIGNATURE fixture (I-3 cut 2a):
+// the callee's param/ret types ride the interface digest (the
+// rendered signature), never the caller's own source. Edited IN
+// PLACE by tools/inc-pair.sh's sig column (i64 -> i32) and
+// restored on every exit path.
+pub fn twice(v: i64) -> i64 {
+  return v * 2;
+}

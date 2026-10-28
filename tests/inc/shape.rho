@@ -1,0 +1,13 @@
+// shape.rho — the cross-module layout-content fixture (I-3 cut
+// 2a's law): S's field ORDER decides b's offset. The field-order
+// edit moves the offset while every fn's source text and every
+// registry key set hold — only the tables digest's CONTENT fold
+// can see it. This file is edited IN PLACE by tools/inc-pair.sh's
+// cross-module column and restored on every exit path.
+pub struct S {
+  pub a: i32,
+  pub b: string,
+}
+pub fn mk(av: i32) -> S {
+  return S { a: av, b: "seed" };
+}

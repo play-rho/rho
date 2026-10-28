@@ -3,7 +3,8 @@
 # NATIVE seat (the only seat whose fork is real; the
 # interpreted/wasmtime seats' cold road is their pinned law and
 # never consults the store). One child binary, five builds per
-# fixture:
+# fixture, plus the cross-module layout-content column (I-3 cut
+# 2a's content-addressing law):
 #   (1) PARK:4 INC:0 — the warm-lower road (today's bytes), no store
 #       read, no mint;
 #   (2) PARK:4 — first default build: store MISS → the real warm
@@ -28,7 +29,7 @@ if [ ! -x "$CHILD" ]; then
   exit 1
 fi
 req() { printf '%s\n' "$@" > build/selfcli.txt; }
-run_child() { "$CHILD" >/dev/null 2>"$TMP/err"; cat "$TMP/err" >&2; }
+run_child() { "$CHILD" >/dev/null 2>"$TMP/err"; RC=$?; cat "$TMP/err" >&2; return "$RC"; }
 fail() { echo "inc-pair: FAIL: $1" >&2; rm -rf "$TMP"; exit 1; }
 TMP=$(mktemp -d /tmp/inc-pair.XXXXXX)
 for FX in tests/eq/hash_law_test.rho tests/ir/native102.rho; do
@@ -83,6 +84,76 @@ for FX in tests/eq/hash_law_test.rho tests/ir/native102.rho; do
     echo "   edit column: incremental == cold on the edited tree ($N)"
   fi
 done
+# ---- the cross-module interface columns (I-3 cut 2a) -----------------------
+# THE CONTENT-ADDRESSING + INTERFACE DIGEST LAWS' own rows: an
+# edit in a USED module that no fn's own extent (the sdig) and no
+# registry key set can see. Three proven stale-hit classes, one
+# column each — the find's artifact CRASHED at the release walk
+# (the field-order edit, SIGSEGV rc 139), printed the OLD folded
+# value (the const edit, 6 for 7), and called through the OLD ABI
+# lanes (the callee signature edit). Every column: cold/mint/hit
+# byte-identical first, the edit IN PLACE at the module's own path
+# (record keys embed module paths; a trap restores on every exit
+# path), then the edited incremental MUST equal the cold rebuild
+# of the edited tree, differ from the unedited artifact, and exec
+# clean printing the edited tree's output (the hit count is
+# policy — a sound future narrowing may hit again; the bytes are
+# the law).
+xmod_edit() {
+  case "$1" in
+    shape)
+      python3 - <<'PY'
+p = 'tests/inc/shape.rho'
+s = open(p).read()
+s2 = s.replace('  pub a: i32,\n  pub b: string,\n', '  pub b: string,\n  pub a: i32,\n')
+assert s2 != s, 'the struct fields moved before the harness ran'
+open(p, 'w').write(s2)
+PY
+      ;;
+    const) sed -i '' -e 's/pub const K: i32 = 5;/pub const K: i32 = 6;/' tests/inc/cval/lib.rho ;;
+    sig) sed -i '' -e 's/pub fn twice(v: i64) -> i64/pub fn twice(v: i32) -> i32/' tests/inc/callee.rho ;;
+  esac
+}
+xcol() {
+  CN="$1"; ENT="$2"; MODF="$3"; WANT="$4"
+  rm -rf build/inc && mkdir -p build/inc
+  ART2="${ENT%.rho}.mac-arm64"
+  echo "== $ENT"
+  req build "$ENT" TARGET:native-mac-arm64 PARK:4 INC:0
+  run_child || fail "$CN cold build"
+  cp "$ART2" "$TMP/$CN.a.bin"
+  req build "$ENT" TARGET:native-mac-arm64 PARK:4
+  run_child || fail "$CN mint build"
+  cp "$ART2" "$TMP/$CN.b.bin"
+  req build "$ENT" TARGET:native-mac-arm64 PARK:4
+  run_child || fail "$CN hit build"
+  cp "$ART2" "$TMP/$CN.c.bin"
+  grep -q "lower-from-cache" "$TMP/err" || fail "the $CN build never hit a record"
+  cmp -s "$TMP/$CN.a.bin" "$TMP/$CN.b.bin" || fail "$CN mint bytes moved"
+  cmp -s "$TMP/$CN.a.bin" "$TMP/$CN.c.bin" || fail "$CN hit bytes moved"
+  echo "   bytes identical x3 ($CN)"
+  cp "$MODF" "$TMP/$CN-orig.rho"
+  trap "cp '$TMP/$CN-orig.rho' '$MODF'" EXIT INT TERM
+  xmod_edit "$CN" || fail "the $CN edit never fired"
+  cmp -s "$MODF" "$TMP/$CN-orig.rho" && fail "the $CN edit never edited the module"
+  req build "$ENT" TARGET:native-mac-arm64 PARK:4
+  run_child || fail "the edited $CN build"
+  cp "$ART2" "$TMP/$CN.e.bin"
+  req build "$ENT" TARGET:native-mac-arm64 PARK:4 INC:0
+  run_child || fail "the edited $CN cold rebuild"
+  cp "$ART2" "$TMP/$CN.f.bin"
+  cp "$TMP/$CN-orig.rho" "$MODF"
+  trap - EXIT INT TERM
+  cmp -s "$TMP/$CN.e.bin" "$TMP/$CN.f.bin" || fail "edited $CN incremental bytes moved (vs cold) — the stale-fragment hole"
+  cmp -s "$TMP/$CN.e.bin" "$TMP/$CN.a.bin" && fail "the $CN edit never moved the artifact (a broken harness)"
+  chmod +x "$TMP/$CN.e.bin"
+  "$TMP/$CN.e.bin" > "$TMP/$CN.e.out" || fail "the edited $CN artifact failed to exec (the crash guard)"
+  printf '%s\n' "$WANT" | cmp -s - "$TMP/$CN.e.out" || fail "the edited $CN artifact printed the wrong bytes"
+  echo "   $CN edit column: incremental == cold on the edited tree, exec clean"
+}
+xcol shape tests/inc/shape_edit_test.rho tests/inc/shape.rho "seed"
+xcol const tests/inc/const_edit_test.rho tests/inc/cval/lib.rho "7"
+xcol sig tests/inc/sig_edit_test.rho tests/inc/callee.rho "42"
 # the park gate: a park=0 build must NOT read a park=4 store (the cmp
 # local ids are stride-local) — it mints its own park=1 form and its
 # artifact still matches the pair
@@ -96,4 +167,4 @@ grep -q "warm-from-cache" "$TMP/err" || fail "the second park=0 build never hit 
 cmp -s tests/eq/hash_law_test.mac-arm64 "$TMP/hash_law_test.a.bin" || fail "park0 bytes moved"
 echo "   park=0 pair: bytes identical, gate honored"
 rm -rf "$TMP"
-echo "inc-pair: GREEN (byte law x6, the park gate, the warm + record hit lines, the edit harness)"
+echo "inc-pair: GREEN (byte law x9, the park gate, the warm + record hit lines, the edit harness, the three interface columns)"

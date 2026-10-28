@@ -19,6 +19,8 @@ use ty.Ty;
 use ty.same;
 use check.Ck;
 use check.lookup_type;
+use check.fn_type_of;
+use ty.render;
 use driver;
 use driver.lower_into_native;
 use driver.native_synth_walkers;
@@ -278,7 +280,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                   // implementation bug, not a miss — refuse loudly
                   // (never silently mis-lower)
                   if inc_hit != 0 {
-                    if inc_tables_digest(ls, es) != inc_hit {
+                    if inc_state_digest(ck, ls, es) != inc_hit {
                       return Result.Err("inc: warm replay digest drift (remove build/inc to re-mint)");
                     }
                   } else {
@@ -287,7 +289,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                       // streams + the gate for the next build
                       // (write-only beside the artifact; a failed
                       // write is a soft miss — one stderr line)
-                      inc_warm_mint(ck, park2, piv, wds, sds0, cds0, eds0, inc_tables_digest(ls, es));
+                      inc_warm_mint(ck, park2, piv, wds, sds0, cds0, eds0, inc_state_digest(ck, ls, es));
                     }
                   }
                 }
@@ -312,7 +314,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                 // seats keep their cold law)
                 let mut skip: Vec[i32] = Vec.default();
                 if inc > 0 && inc_seat == 1 {
-                  let nhit = inc_frag_try(piv, inc_tables_digest(ls, es), ls, mut w1o, mut skip);
+                  let nhit = inc_frag_try(piv, inc_state_digest(ck, ls, es), ls, mut w1o, mut skip);
                   if nhit > 0 {
                     eprintf("native: lower-from-cache ({} of {} items)\n", nhit as i64, piv.len() as i64);
                   }
@@ -719,7 +721,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                   // I-1: the mint's close — the final table digest
                   // over the replayed tables plus the manifest
                   // (write-only; the read cut is I-2)
-                  inc_manifest(park2, w1o.inc_warm, inc_tables_digest(ls, es), w1o.inc);
+                  inc_manifest(park2, w1o.inc_warm, inc_state_digest(ck, ls, es), w1o.inc);
                 }
               }
               // the sequential lower rides ONLY when the fork
@@ -781,12 +783,12 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                     }
                     par_warm_replay(ck, mut ls, mut es, 1, wds2, sds2, cds2, eds2);
                     if inc_hit2 != 0 {
-                      if inc_tables_digest(ls, es) != inc_hit2 {
+                      if inc_state_digest(ck, ls, es) != inc_hit2 {
                         return Result.Err("inc: warm replay digest drift (remove build/inc to re-mint)");
                       }
                     } else {
                       if inc_warmed && inc_seat2 == 1 {
-                        inc_warm_mint(ck, 1, piv2, wds2, sds2, cds2, eds2, inc_tables_digest(ls, es));
+                        inc_warm_mint(ck, 1, piv2, wds2, sds2, cds2, eds2, inc_state_digest(ck, ls, es));
                       }
                     }
                   }
@@ -2369,7 +2371,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
   let inc_wbase = ls.walkers.len() as u32;
   let inc_sbase = ls.slice_elems.len() as u32;
   let inc_cbase = ls.cmp_keys.len() as u32;
-  out.inc_warm = inc_tables_digest(ls, es);
+  out.inc_warm = inc_state_digest(ck, ls, es);
   // I-3 (the lower skip): every item already decoded from the
   // store means no wave at all — the brood would lower nothing
   // (out.inc carries the gate's rows and the warm digest above,
@@ -2635,7 +2637,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 459579546877596430;
+pub const INC_VTAG: u64 = 6775945299312708746;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;
@@ -2656,11 +2658,89 @@ fn inc_hex16(v: u64) -> string {
 // through ser_elay). Ids are first-encounter order over exactly
 // these keys and the replay law rebuilds the tables BY KEY, so
 // the key lists are the state a fragment's stamps index into
+// THE CONTENT-ADDRESSING LAW (I-3 cut 2a): the digest folds the
+// registries' CONTENT, never the key strings alone — layout keys
+// are nominal (home.path + "." + decl.name), so an edit that keeps
+// the key sets (a field reorder, a scalar field's type change)
+// moves offs/ftys/plans while every key holds, and the key-set
+// digest served the stale fragments whole (the cross-module find:
+// a field-order edit left every fn's source untouched — sdig is
+// fn-extent-blind to struct edits — and the artifact crashed at
+// the release walk, SIGSEGV). The fold covers every layout ENTRY
+// (named + ginst clones — field offsets embed into IR through
+// field access, managed or not), every walker's acts + drop-hook
+// name (the synth's food), each cmp key's PLAN (CRef offsets ride
+// the CSlots), the slice-elem rendered keys (content-derived by
+// construction), and the enum rows (always content). Every site
+// that computes this sees the SAME construction — the symmetric
+// warm builds the tables through one replay block on both the
+// mint and the hit road — so an unchanged graph folds identical
+// bytes and any content edit moves the digest: the whole store
+// misses (conservative, sound; the per-item narrowing is the
+// tag-8 belt's own cut)
 pub fn inc_tables_digest(ls: Layouts, es: Vec[ELay]) -> u64 {
   let mut b: Vec[u8] = Vec.default();
+  let mut ei: usize = 0;
+  while ei < ls.entries.len() {
+    let e = ls.entries.get(ei).get();
+    ser_str(mut b, e.key);
+    ser_u32(mut b, e.size);
+    ser_u32(mut b, e.offs.len() as u32);
+    let mut oi: usize = 0;
+    while oi < e.offs.len() {
+      ser_u32(mut b, e.offs.get(oi).get());
+      oi = oi + 1;
+    }
+    ser_u32(mut b, e.ftys.len() as u32);
+    let mut ti: usize = 0;
+    while ti < e.ftys.len() {
+      ser_ty_rho(mut b, e.ftys.get(ti).get());
+      ti = ti + 1;
+    }
+    ei = ei + 1;
+  }
   let mut wi: usize = 0;
   while wi < ls.walkers.len() {
-    ser_str(mut b, ls.walkers.get(wi).get().key);
+    let w = ls.walkers.get(wi).get();
+    ser_str(mut b, w.key);
+    ser_u32(mut b, w.size);
+    ser_u32(mut b, w.offs.len() as u32);
+    let mut wo: usize = 0;
+    while wo < w.offs.len() {
+      ser_u32(mut b, w.offs.get(wo).get());
+      wo = wo + 1;
+    }
+    match w.drop_m {
+      Option.Some(dm) => {
+        ser_str(mut b, dm.name);
+      },
+      Option.None => {
+        ser_str(mut b, "");
+      },
+    }
+    ser_u32(mut b, w.acts.len() as u32);
+    let mut ai: usize = 0;
+    while ai < w.acts.len() {
+      match w.acts.get(ai).get() {
+        WalkAct.WRel(bo) => {
+          ser_u8(mut b, 0);
+          ser_u32(mut b, bo);
+        },
+        WalkAct.WSrel(bo) => {
+          ser_u8(mut b, 1);
+          ser_u32(mut b, bo);
+        },
+        WalkAct.WWrel(bo) => {
+          ser_u8(mut b, 2);
+          ser_u32(mut b, bo);
+        },
+        WalkAct.WArel(bo) => {
+          ser_u8(mut b, 3);
+          ser_u32(mut b, bo);
+        },
+      }
+      ai = ai + 1;
+    }
     wi = wi + 1;
   }
   let mut si: usize = 0;
@@ -2671,23 +2751,133 @@ pub fn inc_tables_digest(ls: Layouts, es: Vec[ELay]) -> u64 {
   let mut ci: usize = 0;
   while ci < ls.cmp_keys.len() {
     ser_str(mut b, ls.cmp_keys.get(ci).get());
+    ser_u32(mut b, ls.cmp_plans.get(ci).get().len() as u32);
+    let mut pi: usize = 0;
+    let pl = ls.cmp_plans.get(ci).get();
+    while pi < pl.len() {
+      ser_cmpslot(mut b, pl.get(pi).get());
+      pi = pi + 1;
+    }
     ci = ci + 1;
   }
-  let mut ei: usize = 0;
-  while ei < es.len() {
-    ser_elay(mut b, es.get(ei).get());
-    ei = ei + 1;
+  let mut ei2: usize = 0;
+  while ei2 < es.len() {
+    ser_elay(mut b, es.get(ei2).get());
+    ei2 = ei2 + 1;
   }
   let bv = b.items();
   return fnv1a64(bv);
 }
-// the item's source digest: the decl's own span text plus its
+// THE INTERFACE DIGEST (I-3 cut 2a, the second half): the
+// checked graph's NON-BODY surface — everything a lower consults
+// that neither the item's own extent (a fn's text) nor the tables
+// content (layouts, plans, acts, enum rows) pins. Three proven
+// stale-hit classes live exactly here: a CONST's folded value
+// (main folds shape.K — the find printed the OLD value, 6 for 7),
+// a CALLEE'S SIGNATURE (the caller's call lanes ride the old ABI
+// — the param-type probe hit 21 of 22 with the stale caller), and
+// the USE LIST (resolution). The fold: every fn and impl method's
+// owner + name + RENDERED SIGNATURE (render(fn_type_of) — params
+// and ret whole; bodies never ride, so an fn-body edit stays the
+// one-item miss the edit loop lives on), each impl's trait path +
+// target + targs, and every other decl's EXTENT TEXT head-to-next
+// -sibling (consts carry their initializer, uses their binding
+// list, traits their member law, structs and enums ride redundant
+// with the tables content — over-broad is sound). The embedded
+// prelude never rides (the version tag owns its drift); one file
+// at a time through the SrcCache law
+fn inc_interface_digest(ck: Ck) -> u64 {
+  let mut b: Vec[u8] = Vec.default();
+  let mut cache = SrcCache { path: "", text: "" };
+  let mut mi: usize = 0;
+  while mi < ck.g.modules.len() {
+    let m = ck.g.modules.get(mi).get();
+    ser_str(mut b, m.path);
+    if cache.path != m.path {
+      cache.text = match io.read_file(m.path) {
+        Result.Ok(t) => t,
+        Result.Err(_) => "",
+      };
+      cache.path = m.path;
+    }
+    let nd = m.pf.decls.len();
+    let mut di: usize = 0;
+    while di < nd {
+      let d = m.pf.decls.get(di).get();
+      let end = if di + 1 < nd {
+        m.pf.decls.get(di + 1).get().span.off as usize
+      } else {
+        len(cache.text)
+      };
+      if d.kind == NodeKind.Fn {
+        ser_u8(mut b, 0);
+        ser_str(mut b, d.owner);
+        ser_str(mut b, d.name);
+        ser_str(mut b, render(fn_type_of(d)));
+        ser_u32(mut b, d.gparams.len() as u32);
+      } else {
+        if d.kind == NodeKind.ImplDecl {
+          ser_u8(mut b, 1);
+          ser_u32(mut b, d.trait_segs.len() as u32);
+          let mut si2: usize = 0;
+          while si2 < d.trait_segs.len() {
+            ser_str(mut b, d.trait_segs.get(si2).get());
+            si2 = si2 + 1;
+          }
+          ser_str(mut b, d.target);
+          ser_u32(mut b, d.targs.len() as u32);
+          let mut ti3: usize = 0;
+          while ti3 < d.targs.len() {
+            ser_str(mut b, d.targs.get(ti3).get());
+            ti3 = ti3 + 1;
+          }
+          ser_u8(mut b, if d.derived {
+            1
+          } else {
+            0
+          });
+          ser_u32(mut b, d.methods.len() as u32);
+          let mut ki: usize = 0;
+          while ki < d.methods.len() {
+            let mm = d.methods.get(ki).get();
+            ser_str(mut b, mm.owner);
+            ser_str(mut b, mm.name);
+            ser_str(mut b, render(fn_type_of(mm)));
+            ser_u32(mut b, mm.gparams.len() as u32);
+            ki = ki + 1;
+          }
+        } else {
+          ser_u8(mut b, 2);
+          ser_str(mut b, d.name);
+          let mut i2: usize = d.span.off as usize;
+          while i2 < end && i2 < len(cache.text) {
+            b.push(cache.text[i2]);
+            i2 = i2 + 1;
+          }
+        }
+      }
+      di = di + 1;
+    }
+    mi = mi + 1;
+  }
+  let bv = b.items();
+  return fnv1a64(bv);
+}
+// THE STATE DIGEST — the per-item key's table-state component:
+// the tables content and the interface digest under one fnv. The
+// belt (a gated hit whose rebuilt tables drift from the stored
+// digest is a loud refusal) compares this whole value; the
+// interface half is a pure function of ck and the module files,
+// identical on the mint and the hit road for one graph
+pub fn inc_state_digest(ck: Ck, ls: Layouts, es: Vec[ELay]) -> u64 {
+  let mut b: Vec[u8] = Vec.default();
+  ser_u64(mut b, inc_tables_digest(ls, es));
+  ser_u64(mut b, inc_interface_digest(ck));
+  let bv = b.items();
+  return fnv1a64(bv);
+}
 // item name (a ginst's clone carries the instance key in its
 // name; the template's span text alone would collide across
-// instances). The embedded prelude has no source file — its
-// items digest the name alone (the prelude text is a function of
-// the compiler itself; the version tag owns its drift). An
-// unreadable file folds the name alone, never a build error
 // the item's source extent: from its head token to the next
 // sibling declaration's head — the next method of the owning impl
 // for methods, the next top-level decl otherwise, the file's end

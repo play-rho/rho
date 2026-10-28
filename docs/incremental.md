@@ -252,11 +252,41 @@ byte-law pair discipline:
   hole, found by the edit column: **THE EXTENT LAW** — a decl's span
   is its head token only, so the source digest hashed two constant
   bytes and no body edit could ever miss; the digest now covers the
-  decl's whole extent (to the next sibling declaration's head). Cut 2
-  (the tag-8 REBASE, narrowing class two and the ginst gate) remains
-  open, as does the proof ladder's self-tree + standing-gate-row tail
-  (the pair harness's edit column is the fixture-class proof;
-  battery_inc.rho carries the white-box rows).
+  decl's whole extent (to the next sibling declaration's head). The
+  self-tree tail of the ladder closed at tree scale (session 97's
+  pair: cold 229s / mint-hit 142s bytes-identical / full-hit 84s /
+  single-fn edit 2489-of-2490 — exactly the edited item).
+  **Cut 2a LANDED 2026-10-29 (session 98) — THE STATE KEY'S OWN
+  THREE HOLES, found by probing cut 1's gate with cross-module
+  edits and fixed as one law**: the per-item key's table-state
+  component was a KEY-SET digest (registry key strings + enum
+  rows), and layout keys are NOMINAL (`home.path + "." + name`) —
+  so an edit in a used module that keeps every key set held
+  served stale fragments whole. Three proven classes: a struct
+  field-ORDER edit (offsets move, no fn's source text changes —
+  the sdig is fn-extent-blind to struct decls — the artifact
+  CRASHED at the release walk, SIGSEGV rc 139); a CONST value edit
+  (the caller folds the old value — the probe printed 6 for 7);
+  a CALLEE SIGNATURE edit (the caller's call lanes ride the old
+  ABI — the probe hit 21 of 22 with the stale caller). THE FIX,
+  two folds under one `inc_state_digest`: (1) THE
+  CONTENT-ADDRESSING LAW — the tables digest folds every layout
+  ENTRY's offs/ftys/size, every walker's content + walk acts +
+  drop-hook name, each cmp key's PLAN, the slice-elem rendered
+  keys, the enum rows (all at sites that see the symmetric warm's
+  one construction, so mint and hit fold identical bytes); (2)
+  THE INTERFACE DIGEST — every fn and impl method's owner + name
+  + rendered signature (`render(fn_type_of)` — bodies never ride,
+  so an fn-body edit stays the one-item miss), each impl's trait
+  path + target + targs, and every other decl's EXTENT TEXT
+  (consts carry their initializer, uses their binding list;
+  structs/enums ride redundant with the tables content). The
+  store misses whole on any of these edits (conservative, sound);
+  inc-pair grows the three standing interface columns
+  (shape/const/sig under tests/inc/). Cut 2 (the tag-8 REBASE,
+  narrowing class two and the ginst gate) remains open — the
+  state key is now SOUND at whole-store granularity, and the
+  rebase's per-item narrowing can build on it.
 - **I-4 — THE TAIL (the 2s cut).** Post-rewrite IR cache, table-
   keyed synth cache, per-fn edge lists, literal lists, Asm-fragment
   cache keyed by post-rewrite IR digest; the segmented-pool law only

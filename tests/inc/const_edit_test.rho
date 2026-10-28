@@ -1,0 +1,10 @@
+// the entry fixture for the cross-module const column: main folds
+// shape's K at lower time — a stale fragment from before a const
+// edit prints the OLD folded value (the find printed 6 for 7)
+// exit: 0
+// out: 6
+use cval.K;
+fn main() -> i32 {
+  printf("{}\n", K + 1);
+  return 0;
+}

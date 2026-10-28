@@ -1,0 +1,12 @@
+// the entry fixture for the cross-module layout-content column:
+// main reads s.b — the field access embeds b's OFFSET into the IR
+// through the named layout, so a stale fragment from before a
+// field-order edit stores and releases at the wrong lanes
+// exit: 0
+// out: seed
+use shape;
+fn main() -> i32 {
+  let s = shape.mk(7);
+  printf("{}\n", s.b);
+  return 0;
+}

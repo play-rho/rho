@@ -1,0 +1,11 @@
+// the entry fixture for the cross-module signature column: main's
+// call lanes ride the callee's ABI — a stale fragment from before
+// a signature edit calls through the OLD lanes (the param-type
+// probe hit 21 of 22 with the stale caller)
+// exit: 0
+// out: 42
+use callee;
+fn main() -> i32 {
+  printf("{}\n", callee.twice(21));
+  return 0;
+}

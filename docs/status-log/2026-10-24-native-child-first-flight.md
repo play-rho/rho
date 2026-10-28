@@ -21,6 +21,55 @@ verbatim to
 [2026-10-24--10-27-fn2-arc-record.md](2026-10-24--10-27-fn2-arc-record.md)
 at the 1,400-line soft cut, session 97)
 
+### Session 98 (2026-10-29, early): I-3 cut 2a — THE STATE KEY'S OWN THREE HOLES, probed red and closed green
+
+Probing cut 1's gate with CROSS-MODULE edits (the edit column had
+only ever edited a fn body in the entry file) found three live
+stale-hit classes, all one root: the per-item key's table-state
+component was a KEY-SET digest and layout keys are NOMINAL
+(home.path + "." + name), while the sdig covers fn extents only —
+every non-fn fact a lower consults across modules was unpinned.
+THE PROBES (each through the then-parked child, cold/mint/hit/
+edit/cold): a struct field-ORDER edit in the used module (every
+fn's source identical, every registry key set held) served every
+fragment stale — the artifact CRASHED at the release walk
+(SIGSEGV, rc 139: the fragments stored the old field offsets,
+today's walker released the new ones); a CONST value edit served
+the caller stale — it printed the OLD folded value (6 for 7); a
+CALLEE SIGNATURE edit (i64→i32 param/ret) hit 21 of 22 — the
+caller's call lanes rode the old ABI against the re-lowered
+callee. THE FIX, one law in two folds under inc_state_digest:
+(1) THE CONTENT-ADDRESSING LAW — the tables digest folds every
+layout ENTRY's offs/ftys/size (field offsets embed into IR,
+managed or not), every walker's content + walk acts + drop-hook
+name, each cmp key's PLAN, the slice-elem rendered keys, the
+enum rows — computed only at sites that see the symmetric warm's
+one construction, so mint and hit fold identical bytes and any
+content edit misses the whole store; (2) THE INTERFACE DIGEST —
+every fn and impl method's owner + name + rendered signature
+(render(fn_type_of), newly re-exported through check), each
+impl's trait path + target + targs + derived flag, and every
+other decl's EXTENT TEXT head-to-next-sibling (consts carry
+their initializer, uses their binding list; fn bodies NEVER
+ride, so the single-fn-body edit loop keeps its one-item miss).
+The prelude folds nothing (the vtag owns it); one module file at
+a time through the SrcCache law. Proofs: battery_inc 5/5,
+battery_irser 3/3, inc-pair GREEN with THREE NEW STANDING
+COLUMNS (tests/inc/: shape/const/sig — each cold/mint/hit
+byte-identical, the edit IN PLACE trap-restored, the edited
+incremental == the cold rebuild, != the unedited artifact, and
+exec clean printing the edited tree's output) over the re-minted
+child (2645 fns, wasmtime lane). Two harness finds closed on the
+way: inc-pair's run_child ended in `cat`, swallowing the child's
+rc (a panicked column read green — the session-97 law re-applied,
+`return "$RC"` now); and the fresh column caught the fixture
+shape early (a bare `use cval;` path-access to a const refuses —
+the item-import form `use cval.K;` is the seat). INC_VTAG
+6775945299312708746. Honest residue, registered in
+incremental.md: the store now misses WHOLE on these edits —
+sound but coarse; the per-item narrowing (the tag-8 REBASE +
+per-row content pins) is cut 2's own remaining work.
+
 ### Session 95 (2026-10-27, night): the flip's first full compile — the ARM-EDGE ORDER defect, mint #3's death and the 0.76s repro
 
 The wave-2 gate flip (`if park2 > 0`, par.rho's isel dispatch) was

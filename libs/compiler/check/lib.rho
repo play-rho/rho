@@ -148,7 +148,7 @@ use syms.lookup_type;
 use syms.lookup_type_closure;
 use syms.method_candidates;
 use syms.syms_of;
-use syms.fn_type_of;
+pub use syms.fn_type_of;
 use ty;
 use ty.Ty;
 use ty.same;

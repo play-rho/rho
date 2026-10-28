@@ -1,0 +1,5 @@
+// cval.rho — the cross-module CONST fixture (I-3 cut 2a): the
+// folded value rides the interface digest (the extent text), not
+// any fn's source. Edited IN PLACE by tools/inc-pair.sh's const
+// column (K 5 -> 6) and restored on every exit path.
+pub const K: i32 = 5;
