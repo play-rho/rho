@@ -422,10 +422,16 @@ for f in tests/corpus/*_test.rho tests/lang/*_test.rho \
 done
 [ "$bad" = 0 ] || exit 1
 # tier B: the drift-audit class must sit AT the boot-fmt fixpoint
-# byte-for-byte — the accidental-landing drift cannot return
-for f in libs/compiler/*/*.rho \
+# byte-for-byte — the accidental-landing drift cannot return.
+# The N1.d1 integration found the old glob blind spot: the
+# backends (native/ and wasm/ sit TWO levels down) escaped both
+# tiers — parasm.rho drifted undetected for days; the glob now
+# covers the whole compiler tree by class
+for f in libs/compiler/*/*.rho libs/compiler/*/*/*.rho \
          libs/compiler/battery_*.rho libs/compiler/kernel_battery.rho \
          libs/compiler/zz_*.rho; do
+    # zz_gate_fmt.rho is the tier A scratch (gitignored, regenerated)
+    [ "$f" = libs/compiler/zz_gate_fmt.rho ] && continue
     ./build/rho fmt "$f" -o /tmp/gate-fmt-tierb.rho >/dev/null 2>&1 \
         || { echo "  tier B fmt FAIL: $f"; bad=1; continue; }
     cmp -s /tmp/gate-fmt-tierb.rho "$f" \
