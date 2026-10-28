@@ -3,10 +3,15 @@
 // through the named layout, so a stale fragment from before a
 // field-order edit stores and releases at the wrong lanes
 // exit: 0
-// out: seed
+// out: seed 42
 use shape;
 fn main() -> i32 {
   let s = shape.mk(7);
-  printf("{}\n", s.b);
+  // the enum rides INSIDE a tuple: the row-lane consult's shape
+  let t = (shape.tag_of(shape.mk_b()), 1);
+  if t.1 != 1 {
+    return 1;
+  }
+  printf("{} {}\n", s.b, t.0);
   return 0;
 }

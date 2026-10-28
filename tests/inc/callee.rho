@@ -6,3 +6,17 @@
 pub fn twice(v: i64) -> i64 {
   return v * 2;
 }
+// a generic fn: the ginst-narrowing column re-instantiates it
+// (same-module — cross-module generic inference is the checker's
+// own open row; the edit flips the binding's width and a NEW
+// instance mints while every walker id past it shifts)
+pub fn idf[T](v: T) -> T {
+  return v;
+}
+pub fn forty_two() -> i64 {
+  let v = idf(21);
+  if v > 100 {
+    return v as i64;
+  }
+  return 42;
+}

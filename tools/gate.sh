@@ -662,6 +662,23 @@ if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] \
     fi
 fi
 
+# ---- 16: the incremental pair (I-3's standing gate row) -------------------------------
+# inc-pair over the PARKED child: the byte law (cold == mint ==
+# hit) on two fixtures, the warm + record hit lines, the
+# single-fn-edit column, the three cross-module interface
+# columns (layout content / const value / callee signature) and
+# the add-fn regression column — the store's whole E2E
+# discipline, minutes. Same seat law as leg 15 (the parked child
+# alone; a fresh checkout skips loudly).
+if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] ; then
+    if [ -s build/ring/zz_selfcli.mac-arm64 ]; then
+        leg 16 "the incremental pair (inc-pair over the parked child)"
+        cap 1200 ./tools/inc-pair.sh             || fail "inc-pair (the store served a wrong byte or lost its hits — see the column above)"
+    else
+        echo "  (leg 16 SKIPPED: no parked native child — the release cut parks one)"
+    fi
+fi
+
 echo
 echo "GATE GREEN: selftest + suites + self white-box + canary + fmt + \
-$count validated binaries + wasmtime corpus + full map + dump determinism + port map + self lexer parity + self parser parity + truncation fuzz + self checker types parity + docs structure + the native ring CI form"
+$count validated binaries + wasmtime corpus + full map + dump determinism + port map + self lexer parity + self parser parity + truncation fuzz + self checker types parity + docs structure + the native ring CI form + the incremental pair"

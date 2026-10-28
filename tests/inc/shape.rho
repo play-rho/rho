@@ -11,3 +11,23 @@ pub struct S {
 pub fn mk(av: i32) -> S {
   return S { a: av, b: "seed" };
 }
+// the row-lane scratch class: an enum-typed value carried in a
+// TUPLE element consults its ELay through the scratch es — the
+// consult row rides absent-with-zero (the version tag's own)
+pub enum E {
+  A,
+  B(i64),
+}
+pub fn mk_b() -> E {
+  return E.B(41);
+}
+pub fn tag_of(e: E) -> i64 {
+  match e {
+    E.A => {
+      return 0;
+    },
+    E.B(v) => {
+      return v + 1;
+    },
+  }
+}

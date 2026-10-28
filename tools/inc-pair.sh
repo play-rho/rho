@@ -114,6 +114,7 @@ PY
     sig) sed -i '' -e 's/pub fn twice(v: i64) -> i64/pub fn twice(v: i32) -> i32/' tests/inc/callee.rho ;;
     addfn) printf '%s
 ' 'pub fn thrice(v: i64) -> i64 {' '  return v * 3;' '}' >> tests/inc/callee.rho ;;
+    ginst) sed -i '' -e 's/let v = idf(21);/let v = idf(21 as i64);/' tests/inc/callee.rho ;;
   esac
 }
 xcol() {
@@ -170,10 +171,15 @@ xcol() {
   printf '%s\n' "$WANT" | cmp -s - "$TMP/$CN.e.out" || fail "the edited $CN artifact printed the wrong bytes"
   echo "   $CN edit column: incremental == cold on the edited tree, exec clean"
 }
-xcol shape tests/inc/shape_edit_test.rho tests/inc/shape.rho "seed" partial
+xcol shape tests/inc/shape_edit_test.rho tests/inc/shape.rho "seed 42" partial
 xcol const tests/inc/const_edit_test.rho tests/inc/cval/lib.rho "7" ""
 xcol sig tests/inc/sig_edit_test.rho tests/inc/callee.rho "42" partial
 xcol addfn tests/inc/sig_edit_test.rho tests/inc/callee.rho "42" dead
+# the ginst-narrowing column (class three): the edit lands in the
+# ENTRY fixture itself (a typed binding re-instantiates callee.idf
+# at i32 — a new layout entry, every walker id past it shifts);
+# the module restored is the entry's own
+xcol ginst tests/inc/sig_edit_test.rho tests/inc/callee.rho "42" partial
 # the park gate: a park=0 build must NOT read a park=4 store (the cmp
 # local ids are stride-local) — it mints its own park=1 form and its
 # artifact still matches the pair

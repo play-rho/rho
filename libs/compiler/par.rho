@@ -2681,7 +2681,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 12182805443185528962;
+pub const INC_VTAG: u64 = 10704241414188950490;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;
@@ -3039,18 +3039,11 @@ fn inc_touch(mut ts: Vec[string], k: string) {
   }
   ts.push(k);
 }
-// mint one item: the store record from the replay's own pieces
-// (the fragment still worker-local — the store's law), persisted
-// under its content key, plus the manifest row. The consult rows
-// (tag 9) digest the shipped keys against THIS frame's tables —
-// the keys the worker's lower consulted resolve against the same
-// warm entries the read side sees (the replay only ADDS the
-// item's own registrations; an inherited consult key was already
-// seated). The callee rows (tag 10) walk the fragment's Call
-// sites through the callee map
-fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Vec[IrFunc], wds: Vec[WDelta], sds: Vec[SDelta], cds: Vec[CDelta], eds: Vec[EDelta], klog: Vec[string], ls: Layouts, es: Vec[ELay], wbase: u32, sbase: u32, cbase: u32, coarse: u64, cmap: Vec[CalEnt], mut rows: Vec[IncRow]) -> string {
-  let it = items.get(oi).get();
-  let inh = inc_inh_of(fns, ls, wbase, sbase, cbase);
+// the consult rows (tag 9's food): the shipped keys digested
+// against the live tables — "L" keys through ls.find, "E" keys
+// through the es scan; an absent key stamps 0 (the scratch class
+// rides the version tag; the read skips absent-with-zero)
+pub fn inc_cons_rows(klog: Vec[string], ls: Layouts, es: Vec[ELay]) -> Vec[IncCons] {
   let mut cons: Vec[IncCons] = Vec.default();
   {
     let mut ki: usize = 0;
@@ -3085,6 +3078,12 @@ fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Vec[Ir
       ki = ki + 1;
     }
   };
+  return cons;
+}
+// the callee rows (tag 10's food): every Call/FnRef/CloRef name
+// in the fragment, resolved through the callee map (a name the
+// map cannot resolve mints an empty sig — the runtime seats)
+pub fn inc_cal_rows(fns: Vec[IrFunc], cmap: Vec[CalEnt]) -> Vec[IncCal] {
   let mut cal: Vec[IncCal] = Vec.default();
   {
     let mut fi: usize = 0;
@@ -3114,6 +3113,22 @@ fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Vec[Ir
       fi = fi + 1;
     }
   };
+  return cal;
+}
+// mint one item: the store record from the replay's own pieces
+// (the fragment still worker-local — the store's law), persisted
+// under its content key, plus the manifest row. The consult rows
+// (tag 9) digest the shipped keys against THIS frame's tables —
+// the keys the worker's lower consulted resolve against the same
+// warm entries the read side sees (the replay only ADDS the
+// item's own registrations; an inherited consult key was already
+// seated). The callee rows (tag 10) walk the fragment's Call
+// sites through the callee map
+fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Vec[IrFunc], wds: Vec[WDelta], sds: Vec[SDelta], cds: Vec[CDelta], eds: Vec[EDelta], klog: Vec[string], ls: Layouts, es: Vec[ELay], wbase: u32, sbase: u32, cbase: u32, coarse: u64, cmap: Vec[CalEnt], mut rows: Vec[IncRow]) -> string {
+  let it = items.get(oi).get();
+  let inh = inc_inh_of(fns, ls, wbase, sbase, cbase);
+  let cons = inc_cons_rows(klog, ls, es);
+  let cal = inc_cal_rows(fns, cmap);
   let rb = inc_rec_build(oi as u32, fns, wds, sds, cds, eds, inh, cons, cal);
   let nkey = ir_fn_name(it.m, it.d);
   let sdig = inc_src_digest(mut cache, it);

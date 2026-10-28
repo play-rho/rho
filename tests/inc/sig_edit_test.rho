@@ -6,6 +6,9 @@
 // out: 42
 use callee;
 fn main() -> i32 {
+  if callee.forty_two() != 42 {
+    return 1;
+  }
   printf("{}\n", callee.twice(21));
   return 0;
 }
