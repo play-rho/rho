@@ -32,6 +32,8 @@ use ir.EDelta;
 use parse.Node;
 use parse.NodeKind;
 use driver.IncInh;
+use driver.IncCons;
+use driver.IncCal;
 use par;
 use std.io;
 test "irser: the IR codec round-trips a fn exercising every op shape (the fork-parallel build's wave-1 channel)" {
@@ -166,8 +168,8 @@ fn inc_lower_piped(ck: Ck, m: Module, d: Node, ls: Layouts, es: Vec[ELay], mut p
 // store's reader, and rebuild from the decoded pieces: "" only
 // when every count matches, every fn re-serializes to its plan's
 // bytes, and the whole record rebuilds byte-identically
-fn inc_rt_check(ordn: u32, piped: Vec[IrFunc], wl: Vec[WDelta], sl: Vec[SDelta], cl: Vec[CDelta], el: Vec[EDelta], inh: Vec[IncInh]) -> string {
-  let rb = driver.inc_rec_build(ordn, piped, wl, sl, cl, el, inh);
+fn inc_rt_check(ordn: u32, piped: Vec[IrFunc], wl: Vec[WDelta], sl: Vec[SDelta], cl: Vec[CDelta], el: Vec[EDelta], inh: Vec[IncInh], cons: Vec[IncCons], cal: Vec[IncCal]) -> string {
+  let rb = driver.inc_rec_build(ordn, piped, wl, sl, cl, el, inh, cons, cal);
   let rv = rb.items();
   let rs = str_from_bytes(rv, rb.len() as i32);
   let mut dcs: Vec[IrFunc] = Vec.default();
@@ -176,7 +178,9 @@ fn inc_rt_check(ordn: u32, piped: Vec[IrFunc], wl: Vec[WDelta], sl: Vec[SDelta],
   let mut dc: Vec[CDelta] = Vec.default();
   let mut de: Vec[EDelta] = Vec.default();
   let mut di2: Vec[IncInh] = Vec.default();
-  let se = driver.inc_rec_scan(rs, mut dcs, mut dw, mut ds, mut dc, mut de, mut di2);
+  let mut dc9: Vec[IncCons] = Vec.default();
+  let mut dc10: Vec[IncCal] = Vec.default();
+  let se = driver.inc_rec_scan(rs, mut dcs, mut dw, mut ds, mut dc, mut de, mut di2, mut dc9, mut dc10);
   if se != "" {
     return "scan: " + se;
   }
@@ -218,7 +222,13 @@ fn inc_rt_check(ordn: u32, piped: Vec[IrFunc], wl: Vec[WDelta], sl: Vec[SDelta],
     }
     bi = bi + 1;
   }
-  let rb2 = driver.inc_rec_build(ordn, dcs, dw, ds, dc, de, di2);
+  if dc9.len() != cons.len() {
+    return "consult rows " + format("{}", dc9.len() as i64);
+  }
+  if dc10.len() != cal.len() {
+    return "callee rows " + format("{}", dc10.len() as i64);
+  }
+  let rb2 = driver.inc_rec_build(ordn, dcs, dw, ds, dc, de, di2, dc9, dc10);
   if rb2.len() != rb.len() {
     return "rebuild len";
   }
@@ -307,7 +317,91 @@ test "irser: the I-1 store record round-trips a real fixture item (the mint's bu
   let sb0 = ls.slice_elems.len() as u32;
   let cb0 = ls.cmp_keys.len() as u32;
   let inh0 = driver.inc_inh_of(p0, ls, wb0, sb0, cb0);
-  let re0 = inc_rt_check(0, p0, w0, s0, c0, e0, inh0);
+  // the consult rows from the lower's own log (cleared at the
+  // item's entry; this snapshot is the tag-9 food), the callee
+  // rows from the fragment's call sites through the map
+  let mut cons0: Vec[IncCons] = Vec.default();
+  {
+    let mut ki: usize = 0;
+    while ki < ls.consults.len() {
+      let kk = ls.consults.get(ki).get();
+      if len(kk) > 1 && kk[0] == 76 {
+        let mkey = kk[1..len(kk)];
+        match ls.find(mkey) {
+          Option.Some(le2) => {
+            cons0.push(IncCons { kind: 0, key: mkey, cdig: driver.inc_walker_digest(le2) });
+          },
+          Option.None => {
+            cons0.push(IncCons { kind: 0, key: mkey, cdig: 0 });
+          },
+        }
+      } else {
+        if len(kk) > 1 && kk[0] == 69 {
+          let mkey2 = kk[1..len(kk)];
+          let mut cd9: u64 = 0;
+          {
+            let mut ei: usize = 0;
+            while ei < es.len() {
+              if es.get(ei).get().key == mkey2 {
+                cd9 = driver.inc_elay_digest(es.get(ei).get());
+              }
+              ei = ei + 1;
+            }
+          };
+          cons0.push(IncCons { kind: 1, key: mkey2, cdig: cd9 });
+        }
+      }
+      ki = ki + 1;
+    }
+  };
+  let mut cal0: Vec[IncCal] = Vec.default();
+  let cmap0 = par.inc_cal_map(ck);
+  {
+    let mut fi: usize = 0;
+    while fi < p0.len() {
+      let fb = p0.get(fi).get();
+      let mut bi: usize = 0;
+      while bi < fb.blocks.len() {
+        let bb = fb.blocks.get(bi).get();
+        let mut ii: usize = 0;
+        while ii < bb.insts.len() {
+          match bb.insts.get(ii).get().op {
+            IrOp.Call(nm, _) => {
+              let mut seen = false;
+              let mut sg = "";
+              {
+                let mut mi: usize = 0;
+                while mi < cmap0.len() {
+                  if cmap0.get(mi).get().name == nm {
+                    sg = cmap0.get(mi).get().sig;
+                    seen = true;
+                  }
+                  mi = mi + 1;
+                }
+              };
+              if !seen {
+                let mut ci: usize = 0;
+                while ci < cal0.len() {
+                  if cal0.get(ci).get().name == nm {
+                    seen = true;
+                  }
+                  ci = ci + 1;
+                }
+              }
+              if !seen {
+                cal0.push(IncCal { name: nm, sig: sg });
+              }
+            },
+            _ => {},
+          }
+          ii = ii + 1;
+        }
+        bi = bi + 1;
+      }
+      fi = fi + 1;
+    }
+  };
+  let re0 = inc_rt_check(0, p0, w0, s0, c0, e0, inh0, cons0, cal0);
   if re0 != "" {
     panic(re0);
   }

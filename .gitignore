@@ -1,4 +1,7 @@
 build/
+# the self-tree pair harness writes the self-build artifact beside
+# its source (build/ring holds the parked child; this one is a byproduct)
+libs/compiler/zz_selfcli.mac-arm64
 *.o
 *.wasm
 *.wat

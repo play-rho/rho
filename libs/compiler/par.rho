@@ -55,6 +55,10 @@ use driver.inc_inh_of;
 use driver.inc_rec_scan;
 use driver.inc_inh_check;
 use driver.IncInh;
+use driver.IncCons;
+use driver.IncCal;
+use driver.inc_walker_digest;
+use driver.inc_elay_digest;
 use driver.rd_u8;
 use driver.rd_u32;
 use driver.rd_u64;
@@ -293,7 +297,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                     }
                   }
                 }
-                let mut w1o = ParW1Out { frags: Vec.default(), deltas: Vec.default(), slices: Vec.default(), cmps: Vec.default(), enums: Vec.default(), inc: Vec.default(), inc_warm: 0 };
+                let mut w1o = ParW1Out { frags: Vec.default(), deltas: Vec.default(), slices: Vec.default(), cmps: Vec.default(), enums: Vec.default(), klogs: Vec.default(), inc: Vec.default(), inc_warm: 0 };
                 {
                   let mut zi: usize = 0;
                   while zi < piv.len() {
@@ -302,6 +306,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                     w1o.slices.push(Vec.default());
                     w1o.cmps.push(Vec.default());
                     w1o.enums.push(Vec.default());
+                    w1o.klogs.push(Vec.default());
                     zi = zi + 1;
                   }
                 };
@@ -314,12 +319,16 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                 // seats keep their cold law)
                 let mut skip: Vec[i32] = Vec.default();
                 if inc > 0 && inc_seat == 1 {
-                  let nhit = inc_frag_try(piv, inc_state_digest(ck, ls, es), ls, mut w1o, mut skip);
+                  let inc_coarse = inc_interface_digest(ck);
+                  let inc_cmap = inc_cal_map(ck);
+                  let nhit = inc_frag_try(piv, inc_coarse, ls, es, inc_cmap, mut w1o, mut skip);
                   if nhit > 0 {
                     eprintf("native: lower-from-cache ({} of {} items)\n", nhit as i64, piv.len() as i64);
                   }
                 }
-                let we = par_wave1(ck, ls, es, park2, mut w1o, skip);
+                let inc_coarse2 = inc_interface_digest(ck);
+                let inc_cmap2 = inc_cal_map(ck);
+                let we = par_wave1(ck, ls, es, park2, mut w1o, skip, inc_coarse2, inc_cmap2);
                 if we != "" {
                   if we == "par: fallback" {
                     park2 = 0;
@@ -2118,9 +2127,27 @@ fn par_w1_worker(k: i32, park: i32, mut ck: Ck, ls: Layouts, es: Vec[ELay], item
           ser_edelta(mut out, elog.get(ei).get());
           ei = ei + 1;
         }
+        // the consult segment (tag 9, I-3 cut 2b): this item's
+        // layout/elay consult keys, the worker's own view — the
+        // warm road never ships them (its reader knows nothing of
+        // tag 9; the warm streams are the four deltas alone)
+        if warm == 0 {
+          ser_u8(mut out, 9);
+          ser_u32(mut out, o as u32);
+          ser_u32(mut out, ls.consults.len() as u32);
+          let mut ki9: usize = 0;
+          while ki9 < ls.consults.len() {
+            ser_str(mut out, ls.consults.get(ki9).get());
+            ki9 = ki9 + 1;
+          }
+        }
         // the record trailer (tag 3 + the count of segment kinds)
         ser_u8(mut out, 3);
-        ser_u32(mut out, 4);
+        ser_u32(mut out, if warm == 1 {
+          4
+        } else {
+          5
+        });
         let vs = out.items();
         let s = str_from_bytes(vs, out.len() as i32);
         let fname = if warm == 1 {
@@ -2148,6 +2175,9 @@ pub struct ParW1Out {
   slices: Vec[Vec[SDelta]],
   cmps: Vec[Vec[CDelta]],
   enums: Vec[Vec[EDelta]],
+  // I-3 cut 2b: the per-item consult keys (the worker's own view,
+  // shipped in the wave record's tag 9; empty on the warm road)
+  klogs: Vec[Vec[string]],
   // I-1 (the mint): one manifest row per minted record, and the
   // warm digest the records were keyed against
   inc: Vec[IncRow],
@@ -2353,7 +2383,7 @@ fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: Vec[P
   }
   return "";
 }
-fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, skip: Vec[i32]) -> string {
+fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, skip: Vec[i32], coarse: u64, cmap: Vec[CalEnt]) -> string {
   let items = par_items(ck);
   let mut pk: i32 = park;
   if items.len() < pk as usize {
@@ -2603,6 +2633,20 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
               }
               out.enums.set(oi, eds);
             }
+            if tag == 9 {
+              let kord = rd_u32(mut r2);
+              let nkd = rd_u32(mut r2);
+              let mut kds: Vec[string] = Vec.default();
+              let mut ki2: u32 = 0;
+              while ki2 < nkd {
+                kds.push(rd_str(mut r2));
+                ki2 = ki2 + 1;
+              }
+              if r2.err != "" {
+                return "par: ordinal " + format("{}", kord) + " consult segment corrupt";
+              }
+              out.klogs.set(oi, kds);
+            }
             if tag == 3 {
               rd_u32(mut r2);
               stop = true;
@@ -2610,7 +2654,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
               // it under its content key (a write failure stops
               // the mint softly; the wave itself never reads it)
               if !inc_bad {
-                let me = inc_mint_one(mut inc_cache, items, oi, out.frags.get(oi).get(), out.deltas.get(oi).get(), out.slices.get(oi).get(), out.cmps.get(oi).get(), out.enums.get(oi).get(), ls, inc_wbase, inc_sbase, inc_cbase, out.inc_warm, mut inc_rows);
+                let me = inc_mint_one(mut inc_cache, items, oi, out.frags.get(oi).get(), out.deltas.get(oi).get(), out.slices.get(oi).get(), out.cmps.get(oi).get(), out.enums.get(oi).get(), out.klogs.get(oi).get(), ls, es, inc_wbase, inc_sbase, inc_cbase, coarse, cmap, mut inc_rows);
                 if me != "" {
                   eprintf("native: inc mint stopped: {}\n", me);
                   inc_bad = true;
@@ -2637,7 +2681,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 6775945299312708746;
+pub const INC_VTAG: u64 = 12182805443185528962;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;
@@ -2804,56 +2848,31 @@ fn inc_interface_digest(ck: Ck) -> u64 {
     let mut di: usize = 0;
     while di < nd {
       let d = m.pf.decls.get(di).get();
-      let end = if di + 1 < nd {
-        m.pf.decls.get(di + 1).get().span.off as usize
-      } else {
-        len(cache.text)
-      };
-      if d.kind == NodeKind.Fn {
-        ser_u8(mut b, 0);
-        ser_str(mut b, d.owner);
-        ser_str(mut b, d.name);
-        ser_str(mut b, render(fn_type_of(d)));
-        ser_u32(mut b, d.gparams.len() as u32);
-      } else {
-        if d.kind == NodeKind.ImplDecl {
-          ser_u8(mut b, 1);
-          ser_u32(mut b, d.trait_segs.len() as u32);
-          let mut si2: usize = 0;
-          while si2 < d.trait_segs.len() {
-            ser_str(mut b, d.trait_segs.get(si2).get());
-            si2 = si2 + 1;
-          }
-          ser_str(mut b, d.target);
-          ser_u32(mut b, d.targs.len() as u32);
-          let mut ti3: usize = 0;
-          while ti3 < d.targs.len() {
-            ser_str(mut b, d.targs.get(ti3).get());
-            ti3 = ti3 + 1;
-          }
-          ser_u8(mut b, if d.derived {
-            1
-          } else {
-            0
-          });
-          ser_u32(mut b, d.methods.len() as u32);
-          let mut ki: usize = 0;
-          while ki < d.methods.len() {
-            let mm = d.methods.get(ki).get();
-            ser_str(mut b, mm.owner);
-            ser_str(mut b, mm.name);
-            ser_str(mut b, render(fn_type_of(mm)));
-            ser_u32(mut b, mm.gparams.len() as u32);
-            ki = ki + 1;
-          }
+      // THE COARSE SET (I-3 cut 2b): only the decl kinds whose
+      // consults leave no per-item trace ride the whole-global
+      // fold — consts (a folded value has no IR-visible name),
+      // uses (resolution), traits (default bodies generate items
+      // the impl never wrote), statics and externs (ABI facts),
+      // and ENUMS: the row-lane path consults enum instances
+      // through a scratch es whose seats never land (the content
+      // embeds as lane constants), so the per-item consult row
+      // cannot pin them — the decl's extent is their seat. Fn
+      // signatures ride the records' callee rows; struct content
+      // rides the consult rows — an fn-body edit, an added fn or
+      // struct no longer misses the whole store (cut 2a's own
+      // regression, closed here)
+      if d.kind == NodeKind.ConstDecl || d.kind == NodeKind.UseDecl || d.kind == NodeKind.TraitDecl || d.kind == NodeKind.StaticDecl || d.kind == NodeKind.ExternDecl || d.kind == NodeKind.EnumDecl {
+        let end = if di + 1 < nd {
+          m.pf.decls.get(di + 1).get().span.off as usize
         } else {
-          ser_u8(mut b, 2);
-          ser_str(mut b, d.name);
-          let mut i2: usize = d.span.off as usize;
-          while i2 < end && i2 < len(cache.text) {
-            b.push(cache.text[i2]);
-            i2 = i2 + 1;
-          }
+          len(cache.text)
+        };
+        ser_u8(mut b, 2);
+        ser_str(mut b, d.name);
+        let mut i2: usize = d.span.off as usize;
+        while i2 < end && i2 < len(cache.text) {
+          b.push(cache.text[i2]);
+          i2 = i2 + 1;
         }
       }
       di = di + 1;
@@ -2862,6 +2881,54 @@ fn inc_interface_digest(ck: Ck) -> u64 {
   }
   let bv = b.items();
   return fnv1a64(bv);
+}
+// one callee-map entry: a mangled fn name and its rendered
+// signature (the mint stamps the pair per call site; the read
+// re-resolves the name against TODAY's map and compares)
+pub struct CalEnt {
+  pub name: string,
+  pub sig: string,
+}
+// THE CALLEE MAP: every fn the graph can name — top-level plain
+// fns, impl methods, the prelude's fns, every monomorphized
+// clone — under its ir_fn_name with its rendered signature.
+// Built once per build and threaded to the mint and the read
+// (linear lookups; the self tree's few-thousand entries cost
+// under a second native — a hash seat is I-4's own optimization)
+pub fn inc_cal_map(ck: Ck) -> Vec[CalEnt] {
+  let mut out: Vec[CalEnt] = Vec.default();
+  let mut mi: usize = 0;
+  while mi <= ck.g.modules.len() {
+    let m = if mi == ck.g.modules.len() {
+      ck.prelude
+    } else {
+      ck.g.modules.get(mi).get()
+    };
+    let mut di: usize = 0;
+    while di < m.pf.decls.len() {
+      let d = m.pf.decls.get(di).get();
+      if d.kind == NodeKind.Fn {
+        out.push(CalEnt { name: ir_fn_name(m, d), sig: render(fn_type_of(d)) });
+      }
+      if d.kind == NodeKind.ImplDecl {
+        let mut ki: usize = 0;
+        while ki < d.methods.len() {
+          let mm = d.methods.get(ki).get();
+          out.push(CalEnt { name: ir_fn_name(m, mm), sig: render(fn_type_of(mm)) });
+          ki = ki + 1;
+        }
+      }
+      di = di + 1;
+    }
+    mi = mi + 1;
+  }
+  let mut gi: usize = 0;
+  while gi < ck.ginsts.len() {
+    let inst = ck.ginsts.get(gi).get();
+    out.push(CalEnt { name: ir_fn_name(inst.home, inst.clone), sig: render(fn_type_of(inst.clone)) });
+    gi = gi + 1;
+  }
+  return out;
 }
 // THE STATE DIGEST — the per-item key's table-state component:
 // the tables content and the interface digest under one fnv. The
@@ -2974,24 +3041,96 @@ fn inc_touch(mut ts: Vec[string], k: string) {
 }
 // mint one item: the store record from the replay's own pieces
 // (the fragment still worker-local — the store's law), persisted
-// under its content key, plus the manifest row
-fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Vec[IrFunc], wds: Vec[WDelta], sds: Vec[SDelta], cds: Vec[CDelta], eds: Vec[EDelta], ls: Layouts, wbase: u32, sbase: u32, cbase: u32, warm: u64, mut rows: Vec[IncRow]) -> string {
+// under its content key, plus the manifest row. The consult rows
+// (tag 9) digest the shipped keys against THIS frame's tables —
+// the keys the worker's lower consulted resolve against the same
+// warm entries the read side sees (the replay only ADDS the
+// item's own registrations; an inherited consult key was already
+// seated). The callee rows (tag 10) walk the fragment's Call
+// sites through the callee map
+fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Vec[IrFunc], wds: Vec[WDelta], sds: Vec[SDelta], cds: Vec[CDelta], eds: Vec[EDelta], klog: Vec[string], ls: Layouts, es: Vec[ELay], wbase: u32, sbase: u32, cbase: u32, coarse: u64, cmap: Vec[CalEnt], mut rows: Vec[IncRow]) -> string {
   let it = items.get(oi).get();
   let inh = inc_inh_of(fns, ls, wbase, sbase, cbase);
-  let rb = inc_rec_build(oi as u32, fns, wds, sds, cds, eds, inh);
+  let mut cons: Vec[IncCons] = Vec.default();
+  {
+    let mut ki: usize = 0;
+    while ki < klog.len() {
+      let kk = klog.get(ki).get();
+      if len(kk) > 1 && kk[0] == 76 {
+        let mkey = kk[1..len(kk)];
+        match ls.find(mkey) {
+          Option.Some(le) => {
+            cons.push(IncCons { kind: 0, key: mkey, cdig: inc_walker_digest(le) });
+          },
+          Option.None => {
+            cons.push(IncCons { kind: 0, key: mkey, cdig: 0 });
+          },
+        }
+      } else {
+        if len(kk) > 1 && kk[0] == 69 {
+          let mkey2 = kk[1..len(kk)];
+          let mut cd: u64 = 0;
+          {
+            let mut ei: usize = 0;
+            while ei < es.len() {
+              if es.get(ei).get().key == mkey2 {
+                cd = inc_elay_digest(es.get(ei).get());
+              }
+              ei = ei + 1;
+            }
+          };
+          cons.push(IncCons { kind: 1, key: mkey2, cdig: cd });
+        }
+      }
+      ki = ki + 1;
+    }
+  };
+  let mut cal: Vec[IncCal] = Vec.default();
+  {
+    let mut fi: usize = 0;
+    while fi < fns.len() {
+      let f = fns.get(fi).get();
+      let mut bi: usize = 0;
+      while bi < f.blocks.len() {
+        let b = f.blocks.get(bi).get();
+        let mut ii: usize = 0;
+        while ii < b.insts.len() {
+          match b.insts.get(ii).get().op {
+            IrOp.Call(nm, _) => {
+              inc_cal_touch(mut cal, cmap, nm);
+            },
+            IrOp.FnRef(nm2) => {
+              inc_cal_touch(mut cal, cmap, nm2);
+            },
+            IrOp.CloRef(nm3, _) => {
+              inc_cal_touch(mut cal, cmap, nm3);
+            },
+            _ => {},
+          }
+          ii = ii + 1;
+        }
+        bi = bi + 1;
+      }
+      fi = fi + 1;
+    }
+  };
+  let rb = inc_rec_build(oi as u32, fns, wds, sds, cds, eds, inh, cons, cal);
   let nkey = ir_fn_name(it.m, it.d);
   let sdig = inc_src_digest(mut cache, it);
   // the record's content key: the name key + the source digest +
-  // the version tag + the warm digest. The park never rides the
-  // key — the byte law makes records road-interchangeable; the
-  // same inputs give the same bytes (the determinism law), so a
-  // rewrite under the same key is byte-identical by construction
-  // and the mac io seat's no-trunc open is harmless
+  // the version tag + the coarse interface digest (the per-item
+  // state rides the RECORD's own rows — tags 8/9/10 — verified
+  // against the live tables at read; the key pins only what has
+  // no per-item trace). The park never rides the key — the byte
+  // law makes records road-interchangeable; the same inputs give
+  // the same bytes (the determinism law), so a rewrite under the
+  // same key is byte-identical by construction and the mac io
+  // seat's no-trunc open is harmless
   let mut kb: Vec[u8] = Vec.default();
   ser_str(mut kb, nkey);
   ser_u64(mut kb, sdig);
   ser_u64(mut kb, INC_VTAG);
-  ser_u64(mut kb, warm);
+  ser_u64(mut kb, coarse);
   let kv = kb.items();
   let rpath = "build/inc/rec_" + inc_hex16(fnv1a64(kv));
   let rv = rb.items();
@@ -3681,7 +3820,7 @@ fn inc_manifest_rows() -> Vec[IncRow] {
 // carried for the re-mint). The skip mask rides home 1-per-hit
 // (the wave lowers nothing there). Returns the hit count — 0 on
 // any whole-store miss (the caller's wave is today's road whole)
-fn inc_frag_try(items: Vec[ParItem], warm: u64, ls: Layouts, mut out: ParW1Out, mut skip: Vec[i32]) -> i32 {
+fn inc_frag_try(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[ELay], cmap: Vec[CalEnt], mut out: ParW1Out, mut skip: Vec[i32]) -> i32 {
   let rows = inc_manifest_rows();
   if rows.len() == 0 {
     return 0;
@@ -3718,7 +3857,7 @@ fn inc_frag_try(items: Vec[ParItem], warm: u64, ls: Layouts, mut out: ParW1Out, 
       ser_str(mut kb, nkey);
       ser_u64(mut kb, sdig);
       ser_u64(mut kb, INC_VTAG);
-      ser_u64(mut kb, warm);
+      ser_u64(mut kb, coarse);
       let kv = kb.items();
       let rpath = "build/inc/rec_" + inc_hex16(fnv1a64(kv));
       if rw.rpath == rpath {
@@ -3734,8 +3873,15 @@ fn inc_frag_try(items: Vec[ParItem], warm: u64, ls: Layouts, mut out: ParW1Out, 
               let mut cds: Vec[CDelta] = Vec.default();
               let mut eds: Vec[EDelta] = Vec.default();
               let mut inh: Vec[IncInh] = Vec.default();
-              if inc_rec_scan(txt, mut fns, mut wds, mut sds, mut cds, mut eds, mut inh) == "" {
-                if fns.len() > 0 && inc_inh_check(fns, ls, wbase, sbase, cbase, wds, sds, cds, inh) == "" {
+              let mut cons: Vec[IncCons] = Vec.default();
+              let mut cal: Vec[IncCal] = Vec.default();
+              if inc_rec_scan(txt, mut fns, mut wds, mut sds, mut cds, mut eds, mut inh, mut cons, mut cal) == "" {
+                // THE BELT, three rows deep: the inheritance rows
+                // (key + content + the id REBASE), the consult
+                // rows (the layout/elay content this item's lower
+                // read), the callee rows (the signatures its call
+                // sites ride) — every refusal is a silent miss
+                if fns.len() > 0 && inc_inh_check(fns, ls, wbase, sbase, cbase, wds, sds, cds, inh) == "" && inc_cons_check(cons, ls, es) == "" && inc_cal_check(cal, cmap) == "" {
                   out.frags.set(oi, fns);
                   out.deltas.set(oi, wds);
                   out.slices.set(oi, sds);
@@ -3755,6 +3901,119 @@ fn inc_frag_try(items: Vec[ParItem], warm: u64, ls: Layouts, mut out: ParW1Out, 
     oi = oi + 1;
   }
   return nhit;
+}
+// the consult rows' belt: every layout/elay the item's lower read
+// must be seated in the live tables with the SAME content digest
+// the mint stamped — an absent key or a content drift is a miss
+// (the caller turns every refusal into silence)
+fn inc_cons_check(cons: Vec[IncCons], ls: Layouts, es: Vec[ELay]) -> string {
+  let mut ci: usize = 0;
+  while ci < cons.len() {
+    let row = cons.get(ci).get();
+    if row.kind == 0 {
+      match ls.find(row.key) {
+        Option.Some(le) => {
+          if inc_walker_digest(le) != row.cdig {
+            return "cons content drift (layout): " + row.key;
+          }
+        },
+        Option.None => {
+          return "cons key absent (layout): " + row.key;
+        },
+      }
+    } else {
+      let mut found = false;
+      let mut ei: usize = 0;
+      while ei < es.len() {
+        if es.get(ei).get().key == row.key {
+          found = true;
+          if inc_elay_digest(es.get(ei).get()) != row.cdig {
+            return "cons content drift (elay): " + row.key;
+          }
+        }
+        ei = ei + 1;
+      }
+      if !found {
+        if row.cdig == 0 {
+        } else {
+          // THE SCRATCH CLASS: the row-lane path consults enum
+          // instances through a scratch es — the seat never
+          // lands on either road (deterministic in the tree),
+          // so the mint stamped 0 and the content rides the
+          // coarse enum extents + the version tag
+          return "cons key absent (elay): " + row.key;
+        }
+      }
+    }
+    ci = ci + 1;
+  }
+  return "";
+}
+// one callee row, minted: the name's TODAY signature through the
+// map — a name the map cannot resolve rides EMPTY (the runtime
+// seats: k.*, ext:*, the prelude's bare helpers — the version tag
+// owns their drift; every graph name resolves, its module path
+// ends '.rho')
+fn inc_cal_touch(mut cal: Vec[IncCal], cmap: Vec[CalEnt], nm: string) {
+  let mut seen = false;
+  {
+    let mut ci: usize = 0;
+    while ci < cal.len() {
+      if cal.get(ci).get().name == nm {
+        seen = true;
+      }
+      ci = ci + 1;
+    }
+  };
+  if !seen {
+    let mut sg = "";
+    {
+      let mut mi: usize = 0;
+      while mi < cmap.len() {
+        if cmap.get(mi).get().name == nm {
+          sg = cmap.get(mi).get().sig;
+        }
+        mi = mi + 1;
+      }
+    };
+    cal.push(IncCal { name: nm, sig: sg });
+  }
+}
+// the callee rows' belt: every GRAPH call target's rendered
+// signature must match TODAY's callee map (a callee edit moves
+// its entry). An empty minted sig names a runtime seat — pinned
+// by the version tag, never by this belt
+fn inc_cal_check(cal: Vec[IncCal], cmap: Vec[CalEnt]) -> string {
+  let mut ci: usize = 0;
+  while ci < cal.len() {
+    let row = cal.get(ci).get();
+    let mut sg = "";
+    let mut found = false;
+    {
+      let mut mi: usize = 0;
+      while mi < cmap.len() {
+        if cmap.get(mi).get().name == row.name {
+          sg = cmap.get(mi).get().sig;
+          found = true;
+        }
+        mi = mi + 1;
+      }
+    };
+    if row.sig == "" {
+      // a runtime seat (k.*, ext:*, a bare prelude helper) — the
+      // version tag owns it
+      ci = ci + 1;
+      continue;
+    }
+    if !found {
+      return "cal name unresolvable: " + row.name;
+    }
+    if sg != row.sig {
+      return "cal sig drift: " + row.name;
+    }
+    ci = ci + 1;
+  }
+  return "";
 }
 // the wave-2 worker: isel the strided fns into private Asms,
 // serialize the fragments, write, exit

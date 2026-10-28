@@ -287,6 +287,45 @@ byte-law pair discipline:
   narrowing class two and the ginst gate) remains open — the
   state key is now SOUND at whole-store granularity, and the
   rebase's per-item narrowing can build on it.
+  **Cut 2b LANDED 2026-10-29 (session 98) — THE PER-ITEM STATE
+  PINS + THE REBASE**: cut 2a's interface fold, examined cold,
+  regressed the ADDITION classes — any new fn, struct or enum
+  ANYWHERE moved the whole-global digest and missed the store
+  whole (the old key-set digest kept those hits). The fix is the
+  full narrowing, one design: the KEY keeps only the COARSE
+  global fold (const/use/trait/static/extern extents — decls
+  whose consults leave no per-item trace; a folded const has no
+  IR-visible name, a trait default generates items the impl never
+  wrote), and the per-item state rides the RECORD itself,
+  verified against the live tables at read: tag 8's inheritance
+  rows grow the mint-time CONTENT digest of the referenced
+  entry, and the belt becomes key-present + content-match +
+  REBASE (the site's id rewritten to the live position — ids are
+  position, never identity); a new tag 9 carries the item's
+  CONSULT rows — every layout and enum-row the lower read
+  without registering, logged by layout_of/elayout_of into
+  ls.consults (the one value threaded through every consult
+  site; cleared at each item's lower entry; never rides an
+  artifact) — with the entry's content digest; a new tag 10
+  carries the CALLEE rows — every Call/FnRef/CloRef target's
+  rendered signature through inc_cal_map (every fn, method,
+  prelude fn and monomorphized clone under its ir_fn_name;
+  runtime seats — k.*, ext:*, the prelude's bare helpers — mint
+  an empty sig and ride the version tag). Effects: a new lazy
+  registry key (class two) and a new ginst (class three) rebase
+  — the untouched items hit; a struct-content edit misses only
+  its consultors; a callee signature edit misses only its
+  callers; an added fn/struct/enum misses nothing that did not
+  touch it. Proofs: battery_inc 5/5 (the rebase matrix grows the
+  heal arm — the drift verifies AND the id rewrites; a content
+  drift still refuses), battery_irser 3/3 (tags 9/10 round-trip
+  + rebuild byte-identical), inc-pair GREEN over the re-minted
+  child with the interface columns now asserting PARTIAL hits
+  (the shape edit: 20 of 22 — exactly main and mk, S's
+  consultors) and a NEW addfn column (an unreached fn added to
+  the used module: the store keeps its hits, the artifact's
+  bytes stand — the pruner drops the dead fn), plus the
+  self-tree pair re-flown at tree scale.
 - **I-4 — THE TAIL (the 2s cut).** Post-rewrite IR cache, table-
   keyed synth cache, per-fn edge lists, literal lists, Asm-fragment
   cache keyed by post-rewrite IR digest; the segmented-pool law only

@@ -3,8 +3,8 @@
 # NATIVE seat (the only seat whose fork is real; the
 # interpreted/wasmtime seats' cold road is their pinned law and
 # never consults the store). One child binary, five builds per
-# fixture, plus the cross-module layout-content column (I-3 cut
-# 2a's content-addressing law):
+# fixture, plus four cross-module interface columns (I-3 cut 2a's
+# content-addressing law + cut 2b's per-item narrowing):
 #   (1) PARK:4 INC:0 — the warm-lower road (today's bytes), no store
 #       read, no mint;
 #   (2) PARK:4 — first default build: store MISS → the real warm
@@ -112,10 +112,12 @@ PY
       ;;
     const) sed -i '' -e 's/pub const K: i32 = 5;/pub const K: i32 = 6;/' tests/inc/cval/lib.rho ;;
     sig) sed -i '' -e 's/pub fn twice(v: i64) -> i64/pub fn twice(v: i32) -> i32/' tests/inc/callee.rho ;;
+    addfn) printf '%s
+' 'pub fn thrice(v: i64) -> i64 {' '  return v * 3;' '}' >> tests/inc/callee.rho ;;
   esac
 }
 xcol() {
-  CN="$1"; ENT="$2"; MODF="$3"; WANT="$4"
+  CN="$1"; ENT="$2"; MODF="$3"; WANT="$4"; PART="$5"
   rm -rf build/inc && mkdir -p build/inc
   ART2="${ENT%.rho}.mac-arm64"
   echo "== $ENT"
@@ -139,21 +141,39 @@ xcol() {
   req build "$ENT" TARGET:native-mac-arm64 PARK:4
   run_child || fail "the edited $CN build"
   cp "$ART2" "$TMP/$CN.e.bin"
+  # keep THIS build's stderr — the cold rebuild below overwrites $TMP/err
+  cp "$TMP/err" "$TMP/$CN.e.err"
   req build "$ENT" TARGET:native-mac-arm64 PARK:4 INC:0
   run_child || fail "the edited $CN cold rebuild"
   cp "$ART2" "$TMP/$CN.f.bin"
   cp "$TMP/$CN-orig.rho" "$MODF"
   trap - EXIT INT TERM
   cmp -s "$TMP/$CN.e.bin" "$TMP/$CN.f.bin" || fail "edited $CN incremental bytes moved (vs cold) — the stale-fragment hole"
-  cmp -s "$TMP/$CN.e.bin" "$TMP/$CN.a.bin" && fail "the $CN edit never moved the artifact (a broken harness)"
+  if [ "$PART" = partial ]; then
+    # THE NARROWING (I-3 cut 2b): only the items TOUCHING the
+    # moved surface re-lower — the rest hit through the rebase
+    grep -q "lower-from-cache" "$TMP/$CN.e.err" || fail "the edited $CN build hit nothing (the narrowing regressed to a whole-store miss)"
+    grep -q "lower-from-cache (0 of" "$TMP/$CN.e.err" && fail "the edited $CN build hit zero records (the narrowing regressed to a whole-store miss)"
+  fi
+  if [ "$PART" = dead ]; then
+    # the added fn is UNREACHED — the pruner drops it, the bytes
+    # stand: the add-fn edit class MUST keep the store's hits
+    # (cut 2a's whole-global interface fold regressed this to a
+    # full miss; cut 2b's coarse set closes it)
+    grep -q "lower-from-cache" "$TMP/$CN.e.err" || fail "an added fn missed the whole store (the add-fn regression is back)"
+    cmp -s "$TMP/$CN.e.bin" "$TMP/$CN.a.bin" || fail "an unreached fn moved the artifact"
+  else
+    cmp -s "$TMP/$CN.e.bin" "$TMP/$CN.a.bin" && fail "the $CN edit never moved the artifact (a broken harness)"
+  fi
   chmod +x "$TMP/$CN.e.bin"
   "$TMP/$CN.e.bin" > "$TMP/$CN.e.out" || fail "the edited $CN artifact failed to exec (the crash guard)"
   printf '%s\n' "$WANT" | cmp -s - "$TMP/$CN.e.out" || fail "the edited $CN artifact printed the wrong bytes"
   echo "   $CN edit column: incremental == cold on the edited tree, exec clean"
 }
-xcol shape tests/inc/shape_edit_test.rho tests/inc/shape.rho "seed"
-xcol const tests/inc/const_edit_test.rho tests/inc/cval/lib.rho "7"
-xcol sig tests/inc/sig_edit_test.rho tests/inc/callee.rho "42"
+xcol shape tests/inc/shape_edit_test.rho tests/inc/shape.rho "seed" partial
+xcol const tests/inc/const_edit_test.rho tests/inc/cval/lib.rho "7" ""
+xcol sig tests/inc/sig_edit_test.rho tests/inc/callee.rho "42" partial
+xcol addfn tests/inc/sig_edit_test.rho tests/inc/callee.rho "42" dead
 # the park gate: a park=0 build must NOT read a park=4 store (the cmp
 # local ids are stride-local) — it mints its own park=1 form and its
 # artifact still matches the pair
@@ -167,4 +187,4 @@ grep -q "warm-from-cache" "$TMP/err" || fail "the second park=0 build never hit 
 cmp -s tests/eq/hash_law_test.mac-arm64 "$TMP/hash_law_test.a.bin" || fail "park0 bytes moved"
 echo "   park=0 pair: bytes identical, gate honored"
 rm -rf "$TMP"
-echo "inc-pair: GREEN (byte law x9, the park gate, the warm + record hit lines, the edit harness, the three interface columns)"
+echo "inc-pair: GREEN (byte law x18, the park gate, the warm + record hit lines, the edit harness, the four interface columns incl. the partial-hit narrows + the add-fn regression)"

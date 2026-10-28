@@ -15,6 +15,8 @@
 // zz_f64t pinned it over both zeros, inf, subnormals, and nan's
 // canonical fold — bits(of_bits(bits(v))) == bits(v)).
 use std.collections.Vec;
+use std.hash.fnv1a64;
+use ckcache.fnv_of_text;
 use std.wasm.f64_bits;
 use ir.IrFunc;
 use ir.Inst;
@@ -42,6 +44,7 @@ use ir.CDelta;
 use ir.EDelta;
 use ir.WalkAct;
 use ir.ser_elay;
+use ir.Layout;
 use ir.Layouts;
 // ---- the write side ---------------------------------------------------------
 pub fn ser_u8(mut b: Vec[u8], v: u8) {
@@ -1615,6 +1618,80 @@ pub fn rd_edelta(mut r: RdRec) -> Result[EDelta, string] {
 pub struct IncInh {
   pub kind: u8,
   pub key: string,
+  // the mint-time CONTENT digest of the referenced registry entry
+  // (I-3 cut 2b): identity is the KEY, validity is the CONTENT —
+  // an id may drift (a new key seated earlier shifts the table)
+  // and the belt REBASES it, but a content drift is always a miss
+  pub cdig: u64,
+}
+// the per-entry content digests (the tables digest's own folds,
+// one entry at a time — the belt and the mint share them)
+pub fn inc_walker_digest(l: Layout) -> u64 {
+  let mut b: Vec[u8] = Vec.default();
+  ser_str(mut b, l.key);
+  ser_u32(mut b, l.size);
+  ser_u32(mut b, l.offs.len() as u32);
+  let mut oi: usize = 0;
+  while oi < l.offs.len() {
+    ser_u32(mut b, l.offs.get(oi).get());
+    oi = oi + 1;
+  }
+  ser_u32(mut b, l.ftys.len() as u32);
+  let mut ti: usize = 0;
+  while ti < l.ftys.len() {
+    ser_ty_rho(mut b, l.ftys.get(ti).get());
+    ti = ti + 1;
+  }
+  match l.drop_m {
+    Option.Some(dm) => {
+      ser_str(mut b, dm.name);
+    },
+    Option.None => {
+      ser_str(mut b, "");
+    },
+  }
+  ser_u32(mut b, l.acts.len() as u32);
+  let mut ai: usize = 0;
+  while ai < l.acts.len() {
+    match l.acts.get(ai).get() {
+      WalkAct.WRel(bo) => {
+        ser_u8(mut b, 0);
+        ser_u32(mut b, bo);
+      },
+      WalkAct.WSrel(bo) => {
+        ser_u8(mut b, 1);
+        ser_u32(mut b, bo);
+      },
+      WalkAct.WWrel(bo) => {
+        ser_u8(mut b, 2);
+        ser_u32(mut b, bo);
+      },
+      WalkAct.WArel(bo) => {
+        ser_u8(mut b, 3);
+        ser_u32(mut b, bo);
+      },
+    }
+    ai = ai + 1;
+  }
+  let bv = b.items();
+  return fnv1a64(bv);
+}
+pub fn inc_plan_digest(pl: Vec[CmpSlot]) -> u64 {
+  let mut b: Vec[u8] = Vec.default();
+  ser_u32(mut b, pl.len() as u32);
+  let mut pi: usize = 0;
+  while pi < pl.len() {
+    ser_cmpslot(mut b, pl.get(pi).get());
+    pi = pi + 1;
+  }
+  let bv = b.items();
+  return fnv1a64(bv);
+}
+pub fn inc_elay_digest(el: ELay) -> u64 {
+  let mut b: Vec[u8] = Vec.default();
+  ser_elay(mut b, el);
+  let bv = b.items();
+  return fnv1a64(bv);
 }
 // THE INHERITANCE WALK: over the post-pipeline fragment in fn/
 // block/inst order (the replay remap's own order, so a later
@@ -1634,27 +1711,32 @@ pub fn inc_inh_of(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbase: 
         match b.insts.get(ii).get().op {
           IrOp.WalkStampId(_, id) => {
             if id >= 1 && id <= wbase {
-              out.push(IncInh { kind: 0, key: ls.walkers.get(id as usize - 1).get().key });
+              let wl0 = ls.walkers.get(id as usize - 1).get();
+              out.push(IncInh { kind: 0, key: wl0.key, cdig: inc_walker_digest(wl0) });
             }
           },
           IrOp.WalkStampReg(_, id) => {
             if id >= 1 && id <= wbase {
-              out.push(IncInh { kind: 1, key: ls.walkers.get(id as usize - 1).get().key });
+              let wl1 = ls.walkers.get(id as usize - 1).get();
+              out.push(IncInh { kind: 1, key: wl1.key, cdig: inc_walker_digest(wl1) });
             }
           },
           IrOp.WalkStamp(_, id) => {
             if id < sbase {
-              out.push(IncInh { kind: 2, key: ls.slice_elem_keys.get(id as usize).get() });
+              let sk2 = ls.slice_elem_keys.get(id as usize).get();
+              out.push(IncInh { kind: 2, key: sk2, cdig: fnv_of_text(sk2) });
             }
           },
           IrOp.EqStep(ix) => {
             if ix < cbase {
-              out.push(IncInh { kind: 3, key: ls.cmp_keys.get(ix as usize).get() });
+              let ck3 = ls.cmp_keys.get(ix as usize).get();
+              out.push(IncInh { kind: 3, key: ck3, cdig: inc_plan_digest(ls.cmp_plans.get(ix as usize).get()) });
             }
           },
           IrOp.HashStep(ix) => {
             if ix < cbase {
-              out.push(IncInh { kind: 4, key: ls.cmp_keys.get(ix as usize).get() });
+              let ck4 = ls.cmp_keys.get(ix as usize).get();
+              out.push(IncInh { kind: 4, key: ck4, cdig: inc_plan_digest(ls.cmp_plans.get(ix as usize).get()) });
             }
           },
           _ => {},
@@ -1689,8 +1771,9 @@ pub fn inc_inh_check(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbas
       let b = f.blocks.get(bi).get();
       let mut ii: usize = 0;
       while ii < b.insts.len() {
-        match b.insts.get(ii).get().op {
-          IrOp.WalkStampId(_, id) => {
+        let mut ins = b.insts.get(ii).get();
+        match ins.op {
+          IrOp.WalkStampId(v0, id) => {
             if id >= 1 && id <= wbase {
               if ri >= inh.len() {
                 return "inh short at WalkStampId";
@@ -1711,8 +1794,11 @@ pub fn inc_inh_check(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbas
               if p < 0 {
                 return "inh key absent: " + row.key;
               }
+              if inc_walker_digest(ls.walkers.get(p as usize - 1).get()) != row.cdig {
+                return "inh content drift (WalkStampId): " + row.key;
+              }
               if p as u32 != id {
-                return "inh id drift (WalkStampId)";
+                ins.op = IrOp.WalkStampId(v0, p as u32);
               }
             } else {
               if id > wbase {
@@ -1730,7 +1816,7 @@ pub fn inc_inh_check(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbas
               }
             }
           },
-          IrOp.WalkStampReg(_, id2) => {
+          IrOp.WalkStampReg(v2, id2) => {
             if id2 >= 1 && id2 <= wbase {
               if ri >= inh.len() {
                 return "inh short at WalkStampReg";
@@ -1751,8 +1837,11 @@ pub fn inc_inh_check(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbas
               if p2 < 0 {
                 return "inh key absent: " + row2.key;
               }
+              if inc_walker_digest(ls.walkers.get(p2 as usize - 1).get()) != row2.cdig {
+                return "inh content drift (WalkStampReg): " + row2.key;
+              }
               if p2 as u32 != id2 {
-                return "inh id drift (WalkStampReg)";
+                ins.op = IrOp.WalkStampReg(v2, p2 as u32);
               }
             } else {
               if id2 > wbase {
@@ -1770,7 +1859,7 @@ pub fn inc_inh_check(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbas
               }
             }
           },
-          IrOp.WalkStamp(_, id3) => {
+          IrOp.WalkStamp(v3, id3) => {
             if id3 < sbase {
               if ri >= inh.len() {
                 return "inh short at WalkStamp";
@@ -1792,7 +1881,7 @@ pub fn inc_inh_check(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbas
                 return "inh key absent: " + row3.key;
               }
               if p3 as u32 != id3 {
-                return "inh id drift (WalkStamp)";
+                ins.op = IrOp.WalkStamp(v3, p3 as u32);
               }
             } else {
               let mut cov3 = false;
@@ -1829,8 +1918,11 @@ pub fn inc_inh_check(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbas
               if p4 < 0 {
                 return "inh key absent: " + row4.key;
               }
+              if inc_plan_digest(ls.cmp_plans.get(p4 as usize).get()) != row4.cdig {
+                return "inh content drift (EqStep): " + row4.key;
+              }
               if p4 as u32 != ix {
-                return "inh id drift (EqStep)";
+                ins.op = IrOp.EqStep(p4 as u32);
               }
             } else {
               let mut cov4 = false;
@@ -1867,8 +1959,11 @@ pub fn inc_inh_check(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbas
               if p5 < 0 {
                 return "inh key absent: " + row5.key;
               }
+              if inc_plan_digest(ls.cmp_plans.get(p5 as usize).get()) != row5.cdig {
+                return "inh content drift (HashStep): " + row5.key;
+              }
               if p5 as u32 != ix2 {
-                return "inh id drift (HashStep)";
+                ins.op = IrOp.HashStep(p5 as u32);
               }
             } else {
               let mut cov5 = false;
@@ -1897,13 +1992,32 @@ pub fn inc_inh_check(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbas
   }
   return "";
 }
+// one consult row (I-3 cut 2b's tag 9): a layout or enum-row the
+// item's lower READ without registering — key identity, content
+// validity. kind: 0 layout entry, 1 enum row
+pub struct IncCons {
+  pub kind: u8,
+  pub key: string,
+  pub cdig: u64,
+}
+// one callee row (tag 10): a call target the fragment names —
+// the mangled name plus the callee's RENDERED SIGNATURE at mint
+// (the caller's call lanes ride it; a callee edit moves the sig)
+pub struct IncCal {
+  pub name: string,
+  pub sig: string,
+}
 // the full store record: tag 1 the pipelined fns, tags 4/5/6/7
-// the four delta segments, tag 8 the inheritance list, tag 3 the
-// trailer (5 segment kinds). THE FORMAT LAW: tags 1/4/5/6/7 and
-// the trailer mirror par_w1_worker's writer byte for byte — any
-// format change lands in both (the mint ships this builder, the
-// wave ships its own; the store's decode proves them equal)
-pub fn inc_rec_build(ordn: u32, fns: Vec[IrFunc], wds: Vec[WDelta], sds: Vec[SDelta], cds: Vec[CDelta], eds: Vec[EDelta], inh: Vec[IncInh]) -> Vec[u8] {
+// the four delta segments, tag 8 the inheritance list, tag 9 the
+// consult rows, tag 10 the callee rows, tag 3 the trailer (5
+// segment kinds). THE FORMAT LAW: tags 1/4/5/6/7 and the trailer
+// mirror par_w1_worker's writer byte for byte — any format change
+// lands in both (the mint ships this builder, the wave ships its
+// own; the store's decode proves them equal). Tag 9 is the ONE
+// divergence: the wave's own record carries the bare consult KEYS
+// (the worker's view), the store's carries the digest rows — two
+// parsers, two laws, one tag
+pub fn inc_rec_build(ordn: u32, fns: Vec[IrFunc], wds: Vec[WDelta], sds: Vec[SDelta], cds: Vec[CDelta], eds: Vec[EDelta], inh: Vec[IncInh], cons: Vec[IncCons], cal: Vec[IncCal]) -> Vec[u8] {
   let mut b: Vec[u8] = Vec.default();
   ser_u8(mut b, 1);
   ser_u32(mut b, ordn);
@@ -1959,7 +2073,27 @@ pub fn inc_rec_build(ordn: u32, fns: Vec[IrFunc], wds: Vec[WDelta], sds: Vec[SDe
   while ii2 < inh.len() {
     ser_u8(mut b, inh.get(ii2).get().kind);
     ser_str(mut b, inh.get(ii2).get().key);
+    ser_u64(mut b, inh.get(ii2).get().cdig);
     ii2 = ii2 + 1;
+  }
+  ser_u8(mut b, 9);
+  ser_u32(mut b, ordn);
+  ser_u32(mut b, cons.len() as u32);
+  let mut ci9: usize = 0;
+  while ci9 < cons.len() {
+    ser_u8(mut b, cons.get(ci9).get().kind);
+    ser_str(mut b, cons.get(ci9).get().key);
+    ser_u64(mut b, cons.get(ci9).get().cdig);
+    ci9 = ci9 + 1;
+  }
+  ser_u8(mut b, 10);
+  ser_u32(mut b, ordn);
+  ser_u32(mut b, cal.len() as u32);
+  let mut ci10: usize = 0;
+  while ci10 < cal.len() {
+    ser_str(mut b, cal.get(ci10).get().name);
+    ser_str(mut b, cal.get(ci10).get().sig);
+    ci10 = ci10 + 1;
   }
   ser_u8(mut b, 3);
   ser_u32(mut b, 5);
@@ -1969,7 +2103,7 @@ pub fn inc_rec_build(ordn: u32, fns: Vec[IrFunc], wds: Vec[WDelta], sds: Vec[SDe
 // (the copy-out law), "" on a clean stop at the trailer with the
 // stream fully consumed. Mirrors par_wave1's reader over the
 // minted form (the tag-8 arm is the one addition)
-pub fn inc_rec_scan(txt: string, mut fns: Vec[IrFunc], mut wds: Vec[WDelta], mut sds: Vec[SDelta], mut cds: Vec[CDelta], mut eds: Vec[EDelta], mut inh: Vec[IncInh]) -> string {
+pub fn inc_rec_scan(txt: string, mut fns: Vec[IrFunc], mut wds: Vec[WDelta], mut sds: Vec[SDelta], mut cds: Vec[CDelta], mut eds: Vec[EDelta], mut inh: Vec[IncInh], mut cons: Vec[IncCons], mut cal: Vec[IncCal]) -> string {
   let mut r = rd_new(txt);
   let mut stop = false;
   while !stop {
@@ -2063,11 +2197,41 @@ pub fn inc_rec_scan(txt: string, mut fns: Vec[IrFunc], mut wds: Vec[WDelta], mut
         while ii2 < n8 {
           let k8 = rd_u8(mut r);
           let key8 = rd_str(mut r);
-          inh.push(IncInh { kind: k8, key: key8 });
+          let cd8 = rd_u64(mut r);
+          inh.push(IncInh { kind: k8, key: key8, cdig: cd8 });
           ii2 = ii2 + 1;
         }
         if r.err != "" {
           return "inc: inheritance segment corrupt: " + r.err;
+        }
+      }
+      if tag == 9 {
+        let _ = rd_u32(mut r);
+        let n9 = rd_u32(mut r);
+        let mut ci9: u32 = 0;
+        while ci9 < n9 {
+          let k9 = rd_u8(mut r);
+          let key9 = rd_str(mut r);
+          let cd9 = rd_u64(mut r);
+          cons.push(IncCons { kind: k9, key: key9, cdig: cd9 });
+          ci9 = ci9 + 1;
+        }
+        if r.err != "" {
+          return "inc: consult segment corrupt: " + r.err;
+        }
+      }
+      if tag == 10 {
+        let _ = rd_u32(mut r);
+        let n10 = rd_u32(mut r);
+        let mut ci10: u32 = 0;
+        while ci10 < n10 {
+          let nm10 = rd_str(mut r);
+          let sg10 = rd_str(mut r);
+          cal.push(IncCal { name: nm10, sig: sg10 });
+          ci10 = ci10 + 1;
+        }
+        if r.err != "" {
+          return "inc: callee segment corrupt: " + r.err;
         }
       }
       if tag == 3 {

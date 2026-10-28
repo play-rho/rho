@@ -289,7 +289,7 @@ pub fn elay_of_ty_w(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty, mut elog: Vec
           if ts.decl.kind == NodeKind.EnumDecl {
             // a generic enum rows per INSTANCE (H1.20)
             if len(args) > 0 {
-              match elayout_of_inst_w(ck, ls, mut es, ts.home, ts.decl, args, mut elog) {
+              match elayout_of_inst_w(ck, mut ls, mut es, ts.home, ts.decl, args, mut elog) {
                 Result.Ok(e) => {
                   return Result.Ok(Option.Some(e));
                 },
@@ -298,7 +298,7 @@ pub fn elay_of_ty_w(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty, mut elog: Vec
                 },
               }
             }
-            match elayout_of(ck, ls, mut es, ts.home, ts.decl) {
+            match elayout_of(ck, mut ls, mut es, ts.home, ts.decl) {
               Result.Ok(e) => {
                 return Result.Ok(Option.Some(e));
               },
@@ -456,6 +456,12 @@ pub fn lower_fn_all_t2_w(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: N
     },
   };
   let mut lw = Lower { ck: ck, threads: threads, f: func_new(ir_fn_name(m, f), ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls: ls, es: es, err: "", caps: Vec.default(), box_reg: 0, clos: Vec.default(), nclos: 0, native: native, wlog: wlog, slog: slog, clog: clog, elog: elog };
+  // THE ITEM BOUNDARY (I-3 cut 2b): the consult log is per-item —
+  // the previous item's consults (and the pre-pass's) die here;
+  // the frame that owns ls reads the log after this call returns
+  // (rho's Vec aliasing carries the pushes across the by-value
+  // copies the lower makes)
+  lw.ls.consults.clear();
   match ret_lanes {
     Option.Some(ls3) => {
       lw.f.set_ret_lanes(ls3);
@@ -8527,7 +8533,7 @@ fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
           if ts.decl.kind == NodeKind.EnumDecl {
             // a generic enum's element rows per INSTANCE (H1.20)
             if len(targs) > 0 {
-              match elayout_of_inst(lw.ck, lw.ls, mut lw.es, ts.home, ts.decl, targs) {
+              match elayout_of_inst(lw.ck, mut lw.ls, mut lw.es, ts.home, ts.decl, targs) {
                 Result.Ok(e2) => {
                   return Result.Ok(enum_row_width(e2));
                 },
@@ -8536,7 +8542,7 @@ fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
                 },
               }
             }
-            match elayout_of(lw.ck, lw.ls, mut lw.es, ts.home, ts.decl) {
+            match elayout_of(lw.ck, mut lw.ls, mut lw.es, ts.home, ts.decl) {
               Result.Ok(e) => {
                 let mut w: u32 = 0;
                 let mut i: usize = 0;

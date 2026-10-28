@@ -21,6 +21,62 @@ verbatim to
 [2026-10-24--10-27-fn2-arc-record.md](2026-10-24--10-27-fn2-arc-record.md)
 at the 1,400-line soft cut, session 97)
 
+### Session 98 (2026-10-29, early, II): I-3 cut 2b — THE PER-ITEM STATE PINS + THE REBASE (the additions class comes home)
+
+Cut 2a's interface fold, examined cold, regressed the ADDITION
+classes: any new fn, struct or enum ANYWHERE moved the
+whole-global digest and missed the store whole — the old key-set
+digest had kept those hits (an unreached addition moves no
+registry key). The fix is the doc's own promised narrowing,
+landed whole: the KEY keeps only the COARSE global fold
+(const/use/trait/static/extern extents — the decls whose
+consults leave no per-item trace), and the per-item state rides
+the RECORD, verified against the live tables at read — tag 8's
+inheritance rows grow mint-time CONTENT digests and the belt
+becomes key-present + content-match + REBASE (the site's id
+REWRITTEN to the live position; ids are position, never
+identity); a new tag 9 carries the CONSULT rows (every layout
+and enum-row the lower read without registering, logged by
+layout_of/elayout_of into ls.consults — the one value threaded
+through every consult site, cleared at each item's lower entry,
+never riding an artifact); a new tag 10 carries the CALLEE rows
+(every Call/FnRef/CloRef target's rendered signature through
+inc_cal_map — every fn, method, prelude fn and monomorphized
+clone under its ir_fn_name; runtime seats k.*/ext:*/the
+prelude's bare helpers mint an empty sig and ride the version
+tag — the first flight refused them until the rule found its
+law: graph names always carry their module's .rho, runtime
+names never do). Effects: a new lazy key (class two) and a new
+ginst (class three) REBASE — untouched items hit; a
+struct-content edit misses only its consultors; a callee
+signature edit misses only its callers; an added fn or struct
+misses nothing that did not touch it. The tree-scale flight's
+own find, invisible at fixture scale: the row-lane path
+consults enum instances through a SCRATCH es whose seats never
+land (prelude Result/Option — 1014 items refused on the first
+flight, the debug-mint method printed the exact keys); the
+absent-with-zero consult row rides the version tag and the
+coarse fold keeps EnumDecl extents (enum edits stay whole-store
+misses — the one class returned to whole-global, honestly).
+Proofs: battery_inc 5/5
+(the rebase matrix grows the heal arm — a drift verifies AND
+the id rewrites in place, a content drift still refuses),
+battery_irser 3/3 (tags 9/10 round-trip, the rebuild
+byte-identical), inc-pair GREEN over the re-minted child
+(2679 fns) with the interface columns now asserting PARTIAL
+hits — the shape edit hits 20 of 22, exactly main and mk, S's
+consultors — and a NEW addfn column proving the regression
+closed (an unreached fn added to the used module: the store
+keeps its hits, the artifact's bytes stand, the pruner drops
+the dead fn). The self-tree pair re-flown at tree scale. Two
+finds on the way: the inc-pair harness grepped the COLD
+rebuild's stderr for the EDITED build's hit line (the
+snapshot law — save the column's own stderr before the next
+build overwrites it); and the widening of elayout_of's ls to
+mut cascaded through the lower's elay chains (mechanical,
+compile-error-driven — the consult push is the first ls
+mutation on the enum side).
+
 ### Session 98 (2026-10-29, early): I-3 cut 2a — THE STATE KEY'S OWN THREE HOLES, probed red and closed green
 
 Probing cut 1's gate with CROSS-MODULE edits (the edit column had

@@ -405,6 +405,16 @@ pub fn ELay.packed_off(self: ELay, slot: u32) -> u32 {
 }
 pub struct Layouts {
   pub entries: Vec[Layout],
+  // THE CONSULT LOG (I-3 cut 2b): every layout and enum-row
+  // consult the lower performs pushes its key here ("L<key>" /
+  // "E<key>", linear-deduped) — the per-item state pin's food.
+  // The log rides ls because ls is the one value threaded through
+  // every consult site (the lower's own logs cannot reach
+  // layout_of); rho's Vec-aliasing on by-value copies keeps the
+  // pushes visible to the frame that owns any copy. Cleared at
+  // each item's lower entry (lower_fn_all_t2_w); never rides an
+  // artifact — the wasm road's bytes are untouched by the log
+  pub consults: Vec[string],
   // the layouts that carry managed fields, in id order (id = i+1)
   pub walkers: Vec[Layout],
   // the managed slice-ELEMENT kinds (H1.20 slice 7b): rc struct
@@ -424,7 +434,7 @@ pub struct Layouts {
   pub cmp_plans: Vec[Vec[CmpSlot]],
 }
 pub fn new_layouts() -> Layouts {
-  return Layouts { entries: Vec.default(), walkers: Vec.default(), slice_elems: Vec.default(), slice_elem_keys: Vec.default(), cmp_keys: Vec.default(), cmp_lays: Vec.default(), cmp_plans: Vec.default() };
+  return Layouts { entries: Vec.default(), consults: Vec.default(), walkers: Vec.default(), slice_elems: Vec.default(), slice_elem_keys: Vec.default(), cmp_keys: Vec.default(), cmp_lays: Vec.default(), cmp_plans: Vec.default() };
 }
 // register a managed slice-element kind (idempotent by rendered
 // key); returns the registry index the lowering rides in
@@ -700,10 +710,10 @@ pub fn enum_field_lay(ck: Ck, ls: Layouts, home: Module, name: string, args: []T
       }
       if len(args) > 0 {
         let mut scratch = new_es();
-        return elayout_of_inst(ck, ls, mut scratch, ts.home, ts.decl, args);
+        return elayout_of_inst(ck, mut ls, mut scratch, ts.home, ts.decl, args);
       }
       let mut scratch = new_es();
-      return elayout_of(ck, ls, mut scratch, ts.home, ts.decl);
+      return elayout_of(ck, mut ls, mut scratch, ts.home, ts.decl);
     },
     Option.None => {
       return Result.Err("type '" + name + "' resolves nowhere");
@@ -714,8 +724,21 @@ pub fn enum_field_lay(ck: Ck, ls: Layouts, home: Module, name: string, args: []T
 // compute (or return the cached) layout of a non-generic struct
 // decl in its home module; on refusal the message names the field
 // and the wave that owns it
+// push one consult key (linear dedup — the per-item list is
+// small, tens of entries)
+pub fn Layouts.consult(mut self: Layouts, k: string) {
+  let mut i: usize = 0;
+  while i < self.consults.len() {
+    if self.consults.get(i).get() == k {
+      return;
+    }
+    i = i + 1;
+  }
+  self.consults.push(k);
+}
 pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[Layout, string] {
   let key = layout_key(home, decl);
+  ls.consult("L" + key);
   match ls.find(key) {
     Option.Some(hit) => {
       return Result.Ok(hit);
@@ -1039,13 +1062,14 @@ pub fn layout_of_inst_w(ck: Ck, mut ls: Layouts, home: Module, decl: Node, args:
   return Result.Ok(out);
 }
 // a generic enum instance's row layout (lazy)
-pub fn elayout_of_inst(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, decl: Node, args: []Ty) -> Result[ELay, string] {
+pub fn elayout_of_inst(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], home: Module, decl: Node, args: []Ty) -> Result[ELay, string] {
   let mut de: Vec[EDelta] = Vec.default();
-  return elayout_of_inst_w(ck, ls, mut es, home, decl, args, mut de);
+  return elayout_of_inst_w(ck, mut ls, mut es, home, decl, args, mut de);
 }
-pub fn elayout_of_inst_w(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, decl: Node, args: []Ty, mut elog: Vec[EDelta]) -> Result[ELay, string] {
+pub fn elayout_of_inst_w(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], home: Module, decl: Node, args: []Ty, mut elog: Vec[EDelta]) -> Result[ELay, string] {
   let sfx = args_key(args);
   let key = layout_key(home, decl) + "$" + sfx;
+  ls.consult("E" + key);
   let mut i: usize = 0;
   while i < es.len() {
     if es.get(i).get().key == key {
@@ -1061,7 +1085,7 @@ pub fn elayout_of_inst_w(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, d
   }
   let cl = inst_enum_decl(decl, gparam_names(decl), args, sfx);
   let prelen = es.len();
-  let out = match elayout_of(ck, ls, mut es, home, cl) {
+  let out = match elayout_of(ck, mut ls, mut es, home, cl) {
     Result.Err(msg) => {
       return Result.Err(msg);
     },
@@ -1149,7 +1173,7 @@ pub fn new_es() -> Vec[ELay] {
   return Vec.default();
 }
 pub struct ELay {
-  key: string,
+  pub key: string,
   decl: Node,
   home: Module,
   nslots: u32,
@@ -1192,7 +1216,7 @@ fn payload_slots(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty) ->
           }
           if ts.decl.kind == NodeKind.EnumDecl {
             if len(args) > 0 {
-              match elayout_of_inst(ck, ls, mut es, ts.home, ts.decl, args) {
+              match elayout_of_inst(ck, mut ls, mut es, ts.home, ts.decl, args) {
                 Result.Ok(e) => {
                   return Result.Ok(e.nslots);
                 },
@@ -1201,7 +1225,7 @@ fn payload_slots(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty) ->
                 },
               }
             }
-            match elayout_of(ck, ls, mut es, ts.home, ts.decl) {
+            match elayout_of(ck, mut ls, mut es, ts.home, ts.decl) {
               Result.Ok(e) => {
                 return Result.Ok(e.nslots);
               },
@@ -1291,7 +1315,7 @@ fn payload_lane(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty, slo
       match lookup_type(ck, home, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.EnumDecl {
-            match elayout_of(ck, ls, mut es, ts.home, ts.decl) {
+            match elayout_of(ck, mut ls, mut es, ts.home, ts.decl) {
               Result.Ok(e) => {
                 if slot < e.nslots {
                   return Result.Ok(e.lanes.get(slot as usize).get());
@@ -1366,8 +1390,9 @@ fn lane_rank(l: u32) -> u32 {
   }
   return 1;
 }
-pub fn elayout_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, decl: Node) -> Result[ELay, string] {
+pub fn elayout_of(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], home: Module, decl: Node) -> Result[ELay, string] {
   let key = layout_key(home, decl);
+  ls.consult("E" + key);
   let mut i: usize = 0;
   while i < es.len() {
     if es.get(i).get().key == key {
@@ -1490,7 +1515,7 @@ pub fn assign_es(ck: Ck) -> Vec[ELay] {
     while di < m.pf.decls.len() {
       let d = m.pf.decls.get(di).get();
       if d.kind == NodeKind.EnumDecl && d.gparams.len() == 0 {
-        let _ = elayout_of(ck, ls, mut es, m, d);
+        let _ = elayout_of(ck, mut ls, mut es, m, d);
       }
       di = di + 1;
     }
@@ -1505,7 +1530,7 @@ pub fn assign_es(ck: Ck) -> Vec[ELay] {
       let inst2 = ck.ginsts.get(gi2).get();
       if inst2.f.kind == NodeKind.EnumDecl {
         let tw2: Vec[EDelta] = Vec.default();
-        let _ = elayout_of_inst_w(ck, ls, mut es, inst2.home, inst2.f, inst2.targs, mut tw2);
+        let _ = elayout_of_inst_w(ck, mut ls, mut es, inst2.home, inst2.f, inst2.targs, mut tw2);
       }
       gi2 = gi2 + 1;
     }
