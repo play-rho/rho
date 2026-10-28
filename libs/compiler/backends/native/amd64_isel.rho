@@ -4768,11 +4768,11 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
         a.rel32(lp + "b" + format("{}", bt as i64), 0);
       },
       Term.Trap(msg) => {
-        // spec §7's panic law, the wasm lane's exact bytes:
-        // "panic: " + msg + "\n" to fd 2, then exit(101) — the
-        // shared trap tail (cut 5 factored it out; the divrem
-        // check is the second caller)
-        emit_amd64_trap_seq(mut a, "panic: " + msg + "\n", lp + "trap" + format("{}", bi as i64));
+        // spec §7's panic law + N1.d1's unified form: the raw
+        // message rides the trap tail's inline seat, the walker
+        // (rt.panic) prints the header + the frame chain and
+        // exits 101 — the amd64 lane (linux rt rows)
+        emit_amd64_trap_seq(mut a, msg, lp + "trap" + format("{}", bi as i64));
       },
       Term.BrIf(c, bt, at, be, ae) => {
         // the trailing compare already set the flags when its

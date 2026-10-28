@@ -2290,7 +2290,313 @@ fn emit_mkdir_arm64(mut a: Asm, r: ExecRowArm64) {
   mn_movn_x(mut a, 0, 0);
   mn_ret64(mut a);
 }
+// ---- N1.d1 (PANIC BACKTRACE): the panic runtime, arm64 ----------------
+//
+// Four seats, one unified print form. Every defined panic lane
+// (the Term.Trap seqs, the div-by-zero check, the mac OOM lane)
+// tails into rt.panic with the RAW message; the trap seats
+// (brk #1 = SIGTRAP, ud2's arm64 twin) arrive at rt.sig through
+// the sigaction seat the module head installs (k.sigaction).
+// Both print "panic: <lane>\n" then tail into rt.btw, which
+// prints "backtrace:" and walks the FP CHAIN the prologues pin
+// (the x29 pair law, arm64_isel's own seat), resolving every
+// return address through the runtime symtab (the module tail's
+// rt_symtab: [u32 count][pad][i64 deltas][u32 nlens][names],
+// deltas relative to the anchor, entry order = the build's own
+// fn order) to name+offset lines, then exits 101 (spec §7).
+//
+// REGISTER LAWS: x28 carries the anchor (the far seat's register
+// — dead in normal code, and the panic path never returns);
+// x27 is NEVER touched (the mac heap window); x18 is NEVER
+// touched (darwin's platform register); x14/x15 carry the walk
+// loop's frame count and fp cursor and survive rt_frame; the
+// lane bodies borrow x19/x20 (the rt's own scratch law).
+//
+// The macOS arm64 signal frame offsets are PINNED against this
+// host's headers (the probe ran before the bytes were written):
+// ucontext's mcontext pointer at +48, __ss.__fp (x29) at
+// mcontext+248, __ss.__pc at mcontext+272. The linux arm64
+// numbers come from the kernel's uapi headers (uc_mcontext at
+// +176 — the sigcontext's own 16-alignment; fp = regs[29] at
+// ucontext+416, pc at +440) — structurally pinned, the live
+// E2E rides the linux box (pending-linux-box).
+// the shared write-to-stderr helper: x1 = buf, x2 = len. Lives
+// inside rt.btw's body (one builder binds its labels globally);
+// the other lanes reach it with a plain BL — the anchor rides
+// x28, which no syscall touches (mac's x16 syscall seat is why
+// the anchor is NOT x16)
+fn rt_btw_wr_arm64(mut a: Asm, mac: i32) {
+  a.label("rt_wr");
+  // movz w0,#2 (fd 2)
+  mn_movz(mut a, 0, 2);
+  if mac == 1 {
+    // write = 0x2000004, the x16 seat
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    mn_movz(mut a, 8, 64);
+  }
+  mn_svc(mut a, 0);
+  mn_ret64(mut a);
+}
+// one inline constant + its print: B-over, bytes (4-padded),
+// ADR x1, movz w2,#len, BL rt_wr
+fn rt_btw_str_arm64(mut a: Asm, s: string, base: string) {
+  a.note_branch(base + "ov", 335544320 as u32, 26);
+  a.label(base + "m");
+  {
+    let mut z = 0;
+    while z < len(s) as i32 {
+      a.emit8(s[z as usize]);
+      z = z + 1;
+    }
+    let mut pad = 4 - len(s) as i32 % 4;
+    if pad == 4 {
+      pad = 0;
+    }
+    let mut q = 0;
+    while q < pad {
+      a.emit8(0);
+      q = q + 1;
+    }
+  };
+  a.label(base + "ov");
+  a.note_branch(base + "m", 268435456 as u32 | 1, 21);
+  mn_movz(mut a, 2, len(s) as i32);
+  mn_bl(mut a, "rt_wr");
+}
+// rt.btw(x0 = the fp to walk from, x1 = the optional first
+// frame's pc — the trap site itself, 0 to start at the chain):
+// prints "backtrace:" + one "  name+0xNN" line per frame, then
+// exits 101. THE WALK: each frame's return address is [fp+8],
+// the caller's fp is [fp] (the prologue pair law); the walk
+// stops on fp==0, a misaligned fp, a non-growing fp (the chain
+// must climb toward the stack base), or 64 frames (the cap law
+// — a garbage fp from a frameless tail cannot loop the walker)
+fn emit_rt_btw_arm64(mut a: Asm, mac: i32) {
+  // the walk engine's own pair (it is CALLED — rt_frame's BLs
+  // need a return site; the pair is also the discipline law)
+  a.emit32le(2847898621 as u32);
+  a.emit32le(2432697341 as u32);
+  // sub sp, sp, #64 — the hex digits' scratch (rt_frame prints
+  // through [sp..sp+32])
+  mn_sub_imm(mut a, 31, 31, 64);
+  // ADR x28, rt_symtab — the anchor. rt.btw sits at the rt
+  // band's tail and the symtab rides immediately after it, so
+  // ADR's +-1MiB reach holds by construction on BOTH lanes (the
+  // value pool that follows the symtab cannot wedge between
+  // them)
+  a.note_branch("rt_symtab", 268435456 as u32 | 28, 21);
+  // PARK THE INCOMING SEATS FIRST: rt_wr's syscall returns in
+  // x0 and the print args ride x1/x2 — the fp (x0) and the
+  // first frame's pc (x1) would not survive the header print
+  mn_mov_x(mut a, 15, 0);
+  mn_mov_x(mut a, 14, 1);
+  // "backtrace:\n"
+  rt_btw_str_arm64(mut a, "backtrace:\n", "rt_btw_bt");
+  // the optional first frame (the trap site's pc — the handler
+  // lane hands it in; rt.panic walks the chain whole)
+  mn_cbz(mut a, 14, "rt_btw_walk");
+  mn_mov_x(mut a, 11, 14);
+  mn_bl(mut a, "rt_frame");
+  a.label("rt_btw_walk");
+  mn_movz(mut a, 14, 0);
+  a.label("rt_btw_loop");
+  // the frame's return address, then the caller's fp. THE -4
+  // LAW: a return address points PAST its bl — the frame it
+  // names is the bl's OWN fn, so the resolver sees pc-4 (the
+  // handler's first frame is a trap pc, not a return, and rides
+  // the x14 path unshifted)
+  mn_ldr_x_imm(mut a, 11, 15, 8);
+  mn_sub_imm(mut a, 11, 11, 4);
+  mn_bl(mut a, "rt_frame");
+  mn_ldr_x(mut a, 9, 15);
+  mn_cbz(mut a, 9, "rt_btw_done");
+  // the guards: aligned, strictly growing, under the cap
+  a.emit32le(2453671210 as u32);
+  mn_cbnz(mut a, 10, "rt_btw_done");
+  mn_subs_rr(mut a, 31, 9, 15);
+  mn_bcond(mut a, "rt_btw_done", 13);
+  mn_subs_imm(mut a, 31, 14, 64);
+  mn_bcond(mut a, "rt_btw_done", 10);
+  mn_mov_x(mut a, 15, 9);
+  mn_add_w_imm(mut a, 14, 14, 1);
+  mn_b(mut a, "rt_btw_loop");
+  a.label("rt_btw_done");
+  // exit(101) — spec §7
+  mn_movz(mut a, 0, 101);
+  if mac == 1 {
+    mn_movz(mut a, 16, 1);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    mn_movz(mut a, 8, 93);
+  }
+  mn_svc(mut a, 0);
+  // ---- rt_wr (x1 = buf, x2 = len): write(2, ...) ----
+  rt_btw_wr_arm64(mut a, mac);
+  // ---- rt_frame (x11 = the pc): resolve + print one line ----
+  // preserves x14/x15/x28/x29 (the walk loop's live state)
+  a.label("rt_frame");
+  mn_str_x30_pre(mut a);
+  // the scan's cursors: x20 the deltas, x25 the nlens, x24 the
+  // names blob (advances by each entry's own nlen), x21/x22/x23
+  // the best hit (the LAST entry whose start <= pc — the entry
+  // order is the emission order, ascending addresses)
+  mn_ldr_w(mut a, 17, 28);
+  mn_add_imm(mut a, 20, 28, 8);
+  mn_lsl_x_imm(mut a, 10, 17, 3);
+  mn_add_rr(mut a, 25, 20, 10);
+  mn_lsl_x_imm(mut a, 10, 17, 2);
+  mn_add_rr(mut a, 24, 25, 10);
+  mn_movz(mut a, 12, 0);
+  mn_movz(mut a, 21, 0);
+  a.label("rt_fr_scan");
+  mn_subs_rr(mut a, 31, 12, 17);
+  mn_bcond(mut a, "rt_fr_res", 10);
+  mn_ldr_x(mut a, 26, 20);
+  mn_add_rr(mut a, 26, 28, 26);
+  mn_subs_rr(mut a, 31, 26, 11);
+  mn_bcond(mut a, "rt_fr_nx", 12);
+  mn_mov_x(mut a, 21, 26);
+  mn_mov_x(mut a, 22, 24);
+  mn_ldr_w_imm(mut a, 23, 25, 0);
+  a.label("rt_fr_nx");
+  mn_ldr_w_imm(mut a, 26, 25, 0);
+  // add x24, x24, w26, uxtw (0x8B204000 | Rm<<16 | Rn<<5 | Rd —
+  // pinned against the system assembler)
+  a.emit32le((2334146560 | 26 << 16 | 24 << 5 | 24) as u32);
+  mn_add_imm(mut a, 20, 20, 8);
+  mn_add_imm(mut a, 25, 25, 4);
+  mn_add_imm(mut a, 12, 12, 1);
+  mn_b(mut a, "rt_fr_scan");
+  a.label("rt_fr_res");
+  mn_subs_imm(mut a, 31, 21, 0);
+  mn_bcond(mut a, "rt_fr_unk", 0);
+  // off = pc - best (the name's own offset)
+  mn_sub_x(mut a, 9, 11, 21);
+  // "  " + name + "+0x"
+  rt_btw_str_arm64(mut a, "  ", "rt_btw_sp");
+  mn_mov_x(mut a, 1, 22);
+  mn_mov_x(mut a, 2, 23);
+  mn_bl(mut a, "rt_wr");
+  rt_btw_str_arm64(mut a, "+0x", "rt_btw_hx");
+  // the hex digits, built right-to-left at [sp+31] down: the
+  // nibble rides lsr/lsl/sub (no AND-imm seat needed)
+  mn_add_imm(mut a, 10, 31, 31);
+  mn_movz(mut a, 13, 0);
+  a.label("rt_fr_hx");
+  mn_lsr_x_imm(mut a, 11, 9, 4);
+  mn_lsl_x_imm(mut a, 12, 11, 4);
+  mn_sub_x(mut a, 26, 9, 12);
+  mn_subs_imm(mut a, 31, 26, 10);
+  mn_bcond(mut a, "rt_fr_dg", 11);
+  mn_add_imm(mut a, 26, 26, 87);
+  mn_b(mut a, "rt_fr_st");
+  a.label("rt_fr_dg");
+  mn_add_imm(mut a, 26, 26, 48);
+  a.label("rt_fr_st");
+  mn_strb_imm(mut a, 26, 10, 0);
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_add_w_imm(mut a, 13, 13, 1);
+  mn_mov_x(mut a, 9, 11);
+  mn_cbnz(mut a, 9, "rt_fr_hx");
+  mn_add_imm(mut a, 1, 10, 1);
+  mn_mov_x(mut a, 2, 13);
+  mn_bl(mut a, "rt_wr");
+  rt_btw_str_arm64(mut a, "\n", "rt_btw_nl");
+  mn_b(mut a, "rt_fr_ret");
+  a.label("rt_fr_unk");
+  rt_btw_str_arm64(mut a, "  ??\n", "rt_btw_uk");
+  a.label("rt_fr_ret");
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+}
+// rt.panic(x0 = the raw message, w1 = its len): the unified
+// header, then the walk. The trap seqs BL here, so the walk's
+// FIRST frame is the return address INTO the trapping fn — the
+// trap site itself, named
+fn emit_rt_panic_arm64(mut a: Asm, mac: i32) {
+  // the pair: [x29] = the trapping fn's fp, [x29+8] = the trap
+  // site (stp x29,x30,[sp,#-16]! = 0xA9BF7BFD, mov x29,sp =
+  // 0x910003FD — pinned against the system assembler)
+  a.emit32le(2847898621 as u32);
+  a.emit32le(2432697341 as u32);
+  mn_mov_x(mut a, 19, 0);
+  mn_mov_x(mut a, 20, 1);
+  rt_btw_str_arm64(mut a, "panic: ", "rt_pp_p");
+  mn_mov_x(mut a, 1, 19);
+  mn_mov_x(mut a, 2, 20);
+  mn_bl(mut a, "rt_wr");
+  rt_btw_str_arm64(mut a, "\n", "rt_pp_n");
+  // tail into the walk: fp = the own pair, first frame = none
+  mn_mov_x(mut a, 0, 29);
+  mn_mov_x(mut a, 1, 31);
+  mn_b(mut a, "fn_rt.btw");
+}
+// rt.sig(x0 = sig, x1 = siginfo, x2 = ucontext): the SIGILL/
+// SIGTRAP handler. The interrupted fp and pc ride the signal
+// frame (the per-OS offsets pinned above); the FIRST printed
+// frame is the trap site itself, the walk starts at the
+// interrupted fn's own pair
+fn emit_rt_sig_arm64(mut a: Asm, mac: i32) {
+  if mac == 1 {
+    // darwin: the mcontext pointer at ucontext+48, fp at
+    // mcontext+248, pc at mcontext+272 (probe-pinned)
+    mn_ldr_x_imm(mut a, 9, 2, 48);
+    mn_ldr_x_imm(mut a, 10, 9, 248);
+    mn_ldr_x_imm(mut a, 11, 9, 272);
+  } else {
+    // linux: uc_mcontext embedded at +176 (the sigcontext's
+    // 16-alignment), fp = regs[29] at +176+240, pc at +176+264
+    mn_ldr_x_imm(mut a, 10, 2, 416);
+    mn_ldr_x_imm(mut a, 11, 2, 440);
+  }
+  rt_btw_str_arm64(mut a, "panic: unreachable trap\n", "rt_sg_h");
+  mn_mov_x(mut a, 0, 10);
+  mn_mov_x(mut a, 1, 11);
+  mn_b(mut a, "fn_rt.btw");
+}
+// k.sigaction(x0 = sig, x1 = act, x2 = oldact) — the sigaction
+// syscall seat (the NATRUN arc's own pattern, the k.exec
+// family's twin): the args pass straight through, only the
+// syscall seat differs. linux rides rt_sigaction(139) with
+// sigsetsize 8 in x3; darwin rides sigaction(46) with the BSD
+// error law (negate under C — the k.fork seat's own shape)
+fn emit_ksigaction_arm64(mut a: Asm, mac: i32) {
+  if mac == 1 {
+    mn_movz(mut a, 16, 46);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_bcond(mut a, "rt_ksa_e", 2);
+    mn_ret64(mut a);
+    a.label("rt_ksa_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+  } else {
+    mn_movz(mut a, 3, 8);
+    mn_movz(mut a, 8, 139);
+    mn_svc(mut a, 0);
+    mn_ret64(mut a);
+  }
+}
 pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64) -> Result[i32, string] {
+  // ---- N1.d1: the panic runtime lanes (the unified form) ----
+  if name == "k.sigaction" {
+    emit_ksigaction_arm64(mut a, 0);
+    return Result.Ok(0);
+  }
+  if name == "rt.panic" {
+    emit_rt_panic_arm64(mut a, 0);
+    return Result.Ok(0);
+  }
+  if name == "rt.sig" {
+    emit_rt_sig_arm64(mut a, 0);
+    return Result.Ok(0);
+  }
+  if name == "rt.btw" {
+    emit_rt_btw_arm64(mut a, 0);
+    return Result.Ok(0);
+  }
   if name == "nwrite" {
     // movz x8,#64; svc #0; ret
     mn_movz(mut a, 8, 64);
@@ -3221,6 +3527,24 @@ fn mac_class_at(i: i32) -> i64 {
   }
 }
 pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64) -> Result[i32, string] {
+  // ---- N1.d1: the panic runtime lanes (the unified form; the
+  // darwin rows of the four seats) ----
+  if name == "k.sigaction" {
+    emit_ksigaction_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "rt.panic" {
+    emit_rt_panic_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "rt.sig" {
+    emit_rt_sig_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "rt.btw" {
+    emit_rt_btw_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
   if name == "nwrite" {
     // write(4): movz x16,#4; movk x16,#0x200,lsl#16; svc #0; ret
     mn_movz(mut a, 16, 4);
@@ -3344,12 +3668,11 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     a.label("rt_mall_oom");
     // the OOM lane TALKS before it dies (the wasm kernel's own
     // text; the native seat was mute — the silent-exit-8 night).
-    // THE DARWIN TWIN (defect 3's child flight): the linux trap
-    // seq's syscalls are foreign on darwin — the write goes mute,
-    // the exit returns, and the fallthrough lands in k.alloc
-    // (the next rt fn) — the storm pushed x30 frames to the
-    // stack guard with no output at all
-    emit_arm64_trap_seq_mac(mut a, "panic: out of memory\n", "rt_mall_oom_msg");
+    // N1.d1: the unified form — the raw message rides the trap
+    // tail, the walker (rt.panic) prints the header + the frame
+    // chain and exits 101 (the walker's own OS row carries the
+    // syscall seat, so the lane split retired here)
+    emit_arm64_trap_seq_mac(mut a, "out of memory", "rt_mall_oom_msg");
     return Result.Ok(0);
   }
   if name == "k.alloc" {

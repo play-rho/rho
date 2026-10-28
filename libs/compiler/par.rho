@@ -124,9 +124,15 @@ use backends.native.isel_module_rt_w_amd64;
 use backends.native.isel_module_rt_w_arm64;
 use backends.native.isel_module_rt_wp_amd64;
 use backends.native.isel_module_rt_wpg_amd64;
+use backends.native.isel_module_rt_wpg_amd64_s;
 use backends.native.isel_module_rt_wpg_arm64;
+use backends.native.isel_module_rt_wpg_arm64_s;
 use backends.native.isel_module_rt_mac_g_arm64;
+use backends.native.isel_module_rt_mac_g_arm64_s;
 use backends.native.GCell;
+use backends.native.NativeSym;
+use backends.native.macho_static_syms;
+use backends.native.elf_static_syms;
 use backends.native.isel_module_rt_wp_arm64;
 use backends.native.isel_module_rt_mac_arm64;
 use backends.native.entry_stub_arm64_mac;
@@ -1648,7 +1654,8 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
               let gseed: i64 = GCELL_BASE + gbytes;
               if arch == "amd64" {
                 eprintf("native: isel amd64 ({} fns)\n", ordered.len() as i64);
-                match isel_module_rt_wpg_amd64(ordered, rt, wslots, pool_top, gcells, gseed) {
+                let mut syms: Vec[NativeSym] = Vec.default();
+                match isel_module_rt_wpg_amd64_s(ordered, rt, wslots, pool_top, gcells, gseed, mut syms) {
                   Result.Err(e) => {
                     return Result.Err("native: " + e);
                   },
@@ -1658,6 +1665,16 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                         return Result.Err("stub: " + e2);
                       },
                       Result.Ok(stub) => {
+                        // N1.d1: the symbol seat rides the stub's
+                        // own coordinates (the driver's twin law)
+                        let mut toff: i32 = len(stub) as i32 - len(code0) as i32;
+                        {
+                          let mut si: usize = 0;
+                          while si < syms.len() {
+                            syms.get(si).get().off = syms.get(si).get().off + toff;
+                            si = si + 1;
+                          }
+                        };
                         // the kernel's bss window: 64 MiB of
                         // demand-zero pages (nalloc's own cap law)
                         // N1.1i: the statics' init fill writes
@@ -1668,7 +1685,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                         } else {
                           0
                         };
-                        match elf_static_pool(EM_X86_64, stub, pool, bsssz) {
+                        match elf_static_syms(EM_X86_64, stub, pool, bsssz, syms) {
                           Result.Err(e) => {
                             return Result.Err("elf: " + e);
                           },
@@ -1766,14 +1783,18 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                 // (asm_frag_merge) and the tail finalizes against
                 // the parent's global tables — a fork refusal (the
                 // stub roads, exhaustion) falls back to the
-                // sequential module fn, the wave-1 law's own shape
+                // sequential module fn, the wave-1 law's own shape.
+                // N1.d1: BOTH lanes fill the same syms seat (the
+                // byte-law pair's own demand — PARK:4 and PARK:0
+                // must carry the identical symbol table)
+                let mut syms2: Vec[NativeSym] = Vec.default();
                 let mut seq_fb = false;
                 let isel_res: Result[[]u8, string] = if park2 > 0 {
-                  match par_wave2(ordered, rt, wslots, pool, gcells, gseed, park2) {
+                  match par_wave2(ordered, rt, wslots, pool, gcells, gseed, park2, mut syms2) {
                     Result.Err(e2) => {
                       if e2 == "par: isel fork refused" {
                         seq_fb = true;
-                        isel_module_rt_mac_g_arm64(ordered, rt, wslots, 0, pool, gcells, gseed)
+                        isel_module_rt_mac_g_arm64_s(ordered, rt, wslots, 0, pool, gcells, gseed, mut syms2)
                       } else {
                         Result.Err(e2)
                       }
@@ -1783,7 +1804,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                     },
                   }
                 } else {
-                  isel_module_rt_mac_g_arm64(ordered, rt, wslots, 0, pool, gcells, gseed)
+                  isel_module_rt_mac_g_arm64_s(ordered, rt, wslots, 0, pool, gcells, gseed, mut syms2)
                 };
                 match isel_res {
                   Result.Err(e) => {
@@ -1795,7 +1816,17 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                         return Result.Err("stub: " + e2);
                       },
                       Result.Ok(stub) => {
-                        match macho_static(stub) {
+                        // N1.d1: the symbol seat rides the stub's
+                        // own coordinates (the driver's twin law)
+                        let mut toff2: i32 = len(stub) as i32 - len(code0) as i32;
+                        {
+                          let mut si2: usize = 0;
+                          while si2 < syms2.len() {
+                            syms2.get(si2).get().off = syms2.get(si2).get().off + toff2;
+                            si2 = si2 + 1;
+                          }
+                        };
+                        match macho_static_syms(stub, syms2) {
                           Result.Err(e) => {
                             return Result.Err("macho: " + e);
                           },
@@ -1810,7 +1841,8 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
               }
               if arch == "arm64" {
                 eprintf("native: isel arm64 ({} fns)\n", ordered.len() as i64);
-                match isel_module_rt_wpg_arm64(ordered, rt, wslots, pool_top, gcells, gseed) {
+                let mut syms3: Vec[NativeSym] = Vec.default();
+                match isel_module_rt_wpg_arm64_s(ordered, rt, wslots, pool_top, gcells, gseed, mut syms3) {
                   Result.Err(e) => {
                     return Result.Err("native: " + e);
                   },
@@ -1820,12 +1852,20 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                         return Result.Err("stub: " + e2);
                       },
                       Result.Ok(stub) => {
+                        let mut toff3: i32 = len(stub) as i32 - len(code0) as i32;
+                        {
+                          let mut si3: usize = 0;
+                          while si3 < syms3.len() {
+                            syms3.get(si3).get().off = syms3.get(si3).get().off + toff3;
+                            si3 = si3 + 1;
+                          }
+                        };
                         let bsssz2: i64 = if kcalls || gcells.len() > 0 {
                           67108864
                         } else {
                           0
                         };
-                        match elf_static_pool(EM_AARCH64, stub, pool, bsssz2) {
+                        match elf_static_syms(EM_AARCH64, stub, pool, bsssz2, syms3) {
                           Result.Err(e) => {
                             return Result.Err("elf: " + e);
                           },
@@ -2545,7 +2585,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out) -
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-const INC_VTAG: u64 = 11118125610604173474;
+const INC_VTAG: u64 = 7386590184484335154;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;
@@ -3292,7 +3332,7 @@ fn par_w2_worker(k: i32, park: i32, ordered: Vec[IrFunc], rt: Vec[string]) -> i3
 }
 // wave 2: the head in the parent, the fn band in the brood, the
 // merge + tail in the parent (unreachable while wave 1 is gated)
-fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot], pool: []u8, gcells: Vec[GCell], gseed: i64, park: i32) -> Result[[]u8, string] {
+fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot], pool: []u8, gcells: Vec[GCell], gseed: i64, park: i32, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
   let e0: Vec[u8] = Vec.default();
   let frag0 = e0.items();
   let mut a = Asm.new();
@@ -3397,7 +3437,17 @@ fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot], poo
     }
     oi = oi + 1;
   }
-  match isel_par_tail_arm64(mut a, rt, 1, pool, 0, gseed) {
+  // N1.d1: the fn names (the symtab's own order — the build's) +
+  // the syms seat (the driver's writer side)
+  let mut fnames: Vec[string] = Vec.default();
+  {
+    let mut fi: usize = 0;
+    while fi < ordered.len() {
+      fnames.push(ordered.get(fi).get().name);
+      fi = fi + 1;
+    }
+  };
+  match isel_par_tail_arm64(mut a, rt, 1, pool, 0, gseed, fnames, mut syms) {
     Result.Err(et) => {
       return Result.Err(et);
     },

@@ -21,6 +21,7 @@
 // already name); refusals are by name (empty code, the sanity caps).
 use std.collections.Vec;
 use std.hash.sha256;
+use emit.NativeSym;
 // the mach_header_64 constants (little-endian container)
 pub const MH_EXECUTE: i32 = 2;
 // MH_NOUNDEFS | MH_DYLDLINK | MH_TWOLEVEL | MH_PIE (the ld default set;
@@ -141,8 +142,13 @@ pub fn demo_exit_mac_arm64() -> []u8 {
   return b;
 }
 // the load command stream; the sizes feed the text_off fixpoint, so it
-// runs more than once per build (pure byte assembly, no state)
-fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64) -> W {
+// runs more than once per build (pure byte assembly, no state).
+// N1.d1: the symbol seat's own fields thread through — nsyms 0
+// keeps the historical empty-symtab shape byte-identical (the
+// battery's own law), a real table rides __LINKEDIT between the
+// function-starts blob and the signature (INSIDE the hashed
+// [0, sig_off) — the self-sign's pages carry it whole)
+fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64, symoff: i64, nsyms: i64, stroff: i64, strsize: i64, dico_off: i64) -> W {
   let w = W { b: Vec.default() };
   let vmsz = le_off;
   // LC_SEGMENT_64 __PAGEZERO (4 GiB guard, nothing mapped)
@@ -162,15 +168,17 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64)
   w32le(mut w, 0);
   w32le(mut w, 0);
   w32le(mut w, 0);
-  // LC_SEGMENT_64 __LINKEDIT: the signature area, R only
+  // LC_SEGMENT_64 __LINKEDIT: the symbol table, the string
+  // table, the signature area, R only
   macho_seg(mut w, "__LINKEDIT", TEXT_BASE + vmsz, le_len, le_off, le_len, 1, 1, 0);
-  // LC_SYMTAB (empty — dyld requires the command to exist)
+  // LC_SYMTAB (N1.d1: real when the build carries fns — local
+  // N_SECT nlist_64 rows, sect 1 = __text; dyld's own parse)
   w32le(mut w, 2);
   w32le(mut w, 24);
-  w32le(mut w, le_off + 8);
-  w32le(mut w, 0);
-  w32le(mut w, le_off + 8);
-  w32le(mut w, 4);
+  w32le(mut w, symoff);
+  w32le(mut w, nsyms);
+  w32le(mut w, stroff);
+  w32le(mut w, strsize);
   // LC_DYSYMTAB (all-zero fields, 80 bytes)
   w32le(mut w, 11);
   w32le(mut w, 80);
@@ -213,16 +221,20 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64)
   w32le(mut w, 16);
   w32le(mut w, le_off);
   w32le(mut w, 8);
-  // LC_DATA_IN_CODE (empty)
+  // LC_DATA_IN_CODE (empty — the offset rides the strtab's end)
   w32le(mut w, 41);
   w32le(mut w, 16);
-  w32le(mut w, le_off + 8);
+  w32le(mut w, dico_off);
   w32le(mut w, 0);
-  // LC_CODE_SIGNATURE
+  // LC_CODE_SIGNATURE (datasize = the linkedit tail past the
+  // signature — with N1.d1's symtab the signature no longer
+  // starts at le_off+16, so the size is le_len - (sig_off -
+  // le_off); the old le_len-16 form declared a blob past the
+  // file's end and the kernel killed the exec)
   w32le(mut w, 29);
   w32le(mut w, 16);
   w32le(mut w, sig_off);
-  w32le(mut w, le_len - 16);
+  w32le(mut w, le_len - (sig_off - le_off));
   return w;
 }
 // the CodeDirectory's exact byte length for a page count: 48 fixed
@@ -231,10 +243,39 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64)
 fn macho_cd_len(ncslots: i64) -> i64 {
   return 48 + 10 + 64 + 32 * ncslots;
 }
+// LE field writes onto a bare Vec (the linkedit rows — the W
+// writer's own twins for the out stream)
+fn v32le(mut v: Vec[u8], x: i64) {
+  v.push((x & 255) as u8);
+  v.push((x >> 8 & 255) as u8);
+  v.push((x >> 16 & 255) as u8);
+  v.push((x >> 24 & 255) as u8);
+}
+fn v64le(mut v: Vec[u8], x: i64) {
+  let mut sh = 0;
+  while sh < 64 {
+    v.push((x >> sh as i64 & 255) as u8);
+    sh = sh + 8;
+  }
+}
 // write one static arm64-mac executable: `code` is the entry image
 // (entered through LC_MAIN at the __TEXT offset the commands pick).
 // The result is the whole file — deterministic byte-for-byte.
 pub fn macho_static(code: []u8) -> Result[[]u8, string] {
+  let none: Vec[NativeSym] = Vec.default();
+  return macho_static_syms(code, none);
+}
+// N1.d1 (PANIC BACKTRACE): the symbol seat's container half —
+// every fn rides __LINKEDIT as a local N_SECT nlist_64 row
+// (strx into the strtab, value = TEXT_BASE + text_off + off,
+// deterministic order — the build's own), between the
+// function-starts blob and the signature. THE SELF-SIGN LAW:
+// the table sits inside [0, sig_off), so the CodeDirectory's
+// own page hashes cover it whole (ncslots counts from the NEW
+// sig_off — the signature grows with the table, never around
+// it). An EMPTY syms list keeps the historical empty-symtab
+// image byte-identical (the demo batteries' own law)
+pub fn macho_static_syms(code: []u8, syms: Vec[NativeSym]) -> Result[[]u8, string] {
   if len(code) == 0 {
     return Result.Err("macho: empty code image");
   }
@@ -245,7 +286,7 @@ pub fn macho_static(code: []u8) -> Result[[]u8, string] {
   let code_len: i64 = len(code) as i64;
   let mut text_off: i64 = 32;
   let mut le_off: i64 = MACHO_PAGE;
-  let mut cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16);
+  let mut cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8);
   let mut guard: i64 = 0;
   while guard < 8 {
     // page-aligned (was align4): the entry image's far-pair notes
@@ -258,18 +299,48 @@ pub fn macho_static(code: []u8) -> Result[[]u8, string] {
     }
     text_off = want;
     le_off = (text_off + code_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
-    cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16);
+    cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8);
     guard = guard + 1;
   }
+  // the symbol seat's own layout: symtab at le_off+8 (16-byte
+  // nlist_64 rows), strtab after it ("\0" + one NUL-terminated
+  // name per fn, strx = the cumulative offset), DATA_IN_CODE at
+  // the strtab's end, the signature after everything (8-aligned)
+  let nsyms: i64 = syms.len() as i64;
+  let symoff: i64 = le_off + 8;
+  let stroff: i64 = symoff + 16 * nsyms;
+  let mut strtab: Vec[u8] = Vec.default();
+  strtab.push(0);
+  let mut strxs: Vec[i64] = Vec.default();
+  {
+    let mut si: usize = 0;
+    while si < syms.len() {
+      let s = syms.get(si).get();
+      strxs.push(strtab.len() as i64);
+      let mut ci: usize = 0;
+      while ci < len(s.name) {
+        strtab.push(s.name[ci]);
+        ci = ci + 1;
+      }
+      strtab.push(0);
+      si = si + 1;
+    }
+  };
+  let strsize: i64 = strtab.len() as i64;
+  let mut sig_off: i64 = le_off + 16;
+  let mut dico_off: i64 = le_off + 8;
+  if nsyms > 0 {
+    dico_off = stroff + strsize;
+    sig_off = (dico_off + 7) / 8 * 8;
+  }
   // the signature's exact size (fixes le_len, the datasize, the file end)
-  let sig_off: i64 = le_off + 16;
   let ncslots: i64 = (sig_off + MACHO_PAGE - 1) / MACHO_PAGE;
   let cd_len: i64 = macho_cd_len(ncslots);
   // 36-byte superblob head + CD + the 12-byte requirements set + the
   // 8-byte empty CMS wrapper
   let sb_len: i64 = cd_len + 56;
   let le_len: i64 = (16 + sb_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
-  cmds = macho_cmds(code, text_off, le_off, le_len, sig_off);
+  cmds = macho_cmds(code, text_off, le_off, le_len, sig_off, symoff, nsyms, stroff, strsize, dico_off);
   // the image head: header + commands + code, padded to the page
   let mut out: Vec[u8] = Vec.default();
   // the header
@@ -308,14 +379,50 @@ pub fn macho_static(code: []u8) -> Result[[]u8, string] {
   while out.len() as i64 < le_off {
     out.push(0);
   }
-  // __LINKEDIT head: the function-starts blob (one 16-byte run,
-  // terminated), the empty strtab, the pad — 16 bytes to sig_off
+  // __LINKEDIT head: the function-starts blob (one 8-byte run,
+  // terminated — datasize 8), then THE SYMBOL SEAT: the nlist_64
+  // rows + the strtab; the empty shape keeps the historical
+  // 4-byte strtab + pad (byte-identical image, the batteries'
+  // own law)
   out.push(16);
   out.push(0);
-  let mut zi = 0;
-  while zi < 14 {
+  {
+    let mut zi = 0;
+    while zi < 6 {
+      out.push(0);
+      zi = zi + 1;
+    }
+  };
+  if nsyms > 0 {
+    let mut si2: usize = 0;
+    while si2 < syms.len() {
+      let s = syms.get(si2).get();
+      v32le(mut out, strxs.get(si2).get());
+      out.push(14);
+      out.push(1);
+      out.push(0);
+      out.push(0);
+      v64le(mut out, TEXT_BASE + text_off + s.off as i64);
+      si2 = si2 + 1;
+    }
+    let mut ti: usize = 0;
+    while ti < strtab.len() {
+      out.push(strtab.get(ti).get());
+      ti = ti + 1;
+    }
+  } else {
     out.push(0);
-    zi = zi + 1;
+    out.push(0);
+    out.push(0);
+    out.push(0);
+    let mut zi2 = 0;
+    while zi2 < 4 {
+      out.push(0);
+      zi2 = zi2 + 1;
+    }
+  }
+  while out.len() as i64 < sig_off {
+    out.push(0);
   }
   if out.len() as i64 != sig_off {
     return Result.Err("macho: the linkedit head misaligned (internal)");

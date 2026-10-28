@@ -1,0 +1,59 @@
+// panicbt.rho — the N1.d1 (PANIC BACKTRACE) end-to-end probe: a
+// deep call chain of twelve plain fns with a panic at the bottom
+// — the unified print form must name every frame (name+offset)
+// through the fp-chain walk and the runtime symtab, then exit
+// 101 (spec §7). The unreachable-tail twin (u_tail) rides the
+// same image: its no-break loop keeps the dead exit block on
+// Term.Unreachable (session 83's law), so the brk #1 seat is
+// present in the image for the SIGTRAP handler (never entered
+// on this path — the trap-seat E2E is its own lane)
+fn l11(x: i64) -> i64 {
+  panic("boom at the bottom");
+  return 0;
+}
+fn l10(x: i64) -> i64 {
+  return l11(x - 1);
+}
+fn l9(x: i64) -> i64 {
+  return l10(x - 1);
+}
+fn l8(x: i64) -> i64 {
+  return l9(x - 1);
+}
+fn l7(x: i64) -> i64 {
+  return l8(x - 1);
+}
+fn l6(x: i64) -> i64 {
+  return l7(x - 1);
+}
+fn l5(x: i64) -> i64 {
+  return l6(x - 1);
+}
+fn l4(x: i64) -> i64 {
+  return l5(x - 1);
+}
+fn l3(x: i64) -> i64 {
+  return l4(x - 1);
+}
+fn l2(x: i64) -> i64 {
+  return l3(x - 1);
+}
+fn l1(x: i64) -> i64 {
+  return l2(x - 1);
+}
+fn u_tail(x: i64) -> i64 {
+  // the no-break loop: only returns from the body — the exit
+  // block stays Term.Unreachable (brk #1 at the dead tail)
+  loop {
+    if x > 100 {
+      return x;
+    }
+    continue;
+  }
+  return 0;
+}
+fn main() -> i32 {
+  let d = u_tail(200);
+  let v = l1(d);
+  return v as i32;
+}

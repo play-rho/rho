@@ -1101,6 +1101,33 @@ if [ -x ./build/rho-self ]; then
     printf '%s\n' "$hout" | grep -q '^n=42$' \
         || fail "mac50b stdout: ($hout)"
     say "leg 4 ok: the holed printf runs (the last printer wall fell, exit 0)"
+    # N1.d1 (PANIC BACKTRACE): the unified print form — a deep
+    # call chain with panic() at the bottom prints the header +
+    # the fp-chain walk resolved through the runtime symtab
+    # (name+offset per frame), exits 101 (spec §7), and the text
+    # is byte-identical across runs (the determinism law)
+    cp tests/ir/panicbt.rho "$TMP/pbt.rho"
+    cap 120 ./build/rho-self build "$TMP/pbt.rho" --target=native-mac-arm64 \
+        >"$TMP/pbt.log" 2>&1 \
+        || fail "rho-self native-mac panicbt build: $(tail -1 "$TMP/pbt.log")"
+    [ -s "$TMP/pbt.mac-arm64" ] || fail "no panicbt artifact"
+    chmod +x "$TMP/pbt.mac-arm64"
+    pbout1=$(cap 20 "$TMP/pbt.mac-arm64" 2>&1; true)
+    pbrc1=$(cap 20 "$TMP/pbt.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$pbrc1" = 101 ] || fail "panicbt exec: expected rc=101, got '$pbrc1'"
+    printf '%s\n' "$pbout1" | head -1 | grep -q '^panic: boom at the bottom$' \
+        || fail "panicbt header: ($pbout1)"
+    printf '%s\n' "$pbout1" | sed -n 2p | grep -q '^backtrace:$' \
+        || fail "panicbt backtrace header: ($pbout1)"
+    frames=$(printf '%s\n' "$pbout1" | grep -c '+0x')
+    [ "$frames" -ge 8 ] || fail "panicbt resolved frames: expected >=8, got '$frames'"
+    printf '%s\n' "$pbout1" | grep -q 'rho\.l11+' \
+        || fail "panicbt innermost frame (l11): ($pbout1)"
+    printf '%s\n' "$pbout1" | grep -q 'rho\.main+' \
+        || fail "panicbt outermost frame (main): ($pbout1)"
+    pbout2=$(cap 20 "$TMP/pbt.mac-arm64" 2>&1; true)
+    [ "$pbout1" = "$pbout2" ] || fail "panicbt text not deterministic"
+    say "leg 4 ok: PANIC BACKTRACE — $frames resolved frames, exit 101, byte-identical text"
     # N1.1f: string EQUALITY un-refused — k.strequal's mac seat
     # (the dual-test normalizer) execs green: every compare branch
     # rides in native53 (equal content, len mismatch, same-len

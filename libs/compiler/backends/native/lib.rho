@@ -47,6 +47,8 @@ pub use regfile.reg_of;
 pub use regfile.linear_scan;
 pub use emit.Fixup;
 pub use emit.Asm;
+use emit.NativeSym;
+pub use emit.NativeSym;
 use mn.F32_FADD;
 use mn.F32_FSUB;
 use mn.F32_FMUL;
@@ -642,6 +644,12 @@ pub fn isel_module_rt_wp_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec
 // the absolute cell, the store), and the nalloc seed threads to
 // the rt emission so the first block never lands on a cell
 pub fn isel_module_rt_wpg_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
+  let mut dead: Vec[NativeSym] = Vec.default();
+  return isel_module_rt_wpg_amd64_s(funcs, rt, walkers, pool_top, gcells, gseed, mut dead);
+}
+// N1.d1: the syms-carrying twin — the amd64 driver's seat (the
+// arm64 _s law's own twin)
+pub fn isel_module_rt_wpg_amd64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
   let mut names: Vec[string] = Vec.default();
   {
     let mut fi: usize = 0;
@@ -665,8 +673,57 @@ pub fn isel_module_rt_wpg_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
       }
       i = i + 1;
     }
+    // the panic seats join the dup check's own set
+    let mut pi: usize = 0;
+    while pi < 4 {
+      let mut fi2: usize = 0;
+      while fi2 < names.len() {
+        if names.get(fi2).get() == panic_rt_name(pi) {
+          return Result.Err("isel_module_rt_amd64: duplicate fn '" + panic_rt_name(pi) + "'");
+        }
+        fi2 = fi2 + 1;
+      }
+      pi = pi + 1;
+    }
   };
   let mut a = Asm.new();
+  // N1.d1: install the trap-seat handler — SIGILL(4), the ud2
+  // seat (the amd64 road is linux-only). The act struct (the
+  // kernel's asm-generic sigaction): handler@0, flags@8 =
+  // SA_SIGINFO 4, restorer@16 = 0, mask@24 = 0; the sigsetsize
+  // (8) rides r10 inside the seat
+  mn_sub_rsp_imm8(mut a, 32);
+  // xor eax, eax (31 C0)
+  a.emit8(49);
+  a.emit8(192);
+  mn_mov_mr_r(mut a, 4, 0);
+  mn_mov_mr_r_disp8(mut a, 4, 0, 8);
+  mn_mov_mr_r_disp8(mut a, 4, 0, 16);
+  mn_mov_mr_r_disp8(mut a, 4, 0, 24);
+  // lea rax, [rip+fn_rt.sig] (48 8D 05)
+  a.emit8(72);
+  a.emit8(141);
+  a.emit8(5);
+  a.rel32("fn_rt.sig", 0);
+  mn_mov_mr_r(mut a, 4, 0);
+  // mov qword [rsp+8], 4 (48 C7 44 24 08 04 00 00 00 — pinned)
+  a.emit8(72);
+  a.emit8(199);
+  a.emit8(68);
+  a.emit8(36);
+  a.emit8(8);
+  a.emit8(4);
+  a.emit8(0);
+  a.emit8(0);
+  a.emit8(0);
+  mn_mov_r32_imm(mut a, 7, 4);
+  mn_mov_r64_r64(mut a, 6, 4);
+  a.emit8(49);
+  a.emit8(210);
+  mn_call(mut a, "fn_k.sigaction");
+  mn_mov_r32_imm(mut a, 7, 5);
+  mn_call(mut a, "fn_k.sigaction");
+  mn_add_rsp_imm8(mut a, 32);
   // N1.1i cut 1: the statics' init fill (the folded initializer
   // into the absolute cell — floats ride their bits)
   {
@@ -707,9 +764,11 @@ pub fn isel_module_rt_wpg_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
     a.emit8(233);
     a.rel32("fn_" + funcs.get(0).get().name, 0);
   }
+  let mut fnames: Vec[string] = Vec.default();
   let mut fi: usize = 0;
   while fi < funcs.len() {
     let f = funcs.get(fi).get();
+    fnames.push(f.name);
     a.label("fn_" + f.name);
     match isel_one_amd64(mut a, f, names, "fn_" + f.name + "_") {
       Result.Err(e) => {
@@ -719,9 +778,22 @@ pub fn isel_module_rt_wpg_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
     }
     fi = fi + 1;
   }
+  let mut names2: Vec[string] = Vec.default();
+  {
+    let mut ci: usize = 0;
+    while ci < rt.len() {
+      names2.push(rt.get(ci).get());
+      ci = ci + 1;
+    }
+    let mut pi2: usize = 0;
+    while pi2 < 4 {
+      names2.push(panic_rt_name(pi2));
+      pi2 = pi2 + 1;
+    }
+  };
   let mut ri: usize = 0;
-  while ri < rt.len() {
-    let nm = rt.get(ri).get();
+  while ri < names2.len() {
+    let nm = names2.get(ri).get();
     a.label("fn_" + nm);
     match rt_emit_pt_amd64_seed(nm, mut a, pool_top, gseed) {
       Result.Err(e) => {
@@ -731,6 +803,93 @@ pub fn isel_module_rt_wpg_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
     }
     ri = ri + 1;
   }
+  // N1.d1: the runtime symtab (the arm64 tail's own law — the
+  // amd64 twin: [u32 count][pad][i64 deltas][u32 nlens][names],
+  // deltas relative to the anchor, lea r12-reachable from rt.btw)
+  while a.bytes.len() % 8 != 0 {
+    a.emit8(0);
+  }
+  let anchor: i32 = a.bytes.len() as i32;
+  a.label("rt_symtab");
+  let mut offs: Vec[i32] = Vec.default();
+  {
+    let mut fi3: usize = 0;
+    while fi3 < fnames.len() {
+      match a.label_offset("fn_" + fnames.get(fi3).get()) {
+        Option.Some(o) => {
+          offs.push(o);
+        },
+        Option.None => {
+          return Result.Err("isel: no label for fn '" + fnames.get(fi3).get() + "' (the symtab's own walk)");
+        },
+      }
+      fi3 = fi3 + 1;
+    }
+    let mut ri2: usize = 0;
+    while ri2 < names2.len() {
+      match a.label_offset("fn_" + names2.get(ri2).get()) {
+        Option.Some(o2) => {
+          offs.push(o2);
+        },
+        Option.None => {
+          return Result.Err("isel: no label for rt fn '" + names2.get(ri2).get() + "' (the symtab's own walk)");
+        },
+      }
+      ri2 = ri2 + 1;
+    }
+  };
+  let n: i64 = offs.len() as i64;
+  a.emit32le(n as u32);
+  a.emit32le(0);
+  {
+    let mut di: usize = 0;
+    while di < offs.len() {
+      let d: i64 = offs.get(di).get() as i64 - anchor as i64;
+      a.emit32le((d & 4294967295) as u32);
+      a.emit32le((d >> 32 & 4294967295) as u32);
+      di = di + 1;
+    }
+  };
+  {
+    let mut li: usize = 0;
+    while li < offs.len() {
+      let nm2 = if li < fnames.len() {
+        fnames.get(li).get()
+      } else {
+        names2.get(li - fnames.len()).get()
+      };
+      a.emit32le(len(nm2) as u32);
+      li = li + 1;
+    }
+  };
+  {
+    let mut bi2: usize = 0;
+    while bi2 < offs.len() {
+      let nm3 = if bi2 < fnames.len() {
+        fnames.get(bi2).get()
+      } else {
+        names2.get(bi2 - fnames.len()).get()
+      };
+      let mut si2: usize = 0;
+      while si2 < len(nm3) {
+        a.emit8(nm3[si2]);
+        si2 = si2 + 1;
+      }
+      bi2 = bi2 + 1;
+    }
+  };
+  {
+    let mut si3: usize = 0;
+    while si3 < offs.len() {
+      let nm4 = if si3 < fnames.len() {
+        fnames.get(si3).get()
+      } else {
+        names2.get(si3 - fnames.len()).get()
+      };
+      syms.push(NativeSym { off: offs.get(si3).get(), name: nm4 });
+      si3 = si3 + 1;
+    }
+  };
   return a.finish();
 }
 pub fn isel_module_rt_amd64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8, string] {
@@ -749,12 +908,19 @@ pub fn isel_module_rt_wp_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec
 pub fn isel_module_rt_wpg_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
   return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 0, make([]u8, 0), gcells, gseed);
 }
+// N1.d1: the syms twins (the driver's seat on both arm64 lanes)
+pub fn isel_module_rt_wpg_arm64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
+  return isel_module_rt_wpx_arm64_s(funcs, rt, walkers, pool_top, 0, make([]u8, 0), gcells, gseed, mut syms);
+}
 // N1.1b: the darwin lane — the same instruction selection (the
 // ISA is OS-uniform), only the rt table's syscall bytes differ;
 // N1.1c: the pool rides AT the image tail under the macho_pool
 // label (ADR-reachable, PC-relative — the PIE law's own answer)
 pub fn isel_module_rt_mac_g_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
   return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, vpool, gcells, gseed);
+}
+pub fn isel_module_rt_mac_g_arm64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
+  return isel_module_rt_wpx_arm64_s(funcs, rt, walkers, pool_top, 1, vpool, gcells, gseed, mut syms);
 }
 pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8) -> Result[[]u8, string] {
   let none: Vec[GCell] = Vec.default();
@@ -763,6 +929,14 @@ pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
   return isel_module_rt_wpx_arm64(funcs, rt, walkers, pool_top, 1, vpool, none, 33464);
 }
 pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64) -> Result[[]u8, string] {
+  let mut dead: Vec[NativeSym] = Vec.default();
+  return isel_module_rt_wpx_arm64_s(funcs, rt, walkers, pool_top, mac, vpool, gcells, gseed, mut dead);
+}
+// N1.d1: the syms-carrying twin — the driver's seat (the symbol
+// list feeds the container writers: macho's LC_SYMTAB, elf's
+// .symtab; the offsets are module-buffer coordinates, the entry
+// stub's tail offset rides the driver's side)
+pub fn isel_module_rt_wpx_arm64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
   // N1.1d: the mac lane rides the lane-0 widening FIRST (after
   // every driver rewrite — the SlotGets the rewrites emit are the
   // pass's own input); the linux lane's bytes stay untouched
@@ -803,9 +977,11 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
     },
     Result.Ok(ah) => {
       let mut a = ah;
+      let mut fnames: Vec[string] = Vec.default();
       let mut fi: usize = 0;
       while fi < funcs.len() {
         let f = funcs.get(fi).get();
+        fnames.push(f.name);
         a.label("fn_" + f.name);
         if mac == 1 {
           match isel_one_mac_arm64(mut a, f, names, "fn_" + f.name + "_", 1) {
@@ -824,7 +1000,7 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
         }
         fi = fi + 1;
       }
-      match isel_par_tail_arm64(mut a, rt, mac, vpool, pool_top, gseed) {
+      match isel_par_tail_arm64(mut a, rt, mac, vpool, pool_top, gseed, fnames, mut syms) {
         Result.Err(et) => {
           return Result.Err(et);
         },
@@ -845,6 +1021,49 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
 // pinned by the artifact diff).
 pub fn isel_par_head_arm64(funcs: Vec[IrFunc], walkers: Vec[WalkerSlot], mac: i32, vpool: []u8, gcells: Vec[GCell]) -> Result[Asm, string] {
   let mut a = Asm.new();
+  // N1.d1 (PANIC BACKTRACE): install the trap-seat handler —
+  // SIGILL(4) + SIGTRAP(5) ride the sigaction seat (k.sigaction,
+  // the NATRUN arc's own pattern). The act struct builds on the
+  // stack: darwin {handler@0, mask@8 (4B), flags@12 = SA_SIGINFO
+  // 0x40} (16 bytes, probe-pinned on this host); linux
+  // {handler@0, flags@8 = SA_SIGINFO 4, restorer@16, mask@24}
+  // (the kernel's asm-generic sigaction, 32 bytes, sigsetsize 8
+  // rides x3 inside the seat). The handler's address rides the
+  // far pair on mac / ADR on linux — the walker-table fill's own
+  // seat law (mac's page grid vs linux's CODE_OFF debt).
+  // THE X30 PARK: the head's BLs would eat the stub's return
+  // site (the entry fn's RET is the process exit!) — the pair
+  // parks/restores x30 around the whole install
+  mn_str_x30_pre(mut a);
+  mn_sub_imm(mut a, 31, 31, 32);
+  mn_str_x_imm(mut a, 31, 31, 0);
+  mn_str_x_imm(mut a, 31, 31, 8);
+  mn_str_x_imm(mut a, 31, 31, 16);
+  mn_str_x_imm(mut a, 31, 31, 24);
+  if mac == 1 {
+    a.note_branch("fn_rt.sig", 2415919113 as u32, 22);
+    a.note_branch("fn_rt.sig", 2432696617 as u32, 12);
+    mn_str_x_imm(mut a, 9, 31, 0);
+    mn_movz(mut a, 9, 64);
+    // str w9, [sp, #12] (0xB9000FE9 — pinned against the system
+    // assembler; the word computed with a tool)
+    a.emit32le(3103789033 as u32);
+  } else {
+    a.note_branch("fn_rt.sig", 268435456 as u32 | 9, 21);
+    mn_str_x_imm(mut a, 9, 31, 0);
+    mn_movz(mut a, 9, 4);
+    mn_str_x_imm(mut a, 9, 31, 8);
+  }
+  // x1 = the act ptr — MOV (ORR) with rm=31 reads XZR not SP
+  // (mn_add_sp_rr's own law), so the address rides ADD x1,sp,#0
+  mn_movz(mut a, 0, 4);
+  mn_add_imm(mut a, 1, 31, 0);
+  mn_mov_x(mut a, 2, 31);
+  mn_bl(mut a, "fn_k.sigaction");
+  mn_movz(mut a, 0, 5);
+  mn_bl(mut a, "fn_k.sigaction");
+  mn_add_imm(mut a, 31, 31, 32);
+  mn_ldr_x30_post(mut a);
   // N1.1e: THE POOL-IN-WINDOW LAW — before anything else runs, the
   // image-tail pool copies into the window at [x27+32MiB, +len):
   // literal Consts ride as window-relative values (32MiB+off),
@@ -954,13 +1173,56 @@ pub fn isel_par_head_arm64(funcs: Vec[IrFunc], walkers: Vec[WalkerSlot], mac: i3
   return Result.Ok(a);
 }
 // isel_par_tail_arm64 — the module Asm's tail: the rt band, the
-// value-pool data, and the global finish_branches (every fixup
-// and branch note resolves at final coordinates). EXTRACTED
-// VERBATIM (the pure-seam law above).
-pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, pool_top: i64, gseed: i64) -> Result[[]u8, string] {
+// runtime symtab (N1.d1), the value-pool data, and the global
+// finish_branches (every fixup and branch note resolves at final
+// coordinates). EXTRACTED VERBATIM (the pure-seam law above);
+// N1.d1 grew the rt band's tail (the panic runtime's four
+// seats) and the symtab between the band and the pool.
+// THE SYMBOL SEAT (the runtime half): [u32 count][u32 pad][i64
+// deltas ×n][u32 nlens ×n][names blob] at an 8-aligned anchor —
+// deltas are fn_off - anchor_off (the ADR/lea-reachable
+// relocation-free form), entry order = the build's own fn
+// order (user fns, then the rt band) — deterministic by
+// construction, and identical PARK:4 vs PARK:0 (both lanes
+// funnel through this one tail)
+pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, pool_top: i64, gseed: i64, fnames: Vec[string], mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
+  // the panic runtime rides EVERY image (the trap seqs BL
+  // rt.panic unconditionally; the head installs rt.sig) — the
+  // four names join the rt band's tail, after the driver's own
+  // table, deterministic order
+  let mut names: Vec[string] = Vec.default();
+  {
+    let mut ci: usize = 0;
+    while ci < rt.len() {
+      names.push(rt.get(ci).get());
+      ci = ci + 1;
+    }
+  };
+  {
+    let mut pi: usize = 0;
+    while pi < 4 {
+      names.push(panic_rt_name(pi));
+      pi = pi + 1;
+    }
+  };
+  // the collision refusal (the law): a user fn named exactly
+  // like a panic seat would shadow the walk's own labels
+  {
+    let mut fi2: usize = 0;
+    while fi2 < fnames.len() {
+      let mut pi2: usize = 0;
+      while pi2 < 4 {
+        if fnames.get(fi2).get() == panic_rt_name(pi2) {
+          return Result.Err("isel: the fn '" + fnames.get(fi2).get() + "' collides with the panic runtime's own seat");
+        }
+        pi2 = pi2 + 1;
+      }
+      fi2 = fi2 + 1;
+    }
+  };
   let mut ri: usize = 0;
-  while ri < rt.len() {
-    let nm = rt.get(ri).get();
+  while ri < names.len() {
+    let nm = names.get(ri).get();
     a.label("fn_" + nm);
     if mac == 1 {
       match rt_emit_pt_arm64_mac_seed(nm, mut a, pool_top, gseed) {
@@ -979,6 +1241,104 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
     }
     ri = ri + 1;
   }
+  // N1.d1: the runtime symtab — BETWEEN the rt band and the
+  // pool: rt.btw (the band's last fn) reaches the anchor with
+  // one ADR on BOTH lanes (the pool that follows cannot wedge
+  // itself between the walker and its table)
+  while a.bytes.len() % 8 != 0 {
+    a.emit8(0);
+  }
+  let anchor: i32 = a.bytes.len() as i32;
+  a.label("rt_symtab");
+  // the fn stream: user fns then the rt band (the symtab's own
+  // deterministic order; the deltas ascend — the emission order)
+  let mut offs: Vec[i32] = Vec.default();
+  {
+    let mut fi3: usize = 0;
+    while fi3 < fnames.len() {
+      match a.label_offset("fn_" + fnames.get(fi3).get()) {
+        Option.Some(o) => {
+          offs.push(o);
+        },
+        Option.None => {
+          return Result.Err("isel: no label for fn '" + fnames.get(fi3).get() + "' (the symtab's own walk)");
+        },
+      }
+      fi3 = fi3 + 1;
+    }
+    let mut ri2: usize = 0;
+    while ri2 < names.len() {
+      match a.label_offset("fn_" + names.get(ri2).get()) {
+        Option.Some(o2) => {
+          offs.push(o2);
+        },
+        Option.None => {
+          return Result.Err("isel: no label for rt fn '" + names.get(ri2).get() + "' (the symtab's own walk)");
+        },
+      }
+      ri2 = ri2 + 1;
+    }
+  };
+  let n: i64 = offs.len() as i64;
+  a.emit32le(n as u32);
+  a.emit32le(0);
+  // the deltas (i64 LE, relative to the anchor — all negative,
+  // ascending)
+  {
+    let mut di: usize = 0;
+    while di < offs.len() {
+      let d: i64 = offs.get(di).get() as i64 - anchor as i64;
+      a.emit32le((d & 4294967295) as u32);
+      a.emit32le((d >> 32 & 4294967295) as u32);
+      di = di + 1;
+    }
+  };
+  // the name lengths (u32 each)
+  {
+    let mut li: usize = 0;
+    while li < offs.len() {
+      let nm2 = if li < fnames.len() {
+        fnames.get(li).get()
+      } else {
+        names.get(li - fnames.len()).get()
+      };
+      a.emit32le(len(nm2) as u32);
+      li = li + 1;
+    }
+  };
+  // the names blob (concatenated, byte-packed — the reader
+  // walks it with the nlens)
+  {
+    let mut bi2: usize = 0;
+    while bi2 < offs.len() {
+      let nm3 = if bi2 < fnames.len() {
+        fnames.get(bi2).get()
+      } else {
+        names.get(bi2 - fnames.len()).get()
+      };
+      let mut si2: usize = 0;
+      while si2 < len(nm3) {
+        a.emit8(nm3[si2]);
+        si2 = si2 + 1;
+      }
+      bi2 = bi2 + 1;
+    }
+  };
+  // the writer-side seat: module-buffer coordinates, the
+  // build's own order (the entry stub's tail offset rides the
+  // driver's side)
+  {
+    let mut si3: usize = 0;
+    while si3 < offs.len() {
+      let nm4 = if si3 < fnames.len() {
+        fnames.get(si3).get()
+      } else {
+        names.get(si3 - fnames.len()).get()
+      };
+      syms.push(NativeSym { off: offs.get(si3).get(), name: nm4 });
+      si3 = si3 + 1;
+    }
+  };
   // N1.1c: the darwin pool rides at the image tail — the head's
   // copy note rides the ADRP+ADD far pair since the session-84
   // find (+-4GiB): the old +-1MiB ADR image-size law on the mac
@@ -998,6 +1358,21 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
     }
   }
   return a.finish_branches();
+}
+// the panic runtime's four seat names (the rt band's own tail;
+// k.sigaction mirrors the NATRUN syscall-seat family, the rt.*
+// three are the panic lanes themselves)
+pub fn panic_rt_name(i: usize) -> string {
+  if i == 0 {
+    return "k.sigaction";
+  }
+  if i == 1 {
+    return "rt.panic";
+  }
+  if i == 2 {
+    return "rt.sig";
+  }
+  return "rt.btw";
 }
 // isel_par_one_arm64 — one fn's isel into a FRESH Asm, serialized
 // as a merge fragment (the fork-parallel isel's worker unit): the
@@ -1033,6 +1408,7 @@ pub fn isel_module_rt_arm64(funcs: Vec[IrFunc], rt: Vec[string]) -> Result[[]u8,
 pub use elf.elf_static;
 pub use elf.elf_static_rw;
 pub use elf.elf_static_pool;
+pub use elf.elf_static_syms;
 pub use elf.POOL_BASE;
 pub use elf.POOL_CAP;
 pub use elf.BSS_BASE;
@@ -1044,6 +1420,7 @@ pub use elf.demo_exit_amd64;
 pub use elf.demo_exit_arm64;
 // ---- the Mach-O64 writer, arm64-mac (row N1.1a) ----------------------------------
 pub use macho.macho_static;
+pub use macho.macho_static_syms;
 pub use macho.demo_exit_mac_arm64;
 pub use macho.MACHO_PAGE;
 pub use macho.MACHO_CODE_CAP;

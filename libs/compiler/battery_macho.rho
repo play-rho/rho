@@ -383,11 +383,12 @@ test "macho: the mac rt table's syscall bytes (nwrite/nexit, the named refusals)
   // 464. The head words keep their law both ways: movz x9,#32896
   // (the cell) + add x9,x27,x9
   if MAC_FREE_LIST == 1 {
-    // 464 = the ladder-on body (the seed branch's lazy class-table
-    // fill + the ceiling seat-baked at 0x7EFF8100); the 496 pin was
-    // a draft from a mid-flight tree — re-measured on the final
-    // emission via the facade probe
-    assert(len(n) == 464);
+    // 428 = the ladder-on body (the seed branch's lazy class-table
+    // fill + the ceiling seat-baked at 0x7EFF8100); the 464 pin was
+    // the write+exit trap lane's own — N1.d1's unified form shrank
+    // the OOM tail (the raw message + BL rt.panic), re-measured on
+    // the final emission via the facade probe
+    assert(len(n) == 428);
   } else {
     assert(len(n) == 132);
   }

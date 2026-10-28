@@ -48,6 +48,7 @@ use mn.mn_jbe;
 use mn.mn_jle;
 use mn.mn_jg;
 use mn.mn_ja;
+use mn.mn_jae;
 use mn.mn_call_reg;
 use mn.mn_cmp_r64_r64;
 use mn.mn_cmp_r_imm;
@@ -2529,10 +2530,251 @@ fn emit_bn_is_zero_amd64(mut a: Asm, pfx: string) {
 pub fn rt_emit_pt_amd64(name: string, mut a: Asm, pool_top: i64) -> Result[i32, string] {
   return rt_emit_pt_amd64_seed(name, mut a, pool_top, 32904);
 }
+// ---- N1.d1 (PANIC BACKTRACE): the panic runtime, amd64 ----
+//
+// The arm64 twin's law, one lane per fn: rt.panic (the unified
+// header from the trap seqs' BL), rt.sig (the SIGILL handler —
+// ud2's seat; linux-only road, the raw rt_sigaction numbers),
+// rt.btw (the walk engine: rbp chain [rbp]=caller fp,
+// [rbp+8]=ret — the prologue's own `55 48 89 e5` law — resolved
+// through the runtime symtab, capped at 64 frames, exits 101).
+// The amd64 linux signal frame is pinned from the kernel's
+// uapi: uc_mcontext at ucontext+40, rbp at sigcontext+80 ->
+// uctx+120, rip at +128 -> uctx+168. Register plan: r12 the
+// anchor, r13 the fp cursor, r14 the frame count, r15 the
+// current pc (rt_frame preserves them; rbx carries the best
+// name ptr — the walker never returns, the borrow is free).
+// the shared write-to-stderr helper: rsi = buf, rdx = len.
+// Clobbers rax, rcx, r11, rdi (the syscall's own law)
+fn rt_amd64_wr(mut a: Asm) {
+  a.label("rt_wr");
+  mn_mov_r32_imm(mut a, 7, 2);
+  mn_mov_r32_imm(mut a, 0, 1);
+  mn_syscall(mut a);
+  mn_ret(mut a);
+}
+// one inline constant + its print: jmp-over, bytes, lea rsi
+// [rip+.m], mov edx,#len, call rt_wr
+fn rt_amd64_str(mut a: Asm, s: string, base: string) {
+  a.emit8(233);
+  a.rel32(base + "ov", 0);
+  a.label(base + "m");
+  {
+    let mut z = 0;
+    while z < len(s) as i32 {
+      a.emit8(s[z as usize]);
+      z = z + 1;
+    }
+  };
+  a.label(base + "ov");
+  // lea rsi, [rip+disp32] (48 8D 35)
+  a.emit8(72);
+  a.emit8(141);
+  a.emit8(53);
+  a.rel32(base + "m", 0);
+  mn_mov_r32_imm(mut a, 2, len(s) as i32);
+  mn_call(mut a, "rt_wr");
+}
+fn emit_rt_btw_amd64(mut a: Asm) {
+  // the pinned prologue (55 48 89 e5) + the hex scratch frame
+  mn_push(mut a, 5);
+  mn_mov_r64_r64(mut a, 5, 4);
+  mn_sub_rsp_imm8(mut a, 64);
+  // lea r12, [rip+rt_symtab] (4C 8D 25) — the anchor
+  a.emit8(76);
+  a.emit8(141);
+  a.emit8(37);
+  a.rel32("rt_symtab", 0);
+  // PARK THE INCOMING SEATS FIRST: rt_wr's syscall returns in
+  // rax and sets rdi/rsi/rdx — the fp (rdi) and the first
+  // frame's pc (rsi) would not survive the header print
+  mn_mov_r64_r64(mut a, 13, 7);
+  mn_mov_r64_r64(mut a, 15, 6);
+  rt_amd64_str(mut a, "backtrace:\n", "rt_btw_bt");
+  // the optional first frame (the trap site's pc)
+  mn_test_rr(mut a, 15, 15);
+  mn_je(mut a, "rt_btw_walk");
+  mn_call(mut a, "rt_frame");
+  a.label("rt_btw_walk");
+  mn_mov_r64_imm32(mut a, 14, 0);
+  a.label("rt_btw_loop");
+  // the -4 law (the arm64 twin): a return address names the
+  // bl's own fn — the resolver sees pc-4; the handler's trap pc
+  // rides the r15 path unshifted
+  mn_mov_r_mr_disp8(mut a, 15, 13, 8);
+  mn_add_r_imm8(mut a, 15, -4);
+  mn_call(mut a, "rt_frame");
+  mn_mov_r_mr(mut a, 0, 13);
+  mn_test_rr(mut a, 0, 0);
+  mn_je(mut a, "rt_btw_done");
+  // the guards: aligned, strictly growing, under the cap
+  mn_mov_r64_r64(mut a, 1, 0);
+  mn_and_r_imm(mut a, 1, 15);
+  mn_jne(mut a, "rt_btw_done");
+  mn_cmp_r64_r64(mut a, 0, 13);
+  mn_jle(mut a, "rt_btw_done");
+  mn_cmp_r_imm(mut a, 14, 64);
+  mn_jns(mut a, "rt_btw_done");
+  mn_mov_r64_r64(mut a, 13, 0);
+  mn_add_r_imm8(mut a, 14, 1);
+  a.emit8(233);
+  a.rel32("rt_btw_loop", 0);
+  a.label("rt_btw_done");
+  // exit(101) — spec §7
+  mn_mov_r32_imm(mut a, 7, 101);
+  mn_mov_r32_imm(mut a, 0, 60);
+  mn_syscall(mut a);
+  // ---- rt_wr ----
+  rt_amd64_wr(mut a);
+  // ---- rt_frame (r15 = the pc): resolve + print one line ----
+  // preserves r12/r13/r14/r15/rbp (the walk loop's live set)
+  a.label("rt_frame");
+  // mov r11d, [r12] (45 8B 1C 24 — the count, zero-extended)
+  a.emit8(69);
+  a.emit8(139);
+  a.emit8(28);
+  a.emit8(36);
+  mn_lea_r_disp8(mut a, 8, 12, 8);
+  mn_mov_r64_r64(mut a, 1, 11);
+  mn_shl_r64_imm(mut a, 1, 3);
+  mn_lea_rr(mut a, 9, 8, 1);
+  mn_shr_r64_imm(mut a, 1, 1);
+  mn_lea_rr(mut a, 10, 9, 1);
+  mn_mov_r64_imm32(mut a, 0, 0);
+  mn_mov_r64_imm32(mut a, 2, 0);
+  a.label("rt_fr_scan");
+  mn_cmp_r64_r64(mut a, 0, 11);
+  mn_jae(mut a, "rt_fr_res");
+  mn_mov_r_mr(mut a, 6, 8);
+  mn_add_r64_r64(mut a, 6, 12);
+  mn_cmp_r64_r64(mut a, 6, 15);
+  mn_ja(mut a, "rt_fr_nx");
+  mn_mov_r64_r64(mut a, 2, 6);
+  // mov edi, [r9] (41 8B 39 — the entry's nlen, zero-extended)
+  a.emit8(65);
+  a.emit8(139);
+  a.emit8(57);
+  mn_mov_r64_r64(mut a, 3, 10);
+  a.label("rt_fr_nx");
+  // mov ecx, [r9] (41 8B 09 — the names cursor's advance)
+  a.emit8(65);
+  a.emit8(139);
+  a.emit8(9);
+  mn_add_r64_r64(mut a, 10, 1);
+  mn_add_r_imm8(mut a, 8, 8);
+  mn_add_r_imm8(mut a, 9, 4);
+  mn_add_r_imm8(mut a, 0, 1);
+  a.emit8(233);
+  a.rel32("rt_fr_scan", 0);
+  a.label("rt_fr_res");
+  mn_test_rr(mut a, 2, 2);
+  mn_je(mut a, "rt_fr_unk");
+  // best addr -> r9, nlen -> r8 (both cursors dead post-scan;
+  // the print calls clobber rdi/rsi — the stash survives them)
+  mn_mov_r64_r64(mut a, 9, 2);
+  mn_mov_r64_r64(mut a, 8, 7);
+  rt_amd64_str(mut a, "  ", "rt_btw_sp");
+  mn_mov_r64_r64(mut a, 6, 3);
+  mn_mov_r64_r64(mut a, 2, 8);
+  mn_call(mut a, "rt_wr");
+  rt_amd64_str(mut a, "+0x", "rt_btw_hx");
+  // off = pc - best, then the hex digits right-to-left at
+  // [rsp+31] (the nibble rides shr/shl/sub — no AND seat needed)
+  mn_mov_r64_r64(mut a, 1, 15);
+  mn_sub_r64_r64(mut a, 1, 9);
+  mn_lea_r_disp8(mut a, 8, 4, 31);
+  mn_mov_r64_imm32(mut a, 9, 0);
+  a.label("rt_fr_hx");
+  mn_mov_r64_r64(mut a, 0, 1);
+  mn_shr_r64_imm(mut a, 0, 4);
+  mn_mov_r64_r64(mut a, 11, 0);
+  mn_shl_r64_imm(mut a, 11, 4);
+  mn_mov_r64_r64(mut a, 7, 1);
+  mn_sub_r64_r64(mut a, 7, 11);
+  mn_cmp_r_imm(mut a, 7, 10);
+  mn_jns(mut a, "rt_fr_al");
+  mn_add_r_imm8(mut a, 7, 48);
+  a.emit8(233);
+  a.rel32("rt_fr_st", 0);
+  a.label("rt_fr_al");
+  mn_add_r_imm8(mut a, 7, 87);
+  a.label("rt_fr_st");
+  // mov [r8], dil (the low byte store — mn_movb_mr_r8's law)
+  mn_movb_mr_r8(mut a, 8, 7);
+  mn_dec_r64(mut a, 8);
+  mn_add_r_imm8(mut a, 9, 1);
+  mn_mov_r64_r64(mut a, 1, 0);
+  mn_test_rr(mut a, 1, 1);
+  mn_jne(mut a, "rt_fr_hx");
+  mn_lea_r_disp8(mut a, 6, 8, 1);
+  mn_mov_r64_r64(mut a, 2, 9);
+  mn_call(mut a, "rt_wr");
+  rt_amd64_str(mut a, "\n", "rt_btw_nl");
+  a.emit8(233);
+  a.rel32("rt_fr_ret", 0);
+  a.label("rt_fr_unk");
+  rt_amd64_str(mut a, "  ??\n", "rt_btw_uk");
+  a.label("rt_fr_ret");
+  mn_ret(mut a);
+}
+fn emit_rt_panic_amd64(mut a: Asm) {
+  // the pair: [rbp] = the trapping fn's rbp, [rbp+8] = the trap
+  // site (the trap seq's CALL return address)
+  mn_push(mut a, 5);
+  mn_mov_r64_r64(mut a, 5, 4);
+  mn_mov_r64_r64(mut a, 3, 7);
+  mn_mov_r64_r64(mut a, 14, 6);
+  rt_amd64_str(mut a, "panic: ", "rt_pp_p");
+  mn_mov_r64_r64(mut a, 6, 3);
+  mn_mov_r64_r64(mut a, 2, 14);
+  mn_call(mut a, "rt_wr");
+  rt_amd64_str(mut a, "\n", "rt_pp_n");
+  // tail into the walk: fp = the own pair, first frame = none
+  mn_mov_r64_r64(mut a, 7, 5);
+  mn_mov_r64_imm32(mut a, 6, 0);
+  a.emit8(233);
+  a.rel32("fn_rt.btw", 0);
+}
+fn emit_rt_sig_amd64(mut a: Asm) {
+  // the linux signal frame (kernel uapi-pinned): rbp at
+  // ucontext+120, rip at +168
+  mn_mov_r_mr_disp8(mut a, 0, 2, 120);
+  mn_mov_r_mr_disp8(mut a, 1, 2, 168);
+  rt_amd64_str(mut a, "panic: unreachable trap\n", "rt_sg_h");
+  mn_mov_r64_r64(mut a, 7, 0);
+  mn_mov_r64_r64(mut a, 6, 1);
+  a.emit8(233);
+  a.rel32("fn_rt.btw", 0);
+}
+fn emit_ksigaction_amd64(mut a: Asm) {
+  // rt_sigaction(13): rdi/rsi/rdx pass through, the sigsetsize
+  // (8) rides r10 — the amd64 syscall's 4th-arg seat
+  mn_mov_r64_imm32(mut a, 10, 8);
+  mn_mov_r32_imm(mut a, 0, 13);
+  mn_syscall(mut a);
+  mn_ret(mut a);
+}
 // N1.1i cut 1: the seed twin — the nalloc band's first block
 // rides past the static cells (16520 when no statics ride, so
 // every statics-free image stays byte-identical)
 pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64) -> Result[i32, string] {
+  // ---- N1.d1: the panic runtime lanes (the unified form) ----
+  if name == "k.sigaction" {
+    emit_ksigaction_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "rt.panic" {
+    emit_rt_panic_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "rt.sig" {
+    emit_rt_sig_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "rt.btw" {
+    emit_rt_btw_amd64(mut a);
+    return Result.Ok(0);
+  }
   if name == "nwrite" {
     // mov eax,1; syscall; ret
     mn_mov_r32_imm(mut a, 0, 1);

@@ -24,6 +24,8 @@ use mn.mn_cmp_reg;
 use mn.mn_bcond;
 use mn.mn_cbz;
 use mn.mn_add_imm;
+use mn.mn_add_sp_rr;
+use mn.mn_ldr_x;
 use mn.mn_sub_imm;
 use mn.mn_ldr_x_imm;
 use mn.mn_str_x_imm;
@@ -1494,6 +1496,15 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
   if any_call {
     fsz = fsz + 16;
   }
+  // N1.d1 (PANIC BACKTRACE): THE FP-CHAIN LAW — the frame grows
+  // the fp pair at its TOP (16 bytes directly under the incoming
+  // arg window): [x29] = the caller's fp, [x29+8] = the return
+  // address. Every defined panic lane walks this chain to name
+  // its frames (rt.btw's own law); the pair rides the top so the
+  // arg-window read [sp+fsz+8si] keeps its formula whole (fsz
+  // grew with the pair — the S-window law untouched)
+  let fp_off = fsz;
+  fsz = fsz + 16;
   // prologue: sub sp, sp, #frame (+ the LR park when non-leaf)
   if fsz > 0 {
     // ADD/SUB immediates are RAW bytes (STR/LDR imm12 is the
@@ -1524,6 +1535,25 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
     // STR X30, [sp, #lr_at] (the helper ride: the far seat seats
     // a monster frame's LR park too)
     arm64_spill_store(mut a, 30, lr_at);
+  }
+  // N1.d1: the fp pair's own seat — STR X29, [sp, #fp_off]; ADD
+  // X29, SP, #fp_off (x29 = the pair address — THE CHAIN SEAT);
+  // STR X30, [x29, #8] (the return address). A frame past the
+  // ADD imm12 reach (4095) rides the x28 far path (the far
+  // seat's register — dead between accesses, and the walker
+  // never returns so its state is the panic path's own): MOV
+  // X28,#fp_off; STR X29,[sp,x28] (register-offset, pinned
+  // against the system assembler = 0xF83C6BFD, the word
+  // computed with a tool); ADD X29,SP,X28
+  if fp_off <= 4095 {
+    arm64_spill_store(mut a, 29, fp_off);
+    mn_add_imm(mut a, 29, 31, fp_off);
+    mn_str_x_imm(mut a, 30, 29, 8);
+  } else {
+    arm64_load_imm(mut a, 28, fp_off as i64);
+    a.emit32le(4164709373 as u32);
+    mn_add_sp_rr(mut a, 29, 28);
+    mn_str_x_imm(mut a, 30, 29, 8);
   }
   // params: the argregs -> homes, PER CLASS (7b): each class
   // counts its own positions apart (a mixed signature seats
@@ -4477,12 +4507,18 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
           },
           _ => {},
         }
-        // epilogue: the LR park back, then the frame drop
+        // epilogue: the LR park back, then the fp pair's own
+        // restore, then the frame drop
         if any_call {
           // LDR X30, [sp, #lr_at] (the helper ride — the far
           // seat's twin)
           arm64_spill_load_r(mut a, 30, lr_at);
         }
+        // N1.d1: the fp pair restore — LDR X29, [sp, #fp_off]
+        // (the far seat's own helper rides the monster frames);
+        // the pair's X30 slot already carries the return address
+        // for the walk — control flow keeps the LR park above
+        arm64_spill_load_r(mut a, 29, fp_off);
         if fsz > 0 {
           // the mirror of the prologue's split (4095-byte ADDs +
           // the remainder — the raw imm12 cap)
@@ -4514,17 +4550,15 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
         a.note_branch(lp + "b" + format("{}", bt as i64), 335544320 as u32, 26);
       },
       Term.Trap(msg) => {
-        // the amd64 twin: "panic: " + msg + "\n" to fd 2, then
-        // exit(101) — the shared trap tail (cut 5 factored it
-        // out; the divcheck is the second caller). THE DARWIN
-        // TWIN (defect 3's child flight): the linux seq's x8
-        // syscalls are foreign on darwin (mute write, returning
-        // exit, fallthrough into the next fn) — the mac lane
-        // rides the x16 twin
+        // spec §7's panic law + N1.d1's unified form: the raw
+        // message rides the trap tail's inline seat, the walker
+        // (rt.panic) prints the header + the frame chain and
+        // exits 101 — the lane split is the walker's own (the
+        // rt table's mac/linux rows), the trap seq is uniform
         if mac == 1 {
-          emit_arm64_trap_seq_mac(mut a, "panic: " + msg + "\n", lp + "trap" + format("{}", bi as i64));
+          emit_arm64_trap_seq_mac(mut a, msg, lp + "trap" + format("{}", bi as i64));
         } else {
-          emit_arm64_trap_seq(mut a, "panic: " + msg + "\n", lp + "trap" + format("{}", bi as i64));
+          emit_arm64_trap_seq(mut a, msg, lp + "trap" + format("{}", bi as i64));
         }
       },
       Term.BrIf(c, bt, at, be, ae) => {

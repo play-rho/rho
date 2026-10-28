@@ -1333,38 +1333,36 @@ pub fn ty_sign_extends(t: IrTy) -> bool {
   }
   return false;
 }
-// the shared trap tail (cut 5's extraction of cut 4's Term.Trap
-// sequence): "panic: <msg>\n" rides the image inline behind a
-// jmp-over; the address rides RIP-relative lea — the one
-// addressing mode that needs no image-offset knowledge — then
-// write(2) + exit(101). Never returns. Byte-identical to the
-// inline form it was cut from
-pub fn emit_amd64_trap_seq(mut a: Asm, full: string, ml: string) {
+// the shared trap tail (N1.d1's unified form): the message rides
+// the image inline behind a jmp-over; the address rides
+// RIP-relative lea, then CALL rt.panic — the walker prints
+// "panic: <msg>\n" + the frame chain and exits 101. Never
+// returns. THE MESSAGE IS RAW (no "panic: " prefix, no newline —
+// the walker owns the unified print form now)
+pub fn emit_amd64_trap_seq(mut a: Asm, msg: string, ml: string) {
   let ov = ml + "over";
   a.emit8(233);
   a.rel32(ov, 0);
   a.label(ml);
   {
     let mut z = 0;
-    while z < len(full) as i32 {
-      a.emit8(full[z as usize]);
+    while z < len(msg) as i32 {
+      a.emit8(msg[z as usize]);
       z = z + 1;
     }
   };
   a.label(ov);
-  // lea rsi, [rip+disp32] (48 8D 35 — mod=00 rm=101, the
-  // same rel32 fixups the branches ride)
+  // lea rdi, [rip+disp32] (48 8D 3D — mod=00 rm=101, the same
+  // rel32 fixups the branches ride)
   a.emit8(72);
   a.emit8(141);
-  a.emit8(53);
+  a.emit8(61);
   a.rel32(ml, 0);
-  mn_mov_r64_imm32(mut a, 7, 2);
-  mn_mov_r64_imm32(mut a, 2, len(full) as i32);
-  mn_mov_r32_imm(mut a, 0, 1);
-  mn_syscall(mut a);
-  mn_mov_r64_imm32(mut a, 7, 101);
-  mn_mov_r32_imm(mut a, 0, 60);
-  mn_syscall(mut a);
+  // mov esi, len; call rt.panic (E8 rel32 — the walker never
+  // returns; the return address lands INSIDE the trapping fn, so
+  // the walk's first frame names the trap site)
+  mn_mov_r32_imm(mut a, 6, len(msg) as i32);
+  mn_call(mut a, "fn_rt.panic");
 }
 // mov rax, dr; cqo| xor edx; idiv|div y; mov dr, rax|rdx — the
 // amd64 divide sequence (rax/rdx never allocated here). The
@@ -1387,7 +1385,7 @@ pub fn emit_amd64_divrem(mut a: Asm, signed: bool, rem: bool, yr: i32, dr: i32, 
   a.emit8(15);
   a.emit8(133);
   a.rel32(dzp + "div", 0);
-  emit_amd64_trap_seq(mut a, "panic: division by zero\n", dzp + "m");
+  emit_amd64_trap_seq(mut a, "division by zero", dzp + "m");
   a.label(dzp + "div");
   emit_rr(mut a, 137, dr, 0);
   if signed {
@@ -1415,25 +1413,27 @@ pub fn emit_amd64_divrem(mut a: Asm, signed: bool, rem: bool, yr: i32, dr: i32, 
     emit_rr(mut a, 137, 0, dr);
   }
 }
-// the shared arm64 trap tail (cut 5's extraction of cut 4's
-// Term.Trap sequence): "panic: <msg>\n" rides inline behind a
-// B-over (padded to the 4-alignment B demands — the padding
-// never prints); the address rides ADR — PC-relative,
-// byte-granular, the width-21 patch (no image-offset
-// knowledge, the rip-lea law's twin). Never returns
-pub fn emit_arm64_trap_seq(mut a: Asm, full: string, ml: string) {
+// the shared arm64 trap tail (N1.d1's unified form, the amd64
+// twin's law): the RAW message rides inline behind a B-over
+// (padded to the 4-alignment B demands — the padding never
+// prints); the address rides ADR — PC-relative, byte-granular,
+// the width-21 patch. Then BL rt.panic (x0 = msg, w1 = len) —
+// the walker owns the print form and the exit; the BL's return
+// address lands inside the trapping fn, so the walk's first
+// frame names the trap site. Never returns
+pub fn emit_arm64_trap_seq(mut a: Asm, msg: string, ml: string) {
   let ov = ml + "over";
   a.note_branch(ov, 335544320 as u32, 26);
   a.label(ml);
   {
     let mut z = 0;
-    while z < len(full) as i32 {
-      a.emit8(full[z as usize]);
+    while z < len(msg) as i32 {
+      a.emit8(msg[z as usize]);
       z = z + 1;
     }
     // pad to the 4-alignment B demands (the padding never
-    // prints — the write's len covers the real bytes only)
-    let mut pad = 4 - len(full) as i32 % 4;
+    // prints — the walker's length covers the real bytes only)
+    let mut pad = 4 - len(msg) as i32 % 4;
     if pad == 4 {
       pad = 0;
     }
@@ -1444,65 +1444,19 @@ pub fn emit_arm64_trap_seq(mut a: Asm, full: string, ml: string) {
     }
   };
   a.label(ov);
-  // ADR X1, .msg (0x10000000 base; imm21 rides the note)
-  a.note_branch(ml, 268435456 as u32 | 1 as u32 & 31, 21);
-  // movz w0,#2 (fd 2 — the 32-bit movz zeroes the top);
-  // movz w2,#len (the Rd rides bits 4:0)
-  let wfd = 1384120320 as i64 | 2 as i64 << 5;
-  a.emit32le(wfd as u32);
-  let wln = 1384120320 as i64 | len(full) as i64 << 5 | 2;
+  // ADR X0, .msg (0x10000000 base; imm21 rides the note)
+  a.note_branch(ml, 268435456 as u32 | 0 as u32 & 31, 21);
+  // movz w1,#len (the Rd rides bits 4:0)
+  let wln = 1384120320 as i64 | len(msg) as i64 << 5 | 1;
   a.emit32le(wln as u32);
-  mn_movz(mut a, 8, 64);
-  mn_svc(mut a, 0);
-  mn_movz(mut a, 0, 101);
-  mn_movz(mut a, 8, 93);
-  mn_svc(mut a, 0);
+  mn_bl(mut a, "fn_rt.panic");
 }
-// THE DARWIN TWIN (defect 3's child flight): the linux seq's
-// syscall seats are x8/64/93 — on darwin the number rides X16
-// with the BSD class bit (the rt's own nwrite law: write =
-// 0x2000004, exit = 0x2000001). The linux numbers on darwin are
-// foreign syscalls: the write EFAULTs/ENOSYSs MUTE and the
-// "exit" returns — execution falls through into whatever fn
-// follows the lane (the child's nalloc oom fell straight into
-// k.alloc and storm-pushed x30 frames to the stack guard — the
-// session's SIGSEGV-with-no-output)
-pub fn emit_arm64_trap_seq_mac(mut a: Asm, full: string, ml: string) {
-  let ov = ml + "over";
-  a.note_branch(ov, 335544320 as u32, 26);
-  a.label(ml);
-  {
-    let mut z = 0;
-    while z < len(full) as i32 {
-      a.emit8(full[z as usize]);
-      z = z + 1;
-    }
-    let mut pad = 4 - len(full) as i32 % 4;
-    if pad == 4 {
-      pad = 0;
-    }
-    let mut q = 0;
-    while q < pad {
-      a.emit8(0);
-      q = q + 1;
-    }
-  };
-  a.label(ov);
-  // ADR X1, .msg (the message rides adjacent, inside ADR's reach)
-  a.note_branch(ml, 268435456 as u32 | 1 as u32 & 31, 21);
-  let wfd = 1384120320 as i64 | 2 as i64 << 5;
-  a.emit32le(wfd as u32);
-  let wln = 1384120320 as i64 | len(full) as i64 << 5 | 2;
-  a.emit32le(wln as u32);
-  // write(2, msg, len) — x16 = 0x2000004, the mac rt's own law
-  mn_movz(mut a, 16, 4);
-  mn_movk16(mut a, 16, 512);
-  mn_svc(mut a, 0);
-  // exit(101) — x16 = 0x2000001
-  mn_movz(mut a, 0, 101);
-  mn_movz(mut a, 16, 1);
-  mn_movk16(mut a, 16, 512);
-  mn_svc(mut a, 0);
+// THE DARWIN TWIN: the OS seat now lives INSIDE the walker (the
+// rt table's mac/linux rows carry their own syscall bytes), so
+// the trap seq itself is OS-uniform — the mac name stays for the
+// isel's lane shape (defect 3's historical split)
+pub fn emit_arm64_trap_seq_mac(mut a: Asm, msg: string, ml: string) {
+  emit_arm64_trap_seq(mut a, msg, ml);
 }
 // the divisor's runtime-zero check (cut 5): CBNZ Xm, .div — the
 // trap sequence sits between, zero falls into it; nonzero
@@ -1510,15 +1464,14 @@ pub fn emit_arm64_trap_seq_mac(mut a: Asm, full: string, ml: string) {
 // the amd64 cmp/jnz law's twin)
 pub fn emit_arm64_divcheck(mut a: Asm, m: i32, dzp: string) {
   mn_cbnz(mut a, m, dzp + "div");
-  emit_arm64_trap_seq(mut a, "panic: division by zero\n", dzp + "m");
+  emit_arm64_trap_seq(mut a, "division by zero", dzp + "m");
   a.label(dzp + "div");
 }
-// the darwin twin (defect 3's child flight): the linux trap
-// seq's syscalls are foreign on darwin — the x16 seat or the
-// trap falls through into the next fn's code
+// the darwin twin (defect 3's child flight): the walker's own OS
+// row carries the syscall seat, so the check itself is uniform
 pub fn emit_arm64_divcheck_mac(mut a: Asm, m: i32, dzp: string) {
   mn_cbnz(mut a, m, dzp + "div");
-  emit_arm64_trap_seq_mac(mut a, "panic: division by zero\n", dzp + "m");
+  emit_arm64_trap_seq(mut a, "division by zero", dzp + "m");
   a.label(dzp + "div");
 }
 // arm64: SDIV/UDIV Xd, Xn, Xm (three-register, no fixed file)

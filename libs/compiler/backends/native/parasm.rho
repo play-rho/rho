@@ -13,7 +13,6 @@ use std.collections.Vec;
 use std.collections.Map;
 use emit.Asm;
 use emit.Fixup;
-
 // ---- the write side ---------------------------------------------------------
 pub fn par_u8(mut b: Vec[u8], v: u8) {
   b.push(v);
@@ -67,7 +66,6 @@ pub fn asm_frag_ser(a: Asm) -> Vec[u8] {
   }
   return b;
 }
-
 // ---- the read/merge side ----------------------------------------------------
 pub struct PRd {
   pub b: []u8,

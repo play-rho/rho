@@ -18,6 +18,18 @@ pub struct Fixup {
   label: string,
   addend: i32,
 }
+// N1.d1 (PANIC BACKTRACE): one fn symbol — the offset is the
+// fn_<name> label's seat in MODULE-BUFFER coordinates (the
+// writer-side seat adds the entry stub's tail; the runtime seat
+// re-expresses it as a delta from the symtab anchor). The order
+// is the build's own: user fns in `ordered` order, then the rt
+// band — deterministic by construction (the byte-law pair's own
+// PARK:4 == PARK:0 law rides it: the par merge and the serial
+// walk emit the same fn stream)
+pub struct NativeSym {
+  pub off: i32,
+  pub name: string,
+}
 pub struct Asm {
   bytes: Vec[u8],
   labels: Vec[string],

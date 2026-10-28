@@ -1265,3 +1265,37 @@ files accumulate in build/ untidied (io has no remove seat) — a
 hygiene row for its own cut. INC_VTAG 1789749135945244355 (96
 files); the canary re-pinned in-landing (the compiler's own bytes
 moved with the sources).
+
+## Session 96 (Oct 28 evening, II): N1.d1 PANIC BACKTRACE lands — the banked delivery integrated over I-2
+
+The session-95 agent's banked row (built in /tmp/panicwt on the
+pre-I-1 base, /tmp/panic-report) applied to the I-2 tree TEXTUALLY
+CLEAN (the promised disjoint regions held — par.rho's tail and
+driver's build fn against I-2's warm sections), re-verified whole
+at integration: selftest 2277/0, battery_native 151/151 (the
+re-measured pins hold — I-1/I-2 moved no native bytes, so the
+agent's numbers carried straight over), battery_macho 24/24,
+battery_irser 3/3, ir/front/stmt green, the CANARY byte-identical
+(the row touches native backends only; the wasm road never sees
+it), and the E2E re-flown: panicbt built through the interpreted
+road, exit 101, the header + fp-chain walk resolving l11..main
+through the runtime symtab, text deterministic across runs, the
+build byte-deterministic.
+
+The surface: the runtime symtab (module tail, both writers — the
+macho LC_SYMTAB twin inside the ad-hoc signature's hash band, the
+ELF section-header twin), the panic runtime (k.sigaction, rt.panic,
+rt.sig, rt.btw — every image carries them), the unified trap seqs
+(raw message + call rt.panic — the OS split retired), the
+SIGILL/SIGTRAP handler for the unreachable traps, and THE FP-CHAIN
+LAW (arm64): every isel'd fn's frame grows the x29 pair at its top
+— every native artifact's bytes moved (native102.mac-arm64
+re-pinned: same 49152, differing from char 217).
+
+Integration riders: the delivery's five files sat off the boot-fmt
+fixpoint (elf, rt_amd64, rt_arm64, battery_native + parasm — the
+last a PRE-EXISTING drift the tier-B glob never covered, backends/
+native escaping both `*/*.rho` tiers); all formatted to fixpoint.
+INC_VTAG 7386590184484335154 (the store's law: the compiler's
+sources moved). The ring's parked child is one vintage stale —
+re-parked at landing; leg 15's divergence check owns the next drift.
