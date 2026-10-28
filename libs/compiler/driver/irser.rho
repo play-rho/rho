@@ -1667,6 +1667,236 @@ pub fn inc_inh_of(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbase: 
   }
   return out;
 }
+// THE INHERITANCE CHECK (I-3's belt): re-walk the decoded
+// fragment in inc_inh_of's own order and zip it against the
+// record's tag-8 rows — every inherited stamp site must find its
+// key seated at the SAME positional id in the live tables. The
+// warm digest in the record's key already pins the table state
+// whole; this pins it per site, so an unsound hit needs both the
+// digests to collide AND every id to land — belt over belt. A
+// stamp past a base is the minting worker's own seat: a delta of
+// its kind in THIS record must own that id (the raw-id hazard —
+// a bare local id with no pair would ride the IR un-remapped).
+// "" = verified; any drift names the site (the caller turns the
+// refusal into a miss, never a build error)
+pub fn inc_inh_check(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbase: u32, wds: Vec[WDelta], sds: Vec[SDelta], cds: Vec[CDelta], inh: Vec[IncInh]) -> string {
+  let mut ri: usize = 0;
+  let mut fi: usize = 0;
+  while fi < fns.len() {
+    let f = fns.get(fi).get();
+    let mut bi: usize = 0;
+    while bi < f.blocks.len() {
+      let b = f.blocks.get(bi).get();
+      let mut ii: usize = 0;
+      while ii < b.insts.len() {
+        match b.insts.get(ii).get().op {
+          IrOp.WalkStampId(_, id) => {
+            if id >= 1 && id <= wbase {
+              if ri >= inh.len() {
+                return "inh short at WalkStampId";
+              }
+              let row = inh.get(ri).get();
+              ri = ri + 1;
+              if row.kind != 0 {
+                return "inh kind at WalkStampId";
+              }
+              let mut p: i64 = -1;
+              let mut wi: usize = 0;
+              while wi < ls.walkers.len() {
+                if ls.walkers.get(wi).get().key == row.key {
+                  p = wi as i64 + 1;
+                }
+                wi = wi + 1;
+              }
+              if p < 0 {
+                return "inh key absent: " + row.key;
+              }
+              if p as u32 != id {
+                return "inh id drift (WalkStampId)";
+              }
+            } else {
+              if id > wbase {
+                let mut cov = false;
+                let mut di: usize = 0;
+                while di < wds.len() {
+                  if wds.get(di).get().local_id == id {
+                    cov = true;
+                  }
+                  di = di + 1;
+                }
+                if !cov {
+                  return "uncovered local WalkStampId";
+                }
+              }
+            }
+          },
+          IrOp.WalkStampReg(_, id2) => {
+            if id2 >= 1 && id2 <= wbase {
+              if ri >= inh.len() {
+                return "inh short at WalkStampReg";
+              }
+              let row2 = inh.get(ri).get();
+              ri = ri + 1;
+              if row2.kind != 1 {
+                return "inh kind at WalkStampReg";
+              }
+              let mut p2: i64 = -1;
+              let mut wi2: usize = 0;
+              while wi2 < ls.walkers.len() {
+                if ls.walkers.get(wi2).get().key == row2.key {
+                  p2 = wi2 as i64 + 1;
+                }
+                wi2 = wi2 + 1;
+              }
+              if p2 < 0 {
+                return "inh key absent: " + row2.key;
+              }
+              if p2 as u32 != id2 {
+                return "inh id drift (WalkStampReg)";
+              }
+            } else {
+              if id2 > wbase {
+                let mut cov2 = false;
+                let mut di2: usize = 0;
+                while di2 < wds.len() {
+                  if wds.get(di2).get().local_id == id2 {
+                    cov2 = true;
+                  }
+                  di2 = di2 + 1;
+                }
+                if !cov2 {
+                  return "uncovered local WalkStampReg";
+                }
+              }
+            }
+          },
+          IrOp.WalkStamp(_, id3) => {
+            if id3 < sbase {
+              if ri >= inh.len() {
+                return "inh short at WalkStamp";
+              }
+              let row3 = inh.get(ri).get();
+              ri = ri + 1;
+              if row3.kind != 2 {
+                return "inh kind at WalkStamp";
+              }
+              let mut p3: i64 = -1;
+              let mut si: usize = 0;
+              while si < ls.slice_elem_keys.len() {
+                if ls.slice_elem_keys.get(si).get() == row3.key {
+                  p3 = si as i64;
+                }
+                si = si + 1;
+              }
+              if p3 < 0 {
+                return "inh key absent: " + row3.key;
+              }
+              if p3 as u32 != id3 {
+                return "inh id drift (WalkStamp)";
+              }
+            } else {
+              let mut cov3 = false;
+              let mut di3: usize = 0;
+              while di3 < sds.len() {
+                if sds.get(di3).get().local_id == id3 {
+                  cov3 = true;
+                }
+                di3 = di3 + 1;
+              }
+              if !cov3 {
+                return "uncovered local WalkStamp";
+              }
+            }
+          },
+          IrOp.EqStep(ix) => {
+            if ix < cbase {
+              if ri >= inh.len() {
+                return "inh short at EqStep";
+              }
+              let row4 = inh.get(ri).get();
+              ri = ri + 1;
+              if row4.kind != 3 {
+                return "inh kind at EqStep";
+              }
+              let mut p4: i64 = -1;
+              let mut ci: usize = 0;
+              while ci < ls.cmp_keys.len() {
+                if ls.cmp_keys.get(ci).get() == row4.key {
+                  p4 = ci as i64;
+                }
+                ci = ci + 1;
+              }
+              if p4 < 0 {
+                return "inh key absent: " + row4.key;
+              }
+              if p4 as u32 != ix {
+                return "inh id drift (EqStep)";
+              }
+            } else {
+              let mut cov4 = false;
+              let mut di4: usize = 0;
+              while di4 < cds.len() {
+                if cds.get(di4).get().local_id == ix {
+                  cov4 = true;
+                }
+                di4 = di4 + 1;
+              }
+              if !cov4 {
+                return "uncovered local EqStep";
+              }
+            }
+          },
+          IrOp.HashStep(ix2) => {
+            if ix2 < cbase {
+              if ri >= inh.len() {
+                return "inh short at HashStep";
+              }
+              let row5 = inh.get(ri).get();
+              ri = ri + 1;
+              if row5.kind != 4 {
+                return "inh kind at HashStep";
+              }
+              let mut p5: i64 = -1;
+              let mut ci2: usize = 0;
+              while ci2 < ls.cmp_keys.len() {
+                if ls.cmp_keys.get(ci2).get() == row5.key {
+                  p5 = ci2 as i64;
+                }
+                ci2 = ci2 + 1;
+              }
+              if p5 < 0 {
+                return "inh key absent: " + row5.key;
+              }
+              if p5 as u32 != ix2 {
+                return "inh id drift (HashStep)";
+              }
+            } else {
+              let mut cov5 = false;
+              let mut di5: usize = 0;
+              while di5 < cds.len() {
+                if cds.get(di5).get().local_id == ix2 {
+                  cov5 = true;
+                }
+                di5 = di5 + 1;
+              }
+              if !cov5 {
+                return "uncovered local HashStep";
+              }
+            }
+          },
+          _ => {},
+        }
+        ii = ii + 1;
+      }
+      bi = bi + 1;
+    }
+    fi = fi + 1;
+  }
+  if ri != inh.len() {
+    return "inh rows left over";
+  }
+  return "";
+}
 // the full store record: tag 1 the pipelined fns, tags 4/5/6/7
 // the four delta segments, tag 8 the inheritance list, tag 3 the
 // trailer (5 segment kinds). THE FORMAT LAW: tags 1/4/5/6/7 and

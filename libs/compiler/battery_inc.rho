@@ -1,0 +1,630 @@
+// battery_inc.rho — the incremental store's own white-box rows
+// (split into its own file at the I-3 landing: battery_irser's
+// interpreted pool rides the memory cliff by its own header law,
+// and a single block holding the whole I-3 proof measured past
+// the interpreter's per-block shape ceiling — the panic rode the
+// FIRST call of an over-large block, far from its cause). The
+// blocks run in no dependable order, so every consumer mints the
+// store itself through the shared helpers; each stays small.
+use std.collections.Vec;
+use modsys;
+use modsys.Module;
+use check;
+use check.Ck;
+use parse;
+use parse.Node;
+use parse.NodeKind;
+use ir;
+use ir.Val;
+use ir.Inst;
+use ir.IrFunc;
+use ir.IrBlock;
+use ir.IrTy;
+use ir.IrOp;
+use ir.Term;
+use ir.Layout;
+use ir.Layouts;
+use ir.ELay;
+use ir.WDelta;
+use ir.SDelta;
+use ir.CDelta;
+use ir.EDelta;
+use driver;
+use driver.IncInh;
+use par;
+use par.ParItem;
+use par.IncRow;
+use par.ParW1Out;
+use par.INC_VTAG;
+use ckcache.fnv_of_text;
+use std.hash.fnv1a64;
+use std.io;
+// load + check a real fixture and hand back the checked graph
+// (battery_irser's own helper, same shape)
+fn inc_checked(path: string) -> Ck {
+  match modsys.load(path) {
+    Result.Err(e) => {
+      panic("load " + path + ": " + e);
+    },
+    Result.Ok(g) => {
+      match check.check_graph(g) {
+        Result.Err(e2) => {
+          panic("check " + path + ": " + e2);
+        },
+        Result.Ok(ck0) => {
+          match check.check_all(ck0) {
+            Result.Err(e3) => {
+              panic("check " + path + ": " + e3);
+            },
+            Result.Ok(ck) => {
+              return ck;
+            },
+          }
+        },
+      }
+    },
+  }
+  panic("unreachable");
+}
+// lower one fn exactly as the wave-1 worker does (the native
+// lane, fresh delta logs against the GIVEN table state, the
+// default pipeline); the pieces ride home by the copy-out law
+fn inc_lower_piped(ck: Ck, m: Module, d: Node, ls: Layouts, es: Vec[ELay], mut piped: Vec[IrFunc], mut wl: Vec[WDelta], mut sl: Vec[SDelta], mut cl: Vec[CDelta], mut el: Vec[EDelta]) -> string {
+  match ir.lower_fn_all_t2_w(ck, ls, es, m, d, true, false, mut wl, mut sl, mut cl, mut el) {
+    Result.Err(e) => {
+      return "lower " + m.path + "." + d.name + ": " + e;
+    },
+    Result.Ok(all) => {
+      let mut pi: usize = 0;
+      while pi < all.len() {
+        let pl = ir.default_pipeline();
+        match pl.apply(all.get(pi).get()) {
+          Result.Err(e2) => {
+            return "pass " + m.path + "." + d.name + ": " + e2;
+          },
+          Result.Ok(pf) => {
+            piped.push(pf);
+          },
+        }
+        pi = pi + 1;
+      }
+    },
+  }
+  return "";
+}
+// the last item's piped fns, freshly lowered against the GIVEN
+// tables (the byte-compare anchor: the last ordinal lowers
+// against the fully-grown witness tables, which the replay
+// reproduces by the I-2 law — the one item whose fresh lower is
+// provably context-free)
+fn inc_last_piped(ck: Ck, items: Vec[ParItem], ls: Layouts, es: Vec[ELay]) -> Vec[IrFunc] {
+  let it = items.get(items.len() - 1).get();
+  let mut piped: Vec[IrFunc] = Vec.default();
+  let mut wl: Vec[WDelta] = Vec.default();
+  let mut sl: Vec[SDelta] = Vec.default();
+  let mut cl: Vec[CDelta] = Vec.default();
+  let mut el: Vec[EDelta] = Vec.default();
+  let le = inc_lower_piped(ck, it.m, it.d, ls, es, mut piped, mut wl, mut sl, mut cl, mut el);
+  if le != "" {
+    panic(le);
+  }
+  return piped;
+}
+// the empty wave-out scaffold, items-sized (the gate fills the
+// slots the workers would have)
+fn inc_w1o(items: Vec[ParItem]) -> ParW1Out {
+  let mut w1o = ParW1Out { frags: Vec.default(), deltas: Vec.default(), slices: Vec.default(), cmps: Vec.default(), enums: Vec.default(), inc: Vec.default(), inc_warm: 0 };
+  let mut zi: usize = 0;
+  while zi < items.len() {
+    w1o.frags.push(Vec.default());
+    w1o.deltas.push(Vec.default());
+    w1o.slices.push(Vec.default());
+    w1o.cmps.push(Vec.default());
+    w1o.enums.push(Vec.default());
+    zi = zi + 1;
+  }
+  return w1o;
+}
+// the warm rebuild over a fresh completed base: the gated warm
+// read (the store the witness helper mints) + the shared replay,
+// handing back the warm digest
+fn inc_warm_rebuild(ck: Ck, items: Vec[ParItem], mut ls: Layouts, mut es: Vec[ELay]) -> u64 {
+  let mut wds: Vec[Vec[WDelta]] = Vec.default();
+  let mut sds: Vec[Vec[SDelta]] = Vec.default();
+  let mut cds: Vec[Vec[CDelta]] = Vec.default();
+  let mut eds: Vec[Vec[EDelta]] = Vec.default();
+  let mut zi: usize = 0;
+  while zi < items.len() {
+    wds.push(Vec.default());
+    sds.push(Vec.default());
+    cds.push(Vec.default());
+    eds.push(Vec.default());
+    zi = zi + 1;
+  }
+  let hit = par.inc_warm_try(ck, 1, items, mut wds, mut sds, mut cds, mut eds);
+  if hit == 0 {
+    panic("the gated warm read missed the store the witness mints");
+  }
+  par.par_warm_replay(ck, mut ls, mut es, 1, wds, sds, cds, eds);
+  if par.inc_tables_digest(ls, es) != hit {
+    panic("the rebuilt tables drifted from the stored warm digest");
+  }
+  return hit;
+}
+// the warm witness as a helper (the blocks run in no dependable
+// order — each consumer mints the store itself through this
+// walk): every item lowered in ordinal order against the
+// caller's live-growing tables, the four logs segmented per
+// item, a fresh replay digesting the state, the warm store
+// minted beside it; returns the warm digest
+fn inc_witness(ck: Ck, items: Vec[ParItem], mut ls: Layouts, mut es: Vec[ELay], mut wds: Vec[Vec[WDelta]], mut sds: Vec[Vec[SDelta]], mut cds: Vec[Vec[CDelta]], mut eds: Vec[Vec[EDelta]]) -> u64 {
+  let mut wl: Vec[WDelta] = Vec.default();
+  let mut sl: Vec[SDelta] = Vec.default();
+  let mut cl: Vec[CDelta] = Vec.default();
+  let mut el: Vec[EDelta] = Vec.default();
+  let mut ndeltas: usize = 0;
+  let mut oi: usize = 0;
+  while oi < items.len() {
+    let it = items.get(oi).get();
+    let pre = wl.len();
+    let spre = sl.len();
+    let cpre = cl.len();
+    let epre = el.len();
+    let mut piped: Vec[IrFunc] = Vec.default();
+    let le = inc_lower_piped(ck, it.m, it.d, ls, es, mut piped, mut wl, mut sl, mut cl, mut el);
+    if le != "" {
+      panic(le);
+    }
+    let mut segw: Vec[WDelta] = Vec.default();
+    let mut di = pre;
+    while di < wl.len() {
+      segw.push(wl.get(di).get());
+      di = di + 1;
+    }
+    wds.push(segw);
+    let mut segs: Vec[SDelta] = Vec.default();
+    let mut si = spre;
+    while si < sl.len() {
+      segs.push(sl.get(si).get());
+      si = si + 1;
+    }
+    sds.push(segs);
+    let mut segc: Vec[CDelta] = Vec.default();
+    let mut ci = cpre;
+    while ci < cl.len() {
+      segc.push(cl.get(ci).get());
+      ci = ci + 1;
+    }
+    cds.push(segc);
+    let mut sege: Vec[EDelta] = Vec.default();
+    let mut ei = epre;
+    while ei < el.len() {
+      sege.push(el.get(ei).get());
+      ei = ei + 1;
+    }
+    eds.push(sege);
+    ndeltas = ndeltas + (wl.len() - pre) + (sl.len() - spre) + (cl.len() - cpre) + (el.len() - epre);
+    oi = oi + 1;
+  }
+  if ndeltas == 0 {
+    panic("the fixture seats no lazy deltas");
+  }
+  let mut lsw = ir.assign_layouts(ck);
+  let mut esw = ir.assign_es(ck);
+  par.par_warm_replay(ck, mut lsw, mut esw, 1, wds, sds, cds, eds);
+  let warm = par.inc_tables_digest(lsw, esw);
+  par.inc_warm_mint(ck, 1, items, wds, sds, cds, eds, warm);
+  return warm;
+}
+// the wave-1 mint walk against the GIVEN (rebuilt warm) tables:
+// one cumulative log segmented per item, the piped fragments
+// kept beside the segments; returns the piped list per ordinal
+fn inc_wave1(ck: Ck, items: Vec[ParItem], ls: Layouts, es: Vec[ELay], mut wds: Vec[Vec[WDelta]], mut sds: Vec[Vec[SDelta]], mut cds: Vec[Vec[CDelta]], mut eds: Vec[Vec[EDelta]]) -> Vec[Vec[IrFunc]] {
+  let mut pipeds: Vec[Vec[IrFunc]] = Vec.default();
+  let mut wl: Vec[WDelta] = Vec.default();
+  let mut sl: Vec[SDelta] = Vec.default();
+  let mut cl: Vec[CDelta] = Vec.default();
+  let mut el: Vec[EDelta] = Vec.default();
+  let mut oi: usize = 0;
+  while oi < items.len() {
+    let it = items.get(oi).get();
+    let pre = wl.len();
+    let spre = sl.len();
+    let cpre = cl.len();
+    let epre = el.len();
+    let mut piped: Vec[IrFunc] = Vec.default();
+    let le = inc_lower_piped(ck, it.m, it.d, ls, es, mut piped, mut wl, mut sl, mut cl, mut el);
+    if le != "" {
+      panic(le);
+    }
+    let mut segw: Vec[WDelta] = Vec.default();
+    let mut di = pre;
+    while di < wl.len() {
+      segw.push(wl.get(di).get());
+      di = di + 1;
+    }
+    wds.push(segw);
+    let mut segs: Vec[SDelta] = Vec.default();
+    let mut si = spre;
+    while si < sl.len() {
+      segs.push(sl.get(si).get());
+      si = si + 1;
+    }
+    sds.push(segs);
+    let mut segc: Vec[CDelta] = Vec.default();
+    let mut ci = cpre;
+    while ci < cl.len() {
+      segc.push(cl.get(ci).get());
+      ci = ci + 1;
+    }
+    cds.push(segc);
+    let mut sege: Vec[EDelta] = Vec.default();
+    let mut ei = epre;
+    while ei < el.len() {
+      sege.push(el.get(ei).get());
+      ei = ei + 1;
+    }
+    eds.push(sege);
+    pipeds.push(piped);
+    oi = oi + 1;
+  }
+  return pipeds;
+}
+test "inc: the witness walk persists the warm store (the I-2 shape, condensed)" {
+  let ck = inc_checked("tests/eq/hash_law_test.rho");
+  let items = par.par_items(ck);
+  let mut ls = ir.assign_layouts(ck);
+  let mut es = ir.assign_es(ck);
+  let wds: Vec[Vec[WDelta]] = Vec.default();
+  let sds: Vec[Vec[SDelta]] = Vec.default();
+  let cds: Vec[Vec[CDelta]] = Vec.default();
+  let eds: Vec[Vec[EDelta]] = Vec.default();
+  let warm = inc_witness(ck, items, mut ls, mut es, mut wds, mut sds, mut cds, mut eds);
+  if warm == 0 {
+    panic("the witness digest is zero");
+  }
+}
+test "inc: the wave-1 mint persists one record per item plus the manifest" {
+  // THE PRODUCTION MINT's own shape: a witness (the helper) then
+  // a fresh warm rebuild through the gated read, then every item
+  // lowered AGAIN against THOSE tables — the wave-1 worker's
+  // exact context, one cumulative log segmented per item; the
+  // records and the manifest ride the production builders, keyed
+  // on the rebuilt warm digest with the rebuilt warm lens as the
+  // fork-state bases — exactly what the gate verifies against
+  let ck = inc_checked("tests/eq/hash_law_test.rho");
+  let items = par.par_items(ck);
+  {
+    let mut lsw = ir.assign_layouts(ck);
+    let mut esw = ir.assign_es(ck);
+    let wds0: Vec[Vec[WDelta]] = Vec.default();
+    let sds0: Vec[Vec[SDelta]] = Vec.default();
+    let cds0: Vec[Vec[CDelta]] = Vec.default();
+    let eds0: Vec[Vec[EDelta]] = Vec.default();
+    let _ = inc_witness(ck, items, mut lsw, mut esw, mut wds0, mut sds0, mut cds0, mut eds0);
+  };
+  let mut ls = ir.assign_layouts(ck);
+  let mut es = ir.assign_es(ck);
+  let warm = inc_warm_rebuild(ck, items, mut ls, mut es);
+  let wb = ls.walkers.len() as u32;
+  let sb = ls.slice_elem_keys.len() as u32;
+  let cb = ls.cmp_keys.len() as u32;
+  let wds: Vec[Vec[WDelta]] = Vec.default();
+  let sds: Vec[Vec[SDelta]] = Vec.default();
+  let cds: Vec[Vec[CDelta]] = Vec.default();
+  let eds: Vec[Vec[EDelta]] = Vec.default();
+  let pipeds = inc_wave1(ck, items, ls, es, mut wds, mut sds, mut cds, mut eds);
+  let mut rows: Vec[IncRow] = Vec.default();
+  let mut mi: usize = 0;
+  while mi < items.len() {
+    let me = par.inc_mint_one(items, mi, pipeds.get(mi).get(), wds.get(mi).get(), sds.get(mi).get(), cds.get(mi).get(), eds.get(mi).get(), ls, wb, sb, cb, warm, mut rows);
+    if me != "" {
+      panic(me);
+    }
+    mi = mi + 1;
+  }
+  if rows.len() != items.len() {
+    panic("rows " + format("{}", rows.len() as i64));
+  }
+  par.inc_manifest(1, warm, par.inc_tables_digest(ls, es), rows);
+  // the fence: one minted record reads back checksum-clean
+  match io.read_file(rows.get(0).get().rpath) {
+    Result.Err(e) => {
+      panic("record read: " + e);
+    },
+    Result.Ok(txt) => {
+      if fnv_of_text(txt) != rows.get(0).get().rsum {
+        panic("the minted checksum does not cover the record");
+      }
+    },
+  }
+}
+test "inc: the gated read resolves every item (the decoded fragment is the mint's bytes)" {
+  // THE LOWER SKIP's read side: a self-sufficient prologue (the
+  // witness + a wave-1 mint through the helpers), then the
+  // record gate over the rebuilt tables — every item hits, the
+  // skip mask rides all ones, the carried rows count the items,
+  // and the LAST item's decoded fragment re-serializes to a
+  // fresh lower's bytes against the same tables
+  let ck = inc_checked("tests/eq/hash_law_test.rho");
+  let items = par.par_items(ck);
+  {
+    let mut lsw = ir.assign_layouts(ck);
+    let mut esw = ir.assign_es(ck);
+    let wds0: Vec[Vec[WDelta]] = Vec.default();
+    let sds0: Vec[Vec[SDelta]] = Vec.default();
+    let cds0: Vec[Vec[CDelta]] = Vec.default();
+    let eds0: Vec[Vec[EDelta]] = Vec.default();
+    let _ = inc_witness(ck, items, mut lsw, mut esw, mut wds0, mut sds0, mut cds0, mut eds0);
+  };
+  {
+    let mut lsm = ir.assign_layouts(ck);
+    let mut esm = ir.assign_es(ck);
+    let wm = inc_warm_rebuild(ck, items, mut lsm, mut esm);
+    let wbm = lsm.walkers.len() as u32;
+    let sbm = lsm.slice_elem_keys.len() as u32;
+    let cbm = lsm.cmp_keys.len() as u32;
+    let wdsm: Vec[Vec[WDelta]] = Vec.default();
+    let sdsm: Vec[Vec[SDelta]] = Vec.default();
+    let cdsm: Vec[Vec[CDelta]] = Vec.default();
+    let edsm: Vec[Vec[EDelta]] = Vec.default();
+    let pipedm = inc_wave1(ck, items, lsm, esm, mut wdsm, mut sdsm, mut cdsm, mut edsm);
+    let mut rowsm: Vec[IncRow] = Vec.default();
+    let mut mi: usize = 0;
+    while mi < items.len() {
+      let me = par.inc_mint_one(items, mi, pipedm.get(mi).get(), wdsm.get(mi).get(), sdsm.get(mi).get(), cdsm.get(mi).get(), edsm.get(mi).get(), lsm, wbm, sbm, cbm, wm, mut rowsm);
+      if me != "" {
+        panic(me);
+      }
+      mi = mi + 1;
+    }
+    par.inc_manifest(1, wm, par.inc_tables_digest(lsm, esm), rowsm);
+  };
+  let mut ls = ir.assign_layouts(ck);
+  let mut es = ir.assign_es(ck);
+  let warm = inc_warm_rebuild(ck, items, mut ls, mut es);
+  let mut skip: Vec[i32] = Vec.default();
+  let mut w1o = inc_w1o(items);
+  let nhit = par.inc_frag_try(items, warm, ls, mut w1o, mut skip);
+  if nhit != items.len() as i32 {
+    panic("hits " + format("{}", nhit as i64) + " of " + format("{}", items.len() as i64));
+  }
+  let mut oi: usize = 0;
+  while oi < items.len() {
+    if skip.get(oi).get() != 1 {
+      panic("skip mask hole at " + format("{}", oi as i64));
+    }
+    if w1o.frags.get(oi).get().len() == 0 {
+      panic("no fragment at " + format("{}", oi as i64));
+    }
+    oi = oi + 1;
+  }
+  if w1o.inc.len() != items.len() {
+    panic("carried rows " + format("{}", w1o.inc.len() as i64));
+  }
+  // the byte anchor: the last ordinal's fresh lower vs its
+  // decoded fragment
+  let want = inc_last_piped(ck, items, ls, es);
+  let got = w1o.frags.get(items.len() - 1).get();
+  if want.len() != got.len() {
+    panic("fn count " + format("{}", want.len() as i64) + " vs " + format("{}", got.len() as i64));
+  }
+  let mut fi: usize = 0;
+  while fi < want.len() {
+    let mut b1: Vec[u8] = Vec.default();
+    driver.ser_irfn(mut b1, want.get(fi).get());
+    let mut b2: Vec[u8] = Vec.default();
+    driver.ser_irfn(mut b2, got.get(fi).get());
+    if b1.len() != b2.len() {
+      panic("frag bytes len at " + format("{}", fi as i64));
+    }
+    let v1 = b1.items();
+    let v2 = b2.items();
+    let mut qi: usize = 0;
+    while qi < len(v1) {
+      if v1[qi] != v2[qi] {
+        panic("frag bytes at " + format("{}", qi as i64));
+      }
+      qi = qi + 1;
+    }
+    fi = fi + 1;
+  }
+}
+test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
+  // THE MISS-BY-DEFAULT LAW's own row: a drifted warm digest
+  // misses every key (the state-in-key law); a rotten record
+  // checksum misses exactly its item while its siblings still
+  // hit, and the healed record hits again; a corrupt manifest
+  // fence is the whole-store miss. The store is left coherent
+  let ck = inc_checked("tests/eq/hash_law_test.rho");
+  let items = par.par_items(ck);
+  {
+    let mut lsw = ir.assign_layouts(ck);
+    let mut esw = ir.assign_es(ck);
+    let wds0: Vec[Vec[WDelta]] = Vec.default();
+    let sds0: Vec[Vec[SDelta]] = Vec.default();
+    let cds0: Vec[Vec[CDelta]] = Vec.default();
+    let eds0: Vec[Vec[EDelta]] = Vec.default();
+    let _ = inc_witness(ck, items, mut lsw, mut esw, mut wds0, mut sds0, mut cds0, mut eds0);
+  };
+  {
+    let mut lsm = ir.assign_layouts(ck);
+    let mut esm = ir.assign_es(ck);
+    let wm = inc_warm_rebuild(ck, items, mut lsm, mut esm);
+    let wbm = lsm.walkers.len() as u32;
+    let sbm = lsm.slice_elem_keys.len() as u32;
+    let cbm = lsm.cmp_keys.len() as u32;
+    let wdsm: Vec[Vec[WDelta]] = Vec.default();
+    let sdsm: Vec[Vec[SDelta]] = Vec.default();
+    let cdsm: Vec[Vec[CDelta]] = Vec.default();
+    let edsm: Vec[Vec[EDelta]] = Vec.default();
+    let pipedm = inc_wave1(ck, items, lsm, esm, mut wdsm, mut sdsm, mut cdsm, mut edsm);
+    let mut rowsm: Vec[IncRow] = Vec.default();
+    let mut mi: usize = 0;
+    while mi < items.len() {
+      let me = par.inc_mint_one(items, mi, pipedm.get(mi).get(), wdsm.get(mi).get(), sdsm.get(mi).get(), cdsm.get(mi).get(), edsm.get(mi).get(), lsm, wbm, sbm, cbm, wm, mut rowsm);
+      if me != "" {
+        panic(me);
+      }
+      mi = mi + 1;
+    }
+    par.inc_manifest(1, wm, par.inc_tables_digest(lsm, esm), rowsm);
+  };
+  let mut ls = ir.assign_layouts(ck);
+  let mut es = ir.assign_es(ck);
+  let warm = inc_warm_rebuild(ck, items, mut ls, mut es);
+  // a drifted warm digest: zero hits
+  let mut skipb: Vec[i32] = Vec.default();
+  if par.inc_frag_try(items, warm + 1, ls, mut inc_w1o(items), mut skipb) != 0 {
+    panic("a drifted warm digest hit the store");
+  }
+  // the first item's record path, recomputed from its content
+  // key (the manifest's own addressing)
+  let it0 = items.get(0).get();
+  let nkey = ir.ir_fn_name(it0.m, it0.d);
+  let sdig = par.inc_src_digest(it0);
+  let mut kb: Vec[u8] = Vec.default();
+  driver.ser_str(mut kb, nkey);
+  driver.ser_u64(mut kb, sdig);
+  driver.ser_u64(mut kb, INC_VTAG);
+  driver.ser_u64(mut kb, warm);
+  let kv = kb.items();
+  let rpath = "build/inc/rec_" + par.inc_hex16(fnv1a64(kv));
+  match io.read_file(rpath) {
+    Result.Err(e) => {
+      panic("record read: " + e);
+    },
+    Result.Ok(rtxt) => {
+      // rot the middle byte: exactly this item misses
+      let mut bs: Vec[u8] = Vec.default();
+      let mut bi: usize = 0;
+      while bi < len(rtxt) {
+        if bi == len(rtxt) / 2 {
+          bs.push(rtxt[bi] ^ 255);
+        } else {
+          bs.push(rtxt[bi]);
+        }
+        bi = bi + 1;
+      }
+      let bv = bs.items();
+      let wv1 = io.write_file(rpath, str_from_bytes(bv, bs.len() as i32));
+      let mut skipc: Vec[i32] = Vec.default();
+      let nhitc = par.inc_frag_try(items, warm, ls, mut inc_w1o(items), mut skipc);
+      if nhitc != items.len() as i32 - 1 {
+        panic("corrupt hits " + format("{}", nhitc as i64));
+      }
+      if skipc.get(0).get() != 0 {
+        panic("the rotten record's item did not miss");
+      }
+      // heal: the full hit again
+      let wv2 = io.write_file(rpath, rtxt);
+      let mut skipd: Vec[i32] = Vec.default();
+      if par.inc_frag_try(items, warm, ls, mut inc_w1o(items), mut skipd) != items.len() as i32 {
+        panic("the healed record still missed");
+      }
+    },
+  }
+  // a corrupt manifest fence: the whole-store miss, then cohere
+  match io.read_file("build/inc/manifest") {
+    Result.Err(e2) => {
+      panic("manifest read: " + e2);
+    },
+    Result.Ok(mtxt) => {
+      let mut bs2: Vec[u8] = Vec.default();
+      let mut bi2: usize = 0;
+      while bi2 < len(mtxt) {
+        if bi2 == 12 {
+          bs2.push(mtxt[bi2] ^ 255);
+        } else {
+          bs2.push(mtxt[bi2]);
+        }
+        bi2 = bi2 + 1;
+      }
+      let bv2 = bs2.items();
+      let wv3 = io.write_file("build/inc/manifest", str_from_bytes(bv2, bs2.len() as i32));
+      let mut skipe: Vec[i32] = Vec.default();
+      if par.inc_frag_try(items, warm, ls, mut inc_w1o(items), mut skipe) != 0 {
+        panic("a corrupt manifest hit the store");
+      }
+      let wv4 = io.write_file("build/inc/manifest", mtxt);
+    },
+  }
+}
+test "inc: the inheritance check names every drift (the gate's per-site belt)" {
+  // the unit matrix over driver.inc_inh_check: a synthetic
+  // fragment against hand-seated tables — kind, id drift, key
+  // absence, uncovered local seats (the raw-id hazard), leftover
+  // rows, and the cmp table's own shape
+  let mkfn = fn(op: IrOp) -> IrFunc {
+    let mut insts: Vec[Inst] = Vec.default();
+    insts.push(Inst { dst: 2, op: op });
+    let mut blocks: Vec[IrBlock] = Vec.default();
+    blocks.push(IrBlock { id: 0, params: Vec.default(), insts: insts, term: Term.Ret(Val.I64(0)) });
+    return IrFunc { name: "inh_probe", params: Vec.default(), ret: IrTy.I32, ret_void: false, blocks: blocks, next_reg: 3, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  };
+  let mkls = fn(ka: string, kb: string) -> Layouts {
+    let mut l = ir.new_layouts();
+    l.walkers.push(Layout { key: ka, decl: par.par_dummy_node(""), home: par.par_dummy_module(""), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: 1, drop_m: Option.None, acts: Vec.default() });
+    l.walkers.push(Layout { key: kb, decl: par.par_dummy_node(""), home: par.par_dummy_module(""), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: 2, drop_m: Option.None, acts: Vec.default() });
+    return l;
+  };
+  let mkv = fn(f: IrFunc) -> Vec[IrFunc] {
+    let mut v: Vec[IrFunc] = Vec.default();
+    v.push(f);
+    return v;
+  };
+  let mkinh = fn(kind: u8, key: string) -> Vec[IncInh] {
+    let mut out: Vec[IncInh] = Vec.default();
+    out.push(IncInh { kind: kind, key: key });
+    return out;
+  };
+  let empty_w: Vec[WDelta] = Vec.default();
+  let empty_s: Vec[SDelta] = Vec.default();
+  let empty_c: Vec[CDelta] = Vec.default();
+  let none: Vec[IncInh] = Vec.default();
+  // id 2 with the key seated second: verified
+  let fA = mkfn(IrOp.WalkStampId(Val.Reg(1), 2));
+  if driver.inc_inh_check(mkv(fA), mkls("A", "K"), 2, 0, 0, empty_w, empty_s, empty_c, mkinh(0, "K")) != "" {
+    panic("the aligned inheritance refused");
+  }
+  // the key seated first: id drift
+  let fB = mkfn(IrOp.WalkStampId(Val.Reg(1), 2));
+  if driver.inc_inh_check(mkv(fB), mkls("K", "A"), 2, 0, 0, empty_w, empty_s, empty_c, mkinh(0, "K")) == "" {
+    panic("an id drift verified");
+  }
+  // the key absent from the table
+  let fC = mkfn(IrOp.WalkStampId(Val.Reg(1), 2));
+  if driver.inc_inh_check(mkv(fC), mkls("A", "B"), 2, 0, 0, empty_w, empty_s, empty_c, mkinh(0, "Z")) == "" {
+    panic("an absent key verified");
+  }
+  // a local seat with no covering delta (the raw-id hazard)
+  let fD = mkfn(IrOp.WalkStampId(Val.Reg(1), 3));
+  if driver.inc_inh_check(mkv(fD), mkls("A", "B"), 2, 0, 0, empty_w, empty_s, empty_c, none) == "" {
+    panic("an uncovered local id verified");
+  }
+  // a kind mismatch at the site
+  let fE = mkfn(IrOp.WalkStampId(Val.Reg(1), 2));
+  if driver.inc_inh_check(mkv(fE), mkls("A", "K"), 2, 0, 0, empty_w, empty_s, empty_c, mkinh(2, "K")) == "" {
+    panic("a kind mismatch verified");
+  }
+  // leftover rows past the walk
+  let mut two: Vec[IncInh] = Vec.default();
+  two.push(IncInh { kind: 0, key: "K" });
+  two.push(IncInh { kind: 0, key: "A" });
+  let fF = mkfn(IrOp.WalkStampId(Val.Reg(1), 2));
+  if driver.inc_inh_check(mkv(fF), mkls("A", "K"), 2, 0, 0, empty_w, empty_s, empty_c, two) == "" {
+    panic("leftover rows verified");
+  }
+  // the cmp table's own shape: an inherited EqStep verifies, an
+  // uncovered local one refuses
+  let mut lsc = ir.new_layouts();
+  lsc.cmp_keys.push("C");
+  let fG = mkfn(IrOp.EqStep(0));
+  if driver.inc_inh_check(mkv(fG), lsc, 0, 0, 1, empty_w, empty_s, empty_c, mkinh(3, "C")) != "" {
+    panic("the aligned cmp inheritance refused");
+  }
+  let fH = mkfn(IrOp.EqStep(1));
+  if driver.inc_inh_check(mkv(fH), lsc, 0, 0, 1, empty_w, empty_s, empty_c, none) == "" {
+    panic("an uncovered local EqStep verified");
+  }
+}

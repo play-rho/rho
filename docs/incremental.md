@@ -241,7 +241,22 @@ byte-law pair discipline:
   the ginst gate. Proof ladder: fixtures 96/97/98/100/101 incremental ==
   cold byte-for-byte, then the self tree, then the single-fn-edit
   harness (a real body tweak on a fixture — the canary's shape) as a
-  standing gate row.
+  standing gate row. **Cut 1 LANDED 2026-10-28 (session 97)**: the
+  record gate reads the manifest + records on the fork-capable seat,
+  decodes hits through `inc_rec_scan`, and verifies them with
+  `inc_inh_check` — the tag-8 inheritance list re-zipped against the
+  fragment site by site (every inherited id resolved through the live
+  tables; every worker-local id covered by the record's own deltas).
+  The skip mask rides the wave (an all-hit build forks nothing); rows
+  carry into the re-mint. The landing also fixed I-1's own soundness
+  hole, found by the edit column: **THE EXTENT LAW** — a decl's span
+  is its head token only, so the source digest hashed two constant
+  bytes and no body edit could ever miss; the digest now covers the
+  decl's whole extent (to the next sibling declaration's head). Cut 2
+  (the tag-8 REBASE, narrowing class two and the ginst gate) remains
+  open, as does the proof ladder's self-tree + standing-gate-row tail
+  (the pair harness's edit column is the fixture-class proof;
+  battery_inc.rho carries the white-box rows).
 - **I-4 — THE TAIL (the 2s cut).** Post-rewrite IR cache, table-
   keyed synth cache, per-fn edge lists, literal lists, Asm-fragment
   cache keyed by post-rewrite IR digest; the segmented-pool law only

@@ -39,6 +39,7 @@ pub use irser.rd_i32;
 pub use irser.rd_u64;
 pub use irser.IncInh;
 pub use irser.inc_inh_of;
+pub use irser.inc_inh_check;
 pub use irser.inc_rec_build;
 pub use irser.inc_rec_scan;
 pub use irser.ser_wdelta;

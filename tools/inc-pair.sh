@@ -1,17 +1,24 @@
 #!/bin/sh
-# inc-pair.sh — I-2's E2E pair discipline on the NATIVE seat (the
-# only seat whose fork is real; the interpreted/wasmtime seats' cold
-# road is their pinned law and never consults the store). One child
-# binary, three builds per fixture:
+# inc-pair.sh — the incremental store's E2E pair discipline on the
+# NATIVE seat (the only seat whose fork is real; the
+# interpreted/wasmtime seats' cold road is their pinned law and
+# never consults the store). One child binary, five builds per
+# fixture:
 #   (1) PARK:4 INC:0 — the warm-lower road (today's bytes), no store
 #       read, no mint;
 #   (2) PARK:4 — first default build: store MISS → the real warm
 #       wave runs → the streams MINT (build/inc/warm) beside I-1's
 #       records;
 #   (3) PARK:4 — second default build: store HIT → stderr prints
-#       "warm-from-cache" and the warm wave never forks.
-# All three artifacts must be BYTE-IDENTICAL (the byte law), and the
-# hit's wall time is printed beside the miss's (the cut's own win).
+#       "warm-from-cache" AND "lower-from-cache" (I-3: the record
+#       gate decodes every item's fragment; the wave forks for
+#       nothing);
+#   (4) the single-fn-edit harness — a body literal tweaked in a
+#       COPY of the fixture (the canary's shape): the default build
+#       re-warms (the graph digest moved) but hits every record
+#       except the edited item's, and its artifact must equal the
+#       cold INC:0 rebuild of the same edited tree.
+# All artifacts of one tree must be BYTE-IDENTICAL (the byte law).
 # Usage: tools/inc-pair.sh [child]   (default: build/ring/zz_selfcli.mac-arm64)
 set -e
 cd "$(dirname "$0")/.."
@@ -39,14 +46,42 @@ for FX in tests/eq/hash_law_test.rho tests/ir/native102.rho; do
   run_child || fail "default build (mint)"
   cp "$ART" "$TMP/$N.b.bin"
   [ -s build/inc/warm ] || fail "no build/inc/warm minted"
-  # (3) the hit build
+  [ -s build/inc/manifest ] || fail "no build/inc/manifest minted"
+  # (3) the hit build (warm + records)
   req build "$FX" TARGET:native-mac-arm64 PARK:4
   run_child || fail "default build (hit)"
   cp "$ART" "$TMP/$N.c.bin"
-  grep -q "warm-from-cache" "$TMP/err" || fail "the second build never hit the store"
+  grep -q "warm-from-cache" "$TMP/err" || fail "the second build never hit the warm store"
+  grep -q "lower-from-cache" "$TMP/err" || fail "the second build never hit the records (I-3)"
   cmp -s "$TMP/$N.a.bin" "$TMP/$N.b.bin" || fail "mint build bytes moved (warm-lower vs mint)"
   cmp -s "$TMP/$N.b.bin" "$TMP/$N.c.bin" || fail "hit build bytes moved (mint vs hit)"
   echo "   bytes identical x3 ($N)"
+  # (4) the single-fn-edit harness (hash_law only — the canary's
+  # shape): the edit rides IN PLACE at the fixture's own path (the
+  # record key embeds the module path — a copy at another path is
+  # a different graph whole), a trap restores the fixture on every
+  # exit path. The default build re-warms (the graph digest moved)
+  # but must hit every record except the edited item's, and its
+  # artifact must equal the cold INC:0 rebuild of the same edited
+  # tree and differ from the unedited one.
+  if [ "$FX" = tests/eq/hash_law_test.rho ]; then
+    cp "$FX" "$TMP/orig.rho"
+    trap 'cp "$TMP/orig.rho" "$FX"' EXIT INT TERM
+    sed -i '' -e 's/a: 1,/a: 2,/' "$FX"
+    cmp -s "$FX" "$TMP/orig.rho" && fail "the edit harness never edited the fixture"
+    req build "$FX" TARGET:native-mac-arm64 PARK:4
+    run_child || fail "edited default build"
+    cp "$ART" "$TMP/$N.e.bin"
+    grep -q "lower-from-cache" "$TMP/err" || fail "the edited build never hit a record (I-3 edit column)"
+    req build "$FX" TARGET:native-mac-arm64 PARK:4 INC:0
+    run_child || fail "edited cold rebuild"
+    cp "$ART" "$TMP/$N.f.bin"
+    cp "$TMP/orig.rho" "$FX"
+    trap - EXIT INT TERM
+    cmp -s "$TMP/$N.e.bin" "$TMP/$N.f.bin" || fail "edited incremental bytes moved (vs cold)"
+    cmp -s "$TMP/$N.e.bin" "$TMP/$N.a.bin" && fail "the edit never moved the artifact (a broken harness)"
+    echo "   edit column: incremental == cold on the edited tree ($N)"
+  fi
 done
 # the park gate: a park=0 build must NOT read a park=4 store (the cmp
 # local ids are stride-local) — it mints its own park=1 form and its
@@ -61,4 +96,4 @@ grep -q "warm-from-cache" "$TMP/err" || fail "the second park=0 build never hit 
 cmp -s tests/eq/hash_law_test.mac-arm64 "$TMP/hash_law_test.a.bin" || fail "park0 bytes moved"
 echo "   park=0 pair: bytes identical, gate honored"
 rm -rf "$TMP"
-echo "inc-pair: GREEN (byte law x4, the gate, the hit line)"
+echo "inc-pair: GREEN (byte law x6, the park gate, the warm + record hit lines, the edit harness)"

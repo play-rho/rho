@@ -1325,3 +1325,74 @@ them before and after); native102's pin unmoved. INC_VTAG
 337153159437296043. The delivery's report never ran codesign on a
 panic-vintage image — the acceptance for any future writer change
 grows a codesign row at scale (registered below).
+
+## Session 97 (Oct 28 late): I-3 cut 1 — THE LOWER SKIP lands (fragments from the store, the inheritance belt)
+
+The wave-1 lower gains its read cut. `inc_frag_try` (par.rho, the
+fork-capable seat + the par road alone) resolves each item's content
+key — name + source digest + `INC_VTAG` + the warm digest — against
+`build/inc/manifest` (the I-1 mint's own fence: body length + body
+fnv), reads the record, checks its whole-record fnv against the
+manifest row's `rsum`, decodes it with `inc_rec_scan`, and runs the
+new **`inc_inh_check`** (irser.rho): the tag-8 inheritance list
+re-zipped against the decoded fragment site by site, every inherited
+stamp's key looked up in the LIVE tables at its positional id, and
+every worker-local id required to be covered by the record's own
+deltas (the raw-id hazard named and closed). A hit fills the wave's
+slots in place of lowering — the skip mask rides `par_wave1` (the
+workers never see a cached ordinal; an all-hit build forks nothing)
+and the row carries into the re-mint. Every refusal is a silent
+miss (THE MISS-BY-DEFAULT LAW): drifted warm digest, stale row,
+rotten checksum, corrupt manifest fence, inheritance drift.
+
+Cut 1 is deliberately WITHOUT the tag-8 rebase: under the symmetric
+warm the tables are seated before any wave-1 item lowers, so a hit's
+ids are inherited ids and the digest in the key already pins the
+state — the inheritance check is the belt that proves it per site.
+A warm-key-set change still misses the tail whole (the key's warm
+element); narrowing that is cut 2's rebase work, as designed.
+
+Proofs landed: `battery_inc.rho` (split into its own file — the
+single-block proof measured past the interpreter's per-block shape
+ceiling, the panic riding an early call far from its cause; and the
+blocks run in no dependable order, so every consumer block mints
+the store itself through the shared witness/wave-1 helpers) — 5/5:
+the wave-1 mint's own shape (a witness walk, a fresh warm rebuild,
+a second walk against THOSE tables — the worker's exact context;
+minting from the witness's grown tables was the first find: the
+bases classify inherited vs local, and the reader's rebuilt bases
+disagree with the walker's grown ones — "inh kind at HashStep"),
+the gated read (every item hits, the skip mask all ones, the last
+ordinal's decoded fragment re-serializes to a fresh lower's bytes),
+the refusal arms (drift → 0 hits; a rotten checksum → exactly its
+item misses and the healed record hits again; a corrupt manifest
+fence → the whole-store miss), and the inc_inh_check unit matrix
+(kind, id drift, absent key, uncovered local seat, leftover rows,
+the cmp shape). `tools/inc-pair.sh` grows the record-hit line (the
+second default build must print `lower-from-cache`) and the
+single-fn-edit column: a body literal tweaked in a COPY of the
+fixture — the edited tree's incremental build (every record hits
+but the edited item's, the warm re-runs under the moved graph
+digest) must equal the cold INC:0 rebuild byte-for-byte, and must
+DIFFER from the unedited artifact (the harness proves itself).
+Two interpreter finds on the way, both now law: `eprintf` takes
+`string` variadics — an i64 in the second seat checks clean and
+panics at the format walk ("index out of bounds", placeholder vs
+argument count — `format` enforces it at check, `eprintf` cannot);
+and a `let _ =` rebinding in one scope is a double declaration.
+
+THE EXTENT LAW (the edit column's own catch, fixed in the same
+landing): a decl node's span is its HEAD TOKEN — the parser's
+spans are start marks, never extents — so I-1's source digest,
+hashing the span text, hashed two constant bytes and was blind to
+EVERY body edit: the edit column's incremental build happily
+served the stale fragment (byte-equal to the unedited artifact,
+the cold rebuild the honest witness). `inc_src_digest` now hashes
+the decl's whole EXTENT — head token to the next sibling
+declaration's head (the next method of the owning impl for
+methods, the next top-level decl otherwise, the file's end last):
+over-broad is sound (a neighbor's edit invalidates), under-broad
+never again. The harness law it forced: the edit must ride IN
+PLACE at the fixture's own path (the record key embeds the module
+path — a copy at another path is a different graph whole, every
+key misses), a trap restoring on every exit path.

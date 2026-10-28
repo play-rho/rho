@@ -50,6 +50,8 @@ use driver.ser_str;
 use driver.ser_i32;
 use driver.inc_rec_build;
 use driver.inc_inh_of;
+use driver.inc_rec_scan;
+use driver.inc_inh_check;
 use driver.IncInh;
 use driver.rd_u8;
 use driver.rd_u32;
@@ -301,7 +303,21 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                     zi = zi + 1;
                   }
                 };
-                let we = par_wave1(ck, ls, es, park2, mut w1o);
+                // I-3 (the lower skip): the record read — an item
+                // whose content key resolves through the manifest
+                // decodes in place of lowering; the skip mask rides
+                // the wave so the workers never see a cached
+                // ordinal. THE SEAT LAW is the warm read's own (the
+                // fork-capable seat alone; the interpreted/wasmtime
+                // seats keep their cold law)
+                let mut skip: Vec[i32] = Vec.default();
+                if inc > 0 && inc_seat == 1 {
+                  let nhit = inc_frag_try(piv, inc_tables_digest(ls, es), ls, mut w1o, mut skip);
+                  if nhit > 0 {
+                    eprintf("native: lower-from-cache ({} of {} items)\n", nhit as i64, piv.len() as i64);
+                  }
+                }
+                let we = par_wave1(ck, ls, es, park2, mut w1o, skip);
                 if we != "" {
                   if we == "par: fallback" {
                     park2 = 0;
@@ -1980,7 +1996,7 @@ fn par_w2_file(k: i32, pid: i64) -> string {
 // strided items, serialize each fn through the pipeline, write
 // the fragment file, exit. Error records ride the same stream so
 // the parent reports the honest lowering refusal
-fn par_w1_worker(k: i32, park: i32, mut ck: Ck, ls: Layouts, es: Vec[ELay], items: Vec[ParItem], warm: i32) -> i32 {
+fn par_w1_worker(k: i32, park: i32, mut ck: Ck, ls: Layouts, es: Vec[ELay], items: Vec[ParItem], warm: i32, skip: Vec[i32]) -> i32 {
   // PER-RECORD FILES (the memory law): the parent rides <3MB
   // under the window ceiling — a whole-stream read_file (2.6MB)
   // overflowed it mid-parse. Each item's record lands in its OWN
@@ -1994,6 +2010,14 @@ fn par_w1_worker(k: i32, park: i32, mut ck: Ck, ls: Layouts, es: Vec[ELay], item
   let mut elog: Vec[EDelta] = Vec.default();
   let mut o: usize = k as usize;
   while o < items.len() {
+    // I-3: a cached ordinal's fragment already rode home from the
+    // store in the parent — lowering it again would mint the same
+    // bytes and throw them away (the warm worker's skip stays
+    // empty: its product IS the lower)
+    if skip.len() > 0 && skip.get(o).get() == 1 {
+      o = o + park as usize;
+      continue;
+    }
     let it = items.get(o).get();
     let pre = wlog.len();
     let spre = slog.len();
@@ -2116,7 +2140,7 @@ fn par_w1_worker(k: i32, park: i32, mut ck: Ck, ls: Layouts, es: Vec[ELay], item
 }
 // the per-ordinal reassembly record (cut 2b): the fragment's
 // fns (stamps still worker-local) + its registration delta
-struct ParW1Out {
+pub struct ParW1Out {
   frags: Vec[Vec[IrFunc]],
   deltas: Vec[Vec[WDelta]],
   slices: Vec[Vec[SDelta]],
@@ -2129,7 +2153,7 @@ struct ParW1Out {
 }
 // one manifest row: the item's stable identity, where its record
 // landed, and the cheap per-item digests the later cuts key on
-struct IncRow {
+pub struct IncRow {
   nkey: string,
   sdig: u64,
   rpath: string,
@@ -2224,7 +2248,8 @@ fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: Vec[P
       return "par: wave-0 fork failed mid-brood";
     }
     if native_getpid() == r0 {
-      let rc0 = par_w1_worker(k0, park, mut ck, ls, es, items, 1);
+      let wskip: Vec[i32] = Vec.default();
+      let rc0 = par_w1_worker(k0, park, mut ck, ls, es, items, 1, wskip);
       native_exit(rc0);
       return "par: wave-0 child escaped exit";
     }
@@ -2326,7 +2351,7 @@ fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: Vec[P
   }
   return "";
 }
-fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out) -> string {
+fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, skip: Vec[i32]) -> string {
   let items = par_items(ck);
   let mut pk: i32 = park;
   if items.len() < pk as usize {
@@ -2345,6 +2370,24 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out) -
   let inc_sbase = ls.slice_elems.len() as u32;
   let inc_cbase = ls.cmp_keys.len() as u32;
   out.inc_warm = inc_tables_digest(ls, es);
+  // I-3 (the lower skip): every item already decoded from the
+  // store means no wave at all — the brood would lower nothing
+  // (out.inc carries the gate's rows and the warm digest above,
+  // so the manifest still re-mints whole; an empty skip is the
+  // no-gate road and always forks)
+  let mut nmiss: usize = 0;
+  {
+    let mut si: usize = 0;
+    while si < skip.len() {
+      if skip.get(si).get() == 0 {
+        nmiss = nmiss + 1;
+      }
+      si = si + 1;
+    }
+  };
+  if skip.len() > 0 && nmiss == 0 {
+    return "";
+  }
   let mut inc_bad = false;
   let mut inc_rows: Vec[IncRow] = out.inc;
   let mut k: i32 = 0;
@@ -2361,7 +2404,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out) -
     if native_getpid() == r {
       // THE RAW FORK LAW: getpid names the child — the stride is
       // this iteration's k, the exit never returns
-      let rc = par_w1_worker(k, pk, mut ck, ls, es, items, 0);
+      let rc = par_w1_worker(k, pk, mut ck, ls, es, items, 0, skip);
       native_exit(rc);
       return "par: child escaped exit";
     }
@@ -2376,9 +2419,15 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out) -
   }
   // PER-RECORD reads: each ordinal's own small file (the memory
   // law — one record's text in memory at a time); worker o % pk
-  // owns ordinal o under the uniform stride
+  // owns ordinal o under the uniform stride. I-3: a cached
+  // ordinal never rode a worker — nothing to read, the gate
+  // already filled its slots
   let mut oi: usize = 0;
   while oi < items.len() {
+    if skip.len() > 0 && skip.get(oi).get() == 1 {
+      oi = oi + 1;
+      continue;
+    }
     let wk = oi % (pk as usize);
     match io.read_file(par_w1_file_rec(wk as i32, pids.get(wk).get(), oi as i32)) {
       Result.Err(_) => {
@@ -2585,7 +2634,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out) -
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-const INC_VTAG: u64 = 337153159437296043;
+pub const INC_VTAG: u64 = 10937926871867415249;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;
@@ -2638,6 +2687,53 @@ pub fn inc_tables_digest(ls: Layouts, es: Vec[ELay]) -> u64 {
 // items digest the name alone (the prelude text is a function of
 // the compiler itself; the version tag owns its drift). An
 // unreadable file folds the name alone, never a build error
+// the item's source extent: from its head token to the next
+// sibling declaration's head — the next method of the owning impl
+// for methods, the next top-level decl otherwise, the file's end
+// last. THE EXTENT LAW: a decl node's own span is its HEAD TOKEN
+// only (the parser's law — spans are start marks, never extents),
+// so hashing the span text alone was blind to every body edit —
+// a stale fragment hit across the edit (found by the inc-pair
+// edit column; fixed here). Over-broad is sound (a neighbor's
+// edit invalidates); under-broad never again
+fn inc_src_extent(it: ParItem, srclen: usize) -> usize {
+  let mut end = srclen;
+  {
+    let mut ni: usize = 0;
+    while ni < it.m.pf.decls.len() {
+      let nd = it.m.pf.decls.get(ni).get();
+      if nd.span.off > it.d.span.off && nd.span.off as usize < end {
+        end = nd.span.off as usize;
+      }
+      ni = ni + 1;
+    }
+  };
+  if it.d.owner != "" {
+    let mut ni2: usize = 0;
+    while ni2 < it.m.pf.decls.len() {
+      let nd2 = it.m.pf.decls.get(ni2).get();
+      if nd2.kind == NodeKind.ImplDecl && nd2.target == it.d.owner {
+        let mut ki: usize = 0;
+        while ki < nd2.methods.len() {
+          let mm = nd2.methods.get(ki).get();
+          if mm.span.off > it.d.span.off && mm.span.off as usize < end {
+            end = mm.span.off as usize;
+          }
+          ki = ki + 1;
+        }
+      }
+      ni2 = ni2 + 1;
+    }
+  }
+  return end;
+}
+// the item's source digest: the decl's whole extent text plus its
+// item name (a ginst's clone carries the instance key in its
+// name; the template's extent hashes for every instance). The
+// embedded prelude has no source file — its items digest the name
+// alone (the prelude text is a function of the compiler itself;
+// the version tag owns its drift). An unreadable file folds the
+// name alone, never a build error
 fn inc_src_digest(it: ParItem) -> u64 {
   let src = if it.m.path == "<prelude>" {
     ""
@@ -2649,8 +2745,9 @@ fn inc_src_digest(it: ParItem) -> u64 {
   };
   let mut b: Vec[u8] = Vec.default();
   let off = it.d.span.off as usize;
+  let end = inc_src_extent(it, len(src));
   let mut i: usize = 0;
-  while i < it.d.span.len as usize && off + i < len(src) {
+  while off + i < end && off + i < len(src) {
     b.push(src[off + i]);
     i = i + 1;
   }
@@ -3277,6 +3374,180 @@ pub fn inc_warm_try(ck: Ck, park: i32, items: Vec[ParItem], mut wdeltas: Vec[Vec
     return 0;
   }
   return warm;
+}
+// ---- I-3: THE LOWER SKIP (fragments from the store) ------------------
+// The wave-1 lower is the build's own cost; this cut reads I-1's
+// minted records BACK on the fork-capable seat: an item whose
+// content key (name + source digest + version tag + the warm
+// digest its record was keyed against) resolves to a manifest
+// row with a checksum-clean record that passes the inheritance
+// check DECODES in place of lowering — the worker never sees the
+// ordinal, the replay block below replays its (usually empty)
+// delta segments through the very law that replays the live
+// wave's. THE MISS-BY-DEFAULT LAW rides every refusal: a stale
+// header, a wrong row, a rotten checksum, an inheritance drift —
+// each is a silent miss back to today's lower, never an error
+// and never an unsound hit.
+// the manifest's decode side: the writer's own fence (body
+// length + body fnv against the mac io seat's no-O_TRUNC open)
+// around the schema, the version tag and the rows — any
+// mismatch is the empty list (the whole-store miss)
+fn inc_manifest_rows() -> Vec[IncRow] {
+  let txt = match io.read_file("build/inc/manifest") {
+    Result.Err(_) => {
+      return Vec.default();
+    },
+    Result.Ok(t) => {
+      t
+    },
+  };
+  let mut r = rd_new_v(txt);
+  let blen = rd_u32(mut r);
+  if r.err != "" || blen as usize + 12 != len(txt) {
+    return Vec.default();
+  }
+  // the body fnv fence (inc_warm_try's own shape)
+  let mut hh: u64 = 14695981039346656037;
+  {
+    let mut i: usize = 0;
+    while i < blen as usize {
+      hh = (hh ^ txt[4 + i] as u64) * 1099511628211;
+      i = i + 1;
+    }
+  };
+  let mut tb: Vec[u8] = Vec.default();
+  ser_u64(mut tb, hh);
+  let tbv = tb.items();
+  {
+    let mut i: usize = 0;
+    while i < 8 {
+      if txt[4 + blen as usize + i] != tbv[i] {
+        return Vec.default();
+      }
+      i = i + 1;
+    }
+  };
+  if rd_u8(mut r) != 1 {
+    return Vec.default();
+  }
+  if rd_u64(mut r) != INC_VTAG {
+    return Vec.default();
+  }
+  let _park = rd_i32(mut r);
+  let _warm = rd_u64(mut r);
+  let _fin = rd_u64(mut r);
+  let n = rd_u32(mut r);
+  let mut rows: Vec[IncRow] = Vec.default();
+  let mut i2: u32 = 0;
+  while i2 < n {
+    let nkey = rd_str(mut r);
+    let sdig = rd_u64(mut r);
+    let rpath = rd_str(mut r);
+    let rsum = rd_u64(mut r);
+    let sname = rd_str(mut r);
+    let np = rd_u32(mut r);
+    let mut planes: Vec[i32] = Vec.default();
+    let mut pi: u32 = 0;
+    while pi < np {
+      planes.push(rd_i32(mut r));
+      pi = pi + 1;
+    }
+    let ldig = rd_u64(mut r);
+    let nt = rd_u32(mut r);
+    let mut touched: Vec[string] = Vec.default();
+    let mut ti: u32 = 0;
+    while ti < nt {
+      touched.push(rd_str(mut r));
+      ti = ti + 1;
+    }
+    rows.push(IncRow { nkey: nkey, sdig: sdig, rpath: rpath, rsum: rsum, sname: sname, planes: planes, ldig: ldig, touched: touched });
+    i2 = i2 + 1;
+  }
+  if r.err != "" || r.at != 4 + blen as usize {
+    return Vec.default();
+  }
+  return rows;
+}
+// the read gate: per item, resolve the content key against the
+// manifest's rows; a row whose record reads back checksum-clean
+// and passes the inheritance check fills the wave's slots for
+// that ordinal (the fragment + its four delta segments, the row
+// carried for the re-mint). The skip mask rides home 1-per-hit
+// (the wave lowers nothing there). Returns the hit count — 0 on
+// any whole-store miss (the caller's wave is today's road whole)
+fn inc_frag_try(items: Vec[ParItem], warm: u64, ls: Layouts, mut out: ParW1Out, mut skip: Vec[i32]) -> i32 {
+  let rows = inc_manifest_rows();
+  if rows.len() == 0 {
+    return 0;
+  }
+  // the fork-state bases (par_wave1's own): an inherited stamp
+  // rides at or below them, a worker seat above them
+  let wbase = ls.walkers.len() as u32;
+  let sbase = ls.slice_elem_keys.len() as u32;
+  let cbase = ls.cmp_keys.len() as u32;
+  let mut nhit: i32 = 0;
+  let mut oi: usize = 0;
+  while oi < items.len() {
+    skip.push(0);
+    let it = items.get(oi).get();
+    let nkey = ir_fn_name(it.m, it.d);
+    let sdig = inc_src_digest(it);
+    // the row: name + source digest (the rpath compare below
+    // re-derives the whole content key — belt over belt)
+    let mut row_i: i64 = -1;
+    {
+      let mut ri: usize = 0;
+      while ri < rows.len() {
+        let rw = rows.get(ri).get();
+        if rw.nkey == nkey && rw.sdig == sdig {
+          row_i = ri as i64;
+        }
+        ri = ri + 1;
+      }
+    };
+    if row_i >= 0 {
+      let rw = rows.get(row_i as usize).get();
+      let mut kb: Vec[u8] = Vec.default();
+      ser_str(mut kb, nkey);
+      ser_u64(mut kb, sdig);
+      ser_u64(mut kb, INC_VTAG);
+      ser_u64(mut kb, warm);
+      let kv = kb.items();
+      let rpath = "build/inc/rec_" + inc_hex16(fnv1a64(kv));
+      if rw.rpath == rpath {
+        match io.read_file(rpath) {
+          Result.Ok(txt) => {
+            // the record checksum (the mint's own fnv over the
+            // whole record; fnv_of_text is the byte-identical
+            // fold over the string form)
+            if fnv_of_text(txt) == rw.rsum {
+              let mut fns: Vec[IrFunc] = Vec.default();
+              let mut wds: Vec[WDelta] = Vec.default();
+              let mut sds: Vec[SDelta] = Vec.default();
+              let mut cds: Vec[CDelta] = Vec.default();
+              let mut eds: Vec[EDelta] = Vec.default();
+              let mut inh: Vec[IncInh] = Vec.default();
+              if inc_rec_scan(txt, mut fns, mut wds, mut sds, mut cds, mut eds, mut inh) == "" {
+                if fns.len() > 0 && inc_inh_check(fns, ls, wbase, sbase, cbase, wds, sds, cds, inh) == "" {
+                  out.frags.set(oi, fns);
+                  out.deltas.set(oi, wds);
+                  out.slices.set(oi, sds);
+                  out.cmps.set(oi, cds);
+                  out.enums.set(oi, eds);
+                  out.inc.push(rw);
+                  skip.set(oi, 1);
+                  nhit = nhit + 1;
+                }
+              }
+            }
+          },
+          Result.Err(_) => {},
+        }
+      }
+    }
+    oi = oi + 1;
+  }
+  return nhit;
 }
 // the wave-2 worker: isel the strided fns into private Asms,
 // serialize the fragments, write, exit
