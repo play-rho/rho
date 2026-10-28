@@ -318,17 +318,19 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                 // fork-capable seat alone; the interpreted/wasmtime
                 // seats keep their cold law)
                 let mut skip: Vec[i32] = Vec.default();
+                // the coarse fold and the callee map compute ONCE
+                // (the interface digest reads every module file;
+                // the map walks every decl — both feed the read
+                // gate and the wave's mint the same values)
+                let inc_coarse = inc_interface_digest(ck);
+                let inc_cmap = inc_cal_map(ck);
                 if inc > 0 && inc_seat == 1 {
-                  let inc_coarse = inc_interface_digest(ck);
-                  let inc_cmap = inc_cal_map(ck);
                   let nhit = inc_frag_try(piv, inc_coarse, ls, es, inc_cmap, mut w1o, mut skip);
                   if nhit > 0 {
                     eprintf("native: lower-from-cache ({} of {} items)\n", nhit as i64, piv.len() as i64);
                   }
                 }
-                let inc_coarse2 = inc_interface_digest(ck);
-                let inc_cmap2 = inc_cal_map(ck);
-                let we = par_wave1(ck, ls, es, park2, mut w1o, skip, inc_coarse2, inc_cmap2);
+                let we = par_wave1(ck, ls, es, park2, mut w1o, skip, inc_coarse, inc_cmap);
                 if we != "" {
                   if we == "par: fallback" {
                     park2 = 0;
@@ -2681,7 +2683,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 10704241414188950490;
+pub const INC_VTAG: u64 = 17515703982556579011;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;
