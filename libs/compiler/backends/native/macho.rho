@@ -339,7 +339,16 @@ pub fn macho_static_syms(code: []u8, syms: Vec[NativeSym]) -> Result[[]u8, strin
   // 36-byte superblob head + CD + the 12-byte requirements set + the
   // 8-byte empty CMS wrapper
   let sb_len: i64 = cd_len + 56;
-  let le_len: i64 = (16 + sb_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
+  // __LINKEDIT must span EVERYTHING between le_off and the file
+  // end: the function-starts blob, the symbol table + strtab +
+  // their alignment pad (sig_off - le_off bytes), then the
+  // superblob. The 16+sb_len form predates the symbol seat and
+  // undersized the segment by the table's whole span — a large
+  // image (the self-build child: ~150KB of symbols) put sig_off
+  // past the declared end, the LC's datasize went negative, and
+  // the kernel killed the exec at the signature check (small
+  // images fit inside the 16KiB rounding slack and masked it)
+  let le_len: i64 = (sig_off - le_off + sb_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
   cmds = macho_cmds(code, text_off, le_off, le_len, sig_off, symoff, nsyms, stroff, strsize, dico_off);
   // the image head: header + commands + code, padded to the page
   let mut out: Vec[u8] = Vec.default();

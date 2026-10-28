@@ -1299,3 +1299,29 @@ native escaping both `*/*.rho` tiers); all formatted to fixpoint.
 INC_VTAG 7386590184484335154 (the store's law: the compiler's
 sources moved). The ring's parked child is one vintage stale —
 re-parked at landing; leg 15's divergence check owns the next drift.
+
+### Session 96 (Oct 28 evening, III): the panic row's own integration find — THE LINKEDIT UNDERSIZE (large images died at the signature check)
+
+The integrated row's one real defect, found the moment the
+self-build child was re-parked: the child (10.5MB, ~2,600 symtab
+rows ≈ 150KB of symbols) died instantly at exec — SIGKILL — and
+`codesign -v` said "failed strict validation". THE CAUSE: le_len
+(the __LINKEDIT segment's declared size, and the LC_CODE_SIGNATURE
+datasize's base) was computed as align16K(16 + sb_len) — the
+function-starts blob plus the superblob — a form that predates the
+symbol seat and NEVER COUNTED the symtab + strtab between them:
+sig_off landed past the declared segment end, the datasize went
+negative (u32 wrap: 4294849888), and the kernel refused the image.
+Small images fit inside the 16KiB rounding slack — the delivery's
+48KB panicbt E2E passed, every battery row passed, and the defect
+sat waiting for the first symbol-heavy build. THE FIX (one line,
+macho.rho): le_len = align16K((sig_off − le_off) + sb_len) — the
+segment spans everything it actually contains. Verified: the
+re-minted child codesign-VALID, execs, builds native102 byte-equal
+to the re-measured pin; panicbt through the child's own road
+prints the same backtrace; inc-pair GREEN whole; battery_macho
+24/24 and every small image BYTE-IDENTICAL (the 16K slack absorbed
+them before and after); native102's pin unmoved. INC_VTAG
+337153159437296043. The delivery's report never ran codesign on a
+panic-vintage image — the acceptance for any future writer change
+grows a codesign row at scale (registered below).
