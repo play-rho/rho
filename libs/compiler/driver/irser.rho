@@ -1449,6 +1449,161 @@ fn irser_dummy_node() -> Node {
 fn irser_dummy_module() -> Module {
   return Module { path: "", dir: "", name: "", is_facade: false, is_root: false, pkg_dir: "", load_state: 0, pf: ParsedFile { decls: Vec.default(), comments: Vec.default() }, items: Map.default(), imports: Map.default(), reexports: Map.default(), closure: Vec.default() };
 }
+// ---- the delta-row codec (the wave channel's four segments; one
+// row each way). THE FORMAT LAW's structural form: the writer and
+// the reader of a delta row live HERE — the wave's own writer
+// (par_w1_worker), the warm-wave reader, the store's builder and
+// the store's scanner all call these, so the format can only
+// drift in one place. Args cross the window fine (the wide-row
+// seat law bars RESULTS, not args); the 11-field WDelta decodes
+// through an out-struct like rd_irfn_into's own law
+pub fn ser_wdelta(mut b: Vec[u8], d: WDelta) {
+  ser_str(mut b, d.key);
+  ser_str(mut b, d.home_path);
+  ser_str(mut b, d.drop_name);
+  ser_u32(mut b, d.local_id);
+  ser_u32(mut b, d.size);
+  ser_u32(mut b, d.offs.len() as u32);
+  let mut oi: usize = 0;
+  while oi < d.offs.len() {
+    ser_u32(mut b, d.offs.get(oi).get());
+    oi = oi + 1;
+  }
+  ser_u32(mut b, d.ftys.len() as u32);
+  let mut ti: usize = 0;
+  while ti < d.ftys.len() {
+    ser_ty_rho(mut b, d.ftys.get(ti).get());
+    ti = ti + 1;
+  }
+  ser_u8(mut b, d.kind);
+  ser_str(mut b, d.decl_name);
+  ser_u32(mut b, d.args.len() as u32);
+  let mut ai2: usize = 0;
+  while ai2 < d.args.len() {
+    ser_ty_rho(mut b, d.args.get(ai2).get());
+    ai2 = ai2 + 1;
+  }
+  ser_u32(mut b, d.acts.len() as u32);
+  let mut ai: usize = 0;
+  while ai < d.acts.len() {
+    match d.acts.get(ai).get() {
+      WalkAct.WRel(bo) => {
+        ser_u8(mut b, 0);
+        ser_u32(mut b, bo);
+      },
+      WalkAct.WSrel(bo) => {
+        ser_u8(mut b, 1);
+        ser_u32(mut b, bo);
+      },
+      WalkAct.WWrel(bo) => {
+        ser_u8(mut b, 2);
+        ser_u32(mut b, bo);
+      },
+      WalkAct.WArel(bo) => {
+        ser_u8(mut b, 3);
+        ser_u32(mut b, bo);
+      },
+    }
+    ai = ai + 1;
+  }
+}
+pub fn ser_sdelta(mut b: Vec[u8], d: SDelta) {
+  ser_str(mut b, d.key);
+  ser_ty_rho(mut b, d.el);
+  ser_u32(mut b, d.local_id);
+}
+pub fn ser_cdelta(mut b: Vec[u8], d: CDelta) {
+  ser_str(mut b, d.key);
+  ser_u32(mut b, d.local_id);
+  ser_u32(mut b, d.plan.len() as u32);
+  let mut pi: usize = 0;
+  while pi < d.plan.len() {
+    ser_cmpslot(mut b, d.plan.get(pi).get());
+    pi = pi + 1;
+  }
+}
+pub fn ser_edelta(mut b: Vec[u8], d: EDelta) {
+  ser_str(mut b, d.key);
+  ser_u32(mut b, d.local_id);
+  ser_elay(mut b, d.elay);
+}
+pub fn rd_wdelta_into(mut r: RdRec, mut d: WDelta) {
+  d.key = rd_str(mut r);
+  d.home_path = rd_str(mut r);
+  d.drop_name = rd_str(mut r);
+  d.local_id = rd_u32(mut r);
+  d.size = rd_u32(mut r);
+  let nof = rd_u32(mut r);
+  let mut oi: u32 = 0;
+  while oi < nof {
+    d.offs.push(rd_u32(mut r));
+    oi = oi + 1;
+  }
+  let nft = rd_u32(mut r);
+  let mut ti: u32 = 0;
+  while ti < nft {
+    d.ftys.push(rd_ty_rho(mut r));
+    ti = ti + 1;
+  }
+  d.kind = rd_u8(mut r);
+  d.decl_name = rd_str(mut r);
+  let nargs = rd_u32(mut r);
+  let mut ai2: u32 = 0;
+  while ai2 < nargs {
+    d.args.push(rd_ty_rho(mut r));
+    ai2 = ai2 + 1;
+  }
+  let na = rd_u32(mut r);
+  let mut ai: u32 = 0;
+  while ai < na {
+    let at = rd_u8(mut r);
+    let bo = rd_u32(mut r);
+    if at == 0 {
+      d.acts.push(WalkAct.WRel(bo));
+    } else {
+      if at == 1 {
+        d.acts.push(WalkAct.WSrel(bo));
+      } else {
+        if at == 2 {
+          d.acts.push(WalkAct.WWrel(bo));
+        } else {
+          d.acts.push(WalkAct.WArel(bo));
+        }
+      }
+    }
+    ai = ai + 1;
+  }
+}
+pub fn rd_sdelta(mut r: RdRec) -> SDelta {
+  let skey = rd_str(mut r);
+  let sel = rd_ty_rho(mut r);
+  let slid = rd_u32(mut r);
+  return SDelta { key: skey, el: sel, local_id: slid };
+}
+pub fn rd_cdelta(mut r: RdRec) -> CDelta {
+  let ckey = rd_str(mut r);
+  let clid = rd_u32(mut r);
+  let npl = rd_u32(mut r);
+  let mut pl: Vec[CmpSlot] = Vec.default();
+  let mut pi: u32 = 0;
+  while pi < npl {
+    pl.push(rd_cmpslot(mut r));
+    pi = pi + 1;
+  }
+  return CDelta { key: ckey, plan: pl, local_id: clid };
+}
+pub fn rd_edelta(mut r: RdRec) -> Result[EDelta, string] {
+  let ekey = rd_str(mut r);
+  let elid = rd_u32(mut r);
+  match rd_elay(mut r) {
+    Result.Err(ee) => {
+      return Result.Err(ee);
+    },
+    Result.Ok(el) => {
+      return Result.Ok(EDelta { key: ekey, elay: el, local_id: elid });
+    },
+  }
+}
 // ---- the I-1 store codec (the incremental mint's record; the
 // wave-1 format verbatim + the tag-8 inheritance segment) --------
 // One inherited stamp-site row: the fragment reads a registry id
@@ -1540,55 +1695,7 @@ pub fn inc_rec_build(ordn: u32, fns: Vec[IrFunc], wds: Vec[WDelta], sds: Vec[SDe
   ser_u32(mut b, wds.len() as u32);
   let mut di: usize = 0;
   while di < wds.len() {
-    let d = wds.get(di).get();
-    ser_str(mut b, d.key);
-    ser_str(mut b, d.home_path);
-    ser_str(mut b, d.drop_name);
-    ser_u32(mut b, d.local_id);
-    ser_u32(mut b, d.size);
-    ser_u32(mut b, d.offs.len() as u32);
-    let mut oi: usize = 0;
-    while oi < d.offs.len() {
-      ser_u32(mut b, d.offs.get(oi).get());
-      oi = oi + 1;
-    }
-    ser_u32(mut b, d.ftys.len() as u32);
-    let mut ti: usize = 0;
-    while ti < d.ftys.len() {
-      ser_ty_rho(mut b, d.ftys.get(ti).get());
-      ti = ti + 1;
-    }
-    ser_u8(mut b, d.kind);
-    ser_str(mut b, d.decl_name);
-    ser_u32(mut b, d.args.len() as u32);
-    let mut ai2: usize = 0;
-    while ai2 < d.args.len() {
-      ser_ty_rho(mut b, d.args.get(ai2).get());
-      ai2 = ai2 + 1;
-    }
-    ser_u32(mut b, d.acts.len() as u32);
-    let mut ai: usize = 0;
-    while ai < d.acts.len() {
-      match d.acts.get(ai).get() {
-        WalkAct.WRel(bo) => {
-          ser_u8(mut b, 0);
-          ser_u32(mut b, bo);
-        },
-        WalkAct.WSrel(bo) => {
-          ser_u8(mut b, 1);
-          ser_u32(mut b, bo);
-        },
-        WalkAct.WWrel(bo) => {
-          ser_u8(mut b, 2);
-          ser_u32(mut b, bo);
-        },
-        WalkAct.WArel(bo) => {
-          ser_u8(mut b, 3);
-          ser_u32(mut b, bo);
-        },
-      }
-      ai = ai + 1;
-    }
+    ser_wdelta(mut b, wds.get(di).get());
     di = di + 1;
   }
   ser_u8(mut b, 5);
@@ -1596,9 +1703,7 @@ pub fn inc_rec_build(ordn: u32, fns: Vec[IrFunc], wds: Vec[WDelta], sds: Vec[SDe
   ser_u32(mut b, sds.len() as u32);
   let mut si: usize = 0;
   while si < sds.len() {
-    ser_str(mut b, sds.get(si).get().key);
-    ser_ty_rho(mut b, sds.get(si).get().el);
-    ser_u32(mut b, sds.get(si).get().local_id);
+    ser_sdelta(mut b, sds.get(si).get());
     si = si + 1;
   }
   ser_u8(mut b, 6);
@@ -1606,14 +1711,7 @@ pub fn inc_rec_build(ordn: u32, fns: Vec[IrFunc], wds: Vec[WDelta], sds: Vec[SDe
   ser_u32(mut b, cds.len() as u32);
   let mut ci: usize = 0;
   while ci < cds.len() {
-    ser_str(mut b, cds.get(ci).get().key);
-    ser_u32(mut b, cds.get(ci).get().local_id);
-    ser_u32(mut b, cds.get(ci).get().plan.len() as u32);
-    let mut pi: usize = 0;
-    while pi < cds.get(ci).get().plan.len() {
-      ser_cmpslot(mut b, cds.get(ci).get().plan.get(pi).get());
-      pi = pi + 1;
-    }
+    ser_cdelta(mut b, cds.get(ci).get());
     ci = ci + 1;
   }
   ser_u8(mut b, 7);
@@ -1621,9 +1719,7 @@ pub fn inc_rec_build(ordn: u32, fns: Vec[IrFunc], wds: Vec[WDelta], sds: Vec[SDe
   ser_u32(mut b, eds.len() as u32);
   let mut ei: usize = 0;
   while ei < eds.len() {
-    ser_str(mut b, eds.get(ei).get().key);
-    ser_u32(mut b, eds.get(ei).get().local_id);
-    ser_elay(mut b, eds.get(ei).get().elay);
+    ser_edelta(mut b, eds.get(ei).get());
     ei = ei + 1;
   }
   ser_u8(mut b, 8);
@@ -1678,56 +1774,9 @@ pub fn inc_rec_scan(txt: string, mut fns: Vec[IrFunc], mut wds: Vec[WDelta], mut
         let nd = rd_u32(mut r);
         let mut di: u32 = 0;
         while di < nd {
-          let key = rd_str(mut r);
-          let hp = rd_str(mut r);
-          let dn = rd_str(mut r);
-          let lid = rd_u32(mut r);
-          let wsize = rd_u32(mut r);
-          let nof = rd_u32(mut r);
-          let mut woffs: Vec[u32] = Vec.default();
-          let mut oi: u32 = 0;
-          while oi < nof {
-            woffs.push(rd_u32(mut r));
-            oi = oi + 1;
-          }
-          let nft = rd_u32(mut r);
-          let mut wftys: Vec[Ty] = Vec.default();
-          let mut ti: u32 = 0;
-          while ti < nft {
-            wftys.push(rd_ty_rho(mut r));
-            ti = ti + 1;
-          }
-          let wkind = rd_u8(mut r);
-          let wdname = rd_str(mut r);
-          let nargs = rd_u32(mut r);
-          let mut wargs: Vec[Ty] = Vec.default();
-          let mut ai2: u32 = 0;
-          while ai2 < nargs {
-            wargs.push(rd_ty_rho(mut r));
-            ai2 = ai2 + 1;
-          }
-          let na = rd_u32(mut r);
-          let mut acts: Vec[WalkAct] = Vec.default();
-          let mut ai: u32 = 0;
-          while ai < na {
-            let at = rd_u8(mut r);
-            let bo = rd_u32(mut r);
-            if at == 0 {
-              acts.push(WalkAct.WRel(bo));
-            } else {
-              if at == 1 {
-                acts.push(WalkAct.WSrel(bo));
-              } else {
-                if at == 2 {
-                  acts.push(WalkAct.WWrel(bo));
-                } else {
-                  acts.push(WalkAct.WArel(bo));
-                }
-              }
-            }
-            ai = ai + 1;
-          }
-          wds.push(WDelta { key: key, home_path: hp, drop_name: dn, acts: acts, local_id: lid, offs: woffs, ftys: wftys, size: wsize, kind: wkind, decl_name: wdname, args: wargs });
+          let mut d2 = WDelta { key: "", home_path: "", drop_name: "", acts: Vec.default(), local_id: 0, offs: Vec.default(), ftys: Vec.default(), size: 0, kind: 0, decl_name: "", args: Vec.default() };
+          rd_wdelta_into(mut r, mut d2);
+          wds.push(d2);
           di = di + 1;
         }
         if r.err != "" {
@@ -1739,10 +1788,7 @@ pub fn inc_rec_scan(txt: string, mut fns: Vec[IrFunc], mut wds: Vec[WDelta], mut
         let nsd = rd_u32(mut r);
         let mut si: u32 = 0;
         while si < nsd {
-          let skey = rd_str(mut r);
-          let sel = rd_ty_rho(mut r);
-          let slid = rd_u32(mut r);
-          sds.push(SDelta { key: skey, el: sel, local_id: slid });
+          sds.push(rd_sdelta(mut r));
           si = si + 1;
         }
         if r.err != "" {
@@ -1754,16 +1800,7 @@ pub fn inc_rec_scan(txt: string, mut fns: Vec[IrFunc], mut wds: Vec[WDelta], mut
         let ncd = rd_u32(mut r);
         let mut ci: u32 = 0;
         while ci < ncd {
-          let ckey = rd_str(mut r);
-          let clid = rd_u32(mut r);
-          let npl = rd_u32(mut r);
-          let mut pl: Vec[CmpSlot] = Vec.default();
-          let mut pi: u32 = 0;
-          while pi < npl {
-            pl.push(rd_cmpslot(mut r));
-            pi = pi + 1;
-          }
-          cds.push(CDelta { key: ckey, plan: pl, local_id: clid });
+          cds.push(rd_cdelta(mut r));
           ci = ci + 1;
         }
         if r.err != "" {
@@ -1775,14 +1812,12 @@ pub fn inc_rec_scan(txt: string, mut fns: Vec[IrFunc], mut wds: Vec[WDelta], mut
         let ned = rd_u32(mut r);
         let mut ei: u32 = 0;
         while ei < ned {
-          let ekey = rd_str(mut r);
-          let elid = rd_u32(mut r);
-          match rd_elay(mut r) {
+          match rd_edelta(mut r) {
             Result.Err(ee) => {
               return "inc: elay decode: " + ee;
             },
-            Result.Ok(el) => {
-              eds.push(EDelta { key: ekey, elay: el, local_id: elid });
+            Result.Ok(ed2) => {
+              eds.push(ed2);
             },
           }
           ei = ei + 1;

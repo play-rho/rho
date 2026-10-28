@@ -1198,3 +1198,70 @@ is EXHAUSTED; the interprocedural class (CalleeSig consume-vs-
 borrow table, field-store pairing, all-exit-arm proofs — spec'd
 whole in build/rcpin-bank/REPORT.md) is the RC campaign's only
 remaining road, an arc of its own.
+
+## Session 96 (Oct 28 evening): I-2 THE TABLE REPLAY lands — the warm wave's read cut, and the seat law it forced
+
+The second speed-arc cut (incremental.md §6): the par build's warm
+pass — a second FULL lower whose only product is the four delta
+streams — now replays CACHED streams on a gated hit, and the real
+lower still runs whole. The mint: `build/inc/warm` (the manifest's
+own fence law around schema 1 — VTAG, road, stride, item count,
+THE GRAPH DIGEST over every module's path + file digest in
+g.modules order, the warm digest the streams rebuild — then per
+ordinal the wave's four segments verbatim, the trailer). The read:
+`inc_warm_try` gates every header field, decodes the streams, and
+the caller replays them through THE SAME `par_warm_replay` — the
+block extracted from the two inline copies the symmetric warm
+landed (one seat for both roads now; the extraction is the
+refactor this cut owed the tree, and the format law went structural
+with it: the delta-row codecs live once in irser.rho, the wave
+writer, the warm reader, the store builder and the store scanner
+all calling them). The belt: a hit whose rebuilt tables drift from
+the stored warm digest REFUSES LOUDLY (a gated drift is an
+implementation bug, never a miss). The knob: `INC:0` on the
+selfcli request pins the warm-lower road (the pair's cold column).
+
+**THE SEAT LAW (the cut's own find)**: the cache rides fork-capable
+seats only (`inc_fork_ok` — one probe fork). The interpreted and
+wasmtime seats' `native_fork` is the stub; their park=0 road has
+ALWAYS silently fallen back to the COLD sequential lower (the
+symmetric warm never ran there), and their artifacts are the cold
+tables' bytes — pinned nowhere but honest. Probing the find:
+hash_law built interp(cold) vs native(warm) DIVERGES (char 20586,
+the checker-re-entry class — the eleven divergences live on any
+lazy-registration fixture); letting a stub seat read a native
+store would flip its tables cold→warm and MOVE its bytes. The
+gate makes that unrepresentable: no fork, no store.
+
+**The witness law the battery taught**: the production roads never
+lower against the live warm walk's tables — BOTH roads replay the
+streams, and the replay's kind-1 instance REBUILDS carry nested
+registrations (a cmp key can seat at an earlier ordinal than its
+delta rode: same set, table-local order). The replay digest, not
+the live digest, is the warm state; I-2's battery row (3/3 in
+battery_irser) mints the streams, takes the REPLAY digest as the
+witness, and proves the store's read replays to exactly it — plus
+the negative ladder: wrong stride, drifted graph (the same tree
+rooted at another path), corrupt body byte, truncated tail, empty
+store — every one a silent miss. tools/inc-pair.sh carries the
+native-seat E2E (three builds per fixture: INC:0 / mint / hit, all
+byte-identical, the hit printing `warm-from-cache`; plus the
+stride gate — a park=0 build never reads a park=4 store).
+
+**THE TIMING ROW** (the fresh child, the whole self tree,
+PARK:4, three builds): warm-lower 210s / mint 214s / **hit 174s**,
+all three children BYTE-IDENTICAL. The hit deletes the warm wave
+— a parallel lower, ~36-40s of wall (~19%) — and that is the
+honest ceiling of the whole-graph gate: an edit anywhere misses
+(the graph digest) and re-warms; narrowing the warm gate to the
+changed surface is I-3's rebase work, and the tail (rewrites,
+isel, write) is I-4's. Foundation cut, measured.
+
+Recorded not fixed: I-1's omission note named per-item closure
+digests for I-2; they move to I-3's key work — no reader exists
+until records are read, and the warm gate's whole-graph digest is
+strictly stronger for everything I-2 reads. The parw0/parw1 wave
+files accumulate in build/ untidied (io has no remove seat) — a
+hygiene row for its own cut. INC_VTAG 1789749135945244355 (96
+files); the canary re-pinned in-landing (the compiler's own bytes
+moved with the sources).

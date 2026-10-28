@@ -53,7 +53,18 @@ use driver.inc_inh_of;
 use driver.IncInh;
 use driver.rd_u8;
 use driver.rd_u32;
+use driver.rd_u64;
+use driver.rd_i32;
 use driver.rd_str;
+use driver.ser_wdelta;
+use driver.ser_sdelta;
+use driver.ser_cdelta;
+use driver.ser_edelta;
+use driver.rd_wdelta_into;
+use driver.rd_sdelta;
+use driver.rd_cdelta;
+use driver.rd_edelta;
+use ckcache.fnv_of_text;
 use backends.native.isel_par_head_arm64;
 use backends.native.isel_par_one_arm64;
 use backends.native.isel_par_tail_arm64;
@@ -146,8 +157,11 @@ use fmt.g17;
 //   (the SYMMETRIC WARM first — both roads of a byte-law pair
 //   lower against identical tables); K>0 asks for the fork
 //   waves themselves (a fork-stub road falls back to the warm
-//   sequential lane). The mac seat only.
-pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32) -> Result[[]u8, string] {
+//   sequential lane). The mac seat only. inc = the I-2 knob: 1
+//   (the default) lets a fork-capable seat warm from
+//   build/inc/warm and re-mint it on a miss; 0 pins today's
+//   warm-lower road (the pair tests' cold column)
+pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc: i32) -> Result[[]u8, string] {
   match modsys.load(path) {
     Result.Err(e) => {
       return Result.Err("load: " + e);
@@ -221,183 +235,52 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32) -> R
                     zi = zi + 1;
                   }
                 };
-                let w0e = par_warm_wave(mut ck, park2, ls, es, piv, mut wds, mut sds0, mut cds0, mut eds0);
-                if w0e != "" {
-                  if w0e == "par: fallback" {
-                    park2 = 0;
-                  } else {
-                    return Result.Err(w0e);
+                // I-2 (the table replay): the warm read — a gated
+                // hit fills the four streams from build/inc/warm
+                // and the SAME replay block below rebuilds the
+                // tables; a miss runs today's warm wave. THE SEAT
+                // LAW: the read rides fork-capable seats only (the
+                // probe) — the interpreted/wasmtime seats' fork is
+                // the stub, their cold road is their pinned law,
+                // and the store is never consulted there
+                let mut inc_hit: u64 = 0;
+                let mut inc_seat = 0;
+                if inc > 0 {
+                  inc_seat = inc_fork_ok();
+                  if inc_seat == 1 {
+                    inc_hit = inc_warm_try(ck, park2, piv, mut wds, mut sds0, mut cds0, mut eds0);
                   }
                 }
+                if inc_hit == 0 {
+                  let w0e = par_warm_wave(mut ck, park2, ls, es, piv, mut wds, mut sds0, mut cds0, mut eds0);
+                  if w0e != "" {
+                    if w0e == "par: fallback" {
+                      park2 = 0;
+                    } else {
+                      return Result.Err(w0e);
+                    }
+                  }
+                } else {
+                  eprintf("native: warm-from-cache ({} items)\n", piv.len() as i64);
+                }
                 if park2 > 0 {
-                  // the driver-frame warm replay: instances
-                  // REBUILT via layout_of_inst (real ck, real
-                  // decls); closure boxes seated as projections;
-                  // slices/cmps/enums keyed idempotent
-                  let mut rkeys0: Vec[string] = Vec.default();
-                  let mut skeys0: Vec[string] = Vec.default();
-                  let mut ckeys0: Vec[string] = Vec.default();
-                  let mut ekeys0: Vec[string] = Vec.default();
-                  // the per-worker local->global cmp rows (the
-                  // child-id remap's map; stride k -> row o%park)
-                  let mut wcmap: Vec[Vec[u32]] = Vec.default();
-                  let mut oi0: usize = 0;
-                  while oi0 < piv.len() {
-                    let dw0 = wds.get(oi0).get();
-                    let mut di0: usize = 0;
-                    while di0 < dw0.len() {
-                      let d0 = dw0.get(di0).get();
-                      let mut found0 = false;
-                      {
-                        let mut ki0: usize = 0;
-                        while ki0 < rkeys0.len() {
-                          if rkeys0.get(ki0).get() == d0.key {
-                            found0 = true;
-                          }
-                          ki0 = ki0 + 1;
-                        }
-                      };
-                      if !found0 {
-                        rkeys0.push(d0.key);
-                        if d0.kind == 1 {
-                          let mut home0: Option[Module] = Option.None;
-                          {
-                            let mut mi0: usize = 0;
-                            while mi0 < ck.g.modules.len() {
-                              if ck.g.modules.get(mi0).get().path == d0.home_path {
-                                home0 = Option.Some(ck.g.modules.get(mi0).get());
-                              }
-                              mi0 = mi0 + 1;
-                            }
-                          };
-                          match home0 {
-                            Option.Some(hm0) => {
-                              let mut decl0: Option[Node] = Option.None;
-                              {
-                                let mut dj0: usize = 0;
-                                while dj0 < hm0.pf.decls.len() {
-                                  if hm0.pf.decls.get(dj0).get().name == d0.decl_name {
-                                    decl0 = Option.Some(hm0.pf.decls.get(dj0).get());
-                                  }
-                                  dj0 = dj0 + 1;
-                                }
-                              };
-                              match decl0 {
-                                Option.Some(dd0) => {
-                                  let throwaway0: Vec[WDelta] = Vec.default();
-                                  let vv0 = d0.args.items();
-                                  let _ = layout_of_inst_w(ck, mut ls, hm0, dd0, vv0, mut throwaway0);
-                                },
-                                Option.None => {},
-                              }
-                            },
-                            Option.None => {},
-                          }
-                        } else {
-                          let mut lastdot0: i64 = -1;
-                          let mut si1: i64 = 0;
-                          while si1 < len(d0.drop_name) as i64 {
-                            if d0.drop_name[si1 as usize] == 46 {
-                              lastdot0 = si1;
-                            }
-                            si1 = si1 + 1;
-                          }
-                          let hp0b = if lastdot0 < 0 {
-                            ""
-                          } else {
-                            d0.drop_name[0..lastdot0 as usize]
-                          };
-                          ls.walkers.push(Layout { key: d0.key, decl: par_dummy_node(""), home: par_dummy_module(hp0b), offs: d0.offs, ftys: d0.ftys, size: d0.size, walker: ls.walkers.len() as u32 + 1, drop_m: Option.None, acts: d0.acts });
-                        }
-                      }
-                      di0 = di0 + 1;
+                  par_warm_replay(ck, mut ls, mut es, park2, wds, sds0, cds0, eds0);
+                  // the belt: a gated hit whose rebuilt tables
+                  // drift from the store's own warm digest is an
+                  // implementation bug, not a miss — refuse loudly
+                  // (never silently mis-lower)
+                  if inc_hit != 0 {
+                    if inc_tables_digest(ls, es) != inc_hit {
+                      return Result.Err("inc: warm replay digest drift (remove build/inc to re-mint)");
                     }
-                    let sw0 = sds0.get(oi0).get();
-                    let mut si0: usize = 0;
-                    while si0 < sw0.len() {
-                      let sd0 = sw0.get(si0).get();
-                      let mut found5 = false;
-                      {
-                        let mut ki5: usize = 0;
-                        while ki5 < skeys0.len() {
-                          if skeys0.get(ki5).get() == sd0.key {
-                            found5 = true;
-                          }
-                          ki5 = ki5 + 1;
-                        }
-                      };
-                      if !found5 {
-                        skeys0.push(sd0.key);
-                        ls.slice_elems.push(sd0.el);
-                        ls.slice_elem_keys.push(sd0.key);
-                      }
-                      si0 = si0 + 1;
+                  } else {
+                    if inc_seat == 1 {
+                      // the mint: persist this build's warm
+                      // streams + the gate for the next build
+                      // (write-only beside the artifact; a failed
+                      // write is a soft miss — one stderr line)
+                      inc_warm_mint(ck, park2, piv, wds, sds0, cds0, eds0, inc_tables_digest(ls, es));
                     }
-                    let cw0 = cds0.get(oi0).get();
-                    let mut ci0: usize = 0;
-                    while ci0 < cw0.len() {
-                      let cd0 = cw0.get(ci0).get();
-                      let mut found6 = false;
-                      let mut fidx6: usize = 0;
-                      {
-                        let mut ki6: usize = 0;
-                        while ki6 < ckeys0.len() {
-                          if ckeys0.get(ki6).get() == cd0.key {
-                            found6 = true;
-                            fidx6 = ki6;
-                          }
-                          ki6 = ki6 + 1;
-                        }
-                      };
-                      // THE CHILD-ID REMAP: grow the owning
-                      // worker's local->global row by this seat;
-                      // the skip fills it too — a cross-worker
-                      // first-use (another worker's earlier delta
-                      // seated the key) makes this delta the
-                      // echo, and the owning worker's later plans
-                      // reference the key by ITS local id (a map
-                      // hole would ride the raw local id)
-                      let wown = oi0 % (park2 as usize);
-                      while wcmap.len() <= wown {
-                        wcmap.push(Vec.default());
-                      }
-                      let mut wrow: Vec[u32] = wcmap.get(wown).get();
-                      while wrow.len() <= cd0.local_id as usize {
-                        wrow.push(0);
-                      }
-                      if found6 {
-                        wrow.set(cd0.local_id as usize, fidx6 as u32);
-                      } else {
-                        ckeys0.push(cd0.key);
-                        wrow.set(cd0.local_id as usize, ls.cmp_keys.len() as u32);
-                        ls.cmp_keys.push(cd0.key);
-                        ls.cmp_lays.push(Layout { key: cd0.key, decl: par_dummy_node(""), home: par_dummy_module(""), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: 0, drop_m: Option.None, acts: Vec.default() });
-                        ls.cmp_plans.push(warm_remap_cplan(cd0.plan, wrow));
-                      }
-                      wcmap.set(wown, wrow);
-                      ci0 = ci0 + 1;
-                    }
-                    let ew0 = eds0.get(oi0).get();
-                    let mut ei0: usize = 0;
-                    while ei0 < ew0.len() {
-                      let ed0 = ew0.get(ei0).get();
-                      let mut found7 = false;
-                      {
-                        let mut ki7: usize = 0;
-                        while ki7 < ekeys0.len() {
-                          if ekeys0.get(ki7).get() == ed0.key {
-                            found7 = true;
-                          }
-                          ki7 = ki7 + 1;
-                        }
-                      };
-                      if !found7 {
-                        ekeys0.push(ed0.key);
-                        es.push(ed0.elay);
-                      }
-                      ei0 = ei0 + 1;
-                    }
-                    oi0 = oi0 + 1;
                   }
                 }
                 let mut w1o = ParW1Out { frags: Vec.default(), deltas: Vec.default(), slices: Vec.default(), cmps: Vec.default(), enums: Vec.default(), inc: Vec.default(), inc_warm: 0 };
@@ -849,169 +732,40 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32) -> R
                         zi2 = zi2 + 1;
                       }
                     };
-                    let w0e2 = par_warm_wave(mut ck, 1, ls, es, piv2, mut wds2, mut sds2, mut cds2, mut eds2);
-                    if w0e2 != "" && w0e2 != "par: fallback" {
-                      return Result.Err(w0e2);
+                    // I-2 (the table replay), the sequential road's
+                    // own seat: the same gated read (the stride is
+                    // 1 — the single warm worker), the same replay
+                    // through the shared block, the same belt; the
+                    // mint only rides a real warm (a stub-fallback
+                    // seat lowered COLD — its empty streams would
+                    // poison the store)
+                    let mut inc_hit2: u64 = 0;
+                    let mut inc_seat2 = 0;
+                    if inc > 0 {
+                      inc_seat2 = inc_fork_ok();
+                      if inc_seat2 == 1 {
+                        inc_hit2 = inc_warm_try(ck, 1, piv2, mut wds2, mut sds2, mut cds2, mut eds2);
+                      }
                     }
-                    let mut rkeys0: Vec[string] = Vec.default();
-                    let mut skeys0: Vec[string] = Vec.default();
-                    let mut ckeys0: Vec[string] = Vec.default();
-                    let mut ekeys0: Vec[string] = Vec.default();
-                    // the single warm worker owns every ordinal —
-                    // one local->global row (the identity in order)
-                    let mut wcmap: Vec[Vec[u32]] = Vec.default();
-                    let mut oi0: usize = 0;
-                    while oi0 < piv2.len() {
-                      let dw0 = wds2.get(oi0).get();
-                      let mut di0: usize = 0;
-                      while di0 < dw0.len() {
-                        let d0 = dw0.get(di0).get();
-                        let mut found0 = false;
-                        {
-                          let mut ki0: usize = 0;
-                          while ki0 < rkeys0.len() {
-                            if rkeys0.get(ki0).get() == d0.key {
-                              found0 = true;
-                            }
-                            ki0 = ki0 + 1;
-                          }
-                        };
-                        if !found0 {
-                          rkeys0.push(d0.key);
-                          if d0.kind == 1 {
-                            let mut home0: Option[Module] = Option.None;
-                            {
-                              let mut mi0: usize = 0;
-                              while mi0 < ck.g.modules.len() {
-                                if ck.g.modules.get(mi0).get().path == d0.home_path {
-                                  home0 = Option.Some(ck.g.modules.get(mi0).get());
-                                }
-                                mi0 = mi0 + 1;
-                              }
-                            };
-                            match home0 {
-                              Option.Some(hm0) => {
-                                let mut decl0: Option[Node] = Option.None;
-                                {
-                                  let mut dj0: usize = 0;
-                                  while dj0 < hm0.pf.decls.len() {
-                                    if hm0.pf.decls.get(dj0).get().name == d0.decl_name {
-                                      decl0 = Option.Some(hm0.pf.decls.get(dj0).get());
-                                    }
-                                    dj0 = dj0 + 1;
-                                  }
-                                };
-                                match decl0 {
-                                  Option.Some(dd0) => {
-                                    let throwaway0: Vec[WDelta] = Vec.default();
-                                    let vv0 = d0.args.items();
-                                    let _ = layout_of_inst_w(ck, mut ls, hm0, dd0, vv0, mut throwaway0);
-                                  },
-                                  Option.None => {},
-                                }
-                              },
-                              Option.None => {},
-                            }
-                          } else {
-                            let mut lastdot0: i64 = -1;
-                            let mut si1: i64 = 0;
-                            while si1 < len(d0.drop_name) as i64 {
-                              if d0.drop_name[si1 as usize] == 46 {
-                                lastdot0 = si1;
-                              }
-                              si1 = si1 + 1;
-                            }
-                            let hp0b = if lastdot0 < 0 {
-                              ""
-                            } else {
-                              d0.drop_name[0..lastdot0 as usize]
-                            };
-                            ls.walkers.push(Layout { key: d0.key, decl: par_dummy_node(""), home: par_dummy_module(hp0b), offs: d0.offs, ftys: d0.ftys, size: d0.size, walker: ls.walkers.len() as u32 + 1, drop_m: Option.None, acts: d0.acts });
-                          }
-                        }
-                        di0 = di0 + 1;
+                    let mut inc_warmed = false;
+                    if inc_hit2 == 0 {
+                      let w0e2 = par_warm_wave(mut ck, 1, ls, es, piv2, mut wds2, mut sds2, mut cds2, mut eds2);
+                      if w0e2 != "" && w0e2 != "par: fallback" {
+                        return Result.Err(w0e2);
                       }
-                      let sw0 = sds2.get(oi0).get();
-                      let mut si0: usize = 0;
-                      while si0 < sw0.len() {
-                        let sd0 = sw0.get(si0).get();
-                        let mut found5 = false;
-                        {
-                          let mut ki5: usize = 0;
-                          while ki5 < skeys0.len() {
-                            if skeys0.get(ki5).get() == sd0.key {
-                              found5 = true;
-                            }
-                            ki5 = ki5 + 1;
-                          }
-                        };
-                        if !found5 {
-                          skeys0.push(sd0.key);
-                          ls.slice_elems.push(sd0.el);
-                          ls.slice_elem_keys.push(sd0.key);
-                        }
-                        si0 = si0 + 1;
+                      inc_warmed = w0e2 == "";
+                    } else {
+                      eprintf("native: warm-from-cache ({} items)\n", piv2.len() as i64);
+                    }
+                    par_warm_replay(ck, mut ls, mut es, 1, wds2, sds2, cds2, eds2);
+                    if inc_hit2 != 0 {
+                      if inc_tables_digest(ls, es) != inc_hit2 {
+                        return Result.Err("inc: warm replay digest drift (remove build/inc to re-mint)");
                       }
-                      let cw0 = cds2.get(oi0).get();
-                      let mut ci0: usize = 0;
-                      while ci0 < cw0.len() {
-                        let cd0 = cw0.get(ci0).get();
-                        let mut found6 = false;
-                        let mut fidx6: usize = 0;
-                        {
-                          let mut ki6: usize = 0;
-                          while ki6 < ckeys0.len() {
-                            if ckeys0.get(ki6).get() == cd0.key {
-                              found6 = true;
-                              fidx6 = ki6;
-                            }
-                            ki6 = ki6 + 1;
-                          }
-                        };
-                        // the single worker's row (identity in
-                        // order) — the found-branch fill rides the
-                        // same law as the strided replay (a rebuild
-                        // echo would miss its map entry otherwise)
-                        while wcmap.len() < 1 {
-                          wcmap.push(Vec.default());
-                        }
-                        let mut wrow: Vec[u32] = wcmap.get(0).get();
-                        while wrow.len() <= cd0.local_id as usize {
-                          wrow.push(0);
-                        }
-                        if found6 {
-                          wrow.set(cd0.local_id as usize, fidx6 as u32);
-                        } else {
-                          ckeys0.push(cd0.key);
-                          wrow.set(cd0.local_id as usize, ls.cmp_keys.len() as u32);
-                          ls.cmp_keys.push(cd0.key);
-                          ls.cmp_lays.push(Layout { key: cd0.key, decl: par_dummy_node(""), home: par_dummy_module(""), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: 0, drop_m: Option.None, acts: Vec.default() });
-                          ls.cmp_plans.push(warm_remap_cplan(cd0.plan, wrow));
-                        }
-                        wcmap.set(0, wrow);
-                        ci0 = ci0 + 1;
+                    } else {
+                      if inc_warmed && inc_seat2 == 1 {
+                        inc_warm_mint(ck, 1, piv2, wds2, sds2, cds2, eds2, inc_tables_digest(ls, es));
                       }
-                      let ew0 = eds2.get(oi0).get();
-                      let mut ei0: usize = 0;
-                      while ei0 < ew0.len() {
-                        let ed0 = ew0.get(ei0).get();
-                        let mut found7 = false;
-                        {
-                          let mut ki7: usize = 0;
-                          while ki7 < ekeys0.len() {
-                            if ekeys0.get(ki7).get() == ed0.key {
-                              found7 = true;
-                            }
-                            ki7 = ki7 + 1;
-                          }
-                        };
-                        if !found7 {
-                          ekeys0.push(ed0.key);
-                          es.push(ed0.elay);
-                        }
-                        ei0 = ei0 + 1;
-                      }
-                      oi0 = oi0 + 1;
                     }
                   }
                 }
@@ -2093,12 +1847,12 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32) -> R
   }
   return Result.Err("native: unreachable");
 }
-struct ParItem {
+pub struct ParItem {
   m: Module,
   d: Node,
   who: string,
 }
-fn par_items(ck: Ck) -> Vec[ParItem] {
+pub fn par_items(ck: Ck) -> Vec[ParItem] {
   let mut items: Vec[ParItem] = Vec.default();
   let mut mi: usize = 0;
   while mi < ck.g.modules.len() {
@@ -2265,55 +2019,7 @@ fn par_w1_worker(k: i32, park: i32, mut ck: Ck, ls: Layouts, es: Vec[ELay], item
         ser_u32(mut out, nd as u32);
         let mut di: usize = pre;
         while di < wlog.len() {
-          let d = wlog.get(di).get();
-          ser_str(mut out, d.key);
-          ser_str(mut out, d.home_path);
-          ser_str(mut out, d.drop_name);
-          ser_u32(mut out, d.local_id);
-          ser_u32(mut out, d.size);
-          ser_u32(mut out, d.offs.len() as u32);
-          let mut oi3: usize = 0;
-          while oi3 < d.offs.len() {
-            ser_u32(mut out, d.offs.get(oi3).get());
-            oi3 = oi3 + 1;
-          }
-          ser_u32(mut out, d.ftys.len() as u32);
-          let mut ti4: usize = 0;
-          while ti4 < d.ftys.len() {
-            ser_ty_rho(mut out, d.ftys.get(ti4).get());
-            ti4 = ti4 + 1;
-          }
-          ser_u8(mut out, d.kind);
-          ser_str(mut out, d.decl_name);
-          ser_u32(mut out, d.args.len() as u32);
-          let mut ai4: usize = 0;
-          while ai4 < d.args.len() {
-            ser_ty_rho(mut out, d.args.get(ai4).get());
-            ai4 = ai4 + 1;
-          }
-          ser_u32(mut out, d.acts.len() as u32);
-          let mut ai: usize = 0;
-          while ai < d.acts.len() {
-            match d.acts.get(ai).get() {
-              WalkAct.WRel(bo) => {
-                ser_u8(mut out, 0);
-                ser_u32(mut out, bo);
-              },
-              WalkAct.WSrel(bo) => {
-                ser_u8(mut out, 1);
-                ser_u32(mut out, bo);
-              },
-              WalkAct.WWrel(bo) => {
-                ser_u8(mut out, 2);
-                ser_u32(mut out, bo);
-              },
-              WalkAct.WArel(bo) => {
-                ser_u8(mut out, 3);
-                ser_u32(mut out, bo);
-              },
-            }
-            ai = ai + 1;
-          }
+          ser_wdelta(mut out, wlog.get(di).get());
           di = di + 1;
         }
         // the slice segment (tag 5)
@@ -2323,9 +2029,7 @@ fn par_w1_worker(k: i32, park: i32, mut ck: Ck, ls: Layouts, es: Vec[ELay], item
         ser_u32(mut out, nsd as u32);
         let mut si2: usize = spre;
         while si2 < slog.len() {
-          ser_str(mut out, slog.get(si2).get().key);
-          ser_ty_rho(mut out, slog.get(si2).get().el);
-          ser_u32(mut out, slog.get(si2).get().local_id);
+          ser_sdelta(mut out, slog.get(si2).get());
           si2 = si2 + 1;
         }
         // the compare segment (tag 6)
@@ -2335,14 +2039,7 @@ fn par_w1_worker(k: i32, park: i32, mut ck: Ck, ls: Layouts, es: Vec[ELay], item
         ser_u32(mut out, ncd as u32);
         let mut ci2: usize = cpre;
         while ci2 < clog.len() {
-          ser_str(mut out, clog.get(ci2).get().key);
-          ser_u32(mut out, clog.get(ci2).get().local_id);
-          ser_u32(mut out, clog.get(ci2).get().plan.len() as u32);
-          let mut pi: usize = 0;
-          while pi < clog.get(ci2).get().plan.len() {
-            ser_cmpslot(mut out, clog.get(ci2).get().plan.get(pi).get());
-            pi = pi + 1;
-          }
+          ser_cdelta(mut out, clog.get(ci2).get());
           ci2 = ci2 + 1;
         }
         // the enum-row segment (tag 7)
@@ -2352,9 +2049,7 @@ fn par_w1_worker(k: i32, park: i32, mut ck: Ck, ls: Layouts, es: Vec[ELay], item
         ser_u32(mut out, ned as u32);
         let mut ei: usize = epre;
         while ei < elog.len() {
-          ser_str(mut out, elog.get(ei).get().key);
-          ser_u32(mut out, elog.get(ei).get().local_id);
-          ser_elay(mut out, elog.get(ei).get().elay);
+          ser_edelta(mut out, elog.get(ei).get());
           ei = ei + 1;
         }
         // the record trailer (tag 3 + the count of segment kinds)
@@ -2532,56 +2227,9 @@ fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: Vec[P
               let mut ds0: Vec[WDelta] = Vec.default();
               let mut di0: u32 = 0;
               while di0 < nd0 {
-                let key0 = rd_str(mut r3);
-                let hp0 = rd_str(mut r3);
-                let dn0 = rd_str(mut r3);
-                let lid0 = rd_u32(mut r3);
-                let wsz0 = rd_u32(mut r3);
-                let nof0 = rd_u32(mut r3);
-                let mut woffs0: Vec[u32] = Vec.default();
-                let mut oi6: u32 = 0;
-                while oi6 < nof0 {
-                  woffs0.push(rd_u32(mut r3));
-                  oi6 = oi6 + 1;
-                }
-                let nft0 = rd_u32(mut r3);
-                let mut wftys0: Vec[Ty] = Vec.default();
-                let mut ti6: u32 = 0;
-                while ti6 < nft0 {
-                  wftys0.push(rd_ty_rho(mut r3));
-                  ti6 = ti6 + 1;
-                }
-                let wkind0 = rd_u8(mut r3);
-                let wdname0 = rd_str(mut r3);
-                let nargs0 = rd_u32(mut r3);
-                let mut wargs0: Vec[Ty] = Vec.default();
-                let mut ai6: u32 = 0;
-                while ai6 < nargs0 {
-                  wargs0.push(rd_ty_rho(mut r3));
-                  ai6 = ai6 + 1;
-                }
-                let na0 = rd_u32(mut r3);
-                let mut acts0: Vec[WalkAct] = Vec.default();
-                let mut ai0: u32 = 0;
-                while ai0 < na0 {
-                  let at0 = rd_u8(mut r3);
-                  let bo0 = rd_u32(mut r3);
-                  if at0 == 0 {
-                    acts0.push(WalkAct.WRel(bo0));
-                  } else {
-                    if at0 == 1 {
-                      acts0.push(WalkAct.WSrel(bo0));
-                    } else {
-                      if at0 == 2 {
-                        acts0.push(WalkAct.WWrel(bo0));
-                      } else {
-                        acts0.push(WalkAct.WArel(bo0));
-                      }
-                    }
-                  }
-                  ai0 = ai0 + 1;
-                }
-                ds0.push(WDelta { key: key0, home_path: hp0, drop_name: dn0, acts: acts0, local_id: lid0, offs: woffs0, ftys: wftys0, size: wsz0, kind: wkind0, decl_name: wdname0, args: wargs0 });
+                let mut d3 = WDelta { key: "", home_path: "", drop_name: "", acts: Vec.default(), local_id: 0, offs: Vec.default(), ftys: Vec.default(), size: 0, kind: 0, decl_name: "", args: Vec.default() };
+                rd_wdelta_into(mut r3, mut d3);
+                ds0.push(d3);
                 di0 = di0 + 1;
               }
               wdeltas.set(oi0, ds0);
@@ -2592,10 +2240,7 @@ fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: Vec[P
               let mut sds0: Vec[SDelta] = Vec.default();
               let mut si0: u32 = 0;
               while si0 < ns0 {
-                let sk0 = rd_str(mut r3);
-                let el0 = rd_ty_rho(mut r3);
-                let slid0 = rd_u32(mut r3);
-                sds0.push(SDelta { key: sk0, el: el0, local_id: slid0 });
+                sds0.push(rd_sdelta(mut r3));
                 si0 = si0 + 1;
               }
               sdeltas.set(oi0, sds0);
@@ -2606,16 +2251,7 @@ fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: Vec[P
               let mut cds0: Vec[CDelta] = Vec.default();
               let mut ci0: u32 = 0;
               while ci0 < nc0 {
-                let ck0 = rd_str(mut r3);
-                let clid0 = rd_u32(mut r3);
-                let np0 = rd_u32(mut r3);
-                let mut pl0: Vec[CmpSlot] = Vec.default();
-                let mut pi0: u32 = 0;
-                while pi0 < np0 {
-                  pl0.push(rd_cmpslot(mut r3));
-                  pi0 = pi0 + 1;
-                }
-                cds0.push(CDelta { key: ck0, plan: pl0, local_id: clid0 });
+                cds0.push(rd_cdelta(mut r3));
                 ci0 = ci0 + 1;
               }
               cdeltas.set(oi0, cds0);
@@ -2626,14 +2262,12 @@ fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: Vec[P
               let mut eds0: Vec[EDelta] = Vec.default();
               let mut ei0: u32 = 0;
               while ei0 < ne0 {
-                let ek0 = rd_str(mut r3);
-                let elid0 = rd_u32(mut r3);
-                match rd_elay(mut r3) {
+                match rd_edelta(mut r3) {
                   Result.Err(_) => {
                     return "par: wave-0 elay decode";
                   },
                   Result.Ok(el0b) => {
-                    eds0.push(EDelta { key: ek0, elay: el0b, local_id: elid0 });
+                    eds0.push(el0b);
                   },
                 }
                 ei0 = ei0 + 1;
@@ -2911,7 +2545,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out) -
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-const INC_VTAG: u64 = 4440703216357825835;
+const INC_VTAG: u64 = 11118125610604173474;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;
@@ -2932,7 +2566,7 @@ fn inc_hex16(v: u64) -> string {
 // through ser_elay). Ids are first-encounter order over exactly
 // these keys and the replay law rebuilds the tables BY KEY, so
 // the key lists are the state a fragment's stamps index into
-fn inc_tables_digest(ls: Layouts, es: Vec[ELay]) -> u64 {
+pub fn inc_tables_digest(ls: Layouts, es: Vec[ELay]) -> u64 {
   let mut b: Vec[u8] = Vec.default();
   let mut wi: usize = 0;
   while wi < ls.walkers.len() {
@@ -3150,6 +2784,459 @@ fn inc_manifest(park: i32, warm: u64, fin: u64, rows: Vec[IncRow]) {
     },
     Result.Ok(_) => {},
   }
+}
+// ---- I-2: THE TABLE REPLAY (warm-from-cache) -------------------------
+// The warm wave is a second full lower whose only product is the
+// four delta streams; this cut persists those streams (beside
+// I-1's records, under the same cache law) and rebuilds the warm
+// tables by REPLAYING them through the very block that replays
+// the live wave's streams — the replay law isolated before any
+// fragment is trusted (I-3). THE GATE (miss-by-default): the
+// version tag, the road, the warm stride (park — the cmp local
+// ids are worker-local), the item count, and THE GRAPH DIGEST
+// (every module's path + file digest in g.modules order — the
+// checked graph's whole identity; the warm tables are a pure
+// function of it) must ALL match, and the fenced checksum must
+// verify; anything else is a silent miss back to today's warm
+// lower. THE SEAT LAW: the read (and the mint) ride fork-capable
+// seats only — the interpreted/wasmtime seats' fork is the stub
+// and their cold sequential road is their pinned law.
+// THE WARM REPLAY, both roads' one seat (extracted from the two
+// inline copies that landed with the symmetric warm): the four
+// homecoming streams replay into THIS frame's tables in ordinal
+// order — instances REBUILT via layout_of_inst_w (real ck, real
+// decls), closure boxes seated as projections, slices/cmps/
+// enums keyed idempotent, first encounter owning the global id.
+// park names the stride the warm workers rode; the cmp rows are
+// worker-local and the remap row is per worker (the single-
+// worker road passes 1, whose stride maps every ordinal to row 0)
+fn par_warm_replay(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], park: i32, wdeltas: Vec[Vec[WDelta]], sdeltas: Vec[Vec[SDelta]], cdeltas: Vec[Vec[CDelta]], edeltas: Vec[Vec[EDelta]]) {
+  let mut rkeys0: Vec[string] = Vec.default();
+  let mut skeys0: Vec[string] = Vec.default();
+  let mut ckeys0: Vec[string] = Vec.default();
+  let mut ekeys0: Vec[string] = Vec.default();
+  // the per-worker local->global cmp rows (the child-id remap's
+  // map; stride k -> row o%park)
+  let mut wcmap: Vec[Vec[u32]] = Vec.default();
+  let mut oi0: usize = 0;
+  while oi0 < wdeltas.len() {
+    let dw0 = wdeltas.get(oi0).get();
+    let mut di0: usize = 0;
+    while di0 < dw0.len() {
+      let d0 = dw0.get(di0).get();
+      let mut found0 = false;
+      {
+        let mut ki0: usize = 0;
+        while ki0 < rkeys0.len() {
+          if rkeys0.get(ki0).get() == d0.key {
+            found0 = true;
+          }
+          ki0 = ki0 + 1;
+        }
+      };
+      if !found0 {
+        rkeys0.push(d0.key);
+        if d0.kind == 1 {
+          let mut home0: Option[Module] = Option.None;
+          {
+            let mut mi0: usize = 0;
+            while mi0 < ck.g.modules.len() {
+              if ck.g.modules.get(mi0).get().path == d0.home_path {
+                home0 = Option.Some(ck.g.modules.get(mi0).get());
+              }
+              mi0 = mi0 + 1;
+            }
+          };
+          match home0 {
+            Option.Some(hm0) => {
+              let mut decl0: Option[Node] = Option.None;
+              {
+                let mut dj0: usize = 0;
+                while dj0 < hm0.pf.decls.len() {
+                  if hm0.pf.decls.get(dj0).get().name == d0.decl_name {
+                    decl0 = Option.Some(hm0.pf.decls.get(dj0).get());
+                  }
+                  dj0 = dj0 + 1;
+                }
+              };
+              match decl0 {
+                Option.Some(dd0) => {
+                  let throwaway0: Vec[WDelta] = Vec.default();
+                  let vv0 = d0.args.items();
+                  let _ = layout_of_inst_w(ck, mut ls, hm0, dd0, vv0, mut throwaway0);
+                },
+                Option.None => {},
+              }
+            },
+            Option.None => {},
+          }
+        } else {
+          let mut lastdot0: i64 = -1;
+          let mut si1: i64 = 0;
+          while si1 < len(d0.drop_name) as i64 {
+            if d0.drop_name[si1 as usize] == 46 {
+              lastdot0 = si1;
+            }
+            si1 = si1 + 1;
+          }
+          let hp0b = if lastdot0 < 0 {
+            ""
+          } else {
+            d0.drop_name[0..lastdot0 as usize]
+          };
+          ls.walkers.push(Layout { key: d0.key, decl: par_dummy_node(""), home: par_dummy_module(hp0b), offs: d0.offs, ftys: d0.ftys, size: d0.size, walker: ls.walkers.len() as u32 + 1, drop_m: Option.None, acts: d0.acts });
+        }
+      }
+      di0 = di0 + 1;
+    }
+    let sw0 = sdeltas.get(oi0).get();
+    let mut si0: usize = 0;
+    while si0 < sw0.len() {
+      let sd0 = sw0.get(si0).get();
+      let mut found5 = false;
+      {
+        let mut ki5: usize = 0;
+        while ki5 < skeys0.len() {
+          if skeys0.get(ki5).get() == sd0.key {
+            found5 = true;
+          }
+          ki5 = ki5 + 1;
+        }
+      };
+      if !found5 {
+        skeys0.push(sd0.key);
+        ls.slice_elems.push(sd0.el);
+        ls.slice_elem_keys.push(sd0.key);
+      }
+      si0 = si0 + 1;
+    }
+    let cw0 = cdeltas.get(oi0).get();
+    let mut ci0: usize = 0;
+    while ci0 < cw0.len() {
+      let cd0 = cw0.get(ci0).get();
+      let mut found6 = false;
+      let mut fidx6: usize = 0;
+      {
+        let mut ki6: usize = 0;
+        while ki6 < ckeys0.len() {
+          if ckeys0.get(ki6).get() == cd0.key {
+            found6 = true;
+            fidx6 = ki6;
+          }
+          ki6 = ki6 + 1;
+        }
+      };
+      // THE CHILD-ID REMAP: grow the owning worker's local->global
+      // row by this seat; the skip fills it too — a cross-worker
+      // first-use (another worker's earlier delta seated the key)
+      // makes this delta the echo, and the owning worker's later
+      // plans reference the key by ITS local id (a map hole would
+      // ride the raw local id). The single-worker road's stride 1
+      // maps every ordinal to row 0 — the identity in order
+      let wown = oi0 % (park as usize);
+      while wcmap.len() <= wown {
+        wcmap.push(Vec.default());
+      }
+      let mut wrow: Vec[u32] = wcmap.get(wown).get();
+      while wrow.len() <= cd0.local_id as usize {
+        wrow.push(0);
+      }
+      if found6 {
+        wrow.set(cd0.local_id as usize, fidx6 as u32);
+      } else {
+        ckeys0.push(cd0.key);
+        wrow.set(cd0.local_id as usize, ls.cmp_keys.len() as u32);
+        ls.cmp_keys.push(cd0.key);
+        ls.cmp_lays.push(Layout { key: cd0.key, decl: par_dummy_node(""), home: par_dummy_module(""), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: 0, drop_m: Option.None, acts: Vec.default() });
+        ls.cmp_plans.push(warm_remap_cplan(cd0.plan, wrow));
+      }
+      wcmap.set(wown, wrow);
+      ci0 = ci0 + 1;
+    }
+    let ew0 = edeltas.get(oi0).get();
+    let mut ei0: usize = 0;
+    while ei0 < ew0.len() {
+      let ed0 = ew0.get(ei0).get();
+      let mut found7 = false;
+      {
+        let mut ki7: usize = 0;
+        while ki7 < ekeys0.len() {
+          if ekeys0.get(ki7).get() == ed0.key {
+            found7 = true;
+          }
+          ki7 = ki7 + 1;
+        }
+      };
+      if !found7 {
+        ekeys0.push(ed0.key);
+        es.push(ed0.elay);
+      }
+      ei0 = ei0 + 1;
+    }
+    oi0 = oi0 + 1;
+  }
+}
+// the seat probe: one fork + immediate exit + reap. 1 = this
+// seat can fork (the warm wave's own road — the cache's seat);
+// 0 = the stub (interpreted/wasmtime) — the cold road, the store
+// never consulted. The probe child touches nothing else
+fn inc_fork_ok() -> i32 {
+  let r = native_fork();
+  if r < 0 {
+    return 0;
+  }
+  if native_getpid() == r {
+    native_exit(0);
+    return 0;
+  }
+  let _ = native_wait();
+  return 1;
+}
+// THE GRAPH DIGEST — the checked graph's whole identity: the
+// version tag, the road, and every loaded module's (path, file
+// digest) in g.modules order. The warm tables are a pure function
+// of exactly this state (the completion law + the symmetric
+// warm), so a digest match makes the cached streams sound by
+// construction; any edit anywhere in the tree moves it. The
+// prelude is the compiler's own embedded text — the version tag
+// owns its drift
+fn inc_graph_digest(ck: Ck) -> u64 {
+  let mut b: Vec[u8] = Vec.default();
+  ser_u64(mut b, INC_VTAG);
+  ser_i32(mut b, ck.road);
+  let mut mi: usize = 0;
+  while mi < ck.g.modules.len() {
+    let m = ck.g.modules.get(mi).get();
+    ser_str(mut b, m.path);
+    match io.read_file(m.path) {
+      Result.Ok(t) => {
+        ser_u64(mut b, fnv_of_text(t));
+      },
+      Result.Err(_) => {
+        // an unreadable file folds 0 on BOTH the mint and the
+        // read (inc_src_digest's own law — never a build error);
+        // a load that succeeded read it moments before, so this
+        // arm is the pathological case and either side's miss is
+        // the safe direction
+        ser_u64(mut b, 0);
+      },
+    }
+    mi = mi + 1;
+  }
+  let bv = b.items();
+  return fnv1a64(bv);
+}
+// the warm streams' persistent form: the manifest's own fence
+// (body-length head + body fnv tail against the mac io seat's
+// no-O_TRUNC open) around schema 1 — the version tag, the road,
+// the stride, the item count, the graph digest, the warm digest
+// the streams rebuild (the belt's compare) — then per ordinal
+// the four delta segments in the wave's own tag layout, closed
+// by the wave's own trailer
+pub fn inc_warm_mint(ck: Ck, park: i32, items: Vec[ParItem], wdeltas: Vec[Vec[WDelta]], sdeltas: Vec[Vec[SDelta]], cdeltas: Vec[Vec[CDelta]], edeltas: Vec[Vec[EDelta]], warm: u64) {
+  let mut body: Vec[u8] = Vec.default();
+  ser_u8(mut body, 1);
+  ser_u64(mut body, INC_VTAG);
+  ser_i32(mut body, ck.road);
+  ser_i32(mut body, park);
+  ser_u32(mut body, items.len() as u32);
+  ser_u64(mut body, inc_graph_digest(ck));
+  ser_u64(mut body, warm);
+  let mut oi: usize = 0;
+  while oi < items.len() {
+    ser_u8(mut body, 4);
+    ser_u32(mut body, oi as u32);
+    let wd = wdeltas.get(oi).get();
+    ser_u32(mut body, wd.len() as u32);
+    let mut di: usize = 0;
+    while di < wd.len() {
+      ser_wdelta(mut body, wd.get(di).get());
+      di = di + 1;
+    }
+    ser_u8(mut body, 5);
+    ser_u32(mut body, oi as u32);
+    let sd = sdeltas.get(oi).get();
+    ser_u32(mut body, sd.len() as u32);
+    let mut si: usize = 0;
+    while si < sd.len() {
+      ser_sdelta(mut body, sd.get(si).get());
+      si = si + 1;
+    }
+    ser_u8(mut body, 6);
+    ser_u32(mut body, oi as u32);
+    let cd = cdeltas.get(oi).get();
+    ser_u32(mut body, cd.len() as u32);
+    let mut ci: usize = 0;
+    while ci < cd.len() {
+      ser_cdelta(mut body, cd.get(ci).get());
+      ci = ci + 1;
+    }
+    ser_u8(mut body, 7);
+    ser_u32(mut body, oi as u32);
+    let ed = edeltas.get(oi).get();
+    ser_u32(mut body, ed.len() as u32);
+    let mut ei: usize = 0;
+    while ei < ed.len() {
+      ser_edelta(mut body, ed.get(ei).get());
+      ei = ei + 1;
+    }
+    oi = oi + 1;
+  }
+  ser_u8(mut body, 3);
+  ser_u32(mut body, items.len() as u32);
+  let bv = body.items();
+  let mut f: Vec[u8] = Vec.default();
+  ser_u32(mut f, body.len() as u32);
+  let mut bi: usize = 0;
+  while bi < body.len() {
+    f.push(body.get(bi).get());
+    bi = bi + 1;
+  }
+  ser_u64(mut f, fnv1a64(bv));
+  let fv = f.items();
+  match io.write_file("build/inc/warm", str_from_bytes(fv, f.len() as i32)) {
+    Result.Err(_) => {
+      eprintf("native: inc warm write failed (build/inc missing?)\n");
+    },
+    Result.Ok(_) => {},
+  }
+}
+// the gated read: on a full gate pass the four streams decode in
+// ordinal order into the caller's pre-sized vecs and the stored
+// warm digest rides home (0 = miss — the caller runs today's
+// warm wave; a partially-filled pass is harmless, the wave
+// overwrites every ordinal as it reads its own records)
+pub fn inc_warm_try(ck: Ck, park: i32, items: Vec[ParItem], mut wdeltas: Vec[Vec[WDelta]], mut sdeltas: Vec[Vec[SDelta]], mut cdeltas: Vec[Vec[CDelta]], mut edeltas: Vec[Vec[EDelta]]) -> u64 {
+  let txt = match io.read_file("build/inc/warm") {
+    Result.Err(_) => {
+      return 0;
+    },
+    Result.Ok(t) => {
+      t
+    },
+  };
+  let mut r = rd_new_v(txt);
+  let blen = rd_u32(mut r);
+  if r.err != "" || blen as usize + 12 != len(txt) {
+    return 0;
+  }
+  // the body's fnv fence: recompute over the declared body slice
+  // and compare the trailing u64
+  let mut hh: u64 = 14695981039346656037;
+  {
+    let mut i: usize = 0;
+    while i < blen as usize {
+      hh = (hh ^ txt[4 + i] as u64) * 1099511628211;
+      i = i + 1;
+    }
+  };
+  let mut tb: Vec[u8] = Vec.default();
+  ser_u64(mut tb, hh);
+  let tbv = tb.items();
+  let mut ok = true;
+  {
+    let mut i: usize = 0;
+    while i < 8 {
+      if txt[4 + blen as usize + i] != tbv[i] {
+        ok = false;
+      }
+      i = i + 1;
+    }
+  };
+  if !ok {
+    return 0;
+  }
+  // the header gate — every field must match this build
+  if rd_u8(mut r) != 1 {
+    return 0;
+  }
+  if rd_u64(mut r) != INC_VTAG {
+    return 0;
+  }
+  if rd_i32(mut r) != ck.road {
+    return 0;
+  }
+  if rd_i32(mut r) != park {
+    return 0;
+  }
+  if rd_u32(mut r) != items.len() as u32 {
+    return 0;
+  }
+  if rd_u64(mut r) != inc_graph_digest(ck) {
+    return 0;
+  }
+  let warm = rd_u64(mut r);
+  if r.err != "" {
+    return 0;
+  }
+  // the streams: per ordinal exactly the four segments, keyed by
+  // the ordinal stamp, closed by the trailer with nothing left
+  let mut oi: usize = 0;
+  while oi < items.len() {
+    let mut seg = 0;
+    while seg < 4 {
+      let tag = rd_u8(mut r);
+      if tag != 4 + seg as u8 || rd_u32(mut r) != oi as u32 {
+        return 0;
+      }
+      let n = rd_u32(mut r);
+      if seg == 0 {
+        let mut ds: Vec[WDelta] = Vec.default();
+        let mut di: u32 = 0;
+        while di < n {
+          let mut d3 = WDelta { key: "", home_path: "", drop_name: "", acts: Vec.default(), local_id: 0, offs: Vec.default(), ftys: Vec.default(), size: 0, kind: 0, decl_name: "", args: Vec.default() };
+          rd_wdelta_into(mut r, mut d3);
+          ds.push(d3);
+          di = di + 1;
+        }
+        wdeltas.set(oi, ds);
+      } else {
+        if seg == 1 {
+          let mut ds2: Vec[SDelta] = Vec.default();
+          let mut si: u32 = 0;
+          while si < n {
+            ds2.push(rd_sdelta(mut r));
+            si = si + 1;
+          }
+          sdeltas.set(oi, ds2);
+        } else {
+          if seg == 2 {
+            let mut ds3: Vec[CDelta] = Vec.default();
+            let mut ci: u32 = 0;
+            while ci < n {
+              ds3.push(rd_cdelta(mut r));
+              ci = ci + 1;
+            }
+            cdeltas.set(oi, ds3);
+          } else {
+            let mut ds4: Vec[EDelta] = Vec.default();
+            let mut ei: u32 = 0;
+            while ei < n {
+              match rd_edelta(mut r) {
+                Result.Err(_) => {
+                  return 0;
+                },
+                Result.Ok(ed2) => {
+                  ds4.push(ed2);
+                },
+              }
+              ei = ei + 1;
+            }
+            edeltas.set(oi, ds4);
+          }
+        }
+      }
+      if r.err != "" {
+        return 0;
+      }
+      seg = seg + 1;
+    }
+    oi = oi + 1;
+  }
+  if rd_u8(mut r) != 3 || rd_u32(mut r) != items.len() as u32 || r.err != "" || r.at != 4 + blen as usize {
+    return 0;
+  }
+  return warm;
 }
 // the wave-2 worker: isel the strided fns into private Asms,
 // serialize the fragments, write, exit

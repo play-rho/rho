@@ -83,6 +83,9 @@ fn main() -> i32 {
       // the sequential law; the wasm road's dummy anchors answer
       // -1 and any fork falls back mid-flight)
       let mut park: i32 = 0;
+      // the I-2 knob's default: the read rides, a miss is the
+      // warm-lower road (the artifact cannot move — the byte law)
+      let mut inc: i32 = 1;
       let mut setn: Vec[string] = Vec.default();
       let mut setv: Vec[string] = Vec.default();
       let mut exports: Vec[string] = Vec.default();
@@ -102,54 +105,68 @@ fn main() -> i32 {
         // TARGET: (no value) is the wrapper's --target= typo
         let is_target = len(l) >= 7 && l[0] == 84 && l[1] == 65 && l[2] == 82 && l[3] == 71 && l[4] == 69 && l[5] == 84 && l[6] == 58;
         let is_park = len(l) >= 5 && l[0] == 80 && l[1] == 65 && l[2] == 82 && l[3] == 75 && l[4] == 58;
-        if is_filter {
-          filter = l[7..len(l) as usize];
-        } else {
-          if is_flags {
-            flags = flags + l[6..len(l) as usize];
+        // INC:0|1 — the I-2 knob (the warm-from-cache read; 1 is
+        // the default — a miss is today's warm-lower road, so the
+        // artifact cannot move; 0 pins the warm lower for the
+        // byte-law pair's cold column)
+        let is_inc = len(l) >= 4 && l[0] == 73 && l[1] == 78 && l[2] == 67 && l[3] == 58;
+        if is_inc {
+          let iv = l[4..len(l) as usize];
+          if len(iv) > 0 && iv[0] == 48 {
+            inc = 0;
           } else {
-            if is_set {
-              // SET:k=v — one override per line
-              let rest = l[4..len(l) as usize];
-              let mut eq: usize = 0;
-              let mut seen = false;
-              let mut q: usize = 0;
-              while q < len(rest) {
-                if rest[q] == 61 {
-                  eq = q;
-                  seen = true;
-                }
-                q = q + 1;
-              }
-              if seen && eq > 0 {
-                setn.push(rest[0..eq]);
-                setv.push(rest[eq + 1..len(rest) as usize]);
-              }
+            inc = 1;
+          }
+        } else {
+          if is_filter {
+            filter = l[7..len(l) as usize];
+          } else {
+            if is_flags {
+              flags = flags + l[6..len(l) as usize];
             } else {
-              if is_export {
-                exports.push(l[7..len(l) as usize]);
-              } else {
-                if is_target {
-                  target_seen = true;
-                  if len(l) > 7 {
-                    target = l[7..len(l) as usize];
+              if is_set {
+                // SET:k=v — one override per line
+                let rest = l[4..len(l) as usize];
+                let mut eq: usize = 0;
+                let mut seen = false;
+                let mut q: usize = 0;
+                while q < len(rest) {
+                  if rest[q] == 61 {
+                    eq = q;
+                    seen = true;
                   }
+                  q = q + 1;
+                }
+                if seen && eq > 0 {
+                  setn.push(rest[0..eq]);
+                  setv.push(rest[eq + 1..len(rest) as usize]);
+                }
+              } else {
+                if is_export {
+                  exports.push(l[7..len(l) as usize]);
                 } else {
-                  if is_park {
-                    let pv = l[5..len(l) as usize];
-                    let mut pk: i32 = 0;
-                    let mut qi: usize = 0;
-                    while qi < len(pv) {
-                      if pv[qi] >= 48 && pv[qi] <= 57 {
-                        pk = pk * 10 + (pv[qi] as i32 - 48);
-                      }
-                      qi = qi + 1;
+                  if is_target {
+                    target_seen = true;
+                    if len(l) > 7 {
+                      target = l[7..len(l) as usize];
                     }
-                    park = pk;
                   } else {
-                    if len(l) > 0 {
-                      paths[npaths as usize] = l;
-                      npaths = npaths + 1;
+                    if is_park {
+                      let pv = l[5..len(l) as usize];
+                      let mut pk: i32 = 0;
+                      let mut qi: usize = 0;
+                      while qi < len(pv) {
+                        if pv[qi] >= 48 && pv[qi] <= 57 {
+                          pk = pk * 10 + (pv[qi] as i32 - 48);
+                        }
+                        qi = qi + 1;
+                      }
+                      park = pk;
+                    } else {
+                      if len(l) > 0 {
+                        paths[npaths as usize] = l;
+                        npaths = npaths + 1;
+                      }
                     }
                   }
                 }
@@ -220,7 +237,7 @@ fn main() -> i32 {
         // table, the Mach-O64 writer; the artifact is
         // <stem>.mac-arm64 (exec'd directly on the darwin host)
         if target == "native-mac-arm64" {
-          match par.build_native_os_par(live[0], "arm64", 1, park) {
+          match par.build_native_os_par(live[0], "arm64", 1, park, inc) {
             Result.Err(e) => {
               eprintf("{}: {}\n", live[0], e);
               return 1;
