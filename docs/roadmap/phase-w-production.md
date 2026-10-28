@@ -755,6 +755,22 @@ TODO items (in rough value order, none scheduled yet):
 
 ## The 0.3.x/0.4.0 additions — the runtime-surface register (2026-10-28, session 95, user directive)
 
+- [ ] **W.rm (0.3.x, small) — THE io.remove SEAT**: std.io has
+  read/write but no remove, so the fork-parallel build's
+  per-ordinal wave files (`build/parw0_/parw1_/parw2_<k>_<pid>_<ord>`)
+  accumulate across builds — the pid suffix is load-bearing
+  (concurrent battery waves fork sibling broods that would
+  collide on deterministic names), so the sweep must be a real
+  seat, not a naming change: `io.remove(path)` on every road
+  (boot's C seat, the self wasm VM's unlink twin, the native
+  unlink syscalls on all three lanes), both-arch battery rows,
+  the port map row — then the par waves unlink each record after
+  the parent reads it (and the store's unreferenced-record sweep
+  at mint, incremental.md §4's registered-but-unbuilt law, rides
+  the same seat). Registered 2026-10-28 (session 97; the
+  accumulation measured ~hundreds of files per session, build/
+  is ignored, `make clean` is the manual valve — hygiene, not
+  correctness).
 - [ ] **W.weak (0.3.x, additive) — WEAK REFERENCES LAND THE SPEC'S
   OWN PROMISE**: §1.1 has carried weak views since 0.1.0 — the
   block header's `wrc` at offset 4, the Drop-time negative

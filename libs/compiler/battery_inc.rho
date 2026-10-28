@@ -35,6 +35,7 @@ use par;
 use par.ParItem;
 use par.IncRow;
 use par.ParW1Out;
+use par.SrcCache;
 use par.INC_VTAG;
 use ckcache.fnv_of_text;
 use std.hash.fnv1a64;
@@ -315,9 +316,10 @@ test "inc: the wave-1 mint persists one record per item plus the manifest" {
   let eds: Vec[Vec[EDelta]] = Vec.default();
   let pipeds = inc_wave1(ck, items, ls, es, mut wds, mut sds, mut cds, mut eds);
   let mut rows: Vec[IncRow] = Vec.default();
+  let mut mcache = SrcCache { path: "", text: "" };
   let mut mi: usize = 0;
   while mi < items.len() {
-    let me = par.inc_mint_one(items, mi, pipeds.get(mi).get(), wds.get(mi).get(), sds.get(mi).get(), cds.get(mi).get(), eds.get(mi).get(), ls, wb, sb, cb, warm, mut rows);
+    let me = par.inc_mint_one(mut mcache, items, mi, pipeds.get(mi).get(), wds.get(mi).get(), sds.get(mi).get(), cds.get(mi).get(), eds.get(mi).get(), ls, wb, sb, cb, warm, mut rows);
     if me != "" {
       panic(me);
     }
@@ -370,9 +372,10 @@ test "inc: the gated read resolves every item (the decoded fragment is the mint'
     let edsm: Vec[Vec[EDelta]] = Vec.default();
     let pipedm = inc_wave1(ck, items, lsm, esm, mut wdsm, mut sdsm, mut cdsm, mut edsm);
     let mut rowsm: Vec[IncRow] = Vec.default();
+    let mut mcachem = SrcCache { path: "", text: "" };
     let mut mi: usize = 0;
     while mi < items.len() {
-      let me = par.inc_mint_one(items, mi, pipedm.get(mi).get(), wdsm.get(mi).get(), sdsm.get(mi).get(), cdsm.get(mi).get(), edsm.get(mi).get(), lsm, wbm, sbm, cbm, wm, mut rowsm);
+      let me = par.inc_mint_one(mut mcachem, items, mi, pipedm.get(mi).get(), wdsm.get(mi).get(), sdsm.get(mi).get(), cdsm.get(mi).get(), edsm.get(mi).get(), lsm, wbm, sbm, cbm, wm, mut rowsm);
       if me != "" {
         panic(me);
       }
@@ -460,9 +463,10 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
     let edsm: Vec[Vec[EDelta]] = Vec.default();
     let pipedm = inc_wave1(ck, items, lsm, esm, mut wdsm, mut sdsm, mut cdsm, mut edsm);
     let mut rowsm: Vec[IncRow] = Vec.default();
+    let mut mcachem = SrcCache { path: "", text: "" };
     let mut mi: usize = 0;
     while mi < items.len() {
-      let me = par.inc_mint_one(items, mi, pipedm.get(mi).get(), wdsm.get(mi).get(), sdsm.get(mi).get(), cdsm.get(mi).get(), edsm.get(mi).get(), lsm, wbm, sbm, cbm, wm, mut rowsm);
+      let me = par.inc_mint_one(mut mcachem, items, mi, pipedm.get(mi).get(), wdsm.get(mi).get(), sdsm.get(mi).get(), cdsm.get(mi).get(), edsm.get(mi).get(), lsm, wbm, sbm, cbm, wm, mut rowsm);
       if me != "" {
         panic(me);
       }
@@ -482,7 +486,8 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
   // key (the manifest's own addressing)
   let it0 = items.get(0).get();
   let nkey = ir.ir_fn_name(it0.m, it0.d);
-  let sdig = par.inc_src_digest(it0);
+  let dcache = SrcCache { path: "", text: "" };
+  let sdig = par.inc_src_digest(mut dcache, it0);
   let mut kb: Vec[u8] = Vec.default();
   driver.ser_str(mut kb, nkey);
   driver.ser_u64(mut kb, sdig);

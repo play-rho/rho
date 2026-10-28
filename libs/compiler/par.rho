@@ -2389,6 +2389,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
     return "";
   }
   let mut inc_bad = false;
+  let mut inc_cache = SrcCache { path: "", text: "" };
   let mut inc_rows: Vec[IncRow] = out.inc;
   let mut k: i32 = 0;
   let mut forked: i32 = 0;
@@ -2607,7 +2608,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
               // it under its content key (a write failure stops
               // the mint softly; the wave itself never reads it)
               if !inc_bad {
-                let me = inc_mint_one(items, oi, out.frags.get(oi).get(), out.deltas.get(oi).get(), out.slices.get(oi).get(), out.cmps.get(oi).get(), out.enums.get(oi).get(), ls, inc_wbase, inc_sbase, inc_cbase, out.inc_warm, mut inc_rows);
+                let me = inc_mint_one(mut inc_cache, items, oi, out.frags.get(oi).get(), out.deltas.get(oi).get(), out.slices.get(oi).get(), out.cmps.get(oi).get(), out.enums.get(oi).get(), ls, inc_wbase, inc_sbase, inc_cbase, out.inc_warm, mut inc_rows);
                 if me != "" {
                   eprintf("native: inc mint stopped: {}\n", me);
                   inc_bad = true;
@@ -2634,7 +2635,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 10937926871867415249;
+pub const INC_VTAG: u64 = 459579546877596430;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;
@@ -2734,15 +2735,30 @@ fn inc_src_extent(it: ParItem, srclen: usize) -> usize {
 // alone (the prelude text is a function of the compiler itself;
 // the version tag owns its drift). An unreadable file folds the
 // name alone, never a build error
-fn inc_src_digest(it: ParItem) -> u64 {
-  let src = if it.m.path == "<prelude>" {
-    ""
-  } else {
-    match io.read_file(it.m.path) {
-      Result.Ok(t) => t,
-      Result.Err(_) => "",
-    }
-  };
+// THE ONE-ENTRY FILE CACHE: par_items walks modules contiguously,
+// so consecutive items share one source file — digesting per item
+// re-read it whole every time and the churn (measured: the
+// 2642-item self tree, ~100-500KB per read) pushed the mint
+// build's isel tail over the 2GiB window ceiling (the OOM find,
+// the selftree pair's first flight). The last (path, text) pair
+// serves the whole run; a miss re-reads
+pub struct SrcCache {
+  path: string,
+  text: string,
+}
+fn inc_src_digest(mut cache: SrcCache, it: ParItem) -> u64 {
+  if it.m.path != cache.path {
+    cache.text = if it.m.path == "<prelude>" {
+      ""
+    } else {
+      match io.read_file(it.m.path) {
+        Result.Ok(t) => t,
+        Result.Err(_) => "",
+      }
+    };
+    cache.path = it.m.path;
+  }
+  let src = cache.text;
   let mut b: Vec[u8] = Vec.default();
   let off = it.d.span.off as usize;
   let end = inc_src_extent(it, len(src));
@@ -2769,12 +2785,12 @@ fn inc_touch(mut ts: Vec[string], k: string) {
 // mint one item: the store record from the replay's own pieces
 // (the fragment still worker-local — the store's law), persisted
 // under its content key, plus the manifest row
-fn inc_mint_one(items: Vec[ParItem], oi: usize, fns: Vec[IrFunc], wds: Vec[WDelta], sds: Vec[SDelta], cds: Vec[CDelta], eds: Vec[EDelta], ls: Layouts, wbase: u32, sbase: u32, cbase: u32, warm: u64, mut rows: Vec[IncRow]) -> string {
+fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Vec[IrFunc], wds: Vec[WDelta], sds: Vec[SDelta], cds: Vec[CDelta], eds: Vec[EDelta], ls: Layouts, wbase: u32, sbase: u32, cbase: u32, warm: u64, mut rows: Vec[IncRow]) -> string {
   let it = items.get(oi).get();
   let inh = inc_inh_of(fns, ls, wbase, sbase, cbase);
   let rb = inc_rec_build(oi as u32, fns, wds, sds, cds, eds, inh);
   let nkey = ir_fn_name(it.m, it.d);
-  let sdig = inc_src_digest(it);
+  let sdig = inc_src_digest(mut cache, it);
   // the record's content key: the name key + the source digest +
   // the version tag + the warm digest. The park never rides the
   // key — the byte law makes records road-interchangeable; the
@@ -3485,13 +3501,14 @@ fn inc_frag_try(items: Vec[ParItem], warm: u64, ls: Layouts, mut out: ParW1Out, 
   let wbase = ls.walkers.len() as u32;
   let sbase = ls.slice_elem_keys.len() as u32;
   let cbase = ls.cmp_keys.len() as u32;
+  let mut cache = SrcCache { path: "", text: "" };
   let mut nhit: i32 = 0;
   let mut oi: usize = 0;
   while oi < items.len() {
     skip.push(0);
     let it = items.get(oi).get();
     let nkey = ir_fn_name(it.m, it.d);
-    let sdig = inc_src_digest(it);
+    let sdig = inc_src_digest(mut cache, it);
     // the row: name + source digest (the rpath compare below
     // re-derives the whole content key — belt over belt)
     let mut row_i: i64 = -1;

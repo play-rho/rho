@@ -35,6 +35,8 @@ not session logs — entries do NOT land here:
 
 | file | span | lines | what it holds |
 | --- | --- | ---: | --- |
+| [`2026-10-24--10-27-fn2-arc-record.md`](status-log/2026-10-24--10-27-fn2-arc-record.md) | 2026-10-24 … 10-27 | 1009 | the Fn2 seat arc's landed record (sessions 88–94: the first native child's flight, its six latent defects, the memory wall) — moved verbatim at the 1,400-line soft cut, session 97 |
+
 | [`2026-10-13--10-21-n1.0-record.md`](status-log/2026-10-13--10-21-n1.0-record.md) | 2026-10-13 … 10-21 | 792 | the N1.0 row's post-D2 landed record (the regrew body moved verbatim at the 1,400-line soft cut, session 78's review) |
 | [`2026-10-13--10-15-n1.1-slices.md`](status-log/2026-10-13--10-15-n1.1-slices.md) | 2026-10-13 … 10-15 | 812 | the N1.1 landed records (N1.1a → the session-53 boundary audit) |
 | [`2026-10-15--10-16-n1.1-slices-2.md`](status-log/2026-10-15--10-16-n1.1-slices-2.md) | 2026-10-15 … 10-16 | 459 | the N1.1 landed records 2 (sessions 53–57: the hash walker engine, the statics, the ring's check blockers, the frozen-literal bridge, the unsigned heap law) |
