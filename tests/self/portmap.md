@@ -188,6 +188,10 @@ carry the reason (boot-internal assertion, corpus-covered).
 | testrun | concurrent_marker_malformed_refuses |  |  |
 | testrun | concurrent_expect_conflict_refuses |  |  |
 | testrun | concurrent_final_must_be_line_aligned |  |  |
+| testrun | probe_heap_appends_pin_line |  |  |
+| testrun | probe_heap_passes_with_right_pin |  |  |
+| testrun | probe_heap_malformed_refuses |  |  |
+| testrun | probe_heap_conflicts_refuse |  |  |
 | testrun | file_err_golden |  |  |
 | testrun | file_compile_fail_reports_diag |  |  |
 | testrun | expect_ok |  |  |
