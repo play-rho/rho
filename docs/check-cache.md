@@ -268,7 +268,48 @@ shape: ckcache off = today's byte-identical road).
   interface-digest battery's red/green is pure digest compare. Byte-
   law tie-in: none needed beyond the standing pair (the mint writes
   files only). Risk: nil.
-- **C-2 — THE RECORD REPLAY (conservative).** Mint full records
+  **LANDED 2026-10-29 (session 95, the ckdigest verb).**
+  **C-2a LANDED 2026-10-29 (session 100) — THE RECORD MINT
+  (inert)**: the check walk now OBSERVES itself — a collector
+  (`ck.rec`, reset per module in `check_all`, closed into
+  `ck.recs` in g.modules order) logs one row per mutation the
+  walk applies to the lower's input: the fold delta
+  (`fold_consts`'s puts; the prelude seed and `--set` puts sit
+  before check_all and ride the key, never a row), the impl
+  stamps (materialized trait defaults, receiver stamps, owner-
+  generics grafts, Self pins — keyed by the impl decl's span
+  seat, the checker's own law that trait impls live in the
+  target's home module keeping every stamp inside one module),
+  the one body-level mutation (`e.texprs = [w]` on the
+  self-less generic associated call, §25's want-driven instance
+  — `Vec.default()`'s own form — addressed by span.off, the
+  tail_offs identity law), and the ginst stream (mint logged AT
+  THE REGISTRY PUSH so the enclosing seat precedes its nested
+  mints — the stream's order IS the registry's growth order;
+  dedupe hits log the inherit). The codec lives in ckcache.rho
+  (the extraction law holds — byte helpers local, PINNED
+  against driver's ser_* by a battery row; the Ty codec covers
+  every variant; the CVal codec rides `std.wasm.f64_bits` and
+  the INVERSE moved to std.wasm as f64_from_bits, single-sited
+  out of driver/irser — backends/wasm/code.rho's older twin
+  stays registered debt, untouched). The file form: one record
+  per module at `build/ck/rec_<hex16(key)>` under C-1's own
+  key law — schema byte, the streams plus the home-attributed
+  statics/tests rows, an fnv trailer; the ckdigest verb mints
+  them beside the manifest (a missing build/ck is a soft note —
+  the interpreted roads cannot mkdir; CACHE_VER rides ck2).
+  Proof: battery_ckcache 7/7 (the pin row; the Ty/CVal
+  round-trips; the record round-trip with rot refused at
+  head/body/tail and truncation refused; the collector's SHAPE
+  over a standing fixture — trait default + both methods'
+  stamps + mint-then-inherit + the Vec.default texprs stamp +
+  the mint stream an in-order subsequence of the live registry;
+  determinism; the edit-sensitivity law — a dep BODY edit
+  leaves every record byte standing, a VALUE edit moves its own
+  fold row), the fixture mint byte-identical across runs, and
+  the whole battery set green (the collector never feeds back).
+  The replay is C-2b's.
+- **C-2b — THE RECORD REPLAY (conservative).** Mint full records
   (stamps, folds, statics/tests/warns, ginst deltas WITH the
   fold-prefix and order-frame in the key); on a WHOLE-GRAPH key hit,
   replay all records in order; any element mismatch → full cold

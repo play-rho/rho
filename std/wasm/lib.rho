@@ -118,6 +118,55 @@ pub fn f64_bits(v: f64) -> u64 {
   let shift = sh as u64;
   return sign << 63 | sig >> shift;
 }
+// the inverse (moved from driver/irser's local twin, C-2a: the
+// check-record's VF payloads decode here — single-sited beside
+// its own encoder; backends/wasm/code.rho's older twin is
+// pre-existing debt, untouched by that cut)
+pub fn f64_from_bits(b: u64) -> f64 {
+  let sign = b >> 63;
+  let be = b >> 52 & 2047;
+  let mant = b & 4503599627370495;
+  if be == 2047 {
+    if mant == 0 {
+      let mut inf = 1.7976931348623157e308 * 2.0;
+      if sign == 1 {
+        inf = -inf;
+      }
+      return inf;
+    }
+    return 0.0 / 0.0;
+  }
+  let mut v: f64 = 0.0;
+  if be == 0 {
+    v = mant as f64;
+    let mut i: i32 = 0;
+    while i < 1074 {
+      v = v * 0.5;
+      i = i + 1;
+    }
+  } else {
+    let sig = (mant + 4503599627370496) as f64;
+    v = sig;
+    let e2 = be as i32 - 1075;
+    if e2 >= 0 {
+      let mut i: i32 = 0;
+      while i < e2 {
+        v = v * 2.0;
+        i = i + 1;
+      }
+    } else {
+      let mut i: i32 = 0;
+      while i < -e2 {
+        v = v * 0.5;
+        i = i + 1;
+      }
+    }
+  }
+  if sign == 1 {
+    v = -v;
+  }
+  return v;
+}
 // The same walk in f64 space (f32 -> f64 is exact); the f32
 // significand scaled by 2^23 is an exact integer below 2^24.
 pub fn f32_bits(v: f32) -> u32 {

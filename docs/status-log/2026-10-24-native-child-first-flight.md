@@ -15,6 +15,57 @@ index is [docs/status-log.md](../status-log.md); the roadmap index is
 
 ---
 
+### Session 100 (2026-10-29, night II): C-2a — THE CHECK-RECORD MINT (inert)
+
+The check-cache arc's second cut, landed per §6's registered
+split: the check walk now OBSERVES itself. A collector rides Ck
+(`ck.rec`, opened per module in check_all, closed into `ck.recs`
+in g.modules order) and logs one row per mutation the walk applies
+to the lower's input — the fold delta (fold_consts's puts), the
+impl stamps (materialized trait defaults, receiver stamps,
+owner-generics grafts, Self pins — keyed by the impl's span seat;
+the checker's own law that trait impls live in the target's HOME
+MODULE keeps every stamp inside one module's record), the ONE
+body-level mutation (e.texprs on the self-less generic associated
+call, §25's want-driven instance, addressed by span.off — the
+tail_offs identity law), and the ginst stream (the mint logged AT
+THE REGISTRY PUSH so nested mints ride inline after their
+enclosing seat; dedupe hits log the inherit — the stream's order
+IS the registry's growth order). The codec lives in ckcache.rho:
+local byte helpers PINNED against driver's ser_* by a battery row
+(the extraction law's price, paid visibly), a Ty codec over every
+variant, the CVal codec on std.wasm.f64_bits — and f64's INVERSE
+moved to std.wasm as f64_from_bits, single-sited out of
+driver/irser (backends/wasm/code.rho's older twin stays registered
+debt). One record per module at build/ck/rec_<hex16(key)> under
+C-1's key law, schema byte + streams + home-attributed
+statics/tests rows + an fnv trailer; the ckdigest verb mints them
+beside the manifest (a missing build/ck dir is a soft note — the
+interpreted roads cannot mkdir). CACHE_VER rides ck2; INC_VTAG
+14174027458157718401. Proofs: battery_ckcache 7/7 — the pin row,
+the Ty/CVal round-trips, the record round-trip (rot refused at
+head/body/tail, truncation refused), the collector's SHAPE over a
+standing fixture (trait default + both methods' stamps +
+mint-then-inherit + the Vec.default texprs stamp + the mint
+stream an in-order subsequence of the live registry), determinism
+(two checks, identical bytes), and the edit-sensitivity law (a
+dep BODY edit leaves every record byte standing — C-2's win's own
+precondition; a VALUE edit moves its own fold row). The fixture
+mint is byte-identical across runs; the whole battery set re-ran
+green (the collector never feeds back into the walk). The replay
+is C-2b's, the timing cut the arc exists for.
+
+finds on the way: rho's grammar laws the fixture taught the hard
+way — trait members comma-separate, struct methods are FREE fns
+named Owner.method, `make` is a keyword (an associated fn may not
+take the name), impl targets take TYPE VARIABLES not concrete
+instantiations, and the checker's cross-module generic inference
+refusal (f57264a's registered row) reaches the fixture's first
+form too — the §25 texprs stamp's real trigger is the zero-arg
+self-less generic associated call, `Vec.default()`'s own shape.
+
+---
+
 ### Session 100 (2026-10-29, night): I-4 cut 4 LANDED (the id rows) + the tree pair as a standing tool
 
 Cut 4 — THE ID ROWS — landed as `3b3216b` after a full review

@@ -18,6 +18,7 @@ use std.collections.Vec;
 use std.hash.fnv1a64;
 use ckcache.fnv_of_text;
 use std.wasm.f64_bits;
+use std.wasm.f64_from_bits;
 use ir.IrFunc;
 use ir.Inst;
 use ir.IrOp;
@@ -645,51 +646,6 @@ pub fn rd_ty(mut r: RdRec) -> IrTy {
   r.err = "irser: bad ty tag";
   return IrTy.I32;
 }
-pub fn f64_of_bits(b: u64) -> f64 {
-  let sign = b >> 63;
-  let be = b >> 52 & 2047;
-  let mant = b & 4503599627370495;
-  if be == 2047 {
-    if mant == 0 {
-      let mut inf = 1.7976931348623157e308 * 2.0;
-      if sign == 1 {
-        inf = -inf;
-      }
-      return inf;
-    }
-    return 0.0 / 0.0;
-  }
-  let mut v: f64 = 0.0;
-  if be == 0 {
-    v = mant as f64;
-    let mut i: i32 = 0;
-    while i < 1074 {
-      v = v * 0.5;
-      i = i + 1;
-    }
-  } else {
-    let sig = (mant + 4503599627370496) as f64;
-    v = sig;
-    let e2 = be as i32 - 1075;
-    if e2 >= 0 {
-      let mut i: i32 = 0;
-      while i < e2 {
-        v = v * 2.0;
-        i = i + 1;
-      }
-    } else {
-      let mut i: i32 = 0;
-      while i < -e2 {
-        v = v * 0.5;
-        i = i + 1;
-      }
-    }
-  }
-  if sign == 1 {
-    v = -v;
-  }
-  return v;
-}
 pub fn rd_val(mut r: RdRec) -> Val {
   let t = rd_u8(mut r);
   if t == 0 {
@@ -699,7 +655,7 @@ pub fn rd_val(mut r: RdRec) -> Val {
     return Val.I64(rd_i64(mut r));
   }
   if t == 2 {
-    return Val.F64v(f64_of_bits(rd_u64(mut r)));
+    return Val.F64v(f64_from_bits(rd_u64(mut r)));
   }
   if t == 3 {
     return Val.StrV(rd_str(mut r));

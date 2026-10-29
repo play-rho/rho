@@ -1,0 +1,717 @@
+// battery_ckcache — the check-record codec's own rows (C-2a,
+// docs/check-cache.md §6): the byte helpers pinned against
+// driver's ser_* (the extraction law's price — a drift is a red
+// battery, never silent divergence), the Ty and CVal codecs
+// round-tripping every variant, the record's own round-trip with
+// rot refused at head/body/tail, the collector's SHAPE over a
+// standing fixture tree (trait default + impl stamps + generic
+// calls minting and inheriting), the mint's determinism, and the
+// edit-sensitivity law (a dep BODY edit leaves the consumer's
+// record bytes standing; a dep VALUE edit moves the dep's own
+// rows). The mint is INERT BY LAW — no row here reads a record
+// through the build; the replay is C-2b's and brings its own.
+use std.io;
+use std.collections.Vec;
+use modsys;
+use check;
+use check.Ck;
+use check.CVal;
+use check.CkRec;
+use check.CkFold;
+use check.CkNamed;
+use check.CkGraft;
+use check.CkPin;
+use check.CkSpan;
+use check.CkGi;
+use ckcache;
+use ckcache.DecRec;
+use ckcache.CkRd;
+use parse.GParam;
+use ckcache.StRow;
+use ckcache.TsRow;
+use ty;
+use ty.Ty;
+use driver.ser_u8;
+use driver.ser_u32;
+use driver.ser_u64;
+use driver.ser_str;
+use std.wasm.f64_bits;
+
+// ---- the fixture tree (battery_front's ckb form: files under
+// build/, the importer's dir resolves the dep) -----------------------------
+fn ckt_put(name: string, text: string) {
+  match io.write_file("build/" + name, text) {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      panic("ckt fixture: " + e);
+    },
+  }
+}
+// the battery's own one-shot splice (rho strings have no replace;
+// the fixture edits are single-occurrence by construction)
+fn ckt_swap(s: string, from: string, to: string) -> string {
+  let nf = len(from);
+  let mut i: usize = 0;
+  while i + nf <= len(s) {
+    let mut eq = true;
+    let mut j: usize = 0;
+    while j < nf {
+      if s[i + j] != from[j] {
+        eq = false;
+      }
+      j = j + 1;
+    }
+    if eq {
+      let mut out: Vec[u8] = Vec.default();
+      let mut k: usize = 0;
+      while k < i {
+        out.push(s[k]);
+        k = k + 1;
+      }
+      let mut k2: usize = 0;
+      while k2 < len(to) {
+        out.push(to[k2]);
+        k2 = k2 + 1;
+      }
+      let mut k3: usize = i + nf;
+      while k3 < len(s) {
+        out.push(s[k3]);
+        k3 = k3 + 1;
+      }
+      return str_from_bytes(out.items(), out.len() as i32);
+    }
+    i = i + 1;
+  }
+  panic("ckt_swap: the needle is absent");
+}
+const CKT_DEP: string = "pub struct Box[T] {\n  pub v: T,\n}\npub fn Box.getv(self) -> T {\n  return self.v;\n}\npub trait Show {\n  fn show(self) -> string,\n  fn tag(self) -> string {\n    return \"box\";\n  },\n}\nimpl[T] Show for Box[T] {\n  fn show(self) -> string {\n    return \"b\";\n  }\n}\npub fn idf[T](v: T) -> T {\n  return v;\n}\npub fn twice(v: i32) -> i32 {\n  return idf(v) + idf(v + 1);\n}\npub const DK: i32 = 5;\n";
+const CKT_MAIN: string = "use ckt_dep;\nuse ckt_dep.Box;\nuse std.collections.Vec;\nfn main() -> i32 {\n  let vv: Vec[i32] = Vec.default();\n  let bx: Box[i32] = Box { v: 7 };\n  return ckt_dep.twice(21) + ckt_dep.DK + bx.getv() + vv.len() as i32;\n}\n";
+// seed the tree UNMODIFIED (the edit tests write their own dep
+// then check WITHOUT re-seeding — ckt_ck never touches files)
+fn ckt_seed() {
+  ckt_put("ckt_dep.rho", CKT_DEP);
+  ckt_put("ckt_main.rho", CKT_MAIN);
+}
+fn ckt_ck() -> Ck {
+  let g = match modsys.load("build/ckt_main.rho") {
+    Result.Ok(g2) => g2,
+    Result.Err(e) => {
+      panic("ckt load: " + e);
+    },
+  };
+  let c0 = match check.check_graph(g) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("ckt check: " + e);
+    },
+  };
+  return match check.check_all(c0) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("ckt check_all: " + e);
+    },
+  };
+}
+fn ckt_bytes(ck: Ck) -> Vec[Vec[u8]] {
+  let recs = match ckcache.dec_recs_of(ck) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("ckt recs: " + e);
+    },
+  };
+  let mut out: Vec[Vec[u8]] = Vec.default();
+  let mut i: usize = 0;
+  while i < recs.len() {
+    out.push(ckcache.rec_enc(recs.get(i).get()));
+    i = i + 1;
+  }
+  return out;
+}
+fn same_ty(a: Ty, b: Ty) -> bool {
+  return ty.render(a) == ty.render(b);
+}
+
+test "ckcache: the byte helpers pin against driver's ser_* (the extraction law's price)" {
+  let mut mine: Vec[u8] = Vec.default();
+  let mut theirs: Vec[u8] = Vec.default();
+  ckcache.kb_u8(mut mine, 7);
+  ser_u8(mut theirs, 7);
+  ckcache.kb_u32(mut mine, 3735928559);
+  ser_u32(mut theirs, 3735928559);
+  ckcache.kb_u64(mut mine, 14839473371984897142);
+  ser_u64(mut theirs, 14839473371984897142);
+  ckcache.kb_str(mut mine, "rec\x00\xffz");
+  ser_str(mut theirs, "rec\x00\xffz");
+  if mine.len() != theirs.len() {
+    panic("the pinned byte forms differ in length");
+  }
+  let mut i: usize = 0;
+  while i < mine.len() {
+    if mine.get(i).get() != theirs.get(i).get() {
+      panic("the pinned byte forms differ at " + format("{}", i as i64));
+    }
+    i = i + 1;
+  }
+}
+
+test "ckcache: the ty codec round-trips every variant, nested" {
+  let mut tys: Vec[Ty] = Vec.default();
+  tys.push(Ty.Unit);
+  tys.push(Ty.Err);
+  tys.push(Ty.I8);
+  tys.push(Ty.I16);
+  tys.push(Ty.I32);
+  tys.push(Ty.I64);
+  tys.push(Ty.U8);
+  tys.push(Ty.U16);
+  tys.push(Ty.U32);
+  tys.push(Ty.U64);
+  tys.push(Ty.Usize);
+  tys.push(Ty.F32);
+  tys.push(Ty.F64);
+  tys.push(Ty.Bool);
+  tys.push(Ty.Str);
+  tys.push(Ty.V128);
+  tys.push(Ty.SelfT);
+  tys.push(Ty.Slice(make([]Ty, 1, Ty.I32)));
+  tys.push(Ty.Weak(make([]Ty, 1, Ty.Str)));
+  tys.push(Ty.Ptr(make([]Ty, 1, Ty.U8)));
+  tys.push(Ty.Shared(make([]Ty, 1, Ty.Atomic(make([]Ty, 1, Ty.Bool)))));
+  tys.push(Ty.Fn(make([]Ty, 2, Ty.I32), make([]Ty, 1, Ty.Str)));
+  {
+    let mut app2 = make([]Ty, 2, Ty.Str);
+    app2[0] = Ty.App("m.Box", make([]Ty, 1, Ty.I64));
+    tys.push(Ty.App("std.collections.Vec", app2));
+  };
+  tys.push(Ty.Var("T"));
+  {
+    let mut tup2 = make([]Ty, 2, Ty.I32);
+    tup2[1] = Ty.Str;
+    tys.push(Ty.Tuple(tup2));
+  };
+  tys.push(Ty.Array(make([]Ty, 1, Ty.F32), 4));
+  // one stream, every variant concatenated — decode re-encodes
+  // byte-identically and renders equal
+  let mut b: Vec[u8] = Vec.default();
+  {
+    let mut i: usize = 0;
+    while i < tys.len() {
+      ckcache.ty_enc(mut b, tys.get(i).get());
+      i = i + 1;
+    }
+  };
+  let txt = str_from_bytes(b.items(), b.len() as i32);
+  let mut r = CkRd { s: txt, at: 0, err: "" };
+  {
+    let mut i: usize = 0;
+    while i < tys.len() {
+      let back = ckcache.ty_dec(mut r);
+      if !same_ty(back, tys.get(i).get()) {
+        panic("ty variant " + format("{}", i as i64) + " round-trip drifted: " + ty.render(back));
+      }
+      let mut b2: Vec[u8] = Vec.default();
+      ckcache.ty_enc(mut b2, back);
+      let mut b3: Vec[u8] = Vec.default();
+      ckcache.ty_enc(mut b3, tys.get(i).get());
+      if b2.len() != b3.len() {
+        panic("ty variant " + format("{}", i as i64) + " re-encode length moved");
+      }
+      let mut j: usize = 0;
+      while j < b2.len() {
+        if b2.get(j).get() != b3.get(j).get() {
+          panic("ty variant " + format("{}", i as i64) + " re-encode bytes moved");
+        }
+        j = j + 1;
+      }
+      i = i + 1;
+    }
+  };
+  if r.err != "" || r.at != len(txt) {
+    panic("the ty stream left trailing bytes or errored");
+  }
+  // a bad tag refuses
+  let mut r2 = CkRd { s: "\x63", at: 0, err: "" };
+  ckcache.ty_dec(mut r2);
+  if r2.err == "" {
+    panic("a bad ty tag verified");
+  }
+}
+
+test "ckcache: the cval codec round-trips every lane, f64 bits exact" {
+  let vals: Vec[CVal] = Vec.default();
+  let mut v0 = vals;
+  v0.push(CVal.VI(-9223372036854775808));
+  v0.push(CVal.VI(42));
+  v0.push(CVal.VU(18446744073709551615));
+  v0.push(CVal.VF(1.5));
+  v0.push(CVal.VF(-0.25));
+  v0.push(CVal.VF(0.0));
+  v0.push(CVal.VB(true));
+  v0.push(CVal.VB(false));
+  v0.push(CVal.VS(""));
+  v0.push(CVal.VS("z\x00\nq"));
+  let mut b: Vec[u8] = Vec.default();
+  {
+    let mut i: usize = 0;
+    while i < v0.len() {
+      ckcache.cval_enc(mut b, v0.get(i).get());
+      i = i + 1;
+    }
+  };
+  let txt = str_from_bytes(b.items(), b.len() as i32);
+  let mut r = CkRd { s: txt, at: 0, err: "" };
+  {
+    let mut i: usize = 0;
+    while i < v0.len() {
+      let back = ckcache.cval_dec(mut r);
+      let ok = match v0.get(i).get() {
+        CVal.VI(w) => {
+          match back {
+            CVal.VI(w2) => {
+              w == w2
+            },
+            _ => {
+              false
+            },
+          }
+        },
+        CVal.VU(w) => {
+          match back {
+            CVal.VU(w2) => {
+              w == w2
+            },
+            _ => {
+              false
+            },
+          }
+        },
+        CVal.VF(w) => {
+          match back {
+            CVal.VF(w2) => {
+              f64_bits(w) == f64_bits(w2)
+            },
+            _ => {
+              false
+            },
+          }
+        },
+        CVal.VB(w) => {
+          match back {
+            CVal.VB(w2) => {
+              w == w2
+            },
+            _ => {
+              false
+            },
+          }
+        },
+        CVal.VS(w) => {
+          match back {
+            CVal.VS(w2) => {
+              w == w2
+            },
+            _ => {
+              false
+            },
+          }
+        },
+      };
+      if !ok {
+        panic("cval lane " + format("{}", i as i64) + " round-trip drifted");
+      }
+      i = i + 1;
+    }
+  };
+  if r.err != "" || r.at != len(txt) {
+    panic("the cval stream left trailing bytes or errored");
+  }
+}
+
+test "ckcache: the record round-trips (all streams; rot refused at head/body/tail)" {
+  let mut rec = DecRec { mod_path: "build/x.rho", folds: Vec.default(), recv: Vec.default(), members: Vec.default(), grafts: Vec.default(), pins: Vec.default(), texprs: Vec.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: 2 };
+  rec.folds.push(CkFold { name: "K", val: CVal.VI(5) });
+  rec.recv.push(CkNamed { owner: 77, name: "show", ty: Ty.App("m.Box", make([]Ty, 1, Ty.I32)) });
+  rec.members.push(CkNamed { owner: 77, name: "tag", ty: Ty.App("m.Box", make([]Ty, 1, Ty.I32)) });
+  let mut bounds: Vec[string] = Vec.default();
+  bounds.push("Show");
+  rec.grafts.push(CkGraft { owner: 77, name: "show", gp: GParam { name: "T", bounds: bounds } });
+  rec.pins.push(CkPin { owner: 77, name: "tag", sub: 4294967295, ty: Ty.Str });
+  rec.texprs.push(CkSpan { off: 311, ty: Ty.App("m.Box", make([]Ty, 1, Ty.I32)) });
+  rec.ginsts.push(CkGi { mint: true, key: "idf\x1fm\x1fbuild/x.rho\x1f9", targs: make([]Ty, 1, Ty.I32) });
+  rec.ginsts.push(CkGi { mint: false, key: "idf\x1fm\x1fbuild/x.rho\x1f9", targs: make([]Ty, 1, Ty.I32) });
+  rec.statics.push(StRow { name: "S", ty: Ty.U32, val: CVal.VU(7) });
+  rec.tests.push(TsRow { name: "the row", off: 404 });
+  let b = ckcache.rec_enc(rec);
+  let txt = str_from_bytes(b.items(), b.len() as i32);
+  let back = match ckcache.rec_scan(txt) {
+    Result.Ok(r) => r,
+    Result.Err(e) => {
+      panic("record scan: " + e);
+    },
+  };
+  if back.mod_path != "build/x.rho" || back.warns != 2 {
+    panic("record head drifted");
+  }
+  if back.folds.len() != 1 || back.folds.get(0).get().name != "K" {
+    panic("fold row drifted");
+  }
+  if back.recv.len() != 1 || back.recv.get(0).get().owner != 77 || !same_ty(back.recv.get(0).get().ty, rec.recv.get(0).get().ty) {
+    panic("recv row drifted");
+  }
+  if back.members.len() != 1 || back.members.get(0).get().name != "tag" {
+    panic("member row drifted");
+  }
+  if back.grafts.len() != 1 || back.grafts.get(0).get().gp.name != "T" || back.grafts.get(0).get().gp.bounds.len() != 1 {
+    panic("graft row drifted");
+  }
+  if back.pins.len() != 1 || back.pins.get(0).get().sub != 4294967295 || !same_ty(back.pins.get(0).get().ty, Ty.Str) {
+    panic("pin row drifted");
+  }
+  if back.texprs.len() != 1 || back.texprs.get(0).get().off != 311 {
+    panic("texprs row drifted");
+  }
+  if back.ginsts.len() != 2 || back.ginsts.get(0).get().mint != true || back.ginsts.get(1).get().mint != false || len(back.ginsts.get(0).get().targs) != 1 {
+    panic("ginst rows drifted");
+  }
+  if back.statics.len() != 1 || back.tests.len() != 1 || back.tests.get(0).get().off != 404 {
+    panic("statics/tests rows drifted");
+  }
+  // the re-encode is byte-identical (the codec's own determinism)
+  let b2 = ckcache.rec_enc(back);
+  if b2.len() != b.len() {
+    panic("rebuild length moved");
+  }
+  {
+    let mut i: usize = 0;
+    while i < b.len() {
+      if b.get(i).get() != b2.get(i).get() {
+        panic("rebuild bytes moved at " + format("{}", i as i64));
+      }
+      i = i + 1;
+    }
+  };
+  // rot refuses at head, body, and tail; truncation refuses
+  let mut rb: Vec[u8] = Vec.default();
+  {
+    let mut i: usize = 0;
+    while i < b.len() {
+      rb.push(b.get(i).get());
+      i = i + 1;
+    }
+  };
+  rb.set(0, rb.get(0).get() ^ 1);
+  match ckcache.rec_scan(str_from_bytes(rb.items(), rb.len() as i32)) {
+    Result.Ok(_) => {
+      panic("head rot verified (the schema byte)");
+    },
+    Result.Err(_) => {},
+  }
+  let mut rb2: Vec[u8] = Vec.default();
+  {
+    let mut i: usize = 0;
+    while i < b.len() {
+      rb2.push(b.get(i).get());
+      i = i + 1;
+    }
+  };
+  rb2.set(b.len() / 2, rb2.get(b.len() / 2).get() ^ 4);
+  match ckcache.rec_scan(str_from_bytes(rb2.items(), rb2.len() as i32)) {
+    Result.Ok(_) => {
+      panic("body rot verified");
+    },
+    Result.Err(_) => {},
+  }
+  let mut rb3: Vec[u8] = Vec.default();
+  {
+    let mut i: usize = 0;
+    while i < b.len() {
+      rb3.push(b.get(i).get());
+      i = i + 1;
+    }
+  };
+  rb3.set(b.len() - 1, rb3.get(b.len() - 1).get() ^ 8);
+  match ckcache.rec_scan(str_from_bytes(rb3.items(), rb3.len() as i32)) {
+    Result.Ok(_) => {
+      panic("tail rot verified (the checksum trailer)");
+    },
+    Result.Err(_) => {},
+  }
+  match ckcache.rec_scan(str_from_bytes(b.items(), b.len() as i32 - 3)) {
+    Result.Ok(_) => {
+      panic("a truncated record verified");
+    },
+    Result.Err(_) => {},
+  }
+}
+
+test "ckcache: the collector's shape over the fixture (trait default + impl stamps + ginsts)" {
+  ckt_seed();
+  let ck = ckt_ck();
+  let recs = match ckcache.dec_recs_of(ck) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("ckt recs: " + e);
+    },
+  };
+  if recs.len() < 2 {
+    panic("the fixture tree seats at least two modules, got " + format("{}", recs.len() as i64));
+  }
+  // g.modules order: the ROOT first (main), the dep second — the
+  // std closure (Vec) rides behind them
+  let main = recs.get(0).get();
+  let mut dep = main;
+  {
+    let mut i: usize = 0;
+    while i < recs.len() {
+      if recs.get(i).get().mod_path == "build/ckt_dep.rho" {
+        dep = recs.get(i).get();
+      }
+      i = i + 1;
+    }
+  };
+  if main.mod_path != "build/ckt_main.rho" || dep.mod_path != "build/ckt_dep.rho" {
+    panic("the order frame drifted: " + main.mod_path + ", " + dep.mod_path);
+  }
+  // the impl lives in the TARGET's home module (the checker's own
+  // law) — the dep carries the stamp streams: one fold row (DK),
+  // the materialized trait default (tag), receiver stamps for
+  // both methods, the owner-generics grafts, and the Self pins
+  if dep.folds.len() != 1 || dep.folds.get(0).get().name != "DK" {
+    panic("the dep's fold row drifted");
+  }
+  if dep.members.len() != 1 || dep.members.get(0).get().name != "tag" {
+    panic("the materialized member row drifted");
+  }
+  let mut recv_names: Vec[string] = Vec.default();
+  {
+    let mut i: usize = 0;
+    while i < dep.recv.len() {
+      recv_names.push(dep.recv.get(i).get().name);
+      i = i + 1;
+    }
+  };
+  let mut has_show = false;
+  let mut has_tag = false;
+  {
+    let mut i: usize = 0;
+    while i < recv_names.len() {
+      if recv_names.get(i).get() == "show" {
+        has_show = true;
+      }
+      if recv_names.get(i).get() == "tag" {
+        has_tag = true;
+      }
+      i = i + 1;
+    }
+  };
+  if !has_show || !has_tag {
+    panic("the receiver stamps missed a method (show/tag)");
+  }
+  if dep.grafts.len() < 1 || dep.pins.len() < 1 {
+    panic("the graft/pin streams never rode the impl's methods");
+  }
+  if main.members.len() != 0 || main.recv.len() != 0 {
+    panic("the root collected impl stamps with no impl of its own");
+  }
+  // the dep's own generic calls (same-module — the checker's
+  // cross-module generic inference refusal is a REGISTERED open
+  // row, f57264a): the first idf call mints, the second inherits
+  if dep.ginsts.len() < 2 {
+    panic("the generic calls never minted/inherited (" + format("{}", dep.ginsts.len() as i64) + " rows)");
+  }
+  let mut saw_mint = false;
+  let mut saw_inherit = false;
+  {
+    let mut i: usize = 0;
+    while i < dep.ginsts.len() {
+      let g = dep.ginsts.get(i).get();
+      if g.mint {
+        saw_mint = true;
+      } else {
+        saw_inherit = true;
+      }
+      if len(g.targs) != 1 {
+        panic("a ginst row lost its targs");
+      }
+      i = i + 1;
+    }
+  };
+  if !saw_mint || !saw_inherit {
+    panic("the stream never saw both a mint and an inherit");
+  }
+  // main: the self-less generic ASSOCIATED call — Vec.default()
+  // with the want-driven instance, the §25 form itself — stamps
+  // texprs on the call node (the one body-level mutation)
+  if main.texprs.len() < 1 {
+    panic("the associated call never stamped texprs");
+  }
+  {
+    let mut i: usize = 0;
+    while i < main.texprs.len() {
+      if ty.render(main.texprs.get(i).get().ty) != "Vec[i32]" {
+        panic("the texprs stamp rode a different instance: " + ty.render(main.texprs.get(i).get().ty));
+      }
+      i = i + 1;
+    }
+  };
+  // every texprs row addresses a real seat in the module's source
+  {
+    let mut i: usize = 0;
+    while i < main.texprs.len() {
+      if main.texprs.get(i).get().off == 0 {
+        panic("a texprs row rode seat zero (never a real node)");
+      }
+      i = i + 1;
+    }
+  };
+  // the registry order is the stream's own order: the mints, in
+  // stream order, are exactly ck.ginsts' mint seats in order
+  let mut gi_stream: Vec[string] = Vec.default();
+  {
+    let mut i: usize = 0;
+    while i < dep.ginsts.len() {
+      if dep.ginsts.get(i).get().mint {
+        gi_stream.push(dep.ginsts.get(i).get().key);
+      }
+      i = i + 1;
+    }
+  };
+  let mut gi_live: Vec[string] = Vec.default();
+  {
+    let mut i: usize = 0;
+    while i < ck.ginsts.len() {
+      let live = ck.ginsts.get(i).get();
+      let key = check.ck_decl_key(live.f, live.home);
+      let mut found = false;
+      {
+        let mut j: usize = 0;
+        while j < gi_live.len() {
+          if gi_live.get(j).get() == key {
+            found = true;
+          }
+          j = j + 1;
+        }
+      };
+      if !found {
+        gi_live.push(key);
+      }
+      i = i + 1;
+    }
+  };
+  // the dep's mint stream is an IN-ORDER SUBSEQUENCE of the live
+  // registry's own growth (std's modules mint their own seats —
+  // the registry is global, the stream is the module's span)
+  if gi_stream.len() > gi_live.len() {
+    panic("the mint stream exceeds the live registry (" + format("{}", gi_stream.len() as i64) + " vs " + format("{}", gi_live.len() as i64) + ")");
+  }
+  {
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    while i < gi_stream.len() && j < gi_live.len() {
+      if gi_stream.get(i).get() == gi_live.get(j).get() {
+        i = i + 1;
+      }
+      j = j + 1;
+    }
+    if i != gi_stream.len() {
+      panic("the mint stream is not an in-order subsequence of the registry");
+    }
+  };
+}
+
+test "ckcache: the mint is deterministic (two checks, identical bytes)" {
+  ckt_seed();
+  let b1 = ckt_bytes(ckt_ck());
+  let b2 = ckt_bytes(ckt_ck());
+  if b1.len() != b2.len() {
+    panic("the two mints seat different module counts");
+  }
+  {
+    let mut i: usize = 0;
+    while i < b1.len() {
+      let x = b1.get(i).get();
+      let y = b2.get(i).get();
+      if x.len() != y.len() {
+        panic("record " + format("{}", i as i64) + " length moved between mints");
+      }
+      let mut j: usize = 0;
+      while j < x.len() {
+        if x.get(j).get() != y.get(j).get() {
+          panic("record " + format("{}", i as i64) + " bytes moved between mints");
+        }
+        j = j + 1;
+      }
+      i = i + 1;
+    }
+  };
+}
+
+test "ckcache: the edit-sensitivity law (a body edit stands; a value edit moves its own rows)" {
+  ckt_seed();
+  let base = ckt_bytes(ckt_ck());
+  // (1) a DEP BODY edit: idf's body re-words, every signature and
+  // const stands — the consumer's record bytes must NOT move (the
+  // C-2 win's own precondition), the dep's rows stand too (the
+  // record carries stamps, never source)
+  ckt_put("ckt_dep.rho", ckt_swap(CKT_DEP, "  return v;\n", "  let z = v;\n  return z;\n"));
+  let b2 = ckt_bytes(ckt_ck());
+  if b2.len() != base.len() {
+    panic("the body edit moved the module count");
+  }
+  {
+    let mut i: usize = 0;
+    while i < base.len() {
+      if base.get(i).get().len() != b2.get(i).get().len() {
+        panic("the body edit moved record " + format("{}", i as i64) + " (a body edit is stamp-invisible)");
+      }
+      let mut j: usize = 0;
+      while j < base.get(i).get().len() {
+        if base.get(i).get().get(j).get() != b2.get(i).get().get(j).get() {
+          panic("the body edit moved record " + format("{}", i as i64) + " bytes");
+        }
+        j = j + 1;
+      }
+      i = i + 1;
+    }
+  };
+  // (2) a DEP VALUE edit: DK 5 -> 6 moves the dep's fold row (and
+  // nothing else in the dep's record but the fold bytes)
+  ckt_put("ckt_dep.rho", ckt_swap(CKT_DEP, "pub const DK: i32 = 5;", "pub const DK: i32 = 6;"));
+  let ck3 = ckt_ck();
+  let recs3 = match ckcache.dec_recs_of(ck3) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("ckt recs: " + e);
+    },
+  };
+  let mut dep3 = recs3.get(0).get();
+  {
+    let mut i: usize = 0;
+    while i < recs3.len() {
+      if recs3.get(i).get().mod_path == "build/ckt_dep.rho" {
+        dep3 = recs3.get(i).get();
+      }
+      i = i + 1;
+    }
+  };
+  if dep3.mod_path != "build/ckt_dep.rho" {
+    panic("the dep record vanished from the edited tree");
+  }
+  let mut moved = false;
+  match dep3.folds.get(0).get().val {
+    CVal.VI(v) => {
+      if v != 6 {
+        panic("the fold row never moved with the value edit");
+      }
+      moved = true;
+    },
+    _ => {
+      panic("the fold row lost its lane");
+    },
+  }
+  if !moved {
+    panic("unreachable");
+  }
+  // restore for the rows that follow
+  ckt_seed();
+}

@@ -34,8 +34,19 @@ use ty.render;
 use check;
 use check.Ck;
 use check.CVal;
+use check.CkRec;
+use check.CkFold;
+use check.CkNamed;
+use check.CkGraft;
+use check.CkPin;
+use check.CkSpan;
+use check.CkGi;
+use check.StaticSym;
+use check.TestSym;
 use lex;
 use std.io;
+use std.wasm.f64_bits;
+use std.wasm.f64_from_bits;
 use std.collections.Map;
 use std.collections.Vec;
 // ---- the rolling fnv (std/hash/lib.rho:7's own constants, stepped in place) -----------
@@ -657,5 +668,756 @@ pub fn verb_ckdigest(path: string, ver: string, setn: Vec[string], setv: Vec[str
       return Result.Err("cannot write build/ck-manifest: " + e);
     },
   }
+  // C-2a: the RECORD mint rides the same verb — one file per
+  // module at build/ck/rec_<hex16(key)>, INERT (no reader exists;
+  // the replay is C-2b's). A missing build/ck directory is a soft
+  // note (the interpreted roads cannot mkdir — the harness or the
+  // native seat owns the directory), never a failed verb
+  match write_records(ckc, ver, ckc.road, false, setn, setv) {
+    Result.Ok(note) => {
+      eprintf("{}\n", note);
+    },
+    Result.Err(e) => {
+      eprintf("ck records not minted: {}\n", e);
+    },
+  }
   return Result.Ok(txt);
+}
+
+// ---- C-2a: THE RECORD (the check walk's own observations, binary) ------------------------
+// One record per module: the collector's streams (check/syms.rho's
+// CkRec, pushed by the walk's own mutation sites — pure
+// observation, never read by the walk) composed with the
+// home-attributed statics and tests rows. The codec is
+// self-contained on purpose (the extraction law keeps this module
+// off driver): minimal LE byte helpers whose outputs a battery row
+// pins against driver.ser_*'s, a Ty/CVal/GParam codec, and one
+// schema byte + an fnv trailer per file. The mint is INERT BY LAW
+// (C-2a): nothing reads these bytes — the replay is C-2b's.
+// the read cursor ("" err = clean)
+pub struct CkRd {
+  pub s: string,
+  pub at: usize,
+  pub err: string,
+}
+pub fn kb_u8(mut b: Vec[u8], v: u8) {
+  b.push(v);
+}
+pub fn kb_u32(mut b: Vec[u8], v: u32) {
+  b.push((v & 255) as u8);
+  b.push((v >> 8 & 255) as u8);
+  b.push((v >> 16 & 255) as u8);
+  b.push((v >> 24 & 255) as u8);
+}
+pub fn kb_u64(mut b: Vec[u8], v: u64) {
+  let mut k: u64 = 0;
+  while k < 8 {
+    b.push((v >> k * 8 & 255) as u8);
+    k = k + 1;
+  }
+}
+pub fn kb_i64(mut b: Vec[u8], v: i64) {
+  kb_u64(mut b, v as u64);
+}
+pub fn kb_str(mut b: Vec[u8], s: string) {
+  kb_u32(mut b, len(s) as u32);
+  let mut i: usize = 0;
+  while i < len(s) {
+    b.push(s[i]);
+    i = i + 1;
+  }
+}
+pub fn kd_u8(mut r: CkRd) -> u8 {
+  if r.err != "" || r.at + 1 > len(r.s) {
+    r.err = "ck: short record";
+    return 0;
+  }
+  let v = r.s[r.at];
+  r.at = r.at + 1;
+  return v;
+}
+pub fn kd_u32(mut r: CkRd) -> u32 {
+  let mut v: u32 = 0;
+  let mut k: u32 = 0;
+  while k < 4 {
+    v = v | kd_u8(mut r) as u32 << k * 8;
+    k = k + 1;
+  }
+  return v;
+}
+pub fn kd_u64(mut r: CkRd) -> u64 {
+  let mut v: u64 = 0;
+  let mut k: u64 = 0;
+  while k < 8 {
+    v = v | kd_u8(mut r) as u64 << k * 8;
+    k = k + 1;
+  }
+  return v;
+}
+pub fn kd_str(mut r: CkRd) -> string {
+  let n = kd_u32(mut r) as usize;
+  if r.err != "" || r.at + n > len(r.s) {
+    r.err = "ck: short record";
+    return "";
+  }
+  let mut out: Vec[u8] = Vec.default();
+  let mut i: usize = 0;
+  while i < n {
+    out.push(r.s[r.at + i]);
+    i = i + 1;
+  }
+  r.at = r.at + n;
+  return str_from_bytes(out.items(), n as i32);
+}
+// ---- the Ty codec (tags explicit and stable — a record's ty bytes
+// never reinterpret across compiler builds; the version tag refuses
+// the whole store first) ------------------------------------------------------
+pub fn ty_enc(mut b: Vec[u8], t: Ty) {
+  match t {
+    Ty.Unit => { kb_u8(mut b, 0); },
+    Ty.Err => { kb_u8(mut b, 1); },
+    Ty.I8 => { kb_u8(mut b, 2); },
+    Ty.I16 => { kb_u8(mut b, 3); },
+    Ty.I32 => { kb_u8(mut b, 4); },
+    Ty.I64 => { kb_u8(mut b, 5); },
+    Ty.U8 => { kb_u8(mut b, 6); },
+    Ty.U16 => { kb_u8(mut b, 7); },
+    Ty.U32 => { kb_u8(mut b, 8); },
+    Ty.U64 => { kb_u8(mut b, 9); },
+    Ty.Usize => { kb_u8(mut b, 10); },
+    Ty.F32 => { kb_u8(mut b, 11); },
+    Ty.F64 => { kb_u8(mut b, 12); },
+    Ty.Bool => { kb_u8(mut b, 13); },
+    Ty.Str => { kb_u8(mut b, 14); },
+    Ty.V128 => { kb_u8(mut b, 15); },
+    Ty.SelfT => { kb_u8(mut b, 16); },
+    Ty.Slice(els) => {
+      kb_u8(mut b, 20);
+      kb_u32(mut b, len(els) as u32);
+      let mut i: usize = 0;
+      while i < len(els) {
+        ty_enc(mut b, els[i]);
+        i = i + 1;
+      }
+    },
+    Ty.Weak(els2) => {
+      kb_u8(mut b, 21);
+      kb_u32(mut b, len(els2) as u32);
+      let mut i2: usize = 0;
+      while i2 < len(els2) {
+        ty_enc(mut b, els2[i2]);
+        i2 = i2 + 1;
+      }
+    },
+    Ty.Ptr(els3) => {
+      kb_u8(mut b, 22);
+      kb_u32(mut b, len(els3) as u32);
+      let mut i3: usize = 0;
+      while i3 < len(els3) {
+        ty_enc(mut b, els3[i3]);
+        i3 = i3 + 1;
+      }
+    },
+    Ty.Shared(els4) => {
+      kb_u8(mut b, 23);
+      kb_u32(mut b, len(els4) as u32);
+      let mut i4: usize = 0;
+      while i4 < len(els4) {
+        ty_enc(mut b, els4[i4]);
+        i4 = i4 + 1;
+      }
+    },
+    Ty.Atomic(els5) => {
+      kb_u8(mut b, 24);
+      kb_u32(mut b, len(els5) as u32);
+      let mut i5: usize = 0;
+      while i5 < len(els5) {
+        ty_enc(mut b, els5[i5]);
+        i5 = i5 + 1;
+      }
+    },
+    Ty.Fn(ps, rs) => {
+      kb_u8(mut b, 25);
+      kb_u32(mut b, len(ps) as u32);
+      let mut pi: usize = 0;
+      while pi < len(ps) {
+        ty_enc(mut b, ps[pi]);
+        pi = pi + 1;
+      }
+      kb_u32(mut b, len(rs) as u32);
+      let mut ri: usize = 0;
+      while ri < len(rs) {
+        ty_enc(mut b, rs[ri]);
+        ri = ri + 1;
+      }
+    },
+    Ty.App(path, args) => {
+      kb_u8(mut b, 26);
+      kb_str(mut b, path);
+      kb_u32(mut b, len(args) as u32);
+      let mut ai: usize = 0;
+      while ai < len(args) {
+        ty_enc(mut b, args[ai]);
+        ai = ai + 1;
+      }
+    },
+    Ty.Var(name) => {
+      kb_u8(mut b, 27);
+      kb_str(mut b, name);
+    },
+    Ty.Tuple(elems) => {
+      kb_u8(mut b, 28);
+      kb_u32(mut b, len(elems) as u32);
+      let mut ti: usize = 0;
+      while ti < len(elems) {
+        ty_enc(mut b, elems[ti]);
+        ti = ti + 1;
+      }
+    },
+    Ty.Array(els6, n) => {
+      kb_u8(mut b, 29);
+      kb_u32(mut b, len(els6) as u32);
+      {
+        let mut i6: usize = 0;
+        while i6 < len(els6) {
+          ty_enc(mut b, els6[i6]);
+          i6 = i6 + 1;
+        }
+      };
+      kb_u32(mut b, n);
+    },
+  }
+}
+fn tys_dec(mut r: CkRd) -> []Ty {
+  let n = kd_u32(mut r) as usize;
+  let mut out = make([]Ty, n, Ty.Err);
+  let mut i: usize = 0;
+  while i < n {
+    out[i] = ty_dec(mut r);
+    i = i + 1;
+  }
+  return out;
+}
+pub fn ty_dec(mut r: CkRd) -> Ty {
+  let tag = kd_u8(mut r);
+  if tag == 0 {
+    return Ty.Unit;
+  }
+  if tag == 1 {
+    return Ty.Err;
+  }
+  if tag == 2 {
+    return Ty.I8;
+  }
+  if tag == 3 {
+    return Ty.I16;
+  }
+  if tag == 4 {
+    return Ty.I32;
+  }
+  if tag == 5 {
+    return Ty.I64;
+  }
+  if tag == 6 {
+    return Ty.U8;
+  }
+  if tag == 7 {
+    return Ty.U16;
+  }
+  if tag == 8 {
+    return Ty.U32;
+  }
+  if tag == 9 {
+    return Ty.U64;
+  }
+  if tag == 10 {
+    return Ty.Usize;
+  }
+  if tag == 11 {
+    return Ty.F32;
+  }
+  if tag == 12 {
+    return Ty.F64;
+  }
+  if tag == 13 {
+    return Ty.Bool;
+  }
+  if tag == 14 {
+    return Ty.Str;
+  }
+  if tag == 15 {
+    return Ty.V128;
+  }
+  if tag == 16 {
+    return Ty.SelfT;
+  }
+  if tag == 20 {
+    return Ty.Slice(tys_dec(mut r));
+  }
+  if tag == 21 {
+    return Ty.Weak(tys_dec(mut r));
+  }
+  if tag == 22 {
+    return Ty.Ptr(tys_dec(mut r));
+  }
+  if tag == 23 {
+    return Ty.Shared(tys_dec(mut r));
+  }
+  if tag == 24 {
+    return Ty.Atomic(tys_dec(mut r));
+  }
+  if tag == 25 {
+    let ps = tys_dec(mut r);
+    let rs = tys_dec(mut r);
+    return Ty.Fn(ps, rs);
+  }
+  if tag == 26 {
+    let path = kd_str(mut r);
+    let args = tys_dec(mut r);
+    return Ty.App(path, args);
+  }
+  if tag == 27 {
+    return Ty.Var(kd_str(mut r));
+  }
+  if tag == 28 {
+    return Ty.Tuple(tys_dec(mut r));
+  }
+  if tag == 29 {
+    let els = tys_dec(mut r);
+    let n = kd_u32(mut r);
+    return Ty.Array(els, n);
+  }
+  r.err = "ck: bad ty tag";
+  return Ty.Err;
+}
+// ---- the CVal codec (the fold delta's payloads) ------------------------------
+pub fn cval_enc(mut b: Vec[u8], v: CVal) {
+  match v {
+    CVal.VI(i) => {
+      kb_u8(mut b, 0);
+      kb_i64(mut b, i);
+    },
+    CVal.VU(u) => {
+      kb_u8(mut b, 1);
+      kb_u64(mut b, u);
+    },
+    CVal.VF(f) => {
+      kb_u8(mut b, 2);
+      kb_u64(mut b, f64_bits(f));
+    },
+    CVal.VB(bo) => {
+      kb_u8(mut b, 3);
+      if bo {
+        kb_u8(mut b, 1);
+      } else {
+        kb_u8(mut b, 0);
+      }
+    },
+    CVal.VS(s) => {
+      kb_u8(mut b, 4);
+      kb_str(mut b, s);
+    },
+  }
+}
+pub fn cval_dec(mut r: CkRd) -> CVal {
+  let tag = kd_u8(mut r);
+  if tag == 0 {
+    return CVal.VI(kd_u64(mut r) as i64);
+  }
+  if tag == 1 {
+    return CVal.VU(kd_u64(mut r));
+  }
+  if tag == 2 {
+    return CVal.VF(f64_from_bits(kd_u64(mut r)));
+  }
+  if tag == 3 {
+    return CVal.VB(kd_u8(mut r) == 1);
+  }
+  if tag == 4 {
+    return CVal.VS(kd_str(mut r));
+  }
+  r.err = "ck: bad cval tag";
+  return CVal.VI(0);
+}
+// ---- the GParam codec ---------------------------------------------------------
+pub fn gp_enc(mut b: Vec[u8], g: GParam) {
+  kb_str(mut b, g.name);
+  kb_u32(mut b, g.bounds.len() as u32);
+  let mut i: usize = 0;
+  while i < g.bounds.len() {
+    kb_str(mut b, g.bounds.get(i).get());
+    i = i + 1;
+  }
+}
+pub fn gp_dec(mut r: CkRd) -> GParam {
+  let name = kd_str(mut r);
+  let n = kd_u32(mut r) as usize;
+  let mut bounds: Vec[string] = Vec.default();
+  let mut i: usize = 0;
+  while i < n {
+    bounds.push(kd_str(mut r));
+    i = i + 1;
+  }
+  return GParam { name: name, bounds: bounds };
+}
+// ---- the record itself -----------------------------------------------------------
+// the statics and tests rows (home-attributed post-walk: both carry
+// home on their syms; the test's decl rides its span.off — replay
+// finds the live node by kind + seat)
+pub struct StRow {
+  pub name: string,
+  pub ty: Ty,
+  pub val: CVal,
+}
+pub struct TsRow {
+  pub name: string,
+  pub off: u32,
+}
+pub struct DecRec {
+  pub mod_path: string,
+  pub folds: Vec[CkFold],
+  pub recv: Vec[CkNamed],
+  pub members: Vec[CkNamed],
+  pub grafts: Vec[CkGraft],
+  pub pins: Vec[CkPin],
+  pub texprs: Vec[CkSpan],
+  pub ginsts: Vec[CkGi],
+  pub statics: Vec[StRow],
+  pub tests: Vec[TsRow],
+  pub warns: u32,
+}
+// the composed view: the collector's streams plus the derived
+// statics/tests rows, one DecRec per module in g.modules order
+pub fn dec_recs_of(ck: Ck) -> Result[Vec[DecRec], string] {
+  if ck.recs.len() != ck.g.modules.len() {
+    return Result.Err("ck: the collector lost a module (" + format("{}", ck.recs.len() as i64) + " of " + format("{}", ck.g.modules.len() as i64) + ")");
+  }
+  let mut out: Vec[DecRec] = Vec.default();
+  let mut mi: usize = 0;
+  while mi < ck.recs.len() {
+    let rec = ck.recs.get(mi).get();
+    let m = ck.g.modules.get(mi).get();
+    if rec.mod_path != m.path {
+      return Result.Err("ck: the collector's frame drifted at " + rec.mod_path);
+    }
+    let mut sts: Vec[StRow] = Vec.default();
+    let mut tss: Vec[TsRow] = Vec.default();
+    {
+      let mut si: usize = 0;
+      while si < ck.statics.len() {
+        let st = ck.statics.get(si).get();
+        if st.home.path == m.path {
+          sts.push(StRow { name: st.name, ty: st.ty, val: st.val });
+        }
+        si = si + 1;
+      }
+      let mut ti: usize = 0;
+      while ti < ck.tests.len() {
+        let ts = ck.tests.get(ti).get();
+        if ts.home.path == m.path {
+          tss.push(TsRow { name: ts.name, off: ts.decl.span.off });
+        }
+        ti = ti + 1;
+      }
+    };
+    out.push(DecRec { mod_path: rec.mod_path, folds: rec.folds, recv: rec.recv, members: rec.members, grafts: rec.grafts, pins: rec.pins, texprs: rec.texprs, ginsts: rec.ginsts, statics: sts, tests: tss, warns: rec.warns });
+    mi = mi + 1;
+  }
+  return Result.Ok(out);
+}
+// the file form: u8 schema 1; the body; the trailer u64 = fnv1a64
+// over everything before it (bit rot refuses; the reader is C-2b)
+pub fn rec_enc(rec: DecRec) -> Vec[u8] {
+  let mut b: Vec[u8] = Vec.default();
+  kb_u8(mut b, 1);
+  kb_str(mut b, rec.mod_path);
+  kb_u32(mut b, rec.folds.len() as u32);
+  {
+    let mut i: usize = 0;
+    while i < rec.folds.len() {
+      kb_str(mut b, rec.folds.get(i).get().name);
+      cval_enc(mut b, rec.folds.get(i).get().val);
+      i = i + 1;
+    }
+  };
+  kb_u32(mut b, rec.recv.len() as u32);
+  {
+    let mut i: usize = 0;
+    while i < rec.recv.len() {
+      kb_u32(mut b, rec.recv.get(i).get().owner);
+      kb_str(mut b, rec.recv.get(i).get().name);
+      ty_enc(mut b, rec.recv.get(i).get().ty);
+      i = i + 1;
+    }
+  };
+  kb_u32(mut b, rec.members.len() as u32);
+  {
+    let mut i: usize = 0;
+    while i < rec.members.len() {
+      kb_u32(mut b, rec.members.get(i).get().owner);
+      kb_str(mut b, rec.members.get(i).get().name);
+      ty_enc(mut b, rec.members.get(i).get().ty);
+      i = i + 1;
+    }
+  };
+  kb_u32(mut b, rec.grafts.len() as u32);
+  {
+    let mut i: usize = 0;
+    while i < rec.grafts.len() {
+      kb_u32(mut b, rec.grafts.get(i).get().owner);
+      kb_str(mut b, rec.grafts.get(i).get().name);
+      gp_enc(mut b, rec.grafts.get(i).get().gp);
+      i = i + 1;
+    }
+  };
+  kb_u32(mut b, rec.pins.len() as u32);
+  {
+    let mut i: usize = 0;
+    while i < rec.pins.len() {
+      kb_u32(mut b, rec.pins.get(i).get().owner);
+      kb_str(mut b, rec.pins.get(i).get().name);
+      kb_u32(mut b, rec.pins.get(i).get().sub);
+      ty_enc(mut b, rec.pins.get(i).get().ty);
+      i = i + 1;
+    }
+  };
+  kb_u32(mut b, rec.texprs.len() as u32);
+  {
+    let mut i: usize = 0;
+    while i < rec.texprs.len() {
+      kb_u32(mut b, rec.texprs.get(i).get().off);
+      ty_enc(mut b, rec.texprs.get(i).get().ty);
+      i = i + 1;
+    }
+  };
+  kb_u32(mut b, rec.ginsts.len() as u32);
+  {
+    let mut i: usize = 0;
+    while i < rec.ginsts.len() {
+      let g = rec.ginsts.get(i).get();
+      if g.mint {
+        kb_u8(mut b, 1);
+      } else {
+        kb_u8(mut b, 0);
+      }
+      kb_str(mut b, g.key);
+      kb_u32(mut b, len(g.targs) as u32);
+      let mut t: usize = 0;
+      while t < len(g.targs) {
+        ty_enc(mut b, g.targs[t]);
+        t = t + 1;
+      }
+      i = i + 1;
+    }
+  };
+  kb_u32(mut b, rec.statics.len() as u32);
+  {
+    let mut i: usize = 0;
+    while i < rec.statics.len() {
+      kb_str(mut b, rec.statics.get(i).get().name);
+      ty_enc(mut b, rec.statics.get(i).get().ty);
+      cval_enc(mut b, rec.statics.get(i).get().val);
+      i = i + 1;
+    }
+  };
+  kb_u32(mut b, rec.tests.len() as u32);
+  {
+    let mut i: usize = 0;
+    while i < rec.tests.len() {
+      kb_str(mut b, rec.tests.get(i).get().name);
+      kb_u32(mut b, rec.tests.get(i).get().off);
+      i = i + 1;
+    }
+  };
+  kb_u32(mut b, rec.warns);
+  let mut h = r_init();
+  {
+    let mut i: usize = 0;
+    while i < b.len() {
+      h = r_step(h, b.get(i).get());
+      i = i + 1;
+    }
+  };
+  kb_u64(mut b, h);
+  return b;
+}
+pub fn rec_scan(txt: string) -> Result[DecRec, string] {
+  if len(txt) < 9 {
+    return Result.Err("ck: record too short");
+  }
+  let mut body_end = len(txt) - 8;
+  let mut h = r_init();
+  {
+    let mut i: usize = 0;
+    while i < body_end {
+      h = r_step(h, txt[i]);
+      i = i + 1;
+    }
+  };
+  let mut tr: Vec[u8] = Vec.default();
+  {
+    let mut i: usize = body_end;
+    while i < len(txt) {
+      tr.push(txt[i]);
+      i = i + 1;
+    }
+  };
+  let mut r0 = CkRd { s: str_from_bytes(tr.items(), 8), at: 0, err: "" };
+  let want = kd_u64(mut r0);
+  if want != h {
+    return Result.Err("ck: record checksum");
+  }
+  let mut r = CkRd { s: txt, at: 0, err: "" };
+  if kd_u8(mut r) != 1 {
+    return Result.Err("ck: record schema");
+  }
+  let mut rec = DecRec { mod_path: kd_str(mut r), folds: Vec.default(), recv: Vec.default(), members: Vec.default(), grafts: Vec.default(), pins: Vec.default(), texprs: Vec.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: 0 };
+  let nf = kd_u32(mut r) as usize;
+  {
+    let mut i: usize = 0;
+    while i < nf {
+      let name = kd_str(mut r);
+      let val = cval_dec(mut r);
+      rec.folds.push(CkFold { name: name, val: val });
+      i = i + 1;
+    }
+  };
+  let nr = kd_u32(mut r) as usize;
+  {
+    let mut i: usize = 0;
+    while i < nr {
+      let owner = kd_u32(mut r);
+      let name = kd_str(mut r);
+      let ty = ty_dec(mut r);
+      rec.recv.push(CkNamed { owner: owner, name: name, ty: ty });
+      i = i + 1;
+    }
+  };
+  let nm = kd_u32(mut r) as usize;
+  {
+    let mut i: usize = 0;
+    while i < nm {
+      let owner = kd_u32(mut r);
+      let name = kd_str(mut r);
+      let ty = ty_dec(mut r);
+      rec.members.push(CkNamed { owner: owner, name: name, ty: ty });
+      i = i + 1;
+    }
+  };
+  let ng = kd_u32(mut r) as usize;
+  {
+    let mut i: usize = 0;
+    while i < ng {
+      let owner = kd_u32(mut r);
+      let name = kd_str(mut r);
+      let gp = gp_dec(mut r);
+      rec.grafts.push(CkGraft { owner: owner, name: name, gp: gp });
+      i = i + 1;
+    }
+  };
+  let np = kd_u32(mut r) as usize;
+  {
+    let mut i: usize = 0;
+    while i < np {
+      let owner = kd_u32(mut r);
+      let name = kd_str(mut r);
+      let sub = kd_u32(mut r);
+      let ty = ty_dec(mut r);
+      rec.pins.push(CkPin { owner: owner, name: name, sub: sub, ty: ty });
+      i = i + 1;
+    }
+  };
+  let nt = kd_u32(mut r) as usize;
+  {
+    let mut i: usize = 0;
+    while i < nt {
+      let off = kd_u32(mut r);
+      let ty = ty_dec(mut r);
+      rec.texprs.push(CkSpan { off: off, ty: ty });
+      i = i + 1;
+    }
+  };
+  let ngi = kd_u32(mut r) as usize;
+  {
+    let mut i: usize = 0;
+    while i < ngi {
+      let mint = kd_u8(mut r) == 1;
+      let key = kd_str(mut r);
+      let nta = kd_u32(mut r) as usize;
+      let mut targs = make([]Ty, nta, Ty.Err);
+      let mut t: usize = 0;
+      while t < nta {
+        targs[t] = ty_dec(mut r);
+        t = t + 1;
+      }
+      rec.ginsts.push(CkGi { mint: mint, key: key, targs: targs });
+      i = i + 1;
+    }
+  };
+  let nst = kd_u32(mut r) as usize;
+  {
+    let mut i: usize = 0;
+    while i < nst {
+      let name = kd_str(mut r);
+      let ty = ty_dec(mut r);
+      let val = cval_dec(mut r);
+      rec.statics.push(StRow { name: name, ty: ty, val: val });
+      i = i + 1;
+    }
+  };
+  let nts = kd_u32(mut r) as usize;
+  {
+    let mut i: usize = 0;
+    while i < nts {
+      let name = kd_str(mut r);
+      let off = kd_u32(mut r);
+      rec.tests.push(TsRow { name: name, off: off });
+      i = i + 1;
+    }
+  };
+  rec.warns = kd_u32(mut r);
+  if r.err != "" {
+    return Result.Err(r.err);
+  }
+  if r.at != body_end {
+    return Result.Err("ck: record trailing bytes");
+  }
+  return Result.Ok(rec);
+}
+// ---- the mint's write half (C-2a: INERT — files dropped, never read) ---------
+// one record file per module at build/ck/rec_<hex16(key)>. The
+// directory is harness-made (the interpreted/wasm roads cannot
+// mkdir); a missing directory is a soft note, not a failure — the
+// store self-heals the next mint
+pub fn write_records(ck: Ck, ver: string, road: i32, threads: bool, setn: Vec[string], setv: Vec[string]) -> Result[string, string] {
+  let recs = match dec_recs_of(ck) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+  };
+  let rows = match digest_rows(ck, ver, road, threads, setn, setv) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+  };
+  if recs.len() != rows.len() {
+    return Result.Err("ck: record rows drifted");
+  }
+  let mut total: usize = 0;
+  let mut mi: usize = 0;
+  while mi < recs.len() {
+    let b = rec_enc(recs.get(mi).get());
+    let txt = str_from_bytes(b.items(), b.len() as i32);
+    match io.write_file("build/ck/rec_" + dg_hex(rows.get(mi).get().key), txt) {
+      Result.Ok(_) => {},
+      Result.Err(e) => {
+        return Result.Err("cannot write build/ck records: " + e + " (mkdir build/ck first — the interpreted roads cannot)");
+      },
+    }
+    total = total + b.len();
+    mi = mi + 1;
+  }
+  return Result.Ok("ck records: " + format("{}", recs.len() as i64) + " files, " + format("{}", total as i64) + " bytes");
 }

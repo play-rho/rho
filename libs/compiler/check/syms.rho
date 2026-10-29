@@ -106,6 +106,91 @@ pub struct StaticSym {
   // strings)
   pub val: CVal,
 }
+// ---- the check-record collector (C-2a, docs/check-cache.md §3's
+// record, mint-side) -------------------------------------------------------
+// The check walk's own observations, one row per MUTATION the walk
+// applies to the lower's input (the stamped tree, the fold map, the
+// ginst registry) — pure collection: nothing in the walk READS
+// these, and the replay that consumes them is C-2b's. Row
+// addressing rides the codebase's own identity laws: decls by the
+// decl-identity key (name + "\x1f" + owner + "\x1f" + home path +
+// "\x1f" + span.off — instantiate_with's dedupe law), body
+// expression nodes by span.off (tail_offs's law: the tree has no
+// node identity, source position is it), methods inside one impl
+// by name (the impl's own methods are name-unique; the impl itself
+// sits in its module's decl list).
+// the fold delta: (const name, the folded value) — replay applies
+// put-if-absent in order, first-wins replayed is first-wins
+pub struct CkFold {
+  pub name: string,
+  pub val: CVal,
+}
+// a typed stamp keyed by a name inside one impl: receiver stamps
+// (the method's self param ty) and materialized members (the trait
+// member's name + the impl's self ty — the clone itself re-derives
+// from the live trait decl at replay). The owner is the impl
+// decl's span.off — method names are unique inside one impl but
+// not across impls of one module
+pub struct CkNamed {
+  pub owner: u32,
+  pub name: string,
+  pub ty: Ty,
+}
+// one owner-generics graft: (the impl's span.off, method name,
+// the gparam grafted)
+pub struct CkGraft {
+  pub owner: u32,
+  pub name: string,
+  pub gp: GParam,
+}
+// a Self-substitution pin: (the impl's span.off, method name,
+// param idx — 0xffffffff is the ret seat, the pinned ty)
+pub struct CkPin {
+  pub owner: u32,
+  pub name: string,
+  pub sub: u32,
+  pub ty: Ty,
+}
+// a texprs stamp keyed by the node's source seat (span.off —
+// order-free at replay: the addressing is the identity)
+pub struct CkSpan {
+  pub off: u32,
+  pub ty: Ty,
+}
+// one ginst stream row: mint (this module's span seated the
+// instance — the clone re-mints pure at replay, its own stamps
+// riding the same streams) or inherit (an earlier module's seat,
+// consumed here). The stream keeps the walk's encounter order:
+// the registry's growth order and the nested-mint inline order
+// are both the stream's own order
+pub struct CkGi {
+  pub mint: bool,
+  pub key: string,
+  pub targs: []Ty,
+}
+// one module's collected record (ck.rec during its span, moved
+// into ck.recs at its boundary)
+pub struct CkRec {
+  pub mod_path: string,
+  pub folds: Vec[CkFold],
+  pub recv: Vec[CkNamed],
+  pub members: Vec[CkNamed],
+  pub grafts: Vec[CkGraft],  pub pins: Vec[CkPin],
+  pub texprs: Vec[CkSpan],
+  pub ginsts: Vec[CkGi],
+  // the module's warn count at its boundary (warns are a flat
+  // first-decl-order stream on ck; the count splits it per module)
+  pub warns: u32,
+}
+pub fn new_ckrec(mod_path: string) -> CkRec {
+  return CkRec { mod_path: mod_path, folds: Vec.default(), recv: Vec.default(), members: Vec.default(), grafts: Vec.default(), pins: Vec.default(), texprs: Vec.default(), ginsts: Vec.default(), warns: 0 };
+}
+// the decl-identity key (instantiate_with's dedupe law, as one
+// string): name + owner + home path + the decl's span offset — a
+// module cannot seat two same-named decls at one byte offset
+pub fn ck_decl_key(f: Node, home: Module) -> string {
+  return f.name + "\x1f" + f.owner + "\x1f" + home.path + "\x1f" + format("{}", f.span.off);
+}
 pub struct Ck {
   pub g: Graph,
   pub prelude: Module,
@@ -191,6 +276,13 @@ pub struct Ck {
   // a saved value would share the growth). Cut at fn and closure
   // bodies: a capture copies at one width.
   pub oin_frames: Vec[OinFrame],
+  // C-2a: the check-record collector — ck.rec observes the
+  // CURRENT module's span (reset at its boundary in check_all),
+  // ck.recs holds the completed modules in g.modules order; never
+  // consulted by the walk (the mint serializes, the replay is
+  // C-2b's)
+  pub rec: CkRec,
+  pub recs: Vec[CkRec],
 }
 // 11a-r2's nested-demand reach: one block-iteration frame on the
 // checker's chain (Ck.oin_frames) — blk is the block node itself
@@ -436,7 +528,7 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
   return Result.Ok(m);
 }
 pub fn check_graph(g: Graph) -> Result[Ck, string] {
-  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map.default(), cur_mod: g.root, tail_offs: Vec.default(), locals: Vec.default(), scope_floor: 0, err: "", err2: "", cur_ret: Ty.Unit, labels: Vec.default(), cur_gps: Vec.default(), alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default(), warns_on: true, in_unsafe: false, road: 0, let_pat: false, cur_blk: Vec.default(), cur_blk_i: 0, oin_frames: Vec.default() };
+  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map.default(), cur_mod: g.root, tail_offs: Vec.default(), locals: Vec.default(), scope_floor: 0, err: "", err2: "", cur_ret: Ty.Unit, labels: Vec.default(), cur_gps: Vec.default(), alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default(), warns_on: true, in_unsafe: false, road: 0, let_pat: false, cur_blk: Vec.default(), cur_blk_i: 0, oin_frames: Vec.default(), rec: new_ckrec(""), recs: Vec.default() };
   match install_prelude(mut ck) {
     Result.Ok(p) => {
       ck.prelude = p;

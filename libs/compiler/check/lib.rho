@@ -128,6 +128,13 @@ use syms.GInst;
 use syms.StaticSym;
 use syms.TestSym;
 use syms.CVal;
+use syms.CkNamed;
+use syms.CkGraft;
+use syms.CkPin;
+use syms.CkSpan;
+use syms.CkGi;
+use syms.ck_decl_key;
+use syms.new_ckrec;
 use syms.FnSym;
 use syms.ModSyms;
 use syms.TypeSym;
@@ -182,6 +189,15 @@ pub use syms.Ck;
 pub use syms.GInst;
 pub use syms.StaticSym;
 pub use syms.TestSym;
+pub use syms.CkRec;
+pub use syms.CkFold;
+pub use syms.CkNamed;
+pub use syms.CkGraft;
+pub use syms.CkPin;
+pub use syms.CkSpan;
+pub use syms.CkGi;
+pub use syms.new_ckrec;
+pub use syms.ck_decl_key;
 // boot folds the prelude's consts on every check road (its
 // ck_fold_all sweeps the graph's modules, the prelude among
 // them); the wrapper seats those defaults after the graph pass
@@ -1595,6 +1611,11 @@ fn instantiate_with(mut ck: Ck, f: Node, home: Module, names: Vec[string], targs
     // span offset — a module cannot seat two same-named decls at
     // one byte offset, so the identity is exact
     if gi.f.name == f.name && gi.f.owner == f.owner && gi.home.path == home.path && gi.f.span.off == f.span.off && targs_same(gi.targs, targs) {
+      // C-2a: the inheritance row — this module's span CONSUMED an
+      // earlier module's seat (the replay resolves the registry
+      // by key; a dangling key refuses loudly, the module
+      // re-checks live — the miss-by-default law)
+      ck.rec.ginsts.push(CkGi { mint: false, key: ck_decl_key(f, home), targs: targs });
       return gi.clone;
     }
     i = i + 1;
@@ -1697,6 +1718,13 @@ fn instantiate_with(mut ck: Ck, f: Node, home: Module, names: Vec[string], targs
     Option.None => {},
   }
   ck.ginsts.push(GInst { f: f, home: home, targs: targs, clone: cl });
+  // C-2a: the mint row — logged AT THE PUSH (the registry's own
+  // growth order: the enclosing seat precedes the nested mints
+  // its re-check is about to record, so the stream's order IS the
+  // registry's order); the clone itself re-mints pure at replay
+  // through this same build arm, its own stamps riding the same
+  // streams
+  ck.rec.ginsts.push(CkGi { mint: true, key: ck_decl_key(f, home), targs: targs });
   // re-check as a plain fn on a CLEAN scope (the site's live
   // locals must not collide with the clone's params): fresh sems
   // carry concrete types, and generic calls inside record their
@@ -2330,6 +2358,11 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
             Option.Some(_) => {
               let clone = clone_default_member(mem, d.target, self_ty);
               d.methods.push(clone);
+              // C-2a: the materialization's own row — the replay
+              // re-derives the clone from the LIVE trait decl
+              // (pure, interface-keyed) and needs only the seat
+              // and the self ty
+              ck.rec.members.push(CkNamed { owner: d.span.off, name: mem.name, ty: self_ty });
               // register like a declared method (collection ran
               // before this pass)
               match syms_of(ck, m) {
@@ -2371,6 +2404,9 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       let mut f = d.methods.get(k).get();
       if f.params.len() > 0 && f.params.get(0).get().name == "self" && f.params.get(0).get().ty == Option.None {
         f.params.get(0).get().ty = Option.Some(self_ty);
+        // C-2a: the receiver stamp's row (only the applied arm —
+        // an explicitly-typed self never moves)
+        ck.rec.recv.push(CkNamed { owner: d.span.off, name: f.name, ty: self_ty });
       }
       k = k + 1;
     }
@@ -2391,6 +2427,8 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
         // the declared GParam itself (bounds ride — the [T: Show]
         // license prints through the impl's own generics)
         f.gparams.push(d.gparams.get(t).get());
+        // C-2a: the graft's own row
+        ck.rec.grafts.push(CkGraft { owner: d.span.off, name: f.name, gp: d.gparams.get(t).get() });
         t = t + 1;
       }
       k = k + 1;
@@ -2407,7 +2445,11 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
     while pi3 < mf.params.len() {
       match mf.params.get(pi3).get().ty {
         Option.Some(t) => {
-          mf.params.get(pi3).get().ty = Option.Some(ty_self_subst(t, self_ty));
+          let pinned = ty_self_subst(t, self_ty);
+          mf.params.get(pi3).get().ty = Option.Some(pinned);
+          // C-2a: the Self pin's row (logged unconditionally —
+          // the identity subst rides too; replay assigns)
+          ck.rec.pins.push(CkPin { owner: d.span.off, name: mf.name, sub: pi3 as u32, ty: pinned });
         },
         Option.None => {},
       }
@@ -2415,7 +2457,10 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
     }
     match mf.ret {
       Option.Some(r2) => {
-        mf.ret = Option.Some(ty_self_subst(r2, self_ty));
+        let pinned2 = ty_self_subst(r2, self_ty);
+        mf.ret = Option.Some(pinned2);
+        // the ret seat: 0xffffffff (no param index reaches it)
+        ck.rec.pins.push(CkPin { owner: d.span.off, name: mf.name, sub: 4294967295, ty: pinned2 });
       },
       Option.None => {},
     }
@@ -4456,6 +4501,11 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
                         // texprs is unused on method calls)
                         e.texprs = Vec.default();
                         e.texprs.push(w);
+                        // C-2a: the stamp's own row — addressed by
+                        // the node's source seat (tail_offs's law:
+                        // the tree has no node identity), the one
+                        // body-level mutation the walk applies
+                        ck.rec.texprs.push(CkSpan { off: e.span.off, ty: w });
                         return w;
                       }
                     },
@@ -8954,6 +9004,10 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
   while mi < ck.g.modules.len() {
     let m = ck.g.modules.get(mi).get();
     ck.cur_mod = m;
+    // C-2a: the module's collector span opens here (the record
+    // never feeds back — pure observation, docs/check-cache.md
+    // §3) and closes at the loop's tail into ck.recs
+    ck.rec = new_ckrec(m.path);
     fold_consts(mut ck, m);
     fold_statics(mut ck, m);
     let mut di: usize = 0;
@@ -9223,6 +9277,11 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
       }
       di = di + 1;
     }
+    // the collector's span closes: the flat warn stream splits by
+    // the boundary count, and the record moves to ck.recs in
+    // g.modules order (the order-replay law's own frame)
+    ck.rec.warns = ck.warns.len() as u32;
+    ck.recs.push(ck.rec);
     mi = mi + 1;
   }
   if ck.err != "" {

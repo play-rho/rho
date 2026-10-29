@@ -8,6 +8,7 @@ use syms;
 use syms.Ck;
 use syms.CVal;
 use syms.StaticSym;
+use syms.CkFold;
 use syms.bail;
 use syms.lookup_type;
 use syms.suffix_ty_of;
@@ -421,6 +422,11 @@ pub fn fold_consts(mut ck: Ck, m: Module) {
               Option.None => {},
             }
             ck.consts.put(d.name, sv);
+            // C-2a: the fold delta's own row (the replay applies
+            // put-if-absent in stream order — first-wins replayed
+            // is first-wins; the prelude seed and --set puts sit
+            // BEFORE check_all and ride the key, never a row)
+            ck.rec.folds.push(CkFold { name: d.name, val: sv });
           },
           // the value rides the table; an unannotated const's
           // node keeps NO type — the dump prints <inferred>
