@@ -15,6 +15,161 @@ index is [docs/status-log.md](../status-log.md); the roadmap index is
 
 ---
 
+### Session 100 (2026-10-30, early II): C-2b-gate — the whole-graph gate, the fresh-key law, and three finds
+
+The gate landed with the par hook (the entrance replaces
+check.check_all on the par road, riding the INC knob; the
+sequential road stays the audit lane), and its first flight
+taught THE FRESH-KEY LAW: the manifest's keys were computed
+POST-walk, but the walk STAMPS the tree (receiver stamps, Self
+pins, materialized members) and iface digests read decl state —
+post-walk keys describe the stamped tree and can never be
+reproduced at read time (the interpreted probe over the self
+tree: "the key moved" at the root, every build). The law: keys
+are computed over the FRESH parse by a fold-only pass
+(idempotent with the walk's own folds), and the cold fallback
+mints under the SAME rows. THE ROAD LAW came with it: one fresh
+check_graph per build — a replayed ck is stamped (re-stamping
+refuses by the seal laws). Three more finds, all closed in the
+landing: (1) the manifest parse's key column read from byte 7
+of "  key <hex>" — six is the prefix — every parsed key lost
+its first digit and the gate silently missed; the battery's hit
+assertion now calls replay_rows DIRECTLY (a silent cold
+fallback cannot read green); (2) THE INTERPRETED TEST RUNNER
+FAILS ANY BLOCK WITH STDERR — the meter moved from the pure
+replay to the road entrance (meters belong to the road); (3) A
+BOOT CODEGEN DEFECT, REGISTERED: a let-position match arm whose
+block only returns (a never-block value arm) compiles to INVALID
+WASM — "expected i32 but nothing on stack", caught by wasmtime
+at compile, twice in ck_from_ckstore's evolution, both times
+dodged by flattening; the defect is boot's, open. Also dodged
+in review: std.process.mkdir in the par closure (the wasm
+road's extern surface — build/ck is HARNESS-OWNED, build/inc's
+own law). And the FOURTH find, the deepest — THE SELF-CORRUPTING
+STORE: the first tree flights minted a valid store and still
+missed every gate, the root record alone failing its checksum.
+The chain: the gate's fold-only pass pre-seats ck.consts, so
+the cold fallback's re-walk SKIPS the const puts (put-if-
+absent) — and the collector only recorded rows on the seat-
+winning put — so the re-mint's records came up SHORTER, and
+under the mac io seat's no-O_TRUNC law the shrunken re-write
+left the old tail on the root's record: a file whose trailer
+was another body's. THE FIX, the fold-row law: the row rides
+EVERY const visit (the put stays if-absent — first-wins
+stands; the replay is idempotent over repeats), so the re-mint
+writes byte-identical records and the store stops eating
+itself. Proofs: battery_ckcache 9/9 (the gate row now proves
+the hit DIRECTLY), the battery set re-flown green, and the
+tree-scale pair over the re-minted child — the ck meter riding
+the mint/hit columns, bytes identical x4. CACHE_VER ck3.
+
+The landing's review pass (session 100, the commit's own): the
+mint's manifest header printed a FAKE-EMPTY setmap (the
+manifest_text_rows extraction dropped the set list — the header
+must carry the mint's own fold set, the same list the keys
+embed); the harness's noscar grep rode `|| true` before the
+column even ran (dead code — now a real assertion: records stay
+by design, the gate must hit); the session's zz_t5/zz_t6 probes
+deleted untracked (their findings pin in the battery row; the
+vtag set is the TRACKED sources by the tool's own law); INC_VTAG
+recomputed over the final tree.
+
+THE REVIEW'S OWN TREE FIND — THE PRELUDE SEAT: the first pair
+over the re-minted child missed EVERY gate, and the new
+miss-reason meter ("native: ck-miss (<reason>)" — the
+progress-marker law's own form; a silent fallback is
+indistinguishable from a broken gate at flight time) named it
+in one line: "the instance's home module '<prelude>' is
+absent". A user span instantiating an owner-generic method on a
+PRELUDE type (Option.get over Option[i32]) mints a ginst row
+whose home is the pseudo-module; the replay resolved homes
+against g.modules alone. The fixture could never see the class
+(it never instantiated a prelude generic) — the fix seats the
+prelude against the LIVE ck.prelude, the fixture grew pg's
+`oo.get()` (appended at the end so the standing offset pins
+held), and the shape row pins the prelude-home row by name.
+
+THE SECOND FIND, one meter line deeper — THE METHOD SEAT: with
+the prelude seated the gate refused again, at "a node row never
+found its seat (close_check@93378 kind 1)" in driver/lib.rho —
+off 93378 is the `Vec.default()` of `params:` inside the IrBlock
+struct literal, itself an ARGUMENT of the dot-call
+`self.blocks.push(...)`. A dot-call parses as ONE Method node
+carrying its own receiver AND arguments — and the replay's
+expression walker had no Method arm, so every stamp inside a
+method call's arguments was unreachable (the battery's fixture
+only ever stamped through let-inits and path-calls). The walker
+grew the arm; the fixture grew Cell.fill's
+`self.take(Cell { xs: Vec.default() })` and the shape row pins
+the fill row by name.
+
+THE THIRD FIND, two layers deep — THE FRAGMENTATION FIND and
+VALIDATE-THEN-APPLY: with both seats fixed the fallback DIED
+on phantom diagnostics ("unknown type 'BuildOut'", "the
+Default member's shape is sealed") — a refused replay had
+already stamped the shared tree. The first fix re-parsed a
+second graph for the fallback — and the fork road's workers
+then died of "out of memory" at three different ordinals,
+every flight, while the INC:0 single-tree road ran green end
+to end on the same child: a second graph's peak permanently
+fragments the class ladder's big classes (no coalescing by
+design), and the fork workers inherit the shards. THE LAW:
+ONE GRAPH FROM BIRTH TO FORK. rec_replay grew a dry mode —
+every seat resolved and verified with the tree untouched
+(the fold puts stay: ck.consts is idempotent state, never
+the tree; the ginst mints still push: the registry feeds the
+later modules' inherit verification, and the apply re-resolves
+them as seated, reusing the pushed clones); the materialized
+members ride a VIRTUAL table the later arms seat against; the
+PENDING OVERLAY closes the pin arm's own read-after-write
+(the receiver stamp types params[0] — a pin's verification
+reads through the promise). replay_rows runs dry over every
+module — any refusal falls back over the caller's CLEAN tree
+— then applies; a refusal there is a divergence, refused
+loudly. The dry pass found the pin gap itself on its first
+flight ("a pin rode an untyped param for 'eq'" — std's own
+Eq default member).
+
+Along the way: TWO STALE self-build runs from the session's end
+(23:51/23:53, 2h20m of CPU each) were found still burning and
+killed, and one selfcli.txt collision (a debug probe and a
+build sharing the request file — session 38's own lesson,
+re-learned) invalidated one debug run before the serial-lane
+discipline took over. The pair re-flown over the re-minted
+child, bytes identical x4, the ck meter riding the hit/noscar
+columns.
+
+THE COMMIT'S OWN REVIEW PASS (the pre-commit audit, all
+batteries re-flown green first: ckcache 10/10 with the NEW verb
+row, front 54/54, irser 5/5, inc 6/6, ir 10/10, stmt 50/50,
+wasm 27/27, macho 24/24, native 151/151, selfrun 29/29 + floor
+24/24 + opt 10/10, kernel 2/2) tightened three seams the flight
+could not see: (1) THE CKDIGEST VERB still minted under
+POST-WALK keys — write_records computed digest_rows over the
+checked tree, violating the fresh-key law the gate had just
+taught (dead records by construction, an unreadable store from
+the one tool whose product IS the store); the verb now computes
+gate_rows over the seeded fresh tree, walks the same ck, and
+mints through mint_store — ONE address law with the build
+road — while the retired write_records/manifest_text forms were
+deleted, and battery_ckcache's new row pins it sharp: a fresh
+graph's gate must HIT the verb's own store directly (the
+post-walk form refuses "the key moved" on every module);
+battery_front's ckb_manifest helper moved to manifest_text_rows
+over its own post-walk rows (a like-for-like determinism lane).
+(2) THE DIVERGENCE HOLE: an apply-sweep refusal after a clean
+dry sweep fell into the clean-tree fallback whose own comment
+promises it is for dry refusals only — over a half-stamped tree
+the cold walk would echo phantom seal refusals; the entrance now
+refuses the build loudly, carrying the divergence text. (3) The
+pair harness's cold-column comment claimed the column sees NO
+store while the code deliberately leaves one standing — the
+comment now states the actual law (INC:0 never consults the
+store; byte independence is the assertion). INC_VTAG recomputed
+over the final tree.
+
+---
+
 ### Session 100 (2026-10-30, early): C-2b-core — THE REPLAY ENGINE + the node-row discovery
 
 Writing the replay found what C-2a's mint survey had missed: the

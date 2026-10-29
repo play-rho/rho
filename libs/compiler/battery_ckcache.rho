@@ -11,6 +11,7 @@
 // rows). The mint is INERT BY LAW — no row here reads a record
 // through the build; the replay is C-2b's and brings its own.
 use std.io;
+use std.process.mkdir;
 use std.collections.Vec;
 use modsys;
 use check;
@@ -87,7 +88,7 @@ fn ckt_swap(s: string, from: string, to: string) -> string {
   panic("ckt_swap: the needle is absent");
 }
 const CKT_DEP: string = "pub struct Box[T] {\n  pub v: T,\n}\npub fn Box.getv(self) -> T {\n  return self.v;\n}\npub trait Show {\n  fn show(self) -> string,\n  fn tag(self) -> string {\n    return \"box\";\n  },\n}\nimpl[T] Show for Box[T] {\n  fn show(self) -> string {\n    return \"b\";\n  }\n}\npub fn idf[T](v: T) -> T {\n  return v;\n}\npub fn twice(v: i32) -> i32 {\n  let s = v + 1;\n  return idf(v) + idf(s);\n}\npub const DK: i32 = 5;\n";
-const CKT_MAIN: string = "use ckt_dep;\nuse ckt_dep.Box;\nuse std.collections.Vec;\nfn main() -> i32 {\n  let vv: Vec[i32] = Vec.default();\n  let bx: Box[i32] = Box { v: 7 };\n  return ckt_dep.twice(21) + ckt_dep.DK + bx.getv() + vv.len() as i32;\n}\n";
+const CKT_MAIN: string = "use ckt_dep;\nuse ckt_dep.Box;\nuse std.collections.Vec;\nfn main() -> i32 {\n  let vv: Vec[i32] = Vec.default();\n  let bx: Box[i32] = Box { v: 7 };\n  return ckt_dep.twice(21) + ckt_dep.DK + bx.getv() + vv.len() as i32;\n}\n// THE PRELUDE SEAT's own pin (the self tree's own find): an\n// owner-generic method on a PRELUDE type, instantiated in a\n// user span — the ginst row's home is the pseudo-module\n// '<prelude>', never a frame path; appended at the end so the\n// shape row's pinned offsets above stand\nfn pg(oo: Option[i32]) -> i32 {\n  return oo.get();\n}\n// THE METHOD SEAT's own pin (the tree-scale gate's second find,\n// moved down to the fixture — close_check@93378's own shape): a\n// dot-call is ONE Method node carrying its receiver AND its\n// arguments; a stamp inside the arguments (the struct-literal\n// field's Vec.default()) is unreachable to a walker without a\n// Method arm — appended at the end so the standing pins hold\nstruct Cell {\n  xs: Vec[i32],\n}\nfn Cell.take(mut self: Cell, c: Cell) {\n  self.xs = c.xs;\n}\nfn Cell.fill(mut self: Cell) {\n  self.take(Cell { xs: Vec.default() });\n  self.xs = Vec.default();\n}\n";
 // seed the tree UNMODIFIED (the edit tests write their own dep
 // then check WITHOUT re-seeding — ckt_ck never touches files)
 fn ckt_seed() {
@@ -558,6 +559,53 @@ test "ckcache: the collector's shape over the fixture (trait default + impl stam
   if !saw_mint || !saw_inherit {
     panic("the stream never saw both a mint and an inherit");
   }
+  // THE PRELUDE SEAT's own pin (the self tree's own find, moved
+  // down to the fixture): pg's `oo.get()` instantiates the
+  // owner-generic Option.get over Option[i32] INSIDE a user
+  // span — the row's home is the pseudo-module '<prelude>',
+  // never a frame path. A replay that resolves homes against
+  // g.modules alone refuses here ("the instance's home module
+  // '<prelude>' is absent") — the tree-scale gate's own miss
+  {
+    let mut saw_prelude = false;
+    let mut i2: usize = 0;
+    while i2 < main.ginsts.len() {
+      let g2 = main.ginsts.get(i2).get();
+      let mut j2: usize = 0;
+      while j2 < len(g2.key) {
+        if j2 + 9 <= len(g2.key) {
+          let seg = g2.key[j2..(j2 + 9) as usize];
+          if seg == "<prelude>" {
+            saw_prelude = true;
+          }
+        }
+        j2 = j2 + 1;
+      }
+      i2 = i2 + 1;
+    }
+    if !saw_prelude {
+      panic("the fixture's Option.get never minted its prelude-home ginst row");
+    }
+  };
+  // THE METHOD SEAT's own pin: fill's body stamps Vec.default()
+  // INSIDE a method call's struct-literal argument — the row
+  // (decl "fill", kind 1) exists in the mint, and only a walker
+  // with a Method arm can seat it (the applied check is the
+  // replay row's own refusal)
+  {
+    let mut saw_fill = false;
+    let mut i3: usize = 0;
+    while i3 < main.nodes.len() {
+      let r3 = main.nodes.get(i3).get();
+      if r3.decl == "fill" && r3.kind == 1 {
+        saw_fill = true;
+      }
+      i3 = i3 + 1;
+    }
+    if !saw_fill {
+      panic("fill's method-argument Vec.default() never minted its texprs row");
+    }
+  };
   // main: the self-less generic ASSOCIATED call — Vec.default()
   // with the want-driven instance, the §25 form itself — stamps
   // texprs on the call node (the one body-level mutation)
@@ -784,7 +832,7 @@ test "ckcache: the replay equals the cold walk (dump byte-equal, registry, table
     while mi < g2.modules.len() {
       let m2 = g2.modules.get(mi).get();
       let rec = recs.get(mi).get();
-      match ckcache.rec_replay(ck2, m2, rec) {
+      match ckcache.rec_replay(ck2, m2, rec, false) {
         Result.Ok(c3) => {
           ck2 = c3;
         },
@@ -920,10 +968,286 @@ test "ckcache: the replay equals the cold walk (dump byte-equal, registry, table
   };
   let mut ck3 = c03;
   ck3.consts.put("have_threads", CVal.VB(false));
-  match ckcache.rec_replay(ck3, g3.modules.get(0).get(), recs.get(1).get()) {
+  match ckcache.rec_replay(ck3, g3.modules.get(0).get(), recs.get(1).get(), false) {
     Result.Ok(_) => {
       panic("a foreign record replayed (the module guard is broken)");
     },
     Result.Err(_) => {},
+  }
+}
+
+test "ckcache: the gate (mint on cold, hit on the second pass, miss on a moved key)" {
+  ckt_seed();
+  // the build road's own entrance: no store -> the cold walk
+  // mints (build/ck must exist for the interpreted battery — the
+  // harness made it; a missing dir would be the soft note)
+  let g = match modsys.load("build/ckt_main.rho") {
+    Result.Ok(g2) => g2,
+    Result.Err(e) => {
+      panic("gate load: " + e);
+    },
+  };
+  let c0 = match check.check_graph(g) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("gate graph: " + e);
+    },
+  };
+  let names: Vec[string] = Vec.default();
+  let vals: Vec[string] = Vec.default();
+  // the manifest must be ABSENT first (a stale store from an
+  // earlier row would pre-seat the gate): mint under a private
+  // key space by removing the manifest and records this row owns
+  let _rm = mkdir("build/ck", 493);
+  match io.write_file("build/ck/manifest", "") {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      panic("the battery cannot write build/ck (" + e + ") — mkdir build/ck first");
+    },
+  }
+  // COLD: an empty manifest refuses (row-count drift) -> the
+  // fallback walk mints a full store
+  let ckc = match ckcache.ck_from_ckstore(c0, "ckb-gate", names, vals) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("gate cold: " + e);
+    },
+  };
+  if ckc.ginsts.len() == 0 {
+    panic("the cold walk produced no registry");
+  }
+  // HIT: the same tree again — the gate compares, replays, and
+  // the metered result equals the cold ck (the dump is the belt)
+  let g2 = match modsys.load("build/ckt_main.rho") {
+    Result.Ok(g3) => g3,
+    Result.Err(e) => {
+      panic("gate load 2: " + e);
+    },
+  };
+  let c02 = match check.check_graph(g2) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("gate graph 2: " + e);
+    },
+  };
+  // the HIT asserted DIRECTLY, not through the silent fallback:
+  // replay_rows returns Err on any miss, so a hit here is the
+  // gate's own proof (the parse bug class — a wrong manifest
+  // read — cannot hide behind a correct cold walk)
+  let gr2 = match ckcache.gate_rows(c02, "ckb-gate", names, vals) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("gate rows 2: " + e);
+    },
+  };
+  match ckcache.replay_rows(c02, gr2) {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      panic("the gate never hit: " + e);
+    },
+  }
+  // the road's own discipline: ONE fresh check_graph per build —
+  // a replayed ck is stamped (the ifaces move, re-stamping
+  // refuses), so the entrance call rides a THIRD fresh graph
+  let g2b = match modsys.load("build/ckt_main.rho") {
+    Result.Ok(g5) => g5,
+    Result.Err(e) => {
+      panic("gate load 2b: " + e);
+    },
+  };
+  let c02b = match check.check_graph(g2b) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("gate graph 2b: " + e);
+    },
+  };
+  let ckh = match ckcache.ck_from_ckstore(c02b, "ckb-gate", names, vals) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("gate hit: " + e);
+    },
+  };
+  if dump_types_of(ckh) != dump_types_of(ckc) {
+    panic("the gated hit's type dump diverged from the cold walk");
+  }
+  if ckh.ginsts.len() != ckc.ginsts.len() {
+    panic("the gated hit's registry drifted");
+  }
+  // MISS: a different version tag moves every key -> the
+  // fallback re-walks (still correct, still green)
+  let g3 = match modsys.load("build/ckt_main.rho") {
+    Result.Ok(g4) => g4,
+    Result.Err(e) => {
+      panic("gate load 3: " + e);
+    },
+  };
+  let c03 = match check.check_graph(g3) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("gate graph 3: " + e);
+    },
+  };
+  let ckm = match ckcache.ck_from_ckstore(c03, "ckb-OTHER", names, vals) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("gate miss: " + e);
+    },
+  };
+  if dump_types_of(ckm) != dump_types_of(ckc) {
+    panic("the gated miss's type dump diverged from the cold walk");
+  }
+  // THE POISONED-FALLBACK pin (the re-parse law): rot one node
+  // row of the standing store's dep record semantically (a decl
+  // name no walker can seat — the checksum re-signs, the rot is
+  // in the MEANING), then the entrance over a fresh graph: the
+  // manifest compare stands, the replay refuses MID-STREAM (the
+  // members stamped before the nodes refuse), and the fallback
+  // must walk a RE-PARSED tree — the seal laws would refuse the
+  // half-stamped one — returning a ck whose dump equals the cold
+  // walk's. The fallback's mint then HEALS the record: one more
+  // fresh graph hits directly
+  let g4 = match modsys.load("build/ckt_main.rho") {
+    Result.Ok(g5) => g5,
+    Result.Err(e) => {
+      panic("gate load 4: " + e);
+    },
+  };
+  let c04 = match check.check_graph(g4) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("gate graph 4: " + e);
+    },
+  };
+  let rows4 = match ckcache.gate_rows(mut c04, "ckb-gate", names, vals) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("gate rows 4: " + e);
+    },
+  };
+  let depkey = ckcache.dg_hex(rows4.get(1).get().key);
+  let rtxt4 = match io.read_file("build/ck/rec_" + depkey) {
+    Result.Ok(t) => t,
+    Result.Err(e) => {
+      panic("the poison read: " + e);
+    },
+  };
+  let mut rot = match ckcache.rec_scan(rtxt4) {
+    Result.Ok(r) => r,
+    Result.Err(e) => {
+      panic("the poison scan: " + e);
+    },
+  };
+  if rot.nodes.len() == 0 {
+    panic("the dep record carries no node rows to rot");
+  }
+  rot.nodes.get(0).get().decl = "zz_rot";
+  let rotb = ckcache.rec_enc(rot);
+  match io.write_file("build/ck/rec_" + depkey, str_from_bytes(rotb.items(), rotb.len() as i32)) {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      panic("the poison write: " + e);
+    },
+  }
+  let c04b = match check.check_graph(match modsys.load("build/ckt_main.rho") {
+    Result.Ok(g6) => g6,
+    Result.Err(e) => {
+      panic("gate load 4b: " + e);
+    },
+  }) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("gate graph 4b: " + e);
+    },
+  };
+  let ckp = match ckcache.ck_from_ckstore(c04b, "ckb-gate", names, vals) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("the poisoned fallback died (the re-parse law): " + e);
+    },
+  };
+  if dump_types_of(ckp) != dump_types_of(ckc) {
+    panic("the poisoned fallback's type dump diverged from the cold walk");
+  }
+  // the heal: the fallback's mint rewrote the rotten record
+  let c04c = match check.check_graph(match modsys.load("build/ckt_main.rho") {
+    Result.Ok(g7) => g7,
+    Result.Err(e) => {
+      panic("gate load 4c: " + e);
+    },
+  }) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("gate graph 4c: " + e);
+    },
+  };
+  let rows5 = match ckcache.gate_rows(mut c04c, "ckb-gate", names, vals) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("gate rows 5: " + e);
+    },
+  };
+  match ckcache.replay_rows(c04c, rows5) {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      panic("the poisoned record never healed: " + e);
+    },
+  }
+}
+
+test "ckcache: the ckdigest verb mints under the fresh-key law (the gate reads the verb's own store)" {
+  ckt_seed();
+  // the verb's own mint: seed, fresh-key rows, walk, flat manifest
+  // + the store (rec_* + build/ck/manifest) under ONE address law
+  // with the build road's entrance
+  let names: Vec[string] = Vec.default();
+  let vals: Vec[string] = Vec.default();
+  let txt = match ckcache.verb_ckdigest("build/ckt_main.rho", "ckb-verb", names, vals) {
+    Result.Ok(t) => t,
+    Result.Err(e) => {
+      panic("verb: " + e);
+    },
+  };
+  if len(txt) < 16 || txt[0..15 as usize] != "schema ck1-mint" {
+    panic("the verb returned no manifest text");
+  }
+  match io.read_file("build/ck-manifest") {
+    Result.Ok(t2) => {
+      if t2 != txt {
+        panic("the flat manifest drifted from the verb's own text");
+      }
+    },
+    Result.Err(e) => {
+      panic("the flat build/ck-manifest is absent: " + e);
+    },
+  }
+  // THE FRESH-KEY PIN: a fresh graph's gate must HIT the verb's
+  // store directly. The verb's records were addressed by keys
+  // computed BEFORE the walk stamped the tree — exactly the keys
+  // a fresh parse reproduces; the retired post-walk form wrote
+  // keys no read-time parse could ever reproduce, and this row
+  // would refuse on it ("the key moved", every module)
+  let gv = match modsys.load("build/ckt_main.rho") {
+    Result.Ok(g2) => g2,
+    Result.Err(e) => {
+      panic("verb load: " + e);
+    },
+  };
+  let cv = match check.check_graph(gv) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("verb graph: " + e);
+    },
+  };
+  let rv = match ckcache.gate_rows(mut cv, "ckb-verb", names, vals) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("verb rows: " + e);
+    },
+  };
+  match ckcache.replay_rows(cv, rv) {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      panic("the gate never read the verb's store (the fresh-key law is broken): " + e);
+    },
   }
 }

@@ -366,7 +366,13 @@ pub fn fold_consts(mut ck: Ck, m: Module) {
   while di < m.pf.decls.len() {
     let mut d = m.pf.decls.get(di).get();
     if d.kind == NodeKind.ConstDecl {
-      if !ck.consts.has(d.name) {
+      // C-2b: the fold rows ride EVERY visit, never only the
+      // seat-winning one — a walk over a pre-folded map (the
+      // gate's fold-only pass ran first) skips the put but the
+      // RECORD must stay byte-identical to the fresh walk's
+      // (the re-mint's shrink corrupted records under the mac
+      // seat's no-O_TRUNC law — the self-corrupting store)
+      if true {
         let mut vis: Vec[string] = Vec.default();
         vis.push(d.name);
         let mut want: Option[Ty] = Option.None;
@@ -421,7 +427,12 @@ pub fn fold_consts(mut ck: Ck, m: Module) {
               },
               Option.None => {},
             }
-            ck.consts.put(d.name, sv);
+            // first-wins stands (the put stays if-absent); the
+            // row rides EVERY visit so a walk over a pre-folded
+            // map records byte-identically to the fresh walk
+            if !ck.consts.has(d.name) {
+              ck.consts.put(d.name, sv);
+            }
             // C-2a: the fold delta's own row (the replay applies
             // put-if-absent in stream order — first-wins replayed
             // is first-wins; the prelude seed and --set puts sit

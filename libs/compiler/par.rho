@@ -82,6 +82,8 @@ use driver.rd_sdelta;
 use driver.rd_cdelta;
 use driver.rd_edelta;
 use ckcache.fnv_of_text;
+use ckcache.ck_from_ckstore;
+use driver.CACHE_VER;
 use backends.native.isel_par_head_arm64;
 use backends.native.isel_par_one_arm64;
 use backends.native.isel_par_tail_arm64;
@@ -208,7 +210,21 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
           } else {
             2
           };
-          match check.check_all(cn) {
+          // C-2b: the check-cache gate rides the INC knob (the
+          // one store switch the harness owns): INC:0 = the cold
+          // law's own form — no gate, no mint, the plain walk;
+          // the default road tries build/ck first (the fold-only
+          // key pass + the whole-graph compare + the replay,
+          // all-or-nothing with the cold walk as the fallback
+          // and the mint behind it)
+          let esett: Vec[string] = Vec.default();
+          let evals: Vec[string] = Vec.default();
+          let ckr = if inc == 0 {
+            check.check_all(cn)
+          } else {
+            ck_from_ckstore(mut cn, CACHE_VER, esett, evals)
+          };
+          match ckr {
             Result.Err(e) => {
               return Result.Err("check: " + e);
             },
@@ -3165,7 +3181,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 4130090335330864500;
+pub const INC_VTAG: u64 = 4673936028867068765;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;

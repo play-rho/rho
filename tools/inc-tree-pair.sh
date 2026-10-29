@@ -64,10 +64,18 @@ mkdir -p build/inc
 
 echo "== cold (INC:0, the warm-lower road)"
 rm -rf build/inc && mkdir -p build/inc
+# build/ck is harness-owned (build/inc's own law): the INC:0 road
+# skips the check gate whole — it never reads NOR mints the store,
+# so whatever store sits there from an earlier run stays untouched
+# and the cold bytes must not depend on it (that independence is
+# this column's own assertion; the mint column below resets the
+# store for its own measurement)
+mkdir -p build/ck
 req build "$SRC" TARGET:native-mac-arm64 PARK:4 INC:0
 col cold
 
 echo "== mint (the empty store mints)"
+rm -rf build/ck && mkdir -p build/ck
 req build "$SRC" TARGET:native-mac-arm64 PARK:4
 col mint
 [ -s build/inc/warm ] || fail "no build/inc/warm minted"
@@ -81,6 +89,7 @@ echo "== hit (every cache rides)"
 req build "$SRC" TARGET:native-mac-arm64 PARK:4
 col hit
 grep -q "warm-from-cache" "$TMP/hit.err" || fail "the hit column never rode the warm store"
+grep -q "ck-from-cache" "$TMP/hit.err" || fail "the hit column never rode the check records (C-2b)"
 LOWHIT=$(sed -n 's/.*lower-from-cache (\([0-9]*\) of \([0-9]*\) items).*/\1\/\2/p' "$TMP/hit.err" | tail -1)
 RWHIT=$(sed -n 's/.*rewrite-from-cache (\([0-9]*\) of \([0-9]*\) items).*/\1\/\2/p' "$TMP/hit.err" | tail -1)
 ISHIT=$(sed -n 's/.*isel-from-cache (\([0-9]*\) of \([0-9]*\) fns).*/\1\/\2/p' "$TMP/hit.err" | tail -1)
@@ -93,6 +102,7 @@ echo "== noscar (the tail caches erased, records stay)"
 rm -f build/inc/rw_* build/inc/asm_*
 req build "$SRC" TARGET:native-mac-arm64 PARK:4
 col noscar
+grep -q "ck-from-cache" "$TMP/noscar.err" || fail "the noscar column lost the check records (C-2b)"
 grep -q "lower-from-cache" "$TMP/noscar.err" || fail "the noscar column lost the record hits"
 
 cmp -s "$TMP/cold.bin" "$TMP/mint.bin" || fail "mint bytes moved (cold vs mint)"

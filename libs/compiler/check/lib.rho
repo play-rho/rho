@@ -15,6 +15,7 @@ use impls.fmt_dir_type_ok;
 use comptime.parse_set_value;
 pub use syms.unify_into;
 pub use comptime.parse_set_value;
+pub use comptime.fold_consts;
 use syms.unify_assign;
 use syms.declare;
 use syms.lookup_local;

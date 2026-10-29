@@ -49,6 +49,7 @@ use check.build_ginst_clone;
 use check.clone_default_member;
 use check.GInst;
 use check.lookup_type;
+use check.lookup_type_closure;
 use check.syms_of;
 use check.targs_same;
 use check.targs_key;
@@ -89,7 +90,7 @@ fn r_n(h: u64, v: u64) -> u64 {
 fn r_e(h: u64) -> u64 {
   return r_step(h, 30);
 }
-fn dg_hex(v: u64) -> string {
+pub fn dg_hex(v: u64) -> string {
   return format("{:016x}", v);
 }
 // fnv1a64 over a text — the named primitive itself, exposed so
@@ -536,62 +537,66 @@ pub fn digest_rows(ck: Ck, ver: string, road: i32, threads: bool, setn: Vec[stri
 // digest; one row per module — path, source digest, iface, key,
 // fold-prefix, and the closure's (path, iface) pairs. The record
 // path + FNV checksum columns are C-2's (no record exists yet).
-pub fn manifest_text(ck: Ck, ver: string, road: i32, threads: bool, setn: Vec[string], setv: Vec[string]) -> Result[string, string] {
-  let rows = match digest_rows(ck, ver, road, threads, setn, setv) {
-    Result.Ok(r) => r,
-    Result.Err(e) => {
-      return Result.Err(e);
-    },
-  };
+// the manifest text over PRE-COMPUTED rows (the mint's own lane —
+// the rows arrived from the fresh tree, before the walk stamped
+// it; the header carries the road/setmap of the MINT's own fold —
+// the same set list the rows' keys embed, never a fake-empty one)
+pub fn manifest_text_rows(ck: Ck, rows: Vec[DgRow], ver: string, setn: Vec[string], setv: Vec[string]) -> Result[string, string] {
   let mut hexes: Map[string, string] = Map.default();
-  let mut ri: usize = 0;
-  while ri < rows.len() {
-    hexes.put(rows.get(ri).get().path, dg_hex(rows.get(ri).get().iface));
-    ri = ri + 1;
-  }
+  {
+    let mut ri: usize = 0;
+    while ri < rows.len() {
+      hexes.put(rows.get(ri).get().path, dg_hex(rows.get(ri).get().iface));
+      ri = ri + 1;
+    }
+  };
   let mut out = "schema ck1-mint\n";
   out = out + "version " + ver + "\n";
-  out = out + "road " + format("{}", road);
-  if threads {
-    out = out + " threads 1";
-  } else {
-    out = out + " threads 0";
-  }
-  out = out + " setmap " + dg_hex(setmap_digest(road, threads, setn, setv)) + "\n";
+  out = out + "road " + format("{}", ck.road);
+  out = out + " setmap " + dg_hex(setmap_digest(ck.road, false, setn, setv)) + "\n";
   out = out + "orderframe " + dg_hex(order_frame_digest(ck)) + "\n";
-  let mut mi: usize = 0;
-  while mi < ck.g.modules.len() {
-    let m = ck.g.modules.get(mi).get();
-    let r = rows.get(mi).get();
-    out = out + "mod " + r.path + "\n";
-    out = out + "  src " + dg_hex(r.src) + "\n";
-    out = out + "  iface " + dg_hex(r.iface) + "\n";
-    out = out + "  key " + dg_hex(r.key) + "\n";
-    out = out + "  foldprefix " + dg_hex(r.foldp) + "\n";
-    let mut ci: usize = 0;
-    while ci < m.closure.len() {
-      let cm = m.closure.get(ci).get();
-      let mut ix = "<miss>";
-      match hexes.get(cm.path) {
-        Option.Some(v) => {
-          ix = v;
-        },
-        Option.None => {},
+  {
+    let mut mi: usize = 0;
+    while mi < ck.g.modules.len() {
+      let m = ck.g.modules.get(mi).get();
+      let r = rows.get(mi).get();
+      out = out + "mod " + r.path + "\n";
+      out = out + "  src " + dg_hex(r.src) + "\n";
+      out = out + "  iface " + dg_hex(r.iface) + "\n";
+      out = out + "  key " + dg_hex(r.key) + "\n";
+      out = out + "  foldprefix " + dg_hex(r.foldp) + "\n";
+      let mut ci: usize = 0;
+      while ci < m.closure.len() {
+        let cm = m.closure.get(ci).get();
+        let mut ix = "<miss>";
+        match hexes.get(cm.path) {
+          Option.Some(v) => {
+            ix = v;
+          },
+          Option.None => {},
+        }
+        out = out + "  dep " + cm.path + " " + ix + "\n";
+        ci = ci + 1;
       }
-      out = out + "  dep " + cm.path + " " + ix + "\n";
-      ci = ci + 1;
+      mi = mi + 1;
     }
-    mi = mi + 1;
-  }
+  };
   return Result.Ok(out);
 }
 // ---- the verb body -----------------------------------------------------------------------
 // the channel verb's seat — mirrors the wasm build road's law
 // exactly (§2(4)): the have_threads pre-put lands after
 // check_graph and BEFORE the --set loop, so an explicit --set
-// wins either way; the mint then folds digests over the checked
-// graph and drops build/ck-manifest (C-1: WRITTEN AND NEVER
-// READ — the replay is C-2's)
+// wins either way. THE FRESH-KEY LAW (C-2b-gate's own): the
+// verb mints under keys computed over the FRESH parse — the
+// fold-only pass over the SEEDED map, then the walk over the
+// SAME ck (its folds re-run as no-ops, the fold-row law) — one
+// address law with the build road's entrance, never the
+// post-walk digests (the walk stamps the tree; post-walk keys
+// can never be reproduced at read time). The flat
+// build/ck-manifest stays the verb's own product (C-1's belt
+// file); the store mint drops build/ck/rec_* + build/ck/manifest
+// under the same rows
 pub fn verb_ckdigest(path: string, ver: string, setn: Vec[string], setv: Vec[string]) -> Result[string, string] {
   let g = match modsys.load(path) {
     Result.Ok(g2) => g2,
@@ -660,13 +665,24 @@ pub fn verb_ckdigest(path: string, ver: string, setn: Vec[string], setv: Vec[str
       si = si + 1;
     }
   };
+  // the fresh-tree rows BEFORE the walk (the fresh-key law): the
+  // fold-only pass runs over the seeded map and digest_rows over
+  // the unstamped parse — the same rows the build road's entrance
+  // would compute, so the verb's mint and the road's mint write
+  // ONE store under ONE address law
+  let rows = match gate_rows(mut ck0, ver, setn, setv) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      return Result.Err("ck: " + e);
+    },
+  };
   let ckc = match check.check_all(ck0) {
     Result.Ok(c) => c,
     Result.Err(e) => {
       return Result.Err("check: " + e);
     },
   };
-  let txt = match manifest_text(ckc, ver, ckc.road, false, setn, setv) {
+  let txt = match manifest_text_rows(ckc, rows, ver, setn, setv) {
     Result.Ok(t) => t,
     Result.Err(e) => {
       return Result.Err(e);
@@ -678,19 +694,12 @@ pub fn verb_ckdigest(path: string, ver: string, setn: Vec[string], setv: Vec[str
       return Result.Err("cannot write build/ck-manifest: " + e);
     },
   }
-  // C-2a: the RECORD mint rides the same verb — one file per
-  // module at build/ck/rec_<hex16(key)>, INERT (no reader exists;
-  // the replay is C-2b's). A missing build/ck directory is a soft
-  // note (the interpreted roads cannot mkdir — the harness or the
-  // native seat owns the directory), never a failed verb
-  match write_records(ckc, ver, ckc.road, false, setn, setv) {
-    Result.Ok(note) => {
-      eprintf("{}\n", note);
-    },
-    Result.Err(e) => {
-      eprintf("ck records not minted: {}\n", e);
-    },
-  }
+  // the store mint under the SAME fresh-key rows — one file per
+  // module at build/ck/rec_<hex16(key)> plus build/ck/manifest,
+  // all-soft (a missing build/ck directory is a note — the
+  // interpreted roads cannot mkdir, the harness or the native
+  // seat owns the directory), never a failed verb
+  mint_store(ckc, rows, ver, setn, setv);
   return Result.Ok(txt);
 }
 
@@ -1098,41 +1107,54 @@ pub struct DecRec {
 }
 // the composed view: the collector's streams plus the derived
 // statics/tests rows, one DecRec per module in g.modules order
+// the per-module composition (dec_recs_of's own body, indexed):
+// the collector's streams plus the home-attributed statics/tests
+pub fn dec_recs_at(ck: Ck, mi: usize) -> Result[DecRec, string] {
+  let rec = ck.recs.get(mi).get();
+  let m = ck.g.modules.get(mi).get();
+  if rec.mod_path != m.path {
+    return Result.Err("ck: the collector's frame drifted at " + rec.mod_path);
+  }
+  let mut sts: Vec[StRow] = Vec.default();
+  let mut tss: Vec[TsRow] = Vec.default();
+  {
+    let mut si: usize = 0;
+    while si < ck.statics.len() {
+      let st = ck.statics.get(si).get();
+      if st.home.path == m.path {
+        sts.push(StRow { name: st.name, ty: st.ty, val: st.val });
+      }
+      si = si + 1;
+    }
+    let mut ti: usize = 0;
+    while ti < ck.tests.len() {
+      let ts = ck.tests.get(ti).get();
+      if ts.home.path == m.path {
+        tss.push(TsRow { name: ts.name, off: ts.decl.span.off });
+      }
+      ti = ti + 1;
+    }
+  };
+  return Result.Ok(DecRec { mod_path: rec.mod_path, folds: rec.folds, recv: rec.recv, members: rec.members, grafts: rec.grafts, pins: rec.pins, nodes: rec.nodes, ginsts: rec.ginsts, statics: sts, tests: tss, warns: rec.warns });
+}
 pub fn dec_recs_of(ck: Ck) -> Result[Vec[DecRec], string] {
   if ck.recs.len() != ck.g.modules.len() {
     return Result.Err("ck: the collector lost a module (" + format("{}", ck.recs.len() as i64) + " of " + format("{}", ck.g.modules.len() as i64) + ")");
   }
   let mut out: Vec[DecRec] = Vec.default();
-  let mut mi: usize = 0;
-  while mi < ck.recs.len() {
-    let rec = ck.recs.get(mi).get();
-    let m = ck.g.modules.get(mi).get();
-    if rec.mod_path != m.path {
-      return Result.Err("ck: the collector's frame drifted at " + rec.mod_path);
+  {
+    let mut mi: usize = 0;
+    while mi < ck.recs.len() {
+      let r = match dec_recs_at(ck, mi) {
+        Result.Ok(x) => x,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      };
+      out.push(r);
+      mi = mi + 1;
     }
-    let mut sts: Vec[StRow] = Vec.default();
-    let mut tss: Vec[TsRow] = Vec.default();
-    {
-      let mut si: usize = 0;
-      while si < ck.statics.len() {
-        let st = ck.statics.get(si).get();
-        if st.home.path == m.path {
-          sts.push(StRow { name: st.name, ty: st.ty, val: st.val });
-        }
-        si = si + 1;
-      }
-      let mut ti: usize = 0;
-      while ti < ck.tests.len() {
-        let ts = ck.tests.get(ti).get();
-        if ts.home.path == m.path {
-          tss.push(TsRow { name: ts.name, off: ts.decl.span.off });
-        }
-        ti = ti + 1;
-      }
-    };
-    out.push(DecRec { mod_path: rec.mod_path, folds: rec.folds, recv: rec.recv, members: rec.members, grafts: rec.grafts, pins: rec.pins, nodes: rec.nodes, ginsts: rec.ginsts, statics: sts, tests: tss, warns: rec.warns });
-    mi = mi + 1;
-  }
+  };
   return Result.Ok(out);
 }
 // the file form: u8 schema 1; the body; the trailer u64 = fnv1a64
@@ -1417,43 +1439,6 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
   }
   return Result.Ok(rec);
 }
-// ---- the mint's write half (C-2a: INERT — files dropped, never read) ---------
-// one record file per module at build/ck/rec_<hex16(key)>. The
-// directory is harness-made (the interpreted/wasm roads cannot
-// mkdir); a missing directory is a soft note, not a failure — the
-// store self-heals the next mint
-pub fn write_records(ck: Ck, ver: string, road: i32, threads: bool, setn: Vec[string], setv: Vec[string]) -> Result[string, string] {
-  let recs = match dec_recs_of(ck) {
-    Result.Ok(rs) => rs,
-    Result.Err(e) => {
-      return Result.Err(e);
-    },
-  };
-  let rows = match digest_rows(ck, ver, road, threads, setn, setv) {
-    Result.Ok(rs) => rs,
-    Result.Err(e) => {
-      return Result.Err(e);
-    },
-  };
-  if recs.len() != rows.len() {
-    return Result.Err("ck: record rows drifted");
-  }
-  let mut total: usize = 0;
-  let mut mi: usize = 0;
-  while mi < recs.len() {
-    let b = rec_enc(recs.get(mi).get());
-    let txt = str_from_bytes(b.items(), b.len() as i32);
-    match io.write_file("build/ck/rec_" + dg_hex(rows.get(mi).get().key), txt) {
-      Result.Ok(_) => {},
-      Result.Err(e) => {
-        return Result.Err("cannot write build/ck records: " + e + " (mkdir build/ck first — the interpreted roads cannot)");
-      },
-    }
-    total = total + b.len();
-    mi = mi + 1;
-  }
-  return Result.Ok("ck records: " + format("{}", recs.len() as i64) + " files, " + format("{}", total as i64) + " bytes");
-}
 
 // ---- C-2b: THE REPLAY (the record applied onto the live tree) ---------------------------
 // The live-tree law (§3): a hit never reconstructs nodes from
@@ -1468,7 +1453,7 @@ pub fn write_records(ck: Ck, ver: string, road: i32, threads: bool, setn: Vec[st
 // rows carry the DECL's name because a monomorphized clone shares
 // the original body's spans and only the clone's nodes carry
 // stamps at cold check
-fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[bool]) {
+fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[bool], dry: bool) {
   if true {
     // every row kind applies at its seat as the walk visits the
     // node: texprs on Method nodes, ty_ann pins on Let/Pat nodes,
@@ -1479,24 +1464,35 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
     while i < rows.len() {
       let row = rows.get(i).get();
       if !applied.get(i).get() && row.decl == decl && row.off == n.span.off {
+        // the dry pass marks its seats without writing (the
+        // validate-then-apply law: the walker's seat decisions
+        // must not depend on a write the dry pass skipped)
         if row.kind == 1 && n.kind == NodeKind.Method {
-          n.texprs = Vec.default();
-          n.texprs.push(row.ty);
+          if !dry {
+            n.texprs = Vec.default();
+            n.texprs.push(row.ty);
+          }
           applied.set(i, true);
         }
         if row.kind == 2 && (n.kind == NodeKind.Let || n.kind == NodeKind.Path || n.kind == NodeKind.PatBind || n.kind == NodeKind.PatWild || n.kind == NodeKind.PatVariant || n.kind == NodeKind.PatStruct || n.kind == NodeKind.PatTuple || n.kind == NodeKind.PatLit || n.kind == NodeKind.PatOr) {
-          n.ty_ann = Option.Some(row.ty);
+          if !dry {
+            n.ty_ann = Option.Some(row.ty);
+          }
           applied.set(i, true);
         }
         if row.kind == 3 && n.kind == NodeKind.Call {
-          n.intr = row.aux;
+          if !dry {
+            n.intr = row.aux;
+          }
           applied.set(i, true);
         }
         if row.kind == 4 && n.kind == NodeKind.Path {
-          n.kind = NodeKind.PatVariant;
-          let mut sg: Vec[string] = Vec.default();
-          sg.push(row.text);
-          n.segs = sg;
+          if !dry {
+            n.kind = NodeKind.PatVariant;
+            let mut sg: Vec[string] = Vec.default();
+            sg.push(row.text);
+            n.segs = sg;
+          }
           applied.set(i, true);
         }
       }
@@ -1506,14 +1502,14 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Field || n.kind == NodeKind.TupIx || n.kind == NodeKind.Index {
     match n.lhs {
       Option.Some(b) => {
-        stamp_rows(decl, mut b, rows, mut applied);
+        stamp_rows(decl, mut b, rows, mut applied, dry);
       },
       Option.None => {},
     }
     if n.kind == NodeKind.Index {
       match n.idx {
         Option.Some(b2) => {
-          stamp_rows(decl, mut b2, rows, mut applied);
+          stamp_rows(decl, mut b2, rows, mut applied, dry);
         },
         Option.None => {},
       }
@@ -1523,26 +1519,67 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Call {
     match n.callee {
       Option.Some(cl) => {
-        stamp_rows(decl, mut cl, rows, mut applied);
+        stamp_rows(decl, mut cl, rows, mut applied, dry);
       },
       Option.None => {},
     }
     let mut a3: usize = 0;
     while a3 < n.args.len() {
-      stamp_rows(decl, mut n.args.get(a3).get(), rows, mut applied);
+      stamp_rows(decl, mut n.args.get(a3).get(), rows, mut applied, dry);
       a3 = a3 + 1;
+    }
+    return;
+  }
+  // THE METHOD SEAT (the tree-scale gate's second find): a
+  // dot-call is ONE Method node carrying its own receiver (lhs)
+  // and arguments — the args are an ordinary expression subtree
+  // (a struct-literal argument holding Vec.default() was the
+  // shape that never seated). Without this arm every stamp
+  // inside a method call's arguments is unreachable and its
+  // rows refuse at the applied check
+  if n.kind == NodeKind.Method {
+    match n.lhs {
+      Option.Some(rcv) => {
+        stamp_rows(decl, mut rcv, rows, mut applied, dry);
+      },
+      Option.None => {},
+    }
+    let mut a4: usize = 0;
+    while a4 < n.args.len() {
+      stamp_rows(decl, mut n.args.get(a4).get(), rows, mut applied, dry);
+      a4 = a4 + 1;
     }
     return;
   }
   if n.kind == NodeKind.Block {
     let mut i: usize = 0;
     while i < n.stmts.len() {
-      stamp_rows(decl, mut n.stmts.get(i).get(), rows, mut applied);
+      stamp_rows(decl, mut n.stmts.get(i).get(), rows, mut applied, dry);
       i = i + 1;
     }
     match n.tail {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  // THE ASSIGN SEAT (the third walker find, the same flight):
+  // `self.cur = Vec.default()` parses as ONE Assign node (lhs +
+  // rhs) — the rhs is an ordinary expression subtree, and
+  // without this arm every stamp inside an assignment's right
+  // side is unreachable (close_check@93504's own shape)
+  if n.kind == NodeKind.Assign {
+    match n.lhs {
+      Option.Some(l2) => {
+        stamp_rows(decl, mut l2, rows, mut applied, dry);
+      },
+      Option.None => {},
+    }
+    match n.rhs {
+      Option.Some(r2) => {
+        stamp_rows(decl, mut r2, rows, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1551,13 +1588,13 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Let {
     match n.init {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
       },
       Option.None => {},
     }
     match n.rhs {
       Option.Some(t2) => {
-        stamp_rows(decl, mut t2, rows, mut applied);
+        stamp_rows(decl, mut t2, rows, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1566,19 +1603,19 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.If {
     match n.cond {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
       },
       Option.None => {},
     }
     match n.then_blk {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
       },
       Option.None => {},
     }
     match n.else_blk {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1587,13 +1624,13 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.While || n.kind == NodeKind.Loop {
     match n.cond {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
       },
       Option.None => {},
     }
     match n.body {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1602,19 +1639,19 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.For {
     match n.init {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
       },
       Option.None => {},
     }
     match n.hi {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
       },
       Option.None => {},
     }
     match n.body {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1623,13 +1660,13 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Match {
     match n.scrutinee {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
       },
       Option.None => {},
     }
     let mut i2: usize = 0;
     while i2 < n.arms.len() {
-      stamp_rows(decl, mut n.arms.get(i2).get(), rows, mut applied);
+      stamp_rows(decl, mut n.arms.get(i2).get(), rows, mut applied, dry);
       i2 = i2 + 1;
     }
     return;
@@ -1637,19 +1674,19 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Arm {
     match n.lhs {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
       },
       Option.None => {},
     }
     match n.guard {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
       },
       Option.None => {},
     }
     match n.body {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1658,7 +1695,7 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Return || n.kind == NodeKind.Defer || n.kind == NodeKind.ExprStmt || n.kind == NodeKind.Unsafe || n.kind == NodeKind.Q || n.kind == NodeKind.Panic || n.kind == NodeKind.WeakFrom || n.kind == NodeKind.Unary || n.kind == NodeKind.As || n.kind == NodeKind.ArrayRep {
     match n.expr1 {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1667,13 +1704,13 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Binary {
     match n.lhs {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
       },
       Option.None => {},
     }
     match n.rhs {
       Option.Some(t2) => {
-        stamp_rows(decl, mut t2, rows, mut applied);
+        stamp_rows(decl, mut t2, rows, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1682,7 +1719,7 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Closure {
     match n.body {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1691,19 +1728,19 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Slice {
     match n.lhs {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
       },
       Option.None => {},
     }
     match n.lo {
       Option.Some(t2) => {
-        stamp_rows(decl, mut t2, rows, mut applied);
+        stamp_rows(decl, mut t2, rows, mut applied, dry);
       },
       Option.None => {},
     }
     match n.hi {
       Option.Some(t3) => {
-        stamp_rows(decl, mut t3, rows, mut applied);
+        stamp_rows(decl, mut t3, rows, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1712,7 +1749,7 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.StructLit {
     let mut i3: usize = 0;
     while i3 < n.fvals.len() {
-      stamp_rows(decl, mut n.fvals.get(i3).get(), rows, mut applied);
+      stamp_rows(decl, mut n.fvals.get(i3).get(), rows, mut applied, dry);
       i3 = i3 + 1;
     }
     return;
@@ -1720,13 +1757,13 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Make {
     match n.count {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied);
+        stamp_rows(decl, mut t, rows, mut applied, dry);
       },
       Option.None => {},
     }
     match n.fill {
       Option.Some(t2) => {
-        stamp_rows(decl, mut t2, rows, mut applied);
+        stamp_rows(decl, mut t2, rows, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1735,13 +1772,13 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.SliceLit || n.kind == NodeKind.Tuple || n.kind == NodeKind.PatOr || n.kind == NodeKind.PatTuple || n.kind == NodeKind.PatVariant || n.kind == NodeKind.PatStruct {
     let mut i4: usize = 0;
     while i4 < n.pats.len() {
-      stamp_rows(decl, mut n.pats.get(i4).get(), rows, mut applied);
+      stamp_rows(decl, mut n.pats.get(i4).get(), rows, mut applied, dry);
       i4 = i4 + 1;
     }
     if n.kind == NodeKind.PatVariant || n.kind == NodeKind.PatStruct {
       let mut j4: usize = 0;
       while j4 < n.fpats.len() {
-        stamp_rows(decl, mut n.fpats.get(j4).get(), rows, mut applied);
+        stamp_rows(decl, mut n.fpats.get(j4).get(), rows, mut applied, dry);
         j4 = j4 + 1;
       }
     }
@@ -1810,7 +1847,56 @@ fn find_decl_by_key(m: Module, k: GiKey) -> Option[Node] {
   return Option.None;
 }
 // one module's record replayed onto the live tree; "" err = clean
-pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
+fn ck_find_impl(seats: Vec[u32], impls: Vec[Node], owner: u32) -> Option[Node] {
+  let mut i: usize = 0;
+  while i < impls.len() {
+    if seats.get(i).get() == owner {
+      return Option.Some(impls.get(i).get());
+    }
+    i = i + 1;
+  }
+  return Option.None;
+}
+// THE DRY PASS rides the same body (the validate-then-apply
+// law): dry=true resolves and verifies every seat the apply
+// will touch WITHOUT mutating the tree or the module tables —
+// the fold puts stay (ck.consts is idempotent state, never the
+// tree: the cold fallback re-walks it cleanly by the fold-row
+// law) and the ginst mints still push (the registry feeds the
+// later modules' inherit verification — the apply re-resolves
+// them as seated and reuses the pushed clones). The materialized
+// members ride a VIRTUAL table in dry mode: the apply's later
+// arms (receiver stamps, pins, ginst decl keys) seat against
+// them exactly as they will seat against the pushed clones
+struct VirtMem {
+  owner: u32,
+  name: string,
+  f: Node,
+}
+// THE PENDING OVERLAY (the pin arm's own read-after-write): the
+// receiver stamp TYPES params[0] and a pin row may RET-ping
+// before/after another — the dry pass skips the writes, so the
+// pin's verification reads THROUGH the rows it would have
+// applied: (owner, name, sub) seats already promised a type
+struct PendingTy {
+  owner: u32,
+  name: string,
+  sub: i64,
+}
+fn pending_has(p: Vec[PendingTy], owner: u32, name: string, sub: i64) -> bool {
+  let mut i: usize = 0;
+  while i < p.len() {
+    let r = p.get(i).get();
+    if r.owner == owner && r.name == name && r.sub == sub {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
+pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, dry: bool) -> Result[Ck, string] {
+  let mut virt: Vec[VirtMem] = Vec.default();
+  let mut pend: Vec[PendingTy] = Vec.default();
   if rec.mod_path != m.path {
     return Result.Err("ck replay: the record's module drifted (" + rec.mod_path + " against " + m.path + ")");
   }
@@ -1840,22 +1926,12 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
       di = di + 1;
     }
   };
-  let find_impl = fn(owner: u32) -> Option[Node] {
-    let mut i: usize = 0;
-    while i < impls.len() {
-      if impl_seats.get(i).get() == owner {
-        return Option.Some(impls.get(i).get());
-      }
-      i = i + 1;
-    }
-    return Option.None;
-  };
   // (3) the materialized members, re-derived from the live trait
   {
     let mut i: usize = 0;
     while i < rec.members.len() {
       let row = rec.members.get(i).get();
-      let mut d = match find_impl(row.owner) {
+      let mut d = match ck_find_impl(impl_seats, impls, row.owner) {
         Option.Some(x) => x,
         Option.None => {
           return Result.Err("ck replay: impl seat " + format("{}", row.owner as i64) + " absent in " + m.path);
@@ -1888,7 +1964,15 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
         },
       };
       let clone = clone_default_member(mm, d.target, row.ty);
-      d.methods.push(clone);
+      if dry {
+        virt.push(VirtMem { owner: row.owner, name: row.name, f: clone });
+      } else {
+        d.methods.push(clone);
+      }
+      if dry {
+        i = i + 1;
+        continue;
+      }
       match syms_of(ck, m) {
         Option.Some(ms0v) => {
           let mut ms0 = ms0v;
@@ -1916,7 +2000,7 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
     let mut i: usize = 0;
     while i < rec.recv.len() {
       let row = rec.recv.get(i).get();
-      let d = match find_impl(row.owner) {
+      let d = match ck_find_impl(impl_seats, impls, row.owner) {
         Option.Some(x) => x,
         Option.None => {
           return Result.Err("ck replay: impl seat absent (recv) in " + m.path);
@@ -1932,6 +2016,21 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
           k = k + 1;
         }
       };
+      {
+        match mf {
+          Option.None => {
+            let mut k2: usize = 0;
+            while k2 < virt.len() {
+              let v = virt.get(k2).get();
+              if v.owner == row.owner && v.name == row.name {
+                mf = Option.Some(v.f);
+              }
+              k2 = k2 + 1;
+            }
+          },
+          Option.Some(_) => {},
+        }
+      };
       let mut f = match mf {
         Option.Some(x) => x,
         Option.None => {
@@ -1941,7 +2040,11 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
       if f.params.len() == 0 || f.params.get(0).get().name != "self" || f.params.get(0).get().ty != Option.None {
         return Result.Err("ck replay: the receiver seat drifted for '" + row.name + "' in " + m.path);
       }
-      f.params.get(0).get().ty = Option.Some(row.ty);
+      if dry {
+        pend.push(PendingTy { owner: row.owner, name: row.name, sub: 0 });
+      } else {
+        f.params.get(0).get().ty = Option.Some(row.ty);
+      }
       i = i + 1;
     }
   };
@@ -1949,7 +2052,7 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
     let mut i: usize = 0;
     while i < rec.grafts.len() {
       let row = rec.grafts.get(i).get();
-      let d = match find_impl(row.owner) {
+      let d = match ck_find_impl(impl_seats, impls, row.owner) {
         Option.Some(x) => x,
         Option.None => {
           return Result.Err("ck replay: impl seat absent (graft) in " + m.path);
@@ -1965,13 +2068,30 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
           k = k + 1;
         }
       };
+      {
+        match mf {
+          Option.None => {
+            let mut k2: usize = 0;
+            while k2 < virt.len() {
+              let v = virt.get(k2).get();
+              if v.owner == row.owner && v.name == row.name {
+                mf = Option.Some(v.f);
+              }
+              k2 = k2 + 1;
+            }
+          },
+          Option.Some(_) => {},
+        }
+      };
       let mut f = match mf {
         Option.Some(x) => x,
         Option.None => {
           return Result.Err("ck replay: method '" + row.name + "' absent for the graft in " + m.path);
         },
       };
-      f.gparams.push(row.gp);
+      if !dry {
+        f.gparams.push(row.gp);
+      }
       i = i + 1;
     }
   };
@@ -1979,7 +2099,7 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
     let mut i: usize = 0;
     while i < rec.pins.len() {
       let row = rec.pins.get(i).get();
-      let d = match find_impl(row.owner) {
+      let d = match ck_find_impl(impl_seats, impls, row.owner) {
         Option.Some(x) => x,
         Option.None => {
           return Result.Err("ck replay: impl seat absent (pin) in " + m.path);
@@ -1995,6 +2115,21 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
           k = k + 1;
         }
       };
+      {
+        match mf {
+          Option.None => {
+            let mut k2: usize = 0;
+            while k2 < virt.len() {
+              let v = virt.get(k2).get();
+              if v.owner == row.owner && v.name == row.name {
+                mf = Option.Some(v.f);
+              }
+              k2 = k2 + 1;
+            }
+          },
+          Option.Some(_) => {},
+        }
+      };
       let mut f = match mf {
         Option.Some(x) => x,
         Option.None => {
@@ -2002,9 +2137,13 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
         },
       };
       if row.sub == 4294967295 {
+        // the ret seat is never promise-dependent: a clone's ret
+        // comes Some from the trait member's own signature
         match f.ret {
           Option.Some(_) => {
-            f.ret = Option.Some(row.ty);
+            if !dry {
+              f.ret = Option.Some(row.ty);
+            }
           },
           Option.None => {
             return Result.Err("ck replay: the ret seat drifted for '" + row.name + "' in " + m.path);
@@ -2014,13 +2153,19 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
         if row.sub as usize >= f.params.len() {
           return Result.Err("ck replay: the param seat drifted for '" + row.name + "' in " + m.path);
         }
-        match f.params.get(row.sub as usize).get().ty {
-          Option.Some(_) => {
-            f.params.get(row.sub as usize).get().ty = Option.Some(row.ty);
-          },
-          Option.None => {
-            return Result.Err("ck replay: a pin rode an untyped param for '" + row.name + "' in " + m.path);
-          },
+        if f.params.get(row.sub as usize).get().ty == Option.None && dry && pending_has(pend, row.owner, row.name, row.sub as i64) {
+          pend.push(PendingTy { owner: row.owner, name: row.name, sub: row.sub as i64 });
+        } else {
+          match f.params.get(row.sub as usize).get().ty {
+            Option.Some(_) => {
+              if !dry {
+                f.params.get(row.sub as usize).get().ty = Option.Some(row.ty);
+              }
+            },
+            Option.None => {
+              return Result.Err("ck replay: a pin rode an untyped param for '" + row.name + "' in " + m.path);
+            },
+          }
         }
       }
       i = i + 1;
@@ -2048,7 +2193,26 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
       };
       if g.mint {
         if seated {
-          return Result.Err("ck replay: a mint row found its seat already taken (" + k.name + ") in " + m.path);
+          if dry {
+            return Result.Err("ck replay: a mint row found its seat already taken (" + k.name + ") in " + m.path);
+          }
+          // the apply re-resolves what the dry pass pushed: the
+          // seat is taken by THIS record's own dry mint — reuse
+          // the pushed clone (the registry grows exactly once;
+          // the collision-tolerant form the per-module gate will
+          // generalize to foreign mints)
+          {
+            let mut j3: usize = 0;
+            while j3 < ck.ginsts.len() {
+              let gi2 = ck.ginsts.get(j3).get();
+              if gi2.f.name == k.name && gi2.f.owner == k.owner && gi2.home.path == k.home && format("{}", gi2.f.span.off) == k.off && targs_same(gi2.targs, g.targs) {
+                clones.push(gi2.clone);
+              }
+              j3 = j3 + 1;
+            }
+          };
+          i = i + 1;
+          continue;
         }
         let mut home: Option[Module] = Option.None;
         {
@@ -2060,16 +2224,50 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
             j2 = j2 + 1;
           }
         };
+        // THE PRELUDE SEAT: a prelude-home instance — an owner-
+        // generic method on a prelude type (Option.get over
+        // Option[i32], the accessor family) instantiated inside a
+        // USER module's span — lives in the pseudo-module, never
+        // in g.modules; it resolves against the LIVE ck.prelude,
+        // the same module the walk minted from (the prelude
+        // parses from one embedded source — the decl seats are
+        // as deterministic as any file's)
+        match home {
+          Option.None => {
+            if k.home == ck.prelude.path {
+              home = Option.Some(ck.prelude);
+            }
+          },
+          Option.Some(_) => {},
+        }
         let hm = match home {
           Option.Some(x) => x,
           Option.None => {
             return Result.Err("ck replay: the instance's home module '" + k.home + "' is absent");
           },
         };
-        let f = match find_decl_by_key(hm, k) {
+        let mut fnd = match find_decl_by_key(hm, k) {
           Option.Some(x) => x,
           Option.None => {
-            return Result.Err("ck replay: the instance's decl '" + k.name + "' is absent in " + k.home);
+            // the dry pass's virtual members seat ginsts minted
+            // FROM a materialized member (the §25 default shape)
+            let mut alt: Option[Node] = Option.None;
+            {
+              let mut k4: usize = 0;
+              while k4 < virt.len() {
+                let v = virt.get(k4).get();
+                if v.f.owner == k.owner && v.f.name == k.name && format("{}", v.f.span.off) == k.off {
+                  alt = Option.Some(v.f);
+                }
+                k4 = k4 + 1;
+              }
+            };
+            match alt {
+              Option.Some(x2) => x2,
+              Option.None => {
+                return Result.Err("ck replay: the instance's decl '" + k.name + "' is absent in " + k.home);
+              },
+            }
           },
         };
         // the construction names: a plain generic fn carries its
@@ -2079,12 +2277,12 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
         let mut names: Vec[string] = Vec.default();
         if k.owner == "" {
           let mut q: usize = 0;
-          while q < f.gparams.len() {
-            names.push(f.gparams.get(q).get().name);
+          while q < fnd.gparams.len() {
+            names.push(fnd.gparams.get(q).get().name);
             q = q + 1;
           }
         } else {
-          match lookup_type(ck, m, k.owner) {
+          match lookup_type_closure(ck, m, k.owner) {
             Option.Some(ots) => {
               let mut q2: usize = 0;
               while q2 < ots.decl.gparams.len() {
@@ -2097,8 +2295,8 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
             },
           }
         }
-        let cl = build_ginst_clone(mut ck, f, names, g.targs);
-        ck.ginsts.push(GInst { f: f, home: hm, targs: g.targs, clone: cl });
+        let cl = build_ginst_clone(mut ck, fnd, names, g.targs);
+        ck.ginsts.push(GInst { f: fnd, home: hm, targs: g.targs, clone: cl });
         clones.push(cl);
       } else {
         if !seated {
@@ -2126,7 +2324,7 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
         if d.kind == NodeKind.Fn {
           match d.body {
             Option.Some(b) => {
-              stamp_rows(d.name, mut b, rec.nodes, mut applied);
+              stamp_rows(d.name, mut b, rec.nodes, mut applied, dry);
             },
             Option.None => {},
           }
@@ -2137,7 +2335,7 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
             let mf = d.methods.get(k).get();
             match mf.body {
               Option.Some(b) => {
-                stamp_rows(mf.name, mut b, rec.nodes, mut applied);
+                stamp_rows(mf.name, mut b, rec.nodes, mut applied, dry);
               },
               Option.None => {},
             }
@@ -2147,7 +2345,7 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
         if d.kind == NodeKind.TestDecl {
           match d.body {
             Option.Some(b) => {
-              stamp_rows("$test", mut b, rec.nodes, mut applied);
+              stamp_rows("$test", mut b, rec.nodes, mut applied, dry);
             },
             Option.None => {},
           }
@@ -2161,7 +2359,7 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
         let cl = clones.get(ci).get();
         match cl.body {
           Option.Some(b) => {
-            stamp_rows(cl.name, mut b, rec.nodes, mut applied);
+            stamp_rows(cl.name, mut b, rec.nodes, mut applied, dry);
           },
           Option.None => {},
         }
@@ -2184,7 +2382,9 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
     let mut i: usize = 0;
     while i < rec.statics.len() {
       let st = rec.statics.get(i).get();
-      ck.statics.push(StaticSym { name: st.name, home: m, ty: st.ty, val: st.val });
+      if !dry {
+        ck.statics.push(StaticSym { name: st.name, home: m, ty: st.ty, val: st.val });
+      }
       i = i + 1;
     }
   };
@@ -2205,7 +2405,9 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
       };
       match found {
         Option.Some(d) => {
-          ck.tests.push(TestSym { name: ts.name, home: m, decl: d });
+          if !dry {
+            ck.tests.push(TestSym { name: ts.name, home: m, decl: d });
+          }
         },
         Option.None => {
           return Result.Err("ck replay: the test decl '" + ts.name + "' is absent in " + m.path);
@@ -2218,9 +2420,322 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
   {
     let mut i: usize = 0;
     while i < rec.warns.len() {
-      ck.warns.push(rec.warns.get(i).get());
+      if !dry {
+        ck.warns.push(rec.warns.get(i).get());
+      }
       i = i + 1;
     }
   };
   return Result.Ok(ck);
+}
+
+// ---- C-2b: THE GATE (whole-graph, all-or-nothing) + the build hook --------------------
+// The conservative form: compute today's keys WITHOUT the walk
+// (the fold-only pass below fills ck.consts exactly as the walk
+// would — same order, same first-wins, the same state
+// fold_prefixes and the iface const folds read), compare every
+// module row against build/ck's manifest, and only then scan and
+// replay the records in g.modules order. ANY miss — no store, a
+// moved key, a short manifest, a rotten record, a refusing
+// replay — falls back to the cold walk (the miss-by-default law)
+// and the cold path RE-MINTS the store beside the artifact (the
+// self-healing law; stale records under moved keys linger
+// content-addressed and unread — the sweep is a later cut).
+// ck_from_ckstore is the build road's one entrance: the native
+// seats call it in place of check.check_all.
+fn ck_line_is(lt: string, pre: string) -> bool {
+  if len(lt) < len(pre) {
+    return false;
+  }
+  let mut i: usize = 0;
+  while i < len(pre) {
+    if lt[i] != pre[i] {
+      return false;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+fn ck_line_rest(lt: string, n: usize) -> string {
+  let mut out: Vec[u8] = Vec.default();
+  let mut i: usize = n;
+  while i < len(lt) {
+    out.push(lt[i]);
+    i = i + 1;
+  }
+  return str_from_bytes(out.items(), out.len() as i32);
+}
+// the FRESH-TREE KEYS: the fold-only pass fills ck.consts exactly
+// as the walk would (idempotent — the walk's own folds re-run as
+// no-ops over it), then digest_rows computes the key lattice the
+// manifest and the records are addressed by. THE LAW the gate
+// taught: the walk STAMPS the tree (receiver stamps, Self pins,
+// materialized members) and iface digests read decl state — keys
+// computed POST-walk describe the stamped tree and can never be
+// reproduced at read time; keys computed HERE, before the walk,
+// on the fresh parse, are the reproducible address of the store
+pub fn gate_rows(mut ck: Ck, ver: string, setn: Vec[string], setv: Vec[string]) -> Result[Vec[DgRow], string] {
+  {
+    let mut mi: usize = 0;
+    while mi < ck.g.modules.len() {
+      check.fold_consts(mut ck, ck.g.modules.get(mi).get());
+      mi = mi + 1;
+    }
+  };
+  if ck.err != "" {
+    return Result.Err("ck: " + ck.err);
+  }
+  return digest_rows(ck, ver, ck.road, false, setn, setv);
+}
+pub fn try_replay(mut ck: Ck, ver: string, setn: Vec[string], setv: Vec[string]) -> Result[Ck, string] {
+  let rows = match gate_rows(mut ck, ver, setn, setv) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+  };
+  return replay_rows(ck, rows);
+}
+// the compare + read + replay half, on pre-computed rows (the
+// fallback mint reuses the SAME rows — one address law both ways)
+pub fn replay_rows(ck: Ck, rows: Vec[DgRow]) -> Result[Ck, string] {
+  let mtxt = match io.read_file("build/ck/manifest") {
+    Result.Ok(t) => t,
+    Result.Err(_) => {
+      return Result.Err("ck: no manifest");
+    },
+  };
+  // the manifest parse: mod rows with their key hexes, in order
+  let mut mpaths: Vec[string] = Vec.default();
+  let mut mkeys: Vec[string] = Vec.default();
+  {
+    let mut at: usize = 0;
+    let mut line_start: usize = 0;
+    let mut cur_path = "";
+    while at <= len(mtxt) {
+      let mut is_end = false;
+      if at == len(mtxt) {
+        is_end = true;
+      } else {
+        if mtxt[at] == 10 {
+          is_end = true;
+        }
+      }
+      if is_end {
+        if at > line_start {
+          let mut line: Vec[u8] = Vec.default();
+          {
+            let mut k: usize = line_start;
+            while k < at {
+              line.push(mtxt[k]);
+              k = k + 1;
+            }
+          };
+          let lt = str_from_bytes(line.items(), line.len() as i32);
+          if ck_line_is(lt, "mod ") {
+            cur_path = ck_line_rest(lt, 4);
+            mpaths.push(cur_path);
+          }
+          if ck_line_is(lt, "  key ") {
+            mkeys.push(ck_line_rest(lt, 6));
+          }
+        }
+        line_start = at + 1;
+      }
+      at = at + 1;
+    }
+  };
+  if mpaths.len() != rows.len() || mkeys.len() != rows.len() {
+    return Result.Err("ck: the manifest's row count drifted");
+  }
+  {
+    let mut i: usize = 0;
+    while i < rows.len() {
+      if mpaths.get(i).get() != rows.get(i).get().path || mkeys.get(i).get() != dg_hex(rows.get(i).get().key) {
+        return Result.Err("ck: the key moved at " + rows.get(i).get().path);
+      }
+      i = i + 1;
+    }
+  };
+  // the keys all stand: scan every record once, then THE TWO
+  // SWEEPS (the validate-then-apply law): the DRY sweep resolves
+  // every seat of every module with the tree untouched — any
+  // refusal falls back to the cold walk over the caller's CLEAN
+  // tree (one graph from birth to fork: a second tree's peak
+  // permanently fragments the class ladder's big classes, and
+  // the fork workers' own IR allocations die of it — the
+  // tree-scale flight's fragmentation find); the ginst mints
+  // push in the dry sweep itself (the registry feeds the later
+  // modules' inherit verification) and the apply re-resolves
+  // them as seated, reusing the pushed clones. A refusal in the
+  // apply sweep after a clean dry sweep is a divergence between
+  // the two — a bug class, refused LOUDLY (the half-applied
+  // tree cannot fall back anywhere)
+  let mut recs: Vec[DecRec] = Vec.default();
+  {
+    let mut i: usize = 0;
+    while i < rows.len() {
+      let rtxt = match io.read_file("build/ck/rec_" + dg_hex(rows.get(i).get().key)) {
+        Result.Ok(t) => t,
+        Result.Err(_) => {
+          return Result.Err("ck: record absent for " + rows.get(i).get().path);
+        },
+      };
+      match rec_scan(rtxt) {
+        Result.Ok(r) => {
+          recs.push(r);
+        },
+        Result.Err(e) => {
+          return Result.Err("ck: " + e + " (" + rows.get(i).get().path + ")");
+        },
+      }
+      i = i + 1;
+    }
+  };
+  let mut cur = ck;
+  {
+    let mut i: usize = 0;
+    while i < rows.len() {
+      let m3 = cur.g.modules.get(i).get();
+      match rec_replay(mut cur, m3, recs.get(i).get(), true) {
+        Result.Ok(c2) => {
+          cur = c2;
+        },
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      }
+      i = i + 1;
+    }
+  };
+  {
+    let mut i: usize = 0;
+    while i < rows.len() {
+      let m4 = cur.g.modules.get(i).get();
+      match rec_replay(mut cur, m4, recs.get(i).get(), false) {
+        Result.Ok(c2) => {
+          cur = c2;
+        },
+        Result.Err(e) => {
+          return Result.Err("ck replay: dry/apply divergence (" + e + ") — refused loudly");
+        },
+      }
+      i = i + 1;
+    }
+  };
+  return Result.Ok(cur);
+}
+// the build road's one entrance (in place of check.check_all on
+// the native seats): the gate first, the cold walk as the
+// fallback, the mint behind the cold walk — a failed mint is a
+// soft note (the store self-heals on the next cold build; the
+// interpreted roads cannot mkdir and simply never carry a store)
+pub fn ck_from_ckstore(mut cn: Ck, ver: string, setn: Vec[string], setv: Vec[string]) -> Result[Ck, string] {
+  // THE ROAD LAW: one FRESH check_graph per build — a replayed ck
+  // is stamped (its ifaces move, re-stamping refuses by the
+  // checker's own seal laws), so this entrance is called exactly
+  // once per freshly parsed graph. The fresh-tree rows below
+  // (the fold-only pass is idempotent with the walk's own folds
+  // — the cold fallback re-runs them as no-ops); a fold refusal
+  // is the tree's own diagnostic, the cold walk re-says it
+  let gr = gate_rows(mut cn, ver, setn, setv);
+  let mut rows: Vec[DgRow] = Vec.default();
+  let mut have_rows = false;
+  match gr {
+    Result.Ok(rs) => {
+      rows = rs;
+      have_rows = true;
+    },
+    Result.Err(_) => {},
+  }
+  // the fold refused: the tree's own diagnostic — the cold walk
+  // re-says it (no mint; the tree is not clean)
+  if !have_rows {
+    let cold0 = check.check_all(cn);
+    match cold0 {
+      Result.Err(e) => {
+        return Result.Err("check: " + e);
+      },
+      Result.Ok(ckc) => {
+        return Result.Ok(ckc);
+      },
+    }
+  }
+  match replay_rows(cn, rows) {
+    Result.Ok(ck) => {
+      eprintf("native: ck-from-cache ({} modules)\n", rows.len() as i64);
+      return Result.Ok(ck);
+    },
+    // the miss-reason meter (the progress-marker law: a silent
+    // fallback is indistinguishable from a broken gate at flight
+    // time — one line names the refusing row). THE ONE EXCEPTION:
+    // an APPLY-sweep refusal after a clean dry sweep is a
+    // dry/apply divergence — a replay bug class, and the tree may
+    // already carry half the stamps, so the cold walk below would
+    // only echo phantom seal refusals over a poisoned tree. It
+    // refuses HERE, loudly, carrying the divergence text (the
+    // clean-tree fallback is for DRY refusals only, as its own
+    // law below claims)
+    Result.Err(e) => {
+      if ck_line_is(e, "ck replay: dry/apply divergence") {
+        eprintf("native: ck-miss ({})\n", e);
+        return Result.Err("check: " + e);
+      }
+      eprintf("native: ck-miss ({})\n", e);
+    },
+  }
+  // THE CLEAN-TREE FALLBACK (the re-parse law REPEALED by the
+  // fragmentation find): the dry sweep refused before a single
+  // stamp — the caller's tree is exactly as fresh as the fold
+  // pass left it (ck.consts pre-seated, idempotent with the
+  // walk by the fold-row law), so the cold walk re-runs over IT:
+  // one graph from birth to fork. A second graph's peak
+  // permanently fragments the class ladder's big classes (no
+  // coalescing by design) and the fork workers' IR allocations
+  // die of it — measured: the double-tree road OOM'd every fork
+  // worker at three different ordinals, the single-tree road
+  // green end to end
+  let cold = check.check_all(cn);
+  match cold {
+    Result.Err(e) => {
+      return Result.Err("check: " + e);
+    },
+    Result.Ok(ck2) => {
+      // the mint behind the cold walk, under the SAME fresh-tree
+      // rows (one address law both ways); soft notes only — a
+      // failed write never fails the build
+      mint_store(ck2, rows, ver, setn, setv);
+      return Result.Ok(ck2);
+    },
+  }
+}
+// the manifest + records under pre-computed rows (harness-owned
+// dir — a missing build/ck is the soft note)
+pub fn mint_store(ck: Ck, rows: Vec[DgRow], ver: string, setn: Vec[string], setv: Vec[string]) {
+  {
+    let mut mi: usize = 0;
+    while mi < rows.len() {
+      let rec = match dec_recs_at(ck, mi) {
+        Result.Ok(r) => r,
+        Result.Err(_) => {
+          return;
+        },
+      };
+      let b = rec_enc(rec);
+      match io.write_file("build/ck/rec_" + dg_hex(rows.get(mi).get().key), str_from_bytes(b.items(), b.len() as i32)) {
+        Result.Ok(_) => {},
+        Result.Err(_) => {
+          return;
+        },
+      }
+      mi = mi + 1;
+    }
+  };
+  let txt = match manifest_text_rows(ck, rows, ver, setn, setv) {
+    Result.Ok(t) => t,
+    Result.Err(_) => {
+      return;
+    },
+  };
+  let _w = io.write_file("build/ck/manifest", txt);
 }

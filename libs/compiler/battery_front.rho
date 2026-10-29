@@ -1601,7 +1601,11 @@ fn ckb_rows(ck: Ck) -> Vec[DgRow] {
 fn ckb_manifest(ck: Ck) -> string {
   let names: Vec[string] = Vec.default();
   let vals: Vec[string] = Vec.default();
-  let t = match ckcache.manifest_text(ck, "ckb", ck.road, false, names, vals) {
+  // the post-walk rows are this row's own lane (a like-for-like
+  // determinism compare over two equally-stamped trees); the
+  // build road's manifest rides the fresh-key form (ckcache's
+  // gate rows — battery_ckcache's gate row pins that law)
+  let t = match ckcache.manifest_text_rows(ck, ckb_rows(ck), "ckb", names, vals) {
     Result.Ok(t) => t,
     Result.Err(e) => {
       panic("ckb manifest: " + e);
