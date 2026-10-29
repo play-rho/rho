@@ -1856,7 +1856,7 @@ fn gi_key_parse(key: string) -> GiKey {
 // NUMERICALLY: the format-per-entry form built a fresh string per
 // registry entry per row (hundreds of thousands of transient
 // strings at tree scale)
-fn gi_off_num(off: string) -> u32 {
+pub fn gi_off_num(off: string) -> u32 {
   let mut v: u32 = 0;
   let mut i: usize = 0;
   while i < len(off) {

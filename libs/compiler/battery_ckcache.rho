@@ -1664,3 +1664,108 @@ test "ckcache: the manifest's ginst-sequence digest (C-4's handshake line)" {
     panic("a new instance never moved the ginst-sequence digest");
   }
 }
+
+test "ckcache: the off parser's edges (empty, pure digits, noise-skipping, the u32 top)" {
+  if ckcache.gi_off_num("") != 0 {
+    panic("the empty offset did not parse to 0");
+  }
+  if ckcache.gi_off_num("1540") != 1540 {
+    panic("the plain decimal form misparsed");
+  }
+  // non-digits are skipped (the lenient form — a real key's off
+  // field is pure digits, the parser never refuses)
+  if ckcache.gi_off_num("x1y2z") != 12 {
+    panic("the noise-skipping law broke");
+  }
+  if ckcache.gi_off_num("4294967295") != 4294967295 {
+    panic("the u32 top misparsed");
+  }
+}
+
+test "ckcache: a raw-rotten record refuses at the scan and self-heals (the checksum class)" {
+  ckt_seed();
+  ckt_wipe_manifest();
+  let names: Vec[string] = Vec.default();
+  let vals: Vec[string] = Vec.default();
+  // the cold mint through the entrance
+  let ckc = match ckcache.ck_from_ckstore(ckt_gate_ck("ckb-rr"), "ckb-rr", names, vals) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("cold: " + e);
+    },
+  };
+  // the raw rot: flip one byte in the DEP record's BODY (the
+  // checksum refuses at rec_scan — a different class than the
+  // semantic poison row, whose re-encoded body re-signs clean)
+  let c01 = ckt_gate_ck("ckb-rr");
+  let rows1 = match ckcache.gate_rows(mut c01, "ckb-rr", names, vals) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("rows: " + e);
+    },
+  };
+  let depkey = ckcache.dg_hex(rows1.get(1).get().key);
+  let rtxt = match io.read_file("build/ck/rec_" + depkey) {
+    Result.Ok(t) => t,
+    Result.Err(e) => {
+      panic("rot read: " + e);
+    },
+  };
+  if len(rtxt) < 32 {
+    panic("the record is too small to rot");
+  }
+  let mut bs: Vec[u8] = Vec.default();
+  {
+    let mut i: usize = 0;
+    while i < len(rtxt) {
+      bs.push(rtxt[i]);
+      i = i + 1;
+    }
+  };
+  // flip a body byte (well inside, away from the schema head and
+  // the fnv trailer) — the trailer check refuses the body
+  bs.set(16, bs.get(16).get() ^ 7);
+  match io.write_file("build/ck/rec_" + depkey, str_from_bytes(bs.items(), bs.len() as i32)) {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      panic("rot write: " + e);
+    },
+  }
+  // the ride: the manifest row still matches, the record SCAN
+  // refuses, the dep cold-walks and RE-MINTS a clean record; the
+  // dump equals the cold walk's and the store heals
+  let c02 = ckt_gate_ck("ckb-rr");
+  let rows2 = match ckcache.gate_rows(mut c02, "ckb-rr", names, vals) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("rows 2: " + e);
+    },
+  };
+  let ride = match ckcache.replay_rows(c02, rows2, "ckb-rr", names, vals) {
+    Result.Ok(r) => r,
+    Result.Err(e) => {
+      panic("the rotten-record ride died: " + e);
+    },
+  };
+  if ride.hits != ride.total - 1 {
+    panic("the rotten record missed more than the dep (" + format("{}", ride.hits as i64) + " of " + format("{}", ride.total as i64) + ")");
+  }
+  ckt_ride_eq(ride.ck, ckt_ck());
+  // the healed third ride hits whole
+  let c03 = ckt_gate_ck("ckb-rr");
+  let rows3 = match ckcache.gate_rows(mut c03, "ckb-rr", names, vals) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("rows 3: " + e);
+    },
+  };
+  let ride3 = match ckcache.replay_rows(c03, rows3, "ckb-rr", names, vals) {
+    Result.Ok(r) => r,
+    Result.Err(e) => {
+      panic("the healed ride died: " + e);
+    },
+  };
+  if ride3.hits != ride3.total {
+    panic("the healed store never hit whole");
+  }
+}

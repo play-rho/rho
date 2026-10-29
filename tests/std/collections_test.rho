@@ -16,6 +16,8 @@
 // out: after-rm=a7
 // out: each-order=k2:v2|k1:v1|
 // out: m100=100 k9=true
+// out: res=4 10 20 30 post=40 len=4
+// out: res-shrink=4 res-zero=0
 use std.collections.Vec;
 use std.collections.Map;
 fn main() -> i32 {
@@ -119,5 +121,28 @@ fn main() -> i32 {
     },
   }
   printf("m100={} k9={}\n", big.len(), found9);
+  // C-3.1's reserve_exact: one exact allocation, content and len
+  // preserved; a below-len want is a no-op; pushes continue over
+  // the reserved capacity
+  let mut r: Vec[i32] = Vec.default();
+  r.push(10);
+  r.push(20);
+  r.push(30);
+  r.reserve_exact(64, 0);
+  let mut acc = "";
+  {
+    let mut ri: usize = 0;
+    while ri < r.len() {
+      acc = acc + format("{} ", r.get(ri).get());
+      ri = ri + 1;
+    }
+  };
+  r.push(40);
+  printf("res={} {}post={} len={}\n", r.len(), acc, r.get(3).get(), r.len());
+  r.reserve_exact(2, 0);
+  printf("res-shrink={} ", r.len());
+  let mut z: Vec[i32] = Vec.default();
+  z.reserve_exact(0, 0);
+  printf("res-zero={}\n", z.len());
   return 0;
 }
