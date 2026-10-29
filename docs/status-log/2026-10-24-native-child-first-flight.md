@@ -21,6 +21,64 @@ verbatim to
 [2026-10-24--10-27-fn2-arc-record.md](2026-10-24--10-27-fn2-arc-record.md)
 at the 1,400-line soft cut, session 97)
 
+### Session 99 (2026-10-29, evening): I-4 cut 1 — THE REWRITES CACHE (the sidecar record, rw_<key>)
+
+The tail arc's first cut, landed from the previous session's
+uncommitted draft after review found THREE defects and closed
+them: (1) THE SEAT HOLE — the sidecar is the store's one
+seat-shaped artifact (the mac seat's post-rewrite form; the
+linux roads never run the print rewrite, so riding mac-minted
+fns there would silently diverge from the linux cold road), but
+the read gate in inc_frag_try did not know the seat — the sidecar
+key now folds a SEAT byte and the read is mac-gated
+(inc_frag_try grew the mac parameter; a non-mac seat never
+consults rw_* at all); (2) a print call whose arg0 is not a
+register was SILENTLY skipped in the patch loop (consuming its
+literal without patching the offset) — the fixup law makes that
+impossible, so it is now a loud refusal, never half a patched
+fn; (3) the draft's INC_VTAG did not follow the pre-write model
+(the tool over the final tree with the constant at its prior
+value) — recomputed, and the law itself re-verified against
+HEAD before use. The shape as landed: the record's content key
++ seat byte addresses a SEPARATE sidecar file (rw_<hex>) — the
+item's POST-REWRITE fns plus its per-call print-literal sequence
+(own fnv fence; the read belt is fence-clean + fn-count ==
+fragment count; a refusal is NOT a miss — the item rides the
+live chain whose miss branch re-mints the sidecar, self-healing);
+the parent's interleave rides a hit's fns whole, PATCHING the
+mac.print pool offsets from the re-derived pool (two passes: the
+calls' arg regs in the collection's own encounter order, then
+the defining Const insts — never the call args, the isel's
+register-arg law); misses run the live chain per slice with the
+pool CONTINUING (the fused walk's own first-use order), then
+mint. The cold/sequential road keeps the fused chain verbatim.
+native_mac_print_rewrite grew the threaded form _w (the pool +
+per-fn literal collection threaded out; the old form wraps it),
+and MacPool/mac_pool_off went pub for the par road.
+
+Proofs (the doc's own list, all green): battery_irser 4/4 (the
+new codec row: build → scan → rebuild byte-identical, the fence
+refusing rot), battery_inc 6/6 (the new read-belt row: the ride,
+the rot-refuses-silently arm, the count-drift arm, the seat-gate
+arm, the store left coherent), inc-pair GREEN x18-byte with the
+harness now grepping "rewrite-from-cache" on the hit + edit
+columns (hash_law 21/21 hit, 20/21 on the edit — exactly the
+edited item re-rewrites; shape/sig narrow 22/24; addfn rides
+dead; ginst 24/24), and the self-tree pair at 2523 items: cold
+257s == mint 240s == hit 75s == noscar 89s BYTES-IDENTICAL x4 —
+the noscar column (records hit, sidecars erased, the full live
+rewrite) is the byte law over a FULL rewriting warm road, and
+the TIMING ROW isolates the sidecar's saving at 14s (89 → 75,
+16% of the warm road; 3.4x over cold). The batteries' proof lane
+re-learned: gate's `./build/rho test` (boot engine under
+RHO_FUEL=68719476736) — the native child's own test verb OOMs
+the interpreted battery against the 2GiB window (the HEAD probe
+proved it pre-existing, not the new row's weight). The child
+re-minted through the wasmtime lane (vtag
+5558529359642052571). The tracked tests/*.mac-arm64 fixtures
+stood UNCHANGED through every column — the byte law across
+landings, visible in git status.
+
 ### Session 98 (2026-10-29, early, II): I-3 cut 2b — THE PER-ITEM STATE PINS + THE REBASE (the additions class comes home)
 
 Cut 2a's interface fold, examined cold, regressed the ADDITION

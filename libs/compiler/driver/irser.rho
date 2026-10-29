@@ -2245,3 +2245,106 @@ pub fn inc_rec_scan(txt: string, mut fns: Vec[IrFunc], mut wds: Vec[WDelta], mut
   }
   return "";
 }
+// ---- the I-4 cut-1 sidecar: the post-REWRITE record (rw_<key>) ----
+// The rewrite chain's per-item product (the print-rewritten,
+// rc-rewritten, statics-rewritten, call-fixed fns) plus the
+// per-call print-literal sequence that pins its pool offsets.
+// The pool's offsets are first-use over the merged funcs; a miss
+// anywhere shifts the tail, so the read PATCHES each cached
+// mac.print immediate from the re-derived pool (the per-call
+// list walks in encounter order, repeats included — a literal
+// used twice in an item is one pool seat and two calls)
+// schema: u8 1; u32 fn count; per fn (u32 len + ser_irfn) +
+// u32 per-call literal count + the strings; fenced like the
+// store's own records (body-length head + body fnv tail)
+pub fn rw_rec_build(fns: Vec[IrFunc], lits: Vec[string]) -> Vec[u8] {
+  let mut body: Vec[u8] = Vec.default();
+  ser_u8(mut body, 1);
+  ser_u32(mut body, fns.len() as u32);
+  let mut fi: usize = 0;
+  while fi < fns.len() {
+    let mut fb: Vec[u8] = Vec.default();
+    ser_irfn(mut fb, fns.get(fi).get());
+    ser_u32(mut body, fb.len() as u32);
+    let mut bi: usize = 0;
+    while bi < fb.len() {
+      body.push(fb.get(bi).get());
+      bi = bi + 1;
+    }
+    fi = fi + 1;
+  }
+  ser_u32(mut body, lits.len() as u32);
+  let mut li: usize = 0;
+  while li < lits.len() {
+    ser_str(mut body, lits.get(li).get());
+    li = li + 1;
+  }
+  let mut f: Vec[u8] = Vec.default();
+  ser_u32(mut f, body.len() as u32);
+  let mut bi2: usize = 0;
+  while bi2 < body.len() {
+    f.push(body.get(bi2).get());
+    bi2 = bi2 + 1;
+  }
+  let bv = body.items();
+  ser_u64(mut f, fnv1a64(bv));
+  return f;
+}
+// the sidecar's decode: "" on a clean stop; the fnv fence refuses
+// rot (the caller turns any refusal into a silent miss)
+pub fn rw_rec_scan(txt: string, mut fns: Vec[IrFunc], mut lits: Vec[string]) -> string {
+  let mut r = rd_new(txt);
+  let blen = rd_u32(mut r);
+  if r.err != "" || blen as usize + 12 != len(txt) {
+    return "rw: fence";
+  }
+  let mut hh: u64 = 14695981039346656037;
+  {
+    let mut i: usize = 0;
+    while i < blen as usize {
+      hh = (hh ^ txt[4 + i] as u64) * 1099511628211;
+      i = i + 1;
+    }
+  };
+  let mut tb: Vec[u8] = Vec.default();
+  ser_u64(mut tb, hh);
+  let tbv = tb.items();
+  {
+    let mut i: usize = 0;
+    while i < 8 {
+      if txt[4 + blen as usize + i] != tbv[i] {
+        return "rw: checksum";
+      }
+      i = i + 1;
+    }
+  };
+  if rd_u8(mut r) != 1 {
+    return "rw: schema";
+  }
+  let nf = rd_u32(mut r);
+  let mut fi: u32 = 0;
+  while fi < nf {
+    let fl = rd_u32(mut r);
+    let before = r.at;
+    let mut f2 = IrFunc { name: "", params: Vec.default(), ret: IrTy.I32, ret_void: false, blocks: Vec.default(), next_reg: 0, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+    let de = rd_irfn_into(mut r, mut f2);
+    if de != "" {
+      return "rw: ir decode: " + de;
+    }
+    if r.at != before + fl as usize {
+      return "rw: ir length drift";
+    }
+    fns.push(f2);
+    fi = fi + 1;
+  }
+  let nl = rd_u32(mut r);
+  let mut li: u32 = 0;
+  while li < nl {
+    lits.push(rd_str(mut r));
+    li = li + 1;
+  }
+  if r.err != "" || r.at != 4 + blen as usize {
+    return "rw: trailing bytes";
+  }
+  return "";
+}

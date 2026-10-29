@@ -114,7 +114,7 @@ fn inc_last_piped(ck: Ck, items: Vec[ParItem], ls: Layouts, es: Vec[ELay]) -> Ve
 // the empty wave-out scaffold, items-sized (the gate fills the
 // slots the workers would have)
 fn inc_w1o(items: Vec[ParItem]) -> ParW1Out {
-  let mut w1o = ParW1Out { frags: Vec.default(), deltas: Vec.default(), slices: Vec.default(), cmps: Vec.default(), enums: Vec.default(), klogs: Vec.default(), inc: Vec.default(), inc_warm: 0 };
+  let mut w1o = ParW1Out { frags: Vec.default(), deltas: Vec.default(), slices: Vec.default(), cmps: Vec.default(), enums: Vec.default(), rwfns: Vec.default(), rwlits: Vec.default(), klogs: Vec.default(), inc: Vec.default(), inc_warm: 0 };
   let mut zi: usize = 0;
   while zi < items.len() {
     w1o.frags.push(Vec.default());
@@ -122,6 +122,8 @@ fn inc_w1o(items: Vec[ParItem]) -> ParW1Out {
     w1o.slices.push(Vec.default());
     w1o.cmps.push(Vec.default());
     w1o.enums.push(Vec.default());
+    w1o.rwfns.push(Vec.default());
+    w1o.rwlits.push(Vec.default());
     w1o.klogs.push(Vec.default());
     zi = zi + 1;
   }
@@ -405,7 +407,7 @@ test "inc: the gated read resolves every item (the decoded fragment is the mint'
   let warm = inc_warm_rebuild(ck, items, mut ls, mut es);
   let mut skip: Vec[i32] = Vec.default();
   let mut w1o = inc_w1o(items);
-  let nhit = par.inc_frag_try(items, warm, ls, es, cmap, mut w1o, mut skip);
+  let nhit = par.inc_frag_try(items, warm, ls, es, cmap, mut w1o, mut skip, 1);
   if nhit != items.len() as i32 {
     panic("hits " + format("{}", nhit as i64) + " of " + format("{}", items.len() as i64));
   }
@@ -498,7 +500,7 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
   let warm = inc_warm_rebuild(ck, items, mut ls, mut es);
   // a drifted warm digest: zero hits
   let mut skipb: Vec[i32] = Vec.default();
-  if par.inc_frag_try(items, warm + 1, ls, es, cmap, mut inc_w1o(items), mut skipb) != 0 {
+  if par.inc_frag_try(items, warm + 1, ls, es, cmap, mut inc_w1o(items), mut skipb, 1) != 0 {
     panic("a drifted warm digest hit the store");
   }
   // the first item's record path, recomputed from its content
@@ -533,7 +535,7 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
       let bv = bs.items();
       let wv1 = io.write_file(rpath, str_from_bytes(bv, bs.len() as i32));
       let mut skipc: Vec[i32] = Vec.default();
-      let nhitc = par.inc_frag_try(items, warm, ls, es, cmap, mut inc_w1o(items), mut skipc);
+      let nhitc = par.inc_frag_try(items, warm, ls, es, cmap, mut inc_w1o(items), mut skipc, 1);
       if nhitc != items.len() as i32 - 1 {
         panic("corrupt hits " + format("{}", nhitc as i64));
       }
@@ -543,7 +545,7 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
       // heal: the full hit again
       let wv2 = io.write_file(rpath, rtxt);
       let mut skipd: Vec[i32] = Vec.default();
-      if par.inc_frag_try(items, warm, ls, es, cmap, mut inc_w1o(items), mut skipd) != items.len() as i32 {
+      if par.inc_frag_try(items, warm, ls, es, cmap, mut inc_w1o(items), mut skipd, 1) != items.len() as i32 {
         panic("the healed record still missed");
       }
     },
@@ -567,12 +569,165 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
       let bv2 = bs2.items();
       let wv3 = io.write_file("build/inc/manifest", str_from_bytes(bv2, bs2.len() as i32));
       let mut skipe: Vec[i32] = Vec.default();
-      if par.inc_frag_try(items, warm, ls, es, cmap, mut inc_w1o(items), mut skipe) != 0 {
+      if par.inc_frag_try(items, warm, ls, es, cmap, mut inc_w1o(items), mut skipe, 1) != 0 {
         panic("a corrupt manifest hit the store");
       }
       let wv4 = io.write_file("build/inc/manifest", mtxt);
     },
   }
+}
+test "inc: the rewrite sidecar's read belt (ride, rot, count drift, the seat gate)" {
+  // I-4 cut 1's own read-gate law: a valid sidecar rides under
+  // the content key + the SEAT byte; a rotten fence or a fn-count
+  // drift refuses SILENTLY (the record itself still hits — the
+  // sidecar is the accelerator, never the gate); and a non-mac
+  // seat never reads it (the linux roads' rewrite chains differ).
+  // The synthetic sidecar is REMOVED at the end — the store is
+  // left coherent (a stale sidecar under a live key would poison
+  // a later real build of the same fixture)
+  let ck = inc_checked("tests/eq/hash_law_test.rho");
+  let cmap = par.inc_cal_map(ck);
+  let items = par.par_items(ck);
+  {
+    let mut lsw = ir.assign_layouts(ck);
+    let mut esw = ir.assign_es(ck);
+    let wds0: Vec[Vec[WDelta]] = Vec.default();
+    let sds0: Vec[Vec[SDelta]] = Vec.default();
+    let cds0: Vec[Vec[CDelta]] = Vec.default();
+    let eds0: Vec[Vec[EDelta]] = Vec.default();
+    let _ = inc_witness(ck, items, mut lsw, mut esw, mut wds0, mut sds0, mut cds0, mut eds0);
+  };
+  {
+    let mut lsm = ir.assign_layouts(ck);
+    let mut esm = ir.assign_es(ck);
+    let wm = inc_warm_rebuild(ck, items, mut lsm, mut esm);
+    let wbm = lsm.walkers.len() as u32;
+    let sbm = lsm.slice_elem_keys.len() as u32;
+    let cbm = lsm.cmp_keys.len() as u32;
+    let wdsm: Vec[Vec[WDelta]] = Vec.default();
+    let sdsm: Vec[Vec[SDelta]] = Vec.default();
+    let cdsm: Vec[Vec[CDelta]] = Vec.default();
+    let edsm: Vec[Vec[EDelta]] = Vec.default();
+    let mut klsm: Vec[Vec[string]] = Vec.default();
+    let pipedm = inc_wave1(ck, items, lsm, esm, mut wdsm, mut sdsm, mut cdsm, mut edsm, mut klsm);
+    let mut rowsm: Vec[IncRow] = Vec.default();
+    let mut mcachem = SrcCache { path: "", text: "" };
+    let mut mi: usize = 0;
+    while mi < items.len() {
+      let me = par.inc_mint_one(mut mcachem, items, mi, pipedm.get(mi).get(), wdsm.get(mi).get(), sdsm.get(mi).get(), cdsm.get(mi).get(), edsm.get(mi).get(), klsm.get(mi).get(), lsm, esm, wbm, sbm, cbm, wm, cmap, mut rowsm);
+      if me != "" {
+        panic(me);
+      }
+      mi = mi + 1;
+    }
+    par.inc_manifest(1, wm, par.inc_tables_digest(lsm, esm), rowsm);
+  };
+  let mut ls = ir.assign_layouts(ck);
+  let mut es = ir.assign_es(ck);
+  let warm = inc_warm_rebuild(ck, items, mut ls, mut es);
+  // the LAST item's fresh piped fns stand in for the post-rewrite
+  // slice (the belt never inspects rewrite-shape — the fence and
+  // the fn count are its whole law)
+  let body = inc_last_piped(ck, items, ls, es);
+  let mut lits: Vec[string] = Vec.default();
+  lits.push("seed");
+  let last = items.len() - 1;
+  let it0 = items.get(last).get();
+  let nkey = ir.ir_fn_name(it0.m, it0.d);
+  let dcache = SrcCache { path: "", text: "" };
+  let sdig = par.inc_src_digest(mut dcache, it0);
+  let mut kb: Vec[u8] = Vec.default();
+  driver.ser_str(mut kb, nkey);
+  driver.ser_u64(mut kb, sdig);
+  driver.ser_u64(mut kb, INC_VTAG);
+  driver.ser_u64(mut kb, warm);
+  driver.ser_u8(mut kb, 1);
+  let kv = kb.items();
+  let rwpath = "build/inc/rw_" + par.inc_hex16(fnv1a64(kv));
+  let rb = driver.rw_rec_build(body, lits);
+  let rv = rb.items();
+  let rtxt = str_from_bytes(rv, rb.len() as i32);
+  let wv1 = io.write_file(rwpath, rtxt);
+  // arm 1 — the ride: the last ordinal carries the sidecar's fns
+  // and literals; the untouched ordinals carry nothing
+  {
+    let mut skipf: Vec[i32] = Vec.default();
+    let mut w1of = inc_w1o(items);
+    if par.inc_frag_try(items, warm, ls, es, cmap, mut w1of, mut skipf, 1) != items.len() as i32 {
+      panic("the records stopped hitting under the sidecar");
+    }
+    if skipf.get(last).get() != 1 {
+      panic("the sidecar's own record missed (the belt must not gate)");
+    }
+    if w1of.rwfns.get(last).get().len() != body.len() {
+      panic("the valid sidecar never rode");
+    }
+    if w1of.rwlits.get(last).get().len() != 1 {
+      panic("the sidecar's literal list never rode");
+    }
+    if w1of.rwfns.get(0).get().len() != 0 {
+      panic("an item without a sidecar rode one");
+    }
+  };
+  // arm 2 — the rot: a mid-byte flip refuses, the record still hits
+  {
+    let mut bs: Vec[u8] = Vec.default();
+    let mut bi: usize = 0;
+    while bi < len(rtxt) {
+      if bi == len(rtxt) / 2 {
+        bs.push(rtxt[bi] ^ 255);
+      } else {
+        bs.push(rtxt[bi]);
+      }
+      bi = bi + 1;
+    }
+    let bv = bs.items();
+    let wv2 = io.write_file(rwpath, str_from_bytes(bv, bs.len() as i32));
+    let mut skipg: Vec[i32] = Vec.default();
+    let mut w1og = inc_w1o(items);
+    if par.inc_frag_try(items, warm, ls, es, cmap, mut w1og, mut skipg, 1) != items.len() as i32 {
+      panic("a rotten sidecar gated the record (it must refuse silently)");
+    }
+    if w1og.rwfns.get(last).get().len() != 0 {
+      panic("a rotten sidecar rode");
+    }
+  };
+  // arm 3 — the count drift: one fn short refuses the same way
+  {
+    let mut short: Vec[IrFunc] = Vec.default();
+    let mut si: usize = 0;
+    while si + 1 < body.len() {
+      short.push(body.get(si).get());
+      si = si + 1;
+    }
+    let rb2 = driver.rw_rec_build(short, lits);
+    let rv2 = rb2.items();
+    let wv3 = io.write_file(rwpath, str_from_bytes(rv2, rb2.len() as i32));
+    let mut skiph: Vec[i32] = Vec.default();
+    let mut w1oh = inc_w1o(items);
+    if par.inc_frag_try(items, warm, ls, es, cmap, mut w1oh, mut skiph, 1) != items.len() as i32 {
+      panic("a count-drifted sidecar gated the record");
+    }
+    if w1oh.rwfns.get(last).get().len() != 0 {
+      panic("a count-drifted sidecar rode");
+    }
+  };
+  // arm 4 — the seat gate: the valid sidecar restored, a non-mac
+  // seat never reads it (the key's own byte is the belt's twin)
+  {
+    let wv4 = io.write_file(rwpath, rtxt);
+    let mut skipi: Vec[i32] = Vec.default();
+    let mut w1oi = inc_w1o(items);
+    if par.inc_frag_try(items, warm, ls, es, cmap, mut w1oi, mut skipi, 0) != items.len() as i32 {
+      panic("the seat gate gated the records (it must gate the sidecar only)");
+    }
+    if w1oi.rwfns.get(last).get().len() != 0 {
+      panic("a non-mac seat rode the mac seat's sidecar");
+    }
+  };
+  // the store left coherent (a live key with a synthetic body
+  // would poison a later real build of this fixture)
+  let wv5 = io.write_file(rwpath, "");
 }
 test "inc: the inheritance check names every drift (the gate's per-site belt)" {
   // the unit matrix over driver.inc_inh_check: a synthetic

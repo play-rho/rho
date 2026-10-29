@@ -32,6 +32,10 @@ use ir.EDelta;
 use parse.Node;
 use parse.NodeKind;
 use driver.IncInh;
+use driver.new_mac_pool;
+use driver.native_mac_print_rewrite_w;
+use driver.native_lower_rc;
+use driver.CalleeSig;
 use driver.IncCons;
 use driver.IncCal;
 use par;
@@ -529,4 +533,128 @@ test "irser: the I-2 warm stream round-trips a real fixture (mint, gated read, r
   }
   // leave the store coherent (a clean re-mint of the witness)
   par.inc_warm_mint(ck, 1, items, wds, sds, cds, eds, witness);
+}
+test "irser: the rewrite sidecar round-trips (post-rewrite fns + per-call literals)" {
+  // I-4 cut 1's own codec row: build + scan + rebuild
+  // byte-identical, the fence refusing rot
+  let ck = inc_checked("tests/eq/hash_law_test.rho");
+  let d = inc_fn_of(ck, "main");
+  let ls = ir.assign_layouts(ck);
+  let es = ir.assign_es(ck);
+  let mut p0: Vec[IrFunc] = Vec.default();
+  let mut w0: Vec[WDelta] = Vec.default();
+  let mut s0: Vec[SDelta] = Vec.default();
+  let mut c0: Vec[CDelta] = Vec.default();
+  let mut e0: Vec[EDelta] = Vec.default();
+  let le = inc_lower_piped(ck, ck.g.root, d, ls, es, mut p0, mut w0, mut s0, mut c0, mut e0);
+  if le != "" {
+    panic(le);
+  }
+  // the post-rewrite form: the fused chain over the item
+  let mut sigs: Vec[CalleeSig] = Vec.default();
+  {
+    let mut fi: usize = 0;
+    while fi < p0.len() {
+      let cf = p0.get(fi).get();
+      let mut lanes: Vec[i32] = Vec.default();
+      let mut pi: usize = 0;
+      while pi < cf.params.len() {
+        let pr = cf.params.get(pi).get().reg;
+        let mut pln = 1;
+        if pr < cf.reg_lanes.len() as u32 {
+          pln = cf.reg_lanes.get(pr as usize).get() as i32;
+        }
+        lanes.push(pln);
+        pi = pi + 1;
+      }
+      sigs.push(CalleeSig { name: cf.name, planes: lanes });
+      fi = fi + 1;
+    }
+  };
+  let mut pool = new_mac_pool();
+  let mut fnlits: Vec[Vec[string]] = Vec.default();
+  let pe = native_mac_print_rewrite_w(p0, mut pool, mut fnlits);
+  if pe != "" {
+    panic(pe);
+  }
+  {
+    let mut fi: usize = 0;
+    while fi < p0.len() {
+      let rce = native_lower_rc(mut p0.get(fi).get(), sigs, 1);
+      if rce != "" {
+        panic(rce);
+      }
+      fi = fi + 1;
+    }
+  };
+  let mut flat: Vec[string] = Vec.default();
+  {
+    let mut fi: usize = 0;
+    while fi < fnlits.len() {
+      let fl = fnlits.get(fi).get();
+      let mut fj: usize = 0;
+      while fj < fl.len() {
+        flat.push(fl.get(fj).get());
+        fj = fj + 1;
+      }
+      fi = fi + 1;
+    }
+  };
+  let rb = driver.rw_rec_build(p0, flat);
+  let rv = rb.items();
+  let rs = str_from_bytes(rv, rb.len() as i32);
+  let mut dcs: Vec[IrFunc] = Vec.default();
+  let mut dlits: Vec[string] = Vec.default();
+  let se = driver.rw_rec_scan(rs, mut dcs, mut dlits);
+  if se != "" {
+    panic(se);
+  }
+  if dcs.len() != p0.len() {
+    panic("fn count");
+  }
+  if dlits.len() != flat.len() {
+    panic("literal count");
+  }
+  {
+    let mut li: usize = 0;
+    while li < flat.len() {
+      if dlits.get(li).get() != flat.get(li).get() {
+        panic("literal order");
+      }
+      li = li + 1;
+    }
+  };
+  let rb2 = driver.rw_rec_build(dcs, dlits);
+  if rb2.len() != rb.len() {
+    panic("rebuild len");
+  }
+  {
+    let mut qi: usize = 0;
+    while qi < len(rv) {
+      if rv[qi] != rb2.get(qi).get() {
+        panic("rebuild bytes");
+      }
+      qi = qi + 1;
+    }
+  };
+  // rot the fence: a refusal
+  let mut bs: Vec[u8] = Vec.default();
+  {
+    let mut bi: usize = 0;
+    while bi < len(rs) {
+      if bi == 8 {
+        bs.push(rs[bi] ^ 255);
+      } else {
+        bs.push(rs[bi]);
+      }
+      bi = bi + 1;
+    }
+  };
+  let bv = bs.items();
+  let rotten = str_from_bytes(bv, bs.len() as i32);
+  let mut dcs2: Vec[IrFunc] = Vec.default();
+  let mut dlits2: Vec[string] = Vec.default();
+  if driver.rw_rec_scan(rotten, mut dcs2, mut dlits2) == "" {
+    panic("a rotten sidecar verified");
+  }
 }

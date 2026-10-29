@@ -332,6 +332,35 @@ byte-law pair discipline:
   if measurement demands it, as its own re-proof. Proof: the same
   incremental == cold pair on the mac seat plus the TIMING ROW — the
   edit cycle measured, acceptance < 2s on the boot seat.
+  **Cut 1's spec (registered, docs-first; landed as the
+  SIDECAR record) — THE REWRITES CACHE (rw_<key>)**: the
+  rewrite chain (mac print rewrite → lower_rc →
+  rewrite_statics → fixup_calls) is a per-fn loop over the merged
+  funcs whose cross-item inputs are all pinned already — the
+  callee lanes ride tag-10's sig rows, the statics band rides the
+  coarse StaticDecl extents, the road is the lane's own. The
+  store grows a SEPARATE sidecar record — the item's
+  POST-REWRITE fns plus its per-call print-literal sequence,
+  its own fnv fence; the read belt is fence-clean + fn-count
+  == the fragment's count, and a refusal is NOT a miss (the
+  item rides the live chain, whose miss branch re-mints the
+  sidecar — self-healing) — under the record's own content
+  key + a SEAT byte (the sidecar is the store's one
+  seat-shaped artifact: the mac seat's post-rewrite form; the
+  linux roads' chains differ and never read it); the parent's
+  interleave skips a hit's fns whole, PATCHING their pool
+  offsets from the re-derived pool (the literal list walks
+  the rewrite's own encounter order, repeats included — the
+  per-item list, probe (1)'s answer), and the synth fns keep
+  rewriting live (their own table-keyed cache is a later
+  cut). Probe (2) settled: the one-pool law holds (the pool
+  re-derives whole from the replayed first-use order; the
+  segmented-pool law stays unlanded unless measurement
+  demands it). Proof: the five columns +
+  self-tree pair with incremental == cold over a FULL cold road
+  that rewrites whole, the harness grepping "rewrite-from-cache"
+  on the hit + edit columns, plus the TIMING ROW (the rewrites'
+  23.8s measured share of the 84s full-hit road).
 
 Named risks, held honestly: the 34-byte residue class (two movz
 immediates + the signature cascade, session 94's close-out) says the

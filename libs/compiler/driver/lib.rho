@@ -43,6 +43,8 @@ pub use irser.IncCal;
 pub use irser.inc_walker_digest;
 pub use irser.inc_plan_digest;
 pub use irser.inc_elay_digest;
+pub use irser.rw_rec_build;
+pub use irser.rw_rec_scan;
 pub use irser.inc_inh_of;
 pub use irser.inc_inh_check;
 pub use irser.inc_rec_build;
@@ -4327,9 +4329,19 @@ pub fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Re
 // first-use order (the pool's own determinism law).
 pub fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
   let mut pool = new_mac_pool();
+  let mut throwaway: Vec[Vec[string]] = Vec.default();
+  let _ = native_mac_print_rewrite_w(funcs, mut pool, mut throwaway);
+  return pool.strs;
+}
+// the threaded form (I-4 cut 1): the same walk over the given
+// pool (continuing its first-use state) and per-FN per-call
+// literal collection (the walk's own order, repeats included —
+// the read-side offset patch replays it); returns "" on success
+pub fn native_mac_print_rewrite_w(funcs: Vec[IrFunc], mut pool: MacPool, mut fnlits: Vec[Vec[string]]) -> string {
   let mut fi: usize = 0;
   while fi < funcs.len() {
     let mut f = funcs.get(fi).get();
+    let mut mylits: Vec[string] = Vec.default();
     // the rewritten runs' pair bases: their Releases drop at push
     // time (position-independent — the pipeline may place them)
     let mut drops: Vec[u32] = Vec.default();
@@ -4380,6 +4392,7 @@ pub fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
                       // 2GiB top-band (16MiB reserve under the
                       // ceiling, the dual test's own side)
                       let off = mac_pool_off(mut pool, sv);
+                      mylits.push(sv);
                       let mut av: Vec[Val] = Vec.default();
                       av.push(Val.I64(2130706432 + off));
                       av.push(Val.I64(len(sv) as i64));
@@ -4394,6 +4407,7 @@ pub fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
                           Val.I64(fdv) => {
                             if fdv == 2 {
                               let off = mac_pool_off(mut pool, sv);
+                              mylits.push(sv);
                               let mut av: Vec[Val] = Vec.default();
                               av.push(Val.I64(2130706432 + off));
                               av.push(Val.I64(len(sv) as i64));
@@ -4441,18 +4455,22 @@ pub fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
       b.insts = ni;
       bi = bi + 1;
     }
+    fnlits.push(mylits);
     fi = fi + 1;
   }
-  return pool.strs;
+  return "";
 }
 // the mac print pool: strs in first-use order + the dedup index +
-// the running byte total (the next new entry's offset)
-struct MacPool {
-  strs: Vec[string],
+// the running byte total (the next new entry's offset). PUB for
+// the par road's rewrite cache (I-4 cut 1): the pool threads
+// across items so a miss's literals continue the global first-use
+// order exactly as the fused walk assigned it
+pub struct MacPool {
+  pub strs: Vec[string],
   seen: Map[i64, string],
   tot: i64,
 }
-fn new_mac_pool() -> MacPool {
+pub fn new_mac_pool() -> MacPool {
   return MacPool { strs: Vec.default(), seen: Map.default(), tot: 0 };
 }
 // the pool offset of s (dedup by first use; push when new) — the
@@ -4463,7 +4481,7 @@ fn new_mac_pool() -> MacPool {
 // cumulative-offset law are IDENTICAL to the linear scan, so the
 // emitted pool bytes stay byte-identical (the determinism law is
 // the proof)
-fn mac_pool_off(mut p: MacPool, s: string) -> i64 {
+pub fn mac_pool_off(mut p: MacPool, s: string) -> i64 {
   match p.seen.get(s) {
     Option.Some(o) => {
       return o;

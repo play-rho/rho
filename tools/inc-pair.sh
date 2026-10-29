@@ -54,6 +54,7 @@ for FX in tests/eq/hash_law_test.rho tests/ir/native102.rho; do
   cp "$ART" "$TMP/$N.c.bin"
   grep -q "warm-from-cache" "$TMP/err" || fail "the second build never hit the warm store"
   grep -q "lower-from-cache" "$TMP/err" || fail "the second build never hit the records (I-3)"
+  grep -q "rewrite-from-cache" "$TMP/err" || fail "the second build never rode the rewrite sidecars (I-4 cut 1)"
   cmp -s "$TMP/$N.a.bin" "$TMP/$N.b.bin" || fail "mint build bytes moved (warm-lower vs mint)"
   cmp -s "$TMP/$N.b.bin" "$TMP/$N.c.bin" || fail "hit build bytes moved (mint vs hit)"
   echo "   bytes identical x3 ($N)"
@@ -74,6 +75,7 @@ for FX in tests/eq/hash_law_test.rho tests/ir/native102.rho; do
     run_child || fail "edited default build"
     cp "$ART" "$TMP/$N.e.bin"
     grep -q "lower-from-cache" "$TMP/err" || fail "the edited build never hit a record (I-3 edit column)"
+    grep -q "rewrite-from-cache" "$TMP/err" || fail "the edited build never rode a sidecar (I-4 edit column — only the edited item may re-rewrite)"
     req build "$FX" TARGET:native-mac-arm64 PARK:4 INC:0
     run_child || fail "edited cold rebuild"
     cp "$ART" "$TMP/$N.f.bin"
@@ -193,4 +195,4 @@ grep -q "warm-from-cache" "$TMP/err" || fail "the second park=0 build never hit 
 cmp -s tests/eq/hash_law_test.mac-arm64 "$TMP/hash_law_test.a.bin" || fail "park0 bytes moved"
 echo "   park=0 pair: bytes identical, gate honored"
 rm -rf "$TMP"
-echo "inc-pair: GREEN (byte law x18, the park gate, the warm + record hit lines, the edit harness, the four interface columns incl. the partial-hit narrows + the add-fn regression)"
+echo "inc-pair: GREEN (byte law x18, the park gate, the warm + record hit lines, the rewrite-sidecar ride, the edit harness, the four interface columns incl. the partial-hit narrows + the add-fn regression)"
