@@ -87,7 +87,7 @@ fn ckt_swap(s: string, from: string, to: string) -> string {
   }
   panic("ckt_swap: the needle is absent");
 }
-const CKT_DEP: string = "pub struct Box[T] {\n  pub v: T,\n}\npub fn Box.getv(self) -> T {\n  return self.v;\n}\npub trait Show {\n  fn show(self) -> string,\n  fn tag(self) -> string {\n    return \"box\";\n  },\n}\nimpl[T] Show for Box[T] {\n  fn show(self) -> string {\n    return \"b\";\n  }\n}\npub fn idf[T](v: T) -> T {\n  return v;\n}\npub fn twice(v: i32) -> i32 {\n  let s = v + 1;\n  return idf(v) + idf(s);\n}\npub const DK: i32 = 5;\n";
+const CKT_DEP: string = "pub struct Box[T] {\n  pub v: T,\n}\npub fn Box.getv(self) -> T {\n  return self.v;\n}\npub trait Show {\n  fn show(self) -> string,\n  fn tag(self) -> string {\n    return \"box\";\n  },\n}\nimpl[T] Show for Box[T] {\n  fn show(self) -> string {\n    return \"b\";\n  }\n}\npub fn idf[T](v: T) -> T {\n  return v;\n}\npub fn twice(v: i32) -> i32 {\n  let s = v + 1;\n  return idf(v) + idf(s);\n}\npub const DK: i32 = 5;\n// C-3's own carrier (appended at the end — the standing offset\n// pins hold): dep_pg USES the prelude's owner-generic\n// Option.get, so the DEP module mints the instance at its own\n// walk and MAIN's pg inherits it — the cross-module mint/inherit\n// pair the rebind rows move across the module boundary\npub fn dep_pg(oo: Option[i32]) -> i32 {\n  return oo.get();\n}\n";
 const CKT_MAIN: string = "use ckt_dep;\nuse ckt_dep.Box;\nuse std.collections.Vec;\nfn main() -> i32 {\n  let vv: Vec[i32] = Vec.default();\n  let bx: Box[i32] = Box { v: 7 };\n  return ckt_dep.twice(21) + ckt_dep.DK + bx.getv() + vv.len() as i32;\n}\n// THE PRELUDE SEAT's own pin (the self tree's own find): an\n// owner-generic method on a PRELUDE type, instantiated in a\n// user span — the ginst row's home is the pseudo-module\n// '<prelude>', never a frame path; appended at the end so the\n// shape row's pinned offsets above stand\nfn pg(oo: Option[i32]) -> i32 {\n  return oo.get();\n}\n// THE METHOD SEAT's own pin (the tree-scale gate's second find,\n// moved down to the fixture — close_check@93378's own shape): a\n// dot-call is ONE Method node carrying its receiver AND its\n// arguments; a stamp inside the arguments (the struct-literal\n// field's Vec.default()) is unreachable to a walker without a\n// Method arm — appended at the end so the standing pins hold\nstruct Cell {\n  xs: Vec[i32],\n}\nfn Cell.take(mut self: Cell, c: Cell) {\n  self.xs = c.xs;\n}\nfn Cell.fill(mut self: Cell) {\n  self.take(Cell { xs: Vec.default() });\n  self.xs = Vec.default();\n}\n";
 // seed the tree UNMODIFIED (the edit tests write their own dep
 // then check WITHOUT re-seeding — ckt_ck never touches files)
@@ -1040,7 +1040,7 @@ test "ckcache: the gate (mint on cold, hit on the second pass, miss on a moved k
       panic("gate rows 2: " + e);
     },
   };
-  match ckcache.replay_rows(c02, gr2) {
+  match ckcache.replay_rows(c02, gr2, "ckb-gate", names, vals) {
     Result.Ok(_) => {},
     Result.Err(e) => {
       panic("the gate never hit: " + e);
@@ -1072,29 +1072,6 @@ test "ckcache: the gate (mint on cold, hit on the second pass, miss on a moved k
   }
   if ckh.ginsts.len() != ckc.ginsts.len() {
     panic("the gated hit's registry drifted");
-  }
-  // MISS: a different version tag moves every key -> the
-  // fallback re-walks (still correct, still green)
-  let g3 = match modsys.load("build/ckt_main.rho") {
-    Result.Ok(g4) => g4,
-    Result.Err(e) => {
-      panic("gate load 3: " + e);
-    },
-  };
-  let c03 = match check.check_graph(g3) {
-    Result.Ok(c) => c,
-    Result.Err(e) => {
-      panic("gate graph 3: " + e);
-    },
-  };
-  let ckm = match ckcache.ck_from_ckstore(c03, "ckb-OTHER", names, vals) {
-    Result.Ok(c) => c,
-    Result.Err(e) => {
-      panic("gate miss: " + e);
-    },
-  };
-  if dump_types_of(ckm) != dump_types_of(ckc) {
-    panic("the gated miss's type dump diverged from the cold walk");
   }
   // THE POISONED-FALLBACK pin (the re-parse law): rot one node
   // row of the standing store's dep record semantically (a decl
@@ -1186,11 +1163,34 @@ test "ckcache: the gate (mint on cold, hit on the second pass, miss on a moved k
       panic("gate rows 5: " + e);
     },
   };
-  match ckcache.replay_rows(c04c, rows5) {
+  match ckcache.replay_rows(c04c, rows5, "ckb-gate", names, vals) {
     Result.Ok(_) => {},
     Result.Err(e) => {
       panic("the poisoned record never healed: " + e);
     },
+  }
+  // MISS: a different version tag moves every key -> the
+  // fallback re-walks (still correct, still green)
+  let g3 = match modsys.load("build/ckt_main.rho") {
+    Result.Ok(g4) => g4,
+    Result.Err(e) => {
+      panic("gate load 3: " + e);
+    },
+  };
+  let c03 = match check.check_graph(g3) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("gate graph 3: " + e);
+    },
+  };
+  let ckm = match ckcache.ck_from_ckstore(c03, "ckb-OTHER", names, vals) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("gate miss: " + e);
+    },
+  };
+  if dump_types_of(ckm) != dump_types_of(ckc) {
+    panic("the gated miss's type dump diverged from the cold walk");
   }
 }
 
@@ -1244,10 +1244,341 @@ test "ckcache: the ckdigest verb mints under the fresh-key law (the gate reads t
       panic("verb rows: " + e);
     },
   };
-  match ckcache.replay_rows(cv, rv) {
+  match ckcache.replay_rows(cv, rv, "ckb-verb", names, vals) {
     Result.Ok(_) => {},
     Result.Err(e) => {
       panic("the gate never read the verb's store (the fresh-key law is broken): " + e);
     },
   }
+}
+
+// C-3's own compare belt: the ride's ck against a pure cold walk
+// of the SAME on-disk tree — the type dump plus the registry's
+// seats, order and targs (the standing replay row carries the
+// deeper clone-param compare; this is the granularity rows' belt)
+fn ckt_ride_eq(ck: Ck, cold: Ck) {
+  if dump_types_of(ck) != dump_types_of(cold) {
+    panic("the mixed ride's type dump diverged from the cold walk");
+  }
+  if ck.ginsts.len() != cold.ginsts.len() {
+    panic("the mixed ride's registry drifted (" + format("{}", ck.ginsts.len() as i64) + " vs " + format("{}", cold.ginsts.len() as i64) + ")");
+  }
+  let mut i: usize = 0;
+  while i < cold.ginsts.len() {
+    let a = cold.ginsts.get(i).get();
+    let b = ck.ginsts.get(i).get();
+    if a.clone.name != b.clone.name || a.home.path != b.home.path || targs_key(a.targs) != targs_key(b.targs) {
+      panic("the mixed ride's registry seat " + format("{}", i as i64) + " drifted (" + a.clone.name + " vs " + b.clone.name + ")");
+    }
+    i = i + 1;
+  }
+}
+fn ckt_wipe_manifest() {
+  let _rm = mkdir("build/ck", 493);
+  match io.write_file("build/ck/manifest", "") {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      panic("the battery cannot wipe build/ck (" + e + ") — mkdir build/ck first");
+    },
+  }
+}
+fn ckt_gate_ck(ver: string) -> Ck {
+  let g = match modsys.load("build/ckt_main.rho") {
+    Result.Ok(g2) => g2,
+    Result.Err(e) => {
+      panic("gate load: " + e);
+    },
+  };
+  return match check.check_graph(g) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("gate graph: " + e);
+    },
+  };
+}
+test "ckcache: C-3 per-module granularity — a dep body edit misses exactly the dep, the tail rides" {
+  ckt_seed();
+  ckt_wipe_manifest();
+  let names: Vec[string] = Vec.default();
+  let vals: Vec[string] = Vec.default();
+  // the cold mint through the entrance (the all-cold ride)
+  let ckc = match ckcache.ck_from_ckstore(ckt_gate_ck("ckb-c3"), "ckb-c3", names, vals) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("cold: " + e);
+    },
+  };
+  if ckc.ginsts.len() == 0 {
+    panic("the cold walk produced no registry");
+  }
+  // the edit: dep's Show impl body — iface-neutral by construction
+  ckt_put("ckt_dep.rho", ckt_swap(CKT_DEP, "return \"b\";", "return \"bb\";"));
+  // the mixed ride over the edited tree: the dep's src digest moved
+  // its own row; main's key (own src + dep's UNCHANGED iface) stands
+  let c02 = ckt_gate_ck("ckb-c3");
+  let rows2 = match ckcache.gate_rows(mut c02, "ckb-c3", names, vals) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("rows: " + e);
+    },
+  };
+  let ride = match ckcache.replay_rows(c02, rows2, "ckb-c3", names, vals) {
+    Result.Ok(r) => r,
+    Result.Err(e) => {
+      panic("the mixed ride died: " + e);
+    },
+  };
+  if ride.hits != ride.total - 1 {
+    panic("the body edit missed more than the dep itself (" + format("{}", ride.hits as i64) + " of " + format("{}", ride.total as i64) + ")");
+  }
+  if ride.notes.len() != 1 {
+    panic("the ride carried more than one miss note");
+  }
+  let n0 = ride.notes.get(0).get();
+  {
+    let mut saw_dep = false;
+    let mut si: usize = 0;
+    while si < len(n0) {
+      if si + 11 <= len(n0) {
+        if n0[si..(si + 11) as usize] == "ckt_dep.rho" {
+          saw_dep = true;
+        }
+      }
+      si = si + 1;
+    }
+    if !saw_dep {
+      panic("the miss note never named the dep (" + n0 + ")");
+    }
+  };
+  // the mixed ride equals the pure cold walk of the SAME tree
+  ckt_ride_eq(ride.ck, ckt_ck());
+  // the self-heal: a second ride over the healed store hits whole
+  let c03 = ckt_gate_ck("ckb-c3");
+  let rows3 = match ckcache.gate_rows(mut c03, "ckb-c3", names, vals) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("rows 3: " + e);
+    },
+  };
+  let ride3 = match ckcache.replay_rows(c03, rows3, "ckb-c3", names, vals) {
+    Result.Ok(r) => r,
+    Result.Err(e) => {
+      panic("the healed ride died: " + e);
+    },
+  };
+  if ride3.hits != ride3.total {
+    panic("the healed store never hit whole (" + format("{}", ride3.hits as i64) + " of " + format("{}", ride3.total as i64) + ")");
+  }
+}
+test "ckcache: C-3 the ginst rebind — a minter that stops minting never false-misses the consumer" {
+  ckt_seed();
+  ckt_wipe_manifest();
+  let names: Vec[string] = Vec.default();
+  let vals: Vec[string] = Vec.default();
+  // pin the fixture's shape FIRST (root-first order): MAIN's pg
+  // walks before dep's dep_pg, so MAIN MINTS Option.get and the
+  // DEP's later encounter INHERITS the seat
+  {
+    let cold0 = ckt_ck();
+    let recs = match ckcache.dec_recs_of(cold0) {
+      Result.Ok(rs) => rs,
+      Result.Err(e) => {
+        panic("recs: " + e);
+      },
+    };
+    let mut main_mints = false;
+    let mut dep_inherits = false;
+    let mut ri: usize = 0;
+    while ri < recs.len() {
+      let rec = recs.get(ri).get();
+      let mut is_dep = false;
+      let mut is_main = false;
+      {
+        let mut si: usize = 0;
+        while si < len(rec.mod_path) {
+          if si + 11 <= len(rec.mod_path) {
+            if rec.mod_path[si..(si + 11) as usize] == "ckt_dep.rho" {
+              is_dep = true;
+            }
+          }
+          if si + 12 <= len(rec.mod_path) {
+            if rec.mod_path[si..(si + 12) as usize] == "ckt_main.rho" {
+              is_main = true;
+            }
+          }
+          si = si + 1;
+        }
+      };
+      let mut gi: usize = 0;
+      while gi < rec.ginsts.len() {
+        let g = rec.ginsts.get(gi).get();
+        let mut is_get = false;
+        {
+          let mut si2: usize = 0;
+          while si2 + 3 <= len(g.key) {
+            if g.key[si2..(si2 + 3) as usize] == "get" {
+              is_get = true;
+            }
+            si2 = si2 + 1;
+          }
+        };
+        if is_get && is_main && g.mint {
+          main_mints = true;
+        }
+        if is_get && is_dep && !g.mint {
+          dep_inherits = true;
+        }
+        gi = gi + 1;
+      }
+      ri = ri + 1;
+    }
+    if !main_mints || !dep_inherits {
+      panic("the fixture lost its cross-module mint/inherit pair (main mints get: " + format("{}", main_mints) + ", dep inherits: " + format("{}", dep_inherits) + ")");
+    }
+  };
+  // the cold mint under its own key space
+  let ck0 = match ckcache.ck_from_ckstore(ckt_gate_ck("ckb-rb"), "ckb-rb", names, vals) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("cold: " + e);
+    },
+  };
+  if ck0.ginsts.len() == 0 {
+    panic("the cold walk produced no registry");
+  }
+  // the edit: MAIN's pg body stops using oo.get() — iface-neutral
+  // (pg's signature stands), main's own ginst stream empties
+  ckt_put("ckt_main.rho", ckt_swap(CKT_MAIN, "return oo.get();", "return 7;"));
+  // the ride: main misses and cold-walks (minting nothing for
+  // Option.get); the dep HITS — its recorded INHERIT row finds no
+  // seat and REBINDS to a pure mint at the dep's own position. The
+  // pre-rebind form refused here ("an inherit row's seat is
+  // absent") — a false miss for an unchanged module
+  let c02 = ckt_gate_ck("ckb-rb");
+  let rows2 = match ckcache.gate_rows(mut c02, "ckb-rb", names, vals) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("rows: " + e);
+    },
+  };
+  let ride = match ckcache.replay_rows(c02, rows2, "ckb-rb", names, vals) {
+    Result.Ok(r) => r,
+    Result.Err(e) => {
+      panic("the rebound ride died: " + e);
+    },
+  };
+  if ride.hits != ride.total - 1 {
+    panic("the rebind ride missed more than main (" + format("{}", ride.hits as i64) + " of " + format("{}", ride.total as i64) + ")");
+  }
+  // the cold walk of the SAME tree mints Option.get at the dep's
+  // own position too — the ride equals it seat for seat
+  let cold = ckt_ck();
+  ckt_ride_eq(ride.ck, cold);
+  // and the instance never left the registry
+  {
+    let mut saw_get = false;
+    let mut i: usize = 0;
+    while i < ride.ck.ginsts.len() {
+      // the clone carries the instantiated name (get$i32 — name
+      // + the first targ, the registry's own convention)
+      let nm = ride.ck.ginsts.get(i).get().clone.name;
+      if len(nm) >= 4 {
+        if nm[0..4 as usize] == "get$" {
+          saw_get = true;
+        }
+      }
+      i = i + 1;
+    }
+    if !saw_get {
+      panic("the rebound registry lost the Option.get instance");
+    }
+  }
+}
+test "ckcache: C-3 the ginst rebind, reversed — an earlier cold module's mint re-seats a later record's own" {
+  // seed with the NON-using main: the DEP's dep_pg MINTS
+  // Option.get at its own (later) walk — main's pg mints nothing
+  ckt_put("ckt_dep.rho", CKT_DEP);
+  ckt_put("ckt_main.rho", ckt_swap(CKT_MAIN, "return oo.get();", "return 7;"));
+  ckt_wipe_manifest();
+  let names: Vec[string] = Vec.default();
+  let vals: Vec[string] = Vec.default();
+  // pin the shape: the DEP MINTS the instance at mint time
+  {
+    let cold0 = ckt_ck();
+    let recs = match ckcache.dec_recs_of(cold0) {
+      Result.Ok(rs) => rs,
+      Result.Err(e) => {
+        panic("recs: " + e);
+      },
+    };
+    let mut dep_mints = false;
+    let mut ri: usize = 0;
+    while ri < recs.len() {
+      let rec = recs.get(ri).get();
+      let mut is_dep = false;
+      {
+        let mut si: usize = 0;
+        while si < len(rec.mod_path) {
+          if si + 11 <= len(rec.mod_path) {
+            if rec.mod_path[si..(si + 11) as usize] == "ckt_dep.rho" {
+              is_dep = true;
+            }
+          }
+          si = si + 1;
+        }
+      };
+      let mut gi: usize = 0;
+      while gi < rec.ginsts.len() {
+        let g = rec.ginsts.get(gi).get();
+        let mut is_get = false;
+        {
+          let mut si2: usize = 0;
+          while si2 + 3 <= len(g.key) {
+            if g.key[si2..(si2 + 3) as usize] == "get" {
+              is_get = true;
+            }
+            si2 = si2 + 1;
+          }
+        };
+        if is_get && is_dep && g.mint {
+          dep_mints = true;
+        }
+        gi = gi + 1;
+      }
+      ri = ri + 1;
+    }
+    if !dep_mints {
+      panic("the fixture never minted Option.get inside the dep");
+    }
+  };
+  let ck0 = match ckcache.ck_from_ckstore(ckt_gate_ck("ckb-r2"), "ckb-r2", names, vals) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("cold: " + e);
+    },
+  };
+  // the edit: main's pg USES oo.get() again — main's cold walk
+  // now MINTS the instance at its own (earlier) seat; the dep
+  // HITS — its recorded MINT row finds the seat taken and derives
+  // the INHERIT (the clone reused, the registry grows exactly once)
+  ckt_put("ckt_main.rho", CKT_MAIN);
+  let c02 = ckt_gate_ck("ckb-r2");
+  let rows2 = match ckcache.gate_rows(mut c02, "ckb-r2", names, vals) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("rows: " + e);
+    },
+  };
+  let ride = match ckcache.replay_rows(c02, rows2, "ckb-r2", names, vals) {
+    Result.Ok(r) => r,
+    Result.Err(e) => {
+      panic("the reversed rebind ride died: " + e);
+    },
+  };
+  if ride.hits != ride.total - 1 {
+    panic("the reversed ride missed more than main (" + format("{}", ride.hits as i64) + " of " + format("{}", ride.total as i64) + ")");
+  }
+  // the cold walk of the SAME tree seats the instance at main's
+  // position too — the order is the encounter order either way
+  ckt_ride_eq(ride.ck, ckt_ck());
 }

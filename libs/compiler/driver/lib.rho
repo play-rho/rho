@@ -162,7 +162,7 @@ pub use fmt.g17;
 // element today; the lower-side cache joins when incremental
 // lands. Bumped at EVERY landing (one bump refuses both caches
 // whole).
-pub const CACHE_VER: string = "ck3";
+pub const CACHE_VER: string = "ck4";
 pub enum Verb {
   Build,
   Check,

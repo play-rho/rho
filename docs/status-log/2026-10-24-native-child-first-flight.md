@@ -961,3 +961,42 @@ park=4's, the shorter re-mint left a stale tail under the
 no-trunc open, and the fence refused exactly as designed — the
 debug path itself proof the miss-by-default law holds at tree
 scale.
+
+### Session 100 (2026-10-30, late): C-3 — the per-module gate, the ginst rebind, and THE MEMORY FIND
+
+The commit's own pair re-flight (the C-2b-gate belt) DIED in the
+hit column: every cache rode — ck-from-cache (66 modules),
+warm, lower, rewrite, isel — and the parent panicked
+OUT OF MEMORY in the entry stub's Asm.emit8, the artifact write
+itself. The root: the whole-graph replay_rows scanned ALL the
+records and held them across the dry-all and apply-all sweeps —
+a resident record layer under the parent's emit tail, the
+fragmentation find's own class now in the parent, riding the
+razor-edged 2GiB window (the session's own flight had passed
+the same road; the edge moved with machine state). THE LAW:
+ONE RECORD AT A TIME — and that law IS C-3's shape. The gate
+went PER-MODULE: each module's row compares independently
+against the manifest; a hit reads one record, runs its own
+dry/apply pair (a dry refusal rolls the registry back to the
+module's mark — the dry-pushed clones die with the record that
+pinned them — and the module cold-walks), and drops it; a miss
+cold-walks exactly that module through check.check_module
+(check_all's loop body extracted whole), whose collector mints
+the fresh record so the store SELF-HEALS PER MODULE; the
+manifest rewrites whole over today's rows only when something
+missed. THE GINST REBIND landed with it: a ginst row records an
+ENCOUNTER, and the replay derives mint-or-inherit against the
+live registry — the whole-graph form's two false-miss refusals
+(a mint row finding its seat taken; an inherit row finding no
+seat) are gone, replaced by derivation, and a dep's body edit
+that moves a mint across modules never false-misses a consumer.
+CACHE_VER rides ck4. The battery's own debugging found two of
+its own defects on the way (a 13-for-11 count on "ckt_dep.rho"
+in a slice scan, and the clone-name convention get$i32 — the
+root-first module order taught the rows: MAIN mints, the dep
+inherits). Proofs: battery_ckcache 13/13 (granularity; rebind;
+reversed rebind; the standing ten re-pinned — the gate row's
+poison case now rides the mixed road and heals), the battery
+set re-flown green, and the tree-scale pair re-flown — the hit
+column riding ck-from-cache under the per-module road, passing
+where the whole-graph form OOM'd.

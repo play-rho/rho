@@ -9036,20 +9036,25 @@ fn ffi_seat(ck: Ck, t: Ty) -> i32 {
   }
   return 1;
 }
-pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
-  let mut mi: usize = 0;
-  while mi < ck.g.modules.len() {
-    let m = ck.g.modules.get(mi).get();
-    ck.cur_mod = m;
-    // C-2a: the module's collector span opens here (the record
-    // never feeds back — pure observation, docs/check-cache.md
-    // §3) and closes at the loop's tail into ck.recs; the warn
-    // base splits the flat stream at the boundary (schema 2: the
-    // module's own TEXTS ride, count alone cannot replay)
-    ck.rec = new_ckrec(m.path);
-    let warn_base = ck.warns.len();
-    fold_consts(mut ck, m);
-    fold_statics(mut ck, m);
+// C-3: the per-module cold lane — check_all's own loop body, one
+// module, extracted whole (behavior-identical; the mixed road of
+// the check cache cold-walks exactly the modules whose records
+// missed, over the same ck, with the collector opening and
+// closing inside so the cold lane MINTS its own record — the
+// store self-heals per module). The fold pass may already have
+// run over this ck (the gate's fold-only pre-seat): the puts are
+// if-absent and re-run as no-ops, by the fold-row law
+pub fn check_module(mut ck: Ck, m: Module) -> Ck {
+  ck.cur_mod = m;
+  // C-2a: the module's collector span opens here (the record
+  // never feeds back — pure observation, docs/check-cache.md
+  // §3) and closes at the tail into ck.recs; the warn
+  // base splits the flat stream at the boundary (schema 2: the
+  // module's own TEXTS ride, count alone cannot replay)
+  ck.rec = new_ckrec(m.path);
+  let warn_base = ck.warns.len();
+  fold_consts(mut ck, m);
+  fold_statics(mut ck, m);
     let mut di: usize = 0;
     while di < m.pf.decls.len() {
       let d = m.pf.decls.get(di).get();
@@ -9328,6 +9333,13 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
       }
     };
     ck.recs.push(ck.rec);
+  return ck;
+}
+pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
+  let mut mi: usize = 0;
+  while mi < ck.g.modules.len() {
+    let m = ck.g.modules.get(mi).get();
+    ck = check_module(mut ck, m);
     mi = mi + 1;
   }
   if ck.err != "" {

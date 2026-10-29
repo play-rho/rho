@@ -1107,11 +1107,11 @@ pub struct DecRec {
 }
 // the composed view: the collector's streams plus the derived
 // statics/tests rows, one DecRec per module in g.modules order
-// the per-module composition (dec_recs_of's own body, indexed):
-// the collector's streams plus the home-attributed statics/tests
-pub fn dec_recs_at(ck: Ck, mi: usize) -> Result[DecRec, string] {
-  let rec = ck.recs.get(mi).get();
-  let m = ck.g.modules.get(mi).get();
+// the per-module composition over an explicit (rec, module)
+// pair — the mixed road's own lane: its cold modules push CkRecs
+// out of g.modules order (the hit modules push nothing), so the
+// record composes from the pair, never from the index
+pub fn dec_rec_of_rec(ck: Ck, rec: CkRec, m: Module) -> Result[DecRec, string] {
   if rec.mod_path != m.path {
     return Result.Err("ck: the collector's frame drifted at " + rec.mod_path);
   }
@@ -1136,6 +1136,9 @@ pub fn dec_recs_at(ck: Ck, mi: usize) -> Result[DecRec, string] {
     }
   };
   return Result.Ok(DecRec { mod_path: rec.mod_path, folds: rec.folds, recv: rec.recv, members: rec.members, grafts: rec.grafts, pins: rec.pins, nodes: rec.nodes, ginsts: rec.ginsts, statics: sts, tests: tss, warns: rec.warns });
+}
+pub fn dec_recs_at(ck: Ck, mi: usize) -> Result[DecRec, string] {
+  return dec_rec_of_rec(ck, ck.recs.get(mi).get(), ck.g.modules.get(mi).get());
 }
 pub fn dec_recs_of(ck: Ck) -> Result[Vec[DecRec], string] {
   if ck.recs.len() != ck.g.modules.len() {
@@ -2191,29 +2194,30 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, dry: bool) -> Result[Ck, s
           j = j + 1;
         }
       };
-      if g.mint {
-        if seated {
-          if dry {
-            return Result.Err("ck replay: a mint row found its seat already taken (" + k.name + ") in " + m.path);
-          }
-          // the apply re-resolves what the dry pass pushed: the
-          // seat is taken by THIS record's own dry mint — reuse
-          // the pushed clone (the registry grows exactly once;
-          // the collision-tolerant form the per-module gate will
-          // generalize to foreign mints)
-          {
-            let mut j3: usize = 0;
-            while j3 < ck.ginsts.len() {
-              let gi2 = ck.ginsts.get(j3).get();
-              if gi2.f.name == k.name && gi2.f.owner == k.owner && gi2.home.path == k.home && format("{}", gi2.f.span.off) == k.off && targs_same(gi2.targs, g.targs) {
-                clones.push(gi2.clone);
-              }
-              j3 = j3 + 1;
+      // THE GINST REBIND (C-3): a row records an ENCOUNTER — the
+      // mint bit is the mint-time view, advisory only; the replay
+      // DERIVES mint-or-inherit against the LIVE registry. A seat
+      // present is an INHERIT: the seated clone is reused, its
+      // minter in THIS build an earlier record or a cold-walked
+      // module (the registry grows exactly once per instance). A
+      // seat absent is a MINT: pure through build_ginst_clone,
+      // pushed at THIS encounter's position — the registry grows
+      // in encounter order either way, the cold walk's own law.
+      // A dep's body edit that moved a mint across modules never
+      // false-misses this module's record: whoever's mint moved,
+      // the encounter stands
+      if seated {
+        {
+          let mut j3: usize = 0;
+          while j3 < ck.ginsts.len() {
+            let gi2 = ck.ginsts.get(j3).get();
+            if gi2.f.name == k.name && gi2.f.owner == k.owner && gi2.home.path == k.home && format("{}", gi2.f.span.off) == k.off && targs_same(gi2.targs, g.targs) {
+              clones.push(gi2.clone);
             }
-          };
-          i = i + 1;
-          continue;
-        }
+            j3 = j3 + 1;
+          }
+        };
+      } else {
         let mut home: Option[Module] = Option.None;
         {
           let mut j2: usize = 0;
@@ -2298,10 +2302,6 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, dry: bool) -> Result[Ck, s
         let cl = build_ginst_clone(mut ck, fnd, names, g.targs);
         ck.ginsts.push(GInst { f: fnd, home: hm, targs: g.targs, clone: cl });
         clones.push(cl);
-      } else {
-        if !seated {
-          return Result.Err("ck replay: an inherit row's seat is absent (" + k.name + ") — the earlier module changed; the module re-checks live");
-        }
       }
       i = i + 1;
     }
@@ -2487,143 +2487,231 @@ pub fn gate_rows(mut ck: Ck, ver: string, setn: Vec[string], setv: Vec[string]) 
   }
   return digest_rows(ck, ver, ck.road, false, setn, setv);
 }
-pub fn try_replay(mut ck: Ck, ver: string, setn: Vec[string], setv: Vec[string]) -> Result[Ck, string] {
-  let rows = match gate_rows(mut ck, ver, setn, setv) {
-    Result.Ok(rs) => rs,
+// C-3: THE PER-MODULE GATE — granularity lands. One module's
+// record at a time, held only for its own dry/apply pair and
+// dropped before the next (the whole-graph form scanned ALL the
+// records and held them across both sweeps — at tree scale that
+// resident layer sat under the parent's emit tail and the hit
+// road died of out-of-memory in the entry stub: one record at a
+// time is 66x less simultaneous record memory, the same law as
+// the per-record-file memory law of parw1). Each module's row
+// compares INDEPENDENTLY against the manifest: a hit replays
+// that record (dry then apply — the validate-then-apply law per
+// module: a dry refusal rolls the registry back to the module's
+// mark, the dry-pushed clones dying with the record that pinned
+// them, and the module walks cold over its still-fresh decls —
+// the folds re-run as no-ops by the fold-row law); a miss walks
+// exactly that module through check.check_module, whose
+// collector mints the fresh record (the store self-heals per
+// module) and the manifest rewrites whole at the end over
+// TODAY's rows (one address law both ways — a full-hit ride
+// rewrites nothing: the bytes would be identical, and the mac
+// io seat's no-O_TRUNC law prefers no write). The ginst rows
+// REBIND (the encounter derives mint-or-inherit against the
+// live registry — a dep's body edit that moved a mint across
+// modules never false-misses a consumer); the fold axis stays
+// key-borne exactly as before (a rebased fold value would be a
+// silent semantic change — no rebase there, ever). An apply
+// refusal after a clean dry is a dry/apply divergence, refused
+// LOUDLY (the tree may carry the module's half-stamps — the
+// same unconstructible bug class as ever)
+pub struct CkGateRide {
+  pub ck: Ck,
+  pub hits: usize,
+  pub total: usize,
+  // one line per missed module (the entrance's miss-reason
+  // meter — a silent fallback is indistinguishable from a
+  // broken gate at flight time)
+  pub notes: Vec[string],
+}
+// the manifest parse: mod rows with their key hexes, in order
+// (an absent manifest is the empty ride — every module walks
+// cold and the mint rebuilds the store)
+struct CkMan {
+  paths: Vec[string],
+  keys: Vec[string],
+}
+fn manifest_parse() -> Result[CkMan, string] {
+  let mut mpaths: Vec[string] = Vec.default();
+  let mut mkeys: Vec[string] = Vec.default();
+  match io.read_file("build/ck/manifest") {
+    Result.Ok(mtxt) => {
+      let mut at: usize = 0;
+      let mut line_start: usize = 0;
+      while at <= len(mtxt) {
+        let mut is_end = false;
+        if at == len(mtxt) {
+          is_end = true;
+        } else {
+          if mtxt[at] == 10 {
+            is_end = true;
+          }
+        }
+        if is_end {
+          if at > line_start {
+            let mut line: Vec[u8] = Vec.default();
+            {
+              let mut k: usize = line_start;
+              while k < at {
+                line.push(mtxt[k]);
+                k = k + 1;
+              }
+            };
+            let lt = str_from_bytes(line.items(), line.len() as i32);
+            if ck_line_is(lt, "mod ") {
+              mpaths.push(ck_line_rest(lt, 4));
+            }
+            if ck_line_is(lt, "  key ") {
+              mkeys.push(ck_line_rest(lt, 6));
+            }
+          }
+          line_start = at + 1;
+        }
+        at = at + 1;
+      }
+    },
+    Result.Err(_) => {},
+  }
+  if mpaths.len() != mkeys.len() {
+    return Result.Err("ck: the manifest's row count drifted");
+  }
+  return Result.Ok(CkMan { paths: mpaths, keys: mkeys });
+}
+// one record file under its fresh-tree key — all-soft (a failed
+// write never fails the build; the store self-heals)
+fn write_rec_file(rec: DecRec, key: u64) -> bool {
+  let b = rec_enc(rec);
+  match io.write_file("build/ck/rec_" + dg_hex(key), str_from_bytes(b.items(), b.len() as i32)) {
+    Result.Ok(_) => {
+      return true;
+    },
+    Result.Err(_) => {
+      return false;
+    },
+  }
+}
+pub fn replay_rows(ck: Ck, rows: Vec[DgRow], ver: string, setn: Vec[string], setv: Vec[string]) -> Result[CkGateRide, string] {
+  let man = match manifest_parse() {
+    Result.Ok(p) => p,
     Result.Err(e) => {
       return Result.Err(e);
     },
   };
-  return replay_rows(ck, rows);
-}
-// the compare + read + replay half, on pre-computed rows (the
-// fallback mint reuses the SAME rows — one address law both ways)
-pub fn replay_rows(ck: Ck, rows: Vec[DgRow]) -> Result[Ck, string] {
-  let mtxt = match io.read_file("build/ck/manifest") {
-    Result.Ok(t) => t,
-    Result.Err(_) => {
-      return Result.Err("ck: no manifest");
-    },
-  };
-  // the manifest parse: mod rows with their key hexes, in order
-  let mut mpaths: Vec[string] = Vec.default();
-  let mut mkeys: Vec[string] = Vec.default();
-  {
-    let mut at: usize = 0;
-    let mut line_start: usize = 0;
-    let mut cur_path = "";
-    while at <= len(mtxt) {
-      let mut is_end = false;
-      if at == len(mtxt) {
-        is_end = true;
-      } else {
-        if mtxt[at] == 10 {
-          is_end = true;
-        }
+  let mut cur = ck;
+  let mut hits: usize = 0;
+  let mut any_miss = false;
+  let mut notes: Vec[string] = Vec.default();
+  let mut i: usize = 0;
+  while i < rows.len() {
+    let row = rows.get(i).get();
+    let m = cur.g.modules.get(i).get();
+    // the per-module compare: path + key at this seat
+    let mut why_miss = "";
+    if i >= man.paths.len() {
+      why_miss = "the manifest is short";
+    } else {
+      if man.paths.get(i).get() != row.path || man.keys.get(i).get() != dg_hex(row.key) {
+        why_miss = "the key moved";
       }
-      if is_end {
-        if at > line_start {
-          let mut line: Vec[u8] = Vec.default();
-          {
-            let mut k: usize = line_start;
-            while k < at {
-              line.push(mtxt[k]);
-              k = k + 1;
-            }
-          };
-          let lt = str_from_bytes(line.items(), line.len() as i32);
-          if ck_line_is(lt, "mod ") {
-            cur_path = ck_line_rest(lt, 4);
-            mpaths.push(cur_path);
-          }
-          if ck_line_is(lt, "  key ") {
-            mkeys.push(ck_line_rest(lt, 6));
-          }
-        }
-        line_start = at + 1;
-      }
-      at = at + 1;
     }
-  };
-  if mpaths.len() != rows.len() || mkeys.len() != rows.len() {
-    return Result.Err("ck: the manifest's row count drifted");
-  }
-  {
-    let mut i: usize = 0;
-    while i < rows.len() {
-      if mpaths.get(i).get() != rows.get(i).get().path || mkeys.get(i).get() != dg_hex(rows.get(i).get().key) {
-        return Result.Err("ck: the key moved at " + rows.get(i).get().path);
-      }
-      i = i + 1;
-    }
-  };
-  // the keys all stand: scan every record once, then THE TWO
-  // SWEEPS (the validate-then-apply law): the DRY sweep resolves
-  // every seat of every module with the tree untouched — any
-  // refusal falls back to the cold walk over the caller's CLEAN
-  // tree (one graph from birth to fork: a second tree's peak
-  // permanently fragments the class ladder's big classes, and
-  // the fork workers' own IR allocations die of it — the
-  // tree-scale flight's fragmentation find); the ginst mints
-  // push in the dry sweep itself (the registry feeds the later
-  // modules' inherit verification) and the apply re-resolves
-  // them as seated, reusing the pushed clones. A refusal in the
-  // apply sweep after a clean dry sweep is a divergence between
-  // the two — a bug class, refused LOUDLY (the half-applied
-  // tree cannot fall back anywhere)
-  let mut recs: Vec[DecRec] = Vec.default();
-  {
-    let mut i: usize = 0;
-    while i < rows.len() {
-      let rtxt = match io.read_file("build/ck/rec_" + dg_hex(rows.get(i).get().key)) {
-        Result.Ok(t) => t,
-        Result.Err(_) => {
-          return Result.Err("ck: record absent for " + rows.get(i).get().path);
+    let mut rode = false;
+    if why_miss == "" {
+      // the record lives exactly one module at a time: read,
+      // dry, apply, drop — never held across modules
+      let rec_o: Option[DecRec] = match io.read_file("build/ck/rec_" + dg_hex(row.key)) {
+        Result.Ok(t) => {
+          match rec_scan(t) {
+            Result.Ok(r) => {
+              Option.Some(r)
+            },
+            Result.Err(e) => {
+              why_miss = e;
+              Option.None
+            },
+          }
+        },
+        Result.Err(e) => {
+          why_miss = "record absent: " + e;
+          Option.None
         },
       };
-      match rec_scan(rtxt) {
-        Result.Ok(r) => {
-          recs.push(r);
+      match rec_o {
+        Option.Some(rec) => {
+          let mark = cur.ginsts.len();
+          let dr = rec_replay(mut cur, m, rec, true);
+          match dr {
+            Result.Err(e) => {
+              // the dry refusal: roll this record's registry
+              // pushes back (the clones die with the record
+              // that pinned them — the cold walk re-mints at
+              // its own encounters), then walk the module cold
+              while cur.ginsts.len() > mark {
+                let _d = cur.ginsts.pop();
+              }
+              why_miss = e;
+            },
+            Result.Ok(c2) => {
+              cur = c2;
+              match rec_replay(mut cur, m, rec, false) {
+                Result.Ok(c3) => {
+                  cur = c3;
+                  rode = true;
+                },
+                Result.Err(e) => {
+                  return Result.Err("ck replay: dry/apply divergence (" + e + ") — refused loudly");
+                },
+              }
+            },
+          }
         },
-        Result.Err(e) => {
-          return Result.Err("ck: " + e + " (" + rows.get(i).get().path + ")");
-        },
+        Option.None => {},
       }
-      i = i + 1;
     }
-  };
-  let mut cur = ck;
-  {
-    let mut i: usize = 0;
-    while i < rows.len() {
-      let m3 = cur.g.modules.get(i).get();
-      match rec_replay(mut cur, m3, recs.get(i).get(), true) {
-        Result.Ok(c2) => {
-          cur = c2;
-        },
-        Result.Err(e) => {
-          return Result.Err(e);
-        },
+    if !rode {
+      if why_miss == "" {
+        why_miss = "the record never rode";
       }
-      i = i + 1;
-    }
-  };
-  {
-    let mut i: usize = 0;
-    while i < rows.len() {
-      let m4 = cur.g.modules.get(i).get();
-      match rec_replay(mut cur, m4, recs.get(i).get(), false) {
-        Result.Ok(c2) => {
-          cur = c2;
-        },
-        Result.Err(e) => {
-          return Result.Err("ck replay: dry/apply divergence (" + e + ") — refused loudly");
-        },
+      notes.push(row.path + ": " + why_miss);
+      cur = check.check_module(mut cur, m);
+      any_miss = true;
+      // the cold lane's own record mints under its fresh key (the
+      // collector closed it inside check_module — the last rec is
+      // THIS module's; the composition rides the pair, never the
+      // index, the mixed road's recs being out of g.modules order)
+      let n = cur.recs.len();
+      if n > 0 {
+        match dec_rec_of_rec(cur, cur.recs.get(n - 1).get(), m) {
+          Result.Ok(rec) => {
+            let _w = write_rec_file(rec, row.key);
+          },
+          Result.Err(_) => {},
+        }
       }
-      i = i + 1;
+    } else {
+      hits = hits + 1;
     }
-  };
-  return Result.Ok(cur);
+    i = i + 1;
+  }
+  // the tail error law (check_all's own): first refusal wins,
+  // collected over the whole ride — hit and cold alike
+  if cur.err != "" {
+    if cur.err2 != "" {
+      return Result.Err(cur.err + "\n" + cur.err2);
+    }
+    return Result.Err(cur.err);
+  }
+  // the manifest rewrite over today's rows — only when something
+  // missed (a full hit would write byte-identical bytes)
+  if any_miss {
+    let txt = match manifest_text_rows(cur, rows, ver, setn, setv) {
+      Result.Ok(t) => t,
+      Result.Err(_) => {
+        return Result.Err("ck: the manifest rewrite refused");
+      },
+    };
+    let _w = io.write_file("build/ck/manifest", txt);
+  }
+  return Result.Ok(CkGateRide { ck: cur, hits: hits, total: rows.len(), notes: notes });
 }
 // the build road's one entrance (in place of check.check_all on
 // the native seats): the gate first, the cold walk as the
@@ -2661,56 +2749,37 @@ pub fn ck_from_ckstore(mut cn: Ck, ver: string, setn: Vec[string], setv: Vec[str
       },
     }
   }
-  match replay_rows(cn, rows) {
-    Result.Ok(ck) => {
-      eprintf("native: ck-from-cache ({} modules)\n", rows.len() as i64);
-      return Result.Ok(ck);
+  match replay_rows(cn, rows, ver, setn, setv) {
+    Result.Ok(ride) => {
+      // the hit meter with the ride's own shape — H of N (a
+      // partial ride self-healed the misses; the notes name
+      // them, the progress-marker law)
+      eprintf("native: ck-from-cache ({} of {} modules)\n", ride.hits as i64, ride.total as i64);
+      {
+        let mut ni: usize = 0;
+        while ni < ride.notes.len() {
+          eprintf("native: ck-miss ({})\n", ride.notes.get(ni).get());
+          ni = ni + 1;
+        }
+      };
+      return Result.Ok(ride.ck);
     },
-    // the miss-reason meter (the progress-marker law: a silent
-    // fallback is indistinguishable from a broken gate at flight
-    // time — one line names the refusing row). THE ONE EXCEPTION:
-    // an APPLY-sweep refusal after a clean dry sweep is a
-    // dry/apply divergence — a replay bug class, and the tree may
-    // already carry half the stamps, so the cold walk below would
-    // only echo phantom seal refusals over a poisoned tree. It
-    // refuses HERE, loudly, carrying the divergence text (the
-    // clean-tree fallback is for DRY refusals only, as its own
-    // law below claims)
+    // the entrance's two refusal classes: a dry/apply divergence
+    // (the tree may carry the module's half-stamps — a replay
+    // bug, refused loudly, never walked again) and the tail
+    // error law's own text (a cold-walked module refused — the
+    // tree's diagnostic, exactly check_all's)
     Result.Err(e) => {
       if ck_line_is(e, "ck replay: dry/apply divergence") {
         eprintf("native: ck-miss ({})\n", e);
-        return Result.Err("check: " + e);
       }
-      eprintf("native: ck-miss ({})\n", e);
-    },
-  }
-  // THE CLEAN-TREE FALLBACK (the re-parse law REPEALED by the
-  // fragmentation find): the dry sweep refused before a single
-  // stamp — the caller's tree is exactly as fresh as the fold
-  // pass left it (ck.consts pre-seated, idempotent with the
-  // walk by the fold-row law), so the cold walk re-runs over IT:
-  // one graph from birth to fork. A second graph's peak
-  // permanently fragments the class ladder's big classes (no
-  // coalescing by design) and the fork workers' IR allocations
-  // die of it — measured: the double-tree road OOM'd every fork
-  // worker at three different ordinals, the single-tree road
-  // green end to end
-  let cold = check.check_all(cn);
-  match cold {
-    Result.Err(e) => {
       return Result.Err("check: " + e);
-    },
-    Result.Ok(ck2) => {
-      // the mint behind the cold walk, under the SAME fresh-tree
-      // rows (one address law both ways); soft notes only — a
-      // failed write never fails the build
-      mint_store(ck2, rows, ver, setn, setv);
-      return Result.Ok(ck2);
     },
   }
 }
 // the manifest + records under pre-computed rows (harness-owned
-// dir — a missing build/ck is the soft note)
+// dir — a missing build/ck is the soft note); the verb's whole-
+// graph lane — the mixed road mints per module itself
 pub fn mint_store(ck: Ck, rows: Vec[DgRow], ver: string, setn: Vec[string], setv: Vec[string]) {
   {
     let mut mi: usize = 0;
@@ -2721,13 +2790,7 @@ pub fn mint_store(ck: Ck, rows: Vec[DgRow], ver: string, setn: Vec[string], setv
           return;
         },
       };
-      let b = rec_enc(rec);
-      match io.write_file("build/ck/rec_" + dg_hex(rows.get(mi).get().key), str_from_bytes(b.items(), b.len() as i32)) {
-        Result.Ok(_) => {},
-        Result.Err(_) => {
-          return;
-        },
-      }
+      let _w = write_rec_file(rec, rows.get(mi).get().key);
       mi = mi + 1;
     }
   };

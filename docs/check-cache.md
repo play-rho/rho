@@ -497,6 +497,72 @@ shape: ckcache off = today's byte-identical road).
   incremental == cold byte-for-byte, then the self tree, then the
   single-fn-edit harness as a standing gate row) re-run with the
   check cache in front of the lower cache.
+  **LANDED 2026-10-30 (session 100) — THE PER-MODULE GATE + THE
+  GINST REBIND, and THE MEMORY FIND that forced the shape**: the
+  C-2b-gate pair re-flight DIED in the hit column — every cache
+  rode, and the parent OOM'd in the entry stub's Asm.emit8 —
+  because the whole-graph replay held ALL the records
+  simultaneously across its scan-all/dry-all/apply-all sweeps, a
+  resident layer under the parent's emit tail on the razor-edged
+  2GiB window (the fragmentation find's own class, in the parent
+  this time). THE LAW: ONE RECORD AT A TIME — replay_rows became
+  THE MIXED ROAD: each module's row compares INDEPENDENTLY
+  against the manifest (path + key at the seat; a short manifest
+  misses the tail); a hit reads exactly one record, runs its own
+  dry/apply pair, and drops it before the next module (66x less
+  simultaneous record memory at tree scale); a miss cold-walks
+  exactly that module through check.check_module (check_all's
+  loop body extracted whole, behavior-identical — the collector
+  opens and closes inside, so the cold lane MINTS its own record
+  under its fresh key and the store self-heals per module); the
+  manifest rewrites whole at the end over today's rows, only when
+  something missed (a full hit writes byte-identical bytes — and
+  the mac seat's no-O_TRUNC law prefers no write). A dry refusal
+  rolls the registry back to the module's mark (the dry-pushed
+  clones die with the record that pinned them — a cold walk after
+  a partial dry would otherwise INHERIT never-validated clones);
+  an apply refusal after a clean dry stays the loud divergence.
+  THE REBIND: a ginst row records an ENCOUNTER — the mint bit is
+  the mint-time view, advisory only; the replay DERIVES
+  mint-or-inherit against the LIVE registry (a seat present is an
+  inherit reusing the seated clone — its minter in this build an
+  earlier record or a cold module; a seat absent is a pure mint
+  through build_ginst_clone at this encounter's position), so a
+  dep's body edit that moves a mint across modules never
+  false-misses a consumer — the two refusal classes of the
+  whole-graph form ("a mint row found its seat already taken",
+  "an inherit row's seat is absent") are GONE, replaced by
+  derivation. The trust basis is the store's own: whoever minted
+  the instance in THIS build validated it (a hit record's pure
+  mint under its record's pin, a cold module's live re-check),
+  and the key lattice pins the decl shape and targs. The fold
+  axis stays key-borne untouched. The entrance shrank to the
+  shell: the meter reads "ck-from-cache (H of N modules)" with
+  one ck-miss note line per missed module; the whole-graph clean-
+  tree fallback block is GONE (the mixed road subsumes it); the
+  fold-refusal path (the tree's own diagnostic) stands. The
+  ckdigest verb mints through the same per-module law via
+  mint_store (its whole-graph lane, over a full check_all);
+  CACHE_VER rides ck4 (old stores refuse once and re-mint).
+  Proofs: battery_ckcache 13/13 — the granularity row (a dep
+  body edit misses exactly the dep — hits == total - 1, the note
+  names it, the mixed ride's dump and registry seat-equal the
+  cold walk of the same tree, and the healed store hits whole on
+  the second ride), the rebind row (a minter that stops minting:
+  the consumer's recorded INHERIT row finds no seat and rebinds
+  to a pure mint — the pre-rebind form refused here — with the
+  registry never losing the instance), and the reversed rebind
+  row (an earlier cold module's mint re-seats a later record's
+  own: the recorded MINT row derives the inherit, the clone
+  reused, the registry growing exactly once) — plus the standing
+  ten re-pinned (the gate row's poison case now rides the MIXED
+  road: the semantically rotten record refuses at its own dry,
+  rolls back, cold-walks exactly that module and heals). The
+  fixture grew the dep's dep_pg (the cross-module carrier —
+  root-first order taught the rows: MAIN mints, the dep
+  inherits). The tree-scale pair re-flown: the hit column rides
+  ck-from-cache under the per-module road and PASSES where the
+  whole-graph form OOM'd.
 - **C-4 — THE SEAT (the timing cut).** The full dev-seat cycle:
   record replay + (measurement-gated) the AST codec — binary,
   battery_irser's round-trip form as its proof row, its own split
