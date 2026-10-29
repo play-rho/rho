@@ -1000,3 +1000,63 @@ poison case now rides the mixed road and heals), the battery
 set re-flown green, and the tree-scale pair re-flown — the hit
 column riding ck-from-cache under the per-module road, passing
 where the whole-graph form OOM'd.
+
+### Session 101 (2026-10-30): C-2b-gate's review commit, C-3's landing, and THE CEILING MAP
+
+The session opened on the uncommitted C-2b-gate: the full battery
+set re-flown green first, then a review pass that tightened three
+seams — the ckdigest verb now mints under the SAME fresh-key rows
+as the build road (its post-walk write_records form deleted with
+the law it violated; battery_ckcache's verb row pins a fresh gate
+HITTING the verb's own store), a dry/apply divergence refuses the
+build loudly instead of walking a half-stamped tree, and the pair
+harness's cold-column comment states the INC:0 store independence
+it actually pins. Landed as c900f3c.
+
+C-3 flew next (f8bf7bf): the per-module gate + the ginst rebind,
+forced into shape by the first pair death — the whole-graph
+replay held ALL the records across its three sweeps and the hit
+column OOM'd in the entry stub. ONE RECORD AT A TIME became the
+law and the design: replay_rows is THE MIXED ROAD (each module's
+row compares independently; a hit reads one record, dry/apply
+pairs it, drops it; a dry refusal rolls the registry back to the
+module's mark; a miss cold-walks exactly that module through
+check.check_module — check_all's extracted loop body — minting
+per-module, the store self-healing; the manifest rewrites whole
+only when something missed); the ginst rows became ENCOUNTERS
+whose mint-or-inherit is DERIVED against the live registry (the
+two false-miss refusals of the whole-graph form are gone).
+battery_ckcache 13/13 with the granularity, rebind and
+reversed-rebind rows (root-first order taught them: MAIN mints,
+the dep inherits; the debug flight found the battery's own
+slice-count slip — 'ckt_dep.rho' is eleven bytes — and the clone
+name convention get$i32).
+
+The second pair death opened the real map: the hit column OOM'd
+again, one phase later (asm_frag_merge). RSS curve measurement,
+phase-aligned by timestamped stderr, named the stack: the COLD
+road peaks 1.40GiB; the MINT road 1.23GiB; the ALL-MISS mixed
+road (NO replay at all!) 1.79GiB — the inc cache's parent-side
+IR decode (I-3's gate slot-fill, 2632 records) is a ~815MB
+standing floor, the ck replay's marginal is ~240MB, and the mac
+runtime's heap ceiling is 0x7F000000 ≈ 2.03GiB baked into every
+child: any two of the three weights collide at tree scale, and
+the ck cache pushed an already-heavy road over. The standing
+child's own ckdigest verb served as the isolation probe (gate +
+cold walk = 990MB).
+
+C-3.1 (the ceiling cut, cheap seats first): the artifact merge's
+exact reserve — Vec.reserve_exact (std) + Asm.reserve + the
+wave-2 merge block that sizes ONE block from every fragment's
+own leading byte count plus 1MiB of tail slack, before the tail
+interleaves (byte-invisible: the content is identical, only the
+doubling law's late ~24MiB ask with the old copy alive is gone)
+— and the ginst seat scans went NUMERIC (gi_off_num; the
+format-per-entry form built hundreds of thousands of transient
+strings). The child re-minted (wasmtime lane) and THE HIT ROAD
+PASSED: ck-from-cache (66 of 66 modules), peak 1.75GiB, ~290MB
+of headroom under the ceiling. The pair re-flown whole behind
+it. The registered next levers if the tree outgrows the window
+again: the dry-pass undo-journal (halves the replay's
+transients) or raising the ceiling itself (a kernel-constant
+change; every artifact's bytes move, the whole ring re-flights).

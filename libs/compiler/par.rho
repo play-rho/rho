@@ -3181,7 +3181,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 17850763755430746183;
+pub const INC_VTAG: u64 = 11608449637459735560;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;
@@ -4777,6 +4777,31 @@ fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot], poo
     }
     ki = ki + 1;
   }
+  // THE MERGE RESERVE (the tree-scale OOM find, C-3.1): the
+  // merge grew the artifact buffer by Vec's doubling law — at
+  // tree scale the final crossings (8→16MiB with the old copy
+  // alive) asked ~24MiB contiguous LATE, over a class ladder the
+  // warm decode and the record gates had already shredded, and
+  // the all-caches hit road died at the 2GiB ceiling exactly
+  // here (asm_frag_merge). One exact block — the current bytes
+  // plus every fragment's own byte count (each fragment's header
+  // leads with it) plus 1MiB of tail slack (the symtab rides the
+  // same buffer after the merge) — reserved BEFORE the tail
+  // interleaves. Byte-invisible: the content is identical, only
+  // the growth law moved
+  {
+    let mut want: usize = a.bytes_len() + 1048576;
+    let mut fi2: usize = 0;
+    while fi2 < ordered.len() {
+      let fg2 = frags.get(fi2).get();
+      if len(fg2) >= 4 {
+        let nb = (fg2[0] as u32) + ((fg2[1] as u32) << 8) + ((fg2[2] as u32) << 16) + ((fg2[3] as u32) << 24);
+        want = want + nb as usize;
+      }
+      fi2 = fi2 + 1;
+    }
+    a.reserve(want);
+  };
   let mut oi: usize = 0;
   while oi < ordered.len() {
     let fg = frags.get(oi).get();

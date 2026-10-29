@@ -563,6 +563,29 @@ shape: ckcache off = today's byte-identical road).
   inherits). The tree-scale pair re-flown: the hit column rides
   ck-from-cache under the per-module road and PASSES where the
   whole-graph form OOM'd.
+  **C-3.1 LANDED 2026-10-30 (session 101) — THE CEILING MAP +
+  the merge reserve**: the second pair death (asm_frag_merge)
+  forced the honest measurement — cold road 1.40GiB, mint road
+  1.23GiB, ALL-MISS mixed road 1.79GiB (no replay at all!) —
+  naming the stack: the inc cache's parent-side IR decode (I-3's
+  gate slot-fill, 2632 records) is a ~815MB standing floor, the
+  ck replay's marginal is ~240MB, the mac runtime's heap ceiling
+  is 0x7F000000 ≈ 2.03GiB baked into every child — any two of
+  the three collide at tree scale, and the ck cache pushed an
+  already-heavy road over. The cheap seats landed first: the
+  artifact merge's EXACT RESERVE (Vec.reserve_exact in std +
+  Asm.reserve + the wave-2 block sizing one block from every
+  fragment's own leading byte count + 1MiB tail slack —
+  byte-invisible, the doubling law's late ~24MiB ask with the
+  old copy alive is gone) and the NUMERIC ginst seat scans
+  (gi_off_num replaces the format-per-entry string churn,
+  hundreds of thousands of transients at tree scale). The child
+  re-minted; THE HIT ROAD PASSES — ck-from-cache (66 of 66),
+  peak 1.75GiB, ~290MB headroom. The registered next levers if
+  the tree outgrows the window again: the dry-pass undo-journal
+  (halves the replay's transients) or raising the ceiling
+  itself (a kernel-constant change; every artifact's bytes move,
+  the whole ring re-flights).
 - **C-4 — THE SEAT (the timing cut).** The full dev-seat cycle:
   record replay + (measurement-gated) the AST codec — binary,
   battery_irser's round-trip form as its proof row, its own split

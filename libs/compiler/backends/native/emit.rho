@@ -51,6 +51,20 @@ pub struct Asm {
 pub fn Asm.new() -> Asm {
   return Asm { bytes: Vec.default(), labels: Vec.default(), offsets: Vec.default(), fixups: Vec.default(), br_labels: Vec.default(), br_words: Vec.default(), br_widths: Vec.default(), br_ats: Vec.default(), lmap: Map.default() };
 }
+// THE MERGE RESERVE SEAT: pre-size the byte buffer to the exact
+// artifact need in one block (Vec.reserve_exact) — the merge's
+// per-fragment emit8 growth used to ride the doubling law, and
+// its final crossings asked ~24MiB contiguous LATE over a
+// shredded ladder (the tree-scale hit road's OOM, C-3.1's find).
+// Byte-invisible: only the growth law moved
+pub fn Asm.reserve(mut self, want: usize) {
+  self.bytes.reserve_exact(want, 0 as u8);
+}
+// the byte buffer's length (the merge reserve reads it to size
+// the exact block; the buffer itself stays private)
+pub fn Asm.bytes_len(self) -> usize {
+  return self.bytes.len();
+}
 // emit a branch instruction word whose immediate patches later:
 // width 26 = B (bits 25:0, word units); width 19 = B.cond/CBNZ
 // (bits 23:5)

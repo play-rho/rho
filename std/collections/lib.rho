@@ -80,6 +80,24 @@ pub fn Vec.pop(mut self) -> Option[T] {
   self.n = self.n - 1;
   return Option.Some(self.buf[self.n]);
 }
+// THE EARLY EXACT RESERVE (the tree-scale OOM cut, C-3.1): grow
+// the buffer to EXACTLY want cells in ONE allocation — the
+// doubling law's last crossings (a 2x ask with the old copy
+// alive, late in a build whose class-ladder big classes are
+// already shredded) refused where one exact early block seats
+// cleanly. Content and len preserved; nothing observes the
+// capacity
+pub fn Vec.reserve_exact(mut self, want: usize, fill: T) {
+  if want > len(self.buf) {
+    let mut fresh = make([]T, want, fill);
+    let mut i: usize = 0;
+    while i < self.n {
+      fresh[i] = self.buf[i];
+      i = i + 1;
+    }
+    self.buf = fresh;
+  }
+}
 // insert at index `at`, shifting the tail right; false (and no
 // effect) when at is outside 0..=n
 pub fn Vec.insert(mut self, at: usize, v: T) -> bool {

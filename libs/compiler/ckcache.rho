@@ -1824,6 +1824,22 @@ fn gi_key_parse(key: string) -> GiKey {
   }
   return out;
 }
+// the key's span offset as a number (the mint writes it as the
+// decimal form of the u32) — the registry seat scans compare
+// NUMERICALLY: the format-per-entry form built a fresh string per
+// registry entry per row (hundreds of thousands of transient
+// strings at tree scale)
+fn gi_off_num(off: string) -> u32 {
+  let mut v: u32 = 0;
+  let mut i: usize = 0;
+  while i < len(off) {
+    if off[i] >= 48 && off[i] <= 57 {
+      v = v * 10 + (off[i] - 48) as u32;
+    }
+    i = i + 1;
+  }
+  return v;
+}
 // locate a decl by the identity key inside its home module: the
 // top-level decls first, then every impl's methods (a method
 // instance's decl lives inside its impl — 'default' under
@@ -2182,13 +2198,14 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, dry: bool) -> Result[Ck, s
     while i < rec.ginsts.len() {
       let g = rec.ginsts.get(i).get();
       let k = gi_key_parse(g.key);
+      let koff = gi_off_num(k.off);
       // the registry probe (the dedupe law's own shape)
       let mut seated = false;
       {
         let mut j: usize = 0;
         while j < ck.ginsts.len() {
           let gi = ck.ginsts.get(j).get();
-          if gi.f.name == k.name && gi.f.owner == k.owner && gi.home.path == k.home && format("{}", gi.f.span.off) == k.off && targs_same(gi.targs, g.targs) {
+          if gi.f.name == k.name && gi.f.owner == k.owner && gi.home.path == k.home && gi.f.span.off == koff && targs_same(gi.targs, g.targs) {
             seated = true;
           }
           j = j + 1;
@@ -2211,7 +2228,7 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, dry: bool) -> Result[Ck, s
           let mut j3: usize = 0;
           while j3 < ck.ginsts.len() {
             let gi2 = ck.ginsts.get(j3).get();
-            if gi2.f.name == k.name && gi2.f.owner == k.owner && gi2.home.path == k.home && format("{}", gi2.f.span.off) == k.off && targs_same(gi2.targs, g.targs) {
+            if gi2.f.name == k.name && gi2.f.owner == k.owner && gi2.home.path == k.home && gi2.f.span.off == koff && targs_same(gi2.targs, g.targs) {
               clones.push(gi2.clone);
             }
             j3 = j3 + 1;
