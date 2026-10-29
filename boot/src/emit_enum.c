@@ -795,8 +795,22 @@ void emit_match(Em *em, Node *n, bool want_value) {
                 if (multi) emit_block_res(em, arm->u.arm.body, res, rt);
                 // a single-lane match value rides the block result;
                 // a VOID match's block arm discards its tail here
-                else if (has_value)
+                else if (has_value) {
                     emit_block_res(em, arm->u.arm.body, EM_NO_RES, NULL);
+                    // THE NEVER-BLOCK ARM (session 100's registered
+                    // defect, reproduced 2026-10-30): a value arm
+                    // whose block has NO tail never produces the
+                    // block result — the checker passed it because
+                    // the block only returns, and the arm's branch
+                    // failed validation ("expected [i32] but got
+                    // []" — the outer block declares the match's
+                    // result lane). Diverge explicitly: unreachable
+                    // makes the arm's stack polymorphic, the dead
+                    // cleanup/br after it validate, and the return
+                    // already exited at runtime
+                    if (!arm->u.arm.body->u.block.tail)
+                        e(em, OP_UNREACHABLE, 0);
+                }
                 else emit_block_void(em, arm->u.arm.body);
             } else if (multi) {
                 emit_expr(em, arm->u.arm.body);
@@ -822,6 +836,16 @@ void emit_match(Em *em, Node *n, bool want_value) {
     e(em, OP_UNREACHABLE, 0);            // exhaustiveness (the checker)
     e(em, OP_END, 0);
     frame_close(em);
+    // THE ALL-DIVERGING MATCH IN A VALUE SEAT (session 100's
+    // registered defect, the other half): ck_match types every-
+    // arm-diverges matches as err and flags diverges — the void
+    // emission above is correct (no arm ever produces the value),
+    // but the CONSUMER still expects one (the let's local.set)
+    // and validation starved. Diverge for the consumer too: the
+    // unreachable makes the consumer's stack polymorphic, and at
+    // runtime every arm already returned
+    if (want_value && ms && ms->diverges)
+        e(em, OP_UNREACHABLE, 0);
     // the scrutinee's +1 dies here — for the kinds that READ with a
     // +1 (buffers retain between the pair's pushes; struct refs
     // retain on read). Enum values ride borrows in 0.1.0 (their

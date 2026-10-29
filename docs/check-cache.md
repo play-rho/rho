@@ -381,11 +381,11 @@ shape: ckcache off = today's byte-identical road).
   prefix is six — every parsed key lost its first hex digit and
   every gate silently missed; the battery's hit assertion now
   calls replay_rows DIRECTLY so a silent cold fallback cannot
-  read green); a BOOT CODEGEN DEFECT, REGISTERED and dodged — a
-  let-position match arm whose block only returns (a never-block
-  value arm) compiles to INVALID WASM ("expected i32 but
-  nothing on stack", function-local; two shapes of it found in
-  ck_from_ckstore, both flattened — the defect is boot's, open);
+  read green); a BOOT CODEGEN DEFECT, REGISTERED and dodged —
+  CLOSED 2026-10-30 (session 101): the never-block match arm in
+  a value seat, both shapes (the mixed arm and the all-diverging
+  match) fixed in emit_enum.c with explicit unreachables, the
+  canary re-pinned +1 byte, the fixture in the corpus;
   and std.process.mkdir in the par closure was removed in
   review (the wasm road's extern surface — the harness-owned
   dir law above). The DEEPEST find — THE SELF-CORRUPTING

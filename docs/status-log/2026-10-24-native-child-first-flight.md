@@ -1090,3 +1090,32 @@ bytes identical over the edit. THE ROW: warm 138s (a re-mint) /
 cycle 80s / cold 208s — the edit cycle 2.6x over cold, and the
 floor it names is the parent's ~815MB IR decode plus the artifact
 write, not the check seat: the AST codec stays ungated.
+
+
+### Session 101 (2026-10-30, the close): THE REGISTERED BOOT DEFECT CLOSED — the never-block match arm in a value seat
+
+Reproduced in twenty lines (a let-position match whose arms only
+return), root-caused to TWO seats, not one: (a) the MIXED shape
+(a never-block arm beside a value arm) — emit_match's single-lane
+arm path emits the block and leaves NOTHING where the outer block
+declared the match's result lane; (b) the ALL-DIVERGING shape —
+ck_match types every-arm-diverges matches as err and flags
+diverges, the emitter takes the void path, and the CONSUMER (the
+let's local.set) starves ("expected [i32] but got []"). The fix,
+both seats in emit_enum.c: the arm with no tail block emits an
+explicit UNREACHABLE (its stack goes polymorphic, the dead
+cleanup/br after it validate, the arm's return already exited),
+and the diverging value-seat match emits one unreachable AFTER its
+block — for the consumer. The canary moved by EXACTLY ONE BYTE
+(the seed's own describe fn carries the all-diverging shape — the
+disassembly diff shows the single insertion at the match's end);
+re-pinned per the deliberate-emission-change law (seed.wasm +
+seed.sha256 in the same commit). The defect's fixture joins the
+corpus (0xx_never_match_test.rho: all-div, mixed-div, mixed-val —
+exit and stdout goldens, riding gate legs 2/5/6) and both probe
+shapes validate + run correct under wasmtime. The SELF emitter's
+twin of this seat (backends/wasm) is NOT covered by this cut —
+the corpus rides boot's lanes; the self twin registers only if a
+parity leg ever catches it. Proofs: selftest 2277/2277 (the
+re-pinned canary green), tests 443/443, the whole battery set
+re-flown green.
