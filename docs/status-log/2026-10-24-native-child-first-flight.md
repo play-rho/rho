@@ -1060,3 +1060,33 @@ it. The registered next levers if the tree outgrows the window
 again: the dry-pass undo-journal (halves the replay's
 transients) or raising the ceiling itself (a kernel-constant
 change; every artifact's bytes move, the whole ring re-flights).
+
+### Session 101 (2026-10-30, later): C-4 cut 1 — the handshake's data seat + the edit-cycle timing row
+
+The manifest grew the GINST-SEQUENCE DIGEST line (C-4's joint
+handshake seat): name+owner+home+targs per registry entry in
+growth order — the span offset deliberately does NOT ride (the
+fixture's own probe caught it: a body edit one byte above idf's
+decl shifts 258->259 without touching the instance; the class-3
+gate cares about set and order, never the byte seat). The honest
+note landed with it: the inc gate's class-3 compare already rides
+the warm digest over tables that must be built anyway — the
+line's value is the data seat for I-3's future rebase, not a
+saving today. battery_ckcache 14/14 (determinism, the line, a
+no-instance edit standing, a new instance moving — the row's own
+debug found the checker's cross-module aggregate-targs limit on
+idf[Vec[string]] and moved to Option[i64], the already-supported
+shape).
+
+tools/inc-tree-edit.sh joins the harness family — THE EDIT CYCLE
+at tree scale: warm, a one-token body edit of the root's
+split_lines (restored by trap), the timed cycle, and the cold
+column over the edited tree with both stores wiped. FIRST FLIGHT
+GREEN: ck 65 of 66 (exactly the root missing, re-minting,
+everything else re-binding), lower 2636/2637 (the source-digest
+key), the isel fragment HITTING (the cast folds to the same
+constant — the IR-digest key — the caches differing by design),
+bytes identical over the edit. THE ROW: warm 138s (a re-mint) /
+cycle 80s / cold 208s — the edit cycle 2.6x over cold, and the
+floor it names is the parent's ~815MB IR decode plus the artifact
+write, not the check seat: the AST codec stays ungated.

@@ -586,7 +586,38 @@ shape: ckcache off = today's byte-identical road).
   (halves the replay's transients) or raising the ceiling
   itself (a kernel-constant change; every artifact's bytes move,
   the whole ring re-flights).
-- **C-4 — THE SEAT (the timing cut).** The full dev-seat cycle:
+- **C-4 — THE SEAT (the timing cut).** **CUT 1 LANDED 2026-10-30
+  (session 101) — the handshake's data seat + THE EDIT-CYCLE
+  TIMING ROW as a standing tool**: the manifest carries the
+  GINST-SEQUENCE DIGEST (ginst_seq_digest — name, owner, home,
+  targs per entry in growth order; the span offset DELIBERATELY
+  does not ride: it is the record ADDRESSING identity, and a body
+  edit one byte above a generic fn shifts it without touching the
+  instance — the fixture's own probe, idf 258->259 — while the
+  class-3 gate cares about the SET and the ORDER, never the byte
+  seat; battery_ckcache pins determinism, the manifest line, a
+  no-instance body edit leaving it standing, and a new instance
+  moving it). The honest note on the reader side: the inc gate's
+  class-3 compare already rides the warm digest (a superset, over
+  tables that must be built anyway) — the line's value is the
+  DATA SEAT for I-3's future rebase narrowing, not a saving today.
+  tools/inc-tree-edit.sh joins the harness family: THE EDIT CYCLE
+  ITSELF at tree scale — warm, a one-token body edit of the
+  root's split_lines (iface-neutral, no consumer exists, restored
+  by trap), the timed cycle (the root's ck record misses and
+  re-mints, every other module hits and REBINDS, ck 65 of 66; the
+  root's lower records miss on the source digest, 2636/2637; its
+  isel fragment HITS — the cast folds to the same constant, the
+  fragment keys on the IR digest, the caches differing BY
+  DESIGN), and the cold column over the EDITED tree with both
+  stores wiped — bytes identical over the edit. FIRST FLIGHT'S
+  ROW: warm 138s (a re-mint) / cycle 80s / cold 208s — the edit
+  cycle 2.6x over cold, and the row names the floor honestly:
+  the cycle's cost is the parent's full IR decode (~815MB, the
+  C-3.1 ceiling map) plus the artifact write, NOT the check seat —
+  the AST codec's ~10s parse saving is not the lever at tree
+  scale, and the codec stays ungated until the dev-seat ledger
+  says otherwise. The full dev-seat cycle:
   record replay + (measurement-gated) the AST codec — binary,
   battery_irser's round-trip form as its proof row, its own split
   file if the battery closure grows past the interpreted-memory

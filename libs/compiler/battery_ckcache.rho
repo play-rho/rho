@@ -1582,3 +1582,85 @@ test "ckcache: C-3 the ginst rebind, reversed — an earlier cold module's mint 
   // position too — the order is the encounter order either way
   ckt_ride_eq(ride.ck, ckt_ck());
 }
+
+test "ckcache: the manifest's ginst-sequence digest (C-4's handshake line)" {
+  ckt_seed();
+  let names: Vec[string] = Vec.default();
+  let vals: Vec[string] = Vec.default();
+  // deterministic: two cold walks of the same tree agree
+  let ck1 = ckt_ck();
+  let ck2 = ckt_ck();
+  if ckcache.ginst_seq_digest(ck1) != ckcache.ginst_seq_digest(ck2) {
+    panic("the ginst-sequence digest is nondeterministic");
+  }
+  // the manifest carries the line, minted under the cold ride's
+  // own registry
+  ckt_wipe_manifest();
+  let ckc = match ckcache.ck_from_ckstore(ckt_gate_ck("ckb-hs"), "ckb-hs", names, vals) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("cold: " + e);
+    },
+  };
+  let want = "ginsts " + ckcache.dg_hex(ckcache.ginst_seq_digest(ckc));
+  match io.read_file("build/ck/manifest") {
+    Result.Ok(t) => {
+      let mut saw = false;
+      {
+        let mut li: usize = 0;
+        while li < len(t) {
+          if li + len(want) <= len(t) {
+            if t[li..(li + len(want)) as usize] == want {
+              saw = true;
+            }
+          }
+          li = li + 1;
+        }
+      };
+      if !saw {
+        panic("the manifest never carried the ginst-sequence line");
+      }
+    },
+    Result.Err(e) => {
+      panic("the minted manifest is absent: " + e);
+    },
+  }
+  // a body edit that touches no instance leaves the digest
+  // standing (the registry's set AND order are unchanged)
+  ckt_put("ckt_dep.rho", ckt_swap(CKT_DEP, "return \"b\";", "return \"bb\";"));
+  let c2 = ckt_gate_ck("ckb-hs");
+  let rows2 = match ckcache.gate_rows(mut c2, "ckb-hs", names, vals) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("rows: " + e);
+    },
+  };
+  let ride2 = match ckcache.replay_rows(c2, rows2, "ckb-hs", names, vals) {
+    Result.Ok(r) => r,
+    Result.Err(e) => {
+      panic("ride: " + e);
+    },
+  };
+  if ckcache.ginst_seq_digest(ride2.ck) != ckcache.ginst_seq_digest(ckc) {
+    panic("a no-instance body edit moved the ginst-sequence digest");
+  }
+  // an edit that MINTS a new instance moves it (idf[Vec[string]]
+  // is a fresh seat in the registry)
+  ckt_put("ckt_main.rho", CKT_MAIN + "fn igx(oo: Option[i64]) -> i64 {\n  return oo.get();\n}\n");
+  let c3 = ckt_gate_ck("ckb-hs");
+  let rows3 = match ckcache.gate_rows(mut c3, "ckb-hs", names, vals) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("rows 3: " + e);
+    },
+  };
+  let ride3 = match ckcache.replay_rows(c3, rows3, "ckb-hs", names, vals) {
+    Result.Ok(r) => r,
+    Result.Err(e) => {
+      panic("ride 3: " + e);
+    },
+  };
+  if ckcache.ginst_seq_digest(ride3.ck) == ckcache.ginst_seq_digest(ckc) {
+    panic("a new instance never moved the ginst-sequence digest");
+  }
+}

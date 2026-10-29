@@ -537,6 +537,29 @@ pub fn digest_rows(ck: Ck, ver: string, road: i32, threads: bool, setn: Vec[stri
 // digest; one row per module — path, source digest, iface, key,
 // fold-prefix, and the closure's (path, iface) pairs. The record
 // path + FNV checksum columns are C-2's (no record exists yet).
+// §6 C-4's handshake data seat: the ordered registry digest —
+// (clone name, owner, home, targs key) per entry in growth order,
+// the instance's SEMANTIC identity. The span offset is the record
+// ADDRESSING identity and deliberately does not ride: a body edit
+// one byte above a generic fn's decl shifts its offset without
+// touching the instance (the fixture's own probe — idf 258->259),
+// and the class-3 gate incremental.md §3 names ("ANY ginst-set
+// change -> full re-lower, one digest compare") cares about the
+// SET and the ORDER (the walker tables seat by registry order),
+// never the byte seat. Order-sensitive by design
+pub fn ginst_seq_digest(ck: Ck) -> u64 {
+  let mut h = r_init();
+  let mut i: usize = 0;
+  while i < ck.ginsts.len() {
+    let gi = ck.ginsts.get(i).get();
+    h = r_f(h, gi.clone.name);
+    h = r_f(h, gi.f.owner);
+    h = r_f(h, gi.home.path);
+    h = r_f(h, targs_key(gi.targs));
+    i = i + 1;
+  }
+  return h;
+}
 // the manifest text over PRE-COMPUTED rows (the mint's own lane —
 // the rows arrived from the fresh tree, before the walk stamped
 // it; the header carries the road/setmap of the MINT's own fold —
@@ -555,6 +578,10 @@ pub fn manifest_text_rows(ck: Ck, rows: Vec[DgRow], ver: string, setn: Vec[strin
   out = out + "road " + format("{}", ck.road);
   out = out + " setmap " + dg_hex(setmap_digest(ck.road, false, setn, setv)) + "\n";
   out = out + "orderframe " + dg_hex(order_frame_digest(ck)) + "\n";
+  // C-4's handshake line: the ginst-sequence digest (the class-3
+  // gate's one compare; parse-neutral — the reader walks mod/key
+  // rows only)
+  out = out + "ginsts " + dg_hex(ginst_seq_digest(ck)) + "\n";
   {
     let mut mi: usize = 0;
     while mi < ck.g.modules.len() {
