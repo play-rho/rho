@@ -55,6 +55,7 @@ for FX in tests/eq/hash_law_test.rho tests/ir/native102.rho; do
   grep -q "warm-from-cache" "$TMP/err" || fail "the second build never hit the warm store"
   grep -q "lower-from-cache" "$TMP/err" || fail "the second build never hit the records (I-3)"
   grep -q "rewrite-from-cache" "$TMP/err" || fail "the second build never rode the rewrite sidecars (I-4 cut 1)"
+  grep -q "isel-from-cache" "$TMP/err" || fail "the second build never rode the isel fragments (I-4 cut 2)"
   cmp -s "$TMP/$N.a.bin" "$TMP/$N.b.bin" || fail "mint build bytes moved (warm-lower vs mint)"
   cmp -s "$TMP/$N.b.bin" "$TMP/$N.c.bin" || fail "hit build bytes moved (mint vs hit)"
   echo "   bytes identical x3 ($N)"

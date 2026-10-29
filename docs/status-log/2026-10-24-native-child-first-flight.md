@@ -21,6 +21,49 @@ verbatim to
 [2026-10-24--10-27-fn2-arc-record.md](2026-10-24--10-27-fn2-arc-record.md)
 at the 1,400-line soft cut, session 97)
 
+### Session 99 (2026-10-29, evening, II): I-4 cut 2 — THE ASM-FRAGMENT CACHE (the isel's own 49s share comes home)
+
+Profile-first: the 75s full-hit road split check 12s / read
+gate 3s / pre-isel belt 9s / isel+macho 49s — the isel is 65%
+of the road. The wave-2 worker already isels each fn to a
+self-contained fragment merged by ordinal, and its own
+signature (f, names, mac) is the proof the fragment needs
+nothing but: the fn's POST-REWRITE ser bytes (pool offsets and
+walker ids are Consts and WalkStamps INSIDE them), the
+call-target NAMESPACE digest (order-sensitive — an insertion
+above shifts every callee index after it), the seat byte and
+the vtag. Key = fnv(ser_irfn ‖ names-digest ‖ INC_VTAG ‖ seat
+2) — computed in the worker per fn (the parent folds the
+namespace digest once before the fork); the record is the
+fragment bytes under the SHARED FENCE, extracted from cut 1's
+sidecar into fence_build/fence_scan (the store's one fence law
+now — rw_rec rebased onto it, byte-format identical); a refusal
+is a silent miss, the live isel runs, the mint re-writes
+(self-healing), and the workers ship their hit counts home in
+the wave stream's close record — the parent prints
+"isel-from-cache (H of M fns)". Coarseness held honestly: an
+edit that moves the pruned fn order misses the isel cache whole
+(the namespace digest moved) — correct, narrow only if
+measurement demands. One worker defect closed in review before
+it could bite: a zero-length fragment was dropped by a len>0
+ship gate — the shipped flag replaced it (an empty fragment is
+legal and must ride).
+
+Proofs: battery_irser 5/5 (the fence's own row: round-trip,
+rebuild byte-identical, rot refused at head/body/tail, the
+EMPTY body legal — the asm record's own edge), battery_inc
+6/6, inc-pair GREEN with the harness grepping isel-from-cache
+on the hit column (10/10 riding; the edit column narrows to
+exactly the edited fn, 9/10), and the self-tree pair at 2525
+items: cold 248s == mint 255s == hit 36s == noscar 90s
+BYTES-IDENTICAL x4 — the hit road now rides warm + records +
+sidecars + isel fragments whole (2525/2525/2525/2687), the
+TIMING ROW: 75s → 36s (-39s, the isel+macho share 49s →
+~10s; 6.9x over cold). The store's composition at tree scale:
+2687 asm + 2525 rec + 2525 rw + the warm + the manifest.
+INC_VTAG 8160757949104947909; the child re-minted (wasmtime
+lane).
+
 ### Session 99 (2026-10-29, evening): I-4 cut 1 — THE REWRITES CACHE (the sidecar record, rw_<key>)
 
 The tail arc's first cut, landed from the previous session's

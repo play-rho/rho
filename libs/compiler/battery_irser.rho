@@ -658,3 +658,89 @@ test "irser: the rewrite sidecar round-trips (post-rewrite fns + per-call litera
     panic("a rotten sidecar verified");
   }
 }
+test "irser: the shared record fence round-trips (body bytes, rot, the empty body)" {
+  // I-4 cut 2's own law, extracted from cut 1's sidecar: the
+  // fence is u32 body-len + body + u64 fnv — build → scan →
+  // rebuild byte-identical, a flip anywhere (head, body, tail)
+  // refused, and an EMPTY body legal (the asm-fragment record
+  // must carry a zero-length fragment without ambiguity)
+  let mut body: Vec[u8] = Vec.default();
+  {
+    let mut i: u8 = 0;
+    while i < 200 {
+      body.push(i ^ 17);
+      i = i + 1;
+    }
+  };
+  let f1 = driver.fence_build(body);
+  if f1.len() != body.len() + 12 {
+    panic("fence len");
+  }
+  let f1v = f1.items();
+  let f1s = str_from_bytes(f1v, f1.len() as i32);
+  let mut back: Vec[u8] = Vec.default();
+  if driver.fence_scan(f1s, mut back) != "" {
+    panic("a clean fence refused");
+  }
+  if back.len() != body.len() {
+    panic("body len");
+  }
+  {
+    let mut qi: usize = 0;
+    while qi < body.len() {
+      if back.get(qi).get() != body.get(qi).get() {
+        panic("body bytes");
+      }
+      qi = qi + 1;
+    }
+  };
+  let f2 = driver.fence_build(back);
+  if f2.len() != f1.len() {
+    panic("rebuild len");
+  }
+  {
+    let mut qi: usize = 0;
+    while qi < len(f1v) {
+      if f1v[qi] != f2.get(qi).get() {
+        panic("rebuild bytes");
+      }
+      qi = qi + 1;
+    }
+  };
+  // the rot: head, mid-body and checksum tail each refuse
+  {
+    let mut spot: usize = 0;
+    while spot < 3 {
+      let mut bs: Vec[u8] = Vec.default();
+      let at: usize = if spot == 0 { 0 } else { if spot == 1 { 6 } else { f1.len() - 1 } };
+      let mut bi: usize = 0;
+      while bi < len(f1s) {
+        if bi == at {
+          bs.push(f1s[bi] ^ 255);
+        } else {
+          bs.push(f1s[bi]);
+        }
+        bi = bi + 1;
+      }
+      let bsv = bs.items();
+      let rotted = str_from_bytes(bsv, bs.len() as i32);
+      let mut junk: Vec[u8] = Vec.default();
+      if driver.fence_scan(rotted, mut junk) == "" {
+        panic("a rotten fence verified");
+      }
+      spot = spot + 1;
+    }
+  };
+  // the empty body rides legal
+  let eb: Vec[u8] = Vec.default();
+  let fe = driver.fence_build(eb);
+  if fe.len() != 12 {
+    panic("empty fence len");
+  }
+  let fev = fe.items();
+  let fes = str_from_bytes(fev, fe.len() as i32);
+  let mut eback: Vec[u8] = Vec.default();
+  if driver.fence_scan(fes, mut eback) != "" || eback.len() != 0 {
+    panic("the empty body refused");
+  }
+}

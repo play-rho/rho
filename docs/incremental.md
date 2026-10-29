@@ -361,6 +361,32 @@ byte-law pair discipline:
   that rewrites whole, the harness grepping "rewrite-from-cache"
   on the hit + edit columns, plus the TIMING ROW (the rewrites'
   23.8s measured share of the 84s full-hit road).
+  **Cut 2 (registered docs-first, profile-first — the hit road's
+  own split: check 12s, read gate 3s, pre-isel 9s, isel+macho
+  49s) — THE ASM-FRAGMENT CACHE (asm_<key>)**: the wave-2 worker
+  already isels each fn to a self-contained fragment and the
+  parent merges by ordinal — the fragment is a pure function of
+  the fn's POST-REWRITE ser bytes, the call-target NAMESPACE's
+  digest (order-sensitive: an insertion above shifts every
+  callee index after it), the seat byte and the vtag (the
+  worker's own signature — f, names, mac — is the proof it
+  needs nothing else: pool offsets and walker ids are Consts and
+  WalkStamps INSIDE the ser bytes). Key = fnv(ser_irfn(fn) ‖
+  names-digest ‖ INC_VTAG ‖ seat 2); the record is the fragment
+  bytes under the SHARED FENCE (extracted from cut 1's sidecar
+  into fence_build/fence_scan — the store's one fence law now);
+  a refusal is a silent miss (the live isel runs, the mint
+  re-writes, self-healing); the workers report their hit counts
+  home in the wave stream's close record and the parent prints
+  "isel-from-cache (H of M fns)". Coarseness held honestly: an
+  edit that moves the pruned fn ORDER misses the isel cache
+  whole (the namespace digest moved) — correct, narrow later if
+  measurement demands. Proof: the fence's own battery row
+  (round-trip + rot at three spots + the empty body), the
+  rw_rec refactor staying green, inc-pair grepping
+  "isel-from-cache" on the hit column, the byte law whole, and
+  the self-tree TIMING ROW (the isel+macho share measured
+  before and after).
 
 Named risks, held honestly: the 34-byte residue class (two movz
 immediates + the signature cascade, session 94's close-out) says the

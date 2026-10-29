@@ -61,6 +61,8 @@ use driver.inc_walker_digest;
 use driver.inc_elay_digest;
 use driver.rw_rec_scan;
 use driver.rw_rec_build;
+use driver.fence_scan;
+use driver.fence_build;
 use driver.new_mac_pool;
 use driver.mac_pool_off;
 use driver.MacPool;
@@ -2940,7 +2942,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 5558529359642052571;
+pub const INC_VTAG: u64 = 8160757949104947909;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;
@@ -4320,7 +4322,18 @@ fn inc_cal_check(cal: Vec[IncCal], cmap: Vec[CalEnt]) -> string {
 }
 // the wave-2 worker: isel the strided fns into private Asms,
 // serialize the fragments, write, exit
-fn par_w2_worker(k: i32, park: i32, ordered: Vec[IrFunc], rt: Vec[string]) -> i32 {
+// I-4 cut 2 — THE ASM-FRAGMENT CACHE (asm_<key>): a worker's
+// per-fn isel product is a pure function of the fn's POST-
+// REWRITE ser bytes, the call-target NAMESPACE (order-sensitive:
+// a fn inserted above shifts every callee index after it), the
+// seat byte and the vtag (the isel's own version) — the pool
+// offsets and walker ids are already Consts/WalkStamps INSIDE
+// the ser bytes, and the worker's own signature (f, names, mac)
+// is the proof the fragment needs nothing else. Key = fnv over
+// ser_irfn(fn) ‖ names-digest ‖ INC_VTAG ‖ seat 2; the record is
+// the fragment bytes under the shared fence; a refusal is a
+// silent miss (the live isel runs, the mint re-writes)
+fn par_w2_worker(k: i32, park: i32, ordered: Vec[IrFunc], rt: Vec[string], namesdig: u64) -> i32 {
   let mut names: Vec[string] = Vec.default();
   let mut ni: usize = 0;
   while ni < ordered.len() {
@@ -4334,32 +4347,69 @@ fn par_w2_worker(k: i32, park: i32, ordered: Vec[IrFunc], rt: Vec[string]) -> i3
   }
   let mut out: Vec[u8] = Vec.default();
   let mut done: u32 = 0;
+  let mut hits: u32 = 0;
   let mut o: usize = k as usize;
   while o < ordered.len() {
     let mut f = ordered.get(o).get();
-    match isel_par_one_arm64(mut f, names, 1) {
-      Result.Err(e) => {
-        ser_u8(mut out, 2);
-        let msg = "isel " + f.name + ": " + e;
-        ser_str(mut out, msg);
-        o = ordered.len();
-      },
-      Result.Ok(frag) => {
-        ser_u8(mut out, 1);
-        ser_u32(mut out, o as u32);
-        ser_u32(mut out, frag.len() as u32);
-        let mut bi: usize = 0;
-        while bi < frag.len() {
-          out.push(frag.get(bi).get());
-          bi = bi + 1;
+    // the content key (ser BEFORE the isel's own widen — the
+    // same bytes a hit build digests)
+    let mut kb: Vec[u8] = Vec.default();
+    ser_irfn(mut kb, f);
+    ser_u64(mut kb, namesdig);
+    ser_u64(mut kb, INC_VTAG);
+    ser_u8(mut kb, 2);
+    let kv = kb.items();
+    let akey = "build/inc/asm_" + inc_hex16(fnv1a64(kv));
+    let mut fragv: Vec[u8] = Vec.default();
+    let mut shipped = false;
+    match io.read_file(akey) {
+      Result.Ok(at) => {
+        if fence_scan(at, mut fragv) == "" {
+          shipped = true;
+          hits = hits + 1;
         }
-        done = done + 1;
       },
+      Result.Err(_) => {},
+    }
+    if !shipped {
+      match isel_par_one_arm64(mut f, names, 1) {
+        Result.Err(e) => {
+          ser_u8(mut out, 2);
+          let msg = "isel " + f.name + ": " + e;
+          ser_str(mut out, msg);
+          o = ordered.len();
+        },
+        Result.Ok(frag) => {
+          // the mint: the fragment under the shared fence (a
+          // failed write is soft — next build re-isels)
+          let fb2 = fence_build(frag);
+          let fvv = fb2.items();
+          let frs = str_from_bytes(fvv, fb2.len() as i32);
+          match io.write_file(akey, frs) {
+            Result.Err(_) => {},
+            Result.Ok(_) => {},
+          }
+          fragv = frag;
+          shipped = true;
+        },
+      }
+    }
+    if shipped {
+      ser_u8(mut out, 1);
+      ser_u32(mut out, o as u32);
+      ser_u32(mut out, fragv.len() as u32);
+      let mut bi: usize = 0;
+      while bi < fragv.len() {
+        out.push(fragv.get(bi).get());
+        bi = bi + 1;
+      }
+      done = done + 1;
     }
     o = o + park as usize;
   }
   ser_u8(mut out, 3);
   ser_u32(mut out, done);
+  ser_u32(mut out, hits);
   let vs = out.items();
   let s = str_from_bytes(vs, out.len() as i32);
   match io.write_file(par_w2_file(k, native_getpid()), s) {
@@ -4387,6 +4437,26 @@ fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot], poo
   let mut k: i32 = 0;
   let mut forked: i32 = 0;
   let mut pids2: Vec[i64] = Vec.default();
+  // the namespace digest (once — the fork carries it to every
+  // worker): every fn name in order + the rt tail, the fragment
+  // keys' one cross-fn input
+  let mut nkb: Vec[u8] = Vec.default();
+  {
+    let mut fi3: usize = 0;
+    while fi3 < ordered.len() {
+      ser_str(mut nkb, ordered.get(fi3).get().name);
+      fi3 = fi3 + 1;
+    }
+  };
+  {
+    let mut ri3: usize = 0;
+    while ri3 < rt.len() {
+      ser_str(mut nkb, rt.get(ri3).get());
+      ri3 = ri3 + 1;
+    }
+  };
+  let nkv = nkb.items();
+  let namesdig = fnv1a64(nkv);
   while k < park {
     let r = native_fork();
     if r < 0 {
@@ -4396,7 +4466,7 @@ fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot], poo
       return Result.Err("par: isel fork failed mid-brood");
     }
     if native_getpid() == r {
-      let rc = par_w2_worker(k, park, ordered, rt);
+      let rc = par_w2_worker(k, park, ordered, rt, namesdig);
       native_exit(rc);
       return Result.Err("par: isel child escaped exit");
     }
@@ -4410,6 +4480,7 @@ fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot], poo
     w = w + 1;
   }
   let mut frags: Vec[[]u8] = Vec.default();
+  let mut tothits: u32 = 0;
   {
     let mut fi: usize = 0;
     while fi < ordered.len() {
@@ -4452,9 +4523,11 @@ fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot], poo
               return Result.Err(msg);
             } else {
               let cnt = rd_u32(mut r2);
+              let whits = rd_u32(mut r2);
               if cnt != seen {
                 return Result.Err("par: isel worker " + format("{}", ki) + " incomplete");
               }
+              tothits = tothits + whits;
               stop = true;
             }
           }
@@ -4476,6 +4549,9 @@ fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot], poo
       Result.Ok(_) => {},
     }
     oi = oi + 1;
+  }
+  if tothits > 0 {
+    eprintf("native: isel-from-cache ({} of {} fns)\n", tothits as i64, ordered.len() as i64);
   }
   // N1.d1: the fn names (the symtab's own order — the build's) +
   // the syms seat (the driver's writer side)
