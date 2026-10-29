@@ -309,6 +309,44 @@ shape: ckcache off = today's byte-identical road).
   fold row), the fixture mint byte-identical across runs, and
   the whole battery set green (the collector never feeds back).
   The replay is C-2b's.
+  **C-2b-core LANDED 2026-10-30 (session 100) — THE REPLAY
+  ENGINE + THE NODE-ROW DISCOVERY**: writing the replay found
+  what the mint's survey had missed — the walk pins INFERRED
+  BINDER TYPES on Let and pattern nodes (ty_ann — the oin freeze
+  re-pins them), pins INTRINSIC ids on Call nodes (19 sites), and
+  REWRITES bare path patterns to their variant form — and the
+  lower reads all three (the freeze comment says it outright).
+  The record grew the unified NODE-ROW stream (schema 3): one
+  row kind per mutation class — 1 texprs (Method), 2 ty_ann
+  (Let/PatBind/…), 3 intr (Call), 4 pat-variant (Path) — each
+  addressed by (decl name, span.off), a monomorphized clone's
+  rows disambiguated from its original by the decl name
+  (fn_check now threads ck.cur_decl). The replay itself
+  (ckcache.rec_replay) mirrors the mint site-for-site onto the
+  LIVE parsed tree: folds put-if-absent in stream order, members
+  re-derived through clone_default_member from the live trait
+  decl and registered into syms, receiver/graft/pin rows applied
+  by impl seat + method name, the ginst stream re-minted PURE
+  through build_ginst_clone (extracted from instantiate_with's
+  build arm — the re-check skipped, the record pins it
+  validated) with mints pushed in encounter order and inherits
+  resolved against the live registry (a dangling seat refuses
+  loudly — the miss-by-default law), node rows applied by a
+  total expression walker (noresurrect's own shape) that
+  VERIFIES every row found its seat, then statics/tests seated
+  home-attributed and the module's warn texts re-appended
+  verbatim (schema 3 also replaced the warn count with the
+  texts — a count cannot replay). driver.dump_types_of(ck)
+  extracted beside dump_types(path) as the replay's own proof
+  lane. Proof: battery_ckcache 8/8 — the replay-equals-cold row
+  (a fresh check_graph + replay vs the cold walk: the TYPE DUMPS
+  byte-equal — every signature, shape and binder — the ginst
+  registry equal in seats, order and clone shapes, the fold map
+  and statics/tests tables equal, and a FOREIGN record refusing
+  on the module guard), plus the standing 7 rows re-pinned on
+  the node stream. The GATE (the whole-graph key compare and the
+  driver hook — where the 12s becomes ~6s) is C-2b's remaining
+  half.
 - **C-2b — THE RECORD REPLAY (conservative).** Mint full records
   (stamps, folds, statics/tests/warns, ginst deltas WITH the
   fold-prefix and order-frame in the key); on a WHOLE-GRAPH key hit,

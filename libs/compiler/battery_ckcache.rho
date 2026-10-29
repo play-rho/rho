@@ -21,7 +21,7 @@ use check.CkFold;
 use check.CkNamed;
 use check.CkGraft;
 use check.CkPin;
-use check.CkSpan;
+use check.CkNodeRow;
 use check.CkGi;
 use ckcache;
 use ckcache.DecRec;
@@ -35,6 +35,8 @@ use driver.ser_u8;
 use driver.ser_u32;
 use driver.ser_u64;
 use driver.ser_str;
+use driver.dump_types_of;
+use check.targs_key;
 use std.wasm.f64_bits;
 
 // ---- the fixture tree (battery_front's ckb form: files under
@@ -84,7 +86,7 @@ fn ckt_swap(s: string, from: string, to: string) -> string {
   }
   panic("ckt_swap: the needle is absent");
 }
-const CKT_DEP: string = "pub struct Box[T] {\n  pub v: T,\n}\npub fn Box.getv(self) -> T {\n  return self.v;\n}\npub trait Show {\n  fn show(self) -> string,\n  fn tag(self) -> string {\n    return \"box\";\n  },\n}\nimpl[T] Show for Box[T] {\n  fn show(self) -> string {\n    return \"b\";\n  }\n}\npub fn idf[T](v: T) -> T {\n  return v;\n}\npub fn twice(v: i32) -> i32 {\n  return idf(v) + idf(v + 1);\n}\npub const DK: i32 = 5;\n";
+const CKT_DEP: string = "pub struct Box[T] {\n  pub v: T,\n}\npub fn Box.getv(self) -> T {\n  return self.v;\n}\npub trait Show {\n  fn show(self) -> string,\n  fn tag(self) -> string {\n    return \"box\";\n  },\n}\nimpl[T] Show for Box[T] {\n  fn show(self) -> string {\n    return \"b\";\n  }\n}\npub fn idf[T](v: T) -> T {\n  return v;\n}\npub fn twice(v: i32) -> i32 {\n  let s = v + 1;\n  return idf(v) + idf(s);\n}\npub const DK: i32 = 5;\n";
 const CKT_MAIN: string = "use ckt_dep;\nuse ckt_dep.Box;\nuse std.collections.Vec;\nfn main() -> i32 {\n  let vv: Vec[i32] = Vec.default();\n  let bx: Box[i32] = Box { v: 7 };\n  return ckt_dep.twice(21) + ckt_dep.DK + bx.getv() + vv.len() as i32;\n}\n";
 // seed the tree UNMODIFIED (the edit tests write their own dep
 // then check WITHOUT re-seeding — ckt_ck never touches files)
@@ -328,7 +330,9 @@ test "ckcache: the cval codec round-trips every lane, f64 bits exact" {
 }
 
 test "ckcache: the record round-trips (all streams; rot refused at head/body/tail)" {
-  let mut rec = DecRec { mod_path: "build/x.rho", folds: Vec.default(), recv: Vec.default(), members: Vec.default(), grafts: Vec.default(), pins: Vec.default(), texprs: Vec.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: 2 };
+  let mut rec = DecRec { mod_path: "build/x.rho", folds: Vec.default(), recv: Vec.default(), members: Vec.default(), grafts: Vec.default(), pins: Vec.default(), nodes: Vec.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default() };
+  rec.warns.push("the unused z advisory");
+  rec.warns.push("the shadowed q advisory");
   rec.folds.push(CkFold { name: "K", val: CVal.VI(5) });
   rec.recv.push(CkNamed { owner: 77, name: "show", ty: Ty.App("m.Box", make([]Ty, 1, Ty.I32)) });
   rec.members.push(CkNamed { owner: 77, name: "tag", ty: Ty.App("m.Box", make([]Ty, 1, Ty.I32)) });
@@ -336,7 +340,10 @@ test "ckcache: the record round-trips (all streams; rot refused at head/body/tai
   bounds.push("Show");
   rec.grafts.push(CkGraft { owner: 77, name: "show", gp: GParam { name: "T", bounds: bounds } });
   rec.pins.push(CkPin { owner: 77, name: "tag", sub: 4294967295, ty: Ty.Str });
-  rec.texprs.push(CkSpan { off: 311, ty: Ty.App("m.Box", make([]Ty, 1, Ty.I32)) });
+  rec.nodes.push(CkNodeRow { decl: "main", off: 311, kind: 1, ty: Ty.App("m.Box", make([]Ty, 1, Ty.I32)), aux: 0, text: "" });
+  rec.nodes.push(CkNodeRow { decl: "twice", off: 122, kind: 2, ty: Ty.I64, aux: 0, text: "" });
+  rec.nodes.push(CkNodeRow { decl: "main", off: 144, kind: 3, ty: Ty.Err, aux: 7, text: "" });
+  rec.nodes.push(CkNodeRow { decl: "main", off: 166, kind: 4, ty: Ty.Err, aux: 0, text: "Some" });
   rec.ginsts.push(CkGi { mint: true, key: "idf\x1fm\x1fbuild/x.rho\x1f9", targs: make([]Ty, 1, Ty.I32) });
   rec.ginsts.push(CkGi { mint: false, key: "idf\x1fm\x1fbuild/x.rho\x1f9", targs: make([]Ty, 1, Ty.I32) });
   rec.statics.push(StRow { name: "S", ty: Ty.U32, val: CVal.VU(7) });
@@ -349,7 +356,7 @@ test "ckcache: the record round-trips (all streams; rot refused at head/body/tai
       panic("record scan: " + e);
     },
   };
-  if back.mod_path != "build/x.rho" || back.warns != 2 {
+  if back.mod_path != "build/x.rho" || back.warns.len() != 2 || back.warns.get(0).get() != "the unused z advisory" {
     panic("record head drifted");
   }
   if back.folds.len() != 1 || back.folds.get(0).get().name != "K" {
@@ -367,8 +374,20 @@ test "ckcache: the record round-trips (all streams; rot refused at head/body/tai
   if back.pins.len() != 1 || back.pins.get(0).get().sub != 4294967295 || !same_ty(back.pins.get(0).get().ty, Ty.Str) {
     panic("pin row drifted");
   }
-  if back.texprs.len() != 1 || back.texprs.get(0).get().off != 311 {
-    panic("texprs row drifted");
+  if back.nodes.len() != 4 {
+    panic("node rows drifted in count");
+  }
+  if back.nodes.get(0).get().kind != 1 || back.nodes.get(0).get().off != 311 || back.nodes.get(0).get().decl != "main" || !same_ty(back.nodes.get(0).get().ty, Ty.App("m.Box", make([]Ty, 1, Ty.I32))) {
+    panic("the texprs row drifted");
+  }
+  if back.nodes.get(1).get().kind != 2 || back.nodes.get(1).get().aux != 0 || !same_ty(back.nodes.get(1).get().ty, Ty.I64) {
+    panic("the ty_ann row drifted");
+  }
+  if back.nodes.get(2).get().kind != 3 || back.nodes.get(2).get().aux != 7 {
+    panic("the intr row drifted");
+  }
+  if back.nodes.get(3).get().kind != 4 || back.nodes.get(3).get().text != "Some" {
+    panic("the pat-variant row drifted");
   }
   if back.ginsts.len() != 2 || back.ginsts.get(0).get().mint != true || back.ginsts.get(1).get().mint != false || len(back.ginsts.get(0).get().targs) != 1 {
     panic("ginst rows drifted");
@@ -542,24 +561,41 @@ test "ckcache: the collector's shape over the fixture (trait default + impl stam
   // main: the self-less generic ASSOCIATED call — Vec.default()
   // with the want-driven instance, the §25 form itself — stamps
   // texprs on the call node (the one body-level mutation)
-  if main.texprs.len() < 1 {
+  if main.nodes.len() < 1 {
     panic("the associated call never stamped texprs");
   }
   {
     let mut i: usize = 0;
-    while i < main.texprs.len() {
-      if ty.render(main.texprs.get(i).get().ty) != "Vec[i32]" {
-        panic("the texprs stamp rode a different instance: " + ty.render(main.texprs.get(i).get().ty));
+    while i < main.nodes.len() {
+      if main.nodes.get(i).get().kind == 1 && ty.render(main.nodes.get(i).get().ty) != "Vec[i32]" {
+        panic("the texprs stamp rode a different instance: " + ty.render(main.nodes.get(i).get().ty));
       }
       i = i + 1;
     }
   };
-  // every texprs row addresses a real seat in the module's source
+  // the inferred let pins ride the node stream (kind 2 — the
+  // dump's own food): the dep's twice() seats one (`let s = v + 1`
+  // — an open binder), the root's lets are annotated and pin
+  // nothing (the parsed annotation is the dump's row)
+  {
+    let mut saw_pin = false;
+    let mut i: usize = 0;
+    while i < dep.nodes.len() {
+      if dep.nodes.get(i).get().kind == 2 {
+        saw_pin = true;
+      }
+      i = i + 1;
+    }
+    if !saw_pin {
+      panic("the inferred let pins never rode the node stream");
+    }
+  };
+  // every node row addresses a real seat in the module's source
   {
     let mut i: usize = 0;
-    while i < main.texprs.len() {
-      if main.texprs.get(i).get().off == 0 {
-        panic("a texprs row rode seat zero (never a real node)");
+    while i < main.nodes.len() {
+      if main.nodes.get(i).get().off == 0 {
+        panic("a node row rode seat zero (never a real node)");
       }
       i = i + 1;
     }
@@ -649,11 +685,12 @@ test "ckcache: the mint is deterministic (two checks, identical bytes)" {
 test "ckcache: the edit-sensitivity law (a body edit stands; a value edit moves its own rows)" {
   ckt_seed();
   let base = ckt_bytes(ckt_ck());
-  // (1) a DEP BODY edit: idf's body re-words, every signature and
-  // const stands — the consumer's record bytes must NOT move (the
-  // C-2 win's own precondition), the dep's rows stand too (the
-  // record carries stamps, never source)
-  ckt_put("ckt_dep.rho", ckt_swap(CKT_DEP, "  return v;\n", "  let z = v;\n  return z;\n"));
+  // (1) a DEP BODY edit: the trait default's literal re-words —
+  // stamp-invariant by construction (a literal rides no row) —
+  // the consumer's record bytes must NOT move (the C-2 win's own
+  // precondition) and the dep's own rows stand too (the record
+  // carries stamps, never source text)
+  ckt_put("ckt_dep.rho", ckt_swap(CKT_DEP, "    return \"box\";", "    return \"BOX\";"));
   let b2 = ckt_bytes(ckt_ck());
   if b2.len() != base.len() {
     panic("the body edit moved the module count");
@@ -714,4 +751,179 @@ test "ckcache: the edit-sensitivity law (a body edit stands; a value edit moves 
   }
   // restore for the rows that follow
   ckt_seed();
+}
+
+test "ckcache: the replay equals the cold walk (dump byte-equal, registry, tables)" {
+  ckt_seed();
+  let cold = ckt_ck();
+  let recs = match ckcache.dec_recs_of(cold) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("ckt recs: " + e);
+    },
+  };
+  // the fresh tree: load + check_graph ONLY (the walk never runs),
+  // the verb's own pre-put seeds the fold map, then the records
+  // replay in g.modules order — the order-replay law's own frame
+  let g2 = match modsys.load("build/ckt_main.rho") {
+    Result.Ok(g) => g,
+    Result.Err(e) => {
+      panic("ckt load 2: " + e);
+    },
+  };
+  let c02 = match check.check_graph(g2) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("ckt graph 2: " + e);
+    },
+  };
+  let mut ck2 = c02;
+  ck2.consts.put("have_threads", CVal.VB(false));
+  {
+    let mut mi: usize = 0;
+    while mi < g2.modules.len() {
+      let m2 = g2.modules.get(mi).get();
+      let rec = recs.get(mi).get();
+      match ckcache.rec_replay(ck2, m2, rec) {
+        Result.Ok(c3) => {
+          ck2 = c3;
+        },
+        Result.Err(e) => {
+          panic("ckt replay: " + e);
+        },
+      }
+      mi = mi + 1;
+    }
+  };
+  // (1) the type maps byte-equal — the strongest tree-level
+  // compare the compiler owns (every signature, aggregate shape,
+  // impl target and binder in load order)
+  if dump_types_of(ck2) != dump_types_of(cold) {
+    panic("the replayed type dump diverged from the cold walk");
+  }
+  // (2) the registry: same seats, same order, same clone shapes
+  if ck2.ginsts.len() != cold.ginsts.len() {
+    panic("the replayed registry drifted (" + format("{}", ck2.ginsts.len() as i64) + " vs " + format("{}", cold.ginsts.len() as i64) + ")");
+  }
+  {
+    let mut i: usize = 0;
+    while i < cold.ginsts.len() {
+      let a = cold.ginsts.get(i).get();
+      let b = ck2.ginsts.get(i).get();
+      if a.clone.name != b.clone.name || a.home.path != b.home.path || targs_key(a.targs) != targs_key(b.targs) {
+        panic("the replayed registry seat " + format("{}", i as i64) + " drifted");
+      }
+      if a.clone.params.len() != b.clone.params.len() {
+        panic("the replayed clone's shape drifted at " + a.clone.name);
+      }
+      {
+        let mut pi: usize = 0;
+        while pi < a.clone.params.len() {
+          let ta = ty.render(match a.clone.params.get(pi).get().ty {
+            Option.Some(t) => {
+              t
+            },
+            Option.None => {
+              Ty.Err
+            },
+          });
+          let tb = ty.render(match b.clone.params.get(pi).get().ty {
+            Option.Some(t2) => {
+              t2
+            },
+            Option.None => {
+              Ty.Err
+            },
+          });
+          if ta != tb {
+            panic("the replayed clone's param " + format("{}", pi as i64) + " drifted at " + a.clone.name);
+          }
+          pi = pi + 1;
+        }
+      };
+      i = i + 1;
+    }
+  };
+  // (3) the fold map: every recorded name probes equal
+  {
+    let mut mi3: usize = 0;
+    while mi3 < recs.len() {
+      let r3 = recs.get(mi3).get();
+      let mut fi: usize = 0;
+      while fi < r3.folds.len() {
+        let nm = r3.folds.get(fi).get().name;
+        let va = match cold.consts.get(nm) {
+          Option.Some(v) => {
+            v
+          },
+          Option.None => {
+            panic("the cold fold map lost " + nm);
+          },
+        };
+        let vb = match ck2.consts.get(nm) {
+          Option.Some(v2) => {
+            v2
+          },
+          Option.None => {
+            panic("the replayed fold map lost " + nm);
+          },
+        };
+        match va {
+          CVal.VI(x) => {
+            match vb {
+              CVal.VI(y) => {
+                if x != y {
+                  panic("the replayed fold value drifted at " + nm);
+                }
+              },
+              _ => {
+                panic("the replayed fold lane drifted at " + nm);
+              },
+            }
+          },
+          CVal.VS(x2) => {
+            match vb {
+              CVal.VS(y2) => {
+                if x2 != y2 {
+                  panic("the replayed fold value drifted at " + nm);
+                }
+              },
+              _ => {
+                panic("the replayed fold lane drifted at " + nm);
+              },
+            }
+          },
+          _ => {},
+        }
+        fi = fi + 1;
+      }
+      mi3 = mi3 + 1;
+    }
+  };
+  // (4) the statics and tests tables equal
+  if ck2.statics.len() != cold.statics.len() || ck2.tests.len() != cold.tests.len() {
+    panic("the replayed statics/tests tables drifted");
+  }
+  // (5) NEGATIVE — a foreign record refuses loudly (the module
+  // path guard): the dep's record against the root's module
+  let g3 = match modsys.load("build/ckt_main.rho") {
+    Result.Ok(g) => g,
+    Result.Err(e) => {
+      panic("ckt load 3: " + e);
+    },
+  };
+  let c03 = match check.check_graph(g3) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("ckt graph 3: " + e);
+    },
+  };
+  let mut ck3 = c03;
+  ck3.consts.put("have_threads", CVal.VB(false));
+  match ckcache.rec_replay(ck3, g3.modules.get(0).get(), recs.get(1).get()) {
+    Result.Ok(_) => {
+      panic("a foreign record replayed (the module guard is broken)");
+    },
+    Result.Err(_) => {},
+  }
 }

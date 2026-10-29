@@ -51,6 +51,7 @@ use clone.collect_children;
 use clone.home_of_fn;
 pub use clone.node_diverges;
 pub use clone.home_of_fn;
+pub use clone.clone_default_member;
 use comptime;
 use comptime.eval_const;
 use comptime.eval_ibin;
@@ -131,7 +132,7 @@ use syms.CVal;
 use syms.CkNamed;
 use syms.CkGraft;
 use syms.CkPin;
-use syms.CkSpan;
+use syms.CkNodeRow;
 use syms.CkGi;
 use syms.ck_decl_key;
 use syms.new_ckrec;
@@ -194,7 +195,7 @@ pub use syms.CkFold;
 pub use syms.CkNamed;
 pub use syms.CkGraft;
 pub use syms.CkPin;
-pub use syms.CkSpan;
+pub use syms.CkNodeRow;
 pub use syms.CkGi;
 pub use syms.new_ckrec;
 pub use syms.ck_decl_key;
@@ -1597,38 +1598,12 @@ pub fn instantiate(mut ck: Ck, f: Node, home: Module, targs: []Ty) -> Node {
 pub fn instantiate_method(mut ck: Ck, f: Node, home: Module, onames: Vec[string], targs: []Ty) -> Node {
   return instantiate_with(mut ck, f, home, onames, targs);
 }
-fn instantiate_with(mut ck: Ck, f: Node, home: Module, names: Vec[string], targs: []Ty) -> Node {
-  let mut i: usize = 0;
-  while i < ck.ginsts.len() {
-    let gi = ck.ginsts.get(i).get();
-    // THE DECL-IDENTITY LAW (the memory wall's quadratic): `==`
-    // on a Node is the DERIVED structural eq — the engine walks
-    // the whole fn body per scan step, and the registry's linear
-    // dedupe scan made that bodies x instances of deep compares
-    // (the checker's hottest k.eq caller at self scale). The
-    // registry's key is the DECL's identity plus the targs (its
-    // own comment's law): name + owner + home path + the decl's
-    // span offset — a module cannot seat two same-named decls at
-    // one byte offset, so the identity is exact
-    if gi.f.name == f.name && gi.f.owner == f.owner && gi.home.path == home.path && gi.f.span.off == f.span.off && targs_same(gi.targs, targs) {
-      // C-2a: the inheritance row — this module's span CONSUMED an
-      // earlier module's seat (the replay resolves the registry
-      // by key; a dangling key refuses loudly, the module
-      // re-checks live — the miss-by-default law)
-      ck.rec.ginsts.push(CkGi { mint: false, key: ck_decl_key(f, home), targs: targs });
-      return gi.clone;
-    }
-    i = i + 1;
-  }
-  // an unbound inference leaves an error type: the call site has
-  // already reported; clone nothing
-  let mut k: usize = 0;
-  while k < len(targs) {
-    if same(targs[k], Ty.Err) {
-      return f;
-    }
-    k = k + 1;
-  }
+// C-2b: the ginst clone's PURE construction, extracted from
+// instantiate_with's build arm (the replay re-mints clones through
+// this same body, skipping the re-check — the record pins it
+// validated); the two lookup_type_closure calls are the only ck
+// reads (the owner's gparam count, graph-wide state)
+pub fn build_ginst_clone(mut ck: Ck, f: Node, names: Vec[string], targs: []Ty) -> Node {
   let mut cl = parse.node(NodeKind.Fn, f.span);
   cl.name = f.name + "$" + targs_key(targs);
   cl.owner = f.owner;
@@ -1717,6 +1692,42 @@ fn instantiate_with(mut ck: Ck, f: Node, home: Module, names: Vec[string], targs
     },
     Option.None => {},
   }
+  return cl;
+}
+
+fn instantiate_with(mut ck: Ck, f: Node, home: Module, names: Vec[string], targs: []Ty) -> Node {
+  let mut i: usize = 0;
+  while i < ck.ginsts.len() {
+    let gi = ck.ginsts.get(i).get();
+    // THE DECL-IDENTITY LAW (the memory wall's quadratic): `==`
+    // on a Node is the DERIVED structural eq — the engine walks
+    // the whole fn body per scan step, and the registry's linear
+    // dedupe scan made that bodies x instances of deep compares
+    // (the checker's hottest k.eq caller at self scale). The
+    // registry's key is the DECL's identity plus the targs (its
+    // own comment's law): name + owner + home path + the decl's
+    // span offset — a module cannot seat two same-named decls at
+    // one byte offset, so the identity is exact
+    if gi.f.name == f.name && gi.f.owner == f.owner && gi.home.path == home.path && gi.f.span.off == f.span.off && targs_same(gi.targs, targs) {
+      // C-2a: the inheritance row — this module's span CONSUMED an
+      // earlier module's seat (the replay resolves the registry
+      // by key; a dangling key refuses loudly, the module
+      // re-checks live — the miss-by-default law)
+      ck.rec.ginsts.push(CkGi { mint: false, key: ck_decl_key(f, home), targs: targs });
+      return gi.clone;
+    }
+    i = i + 1;
+  }
+  // an unbound inference leaves an error type: the call site has
+  // already reported; clone nothing
+  let mut k: usize = 0;
+  while k < len(targs) {
+    if same(targs[k], Ty.Err) {
+      return f;
+    }
+    k = k + 1;
+  }
+  let cl = build_ginst_clone(mut ck, f, names, targs);
   ck.ginsts.push(GInst { f: f, home: home, targs: targs, clone: cl });
   // C-2a: the mint row — logged AT THE PUSH (the registry's own
   // growth order: the enclosing seat precedes the nested mints
@@ -1735,6 +1746,7 @@ fn instantiate_with(mut ck: Ck, f: Node, home: Module, names: Vec[string], targs
   let saved_labels = ck.labels;
   let saved_gps = ck.cur_gps;
   let saved_alt = ck.alt_home;
+  let saved_cdecl = ck.cur_decl;
   ck.locals = Vec.default();
   ck.scope_floor = 0;
   ck.labels = Vec.default();
@@ -1757,6 +1769,7 @@ fn instantiate_with(mut ck: Ck, f: Node, home: Module, names: Vec[string], targs
   ck.labels = saved_labels;
   ck.cur_gps = saved_gps;
   ck.alt_home = saved_alt;
+  ck.cur_decl = saved_cdecl;
   if ck.err != "" {
     let kept = ck.err;
     ck.err = "";
@@ -3883,6 +3896,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
       },
     }
     e.intr = id;
+    ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
     return Ty.Ptr(u8p);
   }
   if id == 2 {
@@ -3900,6 +3914,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
       },
     }
     e.intr = id;
+    ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
     return Ty.Unit;
   }
   if id == 3 {
@@ -3919,6 +3934,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
       },
     }
     e.intr = id;
+    ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
     return Ty.Ptr(u8p);
   }
   if id == 4 || id == 5 {
@@ -3949,6 +3965,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
       return Ty.Err;
     }
     e.intr = id;
+    ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
     return Ty.Unit;
   }
   if id == 6 {
@@ -3968,6 +3985,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
       },
     }
     e.intr = id;
+    ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
     return Ty.Unit;
   }
   if id == 7 || id == 8 {
@@ -3980,6 +3998,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
       return Ty.Err;
     }
     e.intr = id;
+    ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
     return Ty.I32;
   }
   if id == 9 {
@@ -3995,6 +4014,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
           return Ty.Err;
         }
         e.intr = id;
+        ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
         return els[0];
       },
       Ty.Err => {
@@ -4020,6 +4040,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
         }
         expr_ty(mut ck, e.args.get(1).get(), Option.Some(els[0]));
         e.intr = id;
+        ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
         return Ty.Unit;
       },
       Ty.Err => {
@@ -4048,6 +4069,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
       },
     }
     e.intr = id;
+    ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
     return a0;
   }
   if id == 12 {
@@ -4069,6 +4091,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
         match w {
           Ty.Ptr(wels) => {
             e.intr = id;
+            ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
             return w;
           },
           _ => {},
@@ -4085,6 +4108,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
       return Ty.Err;
     }
     e.intr = id;
+    ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
     return Ty.I32;
   }
   if id == 14 {
@@ -4094,6 +4118,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
     }
     expr_ty(mut ck, e.args.get(0).get(), Option.None);
     e.intr = id;
+    ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
     return Ty.I32;
   }
   // 9c-2 (§19.2): the native facts — no args, the target's own
@@ -4105,6 +4130,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
       return Ty.Err;
     }
     e.intr = id;
+    ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
     return Ty.I32;
   }
   // W.0.2.3j (§19.1): the v128 minimal set's typing
@@ -4126,6 +4152,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
       return Ty.Err;
     }
     e.intr = id;
+    ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
     return Ty.V128;
   }
   if id >= 20 && id <= 27 {
@@ -4172,9 +4199,11 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
         return Ty.Err;
       }
       e.intr = id;
+      ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
       return Ty.V128;
     }
     e.intr = id;
+    ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
     return match id {
       20 => Ty.I32,
       21 => Ty.I64,
@@ -4207,6 +4236,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
       },
     }
     e.intr = id;
+    ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
     return Ty.V128;
   }
   if id == 43 {
@@ -4225,6 +4255,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
       },
     }
     e.intr = id;
+    ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
     return Ty.V128;
   }
   if id == 44 {
@@ -4252,6 +4283,7 @@ fn intrinsic_ty(mut ck: Ck, mut e: Node, ns: string, nm: string, want: Option[Ty
       },
     }
     e.intr = id;
+    ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 3, ty: Ty.Err, aux: id, text: "" });
     return Ty.Unit;
   }
   return Ty.Err;
@@ -4505,7 +4537,7 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
                         // the node's source seat (tail_offs's law:
                         // the tree has no node identity), the one
                         // body-level mutation the walk applies
-                        ck.rec.texprs.push(CkSpan { off: e.span.off, ty: w });
+                        ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 1, ty: w, aux: 0, text: "" });
                         return w;
                       }
                     },
@@ -7814,6 +7846,7 @@ fn oin_try_freeze2(mut ck: Ck, e: Node, want: Ty) -> i32 {
   ck.locals.set(li, lo2);
   let mut letst2 = let_blks.get(let_idx).get();
   letst2.ty_ann = Option.Some(want);
+  ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: letst2.span.off, kind: 2, ty: want, aux: 0, text: "" });
   let_blks.set(let_idx, letst2);
   return 0;
 }
@@ -7863,6 +7896,7 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
         }
         // pin the tuple type (the types dump reads the node)
         s.ty_ann = Option.Some(dt);
+        ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: s.span.off, kind: 2, ty: dt, aux: 0, text: "" });
         if same(dt, Ty.Unit) {
           bail(mut ck, "unit cannot be bound");
           return;
@@ -7923,6 +7957,7 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
         // pin the inferred type (the types dump reads the node)
         if !ty_is_err(t) {
           s.ty_ann = Option.Some(t);
+          ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: s.span.off, kind: 2, ty: t, aux: 0, text: "" });
         }
       },
     }
@@ -8520,6 +8555,7 @@ fn tail_set_walk(n: Node, mut offs: Vec[u32]) {
   }
 }
 pub fn fn_check(mut ck: Ck, f: Node) {
+  ck.cur_decl = f.name;
   let mark = ck.locals.len();
   let mut gnames: Vec[string] = Vec.default();
   let mut gi: usize = 0;
@@ -9006,8 +9042,11 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
     ck.cur_mod = m;
     // C-2a: the module's collector span opens here (the record
     // never feeds back — pure observation, docs/check-cache.md
-    // §3) and closes at the loop's tail into ck.recs
+    // §3) and closes at the loop's tail into ck.recs; the warn
+    // base splits the flat stream at the boundary (schema 2: the
+    // module's own TEXTS ride, count alone cannot replay)
     ck.rec = new_ckrec(m.path);
+    let warn_base = ck.warns.len();
     fold_consts(mut ck, m);
     fold_statics(mut ck, m);
     let mut di: usize = 0;
@@ -9277,10 +9316,16 @@ pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
       }
       di = di + 1;
     }
-    // the collector's span closes: the flat warn stream splits by
-    // the boundary count, and the record moves to ck.recs in
+    // the collector's span closes: the module's warn texts splice
+    // off the flat stream, and the record moves to ck.recs in
     // g.modules order (the order-replay law's own frame)
-    ck.rec.warns = ck.warns.len() as u32;
+    {
+      let mut wi = warn_base;
+      while wi < ck.warns.len() {
+        ck.rec.warns.push(ck.warns.get(wi).get());
+        wi = wi + 1;
+      }
+    };
     ck.recs.push(ck.rec);
     mi = mi + 1;
   }

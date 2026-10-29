@@ -5,6 +5,7 @@
 // stay with the expression checker.
 use syms;
 use syms.Ck;
+use syms.CkNodeRow;
 use syms.bail;
 use syms.field_visible;
 use syms.field_pkg;
@@ -56,6 +57,7 @@ pub fn refine_bare_variant(mut ck: Ck, mut pat: Node, t: Ty) -> i32 {
                 let mut sg: Vec[string] = Vec.default();
                 sg.push(pat.name);
                 pat.segs = sg;
+                ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: pat.span.off, kind: 4, ty: Ty.Err, aux: 0, text: pat.name });
                 return 1;
               }
               i = i + 1;
@@ -118,6 +120,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
     // the types dump reads it (boot's law: the binder's row prints
     // the RESOLVED local type, never '<inferred>')
     pat.ty_ann = Option.Some(t);
+    ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: pat.span.off, kind: 2, ty: t, aux: 0, text: "" });
     declare(mut ck, pat.name, t, pat.is_mut);
     return;
   }

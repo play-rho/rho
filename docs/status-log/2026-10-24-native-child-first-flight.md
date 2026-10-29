@@ -15,6 +15,42 @@ index is [docs/status-log.md](../status-log.md); the roadmap index is
 
 ---
 
+### Session 100 (2026-10-30, early): C-2b-core — THE REPLAY ENGINE + the node-row discovery
+
+Writing the replay found what C-2a's mint survey had missed: the
+check walk pins INFERRED BINDER TYPES on Let and pattern nodes
+(ty_ann — including the oin freeze's re-pin), pins INTRINSIC ids
+on Call nodes (19 sites in expr_ty's resolution arms), and
+REWRITES bare path patterns to their variant form — and the
+LOWER reads all three (the freeze site's own comment: "the
+lowering's re-walk reads the pin"). The record grew the unified
+NODE-ROW stream (schema 3, one row kind per mutation class:
+texprs / ty_ann / intr / pat-variant, each addressed by decl
+name + span seat — fn_check now threads ck.cur_decl so a
+monomorphized clone's rows never alias its original's spans).
+The replay (ckcache.rec_replay) mirrors the mint site-for-site
+onto the LIVE parsed tree — folds put-if-absent, members
+re-derived through clone_default_member and registered, the
+stamps applied by impl seat, the ginst stream re-minted PURE
+through build_ginst_clone (extracted from instantiate_with's
+build arm; the re-check skipped, the record pins it validated)
+with inherits resolved against the live registry and dangling
+seats refusing loudly; a total expression walker (noresurrect's
+own shape) applies and VERIFIES every node row found its seat;
+statics/tests seat home-attributed; warn TEXTS re-append
+verbatim (a count cannot replay — schema 3's second change).
+driver.dump_types_of(ck) landed beside dump_types(path) as the
+proof lane. Proof: battery_ckcache 8/8 — the new
+replay-equals-cold row: fresh check_graph + replay vs the cold
+walk, TYPE DUMPS byte-equal, the ginst registry equal in seats
+order and clone shapes, fold/statics/tests tables equal, a
+foreign record refused on the module guard. The standing seven
+rows re-pinned on the node stream. CACHE_VER ck3; INC_VTAG
+4130090335330864500. The GATE and the driver hook — where the
+hit road's 12s check share halves — remain C-2b's second half.
+
+---
+
 ### Session 100 (2026-10-29, night II): C-2a — THE CHECK-RECORD MINT (inert)
 
 The check-cache arc's second cut, landed per §6's registered

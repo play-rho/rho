@@ -39,10 +39,20 @@ use check.CkFold;
 use check.CkNamed;
 use check.CkGraft;
 use check.CkPin;
-use check.CkSpan;
+use check.CkNodeRow;
 use check.CkGi;
 use check.StaticSym;
 use check.TestSym;
+use check.FnSym;
+use check.ModSyms;
+use check.build_ginst_clone;
+use check.clone_default_member;
+use check.GInst;
+use check.lookup_type;
+use check.syms_of;
+use check.targs_same;
+use check.targs_key;
+use ty.same;
 use lex;
 use std.io;
 use std.wasm.f64_bits;
@@ -1080,11 +1090,11 @@ pub struct DecRec {
   pub members: Vec[CkNamed],
   pub grafts: Vec[CkGraft],
   pub pins: Vec[CkPin],
-  pub texprs: Vec[CkSpan],
+  pub nodes: Vec[CkNodeRow],
   pub ginsts: Vec[CkGi],
   pub statics: Vec[StRow],
   pub tests: Vec[TsRow],
-  pub warns: u32,
+  pub warns: Vec[string],
 }
 // the composed view: the collector's streams plus the derived
 // statics/tests rows, one DecRec per module in g.modules order
@@ -1120,7 +1130,7 @@ pub fn dec_recs_of(ck: Ck) -> Result[Vec[DecRec], string] {
         ti = ti + 1;
       }
     };
-    out.push(DecRec { mod_path: rec.mod_path, folds: rec.folds, recv: rec.recv, members: rec.members, grafts: rec.grafts, pins: rec.pins, texprs: rec.texprs, ginsts: rec.ginsts, statics: sts, tests: tss, warns: rec.warns });
+    out.push(DecRec { mod_path: rec.mod_path, folds: rec.folds, recv: rec.recv, members: rec.members, grafts: rec.grafts, pins: rec.pins, nodes: rec.nodes, ginsts: rec.ginsts, statics: sts, tests: tss, warns: rec.warns });
     mi = mi + 1;
   }
   return Result.Ok(out);
@@ -1129,7 +1139,7 @@ pub fn dec_recs_of(ck: Ck) -> Result[Vec[DecRec], string] {
 // over everything before it (bit rot refuses; the reader is C-2b)
 pub fn rec_enc(rec: DecRec) -> Vec[u8] {
   let mut b: Vec[u8] = Vec.default();
-  kb_u8(mut b, 1);
+  kb_u8(mut b, 3);
   kb_str(mut b, rec.mod_path);
   kb_u32(mut b, rec.folds.len() as u32);
   {
@@ -1181,12 +1191,17 @@ pub fn rec_enc(rec: DecRec) -> Vec[u8] {
       i = i + 1;
     }
   };
-  kb_u32(mut b, rec.texprs.len() as u32);
+  kb_u32(mut b, rec.nodes.len() as u32);
   {
     let mut i: usize = 0;
-    while i < rec.texprs.len() {
-      kb_u32(mut b, rec.texprs.get(i).get().off);
-      ty_enc(mut b, rec.texprs.get(i).get().ty);
+    while i < rec.nodes.len() {
+      let nr = rec.nodes.get(i).get();
+      kb_str(mut b, nr.decl);
+      kb_u32(mut b, nr.off);
+      kb_u8(mut b, nr.kind);
+      ty_enc(mut b, nr.ty);
+      kb_u32(mut b, nr.aux as u32);
+      kb_str(mut b, nr.text);
       i = i + 1;
     }
   };
@@ -1229,7 +1244,14 @@ pub fn rec_enc(rec: DecRec) -> Vec[u8] {
       i = i + 1;
     }
   };
-  kb_u32(mut b, rec.warns);
+  kb_u32(mut b, rec.warns.len() as u32);
+  {
+    let mut i: usize = 0;
+    while i < rec.warns.len() {
+      kb_str(mut b, rec.warns.get(i).get());
+      i = i + 1;
+    }
+  };
   let mut h = r_init();
   {
     let mut i: usize = 0;
@@ -1268,10 +1290,10 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
     return Result.Err("ck: record checksum");
   }
   let mut r = CkRd { s: txt, at: 0, err: "" };
-  if kd_u8(mut r) != 1 {
+  if kd_u8(mut r) != 3 {
     return Result.Err("ck: record schema");
   }
-  let mut rec = DecRec { mod_path: kd_str(mut r), folds: Vec.default(), recv: Vec.default(), members: Vec.default(), grafts: Vec.default(), pins: Vec.default(), texprs: Vec.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: 0 };
+  let mut rec = DecRec { mod_path: kd_str(mut r), folds: Vec.default(), recv: Vec.default(), members: Vec.default(), grafts: Vec.default(), pins: Vec.default(), nodes: Vec.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default() };
   let nf = kd_u32(mut r) as usize;
   {
     let mut i: usize = 0;
@@ -1331,9 +1353,13 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
   {
     let mut i: usize = 0;
     while i < nt {
+      let decl = kd_str(mut r);
       let off = kd_u32(mut r);
+      let kind = kd_u8(mut r);
       let ty = ty_dec(mut r);
-      rec.texprs.push(CkSpan { off: off, ty: ty });
+      let aux = kd_u32(mut r) as i32;
+      let text = kd_str(mut r);
+      rec.nodes.push(CkNodeRow { decl: decl, off: off, kind: kind, ty: ty, aux: aux, text: text });
       i = i + 1;
     }
   };
@@ -1375,7 +1401,14 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
       i = i + 1;
     }
   };
-  rec.warns = kd_u32(mut r);
+  let nw = kd_u32(mut r) as usize;
+  {
+    let mut i: usize = 0;
+    while i < nw {
+      rec.warns.push(kd_str(mut r));
+      i = i + 1;
+    }
+  };
   if r.err != "" {
     return Result.Err(r.err);
   }
@@ -1420,4 +1453,774 @@ pub fn write_records(ck: Ck, ver: string, road: i32, threads: bool, setn: Vec[st
     mi = mi + 1;
   }
   return Result.Ok("ck records: " + format("{}", recs.len() as i64) + " files, " + format("{}", total as i64) + " bytes");
+}
+
+// ---- C-2b: THE REPLAY (the record applied onto the live tree) ---------------------------
+// The live-tree law (§3): a hit never reconstructs nodes from
+// bytes — the tree parses fresh, the record applies STAMPS onto
+// it, preserving every pointer-equality site for free. The walk
+// below mirrors the mint site-for-site; any drift (a missing
+// decl, a missing registry seat, a doubly-seated instance)
+// REFUSES LOUDLY and the caller falls back to the cold walk —
+// the miss-by-default law, inherited verbatim.
+// the texprs walker (noresurrect's own shape): every expression
+// seat under one decl, stamping Method nodes by span.off — the
+// rows carry the DECL's name because a monomorphized clone shares
+// the original body's spans and only the clone's nodes carry
+// stamps at cold check
+fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[bool]) {
+  if true {
+    // every row kind applies at its seat as the walk visits the
+    // node: texprs on Method nodes, ty_ann pins on Let/Pat nodes,
+    // intr pins on Call nodes, the pat-variant refinement on Path
+    // pattern nodes — row order per seat is apply order (the oin
+    // freeze's later row wins)
+    let mut i: usize = 0;
+    while i < rows.len() {
+      let row = rows.get(i).get();
+      if !applied.get(i).get() && row.decl == decl && row.off == n.span.off {
+        if row.kind == 1 && n.kind == NodeKind.Method {
+          n.texprs = Vec.default();
+          n.texprs.push(row.ty);
+          applied.set(i, true);
+        }
+        if row.kind == 2 && (n.kind == NodeKind.Let || n.kind == NodeKind.Path || n.kind == NodeKind.PatBind || n.kind == NodeKind.PatWild || n.kind == NodeKind.PatVariant || n.kind == NodeKind.PatStruct || n.kind == NodeKind.PatTuple || n.kind == NodeKind.PatLit || n.kind == NodeKind.PatOr) {
+          n.ty_ann = Option.Some(row.ty);
+          applied.set(i, true);
+        }
+        if row.kind == 3 && n.kind == NodeKind.Call {
+          n.intr = row.aux;
+          applied.set(i, true);
+        }
+        if row.kind == 4 && n.kind == NodeKind.Path {
+          n.kind = NodeKind.PatVariant;
+          let mut sg: Vec[string] = Vec.default();
+          sg.push(row.text);
+          n.segs = sg;
+          applied.set(i, true);
+        }
+      }
+      i = i + 1;
+    }
+  }
+  if n.kind == NodeKind.Field || n.kind == NodeKind.TupIx || n.kind == NodeKind.Index {
+    match n.lhs {
+      Option.Some(b) => {
+        stamp_rows(decl, mut b, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    if n.kind == NodeKind.Index {
+      match n.idx {
+        Option.Some(b2) => {
+          stamp_rows(decl, mut b2, rows, mut applied);
+        },
+        Option.None => {},
+      }
+    }
+    return;
+  }
+  if n.kind == NodeKind.Call {
+    match n.callee {
+      Option.Some(cl) => {
+        stamp_rows(decl, mut cl, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    let mut a3: usize = 0;
+    while a3 < n.args.len() {
+      stamp_rows(decl, mut n.args.get(a3).get(), rows, mut applied);
+      a3 = a3 + 1;
+    }
+    return;
+  }
+  if n.kind == NodeKind.Block {
+    let mut i: usize = 0;
+    while i < n.stmts.len() {
+      stamp_rows(decl, mut n.stmts.get(i).get(), rows, mut applied);
+      i = i + 1;
+    }
+    match n.tail {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Let {
+    match n.init {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    match n.rhs {
+      Option.Some(t2) => {
+        stamp_rows(decl, mut t2, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.If {
+    match n.cond {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    match n.then_blk {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    match n.else_blk {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.While || n.kind == NodeKind.Loop {
+    match n.cond {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    match n.body {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.For {
+    match n.init {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    match n.hi {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    match n.body {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Match {
+    match n.scrutinee {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    let mut i2: usize = 0;
+    while i2 < n.arms.len() {
+      stamp_rows(decl, mut n.arms.get(i2).get(), rows, mut applied);
+      i2 = i2 + 1;
+    }
+    return;
+  }
+  if n.kind == NodeKind.Arm {
+    match n.lhs {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    match n.guard {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    match n.body {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Return || n.kind == NodeKind.Defer || n.kind == NodeKind.ExprStmt || n.kind == NodeKind.Unsafe || n.kind == NodeKind.Q || n.kind == NodeKind.Panic || n.kind == NodeKind.WeakFrom || n.kind == NodeKind.Unary || n.kind == NodeKind.As || n.kind == NodeKind.ArrayRep {
+    match n.expr1 {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Binary {
+    match n.lhs {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    match n.rhs {
+      Option.Some(t2) => {
+        stamp_rows(decl, mut t2, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Closure {
+    match n.body {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Slice {
+    match n.lhs {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    match n.lo {
+      Option.Some(t2) => {
+        stamp_rows(decl, mut t2, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    match n.hi {
+      Option.Some(t3) => {
+        stamp_rows(decl, mut t3, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.StructLit {
+    let mut i3: usize = 0;
+    while i3 < n.fvals.len() {
+      stamp_rows(decl, mut n.fvals.get(i3).get(), rows, mut applied);
+      i3 = i3 + 1;
+    }
+    return;
+  }
+  if n.kind == NodeKind.Make {
+    match n.count {
+      Option.Some(t) => {
+        stamp_rows(decl, mut t, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    match n.fill {
+      Option.Some(t2) => {
+        stamp_rows(decl, mut t2, rows, mut applied);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.SliceLit || n.kind == NodeKind.Tuple || n.kind == NodeKind.PatOr || n.kind == NodeKind.PatTuple || n.kind == NodeKind.PatVariant || n.kind == NodeKind.PatStruct {
+    let mut i4: usize = 0;
+    while i4 < n.pats.len() {
+      stamp_rows(decl, mut n.pats.get(i4).get(), rows, mut applied);
+      i4 = i4 + 1;
+    }
+    if n.kind == NodeKind.PatVariant || n.kind == NodeKind.PatStruct {
+      let mut j4: usize = 0;
+      while j4 < n.fpats.len() {
+        stamp_rows(decl, mut n.fpats.get(j4).get(), rows, mut applied);
+        j4 = j4 + 1;
+      }
+    }
+    return;
+  }
+}
+// the ginst key's own parse (ck_decl_key's inverse)
+struct GiKey {
+  name: string,
+  owner: string,
+  home: string,
+  off: string,
+}
+fn gi_key_parse(key: string) -> GiKey {
+  let mut parts: Vec[string] = Vec.default();
+  let mut cur: Vec[u8] = Vec.default();
+  let mut i: usize = 0;
+  while i < len(key) {
+    if key[i] == 31 {
+      parts.push(str_from_bytes(cur.items(), cur.len() as i32));
+      cur = Vec.default();
+    } else {
+      cur.push(key[i]);
+    }
+    i = i + 1;
+  }
+  parts.push(str_from_bytes(cur.items(), cur.len() as i32));
+  let mut out = GiKey { name: "", owner: "", home: "", off: "" };
+  if parts.len() > 0 {
+    out.name = parts.get(0).get();
+  }
+  if parts.len() > 1 {
+    out.owner = parts.get(1).get();
+  }
+  if parts.len() > 2 {
+    out.home = parts.get(2).get();
+  }
+  if parts.len() > 3 {
+    out.off = parts.get(3).get();
+  }
+  return out;
+}
+// locate a decl by the identity key inside its home module: the
+// top-level decls first, then every impl's methods (a method
+// instance's decl lives inside its impl — 'default' under
+// impl[T] Default for Vec[T] is the canonical seat)
+fn find_decl_by_key(m: Module, k: GiKey) -> Option[Node] {
+  let mut di: usize = 0;
+  while di < m.pf.decls.len() {
+    let d = m.pf.decls.get(di).get();
+    if d.name == k.name && d.owner == k.owner && format("{}", d.span.off) == k.off {
+      return Option.Some(d);
+    }
+    if d.kind == NodeKind.ImplDecl {
+      let mut mi: usize = 0;
+      while mi < d.methods.len() {
+        let mf = d.methods.get(mi).get();
+        if mf.name == k.name && mf.owner == k.owner && format("{}", mf.span.off) == k.off {
+          return Option.Some(mf);
+        }
+        mi = mi + 1;
+      }
+    }
+    di = di + 1;
+  }
+  return Option.None;
+}
+// one module's record replayed onto the live tree; "" err = clean
+pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec) -> Result[Ck, string] {
+  if rec.mod_path != m.path {
+    return Result.Err("ck replay: the record's module drifted (" + rec.mod_path + " against " + m.path + ")");
+  }
+  ck.cur_mod = m;
+  // (1) the fold delta, put-if-absent in stream order
+  {
+    let mut i: usize = 0;
+    while i < rec.folds.len() {
+      let f = rec.folds.get(i).get();
+      if !ck.consts.has(f.name) {
+        ck.consts.put(f.name, f.val);
+      }
+      i = i + 1;
+    }
+  };
+  // (2) the impl index by span seat
+  let mut impl_seats: Vec[u32] = Vec.default();
+  let mut impls: Vec[Node] = Vec.default();
+  {
+    let mut di: usize = 0;
+    while di < m.pf.decls.len() {
+      let d = m.pf.decls.get(di).get();
+      if d.kind == NodeKind.ImplDecl {
+        impl_seats.push(d.span.off);
+        impls.push(d);
+      }
+      di = di + 1;
+    }
+  };
+  let find_impl = fn(owner: u32) -> Option[Node] {
+    let mut i: usize = 0;
+    while i < impls.len() {
+      if impl_seats.get(i).get() == owner {
+        return Option.Some(impls.get(i).get());
+      }
+      i = i + 1;
+    }
+    return Option.None;
+  };
+  // (3) the materialized members, re-derived from the live trait
+  {
+    let mut i: usize = 0;
+    while i < rec.members.len() {
+      let row = rec.members.get(i).get();
+      let mut d = match find_impl(row.owner) {
+        Option.Some(x) => x,
+        Option.None => {
+          return Result.Err("ck replay: impl seat " + format("{}", row.owner as i64) + " absent in " + m.path);
+        },
+      };
+      let mut tn = "";
+      if d.trait_segs.len() > 0 {
+        tn = d.trait_segs.get(0).get();
+      }
+      let ts = match lookup_type(ck, m, tn) {
+        Option.Some(x) => x,
+        Option.None => {
+          return Result.Err("ck replay: trait '" + tn + "' absent for the materialized member in " + m.path);
+        },
+      };
+      let mut mem: Option[Node] = Option.None;
+      {
+        let mut mi2: usize = 0;
+        while mi2 < ts.decl.members.len() {
+          if ts.decl.members.get(mi2).get().name == row.name {
+            mem = Option.Some(ts.decl.members.get(mi2).get());
+          }
+          mi2 = mi2 + 1;
+        }
+      };
+      let mm = match mem {
+        Option.Some(x) => x,
+        Option.None => {
+          return Result.Err("ck replay: trait member '" + row.name + "' absent in " + m.path);
+        },
+      };
+      let clone = clone_default_member(mm, d.target, row.ty);
+      d.methods.push(clone);
+      match syms_of(ck, m) {
+        Option.Some(ms0v) => {
+          let mut ms0 = ms0v;
+          let mut overs: Vec[FnSym] = Vec.default();
+          match ms0.fns.get(row.name) {
+            Option.Some(existing) => {
+              let mut j: usize = 0;
+              while j < existing.len() {
+                overs.push(existing.get(j).get());
+                j = j + 1;
+              }
+            },
+            Option.None => {},
+          }
+          overs.push(FnSym { f: clone, home: m });
+          ms0.fns.put(row.name, overs);
+        },
+        Option.None => {},
+      }
+      i = i + 1;
+    }
+  };
+  // (4) the receiver stamps, (5) the grafts, (6) the Self pins
+  {
+    let mut i: usize = 0;
+    while i < rec.recv.len() {
+      let row = rec.recv.get(i).get();
+      let d = match find_impl(row.owner) {
+        Option.Some(x) => x,
+        Option.None => {
+          return Result.Err("ck replay: impl seat absent (recv) in " + m.path);
+        },
+      };
+      let mut mf: Option[Node] = Option.None;
+      {
+        let mut k: usize = 0;
+        while k < d.methods.len() {
+          if d.methods.get(k).get().name == row.name {
+            mf = Option.Some(d.methods.get(k).get());
+          }
+          k = k + 1;
+        }
+      };
+      let mut f = match mf {
+        Option.Some(x) => x,
+        Option.None => {
+          return Result.Err("ck replay: method '" + row.name + "' absent for the receiver stamp in " + m.path);
+        },
+      };
+      if f.params.len() == 0 || f.params.get(0).get().name != "self" || f.params.get(0).get().ty != Option.None {
+        return Result.Err("ck replay: the receiver seat drifted for '" + row.name + "' in " + m.path);
+      }
+      f.params.get(0).get().ty = Option.Some(row.ty);
+      i = i + 1;
+    }
+  };
+  {
+    let mut i: usize = 0;
+    while i < rec.grafts.len() {
+      let row = rec.grafts.get(i).get();
+      let d = match find_impl(row.owner) {
+        Option.Some(x) => x,
+        Option.None => {
+          return Result.Err("ck replay: impl seat absent (graft) in " + m.path);
+        },
+      };
+      let mut mf: Option[Node] = Option.None;
+      {
+        let mut k: usize = 0;
+        while k < d.methods.len() {
+          if d.methods.get(k).get().name == row.name {
+            mf = Option.Some(d.methods.get(k).get());
+          }
+          k = k + 1;
+        }
+      };
+      let mut f = match mf {
+        Option.Some(x) => x,
+        Option.None => {
+          return Result.Err("ck replay: method '" + row.name + "' absent for the graft in " + m.path);
+        },
+      };
+      f.gparams.push(row.gp);
+      i = i + 1;
+    }
+  };
+  {
+    let mut i: usize = 0;
+    while i < rec.pins.len() {
+      let row = rec.pins.get(i).get();
+      let d = match find_impl(row.owner) {
+        Option.Some(x) => x,
+        Option.None => {
+          return Result.Err("ck replay: impl seat absent (pin) in " + m.path);
+        },
+      };
+      let mut mf: Option[Node] = Option.None;
+      {
+        let mut k: usize = 0;
+        while k < d.methods.len() {
+          if d.methods.get(k).get().name == row.name {
+            mf = Option.Some(d.methods.get(k).get());
+          }
+          k = k + 1;
+        }
+      };
+      let mut f = match mf {
+        Option.Some(x) => x,
+        Option.None => {
+          return Result.Err("ck replay: method '" + row.name + "' absent for the pin in " + m.path);
+        },
+      };
+      if row.sub == 4294967295 {
+        match f.ret {
+          Option.Some(_) => {
+            f.ret = Option.Some(row.ty);
+          },
+          Option.None => {
+            return Result.Err("ck replay: the ret seat drifted for '" + row.name + "' in " + m.path);
+          },
+        }
+      } else {
+        if row.sub as usize >= f.params.len() {
+          return Result.Err("ck replay: the param seat drifted for '" + row.name + "' in " + m.path);
+        }
+        match f.params.get(row.sub as usize).get().ty {
+          Option.Some(_) => {
+            f.params.get(row.sub as usize).get().ty = Option.Some(row.ty);
+          },
+          Option.None => {
+            return Result.Err("ck replay: a pin rode an untyped param for '" + row.name + "' in " + m.path);
+          },
+        }
+      }
+      i = i + 1;
+    }
+  };
+  // (7) the ginst stream in encounter order — the registry grows
+  // exactly as the cold walk grew it
+  let mut clones: Vec[Node] = Vec.default();
+  {
+    let mut i: usize = 0;
+    while i < rec.ginsts.len() {
+      let g = rec.ginsts.get(i).get();
+      let k = gi_key_parse(g.key);
+      // the registry probe (the dedupe law's own shape)
+      let mut seated = false;
+      {
+        let mut j: usize = 0;
+        while j < ck.ginsts.len() {
+          let gi = ck.ginsts.get(j).get();
+          if gi.f.name == k.name && gi.f.owner == k.owner && gi.home.path == k.home && format("{}", gi.f.span.off) == k.off && targs_same(gi.targs, g.targs) {
+            seated = true;
+          }
+          j = j + 1;
+        }
+      };
+      if g.mint {
+        if seated {
+          return Result.Err("ck replay: a mint row found its seat already taken (" + k.name + ") in " + m.path);
+        }
+        let mut home: Option[Module] = Option.None;
+        {
+          let mut j2: usize = 0;
+          while j2 < ck.g.modules.len() {
+            if ck.g.modules.get(j2).get().path == k.home {
+              home = Option.Some(ck.g.modules.get(j2).get());
+            }
+            j2 = j2 + 1;
+          }
+        };
+        let hm = match home {
+          Option.Some(x) => x,
+          Option.None => {
+            return Result.Err("ck replay: the instance's home module '" + k.home + "' is absent");
+          },
+        };
+        let f = match find_decl_by_key(hm, k) {
+          Option.Some(x) => x,
+          Option.None => {
+            return Result.Err("ck replay: the instance's decl '" + k.name + "' is absent in " + k.home);
+          },
+        };
+        // the construction names: a plain generic fn carries its
+        // own; a generic-owner method carries the OWNER's (the
+        // receiver-args law — instantiate/instantiate_method's own
+        // split)
+        let mut names: Vec[string] = Vec.default();
+        if k.owner == "" {
+          let mut q: usize = 0;
+          while q < f.gparams.len() {
+            names.push(f.gparams.get(q).get().name);
+            q = q + 1;
+          }
+        } else {
+          match lookup_type(ck, m, k.owner) {
+            Option.Some(ots) => {
+              let mut q2: usize = 0;
+              while q2 < ots.decl.gparams.len() {
+                names.push(ots.decl.gparams.get(q2).get().name);
+                q2 = q2 + 1;
+              }
+            },
+            Option.None => {
+              return Result.Err("ck replay: the owner type '" + k.owner + "' is absent for the instance");
+            },
+          }
+        }
+        let cl = build_ginst_clone(mut ck, f, names, g.targs);
+        ck.ginsts.push(GInst { f: f, home: hm, targs: g.targs, clone: cl });
+        clones.push(cl);
+      } else {
+        if !seated {
+          return Result.Err("ck replay: an inherit row's seat is absent (" + k.name + ") — the earlier module changed; the module re-checks live");
+        }
+      }
+      i = i + 1;
+    }
+  };
+  // (8) the texprs stamps, by decl name + span seat — the module's
+  // own fns/methods/test wrappers plus THIS span's minted clones
+  {
+    let mut applied: Vec[bool] = Vec.default();
+    {
+      let mut i: usize = 0;
+      while i < rec.nodes.len() {
+        applied.push(false);
+        i = i + 1;
+    }
+    };
+    {
+      let mut di: usize = 0;
+      while di < m.pf.decls.len() {
+        let d = m.pf.decls.get(di).get();
+        if d.kind == NodeKind.Fn {
+          match d.body {
+            Option.Some(b) => {
+              stamp_rows(d.name, mut b, rec.nodes, mut applied);
+            },
+            Option.None => {},
+          }
+        }
+        if d.kind == NodeKind.ImplDecl {
+          let mut k: usize = 0;
+          while k < d.methods.len() {
+            let mf = d.methods.get(k).get();
+            match mf.body {
+              Option.Some(b) => {
+                stamp_rows(mf.name, mut b, rec.nodes, mut applied);
+              },
+              Option.None => {},
+            }
+            k = k + 1;
+          }
+        }
+        if d.kind == NodeKind.TestDecl {
+          match d.body {
+            Option.Some(b) => {
+              stamp_rows("$test", mut b, rec.nodes, mut applied);
+            },
+            Option.None => {},
+          }
+        }
+        di = di + 1;
+      }
+    };
+    {
+      let mut ci: usize = 0;
+      while ci < clones.len() {
+        let cl = clones.get(ci).get();
+        match cl.body {
+          Option.Some(b) => {
+            stamp_rows(cl.name, mut b, rec.nodes, mut applied);
+          },
+          Option.None => {},
+        }
+        ci = ci + 1;
+      }
+    };
+    {
+      let mut i: usize = 0;
+      while i < applied.len() {
+        if !applied.get(i).get() {
+          return Result.Err("ck replay: a node row never found its seat (" + rec.nodes.get(i).get().decl + "@" + format("{}", rec.nodes.get(i).get().off as i64) + " kind " + format("{}", rec.nodes.get(i).get().kind as i64) + ") in " + m.path);
+        }
+        i = i + 1;
+      }
+    };
+  };
+  // (9) the statics and tests rows (home-attributed at the live
+  // module; the test's decl located by seat)
+  {
+    let mut i: usize = 0;
+    while i < rec.statics.len() {
+      let st = rec.statics.get(i).get();
+      ck.statics.push(StaticSym { name: st.name, home: m, ty: st.ty, val: st.val });
+      i = i + 1;
+    }
+  };
+  {
+    let mut i: usize = 0;
+    while i < rec.tests.len() {
+      let ts = rec.tests.get(i).get();
+      let mut found: Option[Node] = Option.None;
+      {
+        let mut di: usize = 0;
+        while di < m.pf.decls.len() {
+          let d = m.pf.decls.get(di).get();
+          if d.kind == NodeKind.TestDecl && d.span.off == ts.off {
+            found = Option.Some(d);
+          }
+          di = di + 1;
+        }
+      };
+      match found {
+        Option.Some(d) => {
+          ck.tests.push(TestSym { name: ts.name, home: m, decl: d });
+        },
+        Option.None => {
+          return Result.Err("ck replay: the test decl '" + ts.name + "' is absent in " + m.path);
+        },
+      }
+      i = i + 1;
+    }
+  };
+  // (10) the module's own warn texts, re-appended verbatim
+  {
+    let mut i: usize = 0;
+    while i < rec.warns.len() {
+      ck.warns.push(rec.warns.get(i).get());
+      i = i + 1;
+    }
+  };
+  return Result.Ok(ck);
 }

@@ -151,11 +151,26 @@ pub struct CkPin {
   pub sub: u32,
   pub ty: Ty,
 }
-// a texprs stamp keyed by the node's source seat (span.off —
-// order-free at replay: the addressing is the identity)
-pub struct CkSpan {
+// a body-level NODE row keyed by the node's source seat (span.off)
+// inside ONE enclosing decl (its name — a monomorphized clone
+// shares the original body's spans, and only the CLONE's nodes
+// are stamped at cold check; the decl name disambiguates at
+// replay). Four kinds, every mutation the walk applies to body
+// nodes (the dump and the lower both read them):
+// 1 texprs — the §25 instance stamp on a Method node (ty)
+// 2 ty_ann — an inferred/pinned binder type on a Let or Pat node
+//   (ty; the oin freeze's rewrite rides as a later row — row
+//   order per seat is apply order)
+// 3 intr — the intrinsic id pinned on a Call node (aux)
+// 4 pat-variant — a bare path pattern refined to its variant
+//   (text = the variant name; the node's kind becomes PatVariant)
+pub struct CkNodeRow {
+  pub decl: string,
   pub off: u32,
+  pub kind: u8,
   pub ty: Ty,
+  pub aux: i32,
+  pub text: string,
 }
 // one ginst stream row: mint (this module's span seated the
 // instance — the clone re-mints pure at replay, its own stamps
@@ -176,14 +191,14 @@ pub struct CkRec {
   pub recv: Vec[CkNamed],
   pub members: Vec[CkNamed],
   pub grafts: Vec[CkGraft],  pub pins: Vec[CkPin],
-  pub texprs: Vec[CkSpan],
+  pub nodes: Vec[CkNodeRow],
   pub ginsts: Vec[CkGi],
-  // the module's warn count at its boundary (warns are a flat
-  // first-decl-order stream on ck; the count splits it per module)
-  pub warns: u32,
+  // the module's own warn TEXTS (the flat first-decl-order stream
+  // on ck, split per module — replay re-appends them verbatim)
+  pub warns: Vec[string],
 }
 pub fn new_ckrec(mod_path: string) -> CkRec {
-  return CkRec { mod_path: mod_path, folds: Vec.default(), recv: Vec.default(), members: Vec.default(), grafts: Vec.default(), pins: Vec.default(), texprs: Vec.default(), ginsts: Vec.default(), warns: 0 };
+  return CkRec { mod_path: mod_path, folds: Vec.default(), recv: Vec.default(), members: Vec.default(), grafts: Vec.default(), pins: Vec.default(), nodes: Vec.default(), ginsts: Vec.default(), warns: Vec.default() };
 }
 // the decl-identity key (instantiate_with's dedupe law, as one
 // string): name + owner + home path + the decl's span offset — a
@@ -283,6 +298,10 @@ pub struct Ck {
   // C-2b's)
   pub rec: CkRec,
   pub recs: Vec[CkRec],
+  // C-2b: the decl under check (fn_check sets it; a monomorphized
+  // clone's re-check rebinds it to the clone's name — the texprs
+  // rows' decl addressing rides it)
+  pub cur_decl: string,
 }
 // 11a-r2's nested-demand reach: one block-iteration frame on the
 // checker's chain (Ck.oin_frames) — blk is the block node itself
@@ -528,7 +547,7 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
   return Result.Ok(m);
 }
 pub fn check_graph(g: Graph) -> Result[Ck, string] {
-  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map.default(), cur_mod: g.root, tail_offs: Vec.default(), locals: Vec.default(), scope_floor: 0, err: "", err2: "", cur_ret: Ty.Unit, labels: Vec.default(), cur_gps: Vec.default(), alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default(), warns_on: true, in_unsafe: false, road: 0, let_pat: false, cur_blk: Vec.default(), cur_blk_i: 0, oin_frames: Vec.default(), rec: new_ckrec(""), recs: Vec.default() };
+  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map.default(), cur_mod: g.root, tail_offs: Vec.default(), locals: Vec.default(), scope_floor: 0, err: "", err2: "", cur_ret: Ty.Unit, labels: Vec.default(), cur_gps: Vec.default(), alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default(), warns_on: true, in_unsafe: false, road: 0, let_pat: false, cur_blk: Vec.default(), cur_blk_i: 0, oin_frames: Vec.default(), rec: new_ckrec(""), recs: Vec.default(), cur_decl: "" };
   match install_prelude(mut ck) {
     Result.Ok(p) => {
       ck.prelude = p;

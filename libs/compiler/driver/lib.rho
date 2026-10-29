@@ -162,7 +162,7 @@ pub use fmt.g17;
 // element today; the lower-side cache joins when incremental
 // lands. Bumped at EVERY landing (one bump refuses both caches
 // whole).
-pub const CACHE_VER: string = "ck2";
+pub const CACHE_VER: string = "ck3";
 pub enum Verb {
   Build,
   Check,
@@ -6677,6 +6677,24 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
     },
   }
 }
+// C-2b: the dump over a GIVEN ck (the replay's own proof row —
+// the replayed tree's type map byte-compared against the cold
+// walk's; dump_types(path) is the cold lane's own entry)
+pub fn dump_types_of(ck: Ck) -> string {
+  let mut out = "";
+  let mut mi: usize = 0;
+  while mi < ck.g.modules.len() {
+    let m = ck.g.modules.get(mi).get();
+    out = out + "module " + m.path + "\n";
+    let mut di: usize = 0;
+    while di < m.pf.decls.len() {
+      out = dump_types_decl_ck(out, m.pf.decls.get(di).get(), ck);
+      di = di + 1;
+    }
+    mi = mi + 1;
+  }
+  return out;
+}
 pub fn dump_types(path: string) -> string {
   match modsys.load(path) {
     Result.Err(e) => {
@@ -6693,19 +6711,7 @@ pub fn dump_types(path: string) -> string {
               return "checkerror " + e;
             },
             Result.Ok(ck) => {
-              let mut out = "";
-              let mut mi: usize = 0;
-              while mi < ck.g.modules.len() {
-                let m = ck.g.modules.get(mi).get();
-                out = out + "module " + m.path + "\n";
-                let mut di: usize = 0;
-                while di < m.pf.decls.len() {
-                  out = dump_types_decl_ck(out, m.pf.decls.get(di).get(), ck);
-                  di = di + 1;
-                }
-                mi = mi + 1;
-              }
-              return out;
+              return dump_types_of(ck);
             },
           }
         },
