@@ -425,7 +425,14 @@ byte-law pair discipline:
   WALKER-SHIFT column (the probe as a standing harness law:
   riders keep their hits, ids re-seated, incremental == cold,
   exec clean through the new walker) plus the whole pair suite
-  re-flown.
+  re-flown, and the tree-scale pair — now a standing TOOL
+  (`tools/inc-tree-pair.sh`: cold INC:0 / mint / hit / noscar,
+  the byte law x4, whole-ride greps, per-column wall seconds,
+  the store composition, a per-column kill cap): cold 208s ==
+  mint 89s == hit 27s == noscar 85s BYTES-IDENTICAL x4, every
+  cache riding whole (lower 2534/2534, rewrite 2534/2534, isel
+  2699/2699), the hit road 7.7x over cold and the rebase's own
+  cost inside the noise (cut 3's hit was 28s).
 
 Named risks, held honestly: the 34-byte residue class (two movz
 immediates + the signature cascade, session 94's close-out) says the

@@ -15,6 +15,47 @@ index is [docs/status-log.md](../status-log.md); the roadmap index is
 
 ---
 
+### Session 100 (2026-10-29, night): I-4 cut 4 LANDED (the id rows) + the tree pair as a standing tool
+
+Cut 4 — THE ID ROWS — landed as `3b3216b` after a full review
+and re-proof of the previous session's uncommitted draft: the
+sidecar's fns carry WalkStamp/WalkStampId/WalkStampReg/EqStep/
+HashStep ids that are POSITIONS in the walker/slice-elem/cmp
+tables, and a REACHED struct inserted early shifts every walker
+id past it — the riders' sidecars served stale positions through
+every cache (the red probe: 23 of 25 items rode, the bytes
+differed from cold). The fix lifts the tag-8 law to the sidecar
+(schema 2): the mint logs one IncInh row (kind, key, content
+digest) per id-bearing site through the live tables; the
+interleave REBASES each id before the literal patch (content
+drift refuses loudly — the state digest's backstop; a position
+move re-seats silently), a row-count drift refuses, and old
+sidecars refuse on the schema byte (a silent miss, self-healing).
+One harness defect closed with it: inc-pair's fail() deleted the
+tmp dir BEFORE the edit columns' EXIT traps restored their
+fixtures — the tmp dir now survives a failure on purpose.
+Proofs re-run whole: battery_irser 5/5, battery_inc 6/6, inc-pair
+GREEN with the new WALKER-SHIFT column standing (ids re-seated,
+riders keep their hits, incremental == cold, exec clean).
+
+The tree-scale pair, hand-flown by every session since I-3,
+landed as a TOOL (`tools/inc-tree-pair.sh`, the same law as
+inc-pair at fixture scale): four columns (cold INC:0 / mint /
+hit / noscar — records stay, rw_*+asm_* erased), the byte law
+x4, whole-ride greps, per-column wall seconds, the store's
+composition counts, a per-column kill cap (default 900s). Its
+first flight IS cut 4's missing tree-scale proof: **cold 208s ==
+mint 89s == hit 27s == noscar 85s BYTES-IDENTICAL x4**, every
+cache riding whole (lower 2534/2534, rewrite 2534/2534, isel
+2699/2699 — the synth fns' fragments ride too on a no-edit
+road), the store 2534 rec + 2534 rw + 2699 asm + warm +
+manifest, the hit road 7.7x over cold. The cut-4 rebase cost is
+inside the noise (hit 28s → 27s against cut 3). The row names
+the next lever honestly: of the 27s hit road, check is ~12s
+(docs/check-cache.md C-2's own target) and the isel+macho merge
+tail ~10s.
+
+---
 ---
 (the pre-95 landed record — the Fn2 seat arc, sessions 88–94 — moved
 verbatim to
