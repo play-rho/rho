@@ -387,6 +387,20 @@ byte-law pair discipline:
   "isel-from-cache" on the hit column, the byte law whole, and
   the self-tree TIMING ROW (the isel+macho share measured
   before and after).
+  **Cut 3 — THE EDGE LISTS (algorithmic, no cache)**: the
+  reachability BFS dequeued each name by scanning the WHOLE fn
+  table per dequeue (O(queue × funcs) string compares, ~6.7M at
+  tree scale) with a second linear seen-scan per edge; one
+  linear pass now builds the name index (first occurrence wins
+  — the sig table's own by-name law) and each fn's
+  Call/FnRef/CloRef edge list in inst order, and the BFS walks
+  lists by map probe — the discovery order and the dynamic
+  dedup preserved exactly (repeats ride the lists, the seen map
+  dedups at discovery, the seat of every push unchanged). The
+  belt grows its own meter ("native: reach (N fns)") for the
+  next profiling pass. Proof: the byte law whole (the ordered
+  list is the BFS's own product — any order drift moves every
+  artifact) plus the pair suite + the TIMING ROW.
 
 Named risks, held honestly: the 34-byte residue class (two movz
 immediates + the signature cascade, session 94's close-out) says the

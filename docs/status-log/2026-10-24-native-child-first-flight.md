@@ -21,6 +21,27 @@ verbatim to
 [2026-10-24--10-27-fn2-arc-record.md](2026-10-24--10-27-fn2-arc-record.md)
 at the 1,400-line soft cut, session 97)
 
+### Session 99 (2026-10-29, evening, III): I-4 cut 3 — THE EDGE LISTS (the reachability BFS was quadratic)
+
+The registered per-fn edge lists, landed as a pure algorithmic
+cut (no cache): the BFS dequeued each name by scanning the
+WHOLE fn table per dequeue — O(queue × funcs) string compares,
+~6.7M at tree scale — plus a second linear seen-scan per edge;
+one linear pass now builds the name index (first occurrence
+wins, the sig table's own by-name law) and each fn's
+Call/FnRef/CloRef edge list in inst order, and the BFS walks
+lists by map probe. The discovery order and the dynamic dedup
+are preserved exactly (repeats ride the lists, the seen map
+dedups at discovery, every push keeps its seat) — the proof is
+the byte law itself: any order drift in `ordered` moves every
+artifact. The belt grows its own meter ("native: reach (N
+fns)"). Proofs: battery_irser 5/5, battery_inc 6/6, inc-pair
+GREEN x18, and the self-tree pair at 2529 items: cold 276s ==
+mint 285s == hit 28s == noscar 112s BYTES-IDENTICAL x4 — the
+hit road 36s → 28s (the belt's 9s share was mostly the BFS),
+every cache riding whole (2529/2529/2529/2692). INC_VTAG
+14883923134468651252; the child re-minted (wasmtime lane).
+
 ### Session 99 (2026-10-29, evening, II): I-4 cut 2 — THE ASM-FRAGMENT CACHE (the isel's own 49s share comes home)
 
 Profile-first: the 75s full-hit road split check 12s / read

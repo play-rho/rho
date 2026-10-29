@@ -1319,95 +1319,99 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                   }
                 },
               }
-              // reachability from the entry (BFS over Call
-              // targets; the prelude's dead fns drop out). The
-              // walkers seed the queue too — they ride the image's
+              // reachability from the entry (BFS over the EDGE
+              // LISTS — I-4 cut 3: one linear pass builds the name
+              // index (first occurrence wins — the sig table's own
+              // by-name law) and each fn's Call/FnRef/CloRef
+              // targets in inst order; the dequeue walk is then
+              // map probes, not the old O(queue × funcs) name
+              // scans over the whole fn table). The walkers seed
+              // the queue too — they ride the image's
               // INDIRECT-call surface (the bss table), so no Call
               // edge ever names them, but their drop hooks pull
               // user fns
+              eprintf("native: reach ({} fns)\n", funcs.len() as i64);
               let entry = path + ".main";
               let mut ordered: Vec[IrFunc] = Vec.default();
-              let mut seen: Vec[string] = Vec.default();
+              let mut seen: Map[i32, string] = Map.default();
               let mut queue: Vec[string] = Vec.default();
               queue.push(entry);
-              seen.push(entry);
+              seen.put(entry, 1);
               {
                 let mut wi2: usize = 0;
                 while wi2 < wslots.len() {
                   queue.push(wslots.get(wi2).get().fn_name);
-                  seen.push(wslots.get(wi2).get().fn_name);
+                  seen.put(wslots.get(wi2).get().fn_name, 1);
                   wi2 = wi2 + 1;
+                }
+              };
+              // the index + the edge lists (one pass, inst order,
+              // repeats kept — the BFS's seen map does the dynamic
+              // dedup, exactly as the scan it replaces)
+              let mut nidx: Map[usize, string] = Map.default();
+              let mut edges: Vec[Vec[string]] = Vec.default();
+              {
+                let mut fi2: usize = 0;
+                while fi2 < funcs.len() {
+                  let f2 = funcs.get(fi2).get();
+                  match nidx.get(f2.name) {
+                    Option.Some(_) => {},
+                    Option.None => {
+                      nidx.put(f2.name, fi2);
+                    },
+                  }
+                  let mut mine: Vec[string] = Vec.default();
+                  let mut bi3: usize = 0;
+                  while bi3 < f2.blocks.len() {
+                    let b3 = f2.blocks.get(bi3).get();
+                    let mut ii3: usize = 0;
+                    while ii3 < b3.insts.len() {
+                      match b3.insts.get(ii3).get().op {
+                        IrOp.Call(tn, _) => {
+                          mine.push(tn);
+                        },
+                        // defect 3's own edges: the FnRef names the
+                        // trampoline after the rewrite; a CloRef
+                        // names the closure body itself
+                        IrOp.FnRef(tn) => {
+                          mine.push(tn);
+                        },
+                        IrOp.CloRef(tn, _) => {
+                          mine.push(tn);
+                        },
+                        _ => {},
+                      }
+                      ii3 = ii3 + 1;
+                    }
+                    bi3 = bi3 + 1;
+                  }
+                  edges.push(mine);
+                  fi2 = fi2 + 1;
                 }
               };
               let mut head: usize = 0;
               while head < queue.len() {
                 let want = queue.get(head).get();
                 head = head + 1;
-                let mut fi2: usize = 0;
-                while fi2 < funcs.len() {
-                  if funcs.get(fi2).get().name == want {
-                    let f2 = funcs.get(fi2).get();
-                    let mut bi3: usize = 0;
-                    while bi3 < f2.blocks.len() {
-                      let b3 = f2.blocks.get(bi3).get();
-                      let mut ii3: usize = 0;
-                      while ii3 < b3.insts.len() {
-                        match b3.insts.get(ii3).get().op {
-                          IrOp.Call(tn, _) => {
-                            let mut known2 = false;
-                            let mut si3: usize = 0;
-                            while si3 < seen.len() {
-                              if seen.get(si3).get() == tn {
-                                known2 = true;
-                              }
-                              si3 = si3 + 1;
-                            }
-                            if !known2 {
-                              seen.push(tn);
-                              queue.push(tn);
-                            }
-                          },
-                          // defect 3: the fn-value edges pull their
-                          // targets too (the FnRef names the
-                          // trampoline after the rewrite; a CloRef
-                          // names the closure body itself)
-                          IrOp.FnRef(tn) => {
-                            let mut knownf = false;
-                            let mut sf3: usize = 0;
-                            while sf3 < seen.len() {
-                              if seen.get(sf3).get() == tn {
-                                knownf = true;
-                              }
-                              sf3 = sf3 + 1;
-                            }
-                            if !knownf {
-                              seen.push(tn);
-                              queue.push(tn);
-                            }
-                          },
-                          IrOp.CloRef(tn, _) => {
-                            let mut knownc = false;
-                            let mut sc3: usize = 0;
-                            while sc3 < seen.len() {
-                              if seen.get(sc3).get() == tn {
-                                knownc = true;
-                              }
-                              sc3 = sc3 + 1;
-                            }
-                            if !knownc {
-                              seen.push(tn);
-                              queue.push(tn);
-                            }
-                          },
-                          _ => {},
-                        }
-                        ii3 = ii3 + 1;
+                match nidx.get(want) {
+                  Option.Some(fi4) => {
+                    let f2 = funcs.get(fi4).get();
+                    let mine = edges.get(fi4).get();
+                    let mut ei5: usize = 0;
+                    while ei5 < mine.len() {
+                      let tn = mine.get(ei5).get();
+                      match seen.get(tn) {
+                        Option.Some(_) => {},
+                        Option.None => {
+                          seen.put(tn, 1);
+                          queue.push(tn);
+                        },
                       }
-                      bi3 = bi3 + 1;
+                      ei5 = ei5 + 1;
                     }
                     ordered.push(f2);
-                  }
-                  fi2 = fi2 + 1;
+                  },
+                  Option.None => {},
                 }
               }
               if ordered.len() == 0 {
@@ -2942,7 +2946,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 8160757949104947909;
+pub const INC_VTAG: u64 = 14883923134468651252;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;
