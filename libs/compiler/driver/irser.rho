@@ -2299,19 +2299,23 @@ pub fn fence_scan(txt: string, mut body: Vec[u8]) -> string {
 }
 // ---- the I-4 cut-1 sidecar: the post-REWRITE record (rw_<key>) ----
 // The rewrite chain's per-item product (the print-rewritten,
-// rc-rewritten, statics-rewritten, call-fixed fns) plus the
-// per-call print-literal sequence that pins its pool offsets.
-// The pool's offsets are first-use over the merged funcs; a miss
-// anywhere shifts the tail, so the read PATCHES each cached
-// mac.print immediate from the re-derived pool (the per-call
-// list walks in encounter order, repeats included — a literal
-// used twice in an item is one pool seat and two calls)
-// schema: u8 1; u32 fn count; per fn (u32 len + ser_irfn) +
-// u32 per-call literal count + the strings; the shared fence
-// wraps the body
-pub fn rw_rec_build(fns: Vec[IrFunc], lits: Vec[string]) -> Vec[u8] {
+// rc-rewritten, statics-rewritten, call-fixed fns) plus its two
+// positional belts: the per-call print-literal sequence (pool
+// offsets re-seat at read — a miss anywhere shifts the tail) and
+// THE ID ROWS (schema 2, cut 4's soundness fix): the fns carry
+// WalkStamp/WalkStampId/WalkStampReg/EqStep/HashStep ids that are
+// POSITIONS in the walker/slice-elem/cmp tables — the fragment's
+// own tag-8 rebase never reaches them (the sidecar REPLACES the
+// fragment), so every id-bearing site logs an IncInh row (the
+// tag-8 shape: kind, key, content digest) and the read REBASES
+// the ids against the live tables (a walker inserted earlier
+// shifts the tail; ids are position, never identity)
+// schema: u8 2; u32 fn count; per fn (u32 len + ser_irfn) +
+// u32 per-call literal count + the strings + u32 id-row count +
+// the rows; the shared fence wraps the body
+pub fn rw_rec_build(fns: Vec[IrFunc], lits: Vec[string], ids: Vec[IncInh]) -> Vec[u8] {
   let mut body: Vec[u8] = Vec.default();
-  ser_u8(mut body, 1);
+  ser_u8(mut body, 2);
   ser_u32(mut body, fns.len() as u32);
   let mut fi: usize = 0;
   while fi < fns.len() {
@@ -2331,11 +2335,20 @@ pub fn rw_rec_build(fns: Vec[IrFunc], lits: Vec[string]) -> Vec[u8] {
     ser_str(mut body, lits.get(li).get());
     li = li + 1;
   }
+  ser_u32(mut body, ids.len() as u32);
+  let mut ii: usize = 0;
+  while ii < ids.len() {
+    let row = ids.get(ii).get();
+    ser_u8(mut body, row.kind);
+    ser_str(mut body, row.key);
+    ser_u64(mut body, row.cdig);
+    ii = ii + 1;
+  }
   return fence_build(body);
 }
 // the sidecar's decode: "" on a clean stop; the fence refuses
 // rot (the caller turns any refusal into a silent miss)
-pub fn rw_rec_scan(txt: string, mut fns: Vec[IrFunc], mut lits: Vec[string]) -> string {
+pub fn rw_rec_scan(txt: string, mut fns: Vec[IrFunc], mut lits: Vec[string], mut ids: Vec[IncInh]) -> string {
   let mut bodyb: Vec[u8] = Vec.default();
   let fe = fence_scan(txt, mut bodyb);
   if fe != "" {
@@ -2344,7 +2357,7 @@ pub fn rw_rec_scan(txt: string, mut fns: Vec[IrFunc], mut lits: Vec[string]) -> 
   let bvv = bodyb.items();
   let bs = str_from_bytes(bvv, bodyb.len() as i32);
   let mut r = rd_new(bs);
-  if rd_u8(mut r) != 1 {
+  if rd_u8(mut r) != 2 {
     return "rw: schema";
   }
   let nf = rd_u32(mut r);
@@ -2368,6 +2381,18 @@ pub fn rw_rec_scan(txt: string, mut fns: Vec[IrFunc], mut lits: Vec[string]) -> 
   while li < nl {
     lits.push(rd_str(mut r));
     li = li + 1;
+  }
+  let ni = rd_u32(mut r);
+  let mut ii: u32 = 0;
+  while ii < ni {
+    let kind = rd_u8(mut r);
+    let key = rd_str(mut r);
+    let cdig = rd_u64(mut r);
+    if r.err != "" {
+      return "rw: id row corrupt";
+    }
+    ids.push(IncInh { kind: kind, key: key, cdig: cdig });
+    ii = ii + 1;
   }
   if r.err != "" || r.at != len(bs) {
     return "rw: trailing bytes";

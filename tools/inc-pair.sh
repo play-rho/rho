@@ -30,7 +30,11 @@ if [ ! -x "$CHILD" ]; then
 fi
 req() { printf '%s\n' "$@" > build/selfcli.txt; }
 run_child() { "$CHILD" >/dev/null 2>"$TMP/err"; RC=$?; cat "$TMP/err" >&2; return "$RC"; }
-fail() { echo "inc-pair: FAIL: $1" >&2; rm -rf "$TMP"; exit 1; }
+# the tmp dir SURVIVES a failure on purpose: the edit columns'
+# EXIT traps restore their fixtures AFTER this exit — deleting the
+# restore sources first would leave the tree edited (the walkshift
+# column's own find, session 99)
+fail() { echo "inc-pair: FAIL: $1" >&2; exit 1; }
 TMP=$(mktemp -d /tmp/inc-pair.XXXXXX)
 for FX in tests/eq/hash_law_test.rho tests/ir/native102.rho; do
   ART="${FX%.rho}.mac-arm64"
@@ -183,6 +187,65 @@ xcol addfn tests/inc/sig_edit_test.rho tests/inc/callee.rho "42" dead
 # at i32 — a new layout entry, every walker id past it shifts);
 # the module restored is the entry's own
 xcol ginst tests/inc/sig_edit_test.rho tests/inc/callee.rho "42" partial
+# the walker-shift column (I-4 cut 4's own law): an edit that
+# inserts a REACHED struct (a new walker registering EARLY) shifts
+# every walker id past it — the riders' sidecars and asm fragments
+# carry POSITION ids, and the id rows must re-seat them (the red
+# probe: 23 of 25 items rode the caches and the artifact's bytes
+# DIFFERED from the cold rebuild — the hole was real). Two files
+# edit (the module + the entry's reach of the new fn), one trap
+# restores both; the riders must KEEP their hits (the extent +
+# consult laws) and the bytes must stand.
+{
+  CN2=walkshift
+  rm -rf build/inc && mkdir -p build/inc
+  echo "== walkshift (shape.rho gains a reached struct before S)"
+  req build tests/inc/shape_edit_test.rho TARGET:native-mac-arm64 PARK:4 INC:0
+  run_child || fail "$CN2 cold build"
+  cp tests/inc/shape_edit_test.mac-arm64 "$TMP/$CN2.a.bin"
+  req build tests/inc/shape_edit_test.rho TARGET:native-mac-arm64 PARK:4
+  run_child || fail "$CN2 mint build"
+  req build tests/inc/shape_edit_test.rho TARGET:native-mac-arm64 PARK:4
+  run_child || fail "$CN2 hit build"
+  cp tests/inc/shape_edit_test.mac-arm64 "$TMP/$CN2.c.bin"
+  grep -q "rewrite-from-cache" "$TMP/err" || fail "$CN2 never rode the sidecars before the edit"
+  cmp -s "$TMP/$CN2.a.bin" "$TMP/$CN2.c.bin" || fail "$CN2 pre-edit bytes moved"
+  cp tests/inc/shape.rho "$TMP/$CN2-shape.rho"
+  cp tests/inc/shape_edit_test.rho "$TMP/$CN2-entry.rho"
+  trap 'cp "$TMP/$CN2-shape.rho" tests/inc/shape.rho; cp "$TMP/$CN2-entry.rho" tests/inc/shape_edit_test.rho' EXIT INT TERM
+  python3 - <<'PY'
+ins = 'pub struct T {\n  pub x: string,\n}\npub fn mk_t() -> T {\n  return T { x: "z" };\n}\n'
+# read BEFORE opening for write: open(p,'w') truncates first, and a
+# same-statement read of the same path sees an empty file (this
+# exact bug wrote a 5-byte module and cost an hour of hunting)
+p = 'tests/inc/shape.rho'
+prev = open(p).read()
+open(p, 'w').write(ins + prev)
+t = 'tests/inc/shape_edit_test.rho'
+s = open(t).read()
+s2 = s.replace('fn main() -> i32 {\n', 'fn main() -> i32 {\n  let tz = shape.mk_t();\n')
+assert s2 != s, 'the walkshift harness never edited the entry'
+open(t, 'w').write(s2)
+PY
+  req build tests/inc/shape_edit_test.rho TARGET:native-mac-arm64 PARK:4
+  run_child || fail "the edited $CN2 build"
+  cp tests/inc/shape_edit_test.mac-arm64 "$TMP/$CN2.e.bin"
+  cp "$TMP/err" "$TMP/$CN2.e.err"
+  req build tests/inc/shape_edit_test.rho TARGET:native-mac-arm64 PARK:4 INC:0
+  run_child || fail "the edited $CN2 cold rebuild"
+  cp tests/inc/shape_edit_test.mac-arm64 "$TMP/$CN2.f.bin"
+  cp "$TMP/$CN2-shape.rho" tests/inc/shape.rho
+  cp "$TMP/$CN2-entry.rho" tests/inc/shape_edit_test.rho
+  trap - EXIT INT TERM
+  cmp -s "$TMP/$CN2.e.bin" "$TMP/$CN2.f.bin" || fail "edited $CN2 incremental bytes moved (vs cold) — the stale-position-id hole is back"
+  grep -q "lower-from-cache" "$TMP/$CN2.e.err" || fail "the edited $CN2 build hit nothing (the narrowing regressed)"
+  grep -q "lower-from-cache (0 of" "$TMP/$CN2.e.err" && fail "the edited $CN2 build hit zero records"
+  cmp -s "$TMP/$CN2.e.bin" "$TMP/$CN2.a.bin" && fail "the $CN2 edit never moved the artifact (a broken harness)"
+  chmod +x "$TMP/$CN2.e.bin"
+  "$TMP/$CN2.e.bin" > "$TMP/$CN2.e.out" || fail "the edited $CN2 artifact failed to exec (the walker-shift crash guard)"
+  printf '%s\n' "seed 42" | cmp -s - "$TMP/$CN2.e.out" || fail "the edited $CN2 artifact printed the wrong bytes"
+  echo "   $CN2 edit column: ids re-seated, riders kept their hits, incremental == cold, exec clean"
+}
 # the park gate: a park=0 build must NOT read a park=4 store (the cmp
 # local ids are stride-local) — it mints its own park=1 form and its
 # artifact still matches the pair
@@ -196,4 +259,4 @@ grep -q "warm-from-cache" "$TMP/err" || fail "the second park=0 build never hit 
 cmp -s tests/eq/hash_law_test.mac-arm64 "$TMP/hash_law_test.a.bin" || fail "park0 bytes moved"
 echo "   park=0 pair: bytes identical, gate honored"
 rm -rf "$TMP"
-echo "inc-pair: GREEN (byte law x18, the park gate, the warm + record hit lines, the rewrite-sidecar ride, the edit harness, the four interface columns incl. the partial-hit narrows + the add-fn regression)"
+echo "inc-pair: GREEN (byte law x18, the park gate, the warm + record hit lines, the rewrite-sidecar ride + its id rows, the edit harness, the four interface columns incl. the partial-hit narrows + the add-fn regression, the walker-shift column)"

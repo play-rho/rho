@@ -600,15 +600,34 @@ test "irser: the rewrite sidecar round-trips (post-rewrite fns + per-call litera
       fi = fi + 1;
     }
   };
-  let rb = driver.rw_rec_build(p0, flat);
+  // cut 4's id rows ride the same record: one synthetic row of
+  // each kind round-trips with its key + digest
+  let mut irows: Vec[IncInh] = Vec.default();
+  irows.push(IncInh { kind: 0, key: "tests/x.rho.S", cdig: 12345 });
+  irows.push(IncInh { kind: 2, key: "sl.x", cdig: 0 });
+  irows.push(IncInh { kind: 3, key: "cm.y", cdig: 999 });
+  let rb = driver.rw_rec_build(p0, flat, irows);
   let rv = rb.items();
   let rs = str_from_bytes(rv, rb.len() as i32);
   let mut dcs: Vec[IrFunc] = Vec.default();
   let mut dlits: Vec[string] = Vec.default();
-  let se = driver.rw_rec_scan(rs, mut dcs, mut dlits);
+  let mut dids: Vec[IncInh] = Vec.default();
+  let se = driver.rw_rec_scan(rs, mut dcs, mut dlits, mut dids);
   if se != "" {
     panic(se);
   }
+  if dids.len() != irows.len() {
+    panic("id row count");
+  }
+  {
+    let mut xi: usize = 0;
+    while xi < irows.len() {
+      if dids.get(xi).get().kind != irows.get(xi).get().kind || dids.get(xi).get().key != irows.get(xi).get().key || dids.get(xi).get().cdig != irows.get(xi).get().cdig {
+        panic("id row bytes");
+      }
+      xi = xi + 1;
+    }
+  };
   if dcs.len() != p0.len() {
     panic("fn count");
   }
@@ -624,7 +643,7 @@ test "irser: the rewrite sidecar round-trips (post-rewrite fns + per-call litera
       li = li + 1;
     }
   };
-  let rb2 = driver.rw_rec_build(dcs, dlits);
+  let rb2 = driver.rw_rec_build(dcs, dlits, dids);
   if rb2.len() != rb.len() {
     panic("rebuild len");
   }
@@ -654,7 +673,8 @@ test "irser: the rewrite sidecar round-trips (post-rewrite fns + per-call litera
   let rotten = str_from_bytes(bv, bs.len() as i32);
   let mut dcs2: Vec[IrFunc] = Vec.default();
   let mut dlits2: Vec[string] = Vec.default();
-  if driver.rw_rec_scan(rotten, mut dcs2, mut dlits2) == "" {
+  let mut dids2: Vec[IncInh] = Vec.default();
+  if driver.rw_rec_scan(rotten, mut dcs2, mut dlits2, mut dids2) == "" {
     panic("a rotten sidecar verified");
   }
 }

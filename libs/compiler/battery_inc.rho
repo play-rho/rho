@@ -114,7 +114,7 @@ fn inc_last_piped(ck: Ck, items: Vec[ParItem], ls: Layouts, es: Vec[ELay]) -> Ve
 // the empty wave-out scaffold, items-sized (the gate fills the
 // slots the workers would have)
 fn inc_w1o(items: Vec[ParItem]) -> ParW1Out {
-  let mut w1o = ParW1Out { frags: Vec.default(), deltas: Vec.default(), slices: Vec.default(), cmps: Vec.default(), enums: Vec.default(), rwfns: Vec.default(), rwlits: Vec.default(), klogs: Vec.default(), inc: Vec.default(), inc_warm: 0 };
+  let mut w1o = ParW1Out { frags: Vec.default(), deltas: Vec.default(), slices: Vec.default(), cmps: Vec.default(), enums: Vec.default(), rwfns: Vec.default(), rwlits: Vec.default(), rwids: Vec.default(), klogs: Vec.default(), inc: Vec.default(), inc_warm: 0 };
   let mut zi: usize = 0;
   while zi < items.len() {
     w1o.frags.push(Vec.default());
@@ -124,6 +124,7 @@ fn inc_w1o(items: Vec[ParItem]) -> ParW1Out {
     w1o.enums.push(Vec.default());
     w1o.rwfns.push(Vec.default());
     w1o.rwlits.push(Vec.default());
+    w1o.rwids.push(Vec.default());
     w1o.klogs.push(Vec.default());
     zi = zi + 1;
   }
@@ -644,7 +645,9 @@ test "inc: the rewrite sidecar's read belt (ride, rot, count drift, the seat gat
   driver.ser_u8(mut kb, 1);
   let kv = kb.items();
   let rwpath = "build/inc/rw_" + par.inc_hex16(fnv1a64(kv));
-  let rb = driver.rw_rec_build(body, lits);
+  let mut irows: Vec[IncInh] = Vec.default();
+  irows.push(IncInh { kind: 0, key: "tests/inc/shape.rho.S", cdig: 7 });
+  let rb = driver.rw_rec_build(body, lits, irows);
   let rv = rb.items();
   let rtxt = str_from_bytes(rv, rb.len() as i32);
   let wv1 = io.write_file(rwpath, rtxt);
@@ -664,6 +667,12 @@ test "inc: the rewrite sidecar's read belt (ride, rot, count drift, the seat gat
     }
     if w1of.rwlits.get(last).get().len() != 1 {
       panic("the sidecar's literal list never rode");
+    }
+    if w1of.rwids.get(last).get().len() != 1 {
+      panic("the sidecar's id rows never rode");
+    }
+    if w1of.rwids.get(last).get().get(0).get().key != "tests/inc/shape.rho.S" {
+      panic("the sidecar's id row bytes drifted");
     }
     if w1of.rwfns.get(0).get().len() != 0 {
       panic("an item without a sidecar rode one");
@@ -700,7 +709,7 @@ test "inc: the rewrite sidecar's read belt (ride, rot, count drift, the seat gat
       short.push(body.get(si).get());
       si = si + 1;
     }
-    let rb2 = driver.rw_rec_build(short, lits);
+    let rb2 = driver.rw_rec_build(short, lits, irows);
     let rv2 = rb2.items();
     let wv3 = io.write_file(rwpath, str_from_bytes(rv2, rb2.len() as i32));
     let mut skiph: Vec[i32] = Vec.default();

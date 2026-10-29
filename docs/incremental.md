@@ -401,6 +401,31 @@ byte-law pair discipline:
   next profiling pass. Proof: the byte law whole (the ordered
   list is the BFS's own product — any order drift moves every
   artifact) plus the pair suite + the TIMING ROW.
+  **Cut 4 — THE ID ROWS (a soundness hole, found by the red
+  probe before any tree ever hit it)**: the sidecar's fns carry
+  WalkStamp/WalkStampId/WalkStampReg/EqStep/HashStep ids that
+  are POSITIONS in the walker/slice-elem/cmp tables — the
+  fragment's own tag-8 rebase never reaches them (the sidecar
+  REPLACES the fragment), so a REACHED struct inserted early
+  (a new walker registering before the riders' references)
+  served stale ids through every cache: the probe (a new
+  struct T + mk_t reached from the entry, inserted at the top
+  of the shape fixture) rode 23 of 25 items and the artifact's
+  bytes DIFFERED from the cold rebuild — the walker table
+  shifted, the riders' sidecars and asm fragments did not. THE
+  FIX, the tag-8 law lifted to the sidecar (schema 2): the mint
+  logs one IncInh row (kind, key, content digest) for every
+  id-bearing site resolved through the mint build's live
+  tables; the interleave REBASES each id against the live
+  tables before the literal patch (walker and plan CONTENT
+  verified — a content drift refuses loudly; ids are position,
+  never identity), and a row-count drift refuses the build.
+  Old sidecars refuse on the schema byte — a silent miss, the
+  live chain re-mints (the store self-heals). Proof: the new
+  WALKER-SHIFT column (the probe as a standing harness law:
+  riders keep their hits, ids re-seated, incremental == cold,
+  exec clean through the new walker) plus the whole pair suite
+  re-flown.
 
 Named risks, held honestly: the 34-byte residue class (two movz
 immediates + the signature cascade, session 94's close-out) says the

@@ -58,6 +58,7 @@ use driver.IncInh;
 use driver.IncCons;
 use driver.IncCal;
 use driver.inc_walker_digest;
+use driver.inc_plan_digest;
 use driver.inc_elay_digest;
 use driver.rw_rec_scan;
 use driver.rw_rec_build;
@@ -230,6 +231,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
               let mut rwplan: Vec[i32] = Vec.default();
               let mut rwcnt: Vec[i32] = Vec.default();
               let mut rwlitsp: Vec[Vec[string]] = Vec.default();
+              let mut rwidsp: Vec[Vec[IncInh]] = Vec.default();
               let mut rw_coarse: u64 = 0;
               let mut rw_items: Vec[ParItem] = Vec.default();
               let mut park2 = park;
@@ -314,7 +316,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                     }
                   }
                 }
-                let mut w1o = ParW1Out { frags: Vec.default(), deltas: Vec.default(), slices: Vec.default(), cmps: Vec.default(), enums: Vec.default(), rwfns: Vec.default(), rwlits: Vec.default(), klogs: Vec.default(), inc: Vec.default(), inc_warm: 0 };
+                let mut w1o = ParW1Out { frags: Vec.default(), deltas: Vec.default(), slices: Vec.default(), cmps: Vec.default(), enums: Vec.default(), rwfns: Vec.default(), rwlits: Vec.default(), rwids: Vec.default(), klogs: Vec.default(), inc: Vec.default(), inc_warm: 0 };
                 {
                   let mut zi: usize = 0;
                   while zi < piv.len() {
@@ -325,6 +327,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                     w1o.enums.push(Vec.default());
                     w1o.rwfns.push(Vec.default());
                     w1o.rwlits.push(Vec.default());
+                    w1o.rwids.push(Vec.default());
                     w1o.klogs.push(Vec.default());
                     zi = zi + 1;
                   }
@@ -753,6 +756,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                     }
                     rwcnt.push(fg2.len() as i32);
                     rwlitsp.push(w1o.rwlits.get(oi2).get());
+                    rwidsp.push(w1o.rwids.get(oi2).get());
                     let mut gi2: usize = 0;
                     while gi2 < fg2.len() {
                       funcs.push(fg2.get(gi2).get());
@@ -999,6 +1003,158 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                       // offset lives in the defining Const inst —
                       // patch THAT, never the call arg (the isel's
                       // register-arg law)
+                      // cut 4 — THE ID REBASE (before the literal
+                      // patch): every WalkStamp/WalkStampId/
+                      // WalkStampReg/EqStep/HashStep site re-seats
+                      // its table id from the row's key against the
+                      // LIVE tables (walker and plan content verified
+                      // — the tag-8 belt's own law; ids are position,
+                      // never identity: a walker inserted earlier
+                      // shifts the tail, the rows heal it)
+                      let ids3 = rwidsp.get(oi3).get();
+                      let mut iri: usize = 0;
+                      {
+                        let mut ki3a: usize = 0;
+                        while ki3a < n3 {
+                          let mut f3a = funcs.get(fcur + ki3a).get();
+                          let mut bi3a: usize = 0;
+                          while bi3a < f3a.blocks.len() {
+                            let mut b3a = f3a.blocks.get(bi3a).get();
+                            let mut ai: usize = 0;
+                            while ai < b3a.insts.len() {
+                              let mut insa = b3a.insts.get(ai).get();
+                              match insa.op {
+                                IrOp.WalkStampId(va, ida) => {
+                                  if iri >= ids3.len() || ids3.get(iri).get().kind != 0 {
+                                    return Result.Err("inc: rewrite sidecar id drift at ordinal " + format("{}", oi3 as i64));
+                                  }
+                                  let rowa = ids3.get(iri).get();
+                                  iri = iri + 1;
+                                  let mut pa: i64 = -1;
+                                  let mut wa: usize = 0;
+                                  while wa < ls.walkers.len() {
+                                    if ls.walkers.get(wa).get().key == rowa.key {
+                                      pa = wa as i64 + 1;
+                                    }
+                                    wa = wa + 1;
+                                  }
+                                  if pa < 0 {
+                                    return Result.Err("inc: rewrite sidecar id absent: " + rowa.key);
+                                  }
+                                  if inc_walker_digest(ls.walkers.get(pa as usize - 1).get()) != rowa.cdig {
+                                    return Result.Err("inc: rewrite sidecar id content drift: " + rowa.key);
+                                  }
+                                  if pa as u32 != ida {
+                                    insa.op = IrOp.WalkStampId(va, pa as u32);
+                                  }
+                                },
+                                IrOp.WalkStampReg(va2, ida2) => {
+                                  if iri >= ids3.len() || ids3.get(iri).get().kind != 1 {
+                                    return Result.Err("inc: rewrite sidecar id drift at ordinal " + format("{}", oi3 as i64));
+                                  }
+                                  let rowa2 = ids3.get(iri).get();
+                                  iri = iri + 1;
+                                  let mut pa2: i64 = -1;
+                                  let mut wa2: usize = 0;
+                                  while wa2 < ls.walkers.len() {
+                                    if ls.walkers.get(wa2).get().key == rowa2.key {
+                                      pa2 = wa2 as i64 + 1;
+                                    }
+                                    wa2 = wa2 + 1;
+                                  }
+                                  if pa2 < 0 {
+                                    return Result.Err("inc: rewrite sidecar id absent: " + rowa2.key);
+                                  }
+                                  if inc_walker_digest(ls.walkers.get(pa2 as usize - 1).get()) != rowa2.cdig {
+                                    return Result.Err("inc: rewrite sidecar id content drift: " + rowa2.key);
+                                  }
+                                  if pa2 as u32 != ida2 {
+                                    insa.op = IrOp.WalkStampReg(va2, pa2 as u32);
+                                  }
+                                },
+                                IrOp.WalkStamp(va3, ida3) => {
+                                  if iri >= ids3.len() || ids3.get(iri).get().kind != 2 {
+                                    return Result.Err("inc: rewrite sidecar id drift at ordinal " + format("{}", oi3 as i64));
+                                  }
+                                  let rowa3 = ids3.get(iri).get();
+                                  iri = iri + 1;
+                                  let mut pa3: i64 = -1;
+                                  let mut sa3: usize = 0;
+                                  while sa3 < ls.slice_elem_keys.len() {
+                                    if ls.slice_elem_keys.get(sa3).get() == rowa3.key {
+                                      pa3 = sa3 as i64;
+                                    }
+                                    sa3 = sa3 + 1;
+                                  }
+                                  if pa3 < 0 {
+                                    return Result.Err("inc: rewrite sidecar id absent: " + rowa3.key);
+                                  }
+                                  if pa3 as u32 != ida3 {
+                                    insa.op = IrOp.WalkStamp(va3, pa3 as u32);
+                                  }
+                                },
+                                IrOp.EqStep(ix3) => {
+                                  if iri >= ids3.len() || ids3.get(iri).get().kind != 3 {
+                                    return Result.Err("inc: rewrite sidecar id drift at ordinal " + format("{}", oi3 as i64));
+                                  }
+                                  let rowa4 = ids3.get(iri).get();
+                                  iri = iri + 1;
+                                  let mut pa4: i64 = -1;
+                                  let mut ca4: usize = 0;
+                                  while ca4 < ls.cmp_keys.len() {
+                                    if ls.cmp_keys.get(ca4).get() == rowa4.key {
+                                      pa4 = ca4 as i64;
+                                    }
+                                    ca4 = ca4 + 1;
+                                  }
+                                  if pa4 < 0 {
+                                    return Result.Err("inc: rewrite sidecar id absent: " + rowa4.key);
+                                  }
+                                  if inc_plan_digest(ls.cmp_plans.get(pa4 as usize).get()) != rowa4.cdig {
+                                    return Result.Err("inc: rewrite sidecar id content drift: " + rowa4.key);
+                                  }
+                                  if pa4 as u32 != ix3 {
+                                    insa.op = IrOp.EqStep(pa4 as u32);
+                                  }
+                                },
+                                IrOp.HashStep(ix4) => {
+                                  if iri >= ids3.len() || ids3.get(iri).get().kind != 4 {
+                                    return Result.Err("inc: rewrite sidecar id drift at ordinal " + format("{}", oi3 as i64));
+                                  }
+                                  let rowa5 = ids3.get(iri).get();
+                                  iri = iri + 1;
+                                  let mut pa5: i64 = -1;
+                                  let mut ca5: usize = 0;
+                                  while ca5 < ls.cmp_keys.len() {
+                                    if ls.cmp_keys.get(ca5).get() == rowa5.key {
+                                      pa5 = ca5 as i64;
+                                    }
+                                    ca5 = ca5 + 1;
+                                  }
+                                  if pa5 < 0 {
+                                    return Result.Err("inc: rewrite sidecar id absent: " + rowa5.key);
+                                  }
+                                  if inc_plan_digest(ls.cmp_plans.get(pa5 as usize).get()) != rowa5.cdig {
+                                    return Result.Err("inc: rewrite sidecar id content drift: " + rowa5.key);
+                                  }
+                                  if pa5 as u32 != ix4 {
+                                    insa.op = IrOp.HashStep(pa5 as u32);
+                                  }
+                                },
+                                _ => {},
+                              }
+                              b3a.insts.set(ai, insa);
+                              ai = ai + 1;
+                            }
+                            f3a.blocks.set(bi3a, b3a);
+                            bi3a = bi3a + 1;
+                          }
+                          ki3a = ki3a + 1;
+                        }
+                      };
+                      if iri != ids3.len() {
+                        return Result.Err("inc: rewrite sidecar id rows left at ordinal " + format("{}", oi3 as i64));
+                      }
                       let mut ki3: usize = 0;
                       let lits3 = rwlitsp.get(oi3).get();
                       let mut li3: usize = 0;
@@ -1149,7 +1305,64 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                             fi5 = fi5 + 1;
                           }
                         };
-                        let rb4 = rw_rec_build(slice, flat4);
+                        // cut 4 — the mint's own rows: every
+                        // id-bearing site's key + content digest
+                        // resolved through THIS build's live tables
+                        // (the ids are this build's positions — the
+                        // next build's rows re-seat them)
+                        let mut idrows4: Vec[IncInh] = Vec.default();
+                        {
+                          let mut ki10: usize = 0;
+                          while ki10 < n3 {
+                            let f10 = funcs.get(fcur + ki10).get();
+                            let mut bi10: usize = 0;
+                            while bi10 < f10.blocks.len() {
+                              let b10 = f10.blocks.get(bi10).get();
+                              let mut ai10: usize = 0;
+                              while ai10 < b10.insts.len() {
+                                match b10.insts.get(ai10).get().op {
+                                  IrOp.WalkStampId(_, id10) => {
+                                    if id10 < 1 || id10 > ls.walkers.len() as u32 {
+                                      return Result.Err("inc: sidecar mint walker id out of range at ordinal " + format("{}", oi3 as i64));
+                                    }
+                                    let wl10 = ls.walkers.get(id10 as usize - 1).get();
+                                    idrows4.push(IncInh { kind: 0, key: wl10.key, cdig: inc_walker_digest(wl10) });
+                                  },
+                                  IrOp.WalkStampReg(_, id11) => {
+                                    if id11 < 1 || id11 > ls.walkers.len() as u32 {
+                                      return Result.Err("inc: sidecar mint walker id out of range at ordinal " + format("{}", oi3 as i64));
+                                    }
+                                    let wl11 = ls.walkers.get(id11 as usize - 1).get();
+                                    idrows4.push(IncInh { kind: 1, key: wl11.key, cdig: inc_walker_digest(wl11) });
+                                  },
+                                  IrOp.WalkStamp(_, id12) => {
+                                    if id12 >= ls.slice_elem_keys.len() as u32 {
+                                      return Result.Err("inc: sidecar mint slice id out of range at ordinal " + format("{}", oi3 as i64));
+                                    }
+                                    idrows4.push(IncInh { kind: 2, key: ls.slice_elem_keys.get(id12 as usize).get(), cdig: 0 });
+                                  },
+                                  IrOp.EqStep(ix10) => {
+                                    if ix10 >= ls.cmp_keys.len() as u32 {
+                                      return Result.Err("inc: sidecar mint cmp id out of range at ordinal " + format("{}", oi3 as i64));
+                                    }
+                                    idrows4.push(IncInh { kind: 3, key: ls.cmp_keys.get(ix10 as usize).get(), cdig: inc_plan_digest(ls.cmp_plans.get(ix10 as usize).get()) });
+                                  },
+                                  IrOp.HashStep(ix11) => {
+                                    if ix11 >= ls.cmp_keys.len() as u32 {
+                                      return Result.Err("inc: sidecar mint cmp id out of range at ordinal " + format("{}", oi3 as i64));
+                                    }
+                                    idrows4.push(IncInh { kind: 4, key: ls.cmp_keys.get(ix11 as usize).get(), cdig: inc_plan_digest(ls.cmp_plans.get(ix11 as usize).get()) });
+                                  },
+                                  _ => {},
+                                }
+                                ai10 = ai10 + 1;
+                              }
+                              bi10 = bi10 + 1;
+                            }
+                            ki10 = ki10 + 1;
+                          }
+                        };
+                        let rb4 = rw_rec_build(slice, flat4, idrows4);
                         let rv4 = rb4.items();
                         let rs4 = str_from_bytes(rv4, rb4.len() as i32);
                         match io.write_file("build/inc/rw_" + inc_hex16(fnv1a64(kv4)), rs4) {
@@ -2440,6 +2653,12 @@ pub struct ParW1Out {
   // hit, the sidecar is the accelerator, never the gate)
   rwfns: Vec[Vec[IrFunc]],
   rwlits: Vec[Vec[string]],
+  // I-4 cut 4: the sidecar's ID ROWS (the tag-8 shape — every
+  // WalkStamp/WalkStampId/WalkStampReg/EqStep/HashStep site's
+  // key + content digest; the interleave REBASES the ids against
+  // the live tables — the sidecar's ids are positions, and a
+  // walker inserted earlier shifts the tail)
+  rwids: Vec[Vec[IncInh]],
   // I-3 cut 2b: the per-item consult keys (the worker's own view,
   // shipped in the wave record's tag 9; empty on the warm road)
   klogs: Vec[Vec[string]],
@@ -2946,7 +3165,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 14883923134468651252;
+pub const INC_VTAG: u64 = 12064149773514460256;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;
@@ -4189,10 +4408,12 @@ fn inc_frag_try(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[ELay], cm
                       Result.Ok(rtxt2) => {
                         let mut rfns: Vec[IrFunc] = Vec.default();
                         let mut rlits: Vec[string] = Vec.default();
-                        if rw_rec_scan(rtxt2, mut rfns, mut rlits) == "" {
+                        let mut rids: Vec[IncInh] = Vec.default();
+                        if rw_rec_scan(rtxt2, mut rfns, mut rlits, mut rids) == "" {
                           if rfns.len() == fns.len() {
                             out.rwfns.set(oi, rfns);
                             out.rwlits.set(oi, rlits);
+                            out.rwids.set(oi, rids);
                           }
                         }
                       },
