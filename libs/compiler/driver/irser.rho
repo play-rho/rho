@@ -2106,7 +2106,15 @@ pub fn inc_rec_build(ordn: u32, fns: Vec[IrFunc], wds: Vec[WDelta], sds: Vec[SDe
 // (the copy-out law), "" on a clean stop at the trailer with the
 // stream fully consumed. Mirrors par_wave1's reader over the
 // minted form (the tag-8 arm is the one addition)
-pub fn inc_rec_scan(txt: string, mut fns: Vec[IrFunc], mut wds: Vec[WDelta], mut sds: Vec[SDelta], mut cds: Vec[CDelta], mut eds: Vec[EDelta], mut inh: Vec[IncInh], mut cons: Vec[IncCons], mut cal: Vec[IncCal]) -> string {
+// decode_ir: 1 = today's whole-record decode; 0 = I-5 CUT 3's
+// SKIP-SCAN — the tag-1 bodies are cursor bumps (the record's
+// own length prefixes), the fn COUNT still rides home through
+// nir (the sidecar's parallelism check), and every other
+// segment parses whole. The skip road: a sidecar-HIT ordinal's
+// pre-rewrite fragment is superseded by the sidecar's own
+// post-rewrite fns — materializing it is pure waste (the ~815MB
+// parent-side IR floor's own tag-1 share)
+pub fn inc_rec_scan(txt: string, decode_ir: i32, mut nir: Vec[u32], mut fns: Vec[IrFunc], mut wds: Vec[WDelta], mut sds: Vec[SDelta], mut cds: Vec[CDelta], mut eds: Vec[EDelta], mut inh: Vec[IncInh], mut cons: Vec[IncCons], mut cal: Vec[IncCal]) -> string {
   let mut r = rd_new(txt);
   let mut stop = false;
   while !stop {
@@ -2117,19 +2125,31 @@ pub fn inc_rec_scan(txt: string, mut fns: Vec[IrFunc], mut wds: Vec[WDelta], mut
     if tag == 1 {
       let _ = rd_u32(mut r);
       let nf = rd_u32(mut r);
+      nir.push(nf);
       let mut fi: u32 = 0;
       while fi < nf {
         let blen = rd_u32(mut r);
         let before = r.at;
-        let mut f2 = IrFunc { name: "", params: Vec.default(), ret: IrTy.I32, ret_void: false, blocks: Vec.default(), next_reg: 0, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
-        let de = rd_irfn_into(mut r, mut f2);
-        if de != "" {
-          return "inc: ir decode: " + de;
+        if decode_ir == 0 {
+          // the skip: the cursor jumps the body whole — the
+          // length is still validated against the text (a
+          // malformed store refuses here exactly as the decode
+          // would)
+          if before + blen as usize > len(r.b) {
+            return "inc: ir length drift";
+          }
+          r.at = before + blen as usize;
+        } else {
+          let mut f2 = IrFunc { name: "", params: Vec.default(), ret: IrTy.I32, ret_void: false, blocks: Vec.default(), next_reg: 0, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+          let de = rd_irfn_into(mut r, mut f2);
+          if de != "" {
+            return "inc: ir decode: " + de;
+          }
+          if r.at != before + blen as usize {
+            return "inc: ir length drift";
+          }
+          fns.push(f2);
         }
-        if r.at != before + blen as usize {
-          return "inc: ir length drift";
-        }
-        fns.push(f2);
         fi = fi + 1;
       }
     } else {

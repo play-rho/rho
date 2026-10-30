@@ -786,10 +786,15 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                   let mut oi2: usize = 0;
                   while oi2 < piv.len() {
                     let mut fg2 = w1o.frags.get(oi2).get();
-                    if fg2.len() == 0 {
+                    let rwf = w1o.rwfns.get(oi2).get();
+                    // I-5 cut 3: a sidecar-hit ordinal's fragment
+                    // is DELIBERATELY empty (the skip-scan — the
+                    // sidecar's post-rewrite fns supersede it
+                    // whole); only a sidecar miss with no fragment
+                    // is the worker-death error
+                    if fg2.len() == 0 && rwf.len() == 0 {
                       return Result.Err("par: no IR for ordinal " + format("{}", oi2) + " (a worker died)");
                     }
-                    let rwf = w1o.rwfns.get(oi2).get();
                     if rwf.len() > 0 {
                       fg2 = rwf;
                       rwplan.push(1);
@@ -3406,7 +3411,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 17090387326216552883;
+pub const INC_VTAG: u64 = 12873862401802170304;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;
@@ -4665,6 +4670,39 @@ fn inc_frag_try(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[ELay], cm
             // whole record; fnv_of_text is the byte-identical
             // fold over the string form)
             if fnv_of_text(txt) == rw.rsum {
+              // I-5 CUT 3 — THE SIDECAR READ MOVES FIRST: on the
+              // mac seat a sidecar-HIT ordinal's pre-rewrite
+              // fragment is SUPERSEDED by the sidecar's own
+              // post-rewrite fns (the rewrite chain replaces them
+              // whole), so the tag-1 decode is pure waste — the
+              // record scan SKIP-SCANS it (cursor bumps over the
+              // length-prefixed bodies; the fn count still rides
+              // home for the sidecar's parallelism check). A
+              // sidecar miss — the linux roads, the noscar
+              // column, a malformed sidecar — decodes today's
+              // whole record; the fallback re-scan covers a
+              // sidecar whose fn count drifted
+              let mut rfns: Vec[IrFunc] = Vec.default();
+              let mut rlits: Vec[string] = Vec.default();
+              let mut rids: Vec[IncInh] = Vec.default();
+              let mut schi: i32 = 0;
+              if mac == 1 {
+                let mut kb2: Vec[u8] = Vec.default();
+                ser_str(mut kb2, nkey);
+                ser_u64(mut kb2, sdig);
+                ser_u64(mut kb2, INC_VTAG);
+                ser_u64(mut kb2, coarse);
+                ser_u8(mut kb2, 1);
+                let kv2 = kb2.items();
+                match io.read_file("build/inc/rw_" + inc_hex16(fnv1a64(kv2))) {
+                  Result.Ok(rtxt2) => {
+                    if rw_rec_scan(rtxt2, mut rfns, mut rlits, mut rids) == "" {
+                      schi = 1;
+                    }
+                  },
+                  Result.Err(_) => {},
+                }
+              }
               let mut fns: Vec[IrFunc] = Vec.default();
               let mut wds: Vec[WDelta] = Vec.default();
               let mut sds: Vec[SDelta] = Vec.default();
@@ -4673,18 +4711,42 @@ fn inc_frag_try(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[ELay], cm
               let mut inh: Vec[IncInh] = Vec.default();
               let mut cons: Vec[IncCons] = Vec.default();
               let mut cal: Vec[IncCal] = Vec.default();
-              if inc_rec_scan(txt, mut fns, mut wds, mut sds, mut cds, mut eds, mut inh, mut cons, mut cal) == "" {
-                // THE BELT, three rows deep: the inheritance rows
-                // (key + content + the id REBASE), the consult
-                // rows (the layout/elay content this item's lower
-                // read), the callee rows (the signatures its call
-                // sites ride) — every refusal is a silent miss
-                if fns.len() > 0 && inc_inh_check(fns, ls, wbase, sbase, cbase, wds, sds, cds, inh) == "" && inc_cons_check(cons, ls, es) == "" && inc_cal_check(cal, cmap) == "" {
+              let mut nir: Vec[u32] = Vec.default();
+              if inc_rec_scan(txt, if schi == 1 { 0 } else { 1 }, mut nir, mut fns, mut wds, mut sds, mut cds, mut eds, mut inh, mut cons, mut cal) == "" {
+                if schi == 1 && nir.len() == 1 && rfns.len() as u32 != nir.get(0).get() {
+                  // the sidecar's shape drifted under its own key
+                  // — the fallback whole decode (the text is
+                  // still in hand; the live chain needs the
+                  // fragment)
+                  fns = Vec.default();
+                  inh = Vec.default();
+                  nir = Vec.default();
+                  if inc_rec_scan(txt, 1, mut nir, mut fns, mut wds, mut sds, mut cds, mut eds, mut inh, mut cons, mut cal) != "" {
+                    fns = Vec.default();
+                  } else {
+                    schi = 0;
+                  }
+                }
+                // THE BELT, three rows deep on the decode road:
+                // the inheritance rows (key + content + the id
+                // REBASE), the consult rows (the layout/elay
+                // content this item's lower read), the callee
+                // rows (the signatures its call sites ride) —
+                // every refusal is a silent miss. On the SKIP
+                // road the inheritance belt rides the SIDECAR's
+                // own id rows (the rewrite chain's live checks);
+                // the consult + callee rows still parse whole
+                if (schi == 1 || fns.len() > 0) && (schi == 1 || inc_inh_check(fns, ls, wbase, sbase, cbase, wds, sds, cds, inh) == "") && inc_cons_check(cons, ls, es) == "" && inc_cal_check(cal, cmap) == "" {
                   out.frags.set(oi, fns);
                   out.deltas.set(oi, wds);
                   out.slices.set(oi, sds);
                   out.cmps.set(oi, cds);
                   out.enums.set(oi, eds);
+                  if schi == 1 {
+                    out.rwfns.set(oi, rfns);
+                    out.rwlits.set(oi, rlits);
+                    out.rwids.set(oi, rids);
+                  }
                   // I-5 cut 1: the row rides THIS build's ordinal
                   // (a tree edit that inserts or removes an item
                   // shifts every later ordinal — the row's minted
@@ -4694,37 +4756,6 @@ fn inc_frag_try(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[ELay], cm
                   out.inc.push(IncRow { nkey: rw.nkey, sdig: rw.sdig, rpath: rw.rpath, rsum: rw.rsum, sname: rw.sname, planes: rw.planes, ldig: rw.ldig, touched: rw.touched, ordn: oi as u32, edges: rw.edges, fdigs: rw.fdigs });
                   skip.set(oi, 1);
                   nhit = nhit + 1;
-                  // the rewrite sidecar (I-4 cut 1): the content
-                  // key + a SEAT byte (the sidecar is the store's
-                  // one seat-shaped artifact — the mac seat's
-                  // post-rewrite form; the linux roads' rewrite
-                  // chains differ, so they never read it), its own
-                  // fence — a refusal is NOT a miss (the item rides
-                  // the live chain, slower only)
-                  if mac == 1 {
-                    let mut kb2: Vec[u8] = Vec.default();
-                    ser_str(mut kb2, nkey);
-                    ser_u64(mut kb2, sdig);
-                    ser_u64(mut kb2, INC_VTAG);
-                    ser_u64(mut kb2, coarse);
-                    ser_u8(mut kb2, 1);
-                    let kv2 = kb2.items();
-                    match io.read_file("build/inc/rw_" + inc_hex16(fnv1a64(kv2))) {
-                      Result.Ok(rtxt2) => {
-                        let mut rfns: Vec[IrFunc] = Vec.default();
-                        let mut rlits: Vec[string] = Vec.default();
-                        let mut rids: Vec[IncInh] = Vec.default();
-                        if rw_rec_scan(rtxt2, mut rfns, mut rlits, mut rids) == "" {
-                          if rfns.len() == fns.len() {
-                            out.rwfns.set(oi, rfns);
-                            out.rwlits.set(oi, rlits);
-                            out.rwids.set(oi, rids);
-                          }
-                        }
-                      },
-                      Result.Err(_) => {},
-                    }
-                  }
                 }
               }
             }

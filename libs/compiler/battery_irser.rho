@@ -187,9 +187,13 @@ fn inc_rt_check(ordn: u32, piped: Vec[IrFunc], wl: Vec[WDelta], sl: Vec[SDelta],
   let mut di2: Vec[IncInh] = Vec.default();
   let mut dc9: Vec[IncCons] = Vec.default();
   let mut dc10: Vec[IncCal] = Vec.default();
-  let se = driver.inc_rec_scan(rs, mut dcs, mut dw, mut ds, mut dc, mut de, mut di2, mut dc9, mut dc10);
+  let mut nir0: Vec[u32] = Vec.default();
+  let se = driver.inc_rec_scan(rs, 1, mut nir0, mut dcs, mut dw, mut ds, mut dc, mut de, mut di2, mut dc9, mut dc10);
   if se != "" {
     return "scan: " + se;
+  }
+  if nir0.len() != 1 || nir0.get(0).get() as usize != piped.len() {
+    return "nir count " + format("{}", nir0.len() as i64);
   }
   if dcs.len() != piped.len() {
     return "fn count " + format("{}", dcs.len() as i64);
@@ -904,4 +908,94 @@ test "irser: the manifest row round-trips its edge lists (I-5 cut 1: schema 2, o
       panic("a truncated tail parsed");
     }
   };
+}
+test "irser: the record's SKIP-SCAN (I-5 cut 3: a sidecar-hit ordinal's superseded pre-rewrite bodies are cursor bumps)" {
+  // the same fixture record, scanned BOTH ways: decode 1 is
+  // today's whole record; decode 0 skip-scans the tag-1 bodies
+  // (fns stay empty, the fn COUNT rides home through nir, the
+  // four delta segments + tags 8/9/10 parse whole and IDENTICAL)
+  // — the sidecar-hit road's own law. The refusal seat: a
+  // truncated body refuses in skip mode exactly as the decode
+  // would (the length check does the gate's work)
+  let ck = inc_checked("tests/eq/hash_law_test.rho");
+  let d = inc_fn_of(ck, "main");
+  let ls = ir.assign_layouts(ck);
+  let es = ir.assign_es(ck);
+  let mut p0: Vec[IrFunc] = Vec.default();
+  let mut w0: Vec[WDelta] = Vec.default();
+  let mut s0: Vec[SDelta] = Vec.default();
+  let mut c0: Vec[CDelta] = Vec.default();
+  let mut e0: Vec[EDelta] = Vec.default();
+  let le = inc_lower_piped(ck, ck.g.root, d, ls, es, mut p0, mut w0, mut s0, mut c0, mut e0);
+  if le != "" {
+    panic(le);
+  }
+  let wb0 = ls.walkers.len() as u32;
+  let sb0 = ls.slice_elems.len() as u32;
+  let cb0 = ls.cmp_keys.len() as u32;
+  let inh0 = driver.inc_inh_of(p0, ls, wb0, sb0, cb0);
+  let cmap0 = par.inc_cal_map(ck);
+  let cons0 = par.inc_cons_rows(ls.consults, ls, es);
+  let cal0 = par.inc_cal_rows(p0, cmap0);
+  let rb = driver.inc_rec_build(7, p0, w0, s0, c0, e0, inh0, cons0, cal0);
+  let rv = rb.items();
+  let rs = str_from_bytes(rv, rb.len() as i32);
+  // decode 1 (today's road)
+  let mut fa: Vec[IrFunc] = Vec.default();
+  let mut wa: Vec[WDelta] = Vec.default();
+  let mut sa: Vec[SDelta] = Vec.default();
+  let mut ca: Vec[CDelta] = Vec.default();
+  let mut ea: Vec[EDelta] = Vec.default();
+  let mut ia: Vec[IncInh] = Vec.default();
+  let mut csa: Vec[IncCons] = Vec.default();
+  let mut cla: Vec[IncCal] = Vec.default();
+  let mut na: Vec[u32] = Vec.default();
+  if driver.inc_rec_scan(rs, 1, mut na, mut fa, mut wa, mut sa, mut ca, mut ea, mut ia, mut csa, mut cla) != "" {
+    panic("decode 1 failed");
+  }
+  // decode 0 (the skip road)
+  let mut fb: Vec[IrFunc] = Vec.default();
+  let mut wb: Vec[WDelta] = Vec.default();
+  let mut sb: Vec[SDelta] = Vec.default();
+  let mut cb: Vec[CDelta] = Vec.default();
+  let mut eb: Vec[EDelta] = Vec.default();
+  let mut ib: Vec[IncInh] = Vec.default();
+  let mut csb: Vec[IncCons] = Vec.default();
+  let mut clb: Vec[IncCal] = Vec.default();
+  let mut nb: Vec[u32] = Vec.default();
+  if driver.inc_rec_scan(rs, 0, mut nb, mut fb, mut wb, mut sb, mut cb, mut eb, mut ib, mut csb, mut clb) != "" {
+    panic("decode 0 failed");
+  }
+  if fb.len() != 0 {
+    panic("the skip road materialized fns");
+  }
+  if nb.len() != 1 || nb.get(0).get() != na.get(0).get() || nb.get(0).get() as usize != p0.len() {
+    panic("nir drifted");
+  }
+  if wb.len() != wa.len() || sb.len() != sa.len() || cb.len() != ca.len() || eb.len() != ea.len() || ib.len() != ia.len() || csb.len() != csa.len() || clb.len() != cla.len() {
+    panic("segment counts drifted between the roads");
+  }
+  // the refusal seat: truncate inside the first tag-1 body —
+  // the skip's length gate refuses
+  let mut t: Vec[u8] = Vec.default();
+  let mut ti: usize = 0;
+  while ti < len(rs) / 2 {
+    t.push(rs[ti]);
+    ti = ti + 1;
+  }
+  let tv = t.items();
+  let ts = str_from_bytes(tv, t.len() as i32);
+  let mut fc: Vec[IrFunc] = Vec.default();
+  let mut wc: Vec[WDelta] = Vec.default();
+  let mut sc: Vec[SDelta] = Vec.default();
+  let mut cc: Vec[CDelta] = Vec.default();
+  let mut ec: Vec[EDelta] = Vec.default();
+  let mut ic: Vec[IncInh] = Vec.default();
+  let mut csc: Vec[IncCons] = Vec.default();
+  let mut clc: Vec[IncCal] = Vec.default();
+  let mut nc: Vec[u32] = Vec.default();
+  let rc = driver.inc_rec_scan(ts, 0, mut nc, mut fc, mut wc, mut sc, mut cc, mut ec, mut ic, mut csc, mut clc);
+  if rc == "" {
+    panic("a truncated record parsed in skip mode");
+  }
 }

@@ -444,6 +444,36 @@ divergence leg.
 
 ## 8. THE REGISTERED NEXT CUT — I-5: the fragment-direct full hit
 
+**CUT 3 LANDED 2026-10-30 (session 102) — THE SUPERSEDED DECODE
+SKIPPED (the tag-1 share of the floor, the mac road's own
+waste)**: the scoping find the cut rides — on a SIDECAR-HIT
+ordinal the record's tag-1 payload (the pre-rewrite fragment)
+feeds NOTHING: the flatten replaces it whole with the sidecar's
+own post-rewrite fns, the rewrite chain's sidecar road patches
+those, and the isel consumes them — the decode into parent-side
+IrFunc objects was pure waste, the ~815MB IR floor's tag-1
+share. THE LAW: the sidecar read MOVES FIRST (its own fence and
+scan decide the road); a sidecar hit scans the record in SKIP
+MODE (inc_rec_scan's decode 0 — the tag-1 bodies are cursor
+bumps over their own length prefixes, the fn COUNT rides home
+for the sidecar's parallelism check, tags 4-7/8*/9/10 parse
+whole — *the tag-8 inheritance belt rides the SIDECAR's own id
+rows instead, the rewrite chain's live checks); a sidecar miss
+— the linux roads, the noscar column, a malformed sidecar, a
+count drift — decodes today's whole record, with a fallback
+re-scan covering a sidecar whose fn count drifted under its own
+key. The flatten accepts the deliberately-empty fragment only
+beside a non-empty sidecar (a sidecar miss with no fragment
+stays the worker-death error). The battery grows the skip-scan
+row: the same fixture record scanned BOTH ways (fns empty, nir
+equal, every other segment identical), plus the refusal seat —
+a truncated body refuses in skip mode exactly as the decode
+would (the length gate does the gate's own work). The floor's
+remaining body after this cut: the SIDECAR decode (the
+post-rewrite fns the pool/isel seats still read — the pool seat
+is the next design center) and the delta streams. (2026-10-30,
+session 102, the pair discipline whole)
+
 **CUT 2 LANDED 2026-10-30 (session 102) — THE COMPOSABLE ASM KEY,
 and the ser digests ride the row (consumer 2's seat)**: the
 asm-fragment cache's key folds the fn's OWN ser digest first —
