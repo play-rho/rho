@@ -43,9 +43,10 @@ test "macho: the command walk lands (segments, dylinker, main, sig)" {
   let m = build_demo();
   // the load command table: sizes are deterministic, so the walk's
   // offsets are pinned — PZ(72) TEXT(152) LINKEDIT(72) SYMTAB(24)
-  // DYSYMTAB(80) DYLINKER(28) UUID(24) BUILD(32) MAIN(24) FS(16)
-  // DIC(16) SIG(16)
-  let sizes: []i32 = [72, 152, 72, 24, 80, 28, 24, 32, 24, 16, 16, 16];
+  // DYSYMTAB(80) DYLINKER(32 — the alignment law: cmdsize is a
+  // multiple of 8; the pre-fix 28 made nm refuse the binary whole)
+  // UUID(24) BUILD(32) MAIN(24) FS(16) DIC(16) SIG(16)
+  let sizes: []i32 = [72, 152, 72, 24, 80, 32, 24, 32, 24, 16, 16, 16];
   let cmds: []i32 = [25, 25, 25, 2, 11, 14, 27, 50, 40, 38, 41, 29];
   let mut off: usize = 32;
   let mut i: usize = 0;
@@ -57,16 +58,37 @@ test "macho: the command walk lands (segments, dylinker, main, sig)" {
     off = off + sz as usize;
     i = i + 1;
   }
-  // the table ends at 588 (32 + 556) — the command stream is
-  // byte-identical to the pre-alignment shape (no command grew);
+  // the table ends at 592 (32 + 560) — the dylinker's 4 alignment
+  // bytes are the only growth (every other command byte-identical);
   // the page-alignment zero fill carries the image from there to
   // text_off 16384 (the fixpoint's converged answer)
-  assert(off == 588);
+  assert(off == 592);
   // sizeofcmds
   let sc = m[20] as i32 | m[21] as i32 << 8;
-  assert(sc == 556);
+  assert(sc == 560);
   // the demo payload rides at text_off — the page grid's own seat
   assert(m[16384] == 64 && m[16385] == 5 && m[16386] == 128 && m[16387] == 210);
+}
+test "macho: every load command's size is 8-aligned (the toolchain-read law)" {
+  let m = build_demo();
+  // nm and lldb READ the command table before any symbol — a
+  // cmdsize off the 8-byte grid makes nm refuse the binary whole
+  // ("load command N cmdsize not a multiple of 8", the pre-
+  // alignment dylinker defect, session 104). The general walk:
+  // every command positive and 8-aligned, and the walk lands
+  // exactly at 32 + sizeofcmds (no trailing slack, no overrun)
+  let ncmds = m[16] as i32 | m[17] as i32 << 8;
+  let soc = m[20] as i32 | m[21] as i32 << 8;
+  let mut off: usize = 32;
+  let mut i: usize = 0;
+  while i < ncmds as usize {
+    let sz = m[off + 4] as i32 | m[off + 5] as i32 << 8;
+    assert(sz > 0);
+    assert(sz % 8 == 0);
+    off = off + sz as usize;
+    i = i + 1;
+  }
+  assert(off == 32 + soc as usize);
 }
 test "macho: the LC_MAIN entry and the __text section name the code" {
   let m = build_demo();
@@ -84,9 +106,9 @@ test "macho: the LC_MAIN entry and the __text section name the code" {
   assert(sz == 16);
   let so = m[(sect + 48) as usize] as i32 | m[(sect + 49) as usize] as i32 << 8;
   assert(so == 16384);
-  // LC_MAIN sits at 32 + 72 + 152 + 72 + 24 + 80 + 28 + 24 + 32 = 516;
-  // entryoff (u64 le) = 16384
-  let main_off = 516;
+  // LC_MAIN sits at 32 + 72 + 152 + 72 + 24 + 80 + 32 + 24 + 32 = 520
+  // (the dylinker's alignment law moved it +4); entryoff (u64 le) = 16384
+  let main_off = 520;
   let e0 = m[(main_off + 8) as usize] as i64;
   let e1 = m[(main_off + 9) as usize] as i64;
   assert(e0 == 0 && e1 == 64);

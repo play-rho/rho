@@ -187,11 +187,21 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64,
     w32le(mut w, 0);
     zi = zi + 1;
   }
-  // LC_LOAD_DYLINKER /usr/lib/dyld (13 + NUL padded to 16: cmdsize 28)
+  // LC_LOAD_DYLINKER /usr/lib/dyld — THE ALIGNMENT LAW (session
+  // 104): a load command's cmdsize is a MULTIPLE OF 8 (the ABI's
+  // own rule; 12-byte header + the path string + NUL rounded up).
+  // The writer had 12 + 16 = 28 — dyld and codesign tolerate it,
+  // every child ran, but nm refuses the binary whole ("cmdsize
+  // not a multiple of 8") and lldb reads load commands before
+  // symbols (N1.d2's seat). 13 chars + NUL pads to 20: cmdsize 32.
   w32le(mut w, 14);
-  w32le(mut w, 28);
+  w32le(mut w, 32);
   w32le(mut w, 12);
   cstr16(mut w, "/usr/lib/dyld");
+  w8(mut w, 0);
+  w8(mut w, 0);
+  w8(mut w, 0);
+  w8(mut w, 0);
   // LC_UUID (the fixed constant)
   w32le(mut w, 27);
   w32le(mut w, 24);

@@ -1333,3 +1333,22 @@ through the wasmtime lane (codesign valid), inc-pair GREEN whole
 (byte law x18 + the fresh-root column over the new child), the
 tree-scale pair GREEN (bytes identical x4; TIMING ROW cold 278s / mint 80s / hit 25s / noscar 85s — the hit road 11.1x over cold, up from 4.1x at CUT 4b-2's landing). INC_VTAG re-keyed
 per the recipe.
+
+### Session 104 (cont., ~03:2x): THE DYLINKER ALIGNMENT LAW — the binary the toolchain can read
+
+The registration landed in the same breath: macho_cmds' dylinker
+seat wrote 12 header + 16 string bytes = cmdsize 28, off the
+ABI's 8-byte grid — dyld and codesign tolerate it, nm refuses the
+binary whole, lldb reads commands before symbols. THE FIX: the
+string area pads to 20, cmdsize 32; text_off's page fixpoint is
+unmoved (the table ends at 592, still pages below the 16384
+seat). battery_macho re-pins the walk (sizes, sizeofcmds 560,
+LC_MAIN 520) and grows the GENERAL law row — every load command
+positive and 8-aligned, the walk landing exactly at 32 +
+sizeofcmds. PROOF, the finding tool itself: the re-minted child
+(through the wasmtime lane, codesign valid) symbolizes through
+`nm` clean — ByteBuf.items and friends where "malformed object"
+stood. Every native artifact's bytes moved 4 header bytes: the
+INC_VTAG re-key carries the store, the byte laws are within-tree
+as always, and the profiling loop that found the defect now runs
+on binaries nm can name.
