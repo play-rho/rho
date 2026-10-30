@@ -61,6 +61,17 @@ m=$(printf '%s\n' "$last" | sed -n 's/^\([0-9][0-9]*\)\/\([0-9][0-9]*\) passed$/
 # the ported battery lives in the facade; legs 4/5 only COMPILE the
 # libs — this leg is the one that RUNS them (eleven files now:
 # ten batteries + kernel_battery; selfrun alone is 235s unloaded)
+# build/ck is the interpreted battery's own harness dependency:
+# the battery's store rows WRITE build/ck (the interpreted io
+# seat can, but the interpreted mkdir cannot CREATE a directory
+# — refusal-by-value off the native seats), so the gate is the
+# harness the battery's comment named ("the harness made it"),
+# structurally now: leg 1's make clean takes build/ck (it keeps
+# build/inc by name), and without this mkdir the ckcache battery
+# dies at its first wipe row — a standing red from C-2b to the
+# store-directory law (found session 104, proven by running the
+# battery on a clean tree)
+mkdir -p build/ck
 leg "2b" "self white-box blocks"
 # the battery files are INDEPENDENT processes (no shared
 # state; the selfcli.txt collision is a rho-self-only law).

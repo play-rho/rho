@@ -192,6 +192,7 @@ use backends.wasm.wasm_run;
 use std.wasm;
 use std.io;
 use std.hash.fnv1a64;
+use std.process.mkdir;
 use fmt;
 use fmt.g17;
 // the fork-parallel native build's knob (cut 2a of the
@@ -347,6 +348,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                 if inc > 0 {
                   inc_seat = inc_fork_ok();
                   if inc_seat == 1 {
+                    inc_store_root();
                     inc_hit = inc_warm_try(ck, park2, piv, mut wds, mut sds0, mut cds0, mut eds0);
                   }
                 }
@@ -907,6 +909,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                     if inc > 0 {
                       inc_seat2 = inc_fork_ok();
                       if inc_seat2 == 1 {
+                        inc_store_root();
                         inc_hit2 = inc_warm_try(ck, 1, piv2, mut wds2, mut sds2, mut cds2, mut eds2);
                       }
                     }
@@ -4401,7 +4404,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 6957573633658279040;
+pub const INC_VTAG: u64 = 6885688919602897718;
 // I-5 CUT 4b-2 — THE ON-DEMAND SIDECAR DECODE (the parent's, one
 // item at a time): the sidecar's path re-derives from the row's
 // own content key (nkey + sdig + vtag + coarse + the seat byte —
@@ -4886,6 +4889,20 @@ pub fn inc_cal_rows(fns: Vec[IrFunc], cmap: Vec[CalEnt]) -> Vec[IncCal] {
 // item's own registrations; an inherited consult key was already
 // seated). The callee rows (tag 10) walk the fragment's Call
 // sites through the callee map
+// THE STORE-DIRECTORY LAW (both road gates' one call — the fork
+// wave's and the seq road's, each right after the seat probe):
+// the mint owns its root; build/inc is mkdir'd before any store
+// write rides (warm, records, sidecars, asm fragments, the
+// manifest — every writer flows under one of the two gates),
+// EEXIST the non-error, all-soft the writes' own law. The
+// Makefile's mkdir -p build/inc was compensating — a tree built
+// without make (a fresh clone run straight through the wrapper)
+// minted into a missing root and the store stayed dead. Off the
+// native seats mkdir refuses by value and nothing changes (the
+// seat law: those roads never consult the store)
+fn inc_store_root() {
+  let _root = mkdir("build/inc", 493);
+}
 fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Vec[IrFunc], wds: Vec[WDelta], sds: Vec[SDelta], cds: Vec[CDelta], eds: Vec[EDelta], klog: Vec[string], ls: Layouts, es: Vec[ELay], wbase: u32, sbase: u32, cbase: u32, coarse: u64, cmap: Vec[CalEnt], mut rows: Vec[IncRow]) -> string {
   let it = items.get(oi).get();
   let inh = inc_inh_of(fns, ls, wbase, sbase, cbase);

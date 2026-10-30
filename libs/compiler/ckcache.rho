@@ -23,6 +23,7 @@
 // session 95: a use-driver closure pulling the body forked
 // interpreter children over an arena cliff) — the version tag
 // rides IN as a parameter; the caller owns driver.CACHE_VER.
+use std.process.mkdir;
 use modsys;
 use modsys.Module;
 use modsys.Binding;
@@ -2635,6 +2636,16 @@ fn write_rec_file(rec: DecRec, key: u64) -> bool {
   }
 }
 pub fn replay_rows(ck: Ck, rows: Vec[DgRow], ver: string, setn: Vec[string], setv: Vec[string]) -> Result[CkGateRide, string] {
+  // THE STORE-DIRECTORY LAW (C-2's registered tail, landed): the
+  // mint owns its root — build/ck is mkdir'd before any store
+  // write rides (EEXIST is the non-error). The harnesses'
+  // mkdir -p was compensating for its absence: after make clean
+  // (which keeps build/inc but takes build/ck) or on a fresh
+  // tree the store could NEVER self-heal — every build paid the
+  // cold check plus the dead soft writes. Off the native seats
+  // the mkdir refuses by value and the writes fail soft exactly
+  // as before (the seat law; the all-soft tail unchanged)
+  let _root = mkdir("build/ck", 493);
   let man = match manifest_parse() {
     Result.Ok(p) => p,
     Result.Err(e) => {
@@ -2825,6 +2836,9 @@ pub fn ck_from_ckstore(mut cn: Ck, ver: string, setn: Vec[string], setv: Vec[str
 // dir — a missing build/ck is the soft note); the verb's whole-
 // graph lane — the mixed road mints per module itself
 pub fn mint_store(ck: Ck, rows: Vec[DgRow], ver: string, setn: Vec[string], setv: Vec[string]) {
+  // the store-directory law rides here too (replay_rows' own
+  // comment): this lane runs beside the verb, off the gate
+  let _root = mkdir("build/ck", 493);
   {
     let mut mi: usize = 0;
     while mi < rows.len() {

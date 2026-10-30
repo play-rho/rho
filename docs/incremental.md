@@ -155,7 +155,16 @@ parent rides <3MB under the 2GiB window ceiling; whole-stream reads
 died at ordinal 416) carries over unchanged; the decode side is
 `par_wave1`'s reader reused. `make clean` already preserves
 `build/ring` under "the cache law" (gate.sh:644); `build/inc` joins
-it. Unreferenced records sweep at mint.
+it. Unreferenced records sweep at mint. **The store-directory
+law** (session 104): the mint owns its root — both road gates
+(the fork wave's and the seq road's) mkdir `build/inc` right
+after the seat probe, one syscall per build, EEXIST the
+non-error, all-soft the writes' own law (the Makefile's
+`mkdir -p build/inc` was compensating; a tree built without make
+minted into a missing root and the store stayed dead). The
+native-seat proof is inc-pair's fresh-root column: both roots
+wiped whole, no harness mkdir, the child mints anyway and the
+second build hits every cache whole.
 
 **Trust.** Determinism is a PROVEN property, not an assumption: gate
 leg 2f builds the canary seed twice through the self compiler and

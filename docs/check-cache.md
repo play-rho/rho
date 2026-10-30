@@ -246,7 +246,16 @@ one small file per module record at `build/ck/rec_<key>` — the
 per-record-file memory law (the parent rides <3MB under the 2GiB
 window; whole-stream reads died at ordinal 416, session 94) carries
 over from parw1 unchanged. `build/ck` joins `build/ring` and
-`build/inc` under the cache law (`make clean` preserves it).
+`build/inc` under the cache law (`make clean` preserves it —
+made true in session 104: the find's name list had missed `ck`,
+so every clean took the store the doc claimed stayed). **The
+store-directory law** (session 104, the same cut): the mint owns
+its root — `replay_rows`/`mint_store` mkdir `build/ck` before
+any store write rides (EEXIST the non-error, all-soft the tail);
+the interpreted seat's mkdir refuses by value, which is why the
+gate pre-makes the directory at leg 2b for the interpreted
+battery's own direct writes (the battery's "the harness made it"
+comment, made structural).
 Trust rides the same three exploits as incremental.md §4: record
 checksums (bit rot), the digest lattice in the key (a hit across a
 state change is impossible by construction), and the byte-law pair —

@@ -91,6 +91,33 @@ for FX in tests/eq/hash_law_test.rho tests/ir/native102.rho; do
     echo "   edit column: incremental == cold on the edited tree ($N)"
   fi
 done
+# ---- the fresh-root column (THE STORE-DIRECTORY LAW) -----------------------
+# THE MINT OWNS ITS ROOTS: both store roots wiped WHOLE and no
+# mkdir compensates — the child must mint anyway (the compiler's
+# own mkdir at the two store gates: replay_rows/mint_store for
+# build/ck, inc_store_root for build/inc), then hit every cache
+# whole on the second build. Before the law the child minted
+# into missing roots and BOTH stores stayed dead silently (the
+# all-soft writes failing; the harnesses' mkdir -p was the only
+# thing keeping the caches alive — and make clean took build/ck
+# every gate run, so the ck cache NEVER rode after a clean)
+rm -rf build/inc build/ck
+req build tests/eq/hash_law_test.rho TARGET:native-mac-arm64 PARK:4
+run_child || fail "fresh-root mint build"
+[ -s build/inc/warm ] || fail "the fresh-root mint wrote no warm stream"
+[ -s build/inc/manifest ] || fail "the fresh-root mint wrote no manifest"
+ls build/inc/rec_* >/dev/null 2>&1 || fail "the fresh-root mint wrote no records"
+[ -s build/ck/manifest ] || fail "the fresh-root mint wrote no ck store (the directory law)"
+cmp -s tests/eq/hash_law_test.mac-arm64 "$TMP/hash_law_test.a.bin" \
+  || fail "fresh-root mint bytes moved (vs the warm-lower column)"
+req build tests/eq/hash_law_test.rho TARGET:native-mac-arm64 PARK:4
+run_child || fail "fresh-root hit build"
+grep -q "warm-from-cache" "$TMP/err" || fail "the fresh-root second build never hit the warm store"
+grep -q "lower-from-cache" "$TMP/err" || fail "the fresh-root second build never hit the records"
+grep -q "rewrite-from-cache" "$TMP/err" || fail "the fresh-root second build never rode the sidecars"
+grep -q "isel-from-cache" "$TMP/err" || fail "the fresh-root second build never rode the isel fragments"
+grep -q "ck-from-cache" "$TMP/err" || fail "the fresh-root second build never rode the ck store"
+echo "   fresh-root column: the child minted its own roots (inc + ck) and hit every cache whole"
 # ---- the cross-module interface columns (I-3 cut 2a) -----------------------
 # THE CONTENT-ADDRESSING + INTERFACE DIGEST LAWS' own rows: an
 # edit in a USED module that no fn's own extent (the sdig) and no

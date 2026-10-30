@@ -1256,3 +1256,41 @@ request written \r\n whose artifact must be byte-identical and
 exec 7; proven both directions (red on the stray edit, green
 after the revert). Registered in development.md beside the
 collision proof.
+
+### Session 104 (cont., 01:50-): THE STORE-DIRECTORY LAW — the mints own their roots
+
+Scoping the post-4b-2 hit road started it: a tree build over a
+standing store printed 66 ck-miss lines and took the heal road —
+build/ck was GONE, and nothing in the tree could re-create it.
+THE FIND, three layers: (1) the compiler never mkdirs its store
+roots — every store write is all-soft, so a missing directory
+means a SILENTLY DEAD cache (the ck cache after every make
+clean, which takes build/ck while keeping build/inc by name; the
+inc cache on any tree built without make); the harnesses'
+mkdir -p was the only thing keeping the caches alive; (2) the
+battery's own comment admitted it — "the harness made it" —
+and battery_ckcache run standalone on a clean tree DIES at its
+first wipe row ("mkdir build/ck first"), a standing gate red
+from C-2b; (3) check-cache.md §5 CLAIMED "make clean preserves
+build/ck" — the Makefile's find never listed it. THE LAW: the
+mints own their roots — replay_rows and mint_store mkdir
+build/ck before any store write rides, and both par road gates
+(the fork wave's and the seq road's) call one inc_store_root()
+right after the seat probe for build/inc — EEXIST the
+non-error, all-soft the tail, interpreted mkdir refuses by value
+so nothing moves off the native seats. The gate pre-makes
+build/ck at leg 2b (the interpreted battery's own harness
+dependency, structural now); the Makefile joins ck under the
+cache law with ring and inc. INC_VTAG re-keyed per the recipe.
+PROOFS: selftest 2277/2277, tests 443/443, the full battery set
+re-flown green (front 54/54, irser 9/9, inc 6/6, ckcache 16/16,
+ir 10/10, stmt 50/50, wasm 27/27, macho 24/24, native 151/151,
+selfrun family 29/24/10/24, kernel 2/2 — the native re-flight rode the gate's own fuel law: a default-budget run trips exactly the four razor-edge whole-source build rows, the battery's documented law, not a tree defect), the child re-minted
+through the wasmtime lane over the landing tree (codesign
+valid), inc-pair GREEN whole (byte law x18 + the NEW FRESH-ROOT
+COLUMN: both roots wiped with no harness mkdir, the child mints
+anyway, the second build hits every cache whole), and the
+tree-scale payoff: rm -rf build/ck alone, build one self-mints
+the store BY THE LAW, build two rides ck-from-cache 66 of 66 +
+warm 2684 + lower/rewrite 2684/2684 + isel 2892/2892 — the
+post-clean second build never rode the ck cache before this law.

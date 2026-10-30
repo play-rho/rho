@@ -52,7 +52,11 @@ test: $(BUILD)/rho
 clean:
 # build/ring is the native child's park (native_ring.sh's cache:
 # a >4h interpreted artifact, reused by the ring's --skip-child
-# CI form) and build/inc is the incremental mint's store — clean
-# rebuilds the toolchain, it does not burn the caches
+# CI form), build/inc is the incremental mint's store, and
+# build/ck is the check-cache store (check-cache.md §5's own
+# cache law, made true here — the find missed it, so every clean
+# took the ck store while the doc said it stayed; the mint's own
+# store-directory law re-creates it either way, session 104) —
+# clean rebuilds the toolchain, it does not burn the caches
 	@mkdir -p $(BUILD)
-	@find $(BUILD) -mindepth 1 -maxdepth 1 -not -name ring -not -name inc -exec rm -rf {} +
+	@find $(BUILD) -mindepth 1 -maxdepth 1 -not -name ring -not -name inc -not -name ck -exec rm -rf {} +

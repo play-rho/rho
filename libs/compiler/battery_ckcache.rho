@@ -980,7 +980,9 @@ test "ckcache: the gate (mint on cold, hit on the second pass, miss on a moved k
   ckt_seed();
   // the build road's own entrance: no store -> the cold walk
   // mints (build/ck must exist for the interpreted battery — the
-  // harness made it; a missing dir would be the soft note)
+  // interpreted mkdir cannot create it, so the GATE pre-makes it
+  // at leg 2b, the harness law; a missing dir would be the soft
+  // note interpreted, while the native mint now owns its root)
   let g = match modsys.load("build/ckt_main.rho") {
     Result.Ok(g2) => g2,
     Result.Err(e) => {
