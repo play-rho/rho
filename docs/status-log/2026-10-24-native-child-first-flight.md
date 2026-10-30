@@ -455,3 +455,20 @@ compiler sources whose splits the docs register as the
 modernization wave's REAL refactoring (lower 13.1k, check 9.3k,
 driver 7.3k, check_stmt.c 5.4k, the isel siblings) — no
 pure-movable file remains over the law.
+
+### Session 104 (cont., ~04:3x): THE WEAK COMPANION REGISTERED — the Option[weak] boundary and the missing null view
+
+CUT 2's stdlib-companion half scoped by probe: `Vec[weak[T]].get`
+refuses to COMPILE (Vec.get answers ?T, and Option[weak[T]] is an
+enum with a weak payload — B7.5 part 3's law since 0.1.0), so the
+natural companion shape is impossible and the API must never
+route a weak view through an Option. The SECOND probe confirmed
+the storage laws stand (push/vec-death/target-overwrite frees
+whole, drops=1) — and surfaced the deeper gap: the surface has NO
+NULL VIEW (weak.from is the only constructor, spec §9), so the
+miss answer needs `weak.none` — the 0 handle the lanes already
+carry — as an ADDITIVE language surface before any std accessor.
+Registered in the W.weak row: the shape candidates (zero-value
+accessors vs a dedicated lifecycle container), the pick (a first),
+and (a)'s prerequisite chain (spec §9, both compilers' seats, the
+zero-safety law, then the accessors).

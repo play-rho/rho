@@ -851,6 +851,42 @@ TODO items (in rough value order, none scheduled yet):
   CUT 2 OWES: the stdlib Weak companions (Map/Vec), the RC
   campaign re-measure, and the enum-payload release defect (the
   Option field hole).
+  [THE COMPANION HALF REGISTERED docs-first 2026-10-31, session
+  104 — THE OPTION[weak] BOUNDARY IS THE DESIGN'S CENTER: the
+  probe (`Vec[weak[Inner]]`, push then get) refuses to COMPILE —
+  Vec.get returns ?T, and Option[weak[T]] is an enum with a weak
+  payload, refused at the layout by B7.5 part 3's payload law
+  (weak and fn payloads ride no enum, by design since 0.1.0).
+  The natural companion shape is therefore IMPOSSIBLE as-is, and
+  the API must never route a weak view through an Option. THE
+  SHAPE CANDIDATES, for the docs-first decision: (a) ZERO-VALUE
+  ACCESSORS — `Vec.get_weak(i) -> weak[T]` and Map's twin, the
+  miss answering the NULL WEAK HANDLE (0 — the same zero weak
+  views already carry; `w.get()` on it answers None, the existing
+  sentinel law doing the aliveness check where it belongs, at the
+  view, never in the container); (b) A DEDICATED WeakVec[T] /
+  WeakMap[K,T] wrapper owning the compaction law (iteration drops
+  dead entries — no GC callback exists, so liveness compaction is
+  the wrapper's own iteration-time work). (a) is the minimal
+  additive surface on the EXISTING containers (new methods, no
+  new types, the wrc counting untouched — the view copies retain
+  wrc per §1.4 today); (b) is the honest lifecycle container but
+  a new std family. THE REGISTERED PICK: (a) first (small,
+  additive, unblocks the parent-pointer/observer shapes the row
+  names), (b) registered behind it for the cache shapes that need
+  compaction. **(a)'S OWN PREREQUISITE, found scoping it the same
+  hour: the surface has NO NULL VIEW — `weak.from(p)` is the only
+  constructor (spec §9), so the miss answer needs `weak.none`
+  (the 0 handle the lanes already carry, the pool-guard law's own
+  zero) as an ADDITIVE language surface: spec §9 amendment, the
+  parser/checker seats on both compilers, the zero-safety law
+  (weak's zero is the null view), THEN the std accessors. The
+  second probe confirmed the storage laws already stand: a
+  Vec[weak[T]] push/vec-death/target-overwrite frees whole today
+  (drops=1) — only the ACCESSOR and its null spelling are owed.
+  Both roads byte-lawed, tests/std rows + a cycle fixture riding
+  the new accessors, the probe's refusal pinned as a diag row
+  (the boundary is a LAW, not an accident).]
   [CUT 2's enum-payload half REGISTERED docs-first 2026-10-31,
   session 104 — THE S1.3 RETIREMENT: the ownership lattice, the
   cut ladder, and the one-consistency argument that makes the
