@@ -441,3 +441,76 @@ divergence may re-find it, a feature of the harness; the check
 phase's ~2s self-seat cost bounds the self-hosted loop until the
 check arc; and a forgotten tag bump is made loud by the ring's
 divergence leg.
+
+## 8. THE REGISTERED NEXT CUT — I-5: the fragment-direct full hit
+
+**CUT 0 LANDED 2026-10-30 (session 101) — the remap's no-op
+law**: on a warm-digest hit the live tables are the mint's own
+(the belt's own meaning), so a CACHED ordinal's worker-local ids
+already are their global ids and the per-inst remap walk over its
+decoded IR is a provable no-op — now skipped whole (the delta
+replay above the walk STAYS: the later ordinals' remaps consult
+the maps it feeds; the walk alone is what the tables'
+mint-identity proves away). Byte-invisible by construction; the
+pair discipline re-flown whole beside it. The decode itself (the
+~815MB floor) is the cut's remaining body. (2026-10-30, session 101, measurement-first)
+
+C-3.1's ceiling map (check-cache.md's landed note) named the
+floor this cut breaks: on the ALL-CACHES hit road at tree scale,
+the PARENT decodes every cached item's serialized IR
+(`inc_frag_try` → `inc_rec_scan`'s tag-1 payload →
+`out.frags`) — a **~815MB standing floor** (measured: the
+all-miss mixed road peaks 1.79GiB against the 2.03GiB window;
+the cold road, whose IR lives in forked workers, peaks 1.40GiB),
+and the edit-cycle timing row (`tools/inc-tree-edit.sh`, C-4's
+standing tool) names the same floor as the cycle's dominant
+share (80s cycle vs 208s cold). The decode feeds exactly three
+consumers, and each has a no-IR form:
+
+1. **THE ID REMAP** (the post-wave1 pass rewriting WalkStamp/
+   WalkStampId/… local→global over every inst of every cached
+   fn): on a WARM-DIGEST HIT the live tables are IDENTICAL to
+   the mint's (that is what `inc_state_digest` matching MEANS —
+   the belt law already refuses a drift), so every "local" id
+   already IS its global id and the pass is a provable no-op —
+   skippable whole, not per-item.
+2. **THE ISEL** (wave-2): an asm-cache HIT needs only the
+   fragment KEY — the manifest row's post-pipeline IR digest
+   already carries it; the IR is needed only on an asm MISS
+   (decode that ONE item then, from its record, on demand).
+3. **THE EMIT TAIL** (the entry stubs iterate the ordered
+   `Vec[IrFunc]`): needs each fn's name + ABI shape — the
+   manifest's CalleeSig row is that signature; a stub IrFunc
+   seated from the row keeps the tail's shape untouched.
+4. **THE REACHABILITY BFS** (I-4 cut 3's edge lists: `ordered`
+   is built from the Call/FnRef/CloRef edges of every fn's
+   INSTRUCTIONS — the artifact's fn selection and order are
+   derived live): the manifest must carry each row's EDGE LIST
+   (the callee names, ~100-300KB at tree scale) and the mint's
+   own BFS order must be recoverable — the rows ride par_items
+   order, the artifact rides BFS order; either the order joins
+   the manifest or the BFS runs over the edge lists directly
+   (the edges are the BFS's only IR read). Found scoping the
+   cut, 2026-10-30: this consumer is the design's real center.
+
+THE LAW THIS CUT RIDES: **a warm-digest hit is a mint-identity
+proof for the tables** — the fragment files, the manifest rows
+and the artifact's own bytes then close the loop without the IR
+ever materializing (the checksum still runs over the whole
+record TEXT; only the tree-building stops — the records are
+self-describing, each fn length-prefixed in its tag-1 payload,
+so a skip-scan is a cursor bump). The design decisions that own
+the cut: (a) the fragment trust seat — the asm files need their
+own fence if the manifest does not carry their checksum (the
+byte law's trust lattice must cover fragment-direct reads);
+(b) the first-hit road (lower cached, asm not yet) decodes
+exactly the missing items — the lazy decode's on-demand seat;
+(c) the rewrite sidecar rides the same law (its rwfns are the
+mac road's IR form — the sidecar's ID ROWS become the only
+remap work, themselves no-ops on a warm hit). Acceptance: the
+edit-cycle timing row drops by the decode's measured share; the
+full-hit road's parent RSS falls by the ~815MB floor; the pair
+discipline whole (bytes x4), the inc-pair fixture ladder, and
+the tree-scale pair re-flown; a battery row pinning the
+fragment-direct law (a full hit with the IR payloads stripped
+from the records' tag-1 bodies — the scan's skip law).

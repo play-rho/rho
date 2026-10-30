@@ -1119,3 +1119,46 @@ the corpus rides boot's lanes; the self twin registers only if a
 parity leg ever catches it. Proofs: selftest 2277/2277 (the
 re-pinned canary green), tests 443/443, the whole battery set
 re-flown green.
+
+
+### Session 101 (2026-10-30, the bookends): N1.d1 marked landed, I-5 registered docs-first, and CUT 0 in the same breath
+
+The TODO pass found N1.d1's checkbox unmarked — the row LANDED
+in session 96 (the runtime symtab, the panic runtime, the
+fp-chain law, the mac E2E whole); marked, with the open tail
+named honestly (the ELF roads' live E2E rides the pending linux
+box). C-3.1's ceiling map then became I-5's registration
+(incremental.md §8, docs-first): the ~815MB parent-side IR
+decode floor on the all-caches road, its four consumers (the id
+remap, the isel, the emit tail, and — found scoping — THE
+REACHABILITY BFS, the design's real center: ordered is built
+from the Call/FnRef/CloRef edges of every fn's instructions, so
+the manifest must carry edge lists), and the warm-digest
+mint-identity law the whole cut rides. CUT 0 landed in the same
+breath: the remap walk's no-op law — on a warm-digest hit a
+cached ordinal's ids already are global, the per-inst walk is a
+provable no-op, skipped whole (the delta replay stays; the maps
+it feeds serve the later fresh ordinals' remaps).
+
+
+### Session 102 (2026-10-30, the review pass): CUT 0 re-verified from a FRESH child, the block made fmt-canonical, the tag re-keyed
+
+The review could not establish the parked child's vintage (the
+vtag constant rides the child as movz/movk immediates — no byte
+fingerprint), so the whole discipline re-flew from a child
+RE-MINTED through the wasmtime lane over the CUT 0 tree
+(4:16, codesign-valid): inc-pair GREEN whole (byte law x18 —
+the warm/lower/rewrite/isel hit columns are CUT 0's own road),
+the TREE-SCALE PAIR GREEN BESIDE IT — bytes identical x4, the
+timing row cold 234s / mint 91s / hit 49s / noscar 103s (the hit
+road 4.8x over cold, every cache riding whole: lower 2637/2637,
+rewrite 2637/2637, isel 2838/2838) — battery_inc 6/6,
+battery_ckcache 16/16 and the corpus 443/443 re-run green. One
+hygiene find: the CUT 0 wrapper landed without re-indenting the
+walk it wraps — legal (the gate's fmt law is the fixpoint
+fmt(fmt(x)) == fmt(x), which held; the tree carries a pre-
+existing paren drift at the rd_u32 fold the same way), but the
+canonical form is the standing quality — the 86 lines
+re-indented to fmt output (leading whitespace only, line count
+identical, semantics untouched) and INC_VTAG re-keyed per the
+recipe (the tag keys source BYTES; whitespace moves it).

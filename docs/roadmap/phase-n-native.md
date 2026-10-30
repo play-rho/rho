@@ -849,7 +849,21 @@ and `intrinsics.native` (D6).
 
 ## The post-0.3.0 native line — the debuggability register (2026-10-28, session 95, user directive: everything here lands before/with 0.4.0; windows rides 0.5.0)
 
-- [ ] **N1.d1 (0.3.x) — PANIC BACKTRACE**: every defined panic
+- [x] **N1.d1 (0.3.x) — PANIC BACKTRACE** — LANDED 2026-10-28
+  (session 96, the banked delivery integrated over I-2; the
+  checkbox marked 2026-10-30, session 101): the runtime symtab
+  (module tail, the macho LC_SYMTAB twin inside the ad-hoc
+  signature's hash band + the ELF section-header twin), the panic
+  runtime (k.sigaction, rt.panic, rt.sig, rt.btw — every image
+  carries them), the unified trap seqs, and THE FP-CHAIN LAW
+  (arm64: every isel'd fn's frame grows the x29 pair). The mac
+  E2E flew whole (panicbt: exit 101, the fp-chain walk resolving
+  l11..main through the runtime symtab, deterministic text,
+  byte-deterministic builds); the linkedit undersize find closed
+  at integration (large images died at the signature check —
+  le_len never counted the symtab). THE OPEN TAIL: the two ELF
+  roads' LIVE E2E rides the pending linux box (the seats are
+  structurally pinned against the uapi headers). Every defined panic
   prints the frame chain with function names before it exits. The
   trap seats exist (ud2/brk #1, the Unreachable law, session 83);
   what is missing is the walk and the names. Three seats: (a) the

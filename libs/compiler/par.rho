@@ -665,91 +665,107 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                         }
                         di = di + 1;
                       }
-                      // remap this ordinal fragment's stamps
-                      let mut fg = w1o.frags.get(oi).get();
-                      let mut fi2: usize = 0;
-                      while fi2 < fg.len() {
-                        let mut f3 = fg.get(fi2).get();
-                        let mut bi3: usize = 0;
-                        while bi3 < f3.blocks.len() {
-                          let mut b3 = f3.blocks.get(bi3).get();
-                          let mut ii3: usize = 0;
-                          while ii3 < b3.insts.len() {
-                            let mut ins3 = b3.insts.get(ii3).get();
-                            match ins3.op {
-                              IrOp.WalkStamp(v3, id3) => {
-                                // WalkStamp carries the SLICE-ELEM
-                                // registry index (0-based, worker-local
-                                // from the same sbase) — remap through
-                                // this ordinal's slice pairs
-                                if id3 >= sbase {
-                                  let mut j3b: usize = 0;
-                                  while j3b < slocals.len() {
-                                    if slocals.get(j3b).get() == id3 {
-                                      ins3.op = IrOp.WalkStamp(v3, sglobs.get(j3b).get());
+                      // I-5 CUT 0 (the remap's no-op law,
+                      // registered docs-first in incremental.md
+                      // §8): on a WARM-DIGEST HIT the live tables
+                      // are the mint's own — that is what the
+                      // digest match MEANS, and the belt above
+                      // refuses a drift — so a CACHED ordinal's
+                      // worker-local ids already ARE their global
+                      // ids and the walk below is a provable no-op
+                      // over every inst of every fn: skipped whole.
+                      // The delta replay above STAYS (the later
+                      // ordinals' remaps consult the maps it
+                      // feeds); the walk is the only thing the
+                      // tables' mint-identity proves away
+                      let remap_noop = inc_hit != 0 && skip.get(oi).get() == 1;
+                      if !remap_noop {
+                        // remap this ordinal fragment's stamps
+                        let mut fg = w1o.frags.get(oi).get();
+                        let mut fi2: usize = 0;
+                        while fi2 < fg.len() {
+                          let mut f3 = fg.get(fi2).get();
+                          let mut bi3: usize = 0;
+                          while bi3 < f3.blocks.len() {
+                            let mut b3 = f3.blocks.get(bi3).get();
+                            let mut ii3: usize = 0;
+                            while ii3 < b3.insts.len() {
+                              let mut ins3 = b3.insts.get(ii3).get();
+                              match ins3.op {
+                                IrOp.WalkStamp(v3, id3) => {
+                                  // WalkStamp carries the SLICE-ELEM
+                                  // registry index (0-based, worker-local
+                                  // from the same sbase) — remap through
+                                  // this ordinal's slice pairs
+                                  if id3 >= sbase {
+                                    let mut j3b: usize = 0;
+                                    while j3b < slocals.len() {
+                                      if slocals.get(j3b).get() == id3 {
+                                        ins3.op = IrOp.WalkStamp(v3, sglobs.get(j3b).get());
+                                      }
+                                      j3b = j3b + 1;
                                     }
-                                    j3b = j3b + 1;
                                   }
-                                }
-                              },
-                              IrOp.WalkStampId(v4, id4) => {
-                                if id4 > wbase {
-                                  let mut j4: usize = 0;
-                                  while j4 < lids.len() {
-                                    if lids.get(j4).get() == id4 {
-                                      ins3.op = IrOp.WalkStampId(v4, gids.get(j4).get());
+                                },
+                                IrOp.WalkStampId(v4, id4) => {
+                                  if id4 > wbase {
+                                    let mut j4: usize = 0;
+                                    while j4 < lids.len() {
+                                      if lids.get(j4).get() == id4 {
+                                        ins3.op = IrOp.WalkStampId(v4, gids.get(j4).get());
+                                      }
+                                      j4 = j4 + 1;
                                     }
-                                    j4 = j4 + 1;
                                   }
-                                }
-                              },
-                              IrOp.WalkStampReg(v5, id5) => {
-                                if id5 > wbase {
-                                  let mut j5: usize = 0;
-                                  while j5 < lids.len() {
-                                    if lids.get(j5).get() == id5 {
-                                      ins3.op = IrOp.WalkStampReg(v5, gids.get(j5).get());
+                                },
+                                IrOp.WalkStampReg(v5, id5) => {
+                                  if id5 > wbase {
+                                    let mut j5: usize = 0;
+                                    while j5 < lids.len() {
+                                      if lids.get(j5).get() == id5 {
+                                        ins3.op = IrOp.WalkStampReg(v5, gids.get(j5).get());
+                                      }
+                                      j5 = j5 + 1;
                                     }
-                                    j5 = j5 + 1;
                                   }
-                                }
-                              },
-                              IrOp.EqStep(ix10) => {
-                                // the compare-registry index
-                                // (0-based, worker-local from cbase)
-                                if ix10 >= cbase {
-                                  let mut j10: usize = 0;
-                                  while j10 < clocals.len() {
-                                    if clocals.get(j10).get() == ix10 {
-                                      ins3.op = IrOp.EqStep(cglobs.get(j10).get());
+                                },
+                                IrOp.EqStep(ix10) => {
+                                  // the compare-registry index
+                                  // (0-based, worker-local from cbase)
+                                  if ix10 >= cbase {
+                                    let mut j10: usize = 0;
+                                    while j10 < clocals.len() {
+                                      if clocals.get(j10).get() == ix10 {
+                                        ins3.op = IrOp.EqStep(cglobs.get(j10).get());
+                                      }
+                                      j10 = j10 + 1;
                                     }
-                                    j10 = j10 + 1;
                                   }
-                                }
-                              },
-                              IrOp.HashStep(ix11) => {
-                                if ix11 >= cbase {
-                                  let mut j11: usize = 0;
-                                  while j11 < clocals.len() {
-                                    if clocals.get(j11).get() == ix11 {
-                                      ins3.op = IrOp.HashStep(cglobs.get(j11).get());
+                                },
+                                IrOp.HashStep(ix11) => {
+                                  if ix11 >= cbase {
+                                    let mut j11: usize = 0;
+                                    while j11 < clocals.len() {
+                                      if clocals.get(j11).get() == ix11 {
+                                        ins3.op = IrOp.HashStep(cglobs.get(j11).get());
+                                      }
+                                      j11 = j11 + 1;
                                     }
-                                    j11 = j11 + 1;
                                   }
-                                }
-                              },
-                              _ => {},
+                                },
+                                _ => {},
+                              }
+                              b3.insts.set(ii3, ins3);
+                              ii3 = ii3 + 1;
                             }
-                            b3.insts.set(ii3, ins3);
-                            ii3 = ii3 + 1;
+                            f3.blocks.set(bi3, b3);
+                            bi3 = bi3 + 1;
                           }
-                          f3.blocks.set(bi3, b3);
-                          bi3 = bi3 + 1;
+                          fg.set(fi2, f3);
+                          fi2 = fi2 + 1;
                         }
-                        fg.set(fi2, f3);
-                        fi2 = fi2 + 1;
+                        w1o.frags.set(oi, fg);
                       }
-                      w1o.frags.set(oi, fg);
                     }
                     oi = oi + 1;
                   }
@@ -3181,7 +3197,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 6761696164588053511;
+pub const INC_VTAG: u64 = 7856678027091403268;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;
