@@ -850,7 +850,68 @@ TODO items (in rough value order, none scheduled yet):
   regenerated); the re-host floor green; battery rows 3/3.
   CUT 2 OWES: the stdlib Weak companions (Map/Vec), the RC
   campaign re-measure, and the enum-payload release defect (the
-  Option field hole).]
+  Option field hole).
+  [CUT 2's enum-payload half REGISTERED docs-first 2026-10-31,
+  session 104 — THE S1.3 RETIREMENT: the ownership lattice, the
+  cut ladder, and the one-consistency argument that makes the
+  ladder safe to walk one rung at a time. THE ROOT: S1.3's parked
+  law (0.1.0, fix 11; emit_str.c's own comment — "enum rows are
+  BORROWS: no read ever takes a payload +1, so no death site may
+  release one — cells and bindings just leak their ctor-absorbed
+  +1s") — reproduced fresh this session: a let binding owning
+  Option.Some(Inner{…}) dies through a consuming match and the
+  payload's Drop hook NEVER runs (drops=0; the probe lives at
+  /tmp until the fix lands — a red pin cannot join tests/).
+  THE ONE-CONSISTENCY ARGUMENT (why per-site cuts cannot double-
+  release): under S1.3 every payload READ is a borrow, so the
+  ONLY +1 in existence is the constructor's absorbed one, owned
+  by the enum value itself; an enum value dies at exactly ONE
+  seat (its binding's scope end, an overwrite's old-value death,
+  a field/element death, or a param death) — releasing at any
+  subset of seats is exactly-once per value, and every seat
+  added only turns a leak into a free, never a double release.
+  **THE ARGUMENT'S HOLE, found by CUT 1's own first flight
+  (2026-10-31, reverted green the same hour): the argument holds
+  per VALUE but copies ALIAS the value** — a let copy, a param
+  pass, a return move are raw LANE copies under S1.3 (no retain
+  anywhere), so one absorbed +1 serves two bindings and BOTH
+  death sites release: json_test trapped unreachable and
+  props2_test trapped out-of-bounds (the freed block reused,
+  then freed again — rc going negative through the free list).
+  The probe itself was green (drops=1, the bump fell to 65712)
+  and three bump pins moved lawfully — the corruption hides in
+  the COPIES, exactly the class the ladder must own. THE LAW THE
+  FLIGHT TAUGHT: the retirement is ATOMIC — retain-on-copy (the
+  tag-dispatched retain twin: let copies, param passes, return
+  moves, field/element stores, the match scrutinee's parking)
+  lands in the SAME cut as release-at-death, on both roads, or
+  not at all; there is no sound smaller first step. The value is
+  an INLINE LANE ROW (tag + payload lanes in locals, no heap
+  cell), so both walks are INLINE EMISSION (the tag compare
+  chain; k.release/k.retain per ref lane — no new runtime seat).
+  THE LADDER, re-cut after the flight: CUT 1 the CONVERSION
+  WHOLE (retain-on-copy + release-at-death on both roads, the
+  probe + the re-pinned bumps + the canary re-pin its
+  acceptance); CUT 2 the match scrutinee's own death and the
+  overwrite old-value seat (the conversion makes them sound);
+  CUT 3 the struct-field and Vec-element deaths (the walker
+  family already walks payloads tag-driven for eq/hash — the
+  retain/release pair joins the family); CUT 4 the fn-return
+  tail audit, S1.3's spec retirement (the §1.1/§1.4 amendment),
+  and THIS ROW's closure: the cycle fixture moves off its Vec
+  workaround onto Option, the RC re-measure runs weak- and
+  release-aware, and the 48-byte Vec buffer divergence stays the
+  registered emitter follow-on. BYTES: the canary seeds carry
+  Option — CUT 1 moves them (one lawful re-pin of
+  seed.wasm/seed.self.wasm + shas, legs 2f/3 + the parked-child
+  divergence re-flown; NOT per-cut). Acceptance per cut: the
+  probe's drops=1 + the bump's fall pinned on both roads
+  byte-identically, battery_ir + battery_native whole (json and
+  props2 the conversion's own canaries-in-flight), the canary
+  re-pin once, and the strong-cycle twin re-pinned where its
+  numbers move. The probe parks at
+  /tmp/enum_payload_release_probe.rho until CUT 1 lands (a red
+  pin cannot join tests/).]
 - [ ] **W.ffi-native (0.4.0, rides W.register's #[repr(C)]) — THE
   NATIVE C-ABI LANE**: W.R10 landed the wasm road's host FFI; the
   native road has none. Rides `#[repr(C)]` (already ordered in

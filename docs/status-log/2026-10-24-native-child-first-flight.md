@@ -392,3 +392,27 @@ Proofs: selftest 2277/2277, tests 443/443, the full battery set
 green, inc-pair GREEN whole (byte law x18 + the fresh-root
 column), the tree-scale pair re-flown (TIMING ROW cold 321s / mint 88s / hit 21s / noscar 123s — the hit road 15.3x over cold, the day's arc 4.1x -> 11.1x -> 15.3x), the child re-minted
 (codesign valid). INC_VTAG re-keyed per the recipe.
+
+### Session 104 (cont., ~05:4x): THE S1.3 RETIREMENT REGISTERED — and cut 1's first flight found the argument's own hole
+
+The W.weak CUT 2 enum-payload half registered docs-first with
+the ownership lattice and the cut ladder; then cut 1 (the
+binding-death release, boot side) flew — the probe green
+(drops=1, the bump fell 65856→65712), three bump pins moving
+lawfully — and TWO SUITES TRAPPED: json (unreachable) and
+props2 (out of bounds). THE FIND: the one-consistency argument
+holds per VALUE but copies ALIAS the value — let copies, param
+passes, and return moves are raw LANE copies under S1.3 (no
+retain anywhere), so one absorbed +1 serves two bindings and
+both death sites release; the free list corrupts exactly where
+the corpus copies enums. THE LAW THE FLIGHT TAUGHT, written
+into the registration: the retirement is ATOMIC — retain-on-
+copy lands in the SAME cut as release-at-death on both roads,
+or not at all; the ladder re-cut (CUT 1 = the conversion whole;
+the scrutinee/overwrite seats follow as CUT 2+). The emission
+changes reverted green the same hour (selftest 2277/0, tests
+443/443 re-flown); the probe parks at /tmp until CUT 1 lands —
+a red pin cannot join tests/. The registration is the
+deliverable: the next session opens the arc with the trap class
+named, the acceptance fixed (json/props2 as the conversion's
+own canaries), and the canary re-pin scoped once.
