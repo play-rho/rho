@@ -444,6 +444,35 @@ divergence leg.
 
 ## 8. THE REGISTERED NEXT CUT — I-5: the fragment-direct full hit
 
+**CUT 1 LANDED 2026-10-30 (session 102) — THE EDGE LISTS RIDE
+THE MANIFEST, and the BFS reads them (consumer 4, the design's
+center)**: every manifest row grows its ORDINAL and its per-fn
+REACHABILITY EDGE LIST (schema 2 — older manifests refuse whole
+and re-mint), minted at the manifest's own seat, which MOVED
+past the tramp pass: the tramp rewrite is the last name-shaping
+stage (FnRef(nm) becomes k.fnt$+nm and the trampolines append),
+so edges minted any earlier would name a fn set the BFS never
+sees. THE ONE EDGE WALK (`inc_edges_of`, irser) serves both
+roads — the mint's row builder and the BFS's live scan. The BFS
+is now DUAL-SOURCE: a record-hit ordinal's edges come from its
+row (the rows are LOAD-BEARING — the fragment-direct road rides
+this exact seat), a fresh ordinal and the synth tail (walkers,
+eq/hash steps, trampolines — never items) walk live. TWO BELTS
+hold the transition: the mint-time belt (a read-back row's
+edges must equal the live walk over this build's own fns —
+drift is a loud refusal, never a silent re-order) and the
+fname-parallelism belt in the BFS itself (a row that does not
+name the fn it sits under is a flatten/order bug). THE FIND the
+belt caught on its first flight: a tree edit that ADDS an fn
+inserts an item and shifts every later ordinal — a read-back
+row's minted ordn is POSITIONAL METADATA, stale the moment the
+item list moves; the fix is the read-side law (rows re-key to
+the CURRENT hit position at every read; the manifest rewrites
+with today's ordinals every build). The record format is
+untouched — the edges live in the manifest alone (the record is
+pre-rewrite by design; the rewrite is where the edge names are
+born). (2026-10-30, session 102, the pair discipline whole)
+
 **CUT 0 LANDED 2026-10-30 (session 101) — the remap's no-op
 law**: on a warm-digest hit the live tables are the mint's own
 (the belt's own meaning), so a CACHED ordinal's worker-local ids

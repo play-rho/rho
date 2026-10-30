@@ -51,6 +51,8 @@ use driver.ser_u64;
 use driver.ser_str;
 use driver.ser_i32;
 use driver.inc_rec_build;
+use driver.inc_edges_of;
+use driver.IncEdges;
 use driver.inc_inh_of;
 use driver.inc_rec_scan;
 use driver.inc_inh_check;
@@ -250,6 +252,13 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
               let mut rwidsp: Vec[Vec[IncInh]] = Vec.default();
               let mut rw_coarse: u64 = 0;
               let mut rw_items: Vec[ParItem] = Vec.default();
+              // I-5 cut 1: the wave's store rows + skip mask +
+              // warm digest, captured at the wave's close for the
+              // manifest's own mint (moved past the tramp pass,
+              // where the rows' edge lists exist)
+              let mut rw_rows: Vec[IncRow] = Vec.default();
+              let mut rw_skip: Vec[i32] = Vec.default();
+              let mut rw_warm: u64 = 0;
               let mut park2 = park;
               if mac != 1 {
                 if park2 > 0 {
@@ -798,10 +807,13 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                   }
                   rw_coarse = inc_coarse;
                   rw_items = piv;
-                  // I-1: the mint's close — the final table digest
-                  // over the replayed tables plus the manifest
-                  // (write-only; the read cut is I-2)
-                  inc_manifest(park2, w1o.inc_warm, inc_state_digest(ck, ls, es), w1o.inc);
+                  // the I-5 captures (the mint itself moved past
+                  // the tramp pass — the rows' edge lists mint
+                  // from the POST-PIPELINE fn set, which exists
+                  // only there)
+                  rw_rows = w1o.inc;
+                  rw_skip = skip;
+                  rw_warm = w1o.inc_warm;
                 }
               }
               // the sequential lower rides ONLY when the fork
@@ -1564,6 +1576,98 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                   }
                 },
               }
+              // I-5 CUT 1 — THE MANIFEST'S MINT, MOVED (the tramp
+              // pass above is the last name-shaping stage): the
+              // rows' per-fn REACHABILITY EDGE LISTS mint from the
+              // POST-PIPELINE fn set — exactly the BFS's input
+              // shape — so the next build's full-hit road can
+              // order the artifact from the rows alone. A fresh
+              // mint's row seats its edges here; a read-back row's
+              // edges are THE BELT: they must equal the live walk
+              // over this build's own fns (drift is an
+              // implementation bug, refused loudly — never a
+              // silent re-order). The fn range is rwcnt's own
+              // prefix sums over the flatten order; the synth tail
+              // (walkers, steps, trampolines) sits above every
+              // item's range and never enters a row
+              let mut rowEdgesOf: Vec[Vec[IncEdges]] = Vec.default();
+              {
+                let mut zi4: usize = 0;
+                while zi4 < rwcnt.len() {
+                  rowEdgesOf.push(Vec.default());
+                  zi4 = zi4 + 1;
+                }
+              };
+              if park2 > 0 {
+                let mut mrows: Vec[IncRow] = rw_rows;
+                let mut ri2: usize = 0;
+                while ri2 < mrows.len() {
+                  let row = mrows.get(ri2).get();
+                  let o5 = row.ordn as usize;
+                  if o5 < rwcnt.len() {
+                    let mut lo: usize = 0;
+                    let mut oi6: usize = 0;
+                    while oi6 < o5 {
+                      lo = lo + rwcnt.get(oi6).get() as usize;
+                      oi6 = oi6 + 1;
+                    }
+                    let n5 = rwcnt.get(o5).get() as usize;
+                    if lo + n5 <= funcs.len() {
+                      let mut sl: Vec[IrFunc] = Vec.default();
+                      let mut si6: usize = 0;
+                      while si6 < n5 {
+                        sl.push(funcs.get(lo + si6).get());
+                        si6 = si6 + 1;
+                      }
+                      let live = inc_edges_of(sl);
+                      if row.edges.len() == 0 {
+                        // a fresh mint's row: seat the walked edges
+                        mrows.set(ri2, IncRow { nkey: row.nkey, sdig: row.sdig, rpath: row.rpath, rsum: row.rsum, sname: row.sname, planes: row.planes, ldig: row.ldig, touched: row.touched, ordn: row.ordn, edges: live });
+                      } else {
+                        // THE BELT: the read-back rows against the
+                        // live walk, name for name, edge for edge
+                        if row.edges.len() != live.len() {
+                          return Result.Err("inc: manifest edge drift at ordinal " + format("{}", o5 as i64) + " (row " + format("{}", row.edges.len() as i64) + " fns, live " + format("{}", live.len() as i64) + ")");
+                        }
+                        let mut ei6: usize = 0;
+                        while ei6 < live.len() {
+                          let re5 = row.edges.get(ei6).get();
+                          let le5 = live.get(ei6).get();
+                          if re5.fname != le5.fname || re5.edges.len() != le5.edges.len() {
+                            return Result.Err("inc: manifest edge drift at ordinal " + format("{}", o5 as i64) + " (" + re5.fname + " vs " + le5.fname + ")");
+                          }
+                          let mut ej6: usize = 0;
+                          while ej6 < le5.edges.len() {
+                            if re5.edges.get(ej6).get() != le5.edges.get(ej6).get() {
+                              return Result.Err("inc: manifest edge drift at ordinal " + format("{}", o5 as i64) + " (" + re5.fname + " edge " + format("{}", ej6 as i64) + ")");
+                            }
+                            ej6 = ej6 + 1;
+                          }
+                          ei6 = ei6 + 1;
+                        }
+                      }
+                    }
+                  }
+                  ri2 = ri2 + 1;
+                }
+                // the rows' edges seat the BFS's dual-source table
+                // (read-back and freshly seated alike — one shape)
+                {
+                  let mut ri3: usize = 0;
+                  while ri3 < mrows.len() {
+                    let row3 = mrows.get(ri3).get();
+                    if row3.ordn as usize < rowEdgesOf.len() {
+                      rowEdgesOf.set(row3.ordn as usize, row3.edges);
+                    }
+                    ri3 = ri3 + 1;
+                  }
+                };
+                // I-1: the mint's close — the final table digest
+                // over the post-synth tables plus the manifest
+                // (write-only beside the artifact; the read cut is
+                // I-2's own)
+                inc_manifest(park2, rw_warm, inc_state_digest(ck, ls, es), mrows);
+              }
               // reachability from the entry (BFS over the EDGE
               // LISTS — I-4 cut 3: one linear pass builds the name
               // index (first occurrence wins — the sig table's own
@@ -1590,12 +1694,35 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                   wi2 = wi2 + 1;
                 }
               };
-              // the index + the edge lists (one pass, inst order,
-              // repeats kept — the BFS's seen map does the dynamic
-              // dedup, exactly as the scan it replaces)
+              // the index + the edge lists — I-5 CUT 1's DUAL
+              // SOURCE: the first sum(rwcnt) fns are the ITEMS in
+              // flatten order, and a record-hit ordinal's edges
+              // come from ITS MANIFEST ROW (the read-back lists,
+              // minted from a previous build's identical fns); a
+              // fresh ordinal and the synth tail (walkers, steps,
+              // trampolines) walk live. The rows are LOAD-BEARING
+              // here — the fragment-direct road (I-5's body) rides
+              // this exact seat — with the fname parallelism as a
+              // belt (a row that does not name the fn it sits
+              // under is a flatten/order bug, refused loudly)
               let mut nidx: Map[usize, string] = Map.default();
               let mut edges: Vec[Vec[string]] = Vec.default();
               {
+                // the items' fn count (rwcnt's total) and the
+                // ordinal cursor over the flatten order
+                let mut itemfns: usize = 0;
+                {
+                  let mut oi7: usize = 0;
+                  while oi7 < rwcnt.len() {
+                    itemfns = itemfns + rwcnt.get(oi7).get() as usize;
+                    oi7 = oi7 + 1;
+                  }
+                };
+                if itemfns > funcs.len() {
+                  itemfns = funcs.len();
+                }
+                let mut oiC: usize = 0;
+                let mut posC: usize = 0;
                 let mut fi2: usize = 0;
                 while fi2 < funcs.len() {
                   let f2 = funcs.get(fi2).get();
@@ -1606,31 +1733,56 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                     },
                   }
                   let mut mine: Vec[string] = Vec.default();
-                  let mut bi3: usize = 0;
-                  while bi3 < f2.blocks.len() {
-                    let b3 = f2.blocks.get(bi3).get();
-                    let mut ii3: usize = 0;
-                    while ii3 < b3.insts.len() {
-                      match b3.insts.get(ii3).get().op {
-                        IrOp.Call(tn, _) => {
-                          mine.push(tn);
-                        },
-                        // defect 3's own edges: the FnRef names the
-                        // trampoline after the rewrite; a CloRef
-                        // names the closure body itself
-                        IrOp.FnRef(tn) => {
-                          mine.push(tn);
-                        },
-                        IrOp.CloRef(tn, _) => {
-                          mine.push(tn);
-                        },
-                        _ => {},
-                      }
-                      ii3 = ii3 + 1;
+                  let fromRow = fi2 < itemfns && oiC < rw_skip.len() && rw_skip.get(oiC).get() == 1;
+                  if fromRow {
+                    let rows2 = rowEdgesOf.get(oiC).get();
+                    if posC >= rows2.len() {
+                      return Result.Err("inc: row edge count under ordinal " + format("{}", oiC as i64) + " (" + f2.name + ")");
                     }
-                    bi3 = bi3 + 1;
+                    let r2 = rows2.get(posC).get();
+                    if r2.fname != f2.name {
+                      return Result.Err("inc: row edge name drift at ordinal " + format("{}", oiC as i64) + " (" + r2.fname + " vs " + f2.name + ")");
+                    }
+                    let mut ej7: usize = 0;
+                    while ej7 < r2.edges.len() {
+                      mine.push(r2.edges.get(ej7).get());
+                      ej7 = ej7 + 1;
+                    }
+                  } else {
+                    let mut bi3: usize = 0;
+                    while bi3 < f2.blocks.len() {
+                      let b3 = f2.blocks.get(bi3).get();
+                      let mut ii3: usize = 0;
+                      while ii3 < b3.insts.len() {
+                        match b3.insts.get(ii3).get().op {
+                          IrOp.Call(tn, _) => {
+                            mine.push(tn);
+                          },
+                          // defect 3's own edges: the FnRef names the
+                          // trampoline after the rewrite; a CloRef
+                          // names the closure body itself
+                          IrOp.FnRef(tn) => {
+                            mine.push(tn);
+                          },
+                          IrOp.CloRef(tn, _) => {
+                            mine.push(tn);
+                          },
+                          _ => {},
+                        }
+                        ii3 = ii3 + 1;
+                      }
+                      bi3 = bi3 + 1;
+                    }
                   }
                   edges.push(mine);
+                  // advance the ordinal cursor inside the item band
+                  if fi2 < itemfns && oiC < rwcnt.len() {
+                    posC = posC + 1;
+                    if posC >= rwcnt.get(oiC).get() as usize {
+                      oiC = oiC + 1;
+                      posC = 0;
+                    }
+                  }
                   fi2 = fi2 + 1;
                 }
               };
@@ -2710,6 +2862,14 @@ pub struct IncRow {
   planes: Vec[i32],
   ldig: u64,
   touched: Vec[string],
+  // I-5 cut 1: the row's own ORDINAL (the fn-range key into the
+  // flatten order — rwcnt slices funcs by it at the edges' fill)
+  // and its per-fn REACHABILITY EDGE LISTS, minted from the
+  // POST-PIPELINE fn set at the manifest's own mint — the BFS's
+  // input shape, so a full-hit build can order the artifact from
+  // the rows alone (the ~815MB IR decode floor's fourth consumer)
+  ordn: u32,
+  edges: Vec[IncEdges],
 }
 // wave 1 (cut 2b, LIVE): fork the brood, reap, read, decode; the
 // ordinal-indexed pieces ride home through the out-params (the
@@ -3197,7 +3357,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 7856678027091403268;
+pub const INC_VTAG: u64 = 18348418060137764643;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;
@@ -3742,7 +3902,7 @@ fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Vec[Ir
     inc_touch(mut touched, inh.get(hi).get().key);
     hi = hi + 1;
   }
-  rows.push(IncRow { nkey: nkey, sdig: sdig, rpath: rpath, rsum: fnv1a64(rv), sname: sname, planes: planes, ldig: ldig, touched: touched });
+  rows.push(IncRow { nkey: nkey, sdig: sdig, rpath: rpath, rsum: fnv1a64(rv), sname: sname, planes: planes, ldig: ldig, touched: touched, ordn: oi as u32, edges: Vec.default() });
   return "";
 }
 // the manifest: schema 1, the version tag, the park, the warm
@@ -3750,9 +3910,14 @@ fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Vec[Ir
 // seat opens without O_TRUNC (rt_arm64's 513 law), so the file
 // leads with its body length and closes with the body's fnv — a
 // later shorter rewrite fences its own stale tail
-fn inc_manifest(park: i32, warm: u64, fin: u64, rows: Vec[IncRow]) {
+// the manifest's body builder (I-5 cut 1, extracted for the
+// battery's zero-I/O round-trip: rows -> body -> fence -> parse)
+pub fn inc_manifest_body(park: i32, warm: u64, fin: u64, rows: Vec[IncRow]) -> Vec[u8] {
   let mut body: Vec[u8] = Vec.default();
-  ser_u8(mut body, 1);
+  // schema 2 (I-5 cut 1): every row grows its ordinal and its
+  // per-fn edge lists — the reader refuses older schemas whole
+  // (a silent re-mint, the store's own miss law)
+  ser_u8(mut body, 2);
   ser_u64(mut body, INC_VTAG);
   ser_i32(mut body, park);
   ser_u64(mut body, warm);
@@ -3779,8 +3944,27 @@ fn inc_manifest(park: i32, warm: u64, fin: u64, rows: Vec[IncRow]) {
       ser_str(mut body, r.touched.get(ti).get());
       ti = ti + 1;
     }
+    ser_u32(mut body, r.ordn);
+    ser_u32(mut body, r.edges.len() as u32);
+    let mut ei: usize = 0;
+    while ei < r.edges.len() {
+      ser_str(mut body, r.edges.get(ei).get().fname);
+      let e2 = r.edges.get(ei).get().edges;
+      ser_u32(mut body, e2.len() as u32);
+      let mut ej: usize = 0;
+      while ej < e2.len() {
+        ser_str(mut body, e2.get(ej).get());
+        ej = ej + 1;
+      }
+      ei = ei + 1;
+    }
     ri = ri + 1;
   }
+  return body;
+}
+// the write (the body under the shared fence, beside the artifact)
+pub fn inc_manifest(park: i32, warm: u64, fin: u64, rows: Vec[IncRow]) {
+  let body = inc_manifest_body(park, warm, fin, rows);
   let bv = body.items();
   let mut f: Vec[u8] = Vec.default();
   ser_u32(mut f, body.len() as u32);
@@ -4268,7 +4452,7 @@ pub fn inc_warm_try(ck: Ck, park: i32, items: Vec[ParItem], mut wdeltas: Vec[Vec
 // length + body fnv against the mac io seat's no-O_TRUNC open)
 // around the schema, the version tag and the rows — any
 // mismatch is the empty list (the whole-store miss)
-fn inc_manifest_rows() -> Vec[IncRow] {
+pub fn inc_manifest_rows() -> Vec[IncRow] {
   let txt = match io.read_file("build/inc/manifest") {
     Result.Err(_) => {
       return Vec.default();
@@ -4277,6 +4461,11 @@ fn inc_manifest_rows() -> Vec[IncRow] {
       t
     },
   };
+  return inc_manifest_parse(txt);
+}
+// the fence + schema + rows over the manifest's whole text (the
+// battery's zero-I/O round-trip seat; the file read stays above)
+pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
   let mut r = rd_new_v(txt);
   let blen = rd_u32(mut r);
   if r.err != "" || blen as usize + 12 != len(txt) {
@@ -4303,7 +4492,7 @@ fn inc_manifest_rows() -> Vec[IncRow] {
       i = i + 1;
     }
   };
-  if rd_u8(mut r) != 1 {
+  if rd_u8(mut r) != 2 {
     return Vec.default();
   }
   if rd_u64(mut r) != INC_VTAG {
@@ -4336,7 +4525,23 @@ fn inc_manifest_rows() -> Vec[IncRow] {
       touched.push(rd_str(mut r));
       ti = ti + 1;
     }
-    rows.push(IncRow { nkey: nkey, sdig: sdig, rpath: rpath, rsum: rsum, sname: sname, planes: planes, ldig: ldig, touched: touched });
+    let ordn2 = rd_u32(mut r);
+    let ne2 = rd_u32(mut r);
+    let mut edges2: Vec[IncEdges] = Vec.default();
+    let mut ei2: u32 = 0;
+    while ei2 < ne2 {
+      let fname2 = rd_str(mut r);
+      let ne3 = rd_u32(mut r);
+      let mut l2: Vec[string] = Vec.default();
+      let mut ej2: u32 = 0;
+      while ej2 < ne3 {
+        l2.push(rd_str(mut r));
+        ej2 = ej2 + 1;
+      }
+      edges2.push(IncEdges { fname: fname2, edges: l2 });
+      ei2 = ei2 + 1;
+    }
+    rows.push(IncRow { nkey: nkey, sdig: sdig, rpath: rpath, rsum: rsum, sname: sname, planes: planes, ldig: ldig, touched: touched, ordn: ordn2, edges: edges2 });
     i2 = i2 + 1;
   }
   if r.err != "" || r.at != 4 + blen as usize {
@@ -4418,7 +4623,13 @@ fn inc_frag_try(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[ELay], cm
                   out.slices.set(oi, sds);
                   out.cmps.set(oi, cds);
                   out.enums.set(oi, eds);
-                  out.inc.push(rw);
+                  // I-5 cut 1: the row rides THIS build's ordinal
+                  // (a tree edit that inserts or removes an item
+                  // shifts every later ordinal — the row's minted
+                  // ordn is positional metadata, re-keyed to the
+                  // CURRENT hit position; the manifest rewrites
+                  // with today's ordinals every build)
+                  out.inc.push(IncRow { nkey: rw.nkey, sdig: rw.sdig, rpath: rw.rpath, rsum: rw.rsum, sname: rw.sname, planes: rw.planes, ldig: rw.ldig, touched: rw.touched, ordn: oi as u32, edges: rw.edges });
                   skip.set(oi, 1);
                   nhit = nhit + 1;
                   // the rewrite sidecar (I-4 cut 1): the content

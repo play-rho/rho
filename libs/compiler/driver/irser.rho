@@ -1963,6 +1963,53 @@ pub struct IncCal {
   pub name: string,
   pub sig: string,
 }
+// one fn's REACHABILITY EDGE LIST (I-5 cut 1, the manifest's own
+// row body): the Call/FnRef/CloRef target names in inst order,
+// repeats kept — exactly the BFS's own input shape, minted from
+// the POST-PIPELINE fn set (the tramp pass has already renamed
+// FnRef(nm) to k.fnt$+nm and appended the trampolines), so a
+// full-hit build can derive the artifact's fn selection and
+// order from the rows alone
+pub struct IncEdges {
+  pub fname: string,
+  pub edges: Vec[string],
+}
+// THE ONE EDGE WALK both roads share (the mint's row builder and
+// the live-scan road of the BFS — one law, one walker): per fn,
+// the callee names in inst order, repeats kept (the BFS's seen
+// map does the dynamic dedup)
+pub fn inc_edges_of(fns: Vec[IrFunc]) -> Vec[IncEdges] {
+  let mut out: Vec[IncEdges] = Vec.default();
+  let mut fi: usize = 0;
+  while fi < fns.len() {
+    let f = fns.get(fi).get();
+    let mut mine: Vec[string] = Vec.default();
+    let mut bi: usize = 0;
+    while bi < f.blocks.len() {
+      let b = f.blocks.get(bi).get();
+      let mut ii: usize = 0;
+      while ii < b.insts.len() {
+        match b.insts.get(ii).get().op {
+          IrOp.Call(tn, _) => {
+            mine.push(tn);
+          },
+          IrOp.FnRef(tn2) => {
+            mine.push(tn2);
+          },
+          IrOp.CloRef(tn3, _) => {
+            mine.push(tn3);
+          },
+          _ => {},
+        }
+        ii = ii + 1;
+      }
+      bi = bi + 1;
+    }
+    out.push(IncEdges { fname: f.name, edges: mine });
+    fi = fi + 1;
+  }
+  return out;
+}
 // the full store record: tag 1 the pipelined fns, tags 4/5/6/7
 // the four delta segments, tag 8 the inheritance list, tag 9 the
 // consult rows, tag 10 the callee rows, tag 3 the trailer (5

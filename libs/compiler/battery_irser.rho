@@ -38,7 +38,9 @@ use driver.native_lower_rc;
 use driver.CalleeSig;
 use driver.IncCons;
 use driver.IncCal;
+use driver.IncEdges;
 use par;
+use par.IncRow;
 use std.io;
 test "irser: the IR codec round-trips a fn exercising every op shape (the fork-parallel build's wave-1 channel)" {
   // ser then rd must reproduce the fn byte-for-byte (proven by
@@ -763,4 +765,117 @@ test "irser: the shared record fence round-trips (body bytes, rot, the empty bod
   if driver.fence_scan(fes, mut eback) != "" || eback.len() != 0 {
     panic("the empty body refused");
   }
+}
+test "irser: the manifest row round-trips its edge lists (I-5 cut 1: schema 2, ordn + the per-fn reachability edges)" {
+  // the manifest's own codec path, zero-I/O: REAL walked edges
+  // from the fixture's pipelined lower (the same walker the BFS
+  // and the mint share), rows through the body builder, the
+  // shared fence, the parse — every field comes back equal,
+  // the edges name for name. The refusal rows ride the same
+  // body: a flipped SCHEMA byte, a flipped BODY byte (the
+  // fence), a truncated tail — each is the empty list, the
+  // whole-store silent miss (never an unsound hit)
+  let ck = inc_checked("tests/eq/hash_law_test.rho");
+  let d = inc_fn_of(ck, "main");
+  let ls = ir.assign_layouts(ck);
+  let es = ir.assign_es(ck);
+  let mut p0: Vec[IrFunc] = Vec.default();
+  let mut w0: Vec[WDelta] = Vec.default();
+  let mut s0: Vec[SDelta] = Vec.default();
+  let mut c0: Vec[CDelta] = Vec.default();
+  let mut e0: Vec[EDelta] = Vec.default();
+  let le = inc_lower_piped(ck, ck.g.root, d, ls, es, mut p0, mut w0, mut s0, mut c0, mut e0);
+  if le != "" {
+    panic(le);
+  }
+  let edges0 = driver.inc_edges_of(p0);
+  if edges0.len() != p0.len() {
+    panic("edge rows must parallel the fns");
+  }
+  if edges0.get(0).get().fname != p0.get(0).get().name {
+    panic("edge row names its fn");
+  }
+  if edges0.get(0).get().edges.len() == 0 {
+    panic("hash_law main calls nothing (the fixture drifted)");
+  }
+  // two rows: the full one, and an empty-edges twin (a fresh
+  // mint's shape before the manifest-time fill)
+  let mut planes0: Vec[i32] = Vec.default();
+  planes0.push(1);
+  planes0.push(3);
+  let mut touched0: Vec[string] = Vec.default();
+  touched0.push("k/root.K");
+  let mut rows: Vec[IncRow] = Vec.default();
+  rows.push(IncRow { nkey: "tests/eq/hash_law_test.rho.main", sdig: 42, rpath: "build/inc/rec_deadbeef", rsum: 7, sname: "main", planes: planes0, ldig: 9, touched: touched0, ordn: 7, edges: edges0 });
+  rows.push(IncRow { nkey: "empty", sdig: 1, rpath: "rec_x", rsum: 2, sname: "e", planes: Vec.default(), ldig: 3, touched: Vec.default(), ordn: 0, edges: Vec.default() });
+  let body = par.inc_manifest_body(4, 111, 222, rows);
+  let fenced = driver.fence_build(body);
+  let fv = fenced.items();
+  let txt = str_from_bytes(fv, fenced.len() as i32);
+  let back = par.inc_manifest_parse(txt);
+  if back.len() != 2 {
+    panic("row count " + format("{}", back.len() as i64));
+  }
+  let b0 = back.get(0).get();
+  if b0.nkey != "tests/eq/hash_law_test.rho.main" || b0.sdig != 42 || b0.rsum != 7 || b0.sname != "main" || b0.ldig != 9 || b0.ordn != 7 {
+    panic("row scalars drifted");
+  }
+  if b0.planes.len() != 2 || b0.planes.get(0).get() != 1 || b0.planes.get(1).get() != 3 {
+    panic("planes drifted");
+  }
+  if b0.touched.len() != 1 || b0.touched.get(0).get() != "k/root.K" {
+    panic("touched drifted");
+  }
+  if b0.edges.len() != edges0.len() {
+    panic("edge row count " + format("{}", b0.edges.len() as i64));
+  }
+  {
+    let mut ei: usize = 0;
+    while ei < edges0.len() {
+      let want = edges0.get(ei).get();
+      let got = b0.edges.get(ei).get();
+      if want.fname != got.fname || want.edges.len() != got.edges.len() {
+        panic("edge row " + format("{}", ei as i64) + " shape drifted");
+      }
+      let mut ej: usize = 0;
+      while ej < want.edges.len() {
+        if want.edges.get(ej).get() != got.edges.get(ej).get() {
+          panic("edge " + format("{}", ej as i64) + " of " + want.fname + " drifted");
+        }
+        ej = ej + 1;
+      }
+      ei = ei + 1;
+    }
+  };
+  let b1 = back.get(1).get();
+  if b1.edges.len() != 0 || b1.ordn != 0 || b1.nkey != "empty" {
+    panic("the empty row drifted");
+  }
+  // the refusals: schema flip (byte 4 of the fenced text — the
+  // body's head), body flip (the fence catches), tail truncation
+  {
+    let mut bs: Vec[u8] = Vec.default();
+    let mut ci: usize = 0;
+    while ci < len(txt) {
+      bs.push(txt[ci]);
+      ci = ci + 1;
+    }
+    bs.set(4, bs.get(4).get() ^ 1);
+    let bsv = bs.items();
+    if par.inc_manifest_parse(str_from_bytes(bsv, bs.len() as i32)).len() != 0 {
+      panic("a flipped schema byte parsed");
+    }
+    bs.set(4, bs.get(4).get() ^ 1);
+    bs.set(20, bs.get(20).get() ^ 1);
+    let bsv2 = bs.items();
+    if par.inc_manifest_parse(str_from_bytes(bsv2, bs.len() as i32)).len() != 0 {
+      panic("a rotten fence parsed");
+    }
+    bs.set(20, bs.get(20).get() ^ 1);
+    bs.pop();
+    let bsv3 = bs.items();
+    if par.inc_manifest_parse(str_from_bytes(bsv3, bs.len() as i32)).len() != 0 {
+      panic("a truncated tail parsed");
+    }
+  };
 }
