@@ -472,3 +472,17 @@ Registered in the W.weak row: the shape candidates (zero-value
 accessors vs a dedicated lifecycle container), the pick (a first),
 and (a)'s prerequisite chain (spec §9, both compilers' seats, the
 zero-safety law, then the accessors).
+
+### Session 104 (cont., ~04:2x): THE AST CODEC REGISTERED — C-4's parked half moves to the queue's front
+
+check-cache.md §4's correction named the load/parse family the
+post-fix check span's biggest body; the C-4 row's own decision
+gate ("the codec stays ungated until the dev-seat ledger says
+otherwise") is now answered by the ledger. The registered shape:
+CUT 0 the measurement the section always gated on (decode-vs-
+parse over the closure, the irser precedent's ~3x the bar, both
+seats); CUT 1 the codec — ParsedFile serialized per module beside
+the ck record, content-addressed on the source digest already in
+the key, decode on hit / parse on miss, astparity as the
+equivalence proof; CUT 2 the joint handshake incremental.md §3's
+class-3 gate was waiting on.

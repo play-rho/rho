@@ -680,6 +680,26 @@ shape: ckcache off = today's byte-identical road).
   as a future key narrowing (its own re-proof, not smuggled in
   here). Proof: the TIMING ROW — the edit cycle measured on the dev
   seat, acceptance per §4's ledger — plus the whole pair suite.
+  **THE LEDGER SPOKE (session 104's re-profile, §4's correction
+  above): the codec moves to the queue's FRONT.** After the stamp
+  index and the probe cache, the load/parse family
+  (try_base/resolve_use/load_module/parse_bin) is the check
+  span's biggest body, and the parse itself is the whole remaining
+  share of it. THE REGISTERED SHAPE: CUT 0 is the MEASUREMENT
+  this section always gated on (decode-vs-parse over the closure's
+  ~3.3MB, the irser precedent's ~3x the bar, measured through the
+  interpreter AND the child); CUT 1 the codec itself — ParsedFile
+  serialized per module beside the ck record (content-addressed on
+  the source digest already in the key, the same trust lattice:
+  digest in key, checksum in record, the byte law on the dump
+  legs), the load road decoding on a hit and parsing only the
+  miss, the astparity legs re-flown as the codec's own
+  equivalence proof; CUT 2 the joint handshake incremental.md
+  §3's class-3 gate was waiting on (one compare replaces the
+  ginst-sequence re-derivation — the data seat C-4 cut 1 already
+  landed). Proof per cut: the TIMING ROW plus the pair suite; the
+  canary unmoved (the codec is dump-and-bytes invisible on the
+  hit road by construction).
 
 ## 7. Named risks, held honestly
 
