@@ -444,6 +444,43 @@ divergence leg.
 
 ## 8. THE REGISTERED NEXT CUT — I-5: the fragment-direct full hit
 
+**CUT 4a LANDED 2026-10-30 (session 102) — THE POOL SEAT'S ROW
+SIDE, belt-proven**: every manifest row grows its per-fn BufLit
+VALUES in inst order (schema 4; `inc_lits_of`, the one-walk law
+— the pool bytes are a pure function of the seed strings and
+these lists in ordered order), and THE ROWS-POOL BELT runs on
+every par build: `native_pool_of_lits` (the same first-use
+dedup law `native_lower_pool` rides, minus the body lane
+validation — the body road's own check) rebuilds the pool from
+the rows' lists (item fns by name, the synth tail walked live)
+and must be BYTE-IDENTICAL to the body walk — the
+fragment-direct road's pool seat rides this proof. THE FIND the
+belt's own first flight caught (12 bytes vs 11): the belt's
+live walks ran AFTER the body pool — and `native_lower_pool`
+REWRITES BufLit insts into Const pairs IN PLACE, so a post-pool
+walk sees no literals at all; the belt's inputs are now built
+BEFORE the body pool runs. THE LITS BELT at the manifest mint
+rides UNCONDITIONALLY (the literal VALUES are id-free content —
+the edges belt's own law, unlike the fdig belt's warm-identity
+arming). CUT 4b's registered design (the flip itself): the
+fdig fill must move PAST the pool pass (the worker's ser is
+post-pool — BufLits already Const pairs — so the row's fdig
+must mint the same form or the worker-side key belt fires on
+every literal-carrying fn); the sidecar scan then skips BODIES
+(lits + id rows whole), the parent seats stub IrFuncs from the
+rows (name + sig + lits + edges + fdig), the pool builds from
+the rows, and the isel workers key from the rows with the
+on-demand record decode on an asm miss. THE REVIEW PASS
+(session 103): the standing diff carried a STALE INC_VTAG — an
+intermediate fold later edits had moved; re-keyed to the
+recipe's own fold over the landing tree (tools/inc-vtag.sh)
+before the discipline ran, and the manifest write's seat law
+noted for CUT 4b-1: the write lands at the mint seat, still
+PRE-pool — the fdig fill's move past the pool pass carries the
+write with it (a pool-refusing build then mints no manifest,
+the cleaner law). (2026-10-30, sessions 102-103, the pair
+discipline whole)
+
 **CUT 3 LANDED 2026-10-30 (session 102) — THE SUPERSEDED DECODE
 SKIPPED (the tag-1 share of the floor, the mac road's own
 waste)**: the scoping find the cut rides — on a SIDECAR-HIT

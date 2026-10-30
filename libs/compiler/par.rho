@@ -52,6 +52,8 @@ use driver.ser_str;
 use driver.ser_i32;
 use driver.inc_rec_build;
 use driver.inc_edges_of;
+use driver.inc_lits_of;
+use driver.native_pool_of_lits;
 use driver.IncEdges;
 use driver.inc_inh_of;
 use driver.inc_rec_scan;
@@ -260,6 +262,10 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
               let mut rw_skip: Vec[i32] = Vec.default();
               let mut rw_warm: u64 = 0;
               let mut rw_warmhit: u64 = 0;
+              // I-5 cut 4a: the rows' per-fn literal lists, flat
+              // by name (the pool seat's belt input)
+              let mut rw_lnames: Vec[string] = Vec.default();
+              let mut rw_llists: Vec[Vec[string]] = Vec.default();
               let mut park2 = park;
               if mac != 1 {
                 if park2 > 0 {
@@ -1627,6 +1633,11 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                         si6 = si6 + 1;
                       }
                       let live = inc_edges_of(sl);
+                      // the per-fn BufLit lists over the same
+                      // slice (the pool seat's row side — the
+                      // literal VALUES are id-free content, so
+                      // this belt rides UNCONDITIONALLY)
+                      let live_lits = inc_lits_of(sl);
                       // the per-fn ser digests over the same slice
                       // (the composable asm key's own fold — the
                       // bytes the w2 worker's key sers pre-widen)
@@ -1644,7 +1655,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                       if row.edges.len() == 0 {
                         // a fresh mint's row: seat the walked edges
                         // and the digests
-                        mrows.set(ri2, IncRow { nkey: row.nkey, sdig: row.sdig, rpath: row.rpath, rsum: row.rsum, sname: row.sname, planes: row.planes, ldig: row.ldig, touched: row.touched, ordn: row.ordn, edges: live, fdigs: lfd });
+                        mrows.set(ri2, IncRow { nkey: row.nkey, sdig: row.sdig, rpath: row.rpath, rsum: row.rsum, sname: row.sname, planes: row.planes, ldig: row.ldig, touched: row.touched, ordn: row.ordn, edges: live, fdigs: lfd, lits: live_lits });
                       } else {
                         // THE BELT: the read-back rows against the
                         // live walk, name for name, edge for edge
@@ -1667,6 +1678,30 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                           }
                           ei6 = ei6 + 1;
                         }
+                        // THE LITS BELT (cut 4a's own — the literal
+                        // VALUES are id-free content, so it rides
+                        // UNCONDITIONALLY, the edges belt's own law)
+                        if row.lits.len() != live_lits.len() {
+                          return Result.Err("inc: manifest lits drift at ordinal " + format("{}", o5 as i64) + " (count)");
+                        }
+                        {
+                          let mut lk6: usize = 0;
+                          while lk6 < live_lits.len() {
+                            let lw = row.lits.get(lk6).get();
+                            let ll = live_lits.get(lk6).get();
+                            if lw.len() != ll.len() {
+                              return Result.Err("inc: manifest lits drift at ordinal " + format("{}", o5 as i64) + " (fn " + format("{}", lk6 as i64) + " count)");
+                            }
+                            let mut lm6: usize = 0;
+                            while lm6 < ll.len() {
+                              if lw.get(lm6).get() != ll.get(lm6).get() {
+                                return Result.Err("inc: manifest lits drift at ordinal " + format("{}", o5 as i64) + " (fn " + format("{}", lk6 as i64) + " lit " + format("{}", lm6 as i64) + ")");
+                              }
+                              lm6 = lm6 + 1;
+                            }
+                            lk6 = lk6 + 1;
+                          }
+                        };
                         // THE FDIG BELT (cut 2's own), ARMED ONLY ON
                         // THE WARM IDENTITY (rw_warmhit — CUT 0's own
                         // law): the ser bytes carry the LIVE walker/
@@ -1692,7 +1727,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                             fj6 = fj6 + 1;
                           }
                         } else {
-                          mrows.set(ri2, IncRow { nkey: row.nkey, sdig: row.sdig, rpath: row.rpath, rsum: row.rsum, sname: row.sname, planes: row.planes, ldig: row.ldig, touched: row.touched, ordn: row.ordn, edges: row.edges, fdigs: lfd });
+                          mrows.set(ri2, IncRow { nkey: row.nkey, sdig: row.sdig, rpath: row.rpath, rsum: row.rsum, sname: row.sname, planes: row.planes, ldig: row.ldig, touched: row.touched, ordn: row.ordn, edges: row.edges, fdigs: lfd, lits: live_lits });
                         }
                       }
                     }
@@ -1708,6 +1743,18 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                     if row3.ordn as usize < rowEdgesOf.len() {
                       rowEdgesOf.set(row3.ordn as usize, row3.edges);
                     }
+                    {
+                      let mut fi8: usize = 0;
+                      while fi8 < row3.edges.len() {
+                        rw_lnames.push(row3.edges.get(fi8).get().fname);
+                        if fi8 < row3.lits.len() {
+                          rw_llists.push(row3.lits.get(fi8).get());
+                        } else {
+                          rw_llists.push(Vec.default());
+                        }
+                        fi8 = fi8 + 1;
+                      }
+                    };
                     ri3 = ri3 + 1;
                   }
                 };
@@ -1964,16 +2011,80 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                   si = si + 1;
                 }
               };
-              match native_lower_pool(ordered, if mac == 1 {
+              let pool_base: i64 = if mac == 1 {
                 2130706432
               } else {
                 5242880
-              }, pseed) {
+              };
+              // I-5 CUT 4a — THE ROWS-POOL BELT's inputs walk the
+              // fns BEFORE the body pool runs (native_lower_pool
+              // REWRITES BufLit insts into Const pairs in place —
+              // a post-pool live walk would see no literals at
+              // all; the belt's own first flight caught exactly
+              // that, 12 bytes vs 11)
+              let mut belt_onames: Vec[string] = Vec.default();
+              let mut belt_oper: Vec[Vec[string]] = Vec.default();
+              if park2 > 0 {
+                let mut oi8: usize = 0;
+                while oi8 < ordered.len() {
+                  let f8 = ordered.get(oi8).get();
+                  belt_onames.push(f8.name);
+                  let mut got: i64 = -1;
+                  {
+                    let mut ni9: usize = 0;
+                    while ni9 < rw_lnames.len() {
+                      if rw_lnames.get(ni9).get() == f8.name {
+                        got = ni9 as i64;
+                        ni9 = rw_lnames.len();
+                      }
+                      ni9 = ni9 + 1;
+                    }
+                  };
+                  if got >= 0 {
+                    belt_oper.push(rw_llists.get(got as usize).get());
+                  } else {
+                    let mut single: Vec[IrFunc] = Vec.default();
+                    single.push(f8);
+                    let sl2 = inc_lits_of(single);
+                    belt_oper.push(sl2.get(0).get());
+                  }
+                  oi8 = oi8 + 1;
+                }
+              }
+              match native_lower_pool(ordered, pool_base, pseed) {
                 Result.Err(e) => {
                   return Result.Err(e);
                 },
                 Result.Ok(pbytes) => {
                   pool = pbytes;
+                  // I-5 CUT 4a — THE ROWS-POOL BELT: the same pool
+                  // built from the rows' per-fn literal lists
+                  // (row fns by name, the synth tail walked live)
+                  // must be BYTE-IDENTICAL to the body walk — the
+                  // fragment-direct road's pool seat rides this
+                  // proof (the pool is a pure function of the
+                  // seed and the literal values in ordered order;
+                  // the body road's lane validation is the body's
+                  // own, the rows road's trust is this belt)
+                  if park2 > 0 {
+                    match native_pool_of_lits(belt_onames, belt_oper, pool_base, pseed) {
+                      Result.Err(e9) => {
+                        return Result.Err("inc: rows-pool belt: " + e9);
+                      },
+                      Result.Ok(rpool2) => {
+                        if len(rpool2) != len(pool) {
+                          return Result.Err("inc: rows-pool drift (len " + format("{}", len(pool) as i64) + " vs " + format("{}", len(rpool2) as i64) + ")");
+                        }
+                        let mut bi9: usize = 0;
+                        while bi9 < len(pool) {
+                          if pool[bi9] != rpool2[bi9] {
+                            return Result.Err("inc: rows-pool drift at byte " + format("{}", bi9 as i64));
+                          }
+                          bi9 = bi9 + 1;
+                        }
+                      },
+                    }
+                  }
                 },
               }
               // the printers the fmt walk may name — they join the
@@ -2924,6 +3035,12 @@ pub struct IncRow {
   // exact bytes the asm key folds) — the composable asm key's
   // row side, parallel to the edges' fnames
   fdigs: Vec[u64],
+  // I-5 cut 4a: the per-fn BufLit VALUES in inst order (the pool
+  // seat's row side — the pool bytes are a pure function of the
+  // seed and these lists in ordered order; the rows-pool belt
+  // proves it byte-identical against the body walk every par
+  // build)
+  lits: Vec[Vec[string]],
 }
 // wave 1 (cut 2b, LIVE): fork the brood, reap, read, decode; the
 // ordinal-indexed pieces ride home through the out-params (the
@@ -3411,7 +3528,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 12873862401802170304;
+pub const INC_VTAG: u64 = 6473957923696272581;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;
@@ -3956,7 +4073,7 @@ fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Vec[Ir
     inc_touch(mut touched, inh.get(hi).get().key);
     hi = hi + 1;
   }
-  rows.push(IncRow { nkey: nkey, sdig: sdig, rpath: rpath, rsum: fnv1a64(rv), sname: sname, planes: planes, ldig: ldig, touched: touched, ordn: oi as u32, edges: Vec.default(), fdigs: Vec.default() });
+  rows.push(IncRow { nkey: nkey, sdig: sdig, rpath: rpath, rsum: fnv1a64(rv), sname: sname, planes: planes, ldig: ldig, touched: touched, ordn: oi as u32, edges: Vec.default(), fdigs: Vec.default(), lits: Vec.default() });
   return "";
 }
 // the manifest: schema 1, the version tag, the park, the warm
@@ -3968,10 +4085,10 @@ fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Vec[Ir
 // battery's zero-I/O round-trip: rows -> body -> fence -> parse)
 pub fn inc_manifest_body(park: i32, warm: u64, fin: u64, rows: Vec[IncRow]) -> Vec[u8] {
   let mut body: Vec[u8] = Vec.default();
-  // schema 3 (I-5 cut 2): the rows grow their per-fn ser
-  // digests over cut 1's edge lists — the reader refuses older
+  // schema 4 (I-5 cut 4a): the rows grow their per-fn literal
+  // lists over cut 2's ser digests — the reader refuses older
   // schemas whole (a silent re-mint, the store's own miss law)
-  ser_u8(mut body, 3);
+  ser_u8(mut body, 4);
   ser_u64(mut body, INC_VTAG);
   ser_i32(mut body, park);
   ser_u64(mut body, warm);
@@ -4003,6 +4120,18 @@ pub fn inc_manifest_body(park: i32, warm: u64, fin: u64, rows: Vec[IncRow]) -> V
     while fi6 < r.fdigs.len() {
       ser_u64(mut body, r.fdigs.get(fi6).get());
       fi6 = fi6 + 1;
+    }
+    ser_u32(mut body, r.lits.len() as u32);
+    let mut li6: usize = 0;
+    while li6 < r.lits.len() {
+      let l6 = r.lits.get(li6).get();
+      ser_u32(mut body, l6.len() as u32);
+      let mut lj6: usize = 0;
+      while lj6 < l6.len() {
+        ser_str(mut body, l6.get(lj6).get());
+        lj6 = lj6 + 1;
+      }
+      li6 = li6 + 1;
     }
     ser_u32(mut body, r.ordn);
     ser_u32(mut body, r.edges.len() as u32);
@@ -4552,7 +4681,7 @@ pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
       i = i + 1;
     }
   };
-  if rd_u8(mut r) != 3 {
+  if rd_u8(mut r) != 4 {
     return Vec.default();
   }
   if rd_u64(mut r) != INC_VTAG {
@@ -4592,6 +4721,20 @@ pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
       fdigs2.push(rd_u64(mut r));
       fi7 = fi7 + 1;
     }
+    let nl2 = rd_u32(mut r);
+    let mut lits2: Vec[Vec[string]] = Vec.default();
+    let mut li7: u32 = 0;
+    while li7 < nl2 {
+      let nl3 = rd_u32(mut r);
+      let mut l3: Vec[string] = Vec.default();
+      let mut lj7: u32 = 0;
+      while lj7 < nl3 {
+        l3.push(rd_str(mut r));
+        lj7 = lj7 + 1;
+      }
+      lits2.push(l3);
+      li7 = li7 + 1;
+    }
     let ordn2 = rd_u32(mut r);
     let ne2 = rd_u32(mut r);
     let mut edges2: Vec[IncEdges] = Vec.default();
@@ -4608,7 +4751,7 @@ pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
       edges2.push(IncEdges { fname: fname2, edges: l2 });
       ei2 = ei2 + 1;
     }
-    rows.push(IncRow { nkey: nkey, sdig: sdig, rpath: rpath, rsum: rsum, sname: sname, planes: planes, ldig: ldig, touched: touched, ordn: ordn2, edges: edges2, fdigs: fdigs2 });
+    rows.push(IncRow { nkey: nkey, sdig: sdig, rpath: rpath, rsum: rsum, sname: sname, planes: planes, ldig: ldig, touched: touched, ordn: ordn2, edges: edges2, fdigs: fdigs2, lits: lits2 });
     i2 = i2 + 1;
   }
   if r.err != "" || r.at != 4 + blen as usize {
@@ -4753,7 +4896,7 @@ fn inc_frag_try(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[ELay], cm
                   // ordn is positional metadata, re-keyed to the
                   // CURRENT hit position; the manifest rewrites
                   // with today's ordinals every build)
-                  out.inc.push(IncRow { nkey: rw.nkey, sdig: rw.sdig, rpath: rw.rpath, rsum: rw.rsum, sname: rw.sname, planes: rw.planes, ldig: rw.ldig, touched: rw.touched, ordn: oi as u32, edges: rw.edges, fdigs: rw.fdigs });
+                  out.inc.push(IncRow { nkey: rw.nkey, sdig: rw.sdig, rpath: rw.rpath, rsum: rw.rsum, sname: rw.sname, planes: rw.planes, ldig: rw.ldig, touched: rw.touched, ordn: oi as u32, edges: rw.edges, fdigs: rw.fdigs, lits: rw.lits });
                   skip.set(oi, 1);
                   nhit = nhit + 1;
                 }

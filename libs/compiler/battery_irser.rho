@@ -823,9 +823,15 @@ test "irser: the manifest row round-trips its edge lists (I-5 cut 1: schema 2, o
       fi = fi + 1;
     }
   };
+  // cut 4a's lits: the REAL per-fn BufLit lists (the pool
+  // seat's row side)
+  let lits0 = driver.inc_lits_of(p0);
+  if lits0.len() != p0.len() {
+    panic("lit rows must parallel the fns");
+  }
   let mut rows: Vec[IncRow] = Vec.default();
-  rows.push(IncRow { nkey: "tests/eq/hash_law_test.rho.main", sdig: 42, rpath: "build/inc/rec_deadbeef", rsum: 7, sname: "main", planes: planes0, ldig: 9, touched: touched0, ordn: 7, edges: edges0, fdigs: fdigs0 });
-  rows.push(IncRow { nkey: "empty", sdig: 1, rpath: "rec_x", rsum: 2, sname: "e", planes: Vec.default(), ldig: 3, touched: Vec.default(), ordn: 0, edges: Vec.default(), fdigs: Vec.default() });
+  rows.push(IncRow { nkey: "tests/eq/hash_law_test.rho.main", sdig: 42, rpath: "build/inc/rec_deadbeef", rsum: 7, sname: "main", planes: planes0, ldig: 9, touched: touched0, ordn: 7, edges: edges0, fdigs: fdigs0, lits: lits0 });
+  rows.push(IncRow { nkey: "empty", sdig: 1, rpath: "rec_x", rsum: 2, sname: "e", planes: Vec.default(), ldig: 3, touched: Vec.default(), ordn: 0, edges: Vec.default(), fdigs: Vec.default(), lits: Vec.default() });
   let body = par.inc_manifest_body(4, 111, 222, rows);
   let fenced = driver.fence_build(body);
   let fv = fenced.items();
@@ -877,8 +883,29 @@ test "irser: the manifest row round-trips its edge lists (I-5 cut 1: schema 2, o
       fi = fi + 1;
     }
   };
+  if b0.lits.len() != lits0.len() {
+    panic("lits row count drifted");
+  }
+  {
+    let mut li: usize = 0;
+    while li < lits0.len() {
+      let lw = lits0.get(li).get();
+      let lg = b0.lits.get(li).get();
+      if lw.len() != lg.len() {
+        panic("lits fn " + format("{}", li as i64) + " count drifted");
+      }
+      let mut lj: usize = 0;
+      while lj < lw.len() {
+        if lw.get(lj).get() != lg.get(lj).get() {
+          panic("lits fn " + format("{}", li as i64) + " lit " + format("{}", lj as i64) + " drifted");
+        }
+        lj = lj + 1;
+      }
+      li = li + 1;
+    }
+  };
   let b1 = back.get(1).get();
-  if b1.edges.len() != 0 || b1.ordn != 0 || b1.nkey != "empty" || b1.fdigs.len() != 0 {
+  if b1.edges.len() != 0 || b1.ordn != 0 || b1.nkey != "empty" || b1.fdigs.len() != 0 || b1.lits.len() != 0 {
     panic("the empty row drifted");
   }
   // the refusals: schema flip (byte 4 of the fenced text — the

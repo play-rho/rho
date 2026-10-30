@@ -42,6 +42,8 @@ pub use irser.IncCons;
 pub use irser.IncCal;
 pub use irser.IncEdges;
 pub use irser.inc_edges_of;
+pub use irser.inc_lits_of;
+pub use irser.native_pool_of_lits;
 pub use irser.inc_walker_digest;
 pub use irser.inc_plan_digest;
 pub use irser.inc_elay_digest;

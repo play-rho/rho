@@ -1974,6 +1974,108 @@ pub struct IncEdges {
   pub fname: string,
   pub edges: Vec[string],
 }
+// one fn's BufLit VALUES in inst order (I-5 cut 4a, the pool
+// seat's row side: the pool build is a pure function of the
+// seed strings and these values in ordered×inst order — the
+// rows-pool belt proves it against the body walk every par
+// build, the fragment-direct road's trust basis)
+pub fn inc_lits_of(fns: Vec[IrFunc]) -> Vec[Vec[string]] {
+  let mut out: Vec[Vec[string]] = Vec.default();
+  let mut fi: usize = 0;
+  while fi < fns.len() {
+    let f = fns.get(fi).get();
+    let mut mine: Vec[string] = Vec.default();
+    let mut bi: usize = 0;
+    while bi < f.blocks.len() {
+      let b = f.blocks.get(bi).get();
+      let mut ii: usize = 0;
+      while ii < b.insts.len() {
+        match b.insts.get(ii).get().op {
+          IrOp.BufLit(sv) => {
+            mine.push(sv);
+          },
+          _ => {},
+        }
+        ii = ii + 1;
+      }
+      bi = bi + 1;
+    }
+    out.push(mine);
+    fi = fi + 1;
+  }
+  return out;
+}
+// THE ROWS-POOL (cut 4a): the pool bytes from the seed strings
+// and the per-fn literal lists in ordered order — the same
+// first-use dedup law native_lower_pool rides, minus the body
+// validation (the body road's own check; the rows road's trust
+// is the belt that proved the two byte-identical every build)
+pub fn native_pool_of_lits(names: Vec[string], per: Vec[Vec[string]], base: i64, seed: Vec[string]) -> Result[[]u8, string] {
+  let mut strs: Vec[string] = Vec.default();
+  let mut offs: Vec[i64] = Vec.default();
+  let mut total: i64 = 0;
+  {
+    let mut sdi: usize = 0;
+    while sdi < seed.len() {
+      let sv = seed.get(sdi).get();
+      if len(sv) > 0 {
+        offs.push(total);
+        strs.push(sv);
+        total = total + len(sv) as i64;
+      }
+      sdi = sdi + 1;
+    }
+  };
+  let mut fi: usize = 0;
+  while fi < names.len() {
+    if fi < per.len() {
+      let mine = per.get(fi).get();
+      let mut li: usize = 0;
+      while li < mine.len() {
+        let sv = mine.get(li).get();
+        let mut off: i64 = -1;
+        let mut si: usize = 0;
+        while si < strs.len() {
+          if strs.get(si).get() == sv {
+            off = offs.get(si).get();
+          }
+          si = si + 1;
+        }
+        if off < 0 {
+          if len(sv) == 0 {
+            off = 0;
+          } else {
+            off = total;
+          }
+          strs.push(sv);
+          offs.push(off);
+          total = total + len(sv) as i64;
+        }
+        li = li + 1;
+      }
+    }
+    fi = fi + 1;
+  }
+  if total > 1048576 {
+    return Result.Err("native: the string pool over its 1MiB budget (" + format("{}", total) + " bytes)");
+  }
+  if base + total >= 2147483648 {
+    return Result.Err("native_pool_of_lits: the pool overflows the 16MiB top-band reserve");
+  }
+  let mut pool = make([]u8, total as usize, 0);
+  let mut pi: usize = 0;
+  while pi < strs.len() {
+    let sv = strs.get(pi).get();
+    let bo = offs.get(pi).get() as usize;
+    let mut ci: usize = 0;
+    while ci < len(sv) {
+      pool[bo + ci] = sv[ci];
+      ci = ci + 1;
+    }
+    pi = pi + 1;
+  }
+  return Result.Ok(pool);
+}
 // THE ONE EDGE WALK both roads share (the mint's row builder and
 // the live-scan road of the BFS — one law, one walker): per fn,
 // the callee names in inst order, repeats kept (the BFS's seen

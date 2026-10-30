@@ -1162,3 +1162,47 @@ canonical form is the standing quality — the 86 lines
 re-indented to fmt output (leading whitespace only, line count
 identical, semantics untouched) and INC_VTAG re-keyed per the
 recipe (the tag keys source BYTES; whitespace moves it).
+
+
+### Session 102, the I-5 hour (2026-10-30, cuts 1-4a): four landings, two belt catches
+
+CUT 1 (a76e06d) — the edge lists ride the manifest, the BFS
+dual-source, and the ordn re-key law (the belt's first catch:
+addfn edits shift ordinals; read-back rows re-key to the
+CURRENT hit position at every read). CUT 2 (e1a6168) — the
+composable asm key fnv(fdig‖namesdig‖VTAG‖seat) + the rows'
+per-fn ser digests; the fdig belt ARMED ONLY on the warm
+identity (the walkshift column's catch: id re-seats
+legitimately move a record-hit fn's digest — the remap's own
+work), rows refresh to today's off-warm. CUT 3 (30a78b8) — the
+superseded decode skipped: a sidecar-hit ordinal's tag-1
+payload is cursor-bumped whole (inc_rec_scan's decode 0, the
+fn count through the nir out-param; the tag-8 belt rides the
+sidecar's own id rows); the hit road's peak RSS measures
+1.58GiB (every cache riding whole), down from C-3.1's 1.75GiB
+map — the tag-1 share gone, the SIDECAR decode the floor's
+remaining body. CUT 4a — the pool seat's row side: per-fn
+BufLit lists (schema 4) + the rows-pool belt on every par
+build — whose own first flight caught the pool pass's IN-PLACE
+BufLit rewrite (the belt's live walks moved BEFORE the body
+pool). Every cut: the full battery set + corpus + selftest
+re-flown, the pair discipline whole from a fresh wasmtime-lane
+child (inc-pair x18; tree-pair x4 with the timing row). CUT 4b
+'s design registered in §8 (the fdig fill moves past the pool
+— the worker's ser is post-pool; the sidecar body skip;
+row-seated stubs; on-demand decode on asm miss).
+
+### Session 103 (2026-10-30, 22:18-): CUT 4a's review + landing
+
+The standing 4a diff reviewed whole before landing. ONE find:
+the tree's INC_VTAG was a STALE intermediate fold (a later edit
+moved the bytes after the constant was cut) — the recipe
+(tools/inc-vtag.sh, the pre-constant-edit convention verified
+against CUT 3's own landing) re-keyed it. The verification
+chain, all green: selftest 2277/2277, tests 443/443, the full
+battery set 14/14 (irser 7/7 with the new lits round-trip row),
+a fresh wasmtime-lane child minted over the tree (codesign
+valid), inc-pair GREEN (byte law x18 — the rows-pool belt rode
+every park=4 column without a drift), the tree-scale pair
+(timing row in the commit). Next: CUT 4b-1 (fdig fill past the
+pool pass, schema 5) per §8's registered design.
