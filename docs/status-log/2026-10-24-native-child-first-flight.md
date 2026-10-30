@@ -1294,3 +1294,42 @@ tree-scale payoff: rm -rf build/ck alone, build one self-mints
 the store BY THE LAW, build two rides ck-from-cache 66 of 66 +
 warm 2684 + lower/rewrite 2684/2684 + isel 2892/2892 — the
 post-clean second build never rode the ck cache before this law.
+
+### Session 104 (cont., 02:20-03:0x): THE STAMP SEAT INDEX — the check span's hidden quadratic, the hit road halved
+
+Profiling the post-4b-2 hit road (macOS sample over the native
+child, symbolized against its own symtab with the ASLR slide
+corrected — the first pass forgot it and every bucket was
+garbage; the second pass named the truth): the 50s full hit
+carried ~36s in the check span, and 51-60% of the span's frames
+sat in ONE function — ckcache.stamp_rows, the replay's
+texprs/pins stamping walker, which scanned EVERY record row at
+EVERY AST node (a string compare per row per node), O(nodes ×
+rows) per module, twice (the dry/apply law), across 66 modules.
+THE INDEX: rows_of_decl filters the module's rows to the decl
+being walked — one O(rows) string scan per decl up front, the
+per-node match a u32 offset compare, a row-less decl's body (the
+common case) walks free; the seats list preserves ascending row
+order (the same order the whole-table scan visited), the applied
+mask and the never-seated refusal unchanged in law. MEASURED:
+the same full hit rides 25s wall (2.0x), every cache whole (ck
+66/66, warm/lower/rewrite 2685, isel 2893); the mint road
+unchanged (~240s, its floor is the forked lower). The re-profile
+re-ranks the levers, registered in check-cache.md §4: the
+load/parse family is now the check span's biggest body (~44% of
+the post-fix samples — try_base/resolve_use/load_module), so
+C-4's parked AST codec half moves to the front of the queue; the
+dry+apply doubling is now a memory lever first; the brood wait
+is mint-road only. ALSO FOUND, registered in phase-n (N1.x's
+record): the macho writer emits LC_LOAD_DYLINKER cmdsize 28 —
+not a multiple of 8; dyld and codesign tolerate it, nm refuses
+the binary whole, and lldb reads load commands before symbols
+(N1.d2's seat). Proofs: selftest 2277/2277, tests 443/443, the
+full battery set green (front 54/54, irser 9/9, inc 6/6,
+ckcache 16/16, ir 10/10, stmt 50/50, wasm 27/27, macho 24/24,
+native 151/151 on the gate's fuel, selfrun 29/29 + floor 24/24
++ opt 10/10 + tail 24/24, kernel 2/2), the child re-minted
+through the wasmtime lane (codesign valid), inc-pair GREEN whole
+(byte law x18 + the fresh-root column over the new child), the
+tree-scale pair GREEN (bytes identical x4; TIMING ROW cold 278s / mint 80s / hit 25s / noscar 85s — the hit road 11.1x over cold, up from 4.1x at CUT 4b-2's landing). INC_VTAG re-keyed
+per the recipe.

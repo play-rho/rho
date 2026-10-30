@@ -35,6 +35,23 @@ and `intrinsics.native` (D6).
       THE LANDED RECORD — one pointer per slice; the full text,
       verbatim, lives in the N1.1 slices archive
       ([2026-10-13--10-15-n1.1-slices.md](../status-log/2026-10-13--10-15-n1.1-slices.md)):
+      [REGISTERED 2026-10-31 session 104 — THE LC_LOAD_DYLINKER
+      CMDSIZE DEFECT, found symbolizing a `sample` profile against
+      the native child: the macho writer emits LC_LOAD_DYLINKER
+      with cmdsize 28, NOT a multiple of 8 — dyld and codesign
+      tolerate it (every child runs and validates), but `nm`
+      refuses the binary whole ("load command 5 cmdsize not a
+      multiple of 8"), and the toolchain that reads rather than
+      loads is exactly N1.d2's debugger seat (lldb reads load
+      commands before symbols). The fix is the writer's cmdsize
+      rounding for string-carrying commands (8-byte alignment,
+      the ABI's own law); it moves every native artifact's bytes
+      by a few padding bytes — a battery_macho row pins the
+      alignment law, the ring's parked-child re-mint rides it,
+      and the byte laws are within-tree as always. Pre-existing
+      (both the 00:27 and 02:02 children carry it), never lawful,
+      invisible until a tool read the bytes.]
+      [CUT N1.1a LANDED 2026-10-14 session 47: THE MACH-O64 WRITER — full record in the slices archive
       [CUT N1.1a LANDED 2026-10-14 session 47: THE MACH-O64 WRITER — full record in the slices archive
       [CUT N1.1b LANDED 2026-10-14 session 47 (cut 1): THE DARWIN TAILS — full record in the slices archive
       [CUT N1.1c LANDED 2026-10-14 session 47: THE PRINTER LANE — full record in the slices archive

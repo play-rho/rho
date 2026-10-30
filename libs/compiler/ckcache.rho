@@ -1484,17 +1484,38 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
 // rows carry the DECL's name because a monomorphized clone shares
 // the original body's spans and only the clone's nodes carry
 // stamps at cold check
-fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[bool], dry: bool) {
+// THE DECL SEAT FILTER — the per-node scan's replacement (the
+// replay's dominant cost at tree scale was the O(nodes x rows)
+// walk: EVERY node scanned EVERY record row with a string compare
+// per row — measured 51-60% of the check span's samples, session
+// 104). One O(rows) string scan per decl up front; the walk then
+// matches by the u32 offset alone, and a row-less decl's bodies
+// walk free (the common case — most decls carry no stamps)
+fn rows_of_decl(rows: Vec[CkNodeRow], decl: string) -> Vec[i32] {
+  let mut out: Vec[i32] = Vec.default();
+  let mut i: usize = 0;
+  while i < rows.len() {
+    if rows.get(i).get().decl == decl {
+      out.push(i as i32);
+    }
+    i = i + 1;
+  }
+  return out;
+}
+fn stamp_rows(mut n: Node, rows: Vec[CkNodeRow], seats: Vec[i32], mut applied: Vec[bool], dry: bool) {
   if true {
     // every row kind applies at its seat as the walk visits the
     // node: texprs on Method nodes, ty_ann pins on Let/Pat nodes,
     // intr pins on Call nodes, the pat-variant refinement on Path
     // pattern nodes — row order per seat is apply order (the oin
-    // freeze's later row wins)
-    let mut i: usize = 0;
-    while i < rows.len() {
+    // freeze's later row wins; the seats list carries the decl's
+    // row indices in ascending order, the same order the whole-
+    // table scan visited them in)
+    let mut si: usize = 0;
+    while si < seats.len() {
+      let i: usize = seats.get(si).get() as usize;
       let row = rows.get(i).get();
-      if !applied.get(i).get() && row.decl == decl && row.off == n.span.off {
+      if !applied.get(i).get() && row.off == n.span.off {
         // the dry pass marks its seats without writing (the
         // validate-then-apply law: the walker's seat decisions
         // must not depend on a write the dry pass skipped)
@@ -1527,20 +1548,20 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
           applied.set(i, true);
         }
       }
-      i = i + 1;
+      si = si + 1;
     }
   }
   if n.kind == NodeKind.Field || n.kind == NodeKind.TupIx || n.kind == NodeKind.Index {
     match n.lhs {
       Option.Some(b) => {
-        stamp_rows(decl, mut b, rows, mut applied, dry);
+        stamp_rows(mut b, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
     if n.kind == NodeKind.Index {
       match n.idx {
         Option.Some(b2) => {
-          stamp_rows(decl, mut b2, rows, mut applied, dry);
+          stamp_rows(mut b2, rows, seats, mut applied, dry);
         },
         Option.None => {},
       }
@@ -1550,13 +1571,13 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Call {
     match n.callee {
       Option.Some(cl) => {
-        stamp_rows(decl, mut cl, rows, mut applied, dry);
+        stamp_rows(mut cl, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
     let mut a3: usize = 0;
     while a3 < n.args.len() {
-      stamp_rows(decl, mut n.args.get(a3).get(), rows, mut applied, dry);
+      stamp_rows(mut n.args.get(a3).get(), rows, seats, mut applied, dry);
       a3 = a3 + 1;
     }
     return;
@@ -1571,13 +1592,13 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Method {
     match n.lhs {
       Option.Some(rcv) => {
-        stamp_rows(decl, mut rcv, rows, mut applied, dry);
+        stamp_rows(mut rcv, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
     let mut a4: usize = 0;
     while a4 < n.args.len() {
-      stamp_rows(decl, mut n.args.get(a4).get(), rows, mut applied, dry);
+      stamp_rows(mut n.args.get(a4).get(), rows, seats, mut applied, dry);
       a4 = a4 + 1;
     }
     return;
@@ -1585,12 +1606,12 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Block {
     let mut i: usize = 0;
     while i < n.stmts.len() {
-      stamp_rows(decl, mut n.stmts.get(i).get(), rows, mut applied, dry);
+      stamp_rows(mut n.stmts.get(i).get(), rows, seats, mut applied, dry);
       i = i + 1;
     }
     match n.tail {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1604,13 +1625,13 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Assign {
     match n.lhs {
       Option.Some(l2) => {
-        stamp_rows(decl, mut l2, rows, mut applied, dry);
+        stamp_rows(mut l2, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
     match n.rhs {
       Option.Some(r2) => {
-        stamp_rows(decl, mut r2, rows, mut applied, dry);
+        stamp_rows(mut r2, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1619,13 +1640,13 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Let {
     match n.init {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
     match n.rhs {
       Option.Some(t2) => {
-        stamp_rows(decl, mut t2, rows, mut applied, dry);
+        stamp_rows(mut t2, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1634,19 +1655,19 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.If {
     match n.cond {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
     match n.then_blk {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
     match n.else_blk {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1655,13 +1676,13 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.While || n.kind == NodeKind.Loop {
     match n.cond {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
     match n.body {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1670,19 +1691,19 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.For {
     match n.init {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
     match n.hi {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
     match n.body {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1691,13 +1712,13 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Match {
     match n.scrutinee {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
     let mut i2: usize = 0;
     while i2 < n.arms.len() {
-      stamp_rows(decl, mut n.arms.get(i2).get(), rows, mut applied, dry);
+      stamp_rows(mut n.arms.get(i2).get(), rows, seats, mut applied, dry);
       i2 = i2 + 1;
     }
     return;
@@ -1705,19 +1726,19 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Arm {
     match n.lhs {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
     match n.guard {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
     match n.body {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1726,7 +1747,7 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Return || n.kind == NodeKind.Defer || n.kind == NodeKind.ExprStmt || n.kind == NodeKind.Unsafe || n.kind == NodeKind.Q || n.kind == NodeKind.Panic || n.kind == NodeKind.WeakFrom || n.kind == NodeKind.Unary || n.kind == NodeKind.As || n.kind == NodeKind.ArrayRep {
     match n.expr1 {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1735,13 +1756,13 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Binary {
     match n.lhs {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
     match n.rhs {
       Option.Some(t2) => {
-        stamp_rows(decl, mut t2, rows, mut applied, dry);
+        stamp_rows(mut t2, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1750,7 +1771,7 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Closure {
     match n.body {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1759,19 +1780,19 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Slice {
     match n.lhs {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
     match n.lo {
       Option.Some(t2) => {
-        stamp_rows(decl, mut t2, rows, mut applied, dry);
+        stamp_rows(mut t2, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
     match n.hi {
       Option.Some(t3) => {
-        stamp_rows(decl, mut t3, rows, mut applied, dry);
+        stamp_rows(mut t3, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1780,7 +1801,7 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.StructLit {
     let mut i3: usize = 0;
     while i3 < n.fvals.len() {
-      stamp_rows(decl, mut n.fvals.get(i3).get(), rows, mut applied, dry);
+      stamp_rows(mut n.fvals.get(i3).get(), rows, seats, mut applied, dry);
       i3 = i3 + 1;
     }
     return;
@@ -1788,13 +1809,13 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.Make {
     match n.count {
       Option.Some(t) => {
-        stamp_rows(decl, mut t, rows, mut applied, dry);
+        stamp_rows(mut t, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
     match n.fill {
       Option.Some(t2) => {
-        stamp_rows(decl, mut t2, rows, mut applied, dry);
+        stamp_rows(mut t2, rows, seats, mut applied, dry);
       },
       Option.None => {},
     }
@@ -1803,13 +1824,13 @@ fn stamp_rows(decl: string, mut n: Node, rows: Vec[CkNodeRow], mut applied: Vec[
   if n.kind == NodeKind.SliceLit || n.kind == NodeKind.Tuple || n.kind == NodeKind.PatOr || n.kind == NodeKind.PatTuple || n.kind == NodeKind.PatVariant || n.kind == NodeKind.PatStruct {
     let mut i4: usize = 0;
     while i4 < n.pats.len() {
-      stamp_rows(decl, mut n.pats.get(i4).get(), rows, mut applied, dry);
+      stamp_rows(mut n.pats.get(i4).get(), rows, seats, mut applied, dry);
       i4 = i4 + 1;
     }
     if n.kind == NodeKind.PatVariant || n.kind == NodeKind.PatStruct {
       let mut j4: usize = 0;
       while j4 < n.fpats.len() {
-        stamp_rows(decl, mut n.fpats.get(j4).get(), rows, mut applied, dry);
+        stamp_rows(mut n.fpats.get(j4).get(), rows, seats, mut applied, dry);
         j4 = j4 + 1;
       }
     }
@@ -2369,7 +2390,7 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, dry: bool) -> Result[Ck, s
         if d.kind == NodeKind.Fn {
           match d.body {
             Option.Some(b) => {
-              stamp_rows(d.name, mut b, rec.nodes, mut applied, dry);
+              stamp_rows(mut b, rec.nodes, rows_of_decl(rec.nodes, d.name), mut applied, dry);
             },
             Option.None => {},
           }
@@ -2380,7 +2401,7 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, dry: bool) -> Result[Ck, s
             let mf = d.methods.get(k).get();
             match mf.body {
               Option.Some(b) => {
-                stamp_rows(mf.name, mut b, rec.nodes, mut applied, dry);
+                stamp_rows(mut b, rec.nodes, rows_of_decl(rec.nodes, mf.name), mut applied, dry);
               },
               Option.None => {},
             }
@@ -2390,7 +2411,7 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, dry: bool) -> Result[Ck, s
         if d.kind == NodeKind.TestDecl {
           match d.body {
             Option.Some(b) => {
-              stamp_rows("$test", mut b, rec.nodes, mut applied, dry);
+              stamp_rows(mut b, rec.nodes, rows_of_decl(rec.nodes, "$test"), mut applied, dry);
             },
             Option.None => {},
           }
@@ -2404,7 +2425,7 @@ pub fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, dry: bool) -> Result[Ck, s
         let cl = clones.get(ci).get();
         match cl.body {
           Option.Some(b) => {
-            stamp_rows(cl.name, mut b, rec.nodes, mut applied, dry);
+            stamp_rows(mut b, rec.nodes, rows_of_decl(rec.nodes, cl.name), mut applied, dry);
           },
           Option.None => {},
         }

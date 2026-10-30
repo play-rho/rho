@@ -236,6 +236,34 @@ C-2, comfortably inside it only if the codec's decode rate
 cooperates. That measurement decides C-4's second half; it is not
 assumed here.
 
+**Session 104's measured correction — THE STAMP SEAT INDEX, and
+the arithmetic's check-side error.** The native tree-scale full
+hit measured 50s wall with the check span (first marker to
+"checked") at ~36s of it — nowhere near the ~0.9s this section's
+model predicted. macOS `sample` over the span (symbolized against
+the child's own symtab, slide-corrected): **51-60% of all frames
+sat in `ckcache.stamp_rows`** — the texprs/pins stamping walker
+scanned EVERY record row at EVERY AST node (`row.decl == decl &&
+row.off == n.span.off`, a string compare per row per node), O(nodes
+× rows) per module, twice (dry + apply), across 66 modules. THE
+INDEX (landed, session 104): `rows_of_decl` filters the module's
+rows to the one decl being walked — one O(rows) string scan per
+decl up front, the per-node match a u32 offset compare alone, and
+a row-less decl's body (the common case) walks free; row order
+within a seat is preserved (the seats list carries ascending
+indices), the applied mask and the never-seated refusal are
+byte-identical in law. **Measured after: the same full hit rides
+25s wall** — the check span's stamp share gone whole; the byte law
+x18 + the fresh-root column green over a re-minted child. The
+residual profile RE-RANKS the levers: the load/parse family
+(`try_base`/`resolve_use`/`load_module`/`parse_bin`, ~44% of the
+post-fix check-side samples on the mint road) is now the check
+span's biggest body — C-4's parked AST codec half moves to the
+front of the queue, exactly the decision gate this section
+registered; the dry+apply doubling (C-3.1's undo-journal) is now a
+memory lever first (the stamping work itself is cheap), and the
+forked-brood wait is mint-road only.
+
 ## 5. Storage and trust
 
 The manifest (`build/ck/manifest`, atomically rewritten): schema
