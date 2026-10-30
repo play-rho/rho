@@ -1,0 +1,1752 @@
+// battery_native_v5 — the native battery's band 5 (the file-size split, session 104): rows moved VERBATIM out of battery_native.rho; the builders import by bare stem from battery_native_lib.
+
+use backends.native;
+use backends.native.target_arm64_darwin;
+use backends.native.target_amd64_linux;
+use backends.native.target_amd64_windows;
+use backends.native.target_arm64_linux;
+use backends.native.linear_scan;
+use backends.native.Asm;
+use backends.native.Interval;
+use backends.native.CLS_GPR;
+use backends.native.CLS_FPR;
+use backends.native.isel_amd64;
+use backends.native.isel_one_amd64;
+use backends.native.isel_one_arm64;
+use backends.native.isel_one_mac_arm64;
+use backends.native.rt_emit_pt_amd64_seed;
+use backends.native.rt_emit_pt_arm64_seed;
+use backends.native.rt_emit_pt_arm64_mac_seed;
+use backends.native.isel_arm64;
+use backends.native.isel_module_amd64;
+use backends.native.isel_module_arm64;
+use backends.native.isel_module_rt_arm64;
+use backends.native.reg_of;
+use backends.native.elf_static;
+use backends.native.elf_static_rw;
+use backends.native.EM_X86_64;
+use backends.native.EM_AARCH64;
+use backends.native.demo_exit_amd64;
+use backends.native.rt_fn_bytes_amd64;
+use backends.native.rt_fns_bytes_amd64;
+use backends.native.rt_fns_bytes_arm64;
+use backends.native.MAC_FREE_LIST;
+use backends.native.rt_fns_bytes_arm64_mac;
+use backends.native.macho_static_syms;
+use backends.native.elf_static_syms;
+use backends.native.NativeSym;
+use backends.native.panic_rt_name;
+use backends.native.elf_static_pool;
+use backends.native.demo_exit_mac_arm64;
+use backends.native.macho_static;
+use backends.native.rt_fns_bytes_amd64_pool;
+use backends.native.rt_fns_bytes_arm64_pool;
+use backends.native.rt_fn_bytes_arm64;
+use backends.native.entry_stub_amd64;
+use backends.native.entry_stub_arm64;
+use backends.native.demo_exit_arm64;
+use backends.native.mn_ldr32_idx;
+use backends.native.arm64_spill_store;
+use backends.native.arm64_spill_load_r;
+use backends.native.arm64_dflt_store;
+use backends.native.arm64_dflt_load;
+use backends.native.mn_str32_idx;
+use backends.native.mn_imul_r64;
+use backends.native.mn_ldr_w_lsl2;
+use backends.native.mn_str_w_lsl2;
+use backends.native.mn_madd;
+use backends.native.mn_neg;
+use backends.native.mn_not;
+use backends.native.mn_sub_x;
+use backends.native.mn_shr_r64_imm;
+use backends.native.mn_shl_r64_cl;
+use backends.native.mn_or_r64_r64;
+use backends.native.mn_add_r64_r64;
+use backends.native.mn_lsr_x_imm;
+use backends.native.mn_lsr_w_imm;
+use backends.native.mn_lsl_w_imm;
+use backends.native.mn_lsl_x_imm;
+use backends.native.mn_lsl_x_reg;
+use backends.native.mn_orr_x;
+use backends.native.mn_movn_x;
+use backends.native.mn_shl_r64_imm;
+use backends.native.mn_movq_xmm_gpr;
+use backends.native.mn_movq_gpr_xmm;
+use backends.native.mn_ldrb8_idx;
+use backends.native.mn_strb8_idx;
+use backends.native.mn_fmov_x_d;
+use backends.native.mn_fmov_d_x;
+use backends.native.mn_add_rr;
+use backends.native.mn_str_w_imm;
+use backends.native.mn_ldr_w_imm;
+use backends.native.mn_mov_r32_mr_disp8;
+use backends.native.mn_mov_mr_r32_disp8;
+use backends.native.mn_f32_rr;
+use backends.native.mn_cvtsd2ss_rr;
+use backends.native.mn_ucomiss_rr;
+use backends.native.mn_movd_xmm_gpr;
+use backends.native.mn_movd_gpr_xmm;
+use backends.native.mn_fbin_s;
+use backends.native.mn_fcmp_s;
+use backends.native.mn_fcvt_ds;
+use backends.native.mn_fcvt_sd;
+use backends.native.mn_fmov_s;
+use backends.native.mn_fmov_w_s;
+use backends.native.mn_fmov_s_w;
+use backends.native.mn_movsxd_rr;
+use backends.native.mn_sxtw;
+use backends.native.emit_amd64_movx;
+use backends.native.mn_ldr_s_imm;
+use backends.native.mn_str_s_imm;
+use backends.native.F32_FADD;
+use backends.native.F32_FSUB;
+use backends.native.F32_FMUL;
+use backends.native.F32_FDIV;
+use battery_stmt.str_contains;
+use driver.build_native;
+use driver.build_native_mac;
+use driver.build_wasm;
+use backends.native.rt_emit_pt_arm64;
+use backends.native.rt_emit_pt_arm64_mac;
+use std.collections.Vec;
+use std.collections.vec_of;
+use ir.IrFunc;
+use ir.IrBlock;
+use ir.IrParam;
+use ir.Inst;
+use ir.IrOp;
+use ir.Term;
+use ir.Val;
+use ir.BinKind;
+use ir.CmpKind;
+use ir.IrTy;
+use backends.native.isel_module_rt_amd64;
+use battery_native_lib.panic_lanes_amd64;
+use battery_native_lib.build_amd64_pl;
+use battery_native_lib.build_arm64_pl;
+use battery_native_lib.panic_lanes_arm64;
+use battery_native_lib.iv64;
+use battery_native_lib.mk_call_mod;
+use battery_native_lib.mk_pair_mod;
+use battery_native_lib.tys_main;
+use battery_native_lib.tys_mkpair;
+use battery_native_lib.tys_pairsum;
+use battery_native_lib.kernel_rt_list;
+use battery_native_lib.kb;
+use battery_native_lib.mk_cswap;
+use battery_native_lib.lanes64;
+use battery_native_lib.eq_bytes;
+use battery_native_lib.hv;
+use battery_native_lib.bytes_of;
+use battery_native_lib.wd;
+use battery_native_lib.has_bytes;
+use battery_native_lib.irtys;
+use battery_native_lib.has_words;
+use battery_native_lib.mk_fadd_fn;
+use battery_native_lib.mk_feq_fn;
+use battery_native_lib.mk_feq_lit_fn;
+use battery_native_lib.mk_f2i;
+use battery_native_lib.mk_i2f;
+use battery_native_lib.mk_i2f32;
+use battery_native_lib.img_str_at;
+use battery_native_lib.mk_refwidth_mod;
+use battery_native_lib.mk_pressure_mod;
+use battery_native_lib.mk_sub32;
+use battery_native_lib.mk_widen32;
+
+test "native seam R1: the row surface — rows build on both isels, the honest gates refuse by name" {
+  // CUT R1's mnemonics pinned at birth against the system
+  // assembler (the pin-first law): movsxd rax,ecx = 48 63 C1,
+  // movsxd r15,r14d = 4D 63 FE (clang -target x86_64); SXTW
+  // X0,W1 = 93407C20, SXTW X20,W21 = 93407EB4 (SBFM #0,#31)
+  let mut m1 = Asm.new();
+  mn_movsxd_rr(mut m1, 0, 1);
+  match m1.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 3);
+      assert(b[0] == 72 && b[1] == 99 && b[2] == 193);
+    },
+    Result.Err(e) => {
+      panic("movsxd: " + e);
+    },
+  }
+  let mut m2 = Asm.new();
+  mn_movsxd_rr(mut m2, 15, 14);
+  match m2.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 3);
+      assert(b[0] == 77 && b[1] == 99 && b[2] == 254);
+    },
+    Result.Err(e) => {
+      panic("movsxd-rex: " + e);
+    },
+  }
+  let mut m3 = Asm.new();
+  mn_sxtw(mut m3, 0, 1);
+  match m3.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 32 && b[1] == 124 && b[2] == 64 && b[3] == 147);
+    },
+    Result.Err(e) => {
+      panic("sxtw: " + e);
+    },
+  }
+  let mut m4 = Asm.new();
+  mn_sxtw(mut m4, 20, 21);
+  match m4.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 180 && b[1] == 126 && b[2] == 64 && b[3] == 147);
+    },
+    Result.Err(e) => {
+      panic("sxtw-hi: " + e);
+    },
+  }
+  // a 3-lane enum row (the Result[bool,string] shape: tag + two
+  // payload lanes, all lane 0) as a PARAM: the tag read (slot
+  // 0), a payload read (slot 1), and the row RETURN — the
+  // landing's class-group seating and the slots-law ret BUILD on
+  // both isels
+  {
+    let mut ty3: Vec[IrTy] = Vec.default();
+    ty3.push(IrTy.EnumAs(3));
+    ty3.push(IrTy.EnumAs(3));
+    ty3.push(IrTy.EnumAs(3));
+    ty3.push(IrTy.I32);
+    ty3.push(IrTy.I32);
+    let mut ln3: Vec[u32] = Vec.default();
+    ln3.push(0);
+    ln3.push(0);
+    ln3.push(0);
+    ln3.push(0);
+    ln3.push(0);
+    let mut i3: Vec[Inst] = Vec.default();
+    i3.push(Inst { dst: 3, op: IrOp.SlotGet(0, Val.Reg(0), 0) });
+    i3.push(Inst { dst: 4, op: IrOp.SlotGet(0, Val.Reg(0), 1) });
+    let mut b3: Vec[IrBlock] = Vec.default();
+    b3.push(IrBlock { id: 0, params: vec_of([IrParam { reg: 0, ty: IrTy.EnumAs(3) }]), insts: i3, term: Term.Ret(Val.Reg(0)) });
+    let f3 = IrFunc { name: "r3", params: vec_of([IrParam { reg: 0u32, ty: IrTy.EnumAs(3u32) }]), ret: IrTy.EnumAs(3), ret_void: false, blocks: b3, next_reg: 5, reg_tys: ty3, reg_lanes: ln3, ret_lanes: vec_of([0u32, 0u32, 0u32]), any_defer: false, takes_box: false };
+    match isel_amd64(f3) {
+      Result.Err(e) => {
+        panic("the 3-lane row must build (amd64): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+    let mut ty3b: Vec[IrTy] = Vec.default();
+    ty3b.push(IrTy.EnumAs(3));
+    ty3b.push(IrTy.EnumAs(3));
+    ty3b.push(IrTy.EnumAs(3));
+    ty3b.push(IrTy.I32);
+    ty3b.push(IrTy.I32);
+    let mut ln3b: Vec[u32] = Vec.default();
+    ln3b.push(0);
+    ln3b.push(0);
+    ln3b.push(0);
+    ln3b.push(0);
+    ln3b.push(0);
+    let mut i3b: Vec[Inst] = Vec.default();
+    i3b.push(Inst { dst: 3, op: IrOp.SlotGet(0, Val.Reg(0), 0) });
+    i3b.push(Inst { dst: 4, op: IrOp.SlotGet(0, Val.Reg(0), 1) });
+    let mut b3b: Vec[IrBlock] = Vec.default();
+    b3b.push(IrBlock { id: 0, params: vec_of([IrParam { reg: 0, ty: IrTy.EnumAs(3) }]), insts: i3b, term: Term.Ret(Val.Reg(0)) });
+    let f3b = IrFunc { name: "r3", params: vec_of([IrParam { reg: 0u32, ty: IrTy.EnumAs(3u32) }]), ret: IrTy.EnumAs(3), ret_void: false, blocks: b3b, next_reg: 5, reg_tys: ty3b, reg_lanes: ln3b, ret_lanes: vec_of([0u32, 0u32, 0u32]), any_defer: false, takes_box: false };
+    match isel_arm64(f3b) {
+      Result.Err(e) => {
+        panic("the 3-lane row must build (arm64): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+  };
+  // a MIXED-CLASS row (i64 lane + f64 lane — the class groups
+  // seat GPR and float separately) with a slot write (the park
+  // conv's same-lane case) BUILDS
+  {
+    let mut tym: Vec[IrTy] = Vec.default();
+    tym.push(IrTy.EnumAs(2));
+    tym.push(IrTy.EnumAs(2));
+    tym.push(IrTy.F64);
+    let mut lnm: Vec[u32] = Vec.default();
+    lnm.push(1);
+    lnm.push(3);
+    lnm.push(3);
+    let mut im: Vec[Inst] = Vec.default();
+    im.push(Inst { dst: 2, op: IrOp.SlotGet(3, Val.Reg(0), 1) });
+    let mut bm: Vec[IrBlock] = Vec.default();
+    bm.push(IrBlock { id: 0, params: vec_of([IrParam { reg: 0, ty: IrTy.EnumAs(2) }]), insts: im, term: Term.Ret(Val.Reg(2)) });
+    let fm = IrFunc { name: "rm", params: vec_of([IrParam { reg: 0, ty: IrTy.EnumAs(2) }]), ret: IrTy.F64, ret_void: false, blocks: bm, next_reg: 3, reg_tys: tym, reg_lanes: lnm, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+    match isel_amd64(fm) {
+      Result.Err(e) => {
+        panic("the mixed row must build (amd64): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+    let mut tym2: Vec[IrTy] = Vec.default();
+    tym2.push(IrTy.EnumAs(2));
+    tym2.push(IrTy.EnumAs(2));
+    tym2.push(IrTy.F64);
+    let mut lnm2: Vec[u32] = Vec.default();
+    lnm2.push(1);
+    lnm2.push(3);
+    lnm2.push(3);
+    let mut im2: Vec[Inst] = Vec.default();
+    im2.push(Inst { dst: 2, op: IrOp.SlotGet(3, Val.Reg(0), 1) });
+    let mut bm2: Vec[IrBlock] = Vec.default();
+    bm2.push(IrBlock { id: 0, params: vec_of([IrParam { reg: 0, ty: IrTy.EnumAs(2) }]), insts: im2, term: Term.Ret(Val.Reg(2)) });
+    let fm2 = IrFunc { name: "rm", params: vec_of([IrParam { reg: 0, ty: IrTy.EnumAs(2) }]), ret: IrTy.F64, ret_void: false, blocks: bm2, next_reg: 3, reg_tys: tym2, reg_lanes: lnm2, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+    match isel_arm64(fm2) {
+      Result.Err(e) => {
+        panic("the mixed row must build (arm64): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+  };
+  // a 3-lane row crosses a Br edge whole (arg row with tails,
+  // param row with tails) — BUILDS
+  {
+    let mut tye: Vec[IrTy] = Vec.default();
+    tye.push(IrTy.EnumAs(3));
+    tye.push(IrTy.EnumAs(3));
+    tye.push(IrTy.EnumAs(3));
+    tye.push(IrTy.EnumAs(3));
+    tye.push(IrTy.EnumAs(3));
+    tye.push(IrTy.EnumAs(3));
+    let mut lne: Vec[u32] = Vec.default();
+    lne.push(0);
+    lne.push(0);
+    lne.push(0);
+    lne.push(0);
+    lne.push(0);
+    lne.push(0);
+    let mut ae: Vec[Val] = Vec.default();
+    ae.push(Val.Reg(0));
+    let mut be: Vec[IrBlock] = Vec.default();
+    be.push(IrBlock { id: 0, params: vec_of([IrParam { reg: 0, ty: IrTy.EnumAs(3) }]), insts: Vec.default(), term: Term.Br(1, ae) });
+    be.push(IrBlock { id: 1, params: vec_of([IrParam { reg: 3, ty: IrTy.EnumAs(3) }]), insts: Vec.default(), term: Term.Ret(Val.Reg(3)) });
+    let fe = IrFunc { name: "re", params: vec_of([IrParam { reg: 0u32, ty: IrTy.EnumAs(3u32) }]), ret: IrTy.EnumAs(3), ret_void: false, blocks: be, next_reg: 6, reg_tys: tye, reg_lanes: lne, ret_lanes: vec_of([0u32, 0u32, 0u32]), any_defer: false, takes_box: false };
+    match isel_amd64(fe) {
+      Result.Err(e) => {
+        panic("the row edge must build (amd64): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+    match isel_arm64(fe) {
+      Result.Err(e) => {
+        panic("the row edge must build (arm64): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+  };
+  // the honest gates: a slot idx BEYOND the row width refuses by
+  // the row surface's own name
+  {
+    let mut tyx: Vec[IrTy] = Vec.default();
+    tyx.push(IrTy.EnumAs(3));
+    tyx.push(IrTy.EnumAs(3));
+    tyx.push(IrTy.EnumAs(3));
+    tyx.push(IrTy.I32);
+    let mut lnx: Vec[u32] = Vec.default();
+    lnx.push(0);
+    lnx.push(0);
+    lnx.push(0);
+    lnx.push(0);
+    let mut ix: Vec[Inst] = Vec.default();
+    ix.push(Inst { dst: 3, op: IrOp.SlotGet(0, Val.Reg(0), 3) });
+    let mut bx: Vec[IrBlock] = Vec.default();
+    bx.push(IrBlock { id: 0, params: vec_of([IrParam { reg: 0, ty: IrTy.EnumAs(3) }]), insts: ix, term: Term.Ret(Val.Reg(3)) });
+    let fx = IrFunc { name: "rx", params: vec_of([IrParam { reg: 0, ty: IrTy.EnumAs(3) }]), ret: IrTy.I32, ret_void: false, blocks: bx, next_reg: 4, reg_tys: tyx, reg_lanes: lnx, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+    match isel_amd64(fx) {
+      Result.Ok(_) => {
+        panic("R1: a slot idx beyond the width must refuse");
+      },
+      Result.Err(e) => {
+        assert(e == "isel_amd64: rx: slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind 0) at base v0 enum3 def=param@b0 idx 3");
+      },
+    }
+    match isel_arm64(fx) {
+      Result.Ok(_) => {
+        panic("R1: a slot idx beyond the width must refuse (arm64)");
+      },
+      Result.Err(e) => {
+        assert(e == "isel_arm64: rx: slot_get rides the row surface — a proper row base, the idx inside, the tails whole (kind 0) at base v0 enum3 def=param@b0 idx 3");
+      },
+    }
+  };
+  // a row param whose tails do not exist refuses by name (the
+  // reg_tys row stops at the base)
+  {
+    let mut tyt: Vec[IrTy] = Vec.default();
+    tyt.push(IrTy.EnumAs(3));
+    tyt.push(IrTy.I32);
+    let mut lnt: Vec[u32] = Vec.default();
+    lnt.push(0);
+    lnt.push(0);
+    let mut bt: Vec[IrBlock] = Vec.default();
+    bt.push(IrBlock { id: 0, params: vec_of([IrParam { reg: 0, ty: IrTy.EnumAs(3) }]), insts: Vec.default(), term: Term.Ret(Val.Reg(1)) });
+    let ft = IrFunc { name: "rt", params: vec_of([IrParam { reg: 0, ty: IrTy.EnumAs(3) }]), ret: IrTy.I32, ret_void: false, blocks: bt, next_reg: 2, reg_tys: tyt, reg_lanes: lnt, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+    match isel_amd64(ft) {
+      Result.Ok(_) => {
+        panic("R1: a row param without tails must refuse");
+      },
+      Result.Err(e) => {
+        assert(e == "isel_amd64: a row param needs its adjacent lane vregs (reg 0)");
+      },
+    }
+    match isel_arm64(ft) {
+      Result.Ok(_) => {
+        panic("R1: a row param without tails must refuse (arm64)");
+      },
+      Result.Err(e) => {
+        assert(e == "isel_arm64: a row param needs its adjacent lane vregs (reg 0)");
+      },
+    }
+  };
+  // a row RET past the seats refuses by name (amd64 seats 5 GPR;
+  // arm64 seats 8)
+  {
+    let mut ty7: Vec[IrTy] = Vec.default();
+    let mut ln7: Vec[u32] = Vec.default();
+    let mut q = 0;
+    while q < 7 {
+      ty7.push(IrTy.EnumAs(7));
+      ln7.push(1);
+      q = q + 1;
+    }
+    let mut b7: Vec[IrBlock] = Vec.default();
+    b7.push(IrBlock { id: 0, params: Vec.default(), insts: Vec.default(), term: Term.Ret(Val.Reg(0)) });
+    let f7 = IrFunc { name: "r7", params: Vec.default(), ret: IrTy.EnumAs(7), ret_void: false, blocks: b7, next_reg: 7, reg_tys: ty7, reg_lanes: ln7, ret_lanes: vec_of([1u32, 1u32, 1u32, 1u32, 1u32, 1u32, 1u32]), any_defer: false, takes_box: false };
+    match isel_amd64(f7) {
+      Result.Ok(_) => {
+        panic("R1: a 7-gpr-lane ret must refuse (amd64, 5 seats)");
+      },
+      Result.Err(e) => {
+        assert(str_contains(e, "exceeds the ret seats"));
+      },
+    }
+    match isel_arm64(f7) {
+      Result.Err(e) => {
+        panic("R1: a 7-gpr-lane ret rides arm64's 8 seats: " + e);
+      },
+      Result.Ok(_) => {},
+    }
+    let mut ty9: Vec[IrTy] = Vec.default();
+    let mut ln9: Vec[u32] = Vec.default();
+    let mut q2 = 0;
+    while q2 < 9 {
+      ty9.push(IrTy.EnumAs(9));
+      ln9.push(1);
+      q2 = q2 + 1;
+    }
+    let mut b9: Vec[IrBlock] = Vec.default();
+    b9.push(IrBlock { id: 0, params: Vec.default(), insts: Vec.default(), term: Term.Ret(Val.Reg(0)) });
+    let f9 = IrFunc { name: "r9", params: Vec.default(), ret: IrTy.EnumAs(9), ret_void: false, blocks: b9, next_reg: 9, reg_tys: ty9, reg_lanes: ln9, ret_lanes: vec_of([1u32, 1u32, 1u32, 1u32, 1u32, 1u32, 1u32, 1u32, 1u32]), any_defer: false, takes_box: false };
+    match isel_arm64(f9) {
+      Result.Ok(_) => {
+        panic("R1: a 9-gpr-lane ret must refuse (arm64, 8 seats)");
+      },
+      Result.Err(e) => {
+        assert(str_contains(e, "exceeds the ret seats"));
+      },
+    }
+  }
+}
+test "native seam 70: THE SLOT-REUSE COLORING — the frame is the max simultaneous parked set, not the total (the ring's leg-2 root fix)" {
+  // THE LAW: every granting walk funnels into one need-set and
+  // slot_reuse_color seats the parks by linear interval (a slot
+  // frees when its owner's end < the next start). The child build
+  // died on isel_one_amd64 wanting 79,008 bytes under the old
+  // total-count law — 9,876 slots, ~99% dead at any point.
+  //
+  // section 1 — the sequential-park chain (the child-build shape
+  // in miniature): 600 iterations of {a fresh const feeding
+  // k.release}. Every const parks at its own call; under the old
+  // total-count law the frame carried one seat per distinct vreg
+  // (600 seats = a 4,800-byte frame; the child build's real
+  // shape crossed the 4096-slot ceiling); under the coloring each
+  // const dies at its call and the next REUSES the seat — the
+  // frame is a handful of slots (seam 70b pins the far seat the
+  // ceiling's fall left behind)
+  {
+    let n = 600;
+    let mut ii: Vec[Inst] = Vec.default();
+    let mut k = 0;
+    while k < n {
+      ii.push(Inst { dst: k as u32, op: IrOp.Const(Val.I64((k + 1) as i64)) });
+      let mut one: Vec[Val] = Vec.default();
+      one.push(Val.Reg(k as u32));
+      ii.push(Inst { dst: (n + 1) as u32, op: IrOp.Call("k.release", one) });
+      k = k + 1;
+    }
+    let mut bb: Vec[IrBlock] = Vec.default();
+    bb.push(IrBlock { id: 0, params: Vec.default(), insts: ii, term: Term.Ret(Val.I64(0)) });
+    let f = IrFunc { name: "chain", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: bb, next_reg: (n + 2) as u32, reg_tys: Vec.default(), reg_lanes: iv64(n + 2), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+    let mut fns: Vec[IrFunc] = Vec.default();
+    fns.push(f);
+    let rt = vec_of(["k.release"]);
+    match isel_module_rt_amd64(fns, rt) {
+      Result.Err(e) => {
+        panic("the sequential-park chain must build (amd64): " + e);
+      },
+      Result.Ok(b) => {
+        // every frame in the module is SMALL (sub rsp, imm32 with
+        // imm <= 128 — the old law's 4200-seat main frame was
+        // 33,600 bytes)
+        let mut i = 0;
+        while i + 7 <= len(b) as i32 {
+          if b[i as usize] == 72 && b[(i + 1) as usize] == 129 && b[(i + 2) as usize] == 236 {
+            let fr = b[(i + 3) as usize] as i64 | b[(i + 4) as usize] as i64 << 8 | b[(i + 5) as usize] as i64 << 16 | b[(i + 6) as usize] as i64 << 24;
+            assert(fr >= 0 && fr <= 128);
+          }
+          i = i + 1;
+        }
+      },
+    }
+    match isel_module_rt_arm64(fns, rt) {
+      Result.Err(e) => {
+        panic("the sequential-park chain must build (arm64): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+  }
+}
+test "native seam 70b: THE SLOT-REUSE COLORING — 4200 never-defined sources seat through the far seat (the 32KB ceiling lifted)" {
+  // 4200 sources with NO defining inst (the hand-built twin of
+  // the never-def slot-area rows): each keeps start=0 and its end
+  // at its use, so every one is memory-only and NOTHING dies
+  // before the next grant — the coloring has nothing to reuse and
+  // the frame crosses the old 4096-slot / 32KB bounds (the
+  // vehicle is all-linear: no defining insts, so linear_scan
+  // never sees the 4200). THE SPLIT-FRAME LAW LIFTED BOTH
+  // CEILINGS: amd64 seats every offset through emit_slot_modrm's
+  // disp32 tail (the old 4096-slot sanity cap dropped with it),
+  // arm64 seats the far slots through x28 = sp+off — both now
+  // BUILD, and each artifact carries its own class mark (the
+  // disp32 tail's 4C 89 9D; the far seat's ADD X28,SP,X28 =
+  // FC 63 3C 8B, the extended-form word the shifted twin
+  // silently read as XZR)
+  {
+    let n = 4200;
+    let mut ii: Vec[Inst] = Vec.default();
+    let mut k = 0;
+    while k < n {
+      ii.push(Inst { dst: n as u32, op: IrOp.Bin(BinKind.Add, Val.Reg(n as u32), Val.Reg(k as u32)) });
+      k = k + 1;
+    }
+    let mut bb: Vec[IrBlock] = Vec.default();
+    bb.push(IrBlock { id: 0, params: Vec.default(), insts: ii, term: Term.Ret(Val.Reg(n as u32)) });
+    let f = IrFunc { name: "wide", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: bb, next_reg: (n + 1) as u32, reg_tys: Vec.default(), reg_lanes: iv64(n + 1), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+    match isel_amd64(f) {
+      Result.Err(e) => {
+        panic("wide: the 4200-seat frame must build (amd64): " + e);
+      },
+      Result.Ok(b) => {
+        // the 4200-seat frame rides the prologue's own law: SUB
+        // RSP, imm32 (48 81 EC) with the imm32 PAST the old 32KB
+        // bound — the disp32 tail's loads (4C 8B 9D-class, this
+        // shape only ever loads its never-defined sources) are
+        // the tail of the same law
+        let mut has_big = false;
+        let mut q = 0;
+        while q + 7 <= len(b) as i32 {
+          if b[q as usize] == 72 && b[(q + 1) as usize] == 129 && b[(q + 2) as usize] == 236 {
+            let fs = b[(q + 3) as usize] as i64 | b[(q + 4) as usize] as i64 << 8 | b[(q + 5) as usize] as i64 << 16 | b[(q + 6) as usize] as i64 << 24;
+            if fs > 32768 {
+              has_big = true;
+            }
+          }
+          q = q + 1;
+        }
+        assert(has_big);
+      },
+    }
+    let mut ii2: Vec[Inst] = Vec.default();
+    let mut k2 = 0;
+    while k2 < n {
+      ii2.push(Inst { dst: n as u32, op: IrOp.Bin(BinKind.Add, Val.Reg(n as u32), Val.Reg(k2 as u32)) });
+      k2 = k2 + 1;
+    }
+    let mut bb2: Vec[IrBlock] = Vec.default();
+    bb2.push(IrBlock { id: 0, params: Vec.default(), insts: ii2, term: Term.Ret(Val.Reg(n as u32)) });
+    let f2 = IrFunc { name: "wide", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: bb2, next_reg: (n + 1) as u32, reg_tys: Vec.default(), reg_lanes: iv64(n + 1), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+    match isel_arm64(f2) {
+      Result.Err(e) => {
+        panic("wide: the 4200-seat frame must build (arm64): " + e);
+      },
+      Result.Ok(b2) => {
+        // the far seat lives in the artifact: FC 63 3C 8B
+        let mut has_far = false;
+        let mut q2 = 0;
+        while q2 + 4 <= len(b2) as i32 {
+          if b2[q2 as usize] == 252 && b2[(q2 + 1) as usize] == 99 && b2[(q2 + 2) as usize] == 60 && b2[(q2 + 3) as usize] == 139 {
+            has_far = true;
+          }
+          q2 = q2 + 1;
+        }
+        assert(has_far);
+      },
+    }
+  }
+}
+test "native seam 71: THE SCALAR-TOP MATCH LAW — a top-level literal pattern compares the scrutinee itself (no slot_get over a non-row)" {
+  // the ring leg-2's 10-20 blocker: the lower's pattern-lit read
+  // emitted SlotGet(0, scrutinee, 0) UNCONDITIONALLY — for an
+  // enum row that is the lane read, but a TOP-LEVEL literal
+  // pattern's scrutinee is a SCALAR (bool from a Cmp, i32, f64)
+  // and the native isels' row surface refused it by name (the
+  // wasm lane's local.get satisfied it silently — the child
+  // build's `match g.m.elems.len() > 0` was the first native
+  // consumer). The direct arm now compares the scrutinee's own
+  // register; this row pins that the full scalar family (bool
+  // both arms, int hit + wildcard, or-alternatives, float FEq,
+  // u32) BUILDS on both isels — before the law it refused at
+  // the first arm. The honest gates stay: a hand-built scalar
+  // slot_get still refuses (H1a's pin above).
+  {
+    match build_native("tests/ir/native82.rho", "amd64") {
+      Result.Err(e) => {
+        panic("scalar-top amd64 must build: " + e);
+      },
+      Result.Ok(b) => {
+        assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      },
+    }
+    match build_native("tests/ir/native82.rho", "arm64") {
+      Result.Err(e) => {
+        panic("scalar-top arm64 must build: " + e);
+      },
+      Result.Ok(b) => {
+        assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      },
+    }
+  }
+}
+test "native seam R3: the io syscall family's bytes pin exactly (read/write/close, both ISAs)" {
+  // the three trivial tails: eax/x8 = nr; syscall/svc; ret —
+  // the exact bytes pinned (the io_open path-copy and the
+  // slice_copy composition ride the exec proof: native42's
+  // four-road byte-identity through the smoke's leg 3)
+  match rt_fn_bytes_amd64("k.io_write") {
+    Result.Ok(b) => {
+      assert(len(b) == 8);
+      assert(b[0] == 184 && b[1] == 1 && b[2] == 0 && b[3] == 0 && b[4] == 0 && b[5] == 15 && b[6] == 5 && b[7] == 195);
+    },
+    Result.Err(e) => {
+      panic("io_write amd64: " + e);
+    },
+  }
+  match rt_fn_bytes_amd64("k.io_read") {
+    Result.Ok(b) => {
+      assert(len(b) == 8);
+      assert(b[0] == 184 && b[1] == 0 && b[5] == 15 && b[6] == 5 && b[7] == 195);
+    },
+    Result.Err(e) => {
+      panic("io_read amd64: " + e);
+    },
+  }
+  match rt_fn_bytes_amd64("k.io_close") {
+    Result.Ok(b) => {
+      assert(len(b) == 8);
+      assert(b[0] == 184 && b[1] == 3 && b[5] == 15 && b[6] == 5 && b[7] == 195);
+    },
+    Result.Err(e) => {
+      panic("io_close amd64: " + e);
+    },
+  }
+  match rt_fn_bytes_arm64("k.io_write") {
+    Result.Ok(b) => {
+      assert(len(b) == 12);
+      // movz x8,#64 (08 08 80 D2); svc #0 (01 00 00 D4); ret (C0 03 5F D6)
+      assert(b[0] == 8 && b[1] == 8 && b[2] == 128 && b[3] == 210);
+      assert(b[4] == 1 && b[5] == 0 && b[6] == 0 && b[7] == 212);
+      assert(b[8] == 192 && b[9] == 3 && b[10] == 95 && b[11] == 214);
+    },
+    Result.Err(e) => {
+      panic("io_write arm64: " + e);
+    },
+  }
+  match rt_fn_bytes_arm64("k.io_read") {
+    Result.Ok(b) => {
+      assert(len(b) == 12);
+      // movz x8,#63 (E8 07 80 D2)
+      assert(b[0] == 232 && b[1] == 7 && b[2] == 128 && b[3] == 210);
+    },
+    Result.Err(e) => {
+      panic("io_read arm64: " + e);
+    },
+  }
+  match rt_fn_bytes_arm64("k.io_close") {
+    Result.Ok(b) => {
+      assert(len(b) == 12);
+      // movz x8,#57 (28 07 80 D2)
+      assert(b[0] == 40 && b[1] == 7 && b[2] == 128 && b[3] == 210);
+    },
+    Result.Err(e) => {
+      panic("io_close arm64: " + e);
+    },
+  }
+}
+test "native seam N1.1f-6: the FNV hash family pins its bytes (both ISAs, the kernel_eq twin)" {
+  match rt_fn_bytes_amd64("k.fnv_i64") {
+    Result.Ok(b) => {
+      // 49 89 F0 (mov r8,rsi); the PRIME movabs 49 BA B3 01
+      // 00 00 00 01 00 00; xor r11,rdi = 49 31 FB (REX.WB — r11
+      // rides the R/M field; the first draft's 4C read `xor rbx,
+      // r15` and clobbered callee-saved rbx), imul r11,r10 =
+      // 4F 0F AF DA; the SysV return seat mov rax,rdi = 48 89 F8
+      // (the acc lives in rdi — the draft returned nothing)
+      assert(len(b) == 66);
+      assert(b[0] == 73 && b[1] == 137 && b[2] == 240);
+      assert(b[10] == 73 && b[11] == 186 && b[12] == 179 && b[13] == 1 && b[16] == 0 && b[17] == 1);
+      assert(b[40] == 73 && b[41] == 49 && b[42] == 251);
+      assert(b[43] == 77 && b[44] == 15 && b[45] == 175 && b[46] == 218);
+      assert(b[62] == 72 && b[63] == 137 && b[64] == 248 && b[65] == 195);
+    },
+    Result.Err(e) => {
+      panic("fnv_i64 amd64: " + e);
+    },
+  }
+  match rt_fn_bytes_amd64("k.fnv_str") {
+    Result.Ok(b) => {
+      // the content loop: movzx rax,[rsi+rcx] = 48 0F B6 04 0E,
+      // xor rax,rdi = 48 31 F8 (plain REX.W), the raw inc rcx =
+      // 48 FF C1 (io_open's own idiom), no trailing dead ret
+      assert(len(b) == 53);
+      assert(b[30] == 72 && b[31] == 15 && b[32] == 182 && b[33] == 4 && b[34] == 14);
+      assert(b[35] == 72 && b[36] == 49 && b[37] == 248);
+      assert(b[45] == 72 && b[46] == 255 && b[47] == 193);
+    },
+    Result.Err(e) => {
+      panic("fnv_str amd64: " + e);
+    },
+  }
+  match rt_fn_bytes_arm64("k.fnv_i64") {
+    Result.Ok(b) => {
+      // mov x2,x1 = E2 03 01 AA; the PRIME ladder movz x4,#0x1B3
+      // + movk x4,#1,lsl#32 = 64 36 80 D2 24 00 C2 F2; the
+      // fold's eor x6,x0,x5 = 06 00 05 CA and MADD x0,x6,x4,xzr
+      // = C0 7C 04 9B; ret
+      assert(len(b) == 56);
+      assert(b[0] == 226 && b[1] == 3 && b[2] == 1 && b[3] == 170);
+      assert(b[8] == 100 && b[9] == 54 && b[10] == 128 && b[11] == 210);
+      assert(b[12] == 36 && b[13] == 0 && b[14] == 192 && b[15] == 242);
+      assert(b[32] == 6 && b[33] == 0 && b[34] == 5 && b[35] == 202);
+      assert(b[36] == 192 && b[37] == 124 && b[38] == 4 && b[39] == 155);
+      assert(b[52] == 192 && b[53] == 3 && b[54] == 95 && b[55] == 214);
+    },
+    Result.Err(e) => {
+      panic("fnv_i64 arm64: " + e);
+    },
+  }
+  match rt_fn_bytes_arm64("k.fnv_str") {
+    Result.Ok(b) => {
+      // cmp x3,x2 + b.hs (the walk's exit), the byte load LDRB
+      // W5,[X1,X3] = 0x38636825 (25 68 63 38 LE)
+      assert(len(b) == 44);
+      assert(b[12] == 127 && b[13] == 0 && b[14] == 2 && b[15] == 235);
+      assert(b[16] == 194 && b[17] == 0 && b[18] == 0 && b[19] == 84);
+      assert(b[20] == 37 && b[21] == 104 && b[22] == 99 && b[23] == 56);
+      assert(b[40] == 192 && b[41] == 3 && b[42] == 95 && b[43] == 214);
+    },
+    Result.Err(e) => {
+      panic("fnv_str arm64: " + e);
+    },
+  }
+}
+test "native seam N1.1f-6: Neg/Not land on both isels; the I32 loads sign-extend (the reg_tys sign law)" {
+  // the authors, pinned against the system assembler (clang's
+  // own bytes): negq rax = 48 F7 D8, notq rax = 48 F7 D0,
+  // negq r10 = 49 F7 DA, notq r10 = 49 F7 D2, NEG X0,X1 =
+  // CB0103E0, MVN X0,X0 = AA2003E0 (ORN with XZR)
+  let mut m = Asm.new();
+  mn_neg(mut m, 0);
+  mn_not(mut m, 0);
+  mn_neg(mut m, 10);
+  mn_not(mut m, 10);
+  mn_sub_x(mut m, 0, 31, 1);
+  match m.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 16);
+      assert(b[0] == 72 && b[1] == 247 && b[2] == 216);
+      assert(b[3] == 72 && b[4] == 247 && b[5] == 208);
+      assert(b[6] == 73 && b[7] == 247 && b[8] == 218);
+      assert(b[9] == 73 && b[10] == 247 && b[11] == 210);
+      assert(b[12] == 224 && b[13] == 3 && b[14] == 1 && b[15] == 203);
+    },
+    Result.Err(e) => {
+      panic("neg/not authors: " + e);
+    },
+  }
+  // a Neg+Not chain over an i64 param: amd64 pins the fold cells
+  // (neg rdx = 48 F7 DA, not rax = 48 F7 D0 inside the isel's
+  // own seating); arm64 pins NEG X1,X1 = CB0103E1 and MVN X0,X0
+  // = AA2003E0
+  let mut t1: Vec[IrTy] = Vec.default();
+  t1.push(IrTy.I64);
+  t1.push(IrTy.I64);
+  t1.push(IrTy.I64);
+  let mut l1: Vec[u32] = Vec.default();
+  l1.push(1);
+  l1.push(1);
+  l1.push(1);
+  let mut n1: Vec[Inst] = Vec.default();
+  n1.push(Inst { dst: 1, op: IrOp.Neg(Val.Reg(0)) });
+  n1.push(Inst { dst: 2, op: IrOp.Not(Val.Reg(1)) });
+  let mut k1: Vec[IrBlock] = Vec.default();
+  k1.push(IrBlock { id: 0, params: vec_of([IrParam { reg: 0, ty: IrTy.I64 }]), insts: n1, term: Term.Ret(Val.Reg(2)) });
+  let f1 = IrFunc { name: "nn", params: vec_of([IrParam { reg: 0, ty: IrTy.I64 }]), ret: IrTy.I64, ret_void: false, blocks: k1, next_reg: 3, reg_tys: t1, reg_lanes: l1, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  match isel_amd64(f1) {
+    Result.Ok(b) => {
+      assert(len(b) == 24);
+      let mut hit = false;
+      let mut i: usize = 0;
+      while i + 3 <= len(b) {
+        if b[i] == 72 && b[i + 1] == 247 && b[i + 2] == 218 {
+          hit = true;
+        }
+        i = i + 1;
+      }
+      if !hit {
+        panic("amd64: the neg cell 48 F7 DA not found");
+      }
+    },
+    Result.Err(e) => {
+      panic("neg/not amd64: " + e);
+    },
+  }
+  let mut t2: Vec[IrTy] = Vec.default();
+  t2.push(IrTy.I64);
+  t2.push(IrTy.I64);
+  t2.push(IrTy.I64);
+  let mut l2: Vec[u32] = Vec.default();
+  l2.push(1);
+  l2.push(1);
+  l2.push(1);
+  let mut n2: Vec[Inst] = Vec.default();
+  n2.push(Inst { dst: 1, op: IrOp.Neg(Val.Reg(0)) });
+  n2.push(Inst { dst: 2, op: IrOp.Not(Val.Reg(1)) });
+  let mut k2: Vec[IrBlock] = Vec.default();
+  k2.push(IrBlock { id: 0, params: vec_of([IrParam { reg: 0, ty: IrTy.I64 }]), insts: n2, term: Term.Ret(Val.Reg(2)) });
+  let f2 = IrFunc { name: "nn", params: vec_of([IrParam { reg: 0, ty: IrTy.I64 }]), ret: IrTy.I64, ret_void: false, blocks: k2, next_reg: 3, reg_tys: t2, reg_lanes: l2, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  match isel_arm64(f2) {
+    Result.Ok(b) => {
+      // N1.d1 RE-PIN (+16 prologue pair, values identical)
+      assert(len(b) == 44);
+      assert(b[20] == 225 && b[21] == 3 && b[22] == 1 && b[23] == 203);
+      assert(b[28] == 224 && b[29] == 3 && b[30] == 32 && b[31] == 170);
+    },
+    Result.Err(e) => {
+      panic("neg/not arm64: " + e);
+    },
+  }
+  // THE I32 SIGN LAW: an I32 load sign-extends on both isels —
+  // movsxd (48 63) amd64, LDRSW (0xB9800000-form) arm64. A
+  // zero-extending 32-bit load broke the 64-bit compares for
+  // negative i32s (the i32-key Map miss — native56's law)
+  let mut t3: Vec[IrTy] = Vec.default();
+  t3.push(IrTy.Ref);
+  t3.push(IrTy.I32);
+  let mut l3: Vec[u32] = Vec.default();
+  l3.push(1);
+  l3.push(1);
+  let mut n3: Vec[Inst] = Vec.default();
+  n3.push(Inst { dst: 1, op: IrOp.Load(IrTy.I32, Val.Reg(0), 8) });
+  let mut k3: Vec[IrBlock] = Vec.default();
+  k3.push(IrBlock { id: 0, params: vec_of([IrParam { reg: 0, ty: IrTy.Ref }]), insts: n3, term: Term.Ret(Val.Reg(1)) });
+  let f3 = IrFunc { name: "ld", params: vec_of([IrParam { reg: 0, ty: IrTy.Ref }]), ret: IrTy.I32, ret_void: false, blocks: k3, next_reg: 2, reg_tys: t3, reg_lanes: l3, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  match isel_amd64(f3) {
+    Result.Ok(b) => {
+      // movsxd rdx, dword [rax+8] = 48 63 50 08 (the seat's
+      // mov rax,rdi lands at [4..6])
+      assert(len(b) == 16);
+      assert(b[7] == 72 && b[8] == 99 && b[9] == 80 && b[10] == 8);
+    },
+    Result.Err(e) => {
+      panic("i32 load amd64: " + e);
+    },
+  }
+  let mut t4: Vec[IrTy] = Vec.default();
+  t4.push(IrTy.Ref);
+  t4.push(IrTy.I32);
+  let mut l4: Vec[u32] = Vec.default();
+  l4.push(1);
+  l4.push(1);
+  let mut n4: Vec[Inst] = Vec.default();
+  n4.push(Inst { dst: 1, op: IrOp.Load(IrTy.I32, Val.Reg(0), 8) });
+  let mut k4: Vec[IrBlock] = Vec.default();
+  k4.push(IrBlock { id: 0, params: vec_of([IrParam { reg: 0, ty: IrTy.Ref }]), insts: n4, term: Term.Ret(Val.Reg(1)) });
+  let f4 = IrFunc { name: "ld", params: vec_of([IrParam { reg: 0, ty: IrTy.Ref }]), ret: IrTy.I32, ret_void: false, blocks: k4, next_reg: 2, reg_tys: t4, reg_lanes: l4, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  match isel_arm64(f4) {
+    Result.Ok(b) => {
+      // LDRSW X1, [X0, #8] = 01 08 80 B9
+      // N1.d1 RE-PIN (+16 prologue pair, values identical)
+      assert(len(b) == 36);
+      assert(b[16] == 1 && b[17] == 8 && b[18] == 128 && b[19] == 185);
+    },
+    Result.Err(e) => {
+      panic("i32 load arm64: " + e);
+    },
+  }
+}
+// ---- session 51: THE REF-WIDTH LAW ------------------------------------------
+// a struct-ref field parks in a 4-byte lane (the wasm-shaped
+// layout; the native heap under 4GiB — on mac the 4GiB-aligned
+// window makes the lane hold the OFFSET, reconstructed at the
+// load). The isels' old 8-byte Ref forms ran past the packed
+// block (amd64 SEGV on a bare two-ref struct) and tripped the
+// arm64 imm12 gate; these rows pin the 4-byte cells BOTH ways.
+test "native seam session 51: the ref-width law — Ref loads/stores ride the 4-byte forms (both ISAs)" {
+  let fns = mk_refwidth_mod();
+  match isel_module_amd64(fns) {
+    Result.Ok(b) => {
+      // push rbp; mov rbp,rsp; mov rax,rdi; then THE CELLS:
+      // mov eax,[rax+20] = 40 8B 50 14 (REX with NO W — the
+      // 4-byte lane; the old 8-byte form was 48 8B 50 14) and
+      // mov [rax+20],eax = 40 89 50 14; mov rax,rdx; leave; ret
+      assert(len(b) as i32 == 20);
+      assert(b[7] == 64 && b[8] == 139 && b[9] == 80 && b[10] == 20);
+      assert(b[11] == 64 && b[12] == 137 && b[13] == 80 && b[14] == 20);
+    },
+    Result.Err(e) => {
+      panic("refwidth amd64: " + e);
+    },
+  }
+  let fns2 = mk_refwidth_mod();
+  match isel_module_arm64(fns2) {
+    Result.Ok(b2) => {
+      // LDR W1,[X0,#20] = 0xB9401401 (the W width, imm12 scaled
+      // by 4 — the old X form was 0xF940A021-shaped and
+      // misaligned +20); STR W1,[X0,#20] = 0xB9001401; mov
+      // x0,x1; ret
+      // N1.d1 RE-PIN (+16 prologue pair, values identical)
+      assert(len(b2) as i32 == 40);
+      assert(b2[16] == 1 && b2[17] == 20 && b2[18] == 64 && b2[19] == 185);
+      assert(b2[20] == 1 && b2[21] == 20 && b2[22] == 0 && b2[23] == 185);
+    },
+    Result.Err(e2) => {
+      panic("refwidth arm64: " + e2);
+    },
+  }
+}
+// ---- session 51: THE CALLEE-SAVED EXCLUSION LAW ------------------------------
+// rbx/r12..r15 leave the amd64 reduced file (the arm64 isel's
+// own law — the two now agree): the isel emits no prologue saves
+// and the rt fns park their state in those regs unsaved across
+// the calls they make (k.release's rbx across the walker
+// dispatch). The row builds an eight-call-result pressure fn and
+// pins the post-fix shape: spills to the rbp slots, and NONE of
+// the callee-saved destination movs anywhere in the image.
+test "native seam session 51: the callee-saved exclusion — a pressure fn spills, never seats rbx/r12..r15" {
+  let fns = mk_pressure_mod();
+  match isel_module_amd64(fns) {
+    Result.Ok(b) => {
+      assert(len(b) as i32 == 548);
+      // the head: push rbp; mov rbp,rsp; sub rsp,80 (the coloring
+      // reuses the early parks' slots — the old total-count frame
+      // was 96); mov rax,rdi; movabs rax,1; park [rbp-8]; reload
+      // rdi; call rel32
+      assert(b[0] == 85 && b[1] == 72 && b[2] == 137 && b[3] == 229);
+      assert(b[4] == 72 && b[5] == 129 && b[6] == 236 && b[7] == 80);
+      assert(b[14] == 72 && b[15] == 184 && b[16] == 1);
+      // the pressure spill: mov [rbp-8],rax = 48 89 45 F8 (the
+      // coloring's seat — was [rbp-40] under the total-count law)
+      assert(b[24] == 72 && b[25] == 137 && b[26] == 69 && b[27] == 248);
+      // THE LAW SCAN: no callee-saved destination mov anywhere —
+      // mov rbx,rax = 48 89 C3; mov r12/r13/r14/r15,rax = 49 89
+      // C4/C5/C6/C7; mov rbx,rdx/rsi/rdi = 48 89 DA/DE/F3-forms.
+      // Pre-fix this fn seated a5 in rbx (48 89 C3 at its 5th
+      // call) and a6/a7 in r12/r13 — the k.release park class
+      let mut i: usize = 0;
+      while i + 3 <= len(b) as usize {
+        // a REX-prefixed 89 /r, register-to-register: the R/M
+        // field (low 3 + REX.B) is the DST, the REG field (+REX.R)
+        // the SRC — flag when EITHER names rbx (3) or r12..r15
+        // (12..15); pre-fix the 5th call seated a5 in rbx
+        if b[i] >= 64 && b[i] <= 79 && b[i + 1] == 137 {
+          let m = b[i + 2];
+          if m >> 6 == 3 {
+            let rex = b[i];
+            let mut dst = m & 7;
+            if (rex & 1) == 1 {
+              dst = dst + 8;
+            }
+            let mut srcf = m >> 3 & 7;
+            if (rex & 4) == 4 {
+              srcf = srcf + 8;
+            }
+            if dst == 3 || dst >= 12 || srcf == 3 || srcf >= 12 {
+              panic("callee-saved seat at " + format("{}", i as i64));
+            }
+          }
+        }
+        i = i + 1;
+      }
+    },
+    Result.Err(e) => {
+      panic("pressure: " + e);
+    },
+  }
+}
+// ---- N1.1g cut 1: the eq ENGINE's amd64 seat (the byte pins) -----------------
+test "native rt N1.1g: the eq engine pins its law bytes (amd64 — the worklist/memo/growth disciplines)" {
+  // the eight engine fns + nalloc (the scratch's allocator call)
+  let names = vec_of(["nalloc", "k.eq", "k.eq_scratch", "k.eq_push", "k.eq_grow", "k.eq_fail", "k.eq_memo_find", "k.eq_memo_grey", "k.eq_memo_grow"]);
+  match rt_fns_bytes_amd64(names) {
+    Result.Err(e) => {
+      panic("eq-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 1455);
+      // k.eq parks its state base in r12 (49 BC + EQ_STATE
+      // 0x608000 — defect 3's doubled table moved the block past
+      // +32768; was 0x604000) and the run bottom as an OFFSET:
+      // sub r14,r13 rides the 29 /r form (4F 29 EE — the 2B form
+      // swaps the operand seats; the draft's modrm under it
+      // subtracted r14 FROM r13, destroying the sbase park)
+      assert(has_bytes(b, kb(vec_of([73u8, 188u8, 0u8, 128u8, 96u8, 0u8]))));
+      assert(has_bytes(b, kb(vec_of([79u8, 41u8, 238u8]))));
+      // the offset bound: sub r15,sbase (4C 2B F8) then the
+      // SIGNED jl (0F 8C) — the offset goes NEGATIVE below the
+      // region (empty = sbase-24) and an unsigned jb read it as
+      // huge, unbounding the pop descent
+      assert(has_bytes(b, kb(vec_of([76u8, 43u8, 248u8]))));
+      assert(has_bytes(b, kb(vec_of([15u8, 140u8]))));
+      // the pop reads a/b THROUGH the entry pointer BEFORE the
+      // step id takes r15: mov rax,[r15+8] (49 8B 47 08) then
+      // [r15+16] (49 8B 47 10) then [r15] (49 8B 07)
+      assert(has_bytes(b, kb(vec_of([73u8, 139u8, 71u8, 8u8, 72u8, 137u8, 4u8, 36u8, 73u8, 139u8, 71u8, 16u8, 72u8, 137u8, 68u8, 36u8, 8u8, 73u8, 139u8, 71u8, 0u8, 73u8, 137u8, 199u8]))));
+      // the sentinel black-mark: mov dword [rax+0x18], 2
+      assert(has_bytes(b, kb(vec_of([199u8, 64u8, 24u8, 2u8, 0u8, 0u8, 0u8]))));
+      // the grey re-probe's cycle test: cmp dword [rax+0x18], 1
+      assert(has_bytes(b, kb(vec_of([131u8, 120u8, 24u8, 1u8]))));
+      // k.eq_push's sp += 24 rides the SIB form through the
+      // CALLER's r12 park (49 83 44 24 00 18 — the draft's modrm
+      // without the SIB addressed rsi)
+      assert(has_bytes(b, kb(vec_of([73u8, 131u8, 68u8, 36u8, 0u8, 24u8]))));
+      // THE STRICT BOUND (the arm64 twin's audit, closed in
+      // session 53): the push checks the entry's END — add 24 TWICE
+      // (new_sp, then its end) before the cmp with stop; the old
+      // start-only compare let a 24-byte tail write past stop into
+      // the next nalloc block
+      assert(has_bytes(b, kb(vec_of([72u8, 131u8, 192u8, 24u8, 72u8, 131u8, 192u8, 24u8, 73u8, 59u8, 66u8, 16u8]))));
+      // THE INCLUSIVE COPY COUNT: count = sp + 24 - sbase — sp
+      // points AT the last live entry; the old sp - sbase dropped
+      // it and the pop of the boundary entry read the fresh
+      // block's zeros (mov rax,[r10]; add rax,24; sub rax,[r10+8])
+      assert(has_bytes(b, kb(vec_of([73u8, 139u8, 66u8, 0u8, 72u8, 131u8, 192u8, 24u8, 73u8, 43u8, 66u8, 8u8]))));
+      // THE REBASE STORE: the computed sp rides RDI — add rdi,rax
+      // (48 01 C7) then mov [r10],rdi (49 89 7A 00). The draft
+      // stored RAX (the bare newbase): sp restarted at the region
+      // head and the post-grow pushes clobbered entries 2..N —
+      // the m0-mismatch probe returned a wrong TRUE (rc 99)
+      assert(has_bytes(b, kb(vec_of([72u8, 1u8, 199u8, 73u8, 137u8, 122u8, 0u8]))));
+      // k.eq_grow's tail SUBTRACTS FIRST: rdi = sp, rdi -= sbase
+      // (49 8B 7A 00 49 2B 7A 08) BEFORE sbase takes the newbase
+      // — storing sbase first made the sub read the NEW base and
+      // sp never re-based, the pushes crawling into the heap
+      assert(has_bytes(b, kb(vec_of([73u8, 139u8, 122u8, 0u8, 73u8, 43u8, 122u8, 8u8]))));
+      // the probe budgets seed r11 = mcap (4B 89 CB — twice:
+      // find and grey; the wasm law's own bound)
+      assert(has_bytes(b, kb(vec_of([75u8, 137u8, 203u8]))));
+      // memo_grey's claimable law: a stale slot claims only when
+      // NOT grey (cmp dword [rdx+0x18], 1 + the je skip) — a
+      // suspended outer run's greys are its cycle detection
+      assert(has_bytes(b, kb(vec_of([131u8, 122u8, 24u8, 1u8]))));
+      // memo_grow's COUNT PARK: push rcx / pop rcx (51 ... 59)
+      // bracket the keep body — eq_mix scratches rcx and the
+      // draft walked past the old region on every kept entry
+      assert(has_bytes(b, kb(vec_of([81u8]))));
+      assert(has_bytes(b, kb(vec_of([89u8]))));
+      // the rehash copy reads the parked entry through r11
+      // (49 8B 03 = mov rax,[r11]) and the done tail stores mbase
+      // with REX R+B (4D 89 42 18 — 4B names rax and stored the
+      // last hash as the base)
+      assert(has_bytes(b, kb(vec_of([73u8, 139u8, 3u8, 72u8, 137u8, 2u8]))));
+      assert(has_bytes(b, kb(vec_of([77u8, 137u8, 66u8, 24u8]))));
+      // THE RBX LAW: no 49 8B 5A 20 anywhere — the draft's dead
+      // mcap loads in find/grey clobbered rbx, the engine's
+      // saved-sp park, and the next run restored sp from mcap
+      let mut j: usize = 0;
+      while j + 4 <= len(b) {
+        if b[j] == 73 && b[j + 1] == 139 && b[j + 2] == 90 && b[j + 3] == 32 {
+          panic("the rbx clobber rides the eq fns");
+        }
+        j = j + 1;
+      }
+    },
+  }
+}
+// ---- N1.1h cut 1: the hash ENGINE's amd64 seat (the byte pins) -----------------
+test "native rt N1.1h: the hash engine pins its law bytes (amd64 — the phase machine, the memo, the fold)" {
+  // k.fnv_i64 rides the set (the engine's fold call — the pooled
+  // build law; the eq row's own dep discipline)
+  let names = vec_of(["nalloc", "k.hash", "k.hash_scratch", "k.h_push", "k.h_grow", "k.hash_memo_find", "k.hash_memo_grey", "k.hash_memo_grow", "k.fnv_i64"]);
+  match rt_fns_bytes_amd64(names) {
+    Result.Err(e) => {
+      panic("hash-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // the state ladder: movabs r10/r12, 0x604040 (49 BA/BC +
+      // 40 40 60 00 — the hash block at +16448, the seat eq.rho's
+      // own comment reserves)
+      assert(has_bytes(b, kb(vec_of([73u8, 186u8, 64u8, 128u8, 96u8]))));
+      assert(has_bytes(b, kb(vec_of([73u8, 188u8, 64u8, 128u8, 96u8]))));
+      // THE FNV SEED: movabs rax, 0xCBF29CE484222325 (48 B8 25
+      // 23 22 84 E4 9C F2 CB — the wasm K_FNV_OFFSET law; the
+      // draft's hand-derived decimal was wrong by two digits, the
+      // F15 law again)
+      assert(has_bytes(b, kb(vec_of([72u8, 184u8, 37u8, 35u8, 34u8, 132u8, 228u8, 156u8, 242u8, 203u8]))));
+      // THE STRICT BOUND (session 53's law, from birth): the
+      // push checks the frame's END — add 40 TWICE before the cmp
+      // with stop
+      assert(has_bytes(b, kb(vec_of([72u8, 131u8, 192u8, 40u8, 72u8, 131u8, 192u8, 40u8, 73u8, 59u8, 66u8, 16u8]))));
+      // THE INCLUSIVE COUNT: the grow's copy count = sp + 40 -
+      // sbase (mov rax,[r10]; add 40; sub rax,[r10+8])
+      assert(has_bytes(b, kb(vec_of([73u8, 139u8, 66u8, 0u8, 72u8, 131u8, 192u8, 40u8, 73u8, 43u8, 66u8, 8u8]))));
+      // THE REBASE STORE: the computed sp rides RDI (48 01 C7 +
+      // 49 89 7A 00 — the audit's own law)
+      assert(has_bytes(b, kb(vec_of([72u8, 1u8, 199u8, 73u8, 137u8, 122u8, 0u8]))));
+      // THE PRE-INCREMENT LAW: the phase call passes the value
+      // READ from the cell (41 8B 77 1C) THEN advances it (41 FF
+      // 47 1C) — the draft incremented first and phase 0 never
+      // ran
+      assert(has_bytes(b, kb(vec_of([65u8, 139u8, 119u8, 28u8, 65u8, 255u8, 71u8, 28u8]))));
+      // THE FRAME RELOAD LAW: after the completion's offset
+      // compare (sub r15,sbase + cmp r14 + jl) the frame POINTER
+      // re-loads (mov rax,[r12]; mov r15,rax; then the fold's
+      // mov rsi,rdx) — the draft folded through the OFFSET and
+      // segfaulted (the jl's rel32 rides between the halves)
+      assert(has_bytes(b, kb(vec_of([76u8, 43u8, 248u8, 77u8, 57u8, 247u8, 15u8, 140u8]))));
+      assert(has_bytes(b, kb(vec_of([73u8, 139u8, 68u8, 36u8, 0u8, 73u8, 137u8, 199u8, 72u8, 137u8, 214u8]))));
+      // the INIT's count/phase stores (mov [r15+24],eax; mov
+      // dword [r15+28],0)
+      assert(has_bytes(b, kb(vec_of([65u8, 137u8, 71u8, 24u8, 65u8, 199u8, 71u8, 28u8, 0u8, 0u8, 0u8, 0u8]))));
+      // the step dispatch through the bss table (4E 8B 1C D8 =
+      // mov r11,[rax+r11*8])
+      assert(has_bytes(b, kb(vec_of([78u8, 139u8, 28u8, 216u8]))));
+    },
+  }
+}
+// ---- N1.1h cut 2: the hash ENGINE's arm64 + darwin seats (the byte pins) -----------------
+test "native rt N1.1h cut 2: THE HASH ENGINE'S ARM64 SEAT (the byte pins — the laws the debug arc paid for)" {
+  let names = vec_of(["k.hash", "k.hash_scratch", "k.h_push", "k.h_grow", "k.hash_memo_find", "k.hash_memo_grey", "k.hash_memo_grow", "k.h_acc_load", "k.h_acc_store", "k.fnv_i64", "nalloc"]);
+  match rt_fns_bytes_arm64(names) {
+    Result.Err(e) => {
+      panic("hash-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // THE LR PARK LAW: every BL-ing fn parks x30 (str x30,
+      // [sp,#-16]!) — the unparked BL's RET re-entered its own
+      // tail (the eq twin's F16 law rides whole)
+      let mut lrp = vec_of([4162785278u32]);
+      assert(has_words(b, lrp));
+      // THE SEED LADDER: movz x11, #0x2325 then movk hw 1/2/3
+      // (0xCBF29CE484222325 — python-verified; the middle word
+      // rides hw=2 = 0x9CE4, the draft's byte-swapped 0xE49C
+      // never applied — the eq twin's F15 class)
+      let mut lad = vec_of([3531891883u32, 4071654475u32, 4073954443u32, 4076437067u32]);
+      assert(has_words(b, lad));
+      // THE STACK-PARK LAW: h_push parks its args on a 32-byte
+      // frame (str x0,[sp]; str x1,[sp,#8]) — the memo helpers
+      // park their OWN keys in x4/x5, so a caller-side x4/x5
+      // park clobbers itself (the first exec stored the PTR as
+      // the step id and the INIT BLR'd NULL)
+      let mut prk = vec_of([4177527776u32, 4177528801u32]);
+      assert(has_words(b, prk));
+      // THE STRICT BOUND: the frame needs the WHOLE [new_sp,
+      // new_sp+40) inside the region — add #40 TWICE before the
+      // cmp with stop (the eq twin's audited law rides whole)
+      let mut bnd = vec_of([2432737610u32, 2432737610u32]);
+      assert(has_words(b, bnd));
+      // THE ACC HELPERS: ldr x10,[x9]; ldr x0,[x10,#32] / str
+      // x0,[x10,#32] — the MAC BSS LAW's seat (the isel steps
+      // reach the acc only through these)
+      let mut acl = vec_of([4181721386u32, 4181725504u32]);
+      assert(has_words(b, acl));
+      let mut acs = vec_of([4181721386u32, 4177531200u32]);
+      assert(has_words(b, acs));
+    },
+  }
+  // the darwin seat: the state routes through x27 (add x9,x27,x9)
+  match rt_fns_bytes_arm64_mac(vec_of(["k.h_acc_load"])) {
+    Result.Err(e) => {
+      panic("hash-mac: " + e);
+    },
+    Result.Ok(b2) => {
+      // movz x9,#32832 (0x8040 — defect 3's doubled table moved
+      // the block past +32768; was #16448/#0x4040); add
+      // x9,x27,x9 — THE IMM12 CEILING: a bare ADD truncates to #0
+      let mut x27 = vec_of([3532654601u32, 2332623721u32]);
+      assert(has_words(b2, x27));
+    },
+  }
+}
+// ---- N1.1i cut 1: the STATIC CELLS (the byte pins) -----------------
+test "native rt N1.1i cut 1: THE STATIC CELLS (GGet/GSet's consumer — the byte pins)" {
+  match rt_fns_bytes_amd64(vec_of(["k.gload", "k.gstore", "k.gstore32", "k.gload_f", "k.gstore_f"])) {
+    Result.Err(e) => {
+      panic("gc-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // gload: movabs r10,0x600000; lea rax,[r10+rdi]; mov
+      // rax,[rax]; ret — the cell seat rides the helper (the
+      // MAC BSS LAW's amd64 form)
+      assert(has_bytes(b, kb(vec_of([73u8, 186u8, 0u8, 0u8, 96u8, 0u8, 0u8, 0u8, 0u8, 0u8, 74u8, 141u8, 4u8, 23u8, 72u8, 139u8, 0u8, 195u8]))));
+      // THE SIGN-EXTENDED CELL LAW: movsxd rsi,esi (48 63 F6)
+      // rides gstore32 — an i32 static's cell stays sign-extended
+      // for the arm64-style 64-bit consumers
+      assert(has_bytes(b, kb(vec_of([72u8, 99u8, 246u8]))));
+      // THE TWO-REGISTER LAW: gstore_f seats the CELL in r11
+      // (lea r11,[r10+rdi] = 4D 8D 1C 17) BEFORE the value's
+      // bits claim rax off xmm0 — the single-register draft
+      // stored THROUGH the value (the first exec's segfault)
+      assert(has_bytes(b, kb(vec_of([78u8, 141u8, 28u8, 23u8, 102u8, 72u8, 15u8, 126u8, 192u8]))));
+    },
+  }
+  match rt_fns_bytes_arm64(vec_of(["k.gload", "k.gstore32", "k.gload_f"])) {
+    Result.Err(e) => {
+      panic("gc-arm64: " + e);
+    },
+    Result.Ok(b2) => {
+      // the ladder + the add + the ldr: movz x10,0; movk x10,#96;
+      // add x10,x10,x0; ldr x0,[x10]
+      let mut lad = vec_of([3531603978u32, 4070575114u32, 2332033354u32, 4181721408u32]);
+      assert(has_words(b2, lad));
+      // SXTW X1, W1 = 0x93407C21 (assembler-verified; the draft's
+      // hand decimal was 0x937FF800 and decoded SBFIZ — F15 again)
+      let mut sx = vec_of([2470476833u32]);
+      assert(has_words(b2, sx));
+      // gload_f crosses the lane through FMOV D0, X0 (9E670000)
+      let mut fm = vec_of([2657550336u32]);
+      assert(has_words(b2, fm));
+    },
+  }
+  // the darwin seat: the cell routes through x27 (add x0,x27,x0)
+  match rt_fns_bytes_arm64_mac(vec_of(["k.gload"])) {
+    Result.Err(e) => {
+      panic("gc-mac: " + e);
+    },
+    Result.Ok(b3) => {
+      let mut x27 = vec_of([2332033898u32, 4181721408u32, 3596551104u32]);
+      assert(has_words(b3, x27));
+    },
+  }
+}
+// ---- session 52: THE UNALIGNED-WIDE LAW + THE F32 MEMORY SEAT (the byte pins) -----------------
+test "native seam session 52: the unaligned-wide LEA — a wide lane at a 4-mod-8 offset encodes (the enum payload seat)" {
+  // the shape the enum row produces: the payload's 8-byte lane
+  // parked at tag+4. arm64: the STORE LEAs into x11 (the def
+  // park — the value's spill reload would claim x10 after), the
+  // LOAD into x10 (the base consumed by the read-then-write);
+  // the zero-offset forms are alignment-free. amd64 keeps the
+  // plain unaligned disp8 moves (legal there — the parity pin)
+  let mut p: Vec[IrParam] = Vec.default();
+  p.push(IrParam { reg: 0, ty: IrTy.I64 });
+  p.push(IrParam { reg: 1, ty: IrTy.I64 });
+  let mut i1: Vec[Inst] = Vec.default();
+  i1.push(Inst { dst: 0, op: IrOp.Store(IrTy.I64, Val.Reg(0), Val.Reg(1), 20) });
+  i1.push(Inst { dst: 2, op: IrOp.Load(IrTy.I64, Val.Reg(0), 20) });
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(2)) });
+  let f = IrFunc { name: "uw", params: p, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec.default(), reg_lanes: iv64(3), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  match isel_arm64(f) {
+    Result.Err(e) => {
+      panic("uw-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // N1.d1 RE-PIN (+16 prologue pair): ADD x11, x0, #20; STR
+      // x1, [x11]; ADD x10, x0, #20; LDR x1, [x10]
+      assert(wd(b, 16) == 2432716811);
+      assert(wd(b, 20) == 4177527137);
+      assert(wd(b, 24) == 2432716810);
+      assert(wd(b, 28) == 4181721409);
+    },
+  }
+  let mut p2: Vec[IrParam] = Vec.default();
+  p2.push(IrParam { reg: 0, ty: IrTy.I64 });
+  p2.push(IrParam { reg: 1, ty: IrTy.I64 });
+  let mut i2: Vec[Inst] = Vec.default();
+  i2.push(Inst { dst: 0, op: IrOp.Store(IrTy.I64, Val.Reg(0), Val.Reg(1), 20) });
+  i2.push(Inst { dst: 2, op: IrOp.Load(IrTy.I64, Val.Reg(0), 20) });
+  let mut b2: Vec[IrBlock] = Vec.default();
+  b2.push(IrBlock { id: 0, params: Vec.default(), insts: i2, term: Term.Ret(Val.Reg(2)) });
+  let f2 = IrFunc { name: "uwa", params: p2, ret: IrTy.I64, ret_void: false, blocks: b2, next_reg: 3, reg_tys: Vec.default(), reg_lanes: iv64(3), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  match isel_amd64(f2) {
+    Result.Err(e) => {
+      panic("uw-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // mov [rax+0x14], rdx (48 89 50 14) — the unaligned disp8
+      // store stays; amd64 tolerates it, the parity pin
+      assert(has_bytes(b, kb(vec_of([72u8, 137u8, 80u8, 20u8]))));
+      // mov rdx, [rax+0x14] (48 8B 50 14)
+      assert(has_bytes(b, kb(vec_of([72u8, 139u8, 80u8, 20u8]))));
+    },
+  }
+}
+test "native seam session 52: THE F32 MEMORY SEAT — an f32 field narrows at the store, loads ride the S width" {
+  // the F4 rows covered f32 locals/args; the STRUCT FIELD seat
+  // wrote 8 bytes through the D forms (amd64: movsd into the
+  // 4-byte field, clobbering the neighbor; arm64: the D form at
+  // off/8 truncated). THE LAW: a Store(F32) with a D-lane value
+  // (the f64 consts) narrows through the excluded scratch —
+  // cvtsd2ss xmm14 / FCVT s31 — and the Load(F32) rides the
+  // S-width form (movss / LDR St)
+  let mut p: Vec[IrParam] = Vec.default();
+  p.push(IrParam { reg: 0, ty: IrTy.I64 });
+  p.push(IrParam { reg: 1, ty: IrTy.F64 });
+  let mut i1: Vec[Inst] = Vec.default();
+  i1.push(Inst { dst: 0, op: IrOp.Store(IrTy.F32, Val.Reg(0), Val.Reg(1), 20) });
+  i1.push(Inst { dst: 2, op: IrOp.Load(IrTy.F32, Val.Reg(0), 20) });
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(2)) });
+  // lanes: base int, value f64 (the const shape), dst f32
+  let mut lv: Vec[u32] = Vec.default();
+  lv.push(1);
+  lv.push(3);
+  lv.push(2);
+  let f = IrFunc { name: "f32m", params: p, ret: IrTy.F32, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec.default(), reg_lanes: lv, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  match isel_arm64(f) {
+    Result.Err(e) => {
+      panic("f32m-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // N1.d1 RE-PIN (+16 prologue pair): FCVT s31, v0
+      // (1E62401F); STR s31, [x0, #20] (BD00141F); LDR s0,
+      // [x0, #20] (BD401400)
+      assert(wd(b, 16) == 509755423);
+      assert(wd(b, 20) == 3170898975);
+      assert(wd(b, 24) == 3175093248);
+    },
+  }
+  let mut p2: Vec[IrParam] = Vec.default();
+  p2.push(IrParam { reg: 0, ty: IrTy.I64 });
+  p2.push(IrParam { reg: 1, ty: IrTy.F64 });
+  let mut i2: Vec[Inst] = Vec.default();
+  i2.push(Inst { dst: 0, op: IrOp.Store(IrTy.F32, Val.Reg(0), Val.Reg(1), 20) });
+  i2.push(Inst { dst: 2, op: IrOp.Load(IrTy.F32, Val.Reg(0), 20) });
+  let mut b2: Vec[IrBlock] = Vec.default();
+  b2.push(IrBlock { id: 0, params: Vec.default(), insts: i2, term: Term.Ret(Val.Reg(2)) });
+  let mut lv2: Vec[u32] = Vec.default();
+  lv2.push(1);
+  lv2.push(3);
+  lv2.push(2);
+  let f2 = IrFunc { name: "f32ma", params: p2, ret: IrTy.F32, ret_void: false, blocks: b2, next_reg: 3, reg_tys: Vec.default(), reg_lanes: lv2, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  match isel_amd64(f2) {
+    Result.Err(e) => {
+      panic("f32m-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // cvtsd2ss xmm14, xmm0 (F2 44 0F 5A F0) — the narrowing
+      // through the excluded xmm14
+      assert(has_bytes(b, kb(vec_of([242u8, 68u8, 15u8, 90u8, 240u8]))));
+      // movss [rax+0x14], xmm14 (F3 44 0F 11 70 14)
+      assert(has_bytes(b, kb(vec_of([243u8, 68u8, 15u8, 17u8, 112u8, 20u8]))));
+      // movss xmm0, [rax+0x14] (F3 0F 10 40 14) — the S-width load
+      assert(has_bytes(b, kb(vec_of([243u8, 15u8, 16u8, 64u8, 20u8]))));
+    },
+  }
+  // the f64 twin at a 4-mod-8 offset: the D-lane LEA pair
+  let mut p3: Vec[IrParam] = Vec.default();
+  p3.push(IrParam { reg: 0, ty: IrTy.I64 });
+  p3.push(IrParam { reg: 1, ty: IrTy.F64 });
+  let mut i3: Vec[Inst] = Vec.default();
+  i3.push(Inst { dst: 0, op: IrOp.Store(IrTy.F64, Val.Reg(0), Val.Reg(1), 20) });
+  i3.push(Inst { dst: 2, op: IrOp.Load(IrTy.F64, Val.Reg(0), 20) });
+  let mut b3: Vec[IrBlock] = Vec.default();
+  b3.push(IrBlock { id: 0, params: Vec.default(), insts: i3, term: Term.Ret(Val.Reg(2)) });
+  let mut lv3: Vec[u32] = Vec.default();
+  lv3.push(1);
+  lv3.push(3);
+  lv3.push(3);
+  let f3 = IrFunc { name: "f64u", params: p3, ret: IrTy.F64, ret_void: false, blocks: b3, next_reg: 3, reg_tys: Vec.default(), reg_lanes: lv3, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  match isel_arm64(f3) {
+    Result.Err(e) => {
+      panic("f64u-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // ADD x11, x0, #20; STR d0, [x11] (FD000160); ADD x10, x0, #20; LDR d0, [x10] (FD400140)
+      assert(wd(b, 16) == 2432716811);
+      assert(wd(b, 20) == 4244636000);
+      assert(wd(b, 24) == 2432716810);
+      assert(wd(b, 28) == 4248830272);
+    },
+  }
+}
+test "native seam session 52: THE STAMP SEAT LAW — the walk-stamp id rides x11, never a homed seat" {
+  // the draft's MOVZ W9 collided with a base HOMED in x9 under
+  // pressure (native62's ninth ctor): STR W9,[x9+8] wrote the id
+  // word to ADDRESS id+8 — a layout-dependent segfault. The id
+  // now rides the def park (x11 — a stamp has no dst)
+  let mut p: Vec[IrParam] = Vec.default();
+  p.push(IrParam { reg: 0, ty: IrTy.Ref });
+  let mut i1: Vec[Inst] = Vec.default();
+  i1.push(Inst { dst: 0, op: IrOp.WalkStampId(Val.Reg(0), 7) });
+  i1.push(Inst { dst: 1, op: IrOp.Load(IrTy.Ref, Val.Reg(0), 0) });
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(1)) });
+  let mut lv: Vec[u32] = Vec.default();
+  lv.push(1);
+  lv.push(1);
+  let f = IrFunc { name: "stamp", params: p, ret: IrTy.Ref, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec.default(), reg_lanes: lv, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  match isel_arm64(f) {
+    Result.Err(e) => {
+      panic("stamp-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // N1.d1 RE-PIN (+16 prologue pair): MOVZ X11, #7
+      // (D28000EB); STR W11, [X0, #8] (B900080B)
+      assert(wd(b, 16) == 3531604203);
+      assert(wd(b, 20) == 3103787019);
+    },
+  }
+}
+test "native seam N1.1g cut 2: THE EQ ENGINE'S ARM64 SEAT (the byte pins — the laws the debug arc paid for)" {
+  let mut names: Vec[string] = Vec.default();
+  names.push("k.eq");
+  names.push("k.eq_scratch");
+  names.push("k.eq_push");
+  names.push("k.eq_grow");
+  names.push("k.eq_fail");
+  names.push("k.eq_memo_find");
+  names.push("k.eq_memo_grey");
+  names.push("k.eq_memo_grow");
+  names.push("nalloc");
+  match rt_fns_bytes_arm64(names) {
+    Result.Err(e) => {
+      panic("eq-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // THE LR PARK LAW: every BL-ing helper parks x30 (str x30,
+      // [sp,#-16]! = F81F0FFE) — the unparked grey/push RET
+      // re-entered its own tail (the re-claim runaway and the
+      // worklist corruption)
+      let mut lrp = vec_of([4162785278u32]);
+      assert(has_words(b, lrp));
+      // the engine's state ladder: movz x20, #0x8000 (defect
+      // 3's doubled table moved the block past +32768; was
+      // #0x4000); movk #0x60 (the linux absolute seat — mac
+      // routes through x27)
+      let mut lad = vec_of([3532652564u32, 4070575124u32]);
+      assert(has_words(b, lad));
+      // THE EOR MIX (CA010000 = eor x0, x0, x1): the draft's
+      // 0xCB... constant decoded SUB — the hashes collided into
+      // a permanent grow loop (the disasm showed 'ror #61')
+      let mut eor = vec_of([3389063168u32]);
+      assert(has_words(b, eor));
+      // THE CLAIM LAYOUT: str x4, [x13, #8]; str x5, [x13, #16]
+      // (F90005A4 F90009A5) — the draft parked both through the
+      // offset-0 form over the stamp, so find never matched a
+      // live entry
+      let mut clm = vec_of([4177528228u32, 4177529253u32]);
+      assert(has_words(b, clm));
+      // THE STRICT BOUND + THE INCLUSIVE COUNT: add x10, x10,
+      // #24; ldr x11, [x9, #16]; add x12, x10, #24 — the entry's
+      // END vs stop, and the grow's copy runs through the entry
+      // at sp (the w90 hole at offset 2040)
+      let mut bnd = vec_of([2432721226u32, 4181723435u32, 2432721228u32]);
+      assert(has_words(b, bnd));
+    },
+  }
+}
+test "native rt: THE WEAK FAMILY (wretain/weak_get/wrelease — the wasm kernel_core twin, both ISAs)" {
+  // the ledger's kernel-surface law closed its named gap: the
+  // weak views' own count bumps at [p+4] (p = the BLOCK base),
+  // weak_get's masked death rides the SIGNED 32-bit test (rc <= 0
+  // dead — the §24 sentinel included; the amd64 test/jle pair and
+  // the arm64 cmp w/subs-wzr form), and wrelease's both-zero tail
+  // hands to k.free — THE FREE-LIST REBALANCE'S RE-PIN: the mac
+  // twin pushes the class list (session 58's ladder); the linux
+  // twin's k.free stays the honest no-op ret. The names list
+  // grows k.free — the handoff's own dep (the arm64 build refused
+  // on the dangling fn_k.free label)
+  let names = vec_of(["k.wretain", "k.weak_get", "k.wrelease", "k.retain", "k.free"]);
+  match rt_fns_bytes_amd64(names) {
+    Result.Err(e) => {
+      panic("weak-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // wretain: mov eax,[rdi+4]; add eax,1; mov [rdi+4],eax; mov
+      // rax,rdi; ret — the count lane's whole body
+      assert(has_bytes(b, kb(vec_of([139u8, 71u8, 4u8, 131u8, 192u8, 1u8, 137u8, 71u8, 4u8, 72u8, 137u8, 248u8, 195u8]))));
+      // weak_get's death test: test rax,rax; jle none (0F 8E —
+      // the signed lane)
+      assert(has_bytes(b, kb(vec_of([72u8, 133u8, 192u8, 15u8, 142u8]))));
+      // the Some arm parks p in RBX across fn_k.retain (k.release's
+      // own law), seats the pair (rax=tag, rdx=ref), tag 1
+      assert(has_bytes(b, kb(vec_of([72u8, 137u8, 251u8, 72u8, 131u8, 236u8, 8u8]))));
+      assert(has_bytes(b, kb(vec_of([72u8, 137u8, 218u8, 184u8, 1u8, 0u8, 0u8, 0u8, 195u8]))));
+      // wrelease: the count drops, a positive count on either
+      // lane pins (jg 0F 8F — signed)
+      assert(has_bytes(b, kb(vec_of([139u8, 71u8, 4u8, 131u8, 232u8, 1u8, 137u8, 71u8, 4u8, 72u8, 133u8, 192u8, 15u8, 143u8]))));
+    },
+  }
+  match rt_fns_bytes_arm64(names) {
+    Result.Err(e) => {
+      panic("weak-arm64: " + e);
+    },
+    Result.Ok(w) => {
+      // wretain: ldr w9,[x0,#4]; add w9,w9,#1; str w9,[x0,#4]; ret
+      assert(has_words(w, vec_of([3107980297u32, 285213993u32, 3103785993u32, 3596551104u32])));
+      // weak_get's death test: ldr w9,[x0]; cmp w9,#0 (SUBS WZR —
+      // 0x7100013F, the 32-bit signed form a zero-extended load
+      // needs); b.LE (cond 13)
+      assert(has_words(w, vec_of([3107979273u32, 1895825727u32, 1409286445u32])));
+      // the Some arm: x19 parks p across fn_k.retain, the pair
+      // seats (x0=tag, x1=ref), movz x0,#1
+      assert(has_words(w, vec_of([2852127731u32, 4162785278u32])));
+      assert(has_words(w, vec_of([2853372896u32, 2853372897u32, 3531604000u32])));
+      // wrelease: ldr w9,[x0,#4]; sub w9,w9,#1; str; cbnz — THE
+      // FREE-LIST GATE branches the tail (MAC_FREE_LIST): at 0
+      // the both-zero tail no-ops as the pre-ladder law did (the
+      // short cbnz offset 3036676201); at 1 the tail parks x30
+      // and calls fn_k.free (the mac twin pushes the class list,
+      // the linux twin no-ops) — the offset grows to 3036676297
+      // and the handoff words land before the ret
+      if MAC_FREE_LIST == 1 {
+        assert(has_words(w, vec_of([3107980297u32, 1358955817u32, 3103785993u32, 3036676297u32])));
+        assert(has_words(w, vec_of([4162785278u32, 2483027977u32, 4165011454u32])));
+      } else {
+        assert(has_words(w, vec_of([3107980297u32, 1358955817u32, 3103785993u32, 3036676201u32])));
+      }
+    },
+  }
+}
+// ---- session 69: THE SUB-32 TRUNCATION FAMILY (the ring's leg-2
+// unblock) — `x as u8/i8/u16/i16` seats on both isels as one
+// instruction: movzx/movsx r32, r/m8|16 (amd64) and uxtb/uxth/
+// sxtb/sxth (arm64), encodings pinned against the system
+// assembler (clang's own bytes). The sign-extension law rides the
+// family: a signed target widens through movsxd/SXTW after the
+// 32-bit form (the movsx W-form zero-extends the top), and the
+// i8/i16 -> i32 widening pair keeps the sign-extended home
+// (movsxd/SXTW; the u-kinds ride the zero-extending move/ORR-W —
+// the old fall-through zero-extended SIGNED widens too, printing
+// (-1 as i8) as i32 == 255)
+test "native seam session 69: THE SUB-32 TRUNCATION FAMILY pins its bytes on both ISAs (the ring's leg-2 unblock)" {
+  // amd64: the source vreg seats rdx, the dst rax — the cast cell
+  // rides offset 10 (push rbp; mov rbp,rsp; mov rax,rdi; mov
+  // rdx,rsi). u8: movzx eax,dl = 0F B6 C2; u16: movzx eax,dx =
+  // 0F B7 C2 (no follow-up — the zx form zero-extends the whole
+  // home); i8: movsx eax,dl = 0F BE C2 THEN movsxd rax,eax =
+  // 48 63 C0; i16: movsx eax,dx = 0F BF C2 then the same widen
+  {
+    match isel_amd64(mk_sub32(IrTy.U8)) {
+      Result.Ok(b) => {
+        assert(len(b) == 18);
+        assert(b[10] == 15 && b[11] == 182 && b[12] == 194);
+        assert(b[13] == 72 && b[14] == 137 && b[15] == 192);
+      },
+      Result.Err(e) => {
+        panic("sub32 u8 amd64: " + e);
+      },
+    }
+    match isel_amd64(mk_sub32(IrTy.U16)) {
+      Result.Ok(b) => {
+        assert(len(b) == 18);
+        assert(b[10] == 15 && b[11] == 183 && b[12] == 194);
+      },
+      Result.Err(e) => {
+        panic("sub32 u16 amd64: " + e);
+      },
+    }
+    match isel_amd64(mk_sub32(IrTy.I8)) {
+      Result.Ok(b) => {
+        assert(len(b) == 21);
+        assert(b[10] == 15 && b[11] == 190 && b[12] == 194);
+        assert(b[13] == 72 && b[14] == 99 && b[15] == 192);
+      },
+      Result.Err(e) => {
+        panic("sub32 i8 amd64: " + e);
+      },
+    }
+    match isel_amd64(mk_sub32(IrTy.I16)) {
+      Result.Ok(b) => {
+        assert(len(b) == 21);
+        assert(b[10] == 15 && b[11] == 191 && b[12] == 194);
+        assert(b[13] == 72 && b[14] == 99 && b[15] == 192);
+      },
+      Result.Err(e) => {
+        panic("sub32 i16 amd64: " + e);
+      },
+    }
+  };
+  // arm64: the param rides x1, the dst x0 — uxtb w0,w1 =
+  // 53001C20 / uxth = 53003C20 / sxtb = 13001C20 / sxth =
+  // 13003C20; the signed pair follows with sxtw x0,w0 =
+  // 93407C00-band (the W forms zero the top)
+  {
+    match isel_arm64(mk_sub32(IrTy.U8)) {
+      Result.Ok(b) => {
+        assert(len(b) == 32);
+        assert(wd(b, 16) == 1392516128);
+        assert(wd(b, 28) == 3596551104);
+      },
+      Result.Err(e) => {
+        panic("sub32 u8 arm64: " + e);
+      },
+    }
+    match isel_arm64(mk_sub32(IrTy.U16)) {
+      Result.Ok(b) => {
+        assert(len(b) == 32);
+        assert(wd(b, 16) == 1392524320);
+      },
+      Result.Err(e) => {
+        panic("sub32 u16 arm64: " + e);
+      },
+    }
+    match isel_arm64(mk_sub32(IrTy.I8)) {
+      Result.Ok(b) => {
+        assert(len(b) == 36);
+        assert(wd(b, 16) == 318774304);
+        assert(wd(b, 20) == 2470476800);
+      },
+      Result.Err(e) => {
+        panic("sub32 i8 arm64: " + e);
+      },
+    }
+    match isel_arm64(mk_sub32(IrTy.I16)) {
+      Result.Ok(b) => {
+        assert(len(b) == 36);
+        assert(wd(b, 16) == 318782496);
+        assert(wd(b, 20) == 2470476800);
+      },
+      Result.Err(e) => {
+        panic("sub32 i16 arm64: " + e);
+      },
+    }
+  };
+  // THE WIDENING PAIR (the form law's own seat): i8/i16 -> i32
+  // AND u8 -> i32 both seat the sign-extender now — an I32
+  // target's canonical form is the sign-extended dword whatever
+  // the source's class (a u8's domain never sets bit 31, so the
+  // u8 row's VALUE is unchanged; the BYTES pin the one law):
+  // movsxd rax,edx = 48 63 C2 (amd64) / sxtw x0,w1 (arm64)
+  match isel_amd64(mk_widen32(IrTy.I8)) {
+    Result.Ok(b) => {
+      assert(len(b) == 18);
+      assert(b[10] == 72 && b[11] == 99 && b[12] == 194);
+    },
+    Result.Err(e) => {
+      panic("widen i8 amd64: " + e);
+    },
+  }
+  match isel_amd64(mk_widen32(IrTy.U8)) {
+    Result.Ok(b) => {
+      assert(len(b) == 18);
+      assert(b[10] == 72 && b[11] == 99 && b[12] == 194);
+    },
+    Result.Err(e) => {
+      panic("widen u8 amd64: " + e);
+    },
+  }
+  match isel_arm64(mk_widen32(IrTy.I8)) {
+    Result.Ok(b) => {
+      assert(len(b) == 32);
+      assert(wd(b, 16) == 2470476832);
+    },
+    Result.Err(e) => {
+      panic("widen i8 arm64: " + e);
+    },
+  }
+  match isel_arm64(mk_widen32(IrTy.U8)) {
+    Result.Ok(b) => {
+      assert(len(b) == 32);
+      assert(wd(b, 16) == 2470476832);
+    },
+    Result.Err(e) => {
+      panic("widen u8 arm64: " + e);
+    },
+  }
+  // THE BYTE-FORM REX LAW (the review's own find): without a REX
+  // the byte file's rm 4..7 reads ah/ch/dh/bh — sil/dil (both
+  // ALLOCATABLE) demand a bare 0x40; the word forms need none.
+  // Every row is the assembler's own byte: movzx eax,sil =
+  // 40 0F B6 C6 / movzx eax,spl = 40 0F B6 C4 / movsx eax,dil =
+  // 40 0F BE C7 / movzx r8d,r8b = 45 0F B6 C0 / movzx eax,si =
+  // 0F B7 C6 (word — no REX) / movzx eax,dl = 0F B6 C2 (low-low
+  // canonical)
+  let mut m = Asm.new();
+  emit_amd64_movx(mut m, 182, 6, 0);
+  emit_amd64_movx(mut m, 182, 4, 0);
+  emit_amd64_movx(mut m, 190, 7, 0);
+  emit_amd64_movx(mut m, 182, 8, 8);
+  emit_amd64_movx(mut m, 183, 6, 0);
+  emit_amd64_movx(mut m, 182, 2, 0);
+  match m.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 22);
+      assert(b[0] == 64 && b[1] == 15 && b[2] == 182 && b[3] == 198);
+      assert(b[4] == 64 && b[5] == 15 && b[6] == 182 && b[7] == 196);
+      assert(b[8] == 64 && b[9] == 15 && b[10] == 190 && b[11] == 199);
+      assert(b[12] == 69 && b[13] == 15 && b[14] == 182 && b[15] == 192);
+      assert(b[16] == 15 && b[17] == 183 && b[18] == 198);
+      assert(b[19] == 15 && b[20] == 182 && b[21] == 194);
+    },
+    Result.Err(e) => {
+      panic("rex law: " + e);
+    },
+  }
+}
+test "native N1.x: the arm64 int scratch law (the cmp both-literal seat)" {
+  // two literal operands share the ONE literal scratch x17 —
+  // before the law, y's ladder clobbered x's copy and the
+  // compare read the scratch against itself (always equal; the
+  // `Pt { x: 0 }` arm matched EVERYTHING on the arm64 roads —
+  // native85's row, exposed by the const-folded struct field).
+  // The law seats y through the reload park x10 (free
+  // mid-compare): MOVZ X17,#1; MOVZ X10,#0; SUBS XZR,X17,X10;
+  // CSET X0,eq; RET — the amd64 r10/r11 twin's shape
+  {
+    let mut i1: Vec[Inst] = Vec.default();
+    i1.push(Inst { dst: 0, op: IrOp.Cmp(CmpKind.Eq, Val.I64(1), Val.I64(0)) });
+    let mut b1: Vec[IrBlock] = Vec.default();
+    b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(0)) });
+    let f = IrFunc { name: "cl", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 1, reg_tys: irtys([IrTy.Bool]), reg_lanes: vec_of([0u32]), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+    match isel_arm64(f) {
+      Result.Err(e) => {
+        panic("cl-arm64: " + e);
+      },
+      Result.Ok(b) => {
+        // N1.d1 RE-PIN: the fp pair rides the prologue (+16) and its restore the epilogue
+        assert(len(b) == 44);
+        // MOVZ X17, #1 — x's literal takes the literal scratch
+        assert(wd(b, 16) == 3531604017);
+        // MOVZ X10, #0 — y's literal re-seats through the reload
+        // park (the collision seat; NOT x17 again)
+        assert(wd(b, 20) == 3531603978);
+        // SUBS XZR, X17, X10 — the operands distinct
+        assert(wd(b, 24) == 3943301695);
+        // CSET X0, eq; RET
+        assert(wd(b, 28) == 2594117600);
+        assert(wd(b, 40) == 3596551104);
+      },
+    }
+  };
+  // the both-spilled twin: two spilled i64 locals compare — x
+  // reloads through x10, y through x17 (never the same park);
+  // a fn of eight forced spills with one late compare
+  {
+    let mut ps: Vec[IrParam] = Vec.default();
+    ps.push(IrParam { reg: 0, ty: IrTy.I64 });
+    let mut i1: Vec[Inst] = Vec.default();
+    let mut k = 0;
+    while k < 9 {
+      i1.push(Inst { dst: (k + 1) as u32, op: IrOp.Const(Val.I64((k + 3) as i64)) });
+      k = k + 1;
+    }
+    i1.push(Inst { dst: 10, op: IrOp.Cmp(CmpKind.Eq, Val.Reg(4), Val.Reg(5)) });
+    let mut t1: Vec[Inst] = Vec.default();
+    t1.push(Inst { dst: 10, op: IrOp.Cmp(CmpKind.Eq, Val.Reg(4), Val.Reg(5)) });
+    let mut b1: Vec[IrBlock] = Vec.default();
+    b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(10)) });
+    let f = IrFunc { name: "cs", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 11, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+    match isel_arm64(f) {
+      Result.Err(e) => {
+        panic("cs-arm64: " + e);
+      },
+      // the both-spilled shape BUILDS under the law (the y
+      // re-seat through x17); the exec proof is the E2E probes
+      Result.Ok(_) => {},
+    }
+  }
+}

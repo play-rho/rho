@@ -88,13 +88,13 @@ fmt-clean and gate leg 4 proves the fixpoint.
 
 **File-size law**: no source file exceeds 2,000 lines. The law is
 **currently violated** — worst `ir/lower.rho` (13.1k),
-`check/lib.rho` (9.3k), `battery_native.rho` (8.5k),
-`driver/lib.rho` (5.5k), `boot/src/check_stmt.c` (5.3k), and the
+`check/lib.rho` (9.3k), `driver/lib.rho` (5.5k),
+`boot/src/check_stmt.c` (5.3k), and the
 native package's split-era siblings (`iselh.rho` 4.4k,
-`amd64_isel.rho` 4.1k, `rt_arm64.rho` 3.8k, `arm64_isel.rho`
-3.8k, `rt_amd64.rho` 3.2k) — the repayment is staged: the first
+`amd64_isel.rho` 4.1k, `rt_arm64.rho` 3.8k, `arm64_isel.rho` 3.8k,
+`rt_amd64.rho` 3.2k) — the repayment is staged: the first
 pure-move cuts landed 2026-10-14 (`regfile.rho`, `emit.rho`,
-`mn.rho`), and **the whole mapped `lib.rho` seam ladder LANDED
+`mn.rho`), **the whole mapped `lib.rho` seam ladder LANDED
 2026-10-23 (session 86)**: `fnv.rho` before it, then `rt_arm64`,
 `rt_amd64` (+`emit_io_open_amd64`), `iselh` (the gating cut — the
 shared selector state, both ISAs' emit helpers, the pm twins,
@@ -102,7 +102,16 @@ shared selector state, both ISAs' emit helpers, the pm twins,
 entry stubs + `pair_tail_ok` join, and the isel bodies
 (`amd64_isel.rho`/`arm64_isel.rho`) — `lib.rho` is the facade at
 942 lines, every cut a pure move proven by the byte pins + both
-canaries + the batteries. The remaining >2k native siblings need
+canaries + the batteries — and **`battery_native.rho` (9.8k) LEFT
+the violator list 2026-10-31 (session 104)**: the 32 module-level
+builders moved verbatim to `battery_native_lib.rho` (one
+visibility edit, `fn`→`pub fn`, the iselh precedent) and the 151
+rows split into six files (≤1,755 lines each) importing the
+builders per-symbol by bare stem; the original's MID-FILE use
+blocks were the split's own find — the use-list hoists WHOLE into
+every file (an unused binding is harmless where a missing one is
+a refusal; the first flight died at `isel_module_rt_amd64`
+exactly there). The remaining >2k native siblings need
 REAL refactoring (the one-fn isel bodies, the rt dispatchers), not
 moves — that is the staged-modernization wave's own work, as is
 the lower/check split (the `ck`/`lw` state threads everywhere; no

@@ -1,0 +1,603 @@
+// battery_native_lib — the native battery's shared builders (the
+// file-size law's split, session 104: battery_native.rho sat at 9,846
+// lines; the 32 module-level helpers moved here VERBATIM — one
+// visibility edit, fn -> pub fn, the iselh precedent — and the six
+// test files import them per-symbol by bare stem, the split laws'
+// own form; the use-list is the ORIGINAL FILE'S WHOLE SET, hoisted
+// whole — the original interleaved mid-file use blocks, and an
+// unused binding is harmless where a missing one is a refusal).
+// Pure moves: no body changed, no row changed.
+use backends.native;
+use backends.native.target_arm64_darwin;
+use backends.native.target_amd64_linux;
+use backends.native.target_amd64_windows;
+use backends.native.target_arm64_linux;
+use backends.native.linear_scan;
+use backends.native.Asm;
+use backends.native.Interval;
+use backends.native.CLS_GPR;
+use backends.native.CLS_FPR;
+use backends.native.isel_amd64;
+use backends.native.isel_one_amd64;
+use backends.native.isel_one_arm64;
+use backends.native.isel_one_mac_arm64;
+use backends.native.rt_emit_pt_amd64_seed;
+use backends.native.rt_emit_pt_arm64_seed;
+use backends.native.rt_emit_pt_arm64_mac_seed;
+use backends.native.isel_arm64;
+use backends.native.isel_module_amd64;
+use backends.native.isel_module_arm64;
+use backends.native.isel_module_rt_arm64;
+use backends.native.reg_of;
+use backends.native.elf_static;
+use backends.native.elf_static_rw;
+use backends.native.EM_X86_64;
+use backends.native.EM_AARCH64;
+use backends.native.demo_exit_amd64;
+use backends.native.rt_fn_bytes_amd64;
+use backends.native.rt_fns_bytes_amd64;
+use backends.native.rt_fns_bytes_arm64;
+use backends.native.MAC_FREE_LIST;
+use backends.native.rt_fns_bytes_arm64_mac;
+use backends.native.macho_static_syms;
+use backends.native.elf_static_syms;
+use backends.native.NativeSym;
+use backends.native.panic_rt_name;
+use backends.native.elf_static_pool;
+use backends.native.demo_exit_mac_arm64;
+use backends.native.macho_static;
+use backends.native.rt_fns_bytes_amd64_pool;
+use backends.native.rt_fns_bytes_arm64_pool;
+use backends.native.rt_fn_bytes_arm64;
+use backends.native.entry_stub_amd64;
+use backends.native.entry_stub_arm64;
+use backends.native.demo_exit_arm64;
+use backends.native.mn_ldr32_idx;
+use backends.native.arm64_spill_store;
+use backends.native.arm64_spill_load_r;
+use backends.native.arm64_dflt_store;
+use backends.native.arm64_dflt_load;
+use backends.native.mn_str32_idx;
+use backends.native.mn_imul_r64;
+use backends.native.mn_ldr_w_lsl2;
+use backends.native.mn_str_w_lsl2;
+use backends.native.mn_madd;
+use backends.native.mn_neg;
+use backends.native.mn_not;
+use backends.native.mn_sub_x;
+use backends.native.mn_shr_r64_imm;
+use backends.native.mn_shl_r64_cl;
+use backends.native.mn_or_r64_r64;
+use backends.native.mn_add_r64_r64;
+use backends.native.mn_lsr_x_imm;
+use backends.native.mn_lsr_w_imm;
+use backends.native.mn_lsl_w_imm;
+use backends.native.mn_lsl_x_imm;
+use backends.native.mn_lsl_x_reg;
+use backends.native.mn_orr_x;
+use backends.native.mn_movn_x;
+use backends.native.mn_shl_r64_imm;
+use backends.native.mn_movq_xmm_gpr;
+use backends.native.mn_movq_gpr_xmm;
+use backends.native.mn_ldrb8_idx;
+use backends.native.mn_strb8_idx;
+use backends.native.mn_fmov_x_d;
+use backends.native.mn_fmov_d_x;
+use backends.native.mn_add_rr;
+use backends.native.mn_str_w_imm;
+use backends.native.mn_ldr_w_imm;
+use backends.native.mn_mov_r32_mr_disp8;
+use backends.native.mn_mov_mr_r32_disp8;
+use backends.native.mn_f32_rr;
+use backends.native.mn_cvtsd2ss_rr;
+use backends.native.mn_ucomiss_rr;
+use backends.native.mn_movd_xmm_gpr;
+use backends.native.mn_movd_gpr_xmm;
+use backends.native.mn_fbin_s;
+use backends.native.mn_fcmp_s;
+use backends.native.mn_fcvt_ds;
+use backends.native.mn_fcvt_sd;
+use backends.native.mn_fmov_s;
+use backends.native.mn_fmov_w_s;
+use backends.native.mn_fmov_s_w;
+use backends.native.mn_movsxd_rr;
+use backends.native.mn_sxtw;
+use backends.native.emit_amd64_movx;
+use backends.native.mn_ldr_s_imm;
+use backends.native.mn_str_s_imm;
+use backends.native.F32_FADD;
+use backends.native.F32_FSUB;
+use backends.native.F32_FMUL;
+use backends.native.F32_FDIV;
+use battery_stmt.str_contains;
+use driver.build_native;
+use driver.build_native_mac;
+use driver.build_wasm;
+use backends.native.rt_emit_pt_arm64;
+use backends.native.rt_emit_pt_arm64_mac;
+use std.collections.Vec;
+use std.collections.vec_of;
+use ir.IrFunc;
+use ir.IrBlock;
+use ir.IrParam;
+use ir.Inst;
+use ir.IrOp;
+use ir.Term;
+use ir.Val;
+use ir.BinKind;
+use ir.CmpKind;
+use ir.IrTy;
+use backends.native.isel_module_rt_amd64;
+
+pub fn panic_lanes_amd64(mut a: Asm) {
+  a.label("fn_rt.panic");
+  match rt_emit_pt_amd64_seed("rt.panic", mut a, 0, 32904) {
+    Result.Err(_) => {},
+    Result.Ok(_) => {},
+  }
+  a.label("fn_rt.btw");
+  match rt_emit_pt_amd64_seed("rt.btw", mut a, 0, 32904) {
+    Result.Err(_) => {},
+    Result.Ok(_) => {},
+  }
+  a.label("rt_symtab");
+  a.emit32le(0);
+  a.emit32le(0);
+}
+pub fn build_amd64_pl(f: IrFunc) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  let no: Vec[string] = Vec.default();
+  match isel_one_amd64(mut a, f, no, "") {
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+    Result.Ok(_) => {},
+  }
+  panic_lanes_amd64(mut a);
+  return a.finish_branches();
+}
+pub fn build_arm64_pl(f: IrFunc) -> Result[[]u8, string] {
+  let mut a = Asm.new();
+  let no: Vec[string] = Vec.default();
+  match isel_one_arm64(mut a, f, no, "") {
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+    Result.Ok(_) => {},
+  }
+  panic_lanes_arm64(mut a, 0);
+  return a.finish_branches();
+}
+pub fn panic_lanes_arm64(mut a: Asm, mac: i32) {
+  a.label("fn_rt.panic");
+  if mac == 1 {
+    match rt_emit_pt_arm64_mac_seed("rt.panic", mut a, 0, 33464) {
+      Result.Err(_) => {},
+      Result.Ok(_) => {},
+    }
+  } else {
+    match rt_emit_pt_arm64_seed("rt.panic", mut a, 0, 32904) {
+      Result.Err(_) => {},
+      Result.Ok(_) => {},
+    }
+  }
+  a.label("fn_rt.btw");
+  if mac == 1 {
+    match rt_emit_pt_arm64_mac_seed("rt.btw", mut a, 0, 33464) {
+      Result.Err(_) => {},
+      Result.Ok(_) => {},
+    }
+  } else {
+    match rt_emit_pt_arm64_seed("rt.btw", mut a, 0, 32904) {
+      Result.Err(_) => {},
+      Result.Ok(_) => {},
+    }
+  }
+  a.label("rt_symtab");
+  a.emit32le(0);
+  a.emit32le(0);
+}
+pub fn iv64(n: i32) -> Vec[u32] {
+  let mut v: Vec[u32] = Vec.default();
+  let mut i = 0;
+  while i < n {
+    v.push(1);
+    i = i + 1;
+  }
+  return v;
+}
+// ---- tests ---------------------------------------------------------------------
+pub fn mk_call_mod() -> Vec[IrFunc] {
+  // main: t = h(20, 22); ret t — h(a,b) = a+b
+  let mut im: Vec[Inst] = Vec.default();
+  im.push(Inst { dst: 0, op: IrOp.Const(Val.I64(20)) });
+  im.push(Inst { dst: 1, op: IrOp.Const(Val.I64(22)) });
+  let mut ca: Vec[Val] = Vec.default();
+  ca.push(Val.Reg(0));
+  ca.push(Val.Reg(1));
+  im.push(Inst { dst: 2, op: IrOp.Call("h", ca) });
+  let mut bm: Vec[IrBlock] = Vec.default();
+  bm.push(IrBlock { id: 0, params: Vec.default(), insts: im, term: Term.Ret(Val.Reg(2)) });
+  let ph = vec_of([IrParam { reg: 0, ty: IrTy.I64 }, IrParam { reg: 1, ty: IrTy.I64 }]);
+  let mut ih: Vec[Inst] = Vec.default();
+  ih.push(Inst { dst: 2, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.Reg(1)) });
+  let mut bh: Vec[IrBlock] = Vec.default();
+  bh.push(IrBlock { id: 0, params: Vec.default(), insts: ih, term: Term.Ret(Val.Reg(2)) });
+  let mut fns: Vec[IrFunc] = Vec.default();
+  fns.push(IrFunc { name: "main", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: bm, next_reg: 3, reg_tys: Vec.default(), reg_lanes: iv64(3), ret_lanes: Vec.default(), any_defer: false, takes_box: false });
+  fns.push(IrFunc { name: "h", params: ph, ret: IrTy.I64, ret_void: false, blocks: bh, next_reg: 3, reg_tys: Vec.default(), reg_lanes: iv64(3), ret_lanes: Vec.default(), any_defer: false, takes_box: false });
+  return fns;
+}
+pub fn mk_pair_mod() -> Vec[IrFunc] {
+  // main: t = mkpair(111, 222); s = pairsum(t); ret s — the
+  // Buf2 call RESULT seats from (rax,rdx)/(x0,x1), the Buf2 arg
+  // rides two argregs back in
+  let mut im: Vec[Inst] = Vec.default();
+  im.push(Inst { dst: 0, op: IrOp.Const(Val.I64(111)) });
+  im.push(Inst { dst: 1, op: IrOp.Const(Val.I64(222)) });
+  let mut ca1: Vec[Val] = Vec.default();
+  ca1.push(Val.Reg(0));
+  ca1.push(Val.Reg(1));
+  im.push(Inst { dst: 2, op: IrOp.Call("mkpair", ca1) });
+  let mut ca2: Vec[Val] = Vec.default();
+  ca2.push(Val.Reg(2));
+  im.push(Inst { dst: 4, op: IrOp.Call("pairsum", ca2) });
+  let mut bm: Vec[IrBlock] = Vec.default();
+  bm.push(IrBlock { id: 0, params: Vec.default(), insts: im, term: Term.Ret(Val.Reg(4)) });
+  // mkpair(a: i64, b: i64) -> buf2: slot_set both lanes, ret the
+  // base pair — the pair RETURN rides (rax,rdx)/(x0,x1)
+  let mut ik: Vec[Inst] = Vec.default();
+  ik.push(Inst { dst: 4, op: IrOp.SlotSet(0, Val.Reg(2), Val.Reg(0), 0) });
+  ik.push(Inst { dst: 6, op: IrOp.SlotSet(0, Val.Reg(2), Val.Reg(1), 1) });
+  let mut bk: Vec[IrBlock] = Vec.default();
+  bk.push(IrBlock { id: 0, params: Vec.default(), insts: ik, term: Term.Ret(Val.Reg(2)) });
+  // pairsum(p: buf2): slot_get both lanes, add, ret — the pair
+  // param consumes TWO argregs (rdi/rsi on amd64, x0/x1 on arm64)
+  let mut ig: Vec[Inst] = Vec.default();
+  ig.push(Inst { dst: 2, op: IrOp.SlotGet(0, Val.Reg(0), 0) });
+  ig.push(Inst { dst: 3, op: IrOp.SlotGet(0, Val.Reg(0), 1) });
+  ig.push(Inst { dst: 4, op: IrOp.Bin(BinKind.Add, Val.Reg(2), Val.Reg(3)) });
+  let mut bg: Vec[IrBlock] = Vec.default();
+  bg.push(IrBlock { id: 0, params: vec_of([IrParam { reg: 0, ty: IrTy.Buf2 }]), insts: ig, term: Term.Ret(Val.Reg(4)) });
+  let mut fns: Vec[IrFunc] = Vec.default();
+  // main's reg 2 = the mkpair result (pair 2,3); 4 = the sum
+  fns.push(IrFunc { name: "main", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: bm, next_reg: 5, reg_tys: tys_main(), reg_lanes: iv64(5), ret_lanes: Vec.default(), any_defer: false, takes_box: false });
+  // mkpair: 0,1 = the i64 params; (2,3) base, (4,5)/(6,7) the
+  // slot_set result pairs
+  fns.push(IrFunc { name: "mkpair", params: vec_of([IrParam { reg: 0, ty: IrTy.I64 }, IrParam { reg: 1, ty: IrTy.I64 }]), ret: IrTy.Buf2, ret_void: false, blocks: bk, next_reg: 8, reg_tys: tys_mkpair(), reg_lanes: iv64(8), ret_lanes: Vec.default(), any_defer: false, takes_box: false });
+  // pairsum: (0,1) = the pair param; 2..4 = i64
+  fns.push(IrFunc { name: "pairsum", params: vec_of([IrParam { reg: 0, ty: IrTy.Buf2 }]), ret: IrTy.I64, ret_void: false, blocks: bg, next_reg: 5, reg_tys: tys_pairsum(), reg_lanes: iv64(5), ret_lanes: Vec.default(), any_defer: false, takes_box: false });
+  return fns;
+}
+pub fn tys_main() -> Vec[IrTy] {
+  // 0,1 = consts; (2,3) = the mkpair result pair; 4 = the sum
+  let mut t: Vec[IrTy] = Vec.default();
+  t.push(IrTy.I64);
+  t.push(IrTy.I64);
+  t.push(IrTy.Buf2);
+  t.push(IrTy.Buf2);
+  t.push(IrTy.I64);
+  return t;
+}
+pub fn tys_mkpair() -> Vec[IrTy] {
+  // 0,1 = the i64 params; (2,3) the base pair; (4,5) and (6,7)
+  // the two slot_set result pairs
+  let mut t: Vec[IrTy] = Vec.default();
+  t.push(IrTy.I64);
+  t.push(IrTy.I64);
+  t.push(IrTy.Buf2);
+  t.push(IrTy.Buf2);
+  t.push(IrTy.Buf2);
+  t.push(IrTy.Buf2);
+  t.push(IrTy.Buf2);
+  t.push(IrTy.Buf2);
+  return t;
+}
+pub fn tys_pairsum() -> Vec[IrTy] {
+  // (0,1) = the pair param; 2..4 = i64
+  let mut t: Vec[IrTy] = Vec.default();
+  t.push(IrTy.Buf2);
+  t.push(IrTy.Buf2);
+  t.push(IrTy.I64);
+  t.push(IrTy.I64);
+  t.push(IrTy.I64);
+  return t;
+}
+pub fn kernel_rt_list() -> Vec[string] {
+  let mut names: Vec[string] = Vec.default();
+  names.push("nalloc");
+  names.push("k.alloc");
+  names.push("k.free");
+  names.push("k.retain");
+  names.push("k.release");
+  names.push("k.buf_alloc");
+  names.push("k.sretain");
+  names.push("k.srelease");
+  return names;
+}
+pub fn kb(v: Vec[u8]) -> []u8 {
+  return v.items();
+}
+pub fn mk_cswap() -> IrFunc {
+  // 1 < 2 ? (2,1)->b1 : (1,2)->b2 — both edges carry a SWAP
+  // through their pads; the taken arm computes its (p_hi - p_lo)
+  // difference: the true path exits -1 (255 truncated)
+  let mut i0: Vec[Inst] = Vec.default();
+  i0.push(Inst { dst: 0, op: IrOp.Const(Val.I64(1)) });
+  i0.push(Inst { dst: 1, op: IrOp.Const(Val.I64(2)) });
+  i0.push(Inst { dst: 2, op: IrOp.Cmp(CmpKind.LtS, Val.Reg(0), Val.Reg(1)) });
+  let mut at: Vec[Val] = Vec.default();
+  at.push(Val.Reg(1));
+  at.push(Val.Reg(0));
+  let mut ae: Vec[Val] = Vec.default();
+  ae.push(Val.Reg(0));
+  ae.push(Val.Reg(1));
+  let mut p1: Vec[IrParam] = Vec.default();
+  p1.push(IrParam { reg: 3, ty: IrTy.I64 });
+  p1.push(IrParam { reg: 4, ty: IrTy.I64 });
+  let mut i1: Vec[Inst] = Vec.default();
+  i1.push(Inst { dst: 5, op: IrOp.Bin(BinKind.Sub, Val.Reg(4), Val.Reg(3)) });
+  let mut p2: Vec[IrParam] = Vec.default();
+  p2.push(IrParam { reg: 6, ty: IrTy.I64 });
+  p2.push(IrParam { reg: 7, ty: IrTy.I64 });
+  let mut i2: Vec[Inst] = Vec.default();
+  i2.push(Inst { dst: 8, op: IrOp.Bin(BinKind.Sub, Val.Reg(7), Val.Reg(6)) });
+  let mut blocks: Vec[IrBlock] = Vec.default();
+  blocks.push(IrBlock { id: 0, params: Vec.default(), insts: i0, term: Term.BrIf(Val.Reg(2), 1, at, 2, ae) });
+  blocks.push(IrBlock { id: 1, params: p1, insts: i1, term: Term.Ret(Val.Reg(5)) });
+  blocks.push(IrBlock { id: 2, params: p2, insts: i2, term: Term.Ret(Val.Reg(8)) });
+  return IrFunc { name: "cswap", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: 9, reg_tys: Vec.default(), reg_lanes: iv64(9), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+}
+pub fn lanes64(n: i32) -> Vec[u32] {
+  let mut v: Vec[u32] = Vec.default();
+  let mut i = 0;
+  while i < n {
+    v.push(3);
+    i = i + 1;
+  }
+  return v;
+}
+pub fn eq_bytes(code: []u8, want: []u8) -> bool {
+  if len(code) != len(want) {
+    return false;
+  }
+  let mut i = 0;
+  while i < len(code) as i32 {
+    if code[i as usize] != want[i as usize] {
+      return false;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+// session 60: a hex-string byte literal for the byte-pin rows
+// (the cast seats' pins run long — the decimal arrays were
+// unreadable against the disassembler's own output)
+pub fn hv(c: u8) -> i32 {
+  if c >= 48 && c <= 57 {
+    return (c - 48) as i32;
+  }
+  if c >= 97 && c <= 102 {
+    return (c - 87) as i32;
+  }
+  return -1;
+}
+pub fn bytes_of(s: string) -> []u8 {
+  let n = len(s) / 2;
+  let mut out = make([]u8, n, 0);
+  let mut i: usize = 0;
+  while i < n as usize {
+    out[i] = (hv(s[i * 2]) * 16 + hv(s[i * 2 + 1])) as u8;
+    i = i + 1;
+  }
+  return out;
+}
+// the LE 32-bit word at byte offset i (the arm64 rows pin words)
+pub fn wd(code: []u8, i: i32) -> i64 {
+  return code[i as usize] as i64 | code[(i + 1) as usize] as i64 << 8 | code[(i + 2) as usize] as i64 << 16 | code[(i + 3) as usize] as i64 << 24;
+}
+pub fn has_bytes(code: []u8, want: []u8) -> bool {
+  if len(want) as i32 > len(code) as i32 {
+    return false;
+  }
+  let mut at = 0;
+  while at <= len(code) as i32 - len(want) as i32 {
+    let mut ok = true;
+    let mut k = 0;
+    while k < len(want) as i32 {
+      if code[(at + k) as usize] != want[k as usize] {
+        ok = false;
+      }
+      k = k + 1;
+    }
+    if ok {
+      return true;
+    }
+    at = at + 1;
+  }
+  return false;
+}
+// §29 (W.0.3.0a): a []IrTy param types variant-element slices
+// (the bare variants ride the consumer's want — vec_of's generic
+// arg cannot carry it)
+pub fn irtys(xs: []IrTy) -> Vec[IrTy] {
+  return vec_of(xs);
+}
+pub fn has_words(code: []u8, want: Vec[u32]) -> bool {
+  if want.len() as i32 * 4 > len(code) as i32 {
+    return false;
+  }
+  let mut at = 0;
+  while at <= len(code) as i32 - want.len() as i32 * 4 {
+    let mut ok = true;
+    let mut k = 0;
+    while k < want.len() as i32 {
+      if wd(code, at + k * 4) != want.get(k as usize).get() as i64 {
+        ok = false;
+      }
+      k = k + 1;
+    }
+    if ok {
+      return true;
+    }
+    at = at + 1;
+  }
+  return false;
+}
+pub fn mk_fadd_fn() -> IrFunc {
+  // fa(a: f64, b: f64) -> f64 = a + b
+  let mut p: Vec[IrParam] = Vec.default();
+  p.push(IrParam { reg: 0, ty: IrTy.F64 });
+  p.push(IrParam { reg: 1, ty: IrTy.F64 });
+  let mut i1: Vec[Inst] = Vec.default();
+  i1.push(Inst { dst: 2, op: IrOp.Bin(BinKind.FAdd, Val.Reg(0), Val.Reg(1)) });
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(2)) });
+  return IrFunc { name: "fa", params: p, ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec.default(), reg_lanes: lanes64(3), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+}
+pub fn mk_feq_fn(second: f64, kind: CmpKind) -> IrFunc {
+  let mut lv = vec_of([3u32, 3u32, 1u32]);
+  let mut i1: Vec[Inst] = Vec.default();
+  i1.push(Inst { dst: 0, op: IrOp.Const(Val.F64v(4.0)) });
+  i1.push(Inst { dst: 1, op: IrOp.Const(Val.F64v(second)) });
+  i1.push(Inst { dst: 2, op: IrOp.Cmp(kind, Val.Reg(0), Val.Reg(1)) });
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(2)) });
+  return IrFunc { name: "fc", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec.default(), reg_lanes: lv, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+}
+// the literal-y twin: the cmp's second operand rides a bare
+// F64v (native3's `b == 6.25` shape — the seat the both-reg rows
+// never touch; the xmm15 bridge + term 2's bits carry)
+pub fn mk_feq_lit_fn(kind: CmpKind) -> IrFunc {
+  let mut lv = vec_of([3u32, 3u32, 1u32]);
+  let mut i1: Vec[Inst] = Vec.default();
+  i1.push(Inst { dst: 0, op: IrOp.Const(Val.F64v(4.0)) });
+  i1.push(Inst { dst: 2, op: IrOp.Cmp(kind, Val.Reg(0), Val.F64v(6.25)) });
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(2)) });
+  return IrFunc { name: "fcl", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec.default(), reg_lanes: lv, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+}
+pub fn mk_f2i(lane_src: u32, to: IrTy, dst_ty: IrTy) -> IrFunc {
+  let lv = vec_of([1u32, lane_src, 0u32]);
+  let mut ps: Vec[IrParam] = Vec.default();
+  ps.push(IrParam { reg: 0, ty: IrTy.I64 });
+  ps.push(IrParam { reg: 1, ty: IrTy.F64 });
+  let mut i1: Vec[Inst] = Vec.default();
+  i1.push(Inst { dst: 2, op: IrOp.Cast(to, Val.Reg(1)) });
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(2)) });
+  return IrFunc { name: "c", params: ps, ret: dst_ty, ret_void: false, blocks: b1, next_reg: 3, reg_tys: vec_of([IrTy.I64, IrTy.F64, dst_ty]), reg_lanes: lv, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+}
+pub fn mk_i2f(src_lane: u32, src_ty: IrTy) -> IrFunc {
+  let lv = vec_of([1u32, src_lane, 3u32]);
+  let mut ps: Vec[IrParam] = Vec.default();
+  ps.push(IrParam { reg: 0, ty: IrTy.I64 });
+  ps.push(IrParam { reg: 1, ty: src_ty });
+  let mut i1: Vec[Inst] = Vec.default();
+  i1.push(Inst { dst: 2, op: IrOp.Cast(IrTy.F64, Val.Reg(1)) });
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(2)) });
+  return IrFunc { name: "c", params: ps, ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: vec_of([IrTy.I64, src_ty, IrTy.F64]), reg_lanes: lv, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+}
+pub fn mk_i2f32(src_lane: u32, src_ty: IrTy) -> IrFunc {
+  let lv = vec_of([1u32, src_lane, 2u32]);
+  let mut ps: Vec[IrParam] = Vec.default();
+  ps.push(IrParam { reg: 0, ty: IrTy.I64 });
+  ps.push(IrParam { reg: 1, ty: src_ty });
+  let mut i1: Vec[Inst] = Vec.default();
+  i1.push(Inst { dst: 2, op: IrOp.Cast(IrTy.F32, Val.Reg(1)) });
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(2)) });
+  return IrFunc { name: "c", params: ps, ret: IrTy.F32, ret_void: false, blocks: b1, next_reg: 3, reg_tys: vec_of([IrTy.I64, src_ty, IrTy.F32]), reg_lanes: lv, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+}
+pub fn img_str_at(b: []u8, off: usize, s: string) -> bool {
+  if off + len(s) > len(b) {
+    return false;
+  }
+  let mut i: usize = 0;
+  while i < len(s) {
+    if b[off + i] != s[i] {
+      return false;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+pub fn mk_refwidth_mod() -> Vec[IrFunc] {
+  // f(p: Ref): x = load ref [p+20]; store ref [p+20], x; ret x —
+  // +20 is the second ref's packed offset in a two-ref struct
+  let mut im: Vec[Inst] = Vec.default();
+  im.push(Inst { dst: 1, op: IrOp.Load(IrTy.Ref, Val.Reg(0), 20) });
+  im.push(Inst { dst: 2, op: IrOp.Store(IrTy.Ref, Val.Reg(0), Val.Reg(1), 20) });
+  let mut bm: Vec[IrBlock] = Vec.default();
+  bm.push(IrBlock { id: 0, params: Vec.default(), insts: im, term: Term.Ret(Val.Reg(1)) });
+  let pp = vec_of([IrParam { reg: 0, ty: IrTy.Ref }]);
+  let mut fns: Vec[IrFunc] = Vec.default();
+  fns.push(IrFunc { name: "f", params: pp, ret: IrTy.Ref, ret_void: false, blocks: bm, next_reg: 3, reg_tys: irtys([IrTy.Ref, IrTy.Ref, IrTy.I64]), reg_lanes: iv64(3), ret_lanes: Vec.default(), any_defer: false, takes_box: false });
+  return fns;
+}
+pub fn mk_pressure_mod() -> Vec[IrFunc] {
+  // f(c: i64 callee): eight Const+Call results live to one sum
+  let mut im: Vec[Inst] = Vec.default();
+  let mut nr: u32 = 1;
+  let mut i: i64 = 1;
+  while i <= 8 {
+    im.push(Inst { dst: nr, op: IrOp.Const(Val.I64(i)) });
+    let mut ca: Vec[Val] = Vec.default();
+    ca.push(Val.Reg(nr));
+    im.push(Inst { dst: nr + 1, op: IrOp.Call("c", ca) });
+    nr = nr + 2;
+    i = i + 1;
+  }
+  im.push(Inst { dst: nr, op: IrOp.Bin(BinKind.Add, Val.Reg(1), Val.Reg(2)) });
+  let mut acc = nr;
+  nr = nr + 1;
+  let mut j: u32 = 3;
+  while j <= 8 {
+    im.push(Inst { dst: nr, op: IrOp.Bin(BinKind.Add, Val.Reg(acc), Val.Reg(j)) });
+    acc = nr;
+    nr = nr + 1;
+    j = j + 1;
+  }
+  let mut bm: Vec[IrBlock] = Vec.default();
+  bm.push(IrBlock { id: 0, params: Vec.default(), insts: im, term: Term.Ret(Val.Reg(acc)) });
+  let pc = vec_of([IrParam { reg: 0, ty: IrTy.I64 }]);
+  let mut ic: Vec[Inst] = Vec.default();
+  ic.push(Inst { dst: 1, op: IrOp.Bin(BinKind.Mul, Val.Reg(0), Val.I64(3)) });
+  ic.push(Inst { dst: 2, op: IrOp.Bin(BinKind.Add, Val.Reg(1), Val.I64(1)) });
+  let mut bc: Vec[IrBlock] = Vec.default();
+  bc.push(IrBlock { id: 0, params: Vec.default(), insts: ic, term: Term.Ret(Val.Reg(2)) });
+  let mut tys: Vec[IrTy] = Vec.default();
+  tys.push(IrTy.I64);
+  let mut k = 0;
+  while k < 24 {
+    tys.push(IrTy.I64);
+    k = k + 1;
+  }
+  let mut fns: Vec[IrFunc] = Vec.default();
+  fns.push(IrFunc { name: "f", params: pc, ret: IrTy.I64, ret_void: false, blocks: bm, next_reg: nr, reg_tys: tys, reg_lanes: iv64(nr as i32), ret_lanes: Vec.default(), any_defer: false, takes_box: false });
+  fns.push(IrFunc { name: "c", params: vec_of([IrParam { reg: 0, ty: IrTy.I64 }]), ret: IrTy.I64, ret_void: false, blocks: bc, next_reg: 3, reg_tys: irtys([IrTy.I64, IrTy.I64, IrTy.I64]), reg_lanes: iv64(3), ret_lanes: Vec.default(), any_defer: false, takes_box: false });
+  return fns;
+}
+pub fn mk_sub32(to: IrTy) -> IrFunc {
+  let lv = vec_of([1u32, 0u32, 0u32]);
+  let mut ps: Vec[IrParam] = Vec.default();
+  ps.push(IrParam { reg: 0, ty: IrTy.I64 });
+  ps.push(IrParam { reg: 1, ty: IrTy.I32 });
+  let mut i1: Vec[Inst] = Vec.default();
+  i1.push(Inst { dst: 2, op: IrOp.Cast(to, Val.Reg(1)) });
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(2)) });
+  return IrFunc { name: "c", params: ps, ret: to, ret_void: false, blocks: b1, next_reg: 3, reg_tys: vec_of([IrTy.I64, IrTy.I32, to]), reg_lanes: lv, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+}
+pub fn mk_widen32(src: IrTy) -> IrFunc {
+  let lv = vec_of([1u32, 0u32, 0u32]);
+  let mut ps: Vec[IrParam] = Vec.default();
+  ps.push(IrParam { reg: 0, ty: IrTy.I64 });
+  ps.push(IrParam { reg: 1, ty: src });
+  let mut i1: Vec[Inst] = Vec.default();
+  i1.push(Inst { dst: 2, op: IrOp.Cast(IrTy.I32, Val.Reg(1)) });
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(2)) });
+  return IrFunc { name: "c", params: ps, ret: IrTy.I32, ret_void: false, blocks: b1, next_reg: 3, reg_tys: vec_of([IrTy.I64, src, IrTy.I32]), reg_lanes: lv, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+}

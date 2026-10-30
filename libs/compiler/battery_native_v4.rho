@@ -1,0 +1,1615 @@
+// battery_native_v4 — the native battery's band 4 (the file-size split, session 104): rows moved VERBATIM out of battery_native.rho; the builders import by bare stem from battery_native_lib.
+
+use backends.native;
+use backends.native.target_arm64_darwin;
+use backends.native.target_amd64_linux;
+use backends.native.target_amd64_windows;
+use backends.native.target_arm64_linux;
+use backends.native.linear_scan;
+use backends.native.Asm;
+use backends.native.Interval;
+use backends.native.CLS_GPR;
+use backends.native.CLS_FPR;
+use backends.native.isel_amd64;
+use backends.native.isel_one_amd64;
+use backends.native.isel_one_arm64;
+use backends.native.isel_one_mac_arm64;
+use backends.native.rt_emit_pt_amd64_seed;
+use backends.native.rt_emit_pt_arm64_seed;
+use backends.native.rt_emit_pt_arm64_mac_seed;
+use backends.native.isel_arm64;
+use backends.native.isel_module_amd64;
+use backends.native.isel_module_arm64;
+use backends.native.isel_module_rt_arm64;
+use backends.native.reg_of;
+use backends.native.elf_static;
+use backends.native.elf_static_rw;
+use backends.native.EM_X86_64;
+use backends.native.EM_AARCH64;
+use backends.native.demo_exit_amd64;
+use backends.native.rt_fn_bytes_amd64;
+use backends.native.rt_fns_bytes_amd64;
+use backends.native.rt_fns_bytes_arm64;
+use backends.native.MAC_FREE_LIST;
+use backends.native.rt_fns_bytes_arm64_mac;
+use backends.native.macho_static_syms;
+use backends.native.elf_static_syms;
+use backends.native.NativeSym;
+use backends.native.panic_rt_name;
+use backends.native.elf_static_pool;
+use backends.native.demo_exit_mac_arm64;
+use backends.native.macho_static;
+use backends.native.rt_fns_bytes_amd64_pool;
+use backends.native.rt_fns_bytes_arm64_pool;
+use backends.native.rt_fn_bytes_arm64;
+use backends.native.entry_stub_amd64;
+use backends.native.entry_stub_arm64;
+use backends.native.demo_exit_arm64;
+use backends.native.mn_ldr32_idx;
+use backends.native.arm64_spill_store;
+use backends.native.arm64_spill_load_r;
+use backends.native.arm64_dflt_store;
+use backends.native.arm64_dflt_load;
+use backends.native.mn_str32_idx;
+use backends.native.mn_imul_r64;
+use backends.native.mn_ldr_w_lsl2;
+use backends.native.mn_str_w_lsl2;
+use backends.native.mn_madd;
+use backends.native.mn_neg;
+use backends.native.mn_not;
+use backends.native.mn_sub_x;
+use backends.native.mn_shr_r64_imm;
+use backends.native.mn_shl_r64_cl;
+use backends.native.mn_or_r64_r64;
+use backends.native.mn_add_r64_r64;
+use backends.native.mn_lsr_x_imm;
+use backends.native.mn_lsr_w_imm;
+use backends.native.mn_lsl_w_imm;
+use backends.native.mn_lsl_x_imm;
+use backends.native.mn_lsl_x_reg;
+use backends.native.mn_orr_x;
+use backends.native.mn_movn_x;
+use backends.native.mn_shl_r64_imm;
+use backends.native.mn_movq_xmm_gpr;
+use backends.native.mn_movq_gpr_xmm;
+use backends.native.mn_ldrb8_idx;
+use backends.native.mn_strb8_idx;
+use backends.native.mn_fmov_x_d;
+use backends.native.mn_fmov_d_x;
+use backends.native.mn_add_rr;
+use backends.native.mn_str_w_imm;
+use backends.native.mn_ldr_w_imm;
+use backends.native.mn_mov_r32_mr_disp8;
+use backends.native.mn_mov_mr_r32_disp8;
+use backends.native.mn_f32_rr;
+use backends.native.mn_cvtsd2ss_rr;
+use backends.native.mn_ucomiss_rr;
+use backends.native.mn_movd_xmm_gpr;
+use backends.native.mn_movd_gpr_xmm;
+use backends.native.mn_fbin_s;
+use backends.native.mn_fcmp_s;
+use backends.native.mn_fcvt_ds;
+use backends.native.mn_fcvt_sd;
+use backends.native.mn_fmov_s;
+use backends.native.mn_fmov_w_s;
+use backends.native.mn_fmov_s_w;
+use backends.native.mn_movsxd_rr;
+use backends.native.mn_sxtw;
+use backends.native.emit_amd64_movx;
+use backends.native.mn_ldr_s_imm;
+use backends.native.mn_str_s_imm;
+use backends.native.F32_FADD;
+use backends.native.F32_FSUB;
+use backends.native.F32_FMUL;
+use backends.native.F32_FDIV;
+use battery_stmt.str_contains;
+use driver.build_native;
+use driver.build_native_mac;
+use driver.build_wasm;
+use backends.native.rt_emit_pt_arm64;
+use backends.native.rt_emit_pt_arm64_mac;
+use std.collections.Vec;
+use std.collections.vec_of;
+use ir.IrFunc;
+use ir.IrBlock;
+use ir.IrParam;
+use ir.Inst;
+use ir.IrOp;
+use ir.Term;
+use ir.Val;
+use ir.BinKind;
+use ir.CmpKind;
+use ir.IrTy;
+use backends.native.isel_module_rt_amd64;
+use battery_native_lib.panic_lanes_amd64;
+use battery_native_lib.build_amd64_pl;
+use battery_native_lib.build_arm64_pl;
+use battery_native_lib.panic_lanes_arm64;
+use battery_native_lib.iv64;
+use battery_native_lib.mk_call_mod;
+use battery_native_lib.mk_pair_mod;
+use battery_native_lib.tys_main;
+use battery_native_lib.tys_mkpair;
+use battery_native_lib.tys_pairsum;
+use battery_native_lib.kernel_rt_list;
+use battery_native_lib.kb;
+use battery_native_lib.mk_cswap;
+use battery_native_lib.lanes64;
+use battery_native_lib.eq_bytes;
+use battery_native_lib.hv;
+use battery_native_lib.bytes_of;
+use battery_native_lib.wd;
+use battery_native_lib.has_bytes;
+use battery_native_lib.irtys;
+use battery_native_lib.has_words;
+use battery_native_lib.mk_fadd_fn;
+use battery_native_lib.mk_feq_fn;
+use battery_native_lib.mk_feq_lit_fn;
+use battery_native_lib.mk_f2i;
+use battery_native_lib.mk_i2f;
+use battery_native_lib.mk_i2f32;
+use battery_native_lib.img_str_at;
+use battery_native_lib.mk_refwidth_mod;
+use battery_native_lib.mk_pressure_mod;
+use battery_native_lib.mk_sub32;
+use battery_native_lib.mk_widen32;
+
+test "native rt H3 cut 7c: the composite append cores land on both ISAs" {
+  // nb_appi/nb_appu — the format verb's int holes: the render,
+  // its pads and its zfill all inside the callee's own frame
+  // (the scratch law — the red-zone lifetime law's cure), one
+  // nested k.append call. native32 is the suite (both ISAs
+  // byte-identical with wasm through the diff leg: plain holes,
+  // width/align, the '0' flag with the sign counted, u64's
+  // magnitude, MIN64's neg-wrap, the past-cap regrow, a mixed
+  // string-int walk)
+  match build_native("tests/ir/native32.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the format int hole must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native32.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the format int hole must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+}
+test "native rt H3 cut 7c-2/7c-3: the base composite and the pads core land on both ISAs" {
+  // nb_appb — the base family (x/X/o/b) rides the same scratch
+  // law (the letter-offset walk + the shared tail); native35 is
+  // the suite. nb_pads — the string directives (the value is an
+  // existing pair, the count rides IR, the fill rides rt);
+  // native33 is the suite. Both byte-identical with wasm through
+  // the diff leg. (Split from the 7c block: six build_native
+  // calls exhausted one block's fixed fuel — the 6b lesson,
+  // fourth time)
+  match build_native("tests/ir/native35.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the format base directive must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native35.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the format base directive must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native33.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the format string directive must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native33.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the format string directive must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+}
+test "native rt H3 cut 7c-4: the bool composite lands on both ISAs" {
+  // nb_appbool — "true"/"false" rendered inside the callee, the
+  // branch in hand-written asm: THE 7b SECOND-ARM FAULT'S
+  // CLOSURE (the first draft's IR arms made the builder pair
+  // cross block edges — the isel's pairs-never-cross-edges law;
+  // owning the shape in rt dissolves the join). native31 is the
+  // suite, both ISAs byte-identical with wasm through the diff
+  // leg
+  match build_native("tests/ir/native31.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the format bool hole must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native31.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the format bool hole must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+}
+test "native seam H3: the Const term-arg seat builds on both ISAs (the cut-6a registered tail, closed)" {
+  // copy-prop folds a single-use Const into a Br's arg seat —
+  // the post-pipeline IR literally reads `br b3(7)` (proved by
+  // the dump verb); the driver's native_fixup_calls materializes
+  // the literal back into a Const inst + fresh vreg before the
+  // isel, and the edge pm moves it like any register. The
+  // registration said "the day a fixture folds one" — native30
+  // is that fixture (if-arms with literal values through a
+  // block-param join), byte-identical on all three roads
+  match build_native("tests/ir/native30.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the Const Br-arg seat must build (amd64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native30.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the Const Br-arg seat must build (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+}
+test "native seam H3: the fmt surface's honest gates refuse by name" {
+  // F3 UNREFUSED the f64 hole — native17 is the float suite now
+  // (byte-identical on all three roads, pinned by native_diff's
+  // differential list and the smoke's leg 3); the gate moved to
+  // f32 (the isel has no f32 seat — native36) and the aggregate
+  // tail stays (native34)
+  match build_native("tests/ir/native37.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the float build gate must pass (amd64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native37.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the float build gate must pass (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  // H3 cut 6a UNREFUSED the text directive: width/align on
+  // string and bool holes ride npad — the gate moved to the INT
+  // directive family (native28)
+  match build_native("tests/ir/native18.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the text directive must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native18.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the text directive must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native28.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the int directive must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native28.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the int directive must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  // H3 cut 6c UNREFUSED the base family — native29's must-build
+  // rows live in the 6c block below (the honest-gate block's
+  // fixed instruction budget exhausted once native29 builds for
+  // real on both ISAs; each test block carries its own fuel)
+  // H3 cut 2 UNREFUSED the u64 hole: nprint_u64 prints the whole
+  // unsigned domain (MAX64 itself)
+  match build_native("tests/ir/native19.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the u64 hole must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  // H3 cut 7b UNREFUSED the format verb's plain holes and 7c-4
+  // the bool hole — native20/native31's must-build rows live in
+  // their own blocks (this block's fixed fuel, the 6b lesson)
+  // native32 pins the INT hole's gate (the red-zone lifetime law)
+  // and native33 the DIRECTIVE gate (the pads fold into 7c's
+  // composites) — one refusal per fixture: a build stops at the
+  // first, so each named gate needs its own file
+  // H3 cut 7c-1 UNREFUSED the decimal int holes, 7c-2 the base
+  // family and 7c-3 the string directives (the pads core) —
+  // native32/native35/native33's must-build rows ride the 7c
+  // block; the remaining format-verb gates are the bool hole
+  // (the second-arm fault) and the aggregate hole
+  // native34 WAS the aggregate hole's refusal gate — the row
+  // arc's fmt cut UNREFUSED it (ntuple_show's parked walk over
+  // the nb composites, the sub-builder + the pads tails); the
+  // suite now BUILDS on both ISAs (byte-identical on all four
+  // roads via native_diff + the smoke's leg 3), and native40's
+  // own must-build row rides the stack-args block below. The
+  // must-build rows live in their OWN block (the 6b fuel law:
+  // this block's fixed budget does not cover two more full
+  // builds)
+  // H3 cut 4 UNREFUSED the stderr int hole: the fd-2 printer
+  // twins ride the same cores (the differential row compares the
+  // stderr bytes across all three roads)
+  match build_native("tests/ir/native21.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the eprintf int must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native21.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the eprintf int must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  // H3 cut 3 UNREFUSED the concat: k.strcat2/buf_fill/append are
+  // native fns now — the runtime rides nmemcpy (amd64 rep movsb,
+  // arm64's byte loop) and the buffer header law (len@-8,
+  // cap@-4); the differential row lives in native_diff
+  match build_native("tests/ir/native22.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the concat must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native22.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the concat must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  // the suite row: the N-piece walk, the pooled append's grow,
+  // and the in-place cap path (native25), both ISAs
+  match build_native("tests/ir/native25.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the concat suite must build: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native25.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the concat suite must build (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  // H3 cut 5 UNREFUSED the loop shape: a buf2 pair crossing a
+  // block edge moves BOTH its lanes now (the pm's lane
+  // expansion) — the builder's loop program builds on both ISAs;
+  // the honest gate stays with the fmt family (f64/directives)
+  match build_native("tests/ir/native26.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the loop-carried builder must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native26.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the loop-carried builder must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  // H3 cut 2 UNREFUSED the byte lane: the sub-32 loads/stores
+  // ride their own width arms (movzx/LDRB)
+  match build_native("tests/ir/native23.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the byte load must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+}
+test "native isel H3 cut 2: the byte/half width laws pin their encodings on both ISAs" {
+  // Load(U8) over a param base: amd64 movzx = REX 0F B6 /r;
+  // arm64 LDRB = 0x39400000 | rn<<5 | rt
+  let mut ps: Vec[IrParam] = Vec.default();
+  ps.push(IrParam { reg: 0, ty: IrTy.I64 });
+  let mut i1: Vec[Inst] = Vec.default();
+  i1.push(Inst { dst: 1, op: IrOp.Load(IrTy.U8, Val.Reg(0), 0) });
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(1)) });
+  let f1 = IrFunc { name: "lb", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec.default(), reg_lanes: vec_of([1u32, 0u32]), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  match isel_amd64(f1) {
+    Result.Ok(b) => {
+      // 40 0F B6 50 00 = movzx edx, byte [rax+0]
+      assert(b[7] == 64 && b[8] == 15 && b[9] == 182 && b[10] == 80 && b[11] == 0);
+    },
+    Result.Err(e) => {
+      panic("lb-amd64: " + e);
+    },
+  }
+  let mut ps2: Vec[IrParam] = Vec.default();
+  ps2.push(IrParam { reg: 0, ty: IrTy.I64 });
+  let mut i2: Vec[Inst] = Vec.default();
+  i2.push(Inst { dst: 1, op: IrOp.Load(IrTy.U8, Val.Reg(0), 0) });
+  let mut b2: Vec[IrBlock] = Vec.default();
+  b2.push(IrBlock { id: 0, params: Vec.default(), insts: i2, term: Term.Ret(Val.Reg(1)) });
+  let f2 = IrFunc { name: "lb", params: ps2, ret: IrTy.I64, ret_void: false, blocks: b2, next_reg: 2, reg_tys: Vec.default(), reg_lanes: vec_of([1u32, 0u32]), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  match isel_arm64(f2) {
+    Result.Ok(w) => {
+      // LDRB w1, [x0, #0] = 0x39400001 (+16 past the fp pair)
+      assert(w[16] == 1 && w[17] == 0 && w[18] == 64 && w[19] == 57);
+    },
+    Result.Err(e) => {
+      panic("lb-arm64: " + e);
+    },
+  }
+  // Store(U8): amd64 88 /r (the low byte); arm64 STRB
+  let mut ps3: Vec[IrParam] = Vec.default();
+  ps3.push(IrParam { reg: 0, ty: IrTy.I64 });
+  ps3.push(IrParam { reg: 1, ty: IrTy.I64 });
+  let mut i3: Vec[Inst] = Vec.default();
+  i3.push(Inst { dst: 2, op: IrOp.Store(IrTy.U8, Val.Reg(0), Val.Reg(1), 0) });
+  i3.push(Inst { dst: 2, op: IrOp.Const(Val.I64(3)) });
+  let mut b3: Vec[IrBlock] = Vec.default();
+  b3.push(IrBlock { id: 0, params: Vec.default(), insts: i3, term: Term.Ret(Val.Reg(2)) });
+  let f3 = IrFunc { name: "sb", params: ps3, ret: IrTy.I64, ret_void: false, blocks: b3, next_reg: 3, reg_tys: Vec.default(), reg_lanes: vec_of([1u32, 1u32, 1u32]), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  match isel_amd64(f3) {
+    Result.Ok(b) => {
+      // 88 50 00 = mov [rax+0], dl
+      assert(b[10] == 136 && b[11] == 80 && b[12] == 0);
+    },
+    Result.Err(e) => {
+      panic("sb-amd64: " + e);
+    },
+  }
+  let mut ps4: Vec[IrParam] = Vec.default();
+  ps4.push(IrParam { reg: 0, ty: IrTy.I64 });
+  ps4.push(IrParam { reg: 1, ty: IrTy.I64 });
+  let mut i4: Vec[Inst] = Vec.default();
+  i4.push(Inst { dst: 2, op: IrOp.Store(IrTy.U8, Val.Reg(0), Val.Reg(1), 0) });
+  i4.push(Inst { dst: 2, op: IrOp.Const(Val.I64(3)) });
+  let mut b4: Vec[IrBlock] = Vec.default();
+  b4.push(IrBlock { id: 0, params: Vec.default(), insts: i4, term: Term.Ret(Val.Reg(2)) });
+  let f4 = IrFunc { name: "sb", params: ps4, ret: IrTy.I64, ret_void: false, blocks: b4, next_reg: 3, reg_tys: Vec.default(), reg_lanes: vec_of([1u32, 1u32, 1u32]), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  match isel_arm64(f4) {
+    Result.Ok(w) => {
+      // STRB w1, [x0, #0] = 0x39000001
+      // +16 past the fp pair
+      assert(w[16] == 1 && w[17] == 0 && w[18] == 0 && w[19] == 57);
+    },
+    Result.Err(e) => {
+      panic("sb-arm64: " + e);
+    },
+  }
+}
+test "native rt H3 cut 3: the concat kernel pins (both ISAs, the mid-call park laws)" {
+  // the concat family: nmemcpy + buf_alloc + strcat2 + buf_fill
+  // + append over one shared builder (the tail jumps and nested
+  // calls resolve). The LAWS: the amd64 file saves (push
+  // rbx/r12-r15) plus STACK COPIES of the parks around the
+  // buf_alloc call (buf_alloc borrows rbx/r12 mid-fn — the
+  // entry saves protect the CALLER, not our live parks; the
+  // first exec faulted on the overwritten p1); the arm64 twin
+  // parks x19/x20 in the frame's free tail (sp+0x30/0x38); the
+  // append's POOL GUARD (a pooled left has no header — the cap
+  // read would fault; pooled appends always grow)
+  let mut names: Vec[string] = Vec.default();
+  names.push("nalloc");
+  names.push("k.alloc");
+  names.push("nmemcpy");
+  names.push("k.buf_alloc");
+  names.push("k.strcat2");
+  names.push("k.buf_fill");
+  names.push("k.append");
+  match rt_fns_bytes_amd64_pool(names, 5242887) {
+    Result.Err(e) => {
+      panic("c3-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // strcat2: the file saves (53 41 54 41 55 41 56 41 57 =
+      // push rbx; push r12..r15), the arg parks, then
+      // len = l1+l2 (48 8D 3C 31 = lea rdi,[rsi+rcx])
+      assert(has_bytes(b, kb(vec_of([83u8, 65u8, 84u8, 65u8, 85u8, 65u8, 86u8, 65u8, 87u8]))));
+      assert(has_bytes(b, kb(vec_of([72u8, 141u8, 60u8, 49u8]))));
+      // the mid-call stack copies: push rbx; push r12 around the
+      // buf_alloc call (53 41 54 ... 41 5C 5B = pop r12; pop rbx)
+      assert(has_bytes(b, kb(vec_of([83u8, 65u8, 84u8, 72u8, 131u8, 236u8, 8u8]))));
+      assert(has_bytes(b, kb(vec_of([65u8, 92u8, 91u8]))));
+      // buf_fill: lea rdi,[rdi+rsi]; mov rsi,rdx; mov rdx,rcx;
+      // the tail jmp into nmemcpy (E9 rel32)
+      assert(has_bytes(b, kb(vec_of([72u8, 141u8, 60u8, 62u8, 72u8, 137u8, 214u8, 72u8, 137u8, 202u8]))));
+      // k.append: need first (lea r8,[rsi+rcx]), then the pool
+      // guard (48 81 FF 07 00 50 00 = cmp rdi,0x500007; 0F 86 =
+      // jbe grow — a pooled left always grows; the boundary pool
+      // law: the empty right operand of a zero-byte pool rides
+      // one-past), the cap read,
+      // cmp r8,rax (49 39 C0) + ja (0F 87 — the reg/reg compare
+      // and the unsigned-above twin)
+      assert(has_bytes(b, kb(vec_of([76u8, 141u8, 4u8, 49u8]))));
+      assert(has_bytes(b, kb(vec_of([72u8, 129u8, 255u8, 7u8, 0u8, 80u8, 0u8, 15u8, 134u8]))));
+      assert(has_bytes(b, kb(vec_of([73u8, 57u8, 192u8, 15u8, 135u8]))));
+    },
+  }
+  match rt_fns_bytes_arm64_pool(names, 5242887) {
+    Result.Err(e) => {
+      panic("c3-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // strcat2: the 64-byte frame (D10103FF = sub sp,sp,#64),
+      // len = l1+l2 (8B160000 = add x0,x20,x22), the mid-call
+      // parks in the frame's free tail (F9001BF3 = str x19,
+      // [sp,#0x30]; F9001FF4 = str x20,[sp,#0x38]) and their
+      // reloads (F9401BF3 / F9401FF4)
+      assert(has_words(b, vec_of([3506504703u32])));
+      assert(has_words(b, vec_of([2333475456u32])));
+      assert(has_words(b, vec_of([4177533939u32])));
+      assert(has_words(b, vec_of([4177534964u32])));
+      assert(has_words(b, vec_of([4181728243u32])));
+      assert(has_words(b, vec_of([4181729268u32])));
+      // buf_fill: add x0,x0,x1 (8B000020); mov x1,x2 (AA0203E1);
+      // mov x2,x3 (AA0303E2) — then the tail B into nmemcpy
+      assert(has_words(b, vec_of([2332098560u32])));
+      assert(has_words(b, vec_of([2852258785u32])));
+      assert(has_words(b, vec_of([2852324322u32])));
+      // k.append: need first (add x8,x20,x22 = 8B160288), the
+      // pool guard ladder (movz x9,#7 = D2800129; movk x9,#0x50,
+      // lsl#16 = F2A00A09; cmp x0,x9 = EB09001F; b.lo follows),
+      // the SUBS reg/reg compare (6B0A011F = subs xzr,x8,x10)
+      assert(has_words(b, vec_of([2333475464u32])));
+      assert(has_words(b, vec_of([3531604201u32])));
+      assert(has_words(b, vec_of([4070574601u32])));
+      assert(has_words(b, vec_of([3943235615u32])));
+      assert(has_words(b, vec_of([3943301407u32])));
+    },
+  }
+}
+test "native rt N1.1f: k.strequal pins its leaf bytes on both ISAs (the equality kernel)" {
+  // the wasm kernel's native twin: (ap, al, bp, bl) -> 1/0, a
+  // LEAF (no parks, no nested calls — the caller-saved scratch
+  // file is free). amd64: cmp rsi,rcx (48 39 CE), the movzx byte
+  // pair over [rdi+r8]/[rdx+r8] (4E 0F B6 0C 07 / 4E 0F B6 14
+  // 02), add r8,1 (49 83 C0 01); arm64: cmp x1,x3 (EB03003F),
+  // the ldrb pair (38646805 / 38646846 = ldrb w5,[x0,x4];
+  // ldrb w6,[x2,x4]), add x4,x4,#1 (91000484)
+  let mut names: Vec[string] = Vec.default();
+  names.push("k.strequal");
+  match rt_fns_bytes_amd64_pool(names, 5242887) {
+    Result.Err(e) => {
+      panic("kse-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(has_bytes(b, kb(vec_of([72u8, 57u8, 206u8]))));
+      assert(has_bytes(b, kb(vec_of([78u8, 15u8, 182u8, 12u8, 7u8]))));
+      assert(has_bytes(b, kb(vec_of([78u8, 15u8, 182u8, 20u8, 2u8]))));
+      assert(has_bytes(b, kb(vec_of([73u8, 131u8, 192u8, 1u8]))));
+    },
+  }
+  match rt_fns_bytes_arm64_pool(names, 5242887) {
+    Result.Err(e) => {
+      panic("kse-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(has_words(b, vec_of([3942842431u32])));
+      assert(has_words(b, vec_of([946104325u32])));
+      assert(has_words(b, vec_of([946104390u32])));
+      assert(has_words(b, vec_of([2432697476u32])));
+    },
+  }
+  // the E2E source: native53 (the concat result meets the pool
+  // copy) builds on both arches, deterministic twice
+  match build_native("tests/ir/native53.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the equality suite must build now: " + e);
+    },
+    Result.Ok(a) => {
+      match build_native("tests/ir/native53.rho", "amd64") {
+        Result.Err(e2) => {
+          panic("the equality suite rebuild: " + e2);
+        },
+        Result.Ok(b2) => {
+          assert(len(a) == len(b2));
+          let mut qi: usize = 0;
+          while qi < len(a) as usize {
+            assert(a[qi] == b2[qi]);
+            qi = qi + 1;
+          }
+        },
+      }
+    },
+  }
+  match build_native("tests/ir/native53.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the equality suite must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+}
+test "native rt H3 cut 2: nprint_u64 pins its shape on both ISAs (the unsigned digit loop, no sign block)" {
+  match rt_fn_bytes_amd64("nprint_u64") {
+    Result.Err(e) => {
+      panic("pu-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // lea r10,[rsp-1]; mov rax,rdi; mov rcx,10; the div loop
+      // (xor edx edx = 72 199 194 0 0 0 0; div rcx = 72 247 241)
+      assert(b[0] == 76 && b[1] == 141 && b[2] == 84 && b[3] == 36 && b[4] == 255);
+      assert(b[5] == 72 && b[6] == 137 && b[7] == 248);
+      assert(b[8] == 72 && b[9] == 199 && b[10] == 193 && b[11] == 10);
+      // mov edx,0 (the in-loop zero), then div rcx, add dl,48
+      assert(b[20] == 72 && b[21] == 247 && b[22] == 241);
+      assert(b[23] == 128 && b[24] == 194 && b[25] == 48);
+    },
+  }
+  match rt_fn_bytes_arm64("nprint_u64") {
+    Result.Err(e) => {
+      panic("pu-arm64: " + e);
+    },
+    Result.Ok(w) => {
+      // add x9,sp,#0; sub x9,x9,#1; mov x10,x0; movz x13,#10 —
+      // NO cmp/b.ne sign block (the i64 twin's tell)
+      assert(w[0] == 233 && w[1] == 3 && w[2] == 0 && w[3] == 145);
+      assert(w[4] == 41 && w[5] == 5 && w[6] == 0 && w[7] == 209);
+      assert(w[8] == 234 && w[9] == 3 && w[10] == 0 && w[11] == 170);
+    },
+  }
+}
+test "native rt F1: the bn kernels build; the walk's mnemonics pin their bytes" {
+  // CUT F1's helpers, each pinned against the system assembler
+  // (the standing law — the F1-prep catch class). TWO of these
+  // rows are first-exec catch closures: the r32 disp8 twins' SIB
+  // (a [r12-4] top-word read ate the next instruction's byte as
+  // the SIB — the 7a/7c rsp-SIB lesson, third occurrence), and
+  // MOVN X vs W (the W form cleared the high half; an i64
+  // consumer printed 4294967295 for the cmp's -1)
+  // shr rax, 32 / shr rsi, 5 (REX.W C1 /5 ib)
+  let mut b1 = Asm.new();
+  mn_shr_r64_imm(mut b1, 0, 32);
+  match b1.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 72 && b[1] == 193 && b[2] == 232 && b[3] == 32);
+    },
+    Result.Err(e) => {
+      panic("shr32: " + e);
+    },
+  }
+  let mut b2 = Asm.new();
+  mn_shr_r64_imm(mut b2, 6, 5);
+  match b2.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 72 && b[1] == 193 && b[2] == 238 && b[3] == 5);
+    },
+    Result.Err(e) => {
+      panic("shr5: " + e);
+    },
+  }
+  // shl rax, cl (REX.W D3 /4)
+  let mut b3 = Asm.new();
+  mn_shl_r64_cl(mut b3, 0);
+  match b3.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 3);
+      assert(b[0] == 72 && b[1] == 211 && b[2] == 224);
+    },
+    Result.Err(e) => {
+      panic("shlcl: " + e);
+    },
+  }
+  // or/add rax, rsi (low) and r8, r9 (the REX.R+B row)
+  let mut b4 = Asm.new();
+  mn_or_r64_r64(mut b4, 0, 6);
+  match b4.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 3);
+      assert(b[0] == 72 && b[1] == 9 && b[2] == 240);
+    },
+    Result.Err(e) => {
+      panic("or: " + e);
+    },
+  }
+  let mut b5 = Asm.new();
+  mn_or_r64_r64(mut b5, 8, 9);
+  match b5.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 3);
+      assert(b[0] == 77 && b[1] == 9 && b[2] == 200);
+    },
+    Result.Err(e) => {
+      panic("or89: " + e);
+    },
+  }
+  let mut b6 = Asm.new();
+  mn_add_r64_r64(mut b6, 0, 6);
+  match b6.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 3);
+      assert(b[0] == 72 && b[1] == 1 && b[2] == 240);
+    },
+    Result.Err(e) => {
+      panic("add: " + e);
+    },
+  }
+  let mut b7 = Asm.new();
+  mn_add_r64_r64(mut b7, 8, 9);
+  match b7.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 3);
+      assert(b[0] == 77 && b[1] == 1 && b[2] == 200);
+    },
+    Result.Err(e) => {
+      panic("add89: " + e);
+    },
+  }
+  // the arm64 shift family — lsr x9,x1,#32; lsr w9,w1,#5;
+  // lsl w10,w9,#5; lsl x10,x9,#5 (BOTH UBFM immediates move);
+  // lslv x14,x14,x10; orr x14,x14,x15; movn x0,#0
+  let mut b8 = Asm.new();
+  mn_lsr_x_imm(mut b8, 9, 1, 32);
+  match b8.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 41 && b[1] == 252 && b[2] == 96 && b[3] == 211);
+    },
+    Result.Err(e) => {
+      panic("lsrx: " + e);
+    },
+  }
+  let mut b9 = Asm.new();
+  mn_lsr_w_imm(mut b9, 9, 1, 5);
+  match b9.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 41 && b[1] == 124 && b[2] == 5 && b[3] == 83);
+    },
+    Result.Err(e) => {
+      panic("lsrw: " + e);
+    },
+  }
+  let mut b10 = Asm.new();
+  mn_lsl_w_imm(mut b10, 10, 9, 5);
+  match b10.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 42 && b[1] == 105 && b[2] == 27 && b[3] == 83);
+    },
+    Result.Err(e) => {
+      panic("lslw: " + e);
+    },
+  }
+  let mut b11 = Asm.new();
+  mn_lsl_x_imm(mut b11, 10, 9, 5);
+  match b11.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 42 && b[1] == 233 && b[2] == 123 && b[3] == 211);
+    },
+    Result.Err(e) => {
+      panic("lslx: " + e);
+    },
+  }
+  let mut b12 = Asm.new();
+  mn_lsl_x_reg(mut b12, 14, 14, 10);
+  match b12.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 206 && b[1] == 33 && b[2] == 202 && b[3] == 154);
+    },
+    Result.Err(e) => {
+      panic("lslv: " + e);
+    },
+  }
+  let mut b13 = Asm.new();
+  mn_orr_x(mut b13, 14, 14, 15);
+  match b13.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 206 && b[1] == 1 && b[2] == 15 && b[3] == 170);
+    },
+    Result.Err(e) => {
+      panic("orr: " + e);
+    },
+  }
+  let mut b14 = Asm.new();
+  mn_movn_x(mut b14, 0, 0);
+  match b14.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 0 && b[1] == 0 && b[2] == 128 && b[3] == 146);
+    },
+    Result.Err(e) => {
+      panic("movn: " + e);
+    },
+  }
+  // the r32 disp8 twins' rsp/r12 SIB rows: mov edi,[r12-4] /
+  // mov [r12-4], esi (45 8B 7C 24 FC / 45 89 74 24 FC)
+  let mut b15 = Asm.new();
+  mn_mov_r32_mr_disp8(mut b15, 7, 12, -4);
+  match b15.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 65 && b[1] == 139 && b[2] == 124);
+      assert(b[3] == 36 && b[4] == 252);
+    },
+    Result.Err(e) => {
+      panic("ldr32-d8: " + e);
+    },
+  }
+  let mut b16 = Asm.new();
+  mn_mov_mr_r32_disp8(mut b16, 12, 6, -4);
+  match b16.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 65 && b[1] == 137 && b[2] == 116);
+      assert(b[3] == 36 && b[4] == 252);
+    },
+    Result.Err(e) => {
+      panic("str32-d8: " + e);
+    },
+  }
+  // the six kernels build on both ISAs (the exec walk rides the
+  // smoke's amd64bn/arm64bn rows — 15 asserted stdout lines)
+  let kers = ["bn_set64", "bn_shl", "bn_mul10", "bn_cmp", "bn_sub", "bn_is_zero"];
+  let mut ki = 0;
+  while ki < len(kers) {
+    match rt_fn_bytes_amd64(kers[ki]) {
+      Result.Err(e) => {
+        panic("F1 amd64 " + kers[ki] + ": " + e);
+      },
+      Result.Ok(b) => {
+        assert(len(b) > 0);
+      },
+    }
+    match rt_fn_bytes_arm64(kers[ki]) {
+      Result.Err(e) => {
+        panic("F1 arm64 " + kers[ki] + ": " + e);
+      },
+      Result.Ok(b) => {
+        assert(len(b) > 0);
+      },
+    }
+    ki = ki + 1;
+  }
+}
+test "native rt F2: the float-text walk's mnemonics pin their bytes" {
+  // CUT F2's helpers, byte-pinned against the system assembler
+  // (as --64 / as -m aarch64) before any caller existed — the
+  // F1-prep standing law. The exec proof rides the smoke's
+  // amd64f64 rows (17 wasm-golden lines)
+  // shl r64, imm8 (REX.W C1 /4 ib — always the long form; as
+  // shortens shl rsi,1 to D1, an equivalent encoding)
+  let mut b1 = Asm.new();
+  mn_shl_r64_imm(mut b1, 0, 12);
+  match b1.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 72 && b[1] == 193 && b[2] == 224 && b[3] == 12);
+    },
+    Result.Err(e) => {
+      panic("shl12: " + e);
+    },
+  }
+  let mut b2 = Asm.new();
+  mn_shl_r64_imm(mut b2, 8, 31);
+  match b2.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 73 && b[1] == 193 && b[2] == 224 && b[3] == 31);
+    },
+    Result.Err(e) => {
+      panic("shl31: " + e);
+    },
+  }
+  // movq r64, xmm (66 REX.WB 0F 7E /r — reg seats the XMM): the
+  // low row, the REX.B row, and the R+B row
+  let mut b3 = Asm.new();
+  mn_movq_xmm_gpr(mut b3, 0, 0);
+  match b3.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 72 && b[2] == 15);
+      assert(b[3] == 126 && b[4] == 192);
+    },
+    Result.Err(e) => {
+      panic("movq-l: " + e);
+    },
+  }
+  let mut b4 = Asm.new();
+  mn_movq_xmm_gpr(mut b4, 15, 7);
+  match b4.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 73 && b[2] == 15);
+      assert(b[3] == 126 && b[4] == 255);
+    },
+    Result.Err(e) => {
+      panic("movq-b: " + e);
+    },
+  }
+  let mut b5 = Asm.new();
+  mn_movq_xmm_gpr(mut b5, 8, 3);
+  match b5.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 73 && b[2] == 15);
+      assert(b[3] == 126 && b[4] == 216);
+    },
+    Result.Err(e) => {
+      panic("movq-rb: " + e);
+    },
+  }
+  // movq xmm, r64 (66 REX.WB 0F 6E /r — the seat twin)
+  let mut b6 = Asm.new();
+  mn_movq_gpr_xmm(mut b6, 0, 0);
+  match b6.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 72 && b[2] == 15);
+      assert(b[3] == 110 && b[4] == 192);
+    },
+    Result.Err(e) => {
+      panic("movqs-l: " + e);
+    },
+  }
+  let mut b7 = Asm.new();
+  mn_movq_gpr_xmm(mut b7, 7, 15);
+  match b7.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 73 && b[2] == 15);
+      assert(b[3] == 110 && b[4] == 255);
+    },
+    Result.Err(e) => {
+      panic("movqs-b: " + e);
+    },
+  }
+  let mut b8 = Asm.new();
+  mn_movq_gpr_xmm(mut b8, 3, 8);
+  match b8.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 73 && b[2] == 15);
+      assert(b[3] == 110 && b[4] == 216);
+    },
+    Result.Err(e) => {
+      panic("movqs-rb: " + e);
+    },
+  }
+  // THE HIGH-XMM TWIN ROWS (session 62's rhoflt find): both movq
+  // helpers' REX never set the R bit — every xmm8-15 source (or
+  // dest) silently encoded as its low twin (a park into xmm15
+  // landed in xmm7; the eq literal bridge subtracted the stale
+  // seat and rhoflt execed rc 7, native3's 6.25==6.25 false).
+  // The R-bit rows pin the fixed encodings: movq rcx, xmm15
+  // (REX.WR) and movq xmm15, r10 (REX.WRB)
+  let mut b8r = Asm.new();
+  mn_movq_xmm_gpr(mut b8r, 1, 15);
+  match b8r.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 76 && b[2] == 15);
+      assert(b[3] == 126 && b[4] == 249);
+    },
+    Result.Err(e) => {
+      panic("movq-r15: " + e);
+    },
+  }
+  let mut b8s = Asm.new();
+  mn_movq_gpr_xmm(mut b8s, 15, 10);
+  match b8s.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 77 && b[2] == 15);
+      assert(b[3] == 110 && b[4] == 250);
+    },
+    Result.Err(e) => {
+      panic("movqs-x15: " + e);
+    },
+  }
+  // movzx r64, byte [base+idx] (REX.WRB 0F B6 /r + SIB x1): the
+  // plain row, the R+B row, and the two rbp/r13-base rows (mod=01
+  // + disp8 0 — the 7a/7c escape law)
+  let mut b9 = Asm.new();
+  mn_ldrb8_idx(mut b9, 0, 3, 2);
+  match b9.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 72 && b[1] == 15 && b[2] == 182);
+      assert(b[3] == 4 && b[4] == 19);
+    },
+    Result.Err(e) => {
+      panic("ldrb-l: " + e);
+    },
+  }
+  let mut b10 = Asm.new();
+  mn_ldrb8_idx(mut b10, 8, 12, 1);
+  match b10.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 77 && b[1] == 15 && b[2] == 182);
+      assert(b[3] == 4 && b[4] == 12);
+    },
+    Result.Err(e) => {
+      panic("ldrb-b: " + e);
+    },
+  }
+  let mut b11 = Asm.new();
+  mn_ldrb8_idx(mut b11, 9, 5, 13);
+  match b11.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 6);
+      assert(b[0] == 78 && b[1] == 15 && b[2] == 182);
+      assert(b[3] == 76 && b[4] == 45 && b[5] == 0);
+    },
+    Result.Err(e) => {
+      panic("ldrb-bp: " + e);
+    },
+  }
+  let mut b12 = Asm.new();
+  mn_ldrb8_idx(mut b12, 10, 13, 9);
+  match b12.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 6);
+      assert(b[0] == 79 && b[1] == 15 && b[2] == 182);
+      assert(b[3] == 84 && b[4] == 13 && b[5] == 0);
+    },
+    Result.Err(e) => {
+      panic("ldrb-r13: " + e);
+    },
+  }
+  // mov [base+idx], r8 (88 /r + SIB x1 — byte regs above bl NEED
+  // their REX; the bare 0x40 row omits it)
+  let mut b13 = Asm.new();
+  mn_strb8_idx(mut b13, 3, 2, 0);
+  match b13.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 3);
+      assert(b[0] == 136 && b[1] == 4 && b[2] == 19);
+    },
+    Result.Err(e) => {
+      panic("strb-l: " + e);
+    },
+  }
+  let mut b14 = Asm.new();
+  mn_strb8_idx(mut b14, 12, 1, 8);
+  match b14.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 69 && b[1] == 136 && b[2] == 4 && b[3] == 12);
+    },
+    Result.Err(e) => {
+      panic("strb-r: " + e);
+    },
+  }
+  let mut b15 = Asm.new();
+  mn_strb8_idx(mut b15, 5, 13, 9);
+  match b15.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 70 && b[1] == 136 && b[2] == 76);
+      assert(b[3] == 45 && b[4] == 0);
+    },
+    Result.Err(e) => {
+      panic("strb-bp: " + e);
+    },
+  }
+  let mut b16 = Asm.new();
+  mn_strb8_idx(mut b16, 13, 9, 10);
+  match b16.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 71 && b[1] == 136 && b[2] == 84);
+      assert(b[3] == 13 && b[4] == 0);
+    },
+    Result.Err(e) => {
+      panic("strb-r13: " + e);
+    },
+  }
+  // FMOV Xd, Dn / FMOV Dd, Xn (9E660000 / 9E670000 — the f64
+  // lane's bits read and its seat twin)
+  let mut b17 = Asm.new();
+  mn_fmov_x_d(mut b17, 0, 0);
+  match b17.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 0 && b[1] == 0 && b[2] == 102 && b[3] == 158);
+    },
+    Result.Err(e) => {
+      panic("fmovx-l: " + e);
+    },
+  }
+  let mut b18 = Asm.new();
+  mn_fmov_x_d(mut b18, 5, 31);
+  match b18.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 229 && b[1] == 3 && b[2] == 102 && b[3] == 158);
+    },
+    Result.Err(e) => {
+      panic("fmovx-v31: " + e);
+    },
+  }
+  let mut b19 = Asm.new();
+  mn_fmov_x_d(mut b19, 21, 7);
+  match b19.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 245 && b[1] == 0 && b[2] == 102 && b[3] == 158);
+    },
+    Result.Err(e) => {
+      panic("fmovx-mid: " + e);
+    },
+  }
+  let mut b20 = Asm.new();
+  mn_fmov_d_x(mut b20, 0, 0);
+  match b20.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 0 && b[1] == 0 && b[2] == 103 && b[3] == 158);
+    },
+    Result.Err(e) => {
+      panic("fmovd-l: " + e);
+    },
+  }
+  let mut b21 = Asm.new();
+  mn_fmov_d_x(mut b21, 31, 5);
+  match b21.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 191 && b[1] == 0 && b[2] == 103 && b[3] == 158);
+    },
+    Result.Err(e) => {
+      panic("fmovd-d31: " + e);
+    },
+  }
+  let mut b22 = Asm.new();
+  mn_fmov_d_x(mut b22, 7, 21);
+  match b22.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 167 && b[1] == 2 && b[2] == 103 && b[3] == 158);
+    },
+    Result.Err(e) => {
+      panic("fmovd-mid: " + e);
+    },
+  }
+  // ADD Xd, Xn, Xm (8B000000 — pinned against the system
+  // assembler before F3's use: the fix twin's t = X-intc+k and
+  // total = intc+prec seat it; pre-existing helper, first battery
+  // row now — unused/unpinned helpers rot)
+  let mut b23 = Asm.new();
+  mn_add_rr(mut b23, 0, 1, 2);
+  match b23.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 32 && b[1] == 0 && b[2] == 2 && b[3] == 139);
+    },
+    Result.Err(e) => {
+      panic("addrr-l: " + e);
+    },
+  }
+  let mut b24 = Asm.new();
+  mn_add_rr(mut b24, 9, 21, 10);
+  match b24.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 169 && b[1] == 2 && b[2] == 10 && b[3] == 139);
+    },
+    Result.Err(e) => {
+      panic("addrr-mid: " + e);
+    },
+  }
+  // STR/LDR Wt, [Xn, #imm] (B9000000/B9400000 — the fix twin's
+  // prec WORD park at [sp+56]: a qword there would alias R's
+  // count word at [60..64), the amd64 twin's own +56 lesson)
+  let mut b25 = Asm.new();
+  mn_str_w_imm(mut b25, 1, 31, 56);
+  match b25.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 225 && b[1] == 59 && b[2] == 0 && b[3] == 185);
+    },
+    Result.Err(e) => {
+      panic("strw56: " + e);
+    },
+  }
+  let mut b26 = Asm.new();
+  mn_ldr_w_imm(mut b26, 9, 31, 56);
+  match b26.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 233 && b[1] == 59 && b[2] == 64 && b[3] == 185);
+    },
+    Result.Err(e) => {
+      panic("ldrw56: " + e);
+    },
+  }
+  // the F2 rt fns build — NOT standalone: nflt_sprint's body
+  // calls the bn kernels by label, so a lone build refuses on
+  // the dangling fn_bn_* names (npadb's own law); the pin rides
+  // the pooled multi-fn image with the walk's full dep set
+  let f2names = vec_of(["nflt_sprint", "bn_digstep", "bn_set64", "bn_shl", "bn_mul10", "bn_cmp", "bn_sub", "bn_is_zero"]);
+  match rt_fns_bytes_amd64_pool(f2names, 0) {
+    Result.Err(e) => {
+      panic("F2 amd64 pooled: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) > 700);
+    },
+  }
+  match rt_fns_bytes_arm64_pool(f2names, 0) {
+    Result.Err(e) => {
+      panic("F2 arm64 pooled: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) > 700);
+    },
+  }
+  // F3: the fixed-precision law + both fmt-lane composites build
+  // pooled, both ISAs — the composites call nflt_sprint(_fix),
+  // k.append and nwrite internally, so the dep set rides whole
+  let f3names = vec_of(["nflt_sprint_fix", "nb_appflt", "nflt_print", "nflt_sprint", "k.append", "k.buf_alloc", "k.alloc", "k.free", "nalloc", "nmemcpy", "nwrite", "nexit", "bn_digstep", "bn_set64", "bn_shl", "bn_mul10", "bn_cmp", "bn_sub", "bn_is_zero"]);
+  match rt_fns_bytes_amd64_pool(f3names, 0) {
+    Result.Err(e) => {
+      panic("F3 amd64 pooled: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) > 900);
+    },
+  }
+  match rt_fns_bytes_arm64_pool(f3names, 0) {
+    Result.Err(e) => {
+      panic("F3 arm64 pooled: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) > 900);
+    },
+  }
+}
+test "native seam: the stack-args slice's honest gates refuse by name" {
+  // the many-args surface (args past the seats ride the caller's
+  // outgoing window, disp8-capped at 12 slots) — native38 is the
+  // suite (must BUILD on both ISAs; the differential row pins the
+  // three-road byte identity), native39 the cap's refusal (21
+  // int params overflow amd64's 6+12 and arm64's 8+12 alike)
+  match build_native("tests/ir/native38.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the many-args suite must build (amd64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native38.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the many-args suite must build (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native39.rho", "amd64") {
+    Result.Ok(_) => {
+      panic("the arg window cap must refuse (amd64)");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the arg window holds 12 slots"));
+    },
+  }
+  match build_native("tests/ir/native39.rho", "arm64") {
+    Result.Ok(_) => {
+      panic("the arg window cap must refuse (arm64)");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "the arg window holds 12 slots"));
+    },
+  }
+  // native40 WAS the format verb's aggregate gate — the row
+  // arc's fmt cut UNREFUSED it (the sub-builder walk appends the
+  // pair through the STRING tail); the fixture now BUILDS on
+  // both ISAs, byte-identical on all four roads
+  match build_native("tests/ir/native40.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the format aggregate must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native40.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the format aggregate must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+}
+test "native seam: the aggregate fmt suite must build, amd64 (the row arc's fmt cut)" {
+  // native44 is the MINIMAL build gate (the native37 precedent:
+  // the full suite native34's build outruns this interpreter's
+  // per-block fuel — its byte-differential rides native_diff +
+  // the smoke's leg 3)
+  match build_native("tests/ir/native44.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the aggregate fmt must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+}
+test "native seam: the aggregate fmt suite must build, arm64 (the row arc's fmt cut)" {
+  match build_native("tests/ir/native44.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the aggregate fmt must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+}
+test "native seam F4a: the f32 lane mnemonics, byte-pinned on both ISAs + the suite must build" {
+  // F4 UNREFUSED the f32 seat — native36 is the f32 suite
+  // (byte-identical on all three roads, pinned by native_diff's
+  // differential list; this block carries its own fuel — the
+  // honest-gates block's budget is fixed, the 6b lesson)
+  match build_native("tests/ir/native36.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the f32 suite must build (amd64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native36.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the f32 suite must build (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  // CUT F4a's law: every S-width mnemonic pinned against the
+  // system assembler (clang -target x86_64/aarch64) BEFORE any
+  // isel use — the mn_subs_imm lesson (unused helpers rot). The
+  // amd64 family: movss/addss/subss/mulss/divss/cvtss2sd ride
+  // ONE F3-0F-op helper (the f64 family's own opcode bytes, the
+  // F2 prefix swapped for F3), cvtsd2ss the lone F2 form, ucomiss
+  // NO prefix, movd the 66 r32 bits bridge. The arm64 family:
+  // the four fbin_s bases, fcmp, the two fcvt directions (the
+  // ASSEMBLER-corrected pair — 1E22C000/1E624000, not the draft's
+  // guesses), fmov S/W<->S, the S-width LDR/STR
+  let mut c1 = Asm.new();
+  mn_f32_rr(mut c1, 16, 0, 1);
+  match c1.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 243 && b[1] == 15 && b[2] == 16 && b[3] == 193);
+    },
+    Result.Err(e) => {
+      panic("movss: " + e);
+    },
+  }
+  let mut c2 = Asm.new();
+  mn_f32_rr(mut c2, 88, 1, 2);
+  match c2.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 243 && b[1] == 15 && b[2] == 88 && b[3] == 202);
+    },
+    Result.Err(e) => {
+      panic("addss: " + e);
+    },
+  }
+  let mut c3 = Asm.new();
+  mn_f32_rr(mut c3, 92, 2, 3);
+  match c3.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 243 && b[1] == 15 && b[2] == 92 && b[3] == 211);
+    },
+    Result.Err(e) => {
+      panic("subss: " + e);
+    },
+  }
+  let mut c4 = Asm.new();
+  mn_f32_rr(mut c4, 89, 3, 4);
+  match c4.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 243 && b[1] == 15 && b[2] == 89 && b[3] == 220);
+    },
+    Result.Err(e) => {
+      panic("mulss: " + e);
+    },
+  }
+  let mut c5 = Asm.new();
+  mn_f32_rr(mut c5, 94, 4, 5);
+  match c5.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 243 && b[1] == 15 && b[2] == 94 && b[3] == 229);
+    },
+    Result.Err(e) => {
+      panic("divss: " + e);
+    },
+  }
+  let mut c6 = Asm.new();
+  mn_f32_rr(mut c6, 90, 2, 3);
+  match c6.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 243 && b[1] == 15 && b[2] == 90 && b[3] == 211);
+    },
+    Result.Err(e) => {
+      panic("cvtss2sd: " + e);
+    },
+  }
+  let mut c7 = Asm.new();
+  mn_cvtsd2ss_rr(mut c7, 4, 5);
+  match c7.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 242 && b[1] == 15 && b[2] == 90 && b[3] == 229);
+    },
+    Result.Err(e) => {
+      panic("cvtsd2ss: " + e);
+    },
+  }
+  let mut c8 = Asm.new();
+  mn_ucomiss_rr(mut c8, 6, 7);
+  match c8.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 3);
+      assert(b[0] == 15 && b[1] == 46 && b[2] == 247);
+    },
+    Result.Err(e) => {
+      panic("ucomiss: " + e);
+    },
+  }
+  // the REX row (xmm8/xmm9 — R+B both set, no W)
+  let mut c9 = Asm.new();
+  mn_f32_rr(mut c9, 88, 8, 9);
+  match c9.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 243 && b[1] == 69 && b[2] == 15 && b[3] == 88 && b[4] == 193);
+    },
+    Result.Err(e) => {
+      panic("addss-rex: " + e);
+    },
+  }
+  let mut c10 = Asm.new();
+  mn_movd_xmm_gpr(mut c10, 8, 9);
+  match c10.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 69 && b[2] == 15 && b[3] == 110 && b[4] == 193);
+    },
+    Result.Err(e) => {
+      panic("movd-in: " + e);
+    },
+  }
+  let mut c11 = Asm.new();
+  mn_movd_gpr_xmm(mut c11, 10, 11);
+  match c11.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 102 && b[1] == 69 && b[2] == 15 && b[3] == 126 && b[4] == 218);
+    },
+    Result.Err(e) => {
+      panic("movd-out: " + e);
+    },
+  }
+  // ---- arm64 ----
+  let mut c12 = Asm.new();
+  mn_fbin_s(mut c12, F32_FADD, 1, 2, 3);
+  match c12.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 65 && b[1] == 40 && b[2] == 35 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fadd-s: " + e);
+    },
+  }
+  let mut c13 = Asm.new();
+  mn_fbin_s(mut c13, F32_FSUB, 4, 5, 6);
+  match c13.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 164 && b[1] == 56 && b[2] == 38 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fsub-s: " + e);
+    },
+  }
+  let mut c14 = Asm.new();
+  mn_fbin_s(mut c14, F32_FMUL, 7, 8, 9);
+  match c14.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 7 && b[1] == 9 && b[2] == 41 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fmul-s: " + e);
+    },
+  }
+  let mut c15 = Asm.new();
+  mn_fbin_s(mut c15, F32_FDIV, 10, 11, 12);
+  match c15.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 106 && b[1] == 25 && b[2] == 44 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fdiv-s: " + e);
+    },
+  }
+  let mut c16 = Asm.new();
+  mn_fcmp_s(mut c16, 13, 14);
+  match c16.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 160 && b[1] == 33 && b[2] == 46 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fcmp-s: " + e);
+    },
+  }
+  let mut c17 = Asm.new();
+  mn_fcvt_ds(mut c17, 15, 16);
+  match c17.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 15 && b[1] == 194 && b[2] == 34 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fcvt-ds: " + e);
+    },
+  }
+  let mut c18 = Asm.new();
+  mn_fcvt_sd(mut c18, 17, 18);
+  match c18.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 81 && b[1] == 66 && b[2] == 98 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fcvt-sd: " + e);
+    },
+  }
+  let mut c19 = Asm.new();
+  mn_fmov_s(mut c19, 18, 19);
+  match c19.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 114 && b[1] == 66 && b[2] == 32 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fmov-s: " + e);
+    },
+  }
+  let mut c20 = Asm.new();
+  mn_ldr_s_imm(mut c20, 20, 31, 64);
+  match c20.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 244 && b[1] == 67 && b[2] == 64 && b[3] == 189);
+    },
+    Result.Err(e) => {
+      panic("ldr-s: " + e);
+    },
+  }
+  let mut c21 = Asm.new();
+  mn_str_s_imm(mut c21, 21, 31, 72);
+  match c21.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 245 && b[1] == 75 && b[2] == 0 && b[3] == 189);
+    },
+    Result.Err(e) => {
+      panic("str-s: " + e);
+    },
+  }
+  let mut c22 = Asm.new();
+  mn_fmov_w_s(mut c22, 22, 23);
+  match c22.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 246 && b[1] == 2 && b[2] == 38 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fmov-ws: " + e);
+    },
+  }
+  let mut c23 = Asm.new();
+  mn_fmov_s_w(mut c23, 24, 25);
+  match c23.finish() {
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 56 && b[1] == 3 && b[2] == 39 && b[3] == 30);
+    },
+    Result.Err(e) => {
+      panic("fmov-sw: " + e);
+    },
+  }
+}

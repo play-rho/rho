@@ -1,0 +1,1726 @@
+// battery_native_v3 — the native battery's band 3 (the file-size split, session 104): rows moved VERBATIM out of battery_native.rho; the builders import by bare stem from battery_native_lib.
+
+use backends.native;
+use backends.native.target_arm64_darwin;
+use backends.native.target_amd64_linux;
+use backends.native.target_amd64_windows;
+use backends.native.target_arm64_linux;
+use backends.native.linear_scan;
+use backends.native.Asm;
+use backends.native.Interval;
+use backends.native.CLS_GPR;
+use backends.native.CLS_FPR;
+use backends.native.isel_amd64;
+use backends.native.isel_one_amd64;
+use backends.native.isel_one_arm64;
+use backends.native.isel_one_mac_arm64;
+use backends.native.rt_emit_pt_amd64_seed;
+use backends.native.rt_emit_pt_arm64_seed;
+use backends.native.rt_emit_pt_arm64_mac_seed;
+use backends.native.isel_arm64;
+use backends.native.isel_module_amd64;
+use backends.native.isel_module_arm64;
+use backends.native.isel_module_rt_arm64;
+use backends.native.reg_of;
+use backends.native.elf_static;
+use backends.native.elf_static_rw;
+use backends.native.EM_X86_64;
+use backends.native.EM_AARCH64;
+use backends.native.demo_exit_amd64;
+use backends.native.rt_fn_bytes_amd64;
+use backends.native.rt_fns_bytes_amd64;
+use backends.native.rt_fns_bytes_arm64;
+use backends.native.MAC_FREE_LIST;
+use backends.native.rt_fns_bytes_arm64_mac;
+use backends.native.macho_static_syms;
+use backends.native.elf_static_syms;
+use backends.native.NativeSym;
+use backends.native.panic_rt_name;
+use backends.native.elf_static_pool;
+use backends.native.demo_exit_mac_arm64;
+use backends.native.macho_static;
+use backends.native.rt_fns_bytes_amd64_pool;
+use backends.native.rt_fns_bytes_arm64_pool;
+use backends.native.rt_fn_bytes_arm64;
+use backends.native.entry_stub_amd64;
+use backends.native.entry_stub_arm64;
+use backends.native.demo_exit_arm64;
+use backends.native.mn_ldr32_idx;
+use backends.native.arm64_spill_store;
+use backends.native.arm64_spill_load_r;
+use backends.native.arm64_dflt_store;
+use backends.native.arm64_dflt_load;
+use backends.native.mn_str32_idx;
+use backends.native.mn_imul_r64;
+use backends.native.mn_ldr_w_lsl2;
+use backends.native.mn_str_w_lsl2;
+use backends.native.mn_madd;
+use backends.native.mn_neg;
+use backends.native.mn_not;
+use backends.native.mn_sub_x;
+use backends.native.mn_shr_r64_imm;
+use backends.native.mn_shl_r64_cl;
+use backends.native.mn_or_r64_r64;
+use backends.native.mn_add_r64_r64;
+use backends.native.mn_lsr_x_imm;
+use backends.native.mn_lsr_w_imm;
+use backends.native.mn_lsl_w_imm;
+use backends.native.mn_lsl_x_imm;
+use backends.native.mn_lsl_x_reg;
+use backends.native.mn_orr_x;
+use backends.native.mn_movn_x;
+use backends.native.mn_shl_r64_imm;
+use backends.native.mn_movq_xmm_gpr;
+use backends.native.mn_movq_gpr_xmm;
+use backends.native.mn_ldrb8_idx;
+use backends.native.mn_strb8_idx;
+use backends.native.mn_fmov_x_d;
+use backends.native.mn_fmov_d_x;
+use backends.native.mn_add_rr;
+use backends.native.mn_str_w_imm;
+use backends.native.mn_ldr_w_imm;
+use backends.native.mn_mov_r32_mr_disp8;
+use backends.native.mn_mov_mr_r32_disp8;
+use backends.native.mn_f32_rr;
+use backends.native.mn_cvtsd2ss_rr;
+use backends.native.mn_ucomiss_rr;
+use backends.native.mn_movd_xmm_gpr;
+use backends.native.mn_movd_gpr_xmm;
+use backends.native.mn_fbin_s;
+use backends.native.mn_fcmp_s;
+use backends.native.mn_fcvt_ds;
+use backends.native.mn_fcvt_sd;
+use backends.native.mn_fmov_s;
+use backends.native.mn_fmov_w_s;
+use backends.native.mn_fmov_s_w;
+use backends.native.mn_movsxd_rr;
+use backends.native.mn_sxtw;
+use backends.native.emit_amd64_movx;
+use backends.native.mn_ldr_s_imm;
+use backends.native.mn_str_s_imm;
+use backends.native.F32_FADD;
+use backends.native.F32_FSUB;
+use backends.native.F32_FMUL;
+use backends.native.F32_FDIV;
+use battery_stmt.str_contains;
+use driver.build_native;
+use driver.build_native_mac;
+use driver.build_wasm;
+use backends.native.rt_emit_pt_arm64;
+use backends.native.rt_emit_pt_arm64_mac;
+use std.collections.Vec;
+use std.collections.vec_of;
+use ir.IrFunc;
+use ir.IrBlock;
+use ir.IrParam;
+use ir.Inst;
+use ir.IrOp;
+use ir.Term;
+use ir.Val;
+use ir.BinKind;
+use ir.CmpKind;
+use ir.IrTy;
+use backends.native.isel_module_rt_amd64;
+use battery_native_lib.panic_lanes_amd64;
+use battery_native_lib.build_amd64_pl;
+use battery_native_lib.build_arm64_pl;
+use battery_native_lib.panic_lanes_arm64;
+use battery_native_lib.iv64;
+use battery_native_lib.mk_call_mod;
+use battery_native_lib.mk_pair_mod;
+use battery_native_lib.tys_main;
+use battery_native_lib.tys_mkpair;
+use battery_native_lib.tys_pairsum;
+use battery_native_lib.kernel_rt_list;
+use battery_native_lib.kb;
+use battery_native_lib.mk_cswap;
+use battery_native_lib.lanes64;
+use battery_native_lib.eq_bytes;
+use battery_native_lib.hv;
+use battery_native_lib.bytes_of;
+use battery_native_lib.wd;
+use battery_native_lib.has_bytes;
+use battery_native_lib.irtys;
+use battery_native_lib.has_words;
+use battery_native_lib.mk_fadd_fn;
+use battery_native_lib.mk_feq_fn;
+use battery_native_lib.mk_feq_lit_fn;
+use battery_native_lib.mk_f2i;
+use battery_native_lib.mk_i2f;
+use battery_native_lib.mk_i2f32;
+use battery_native_lib.img_str_at;
+use battery_native_lib.mk_refwidth_mod;
+use battery_native_lib.mk_pressure_mod;
+use battery_native_lib.mk_sub32;
+use battery_native_lib.mk_widen32;
+
+test "native seam 8i: the spill slots under real source (the edge pm + the both-spilled div)" {
+  // native7b on amd64: nine carried lives over nine div-free
+  // homes — the header params ride slots, the loop compare reads
+  // i from ITS slot against the literal 4 in r10 (the 8i cmp
+  // fix: cmp [rbp-disp8], r10 — the plain r10/r10 shape compared
+  // the scratch with itself and spun forever), the closing div
+  // reads both operands from slots
+  match build_native("tests/ir/native7b.rho", "amd64") {
+    Result.Err(e) => {
+      panic("spill-seam-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(b[18] == 62 && b[19] == 0);
+      // the frame is real (sub rsp, imm32)
+      let mut has_frame = false;
+      // the entry-edge pm stores a homed const into a param slot
+      // (mov [rbp-8], rsi)
+      let mut has_store = false;
+      // the loop compare rides memory (cmp [rbp-0x48], r10)
+      let mut has_mcmp = false;
+      let mut i = 0;
+      while i + 4 <= len(b) as i32 {
+        if b[i as usize] == 72 && b[(i + 1) as usize] == 129 && b[(i + 2) as usize] == 236 {
+          has_frame = true;
+        }
+        // the coloring's refresh (the edge-handoff law): the
+        // param store [rbp-0x30] (48 89 75 D0), the loop cmp
+        // r10,[rbp-0x70] (4C 3B 55 90)
+        if b[i as usize] == 72 && b[(i + 1) as usize] == 137 && b[(i + 2) as usize] == 117 && b[(i + 3) as usize] == 208 {
+          has_store = true;
+        }
+        if b[i as usize] == 76 && b[(i + 1) as usize] == 57 && b[(i + 2) as usize] == 85 && b[(i + 3) as usize] == 144 {
+          has_mcmp = true;
+        }
+        i = i + 1;
+      }
+      assert(has_frame);
+      assert(has_store);
+      assert(has_mcmp);
+    },
+  }
+  // native7 on arm64: sixteen lives over fourteen homes — the
+  // params spill, the slot-slot bridge rides x10 (LDR x10,[sp,
+  // #imm]; STR x10,[sp,#imm2]), the both-spilled div reads its
+  // operands from slots (SDIV over the x10/x17 reloads)
+  match build_native("tests/ir/native7.rho", "arm64") {
+    Result.Err(e) => {
+      panic("spill-seam-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(b[18] == 183 && b[19] == 0);
+      let mut has_bridge = false;
+      let mut has_sdiv = false;
+      let mut i = 0;
+      while i + 8 <= len(b) as i32 {
+        // LDR x10, [sp, #0x90]; STR x10, [sp, #0x80] (the p pair —
+        // the edge-handoff law's refresh)
+        if wd(b, i) == 4181740522 && wd(b, i + 4) == 4177544170 {
+          has_bridge = true;
+        }
+        // sdiv Xd, x10, x17 — the both-spilled operands ride the
+        // two reload scratches (0x9AD10D40 = sdiv x0, x10, x17;
+        // NOT native5's homed-operand word)
+        if wd(b, i) == 2597391680 {
+          has_sdiv = true;
+        }
+        i = i + 1;
+      }
+      assert(has_bridge);
+      assert(has_sdiv);
+    },
+  }
+  // the wide frame (the disp32 slice): native7's sixteen lives
+  // now BUILD on amd64 too — the slots past 15 ride the mod=10
+  // disp32 tail (e.g. 4C 89 9D D0 FE FF FF = mov [rbp-0x130], r11),
+  // the ceiling refusal moved to the 4096-slot sanity cap
+  match build_native("tests/ir/native7.rho", "amd64") {
+    Result.Err(e) => {
+      panic("spill-wide-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(b[0] == 127 && b[1] == 69 && b[2] == 76 && b[3] == 70);
+      assert(b[18] == 62 && b[19] == 0);
+      let mut has_disp32 = false;
+      let mut i = 0;
+      while i + 7 <= len(b) as i32 {
+        // (the edge-handoff law's refresh: 4C 89 9D 18 FF FF FF =
+        // mov [rbp-0xE8], r11)
+        if b[i as usize] == 76 && b[(i + 1) as usize] == 137 && b[(i + 2) as usize] == 157 && b[(i + 3) as usize] == 24 && b[(i + 4) as usize] == 255 && b[(i + 5) as usize] == 255 && b[(i + 6) as usize] == 255 {
+          has_disp32 = true;
+        }
+        i = i + 1;
+      }
+      assert(has_disp32);
+    },
+  }
+}
+test "native 9a: the mnemonic layer — the entry stubs pin their whole bytes" {
+  // the stubs re-authored through the mnemonics (mn_call/mn_bl
+  // target the tail label; the fixups patch to +12 rel32 / +3
+  // rel26 words — the exact positional constants the hand-pushed
+  // bytes carried): the whole stub bytes pin, payload rides after
+  let pl = vec_of([195u8, 144u8]);
+  match entry_stub_amd64(pl.items()) {
+    Result.Err(e) => {
+      panic("stub-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 19);
+      // call .tail (rel32 = 12); mov rdi,rax; mov rax,60; syscall
+      assert(b[0] == 232);
+      assert(b[1] == 12 && b[2] == 0 && b[3] == 0 && b[4] == 0);
+      assert(b[5] == 72 && b[6] == 137 && b[7] == 199);
+      assert(b[8] == 72 && b[9] == 199 && b[10] == 192);
+      assert(b[11] == 60 && b[12] == 0 && b[13] == 0 && b[14] == 0);
+      assert(b[15] == 15 && b[16] == 5);
+      assert(b[17] == 195 && b[18] == 144);
+    },
+  }
+  let pl2 = vec_of([192u8, 3u8, 95u8, 214u8]);
+  match entry_stub_arm64(pl2.items()) {
+    Result.Err(e) => {
+      panic("stub-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 16);
+      // bl .tail (imm26 = 3); movz x8,#93; svc #0; the payload ret
+      assert(b[0] == 3 && b[1] == 0 && b[2] == 0 && b[3] == 148);
+      assert(b[4] == 168 && b[5] == 11 && b[6] == 128 && b[7] == 210);
+      assert(b[8] == 1 && b[9] == 0 && b[10] == 0 && b[11] == 212);
+      assert(b[12] == 192 && b[13] == 3 && b[14] == 95 && b[15] == 214);
+    },
+  }
+}
+test "native 9a/F1 prep: the bn limb-walk mnemonics pin their bytes (both ISAs)" {
+  // the six F1 helpers, each row byte-pinned against the system
+  // assembler's own encoding (clang -target x86_64 / as on arm64):
+  // the first draft's amd64 twins hardcoded modrm reg=0 (every
+  // destination but rax silently read rax) and swapped imul's
+  // reg/rm (the product landing in the SOURCE); the arm64 twins
+  // carried junk base constants (0xB8759C00 / 0xB814E000 — the
+  // latter decodes to the IMMEDIATE offset form). The corrected
+  // rows here are the pins that keep them from rotting unused
+  // (the mn_subs_imm lesson)
+  // mov r8d, [rsp + r9*4] — REX.R+X, reg=000 via R
+  let mut a1 = Asm.new();
+  mn_ldr32_idx(mut a1, 8, 4, 9);
+  match a1.finish() {
+    Result.Err(e) => {
+      panic("ldr32: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 70 && b[1] == 139 && b[2] == 4 && b[3] == 140);
+    },
+  }
+  // mov r15d, [r13 + r10*4] — REX.R+X+B, the r13 base rides
+  // mod=01 + disp8 0 (mod=00 base=101 means disp32, no base)
+  let mut a2 = Asm.new();
+  mn_ldr32_idx(mut a2, 15, 13, 10);
+  match a2.finish() {
+    Result.Err(e) => {
+      panic("ldr32-r13: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 5);
+      assert(b[0] == 71 && b[1] == 139 && b[2] == 124);
+      assert(b[3] == 149 && b[4] == 0);
+    },
+  }
+  // mov eax, [rbp + rcx*4] — all-low: NO REX, rbp base via mod=01
+  let mut a3 = Asm.new();
+  mn_ldr32_idx(mut a3, 0, 5, 1);
+  match a3.finish() {
+    Result.Err(e) => {
+      panic("ldr32-rbp: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 139 && b[1] == 68 && b[2] == 141 && b[3] == 0);
+    },
+  }
+  // mov [rsp + r9*4], r8d — the store twin seats the source in reg
+  let mut a4 = Asm.new();
+  mn_str32_idx(mut a4, 4, 9, 8);
+  match a4.finish() {
+    Result.Err(e) => {
+      panic("str32: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 70 && b[1] == 137 && b[2] == 4 && b[3] == 140);
+    },
+  }
+  // imul r8, r9 (REX.W+R+B; reg=dr rm=sr) and imul rax, r15 (B only)
+  let mut a5 = Asm.new();
+  mn_imul_r64(mut a5, 8, 9);
+  match a5.finish() {
+    Result.Err(e) => {
+      panic("imul: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 77 && b[1] == 15 && b[2] == 175 && b[3] == 193);
+    },
+  }
+  let mut a6 = Asm.new();
+  mn_imul_r64(mut a6, 0, 15);
+  match a6.finish() {
+    Result.Err(e) => {
+      panic("imul-rax: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 73 && b[1] == 15 && b[2] == 175 && b[3] == 199);
+    },
+  }
+  // LDR W3, [x5, x7, LSL #2] — 0xB86778A3 little-endian
+  let mut a7 = Asm.new();
+  mn_ldr_w_lsl2(mut a7, 3, 5, 7);
+  match a7.finish() {
+    Result.Err(e) => {
+      panic("ldr-w: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 163 && b[1] == 120 && b[2] == 103 && b[3] == 184);
+    },
+  }
+  // STR W3, [x5, x7, LSL #2] — 0xB82778A3
+  let mut a8 = Asm.new();
+  mn_str_w_lsl2(mut a8, 3, 5, 7);
+  match a8.finish() {
+    Result.Err(e) => {
+      panic("str-w: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 163 && b[1] == 120 && b[2] == 39 && b[3] == 184);
+    },
+  }
+  // LDR W9, [sp, x2, LSL #2] — the sp base row, 0xB8627BE9
+  let mut a9 = Asm.new();
+  mn_ldr_w_lsl2(mut a9, 9, 31, 2);
+  match a9.finish() {
+    Result.Err(e) => {
+      panic("ldr-w-sp: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 233 && b[1] == 123 && b[2] == 98 && b[3] == 184);
+    },
+  }
+  // MADD x1, x2, x3, x4 — 0x9B031041
+  let mut a10 = Asm.new();
+  mn_madd(mut a10, 1, 2, 3, 4);
+  match a10.finish() {
+    Result.Err(e) => {
+      panic("madd: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 4);
+      assert(b[0] == 65 && b[1] == 16 && b[2] == 3 && b[3] == 155);
+    },
+  }
+}
+test "native 9b: the runtime lib's first cut (memcpy/memset/abort, both ISAs)" {
+  // nmemcpy amd64: mov rax,rdi; mov rcx,rdx; rep movsb; ret
+  match rt_fn_bytes_amd64("nmemcpy") {
+    Result.Err(e) => {
+      panic("rt9b-memcpy-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 9);
+      assert(b[0] == 72 && b[1] == 137 && b[2] == 248);
+      assert(b[3] == 72 && b[4] == 137 && b[5] == 209);
+      assert(b[6] == 243 && b[7] == 164);
+      assert(b[8] == 195);
+    },
+  }
+  // nmemset amd64: r8 parks dst; rcx=len; al=sil; rep stosb; rax=r8; ret
+  match rt_fn_bytes_amd64("nmemset") {
+    Result.Err(e) => {
+      panic("rt9b-memset-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 15);
+      assert(b[0] == 73 && b[1] == 137 && b[2] == 248);
+      assert(b[3] == 72 && b[4] == 137 && b[5] == 209);
+      assert(b[6] == 64 && b[7] == 136 && b[8] == 240);
+      assert(b[9] == 243 && b[10] == 170);
+      assert(b[11] == 76 && b[12] == 137 && b[13] == 192);
+      assert(b[14] == 195);
+    },
+  }
+  // nabort amd64: exit(101) — spec §7's panic code (the message
+  // rides the print/strings cut)
+  match rt_fn_bytes_amd64("nabort") {
+    Result.Err(e) => {
+      panic("rt9b-abort-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 14);
+      assert(b[0] == 72 && b[1] == 199 && b[2] == 199);
+      assert(b[3] == 101);
+      assert(b[7] == 184 && b[8] == 60);
+      assert(b[12] == 15 && b[13] == 5);
+    },
+  }
+  // nmemcpy arm64: the byte-index loop — movz x3,#0; the
+  // cmp/b.hs/ldrb/strb/add/b words; ret. The branch immediates
+  // ride the labels (word[1]'s imm19 and word[6]'s imm26 are
+  // small backwards/forwards hops)
+  match rt_fn_bytes_arm64("nmemcpy") {
+    Result.Err(e) => {
+      panic("rt9b-memcpy-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 32);
+      assert(wd(b, 0) == 3531603971);
+      assert(wd(b, 4) == 3942776959);
+      assert(wd(b, 12) == 946038825);
+      assert(wd(b, 16) == 941844489);
+      assert(wd(b, 20) == 2432697443);
+      assert(wd(b, 28) == 3596551104);
+    },
+  }
+  // nmemset arm64: the store-only loop
+  match rt_fn_bytes_arm64("nmemset") {
+    Result.Err(e) => {
+      panic("rt9b-memset-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 28);
+      assert(wd(b, 0) == 3531603971);
+      // strb w1, [x0, x3] — the byte arg stores direct
+      assert(wd(b, 12) == 941844481);
+      assert(wd(b, 24) == 3596551104);
+    },
+  }
+  // nabort arm64: movz x0,#101; movz x8,#93; svc #0
+  match rt_fn_bytes_arm64("nabort") {
+    Result.Err(e) => {
+      panic("rt9b-abort-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 12);
+      assert(wd(b, 0) == (3531603968 | 101 << 5));
+      assert(wd(b, 4) == 3531606952);
+      assert(wd(b, 8) == 3556769793);
+    },
+  }
+}
+test "native 9b cut 2: the bump allocator + the RW bss segment (both ISAs)" {
+  // nalloc amd64: movabs rax,BSS_BASE; mov rcx,[rax]; test/jne
+  // the lazy init (rcx=8, past the next-free cell itself); then
+  // THE EPSILON the review caught — add rdi,7 before the mask:
+  // the draft's (offset+size)&-8 rounds DOWN, so an unaligned
+  // size walked next-free BACKWARD onto the block it just
+  // returned (size=4: two calls give the same address); the
+  // arm64 twin carried the +7 all along
+  match rt_fn_bytes_amd64("nalloc") {
+    Result.Err(e) => {
+      panic("rt9c-alloc-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 52);
+      // movabs rax, 0x608080 (LE: 80 80 60 then five zeros —
+      // defect 3's child flight moved the cell past the DOUBLED
+      // table + state blocks at +32768..32896; it was 0x604080,
+      // before that 0x600020)
+      assert(b[0] == 72 && b[1] == 184);
+      assert(b[2] == 128 && b[3] == 128 && b[4] == 96);
+      assert(b[5] == 0 && b[6] == 0 && b[7] == 0);
+      assert(b[8] == 0 && b[9] == 0);
+      // mov rcx,[rax]; test rcx,rcx
+      assert(b[10] == 72 && b[11] == 139 && b[12] == 8);
+      assert(b[13] == 72 && b[14] == 133 && b[15] == 201);
+      // jne rel32 — the fixup patches to +7 (over the lazy-init mov)
+      assert(b[16] == 15 && b[17] == 133);
+      assert(b[18] == 7 && b[19] == 0 && b[20] == 0 && b[21] == 0);
+      // mov rcx,0x8088 (the first-free seat — the cell +8,
+      // 32904; was 0x4088, before that 8200)
+      assert(b[22] == 72 && b[23] == 199 && b[24] == 193 && b[25] == 136 && b[26] == 128);
+      // add rdi,7 — THE EPSILON (bytes 29..32; 26..28 the imm32 tail)
+      assert(b[29] == 72 && b[30] == 131 && b[31] == 199 && b[32] == 7);
+      // lea rdx,[rcx+rdi]; and rdx,-8 (the align-UP)
+      assert(b[33] == 72 && b[34] == 141 && b[35] == 20 && b[36] == 15);
+      assert(b[37] == 72 && b[38] == 129 && b[39] == 226 && b[40] == 248);
+      // mov [rax],rdx (the new next-free); lea rax,[rax+rcx]
+      // (SIB index=rax base=rcx = 0x01); ret
+      assert(b[44] == 72 && b[45] == 137 && b[46] == 16);
+      assert(b[47] == 72 && b[48] == 141 && b[49] == 4 && b[50] == 1);
+      assert(b[51] == 195);
+    },
+  }
+  // nalloc arm64: x9 = the bss cell, x10 the offset, the +7/BIC
+  // align-up, x11 the new next-free, x0 the returned block
+  match rt_fn_bytes_arm64("nalloc") {
+    Result.Err(e) => {
+      panic("rt9c-alloc-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 48);
+      // movz x9,#0x8080 (the cell at +32896 — defect 3's doubled
+      // bands; was a bare #0 with the cell in the movk half)
+      assert(wd(b, 0) == 3532656649);
+      // movk x9,#0x60,lsl#16 -> 0x600000
+      assert(wd(b, 4) == 4070575113);
+      // ldr x10,[x9]
+      assert(wd(b, 8) == 4181721386);
+      // CBNZ x10,+2 — 0xB5 base (0xB4 is CBZ, the INVERTED
+      // test) with Rt RAW at bits 4:0 (the draft's rt<<5 smeared
+      // the register into imm19 and the word read CBZ x0):
+      // 0xB5000000 | 2<<5 | 10
+      assert(wd(b, 12) == 3036676170);
+      // movz x10,#0x8088 (the gseed seat, 32904; was 8)
+      assert(wd(b, 16) == 3532656906);
+      // add x11,x10,x0
+      assert(wd(b, 20) == 2332033355);
+      // add x11,x11,#7 (the epsilon twin)
+      assert(wd(b, 24) == 2432703851);
+      // movz x12,#7
+      assert(wd(b, 28) == 3531604204);
+      // bic x11,x11,x12
+      assert(wd(b, 32) == 2318139755);
+      // str x11,[x9]
+      assert(wd(b, 36) == 4177527083);
+      // add x0,x9,x10 (rm=10<<16)
+      assert(wd(b, 40) == 2332688672);
+      // ret
+      assert(wd(b, 44) == 3596551104);
+    },
+  }
+  // the RW bss segment law: e_phnum 2, e_entry moved to +176,
+  // the second phdr PT_LOAD R|W at BSS_BASE with memsz only
+  let code = demo_exit_amd64();
+  match elf_static_rw(EM_X86_64, code, 4096) {
+    Result.Err(e) => {
+      panic("rt9c-elf-rw: " + e);
+    },
+    Result.Ok(img) => {
+      // 64 + 2*56 + 12
+      assert(len(img) == 188);
+      assert(img[0] == 127 && img[1] == 69 && img[2] == 76 && img[3] == 70);
+      // e_phnum == 2
+      assert(img[56] == 2 && img[57] == 0);
+      // e_entry == ELF_BASE + 176 = 0x4000B0
+      assert(img[24] == 176 && img[25] == 0 && img[26] == 64);
+      assert(img[27] == 0 && img[28] == 0 && img[29] == 0 && img[30] == 0 && img[31] == 0);
+      // phdr2 at 120: PT_LOAD(1), flags R|W(6)
+      assert(img[120] == 1 && img[121] == 0 && img[122] == 0 && img[123] == 0);
+      assert(img[124] == 6 && img[125] == 0 && img[126] == 0 && img[127] == 0);
+      // p_offset = 0 (8 bytes, no file backing)
+      assert(img[128] == 0 && img[129] == 0 && img[130] == 0 && img[131] == 0);
+      assert(img[132] == 0 && img[133] == 0 && img[134] == 0 && img[135] == 0);
+      // p_vaddr = p_paddr = BSS_BASE = 0x600000
+      assert(img[136] == 0 && img[137] == 0 && img[138] == 96);
+      assert(img[139] == 0 && img[140] == 0 && img[141] == 0 && img[142] == 0 && img[143] == 0);
+      assert(img[144] == 0 && img[145] == 0 && img[146] == 96);
+      assert(img[147] == 0 && img[148] == 0 && img[149] == 0 && img[150] == 0 && img[151] == 0);
+      // p_filesz = 0 (8 bytes)
+      assert(img[152] == 0 && img[153] == 0 && img[154] == 0 && img[155] == 0);
+      assert(img[156] == 0 && img[157] == 0 && img[158] == 0 && img[159] == 0);
+      // p_memsz = p_align = 4096
+      assert(img[160] == 0 && img[161] == 16);
+      assert(img[162] == 0 && img[163] == 0 && img[164] == 0 && img[165] == 0);
+      assert(img[168] == 0 && img[169] == 16);
+    },
+  }
+  // bsssz 0 is byte-identical to the historical one-segment writer
+  match elf_static(EM_X86_64, code) {
+    Result.Err(e) => {
+      panic("rt9c-elf-one: " + e);
+    },
+    Result.Ok(one) => {
+      match elf_static_rw(EM_X86_64, code, 0) {
+        Result.Err(e2) => {
+          panic("rt9c-elf-zero: " + e2);
+        },
+        Result.Ok(zero) => {
+          assert(eq_bytes(one, zero));
+        },
+      }
+    },
+  }
+  // the 64MiB sanity cap refuses BY NAME
+  match elf_static_rw(EM_X86_64, code, 67108865) {
+    Result.Ok(b) => {
+      panic("the bss cap must refuse, got " + format("{}", len(b) as i64));
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "64MiB"));
+    },
+  }
+}
+test "isel_arm64: the unfused brif rides CBNZ (0xB5 base, Rt raw)" {
+  // a Reg condition (no fused Cmp): Const(1) then BrIf — the
+  // slice-4 shape (0xB4|hr<<5) read as CBZ x0 with the register
+  // smeared into imm19; every exec'd brif was cmp-fused, so the
+  // defect stood until the 9b-cut-2 review. The law: CBNZ Xt =
+  // 0xB5000000 | imm19<<5 | Rt(raw)
+  let lv = vec_of([0u32]);
+  let mut i1: Vec[Inst] = Vec.default();
+  i1.push(Inst { dst: 0, op: IrOp.Const(Val.I64(1)) });
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.BrIf(Val.Reg(0), 1, Vec.default(), 2, Vec.default()) });
+  let mut ia: Vec[Inst] = Vec.default();
+  ia.push(Inst { dst: 1, op: IrOp.Const(Val.I64(42)) });
+  b1.push(IrBlock { id: 1, params: Vec.default(), insts: ia, term: Term.Ret(Val.Reg(1)) });
+  let mut ib: Vec[Inst] = Vec.default();
+  ib.push(Inst { dst: 2, op: IrOp.Const(Val.I64(7)) });
+  b1.push(IrBlock { id: 2, params: Vec.default(), insts: ib, term: Term.Ret(Val.Reg(2)) });
+  let f = IrFunc { name: "ub", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec.default(), reg_lanes: lv, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  match isel_arm64(f) {
+    Result.Err(e) => {
+      panic("ubrif: " + e);
+    },
+    Result.Ok(b) => {
+      // w0: movz x0,#1 (the const); w1: CBNZ x0,+2 (over the
+      // else-B); w2: B .be (+3); then the two arms
+      // N1.d1: the pair's four prologue words sit before the body
+      assert(wd(b, 16) == 3531604000);
+      assert(wd(b, 20) == 3036676160);
+      assert(wd(b, 24) == 335544325);
+    },
+  }
+}
+test "native 9b cut 3: nprint_i64 (the decimal i64 formatter, both ISAs)" {
+  // amd64: the reverse-fill over [rsp-1] downward — lea r10,
+  // [rsp-1]; mov rax,rdi; the sign (test/jns, neg); the do-while
+  // digit loop (mov edx,0; div rcx; add dl,'0'; mov [r10],dl;
+  // dec r10; jne); the '-' plant; lea rsi,[r10+1]; len = rsp-rsi;
+  // write(1,..); ret. MIN64 rides the NEG-wrap magnitude law
+  match rt_fn_bytes_amd64("nprint_i64") {
+    Result.Err(e) => {
+      panic("rt9d-print-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 109);
+      // lea r10,[rsp-1] (the SIB form; REX.R carries the r10 —
+      // REX.B would extend the BASE); mov rax,rdi; mov r11,0
+      assert(b[0] == 76 && b[1] == 141 && b[2] == 84 && b[3] == 36 && b[4] == 255);
+      assert(b[5] == 72 && b[6] == 137 && b[7] == 248);
+      assert(b[8] == 73 && b[9] == 199 && b[10] == 195 && b[11] == 0);
+      // test rax,rax; jns +10 (over the sign block to 0x22)
+      assert(b[15] == 72 && b[16] == 133 && b[17] == 192);
+      assert(b[18] == 15 && b[19] == 137 && b[20] == 10);
+      // mov r11,1; neg rax (F7 /3 — /4 is MUL, the squaring
+      // defect the first exec caught); mov rcx,10 (the preheader)
+      assert(b[24] == 73 && b[25] == 199 && b[26] == 195 && b[27] == 1);
+      assert(b[31] == 72 && b[32] == 247 && b[33] == 216);
+      assert(b[34] == 72 && b[35] == 199 && b[36] == 193 && b[37] == 10);
+      // the digit loop head at 0x29: mov edx,0; div rcx
+      assert(b[41] == 186 && b[42] == 0 && b[43] == 0 && b[44] == 0 && b[45] == 0);
+      assert(b[46] == 72 && b[47] == 247 && b[48] == 241);
+      // add dl,'0'; mov [r10],dl; dec r10; test; jne -26 (the back edge)
+      assert(b[49] == 128 && b[50] == 194 && b[51] == 48);
+      assert(b[52] == 65 && b[53] == 136 && b[54] == 18);
+      assert(b[55] == 73 && b[56] == 255 && b[57] == 202);
+      assert(b[61] == 15 && b[62] == 133 && b[63] == 230 && b[64] == 255);
+      // test r11,r11; je +8 (skip the '-'); mov byte [r10],0x2D
+      assert(b[67] == 77 && b[68] == 133 && b[69] == 219);
+      assert(b[70] == 15 && b[71] == 132 && b[72] == 8);
+      assert(b[76] == 65 && b[77] == 198 && b[78] == 66 && b[79] == 0 && b[80] == 45);
+      // lea rsi,[r10+1] (rsi = reg 6 — the draft's reg-7 read as
+      // RDI and the fd load clobbered the buffer pointer); mov
+      // rdx,rsp; sub rdx,rsi; the write args
+      assert(b[84] == 73 && b[85] == 141 && b[86] == 114 && b[87] == 1);
+      assert(b[88] == 72 && b[89] == 137 && b[90] == 226);
+      assert(b[91] == 72 && b[92] == 41 && b[93] == 242);
+      assert(b[94] == 72 && b[95] == 199 && b[96] == 199 && b[97] == 1);
+      assert(b[101] == 184 && b[102] == 1);
+      assert(b[106] == 15 && b[107] == 5);
+      assert(b[108] == 195);
+    },
+  }
+  // arm64: the twin — ADD X9,SP,#0 / SUB #1 (the cursor), CMP
+  // X10,XZR + B.PL (the sign), SUB X10,XZR,X10 (NEG), UDIV/MSUB
+  // (the div/rem pair — the 8e words), the CBNZ back edge, CBZ
+  // over the '-' plant, len = SP-X9, write(64), ret
+  match rt_fn_bytes_arm64("nprint_i64") {
+    Result.Err(e) => {
+      panic("rt9d-print-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(len(b) == 112);
+      // add x9,sp,#0
+      assert(wd(b, 0) == 2432697321);
+      // sub x9,x9,#1
+      assert(wd(b, 4) == 3506439465);
+      // mov x10,x0
+      assert(wd(b, 8) == 2852127722);
+      // cmp x10,xzr
+      assert(wd(b, 16) == 3944677727);
+      // b.pl +3
+      assert(wd(b, 20) == 1409286245);
+      // movz x11,#1
+      assert(wd(b, 24) == 3531604011);
+      // sub x10,xzr,x10 (NEG)
+      assert(wd(b, 28) == 3406431210);
+      // movz x13,#10
+      assert(wd(b, 32) == 3531604301);
+      // udiv x12,x10,x13
+      assert(wd(b, 36) == 2597128524);
+      // msub x14,x12,x13,x10
+      assert(wd(b, 40) == 2601363854);
+      // add x14,x14,#48
+      assert(wd(b, 44) == 2432745934);
+      // strb w14,[x9]
+      assert(wd(b, 48) == 956301614);
+      // mov x10,x12
+      assert(wd(b, 56) == 2852914154);
+      // cbnz x10,-6 (the back edge to udiv)
+      assert(wd(b, 60) == 3053453130);
+      // cbz x11,+4 (skip the '-')
+      assert(wd(b, 64) == 3019899019);
+      // movz x15,#45
+      assert(wd(b, 68) == 3531605423);
+      // add x9,x9,#1 (the MSB)
+      assert(wd(b, 80) == 2432697641);
+      // add x2,sp,#0
+      assert(wd(b, 84) == 2432697314);
+      // sub x2,x2,x9 (len)
+      assert(wd(b, 88) == 3406364738);
+      // movz x8,#64 (write)
+      assert(wd(b, 100) == 3531606024);
+      // svc #0
+      assert(wd(b, 104) == 3556769793);
+      // ret
+      assert(wd(b, 108) == 3596551104);
+    },
+  }
+}
+test "native 9b cut 4: Term.Trap lowers inline (the panic law, both ISAs)" {
+  // an empty fn ending in Trap("division by zero"): the message
+  // "panic: division by zero\n" rides the image inline behind a
+  // jmp/B-over, then write(2, msg, 24) + exit(101) — the wasm
+  // lane's EXACT bytes (k.panic's stderr line + rc 101)
+  let mut b0: Vec[IrBlock] = Vec.default();
+  b0.push(IrBlock { id: 0, params: Vec.default(), insts: Vec.default(), term: Term.Trap("division by zero") });
+  let f = IrFunc { name: "tz", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: b0, next_reg: 0, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  // amd64, N1.d1's unified form: prologue; jmp +16 (over the RAW
+  // 16-byte message); lea rdi,[rip-23]; mov esi,#16; CALL
+  // rt.panic — the walker prints "panic: <msg>\n" + the frame
+  // chain and exits 101; the lanes ride after (the satisfier)
+  match build_amd64_pl(f) {
+    Result.Err(e) => {
+      panic("trap-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      assert(b[0] == 85 && b[1] == 72 && b[2] == 137 && b[3] == 229);
+      assert(b[4] == 233 && b[5] == 16 && b[6] == 0 && b[7] == 0 && b[8] == 0);
+      // the RAW message at 9: "division by zero" (16 bytes, no
+      // prefix, no newline — the walker owns the print form)
+      assert(b[9] == 100 && b[10] == 105 && b[11] == 118 && b[12] == 105 && b[13] == 115 && b[14] == 105 && b[15] == 111 && b[16] == 110);
+      assert(b[17] == 32 && b[18] == 98 && b[19] == 121 && b[20] == 32 && b[21] == 122 && b[22] == 101 && b[23] == 114 && b[24] == 111);
+      // lea rdi,[rip-23] (48 8D 3D e9ffffff)
+      assert(b[25] == 72 && b[26] == 141 && b[27] == 61 && b[28] == 233 && b[29] == 255);
+      // mov esi,#16 (BE 10 00 00 00)
+      assert(b[32] == 190 && b[33] == 16);
+      // call rt.panic (E8 rel32 — patched to the lane below)
+      assert(b[37] == 232);
+      // rt.panic's own pinned prologue follows the call
+      assert(b[42] == 85 && b[43] == 72 && b[44] == 137 && b[45] == 229);
+    },
+  }
+  // arm64: B +7 (over the six message words); the message; ADR
+  // X1,-24 (the width-21 patch, byte-granular); movz w0,#2 /
+  // w2,#24 / x8,#64; svc; exit(101)
+  match build_arm64_pl(f) {
+    Result.Err(e) => {
+      panic("trap-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // N1.d1 RE-PIN (the unified trap form): the fp pair rides
+      // the prologue, the RAW 16-byte message sits behind a B +5,
+      // ADR X0 names it, movz w1,#16 the length, BL rt.panic the
+      // tail — measured off the live emission
+      assert(len(b) == 48 + 532);
+      assert(wd(b, 16) == 335544325);
+      // "divi" LE
+      assert(wd(b, 20) == 1769367908);
+      assert(wd(b, 32) == 1869768058);
+      // ADR X0, -16
+      assert(wd(b, 36) == 285212544);
+      // movz w1,#16
+      assert(wd(b, 40) == 1384120833);
+      // BL fn_rt.panic
+      assert(wd(b, 44) == 2483027969);
+    },
+  }
+}
+test "native 9b cut 5: the runtime-zero divisor check fires the trap (both ISAs)" {
+  // the wasm lane's inline-check twin: cmp/cbnz the divisor,
+  // branch around cut 4's inline trap sequence, then divide —
+  // a zero divisor writes "panic: division by zero\n" to fd 2
+  // and exits 101, the wasm lane's EXACT bytes (the exec proof
+  // is tests/ir/native10.rho through native_smoke/native_diff —
+  // the loop-carried divisor hides the zero from the const
+  // envelope, so THIS check is the one that fires)
+  let mut b0: Vec[IrBlock] = Vec.default();
+  let mut ins: Vec[Inst] = Vec.default();
+  ins.push(Inst { dst: 2, op: IrOp.Bin(BinKind.DivS, Val.Reg(0), Val.Reg(1)) });
+  b0.push(IrBlock { id: 0, params: Vec.default(), insts: ins, term: Term.Ret(Val.Reg(2)) });
+  // the divisor and dividend are DECLARED params (the slot-area
+  // law of H3 cut 3 made the old paramless fixture's implicit
+  // argregs ride memory — a vreg with no def and no param has no
+  // incoming value; the honest shape declares them)
+  let mut dzp: Vec[IrParam] = Vec.default();
+  dzp.push(IrParam { reg: 0, ty: IrTy.I64 });
+  dzp.push(IrParam { reg: 1, ty: IrTy.I64 });
+  let f = IrFunc { name: "dz", params: dzp, ret: IrTy.I64, ret_void: false, blocks: b0, next_reg: 3, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  // amd64: the param edge swaps the argreg pair into the div
+  // seats (mov r11,rdi; mov rdi,rsi; mov rsi,r11; mov r8,rsi),
+  // the check (cmp rdi,0; jne +0x47 — around the 71-byte trap),
+  // the trap (jmp-over + msg + rip-lea + write + exit 101),
+  // then the division (mov rax,r8; cqo; idiv rdi)
+  match build_amd64_pl(f) {
+    Result.Err(e) => {
+      panic("dz-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // N1.d1 RE-PIN: the same 80-byte fn shape as the div row
+      // (jne +38 around the RAW-message unified trap, then the
+      // division); the lanes ride after
+      // N1.d1 RE-PIN (the unified trap, measured): the 80-byte
+      // fn — the argreg parks, the zero check (jne +38 around the
+      // RAW 16-byte message + lea rdi + mov esi,#16 + CALL
+      // rt.panic), then the division and the leave/ret; the
+      // lanes ride after
+      assert(len(b) == 678);
+      assert(b[16] == 72 && b[17] == 131 && b[18] == 255 && b[19] == 0);
+      assert(b[20] == 15 && b[21] == 133 && b[22] == 38);
+      // the RAW message at 31 (behind the 5-byte jmp-over):
+      // "division by zero" — the walker owns the prefix/newline
+      assert(b[31] == 100 && b[32] == 105 && b[33] == 118);
+      assert(b[43] == 122 && b[44] == 101 && b[45] == 114 && b[46] == 111);
+      // lea rdi,[rip-23]; mov esi,#16; CALL rt.panic
+      assert(b[47] == 72 && b[48] == 141 && b[49] == 61 && b[50] == 233 && b[51] == 255);
+      assert(b[54] == 190 && b[55] == 16);
+      assert(b[59] == 232);
+      // the division after the trap: mov rax,r8; cqo; idiv rdi;
+      // the pair of result moves; leave; ret
+      assert(b[64] == 76 && b[65] == 137 && b[66] == 192);
+      assert(b[67] == 72 && b[68] == 153);
+      assert(b[69] == 72 && b[70] == 247 && b[71] == 255);
+    },
+  }
+  // arm64: CBNZ X1,.div skips the 15-word trap; SDIV; MOV; RET
+  match build_arm64_pl(f) {
+    Result.Err(e) => {
+      panic("dz-arm64: " + e);
+    },
+    Result.Ok(b2) => {
+      // N1.d1 RE-PIN (the div row's own law): the fp pair rides
+      // the prologue, the unified trap BLs the walker, the SDIV
+      // follows; the pair restore; RET
+      assert(wd(b2, 16) == 3036676385);
+      assert(wd(b2, 20) == 335544325);
+      assert(wd(b2, 40) == 285212544);
+      assert(wd(b2, 44) == 1384120833);
+      // BL fn_rt.panic
+      assert(wd(b2, 48) == 2483027974);
+      // SDIV X2,X0,X1
+      assert(wd(b2, 52) == 2596342786);
+      // MOV X0,X2
+      assert(wd(b2, 56) == 2852258784);
+      // RET
+      assert(wd(b2, 68) == 3596551104);
+    },
+  }
+}
+test "native (cut 5's gap, session-28 audit): a spilled-operand arm64 division keeps its check" {
+  // the coverage audit's catch: the 8e rows pin the general and
+  // literal seatings, but no row forced SPILLED div operands (the
+  // 8i reload law's div shape). Twenty lives with the div
+  // mid-body force the allocator to seat the operands wherever
+  // it can; the row pins the BEHAVIORAL property — the CBNZ
+  // check exists on the path (whatever register holds the
+  // divisor) and the trap message pools into the image
+  let mut iv: Vec[Inst] = Vec.default();
+  let mut k = 0;
+  while k < 20 {
+    iv.push(Inst { dst: k as u32, op: IrOp.Const(Val.I64((k + 1) as i64)) });
+    k = k + 1;
+  }
+  // the div MID-BODY: every const stays live across it (their
+  // consuming chain follows), so the two latest defs — the div's
+  // operands — are the ones without homes
+  iv.push(Inst { dst: 20, op: IrOp.Bin(BinKind.DivS, Val.Reg(18), Val.Reg(19)) });
+  iv.push(Inst { dst: 21, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.Reg(1)) });
+  let mut q = 2;
+  while q < 18 {
+    iv.push(Inst { dst: (q + 20) as u32, op: IrOp.Bin(BinKind.Add, Val.Reg((q + 19) as u32), Val.Reg(q as u32)) });
+    q = q + 1;
+  }
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: iv, term: Term.Ret(Val.Reg(20)) });
+  let mut lv: Vec[u32] = Vec.default();
+  let mut z = 0;
+  while z < 38 {
+    lv.push(1);
+    z = z + 1;
+  }
+  let f = IrFunc { name: "sp", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 38, reg_tys: Vec.default(), reg_lanes: lv, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  match build_arm64_pl(f) {
+    Result.Err(e) => {
+      panic("sp-div: " + e);
+    },
+    Result.Ok(b) => {
+      // a CBNZ (any seat — the divisor rides its home or the
+      // x17 reload park) exists on the path: the check fires
+      // whatever the allocator seated
+      let mut found = false;
+      let mut wi: usize = 0;
+      while wi + 3 < len(b) {
+        let w = wd(b, wi as i32);
+        if w >> 24 == 181 {
+          found = true;
+        }
+        wi += 4;
+      }
+      assert(found);
+      // and the trap message rides the image (the inline pool
+      // for this site)
+      let mut msg = true;
+      let probe = "panic: division by zero";
+      let mut pi: usize = 0;
+      while pi < len(probe) {
+        if b[pi] != probe[pi as usize] as u8 {
+          msg = false;
+        }
+        pi += 1;
+      }
+      // the message may sit anywhere; scan for the first byte
+      // 'p'(112) followed by 'a'(97) and 'n'(110)
+      if !msg {
+        let mut scan = false;
+        let mut si: usize = 0;
+        while si + 3 < len(b) {
+          if b[si] == 112 && b[si + 1] == 97 && b[si + 2] == 110 && b[si + 3] == 105 {
+            scan = true;
+          }
+          si += 1;
+        }
+        msg = scan;
+      }
+      assert(msg);
+    },
+  }
+}
+test "native 9b cut 6: the integer cast surface (both ISAs) and the by-name refusals" {
+  // the lane law: a same-lane cast is a move; a lane-1 target
+  // from lane 0 extends by the SOURCE's recorded sign (i32
+  // sign-extends through movsxd/SXTW — S1; u-class zero-extends
+  // through the top-zeroing 32-bit move — Z1); a lane-0 target
+  // truncates (T1). Float/vector targets refuse BY NAME; the
+  // sub-32 truncation family SEATS (session 69's leg-2 unblock,
+  // the byte pins in the ring's own row below; the exec proof is
+  // tests/ir/native80.rho: every width's wrap boundary rides the
+  // fn boundary — rc 42 on all seats)
+  {
+    let mut ps: Vec[IrParam] = Vec.default();
+    ps.push(IrParam { reg: 0, ty: IrTy.I32 });
+    let mut i1: Vec[Inst] = Vec.default();
+    i1.push(Inst { dst: 1, op: IrOp.Cast(IrTy.I64, Val.Reg(0)) });
+    let mut b1: Vec[IrBlock] = Vec.default();
+    b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(1)) });
+    let f = IrFunc { name: "cs", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: irtys([IrTy.I32, IrTy.I64]), reg_lanes: vec_of([0u32, 1u32]), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+    match isel_amd64(f) {
+      Result.Err(e) => {
+        panic("cs-amd64: " + e);
+      },
+      Result.Ok(b) => {
+        assert(len(b) == 15);
+        // the param lands first (48 89 f8 = mov rax, rdi), then
+        // the cast — the Cast USE arm (H1b's gap fix) keeps the
+        // param live through the cast, so the result seats rdx:
+        // movsxd rdx, eax (48 63 d0), then the ret seats rax
+        // (48 89 d0 = mov rax, rdx). H3 cut 7c-1's fix: the
+        // first pin read 48 63 c2 — movsxd rax, EDX, the source
+        // and destination fields REVERSED (63 is a load form;
+        // reg carries the destination) — the ret seat's
+        // mov rax, rdx then overwrote the broken extend's
+        // output, so the byte pin held while every standalone
+        // widen read its own destination as the source
+        assert(b[7] == 72 && b[8] == 99 && b[9] == 208);
+        assert(b[10] == 72 && b[11] == 137 && b[12] == 208);
+      },
+    }
+    match isel_arm64(f) {
+      Result.Err(e) => {
+        panic("cs-arm64: " + e);
+      },
+      Result.Ok(b) => {
+        assert(len(b) == 36);
+        // the Cast USE arm keeps the param live, so the result
+        // seats x1: SXTW X1, W0 (SBFM X1, X0, #0, #31), then the
+        // ret seats x0 (MOV X0, X1)
+        assert(wd(b, 16) == 2470476801);
+        assert(wd(b, 20) == 2852193248);
+        assert(wd(b, 32) == 3596551104);
+      },
+    }
+  };
+  {
+    let mut ps: Vec[IrParam] = Vec.default();
+    ps.push(IrParam { reg: 0, ty: IrTy.U32 });
+    let mut i1: Vec[Inst] = Vec.default();
+    i1.push(Inst { dst: 1, op: IrOp.Cast(IrTy.I64, Val.Reg(0)) });
+    let mut b1: Vec[IrBlock] = Vec.default();
+    b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(1)) });
+    let f = IrFunc { name: "cz", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: irtys([IrTy.U32, IrTy.I64]), reg_lanes: vec_of([0u32, 1u32]), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+    match isel_amd64(f) {
+      Result.Err(e) => {
+        panic("cz-amd64: " + e);
+      },
+      Result.Ok(b) => {
+        assert(len(b) == 14);
+        // the top-zeroing 32-bit move seats edx (the param stays
+        // live through the cast): mov edx, eax (89 C2), then the
+        // ret seats rax (48 89 d0)
+        assert(b[7] == 137 && b[8] == 194);
+        assert(b[9] == 72 && b[10] == 137 && b[11] == 208);
+      },
+    }
+    match isel_arm64(f) {
+      Result.Err(e) => {
+        panic("cz-arm64: " + e);
+      },
+      Result.Ok(b) => {
+        // the W-form ORR seats w1 (the param stays live through
+        // the cast — the W write zeroes the top), then the ret
+        // seats x0: MOV W1, W0; MOV X0, X1; RET
+        assert(wd(b, 16) == 704644065);
+        assert(wd(b, 20) == 2852193248);
+        assert(wd(b, 32) == 3596551104);
+      },
+    }
+  };
+  {
+    let mut ps: Vec[IrParam] = Vec.default();
+    ps.push(IrParam { reg: 0, ty: IrTy.I64 });
+    let mut i1: Vec[Inst] = Vec.default();
+    i1.push(Inst { dst: 1, op: IrOp.Cast(IrTy.I32, Val.Reg(0)) });
+    let mut b1: Vec[IrBlock] = Vec.default();
+    b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(1)) });
+    let f = IrFunc { name: "ct", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: irtys([IrTy.I64, IrTy.I64]), reg_lanes: vec_of([1u32, 0u32]), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+    match isel_amd64(f) {
+      Result.Err(e) => {
+        panic("ct-amd64: " + e);
+      },
+      Result.Ok(b) => {
+        assert(len(b) == 15);
+        // THE FORM LAW (N1.x): an i32 target's canonical form is
+        // movsxd of the source's dword — wrap-then-sign-extend
+        // (the old W-form zero-extension broke negative compares:
+        // (0-1i64) as i32 read 0x00000000FFFFFFFF). movsxd rdx,
+        // eax (48 63 D0), then the ret seats rax (48 89 D0)
+        assert(b[7] == 72 && b[8] == 99 && b[9] == 208);
+        assert(b[10] == 72 && b[11] == 137 && b[12] == 208);
+      },
+    }
+    match isel_arm64(f) {
+      Result.Err(e) => {
+        panic("ct-arm64: " + e);
+      },
+      Result.Ok(b) => {
+        // THE FORM LAW: SXTW X1, W0 (wrap-then-sign-extend), then
+        // the ret seats x0: MOV X0, X1; RET (the same live-param
+        // shape)
+        assert(wd(b, 16) == 2470476801);
+        assert(wd(b, 20) == 2852193248);
+        assert(wd(b, 32) == 3596551104);
+      },
+    }
+  };
+  // the by-name refusals: the int->f64 seat LANDED (session 60 —
+  // the pin flipped from refusal to the cvtsi2sd build); the
+  // sub-32 truncation family LANDED TOO (session 69 — the u8
+  // row below builds on BOTH isels now); the honest remaining
+  // refusal for the family is the float SOURCE under a sub-32
+  // int target (the int_src_ok gate — a float's bits are not a
+  // wrapped int; the float->int family seats only its own widths)
+  {
+    let mut ps: Vec[IrParam] = Vec.default();
+    ps.push(IrParam { reg: 0, ty: IrTy.I64 });
+    let mut i1: Vec[Inst] = Vec.default();
+    i1.push(Inst { dst: 1, op: IrOp.Cast(IrTy.F64, Val.Reg(0)) });
+    let mut b1: Vec[IrBlock] = Vec.default();
+    b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(1)) });
+    let ff = IrFunc { name: "cf", params: ps, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec.default(), reg_lanes: vec_of([1u32, 3u32]), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+    match isel_amd64(ff) {
+      Result.Err(e) => {
+        panic("the int->f64 cast must build (session 60's seat): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+    let mut ps2: Vec[IrParam] = Vec.default();
+    ps2.push(IrParam { reg: 0, ty: IrTy.I64 });
+    let mut i2: Vec[Inst] = Vec.default();
+    i2.push(Inst { dst: 1, op: IrOp.Cast(IrTy.U8, Val.Reg(0)) });
+    let mut b2: Vec[IrBlock] = Vec.default();
+    b2.push(IrBlock { id: 0, params: Vec.default(), insts: i2, term: Term.Ret(Val.Reg(1)) });
+    let fu = IrFunc { name: "cu", params: ps2, ret: IrTy.I64, ret_void: false, blocks: b2, next_reg: 2, reg_tys: Vec.default(), reg_lanes: vec_of([1u32, 0u32]), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+    match isel_arm64(fu) {
+      Result.Err(e) => {
+        panic("the u8 truncation must build on arm64 (session 69's seat): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+    match isel_amd64(fu) {
+      Result.Err(e) => {
+        panic("the u8 truncation must build on amd64 (session 69's seat): " + e);
+      },
+      Result.Ok(_) => {},
+    }
+    // the float-source refusal, both isels, by name
+    let mut ps3: Vec[IrParam] = Vec.default();
+    ps3.push(IrParam { reg: 0, ty: IrTy.F64 });
+    let mut i3: Vec[Inst] = Vec.default();
+    i3.push(Inst { dst: 1, op: IrOp.Cast(IrTy.U8, Val.Reg(0)) });
+    let mut b3: Vec[IrBlock] = Vec.default();
+    b3.push(IrBlock { id: 0, params: Vec.default(), insts: i3, term: Term.Ret(Val.Reg(1)) });
+    let ff2 = IrFunc { name: "cfu", params: ps3, ret: IrTy.I64, ret_void: false, blocks: b3, next_reg: 2, reg_tys: irtys([IrTy.F64, IrTy.U8]), reg_lanes: vec_of([3u32, 0u32]), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+    match isel_amd64(ff2) {
+      Result.Ok(_) => {
+        panic("a float source under a u8 target must refuse on amd64");
+      },
+      Result.Err(e) => {
+        assert(str_contains(e, "outside the integer slice"));
+        assert(str_contains(e, "'u8'"));
+      },
+    }
+    match isel_arm64(ff2) {
+      Result.Ok(_) => {
+        panic("a float source under a u8 target must refuse on arm64");
+      },
+      Result.Err(e) => {
+        assert(str_contains(e, "outside the integer slice"));
+        assert(str_contains(e, "'u8'"));
+      },
+    }
+  }
+}
+// ---- slice H3: strings + print ------------------------------------------------------
+// the literal bytes ride their own read-only PT_LOAD at POOL_BASE;
+// the pool guards compare the pool top; nprint_str pins its bytes;
+// the fmt surface's honest gates name their cuts
+test "native seam H3: the string pool — the R segment at 0x500000, file-backed and congruent, the literals byte-exact" {
+  match build_native("tests/ir/native15.rho", "arm64") {
+    Result.Err(e) => {
+      panic("h3-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // three phdrs now: RX code, R pool, RW bss
+      assert(b[56] == 3 && b[57] == 0);
+      // the entry sits past all three (+232)
+      assert(b[24] == 232 && b[25] == 0 && b[26] == 64 && b[27] == 0);
+      // the pool phdr (second): PT_LOAD, flags R(4), vaddr 0x500000
+      let ph: usize = 64 + 56;
+      assert(b[ph] == 1 && b[ph + 1] == 0);
+      assert(b[ph + 4] == 4 && b[ph + 5] == 0 && b[ph + 6] == 0 && b[ph + 7] == 0);
+      assert(b[ph + 16] == 0 && b[ph + 17] == 0 && b[ph + 18] == 80 && b[ph + 19] == 0 && b[ph + 20] == 0);
+      // file-backed: filesz == memsz (the low words agree)
+      assert(b[ph + 32] == b[ph + 40] && b[ph + 33] == b[ph + 41] && b[ph + 34] == b[ph + 42] && b[ph + 35] == b[ph + 43]);
+      // 4096-aligned
+      assert(b[ph + 48] == 0 && b[ph + 49] == 16 && b[ph + 50] == 0 && b[ph + 51] == 0);
+      // p_offset congruent with p_vaddr (mod the page)
+      let poff = b[ph + 8] as i64 | b[ph + 9] as i64 << 8 | b[ph + 10] as i64 << 16 | b[ph + 11] as i64 << 24;
+      assert(poff % 4096 == 0);
+      // the FIRST-USE law: the pool's head literal is the let-bound
+      // "Hello, native world!" (the empty-literal offset law seats
+      // zero-length entries at 0 too — nothing reads them)
+      assert(img_str_at(b, poff as usize, "Hello, native world!"));
+      // the bss phdr rides third: RW at 0x600000
+      let bh: usize = 64 + 112;
+      assert(b[bh] == 1 && b[bh + 1] == 0);
+      assert(b[bh + 4] == 6);
+      assert(b[bh + 16] == 0 && b[bh + 18] == 96 && b[bh + 19] == 0);
+    },
+  }
+  // the amd64 twin carries the same container law
+  match build_native("tests/ir/native15.rho", "amd64") {
+    Result.Err(e) => {
+      panic("h3-amd64: " + e);
+    },
+    Result.Ok(b2) => {
+      assert(b2[56] == 3 && b2[57] == 0);
+      assert(b2[24] == 232 && b2[26] == 64);
+      let ph2: usize = 64 + 56;
+      assert(b2[ph2 + 4] == 4);
+      assert(b2[ph2 + 18] == 80);
+    },
+  }
+  // the pool-free images keep their historical shapes: native1 ONE
+  // segment, native12 TWO (the conditional link law held)
+  match build_native("tests/ir/native1.rho", "arm64") {
+    Result.Ok(b3) => {
+      assert(b3[56] == 1 && b3[57] == 0);
+    },
+    Result.Err(e3) => {
+      panic("h3-n1: " + e3);
+    },
+  }
+  match build_native("tests/ir/native12.rho", "arm64") {
+    Result.Ok(b4) => {
+      assert(b4[56] == 2 && b4[57] == 0);
+    },
+    Result.Err(e4) => {
+      panic("h3-n12: " + e4);
+    },
+  }
+}
+test "native rt H3: nprint_str pins its exact bytes on both ISAs" {
+  match rt_fn_bytes_amd64("nprint_str") {
+    Result.Err(e) => {
+      panic("nps-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // mov rdx,rsi; mov rsi,rdi; mov rdi,1; mov eax,1; syscall; ret
+      assert(len(b) == 21);
+      assert(b[0] == 72 && b[1] == 137 && b[2] == 242);
+      assert(b[3] == 72 && b[4] == 137 && b[5] == 254);
+      assert(b[6] == 72 && b[7] == 199 && b[8] == 199 && b[9] == 1 && b[10] == 0 && b[11] == 0 && b[12] == 0);
+      assert(b[13] == 184 && b[14] == 1 && b[15] == 0 && b[16] == 0 && b[17] == 0);
+      assert(b[18] == 15 && b[19] == 5);
+      assert(b[20] == 195);
+    },
+  }
+  match rt_fn_bytes_arm64("nprint_str") {
+    Result.Err(e) => {
+      panic("nps-arm64: " + e);
+    },
+    Result.Ok(w) => {
+      // mov x2,x1; mov x1,x0; movz x0,#1; movz x8,#64; svc #0; ret
+      assert(len(w) == 24);
+      assert(w[0] == 226 && w[1] == 3 && w[2] == 1 && w[3] == 170);
+      assert(w[4] == 225 && w[5] == 3 && w[6] == 0 && w[7] == 170);
+      assert(w[8] == 32 && w[9] == 0 && w[10] == 128 && w[11] == 210);
+      assert(w[12] == 8 && w[13] == 8 && w[14] == 128 && w[15] == 210);
+      assert(w[16] == 1 && w[17] == 0 && w[18] == 0 && w[19] == 212);
+      assert(w[20] == 192 && w[21] == 3 && w[22] == 95 && w[23] == 214);
+    },
+  }
+}
+test "native rt H3: the pool guards name the pool top (the H1b dead compare became the law)" {
+  // amd64 k.srelease with pool_top 0x500015: cmp rdi, imm32; jbe
+  // k.srelease calls fn_k.release — the shared builder needs both
+  let names = vec_of(["k.srelease", "k.release"]);
+  match rt_fns_bytes_amd64_pool(names, 5242901) {
+    Result.Err(e) => {
+      panic("guard-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // cmp rdi, imm32 = REX.W 81 /7 id; jbe rel32 — THE BOUNDARY
+      // POOL LAW: one-past-the-pool belongs to the pool side (jb
+      // sent the empty string of a zero-byte pool one byte past
+      // the segment — the counted-block path faulted)
+      assert(b[0] == 72 && b[1] == 129 && b[2] == 255);
+      assert(b[3] == 21 && b[4] == 0 && b[5] == 80 && b[6] == 0);
+      assert(b[7] == 15 && b[8] == 134);
+    },
+  }
+  // pool_top 0 keeps H1b's dead compare byte-identical
+  match rt_fns_bytes_amd64(names) {
+    Result.Ok(b2) => {
+      assert(b2[0] == 72 && b2[1] == 129 && b2[2] == 255 && b2[3] == 0 && b2[4] == 0 && b2[5] == 0 && b2[6] == 0);
+    },
+    Result.Err(e2) => {
+      panic("guard0-amd64: " + e2);
+    },
+  }
+  // arm64 k.sretain with a pool: movz x9; movk x9 (lsl 16); cmp x0,x9
+  let names2 = vec_of(["k.sretain", "k.release", "k.retain"]);
+  match rt_fns_bytes_arm64_pool(names2, 5242901) {
+    Result.Err(e) => {
+      panic("guard-arm64: " + e);
+    },
+    Result.Ok(w) => {
+      // movz x9,#0x15 = D28002A9
+      assert(w[0] == 169 && w[1] == 2 && w[2] == 128 && w[3] == 210);
+      // movk x9,#0x50,lsl#16 = F2A00A09
+      assert(w[4] == 9 && w[5] == 10 && w[6] == 160 && w[7] == 242);
+      // cmp x0,x9 = EB09001F
+      assert(w[8] == 31 && w[9] == 0 && w[10] == 9 && w[11] == 235);
+      // b.LS (cond 9, the boundary law's arm64 seat — lo was the
+      // strict form) rides the branch's low nibble
+      assert((w[12] & 15) == 9);
+    },
+  }
+  // the pool cap refuses by name
+  let big = make([]u8, 1048577, 0);
+  match elf_static_pool(EM_X86_64, big, big, 0) {
+    Result.Ok(_) => {
+      panic("the pool cap must refuse");
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "1MiB budget"));
+    },
+  }
+}
+test "native rt H3 cut 4: the fd-2 printer twins pin the fd law on both ISAs" {
+  // the fd-parameterized cores: the fd-1 twins stay
+  // byte-identical (their shape rows already pin them); the _err
+  // twins carry fd 2 into the syscall seat — amd64
+  // mov rdi,2 + mov eax,1 (48 C7 C7 02 00 00 00 B8 01 ..)
+  // before the write syscall; arm64 movz x0,#2 (0xD2800040) +
+  // movz x8,#64 (0xD2800808) — with their OWN label names (one
+  // builder binds labels globally: rt_pe/rt_qe beside rt_pi/
+  // rt_pu)
+  match rt_fn_bytes_amd64("nprint_i64_err") {
+    Result.Err(e) => {
+      panic("ie-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // the sign block still rides (NEG + the 45 store), the fd
+      // load is the REX.W imm32 form (48 C7 C7 02 .. = mov
+      // rdi,2), then mov eax,1 + the write syscall
+      if !has_bytes(b, kb(vec_of([72u8, 199u8, 199u8, 2u8, 0u8, 0u8, 0u8, 184u8, 1u8, 0u8, 0u8, 0u8, 15u8, 5u8]))) {
+        panic("A1");
+      }
+    },
+  }
+  match rt_fn_bytes_amd64("nprint_u64_err") {
+    Result.Err(e) => {
+      panic("ue-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      if !has_bytes(b, kb(vec_of([72u8, 199u8, 199u8, 2u8, 0u8, 0u8, 0u8, 184u8, 1u8, 0u8, 0u8, 0u8, 15u8, 5u8]))) {
+        panic("A2");
+      }
+    },
+  }
+  match rt_fn_bytes_arm64("nprint_i64_err") {
+    Result.Err(e) => {
+      panic("ie-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // movz x0,#2; mov x1,x9; movz x8,#64; svc — the fd word
+      // is the cut's whole delta
+      if !has_words(b, vec_of([3531604032u32, 2852717537u32, 3531606024u32])) {
+        panic("A3");
+      }
+    },
+  }
+  match rt_fn_bytes_arm64("nprint_u64_err") {
+    Result.Err(e) => {
+      panic("ue-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      if !has_words(b, vec_of([3531604032u32, 2852717537u32, 3531606024u32])) {
+        panic("A4");
+      }
+    },
+  }
+  // the fd-1 twins stay byte-identical: the shape rows pin
+  // their bytes, and here the DELTA is the law — an _err twin
+  // differs from its fd-1 twin ONLY in the fd word's imm16 low
+  // byte (1 vs 2)
+  match rt_fn_bytes_arm64("nprint_i64") {
+    Result.Err(e) => {
+      panic("i1-arm64: " + e);
+    },
+    Result.Ok(b1) => {
+      match rt_fn_bytes_arm64("nprint_i64_err") {
+        Result.Err(e) => {
+          panic("ie2-arm64: " + e);
+        },
+        Result.Ok(b2) => {
+          assert(len(b1) as i32 == len(b2) as i32);
+          let mut deltas: i32 = 0;
+          let mut i: usize = 0;
+          while i < len(b1) as usize {
+            if b1[i] != b2[i] {
+              deltas = deltas + 1;
+            }
+            i = i + 1;
+          }
+          // the fd imm16's low byte only (1 vs 2)
+          if deltas != 1 {
+            panic("A5");
+          }
+        },
+      }
+    },
+  }
+}
+test "native rt H3 cut 6a: the pad core pins its law on both ISAs" {
+  // npad(base, len, cnt) — the tail slice of a pooled spaces run,
+  // clamped by ONE unsigned compare. amd64: cmp rdx,rsi / ja
+  // .out / mov r8,rsi / sub r8,rdx / lea rsi,[rdi+r8] / mov
+  // rdi,fd / mov eax,1 / syscall / .out: ret; arm64: cmp x2,x1 /
+  // b.hi .out / sub x3,x1,x2 / add x1,x0,x3 / movz x0,fd / movz
+  // x8,#64 / svc / .out: ret — every constant COMPUTED from the
+  // mnemonics' own laws (the cut-2 lesson), the ja rel32 = 24 and
+  // the b.hi imm19 = 6 words resolved by layout
+  match rt_fn_bytes_amd64("npad") {
+    Result.Err(e) => {
+      panic("np-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      if !has_bytes(b, kb(vec_of([72u8, 57u8, 242u8, 15u8, 135u8, 24u8, 0u8, 0u8, 0u8, 73u8, 137u8, 240u8, 73u8, 41u8, 208u8, 74u8, 141u8, 52u8, 7u8, 72u8, 199u8, 199u8, 1u8, 0u8, 0u8, 0u8, 184u8, 1u8, 0u8, 0u8, 0u8, 15u8, 5u8, 195u8]))) {
+        panic("N1");
+      }
+    },
+  }
+  match rt_fn_bytes_amd64("npad_err") {
+    Result.Err(e) => {
+      panic("npe-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // the fd seat's imm32 is the only delta (1 -> 2)
+      if !has_bytes(b, kb(vec_of([72u8, 57u8, 242u8, 15u8, 135u8, 24u8, 0u8, 0u8, 0u8, 73u8, 137u8, 240u8, 73u8, 41u8, 208u8, 74u8, 141u8, 52u8, 7u8, 72u8, 199u8, 199u8, 2u8, 0u8, 0u8, 0u8, 184u8, 1u8, 0u8, 0u8, 0u8, 15u8, 5u8, 195u8]))) {
+        panic("N2");
+      }
+    },
+  }
+  match rt_fn_bytes_arm64("npad") {
+    Result.Err(e) => {
+      panic("np-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // cmp x2,x1; b.hi .out(+6w); sub x3,x1,x2; add x1,x0,x3;
+      // movz x0,#1; movz x8,#64; svc; ret
+      if !has_words(b, vec_of([3942711391u32, 1409286344u32, 3405905955u32, 2332229633u32, 3531604000u32, 3531606024u32, 3556769793u32, 3596551104u32])) {
+        panic("N3");
+      }
+    },
+  }
+  match rt_fn_bytes_arm64("npad_err") {
+    Result.Err(e) => {
+      panic("npe-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // the fd word is the only delta (movz x0,#1 -> #2)
+      if !has_words(b, vec_of([3942711391u32, 1409286344u32, 3405905955u32, 2332229633u32, 3531604032u32, 3531606024u32, 3556769793u32, 3596551104u32])) {
+        panic("N4");
+      }
+    },
+  }
+}
+test "native rt H3 cut 6b: the digit-count and zero-fill cores pin their laws on both ISAs" {
+  // ndigits: count=1 + (sig: sign) then the unsigned div-by-10
+  // walk — amd64 r11 the count / rax running / rcx the 10; arm64
+  // x11 the count / x10 running / x13 the 10 (every constant
+  // computed from the mnemonics' laws; the i64 twin's sign block
+  // = test/jns/add r11,1/neg and cmp/b.pl/add/sub)
+  match rt_fn_bytes_amd64("ndigits_i64") {
+    Result.Err(e) => {
+      panic("di-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // mov r11,1; mov rax,rdi; test; jns; add r11,1; neg; mov rcx,10
+      if !has_bytes(b, kb(vec_of([73u8, 199u8, 195u8, 1u8, 0u8, 0u8, 0u8, 72u8, 137u8, 248u8, 72u8, 133u8, 192u8, 15u8, 137u8, 7u8, 0u8, 0u8, 0u8]))) {
+        panic("D1");
+      }
+    },
+  }
+  match rt_fn_bytes_arm64("ndigits_i64") {
+    Result.Err(e) => {
+      panic("di-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // mov x10,x0; movz x11,1; cmp x10,zr; b.pl +2w
+      if !has_words(b, vec_of([2852127722u32, 3531604011u32, 3944677727u32, 1409286245u32])) {
+        panic("D2");
+      }
+    },
+  }
+  // the zfill cores: the three-write law (sign, pooled zero
+  // tail, digits) — pin the arm64 prologue (the register
+  // seating) and the zero-tail clamp+slice; the '-' byte seats
+  // at [sp,#32], clear of every park slot (the first-exec
+  // catch: [sp,#30] landed inside the pad slot's high byte and
+  // a negative value's own sign write clobbered its pad)
+  match rt_fn_bytes_arm64("nprint_i64_z") {
+    Result.Err(e) => {
+      panic("zi-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // x8=zp, x9=zl, x10=sp-1 cursor, x4=sp-1 top, x12=v, x11=0
+      if !has_words(b, vec_of([2852258792u32, 2852324329u32, 2432697322u32, 3506439498u32, 2432697316u32, 3506439300u32, 2852127724u32, 3531603979u32])) {
+        panic("Z1");
+      }
+      // write2: x2=pad; cmp x2,x9(zl); b.hs skip; off=zl-pad; src=zp+off
+      if !has_words(b, vec_of([2852193250u32, 3943235679u32, 1409286338u32, 3405906213u32, 2332360961u32])) {
+        panic("Z2");
+      }
+    },
+  }
+  match rt_fn_bytes_amd64("nprint_i64_z") {
+    Result.Err(e) => {
+      panic("zi-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // the parks: sub rsp,32 (clear of the digit buffer) then
+      // the four pushes (50/53/51/52 opcode bytes with the REX.B
+      // 65 for r8/r9)
+      if !has_bytes(b, kb(vec_of([72u8, 131u8, 236u8, 32u8, 87u8, 65u8, 80u8, 65u8, 81u8, 86u8]))) {
+        panic("Z3");
+      }
+    },
+  }
+}
+test "native rt H3 cut 6c: the base cores pin their laws on both ISAs" {
+  // the unrefusal itself: x/X/o/b build on both ISAs now (these
+  // rows left the honest-gate block — its fixed fuel exhausted
+  // once the base family built for real; each block carries its
+  // own budget)
+  match build_native("tests/ir/native29.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the base directive must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native29.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the base directive must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  // ndigits_base: count=1 then the unsigned div-by-BASE walk —
+  // the DIVISOR rides the second arg (rsi/x1), not the baked 10:
+  // amd64 mov r11,1 / mov rax,rdi / mov rcx,rsi; arm64 mov x10,x0
+  // / movz x11,#1 / mov x13,x1
+  match rt_fn_bytes_amd64("ndigits_base") {
+    Result.Err(e) => {
+      panic("db-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      if !has_bytes(b, kb(vec_of([73u8, 199u8, 195u8, 1u8, 0u8, 0u8, 0u8, 72u8, 137u8, 248u8, 72u8, 137u8, 241u8]))) {
+        panic("B1");
+      }
+    },
+  }
+  match rt_fn_bytes_arm64("ndigits_base") {
+    Result.Err(e) => {
+      panic("db-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      if !has_words(b, vec_of([2852127722u32, 3531604011u32, 2852193261u32])) {
+        panic("B2");
+      }
+    },
+  }
+  // the letter-offset law: d >= 10 seats 'A'/'a' past '0'+10 —
+  // offset 39 lower, 7 upper, picked by a test+branch on the
+  // upper flag BEFORE the walk (upper is dead in rdx/x2 after)
+  match rt_fn_bytes_amd64("nprint_bits") {
+    Result.Err(e) => {
+      panic("bi-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // mov r11,39; test rdx,rdx; je +7; mov r11,7
+      if !has_bytes(b, kb(vec_of([73u8, 199u8, 195u8, 39u8, 0u8, 0u8, 0u8, 72u8, 133u8, 210u8, 15u8, 132u8, 7u8, 0u8, 0u8, 0u8, 73u8, 199u8, 195u8, 7u8, 0u8, 0u8, 0u8]))) {
+        panic("B3");
+      }
+    },
+  }
+  match rt_fn_bytes_arm64("nprint_bits") {
+    Result.Err(e) => {
+      panic("bi-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // movz x14,#39; cbz x2,+2w; movz x14,#7
+      if !has_words(b, vec_of([3531605230u32, 3019898946u32, 3531604206u32])) {
+        panic("B4");
+      }
+      // the rem<10 test rides SUBS #10 (SIGNED b.lt — the diff
+      // goes negative): 0xF100296B. The helper's first draft
+      // carried a garbage base that fired SIGILL at its first
+      // caller (this cut) — the latent-defect law pinned
+      if !has_words(b, vec_of([4043319659u32])) {
+        panic("B4b");
+      }
+    },
+  }
+  // the zero-fill parks: amd64 sub rsp,32 + the four pushes
+  // (zp, zl, w, the alignment filler — the 64-byte shape keeps
+  // the digit buffer clear, cut 6b's park law); arm64 the
+  // 32-byte frame at 16-aligned sp (zp/zl/w + the filler)
+  match rt_fn_bytes_amd64("nprint_bits_z") {
+    Result.Err(e) => {
+      panic("bz-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      if !has_bytes(b, kb(vec_of([72u8, 131u8, 236u8, 32u8, 65u8, 80u8, 65u8, 81u8, 81u8, 86u8]))) {
+        panic("B5");
+      }
+    },
+  }
+  match rt_fn_bytes_arm64("nprint_bits_z") {
+    Result.Err(e) => {
+      panic("bz-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // sub sp,sp,#32; str x4/zp,[sp]; str x5/zl,[sp,#8]; str
+      // x3/w,[sp,#16]; str x1,[sp,#24] (STR X's imm12 rides the
+      // byte offset /8 — the scaled law)
+      if !has_words(b, vec_of([3506471935u32, 4177527780u32, 4177528805u32, 4177529827u32, 4177530849u32])) {
+        panic("B6");
+      }
+    },
+  }
+}
+test "native rt H3 cut 7a: the render-into-buffer cores pin their laws on both ISAs" {
+  // H3 cut 7b's unrefusal rows ride here (the honest-gate
+  // block's fuel law, the 6b lesson): the format verb's plain
+  // holes build on both ISAs
+  match build_native("tests/ir/native20.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the format verb must build now: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native20.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the format verb must build now (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  // nsprint_i64: the digit walk into the red zone with NO write —
+  // amd64 lea r10,[rsp-1]; mov rax,rdi; mov r11,0; test; jns +7
+  // (skipping add r11,1 + neg); arm64 the x10 cursor / x12
+  // running / x11 sign seating (every word computed from the
+  // mnemonics' laws, cross-checked against the proven 6b pins)
+  match rt_fn_bytes_amd64("nsprint_i64") {
+    Result.Err(e) => {
+      panic("si-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      // lea r10,[rsp-1] rides the SIB form (an rsp base needs
+      // one — 5 bytes); the jns skips mov r11,1 (7) + neg (3)
+      if !has_bytes(b, kb(vec_of([76u8, 141u8, 84u8, 36u8, 255u8, 72u8, 137u8, 248u8, 73u8, 199u8, 195u8, 0u8, 0u8, 0u8, 0u8, 72u8, 133u8, 192u8, 15u8, 137u8, 10u8, 0u8, 0u8, 0u8, 73u8, 199u8, 195u8, 1u8, 0u8, 0u8, 0u8, 72u8, 247u8, 216u8]))) {
+        panic("S1");
+      }
+      // the sign tail: test r11,r11; je +9 (skipping dec r10 +
+      // movb [r10],45); the '-' seats BELOW the digits
+      if !has_bytes(b, kb(vec_of([77u8, 133u8, 219u8, 15u8, 132u8, 5u8, 0u8, 0u8, 0u8, 65u8, 198u8, 66u8, 0u8, 45u8]))) {
+        panic("S2");
+      }
+    },
+  }
+  match rt_fn_bytes_arm64("nsprint_i64") {
+    Result.Err(e) => {
+      panic("si-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      if !has_words(b, vec_of([2432697322u32, 3506439498u32, 2852127724u32, 3531603979u32, 3944677791u32, 1409286245u32])) {
+        panic("S3");
+      }
+    },
+  }
+  // nsprint_bits: the letter-offset law rides identically (39
+  // lower / 7 upper, picked before the walk)
+  match rt_fn_bytes_amd64("nsprint_bits") {
+    Result.Err(e) => {
+      panic("sb-amd64: " + e);
+    },
+    Result.Ok(b) => {
+      if !has_bytes(b, kb(vec_of([73u8, 199u8, 195u8, 39u8, 0u8, 0u8, 0u8, 72u8, 133u8, 210u8, 15u8, 132u8, 7u8, 0u8, 0u8, 0u8, 73u8, 199u8, 195u8, 7u8, 0u8, 0u8, 0u8]))) {
+        panic("S4");
+      }
+    },
+  }
+}

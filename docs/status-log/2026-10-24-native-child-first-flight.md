@@ -416,3 +416,26 @@ a red pin cannot join tests/. The registration is the
 deliverable: the next session opens the arc with the trap class
 named, the acceptance fixed (json/props2 as the conversion's
 own canaries), and the canary re-pin scoped once.
+
+### Session 104 (cont., ~07:0x): THE FILE-SIZE LAW'S WORST TEST FILE SPLIT — battery_native 9,846 → lib + six bands
+
+The audit's file-size sweep found battery_native.rho at 9,846
+lines (the doc's own violator list, still growing); lower/check
+are registered NOT pure-movable (the ck/lw state threads — the
+modernization wave's work) but a TEST file's rows are independent
+blocks: the split is pure moves. THE SHAPE: the 32 module-level
+builders moved verbatim to battery_native_lib.rho (one visibility
+edit, fn→pub fn, the iselh precedent at battery scale) and the
+151 rows split into six files of ≤1,755 lines importing the
+builders per-symbol by bare stem (the split laws' own form).
+THE SPLIT'S OWN FIND, first flight: the original interleaved
+MID-FILE use blocks (line 1789's isel_module_rt_amd64 among
+them) — a preamble cut at the first non-use line starves later
+bands; the fix hoists the WHOLE use-list into every file (an
+unused binding is harmless where a missing one is a refusal).
+Proofs: the six bands 36+35+19+15+20+26 = 151/151 green on the
+gate's fuel, selftest 2277/0, tests 443/443, the child re-minted
+(INC_VTAG re-keyed — battery files fold the tag), inc-pair GREEN
+whole, and the battery set re-flown. development.md's violator
+list drops battery_native (lower.rho 13.1k now the worst, its
+split still the registered modernization wave's own).
