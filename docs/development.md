@@ -37,7 +37,12 @@ across its whole window (`tools/selfcli_lock.sh`): concurrent
 rho-self calls now serialize instead of corrupting each other; a
 stale holder self-heals; a stuck one fails LOUD after
 `RHO_SELFCLI_WAIT` seconds (default 600) with exit 75.
-`tools/selfcli_collision_test.sh` is the standing proof.
+`tools/selfcli_collision_test.sh` is the standing proof. The request
+channel's CRLF law — a writer ending its lines `\r\n` must parse
+byte-identically to the LF form (`split_lines`' per-line `\r` strip) —
+rides its own standing proof, `tools/selfcli_crlf_test.sh` (session 104:
+the strip had zero coverage, and a stray one-byte edit that
+dead-conditioned it left the whole suite green).
 
 ## Verbs
 

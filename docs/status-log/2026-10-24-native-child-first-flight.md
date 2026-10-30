@@ -1237,3 +1237,22 @@ and a stub miss decodes + replays (native_replay_stub) with
 CUT 2's registered decode belt. The seq fallback refuses on
 stub roads (it would isel stubs). Two batteries grew (skip-scan
 + replay rows).
+
+### Session 104 (2026-10-31, 01:33-): the stray split_lines edit reviewed — reverted, the CRLF law pinned
+
+The tree carried one uncommitted byte: zz_selfcli's split_lines
+strip compared against 10 instead of 13 — a dead condition by
+construction (a piece cut at the \n can never end in 10), so
+every CRLF-written request would misparse whole (the verb
+arrives "build\r", the driver refuses as unknown verb). Never a
+lawful form in history (the tree-edit harness's needle wants
+"== 13 {" exactly once — the stray edit broke that too);
+reverted to f181751's landed bytes. The coverage hole the
+incident exposed, closed: the strip had ZERO tests (every
+in-tree writer ends lines \n), so
+tools/selfcli_crlf_test.sh joins the harness family — the LF
+baseline through the interpreted self road, then the same
+request written \r\n whose artifact must be byte-identical and
+exec 7; proven both directions (red on the stray edit, green
+after the revert). Registered in development.md beside the
+collision proof.
