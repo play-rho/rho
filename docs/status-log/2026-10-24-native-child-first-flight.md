@@ -439,3 +439,19 @@ gate's fuel, selftest 2277/0, tests 443/443, the child re-minted
 whole, and the battery set re-flown. development.md's violator
 list drops battery_native (lower.rho 13.1k now the worst, its
 split still the registered modernization wave's own).
+
+### Session 104 (cont., ~04:2x): battery_wasm joined the split — the size law's second test-file violator
+
+The same pure-move discipline, the smaller case: battery_wasm.rho
+at 2,152 lines (over the law, never named in the doc's list —
+the sweep's own catch) split into 1,083 + 1,158: the kernel-test
+builders were already pub and import by bare stem from the first
+band (ktest_fn's family, wkld, wrun_one); the second band keeps
+its own sprint-wrap and has_seq helpers private; rows moved
+verbatim, the use-list hoists whole. 15+12 = 27 rows green, the
+child re-minted, INC_VTAG re-keyed, inc-pair GREEN, the battery
+set re-flown. The size law's remaining violators are all
+compiler sources whose splits the docs register as the
+modernization wave's REAL refactoring (lower 13.1k, check 9.3k,
+driver 7.3k, check_stmt.c 5.4k, the isel siblings) — no
+pure-movable file remains over the law.

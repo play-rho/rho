@@ -1,0 +1,1158 @@
+// battery_wasm_v2 — the wasm battery's second band (the file-size
+// law's split, session 104): rows moved VERBATIM out of
+// battery_wasm.rho (2,152 lines -> two files); the builders were
+// already pub and import by bare stem, the split laws' own form;
+// the use-list hoists whole (the native split's own law — an
+// unused binding is harmless where a missing one is a refusal).
+use lex;
+use diag;
+use backends.wasm;
+use backends.wasm.WOp;
+use backends.wasm.emit_wat;
+use backends.wasm.OpBytes;
+use backends.wasm.instr;
+use backends.wasm.ValT;
+use backends.wasm.WType;
+use backends.wasm.WInstr;
+use backends.wasm.WImport;
+use backends.wasm.WFunc;
+use backends.wasm.WExport;
+use backends.wasm.WElem;
+use backends.wasm.WData;
+use backends.wasm.WModule;
+use backends.wasm.WRun;
+use backends.wasm.ExpKind;
+use backends.wasm.wmod_new;
+use backends.wasm.write;
+use backends.wasm.load;
+use backends.wasm.wasm_run;
+use backends.wasm.op_bytes;
+use backends.wasm.op_from_bytes;
+use backends.wasm.kernel_install;
+use backends.wasm.KIds;
+use backends.wasm.knew;
+use backends.wasm.f64_of_bits;
+use backends.wasm.f64_of_f32_bits;
+use check;
+use parse;
+use modsys;
+use comptime;
+use ir;
+use ir.assign_es;
+use backends;
+use driver;
+use fmt;
+use runner;
+use lex.TokKind;
+use lex.Span;
+use lex.Token;
+use lex.ScanOut;
+use lex.Comment;
+use ty.Ty;
+use parse.Node;
+use parse.NodeKind;
+use parse.ParsedFile;
+use parse.Param;
+use parse.GParam;
+use parse.Field;
+use parse.VariantDef;
+use ir.Val;
+use ir.IrParam;
+use ir.IrBlock;
+use ir.IrTy;
+use ir.BinKind;
+use ir.CmpKind;
+use ir.IrOp;
+use ir.Term;
+use driver.Cli;
+use modsys.Module;
+use modsys.Binding;
+use modsys.Graph;
+use check.Ck;
+use check.GInst;
+use check.StaticSym;
+use check.CVal;
+use backends.wasm.K_HDR_BYTES;
+use ir.Layout;
+use ir.Layouts;
+use check.FnSym;
+use check.ModSyms;
+use check.Sem;
+use check.TypeSym;
+use std.collections.Vec;
+use battery_stmt.str_contains;
+use battery_wasm.ktest_fn;
+use battery_wasm.ktest_fn_i64;
+use battery_wasm.ktest_fn_f64;
+use battery_wasm.wkld;
+use battery_wasm.wrun_one;
+
+test "kernel strequal: content equality over the pool" {
+  let mut m = wmod_new();
+  let ids = kernel_install(mut m, 0);
+  // 1) eq; 2) len-differ -> 0; 3) prefix equal same len -> 1
+  let mut body: Vec[WInstr] = Vec.default();
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.Call, ids.strequal as u64));
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.I32Const, 4100));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.Call, ids.strequal as u64));
+  body.push(instr(WOp.I32Eqz, 0));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.I32Shl, 0));
+  body.push(instr(WOp.I32Add, 0));
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.I32Const, 4100));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.Call, ids.strequal as u64));
+  body.push(instr(WOp.I32Const, 4));
+  body.push(instr(WOp.I32Mul, 0));
+  body.push(instr(WOp.I32Add, 0));
+  ktest_fn(mut m, "scenario", mut body, 0, 0);
+  let mut b1: Vec[u8] = Vec.default();
+  b1.push(102);
+  b1.push(111);
+  b1.push(111);
+  let d1 = WData { offset: 4096, bytes: b1 };
+  m.datas.push(d1);
+  let mut b2: Vec[u8] = Vec.default();
+  b2.push(102);
+  b2.push(111);
+  let d2 = WData { offset: 4100, bytes: b2 };
+  m.datas.push(d2);
+  let ld = wkld(m);
+  assert((wrun_one(ld, "scenario", Vec.default()) as u32) as i32 == 7);
+}
+test "kernel string prims: eq, cat, in-place append, slice, release" {
+  let mut m = wmod_new();
+  let ids = kernel_install(mut m, 0);
+  let mut body: Vec[WInstr] = Vec.default();
+  // strequal bits: eq, len-differ, prefix+same-len
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.Call, ids.strequal as u64));
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.I32Const, 4100));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.Call, ids.strequal as u64));
+  body.push(instr(WOp.I32Eqz, 0));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.I32Shl, 0));
+  body.push(instr(WOp.I32Add, 0));
+  // strcat2 into local 1 (a counted block; data at base+24)
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.I32Const, 4104));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.Call, ids.strcat2 as u64));
+  body.push(instr(WOp.LocalSet, 1));
+  // len@data-8 == 4 -> bit 2
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 8));
+  body.push(instr(WOp.I32Sub, 0));
+  body.push(instr(WOp.I32Load, 0));
+  body.push(instr(WOp.I32Const, 4));
+  body.push(instr(WOp.I32Eq, 0));
+  body.push(instr(WOp.I32Const, 4));
+  body.push(instr(WOp.I32Mul, 0));
+  body.push(instr(WOp.I32Add, 0));
+  // byte at data+3 == 'o' -> bit 3
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.I32Add, 0));
+  body.push(instr(WOp.I32Load8U, 0));
+  body.push(instr(WOp.I32Const, 111));
+  body.push(instr(WOp.I32Eq, 0));
+  body.push(instr(WOp.I32Const, 8));
+  body.push(instr(WOp.I32Mul, 0));
+  body.push(instr(WOp.I32Add, 0));
+  // rc@data-24 == 1 (the expression's +1) -> bit 4
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 24));
+  body.push(instr(WOp.I32Sub, 0));
+  body.push(instr(WOp.I32Load, 0));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.I32Eq, 0));
+  body.push(instr(WOp.I32Const, 16));
+  body.push(instr(WOp.I32Mul, 0));
+  body.push(instr(WOp.I32Add, 0));
+  // append "foo"+"fo" in place: same pointer, len 6 -> bit 5
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 4));
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.Call, ids.append as u64));
+  body.push(instr(WOp.LocalSet, 2));
+  body.push(instr(WOp.LocalGet, 2));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Eq, 0));
+  body.push(instr(WOp.LocalGet, 2));
+  body.push(instr(WOp.I32Const, 8));
+  body.push(instr(WOp.I32Sub, 0));
+  body.push(instr(WOp.I32Load, 0));
+  body.push(instr(WOp.I32Const, 6));
+  body.push(instr(WOp.I32Eq, 0));
+  body.push(instr(WOp.I32And, 0));
+  body.push(instr(WOp.I32Const, 32));
+  body.push(instr(WOp.I32Mul, 0));
+  body.push(instr(WOp.I32Add, 0));
+  // slice_copy "foo"[1..3] = "oo" -> bit 6
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.Call, ids.slice_copy as u64));
+  body.push(instr(WOp.LocalSet, 3));
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.I32Const, 8));
+  body.push(instr(WOp.I32Sub, 0));
+  body.push(instr(WOp.I32Load, 0));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.I32Eq, 0));
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.I32Load8U, 0));
+  body.push(instr(WOp.I32Const, 111));
+  body.push(instr(WOp.I32Eq, 0));
+  body.push(instr(WOp.I32And, 0));
+  body.push(instr(WOp.I32Const, 64));
+  body.push(instr(WOp.I32Mul, 0));
+  body.push(instr(WOp.I32Add, 0));
+  // srelease frees the blocks; on a pool pointer it no-ops -> bit 7
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.Call, ids.srelease as u64));
+  body.push(instr(WOp.LocalGet, 2));
+  body.push(instr(WOp.Call, ids.srelease as u64));
+  body.push(instr(WOp.I32Const, 4096));
+  body.push(instr(WOp.Call, ids.srelease as u64));
+  body.push(instr(WOp.I32Const, 128));
+  body.push(instr(WOp.I32Add, 0));
+  ktest_fn(mut m, "scenario", mut body, 0, 4);
+  // the pool: "foo" 4096, "fo" 4100, "o" 4104
+  let mut b1: Vec[u8] = Vec.default();
+  b1.push(102);
+  b1.push(111);
+  b1.push(111);
+  let d1 = WData { offset: 4096, bytes: b1 };
+  m.datas.push(d1);
+  let mut b2: Vec[u8] = Vec.default();
+  b2.push(102);
+  b2.push(111);
+  let d2 = WData { offset: 4100, bytes: b2 };
+  m.datas.push(d2);
+  let mut b3: Vec[u8] = Vec.default();
+  b3.push(111);
+  let d3 = WData { offset: 4104, bytes: b3 };
+  m.datas.push(d3);
+  let ld = wkld(m);
+  assert((wrun_one(ld, "scenario", Vec.default()) as u32) as i32 == 255);
+}
+test "kernel bignum probes: cmp, mul10, shl, post-mortem" {
+  let mut m = wmod_new();
+  let ids = kernel_install(mut m, 0);
+  // t_cmp(a, b): set64(R,a); set64(S,b); bn_cmp(R,S)
+  let mut c1: Vec[WInstr] = Vec.default();
+  c1.push(instr(WOp.I32Const, 4096));
+  c1.push(instr(WOp.LocalGet, 0));
+  c1.push(instr(WOp.Call, ids.bn_set64 as u64));
+  c1.push(instr(WOp.I32Const, 4256));
+  c1.push(instr(WOp.LocalGet, 1));
+  c1.push(instr(WOp.Call, ids.bn_set64 as u64));
+  c1.push(instr(WOp.I32Const, 4096));
+  c1.push(instr(WOp.I32Const, 4256));
+  c1.push(instr(WOp.Call, ids.bn_cmp as u64));
+  ktest_fn_i64(mut m, "t_cmp", mut c1, 2);
+  // t_mul10(v, times): set64(R,v); mul10 xN; limb0 + limb1<<32
+  let mut c2: Vec[WInstr] = Vec.default();
+  c2.push(instr(WOp.I32Const, 4096));
+  c2.push(instr(WOp.LocalGet, 0));
+  c2.push(instr(WOp.Call, ids.bn_set64 as u64));
+  c2.push(instr(WOp.LocalGet, 1));
+  c2.push(instr(WOp.If, 0));
+  c2.push(instr(WOp.I32Const, 4096));
+  c2.push(instr(WOp.Call, ids.bn_mul10 as u64));
+  c2.push(instr(WOp.End, 0));
+  c2.push(instr(WOp.I32Const, 4096));
+  c2.push(instr(WOp.I32Load, 0));
+  c2.push(instr(WOp.I32Const, 4096));
+  c2.push(instr(WOp.I32Const, 4));
+  c2.push(instr(WOp.I32Add, 0));
+  c2.push(instr(WOp.I32Load, 0));
+  c2.push(instr(WOp.I64ExtendI32U, 0));
+  c2.push(instr(WOp.I64Const, 32));
+  c2.push(instr(WOp.I64Shl, 0));
+  c2.push(instr(WOp.I64ExtendI32U, 0));
+  c2.push(instr(WOp.I64Or, 0));
+  ktest_fn_i64(mut m, "t_mul10", mut c2, 2);
+  // t_shl(v, bits): set64(R,v); shl(R,bits); limb1
+  let mut c3: Vec[WInstr] = Vec.default();
+  c3.push(instr(WOp.I32Const, 4096));
+  c3.push(instr(WOp.LocalGet, 0));
+  c3.push(instr(WOp.Call, ids.bn_set64 as u64));
+  c3.push(instr(WOp.I32Const, 4096));
+  c3.push(instr(WOp.LocalGet, 1));
+  c3.push(instr(WOp.Call, ids.bn_shl as u64));
+  c3.push(instr(WOp.I32Const, 4100));
+  c3.push(instr(WOp.I32Load, 0));
+  ktest_fn_i64(mut m, "t_shl", mut c3, 2);
+  // t_after(v): print_f64(0,v); S limb0 (post-mortem)
+  let mut c4: Vec[WInstr] = Vec.default();
+  c4.push(instr(WOp.I32Const, 0));
+  c4.push(instr(WOp.LocalGet, 0));
+  c4.push(instr(WOp.Call, ids.print_f64 as u64));
+  c4.push(instr(WOp.I32Const, 4256));
+  c4.push(instr(WOp.I32Load, 0));
+  ktest_fn_f64(mut m, "t_after", mut c4, 1);
+  let ld = wkld(m);
+  let mut a1: Vec[u64] = Vec.default();
+  a1.push(342);
+  a1.push(8);
+  assert((wrun_one(ld, "t_cmp", a1) as u32) as i32 == 1);
+  let mut a2: Vec[u64] = Vec.default();
+  a2.push(10);
+  a2.push(4);
+  assert((wrun_one(ld, "t_cmp", a2) as u32) as i32 == 1);
+  let mut a3: Vec[u64] = Vec.default();
+  a3.push(2);
+  a3.push(4);
+  assert((wrun_one(ld, "t_cmp", a3) as u32) as i32 == -1);
+  let mut a4: Vec[u64] = Vec.default();
+  a4.push(7);
+  a4.push(7);
+  assert((wrun_one(ld, "t_cmp", a4) as u32) as i32 == 0);
+  let mut m1: Vec[u64] = Vec.default();
+  m1.push(8);
+  m1.push(0);
+  assert(wrun_one(ld, "t_mul10", m1) == 8);
+  let mut m2: Vec[u64] = Vec.default();
+  m2.push(8);
+  m2.push(1);
+  assert(wrun_one(ld, "t_mul10", m2) == 80);
+  let mut m3: Vec[u64] = Vec.default();
+  m3.push(429496729);
+  m3.push(2);
+  assert(wrun_one(ld, "t_mul10", m3) == 4294967290);
+  let mut s1: Vec[u64] = Vec.default();
+  s1.push(48);
+  s1.push(0);
+  assert((wrun_one(ld, "t_shl", s1) as u32) as i32 == 0);
+  // 123456789.0: S ends at 2e9, R remainder in [0, 2e9)
+  let mut av: Vec[u64] = Vec.default();
+  av.push(4728057454347157504);
+  assert((wrun_one(ld, "t_after", av) as u32) as i32 == 2000000000);
+  let mut s2: Vec[u64] = Vec.default();
+  s2.push(1);
+  s2.push(40);
+  assert((wrun_one(ld, "t_shl", s2) as u32) as i32 == 256);
+}
+test "kernel float printer: exact round-trip text of 15 values" {
+  let mut m = wmod_new();
+  kernel_install(mut m, 0);
+  let ld = wkld(m);
+  // (bits, expected text) — the exact round-trip law
+  let mut bits = make([]u64, 15, 0);
+  // 2.5
+  bits[0] = 4612811918334230528;
+  // 0.5
+  bits[1] = 4602678819172646912;
+  // 1.0
+  bits[2] = 4607182418800017408;
+  // 42.75
+  bits[3] = 4631213344936689664;
+  // 100.0
+  bits[4] = 4636737291354636288;
+  // 0.1
+  bits[5] = 4591870180066957722;
+  // 0.0
+  bits[6] = 0;
+  // -0.0
+  bits[7] = 9223372036854775808;
+  // 1/3
+  bits[8] = 4599676419421066581;
+  // 123456789.0
+  bits[9] = 4728057454347157504;
+  // -1.5
+  bits[10] = 13832806255468478464;
+  // 2.0
+  bits[11] = 4611686018427387904;
+  // -1.0
+  bits[12] = 13830554455654793216;
+  // 99999.5
+  bits[13] = 4681608326524436480;
+  // 123456789012345680.0
+  bits[14] = 4862596447618666293;
+  let mut wants: Vec[string] = Vec.default();
+  wants.push("2.5");
+  wants.push("0.5");
+  wants.push("1.0");
+  wants.push("42.75");
+  wants.push("100.0");
+  wants.push("0.10000000000000001");
+  wants.push("0");
+  wants.push("-0");
+  wants.push("0.33333333333333331");
+  wants.push("123456789.0");
+  wants.push("-1.5");
+  wants.push("2.0");
+  wants.push("-1.0");
+  wants.push("99999.5");
+  wants.push("123456789012345680.0");
+  let mut i: usize = 0;
+  while i < 15 {
+    let want = wants.get(i).get();
+    let mut args: Vec[u64] = Vec.default();
+    // fd 1 — captured, asserted below
+    args.push(1);
+    args.push(bits[i]);
+    let r = wasm_run(ld, "print_f64", args, 1 << 22);
+    let got = r.out1;
+    if !r.ok || got != want {
+      printf("float row {} got [{}] want [{}] ok={}\n", i, got, want, r.ok);
+    }
+    assert(r.ok);
+    assert(got == want);
+    i = i + 1;
+  }
+}
+// the sprint wrappers: call the twin, park the (start, len) pair
+// into the iovec, one fd_write to the captured fd — every family's
+// first result is the text's start pointer
+pub fn ktest_sprint_wrap(mut m: WModule, name: string, sprint_id: i32, f64_param: bool) {
+  let mut b: Vec[WInstr] = Vec.default();
+  b.push(instr(WOp.I32Const, 0));
+  b.push(instr(WOp.LocalGet, 0));
+  b.push(instr(WOp.Call, sprint_id as u64));
+  // stack: [start, len]
+  b.push(instr(WOp.LocalSet, 1));
+  b.push(instr(WOp.LocalSet, 2));
+  b.push(instr(WOp.I32Const, 1792));
+  b.push(instr(WOp.LocalGet, 2));
+  b.push(instr(WOp.I32Store, 0));
+  b.push(instr(WOp.I32Const, 1796));
+  b.push(instr(WOp.LocalGet, 1));
+  b.push(instr(WOp.I32Store, 0));
+  b.push(instr(WOp.I32Const, 1));
+  b.push(instr(WOp.I32Const, 1792));
+  b.push(instr(WOp.I32Const, 1));
+  b.push(instr(WOp.I32Const, 1800));
+  // fd_write is import 0 by the kernel install contract
+  b.push(instr(WOp.Call, 0));
+  let mut ps: Vec[ValT] = Vec.default();
+  if f64_param {
+    ps.push(ValT.F64);
+  } else {
+    ps.push(ValT.I64);
+  }
+  let mut rs: Vec[ValT] = Vec.default();
+  rs.push(ValT.I32);
+  let wt = WType { params: ps, results: rs };
+  m.types.push(wt);
+  b.push(instr(WOp.End, 0));
+  let mut ls: Vec[ValT] = Vec.default();
+  ls.push(ValT.I32);
+  ls.push(ValT.I32);
+  let idx = (m.imports.len() + m.funcs.len()) as i32;
+  let f = WFunc { tyidx: m.types.len() as i32 - 1, locals: ls, code: b, name: name };
+  m.funcs.push(f);
+  let e = WExport { kind: ExpKind.Func, name: name, idx: idx };
+  m.exports.push(e);
+}
+test "kernel sprint twins: i64, u64, f64 value forms match the printers" {
+  let mut m = wmod_new();
+  let ids = kernel_install(mut m, 0);
+  ktest_sprint_wrap(mut m, "sp_i", ids.sprint_i64, false);
+  ktest_sprint_wrap(mut m, "sp_u", ids.sprint_u64, false);
+  ktest_sprint_wrap(mut m, "sp_f", ids.sprint_f64, true);
+  let ld = wkld(m);
+  let mut ivals = make([]i64, 4, 0);
+  ivals[0] = 0;
+  ivals[1] = -42;
+  ivals[2] = 9223372036854775807;
+  ivals[3] = -9223372036854775807 - 1;
+  let mut iwants: Vec[string] = Vec.default();
+  iwants.push("0");
+  iwants.push("-42");
+  iwants.push("9223372036854775807");
+  iwants.push("-9223372036854775808");
+  let mut i: usize = 0;
+  while i < 4 {
+    let mut args: Vec[u64] = Vec.default();
+    args.push(ivals[i] as u64);
+    let r = wasm_run(ld, "sp_i", args, 1 << 22);
+    if !r.ok || r.out1 != iwants.get(i).get() {
+      printf("sprint_i64 row {} got [{}] want [{}] ok={}\n", i, r.out1, iwants.get(i).get(), r.ok);
+    }
+    assert(r.ok);
+    assert(r.out1 == iwants.get(i).get());
+    i = i + 1;
+  }
+  let mut uvals = make([]u64, 3, 0);
+  uvals[0] = 0;
+  uvals[1] = 18446744073709551615;
+  uvals[2] = 4294967296;
+  let mut uwants: Vec[string] = Vec.default();
+  uwants.push("0");
+  uwants.push("18446744073709551615");
+  uwants.push("4294967296");
+  i = 0;
+  while i < 3 {
+    let mut args: Vec[u64] = Vec.default();
+    args.push(uvals[i as usize]);
+    let r = wasm_run(ld, "sp_u", args, 1 << 22);
+    if !r.ok || r.out1 != uwants.get(i).get() {
+      printf("sprint_u64 row {} got [{}] want [{}] ok={}\n", i, r.out1, uwants.get(i).get(), r.ok);
+    }
+    assert(r.ok);
+    assert(r.out1 == uwants.get(i).get());
+    i = i + 1;
+  }
+  // the f64 twin: two shapes of the float table — plain and round-up
+  let mut fbits = make([]u64, 2, 0);
+  // 2.5
+  fbits[0] = 4612811918334230528;
+  // 0.1
+  fbits[1] = 4591870180066957722;
+  let mut fwants: Vec[string] = Vec.default();
+  fwants.push("2.5");
+  fwants.push("0.10000000000000001");
+  i = 0;
+  while i < 2 {
+    let mut args: Vec[u64] = Vec.default();
+    args.push(fbits[i as usize]);
+    let r = wasm_run(ld, "sp_f", args, 1 << 22);
+    if !r.ok || r.out1 != fwants.get(i).get() {
+      printf("sprint_f64 row {} got [{}] want [{}] ok={}\n", i, r.out1, fwants.get(i).get(), r.ok);
+    }
+    assert(r.ok);
+    assert(r.out1 == fwants.get(i).get());
+    i = i + 1;
+  }
+}
+test "kernel syscall tails: open, write, close, read back through the virtual fs" {
+  let mut m = wmod_new();
+  let ids = kernel_install(mut m, 0);
+  // scenario(): write "hello world" to t0.txt, close, reopen, read
+  // into 2100, then io_write(1, ...) the read-back — captured
+  let mut body: Vec[WInstr] = Vec.default();
+  body.push(instr(WOp.I32Const, 2048));
+  body.push(instr(WOp.I32Const, 6));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.Call, ids.io_open as u64));
+  body.push(instr(WOp.LocalSet, 1));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 2056));
+  body.push(instr(WOp.I32Const, 11));
+  body.push(instr(WOp.Call, ids.io_write as u64));
+  body.push(instr(WOp.Drop, 0));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.Call, ids.io_close as u64));
+  body.push(instr(WOp.Drop, 0));
+  body.push(instr(WOp.I32Const, 2048));
+  body.push(instr(WOp.I32Const, 6));
+  body.push(instr(WOp.I32Const, 0));
+  body.push(instr(WOp.Call, ids.io_open as u64));
+  body.push(instr(WOp.LocalSet, 1));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 2100));
+  body.push(instr(WOp.I32Const, 64));
+  body.push(instr(WOp.Call, ids.io_read as u64));
+  body.push(instr(WOp.LocalSet, 2));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.Call, ids.io_close as u64));
+  body.push(instr(WOp.Drop, 0));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.I32Const, 2100));
+  body.push(instr(WOp.LocalGet, 2));
+  body.push(instr(WOp.Call, ids.io_write as u64));
+  body.push(instr(WOp.Drop, 0));
+  body.push(instr(WOp.LocalGet, 2));
+  ktest_fn(mut m, "scenario", mut body, 0, 4);
+  // missing: io_open on a read of a file that was never written
+  let mut body2: Vec[WInstr] = Vec.default();
+  body2.push(instr(WOp.I32Const, 2070));
+  body2.push(instr(WOp.I32Const, 6));
+  body2.push(instr(WOp.I32Const, 0));
+  body2.push(instr(WOp.Call, ids.io_open as u64));
+  ktest_fn(mut m, "missing", mut body2, 0, 4);
+  // data: "t0.txt" at 2048, "hello world" at 2056, "no.txt" at 2070
+  let mut b1: Vec[u8] = Vec.default();
+  b1.push(116);
+  b1.push(48);
+  b1.push(46);
+  b1.push(116);
+  b1.push(120);
+  b1.push(116);
+  let d1 = WData { offset: 2048, bytes: b1 };
+  m.datas.push(d1);
+  let mut b2: Vec[u8] = Vec.default();
+  b2.push(104);
+  b2.push(101);
+  b2.push(108);
+  b2.push(108);
+  b2.push(111);
+  b2.push(32);
+  b2.push(119);
+  b2.push(111);
+  b2.push(114);
+  b2.push(108);
+  b2.push(100);
+  let d2 = WData { offset: 2056, bytes: b2 };
+  m.datas.push(d2);
+  let mut b3: Vec[u8] = Vec.default();
+  b3.push(110);
+  b3.push(111);
+  b3.push(46);
+  b3.push(116);
+  b3.push(120);
+  b3.push(116);
+  let d3 = WData { offset: 2070, bytes: b3 };
+  m.datas.push(d3);
+  let ld = wkld(m);
+  let mut args: Vec[u64] = Vec.default();
+  let r = wasm_run(ld, "scenario", args, 1 << 22);
+  assert(r.ok);
+  assert(r.out1 == "hello world");
+  assert(r.results.len() == 1);
+  assert(r.results.get(0).get() == 11);
+  // the missing read folds to fd = -1
+  assert(wrun_one(ld, "missing", args) as u32 == 4294967295);
+}
+test "kernel fill tails: sb_fill pads spaces, sb_zfill pads zeros around a sign" {
+  let mut m = wmod_new();
+  let ids = kernel_install(mut m, 0);
+  // scenario(): three builder chains, each written to fd 1 —
+  //   "" + 3 spaces + zfill("7", 4)   = "   0007"
+  //   "" + zfill("-7", 4)             = "-007"
+  //   "" + zfill("abc", 2)            = "abc"   (l >= w: plain cat)
+  let mut body: Vec[WInstr] = Vec.default();
+  // chain 1
+  body.push(instr(WOp.I32Const, 2056));
+  body.push(instr(WOp.I32Const, 0));
+  body.push(instr(WOp.I32Const, 2056));
+  body.push(instr(WOp.I32Const, 0));
+  body.push(instr(WOp.Call, ids.strcat2 as u64));
+  body.push(instr(WOp.LocalSet, 1));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 32));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.Call, ids.sb_fill as u64));
+  body.push(instr(WOp.LocalSet, 2));
+  body.push(instr(WOp.LocalGet, 2));
+  body.push(instr(WOp.I32Const, 2056));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.I32Const, 4));
+  body.push(instr(WOp.Call, ids.sb_zfill as u64));
+  body.push(instr(WOp.LocalSet, 3));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.I32Const, 8));
+  body.push(instr(WOp.I32Sub, 0));
+  body.push(instr(WOp.I32Load, 0));
+  body.push(instr(WOp.Call, ids.io_write as u64));
+  body.push(instr(WOp.Drop, 0));
+  // chain 2: the signed zfill
+  body.push(instr(WOp.I32Const, 2058));
+  body.push(instr(WOp.I32Const, 0));
+  body.push(instr(WOp.I32Const, 2058));
+  body.push(instr(WOp.I32Const, 0));
+  body.push(instr(WOp.Call, ids.strcat2 as u64));
+  body.push(instr(WOp.LocalSet, 1));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 2058));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.I32Const, 4));
+  body.push(instr(WOp.Call, ids.sb_zfill as u64));
+  body.push(instr(WOp.LocalSet, 3));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.I32Const, 8));
+  body.push(instr(WOp.I32Sub, 0));
+  body.push(instr(WOp.I32Load, 0));
+  body.push(instr(WOp.Call, ids.io_write as u64));
+  body.push(instr(WOp.Drop, 0));
+  // chain 3: l >= w is a plain cat
+  body.push(instr(WOp.I32Const, 2062));
+  body.push(instr(WOp.I32Const, 0));
+  body.push(instr(WOp.I32Const, 2062));
+  body.push(instr(WOp.I32Const, 0));
+  body.push(instr(WOp.Call, ids.strcat2 as u64));
+  body.push(instr(WOp.LocalSet, 1));
+  body.push(instr(WOp.LocalGet, 1));
+  body.push(instr(WOp.I32Const, 2062));
+  body.push(instr(WOp.I32Const, 3));
+  body.push(instr(WOp.I32Const, 2));
+  body.push(instr(WOp.Call, ids.sb_zfill as u64));
+  body.push(instr(WOp.LocalSet, 3));
+  body.push(instr(WOp.I32Const, 1));
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.I32Const, 8));
+  body.push(instr(WOp.I32Sub, 0));
+  body.push(instr(WOp.I32Load, 0));
+  body.push(instr(WOp.Call, ids.io_write as u64));
+  body.push(instr(WOp.Drop, 0));
+  // return the last chain's length ("abc" -> 3)
+  body.push(instr(WOp.LocalGet, 3));
+  body.push(instr(WOp.I32Const, 8));
+  body.push(instr(WOp.I32Sub, 0));
+  body.push(instr(WOp.I32Load, 0));
+  ktest_fn(mut m, "scenario", mut body, 0, 4);
+  // data: "7" at 2056, "-7" at 2058, "abc" at 2062
+  let mut b1: Vec[u8] = Vec.default();
+  b1.push(55);
+  let d1 = WData { offset: 2056, bytes: b1 };
+  m.datas.push(d1);
+  let mut b2: Vec[u8] = Vec.default();
+  b2.push(45);
+  b2.push(55);
+  let d2 = WData { offset: 2058, bytes: b2 };
+  m.datas.push(d2);
+  let mut b3: Vec[u8] = Vec.default();
+  b3.push(97);
+  b3.push(98);
+  b3.push(99);
+  let d3 = WData { offset: 2062, bytes: b3 };
+  m.datas.push(d3);
+  let ld = wkld(m);
+  let mut args: Vec[u64] = Vec.default();
+  let r = wasm_run(ld, "scenario", args, 1 << 22);
+  assert(r.ok);
+  assert(r.out1 == "   0007-007abc");
+  assert(r.results.get(0).get() == 3);
+}
+// ---- W.0.2.3h h4: the atomic family's self twin (slice 2) ------------------------------
+// does a byte window live in the serialized module (the pin law:
+// the expected literals are wat2wasm's own bytes, boot's twin)
+fn has_seq(hay: []u8, a: i32, b: i32, c: i32, d: i32) -> bool {
+  let mut i: usize = 0;
+  while i + 4 <= len(hay) {
+    if hay[i] == a as u8 && hay[i + 1] == b as u8 && hay[i + 2] == c as u8 && hay[i + 3] == d as u8 {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
+test "wasm h4: the atomic family's bytes and the single-threaded exec fold" {
+  // every seated subopcode serializes FE <sub> <align> <off>
+  let mut subs = make([]i64, 14, 0);
+  subs[0] = 0x00;
+  subs[1] = 0x01;
+  subs[2] = 0x02;
+  subs[3] = 0x10;
+  subs[4] = 0x11;
+  subs[5] = 0x17;
+  subs[6] = 0x18;
+  subs[7] = 0x1E;
+  subs[8] = 0x1F;
+  subs[9] = 0x25;
+  subs[10] = 0x26;
+  subs[11] = 0x48;
+  subs[12] = 0x49;
+  // W.0.2.3h h4 (§27-6): i64.atomic.rmw.or — the join mask's mark
+  subs[13] = 0x34;
+  // the natural alignment of every seat: 2 (i32 lanes), 3 for
+  // the seven i64 ones — COMPUTED shape (atomic_natural_align's
+  // table), the first draft hand-filled 0s and missed every i32
+  let mut aligns = make([]i64, 14, 2);
+  aligns[2] = 3;
+  aligns[4] = 3;
+  aligns[6] = 3;
+  aligns[8] = 3;
+  aligns[10] = 3;
+  aligns[12] = 3;
+  aligns[13] = 3;
+  let mut si: usize = 0;
+  while si < 14 {
+    let mut m = wmod_new();
+    let mut body: Vec[WInstr] = Vec.default();
+    let mut lg = instr(WOp.LocalGet, 0);
+    lg.t1 = 0;
+    body.push(lg);
+    body.push(instr(WOp.Atomic, subs[si] as u64));
+    body.push(instr(WOp.Drop, 0));
+    ktest_fn(mut m, "t", mut body, 1, 0);
+    let bin = write(m);
+    assert(has_seq(bin.items(), 254, subs[si] as i32, aligns[si] as i32, 0));
+    si = si + 1;
+  }
+  // the offset immediate rides t1: FE 10 02 08
+  let mut m2 = wmod_new();
+  let mut body2: Vec[WInstr] = Vec.default();
+  let mut at = instr(WOp.Atomic, 0x10);
+  at.t1 = 8;
+  body2.push(instr(WOp.LocalGet, 0));
+  body2.push(at);
+  body2.push(instr(WOp.Drop, 0));
+  ktest_fn(mut m2, "t", mut body2, 1, 0);
+  let bin2 = write(m2);
+  assert(has_seq(bin2.items(), 254, 0x10, 2, 8));
+  // the exec fold (boot's atomic_exec_fold twin, answer for
+  // answer): store 10; add->10; sub->15; xchg99->12; xchg12->12
+  // (match, mem 7); wait32(12)->1; wait32(7)->2; notify->0;
+  // store64 100; add64->100. 10+15+12+12+1+2+0+100 = 152
+  let mut m3 = wmod_new();
+  m3.mem_min = 1;
+  let mut b3: Vec[WInstr] = Vec.default();
+  b3.push(instr(WOp.I32Const, 40));
+  b3.push(instr(WOp.I32Const, 10));
+  b3.push(instr(WOp.Atomic, 0x17));
+  b3.push(instr(WOp.I32Const, 40));
+  b3.push(instr(WOp.I32Const, 5));
+  b3.push(instr(WOp.Atomic, 0x1E));
+  b3.push(instr(WOp.LocalSet, 0));
+  b3.push(instr(WOp.I32Const, 40));
+  b3.push(instr(WOp.I32Const, 3));
+  b3.push(instr(WOp.Atomic, 0x25));
+  b3.push(instr(WOp.LocalGet, 0));
+  b3.push(instr(WOp.I32Add, 0));
+  b3.push(instr(WOp.LocalSet, 0));
+  b3.push(instr(WOp.I32Const, 40));
+  b3.push(instr(WOp.I32Const, 99));
+  b3.push(instr(WOp.I32Const, 7));
+  b3.push(instr(WOp.Atomic, 0x48));
+  b3.push(instr(WOp.LocalGet, 0));
+  b3.push(instr(WOp.I32Add, 0));
+  b3.push(instr(WOp.LocalSet, 0));
+  b3.push(instr(WOp.I32Const, 40));
+  b3.push(instr(WOp.I32Const, 12));
+  b3.push(instr(WOp.I32Const, 7));
+  b3.push(instr(WOp.Atomic, 0x48));
+  b3.push(instr(WOp.LocalGet, 0));
+  b3.push(instr(WOp.I32Add, 0));
+  b3.push(instr(WOp.LocalSet, 0));
+  b3.push(instr(WOp.I32Const, 40));
+  b3.push(instr(WOp.I32Const, 12));
+  b3.push(instr(WOp.I64Const, (-1 as i64) as u64));
+  b3.push(instr(WOp.Atomic, 0x01));
+  b3.push(instr(WOp.LocalGet, 0));
+  b3.push(instr(WOp.I32Add, 0));
+  b3.push(instr(WOp.LocalSet, 0));
+  b3.push(instr(WOp.I32Const, 40));
+  b3.push(instr(WOp.I32Const, 7));
+  b3.push(instr(WOp.I64Const, (-1 as i64) as u64));
+  b3.push(instr(WOp.Atomic, 0x01));
+  b3.push(instr(WOp.LocalGet, 0));
+  b3.push(instr(WOp.I32Add, 0));
+  b3.push(instr(WOp.LocalSet, 0));
+  b3.push(instr(WOp.I32Const, 40));
+  b3.push(instr(WOp.I32Const, 1));
+  b3.push(instr(WOp.Atomic, 0x00));
+  b3.push(instr(WOp.LocalGet, 0));
+  b3.push(instr(WOp.I32Add, 0));
+  b3.push(instr(WOp.LocalSet, 0));
+  b3.push(instr(WOp.I32Const, 8));
+  b3.push(instr(WOp.I64Const, 100));
+  b3.push(instr(WOp.Atomic, 0x18));
+  b3.push(instr(WOp.I32Const, 8));
+  b3.push(instr(WOp.I64Const, 50));
+  b3.push(instr(WOp.Atomic, 0x1F));
+  b3.push(instr(WOp.I32WrapI64, 0));
+  b3.push(instr(WOp.LocalGet, 0));
+  b3.push(instr(WOp.I32Add, 0));
+  b3.push(instr(WOp.LocalSet, 0));
+  // W.0.2.3h h4 (§27-6): the or64 fold — store 5 at +16, or 0x30
+  // into it: the OLD value (5) yields, the seat becomes 0x35; the
+  // fold closes as the result (5 + 152)
+  b3.push(instr(WOp.I32Const, 16));
+  b3.push(instr(WOp.I64Const, 5));
+  b3.push(instr(WOp.Atomic, 0x18));
+  b3.push(instr(WOp.I32Const, 16));
+  b3.push(instr(WOp.I64Const, 0x30));
+  b3.push(instr(WOp.Atomic, 0x34));
+  b3.push(instr(WOp.I32WrapI64, 0));
+  b3.push(instr(WOp.LocalGet, 0));
+  b3.push(instr(WOp.I32Add, 0));
+  ktest_fn(mut m3, "t", mut b3, 0, 1);
+  let ld3 = wkld(m3);
+  let mut args3: Vec[u64] = Vec.default();
+  let r3 = wasm_run(ld3, "t", args3, 1 << 22);
+  assert(r3.ok);
+  assert((r3.results.get(0).get() as u32) as i32 == 157);
+}
+test "wasm h4: loader refusals + the shared-memory flags law" {
+  // a valid atomic module, then two byte-patched twins
+  let mut m = wmod_new();
+  let mut body: Vec[WInstr] = Vec.default();
+  body.push(instr(WOp.LocalGet, 0));
+  body.push(instr(WOp.Atomic, 0x10));
+  body.push(instr(WOp.Drop, 0));
+  ktest_fn(mut m, "t", mut body, 1, 0);
+  let bin = write(m);
+  // find FE 10 02 00 and patch in a copy
+  let mut at: usize = 0;
+  let mut found = false;
+  let mut i: usize = 0;
+  while i + 4 <= len(bin.items()) {
+    if bin.items()[i] == 254 && bin.items()[i + 1] == 0x10 {
+      at = i;
+      found = true;
+    }
+    i = i + 1;
+  }
+  assert(found);
+  let mut bad1: Vec[u8] = Vec.default();
+  let mut k: usize = 0;
+  while k < len(bin.items()) {
+    if k == at + 1 {
+      bad1.push(0x77);
+    } else {
+      bad1.push(bin.items()[k]);
+    }
+    k = k + 1;
+  }
+  match load(bad1.items()) {
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "unseated atomic subopcode"));
+    },
+  }
+  let mut bad2: Vec[u8] = Vec.default();
+  let mut k2: usize = 0;
+  while k2 < len(bin.items()) {
+    if k2 == at + 2 {
+      bad2.push(3);
+    } else {
+      bad2.push(bin.items()[k2]);
+    }
+    k2 = k2 + 1;
+  }
+  match load(bad2.items()) {
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "alignment above natural"));
+    },
+  }
+  // the shared memory flags law: (memory 1 4 shared) pins the
+  // section bytes 05 04 01 03 01 04 and round-trips the flags
+  let mut sm = wmod_new();
+  sm.mem_min = 1;
+  sm.mem_max = 4;
+  sm.mem_shared = true;
+  let sb = write(sm);
+  let mut sfound = false;
+  let mut j: usize = 0;
+  while j + 6 <= len(sb.items()) {
+    if sb.items()[j] == 5 && sb.items()[j + 1] == 4 && sb.items()[j + 2] == 1 && sb.items()[j + 3] == 3 && sb.items()[j + 4] == 1 && sb.items()[j + 5] == 4 {
+      sfound = true;
+    }
+    j = j + 1;
+  }
+  assert(sfound);
+  match load(sb.items()) {
+    Result.Ok(lm) => {
+      assert(lm.mem_shared);
+      assert(lm.mem_max == 4);
+    },
+    Result.Err(_) => {
+      assert(false);
+    },
+  }
+}
+test "wasm h4: loader refusals + the shared-memory flags law" {
+  // a valid atomic module, then two byte-patched twins
+  let mut m = wmod_new();
+  let mut body: Vec[WInstr] = Vec.default();
+  body.push(instr(WOp.LocalGet, 0));
+  body.push(instr(WOp.Atomic, 0x10));
+  body.push(instr(WOp.Drop, 0));
+  ktest_fn(mut m, "t", mut body, 1, 0);
+  let bin = write(m);
+  // find FE 10 02 00 and patch in a copy
+  let mut at: usize = 0;
+  let mut found = false;
+  let mut i: usize = 0;
+  while i + 4 <= len(bin.items()) {
+    if bin.items()[i] == 254 && bin.items()[i + 1] == 0x10 {
+      at = i;
+      found = true;
+    }
+    i = i + 1;
+  }
+  assert(found);
+  let mut bad1: Vec[u8] = Vec.default();
+  let mut k: usize = 0;
+  while k < len(bin.items()) {
+    if k == at + 1 {
+      bad1.push(0x77);
+    } else {
+      bad1.push(bin.items()[k]);
+    }
+    k = k + 1;
+  }
+  match load(bad1.items()) {
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "unseated atomic subopcode"));
+    },
+  }
+  let mut bad2: Vec[u8] = Vec.default();
+  let mut k2: usize = 0;
+  while k2 < len(bin.items()) {
+    if k2 == at + 2 {
+      bad2.push(3);
+    } else {
+      bad2.push(bin.items()[k2]);
+    }
+    k2 = k2 + 1;
+  }
+  match load(bad2.items()) {
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "alignment above natural"));
+    },
+  }
+  // the shared memory flags law: (memory 1 4 shared) pins the
+  // section bytes 05 04 01 03 01 04 and round-trips the flags
+  let mut sm = wmod_new();
+  sm.mem_min = 1;
+  sm.mem_max = 4;
+  sm.mem_shared = true;
+  let sb = write(sm);
+  let mut sfound = false;
+  let mut j: usize = 0;
+  while j + 6 <= len(sb.items()) {
+    if sb.items()[j] == 5 && sb.items()[j + 1] == 4 && sb.items()[j + 2] == 1 && sb.items()[j + 3] == 3 && sb.items()[j + 4] == 1 && sb.items()[j + 5] == 4 {
+      sfound = true;
+    }
+    j = j + 1;
+  }
+  assert(sfound);
+  match load(sb.items()) {
+    Result.Ok(lm) => {
+      assert(lm.mem_shared);
+      assert(lm.mem_max == 4);
+    },
+    Result.Err(_) => {
+      assert(false);
+    },
+  }
+}
+test "wasm h4: the threads profile's shared-memory post-pass" {
+  // the selfcli lane's post-pass as a driver-level law: a built
+  // module becomes SHARED (flags 0x03, max = the wasm32 ceiling
+  // LEB 80 80 04) before the bytes are taken, and the program
+  // still runs identically (the heap grows under the max)
+  match driver.build_full("testdata/runner/conc_ok_test.rho", false) {
+    Result.Ok(b0) => {
+      let mut b = b0;
+      b.m.mem_shared = true;
+      b.m.mem_max = 65536;
+      let bytes = write(b.m).items();
+      // the section shape (the max's LEB tail varies with the
+      // page count — the load round-trip below is the authority):
+      // 05 <size> 01 03 <min-leb> <max-leb>
+      let mut found = false;
+      let mut i: usize = 0;
+      while i + 4 < len(bytes) {
+        if bytes[i] == 5 && bytes[i + 2] == 1 && bytes[i + 3] == 3 {
+          found = true;
+        }
+        i = i + 1;
+      }
+      assert(found);
+      match load(bytes) {
+        Result.Ok(lm) => {
+          assert(lm.mem_shared);
+          assert(lm.mem_max == 65536);
+          let mut args: Vec[u64] = Vec.default();
+          let r = wasm_run(lm, "main", args, 1 << 22);
+          assert(r.ok);
+          assert(r.out1 == "done\n");
+        },
+        Result.Err(_) => {
+          assert(false);
+        },
+      }
+    },
+    Result.Err(e) => {
+      assert(false);
+    },
+  }
+}
+test "wasm h4: the SPAWNING module's imported shared memory (§27-6)" {
+  // a spawning module imports its memory from the host (boot's
+  // live-run chase find): the import seat carries the SAME flags
+  // law as the defined one — 0x03 shared+max — and the loader (the
+  // interpreter acting as host) round-trips the flags and still
+  // instantiates the memory
+  let mut m = wmod_new();
+  m.mem_min = 1;
+  m.mem_max = 4;
+  m.mem_shared = true;
+  m.import_mem_mod = "env";
+  let mut body: Vec[WInstr] = Vec.default();
+  body.push(instr(WOp.I32Const, 0));
+  body.push(instr(WOp.I64Const, 7));
+  body.push(instr(WOp.Atomic, 0x18));
+  body.push(instr(WOp.I32Const, 0));
+  body.push(instr(WOp.Atomic, 0x11));
+  body.push(instr(WOp.I32WrapI64, 0));
+  ktest_fn(mut m, "t", mut body, 0, 0);
+  let bin = write(m);
+  // the import entry's tail pins the law: "memory" then kind 0x02,
+  // flags 0x03 (shared+max), min 1, max 4
+  let mut pat = make([]i64, 14, 0);
+  pat[0] = 109;
+  pat[1] = 101;
+  pat[2] = 109;
+  pat[3] = 111;
+  pat[4] = 114;
+  pat[5] = 121;
+  pat[6] = 2;
+  pat[7] = 3;
+  pat[8] = 1;
+  pat[9] = 4;
+  let bs = bin.items();
+  let mut found = false;
+  let mut i: usize = 0;
+  while i + 10 <= len(bs) {
+    let mut ok2 = true;
+    let mut q: usize = 0;
+    while q < 10 {
+      if bs[i + q] != pat[q] as u8 {
+        ok2 = false;
+      }
+      q = q + 1;
+    }
+    if ok2 {
+      found = true;
+    }
+    i = i + 1;
+  }
+  assert(found);
+  match load(bs) {
+    Result.Ok(lm) => {
+      assert(lm.mem_shared);
+      assert(lm.mem_max == 4);
+      assert(lm.mem_min == 1);
+      assert(lm.import_mem_mod == "env");
+      // the host instantiates: the atomic round-trip runs on the
+      // imported memory (store 7, load 7 back — the fold's own law)
+      let mut args: Vec[u64] = Vec.default();
+      let r = wasm_run(lm, "t", args, 1 << 20);
+      assert(r.ok);
+      assert((r.results.get(0).get() as u32) as i32 == 7);
+    },
+    Result.Err(_) => {
+      assert(false);
+    },
+  }
+}
