@@ -2005,12 +2005,16 @@ pub fn inc_lits_of(fns: Vec[IrFunc]) -> Vec[Vec[string]] {
   }
   return out;
 }
-// THE ROWS-POOL (cut 4a): the pool bytes from the seed strings
-// and the per-fn literal lists in ordered order — the same
-// first-use dedup law native_lower_pool rides, minus the body
-// validation (the body road's own check; the rows road's trust
-// is the belt that proved the two byte-identical every build)
-pub fn native_pool_of_lits(names: Vec[string], per: Vec[Vec[string]], base: i64, seed: Vec[string]) -> Result[[]u8, string] {
+// THE ONE TABLE LAW (I-5 cut 4a's belt proved it byte-identical
+// to the body walk): seeds first (empties skipped), then the
+// per-fn literal lists in names order — first-use dedup, the
+// empty literal seated at 0; the budget gates ride at the table
+pub struct PoolTab {
+  pub strs: Vec[string],
+  pub offs: Vec[i64],
+  pub total: i64,
+}
+pub fn native_pool_table(names: Vec[string], per: Vec[Vec[string]], base: i64, seed: Vec[string]) -> Result[PoolTab, string] {
   let mut strs: Vec[string] = Vec.default();
   let mut offs: Vec[i64] = Vec.default();
   let mut total: i64 = 0;
@@ -2060,21 +2064,130 @@ pub fn native_pool_of_lits(names: Vec[string], per: Vec[Vec[string]], base: i64,
     return Result.Err("native: the string pool over its 1MiB budget (" + format("{}", total) + " bytes)");
   }
   if base + total >= 2147483648 {
-    return Result.Err("native_pool_of_lits: the pool overflows the 16MiB top-band reserve");
+    return Result.Err("native_pool_table: the pool overflows the 16MiB top-band reserve");
   }
-  let mut pool = make([]u8, total as usize, 0);
-  let mut pi: usize = 0;
-  while pi < strs.len() {
-    let sv = strs.get(pi).get();
-    let bo = offs.get(pi).get() as usize;
-    let mut ci: usize = 0;
-    while ci < len(sv) {
-      pool[bo + ci] = sv[ci];
-      ci = ci + 1;
+  return Result.Ok(PoolTab { strs: strs, offs: offs, total: total });
+}
+// one fn's SHAPE FLAGS (I-5 cut 4b-2 — bit0 = takes_box; the
+// row's own field, the stub's tramp seat): one per fn, in fn
+// order, parallel to inc_lits_of's lists
+pub fn inc_flags_of(fns: Vec[IrFunc]) -> Vec[u8] {
+  let mut out: Vec[u8] = Vec.default();
+  let mut fi: usize = 0;
+  while fi < fns.len() {
+    if fns.get(fi).get().takes_box {
+      out.push(1);
+    } else {
+      out.push(0);
     }
-    pi = pi + 1;
+    fi = fi + 1;
   }
-  return Result.Ok(pool);
+  return out;
+}
+// one fn's USED EqStep registry indices in encounter order (I-5
+// cut 4b-2 — the eq synth pass's discovery order law: the mint
+// collects per fn in inst order; the stub road replays the row's
+// lists in fn order and the merged order is the mint's own)
+pub fn inc_eqidx_of(fns: Vec[IrFunc]) -> Vec[Vec[i32]] {
+  let mut out: Vec[Vec[i32]] = Vec.default();
+  let mut fi: usize = 0;
+  while fi < fns.len() {
+    let f = fns.get(fi).get();
+    let mut mine: Vec[i32] = Vec.default();
+    let mut bi: usize = 0;
+    while bi < f.blocks.len() {
+      let b = f.blocks.get(bi).get();
+      let mut ii: usize = 0;
+      while ii < b.insts.len() {
+        match b.insts.get(ii).get().op {
+          IrOp.EqStep(ix) => {
+            let mut seen = false;
+            let mut si: usize = 0;
+            while si < mine.len() {
+              if mine.get(si).get() == ix as i32 {
+                seen = true;
+              }
+              si = si + 1;
+            }
+            if !seen {
+              mine.push(ix as i32);
+            }
+          },
+          _ => {},
+        }
+        ii = ii + 1;
+      }
+      bi = bi + 1;
+    }
+    out.push(mine);
+    fi = fi + 1;
+  }
+  return out;
+}
+// one fn's USED HashStep registry indices in encounter order (the
+// hash synth pass's own discovery order law — eqidx's twin)
+pub fn inc_hsidx_of(fns: Vec[IrFunc]) -> Vec[Vec[i32]] {
+  let mut out: Vec[Vec[i32]] = Vec.default();
+  let mut fi: usize = 0;
+  while fi < fns.len() {
+    let f = fns.get(fi).get();
+    let mut mine: Vec[i32] = Vec.default();
+    let mut bi: usize = 0;
+    while bi < f.blocks.len() {
+      let b = f.blocks.get(bi).get();
+      let mut ii: usize = 0;
+      while ii < b.insts.len() {
+        match b.insts.get(ii).get().op {
+          IrOp.HashStep(ix) => {
+            let mut seen = false;
+            let mut si: usize = 0;
+            while si < mine.len() {
+              if mine.get(si).get() == ix as i32 {
+                seen = true;
+              }
+              si = si + 1;
+            }
+            if !seen {
+              mine.push(ix as i32);
+            }
+          },
+          _ => {},
+        }
+        ii = ii + 1;
+      }
+      bi = bi + 1;
+    }
+    out.push(mine);
+    fi = fi + 1;
+  }
+  return out;
+}
+// THE ROWS-POOL (cut 4a): the pool bytes from the seed strings
+// and the per-fn literal lists in ordered order — the same
+// first-use dedup law native_lower_pool rides, minus the body
+// validation (the body road's own check; the rows road's trust
+// is the belt that proved the two byte-identical every build)
+pub fn native_pool_of_lits(names: Vec[string], per: Vec[Vec[string]], base: i64, seed: Vec[string]) -> Result[[]u8, string] {
+  match native_pool_table(names, per, base, seed) {
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+    Result.Ok(t) => {
+      let mut pool = make([]u8, t.total as usize, 0);
+      let mut pi: usize = 0;
+      while pi < t.strs.len() {
+        let sv = t.strs.get(pi).get();
+        let bo = t.offs.get(pi).get() as usize;
+        let mut ci: usize = 0;
+        while ci < len(sv) {
+          pool[bo + ci] = sv[ci];
+          ci = ci + 1;
+        }
+        pi = pi + 1;
+      }
+      return Result.Ok(pool);
+    },
+  }
 }
 // THE ONE EDGE WALK both roads share (the mint's row builder and
 // the live-scan road of the BFS — one law, one walker): per fn,
@@ -2523,4 +2636,69 @@ pub fn rw_rec_scan(txt: string, mut fns: Vec[IrFunc], mut lits: Vec[string], mut
     return "rw: trailing bytes";
   }
   return "";
+}
+// the sidecar's SKIP SCAN (I-5 cut 4b-2, the fragment-direct
+// flip): the fn BODIES are cursor bumps over their own length
+// prefixes (the length still validated against the text — a
+// malformed store refuses exactly as the decode would), the fn
+// COUNT rides home for the stub seating's parallelism check, and
+// the lits + id rows parse whole (the tag-8 belt's sidecar form
+// — the id content checks are the rewrite chain's own)
+pub fn rw_rec_scan_skip(txt: string, mut cnt: Vec[u32], mut lits: Vec[string], mut ids: Vec[IncInh]) -> string {
+  let mut bodyb: Vec[u8] = Vec.default();
+  let fe = fence_scan(txt, mut bodyb);
+  if fe != "" {
+    return "rw: " + fe;
+  }
+  let bvv = bodyb.items();
+  let bs = str_from_bytes(bvv, bodyb.len() as i32);
+  let mut r = rd_new(bs);
+  if rd_u8(mut r) != 2 {
+    return "rw: schema";
+  }
+  let nf = rd_u32(mut r);
+  cnt.push(nf);
+  let mut fi: u32 = 0;
+  while fi < nf {
+    let blen = rd_u32(mut r);
+    let before = r.at;
+    if before + blen as usize > len(r.b) {
+      return "rw: ir length drift";
+    }
+    r.at = before + blen as usize;
+    fi = fi + 1;
+  }
+  let nl = rd_u32(mut r);
+  let mut li: u32 = 0;
+  while li < nl {
+    lits.push(rd_str(mut r));
+    li = li + 1;
+  }
+  let ni = rd_u32(mut r);
+  let mut ii: u32 = 0;
+  while ii < ni {
+    let kind = rd_u8(mut r);
+    let key = rd_str(mut r);
+    let cdig = rd_u64(mut r);
+    if r.err != "" {
+      return "rw: id row corrupt";
+    }
+    ids.push(IncInh { kind: kind, key: key, cdig: cdig });
+    ii = ii + 1;
+  }
+  if r.err != "" || r.at != len(bs) {
+    return "rw: trailing bytes";
+  }
+  return "";
+}
+// THE ROW-SEATED STUB (I-5 cut 4b-2): an IrFunc carrying exactly
+// what the post-flatten pipeline reads of a sidecar-hit fn — the
+// NAME (the BFS index, the wants/tramp consults, the wave-2 key
+// seats, the symtab's own fnames) and the takes_box FLAG (the
+// tramp pass's target lookup); the blocks stay empty (the pool
+// walk contributes nothing — the row's lits carry the fn's
+// literals — and the isel never sees the fn: the asm fragment
+// carries its whole image)
+pub fn inc_stub_fn(nm: string, tbox: i32) -> IrFunc {
+  return IrFunc { name: nm, params: Vec.default(), ret: IrTy.I32, ret_void: false, blocks: Vec.default(), next_reg: 0, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: tbox != 0 };
 }

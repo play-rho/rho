@@ -829,9 +829,22 @@ test "irser: the manifest row round-trips its edge lists (I-5 cut 1: schema 2, o
   if lits0.len() != p0.len() {
     panic("lit rows must parallel the fns");
   }
+  // cut 4b-2's flags: the REAL per-fn shape flags over the same
+  // fns (bit0 = takes_box, the stub's own tramp seat)
+  let flags0 = driver.inc_flags_of(p0);
+  if flags0.len() != p0.len() {
+    panic("flag rows must parallel the fns");
+  }
+  // cut 4b-2's step lists: the REAL per-fn used EqStep/HashStep
+  // indices (the synth passes' discovery-order law)
+  let eqs0 = driver.inc_eqidx_of(p0);
+  let hsh0 = driver.inc_hsidx_of(p0);
+  if eqs0.len() != p0.len() || hsh0.len() != p0.len() {
+    panic("step rows must parallel the fns");
+  }
   let mut rows: Vec[IncRow] = Vec.default();
-  rows.push(IncRow { nkey: "tests/eq/hash_law_test.rho.main", sdig: 42, rpath: "build/inc/rec_deadbeef", rsum: 7, sname: "main", planes: planes0, ldig: 9, touched: touched0, ordn: 7, edges: edges0, fdigs: fdigs0, lits: lits0 });
-  rows.push(IncRow { nkey: "empty", sdig: 1, rpath: "rec_x", rsum: 2, sname: "e", planes: Vec.default(), ldig: 3, touched: Vec.default(), ordn: 0, edges: Vec.default(), fdigs: Vec.default(), lits: Vec.default() });
+  rows.push(IncRow { nkey: "tests/eq/hash_law_test.rho.main", sdig: 42, rpath: "build/inc/rec_deadbeef", rsum: 7, sname: "main", planes: planes0, ldig: 9, touched: touched0, ordn: 7, edges: edges0, fdigs: fdigs0, lits: lits0, flags: flags0, eqs: eqs0, hsh: hsh0 });
+  rows.push(IncRow { nkey: "empty", sdig: 1, rpath: "rec_x", rsum: 2, sname: "e", planes: Vec.default(), ldig: 3, touched: Vec.default(), ordn: 0, edges: Vec.default(), fdigs: Vec.default(), lits: Vec.default(), flags: Vec.default(), eqs: Vec.default(), hsh: Vec.default() });
   let body = par.inc_manifest_body(4, 111, 222, rows);
   let fenced = driver.fence_build(body);
   let fv = fenced.items();
@@ -904,8 +917,53 @@ test "irser: the manifest row round-trips its edge lists (I-5 cut 1: schema 2, o
       li = li + 1;
     }
   };
+  if b0.flags.len() != flags0.len() {
+    panic("flags row count drifted");
+  }
+  {
+    let mut gi: usize = 0;
+    while gi < flags0.len() {
+      if flags0.get(gi).get() != b0.flags.get(gi).get() {
+        panic("flags fn " + format("{}", gi as i64) + " drifted");
+      }
+      gi = gi + 1;
+    }
+  };
+  if b0.eqs.len() != eqs0.len() || b0.hsh.len() != hsh0.len() {
+    panic("step row counts drifted");
+  }
+  {
+    let mut gi2: usize = 0;
+    while gi2 < eqs0.len() {
+      let we = eqs0.get(gi2).get();
+      let wg = b0.eqs.get(gi2).get();
+      if we.len() != wg.len() {
+        panic("eqs fn " + format("{}", gi2 as i64) + " count drifted");
+      }
+      let mut gj2: usize = 0;
+      while gj2 < we.len() {
+        if we.get(gj2).get() != wg.get(gj2).get() {
+          panic("eqs fn " + format("{}", gi2 as i64) + " idx " + format("{}", gj2 as i64) + " drifted");
+        }
+        gj2 = gj2 + 1;
+      }
+      let wh = hsh0.get(gi2).get();
+      let wk = b0.hsh.get(gi2).get();
+      if wh.len() != wk.len() {
+        panic("hsh fn " + format("{}", gi2 as i64) + " count drifted");
+      }
+      let mut gk2: usize = 0;
+      while gk2 < wh.len() {
+        if wh.get(gk2).get() != wk.get(gk2).get() {
+          panic("hsh fn " + format("{}", gi2 as i64) + " idx " + format("{}", gk2 as i64) + " drifted");
+        }
+        gk2 = gk2 + 1;
+      }
+      gi2 = gi2 + 1;
+    }
+  };
   let b1 = back.get(1).get();
-  if b1.edges.len() != 0 || b1.ordn != 0 || b1.nkey != "empty" || b1.fdigs.len() != 0 || b1.lits.len() != 0 {
+  if b1.edges.len() != 0 || b1.ordn != 0 || b1.nkey != "empty" || b1.fdigs.len() != 0 || b1.lits.len() != 0 || b1.flags.len() != 0 || b1.eqs.len() != 0 || b1.hsh.len() != 0 {
     panic("the empty row drifted");
   }
   // the refusals: schema flip (byte 4 of the fenced text — the
@@ -1024,5 +1082,190 @@ test "irser: the record's SKIP-SCAN (I-5 cut 3: a sidecar-hit ordinal's supersed
   let rc = driver.inc_rec_scan(ts, 0, mut nc, mut fc, mut wc, mut sc, mut cc, mut ec, mut ic, mut csc, mut clc);
   if rc == "" {
     panic("a truncated record parsed in skip mode");
+  }
+}
+
+test "irser: the sidecar's SKIP-SCAN (I-5 cut 4b-2: the bodies are cursor bumps, the count + lits + id rows ride whole)" {
+  // the standing fixture road: hash_law's pipelined + rewritten fns
+  let ck = inc_checked("tests/eq/hash_law_test.rho");
+  let d = inc_fn_of(ck, "main");
+  let ls = ir.assign_layouts(ck);
+  let es = ir.assign_es(ck);
+  let mut p0: Vec[IrFunc] = Vec.default();
+  let mut w0: Vec[WDelta] = Vec.default();
+  let mut s0: Vec[SDelta] = Vec.default();
+  let mut c0: Vec[CDelta] = Vec.default();
+  let mut e0: Vec[EDelta] = Vec.default();
+  let le = inc_lower_piped(ck, ck.g.root, d, ls, es, mut p0, mut w0, mut s0, mut c0, mut e0);
+  if le != "" {
+    panic(le);
+  }
+  let flat: Vec[string] = Vec.default();
+  let mut irows: Vec[IncInh] = Vec.default();
+  irows.push(IncInh { kind: 0, key: "tests/x.rho.S", cdig: 4242 });
+  let rb = driver.rw_rec_build(p0, flat, irows);
+  let rv = rb.items();
+  let rs = str_from_bytes(rv, rb.len() as i32);
+  // the skip scan: no fns materialize, the count + ids ride home
+  let mut scnt: Vec[u32] = Vec.default();
+  let mut slides: Vec[string] = Vec.default();
+  let mut sids: Vec[IncInh] = Vec.default();
+  let se = driver.rw_rec_scan_skip(rs, mut scnt, mut slides, mut sids);
+  if se != "" {
+    panic(se);
+  }
+  if scnt.len() != 1 || scnt.get(0).get() as usize != p0.len() {
+    panic("the skip scan's fn count drifted");
+  }
+  if sids.len() != irows.len() || sids.get(0).get().key != "tests/x.rho.S" || sids.get(0).get().cdig != 4242 {
+    panic("the skip scan's id rows drifted");
+  }
+  // the full decode agrees on the count beside its fns
+  let mut dcs: Vec[IrFunc] = Vec.default();
+  let mut dlits: Vec[string] = Vec.default();
+  let mut dids: Vec[IncInh] = Vec.default();
+  if driver.rw_rec_scan(rs, mut dcs, mut dlits, mut dids) != "" {
+    panic("the full decode refused what the skip accepted");
+  }
+  if dcs.len() as u32 != scnt.get(0).get() {
+    panic("the two scans disagree on the count");
+  }
+  // the stub: name + flag + empty blocks (the shape the skip road seats)
+  let st = driver.inc_stub_fn("a.b.main", 1);
+  if st.name != "a.b.main" || !st.takes_box || st.blocks.len() != 0 {
+    panic("the stub's own shape drifted");
+  }
+  let st2 = driver.inc_stub_fn("a.b.other", 0);
+  if st2.takes_box {
+    panic("the stub's flag seat drifted");
+  }
+  // a truncated body refuses in skip mode exactly as the decode would
+  let mut cut: Vec[u8] = Vec.default();
+  {
+    let mut ci: usize = 0;
+    while ci < len(rs) - 4 {
+      cut.push(rs[ci]);
+      ci = ci + 1;
+    }
+  };
+  let cv = cut.items();
+  let cs = str_from_bytes(cv, cut.len() as i32);
+  let mut c2: Vec[u32] = Vec.default();
+  let mut c3: Vec[string] = Vec.default();
+  let mut c4: Vec[IncInh] = Vec.default();
+  if driver.rw_rec_scan_skip(cs, mut c2, mut c3, mut c4) == "" {
+    panic("a truncated sidecar must refuse in skip mode");
+  }
+}
+
+test "irser: the on-demand REPLAY (I-5 cut 4b-2: a decoded fn's eq/hash/tramp/pool rewrites against the build's own tables)" {
+  // one hand-built fn carrying every replayed op shape
+  let mut reg_tys: Vec[IrTy] = Vec.default();
+  {
+    let mut zi: usize = 0;
+    while zi < 8 {
+      reg_tys.push(IrTy.I64);
+      zi = zi + 1;
+    }
+    reg_tys.set(2, IrTy.Buf2);
+    reg_tys.set(3, IrTy.Buf2);
+  };
+  let insts: Vec[Inst] = Vec.default();
+  let mut b0: Vec[Inst] = Vec.default();
+  b0.push(Inst { dst: 0, op: IrOp.EqStep(3) });
+  b0.push(Inst { dst: 0, op: IrOp.HashStep(5) });
+  b0.push(Inst { dst: 0, op: IrOp.FnRef("some.fn") });
+  b0.push(Inst { dst: 0, op: IrOp.FnRef("boxed.fn") });
+  b0.push(Inst { dst: 2, op: IrOp.BufLit("hello") });
+  let mut blocks: Vec[IrBlock] = Vec.default();
+  blocks.push(IrBlock { id: 0, params: Vec.default(), insts: b0, term: Term.Ret(Val.I64(0)) });
+  let mut f = IrFunc { name: "x.replay_test", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: 8, reg_tys: reg_tys, reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  // the tramp target set names some.fn only; the pool table seats
+  // "hello" at a known offset through the shared builder
+  let mut names: Vec[string] = Vec.default();
+  names.push("x.replay_test");
+  let mut per: Vec[Vec[string]] = Vec.default();
+  let mut hl: Vec[string] = Vec.default();
+  hl.push("hello");
+  per.push(hl);
+  let mut seed: Vec[string] = Vec.default();
+  seed.push("seeded");
+  let tab = driver.native_pool_table(names, per, 5242880, seed);
+  match tab {
+    Result.Err(e) => {
+      panic(e);
+    },
+    Result.Ok(t) => {
+      let mut tgts: Vec[string] = Vec.default();
+      tgts.push("some.fn");
+      let re = driver.native_replay_stub(mut f, tgts, t, 5242880);
+      if re != "" {
+        panic(re);
+      }
+      // the eq/hash steps became their table-id Consts
+      match f.blocks.get(0).get().insts.get(0).get().op {
+        IrOp.Const(Val.I64(v)) => {
+          if v != 2048 + 3 {
+            panic("the eq step's Const drifted");
+          }
+        },
+        _ => {
+          panic("the eq step never replayed");
+        },
+      }
+      match f.blocks.get(0).get().insts.get(1).get().op {
+        IrOp.Const(Val.I64(v2)) => {
+          if v2 != 3072 + 5 {
+            panic("the hash step's Const drifted");
+          }
+        },
+        _ => {
+          panic("the hash step never replayed");
+        },
+      }
+      // the tramp target rewrote; the boxed fn did not
+      match f.blocks.get(0).get().insts.get(2).get().op {
+        IrOp.FnRef(nm2) => {
+          if nm2 != "k.fnt$some.fn" {
+            panic("the tramp rewrite drifted");
+          }
+        },
+        _ => {
+          panic("the FnRef never replayed");
+        },
+      }
+      match f.blocks.get(0).get().insts.get(3).get().op {
+        IrOp.FnRef(nm3) => {
+          if nm3 != "boxed.fn" {
+            panic("a non-target FnRef was rewritten");
+          }
+        },
+        _ => {
+          panic("the non-target FnRef vanished");
+        },
+      }
+      // the BufLit became the pool Const pair (the seed seats
+      // first: "seeded" at 0, "hello" at 6)
+      match f.blocks.get(0).get().insts.get(4).get().op {
+        IrOp.Const(Val.I64(v4)) => {
+          if v4 != 5242880 + 6 {
+            panic("the pool Const drifted");
+          }
+        },
+        _ => {
+          panic("the BufLit never replayed");
+        },
+      }
+      match f.blocks.get(0).get().insts.get(5).get().op {
+        IrOp.Const(Val.I64(v5)) => {
+          if v5 != 5 {
+            panic("the pool length Const drifted");
+          }
+        },
+        _ => {
+          panic("the pool length pair is absent");
+        },
+      }
+    },
   }
 }

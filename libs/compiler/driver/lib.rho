@@ -49,6 +49,13 @@ pub use irser.inc_plan_digest;
 pub use irser.inc_elay_digest;
 pub use irser.rw_rec_build;
 pub use irser.rw_rec_scan;
+pub use irser.rw_rec_scan_skip;
+pub use irser.inc_stub_fn;
+pub use irser.inc_flags_of;
+pub use irser.inc_eqidx_of;
+pub use irser.inc_hsidx_of;
+pub use irser.PoolTab;
+pub use irser.native_pool_table;
 pub use irser.fence_build;
 pub use irser.fence_scan;
 pub use irser.inc_inh_of;
@@ -64,6 +71,8 @@ pub use irser.rd_sdelta;
 pub use irser.rd_cdelta;
 pub use irser.rd_edelta;
 use irser.rd_new as rd_new_v;
+use irser.PoolTab;
+use irser.native_pool_table;
 use backends.native.isel_par_head_arm64;
 use backends.native.isel_par_one_arm64;
 use backends.native.isel_par_tail_arm64;
@@ -3359,6 +3368,12 @@ pub fn native_synth_eqsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOu
       fi = fi + 1;
     }
   };
+  return native_synth_eqsteps_tail(mut idxs, ls);
+}
+// the shared tail (I-5 cut 4b-2 no-copy law): the child closure,
+// the ascending sort and the step-fn mint over the discovered
+// indices — eqsteps and its _w stub twin one body
+fn native_synth_eqsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[WalkersOut, string] {
   // THE CHILD CLOSURE: a CRef slot pushes through the child's
   // table slot — the child's step fn must ride the image even
   // when no EqStep op names it (the draft synthesized only the
@@ -3452,6 +3467,84 @@ pub fn native_synth_eqsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOu
   }
   return Result.Ok(WalkersOut { fns: out, slots: slots });
 }
+// I-5 cut 4b-2 — THE STUB ROAD'S EQ PASS: the used-index discovery
+// pre-seeds from the rows' per-fn lists (a stub fn carries no insts;
+// its row's eqs are the mint's own discovery, in fn order — the
+// merged order is the mint's); the live walk (the EqStep-to-Const
+// rewrite fused) runs as today over every live fn
+pub fn native_synth_eqsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string], preidx: Vec[Vec[i32]]) -> Result[WalkersOut, string] {
+  let mut idxs: Vec[i32] = Vec.default();
+  {
+    let mut fi: usize = 0;
+    while fi < funcs.len() {
+      let f = funcs.get(fi).get();
+      if f.blocks.len() == 0 {
+        let mut mine: Vec[i32] = Vec.default();
+        let mut found2 = false;
+        {
+          let mut pi3: usize = 0;
+          while pi3 < pre.len() {
+            if pre.get(pi3).get() == f.name && pi3 < preidx.len() {
+              mine = preidx.get(pi3).get();
+              found2 = true;
+              pi3 = pre.len();
+            }
+            pi3 = pi3 + 1;
+          }
+        };
+        if found2 {
+          let mut mi2: usize = 0;
+          while mi2 < mine.len() {
+            let ix2 = mine.get(mi2).get();
+            let mut seen2 = false;
+            let mut si2: usize = 0;
+            while si2 < idxs.len() {
+              if idxs.get(si2).get() == ix2 {
+                seen2 = true;
+              }
+              si2 = si2 + 1;
+            }
+            if !seen2 {
+              idxs.push(ix2);
+            }
+            mi2 = mi2 + 1;
+          }
+        }
+      } else {
+        let mut bi: usize = 0;
+        while bi < f.blocks.len() {
+          let mut b = f.blocks.get(bi).get();
+          let mut ii: usize = 0;
+          while ii < b.insts.len() {
+            match b.insts.get(ii).get().op {
+              IrOp.EqStep(idx) => {
+                let id = EQSTEP_BASE + idx;
+                b.insts.set(ii, Inst { dst: b.insts.get(ii).get().dst, op: IrOp.Const(Val.I64(id as i64)) });
+                let mut seen = false;
+                let mut si: usize = 0;
+                while si < idxs.len() {
+                  if idxs.get(si).get() == idx as i32 {
+                    seen = true;
+                  }
+                  si = si + 1;
+                }
+                if !seen {
+                  idxs.push(idx as i32);
+                }
+              },
+              _ => {},
+            }
+            ii = ii + 1;
+          }
+          bi = bi + 1;
+        }
+      }
+      fi = fi + 1;
+    }
+  };
+  return native_synth_eqsteps_tail(mut idxs, ls);
+}
+
 // N1.1h cut 1: the hash step table's band — defect 3's child
 // flight DOUBLED the bands (the field-privacy tree's hash
 // registry grew past 512 and the fill wrote walker fns over the
@@ -3770,6 +3863,11 @@ pub fn native_synth_hashsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[Walkers
       fi = fi + 1;
     }
   };
+  return native_synth_hashsteps_tail(mut idxs, ls);
+}
+// the shared tail (I-5 cut 4b-2): hashsteps and its _w stub twin
+// one body
+fn native_synth_hashsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[WalkersOut, string] {
   // THE CHILD CLOSURE (the eq law's own): a CRef slot pushes
   // through the child's table slot
   {
@@ -3849,13 +3947,97 @@ pub fn native_synth_hashsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[Walkers
   }
   return Result.Ok(WalkersOut { fns: out, slots: slots });
 }
+// I-5 cut 4b-2 — THE STUB ROAD'S HASH PASS (eqsteps_w's twin)
+pub fn native_synth_hashsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string], preidx: Vec[Vec[i32]]) -> Result[WalkersOut, string] {
+  let mut idxs: Vec[i32] = Vec.default();
+  {
+    let mut fi: usize = 0;
+    while fi < funcs.len() {
+      let f = funcs.get(fi).get();
+      if f.blocks.len() == 0 {
+        let mut mine: Vec[i32] = Vec.default();
+        let mut found2 = false;
+        {
+          let mut pi3: usize = 0;
+          while pi3 < pre.len() {
+            if pre.get(pi3).get() == f.name && pi3 < preidx.len() {
+              mine = preidx.get(pi3).get();
+              found2 = true;
+              pi3 = pre.len();
+            }
+            pi3 = pi3 + 1;
+          }
+        };
+        if found2 {
+          let mut mi2: usize = 0;
+          while mi2 < mine.len() {
+            let ix2 = mine.get(mi2).get();
+            let mut seen2 = false;
+            let mut si2: usize = 0;
+            while si2 < idxs.len() {
+              if idxs.get(si2).get() == ix2 {
+                seen2 = true;
+              }
+              si2 = si2 + 1;
+            }
+            if !seen2 {
+              idxs.push(ix2);
+            }
+            mi2 = mi2 + 1;
+          }
+        }
+      } else {
+        let mut bi: usize = 0;
+        while bi < f.blocks.len() {
+          let mut b = f.blocks.get(bi).get();
+          let mut ii: usize = 0;
+          while ii < b.insts.len() {
+            match b.insts.get(ii).get().op {
+              IrOp.HashStep(idx) => {
+                if idx >= 1024 {
+                  return Result.Err("native: the comparison registry (eq+hash) exceeds the 1024-slot table band (hash step " + format("{}", idx as i64) + ")");
+                }
+                let id = HASHSTEP_BASE + idx;
+                b.insts.set(ii, Inst { dst: b.insts.get(ii).get().dst, op: IrOp.Const(Val.I64(id as i64)) });
+                let mut seen = false;
+                let mut si: usize = 0;
+                while si < idxs.len() {
+                  if idxs.get(si).get() == idx as i32 {
+                    seen = true;
+                  }
+                  si = si + 1;
+                }
+                if !seen {
+                  idxs.push(idx as i32);
+                }
+              },
+              _ => {},
+            }
+            ii = ii + 1;
+          }
+          bi = bi + 1;
+        }
+      }
+      fi = fi + 1;
+    }
+  };
+  return native_synth_hashsteps_tail(mut idxs, ls);
+}
+
 pub fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, string] {
+  let mut ids: Vec[u32] = Vec.default();
+  let mut slice_idx: Vec[u32] = Vec.default();
+  native_synth_walkers_collect(funcs, mut ids, mut slice_idx);
+  return native_synth_walkers_tail(funcs, mut ids, mut slice_idx, ls);
+}
+// the live collection (the fused inst walk — the one body)
+fn native_synth_walkers_collect(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slice_idx: Vec[u32]) {
   // the stamped ids, unique, ascending; the SLICE-ELEMENT registry
   // indices collect beside them (the wasm lane's 7b law, landed
   // natively session 59: the stamp's operand is the slice DATA
   // pointer, the walker ids continue the struct band)
-  let mut ids: Vec[u32] = Vec.default();
-  let mut slice_idx: Vec[u32] = Vec.default();
+  
+  
   {
     let mut fi: usize = 0;
     while fi < funcs.len() {
@@ -3901,6 +4083,71 @@ pub fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOu
       fi = fi + 1;
     }
   };
+}
+
+// I-5 cut 4b-2 — THE STUB ROAD'S WALKER PASS: the used-walker
+// and used-slice sets pre-seed from the SIDECAR ID ROWS (the
+// tag-8 rows ARE the use sites — kind 0/1 name walkers, kind 2
+// names slice-elem keys; resolved against the LIVE tables, the
+// warm identity makes the positions the mint's own); the live
+// walk runs as today
+pub fn native_synth_walkers_w(funcs: Vec[IrFunc], ls: Layouts, wkeys: Vec[string], skeys2: Vec[string]) -> Result[WalkersOut, string] {
+  let mut ids: Vec[u32] = Vec.default();
+  let mut slice_idx: Vec[u32] = Vec.default();
+  {
+    let mut ki: usize = 0;
+    while ki < wkeys.len() {
+      let mut wi: usize = 0;
+      while wi < ls.walkers.len() {
+        if ls.walkers.get(wi).get().key == wkeys.get(ki).get() {
+          let idv = wi as u32 + 1;
+          let mut seen = false;
+          let mut si: usize = 0;
+          while si < ids.len() {
+            if ids.get(si).get() == idv {
+              seen = true;
+            }
+            si = si + 1;
+          }
+          if !seen {
+            ids.push(idv);
+          }
+        }
+        wi = wi + 1;
+      }
+      ki = ki + 1;
+    }
+  };
+  {
+    let mut ki2: usize = 0;
+    while ki2 < skeys2.len() {
+      let mut si3: usize = 0;
+      while si3 < ls.slice_elem_keys.len() {
+        if ls.slice_elem_keys.get(si3).get() == skeys2.get(ki2).get() {
+          let mut seen2 = false;
+          let mut si4: usize = 0;
+          while si4 < slice_idx.len() {
+            if slice_idx.get(si4).get() == si3 as u32 {
+              seen2 = true;
+            }
+            si4 = si4 + 1;
+          }
+          if !seen2 {
+            slice_idx.push(si3 as u32);
+          }
+        }
+        si3 = si3 + 1;
+      }
+      ki2 = ki2 + 1;
+    }
+  };
+  native_synth_walkers_collect(funcs, mut ids, mut slice_idx);
+  return native_synth_walkers_tail(funcs, mut ids, mut slice_idx, ls);
+}
+
+// the shared tail (I-5 cut 4b-2): the ascending sorts and the
+// walker/slot mint — walkers and its _w stub twin one body
+fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slice_idx: Vec[u32], ls: Layouts) -> Result[WalkersOut, string] {
   // ascending order (deterministic images)
   {
     let mut i: usize = 0;
@@ -4116,6 +4363,7 @@ pub fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOu
   };
   return Result.Ok(WalkersOut { fns: out, slots: slots });
 }
+
 // the managed slice-element walker fn (the wasm
 // gen_slice_walker_fn twin — see the band comment above for the
 // cell laws). Blocks: 0 entry (len, cells, start ptr) -> 1 cond
@@ -4318,6 +4566,144 @@ pub fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Re
     let mut ci: usize = 0;
     while ci < len(sv) {
       pool[base + ci] = sv[ci];
+      ci = ci + 1;
+    }
+    pi = pi + 1;
+  }
+  return Result.Ok(pool);
+}
+// I-5 cut 4b-2 — THE STUB ROAD'S POOL PASS: the table comes from
+// the ROWS' per-fn literal lists (the stub fns carry no insts —
+// their literals ride the row; the LIVE fns' lists walk at the
+// same seat, the belt-input road), then every LIVE fn's BufLit
+// insts rewrite onto the table's Const pairs (the same two-lane
+// law + the same lane validation the body walk rides; a literal
+// absent from the table refuses loudly — the inputs' own
+// construction makes it unreachable, the seat's belt). The bytes
+// are the one-pool law's own: cut 4a's belt proved this table
+// byte-identical to the body walk on every road where both exist
+// the per-fn BufLit rewrite against a built table (the one walk:
+// native_lower_pool_rows' fused loop and the on-demand replay's
+// single-fn form — one body)
+pub fn native_pool_patch_fn(mut f: IrFunc, t: PoolTab, base: i64) -> string {
+  let mut bi: usize = 0;
+  while bi < f.blocks.len() {
+    let mut b = f.blocks.get(bi).get();
+    let mut ni: Vec[Inst] = Vec.default();
+    let mut ii: usize = 0;
+    while ii < b.insts.len() {
+      let ins = b.insts.get(ii).get();
+      let mut done = false;
+      match ins.op {
+        IrOp.BufLit(sv) => {
+          if ins.dst as usize + 1 >= f.reg_tys.len() || f.reg_tys.get(ins.dst as usize).get() != IrTy.Buf2 || f.reg_tys.get(ins.dst as usize + 1).get() != IrTy.Buf2 {
+            return "native: a buf literal needs its adjacent lane vregs";
+          }
+          let mut off: i64 = -1;
+          let mut si: usize = 0;
+          while si < t.strs.len() {
+            if t.strs.get(si).get() == sv {
+              off = t.offs.get(si).get();
+            }
+            si = si + 1;
+          }
+          if off < 0 {
+            return "native: a live literal absent from the rows pool table: " + f.name;
+          }
+          ni.push(Inst { dst: ins.dst, op: IrOp.Const(Val.I64(base + off)) });
+          ni.push(Inst { dst: ins.dst + 1, op: IrOp.Const(Val.I64(len(sv) as i64)) });
+          done = true;
+        },
+        _ => {},
+      }
+      if !done {
+        ni.push(ins);
+      }
+      ii = ii + 1;
+    }
+    b.insts = ni;
+    f.blocks.set(bi, b);
+    bi = bi + 1;
+  }
+  return "";
+}
+// I-5 cut 4b-2 — THE ON-DEMAND REPLAY (the wave-2 miss road's
+// per-fn pipeline over a DECODED sidecar fn — the pre-synth form):
+// the eq/hash step rewrites, the tramp FnRef rewrite against the
+// build's own target set, and the pool Const patch against the
+// build's own table — exactly the passes the mint ran, in their
+// own order; the caller BELTS the row fdig against the replayed
+// ser before any isel (CUT 2's registered decode belt)
+pub fn native_replay_stub(mut f: IrFunc, tgts: Vec[string], t: PoolTab, base: i64) -> string {
+  let mut bi: usize = 0;
+  while bi < f.blocks.len() {
+    let mut b = f.blocks.get(bi).get();
+    let mut ii: usize = 0;
+    while ii < b.insts.len() {
+      let mut ins = b.insts.get(ii).get();
+      match ins.op {
+        IrOp.EqStep(ix) => {
+          ins.op = IrOp.Const(Val.I64((EQSTEP_BASE + ix) as i64));
+        },
+        IrOp.HashStep(ix) => {
+          if ix >= 1024 {
+            return "native: the comparison registry (eq+hash) exceeds the 1024-slot table band (replay)";
+          }
+          ins.op = IrOp.Const(Val.I64((HASHSTEP_BASE + ix) as i64));
+        },
+        IrOp.FnRef(nm) => {
+          let mut hit = false;
+          let mut di2: usize = 0;
+          while di2 < tgts.len() {
+            if tgts.get(di2).get() == nm {
+              hit = true;
+            }
+            di2 = di2 + 1;
+          }
+          if hit {
+            ins.op = IrOp.FnRef("k.fnt$" + nm);
+          }
+        },
+        _ => {},
+      }
+      b.insts.set(ii, ins);
+      ii = ii + 1;
+    }
+    f.blocks.set(bi, b);
+    bi = bi + 1;
+  }
+  let pe = native_pool_patch_fn(mut f, t, base);
+  if pe != "" {
+    return pe;
+  }
+  return "";
+}
+pub fn native_lower_pool_rows(funcs: Vec[IrFunc], names: Vec[string], per: Vec[Vec[string]], base: i64, seed: Vec[string]) -> Result[[]u8, string] {
+  let mut t: PoolTab = PoolTab { strs: Vec.default(), offs: Vec.default(), total: 0 };
+  match native_pool_table(names, per, base, seed) {
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+    Result.Ok(tb) => {
+      t = tb;
+    },
+  }
+  let mut fi: usize = 0;
+  while fi < funcs.len() {
+    let pe = native_pool_patch_fn(mut funcs.get(fi).get(), t, base);
+    if pe != "" {
+      return Result.Err(pe);
+    }
+    fi = fi + 1;
+  }
+  let mut pool = make([]u8, t.total as usize, 0);
+  let mut pi: usize = 0;
+  while pi < t.strs.len() {
+    let sv = t.strs.get(pi).get();
+    let bo = t.offs.get(pi).get() as usize;
+    let mut ci: usize = 0;
+    while ci < len(sv) {
+      pool[bo + ci] = sv[ci];
       ci = ci + 1;
     }
     pi = pi + 1;
@@ -4701,6 +5087,89 @@ pub fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] 
           fj2 = funcs.len();
         }
         fj2 = fj2 + 1;
+      }
+      ti = ti + 1;
+    }
+  };
+  return Result.Ok(out);
+}
+// I-5 cut 4b-2 — THE STUB ROAD'S TRAMP PASS: the caller owns the
+// target discovery (the merge of the live inst scan with the
+// rows' per-fn post-tramp edge names — the stub fns' FnRefs live
+// only in the rows, and the mint build's discovery order is the
+// rows' own fn-then-edge order; ALREADY dedup'd, first discovery
+// wins); this pass rewrites the LIVE insts (a stub fn carries no
+// insts — its edges are post-tramp already) and mints each
+// trampoline from the target's real shape: the live fn table
+// first, then the caller's on-demand sidecar decodes (a stubbed
+// target's shape is its sidecar's own — tramp bodies are minted
+// from real fns, never stubs)
+pub fn native_synth_fntramps_w(funcs: Vec[IrFunc], targets: Vec[string], shapes: Vec[string], shapefns: Vec[IrFunc]) -> Result[Vec[IrFunc], string] {
+  {
+    let mut fi: usize = 0;
+    while fi < funcs.len() {
+      let f = funcs.get(fi).get();
+      let mut bi: usize = 0;
+      while bi < f.blocks.len() {
+        let mut b = f.blocks.get(bi).get();
+        let mut ni: Vec[Inst] = Vec.default();
+        let mut ii: usize = 0;
+        while ii < b.insts.len() {
+          let ins = b.insts.get(ii).get();
+          let mut keep = ins;
+          match ins.op {
+            IrOp.FnRef(nm) => {
+              let mut hit = false;
+              let mut di2: usize = 0;
+              while di2 < targets.len() {
+                if targets.get(di2).get() == nm {
+                  hit = true;
+                }
+                di2 = di2 + 1;
+              }
+              if hit {
+                keep = Inst { dst: ins.dst, op: IrOp.FnRef("k.fnt$" + nm) };
+              }
+            },
+            _ => {},
+          }
+          ni.push(keep);
+          ii = ii + 1;
+        }
+        b.insts = ni;
+        bi = bi + 1;
+      }
+      fi = fi + 1;
+    }
+  };
+  let mut out: Vec[IrFunc] = Vec.default();
+  {
+    let mut ti: usize = 0;
+    while ti < targets.len() {
+      let nm = targets.get(ti).get();
+      let mut seated = false;
+      let mut fj2: usize = 0;
+      while fj2 < funcs.len() {
+        if funcs.get(fj2).get().name == nm {
+          out.push(native_fntramp_for(funcs.get(fj2).get()));
+          seated = true;
+          fj2 = funcs.len();
+        }
+        fj2 = fj2 + 1;
+      }
+      if !seated {
+        let mut si3: usize = 0;
+        while si3 < shapes.len() {
+          if shapes.get(si3).get() == nm && si3 < shapefns.len() {
+            out.push(native_fntramp_for(shapefns.get(si3).get()));
+            seated = true;
+            si3 = shapes.len();
+          }
+          si3 = si3 + 1;
+        }
+      }
+      if !seated {
+        return Result.Err("native: tramp target absent (live or shapes): " + nm);
       }
       ti = ti + 1;
     }

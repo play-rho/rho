@@ -444,6 +444,62 @@ divergence leg.
 
 ## 8. THE REGISTERED NEXT CUT — I-5: the fragment-direct full hit
 
+**CUT 4b-2 LANDED 2026-10-30 (session 103) — THE FRAGMENT-DIRECT
+FLIP, gated on the warm identity**: on a WARM-DIGEST HIT the
+parent never materializes the items' IR — a sidecar-hit
+ordinal's read SKIP-SCANS the sidecar bodies whole
+(rw_rec_scan_skip — cursor bumps over the length prefixes; the
+fn count + lits + id rows ride home) and seats ROW-STUBS from
+the manifest (name from the edges' fnames, the takes_box flag
+from the new shape row; empty blocks), CUT 0's own law the
+gate: the warm identity proves the tables the mint's own — ids
+and all — so the ids baked inside the asm fragments are correct
+by proof, and every EDIT road keeps today's whole decode +
+rebase (an id re-seat needs the real fns). The rows grow their
+per-fn discovery lists (schema 6): the SHAPE FLAGS (takes_box —
+the tramp pass's target lookup) and the USED EqStep/HashStep
+REGISTRY INDICES in encounter order — THE FIND the scoping
+forced: the eq/hash synth passes collect their used-index sets
+from the fns' insts (and rewrite them in place), so a stub item
+would mint a different step set and shift the table's tail; the
+rows now carry the mint's own discovery, the pre-synth CAPTURE
+mints them (the manifest seat sits past the passes), and the
+stub road pre-seeds the _w variants (eqsteps_w/hashsteps_w, the
+tail factored one body). THE FIRST FLIGHT'S OWN FINDS, both the
+same class: the WALKER pass's used-set collects WalkStamp sites
+from insts (three walkers dropped at the first hit build,
+k.walk.1-3 — the artifact iseled 7 fns where the mint iseled
+10) — the SIDECAR ID ROWS are exactly the use sites (kind 0/1
+name walkers, kind 2 names slice keys), resolved against the
+live tables on the warm identity's proof (walkers_w); and the
+KCARS scan (any k.* call links the kernel family) reads the
+stub's row edges with the same k.-prefix test. The fdig fill's
+unreached-stub branch and the rows-fill's early seating (the
+tramp discovery reads rw_lnames before the manifest seat) rode
+the same flight. The TRAMP road merges the live inst
+scan with the rows' k.fnt$* edge names (the mint's discovery
+order reproduced fn-then-edge), the stubbed targets' real
+shapes riding the ON-DEMAND SIDECAR DECODE (par_scar_fns, one
+item at a time); the POOL flips to native_lower_pool_rows on
+stub roads (the table from the rows' lists — cut 4a's belt law
+— and the live fns' BufLits patched against it,
+native_pool_patch_fn one body with the on-demand replay). WAVE-2
+composes every key in the PARENT (the stub fns fold the ROW
+fdig — 4b-1's post-pool form; the live fns ser as the worker
+would), reads the asm hits itself, forks only for misses, and
+SKIPS THE BROOD WHOLE on the full-hit road; a stub MISS decodes
+its sidecar on demand, REPLAYS the synth rewrites
+(native_replay_stub: eq/hash Consts, the tramp FnRef, the pool
+pair), and BELTS the row fdig against the replayed ser (CUT 2's
+registered decode belt). The seq-fallback refusal law rides: a
+fork refusal on the stub road refuses loudly (the sequential
+fallback would isel stubs). The battery grows the sidecar
+skip-scan row (both scans agree on the count, the ids ride, the
+truncation refuses) and the replay row (every rewritten op
+shape pinned). THE HONEST COST: schema 5 manifests refuse whole
+(the silent re-mint) and the asm keys move once (the row fdigs
+are unchanged in form; the vtag re-key carries the move).
+
 **CUT 4b-1 LANDED 2026-10-30 (session 103) — THE FDIG FILL MOVED
 PAST THE POOL PASS (schema 5)**: the w2 worker's composable key
 folds the fn's ser POST-pool (BufLits already Const pairs —

@@ -408,7 +408,7 @@ test "inc: the gated read resolves every item (the decoded fragment is the mint'
   let warm = inc_warm_rebuild(ck, items, mut ls, mut es);
   let mut skip: Vec[i32] = Vec.default();
   let mut w1o = inc_w1o(items);
-  let nhit = par.inc_frag_try(items, warm, ls, es, cmap, mut w1o, mut skip, 1);
+  let nhit = par.inc_frag_try(items, warm, ls, es, cmap, mut w1o, mut skip, 1, 0);
   if nhit != items.len() as i32 {
     panic("hits " + format("{}", nhit as i64) + " of " + format("{}", items.len() as i64));
   }
@@ -501,7 +501,7 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
   let warm = inc_warm_rebuild(ck, items, mut ls, mut es);
   // a drifted warm digest: zero hits
   let mut skipb: Vec[i32] = Vec.default();
-  if par.inc_frag_try(items, warm + 1, ls, es, cmap, mut inc_w1o(items), mut skipb, 1) != 0 {
+  if par.inc_frag_try(items, warm + 1, ls, es, cmap, mut inc_w1o(items), mut skipb, 1, 0) != 0 {
     panic("a drifted warm digest hit the store");
   }
   // the first item's record path, recomputed from its content
@@ -536,7 +536,7 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
       let bv = bs.items();
       let wv1 = io.write_file(rpath, str_from_bytes(bv, bs.len() as i32));
       let mut skipc: Vec[i32] = Vec.default();
-      let nhitc = par.inc_frag_try(items, warm, ls, es, cmap, mut inc_w1o(items), mut skipc, 1);
+      let nhitc = par.inc_frag_try(items, warm, ls, es, cmap, mut inc_w1o(items), mut skipc, 1, 0);
       if nhitc != items.len() as i32 - 1 {
         panic("corrupt hits " + format("{}", nhitc as i64));
       }
@@ -546,7 +546,7 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
       // heal: the full hit again
       let wv2 = io.write_file(rpath, rtxt);
       let mut skipd: Vec[i32] = Vec.default();
-      if par.inc_frag_try(items, warm, ls, es, cmap, mut inc_w1o(items), mut skipd, 1) != items.len() as i32 {
+      if par.inc_frag_try(items, warm, ls, es, cmap, mut inc_w1o(items), mut skipd, 1, 0) != items.len() as i32 {
         panic("the healed record still missed");
       }
     },
@@ -570,7 +570,7 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
       let bv2 = bs2.items();
       let wv3 = io.write_file("build/inc/manifest", str_from_bytes(bv2, bs2.len() as i32));
       let mut skipe: Vec[i32] = Vec.default();
-      if par.inc_frag_try(items, warm, ls, es, cmap, mut inc_w1o(items), mut skipe, 1) != 0 {
+      if par.inc_frag_try(items, warm, ls, es, cmap, mut inc_w1o(items), mut skipe, 1, 0) != 0 {
         panic("a corrupt manifest hit the store");
       }
       let wv4 = io.write_file("build/inc/manifest", mtxt);
@@ -656,7 +656,7 @@ test "inc: the rewrite sidecar's read belt (ride, rot, count drift, the seat gat
   {
     let mut skipf: Vec[i32] = Vec.default();
     let mut w1of = inc_w1o(items);
-    if par.inc_frag_try(items, warm, ls, es, cmap, mut w1of, mut skipf, 1) != items.len() as i32 {
+    if par.inc_frag_try(items, warm, ls, es, cmap, mut w1of, mut skipf, 1, 0) != items.len() as i32 {
       panic("the records stopped hitting under the sidecar");
     }
     if skipf.get(last).get() != 1 {
@@ -694,7 +694,7 @@ test "inc: the rewrite sidecar's read belt (ride, rot, count drift, the seat gat
     let wv2 = io.write_file(rwpath, str_from_bytes(bv, bs.len() as i32));
     let mut skipg: Vec[i32] = Vec.default();
     let mut w1og = inc_w1o(items);
-    if par.inc_frag_try(items, warm, ls, es, cmap, mut w1og, mut skipg, 1) != items.len() as i32 {
+    if par.inc_frag_try(items, warm, ls, es, cmap, mut w1og, mut skipg, 1, 0) != items.len() as i32 {
       panic("a rotten sidecar gated the record (it must refuse silently)");
     }
     if w1og.rwfns.get(last).get().len() != 0 {
@@ -714,7 +714,7 @@ test "inc: the rewrite sidecar's read belt (ride, rot, count drift, the seat gat
     let wv3 = io.write_file(rwpath, str_from_bytes(rv2, rb2.len() as i32));
     let mut skiph: Vec[i32] = Vec.default();
     let mut w1oh = inc_w1o(items);
-    if par.inc_frag_try(items, warm, ls, es, cmap, mut w1oh, mut skiph, 1) != items.len() as i32 {
+    if par.inc_frag_try(items, warm, ls, es, cmap, mut w1oh, mut skiph, 1, 0) != items.len() as i32 {
       panic("a count-drifted sidecar gated the record");
     }
     if w1oh.rwfns.get(last).get().len() != 0 {
@@ -727,7 +727,7 @@ test "inc: the rewrite sidecar's read belt (ride, rot, count drift, the seat gat
     let wv4 = io.write_file(rwpath, rtxt);
     let mut skipi: Vec[i32] = Vec.default();
     let mut w1oi = inc_w1o(items);
-    if par.inc_frag_try(items, warm, ls, es, cmap, mut w1oi, mut skipi, 0) != items.len() as i32 {
+    if par.inc_frag_try(items, warm, ls, es, cmap, mut w1oi, mut skipi, 0, 0) != items.len() as i32 {
       panic("the seat gate gated the records (it must gate the sidecar only)");
     }
     if w1oi.rwfns.get(last).get().len() != 0 {

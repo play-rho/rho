@@ -1218,3 +1218,22 @@ BFS-pruned fns); the belt keeps CUT 2's warm-identity arming.
 Schema 5 (old manifests refuse whole); every literal-carrying
 fn's asm key moves once — the store self-heals. The write-seat
 law: a pool-refusing build mints no manifest.
+
+### Session 103 (cont., ~00:00): CUT 4b-2 — the fragment-direct flip
+
+The full-hit road never materializes item IR: the sidecar read
+skip-scans bodies (rw_rec_scan_skip), row-stubs seat from the
+manifest (name + takes_box flag), gated on the WARM identity
+(edit roads keep the decode+rebase road). THE SCOPING FIND: the
+eq/hash synth passes discover their used-index sets from insts
+— stubs would shift the step tables; schema 6 rows carry the
+per-fn flags + used EqStep/HashStep indices (minted at a
+pre-synth capture), the _w variants pre-seed. The tramp road
+merges live FnRefs with the rows' k.fnt$* edges; stubbed
+targets' shapes ride the on-demand sidecar decode; the pool
+flips to native_lower_pool_rows; wave-2 composes keys in the
+parent, forks only misses (the full-hit road forks NOTHING),
+and a stub miss decodes + replays (native_replay_stub) with
+CUT 2's registered decode belt. The seq fallback refuses on
+stub roads (it would isel stubs). Two batteries grew (skip-scan
++ replay rows).
