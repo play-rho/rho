@@ -259,6 +259,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
               let mut rw_rows: Vec[IncRow] = Vec.default();
               let mut rw_skip: Vec[i32] = Vec.default();
               let mut rw_warm: u64 = 0;
+              let mut rw_warmhit: u64 = 0;
               let mut park2 = park;
               if mac != 1 {
                 if park2 > 0 {
@@ -814,6 +815,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                   rw_rows = w1o.inc;
                   rw_skip = skip;
                   rw_warm = w1o.inc_warm;
+                  rw_warmhit = inc_hit;
                 }
               }
               // the sequential lower rides ONLY when the fork
@@ -1620,9 +1622,24 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                         si6 = si6 + 1;
                       }
                       let live = inc_edges_of(sl);
+                      // the per-fn ser digests over the same slice
+                      // (the composable asm key's own fold — the
+                      // bytes the w2 worker's key sers pre-widen)
+                      let mut lfd: Vec[u64] = Vec.default();
+                      {
+                        let mut si7: usize = 0;
+                        while si7 < sl.len() {
+                          let mut sb: Vec[u8] = Vec.default();
+                          ser_irfn(mut sb, sl.get(si7).get());
+                          let sbv = sb.items();
+                          lfd.push(fnv1a64(sbv));
+                          si7 = si7 + 1;
+                        }
+                      };
                       if row.edges.len() == 0 {
                         // a fresh mint's row: seat the walked edges
-                        mrows.set(ri2, IncRow { nkey: row.nkey, sdig: row.sdig, rpath: row.rpath, rsum: row.rsum, sname: row.sname, planes: row.planes, ldig: row.ldig, touched: row.touched, ordn: row.ordn, edges: live });
+                        // and the digests
+                        mrows.set(ri2, IncRow { nkey: row.nkey, sdig: row.sdig, rpath: row.rpath, rsum: row.rsum, sname: row.sname, planes: row.planes, ldig: row.ldig, touched: row.touched, ordn: row.ordn, edges: live, fdigs: lfd });
                       } else {
                         // THE BELT: the read-back rows against the
                         // live walk, name for name, edge for edge
@@ -1644,6 +1661,33 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                             ej6 = ej6 + 1;
                           }
                           ei6 = ei6 + 1;
+                        }
+                        // THE FDIG BELT (cut 2's own), ARMED ONLY ON
+                        // THE WARM IDENTITY (rw_warmhit — CUT 0's own
+                        // law): the ser bytes carry the LIVE walker/
+                        // slice/cmp ids, and an edit road that re-seats
+                        // them (the walkshift shape) LEGITIMATELY moves
+                        // a record-hit fn's digest — the remap's own
+                        // work, not a drift. On the warm-hit road the
+                        // tables are the mint's own, ids and all, and
+                        // any difference is an implementation bug —
+                        // refused loudly. Off it, the row REFRESHES to
+                        // today's digests (the manifest rewrites with
+                        // this build's own, the self-consistency the
+                        // next warm hit's belt rides)
+                        if rw_warmhit != 0 {
+                          if row.fdigs.len() != lfd.len() {
+                            return Result.Err("inc: manifest fdig drift at ordinal " + format("{}", o5 as i64) + " (count)");
+                          }
+                          let mut fj6: usize = 0;
+                          while fj6 < lfd.len() {
+                            if row.fdigs.get(fj6).get() != lfd.get(fj6).get() {
+                              return Result.Err("inc: manifest fdig drift at ordinal " + format("{}", o5 as i64) + " (fn " + format("{}", fj6 as i64) + ")");
+                            }
+                            fj6 = fj6 + 1;
+                          }
+                        } else {
+                          mrows.set(ri2, IncRow { nkey: row.nkey, sdig: row.sdig, rpath: row.rpath, rsum: row.rsum, sname: row.sname, planes: row.planes, ldig: row.ldig, touched: row.touched, ordn: row.ordn, edges: row.edges, fdigs: lfd });
                         }
                       }
                     }
@@ -2870,6 +2914,11 @@ pub struct IncRow {
   // the rows alone (the ~815MB IR decode floor's fourth consumer)
   ordn: u32,
   edges: Vec[IncEdges],
+  // I-5 cut 2: the per-fn SER DIGESTS (fnv over ser_irfn's bytes
+  // at the manifest's own mint — pre-BFS, pre-isel-widen, the
+  // exact bytes the asm key folds) — the composable asm key's
+  // row side, parallel to the edges' fnames
+  fdigs: Vec[u64],
 }
 // wave 1 (cut 2b, LIVE): fork the brood, reap, read, decode; the
 // ordinal-indexed pieces ride home through the out-params (the
@@ -3357,7 +3406,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 18348418060137764643;
+pub const INC_VTAG: u64 = 17090387326216552883;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;
@@ -3902,7 +3951,7 @@ fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Vec[Ir
     inc_touch(mut touched, inh.get(hi).get().key);
     hi = hi + 1;
   }
-  rows.push(IncRow { nkey: nkey, sdig: sdig, rpath: rpath, rsum: fnv1a64(rv), sname: sname, planes: planes, ldig: ldig, touched: touched, ordn: oi as u32, edges: Vec.default() });
+  rows.push(IncRow { nkey: nkey, sdig: sdig, rpath: rpath, rsum: fnv1a64(rv), sname: sname, planes: planes, ldig: ldig, touched: touched, ordn: oi as u32, edges: Vec.default(), fdigs: Vec.default() });
   return "";
 }
 // the manifest: schema 1, the version tag, the park, the warm
@@ -3914,10 +3963,10 @@ fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Vec[Ir
 // battery's zero-I/O round-trip: rows -> body -> fence -> parse)
 pub fn inc_manifest_body(park: i32, warm: u64, fin: u64, rows: Vec[IncRow]) -> Vec[u8] {
   let mut body: Vec[u8] = Vec.default();
-  // schema 2 (I-5 cut 1): every row grows its ordinal and its
-  // per-fn edge lists — the reader refuses older schemas whole
-  // (a silent re-mint, the store's own miss law)
-  ser_u8(mut body, 2);
+  // schema 3 (I-5 cut 2): the rows grow their per-fn ser
+  // digests over cut 1's edge lists — the reader refuses older
+  // schemas whole (a silent re-mint, the store's own miss law)
+  ser_u8(mut body, 3);
   ser_u64(mut body, INC_VTAG);
   ser_i32(mut body, park);
   ser_u64(mut body, warm);
@@ -3943,6 +3992,12 @@ pub fn inc_manifest_body(park: i32, warm: u64, fin: u64, rows: Vec[IncRow]) -> V
     while ti < r.touched.len() {
       ser_str(mut body, r.touched.get(ti).get());
       ti = ti + 1;
+    }
+    ser_u32(mut body, r.fdigs.len() as u32);
+    let mut fi6: usize = 0;
+    while fi6 < r.fdigs.len() {
+      ser_u64(mut body, r.fdigs.get(fi6).get());
+      fi6 = fi6 + 1;
     }
     ser_u32(mut body, r.ordn);
     ser_u32(mut body, r.edges.len() as u32);
@@ -4492,7 +4547,7 @@ pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
       i = i + 1;
     }
   };
-  if rd_u8(mut r) != 2 {
+  if rd_u8(mut r) != 3 {
     return Vec.default();
   }
   if rd_u64(mut r) != INC_VTAG {
@@ -4525,6 +4580,13 @@ pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
       touched.push(rd_str(mut r));
       ti = ti + 1;
     }
+    let nfd = rd_u32(mut r);
+    let mut fdigs2: Vec[u64] = Vec.default();
+    let mut fi7: u32 = 0;
+    while fi7 < nfd {
+      fdigs2.push(rd_u64(mut r));
+      fi7 = fi7 + 1;
+    }
     let ordn2 = rd_u32(mut r);
     let ne2 = rd_u32(mut r);
     let mut edges2: Vec[IncEdges] = Vec.default();
@@ -4541,7 +4603,7 @@ pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
       edges2.push(IncEdges { fname: fname2, edges: l2 });
       ei2 = ei2 + 1;
     }
-    rows.push(IncRow { nkey: nkey, sdig: sdig, rpath: rpath, rsum: rsum, sname: sname, planes: planes, ldig: ldig, touched: touched, ordn: ordn2, edges: edges2 });
+    rows.push(IncRow { nkey: nkey, sdig: sdig, rpath: rpath, rsum: rsum, sname: sname, planes: planes, ldig: ldig, touched: touched, ordn: ordn2, edges: edges2, fdigs: fdigs2 });
     i2 = i2 + 1;
   }
   if r.err != "" || r.at != 4 + blen as usize {
@@ -4629,7 +4691,7 @@ fn inc_frag_try(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[ELay], cm
                   // ordn is positional metadata, re-keyed to the
                   // CURRENT hit position; the manifest rewrites
                   // with today's ordinals every build)
-                  out.inc.push(IncRow { nkey: rw.nkey, sdig: rw.sdig, rpath: rw.rpath, rsum: rw.rsum, sname: rw.sname, planes: rw.planes, ldig: rw.ldig, touched: rw.touched, ordn: oi as u32, edges: rw.edges });
+                  out.inc.push(IncRow { nkey: rw.nkey, sdig: rw.sdig, rpath: rw.rpath, rsum: rw.rsum, sname: rw.sname, planes: rw.planes, ldig: rw.ldig, touched: rw.touched, ordn: oi as u32, edges: rw.edges, fdigs: rw.fdigs });
                   skip.set(oi, 1);
                   nhit = nhit + 1;
                   // the rewrite sidecar (I-4 cut 1): the content
@@ -4819,10 +4881,23 @@ fn par_w2_worker(k: i32, park: i32, ordered: Vec[IrFunc], rt: Vec[string], names
   let mut o: usize = k as usize;
   while o < ordered.len() {
     let mut f = ordered.get(o).get();
-    // the content key (ser BEFORE the isel's own widen — the
-    // same bytes a hit build digests)
+    // the content key — I-5 CUT 2's COMPOSABLE FORM: the fn's
+    // ser bytes fold to their OWN digest first, then the key
+    // folds digest ‖ names-digest ‖ vtag ‖ seat. The manifest's
+    // row carries the same per-fn digest (fdigs), so a
+    // fragment-direct build can compose asm keys from the row
+    // without the IR ever materializing (the fragment-direct
+    // cut's worker-side belt will assert row fdig == fnv(ser) on
+    // every decode). The ser is BEFORE the isel's own widen —
+    // the same bytes a hit build digests. THE ONE-TIME COST:
+    // every standing asm fragment's key moves — the store
+    // self-heals (a silent miss, the live isel, the re-mint)
+    let mut kb0: Vec[u8] = Vec.default();
+    ser_irfn(mut kb0, f);
+    let kv0 = kb0.items();
+    let fdig = fnv1a64(kv0);
     let mut kb: Vec[u8] = Vec.default();
-    ser_irfn(mut kb, f);
+    ser_u64(mut kb, fdig);
     ser_u64(mut kb, namesdig);
     ser_u64(mut kb, INC_VTAG);
     ser_u8(mut kb, 2);

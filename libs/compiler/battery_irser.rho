@@ -42,6 +42,7 @@ use driver.IncEdges;
 use par;
 use par.IncRow;
 use std.io;
+use std.hash.fnv1a64;
 test "irser: the IR codec round-trips a fn exercising every op shape (the fork-parallel build's wave-1 channel)" {
   // ser then rd must reproduce the fn byte-for-byte (proven by
   // re-serializing: bytes1 == bytes2) — the synthetic covers all
@@ -805,9 +806,22 @@ test "irser: the manifest row round-trips its edge lists (I-5 cut 1: schema 2, o
   planes0.push(3);
   let mut touched0: Vec[string] = Vec.default();
   touched0.push("k/root.K");
+  // cut 2's fdigs: the REAL per-fn ser digests over the same
+  // pipelined fns (the composable asm key's own fold)
+  let mut fdigs0: Vec[u64] = Vec.default();
+  {
+    let mut fi: usize = 0;
+    while fi < p0.len() {
+      let mut sb: Vec[u8] = Vec.default();
+      driver.ser_irfn(mut sb, p0.get(fi).get());
+      let sbv = sb.items();
+      fdigs0.push(fnv1a64(sbv));
+      fi = fi + 1;
+    }
+  };
   let mut rows: Vec[IncRow] = Vec.default();
-  rows.push(IncRow { nkey: "tests/eq/hash_law_test.rho.main", sdig: 42, rpath: "build/inc/rec_deadbeef", rsum: 7, sname: "main", planes: planes0, ldig: 9, touched: touched0, ordn: 7, edges: edges0 });
-  rows.push(IncRow { nkey: "empty", sdig: 1, rpath: "rec_x", rsum: 2, sname: "e", planes: Vec.default(), ldig: 3, touched: Vec.default(), ordn: 0, edges: Vec.default() });
+  rows.push(IncRow { nkey: "tests/eq/hash_law_test.rho.main", sdig: 42, rpath: "build/inc/rec_deadbeef", rsum: 7, sname: "main", planes: planes0, ldig: 9, touched: touched0, ordn: 7, edges: edges0, fdigs: fdigs0 });
+  rows.push(IncRow { nkey: "empty", sdig: 1, rpath: "rec_x", rsum: 2, sname: "e", planes: Vec.default(), ldig: 3, touched: Vec.default(), ordn: 0, edges: Vec.default(), fdigs: Vec.default() });
   let body = par.inc_manifest_body(4, 111, 222, rows);
   let fenced = driver.fence_build(body);
   let fv = fenced.items();
@@ -847,8 +861,20 @@ test "irser: the manifest row round-trips its edge lists (I-5 cut 1: schema 2, o
       ei = ei + 1;
     }
   };
+  if b0.fdigs.len() != fdigs0.len() {
+    panic("fdig count drifted");
+  }
+  {
+    let mut fi: usize = 0;
+    while fi < fdigs0.len() {
+      if b0.fdigs.get(fi).get() != fdigs0.get(fi).get() {
+        panic("fdig " + format("{}", fi as i64) + " drifted");
+      }
+      fi = fi + 1;
+    }
+  };
   let b1 = back.get(1).get();
-  if b1.edges.len() != 0 || b1.ordn != 0 || b1.nkey != "empty" {
+  if b1.edges.len() != 0 || b1.ordn != 0 || b1.nkey != "empty" || b1.fdigs.len() != 0 {
     panic("the empty row drifted");
   }
   // the refusals: schema flip (byte 4 of the fenced text — the

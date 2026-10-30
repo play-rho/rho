@@ -444,6 +444,29 @@ divergence leg.
 
 ## 8. THE REGISTERED NEXT CUT — I-5: the fragment-direct full hit
 
+**CUT 2 LANDED 2026-10-30 (session 102) — THE COMPOSABLE ASM KEY,
+and the ser digests ride the row (consumer 2's seat)**: the
+asm-fragment cache's key folds the fn's OWN ser digest first —
+fnv(fdig ‖ names-digest ‖ vtag ‖ seat) where fdig = fnv(ser_irfn
+bytes pre-isel-widen) — so a row-carrying fdig composes the
+exact key without the IR; the ser-digest fold is what the
+manifest's row now carries per fn (schema 3; older manifests
+refuse whole). THE ONE-TIME COST: every standing asm fragment's
+key moves — the store self-heals (a silent miss, the live isel,
+the re-mint). THE FDIG BELT, armed ONLY on the warm identity
+(rw_warmhit — CUT 0's own law): the ser bytes carry the live
+walker/slice/cmp ids, and an edit road that re-seats them (the
+walkshift shape) LEGITIMATELY moves a record-hit fn's digest —
+the remap's own work, not a drift (the belt's first flight
+caught exactly that, the walkshift column). On the warm-hit
+road the tables are the mint's own, ids and all, and any
+difference is an implementation bug — refused loudly; off it
+the row REFRESHES to today's digests (the manifest rewrites
+with this build's own — the self-consistency the next warm
+hit's belt rides). The fragment-direct cut's future worker-side
+belt: row fdig == fnv(ser) asserted on every decode. (2026-10-30,
+session 102, the pair discipline whole)
+
 **CUT 1 LANDED 2026-10-30 (session 102) — THE EDGE LISTS RIDE
 THE MANIFEST, and the BFS reads them (consumer 4, the design's
 center)**: every manifest row grows its ORDINAL and its per-fn
