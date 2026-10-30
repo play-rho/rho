@@ -1206,3 +1206,15 @@ valid), inc-pair GREEN (byte law x18 — the rows-pool belt rode
 every park=4 column without a drift), the tree-scale pair
 (timing row in the commit). Next: CUT 4b-1 (fdig fill past the
 pool pass, schema 5) per §8's registered design.
+
+### Session 103 (cont., ~23:00): CUT 4b-1 — the fdig fill past the pool
+
+The mint's row walk splits: edges+lits belts stay at the
+wave-close seat (lits need pre-pool fns), the fdig fill + belt +
+the manifest WRITE move past native_lower_pool (the worker's ser
+is post-pool — the row must mint the same form). Rows fill by
+name over first-occurrence maps (ordered for reached, funcs for
+BFS-pruned fns); the belt keeps CUT 2's warm-identity arming.
+Schema 5 (old manifests refuse whole); every literal-carrying
+fn's asm key moves once — the store self-heals. The write-seat
+law: a pool-refusing build mints no manifest.

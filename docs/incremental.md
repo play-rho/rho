@@ -444,6 +444,33 @@ divergence leg.
 
 ## 8. THE REGISTERED NEXT CUT — I-5: the fragment-direct full hit
 
+**CUT 4b-1 LANDED 2026-10-30 (session 103) — THE FDIG FILL MOVED
+PAST THE POOL PASS (schema 5)**: the w2 worker's composable key
+folds the fn's ser POST-pool (BufLits already Const pairs —
+`native_lower_pool` rewrites them in place), so the row's fdig
+must mint the SAME FORM or the worker-side key belts of the
+fragment-direct cut would fire on every literal-carrying fn.
+The mint's row walk SPLITS: the edges + lits belts stay at the
+wave-close seat (the lits walk needs pre-pool fns — the 4a find
+itself), while the fdig fill + its warm-identity belt + the
+manifest WRITE move past `native_lower_pool` — each row fn BY
+NAME (the edges' fnames, first-occurrence maps over ordered and
+funcs): a REACHED fn sers from ordered (post-pool, the worker's
+own form), an UNREACHED fn (BFS-pruned) from funcs (untouched by
+the pool, its BufLit form stands). A fresh row seats the fill
+there; the belt keeps CUT 2's arming whole (warm identity only;
+off-warm rows refresh). THE WRITE-SEAT LAW that rides with it:
+the manifest lands only beside a whole pool pass — a
+pool-refusing build mints no manifest (the cleaner law; the
+final table digest still captures at the wave-close seat, the
+same inputs the old write folded). Schema 4 manifests refuse
+whole (silent re-mint) and every literal-carrying fn's fdig —
+hence its asm key — moves: the asm store self-heals (the silent
+miss, the live isel, the re-mint), the registered one-time cost.
+CUT 4b-2 (the flip itself) remains: the sidecar body skip, the
+row-seated stubs, the wave-2 parent-side probe with the
+on-demand decode on an asm miss.
+
 **CUT 4a LANDED 2026-10-30 (session 102) — THE POOL SEAT'S ROW
 SIDE, belt-proven**: every manifest row grows its per-fn BufLit
 VALUES in inst order (schema 4; `inc_lits_of`, the one-walk law

@@ -266,6 +266,12 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
               // by name (the pool seat's belt input)
               let mut rw_lnames: Vec[string] = Vec.default();
               let mut rw_llists: Vec[Vec[string]] = Vec.default();
+              // I-5 cut 4b-1: the rows ride home PAST the pool
+              // pass (the fdig fill's own seat — the worker's ser
+              // is post-pool, so the row's fdig mints there; the
+              // manifest write rides with them)
+              let mut rw_mrows: Vec[IncRow] = Vec.default();
+              let mut rw_findig: u64 = 0;
               let mut park2 = park;
               if mac != 1 {
                 if park2 > 0 {
@@ -1638,24 +1644,14 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                       // literal VALUES are id-free content, so
                       // this belt rides UNCONDITIONALLY)
                       let live_lits = inc_lits_of(sl);
-                      // the per-fn ser digests over the same slice
-                      // (the composable asm key's own fold — the
-                      // bytes the w2 worker's key sers pre-widen)
-                      let mut lfd: Vec[u64] = Vec.default();
-                      {
-                        let mut si7: usize = 0;
-                        while si7 < sl.len() {
-                          let mut sb: Vec[u8] = Vec.default();
-                          ser_irfn(mut sb, sl.get(si7).get());
-                          let sbv = sb.items();
-                          lfd.push(fnv1a64(sbv));
-                          si7 = si7 + 1;
-                        }
-                      };
+                      // I-5 cut 4b-1: the fdig fill LEFT this seat
+                      // for past-the-pool (the worker's ser is
+                      // post-pool — BufLits already Const pairs);
+                      // a fresh row's fdigs seat THERE
                       if row.edges.len() == 0 {
                         // a fresh mint's row: seat the walked edges
-                        // and the digests
-                        mrows.set(ri2, IncRow { nkey: row.nkey, sdig: row.sdig, rpath: row.rpath, rsum: row.rsum, sname: row.sname, planes: row.planes, ldig: row.ldig, touched: row.touched, ordn: row.ordn, edges: live, fdigs: lfd, lits: live_lits });
+                        // and the lits
+                        mrows.set(ri2, IncRow { nkey: row.nkey, sdig: row.sdig, rpath: row.rpath, rsum: row.rsum, sname: row.sname, planes: row.planes, ldig: row.ldig, touched: row.touched, ordn: row.ordn, edges: live, fdigs: Vec.default(), lits: live_lits });
                       } else {
                         // THE BELT: the read-back rows against the
                         // live walk, name for name, edge for edge
@@ -1702,33 +1698,11 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                             lk6 = lk6 + 1;
                           }
                         };
-                        // THE FDIG BELT (cut 2's own), ARMED ONLY ON
-                        // THE WARM IDENTITY (rw_warmhit — CUT 0's own
-                        // law): the ser bytes carry the LIVE walker/
-                        // slice/cmp ids, and an edit road that re-seats
-                        // them (the walkshift shape) LEGITIMATELY moves
-                        // a record-hit fn's digest — the remap's own
-                        // work, not a drift. On the warm-hit road the
-                        // tables are the mint's own, ids and all, and
-                        // any difference is an implementation bug —
-                        // refused loudly. Off it, the row REFRESHES to
-                        // today's digests (the manifest rewrites with
-                        // this build's own, the self-consistency the
-                        // next warm hit's belt rides)
-                        if rw_warmhit != 0 {
-                          if row.fdigs.len() != lfd.len() {
-                            return Result.Err("inc: manifest fdig drift at ordinal " + format("{}", o5 as i64) + " (count)");
-                          }
-                          let mut fj6: usize = 0;
-                          while fj6 < lfd.len() {
-                            if row.fdigs.get(fj6).get() != lfd.get(fj6).get() {
-                              return Result.Err("inc: manifest fdig drift at ordinal " + format("{}", o5 as i64) + " (fn " + format("{}", fj6 as i64) + ")");
-                            }
-                            fj6 = fj6 + 1;
-                          }
-                        } else {
-                          mrows.set(ri2, IncRow { nkey: row.nkey, sdig: row.sdig, rpath: row.rpath, rsum: row.rsum, sname: row.sname, planes: row.planes, ldig: row.ldig, touched: row.touched, ordn: row.ordn, edges: row.edges, fdigs: lfd, lits: live_lits });
-                        }
+                        // I-5 CUT 4b-1: THE FDIG BELT LEFT THIS SEAT
+                        // for past-the-pool (the worker's ser is
+                        // post-pool — BufLits already Const pairs —
+                        // so the row's fdig mints the same form
+                        // there; the belt's arming rides unchanged)
                       }
                     }
                   }
@@ -1759,10 +1733,13 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                   }
                 };
                 // I-1: the mint's close — the final table digest
-                // over the post-synth tables plus the manifest
-                // (write-only beside the artifact; the read cut is
-                // I-2's own)
-                inc_manifest(park2, rw_warm, inc_state_digest(ck, ls, es), mrows);
+                // captured HERE (the post-synth tables' own); I-5
+                // cut 4b-1: the rows + digest ride home PAST the
+                // pool pass (the fdig fill's seat; the manifest
+                // write lands there — a pool-refusing build mints
+                // no manifest, the cleaner law)
+                rw_mrows = mrows;
+                rw_findig = inc_state_digest(ck, ls, es);
               }
               // reachability from the entry (BFS over the EDGE
               // LISTS — I-4 cut 3: one linear pass builds the name
@@ -2084,6 +2061,119 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                         }
                       },
                     }
+                  }
+                  // I-5 CUT 4b-1 — THE FDIG FILL, MOVED PAST THE
+                  // POOL PASS (the seat the row's digests mint at):
+                  // the w2 worker's key folds the fn's ser POST-pool
+                  // (BufLits already Const pairs — the pool rewrote
+                  // them in place above), so the row's fdig mints
+                  // the same form HERE or the worker-side belts fire
+                  // on every literal-carrying fn. The fill walks
+                  // each row's fns BY NAME (the edges' fnames — the
+                  // row's own order, the flatten's own parallelism):
+                  // a REACHED fn sers from ordered (post-pool, the
+                  // worker's own form); an UNREACHED fn (pruned by
+                  // the BFS) sers from funcs (the pool never touched
+                  // it — its BufLit form stands, the row's lits'
+                  // own pre-pool shape). First occurrence wins both
+                  // maps — nidx's own by-name law. THE BELT keeps
+                  // CUT 2's arming: warm identity only (an edit
+                  // road's id re-seats legitimately move a digest);
+                  // off it the row REFRESHES to today's fill. The
+                  // manifest write lands HERE — the mint's close (a
+                  // pool-refusing build mints no manifest)
+                  if park2 > 0 && rw_mrows.len() > 0 {
+                    let mut pidx: Map[usize, string] = Map.default();
+                    {
+                      let mut pi2: usize = 0;
+                      while pi2 < ordered.len() {
+                        match pidx.get(ordered.get(pi2).get().name) {
+                          Option.Some(_) => {},
+                          Option.None => {
+                            pidx.put(ordered.get(pi2).get().name, pi2);
+                          },
+                        }
+                        pi2 = pi2 + 1;
+                      }
+                    };
+                    let mut fidx: Map[usize, string] = Map.default();
+                    {
+                      let mut fi9: usize = 0;
+                      while fi9 < funcs.len() {
+                        match fidx.get(funcs.get(fi9).get().name) {
+                          Option.Some(_) => {},
+                          Option.None => {
+                            fidx.put(funcs.get(fi9).get().name, fi9);
+                          },
+                        }
+                        fi9 = fi9 + 1;
+                      }
+                    };
+                    let mut ri4: usize = 0;
+                    while ri4 < rw_mrows.len() {
+                      let row4 = rw_mrows.get(ri4).get();
+                      let mut fill: Vec[u64] = Vec.default();
+                      {
+                        let mut ei9: usize = 0;
+                        while ei9 < row4.edges.len() {
+                          let nm9 = row4.edges.get(ei9).get().fname;
+                          match pidx.get(nm9) {
+                            Option.Some(pi3) => {
+                              let mut sb9: Vec[u8] = Vec.default();
+                              ser_irfn(mut sb9, ordered.get(pi3).get());
+                              let sbv9 = sb9.items();
+                              fill.push(fnv1a64(sbv9));
+                            },
+                            Option.None => {
+                              match fidx.get(nm9) {
+                                Option.Some(fi10) => {
+                                  let mut sb10: Vec[u8] = Vec.default();
+                                  ser_irfn(mut sb10, funcs.get(fi10).get());
+                                  let sbv10 = sb10.items();
+                                  fill.push(fnv1a64(sbv10));
+                                },
+                                Option.None => {
+                                  // the name resolves nowhere live —
+                                  // keep the read-back digest (the
+                                  // row's fn count is the edges' own)
+                                  if ei9 < row4.fdigs.len() {
+                                    fill.push(row4.fdigs.get(ei9).get());
+                                  }
+                                },
+                              }
+                            },
+                          }
+                          ei9 = ei9 + 1;
+                        }
+                      };
+                      if row4.fdigs.len() == 0 {
+                        // a fresh mint's row: seat today's fill
+                        rw_mrows.set(ri4, IncRow { nkey: row4.nkey, sdig: row4.sdig, rpath: row4.rpath, rsum: row4.rsum, sname: row4.sname, planes: row4.planes, ldig: row4.ldig, touched: row4.touched, ordn: row4.ordn, edges: row4.edges, fdigs: fill, lits: row4.lits });
+                      } else if rw_warmhit != 0 {
+                        // THE FDIG BELT (CUT 2's arming, the new
+                        // seat): on the warm identity the tables
+                        // are the mint's own and any difference is
+                        // an implementation bug — refused loudly
+                        if row4.fdigs.len() != fill.len() {
+                          return Result.Err("inc: manifest fdig drift at ordinal " + format("{}", row4.ordn as i64) + " (count)");
+                        }
+                        let mut fj9: usize = 0;
+                        while fj9 < fill.len() {
+                          if row4.fdigs.get(fj9).get() != fill.get(fj9).get() {
+                            return Result.Err("inc: manifest fdig drift at ordinal " + format("{}", row4.ordn as i64) + " (fn " + format("{}", fj9 as i64) + ")");
+                          }
+                          fj9 = fj9 + 1;
+                        }
+                      } else {
+                        // off-warm: the row REFRESHES to today's
+                        // fill (the manifest rewrites with this
+                        // build's own — the self-consistency the
+                        // next warm hit's belt rides)
+                        rw_mrows.set(ri4, IncRow { nkey: row4.nkey, sdig: row4.sdig, rpath: row4.rpath, rsum: row4.rsum, sname: row4.sname, planes: row4.planes, ldig: row4.ldig, touched: row4.touched, ordn: row4.ordn, edges: row4.edges, fdigs: fill, lits: row4.lits });
+                      }
+                      ri4 = ri4 + 1;
+                    }
+                    inc_manifest(park2, rw_warm, rw_findig, rw_mrows);
                   }
                 },
               }
@@ -3528,7 +3618,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 6473957923696272581;
+pub const INC_VTAG: u64 = 12270163077222726475;
 fn inc_hex16(v: u64) -> string {
   let mut bs: Vec[u8] = Vec.default();
   let mut i: i32 = 15;
@@ -4085,10 +4175,12 @@ fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Vec[Ir
 // battery's zero-I/O round-trip: rows -> body -> fence -> parse)
 pub fn inc_manifest_body(park: i32, warm: u64, fin: u64, rows: Vec[IncRow]) -> Vec[u8] {
   let mut body: Vec[u8] = Vec.default();
-  // schema 4 (I-5 cut 4a): the rows grow their per-fn literal
-  // lists over cut 2's ser digests — the reader refuses older
-  // schemas whole (a silent re-mint, the store's own miss law)
-  ser_u8(mut body, 4);
+  // schema 5 (I-5 cut 4b-1): the fdigs mint PAST THE POOL PASS
+  // (the worker's ser form — BufLits already Const pairs; cut 4a
+  // grew the literal lists, cut 2 the digests themselves) — the
+  // reader refuses older schemas whole (a silent re-mint, the
+  // store's own miss law)
+  ser_u8(mut body, 5);
   ser_u64(mut body, INC_VTAG);
   ser_i32(mut body, park);
   ser_u64(mut body, warm);
@@ -4681,7 +4773,7 @@ pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
       i = i + 1;
     }
   };
-  if rd_u8(mut r) != 4 {
+  if rd_u8(mut r) != 5 {
     return Vec.default();
   }
   if rd_u64(mut r) != INC_VTAG {
