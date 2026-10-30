@@ -264,6 +264,21 @@ registered; the dry+apply doubling (C-3.1's undo-journal) is now a
 memory lever first (the stamping work itself is cheap), and the
 forked-brood wait is mint-road only.
 
+**Cut 2, same session — THE PROBE CACHE: the load path's whole-file
+existence probes.** modsys's `readable()` reads the ENTIRE file to
+test existence (the io surface has no stat), and the use-path walk
+probes the same facade paths once per use statement — every
+`use std.collections.…` re-read `std/collections/lib.rho` whole and
+discarded it, tens of MB per tree build. THE LAW: a probe's answer
+is immutable within a build (the loader never writes sources
+mid-build), so the Graph carries the answers (`probes: Map[bool,
+string]`; `readable_g` at every g-in-scope site — the once-per-build
+seats, find_pkg_dir/std_base/the entry check, stay on the plain
+read). Measured: the full hit 25s → 21s (the day's arc 50 → 21s),
+every cache riding whole; the byte law x18 + the tree pair re-flown
+green. The load span's REMAINING body is the parse itself — C-4's
+AST codec half owns it from here.
+
 ## 5. Storage and trust
 
 The manifest (`build/ck/manifest`, atomically rewritten): schema

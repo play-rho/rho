@@ -58,6 +58,9 @@ pub struct Graph {
   pub root: Module,
   pub modules: Vec[Module],
   pub by_path: Map[Module, string],
+  // I-6 cut 2 — the existence-probe cache (readable_g's own seat):
+  // a probe's answer is immutable within a build
+  pub probes: Map[bool, string],
 }
 pub fn item_binding(name: string, it: Node, home: Module) -> Binding {
   return Binding { name: name, is_module: false, item: Option.Some(it), home: Option.Some(home), m: Option.None };
@@ -78,6 +81,26 @@ fn readable(p: string) -> bool {
       return false;
     },
   }
+}
+// THE PROBE CACHE (I-6 cut 2): readable() reads the WHOLE file to
+// test existence — the io surface has no stat — and the use-path
+// walk probes the SAME facade paths once per use statement
+// (std/collections/lib.rho is re-read WHOLE for every Vec/Map
+// import: tens of MB of discarded reads per tree build, the load
+// span's own waste). A probe's answer is immutable within a build
+// (the loader never writes sources mid-build), so the graph
+// carries the answers; the once-per-build seats (find_pkg_dir,
+// std_base, the entry probe) stay on the plain read
+fn readable_g(mut g: Graph, p: string) -> bool {
+  match g.probes.get(p) {
+    Option.Some(v) => {
+      return v;
+    },
+    Option.None => {},
+  }
+  let v = readable(p);
+  g.probes.put(p, v);
+  return v;
 }
 // dir of a path — no trailing slash, "." for bare names
 pub fn dir_of(p: string) -> string {
@@ -168,7 +191,7 @@ fn std_base() -> Result[string, string] {
 // a one-module graph over a synthesized root (in-memory checking:
 // the white-box battery's check_src path)
 pub fn graph_of(mut root: Module) -> Graph {
-  let mut g = Graph { root: root, modules: Vec.default(), by_path: new_map_module() };
+  let mut g = Graph { root: root, modules: Vec.default(), by_path: new_map_module(), probes: Map.default() };
   g.modules.push(root);
   g.by_path.put(root.path, root);
   root.closure.push(root);
@@ -285,8 +308,8 @@ fn try_base(mut g: Graph, m: Module, segs: Vec[string], base: string, first: usi
   // the module file and the package facade
   let mod_file = path_join(cur, last + ".rho");
   let mod_lib = path_join(path_join(cur, last), "lib.rho");
-  let has_file = readable(mod_file);
-  let has_pkg = readable(mod_lib);
+  let has_file = readable_g(mut g, mod_file);
+  let has_pkg = readable_g(mut g, mod_lib);
   if has_file && has_pkg {
     return Result.Err("ambiguous module '" + last + "': both '" + mod_file + "' and '" + mod_lib + "' match");
   }
@@ -310,7 +333,7 @@ fn try_base(mut g: Graph, m: Module, segs: Vec[string], base: string, first: usi
   }
   // an item (or reexport) of the package facade the path landed in
   let landed_lib = path_join(cur, "lib.rho");
-  if nsegs >= 2 && readable(landed_lib) {
+  if nsegs >= 2 && readable_g(mut g, landed_lib) {
     let host = match load_module(mut g, landed_lib) {
       Result.Ok(t) => t,
       Result.Err(e) => {
@@ -344,7 +367,7 @@ fn try_base(mut g: Graph, m: Module, segs: Vec[string], base: string, first: usi
       j = j + 1;
     }
     let file_mod = path_join(parent, segs.get(nsegs - 2).get() + ".rho");
-    if readable(file_mod) {
+    if readable_g(mut g, file_mod) {
       let landed = match load_module(mut g, file_mod) {
         Result.Ok(t) => t,
         Result.Err(e) => {
@@ -379,7 +402,7 @@ fn resolve_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string] {
   let as_name = u.use_as;
   if segs.get(0).get() == "std" {
     // a local module named std is refused outright
-    if readable(path_join(m.dir, "std.rho")) || readable(path_join(path_join(m.dir, "std"), "lib.rho")) || readable(path_join(g.root.dir, "std.rho")) || readable(path_join(path_join(g.root.dir, "std"), "lib.rho")) {
+    if readable_g(mut g, path_join(m.dir, "std.rho")) || readable_g(mut g, path_join(path_join(m.dir, "std"), "lib.rho")) || readable_g(mut g, path_join(g.root.dir, "std.rho")) || readable_g(mut g, path_join(path_join(g.root.dir, "std"), "lib.rho")) {
       return Result.Err("nothing outside the reserved std/ may be named 'std'");
     }
     // 9c-1: the vendored-std collision (boot's Phase P arm) — a
@@ -390,7 +413,7 @@ fn resolve_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string] {
       let mut vd = g.root.dir;
       let mut vi: usize = 0;
       while vi < 128 {
-        if readable(path_join(path_join(vd, "vendor"), "std/lib.rho")) {
+        if readable_g(mut g, path_join(path_join(vd, "vendor"), "std/lib.rho")) {
           return Result.Err("nothing outside the reserved std/ may be named 'std'");
         }
         let up = dir_of(vd);
@@ -520,7 +543,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
       parent = path_join(parent, segs.get(j2).get());
       j2 = j2 + 1;
     }
-    let landed = upto >= 1 && readable(path_join(parent, segs.get(upto - 1).get() + ".rho"));
+    let landed = upto >= 1 && readable_g(mut g, path_join(parent, segs.get(upto - 1).get() + ".rho"));
     if star {
       // pub use tools.*; — every public item of the landed module
       let mut sub: Option[Module] = Option.None;
@@ -531,7 +554,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
             return Result.Err(e);
           },
         });
-      } else if readable(path_join(prefix, "lib.rho")) {
+      } else if readable_g(mut g, path_join(prefix, "lib.rho")) {
         sub = Option.Some(match load_module(mut g, path_join(prefix, "lib.rho")) {
           Result.Ok(t) => t,
           Result.Err(e) => {
@@ -583,7 +606,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
     // the module file, then the subpackage, then the package's item
     let mod_file = path_join(prefix, last + ".rho");
     let mod_lib = path_join(path_join(prefix, last), "lib.rho");
-    if readable(mod_file) {
+    if readable_g(mut g, mod_file) {
       let tm = match load_module(mut g, mod_file) {
         Result.Ok(t) => t,
         Result.Err(e) => {
@@ -593,7 +616,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
       m.reexports.put(bind_as, module_binding(bind_as, tm));
       return Result.Ok(true);
     }
-    if readable(mod_lib) {
+    if readable_g(mut g, mod_lib) {
       let tm = match load_module(mut g, mod_lib) {
         Result.Ok(t) => t,
         Result.Err(e) => {
@@ -604,7 +627,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
       return Result.Ok(true);
     }
     let lib = path_join(prefix, "lib.rho");
-    if readable(lib) {
+    if readable_g(mut g, lib) {
       let sub = match load_module(mut g, lib) {
         Result.Ok(t) => t,
         Result.Err(e) => {
@@ -715,7 +738,7 @@ pub fn load(entry: string) -> Result[Graph, string] {
   if !readable(entry) {
     return Result.Err("cannot read '" + entry + "'");
   }
-  let mut g = Graph { root: Module { path: "", dir: ".", name: "", is_facade: false, is_root: true, pkg_dir: "", load_state: 0, pf: blank_file(), items: new_map_node(), imports: new_map_binding(), reexports: new_map_binding(), closure: Vec.default() }, modules: Vec.default(), by_path: new_map_module() };
+  let mut g = Graph { root: Module { path: "", dir: ".", name: "", is_facade: false, is_root: true, pkg_dir: "", load_state: 0, pf: blank_file(), items: new_map_node(), imports: new_map_binding(), reexports: new_map_binding(), closure: Vec.default() }, modules: Vec.default(), by_path: new_map_module(), probes: Map.default() };
   let mut root = mod_new(mut g, entry, true);
   g.root = root;
   root.load_state = 1;

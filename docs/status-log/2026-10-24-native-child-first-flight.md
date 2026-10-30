@@ -1352,3 +1352,25 @@ stood. Every native artifact's bytes moved 4 header bytes: the
 INC_VTAG re-key carries the store, the byte laws are within-tree
 as always, and the profiling loop that found the defect now runs
 on binaries nm can name.
+
+### Session 104 (cont., ~04:0x): THE PROBE CACHE — the load path read every facade once per use statement
+
+The same-shape sweep after the stamp index (the lesson generalized:
+find the per-element whole-cost hides) looked at the load span the
+re-profile named — and modsys.readable() read the ENTIRE file to
+test existence (the io surface has no stat), while the use-path
+walk probes the same facade paths once per use statement: every
+'use std.collections.…' re-read std/collections/lib.rho WHOLE and
+discarded it — tens of MB per tree build. THE LAW: a probe's
+answer is immutable within a build (the loader never writes
+sources mid-build), so the Graph carries them (probes: Map[bool,
+string]; readable_g at every g-in-scope site — try_base,
+resolve_use, resolve_pub_use; the once-per-build seats
+find_pkg_dir/std_base/the entry stay on the plain read).
+MEASURED: the full hit 25s → 21s (the day's arc 50 → 21s, 2.4x),
+every cache riding whole; the load span's remaining body is the
+parse itself — C-4's AST codec half owns that seat from here.
+Proofs: selftest 2277/2277, tests 443/443, the full battery set
+green, inc-pair GREEN whole (byte law x18 + the fresh-root
+column), the tree-scale pair re-flown (TIMING ROW cold 321s / mint 88s / hit 21s / noscar 123s — the hit road 15.3x over cold, the day's arc 4.1x -> 11.1x -> 15.3x), the child re-minted
+(codesign valid). INC_VTAG re-keyed per the recipe.
