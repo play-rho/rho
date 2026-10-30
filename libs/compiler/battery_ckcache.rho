@@ -39,7 +39,6 @@ use driver.ser_str;
 use driver.dump_types_of;
 use check.targs_key;
 use std.wasm.f64_bits;
-
 // ---- the fixture tree (battery_front's ckb form: files under
 // build/, the importer's dir resolves the dep) -----------------------------
 fn ckt_put(name: string, text: string) {
@@ -133,7 +132,6 @@ fn ckt_bytes(ck: Ck) -> Vec[Vec[u8]] {
 fn same_ty(a: Ty, b: Ty) -> bool {
   return ty.render(a) == ty.render(b);
 }
-
 test "ckcache: the byte helpers pin against driver's ser_* (the extraction law's price)" {
   let mut mine: Vec[u8] = Vec.default();
   let mut theirs: Vec[u8] = Vec.default();
@@ -156,7 +154,6 @@ test "ckcache: the byte helpers pin against driver's ser_* (the extraction law's
     i = i + 1;
   }
 }
-
 test "ckcache: the ty codec round-trips every variant, nested" {
   let mut tys: Vec[Ty] = Vec.default();
   tys.push(Ty.Unit);
@@ -233,13 +230,12 @@ test "ckcache: the ty codec round-trips every variant, nested" {
     panic("the ty stream left trailing bytes or errored");
   }
   // a bad tag refuses
-  let mut r2 = CkRd { s: "\x63", at: 0, err: "" };
+  let mut r2 = CkRd { s: "c", at: 0, err: "" };
   ckcache.ty_dec(mut r2);
   if r2.err == "" {
     panic("a bad ty tag verified");
   }
 }
-
 test "ckcache: the cval codec round-trips every lane, f64 bits exact" {
   let vals: Vec[CVal] = Vec.default();
   let mut v0 = vals;
@@ -329,7 +325,6 @@ test "ckcache: the cval codec round-trips every lane, f64 bits exact" {
     panic("the cval stream left trailing bytes or errored");
   }
 }
-
 test "ckcache: the record round-trips (all streams; rot refused at head/body/tail)" {
   let mut rec = DecRec { mod_path: "build/x.rho", folds: Vec.default(), recv: Vec.default(), members: Vec.default(), grafts: Vec.default(), pins: Vec.default(), nodes: Vec.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default() };
   rec.warns.push("the unused z advisory");
@@ -345,8 +340,8 @@ test "ckcache: the record round-trips (all streams; rot refused at head/body/tai
   rec.nodes.push(CkNodeRow { decl: "twice", off: 122, kind: 2, ty: Ty.I64, aux: 0, text: "" });
   rec.nodes.push(CkNodeRow { decl: "main", off: 144, kind: 3, ty: Ty.Err, aux: 7, text: "" });
   rec.nodes.push(CkNodeRow { decl: "main", off: 166, kind: 4, ty: Ty.Err, aux: 0, text: "Some" });
-  rec.ginsts.push(CkGi { mint: true, key: "idf\x1fm\x1fbuild/x.rho\x1f9", targs: make([]Ty, 1, Ty.I32) });
-  rec.ginsts.push(CkGi { mint: false, key: "idf\x1fm\x1fbuild/x.rho\x1f9", targs: make([]Ty, 1, Ty.I32) });
+  rec.ginsts.push(CkGi { mint: true, key: "idfmbuild/x.rho9", targs: make([]Ty, 1, Ty.I32) });
+  rec.ginsts.push(CkGi { mint: false, key: "idfmbuild/x.rho9", targs: make([]Ty, 1, Ty.I32) });
   rec.statics.push(StRow { name: "S", ty: Ty.U32, val: CVal.VU(7) });
   rec.tests.push(TsRow { name: "the row", off: 404 });
   let b = ckcache.rec_enc(rec);
@@ -463,7 +458,6 @@ test "ckcache: the record round-trips (all streams; rot refused at head/body/tai
     Result.Err(_) => {},
   }
 }
-
 test "ckcache: the collector's shape over the fixture (trait default + impl stamps + ginsts)" {
   ckt_seed();
   let ck = ckt_ck();
@@ -700,9 +694,8 @@ test "ckcache: the collector's shape over the fixture (trait default + impl stam
     if i != gi_stream.len() {
       panic("the mint stream is not an in-order subsequence of the registry");
     }
-  };
+  }
 }
-
 test "ckcache: the mint is deterministic (two checks, identical bytes)" {
   ckt_seed();
   let b1 = ckt_bytes(ckt_ck());
@@ -727,9 +720,8 @@ test "ckcache: the mint is deterministic (two checks, identical bytes)" {
       }
       i = i + 1;
     }
-  };
+  }
 }
-
 test "ckcache: the edit-sensitivity law (a body edit stands; a value edit moves its own rows)" {
   ckt_seed();
   let base = ckt_bytes(ckt_ck());
@@ -800,7 +792,6 @@ test "ckcache: the edit-sensitivity law (a body edit stands; a value edit moves 
   // restore for the rows that follow
   ckt_seed();
 }
-
 test "ckcache: the replay equals the cold walk (dump byte-equal, registry, tables)" {
   ckt_seed();
   let cold = ckt_ck();
@@ -975,7 +966,6 @@ test "ckcache: the replay equals the cold walk (dump byte-equal, registry, table
     Result.Err(_) => {},
   }
 }
-
 test "ckcache: the gate (mint on cold, hit on the second pass, miss on a moved key)" {
   ckt_seed();
   // the build road's own entrance: no store -> the cold walk
@@ -1195,7 +1185,6 @@ test "ckcache: the gate (mint on cold, hit on the second pass, miss on a moved k
     panic("the gated miss's type dump diverged from the cold walk");
   }
 }
-
 test "ckcache: the ckdigest verb mints under the fresh-key law (the gate reads the verb's own store)" {
   ckt_seed();
   // the verb's own mint: seed, fresh-key rows, walk, flat manifest
@@ -1253,7 +1242,6 @@ test "ckcache: the ckdigest verb mints under the fresh-key law (the gate reads t
     },
   }
 }
-
 // C-3's own compare belt: the ride's ck against a pure cold walk
 // of the SAME on-disk tree — the type dump plus the registry's
 // seats, order and targs (the standing replay row carries the
@@ -1584,7 +1572,6 @@ test "ckcache: C-3 the ginst rebind, reversed — an earlier cold module's mint 
   // position too — the order is the encounter order either way
   ckt_ride_eq(ride.ck, ckt_ck());
 }
-
 test "ckcache: the manifest's ginst-sequence digest (C-4's handshake line)" {
   ckt_seed();
   let names: Vec[string] = Vec.default();
@@ -1666,7 +1653,6 @@ test "ckcache: the manifest's ginst-sequence digest (C-4's handshake line)" {
     panic("a new instance never moved the ginst-sequence digest");
   }
 }
-
 test "ckcache: the off parser's edges (empty, pure digits, noise-skipping, the u32 top)" {
   if ckcache.gi_off_num("") != 0 {
     panic("the empty offset did not parse to 0");
@@ -1683,7 +1669,6 @@ test "ckcache: the off parser's edges (empty, pure digits, noise-skipping, the u
     panic("the u32 top misparsed");
   }
 }
-
 test "ckcache: a raw-rotten record refuses at the scan and self-heals (the checksum class)" {
   ckt_seed();
   ckt_wipe_manifest();

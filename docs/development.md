@@ -111,7 +111,12 @@ builders per-symbol by bare stem; the original's MID-FILE use
 blocks were the split's own find — the use-list hoists WHOLE into
 every file (an unused binding is harmless where a missing one is
 a refusal; the first flight died at `isel_module_rt_amd64`
-exactly there). The remaining >2k native siblings need
+exactly there). THE SPLIT LAW
+gained its seventh at the battery split's own gate flight: a
+helpers library for a battery never sits in the battery_
+namespace — the gate's suite glob is a contract, and a lib with
+no test rows redded leg 2b the first full run (renamed
+nbat_builders.rho). The remaining >2k native siblings need
 REAL refactoring (the one-fn isel bodies, the rt dispatchers), not
 moves — that is the staged-modernization wave's own work, as is
 the lower/check split (the `ck`/`lw` state threads everywhere; no

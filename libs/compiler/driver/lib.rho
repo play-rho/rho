@@ -3544,7 +3544,6 @@ pub fn native_synth_eqsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string],
   };
   return native_synth_eqsteps_tail(mut idxs, ls);
 }
-
 // N1.1h cut 1: the hash step table's band — defect 3's child
 // flight DOUBLED the bands (the field-privacy tree's hash
 // registry grew past 512 and the fill wrote walker fns over the
@@ -4023,7 +4022,6 @@ pub fn native_synth_hashsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string
   };
   return native_synth_hashsteps_tail(mut idxs, ls);
 }
-
 pub fn native_synth_walkers(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOut, string] {
   let mut ids: Vec[u32] = Vec.default();
   let mut slice_idx: Vec[u32] = Vec.default();
@@ -4036,8 +4034,6 @@ fn native_synth_walkers_collect(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slice
   // indices collect beside them (the wasm lane's 7b law, landed
   // natively session 59: the stamp's operand is the slice DATA
   // pointer, the walker ids continue the struct band)
-  
-  
   {
     let mut fi: usize = 0;
     while fi < funcs.len() {
@@ -4082,9 +4078,8 @@ fn native_synth_walkers_collect(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slice
       }
       fi = fi + 1;
     }
-  };
+  }
 }
-
 // I-5 cut 4b-2 — THE STUB ROAD'S WALKER PASS: the used-walker
 // and used-slice sets pre-seed from the SIDECAR ID ROWS (the
 // tag-8 rows ARE the use sites — kind 0/1 name walkers, kind 2
@@ -4144,7 +4139,6 @@ pub fn native_synth_walkers_w(funcs: Vec[IrFunc], ls: Layouts, wkeys: Vec[string
   native_synth_walkers_collect(funcs, mut ids, mut slice_idx);
   return native_synth_walkers_tail(funcs, mut ids, mut slice_idx, ls);
 }
-
 // the shared tail (I-5 cut 4b-2): the ascending sorts and the
 // walker/slot mint — walkers and its _w stub twin one body
 fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slice_idx: Vec[u32], ls: Layouts) -> Result[WalkersOut, string] {
@@ -4363,7 +4357,6 @@ fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slice_id
   };
   return Result.Ok(WalkersOut { fns: out, slots: slots });
 }
-
 // the managed slice-element walker fn (the wasm
 // gen_slice_walker_fn twin — see the band comment above for the
 // cell laws). Blocks: 0 entry (len, cells, start ptr) -> 1 cond

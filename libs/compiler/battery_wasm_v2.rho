@@ -86,7 +86,6 @@ use battery_wasm.ktest_fn_i64;
 use battery_wasm.ktest_fn_f64;
 use battery_wasm.wkld;
 use battery_wasm.wrun_one;
-
 test "kernel strequal: content equality over the pool" {
   let mut m = wmod_new();
   let ids = kernel_install(mut m, 0);

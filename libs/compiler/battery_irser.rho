@@ -739,7 +739,15 @@ test "irser: the shared record fence round-trips (body bytes, rot, the empty bod
     let mut spot: usize = 0;
     while spot < 3 {
       let mut bs: Vec[u8] = Vec.default();
-      let at: usize = if spot == 0 { 0 } else { if spot == 1 { 6 } else { f1.len() - 1 } };
+      let at: usize = if spot == 0 {
+        0
+      } else {
+        if spot == 1 {
+          6
+        } else {
+          f1.len() - 1
+        }
+      };
       let mut bi: usize = 0;
       while bi < len(f1s) {
         if bi == at {
@@ -992,7 +1000,7 @@ test "irser: the manifest row round-trips its edge lists (I-5 cut 1: schema 2, o
     if par.inc_manifest_parse(str_from_bytes(bsv3, bs.len() as i32)).len() != 0 {
       panic("a truncated tail parsed");
     }
-  };
+  }
 }
 test "irser: the record's SKIP-SCAN (I-5 cut 3: a sidecar-hit ordinal's superseded pre-rewrite bodies are cursor bumps)" {
   // the same fixture record, scanned BOTH ways: decode 1 is
@@ -1084,7 +1092,6 @@ test "irser: the record's SKIP-SCAN (I-5 cut 3: a sidecar-hit ordinal's supersed
     panic("a truncated record parsed in skip mode");
   }
 }
-
 test "irser: the sidecar's SKIP-SCAN (I-5 cut 4b-2: the bodies are cursor bumps, the count + lits + id rows ride whole)" {
   // the standing fixture road: hash_law's pipelined + rewritten fns
   let ck = inc_checked("tests/eq/hash_law_test.rho");
@@ -1157,7 +1164,6 @@ test "irser: the sidecar's SKIP-SCAN (I-5 cut 4b-2: the bodies are cursor bumps,
     panic("a truncated sidecar must refuse in skip mode");
   }
 }
-
 test "irser: the on-demand REPLAY (I-5 cut 4b-2: a decoded fn's eq/hash/tramp/pool rewrites against the build's own tables)" {
   // one hand-built fn carrying every replayed op shape
   let mut reg_tys: Vec[IrTy] = Vec.default();

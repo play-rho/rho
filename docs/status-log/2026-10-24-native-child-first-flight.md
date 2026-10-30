@@ -486,3 +486,112 @@ the ck record, content-addressed on the source digest already in
 the key, decode on hit / parse on miss, astparity as the
 equivalence proof; CUT 2 the joint handshake incremental.md §3's
 class-3 gate was waiting on.
+
+### Session 104 (cont., ~04:3x): THE GATE'S OWN CATCH — the battery lib sat in the suite glob
+
+The full gate run (the close-out validation) redded at leg 2b:
+the KBAT glob battery_*.rho swept up battery_native_lib.rho —
+the split's builders library, no test blocks — and 'no tests
+matched' fails the leg's own count law (n > 0). THE FIX: the
+library leaves the battery namespace whole — nbat_builders.rho
+(the repo's short-stem convention; a battery LIBRARY is not a
+suite, and the glob is the suite's own definition) — the six
+bands' per-symbol imports rewrite with it, INC_VTAG re-keyed,
+the child re-minted, the bands 151/151 again, inc-pair GREEN.
+The gate re-flies whole below. THE LAW: the split laws gain
+their seventh — a helpers library for a battery never sits in
+the battery_ namespace (the glob is a contract).
+
+### Session 105 (2026-10-31, ~06:4x): THE CLOSE-OUT GATE'S SECOND CATCH — tier B had accrued drift the interrupted flights never saw
+
+The rename fix (leg 2b's glob catch) let the full gate re-flight
+past the batteries — 437/437 — and leg 4's tier B redded TWELVE
+files: check/lib.rho, check/syms.rho, driver/lib.rho,
+battery_ckcache, battery_irser, the six native bands,
+battery_wasm_v2. THE DIAGNOSIS: landings since the last full
+gate flight (the I-6 cuts, C-3, the size-law splits) proved
+batteries + inc-pair + selftest but never tier B — the close-out
+flight that would have caught it redded at 2b (the glob catch)
+BEFORE tier B ever ran, so whitespace drift landed invisible:
+stray blank lines across the batteries, one four-space re-indent
+of a whole trait-check block in check/lib.rho. THE FIX: boot fmt
+over the twelve, each file's --dump-ast byte-compared pre/post
+(whitespace-only BY PROOF, not by claim), both printers verified
+after (the boot byte-fixpoint and the self fmt's two-round
+idempotence), INC_VTAG re-keyed, the child re-minted through
+the wasmtime lane (codesign valid), inc-pair GREEN whole. THE
+LAW the find writes: a landing proven by batteries + pair alone
+carries NO fmt-fixpoint evidence — tier B drift accrues silently
+between full gate flights; a gate that redded before a leg has
+proven nothing about that leg's tree.
+
+### Session 105 (cont., ~07:2x): THE THIRD CATCH — typarity: session 100's never-block fix never reached the self checker
+
+Leg 13 redded: boot accepts the never-block corpus row
+(0xx_never_match_test.rho) whole, self dies at `unknown name
+'y'`. THE ISOLATION: the all-diverging shape (`let y = match x
+{ 1 => { return 10; }, _ => { return 20; } };`) — self's
+named-let path returned early on the error-typed initializer and
+NEVER DECLARED the binder, so the first use refused; boot
+declares the binder AS the error type and continues (its dump
+renders the unannotated row `let y: <error>`, later uses
+resolve to err and never refuse). Session 100 closed this shape
+on BOOT's side and pinned the corpus row through boot's runner —
+the typarity leg (the self side's own parity seat) never flew
+again until now: the same between-full-gates window as the tier
+B drift. THE FIX (check/lib.rho, one seat): the named-let early
+return DECLARES the error-typed binder before returning (boot's
+own recovery law); the cache row still skips — an error-typed
+let is not a law to key a record on. The destructure twin
+probed too: boot ALSO refuses there (binders never declared,
+both roads error) — parity by construction, no change. Proof:
+the fixture's --dump-types BYTE-IDENTICAL boot vs self after the
+fix; INC_VTAG re-keyed again, the child re-minted, inc-pair
+GREEN, and the FULL GATE GREEN below.
+
+### Session 105 (cont., ~07:4x): THE GATE GREEN, AND C-4 CUT 0 FLIES
+
+GATE GREEN whole (flight #3): selftest 2277/0, tests 443/443,
+self white-box 437/437, the 237 validated binaries, wasmtime
+corpus, dump determinism, port map, all three parities
+(tok/ast/typ — typarity 166/166 with the fix), truncation fuzz,
+docs structure, the native ring CI form over the re-minted
+child, and the incremental pair. The close-out whole is landed
+with this commit.
+
+C-4 CUT 0 — THE MEASUREMENT (the AST codec's decision gate,
+check-cache.md §6's row): the probe is a presence-bitmap
+ParsedFile codec (u64 mask over the 63 variable fields, string
+pool, the irser reader style), round-trip proven over the whole
+closure BOTH roads (77/77 green, digest + re-encode byte law).
+TIMING ROW, native child road (3.68MB closure): parse 0.908s /
+ser 1.17s / decode 0.572s — decode 1.59x under parse;
+interpreter road (531KB subset): 10.81s / 8.68s — 1.25x. THE
+VERDICT: the ~3x bar is NOT met — decode shares the
+node-construction cost with parse (both allocate the node and
+its default Vecs, the dominant term), and a 0.3s saving on the
+21s hit road (~1.5%) cannot pay the codec's own costs. C-4 CUT 1
+PARKS; the queue re-ranks (C-3.1's undo-journal as a memory
+lever first). The probe parks at /tmp in the sandbox form.
+
+### Session 105 (cont.): THE PROBE'S OWN CATCH, REGISTERED — the shift-typing parity defect (boot vs self, the literal-mask class)
+
+The probe's first native flight failed EVERY round-trip with
+identical ser bytes and divergent digests; the lockstep walk
+pinned it to `is_pub` — mask bit 60, a `1 << 60` constant — and
+the minimal repro settles the class: `1 << 62` prints 2^62
+through boot's road and 2^30 through the child's; an annotated
+`big: u64 = 0xAAAA...; big >> 32` prints 0xAAAAAAAA through
+boot and 0xFFFFFFFF through the child. THE CLASS: the two
+compilers TYPE (and const-fold) untyped-literal and u64-literal
+shifts differently — boot bridges the literal width (2^62), self
+keeps the default int width and masks (spec §4's law: shifts
+mask by the LEFT OPERAND's width — which is right depends on
+the typing law for `1 << 62`'s left operand, and the two roads
+disagree), and the u64 >> 32 const fold is garbage on self's
+road outright. REGISTERED as the next parity row (the
+vec-default class): the spec's shift-typing law pinned first
+(which width owns an untyped literal's shift context), both
+roads made to agree on it, a corpus row pinning the answer, and
+the u64 const-fold seat fixed. The probe works around it with
+literal mask constants (no `1 << N` in the tree).

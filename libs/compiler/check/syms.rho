@@ -190,7 +190,8 @@ pub struct CkRec {
   pub folds: Vec[CkFold],
   pub recv: Vec[CkNamed],
   pub members: Vec[CkNamed],
-  pub grafts: Vec[CkGraft],  pub pins: Vec[CkPin],
+  pub grafts: Vec[CkGraft],
+  pub pins: Vec[CkPin],
   pub nodes: Vec[CkNodeRow],
   pub ginsts: Vec[CkGi],
   // the module's own warn TEXTS (the flat first-decl-order stream
@@ -204,7 +205,7 @@ pub fn new_ckrec(mod_path: string) -> CkRec {
 // string): name + owner + home path + the decl's span offset — a
 // module cannot seat two same-named decls at one byte offset
 pub fn ck_decl_key(f: Node, home: Module) -> string {
-  return f.name + "\x1f" + f.owner + "\x1f" + home.path + "\x1f" + format("{}", f.span.off);
+  return f.name + "" + f.owner + "" + home.path + "" + format("{}", f.span.off);
 }
 pub struct Ck {
   pub g: Graph,

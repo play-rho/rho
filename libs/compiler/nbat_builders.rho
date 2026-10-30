@@ -1,4 +1,4 @@
-// battery_native_lib — the native battery's shared builders (the
+// nbat_builders — the native battery's shared builders (the
 // file-size law's split, session 104: battery_native.rho sat at 9,846
 // lines; the 32 module-level helpers moved here VERBATIM — one
 // visibility edit, fn -> pub fn, the iselh precedent — and the six

@@ -1695,7 +1695,6 @@ pub fn build_ginst_clone(mut ck: Ck, f: Node, names: Vec[string], targs: []Ty) -
   }
   return cl;
 }
-
 fn instantiate_with(mut ck: Ck, f: Node, home: Module, names: Vec[string], targs: []Ty) -> Node {
   let mut i: usize = 0;
   while i < ck.ginsts.len() {
@@ -7963,6 +7962,15 @@ pub fn stmt_check(mut ck: Ck, mut s: Node) {
       },
     }
     if ty_is_err(t) && s.ty_ann == Option.None {
+      // session 100's never-block row (the typarity find, session
+      // 105): boot DECLARES the error-typed binder and continues
+      // (its dump renders the unannotated row '<error>', later
+      // uses resolve to err and never refuse) — self's early
+      // return left the binder undeclared and the module died at
+      // the first use ('unknown name'). Parity: declare as err.
+      // The cache row still skips (an error-typed let is not a
+      // law to key a record on)
+      declare(mut ck, s.name, t, s.is_mut);
       return;
     }
     if s.ty_ann != Option.None {
@@ -9055,284 +9063,284 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
   let warn_base = ck.warns.len();
   fold_consts(mut ck, m);
   fold_statics(mut ck, m);
-    let mut di: usize = 0;
-    while di < m.pf.decls.len() {
-      let d = m.pf.decls.get(di).get();
-      if d.kind == NodeKind.EnumDecl {
-        check_enum_cycles(mut ck, d, m);
+  let mut di: usize = 0;
+  while di < m.pf.decls.len() {
+    let d = m.pf.decls.get(di).get();
+    if d.kind == NodeKind.EnumDecl {
+      check_enum_cycles(mut ck, d, m);
+    }
+    if d.kind == NodeKind.TraitDecl {
+      // W.0.2.3i: member signatures reference the TRAIT's own
+      // parameters — the tvar context, with Self legal
+      let saved_gps4 = ck.cur_gps;
+      ck.cur_gps = Vec.default();
+      let mut gi5: usize = 0;
+      while gi5 < d.gparams.len() {
+        ck.cur_gps.push(d.gparams.get(gi5).get());
+        gi5 = gi5 + 1;
       }
-      if d.kind == NodeKind.TraitDecl {
-        // W.0.2.3i: member signatures reference the TRAIT's own
-        // parameters — the tvar context, with Self legal
-        let saved_gps4 = ck.cur_gps;
-        ck.cur_gps = Vec.default();
-        let mut gi5: usize = 0;
-        while gi5 < d.gparams.len() {
-          ck.cur_gps.push(d.gparams.get(gi5).get());
-          gi5 = gi5 + 1;
-        }
-        let mut mi2: usize = 0;
-        while mi2 < d.members.len() {
-          let mm2 = d.members.get(mi2).get();
-          let mut pi5: usize = 0;
-          while pi5 < mm2.params.len() {
-            match mm2.params.get(pi5).get().ty {
-              Option.Some(pt4) => {
-                ty_validate(mut ck, pt4);
-              },
-              Option.None => {},
-            }
-            pi5 = pi5 + 1;
-          }
-          match mm2.ret {
-            Option.Some(rt4) => {
-              ty_validate(mut ck, rt4);
+      let mut mi2: usize = 0;
+      while mi2 < d.members.len() {
+        let mm2 = d.members.get(mi2).get();
+        let mut pi5: usize = 0;
+        while pi5 < mm2.params.len() {
+          match mm2.params.get(pi5).get().ty {
+            Option.Some(pt4) => {
+              ty_validate(mut ck, pt4);
             },
             Option.None => {},
           }
-          mi2 = mi2 + 1;
+          pi5 = pi5 + 1;
         }
-        ck.cur_gps = saved_gps4;
+        match mm2.ret {
+          Option.Some(rt4) => {
+            ty_validate(mut ck, rt4);
+          },
+          Option.None => {},
+        }
+        mi2 = mi2 + 1;
       }
-      if d.kind == NodeKind.StructDecl || d.kind == NodeKind.EnumDecl {
-        // the annotation walk (boot's check_module_annotations
-        // mirror): field/payload types validate — unknown names
-        // and the Shared/Atomic element laws (§27) refuse here,
-        // under the decl's OWN gparams (a bare T is the tvar)
-        let saved_gps3 = ck.cur_gps;
-        ck.cur_gps = Vec.default();
-        let mut gi4: usize = 0;
-        while gi4 < d.gparams.len() {
-          ck.cur_gps.push(d.gparams.get(gi4).get());
-          gi4 = gi4 + 1;
+      ck.cur_gps = saved_gps4;
+    }
+    if d.kind == NodeKind.StructDecl || d.kind == NodeKind.EnumDecl {
+      // the annotation walk (boot's check_module_annotations
+      // mirror): field/payload types validate — unknown names
+      // and the Shared/Atomic element laws (§27) refuse here,
+      // under the decl's OWN gparams (a bare T is the tvar)
+      let saved_gps3 = ck.cur_gps;
+      ck.cur_gps = Vec.default();
+      let mut gi4: usize = 0;
+      while gi4 < d.gparams.len() {
+        ck.cur_gps.push(d.gparams.get(gi4).get());
+        gi4 = gi4 + 1;
+      }
+      if d.kind == NodeKind.StructDecl {
+        let mut fi2: usize = 0;
+        while fi2 < d.fields.len() {
+          // W.0.2.3j §19.1: 16-byte field alignment rides the
+          // layout wave
+          match d.fields.get(fi2).get().ty {
+            Ty.V128 => {
+              bail(mut ck, "v128 is a register value: bindings, parameters, results — never a struct field (the layout wave)");
+            },
+            _ => {},
+          }
+          ty_validate(mut ck, d.fields.get(fi2).get().ty);
+          fi2 = fi2 + 1;
         }
-        if d.kind == NodeKind.StructDecl {
-          let mut fi2: usize = 0;
-          while fi2 < d.fields.len() {
-            // W.0.2.3j §19.1: 16-byte field alignment rides the
-            // layout wave
-            match d.fields.get(fi2).get().ty {
-              Ty.V128 => {
-                bail(mut ck, "v128 is a register value: bindings, parameters, results — never a struct field (the layout wave)");
+      } else {
+        let mut vi2: usize = 0;
+        while vi2 < d.variants.len() {
+          let vd2 = d.variants.get(vi2).get();
+          let mut ti3: usize = 0;
+          while ti3 < vd2.tuple_tys.len() {
+            ty_validate(mut ck, vd2.tuple_tys.get(ti3).get());
+            ti3 = ti3 + 1;
+          }
+          let mut fi3: usize = 0;
+          while fi3 < vd2.fields.len() {
+            ty_validate(mut ck, vd2.fields.get(fi3).get().ty);
+            fi3 = fi3 + 1;
+          }
+          vi2 = vi2 + 1;
+        }
+      }
+      ck.cur_gps = saved_gps3;
+    }
+    if d.kind == NodeKind.Fn {
+      // the signature's annotations validate under the fn's OWN
+      // gparams (a bare T in the signature is the tvar, not an
+      // unknown name — the same context fn_check establishes)
+      let saved_gps2 = ck.cur_gps;
+      ck.cur_gps = Vec.default();
+      // the implicit owner-generics ride FIRST (B7.5's law —
+      // the graft fn_check does has not run yet at walk time)
+      if d.owner != "" {
+        match lookup_type(ck, m, d.owner) {
+          Option.Some(ots2) => {
+            let mut og3: usize = 0;
+            while og3 < ots2.decl.gparams.len() {
+              ck.cur_gps.push(ots2.decl.gparams.get(og3).get());
+              og3 = og3 + 1;
+            }
+          },
+          Option.None => {},
+        }
+      }
+      let mut gi3: usize = 0;
+      while gi3 < d.gparams.len() {
+        ck.cur_gps.push(d.gparams.get(gi3).get());
+        gi3 = gi3 + 1;
+      }
+      let mut pi4: usize = 0;
+      while pi4 < d.params.len() {
+        match d.params.get(pi4).get().ty {
+          Option.Some(pt3) => {
+            ty_validate(mut ck, pt3);
+          },
+          Option.None => {},
+        }
+        pi4 = pi4 + 1;
+      }
+      match d.ret {
+        Option.Some(rt3) => {
+          ty_validate(mut ck, rt3);
+        },
+        Option.None => {},
+      }
+      ck.cur_gps = saved_gps2;
+    }
+    if d.kind == NodeKind.ConstDecl {
+      // the let law's literal fit, mirrored on decls (defect
+      // 90): a bare out-of-range literal (or its negation)
+      // under a narrow annotation refuses — the init was never
+      // checked, so it once compiled and emitted its raw value
+      // while the fold read the wrapped reading. Non-literal
+      // inits keep the wrap law (127 + 1 folds to -128 at i8)
+      match d.ty_ann {
+        Option.None => {},
+        Option.Some(kt) => {
+          if ty_is_int(kt) {
+            match d.init {
+              Option.None => {},
+              Option.Some(init) => {
+                let mut lit = init;
+                let mut neg = false;
+                if init.kind == NodeKind.Unary && init.op == "-" && init.expr1.get().kind == NodeKind.Int {
+                  lit = init.expr1.get();
+                  neg = true;
+                }
+                if lit.kind == NodeKind.Int {
+                  if !int_fits(kt, lit.ival, neg) {
+                    let sign = if neg {
+                      "-"
+                    } else {
+                      ""
+                    };
+                    bail(mut ck, "integer literal " + sign + format("{}", lit.ival) + " does not fit '" + render(kt) + "'");
+                  }
+                }
+              },
+            }
+          }
+        },
+      }
+    }
+    if d.kind == NodeKind.ExternDecl {
+      // the FFI whitelist (spec.md §1.6): a two-segment extern
+      // is the real boundary — rho's by-value aggregate (the
+      // tuple), fn values, and weak views never cross. Kind
+      // level here on the parsed annotation; the wasm-side
+      // lane walk is the multi-lane backstop (payload enums)
+      if len(d.ext_mod) > 0 {
+        let mut fty: Option[Ty] = Option.None;
+        match d.ty_ann {
+          Option.Some(t) => {
+            match t {
+              Ty.Fn(_, _) => {
+                fty = Option.Some(t);
               },
               _ => {},
             }
-            ty_validate(mut ck, d.fields.get(fi2).get().ty);
-            fi2 = fi2 + 1;
-          }
-        } else {
-          let mut vi2: usize = 0;
-          while vi2 < d.variants.len() {
-            let vd2 = d.variants.get(vi2).get();
-            let mut ti3: usize = 0;
-            while ti3 < vd2.tuple_tys.len() {
-              ty_validate(mut ck, vd2.tuple_tys.get(ti3).get());
-              ti3 = ti3 + 1;
-            }
-            let mut fi3: usize = 0;
-            while fi3 < vd2.fields.len() {
-              ty_validate(mut ck, vd2.fields.get(fi3).get().ty);
-              fi3 = fi3 + 1;
-            }
-            vi2 = vi2 + 1;
-          }
-        }
-        ck.cur_gps = saved_gps3;
-      }
-      if d.kind == NodeKind.Fn {
-        // the signature's annotations validate under the fn's OWN
-        // gparams (a bare T in the signature is the tvar, not an
-        // unknown name — the same context fn_check establishes)
-        let saved_gps2 = ck.cur_gps;
-        ck.cur_gps = Vec.default();
-        // the implicit owner-generics ride FIRST (B7.5's law —
-        // the graft fn_check does has not run yet at walk time)
-        if d.owner != "" {
-          match lookup_type(ck, m, d.owner) {
-            Option.Some(ots2) => {
-              let mut og3: usize = 0;
-              while og3 < ots2.decl.gparams.len() {
-                ck.cur_gps.push(ots2.decl.gparams.get(og3).get());
-                og3 = og3 + 1;
-              }
-            },
-            Option.None => {},
-          }
-        }
-        let mut gi3: usize = 0;
-        while gi3 < d.gparams.len() {
-          ck.cur_gps.push(d.gparams.get(gi3).get());
-          gi3 = gi3 + 1;
-        }
-        let mut pi4: usize = 0;
-        while pi4 < d.params.len() {
-          match d.params.get(pi4).get().ty {
-            Option.Some(pt3) => {
-              ty_validate(mut ck, pt3);
-            },
-            Option.None => {},
-          }
-          pi4 = pi4 + 1;
-        }
-        match d.ret {
-          Option.Some(rt3) => {
-            ty_validate(mut ck, rt3);
           },
           Option.None => {},
         }
-        ck.cur_gps = saved_gps2;
-      }
-      if d.kind == NodeKind.ConstDecl {
-        // the let law's literal fit, mirrored on decls (defect
-        // 90): a bare out-of-range literal (or its negation)
-        // under a narrow annotation refuses — the init was never
-        // checked, so it once compiled and emitted its raw value
-        // while the fold read the wrapped reading. Non-literal
-        // inits keep the wrap law (127 + 1 folds to -128 at i8)
-        match d.ty_ann {
-          Option.None => {},
-          Option.Some(kt) => {
-            if ty_is_int(kt) {
-              match d.init {
-                Option.None => {},
-                Option.Some(init) => {
-                  let mut lit = init;
-                  let mut neg = false;
-                  if init.kind == NodeKind.Unary && init.op == "-" && init.expr1.get().kind == NodeKind.Int {
-                    lit = init.expr1.get();
-                    neg = true;
+        match fty {
+          Option.Some(ft) => {
+            match ft {
+              Ty.Fn(ps, rs) => {
+                let mut pi: usize = 0;
+                while pi < len(ps) {
+                  let pt = ps[pi];
+                  let bad = match pt {
+                    Ty.Tuple(_) => " (a tuple is rho's by-value aggregate — pass a struct reference or separate scalars)",
+                    Ty.Fn(_, _) => " (rho-internal shape)",
+                    Ty.Weak(_) => " (rho-internal shape)",
+                    Ty.Shared(_) => " (rho-internal shape)",
+                    Ty.Atomic(_) => " (rho-internal shape)",
+                    Ty.V128 => " (rho-internal shape)",
+                    _ => "",
+                  };
+                  if bad != "" {
+                    bail(mut ck, "the FFI whitelist: '" + render(pt) + "' never crosses the boundary" + bad);
                   }
-                  if lit.kind == NodeKind.Int {
-                    if !int_fits(kt, lit.ival, neg) {
-                      let sign = if neg {
-                        "-"
-                      } else {
-                        ""
-                      };
-                      bail(mut ck, "integer literal " + sign + format("{}", lit.ival) + " does not fit '" + render(kt) + "'");
-                    }
+                  pi = pi + 1;
+                }
+                if len(rs) == 1 {
+                  let rt = rs[0];
+                  let bad2 = match rt {
+                    Ty.Tuple(_) => " (a tuple is rho's by-value aggregate — return a struct reference or take an out-pointer)",
+                    Ty.Fn(_, _) => " (rho-internal shape)",
+                    Ty.Weak(_) => " (rho-internal shape)",
+                    Ty.Shared(_) => " (rho-internal shape)",
+                    Ty.Atomic(_) => " (rho-internal shape)",
+                    Ty.V128 => " (rho-internal shape)",
+                    _ => "",
+                  };
+                  if bad2 != "" {
+                    bail(mut ck, "the FFI whitelist: '" + render(rt) + "' never crosses the boundary" + bad2);
                   }
-                },
-              }
+                }
+                // the lane backstop (the emitter-side walk in boot):
+                // one lane per boundary seat — a payload enum's
+                // tag+row must not silently drop its tail lanes
+                let mut pi2: usize = 0;
+                while pi2 < len(ps) {
+                  let pt2 = ps[pi2];
+                  let seats = ffi_seat(ck, pt2);
+                  if seats != 1 {
+                    bail(mut ck, "the FFI whitelist: extern '" + d.name + "' argument " + format("{}", pi2 + 1) + " lowers to " + format("{}", seats) + " lanes — one lane per boundary seat (pass a pointer or split the scalars)");
+                  }
+                  pi2 = pi2 + 1;
+                }
+                if len(rs) == 1 {
+                  let rt2 = rs[0];
+                  let seats2 = ffi_seat(ck, rt2);
+                  if seats2 != 1 {
+                    bail(mut ck, "the FFI whitelist: extern '" + d.name + "' result lowers to " + format("{}", seats2) + " lanes — no sret lowering exists; return one lane");
+                  }
+                }
+              },
+              _ => {},
             }
           },
+          Option.None => {},
         }
       }
-      if d.kind == NodeKind.ExternDecl {
-        // the FFI whitelist (spec.md §1.6): a two-segment extern
-        // is the real boundary — rho's by-value aggregate (the
-        // tuple), fn values, and weak views never cross. Kind
-        // level here on the parsed annotation; the wasm-side
-        // lane walk is the multi-lane backstop (payload enums)
-        if len(d.ext_mod) > 0 {
-          let mut fty: Option[Ty] = Option.None;
-          match d.ty_ann {
-            Option.Some(t) => {
-              match t {
-                Ty.Fn(_, _) => {
-                  fty = Option.Some(t);
-                },
-                _ => {},
-              }
-            },
-            Option.None => {},
-          }
-          match fty {
-            Option.Some(ft) => {
-              match ft {
-                Ty.Fn(ps, rs) => {
-                  let mut pi: usize = 0;
-                  while pi < len(ps) {
-                    let pt = ps[pi];
-                    let bad = match pt {
-                      Ty.Tuple(_) => " (a tuple is rho's by-value aggregate — pass a struct reference or separate scalars)",
-                      Ty.Fn(_, _) => " (rho-internal shape)",
-                      Ty.Weak(_) => " (rho-internal shape)",
-                      Ty.Shared(_) => " (rho-internal shape)",
-                      Ty.Atomic(_) => " (rho-internal shape)",
-                      Ty.V128 => " (rho-internal shape)",
-                      _ => "",
-                    };
-                    if bad != "" {
-                      bail(mut ck, "the FFI whitelist: '" + render(pt) + "' never crosses the boundary" + bad);
-                    }
-                    pi = pi + 1;
-                  }
-                  if len(rs) == 1 {
-                    let rt = rs[0];
-                    let bad2 = match rt {
-                      Ty.Tuple(_) => " (a tuple is rho's by-value aggregate — return a struct reference or take an out-pointer)",
-                      Ty.Fn(_, _) => " (rho-internal shape)",
-                      Ty.Weak(_) => " (rho-internal shape)",
-                      Ty.Shared(_) => " (rho-internal shape)",
-                      Ty.Atomic(_) => " (rho-internal shape)",
-                      Ty.V128 => " (rho-internal shape)",
-                      _ => "",
-                    };
-                    if bad2 != "" {
-                      bail(mut ck, "the FFI whitelist: '" + render(rt) + "' never crosses the boundary" + bad2);
-                    }
-                  }
-                  // the lane backstop (the emitter-side walk in boot):
-                  // one lane per boundary seat — a payload enum's
-                  // tag+row must not silently drop its tail lanes
-                  let mut pi2: usize = 0;
-                  while pi2 < len(ps) {
-                    let pt2 = ps[pi2];
-                    let seats = ffi_seat(ck, pt2);
-                    if seats != 1 {
-                      bail(mut ck, "the FFI whitelist: extern '" + d.name + "' argument " + format("{}", pi2 + 1) + " lowers to " + format("{}", seats) + " lanes — one lane per boundary seat (pass a pointer or split the scalars)");
-                    }
-                    pi2 = pi2 + 1;
-                  }
-                  if len(rs) == 1 {
-                    let rt2 = rs[0];
-                    let seats2 = ffi_seat(ck, rt2);
-                    if seats2 != 1 {
-                      bail(mut ck, "the FFI whitelist: extern '" + d.name + "' result lowers to " + format("{}", seats2) + " lanes — no sret lowering exists; return one lane");
-                    }
-                  }
-                },
-                _ => {},
-              }
-            },
-            Option.None => {},
-          }
-        }
-      }
-      if d.kind == NodeKind.Fn {
-        owner_shadow_refusal(mut ck, d);
-        fn_check(mut ck, d);
-      }
-      if d.kind == NodeKind.ImplDecl {
-        check_impl_decl(mut ck, mut d, m);
-      }
-      if d.kind == NodeKind.TraitDecl {
-        check_trait_decl(mut ck, d, m);
-      }
-      if d.kind == NodeKind.TestDecl {
-        // the body checks as a real (synthesized) unit fn —
-        // boot's wrapper law: '$' cannot appear in a user
-        // identifier, so the name never collides
-        let mut wrap = parse.node(NodeKind.Fn, d.span);
-        wrap.name = "$test";
-        wrap.body = d.body;
-        fn_check(mut ck, wrap);
-        ck.tests.push(TestSym { name: d.test_name, home: m, decl: d });
-      }
-      di = di + 1;
     }
-    // the collector's span closes: the module's warn texts splice
-    // off the flat stream, and the record moves to ck.recs in
-    // g.modules order (the order-replay law's own frame)
-    {
-      let mut wi = warn_base;
-      while wi < ck.warns.len() {
-        ck.rec.warns.push(ck.warns.get(wi).get());
-        wi = wi + 1;
-      }
-    };
-    ck.recs.push(ck.rec);
+    if d.kind == NodeKind.Fn {
+      owner_shadow_refusal(mut ck, d);
+      fn_check(mut ck, d);
+    }
+    if d.kind == NodeKind.ImplDecl {
+      check_impl_decl(mut ck, mut d, m);
+    }
+    if d.kind == NodeKind.TraitDecl {
+      check_trait_decl(mut ck, d, m);
+    }
+    if d.kind == NodeKind.TestDecl {
+      // the body checks as a real (synthesized) unit fn —
+      // boot's wrapper law: '$' cannot appear in a user
+      // identifier, so the name never collides
+      let mut wrap = parse.node(NodeKind.Fn, d.span);
+      wrap.name = "$test";
+      wrap.body = d.body;
+      fn_check(mut ck, wrap);
+      ck.tests.push(TestSym { name: d.test_name, home: m, decl: d });
+    }
+    di = di + 1;
+  }
+  // the collector's span closes: the module's warn texts splice
+  // off the flat stream, and the record moves to ck.recs in
+  // g.modules order (the order-replay law's own frame)
+  {
+    let mut wi = warn_base;
+    while wi < ck.warns.len() {
+      ck.rec.warns.push(ck.warns.get(wi).get());
+      wi = wi + 1;
+    }
+  };
+  ck.recs.push(ck.rec);
   return ck;
 }
 pub fn check_all(mut ck: Ck) -> Result[Ck, string] {

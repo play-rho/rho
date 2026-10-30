@@ -700,6 +700,36 @@ shape: ckcache off = today's byte-identical road).
   landed). Proof per cut: the TIMING ROW plus the pair suite; the
   canary unmoved (the codec is dump-and-bytes invisible on the
   hit road by construction).
+- **C-4 CUT 0 — THE MEASUREMENT, TAKEN (session 105): the codec
+  does NOT clear the gate; CUT 1 parks.** The probe: a
+  presence-bitmap ParsedFile codec (one u64 mask over the 63
+  variable fields in declaration order, payloads only when
+  present, a per-file string pool, byte-at-a-time reader — the
+  irser house style), round-trip proven over the WHOLE closure
+  both roads (digest + re-encode byte law, 77/77 green, enc
+  3.16x source). TIMING ROW, native child road (77 files,
+  3,682,778 source bytes, best-of-two walls, noop baseline):
+  parse seat 0.908s / ser 1.17s / decode 0.572s — **decode 1.59x
+  under parse**; interpreter road (20-file 531KB subset):
+  parse 10.81s / decode 8.68s — **1.25x**. The bar was ~3x (the
+  irser precedent's figure); the AST codec's decode shares the
+  node-construction cost with parse (both allocate the node and
+  its default Vecs — the dominant term), so the byte-walk
+  advantage caps at ~1.5x. THE ARITHMETIC: a 0.3s saving on the
+  21s tree-scale hit road (~1.5%) against the codec's own costs
+  (mint-road ser +1.2s per tree, store rows at 3.16x source, the
+  astparity re-proofs, the trust lattice) — the codec earns
+  nothing at these numbers. **The queue re-ranks**: the load
+  span's remaining levers are C-3.1's dry+apply undo-journal
+  (now a memory lever first) and the registered lower-side
+  narrowing; the codec stays parked until a decode shape that
+  skips per-node default construction changes the arithmetic.
+  The probe parks at /tmp (the sandbox form — nothing in the
+  tree moved for it); its two FINDS ride the log (session 105):
+  the clock seats (boot pins clock_time_get deterministically;
+  the native road refuses the wasm extern) forced external
+  timing, and the shift-typing parity defect (below) broke the
+  mask constants on the child road until they became literals.
 
 ## 7. Named risks, held honestly
 

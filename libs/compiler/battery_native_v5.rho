@@ -1,5 +1,4 @@
-// battery_native_v5 — the native battery's band 5 (the file-size split, session 104): rows moved VERBATIM out of battery_native.rho; the builders import by bare stem from battery_native_lib.
-
+// battery_native_v5 — the native battery's band 5 (the file-size split, session 104): rows moved VERBATIM out of battery_native.rho; the builders import by bare stem from nbat_builders.
 use backends.native;
 use backends.native.target_arm64_darwin;
 use backends.native.target_amd64_linux;
@@ -121,39 +120,38 @@ use ir.BinKind;
 use ir.CmpKind;
 use ir.IrTy;
 use backends.native.isel_module_rt_amd64;
-use battery_native_lib.panic_lanes_amd64;
-use battery_native_lib.build_amd64_pl;
-use battery_native_lib.build_arm64_pl;
-use battery_native_lib.panic_lanes_arm64;
-use battery_native_lib.iv64;
-use battery_native_lib.mk_call_mod;
-use battery_native_lib.mk_pair_mod;
-use battery_native_lib.tys_main;
-use battery_native_lib.tys_mkpair;
-use battery_native_lib.tys_pairsum;
-use battery_native_lib.kernel_rt_list;
-use battery_native_lib.kb;
-use battery_native_lib.mk_cswap;
-use battery_native_lib.lanes64;
-use battery_native_lib.eq_bytes;
-use battery_native_lib.hv;
-use battery_native_lib.bytes_of;
-use battery_native_lib.wd;
-use battery_native_lib.has_bytes;
-use battery_native_lib.irtys;
-use battery_native_lib.has_words;
-use battery_native_lib.mk_fadd_fn;
-use battery_native_lib.mk_feq_fn;
-use battery_native_lib.mk_feq_lit_fn;
-use battery_native_lib.mk_f2i;
-use battery_native_lib.mk_i2f;
-use battery_native_lib.mk_i2f32;
-use battery_native_lib.img_str_at;
-use battery_native_lib.mk_refwidth_mod;
-use battery_native_lib.mk_pressure_mod;
-use battery_native_lib.mk_sub32;
-use battery_native_lib.mk_widen32;
-
+use nbat_builders.panic_lanes_amd64;
+use nbat_builders.build_amd64_pl;
+use nbat_builders.build_arm64_pl;
+use nbat_builders.panic_lanes_arm64;
+use nbat_builders.iv64;
+use nbat_builders.mk_call_mod;
+use nbat_builders.mk_pair_mod;
+use nbat_builders.tys_main;
+use nbat_builders.tys_mkpair;
+use nbat_builders.tys_pairsum;
+use nbat_builders.kernel_rt_list;
+use nbat_builders.kb;
+use nbat_builders.mk_cswap;
+use nbat_builders.lanes64;
+use nbat_builders.eq_bytes;
+use nbat_builders.hv;
+use nbat_builders.bytes_of;
+use nbat_builders.wd;
+use nbat_builders.has_bytes;
+use nbat_builders.irtys;
+use nbat_builders.has_words;
+use nbat_builders.mk_fadd_fn;
+use nbat_builders.mk_feq_fn;
+use nbat_builders.mk_feq_lit_fn;
+use nbat_builders.mk_f2i;
+use nbat_builders.mk_i2f;
+use nbat_builders.mk_i2f32;
+use nbat_builders.img_str_at;
+use nbat_builders.mk_refwidth_mod;
+use nbat_builders.mk_pressure_mod;
+use nbat_builders.mk_sub32;
+use nbat_builders.mk_widen32;
 test "native seam R1: the row surface — rows build on both isels, the honest gates refuse by name" {
   // CUT R1's mnemonics pinned at birth against the system
   // assembler (the pin-first law): movsxd rax,ecx = 48 63 C1,
