@@ -695,3 +695,36 @@ hardcoded stride-1 call), and a debugged fork dies on this
 seat — the no-fork forcing (k.fork breakpoint + pc jump) kept
 hitting a wave-0 record miss whose site never executed, parked
 as an open question, not a finding.
+
+### Session 106 (cont., 15:0x-15:4x): THE SEAT, CAUGHT AT THE INSTRUCTION LEVEL — the enum inline-row copy lane
+
+The lldb road unblocked by the WARM-CACHE recipe: build the
+fixture once normally (minting build/inc's warm record), then
+the debugged child rides warm-from-cache and never forks its
+warm worker (the stride-1 warm fork was what killed every
+earlier flight; address-bps also proved dead on this seat —
+NAME bps only). THE CATCH, first stop: at wrap_bits' ShrU call
+the operand value was ALREADY 0xFFFFFFFF — the truncation is
+UPSTREAM of every fold arithmetic (consistent with the matrix).
+imm_i64's second hit (caller fold_func) returned the operand
+payload as -1: the STORED op's operand was already corrupted.
+THE INSTRUCTION-LEVEL SEAT, by disassembling the child's own
+fns: fold_func's operand-Val staging spills the enum's slot
+words through a MIXED-WIDTH copy — full-width `str x` for some
+words, `mov w` (the 32-bit truncating move) for others; and
+IrFunc.emit's payload packing carries the same class (`sxtw` +
+`str w` on three words, full-width on the rest). THE LAW: a
+union slot shared by an i32 field of one variant and an i64
+payload of another copies at the narrow lane — but elayout_of's
+per-slot unify (lay.rho) takes the MAX lane rank by source. THE
+COPY EMISSION DISOBEYS THE UNIFY: the per-slot moves bake a
+variant-local lane, not the unified row's. THE CROSS-ROAD SPLIT
+EXPLAINED: the wasm road's enums ride memory cells (copies are
+whole), the native road's INLINE LANE ROW copies per-slot —
+wasmtime lane correct, child corrupt, deterministic at any
+scale (the "tree-scale pressure" law was the phantom all
+along). The phase-N row's CUT 2 is now THE COPY-LANE FIX: the
+inline-row copy family (the S1.3 retirement's own "raw LANE
+copies") must move every slot at the unified row's lane; then
+re-mint, canary green whole, gate wire-in, generation-lag
+backstop.

@@ -963,18 +963,49 @@ tools/islprobe.sh carries the trigger matrix (one fixture, one
 expected value, the child road alone — seconds per row). RED
 TODAY by design — the red-pin law keeps it out of the gate until
 it turns green; it wires into the gate in the same commit that
-lands CUT 2. THE REGISTERED CUT LADDER, RE-RANKED: CUT 1 DONE in
+lands CUT 2. THE SEAT, FOUND AT THE INSTRUCTION LEVEL (session
+106 cont., the lldb catch — the warm-cache recipe unlocked it:
+build the fixture once normally to MINT build/inc, then the
+debugged child rides warm-from-cache and NEVER forks its warm
+worker — the fork was what killed every earlier lldb flight):
+the corruption enters at the ENUM INLINE-ROW COPY — the parked
+child's fold_func stages the operand Val's slot words through a
+MIXED-WIDTH copy (fold_func+0x1c54..: words B and E full-width
+`str x`, words A/C/D/F through `mov w` — the 32-bit truncating
+move — with SXTW canonicalization at the read seats), and
+IrFunc.emit's own payload packing carries the same class (three
+words through `sxtw`+`str w`, the rest full-width). A union
+slot shared by an i32 field of one variant and the i64 payload
+of another copies at the NARROW lane, truncating the wide
+payload — `Val.I64(0x0FFFFFFFFFFFFFFF)` arrives at the fold as
+-1, the fold collapses per the (now-consistent) i32 reading,
+and the initializer shape materializes the same corrupted value
+through load_imm. THE LAW THE SOURCE ALREADY WRITES:
+lay.rho elayout_of's per-slot unify takes the MAX lane rank —
+the copy emission DISOBEYS it (the per-slot move bakes a
+narrower lane than the unified row's). THE CROSS-ROAD SPLIT,
+EXPLAINED AT LAST: the wasm road's enums ride memory cells
+(copies are whole) — the native road's INLINE LANE ROW copies
+per-slot — so the wasmtime lane (wasm backend) builds the
+fixture CORRECTLY while the child (native backend) corrupts it,
+and the defect is DETERMINISTIC at any scale, not a
+register-pressure miscompile (the first registration's
+"tree-scale context" law was the phantom; the nine-line matrix
+killed it). THE REGISTERED CUT LADDER, RE-RANKED: CUT 1 DONE in
 the canary family (the nine-line repro killed the "battery-scale
-pressure" requirement — the row IS the canary); CUT 2 the lane-
-seat fix (find the miscompiled fn in the child — the three
-candidate seats above, by disassembling each in the parked child
-against its source — fix the tree's backend emission, then
-RE-MINT through the wasmtime lane and the canary must turn GREEN
-whole) + the generation-lag backstop (a child mint must byte-
-compare its own seat against a hand-verified encoding); CUT 3
-the tree-scale differential (the wasmtime-lane child vs the
-child-built child over the fixture family, closing the
-self-reproduction loop). NOTE the two fixes
+pressure" requirement — the row IS the canary); CUT 2 THE COPY-
+LANE FIX: the native inline-row copy (let copy / param pass /
+return move / field store — the S1.3 retirement's own "raw LANE
+copies" family) must move EVERY slot at the unified row's lane
+(the elayout_of max-rank), never at a variant-local field lane —
+find the copy emission seat in the native backend (the row-move
+family beside vmove_arm64 / the arg-spill staging), fix it,
+RE-MINT through the wasmtime lane, and the canary must turn
+GREEN whole — wiring into the gate in the same commit — plus
+the generation-lag backstop (a child mint must byte-compare its
+own seat against a hand-verified encoding); CUT 3 the tree-scale
+differential (the wasmtime-lane child vs the child-built child
+over the fixture family, closing the self-reproduction loop). NOTE the two fixes
 that already landed beside it (session 105): the tree's own
 bare-literal masks (passes.rho wrap_bits/ShrU, lex's f64 round-up
 constants) now ride the annotated `1 as i64 <<` form — unambiguous
