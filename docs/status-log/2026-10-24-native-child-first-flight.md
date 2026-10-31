@@ -728,3 +728,32 @@ inline-row copy family (the S1.3 retirement's own "raw LANE
 copies") must move every slot at the unified row's lane; then
 re-mint, canary green whole, gate wire-in, generation-lag
 backstop.
+
+### Session 106 (cont., 15:0x-15:4x): the hop chain, the fresh-mint confirmation, and the zero-extension fact
+
+THE FRESH-MINT TEST: the child re-minted from the CURRENT tree
+through the wasmtime lane (three flights, ~6 min each; the first
+died silently at tree-scale isel on a COLD ck store — the cache
+warm-up is load-bearing for the mint's memory profile, the
+sessions' 4:16 mints rode warm) — the fresh child REPRODUCES BOTH
+SIGNATURES (loop 4294967295, collapse -1): the self-reproduction
+is live-confirmed from a from-scratch mint, codesign-valid. THE
+HOP CHAIN (lldb, the warm-cache recipe, against the fresh
+child): the checker's const table is CLEAN (const N: u64 prints
+whole through the child — v12); the record decoder rd_val has
+zero w-form ops; the C-carrying IrFunc.emit call's ARG AREA
+already holds 0x00000000ffffffff — the payload arrives at emit
+TRUNCATED, and the caller's staging stores are all full-width —
+the corrupting seat is at least two hops above emit, inside the
+lower's inlined expression path (the caller frame resolves to
+lower.rho.unwind_to+0x12c4, an INLINED low-expr emission path —
+the value pre-exists in that frame's locals). THE WIDTH FACT
+that refines the class: the truncation is ZERO-EXTENDED (plain
+`mov w`, not sxtw) at this hop — the -1 (sign-extended) reading
+appears only downstream, at a signed-class wrap. THE LEAD for
+the next flight, from the tree's own comments: the POOL-BAND
+seats — arm64_isel's own comment names "the lane-0 SlotGet
+recon" as the pool const's feed class owner, and the fixture's
+big const is exactly a pool-band candidate; the recon path (and
+the load-base law beside it) is where a 32-bit read of a pooled
+u64 would produce exactly the observed zero-extension.
