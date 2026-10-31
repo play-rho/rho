@@ -645,3 +645,53 @@ const alone correct; the same const under any const-shift folds
 as sign_extend_32(low32(const)) — five variants) names the
 child's FOLD as the corrupt fn, not load_imm's cascade (which
 disassembles correct, X-form shifts and all).
+
+### Session 106 (13:45-15:0x): N1.isl-lane CUT 1 CLOSED — the nine-line repro, the flow law, and the seat's second correction
+
+The review-then-commit of session 105's continuation landed
+first (e96e9d4): childcanary.sh gained the selfcli lock (the
+sessions-38/49/51 law — it writes build/selfcli.txt directly,
+exactly the ring's writer class) and a regenerated-per-run
+default trigger; the phantom-closure corpus rows and the two
+new lang rows verified green through boot AND the self runner
+byte-identically. THEN THE HUNT, by probe instead of by
+hypothesis: tools/islprobe.sh (the trigger matrix, one fixture
+through the parked child per row, seconds each) REFUTED the
+session-105 seat a second time — the op kind is irrelevant (a
+MUL fires identically), the fold's arithmetic is innocent
+(runtime-operand variants fire with no fold possible), and the
+"tree-scale pressure" law is WRONG: NINE LINES fire. THE FLOW
+LAW that survived the matrix: the corruption needs the const to
+flow DIRECTLY into a binop (any binop) — one intervening READ
+of the variable heals it whole, another variable's binop never
+fires, the const alone never fires. TWO SHAPES, TWO SEATS, ONE
+ROOT: straight-line, the whole computation VANISHES (the
+artifact's main is a bare `mov x0,#-1` — the fold collapsed
+with dst_ty read as i32: count 32 & 31 = 0, low32 mask, signed
+wrap = -1); in a loop, the INITIALIZER materializes movn #-1
+while the runtime `lsr x` seat is X-form CORRECT (-1 lsr 32 =
+4294967295, printed). THE DISCRIMINATION that bounds the defect:
+the WASMTIME lane — the very road that minted the child —
+builds the same nine-line fixture CORRECTLY, and the interpreted
+road agrees, so the tree's backend source decides correctly and
+the child's OWN machine code misexecutes the decision (a
+deterministic miscompile inside the child, minted at tree
+scale). Eliminated by direct disassembly of the parked child:
+try_fold's shifts (all X-form), wrap_bits' mask (lsl x),
+mask_shift, imm_i64's Val.I64 arm (full-width mov x0,x10),
+ty_at (a plain table read) — the seat lives among the three
+candidates the row now names: the lower's const-inline ("the
+real lowering inlines consts — 8c"), the reg_tys/lane table
+write (model.rho's widen fixpoint), or the lane read feeding
+load_imm's wrap. THE INSTRUMENT SHARPENED: childcanary.sh now
+probes the TWO-FIXTURE FAMILY (loop + collapse), both RED today
+with their exact signatures; the phase-N row's cut ladder
+re-ranked (CUT 1 DONE — the row IS the canary; CUT 2 = find the
+miscompiled fn among the three seats, fix, re-mint, canary
+green whole; CUT 3 the tree-scale differential). The lldb
+direct-catch road was tried and parked: the child's build forks
+its warm worker even on the sequential road (par.rho:918's
+hardcoded stride-1 call), and a debugged fork dies on this
+seat — the no-fork forcing (k.fork breakpoint + pc jump) kept
+hitting a wave-0 record miss whose site never executed, parked
+as an open question, not a finding.

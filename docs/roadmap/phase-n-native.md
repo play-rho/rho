@@ -922,47 +922,59 @@ a freshly minted child miscompiles every u64 constant whose low
 and the corruption SELF-REPRODUCES (a clean wasmtime-lane mint of
 the current tree yields a child with the same defect; the ring's
 byte laws cannot see it — the corruption is deterministic, so
-child-rebuild == child holds). THE SEAT, CORRECTED SAME-DAY (the first read blamed
-load_imm's cascade; the disassembly walk refined it): the
-corruption lives in the child's OWN fold — every CONST-FOLDED
-shift truncates its const operand to the SIGN-EXTENDED LOW 32
-BITS before folding (the trigger matrix: a loop-carried u64
-const ALONE prints correctly; the same const under `p = p >> N`
-folds as sign_extend_32(low32(const)) >> N in all five variants
-tried; the child's imm_i64, wrap_bits, load_imm cascade, and
-binop shift forms were each disassembled CORRECT — the X-form
-`asr/lsl` seats are right, so the truncation enters among the
-fold fn's own spill/canonicalization lanes). The load_imm
-symptom (movn #-1) is the corrupted VALUE arriving for
-materialization, not load_imm's own math. Both checkers type the seat `slice: i64`
-(pinned by --dump-types on both roads) — the mislabeling is
-downstream: either the SEL's lane assignment for the shift's dst
-vreg or the regalloc's lane bookkeeping at pressure. THE SHAPE'S
-OWN LAW: the defect fires in the tree-scale build (2894 fns) and
-NOT in standalone fixtures — `slices()` (the same expression
-shape, extracted) compiles CORRECTLY through the lane — so the
-trigger is the big-build register/pressure context, exactly the
-class the sub-32 family arcs fought. THE CONSEQUENCE, measured:
-through the child, `1 << 62`-typed mask constants fold to their
-i32-masking, u64 branch-arg constants materialize as `-1`, and
-the C-4 probe's first native flight failed every round-trip until
-its masks became literals. THE CUT-1 INSTRUMENT LANDED (session
-105): tools/childcanary.sh — the parked child vs the interpreted
-self compiler over the trigger fixture, byte-compared (the ring
-cannot see this class; the interpreted road is the correctness
-reference). RED TODAY by design — the red-pin law keeps it out
-of the gate until it turns green; it wires into the gate in the
-same commit that lands CUT 2. THE REGISTERED CUT LADDER: CUT 1 the
-standalone repro at battery scale (a native battery row building
-a fn with the cascade shape at enough register pressure to fire,
-byte-pinned artifact — the row is the hard part, the defect
-refuses small shapes); CUT 2 the isel fix (the lane pick for
-I64-typed shifts — `sf` must key on the IR type, never on a lane
-the allocator may have narrowed) + the generation-lag backstop (a
-child mint must byte-compare its own load_imm cascade against a
-hand-verified encoding); CUT 3 the tree-scale differential (the
-wasmtime-lane child vs the child-built child over the fixture
-family, closing the self-reproduction loop). NOTE the two fixes
+child-rebuild == child holds). THE SEAT, CORRECTED TWICE (session
+105 blamed the fold's spill lanes; session 106's matrix pinned
+the flow): the corruption is the child reading a u64 vreg's
+LANE/TYPE at lane 0 on THE CONST->BINOP DIRECT FLOW, and it
+fires on NINE-LINE fixtures — the "tree-scale pressure" law of
+the first registration was wrong (see the matrix). THE TRIGGER
+MATRIX (tools/islprobe.sh, every row through the parked child):
+`let mut p: u64 = 1152921504606846975;` + `printf(p)` alone —
+CORRECT; + any binop on ANOTHER var — CORRECT; + one READ of p
+between init and `p = p + 1` — CORRECT (the read HEALS it); but
+`p = p >> 32` straight-line — prints sign_extend_32(low32(v)) =
+-1 (the fold collapses with dst_ty read as i32: count 32 & 31 =
+0, operand masked to low32, wrapped signed — the artifact's main
+is a bare `mov x0,#-1`, the whole computation VANISHED);
+`p = p * i` with runtime i — -1 (a mul, NOT a shift: the op kind
+is irrelevant); the same const feeding a binop inside a loop —
+the INITIALIZER materializes as `mov x0,#-1` while the loop's
+runtime `lsr x` seat is X-FORM CORRECT (the two shapes name two
+seats of one root: the fold's dst_ty read, and the initializer's
+materialization lane, both keyed on the same vreg's narrowed
+record). THE DISCRIMINATION: the WASMTIME lane (the road that
+minted the child) builds the SAME nine-line fixture CORRECTLY
+(268435455), and the interpreted road agrees — so the tree's
+backend SOURCE decides correctly; the child's OWN MACHINE CODE
+(minted at tree scale) misexecutes the decision — the defect is
+a deterministic miscompile INSIDE the child, seat among the
+const-inline ("the real lowering inlines consts — 8c"), the
+lane/type table write (lower's reg_tys push, model.rho's widen
+fixpoint), or the lane read feeding load_imm's wrap — the
+folds' own arithmetics were each eliminated by disassembly
+(try_fold's shifts X-form, wrap_bits' mask `lsl x`, mask_shift,
+imm_i64's Val.I64 arm full-width, ty_at a plain table read).
+THE CUT-1 INSTRUMENT, LANDED AND SHARPENED (sessions 105-106):
+tools/childcanary.sh — the parked child vs the interpreted self
+compiler over the TWO-FIXTURE FAMILY (the loop trigger and the
+collapse trigger), artifacts byte-compared (the ring cannot see
+this class; the interpreted road is the correctness reference);
+tools/islprobe.sh carries the trigger matrix (one fixture, one
+expected value, the child road alone — seconds per row). RED
+TODAY by design — the red-pin law keeps it out of the gate until
+it turns green; it wires into the gate in the same commit that
+lands CUT 2. THE REGISTERED CUT LADDER, RE-RANKED: CUT 1 DONE in
+the canary family (the nine-line repro killed the "battery-scale
+pressure" requirement — the row IS the canary); CUT 2 the lane-
+seat fix (find the miscompiled fn in the child — the three
+candidate seats above, by disassembling each in the parked child
+against its source — fix the tree's backend emission, then
+RE-MINT through the wasmtime lane and the canary must turn GREEN
+whole) + the generation-lag backstop (a child mint must byte-
+compare its own seat against a hand-verified encoding); CUT 3
+the tree-scale differential (the wasmtime-lane child vs the
+child-built child over the fixture family, closing the
+self-reproduction loop). NOTE the two fixes
 that already landed beside it (session 105): the tree's own
 bare-literal masks (passes.rho wrap_bits/ShrU, lex's f64 round-up
 constants) now ride the annotated `1 as i64 <<` form — unambiguous
