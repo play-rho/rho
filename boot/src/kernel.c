@@ -530,6 +530,16 @@ static void build_wretain(KFn *f) {
     f->nresults = 1;   // preserves its argument (the read's lane)
     f->results[0] = VT_I32;
     f->n = 0;
+    // W.weak cut 2a — THE ZERO-SAFETY LAW: the null view (0) and
+    // pool pointers carry no wrc; retain is a no-op (release's own
+    // pool guard is the same boundary — p flows on as the result)
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_I32_CONST, K_OFF_POOLTOP); K_MEM_LOAD();
+    k(f, OP_I32_LT_U, 0);
+    k_v(f, OP_IF);
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_RETURN, 0);
+    k(f, OP_END, 0);
     k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 4); k(f, OP_I32_ADD, 0);
     k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 4); k(f, OP_I32_ADD, 0);
     K_MEM_LOAD(); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
@@ -556,6 +566,17 @@ static void build_weak_get(KFn *f) {
     f->n = 0;
     f->nlocals = 1;
     f->locals[0] = VT_I32;
+    // W.weak cut 2a — THE ZERO-SAFETY LAW: the null view (0) and
+    // pool pointers answer None before any load (address 0 is the
+    // header region — the null view must never read through)
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_I32_CONST, K_OFF_POOLTOP); K_MEM_LOAD();
+    k(f, OP_I32_LT_U, 0);
+    k_v(f, OP_IF);
+    k(f, OP_I32_CONST, 0);      // None
+    k(f, OP_I32_CONST, 0);      // the None lane
+    k(f, OP_RETURN, 0);
+    k(f, OP_END, 0);
     k(f, OP_LOCAL_GET, 0);
     K_MEM_LOAD();               // rc at +0
     k(f, OP_LOCAL_SET, 1);      // keep the loaded rc
@@ -592,6 +613,14 @@ static void build_wrelease(KFn *f, KCtx ctx) {
     f->nlocals = 2;
     f->locals[0] = VT_I32;
     f->locals[1] = VT_I32;
+    // W.weak cut 2a — THE ZERO-SAFETY LAW: the null view (0) and
+    // pool pointers carry no wrc; release is a no-op
+    k(f, OP_LOCAL_GET, 0);
+    k(f, OP_I32_CONST, K_OFF_POOLTOP); K_MEM_LOAD();
+    k(f, OP_I32_LT_U, 0);
+    k_v(f, OP_IF);
+    k(f, OP_RETURN, 0);
+    k(f, OP_END, 0);
     k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 4); k(f, OP_I32_ADD, 0);
     K_MEM_LOAD(); k(f, OP_I32_CONST, 1); k(f, OP_I32_SUB, 0);
     k(f, OP_LOCAL_SET, 1);

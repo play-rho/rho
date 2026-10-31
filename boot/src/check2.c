@@ -805,6 +805,8 @@ static void noresurrect_walk(Ck *c, Node *n, bool self_ok) {
     case ND_WEAK_FROM:
         noresurrect_walk(c, n->u.expr1, false);
         return;
+    case ND_WEAK_NONE:
+        return;
     case ND_UNARY:
         noresurrect_walk(c, n->u.unary.opnd, false);
         return;
@@ -949,6 +951,8 @@ static Node *clone_subst(Ck *c, Node *n, Subst *subs) {
         return m;
     case ND_BREAK: case ND_CONTINUE:
         m->u.label = n->u.label;
+        return m;
+    case ND_WEAK_NONE:
         return m;
     case ND_INT: case ND_FLOAT: case ND_BOOL: case ND_STRING:
     case ND_PAT_LIT:

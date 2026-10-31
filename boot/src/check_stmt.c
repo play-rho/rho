@@ -2482,6 +2482,8 @@ static void mark_guarded_expr(Node *e, const GuardPair *pairs,
     case ND_PANIC:
         mark_guarded_expr(e->u.expr1, pairs, np, written);
         return;
+    case ND_WEAK_NONE:
+        return;
     case ND_AS:
         mark_guarded_expr(e->u.as_.expr, pairs, np, written);
         return;
@@ -2852,6 +2854,8 @@ static void cwidth_mark_expr(Node *e, CWidthPair *pairs, usize np,
     case ND_Q:
     case ND_PANIC:
         cwidth_mark_expr(e->u.expr1, pairs, np, written);
+        return;
+    case ND_WEAK_NONE:
         return;
     case ND_AS:
         cwidth_mark_expr(e->u.as_.expr, pairs, np, written);

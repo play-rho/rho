@@ -485,6 +485,9 @@ static void dump_node(Out *o, Node *n, int d) {
         o_str(o, "weak.from\n");
         dump_node(o, n->u.expr1, d + 1);
         break;
+    case ND_WEAK_NONE:
+        o_str(o, "weak.none\n");
+        break;
     case ND_UNARY:
         o_fmt(o, "unary %s\n", unop_str(n->u.unary.op));
         dump_node(o, n->u.unary.opnd, d + 1);

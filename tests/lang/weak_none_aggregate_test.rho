@@ -1,0 +1,80 @@
+// W.weak cut 2a: the null view in AGGREGATE seats — a weak struct
+// field (construct, read None, overwrite by a real view, overwrite
+// back to none: the field death releases the replaced view), and a
+// Vec[weak[T]] element (push none, push a view, overwrite the none
+// slot by a view, the targets' deaths read None through both) —
+// the walkers' null lanes are the zero-safety law's aggregate half
+// exit: 0
+// out: field-none
+// out: field-alive 5
+// out: field-none
+// out: elem-none
+// out: elem-alive 6
+// out: both-dead
+use std.collections.Vec;
+struct Inner { v: i32 }
+struct Node { prev: weak[Inner] }
+fn main() -> i32 {
+  let mut t = Inner { v: 5 };
+  let mut u = Inner { v: 6 };
+  let mut n = Node { prev: weak.none };
+  match n.prev.get() {
+    Option.Some(_) => {
+      printf("field-some\n");
+    },
+    Option.None => {
+      printf("field-none\n");
+    },
+  }
+  n = Node { prev: weak.from(t) };
+  match n.prev.get() {
+    Option.Some(p) => {
+      printf("field-alive {}\n", p.v);
+    },
+    Option.None => {
+      printf("field-none\n");
+    },
+  }
+  // overwrite back to none: the field death releases the view,
+  // the target stays alive by its own binding
+  n = Node { prev: weak.none };
+  match n.prev.get() {
+    Option.Some(_) => {
+      printf("field-some\n");
+    },
+    Option.None => {
+      printf("field-none\n");
+    },
+  }
+  let mut v: Vec[weak[Inner]] = Vec.default();
+  v.push(weak.none);
+  v.push(weak.from(u));
+  match v.items()[0].get() {
+    Option.Some(_) => {
+      printf("elem-some\n");
+    },
+    Option.None => {
+      printf("elem-none\n");
+    },
+  }
+  match v.items()[1].get() {
+    Option.Some(p) => {
+      printf("elem-alive {}\n", p.v);
+    },
+    Option.None => {
+      printf("elem-none\n");
+    },
+  }
+  // the targets die; both views read None (the dying law)
+  t = Inner { v: 50 };
+  u = Inner { v: 60 };
+  match (v.items()[0].get(), v.items()[1].get()) {
+    (Option.None, Option.None) => {
+      printf("both-dead\n");
+    },
+    (_, _) => {
+      printf("still-alive\n");
+    },
+  }
+  return 0;
+}

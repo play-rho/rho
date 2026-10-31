@@ -782,3 +782,45 @@ breadth, is the lever now (I-5's edges/fdigs rows already serve
 the ordering without it; eliminating the full decode at the
 full-hit pole is the registered shape); C-3.1's dry+apply
 undo-journal stays the memory-side insurance lever.
+
+### Session 106 (cont., 15:4x-16:1x): W.weak CUT 2(a-1) — weak.none LANDED whole; the zero-safety find; the accessor half blocked by the generic-body law
+
+The null view as an ADDITIVE language surface: spec §9 amended;
+boot's ND_WEAK_NONE (parse/check/emit/dump/fmt/lsp and the four
+walk seats) and self's NodeKind.WeakNone (pexpr/check/lower/
+driver/fmt/walks) landed byte-identically — the want law mirrors
+Option.None (a weak[T] want supplies T; the want-less and
+wrong-want refusals agree on both roads), the wasm emission is
+the 0 handle in the weak slot. THE ZERO-SAFETY LAW — the cut's
+own real find, hit on the FIRST smoke run (the null view answered
+'some'): wretain(0) WROTE wrc at address 4 and weak_get(0)
+loaded rc from address 0 — all three weak kernel fns on all
+three runtimes gained the pool-boundary guard (boot kernel.c +
+self kernel_core.rho; rt_arm64 via sretain's boundary idiom;
+rt_amd64 via k.release's zero test), and the first wretain guard
+draft forgot to flow p through its RETURN (stack underflow — 34
+selftests redded on invalid wasm; fixed, 2277/2277 green). THE
+PINS: tests/lang/weak_none_test.rho (six behaviors + the heap
+probe, boot 66400), the battery_selfrun_floor row (self 66352 —
+the roads' pre-existing 48-byte first-Vec divergence, pinned
+road-locally per the cut-1 precedent), and
+tests/diag/option_weak_payload_test.rho — whose both-roads
+pinning found a PRE-EXISTING text divergence: self's lay.rho
+gate said 'weak payloads ride H1.20' where boot's emit_enum says
+'weak and fn payloads ride the weak-views wave (B7.5 part 3)' —
+the stale text aligned (diagnostic bytes only). THE ACCESSOR
+HALF BLOCKED, registered precisely: Vec.get_weak/Map.get_weak
+cannot ride the GENERIC containers — the checker checks the
+generic body at the declaration and weak.from(v: T) refuses
+('takes a struct reference, got T') before any instantiation;
+the bounds system is trait-only (no struct-ness bound), and the
+dedicated WeakVec family hits the same wall at its own push.
+Resolution shapes registered: a Ref-class bound (W.register's
+trait-law window) or a checker deferral to instantiation (the
+Option-payload law's own precedent). The landing discipline
+ridden whole: the canary regenerated (kernel bytes moved
+everything), INC_VTAG re-keyed (twice — fmt's canonicalization
+of a pre-existing non-canonical if-else line in par.rho moved
+bytes after the first key; the re-key-and-fmt loop is the
+session-102 lesson verbatim), CACHE_VER ck4 -> ck5, the wasm
+mirror and the child re-minted from the final tree.

@@ -182,6 +182,7 @@ ok   file:tests/diag/method_on_scalar_test.rho
 ok   file:tests/diag/module_call_arg_type_test.rho
 ok   file:tests/diag/mut_receiver_test.rho
 ok   file:tests/diag/null_keyword_test.rho
+ok   file:tests/diag/option_weak_payload_test.rho
 ok   file:tests/diag/pat_lit_width_signed_test.rho
 ok   file:tests/diag/pat_lit_width_test.rho
 ok   file:tests/diag/pat_struct_exhaustive_test.rho
@@ -300,6 +301,7 @@ ok   file:tests/lang/expr_test.rho
 ok   file:tests/lang/extern_ffi_test.rho
 ok   file:tests/lang/extern_whitelist_test.rho
 ok   file:tests/lang/f32_cmp_lane_test.rho
+ok   file:tests/lang/f64_boundary_law_test.rho
 ok   file:tests/lang/field_pub_test.rho
 ok   file:tests/lang/fn_fields_test.rho
 ok   file:tests/lang/fn_values_test.rho
@@ -355,6 +357,7 @@ ok   file:tests/lang/rc_test.rho
 ok   file:tests/lang/shadow_test.rho
 ok   file:tests/lang/shared_atomic_decl_test.rho
 ok   file:tests/lang/shared_cell_test.rho
+ok   file:tests/lang/shift_edges_test.rho
 ok   file:tests/lang/shift_mask_law_test.rho
 ok   file:tests/lang/shortcircuit_test.rho
 ok   file:tests/lang/slice_fresh_copy_test.rho
@@ -377,6 +380,8 @@ ok   file:tests/lang/walker_word_zero_test.rho
 ok   file:tests/lang/weak_cycle_test.rho
 ok   file:tests/lang/weak_during_drop_test.rho
 ok   file:tests/lang/weak_linger_test.rho
+ok   file:tests/lang/weak_none_aggregate_test.rho
+ok   file:tests/lang/weak_none_test.rho
 ok   file:tests/lang/weak_overwrite_test.rho
 ok   file:tests/lang/weak_pin_test.rho
 ok   file:tests/lang/wide_enum_row_test.rho
@@ -442,4 +447,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-444/444 passed
+449/449 passed

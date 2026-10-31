@@ -598,7 +598,7 @@ static void hover_lets_walk(Node *n, FILE *out) {
         hover_lets_walk(n->u.assign.rhs, out);
         return;
     case ND_EXPR_STMT: case ND_RETURN: case ND_DEFER: case ND_Q:
-    case ND_PANIC: case ND_WEAK_FROM:
+    case ND_PANIC: case ND_WEAK_FROM: case ND_WEAK_NONE:
         hover_lets_walk(n->u.expr1, out);
         return;
     case ND_IF:

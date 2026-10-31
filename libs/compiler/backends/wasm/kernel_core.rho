@@ -848,6 +848,17 @@ fn build_atrelease(mut f: KFn, ctx: KCtx, thr: bool) {
 fn build_wretain(mut f: KFn) {
   f.params.push(I32);
   f.results.push(I32);
+  // W.weak cut 2a — THE ZERO-SAFETY LAW: the null view (0) and
+  // pool pointers carry no wrc; retain is a no-op (release's own
+  // pool guard is the same boundary)
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, K_OFF_POOLTOP as u64);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32LtU, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.I32Const, 4);
   k(mut f, WOp.I32Add, 0);
@@ -874,6 +885,18 @@ fn build_weak_get(mut f: KFn) {
   f.results.push(I32);
   f.results.push(I32);
   f.locals.push(I32);
+  // W.weak cut 2a — THE ZERO-SAFETY LAW: the null view (0) and
+  // pool pointers answer None before any load (address 0 is the
+  // header region — the null view must never read through)
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, K_OFF_POOLTOP as u64);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32LtU, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.I32Load, 0);
   k(mut f, WOp.LocalSet, 1);
@@ -905,6 +928,15 @@ fn build_wrelease(mut f: KFn, ctx: KCtx) {
   f.params.push(I32);
   f.locals.push(I32);
   f.locals.push(I32);
+  // W.weak cut 2a — THE ZERO-SAFETY LAW: the null view (0) and
+  // pool pointers carry no wrc; release is a no-op
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.I32Const, K_OFF_POOLTOP as u64);
+  k(mut f, WOp.I32Load, 0);
+  k(mut f, WOp.I32LtU, 0);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.Return, 0);
+  k_end(mut f);
   k(mut f, WOp.LocalGet, 0);
   k(mut f, WOp.I32Const, 4);
   k(mut f, WOp.I32Add, 0);

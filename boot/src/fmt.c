@@ -576,6 +576,9 @@ static void f_expr(F *f, Node *n, int parent_prec) {
         f_expr(f, n->u.expr1, 0);
         f_str(f, ")");
         return;
+    case ND_WEAK_NONE:
+        f_str(f, "weak.none");
+        return;
     case ND_UNARY:
         if (n->u.unary.op == UN_NEG) f_str(f, "-");
         else if (n->u.unary.op == UN_NOT) f_str(f, "!");

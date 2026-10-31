@@ -1489,6 +1489,25 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         return sem_set(e, ty_weak(t))->ty;
     }
 
+    case ND_WEAK_NONE: {
+        // W.weak cut 2a: the null view takes its T from the want —
+        // the same law as Option.None (a bare enum ctor): no weak
+        // want, no type. w.get() on it answers None (the sentinel
+        // law at the view); copies/deaths are no-ops (the 0 handle
+        // the lanes already carry)
+        if (!want || want->kind != TY_WEAK) {
+            if (want) {
+                diag_err(e->span, "weak.none needs its type from context "
+                         "(a weak[T] want), got '%s'", ty_fmt(want));
+            } else {
+                diag_err(e->span, "weak.none needs its type from "
+                         "context (a weak[T] want)");
+            }
+            return sem_set(e, ty_err())->ty;
+        }
+        return sem_set(e, want)->ty;
+    }
+
     case ND_Q: {
         Ty *t = ck_expr(c, e->u.expr1, NULL);
         if (ty_is_err(t)) return sem_set(e, ty_err())->ty;

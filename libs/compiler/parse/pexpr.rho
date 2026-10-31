@@ -74,6 +74,8 @@ pub enum NodeKind {
   PatTuple,
   // W.0.2.3c — appended ([v; N]: expr1 the fill, ival the arity)
   ArrayRep,
+  // W.weak cut 2a — appended (weak.none, the null view; a leaf)
+  WeakNone,
 }
 // [T : Eq, Hash] — once a ':' introduces a bound list, every comma-
 // separated identifier up to ']' is a bound of that parameter
@@ -1315,23 +1317,31 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
     return Result.Ok(n);
   }
   if k as i32 == TokKind.Weak as i32 {
-    let mut n = node(NodeKind.WeakFrom, p_span(p));
     p.pos = p.pos + 1;
-    match p_expect(mut p, TokKind.Dot, "'.' (weak.from)") {
+    match p_expect(mut p, TokKind.Dot, "'.' (weak.from / weak.none)") {
       Result.Ok(_) => {},
       Result.Err(e) => {
         return Result.Err(e);
       },
     }
-    let m = match p_expect_ident(mut p, "'from' (weak.from is the only weak expression)") {
+    let m = match p_expect_ident(mut p, "'from' or 'none' (after weak.)") {
       Result.Ok(x) => x,
       Result.Err(er) => {
         return Result.Err(er);
       },
     };
-    if m != "from" {
-      return Result.Err("weak.from is the only weak expression");
+    if m == "none" {
+      // W.weak cut 2a: the null view — the 0 handle the lanes
+      // already carry, as an expression (the miss answer for the
+      // zero-value accessors; w.get() on it answers None)
+      let mut n = node(NodeKind.WeakNone, p_span(p));
+      p_stamp_end(p, mut n);
+      return Result.Ok(n);
     }
+    if m != "from" {
+      return Result.Err("weak.from and weak.none are the only weak expressions");
+    }
+    let mut n = node(NodeKind.WeakFrom, p_span(p));
     match p_expect(mut p, TokKind.LP, "'(' in weak.from") {
       Result.Ok(_) => {},
       Result.Err(e) => {

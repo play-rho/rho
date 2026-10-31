@@ -3547,10 +3547,16 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
   // base (the struct-ref law — the header's wrc word rides +4)
   // ---- k.wretain(rdi = p) -> rax = p: the weak count bumps ----
   if name == "k.wretain" {
+    // W.weak cut 2a — THE ZERO-SAFETY LAW: the null view releases
+    // and retains nothing (k.release's own twin test)
+    mn_test_rr(mut a, 7, 7);
+    mn_je(mut a, "rt_wret_zero");
     mn_mov_r32_mr_disp8(mut a, 0, 7, 4);
     mn_add_r32_imm8(mut a, 0, 1);
     mn_mov_mr_r32_disp8(mut a, 7, 0, 4);
     mn_mov_r64_r64(mut a, 0, 7);
+    mn_ret(mut a);
+    a.label("rt_wret_zero");
     mn_ret(mut a);
     return Result.Ok(0);
   }
@@ -3560,6 +3566,10 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
   // carries a retain the consumer's keep owns. p parks in RBX
   // across fn_k.retain (k.release's own law)
   if name == "k.weak_get" {
+    // W.weak cut 2a — THE ZERO-SAFETY LAW: the null view answers
+    // None before any load (the 1.3 zero region is not a header)
+    mn_test_rr(mut a, 7, 7);
+    mn_je(mut a, "rt_wget_none");
     mn_mov_r32_mr_disp8(mut a, 0, 7, 0);
     mn_test_rr(mut a, 0, 0);
     mn_jle(mut a, "rt_wget_none");
@@ -3585,6 +3595,10 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
   // at zero the wasm kernel free-lists it — the native bump
   // never reuses, the tail no-ops (k.free's honest law)
   if name == "k.wrelease" {
+    // W.weak cut 2a — THE ZERO-SAFETY LAW: the null view carries
+    // no wrc; release is a no-op
+    mn_test_rr(mut a, 7, 7);
+    mn_je(mut a, "rt_wrel_done");
     mn_mov_r32_mr_disp8(mut a, 0, 7, 4);
     mn_sub_r32_imm8(mut a, 0, 1);
     mn_mov_mr_r32_disp8(mut a, 7, 0, 4);

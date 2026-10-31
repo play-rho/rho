@@ -2246,6 +2246,13 @@ fn low_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     lw.dead = true;
     return Val.I64(0);
   }
+  if k == NodeKind.WeakNone {
+    // W.weak cut 2a: the null view — the 0 handle as a Weak-typed
+    // const (retain/release on 0 are the kernel's own no-ops, the
+    // zero-safety law; w.get() answers None through the sentinel)
+    let w = lw.f.emit(lw.cur, IrTy.Weak, IrOp.Const(Val.I64(0)));
+    return Val.Reg(w);
+  }
   if k == NodeKind.WeakFrom {
     // the view owns a wrc +1; the operand's rc +1 dies at the
     // handoff (boot's law: wretain preserves the view ptr, then

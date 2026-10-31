@@ -90,6 +90,7 @@ typedef enum {
     ND_TUPLE,       // u.elems      ((a, b); the 1-tuple (a,) — W.0.2.3b)
     ND_TUP_IX,      // u.tup_ix     (t.0 — positional projection; W.0.2.3b)
     ND_WEAK_FROM,   // u.expr1      (weak.from(p))
+    ND_WEAK_NONE,   //              (weak.none — the null view; W.weak cut 2a)
     ND_UNARY,       // u.unary
     ND_BINARY,      // u.binary
     ND_CLOSURE,     // u.fn

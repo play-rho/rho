@@ -1253,7 +1253,9 @@ fn payload_slots(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty) ->
       return Result.Err("fn payloads ride H1.19");
     },
     Ty.Weak(_) => {
-      return Result.Err("weak payloads ride H1.20");
+      // the message aligns with boot's emit_enum seat (B7.5 part
+      // 3's payload law) — the old text named H1.20 wrongly
+      return Result.Err("weak and fn payloads ride the weak-views wave (B7.5 part 3)");
     },
     Ty.Var(_) | Ty.SelfT => {
       return Result.Err("a type variable rides H1.20 (generics)");

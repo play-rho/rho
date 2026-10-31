@@ -198,7 +198,12 @@ matches on them; `?` (§12) is the propagation sugar.
 `weak[T]` — `T` a struct type — is the non-owning view of a
 reference: `weak.from(p)` takes the view (bumps the weak count),
 and `w.get()` yields `?T` — `Some` is a peek the consumer's
-keep owns, `None` once the object has died. A weak view is a
+keep owns, `None` once the object has died. `weak.none` is the
+**null view** — the zero handle the runtimes already carry; it
+takes its `T` from context exactly as a bare enum constructor
+does (a `weak[T]` want; with no want or a non-weak want the
+program refuses), `w.get()` on it answers `None`, and its
+copies and destructions are no-ops (the zero-safety law). A weak view is a
 **managed value** (`spec.md` §1.1): every copy retains the view
 (`wrc` += 1), every destruction releases it — struct fields and
 captures of view type ride the ordinary drop walkers — so

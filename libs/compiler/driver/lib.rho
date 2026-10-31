@@ -175,7 +175,7 @@ pub use fmt.g17;
 // element today; the lower-side cache joins when incremental
 // lands. Bumped at EVERY landing (one bump refuses both caches
 // whole).
-pub const CACHE_VER: string = "ck4";
+pub const CACHE_VER: string = "ck5";
 pub enum Verb {
   Build,
   Check,
@@ -1104,6 +1104,10 @@ fn dump_node(n: Node, d: i32) -> string {
       },
       Option.None => {},
     }
+    return out;
+  }
+  if k == NodeKind.WeakNone {
+    out = out + "weak.none\n";
     return out;
   }
   if k == NodeKind.Unary {

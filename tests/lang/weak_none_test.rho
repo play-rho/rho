@@ -1,0 +1,80 @@
+// W.weak cut 2a: weak.none — the null view's zero-safety law
+// (get answers None; copies and deaths are no-ops; the overwrite
+// releases the replaced view; the from'd twin stays alive)
+// exit: 0
+// out: none
+// out: alive 7
+// out: none
+// out: copy-none
+// out: dead-then-none
+// out: none
+// out: heap: bump=66400
+// probe: heap
+struct Inner { v: i32 }
+fn through(w: weak[Inner]) -> i32 {
+  match w.get() {
+    Option.Some(_) => {
+      printf("copy-some\n");
+    },
+    Option.None => {
+      printf("copy-none\n");
+    },
+  }
+  return 0;
+}
+fn main() -> i32 {
+  // the null view answers None through the sentinel law
+  let w: weak[Inner] = weak.none;
+  match w.get() {
+    Option.Some(_) => {
+      printf("some\n");
+    },
+    Option.None => {
+      printf("none\n");
+    },
+  }
+  // the from'd twin on the same binding shape
+  let mut t = Inner { v: 7 };
+  let mut w2: weak[Inner] = weak.from(t);
+  match w2.get() {
+    Option.Some(p) => {
+      printf("alive {}\n", p.v);
+    },
+    Option.None => {
+      printf("dead\n");
+    },
+  }
+  // the overwrite: a real view replaced by the null view releases
+  // the old one (the target stays alive by its own binding)
+  w2 = weak.none;
+  match w2.get() {
+    Option.Some(_) => {
+      printf("some\n");
+    },
+    Option.None => {
+      printf("none\n");
+    },
+  }
+  // a null view through a fn param copies and dies as a no-op
+  let _ = through(weak.none);
+  // the target's death then reads None through the surviving view
+  let w3: weak[Inner] = weak.from(t);
+  t = Inner { v: 9 };
+  match w3.get() {
+    Option.Some(_) => {
+      printf("resurrected\n");
+    },
+    Option.None => {
+      printf("dead-then-none\n");
+    },
+  }
+  match w2.get() {
+    Option.Some(_) => {
+      printf("some\n");
+    },
+    Option.None => {
+      printf("none\n");
+    },
+  }
+  return 0;
+}

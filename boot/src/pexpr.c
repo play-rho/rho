@@ -394,14 +394,22 @@ static Node *parse_primary(P *p) {
         return n;
     }
     case T_WEAK: {
-        Node *n = p_new(p, ND_WEAK_FROM);
         p->pos++;
-        p_expect(p, T_DOT, "'.' (weak.from)");
-        Sym m = p_expect_ident(p, "'from' (weak.from is the only weak expression)");
+        p_expect(p, T_DOT, "'.' (weak.from / weak.none)");
+        Sym m = p_expect_ident(p, "'from' or 'none' (after weak.)");
+        if (sym_eq(m, intern("none"))) {
+            // W.weak cut 2a: the null view — the 0 handle the lanes
+            // already carry, as an expression (the miss answer for
+            // the zero-value accessors; w.get() on it answers None)
+            Node *n = p_new(p, ND_WEAK_NONE);
+            p_stamp_end(p, n);
+            return n;
+        }
         if (!sym_eq(m, intern("from"))) {
             p_err_at(p, p->toks + p->pos - 1,
-                     "weak.from is the only weak expression");
+                     "weak.from and weak.none are the only weak expressions");
         }
+        Node *n = p_new(p, ND_WEAK_FROM);
         p_expect(p, T_LP, "'(' in weak.from");
         bool save = p->no_struct_lit;
         p->no_struct_lit = false;

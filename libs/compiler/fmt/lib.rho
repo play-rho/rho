@@ -1023,6 +1023,10 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     put(mut f, ")");
     return;
   }
+  if k == NodeKind.WeakNone as i32 {
+    put(mut f, "weak.none");
+    return;
+  }
   if k == NodeKind.Unary as i32 {
     put(mut f, n.op);
     f_expr(mut f, opt_node(n.expr1), 11);

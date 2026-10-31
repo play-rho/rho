@@ -2001,6 +2001,17 @@ void emit_expr(Em *em, Node *n) {
         e(em, OP_CALL, k_ids.release);   // the operand's rc +1 back
         return;
     }
+    case ND_WEAK_NONE: {
+        // W.weak cut 2a: the null view — the 0 handle in the same
+        // slot shape (retain/release on 0 are the pool-guard's own
+        // no-ops; w.get() answers None through the existing
+        // sentinel law)
+        u32 p2 = new_slot(em, ty_new(TY_I32));
+        e(em, OP_I32_CONST, 0);
+        e(em, OP_LOCAL_SET, p2);
+        e(em, OP_LOCAL_GET, p2);
+        return;
+    }
     case ND_Q:
         emit_q(em, n);
         return;

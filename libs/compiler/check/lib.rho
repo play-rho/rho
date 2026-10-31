@@ -1412,6 +1412,31 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
     let it = expr_ty(mut ck, e.expr1.get(), Option.None);
     return Ty.Weak(make([]Ty, 1, it));
   }
+  if k == NodeKind.WeakNone {
+    // W.weak cut 2a: the null view takes its T from the want —
+    // the same law as Option.None (a bare enum ctor): no weak
+    // want, no type
+    match want {
+      Option.Some(t) => {
+        if same(t, Ty.Err) {
+          return Ty.Err;
+        }
+        match t {
+          Ty.Weak(_) => {
+            return t;
+          },
+          _ => {
+            bail(mut ck, "weak.none needs its type from context (a weak[T] want), got '" + render(t) + "'");
+            return Ty.Err;
+          },
+        }
+      },
+      Option.None => {
+        bail(mut ck, "weak.none needs its type from context (a weak[T] want)");
+        return Ty.Err;
+      },
+    }
+  }
   if k == NodeKind.While {
     let cond = expr_ty(mut ck, e.cond.get(), Option.Some(Ty.Bool));
     if !same(cond, Ty.Bool) && !ty_is_err(cond) {
@@ -1964,7 +1989,7 @@ fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
     }
     return;
   }
-  if n.kind == NodeKind.Return || n.kind == NodeKind.Defer || n.kind == NodeKind.ExprStmt || n.kind == NodeKind.Unsafe || n.kind == NodeKind.Q || n.kind == NodeKind.Panic || n.kind == NodeKind.WeakFrom {
+  if n.kind == NodeKind.Return || n.kind == NodeKind.Defer || n.kind == NodeKind.ExprStmt || n.kind == NodeKind.Unsafe || n.kind == NodeKind.Q || n.kind == NodeKind.Panic || n.kind == NodeKind.WeakFrom || n.kind == NodeKind.WeakNone {
     match n.expr1 {
       Option.Some(t) => {
         noresurrect(mut ck, t, false);
@@ -5757,6 +5782,9 @@ fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
     }
     return;
   }
+  if k == NodeKind.WeakNone as i32 {
+    return;
+  }
   if k == NodeKind.WeakFrom as i32 || k == NodeKind.Q as i32 || k == NodeKind.Panic as i32 {
     match e.expr1 {
       Option.Some(x) => {
@@ -6441,6 +6469,9 @@ fn wr5_cw_mark_expr(mut e: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
       },
       Option.None => {},
     }
+    return;
+  }
+  if k == NodeKind.WeakNone as i32 {
     return;
   }
   if k == NodeKind.WeakFrom as i32 || k == NodeKind.Q as i32 || k == NodeKind.Panic as i32 {

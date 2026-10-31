@@ -887,6 +887,63 @@ TODO items (in rough value order, none scheduled yet):
   Both roads byte-lawed, tests/std rows + a cycle fixture riding
   the new accessors, the probe's refusal pinned as a diag row
   (the boundary is a LAW, not an accident).]
+  [CUT 2(a-1) LANDED 2026-10-31 (session 106) — weak.none whole,
+  the zero-safety law found live, and the accessor half BLOCKED
+  by the generic-body check (registered below): (1) THE LANGUAGE
+  SURFACE — `weak.none`, the null view: spec §9 amended; boot
+  (ND_WEAK_NONE: parse/check/emit/dump/fmt/lsp/walk seats) and
+  self (NodeKind.WeakNone: pexpr/check/lower/driver/fmt/walks)
+  landed byte-identically; the want law mirrors Option.None (a
+  weak[T] want supplies T; no want or a non-weak want refuses by
+  the same message on both roads); the wasm emission is the 0
+  handle in the weak slot shape. (2) THE ZERO-SAFETY LAW — a
+  REAL find: wretain(0) WROTE wrc at address 4 (memory
+  corruption) and weak_get(0) loaded rc from address 0 (reading
+  the header region — 'some' on the null view); all THREE weak
+  kernel fns on all THREE runtimes gained the pool-boundary
+  guard (boot kernel.c + self kernel_core.rho: the pooltop
+  unsigned compare; rt_arm64: sretain's boundary idiom;
+  rt_amd64: k.release's zero test) — the null view retains,
+  releases, and reads as None everywhere. (3) THE PINS —
+  tests/lang/weak_none_test.rho (six behaviors: the null get,
+  the from'd twin alive, the overwrite releasing the replaced
+  view, the fn-param copy/death no-op, the target's death read
+  None, the still-null binding; heap probe boot 66400) + the
+  battery_selfrun_floor row (self road's 66352 — the two roads'
+  pre-existing 48-byte first-Vec divergence, the cut-1 record's
+  own law) + tests/diag/option_weak_payload_test.rho (the
+  Option[weak] boundary refusal, pinned on BOTH roads — which
+  found and healed a PRE-EXISTING text divergence: self's
+  lay.rho gate said 'weak payloads ride H1.20' where boot's
+  emit_enum says 'weak and fn payloads ride the weak-views wave
+  (B7.5 part 3)' — the stale H1.20 text aligned). (4) THE
+  ACCESSOR HALF BLOCKED, registered with the precise finding:
+  Vec.get_weak/Map.get_weak as written CANNOT ride the generic
+  containers — the checker checks the GENERIC BODY at the
+  declaration and `weak.from(v: T)` refuses ('takes a struct
+  reference, got T') before any instantiation exists; the bounds
+  system is trait-only (Eq/Ord/Hash/Show/Drop/Default — no
+  struct-ness bound), and the dedicated WeakVec/WeakMap family
+  hits the same wall at its own push. The registered resolution
+  shapes: (i) a Ref-class bound in a future trait-law window
+  (W.register's territory), or (ii) a checker deferral of
+  weak.from's operand check to the instantiation (the
+  Option-payload law's own precedent — layout checks defer, the
+  operand check does not). CUT 2(b) — the enum-payload release
+  defect — remains the row's next open half.]
+  [A THIRD FIND registered (session 106, pre-existing — proven on
+  HEAD before the cut's own changes): `Vec.set` over a weak[T]
+  element LEAKS the new value's target — after `v.set(0,
+  weak.from(t))` and one peek through the stored view, the source
+  binding's overwrite leaves the old target ALIVE (a parked +1
+  rc; the push-store twin is correct — the same peek over a
+  pushed view reads dead). Minimal repro: two Inner bindings, a
+  Vec[weak[Inner]], set-then-peek-then-overwrite reads
+  still-alive where the let-bound twin reads dead. The seat is
+  set's element-store value handling for managed VALUE kinds
+  (the store's keep rides the rc lane where the weak lane owes
+  wrc); it joins CUT 2(b)'s defect queue beside the enum-payload
+  release hole.]
   [CUT 2's enum-payload half REGISTERED docs-first 2026-10-31,
   session 104 — THE S1.3 RETIREMENT: the ownership lattice, the
   cut ladder, and the one-consistency argument that makes the

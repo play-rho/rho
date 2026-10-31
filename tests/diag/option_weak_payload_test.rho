@@ -1,0 +1,12 @@
+// W.weak cut 2a's boundary pin: the API must never route a weak
+// view through an Option — Option[weak[T]] is an enum with a weak
+// payload, refused at the layout by B7.5 part 3's payload law
+// (weak and fn payloads ride no enum, by design since 0.1.0).
+// The registered accessor shapes answer weak.none on the miss
+// for exactly this reason (the boundary is a LAW, not an accident)
+// expect: weak and fn payloads ride the weak-views wave
+fn main() -> i32 {
+  let x: Option[weak[Inner]] = Option.Some(weak.none);
+  return 0;
+}
+struct Inner { v: i32 }

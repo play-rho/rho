@@ -529,6 +529,23 @@ test "W.weak: the strong twin leaks by construction — the no-GC law through se
   // that never returned (1296 bytes of leak)
   assert(r.heap_bump == 67744);
 }
+// W.weak cut 2a: weak.none through the self pipeline — the null
+// view's zero-safety law (get answers None; the fn-param copy and
+// its death are no-ops; the overwrite releases the replaced view;
+// the from'd twin reads alive then dead) — the SELF road's bump
+// (boot's fixture pin is the boot twin; the roads' Vec buffers
+// diverge by the pre-existing 48-byte emitter difference)
+test "W.weak: weak.none — the null view's zero-safety through self" {
+  let r = self_run("tests/lang/weak_none_test.rho");
+  if !r.ok {
+    panic("weak_none did not run: " + r.trap);
+  }
+  let want = "none\nalive 7\nnone\ncopy-none\ndead-then-none\nnone\n";
+  if r.out1 != want {
+    panic("weak_none GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.heap_bump == 66352);
+}
 // the sentinel law (a dying object is dead to weak views for the
 // duration of its own drop), the park/copy laws (a view pins a
 // dead block; a copy's death does not unpin), and the overwrite

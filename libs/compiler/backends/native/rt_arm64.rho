@@ -3265,9 +3265,22 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
   // serves linux and mac through both dispatchers)
   // ---- k.wretain(x0 = p) -> x0: the weak count bumps ----------
   if name == "k.wretain" {
+    // W.weak cut 2a — THE ZERO-SAFETY LAW: the null view (0) and
+    // pool pointers carry no wrc; retain is a no-op (sretain's
+    // own boundary idiom; pool_top 0 keeps the null compare)
+    if pool_top > 0 {
+      mn_movz(mut a, 9, pool_top as i32 & 65535);
+      mn_movk_hw(mut a, 9, pool_top as i32 >> 16 & 65535, 1);
+      mn_cmp_reg(mut a, 0, 9);
+    } else {
+      mn_cmp_reg(mut a, 0, 31);
+    }
+    mn_bcond(mut a, "rt_wret_pool", 9);
     mn_ldr_w_imm(mut a, 9, 0, 4);
     mn_add_w_imm(mut a, 9, 9, 1);
     mn_str_w_imm(mut a, 9, 0, 4);
+    mn_ret64(mut a);
+    a.label("rt_wret_pool");
     mn_ret64(mut a);
     return Result.Ok(0);
   }
@@ -3276,6 +3289,17 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
   // keep owns — p parks in x19 across fn_k.retain (k.release's
   // own law), the park restores x0 for the tag lane
   if name == "k.weak_get" {
+    // W.weak cut 2a — THE ZERO-SAFETY LAW: the null view (0) and
+    // pool pointers answer None before any load (address 0 is the
+    // state/header region — the null view must never read through)
+    if pool_top > 0 {
+      mn_movz(mut a, 9, pool_top as i32 & 65535);
+      mn_movk_hw(mut a, 9, pool_top as i32 >> 16 & 65535, 1);
+      mn_cmp_reg(mut a, 0, 9);
+    } else {
+      mn_cmp_reg(mut a, 0, 31);
+    }
+    mn_bcond(mut a, "rt_wget_none", 9);
     mn_ldr_w_imm(mut a, 9, 0, 0);
     mn_cmp_w_imm(mut a, 9, 0);
     mn_bcond(mut a, "rt_wget_none", 13);
@@ -3304,6 +3328,16 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
   // tail no-ops exactly as the pre-ladder law did (the bump
   // never reuses)
   if name == "k.wrelease" {
+    // W.weak cut 2a — THE ZERO-SAFETY LAW: the null view (0) and
+    // pool pointers carry no wrc; release is a no-op
+    if pool_top > 0 {
+      mn_movz(mut a, 9, pool_top as i32 & 65535);
+      mn_movk_hw(mut a, 9, pool_top as i32 >> 16 & 65535, 1);
+      mn_cmp_reg(mut a, 0, 9);
+    } else {
+      mn_cmp_reg(mut a, 0, 31);
+    }
+    mn_bcond(mut a, "rt_wrel_ret", 9);
     mn_ldr_w_imm(mut a, 9, 0, 4);
     mn_sub_w_imm(mut a, 9, 9, 1);
     mn_str_w_imm(mut a, 9, 0, 4);
