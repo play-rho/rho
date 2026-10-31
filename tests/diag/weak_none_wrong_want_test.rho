@@ -1,0 +1,6 @@
+// W.weak cut 2a: a non-weak want cannot supply the null view's T
+// expect: weak.none needs its type from context (a weak[T] want), got 'i32'
+fn main() -> i32 {
+  let w: i32 = weak.none;
+  return 0;
+}

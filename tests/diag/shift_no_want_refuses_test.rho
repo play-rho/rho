@@ -1,0 +1,10 @@
+// the shift-typing phantom closure's own law (session 105,
+// H.ty.shift-lit CLOSED-PHANTOM): the {} format slot passes NO
+// integer want — a bare literal too big for i32 refuses on BOTH
+// roads (the mask law's no-want seat; the annotated form is the
+// wide spelling)
+// expect: integer literal 3000000000 does not fit 'i32'
+fn main() -> i32 {
+  printf("{}\n", 3000000000);
+  return 0;
+}

@@ -1,0 +1,8 @@
+// W.weak cut 2a: weak.none takes its T from context exactly as a
+// bare enum constructor does — with no want the program refuses
+// (the want law mirrors Option.None)
+// expect: weak.none needs its type from context
+fn main() -> i32 {
+  let w = weak.none;
+  return 0;
+}
