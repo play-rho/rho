@@ -1133,6 +1133,28 @@ seed.self refreshed (+57B, digest re-pinned); the five tracked .mac-arm64 artifa
 child — byte-stable under this landing (the fixtures carry no
 eq-step seats on the native road, which emits referenced
 indices only; the harness-managed bytes stand); childcanary
-GREEN whole; inc-pair GREEN whole over the parked child. The differential stays the standing instrument;
-CUT 4 (the fork merge's unnamed-region growth) is the next
-flight.
+GREEN whole; inc-pair GREEN whole over the parked child. The differential stays the standing instrument.
+
+**CUT 4 CLOSED-NOT-REPRODUCED (2026-11-01, session 109)** — the
+fork merge's unnamed-region growth (+16,384 bytes, every symbol
+identical, the growth in unsymbolized inter-function regions)
+was re-registered above as the next flight, and the flight has
+now flown it three ways at tree scale under CUT 2's staging law
+(both roads, one staged path): the PROBE TREE (pool digest and
+code len printed at the two build seats — both roads IDENTICAL,
+artifacts byte-identical, the fork real by worker-pid evidence),
+the PRISTINE HEAD pair (park-0 == the parked child byte-for-byte;
+park-4 through it byte-identical), and the IN-REPO arm over the
+real stores (park-4 through the parked child: the only drift is
+the working tree's own probe block, +1,260 inside
+`build_native_os_par` — the differential's positive control).
+The store-key fences leave no mixed-road seat (the asm-fragment
+key folds the vtag beside the fdig). The growth is NOT a
+standing property of the fork road on the standing tree; the
+original observation's condition is unidentified (the honest
+limit — nothing in three arms reproduces it). The discriminator
+is now **tools/parkdiff.sh** (the staging law, the cold columns,
+the byte-pair verdict, gap-drift attribution on RED) — the
+standing watch over every landing that touches the merge; the
+row's next flight is the perf queue's (session 106's re-rank:
+the edit cycle's parent-side IR decode), not this hunt.

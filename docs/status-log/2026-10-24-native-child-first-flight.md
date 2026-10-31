@@ -118,3 +118,70 @@ enumrow); inc-pair GREEN whole over the parked child
 (byte law x18, the park gate, every cache-hit line, the edit
 harness, the interface columns); boot's suites 453/453 through
 the landing.
+
+### Session 109 (2026-11-01, 00:36-): CUT 4's discriminator re-flown clean, three arms — the +16,384 does NOT reproduce; the instrument becomes tools/parkdiff.sh
+
+Opened on session 108's uncommitted probe (a pool-digest + code-len
+eprintf pair at `build_native_os_par`'s two seats, never exercised
+before the session cut). The review flew it instead of reverting
+blind — the probe existed to answer CUT 4's discriminator (does the
+registered +16,384 enter at the pool, the code seat, or the mach-o
+writer), and one flight per road answers it. THE STAGING LAW held
+whole (CUT 2's landing law): both roads build the SAME staged path
+inside one scratch root, CWD = the root.
+
+THE THREE ARMS, all at tree scale (2,975 symbols, code0 11,345,474
+bytes):
+
+1. **THE PROBE TREE** (HEAD + the inert block, +1,260 bytes inside
+   `build_native_os_par`, absorbed by the page slack): park-0 via
+   the wasmtime lane vs park-4 through the probe child, stores
+   wiped both arms — pool len 53,984 / fnv 1671576164572101067
+   IDENTICAL, code len 11,345,474 IDENTICAL, artifact 11,567,104
+   BYTE-IDENTICAL (same symbol set, same order, zero gap drift).
+   The fork road really forked: four wave workers by pid evidence
+   (the `build/parw0_<k>_<pid>_*` record files).
+2. **THE PRISTINE HEAD ARM** (git-archive staged, probe-free): the
+   park-0 mint is byte-identical to the parked child at build/ring
+   — the registration's own "sequential child" anchor verified
+   clean — and park-4 through that child over wiped stores:
+   BYTE-IDENTICAL again. The probe's content shift masked nothing
+   (the arms' agreement closes that exit).
+3. **THE IN-REPO ARM** (session 108's exact condition: park-4
+   through the parked child in the repo over the REAL stores,
+   under the selfcli lock): the grandchild differs from the parked
+   child by exactly ONE gap drift — +1,260 inside
+   `build_native_os_par` — THE PROBE BLOCK ITSELF (the in-repo
+   road builds the working tree, probe included; the parked child
+   is probe-free). Modulo the tree's own edit the roads byte-agree
+   over the real stores. The drift doubles as the differential's
+   positive control: a known content delta between a pair's sides
+   shows up as exactly one localized gap drift — the instrument
+   can SEE drift; its GREEN on matched trees is not blindness.
+
+THE STORE-FENCE ANALYSIS (why a stale-row mix cannot seat the
+growth on the standing key law): the asm-fragment key folds
+INC_VTAG beside the fdig and the names-digest (par.rho's I-4 cut
+2 law), the ck and lower rows key on the vtag likewise — a
+pre-re-key fragment or record misses silently everywhere; there
+is no mixed-road seat left on the tree.
+
+THE VERDICT: the registered unnamed-region growth (+16,384 bytes
+of `__TEXT`, gap-sum +11,884 after `parse_set_value` and friends)
+is NOT a standing property of the fork road on the standing tree.
+The original observation's condition is unidentified — the honest
+limit of this flight (three arms, cold and real-store, probe and
+pristine; nothing reproduces it; the observation was taken by
+hand the night the machine carried the landing's other flights).
+THE LANDING: the probe reverts (the house law — instruments fly,
+knowledge lands); the discriminator becomes **tools/parkdiff.sh**
+(git-archive staging of a named tree-ish, road A = the wasmtime
+park-0 mint that doubles as the child, road B = park-4 through
+that child over wiped stores, the byte-pair verdict, the
+gap-drift attribution dump on RED; a `smoke` fixture mode for the
+fast mechanics proof) — the watch that re-arms at every landing
+that touches the merge, its first flights the three arms above.
+The phase-N row's CUT 4 paragraph is corrected to the verdict;
+the row's next flight is the perf queue's (see session 106's
+re-rank), not a hunt for a growth that no arm can find.
+
