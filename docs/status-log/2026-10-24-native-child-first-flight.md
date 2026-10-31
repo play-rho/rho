@@ -757,3 +757,28 @@ recon" as the pool const's feed class owner, and the fixture's
 big const is exactly a pool-band candidate; the recon path (and
 the load-base law beside it) is where a 32-bit read of a pooled
 u64 would produce exactly the observed zero-extension.
+
+### Session 106 (cont., 15:5x-16:2x): the edit-cycle row re-flown over the FRESH child — the "registered narrowing" was already landed, the queue re-ranks
+
+tools/inc-tree-edit.sh over the freshly minted child (the mint
+experiment's own artifact, codesign-valid): warm 318s (the
+standing store was stale — the fresh child's vtag self-healed it,
+a full re-mint), cycle 76s, cold 314s, GREEN whole (ck 65/66, the
+byte law over the edit). THE COLUMN THAT RE-RANKS THE QUEUE: on
+the one-token iface-neutral body edit of the root's split_lines,
+the lower/rewrite/isel caches missed EXACTLY the edited fn —
+rewrite-from-cache 2685 of 2686, isel-from-cache 2893 of 2894 —
+every other item rode whole. check-cache.md §7's old claim ("the
+lower cache keys on the file-by-file closure digest — a dep body
+edit misses lower records for ALL closure consumers... narrowing
+registered as the lower cache's own re-proof") was STALE: I-3 cut
+2b's key (name + extent digest + INC_VTAG + the coarse interface
+fold) landed the narrowing in session 98 and the risk bullet never
+caught up. CORRECTED BY MEASUREMENT in §7 with the row above. THE
+RE-RANKED PERF QUEUE at tree scale: the edit cycle's remaining
+floor is the parent-side IR decode (~815MB, the C-3.1 ceiling
+map's standing term) plus the artifact write — the decode, not key
+breadth, is the lever now (I-5's edges/fdigs rows already serve
+the ordering without it; eliminating the full decode at the
+full-hit pole is the registered shape); C-3.1's dry+apply
+undo-journal stays the memory-side insurance lever.

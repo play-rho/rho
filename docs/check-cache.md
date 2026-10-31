@@ -762,9 +762,17 @@ shape: ckcache off = today's byte-identical road).
   consumes the STAMPED tree while keying on SOURCE text — a stamp
   bug would desync them silently; the pair discipline is the only
   guard, which is why every cut's proof is the byte pair. The
-  version tag refuses both caches at once. Narrowing the lower's
-  closure digest to interface digests is registered as the lower
-  cache's own re-proof, out of scope here.
+  version tag refuses both caches at once. [CORRECTED BY
+  MEASUREMENT, session 106: the per-item key has NOT carried the
+  closure digest since I-3 cut 2b — it is name + extent-digest +
+  INC_VTAG + the coarse interface fold, and the edit-cycle row over
+  a FRESHLY MINTED child proves it: a one-token iface-neutral body
+  edit of the root's split_lines misses EXACTLY the edited fn at
+  every layer (ck 65/66, rewrite-from-cache 2685/2686,
+  isel-from-cache 2893/2894), cycle 76s against cold 314s with the
+  byte law green over the edit — the "registered narrowing" this
+  bullet promised is LANDED, and the cycle's remaining floor is the
+  parent-side IR decode and the artifact write, not key breadth.]
 - **Checker statefulness beyond the graph.** The materialized-
   default syms mutation makes candidate sets order-dependent (§1b);
   the order-replay law holds it, but any NEW check-time mutation of
