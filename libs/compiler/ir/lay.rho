@@ -1159,6 +1159,27 @@ pub fn assign_layouts(ck: Ck) -> Layouts {
       gi = gi + 1;
     }
   };
+  // N1.isl-lane CUT 3: the eq-step registry pre-registers too.
+  // cmp_register_for assigned ids LAZILY at first use during
+  // lowering — the id order followed the walk order, and the
+  // fork-parallel child replays its workers' registrations in
+  // wave order, so the sequential road (the wasm-hosted mint)
+  // and the forked road (the native child) grew DIFFERENT tables
+  // at tree scale: the child-built grandchild diverged from the
+  // wasmtime-lane child by the whole k.cmp.N walker family
+  // (10,221 bytes; every other symbol identical). The keys now
+  // reserve here, in this pre-pass's own deterministic entry
+  // order — the walker-id law above, applied to the cmp table;
+  // cmp_register is idempotent by key, the plan fill stays lazy
+  // (content-deterministic per key — the first use fills it),
+  // and every road forks from the SAME complete table.
+  {
+    let mut ei3: usize = 0;
+    while ei3 < ls.entries.len() {
+      let _ = ls.cmp_register(ls.entries.get(ei3).get());
+      ei3 = ei3 + 1;
+    }
+  };
   return ls;
 }
 // ---- the enum rows (H1.17) -----------------------------------------------------------------

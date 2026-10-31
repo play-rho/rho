@@ -440,6 +440,11 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                   // local->global through this ordinal's pairs
                   let wbase = ls.walkers.len() as u32;
                   let sbase = ls.slice_elems.len() as u32;
+                  // cbase stays the fork base of the cmp registry
+                  // (the fragment stamp gate below: ids >= cbase are
+                  // worker-local growth and remap through the pairs;
+                  // ids < cbase are the pre-pass's own table seats
+                  // and ride as-is)
                   let cbase = ls.cmp_keys.len() as u32;
                   let mut rkeys: Vec[string] = Vec.default();
                   let mut rids: Vec[u32] = Vec.default();
@@ -447,9 +452,6 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                   let mut skeys: Vec[string] = Vec.default();
                   let mut sids: Vec[u32] = Vec.default();
                   let mut snext = sbase;
-                  let mut ckeys: Vec[string] = Vec.default();
-                  let mut cids: Vec[u32] = Vec.default();
-                  let mut cnext = cbase;
                   let ebase = es.len() as u32;
                   let mut ekeys: Vec[string] = Vec.default();
                   let mut eids: Vec[u32] = Vec.default();
@@ -552,116 +554,42 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                         while ci4 < cds.len() {
                           let cd = cds.get(ci4).get();
                           let mut found3 = false;
+                          let mut fidx3: usize = 0;
                           {
+                            // N1.isl-lane CUT 3 (the replay side of
+                            // the pre-pass): resolve against the LIVE
+                            // TABLE, not a replay-local dedupe vec —
+                            // the registry arrives PRE-SEATED (every
+                            // layout entry reserves its key in
+                            // assign_layouts), so a delta for a
+                            // pre-seated key maps to THAT seat's id
+                            // (and fills its plan if still empty);
+                            // the local-vec dedupe assumed an empty
+                            // table at the wave and double-seated
+                            // every pre-registered key
                             let mut ki4: usize = 0;
-                            while ki4 < ckeys.len() {
-                              if ckeys.get(ki4).get() == cd.key {
+                            while ki4 < ls.cmp_keys.len() {
+                              if ls.cmp_keys.get(ki4).get() == cd.key {
                                 found3 = true;
-                                cglobs.push(cids.get(ki4).get());
+                                fidx3 = ki4;
                               }
                               ki4 = ki4 + 1;
                             }
                           };
-                          if !found3 {
-                            cglobs.push(cnext);
-                            ckeys.push(cd.key);
-                            cids.push(cnext);
-                            // remap the plan's CRef children
-                            let mut pl2: Vec[CmpSlot] = Vec.default();
-                            {
-                              let mut pi3: usize = 0;
-                              while pi3 < cd.plan.len() {
-                                match cd.plan.get(pi3).get() {
-                                  CmpSlot.CRef(o6, ix6) => {
-                                    let mut ix7 = ix6;
-                                    if ix6 >= 0 {
-                                      let mut j6: usize = 0;
-                                      while j6 < clocals.len() {
-                                        if clocals.get(j6).get() == ix6 as u32 {
-                                          ix7 = cglobs.get(j6).get() as i32;
-                                        }
-                                        j6 = j6 + 1;
-                                      }
-                                    }
-                                    pl2.push(CmpSlot.CRef(o6, ix7));
-                                  },
-                                  CmpSlot.CEnum(o7, rows7) => {
-                                    let mut rrows: Vec[Vec[CmpSlot]] = Vec.default();
-                                    let mut ri5: usize = 0;
-                                    while ri5 < rows7.len() {
-                                      let row7 = rows7.get(ri5).get();
-                                      let mut rrow: Vec[CmpSlot] = Vec.default();
-                                      let mut si7: usize = 0;
-                                      while si7 < row7.len() {
-                                        match row7.get(si7).get() {
-                                          CmpSlot.CRef(o8, ix8) => {
-                                            let mut ix9 = ix8;
-                                            if ix8 >= 0 {
-                                              let mut j7: usize = 0;
-                                              while j7 < clocals.len() {
-                                                if clocals.get(j7).get() == ix8 as u32 {
-                                                  ix9 = cglobs.get(j7).get() as i32;
-                                                }
-                                                j7 = j7 + 1;
-                                              }
-                                            }
-                                            rrow.push(CmpSlot.CRef(o8, ix9));
-                                          },
-                                          CmpSlot.CI32(o) => {
-                                            rrow.push(CmpSlot.CI32(o));
-                                          },
-                                          CmpSlot.CI64(o) => {
-                                            rrow.push(CmpSlot.CI64(o));
-                                          },
-                                          CmpSlot.CF32(o) => {
-                                            rrow.push(CmpSlot.CF32(o));
-                                          },
-                                          CmpSlot.CF64(o) => {
-                                            rrow.push(CmpSlot.CF64(o));
-                                          },
-                                          CmpSlot.CBool(o) => {
-                                            rrow.push(CmpSlot.CBool(o));
-                                          },
-                                          CmpSlot.CStr(o, o2) => {
-                                            rrow.push(CmpSlot.CStr(o, o2));
-                                          },
-                                          CmpSlot.CEnum(o9, rows9) => {
-                                            rrow.push(CmpSlot.CEnum(o9, rows9));
-                                          },
-                                        }
-                                        si7 = si7 + 1;
-                                      }
-                                      rrows.push(rrow);
-                                      ri5 = ri5 + 1;
-                                    }
-                                    pl2.push(CmpSlot.CEnum(o7, rrows));
-                                  },
-                                  CmpSlot.CI32(o) => {
-                                    pl2.push(CmpSlot.CI32(o));
-                                  },
-                                  CmpSlot.CI64(o) => {
-                                    pl2.push(CmpSlot.CI64(o));
-                                  },
-                                  CmpSlot.CF32(o) => {
-                                    pl2.push(CmpSlot.CF32(o));
-                                  },
-                                  CmpSlot.CF64(o) => {
-                                    pl2.push(CmpSlot.CF64(o));
-                                  },
-                                  CmpSlot.CBool(o) => {
-                                    pl2.push(CmpSlot.CBool(o));
-                                  },
-                                  CmpSlot.CStr(o, o2) => {
-                                    pl2.push(CmpSlot.CStr(o, o2));
-                                  },
-                                }
-                                pi3 = pi3 + 1;
-                              }
-                            };
+                          if found3 {
+                            cglobs.push(fidx3 as u32);
+                            if ls.cmp_plans.get(fidx3).get().len() == 0 {
+                              ls.cmp_set_plan(fidx3, w1_remap_cplan(cd.plan, clocals, cglobs));
+                            }
+                          } else {
+                            cglobs.push(ls.cmp_keys.len() as u32);
+                            // remap the plan's CRef children (the
+                            // helper is the old inline walk, extracted
+                            // so the found-fill branch shares it)
+                            let pl2 = w1_remap_cplan(cd.plan, clocals, cglobs);
                             ls.cmp_keys.push(cd.key);
                             ls.cmp_lays.push(Layout { key: cd.key, decl: par_dummy_node(""), home: par_dummy_module(""), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: 0, drop_m: Option.None, acts: Vec.default() });
                             ls.cmp_plans.push(pl2);
-                            cnext = cnext + 1;
                           }
                           ci4 = ci4 + 1;
                         }
@@ -3989,6 +3917,61 @@ fn warm_remap_cplan(plan: Vec[CmpSlot], wrow: Vec[u32]) -> Vec[CmpSlot] {
   }
   return out;
 }
+// N1.isl-lane CUT 3: the W1 replay's plan remap — the clocals/
+// cglobs pairs (this ordinal's delta worker-local ids against
+// the merged table's own), the warm_remap_cplan wrow law's
+// wave-1 twin. A child index not in the pairs rides as-is (an
+// inherited seat: ids below the fork base are the table's own)
+fn w1_remap_cplan(plan: Vec[CmpSlot], clocals: Vec[u32], cglobs: Vec[u32]) -> Vec[CmpSlot] {
+  let mut out: Vec[CmpSlot] = Vec.default();
+  let mut pi: usize = 0;
+  while pi < plan.len() {
+    match plan.get(pi).get() {
+      CmpSlot.CRef(o, ix) => {
+        let mut ix2 = ix;
+        if ix >= 0 {
+          let mut j: usize = 0;
+          while j < clocals.len() {
+            if clocals.get(j).get() == ix as u32 {
+              ix2 = cglobs.get(j).get() as i32;
+            }
+            j = j + 1;
+          }
+        }
+        out.push(CmpSlot.CRef(o, ix2));
+      },
+      CmpSlot.CEnum(o, rows) => {
+        let mut rrows: Vec[Vec[CmpSlot]] = Vec.default();
+        let mut ri: usize = 0;
+        while ri < rows.len() {
+          rrows.push(w1_remap_cplan(rows.get(ri).get(), clocals, cglobs));
+          ri = ri + 1;
+        }
+        out.push(CmpSlot.CEnum(o, rrows));
+      },
+      CmpSlot.CI32(o) => {
+        out.push(CmpSlot.CI32(o));
+      },
+      CmpSlot.CI64(o) => {
+        out.push(CmpSlot.CI64(o));
+      },
+      CmpSlot.CF32(o) => {
+        out.push(CmpSlot.CF32(o));
+      },
+      CmpSlot.CF64(o) => {
+        out.push(CmpSlot.CF64(o));
+      },
+      CmpSlot.CBool(o) => {
+        out.push(CmpSlot.CBool(o));
+      },
+      CmpSlot.CStr(o, o2) => {
+        out.push(CmpSlot.CStr(o, o2));
+      },
+    }
+    pi = pi + 1;
+  }
+  return out;
+}
 fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: Vec[ParItem], mut wdeltas: Vec[Vec[WDelta]], mut sdeltas: Vec[Vec[SDelta]], mut cdeltas: Vec[Vec[CDelta]], mut edeltas: Vec[Vec[EDelta]]) -> string {
   // WAVE-0 TRIMMED (the completion law's retirement): the warm
   // workers fork with THIS frame's completed tables — every
@@ -4408,7 +4391,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 14557055887599573143;
+pub const INC_VTAG: u64 = 8650258454988812003;
 // I-5 CUT 4b-2 — THE ON-DEMAND SIDECAR DECODE (the parent's, one
 // item at a time): the sidecar's path re-derives from the row's
 // own content key (nkey + sdig + vtag + coarse + the seat byte —
@@ -5167,7 +5150,6 @@ pub fn inc_manifest(park: i32, warm: u64, fin: u64, rows: Vec[IncRow]) {
 fn par_warm_replay(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], park: i32, wdeltas: Vec[Vec[WDelta]], sdeltas: Vec[Vec[SDelta]], cdeltas: Vec[Vec[CDelta]], edeltas: Vec[Vec[EDelta]]) {
   let mut rkeys0: Vec[string] = Vec.default();
   let mut skeys0: Vec[string] = Vec.default();
-  let mut ckeys0: Vec[string] = Vec.default();
   let mut ekeys0: Vec[string] = Vec.default();
   // the per-worker local->global cmp rows (the child-id remap's
   // map; stride k -> row o%park)
@@ -5271,9 +5253,20 @@ fn par_warm_replay(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], park: i32, wdelta
       let mut found6 = false;
       let mut fidx6: usize = 0;
       {
+        // N1.isl-lane CUT 3 (the replay side of the pre-pass):
+        // resolve against the LIVE TABLE, not a replay-local
+        // dedupe vec — the registry now arrives PRE-SEATED (every
+        // layout entry reserves its key in assign_layouts), and a
+        // worker's plan-fill delta for a pre-seated key must land
+        // IN THAT SEAT (cmp_set_plan), never push a second row.
+        // The local-vec dedupe assumed an empty table at fork and
+        // double-seated every pre-registered key (a dummy tail
+        // seat beside the real head seat; the fragment stamps
+        // rode the head while the plan sat at the tail — the
+        // synth's block-count refusal caught it)
         let mut ki6: usize = 0;
-        while ki6 < ckeys0.len() {
-          if ckeys0.get(ki6).get() == cd0.key {
+        while ki6 < ls.cmp_keys.len() {
+          if ls.cmp_keys.get(ki6).get() == cd0.key {
             found6 = true;
             fidx6 = ki6;
           }
@@ -5297,8 +5290,12 @@ fn par_warm_replay(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], park: i32, wdelta
       }
       if found6 {
         wrow.set(cd0.local_id as usize, fidx6 as u32);
+        // the pre-seated seat's plan fills here (the first fill
+        // owns it — a later echo delta finds it non-empty)
+        if ls.cmp_plans.get(fidx6).get().len() == 0 {
+          ls.cmp_set_plan(fidx6, warm_remap_cplan(cd0.plan, wrow));
+        }
       } else {
-        ckeys0.push(cd0.key);
         wrow.set(cd0.local_id as usize, ls.cmp_keys.len() as u32);
         ls.cmp_keys.push(cd0.key);
         ls.cmp_lays.push(Layout { key: cd0.key, decl: par_dummy_node(""), home: par_dummy_module(""), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: 0, drop_m: Option.None, acts: Vec.default() });

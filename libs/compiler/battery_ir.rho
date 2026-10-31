@@ -678,3 +678,77 @@ b3:
   // deterministic: the same fn escapes to the same text
   assert(lower_pass("struct Pair { a: i32, b: i32, }\nfn e() -> i32 {\n  let p = Pair { a: 1, b: 2 };\n  return p.a + p.b;\n}\nfn main() { return; }", "e", "escape") == got);
 }
+test "N1.isl-lane CUT 3: the cmp registry is the entries image, complete before any fn lowers" {
+  // the fork-order law's white-box pin. The OLD registry seated
+  // layout keys LAZILY at first use, so eq-step ids followed the
+  // walk order — and the fork-parallel child, replaying its
+  // workers' registrations in wave order, grew a DIFFERENT
+  // k.cmp.N family than the sequential road (10,221 bytes of
+  // grandchild divergence at tree scale, the whole of it inside
+  // the eq-step walkers). assign_layouts now reserves EVERY
+  // layout entry in its own deterministic entry order before
+  // any fn lowers: both roads fork from the same complete table.
+  let src = "struct A { x: i32 }\nstruct B { y: i64 }\nfn main() -> i32 { let b1 = B { y: 7 }; let b2 = B { y: 7 }; if b1 == b2 { return 1; } return 0; }";
+  match check.check_src(src) {
+    Result.Err(e) => {
+      panic("check: " + e);
+    },
+    Result.Ok(ck) => {
+      let mut ls = ir.assign_layouts(ck);
+      // the image law: one seat per entry, per-index key agreement
+      if ls.cmp_keys.len() != ls.entries.len() {
+        panic("the registry is not the entries image (" + format("{}", ls.cmp_keys.len() as i64) + " seats vs " + format("{}", ls.entries.len() as i64) + " entries)");
+      }
+      let mut ia: i32 = -1;
+      let mut ib: i32 = -1;
+      let mut i: usize = 0;
+      while i < ls.entries.len() {
+        if ls.cmp_keys.get(i).get() != ls.entries.get(i).get().key {
+          panic("registry order diverges from entries at seat " + format("{}", i as i64));
+        }
+        if ls.cmp_plans.get(i).get().len() != 0 {
+          panic("seat " + format("{}", i as i64) + " carries a plan before any fn lowers (the fill must stay lazy)");
+        }
+        if ls.entries.get(i).get().key == "<src>.A" {
+          ia = i as i32;
+        }
+        if ls.entries.get(i).get().key == "<src>.B" {
+          ib = i as i32;
+        }
+        i = i + 1;
+      }
+      // A is declared before B and both seat — the decl-order law
+      if ia < 0 || ib < 0 || ia >= ib {
+        panic("the fixture structs are not seated in decl order (" + format("{}", ia) + ", " + format("{}", ib) + ")");
+      }
+      // idempotence: re-registering the first entry returns its
+      // seat and grows nothing
+      let again = ls.cmp_register(ls.entries.get(0).get());
+      if again != 0 || ls.cmp_keys.len() != ls.entries.len() {
+        panic("cmp_register is not idempotent by key");
+      }
+      // the lazy fill survives: lowering main (B compared, A not)
+      // fills B's plan alone — a seat is not a use
+      let es = ir.assign_es(ck);
+      let mut i2: usize = 0;
+      while i2 < ck.g.root.pf.decls.len() {
+        let d = ck.g.root.pf.decls.get(i2).get();
+        if d.kind == NodeKind.Fn && d.name == "main" {
+          match ir.lower_fn(ck, ls, es, ck.g.root, d) {
+            Result.Err(e2) => {
+              panic("lower main: " + e2);
+            },
+            Result.Ok(_) => {},
+          }
+        }
+        i2 = i2 + 1;
+      }
+      if ls.cmp_plans.get(ib as usize).get().len() == 0 {
+        panic("the compared struct's plan never filled");
+      }
+      if ls.cmp_plans.get(ia as usize).get().len() != 0 {
+        panic("the never-compared struct's plan filled (a seat is not a use)");
+      }
+    },
+  }
+}

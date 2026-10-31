@@ -27,7 +27,7 @@ still resolves (`grep -rn '<id>' docs/`).
 | Phase W.0.2.5 — the pattern-family conformance completion | 0.2.x | [`docs/roadmap/phase-w-0-2-5.md`](docs/roadmap/phase-w-0-2-5.md) | done (landed 2026-10-20) |
 | Phase W.0.5 — the portability line: windows | 0.5.0 | [`docs/roadmap/phase-w-0-5-windows.md`](docs/roadmap/phase-w-0-5-windows.md) | registered (2026-10-28) |
 | Phase D — the documentation restructure | — | this file, below | done (D1–D3) |
-| the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-10-21--10-22-n1x-native-close.md`](docs/status-log/2026-10-21--10-22-n1x-native-close.md) |
+| the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-10-24-native-child-first-flight.md`](docs/status-log/2026-10-24-native-child-first-flight.md) |
 
 ## The open rows
 

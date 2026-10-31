@@ -1061,3 +1061,78 @@ bare-literal masks (passes.rho wrap_bits/ShrU, lex's f64 round-up
 constants) now ride the annotated `1 as i64 <<` form — unambiguous
 under both typers — and `tests/lang/shift_mask_law_test.rho` pins
 the language-side law.
+
+**CUT 3 LANDED (session 108, 2026-10-31): the walker-registration
+find closed at the layout law — and the differential, re-flown at
+the landing, peeled the next layer.** THE ROOT (the registered
+find): `cmp_register` seated eq-step layout keys LAZILY at first
+use during the lowering, so the table's id order followed the
+walk order — and the fork-parallel child (its workers'
+registrations replaying in wave order) grew a DIFFERENT table
+than the sequential wasm road at tree scale: the 10,221-byte
+grandchild divergence, the whole divergence inside the `k.cmp.N`
+family. THE FIX (two seats, one law): `assign_layouts`
+pre-registers EVERY layout entry into the cmp registry, in the
+pre-pass's own deterministic entry order (prelude-then-BFS decls,
+source order, then the instance registry) — the walker-id law of
+the struct table, applied to the cmp table; and BOTH fork
+replays (`par_warm_replay`, the W1 merge) resolve their deltas
+against the LIVE TABLE instead of replay-local dedupe vecs — a
+delta for a pre-seated key maps to THAT seat and fills its plan
+(`cmp_set_plan`), never pushes a second row. The second seat was
+the landing flight's own catch: the replays' local dedupe
+assumed an empty table at fork (true for walkers — `layout_of`
+early-returns on a pre-seated key, so no delta ships — and for
+the enum rows; the cmp registry alone re-fires on pre-seated
+keys because its `planned` check reads the PLAN, empty at a
+pre-seat), so the first flight double-seated every
+pre-registered key and the walker synth's block-count refusal
+named it (`eq step N block count drift`) — reproduced in SECONDS
+on the two-struct probe built `PARK:4` through the child (the
+sequential probe stayed green: THE FORK ROAD IS ITS OWN PROBE
+SURFACE — inc-pair's PARK:4 columns and leg 16 carry the
+standing watch over that seat). The probe that shows the order
+law moved: `struct A` (declared first, never compared) beside a
+compared `struct B` built `k.cmp.0` pre-fix (first-use table
+`[B]`) and `k.cmp.1` post-fix (the entries image `[A, B]`).
+PINNED: battery_ir's white-box row (the registry is the entries
+image — same length, per-index key agreement, all plans empty
+before any fn lowers, decl-order seating, idempotence by key,
+the lazy fill surviving) — red pre-fix (10/11), green post-fix
+(11/11). THE VERDICT AT TREE SCALE: the fork-built grandchild's
+symbol table is now ORDER-IDENTICAL to the wasmtime-lane
+child's (every `k.cmp.N` at the same relative order — the
+registered find is dead), and the SEQUENTIAL roads are
+byte-identical across engines (the wasmtime-lane child == a
+park-0 native grandchild, byte-for-byte). THE NEXT LAYER, named
+by the same flight and REGISTERED as CUT 4: the park-4
+grandchild still differs from the sequential child by +16,384
+bytes (4 pages of `__TEXT`) with EVERY function size identical,
+every symbol identical in name and order — the whole growth in
+UNSYMBOLIZED inter-function regions (gap-diff: +1,380 after
+comptime's `parse_set_value`, +1,000 after irgen's
+`ext_import_of`, +708 after ckcache's `gi_off_num`, ... sum
++11,884 rounded to pages) — i.e. the fork merge emits/pads more
+unnamed code (trampolines, closure bodies, pool padding) at
+tree scale; `nm`-diffing cannot see this class (the pre-fix
+differential's "every other symbol identical" was blind to it
+too — the 10,221-byte attribution lived half in this layer).
+The discriminator: park-0 vs park-4 through the child —
+byte-identical at fixture and 128KB std scale, divergent only
+at tree scale. The wasm road's cmp table now seats every struct
+(the native synth emits referenced indices only, the wasm gen
+emits the whole table): a never-compared struct costs one
+trivial empty-body step fn — measured +57 bytes on the
+seed.self canary (25,132 → 25,189, output byte-identical);
+boot's own minimal-set law (`emit_cmp_prescan`'s demand seeds +
+closure) is the registered follow-up if the size debt ever
+wants it. THE DISCIPLINE: INC_VTAG re-keyed (8650258454988812003);
+the child re-minted from the fixed tree through the wasmtime
+lane (codesign valid), parked at build/ring; tests/canary/
+seed.self refreshed (+57B, digest re-pinned); the five tracked .mac-arm64 artifacts re-checked over the new
+child — byte-stable under this landing (the fixtures carry no
+eq-step seats on the native road, which emits referenced
+indices only; the harness-managed bytes stand); childcanary
+GREEN whole; inc-pair GREEN whole over the parked child. The differential stays the standing instrument;
+CUT 4 (the fork merge's unnamed-region growth) is the next
+flight.
