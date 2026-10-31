@@ -629,3 +629,32 @@ Two 0.2.0 laws up front:
       shift UB in the sleb decoder, POSIX symbol visibility) and the
       distributed-layout std/ fix (mods_std_dir probes beside-then-
       parent). RELEASE.md documents the artifacts + the ring.)
+
+### H.ty.shift-lit (registered 2026-10-31, session 105): the shift-typing parity row — which width owns an untyped literal's shift
+
+THE FIND (the C-4 probe's mask constants, then the minimal repro):
+`printf("{}", 1 << 62)` prints `4611686018427387904` through
+boot and `1073741824` through the self compiler — boot propagates
+the consumer's WANT into the shift's left operand literal (the
+want-adaptation), self types the bare literal at the i32 default
+and masks the count per spec §4. The let-bound form agrees on
+both roads (`let b = 1 << 62;` masks on both — no want reaches
+the literal), and the ANNOTATED form (`one << 62` with
+`one: u64`, or `1 as u64 << 62`) is unambiguous everywhere —
+`tests/lang/shift_mask_law_test.rho` pins exactly these laws.
+THE ROW'S OWN QUESTION: does a printf-argument's (or any
+operator's same-type chain) want REACH INTO a shift's left
+operand — spec §4's mask law names the LEFT OPERAND'S width as
+the governing seat, and the left operand of a bare-literal shift
+has no consumer-derived width unless the type-system says it has
+one. THE REGISTERED SHAPE: (a) the spec amendment (type-system
+§: the want-propagation table, shifts' row — whatever it says,
+it must say it EXPLICITLY); (b) the conforming checker fix on the
+divergent road (likely boot's — the spec's own `1 << 33` example
+reads the default-literal form as i32-masked); (c) the typarity
+corpus row pinning the answer (`1 << 62` in a value seat, both
+roads byte-identical); (d) the tree audit for any remaining
+want-sensitive shift sites. LOW RISK to land: the tree now
+carries no want-sensitive bare-literal shift (session 105's
+annotated-form sweep), so the conforming change moves only
+language-law bytes, and the two corpus rows already green hold.

@@ -595,3 +595,33 @@ vec-default class): the spec's shift-typing law pinned first
 roads made to agree on it, a corpus row pinning the answer, and
 the u64 const-fold seat fixed. The probe works around it with
 literal mask constants (no `1 << N` in the tree).
+
+### Session 105 (cont., ~08:1x—09:2x): THE SHIFT ARC — the probe's catch chased to the instruction, the tree healed, two rows registered
+
+The registered shift-typing defect was chased through the
+isolation ladder: the runtime miscompile reproduces through the
+CHILD but NOT through the wasmtime lane (same tree, same fixture:
+the child emits `movn x0,#-1` where the lane emits the correct
+movz+movk cascade) — and a FRESH lane mint self-reproduces the
+defect, so every native child is born corrupt. The
+instruction-level seat, found in the child's own disassembly:
+`arm64_load_imm`'s cascade `v >> sh & 65535` compiled as `asr`
+over SXTW-canonicalized operands — the LANE-0 FORM LAW applied to
+an I64-typed shift (both checkers type the seat i64; the mislabel
+is in the SEL/regalloc lane bookkeeping at tree scale — the
+extracted `slices()` fn compiles CORRECTLY, so the trigger is the
+big-build pressure context). REGISTERED as N1.isl-lane (phase N)
+with the cut ladder; the ring's byte laws are structurally blind
+to it (the corruption is deterministic — child-rebuild == child
+holds). LANDED BESIDE IT: the tree's own three bare-literal mask
+sites — passes.rho's wrap_bits/ShrU masks (the w=32 mask folded
+to ZERO on self roads — every u32 const through the seat) and
+lex's f64 round-up constants (`1 << 52`, i32-masked to 2^20 on
+the self road, beside the author's own annotated form two lines
+up) — now ride the `1 as i64/u64 <<` annotated form,
+unambiguous under both typers. The shift-typing law itself (the
+want-propagation question) registered as H.ty.shift-lit (phase
+H). PINNED: tests/lang/shift_mask_law_test.rho — the mask law
+(the default literal's i32 masking), the annotated wide form,
+the runtime-count u64 shr, the u32 fold seat, and the cascade
+shape — green through boot AND the self runner byte-identically.

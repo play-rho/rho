@@ -1119,9 +1119,9 @@ pub fn f64_of_decimal(digits: string, e10: i64) -> Result[f64, string] {
     if ms == 0 {
       return Result.Err("float literal out of range");
     }
-    if ms == 1 << 52 {
+    if ms == 1 as u64 << 52 {
       // rounded up into the min normal
-      return Result.Ok(build_f64(1 << 52, -1022));
+      return Result.Ok(build_f64(1 as u64 << 52, -1022));
     }
     return Result.Ok(build_sub_f64(ms));
   }
@@ -1135,7 +1135,7 @@ pub fn f64_of_decimal(digits: string, e10: i64) -> Result[f64, string] {
     m53 = m53 + 1;
   }
   let mut ne2 = e2;
-  if m53 == 1 << 53 {
+  if m53 == 1 as u64 << 53 {
     m53 = m53 >> 1;
     ne2 = ne2 + 1;
   }

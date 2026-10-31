@@ -355,6 +355,7 @@ ok   file:tests/lang/rc_test.rho
 ok   file:tests/lang/shadow_test.rho
 ok   file:tests/lang/shared_atomic_decl_test.rho
 ok   file:tests/lang/shared_cell_test.rho
+ok   file:tests/lang/shift_mask_law_test.rho
 ok   file:tests/lang/shortcircuit_test.rho
 ok   file:tests/lang/slice_fresh_copy_test.rho
 ok   file:tests/lang/slice_lanes_test.rho
@@ -441,4 +442,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-443/443 passed
+444/444 passed

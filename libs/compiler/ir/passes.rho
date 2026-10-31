@@ -160,8 +160,15 @@ fn wrap_bits(x: i64, t: IrTy) -> i64 {
     let shifted = x << shift;
     return shifted >> shift;
   }
-  // zero-extend the low w bits
-  let mask: i64 = ((1 << w as i64) - 1) as i64;
+  // zero-extend the low w bits. THE ANNOTATED LEFT OPERAND is
+  // load-bearing: a bare `1 << w` types i32 on this road (spec
+  // §4 masks the count by the LEFT operand's width) and the
+  // w=32 mask folds to 0 — every u32 const through this seat
+  // died to zero on the self-built roads (the shift-typing
+  // parity find, session 105; boot's checker widened the bare
+  // literal, self's did not, and the divergence rode the tree's
+  // own fold into every native child)
+  let mask: i64 = ((1 as i64 << w as i64) - 1) as i64;
   return (x as u64 & mask as u64) as i64;
 }
 // the wasm shift law: the count masks to the LANE width (32 or 64),
@@ -234,7 +241,7 @@ fn try_fold(ob: OpRef, dst_ty: IrTy) -> Result[Option[Val], string] {
           let masked: i64 = if w >= 64 {
             x
           } else {
-            (x as u64 & (((1 << w as i64) - 1) as i64) as u64) as i64
+            (x as u64 & (((1 as i64 << w as i64) - 1) as i64) as u64) as i64
           };
           return Result.Ok(Option.Some(Val.I64(wrap_bits((masked as u64 >> s as u64) as i64, dst_ty))));
         },

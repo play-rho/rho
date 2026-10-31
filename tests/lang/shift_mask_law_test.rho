@@ -1,0 +1,51 @@
+// spec §4's shift law, pinned after the session-105 finds: shifts
+// mask the count by the LEFT operand's width — an untyped literal
+// defaults i32 (1 << 33 shifts by 1), and the ANNOTATED left
+// operand is the only unambiguous cross-width form (the tree's own
+// fold masks and the f64 literal parser's round-up checks now ride
+// the annotated form; a bare `1 << 52` is 1 << 20, not 2^52)
+// exit: 0
+// out: 2 1073741824 4611686018427387904 268435455 65535
+// out: 2863311530 1152921504606846976 208890
+fn slices(v: u64) -> u64 {
+  let mut acc: u64 = 0;
+  let mut hw: u64 = 1;
+  while hw < 4 {
+    let sh = hw * 16;
+    let slice = v >> sh & 65535;
+    acc = acc + slice * hw;
+    hw = hw + 1;
+  }
+  return acc;
+}
+fn main() -> i32 {
+  // the mask law at the i32 default: 33 & 31 = 1, 62 & 31 = 30
+  let a = 1 << 33;
+  let b = 1 << 62;
+  printf("{} {} ", a, b);
+  // the annotated form widens: a u64 1 shifted to bit 62
+  let one: u64 = 1;
+  printf("{} ", one << 62);
+  // the runtime-count u64 shr (the shape the tree's own
+  // immediate cascade rides)
+  let wide: u64 = 1152921504606846975;
+  let mut lo: u64 = 0;
+  let mut k: u64 = 0;
+  while k < 64 {
+    lo = wide >> k;
+    k = k + 1;
+  }
+  printf("{} ", wide >> 32);
+  // the u32 const fold (the wrap_bits mask seat: (1<<32)-1)
+  let m: u32 = 4294967295;
+  let half: u32 = m >> 16;
+  printf("{}\n", half);
+  // the 64-bit halves fold (the ser_u64 seat's own shape)
+  let hi: u64 = 12297829382473034410 >> 32;
+  printf("{} ", hi);
+  // the annotated-literal mask form (passes.rho's fixed seat)
+  printf("{} ", 1 as u64 << 60);
+  // the runtime-count slice walk (load_imm's cascade shape)
+  printf("{}\n", slices(1152921504606846975));
+  return 0;
+}

@@ -913,3 +913,46 @@ and `intrinsics.native` (D6).
   and the pair discipline re-flown (a fixture's artifact with
   debug sections on vs off differs ONLY in the debug payload —
   the code bytes identical).
+
+### N1.isl-lane (registered 2026-10-31, session 105): the lane-0 form law fires on an i64 shift at tree scale — every native child is born corrupt in the immediate cascade
+
+THE FIND (the C-4 probe's own catch, chased to the instruction):
+a freshly minted child miscompiles every u64 constant whose low
+32 bits carry the sign — `1152921504606846975` loads as `-1` —
+and the corruption SELF-REPRODUCES (a clean wasmtime-lane mint of
+the current tree yields a child with the same defect; the ring's
+byte laws cannot see it — the corruption is deterministic, so
+child-rebuild == child holds). THE INSTRUCTION-LEVEL SEAT:
+`iselh.rho.arm64_load_imm`'s cascade (`v >> sh & 65535`) compiles
+to `asr x4, x2, x5` over SXTW-canonicalized operands — the LANE-0
+FORM LAW (compute in W, canonicalize with SXTW for the signed
+class) applied to an I64-typed shift: the operand truncates to
+its low 32 bits and sign-extends before the shift, and the shift
+count masks to 31. Both checkers type the seat `slice: i64`
+(pinned by --dump-types on both roads) — the mislabeling is
+downstream: either the SEL's lane assignment for the shift's dst
+vreg or the regalloc's lane bookkeeping at pressure. THE SHAPE'S
+OWN LAW: the defect fires in the tree-scale build (2894 fns) and
+NOT in standalone fixtures — `slices()` (the same expression
+shape, extracted) compiles CORRECTLY through the lane — so the
+trigger is the big-build register/pressure context, exactly the
+class the sub-32 family arcs fought. THE CONSEQUENCE, measured:
+through the child, `1 << 62`-typed mask constants fold to their
+i32-masking, u64 branch-arg constants materialize as `-1`, and
+the C-4 probe's first native flight failed every round-trip until
+its masks became literals. THE REGISTERED CUT LADDER: CUT 1 the
+standalone repro at battery scale (a native battery row building
+a fn with the cascade shape at enough register pressure to fire,
+byte-pinned artifact — the row is the hard part, the defect
+refuses small shapes); CUT 2 the isel fix (the lane pick for
+I64-typed shifts — `sf` must key on the IR type, never on a lane
+the allocator may have narrowed) + the generation-lag backstop (a
+child mint must byte-compare its own load_imm cascade against a
+hand-verified encoding); CUT 3 the tree-scale differential (the
+wasmtime-lane child vs the child-built child over the fixture
+family, closing the self-reproduction loop). NOTE the two fixes
+that already landed beside it (session 105): the tree's own
+bare-literal masks (passes.rho wrap_bits/ShrU, lex's f64 round-up
+constants) now ride the annotated `1 as i64 <<` form — unambiguous
+under both typers — and `tests/lang/shift_mask_law_test.rho` pins
+the language-side law; the isel seat above is what remains.
