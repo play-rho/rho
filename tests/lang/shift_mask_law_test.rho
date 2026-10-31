@@ -7,6 +7,8 @@
 // exit: 0
 // out: 2 1073741824 4611686018427387904 268435455 65535
 // out: 2863311530 1152921504606846976 208890
+// out: 1073741824 -2147483648
+// out: 1152921504606846981 1099511627781
 fn slices(v: u64) -> u64 {
   let mut acc: u64 = 0;
   let mut hw: u64 = 1;
@@ -47,5 +49,13 @@ fn main() -> i32 {
   printf("{} ", 1 as u64 << 60);
   // the runtime-count slice walk (load_imm's cascade shape)
   printf("{}\n", slices(1152921504606846975));
+  // the {}-arg masked forms (H.ty.shift-lit's phantom closure:
+  // the format slot passes NO integer want — the bare literal
+  // masks on both roads, exactly the let-bound form)
+  printf("{} {}\n", 1 << 62, 1 << 31);
+  // the operator want-chain (the | propagates u64 into the
+  // shift's left literal — both roads, one law)
+  let m5: u64 = 5;
+  printf("{} {}\n", m5 | 1 << 60, m5 | 1 << 40);
   return 0;
 }

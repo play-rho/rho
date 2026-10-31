@@ -922,13 +922,19 @@ a freshly minted child miscompiles every u64 constant whose low
 and the corruption SELF-REPRODUCES (a clean wasmtime-lane mint of
 the current tree yields a child with the same defect; the ring's
 byte laws cannot see it — the corruption is deterministic, so
-child-rebuild == child holds). THE INSTRUCTION-LEVEL SEAT:
-`iselh.rho.arm64_load_imm`'s cascade (`v >> sh & 65535`) compiles
-to `asr x4, x2, x5` over SXTW-canonicalized operands — the LANE-0
-FORM LAW (compute in W, canonicalize with SXTW for the signed
-class) applied to an I64-typed shift: the operand truncates to
-its low 32 bits and sign-extends before the shift, and the shift
-count masks to 31. Both checkers type the seat `slice: i64`
+child-rebuild == child holds). THE SEAT, CORRECTED SAME-DAY (the first read blamed
+load_imm's cascade; the disassembly walk refined it): the
+corruption lives in the child's OWN fold — every CONST-FOLDED
+shift truncates its const operand to the SIGN-EXTENDED LOW 32
+BITS before folding (the trigger matrix: a loop-carried u64
+const ALONE prints correctly; the same const under `p = p >> N`
+folds as sign_extend_32(low32(const)) >> N in all five variants
+tried; the child's imm_i64, wrap_bits, load_imm cascade, and
+binop shift forms were each disassembled CORRECT — the X-form
+`asr/lsl` seats are right, so the truncation enters among the
+fold fn's own spill/canonicalization lanes). The load_imm
+symptom (movn #-1) is the corrupted VALUE arriving for
+materialization, not load_imm's own math. Both checkers type the seat `slice: i64`
 (pinned by --dump-types on both roads) — the mislabeling is
 downstream: either the SEL's lane assignment for the shift's dst
 vreg or the regalloc's lane bookkeeping at pressure. THE SHAPE'S
@@ -940,7 +946,13 @@ class the sub-32 family arcs fought. THE CONSEQUENCE, measured:
 through the child, `1 << 62`-typed mask constants fold to their
 i32-masking, u64 branch-arg constants materialize as `-1`, and
 the C-4 probe's first native flight failed every round-trip until
-its masks became literals. THE REGISTERED CUT LADDER: CUT 1 the
+its masks became literals. THE CUT-1 INSTRUMENT LANDED (session
+105): tools/childcanary.sh — the parked child vs the interpreted
+self compiler over the trigger fixture, byte-compared (the ring
+cannot see this class; the interpreted road is the correctness
+reference). RED TODAY by design — the red-pin law keeps it out
+of the gate until it turns green; it wires into the gate in the
+same commit that lands CUT 2. THE REGISTERED CUT LADDER: CUT 1 the
 standalone repro at battery scale (a native battery row building
 a fn with the cascade shape at enough register pressure to fire,
 byte-pinned artifact — the row is the hard part, the defect

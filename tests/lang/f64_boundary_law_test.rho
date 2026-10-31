@@ -1,0 +1,27 @@
+// the f64 literal parser's round-up boundaries (session 105's lex
+// fix pins: the `1 << 52` round-into-min-normal seat and the
+// `1 << 53` mantissa-overflow seat now ride the annotated u64
+// form — these rows are that fix's regression seat, agreeing
+// byte-identically through both compilers)
+// exit: 0
+// out: 2.2250738585072009e-308
+// out: 1.9999999999999998
+// out: 2.0
+// out: 9007199254740992.0
+// out: 0.50000000000000011
+// out: 2.2204460492503131e-16
+fn main() -> i32 {
+  // just below/above the min normal boundary, with guard+sticky
+  printf("{}\n", 2.2250738585072011e-308);
+  // round-to-even at the last ulp
+  printf("{}\n", 1.9999999999999998);
+  // the guard+sticky round-UP into the next representable
+  printf("{}\n", 1.9999999999999999);
+  // the 2^53+1 literal rounds to 2^53 (the mantissa overflow seat)
+  printf("{}\n", 9007199254740993.0);
+  // the first ulp above 0.5
+  printf("{}\n", 0.5000000000000001);
+  // machine epsilon through the literal path
+  printf("{}\n", 2.220446049250313e-16);
+  return 0;
+}

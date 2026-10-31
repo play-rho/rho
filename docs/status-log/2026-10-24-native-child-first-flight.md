@@ -625,3 +625,23 @@ H). PINNED: tests/lang/shift_mask_law_test.rho — the mask law
 (the default literal's i32 masking), the annotated wide form,
 the runtime-count u64 shr, the u32 fold seat, and the cascade
 shape — green through boot AND the self runner byte-identically.
+
+### Session 105 (cont., ~10:0x): THE PHANTOM CLOSED — there is no shift-typing divergence; the law was already one law
+
+Direct probes refuted the H.ty.shift-lit registration the same
+day it was written: `printf("{}", 3000000000)` refuses 'does not
+fit i32' on BOTH roads (the {} slot passes no integer want), the
+bare `1 << 62` masks to 2^30 on both, `let a = 1 << 33` = 2 on
+both, and the operator want-chain propagates identically
+(`m: u64 | 1 << 60` = 2^60|5, `q: u64 >> 32` exact — both). The
+"divergence" was N1.isl-lane's fold corruption read at the
+language level — the probe's mask constants folded through the
+child's corrupt const-shift seat. The row CLOSED-PHANTOM in
+phase H with the law pinned: the corpus row extended with the
+{}-arg masked forms and the |-chain's want propagation (green
+byte-identically through boot and the self runner). The N1
+row's seat corrected with it: the trigger matrix (loop-carried
+const alone correct; the same const under any const-shift folds
+as sign_extend_32(low32(const)) — five variants) names the
+child's FOLD as the corrupt fn, not load_imm's cascade (which
+disassembles correct, X-form shifts and all).

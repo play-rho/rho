@@ -1,0 +1,24 @@
+// spec §4's shift corners beyond the mask law (the shift_mask_law
+// row holds the width law; these hold the edges): shift by 0 and
+// by exactly the width (mask → identity), sub-width wrap, the
+// arithmetic sign shift, the top bit alone, and the shift-assign
+// verb
+// exit: 0
+// out: 5 5 144 400 0 -1 112
+fn main() -> i32 {
+  let x: u32 = 5;
+  printf("{} ", x << 0);
+  printf("{} ", x << 32);
+  let b: u8 = 200;
+  printf("{} ", b << 1);
+  let w: u16 = 100;
+  printf("{} ", w << 2);
+  let all: u64 = 1 as u64 << 63;
+  printf("{} ", all << 1);
+  let neg: i64 = -2;
+  printf("{} ", neg >> 1);
+  let mut acc: u64 = 7;
+  acc <<= 4;
+  printf("{}\n", acc);
+  return 0;
+}

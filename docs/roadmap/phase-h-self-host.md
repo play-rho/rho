@@ -630,31 +630,21 @@ Two 0.2.0 laws up front:
       distributed-layout std/ fix (mods_std_dir probes beside-then-
       parent). RELEASE.md documents the artifacts + the ring.)
 
-### H.ty.shift-lit (registered 2026-10-31, session 105): the shift-typing parity row — which width owns an untyped literal's shift
+### H.ty.shift-lit (registered then CLOSED-PHANTOM, 2026-10-31, session 105): the "shift-typing divergence" was the corrupted child, not the law
 
-THE FIND (the C-4 probe's mask constants, then the minimal repro):
-`printf("{}", 1 << 62)` prints `4611686018427387904` through
-boot and `1073741824` through the self compiler — boot propagates
-the consumer's WANT into the shift's left operand literal (the
-want-adaptation), self types the bare literal at the i32 default
-and masks the count per spec §4. The let-bound form agrees on
-both roads (`let b = 1 << 62;` masks on both — no want reaches
-the literal), and the ANNOTATED form (`one << 62` with
-`one: u64`, or `1 as u64 << 62`) is unambiguous everywhere —
-`tests/lang/shift_mask_law_test.rho` pins exactly these laws.
-THE ROW'S OWN QUESTION: does a printf-argument's (or any
-operator's same-type chain) want REACH INTO a shift's left
-operand — spec §4's mask law names the LEFT OPERAND'S width as
-the governing seat, and the left operand of a bare-literal shift
-has no consumer-derived width unless the type-system says it has
-one. THE REGISTERED SHAPE: (a) the spec amendment (type-system
-§: the want-propagation table, shifts' row — whatever it says,
-it must say it EXPLICITLY); (b) the conforming checker fix on the
-divergent road (likely boot's — the spec's own `1 << 33` example
-reads the default-literal form as i32-masked); (c) the typarity
-corpus row pinning the answer (`1 << 62` in a value seat, both
-roads byte-identical); (d) the tree audit for any remaining
-want-sensitive shift sites. LOW RISK to land: the tree now
-carries no want-sensitive bare-literal shift (session 105's
-annotated-form sweep), so the conforming change moves only
-language-law bytes, and the two corpus rows already green hold.
+Registered on the C-4 probe's evidence (mask constants folding
+differently per road), then REFUTED by direct probes the same
+day: the two compilers AGREE on every shift-typing form — bare
+`1 << 62` masks to 2^30 on BOTH roads ({} passes no integer
+want: `printf("{}", 3000000000)` refuses 'does not fit i32' on
+both), `let a = 1 << 33` = 2 on both, and the operator want-chain
+propagates identically (`m: u64 | 1 << 60` = 2^60|5 on both,
+`q: u64 >> 32` exact on both). The observed per-road differences
+were N1.isl-lane's fold corruption misread as a typing law —
+the probe's masks folded through the child's corrupt const-shift
+seat. CLOSED with the law PINNED in
+tests/lang/shift_mask_law_test.rho (extended the same session:
+the {}-arg masked forms and the |-chain's want propagation ride
+the row) — any future true divergence now has a red seat. The
+row stays in the file as the record: registrations are refutable,
+and this one was refuted the honest way.
