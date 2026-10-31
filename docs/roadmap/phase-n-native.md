@@ -1030,9 +1030,32 @@ the canary family grows CUT 2's own enum-row fixture and the
 canary WIRES INTO THE GATE (leg 15b) in the same commit, GREEN
 over the re-minted child; INC_VTAG re-keyed
 (14557055887599573143); CUT 3 the tree-scale
-differential (the wasmtime-lane child vs the child-built child
-over the fixture family, closing the self-reproduction loop)
-stays registered. NOTE the two fixes
+differential RAN at the landing (session 107) and DID ITS JOB —
+IT OPENED A NEW FIND: the child-built grandchild (the child
+building the whole tree natively, its first full flight since
+c61f27f) DIVERGES from the wasmtime-lane child — 10,221 bytes,
+the whole divergence inside the `k.cmp.N` eq-step walker family
+(walkers 1–9 reorder wholesale, 11–16 shift; every OTHER symbol
+sits at the identical address) — i.e. the walker table's
+registration ORDER differs between the two roads. The bounds,
+pinned: each road is SELF-DETERMINISTIC (grandchild #1 ==
+grandchild #2 across cold/warm/cache states — the divergence is
+not store state, and neither mint rode warm rows); the
+divergence is TREE-SCALE ONLY (the fixture family builds
+byte-identical, correct artifacts on both roads); the child is
+functionally whole (the repro family + the ring legs green over
+the re-minted child); and the shape names the seat candidates —
+the wasm road lowers SEQUENTIALLY (a fork-stub falls back to the
+warm-sequential lane) while the CHILD forks real posix_spawn
+workers, so the walker-table growth (or the delta merge that
+replays it) is order-sensitive across the sequential/forked
+boundary somewhere CUT 2C's completion law does not cover (the
+struct-walker pre-pass or the forked waves' delta merge). THE
+SELF-REPRODUCTION LOOP STAYS OPEN on this row: the root hunt
+(the walker registration order under forked lowers) is the next
+flight; the differential recipe — child builds the tree
+natively (~11 min), `cmp` vs the wasmtime-lane child, `nm`-diff
+to localize — is the standing instrument. NOTE the two fixes
 that already landed beside it (session 105): the tree's own
 bare-literal masks (passes.rho wrap_bits/ShrU, lex's f64 round-up
 constants) now ride the annotated `1 as i64 <<` form — unambiguous

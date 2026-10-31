@@ -897,3 +897,21 @@ from the fixture's own unique constants (grep the tree first —
 the compiler's own code must not contain them); and the child's
 `fmt` verb is a free parse-road oracle (the literal printed
 whole killed half the hypothesis space in one probe).
+
+**CUT 3, run at the landing (the same evening): the differential
+opened a new find.** The child-built grandchild (the child
+building the whole tree natively — its first full flight since
+c61f27f) diverges from the wasmtime-lane child by 10,221 bytes,
+and the `nm`-diff localizes the WHOLE divergence to the `k.cmp.N`
+eq-step walker family (walkers 1–9 reorder wholesale; every
+other symbol identical). The bounds pinned by three flights: each
+road is self-deterministic (the two grandchild mints — one warm,
+one with build/inc wiped — byte-equal; neither rode warm rows),
+the divergence is tree-scale only (the fixture family builds
+byte-identical correct artifacts on both roads), and the shape
+names the seat: the wasm road lowers SEQUENTIALLY (the fork stub
+falls back) while the child forks real workers — the walker
+table's growth or the forked delta merge is order-sensitive
+somewhere CUT 2C's completion law does not cover. The
+self-reproduction loop stays open on the row with the differential
+as the standing instrument; the root hunt is the next flight.
