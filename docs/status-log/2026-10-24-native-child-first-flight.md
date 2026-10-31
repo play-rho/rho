@@ -824,3 +824,76 @@ of a pre-existing non-canonical if-else line in par.rho moved
 bytes after the first key; the re-key-and-fmt loop is the
 session-102 lesson verbatim), CACHE_VER ck4 -> ck5, the wasm
 mirror and the child re-minted from the final tree.
+
+---
+
+### Session 107 (2026-10-31 evening): N1.isl-lane CUT 2 — the lane consult's instance refusal, found by instrumented mint and healed at the layout law
+
+The session opened on the uncommitted `tests/out.txt` (the
+134a804 follow-up: e2b80da's three diag rows never made the
+golden; re-run byte-identical, 452/452, committed alone) and
+went straight at N1.isl-lane's CUT 2 with the parked child.
+THE REPRO LADDER, run downward from the child to the tree: (1)
+the nine-line enum-row repro (`V{R(u32), B(i64)}` + a ctor-arg
+literal) corrupts through the child — and the child's OWN WASM
+artifact prints -1 too, so the IR itself held the truncated
+constant (the corruption is upstream of every backend); (2) the
+child's `fmt` prints the literal whole (parse clean) and a
+const-decl or let-local ctor arg rides whole — only the
+FOLD-INLINED immediate corrupted, i.e. the flip lived between
+the fold's `sub.set(dst, Option.Some(v))` park and its
+`sub.get(r)` read-back; (3) an instrumented mint — sentinel
+prints (the fixture's own unique constants) threaded through
+materialize → fold-park → subst splice → both backends' const
+seats, the mirror rebuilt by BOOT in seconds (the byte law:
+boot's mirror == the self-built child's source) and minted
+under wasmtime with the interpreted-native road — printed the
+chain whole to the fold's park and SILENT after it (the
+spliced value was -1, off-sentinel): the sub-array round trip
+itself; (4) `Vec.set$Option[Val]` disassembled in the tree's
+own small artifact: the 20-byte element stride (the WIDTH
+consult working) beside a truncating park; (5) `elayout_of_inst`
+itself made to print its rows: `Option$Option[V] -> [0 0 0 0]`
+where the law says `[0 0 0 1]`.
+
+THE ROOT: `payload_lane`'s App arm refused generic instances
+outright ("rides H1.20") while `payload_slots` (the slot-count
+twin) always consulted `elayout_of_inst` — and `elayout_of`'s
+unify drops the Err silently — so every enum whose payload is an
+INSTANCE (Option[Option[T]] — every `Vec[T].get` ret, the fold's
+own `Vec[Option[Val]]` substitution array) unified its payload
+slots at lane 0; the native road's slot parks then conv'd the
+wide payload words through the 32-bit lane (`mov w` at the park,
+`sxtw` at the lane-1 read) and `1152921504606846975` read back
+as sign_extend_32(low32) = -1. A TREE-LEVEL repro existed all
+along — `Vec[Option[V]].set/get` with a u64 payload: boot
+printed whole, the self-native road printed -1 — no child, no
+scale, no register pressure (the "inline-row copy lane" and
+"tree-scale context" framings of sessions 105/106 were both
+wrong about the seat; the copy was always lane-FAITHFUL to the
+row it was given, the row was laid out wrong).
+
+THE FIX: `payload_lane`'s App arm consults `elayout_of_inst` for
+instances, mirroring `payload_slots`' own law (the closure
+fallback included — an instance clone's payloads may name types
+foreign to the declaring home). The whole trigger matrix green
+on both roads: the ctor-arg literal, the 0xFFFFFFFF and 2^32
+boundaries, the const-decl and let-local controls, the
+struct-field seat, the match-join seat, and the register-pressure
+shape. PINNED: `tests/lang/enum_instance_payload_lane_test.rho`
+(every shape with its whole-value goldens); the canary family
+grows CUT 2's own enum-row fixture; the canary WIRES INTO THE
+GATE as leg 15b in this same commit (the red-pin law kept it out
+until now). INC_VTAG re-keyed (14557055887599573143); the child
+re-minted from the fixed tree through the wasmtime lane and the
+canary GREEN whole. CUT 3 (the tree-scale differential closing
+the self-reproduction loop) stays registered on the row.
+
+The session's method laws, worth the ledger: the byte law makes
+BOOT the fast mirror builder (the interpreted self-build of the
+wasm child is the slow road; boot's bytes are identical by
+determinism); an instrumented mint needs the sentinel chosen
+from the fixture's own unique constants (grep the tree first —
+the compiler's own code must not contain them); and the child's
+`fmt` verb is a free parse-road oracle (the literal printed
+whole killed half the hypothesis space in one probe).

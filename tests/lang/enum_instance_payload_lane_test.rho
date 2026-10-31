@@ -1,0 +1,70 @@
+// spec: type-system §10/§15 (the enum-row lane law) + N1.isl-lane
+// CUT 2's pin: an enum payload that is a GENERIC INSTANCE (the
+// Option[Option[T]] shape — every Vec[T].get ret) unifies its
+// payload slots through the INSTANCE's own row, so a slot shared
+// by a u32 field and an i64 payload rides the i64 lane WHOLE.
+// The defect this pins: payload_lane refused instances outright
+// and the unify dropped the contribution, so the row's register
+// lanes came out all-i32 and the native road's slot parks moved
+// the wide payload through the 32-bit lane (mov w / sxtw at the
+// read) — 1152921504606846975 read back as -1. Every shape below
+// carries a u64 whose low 32 bits alone would answer -1 or 0 if
+// any hop truncated: the ctor-arg literal, the const-decl road,
+// the let-local road, the low32-only boundary, the 2^32 boundary,
+// the two-use (fold-blocked) shape, and the struct-field seat.
+// exit: 0
+// out: 1152921504606846975
+// out: 1152921504606846975 4294967295 4294967296
+// out: 1152921504606846975 1152921504606846975
+// out: 1152921504606846975
+use std.collections.Vec;
+enum V {
+  R(u32),
+  B(i64),
+}
+struct Holder {
+  v: V,
+}
+const C: u64 = 1152921504606846975;
+fn take(v: V) -> i64 {
+  match v {
+    V.B(x) => x,
+    V.R(_) => 0 as i64,
+  }
+}
+fn main() -> i32 {
+  // the direct ctor-arg literal (the fold inlines it as an
+  // immediate and the rebuilt op's row rides the instance lanes)
+  let v = V.B(1152921504606846975);
+  printf("{}\n", take(v));
+  // the boundary pair: low32 all-ones must NOT sign-extend, and
+  // the 2^32 value must NOT lose its high dword
+  let f = V.B(4294967295);
+  let g = V.B(4294967296);
+  printf("{} {} {}\n", take(v), take(f), take(g));
+  // the const-table road and the let-local road (the control
+  // shapes: these were always whole — they must stay whole)
+  let a = V.B(C as i64);
+  let mut x: u64 = 1152921504606846975;
+  x = x * 1;
+  let b = V.B(x as i64);
+  printf("{} {}\n", take(a), take(b));
+  // the struct-field seat (the enum field store/load) and the
+  // Vec[Option[V]] round trip (Vec.get's ret IS Option[Option[V]]
+  // — the exact row the defect unified wrong)
+  let mut h = Holder { v: V.R(1) };
+  h.v = V.B(1152921504606846975);
+  let mut sub: Vec[Option[V]] = Vec.default();
+  sub.push(Option.None);
+  sub.push(Option.None);
+  sub.set(0, Option.Some(V.B(1152921504606846975)));
+  match sub.get(0).get() {
+    Option.Some(w) => {
+      printf("{}\n", take(h.v) + take(w) - 1152921504606846975);
+    },
+    Option.None => {
+      printf("none\n");
+    },
+  }
+  return 0;
+}

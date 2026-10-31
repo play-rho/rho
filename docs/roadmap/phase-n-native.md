@@ -994,20 +994,47 @@ register-pressure miscompile (the first registration's
 killed it). THE REGISTERED CUT LADDER, RE-RANKED: CUT 1 DONE in
 the canary family (the nine-line repro killed the "battery-scale
 pressure" requirement — the row IS the canary); CUT 2 THE COPY-
-LANE FIX: the native inline-row copy (let copy / param pass /
-return move / field store — the S1.3 retirement's own "raw LANE
-copies" family) must move EVERY slot at the unified row's lane
-(the elayout_of max-rank), never at a variant-local field lane —
-find the copy emission seat in the native backend (the row-move
-family beside vmove_arm64 / the arg-spill staging), fix it,
-RE-MINT through the wasmtime lane, and the canary must turn
-GREEN whole — wiring into the gate in the same commit — plus
-the generation-lag backstop (a child mint must byte-compare its
-own seat against a hand-verified encoding); CUT 3 the tree-scale
+LANE FIX: **LANDED (this session) — THE SEAT, FOUND AND HEALED**:
+NOT a native-backend emission seat at all — the corruption's root
+is `payload_lane`'s outright refusal of GENERIC-INSTANCE payloads
+(lay.rho: "generic … rides H1.20"), while `payload_slots` (the
+width consult) always consulted `elayout_of_inst` — so the SLOT
+COUNT was right but the per-slot LANE consult errored and
+`elayout_of`'s unify dropped the Err silently (`Result.Err(_) =>
+{}`): every enum whose payload is an instance — `Option[Option[T]]`,
+EVERY `Vec[T].get` ret, the fold's own `Vec[Option[Val]]`
+substitution array — unified its payload slots at LANE 0 and the
+native slot parks (conv_mov's 32-bit `mov w` at the park, `sxtw`
+at the lane-1 read) moved the wide payload words through the
+narrow lane: `1152921504606846975` read back `-1`
+(sign_extend_32(low32)). The repro ladder that named it: the
+child's WASM artifact ALSO printed -1 (the IR itself held the
+truncated constant — the fold's sub-array round trip), fmt
+printed the literal whole (parse clean), a const-decl and a
+let-local arg were whole (only the fold-inlined immediate
+corrupted), an instrumented mint (sentinel prints through
+lower→fold→subst→isel) caught the flip between the fold's park
+and its read-back, `Vec.set$Option[Val]`'s disassembly showed
+the 20-byte stride (the width consult working) beside the
+truncating park, and `elayout_of_inst`'s own dump printed the
+botched row: `Option$Option[V] -> [0 0 0 0]` where the law says
+`[0 0 0 1]`. THE FIX: `payload_lane`'s App arm now consults
+`elayout_of_inst` for instances (mirroring `payload_slots`' own
+law, the closure fallback included). A TREE-LEVEL repro existed
+all along (no child needed): `Vec[Option[V]].set/get` with a
+u64 payload — boot printed whole, the self-native road printed
+-1; the whole trigger matrix (ctor-arg literal, boundary consts,
+struct-field seat, join seat, pressure shape) is green on both
+roads and pinned by `tests/lang/enum_instance_payload_lane_test.rho`;
+the canary family grows CUT 2's own enum-row fixture and the
+canary WIRES INTO THE GATE (leg 15b) in the same commit, GREEN
+over the re-minted child; INC_VTAG re-keyed
+(14557055887599573143); CUT 3 the tree-scale
 differential (the wasmtime-lane child vs the child-built child
-over the fixture family, closing the self-reproduction loop). NOTE the two fixes
+over the fixture family, closing the self-reproduction loop)
+stays registered. NOTE the two fixes
 that already landed beside it (session 105): the tree's own
 bare-literal masks (passes.rho wrap_bits/ShrU, lex's f64 round-up
 constants) now ride the annotated `1 as i64 <<` form — unambiguous
 under both typers — and `tests/lang/shift_mask_law_test.rho` pins
-the language-side law; the isel seat above is what remains.
+the language-side law.

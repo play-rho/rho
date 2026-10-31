@@ -1311,12 +1311,39 @@ fn payload_lane(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty, slo
       return Result.Ok(2);
     },
     Ty.App(name, args) => {
-      if len(args) > 0 {
-        return Result.Err("generic '" + name + "' rides H1.20 (monomorphization)");
+      // N1.isl-lane CUT 2: a GENERIC INSTANCE payload unifies
+      // through its own instance row. payload_slots always
+      // consulted elayout_of_inst (the slot COUNT was right), but
+      // this arm refused instances outright ("rides H1.20") and
+      // elayout_of's unify drops the Err silently — so an enum
+      // whose payload is an instance (Option[Option[T]], every
+      // Vec[T].get ret) unified every payload slot at lane 0 and
+      // the native road's slot parks conv'd the wide payload
+      // slots through the 32-bit move (mov w, sxtw at the read):
+      // the value truncated to sign_extend_32(low32(v)). The
+      // instance consult mirrors payload_slots' own law (the
+      // closure fallback included: an instance clone's payloads
+      // may name types foreign to the declaring home).
+      let mut ts2: Option[TypeSym] = lookup_type_closure(ck, home, name);
+      if ts2 == Option.None {
+        ts2 = lookup_type_closure(ck, ck.cur_mod, name);
       }
-      match lookup_type(ck, home, name) {
+      match ts2 {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.EnumDecl {
+            if len(args) > 0 {
+              match elayout_of_inst(ck, mut ls, mut es, ts.home, ts.decl, args) {
+                Result.Ok(e2) => {
+                  if slot < e2.nslots {
+                    return Result.Ok(e2.lanes.get(slot as usize).get());
+                  }
+                  return Result.Ok(0);
+                },
+                Result.Err(msg2) => {
+                  return Result.Err(msg2);
+                },
+              }
+            }
             match elayout_of(ck, mut ls, mut es, ts.home, ts.decl) {
               Result.Ok(e) => {
                 if slot < e.nslots {

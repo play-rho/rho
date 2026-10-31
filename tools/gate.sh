@@ -673,6 +673,24 @@ if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] \
     fi
 fi
 
+# ---- 15b: the child canary (N1.isl-lane's instrument, green since CUT 2) -------------
+# the parked child vs the interpreted self over the trigger
+# family (the const-shift pair + CUT 2's own enum-row shape),
+# artifacts byte-compared — the ring's byte laws cannot see a
+# deterministic self-consistent miscompile (child == child
+# rebuild holds through the defect); the interpreted road is the
+# correctness reference. Wired in the same commit that landed
+# CUT 2 (the red-pin law: a red instrument never joins the gate).
+if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] ; then
+    if [ -s build/ring/zz_selfcli.mac-arm64 ]; then
+        leg "15b" "child canary (N1.isl-lane: the parked child vs the interpreter)"
+        cap 1200 ./tools/childcanary.sh \
+            || fail "child canary (the child miscompiles what the interpreter gets right — N1.isl-lane regressed)"
+    else
+        echo "  (leg 15b SKIPPED: no parked native child — the release cut parks one)"
+    fi
+fi
+
 # ---- 16: the incremental pair (I-3's standing gate row) -------------------------------
 # inc-pair over the PARKED child: the byte law (cold == mint ==
 # hit) on two fixtures, the warm + record hit lines, the
