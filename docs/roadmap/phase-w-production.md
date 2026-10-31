@@ -943,7 +943,20 @@ TODO items (in rough value order, none scheduled yet):
   set's element-store value handling for managed VALUE kinds
   (the store's keep rides the rc lane where the weak lane owes
   wrc); it joins CUT 2(b)'s defect queue beside the enum-payload
-  release hole.]
+  release hole. WAT-CENSUSED the same session: the leak is ONE
+  parked rc per peek — the minimal pair (identical except one
+  intervening `match v.items()[0].get()` between the set and the
+  source's overwrite) counts main's kernel calls at retain
+  12/release 12 (net rc 0, the target never dies) vs the no-peek
+  twin's 9/10 (net -1, the death lands) — the peek-keep's release
+  at the match's tail does not reach every arm exit (emit_enum's
+  peek_keep block; the candidate fix is the per-exit release, or
+  the per-Some-arm keep the kernel comment already names as the
+  leak law's alternative). The set-alone twin reads dead (the
+  block lingers wrc-pinned, the view correctly reads None) — the
+  rc leak needs the peek, the wrc parking needs the set's skipped
+  old-element release (ty_is_rc(weak)=false skips the
+  wrelease lane): TWO distinct accounting holes in one shape.]
   [CUT 2's enum-payload half REGISTERED docs-first 2026-10-31,
   session 104 — THE S1.3 RETIREMENT: the ownership lattice, the
   cut ladder, and the one-consistency argument that makes the
