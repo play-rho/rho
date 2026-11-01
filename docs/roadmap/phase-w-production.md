@@ -982,6 +982,38 @@ TODO items (in rough value order, none scheduled yet):
   roads' standing 48-byte Vec divergence), the battery_selfrun
   floor row beside. THE SET-HOLE (the wrc parking, the second
   accounting hole) REMAINS REGISTERED in the queue.]
+  [THE SET-HOLE LANDED session 113 (2026-11-01, the same night) —
+  the old view's wrc releases at the element store, and the find
+  grew a THIRD finding on the way: the SELF road refused the
+  whole Vec[weak] element-STORE road ("this element kind rides a
+  later wave" — elem_width_of's missing Weak case) while boot
+  accepted it: a standing PARITY DEFECT, never caught because no
+  fixture ever stored through a weak element on self. The width
+  case (one i32 handle lane, 4 — the Atomic/Shared law's own
+  row) unrefuses the road; the release arms: boot's
+  emit_index_store_target gains the TY_WEAK old-element wrelease
+  (the field store's own law, mirrored), self's low_index_store
+  gains the Weak-lane Load+Release in the plain-store arm (irgen
+  routes k.wrelease). THE WITNESS, held honestly: the wrc leak is
+  behaviorally UNOBSERVABLE in-language (addresses are never
+  observable — the reclaim gate's linger shows nowhere), so the
+  census is the only witness class, the registration's own
+  method: boot's Vec.set instantiation gains EXACTLY ONE wrelease
+  call pre→post (the wats byte-differ; the first comparison read
+  IDENTICAL wats — a stale binary from a stash-mtime race, the
+  forced-rebuild pair differs), self's instantiation reads
+  wretain 1 / wrelease 2 (the path-read's +1 absorbed by the
+  element, the old view released, the param's own death —
+  balanced) where the pre-fix road produced NO module at all.
+  tests/lang/weak_elem_overwrite_test.rho pins the behavior both
+  roads (drops AGREE at 22; bumps pinned per-road, boot 66736 /
+  self 66656 — the roads' allocation-order noise) + the
+  battery_selfrun_floor row (the self road's unrefusal is the
+  row's own point). Registered follow-up: the census as a
+  standing TOOL (a watdiff-mode helper counting kernel calls per
+  fn — tonight's ad-hoc greps mis-mapped fn indices twice; the
+  import offset and the beside-source/beside-output wat split
+  are the two traps).]
   [CUT 2's enum-payload half REGISTERED docs-first 2026-10-31,
   session 104 — THE S1.3 RETIREMENT: the ownership lattice, the
   cut ladder, and the one-consistency argument that makes the

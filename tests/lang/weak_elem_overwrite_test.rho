@@ -1,0 +1,94 @@
+// spec: W.weak's third find, second half — the slice element
+// overwrite releases the OLD view's wrc (§1.4's pure-local law at
+// the element store, the field store's own twin): a Vec.set over
+// a weak[T] element replaced a view whose wrc never died — the
+// block lingered wrc-pinned past its last rc, and the reclaim
+// gate (memory reusable only when rc AND wrc both reach 0) never
+// took it back. TEN iterations of the replace make the leak
+// visible in the bump (pre-fix: ten lingered blocks; post-fix:
+// the blocks return and the later iterations reuse them).
+// exit: 0
+// out: dead
+// out: drops=22
+// out: heap: bump=66736
+// probe: heap
+use std.collections.Vec;
+struct Inner {
+  n: i32,
+}
+static mut drops: i32 = 0;
+impl Drop for Inner {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+fn main() -> i32 {
+  let mut t = Inner { n: 5 };
+  let mut t2 = Inner { n: 6 };
+  let w: weak[Inner] = weak.from(t);
+  let w2: weak[Inner] = weak.from(t2);
+  let mut v: Vec[weak[Inner]] = Vec.default();
+  v.push(w2);
+  // the overwrite: element 0's old view of t2 must wrelease HERE
+  v.set(0, w);
+  // the last rc on t2's old target dies at the overwrite; the
+  // view correctly reads dead either way (rc, not wrc)
+  t2 = Inner { n: 7 };
+  match w2.get() {
+    Option.Some(_) => {
+      printf("t2-still-alive\n");
+      return 1;
+    },
+    Option.None => {
+      printf("dead\n");
+    },
+  }
+  // the survivor: the stored view (of t) still reads alive — the
+  // release fired on the REPLACED view only (the peek rides the
+  // slice read, never Option[weak] — the boundary law)
+  match v.items()[0].get() {
+    Option.Some(p) => {
+      if p.n != 5 {
+        return 2;
+      }
+    },
+    Option.None => {
+      printf("stored-view-dead\n");
+      return 3;
+    },
+  }
+  // t's own death: the stored view pins the block (wrc) but the
+  // get now reads dead (rc gone with the binding's overwrite)
+  t = Inner { n: 8 };
+  match w.get() {
+    Option.Some(_) => {
+      printf("t-still-alive\n");
+      return 4;
+    },
+    Option.None => {},
+  }
+  // the scaled witness: ten SOLE-PIN views (each element the only
+  // view of its dead target), then each REPLACED — pre-fix every
+  // replaced view's wrc leaks and its block lingers wrc-pinned
+  // past rc 0, so the ten fresh allocations after cannot reuse
+  // them (the bump carries the linger); post-fix the blocks
+  // return and the fresh round reuses them whole
+  let mut i: i32 = 0;
+  while i < 10 {
+    let u = Inner { n: 100 + i };
+    v.push(weak.from(u));
+    i = i + 1;
+  }
+  i = 0;
+  while i < 10 {
+    v.set(i as usize, w);
+    i = i + 1;
+  }
+  i = 0;
+  while i < 10 {
+    let f = Inner { n: 200 + i };
+    i = i + 1;
+  }
+  printf("drops={}\n", drops);
+  return 0;
+}

@@ -383,6 +383,8 @@ ok   file:tests/lang/vec_heap_string_test.rho
 ok   file:tests/lang/walker_word_zero_test.rho
 ok   file:tests/lang/weak_cycle_test.rho
 ok   file:tests/lang/weak_during_drop_test.rho
+ok   file:tests/lang/weak_elem_overwrite_test.rho
+ok   file:tests/lang/weak_keep_exit_test.rho
 ok   file:tests/lang/weak_linger_test.rho
 ok   file:tests/lang/weak_none_aggregate_test.rho
 ok   file:tests/lang/weak_none_test.rho
@@ -451,4 +453,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-453/453 passed
+455/455 passed

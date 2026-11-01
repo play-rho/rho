@@ -565,6 +565,24 @@ test "W.weak: the peek keep dies on every exit — the return, the break, exactl
   }
   assert(r.heap_bump == 66208);
 }
+// W.weak's third find, second half through self: the slice
+// element overwrite releases the OLD view's wrc (the field
+// store's law at the element store) — and the road itself was
+// REFUSED whole before (elem_width_of's missing Weak case:
+// "this element kind rides a later wave" where boot accepted);
+// the drops agree with boot's fixture pin (22), the bump is the
+// self road's own (the roads' standing allocation-order noise)
+test "W.weak: the element overwrite releases the replaced view — the set road unrefused through self" {
+  let r = self_run("tests/lang/weak_elem_overwrite_test.rho");
+  if !r.ok {
+    panic("weak_elem_overwrite did not run: " + r.trap);
+  }
+  let want = "dead\ndrops=22\n";
+  if r.out1 != want {
+    panic("weak_elem_overwrite GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.heap_bump == 66656);
+}
 // the sentinel law (a dying object is dead to weak views for the
 // duration of its own drop), the park/copy laws (a view pins a
 // dead block; a copy's death does not unpin), and the overwrite

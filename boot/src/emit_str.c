@@ -1099,6 +1099,17 @@ void emit_index_store_target(Em *em, Node *lhs) {
         // a []Shared element's old +1 dies atomically (§27-1)
         e(em, OP_CALL, k_drop_of(el));
     }
+    if (el->kind == TY_WEAK) {
+        // W.weak's third find, second half: a weak element's old
+        // VIEW dies through wrelease (§1.4 — the field store's own
+        // law, seated here for the element store; the skipped arm
+        // parked the replaced view's wrc forever: the block ling-
+        // ered wrc-pinned past its last rc, the reclaim gate's
+        // own condition)
+        emit_elem_addr(em, b, i, 4);
+        e(em, OP_I32_LOAD, 0);
+        e(em, OP_CALL, k_ids.wrelease);
+    }
     if (slots_of_ty(em, el) > 1) {
         // a pair element (string/slice/fn): retire the old pair's +1
         // FIRST (it may be a shared fill value), then every lane

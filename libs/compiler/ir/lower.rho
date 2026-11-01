@@ -1447,6 +1447,16 @@ fn low_index_store(mut lw: Lower, s: Node) {
           let vv = materialize(mut lw, fv, ir_ty(el));
           let w2 = lw.f.emit(lw.cur, ir_ty(el), IrOp.Store(ir_ty(el), Val.Reg(addr), Val.Reg(vv), 0));
         } else {
+          // W.weak's third find, second half: a weak element's old
+          // VIEW dies through the Weak lane's release (irgen routes
+          // k.wrelease; §1.4 — the field store's own law, seated
+          // here for the element store; the skipped arm parked the
+          // replaced view's wrc forever and the block lingered
+          // wrc-pinned past its last rc)
+          if is_weak_ty(el) {
+            let oldw = lw.f.emit(lw.cur, IrTy.Weak, IrOp.Load(IrTy.Weak, Val.Reg(addr), 0));
+            let _row = lw.f.emit(lw.cur, IrTy.Weak, IrOp.Release(Val.Reg(oldw)));
+          }
           let vv = materialize(mut lw, fv, ir_ty(el));
           let w2 = lw.f.emit(lw.cur, ir_ty(el), IrOp.Store(ir_ty(el), Val.Reg(addr), Val.Reg(vv), 0));
         }
@@ -8690,6 +8700,14 @@ fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
       return Result.Ok(4);
     },
     Ty.Shared(_) => {
+      return Result.Ok(4);
+    },
+    // W.weak's third find, second half: a weak VIEW element is the
+    // same one-i32-lane shape (the handle) — the missing case made
+    // the whole Vec[weak] element-STORE road refuse on self with
+    // "rides a later wave" while boot accepted it (the push twin
+    // worked — append's own seat; the set road never had)
+    Ty.Weak(_) => {
       return Result.Ok(4);
     },
     _ => {

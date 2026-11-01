@@ -550,3 +550,38 @@ the roads' bumps AGREE on this fixture), the battery_selfrun
 floor row beside (its earlier 65984 pin was the buggy build's —
 re-pinned). THE SET-HOLE (the wrc parking, the second accounting
 hole of the registration) stays REGISTERED.
+
+### Session 113 (cont., 2026-11-01, 03:4x-): W.weak's third find, second half LANDED — the element store's old-view wrelease, and the parity find underneath it
+
+THE CUT: the slice element overwrite releases the OLD view's wrc
+(the field store's own law, mirrored at the element store) —
+boot's emit_index_store_target gains the TY_WEAK arm, self's
+low_index_store gains the Weak-lane Load+Release in the
+plain-store arm. THE PARITY FIND on the way, bigger than the
+leak itself: the SELF road refused the WHOLE Vec[weak]
+element-store road ("this element kind rides a later wave" —
+elem_width_of's missing Weak case) while boot accepted and
+leaked — a standing boot/self parity defect no fixture had ever
+reached; the width case (one i32 handle lane, 4 bytes, the
+Atomic/Shared law's own row) unrefuses the road. THE WITNESS,
+held honestly: the wrc leak is behaviorally UNOBSERVABLE
+in-language (addresses are never observable; the bump did not
+move at one or ten iterations — the census is the only witness
+class, the registration's own method): boot's Vec.set
+instantiation gains EXACTLY ONE wrelease call pre→post (the wats
+byte-differ; the first comparison read IDENTICAL wats — a stale
+binary from a stash-mtime race with make, the forced-rebuild
+pair differs — the mtime-race trap recorded), self's
+instantiation reads wretain 1 / wrelease 2 (balanced: the
+path-read's +1 absorbed by the element, the old view released,
+the param's own death) where the pre-fix road produced NO module
+at all. tests/lang/weak_elem_overwrite_test.rho pins the
+behavior both roads (drops AGREE at 22 — the roads' counts
+converge on this fixture; bumps per-road, boot 66736 / self
+66656) + the battery_selfrun_floor row (the unrefusal is the
+row's own point). TIERS: selftest 2277/0; the suite 455/455;
+floor 27/27; battery_inc 8/8; battery_ckcache 17/17. REGISTERED
+follow-up: the census as a standing TOOL (a watdiff-mode kernel-
+call counter — tonight's ad-hoc greps mis-mapped fn indices
+twice: the import offset and the beside-source/beside-output wat
+split are the two traps).
