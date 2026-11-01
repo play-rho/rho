@@ -119,7 +119,43 @@ enumrow); inc-pair GREEN whole over the parked child
 harness, the interface columns); boot's suites 453/453 through
 the landing.
 
-### Session 110 (2026-11-01, 09:01-): I-6 FLOWN AND LANDED — the warm identity arms the edit road; the wall stays flat, the peak drops 146MiB, and the flight re-ranks the floor to the wave itself
+### Session 110 (2026-11-01, 09:01-): I-6 FLOWN AND LANDED, then I-7 REGISTERED + LANDED whole in the same session — the edit cycle 92s → 23s
+
+**I-7 — THE WAVE SKIP, registered from I-6's attribution and
+landed before the session closed.** The cut moves the four
+per-ordinal delta segments out of the keyless warm monolith
+into PER-ITEM KEYED SEATS (`build/inc/wv_<key>`, the record
+rows' own content key, the house fence per file, no ordinal
+inside — the caller seats by position); a later miss road
+pre-fills every hitting item and the wave lowers exactly the
+misses (the workers' skip mask and the parent's record loop
+both honor it — mode 2's own machinery one layer up), then the
+UNCHANGED `par_warm_replay` applies store-loaded and fresh
+deltas alike, and I-6's identity arms the skip scans over the
+rebuilt tables on one compare. The soundness is the rows'
+discipline one layer down: the deltas are order-relative and a
+pure function of the item against the completed tables, so the
+content key covers them. THE FLIGHT: cycle **23s** — wave-seats
+2,691 of 2,692 pre-filled (exactly the edited fn re-waved),
+warm-identity hold 2,692, lower 2,691/2,692 — **4.0x over
+I-6's 92s, 13.5x over cold (312s)**; byte law GREEN twice over
+independent tree sequences (cycle == cold, 11,599,872), the
+fixture pair whole (x18 + every edit column over the I-7
+child), battery_inc 8/8 (the seats' own row: round-trip
+digests, removal granularity, the fence's single-item refusal,
+restore coherent), battery_native 36/36. The peak held honestly:
+1,384,333,312 (1.29GiB, +14.6MB over I-6 — the reads replace
+the wave's transients; the promised second memory win did not
+materialize, the wall is the value). The costs named: +34s on a
+cold mint (2,692 seat writes), one small fenced file per item.
+THE DISCIPLINE: INC_VTAG re-keyed (2655346322543045773, the
+one-shot law); the I-7 child minted through the wasmtime lane
+(11,607,408 bytes, codesign valid) and parked as the standing
+child; the tracked artifacts byte-stable (inc-pair's cmp green
+over the I-7 child); parkdiff + the edit-cycle row flown over
+the commit as the landing's watches.
+
+**I-6 — the warm identity (the session's first landing).**
 
 Opened on session 109's uncommitted I-6 (the probe + wiring +
 battery row + docs with the flight pending). The review pass

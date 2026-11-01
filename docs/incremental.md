@@ -832,29 +832,58 @@ one-shot vtag re-key) and the BYTE LAW caught it — cycle drifted
 from cold with every per-key fence green. The re-key discipline is the
 fence for that class; the row is the tripwire.
 
-## 10. I-7 (REGISTERED, session 110) — THE WAVE SKIP: per-item keyed delta streams
+## 10. I-7 LANDED (session 110) — THE WAVE SKIP: per-item keyed delta streams
 
-I-6's flight named the edit cycle's wall floor: `par_warm_wave`
-— the miss road mints the warm streams by walking ALL items
-(+70s of the 92s cycle at tree scale), because the streams live
-keyless inside the monolithic `build/inc/warm` body; a gate miss
-(the graph digest — ANY source edit) re-mints them whole. THE
-SHAPE: the four per-ordinal delta segments move OUT of the warm
-body into per-item keyed seats beside the rows (the same
-nkey+sdig+vtag+coarse content key the record read already
-resolves; the warm file keeps the header gate, the state digest,
-and a per-ordinal key manifest of its own). The miss road then
-re-waves EXACTLY the items whose keys moved (the edit's own
-fn), replays the other ordinals' deltas from their keyed seats,
-applies them through the same `par_warm_replay`, and mints the
-survivor list back — the streams' content for a hitting ordinal
-is a pure function of its item (the same purity the record rows
-already ride). THE IDENTITY COMPOSES: I-6's state-digest
-equality is the proof the replayed tables are the mint's own,
-so the wave skip and the skip scans arm together on one
-compare. The acceptance bar: the edit cycle's wall at tree
-scale (the ~15-20s class — root's wave + scans + write) with
-the byte law x2 over the SAME sequences this row flies, the
-fixture pair whole, and the peak no worse than I-6's 1.28GiB
-(the wave's own transients fall away for 2687 of 2688 items —
-a second memory win rides the same cut).
+**REGISTERED and FLOWN and LANDED in one session (2026-11-01),
+byte-law-proven at both scales.** I-6's flight named the edit
+cycle's wall floor: `par_warm_wave` — the miss road minted the
+warm streams by walking ALL items (+70s of the 92s cycle at
+tree scale), because the streams lived keyless inside the
+monolithic `build/inc/warm` body; a gate miss (the graph digest
+— ANY source edit) re-waved the tree. THE CUT: the four
+per-ordinal delta segments now persist as PER-ITEM KEYED SEATS
+(`build/inc/wv_<key>`, the record rows' own content key — name
++ extent source digest + INC_VTAG + the coarse fold, the house
+fence around each file, the ordinal deliberately absent: the
+caller seats by position, never by a decoded index). On a later
+miss road, every item whose seat still hits pre-fills its four
+segments and the wave never sees the ordinal — the workers ride
+the skip mask (mode 2's own law, one layer up), the parent's
+record loop skips masked ordinals, and the wave lowers EXACTLY
+the misses; `par_warm_replay` then applies the full set —
+store-loaded and fresh alike, the same function unchanged. THE
+SOUNDNESS is the rows' own discipline one layer down: the
+deltas are order-RELATIVE (the replay seats ids as it applies,
+in item order) and a pure function of the item against the
+completed tables (assign_layouts' pre-seat law — the warm
+surface is the lazy remainder only), so the content key covers
+them whole. The monolith STAYS (the full-hit road's own gate;
+the seats are the miss road's). THE IDENTITY COMPOSES: I-6's
+state-digest equality arms the skip scans over the tables the
+replayed seats just rebuilt — the edit cycle now rides BOTH
+skips on one compare.
+
+THE FLIGHT (tree scale, the same heal → edit → cycle → cold
+sequences as I-6's row): heal 331s (a cold mint + 2,692 seat
+writes), warm 22s (the full-hit road, unchanged), **cycle 23s —
+the wave-seats meter live: 2,691 of 2,692 items pre-filled
+(exactly the edited fn re-waved), the warm-identity hold on all
+2,692, lower 2,691/2,692, isel 2,898/2,899 — the edit cycle
+4.0x over I-6's 92s and 13.5x over cold (312s)**; the byte law
+GREEN (cycle == cold, 11,599,872 bytes, flown twice over
+independent sequences), the fixture pair whole (inc-pair byte
+law x18 + every edit column over the I-7 child), battery_inc
+8/8 (the seats' own row: full pre-fill round-trip digests,
+per-item removal granularity, the fence's single-item refusal,
+the restore coherent) and battery_native 36/36. THE PEAK, held
+honestly: 1,384,333,312 (1.29GiB) on the first sequence against
+I-6's 1,369,718,784 — +14.6MB (+1.1%), the seat reads' own
+transients replacing the wave's — and 873,283,584 (0.81GiB) on
+the second (the rusage ceiling rides which process peaked; both
+sequences inside I-6's envelope); the wave-skip's promised
+second memory win did NOT materialize as a stable number — the
+cut's value is the WALL, and the wall is measured. THE COSTS,
+named: the cold mint pays
+the seat writes (+34s on a 297s mint), and the store grows one
+small fenced file per item (~2,692 files at tree scale, the
+per-record-file memory law's own shape).

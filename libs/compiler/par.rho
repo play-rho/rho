@@ -367,8 +367,27 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                     }
                   }
                 }
+                // I-7 — the coarse fold computes BEFORE the wave
+                // (the seats' content key folds it; pure on ck —
+                // the replay below mutates the tables, never ck,
+                // so the digest is the same value either side of
+                // the move)
+                let inc_coarse = inc_interface_digest(ck);
+                let inc_cmap = inc_cal_map(ck);
+                // I-7 — THE WAVE SEATS: on the store seat, every
+                // item whose keyed delta seat still hits pre-fills
+                // its four segments and the wave never sees the
+                // ordinal (the record rows' own discipline, one
+                // layer down); the wave lowers exactly the misses
+                let mut wsk: Vec[i32] = Vec.default();
                 if inc_hit == 0 {
-                  let w0e = par_warm_wave(mut ck, park2, ls, es, piv, mut wds, mut sds0, mut cds0, mut eds0);
+                  if inc > 0 && inc_seat == 1 {
+                    let wpre = inc_wave_seats_try(piv, inc_coarse, mut wds, mut sds0, mut cds0, mut eds0, mut wsk);
+                    if wpre > 0 {
+                      eprintf("native: wave-seats ({} of {} items pre-filled)\n", wpre as i64, piv.len() as i64);
+                    }
+                  }
+                  let w0e = par_warm_wave(mut ck, park2, ls, es, piv, mut wds, mut sds0, mut cds0, mut eds0, wsk);
                   if w0e != "" {
                     if w0e == "par: fallback" {
                       park2 = 0;
@@ -396,6 +415,10 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                       // (write-only beside the artifact; a failed
                       // write is a soft miss — one stderr line)
                       inc_warm_mint(ck, park2, piv, wds, sds0, cds0, eds0, inc_state_digest(ck, ls, es));
+                      // I-7 — the keyed seats beside the monolith
+                      // (the next MISS build's pre-fill; the
+                      // monolith stays the full-hit road's own)
+                      let _ = inc_wave_seats_mint(piv, inc_coarse, wds, sds0, cds0, eds0);
                     }
                   }
                 }
@@ -423,12 +446,11 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                 // fork-capable seat alone; the interpreted/wasmtime
                 // seats keep their cold law)
                 let mut skip: Vec[i32] = Vec.default();
-                // the coarse fold and the callee map compute ONCE
-                // (the interface digest reads every module file;
-                // the map walks every decl — both feed the read
-                // gate and the wave's mint the same values)
-                let inc_coarse = inc_interface_digest(ck);
-                let inc_cmap = inc_cal_map(ck);
+                // the coarse fold and the callee map computed ONCE
+                // above the wave (I-7's move: the seats' key folds
+                // the coarse; the interface digest reads every
+                // module file, the map walks every decl — both feed
+                // the read gate and the wave's mint the same values)
                 // I-6 — THE WARM IDENTITY, NOT THE WARM GATE: the
                 // skip scans' proof is the tables' mint-identity
                 // (4b-2's own law), and an edit that moved no
@@ -886,9 +908,23 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                         inc_hit2 = inc_warm_try(ck, 1, piv2, mut wds2, mut sds2, mut cds2, mut eds2);
                       }
                     }
+                    // I-7 — the seats ride the sequential warm's
+                    // own road (the coarse is the same pure fold
+                    // the fork site computed in its own lane; this
+                    // lane computes its own — the interface digest
+                    // is pure on ck, the probe cache keeps it one
+                    // file read)
+                    let inc_coarse2 = inc_interface_digest(ck);
+                    let mut wsk2: Vec[i32] = Vec.default();
                     let mut inc_warmed = false;
                     if inc_hit2 == 0 {
-                      let w0e2 = par_warm_wave(mut ck, 1, ls, es, piv2, mut wds2, mut sds2, mut cds2, mut eds2);
+                      if inc > 0 && inc_seat2 == 1 {
+                        let wpre2 = inc_wave_seats_try(piv2, inc_coarse2, mut wds2, mut sds2, mut cds2, mut eds2, mut wsk2);
+                        if wpre2 > 0 {
+                          eprintf("native: wave-seats ({} of {} items pre-filled)\n", wpre2 as i64, piv2.len() as i64);
+                        }
+                      }
+                      let w0e2 = par_warm_wave(mut ck, 1, ls, es, piv2, mut wds2, mut sds2, mut cds2, mut eds2, wsk2);
                       if w0e2 != "" && w0e2 != "par: fallback" {
                         return Result.Err(w0e2);
                       }
@@ -904,6 +940,9 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                     } else {
                       if inc_warmed && inc_seat2 == 1 {
                         inc_warm_mint(ck, 1, piv2, wds2, sds2, cds2, eds2, inc_state_digest(ck, ls, es));
+                        // I-7 — the seats beside the sequential
+                        // mint (the same key, the same content)
+                        let _ = inc_wave_seats_mint(piv2, inc_coarse2, wds2, sds2, cds2, eds2);
                       }
                     }
                   }
@@ -4013,7 +4052,7 @@ fn w1_remap_cplan(plan: Vec[CmpSlot], clocals: Vec[u32], cglobs: Vec[u32]) -> Ve
   }
   return out;
 }
-fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: Vec[ParItem], mut wdeltas: Vec[Vec[WDelta]], mut sdeltas: Vec[Vec[SDelta]], mut cdeltas: Vec[Vec[CDelta]], mut edeltas: Vec[Vec[EDelta]]) -> string {
+fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: Vec[ParItem], mut wdeltas: Vec[Vec[WDelta]], mut sdeltas: Vec[Vec[SDelta]], mut cdeltas: Vec[Vec[CDelta]], mut edeltas: Vec[Vec[EDelta]], skip: Vec[i32]) -> string {
   // WAVE-0 TRIMMED (the completion law's retirement): the warm
   // workers fork with THIS frame's completed tables — every
   // generic instance is pre-seated by assign_layouts/assign_es,
@@ -4031,8 +4070,10 @@ fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: Vec[P
       return "par: wave-0 fork failed mid-brood";
     }
     if native_getpid() == r0 {
-      let wskip: Vec[i32] = Vec.default();
-      let rc0 = par_w1_worker(k0, park, mut ck, ls, es, items, 1, wskip);
+      // I-7 — the caller's seat mask rides the warm workers too
+      // (a pre-filled ordinal's deltas already rode home from the
+      // store; waving it would mint the same bytes and drop them)
+      let rc0 = par_w1_worker(k0, park, mut ck, ls, es, items, 1, skip);
       native_exit(rc0);
       return "par: wave-0 child escaped exit";
     }
@@ -4046,6 +4087,12 @@ fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: Vec[P
   }
   let mut oi0: usize = 0;
   while oi0 < items.len() {
+    // I-7 — a pre-filled ordinal has no worker record (the
+    // worker skipped it); its store-loaded vecs stand as-is
+    if skip.len() > 0 && skip.get(oi0).get() == 1 {
+      oi0 = oi0 + 1;
+      continue;
+    }
     let wk0 = oi0 % (park as usize);
     match io.read_file(par_w0_file_rec(wk0 as i32, pids0.get(wk0).get(), oi0 as i32)) {
       Result.Err(_) => {
@@ -4432,7 +4479,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 7918059133976469898;
+pub const INC_VTAG: u64 = 2655346322543045773;
 // I-5 CUT 4b-2 — THE ON-DEMAND SIDECAR DECODE (the parent's, one
 // item at a time): the sidecar's path re-derives from the row's
 // own content key (nkey + sdig + vtag + coarse + the seat byte —
@@ -4623,7 +4670,7 @@ pub fn inc_tables_digest(ls: Layouts, es: Vec[ELay]) -> u64 {
 // with the tables content — over-broad is sound). The embedded
 // prelude never rides (the version tag owns its drift); one file
 // at a time through the SrcCache law
-fn inc_interface_digest(ck: Ck) -> u64 {
+pub fn inc_interface_digest(ck: Ck) -> u64 {
   let mut b: Vec[u8] = Vec.default();
   let mut cache = SrcCache { path: "", text: "" };
   let mut mi: usize = 0;
@@ -4795,6 +4842,14 @@ fn inc_src_extent(it: ParItem, srclen: usize) -> usize {
 pub struct SrcCache {
   path: string,
   text: string,
+}
+// the per-item seat path for a live item (the battery's own rot
+// and removal arms ride it — the store-level pin needs to name
+// the very file the reader resolves)
+pub fn inc_item_seat_path(mut cache: SrcCache, it: ParItem, coarse: u64) -> string {
+  let nkey = ir_fn_name(it.m, it.d);
+  let sdig = inc_src_digest(mut cache, it);
+  return inc_wave_seat_path(nkey, sdig, coarse);
 }
 fn inc_src_digest(mut cache: SrcCache, it: ParItem) -> u64 {
   if it.m.path != cache.path {
@@ -5698,6 +5753,263 @@ pub fn inc_warm_digest_stored() -> u64 {
     return 0;
   }
   return warm;
+}
+// ---- I-7: THE WAVE SEATS (per-item keyed delta streams) ---------------
+// I-6's flight named the edit cycle's wall floor: the miss road's
+// own wave mints the warm streams for ALL items because the
+// streams live keyless inside the monolithic warm body — any
+// source edit moves the graph digest and re-waves the tree. THE
+// SEATS move the four per-ordinal delta segments OUT into
+// content-keyed files (the record rows' own discipline: name +
+// source digest + vtag + the coarse fold — the same key the
+// fragment read already resolves), so a later miss road
+// pre-fills every item whose key still hits and the wave lowers
+// exactly the misses. The deltas are order-RELATIVE (the replay
+// seats ids as it applies, in item order) and a pure function of
+// the item against the completed tables (assign_layouts'
+// pre-seat law — the warm surface is the lazy remainder only),
+// so the content key covers them whole; the ordinal is
+// deliberately NOT in the file (the caller seats by position,
+// never by a decoded index — the rows' own law)
+fn inc_wave_seat_path(nkey: string, sdig: u64, coarse: u64) -> string {
+  let mut kb: Vec[u8] = Vec.default();
+  ser_str(mut kb, nkey);
+  ser_u64(mut kb, sdig);
+  ser_u64(mut kb, INC_VTAG);
+  ser_u64(mut kb, coarse);
+  let kv = kb.items();
+  return "build/inc/wv_" + inc_hex16(fnv1a64(kv));
+}
+// the mint: one fenced file per item (the house form — u32 body
+// len, body, u64 fnv), the body carrying schema 1, the vtag and
+// the coarse beside the four segments in the warm body's own tag
+// layout. Writes are idempotent by content (a re-mint over an
+// unchanged item writes identical bytes); a failed write is a
+// soft miss (the next build re-waves the item) — never a build
+// error
+pub fn inc_wave_seats_mint(items: Vec[ParItem], coarse: u64, wdeltas: Vec[Vec[WDelta]], sdeltas: Vec[Vec[SDelta]], cdeltas: Vec[Vec[CDelta]], edeltas: Vec[Vec[EDelta]]) -> i32 {
+  let mut cache = SrcCache { path: "", text: "" };
+  let mut wrote: i32 = 0;
+  let mut oi: usize = 0;
+  while oi < items.len() {
+    let it = items.get(oi).get();
+    let nkey = ir_fn_name(it.m, it.d);
+    let sdig = inc_src_digest(mut cache, it);
+    let mut body: Vec[u8] = Vec.default();
+    ser_u8(mut body, 1);
+    ser_u64(mut body, INC_VTAG);
+    ser_u64(mut body, coarse);
+    ser_u8(mut body, 4);
+    let wd = wdeltas.get(oi).get();
+    ser_u32(mut body, wd.len() as u32);
+    {
+      let mut di: usize = 0;
+      while di < wd.len() {
+        ser_wdelta(mut body, wd.get(di).get());
+        di = di + 1;
+      }
+    };
+    ser_u8(mut body, 5);
+    let sd = sdeltas.get(oi).get();
+    ser_u32(mut body, sd.len() as u32);
+    {
+      let mut si: usize = 0;
+      while si < sd.len() {
+        ser_sdelta(mut body, sd.get(si).get());
+        si = si + 1;
+      }
+    };
+    ser_u8(mut body, 6);
+    let cd = cdeltas.get(oi).get();
+    ser_u32(mut body, cd.len() as u32);
+    {
+      let mut ci: usize = 0;
+      while ci < cd.len() {
+        ser_cdelta(mut body, cd.get(ci).get());
+        ci = ci + 1;
+      }
+    };
+    ser_u8(mut body, 7);
+    let ed = edeltas.get(oi).get();
+    ser_u32(mut body, ed.len() as u32);
+    {
+      let mut ei: usize = 0;
+      while ei < ed.len() {
+        ser_edelta(mut body, ed.get(ei).get());
+        ei = ei + 1;
+      }
+    };
+    let bv = body.items();
+    let mut f: Vec[u8] = Vec.default();
+    ser_u32(mut f, body.len() as u32);
+    {
+      let mut bi: usize = 0;
+      while bi < body.len() {
+        f.push(body.get(bi).get());
+        bi = bi + 1;
+      }
+    };
+    ser_u64(mut f, fnv1a64(bv));
+    let fv = f.items();
+    match io.write_file(inc_wave_seat_path(nkey, sdig, coarse), str_from_bytes(fv, f.len() as i32)) {
+      Result.Ok(_) => {
+        wrote = wrote + 1;
+      },
+      Result.Err(_) => {},
+    }
+    oi = oi + 1;
+  }
+  return wrote;
+}
+// the read: per item, resolve the content key; a fence-clean,
+// vtag- and coarse-matching seat decodes its four segments into
+// the caller's per-ordinal vecs and sets the skip mask bit (the
+// wave never sees the ordinal). ANY trouble answers 0 for that
+// item alone (the soft-miss law — the wave re-mints it and the
+// seat re-writes at the mint). Returns the pre-fill count
+pub fn inc_wave_seats_try(items: Vec[ParItem], coarse: u64, mut wdeltas: Vec[Vec[WDelta]], mut sdeltas: Vec[Vec[SDelta]], mut cdeltas: Vec[Vec[CDelta]], mut edeltas: Vec[Vec[EDelta]], mut skip: Vec[i32]) -> i32 {
+  let mut cache = SrcCache { path: "", text: "" };
+  let mut hits: i32 = 0;
+  let mut oi: usize = 0;
+  while oi < items.len() {
+    skip.push(0);
+    let it = items.get(oi).get();
+    let nkey = ir_fn_name(it.m, it.d);
+    let sdig = inc_src_digest(mut cache, it);
+    let path = inc_wave_seat_path(nkey, sdig, coarse);
+    // an absent seat (or an empty read — an error and an empty
+    // file are both the soft-miss direction) answers the loop's
+    // own next item; a match arm may not diverge with continue
+    let got = match io.read_file(path) {
+      Result.Ok(t) => {
+        t
+      },
+      Result.Err(_) => {
+        ""
+      },
+    };
+    if got == "" {
+      oi = oi + 1;
+      continue;
+    }
+    let txt = got;
+    let mut r = rd_new_v(txt);
+    let blen = rd_u32(mut r);
+    if r.err != "" || blen as usize + 12 != len(txt) {
+      oi = oi + 1;
+      continue;
+    }
+    let mut hh: u64 = 14695981039346656037;
+    {
+      let mut i: usize = 0;
+      while i < blen as usize {
+        hh = (hh ^ txt[4 + i] as u64) * 1099511628211;
+        i = i + 1;
+      }
+    };
+    let mut tb: Vec[u8] = Vec.default();
+    ser_u64(mut tb, hh);
+    let tbv = tb.items();
+    let mut fence_ok = true;
+    {
+      let mut i: usize = 0;
+      while i < 8 {
+        if txt[4 + blen as usize + i] != tbv[i] {
+          fence_ok = false;
+        }
+        i = i + 1;
+      }
+    };
+    if !fence_ok {
+      oi = oi + 1;
+      continue;
+    }
+    if rd_u8(mut r) != 1 {
+      oi = oi + 1;
+      continue;
+    }
+    if rd_u64(mut r) != INC_VTAG {
+      oi = oi + 1;
+      continue;
+    }
+    if rd_u64(mut r) != coarse {
+      oi = oi + 1;
+      continue;
+    }
+    let mut seg = 0;
+    let mut ok = true;
+    while seg < 4 {
+      let tag = rd_u8(mut r);
+      if tag != 4 + seg as u8 {
+        ok = false;
+      }
+      let n = rd_u32(mut r);
+      if n > 65535 || r.err != "" {
+        ok = false;
+      }
+      if ok {
+        if seg == 0 {
+          let mut ds: Vec[WDelta] = Vec.default();
+          let mut di: u32 = 0;
+          while di < n {
+            let mut d3 = WDelta { key: "", home_path: "", drop_name: "", acts: Vec.default(), local_id: 0, offs: Vec.default(), ftys: Vec.default(), size: 0, kind: 0, decl_name: "", args: Vec.default() };
+            rd_wdelta_into(mut r, mut d3);
+            ds.push(d3);
+            di = di + 1;
+          }
+          wdeltas.set(oi, ds);
+        } else {
+          if seg == 1 {
+            let mut ds2: Vec[SDelta] = Vec.default();
+            let mut si: u32 = 0;
+            while si < n {
+              ds2.push(rd_sdelta(mut r));
+              si = si + 1;
+            }
+            sdeltas.set(oi, ds2);
+          } else {
+            if seg == 2 {
+              let mut ds3: Vec[CDelta] = Vec.default();
+              let mut ci: u32 = 0;
+              while ci < n {
+                ds3.push(rd_cdelta(mut r));
+                ci = ci + 1;
+              }
+              cdeltas.set(oi, ds3);
+            } else {
+              let mut ds4: Vec[EDelta] = Vec.default();
+              let mut ei: u32 = 0;
+              while ei < n {
+                match rd_edelta(mut r) {
+                  Result.Err(_) => {
+                    ok = false;
+                  },
+                  Result.Ok(ed2) => {
+                    ds4.push(ed2);
+                  },
+                }
+                ei = ei + 1;
+              }
+              edeltas.set(oi, ds4);
+            }
+          }
+        }
+      }
+      if r.err != "" {
+        ok = false;
+      }
+      if !ok {
+        break;
+      }
+      seg = seg + 1;
+    }
+    if ok && r.at == 4 + blen as usize {
+      skip.set(oi, 1);
+      hits = hits + 1;
+    }
+    oi = oi + 1;
+  }
+  return hits;
 }
 // ---- I-3: THE LOWER SKIP (fragments from the store) ------------------
 // The wave-1 lower is the build's own cost; this cut reads I-1's

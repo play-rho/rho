@@ -363,6 +363,171 @@ test "inc: the warm identity probe reads the stored digest ungated (I-6)" {
     panic("the restored probe drifted from the minted digest");
   }
 }
+// the seats' reader contract: the caller's per-ordinal vecs
+// arrive PRE-SIZED (inc_warm_try's own law — the reader sets by
+// ordinal, never pushes); the battery's fresh vecs ride this
+fn seat_presize(n: usize, mut w: Vec[Vec[WDelta]], mut s: Vec[Vec[SDelta]], mut c: Vec[Vec[CDelta]], mut e: Vec[Vec[EDelta]]) -> i32 {
+  let mut i: usize = 0;
+  while i < n {
+    w.push(Vec.default());
+    s.push(Vec.default());
+    c.push(Vec.default());
+    e.push(Vec.default());
+    i = i + 1;
+  }
+  return 0;
+}
+// the four delta segments of one ordinal, serialized in the seat
+// body's own tag order (the round-trip compare's both sides ride
+// the same bytes the store carries)
+fn seat_ord_digest(w: Vec[WDelta], s: Vec[SDelta], c: Vec[CDelta], e: Vec[EDelta]) -> u64 {
+  let mut b: Vec[u8] = Vec.default();
+  let mut i: usize = 0;
+  while i < w.len() {
+    driver.ser_wdelta(mut b, w.get(i).get());
+    i = i + 1;
+  }
+  let mut i2: usize = 0;
+  while i2 < s.len() {
+    driver.ser_sdelta(mut b, s.get(i2).get());
+    i2 = i2 + 1;
+  }
+  let mut i3: usize = 0;
+  while i3 < c.len() {
+    driver.ser_cdelta(mut b, c.get(i3).get());
+    i3 = i3 + 1;
+  }
+  let mut i4: usize = 0;
+  while i4 < e.len() {
+    driver.ser_edelta(mut b, e.get(i4).get());
+    i4 = i4 + 1;
+  }
+  let bv = b.items();
+  return fnv1a64(bv);
+}
+test "inc: the wave seats pre-fill per item and refuse per item (I-7)" {
+  // THE SEATS' own law at the store level: mint the per-item
+  // keyed delta seats beside the warm monolith, then —
+  // read-back: every item pre-fills whole (each ordinal's four
+  // segments fnv-equal on both sides); granularity: ONE seat
+  // file removed -> exactly that item falls to the wave (mask
+  // bit 0, its neighbors 1, pre-fill N-1); the fence: the same
+  // single-item refusal from a rotten seat body (per file,
+  // never per store); the empty store: zero pre-fills
+  let ck = inc_checked("tests/eq/hash_law_test.rho");
+  let items = par.par_items(ck);
+  let mut ls = ir.assign_layouts(ck);
+  let mut es = ir.assign_es(ck);
+  let wds: Vec[Vec[WDelta]] = Vec.default();
+  let sds: Vec[Vec[SDelta]] = Vec.default();
+  let cds: Vec[Vec[CDelta]] = Vec.default();
+  let eds: Vec[Vec[EDelta]] = Vec.default();
+  let warm = inc_witness(ck, items, mut ls, mut es, mut wds, mut sds, mut cds, mut eds);
+  if warm == 0 {
+    panic("the witness digest is zero");
+  }
+  let coarse = par.inc_interface_digest(ck);
+  let wrote = par.inc_wave_seats_mint(items, coarse, wds, sds, cds, eds);
+  if wrote != items.len() as i32 {
+    panic("the seats minted " + format("{}", wrote as i64) + " of " + format("{}", items.len() as i64));
+  }
+  // the minted segments' digests, ordinal by ordinal (the
+  // read-back must match every one)
+  let mut want: Vec[u64] = Vec.default();
+  {
+    let mut oi: usize = 0;
+    while oi < items.len() {
+      want.push(seat_ord_digest(wds.get(oi).get(), sds.get(oi).get(), cds.get(oi).get(), eds.get(oi).get()));
+      oi = oi + 1;
+    }
+  };
+  // the full pre-fill
+  let wds2: Vec[Vec[WDelta]] = Vec.default();
+  let sds2: Vec[Vec[SDelta]] = Vec.default();
+  let cds2: Vec[Vec[CDelta]] = Vec.default();
+  let eds2: Vec[Vec[EDelta]] = Vec.default();
+  let mut mask: Vec[i32] = Vec.default();
+  let _pz = seat_presize(items.len(), mut wds2, mut sds2, mut cds2, mut eds2);
+  let pre = par.inc_wave_seats_try(items, coarse, mut wds2, mut sds2, mut cds2, mut eds2, mut mask);
+  if pre != items.len() as i32 {
+    panic("the full pre-fill answered " + format("{}", pre as i64));
+  }
+  {
+    let mut oi: usize = 0;
+    while oi < items.len() {
+      if mask.get(oi).get() != 1 {
+        panic("a minted seat missed at ordinal " + format("{}", oi as i64));
+      }
+      if seat_ord_digest(wds2.get(oi).get(), sds2.get(oi).get(), cds2.get(oi).get(), eds2.get(oi).get()) != want.get(oi).get() {
+        panic("the seat read drifted from the mint at ordinal " + format("{}", oi as i64));
+      }
+      oi = oi + 1;
+    }
+  };
+  // the granularity arm: one seat file removed
+  let mut cache0 = SrcCache { path: "", text: "" };
+  let p0 = par.inc_item_seat_path(mut cache0, items.get(0).get(), coarse);
+  let orig0 = match io.read_file(p0) {
+    Result.Err(e) => {
+      panic("the minted seat is absent: " + e);
+    },
+    Result.Ok(t) => {
+      t
+    },
+  };
+  let _ = io.write_file(p0, "");
+  let wds3: Vec[Vec[WDelta]] = Vec.default();
+  let sds3: Vec[Vec[SDelta]] = Vec.default();
+  let cds3: Vec[Vec[CDelta]] = Vec.default();
+  let eds3: Vec[Vec[EDelta]] = Vec.default();
+  let mut mask3: Vec[i32] = Vec.default();
+  let _pz3 = seat_presize(items.len(), mut wds3, mut sds3, mut cds3, mut eds3);
+  let pre3 = par.inc_wave_seats_try(items, coarse, mut wds3, mut sds3, mut cds3, mut eds3, mut mask3);
+  if pre3 != items.len() as i32 - 1 {
+    panic("the removal arm pre-filled " + format("{}", pre3 as i64) + " (want N-1)");
+  }
+  if items.len() > 1 && mask3.get(1).get() != 1 {
+    panic("the removal arm leaked into a neighbor");
+  }
+  // the fence arm: the removed seat restored then ROTTEN — one
+  // body byte flipped, the file refuses alone
+  {
+    let mut bs: Vec[u8] = Vec.default();
+    let mut bi: usize = 0;
+    while bi < len(orig0) {
+      if bi == 8 {
+        bs.push(orig0[bi] ^ 255);
+      } else {
+        bs.push(orig0[bi]);
+      }
+      bi = bi + 1;
+    }
+    let bv = bs.items();
+    let _ = io.write_file(p0, str_from_bytes(bv, bs.len() as i32));
+    let wds4: Vec[Vec[WDelta]] = Vec.default();
+    let sds4: Vec[Vec[SDelta]] = Vec.default();
+    let cds4: Vec[Vec[CDelta]] = Vec.default();
+    let eds4: Vec[Vec[EDelta]] = Vec.default();
+    let mut mask4: Vec[i32] = Vec.default();
+    let _pz4 = seat_presize(items.len(), mut wds4, mut sds4, mut cds4, mut eds4);
+    let pre4 = par.inc_wave_seats_try(items, coarse, mut wds4, mut sds4, mut cds4, mut eds4, mut mask4);
+    if pre4 != items.len() as i32 - 1 {
+      panic("the rot arm pre-filled " + format("{}", pre4 as i64) + " (want N-1)");
+    }
+    let _rest = io.write_file(p0, orig0);
+  };
+  // the restore arm: the store coherent again
+  let wds5: Vec[Vec[WDelta]] = Vec.default();
+  let sds5: Vec[Vec[SDelta]] = Vec.default();
+  let cds5: Vec[Vec[CDelta]] = Vec.default();
+  let eds5: Vec[Vec[EDelta]] = Vec.default();
+  let mut mask5: Vec[i32] = Vec.default();
+  let _pz5 = seat_presize(items.len(), mut wds5, mut sds5, mut cds5, mut eds5);
+  let pre5 = par.inc_wave_seats_try(items, coarse, mut wds5, mut sds5, mut cds5, mut eds5, mut mask5);
+  if pre5 != items.len() as i32 {
+    panic("the restored store pre-filled " + format("{}", pre5 as i64));
+  }
+}
 test "inc: the wave-1 mint persists one record per item plus the manifest" {
   // THE PRODUCTION MINT's own shape: a witness (the helper) then
   // a fresh warm rebuild through the gated read, then every item
