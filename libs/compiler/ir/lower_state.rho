@@ -102,9 +102,20 @@ pub struct LoopCtx {
   // breaks bound to THIS loop (a mutation through the shared ref:
   // loop_target hands out the same object). An unconditional loop
   // exits ONLY through a break — zero breaks leave the exit block
-  // unreachable and the code after the loop dead (boot's
-  // post-loop `unreachable`; the definite-exit law's loop arm)
+  // unreachable and the code after the loop dead (boot's post-loop
+  // `unreachable`; the definite-exit law's loop arm)
   nbreaks: i32,
+  // this loop's index in the live loop stack (the peek-keep law:
+  // a break/continue to loop t must release the keeps whose match
+  // the loop encloses — their joins are inside the loop, skipped
+  // by the jump — and keep the rest, whose joins still run)
+  stack_idx: i32,
+}
+// one live weak.get() peek keep (W.weak's third find): the retain
+// call's dst reg plus the loop-stack depth at the match seat
+pub struct KeepEnt {
+  reg: i32,
+  loops: i32,
 }
 // one lexical scope: the binds floor plus the pending defers. The
 // owned slots derive from the live binds at death (reverse
@@ -181,6 +192,16 @@ pub struct Lower {
   clog: Vec[CDelta],
   // the enum-row registry delta (the same law)
   elog: Vec[EDelta],
+  // W.weak's third find: the LIVE weak.get() peek keeps — the
+  // retained payload refs a match owns, sp-indexed like the loop
+  // stack (the std Vec has no pop). The match's join releases
+  // down to its base mark; a RETURN/BREAK/CONTINUE inside an arm
+  // releases to 0 BEFORE its unwind (LIFO: the keep is the
+  // innermost death) — without this, an arm that diverges
+  // mid-body never reaches the join and the keep leaks one parked
+  // rc (boot's twin rides the scope-ent machinery instead)
+  keeps: Vec[KeepEnt],
+  nkeeps: i32,
 }
 // ---- scopes: the counting law's death side ------------------------------------------------
 //

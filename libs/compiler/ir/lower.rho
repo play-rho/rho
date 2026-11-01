@@ -107,6 +107,7 @@ use std.collections.vec_of;
 use lower_state;
 use lower_state.Lower;
 use lower_state.Bind;
+use lower_state.KeepEnt;
 use lower_state.LoopCtx;
 use lower_state.LScope;
 use lower_state.CapEnt;
@@ -455,7 +456,7 @@ pub fn lower_fn_all_t2_w(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: N
       ir_ty(ret_t)
     },
   };
-  let mut lw = Lower { ck: ck, threads: threads, f: func_new(ir_fn_name(m, f), ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls: ls, es: es, err: "", caps: Vec.default(), box_reg: 0, clos: Vec.default(), nclos: 0, native: native, wlog: wlog, slog: slog, clog: clog, elog: elog };
+  let mut lw = Lower { ck: ck, threads: threads, f: func_new(ir_fn_name(m, f), ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls: ls, es: es, err: "", caps: Vec.default(), box_reg: 0, clos: Vec.default(), nclos: 0, native: native, wlog: wlog, slog: slog, clog: clog, elog: elog, keeps: Vec.default(), nkeeps: 0 };
   // THE ITEM BOUNDARY (I-3 cut 2b): the consult log is per-item —
   // the previous item's consults (and the pre-pass's) die here;
   // the frame that owns ls reads the log after this call returns
@@ -669,6 +670,42 @@ fn pop_scope_effects(mut lw: Lower) {
 // paths that flow on still resolve through the same bindings
 // (boot's saved-nscopes law). Each bind releases once, in its own
 // scope's band [floor(si), floor(si+1)).
+// W.weak's third find: release the LIVE peek keeps down to a
+// base mark, newest first (LIFO — the keep is the innermost
+// death, so divergence paths run this BEFORE unwind_to). The
+// regs are the retain calls' own dsts (SSA values defined at the
+// match seat, dominating every arm block)
+fn emit_peek_releases(mut lw: Lower, down_to: i32) {
+  // a PURE emit-time walk (boot's saved-nscopes law): the release
+  // fires on THIS runtime path only, and the stack STAYS for the
+  // paths that flow on — a return inside one if-branch must not
+  // zero the keeps a later break in the same arm still owes (the
+  // sp-index push overwrites stale entries at the next match)
+  let mut i = lw.nkeeps;
+  while i > down_to {
+    i = i - 1;
+    let ke = lw.keeps.get(i as usize).get();
+    let _pr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.release", vec1(Val.Reg(ke.reg as u32))));
+  }
+}
+// the break/continue form: a jump to loop t releases ONLY the
+// keeps whose match the loop encloses (their joins live inside
+// the loop, skipped by the jump) — the rest keep their seats,
+// their joins still run on the path after the loop. Survivors
+// rewrite to the stack's base, order preserved
+fn emit_peek_releases_for_jump(mut lw: Lower, t: i32) {
+  if lw.nkeeps == 0 {
+    return;
+  }
+  let mut i = lw.nkeeps;
+  while i > 0 {
+    i = i - 1;
+    let ke = lw.keeps.get(i as usize).get();
+    if ke.loops > t {
+      let _pr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.release", vec1(Val.Reg(ke.reg as u32))));
+    }
+  }
+}
 fn unwind_to(mut lw: Lower, to: i32) {
   let mut si = lw.nscopes - 1;
   while si > to {
@@ -852,7 +889,9 @@ fn low_stmt(mut lw: Lower, s: Node) {
       // and releases (unwind_to), exactly as a return through the
       // same tail; then the branch to the entry with the new
       // param row (the block law: block 0's params mirror the fn
-      // params — the same registers)
+      // params — the same registers). The peek keeps die before
+      // the unwind (LIFO — they are the innermost deaths)
+      emit_peek_releases(mut lw, 0);
       if lw.nscopes > 0 {
         unwind_to(mut lw, -1);
       }
@@ -874,7 +913,12 @@ fn low_stmt(mut lw: Lower, s: Node) {
       return;
     }
     // the value holds its own +1 (the caller's); the scopes the
-    // return crosses unwind with their effects before it leaves
+    // return crosses unwind with their effects before it leaves.
+    // The peek keeps die first (LIFO — the innermost deaths; a
+    // return inside a weak.get() match arm never reaches the
+    // match's join, and before this seat the keep leaked one
+    // parked rc on exactly that path — W.weak's third find)
+    emit_peek_releases(mut lw, 0);
     if lw.nscopes > 0 {
       unwind_to(mut lw, -1);
     }
@@ -904,7 +948,11 @@ fn low_stmt(mut lw: Lower, s: Node) {
       Option.Some(lc) => {
         // the scopes between here and the loop body (its own
         // included) unwind with their effects; the carried names
-        // bind outside them, so their registers survive
+        // bind outside them, so their registers survive. The peek
+        // keeps whose matches this loop encloses die HERE (their
+        // joins are inside the loop, skipped by the jump); the
+        // outer keeps keep their seats — their joins still run
+        emit_peek_releases_for_jump(mut lw, lc.stack_idx);
         unwind_to(mut lw, lc.scope_idx);
         if lw.err != "" {
           return;
@@ -1996,7 +2044,7 @@ fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
           Result.Ok(o) => o,
           Result.Err(msg) => {
             lw.err = "lowering: " + msg;
-            return LoopCtx { header: header, exit: exit, carried: Vec.default(), exit_regs: Vec.default(), label: label, scope_idx: -1, nbreaks: 0 };
+            return LoopCtx { header: header, exit: exit, carried: Vec.default(), exit_regs: Vec.default(), label: label, scope_idx: -1, nbreaks: 0, stack_idx: lw.nloops };
           },
         };
         match ce {
@@ -2018,7 +2066,7 @@ fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
     }
     bi = bi + 1;
   }
-  return LoopCtx { header: header, exit: exit, carried: carried, exit_regs: exit_regs, label: label, scope_idx: -1, nbreaks: 0 };
+  return LoopCtx { header: header, exit: exit, carried: carried, exit_regs: exit_regs, label: label, scope_idx: -1, nbreaks: 0, stack_idx: lw.nloops };
 }
 // after the loop: the carried names become the exit's params
 fn rebind_after_loop(mut lw: Lower, lc: LoopCtx) {
@@ -3207,7 +3255,7 @@ fn low_closure_fn(mut lw: Lower, e: Node, fname: string, caps: Vec[CapEnt]) -> R
       ir_ty(ret_t)
     },
   };
-  let mut lw2 = Lower { ck: lw.ck, threads: lw.threads, f: func_new(fname, ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls: lw.ls, es: lw.es, err: "", caps: caps, box_reg: 0, clos: lw.clos, nclos: 0, native: lw.native, wlog: lw.wlog, slog: lw.slog, clog: lw.clog, elog: lw.elog };
+  let mut lw2 = Lower { ck: lw.ck, threads: lw.threads, f: func_new(fname, ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls: lw.ls, es: lw.es, err: "", caps: caps, box_reg: 0, clos: lw.clos, nclos: 0, native: lw.native, wlog: lw.wlog, slog: lw.slog, clog: lw.clog, elog: lw.elog, keeps: Vec.default(), nkeeps: 0 };
   lw2.f.takes_box = true;
   match ret_lanes {
     Option.Some(ls3) => {
@@ -9732,6 +9780,10 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       _ => {},
     }
   }
+  // the match's keep-stack mark, taken BEFORE this match pushes
+  // its own keep (the join releases exactly [keep_base, nkeeps) —
+  // an inner match's keeps died at ITS join emission already)
+  let keep_base = lw.nkeeps;
   if peek_keep {
     // the peek keeps the payload ref under the view — boot's
     // twin: a DIRECT k.retain call over the slot read. A Retain
@@ -9742,7 +9794,17 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     // own Ref-arm rewrite, seated on both roads' kcall tables
     let kp = slanes.get(1).get();
     let pv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kp, Val.Reg(sbase), 1));
-    let _pk = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.retain", vec1(Val.Reg(pv))));
+    let pk = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.retain", vec1(Val.Reg(pv))));
+    // W.weak's third find: the keep registers here so EVERY exit
+    // releases it — the join below, and a return/break/continue
+    // inside an arm (which never reaches the join; before this
+    // seat the keep leaked one parked rc on those paths)
+    if lw.nkeeps < lw.keeps.len() as i32 {
+      lw.keeps.set(lw.nkeeps as usize, KeepEnt { reg: pk as i32, loops: lw.nloops });
+    } else {
+      lw.keeps.push(KeepEnt { reg: pk as i32, loops: lw.nloops });
+    }
+    lw.nkeeps = lw.nkeeps + 1;
   }
   // the arm blocks, the join, the unreachable tail
   let mut arm_bs: Vec[u32] = Vec.default();
@@ -9937,12 +9999,11 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     ci2 = ci2 + 1;
   }
   // the weak.get() scrutinee's peek keep dies with the match (the
-  // arms' borrows are done) — the call twin of the seat above
-  if peek_keep {
-    let kp2 = slanes.get(1).get();
-    let pv2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kp2, Val.Reg(sbase), 1));
-    let _pr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.release", vec1(Val.Reg(pv2))));
-  }
+  // arms' borrows are done) — the call twin of the seat above,
+  // released down to the match's own base mark (an inner match's
+  // keeps already died at ITS join; the divergence paths released
+  // through emit_peek_releases before their unwind)
+  emit_peek_releases(mut lw, keep_base);
   if is_value {
     return Val.Reg(jreg);
   }

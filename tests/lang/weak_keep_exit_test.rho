@@ -1,0 +1,127 @@
+// spec: W.weak's third find — the weak.get() peek keep dies on
+// EVERY exit of its match, not only the fallthrough join: an arm
+// that RETURNS mid-body, and a break that jumps out of the loop
+// enclosing the match, never reach the join and each leaked one
+// parked rc before this law (the WAT census: retain 12 / release
+// 12, net 0, the target never died). The survivor row pins the
+// exactly-once side: a match OUTSIDE the broken loop keeps its
+// keep — released once at its own join, never at the break (a
+// double release would drive rc negative and trap).
+// exit: 0
+// out: ret-dead drops=1
+// out: brk-dead drops=2
+// out: survivor-ok drops=3
+// out: heap: bump=66208
+// probe: heap
+struct Inner {
+  n: i32,
+}
+static mut drops: i32 = 0;
+impl Drop for Inner {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+// the arm-RETURN path: the keep dies inside the callee, so the
+// caller's overwrite is the last count
+fn ret_path(w: weak[Inner]) -> i32 {
+  match w.get() {
+    Option.Some(p) => {
+      return p.n - 5;
+    },
+    Option.None => {
+      return 1;
+    },
+  }
+  return 0;
+}
+// the BREAK path: the match's join is inside the loop, so the
+// break itself must release the keep (the loop jump skips the
+// join); the overwritten target dies at the caller
+fn brk_path(w: weak[Inner]) -> i32 {
+  let mut i: i32 = 0;
+  while i < 1 {
+    i = i + 1;
+    match w.get() {
+      Option.Some(p) => {
+        if p.n != 5 {
+          return 2;
+        }
+        break;
+      },
+      Option.None => {},
+    }
+  }
+  return 0;
+}
+// the SURVIVOR path lives inline in main: the break exits a loop
+// INSIDE the match's arm — the match's join still runs after the
+// loop, so the break must NOT release the outer keep (the join
+// does, exactly once; a double release would trap)
+fn main() -> i32 {
+  // row 1: the return path
+  let mut t = Inner { n: 5 };
+  let w: weak[Inner] = weak.from(t);
+  let r1 = ret_path(w);
+  t = Inner { n: 6 };
+  match w.get() {
+    Option.Some(_) => {
+      printf("ret-still-alive {}\n", r1);
+      return 1;
+    },
+    Option.None => {
+      printf("ret-dead drops={}\n", drops);
+    },
+  }
+  // row 2: the break path
+  let mut t2 = Inner { n: 5 };
+  let w2: weak[Inner] = weak.from(t2);
+  let r2 = brk_path(w2);
+  t2 = Inner { n: 6 };
+  match w2.get() {
+    Option.Some(_) => {
+      printf("brk-still-alive {}\n", r2);
+      return 2;
+    },
+    Option.None => {
+      printf("brk-dead drops={}\n", drops);
+    },
+  }
+  // row 3: the survivor (exactly-once) path — the break jumps
+  // out of a loop INSIDE the match's arm; the join still runs, so
+  // the break must NOT release the outer keep (the join does,
+  // exactly once; a double release drives rc negative and traps)
+  let mut t3 = Inner { n: 5 };
+  let w3: weak[Inner] = weak.from(t3);
+  let mut r3: i32 = 0;
+  match w3.get() {
+    Option.Some(p) => {
+      let mut i: i32 = 0;
+      while i < 1 {
+        i = i + 1;
+        if p.n == 5 {
+          break;
+        }
+        r3 = 9;
+      }
+      r3 = r3 + p.n;
+    },
+    Option.None => {
+      r3 = 8;
+    },
+  }
+  t3 = Inner { n: 6 };
+  match w3.get() {
+    Option.Some(_) => {
+      printf("survivor-still-alive {}\n", r3);
+      return 3;
+    },
+    Option.None => {
+      printf("survivor-ok drops={}\n", drops);
+    },
+  }
+  if r3 != 5 {
+    return 4;
+  }
+  return 0;
+}

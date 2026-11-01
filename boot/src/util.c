@@ -157,6 +157,15 @@ usize arr_len_(const void *arr) {
     return ((const ArrHdr *)arr)[-1].len;
 }
 
+// drop the last element (the peek-keep ent's tail pop — the
+// fallthrough path releases the ent itself, so the later scope
+// cleanups must not release it again)
+void arr_pop_(void *arr) {
+    if (!arr) return;
+    ArrHdr *h = &((ArrHdr *)arr)[-1];
+    if (h->len > 0) h->len--;
+}
+
 // ---- Interning ------------------------------------------------------------
 
 // FNV-1a (the spec §15 basis) — deterministic everywhere.

@@ -66,6 +66,7 @@ typedef struct { usize cap, len; } ArrHdr;
 
 void  *arr_push_(void *arr, const void *elem, usize elem_size);
 usize  arr_len_(const void *arr);
+void   arr_pop_(void *arr);
 
 #define APUSH(ar, elem) \
     ((ar) = (__typeof__(ar))arr_push_((ar), &(elem), sizeof *(ar)))

@@ -957,6 +957,31 @@ TODO items (in rough value order, none scheduled yet):
   rc leak needs the peek, the wrc parking needs the set's skipped
   old-element release (ty_is_rc(weak)=false skips the
   wrelease lane): TWO distinct accounting holes in one shape.]
+  [THE PEEK-KEEP HOLE LANDED session 113 (2026-11-01) — the keep
+  dies on EVERY exit, both roads: BOOT seats it in the scope
+  machinery (a ScopeEnt planted at the retain, driven by the
+  payload type's plain rc release; the return/break cleanups
+  release it, the match's tail releases AND POPS the ent, so each
+  runtime path fires exactly once — a first attempt that only
+  moved the release to the enclosing scope's end was RED on
+  weak_none_test's resurrected row: the keep's liveness window is
+  the match itself, a pinned law, not an implementation detail);
+  SELF threads the keeps (Lower.keeps, sp-indexed, each entry the
+  retain call's dst reg plus the loop depth at the match seat):
+  the join releases down to the match's base mark, a RETURN/
+  become releases to 0 BEFORE its unwind (LIFO), and a BREAK/
+  CONTINUE releases only the keeps whose match the TARGET loop
+  encloses (LoopCtx.stack_idx; their joins are inside the loop,
+  skipped by the jump — the outer keeps survive to their own
+  joins, exactly-once, the survivor row). THE WITNESS:
+  tests/lang/weak_keep_exit_test.rho — the arm-return path, the
+  break path, and the survivor (an inner-loop break inside the
+  match's arm must NOT release the outer keep; a double release
+  traps) — RED on pre-fix boot (ret-still-alive, rc 1), GREEN
+  both roads (drops 1/2/3; boot bump 66208, self 65984 — the
+  roads' standing 48-byte Vec divergence), the battery_selfrun
+  floor row beside. THE SET-HOLE (the wrc parking, the second
+  accounting hole) REMAINS REGISTERED in the queue.]
   [CUT 2's enum-payload half REGISTERED docs-first 2026-10-31,
   session 104 — THE S1.3 RETIREMENT: the ownership lattice, the
   cut ladder, and the one-consistency argument that makes the

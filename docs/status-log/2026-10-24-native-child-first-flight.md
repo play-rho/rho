@@ -509,3 +509,44 @@ the OUT-OF-CONTRACT registration on cross-child artifact compares
 retires (such a compare is now just a cold build). Re-key
 8764187951507008636. selftest 2277/0, battery_inc 8/8,
 battery_ckcache 17/17 on the cut's tree.
+
+### Session 113 (cont., 2026-11-01, 02:0x-): W.weak's third find, first half LANDED — the peek keep dies on every exit, both roads
+
+THE FIND (session 106's registration, the WAT census: retain 12/
+release 12, net rc 0, the target never died): the weak.get()
+peek keep released at the match's TAIL only — an arm that
+returns (or breaks out of the enclosing loop) mid-body never
+reaches the tail and leaks one parked rc. THE LANDING, both
+roads in one cut (the weak rows demand byte-agreement): BOOT
+seats the keep in the scope machinery — a ScopeEnt planted at
+the retain (the payload type drives the plain rc release), the
+divergence cleanups release it, the match's tail releases AND
+POPS the ent, so each runtime path fires exactly once; a first
+attempt that only moved the release to the enclosing scope's END
+was RED on weak_none_test's resurrected row — the keep's
+liveness window is the match itself, a pinned law (arr_pop_
+added to the array API for the ent's tail pop). SELF threads
+the keeps: Lower.keeps (sp-indexed, KeepEnt = the retain call's
+dst reg + the loop depth at the match seat); the join releases
+the match's own band; a RETURN/become releases all before its
+unwind; a BREAK/CONTINUE releases only the keeps whose match the
+TARGET loop encloses (LoopCtx.stack_idx — their joins are inside
+the loop, skipped by the jump; the outer keeps survive to their
+own joins). TWO emit-time defects found and fixed by the
+fixtures on the way, both instructive: (1) the release helpers
+CONSUMED the keep stack — a return inside one if-branch zeroed
+the keeps a later break in the same arm still owed (boot's
+saved-nscopes law re-learned: divergence walks are PURE
+emissions, the stack stays for the paths that flow on); (2) the
+join's base mark was captured AFTER the push — it released
+nothing, a dead-code pass pruned the now-unused retain, and the
+keep vanished whole (the wat census caught it: brk_path carried
+no retain at all). THE WITNESS: tests/lang/weak_keep_exit_test.rho
+— the arm-return, the break, and the survivor (an inner-loop
+break inside the match's arm must NOT release the outer keep; a
+double release traps) — RED on pre-fix boot (ret-still-alive,
+rc 1), GREEN both roads (drops 1/2/3; boot 66208, self 66208 —
+the roads' bumps AGREE on this fixture), the battery_selfrun
+floor row beside (its earlier 65984 pin was the buggy build's —
+re-pinned). THE SET-HOLE (the wrc parking, the second accounting
+hole of the registration) stays REGISTERED.

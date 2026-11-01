@@ -765,6 +765,23 @@ void emit_match(Em *em, Node *n, bool want_value) {
         // weak probe fn's both-arms-return shape tripped strict
         // validation at the enclosing block's end)
         e(em, OP_DROP, 0);
+        // W.weak's third find: the keep must die on EVERY exit of
+        // the match, and ONLY there — an arm that returns (or
+        // breaks) mid-body never reaches the tail and the keep
+        // leaked one parked rc (the WAT census: retain 12 /
+        // release 12, net 0, the target never died). Registered
+        // into the enclosing scope's ents the cleanup walk
+        // releases it on the divergence paths (return, break/
+        // continue — emit-time once per path); the fallthrough
+        // releases at the tail below and POPS the ent, so no path
+        // releases twice and the liveness window stays the match
+        // itself (weak_none_test's resurrected row pins it)
+        Ty *pt = st && st->kind == TY_APP && st->u.app.args
+                     ? st->u.app.args[0] : NULL;
+        if (pt) {
+            ScopeEnt sek = { .loc = NULL, .slot = sb + 1, .ty = pt };
+            APUSH(em->scopes[em->nscopes - 1].ents, sek);
+        }
     }
 
     // multi-slot results ride a result temp: wasm blocks declare at
@@ -856,11 +873,16 @@ void emit_match(Em *em, Node *n, bool want_value) {
     // payload trapped exactly there)
     if (st && (ty_is_buf(st) || ty_is_rc(em, st)))
         emit_value_release(em, st, sb);
-    // the weak.get() scrutinee's peek keep dies with the match (the
-    // same law as the +1 above — the arms' borrows are done)
+    // the weak.get() scrutinee's peek keep dies with the match on
+    // the fallthrough too — and the ent planted at the retain seat
+    // pops HERE, so the divergence paths (which already released
+    // it through the cleanup walk) and this one each fire exactly
+    // once
     if (peek_keep) {
         e(em, OP_LOCAL_GET, sb + 1);
         e(em, OP_CALL, k_ids.release);
+        Scope *ksc = &em->scopes[em->nscopes - 1];
+        if (ALEN(ksc->ents) > 0) arr_pop_(ksc->ents);
     }
     if (multi) {
         u32 rn;

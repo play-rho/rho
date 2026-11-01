@@ -546,6 +546,25 @@ test "W.weak: weak.none — the null view's zero-safety through self" {
   }
   assert(r.heap_bump == 66352);
 }
+// W.weak's third find: the peek keep dies on EVERY match exit
+// through self too — the arm-return and the break-out-of-loop
+// paths never reach the join, and before the keeps thread each
+// leaked one parked rc (the target read still-alive after the
+// caller's overwrite); the survivor row pins exactly-once (a
+// double release traps). The SELF road's own bump (boot's
+// fixture pin is the boot twin; the roads' 48-byte Vec buffer
+// divergence, the standing emitter follow-on)
+test "W.weak: the peek keep dies on every exit — the return, the break, exactly-once through self" {
+  let r = self_run("tests/lang/weak_keep_exit_test.rho");
+  if !r.ok {
+    panic("weak_keep_exit did not run: " + r.trap);
+  }
+  let want = "ret-dead drops=1\nbrk-dead drops=2\nsurvivor-ok drops=3\n";
+  if r.out1 != want {
+    panic("weak_keep_exit GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.heap_bump == 66208);
+}
 // the sentinel law (a dying object is dead to weak views for the
 // duration of its own drop), the park/copy laws (a view pins a
 // dead block; a copy's death does not unpin), and the overwrite
