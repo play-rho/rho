@@ -2506,11 +2506,20 @@ pub fn fence_scan(txt: string, mut body: Vec[u8]) -> string {
   if r.err != "" || blen as usize + 12 != len(txt) {
     return "fence: length";
   }
+  // ONE byte walk (the two-pass form paid the per-byte indexing
+  // twice — the tree-scale isel probe's 2,900 fragments rode it
+  // ~2.6s; the fold and the copy ride a single pass here, and
+  // the EXACT reserve kills the doubling growth's realloc churn
+  // — C-3.1's own reserve law). The bytes out and the checksum
+  // verify are unchanged
+  body.reserve_exact(blen as usize, 0);
   let mut hh: u64 = 14695981039346656037;
   {
     let mut i: usize = 0;
     while i < blen as usize {
-      hh = (hh ^ txt[4 + i] as u64) * 1099511628211;
+      let ch = txt[4 + i];
+      hh = (hh ^ ch as u64) * 1099511628211;
+      body.push(ch);
       i = i + 1;
     }
   };
@@ -2523,13 +2532,6 @@ pub fn fence_scan(txt: string, mut body: Vec[u8]) -> string {
       if txt[4 + blen as usize + i] != tbv[i] {
         return "fence: checksum";
       }
-      i = i + 1;
-    }
-  };
-  {
-    let mut i: usize = 0;
-    while i < blen as usize {
-      body.push(txt[4 + i]);
       i = i + 1;
     }
   };

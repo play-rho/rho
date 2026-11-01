@@ -908,5 +908,26 @@ over each child's own cycle==cold, and the dry pass's overlays
 plus the divergence refusal class deleted with it
 (check-cache.md's C-3.1b row carries the landing); (b) the isel
 fragment reads' serialization — 8s of sequential file IO the
-fork could ride (the wave's own pattern) — THE QUEUE'S LIVE
-HEAD. Both are cuts of the standing queue's ordinary size.**
+fork could ride (the wave's own pattern) — MEASURED and SPLIT
+same session (the fly-only marker instrument, timestamps
+externally by the harness: the native seat carries no clock,
+W.R12's deferred tail), and the attribution CORRECTED: the
+~7.5s span = the LOWER probe 4.10s (digest 0.28 + the O(rows)
+row scan 0.22 + read/rsum/sidecar/decode/belts 3.24) + the
+isel prelude 0.64 + the isel probe's read+fence 2.60 + wave-2
+fork/wait/merge 1.71. The fdig ser is FREE (0.03s over 2,900
+ordinals); the raw IO floor is 48ms (cat of all 2,899 asm
+files, warm cache) — the cost is the rho-side byte-walk, never
+the syscall. THE FIRST CUT (b-1, landed same session):
+fence_scan's two byte passes collapsed to ONE (the fnv fold and
+the body copy ride a single walk) with Vec.reserve_exact
+killing the doubling growth's realloc churn — bytes out and
+checksum verify unchanged; the edit cycle 21s → 19s over the
+re-minted child (the day's arc 25 → 21 → 19s), the byte law
+green over the row's own cycle==cold. THE REGISTERED NEXT LEVERS, by the
+corrected profile: (b-2) the LOWER probe's 3.24s
+read+rsum+sidecar+decode+belts body — the fork-reader shape
+(the wave's own pattern; workers inherit the tables, verify the
+belts in-shard, ship decoded streams home per ordinal); (b-3)
+the isel probe's remaining read body rides the same fork; the
+row-scan Map is a 0.22s cheap seat.**

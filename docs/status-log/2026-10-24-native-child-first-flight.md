@@ -338,3 +338,36 @@ C-3.1b row + §6 lever text, incremental.md §10's lever (a)
 closed. The queue's live head is now the isel fragment reads'
 serialization (8s of sequential IO; measure the probe's
 read-vs-serialize split before cutting).
+
+Continued (session 111, the perf queue's item (b)): the isel
+reads' attribution MEASURED and corrected, then b-1 landed. The
+instrument flew (not landed): stderr marker lines timestamped
+externally by the harness — the native seat carries NO clock
+(the tnow_ns/time.now attempt refused at native isel:
+clock_time_get is W.R12's deferred tail, "the wasm kernel fns
+are not native fns"; the marker-stream method replaces it, and
+its first flight caught a self-inflicted harness collision —
+two warm flights truncating one capture file, the reader kept
+its offset; ONE flight family owns the capture too). THE
+CORRECTED SPLIT (warm full-hit road, tree scale): the ~7.5s
+span = the LOWER probe 4.10s (digest 0.28 + the O(rows) row
+scan 0.22 + read/rsum/sidecar/decode/belts 3.24) + the isel
+prelude 0.64 + the isel probe's read+fence 2.60 + wave-2
+1.71; the fdig ser is FREE (0.03s over 2,900 ordinals), and
+the raw IO floor is 48ms (cat of all 2,899 asm files, warm) —
+the registration's "8s of sequential file IO" was the rho-side
+byte-walk, never the syscall. b-1 LANDED: fence_scan's two
+byte passes collapsed to one (fold + copy in a single walk)
+with Vec.reserve_exact (C-3.1's own reserve law) killing the
+doubling growth — bytes out and the checksum verify unchanged;
+battery_ckcache 17/17 + battery_inc 8/8 (both fence arms
+pinned by the standing rot rows), the full 2b set green,
+selftest 2277/0, suites 453/453; the tree row over the
+re-minted child: cycle 21s → 19s (the day's arc 25 → 21 →
+19s), cold 251s, ck 65/66, the byte law green. REGISTERED by
+the corrected profile: (b-2) the lower probe's 3.24s
+read+verify+decode body — the fork-reader shape (workers
+inherit the tables, verify belts in-shard, ship decoded
+streams home per ordinal); (b-3) the isel probe's remaining
+read body rides the same fork; the row-scan Map a 0.22s cheap
+seat.
