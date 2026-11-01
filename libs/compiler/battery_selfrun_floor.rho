@@ -586,6 +586,22 @@ test "the discard law: managed statement-position values release through self" {
     panic("discard_release bump: " + format("{}", r.heap_bump));
   }
 }
+// the weak element read's DISCARD row through self: the bare
+// statement's +1 release pairs with the read's own retain (the
+// read-arm balance at the discard seat), the none row rides the
+// zero handle's guards
+test "the weak discard: the bare element read releases through self" {
+  let r = self_run("tests/lang/weak_discard_test.rho");
+  if !r.ok {
+    panic("weak_discard did not run: " + r.trap);
+  }
+  if r.out1 != "pin-held\ndrops=3\n" {
+    panic("weak_discard GOT:\n" + r.out1);
+  }
+  if r.heap_bump != 66192 {
+    panic("weak_discard bump: " + format("{}", r.heap_bump));
+  }
+}
 // the weak element CELL LAW through self (the stride find's own
 // pin): one i32 handle lane, width 4 — index 1 and 2 rows (a
 // stride-8 road reads the neighbor's slot), the set at index 1

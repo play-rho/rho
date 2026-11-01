@@ -1,0 +1,13 @@
+// spec: the generic-body annotation normalization's NEGATIVE
+// twin — the tvar rewrite must not over-accept: a genuine
+// mismatch inside a generic body (i32 against the gparam)
+// still refuses by name on both roads, the scalar twin's own
+// law carried into the generic context
+// expect: let 'y' is annotated 'T' but the initializer has type 'i32'
+fn f[T](v: T) -> T {
+  let y: T = 5;
+  return y;
+}
+fn main() -> i32 {
+  return f(1);
+}

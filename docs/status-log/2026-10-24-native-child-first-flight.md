@@ -823,3 +823,26 @@ structurally). The arm and the deref discipline are ONE cut.
 The wall map in the W.weak row now carries all of it; the
 session's ledger stands at FIVE commits with the map as the
 sixth deliverable (docs-only beside the landed cuts).
+
+### Session 114 (cont., 2026-11-02, 08:5x-): the coverage batch + the regression the closing tiers caught
+
+The close-out coverage pass landed three rows and caught its own
+regression: (1) tests/diag/generic_annotation_mismatch_test.rho —
+the normalization's NEGATIVE twin (i32 against the gparam refuses
+by name in the generic body, both roads); (2) tests/lang/
+weak_discard_test.rho + its floor row — the weak element read's
+BARE-DISCARD row (the read's +1 dies with its statement; the none
+row rides the zero handle's guards; boot 66240 / self 66192);
+(3) the regression: the 'T'-normalization's args recursion BAILED
+on named aggregates the BODY walker's plain lookup cannot see
+(battery_inc's Vec[CmpSlot] — the use closure lives in the decl
+pass's law) — battery_inc 0/8 at the closing sweep, healed by
+splitting the walk (normalize_tvar_arg rewrites gparams only,
+never diagnoses; the top-level name keeps the existing bail).
+THE LESSON for the ledger: the tier sweep after EVERY commit is
+not ceremony — the checker-cuts commit rode green on
+selftest+suite and the breakage surfaced only at the battery
+leg; the closing sweep is what owns cross-module resolution
+shapes the fixtures never see. TIERS whole: selftest 2277/0;
+suite 464/464; floor 31/31; inc 8/8; ckcache 17/17; front 54/54;
+stmt 50/50; vtag re-keyed.

@@ -143,6 +143,7 @@ ok   file:tests/diag/for_range_mixed_test.rho
 ok   file:tests/diag/for_range_neg_unsigned_test.rho
 ok   file:tests/diag/for_range_not_int_test.rho
 ok   file:tests/diag/for_var_immutable_test.rho
+ok   file:tests/diag/generic_annotation_mismatch_test.rho
 ok   file:tests/diag/generic_slice_bound_test.rho
 ok   file:tests/diag/if_arms_unify_test.rho
 ok   file:tests/diag/if_cond_bool_test.rho
@@ -385,6 +386,7 @@ ok   file:tests/lang/v128_test.rho
 ok   file:tests/lang/vec_heap_string_test.rho
 ok   file:tests/lang/walker_word_zero_test.rho
 ok   file:tests/lang/weak_cycle_test.rho
+ok   file:tests/lang/weak_discard_test.rho
 ok   file:tests/lang/weak_during_drop_test.rho
 ok   file:tests/lang/weak_elem_overwrite_test.rho
 ok   file:tests/lang/weak_elem_stride_test.rho
@@ -460,4 +462,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-462/462 passed
+464/464 passed

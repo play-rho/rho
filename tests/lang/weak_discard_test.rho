@@ -1,0 +1,51 @@
+// spec: the weak element read's DISCARD row (the read-arm law's
+// balance witness at the bare-statement seat): a weak element
+// read owns its wrc +1 and the bare statement's discard releases
+// it — the read must not unpin the stored view (the scrutinee
+// row's own shape at the discard seat), and the null-view row
+// (a discarded read of the none element) exercises the zero
+// handle's guards through the same lane.
+// exit: 0
+// out: pin-held
+// out: drops=3
+// out: heap: bump=66240
+// probe: heap
+use std.collections.Vec;
+struct Inner {
+  n: i32,
+}
+static mut drops: i32 = 0;
+impl Drop for Inner {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+fn work() {
+  let mut u = Inner { n: 6 };
+  let mut v: Vec[weak[Inner]] = Vec.default();
+  v.push(weak.none);
+  v.push(weak.from(u));
+  // the bare discards: the none row (the zero handle's guards)
+  // and the view row (the +1 must die with the statement)
+  v.items()[0];
+  v.items()[1];
+  u = Inner { n: 60 };
+  // the churn would reuse an unpinned block
+  let churn = Inner { n: 99 };
+  match v.items()[1].get() {
+    Option.Some(p) => {
+      printf("pin-LOST: some {}\n", p.n);
+    },
+    Option.None => {
+      printf("pin-held\n");
+    },
+  }
+  return;
+}
+fn main() -> i32 {
+  work();
+  // the deaths: u's first block (its Drop ran only if the
+  // discards balanced), u's second, and the churn's — three
+  printf("drops={}\n", drops);
+  return 0;
+}

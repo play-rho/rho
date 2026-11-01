@@ -5320,6 +5320,35 @@ Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at, Ty *want) {
 }
 
 
+// the args/elem walk for BODY annotations: rewrite nullary gparam
+// names into tvars (the 'T' vs 'T' trap's own law) but DO NOT
+// diagnose the named aggregates — the body walker's plain lookup
+// lacks the use closure (battery_inc's Vec[CmpSlot] let resolves
+// through the decl pass's law, not here; the first recursion
+// bailed on it)
+static void normalize_tvar_arg(Ck *c, Ty *t) {
+    if (!t) return;
+    if (t->kind == TY_APP) {
+        if (!ALEN(t->u.app.args)
+            && c->cur && c->cur->fn && ALEN(c->cur->fn->u.fn.gparams)) {
+            for (usize g = 0; g < ALEN(c->cur->fn->u.fn.gparams); g++)
+                if (sym_eq(c->cur->fn->u.fn.gparams[g].name,
+                           t->u.app.name)) {
+                    *t = *ty_var(t->u.app.name);
+                    return;
+                }
+        }
+        for (usize i = 0; i < ALEN(t->u.app.args); i++)
+            normalize_tvar_arg(c, t->u.app.args[i]);
+        return;
+    }
+    if (t->kind == TY_SLICE || t->kind == TY_WEAK
+        || t->kind == TY_SHARED || t->kind == TY_ATOMIC) {
+        normalize_tvar_arg(c, t->u.elem);
+        return;
+    }
+}
+
 // Let annotations validate in the walk (the pre-pass could not see
 // comptime-dead branches).
 void check_annotation_pub(Ck *c, Node *at, Ty *t) {
@@ -5365,14 +5394,16 @@ void check_annotation_pub(Ck *c, Node *at, Ty *t) {
             c->ok = false;
             return;
         }
-        // the args walk too (Vec[weak[T]]'s T is inside two
-        // wrappers — the old pass-through never reached it)
+        // the args/elem walk REWRITES gparams only (Vec[weak[T]]'s
+        // T is inside two wrappers — the old pass-through never
+        // reached it); their aggregate resolution stays the decl
+        // pass's own law
         for (usize i = 0; i < ALEN(t->u.app.args); i++)
-            check_annotation_pub(c, at, t->u.app.args[i]);
+            normalize_tvar_arg(c, t->u.app.args[i]);
         return;
     }
     if (t->kind == TY_SLICE || t->kind == TY_WEAK) {
-        check_annotation_pub(c, at, t->u.elem);
+        normalize_tvar_arg(c, t->u.elem);
         return;
     }
 }
