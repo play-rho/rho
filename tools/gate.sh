@@ -38,6 +38,11 @@ export RHO_FUEL=68719476736
 
 # ---- 1: pure-source rebuild + selftest -----------------------------------------------
 leg 1 "rebuild + selftest"
+# the ship-file litter sweep rides BETWEEN run families only
+# (ships_sweep.sh's own law: the wave's absent record is a loud
+# refusal, so never sweep mid-flight — the gate's start is
+# between-families by construction)
+./tools/ships_sweep.sh -q
 cap 600 make clean >/dev/null || fail "clean"
 cap 600 make >/dev/null || fail "build"
 cap 600 ./build/rho --selftest > /tmp/gate-selftest.log 2>&1 \

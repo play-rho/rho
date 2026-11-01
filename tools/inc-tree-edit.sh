@@ -21,6 +21,9 @@
 # Usage: tools/inc-tree-edit.sh [child]  (default: build/ring/zz_selfcli.mac-arm64)
 set -e
 cd "$(dirname "$0")/.."
+# the dead ship files ride home before this family owns the
+# tree (ships_sweep.sh's law: between families, never mid-flight)
+./tools/ships_sweep.sh -q
 CHILD="${1:-build/ring/zz_selfcli.mac-arm64}"
 if [ ! -x "$CHILD" ]; then
   echo "inc-tree-edit: no native child at $CHILD (mint one: tools/bootstrap.sh)" >&2

@@ -6,6 +6,10 @@ set -u
 R=$(cd "$(dirname "$0")/.." && pwd)
 cd "$R"
 mkdir -p build build/ring
+# the dead ship files ride home between run families (the
+# sweep's own law — never mid-flight; the bootstrap start owns
+# the tree by construction)
+"$R"/tools/ships_sweep.sh -q 2>/dev/null || true
 
 [ -x build/rho ] || { make > /tmp/bootstrap-make.log 2>&1 || { echo "bootstrap: make failed"; exit 1; }; }
 
