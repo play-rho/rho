@@ -411,3 +411,35 @@ pair" was a NOVEL shape — the standing laws (the pair x18, the
 row, parkdiff) each pin their own columns, and the novel
 compare's RED decomposed into one content-benign mechanism and
 one open question, neither blocking the landing.
+
+### Session 113 (2026-11-01, 22:37-): b-5 CUT 1 — the vtag seat splits out (the design row decided: the harness-baked constant); opens with the tree clean
+
+Session 112's four landings (b-3/b-4/the litter sweep/the b-5
+mechanism survey) carried their record in incremental.md's own
+sections but no log entry — noted here so the gap is greppable;
+this session continues that arc. Opened with NOTHING uncommitted
+(the requested review of uncommitted changes found a clean
+tree). THE CUT: `INC_VTAG` moves out of par.rho into the
+GENERATED module `libs/compiler/vtag.rho` (never hand-edited —
+the header carries the law); `tools/inc-vtag.sh` grows `-w`
+(rewrite from the tool's own template when the tag moved — the
+one-shot re-key law made mechanical) and `--plain DIR` (the
+mint lane's non-git fold, same relative-path form — a faithful
+copy tags equal to the git mode, proven; a stray file in a copy
+over-keys, which is a miss, never a wrong hit). THE EXCLUSION
+LAW: vtag.rho folds out of its own digest set — the generated
+constant never moves its own key (proven by appending scratch
+bytes and re-running: the tag stood, the -w write healed the
+file). Re-key: 18428269195035562744 over 105 tracked files.
+PROOF, all fast rows: the tool's own four (determinism,
+self-exclusion, plain-parity, one-byte sensitivity); boot
+builds the self compiler whole (0.6s — vtag.rho resolves
+through par's use); the wasm road (wasmtime) runs the rebuilt
+module building hash_law_test green; selftest 2277/0. The
+mechanism decision itself (the survey's three candidates): the
+harness-baked constant wins — pure function of source bytes, no
+new comptime capability, no environment-coupled keys; the
+runtime request-channel seat loses on key determinism across
+hosts. CUT 2 registered next: bootstrap bakes the tag into the
+mint's copy, then the vintage law's proof flight (two mints,
+one store).

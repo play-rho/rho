@@ -36,7 +36,7 @@ use par.ParItem;
 use par.IncRow;
 use par.ParW1Out;
 use par.SrcCache;
-use par.INC_VTAG;
+use vtag.INC_VTAG;
 use ckcache.fnv_of_text;
 use std.hash.fnv1a64;
 use std.io;

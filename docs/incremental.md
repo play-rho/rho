@@ -1074,3 +1074,38 @@ monolith/warm-lower road, byte-equal to the mint/hit/noscar
 fork roads; the drift joins CUT-4 in the
 registered-but-not-reproducing family, re-armed only by a
 landing that touches the monolith road itself.**
+
+**b-5 CUT 1 LANDED session 113 (2026-11-01): THE VTAG SEAT
+SPLITS OUT — the design row decided.** The mechanism choice, by
+the survey's own arithmetic: the HARNESS-BAKED CONSTANT (the
+registration's own words — "derive INC_VTAG from the compiler's
+own graph digest at child-mint time"): everything stays a pure
+function of source bytes (the determinism law untouched), no
+new comptime capability, no environment-coupled keys. THE SHAPE
+(cut 1, the tree half): `INC_VTAG` moves out of par.rho into
+`libs/compiler/vtag.rho` — a GENERATED module (the header
+carries the law: never hand-edit), `use vtag.INC_VTAG` in par,
+battery_inc re-pointed; `tools/inc-vtag.sh` grows the write leg
+— `-w` rewrites vtag.rho from its own template when the tag
+moved (the one-shot re-key law made MECHANICAL: no hand-editing
+a literal inside a 7,000-line file), and `--plain DIR` folds
+every *.rho under DIR's libs/compiler + std in the same
+relative-path form (the mint lane's copy has no git; a faithful
+copy tags EQUAL to the git mode — proven — and a stray file in
+the copy over-keys, which is a plain miss, never a wrong hit).
+THE EXCLUSION LAW: vtag.rho is folded out of its own digest set
+(the generated constant never moves its own key — a
+regenerating write is tag-stable by construction; proven by
+appending scratch bytes and re-running). The re-key itself:
+18428269195035562744 over 105 tracked files (the split moved
+par.rho's bytes). PROOF: the tool's own rows (determinism,
+self-exclusion, plain-parity, one-byte sensitivity — all green,
+fly in seconds); boot builds the self compiler whole (0.6s, the
+module graph resolves vtag.rho through par's use); the wasm
+road runs the rebuilt module under wasmtime building
+hash_law_test green (the self compiler checked and compiled the
+new module whole); selftest 2277/0. CUT 2 (registered next, the
+flight half): bootstrap.sh bakes the tag into the mint's copy
+before the wasmtime run — then the vintage law's proof flight
+(two mints, one store: the foreign vintage's rows are plain
+misses, the within-child byte laws unchanged).**

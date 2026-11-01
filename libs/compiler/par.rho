@@ -13,6 +13,7 @@ use lex.TokKind;
 use lex.ScanOut;
 use lex.Token;
 use parse;
+use vtag.INC_VTAG;
 use modsys;
 use ty;
 use ty.Ty;
@@ -4635,12 +4636,9 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // build path READS the store (that cut is I-2) and a failed
 // write is a soft miss (one stderr line, the mint stops) — the
 // artifact bytes ride the wave channel alone.
-// the compiler's own version tag: fnv1a64 over the compiler's
-// rho sources at the landing (`find libs/compiler std -name
-// '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
-// order). Recompute at every compiler landing — the ring's
-// parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 2655346322543045773;
+// the compiler's own version tag lives in vtag.rho — GENERATED
+// by tools/inc-vtag.sh (b-5 cut 1: the one-shot re-key law made
+// mechanical; the file is excluded from its own digest set)
 // I-5 CUT 4b-2 — THE ON-DEMAND SIDECAR DECODE (the parent's, one
 // item at a time): the sidecar's path re-derives from the row's
 // own content key (nkey + sdig + vtag + coarse + the seat byte —
