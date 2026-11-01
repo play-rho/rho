@@ -1166,7 +1166,12 @@ TODO items (in rough value order, none scheduled yet):
   weak_read_arm_test.rho (the elem/field/bind pin rows under
   churn allocations, both roads green; boot bump 66768) + the
   floor row (self 66672) + weak_elem_overwrite's bump re-pinned
-  (66736 -> 66752, the 4-byte cells' allocation shift). TIERS:
+  (66736 -> 66752, the 4-byte cells' allocation shift) + THE
+  STRIDE FIXTURE'S OWN PIN, tests/lang/weak_elem_stride_test.rho
+  (index 1 and 2 reads, the set at index 1 replacing exactly
+  that view; boot bump 66992) + its floor row (self 66944) —
+  the cell law's permanent index >= 1 witness (the coverage gap
+  the defect hid behind: every earlier fixture indexed 0). TIERS:
   selftest 2277/0; suite 460/460; floor 29/29; front 54/54;
   stmt 50/50; wasm 15/15; inc 8/8; ckcache 17/17; the self
   canary byte-HELD. The W.weak row's read-side registration is

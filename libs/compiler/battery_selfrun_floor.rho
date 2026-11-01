@@ -586,6 +586,24 @@ test "the discard law: managed statement-position values release through self" {
     panic("discard_release bump: " + format("{}", r.heap_bump));
   }
 }
+// the weak element CELL LAW through self (the stride find's own
+// pin): one i32 handle lane, width 4 — index 1 and 2 rows (a
+// stride-8 road reads the neighbor's slot), the set at index 1
+// replacing exactly that view (the old one releases, the
+// neighbors stand)
+test "the weak element cell law: width-4 handles at index >= 1 through self" {
+  let r = self_run("tests/lang/weak_elem_stride_test.rho");
+  if !r.ok {
+    panic("weak_elem_stride did not run: " + r.trap);
+  }
+  let want = "i1=22\ni2=33\nset-ok\nn0-still-alive\nn2-alive 33\ndrops=1\n";
+  if r.out1 != want {
+    panic("weak_elem_stride GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  if r.heap_bump != 66944 {
+    panic("weak_elem_stride bump: " + format("{}", r.heap_bump));
+  }
+}
 // the read-arm law through self: weak element and field reads
 // own their wrc +1 (the Retain op routes to k.wretain by the
 // vreg's Weak type) — the scrutinee tail, bind deaths and

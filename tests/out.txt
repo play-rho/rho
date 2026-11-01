@@ -386,6 +386,7 @@ ok   file:tests/lang/walker_word_zero_test.rho
 ok   file:tests/lang/weak_cycle_test.rho
 ok   file:tests/lang/weak_during_drop_test.rho
 ok   file:tests/lang/weak_elem_overwrite_test.rho
+ok   file:tests/lang/weak_elem_stride_test.rho
 ok   file:tests/lang/weak_from_generic_test.rho
 ok   file:tests/lang/weak_keep_exit_test.rho
 ok   file:tests/lang/weak_linger_test.rho
@@ -458,4 +459,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-460/460 passed
+461/461 passed

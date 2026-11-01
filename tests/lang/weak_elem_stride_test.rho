@@ -1,0 +1,105 @@
+// spec: the weak element CELL LAW (the read-arm arc's stride
+// find, pinned): a weak element is ONE i32 handle lane — cell
+// width 4, the Atomic/Shared row's own precedent. Boot sized it
+// 8 through elem_width's elem_size fallthrough while self seated
+// 4: each road internally consistent, every fixture indexed
+// element 0 (where the strides coincide) so nothing caught it —
+// and boot's element-store old-view release (stride 4, correct
+// against the true layout) read the WRONG SLOT at index >= 1,
+// releasing padding bytes as handles. This fixture walks index
+// 1 and 2: pushed views read back their own targets, a set at
+// index 1 replaces exactly that view (the old one releases, the
+// neighbors stand), and the reads stay dead/alive as pinned.
+// exit: 0
+// out: i1=22
+// out: i2=33
+// out: set-ok
+// out: n0-still-alive
+// out: n2-alive 33
+// out: drops=1
+// out: heap: bump=66992
+// probe: heap
+use std.collections.Vec;
+struct Inner {
+  n: i32,
+}
+static mut drops: i32 = 0;
+impl Drop for Inner {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+fn main() -> i32 {
+  let a = Inner { n: 11 };
+  let mut b = Inner { n: 22 };
+  let c = Inner { n: 33 };
+  let mut v: Vec[weak[Inner]] = Vec.default();
+  v.push(weak.from(a));
+  v.push(weak.from(b));
+  v.push(weak.from(c));
+  // the pushed views read back their OWN targets at index 1, 2
+  // (a stride-8 road reads the neighbor's slot here)
+  match v.items()[1].get() {
+    Option.Some(p) => {
+      if p.n != 22 {
+        return 1;
+      }
+      printf("i1={}\n", p.n);
+    },
+    Option.None => {
+      return 2;
+    },
+  }
+  match v.items()[2].get() {
+    Option.Some(p) => {
+      if p.n != 33 {
+        return 3;
+      }
+      printf("i2={}\n", p.n);
+    },
+    Option.None => {
+      return 4;
+    },
+  }
+  // the set at index 1: the OLD view (of b) releases exactly
+  // there, the replacement (of a) stands, the neighbors hold
+  v.set(1, v.items()[0]);
+  b = Inner { n: 222 };
+  match v.items()[1].get() {
+    Option.Some(p) => {
+      if p.n != 11 {
+        printf("set wrote the wrong slot: {}\n", p.n);
+        return 5;
+      }
+      printf("set-ok\n");
+    },
+    Option.None => {
+      printf("set slot reads dead\n");
+      return 6;
+    },
+  }
+  // a stays alive (slots 0 AND 1 both view it); b's old block
+  // died at its overwrite (slot 1's view was replaced first, so
+  // nothing pins it — drops counts it); c's view at slot 2 is
+  // unaffected by the set at 1
+  match v.items()[0].get() {
+    Option.Some(_) => {
+      printf("n0-still-alive\n");
+    },
+    Option.None => {
+      printf("n0-dead\n");
+      return 7;
+    },
+  }
+  match v.items()[2].get() {
+    Option.Some(p) => {
+      printf("n2-alive {}\n", p.n);
+    },
+    Option.None => {
+      printf("n2-dead\n");
+      return 8;
+    },
+  }
+  printf("drops={}\n", drops);
+  return 0;
+}
