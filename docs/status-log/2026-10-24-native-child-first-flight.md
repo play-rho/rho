@@ -152,8 +152,21 @@ THE DISCIPLINE: INC_VTAG re-keyed (2655346322543045773, the
 one-shot law); the I-7 child minted through the wasmtime lane
 (11,607,408 bytes, codesign valid) and parked as the standing
 child; the tracked artifacts byte-stable (inc-pair's cmp green
-over the I-7 child); parkdiff + the edit-cycle row flown over
-the commit as the landing's watches.
+over the I-7 child); parkdiff GREEN over the commit (the roads
+agree at 11,599,872), the edit-cycle row re-flown as the watch.
+THE CLOSING PROFILE (the 23s split, exec-start timestamps):
+check span ≈ 8s / seats+wave < 1s / lower scans ≈ 4s / isel
+scans ≈ 8s / write ≈ 2s — the next levers REGISTERED on the
+split's numbers (the ck replay's dry+apply undo-journal, now
+with a wall estimate; the isel reads' serialization), neither
+rushed in the landing window. THE SESSION'S OWN FIND, kept
+honest: a self-inflicted harness collision — the split profile
+flew while the edit-cycle watch held the same source file, and
+the watch's needle check refused loudly (0 occurrences) before
+any build rode; no store or tree damage (both traps restored),
+the watch re-flown solo. The lesson lands beside the
+selfcli-collision law: ONE flight family owns the working tree
+at a time.
 
 **I-6 — the warm identity (the session's first landing).**
 

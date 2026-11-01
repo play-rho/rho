@@ -887,3 +887,21 @@ named: the cold mint pays
 the seat writes (+34s on a 297s mint), and the store grows one
 small fenced file per item (~2,692 files at tree scale, the
 per-record-file memory law's own shape).
+
+**THE 23s SPLIT (session 110's closing profile, exec-start
+timestamps): startup + load/parse + the ck replay ≈ 8s (the
+check span, `ck-from-cache` 65/66 the first line); the seats
+read + the one-item wave < 1s (the meter and the identity hold
+land inside the same second — the wave skip's own proof); the
+lower fragment scans ≈ 4s (lower-from-cache at +13s); the isel
+fragment scans ≈ 8s (isel-from-cache at +21s, 2,899 fragments —
+the single biggest read body left); the artifact write + tail
+≈ 2s. THE NEXT LEVERS, re-ranked by this split and registered
+for the queue: (a) the check span's dry+apply doubling —
+C-3.1's undo-journal, now carrying a WALL estimate (~3-4s of
+the 8s) beside its memory case; (b) the isel fragment reads'
+serialization — 8s of sequential file IO the fork could ride
+(the wave's own pattern). Both are cuts of the standing queue's
+ordinary size; neither was attempted in the landing session
+(the window's discipline: a rushed cut that reddens is worse
+than a registered one).**

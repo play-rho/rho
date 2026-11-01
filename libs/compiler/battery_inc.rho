@@ -527,6 +527,21 @@ test "inc: the wave seats pre-fill per item and refuse per item (I-7)" {
   if pre5 != items.len() as i32 {
     panic("the restored store pre-filled " + format("{}", pre5 as i64));
   }
+  // the key-narrowing arm: a DIFFERENT coarse folds a different
+  // content key — no file lives at those paths, so NOTHING
+  // pre-fills (the coarse rides the key itself, not just the
+  // belt inside the file; the interface moved = the tree's
+  // shape moved = the deltas are not this build's)
+  let wds6: Vec[Vec[WDelta]] = Vec.default();
+  let sds6: Vec[Vec[SDelta]] = Vec.default();
+  let cds6: Vec[Vec[CDelta]] = Vec.default();
+  let eds6: Vec[Vec[EDelta]] = Vec.default();
+  let mut mask6: Vec[i32] = Vec.default();
+  let _pz6 = seat_presize(items.len(), mut wds6, mut sds6, mut cds6, mut eds6);
+  let pre6 = par.inc_wave_seats_try(items, coarse + 1, mut wds6, mut sds6, mut cds6, mut eds6, mut mask6);
+  if pre6 != 0 {
+    panic("a moved coarse still pre-filled " + format("{}", pre6 as i64) + " items");
+  }
 }
 test "inc: the wave-1 mint persists one record per item plus the manifest" {
   // THE PRODUCTION MINT's own shape: a witness (the helper) then
