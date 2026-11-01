@@ -4569,13 +4569,33 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
             // variant-ctor law's own): let v: Vec[i32] = Vec.default().
             // The generic-ness rides the OWNER's decl (an impl
             // method's own gparams stay empty — the impl's [T]
-            // instantiates the struct's slot)
+            // instantiates the struct's slot). THE TEMPLATE GUARD
+            // (boot's generic_ctx twin): inside a generic body the
+            // want-driven registration would seat a VAR-KEYED
+            // instance (default$T over a bare var) that the
+            // lowerer then refuses ("this element kind rides a
+            // later wave") — templates pass the GENERIC fn through
+            // and never register; the clone's re-check seats the
+            // concrete instance its own want carries
             if ts.decl.gparams.len() > 0 {
               match want {
                 Option.Some(w) => {
                   match w {
                     Ty.App(wname, wargs) => {
                       if wname == aname && len(wargs) == ts.decl.gparams.len() {
+                        if ck.cur_gps.len() > 0 {
+                          // the template ctx: NO registration (a
+                          // var-keyed instance never lowers); the
+                          // ret's Self takes the want's shape so
+                          // the annotation compares green — the
+                          // clone's re-check seats the concrete
+                          // instance its own want carries
+                          let mut snames: Vec[string] = Vec.default();
+                          snames.push("Self");
+                          let mut stys = make([]Ty, 1, w);
+                          let subr = ty_gsub(arets.get(0).get(), snames, stys);
+                          arets.set(0, subr);
+                        } else {
                         // the owner's own variables, receiver-args
                         // shape — the SelfT ret binds the instance
                         // inside the clone (instantiate_with's own
@@ -4598,7 +4618,8 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
                         // the tree has no node identity), the one
                         // body-level mutation the walk applies
                         ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 1, ty: w, aux: 0, text: "" });
-                        return w;
+                          return w;
+                        }
                       }
                     },
                     _ => {},

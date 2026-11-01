@@ -993,8 +993,13 @@ TODO items (in rough value order, none scheduled yet):
   cycle guards, and the first attempt HUNG the checker (the
   occurs-check discipline is the real work — a binding chain
   through the recursive arms, not the 8-deep deref loop);
-  (4) SELF'S default$T LOWERING (the bare-var element make —
-  elem_width_of's open-var case); (5) THE ZERO-ARG FREE-FN WANT —
+  (4) LANDED session 114's window tail (2026-11-02): self's
+  associated-call §25 want-rebind gained boot's TEMPLATE GUARD —
+  inside a generic body the rebind skips the registration (the
+  ret's Self takes the want's shape via ty_gsub; the clone's
+  re-check seats the concrete instance), and default$T never
+  registers — the generic_annotation fixture's vec_mk row rides
+  both roads green; (5) THE ZERO-ARG FREE-FN WANT —
   mk() at want Vec[weak[Inner]] reads "cannot infer": the §25
   want-rebind requires the fn's OWNER (associated ctors), a free
   generic fn has none — the ret-unify arm of the landed (2) is

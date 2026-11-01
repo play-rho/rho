@@ -879,3 +879,23 @@ the S1.3-scale rework the row always named. The 2026-10-31
 flight's lesson (a rushed half-conversion reverts) stands; the
 inventory is CUT 1's map. The probe re-verified RED at /tmp
 (drops=0, both roads' leak law byte-identical).
+
+### Session 114 (cont., 2026-11-02, 05:0x-): RUNG (4) LANDED — self's template guard on the §25 associated want
+
+The var-keyed-instance wall fell: self's associated-call road
+(§25's want-rebind, check/lib.rho) instantiated the owner's
+instance from the want WITHOUT boot's generic_ctx guard — inside
+a generic body the want's VAR element registered default$T, and
+the lowerer refused it ("this element kind rides a later wave").
+THE FIX mirrors boot's template law whole: inside a generic body
+(cur_gps non-empty) the rebind SKIPS the registration — the ret's
+Self takes the want's SHAPE (ty_gsub Self := w) so the
+annotation compares green, the generic fn passes to the emit
+whole, and the CLONE's re-check seats the concrete instance its
+own want carries. tests/lang/generic_annotation_test.rho REGAINS
+its vec_mk row (the want-driven default + push + read inside the
+generic body — both roads green, "vec-passes 3"). The neighbors
+hold: vn4 green on self (the permissive-fallthrough push), za
+still refuses cleanly (rung 5's node plumbing unlanded). TIERS:
+selftest 2277/0; suite 464/464; floor 31/31; front 54/54; inc
+8/8; ckcache 17/17; canary HELD; vtag re-keyed.

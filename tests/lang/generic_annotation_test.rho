@@ -13,9 +13,20 @@
 // behind this fixture's trimmed rows).
 // exit: 0
 // out: tvar-passes 7
+// out: vec-passes 3
+use std.collections.Vec;
 fn tvar_id[T](v: T) -> T {
   let y: T = v;
   return y;
+}
+fn vec_mk[T](v: T) -> Vec[T] {
+  // the want-driven default inside the generic body: the
+  // annotation drives the element (the template guard — the
+  // var-keyed instance never registers; the clone's re-check
+  // seats the concrete one)
+  let mut out: Vec[T] = Vec.default();
+  out.push(v);
+  return out;
 }
 fn main() -> i32 {
   let n = tvar_id(7);
@@ -23,9 +34,17 @@ fn main() -> i32 {
     return 1;
   }
   printf("tvar-passes {}\n", n);
-  // the nested-weak annotation row (Vec[weak[T]]'s let + return)
-  // rides behind self's lowering refusal of default$T — the
-  // registered wall; boot's road is pinned by the diag-free check
-  // of the same shape in the roadmap row
+  let mut v = vec_mk(3);
+  if v.len() != 1 {
+    return 2;
+  }
+  match v.items()[0] {
+    3 => {
+      printf("vec-passes {}\n", v.items()[0]);
+    },
+    _ => {
+      return 3;
+    },
+  }
   return 0;
 }
