@@ -626,3 +626,16 @@ POST wats, kept in /tmp): Vec.set k.wrelease 1 → 2, the arm's
 one call, one line each — the ad-hoc grep dance that cost half an
 hour is now a tool invocation. The read-side design row's
 prerequisite is seated.
+
+### Session 113 (cont., 2026-11-02, 06:0x-): the census tool's FIRST LIVE USE — the read road's under-count, numbered
+
+A two-read fixture (one bound weak element read, one discarded
+temp, a get-peek) through the self road: read_two counts
+wretain=1 / wrelease=7 — NET MINUS SIX wrc per call. The read-
+side question is no longer a design nuance; it is a live under-
+count (leak-class: wrc driven negative through the unsigned
+reclaim gate, blocks never return). The suspected seat: the
+[]weak SLICE value's death lane (items() returns a borrow; the
+discard law may be treating the slice's element kind as a weak
+VALUE). Registered with the numbers in the W.weak row; the fix
+is a docs-first census-balanced arc, not a rushed arm.

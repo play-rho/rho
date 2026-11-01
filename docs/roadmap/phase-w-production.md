@@ -1031,7 +1031,22 @@ TODO items (in rough value order, none scheduled yet):
   likely answer) with the churn cost measured, or borrow-reads
   with the discard lane narrowed; decide docs-first with the
   census in hand, then land with a self-store fixture pinned
-  whole. THE CENSUS TOOL
+  whole. THE CENSUS, TAKEN
+  (the same closing hour, the tool's first live use): a two-read
+  fixture (one bound element read, one discarded temp, a get-
+  peek) counts read_two at wretain=1 / wrelease=7 on the self
+  road — NET MINUS SIX wrc per call, a live under-count far past
+  the self-store question (the suspected seat: the []weak SLICE
+  VALUE's death — items() returns a borrow whose discard lane may
+  be treating the slice's element kind as a weak VALUE, releasing
+  per death what no read retained; the bound read and the temp
+  both flow through items()). The design row now carries numbers:
+  the read road must be census-balanced (wretain == wrelease over
+  any fixture) before ANY read-arm law is chosen; the under-count
+  is leak-class (wrc negative through the unsigned gate — blocks
+  never reclaim), not use-after-free, per the reclaim gate's
+  arithmetic.
+  THE CENSUS TOOL
   LANDED (same session): tools/watcensus.py — per-fn kernel-call
   counts over a .wat (or --totals), owning both index traps
   (imports first in the index space; suffix-based fn matching);
