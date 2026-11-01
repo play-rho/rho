@@ -41,6 +41,27 @@ fn main() -> i32 {
       printf("unlink of an absent path answered non-negative\n");
       return 4;
     }
+    // the edge rows: unlinking a freshly-made DIRECTORY refuses
+    // (the unlink-not-rmdir semantics, the raw negative errno
+    // class — the empty dir lingers in this throwaway cwd, the
+    // harness's own cleanup), and a path over the 4096 cap
+    // answers -1 exactly (the fail cell — the seat's own cap law,
+    // the io family's shared window discipline)
+    let md = process.mkdir("unlink-e2e.dir", 493);
+    if process.unlink("unlink-e2e.dir") >= 0 {
+      printf("unlink of a directory answered non-negative\n");
+      return 6;
+    }
+    let mut longp = "";
+    let mut k: i32 = 0;
+    while k < 4200 {
+      longp = longp + "x";
+      k = k + 1;
+    }
+    if process.unlink(longp) != -1 {
+      printf("the over-cap path never hit the fail cell\n");
+      return 7;
+    }
   } else {
     // the wasm road's refusal-by-value witness (native103's own
     // law): the seat answers -1, never a trap

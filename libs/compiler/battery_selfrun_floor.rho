@@ -559,11 +559,11 @@ test "W.weak: the peek keep dies on every exit — the return, the break, exactl
   if !r.ok {
     panic("weak_keep_exit did not run: " + r.trap);
   }
-  let want = "ret-dead drops=1\nbrk-dead drops=2\nsurvivor-ok drops=3\n";
+  let want = "ret-dead drops=1\nbrk-dead drops=2\nsurvivor-ok drops=3\ncont-dead drops=4\nnested-ok drops=5\n";
   if r.out1 != want {
     panic("weak_keep_exit GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 66208);
+  assert(r.heap_bump == 66656);
 }
 // W.weak's third find, second half through self: the slice
 // element overwrite releases the OLD view's wrc (the field

@@ -1014,6 +1014,31 @@ TODO items (in rough value order, none scheduled yet):
   fn — tonight's ad-hoc greps mis-mapped fn indices twice; the
   import offset and the beside-source/beside-output wat split
   are the two traps).]
+  [THE READ-SIDE QUESTION REGISTERED (session 113's closing audit,
+  2026-11-02): the weak-element READ road yields a BORROW where
+  the rc road retains-on-read — emit_index's plain-load else (and
+  self's twin) never wretains a weak element read, while rc
+  element reads take k.keep_of (and discarded TY_WEAK temps
+  already WRELEASE at emit_discard_value). The shape this leaves
+  unbalanced: v.set(0, v.items()[0]) — the store's old-view
+  release (tonight's arm) has no matching read-side wretain, so
+  the self-store under-counts wrc by one, the premature-reclaim
+  class; and any DISCARDED weak element read temp double-
+  decrements unless reads retain. NOT runtime-proven tonight (the
+  reuse that would expose it is nondeterministic; the census tool
+  below is the prerequisite witness). THE DESIGN ROW: which side
+  is the law — wretain-on-read (the rc road's symmetry, the
+  likely answer) with the churn cost measured, or borrow-reads
+  with the discard lane narrowed; decide docs-first with the
+  census in hand, then land with a self-store fixture pinned
+  whole. THE COVERAGE BATCH beside this registration (same
+  session): native104 gains the directory-refusal and over-cap
+  fail-cell rows (the live column through the re-minted child,
+  11,674,928 bytes); weak_keep_exit gains the CONTINUE path (the
+  jump release's to-header branch) and the NESTED-peeks row (the
+  keep-band discipline — the inner join releases the inner keep
+  first); both roads' bumps AGREE at 66656 (the roads converge on
+  this fixture); the battery row re-pinned.]
   [CUT 2's enum-payload half REGISTERED docs-first 2026-10-31,
   session 104 — THE S1.3 RETIREMENT: the ownership lattice, the
   cut ladder, and the one-consistency argument that makes the

@@ -585,3 +585,32 @@ follow-up: the census as a standing TOOL (a watdiff-mode kernel-
 call counter — tonight's ad-hoc greps mis-mapped fn indices
 twice: the import offset and the beside-source/beside-output wat
 split are the two traps).
+
+### Session 113 (cont., 2026-11-02, 05:2x-): the session's close — GATE GREEN whole, the canary re-pin, the fresh child, and the coverage batch with the read-side registration
+
+THE FULL GATE ran twice tonight: the first caught the self
+canary byte drift af1b923 owed (the seed carries a weak.get
+match at seed.rho:63 — the peek-keep emission moved the SELF seed
+lawfully, 25189 → 25188; the BOOT seed rebuilt BYTE-IDENTICAL,
+its emission shape unchanged) — refreshed through the gate's own
+determinism discipline and re-flown: **GATE GREEN whole** (selftest
++ suites + white-box + canary + fmt + 245 validated binaries +
+wasmtime corpus + the map + dump determinism + port map + the
+three parity legs + fuzz + docs + the native ring CI form +
+childcanary + inc-pair x18). THE FRESH CHILD re-minted from the
+final tree (11,674,928 bytes, the vintage bake riding) and the
+inc-pair re-flown GREEN x18 over it; native104's live column
+re-run through it. THE COVERAGE BATCH: native104 gains the
+directory-refusal and over-cap fail-cell rows (the negative
+edges of the seat); weak_keep_exit gains the CONTINUE path (the
+jump release's to-header branch — green both roads) and the
+NESTED-peeks row (the keep-band discipline, the inner join
+releasing the inner keep first — green both roads, the roads'
+bumps AGREEING at 66656); the inc-vtag tool's absent-file
+regeneration edge proven beside. THE READ-SIDE QUESTION
+REGISTERED (the closing audit's find): the weak-element READ
+road yields a BORROW where the rc road retains-on-read — the
+self-store shape under-counts wrc by one and discarded weak
+element temps double-decrement; a design row (which side is the
+law), blocked on the census TOOL registration. TIERS at close:
+selftest 2277/0; the suite 455/455; battery_selfrun_floor 27/27.
