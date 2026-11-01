@@ -898,10 +898,15 @@ fragment scans ≈ 8s (isel-from-cache at +21s, 2,899 fragments —
 the single biggest read body left); the artifact write + tail
 ≈ 2s. THE NEXT LEVERS, re-ranked by this split and registered
 for the queue: (a) the check span's dry+apply doubling —
-C-3.1's undo-journal, now carrying a WALL estimate (~3-4s of
-the 8s) beside its memory case; (b) the isel fragment reads'
-serialization — 8s of sequential file IO the fork could ride
-(the wave's own pattern). Both are cuts of the standing queue's
-ordinary size; neither was attempted in the landing session
-(the window's discipline: a rushed cut that reddens is worse
-than a registered one).**
+C-3.1's undo-journal — LANDED session 111 (2026-11-01): the
+replay walks ONCE, every mutation journaled, a mid-walk
+refusal unwinds LIFO and the ck growth pops to entrance marks;
+the A/B flight over the same healed tree, the child the only
+variable — cycle 25s (the I-7 child) → 21s (the C-3.1 child),
+the ~3-4s WALL estimate confirmed whole, the byte law green
+over each child's own cycle==cold, and the dry pass's overlays
+plus the divergence refusal class deleted with it
+(check-cache.md's C-3.1b row carries the landing); (b) the isel
+fragment reads' serialization — 8s of sequential file IO the
+fork could ride (the wave's own pattern) — THE QUEUE'S LIVE
+HEAD. Both are cuts of the standing queue's ordinary size.**

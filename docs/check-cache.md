@@ -260,9 +260,10 @@ residual profile RE-RANKS the levers: the load/parse family
 post-fix check-side samples on the mint road) is now the check
 span's biggest body — C-4's parked AST codec half moves to the
 front of the queue, exactly the decision gate this section
-registered; the dry+apply doubling (C-3.1's undo-journal) is now a
-memory lever first (the stamping work itself is cheap), and the
-forked-brood wait is mint-road only.
+registered; the dry+apply doubling was C-3.1's undo-journal
+(**LANDED session 111, below — the replay walks once, the cycle
+column −4s at tree scale**), and the forked-brood wait is
+mint-road only.
 
 **Cut 2, same session — THE PROBE CACHE: the load path's whole-file
 existence probes.** modsys's `readable()` reads the ENTIRE file to
@@ -634,10 +635,46 @@ shape: ckcache off = today's byte-identical road).
   hundreds of thousands of transients at tree scale). The child
   re-minted; THE HIT ROAD PASSES — ck-from-cache (66 of 66),
   peak 1.75GiB, ~290MB headroom. The registered next levers if
-  the tree outgrows the window again: the dry-pass undo-journal
-  (halves the replay's transients) or raising the ceiling
+  the tree outgrows the window again: raising the ceiling
   itself (a kernel-constant change; every artifact's bytes move,
-  the whole ring re-flights).
+  the whole ring re-flights) — the dry-pass undo-journal below
+  LANDED and closed its line.
+  **C-3.1b LANDED 2026-11-01 (session 111) — THE UNDO JOURNAL:
+  the replay walks ONCE.** The dry+apply doubling is deleted
+  whole: the walk is the apply pass (the pass every byte law
+  already proved), every mutation JOURNALED — the impl.methods
+  pushes, the syms fns puts (load-bearing: check_graph pre-mints
+  every module's table, so an unwound put must leave no trace),
+  the receiver/param/ret pins, and the four stamp kinds — and a
+  mid-walk refusal UNWINDS through the journal LIFO (later
+  mutations may read earlier ones' state; restoring backwards
+  reproduces the walk's own dependency order) with the ck-level
+  growth (ginsts/statics/tests/warns) popped to entrance marks,
+  `rec_replay_unwind` the one all-or-nothing seat the production
+  loop and the battery's unwind row both drive. The dry pass's
+  own machinery died with it — the VirtMem/PendingTy overlays
+  (unreachable loops over an always-empty vec on the single-pass
+  road) and the dry/apply DIVERGENCE refusal class (a walk
+  cannot diverge from itself; the loud refusal arm deleted). The
+  entries hold node handles beside captured old values; the
+  vec-replacing stamps (texprs/segs) assign fresh vecs, so the
+  captures survive alias-or-copy. THE PIN: battery_ckcache's
+  unwind row — the dep record's last node row rotted to a span
+  no tree carries (the refusal lands at the applied-check, AFTER
+  the member push, the syms put and the stamps journaled), the
+  seat unwinds, and the GOOD record then rides the unwound ck
+  exactly as it rode a never-touched one (dump, registry and
+  tables equal, both lanes strictly in g.modules order). THE
+  FLIGHT (A/B, tree scale, the same healed tree, the child the
+  only variable): A (the I-7 child) cycle 25s / cold 244s; B
+  (the C-3.1 child, minted through the wasmtime lane,
+  11,607,552 bytes, codesign valid) cycle **21s** / cold 241s —
+  **−4s, the registered ~3-4s estimate confirmed**, ck 65/66,
+  the byte law green over each child's own cycle==cold. The
+  test's own finds ride the log: `u8` is a type name and cannot
+  bind (the battery's load refusal caught it), and
+  `dec_recs_of` ALIASES the ck's collected rows — a second
+  decode shares storage, so the rot rode its own cold ck.
 - **C-4 — THE SEAT (the timing cut).** **CUT 1 LANDED 2026-10-30
   (session 101) — the handshake's data seat + THE EDIT-CYCLE
   TIMING ROW as a standing tool**: the manifest carries the

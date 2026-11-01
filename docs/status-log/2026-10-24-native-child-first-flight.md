@@ -283,3 +283,58 @@ The phase-N row's CUT 4 paragraph is corrected to the verdict;
 the row's next flight is the perf queue's (see session 106's
 re-rank), not a hunt for a growth that no arm can find.
 
+
+### Session 111 (2026-11-01, 12:25-): C-3.1b — THE UNDO JOURNAL landed: the ck replay walks once, the edit cycle 25s → 21s
+
+The session opened on the uncommitted C-3.1 sketch (rec_replay's
+dry+apply doubling replaced by a journaled single pass) and
+reviewed it to landing shape. The review's own finds, all fixed
+in the landing: (1) the dry pass's VIRTUAL MACHINERY was dead
+code on the single-pass road — `VirtMem`, `PendingTy`,
+`pending_has`, the `virt`/`pend` locals and four virt-lookup
+loops were unreachable (loops over an always-empty vec; the
+materialized-member mints seat through the pushed clone itself,
+`find_decl_by_key` reading the impl methods the push already
+seated) — deleted whole with the stale dry-pass comment blocks;
+(2) the eight mega-literal journal pushes collapsed onto one
+`undo_seat` constructor (one literal, not eight per site); (3)
+the marks/unwind block inside `replay_rows` extracted as
+`rec_replay_unwind` — the one all-or-nothing seat the
+production loop AND the battery drive, no duplicated logic; (4)
+the syms fns put is LOAD-BEARING to journal (check_graph
+pre-mints every module's table; an unwound put must leave no
+trace or the cold walk resolves through a dead clone); (5) `u8`
+is a type name and cannot bind — the battery's load refusal
+caught it before any child flew.
+
+THE PIN, new: battery_ckcache's unwind row — the dep record's
+last node row rotted to a span no tree carries (the refusal
+lands at the applied-check, AFTER the member push, the syms put
+and the stamps journaled), the seat unwinds, and the GOOD record
+then rides the unwound ck exactly as it rode a never-touched one
+(dump, registry and tables equal; both lanes strictly in
+g.modules order). The row's own find: `dec_recs_of` ALIASES the
+ck's collected rows — a second decode shares storage, the rot
+leaked into the good copy through the alias and the first flight
+refused honestly; the rotted copy now rides its own cold ck.
+
+THE FLIGHT (A/B, tree scale, the same healed tree, the child the
+only variable; the C-3.1 child re-minted through the wasmtime
+lane — 11,607,552 bytes, codesign valid): A (the I-7 child)
+cycle 25s / cold 244s; B (the C-3.1 child) cycle 21s / cold
+241s — **−4s, the registered ~3-4s estimate confirmed**, ck
+65/66 both rows, the byte law green over each child's own
+cycle==cold. The A/B warm columns are not comparable (A's paid a
+full store self-heal after the battery runs disturbed build/ck;
+B's rode A's fresh heal) — the cycle column is the measurement,
+named honestly. The dry/apply divergence refusal class died with
+the journal (a walk cannot diverge from itself;
+ck_from_ckstore's loud-refusal arm deleted).
+
+Gates: battery_ckcache 17/17 (the new row), selftest 2277/0,
+suites 453/453, the full 2b battery set green (20 files), the
+child re-parked as the standing child. Docs: check-cache.md's
+C-3.1b row + §6 lever text, incremental.md §10's lever (a)
+closed. The queue's live head is now the isel fragment reads'
+serialization (8s of sequential IO; measure the probe's
+read-vs-serialize split before cutting).

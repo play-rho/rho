@@ -38,6 +38,7 @@ use driver.ser_u64;
 use driver.ser_str;
 use driver.dump_types_of;
 use check.targs_key;
+use battery_stmt.str_contains;
 use std.wasm.f64_bits;
 // ---- the fixture tree (battery_front's ckb form: files under
 // build/, the importer's dir resolves the dep) -----------------------------
@@ -823,7 +824,7 @@ test "ckcache: the replay equals the cold walk (dump byte-equal, registry, table
     while mi < g2.modules.len() {
       let m2 = g2.modules.get(mi).get();
       let rec = recs.get(mi).get();
-      match ckcache.rec_replay(ck2, m2, rec, false) {
+      match ckcache.rec_replay_unwind(ck2, m2, rec) {
         Result.Ok(c3) => {
           ck2 = c3;
         },
@@ -959,11 +960,161 @@ test "ckcache: the replay equals the cold walk (dump byte-equal, registry, table
   };
   let mut ck3 = c03;
   ck3.consts.put("have_threads", CVal.VB(false));
-  match ckcache.rec_replay(ck3, g3.modules.get(0).get(), recs.get(1).get(), false) {
+  match ckcache.rec_replay_unwind(ck3, g3.modules.get(0).get(), recs.get(1).get()) {
     Result.Ok(_) => {
       panic("a foreign record replayed (the module guard is broken)");
     },
     Result.Err(_) => {},
+  }
+}
+// C-3.1's own row: a mid-walk refusal (a node row whose seat no
+// tree carries — the refusal lands AFTER the member push, the
+// syms put and the stamps journaled) unwinds to the pristine
+// state, proven by the replay that follows: the GOOD record rides
+// the unwound ck exactly as it rode a never-touched one (dump,
+// registry and tables equal)
+test "ckcache: the undo journal unwinds a mid-walk refusal to the pristine tree" {
+  ckt_seed();
+  let cold = ckt_ck();
+  let recs = match ckcache.dec_recs_of(cold) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("ckt recs: " + e);
+    },
+  };
+  let mut dep_i: usize = 0;
+  {
+    let mut i: usize = 0;
+    while i < recs.len() {
+      if recs.get(i).get().mod_path == "build/ckt_dep.rho" {
+        dep_i = i;
+      }
+      i = i + 1;
+    }
+  };
+  if recs.get(dep_i).get().nodes.len() == 0 {
+    panic("the dep record carries no node rows (the journal would be empty)");
+  }
+  // LANE A (the control): fresh graph, the good dep record rides
+  // first, then main — the pristine road's own dump
+  let gA = match modsys.load("build/ckt_main.rho") {
+    Result.Ok(g) => g,
+    Result.Err(e) => {
+      panic("ckt load A: " + e);
+    },
+  };
+  let mut ckA = match check.check_graph(gA) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("ckt graph A: " + e);
+    },
+  };
+  ckA.consts.put("have_threads", CVal.VB(false));
+  {
+    let mut mi: usize = 0;
+    while mi < gA.modules.len() {
+      match ckcache.rec_replay_unwind(ckA, gA.modules.get(mi).get(), recs.get(mi).get()) {
+        Result.Ok(c2) => {
+          ckA = c2;
+        },
+        Result.Err(e) => {
+          panic("ckt replay A: " + e);
+        },
+      }
+      mi = mi + 1;
+    }
+  };
+  // LANE B (the unwind): the dep record's LAST node row rotted to
+  // a span no node carries — every earlier row stamps, the walk
+  // refuses at the applied-check (the journal holds the member
+  // push, the syms put and the stamps), the seat unwinds, and the
+  // GOOD record must then ride exactly as it rode lane A
+  let gB = match modsys.load("build/ckt_main.rho") {
+    Result.Ok(g) => g,
+    Result.Err(e) => {
+      panic("ckt load B: " + e);
+    },
+  };
+  let mut ckB = match check.check_graph(gB) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("ckt graph B: " + e);
+    },
+  };
+  ckB.consts.put("have_threads", CVal.VB(false));
+  // the rotted copy rides its OWN cold ck: dec_recs_of ALIASES the
+  // ck's collected rows (a second decode shares the storage — the
+  // first flight proved it, the rot leaking into the good copy),
+  // so the rot needs a source no lane shares; the replay itself
+  // stays strictly in g.modules order: at the dep's seat the
+  // rotted record refuses, the seat unwinds, and the GOOD record
+  // rides the same position
+  let coldB = ckt_ck();
+  let recsB = match ckcache.dec_recs_of(coldB) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("ckt recs B: " + e);
+    },
+  };
+  let nl = recsB.get(dep_i).get().nodes.len();
+  recsB.get(dep_i).get().nodes.get(nl - 1).get().off = 4294967295;
+  {
+    let mut mi: usize = 0;
+    while mi < gB.modules.len() {
+      if mi == dep_i {
+        let refused = match ckcache.rec_replay_unwind(ckB, gB.modules.get(mi).get(), recsB.get(mi).get()) {
+          Result.Ok(_) => {
+            panic("the rotted record rode (the seat check is broken)");
+          },
+          Result.Err(e) => {
+            e
+          },
+        };
+        if !str_contains(refused, "never found its seat") {
+          panic("the refusal was not the applied-check's own (got: " + refused + ")");
+        }
+        match ckcache.rec_replay_unwind(ckB, gB.modules.get(mi).get(), recs.get(mi).get()) {
+          Result.Ok(c3) => {
+            ckB = c3;
+          },
+          Result.Err(e) => {
+            panic("the good record refused after the unwind (the tree is not pristine): " + e);
+          },
+        }
+      } else {
+        match ckcache.rec_replay_unwind(ckB, gB.modules.get(mi).get(), recs.get(mi).get()) {
+          Result.Ok(c4) => {
+            ckB = c4;
+          },
+          Result.Err(e) => {
+            panic("ckt replay B: " + e);
+          },
+        }
+      }
+      mi = mi + 1;
+    }
+  };
+  // THE COMPARE: dump, registry seats, tables — lane B's unwound
+  // road equals lane A's pristine road whole
+  if dump_types_of(ckB) != dump_types_of(ckA) {
+    panic("the unwound lane's type dump diverged from the pristine lane's");
+  }
+  if ckB.ginsts.len() != ckA.ginsts.len() {
+    panic("the unwound lane's registry drifted (" + format("{}", ckB.ginsts.len() as i64) + " vs " + format("{}", ckA.ginsts.len() as i64) + ")");
+  }
+  {
+    let mut i: usize = 0;
+    while i < ckA.ginsts.len() {
+      let a = ckA.ginsts.get(i).get();
+      let b = ckB.ginsts.get(i).get();
+      if a.clone.name != b.clone.name || a.home.path != b.home.path || targs_key(a.targs) != targs_key(b.targs) {
+        panic("the unwound lane's registry seat " + format("{}", i as i64) + " drifted");
+      }
+      i = i + 1;
+    }
+  };
+  if ckB.statics.len() != ckA.statics.len() || ckB.tests.len() != ckA.tests.len() || ckB.warns.len() != ckA.warns.len() {
+    panic("the unwound lane's statics/tests/warns tables drifted");
   }
 }
 test "ckcache: the gate (mint on cold, hit on the second pass, miss on a moved key)" {
