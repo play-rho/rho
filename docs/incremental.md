@@ -725,3 +725,136 @@ discipline whole (bytes x4), the inc-pair fixture ladder, and
 the tree-scale pair re-flown; a battery row pinning the
 fragment-direct law (a full hit with the IR payloads stripped
 from the records' tag-1 bodies — the scan's skip law).
+
+## 9. I-6 — THE WARM IDENTITY ON THE EDIT ROAD (the ~815MB parent decode's last road)
+
+**REGISTERED + FLOWN 2026-11-01 (session 109), measurement-first.**
+Session 106's re-rank named the lever: the edit cycle's remaining
+floor is the parent-side IR decode — NOT key breadth (the caches
+miss exactly the edited fn). The flight over the standing tree
+found the SEAT of the degradation: `inc_frag_try`'s skip road
+(I-5 4b-2's fragment-direct read) is armed by `warmhit`, and
+`warmhit` was wired to the CK GATE's pass (`inc_hit`), not to the
+identity the skip road's own proof names. The warm gate folds the
+WHOLE-GRAPH digest (every module's source), so ANY body edit —
+the edit-cycle row's own case, table-neutral and coarse-neutral —
+degrades EVERY record read to the whole-decode road: the parent
+decodes 2,687 records' tag-1 bodies plus their rewrite sidecars
+whole, the ~815MB floor's own seat (C-3.1's ceiling map). The
+identity the stub road rides — "a warm-digest hit is a
+mint-identity proof for the tables" — HELD the whole time:
+`inc_state_digest` (tables ‖ the coarse fold only) is untouched
+by an fn-body edit; only the gate's graph fold saw it.
+
+THE CUT: `inc_warm_digest_stored` — the stored warm digest with
+NO graph gate (the fence and the vtag held byte-for-byte from
+`inc_warm_try`'s own law; road, park, item count and the graph
+digest read past, gated on none), captured THE MOMENT THE GATE
+MISSES and BEFORE the miss road's own mint rewrites the file (the
+ordering is the soundness seat: a probe at the read seat would
+compare today's freshly-minted digest against itself — a
+tautology arming the stubs on table-moving edits too; found at
+the desk before any flight). The arming test: the PRE-MINT stored
+digest equals THIS build's `inc_state_digest` (computed over the
+same final tables the replay produced) → `warmhit2` arms the skip
+scans, the stub road rides, the remap is a no-op by proof, and
+the fdig/eqs/hsh belts ARM with it (they key on the identity, and
+the identity held — a drift there is the loud refusal it always
+was). The stub road's own detection is structural (`rw_stubs`:
+any empty-blocks fn), so the synth tail, the pool rows-road, the
+on-demand sidecar decode and the seq-fallback refusal all follow
+the content, no wiring of their own.
+
+THE INVARIANT the gate rides: the warm file's digest is the state
+under which every currently-hitting record's baked ids were last
+verified or rebased (records re-mint on the miss roads, persist
+on the identity roads, and a record from a divergent state can
+only hit while its module source matches — the warm digest is the
+store's guarantee date). A stale-vtag or rotten file never
+testifies (the fence and the vtag ride the probe).
+
+THE PIN: battery_inc's new row — mint → probe equality; a
+one-byte body rot → the fence refuses (0); the empty store → 0;
+the restore recovers; the store left coherent. 7/7 green.
+
+THE FLIGHT (the A/B row over the SAME tree, the child the only
+variable; flown 2026-11-01, session 110): **the wall is FLAT and
+the win is MEMORY — measured, not assumed.** A (the parked HEAD
+child, no probe): cycle 92-93s, peak RSS 1,523,187,712
+(1.42GiB). B (the I-6 child, minted through the wasmtime lane
+from the I-6 tree): warm 297s (a full re-mint — the re-keyed
+vtag self-heals, the expected one-time cost), cycle 91-92s, peak
+RSS **1,369,718,784 (1.28GiB) — the edit road's peak DROPS
+153,468,928 bytes ≈ 146MiB (−10.1%)**, the identity arming live
+in the meters ("warm-identity hold (2688 items ride the skip
+scans)", lower 2687/2688, isel 2895/2896) and the byte law GREEN
+(cycle == cold byte-identical, twice over two independent
+heal→edit→cycle→cold sequences; the fixture pair whole —
+inc-pair byte law x18 over the I-6 child; and the A/B artifacts
+byte-identical to EACH OTHER — the two compiler vintages agree
+on the edited tree's bytes, the strongest form the law takes).
+
+THE WALL CORRECTION (the cut's own thesis, corrected by its own
+flight): the ~815MB decode was always a MEMORY floor (C-3.1's
+ceiling map said exactly this), and at native sequential read
+speed it costs ~2-4s of wall — the identity saves nothing the
+dev can feel. THE PHASE ATTRIBUTION (timestamped stderr, both
+children the same shape): the check gate exits at +0s, the
+warm-identity test lands at +70s, the skip scans complete by
++74s — **the edit cycle's wall floor is `par_warm_wave` itself:
+the miss road's OWN full-tree mint of the warm streams (all
+2688 items walked so the NEXT build's gated read can ride),
+which the identity correctly does not skip (the streams are the
+mint's output, not its input).** The next lever this names —
+registered as I-7's shape below — is the WAVE SKIP: per-item
+keyed delta streams (the row keys already exist; the deltas
+would sit keyed beside them), so a one-fn edit re-waves exactly
+its own item and replays the other 2687 from the store — the
+edit cycle then rides ~(root's wave + scans + write) ≈ the
+15-20s class, the 4-5x the ledger's dev seat wanted.
+
+THE FIRST-FLIGHT RED WITNESS (held honestly, the CUT 4 verdict's
+own shape): the FIRST B flight's byte law FAILED once (cycle ≠
+cold; the artifacts died with the harness's tmp trap). Every
+reconstruction since is GREEN: repro #1 over a clean
+single-provenance store, repro #2 over the exact precondition
+replayed (the interpreted battery's fixture rows seeded into
+both stores under the same vtag — the only store state the first
+flight provably rode), the fixture pair, and the cross-child A/B
+above. The condition is unidentified — the honest limit; the
+standing watches (this row's byte law, the pair, parkdiff)
+re-arm at every landing.
+
+THE STALE-SOUP WITNESS (registered beside this cut in
+check-cache.md §7): the baseline's first flight ran over a
+three-vintage store (a working-tree par.rho edit without the
+one-shot vtag re-key) and the BYTE LAW caught it — cycle drifted
+from cold with every per-key fence green. The re-key discipline is the
+fence for that class; the row is the tripwire.
+
+## 10. I-7 (REGISTERED, session 110) — THE WAVE SKIP: per-item keyed delta streams
+
+I-6's flight named the edit cycle's wall floor: `par_warm_wave`
+— the miss road mints the warm streams by walking ALL items
+(+70s of the 92s cycle at tree scale), because the streams live
+keyless inside the monolithic `build/inc/warm` body; a gate miss
+(the graph digest — ANY source edit) re-mints them whole. THE
+SHAPE: the four per-ordinal delta segments move OUT of the warm
+body into per-item keyed seats beside the rows (the same
+nkey+sdig+vtag+coarse content key the record read already
+resolves; the warm file keeps the header gate, the state digest,
+and a per-ordinal key manifest of its own). The miss road then
+re-waves EXACTLY the items whose keys moved (the edit's own
+fn), replays the other ordinals' deltas from their keyed seats,
+applies them through the same `par_warm_replay`, and mints the
+survivor list back — the streams' content for a hitting ordinal
+is a pure function of its item (the same purity the record rows
+already ride). THE IDENTITY COMPOSES: I-6's state-digest
+equality is the proof the replayed tables are the mint's own,
+so the wave skip and the skip scans arm together on one
+compare. The acceptance bar: the edit cycle's wall at tree
+scale (the ~15-20s class — root's wave + scans + write) with
+the byte law x2 over the SAME sequences this row flies, the
+fixture pair whole, and the peak no worse than I-6's 1.28GiB
+(the wave's own transients fall away for 2687 of 2688 items —
+a second memory win rides the same cut).

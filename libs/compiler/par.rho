@@ -345,11 +345,26 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                 // and the store is never consulted there
                 let mut inc_hit: u64 = 0;
                 let mut inc_seat = 0;
+                // I-6 — the PRE-MINT stored warm digest, captured
+                // the moment the gate misses: the miss road's own
+                // mint below REWRITES build/inc/warm with today's
+                // state before the record read runs, so a probe
+                // taken at the read seat would compare today's
+                // digest against itself — a tautology that would
+                // arm the skip scans on every edit, the
+                // table-moving ones included (unsound). The
+                // pre-mint capture is the previous build's state —
+                // exactly the state the hitting records' baked ids
+                // were last verified under
+                let mut warm_stored: u64 = 0;
                 if inc > 0 {
                   inc_seat = inc_fork_ok();
                   if inc_seat == 1 {
                     inc_store_root();
                     inc_hit = inc_warm_try(ck, park2, piv, mut wds, mut sds0, mut cds0, mut eds0);
+                    if inc_hit == 0 {
+                      warm_stored = inc_warm_digest_stored();
+                    }
                   }
                 }
                 if inc_hit == 0 {
@@ -414,12 +429,33 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                 // gate and the wave's mint the same values)
                 let inc_coarse = inc_interface_digest(ck);
                 let inc_cmap = inc_cal_map(ck);
+                // I-6 — THE WARM IDENTITY, NOT THE WARM GATE: the
+                // skip scans' proof is the tables' mint-identity
+                // (4b-2's own law), and an edit that moved no
+                // table and no coarse decl keeps it even though
+                // the warm gate missed on the graph digest (any
+                // body edit moves it). The PRE-MINT stored digest
+                // (fence + vtag held, captured above before the
+                // miss road's own mint rewrote the file) tested
+                // for equality with THIS build's state digest —
+                // computed over the SAME final tables the replay
+                // produced — arms the skip scans on the edit road,
+                // and the parent-side whole decode (the ~815MB
+                // floor's own seat) falls away for the
+                // table-neutral edit
+                let mut warmhit2: i32 = if inc_hit != 0 {
+                  1
+                } else {
+                  0
+                };
+                if warmhit2 == 0 {
+                  if warm_stored != 0 && warm_stored == inc_state_digest(ck, ls, es) {
+                    warmhit2 = 1;
+                    eprintf("native: warm-identity hold ({} items ride the skip scans)\n", piv.len() as i64);
+                  }
+                }
                 if inc > 0 && inc_seat == 1 {
-                  let nhit = inc_frag_try(piv, inc_coarse, ls, es, inc_cmap, mut w1o, mut skip, mac, if inc_hit != 0 {
-                    1
-                  } else {
-                    0
-                  });
+                  let nhit = inc_frag_try(piv, inc_coarse, ls, es, inc_cmap, mut w1o, mut skip, mac, warmhit2);
                   if nhit > 0 {
                     eprintf("native: lower-from-cache ({} of {} items)\n", nhit as i64, piv.len() as i64);
                   }
@@ -658,11 +694,16 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                       // worker-local ids already ARE their global
                       // ids and the walk below is a provable no-op
                       // over every inst of every fn: skipped whole.
-                      // The delta replay above STAYS (the later
+                      // I-6 widens the gate's own seat: the
+                      // identity (the stored digest's equality
+                      // with this build's state digest, the warm
+                      // gate OR the probe's hold) is the proof —
+                      // the graph digest never enters it. The
+                      // delta replay above STAYS (the later
                       // ordinals' remaps consult the maps it
                       // feeds); the walk is the only thing the
                       // tables' mint-identity proves away
-                      let remap_noop = inc_hit != 0 && skip.get(oi).get() == 1;
+                      let remap_noop = warmhit2 != 0 && skip.get(oi).get() == 1;
                       if !remap_noop {
                         // remap this ordinal fragment's stamps
                         let mut fg = w1o.frags.get(oi).get();
@@ -794,7 +835,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                   rw_rows = w1o.inc;
                   rw_skip = skip;
                   rw_warm = w1o.inc_warm;
-                  rw_warmhit = inc_hit;
+                  rw_warmhit = warmhit2 as u64;
                 }
               }
               // the sequential lower rides ONLY when the fork
@@ -4391,7 +4432,7 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
 // '*.rho' | LC_ALL=C sort`, each path then file bytes folded in
 // order). Recompute at every compiler landing — the ring's
 // parked-child divergence leg backstops a forgotten bump
-pub const INC_VTAG: u64 = 8650258454988812003;
+pub const INC_VTAG: u64 = 7918059133976469898;
 // I-5 CUT 4b-2 — THE ON-DEMAND SIDECAR DECODE (the parent's, one
 // item at a time): the sidecar's path re-derives from the row's
 // own content key (nkey + sdig + vtag + coarse + the seat byte —
@@ -5585,6 +5626,75 @@ pub fn inc_warm_try(ck: Ck, park: i32, items: Vec[ParItem], mut wdeltas: Vec[Vec
     oi = oi + 1;
   }
   if rd_u8(mut r) != 3 || rd_u32(mut r) != items.len() as u32 || r.err != "" || r.at != 4 + blen as usize {
+    return 0;
+  }
+  return warm;
+}
+// I-6 — THE WARM IDENTITY PROBE: the stored warm digest with NO
+// graph gate. The skip road's own proof (4b-2's law) is the
+// TABLES' identity — "a warm-digest hit is a mint-identity proof
+// for the tables" — and an edit that moved no table and no coarse
+// decl KEEPS that proof even though the warm gate missed (the
+// graph digest folds every module's source, so any body edit
+// degrades every record read to the whole-decode road today: the
+// ~815MB parent-side floor's own seat). The probe re-reads the
+// warm file under the strict reader's own fence and vtag (a
+// corrupt or stale-version file never testifies) but gates on
+// NOTHING edit-sensitive (road, park, item count, the graph
+// digest itself); its caller tests equality against THIS build's
+// inc_state_digest — equality IS the mint-identity proof, and the
+// caller arms the skip scans with it. Any trouble answers 0 (the
+// caller's own miss road)
+pub fn inc_warm_digest_stored() -> u64 {
+  let txt = match io.read_file("build/inc/warm") {
+    Result.Err(_) => {
+      return 0;
+    },
+    Result.Ok(t) => {
+      t
+    },
+  };
+  let mut r = rd_new_v(txt);
+  let blen = rd_u32(mut r);
+  if r.err != "" || blen as usize + 12 != len(txt) {
+    return 0;
+  }
+  // the body's fnv fence, recompute-and-compare (inc_warm_try's
+  // own law, byte for byte)
+  let mut hh: u64 = 14695981039346656037;
+  {
+    let mut i: usize = 0;
+    while i < blen as usize {
+      hh = (hh ^ txt[4 + i] as u64) * 1099511628211;
+      i = i + 1;
+    }
+  };
+  let mut tb: Vec[u8] = Vec.default();
+  ser_u64(mut tb, hh);
+  let tbv = tb.items();
+  {
+    let mut i: usize = 0;
+    while i < 8 {
+      if txt[4 + blen as usize + i] != tbv[i] {
+        return 0;
+      }
+      i = i + 1;
+    }
+  };
+  if rd_u8(mut r) != 1 {
+    return 0;
+  }
+  if rd_u64(mut r) != INC_VTAG {
+    return 0;
+  }
+  // road, park, items, graph — read past, gated on none (the
+  // digest value is a state identity, not a stream address)
+  let _road = rd_i32(mut r);
+  let _park = rd_i32(mut r);
+  let _nitems = rd_u32(mut r);
+  let _graph = rd_u64(mut r);
+  let warm = rd_u64(mut r);
+  if r.err != "" {
     return 0;
   }
   return warm;

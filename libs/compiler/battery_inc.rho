@@ -301,6 +301,68 @@ test "inc: the witness walk persists the warm store (the I-2 shape, condensed)" 
     panic("the witness digest is zero");
   }
 }
+test "inc: the warm identity probe reads the stored digest ungated (I-6)" {
+  // the edit road's skip-scan arming rides this probe: the stored
+  // warm digest with NO graph gate (the fence and the vtag held,
+  // nothing edit-sensitive), so a table-neutral body edit keeps
+  // the mint-identity proof the warm gate's graph digest would
+  // have thrown away. Fidelity arms: mint -> probe equality; a
+  // mid-body rot -> the fence refuses (0); the restore recovers;
+  // an empty store answers 0; the store is left coherent
+  let ck = inc_checked("tests/eq/hash_law_test.rho");
+  let items = par.par_items(ck);
+  let mut ls = ir.assign_layouts(ck);
+  let mut es = ir.assign_es(ck);
+  let wds: Vec[Vec[WDelta]] = Vec.default();
+  let sds: Vec[Vec[SDelta]] = Vec.default();
+  let cds: Vec[Vec[CDelta]] = Vec.default();
+  let eds: Vec[Vec[EDelta]] = Vec.default();
+  let warm = inc_witness(ck, items, mut ls, mut es, mut wds, mut sds, mut cds, mut eds);
+  if warm == 0 {
+    panic("the witness digest is zero");
+  }
+  if par.inc_warm_digest_stored() != warm {
+    panic("the probe drifted from the minted digest");
+  }
+  let orig = match io.read_file("build/inc/warm") {
+    Result.Err(e) => {
+      panic("the minted warm file left the store: " + e);
+    },
+    Result.Ok(t) => {
+      t
+    },
+  };
+  // the rot arm: one body byte flipped, the fence must refuse
+  {
+    let mut bs: Vec[u8] = Vec.default();
+    let mut bi: usize = 0;
+    while bi < len(orig) {
+      if bi == 8 {
+        bs.push(orig[bi] ^ 255);
+      } else {
+        bs.push(orig[bi]);
+      }
+      bi = bi + 1;
+    }
+    let bv = bs.items();
+    let _ = io.write_file("build/inc/warm", str_from_bytes(bv, bs.len() as i32));
+    if par.inc_warm_digest_stored() != 0 {
+      panic("a rotten warm body testified");
+    }
+  };
+  // the empty arm: no store answers 0
+  {
+    let _ = io.write_file("build/inc/warm", "");
+    if par.inc_warm_digest_stored() != 0 {
+      panic("an empty warm store testified");
+    }
+  };
+  // the restore arm: recovery, and the store left coherent
+  let _ = io.write_file("build/inc/warm", orig);
+  if par.inc_warm_digest_stored() != warm {
+    panic("the restored probe drifted from the minted digest");
+  }
+}
 test "inc: the wave-1 mint persists one record per item plus the manifest" {
   // THE PRODUCTION MINT's own shape: a witness (the helper) then
   // a fresh warm rebuild through the gated read, then every item

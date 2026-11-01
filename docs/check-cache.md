@@ -773,6 +773,21 @@ shape: ckcache off = today's byte-identical road).
   byte law green over the edit — the "registered narrowing" this
   bullet promised is LANDED, and the cycle's remaining floor is the
   parent-side IR decode and the artifact write, not key breadth.]
+  [THE STALE-SOUP WITNESS, session 109: the edit-cycle row was
+  flown once over a store holding THREE tree vintages — a par.rho
+  edit had landed in the working tree WITHOUT the one-shot vtag
+  re-key, so rows minted over the older vintages still hit by
+  their module-scoped keys — and the CYCLE artifact drifted from
+  the cold one with every per-key fence green (ck 65/66, lower
+  2685/2688, rewrite 2685/2688, isel 2895/2896, all belts quiet):
+  the edit road's row consumption (warmhit 0, rows refresh
+  silently) can seat tree-global context — pool order, the names
+  digest — that a module-scoped key cannot see. The ONE-SHOT
+  RE-KEY LAW is the fence for exactly this class, and the byte
+  law caught its violation loudly — the system as designed; a
+  clean-vintage re-run of the same row was GREEN whole (warm 96s
+  / cycle 93s / cold 300s). The discipline stands: every par.rho
+  landing re-keys INC_VTAG before any store-riding flight.]
 - **Checker statefulness beyond the graph.** The materialized-
   default syms mutation makes candidate sets order-dependent (§1b);
   the order-replay law holds it, but any NEW check-time mutation of

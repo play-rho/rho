@@ -119,6 +119,55 @@ enumrow); inc-pair GREEN whole over the parked child
 harness, the interface columns); boot's suites 453/453 through
 the landing.
 
+### Session 110 (2026-11-01, 09:01-): I-6 FLOWN AND LANDED — the warm identity arms the edit road; the wall stays flat, the peak drops 146MiB, and the flight re-ranks the floor to the wave itself
+
+Opened on session 109's uncommitted I-6 (the probe + wiring +
+battery row + docs with the flight pending). The review pass
+verified the probe's format three ways (mint writer, gated
+reader, probe reader — field order and fence byte-identical)
+and the identity's two sides mint the same formula
+(`inc_state_digest` at both the mint and the arming test);
+battery_inc 7/7 green over the row. THE CHILD minted through
+the wasmtime lane (11,590,824 bytes, codesign valid, parked
+beside the HEAD child as zz_selfcli.i6.mac-arm64 for the A/B).
+
+THE FLIGHT, A/B over the same tree (the child the only
+variable): A (HEAD) cycle 92-93s / peak 1,523,187,712 (1.42GiB);
+B (I-6) warm 297s (the re-keyed vtag's one-time self-heal),
+cycle 91-92s, peak **1,369,718,784 — the edit road's peak drops
+153,468,928 bytes ≈ 146MiB (−10.1%)** with the identity live in
+the meters (2688 items on the skip scans, lower 2687/2688, isel
+2895/2896). THE WALL VERDICT IS FLAT and the phase attribution
+(timestamped stderr) names why: check exits +0s, the identity
+test +70s, the scans done +74s — the floor is `par_warm_wave`,
+the miss road's own full-tree mint of the warm streams, which
+the identity correctly does not skip. The ~815MB decode was
+always a memory floor (C-3.1's map); at native read speed it is
+~2-4s of wall. I-7 REGISTERED from this attribution: per-item
+KEYED delta streams (the row keys already exist), so a one-fn
+edit re-waves its own item and replays the rest — the ~15-20s
+edit-cycle class.
+
+THE FIRST-FLIGHT RED, held honestly: the first B flight's byte
+law failed ONCE (cycle ≠ cold; artifacts lost to the harness
+trap). Reconstructions GREEN: the clean-store sequence (twice),
+the exact precondition replayed (the interpreted battery's
+fixture rows under the same vtag), the fixture pair whole
+(inc-pair byte law x18 over the I-6 child), and the A/B's own
+cross-child proof — the HEAD child's and the I-6 child's
+artifacts over the same edited tree are byte-identical to each
+other. Condition unidentified (the CUT 4 verdict's shape); the
+standing watches re-arm at every landing.
+
+The landing discipline kept whole: INC_VTAG already re-keyed by
+session 109 (7918059133976469898, the one-shot law — the tag
+folded against HEAD's par.rho); the I-6 child re-parked as the
+standing child; the tracked .mac-arm64 artifacts BYTE-STABLE
+(inc-pair's cmp over the I-6 child green — no re-mint needed,
+I-6 moves no emission); the seed self-canary GREEN (bytes
+hold); parkdiff + the edit-cycle row re-flown over the commit
+as the merge-touching landing's watches.
+
 ### Session 109 (2026-11-01, 00:36-): CUT 4's discriminator re-flown clean, three arms — the +16,384 does NOT reproduce; the instrument becomes tools/parkdiff.sh
 
 Opened on session 108's uncommitted probe (a pool-digest + code-len
