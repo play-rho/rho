@@ -999,7 +999,27 @@ TODO items (in rough value order, none scheduled yet):
   want-rebind requires the fn's OWNER (associated ctors), a free
   generic fn has none — the ret-unify arm of the landed (2) is
   the shape, wired at pick_overload's !bound branch. The WeakVec
-  family unblocks when (3)+(4) land; (5) is the ergonomic rung.]
+  family unblocks when (3)+(4) land; (5) is the ergonomic rung.
+  THE RUNG-(5)+(3) COUPLING, found flying (5) on both roads and
+  reverting green: boot's owner-less want-rebind LANDED EASILY
+  (pick_overload's !bound branch ret-unify — vn6/za green within
+  minutes) but SELF's twin needs NODE PLUMBING the window could
+  not carry — self's lowerer re-derives a call's instance from
+  its ARG TYPES (zero-arg calls have no signal; the want-bound
+  instance must ride the call node — a new checker-to-lowerer
+  surface), and without it self checks the call green then dies
+  at lowering ("the generic instance of 'mk' was not registered
+  — checker/lowering drift"), a WORSE refusal than the clean
+  "cannot infer". Reverted both sides for parity. AND the
+  rung-(3) coupling proven on self in the same hour: giving
+  self's unify_into the missing Weak arm (its fallthrough
+  same() refused weak[T]-vs-weak[Concrete] — boot's ck_unify
+  recurses) immediately REGRESSED vn4's push — the arm reaches
+  the same bound-var conflict boot hits (the receiver binds
+  T := weak[T'], the later T-vs-T reads same(weak[T'], T)
+  structurally). The Weak arm and the deref discipline are ONE
+  cut; landing the arm alone breaks the push that works today
+  through the permissive fallthrough.]
   [A THIRD FIND registered (session 106, pre-existing — proven on
   HEAD before the cut's own changes): `Vec.set` over a weak[T]
   element LEAKS the new value's target — after `v.set(0,

@@ -804,3 +804,22 @@ session-113 attribution was self's LOWERING wall, not its
 checker. PINS: tests/lang/generic_annotation_test.rho (the tvar
 row green both roads; the nested-weak rows named in-fixture as
 riding the walls). TIERS: selftest 2277/0; suite 462/462.
+
+### Session 114 (cont., 2026-11-02, 08:0x-): RUNG (5) FLOWN AND REVERTED GREEN — the parity law held over the easy boot win
+
+The zero-arg free-fn want flew on boot in minutes (pick_overload's
+!branch ret-unify; vn6/za green) — and the session reverted it
+whole: self's twin needs NODE PLUMBING (the lowerer re-derives a
+call's instance from ARG TYPES; a zero-arg call's want-bound
+instance must ride the call node — a new checker-to-lowerer
+surface), and without it self checks green then dies at lowering
+("the generic instance of 'mk' was not registered" — a worse
+refusal than the clean "cannot infer"). The rung-(3) coupling
+proven the same hour: self's unify_into lacks the Weak arm (the
+fallthrough same() refuses weak[T]-vs-weak[Concrete]) — adding
+it immediately regressed vn4's push through the same bound-var
+conflict boot hits (T := weak[T'] bound, T-vs-T reads it
+structurally). The arm and the deref discipline are ONE cut.
+The wall map in the W.weak row now carries all of it; the
+session's ledger stands at FIVE commits with the map as the
+sixth deliverable (docs-only beside the landed cuts).
