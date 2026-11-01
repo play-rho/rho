@@ -1191,3 +1191,16 @@ within-child laws (byte pair, edit cycle, parkdiff) unchanged.
 REGISTERED follow-up: a rho-side litter sweep riding a child
 with process.unlink (the seat landed beside this cut); the
 linux-arm64 *at lanes' live E2E rides the pending linux box.
+
+**THE RHO-SIDE SWEEP SEATED (session 113's window tail, 2026-11-02):
+tools/ships_sweep.rho** — the litter sweep IN RHO, riding std.fs
+on the INTERPRETER road (which reaches the real fs with absolute
+paths — the registration's "needs the child to run it" premise
+was too narrow; no new intrinsic was required, std.fs.remove
+sufficed all along). First live run: 1,096 dead ships out of
+build/ between families. The shell sweep stays the STRUCTURAL
+form (find -delete scales past 100k files; the rho one is the
+language-surface proof and the future child-ridden form);
+tests/std/sweep_test.rho pins the law self-cleaning (the three
+prefixes die, the survivor stands, the temp dir removes at the
+end — no tree litter from the suite).

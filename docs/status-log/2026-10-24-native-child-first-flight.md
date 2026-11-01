@@ -692,3 +692,17 @@ stays registered behind that checker work. TIERS: selftest
 typarity 172/172 byte-identical (the checker change moves no
 corpus diagnostic). The stale-binary mtime trap bit ONCE more
 (the forced-rebuild discipline held).
+
+### Session 113 (cont., 2026-11-02, 03:4x-): THE RHO-SIDE SWEEP — the io.remove registration's follow-up, seated by std.fs
+
+tools/ships_sweep.rho: the litter sweep in rho itself — and the
+finding is that the registration's premise was too narrow: the
+INTERPRETER road reaches the real fs with absolute paths through
+std.fs, so no child and no new intrinsic was required
+(std.fs.remove existed since the 0.2.2 kernel wave). First live
+run between families: 1,096 dead ships out of build/. The shell
+sweep stays the structural form (scale); the rho one is the
+language-surface proof. tests/std/sweep_test.rho pins the law
+self-cleaning (the three prefixes, the survivor, the temp dir's
+own death — the suite leaves no litter). TIERS: selftest 2277/0;
+the suite 458/458.

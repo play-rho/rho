@@ -1,0 +1,47 @@
+// ships_sweep.rho — the litter sweep IN RHO (the io.remove
+// registration's follow-up, seated by std.fs on the interpreter
+// road — which reaches the real fs with absolute paths; the
+// registration's "needs the child to run it" premise was too
+// narrow). The same three prefixes the shell sweep owns; run:
+//   rho run tools/ships_sweep.rho
+// The shell sweep (tools/ships_sweep.sh) stays the STRUCTURAL
+// one (find -delete scales past 100k files; this is the
+// language-surface proof and the future child-ridden form).
+// THE ONE LAW unchanged: between run families, never mid-flight.
+use std.fs;
+use std.io;
+
+fn has_prefix(s: string, p: string) -> bool {
+  if len(s) < len(p) {
+    return false;
+  }
+  return s[0..len(p)] == p;
+}
+
+pub fn sweep_dir(path: string) -> i32 {
+  match fs.read_dir(path) {
+    Result.Ok(names) => {
+      let mut n: i32 = 0;
+      let mut i: usize = 0;
+      while i < names.len() {
+        let nm = names.get(i).get();
+        if has_prefix(nm, "parw1_") || has_prefix(nm, "parpr_") || has_prefix(nm, "parip_") {
+          let _ = fs.remove(path + "/" + nm);
+          n = n + 1;
+        }
+        i = i + 1;
+      }
+      return n;
+    },
+    Result.Err(e) => {
+      eprintf("sweep: read_dir failed: {}\n", e);
+      return -1;
+    },
+  }
+}
+
+fn main() -> i32 {
+  let n = sweep_dir("build");
+  printf("ships_sweep (rho): removed {} dead ship files\n", n);
+  return 0;
+}

@@ -1,0 +1,93 @@
+// spec: the litter sweep IN RHO — std.fs's remove family over
+// the interpreter road (the io.remove registration's follow-up:
+// the interpreter reaches the real fs; the three ship prefixes
+// the shell sweep owns, the survivors untouched). Self-cleaning:
+// the temp dir dies at the end (fs.remove_dir), so the suite
+// leaves no tree litter.
+// exit: 0
+// out: swept 1
+// out: gone
+use std.fs;
+use std.io;
+
+fn has_prefix(s: string, p: string) -> bool {
+  if len(s) < len(p) {
+    return false;
+  }
+  return s[0..len(p)] == p;
+}
+
+fn main() -> i32 {
+  // a clean slate (a prior failed run's leftovers) — bare
+  // expression statements, the discard law's own form ('_'
+  // binds once per scope, the binder law)
+  fs.remove("sweep-e2e-tmp/parw1_1");
+  fs.remove("sweep-e2e-tmp/keep");
+  fs.remove_dir("sweep-e2e-tmp");
+  match fs.mkdir("sweep-e2e-tmp") {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      printf("mkdir failed {}\n", e);
+      return 1;
+    },
+  }
+  match io.write_file("sweep-e2e-tmp/parw1_1", "ship") {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      printf("write failed {}\n", e);
+      return 2;
+    },
+  }
+  match io.write_file("sweep-e2e-tmp/keep", "mine") {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      printf("write failed {}\n", e);
+      return 3;
+    },
+  }
+  // the sweep: only the three prefixes die
+  let mut n: i32 = 0;
+  match fs.read_dir("sweep-e2e-tmp") {
+    Result.Ok(names) => {
+      let mut i: usize = 0;
+      while i < names.len() {
+        let nm = names.get(i).get();
+        if has_prefix(nm, "parw1_") || has_prefix(nm, "parpr_") || has_prefix(nm, "parip_") {
+          match fs.remove("sweep-e2e-tmp/" + nm) {
+            Result.Ok(_) => {
+              n = n + 1;
+            },
+            Result.Err(e) => {
+              printf("remove failed {}\n", e);
+              return 4;
+            },
+          }
+        }
+        i = i + 1;
+      }
+    },
+    Result.Err(e) => {
+      printf("read_dir failed {}\n", e);
+      return 5;
+    },
+  }
+  printf("swept {}\n", n);
+  if fs.exists("sweep-e2e-tmp/parw1_1") {
+    printf("still-there\n");
+    return 6;
+  }
+  if !fs.exists("sweep-e2e-tmp/keep") {
+    printf("swept-too-much\n");
+    return 7;
+  }
+  printf("gone\n");
+  fs.remove("sweep-e2e-tmp/keep");
+  match fs.remove_dir("sweep-e2e-tmp") {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      printf("remove_dir failed {}\n", e);
+      return 8;
+    },
+  }
+  return 0;
+}
