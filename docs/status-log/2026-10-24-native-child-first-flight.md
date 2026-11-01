@@ -443,3 +443,38 @@ runtime request-channel seat loses on key determinism across
 hosts. CUT 2 registered next: bootstrap bakes the tag into the
 mint's copy, then the vintage law's proof flight (two mints,
 one store).
+
+### Session 113 (cont., 2026-11-01, 23:0x-): the io.remove seat LANDED as k.unlink — and the seat's survey flushed out the arm64-linux *at call-shape defect in its own family
+
+THE SEAT (the litter sweep's registered "proper future seat"):
+std.process.unlink(path) -> i64 — the exec family's fifth (the
+anchor native_unlink intercepted at the native lower beside
+chmod/mkdir; k.unlink in the family's want/allow/rt tables, par
+and driver both). THE FAMILY FIND, held honestly: seating unlink
+forced the syscall-table read, and the arm64-linux rows of
+k.chmod/k.mkdir pass the DARWIN call shape (path x0, mode x1) to
+the asm-generic numbers 53/34 — which are FCHMODAT/MKDIRAT (the
+plain entries do not exist on arm64 linux), so both seats could
+only answer EBADF on a live linux-arm64 child; never caught
+because the ELF roads' live E2E rides the pending linux box
+(N1.d1's open tail). THE FIX, one law: every path syscall after
+exec carries the *at shape on linux-arm64 (AT_FDCWD movn #99 in
+x0, the window path in x1, mode x2, fchmodat's flags zeroed in
+x3; k.unlink seats correct from birth — unlinkat 35, flags
+zeroed). x86_64 keeps plain entries (87); darwin its own (10).
+PINS: battery_native_v6's chmod/mkdir linux-arm64 rows re-pinned
+(84/80 bytes, the AT_FDCWD lane at offset 52) + three new
+unlink rows (mac 112 / larm 84 / lamd 80 — offsets computed from
+the emitters' own dump probe, then asserted); 26/26 green.
+PROOF: selftest 2277/0; battery_inc 8/8, battery_ckcache 17/17;
+native103 (refusal road) + native104 (the E2E fixture) green
+interpreted; the re-minted child (11,657,880 bytes, codesign
+valid) builds native104 and the artifact runs the live column —
+write, unlink==0, read refuses, re-unlink negative, the tmp file
+gone. The harness sweep stays the interim rider (a rho-side
+sweep needs the child to run it — registered follow-up). BESIDE
+IT, IN FLIGHT: the vintage law's first flight (tools/
+inc-vintage.sh) caught the ck store riding a foreign-vintage
+HIT — driver.CACHE_VER is a schema axis with no vintage — the
+fix (ck_ver: schema + the decimal INC_VTAG) lands as b-5 cut 2
+with the re-flown law.

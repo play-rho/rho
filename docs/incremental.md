@@ -1109,3 +1109,42 @@ flight half): bootstrap.sh bakes the tag into the mint's copy
 before the wasmtime run — then the vintage law's proof flight
 (two mints, one store: the foreign vintage's rows are plain
 misses, the within-child byte laws unchanged).**
+
+**THE io.remove SEAT LANDED session 113 (2026-11-01): k.unlink,
+and the linux-arm64 *at call-shape fix the survey's own family
+hiding.** The litter sweep's registered "proper future seat"
+(26b3e82's note: std.io has no remove) lands as the exec
+family's fifth seat — `std.process.unlink(path) -> i64` (0 on
+success, the raw -errno on failure, -1 exactly where the seat is
+absent — the refusal-by-value law, pinned by native103's new
+row and native104's E2E twin), the anchor `native_unlink`
+intercepted at the native lower beside chmod/mkdir, `k.unlink`
+riding the family's want/allow/rt tables (par + driver). THE
+FIND the seat's survey forced, held honestly: the arm64-linux
+rows of k.chmod/k.mkdir passed the DARWIN call shape (path in
+x0, mode in x1) to the asm-generic numbers 53/34 — but those
+entries are FCHMODAT/MKDIRAT (the plain chmod/mkdir entries do
+not exist in the arm64 linux table), so both seats could only
+ever answer EBADF on a live linux-arm64 child; never caught
+because the ELF roads' live E2E rides the pending linux box
+(N1.d1's open tail). THE FIX, one law for the family: every
+path syscall after exec carries the *at shape on linux-arm64 —
+AT_FDCWD (movn x0,#99) in x0, the window path in x1, the mode
+in x2, fchmodat's flags lane zeroed in x3; k.unlink seats
+correct from birth (unlinkat 35, flags lane zeroed — garbage x2
+must not become AT_REMOVEDIR). x86_64 keeps the plain entries
+(unlink 87 — no *at lane needed); darwin keeps its plain seats
+(unlink 10). THE PINS: battery_native_v6's chmod/mkdir
+linux-arm64 rows re-pinned (84/80 bytes, the AT_FDCWD lane at
+52 — mkdir's old length-80 pin stood, the lanes around it
+moved) and three new unlink rows (mac 112, linux-arm64 84,
+linux-amd64 80 — every byte offset computed from the emitters'
+own dump probe, then asserted). PROOF: battery_native_v6 26/26;
+native103 (the refusal road, interpreted) and native104 (the
+E2E fixture: write → unlink 0 → read refuses → re-unlink
+negative → the wasm road answers -1) both green through `rho
+run`; the minted child's native104 column rides the landing
+flight; selftest + battery_inc 8/8 + battery_ckcache 17/17
+beside. The harness sweep stays the interim rider (a rho-side
+sweep needs the child to run it — the seat is the prerequisite,
+the sweep port is a registered follow-up).**

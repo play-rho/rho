@@ -382,6 +382,23 @@ fn emit_mkdir_amd64(mut a: Asm) {
   mn_syscall(mut a);
   emit_exec_tail_amd64(mut a, "mk64_", 0);
 }
+// k.unlink(ptr=rdi, len=rsi) — unlink(path); x86_64 keeps the
+// plain entry (unlike the arm64 asm-generic table, which rides
+// unlinkat with an AT_FDCWD lane — the *at law lives in the
+// arm64 rows). The litter sweep's own registered seat; 0 on
+// success, the raw negative errno on failure
+fn emit_unlink_amd64(mut a: Asm) {
+  emit_exec_path_amd64(mut a, "ul64_", 0);
+  // lea rdi, [rsp]
+  a.emit8(72);
+  a.emit8(141);
+  a.emit8(60);
+  a.emit8(36);
+  // unlink = 87
+  mn_mov_r32_imm(mut a, 0, 87);
+  mn_syscall(mut a);
+  emit_exec_tail_amd64(mut a, "ul64_", 0);
+}
 // H3: pool_top > 0 names the string pool's exclusive top (the
 // first address past the pool segment) — the sretain/srelease
 // guards compare it so pooled literals skip the counting law.
@@ -2832,6 +2849,10 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
   }
   if name == "k.mkdir" {
     emit_mkdir_amd64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.unlink" {
+    emit_unlink_amd64(mut a);
     return Result.Ok(0);
   }
   if name == "k.slice_copy" {

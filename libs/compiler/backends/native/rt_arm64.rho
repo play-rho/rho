@@ -2136,16 +2136,24 @@ struct ExecRowArm64 {
   nr_wait: i32,
   nr_chmod: i32,
   nr_mkdir: i32,
+  nr_unlink: i32,
   darwin: i32,
 }
 fn exec_row_arm64(darwin: i32) -> ExecRowArm64 {
   if darwin == 1 {
-    // darwin arm64: execve 59, wait4 7, chmod 15, mkdir 136
-    return ExecRowArm64 { nr_exec: 59, nr_wait: 7, nr_chmod: 15, nr_mkdir: 136, darwin: 1 };
+    // darwin arm64: execve 59, wait4 7, chmod 15, mkdir 136,
+    // unlink 10
+    return ExecRowArm64 { nr_exec: 59, nr_wait: 7, nr_chmod: 15, nr_mkdir: 136, nr_unlink: 10, darwin: 1 };
   }
   // aarch64 linux (asm-generic): execve 221, wait4 260,
-  // chmod 53, mkdir 34
-  return ExecRowArm64 { nr_exec: 221, nr_wait: 260, nr_chmod: 53, nr_mkdir: 34, darwin: 0 };
+  // fchmodat 53, mkdirat 34, unlinkat 35 — the *at family: the
+  // plain chmod/mkdir/unlink entries DO NOT EXIST in the
+  // asm-generic table, so the lanes carry AT_FDCWD (-100) and
+  // the path moves to arg 2 (the call-shape fix rides the same
+  // cut as the unlink seat; the numbers were right all along,
+  // the LANES were the defect — never run live before the
+  // pending linux box)
+  return ExecRowArm64 { nr_exec: 221, nr_wait: 260, nr_chmod: 53, nr_mkdir: 34, nr_unlink: 35, darwin: 0 };
 }
 // the shared path-copy head: cap (4096, the io law), the mac
 // heal, the below-sp window, the NUL-terminated copy. x0 full
@@ -2248,16 +2256,24 @@ fn emit_waitpid_arm64(mut a: Asm, r: ExecRowArm64) {
   mn_orr_x(mut a, 0, 0, 9);
   emit_exec_err_arm64(mut a, "rt_mwp_", r);
 }
-// k.chmod(ptr=x0, len=x1, mode=x2) — chmod(path, mode); the
-// run-cache artifact's x bit (io_open writes 0644)
+// k.chmod(ptr=x0, len=x1, mode=x2) — chmod(path, mode) on
+// darwin; fchmodat(AT_FDCWD, path, mode, 0) on linux-arm64 (the
+// asm-generic *at shape — the plain chmod entry does not exist
+// there; the run-cache artifact's x bit, io_open writes 0644)
 fn emit_chmod_arm64(mut a: Asm, r: ExecRowArm64) {
   emit_exec_path_arm64(mut a, "rt_mcm_", r);
-  mn_mov_x(mut a, 0, 5);
-  mn_mov_x(mut a, 1, 2);
   if r.darwin == 1 {
+    mn_mov_x(mut a, 0, 5);
+    mn_mov_x(mut a, 1, 2);
     mn_movz(mut a, 16, r.nr_chmod);
     mn_movk16(mut a, 16, 512);
   } else {
+    // fchmodat(dirfd=AT_FDCWD, path, mode, flags=0): x2 holds
+    // the mode already, x1 takes the window path, x3 zeroes the
+    // flags lane
+    mn_movn_x(mut a, 0, 99);
+    mn_mov_x(mut a, 1, 5);
+    mn_mov_x(mut a, 3, 31);
     mn_movz(mut a, 8, r.nr_chmod);
   }
   mn_svc(mut a, 0);
@@ -2269,16 +2285,21 @@ fn emit_chmod_arm64(mut a: Asm, r: ExecRowArm64) {
   mn_movn_x(mut a, 0, 0);
   mn_ret64(mut a);
 }
-// k.mkdir(ptr=x0, len=x1, mode=x2) — mkdir(path, mode); EEXIST
-// is the run lane's non-error (the cache dir probe)
+// k.mkdir(ptr=x0, len=x1, mode=x2) — mkdir(path, mode) on
+// darwin; mkdirat(AT_FDCWD, path, mode) on linux-arm64 (the
+// asm-generic *at shape); EEXIST is the run lane's non-error
+// (the cache dir probe)
 fn emit_mkdir_arm64(mut a: Asm, r: ExecRowArm64) {
   emit_exec_path_arm64(mut a, "rt_mmk_", r);
-  mn_mov_x(mut a, 0, 5);
-  mn_mov_x(mut a, 1, 2);
   if r.darwin == 1 {
+    mn_mov_x(mut a, 0, 5);
+    mn_mov_x(mut a, 1, 2);
     mn_movz(mut a, 16, r.nr_mkdir);
     mn_movk16(mut a, 16, 512);
   } else {
+    // mkdirat(dirfd=AT_FDCWD, path, mode): x2 holds the mode
+    mn_movn_x(mut a, 0, 99);
+    mn_mov_x(mut a, 1, 5);
     mn_movz(mut a, 8, r.nr_mkdir);
   }
   mn_svc(mut a, 0);
@@ -2287,6 +2308,35 @@ fn emit_mkdir_arm64(mut a: Asm, r: ExecRowArm64) {
   }
   emit_exec_err_arm64(mut a, "rt_mmk_", r);
   a.label("rt_mmk_fail");
+  mn_movn_x(mut a, 0, 0);
+  mn_ret64(mut a);
+}
+// k.unlink(ptr=x0, len=x1) — unlink(path) on darwin;
+// unlinkat(AT_FDCWD, path, 0) on linux-arm64 (the asm-generic
+// *at shape — no plain unlink entry); the litter sweep's own
+// registered seat (std.process.unlink's syscall lane: the dead
+// ship files, the stale store rows — a rho-side sweep finally
+// has a seat to ride). 0 on success, the raw -errno on failure
+fn emit_unlink_arm64(mut a: Asm, r: ExecRowArm64) {
+  emit_exec_path_arm64(mut a, "rt_mul_", r);
+  if r.darwin == 1 {
+    mn_mov_x(mut a, 0, 5);
+    mn_movz(mut a, 16, r.nr_unlink);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    // unlinkat(dirfd=AT_FDCWD, path, flags=0): the flags lane
+    // zeroed (garbage x2 must not become AT_REMOVEDIR)
+    mn_movn_x(mut a, 0, 99);
+    mn_mov_x(mut a, 1, 5);
+    mn_mov_x(mut a, 2, 31);
+    mn_movz(mut a, 8, r.nr_unlink);
+  }
+  mn_svc(mut a, 0);
+  if r.darwin == 1 {
+    mn_bcond(mut a, "rt_mul_err", 2);
+  }
+  emit_exec_err_arm64(mut a, "rt_mul_", r);
+  a.label("rt_mul_fail");
   mn_movn_x(mut a, 0, 0);
   mn_ret64(mut a);
 }
@@ -2653,6 +2703,10 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
   }
   if name == "k.mkdir" {
     emit_mkdir_arm64(mut a, exec_row_arm64(0));
+    return Result.Ok(0);
+  }
+  if name == "k.unlink" {
+    emit_unlink_arm64(mut a, exec_row_arm64(0));
     return Result.Ok(0);
   }
   if name == "k.slice_copy" {
@@ -4691,6 +4745,10 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
   }
   if name == "k.mkdir" {
     emit_mkdir_arm64(mut a, exec_row_arm64(1));
+    return Result.Ok(0);
+  }
+  if name == "k.unlink" {
+    emit_unlink_arm64(mut a, exec_row_arm64(1));
     return Result.Ok(0);
   }
   if name == "k.slice_copy" {

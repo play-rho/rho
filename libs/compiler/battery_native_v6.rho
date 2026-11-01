@@ -1279,11 +1279,18 @@ test "the exec family's leaves' bytes: exec/waitpid/chmod/mkdir on every lane's 
   // rides x16 = nr | 0x2000000 (execve 59, wait4 7, chmod 15,
   // mkdir 136 — the negate-under-C error law, the 2GiB dual-test
   // path heal, the sp-8191 window); aarch64 linux rides x8 plain
-  // (221/260/53/34 — the raw negative errno, the sp-4104 window,
-  // full pointers); x86_64 linux rides rax (59/61/90/83 — the
-  // moved-rsp window). waitpid composes pid | status<<32 on every
-  // lane (the no-out-cell law); exec's success never returns
-  // (the fallthrough ret is dead code)
+  // (221/260/53/34/35 — the raw negative errno, the sp-4104
+  // window, full pointers; the *at law: 53/34/35 are
+  // fchmodat/mkdirat/unlinkat, so every path syscall after exec
+  // carries the AT_FDCWD (-100, movn #99) dirfd lane with the
+  // path in x1 — the plain chmod/mkdir entries do not exist in
+  // the asm-generic table, and the pre-unlink seats passed the
+  // darwin lane shape to the *at numbers, never run live before
+  // the pending linux box); x86_64 linux rides rax (59/61/90/83/
+  // 87 — the moved-rsp window; the plain entries exist there).
+  // waitpid composes pid | status<<32 on every lane (the
+  // no-out-cell law); exec's success never returns (the
+  // fallthrough ret is dead code)
   let mut am = Asm.new();
   match rt_emit_pt_arm64_mac("k.exec", mut am, 0) {
     Result.Err(e) => {
@@ -1359,6 +1366,28 @@ test "the exec family's leaves' bytes: exec/waitpid/chmod/mkdir on every lane's 
       assert(g4[80] == 16 && g4[81] == 17 && g4[82] == 128 && g4[83] == 210);
     },
   }
+  let mut amg5 = Asm.new();
+  match rt_emit_pt_arm64_mac("k.unlink", mut amg5, 0) {
+    Result.Err(e) => {
+      panic("unlink-mac: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match amg5.finish_branches() {
+    Result.Err(e) => {
+      panic("unlink-mac-finish: " + e);
+    },
+    Result.Ok(g45) => {
+      // 112 bytes: the window path in x0 at 72, unlink 10 in the
+      // class-0x2000000 x16 seat at 76/80, svc at 84 (the plain
+      // entry exists on darwin — no AT_FDCWD lane)
+      assert(len(g45) == 112);
+      assert(g45[72] == 224 && g45[73] == 3 && g45[74] == 5 && g45[75] == 170);
+      assert(g45[76] == 80 && g45[77] == 1 && g45[78] == 128 && g45[79] == 210);
+      assert(g45[80] == 16 && g45[81] == 64 && g45[82] == 160 && g45[83] == 242);
+      assert(g45[84] == 1 && g45[85] == 0 && g45[86] == 0 && g45[87] == 212);
+    },
+  }
   // the aarch64-linux twins: x8 plain, the raw negative errno
   match rt_fn_bytes_arm64("k.exec") {
     Result.Err(e) => {
@@ -1387,8 +1416,12 @@ test "the exec family's leaves' bytes: exec/waitpid/chmod/mkdir on every lane's 
       panic("chmod-larm: " + e);
     },
     Result.Ok(g7) => {
-      assert(len(g7) == 80);
-      assert(g7[60] == 168 && g7[61] == 6 && g7[62] == 128 && g7[63] == 210);
+      // 84 bytes with the *at lanes: AT_FDCWD at 52 (movn x0,#99),
+      // the zeroed flags lane at 60 (mov x3,xzr), fchmodat 53 at 64
+      assert(len(g7) == 84);
+      assert(g7[52] == 96 && g7[53] == 12 && g7[54] == 128 && g7[55] == 146);
+      assert(g7[60] == 227 && g7[61] == 3 && g7[62] == 31 && g7[63] == 170);
+      assert(g7[64] == 168 && g7[65] == 6 && g7[66] == 128 && g7[67] == 210);
     },
   }
   match rt_fn_bytes_arm64("k.mkdir") {
@@ -1396,8 +1429,26 @@ test "the exec family's leaves' bytes: exec/waitpid/chmod/mkdir on every lane's 
       panic("mkdir-larm: " + e);
     },
     Result.Ok(g8) => {
+      // 80 bytes: the AT_FDCWD lane at 52, mkdirat 34 at 60 (the
+      // mode rides x2 straight through — no flags lane)
       assert(len(g8) == 80);
+      assert(g8[52] == 96 && g8[53] == 12 && g8[54] == 128 && g8[55] == 146);
       assert(g8[60] == 72 && g8[61] == 4 && g8[62] == 128 && g8[63] == 210);
+    },
+  }
+  match rt_fn_bytes_arm64("k.unlink") {
+    Result.Err(e) => {
+      panic("unlink-larm: " + e);
+    },
+    Result.Ok(g13) => {
+      // 84 bytes: AT_FDCWD at 52, the path window in x1 at 56,
+      // the zeroed flags lane at 60 (mov x2,xzr — garbage must
+      // not become AT_REMOVEDIR), unlinkat 35 at 64
+      assert(len(g13) == 84);
+      assert(g13[52] == 96 && g13[53] == 12 && g13[54] == 128 && g13[55] == 146);
+      assert(g13[56] == 225 && g13[57] == 3 && g13[58] == 5 && g13[59] == 170);
+      assert(g13[60] == 226 && g13[61] == 3 && g13[62] == 31 && g13[63] == 170);
+      assert(g13[64] == 104 && g13[65] == 4 && g13[66] == 128 && g13[67] == 210);
     },
   }
   // the x86_64-linux twins: rax plain, the moved-rsp window
@@ -1438,6 +1489,20 @@ test "the exec family's leaves' bytes: exec/waitpid/chmod/mkdir on every lane's 
     Result.Ok(g12) => {
       assert(len(g12) == 86);
       assert(g12[65] == 184 && g12[66] == 83 && g12[67] == 0 && g12[68] == 0);
+    },
+  }
+  match rt_fn_bytes_amd64("k.unlink") {
+    Result.Err(e) => {
+      panic("unlink-lamd: " + e);
+    },
+    Result.Ok(g125) => {
+      // 80 bytes (mkdir's 86 minus the r8 mode park): the window
+      // path in rdi at 55, plain unlink 87 at 59 (x86_64 keeps
+      // the plain entry), syscall at 64
+      assert(len(g125) == 80);
+      assert(g125[55] == 72 && g125[56] == 141 && g125[57] == 60 && g125[58] == 36);
+      assert(g125[59] == 184 && g125[60] == 87 && g125[61] == 0 && g125[62] == 0);
+      assert(g125[64] == 15 && g125[65] == 5);
     },
   }
 }

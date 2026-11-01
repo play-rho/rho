@@ -1,0 +1,53 @@
+// native104.rho — the unlink seat's E2E witness (the litter
+// sweep's own registered seat, seated): write a file, unlink it,
+// read it back (must refuse), unlink it again (must answer
+// negative — the raw -errno seat's contract), and the wasm road's
+// refusal-by-value law (the fork stub's own: the seat answers -1
+// wherever it is absent, never a trap). The mac native road is
+// the live column (the minted child builds + runs this file);
+// the linux twins seat with their own syscall numbers (their
+// live E2E rides the pending linux box — N1.d1's open tail).
+use std.io;
+use std.process;
+fn main() -> i32 {
+  // the host probe: the wasm road and the interpreter answer -1
+  let host = process.run_host();
+  // the roundtrip only rides a live seat
+  if host == 0 {
+    let w = io.write_file("unlink-e2e.tmp", "gone soon");
+    match w {
+      Result.Ok(_) => {},
+      Result.Err(e) => {
+        printf("write failed\n");
+        return 1;
+      },
+    }
+    if process.unlink("unlink-e2e.tmp") != 0 {
+      printf("unlink failed\n");
+      return 2;
+    }
+    // the file is gone: the read refuses
+    match io.read_file("unlink-e2e.tmp") {
+      Result.Ok(_) => {
+        printf("unlink did not remove\n");
+        return 3;
+      },
+      Result.Err(_) => {},
+    }
+    // the second unlink answers the raw negative errno (absent
+    // path); -1 exactly is the absent-SEAT refusal — both are
+    // negative, the raw seat never traps
+    if process.unlink("unlink-e2e.tmp") >= 0 {
+      printf("unlink of an absent path answered non-negative\n");
+      return 4;
+    }
+  } else {
+    // the wasm road's refusal-by-value witness (native103's own
+    // law): the seat answers -1, never a trap
+    if process.unlink("/no/such/file") != -1 {
+      return 5;
+    }
+  }
+  printf("unlink seat ok (host {})\n", host);
+  return 0;
+}

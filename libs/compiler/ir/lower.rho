@@ -12789,7 +12789,7 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   // fallback, never traps). native_run_host bakes the dispatch
   // row as a CONST (0 mac-arm64, 1 linux-amd64, 2 linux-arm64)
   // so the lane's row pick is a runtime value compare
-  if name == "native_exec" || name == "native_waitpid" || name == "native_chmod" || name == "native_mkdir" || name == "native_run_host" {
+  if name == "native_exec" || name == "native_waitpid" || name == "native_chmod" || name == "native_mkdir" || name == "native_unlink" || name == "native_run_host" {
     if lw.native {
       if lw.ck.road == 3 || lw.ck.road == 1 || lw.ck.road == 2 {
         if name == "native_run_host" {
@@ -12851,6 +12851,22 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
             };
             let rr = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call(callee, vec3(Val.Reg(p0), Val.Reg(p1), Val.Reg(m0))));
             let _rp6 = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(b)));
+            return Val.Reg(rr);
+          }
+        }
+        if name == "native_unlink" {
+          if e.args.len() == 1 {
+            let pv = low_expr(mut lw, e.args.get(0).get(), Option.Some(Ty.Str));
+            if lw.err != "" || lw.dead {
+              return Val.I64(0);
+            }
+            let b = materialize(mut lw, pv, IrTy.Buf2);
+            let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 0));
+            let p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 1));
+            let rr = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.unlink", vec2(Val.Reg(p0), Val.Reg(p1))));
+            // the pair outlives the kernel's read of the path
+            // bytes (the io_open law — release after the call)
+            let _rp7 = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(b)));
             return Val.Reg(rr);
           }
         }

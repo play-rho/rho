@@ -101,7 +101,7 @@ pub fn exit(code: i32) {
 }
 // the native exec family's seat anchors (the run lane's own arc):
 // call sites are intercepted BY NAME at the native lower (the
-// k.exec/k.waitpid/k.chmod/k.mkdir seats, one syscall-number
+// k.exec/k.waitpid/k.chmod/k.mkdir/k.unlink seats, one syscall-number
 // table per (os,isa) row beside the rt emitters); every other
 // road lowers these plain bodies — the REFUSAL-BY-VALUE law (the
 // fork stub's own): a wasm-road or interpreted run reads -1 and
@@ -121,6 +121,9 @@ fn native_chmod(path: string, mode: i32) -> i64 {
   return -1;
 }
 fn native_mkdir(path: string, mode: i32) -> i64 {
+  return -1;
+}
+fn native_unlink(path: string) -> i64 {
   return -1;
 }
 // the host's run-dispatch row (-1 = no native exec lane: the
@@ -149,6 +152,16 @@ pub fn chmod(path: string, mode: i32) -> i64 {
 // the run-cache directory seat (EEXIST is the caller's non-error)
 pub fn mkdir(path: string, mode: i32) -> i64 {
   return native_mkdir(path, mode);
+}
+// the remove seat (the litter sweep's registered seat, seated):
+// 0 on success, the raw -errno on failure (-1 exactly when the
+// seat is absent — the refusal-by-value law). Directories
+// refuse (unlink semantics: EISDIR rides home negative); the
+// empty-dir removal seats with W.register's future — the wasm
+// roads keep std.fs.remove (the preview1 extern family), which
+// this seat does not shadow
+pub fn unlink(path: string) -> i64 {
+  return native_unlink(path);
 }
 // the raw status decode: waitpid's composed word -> the exit
 // code (the shell's 128+sig convention for a signaled child).

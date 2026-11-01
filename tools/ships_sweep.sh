@@ -5,9 +5,11 @@
 # ordinal) — parw1_* (the wave records), parpr_* (the lower
 # probe), parip_* (the isel probe). The pid key means NO later
 # run ever reads them; they are dead the moment their parent's
-# merge completes, and nothing removes them (std.io has no
-# remove seat — the io.remove intrinsic is the registered proper
-# seat; this harness sweep is the interim shape).
+# merge completes, and nothing removes them (the registered
+# proper seat LANDED as std.process.unlink — session 113, the
+# k.unlink syscall seat on all three native roads; this harness
+# sweep stays the interim rider until a rho-side sweep rides a
+# child that owns the tree).
 #
 # THE ONE LAW: the sweep rides BETWEEN run families, NEVER
 # mid-flight. The probe broods treat an absent ship as a plain
