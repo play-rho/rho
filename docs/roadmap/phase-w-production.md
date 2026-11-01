@@ -953,6 +953,53 @@ TODO items (in rough value order, none scheduled yet):
   fn, the struct instantiation reading alive). The WeakVec
   lifecycle family stays REGISTERED behind the var-nested
   instantiation work its sketch exposed.]
+  [THE VAR-NESTED WALL, MAPPED (session 114, 2026-11-02 — two
+  boot cuts LANDED, the ladder's remaining rungs registered with
+  their exact seats). THE PREMISE CORRECTED: session 113's sketch
+  failure was never ONE wall — it is a LADDER of five, and self's
+  side of it was mis-attributed: self's CHECKER always handled
+  var-nested annotations (ty_gparamize recurses through app args
+  and the weak/slice wrappers whole); self refuses at LOWERING
+  (default$T over a bare var: "this element kind rides a later
+  wave" — the make/elem-width lane's open-var case), and boot
+  refused at CHECK through two defects now LANDED: (1) THE 'T'
+  vs 'T' TRAP AT ITS ROOT — boot's check_annotation validated
+  gparam names but LEFT THEM the raw nullary TY_APP path
+  ("generic-context tvars pass through untouched", the body
+  walker's own words), so ty_eq against the signature's TY_VAR
+  refused render-identically: `let y: T = v;` in a generic body
+  errored "'T' but the initializer has type 'T'" — the simplest
+  generic fn with ANY tvar annotation, not weak-specific at all.
+  The fix rewrites the tvar IN PLACE (both walkers — the decl
+  pass's check_annotation and the body pass's check_annotation_pub,
+  which also never recursed into app args, so Vec[weak[T]]'s T
+  was never even reached). (2) THE WANT-BLIND RET — ck_subst_ret
+  recovered a call's tvar bindings from ARGS only; a zero-arg
+  method call inside a generic body (Vec.default() at annotation
+  Vec[weak[T]]) left the element open and the ret read 'Vec[T]'.
+  The want now threads through all four call sites and unifies
+  the substituted ret (boot picks the instance up through
+  the wrapper; the template ctx passes the generic fn to the
+  emit whole, the clone's re-check binding the concrete types).
+  PINS: tests/lang/generic_annotation_test.rho (the tvar row,
+  both roads green — the nested-weak rows ride behind the walls
+  below, named in the fixture's own comment). THE REMAINING
+  RUNGS, seats exact: (3) BOOT'S ck_unify NEEDS ENTRY-DEREF — a
+  bound var denotes its binding: the receiver's self-unify binds
+  push's T := weak[T'], and the later ARG unify of T-vs-T reads
+  ty_eq(weak[T'], T) structurally — the render-identical
+  'weak[T] vs weak[T]' refusal (proven by instrumented trace,
+  sym_eq=1 on the elems); the fix shape is deref-at-entry with
+  cycle guards, and the first attempt HUNG the checker (the
+  occurs-check discipline is the real work — a binding chain
+  through the recursive arms, not the 8-deep deref loop);
+  (4) SELF'S default$T LOWERING (the bare-var element make —
+  elem_width_of's open-var case); (5) THE ZERO-ARG FREE-FN WANT —
+  mk() at want Vec[weak[Inner]] reads "cannot infer": the §25
+  want-rebind requires the fn's OWNER (associated ctors), a free
+  generic fn has none — the ret-unify arm of the landed (2) is
+  the shape, wired at pick_overload's !bound branch. The WeakVec
+  family unblocks when (3)+(4) land; (5) is the ergonomic rung.]
   [A THIRD FIND registered (session 106, pre-existing — proven on
   HEAD before the cut's own changes): `Vec.set` over a weak[T]
   element LEAKS the new value's target — after `v.set(0,

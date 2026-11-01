@@ -697,7 +697,18 @@ static bool is_tvar(Sym name) {
 static void check_annotation(Ck *c, Node *at, Ty *t) {
     if (!t) return;
     if (t->kind == TY_APP) {
-        if (is_tvar(t->u.app.name)) return;   // the template's own variable
+        if (is_tvar(t->u.app.name)) {
+            // normalize: the template's own variable becomes a real
+            // tvar node IN PLACE. The raw parse leaves the nullary
+            // path ('Vec[T]' keeps T as TY_APP), and ty_eq against
+            // the signature's TY_VAR fails render-identically —
+            // `let y: T = v;` in a generic body refused with
+            // "'T' but the initializer has type 'T'", and every
+            // var-nested annotation (Vec[weak[T]]) with it. The
+            // known 'T' vs 'T' trap, closed at its root
+            *t = *ty_var(t->u.app.name);
+            return;
+        }
         TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
         if (!ts) {
             diag_err(at->span, "unknown type '%s'", ty_fmt(t));

@@ -777,3 +777,30 @@ dual-path tail's static duplicate — the documented exception).
 The read-side registration is CLOSED; the W.weak queue keeps
 the S1.3 enum-payload ladder and the var-nested instantiation
 work.
+
+### Session 114 (cont., 2026-11-02, 06:5x-): THE VAR-NESTED WALL, MAPPED — two boot cuts landed, three rungs registered
+
+The var-nested timebox re-opened session 113's sketch failure and
+found it was never one wall: (1) LANDED, boot's 'T' vs 'T' trap
+AT ITS ROOT — check_annotation left gparam names as the raw
+nullary TY_APP ("pass through untouched", the walker's own
+words), so `let y: T = v;` in a generic body errored
+render-identically; the body walker also never recursed into app
+args, so Vec[weak[T]]'s T was unreachable. Both walkers now
+rewrite in place and recurse. (2) LANDED, the want-blind ret —
+ck_subst_ret recovered bindings from args only; Vec.default()
+inside a generic body left the element open ('Vec[T]' against
+the annotation); the want threads through all four call sites
+now. (3)-(5) REGISTERED with exact seats: boot's ck_unify needs
+entry-deref (the receiver's self-unify binds push's T :=
+weak[T'], the later T-vs-T arg unify reads ty_eq(weak[T'], T)
+structurally — proven by instrumented trace; the first deref
+attempt HUNG the checker, the occurs-check discipline is the
+real work); self's default$T lowering (the bare-var element
+make); the zero-arg free-fn want (the §25 rebind requires an
+owner). THE PREMISE CORRECTION: self's checker ALWAYS handled
+var-nested annotations (ty_gparamize recurses whole) — the
+session-113 attribution was self's LOWERING wall, not its
+checker. PINS: tests/lang/generic_annotation_test.rho (the tvar
+row green both roads; the nested-weak rows named in-fixture as
+riding the walls). TIERS: selftest 2277/0; suite 462/462.

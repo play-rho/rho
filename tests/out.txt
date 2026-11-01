@@ -315,6 +315,7 @@ ok   file:tests/lang/for_in_iterator_test.rho
 ok   file:tests/lang/for_range_adapt_test.rho
 ok   file:tests/lang/for_range_default_test.rho
 ok   file:tests/lang/for_test.rho
+ok   file:tests/lang/generic_annotation_test.rho
 ok   file:tests/lang/generic_trait_test.rho
 ok   file:tests/lang/generics_test.rho
 ok   file:tests/lang/have_threads_gate_test.rho
@@ -459,4 +460,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-461/461 passed
+462/462 passed

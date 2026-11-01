@@ -1,0 +1,31 @@
+// spec: generic-body annotations normalize (the 'T' vs 'T' trap,
+// closed on boot): a bare gparam name in a let annotation stayed
+// the raw nullary type path through the body walk, so ty_eq
+// against the signature's tvar refused render-identically —
+// `let y: T = v;` in a generic body errored "'T' but the
+// initializer has type 'T'", and every var-nested annotation
+// (Vec[T], Vec[weak[T]]) with it. The walk now rewrites in-place
+// and recurses through app args and the weak/slice wrappers; the
+// want-threaded ret binding lets an annotation drive a zero-arg
+// method's element (Vec.default() at Vec[weak[T]] inside the
+// generic body — boot lowers it whole; self's lowering of
+// default$T over a bare var still refuses, the registered wall
+// behind this fixture's trimmed rows).
+// exit: 0
+// out: tvar-passes 7
+fn tvar_id[T](v: T) -> T {
+  let y: T = v;
+  return y;
+}
+fn main() -> i32 {
+  let n = tvar_id(7);
+  if n != 7 {
+    return 1;
+  }
+  printf("tvar-passes {}\n", n);
+  // the nested-weak annotation row (Vec[weak[T]]'s let + return)
+  // rides behind self's lowering refusal of default$T — the
+  // registered wall; boot's road is pinned by the diag-free check
+  // of the same shape in the roadmap row
+  return 0;
+}

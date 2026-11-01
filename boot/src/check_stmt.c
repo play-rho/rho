@@ -1300,7 +1300,7 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             s->fn = hit->fn;
             s->home = hit->home;
             Ty *rt = hit->fn->u.fn.ret ? hit->fn->u.fn.ret : ty_unit();
-            rt = ck_subst_ret(c, hit->fn, rt, e);
+            rt = ck_subst_ret(c, hit->fn, rt, e, want);
             return sem_set(e, rt)->ty;
         }
         // any other callee shape: a fn-typed expression
@@ -1384,7 +1384,7 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                 }
                 return sem_set(e, ck_subst_ret(c, q->fn,
                                  q->fn->u.fn.ret ? q->fn->u.fn.ret
-                                                 : ty_unit(), e))->ty;
+                                                 : ty_unit(), e, want))->ty;
             }
         }
         Sem *r = ck_resolve_path(c, c->cur_mod, recv->u.path.segs);
@@ -1442,7 +1442,7 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             s->home = hit->home;
             return sem_set(e, ck_subst_ret(c, hit->fn,
                              hit->fn->u.fn.ret ? hit->fn->u.fn.ret : ty_unit(),
-                             e))->ty;
+                             e, want))->ty;
         }
     }
     Ty *rt = ck_expr(c, recv, NULL);
@@ -1672,7 +1672,7 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
     ck_recv_mut_law(c, e->u.method.recv, e, hit->fn);
     return sem_set(e, ck_subst_ret(c, mfn,
                      mfn->u.fn.ret ? mfn->u.fn.ret : ty_unit(),
-                     e))->ty;
+                     e, want))->ty;
 }
 
 // ---- patterns: bindings + the B4.3 laws ---------------------------------------------
@@ -5283,7 +5283,7 @@ static void check_exhaustive(Ck *c, Node *e, Ty *sc) {
 
 // The call's return type with its generic substitutions applied. The
 // bindings ride the instantiation recorded for this call site.
-Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at) {
+Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at, Ty *want) {
     if (!ALEN(fn->u.fn.gparams)) return ret;
     // recover the bindings by unifying the template params against
     // the recorded argument types at this site
@@ -5299,9 +5299,22 @@ Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at) {
     usize skip = at->kind == ND_METHOD ? 1 : 0;   // the receiver param
     for (usize a = 0; a < ALEN(args); a++) {
         if (a + skip >= ALEN(fn->u.fn.params)) break;
-        Ty *want = ck_subst_ty(c, fn->u.fn.params[a + skip].ty, subs);
+        Ty *pa = ck_subst_ty(c, fn->u.fn.params[a + skip].ty, subs);
         Sem *as = sem_of(args[a]);
-        if (want) ck_unify(want, as->ty, &subs);
+        if (pa) ck_unify(pa, as->ty, &subs);
+    }
+    // the consumer's want binds what the arguments could not — the
+    // var-nested instantiation law: inside a generic body a call
+    // like Vec.default() carries NO receiver value and NO args, so
+    // the element tvar stays open and the ret read 'Vec[T]'
+    // against the annotation 'Vec[weak[T]]'. Unifying the
+    // substituted ret against the want binds the open tvar THROUGH
+    // the wrapper; the template ctx passes the GENERIC fn on to
+    // the emit whole (the clone's re-check binds the concrete
+    // types, its want carrying the same law)
+    if (want) {
+        Ty *r2 = ck_subst_ty(c, ret, subs);
+        if (r2) ck_unify(r2, want, &subs);
     }
     return ck_subst_ty(c, ret, subs);
 }
@@ -5334,11 +5347,17 @@ void check_annotation_pub(Ck *c, Node *at, Ty *t) {
         return;
     }
     if (t->kind == TY_APP) {
-        // generic-context tvars pass through untouched at body level
+        // generic-context tvars NORMALIZE at body level: the raw
+        // parse leaves the nullary path and ty_eq against the
+        // signature's tvar fails render-identically (the known
+        // 'T' vs 'T' trap — `let y: T = v;` in a generic body
+        // refused with "'T' but the initializer has type 'T'")
         if (c->cur && c->cur->fn && ALEN(c->cur->fn->u.fn.gparams)) {
             for (usize g = 0; g < ALEN(c->cur->fn->u.fn.gparams); g++)
-                if (sym_eq(c->cur->fn->u.fn.gparams[g].name, t->u.app.name))
+                if (sym_eq(c->cur->fn->u.fn.gparams[g].name, t->u.app.name)) {
+                    *t = *ty_var(t->u.app.name);
                     return;
+                }
         }
         TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
         if (!ts) {
@@ -5346,6 +5365,15 @@ void check_annotation_pub(Ck *c, Node *at, Ty *t) {
             c->ok = false;
             return;
         }
+        // the args walk too (Vec[weak[T]]'s T is inside two
+        // wrappers — the old pass-through never reached it)
+        for (usize i = 0; i < ALEN(t->u.app.args); i++)
+            check_annotation_pub(c, at, t->u.app.args[i]);
+        return;
+    }
+    if (t->kind == TY_SLICE || t->kind == TY_WEAK) {
+        check_annotation_pub(c, at, t->u.elem);
+        return;
     }
 }
 

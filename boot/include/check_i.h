@@ -328,7 +328,7 @@ bool ck_verify_bounds(Ck *c, Node *fn, Subst *subs, Node *at);
 void ck_reset_registry(void);
 Ty **subst_targets(Ck *c, Node *fn, Subst *subs);
 Ty **subst_targets2(Ck *c, GParam *gps, Subst *subs);
-Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at);
+Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at, Ty *want);
 Node *ck_instantiate(Ck *c, Node *fn, Module *home, Ty **targs);
 usize ck_inst_list(Node ***clones, Module ***ctxs, Module ***homes);
 Node *ck_drop_method_of(Ck *c, Node *struct_decl, Module *home, Ty *inst);
