@@ -4596,28 +4596,28 @@ fn method_ty(mut ck: Ck, mut e: Node, want: Option[Ty]) -> Ty {
                           let subr = ty_gsub(arets.get(0).get(), snames, stys);
                           arets.set(0, subr);
                         } else {
-                        // the owner's own variables, receiver-args
-                        // shape — the SelfT ret binds the instance
-                        // inside the clone (instantiate_with's own
-                        // law); the registry key keeps the shape
-                        // the lowerer matches
-                        let mut inames2: Vec[string] = Vec.default();
-                        let mut gi6: usize = 0;
-                        while gi6 < ts.decl.gparams.len() {
-                          inames2.push(ts.decl.gparams.get(gi6).get().name);
-                          gi6 = gi6 + 1;
-                        }
-                        let _acl = instantiate_method(mut ck, apicked, ahome, inames2, wargs);
-                        // stamp the instance for the lowerer (a bare
-                        // type-name receiver types as nothing there;
-                        // texprs is unused on method calls)
-                        e.texprs = Vec.default();
-                        e.texprs.push(w);
-                        // C-2a: the stamp's own row — addressed by
-                        // the node's source seat (tail_offs's law:
-                        // the tree has no node identity), the one
-                        // body-level mutation the walk applies
-                        ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 1, ty: w, aux: 0, text: "" });
+                          // the owner's own variables, receiver-args
+                          // shape — the SelfT ret binds the instance
+                          // inside the clone (instantiate_with's own
+                          // law); the registry key keeps the shape
+                          // the lowerer matches
+                          let mut inames2: Vec[string] = Vec.default();
+                          let mut gi6: usize = 0;
+                          while gi6 < ts.decl.gparams.len() {
+                            inames2.push(ts.decl.gparams.get(gi6).get().name);
+                            gi6 = gi6 + 1;
+                          }
+                          let _acl = instantiate_method(mut ck, apicked, ahome, inames2, wargs);
+                          // stamp the instance for the lowerer (a bare
+                          // type-name receiver types as nothing there;
+                          // texprs is unused on method calls)
+                          e.texprs = Vec.default();
+                          e.texprs.push(w);
+                          // C-2a: the stamp's own row — addressed by
+                          // the node's source seat (tail_offs's law:
+                          // the tree has no node identity), the one
+                          // body-level mutation the walk applies
+                          ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: e.span.off, kind: 1, ty: w, aux: 0, text: "" });
                           return w;
                         }
                       }
