@@ -1081,6 +1081,53 @@ TODO items (in rough value order, none scheduled yet):
   keep-band discipline — the inner join releases the inner keep
   first); both roads' bumps AGREE at 66656 (the roads converge on
   this fixture); the battery row re-pinned.]
+  [THE READ-ARM LAW DECIDED docs-first (session 114, 2026-11-02,
+  the census re-taken and EXTENDED — the scoping found a second,
+  larger defect beside the registered one). THE DECISION:
+  **wretain-on-read** — weak element reads and weak field reads
+  retain into their destination exactly as rc reads take
+  k.keep_of today, the local-read lane's own precedent (boot
+  emit.c's path-read: "a weak binding: one lane, and wretain
+  replaces the push — the copy owns a wrc +1"; §1.4's pure-local
+  law: copies retain wrc). The borrow-reads alternative (narrow
+  the discard/death lanes to read-provenance) is REJECTED: the
+  emit layers carry no provenance for read-bound vs constructed
+  values, and the uniform law is the rc road's own discipline.
+  THE SEATS, census-proven on both roads (the probes: one bare
+  weak element read `v.items()[0];` counts boot wretain=0 /
+  wrelease=1, self 0/0; a bound read + a get-peek scrutinee each
+  under-count one more; the field read `h.w` into a binding
+  counts 0/1 on both roads): boot emit_index's plain-load else
+  (emit_str.c — the TY_WEAK case is missing where rc takes
+  keep_of), boot ND_FIELD's tail keep (emit.c — the is_rc keep
+  has no TY_WEAK twin), self low_index's scalar tail (lower.rho —
+  is_rc Retain, weak bare), self low_field's scalar tail (the
+  same twin). THE SECOND DEFECT the scoping forced live, now
+  REGISTERED as its own cut: **SELF'S BARE-STATEMENT DISCARD IS
+  MISSING WHOLE** — lower.rho's ExprStmt runs `let _ =
+  low_expr(...)` with no release lane, and the defer-replay arm
+  of pop_scope_effects carries the same hole; boot's
+  emit_discard_value releases managed discards (rc drop, buf
+  srelease, fn box release, weak wrelease), so self LEAKS every
+  bare-discarded managed value and the roads' bytes DIVERGE on
+  the shape (runtime-proven: a Vec[Inner] bare element-read
+  statement counts drops=1 on boot, drops=0 on self — the read's
+  keep leaks; a bare `format(...)` statement sreleases on boot
+  and leaks its block on self, wat-censused). No standing row
+  caught it because no fixture discards a managed value bare —
+  the shape now gets its own witness. THE CENSUS LAW'S OWN
+  CORRECTION (found reading take's wat): fns with early returns
+  carry DUAL-PATH tail emission (the return-path unwind AND the
+  fall-through cleanup — one executes), so static per-fn release
+  counts may lawfully exceed retains; the balance witness fns
+  are written single-path (no weak params, deaths in-body) so
+  static == dynamic and wretain == wrelease is exact. CUTS: (1)
+  the self discard seat (the parity heal, its own commit, the
+  drops witness green both roads); (2) the read arm whole (the
+  four seats, one commit, census balance + behavioral fixtures
+  both roads). The scrutinee/peek tail, the bind deaths, and
+  boot's discards already release — the reads gaining their
+  retain is the whole change.]
   [CUT 2's enum-payload half REGISTERED docs-first 2026-10-31,
   session 104 — THE S1.3 RETIREMENT: the ownership lattice, the
   cut ladder, and the one-consistency argument that makes the

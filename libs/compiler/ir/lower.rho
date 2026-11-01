@@ -609,6 +609,39 @@ fn new_block(mut lw: Lower) -> u32 {
 // the defers LIFO, then releases the scope's owned slots in
 // reverse bind order (boot's emit_cleanup order); return/break/
 // continue unwind the scopes they cross.
+// boot's emit_discard_value twin: a managed value dying in
+// statement position (a bare expression's result, a block tail,
+// a defer's replayed expression) releases by kind — rc drops,
+// buffers srelease the data pointer (pool literals ride the
+// kernel's guard), fn values release the box (0 is the release
+// guard's own no-op), weak wreleases (the irgen routing law:
+// Release on a Weak-typed vreg lowers to k.wrelease). Scalars
+// and enum rows (borrows, S1.3) just die. The parity defect this
+// closes: self leaked every bare-discarded managed value whole
+// (a Vec[Inner] element read dropped bare counted drops=0
+// against boot's 1; a bare format(...) statement leaked its
+// block — wat-censused, no release call existed at the seat).
+fn low_discard_val(mut lw: Lower, v: Val, t: Ty) {
+  if lw.err != "" || lw.dead {
+    return;
+  }
+  if is_buf_ty(t) {
+    let b = materialize(mut lw, v, IrTy.Buf2);
+    let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.srelease", vec1(Val.Reg(b))));
+    return;
+  }
+  if is_fn_ty(t) {
+    // the box rides the pair's second lane (adjacent vregs)
+    let b2 = materialize(mut lw, v, IrTy.Fn2);
+    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(b2 + 1))));
+    return;
+  }
+  if is_rc(lw, t) || is_weak_ty(t) {
+    let r = materialize(mut lw, v, ir_ty(t));
+    let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(r)));
+    return;
+  }
+}
 // one scope's death with effects: defers LIFO, then the owned
 // slots release in reverse order, then the bind blank (the
 // defect-28 law). Emits into lw.cur — the caller guarantees it is
@@ -625,11 +658,17 @@ fn pop_scope_effects(mut lw: Lower) {
       Option.Some(x) => {
         // `defer` carries either a raw expression (a call) or an
         // assignment: replay the assign as a statement, the
-        // expression as a discarded value (boot's law)
+        // expression as a discarded value (boot's law — the
+        // discard releases by kind, the emit_discard_value twin)
         if x.kind == NodeKind.Assign {
           low_assign(mut lw, mut x);
         } else {
-          let _ = low_expr(mut lw, x, Option.None);
+          let dv = low_expr(mut lw, x, Option.None);
+          let dt = expr_ty(mut lw.ck, x, Option.None);
+          if lw.ck.err != "" {
+            lw.ck.err = "";
+          }
+          low_discard_val(mut lw, dv, dt);
         }
       },
       Option.None => {},
@@ -719,7 +758,13 @@ fn unwind_to(mut lw: Lower, to: i32) {
           if x.kind == NodeKind.Assign {
             low_assign(mut lw, mut x);
           } else {
-            let _ = low_expr(mut lw, x, Option.None);
+            // the discarded-value law (the emit_discard_value twin)
+            let dv2 = low_expr(mut lw, x, Option.None);
+            let dt2 = expr_ty(mut lw.ck, x, Option.None);
+            if lw.ck.err != "" {
+              lw.ck.err = "";
+            }
+            low_discard_val(mut lw, dv2, dt2);
           }
         },
         Option.None => {},
@@ -779,7 +824,8 @@ fn low_block_value(mut lw: Lower, b: Node, want: Option[Ty]) -> Val {
   return out;
 }
 // a statement-position block: the tail's value is discarded (the
-// fix-21 law), its effects still lower
+// fix-21 law — the discard releases by kind, boot's block-tail
+// twin), its effects still lower
 fn low_block_stmt(mut lw: Lower, b: Node) {
   let my = push_scope(mut lw);
   let mut i: usize = 0;
@@ -793,7 +839,12 @@ fn low_block_stmt(mut lw: Lower, b: Node) {
   }
   match b.tail {
     Option.Some(t) => {
-      let _ = low_expr(mut lw, t, Option.None);
+      let tv = low_expr(mut lw, t, Option.None);
+      let tt = expr_ty(mut lw.ck, t, Option.None);
+      if lw.ck.err != "" {
+        lw.ck.err = "";
+      }
+      low_discard_val(mut lw, tv, tt);
     },
     Option.None => {},
   }
@@ -822,7 +873,14 @@ fn low_stmt(mut lw: Lower, s: Node) {
   if k == NodeKind.ExprStmt {
     match s.expr1 {
       Option.Some(e) => {
-        let _ = low_expr(mut lw, e, Option.None);
+        // the discarded-value law (boot's ND_EXPR_STMT twin): a
+        // managed result releases here, scalars just die
+        let ev = low_expr(mut lw, e, Option.None);
+        let et = expr_ty(mut lw.ck, e, Option.None);
+        if lw.ck.err != "" {
+          lw.ck.err = "";
+        }
+        low_discard_val(mut lw, ev, et);
       },
       Option.None => {},
     }
@@ -930,7 +988,22 @@ fn low_stmt(mut lw: Lower, s: Node) {
     return;
   }
   if k == NodeKind.If {
-    let _ = low_if(mut lw, s, Option.None);
+    let iv = low_if(mut lw, s, Option.None);
+    match iv {
+      Val.Reg(_) => {
+        // a comptime-folded statement if lowers its live arm INLINE
+        // and returns the arm's value — a managed one releases by
+        // kind here (the discard law; the branched form's arms
+        // discard in low_arm, the join carries nothing in this
+        // position)
+        let it = expr_ty(mut lw.ck, s, Option.None);
+        if lw.ck.err != "" {
+          lw.ck.err = "";
+        }
+        low_discard_val(mut lw, iv, it);
+      },
+      _ => {},
+    }
     return;
   }
   if k == NodeKind.While {
@@ -987,6 +1060,9 @@ fn low_stmt(mut lw: Lower, s: Node) {
     return;
   }
   if k == NodeKind.Match {
+    // statement position: the arms' body values discard inside
+    // low_match's own arm walk (the is_value=false arm); the join
+    // carries no value to release here
     let _ = low_match(mut lw, s, Option.None);
     return;
   }
@@ -1887,7 +1963,16 @@ fn low_arm(mut lw: Lower, body: Node, want: Option[Ty], join: u32, vreg: Option[
         let r = materialize(mut lw, v, ir_ty(t));
         args.push(Val.Reg(r));
       },
-      Option.None => {},
+      Option.None => {
+        // statement position: the arm's tail value dies here — a
+        // managed tail releases by kind (the discard law, boot's
+        // void-arm twin; the value if feeds the join above)
+        let dt = expr_ty(mut lw.ck, body, Option.None);
+        if lw.ck.err != "" {
+          lw.ck.err = "";
+        }
+        low_discard_val(mut lw, v, dt);
+      },
     }
     lw.f.set_term(lw.cur, Term.Br(join, args));
     lw.dead = true;
@@ -9969,6 +10054,15 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
             let r = materialize(mut lw, v, ir_ty(want_t));
             args.push(Val.Reg(r));
           }
+        } else {
+          // statement position: the arm body's value dies here — a
+          // managed tail releases by kind (the discard law, boot's
+          // void-match twin)
+          let mdt = expr_ty(mut lw.ck, body, Option.None);
+          if lw.ck.err != "" {
+            lw.ck.err = "";
+          }
+          low_discard_val(mut lw, v, mdt);
         }
         // the carried names' current registers follow the value
         let mut ci: usize = 0;

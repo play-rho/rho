@@ -706,3 +706,37 @@ language-surface proof. tests/std/sweep_test.rho pins the law
 self-cleaning (the three prefixes, the survivor, the temp dir's
 own death — the suite leaves no litter). TIERS: selftest 2277/0;
 the suite 458/458.
+
+### Session 114 (2026-11-02, 02:4x-): CUT 1 of the read-arm arc — SELF'S DISCARD SEAT, the parity defect the census scoping forced live
+
+The read-side design row's first cut, and the scoping changed the
+plan: re-taking the census (watcensus over fresh probes, both
+roads) found the registered under-count's seats AND a second,
+larger defect — SELF'S BARE-STATEMENT DISCARD WAS MISSING WHOLE.
+lower.rho's ExprStmt ran `let _ = low_expr(...)` with no release
+lane; the defer replay and the arm/block tails carried the same
+hole. Boot's emit_discard_value has released managed discards
+since B7.1 — so self LEAKED every bare-discarded managed value:
+a Vec[Inner] element read dropped bare counted drops=0 against
+boot's 1 (runtime-proven, not census-inferred); a bare format(...)
+statement sreleased on boot and leaked its block on self
+(wat-censused: no k.srelease existed at the seat); the if arm's
+tail, the comptime-folded arm, and the match arm's tail all
+leaked the same way. THE FIX: low_discard_val — the
+emit_discard_value twin (buf sreleases the data pointer, fn
+releases the box, rc drops, weak wreleases through the irgen
+routing law), wired at SIX seats: ExprStmt, the defer replay in
+pop_scope_effects AND unwind_to, low_block_stmt's tail,
+low_arm's vreg-None tail (the statement if), low_match's
+!is_value arm, and low_stmt's comptime-folded If return
+(Reg-guarded — the branched form's join carries nothing).
+PINS: tests/lang/discard_release_test.rho — five shapes + the
+while tail over ONE block (drops=1 only when every read keep
+died with its statement; the pre-fix self road printed 0), the
+format loop's bump flat (boot 67232), and the floor battery row
+(self 67184, the roads' standing 48-byte first-Vec noise).
+TIERS: selftest 2277/0; suite 459/459; floor 28/28; front
+54/54; stmt 50/50; wasm 15/15; inc 8/8; ckcache 17/17; the
+self canary byte-HELD (the seed carries no discard shape); the
+vtag re-keyed (1018227538138985458). CUT 2 (the weak read arm
+itself — wretain at the four read seats) rides next.

@@ -565,6 +565,27 @@ test "W.weak: the peek keep dies on every exit — the return, the break, exactl
   }
   assert(r.heap_bump == 66656);
 }
+// the discard law through self (the parity heal): boot's
+// emit_discard_value has released managed statement-position
+// values since B7.1; self's ExprStmt, defer replay, if/match arm
+// tails and block tails dropped them WHOLE — the rc keep pinned
+// the block past its last death, the buf block never returned.
+// The fixture's five shapes + the while tail over one block: the
+// Drop runs only when every read keep died with its statement;
+// the format loop's bump stays flat because each freed block
+// returns for the next iteration (a leaking road carries all 8)
+test "the discard law: managed statement-position values release through self" {
+  let r = self_run("tests/lang/discard_release_test.rho");
+  if !r.ok {
+    panic("discard_release did not run: " + r.trap);
+  }
+  if r.out1 != "drops=1\n" {
+    panic("discard_release GOT:\n" + r.out1 + "WANT:\ndrops=1\n");
+  }
+  if r.heap_bump != 67184 {
+    panic("discard_release bump: " + format("{}", r.heap_bump));
+  }
+}
 // W.weak's third find, second half through self: the slice
 // element overwrite releases the OLD view's wrc (the field
 // store's law at the element store) — and the road itself was

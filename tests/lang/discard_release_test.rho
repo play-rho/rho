@@ -1,0 +1,72 @@
+// spec: the discard law on BOTH roads (boot's emit_discard_value
+// has released managed statement-position values since B7.1;
+// self's ExprStmt, defer replay, if/match arm tails and block
+// tails dropped them WHOLE — every bare statement over a managed
+// value leaked its +1: the rc keep pinned the block past its
+// last death, the buf block never returned, the fn box leaked).
+// The fixture: five discard shapes over ONE block (the element
+// read's keep must die with its statement or the block outlives
+// the scope and its Drop never runs), the while body's tail, and
+// the format loop's bump witness (each freed block returns for
+// the next iteration — a leaking road carries all eight).
+// exit: 0
+// out: drops=1
+// out: heap: bump=67232
+// probe: heap
+use std.collections.Vec;
+struct Inner {
+  n: i32,
+}
+static mut drops: i32 = 0;
+impl Drop for Inner {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+const GO: bool = true;
+fn work() {
+  let t = Inner { n: 5 };
+  let mut v: Vec[Inner] = Vec.default();
+  v.push(t);
+  // the bare statement
+  v.items()[0];
+  // the if arm's tail (the branched statement if)
+  if t.n == 5 {
+    v.items()[0]
+  }
+  // the comptime-folded arm (the inline statement if)
+  if GO {
+    v.items()[0]
+  }
+  // the match arm's tail (statement position, arms unify)
+  match t.n {
+    5 => {
+      v.items()[0]
+    },
+    _ => {
+      t
+    },
+  }
+  // the while body's tail (the statement block law)
+  let mut j: i32 = 0;
+  while j < 2 {
+    j = j + 1;
+    v.items()[0]
+  }
+  // the defer's replayed read (fires at the scope's own death)
+  defer v.items()[0];
+  return;
+}
+fn main() -> i32 {
+  work();
+  // t and the stored element are one block: its Drop runs only
+  // when every read keep died with its statement
+  printf("drops={}\n", drops);
+  // the buf discard: eight blocks, each freed for the next
+  let mut i: i32 = 0;
+  while i < 8 {
+    format("{}", i);
+    i = i + 1;
+  }
+  return 0;
+}
