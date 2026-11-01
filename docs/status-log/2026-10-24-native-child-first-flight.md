@@ -899,3 +899,27 @@ hold: vn4 green on self (the permissive-fallthrough push), za
 still refuses cleanly (rung 5's node plumbing unlanded). TIERS:
 selftest 2277/0; suite 464/464; floor 31/31; front 54/54; inc
 8/8; ckcache 17/17; canary HELD; vtag re-keyed.
+
+### Session 114 (cont., 2026-11-02, 08:0x-): THE RE-MINT'S OWN FIND — the native road refused Release(I64(0))
+
+The parked-child re-mint (12 commits stale) exposed what every
+green tier had missed: the wasmtime lane died at "native: release
+needs a register operand" in parse_const_static_extern. THE
+CHAIN, traced with an instrumented refusal: the read-arm arc's
+new discard seats park a literal-0 under a managed type (a dead
+lane's unit value), the CONST FOLD inlines the parked register
+into the operand — Release(Val.I64(0)) — which the WASM road
+tolerates (the kernel guards no-op it) but the NATIVE rewrite's
+matcher only handled Val.Reg. THE FIX: the native Release
+matcher gains the literal-zero arm — the zero-safety law's own
+no-op (the pool guard no-ops the call; nothing observed, nothing
+counted, the op leaves — the elision's immortal-drop precedent),
+the op drops. The wasm road's tolerance and the native road's
+drop now agree semantically. THE RE-MINT LANDED: 11,691,400
+bytes, codesign valid, the child builds hash_law_test green.
+TIERS with the fresh child: selftest 2277/0; battery_native
+36/36 (the live column through the NEW vintage); suite 464/464;
+inc 8/8; ckcache 17/17; vtag re-keyed. THE LESSON beside the
+tier-sweep lesson: the MINT is a tier too — the parked child's
+staleness was hiding the only road that exercises the native
+rewrite over the full compiler.

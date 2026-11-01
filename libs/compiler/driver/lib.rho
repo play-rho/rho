@@ -2501,6 +2501,16 @@ pub fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig], mac: i32) -> string 
         },
         IrOp.Release(v) => {
           match v {
+            // a literal-zero release is the zero-safety law's own
+            // no-op (the pool guard no-ops the call — nothing
+            // observed, nothing counted, the op leaves; the
+            // elision's immortal-drop precedent). The const fold
+            // inlines a parked-const-0 discard's register into the
+            // operand — the wasm road tolerates it through the
+            // guard, the native rewrite used to refuse it
+            Val.I64(0) => {
+              kept = false;
+            },
             Val.Reg(r) => {
               let ty = f.ty_of(r);
               if ty == IrTy.Buf2 {
@@ -2544,7 +2554,7 @@ pub fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig], mac: i32) -> string 
               }
             },
             _ => {
-              return "native: release needs a register operand";
+              return "native: release needs a register operand [fn " + f.name + "]";
             },
           }
         },
