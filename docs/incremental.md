@@ -956,3 +956,52 @@ cheap seat; OPEN beside them: the park-0 monolith road's layout
 drift at tree scale (its artifact's code layout differs from
 both fork roads — a compare no standing row pins; needs its own
 watch before any law is claimed).**
+
+**b-3 LANDED session 112 (2026-11-01): THE ISEL PROBE BROOD.**
+The shape, b-2's own one stage later: `iprobe_one` — ONE
+per-ordinal seat (the fdig via `iprobe_fdig_of`, the fragment
+key via `iprobe_key_of` — the ONE key road the probe, the
+wave-2 mint and the parent's belt all share, the asm read, the
+fence scan) driven by both the serial fallback and the brood's
+workers (the no-copy law); park readers fork after the lower
+phase, each walks its shard, ships HIT PAYLOADS ONLY (the hit
+flag, the key, the length, the body — a miss ships nothing, an
+absent file is already a miss, so the cold road writes no ships
+at all); the parent merges STRICTLY BY ORDINAL. THE SHIP BELT
+(the review's own find, flown before it could ever bite): the
+parent folds its OWN fdig and key for every ordinal (the ser is
+~free, b-1's measurement) — a ship seats its body only when its
+key equals the parent's own fold, so a stale file (a pid reuse
+the child never overwrote) or a foreign vintage is a plain
+miss, never a hit; `pfd` never rides a ship (it feeds the
+wave-2 stub keys); a hit with a zero-length body refuses the
+seat (the stub-arm law: a stub ordinal shipped empty would ride
+the wave with its stub undecoded). THE FLIGHT, all green:
+battery_inc 8/8, battery_ckcache 17/17, the full 2b set,
+selftest 2277/0, suites 453/453; the b-3 child re-minted
+through the wasmtime lane (11,632,640 bytes, codesign valid);
+inc-pair GREEN (byte law x18); parkdiff GREEN over the working
+tree staged by stash-create (park-0 == park-4 == 11,632,640);
+the edit-cycle row GREEN twice (byte law over each cycle==cold,
+ck 65/66) with the brood's own meter live — `isel-probe` 0 of
+2913 on the cold road, 2912 of 2913 on the first edit cycle,
+2913 of 2913 on the full-hit road. THE A/B (the child the only
+variable, the same tree and store sequence, session 111's own
+convention): the c31 child (b-2's compiler) cycle 21s against
+the b-3 child's 18s — MINUS 3s; the registered 16s baseline
+rode a quieter machine (today's same-era child re-measures at
+21s), so b-3's win is measured against its own day's baseline,
+held honestly. The session's own find, kept honest: the first
+A/B flight RACED the b-3 solo re-flight's cold column — two
+flight families held the working tree at once (session 110's
+law re-hit); the harness's needle check refused loudly, the
+raced source restored by hand, both rows re-flown solo and
+green. REGISTERED next by the corrected picture: the row-scan
+Map (a 0.22s cheap seat); THE SHIP-FILE LITTER (a new legacy
+find): build/ accumulates pid-keyed `parw1_*` wave ships forever
+— 96,915 files at the b-3 flight, ~2,900 per tree run, nothing
+removes them (std.io has no remove seat; a gate-side sweep is
+the registered shape, safe by the absent-is-a-miss law for the
+probe broods — the wave's own absent record is a loud refusal,
+so the sweep must ride BETWEEN runs, never mid-flight); the
+park-0 monolith watch stays OPEN.**

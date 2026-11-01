@@ -207,6 +207,92 @@ use fmt.g17;
 //   (the default) lets a fork-capable seat warm from
 //   build/inc/warm and re-mint it on a miss; 0 pins today's
 //   warm-lower road (the pair tests' cold column)
+// b-3 — the isel probe's ONE per-ordinal road (the no-copy law,
+// b-2's own shape one stage later): the fdig, the fragment key,
+// the asm read and the fence scan — the serial fallback and the
+// probe brood's workers drive the same seat
+// the fdig alone (the parent's own seat — the ser is ~free, the
+// measurement's own law; the brood's pfd never rides a ship)
+fn iprobe_fdig_of(fP: IrFunc, rowfd_v: u64) -> u64 {
+  if fP.blocks.len() == 0 {
+    return rowfd_v;
+  }
+  let mut sbP: Vec[u8] = Vec.default();
+  ser_irfn(mut sbP, fP);
+  let svP = sbP.items();
+  return fnv1a64(svP);
+}
+// the fragment's content key (the ONE key road — the probe, the
+// wave-2 worker's mint and the parent's ship belt all fold the
+// same digest ‖ names-digest ‖ vtag ‖ seat bytes)
+fn iprobe_key_of(fdig: u64, ndig2: u64) -> u64 {
+  let mut kbP: Vec[u8] = Vec.default();
+  ser_u64(mut kbP, fdig);
+  ser_u64(mut kbP, ndig2);
+  ser_u64(mut kbP, INC_VTAG);
+  ser_u8(mut kbP, 2);
+  let kvP = kbP.items();
+  return fnv1a64(kvP);
+}
+struct IPrOne {
+  fdig: u64,
+  key: u64,
+  body: []u8,
+  hit: bool,
+}
+fn iprobe_one(fP: IrFunc, rowfd_v: u64, ndig2: u64) -> IPrOne {
+  let fdigP: u64 = iprobe_fdig_of(fP, rowfd_v);
+  let keyP: u64 = iprobe_key_of(fdigP, ndig2);
+  let akeyP = "build/inc/asm_" + inc_hex16(keyP);
+  match io.read_file(akeyP) {
+    Result.Ok(atP) => {
+      let mut fvP: Vec[u8] = Vec.default();
+      if fence_scan(atP, mut fvP) == "" && fvP.len() > 0 {
+        let fvvP = fvP.items();
+        return IPrOne { fdig: fdigP, key: keyP, body: fvvP, hit: true };
+      }
+      let e9: Vec[u8] = Vec.default();
+      return IPrOne { fdig: fdigP, key: keyP, body: e9.items(), hit: false };
+    },
+    Result.Err(_) => {
+      let e9b: Vec[u8] = Vec.default();
+      return IPrOne { fdig: fdigP, key: keyP, body: e9b.items(), hit: false };
+    },
+  }
+}
+fn par_ipr_file(k: i32, pid: i64, ordn: i32) -> string {
+  return format("build/parip_{}_{}_{}", k, pid, ordn);
+}
+// THE SHIP BELT (the consult-row law's own form, one stage
+// later): a ship seats a body only when its key equals the
+// parent's own fold — a stale file (a pid reuse the child never
+// overwrote) or a foreign vintage is a plain miss, never a hit.
+// Misses ship nothing: an absent file is already a miss (the
+// cold road writes no ships at all)
+fn par_iprobe_worker(k: i32, park: i32, ordered: Vec[IrFunc], rowfd: Vec[u64], ndig2: u64) -> i32 {
+  let pid = native_getpid();
+  let mut oi = k as usize;
+  while oi < ordered.len() {
+    let one = iprobe_one(ordered.get(oi).get(), rowfd.get(oi).get(), ndig2);
+    if one.hit {
+      let mut b: Vec[u8] = Vec.default();
+      ser_u8(mut b, 1);
+      ser_u64(mut b, one.key);
+      ser_u32(mut b, len(one.body) as u32);
+      {
+        let mut bi: usize = 0;
+        while bi < len(one.body) {
+          b.push(one.body[bi]);
+          bi = bi + 1;
+        }
+      };
+      let bv = b.items();
+      let _ = io.write_file(par_ipr_file(k, pid, oi as i32), str_from_bytes(bv, b.len() as i32));
+    }
+    oi = oi + park as usize;
+  }
+  return 0;
+}
 pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc: i32) -> Result[[]u8, string] {
   match modsys.load(path) {
     Result.Err(e) => {
@@ -3279,43 +3365,121 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                   let mut cnkP: Vec[string] = Vec.default();
                   let mut cfnP: Vec[Vec[IrFunc]] = Vec.default();
                   let coarseP = inc_interface_digest(ck);
+                  // b-3 — THE ISEL PROBE BROOD: park readers fork,
+                  // each walks its shard through iprobe_one and
+                  // ships key + payload per ordinal (hits only); the
+                  // parent merges BY ORDINAL (never arrival), folding
+                  // its OWN fdig and key for every ordinal (the ser
+                  // is ~free, the measurement's own law) — a ship
+                  // seats its body only when its key equals the
+                  // parent's own fold (THE SHIP BELT: a stale file —
+                  // a pid reuse the child never overwrote — or a
+                  // foreign vintage is a plain miss, never a hit),
+                  // and pfd never rides a ship (it feeds the wave-2
+                  // stub keys). A first-fork refusal or a park==0
+                  // road keeps the serial probe; an absent or rotten
+                  // ship is a plain miss — the stub road or the wave
+                  // lowers it
+                  let mut shippedIP: Vec[i32] = Vec.default();
+                  {
+                    let mut ziQ: usize = 0;
+                    while ziQ < ordered.len() {
+                      shippedIP.push(0);
+                      ziQ = ziQ + 1;
+                    }
+                  };
+                  let mut broodIP = false;
+                  if park2 > 0 {
+                    let mut pidsIP: Vec[i64] = Vec.default();
+                    let mut kIP: i32 = 0;
+                    let mut fellIP = false;
+                    while kIP < park2 {
+                      let rIP = native_fork();
+                      if rIP < 0 {
+                        if kIP == 0 {
+                          fellIP = true;
+                        }
+                        break;
+                      }
+                      if native_getpid() == rIP {
+                        let rcIP = par_iprobe_worker(kIP, park2, ordered, rowfd, ndig2);
+                        native_exit(rcIP);
+                        return Result.Err("par: isel probe child escaped exit");
+                      }
+                      pidsIP.push(rIP);
+                      kIP = kIP + 1;
+                    }
+                    if !fellIP {
+                      {
+                        let mut wiP: usize = 0;
+                        while wiP < pidsIP.len() {
+                          let _ = native_wait();
+                          wiP = wiP + 1;
+                        }
+                      };
+                      let mut nhitIP: i64 = 0;
+                      let mut oiIP: usize = 0;
+                      while oiIP < ordered.len() {
+                        let ePH: Vec[u8] = Vec.default();
+                        pfrag.push(ePH.items());
+                        pfd.push(0);
+                        // the parent's own fdig and key — never a
+                        // ship's
+                        let fdigIP = iprobe_fdig_of(ordered.get(oiIP).get(), rowfd.get(oiIP).get());
+                        pfd.set(oiIP, fdigIP);
+                        let keyIP = iprobe_key_of(fdigIP, ndig2);
+                        let wkIP = (oiIP % park2 as usize) as i32;
+                        if (wkIP as usize) < pidsIP.len() {
+                          match io.read_file(par_ipr_file(wkIP, pidsIP.get(wkIP as usize).get(), oiIP as i32)) {
+                            Result.Ok(txtIP) => {
+                              let mut rIP2 = rd_new_v(txtIP);
+                              let hIP = rd_u8(mut rIP2);
+                              let kIP2 = rd_u64(mut rIP2);
+                              let lnIP = rd_u32(mut rIP2) as usize;
+                              if rIP2.err == "" && hIP == 1 && kIP2 == keyIP && lnIP > 0 && rIP2.at + lnIP <= len(rIP2.b) {
+                                let mut bodyIP: Vec[u8] = Vec.default();
+                                bodyIP.reserve_exact(lnIP, 0);
+                                let mut biP: usize = 0;
+                                while biP < lnIP {
+                                  bodyIP.push(rIP2.b[rIP2.at + biP]);
+                                  biP = biP + 1;
+                                }
+                                rIP2.at = rIP2.at + lnIP;
+                                if rIP2.err == "" {
+                                  let bvIP = bodyIP.items();
+                                  pfrag.set(oiIP, bvIP);
+                                  shippedIP.set(oiIP, 1);
+                                  nhitIP = nhitIP + 1;
+                                }
+                              }
+                            },
+                            Result.Err(_) => {},
+                          }
+                        }
+                        oiIP = oiIP + 1;
+                      }
+                      eprintf("native: isel-probe ({} of {} fragments pre-read through the brood)\n", nhitIP, ordered.len() as i64);
+                      broodIP = true;
+                    }
+                  }
+                  if !broodIP {
+                    // the serial probe (the fallback and the
+                    // park==0 road) — the same per-ordinal seat
+                    let mut oiS: usize = 0;
+                    while oiS < ordered.len() {
+                      let oneS = iprobe_one(ordered.get(oiS).get(), rowfd.get(oiS).get(), ndig2);
+                      pfrag.push(oneS.body);
+                      pfd.push(oneS.fdig);
+                      if oneS.hit {
+                        shippedIP.set(oiS, 1);
+                      }
+                      oiS = oiS + 1;
+                    }
+                  }
                   let mut oi2P: usize = 0;
                   while oi2P < ordered.len() {
                     let fP = ordered.get(oi2P).get();
-                    let fdigP: u64 = if fP.blocks.len() == 0 {
-                      rowfd.get(oi2P).get()
-                    } else {
-                      let mut sbP: Vec[u8] = Vec.default();
-                      ser_irfn(mut sbP, fP);
-                      let svP = sbP.items();
-                      fnv1a64(svP)
-                    };
-                    let mut kbP: Vec[u8] = Vec.default();
-                    ser_u64(mut kbP, fdigP);
-                    ser_u64(mut kbP, ndig2);
-                    ser_u64(mut kbP, INC_VTAG);
-                    ser_u8(mut kbP, 2);
-                    let kvP = kbP.items();
-                    let akeyP = "build/inc/asm_" + inc_hex16(fnv1a64(kvP));
-                    let mut shippedP = false;
-                    match io.read_file(akeyP) {
-                      Result.Ok(atP) => {
-                        let mut fvP: Vec[u8] = Vec.default();
-                        if fence_scan(atP, mut fvP) == "" && fvP.len() > 0 {
-                          let fvvP = fvP.items();
-                          pfrag.push(fvvP);
-                          shippedP = true;
-                        } else {
-                          let e9v: Vec[u8] = Vec.default();
-                          pfrag.push(e9v.items());
-                        }
-                      },
-                      Result.Err(_) => {
-                        let e9v: Vec[u8] = Vec.default();
-                        pfrag.push(e9v.items());
-                      },
-                    }
-                    if !shippedP && fP.blocks.len() == 0 {
+                    if shippedIP.get(oi2P).get() == 0 && fP.blocks.len() == 0 {
                       // THE STUB MISS: decode, replay, BELT, seat
                       // the real fn for the worker
                       let mut ownerP: i64 = -1;
@@ -3403,7 +3567,6 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                     } else {
                       w2ir.push(fP);
                     }
-                    pfd.push(fdigP);
                     oi2P = oi2P + 1;
                   }
                 };
