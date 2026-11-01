@@ -614,3 +614,15 @@ self-store shape under-counts wrc by one and discarded weak
 element temps double-decrement; a design row (which side is the
 law), blocked on the census TOOL registration. TIERS at close:
 selftest 2277/0; the suite 455/455; battery_selfrun_floor 27/27.
+
+### Session 113 (cont., 2026-11-02, 05:4x-): THE CENSUS TOOL — the counting-law witness class, made structural
+
+tools/watcensus.py: per-fn kernel-call counts over a .wat (a fn
+substring filter, or --totals), owning both of tonight's index
+traps structurally — the IMPORT functions come first in the wasm
+index space, and fn matching is suffix-based over the fN_ names.
+Proven on the session's own historical pair (the set-hole's PRE/
+POST wats, kept in /tmp): Vec.set k.wrelease 1 → 2, the arm's
+one call, one line each — the ad-hoc grep dance that cost half an
+hour is now a tool invocation. The read-side design row's
+prerequisite is seated.

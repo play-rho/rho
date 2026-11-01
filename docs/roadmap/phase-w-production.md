@@ -1031,7 +1031,12 @@ TODO items (in rough value order, none scheduled yet):
   likely answer) with the churn cost measured, or borrow-reads
   with the discard lane narrowed; decide docs-first with the
   census in hand, then land with a self-store fixture pinned
-  whole. THE COVERAGE BATCH beside this registration (same
+  whole. THE CENSUS TOOL
+  LANDED (same session): tools/watcensus.py — per-fn kernel-call
+  counts over a .wat (or --totals), owning both index traps
+  (imports first in the index space; suffix-based fn matching);
+  proven on tonight's own historical pair (Vec.set k.wrelease
+  1→2, the set-hole arm's one call, one line each, no greps). THE COVERAGE BATCH beside this registration (same
   session): native104 gains the directory-refusal and over-cap
   fail-cell rows (the live column through the re-minted child,
   11,674,928 bytes); weak_keep_exit gains the CONTINUE path (the
