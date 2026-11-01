@@ -740,3 +740,40 @@ TIERS: selftest 2277/0; suite 459/459; floor 28/28; front
 self canary byte-HELD (the seed carries no discard shape); the
 vtag re-keyed (1018227538138985458). CUT 2 (the weak read arm
 itself — wretain at the four read seats) rides next.
+
+### Session 114 (cont., 2026-11-02, 04:0x-): CUT 2 — THE READ ARM LANDED, and the stride find that forced the wrong-alive witness live
+
+Two commits, one arc. The read-arm scoping re-took the census
+(watcensus over fresh probes, both roads) and the numbers
+rewrote the plan: (1) the registered under-count's seats are
+the element/field read lanes — boot's emit_index plain-load and
+ND_FIELD tail, self's low_index/low_field scalar tails — all
+four borrow where the rc road retains; (2) SELF'S DISCARD SEAT
+WAS MISSING WHOLE (CUT 1, its own commit); (3) THE STRIDE FIND:
+boot's elem_width sized the weak handle at 8 (the elem_size
+fallthrough) where self seats 4 — each road internally
+consistent, every fixture indexing element 0 where the strides
+coincide, but the roads' weak layouts disagreed and boot's
+set-hole old-view release read the wrong slot at index >= 1
+(releasing padding as handles; the replaced view's wrc leaked
+on). THE LANDING: elem_width's TY_WEAK case (4, the Atomic/
+Shared one-i32-lane row's own precedent), the four wretain
+seats (boot's two call sites, self's two Retain arms — the op
+routes to k.wretain by the vreg's Weak type), and the wrong-
+alive witness the original registration held UNFORCEABLE fell
+out of the stride fix's allocation shift: a scrutinee read
+unpinned a stored view, the target's death reclaimed the block
+through the open wrc gate, the next printf recycled it, and the
+following read answered SOME with the recycler's bytes — the
+churn-alloc witness now pins the class on both roads.
+tests/lang/weak_read_arm_test.rho (elem/field/bind pin rows;
+boot bump 66768) + the floor row (self 66672) +
+weak_elem_overwrite's bump re-pin (66736 -> 66752, the 4-byte
+cells' allocation shift). TIERS: selftest 2277/0; suite
+460/460; floor 29/29; front 54/54; stmt 50/50; wasm 15/15; inc
+8/8; ckcache 17/17; the self canary byte-HELD; the census
+balanced (read_two 3/3 exact on self, boot 3/4 with the
+dual-path tail's static duplicate — the documented exception).
+The read-side registration is CLOSED; the W.weak queue keeps
+the S1.3 enum-payload ladder and the var-nested instantiation
+work.

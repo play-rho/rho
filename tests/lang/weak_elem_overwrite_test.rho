@@ -10,7 +10,7 @@
 // exit: 0
 // out: dead
 // out: drops=22
-// out: heap: bump=66736
+// out: heap: bump=66752
 // probe: heap
 use std.collections.Vec;
 struct Inner {

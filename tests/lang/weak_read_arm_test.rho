@@ -1,0 +1,106 @@
+// spec: the read-arm law (W.weak's registered read-side question,
+// landed): a weak element or field READ owns its wrc +1 — every
+// consumer already released (bind deaths, the discard lane, the
+// scrutinee tail), so every read-bound view UNDER-COUNTED wrc and
+// the reclaim gate took blocks still pinned by views. The
+// wrong-alive witness the original registration could not force
+// at fixture scale: a scrutinee read unpinned the stored view,
+// the target's death reclaimed the block through the open gate,
+// a later printf recycled it, and the next read answered SOME
+// with the recycler's bytes. The churn allocations here hold that
+// door open on both roads.
+// exit: 0
+// out: e0-none
+// out: e1-alive 6
+// out: elem-pin-held
+// out: field-pin-held
+// out: bind-pin-held
+// out: heap: bump=66768
+// probe: heap
+use std.collections.Vec;
+struct Inner {
+  v: i32,
+}
+struct Holder {
+  w: weak[Inner],
+}
+fn main() -> i32 {
+  let mut u = Inner { v: 6 };
+  let mut v: Vec[weak[Inner]] = Vec.default();
+  v.push(weak.none);
+  v.push(weak.from(u));
+  // the pre-death reads: each scrutinee temp's tail release must
+  // pair with its read's own retain (pre-fix these reads unpinned
+  // the stored view one wrc at a time)
+  match v.items()[0].get() {
+    Option.Some(_) => {
+      printf("e0-some\n");
+      return 1;
+    },
+    Option.None => {
+      printf("e0-none\n");
+    },
+  }
+  match v.items()[1].get() {
+    Option.Some(p) => {
+      if p.v != 6 {
+        return 2;
+      }
+      printf("e1-alive {}\n", p.v);
+    },
+    Option.None => {
+      printf("e1-dead\n");
+      return 3;
+    },
+  }
+  // the target dies; the churn would reuse an unpinned block
+  u = Inner { v: 60 };
+  let churn = Inner { v: 99 };
+  match v.items()[1].get() {
+    Option.Some(p) => {
+      printf("elem-pin-LOST: some {}\n", p.v);
+      return 4;
+    },
+    Option.None => {
+      printf("elem-pin-held\n");
+    },
+  }
+  // the field road: a weak field read into a scrutinee, the same
+  // law at the field seat
+  let mut h = Holder { w: weak.from(churn) };
+  match h.w.get() {
+    Option.Some(p) => {
+      if p.v != 99 {
+        return 5;
+      }
+    },
+    Option.None => {
+      printf("field-dead\n");
+      return 6;
+    },
+  }
+  h = Holder { w: weak.none };
+  let churn2 = Inner { v: 98 };
+  match h.w.get() {
+    Option.Some(_) => {
+      printf("field-pin-LOST\n");
+      return 7;
+    },
+    Option.None => {
+      printf("field-pin-held\n");
+    },
+  }
+  // the bind road: a read-bound weak local's death releases
+  // exactly its own +1 (the stored view keeps its pin)
+  let bnd: weak[Inner] = v.items()[0];
+  match v.items()[1].get() {
+    Option.Some(p) => {
+      printf("bind-pin-LOST: some {}\n", p.v);
+      return 8;
+    },
+    Option.None => {
+      printf("bind-pin-held\n");
+    },
+  }
+  return 0;
+}

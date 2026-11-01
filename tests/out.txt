@@ -292,6 +292,7 @@ ok   file:tests/lang/ctprune_test.rho
 ok   file:tests/lang/default_test.rho
 ok   file:tests/lang/defer_test.rho
 ok   file:tests/lang/derive_test.rho
+ok   file:tests/lang/discard_release_test.rho
 ok   file:tests/lang/drop_generic_test.rho
 ok   file:tests/lang/drop_panic_test.rho
 ok   file:tests/lang/drop_test.rho
@@ -392,6 +393,7 @@ ok   file:tests/lang/weak_none_aggregate_test.rho
 ok   file:tests/lang/weak_none_test.rho
 ok   file:tests/lang/weak_overwrite_test.rho
 ok   file:tests/lang/weak_pin_test.rho
+ok   file:tests/lang/weak_read_arm_test.rho
 ok   file:tests/lang/wide_enum_row_test.rho
 ok   file:tests/modsys/crossmod_fold_test.rho
 ok   file:tests/modsys/method_visibility_test.rho
@@ -456,4 +458,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-458/458 passed
+460/460 passed

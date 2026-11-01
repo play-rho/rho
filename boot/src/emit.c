@@ -1985,6 +1985,11 @@ void emit_expr(Em *em, Node *n) {
         // twin — §27-1)
         if (t && ty_is_rc(em, t))
             e(em, OP_CALL, k_keep_of(t));
+        // a weak field's read wretains (§1.4's pure-local law, the
+        // element read's own twin — the binding's death wreleases,
+        // so the read must own its +1)
+        if (t && t->kind == TY_WEAK)
+            e(em, OP_CALL, k_ids.wretain);
         return;
     }
     case ND_MATCH:

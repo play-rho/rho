@@ -586,6 +586,27 @@ test "the discard law: managed statement-position values release through self" {
     panic("discard_release bump: " + format("{}", r.heap_bump));
   }
 }
+// the read-arm law through self: weak element and field reads
+// own their wrc +1 (the Retain op routes to k.wretain by the
+// vreg's Weak type) — the scrutinee tail, bind deaths and
+// discards already released, so pre-fix every read-bound view
+// under-counted wrc and the reclaim gate took blocks still
+// pinned by views (the wrong-alive shape the churn allocations
+// force: a recycled block answers SOME with the recycler's
+// bytes). The elem/field/bind pin rows must all hold
+test "the read-arm law: weak reads own their wrc +1 through self" {
+  let r = self_run("tests/lang/weak_read_arm_test.rho");
+  if !r.ok {
+    panic("weak_read_arm did not run: " + r.trap);
+  }
+  let want = "e0-none\ne1-alive 6\nelem-pin-held\nfield-pin-held\nbind-pin-held\n";
+  if r.out1 != want {
+    panic("weak_read_arm GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  if r.heap_bump != 66672 {
+    panic("weak_read_arm bump: " + format("{}", r.heap_bump));
+  }
+}
 // W.weak's third find, second half through self: the slice
 // element overwrite releases the OLD view's wrc (the field
 // store's law at the element store) — and the road itself was

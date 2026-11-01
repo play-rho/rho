@@ -1128,6 +1128,51 @@ TODO items (in rough value order, none scheduled yet):
   both roads). The scrutinee/peek tail, the bind deaths, and
   boot's discards already release — the reads gaining their
   retain is the whole change.]
+  [THE READ-ARM LANDED (session 114, 2026-11-02) — CUT 1 the
+  discard seat (its own commit, the parity heal: self's ExprStmt,
+  the defer replays, low_block_stmt's tail, low_arm's vreg-None
+  tail, low_match's !is_value arm, and low_stmt's comptime-folded
+  If return — low_discard_val is the emit_discard_value twin),
+  and CUT 2 the read arm whole WITH a third find the landing
+  itself forced: **BOOT'S WEAK CELL WIDTH WAS 8** — elem_width's
+  elem_size fallthrough sized the weak handle at 8 where self's
+  elem_width_of seats 4 (the Atomic/Shared one-i32-lane row's own
+  precedent); each road was internally consistent so every
+  fixture passed (all indexed element 0, where the strides
+  coincide), but the roads' weak-element layouts DISAGREED and
+  boot's set-hole old-view release (hardcoded stride 4, correct
+  against the true layout) read the WRONG SLOT at index >= 1 —
+  releasing padding bytes as handles, a no-op on zeroed padding,
+  so the replaced view's wrc leaked on. The fix: elem_width's
+  TY_WEAK case returns 4 (boot now agrees with self whole, and
+  the set-old-release reads the true slot). THE STRIDE FIND'S
+  OWN PAYOFF: it moved the fixtures' allocation sizes enough
+  that the read-arm under-count became RUNTIME-PROVEN through
+  the reclaim gate — a scrutinee read unpinned a stored view,
+  the target's death reclaimed the block through the open wrc
+  gate, and the next printf's string-builder recycled it: the
+  following read answered SOME with the recycler's bytes (8 —
+  the wrong-alive shape the original registration held
+  unforceable; the churn-alloc witness now pins it). THE SEATS
+  LANDED: boot emit_index's TY_WEAK lane (load + wretain),
+  boot ND_FIELD's weak tail keep, self low_index's and
+  low_field's Retain arms (the op routes to k.wretain by the
+  vreg's Weak type — irgen's own law). THE CENSUS, post-fix:
+  read_two (a bound read, a bare discard, a get-peek scrutinee)
+  counts wretain=3 / wrelease=3 on self EXACT; boot 3/4 (the
+  fourth release is the dual-path tail's static duplicate, the
+  documented exception); field_read 2/2 self, 2/3 boot —
+  balanced dynamically whole. PINS: tests/lang/
+  weak_read_arm_test.rho (the elem/field/bind pin rows under
+  churn allocations, both roads green; boot bump 66768) + the
+  floor row (self 66672) + weak_elem_overwrite's bump re-pinned
+  (66736 -> 66752, the 4-byte cells' allocation shift). TIERS:
+  selftest 2277/0; suite 460/460; floor 29/29; front 54/54;
+  stmt 50/50; wasm 15/15; inc 8/8; ckcache 17/17; the self
+  canary byte-HELD. The W.weak row's read-side registration is
+  thereby CLOSED — the remaining queue: the S1.3 enum-payload
+  ladder (CUT 2(b)) and the var-nested instantiation work the
+  WeakVec sketch needs.]
   [CUT 2's enum-payload half REGISTERED docs-first 2026-10-31,
   session 104 — THE S1.3 RETIREMENT: the ownership lattice, the
   cut ladder, and the one-consistency argument that makes the

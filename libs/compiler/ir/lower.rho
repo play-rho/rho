@@ -5062,6 +5062,14 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         let v2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(v)));
         return Val.Reg(v2);
       }
+      if is_weak_ty(ft) {
+        // a weak field's read wretains (§1.4's pure-local law,
+        // boot's ND_FIELD twin — the binding's death wreleases, so
+        // the read owns its +1; the Retain routes to k.wretain by
+        // the vreg's Weak type)
+        let _wk2 = lw.f.emit(lw.cur, IrTy.Weak, IrOp.Retain(Val.Reg(v)));
+        return Val.Reg(v);
+      }
       return Val.Reg(v);
     },
   }
@@ -9058,6 +9066,14 @@ fn low_index(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                 if is_rc(lw, el) {
                   // a managed element: the +1 retain rides the load
                   let _rt2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(v2)));
+                } else {
+                  if is_weak_ty(el) {
+                    // a weak element: the read's wrc +1 rides the
+                    // load (§1.4's pure-local law, boot's
+                    // emit_index twin — the Retain op routes to
+                    // k.wretain by the vreg's Weak type)
+                    let _wk = lw.f.emit(lw.cur, IrTy.Weak, IrOp.Retain(Val.Reg(v2)));
+                  }
                 }
                 out = Val.Reg(v2);
               }

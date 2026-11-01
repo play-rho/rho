@@ -105,6 +105,17 @@ static u32 elem_width(Em *em, Ty *t) {
     // are rc CELLS — one i32 reference lane each, like a struct
     // reference (the elem_size fallthrough would size them 8)
     if (t->kind == TY_ATOMIC || t->kind == TY_SHARED) return 4;
+    // a weak element is the same one-i32-lane cell (the view
+    // handle). The elem_size fallthrough sized it 8 — internally
+    // consistent for reads/writes but WRONG against self's 4 (the
+    // roads' weak-element layouts disagreed; no row pinned it
+    // because every fixture indexed element 0, where the strides
+    // coincide) and against the element STORE's old-view release,
+    // which reads at the true stride 4 (the set-hole fix's own
+    // hardcode — over 8-wide cells it released padding bytes, a
+    // no-op on zeroed padding, so the replaced view's wrc leaked
+    // on at index >= 1)
+    if (t->kind == TY_WEAK) return 4;
     if (t->kind == TY_TUPLE) {
         u32 ln;
         ValType *ls = lanes_of_ty(em, t, &ln);
@@ -325,6 +336,18 @@ void emit_index(Em *em, Node *n) {
         e(em, OP_I32_ADD, 0);
         e(em, OP_I32_LOAD, 0);
         e(em, OP_CALL, k_keep_of(el));
+    } else if (el->kind == TY_WEAK) {
+        // a weak element: the read's wrc +1 rides the load (§1.4's
+        // pure-local law — the local-read lane's own discipline;
+        // every consumer already releases: bind deaths, the discard
+        // lane, the scrutinee tail. Without it every read-bound
+        // view under-counted wrc — runtime-proven through the
+        // reclaim gate: a scrutinee read unpinned the stored view,
+        // the freed block recycled under the next printf and the
+        // later read answered wrong-alive)
+        emit_elem_addr(em, b, i, elem_width(em, el));
+        e(em, OP_I32_LOAD, 0);
+        e(em, OP_CALL, k_ids.wretain);
     } else {
         emit_elem_addr(em, b, i, elem_width(em, el));
         e(em, elem_load(el), 0);
