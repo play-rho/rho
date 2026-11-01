@@ -1410,6 +1410,41 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
   }
   if k == NodeKind.WeakFrom {
     let it = expr_ty(mut ck, e.expr1.get(), Option.None);
+    if same(it, Ty.Err) {
+      return Ty.Err;
+    }
+    // W.weak cut 2(a-2): the operand's struct-ness — a CONCRETE
+    // operand refuses here with boot's text (byte-identical
+    // roads); a bare type parameter defers to the instantiation's
+    // re-check (the generic-body wall's resolution — boot's arm
+    // landed the same cut). The pre-fix self silently ACCEPTED
+    // weak[i32] whole — a latent parity defect the deferral work
+    // exposed
+    let mut is_param = false;
+    match it {
+      Ty.Var(_) => {
+        is_param = true;
+      },
+      _ => {},
+    }
+    if !is_param {
+      let mut ref_ok = false;
+      match it {
+        Ty.App(aname, _) => {
+          match lookup_type(ck, ck.cur_mod, aname) {
+            Option.Some(ts2) => {
+              ref_ok = ts2.decl.kind == NodeKind.StructDecl;
+            },
+            Option.None => {},
+          }
+        },
+        _ => {},
+      }
+      if !ref_ok {
+        bail(mut ck, "weak.from takes a struct reference, got '" + render(it) + "'");
+        return Ty.Err;
+      }
+    }
     return Ty.Weak(make([]Ty, 1, it));
   }
   if k == NodeKind.WeakNone {

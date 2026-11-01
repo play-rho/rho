@@ -1,0 +1,18 @@
+// W.weak cut 2(a-2)'s refusal pin: the instantiation's re-check
+// catches the non-struct substitution (the deferral defers, never
+// waives) — both roads carry the same text (self wraps it in the
+// instantiation context, the roads' own prefix law)
+// expect: weak.from takes a struct reference, got 'i32'
+fn mkw[T](v: T) -> weak[T] {
+  return weak.from(v);
+}
+fn main() -> i32 {
+  match mkw(5).get() {
+    Option.Some(_) => {
+      return 0;
+    },
+    Option.None => {
+      return 1;
+    },
+  }
+}

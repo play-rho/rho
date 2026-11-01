@@ -1,0 +1,30 @@
+// spec: W.weak cut 2(a-2) — weak.from's operand check DEFERS over a
+// bare type parameter (the generic-body wall's resolution, the
+// Option-payload law's own precedent): the declaration checks
+// with T abstract, the instantiation's re-check validates the
+// concrete substitution (the i32 twin refuses — the diag row
+// beside this fixture). Both roads byte-agree; the pre-fix boot
+// refused the DECLARATION ('got T'), the pre-fix self silently
+// accepted weak[i32] whole (the latent parity defect this cut
+// healed).
+// exit: 0
+// out: alive 5
+struct Inner {
+  n: i32,
+}
+fn mkw[T](v: T) -> weak[T] {
+  return weak.from(v);
+}
+fn main() -> i32 {
+  let t = Inner { n: 5 };
+  match mkw(t).get() {
+    Option.Some(p) => {
+      printf("alive {}\n", p.n);
+      return 0;
+    },
+    Option.None => {
+      printf("none\n");
+      return 1;
+    },
+  }
+}

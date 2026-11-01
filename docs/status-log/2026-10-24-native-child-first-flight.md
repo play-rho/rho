@@ -666,3 +666,29 @@ REGISTERED with its numbers. Verification whole: the full gate
 GREEN (all legs), the fresh child minted (11,674,928 bytes),
 inc-pair x18 green over it, and at close selftest 2277/0, the
 suite 455/455, the floor 27/27, inc 8/8, ckcache 17/17.
+
+### Session 113 (cont., 2026-11-02, 01:5x-): W.weak cut 2(a-2)'s SHAPE (ii) LANDED — the weak.from deferral, and the parity defect it exposed
+
+THE DEFERRAL: weak.from's operand check defers over a bare type
+parameter (the generic-body wall's resolution, the Option-payload
+law's precedent) — boot scans the fn's merged gparams (the
+owner's set rides first) plus the generic impl's own params (the
+Eq-bounds law's arm); the instantiation's re-check refuses the
+non-struct substitution with the same text. THE FIND BESIDE IT,
+latent: self's checker never validated weak.from's operand AT
+ALL — weak.from(5) built weak[i32] WHOLE, silently, where boot
+refused at the declaration — self now carries boot's text at the
+CONCRETE operand and defers only bare params, exactly the same
+law. PINS: tests/lang/weak_from_generic_test.rho (the deferred
+generic fn, the struct instantiation reading alive, both roads)
++ tests/diag/weak_from_i32_test.rho (the i32 substitution
+refused on both roads — the deferral defers, never waives).
+THE ACCESSOR SHAPE (a) PROVEN impossible beyond the bounds wall
+in trying: Vec.get_weak would have to PEEL weak off the element
+type; a WeakVec sketch in std failed at var-nested instantiation
+(Vec[weak[T]] inside a generic body does not unify) — the family
+stays registered behind that checker work. TIERS: selftest
+2277/0; the suite 457/457; floor 27/27; inc 8/8; ckcache 17/17;
+typarity 172/172 byte-identical (the checker change moves no
+corpus diagnostic). The stale-binary mtime trap bit ONCE more
+(the forced-rebuild discipline held).

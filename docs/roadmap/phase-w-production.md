@@ -931,6 +931,28 @@ TODO items (in rough value order, none scheduled yet):
   Option-payload law's own precedent — layout checks defer, the
   operand check does not). CUT 2(b) — the enum-payload release
   defect — remains the row's next open half.]
+  [SHAPE (ii) LANDED session 113 (2026-11-02, the window's second
+  half) — the deferral whole, and TWO findings beside it: (1) the
+  ACCESSOR shape (a) is PROVEN impossible beyond the bounds wall —
+  Vec.get_weak(i) -> weak[T] would have to PEEL weak off the
+  element type, unexpressible without a weak-element bound (a
+  WeakVec sketch in std failed exactly there: var-nested
+  instantiation Vec[weak[T]] inside a generic body does not
+  unify — the deeper checker work the family really needs,
+  registered); (2) the deferral exposed a LATENT PARITY DEFECT:
+  self's checker never validated weak.from's operand AT ALL —
+  weak.from(5) built weak[i32] WHOLE, silently (boot refused at
+  the declaration) — self now carries boot's text at the
+  CONCRETE operand ('weak.from takes a struct reference, got X',
+  the roads' own prefix law aside), deferring only bare type
+  parameters exactly as boot does (the merged gparams scan; the
+  generic impl's own params ride the Eq-bounds law's arm). The
+  instantiation's re-check refuses the non-struct substitution on
+  both roads (tests/diag/weak_from_i32_test.rho; the green twin
+  tests/lang/weak_from_generic_test.rho — the deferred generic
+  fn, the struct instantiation reading alive). The WeakVec
+  lifecycle family stays REGISTERED behind the var-nested
+  instantiation work its sketch exposed.]
   [A THIRD FIND registered (session 106, pre-existing — proven on
   HEAD before the cut's own changes): `Vec.set` over a weak[T]
   element LEAKS the new value's target — after `v.set(0,

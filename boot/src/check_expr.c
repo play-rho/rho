@@ -1475,6 +1475,32 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
     case ND_WEAK_FROM: {
         Ty *t = ck_expr(c, e->u.expr1, NULL);
         if (ty_is_err(t)) return sem_set(e, ty_err())->ty;
+        // W.weak cut 2(a-2): a GENERIC body's operand may name its
+        // own type parameter — defer the struct-ness check to the
+        // instantiation's re-check (the Option-payload law's own
+        // precedent: layout-class checks defer, the concrete
+        // substitution either is a struct ref or refuses there).
+        // A method's merged gparams carry the owner struct's set
+        // (the instantiation order law), so one scan covers both.
+        if (t->kind == TY_VAR) {
+            Node *fn0 = c->cur ? c->cur->fn : NULL;
+            if (fn0) {
+                for (usize i = 0; i < ALEN(fn0->u.fn.gparams); i++)
+                    if (sym_eq(fn0->u.fn.gparams[i].name, t->u.var))
+                        return sem_set(e, ty_weak(t))->ty;
+                // a generic impl's methods carry the impl's own
+                // bounds (the Eq-bounds law's own arm)
+                if (fn0->u.fn.owner.id) {
+                    extern Node *ck_impl_of_method(Node *method);
+                    Node *im = ck_impl_of_method(fn0);
+                    if (im) {
+                        for (usize i = 0; i < ALEN(im->u.impl_.gparams); i++)
+                            if (sym_eq(im->u.impl_.gparams[i].name, t->u.var))
+                                return sem_set(e, ty_weak(t))->ty;
+                    }
+                }
+            }
+        }
         if (t->kind != TY_APP) {
             diag_err(e->span, "weak.from takes a struct reference, got '%s'",
                      ty_fmt(t));
