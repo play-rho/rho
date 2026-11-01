@@ -862,3 +862,20 @@ names (alpha-renaming at instantiate, or id-carrying tvars) —
 an S1.3-scale checker-core rework, registered as such. Both
 flights reverted green; the baseline holds (boot: the push wall;
 self: vn4 green through the permissive fallthrough).
+
+### Session 114 (cont., 2026-11-02, 04:2x-): the S1.3 CUT-1 site inventory — the scoping cut
+
+With the rung-3 root finding consuming the deep-checker budget,
+the S1.3 ladder got its scoping cut instead of a rushed
+conversion: the full site inventory (~14 per road, both arms
+named per site — C1-C9 the copy seats gaining the tag-dispatched
+retain, D1-D4 the death seats gaining the release; enum locals
+already TRACK at scope end, emit_value_release is merely a
+no-op for them today), the verification plan (the probe, the
+per-site census counts, battery_ir/native, the canary re-pin
+with legs 2f/3, json/props2 as the copy-aliasing canaries), and
+the scope verdict: ~28 sites + the inline tag-dispatch helper —
+the S1.3-scale rework the row always named. The 2026-10-31
+flight's lesson (a rushed half-conversion reverts) stands; the
+inventory is CUT 1's map. The probe re-verified RED at /tmp
+(drops=0, both roads' leak law byte-identical).

@@ -1320,6 +1320,45 @@ TODO items (in rough value order, none scheduled yet):
   numbers move. The probe parks at
   /tmp/enum_payload_release_probe.rho until CUT 1 lands (a red
   pin cannot join tests/).]
+  [THE CUT-1 SITE INVENTORY (session 114, 2026-11-02 — the
+  scoping cut, docs-first; ~14 sites per road, each named for
+  the conversion's two arms). THE COPY SITES (gain the
+  tag-dispatched retain — a tag-compare chain over the enum's
+  ref-payload variants, k.retain per ref lane, INLINE at the
+  seat): C1 the ND_PATH read of an enum binding (emit.c's
+  path-read tail — lanes push bare today, S1.3's own borrow
+  comment sits at emit_value_release); C2 the ND_FIELD read of
+  an enum-typed field (the multi-slot row push); C3
+  emit_index's enum-row element read (emit_str.c's lane-row
+  walk); C4 the call-site ARG copies (enum args park lanes
+  bare); C5 the RETURN move (the value parks its lanes, no
+  retain); C6 the enum-valued field store (struct literals and
+  assigns); C7 the enum-valued element store (emit_str.c's elem
+  store); C8 the match scrutinee's parking (emit_enum's seat);
+  C9 the let-copy init (rides C1's read). THE DEATH SITES (gain
+  the tag-dispatched release): D1 the binding scope end
+  (enum-typed locals ALREADY TRACK — scope_track's TY_APP arm —
+  but emit_value_release is a no-op for them today); D2 the
+  overwrite old-value death; D3 the field/element deaths (the
+  walker families — the eq/hash walkers already walk payloads
+  tag-driven, the retain/release pair joins them); D4 the param
+  death (the callee epilogue). SELF's twins: the low_* seats
+  (path/field/index reads, call args, return, stores, scrutinee
+  park) and the bind-death/param-death replays. THE VERIFICATION
+  PLAN for CUT 1's flight: the probe green both roads; the
+  census per-site (retain/release counts over a copy-heavy
+  fixture BEFORE the flight, the conversion's +N sites counted
+  after); battery_ir + battery_native whole; the canary re-pin
+  once (the seeds carry Option) with legs 2f/3 and the
+  parked-child divergence re-flown; json_test + props2_test as
+  the copy-aliasing canaries (the argument's hole class). THE
+  SCOPE VERDICT: this is the S1.3-scale rework the row always
+  named — ~28 sites across both roads plus the inline
+  tag-dispatch helper; the session's window after the read-arm
+  arc did not open it (the rung-3 root finding above consumed
+  the deep-checker budget), and a rushed half-conversion
+  reverts (the 2026-10-31 flight's own lesson). The inventory
+  stands as CUT 1's map.]
 - [ ] **W.ffi-native (0.4.0, rides W.register's #[repr(C)]) — THE
   NATIVE C-ABI LANE**: W.R10 landed the wasm road's host FFI; the
   native road has none. Rides `#[repr(C)]` (already ordered in
