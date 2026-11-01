@@ -926,8 +926,33 @@ checksum verify unchanged; the edit cycle 21s → 19s over the
 re-minted child (the day's arc 25 → 21 → 19s), the byte law
 green over the row's own cycle==cold. THE REGISTERED NEXT LEVERS, by the
 corrected profile: (b-2) the LOWER probe's 3.24s
-read+rsum+sidecar+decode+belts body — the fork-reader shape
+read+rsum+sidecar/decode+belts body — the fork-reader shape
 (the wave's own pattern; workers inherit the tables, verify the
-belts in-shard, ship decoded streams home per ordinal); (b-3)
-the isel probe's remaining read body rides the same fork; the
-row-scan Map is a 0.22s cheap seat.**
+belts in-shard, ship decoded streams home per ordinal) — **b-2
+LANDED session 111: THE PROBE BROOD (inc_probe_item — ONE
+per-ordinal road shared by the serial loop and the worker, the
+no-copy law; park workers forked before wave-1, each walking
+its shard through the whole probe road — row seat, record read,
+checksum belt, sidecar, scans, belts — and shipping the decoded
+streams home per ordinal through the records' own codecs; the
+parent merges STRICTLY BY ORDINAL, rebuilds the manifest rows
+from its own table, and treats every absent or rotten ship as a
+plain miss — the wave lowers it fresh; a first-fork refusal
+falls back to the serial probe whole; park==0 keeps it, the
+self-build road's own law). The full-hit meter: lower-from-cache
+2703 of 2703 through the brood; the edit cycle 19s → 16s (the
+day's arc 25 → 21 → 19 → 16s), the row's byte law GREEN
+(cycle==cold over the edit), inc-pair x18 GREEN, parkdiff GREEN
+over the working tree (park-0 == park-4 == 11,632,640), and the
+brood's own discriminator: the warm full-hit artifact's first
+11,632,640 bytes byte-equal the cold mint's WHOLE artifact —
+the +16,384 difference is a trailing ad-hoc-signature page
+(THE CUT-4 MECHANISM, now visible: the signature's 16KiB
+quantization at the file tail spills on some size regimes, the
+code identical whole — registered as the CUT-4 watch's
+resurrection, content-benign); (b-3) the isel probe's remaining
+read body rides the same brood shape; the row-scan Map a 0.22s
+cheap seat; OPEN beside them: the park-0 monolith road's layout
+drift at tree scale (its artifact's code layout differs from
+both fork roads — a compare no standing row pins; needs its own
+watch before any law is claimed).**

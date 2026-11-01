@@ -371,3 +371,43 @@ inherit the tables, verify belts in-shard, ship decoded
 streams home per ordinal); (b-3) the isel probe's remaining
 read body rides the same fork; the row-scan Map a 0.22s cheap
 seat.
+
+Continued again (session 111, b-2): THE PROBE BROOD landed —
+the lower probe's read+verify+decode body forked the wave's own
+pattern, the edit cycle 19s → 16s (the day's arc 25 → 21 → 19
+→ 16s over one session). The shape: inc_probe_item — ONE
+per-ordinal road extracted from the serial loop (the no-copy
+law; the serial probe and the brood worker drive the same
+body), park workers forked before wave-1 (tables inherited by
+fork semantics — the parent mutates nothing between fork and
+wait, so the inherited tables ARE the live ones the serial road
+belts against), each walking its shard through the whole probe
+road and shipping the decoded streams home per ordinal through
+the records' own codecs (ser_irfn/the four deltas/the sidecar's
+stubs+lits+id rows); the parent merges STRICTLY BY ORDINAL,
+rebuilds the manifest rows from its own table (inc_row_of, one
+builder), and treats every absent or rotten ship as a plain
+miss — the wave lowers it fresh. A first-fork refusal falls
+back to the serial probe whole; park==0 keeps it (the
+self-build road's law). THE FLIGHT: lower-from-cache 2703 of
+2703 through the brood on the full-hit road; the row GREEN
+(cycle 16s, cold 266s, ck 65/66, bytes identical over the
+edit); inc-pair x18 GREEN; parkdiff GREEN over the working tree
+(park-0 == park-4 == 11,632,640). THE FINDS: (1) the byte-pair
+first flown RED at tree scale (park0-warm vs park4-mint, 81%
+content) — decomposed by the prefix discriminator: the brood's
+warm artifact's first 11,632,640 bytes byte-equal the cold
+mint's WHOLE artifact, the +16,384 being a trailing
+ad-hoc-SIGNATURE page — THE CUT-4 MECHANISM VISIBLE AT LAST
+(the signature's 16KiB quantization at the file tail spills on
+some size regimes; the code identical whole; registered as the
+CUT-4 watch's resurrection, content-benign — the parkdiff
+verdict over the same tree is GREEN, the spill only showing on
+the warm-vs-cold tail compare); (2) the park-0 MONOLITH road's
+code layout at tree scale differs from both fork roads (its
+own never-pinned compare — OPEN, needs a watch before any law
+is claimed); (3) the instrument lesson: my park0/park4 "byte
+pair" was a NOVEL shape — the standing laws (the pair x18, the
+row, parkdiff) each pin their own columns, and the novel
+compare's RED decomposed into one content-benign mechanism and
+one open question, neither blocking the landing.

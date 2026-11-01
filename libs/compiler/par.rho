@@ -422,22 +422,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                     }
                   }
                 }
-                let mut w1o = ParW1Out { frags: Vec.default(), deltas: Vec.default(), slices: Vec.default(), cmps: Vec.default(), enums: Vec.default(), rwfns: Vec.default(), rwlits: Vec.default(), rwids: Vec.default(), klogs: Vec.default(), inc: Vec.default(), inc_warm: 0 };
-                {
-                  let mut zi: usize = 0;
-                  while zi < piv.len() {
-                    w1o.frags.push(Vec.default());
-                    w1o.deltas.push(Vec.default());
-                    w1o.slices.push(Vec.default());
-                    w1o.cmps.push(Vec.default());
-                    w1o.enums.push(Vec.default());
-                    w1o.rwfns.push(Vec.default());
-                    w1o.rwlits.push(Vec.default());
-                    w1o.rwids.push(Vec.default());
-                    w1o.klogs.push(Vec.default());
-                    zi = zi + 1;
-                  }
-                };
+                let mut w1o = par_w1out_sized(piv.len());
                 // I-3 (the lower skip): the record read — an item
                 // whose content key resolves through the manifest
                 // decodes in place of lowering; the skip mask rides
@@ -477,7 +462,10 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                   }
                 }
                 if inc > 0 && inc_seat == 1 {
-                  let nhit = inc_frag_try(piv, inc_coarse, ls, es, inc_cmap, mut w1o, mut skip, mac, warmhit2);
+                  // b-2: the probe brood (the wave's own pattern)
+                  // rides the fork-capable seat; park==0 keeps the
+                  // serial probe (the self-build pair's own law)
+                  let nhit = inc_frag_try_par(piv, inc_coarse, ls, es, inc_cmap, mut w1o, mut skip, mac, warmhit2, park2);
                   if nhit > 0 {
                     eprintf("native: lower-from-cache ({} of {} items)\n", nhit as i64, piv.len() as i64);
                   }
@@ -6203,7 +6191,25 @@ fn inc_frag_try(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[ELay], cm
   let mut oi: usize = 0;
   while oi < items.len() {
     skip.push(0);
-    let it = items.get(oi).get();
+    let row_i = inc_probe_item(oi, items.get(oi).get(), rows, coarse, ls, es, cmap, mac, warmhit, wbase, sbase, cbase, mut cache, mut out);
+    if row_i >= 0 {
+      out.inc.push(inc_row_of(rows.get(row_i as usize).get(), oi));
+      skip.set(oi, 1);
+      nhit = nhit + 1;
+    }
+    oi = oi + 1;
+  }
+  return nhit;
+}
+// b-2 — ONE ORDINAL'S PROBE ROAD, shared by the serial loop and
+// the brood worker (the no-copy law): the row seat, the record
+// read + checksum belt, the sidecar road, the scans and the three
+// belts — on a hit the decoded streams ride `out` at the ordinal;
+// the return is the row seat (-1 = a silent miss, the wave lowers
+// it fresh). The manifest row and the skip arm are the CALLERS'
+// completion (the serial loop and the worker's ship seat them
+// their own way)
+fn inc_probe_item(oi: usize, it: ParItem, rows: Vec[IncRow], coarse: u64, ls: Layouts, es: Vec[ELay], cmap: Vec[CalEnt], mac: i32, warmhit: i32, wbase: u32, sbase: u32, cbase: u32, mut cache: SrcCache, mut out: ParW1Out) -> i64 {
     let nkey = ir_fn_name(it.m, it.d);
     let sdig = inc_src_digest(mut cache, it);
     // the row: name + source digest (the rpath compare below
@@ -6351,15 +6357,12 @@ fn inc_frag_try(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[ELay], cm
                     out.rwlits.set(oi, rlits);
                     out.rwids.set(oi, rids);
                   }
-                  // I-5 cut 1: the row rides THIS build's ordinal
-                  // (a tree edit that inserts or removes an item
-                  // shifts every later ordinal — the row's minted
-                  // ordn is positional metadata, re-keyed to the
-                  // CURRENT hit position; the manifest rewrites
-                  // with today's ordinals every build)
-                  out.inc.push(IncRow { nkey: rw.nkey, sdig: rw.sdig, rpath: rw.rpath, rsum: rw.rsum, sname: rw.sname, planes: rw.planes, ldig: rw.ldig, touched: rw.touched, ordn: oi as u32, edges: rw.edges, fdigs: rw.fdigs, lits: rw.lits, flags: rw.flags, eqs: rw.eqs, hsh: rw.hsh });
-                  skip.set(oi, 1);
-                  nhit = nhit + 1;
+                  // the caller seats the manifest row at THIS
+                  // build's ordinal (I-5 cut 1: a tree edit that
+                  // inserts or removes an item shifts every later
+                  // ordinal — the row's minted ordn is positional
+                  // metadata, re-keyed at the hit position)
+                  return row_i;
                 }
               }
             }
@@ -6367,6 +6370,354 @@ fn inc_frag_try(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[ELay], cm
           Result.Err(_) => {},
         }
       }
+    }
+  return -1;
+}
+// the manifest row re-keyed to today's ordinal — ONE builder, the
+// serial loop and the brood merge both ride it
+fn inc_row_of(rw: IncRow, oi: usize) -> IncRow {
+  return IncRow { nkey: rw.nkey, sdig: rw.sdig, rpath: rw.rpath, rsum: rw.rsum, sname: rw.sname, planes: rw.planes, ldig: rw.ldig, touched: rw.touched, ordn: oi as u32, edges: rw.edges, fdigs: rw.fdigs, lits: rw.lits, flags: rw.flags, eqs: rw.eqs, hsh: rw.hsh };
+}
+// an empty per-ordinal ParW1Out sized for the items — the parent's
+// own setup block and the brood worker's copy ride the same
+// constructor
+fn par_w1out_sized(n: usize) -> ParW1Out {
+  let mut o = ParW1Out { frags: Vec.default(), deltas: Vec.default(), slices: Vec.default(), cmps: Vec.default(), enums: Vec.default(), rwfns: Vec.default(), rwlits: Vec.default(), rwids: Vec.default(), klogs: Vec.default(), inc: Vec.default(), inc_warm: 0 };
+  {
+    let mut zi: usize = 0;
+    while zi < n {
+      o.frags.push(Vec.default());
+      o.deltas.push(Vec.default());
+      o.slices.push(Vec.default());
+      o.cmps.push(Vec.default());
+      o.enums.push(Vec.default());
+      o.rwfns.push(Vec.default());
+      o.rwlits.push(Vec.default());
+      o.rwids.push(Vec.default());
+      o.klogs.push(Vec.default());
+      zi = zi + 1;
+    }
+  };
+  return o;
+}
+// the merge's WDelta seat (rd_wdelta_into's out-param law)
+fn wdelta_blank() -> WDelta {
+  return WDelta { key: "", home_path: "", drop_name: "", acts: Vec.default(), local_id: 0, offs: Vec.default(), ftys: Vec.default(), size: 0, kind: 0, decl_name: "", args: Vec.default() };
+}
+// b-2 — THE PROBE BROOD: the lower probe's read+verify+decode
+// body forked the wave's own pattern (the measurement named it
+// the cycle's biggest single body after b-1: 3.24s of
+// read/checksum/sidecar/scan/belt work, serial in the parent).
+// `park` workers inherit the tables (fork semantics — the same
+// law the waves ride; the parent mutates nothing between the fork
+// and the wait, so the inherited tables ARE the live ones the
+// serial road would belt against), each walks its shard of
+// ordinals through the SAME per-item road (inc_probe_item), and
+// ships one framed file per ordinal: the hit flag, the row seat
+// and the decoded streams. The parent merges STRICTLY BY ORDINAL
+// (never arrival), rebuilds the manifest rows from its own rows
+// table, and treats every absent or rotten ship as a plain miss —
+// the wave lowers that ordinal fresh, the standing soundness law.
+// A first-fork refusal falls back to today's serial probe whole;
+// a mid-brood refusal leaves the unforked shards as misses
+fn par_pr_file(k: i32, pid: i64, ordn: i32) -> string {
+  return format("build/parpr_{}_{}_{}", k, pid, ordn);
+}
+fn par_probe_worker(k: i32, park: i32, items: Vec[ParItem], rows: Vec[IncRow], coarse: u64, ls: Layouts, es: Vec[ELay], cmap: Vec[CalEnt], mac: i32, warmhit: i32) -> i32 {
+  let pid = native_getpid();
+  let wbase = ls.walkers.len() as u32;
+  let sbase = ls.slice_elem_keys.len() as u32;
+  let cbase = ls.cmp_keys.len() as u32;
+  let mut cache = SrcCache { path: "", text: "" };
+  let mut out = par_w1out_sized(items.len());
+  let mut oi = k as usize;
+  while oi < items.len() {
+    let row_i = inc_probe_item(oi, items.get(oi).get(), rows, coarse, ls, es, cmap, mac, warmhit, wbase, sbase, cbase, mut cache, mut out);
+    let mut b: Vec[u8] = Vec.default();
+    if row_i < 0 {
+      ser_u8(mut b, 0);
+    } else {
+      ser_u8(mut b, 1);
+      ser_u32(mut b, row_i as u32);
+      // the decoded streams (the codecs the records themselves
+      // ride — lossless round-trips by their own battery laws)
+      let fns = out.frags.get(oi).get();
+      ser_u32(mut b, fns.len() as u32);
+      {
+        let mut fi: usize = 0;
+        while fi < fns.len() {
+          let mut fb: Vec[u8] = Vec.default();
+          ser_irfn(mut fb, fns.get(fi).get());
+          ser_u32(mut b, fb.len() as u32);
+          {
+            let mut bi: usize = 0;
+            while bi < fb.len() {
+              b.push(fb.get(bi).get());
+              bi = bi + 1;
+            }
+          };
+          fi = fi + 1;
+        }
+      };
+      let wds = out.deltas.get(oi).get();
+      ser_u32(mut b, wds.len() as u32);
+      {
+        let mut di: usize = 0;
+        while di < wds.len() {
+          ser_wdelta(mut b, wds.get(di).get());
+          di = di + 1;
+        }
+      };
+      let sds = out.slices.get(oi).get();
+      ser_u32(mut b, sds.len() as u32);
+      {
+        let mut si: usize = 0;
+        while si < sds.len() {
+          ser_sdelta(mut b, sds.get(si).get());
+          si = si + 1;
+        }
+      };
+      let cds = out.cmps.get(oi).get();
+      ser_u32(mut b, cds.len() as u32);
+      {
+        let mut ci: usize = 0;
+        while ci < cds.len() {
+          ser_cdelta(mut b, cds.get(ci).get());
+          ci = ci + 1;
+        }
+      };
+      let eds = out.enums.get(oi).get();
+      ser_u32(mut b, eds.len() as u32);
+      {
+        let mut ei: usize = 0;
+        while ei < eds.len() {
+          ser_edelta(mut b, eds.get(ei).get());
+          ei = ei + 1;
+        }
+      };
+      if out.rwfns.get(oi).get().len() > 0 {
+        // the sidecar road's own three (stubs, lits, id rows)
+        ser_u8(mut b, 1);
+        let rfns = out.rwfns.get(oi).get();
+        ser_u32(mut b, rfns.len() as u32);
+        {
+          let mut ri2: usize = 0;
+          while ri2 < rfns.len() {
+            let mut rb: Vec[u8] = Vec.default();
+            ser_irfn(mut rb, rfns.get(ri2).get());
+            ser_u32(mut b, rb.len() as u32);
+            {
+              let mut bi2: usize = 0;
+              while bi2 < rb.len() {
+                b.push(rb.get(bi2).get());
+                bi2 = bi2 + 1;
+              }
+            };
+            ri2 = ri2 + 1;
+          }
+        };
+        let rlits = out.rwlits.get(oi).get();
+        ser_u32(mut b, rlits.len() as u32);
+        {
+          let mut li: usize = 0;
+          while li < rlits.len() {
+            ser_str(mut b, rlits.get(li).get());
+            li = li + 1;
+          }
+        };
+        let rids = out.rwids.get(oi).get();
+        ser_u32(mut b, rids.len() as u32);
+        {
+          let mut ii: usize = 0;
+          while ii < rids.len() {
+            let row = rids.get(ii).get();
+            ser_u8(mut b, row.kind);
+            ser_str(mut b, row.key);
+            ser_u64(mut b, row.cdig);
+            ii = ii + 1;
+          }
+        };
+      } else {
+        ser_u8(mut b, 0);
+      }
+    }
+    let bv = b.items();
+    let _ = io.write_file(par_pr_file(k, pid, oi as i32), str_from_bytes(bv, b.len() as i32));
+    oi = oi + park as usize;
+  }
+  return 0;
+}
+// the brood's seat: fork, wait, merge by ordinal — the serial
+// probe stays the fallback (a first-fork refusal) and the park==0
+// roads' own law
+fn inc_frag_try_par(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[ELay], cmap: Vec[CalEnt], mut out: ParW1Out, mut skip: Vec[i32], mac: i32, warmhit: i32, park: i32) -> i32 {
+  if park <= 0 {
+    return inc_frag_try(items, coarse, ls, es, cmap, mut out, mut skip, mac, warmhit);
+  }
+  let rows = inc_manifest_rows();
+  if rows.len() == 0 {
+    return 0;
+  }
+  let mut pids: Vec[i64] = Vec.default();
+  let mut k: i32 = 0;
+  let mut fell = false;
+  while k < park {
+    let r = native_fork();
+    if r < 0 {
+      if k == 0 {
+        fell = true;
+      }
+      break;
+    }
+    if native_getpid() == r {
+      let rc = par_probe_worker(k, park, items, rows, coarse, ls, es, cmap, mac, warmhit);
+      native_exit(rc);
+      return 0;
+    }
+    pids.push(r);
+    k = k + 1;
+  }
+  if fell {
+    return inc_frag_try(items, coarse, ls, es, cmap, mut out, mut skip, mac, warmhit);
+  }
+  {
+    let mut wi: usize = 0;
+    while wi < pids.len() {
+      let _ = native_wait();
+      wi = wi + 1;
+    }
+  };
+  let mut nhit: i32 = 0;
+  let mut oi: usize = 0;
+  while oi < items.len() {
+    skip.push(0);
+    let wk = (oi % park as usize) as i32;
+    let mut shipped = false;
+    if (wk as usize) < pids.len() {
+      match io.read_file(par_pr_file(wk, pids.get(wk as usize).get(), oi as i32)) {
+        Result.Ok(txt) => {
+          let mut r2 = rd_new_v(txt);
+          let flag = rd_u8(mut r2);
+          if r2.err == "" && flag == 1 {
+            let row_i = rd_u32(mut r2) as usize;
+            if r2.err == "" && row_i < rows.len() {
+              let nf = rd_u32(mut r2) as usize;
+              let mut fns: Vec[IrFunc] = Vec.default();
+              let mut fi: usize = 0;
+              while r2.err == "" && fi < nf {
+                // the record's own decode idiom (inc_rec_scan's):
+                // the length prefix, the body, the drift check
+                let bl = rd_u32(mut r2);
+                let before = r2.at;
+                let mut f = inc_stub_fn("", 0);
+                if rd_irfn_into(mut r2, mut f) == "" && r2.at == before + bl as usize {
+                  fns.push(f);
+                } else {
+                  r2.err = "ship";
+                }
+                fi = fi + 1;
+              }
+              if r2.err == "" {
+                let nw = rd_u32(mut r2) as usize;
+                let mut wds: Vec[WDelta] = Vec.default();
+                let mut di: usize = 0;
+                while r2.err == "" && di < nw {
+                  let mut d = wdelta_blank();
+                  rd_wdelta_into(mut r2, mut d);
+                  wds.push(d);
+                  di = di + 1;
+                }
+                let ns = rd_u32(mut r2) as usize;
+                let mut sds: Vec[SDelta] = Vec.default();
+                let mut si: usize = 0;
+                while r2.err == "" && si < ns {
+                  sds.push(rd_sdelta(mut r2));
+                  si = si + 1;
+                }
+                let nc = rd_u32(mut r2) as usize;
+                let mut cds: Vec[CDelta] = Vec.default();
+                let mut ci: usize = 0;
+                while r2.err == "" && ci < nc {
+                  cds.push(rd_cdelta(mut r2));
+                  ci = ci + 1;
+                }
+                let ne = rd_u32(mut r2) as usize;
+                let mut eds: Vec[EDelta] = Vec.default();
+                let mut ei: usize = 0;
+                while r2.err == "" && ei < ne {
+                  match rd_edelta(mut r2) {
+                    Result.Ok(ed) => {
+                      eds.push(ed);
+                    },
+                    Result.Err(_) => {
+                      r2.err = "ship";
+                    },
+                  }
+                  ei = ei + 1;
+                }
+                let scar = rd_u8(mut r2);
+                let mut rfns: Vec[IrFunc] = Vec.default();
+                let mut rlits: Vec[string] = Vec.default();
+                let mut rids: Vec[IncInh] = Vec.default();
+                if r2.err == "" && scar == 1 {
+                  let nrf = rd_u32(mut r2) as usize;
+                  let mut ri3: usize = 0;
+                  while r2.err == "" && ri3 < nrf {
+                    let rbl = rd_u32(mut r2);
+                    let rbefore = r2.at;
+                    let mut rf = inc_stub_fn("", 0);
+                    if rd_irfn_into(mut r2, mut rf) == "" && r2.at == rbefore + rbl as usize {
+                      rfns.push(rf);
+                    } else {
+                      r2.err = "ship";
+                    }
+                    ri3 = ri3 + 1;
+                  }
+                  if r2.err == "" {
+                    let nl = rd_u32(mut r2) as usize;
+                    let mut li: usize = 0;
+                    while r2.err == "" && li < nl {
+                      rlits.push(rd_str(mut r2));
+                      li = li + 1;
+                    }
+                    let ni = rd_u32(mut r2) as usize;
+                    let mut ii: usize = 0;
+                    while r2.err == "" && ii < ni {
+                      let kind = rd_u8(mut r2);
+                      let key = rd_str(mut r2);
+                      let cdig = rd_u64(mut r2);
+                      rids.push(IncInh { kind: kind, key: key, cdig: cdig });
+                      ii = ii + 1;
+                    }
+                  }
+                }
+                if r2.err == "" {
+                  out.frags.set(oi, fns);
+                  out.deltas.set(oi, wds);
+                  out.slices.set(oi, sds);
+                  out.cmps.set(oi, cds);
+                  out.enums.set(oi, eds);
+                  if scar == 1 {
+                    out.rwfns.set(oi, rfns);
+                    out.rwlits.set(oi, rlits);
+                    out.rwids.set(oi, rids);
+                  }
+                  out.inc.push(inc_row_of(rows.get(row_i).get(), oi));
+                  skip.set(oi, 1);
+                  nhit = nhit + 1;
+                  shipped = true;
+                }
+              }
+            }
+          }
+        },
+        Result.Err(_) => {},
+      }
+    }
+    if !shipped {
+      // the absent or rotten ship: a plain miss — the wave lowers
+      // this ordinal fresh (the standing soundness law; the brood
+      // never widens a hit)
     }
     oi = oi + 1;
   }
