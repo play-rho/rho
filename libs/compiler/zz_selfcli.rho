@@ -11,7 +11,7 @@
 use std.io;
 use std.collections.Vec;
 use driver;
-use driver.CACHE_VER;
+use driver.ck_ver;
 use ckcache;
 use par;
 use runner;
@@ -367,7 +367,7 @@ fn main() -> i32 {
           eprintf("rho-self: ckdigest takes one path\n");
           return 2;
         }
-        match ckcache.verb_ckdigest(live[0], CACHE_VER, setn, setv) {
+        match ckcache.verb_ckdigest(live[0], ck_ver(), setn, setv) {
           Result.Err(e) => {
             eprintf("{}: {}\n", live[0], e);
             return 1;

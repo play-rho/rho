@@ -169,6 +169,7 @@ use std.hash.sha256;
 use fmt;
 use fmt.g17;
 pub use fmt.g17;
+use vtag.INC_VTAG;
 // THE CACHE VERSION TAG (incremental.md §1 key element 3,
 // check-cache.md §2(3)): the one `pub const` every cache refuses
 // on — the check-side digest mint (ckcache) reads it as a key
@@ -176,6 +177,41 @@ pub use fmt.g17;
 // lands. Bumped at EVERY landing (one bump refuses both caches
 // whole).
 pub const CACHE_VER: string = "ck5";
+// u64 -> decimal string (the ck ver's vintage axis — no std
+// formatter seat rides this module's own law; the div/mod walk
+// is the io read_line idiom in miniature)
+fn u64_dec(v: u64) -> string {
+  if v == 0 {
+    return "0";
+  }
+  let mut buf = make([]u8, 20, 0);
+  let mut n: usize = 0;
+  let mut x = v;
+  while x > 0 {
+    buf[n] = 48 + (x % 10) as u8;
+    x = x / 10;
+    n = n + 1;
+  }
+  let mut out = "";
+  while n > 0 {
+    n = n - 1;
+    out = out + str_from_bytes(buf[n..n + 1], 1);
+  }
+  return out;
+}
+// THE CK VER, WHOLE (b-5 cut 2's flight find): the vintage law
+// must refuse BOTH caches at once — the schema axis alone
+// ("ck5") let a foreign-vintage child REPLAY an earlier child's
+// check rows over the same store (the vintage flight's B1
+// column: inc rows plain-missed whole, the ck manifest hit 1 of
+// 1 — latent, not active: the fixture's own digests still keyed
+// the row, but a real checker edit would replay stale
+// conclusions). The schema seat stays CACHE_VER; the vintage
+// rides the decimal tag behind it, so one re-key refuses every
+// store row whole.
+pub fn ck_ver() -> string {
+  return CACHE_VER + ":" + u64_dec(INC_VTAG);
+}
 pub enum Verb {
   Build,
   Check,

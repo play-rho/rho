@@ -478,3 +478,34 @@ inc-vintage.sh) caught the ck store riding a foreign-vintage
 HIT — driver.CACHE_VER is a schema axis with no vintage — the
 fix (ck_ver: schema + the decimal INC_VTAG) lands as b-5 cut 2
 with the re-flown law.
+
+### Session 113 (cont., 2026-11-01, 23:5x-): b-5 CUT 2 — the vintage bake + the ck store's foreign-vintage HIT, caught by the row's own flight and healed (ck_ver)
+
+THE BAKE: bootstrap's wasmtime mint regenerates the copy's
+vtag.rho (--plain) before compiling — the child's tag is the
+digest of what the mint compiles; a stale tree heals at the mint
+(the k.unlink landing's own mint rode exactly that heal). THE
+FLIGHT (tools/inc-vintage.sh): child A cold/mint/hit x3; child B
+(a comment byte, tag moved) over A's store must plain-miss every
+row. **FIRST FLIGHT RED, held honestly: the inc store obeyed
+(warm/lower/rewrite/isel all silent) but `ck-from-cache (1 of 1)`
+HIT — driver.CACHE_VER ("ck5") is a schema axis with no vintage;
+check-cache.md's "one bump refuses both caches" existed as prose
+only.** The hit was latent for the comment class (a1 == b1,
+identical codegen) but a real checker edit would replay stale
+conclusions through the same door. THE FIX: driver.ck_ver() =
+CACHE_VER + ':' + decimal INC_VTAG, threaded through par's
+build-road gate and zz_selfcli's ckdigest verb (ckcache stays
+driver-free, the extraction law). THE LAW RE-PROVEN GREEN, the
+second flight's columns plus the manually completed tail (the
+first assertion was stricter than the gate's own print law —
+`ck-from-cache (0 of 1)` is the gate PRINTING its miss, inc-pair's
+"(0 of" convention; the script's matcher now knows): B1 over A's
+store — zero inc hits, ck 0-of-1, a1 == b1 (identical codegen,
+different keyspace); B2 — every hit line, bytes stable; CB —
+cold over wiped stores byte-equal. THE STANDING LAW, structural
+now: cross-vintage store rows are plain misses at EVERY layer;
+the OUT-OF-CONTRACT registration on cross-child artifact compares
+retires (such a compare is now just a cold build). Re-key
+8764187951507008636. selftest 2277/0, battery_inc 8/8,
+battery_ckcache 17/17 on the cut's tree.

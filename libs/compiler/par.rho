@@ -104,7 +104,7 @@ use driver.rd_cdelta;
 use driver.rd_edelta;
 use ckcache.fnv_of_text;
 use ckcache.ck_from_ckstore;
-use driver.CACHE_VER;
+use driver.ck_ver;
 use backends.native.isel_par_head_arm64;
 use backends.native.isel_par_one_arm64;
 use backends.native.isel_par_tail_arm64;
@@ -330,7 +330,7 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
           let ckr = if inc == 0 {
             check.check_all(cn)
           } else {
-            ck_from_ckstore(mut cn, CACHE_VER, esett, evals)
+            ck_from_ckstore(mut cn, ck_ver(), esett, evals)
           };
           match ckr {
             Result.Err(e) => {

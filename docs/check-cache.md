@@ -136,7 +136,20 @@ source digest (over the NORMALIZED text — the parse input, not the
 raw file); (2) for each D in M's use/reexport closure
 (`modsys.Module.closure`), the pair (D.path, iface(D)); (3) the
 compiler version tag (the same `pub const` in `driver/lib.rho`
-incremental.md §1 names — one bump refuses BOTH caches); (4) the
+incremental.md §1 names — one bump refuses BOTH caches)
+[CORRECTED BY MEASUREMENT, b-5 cut 2, 2026-11-01: element (3) as
+implemented folded only `driver.CACHE_VER` ("ck5" — a SCHEMA
+axis, bumped by hand when the record shape moves), NOT the
+compiler-content tag; the vintage flight's foreign-vintage column
+proved the gap live (a different-vintage child over another
+child's store: every inc row plain-missed, the ck manifest HIT
+1 of 1 — latent, not active, but a real checker edit would
+replay stale conclusions). The seat is now `driver.ck_ver()` =
+CACHE_VER + ':' + decimal INC_VTAG (the generated vtag.rho
+constant, b-5 cut 1): schema AND vintage in one string fold,
+both production call sites (par's build-road gate, zz_selfcli's
+ckdigest verb) switched to it — one re-key refuses every store
+row whole, as this element always claimed]; (4) the
 road (`ck.road`, 0..3 — the native facts table folds per road at
 CHECK time, `driver/lib.rho:4669-4681`; the wasm road's
 `have_threads`/`--set` pre-puts at `6062+` likewise ride: the
@@ -799,7 +812,12 @@ shape: ckcache off = today's byte-identical road).
   consumes the STAMPED tree while keying on SOURCE text — a stamp
   bug would desync them silently; the pair discipline is the only
   guard, which is why every cut's proof is the byte pair. The
-  version tag refuses both caches at once. [CORRECTED BY
+  version tag refuses both caches at once. [TRUE ONLY SINCE b-5
+  cut 2 (2026-11-01): until then the ck side folded the schema
+  string alone and a foreign-vintage child replayed another
+  child's check rows — the correction bracket at the
+  STATE-IN-KEY LAW's element (3) carries the find; driver.ck_ver()
+  is the one-tag law, seated.] [CORRECTED BY
   MEASUREMENT, session 106: the per-item key has NOT carried the
   closure digest since I-3 cut 2b — it is name + extent-digest +
   INC_VTAG + the coarse interface fold, and the edit-cycle row over

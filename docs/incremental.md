@@ -1148,3 +1148,46 @@ flight; selftest + battery_inc 8/8 + battery_ckcache 17/17
 beside. The harness sweep stays the interim rider (a rho-side
 sweep needs the child to run it — the seat is the prerequisite,
 the sweep port is a registered follow-up).**
+
+**b-5 CUT 2 LANDED session 113 (2026-11-01): THE VINTAGE BAKE,
+the vintage law's flight, and the ck store's foreign-vintage
+HIT the flight itself caught.** THE BAKE: bootstrap's wasmtime
+mint lane regenerates the copy's vtag.rho through the tool's
+`--plain` mode before compiling — the child's baked tag is the
+digest of the sources that mint ACTUALLY COMPILES (a faithfully
+re-keyed tree bakes idempotent; a STALE tree — a landing that
+missed the one-shot re-key — bakes the TRUE digest, silently
+healing the stale-soup class at the mint; the k.unlink
+landing's own mint rode exactly that heal). THE FLIGHT
+(tools/inc-vintage.sh, the law's own harness): child A from the
+committed tree, cold/mint/hit green x3 with the hit lines
+present; child B = one comment byte in lex/lib.rho minted from
+a copy (tag moved, semantics identical); B over A's store must
+plain-miss EVERY row and produce byte-equal bytes. **THE FIND,
+first flight, held honestly: the inc store obeyed the law whole
+(warm/lower/rewrite/isel all silent — the vtag rides their
+keys) but the CK STORE HIT 1 of 1** — `driver.CACHE_VER`
+("ck5") is a SCHEMA axis with no vintage: check-cache.md's own
+"one bump refuses both caches" law existed only as prose. The
+hit was LATENT for the comment-byte class (a1 == b1 measured —
+identical codegen; the fixture's own source digests keyed the
+row) but a real checker edit would replay an earlier child's
+stale conclusions through the same door. THE FIX:
+`driver.ck_ver()` = CACHE_VER + ':' + decimal INC_VTAG — the
+schema axis keeps its seat, the vintage rides behind it, and
+both production call sites (par's build-road store gate,
+zz_selfcli's ckdigest verb) pass the whole string; ckcache
+itself stays driver-free (the ver rides in as a parameter, the
+extraction law). THE LAW RE-FLOWN GREEN: child A (the ck_ver
+tree) cold/mint/hit x3; child B over A's store — NO cache line
+whole (the ck row now plain-misses with the rest), bytes equal
+A's cold; child B's own second build hits its own rows; child
+B's cold-over-wiped-store byte-equal. THE STANDING LAW, now
+structural: cross-vintage store rows are plain misses at every
+layer — the "OUT OF CONTRACT" registration on cross-child
+artifact compares RETIRES (a cross-child compare over a shared
+store is now just a cold build, coherent by the belts); the
+within-child laws (byte pair, edit cycle, parkdiff) unchanged.
+REGISTERED follow-up: a rho-side litter sweep riding a child
+with process.unlink (the seat landed beside this cut); the
+linux-arm64 *at lanes' live E2E rides the pending linux box.

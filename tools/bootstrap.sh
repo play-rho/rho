@@ -25,6 +25,17 @@ if command -v wasmtime > /dev/null 2>&1; then
   mkdir -p "$W/build"
   cp -R libs "$W/libs"; cp -R std "$W/std"
   find "$W" \( -name '*.mac-arm64' -o -name '*.wasm' \) -delete
+  # b-5 CUT 2 — THE VINTAGE BAKE: the child's vtag derives from
+  # the digest of the sources this mint ACTUALLY COMPILES (the
+  # copy's own bytes, vtag.rho excluded from its own fold). A
+  # faithfully re-keyed tree bakes the same tag (idempotent); a
+  # STALE tree — a compiler edit that landed without the one-shot
+  # re-key — bakes the TRUE digest instead, silently healing the
+  # stale-soup class at the mint: the child then plain-misses
+  # every foreign-vintage store row by key, never re-emits an
+  # earlier child's minted forms (the b-4 cross-vintage find's
+  # law, made structural)
+  "$R"/tools/inc-vtag.sh --plain "$W" -w
   if ( cd "$W" \
       && "$R/build/rho" build libs/compiler/zz_selfcli.rho -g -o mod.wasm \
       && printf 'build\nlibs/compiler/zz_selfcli.rho\nTARGET:native-mac-arm64\n' > build/selfcli.txt \
