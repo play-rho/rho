@@ -1158,3 +1158,10 @@ the byte-pair verdict, gap-drift attribution on RED) — the
 standing watch over every landing that touches the merge; the
 row's next flight is the perf queue's (session 106's re-rank:
 the edit cycle's parent-side IR decode), not this hunt.
+[Session 110 flew that queue's top two items to landings — I-6
+(the warm identity, f6bdb35: the peak −146MiB, the wall honestly
+flat) and I-7 (the wave seats, ac5b38c: the edit cycle 92s → 23s
+at tree scale, byte-law-proven twice) — with parkdiff GREEN over
+each commit; the queue's live head is now the 23s split's two
+levers (incremental.md §10: the ck replay's dry+apply
+undo-journal, the isel reads' serialization).]
