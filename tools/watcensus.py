@@ -10,6 +10,14 @@ twice; the two traps are structural and this tool owns them:
       naming) — matches are suffix-based (`Vec.set` matches
       `f114_./std/collections/lib.rho.Vec.set$weak_Inner_`).
 
+Session 114's read-arm census found the THIRD trap: fns with
+early returns carry DUAL-PATH tail emission (the return-path
+unwind AND the fall-through cleanup — exactly one executes at
+runtime), so static per-fn RELEASE counts may lawfully exceed
+retains by the duplicated tail sites. Balance witnesses are
+written single-path (no weak params, deaths in-body), or read
+the counts knowing the tail duplicates.
+
 Usage:
   watcensus.py FILE.wat [fn-substring]   # per-fn kernel-call counts
   watcensus.py FILE.wat --total          # module-level totals
