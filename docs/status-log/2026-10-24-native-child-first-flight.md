@@ -846,3 +846,19 @@ leg; the closing sweep is what owns cross-module resolution
 shapes the fixtures never see. TIERS whole: selftest 2277/0;
 suite 464/464; floor 31/31; inc 8/8; ckcache 17/17; front 54/54;
 stmt 50/50; vtag re-keyed.
+
+### Session 114 (cont., 2026-11-02, 04:0x-): RUNG (3)'s ROOT FOUND — the name-keyed substitution aliases same-named tvars
+
+The full gate closed the eight-commit ledger GREEN whole (rc 0 —
+every leg: canary, parity, corpus, fuzz, the incremental pair).
+The rung-(3) flight then found the wall's true root: the deref
+patch alone hangs (the first flight); the deref + occurs-check
+patch refuses the LEGAL binding T := weak[T] — push's T and the
+enclosing generic's T are DISTINCT variables sharing one name,
+and the name-keyed subs cannot tell them apart (the occurs check
+reads the caller's same-named T as the callee's own). Either
+failure mode names it: the rung needs variable identity beyond
+names (alpha-renaming at instantiate, or id-carrying tvars) —
+an S1.3-scale checker-core rework, registered as such. Both
+flights reverted green; the baseline holds (boot: the push wall;
+self: vn4 green through the permissive fallthrough).

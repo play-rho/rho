@@ -1019,7 +1019,21 @@ TODO items (in rough value order, none scheduled yet):
   T := weak[T'], the later T-vs-T reads same(weak[T'], T)
   structurally). The Weak arm and the deref discipline are ONE
   cut; landing the arm alone breaks the push that works today
-  through the permissive fallthrough.]
+  through the permissive fallthrough. THE RUNG-(3) ROOT, found
+  flying the occurs-check patch and reverting green: THE
+  SUBSTITUTION MODEL IS NAME-KEYED and same-named caller/callee
+  tvars ALIAS — push's T and the enclosing generic's T are
+  distinct variables sharing one name, and the subs table cannot
+  tell them apart. The deref patch alone HANGS (the binding
+  chain regresses through the recursive arms); the deref +
+  occurs-check patch REFUSES THE LEGAL BINDING T := weak[T] (the
+  occurs check reads the caller's same-named T as the callee's
+  own — the false self-reference), regressing the want-driven
+  default to 'Vec[T]' at the annotation. Either failure mode
+  names the same root: the rung needs VARIABLE IDENTITY beyond
+  names — alpha-renaming at instantiate or id-carrying tvars —
+  a checker-core rework in the S1.3 scale, not a unify patch.
+  Both flights reverted green; the baseline holds.]
   [A THIRD FIND registered (session 106, pre-existing — proven on
   HEAD before the cut's own changes): `Vec.set` over a weak[T]
   element LEAKS the new value's target — after `v.set(0,
