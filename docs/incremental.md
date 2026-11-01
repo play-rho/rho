@@ -1005,3 +1005,58 @@ the registered shape, safe by the absent-is-a-miss law for the
 probe broods — the wave's own absent record is a loud refusal,
 so the sweep must ride BETWEEN runs, never mid-flight); the
 park-0 monolith watch stays OPEN.**
+
+**b-4 LANDED session 112 (2026-11-01): THE ROW-SCAN MAP SEAT,
+and the cross-vintage store find.** The cut (the registered
+0.22s cheap seat, plus its unregistered twin): `inc_probe_item`'s
+per-item O(rows) manifest scan — the LAST row winning a
+duplicate key — is now ONE `Map[i64, string]` seat built per
+caller (`inc_row_map`, the serial probe and each brood worker
+alike, the no-copy law), the composite key `nkey ‖ '|' ‖
+hex(sdig)` exact (fn names are identifiers; the rpath belt below
+still re-derives the whole content key — belt over belt); and
+the parent's rowfd fill — O(rows × edges × ordered) name scans
+taking the FIRST ordinal — is now ONE `Map[i64, string]` name
+seat behind a `has` gate (first-wins kept whole; `Map.put`
+overwrites, so the has gate is the law). THE FLIGHT: battery_inc
+8/8, battery_ckcache 17/17; the b-4 child re-minted through the
+wasmtime lane (11,649,024 bytes, codesign valid); inc-tree-pair
+GREEN — cold 291s / mint 90s / **hit 17s** / noscar 97s, the
+byte law x4, store 2711 rec + 2711 rw + 2916 asm; parkdiff GREEN
+over the working tree staged by stash-create (park-0 == park-4
+== 11,649,024 — the merge-touch watch re-armed); the edit-cycle
+row GREEN (the row's own numbers in §4's ledger). **THE
+CROSS-VINTAGE STORE FIND (the session's forensic arc, held
+honestly)**: a cross-CHILD artifact compare — b-3's build of the
+b-4 tree against the b-4 child's own — went RED whole (9.4M
+bytes, __text +14,408 content bytes and one trailing page, 88
+rc-elision rows differing, `main` −208 bytes); the attribution
+ladder ran — c31's build of the same tree EQUALLED b-3's (so not
+a b-3-era break), and the DECISIVE fresh-store experiment (both
+stores wiped, the b-3 child's true fresh mint) came back
+BYTE-EQUAL to the b-4 child's — **b-4 innocent, the Map seat
+byte-neutral on fresh mints**. The RED compares were
+STORE-CONTAMINATED: `INC_VTAG` is a shared literal constant
+(unchanged since I-5 minted it), so every same-era child shares
+ONE store keyspace, and a later child's warm build silently
+re-emits an earlier child's minted forms — the rewrite sidecars
+and streams are shaped by the MINTING child's tables, and the
+re-emission is coherent (every belt verifies against the
+manifest's own digests; two re-emitting children agree with each
+other, as c31 == b3 measured) but byte-different from either
+child's fresh mint — and the mix REFUSES LOUDLY where the belts
+reach: the b-4 child's first edit-cycle warm column, riding the
+b-3-minted store the fresh-store experiment left behind, died at
+`native: eq step 0 block count drift (1 vs 0)` — the eq rewrite
+belt comparing a foreign-vintage sidecar against its own
+re-derivation (soundness held: a loud refusal, no wrong
+artifact; the row re-flew green over a b-4-owned store). THE LAW
+CANDIDATE this names: the store's
+hit-road byte law is VINTAGE-SCOPED, and cross-vintage hits are
+SILENT because the vtag folds nothing of the compiler's own
+content. REGISTERED (the b-5 candidate): derive `INC_VTAG` from
+the compiler's own graph digest at child-mint time — each
+vintage then sees only its own store rows, a foreign row is a
+plain miss (the standing soundness law), and the within-child
+laws are unchanged; until then, cross-child artifact compares
+are OUT OF CONTRACT and must not be cited as evidence.**

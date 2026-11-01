@@ -3323,6 +3323,20 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                     }
                   };
                   if rw_stubs {
+                    // b-4 — ordered's name seat: ONE build, the
+                    // FIRST ordinal a name owns (the scan's own
+                    // first-match law, kept whole by the has gate)
+                    let mut nseat: Map[i64, string] = Map.default();
+                    {
+                      let mut fiP2: usize = 0;
+                      while fiP2 < ordered.len() {
+                        let nmP2 = ordered.get(fiP2).get().name;
+                        if !nseat.has(nmP2) {
+                          nseat.put(nmP2, fiP2 as i64);
+                        }
+                        fiP2 = fiP2 + 1;
+                      }
+                    };
                     let mut rjP: usize = 0;
                     while rjP < rw_mrows.len() {
                       let rrP = rw_mrows.get(rjP).get();
@@ -3330,16 +3344,12 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                       while ejP < rrP.edges.len() {
                         let nmP = rrP.edges.get(ejP).get().fname;
                         let mut oiP: i64 = -1;
-                        {
-                          let mut fiP3: usize = 0;
-                          while fiP3 < ordered.len() {
-                            if ordered.get(fiP3).get().name == nmP {
-                              oiP = fiP3 as i64;
-                              fiP3 = ordered.len();
-                            }
-                            fiP3 = fiP3 + 1;
-                          }
-                        };
+                        match nseat.get(nmP) {
+                          Option.Some(fiP3) => {
+                            oiP = fiP3;
+                          },
+                          Option.None => {},
+                        }
                         if oiP >= 0 && ejP < rrP.fdigs.len() {
                           rowfd.set(oiP as usize, rrP.fdigs.get(ejP).get());
                         }
@@ -6350,11 +6360,12 @@ fn inc_frag_try(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[ELay], cm
   let sbase = ls.slice_elem_keys.len() as u32;
   let cbase = ls.cmp_keys.len() as u32;
   let mut cache = SrcCache { path: "", text: "" };
+  let rmap = inc_row_map(rows);
   let mut nhit: i32 = 0;
   let mut oi: usize = 0;
   while oi < items.len() {
     skip.push(0);
-    let row_i = inc_probe_item(oi, items.get(oi).get(), rows, coarse, ls, es, cmap, mac, warmhit, wbase, sbase, cbase, mut cache, mut out);
+    let row_i = inc_probe_item(oi, items.get(oi).get(), rows, rmap, coarse, ls, es, cmap, mac, warmhit, wbase, sbase, cbase, mut cache, mut out);
     if row_i >= 0 {
       out.inc.push(inc_row_of(rows.get(row_i as usize).get(), oi));
       skip.set(oi, 1);
@@ -6372,22 +6383,37 @@ fn inc_frag_try(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[ELay], cm
 // it fresh). The manifest row and the skip arm are the CALLERS'
 // completion (the serial loop and the worker's ship seat them
 // their own way)
-fn inc_probe_item(oi: usize, it: ParItem, rows: Vec[IncRow], coarse: u64, ls: Layouts, es: Vec[ELay], cmap: Vec[CalEnt], mac: i32, warmhit: i32, wbase: u32, sbase: u32, cbase: u32, mut cache: SrcCache, mut out: ParW1Out) -> i64 {
+// b-4 — the rows' seat map: ONE build per caller (the serial
+// probe and each brood worker), the LAST row winning any
+// duplicate key (the scan's own law, kept whole by put's
+// overwrite seat); the composite key is exact (nkey carries no
+// '|', fn names are identifiers), and the rpath belt below
+// still re-derives the whole content key — belt over belt
+fn inc_row_key(nkey: string, sdig: u64) -> string {
+  return nkey + "|" + inc_hex16(sdig);
+}
+fn inc_row_map(rows: Vec[IncRow]) -> Map[i64, string] {
+  let mut m: Map[i64, string] = Map.default();
+  let mut ri: usize = 0;
+  while ri < rows.len() {
+    let rw = rows.get(ri).get();
+    m.put(inc_row_key(rw.nkey, rw.sdig), ri as i64);
+    ri = ri + 1;
+  }
+  return m;
+}
+fn inc_probe_item(oi: usize, it: ParItem, rows: Vec[IncRow], rmap: Map[i64, string], coarse: u64, ls: Layouts, es: Vec[ELay], cmap: Vec[CalEnt], mac: i32, warmhit: i32, wbase: u32, sbase: u32, cbase: u32, mut cache: SrcCache, mut out: ParW1Out) -> i64 {
     let nkey = ir_fn_name(it.m, it.d);
     let sdig = inc_src_digest(mut cache, it);
     // the row: name + source digest (the rpath compare below
     // re-derives the whole content key — belt over belt)
     let mut row_i: i64 = -1;
-    {
-      let mut ri: usize = 0;
-      while ri < rows.len() {
-        let rw = rows.get(ri).get();
-        if rw.nkey == nkey && rw.sdig == sdig {
-          row_i = ri as i64;
-        }
-        ri = ri + 1;
-      }
-    };
+    match rmap.get(inc_row_key(nkey, sdig)) {
+      Option.Some(ri) => {
+        row_i = ri;
+      },
+      Option.None => {},
+    }
     if row_i >= 0 {
       let rw = rows.get(row_i as usize).get();
       let mut kb: Vec[u8] = Vec.default();
@@ -6592,10 +6618,11 @@ fn par_probe_worker(k: i32, park: i32, items: Vec[ParItem], rows: Vec[IncRow], c
   let sbase = ls.slice_elem_keys.len() as u32;
   let cbase = ls.cmp_keys.len() as u32;
   let mut cache = SrcCache { path: "", text: "" };
+  let rmap = inc_row_map(rows);
   let mut out = par_w1out_sized(items.len());
   let mut oi = k as usize;
   while oi < items.len() {
-    let row_i = inc_probe_item(oi, items.get(oi).get(), rows, coarse, ls, es, cmap, mac, warmhit, wbase, sbase, cbase, mut cache, mut out);
+    let row_i = inc_probe_item(oi, items.get(oi).get(), rows, rmap, coarse, ls, es, cmap, mac, warmhit, wbase, sbase, cbase, mut cache, mut out);
     let mut b: Vec[u8] = Vec.default();
     if row_i < 0 {
       ser_u8(mut b, 0);
