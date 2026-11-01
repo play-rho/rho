@@ -639,3 +639,30 @@ reclaim gate, blocks never return). The suspected seat: the
 discard law may be treating the slice's element kind as a weak
 VALUE). Registered with the numbers in the W.weak row; the fix
 is a docs-first census-balanced arc, not a rushed arm.
+
+### Session 113 (close, 2026-11-02, 07:1x-): the read-arm attempt, REVERTED green — the session's ledger
+
+The read-side fix was attempted within the hour's timebox: the
+wretain-on-read arm on both roads (the rc law's mirror), census
+delta proven (read_two wretain 1 → 3, the deaths pairing by
+construction) — but NO runtime discriminator could be built: the
+wrong-alive shape (a prematurely-freed block reused, the survi-
+ving view reading the new rc) never fired — the allocator's
+reuse is not forceable from the language, and the bump
+differential (pinned vs reused) did not move at fixture scale
+(the class ladder had other blocks). REVERTED whole per the
+timebox: a counting-law change without a red-turned-green
+witness is not landed; the registration (numbers, suspected
+seat, the design row) stands in the W.weak row. THE LEDGER, ten
+commits: the vintage law whole (the vtag split, the mint bake,
+the ck store's schema-only axis caught by the row's own flight
+and healed), the unlink seat with its family's arm64-linux *at
+call-shape fix, the two W.weak accounting leaks (the peek keep
+on every exit; the element store's old view) with the parity
+find beneath the second, the canary re-pin the peek-keep owed,
+the coverage batch (negative edges, the continue and nested-
+peeks rows), the census tool, and the read-side under-count
+REGISTERED with its numbers. Verification whole: the full gate
+GREEN (all legs), the fresh child minted (11,674,928 bytes),
+inc-pair x18 green over it, and at close selftest 2277/0, the
+suite 455/455, the floor 27/27, inc 8/8, ckcache 17/17.
