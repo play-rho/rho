@@ -1059,4 +1059,18 @@ the compiler's own graph digest at child-mint time — each
 vintage then sees only its own store rows, a foreign row is a
 plain miss (the standing soundness law), and the within-child
 laws are unchanged; until then, cross-child artifact compares
-are OUT OF CONTRACT and must not be cited as evidence.**
+are OUT OF CONTRACT and must not be cited as evidence. THE
+MECHANISM SURVEY for b-5 (session 112's closing read):
+comptime today is pure const folding — no file IO, no calls —
+so a comptime self-digest needs a new capability; the
+alternatives are a runtime vtag seat (the request channel
+carries a mint-stamped line — conservative failure: a stale
+line is a plain miss, never a wrong hit) or a harness-baked
+constant; the choice is a design row, not a rushed cut. ONE
+MORE WATCH RESOLVED BY THE SAME FLIGHT: the park-0 monolith
+drift (b-2's OPEN registration) did NOT reproduce over the b-4
+tree — the tree-pair x4 byte law's COLD column IS the
+monolith/warm-lower road, byte-equal to the mint/hit/noscar
+fork roads; the drift joins CUT-4 in the
+registered-but-not-reproducing family, re-armed only by a
+landing that touches the monolith road itself.**
