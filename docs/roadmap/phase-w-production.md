@@ -830,6 +830,37 @@ TODO items (in rough value order, none scheduled yet):
   2-lane row — a bare emit's dst+1 write clobbers the neighbor
   vreg). The instrument (dump-ir) is commit 6; the tree stands
   green.]
+  [THE IRGEN ROW FLOWN (session 116, 2026-11-02) — THE TOWER IS
+  SOUND; the registered mechanism is DISPROVEN and the hunt
+  re-aimed. The row's own flight is libs/compiler/battery_irgen.rho
+  (seven white-box rows, green whole): hand-built IrFuncs whose
+  CFGs carry every inserted shape — a diamond threaded mid-chain
+  into a match-style arm chain, a 22-block CFG with diamonds on
+  every other arm (the 10→16 seam itself), a loop back-edge riding
+  through an appended diamond, a diamond feeding a param'd header
+  (the self-tail rebind), a four-level tag-compare walk under a
+  match arm with a nested release diamond, early returns before a
+  join, and a byte-determinism row — each gen'd through gen_module
+  and run on the in-process interpreter with the observed value
+  pinned. THE VERDICT, structural and behavioral: the tower's
+  derivation is POSITION-UNIFORM — loop_depth is n−bi for every
+  body (irgen_base.rho), the br_table's arms are 0..n at the head,
+  set_args feeds the target's params per edge, and NO depth or
+  index is baked anywhere a later-inserted block could shift;
+  appended blocks (new_block's only shape) cannot misplace a
+  pre-existing branch. The re-flight's WAT evidence re-reads clean
+  against this: a POSITIONAL diff of two WATs whose bodies
+  renumbered aligns DIFFERENT bodies (an arm's `const 5` vs
+  `const 1` is the port's own renumbered edge, both legal), while
+  is[0] = the selector is the CLOBBERED-VREG signature — the BUF2
+  DST ROW LAW's own family (a lane parked in the wrong slot of a
+  multi-lane row, the neighbor vreg still holding the tag), not a
+  CFG seam. THE RE-FLIGHT'S RE-AIM: the remaining defect sits in
+  the PORT'S OWN vreg-row discipline (the walk helpers' emit_at
+  sites over multi-lane rows) or its edge-arg threading — hunt it
+  with dump-ir + a BLOCK-KEYED wat diff (never positional), then
+  land the port whole with the pure guard and the release thunk
+  as registered.]
 - [ ] **W.ffi-native (0.4.0, rides W.register's #[repr(C)]) — THE
   NATIVE C-ABI LANE**: W.R10 landed the wasm road's host FFI; the
   native road has none. Rides `#[repr(C)]` (already ordered in

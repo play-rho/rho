@@ -24,6 +24,40 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 116 (2026-11-02 night): the irgen row flown — the dispatch tower proven sound under every inserted-block shape, the S1.3 hunt re-aimed at the port's vreg-row discipline
+
+Opened clean (session 115 committed everything; the tree green at
+81dcb27 with THE ROOT registered as the irgen's block-nesting
+accountancy). The row's own flight: libs/compiler/battery_irgen.rho
+— seven white-box rows over hand-built IrFuncs (gen through
+gen_module, run on the in-process interpreter, values pinned): a
+diamond threaded mid-chain into a match-style arm chain; a
+22-block CFG with diamonds on every other arm (the 10→16 seam
+class the corrupted fn rode); a loop back-edge through an appended
+diamond; a diamond feeding a param'd header (the self-tail
+rebind); a four-level tag-compare walk under a match arm with a
+nested release diamond; early returns before a join; and a
+byte-determinism row. ALL GREEN — and structurally they could not
+have come out red: the tower's derivation is POSITION-UNIFORM
+(loop_depth = n−bi per body, br_table arms 0..n at the head,
+set_args per edge, nothing baked that an inserted block could
+shift), so the registered mechanism (inserted blocks shifting a
+pre-existing branch's depth or index) cannot occur in this irgen.
+
+The re-flight's WAT evidence re-reads against the verdict: a
+POSITIONAL diff of WATs whose bodies renumbered aligns different
+bodies (the `const 5` vs `const 1` shift is the port's own
+renumbered edge, both legal), while is[0] = the selector is the
+CLOBBERED-VREG signature — the Buf2 dst row law's family (a lane
+parked in the wrong slot of a multi-lane row, the neighbor vreg
+holding the tag), not a CFG seam. REGISTERED in the W.weak row:
+the re-flight hunts the port's own vreg-row discipline (the walk
+helpers' emit_at sites over multi-lane rows) with dump-ir and a
+BLOCK-KEYED wat diff, then lands the port whole with the pure
+guard and the release thunk. TIERS: battery_irgen 7/7;
+battery_ir 11/11 beside; fmt canonical on the new file.
+
+
 ### Session 115 (2026-11-02 evening): the docs cut at the soft cap, then S1.3 CUT 1's boot road — the enum-payload conversion whole on the C compiler, two flight finds, and the elem-walker deferral to CUT 3
 
 Opened clean (session 114 committed everything). First commit:

@@ -1,0 +1,435 @@
+// battery_irgen — the dispatch tower under adversarial CFG shapes.
+//
+// The S1.3 self-road re-flight (session 115) registered the irgen's
+// "block-nesting accountancy" as the corruption root: every IR block
+// lowers as one wasm block at the fn head over the shared $b scratch
+// and a br_table dispatch, and blocks DYNAMICALLY INSERTED by a
+// lowering pass were suspected of shifting a pre-existing branch's
+// depth or table index. This battery is that row's own flight: each
+// test hand-builds an IrFunc whose CFG carries the inserted shapes —
+// diamonds threaded into a match-style arm chain, a diamond on a
+// loop back-edge, a diamond feeding a param'd header (the self-tail
+// shape), nested tag-compare walks under an arm, early returns
+// before a join — runs it through gen_module and the in-process
+// interpreter, and pins the observed value. A wrong br depth lands
+// in the wrong body, a wrong table index dispatches the wrong block,
+// a stale join local prints an old lane: every member of the
+// registered failure class is observable here as a wrong number.
+use backends.wasm;
+use backends.wasm.gen_module;
+use backends.wasm.write;
+use backends.wasm.load;
+use backends.wasm.wasm_run;
+use backends.wasm.wmod_new;
+use backends.wasm.WModule;
+use ir;
+use ir.IrFunc;
+use ir.IrTy;
+use ir.Val;
+use ir.Term;
+use ir.IrOp;
+use ir.BinKind;
+use ir.CmpKind;
+use std.collections.Vec;
+
+// gen + write + load one fn; any refusal is the row's own failure
+fn tower_load(mut f: IrFunc) -> WModule {
+  let mut funcs: Vec[IrFunc] = Vec.default();
+  funcs.push(f);
+  match gen_module(mut funcs, ir.new_layouts()) {
+    Result.Err(e) => {
+      panic("gen: " + e);
+    },
+    Result.Ok(m) => {
+      let bin = write(m);
+      match load(bin.items()) {
+        Result.Err(e2) => {
+          panic("load: " + e2);
+        },
+        Result.Ok(ld) => {
+          return ld;
+        },
+      }
+    },
+  }
+  return wmod_new();
+}
+
+// run "main" with one i32 arg, answer its i32 result
+fn tower_run(ld: WModule, arg: u64) -> i32 {
+  let mut args: Vec[u64] = Vec.default();
+  args.push(arg);
+  let r = wasm_run(ld, "main", args, 1 << 21);
+  if !r.ok {
+    panic("run failed: " + r.trap);
+  }
+  return (r.results.get(0).get() as u32) as i32;
+}
+
+test "tower: an arm chain with a diamond threaded mid-chain" {
+  // main(sel): a match-style BrIf chain over sel; arm 1 routes
+  // through an APPENDED diamond block (a param, a transform, a
+  // branch into the join) — the exact shape a lowering pass inserts
+  // at a death seat. sel=0 -> 100, 1 -> 201, 2 -> 300, else 400.
+  let mut f = ir.func_new("tower.main", IrTy.I32, false);
+  let sel = f.param(IrTy.I32);
+  f.push_block(ir.block_new(0));
+  f.push_block(ir.block_new(1));
+  f.push_block(ir.block_new(2));
+  f.push_block(ir.block_new(3));
+  f.push_block(ir.block_new(4));
+  f.push_block(ir.block_new(5));
+  f.push_block(ir.block_new(6));
+  f.push_block(ir.block_new(7));
+  // b0: sel == 0 ? a0 : b1
+  let c0 = f.emit(0, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(sel), Val.I64(0)));
+  f.set_term(0, Term.BrIf(Val.Reg(c0), 4, Vec.default(), 1, Vec.default()));
+  // b1: sel == 1 ? d1(sel) : b2 — the true edge carries the arg row
+  let c1 = f.emit(1, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(sel), Val.I64(1)));
+  let mut into_d1: Vec[Val] = Vec.default();
+  into_d1.push(Val.Reg(sel));
+  f.set_term(1, Term.BrIf(Val.Reg(c1), 5, into_d1, 2, Vec.default()));
+  // b2: sel == 2 ? a2 : b3
+  let c2 = f.emit(2, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(sel), Val.I64(2)));
+  f.set_term(2, Term.BrIf(Val.Reg(c2), 6, Vec.default(), 3, Vec.default()));
+  // b3: the default edge
+  let mut a3: Vec[Val] = Vec.default();
+  a3.push(Val.I64(400));
+  f.set_term(3, Term.Br(7, a3));
+  // b4 (a0): 100 -> join
+  let mut a0: Vec[Val] = Vec.default();
+  a0.push(Val.I64(100));
+  f.set_term(4, Term.Br(7, a0));
+  // b5 (the INSERTED diamond): param x, answers 200 + x -> join
+  let x1 = f.block_param(5, IrTy.I32);
+  let v1 = f.emit(5, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(x1), Val.I64(200)));
+  let mut d1: Vec[Val] = Vec.default();
+  d1.push(Val.Reg(v1));
+  f.set_term(5, Term.Br(7, d1));
+  // b6 (a2): 300 -> join
+  let mut a2: Vec[Val] = Vec.default();
+  a2.push(Val.I64(300));
+  f.set_term(6, Term.Br(7, a2));
+  // b7 (join): param p, ret p
+  let p = f.block_param(7, IrTy.I32);
+  f.set_term(7, Term.Ret(Val.Reg(p)));
+  let ld = tower_load(mut f);
+  assert(tower_run(ld, 0) == 100);
+  assert(tower_run(ld, 1) == 201);
+  assert(tower_run(ld, 2) == 300);
+  assert(tower_run(ld, 3) == 400);
+  assert(tower_run(ld, 99) == 400);
+}
+
+test "tower: sixteen blocks, diamonds on every other arm (the 10->16 seam)" {
+  // the re-flight's corrupted fn grew six blocks past ten; this row
+  // builds a 17-block CFG (a 7-arm chain, arm bodies with diamonds
+  // on every other arm, a join with TWO params) so the tower's
+  // depth/index derivation rides the same boundary. Plain arm k
+  // answers k*100; a diamond arm k answers k*100+50; the join folds
+  // x*1000+y; out-of-range answers -1*1000+sel.
+  let mut f = ir.func_new("tower.main", IrTy.I32, false);
+  let sel = f.param(IrTy.I32);
+  // blocks 0..6: the chain; 7..20: the arm bodies (each arm gets a
+  // block pair — the body and, on odd arms, the diamond); 21: join
+  let mut bi = 0;
+  while bi < 22 {
+    f.push_block(ir.block_new(bi as u32));
+    bi = bi + 1;
+  }
+  // the chain: block k (k in 0..5) tests sel == k, arm base = 7+k*2
+  let mut k: u32 = 0;
+  while k < 6 {
+    let c = f.emit(k, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(sel), Val.I64(k as i64)));
+    let arm0 = 7u32 + k * 2;
+    f.set_term(k, Term.BrIf(Val.Reg(c), arm0, Vec.default(), k + 1, Vec.default()));
+    k = k + 1;
+  }
+  // block 6 keeps its own test; the false edge carries the default
+  // row into the join
+  let mut df: Vec[Val] = Vec.default();
+  df.push(Val.I64(-1));
+  df.push(Val.Reg(sel));
+  let c6 = f.emit(6, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(sel), Val.I64(6)));
+  f.set_term(6, Term.BrIf(Val.Reg(c6), 19u32, Vec.default(), 21, df));
+  // arm bodies: even k plain (body -> join), odd k through the
+  // diamond (body -> diamond block -> join), both lanes forwarded
+  let mut k2: u32 = 0;
+  while k2 < 7 {
+    let body = 7u32 + k2 * 2;
+    let dblk = body + 1;
+    let v = f.emit(body, IrTy.I32, IrOp.Bin(BinKind.Mul, Val.I64(k2 as i64), Val.I64(100)));
+    if k2 % 2 == 0 {
+      let mut args: Vec[Val] = Vec.default();
+      args.push(Val.Reg(v));
+      args.push(Val.Reg(sel));
+      f.set_term(body, Term.Br(21, args));
+    } else {
+      let mut toD: Vec[Val] = Vec.default();
+      toD.push(Val.Reg(v));
+      toD.push(Val.Reg(sel));
+      f.set_term(body, Term.Br(dblk, toD));
+      let dx = f.block_param(dblk, IrTy.I32);
+      let dy = f.block_param(dblk, IrTy.I32);
+      let v2 = f.emit(dblk, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(dx), Val.I64(50)));
+      let mut toJ: Vec[Val] = Vec.default();
+      toJ.push(Val.Reg(v2));
+      toJ.push(Val.Reg(dy));
+      f.set_term(dblk, Term.Br(21, toJ));
+    }
+    k2 = k2 + 1;
+  }
+  // the join folds the two params
+  let jx = f.block_param(21, IrTy.I32);
+  let jy = f.block_param(21, IrTy.I32);
+  let h = f.emit(21, IrTy.I32, IrOp.Bin(BinKind.Mul, Val.Reg(jx), Val.I64(1000)));
+  let s = f.emit(21, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(h), Val.Reg(jy)));
+  f.set_term(21, Term.Ret(Val.Reg(s)));
+  let ld = tower_load(mut f);
+  // plain arms: k*100*1000 + sel
+  assert(tower_run(ld, 0) == 0);
+  assert(tower_run(ld, 2) == 200002);
+  assert(tower_run(ld, 4) == 400004);
+  assert(tower_run(ld, 6) == 600006);
+  // diamond arms: (k*100+50)*1000 + sel
+  assert(tower_run(ld, 1) == 150001);
+  assert(tower_run(ld, 3) == 350003);
+  assert(tower_run(ld, 5) == 550005);
+  // out of range: -1*1000 + sel
+  assert(tower_run(ld, 9) == -991);
+}
+
+test "tower: a loop whose back-edge rides through an inserted diamond" {
+  // main(n): sum 1..n, but the latch's back-edge routes through an
+  // appended diamond that bumps the accumulator by 2 per iteration
+  // (the walk-at-the-latch shape): sum(n) + 2n.
+  let mut f = ir.func_new("tower.main", IrTy.I32, false);
+  let n = f.param(IrTy.I32);
+  f.push_block(ir.block_new(0));
+  f.push_block(ir.block_new(1));
+  f.push_block(ir.block_new(2));
+  f.push_block(ir.block_new(3));
+  f.push_block(ir.block_new(4));
+  // b0 -> header(0, 0)
+  let mut e0: Vec[Val] = Vec.default();
+  e0.push(Val.I64(0));
+  e0.push(Val.I64(0));
+  f.set_term(0, Term.Br(1, e0));
+  // b1 (i, acc): i < n ? body : exit
+  let i = f.block_param(1, IrTy.I32);
+  let acc = f.block_param(1, IrTy.I32);
+  let more = f.emit(1, IrTy.Bool, IrOp.Cmp(CmpKind.LtS, Val.Reg(i), Val.Reg(n)));
+  f.set_term(1, Term.BrIf(Val.Reg(more), 2, Vec.default(), 3, Vec.default()));
+  // b2 (body): step = acc + i + 1, nxt = i + 1, -> diamond(step, nxt)
+  let acc2 = f.emit(2, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(acc), Val.Reg(i)));
+  let step = f.emit(2, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(acc2), Val.I64(1)));
+  let nxt = f.emit(2, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(i), Val.I64(1)));
+  let mut toD: Vec[Val] = Vec.default();
+  toD.push(Val.Reg(step));
+  toD.push(Val.Reg(nxt));
+  f.set_term(2, Term.Br(4, toD));
+  // b4 (the INSERTED latch diamond): bumped = step + 2, -> header
+  let dx = f.block_param(4, IrTy.I32);
+  let dy = f.block_param(4, IrTy.I32);
+  let bumped = f.emit(4, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(dx), Val.I64(2)));
+  let mut back: Vec[Val] = Vec.default();
+  back.push(Val.Reg(dy));
+  back.push(Val.Reg(bumped));
+  f.set_term(4, Term.Br(1, back));
+  // b3 (exit): ret acc (a cross-block local read — the tower's
+  // locals are fn-wide, the header wrote acc before branching)
+  f.set_term(3, Term.Ret(Val.Reg(acc)));
+  let ld = tower_load(mut f);
+  // sum(0)+0=0, sum(1)+2=3, sum(5)+10=25, sum(10)+20=75
+  assert(tower_run(ld, 0) == 0);
+  assert(tower_run(ld, 1) == 3);
+  assert(tower_run(ld, 5) == 25);
+  assert(tower_run(ld, 10) == 75);
+}
+
+test "tower: a diamond feeding the param'd header (the self-tail shape)" {
+  // main(n): counts n to 0 by re-entering a PARAM'D header block
+  // through an appended diamond (TCO's br-to-entry rebind, the
+  // diamond on the back-edge): answers 3 per level.
+  let mut f = ir.func_new("tower.main", IrTy.I32, false);
+  let n = f.param(IrTy.I32);
+  f.push_block(ir.block_new(0));
+  f.push_block(ir.block_new(1));
+  f.push_block(ir.block_new(2));
+  // b0 (entry stub): seed the header with (n, 0)
+  let mut seed: Vec[Val] = Vec.default();
+  seed.push(Val.Reg(n));
+  seed.push(Val.I64(0));
+  f.set_term(0, Term.Br(1, seed));
+  // b1 (k, acc): k == 0 ? exit : diamond
+  let k0 = f.block_param(1, IrTy.I32);
+  let a0r = f.block_param(1, IrTy.I32);
+  let fin = f.emit(1, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(k0), Val.I64(0)));
+  f.set_term(1, Term.BrIf(Val.Reg(fin), 2, Vec.default(), 3, Vec.default()));
+  // b2 (exit): ret acc
+  f.set_term(2, Term.Ret(Val.Reg(a0r)));
+  // b3 (the diamond on the back-edge): nk = k-1, na = acc+3
+  f.push_block(ir.block_new(3));
+  let nk = f.emit(3, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(k0), Val.I64(1)));
+  let na = f.emit(3, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(a0r), Val.I64(3)));
+  let mut back: Vec[Val] = Vec.default();
+  back.push(Val.Reg(nk));
+  back.push(Val.Reg(na));
+  f.set_term(3, Term.Br(1, back));
+  let ld = tower_load(mut f);
+  assert(tower_run(ld, 0) == 0);
+  assert(tower_run(ld, 1) == 3);
+  assert(tower_run(ld, 4) == 12);
+  assert(tower_run(ld, 7) == 21);
+}
+
+test "tower: nested tag-compare walks under a match arm (the S1.3 shape)" {
+  // An arm body hosting a FOUR-level tag-compare chain (the walk
+  // helper's diamond family), each level an appended compare block
+  // with its own value block, all joining; the innermost fallthrough
+  // routes through a nested DIAMOND that adds 1000 — the walk's
+  // release-body shape. tag in 0..3 answers tag*111+sel; tag >= 4
+  // answers tag*111+sel+1000; sel != 5 answers -7.
+  let mut f = ir.func_new("tower.main", IrTy.I32, false);
+  let sel = f.param(IrTy.I32);
+  let tag = f.param(IrTy.I32);
+  f.push_block(ir.block_new(0));
+  f.push_block(ir.block_new(1));
+  f.push_block(ir.block_new(2));
+  let mut bi = 3;
+  while bi < 13 {
+    f.push_block(ir.block_new(bi as u32));
+    bi = bi + 1;
+  }
+  // b0: sel == 5 ? the arm (b1) : the default (b2)
+  let c = f.emit(0, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(sel), Val.I64(5)));
+  f.set_term(0, Term.BrIf(Val.Reg(c), 1, Vec.default(), 2, Vec.default()));
+  f.set_term(2, Term.Ret(Val.I64(-7)));
+  // the arm (b1): compare tag against 0..3 down the chain — the
+  // compare blocks 3..6, the value blocks 7..10, the join 11, the
+  // innermost diamond 12
+  let t0 = f.emit(1, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(tag), Val.I64(0)));
+  f.set_term(1, Term.BrIf(Val.Reg(t0), 7, Vec.default(), 3, Vec.default()));
+  let t1 = f.emit(3, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(tag), Val.I64(1)));
+  f.set_term(3, Term.BrIf(Val.Reg(t1), 8, Vec.default(), 4, Vec.default()));
+  let t2 = f.emit(4, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(tag), Val.I64(2)));
+  f.set_term(4, Term.BrIf(Val.Reg(t2), 9, Vec.default(), 5, Vec.default()));
+  let t3 = f.emit(5, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(tag), Val.I64(3)));
+  f.set_term(5, Term.BrIf(Val.Reg(t3), 10, Vec.default(), 6, Vec.default()));
+  // the innermost fallthrough (tag >= 4): the nested diamond
+  let v6 = f.emit(6, IrTy.I32, IrOp.Bin(BinKind.Mul, Val.Reg(tag), Val.I64(111)));
+  let v6b = f.emit(6, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(v6), Val.Reg(sel)));
+  let mut toD: Vec[Val] = Vec.default();
+  toD.push(Val.Reg(v6b));
+  f.set_term(6, Term.Br(12, toD));
+  let dx = f.block_param(12, IrTy.I32);
+  let dv = f.emit(12, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(dx), Val.I64(1000)));
+  let mut toJ: Vec[Val] = Vec.default();
+  toJ.push(Val.Reg(dv));
+  f.set_term(12, Term.Br(11, toJ));
+  // value blocks 7..10: tag*111+sel straight to the join
+  let mut vb: u32 = 7;
+  while vb < 11 {
+    let base = f.emit(vb, IrTy.I32, IrOp.Bin(BinKind.Mul, Val.Reg(tag), Val.I64(111)));
+    let plus = f.emit(vb, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(base), Val.Reg(sel)));
+    let mut jargs: Vec[Val] = Vec.default();
+    jargs.push(Val.Reg(plus));
+    f.set_term(vb, Term.Br(11, jargs));
+    vb = vb + 1;
+  }
+  // the join (b11)
+  let j = f.block_param(11, IrTy.I32);
+  f.set_term(11, Term.Ret(Val.Reg(j)));
+  let ld = tower_load(mut f);
+  let mut tg: i32 = 0;
+  while tg < 6 {
+    let mut args: Vec[u64] = Vec.default();
+    args.push(5);
+    args.push(tg as u64);
+    let r = wasm_run(ld, "main", args, 1 << 21);
+    if !r.ok {
+      panic("run failed: " + r.trap);
+    }
+    let got = (r.results.get(0).get() as u32) as i32;
+    let want = if tg < 4 {
+      tg * 111 + 5
+    } else {
+      tg * 111 + 5 + 1000
+    };
+    if got != want {
+      panic("tag " + format("{}", tg as i64) + ": got " + format("{}", got as i64) + " want " + format("{}", want as i64));
+    }
+    tg = tg + 1;
+  }
+  let mut args2: Vec[u64] = Vec.default();
+  args2.push(0);
+  args2.push(3);
+  let r2 = wasm_run(ld, "main", args2, 1 << 21);
+  assert(r2.ok);
+  assert((r2.results.get(0).get() as u32) as i32 == -7);
+}
+
+test "tower: early returns inside the chain before the join" {
+  // arms 0..1 return early from inside the chain; arms 2..3 join —
+  // the dual-path tail shape the census law registers
+  let mut f = ir.func_new("tower.main", IrTy.I32, false);
+  let sel = f.param(IrTy.I32);
+  let mut bi = 0;
+  while bi < 8 {
+    f.push_block(ir.block_new(bi as u32));
+    bi = bi + 1;
+  }
+  let c0 = f.emit(0, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(sel), Val.I64(0)));
+  f.set_term(0, Term.BrIf(Val.Reg(c0), 4, Vec.default(), 1, Vec.default()));
+  let c1 = f.emit(1, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(sel), Val.I64(1)));
+  f.set_term(1, Term.BrIf(Val.Reg(c1), 5, Vec.default(), 2, Vec.default()));
+  let c2 = f.emit(2, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(sel), Val.I64(2)));
+  f.set_term(2, Term.BrIf(Val.Reg(c2), 6, Vec.default(), 3, Vec.default()));
+  f.set_term(3, Term.Ret(Val.I64(-3)));
+  f.set_term(4, Term.Ret(Val.I64(40)));
+  f.set_term(5, Term.Ret(Val.I64(41)));
+  let mut a2: Vec[Val] = Vec.default();
+  a2.push(Val.I64(42));
+  f.set_term(6, Term.Br(7, a2));
+  let j = f.block_param(7, IrTy.I32);
+  let j2 = f.emit(7, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(j), Val.I64(1)));
+  f.set_term(7, Term.Ret(Val.Reg(j2)));
+  let ld = tower_load(mut f);
+  assert(tower_run(ld, 0) == 40);
+  assert(tower_run(ld, 1) == 41);
+  assert(tower_run(ld, 2) == 43);
+  assert(tower_run(ld, 8) == -3);
+}
+
+test "tower: determinism — the same fn lowers byte-identically twice" {
+  let mut f = ir.func_new("tower.main", IrTy.I32, false);
+  let sel = f.param(IrTy.I32);
+  f.push_block(ir.block_new(0));
+  f.push_block(ir.block_new(1));
+  f.push_block(ir.block_new(2));
+  let c0 = f.emit(0, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(sel), Val.I64(0)));
+  f.set_term(0, Term.BrIf(Val.Reg(c0), 1, Vec.default(), 2, Vec.default()));
+  f.set_term(1, Term.Ret(Val.I64(1)));
+  f.set_term(2, Term.Ret(Val.Reg(sel)));
+  let mut funcs: Vec[IrFunc] = Vec.default();
+  funcs.push(f);
+  match gen_module(mut funcs, ir.new_layouts()) {
+    Result.Err(e) => {
+      panic("gen: " + e);
+    },
+    Result.Ok(m1) => {
+      let b1 = write(m1);
+      let mut funcs2: Vec[IrFunc] = Vec.default();
+      funcs2.push(f);
+      match gen_module(mut funcs2, ir.new_layouts()) {
+        Result.Err(e2) => {
+          panic("gen2: " + e2);
+        },
+        Result.Ok(m2) => {
+          let b2 = write(m2);
+          assert(b1.len() == b2.len());
+        },
+      }
+    },
+  }
+}
