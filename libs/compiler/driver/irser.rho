@@ -44,6 +44,9 @@ use ir.SDelta;
 use ir.CDelta;
 use ir.EDelta;
 use ir.WalkAct;
+use ir.ERelPlan;
+use ir.ERelStep;
+use ir.ERelVariant;
 use ir.ser_elay;
 use ir.Layout;
 use ir.Layouts;
@@ -1462,9 +1465,78 @@ pub fn ser_wdelta(mut b: Vec[u8], d: WDelta) {
         ser_u8(mut b, 3);
         ser_u32(mut b, bo);
       },
+      WalkAct.WEnumRel(bo, pl) => {
+        ser_u8(mut b, 4);
+        ser_u32(mut b, bo);
+        ser_erel_plan(mut b, pl);
+      },
     }
     ai = ai + 1;
   }
+}
+pub fn ser_erel_plan(mut b: Vec[u8], pl: ERelPlan) {
+  ser_u32(mut b, pl.variants.len() as u32);
+  let mut i: usize = 0;
+  while i < pl.variants.len() {
+    let vr = pl.variants.get(i).get();
+    ser_u32(mut b, vr.vi);
+    ser_u32(mut b, vr.steps.len() as u32);
+    let mut j: usize = 0;
+    while j < vr.steps.len() {
+      match vr.steps.get(j).get() {
+        ERelStep.ERelRef(o2) => {
+          ser_u8(mut b, 0);
+          ser_u32(mut b, o2);
+        },
+        ERelStep.ERelBuf(o3) => {
+          ser_u8(mut b, 1);
+          ser_u32(mut b, o3);
+        },
+        ERelStep.ERelEnum(o4, sub) => {
+          ser_u8(mut b, 2);
+          ser_u32(mut b, o4);
+          ser_erel_plan(mut b, sub);
+        },
+      }
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+}
+pub fn rd_erel_plan(mut r: RdRec) -> Result[ERelPlan, string] {
+  let nv = rd_u32(mut r);
+  let mut variants: Vec[ERelVariant] = Vec.default();
+  let mut i: u32 = 0;
+  while i < nv {
+    let vi = rd_u32(mut r);
+    let ns = rd_u32(mut r);
+    let mut steps: Vec[ERelStep] = Vec.default();
+    let mut j: u32 = 0;
+    while j < ns {
+      let k = rd_u8(mut r);
+      let o = rd_u32(mut r);
+      if k == 0 {
+        steps.push(ERelStep.ERelRef(o));
+      } else {
+        if k == 1 {
+          steps.push(ERelStep.ERelBuf(o));
+        } else {
+          match rd_erel_plan(mut r) {
+            Result.Ok(sub2) => {
+              steps.push(ERelStep.ERelEnum(o, sub2));
+            },
+            Result.Err(e2) => {
+              return Result.Err(e2);
+            },
+          }
+        }
+      }
+      j = j + 1;
+    }
+    variants.push(ERelVariant { vi: vi, steps: steps });
+    i = i + 1;
+  }
+  return Result.Ok(ERelPlan { variants: variants });
 }
 pub fn ser_sdelta(mut b: Vec[u8], d: SDelta) {
   ser_str(mut b, d.key);
@@ -1526,7 +1598,18 @@ pub fn rd_wdelta_into(mut r: RdRec, mut d: WDelta) {
         if at == 2 {
           d.acts.push(WalkAct.WWrel(bo));
         } else {
-          d.acts.push(WalkAct.WArel(bo));
+          if at == 3 {
+            d.acts.push(WalkAct.WArel(bo));
+          } else {
+            match rd_erel_plan(mut r) {
+              Result.Ok(pl4) => {
+                d.acts.push(WalkAct.WEnumRel(bo, pl4));
+              },
+              Result.Err(e4) => {
+                panic("wdelta act: " + e4);
+              },
+            }
+          }
         }
       }
     }
@@ -1625,6 +1708,11 @@ pub fn inc_walker_digest(l: Layout) -> u64 {
       WalkAct.WArel(bo) => {
         ser_u8(mut b, 3);
         ser_u32(mut b, bo);
+      },
+      WalkAct.WEnumRel(bo, pl) => {
+        ser_u8(mut b, 4);
+        ser_u32(mut b, bo);
+        ser_erel_plan(mut b, pl);
       },
     }
     ai = ai + 1;

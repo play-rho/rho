@@ -734,3 +734,21 @@ test "S1.3: the buf-payload enum match reads true lanes through self (the canary
     panic("enumstr2 GOT:\n" + r.out1 + "WANT:\n" + want);
   }
 }
+// ---- the S1.3 conversion's walker-family join (CUT 3's first half) ---------------
+// a struct field of managed-payload enum type dies through the
+// STRUCT's walker (the WEnumRel act — the precomputed plan the
+// backends emit from), and a captured enum rides the closure
+// box's walker the same way: both roads byte-agree on the
+// fixture (the roads converge at 66016 — no first-Vec divergence
+// on this shape)
+test "S1.3: the walker-family join — struct-enum fields and closure captures release through self" {
+  let r = self_run("tests/lang/enum_field_death_test.rho");
+  if !r.ok {
+    panic("enum_field_death did not run: " + r.trap);
+  }
+  let want = "alive 1\ndrops=1\ncap drops=2\n";
+  if r.out1 != want {
+    panic("enum_field_death GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.heap_bump == 66016);
+}

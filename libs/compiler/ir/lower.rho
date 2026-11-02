@@ -89,6 +89,7 @@ use lay.EDelta;
 use lay.elayout_of_inst_w;
 use lay.elayout_of_inst;
 use lay.payload_slots;
+use lay.elay_managed;
 use lay.layout_key;
 use lay.args_key;
 use lay.enum_row_width;
@@ -3237,6 +3238,17 @@ fn low_closure(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     if is_rc(lw, caps.get(mi).get().ty) {
       managed = true;
     }
+    // the S1.3 conversion's join: a captured managed-payload
+    // enum seats the box's walker too (the caps classification
+    // below widens the same way)
+    if !managed {
+      match elay_lookup(lw, caps.get(mi).get().ty) {
+        Option.Some(mel) => {
+          managed = elay_has_managed(lw, mel);
+        },
+        Option.None => {},
+      }
+    }
     mi = mi + 1;
   }
   let fname = lw.f.name + "$cl" + format("{}", lw.nclos as i64);
@@ -3269,13 +3281,26 @@ fn low_closure(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     let mut wi2: usize = 0;
     while wi2 < caps.len() {
       let ce2 = caps.get(wi2).get();
-      if is_rc(lw, ce2.ty) {
+      // the S1.3 conversion's walker-family join: a captured
+      // managed-payload enum rides the closure box's walker (the
+      // copy-in retained at cap_store; the box's death releases
+      // tag-dispatched — boot's closure-walker twin)
+      let mut cap_managed = is_rc(lw, ce2.ty);
+      if !cap_managed {
+        match elay_lookup(lw, ce2.ty) {
+          Option.Some(cel) => {
+            cap_managed = elay_has_managed(lw, cel);
+          },
+          Option.None => {},
+        }
+      }
+      if cap_managed {
         wtys.push(ce2.ty);
         woffs.push(ce2.off);
       }
       wi2 = wi2 + 1;
     }
-    let wacts = walk_acts_for(lw.ck, lw.ck.cur_mod, wtys, woffs);
+    let wacts = walk_acts_for(lw.ck, mut lw.ls, lw.ck.cur_mod, wtys, woffs);
     if reuse == 0 {
       lw.wlog.push(WDelta { key: fname, home_path: lw.ck.cur_mod.path, drop_name: "", acts: wacts, local_id: wid, offs: woffs, ftys: wtys, size: off, kind: 0, decl_name: "", args: Vec.default() });
       lw.ls.walkers.push(Layout { key: fname, decl: e, home: lw.ck.cur_mod, offs: woffs, ftys: wtys, size: off, walker: wid, drop_m: Option.None, acts: wacts });
@@ -4133,21 +4158,9 @@ fn enum_field_class(lw: Lower, ft: Ty) -> u32 {
 // enum_has_managed twin — the walk and the guard share the
 // per-field class exactly)
 fn elay_has_managed(lw: Lower, el: ELay) -> bool {
-  let mut vi: usize = 0;
-  while vi < el.decl.variants.len() {
-    let v = el.decl.variants.get(vi).get();
-    let np = lay.variant_payload_len(v);
-    let mut fi = 0;
-    while fi < np {
-      let ft = lay.variant_payload_ty(v, fi);
-      if enum_field_class(lw, ft) != 0 {
-        return true;
-      }
-      fi = fi + 1;
-    }
-    vi = vi + 1;
-  }
-  return false;
+  // the ONE law lives in lay (elay_managed — the walker act and
+  // the seat guard classify identically; drift is impossible)
+  return lay.elay_managed(lw.ck, lw.ls, el);
 }
 // the tag-dispatched payload walk over a row parked in vregs —
 // boot's emit_enum_ref_walk twin. JOINLESS by construction (the

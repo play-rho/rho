@@ -310,24 +310,154 @@ pub enum WalkAct {
   WSrel(u32),
   WWrel(u32),
   // W.0.2.3h h4 (§27-1): a Shared-typed field's +1 dies through
-  // the ATOMIC twin (k.atrelease; the plain pair answers when the
-  // twins are absent — the walker body validates either way)
+  // the ATOMIC twin (k.atrelease; the plain pair answers when
+  // the twins are absent — the walker body validates either way)
   WArel(u32),
+  // the S1.3 conversion (W.weak CUT 3's walker-family join): a
+  // managed-payload enum field's payload +1s die through the
+  // tag-dispatched walk over the field's row in the block. The
+  // act carries the PRECOMPUTED PLAN (classes, byte offsets,
+  // nested plans) — the backends resolve nothing at gen time
+  WEnumRel(u32, ERelPlan),
+}
+// the walker plan for one managed-payload enum row: per variant
+// carrying managed payloads, the ordered release steps at BYTE
+// offsets from the row's start (slot 0 is the tag; a lane's byte
+// width follows its unified kind — 8 for i64/f64, else 4)
+pub enum ERelStep {
+  ERelRef(u32),
+  ERelBuf(u32),
+  ERelEnum(u32, ERelPlan),
+}
+pub struct ERelVariant {
+  pub vi: u32,
+  pub steps: Vec[ERelStep],
+}
+pub struct ERelPlan {
+  pub variants: Vec[ERelVariant],
+}
+// does any variant of this enum layout carry a managed payload
+// lane? THE one classification (lower.rho's elay_has_managed
+// delegates here — the seat guard and the walker act can never
+// drift apart). Nested enums resolve through a THROWAWAY es (the
+// content is decl-deterministic; the canonical table is not
+// needed — the act carries data, never identity)
+pub fn elay_managed(ck: Ck, ls: Layouts, el: ELay) -> bool {
+  let mut vi: usize = 0;
+  while vi < el.decl.variants.len() {
+    let v = el.decl.variants.get(vi).get();
+    let np = variant_payload_len(v);
+    let mut fi = 0;
+    while fi < np {
+      let ft = variant_payload_ty(v, fi);
+      if is_managed_field_ty(ck, ls, ft) {
+        return true;
+      }
+      fi = fi + 1;
+    }
+    vi = vi + 1;
+  }
+  return false;
+}
+// one payload type's managed class for the WALKER family (mirrors
+// lower.rho's enum_field_class): buffers and struct refs are
+// managed; a nested enum is managed when elay_managed says so.
+// The resolution ladder mirrors payload_slots' own (the closure
+// fallback for foreign-home payloads, instances through the
+// suffixed clone)
+pub fn is_managed_field_ty(ck: Ck, ls: Layouts, t: Ty) -> bool {
+  match t {
+    Ty.Str => {
+      return true;
+    },
+    Ty.Slice(_) => {
+      return true;
+    },
+    // parity with lower's enum_field_class (is_rc's own set): an
+    // Atomic/Shared payload lane would walk class-1 at the seats —
+    // the act must agree (layout refuses fn/weak payloads, so
+    // those two never arrive)
+    Ty.Atomic(_) => {
+      return true;
+    },
+    Ty.Shared(_) => {
+      return true;
+    },
+    Ty.App(name, args) => {
+      match lookup_type_closure(ck, ck.cur_mod, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.StructDecl {
+            return true;
+          }
+          if ts.decl.kind == NodeKind.EnumDecl {
+            let mut es2 = new_es();
+            if len(args) > 0 {
+              match elayout_of_inst(ck, mut ls, mut es2, ts.home, ts.decl, args) {
+                Result.Ok(sub) => {
+                  return elay_managed(ck, ls, sub);
+                },
+                Result.Err(_) => {
+                  return false;
+                },
+              }
+            }
+            match elayout_of(ck, mut ls, mut es2, ts.home, ts.decl) {
+              Result.Ok(sub2) => {
+                return elay_managed(ck, ls, sub2);
+              },
+              Result.Err(_) => {
+                return false;
+              },
+            }
+          }
+          return false;
+        },
+        Option.None => {
+          return false;
+        },
+      }
+    },
+    _ => {
+      return false;
+    },
+  }
 }
 // resolve the walk acts for a field list (the one classification
 // — layout_of and the closure-box registration both call it)
-pub fn walk_acts_for(ck: Ck, home: Module, ftys: Vec[Ty], offs: Vec[u32]) -> Vec[WalkAct] {
+pub fn walk_acts_for(ck: Ck, mut ls: Layouts, home: Module, ftys: Vec[Ty], offs: Vec[u32]) -> Vec[WalkAct] {
   let mut acts: Vec[WalkAct] = Vec.default();
   let mut i: usize = 0;
   while i < ftys.len() {
     let ft = ftys.get(i).get();
     let off = offs.get(i).get();
     match ft {
-      Ty.App(name, _) => {
+      Ty.App(name, args) => {
         match lookup_type(ck, home, name) {
           Option.Some(ts) => {
             if ts.decl.kind == NodeKind.StructDecl {
               acts.push(WalkAct.WRel(off));
+            } else {
+              // the S1.3 conversion's walker-family join: a
+              // managed-payload enum field dies tag-dispatched —
+              // the ELay rides the act (a throwaway es resolves
+              // it, content-identical to the canonical table's
+              // entry; the act carries data, never identity)
+              if ts.decl.kind == NodeKind.EnumDecl {
+                let mut es2 = new_es();
+                let sub = if len(args) > 0 {
+                  elayout_of_inst(ck, mut ls, mut es2, ts.home, ts.decl, args)
+                } else {
+                  elayout_of(ck, mut ls, mut es2, ts.home, ts.decl)
+                };
+                match sub {
+                  Result.Ok(el) => {
+                    if elay_managed(ck, ls, el) {
+                      acts.push(WalkAct.WEnumRel(off, erel_plan_of(ck, ls, el)));
+                    }
+                  },
+                  Result.Err(_) => {},
+                }
+              }
             }
           },
           Option.None => {},
@@ -360,6 +490,90 @@ pub fn walk_acts_for(ck: Ck, home: Module, ftys: Vec[Ty], offs: Vec[u32]) -> Vec
     i = i + 1;
   }
   return acts;
+}
+// build the release plan for one enum row: per managed variant,
+// the managed fields' steps at their byte offsets (the exact
+// classification lower's walk performs — the plan is its resolved
+// image; nested managed enums recurse)
+pub fn erel_plan_of(ck: Ck, ls: Layouts, el: ELay) -> ERelPlan {
+  let mut variants: Vec[ERelVariant] = Vec.default();
+  let mut es4 = new_es();
+  let mut vi: usize = 0;
+  while vi < el.decl.variants.len() {
+    let v = el.decl.variants.get(vi).get();
+    let np = variant_payload_len(v);
+    let mut steps: Vec[ERelStep] = Vec.default();
+    let mut bo: u32 = 4;
+    let mut slot: u32 = 1;
+    let mut fi = 0;
+    while fi < np {
+      let ft = variant_payload_ty(v, fi);
+      let is_buf = same(ft, Ty.Str) || match ft {
+        Ty.Slice(_) => true,
+        _ => false,
+      };
+      if is_buf {
+        steps.push(ERelStep.ERelBuf(bo));
+      } else {
+        match ft {
+          Ty.App(n2, a2) => {
+            match lookup_type_closure(ck, ck.cur_mod, n2) {
+              Option.Some(ts2) => {
+                if ts2.decl.kind == NodeKind.EnumDecl {
+                  let sub2 = if len(a2) > 0 {
+                    elayout_of_inst(ck, mut ls, mut es4, ts2.home, ts2.decl, a2)
+                  } else {
+                    elayout_of(ck, mut ls, mut es4, ts2.home, ts2.decl)
+                  };
+                  match sub2 {
+                    Result.Ok(el2) => {
+                      steps.push(ERelStep.ERelEnum(bo, erel_plan_of(ck, ls, el2)));
+                    },
+                    Result.Err(_) => {},
+                  }
+                } else {
+                  steps.push(ERelStep.ERelRef(bo));
+                }
+              },
+              Option.None => {},
+            }
+          },
+          _ => {
+            if is_managed_field_ty(ck, ls, ft) {
+              steps.push(ERelStep.ERelRef(bo));
+            }
+          },
+        }
+      }
+      // advance by the field's lane span (payload slots, each by
+      // its unified lane kind's width — 8 for i64/f64, else 4)
+      match payload_slots(ck, ls, mut es4, el.home, ft) {
+        Result.Ok(w) => {
+          let mut q: u32 = 0;
+          while q < w {
+            let lk = el.lanes.get((slot + q) as usize).get();
+            if lk == 1 || lk == 3 {
+              bo = bo + 8;
+            } else {
+              bo = bo + 4;
+            }
+            q = q + 1;
+          }
+          slot = slot + w;
+        },
+        Result.Err(_) => {
+          bo = bo + 4;
+          slot = slot + 1;
+        },
+      }
+      fi = fi + 1;
+    }
+    if steps.len() > 0 {
+      variants.push(ERelVariant { vi: vi as u32, steps: steps });
+    }
+    vi = vi + 1;
+  }
+  return ERelPlan { variants: variants };
 }
 // ---- the comparison-step plans (H1.20 slice 5) ----------------------------------------------
 //
@@ -793,6 +1007,15 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
       Ty.Weak(_) => {
         walker = 1;
       },
+      // the S1.3 conversion's walker-family join: a managed-
+      // payload enum field dies tag-dispatched through the
+      // walker's WEnumRel act (a no-payload enum field still
+      // borrows — no walker work, boot's emit.c twin)
+      Ty.App(_, _) => {
+        if is_managed_field_ty(ck, ls, ft) {
+          walker = 1;
+        }
+      },
       _ => {},
     }
     let mut a = field_align(ft);
@@ -915,7 +1138,7 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
       Option.None => {},
     }
   }
-  let acts = walk_acts_for(ck, home, ftys, offs);
+  let acts = walk_acts_for(ck, mut ls, home, ftys, offs);
   let out = Layout { key: key, decl: decl, home: home, offs: offs, ftys: ftys, size: size, walker: walker, drop_m: drop_m, acts: acts };
   ls.entries.push(out);
   return Result.Ok(out);

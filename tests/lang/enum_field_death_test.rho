@@ -1,0 +1,61 @@
+// spec: §1.1 — the S1.3 conversion's walker-family join: a struct
+// field of managed-payload enum type dies through the STRUCT's
+// walker — the walker's enum arm walks the field's row
+// tag-dispatched and releases the payload's +1 (boot landed its
+// walker arm with CUT 1; this fixture is the parity witness for
+// the self road's join). The closure row beside it: a captured
+// enum rides the closure box's walker the same way.
+// probe: heap
+// exit: 0
+// out: alive 1
+// out: drops=1
+// out: cap drops=2
+// out: heap: bump=66016
+struct Inner {
+  n: i32,
+}
+enum Opt {
+  Some(Inner),
+  None2,
+}
+struct Holder {
+  tag: i32,
+  cell: Opt,
+}
+static mut drops: i32 = 0;
+impl Drop for Inner {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+fn main() -> i32 {
+  {
+    let h = Holder { tag: 1, cell: Opt.Some(Inner { n: 3 }) };
+    printf("alive {}\n", h.tag);
+  };
+  printf("drops={}\n", drops);
+  if drops != 1 {
+    return 1;
+  }
+  // the closure capture: the box's walker releases the captured
+  // enum's payload when the closure value dies
+  {
+    let cell2: Opt = Opt.Some(Inner { n: 4 });
+    let g2 = fn() -> i32 {
+      match cell2 {
+        Opt.Some(v) => {
+          return v.n;
+        },
+        Opt.None2 => {
+          return 0;
+        },
+      }
+    };
+    let _h2 = g2;
+  };
+  printf("cap drops={}\n", drops);
+  if drops != 2 {
+    return 1;
+  }
+  return 0;
+}

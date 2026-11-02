@@ -920,11 +920,54 @@ TODO items (in rough value order, none scheduled yet):
       release thunk stays REGISTERED for CUT 3's window (the
       interpreted road is not gate-load-bearing for json-class
       programs — the floor rows and the canary carry the load).
-      CUT 3's register stands: the walker-family joins (the
-      WEnumRel act through lay + irser + the wasm irgen + the
-      native walker codegen — struct-enum-field and closure-
-      enum-capture deaths, boot landed its side), the []Enum
+      CUT 3's register stands beyond the join: the []Enum
       elem-walker root, and the tuple/array binding deaths.]
+      [THE WALKER-FAMILY JOIN LANDED (session 117's window tail,
+      2026-11-03) — CUT 3's first half, both backends, all three
+      roads green. THE ACT: WalkAct.WEnumRel(off, ERelPlan) — the
+      plan is the PRECOMPUTED walk (per managed variant, the
+      ordered release steps at byte offsets, nested plans
+      recursing) so the backends resolve NOTHING at gen time (the
+      irgen owns no Ck). THE ONE LAW: lay.elay_managed is the
+      single managed-classification (lower's elay_has_managed
+      delegates; the seat guard and the walker act cannot drift).
+      THE SEATS: walk_acts_for classifies enum fields (a
+      throwaway es resolves the ELay — content-identical, the act
+      carries data never identity); layout_of's walker FLAG gains
+      the managed-enum arm (the missed flag was the first flight
+      find — the walker never registered); the closure path
+      widens TWICE (the managed gate AND the caps list — the
+      second find: the box walker never seated); irser serializes
+      the plan (tag 4, both the wdelta stream and the digest);
+      par.rho's fork stream carries it. THE BACKENDS: the wasm
+      gen_walker_fn emits boot's walk_mem shape over parked
+      locals (byte-identical to boot's Holder walker, verified in
+      the WAT); the native synth restructures to MULTI-BLOCK
+      walkers (the NsWalk ctx — block ids are list positions,
+      every block pushes in id order and fills through the
+      aliasing entries) with the joinless diamonds per variant.
+      THE VALIDATION FIND, caught by the gate's wasm-validate
+      leg (2c) — the one instrument the batteries cannot be (the
+      in-process interpreter is deliberately lenient): the wasm
+      walker's If rode instr(WOp.If, 0x40) — the imm encodes as a
+      TYPE INDEX, not the void byte, so every walker-carrying
+      module left validation (eqengine first; the wasmtime MINT
+      refused the selfcli module the same hour — wasmtime
+      validates on load); the fix is void_ctrl(WOp.If). THE
+      NATIVE FLIGHT FIND, caught by the synth's own IR dump:
+      the diamond's BrIf was OVERWRITTEN by the body's exit Br
+      (cur never advanced to the body block — the walker's b0
+      ended a plain Br and the body kept its placeholder Ret; the
+      dump showed it in one read, the fix is cur=body). ACCEPT-
+      ANCE: tests/lang/enum_field_death_test.rho GREEN ON ALL
+      THREE ROADS byte-identically (boot wasm, self wasm, self
+      native — the struct-enum field AND the closure capture both
+      release; the roads CONVERGE at 66016); the battery row
+      pins it; suite 466/466, selftest 2277/0, batteries ir
+      11/11 + irgen 7/7 + native 36/36 + inc 8/8 + ckcache 17/17
+      + floor 34/34; seed.self re-pinned at the join (sha
+      2912eb48…, double-build deterministic), seed.wasm HOLDS;
+      vtag re-keyed (113619283426086184).]
 - [ ] **W.ffi-native (0.4.0, rides W.register's #[repr(C)]) — THE
   NATIVE C-ABI LANE**: W.R10 landed the wasm road's host FFI; the
   native road has none. Rides `#[repr(C)]` (already ordered in

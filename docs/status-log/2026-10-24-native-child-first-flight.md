@@ -54,7 +54,24 @@ pin + the enumstr2 canary); battery_ir 11/11, irgen 7/7, native
 (25188→25603, sha cacca9c8…, double-build deterministic),
 seed.wasm holds. Compile-cost measured: json through the
 interpreted self road 22.6s→34.3s (1.52x) — the thunk stays
-registered for CUT 3. The full record lives in the W.weak row
+registered for CUT 3. THE WINDOW'S TAIL: THE WALKER-FAMILY JOIN
+LANDED (CUT 3's first half) — WalkAct.WEnumRel carries a
+PRECOMPUTED release plan (the backends resolve nothing at gen
+time), lay.elay_managed becomes the one classification law, the
+wasm walker emits boot's walk_mem shape (byte-identical in the
+WAT), the native synth restructures to multi-block walkers, and
+FOUR flight finds fell on the way (the missed walker FLAG in
+layout_of; the closure path's two gates; the native diamond's
+BrIf overwritten by the body's exit Br — caught by the synth's
+own IR dump, the fix one line; and the wasm walker's If encoding
+0x40 as a type index — caught by the gate's wasm-validate leg
+after the lenient interpreter passed everything, healing the
+wasmtime mint's same-hour refusal). The fixture is green on ALL
+THREE ROADS byte-identically (boot wasm, self wasm, self
+native — the roads converge at 66016); suite 466/466; the
+floor battery 34/34 with its new row; native 36/36; seed.self
+re-pinned (2912eb48…), seed.wasm holds; vtag re-keyed
+(113619283426086184). The full record lives in the W.weak row
 (phase-w-production.md).
 
 ### Session 116 (2026-11-02 night): the irgen row flown — the dispatch tower proven sound under every inserted-block shape, the S1.3 hunt re-aimed at the port's vreg-row discipline

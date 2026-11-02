@@ -87,6 +87,8 @@ use ir;
 use ir.Layouts;
 use ir.Layout;
 use ir.WalkAct;
+use ir.ERelPlan;
+use ir.ERelStep;
 use ir.CmpSlot;
 use ir.IrFunc;
 use ir.Inst;
@@ -882,11 +884,77 @@ fn gen_walker_fn(mut g: Gen, l: Layout, my_idx: i32) -> WFunc {
         code.push(instr(WOp.I32Load, 0));
         code.push(instr(WOp.Call, arel as u64));
       },
+      // the S1.3 conversion's walker-family join: the field's
+      // payload +1s die tag-dispatched over the row at off (the
+      // precomputed plan; boot's emit_enum_ref_walk_mem twin). The
+      // address parks in local 1 (the walker's one extra local —
+      // nested plans take local 2)
+      WalkAct.WEnumRel(off, pl) => {
+        // park the field's row address once; the plan walks it
+        code.push(instr(WOp.LocalGet, 0));
+        code.push(instr(WOp.I32Const, off as u64));
+        code.push(instr(WOp.I32Add, 0));
+        code.push(instr(WOp.LocalSet, 1));
+        wgen_enum_walk(mut g, mut code, pl, 1);
+      },
     }
     ai = ai + 1;
   }
   code.push(instr(WOp.End, 0));
-  return WFunc { tyidx: g.ids.walker_type, locals: Vec.default(), code: code, name: "k.walk." + l.key, pub_name: false };
+  let mut wl: Vec[ValT] = Vec.default();
+  wl.push(ValT.I32);
+  wl.push(ValT.I32);
+  wl.push(ValT.I32);
+  wl.push(ValT.I32);
+  return WFunc { tyidx: g.ids.walker_type, locals: wl, code: code, name: "k.walk." + l.key, pub_name: false };
+}
+// the plan walker (gen-side): per managed variant, tag-compare If
+// over the row at off, each step loading at its byte offset and
+// calling its release callee; nested plans recurse at the next
+// local depth
+fn wgen_enum_walk(mut g: Gen, mut code: Vec[WInstr], pl: ERelPlan, aloc: u64) {
+  let mut i: usize = 0;
+  while i < pl.variants.len() {
+    let vr = pl.variants.get(i).get();
+    // the tag loads from the parked row address; a hit runs the
+    // variant's steps (offsets are from the row's start — slot 0
+    // the tag, so every step offset already carries its 4 bytes)
+    code.push(instr(WOp.LocalGet, aloc));
+    code.push(instr(WOp.I32Load, 0));
+    code.push(instr(WOp.I32Const, vr.vi as u64));
+    code.push(instr(WOp.I32Eq, 0));
+    code.push(void_ctrl(WOp.If));
+    let mut j: usize = 0;
+    while j < vr.steps.len() {
+      match vr.steps.get(j).get() {
+        ERelStep.ERelRef(o2) => {
+          code.push(instr(WOp.LocalGet, aloc));
+          code.push(instr(WOp.I32Const, o2 as u64));
+          code.push(instr(WOp.I32Add, 0));
+          code.push(instr(WOp.I32Load, 0));
+          code.push(instr(WOp.Call, g.ids.release as u64));
+        },
+        ERelStep.ERelBuf(o3) => {
+          code.push(instr(WOp.LocalGet, aloc));
+          code.push(instr(WOp.I32Const, o3 as u64));
+          code.push(instr(WOp.I32Add, 0));
+          code.push(instr(WOp.I32Load, 0));
+          code.push(instr(WOp.Call, g.ids.srelease as u64));
+        },
+        ERelStep.ERelEnum(o4, sub) => {
+          // the nested row's address parks at the next depth
+          code.push(instr(WOp.LocalGet, aloc));
+          code.push(instr(WOp.I32Const, o4 as u64));
+          code.push(instr(WOp.I32Add, 0));
+          code.push(instr(WOp.LocalSet, aloc + 1));
+          wgen_enum_walk(mut g, mut code, sub, aloc + 1);
+        },
+      }
+      j = j + 1;
+    }
+    code.push(instr(WOp.End, 0));
+    i = i + 1;
+  }
 }
 // a managed-element slice walker (slice 7b): param 0 is the block
 // BASE — len@+16 is the block's BYTE length, cells = len >> 2 (rc
