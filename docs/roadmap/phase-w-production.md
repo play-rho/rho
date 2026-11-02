@@ -1011,6 +1011,44 @@ TODO items (in rough value order, none scheduled yet):
       ([]Enum elem-walker root — slice_walker_of's own deferral
       comment; []Tuple cells carry no walker id; struct
       tuple-fields set no walker flag).]
+      [THE INLINE-AGGREGATE CONVERSION LANDED (session 118's part
+      2, 2026-11-03) — the spec's law-6 revisit whole on BOTH
+      roads: a tuple/array VALUE owns +1 per managed element.
+      THE READS retain (path, field, index) and THE PROJECTION IS
+      A SELECT — the projected element's +1 passes to the consumer
+      bare, the row's other counts die at the selection (the law
+      the first cut's double-retain find taught: the receiver read
+      owns the whole row, so the projection's own old per-element
+      retain would put two +1s on one object with one release —
+      self's fast-path projections also needed the select hoisted
+      above both paths or `return t.1` leaked the read's +1 on
+      t.0). THE DEATHS release (scope ends + param deaths through
+      the widened scope tracking, overwrites, discards, scrutinee
+      parks through the widened KeepEnt, eq operand rows through
+      the operand-park law, the struct field-store's old row, the
+      slice-cell stores' memory walk); the array-rep fill retains
+      per cell past the first. THE CAPTURE SEATS healed with it:
+      self's cap_read/cap_widths/cap_store had NO tuple arm (the
+      one-lane fallthrough misread every element past lane 0 — a
+      SCALAR tuple captured read 0 against boot's 6, pre-existing)
+      and boot's tuple copy-in copied BARE against the enum arm's
+      own retain law (a latent dangle for escaping closures) —
+      both roads now lane-by-lane with the read and the copy-in
+      owning their counts. THE SEAT GUARD: ty_agg_managed —
+      non-managed aggregates emit nothing anywhere (the byte law;
+      every suite row and battery pin held untouched). ACCEPT-
+      ANCE: tuple_agg_release_test (let-copy, eq, scrutinee,
+      param+return, discard) + tuple_agg_witness_test (field
+      store, slice-cell overwrite + block death, closure capture)
+      GREEN both roads byte-convergent; the floor battery's row
+      pins the self road (73952/66672); the gate GREEN whole
+      (selftest 2277/0, suite 470/470, 258 validated binaries);
+      seed.wasm and seed.self both HOLD; vtag 15308561656378966541
+      + the capture re-keys; fmt canonical. THE WALKER FAMILY
+      stays the registered open half: the struct walker's
+      tuple/array fields (layout_of's flag + walk_acts_for), the
+      []Tuple cells (slice_walker_of returns 0), and the []Enum
+      elem-walker root (the json tree-scale corruption).]
 - [ ] **W.ffi-native (0.4.0, rides W.register's #[repr(C)]) — THE
   NATIVE C-ABI LANE**: W.R10 landed the wasm road's host FFI; the
   native road has none. Rides `#[repr(C)]` (already ordered in

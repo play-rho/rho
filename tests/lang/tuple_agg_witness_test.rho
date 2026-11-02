@@ -1,0 +1,59 @@
+// spec: §1.1 (the inline-aggregate conversion, part 2) — the
+// STORE and CAPTURE seats: the struct field store's old row dies
+// through the memory walk, the slice-cell overwrite releases the
+// replaced cell, the array block death releases its cells, and a
+// closure capture copies its whole lane row into the box (the
+// copy-in owning the box's +1s — self's one-lane fallthrough
+// misread every element past lane 0 before; the box's own death
+// rides the walker family's registered cut).
+// probe: heap
+// exit: 0
+// out: h=9
+// out: h=10
+// out: drops=1
+// out: a0=8
+// out: drops=4
+// out: g=12
+// out: drops=4
+// out: heap: bump=66672
+struct Inner {
+  n: i32,
+}
+struct HoldT {
+  tp: (Inner, i32),
+}
+static mut drops: i32 = 0;
+impl Drop for Inner {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+fn main() -> i32 {
+  // row 6: the struct field store's old-row death (the new row's
+  // death rides the struct's walker — the walker family's cut)
+  {
+    let mut h = HoldT { tp: (Inner { n: 9 }, 2) };
+    printf("h={}\n", h.tp.0.n);
+    h.tp = (Inner { n: 10 }, 3);
+    printf("h={}\n", h.tp.0.n);
+  };
+  printf("drops={}\n", drops);
+  // row 7: the slice-cell overwrite old-death + the block death
+  {
+    let mut a = [Inner { n: 6 }, Inner { n: 7 }];
+    a[0] = Inner { n: 8 };
+    printf("a0={}\n", a[0].n);
+  };
+  printf("drops={}\n", drops);
+  // row 8: the closure capture — the row copies into the box lane
+  // by lane, the read owns +1s, the copy-in owns the box's
+  {
+    let t2 = (Inner { n: 11 }, 12);
+    let g = fn() -> i32 {
+      return t2.1;
+    };
+    printf("g={}\n", g());
+  };
+  printf("drops={}\n", drops);
+  return 0;
+}

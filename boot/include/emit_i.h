@@ -277,6 +277,14 @@ bool enum_has_managed(Em *em, Ty *inst);   // a managed-payload enum
 bool ty_is_managed_enum(Em *em, Ty *t);     // the conversion seat guard
 void emit_enum_ref_walk(Em *em, Ty *inst, u32 base, bool retain);
 void emit_enum_ref_walk_mem(Em *em, Ty *inst, bool retain);  // addr on stack
+// the inline-aggregate conversion (the spec's law-6 revisit): the
+// tag-less twin — a tuple/array row's managed elements retain on
+// copy, release at death
+bool ty_agg_managed(Em *em, Ty *t);    // the aggregate seat guard
+void emit_agg_ref_walk(Em *em, Ty *t, u32 base, bool retain); // row in slots
+void emit_agg_ref_walk_mem(Em *em, Ty *t, u32 bo, bool retain); // addr+byteoff
+bool agg_elem_managed(Em *em, Ty *et); // one element's classification
+void agg_lane_walk(Em *em, Ty *et, u32 at, bool retain); // one element's walk
 void emit_slot_load_conv(Em *em, u32 slot, ValType have, ValType want);
 void emit_lane_conv(Em *em, ValType from, ValType to);
 void emit_row_store(Em *em, u32 p, u32 off, u32 v, Ty *ft);

@@ -656,7 +656,20 @@ fn low_discard_val(mut lw: Lower, v: Val, t: Ty) {
       }
       return;
     },
-    Option.None => {},
+    Option.None => {
+      // the inline-aggregate conversion: a discarded tuple/array
+      // of managed elements owns their +1s — park the row,
+      // walk-release it (the enum arm's own shape; boot's
+      // emit_discard_value twin)
+      if ty_agg_managed(lw, t) {
+        let lanes2 = tuple_elem_lanes(mut lw, t);
+        if lw.err == "" {
+          let r3 = materialize(mut lw, v, row_ir_ty_of(t, lanes2));
+          low_agg_ref_walk(mut lw, r3, t, false);
+        }
+      }
+      return;
+    },
   }
 }
 // one scope's death with effects: defers LIFO, then the owned
@@ -720,6 +733,12 @@ fn pop_scope_effects(mut lw: Lower) {
             },
             Option.None => {},
           }
+          // the inline-aggregate conversion: a tuple/array
+          // binding's managed elements die with the scope (the
+          // law-6 revisit; boot's emit_value_release arm twin)
+          if ty_agg_managed(lw, b.ty) {
+            low_agg_ref_walk(mut lw, b.reg, b.ty, false);
+          }
         }
       }
     }
@@ -765,7 +784,14 @@ fn emit_peek_releases(mut lw: Lower, down_to: i32) {
         low_enum_ref_walk(mut lw, ke.reg as u32, el, false);
       },
       Option.None => {
-        let _pr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.release", vec1(Val.Reg(ke.reg as u32))));
+        // the inline-aggregate conversion: a managed tuple/array
+        // park releases through the aggregate walk — never the
+        // bare k.release (the row's base lane is not a ref)
+        if ty_agg_managed(lw, ke.ety) {
+          low_agg_ref_walk(mut lw, ke.reg as u32, ke.ety, false);
+        } else {
+          let _pr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.release", vec1(Val.Reg(ke.reg as u32))));
+        }
       },
     }
   }
@@ -790,7 +816,14 @@ fn emit_peek_releases_for_jump(mut lw: Lower, t: i32) {
           low_enum_ref_walk(mut lw, ke.reg as u32, el, false);
         },
         Option.None => {
-          let _pr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.release", vec1(Val.Reg(ke.reg as u32))));
+          // the inline-aggregate conversion: a managed tuple/array
+          // park releases through the aggregate walk (the twin
+          // above)
+          if ty_agg_managed(lw, ke.ety) {
+            low_agg_ref_walk(mut lw, ke.reg as u32, ke.ety, false);
+          } else {
+            let _pr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.release", vec1(Val.Reg(ke.reg as u32))));
+          }
         },
       }
     }
@@ -852,6 +885,12 @@ fn unwind_to(mut lw: Lower, to: i32) {
               }
             },
             Option.None => {},
+          }
+          // the inline-aggregate conversion's divergence twin: a
+          // tuple/array binding's managed elements die on the
+          // unwind path (one emit-time walk among several)
+          if ty_agg_managed(lw, b.ty) {
+            low_agg_ref_walk(mut lw, b.reg, b.ty, false);
           }
         }
       }
@@ -1364,6 +1403,13 @@ fn low_assign(mut lw: Lower, mut s: Node) {
             },
             Option.None => {},
           }
+          // the inline-aggregate conversion: a tuple/array
+          // rebind's old managed elements die before the new row
+          // moves in (boot's assign-overwrite twin — it rides
+          // emit_value_release's aggregate arm)
+          if ty_agg_managed(lw, t) {
+            low_agg_ref_walk(mut lw, b.reg, t, false);
+          }
         }
         rebind(mut lw, name, r);
       },
@@ -1443,6 +1489,12 @@ fn low_array_ix_store(mut lw: Lower, s: Node) {
           }
         },
         Option.None => {},
+      }
+      // the inline-aggregate conversion: a tuple/array cell's old
+      // managed elements die before the new lanes move in (boot's
+      // array-ix-store aggregate arm twin)
+      if ty_agg_managed(lw, et) {
+        low_agg_ref_walk(mut lw, b.reg + off, et, false);
       }
       let mut j: u32 = 0;
       while j < el.len() as u32 {
@@ -1567,6 +1619,12 @@ fn low_index_store(mut lw: Lower, s: Node) {
       // lanes store over it (boot's elem-store twin)
       if elay_has_managed(lw, sub) {
         low_enum_ref_walk_mem(mut lw, addr, sub, false);
+      }
+      // the inline-aggregate conversion: a tuple/array cell's old
+      // managed elements die the same way — the memory-flavor walk
+      // (boot's emit_index_store aggregate arm twin)
+      if ty_agg_managed(lw, el) {
+        low_agg_ref_walk_mem(mut lw, addr, el, false);
       }
       let mut bo: u32 = 0;
       let mut li: usize = 0;
@@ -1722,8 +1780,11 @@ fn low_field_store(mut lw: Lower, s: Node) {
         Option.None => {},
       }
       if ft_is_tuple {
-        // W.0.2.3b: a tuple field overwrites its whole row (a
-        // borrow — no counts move, the enum-row law)
+        // W.0.2.3b: a tuple field overwrites its whole row; the
+        // inline-aggregate conversion: the old row's managed +1s
+        // die first — the memory-flavor walk over the field's
+        // memory BEFORE the new lanes store over it (boot's
+        // field-store aggregate arm twin)
         let tl = tuple_elem_lanes(mut lw, ft);
         if lw.err != "" {
           return;
@@ -1731,6 +1792,10 @@ fn low_field_store(mut lw: Lower, s: Node) {
         if !is_row_val(v) {
           lw.err = "lowering: the field store's value did not " + "lower to a row";
           return;
+        }
+        if ty_agg_managed(lw, ft) {
+          let fa2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(rr), Val.I64(off as i64)));
+          low_agg_ref_walk_mem(mut lw, fa2, ft, false);
         }
         let b = row_base_of(v);
         let mut bo: u32 = 0;
@@ -2568,6 +2633,13 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           },
           Option.None => {},
         }
+        // the inline-aggregate conversion: a tuple/array binding
+        // read owns its managed elements' +1s (the law-6 revisit —
+        // the tag-less walk over the source row; boot's path-read
+        // tail twin)
+        if ty_agg_managed(lw, b.ty) {
+          low_agg_ref_walk(mut lw, b.reg, b.ty, true);
+        }
         return Val.Reg(b.reg);
       },
       Option.None => {},
@@ -2929,6 +3001,39 @@ fn low_cap_read(mut lw: Lower, ce: CapEnt) -> Val {
     },
     Option.None => {},
   }
+  // the inline-aggregate conversion: a captured tuple/array row
+  // reads out of the box lane by lane WITH its managed +1s (the
+  // enum arm's own shape — the walk over the parked copy; the
+  // PRE-EXISTING fallthrough loaded ONE lane as the whole row, so
+  // a scalar tuple capture misread every element past lane 0)
+  match t {
+    Ty.Tuple(_) | Ty.Array(_, _) => {
+      let tl = tuple_elem_lanes(mut lw, t);
+      if lw.err != "" {
+        return Val.I64(0);
+      }
+      let base4 = lw.f.vregs_typed(row_ir_ty_of(t, tl), tl);
+      let mut bo2: u32 = 0;
+      let mut li2: usize = 0;
+      while li2 < tl.len() {
+        let lk = tl.get(li2).get();
+        let lt2 = ty_of_lane(lk);
+        let lv = lw.f.emit(lw.cur, lt2, IrOp.Load(lt2, Val.Reg(lw.box_reg), ce.off + bo2));
+        let _w4 = lw.f.emit(lw.cur, lt2, IrOp.SlotSet(lk, Val.Reg(base4), Val.Reg(lv), li2 as u32));
+        if lk == 1 || lk == 3 {
+          bo2 = bo2 + 8;
+        } else {
+          bo2 = bo2 + 4;
+        }
+        li2 = li2 + 1;
+      }
+      if ty_agg_managed(lw, t) {
+        low_agg_ref_walk(mut lw, base4, t, true);
+      }
+      return Val.Reg(base4);
+    },
+    _ => {},
+  }
   if is_rc(lw, t) {
     let p = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Load(IrTy.I32, Val.Reg(lw.box_reg), ce.off));
     let r = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(p)));
@@ -2968,6 +3073,29 @@ fn cap_widths(mut lw: Lower, t: Ty) -> Result[Vec[u32], string] {
         Option.None => {},
       }
     },
+  }
+  // the inline-aggregate arm: a tuple/array capture is its whole
+  // lane row (the PRE-EXISTING fallthrough sized ONE lane — the
+  // box never stored the elements past lane 0)
+  match t {
+    Ty.Tuple(_) | Ty.Array(_, _) => {
+      let tl = tuple_elem_lanes(mut lw, t);
+      if lw.err != "" {
+        return Result.Err(lw.err);
+      }
+      let mut li: usize = 0;
+      while li < tl.len() {
+        let lk = tl.get(li).get();
+        if lk == 1 || lk == 3 {
+          out.push(8);
+        } else {
+          out.push(4);
+        }
+        li = li + 1;
+      }
+      return Result.Ok(out);
+    },
+    _ => {},
   }
   match ir_ty(t) {
     IrTy.I64 => {
@@ -3413,7 +3541,39 @@ fn cap_store(mut lw: Lower, boxr: u32, off: u32, b: Bind) {
       }
       return;
     },
-    Option.None => {},
+    Option.None => {
+      // the inline-aggregate conversion: a tuple/array capture
+      // stores its whole lane row, the copy-IN owning its managed
+      // +1s (the walk over the source row — the box's second
+      // count; the box's own death rides the walker family)
+      match t {
+        Ty.Tuple(_) | Ty.Array(_, _) => {
+          let tl = tuple_elem_lanes(mut lw, t);
+          if lw.err != "" {
+            return;
+          }
+          let mut bo2: u32 = 0;
+          let mut li2: usize = 0;
+          while li2 < tl.len() {
+            let lk = tl.get(li2).get();
+            let lt3 = ty_of_lane(lk);
+            let lv2 = lw.f.emit(lw.cur, lt3, IrOp.SlotGet(lk, Val.Reg(b.reg), li2 as u32));
+            let _ = lw.f.emit(lw.cur, lt3, IrOp.Store(lt3, Val.Reg(boxr), Val.Reg(lv2), off + bo2));
+            if lk == 1 || lk == 3 {
+              bo2 = bo2 + 8;
+            } else {
+              bo2 = bo2 + 4;
+            }
+            li2 = li2 + 1;
+          }
+          if ty_agg_managed(lw, t) {
+            low_agg_ref_walk(mut lw, b.reg, t, true);
+          }
+          return;
+        },
+        _ => {},
+      }
+    },
   }
   if is_rc(lw, t) {
     let r = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(b.reg)));
@@ -3459,7 +3619,35 @@ fn cap_relay_store(mut lw: Lower, boxr: u32, off: u32, cs: CapEnt) {
       }
       return;
     },
-    Option.None => {},
+    Option.None => {
+      // the inline-aggregate conversion: a tuple/array relay moves
+      // its whole lane row box-to-box (raw — the load moves the
+      // count; the PRE-EXISTING fallthrough moved one lane)
+      match t {
+        Ty.Tuple(_) | Ty.Array(_, _) => {
+          let tl = tuple_elem_lanes(mut lw, t);
+          if lw.err != "" {
+            return;
+          }
+          let mut bo2: u32 = 0;
+          let mut li2: usize = 0;
+          while li2 < tl.len() {
+            let lk = tl.get(li2).get();
+            let lt3 = ty_of_lane(lk);
+            let lv2 = lw.f.emit(lw.cur, lt3, IrOp.Load(lt3, Val.Reg(lw.box_reg), cs.off + bo2));
+            let _ = lw.f.emit(lw.cur, lt3, IrOp.Store(lt3, Val.Reg(boxr), Val.Reg(lv2), off + bo2));
+            if lk == 1 || lk == 3 {
+              bo2 = bo2 + 8;
+            } else {
+              bo2 = bo2 + 4;
+            }
+            li2 = li2 + 1;
+          }
+          return;
+        },
+        _ => {},
+      }
+    },
   }
   let lt2 = if is_rc(lw, t) {
     IrTy.Ref
@@ -4170,6 +4358,224 @@ fn elay_has_managed(lw: Lower, el: ELay) -> bool {
   // the ONE law lives in lay (elay_managed — the walker act and
   // the seat guard classify identically; drift is impossible)
   return lay.elay_managed(lw.ck, lw.ls, el);
+}
+// ---- the inline-aggregate conversion (the spec's law-6 revisit) --------------------------
+//
+// A tuple/array VALUE owns +1 per managed element (the enum
+// conversion's tag-less twin — boot's ty_agg_managed family). The
+// classification: rc refs (Shared/Atomic ride their lanes), buf
+// pairs (the ptr lane's kernel calls), managed-payload enums (the
+// tag-dispatched walk), nested aggregates recursing. weak[T] and
+// fn elements refuse at the checker, so they cannot appear.
+fn lane_elem_managed(lw: Lower, et: Ty) -> bool {
+  if is_rc(lw, et) {
+    return true;
+  }
+  match elay_lookup(lw, et) {
+    Option.Some(el) => {
+      return elay_has_managed(lw, el);
+    },
+    Option.None => {
+      return ty_agg_managed(lw, et);
+    },
+  }
+}
+// THE SEAT GUARD — non-managed aggregates emit nothing anywhere
+// (the byte law, the Option[i32] world's tuple twin)
+fn ty_agg_managed(lw: Lower, t: Ty) -> bool {
+  match t {
+    Ty.Tuple(elems) => {
+      let mut i: usize = 0;
+      while i < len(elems) {
+        if lane_elem_managed(lw, elems[i]) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    Ty.Array(els, _) => {
+      if len(els) > 0 {
+        return lane_elem_managed(lw, els[0]);
+      }
+      return false;
+    },
+    _ => {
+      return false;
+    },
+  }
+}
+// one managed element's retain/release at its lane offset in a
+// row parked at base (retain PRESERVES — the dst is the copy's
+// own count, dropped; release consumes — the enum walk's own law)
+fn agg_lane_walk(mut lw: Lower, row: u32, off: u32, et: Ty, retain: bool) {
+  if is_buf_ty(et) {
+    let pv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(row), off));
+    let nm = if retain {
+      "k.sretain"
+    } else {
+      "k.srelease"
+    };
+    let _rk = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call(nm, vec1(Val.Reg(pv))));
+    return;
+  }
+  match elay_lookup(lw, et) {
+    Option.Some(el) => {
+      if elay_has_managed(lw, el) {
+        low_enum_ref_walk(mut lw, row + off, el, retain);
+      }
+    },
+    Option.None => {
+      if is_rc(lw, et) {
+        let lk = lane_k(ir_ty(et));
+        let lv = lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotGet(lk, Val.Reg(row), off));
+        if retain {
+          let _rv = lw.f.emit(lw.cur, ir_ty(et), IrOp.Retain(Val.Reg(lv)));
+        } else {
+          let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(lv)));
+        }
+      } else {
+        if ty_agg_managed(lw, et) {
+          low_agg_ref_walk(mut lw, row + off, et, retain);
+        }
+      }
+    },
+  }
+}
+// the memory flavor: the row's base ADDRESS rides a Ref vreg (the
+// walk only reads through it); each managed element loads at its
+// byte offset — the slice-cell stores' old-row death (boot's
+// emit_agg_ref_walk_mem twin)
+fn agg_lane_off(tl: Vec[u32], lane: u32) -> u32 {
+  let mut bo: u32 = 0;
+  let mut q: u32 = 0;
+  while q < lane {
+    let lk = tl.get(q as usize).get();
+    if lk == 1 || lk == 3 {
+      bo = bo + 8;
+    } else {
+      bo = bo + 4;
+    }
+    q = q + 1;
+  }
+  return bo;
+}
+fn agg_lane_walk_mem(mut lw: Lower, addr: u32, bo: u32, et: Ty, retain: bool) {
+  if is_buf_ty(et) {
+    let a2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
+    let pv = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(a2), 0));
+    let nm = if retain {
+      "k.sretain"
+    } else {
+      "k.srelease"
+    };
+    let _rk = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call(nm, vec1(Val.Reg(pv))));
+    return;
+  }
+  match elay_lookup(lw, et) {
+    Option.Some(el) => {
+      if elay_has_managed(lw, el) {
+        let a3 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
+        low_enum_ref_walk_mem(mut lw, a3, el, retain);
+      }
+    },
+    Option.None => {
+      if is_rc(lw, et) {
+        let a4 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
+        let lv = lw.f.emit(lw.cur, ir_ty(et), IrOp.Load(ir_ty(et), Val.Reg(a4), 0));
+        if retain {
+          let _rv = lw.f.emit(lw.cur, ir_ty(et), IrOp.Retain(Val.Reg(lv)));
+        } else {
+          let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(lv)));
+        }
+      } else {
+        if ty_agg_managed(lw, et) {
+          let a5 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
+          low_agg_ref_walk_mem(mut lw, a5, et, retain);
+        }
+      }
+    },
+  }
+}
+fn low_agg_ref_walk_mem(mut lw: Lower, addr: u32, t: Ty, retain: bool) {
+  match t {
+    Ty.Tuple(elems) => {
+      let mut off: u32 = 0;
+      let mut i: usize = 0;
+      while i < len(elems) {
+        let et = elems[i];
+        let w = tuple_elem_lanes(mut lw, et);
+        if lw.err != "" {
+          return;
+        }
+        if lane_elem_managed(lw, et) {
+          agg_lane_walk_mem(mut lw, addr, off, et, retain);
+        }
+        off = off + agg_lane_off(w, w.len() as u32);
+        i = i + 1;
+      }
+    },
+    Ty.Array(els, n) => {
+      if len(els) > 0 {
+        let et = els[0];
+        if lane_elem_managed(lw, et) {
+          let w = tuple_elem_lanes(mut lw, et);
+          if lw.err != "" {
+            return;
+          }
+          let cw = agg_lane_off(w, w.len() as u32);
+          let mut c: u32 = 0;
+          while c < n {
+            agg_lane_walk_mem(mut lw, addr, c * cw, et, retain);
+            c = c + 1;
+          }
+        }
+      }
+    },
+    _ => {},
+  }
+}
+// the tuple/array walk over a row parked in vregs — elements at
+// their lane offsets, arrays unrolled per cell (boot's
+// emit_agg_ref_walk twin; JOINLESS — the enum sub-walks carry
+// their own diamonds, the aggregate itself needs none)
+fn low_agg_ref_walk(mut lw: Lower, row: u32, t: Ty, retain: bool) {
+  match t {
+    Ty.Tuple(elems) => {
+      let mut off: u32 = 0;
+      let mut i: usize = 0;
+      while i < len(elems) {
+        let et = elems[i];
+        if lane_elem_managed(lw, et) {
+          agg_lane_walk(mut lw, row, off, et, retain);
+        }
+        let w = tuple_elem_lanes(mut lw, et);
+        if lw.err != "" {
+          return;
+        }
+        off = off + w.len() as u32;
+        i = i + 1;
+      }
+    },
+    Ty.Array(els, n) => {
+      if len(els) > 0 {
+        let et = els[0];
+        if lane_elem_managed(lw, et) {
+          let w = tuple_elem_lanes(mut lw, et);
+          if lw.err != "" {
+            return;
+          }
+          let ln = w.len() as u32;
+          let mut c: u32 = 0;
+          while c < n {
+            agg_lane_walk(mut lw, row, c * ln, et, retain);
+            c = c + 1;
+          }
+        }
+      }
+    },
+    _ => {},
+  }
 }
 // the tag-dispatched payload walk over a row parked in vregs —
 // boot's emit_enum_ref_walk twin. JOINLESS by construction (the
@@ -5454,7 +5860,9 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       match ft {
         Ty.Tuple(_) | Ty.Array(_, _) => {
           // W.0.2.3b/c: a tuple or array field loads its whole
-          // lane row out (a borrow — no retains, the enum-row law)
+          // lane row out; the inline-aggregate conversion: the
+          // read owns the row's managed +1s (the walk over the
+          // loaded copy — boot's ND_FIELD row push twin)
           let tl = tuple_elem_lanes(mut lw, ft);
           if lw.err != "" {
             return Val.I64(0);
@@ -5473,6 +5881,9 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
               bo = bo + 4;
             }
             li = li + 1;
+          }
+          if ty_agg_managed(lw, ft) {
+            low_agg_ref_walk(mut lw, out, ft, true);
           }
           if is_rc(lw, rt) {
             let _rb3 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(rr)));
@@ -9474,6 +9885,12 @@ fn low_index(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                 }
                 li2 = li2 + 1;
               }
+              // the inline-aggregate conversion: a tuple/array cell
+              // read owns its managed elements' +1s (boot's
+              // emit_index row arm twin)
+              if ty_agg_managed(lw, el) {
+                low_agg_ref_walk(mut lw, trow, el, true);
+              }
               out = Val.Reg(trow);
             } else {
               if is_buf_ty(el) {
@@ -10403,7 +10820,21 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           lw.nkeeps = lw.nkeeps + 1;
         }
       },
-      Option.None => {},
+      Option.None => {
+        // the inline-aggregate conversion: a managed tuple/array
+        // scrutinee park owns its elements' +1s (the read retained
+        // them) — the same keep law (the join and every divergence
+        // release through the widened KeepEnt's aggregate arm;
+        // boot's agg_park twin)
+        if ty_agg_managed(lw, st) {
+          if lw.nkeeps < lw.keeps.len() as i32 {
+            lw.keeps.set(lw.nkeeps as usize, KeepEnt { reg: sbase as i32, loops: lw.nloops, ety: st });
+          } else {
+            lw.keeps.push(KeepEnt { reg: sbase as i32, loops: lw.nloops, ety: st });
+          }
+          lw.nkeeps = lw.nkeeps + 1;
+        }
+      },
     }
   }
   // the arm blocks, the join, the unreachable tail
@@ -11819,6 +12250,12 @@ fn low_array_rep(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(base), Val.Reg(lv), i2 * (el.len() as u32) + j));
           j = j + 1;
         }
+        // the inline-aggregate conversion: one fill +1 cannot
+        // serve N cells (the rc road's own law, boot's rep twin) —
+        // every cell past the first retains its own copy
+        if i2 > 0 && lane_elem_managed(lw, et) {
+          agg_lane_walk(mut lw, base, i2 * (el.len() as u32), et, true);
+        }
         i2 = i2 + 1;
       }
       return Val.Reg(base);
@@ -11862,7 +12299,21 @@ fn low_array_ix(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       }
       let full = tuple_elem_lanes(mut lw, at);
       let base = materialize(mut lw, v, row_ir_ty_of(at, full));
-      if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
+      // the inline-aggregate conversion — the projection is a
+      // SELECT (boot's emit_array_ix twin): the receiver's read
+      // owned the whole row's +1s, the projected cell's pass to
+      // the consumer bare, every OTHER managed cell's +1 dies here
+      // (BOTH paths — the fast path and the row copy)
+      if lane_elem_managed(lw, et) {
+        let mut c: u32 = 0;
+        while c < n {
+          if c != k as u32 {
+            agg_lane_walk(mut lw, base, c * (el.len() as u32), et, false);
+          }
+          c = c + 1;
+        }
+      }
+      if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && !is_rc(lw, et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
         Result.Ok(Option.None) => true,
         _ => false,
       } {
@@ -11877,26 +12328,6 @@ fn low_array_ix(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(base), off + j3));
         let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(dst), Val.Reg(lv), j3));
         j3 = j3 + 1;
-      }
-      if is_buf_ty(et) {
-        let p0 = buf_lane(mut lw, dst, 0, IrTy.I32);
-        let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sretain", vec1(Val.Reg(p0))));
-      } else {
-        if is_rc(lw, et) {
-          let p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(dst), 0));
-          let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.retain", vec1(Val.Reg(p1))));
-        }
-        // the S1.3 conversion: a managed-enum element projection
-        // owns its payload +1s (the walk over the copied row —
-        // boot's projection twin)
-        match elay_lookup(lw, et) {
-          Option.Some(pel) => {
-            if elay_has_managed(lw, pel) {
-              low_enum_ref_walk(mut lw, dst, pel, true);
-            }
-          },
-          Option.None => {},
-        }
       }
       return Val.Reg(dst);
     },
@@ -11955,16 +12386,37 @@ fn low_tuple_ix(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         return Val.I64(0);
       }
       let base = materialize(mut lw, v, row_ir_ty_of(tt, tlanes));
-      if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
+      // the inline-aggregate conversion — the projection is a
+      // SELECT (boot's emit_tuple_ix twin): the receiver's read
+      // owned the whole row's +1s, the projected element's pass to
+      // the consumer bare, every OTHER managed element's +1 dies
+      // here (BOTH paths — the fast path and the row copy)
+      if ty_agg_managed(lw, tt) {
+        let mut off2: u32 = 0;
+        let mut i3: usize = 0;
+        while i3 < len(elems) {
+          let eit = elems[i3];
+          let w2 = tuple_elem_lanes(mut lw, eit);
+          if lw.err != "" {
+            return Val.I64(0);
+          }
+          if i3 != idx && lane_elem_managed(lw, eit) {
+            agg_lane_walk(mut lw, base, off2, eit, false);
+          }
+          off2 = off2 + w2.len() as u32;
+          i3 = i3 + 1;
+        }
+      }
+      if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && !is_rc(lw, et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
         Result.Ok(Option.None) => true,
         _ => false,
       } {
         let lk = tlanes.get(off as usize).get();
         return Val.Reg(lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotGet(lk, Val.Reg(base), off)));
       }
-      // a row element: copy the lanes into a fresh row of the
-      // element's own kind, retaining for managed elements (the
-      // read owns +1 — boot's projection law)
+      // a row element: the lanes copy into a fresh row of the
+      // element's own kind (the projected element's +1s ride the
+      // copy bare — the read owned them)
       let rt = row_ir_ty_of(et, el);
       let dst = lw.f.vregs_typed(rt, el);
       let mut j3: u32 = 0;
@@ -11973,26 +12425,6 @@ fn low_tuple_ix(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(base), off + j3));
         let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(dst), Val.Reg(lv), j3));
         j3 = j3 + 1;
-      }
-      if is_buf_ty(et) {
-        let p0 = buf_lane(mut lw, dst, 0, IrTy.I32);
-        let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sretain", vec1(Val.Reg(p0))));
-      } else {
-        if is_rc(lw, et) {
-          let p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(dst), 0));
-          let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.retain", vec1(Val.Reg(p1))));
-        }
-        // the S1.3 conversion: a managed-enum element projection
-        // owns its payload +1s (the walk over the copied row —
-        // boot's projection twin)
-        match elay_lookup(lw, et) {
-          Option.Some(pel) => {
-            if elay_has_managed(lw, pel) {
-              low_enum_ref_walk(mut lw, dst, pel, true);
-            }
-          },
-          Option.None => {},
-        }
       }
       return Val.Reg(dst);
     },
@@ -12148,11 +12580,20 @@ fn low_tuple_eq(mut lw: Lower, e: Node, ne: bool) -> Val {
   if lw.err != "" {
     return Val.I64(0);
   }
-  if ne {
+  let res = if ne {
     let nr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(b), Val.I64(0)));
-    return Val.Reg(nr);
+    nr
+  } else {
+    b
+  };
+  // the inline-aggregate conversion: both operand rows own their
+  // managed elements' +1s — the operand-park law (boot's
+  // emit_tuple_eq twin; the compare is a borrow off both rows)
+  if ty_agg_managed(lw, ot) {
+    low_agg_ref_walk(mut lw, lb, ot, false);
+    low_agg_ref_walk(mut lw, rb, ot, false);
   }
-  return Val.Reg(b);
+  return Val.Reg(res);
 }
 // the array == walk (W.0.2.3c): positionwise over the parked rows —
 // each position recurses through the element's own span machinery
@@ -12320,11 +12761,20 @@ fn low_array_eq(mut lw: Lower, e: Node, ne: bool) -> Val {
   if lw.err != "" {
     return Val.I64(0);
   }
-  if ne {
+  let res = if ne {
     let nr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(b), Val.I64(0)));
-    return Val.Reg(nr);
+    nr
+  } else {
+    b
+  };
+  // the inline-aggregate conversion: both operand rows own their
+  // managed elements' +1s — the operand-park law (the tuple eq
+  // twin above)
+  if ty_agg_managed(lw, ot) {
+    low_agg_ref_walk(mut lw, lb, ot, false);
+    low_agg_ref_walk(mut lw, rb, ot, false);
   }
-  return Val.Reg(b);
+  return Val.Reg(res);
 }
 // the array hash walk (W.0.2.3c): fold the positions in order —
 // each position through the element's own span machinery

@@ -1,0 +1,78 @@
+// spec: §1.1 (the type-system §'s law-6 revisit) — an inline
+// aggregate VALUE owns +1 per managed element: every read retains
+// (path, field, index — the projection is a SELECT: the projected
+// element's +1 passes to the consumer, the row's other counts die
+// at the selection), every death releases (scope ends, param
+// deaths, overwrites, discards, scrutinee parks, eq operand rows).
+// Before this fixture every seat leaked (drops=0 whole) on both
+// roads; the first half of the witness family (the second half —
+// stores and captures — rides tuple_agg_witness_test).
+// probe: heap
+// exit: 0
+// out: n=1
+// out: drops=1
+// out: eq
+// out: drops=3
+// out: m 3 3
+// out: drops=4
+// out: take=4 mk=7
+// out: drops=6
+// out: drops=7
+// out: heap: bump=66784
+struct Inner {
+  n: i32,
+}
+static mut drops: i32 = 0;
+impl Drop for Inner {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+fn take(t: (Inner, i32)) -> i32 {
+  return t.1;
+}
+fn mk() -> (Inner, i32) {
+  let t = (Inner { n: 7 }, 1);
+  return t;
+}
+fn main() -> i32 {
+  // row 1: the let-copy — the copy's read owns +1, both binds die
+  {
+    let t = (Inner { n: 1 }, 1);
+    let u = t;
+    printf("n={}\n", u.0.n);
+  };
+  printf("drops={}\n", drops);
+  // row 2: eq operands release after the compare
+  {
+    let p = (Inner { n: 2 }, 2);
+    let q = (Inner { n: 2 }, 2);
+    if p == q {
+      printf("eq\n");
+    }
+  };
+  printf("drops={}\n", drops);
+  // row 3: the match scrutinee park releases at the join
+  {
+    let t = (Inner { n: 3 }, 3);
+    match t {
+      (a, b) => {
+        printf("m {} {}\n", a.n, b);
+      },
+    }
+  };
+  printf("drops={}\n", drops);
+  // row 4: param death + the return move's escape
+  {
+    let r1 = take((Inner { n: 4 }, 4));
+    let r2 = mk();
+    printf("take={} mk={}\n", r1, r2.0.n);
+  };
+  printf("drops={}\n", drops);
+  // row 5: the bare-expression discard
+  {
+    (Inner { n: 5 }, 5);
+  };
+  printf("drops={}\n", drops);
+  return 0;
+}

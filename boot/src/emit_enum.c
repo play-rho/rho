@@ -1000,6 +1000,15 @@ void emit_match(Em *em, Node *n, bool want_value) {
         ScopeEnt sek = { .loc = NULL, .slot = sb, .ty = st };
         APUSH(em->scopes[em->nscopes - 1].ents, sek);
     }
+    // the inline-aggregate conversion: a managed tuple/array
+    // scrutinee park owns its elements' +1s (the read retained
+    // them) — the same ent law (every exit releases through the
+    // cleanup walk; the tail below releases and pops)
+    bool agg_park = ty_agg_managed(em, st);
+    if (agg_park) {
+        ScopeEnt sak = { .loc = NULL, .slot = sb, .ty = st };
+        APUSH(em->scopes[em->nscopes - 1].ents, sak);
+    }
 
     // multi-slot results ride a result temp: wasm blocks declare at
     // most one inline result, so arms park into res and the match
@@ -1083,14 +1092,16 @@ void emit_match(Em *em, Node *n, bool want_value) {
     // the scrutinee's +1 dies here — for the kinds that READ with a
     // +1 (buffers retain between the pair's pushes; struct refs
     // retain on read; the S1.3 conversion's managed-payload enums
-    // through the tag-dispatched walk — never a weak.get() peek:
+    // and the inline-aggregate conversion's managed tuples/arrays
+    // through their walks — never a weak.get() peek:
     // the keep ent below owns that payload's death)
-    if (st && (ty_is_buf(st) || ty_is_rc(em, st) || enum_park))
+    if (st && (ty_is_buf(st) || ty_is_rc(em, st) || enum_park
+               || agg_park))
         emit_value_release(em, st, sb);
     // the enum park's ent pops with its tail release (the peek-keep
     // pop law: the divergence paths already released through the
     // cleanup walk — each path exactly once)
-    if (enum_park) {
+    if (enum_park || agg_park) {
         Scope *ksc = &em->scopes[em->nscopes - 1];
         if (ALEN(ksc->ents) > 0) arr_pop_(ksc->ents);
     }
@@ -1312,6 +1323,7 @@ void emit_tuple_ix(Em *em, Node *n) {
         return;
     }
     Ty *et = tt->u.tuple.elems[n->u.tup_ix.idx];
+    (void)et;
     u32 eln;
     u32 off = tuple_elem_lane_off(em, tt, n->u.tup_ix.idx, &eln);
     emit_expr(em, n->u.tup_ix.recv);
@@ -1319,21 +1331,23 @@ void emit_tuple_ix(Em *em, Node *n) {
     (void)payload_lanes(em, tt, &ns);
     u32 base = new_slots_for(em, tt);
     for (u32 k = ns; k > 0; k--) e(em, OP_LOCAL_SET, base + k - 1);
-    // the read owns +1 for managed elements (an ordinary expression
-    // read out of a borrowed row: buffers retain between the pair's
-    // pushes, struct refs retain after the lane push)
-    if (ty_is_buf(et)) {
-        e(em, OP_LOCAL_GET, base + off);
-        e(em, OP_CALL, k_ids.sretain);
-        e(em, OP_LOCAL_GET, base + off + 1);
-    } else {
-        for (u32 k = 0; k < eln; k++) e(em, OP_LOCAL_GET, base + off + k);
-        // a Shared element read takes its +1 atomically (§27-1)
-        if (ty_is_rc(em, et)) e(em, OP_CALL, k_keep_of(et));
-        // the S1.3 conversion: an enum element read owns its
-        // payload +1s (the walk over the parked row)
-        if (ty_is_managed_enum(em, et))
-            emit_enum_ref_walk(em, et, base + off, true);
+    // the inline-aggregate conversion — the projection is a
+    // SELECT: the RECEIVER's read owned the whole row's +1s (every
+    // aggregate-valued expression owns its counts — path, field,
+    // index, literal, call), so the projected element's +1s pass
+    // to the consumer bare and every OTHER managed element's +1
+    // dies here (the row's own counts, released at the selection)
+    for (u32 k = 0; k < eln; k++) e(em, OP_LOCAL_GET, base + off + k);
+    if (ty_agg_managed(em, tt)) {
+        u32 off2 = 0;
+        for (usize i = 0; i < ALEN(tt->u.tuple.elems); i++) {
+            Ty *eit = tt->u.tuple.elems[i];
+            u32 ln2 = (u32)slots_of_ty(em, eit);
+            if (i != (usize)n->u.tup_ix.idx
+                && agg_elem_managed(em, eit))
+                agg_lane_walk(em, eit, base + off2, false);
+            off2 += ln2;
+        }
     }
 }
 
@@ -1354,6 +1368,15 @@ void emit_tuple_eq(Em *em, Node *n, bool ne) {
     for (u32 k = ns; k > 0; k--) e(em, OP_LOCAL_SET, rb + k - 1);
     emit_tuple_span_eq(em, t, lb, rb, lanes);
     if (ne) e(em, OP_I32_EQZ, 0);
+    // the inline-aggregate conversion: both operand rows own their
+    // managed elements' +1s (the reads retained) — the compare is
+    // a borrow, the rows' own counts die HERE (the operand-park
+    // law the enum eq joined; no peek producers make tuples, so no
+    // gate)
+    if (ty_agg_managed(em, t)) {
+        emit_agg_ref_walk(em, t, lb, false);
+        emit_agg_ref_walk(em, t, rb, false);
+    }
 }
 
 // ---- W.0.2.3c: the array emitters -----------------------------------------------------
@@ -1403,6 +1426,13 @@ void emit_array_rep(Em *em, Node *n) {
             e(em, OP_LOCAL_GET, v + j);
             e(em, OP_LOCAL_SET, base + i * ln + j);
         }
+    // the inline-aggregate conversion: one fill +1 cannot serve N
+    // cells (the rc road's own law, the make-fill twin) — every
+    // cell past the first retains its own copy
+    if (agg_elem_managed(em, et)) {
+        for (u32 i = 1; i < n->u.arep.n; i++)
+            agg_lane_walk(em, et, base + i * ln, true);
+    }
     for (u32 k = 0; k < ns; k++) e(em, OP_LOCAL_GET, base + k);
 }
 
@@ -1428,18 +1458,15 @@ void emit_array_ix(Em *em, Node *n) {
     (void)payload_lanes(em, at, &ns);
     u32 base = new_slots_for(em, at);
     for (u32 q = ns; q > 0; q--) e(em, OP_LOCAL_SET, base + q - 1);
-    if (ty_is_buf(et)) {
-        e(em, OP_LOCAL_GET, base + off);
-        e(em, OP_CALL, k_ids.sretain);
-        e(em, OP_LOCAL_GET, base + off + 1);
-    } else {
-        for (u32 q = 0; q < eln; q++) e(em, OP_LOCAL_GET, base + off + q);
-        // a Shared element read takes its +1 atomically (§27-1)
-        if (ty_is_rc(em, et)) e(em, OP_CALL, k_keep_of(et));
-        // the S1.3 conversion: an enum element read owns its
-        // payload +1s (the walk over the parked row)
-        if (ty_is_managed_enum(em, et))
-            emit_enum_ref_walk(em, et, base + off, true);
+    // the inline-aggregate conversion — the projection is a
+    // SELECT (emit_tuple_ix's own law): the receiver's read owned
+    // the whole row's +1s, the projected cell's pass to the
+    // consumer bare, every OTHER managed cell's +1 dies here
+    for (u32 q = 0; q < eln; q++) e(em, OP_LOCAL_GET, base + off + q);
+    if (agg_elem_managed(em, et)) {
+        for (u32 c = 0; c < at->u.array.n; c++)
+            if (c != k)
+                agg_lane_walk(em, et, base + c * eln, false);
     }
 }
 
@@ -1474,6 +1501,11 @@ void emit_array_ix_store(Em *em, Node *lhs, Node *rhs) {
     emit_store_local(em, v, et);
     if (ty_is_managed_enum(em, et))
         emit_enum_ref_walk(em, et, base + off, false);
+    // the inline-aggregate conversion: a tuple/array element's old
+    // row owns its managed elements' +1s — they die before the new
+    // lanes move in
+    if (ty_agg_managed(em, et))
+        emit_agg_ref_walk(em, et, base + off, false);
     for (u32 j = 0; j < eln; j++) {
         e(em, OP_LOCAL_GET, v + j);
         e(em, OP_LOCAL_SET, base + off + j);

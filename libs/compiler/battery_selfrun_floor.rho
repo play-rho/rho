@@ -752,3 +752,29 @@ test "S1.3: the walker-family join — struct-enum fields and closure captures r
   }
   assert(r.heap_bump == 66016);
 }
+// the inline-aggregate conversion through self: a tuple/array
+// value owns +1 per managed element — reads retain (the
+// projection is a SELECT), deaths release (scope ends, param
+// deaths, overwrites, discards, scrutinee parks, eq operand
+// rows), the array-rep fill retains per cell past the first —
+// the boot fixture's own rows, byte-identically
+test "S1.3: the tuple/array aggregate conversion through self" {
+  let r = self_run("tests/lang/tuple_agg_release_test.rho");
+  if !r.ok {
+    panic("tuple_agg_release did not run: " + r.trap);
+  }
+  let want = "n=1\ndrops=1\neq\ndrops=3\nm 3 3\ndrops=4\ntake=4 mk=7\ndrops=6\ndrops=7\n";
+  if r.out1 != want {
+    panic("tuple_agg_release GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.heap_bump == 73952);
+  let w = self_run("tests/lang/tuple_agg_witness_test.rho");
+  if !w.ok {
+    panic("tuple_agg_witness did not run: " + w.trap);
+  }
+  let want2 = "h=9\nh=10\ndrops=1\na0=8\ndrops=4\ng=12\ndrops=4\n";
+  if w.out1 != want2 {
+    panic("tuple_agg_witness GOT:\n" + w.out1 + "WANT:\n" + want2);
+  }
+  assert(w.heap_bump == 66672);
+}

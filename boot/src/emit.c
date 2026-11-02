@@ -436,11 +436,15 @@ void scope_push(Em *em) {
 
 void scope_track(Em *em, Local *loc, u32 slot, bool rc) {
     // rc callers (struct refs) track; buffer and enum-row locals
-    // track too — release is kind-aware at cleanup time
-    if (!rc && !ty_is_buf(loc->ty)
+    // track too — release is kind-aware at cleanup time; the
+    // inline-aggregate conversion: a managed tuple/array tracks
+    // the same way (scope ends, param deaths, overwrites — the
+    // value_release aggregate arm)
+    bool agg = loc->ty && ty_agg_managed(em, loc->ty);
+    if (!rc && !agg && !ty_is_buf(loc->ty)
         && !(loc->ty && loc->ty->kind == TY_APP)
         && !(loc->ty && loc->ty->kind == TY_WEAK)) return;
-    if (!rc && loc->ty && loc->ty->kind == TY_APP
+    if (!rc && !agg && loc->ty && loc->ty->kind == TY_APP
         && !enum_decl_of(em, loc->ty)) return;   // plain struct refs
     ScopeEnt se = { .loc = loc, .slot = slot, .ty = loc->ty };
     APUSH(em->scopes[em->nscopes - 1].ents, se);
@@ -1652,6 +1656,11 @@ void emit_expr(Em *em, Node *n) {
         // slots counts for the lanes just pushed
         if (ty_is_managed_enum(em, t))
             emit_enum_ref_walk(em, t, base, true);
+        // the inline-aggregate conversion: a tuple/array binding
+        // read owns its managed elements' +1s (the law-6 revisit —
+        // the tag-less walk over the source slots)
+        if (ty_agg_managed(em, t))
+            emit_agg_ref_walk(em, t, base, true);
         return;
     }
     case ND_BINARY: {
@@ -1980,6 +1989,10 @@ void emit_expr(Em *em, Node *n) {
                 // payload +1s (the walk over the parked row)
                 if (ty_is_managed_enum(em, fs->ty))
                     emit_enum_ref_walk(em, fs->ty, b, true);
+                // the inline-aggregate conversion: a tuple/array
+                // field read owns its managed elements' +1s
+                if (ty_agg_managed(em, fs->ty))
+                    emit_agg_ref_walk(em, fs->ty, b, true);
             }
         } else {
             e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off); e(em, OP_I32_ADD, 0);

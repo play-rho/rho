@@ -1004,6 +1004,13 @@ void emit_array_eq(Em *em, Node *n, bool ne) {
     if (any) e(em, OP_LOCAL_GET, tmp);
     else e(em, OP_I32_CONST, 1);   // unreachable: n >= 1
     if (ne) e(em, OP_I32_EQZ, 0);
+    // the inline-aggregate conversion: both operand rows own their
+    // managed elements' +1s — the operand-park law (the enum/tuple
+    // eq twin; the compare is a borrow off both rows)
+    if (ty_agg_managed(em, t)) {
+        emit_agg_ref_walk(em, t, lb, false);
+        emit_agg_ref_walk(em, t, rb, false);
+    }
 }
 
 // a == b on struct references: both operands are +1 expressions;

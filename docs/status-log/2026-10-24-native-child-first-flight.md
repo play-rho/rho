@@ -25,6 +25,69 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 118 (2026-11-03), part 2: THE INLINE-AGGREGATE CONVERSION lands — tuples and arrays own their managed elements, both roads, every VALUE seat
+
+The spec's own registered revisit (type-system law 6 still spoke
+the pre-S1.3 borrow law — "a tuple borrows its managed elements…
+the walker-engine work owns the revisit for all inline aggregates
+alike") — the enum conversion's tag-less twin, landed whole on
+BOTH roads in one cut: a tuple/array VALUE owns +1 per managed
+element; READS retain (path, field, index — and the projection is
+a SELECT: the projected element's +1 passes to the consumer bare,
+the row's OTHER counts die at the selection — the law the first
+cut's double-retain find taught: the receiver read owns the whole
+row, so the projection's own old per-element retain would put two
++1s on one object with one release); DEATHS release (scope ends
+and param deaths through the widened scope tracking, overwrites,
+discards, match scrutinee parks through the widened KeepEnt, eq
+operand rows through the operand-park law, the struct
+field-store's old row); the ARRAY-REP FILL retains per cell past
+the first (one fill +1 cannot serve N cells); the slice-cell
+stores walk the old row's memory. THE CLASSIFICATION: rc refs
+(the keep/drop twins), buf pairs (the ptr lane's kernel calls),
+managed-payload enums (the tag-dispatched walk), nested
+aggregates recursing — weak[T] and fn elements refuse at the
+checker, so they cannot appear; NON-MANAGED aggregates emit
+nothing anywhere (the byte law — the suite's 469 rows and every
+battery pin held untouched). THE SELF FLIGHT FIND: the fast-path
+projections (single-lane elements) skipped the SELECT's
+other-elements release — `return t.1` in a callee leaked the
+read's +1 on t.0 (drops=0 where 1 owed; boot has no fast path,
+so only self showed it); the select hoists ABOVE both paths.
+ACCEPTANCE: tests/lang/tuple_agg_release_test.rho — rows across two fixtures (the split the 120-char golden cap forced: tuple_agg_release_test — let-copy, eq, scrutinee park, param death + return move, discard; tuple_agg_witness_test — the struct field store, the slice-cell overwrite + block death, the closure capture)
+(let-copy, eq, scrutinee park, param death + return move,
+discard, the struct field store's old row, the slice-cell
+overwrite + block death) GREEN on boot AND self, the roads
+byte-convergent at every row; the floor battery's new row pins
+both fixtures on the self road (73952 / 66672). TIERS: selftest 2277/0; boot
+suite 469/469; the battery wave GREEN whole (ir 11, irgen 7,
+native 36, selfrun 29, floor 35 with the new row, inc 8, ckcache
+17, stmt 50, front 54, wasm 15, opt 10, tail 24, irser 9);
+seed.wasm and seed.self both HOLD (the canary seed carries no
+managed-element tuples — no lawful re-pin needed); vtag re-keyed
+(15308561656378966541); fmt canonical on every touched file.
+THE CAPTURE SEATS, found by the family's own probe and healed in
+the same cut: self's low_cap_read/cap_widths/cap_store had NO
+tuple arm — the fallthrough loaded/sized ONE lane, so a captured
+tuple misread every element past lane 0 (a SCALAR tuple too —
+(5,6) captured, t.1 read 0 on self against boot's 6; a
+pre-existing defect the conversion's probe surfaced); the arms
+land lane-by-lane with the read owning +1s. BOOT'S COPY-IN LAW
+healed beside it: the tuple capture copied its row into the box
+BARE (the enum arm retains — "the copy-IN owns its payload +1s")
+— a latent dangle the moment an escaping closure outlives the
+bind; the copy-in now retains, the closure's box walker (the
+family's registered cut) releasing at death. THE REGISTER that
+stays open (the walker family — CUT 3's other
+half): the struct WALKER's tuple/array fields (layout_of's walker
+flag + walk_acts_for's classification — a struct holding a
+tuple-of-managed fields leaks at ITS death today, the field read
+and store now balanced around it), the []Tuple slice cells
+(slice_walker_of returns 0 for TY_TUPLE), and the []Enum
+elem-walker root (the json tree-scale corruption — the family's
+registered investigation).
+
+
 ### Session 118 (2026-11-03): CUT 3's second half opens — THE OPERAND-PARK LAW lands (eq + as, both roads), self's enum `as` surface heals to parity
 
 Opened clean at 66cb392 (session 117 committed everything). The

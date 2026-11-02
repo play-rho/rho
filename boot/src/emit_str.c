@@ -28,7 +28,10 @@ bool ty_is_buf(Ty *t) {
 // die here too — the tag-dispatched walk releases the live
 // variant's refs (every copy site retains its lanes, so this seat
 // is exactly-once per value; non-managed enums emit nothing, the
-// byte law for the Option[i32] world).
+// byte law for the Option[i32] world). The inline-aggregate
+// conversion (the spec's law-6 revisit): a tuple/array row's
+// managed elements die here per element — the tag-less twin of
+// the enum walk.
 void emit_value_release(Em *em, Ty *t, u32 slot) {
     if (ty_is_buf(t)) {
         e(em, OP_LOCAL_GET, slot);
@@ -54,6 +57,152 @@ void emit_value_release(Em *em, Ty *t, u32 slot) {
     }
     if (ty_is_managed_enum(em, t))
         emit_enum_ref_walk(em, t, slot, false);
+    else if (ty_agg_managed(em, t))
+        emit_agg_ref_walk(em, t, slot, false);
+}
+
+// ---- the inline-aggregate conversion (the spec's law-6 revisit) -------------------------
+//
+// A tuple/array VALUE owns +1 per managed element (the enum
+// conversion's tag-less twin — the one-consistency argument per
+// element: a copy aliases the row, so retain-on-copy and
+// release-at-death land paired or not at all). The managed
+// classification: rc refs (the keep/drop twins — Shared rides the
+// atomic pair), buffers (the ptr lane's sretain/srelease),
+// managed-payload enums (the tag-dispatched walk), nested
+// aggregates recursing. weak[T] and fn elements refuse at the
+// checker (the enum-payload law), so they cannot appear here.
+// A retain PRESERVES its argument (the reloaded value drops, the
+// enum walk's own law); a release consumes.
+
+bool agg_elem_managed(Em *em, Ty *et);
+
+// does this inline aggregate carry any managed element? THE SEAT
+// GUARD — non-managed aggregates emit nothing anywhere (the byte
+// law, the Option[i32] world's tuple twin)
+bool ty_agg_managed(Em *em, Ty *t) {
+    if (!t) return false;
+    if (t->kind == TY_TUPLE) {
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++)
+            if (agg_elem_managed(em, t->u.tuple.elems[i])) return true;
+        return false;
+    }
+    if (t->kind == TY_ARRAY)
+        return agg_elem_managed(em, t->u.array.elem);
+    return false;
+}
+
+bool agg_elem_managed(Em *em, Ty *et) {
+    if (!et) return false;
+    if (ty_is_rc(em, et) || ty_is_buf(et)) return true;
+    if (ty_is_managed_enum(em, et)) return true;
+    return ty_agg_managed(em, et);
+}
+
+// one managed element's retain/release at its lane offset in a
+// row parked at base
+void agg_lane_walk(Em *em, Ty *et, u32 at, bool retain) {
+    if (ty_is_buf(et)) {
+        e(em, OP_LOCAL_GET, at);
+        e(em, OP_CALL, retain ? k_ids.sretain : k_ids.srelease);
+        if (retain) e(em, OP_DROP, 0);
+        return;
+    }
+    if (ty_is_rc(em, et)) {
+        e(em, OP_LOCAL_GET, at);
+        e(em, OP_CALL, retain ? k_keep_of(et) : k_drop_of(et));
+        if (retain) e(em, OP_DROP, 0);
+        return;
+    }
+    if (ty_is_managed_enum(em, et)) {
+        emit_enum_ref_walk(em, et, at, retain);
+        return;
+    }
+    if (ty_agg_managed(em, et))
+        emit_agg_ref_walk(em, et, at, retain);
+}
+
+// the tuple/array walk over a row parked at slots — elements at
+// their lane offsets, arrays unrolled per cell (N is comptime)
+void emit_agg_ref_walk(Em *em, Ty *t, u32 base, bool retain) {
+    if (!t) return;
+    if (t->kind == TY_TUPLE) {
+        u32 off = 0;
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++) {
+            Ty *et = t->u.tuple.elems[i];
+            if (agg_elem_managed(em, et))
+                agg_lane_walk(em, et, base + off, retain);
+            off += (u32)slots_of_ty(em, et);
+        }
+        return;
+    }
+    if (t->kind == TY_ARRAY) {
+        Ty *et = t->u.array.elem;
+        if (!agg_elem_managed(em, et)) return;
+        u32 ln = (u32)slots_of_ty(em, et);
+        for (u32 c = 0; c < t->u.array.n; c++)
+            agg_lane_walk(em, et, base + c * ln, retain);
+    }
+}
+
+// the memory flavor: the row's base ADDRESS rides the stack (the
+// walk only reads through it); each managed element loads at its
+// byte offset — the slice-cell stores' old-row death (the cell
+// lives in slice memory, not slots)
+static void agg_lane_walk_mem(Em *em, Ty *et, u32 bo, bool retain) {
+    if (ty_is_buf(et)) {
+        e(em, OP_I32_CONST, bo);
+        e(em, OP_I32_ADD, 0);
+        e(em, OP_I32_LOAD, 0);
+        e(em, OP_CALL, retain ? k_ids.sretain : k_ids.srelease);
+        if (retain) e(em, OP_DROP, 0);
+        return;
+    }
+    if (ty_is_rc(em, et)) {
+        e(em, OP_I32_CONST, bo);
+        e(em, OP_I32_ADD, 0);
+        e(em, OP_I32_LOAD, 0);
+        e(em, OP_CALL, retain ? k_keep_of(et) : k_drop_of(et));
+        if (retain) e(em, OP_DROP, 0);
+        return;
+    }
+    if (ty_is_managed_enum(em, et)) {
+        e(em, OP_I32_CONST, bo);
+        e(em, OP_I32_ADD, 0);
+        emit_enum_ref_walk_mem(em, et, retain);
+        return;
+    }
+    if (ty_agg_managed(em, et))
+        emit_agg_ref_walk_mem(em, et, bo, retain);
+}
+
+void emit_agg_ref_walk_mem(Em *em, Ty *t, u32 bo, bool retain) {
+    if (!t) return;
+    if (t->kind == TY_TUPLE) {
+        u32 off = bo;
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++) {
+            Ty *et = t->u.tuple.elems[i];
+            u32 ln;
+            ValType *ls = lanes_of_ty(em, et, &ln);
+            u32 w = 0;
+            for (u32 k = 0; k < ln; k++)
+                w += (u32)emit_lane_bytes(ls[k]);
+            if (agg_elem_managed(em, et))
+                agg_lane_walk_mem(em, et, off, retain);
+            off += w;
+        }
+        return;
+    }
+    if (t->kind == TY_ARRAY) {
+        Ty *et = t->u.array.elem;
+        if (!agg_elem_managed(em, et)) return;
+        u32 ln;
+        ValType *ls = lanes_of_ty(em, et, &ln);
+        u32 w = 0;
+        for (u32 k = 0; k < ln; k++) w += (u32)emit_lane_bytes(ls[k]);
+        for (u32 c = 0; c < t->u.array.n; c++)
+            agg_lane_walk_mem(em, et, bo + c * w, retain);
+    }
 }
 
 // discard a value sitting on the stack (statement position, arm
@@ -87,6 +236,16 @@ void emit_discard_value(Em *em, Ty *t) {
         u32 b = new_slots_for(em, t);
         for (u32 k = n; k > 0; k--) e(em, OP_LOCAL_SET, b + k - 1);
         emit_enum_ref_walk(em, t, b, false);
+        return;
+    }
+    // the inline-aggregate conversion: a discarded tuple/array of
+    // managed elements owns their +1s — park, walk-release (the
+    // enum arm's own shape)
+    if (ty_agg_managed(em, t)) {
+        u32 n2 = (u32)slots_of_ty(em, t);
+        u32 b2 = new_slots_for(em, t);
+        for (u32 k = n2; k > 0; k--) e(em, OP_LOCAL_SET, b2 + k - 1);
+        emit_agg_ref_walk(em, t, b2, false);
         return;
     }
     // everything else drops its lanes
@@ -325,6 +484,10 @@ void emit_index(Em *em, Node *n) {
         // payload +1s (the rc element's keep, one tag dispatch up)
         if (ty_is_managed_enum(em, el))
             emit_enum_ref_walk(em, el, r, true);
+        // the inline-aggregate conversion: a tuple/array element
+        // read owns its managed elements' +1s
+        if (ty_agg_managed(em, el))
+            emit_agg_ref_walk(em, el, r, true);
     } else if (el->kind == TY_FN) {
         // a fn element: the [slot, box] pair cell (8 bytes), the
         // box's +1 riding the load (capture-free values carry 0)
@@ -1042,6 +1205,13 @@ void emit_index_store(Em *em, Node *lhs, Node *rhs) {
             emit_elem_addr(em, b, i, sz);
             emit_enum_ref_walk_mem(em, el, false);
         }
+        // the inline-aggregate conversion: a tuple/array cell's
+        // old row owns its managed elements' +1s — the
+        // memory-flavor walk before the new lanes move in
+        if (ty_agg_managed(em, el)) {
+            emit_elem_addr(em, b, i, sz);
+            emit_agg_ref_walk_mem(em, el, 0, false);
+        }
         u32 ln;
         ValType *ls = lanes_of_ty(em, el, &ln);
         u32 bo = 0;
@@ -1134,6 +1304,13 @@ void emit_index_store_target(Em *em, Node *lhs) {
         if (ty_is_managed_enum(em, el)) {
             emit_elem_addr(em, b, i, sz);
             emit_enum_ref_walk_mem(em, el, false);
+        }
+        // the inline-aggregate conversion: a tuple/array cell's
+        // old row owns its managed elements' +1s — the
+        // memory-flavor walk before the new lanes move in
+        if (ty_agg_managed(em, el)) {
+            emit_elem_addr(em, b, i, sz);
+            emit_agg_ref_walk_mem(em, el, 0, false);
         }
         u32 ln;
         ValType *ls = lanes_of_ty(em, el, &ln);

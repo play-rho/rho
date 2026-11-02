@@ -158,6 +158,14 @@ static void emit_assign_target(Em *em, Node *lhs) {
             e(em, OP_I32_CONST, off);
             e(em, OP_I32_ADD, 0);
             emit_enum_ref_walk_mem(em, ft, false);
+        } else if (ty_agg_managed(em, ft)) {
+            // the inline-aggregate conversion: a tuple/array
+            // field's old row owns its managed elements' +1s — the
+            // memory-flavor walk before the new row stores over it
+            e(em, OP_LOCAL_GET, p);
+            e(em, OP_I32_CONST, off);
+            e(em, OP_I32_ADD, 0);
+            emit_agg_ref_walk_mem(em, ft, 0, false);
         }
         if (ft && slots_of_ty(em, ft) > 1) {
             emit_row_store(em, p, off, v, ft);

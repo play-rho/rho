@@ -102,6 +102,25 @@ void emit_capture_read(Em *em, Local *loc, u32 off) {
         }
         for (u32 k = 0; k < ln; k++) e(em, OP_LOCAL_GET, b + k);
         emit_enum_ref_walk(em, ct, b, true);
+    } else if (ty_agg_managed(em, ct)) {
+        // the inline-aggregate conversion: the captured tuple/array
+        // row reads out of the box WITH its managed +1s (the enum
+        // arm's own shape — the walk over the parked copy)
+        u32 b2 = new_slots_for(em, ct);
+        u32 bo2 = 0;
+        for (u32 k = 0; k < ln; k++) {
+            e(em, OP_LOCAL_GET, box);
+            e(em, OP_I32_CONST, off + bo2);
+            e(em, OP_I32_ADD, 0);
+            if (ls[k] == VT_I64) e(em, OP_I64_LOAD, 0);
+            else if (ls[k] == VT_F64) e(em, OP_F64_LOAD, 0);
+            else if (ls[k] == VT_F32) e(em, OP_F32_LOAD, 0);
+            else e(em, OP_I32_LOAD, 0);
+            e(em, OP_LOCAL_SET, b2 + k);
+            bo2 += (u32)emit_lane_bytes(ls[k]);
+        }
+        for (u32 k = 0; k < ln; k++) e(em, OP_LOCAL_GET, b2 + k);
+        emit_agg_ref_walk(em, ct, b2, true);
     } else {
         // an unmanaged row, lane widths in order
         u32 bo = 0;
@@ -484,6 +503,40 @@ void emit_closure_value(Em *em, Node *n) {
                 }
             }
             emit_enum_ref_walk(em, ct, src, true);
+        } else if (ty_agg_managed(em, ct)) {
+            // the inline-aggregate conversion: the captured tuple/
+            // array row copies into the box WITH its managed +1s
+            // (the enum arm's own law — a bare alias would dangle
+            // the moment an escaping closure outlives the bind),
+            // the closure's walker releasing them at death
+            u32 ln2;
+            ValType *ls2 = lanes_of_ty(em, ct, &ln2);
+            u32 bo2 = 0;
+            for (u32 k = 0; k < ln2; k++) {
+                e(em, OP_LOCAL_GET, src + k);
+                if (ls2[k] == VT_I64 || ls2[k] == VT_F64) {
+                    u32 wide2 = new_slot(em, ty_new(ls2[k] == VT_I64
+                                                    ? TY_I64 : TY_F64));
+                    e(em, OP_LOCAL_SET, wide2);
+                    e(em, OP_LOCAL_GET, box);
+                    e(em, OP_I32_CONST, off + bo2);
+                    e(em, OP_I32_ADD, 0);
+                    e(em, OP_LOCAL_GET, wide2);
+                    e(em, ls2[k] == VT_I64 ? OP_I64_STORE : OP_F64_STORE, 0);
+                    bo2 += 8;
+                } else {
+                    u32 t3 = new_slot(em, ty_new(ls2[k] == VT_F32
+                                                 ? TY_F32 : TY_I32));
+                    e(em, OP_LOCAL_SET, t3);
+                    e(em, OP_LOCAL_GET, box);
+                    e(em, OP_I32_CONST, off + bo2);
+                    e(em, OP_I32_ADD, 0);
+                    e(em, OP_LOCAL_GET, t3);
+                    e(em, ls2[k] == VT_F32 ? OP_F32_STORE : OP_I32_STORE, 0);
+                    bo2 += 4;
+                }
+            }
+            emit_agg_ref_walk(em, ct, src, true);
         } else {
             // an unmanaged row: slot-by-slot, width per lane
             u32 ln;

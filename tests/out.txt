@@ -382,6 +382,8 @@ ok   file:tests/lang/statics_bool_test.rho
 ok   file:tests/lang/store_lane_freeze_test.rho
 ok   file:tests/lang/strong_cycle_leak_test.rho
 ok   file:tests/lang/struct_lit_store_test.rho
+ok   file:tests/lang/tuple_agg_release_test.rho
+ok   file:tests/lang/tuple_agg_witness_test.rho
 ok   file:tests/lang/tuple_field_test.rho
 ok   file:tests/lang/tuple_test.rho
 ok   file:tests/lang/u16_slice_test.rho
@@ -466,4 +468,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-468/468 passed
+470/470 passed
