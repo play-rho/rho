@@ -24,6 +24,40 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 117 (2026-11-03 night): S1.3 CUT 1's self road LANDED whole — the port rebuilt seat-paired, the registered corruption never appeared, the JOIN POP LAW and a stale-vtag find fixed live
+
+The tree opened clean at 5d2536a (the tower proven sound, the
+hunt re-aimed at the port's own vreg-row discipline). The port
+was REBUILT from the sited inventory in one session, landed
+green: the walk (joinless per-variant diamonds, SlotGet's lane
+bridge, ptr-lane kernel calls — no 2-lane dst by construction),
+the pure guard (answered STRUCTURALLY: assign_es pre-registers
+every enum layout before any fn lowers, so the key-only lookup
+never misses and never registers — the registry-order root
+cannot arise), all copy seats paired with their death seats (the
+half-converted intermediate state is the LEAK direction —
+verified live when the probe read drops=0 before D1 landed), the
+scrutinee park on the widened KeepEnt (ety), and the JOIN POP
+LAW (nkeeps retires at the match join — a pre-existing latent
+double-release for stale peek keeps at every post-match
+divergence). TWO LIVE FINDS fixed in the landing: the CLI
+self road's first verification round mixed PRE-PORT warm inc
+fragments into port builds (the un-rekeyed vtag; re-keyed
+16797124669144770694 — the in-process battery road exposed the
+contradiction), and with the fresh vtag the roads CONVERGE on
+the probe fixture at boot's exact pin (66144). The corruption
+canary never fired: enumstr2 reads `items 10 3` whole. TIERS:
+selftest 2277/0; boot suite 465/465; floor re-host 25/25 (CLI,
+fresh vtag) + the battery 33/33 (two new rows: the probe's self
+pin + the enumstr2 canary); battery_ir 11/11, irgen 7/7, native
+36/36, inc 8/8, ckcache 17/17; seed.self.wasm re-pinned once
+(25188→25603, sha cacca9c8…, double-build deterministic),
+seed.wasm holds. Compile-cost measured: json through the
+interpreted self road 22.6s→34.3s (1.52x) — the thunk stays
+registered for CUT 3. The full record lives in the W.weak row
+(phase-w-production.md).
+
+
 ### Session 116 (2026-11-02 night): the irgen row flown — the dispatch tower proven sound under every inserted-block shape, the S1.3 hunt re-aimed at the port's vreg-row discipline
 
 Opened clean (session 115 committed everything; the tree green at

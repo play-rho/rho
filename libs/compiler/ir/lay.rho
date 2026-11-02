@@ -1212,7 +1212,7 @@ pub fn ELay.slot_lane(self: ELay, idx: u32) -> u32 {
 }
 // a payload type's slot count and unify-lane contribution: a
 // nested enum widens by its own row
-fn payload_slots(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty) -> Result[u32, string] {
+pub fn payload_slots(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty) -> Result[u32, string] {
   match t {
     Ty.I64 | Ty.U64 | Ty.F64 => {
       return Result.Ok(1);

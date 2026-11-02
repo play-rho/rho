@@ -692,3 +692,45 @@ test "W.weak: the drop sentinel, the park, and the overwrite release through sel
   }
   assert(o.heap_bump == 65856);
 }
+// ---- the S1.3 conversion's self road (W.weak CUT 1's port) ---------------------------
+// the enum-payload release probe through the SELF pipeline: the
+// ctor's absorbed +1 dies at every seat (the match park at the
+// join AND the divergence, the binding's scope end, the let-copy
+// alias's death) — drops=1/nested=1/copy alive/drops again=2, the
+// pre-port self road TRAPPED on this fixture whole (exit 1, no
+// output). The SELF road's bump (boot's fixture pin 66144 is the
+// boot twin; the roads' 48-byte first-Vec divergence, the
+// standing registered emitter follow-on)
+test "S1.3: the enum payload releases at every seat through self" {
+  let r = self_run("tests/lang/enum_payload_release_test.rho");
+  if !r.ok {
+    panic("enum_payload_release did not run: " + r.trap);
+  }
+  let want = "drops=1\nnested=1\ncopy alive\ndrops again=2\n";
+  if r.out1 != want {
+    panic("enum_payload_release GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  // the roads CONVERGE on this fixture (66144 = boot's own
+  // fixture pin — no first-Vec divergence here: the fixture's
+  // prints ride the same sb_alloc family on both roads)
+  if r.heap_bump != 66144 {
+    panic("enum_payload_release bump: " + format("{}", r.heap_bump));
+  }
+}
+// the corruption canary (the two re-flights' registered defect):
+// a buf-payload enum through a match-heavy program — the Bag
+// arms' is[0] printed the DISPATCH SELECTOR (11 vs 10) when the
+// port's vreg-row discipline clobbered a lane. The port's walk
+// reads every lane through SlotGet's stored-lane→dst bridge and
+// the buffer retains ride the ptr lane's own kernel calls (no
+// 2-lane dst anywhere — the Buf2-dst-row law by construction)
+test "S1.3: the buf-payload enum match reads true lanes through self (the canary)" {
+  let r = self_run("tests/ir/enumstr2.rho");
+  if !r.ok {
+    panic("enumstr2 did not run: " + r.trap);
+  }
+  let want = "true false true false\n(true)\nitems 10 3\nwrapped true false true true\nfalse true\n";
+  if r.out1 != want {
+    panic("enumstr2 GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+}

@@ -112,10 +112,17 @@ pub struct LoopCtx {
   stack_idx: i32,
 }
 // one live weak.get() peek keep (W.weak's third find): the retain
-// call's dst reg plus the loop-stack depth at the match seat
+// call's dst reg plus the loop-stack depth at the match seat.
+// The S1.3 conversion (W.weak CUT 1's self road) widens the seat
+// one kind: a managed-payload enum scrutinee park rides the same
+// stack — ety carries the enum type (Ty.Err marks the rc-keep
+// rows; the release arm dispatches on it: the k.release call for
+// a peek keep, the tag-dispatched walk for an enum park — never
+// the peek scrutinee itself, boot's 032_weak law)
 pub struct KeepEnt {
   reg: i32,
   loops: i32,
+  ety: Ty,
 }
 // one lexical scope: the binds floor plus the pending defers. The
 // owned slots derive from the live binds at death (reverse

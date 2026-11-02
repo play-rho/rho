@@ -861,6 +861,70 @@ TODO items (in rough value order, none scheduled yet):
   with dump-ir + a BLOCK-KEYED wat diff (never positional), then
   land the port whole with the pure guard and the release thunk
   as registered.]
+      [CUT 1's SELF ROAD LANDED WHOLE (session 117, 2026-11-03)
+      — the conversion on the self compiler, and the hunt's
+      registered defect NEVER APPEARED. THE SHAPE: the walk emits
+      per-variant JOINLESS diamonds (tag compare → body → Br into
+      the skip block, no params — the banked law) with every lane
+      read through SlotGet's stored-lane→dst bridge; the buffer
+      retains ride the PTR lane's own k.sretain/k.release kernel
+      CALLS (no 2-lane dst anywhere — the BUF2 DST ROW LAW dodged
+      by construction, the class the two re-flights hunted); rc
+      lanes read into ir_ty-typed temps so Retain/Release route by
+      type. THE PURE GUARD ANSWERED STRUCTURALLY, not by a probe:
+      assign_es already pre-registers EVERY enum layout before any
+      fn lowers (the completion law's enum half), so elay_lookup
+      (key-only, no registration) never misses and the es order is
+      program-deterministic — the registry-order root cannot
+      arise. THE SEATS: the read arms (low_path, low_field's row
+      load, low_index's element read, both tuple/array projection
+      arms, low_cap_read) gain the retain walk; the death arms
+      (pop_scope_effects AND unwind_to's divergence twin — the
+      scope end and the param death ride both; low_assign's
+      overwrite; low_discard_val; the field/element/array store
+      old-releases through the walk's memory flavor over the OLD
+      row before the new lanes move in) gain the release walk; the
+      make-fill gains the per-cell retain for i>0; cap_store's
+      copy-in retains. THE SCRUTINEE: KeepEnt widened with ety —
+      a managed-payload enum park rides the peek-keep stack
+      (never a peek scrutinee, boot's 032 law), released
+      tag-dispatched at the join and every divergence. THE JOIN
+      POP LAW FIXED LIVE with it: nkeeps now RETIRES to keep_base
+      at the match join (a pre-existing latent double-release —
+      stale keeps re-released at every post-match divergence).
+      THE STALE-VTAG FIND (live, fixed in the landing): the first
+      verification round ran the CLI self road through the
+      UN-REKEYED inc store — warm fragments from the PRE-PORT
+      compiler mixed with port fragments (the probe printed a 48-
+      lower bump that the in-process battery road contradicted);
+      the vtag re-key (16797124669144770694) is the landing's own
+      first law, and the roads CONVERGE on the probe at boot's
+      exact pin (66144 — no first-Vec divergence on this
+      fixture). THE CORRUPTION CANARY: enumstr2's Bag reads `items
+      10 3` through the port — the two re-flights' defect was
+      never reproduced by this port's shapes. ACCEPTANCE: the
+      probe fixture GREEN through self for the first time (the
+      pre-port self road TRAPPED on it, exit 1) + the battery
+      rows (battery_selfrun_floor 33/33: the probe row pins drops
+      1/1/2 + bump 66144 + the enumstr2 canary row); the floor
+      re-host 25/25 both through the CLI (fresh vtag) and
+      in-process; selftest 2277/0; boot suite 465/465; battery_ir
+      11/11, irgen 7/7, native 36/36, inc 8/8, ckcache 17/17;
+      seed.self.wasm re-pinned ONCE (25188→25603, sha cacca9c8…,
+      double-build deterministic); seed.wasm HOLDS (boot road
+      byte-untouched). THE COMPILE-COST LAW MEASURED, NOT
+      BALLOONED: json through the interpreted self road 22.6s →
+      34.3s (1.52x, completes at 2^36 fuel where the re-flight's
+      estimate said 2^33-2^34 exhaustion — the joinless walk plus
+      the park's single keep per match kept the IR linear); the
+      release thunk stays REGISTERED for CUT 3's window (the
+      interpreted road is not gate-load-bearing for json-class
+      programs — the floor rows and the canary carry the load).
+      CUT 3's register stands: the walker-family joins (the
+      WEnumRel act through lay + irser + the wasm irgen + the
+      native walker codegen — struct-enum-field and closure-
+      enum-capture deaths, boot landed its side), the []Enum
+      elem-walker root, and the tuple/array binding deaths.]
 - [ ] **W.ffi-native (0.4.0, rides W.register's #[repr(C)]) — THE
   NATIVE C-ABI LANE**: W.R10 landed the wasm road's host FFI; the
   native road has none. Rides `#[repr(C)]` (already ordered in

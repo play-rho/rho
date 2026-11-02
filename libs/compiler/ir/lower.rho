@@ -88,6 +88,9 @@ use lay.CDelta;
 use lay.EDelta;
 use lay.elayout_of_inst_w;
 use lay.elayout_of_inst;
+use lay.payload_slots;
+use lay.layout_key;
+use lay.args_key;
 use lay.enum_row_width;
 use lay.new_es;
 use lay.assign_es;
@@ -641,6 +644,19 @@ fn low_discard_val(mut lw: Lower, v: Val, t: Ty) {
     let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(r)));
     return;
   }
+  // the S1.3 conversion: a discarded managed-payload enum owns
+  // its payload +1s — park the row, walk-release it (the slots
+  // are the walk's own temps; boot's emit_discard_value twin)
+  match elay_lookup(lw, t) {
+    Option.Some(del) => {
+      if elay_has_managed(lw, del) {
+        let r2 = materialize(mut lw, v, row_ir_ty_of(t, del.lanes));
+        low_enum_ref_walk(mut lw, r2, del, false);
+      }
+      return;
+    },
+    Option.None => {},
+  }
 }
 // one scope's death with effects: defers LIFO, then the owned
 // slots release in reverse order, then the bind blank (the
@@ -684,10 +700,26 @@ fn pop_scope_effects(mut lw: Lower) {
     while i > floor as usize {
       i = i - 1;
       let b = lw.binds.get(i).get();
-      if b.name != "" && !b.borrow && (is_rc(lw, b.ty) || is_weak_ty(b.ty)) {
-        // a weak bind's wrc +1 dies with the scope (irgen routes
-        // the Weak-lane release to k.wrelease)
-        let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(b.reg)));
+      if b.name != "" && !b.borrow {
+        if is_rc(lw, b.ty) || is_weak_ty(b.ty) {
+          // a weak bind's wrc +1 dies with the scope (irgen routes
+          // the Weak-lane release to k.wrelease)
+          let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(b.reg)));
+        } else {
+          // the S1.3 conversion: an enum binding's payload +1s die
+          // with the scope — the tag-dispatched walk over the
+          // binding's row (the ctor's absorb; boot's emit_value_
+          // release enum arm — scope ends and param deaths both
+          // ride here, the fn epilogue unwinds through this seat)
+          match elay_lookup(lw, b.ty) {
+            Option.Some(del) => {
+              if elay_has_managed(lw, del) {
+                low_enum_ref_walk(mut lw, b.reg, del, false);
+              }
+            },
+            Option.None => {},
+          }
+        }
       }
     }
   }
@@ -724,7 +756,17 @@ fn emit_peek_releases(mut lw: Lower, down_to: i32) {
   while i > down_to {
     i = i - 1;
     let ke = lw.keeps.get(i as usize).get();
-    let _pr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.release", vec1(Val.Reg(ke.reg as u32))));
+    // the S1.3 conversion: an enum-park keep (ety set) releases
+    // tag-dispatched — the walk over the parked row; a peek keep
+    // keeps its k.release call (the retain's own dst)
+    match elay_lookup(lw, ke.ety) {
+      Option.Some(el) => {
+        low_enum_ref_walk(mut lw, ke.reg as u32, el, false);
+      },
+      Option.None => {
+        let _pr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.release", vec1(Val.Reg(ke.reg as u32))));
+      },
+    }
   }
 }
 // the break/continue form: a jump to loop t releases ONLY the
@@ -741,7 +783,15 @@ fn emit_peek_releases_for_jump(mut lw: Lower, t: i32) {
     i = i - 1;
     let ke = lw.keeps.get(i as usize).get();
     if ke.loops > t {
-      let _pr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.release", vec1(Val.Reg(ke.reg as u32))));
+      // the enum-park keep walks its release (the seat above's law)
+      match elay_lookup(lw, ke.ety) {
+        Option.Some(el) => {
+          low_enum_ref_walk(mut lw, ke.reg as u32, el, false);
+        },
+        Option.None => {
+          let _pr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.release", vec1(Val.Reg(ke.reg as u32))));
+        },
+      }
     }
   }
 }
@@ -784,10 +834,25 @@ fn unwind_to(mut lw: Lower, to: i32) {
     while i > lo {
       i = i - 1;
       let b = lw.binds.get(i as usize).get();
-      if b.name != "" && !b.borrow && (is_rc(lw, b.ty) || is_weak_ty(b.ty)) {
-        // a weak bind's wrc +1 dies with the scope (irgen routes
-        // the Weak-lane release to k.wrelease)
-        let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(b.reg)));
+      if b.name != "" && !b.borrow {
+        if is_rc(lw, b.ty) || is_weak_ty(b.ty) {
+          // a weak bind's wrc +1 dies with the scope (irgen routes
+          // the Weak-lane release to k.wrelease)
+          let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(b.reg)));
+        } else {
+          // the S1.3 conversion's divergence twin: an enum
+          // binding's payload +1s die on the unwind path (one
+          // emit-time walk among several — the flows-on paths keep
+          // their bindings, boot's saved-nscopes law)
+          match elay_lookup(lw, b.ty) {
+            Option.Some(del) => {
+              if elay_has_managed(lw, del) {
+                low_enum_ref_walk(mut lw, b.reg, del, false);
+              }
+            },
+            Option.None => {},
+          }
+        }
       }
     }
     si = si - 1;
@@ -1284,9 +1349,20 @@ fn low_assign(mut lw: Lower, mut s: Node) {
         let r = materialize(mut lw, v, ir_ty(t));
         // the old binding's +1 dies (the rhs holds its own — a
         // self-assign is safe, boot's law); a weak rebind's old
-        // wrc dies the same way
+        // wrc dies the same way; the S1.3 conversion: an enum
+        // rebind's old payload +1s die tag-dispatched (the walk
+        // over the OLD row before the rebind)
         if is_rc(lw, t) || is_weak_ty(t) {
           let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(b.reg)));
+        } else {
+          match elay_lookup(lw, t) {
+            Option.Some(oel) => {
+              if elay_has_managed(lw, oel) {
+                low_enum_ref_walk(mut lw, b.reg, oel, false);
+              }
+            },
+            Option.None => {},
+          }
         }
         rebind(mut lw, name, r);
       },
@@ -1356,6 +1432,17 @@ fn low_array_ix_store(mut lw: Lower, s: Node) {
         return;
       }
       let vb = materialize(mut lw, v, row_ir_ty_of(et, el));
+      // the S1.3 conversion: the old cell's payload +1s die first
+      // — the walk over the binding's slots at the cell BEFORE the
+      // new lanes move in (boot's array-ix-store twin)
+      match elay_lookup(lw, et) {
+        Option.Some(ael) => {
+          if elay_has_managed(lw, ael) {
+            low_enum_ref_walk(mut lw, b.reg + off, ael, false);
+          }
+        },
+        Option.None => {},
+      }
       let mut j: u32 = 0;
       while j < el.len() as u32 {
         let lk = el.get(j as usize).get();
@@ -1474,6 +1561,12 @@ fn low_index_store(mut lw: Lower, s: Node) {
   }
   match el_lanes {
     Option.Some(sub) => {
+      // the S1.3 conversion: the old cell's payload +1s die first
+      // — the walk over the element's memory BEFORE the new row's
+      // lanes store over it (boot's elem-store twin)
+      if elay_has_managed(lw, sub) {
+        low_enum_ref_walk_mem(mut lw, addr, sub, false);
+      }
       let mut bo: u32 = 0;
       let mut li: usize = 0;
       while li < sub.lanes.len() {
@@ -1611,6 +1704,14 @@ fn low_field_store(mut lw: Lower, s: Node) {
             return;
           }
           let b = row_base_of(v);
+          // the S1.3 conversion: the old field's payload +1s die
+          // first — the walk over the field's memory BEFORE the
+          // new row's lanes store over it (boot's field-store
+          // twin)
+          if elay_has_managed(lw, sub) {
+            let fa = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(rr), Val.I64(off as i64)));
+            low_enum_ref_walk_mem(mut lw, fa, sub, false);
+          }
           enum_row_store(mut lw, b, sub, Val.Reg(rr), off);
           if is_rc(lw, rt) {
             let _rb3 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(rr)));
@@ -2454,6 +2555,18 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           let r = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(b.reg)));
           return Val.Reg(r);
         }
+        // the S1.3 conversion: an enum binding read owns its
+        // payload +1s — the tag-dispatched retain over the source
+        // row counts for the copy that just left (the expression
+        // value aliases the same vregs; boot's path-read tail)
+        match elay_lookup(lw, b.ty) {
+          Option.Some(c1el) => {
+            if elay_has_managed(lw, c1el) {
+              low_enum_ref_walk(mut lw, b.reg, c1el, true);
+            }
+          },
+          Option.None => {},
+        }
         return Val.Reg(b.reg);
       },
       Option.None => {},
@@ -2804,6 +2917,12 @@ fn low_cap_read(mut lw: Lower, ce: CapEnt) -> Val {
           bo = bo + 4;
         }
         li = li + 1;
+      }
+      // the S1.3 conversion: the captured row reads out of the box
+      // WITH its payload +1s (the walk over the parked copy —
+      // boot's capture-read twin)
+      if elay_has_managed(lw, el) {
+        low_enum_ref_walk(mut lw, base3, el, true);
       }
       return Val.Reg(base3);
     },
@@ -3260,6 +3379,12 @@ fn cap_store(mut lw: Lower, boxr: u32, off: u32, b: Bind) {
           bo = bo + 4;
         }
         li = li + 1;
+      }
+      // the S1.3 conversion: the copy-IN owns its payload +1s (the
+      // walk over the source row — the closure's box now holds a
+      // second count; boot's closure capture twin)
+      if elay_has_managed(lw, el) {
+        low_enum_ref_walk(mut lw, b.reg, el, true);
       }
       return;
     },
@@ -3937,9 +4062,284 @@ fn is_rc(lw: Lower, t: Ty) -> bool {
   }
   return false;
 }
+// ---- the S1.3 conversion (W.weak CUT 1's self road) --------------------------------------
+//
+// Enum values own their payload +1s: every COPY retains and every
+// DEATH releases through one tag-dispatched walk per seat (boot's
+// emit_enum_ref_walk twin). Programs whose enums carry no managed
+// payload emit NOTHING at any seat (the byte law for the
+// Option[i32] world).
+//
+// the seat guard is PURE: the es table is COMPLETE before any fn
+// lowers (assign_es, the completion law's enum half), so resolving
+// by key alone never misses a real enum and never REGISTERS — the
+// table's order stays program-deterministic, never site-order
+// (the registry-order root the re-flight registered, answered
+// structurally).
+fn elay_lookup(lw: Lower, t: Ty) -> Option[ELay] {
+  match t {
+    Ty.App(name, args) => {
+      match lookup_type_closure(lw.ck, lw.ck.cur_mod, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind != NodeKind.EnumDecl {
+            return Option.None;
+          }
+          let key = if len(args) > 0 {
+            layout_key(ts.home, ts.decl) + "$" + args_key(args)
+          } else {
+            layout_key(ts.home, ts.decl)
+          };
+          let mut i: usize = 0;
+          while i < lw.es.len() {
+            if lw.es.get(i).get().key == key {
+              return Option.Some(lw.es.get(i).get());
+            }
+            i = i + 1;
+          }
+          return Option.None;
+        },
+        Option.None => {
+          return Option.None;
+        },
+      }
+    },
+    _ => {
+      return Option.None;
+    },
+  }
+}
+// one payload field's managed class: 1 = an rc ref (the retain/
+// release ops route by the read's ir_ty — a Shared payload would
+// ride the atomic twins), 2 = a buffer (the ptr lane's own kernel
+// calls — no 2-lane dst, the Buf2-dst-row law dodged by shape),
+// 3 = a nested enum row (recurse), 0 = plain (nothing emits)
+fn enum_field_class(lw: Lower, ft: Ty) -> u32 {
+  if is_buf_ty(ft) {
+    return 2;
+  }
+  if is_rc(lw, ft) {
+    return 1;
+  }
+  match elay_lookup(lw, ft) {
+    Option.Some(_) => {
+      return 3;
+    },
+    Option.None => {
+      return 0;
+    },
+  }
+}
+// does any variant carry a managed payload lane? (boot's
+// enum_has_managed twin — the walk and the guard share the
+// per-field class exactly)
+fn elay_has_managed(lw: Lower, el: ELay) -> bool {
+  let mut vi: usize = 0;
+  while vi < el.decl.variants.len() {
+    let v = el.decl.variants.get(vi).get();
+    let np = lay.variant_payload_len(v);
+    let mut fi = 0;
+    while fi < np {
+      let ft = lay.variant_payload_ty(v, fi);
+      if enum_field_class(lw, ft) != 0 {
+        return true;
+      }
+      fi = fi + 1;
+    }
+    vi = vi + 1;
+  }
+  return false;
+}
+// the tag-dispatched payload walk over a row parked in vregs —
+// boot's emit_enum_ref_walk twin. JOINLESS by construction (the
+// law the re-flight banked): the variant body falls into the skip
+// block, no block params, no phi — a join would ride the fn-level
+// shared scratch the match dispatch lowers through. Every lane
+// read bridges through SlotGet's stored-lane→dst law (a
+// variant-unified wide slot never rides a ref-typed kernel call —
+// the literal-lane bridge law, bit-exact by the conv family).
+fn low_enum_ref_walk(mut lw: Lower, row: u32, el: ELay, retain: bool) {
+  let mut vi: usize = 0;
+  while vi < el.decl.variants.len() {
+    let v = el.decl.variants.get(vi).get();
+    let np = lay.variant_payload_len(v);
+    // the variant's managed fields, with their lane offsets in
+    // the uniform row (slot 0 is the tag); nxt is the skip block
+    // every path falls into (the joinless law)
+    let mut lane_off: u32 = 0;
+    let mut fi = 0;
+    let mut started = false;
+    let mut nxt: u32 = 0;
+    while fi < np {
+      let ft = lay.variant_payload_ty(v, fi);
+      let cls = enum_field_class(lw, ft);
+      if cls != 0 {
+        if !started {
+          let tv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(row), 0));
+          let hit = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(tv), Val.I64(vi as i64)));
+          let body_b = new_block(mut lw);
+          nxt = new_block(mut lw);
+          lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(hit), body_b, Vec.default(), nxt, Vec.default()));
+          lw.cur = body_b;
+          lw.dead = false;
+          started = true;
+        }
+        let slot = lane_off + 1;
+        if cls == 1 {
+          // an rc ref: the lane reads into the field's own ir_ty
+          // and the ops route by it (retain PRESERVES — the unused
+          // dst is the copy's own count; release consumes)
+          let lv = lw.f.emit(lw.cur, ir_ty(ft), IrOp.SlotGet(el.lanes.get(slot as usize).get(), Val.Reg(row), slot));
+          if retain {
+            let _k = lw.f.emit(lw.cur, ir_ty(ft), IrOp.Retain(Val.Reg(lv)));
+          } else {
+            let _k = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(lv)));
+          }
+        } else {
+          if cls == 2 {
+            // a buffer: the PTR lane's own kernel calls (the len
+            // lane carries no count)
+            let pv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(el.lanes.get(slot as usize).get(), Val.Reg(row), slot));
+            let nm = if retain {
+              "k.sretain"
+            } else {
+              "k.srelease"
+            };
+            let _k = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call(nm, vec1(Val.Reg(pv))));
+          } else {
+            // a nested managed enum: the sub-row copies out (the
+            // enclosing row's lanes may be WIDER — copy_row
+            // converts per slot, the unification-widens-by-position
+            // law) and the walk recurses
+            match elay_lookup(lw, ft) {
+              Option.Some(sub) => {
+                if elay_has_managed(lw, sub) {
+                  let lsub = lw.f.vregs_row(sub.lanes);
+                  copy_row(mut lw, row, el.lanes, slot, lsub, sub.lanes, 0, sub.nslots);
+                  low_enum_ref_walk(mut lw, lsub, sub, retain);
+                }
+              },
+              Option.None => {},
+            }
+          }
+        }
+      }
+      match payload_slots(lw.ck, lw.ls, mut lw.es, el.home, ft) {
+        Result.Ok(w) => {
+          lane_off = lane_off + w;
+        },
+        Result.Err(_) => {
+          lane_off = lane_off + 1;
+        },
+      }
+      fi = fi + 1;
+    }
+    if started {
+      // the body falls into the skip block — the walk's remaining
+      // variants (and everything after the seat) continue there
+      lw.f.set_term(lw.cur, Term.Br(nxt, Vec.default()));
+      lw.cur = nxt;
+      lw.dead = false;
+    }
+    vi = vi + 1;
+  }
+}
 // the layout behind a struct type at this site (resolution
 // replays the checker's ladder through cur_mod); refuses name the
 // wave that owns the surface
+// the walk's memory flavor: the row's ADDRESS rides a Ref vreg
+// (consumed by nothing — the walk only reads through it); each
+// managed lane loads at its row byte offset (managed lanes are
+// always i32-sized carries: refs, ptrs, the nested row's tag).
+// Boot's emit_enum_ref_walk_mem twin — the slice-element store's
+// old-cell death (the cell lives in the slice's memory, not in
+// vregs)
+fn row_lane_off(el: ELay, lane: u32) -> u32 {
+  let mut bo: u32 = 0;
+  let mut q: u32 = 0;
+  while q < lane {
+    let lk = el.lanes.get(q as usize).get();
+    if lk == 1 || lk == 3 {
+      bo = bo + 8;
+    } else {
+      bo = bo + 4;
+    }
+    q = q + 1;
+  }
+  return bo;
+}
+fn low_enum_ref_walk_mem(mut lw: Lower, addr: u32, el: ELay, retain: bool) {
+  let a = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(0)));
+  let mut vi: usize = 0;
+  while vi < el.decl.variants.len() {
+    let v = el.decl.variants.get(vi).get();
+    let np = lay.variant_payload_len(v);
+    let mut lane_off: u32 = 0;
+    let mut fi = 0;
+    let mut started = false;
+    let mut nxt: u32 = 0;
+    while fi < np {
+      let ft = lay.variant_payload_ty(v, fi);
+      let cls = enum_field_class(lw, ft);
+      if cls != 0 {
+        if !started {
+          let tv = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(a), 0));
+          let hit = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(tv), Val.I64(vi as i64)));
+          let body_b = new_block(mut lw);
+          nxt = new_block(mut lw);
+          lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(hit), body_b, Vec.default(), nxt, Vec.default()));
+          lw.cur = body_b;
+          lw.dead = false;
+          started = true;
+        }
+        let slot = lane_off + 1;
+        let bo = row_lane_off(el, slot);
+        if cls == 1 {
+          let lv = lw.f.emit(lw.cur, ir_ty(ft), IrOp.Load(IrTy.I32, Val.Reg(a), bo));
+          if retain {
+            let _k = lw.f.emit(lw.cur, ir_ty(ft), IrOp.Retain(Val.Reg(lv)));
+          } else {
+            let _k = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(lv)));
+          }
+        } else {
+          if cls == 2 {
+            let pv = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(a), bo));
+            let nm = if retain {
+              "k.sretain"
+            } else {
+              "k.srelease"
+            };
+            let _k = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call(nm, vec1(Val.Reg(pv))));
+          } else {
+            match elay_lookup(lw, ft) {
+              Option.Some(sub) => {
+                if elay_has_managed(lw, sub) {
+                  let a2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(a), Val.I64(bo as i64)));
+                  low_enum_ref_walk_mem(mut lw, a2, sub, retain);
+                }
+              },
+              Option.None => {},
+            }
+          }
+        }
+      }
+      match payload_slots(lw.ck, lw.ls, mut lw.es, el.home, ft) {
+        Result.Ok(w) => {
+          lane_off = lane_off + w;
+        },
+        Result.Err(_) => {
+          lane_off = lane_off + 1;
+        },
+      }
+      fi = fi + 1;
+    }
+    if started {
+      lw.f.set_term(lw.cur, Term.Br(nxt, Vec.default()));
+      lw.cur = nxt;
+      lw.dead = false;
+    }
+    vi = vi + 1;
+  }
+}
 fn layout_for(mut lw: Lower, t: Ty) -> Result[Layout, string] {
   match t {
     Ty.App(name, args) => {
@@ -5014,6 +5414,12 @@ fn low_field(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           match fe {
             Option.Some(sub) => {
               let out = enum_row_load(mut lw, sub, Val.Reg(rr), off);
+              // the S1.3 conversion: an enum field read owns its
+              // payload +1s (the walk over the parked copy —
+              // boot's ND_FIELD row push twin)
+              if elay_has_managed(lw, sub) {
+                low_enum_ref_walk(mut lw, row_base_of(out), sub, true);
+              }
               if is_rc(lw, rt) {
                 let _rb2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(rr)));
               }
@@ -8999,6 +9405,12 @@ fn low_index(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
               }
               li = li + 1;
             }
+            // the S1.3 conversion: an enum element read owns its
+            // payload +1s (the walk over the parked row — boot's
+            // emit_index twin)
+            if elay_has_managed(lw, el_lay) {
+              low_enum_ref_walk(mut lw, row, el_lay, true);
+            }
             out = Val.Reg(row);
           },
           Option.None => {
@@ -9460,6 +9872,31 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         lw.cur = rjoin;
         lw.dead = false;
       }
+      // the S1.3 conversion: a managed-enum fill retains per cell
+      // beyond the first (one fill +1 cannot serve N cells — the
+      // copies-alias hole the conversion exists to close; boot's
+      // make-fill twin)
+      match elay_lookup(lw, el) {
+        Option.Some(mfel) => {
+          if elay_has_managed(lw, mfel) {
+            let nz2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GtU, Val.Reg(ipb), Val.I64(0)));
+            let rt_b2 = new_block(mut lw);
+            let skip_b2 = new_block(mut lw);
+            let rjoin2 = new_block(mut lw);
+            lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(nz2), rt_b2, Vec.default(), skip_b2, Vec.default()));
+            lw.cur = rt_b2;
+            lw.dead = false;
+            low_enum_ref_walk(mut lw, row_base_of(fv), mfel, true);
+            lw.f.set_term(lw.cur, Term.Br(rjoin2, Vec.default()));
+            lw.cur = skip_b2;
+            lw.dead = false;
+            lw.f.set_term(lw.cur, Term.Br(rjoin2, Vec.default()));
+            lw.cur = rjoin2;
+            lw.dead = false;
+          }
+        },
+        Option.None => {},
+      }
       let mut bo: u32 = 0;
       match el_lanes {
         Option.Some(sub) => {
@@ -9919,11 +10356,33 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     // inside an arm (which never reaches the join; before this
     // seat the keep leaked one parked rc on those paths)
     if lw.nkeeps < lw.keeps.len() as i32 {
-      lw.keeps.set(lw.nkeeps as usize, KeepEnt { reg: pk as i32, loops: lw.nloops });
+      lw.keeps.set(lw.nkeeps as usize, KeepEnt { reg: pk as i32, loops: lw.nloops, ety: Ty.Err });
     } else {
-      lw.keeps.push(KeepEnt { reg: pk as i32, loops: lw.nloops });
+      lw.keeps.push(KeepEnt { reg: pk as i32, loops: lw.nloops, ety: Ty.Err });
     }
     lw.nkeeps = lw.nkeeps + 1;
+  }
+  // the S1.3 conversion: a managed-payload enum scrutinee park
+  // owns its +1s (the read retained them) — the peek-keep seat
+  // one kind wider (boot's ScopeEnt twin): the join and every
+  // divergence path release tag-dispatched through the widened
+  // KeepEnt. NEVER a peek scrutinee: the peek's own keep IS the
+  // Some payload's +1 (the get absorbed it at the ctor) — a walk
+  // here would double-release (032_weak's law)
+  if !peek_keep {
+    match elay_lookup(lw, st) {
+      Option.Some(pkel) => {
+        if elay_has_managed(lw, pkel) {
+          if lw.nkeeps < lw.keeps.len() as i32 {
+            lw.keeps.set(lw.nkeeps as usize, KeepEnt { reg: sbase as i32, loops: lw.nloops, ety: st });
+          } else {
+            lw.keeps.push(KeepEnt { reg: sbase as i32, loops: lw.nloops, ety: st });
+          }
+          lw.nkeeps = lw.nkeeps + 1;
+        }
+      },
+      Option.None => {},
+    }
   }
   // the arm blocks, the join, the unreachable tail
   let mut arm_bs: Vec[u32] = Vec.default();
@@ -10132,6 +10591,13 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   // keeps already died at ITS join; the divergence paths released
   // through emit_peek_releases before their unwind)
   emit_peek_releases(mut lw, keep_base);
+  // the JOIN POP LAW (the S1.3 re-flight's banked find): the join
+  // RETIRES its keep entries — without the pop, every divergence
+  // AFTER the match re-emits the join's releases through
+  // emit_peek_releases' pure walk (the triple-release the first
+  // pass hunted; a live latent double-release for peek keeps on
+  // the pre-conversion tree)
+  lw.nkeeps = keep_base;
   if is_value {
     return Val.Reg(jreg);
   }
@@ -11398,6 +11864,17 @@ fn low_array_ix(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           let p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(dst), 0));
           let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.retain", vec1(Val.Reg(p1))));
         }
+        // the S1.3 conversion: a managed-enum element projection
+        // owns its payload +1s (the walk over the copied row —
+        // boot's projection twin)
+        match elay_lookup(lw, et) {
+          Option.Some(pel) => {
+            if elay_has_managed(lw, pel) {
+              low_enum_ref_walk(mut lw, dst, pel, true);
+            }
+          },
+          Option.None => {},
+        }
       }
       return Val.Reg(dst);
     },
@@ -11482,6 +11959,17 @@ fn low_tuple_ix(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         if is_rc(lw, et) {
           let p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(dst), 0));
           let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.retain", vec1(Val.Reg(p1))));
+        }
+        // the S1.3 conversion: a managed-enum element projection
+        // owns its payload +1s (the walk over the copied row —
+        // boot's projection twin)
+        match elay_lookup(lw, et) {
+          Option.Some(pel) => {
+            if elay_has_managed(lw, pel) {
+              low_enum_ref_walk(mut lw, dst, pel, true);
+            }
+          },
+          Option.None => {},
         }
       }
       return Val.Reg(dst);
