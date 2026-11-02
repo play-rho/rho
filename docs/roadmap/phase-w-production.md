@@ -683,6 +683,63 @@ TODO items (in rough value order, none scheduled yet):
   the deep-checker budget), and a rushed half-conversion
   reverts (the 2026-10-31 flight's own lesson). The inventory
   stands as CUT 1's map.]
+  [CUT 1's BOOT ROAD LANDED (session 115, 2026-11-02 — the
+  conversion whole on the C compiler, one green step of the
+  two-road cut; self's low_* port follows in the same session).
+  THE HELPER: enum_has_managed / ty_is_managed_enum (the seat
+  guard — programs without managed-payload enums emit
+  byte-identical code, the Option[i32] world untouched) and the
+  two walk flavors — emit_enum_ref_walk over a row parked in
+  slots and emit_enum_ref_walk_mem over an address on the stack
+  — each a tag-compare chain over the managed-payload variants
+  (struct refs k.retain/k.release through the keep/drop pick,
+  buffers sretain/srelease on the pair's ptr lane, nested enums
+  recursing). THE SLOTS WALK reads every lane through the
+  lane-conv bridge to i32 (a payload slot the variant
+  unification widened to f64 — Json's Num over Str's ptr —
+  pushes a wide value under an i32-typed kernel call otherwise;
+  the literal-lane bridge law). THE SITES: the copy seats
+  (ND_PATH's tail, ND_FIELD's row push, emit_index's element
+  read, tuple/array projections, the closure capture copy-in and
+  read, the make-fill's per-cell retain for i>0 — one fill +1
+  cannot serve N cells, the rc road's own law) and the death
+  seats (emit_value_release's enum arm — scope ends, params,
+  overwrites whole; emit_discard_value's park-and-walk; the
+  field-store and element-store old-value walks; the struct
+  walker's enum-field arm; the closure walker's). THE SCRUTINEE:
+  a managed-payload enum park owns its +1s on EVERY exit — the
+  peek-keep ent law one kind wider (the ScopeEnt planted at the
+  park, the tail release + pop). TWO FLIGHT FINDS, both fixed in
+  the landing: (1) THE PEEK-KEEP DOUBLE RELEASE — a weak.get()
+  scrutinee's Some payload +1 IS the peek's keep (the get
+  absorbed it at the ctor); the match tail's walk must not fire
+  for peek scrutinees (032_weak_test's target died at the match —
+  the peek release at the tail owns that death whole); (2) THE
+  ELEM-WALKER CORRUPTION, REGISTERED FOR CUT 3: the enum
+  slice-elem walker family (the []Enum block death walk) corrupts
+  at tree scale through json — props2 exhausted its fuel budget
+  and the encoder read garbage tags; stamped-but-empty bodies
+  run green, the body itself verified lane-correct line by line
+  (stride = elem_width, len/stride cells, tag tests, per-variant
+  releases) — the root stays open; []Enum blocks free directly
+  (their payload +1s leaking as today) until CUT 3's
+  walker-family join (the ladder's own placement of the
+  Vec-element deaths). THE PRE-EXISTING FIND, registered beside
+  the 48-byte divergence: TUPLE and ARRAY bindings of MANAGED
+  elements never release at their scope end (both roads, drops=0
+  for a `(Inner, Inner)` let — the tuple-death hole, CUT 3's
+  family too). ACCEPTANCE: tests/lang/enum_payload_release_test
+  GREEN (drops=1, bump 65856→65712 — the leaked payload's fall
+  pinned); the per-seat witness 7/7 (scope end, overwrite, field
+  death, elem death — the last still owed to CUT 3 — field
+  assign, element set, param death); the census over the
+  copy-heavy fixture retain 6→11 / release 6→20 (the conversion
+  sites live); the canary re-pinned ONCE (seed.wasm 17346→17474,
+  +128 — the Option[Node] walk code; sha 2fb214e5…); TIERS:
+  selftest 2277/0; suite 464/464 (json + props2 green); battery
+  ir 11/11, native 36/36, stmt 50/50, front 54/54, wasm 15/15,
+  selfrun 29/29, floor 31/31, opt 10/10, tail 24/24, inc 8/8,
+  ckcache 17/17; fmt fixpoint green.]
 - [ ] **W.ffi-native (0.4.0, rides W.register's #[repr(C)]) — THE
   NATIVE C-ABI LANE**: W.R10 landed the wasm road's host FFI; the
   native road has none. Rides `#[repr(C)]` (already ordered in

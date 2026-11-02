@@ -1,0 +1,38 @@
+// spec: §1.1 — an enum payload is a managed ref like any other:
+// when the binding that owns the enum cell dies, the PAYLOAD's rc
+// must reach 0 and its Drop hook run (the W.weak cut-1 record
+// named the defect: Option[Some(Inner)] leaked the payload on
+// both roads, byte-identically — this fixture is the RED pin the
+// fix turns green; the bump carries the leaked block while it
+// leaks, then falls when the release lands). The fn-return death
+// is the seat: the payload rides the enum CELL, never opened, not
+// a field the struct release walk would visit.
+// probe: heap
+// exit: 0
+// out: drops=1
+// out: heap: bump=65712
+struct Inner {
+  n: i32,
+}
+static mut drops: i32 = 0;
+impl Drop for Inner {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+fn seat() -> i32 {
+  let x: Option[Inner] = Option.Some(Inner { n: 7 });
+  match x {
+    Option.Some(v) => {
+      return v.n - 7;
+    },
+    Option.None => {
+      return 1;
+    },
+  }
+}
+fn main() -> i32 {
+  let r = seat();
+  printf("drops={}\n", drops as i64);
+  return r;
+}

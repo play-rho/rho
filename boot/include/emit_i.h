@@ -271,6 +271,12 @@ ValType *enum_row_lanes(Em *em, Ty *inst, usize vi, u32 *n);
 Ty **enum_row_tys(Em *em, Ty *inst, usize vi);
 u32 enum_variant_count(Em *em, Ty *inst);
 u32 enum_row_nfields(Em *em, Ty *inst, usize vi);
+// the S1.3 conversion (CUT 1): the tag-dispatched ref walk over an
+// enum row's managed payload lanes — copies retain, deaths release
+bool enum_has_managed(Em *em, Ty *inst);   // a managed-payload enum
+bool ty_is_managed_enum(Em *em, Ty *t);     // the conversion seat guard
+void emit_enum_ref_walk(Em *em, Ty *inst, u32 base, bool retain);
+void emit_enum_ref_walk_mem(Em *em, Ty *inst, bool retain);  // addr on stack
 void emit_slot_load_conv(Em *em, u32 slot, ValType have, ValType want);
 void emit_lane_conv(Em *em, ValType from, ValType to);
 void emit_row_store(Em *em, u32 p, u32 off, u32 v, Ty *ft);
@@ -281,6 +287,7 @@ int emit_lane_bytes(ValType v);
 // field rows load from the referenced object by byte offset)
 u32 row_byte_offset(ValType *lanes, u32 n, u32 k);
 WOp row_load_op(ValType lane);
+u32 elem_width(Em *em, Ty *t);   // emit_str.c: a slice cell's byte width
 
 // emit_stmt.c (the emit.c split): shared helpers the statement layer
 // calls across the file boundary (pure moves from emit.c)

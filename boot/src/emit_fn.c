@@ -83,6 +83,25 @@ void emit_capture_read(Em *em, Local *loc, u32 off) {
         e(em, OP_I32_LOAD, 0);
         // a captured Shared cell rides the atomic keep (§27-1)
         e(em, OP_CALL, k_keep_of(ct));
+    } else if (ty_is_managed_enum(em, ct)) {
+        // the S1.3 conversion: the captured enum row reads out of
+        // the box WITH its payload +1s — the row parks in temps,
+        // pushes, and the walk retains over the parked copy
+        u32 b = new_slots_for(em, ct);
+        u32 bo = 0;
+        for (u32 k = 0; k < ln; k++) {
+            e(em, OP_LOCAL_GET, box);
+            e(em, OP_I32_CONST, off + bo);
+            e(em, OP_I32_ADD, 0);
+            if (ls[k] == VT_I64) e(em, OP_I64_LOAD, 0);
+            else if (ls[k] == VT_F64) e(em, OP_F64_LOAD, 0);
+            else if (ls[k] == VT_F32) e(em, OP_F32_LOAD, 0);
+            else e(em, OP_I32_LOAD, 0);
+            e(em, OP_LOCAL_SET, b + k);
+            bo += (u32)emit_lane_bytes(ls[k]);
+        }
+        for (u32 k = 0; k < ln; k++) e(em, OP_LOCAL_GET, b + k);
+        emit_enum_ref_walk(em, ct, b, true);
     } else {
         // an unmanaged row, lane widths in order
         u32 bo = 0;
@@ -168,7 +187,11 @@ static void cap_layout(Em *em, Node *closure, CapLayout *out) {
         APUSH(out->offs, off);
         for (u32 k = 0; k < ln; k++)
             off += (u32)emit_lane_bytes(ls[k]);
-        if (ty_is_rc(em, ct) || ty_is_buf(ct) || ct->kind == TY_FN)
+        // the S1.3 conversion: a captured managed-payload enum
+        // owns its payload +1s (the copy-in retains, the closure's
+        // walker releases)
+        if (ty_is_rc(em, ct) || ty_is_buf(ct) || ct->kind == TY_FN
+            || ty_is_managed_enum(em, ct))
             out->managed = true;
     }
     out->nbytes = off;
@@ -285,6 +308,14 @@ void emit_closure_walker(Em *em, Node *closure) {
             e(em, OP_I32_ADD, 0);
             e(em, OP_I32_LOAD, 0);
             e(em, OP_CALL, k_ids.release);
+        } else if (ty_is_managed_enum(em, ct)) {
+            // the S1.3 conversion: the captured enum row's payload
+            // +1s die through the tag-dispatched walk (the row in
+            // the box, the walker-family join)
+            e(em, OP_LOCAL_GET, 0);
+            e(em, OP_I32_CONST, K_HDR_BYTES + cl.offs[i]);
+            e(em, OP_I32_ADD, 0);
+            emit_enum_ref_walk_mem(em, ct, false);
         }
     }
     e(em, OP_END, 0);
@@ -421,6 +452,38 @@ void emit_closure_value(Em *em, Node *n) {
             e(em, OP_I32_ADD, 0);
             e(em, OP_LOCAL_GET, t1);
             e(em, OP_I32_STORE, 0);
+        } else if (ty_is_managed_enum(em, ct)) {
+            // the S1.3 conversion: the captured row copies into the
+            // box WITH its payload +1s (the walk over the source
+            // slots), the closure's walker releases them at death
+            u32 ln;
+            ValType *ls = lanes_of_ty(em, ct, &ln);
+            u32 bo = 0;
+            for (u32 k = 0; k < ln; k++) {
+                e(em, OP_LOCAL_GET, src + k);
+                if (ls[k] == VT_I64 || ls[k] == VT_F64) {
+                    u32 wide = new_slot(em, ty_new(ls[k] == VT_I64
+                                                   ? TY_I64 : TY_F64));
+                    e(em, OP_LOCAL_SET, wide);
+                    e(em, OP_LOCAL_GET, box);
+                    e(em, OP_I32_CONST, off + bo);
+                    e(em, OP_I32_ADD, 0);
+                    e(em, OP_LOCAL_GET, wide);
+                    e(em, ls[k] == VT_I64 ? OP_I64_STORE : OP_F64_STORE, 0);
+                    bo += 8;
+                } else {
+                    u32 t = new_slot(em, ty_new(ls[k] == VT_F32
+                                                ? TY_F32 : TY_I32));
+                    e(em, OP_LOCAL_SET, t);
+                    e(em, OP_LOCAL_GET, box);
+                    e(em, OP_I32_CONST, off + bo);
+                    e(em, OP_I32_ADD, 0);
+                    e(em, OP_LOCAL_GET, t);
+                    e(em, ls[k] == VT_F32 ? OP_F32_STORE : OP_I32_STORE, 0);
+                    bo += 4;
+                }
+            }
+            emit_enum_ref_walk(em, ct, src, true);
         } else {
             // an unmanaged row: slot-by-slot, width per lane
             u32 ln;
@@ -603,10 +666,11 @@ void emit_shared_walker(Em *em) {
 
 // A managed-element slice walker: the block's data (param 0) with
 // len@+16, elements from +24 — rc refs release per element (stride
-// 4). Enum elements are borrows (0.1.0) and never register a
-// walker: their blocks free directly, payload +1s leak until the
-// 0.2 walker engine.
+// 4). The S1.3 conversion: a managed-payload enum element's rows
+// walk tag-dispatched at the row stride (the tag loads per
+// element; the live variant's payload lanes release).
 void emit_slice_elem_walker(Em *em, Ty *el) {
+    bool enum_el = el->kind == TY_APP && enum_decl_of(em, el) != NULL;
     WType wt;
     memset(&wt, 0, sizeof wt);
     ValType *wp = NULL;
@@ -626,6 +690,47 @@ void emit_slice_elem_walker(Em *em, Ty *el) {
     APUSH(em->m->funcs, wf);
     u32 i = new_slot(em, ty_new(TY_I32));
     u32 n = new_slot(em, ty_new(TY_I32));
+    if (enum_el) {
+        // cells = len@+16 / row_stride (the uniform row's byte
+        // width — the elem_width law every element store rides)
+        u32 stride = elem_width(em, el);
+        e(em, OP_LOCAL_GET, 0);
+        e(em, OP_I32_CONST, 16);
+        e(em, OP_I32_ADD, 0);
+        e(em, OP_I32_LOAD, 0);
+        e(em, OP_I32_CONST, stride);
+        e(em, OP_I32_DIV_U, 0);
+        e(em, OP_LOCAL_SET, n);
+        ebtv(em, OP_BLOCK);
+        frame_open(em, 0, SYM_NONE);
+        ebtv(em, OP_LOOP);
+        frame_open(em, 1, SYM_NONE);
+        e(em, OP_LOCAL_GET, i);
+        e(em, OP_LOCAL_GET, n);
+        e(em, OP_I32_GE_U, 0);
+        e(em, OP_BR_IF, 1);
+        e(em, OP_LOCAL_GET, 0);
+        e(em, OP_I32_CONST, 24);
+        e(em, OP_I32_ADD, 0);
+        e(em, OP_LOCAL_GET, i);
+        e(em, OP_I32_CONST, stride);
+        e(em, OP_I32_MUL, 0);
+        e(em, OP_I32_ADD, 0);
+        emit_enum_ref_walk_mem(em, el, false);
+        e(em, OP_LOCAL_GET, i);
+        e(em, OP_I32_CONST, 1);
+        e(em, OP_I32_ADD, 0);
+        e(em, OP_LOCAL_SET, i);
+        e(em, OP_BR, 0);
+        e(em, OP_END, 0);
+        frame_close(em);
+        e(em, OP_END, 0);
+        frame_close(em);
+        e(em, OP_END, 0);
+        em->m->funcs[wf.idx - ALEN(em->m->imports)].code = em->code;
+        em->m->funcs[wf.idx - ALEN(em->m->imports)].locals = em->locals;
+        return;
+    }
     // len@+16 is the block's BYTE length; cells = len >> 2 (rc
     // refs are one i32 lane each) — bounding the walk by the raw
     // byte length releases 4x the cells the buffer owns (defect 23)
@@ -933,7 +1038,11 @@ void emit_closure_prescan(Em *em) {
     em->slicebuf_walker = ++next_walker;
     em->need_slicebuf_walker = true;
     // the managed-element slice walker family (B7.5): one walker per
-    // recorded element kind, first-use order
+    // recorded element kind, first-use order (the checker records
+    // no enum kinds — the S1.3 CUT-3 deferral; when they join, the
+    // enum_has_managed predicate here and at the emission-side walk
+    // must stay ONE filter so the family the table counts is
+    // exactly the family the segments emit)
     em->slice_walker_ids = map_new();
     em->nslice_walkers = 0;
     if (g_ck && g_ck->slice_elem_list)

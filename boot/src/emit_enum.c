@@ -304,6 +304,209 @@ u32 enum_variant_count(Em *em, Ty *inst) {
     return decl ? (u32)ALEN(decl->u.enum_.variants) : 0;
 }
 
+// ---- the S1.3 conversion (CUT 1): the tag-dispatched ref walk -------------------
+//
+// Under the conversion an enum value's payload lanes own their +1s
+// (the constructor absorbs them): every COPY of the row retains its
+// managed payload lanes, every DEATH releases them — tag-dispatched,
+// because only the live variant's lanes are real (the others are
+// the ctor's zeros; releasing a zero rides the kernel's pool guard,
+// but skipping the dead variants is the walk's own law). Managed
+// payload kinds: struct refs (k.retain/k.release, the Shared twin
+// through k_keep_of/k_drop_of), buffers (sretain/srelease on the
+// pair's ptr lane), nested enums (the recursed walk — the nested
+// row parks tag-first at the field's lane offset). Weak and fn
+// payloads refuse at the layout (B7.5 part 3), so the walk never
+// meets them. Programs whose enums carry no managed payload emit
+// NOTHING at any conversion seat (the guard every site applies —
+// the byte law for the Option[i32] world).
+
+// does any variant of this instance carry a managed payload lane?
+bool enum_has_managed(Em *em, Ty *inst) {
+    Node *decl = enum_decl_of(em, inst);
+    if (!decl) return false;
+    usize nv = ALEN(decl->u.enum_.variants);
+    for (usize i = 0; i < nv; i++) {
+        VariantDef *v = &decl->u.enum_.variants[i];
+        usize nf = v->form == 1 ? ALEN(v->tuple_tys)
+                  : v->form == 2 ? ALEN(v->fields) : 0;
+        for (usize k = 0; k < nf; k++) {
+            Ty *ft = v->form == 1 ? v->tuple_tys[k] : v->fields[k].ty;
+            Ty *st = emit_subst(em, ft, decl, inst);
+            if (!st) continue;
+            if (ty_is_rc(em, st) || ty_is_buf(st)) return true;
+            if (st->kind == TY_APP && enum_decl_of(em, st)
+                && enum_has_managed(em, st)) return true;
+        }
+    }
+    return false;
+}
+
+// the conversion seat test: an enum whose copies retain and whose
+// deaths release (one lookup per site, the byte-law guard)
+bool ty_is_managed_enum(Em *em, Ty *t) {
+    return t && t->kind == TY_APP && enum_decl_of(em, t)
+           && enum_has_managed(em, t);
+}
+
+// one managed payload field's retain/release. In the SLOTS flavor
+// the field's lanes park at [base, base+ln): the managed value is
+// always the first lane (a struct ref's i32, a buffer's ptr). The
+// lane may sit in a WIDENED slot (a payload slot the variant
+// unification widened to i64/f64 — Json's Num widens slot 1 over
+// Str's ptr), so the read rides the lane-conv bridge to i32 (the
+// literal-lane bridge law — raw local.get would push a wide value
+// under an i32-typed kernel call and desync the stack). A retain
+// PRESERVES its argument — the +1 counts for the copy that just
+// left, so the reloaded value drops; a release consumes.
+static void enum_ref_walk_ctx(Em *em, Ty *inst, u32 base,
+                              ValType *row_lanes, bool retain);
+
+static void enum_ref_field(Em *em, Ty *ft, u32 base, ValType lane,
+                           ValType *lanes_from_base, bool retain) {
+    if (ty_is_rc(em, ft)) {
+        emit_slot_load_conv(em, base, lane, VT_I32);
+        e(em, OP_CALL, retain ? k_keep_of(ft) : k_drop_of(ft));
+        if (retain) e(em, OP_DROP, 0);
+        return;
+    }
+    if (ty_is_buf(ft)) {
+        emit_slot_load_conv(em, base, lane, VT_I32);
+        e(em, OP_CALL, retain ? k_ids.sretain : k_ids.srelease);
+        if (retain) e(em, OP_DROP, 0);
+        return;
+    }
+    if (ft->kind == TY_APP && enum_decl_of(em, ft))
+        enum_ref_walk_ctx(em, ft, base, lanes_from_base, retain);
+}
+
+// the walk proper; row_lanes is the ENCLOSING row's lane types at
+// [base..] when the row parks inside another value's slots (the
+// enclosing slots may be wider than this row's own lanes — the
+// unification widens by slot position); NULL = the row's own
+// slots (a top-level park, a tuple element, an array cell — the
+// no-widening shapes)
+static void enum_ref_walk_ctx(Em *em, Ty *inst, u32 base,
+                              ValType *row_lanes, bool retain) {
+    ELayout *E = elayout_of(em, inst, NULL);
+    if (!E || E->nslots <= 1) return;
+    if (!row_lanes) row_lanes = E->lanes;
+    Node *decl = E->decl;
+    usize nv = ALEN(decl->u.enum_.variants);
+    for (usize vi = 0; vi < nv; vi++) {
+        VariantDef *v = &decl->u.enum_.variants[vi];
+        usize nf = v->form == 1 ? ALEN(v->tuple_tys)
+                  : v->form == 2 ? ALEN(v->fields) : 0;
+        // the variant's managed fields with their lane offsets in
+        // the uniform row (slot 0 is the tag — always i32, never
+        // unified)
+        u32 lane_off = 0;
+        bool any = false;
+        for (usize k = 0; k < nf; k++) {
+            Ty *ft = E->vtys[vi][k];
+            u32 ln;
+            (void)payload_lanes(em, ft, &ln);
+            if (ft && (ty_is_rc(em, ft) || ty_is_buf(ft)
+                       || (ft->kind == TY_APP && enum_decl_of(em, ft)
+                           && enum_has_managed(em, ft)))) {
+                if (!any) {
+                    emit_slot_load_conv(em, base, row_lanes[0], VT_I32);
+                    e(em, OP_I32_CONST, (u64)vi);
+                    e(em, OP_I32_EQ, 0);
+                    ebtv(em, OP_IF);
+                    frame_open(em, 0, SYM_NONE);
+                    any = true;
+                }
+                enum_ref_field(em, ft, base + 1 + lane_off,
+                               row_lanes[1 + lane_off],
+                               &row_lanes[1 + lane_off], retain);
+            }
+            lane_off += ln;
+        }
+        if (any) {
+            e(em, OP_END, 0);
+            frame_close(em);
+        }
+    }
+}
+
+void emit_enum_ref_walk(Em *em, Ty *inst, u32 base, bool retain) {
+    enum_ref_walk_ctx(em, inst, base, NULL, retain);
+}
+
+// the memory flavor: the row's address on the stack (consumed).
+// The walk parks the address once; the tag loads from it; each
+// managed field's value loads at its row byte offset (managed
+// lanes are always i32 — refs, ptrs, and the nested row's tag).
+void emit_enum_ref_walk_mem(Em *em, Ty *inst, bool retain) {
+
+    ELayout *E = elayout_of(em, inst, NULL);
+    if (!E || E->nslots <= 1 || !enum_has_managed(em, inst)) {
+        e(em, OP_DROP, 0);   // the caller pushed the address
+        return;
+    }
+    u32 a = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_SET, a);
+    Node *decl = E->decl;
+    usize nv = ALEN(decl->u.enum_.variants);
+    for (usize vi = 0; vi < nv; vi++) {
+        VariantDef *v = &decl->u.enum_.variants[vi];
+        usize nf = v->form == 1 ? ALEN(v->tuple_tys)
+                  : v->form == 2 ? ALEN(v->fields) : 0;
+        u32 lane_off = 0;
+        bool any = false;
+        for (usize k = 0; k < nf; k++) {
+            Ty *ft = E->vtys[vi][k];
+            u32 ln;
+            ValType *fl = payload_lanes(em, ft, &ln);
+            if (ft && (ty_is_rc(em, ft) || ty_is_buf(ft))) {
+                if (!any) {
+                    e(em, OP_LOCAL_GET, a);
+                    e(em, OP_I32_LOAD, 0);
+                    e(em, OP_I32_CONST, (u64)vi);
+                    e(em, OP_I32_EQ, 0);
+                    ebtv(em, OP_IF);
+                    frame_open(em, 0, SYM_NONE);
+                    any = true;
+                }
+                e(em, OP_LOCAL_GET, a);
+                e(em, OP_I32_CONST,
+                  row_byte_offset(E->lanes, E->nslots, 1 + lane_off));
+                e(em, OP_I32_ADD, 0);
+                e(em, OP_I32_LOAD, 0);
+                e(em, OP_CALL, retain
+                   ? (ty_is_rc(em, ft) ? k_keep_of(ft) : k_ids.sretain)
+                   : (ty_is_rc(em, ft) ? k_drop_of(ft) : k_ids.srelease));
+                if (retain) e(em, OP_DROP, 0);
+            } else if (ft && ft->kind == TY_APP
+                       && enum_decl_of(em, ft)
+                       && enum_has_managed(em, ft)) {
+                if (!any) {
+                    e(em, OP_LOCAL_GET, a);
+                    e(em, OP_I32_LOAD, 0);
+                    e(em, OP_I32_CONST, (u64)vi);
+                    e(em, OP_I32_EQ, 0);
+                    ebtv(em, OP_IF);
+                    frame_open(em, 0, SYM_NONE);
+                    any = true;
+                }
+                e(em, OP_LOCAL_GET, a);
+                e(em, OP_I32_CONST,
+                  row_byte_offset(E->lanes, E->nslots, 1 + lane_off));
+                e(em, OP_I32_ADD, 0);
+                emit_enum_ref_walk_mem(em, ft, retain);
+            }
+            lane_off += ln;
+            (void)fl;
+        }
+        if (any) {
+            e(em, OP_END, 0);
+            frame_close(em);
+        }
+    }
+}
+
+
 u32 enum_row_nfields(Em *em, Ty *inst, usize vi) {
     Node *decl = enum_decl_of(em, inst);
     if (!decl || vi >= ALEN(decl->u.enum_.variants)) return 0;
@@ -783,6 +986,20 @@ void emit_match(Em *em, Node *n, bool want_value) {
             APUSH(em->scopes[em->nscopes - 1].ents, sek);
         }
     }
+    // the S1.3 conversion: a managed-payload enum scrutinee park
+    // owns its +1s (the read retained them); the parked row dies
+    // on EVERY match exit — the peek-keep ent law one kind wider
+    // (the divergence paths release through the cleanup walk, the
+    // fallthrough at the tail below, which pops the ent). A
+    // weak.get() scrutinee is the exception: the peek's keep IS
+    // the Some payload's +1 (the get absorbed it at the ctor), so
+    // the walk must not fire — the peek-keep release at the tail
+    // owns that death (032_weak_test's double-release regression)
+    bool enum_park = ty_is_managed_enum(em, st) && !peek_keep;
+    if (enum_park) {
+        ScopeEnt sek = { .loc = NULL, .slot = sb, .ty = st };
+        APUSH(em->scopes[em->nscopes - 1].ents, sek);
+    }
 
     // multi-slot results ride a result temp: wasm blocks declare at
     // most one inline result, so arms park into res and the match
@@ -865,14 +1082,18 @@ void emit_match(Em *em, Node *n, bool want_value) {
         e(em, OP_UNREACHABLE, 0);
     // the scrutinee's +1 dies here — for the kinds that READ with a
     // +1 (buffers retain between the pair's pushes; struct refs
-    // retain on read). Enum values ride borrows in 0.1.0 (their
-    // payload ownership is the parked walker-engine work): the
-    // scrutinee carries no +1, so releasing its payload would take
-    // an unowned reference — the freed payload then corrupts the
-    // next allocation (chained .get() over an enum with a struct
-    // payload trapped exactly there)
-    if (st && (ty_is_buf(st) || ty_is_rc(em, st)))
+    // retain on read; the S1.3 conversion's managed-payload enums
+    // through the tag-dispatched walk — never a weak.get() peek:
+    // the keep ent below owns that payload's death)
+    if (st && (ty_is_buf(st) || ty_is_rc(em, st) || enum_park))
         emit_value_release(em, st, sb);
+    // the enum park's ent pops with its tail release (the peek-keep
+    // pop law: the divergence paths already released through the
+    // cleanup walk — each path exactly once)
+    if (enum_park) {
+        Scope *ksc = &em->scopes[em->nscopes - 1];
+        if (ALEN(ksc->ents) > 0) arr_pop_(ksc->ents);
+    }
     // the weak.get() scrutinee's peek keep dies with the match on
     // the fallthrough too — and the ent planted at the retain seat
     // pops HERE, so the divergence paths (which already released
@@ -1081,6 +1302,10 @@ void emit_tuple_ix(Em *em, Node *n) {
         for (u32 k = 0; k < eln; k++) e(em, OP_LOCAL_GET, base + off + k);
         // a Shared element read takes its +1 atomically (§27-1)
         if (ty_is_rc(em, et)) e(em, OP_CALL, k_keep_of(et));
+        // the S1.3 conversion: an enum element read owns its
+        // payload +1s (the walk over the parked row)
+        if (ty_is_managed_enum(em, et))
+            emit_enum_ref_walk(em, et, base + off, true);
     }
 }
 
@@ -1183,11 +1408,16 @@ void emit_array_ix(Em *em, Node *n) {
         for (u32 q = 0; q < eln; q++) e(em, OP_LOCAL_GET, base + off + q);
         // a Shared element read takes its +1 atomically (§27-1)
         if (ty_is_rc(em, et)) e(em, OP_CALL, k_keep_of(et));
+        // the S1.3 conversion: an enum element read owns its
+        // payload +1s (the walk over the parked row)
+        if (ty_is_managed_enum(em, et))
+            emit_enum_ref_walk(em, et, base + off, true);
     }
 }
 
 // a[k] = v — the local binding's own slots take the element's lanes
-// (a borrow row: no old-cell release, the enum-row law)
+// (the S1.3 conversion: a managed-payload enum element's old row
+// releases before the new lanes move in)
 void emit_array_ix_store(Em *em, Node *lhs, Node *rhs) {
     Sem *rs = sem_of(lhs->u.index.recv);
     Ty *at = rs ? rs->ty : NULL;
@@ -1214,6 +1444,8 @@ void emit_array_ix_store(Em *em, Node *lhs, Node *rhs) {
     emit_expr(em, rhs);
     u32 v = new_slots_for(em, et);
     emit_store_local(em, v, et);
+    if (ty_is_managed_enum(em, et))
+        emit_enum_ref_walk(em, et, base + off, false);
     for (u32 j = 0; j < eln; j++) {
         e(em, OP_LOCAL_GET, v + j);
         e(em, OP_LOCAL_SET, base + off + j);

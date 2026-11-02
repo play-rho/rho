@@ -388,9 +388,12 @@ Layout *layout_of(Em *em, Node *decl, Module *home, Ty *inst) {
         u32 o = off;
         APUSH(L->offs, o);
         off += sz;
-        // enum fields are borrows (0.1.0): they contribute no
-        // walker work — only rc refs, buffers, and weak do
-        if (ty_is_rc(em, ft) || ty_is_buf(ft) || ft->kind == TY_WEAK)
+        // a managed field needs the walker: rc refs, buffers, weak
+        // views — and the S1.3 conversion's enum fields (the
+        // tag-dispatched payload walk joins the death walker; a
+        // no-payload enum field still borrows, emitting nothing)
+        if (ty_is_rc(em, ft) || ty_is_buf(ft) || ft->kind == TY_WEAK
+            || ty_is_managed_enum(em, ft))
             L->walker = 1;   // needs a walker (id assigned later)
     }
     // §24: a Drop impl seats the walker even when no field needs
@@ -1644,6 +1647,11 @@ void emit_expr(Em *em, Node *n) {
         // reading an rc binding copies: the expression owns +1
         // (a Shared binding's +1 rides the atomic twin — §27-1)
         if (t && ty_is_rc(em, t)) e(em, OP_CALL, k_keep_of(t));
+        // the S1.3 conversion: an enum binding read owns its
+        // payload +1s — the tag-dispatched retain over the source
+        // slots counts for the lanes just pushed
+        if (ty_is_managed_enum(em, t))
+            emit_enum_ref_walk(em, t, base, true);
         return;
     }
     case ND_BINARY: {
@@ -1968,6 +1976,10 @@ void emit_expr(Em *em, Node *n) {
                 e(em, OP_LOCAL_GET, b + 1);
             } else {
                 for (u32 k = 0; k < ln; k++) e(em, OP_LOCAL_GET, b + k);
+                // the S1.3 conversion: an enum field read owns its
+                // payload +1s (the walk over the parked row)
+                if (ty_is_managed_enum(em, fs->ty))
+                    emit_enum_ref_walk(em, fs->ty, b, true);
             }
         } else {
             e(em, OP_LOCAL_GET, p); e(em, OP_I32_CONST, off); e(em, OP_I32_ADD, 0);

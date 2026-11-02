@@ -23,6 +23,49 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+
+### Session 115 (2026-11-02 evening): the docs cut at the soft cap, then S1.3 CUT 1's boot road — the enum-payload conversion whole on the C compiler, two flight finds, and the elem-walker deferral to CUT 3
+
+Opened clean (session 114 committed everything). First commit:
+the DOCS CUT at the 1,400-line soft cap's approach —
+phase-w-production.md 1390 → 709 (the W.0.2.3h threads-wave
+records, 472 lines, and six W.weak landed cut records, 234,
+moved VERBATIM into two dated archives; byte-slice
+reconstruction proven against HEAD; the D3 docs guard green) —
+S13's own landing record needed the headroom.
+
+Then S1.3 CUT 1 (the W.weak row's enum-payload retirement, the
+inventory session 114 mapped). THE BOOT ROAD whole: the
+tag-dispatch helper (slots + memory flavors, every lane through
+the conv bridge — a unified-f64 payload slot pushes wide under
+an i32 kernel call otherwise), the copy seats (path/field/index
+reads, tuple/array projections, closure copy-in/read, the
+make-fill's per-cell retain), the death seats
+(emit_value_release's enum arm, the discard park, the
+store old-walks, the struct-walker's enum-field arm), and the
+scrutinee park on every exit (the peek-keep ent law widened).
+TWO FLIGHT FINDS: (1) the PEEK-KEEP DOUBLE RELEASE — a
+weak.get() scrutinee's payload +1 IS the peek's keep; the tail
+walk must not fire (032_weak_test's regression, fixed); (2) the
+ELEM-WALKER CORRUPTION — the []Enum slice-walker family corrupts
+at tree scale through json (props2 budget-exhausted, garbage
+tags in the encoder; stamped-empty green, the body verified
+line-correct) — REGISTERED FOR CUT 3 (the ladder's own
+placement of the Vec-element deaths; []Enum blocks free directly
+as today). Beside it: the TUPLE/ARRAY binding-death hole
+(managed elements never release at scope end, both roads,
+pre-existing) registered for CUT 3's family.
+
+ACCEPTANCE: the probe joins tests/lang/enum_payload_release_test
+(drops=1, bump 65712); the per-seat witness 7/7; census retain
+6→11 / release 6→20 over the copy-heavy fixture; canary
+re-pinned once (+128). TIERS: selftest 2277/0; suite 464/464
+(json + props2 green); batteries ir 11/11, native 36/36, stmt
+50/50, front 54/54, wasm 15/15, selfrun 29/29, floor 31/31, opt
+10/10, tail 24/24, inc 8/8, ckcache 17/17; fmt green. Self's
+low_* port rides the same session (the two-road cut's law).
+
+
 ### Session 108 (2026-10-31 night): N1.isl-lane CUT 3 — the walker-registration find closed at the layout law; the differential peeled the next layer
 
 Opened on session 107's uncommitted CUT 3 fix (the lay.rho

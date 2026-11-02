@@ -150,6 +150,14 @@ static void emit_assign_target(Em *em, Node *lhs) {
             e(em, OP_CALL, ft->kind == TY_WEAK ? k_ids.wrelease
                      : ty_is_buf(ft) ? k_ids.srelease
                                      : k_drop_of(ft));
+        } else if (ty_is_managed_enum(em, ft)) {
+            // the S1.3 conversion: the old enum row dies through
+            // the tag-dispatched walk (loaded from the field's
+            // memory before the new row stores over it)
+            e(em, OP_LOCAL_GET, p);
+            e(em, OP_I32_CONST, off);
+            e(em, OP_I32_ADD, 0);
+            emit_enum_ref_walk_mem(em, ft, false);
         }
         if (ft && slots_of_ty(em, ft) > 1) {
             emit_row_store(em, p, off, v, ft);
@@ -1638,6 +1646,16 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                     e(&em, OP_CALL, k_ids.wrelease);
                     continue;
                 }
+                // the S1.3 conversion: an enum-typed field's payload
+                // +1s die through the tag-dispatched walk over the
+                // field's row in the block (the walker-family join)
+                if (ty_is_managed_enum(&em, ft)) {
+                    e(&em, OP_LOCAL_GET, 0);
+                    e(&em, OP_I32_CONST, L->offs[fi]);
+                    e(&em, OP_I32_ADD, 0);
+                    emit_enum_ref_walk_mem(&em, ft, false);
+                    continue;
+                }
                 if (!ty_is_rc(&em, ft) && !ty_is_buf(ft)) continue;
                 e(&em, OP_LOCAL_GET, 0);
                 e(&em, OP_I32_CONST, L->offs[fi]);
@@ -1666,8 +1684,7 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         // same first-use order the ids were assigned
         if (g_ck && g_ck->slice_elem_list)
             for (usize i = 0; i < ALEN(g_ck->slice_elem_list); i++) {
-                emit_slice_elem_walker(&em,
-                                       g_ck->slice_elem_list[i]);
+                emit_slice_elem_walker(&em, g_ck->slice_elem_list[i]);
                 u32 fi = (u32)ALEN(em.m->imports)
                          + (u32)ALEN(em.m->funcs) - 1;
                 APUSH(el.func_idxs, fi);

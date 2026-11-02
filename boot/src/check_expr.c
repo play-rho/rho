@@ -190,6 +190,11 @@ void ck_record_slice_elem(Ck *c, Ty *elem) {
     if (!elem) return;
     bool cell = elem->kind == TY_SHARED || elem->kind == TY_ATOMIC;
     if (!cell && elem->kind != TY_APP) return;
+    // the S1.3 CUT-3 deferral rides here too: enum element kinds
+    // take no walker family seat yet (slice_walker_of refuses them
+    // whole — the family's flight corrupted through the stamped
+    // body; []Enum blocks free directly, payload +1s leaking as
+    // today, until CUT 3's walker-family join)
     if (!cell) {
         TypeSym *ts = ck_lookup_type(c, c->cur_mod, elem->u.app.name);
         if (ts && ts->decl->kind == ND_ENUM) return;
