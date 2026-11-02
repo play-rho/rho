@@ -1,0 +1,65 @@
+// spec: §1.1 — `==`/`!=` on managed-payload enums borrows both
+// operand rows for the compare, but every enum-valued expression
+// owns its payload +1s (the CUT-1 counting law): the parked rows'
+// own counts died at nobody's seat before this fixture — the
+// leaked retain pinned the payload's rc above 0 forever and the
+// Drop hook never ran (drops=0 where 2 were owed, both roads
+// byte-identically). The eq now releases both rows after the
+// result is computed; a non-managed eq emits nothing new (the
+// Option[i32] world's byte law).
+// probe: heap
+// exit: 0
+// out: eq
+// out: ne
+// out: drops=4
+// out: plain=1
+// out: drops again=6
+// out: heap: bump=66368
+struct Inner {
+  n: i32,
+}
+static mut drops: i32 = 0;
+impl Drop for Inner {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+fn main() -> i32 {
+  {
+    // binds as operands: the read's +1s die at the eq, the bind's
+    // own +1s at the scope end
+    let a: Option[Inner] = Option.Some(Inner { n: 1 });
+    let b: Option[Inner] = Option.Some(Inner { n: 1 });
+    if a == b {
+      printf("eq\n");
+    }
+    // literals as operands: the ctor-absorbed +1s die at the eq
+    if Option.Some(Inner { n: 2 }) != Option.Some(Inner { n: 3 }) {
+      printf("ne\n");
+    }
+  };
+  printf("drops={}\n", drops);
+  if drops != 4 {
+    return 1;
+  }
+  // the non-managed row: the eq result is right and the byte law
+  // holds (no walk emitted, no drop interference)
+  let p: Option[i32] = Option.Some(4);
+  let q: Option[i32] = Option.Some(4);
+  if p == q {
+    printf("plain=1\n");
+  }
+  // the read-then-die row: the leaked-retain signature would leave
+  // drops short of 2 here (the bind death releases the bind's own
+  // +1 only; the eq's leaked retain holds the other)
+  {
+    let c: Option[Inner] = Option.Some(Inner { n: 5 });
+    let d: Option[Inner] = Option.Some(Inner { n: 6 });
+    let _w = c == d;
+  };
+  printf("drops again={}\n", drops);
+  if drops != 6 {
+    return 2;
+  }
+  return 0;
+}

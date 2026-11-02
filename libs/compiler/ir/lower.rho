@@ -4023,6 +4023,15 @@ fn low_as(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
               // wasm road's bytes never move — the lane conv is
               // the identity on the tag's i32 lane
               let tag = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 0));
+              // the operand-park law (boot's emit_enum_as_tag twin):
+              // the parked row owns its payload +1s — the tag read
+              // is a borrow, the row's own counts die HERE, above
+              // the read-out tag; PEEK rows (w.get()) own nothing
+              if elay_has_managed(lw, el) {
+                if enum_eq_operand_owns(mut lw, e.expr1.get()) {
+                  low_enum_ref_walk(mut lw, b, el, false);
+                }
+              }
               return Val.Reg(tag);
             },
             _ => {
@@ -12762,6 +12771,33 @@ fn tuple_bind_pat(mut lw: Lower, p: Node, t: Ty, base: u32, tlanes: Vec[u32], of
     },
   }
 }
+// an eq operand's row owns its payload +1s unless the operand is a
+// peek: w.get() rows own nothing (the 032 masked-death law — the
+// get's Some is a PEEK under the wrc pin; the match scrutinee's
+// keep is the one owner). Every other enum-valued expression owns
+// its counts (the CUT-1 law — boot's enum_eq_operand_owns twin).
+fn enum_eq_operand_owns(mut lw: Lower, n: Node) -> bool {
+  if n.kind == NodeKind.Method && n.name == "get" && n.args.len() == 0 {
+    match n.lhs {
+      Option.Some(r) => {
+        match expr_ty(mut lw.ck, r, Option.None) {
+          Ty.Weak(_) => {
+            if lw.ck.err != "" {
+              lw.ck.err = "";
+            }
+            return false;
+          },
+          _ => {},
+        }
+        if lw.ck.err != "" {
+          lw.ck.err = "";
+        }
+      },
+      Option.None => {},
+    }
+  }
+  return true;
+}
 fn low_enum_eq(mut lw: Lower, e: Node, el: ELay, ne: bool) -> Val {
   let ot = expr_ty(mut lw.ck, e.lhs.get(), Option.None);
   if lw.ck.err != "" {
@@ -12794,13 +12830,28 @@ fn low_enum_eq(mut lw: Lower, e: Node, el: ELay, ne: bool) -> Val {
   if lw.err != "" {
     return Val.I64(0);
   }
-  if ne {
+  let res = if ne {
     // NOT b: eq-to-zero (ne-of-zero would be the identity on a
     // boolean — join values are 0/1)
     let nr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(b), Val.I64(0)));
-    return Val.Reg(nr);
+    nr
+  } else {
+    b
+  };
+  // the operand rows own their payload +1s (every enum-valued
+  // expression owns its counts — the CUT-1 law): the compare is a
+  // borrow off both rows, so the rows' own +1s die HERE, after the
+  // result is computed (boot's emit_enum_eq twin) — EXCEPT peek
+  // rows, which own nothing (the 032 law)
+  if elay_has_managed(lw, el) {
+    if enum_eq_operand_owns(mut lw, e.lhs.get()) {
+      low_enum_ref_walk(mut lw, lb, el, false);
+    }
+    if enum_eq_operand_owns(mut lw, e.rhs.get()) {
+      low_enum_ref_walk(mut lw, rb, el, false);
+    }
   }
-  return Val.Reg(b);
+  return Val.Reg(res);
 }
 // rows lb/rb of one layout → a bool register
 fn enum_row_eq(mut lw: Lower, lb: u32, rb: u32, el: ELay) -> u32 {

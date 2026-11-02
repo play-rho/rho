@@ -1193,6 +1193,16 @@ void emit_q(Em *em, Node *n) {
 // lanes — never the unified row (a mixed slot would compare raw
 // lanes, leaking addresses for parked string pairs). The span
 // compare lives in emit_eq.c over these accessors.
+// an eq operand's row owns its payload +1s unless the operand is a
+// peek: w.get() rows own nothing (the 032 masked-death law — the
+// get's Some is a PEEK under the wrc pin; the match scrutinee's
+// keep is the one owner). Every other enum-valued expression owns
+// its counts (the CUT-1 law).
+static bool enum_eq_operand_owns(Node *n) {
+    Sem *s = sem_of(n);
+    return !(s && s->builtin_weak_get);
+}
+
 void emit_enum_eq(Em *em, Node *n, bool ne) {
     Ty *et = sem_of(n->u.binary.l) ? sem_of(n->u.binary.l)->ty : NULL;
     Sem *hs = sem_of(n->u.binary.l);
@@ -1210,6 +1220,18 @@ void emit_enum_eq(Em *em, Node *n, bool ne) {
     for (u32 k = ns; k > 0; k--) e(em, OP_LOCAL_SET, rb + k - 1);
     emit_enum_span_eq(em, et, lb, rb, E->lanes);
     if (ne) e(em, OP_I32_EQZ, 0);
+    // the parked rows own their payload +1s (every enum-valued
+    // expression owns its counts — the CUT-1 law): the compare is
+    // a borrow off both rows, so the rows' own +1s die HERE, after
+    // the result is on the stack (the walk is stack-neutral — each
+    // release call consumes its own operand above the result) —
+    // EXCEPT peek rows, which own nothing (the 032 law above)
+    if (ty_is_managed_enum(em, et)) {
+        if (enum_eq_operand_owns(n->u.binary.l))
+            emit_enum_ref_walk(em, et, lb, false);
+        if (enum_eq_operand_owns(n->u.binary.r))
+            emit_enum_ref_walk(em, et, rb, false);
+    }
 }
 
 // ---- enum as i32 ------------------------------------------------------------------------
@@ -1224,6 +1246,12 @@ bool emit_enum_as_tag(Em *em, Node *n) {
     u32 b = new_slots_for(em, et);
     for (u32 k = ns; k > 0; k--) e(em, OP_LOCAL_SET, b + k - 1);
     e(em, OP_LOCAL_GET, b);              // the tag slot (payload stays parked)
+    // the parked row owns its payload +1s (the operand-park law the
+    // eq seat joined): the tag read is a borrow, the row's own
+    // counts die HERE, above the pushed tag. Peek rows (w.get())
+    // own nothing — the 032 law
+    if (ty_is_managed_enum(em, et) && enum_eq_operand_owns(n->u.as_.expr))
+        emit_enum_ref_walk(em, et, b, false);
     return true;
 }
 

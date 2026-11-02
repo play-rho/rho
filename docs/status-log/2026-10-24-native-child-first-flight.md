@@ -3,7 +3,8 @@
 **LIVE** — session 116 and later land here in ARRIVAL ORDER (the
 append convention sessions 101+ actually used). Covers the S1.3
 enum-payload conversion arc (the dispatch-tower proof, the boot
-road, the self-road port). Sessions 108–115 moved verbatim to
+road, the self-road port, the operand-park law). Sessions 108–115
+moved verbatim to
 [2026-10-31--11-02-read-arm-s13-boot.md](2026-10-31--11-02-read-arm-s13-boot.md)
 at the 2026-11-03 cut (the ~1,000-line protocol boundary, D1's
 law); sessions 101–107 to
@@ -23,6 +24,61 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+
+### Session 118 (2026-11-03): CUT 3's second half opens — THE OPERAND-PARK LAW lands (eq + as, both roads), self's enum `as` surface heals to parity
+
+Opened clean at 66cb392 (session 117 committed everything). The
+first flight of CUT 3's second half found a LIVE LEAK in the
+CUT-1-landed surface: `==` on managed-payload enums parked both
+operand rows (whose reads RETAIN under the conversion) and
+released NOTHING after the compare — the leaked retain pinned the
+payload's rc above 0 forever and the Drop hook never ran (probe:
+drops=0 where 2 were owed, byte-identically on both roads). THE
+LAW: an operand park consumes the row's own +1s — the eq releases
+both rows after the result is computed (the walk is stack-neutral
+above the pushed i32), PEEK-GATED: w.get() rows own nothing (the
+032 masked-death law — the get's Some is a peek under the wrc
+pin; the match scrutinee's keep is the one owner), so the gate
+skips them — weak_during_drop_test caught the ungated first cut
+RED (the drop ran inside the printf's argument evaluation,
+flipping the output order). THE SELF FLIGHT FIND: the first
+rho-side cut matched `NodeKind.Call` — but method calls parse as
+`NodeKind.Method`, so the peek gate never took and the battery's
+IN-PROCESS road over-released while the CLI check (exit-code
+only, output discarded) read green — the floor battery row was
+the one instrument that saw it; the fix is the one-word kind.
+BESIDE IT: the `as` seat joins the same law on BOTH roads (`x as
+i32` parks the row and pushes the tag — the row's +1s died at
+nobody's seat; boot AND self leaked, fixed with the same
+managed-gated, peek-gated walk over the parked row). HEALING THE
+PARITY GAP the first as-probe found: self's checker refused the
+whole instantiated-enum surface (`Option[Inner] as i32` — the old
+args-empty guard; boot accepts per the spec's "enum_value as i32
+yields the tag") — the guard drops to the EnumDecl check alone
+and the typarity leg re-pins 176/176; self's LOWERER already
+carried the tag-read row code, so the heal is the one guard plus
+the operand-park walk. ACCEPTANCE: tests/lang/enum_eq_release_
+test.rho (binds eq, literals ne, the non-managed byte-law row,
+the read-then-die row) and tests/lang/enum_as_release_test.rho
+(the tag-cast row) GREEN BOTH ROADS. TIERS (the gate GREEN
+whole): selftest 2277/0; boot suite 467/467 (both fixtures'
+rows); the floor battery 34/34 (the weak rows re-verified through
+the in-process road after the gate fix); typarity 176/176;
+battery_ir 11/11, irgen 7/7, native 36/36; seed.wasm HOLDS (the
+canary seed carries no managed-enum eq); the seed.self pin HOLDS
+at dba3cf17… (a false re-pin was caught and reverted — the leg-2f
+canary is zz_canary over tests/canary/seed.rho, NOT the selfcli
+mirror; the seed program carries no managed-enum eq either); vtag
+re-keyed (9668332565083028946 at the landing). THE CUT 3 REGISTER
+after this flight: the tuple/array inline-aggregate conversion
+(the spec's law-6 revisit — type-system still speaks the
+pre-S1.3 borrow law and hands the revisit to "the walker-engine
+work for all inline aggregates alike"; the seats are sited: reads
+retain (path/field/index/projections), deaths release (scope
+ends, param deaths, overwrites, discards, scrutinee parks), the
+array-rep fill's per-cell retain, the eq operand rows) — the
+WALKER family ([]Enum elem-walker root, []Tuple cells, struct
+tuple-fields) stays the registered second half beside it.
 
 ### Session 117 (2026-11-03 night): S1.3 CUT 1's self road LANDED whole — the port rebuilt seat-paired, the registered corruption never appeared, the JOIN POP LAW and a stale-vtag find fixed live
 

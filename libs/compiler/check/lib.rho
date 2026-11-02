@@ -766,10 +766,14 @@ pub fn expr_ty(mut ck: Ck, e: Node, want: Option[Ty]) -> Ty {
         if ty_is_float(t0) && (ty_is_float(t) || ty_is_int(t)) {
           ok = true;
         }
-        // enum as i32: the tag (declared order)
+        // enum as i32: the tag (declared order) — any enum
+        // INSTANCE, generic or not (boot's law; the instance's
+        // uniform row carries the tag at slot 0 either way — the
+        // old args-empty guard refused Option[..] whole, a parity
+        // gap the typarity leg pinned)
         match t0 {
-          Ty.App(name0, args0) => {
-            if len(args0) == 0 && same(t, Ty.I32) {
+          Ty.App(name0, _) => {
+            if same(t, Ty.I32) {
               match lookup_type(ck, ck.cur_mod, name0) {
                 Option.Some(ts) => {
                   if ts.decl.kind == NodeKind.EnumDecl {

@@ -968,6 +968,49 @@ TODO items (in rough value order, none scheduled yet):
       + floor 34/34; seed.self re-pinned at the join (sha
       2912eb48…, double-build deterministic), seed.wasm HOLDS;
       vtag re-keyed (113619283426086184).]
+      [THE OPERAND-PARK LAW (session 118, 2026-11-03) — CUT 3's
+      second half opens with the consumer seats CUT 1 never
+      owned. THE FIND (live, both roads byte-identically): `==`
+      on managed-payload enums parked both operand rows — whose
+      reads RETAIN under the conversion — and released NOTHING
+      after the compare; the leaked retain pinned the payload's
+      rc above 0 forever (probe: drops=0 where 2 owed, the Drop
+      hook never ran). THE LAW: an operand park consumes the
+      row's own +1s — the eq (and `as`, whose parked row leaked
+      the same way on BOTH roads) releases after the result,
+      PEEK-GATED: w.get() rows own nothing (the 032 law — the
+      get's Some is a peek under the wrc pin; the match
+      scrutinee's keep is the one owner). TWO FLIGHT FINDS: (1)
+      the ungated first cut flipped weak_during_drop_test's
+      output order (the drop fired inside the printf's argument
+      evaluation); (2) self's peek gate first matched
+      NodeKind.Call — method calls parse as NodeKind.Method, so
+      the gate never took; the CLI check (exit-code only, output
+      discarded) read green while the floor battery's in-process
+      row was the one instrument that saw the over-release — the
+      one-word fix. THE PARITY HEAL beside it: self's checker
+      refused the whole instantiated-enum `as` surface (the old
+      args-empty guard; the spec says "enum_value as i32 yields
+      the tag") — dropped to the EnumDecl check, typarity
+      176/176 re-pinned, self's lowerer already carried the
+      tag-read row. ACCEPTANCE: enum_eq_release_test (binds eq,
+      literals ne, the byte-law row, the read-then-die row) +
+      enum_as_release_test GREEN both roads; the gate GREEN
+      whole (selftest 2277/0, suite 467/467, floor 34/34,
+      typarity 176/176); seed.wasm and seed.self both HOLD
+      (dba3cf17… — a false mirror re-pin was caught by leg 2f
+      and reverted: the leg's canary is zz_canary over the seed,
+      never the selfcli mirror); vtag 9668332565083028946. THE
+      REGISTER for the arc's next cuts, sited and probed: the
+      TUPLE/ARRAY inline-aggregate conversion (the spec's law-6
+      revisit — reads retain, deaths release, the array-rep
+      fill's per-cell retain, the eq operand rows; RED probes
+      live at every seat: binds leak, params leak, overwrites
+      leak, self's projections over-free bare rc lanes, the rep
+      fill serves N cells from one +1) and the WALKER family
+      ([]Enum elem-walker root — slice_walker_of's own deferral
+      comment; []Tuple cells carry no walker id; struct
+      tuple-fields set no walker flag).]
 - [ ] **W.ffi-native (0.4.0, rides W.register's #[repr(C)]) — THE
   NATIVE C-ABI LANE**: W.R10 landed the wasm road's host FFI; the
   native road has none. Rides `#[repr(C)]` (already ordered in

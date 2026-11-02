@@ -1,0 +1,35 @@
+// spec: §type-system 90 — `enum_value as i32` yields the tag; the
+// operand row owns its payload +1s (the operand-park law the eq
+// seat joined), so the tag read — a borrow — must leave the parked
+// row's own counts dead at the seat: before this fixture the row
+// leaked whole (the leaked retain pinned rc above 0 and the bind
+// death's release never reached 0 — drops=0 where 1 was owed).
+// The self road joins the surface at this landing (the old
+// args-empty guard refused instantiated enums whole — a parity
+// gap the typarity leg pinned; both roads now release the row.
+// probe: heap
+// exit: 0
+// out: k=1
+// out: drops=1
+// out: heap: bump=65840
+struct Inner {
+  n: i32,
+}
+static mut drops: i32 = 0;
+impl Drop for Inner {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+fn main() -> i32 {
+  {
+    let a: Option[Inner] = Option.Some(Inner { n: 1 });
+    let k = a as i32;
+    printf("k={}\n", k as i64);
+  };
+  printf("drops={}\n", drops);
+  if drops != 1 {
+    return 1;
+  }
+  return 0;
+}
