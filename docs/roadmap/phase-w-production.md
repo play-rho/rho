@@ -805,6 +805,31 @@ TODO items (in rough value order, none scheduled yet):
   driver/lib.rho — "the debug verbs H1.14 owes" — wiring it to
   the selfcli request channel is the re-flight's first tool
   move). Reverted green again; the tree stands at commit 4.]
+  [THE ROOT FOUND (the re-flight's second pass, with dump-ir
+  live): THE IRGEN'S BLOCK-NESTING ACCOUNTANCY. The evidence
+  chain: the SSA is BALANCED (the bag fixture's runtime path
+  retains 2 / releases 2, the slice never freed early — the
+  counting trace clean); the WAT diff pristine-vs-port shows the
+  port's fn head grows SIX nested blocks and the br_table 10→16
+  arms, with the pre-existing dispatch's scratch writes and br
+  depths shifted (an arm's `const 5; local.set 0; br 9` becomes
+  `const 1; local.set 0; br 16`) — one branch lands on the wrong
+  arm and the wrong block's value prints (is[0] = the selector
+  11). The irgen lowers every IR block as a wasm block at the
+  fn head with a shared scratch + br_table dispatch; INSERTED
+  blocks (the walk's diamonds) shift the accounting and some
+  pre-existing branch's depth or index misses. THE FIX SHAPE:
+  the irgen's depth/index derivation for dynamically inserted
+  blocks (a real irgen row — every program rides it, so the fix
+  needs its own flight with the corpus behind it). THREE LAWS
+  the flight banked beside it: the JOINLESS walk shape (no phi,
+  no shared-scratch contention), the JOIN POP LAW (the match's
+  join retires its keep entries — nkeeps = keep_base — or a
+  later return re-emits the release: the triple-release the
+  first pass hunted), and THE BUF2 DST ROW LAW (emit_at into the
+  2-lane row — a bare emit's dst+1 write clobbers the neighbor
+  vreg). The instrument (dump-ir) is commit 6; the tree stands
+  green.]
 - [ ] **W.ffi-native (0.4.0, rides W.register's #[repr(C)]) — THE
   NATIVE C-ABI LANE**: W.R10 landed the wasm road's host FFI; the
   native road has none. Rides `#[repr(C)]` (already ordered in
