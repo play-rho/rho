@@ -301,6 +301,7 @@ ok   file:tests/lang/enum_elements_test.rho
 ok   file:tests/lang/enum_instance_payload_lane_test.rho
 ok   file:tests/lang/enum_lanes_test.rho
 ok   file:tests/lang/enum_param_field_test.rho
+ok   file:tests/lang/enum_payload_release_test.rho
 ok   file:tests/lang/eprintf_test.rho
 ok   file:tests/lang/eq_memo_leak_test.rho
 ok   file:tests/lang/escapes_test.rho
@@ -462,4 +463,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-464/464 passed
+465/465 passed

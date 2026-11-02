@@ -740,6 +740,55 @@ TODO items (in rough value order, none scheduled yet):
   ir 11/11, native 36/36, stmt 50/50, front 54/54, wasm 15/15,
   selfrun 29/29, floor 31/31, opt 10/10, tail 24/24, inc 8/8,
   ckcache 17/17; fmt fixpoint green.]
+  [CUT 1's SELF ROAD FLOWN AND REVERTED GREEN (session 115's
+  window tail, 2026-11-03) — the port is SITED and the findings
+  registered for its own flight. THE PORT (lower.rho whole, all
+  sites): the helper pair — low_enum_ref_walk over a vreg-parked
+  row and low_enum_ref_walk_mem over an address (the hash_fold_row
+  diamond as the emission shape; every lane read bridged through
+  SlotGet/SlotSet's own kf→kt law — a variant-unified f64 slot
+  never rides a ref-typed op) — plus the seats: the low_path
+  read, low_field's row load, low_index's element read, the
+  tuple/array projections, low_discard_val, BOTH bind-death
+  replays (pop_scope_effects + the fn epilogue), the local
+  overwrite, the field/element/array store old-releases, the
+  make-fill's per-cell retain, and cap_store's capture retain.
+  THE SCRUTINEE: the peek-keep stack widened one kind (KeepEnt
+  gains ety — an enum park releases tag-dispatched at the join
+  and every divergence path through emit_peek_releases's walk
+  arm, never a peek scrutinee — boot's 032 law held green on
+  self). THE GREENS at the revert point: the probe drops=1 BOTH
+  ROADS; D1/D2/C6/C7 seats; 032_weak_test; the self canary
+  builds; selftest 2277/0 and the suite 465/465 on the reverted
+  tree. THE TWO ROOTS the revert rides (the no-half-conversion
+  law — a corrupting landing is worse than a registered gap):
+  (1) THE MATCH-CFG CORRUPTION — a BUF-payload enum (Bag's
+  []i32, enumstr2's strings) through a match-heavy program reads
+  WRONG LANES (is[0] printed the dispatch selector, 11 vs 10 —
+  the pristine road green); the Buf2-op dst row law was found
+  (a Retain on a Buf2 temp must emit_at the 2-lane row — a bare
+  emit parks one reg and the dst+1 write clobbers the neighbor
+  vreg) and fixed, but the corruption persisted — the walk's
+  diamonds interleave the match's br_table arm chain, a CFG seam
+  the window could not fly; (2) THE REGISTRY-ORDER SUSPICION —
+  the seat guard's elay_of_ty_w resolves layouts at sites the
+  old road never resolved, shifting the es registration order
+  (session 108's entries-image law class) — the guard needs a
+  lookup-only probe (no registration side effect) or the
+  id-assignment must be proven site-order-invariant. BESIDE
+  THEM: THE COMPILE-COST LAW — the walk-at-every-exit (the keeps
+  law, boot's ent twin) balloons interpreted compiles of
+  enum-heavy programs (json and props2 through the self road
+  exhausted 2^33-2^34 fuel where the pristine road compiles in
+  seconds) — the shared-release-thunk shape is the registered
+  remedy candidate (one helper fn per enum kind, the exit paths
+  call it). THE NEXT FLIGHT'S SHAPE: the sites are done and
+  green in isolation; land (a) the CFG seam (the match lowering's
+  block accounting around inserted diamonds), (b) the pure
+  guard, (c) the release thunk — then the walker-family joins
+  (the deferred WEnumRel act: lay + irser + the wasm irgen + the
+  NATIVE walker codegen in driver/lib.rho) ride with CUT 3's
+  elem-walker investigation whole.]
 - [ ] **W.ffi-native (0.4.0, rides W.register's #[repr(C)]) — THE
   NATIVE C-ABI LANE**: W.R10 landed the wasm road's host FFI; the
   native road has none. Rides `#[repr(C)]` (already ordered in

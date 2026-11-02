@@ -62,8 +62,22 @@ ACCEPTANCE: the probe joins tests/lang/enum_payload_release_test
 re-pinned once (+128). TIERS: selftest 2277/0; suite 464/464
 (json + props2 green); batteries ir 11/11, native 36/36, stmt
 50/50, front 54/54, wasm 15/15, selfrun 29/29, floor 31/31, opt
-10/10, tail 24/24, inc 8/8, ckcache 17/17; fmt green. Self's
-low_* port rides the same session (the two-road cut's law).
+10/10, tail 24/24, inc 8/8, ckcache 17/17; fmt green.
+
+THE SELF ROAD followed whole (the two-road cut's law): the port
+seated every site (the walk helpers, the reads, the deaths, the
+stores, the widened keep stack, the fill, the captures) and the
+probe went GREEN on both roads — but a BUF-payload enum through
+a match-heavy program read wrong lanes (enumstr2: is[0] printed
+the dispatch selector), a CFG seam between the walk's diamonds
+and the match's br_table chain; beside it the registry-order
+suspicion (the guard's layout resolution shifts the es order)
+and the compile-cost law (the walk-at-every-exit balloons
+interpreted compiles of enum-heavy programs — json exhausted
+2^34 fuel). REVERTED GREEN per the no-half-conversion law —
+the port, the greens, the roots, and the next flight's shape
+registered in the row (selftest 2277/0 and suite 465/465 on the
+reverted tree).
 
 
 ### Session 108 (2026-10-31 night): N1.isl-lane CUT 3 — the walker-registration find closed at the layout law; the differential peeled the next layer
