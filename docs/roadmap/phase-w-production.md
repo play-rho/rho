@@ -789,6 +789,22 @@ TODO items (in rough value order, none scheduled yet):
   (the deferred WEnumRel act: lay + irser + the wasm irgen + the
   NATIVE walker codegen in driver/lib.rho) ride with CUT 3's
   elem-walker investigation whole.]
+  [THE JOINLESS LAW, found on the re-flight (session 115's
+  window tail): the self irgen lowers a 2-predecessor JOIN as a
+  scratch write + br_table (ONE shared fn-level scratch — the
+  match's arm dispatch rides it too), so an inserted diamond
+  with a join competes for the scratch — the walk is JOINLESS by
+  construction (no phi to carry: the release body falls into the
+  skip block, nxt carries on; hash_fold_row keeps its join only
+  because the accumulator is a real phi). FLOWN: the joinless
+  restructure reads clean in the wat (the bag fixture's arm
+  chain) but the runtime over-release PERSISTED past it (the
+  slice block freed early and reused — the len lane reads
+  correct, the data word does not) — the counting structure
+  itself needs the IR dump's eyes (dump_ir exists un-wired in
+  driver/lib.rho — "the debug verbs H1.14 owes" — wiring it to
+  the selfcli request channel is the re-flight's first tool
+  move). Reverted green again; the tree stands at commit 4.]
 - [ ] **W.ffi-native (0.4.0, rides W.register's #[repr(C)]) — THE
   NATIVE C-ABI LANE**: W.R10 landed the wasm road's host FFI; the
   native road has none. Rides `#[repr(C)]` (already ordered in
