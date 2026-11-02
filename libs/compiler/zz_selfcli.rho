@@ -377,6 +377,24 @@ fn main() -> i32 {
           },
         }
       }
+      // dump-ir (the S1.3 re-flight's instrument — the debug verb
+      // H1.14 owed): lower every fn and print the SSA text; the
+      // optional second path-arg is the pass to stop after
+      // ("fold" prints post-fold); refusals print as named notes
+      if verb == "dump-ir" {
+        if npaths < 1 {
+          eprintf("rho-self: dump-ir takes a path\n");
+          return 2;
+        }
+        let after = if npaths > 1 {
+          live[1]
+        } else {
+          ""
+        };
+        let out = driver.dump_ir(live[0], after);
+        printf("{}\n", out);
+        return 0;
+      }
       eprintf("rho-self: unknown verb '{}'\n", verb);
       return 2;
     },
