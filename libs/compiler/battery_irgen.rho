@@ -31,7 +31,6 @@ use ir.IrOp;
 use ir.BinKind;
 use ir.CmpKind;
 use std.collections.Vec;
-
 // gen + write + load one fn; any refusal is the row's own failure
 fn tower_load(mut f: IrFunc) -> WModule {
   let mut funcs: Vec[IrFunc] = Vec.default();
@@ -54,7 +53,6 @@ fn tower_load(mut f: IrFunc) -> WModule {
   }
   return wmod_new();
 }
-
 // run "main" with one i32 arg, answer its i32 result
 fn tower_run(ld: WModule, arg: u64) -> i32 {
   let mut args: Vec[u64] = Vec.default();
@@ -65,7 +63,6 @@ fn tower_run(ld: WModule, arg: u64) -> i32 {
   }
   return (r.results.get(0).get() as u32) as i32;
 }
-
 test "tower: an arm chain with a diamond threaded mid-chain" {
   // main(sel): a match-style BrIf chain over sel; arm 1 routes
   // through an APPENDED diamond block (a param, a transform, a
@@ -120,7 +117,6 @@ test "tower: an arm chain with a diamond threaded mid-chain" {
   assert(tower_run(ld, 3) == 400);
   assert(tower_run(ld, 99) == 400);
 }
-
 test "tower: sixteen blocks, diamonds on every other arm (the 10->16 seam)" {
   // the re-flight's corrupted fn grew six blocks past ten; this row
   // builds a 17-block CFG (a 7-arm chain, arm bodies with diamonds
@@ -198,7 +194,6 @@ test "tower: sixteen blocks, diamonds on every other arm (the 10->16 seam)" {
   // out of range: -1*1000 + sel
   assert(tower_run(ld, 9) == -991);
 }
-
 test "tower: a loop whose back-edge rides through an inserted diamond" {
   // main(n): sum 1..n, but the latch's back-edge routes through an
   // appended diamond that bumps the accumulator by 2 per iteration
@@ -246,7 +241,6 @@ test "tower: a loop whose back-edge rides through an inserted diamond" {
   assert(tower_run(ld, 5) == 25);
   assert(tower_run(ld, 10) == 75);
 }
-
 test "tower: a diamond feeding the param'd header (the self-tail shape)" {
   // main(n): counts n to 0 by re-entering a PARAM'D header block
   // through an appended diamond (TCO's br-to-entry rebind, the
@@ -282,7 +276,6 @@ test "tower: a diamond feeding the param'd header (the self-tail shape)" {
   assert(tower_run(ld, 4) == 12);
   assert(tower_run(ld, 7) == 21);
 }
-
 test "tower: nested tag-compare walks under a match arm (the S1.3 shape)" {
   // An arm body hosting a FOUR-level tag-compare chain (the walk
   // helper's diamond family), each level an appended compare block
@@ -368,7 +361,6 @@ test "tower: nested tag-compare walks under a match arm (the S1.3 shape)" {
   assert(r2.ok);
   assert((r2.results.get(0).get() as u32) as i32 == -7);
 }
-
 test "tower: early returns inside the chain before the join" {
   // arms 0..1 return early from inside the chain; arms 2..3 join —
   // the dual-path tail shape the census law registers
@@ -400,7 +392,6 @@ test "tower: early returns inside the chain before the join" {
   assert(tower_run(ld, 2) == 43);
   assert(tower_run(ld, 8) == -3);
 }
-
 test "tower: determinism — the same fn lowers byte-identically twice" {
   let mut f = ir.func_new("tower.main", IrTy.I32, false);
   let sel = f.param(IrTy.I32);
