@@ -37,6 +37,8 @@ not session logs — entries do NOT land here:
 
 | file | span | lines | what it holds |
 | --- | --- | ---: | --- |
+| [`2026-10-27--11-02-weak-cut-records.md`](status-log/2026-10-27--11-02-weak-cut-records.md) | 2026-10-27 … 11-02 | 250 | the W.weak row's landed cut records (CUT 1 the audit + fixtures, CUT 2(a-1) weak.none + the zero-safety law, SHAPE (ii) the weak.from deferral, the peek-keep hole, the set-hole + the stride fix, the read-arm whole) — moved verbatim at the 1,400-line soft cut, session 115 |
+| [`2026-10-08--10-19-w-0-2-3h-threads-records.md`](status-log/2026-10-08--10-19-w-0-2-3h-threads-records.md) | 2026-10-08 … 10-19 | 482 | the W.0.2.3h threads wave's landed records (the docs-first settle, h2 the checker surface, h3 the concurrent test protocol, h4 the wasi-threads profile whole — the atomic family, the spawn anchors, the allocator lock, the canary regen) — moved verbatim at the 1,400-line soft cut, session 115 |
 | [`2026-10-24--10-27-fn2-arc-record.md`](status-log/2026-10-24--10-27-fn2-arc-record.md) | 2026-10-24 … 10-27 | 1009 | the Fn2 seat arc's landed record (sessions 88–94: the first native child's flight, its six latent defects, the memory wall) — moved verbatim at the 1,400-line soft cut, session 97 |
 
 | [`2026-10-13--10-21-n1.0-record.md`](status-log/2026-10-13--10-21-n1.0-record.md) | 2026-10-13 … 10-21 | 792 | the N1.0 row's post-D2 landed record (the regrew body moved verbatim at the 1,400-line soft cut, session 78's review) |
