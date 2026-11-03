@@ -4,19 +4,19 @@
 // collector is ever promised; the weak back-edge is the language's
 // own cycle breaker, pinned by weak_cycle_test beside this row).
 // The heap-bump probe is the red witness: ten pairs, the bump of
-// ten (the weak twin's bump is one). The bump pin is the BOOT
-// road's number; the self road's twin (67744) rides the battery
-// row (the Vec-buffer divergence, weak_cycle_test's note).
+// ten (the weak twin's bump is one). The bump pin is BOTH roads'
+// number — the roads converge on this shape (the self twin rides
+// the battery row; the kids edge rides Option, the S1.3 ownership
+// law that retired the Vec construction hole).
 // probe: heap
 // exit: 0
 // out: parents=0 children=0
-// out: heap: bump=68224
-use std.collections.Vec;
+// out: heap: bump=66624
 struct Child {
   parent: Parent,
 }
 struct Parent {
-  kids: Vec[Child],
+  kids: Option[Child],
   n: i32,
 }
 static mut parents: i32 = 0;
@@ -32,9 +32,9 @@ impl Drop for Child {
   }
 }
 fn pair(n: i32) -> i32 {
-  let mut p = Parent { n: n, kids: Vec.default() };
+  let mut p = Parent { n: n, kids: Option.None };
   let c = Child { parent: p };
-  p.kids.push(c);
+  p.kids = Option.Some(c);
   return p.n;
 }
 fn main() -> i32 {

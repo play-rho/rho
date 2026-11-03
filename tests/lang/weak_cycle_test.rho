@@ -2,23 +2,22 @@
 // every pair DIES (rc reaches 0 through the weak view — the Drop
 // hooks count the deaths) and the allocator reclaims both blocks
 // (rc AND wrc at 0, the §1.1 gate; the heap-bump probe witnesses
-// the reuse: ten iterations, the bump of one). The Vec is the
-// zero-safe hole the cycle's construction needs (Option fields
-// leak their payloads today — the enum-row defect, named in the
-// W.weak cut-1 record). The bump pin is the BOOT road's number;
-// the self road's twin (66448) rides the battery row — the two
-// roads' Vec buffers diverge by a pre-existing 48-byte emitter
-// difference (the vec_only probe, W.weak cut-1 record).
+// the reuse: ten iterations, the bump of one). The kids edge
+// rides Option — the single-child shape the S1.3 enum-row
+// ownership law made sound (a managed-payload enum field dies
+// through the parent's walker, the W.weak cut-1 defect closed),
+// retiring the Vec construction hole. The bump pin is BOTH
+// roads' number — the roads converge on this shape (the self
+// twin rides the battery row; no Vec buffer, no divergence).
 // probe: heap
 // exit: 0
 // out: parents=10 children=10
-// out: heap: bump=66496
-use std.collections.Vec;
+// out: heap: bump=65760
 struct Child {
   parent: weak[Parent],
 }
 struct Parent {
-  kids: Vec[Child],
+  kids: Option[Child],
   n: i32,
 }
 static mut parents: i32 = 0;
@@ -34,9 +33,9 @@ impl Drop for Child {
   }
 }
 fn pair(n: i32) -> i32 {
-  let mut p = Parent { n: n, kids: Vec.default() };
+  let mut p = Parent { n: n, kids: Option.None };
   let c = Child { parent: weak.from(p) };
-  p.kids.push(c);
+  p.kids = Option.Some(c);
   return p.n;
 }
 fn main() -> i32 {
