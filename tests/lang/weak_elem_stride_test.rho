@@ -10,6 +10,11 @@
 // 1 and 2: pushed views read back their own targets, a set at
 // index 1 replaces exactly that view (the old one releases, the
 // neighbors stand), and the reads stay dead/alive as pinned.
+// The bump pin is BOTH roads' number — the null empty slice
+// (the Vec.default() construction's buf field) cures boot to
+// self's law, the roads converged (the self twin rides the
+// battery row).
+// probe: heap
 // exit: 0
 // out: i1=22
 // out: i2=33
@@ -17,8 +22,7 @@
 // out: n0-still-alive
 // out: n2-alive 33
 // out: drops=1
-// out: heap: bump=66992
-// probe: heap
+// out: heap: bump=66944
 use std.collections.Vec;
 struct Inner {
   n: i32,

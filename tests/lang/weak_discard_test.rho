@@ -4,12 +4,15 @@
 // it — the read must not unpin the stored view (the scrutinee
 // row's own shape at the discard seat), and the null-view row
 // (a discarded read of the none element) exercises the zero
-// handle's guards through the same lane.
+// handle's guards through the same lane. The bump pin is BOTH
+// roads' number — the null empty slice (the Vec.default()
+// construction's buf field) cures boot to self's law, the roads
+// converged (the self twin rides the battery row).
+// probe: heap
 // exit: 0
 // out: pin-held
 // out: drops=3
-// out: heap: bump=66240
-// probe: heap
+// out: heap: bump=66192
 use std.collections.Vec;
 struct Inner {
   n: i32,

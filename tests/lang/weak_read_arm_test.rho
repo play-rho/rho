@@ -8,15 +8,20 @@
 // the target's death reclaimed the block through the open gate,
 // a later printf recycled it, and the next read answered SOME
 // with the recycler's bytes. The churn allocations here hold that
-// door open on both roads.
+// door open on both roads. The bump pin is the BOOT road's
+// number; the self twin (66672) rides the battery row — the
+// roads' residual 48 is the struct-literal representation seat
+// (boot boxes every whole-binding literal overwrite, self keeps
+// the lane row inline — the registered seat-B follow-on, beside
+// the null-empty-slice cure that took this fixture's other 48).
+// probe: heap
 // exit: 0
 // out: e0-none
 // out: e1-alive 6
 // out: elem-pin-held
 // out: field-pin-held
 // out: bind-pin-held
-// out: heap: bump=66768
-// probe: heap
+// out: heap: bump=66720
 use std.collections.Vec;
 struct Inner {
   v: i32,

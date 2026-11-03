@@ -272,6 +272,7 @@ ok   file:tests/eq/slotwise_test.rho
 ok   file:tests/inc/const_edit_test.rho
 ok   file:tests/inc/shape_edit_test.rho
 ok   file:tests/inc/sig_edit_test.rho
+ok   file:tests/lang/agg_return_audit_test.rho
 ok   file:tests/lang/anchor_shadow_test.rho
 ok   file:tests/lang/arith_test.rho
 ok   file:tests/lang/array_test.rho
@@ -297,6 +298,7 @@ ok   file:tests/lang/discard_release_test.rho
 ok   file:tests/lang/drop_generic_test.rho
 ok   file:tests/lang/drop_panic_test.rho
 ok   file:tests/lang/drop_test.rho
+ok   file:tests/lang/empty_slice_null_test.rho
 ok   file:tests/lang/enum_as_release_test.rho
 ok   file:tests/lang/enum_elements_test.rho
 ok   file:tests/lang/enum_eq_release_test.rho
@@ -471,4 +473,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-473/473 passed
+475/475 passed

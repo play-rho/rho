@@ -927,6 +927,22 @@ void emit_slice_lit(Em *em, Node *n) {
     Ty *el = res ? res->u.elem : NULL;
     u32 cnt = (u32)ALEN(n->u.elems);
     u32 sz = el ? elem_width(em, el) : 4;
+    // THE NULL EMPTY SLICE (self's memory-wall law, carried home —
+    // the 48-byte Vec buffer divergence's seat): a zero-length
+    // literal owns no block. The (0, 0) pair rides two const lanes
+    // and every boundary's zero guard owns the null ptr —
+    // sretain/srelease test the pooltop bound first (a pool ptr
+    // no-ops), a length-0 walk loops zero times, a length-0 span
+    // never reads its base. No buf_alloc, no walker stamp: no
+    // block exists to carry one, and the walker TABLE stays
+    // prescan-driven (a program with no empty literal builds the
+    // exact bytes it always did). Every Vec.default()/Map.default()
+    // field stops paying a counted block per construction.
+    if (cnt == 0) {
+        e(em, OP_I32_CONST, 0);
+        e(em, OP_I32_CONST, 0);
+        return;
+    }
     // byte-sized allocation (buf_alloc takes bytes, not elements)
     u32 nbytes = cnt * sz;
     e(em, OP_I32_CONST, nbytes);

@@ -6,12 +6,18 @@
 // gate (memory reusable only when rc AND wrc both reach 0) never
 // took it back. TEN iterations of the replace make the leak
 // visible in the bump (pre-fix: ten lingered blocks; post-fix:
-// the blocks return and the later iterations reuse them).
+// the blocks return and the later iterations reuse them). The
+// bump pin is the BOOT road's number; the self twin (66656)
+// rides the battery row — the roads' residual 48 is the
+// struct-literal representation seat (boot boxes every
+// whole-binding literal overwrite, self keeps the lane row
+// inline — the registered seat-B follow-on, beside the
+// null-empty-slice cure that took this fixture's other 48).
+// probe: heap
 // exit: 0
 // out: dead
 // out: drops=22
-// out: heap: bump=66752
-// probe: heap
+// out: heap: bump=66704
 use std.collections.Vec;
 struct Inner {
   n: i32,

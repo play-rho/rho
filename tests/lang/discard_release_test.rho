@@ -8,11 +8,14 @@
 // read's keep must die with its statement or the block outlives
 // the scope and its Drop never runs), the while body's tail, and
 // the format loop's bump witness (each freed block returns for
-// the next iteration — a leaking road carries all eight).
+// the next iteration — a leaking road carries all eight). The
+// bump pin is BOTH roads' number — the null empty slice (the
+// Vec.default() construction's buf field) cures boot to self's
+// law, the roads converged.
+// probe: heap
 // exit: 0
 // out: drops=1
-// out: heap: bump=67232
-// probe: heap
+// out: heap: bump=67184
 use std.collections.Vec;
 struct Inner {
   n: i32,

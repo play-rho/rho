@@ -107,9 +107,15 @@ distinct objects are wanted. **`make`'s count is `>= 0`** and a
 negative count is §7's DEFINED PANIC at runtime, in both the `usize`
 and the `i32` count lane — the same place `/0 %0` lands
 (`type-system.md` §20): the empty slice is reachable two ways (the
-`[]` literal and `make([]T, 0)`), and a comptime-known negative is
-a runtime panic rather than a compile refusal, so one check covers
-every way a negative can arrive.
+`[]` literal and `make([]T, 0)`), and the two ways own different
+memory — **the `[]` literal is the null pair**: `(0, 0)` on two
+const lanes, no counted block, the null base owned by every
+boundary's zero guard (retain/release test the pool bound first, a
+length-0 walk loops zero times, a length-0 span never reads its
+base), while **`make([]T, 0)` allocates a counted block** (the
+24-byte header's class round-up) exactly as `make` of any count
+does. A comptime-known negative is a runtime panic rather than a
+compile refusal, so one check covers every way a negative can arrive.
 
 ### 1.4 Counting = pure-local syntax insertion
 

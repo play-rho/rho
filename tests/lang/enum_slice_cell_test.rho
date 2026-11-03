@@ -8,7 +8,12 @@
 // left the source's walker releasing payloads the copy still
 // referenced — the encoder then read garbage tags through the
 // stale alias), and the block death releases every cell
-// tag-dispatched through the stamped per-kind walker.
+// tag-dispatched through the stamped per-kind walker. The bump
+// pin is the BOOT road's number; the self twin (67584) rides the
+// battery row — the roads' walker-table shapes shift the pool
+// (the null-empty-slice cure took boot's three Vec.default()
+// constructions' 48s each; the walker-pool residual stays the
+// registered road-local pin).
 // probe: heap
 // exit: 0
 // out: a1=0
@@ -21,7 +26,7 @@
 // out: dropsD=6
 // out: e0=13
 // out: dropsE=8
-// out: heap: bump=67248
+// out: heap: bump=67104
 use std.collections.Vec;
 struct Inner {
   n: i32,

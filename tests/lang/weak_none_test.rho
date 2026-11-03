@@ -1,6 +1,13 @@
 // W.weak cut 2a: weak.none — the null view's zero-safety law
 // (get answers None; copies and deaths are no-ops; the overwrite
-// releases the replaced view; the from'd twin stays alive)
+// releases the replaced view; the from'd twin stays alive). The
+// bump pin is the BOOT road's number; the self twin (66352)
+// rides the battery row — no Vec rides here, and the roads'
+// whole 48 is the struct-literal representation seat (boot boxes
+// every whole-binding literal overwrite, self keeps the lane row
+// inline — the registered seat-B follow-on; the null-empty-slice
+// cure closed the OTHER 48, the Vec buffer's, fixture-wide).
+// probe: heap
 // exit: 0
 // out: none
 // out: alive 7
@@ -9,8 +16,9 @@
 // out: dead-then-none
 // out: none
 // out: heap: bump=66400
-// probe: heap
-struct Inner { v: i32 }
+struct Inner {
+  v: i32,
+}
 fn through(w: weak[Inner]) -> i32 {
   match w.get() {
     Option.Some(_) => {
