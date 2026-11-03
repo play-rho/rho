@@ -499,9 +499,9 @@ test "the nested CRef eq family: the child-id remap's runtime seat (native101)" 
 // back-edge frees the pair every iteration — deaths counted by
 // the Drop hooks, reclamation witnessed by the heap bump (the
 // runner's // probe: seat, WRun.heap_bump — ten iterations, the
-// bump of one). The SELF road's number; boot's fixture pin is the
-// boot road's twin (the two roads' Vec buffers diverge by a
-// pre-existing 48-byte emitter difference, named in the fixtures)
+// bump of one). The bump pin is BOTH roads' number — the kids
+// edge rides Option now (the S1.3 enum-row law), so no Vec
+// buffer, no emitter divergence; the roads converge on the shape
 test "W.weak: the weak cycle frees — deaths and the flat bump through self" {
   let r = self_run("tests/lang/weak_cycle_test.rho");
   if !r.ok {
@@ -511,7 +511,7 @@ test "W.weak: the weak cycle frees — deaths and the flat bump through self" {
   if r.out1 != want {
     panic("weak_cycle GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 66448);
+  assert(r.heap_bump == 65760);
 }
 // the strong-strong twin: §1.1's closing law — no garbage
 // collector is ever promised; the cycle holds every rc above 0
@@ -525,9 +525,9 @@ test "W.weak: the strong twin leaks by construction — the no-GC law through se
   if r.out1 != want {
     panic("strong_cycle GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  // the weak twin's 66448 plus the ten pairs' worth of blocks
-  // that never returned (1296 bytes of leak)
-  assert(r.heap_bump == 67744);
+  // the weak twin's 65760 plus the ten pairs' worth of blocks
+  // that never returned (864 bytes of leak)
+  assert(r.heap_bump == 66624);
 }
 // W.weak cut 2a: weak.none through the self pipeline — the null
 // view's zero-safety law (get answers None; the fn-param copy and
@@ -582,9 +582,7 @@ test "the discard law: managed statement-position values release through self" {
   if r.out1 != "drops=1\n" {
     panic("discard_release GOT:\n" + r.out1 + "WANT:\ndrops=1\n");
   }
-  if r.heap_bump != 67184 {
-    panic("discard_release bump: " + format("{}", r.heap_bump));
-  }
+  assert(r.heap_bump == 67184);
 }
 // the weak element read's DISCARD row through self: the bare
 // statement's +1 release pairs with the read's own retain (the
@@ -598,9 +596,7 @@ test "the weak discard: the bare element read releases through self" {
   if r.out1 != "pin-held\ndrops=3\n" {
     panic("weak_discard GOT:\n" + r.out1);
   }
-  if r.heap_bump != 66192 {
-    panic("weak_discard bump: " + format("{}", r.heap_bump));
-  }
+  assert(r.heap_bump == 66192);
 }
 // the weak element CELL LAW through self (the stride find's own
 // pin): one i32 handle lane, width 4 — index 1 and 2 rows (a
@@ -616,9 +612,7 @@ test "the weak element cell law: width-4 handles at index >= 1 through self" {
   if r.out1 != want {
     panic("weak_elem_stride GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  if r.heap_bump != 66944 {
-    panic("weak_elem_stride bump: " + format("{}", r.heap_bump));
-  }
+  assert(r.heap_bump == 66944);
 }
 // the read-arm law through self: weak element and field reads
 // own their wrc +1 (the Retain op routes to k.wretain by the
@@ -637,9 +631,7 @@ test "the read-arm law: weak reads own their wrc +1 through self" {
   if r.out1 != want {
     panic("weak_read_arm GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  if r.heap_bump != 66672 {
-    panic("weak_read_arm bump: " + format("{}", r.heap_bump));
-  }
+  assert(r.heap_bump == 66672);
 }
 // W.weak's third find, second half through self: the slice
 // element overwrite releases the OLD view's wrc (the field
@@ -713,9 +705,7 @@ test "S1.3: the enum payload releases at every seat through self" {
   // the roads CONVERGE on this fixture (66144 = boot's own
   // fixture pin — no first-Vec divergence here: the fixture's
   // prints ride the same sb_alloc family on both roads)
-  if r.heap_bump != 66144 {
-    panic("enum_payload_release bump: " + format("{}", r.heap_bump));
-  }
+  assert(r.heap_bump == 66144);
 }
 // the corruption canary (the two re-flights' registered defect):
 // a buf-payload enum through a match-heavy program — the Bag
@@ -829,4 +819,40 @@ test "S1.3: the enum slice-cell family through self (the json root)" {
     panic("enum_slice_cell GOT:\n" + r.out1 + "WANT:\n" + want);
   }
   assert(r.heap_bump == 67584);
+}
+// the S1.3 CUT-4 fn-return tail audit through self: a returned
+// managed tuple/enum moves its +1s to the caller at every return
+// shape — the binding move, the fresh literal, the
+// tail-expression block, the enum return, the projection SELECT,
+// the match-arm return through a scrutinee park (drops 1..6 by
+// hand, byte-identical to boot)
+test "S1.3: the aggregate fn-return tail audit through self" {
+  let r = self_run("tests/lang/agg_return_audit_test.rho");
+  if !r.ok {
+    panic("agg_return_audit did not run: " + r.trap);
+  }
+  let want = "r1=1\ndrops1=1\nr2=3\ndrops2=2\nr3=5\ndrops3=3\nr4=7\ndrops4=4\nr5=11\ndrops5=5\nr6=13\ndrops6=6\n";
+  if r.out1 != want {
+    panic("agg_return_audit GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.heap_bump == 67120);
+}
+// the S1.3 CUT-4 null empty slice through self — the 48-byte Vec
+// buffer divergence's cure carried home: a zero-length LITERAL
+// owns no block (the null (0,0) pair rides two const lanes),
+// Vec.default() rides the null buf, make's counted blocks stay
+// (count 0 the header round-up, count 4 the 24+16), and the
+// empty managed-cell Vec's walks loop zero times with no stamped
+// walker ever firing — the bump BOTH roads' number now (the
+// roads' registered divergence cured at this seat)
+test "S1.3: the null empty slice through self (the divergence cure)" {
+  let r = self_run("tests/lang/empty_slice_null_test.rho");
+  if !r.ok {
+    panic("empty_slice_null did not run: " + r.trap);
+  }
+  let want = "len0=0\nv0=7\nm0=0 m4=4\nelen=0 items=0\neq-empty=true eq-cross=false drops=0\n";
+  if r.out1 != want {
+    panic("empty_slice_null GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.heap_bump == 66640);
 }

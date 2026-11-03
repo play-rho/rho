@@ -25,6 +25,74 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 119 (2026-11-04): S1.3 CUT 4 CLOSED WHOLE — the fn-return tail audit, the cycle fixtures' Option move, the weak/release-aware RC re-measure banked, the null empty slice; the interpreter rider; the battery/vtag closure
+
+Six commits. ITEM 1, THE FN-RETURN TAIL AUDIT (audit-only, no
+compiler seat moved): tests/lang/agg_return_audit_test.rho pins
+six return shapes — the binding move, the fresh literal, the
+tail-expression block, the enum return, the projection SELECT,
+the match-arm return through a scrutinee park — with drops1..6=1..6
+computed by hand and bump 67120 on BOTH wasm roads; the return
+tail already obeys §22-6/§23-6, this cut pins it. ITEM 2, THE
+CYCLE FIXTURES' OPTION MOVE: Parent.kids Vec[Child]→Option[Child]
+in weak_cycle_test.rho and strong_cycle_leak_test.rho — the Vec
+construction hole retired alongside its header note (the S1.3
+enum-row ownership law closed the premise), boot pins 66496→65760
+and 68224→66624, the roads CONVERGE on the shape (the Δ48/Δ480
+Vec divergences vanish here, no first Vec buffer; strong−weak =
+864 bytes, the §1.1 red witness re-anchored). ITEM 3, THE
+WEAK/RELEASE-AWARE RC RE-MEASURE banked at build/rcrm-bank/
+(REPORT.md, instrument.diff, 153 fixture dumps, the 113,799-op
+self-tree band dump, the 13-wat weak census — force-added past
+build/'s ignore; the instrumentation itself never left /tmp/rcrm):
+both no-gos re-flown on 8df725e via clean cherry-picks HOLD in the
+new world (RC_XFER_RET 6 fns +12 ops, 7/7 exec-identical;
+RC_PIN_ELIDE the same two fns with the same +2s, 15/15;
+battery_ir 11/11 and battery_native 36/36 under both flag
+states), the new-world buckets established (weak-refused 197 ops,
+walker-routed 360 corpus / 1,005 self-tree stamps, select-moved
+14 projections all tuple-side, the transfer class 0.07% of the
+band), the prototype commits pinned by tags rc-proto-xfer-91fc264
+/ rc-proto-pin-8041099, two pre-existing native isel refusals
+found for the register (weak_none_aggregate_test,
+tests/ir/enums.rho). ITEM 4, THE NULL EMPTY SLICE: boot's
+emit_slice_lit gains the cnt==0 early exit — the (0,0) pair rides
+two const lanes, no buf_alloc, no walker stamp, ptr 0 no-ops
+through the pooltop guards — curing the 48-byte Vec buffer
+divergence's seat A with the walker table prescan-driven (a
+program with no empty literal builds the exact bytes it always
+did); spec.md §1.3 writes the two-ways allocation law (the []
+literal is the null pair, make([]T,0) allocates a counted block);
+tests/lang/empty_slice_null_test.rho pins the law's five rows at
+66640 on both roads, six fixtures re-pinned (three converged,
+three named road-local residuals of seat B — boot's boxed
+whole-binding struct-literal overwrites beside enum_slice_cell's
+walker-pool shape). THE INTERPRETER RIDER: both call paths drop
+the whole-Frame memset for explicit field assignment — the
+indirect path's silent nf->pc dependency (the memset was its only
+zeroing; the dispatch head reads pc first) made explicit — and
+ALEN(m->imports) cached once at Exe init; zero emitted bytes
+move, and the release-thunk stays held by its own gate (no
+battery or gate leg carries json-class interpreted compilation;
+the emission change's re-key surface exceeds a no-full-gate
+pass). THE CLOSURE: four battery seats — the audit's row flipped
+to assert(r.heap_bump == 67120) per the red-pin law, the
+null-slice row new at 66640, the cycle pair re-pinned 65760/66624
+with re-anchored comments (the leak delta 1296→864, the stale
+48-byte-divergence wording replaced by the convergence wording)
+— the style pass banked (five heap_bump rows unified to the
+assert idiom with pins unmoved; the // probe ordering, spec §1.3's
+paragraph tail, and weak_none's registered parser-coverage
+struct in fmt form rode their most-related commits), and vtag
+re-keyed 12548432844430327749 → 9579182756837245614 after the
+battery bytes settled. The final tree: selftest 2277/0, boot
+suite 475/475 with tests/out.txt byte-identical to the fresh run,
+floor battery 39/40 — the sole red the enumstr2 canary, proven
+pre-existing by two controls (the round's edits reverted: still
+red; a pristine-HEAD worktree rebuild: still red); make test
+green whole is the round's recorded run.
+
+
 ### Session 118 (2026-11-03), part 6: S1.3's SPEC RETIREMENT — the pre-S1.3 borrow law leaves spec.md and type-system.md; the ownership law written where the deferral note stood
 
 CUT 4's own first item, docs-only: spec.md §1's managed-values
