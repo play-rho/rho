@@ -1,0 +1,105 @@
+// spec: §22-6/§23-6 (the S1.3 CUT-4 fn-return tail audit) — a
+// returned managed tuple/array/enum value moves its +1s to the
+// caller soundly at EVERY return shape: the binding move (the
+// return's read retains, the binding's own death releases its
+// count), the fresh-literal tail, the tail-expression block, the
+// enum return, the PROJECTION select (the projected element's +1
+// passes bare, the row's other counts die at the selection), and
+// the match-arm return through a scrutinee park. Every row's drop
+// count is computed by hand and pinned.
+// probe: heap
+// exit: 0
+// out: r1=1
+// out: drops1=1
+// out: r2=3
+// out: drops2=2
+// out: r3=5
+// out: drops3=3
+// out: r4=7
+// out: drops4=4
+// out: r5=11
+// out: drops5=5
+// out: r6=13
+// out: drops6=6
+// out: heap: bump=67120
+struct Inner {
+  n: i32,
+}
+enum Opt {
+  Some(Inner),
+  None2,
+}
+static mut drops: i32 = 0;
+impl Drop for Inner {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+fn ret_bind() -> (Inner, i32) {
+  let t = (Inner { n: 1 }, 2);
+  return t;
+}
+fn ret_fresh() -> (Inner, i32) {
+  return (Inner { n: 3 }, 4);
+}
+fn ret_tail() -> (Inner, i32) {
+  let t = (Inner { n: 5 }, 6);
+  t
+}
+fn ret_enum() -> Opt {
+  return Opt.Some(Inner { n: 7 });
+}
+fn ret_proj(t: (Inner, i32)) -> Inner {
+  return t.0;
+}
+fn ret_match(o: Opt) -> (Inner, i32) {
+  match o {
+    Opt.Some(i) => {
+      return (i, 1);
+    },
+    Opt.None2 => {
+      return (Inner { n: 9 }, 2);
+    },
+  }
+  return (Inner { n: 0 }, 0);
+}
+fn main() -> i32 {
+  {
+    let a = ret_bind();
+    printf("r1={}\n", a.0.n);
+  };
+  printf("drops1={}\n", drops);
+  {
+    let b = ret_fresh();
+    printf("r2={}\n", b.0.n);
+  };
+  printf("drops2={}\n", drops);
+  {
+    let c = ret_tail();
+    printf("r3={}\n", c.0.n);
+  };
+  printf("drops3={}\n", drops);
+  {
+    let d = ret_enum();
+    match d {
+      Opt.Some(i) => {
+        printf("r4={}\n", i.n);
+      },
+      Opt.None2 => {
+        printf("r4=none\n");
+      },
+    }
+  };
+  printf("drops4={}\n", drops);
+  {
+    let e = ret_proj((Inner { n: 11 }, 12));
+    printf("r5={}\n", e.n);
+  };
+  printf("drops5={}\n", drops);
+  {
+    let f = ret_match(Opt.Some(Inner { n: 13 }));
+    printf("r6={}\n", f.0.n);
+  };
+  printf("drops6={}\n", drops);
+  return 0;
+}
