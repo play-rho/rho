@@ -722,6 +722,9 @@ typedef struct {
     u64 *globals;
     u32 *ftable;        // function index table (call_indirect)
     usize nftable;
+    u32 nimp;           // cached ALEN(m->imports): both call paths
+                        // compare against it on EVERY call, and ALEN
+                        // is an out-of-line call (arr_len_, other TU)
     u8 *lpool;          // locals pool (bump; frames unwind their mark)
     usize ltop, lcap;
     VStack vs;
@@ -1865,7 +1868,7 @@ next_instr: ;
         return false;
     L_OP_CALL: {
         u32 target = (u32)in->imm;
-        u32 nimp = (u32)ALEN(x->m->imports);
+        u32 nimp = x->nimp;   // cached at Exe init (was ALEN per call)
         if (target < nimp) {
             WType *t = &x->m->types[x->m->imports[target].typeidx];
             usize np = ALEN(t->params);
@@ -1893,7 +1896,14 @@ next_instr: ;
             return false;
         }
         Frame *nf = &x->frames[x->nframes];
-        memset(nf, 0, sizeof *nf);
+        // no whole-Frame memset (~1.6KB incl. labels[64]): every
+        // field but nlabels is explicitly assigned below, and the
+        // labels law makes zeroing labels[] redundant — a slot is
+        // written in full before nlabels++ makes it visible, and
+        // do_br reads only slots < nlabels (the dispatch head reads
+        // code[pc], so pc must be assigned — the direct path always
+        // did)
+        nf->nlabels = 0;
         nf->func = target;
         nf->code = fn->code;
         nf->pc = 0;
@@ -1922,7 +1932,7 @@ next_instr: ;
             return false;
         }
         u32 target = x->ftable[ti];
-        u32 nimp2 = (u32)ALEN(x->m->imports);
+        u32 nimp2 = x->nimp;   // cached at Exe init (was ALEN per call)
         if (target < nimp2 || target - nimp2 >= ALEN(x->m->funcs)) {
             trap(x, "table element is not a module function");
             return false;
@@ -1938,7 +1948,12 @@ next_instr: ;
             return false;
         }
         Frame *nf = &x->frames[x->nframes];
-        memset(nf, 0, sizeof *nf);
+        // same no-memset law as the direct path; NOTE nf->pc is NOT
+        // among the assignments below — the old memset was its only
+        // zeroing, and the dispatch head (f->code[f->pc++]) reads pc
+        // before anything writes it, so the zero must be explicit here
+        nf->nlabels = 0;
+        nf->pc = 0;
         nf->func = target;
         nf->code = fn->code;
         nf->nlocals = np + ALEN(fn->locals);
@@ -2543,6 +2558,7 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
     Exe x;
     memset(&x, 0, sizeof x);
     x.m = m;
+    x.nimp = nimp;
     x.mem_pages = m->mem_min ? m->mem_min : 1;
     x.mem = calloc(x.mem_pages, 65536);
     x.globals = arena_alloc(g_ar, (ALEN(m->globals) + 1) * 8, 16);
