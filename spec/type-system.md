@@ -282,7 +282,11 @@ exists.
 ## 11. Values and references
 
 Scalars, bools, and enums are values: assignment and argument
-passing copy them. Struct objects are shared references: assignment
+passing copy them. A copy of a value that CARRIES managed
+elements (a managed-payload enum, a tuple, an array — §22-6) owns
++1 per managed element it carries: the copy retains, the death
+releases (the S1.3 conversion; the slot row still copies bare —
+the counts are the elements' own). Struct objects are shared references: assignment
 and argument passing hand over the reference and retain (`spec.md`
 §1) — copies never duplicate the object. Strings and slices are
 handles — copied as references to the same data. There is no
@@ -893,13 +897,21 @@ identity. Six laws:
    not overridable (no impl can target a tuple), printable exactly
    when every element is. **`Ord` never exists** on a tuple (§15's
    no-auto-derive law, permanent for the same no-impl reason).
-6. **A tuple borrows its managed elements** — the enum-value law
-   (0.1.0): assigning or passing a tuple copies the slot row
-   without per-element retains, exactly as an enum value copies
-   its payload row; reading an element by projection `t.0` is an
-   ordinary expression read (a reference element yields its +1).
-   The walker-engine work (`W.0.2.3d`) owns the revisit for all
-   inline aggregates alike.
+6. **A tuple owns its managed elements** — the inline-aggregate
+   conversion (S1.3, landed in the 0.3.0 window; the pre-S1.3
+   borrow law is retired): the value carries +1 per managed
+   element (a struct reference, a buffer, a managed-payload enum,
+   a nested managed aggregate). Every read of the whole row
+   retains — a copy aliases the row, so retain-on-copy and
+   release-at-death land paired — and every death releases:
+   scope ends, param deaths, overwrites, discards, match
+   scrutinee parks, eq operand rows. The projection `t.0` is a
+   SELECT: the projected element's +1 passes to the consumer
+   bare, the row's other counts die at the selection. A managed
+   tuple inside a struct field, a slice cell, an array, or a
+   closure capture dies through the containing object's walker
+   (§24) — the row's steps precomputed at layout time, arrays
+   unrolled (N is comptime).
 
 **Projection** `t.0` is a compile-time position (the token after
 the dot is an integer literal): the receiver must be a tuple and
@@ -965,11 +977,12 @@ one type). Seven laws, four of them §22's applied positionally:
 5. **`{}` prints `[e0, e1, …]`** — the slice-literal rendering
    law (elements through their own printable form); printable
    exactly when every element is.
-6. **A copy copies the lanes** — the enum-value law (§22-6):
+6. **A copy owns what it carries** — §22-6's law, positional:
    assignment, argument passing, and returns copy the lane row
-   without per-element retains; managed elements ride borrows.
-   The walker-engine work owns the lifetime revisit for all
-   inline aggregates alike.
+   AND retain per managed element; the copy's death releases
+   through the same walk (the S1.3 conversion; the repeat literal
+   `[v; N]` retains per cell past the first — one fill +1 cannot
+   serve N cells).
 7. **Indexing is comptime in 0.2.x**: `a[k]` requires an
    integer-literal `k`; within bounds the element type is `T`,
    out of bounds it is a COMPILE error naming the bound (there

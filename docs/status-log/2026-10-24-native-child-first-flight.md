@@ -25,6 +25,27 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 118 (2026-11-03), part 6: S1.3's SPEC RETIREMENT — the pre-S1.3 borrow law leaves spec.md and type-system.md; the ownership law written where the deferral note stood
+
+CUT 4's own first item, docs-only: spec.md §1's managed-values
+bullet gains the inline-aggregate carrier class (a tuple, an
+array, or a managed-payload enum is headerless but owns +1 per
+managed element — reads of the whole row retain, deaths release,
+the projection a SELECT, the containing object's walker carries
+the row inside fields, cells, and captures); type-system §11's
+value-copy law names the carried counts; §22-6 and §23-6 — the
+two "borrows its managed elements / copies the lanes" laws whose
+deferral sentence ("the walker-engine work owns the revisit")
+stood for two years of roadmap — now write the LANDED law in
+place. The phase file's S1.3 register gains the ladder's flown
+record (CUT 1–3 whole, the enum root's true cause named, CUT 4's
+remaining items enumerated: the fn-return tail audit, the cycle
+fixture's Option move, the weak/release-aware RC re-measure, the
+48-byte Vec buffer divergence). The walker family's every seat
+now has its law in spec/ — the binding law and the
+implementation agree again.
+
+
 ### Session 118 (2026-11-03), part 5: THE []ENUM ELEM-WALKER ROOT LANDS — the json tree-scale corruption was the slice-copy seat's copy-aliasing hole; the family closes whole on all three roads
 
 The registered root, reproduced and closed in one arc. THE
@@ -80,6 +101,9 @@ canonical. THE WALKER FAMILY IS CLOSED: struct fields (WAggRel),
 closure captures (WEnumRel), tuple/array slice cells, and enum
 slice cells all die through their walkers on all three roads —
 the S1.3 conversion's last registered deferral.
+
+
+### Session 118 (2026-11-03), part 4: THE SLICE-CELL FAMILY LANDS — a managed tuple element kind owns its cells' +1s on ALL THREE ROADS; the registered gap closed, and opening the stamp exposed TWO latent defects the gated-off state had been hiding
 
 The counting law, whole: the LITERAL's element reads move their
 +1s into the cells (the conversion's read law — no retain at the

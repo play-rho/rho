@@ -39,6 +39,18 @@ they are distinguishable by address (below the pool top).
 - Managed values: struct references, `string`, `[]T`, weak
   views `weak[T]`, and fn values. Unmanaged: integers, floats,
   bools, inline enums.
+- **Inline aggregates carry their managed elements' counts** (the
+  S1.3 conversion, landed in the 0.3.0 window): a tuple, an
+  array, or a managed-payload enum is itself headerless — no rc of
+  its own — but the VALUE owns +1 per managed element it carries.
+  Every read of the whole row retains (a copy aliases the row, so
+  retain-on-copy and release-at-death land paired); every death
+  releases — scope ends, param deaths, overwrites, discards,
+  match scrutinee parks, eq operand rows. A projection is a
+  SELECT: the projected element's +1 passes to the consumer bare,
+  the row's other counts die at the selection. Inside a struct
+  field, a slice cell, or a closure capture the aggregate rides
+  the containing object's walker (`type-system.md` §22-6, §23-6).
 - **fn values are managed values.** A closure's capture
   environment is a block carrying the counting header: it holds
   the captured values; copying the closure value retains the

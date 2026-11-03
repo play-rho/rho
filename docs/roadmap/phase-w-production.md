@@ -644,6 +644,29 @@ TODO items (in rough value order, none scheduled yet):
   numbers move. The probe parks at
   /tmp/enum_payload_release_probe.rho until CUT 1 lands (a red
   pin cannot join tests/).]
+  [THE LADDER FLOWN (2026-11-03, sessions 115–118): CUT 1 whole
+  (the conversion, both roads, the operand-park law beside it);
+  CUT 2 the inline-aggregate conversion — tuples and arrays own
+  their managed elements (reads retain, the projection a SELECT,
+  deaths release, the array-rep fill per-cell) with the capture
+  seats healed; CUT 3 the WALKER FAMILY whole — struct
+  tuple/array fields (the WAggRel act, precomputed steps at byte
+  offsets, plans recursing), the []Tuple slice-cell counting law
+  (literal move-in, make-fill per-cell-past-first, overwrite
+  old-release, copy per-cell retain, the stamped block death),
+  and the []Enum elem-walker ROOT: the json tree-scale
+  corruption was never the walker body — the SLICE-COPY seat's
+  copy-aliasing hole (json.parse's items() copies stamped
+  nothing and retained nothing; the source's death released
+  payloads the copy still referenced — the encoder's garbage
+  tags). Enum kinds ride the SAME steps machinery as aggregates
+  (one ERelEnum step at offset 0) — no distinct enum arm on
+  either backend. CUT 4's spec retirement LANDED (spec.md §1's
+  managed-values bullet + type-system §11/§22-6/§23-6 — the
+  pre-S1.3 borrow law retired, the ownership law written);
+  REMAINING under CUT 4: the fn-return tail audit, the cycle
+  fixture's Option move, the weak/release-aware RC re-measure,
+  the 48-byte Vec buffer divergence.]
   [THE CUT-1 SITE INVENTORY (session 114, 2026-11-02 — the
   scoping cut, docs-first; ~14 sites per road, each named for
   the conversion's two arms). THE COPY SITES (gain the
