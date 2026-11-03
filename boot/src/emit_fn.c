@@ -746,7 +746,7 @@ void emit_slice_elem_walker(Em *em, Ty *el) {
         wf2.idx = (u32)ALEN(em->m->imports) + (u32)ALEN(em->m->funcs);
         em->code = NULL;
         em->locals = NULL;
-        em->nlocals_alloc = 3;   // param 0 + i + n
+        em->nlocals_alloc = 1;   // param 0: the block data ptr (i + n allocate after)
         em->nframes = 0;
         APUSH(em->m->funcs, wf2);
         u32 i2 = new_slot(em, ty_new(TY_I32));
@@ -1165,6 +1165,13 @@ void emit_closure_prescan(Em *em) {
     if (g_ck && g_ck->slice_elem_list)
         for (usize i = 0; i < ALEN(g_ck->slice_elem_list); i++) {
             Ty *el = g_ck->slice_elem_list[i];
+            // the ONE-FILTER law: a registered but NON-managed
+            // aggregate kind (the checker's probe over-registers)
+            // takes no id and no fn — this walk and the emission
+            // loop below skip the same kinds, so the ids the map
+            // assigns are exactly the walkers the table emits
+            if ((el->kind == TY_TUPLE || el->kind == TY_ARRAY)
+                && !ty_agg_managed(em, el)) continue;
             next_walker++;
             em->nslice_walkers++;
             map_put(em->slice_walker_ids, ty_fmt(el),

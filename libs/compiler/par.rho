@@ -5531,6 +5531,11 @@ fn par_warm_replay(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], park: i32, wdelta
         skeys0.push(sd0.key);
         ls.slice_elems.push(sd0.el);
         ls.slice_elem_keys.push(sd0.key);
+        // the inline-aggregate conversion: the kind's precomputed
+        // cell steps and stride ride the parallel slots (empty/0
+        // for the rc kinds — the vecs stay index-aligned)
+        ls.slice_agg.push(sd0.steps);
+        ls.slice_strides.push(sd0.stride);
       }
       si0 = si0 + 1;
     }

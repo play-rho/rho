@@ -25,6 +25,78 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 118 (2026-11-03), part 4: THE SLICE-CELL FAMILY LANDS — a managed tuple element kind owns its cells' +1s on ALL THREE ROADS; the registered gap closed, and opening the stamp exposed TWO latent defects the gated-off state had been hiding
+
+The counting law, whole: the LITERAL's element reads move their
++1s into the cells (the conversion's read law — no retain at the
+store seat), the MAKE-FILL retains per cell past the first (one
+fill +1 cannot serve N cells — the rc and enum fills' own arm,
+now the agg arm beside them on both roads), the OVERWRITE
+releases the replaced row through the memory walk before the new
+lanes move in, the SLICE COPY retains per copied cell at the row
+stride and stamps the fresh block, the READ projects with its own
++1s (landed in the value conversion), and the BLOCK DEATH
+releases every cell through the stamped per-kind walker. THE
+STAMP: self's stamp_slice_walker registers the kind's
+PRECOMPUTED steps and packed lane stride beside the id (the
+SDelta carries both; ls.slice_agg/slice_strides feed the wasm gen
+and the native synth); boot's slice_walker_of opens for
+ty_agg_managed kinds under the ONE-FILTER law — the prescan and
+the emission loop skip a registered but NON-managed aggregate
+kind in lockstep (the checker's pure probe over-registers; the
+emit-side classification is the authority, the ids stay exactly
+the walkers the table emits). THE NATIVE ARM: synth_slice_walker's
+agg walker built through the shared NsWalk machinery — the cell
+pointer threads as a REF through the loop's block params (the
+struct walker's addressing discipline), the steps running through
+the ONE emitter the WAggRel act arm and the cell body now share
+(ns_agg_steps; enum steps open their diamonds inside the body
+block, the advance landing in the walk's last block). The fork's
+warm replay pushes the steps/stride beside the rebuilt registry
+(par_warm_replay's slice table).
+
+THE TWO LATENT DEFECTS THE OPENING EXPOSED — both pre-dating this
+cut, both invisible while the stamp was gated: (1) BOOT'S AGG
+SLICE WALKER WAS INVALID WASM — `nlocals_alloc = 3` pre-seeded
+two phantom slots (the field means ALREADY-ALLOCATED, not a
+capacity; the rc arm's own value is 1), so i/n landed at locals
+3/4 against a declared 3 — wasmtime refused the module outright
+("unknown local 4") and the lenient interpreter read n as 0, the
+walker looping zero times: the fixture's no-read rows dropped
+nothing; the fix is the one-word 1, and the walker was never
+validated before because no corpus module emitted it. (2) SELF'S
+INDEX-STORE TUPLE ARM SKIPPED THE RECEIVER RELEASE — the early
+arm's `return` branched past the tail's `Release(base)`, pinning
+the block's rc one high: the stamped walker NEVER FIRED after any
+tuple-cell store (the two-cell probe read drops=1 against boot's
+3 — only the store's old-row release firing); the fix releases
+the borrow before the arm returns. THE FLIGHT'S OWN THIRD FIND,
+caught by the standing discard row the moment the copy gate
+touched it: the copy arm's nested if/else initially left the
+original rc load+retain in place after the new agg branch — every
+[]rc slice copy retained TWICE per cell (the WAT showed the
+doubled body back to back; Vec.items() over one Inner pinned rc
+at 2 and the walker's single release left it alive) — the
+per-hunk bisect that isolated it ran each candidate revert
+against a wiped store, the WAT diff naming the doubled emission
+where source reading had looked clean.
+
+ACCEPTANCE: tests/lang/tuple_slice_cell_test.rho — five rows
+(the literal death, the overwrite, the make-fill's shared-object
+rc arithmetic, the read projection, the nested enum-payload cell
+through the plan's diamonds inside the slice walker) GREEN and
+byte-identical on boot wasm, self wasm (the floor battery row,
+heap 67104 — the roads converge on the bump), AND self native
+(the mac-arm64 artifact exec'd directly); both modules
+wasm-validate clean (the If type-index class's own lesson); boot
+suite 472/472; the batteries green whole (ir 11, irgen 7, native
+36, selfrun-floor 37, selfrun 29, inc 8, irser 9, ckcache, stmt,
+front, wasm, opt, tail, kernel); seed.wasm HOLDS; vtag re-keyed;
+fmt canonical on every touched file. THE REGISTER now carries one
+open root: the []Enum elem-walker (the json tree-scale
+corruption) — the family's last deferral.
+
+
 ### Session 118 (2026-11-03), part 3: the walker family's first half — the STRUCT tuple/array field walker (WAggRel) lands on all three roads; the []Tuple slice chain EMITS with the stamp gated off; the review round found the fork's stale SDelta reader
 
 The registered open half's first cut: a struct field of MANAGED

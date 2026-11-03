@@ -4285,6 +4285,55 @@ fn ns_enum_plan(mut st: NsWalk, pl: ERelPlan, ar: u32) {
     i = i + 1;
   }
 }
+// the unconditional agg steps against a base register (the act's
+// own byte offset riding boff): each step its own load+call, enum
+// steps through the plan's diamonds at the step's own address —
+// the WAggRel act arm and the agg slice walker's cell body share
+// this walk (ONE emitter, both seats)
+fn ns_agg_steps(mut st: NsWalk, steps: Vec[ERelStep], base: u32, boff: u32) {
+  let mut si: usize = 0;
+  while si < steps.len() {
+    match steps.get(si).get() {
+      ERelStep.ERelRef(so) => {
+        let lv2 = st.nr;
+        st.nr = st.nr + 1;
+        st.tys.push(IrTy.Ref);
+        st.lanes.push(1);
+        st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: lv2, op: IrOp.Load(IrTy.Ref, Val.Reg(base), boff + so) });
+        let cr2 = st.nr;
+        st.nr = st.nr + 1;
+        st.tys.push(IrTy.I64);
+        st.lanes.push(1);
+        let mut ca3: Vec[Val] = Vec.default();
+        ca3.push(Val.Reg(lv2));
+        st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: cr2, op: IrOp.Call("k.release", ca3) });
+      },
+      ERelStep.ERelBuf(so) => {
+        let lv3 = st.nr;
+        st.nr = st.nr + 1;
+        st.tys.push(IrTy.I32);
+        st.lanes.push(1);
+        st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: lv3, op: IrOp.Load(IrTy.I32, Val.Reg(base), boff + so) });
+        let cr3 = st.nr;
+        st.nr = st.nr + 1;
+        st.tys.push(IrTy.I64);
+        st.lanes.push(1);
+        let mut ca4: Vec[Val] = Vec.default();
+        ca4.push(Val.Reg(lv3));
+        st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: cr3, op: IrOp.Call("k.srelease", ca4) });
+      },
+      ERelStep.ERelEnum(so, sub6) => {
+        let ar2 = st.nr;
+        st.nr = st.nr + 1;
+        st.tys.push(IrTy.Ref);
+        st.lanes.push(1);
+        st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: ar2, op: IrOp.Bin(BinKind.Add, Val.Reg(base), Val.I64((boff + so) as i64)) });
+        ns_enum_plan(mut st, sub6, ar2);
+      },
+    }
+    si = si + 1;
+  }
+}
 fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slice_idx: Vec[u32], ls: Layouts) -> Result[WalkersOut, string] {
   // ascending order (deterministic images)
   {
@@ -4387,48 +4436,7 @@ fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slice_id
       // diamonds (the WEnumRel shape at the step's own address)
       match agg_steps {
         Option.Some(steps3) => {
-          let mut si: usize = 0;
-          while si < steps3.len() {
-            match steps3.get(si).get() {
-              ERelStep.ERelRef(so) => {
-                let lv2 = st.nr;
-                st.nr = st.nr + 1;
-                st.tys.push(IrTy.Ref);
-                st.lanes.push(1);
-                st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: lv2, op: IrOp.Load(IrTy.Ref, Val.Reg(0), boff + so) });
-                let cr2 = st.nr;
-                st.nr = st.nr + 1;
-                st.tys.push(IrTy.I64);
-                st.lanes.push(1);
-                let mut ca3: Vec[Val] = Vec.default();
-                ca3.push(Val.Reg(lv2));
-                st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: cr2, op: IrOp.Call("k.release", ca3) });
-              },
-              ERelStep.ERelBuf(so) => {
-                let lv3 = st.nr;
-                st.nr = st.nr + 1;
-                st.tys.push(IrTy.I32);
-                st.lanes.push(1);
-                st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: lv3, op: IrOp.Load(IrTy.I32, Val.Reg(0), boff + so) });
-                let cr3 = st.nr;
-                st.nr = st.nr + 1;
-                st.tys.push(IrTy.I64);
-                st.lanes.push(1);
-                let mut ca4: Vec[Val] = Vec.default();
-                ca4.push(Val.Reg(lv3));
-                st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: cr3, op: IrOp.Call("k.srelease", ca4) });
-              },
-              ERelStep.ERelEnum(so, sub6) => {
-                let ar2 = st.nr;
-                st.nr = st.nr + 1;
-                st.tys.push(IrTy.Ref);
-                st.lanes.push(1);
-                st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: ar2, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.I64((boff + so) as i64)) });
-                ns_enum_plan(mut st, sub6, ar2);
-              },
-            }
-            si = si + 1;
-          }
+          ns_agg_steps(mut st, steps3, 0, boff);
         },
         // the WAggRel act is FULLY handled above — the enum and
         // plain arms below belong to the other three act kinds
@@ -4530,7 +4538,18 @@ fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slice_id
       if swid > 2047 {
         return Result.Err("native: the walker table holds 2048 walker slots (slice walker id " + format("{}", swid as i64) + ")");
       }
-      out.push(synth_slice_walker(swid, ls.slice_elems.get(sidx as usize).get()));
+      // the inline-aggregate conversion: the kind's PRECOMPUTED
+      // cell steps and packed stride ride the registry's parallel
+      // slots (empty for the rc kinds — the pair/ref walker below)
+      let mut cell_steps: Vec[ERelStep] = Vec.default();
+      if sidx as usize < ls.slice_agg.len() {
+        cell_steps = ls.slice_agg.get(sidx as usize).get();
+      }
+      let mut cell_stride: u32 = 0;
+      if sidx as usize < ls.slice_strides.len() {
+        cell_stride = ls.slice_strides.get(sidx as usize).get();
+      }
+      out.push(synth_slice_walker(swid, ls.slice_elems.get(sidx as usize).get(), cell_steps, cell_stride));
       slots.push(WalkerSlot { id: swid, fn_name: "k.walk." + format("{}", swid as i64) });
       si3 = si3 + 1;
     }
@@ -4595,7 +4614,111 @@ fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slice_id
 // cell laws). Blocks: 0 entry (len, cells, start ptr) -> 1 cond
 // (params i, p — check FIRST: an empty stamped block must not
 // load) -> 2 body (load the cell, release, advance) -> 3 exit
-fn synth_slice_walker(wid: u32, el: Ty) -> IrFunc {
+fn synth_slice_walker(wid: u32, el: Ty, cell_steps: Vec[ERelStep], cell_stride: u32) -> IrFunc {
+  // the inline-aggregate conversion: a managed tuple/array cell
+  // walks its PRECOMPUTED steps per cell at the packed stride —
+  // the wasm agg arm's twin. The loop skeleton of the rc arm
+  // (0 entry -> 1 cond -> 2 body -> 3 exit), the cell pointer
+  // threading as a REF through the block params (the struct
+  // walker's addressing discipline; enum steps open their diamonds
+  // inside the body block, the advance landing in the walk's last
+  // block through the shared NsWalk machinery)
+  if cell_steps.len() > 0 {
+    let stride: i64 = if cell_stride > 0 {
+      cell_stride as i64
+    } else {
+      4
+    };
+    let mut blocks: Vec[IrBlock] = Vec.default();
+    let mut bi2: u32 = 0;
+    while bi2 < 4 {
+      blocks.push(IrBlock { id: bi2, params: Vec.default(), insts: Vec.default(), term: Term.Ret(Val.I64(0)) });
+      bi2 = bi2 + 1;
+    }
+    let mut tys: Vec[IrTy] = Vec.default();
+    tys.push(IrTy.I32);
+    let mut lanes: Vec[u32] = Vec.default();
+    lanes.push(1);
+    let mut st = NsWalk { blocks: blocks, cur: 0, nr: 1, tys: tys, lanes: lanes };
+    // block 0: n = [base+16] / stride; data = base+24; i = 0
+    let rlen = st.nr;
+    st.nr = st.nr + 1;
+    st.tys.push(IrTy.I32);
+    st.lanes.push(0);
+    st.blocks.get(0).get().insts.push(Inst { dst: rlen, op: IrOp.Load(IrTy.I32, Val.Reg(0), 16) });
+    let rn = st.nr;
+    st.nr = st.nr + 1;
+    st.tys.push(IrTy.I32);
+    st.lanes.push(0);
+    st.blocks.get(0).get().insts.push(Inst { dst: rn, op: IrOp.Bin(BinKind.DivU, Val.Reg(rlen), Val.I64(stride)) });
+    let rdata = st.nr;
+    st.nr = st.nr + 1;
+    st.tys.push(IrTy.Ref);
+    st.lanes.push(0);
+    st.blocks.get(0).get().insts.push(Inst { dst: rdata, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.I64(24)) });
+    let rzero = st.nr;
+    st.nr = st.nr + 1;
+    st.tys.push(IrTy.I32);
+    st.lanes.push(0);
+    st.blocks.get(0).get().insts.push(Inst { dst: rzero, op: IrOp.Const(Val.I64(0)) });
+    let mut e0: Vec[Val] = Vec.default();
+    e0.push(Val.Reg(rzero));
+    e0.push(Val.Reg(rdata));
+    st.blocks.get(0).get().term = Term.Br(1, e0);
+    // block 1 (params ih: i32, ph: ref): i >= n ? exit : body
+    let ih = st.nr;
+    st.nr = st.nr + 1;
+    st.tys.push(IrTy.I32);
+    st.lanes.push(0);
+    let ph = st.nr;
+    st.nr = st.nr + 1;
+    st.tys.push(IrTy.Ref);
+    st.lanes.push(0);
+    let rdone = st.nr;
+    st.nr = st.nr + 1;
+    st.tys.push(IrTy.Bool);
+    st.lanes.push(0);
+    st.blocks.get(1).get().insts.push(Inst { dst: rdone, op: IrOp.Cmp(CmpKind.GeU, Val.Reg(ih), Val.Reg(rn)) });
+    let mut f1: Vec[Val] = Vec.default();
+    f1.push(Val.Reg(ih));
+    f1.push(Val.Reg(ph));
+    st.blocks.get(1).get().term = Term.BrIf(Val.Reg(rdone), 3, Vec.default(), 2, f1);
+    let mut p1: Vec[IrParam] = Vec.default();
+    p1.push(IrParam { reg: ih, ty: IrTy.I32 });
+    p1.push(IrParam { reg: ph, ty: IrTy.Ref });
+    st.blocks.get(1).get().params = p1;
+    // block 2 (params ib: i32, pb: ref): the cell's steps at pb,
+    // then i+1 / pb+stride -> back to the head
+    let ib = st.nr;
+    st.nr = st.nr + 1;
+    st.tys.push(IrTy.I32);
+    st.lanes.push(0);
+    let pb = st.nr;
+    st.nr = st.nr + 1;
+    st.tys.push(IrTy.Ref);
+    st.lanes.push(0);
+    let mut p2: Vec[IrParam] = Vec.default();
+    p2.push(IrParam { reg: ib, ty: IrTy.I32 });
+    p2.push(IrParam { reg: pb, ty: IrTy.Ref });
+    st.blocks.get(2).get().params = p2;
+    st.cur = 2;
+    ns_agg_steps(mut st, cell_steps, pb, 0);
+    let ni = st.nr;
+    st.nr = st.nr + 1;
+    st.tys.push(IrTy.I32);
+    st.lanes.push(0);
+    st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: ni, op: IrOp.Bin(BinKind.Add, Val.Reg(ib), Val.I64(1)) });
+    let np = st.nr;
+    st.nr = st.nr + 1;
+    st.tys.push(IrTy.Ref);
+    st.lanes.push(0);
+    st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: np, op: IrOp.Bin(BinKind.Add, Val.Reg(pb), Val.I64(stride)) });
+    let mut e2: Vec[Val] = Vec.default();
+    e2.push(Val.Reg(ni));
+    e2.push(Val.Reg(np));
+    st.blocks.get(st.cur as usize).get().term = Term.Br(1, e2);
+    return IrFunc { name: "k.walk." + format("{}", wid as i64), params: vec_of([IrParam { reg: 0, ty: IrTy.I32 }]), ret: IrTy.I64, ret_void: false, blocks: st.blocks, next_reg: st.nr, reg_tys: st.tys, reg_lanes: st.lanes, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  }
   let pair = match el {
     Ty.Str => {
       true

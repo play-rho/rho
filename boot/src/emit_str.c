@@ -543,10 +543,15 @@ u32 slice_walker_of(Em *em, Ty *el) {
     // block's death (the registration twin lives in
     // ck_record_slice_elem)
     if (!el) return 0;
-    // the inline-aggregate conversion's REGISTERED GAP (the
-    // recording twin's comment owns the law): tuple/array kinds
-    // take no walker id yet
-    if (el->kind != TY_APP && el->kind != TY_SHARED
+    // the inline-aggregate conversion: a MANAGED tuple/array kind
+    // walks its cells through the family's agg walker — the
+    // EMIT-side classification is the authority (a non-managed
+    // aggregate still borrows: no walker, no stamp; the checker's
+    // probe may over-register such a kind, the prescan/emission
+    // filter skips it before an id exists)
+    if (el->kind == TY_TUPLE || el->kind == TY_ARRAY) {
+        if (!ty_agg_managed(em, el)) return 0;
+    } else if (el->kind != TY_APP && el->kind != TY_SHARED
         && el->kind != TY_ATOMIC) return 0;
     // the S1.3 CUT-3 deferral: enum element kinds carry no walker
     // id yet — the family's flight at tree scale (json) corrupted
@@ -704,9 +709,12 @@ void emit_slice(Em *em, Node *n) {
         // managed elements: each copied cell owns its own +1 —
         // retain per element into the fresh block, and stamp the
         // family walker. Enum rows are borrows (0.1.0): no retain,
-        // no walker — the fresh cells just share the payload
+        // no walker — the fresh cells just share the payload. The
+        // inline-aggregate conversion joins: a managed tuple/array
+        // cell's +1s ride the memory walk at the row stride
         Ty *el2 = st && st->kind == TY_SLICE ? st->u.elem : NULL;
-        if (el2 && ty_is_rc(em, el2)) {
+        bool agg2 = el2 && ty_agg_managed(em, el2);
+        if (el2 && (ty_is_rc(em, el2) || agg2)) {
             u32 d2 = new_slot(em, ty_new(TY_I32));
             e(em, OP_LOCAL_SET, d2);
             emit_stamp_slice_walker(em, d2, el2);
@@ -726,13 +734,21 @@ void emit_slice(Em *em, Node *n) {
             {
                 e(em, OP_LOCAL_GET, d2);
                 e(em, OP_LOCAL_GET, k2);
-                e(em, OP_I32_CONST, 2);
-                e(em, OP_I32_SHL, 0);
-                e(em, OP_I32_ADD, 0);
-                e(em, OP_I32_LOAD, 0);
-                // a []Shared element's copy keeps atomically (§27-1)
-                e(em, OP_CALL, k_keep_of(el2));
-                e(em, OP_DROP, 0);
+                if (agg2) {
+                    // the cell address at the row stride; the walk
+                    // loads the row's managed lanes and retains
+                    emit_elem_scale(em, sz);
+                    e(em, OP_I32_ADD, 0);
+                    emit_agg_ref_walk_mem(em, el2, 0, true);
+                } else {
+                    e(em, OP_I32_CONST, 2);
+                    e(em, OP_I32_SHL, 0);
+                    e(em, OP_I32_ADD, 0);
+                    e(em, OP_I32_LOAD, 0);
+                    // a []Shared element's copy keeps atomically (§27-1)
+                    e(em, OP_CALL, k_keep_of(el2));
+                    e(em, OP_DROP, 0);
+                }
             }
             e(em, OP_LOCAL_GET, k2);
             e(em, OP_I32_CONST, 1);
@@ -846,7 +862,7 @@ void emit_make(Em *em, Node *n) {
     // retain per further cell (one fill +1 cannot serve N cells —
     // the copies-alias hole the conversion exists to close)
     if (ty_is_rc(em, el) || ty_is_buf(el) || el->kind == TY_WEAK
-        || ty_is_managed_enum(em, el)) {
+        || ty_is_managed_enum(em, el) || ty_agg_managed(em, el)) {
         e(em, OP_LOCAL_GET, i);
         e(em, OP_I32_CONST, 0);
         e(em, OP_I32_GT_U, 0);
@@ -865,6 +881,10 @@ void emit_make(Em *em, Node *n) {
             e(em, OP_DROP, 0);
         } else if (ty_is_managed_enum(em, el)) {
             emit_enum_ref_walk(em, el, v, true);
+        } else if (ty_agg_managed(em, el)) {
+            // the inline-aggregate conversion: the fill row's walk
+            // retains every managed element (the parked fill row)
+            emit_agg_ref_walk(em, el, v, true);
         } else {
             e(em, OP_LOCAL_GET, v);
             // a []Shared cell's element rides the atomic keep (§27-1)

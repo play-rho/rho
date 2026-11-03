@@ -793,3 +793,21 @@ test "S1.3: the struct tuple-field walker through self" {
   }
   assert(r.heap_bump == 66192);
 }
+// the slice-cell family through self: a MANAGED tuple element kind
+// owns its cells' +1s — the literal's reads move in, the make-fill
+// retains per cell past the first, the overwrite releases the
+// replaced row, the read projects with its own +1s, and the block
+// death releases every cell through the stamped per-kind walker
+// (the registered gap closed; the nested enum-payload row rides
+// the plan inside the slice walker)
+test "S1.3: the tuple slice-cell family through self" {
+  let r = self_run("tests/lang/tuple_slice_cell_test.rho");
+  if !r.ok {
+    panic("tuple_slice_cell did not run: " + r.trap);
+  }
+  let want = "a1=3\ndropsA=2\nb0=7\ndropsB=4\nc2=9\ndropsC=5\nd0=11\ndropsD=6\ne0=13\ndropsE=7\n";
+  if r.out1 != want {
+    panic("tuple_slice_cell GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.heap_bump == 67104);
+}

@@ -90,6 +90,8 @@ use lay.elayout_of_inst_w;
 use lay.elayout_of_inst;
 use lay.payload_slots;
 use lay.elay_managed;
+use lay.arel_steps_of;
+use lay.agg_total_width;
 use lay.layout_key;
 use lay.args_key;
 use lay.enum_row_width;
@@ -1588,8 +1590,14 @@ fn low_index_store(mut lw: Lower, s: Node) {
     _ => false,
   };
   if el_is_tuple {
-    // W.0.2.3b: a tuple cell — the row's lanes store in order (a
-    // borrow moves in; no old-cell release, the enum-row law)
+    // W.0.2.3b: a tuple cell — the row's lanes store in order. THE
+    // INLINE-AGGREGATE CONVERSION: the old cell's row owned its
+    // managed elements' +1s — the memory-flavor walk BEFORE the
+    // new lanes store over it (boot's emit_index_store twin; the
+    // new row's own +1s are the read's, they move in bare)
+    if ty_agg_managed(lw, el) {
+      low_agg_ref_walk_mem(mut lw, addr, el, false);
+    }
     let tl = tuple_elem_lanes(mut lw, el);
     if lw.err != "" {
       return;
@@ -1610,6 +1618,10 @@ fn low_index_store(mut lw: Lower, s: Node) {
       }
       li2 = li2 + 1;
     }
+    // the receiver's borrow +1 dies here too (the tail's own law —
+    // the early arm used to skip it, pinning the block's rc one
+    // high: the stamped walker never fired at the binding's death)
+    let _rrt = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(base)));
     return;
   }
   match el_lanes {
@@ -7558,13 +7570,22 @@ fn stamp_slice_walker(mut lw: Lower, d: u32, el: Ty) {
     let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.WalkStamp(Val.Reg(d), idx));
     return;
   }
+  // the inline-aggregate conversion's slice-cell family: a
+  // managed tuple/array kind registers the PRECOMPUTED per-cell
+  // steps and the packed lane stride beside the id — the walker
+  // unrolls the steps per cell at the stride, and the SDelta
+  // carries both to the fork/inc roads (the wasm gen and the
+  // native synth read ls.slice_agg/slice_strides at their seats)
+  if ty_agg_managed(lw, el) {
+    let steps = arel_steps_of(lw.ck, mut lw.ls, lw.ck.cur_mod, el);
+    let stride = agg_total_width(lw.ck, lw.ls, lw.ck.cur_mod, el);
+    let idx = lw.ls.slice_elem_register(el, render(el));
+    lw.ls.slice_agg_set(idx, steps, stride);
+    lw.slog.push(SDelta { key: render(el), el: el, steps: steps, stride: stride, local_id: idx });
+    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.WalkStamp(Val.Reg(d), idx));
+    return;
+  }
 }
-// the inline-aggregate conversion's REGISTERED GAP: a managed
-// tuple/array element kind does NOT stamp the slice-walker family
-// yet — the whole chain EMITS (the registry, the precomputed
-// steps, the walker fn, the table rec — shape-verified in the
-// flight's WAT) but the runtime count never fires; both roads
-// stay off until that root lands (no cross-road drop divergence)
 // [a, b, c]: a fresh counted block, one store per element (the
 // elements' counting rides the walker waves)
 fn low_slice_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
@@ -10088,7 +10109,9 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let np = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.slice_copy", vec3(Val.Reg(p0), Val.Reg(a2), Val.Reg(b2))));
   // managed rc elements: each copied cell owns its own +1 — a
   // per-element retain walk into the fresh block, plus the family
-  // walker stamp (boot's B7.5 law; string/enum cells are borrows)
+  // walker stamp (boot's B7.5 law; string/enum cells are borrows).
+  // the inline-aggregate conversion: a managed tuple/array cell
+  // walks its row per copy (the memory walk at the row stride)
   if !same(st, Ty.Str) {
     let el2: Ty = match st {
       Ty.Slice(els2) => {
@@ -10102,7 +10125,7 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         Ty.Err
       },
     };
-    if is_rc(lw, el2) && !same(el2, Ty.Err) {
+    if (is_rc(lw, el2) || ty_agg_managed(lw, el2)) && !same(el2, Ty.Err) {
       stamp_slice_walker(mut lw, np, el2);
       // i in 0..(hi-lo): retain(mem[np + i*4])
       let cnt2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(hi), Val.Reg(lo)));
@@ -10144,10 +10167,20 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         let rrow = lw.f.vregs_typed(IrTy.Buf2, lanes00());
         lw.f.emit_at(lw.cur, rrow, IrOp.Retain(Val.Reg(cellp)));
       } else {
-        let sh = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Shl, Val.Reg(ipb), Val.I64(2)));
-        let addr = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(sh)));
-        let cell = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Load(IrTy.Ref, Val.Reg(addr), 0));
-        let _rt = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(cell)));
+        if ty_agg_managed(lw, el2) {
+          // the inline-aggregate conversion: a managed tuple/array
+          // cell retains through the memory walk at the row stride
+          // (boot's copy-arm twin; the rc load below is the
+          // non-agg shape)
+          let scaled3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Mul, Val.Reg(ipb), Val.I64(sz as i64)));
+          let addr4 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(scaled3)));
+          low_agg_ref_walk_mem(mut lw, addr4, el2, true);
+        } else {
+          let sh = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Shl, Val.Reg(ipb), Val.I64(2)));
+          let addr = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(sh)));
+          let cell = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Load(IrTy.Ref, Val.Reg(addr), 0));
+          let _rt = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(cell)));
+        }
       }
       let nxi = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(ipb), Val.I64(1)));
       let mut nbargs: Vec[Val] = Vec.default();
@@ -10342,6 +10375,26 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           }
         },
         Option.None => {},
+      }
+      // the inline-aggregate conversion: a managed tuple/array
+      // fill retains per cell beyond the first — the row walk over
+      // the parked fill value (one fill +1 cannot serve N cells;
+      // boot's make-fill twin)
+      if ty_agg_managed(lw, el) {
+        let nz3 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GtU, Val.Reg(ipb), Val.I64(0)));
+        let rt_b3 = new_block(mut lw);
+        let skip_b3 = new_block(mut lw);
+        let rjoin3 = new_block(mut lw);
+        lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(nz3), rt_b3, Vec.default(), skip_b3, Vec.default()));
+        lw.cur = rt_b3;
+        lw.dead = false;
+        low_agg_ref_walk(mut lw, row_base_of(fv), el, true);
+        lw.f.set_term(lw.cur, Term.Br(rjoin3, Vec.default()));
+        lw.cur = skip_b3;
+        lw.dead = false;
+        lw.f.set_term(lw.cur, Term.Br(rjoin3, Vec.default()));
+        lw.cur = rjoin3;
+        lw.dead = false;
       }
       let mut bo: u32 = 0;
       match el_lanes {
