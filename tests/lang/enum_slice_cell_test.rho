@@ -1,0 +1,103 @@
+// spec: §1.1 (the S1.3 enum elem-walker — the json tree-scale
+// corruption's root landing) — a MANAGED-PAYLOAD enum element kind
+// owns its cells' +1s: the literal's reads move their counts in,
+// the make-fill retains per cell past the first, the overwrite
+// releases the replaced row, the SLICE COPY retains per copied
+// cell and stamps the fresh block (the copy-aliasing hole the
+// json flight corrupted through: an unstamped, unretained copy
+// left the source's walker releasing payloads the copy still
+// referenced — the encoder then read garbage tags through the
+// stale alias), and the block death releases every cell
+// tag-dispatched through the stamped per-kind walker.
+// probe: heap
+// exit: 0
+// out: a1=0
+// out: dropsA=2
+// out: b0=7
+// out: dropsB=4
+// out: c2=9
+// out: dropsC=5
+// out: d0=11
+// out: dropsD=6
+// out: e0=13
+// out: dropsE=8
+// out: heap: bump=67248
+use std.collections.Vec;
+struct Inner {
+  n: i32,
+}
+enum Opt {
+  Some(Inner),
+  None2,
+}
+static mut drops: i32 = 0;
+impl Drop for Inner {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+fn getn(o: Opt) -> i32 {
+  match o {
+    Opt.Some(i) => {
+      return i.n;
+    },
+    Opt.None2 => {
+      return 0;
+    },
+  }
+  return 0;
+}
+fn main() -> i32 {
+  // row A: the literal's block death — the walker releases the
+  // two Some cells tag-dispatched (the None2 cell walks nothing)
+  {
+    let a = [Opt.Some(Inner { n: 1 }), Opt.None2, Opt.Some(Inner { n: 3 })];
+    printf("a1={}\n", getn(a[1]));
+  };
+  printf("dropsA={}\n", drops);
+  // row B: the overwrite — the replaced Some row dies at the
+  // store, the new row rides the cell to the block death
+  {
+    let mut b = [Opt.Some(Inner { n: 5 })];
+    b[0] = Opt.Some(Inner { n: 7 });
+    printf("b0={}\n", getn(b[0]));
+  };
+  printf("dropsB={}\n", drops);
+  // row C: the make-fill — the fill row's own +1 covers cell 0,
+  // every further cell retains (one SHARED object, rc = cells)
+  {
+    let c = make([]Opt, 3, Opt.Some(Inner { n: 9 }));
+    printf("c2={}\n", getn(c[2]));
+  };
+  printf("dropsC={}\n", drops);
+  // row D: THE COPY SEAT (the corruption's own root) — the Vec's
+  // buffer and its items() copy BOTH own their cells; the source's
+  // death releases its counts, the copy's death releases its own
+  {
+    let mut v: Vec[Opt] = Vec.default();
+    v.push(Opt.Some(Inner { n: 11 }));
+    v.push(Opt.None2);
+    let d = v.items();
+    printf("d0={}\n", getn(d[0]));
+  };
+  printf("dropsD={}\n", drops);
+  // row E: the json parse shape — copies stacked through two
+  // Vecs, every block's death walking its own cells
+  {
+    let mut outer: Vec[Opt] = Vec.default();
+    let mut round: i32 = 0;
+    while round < 2 {
+      let mut inner: Vec[Opt] = Vec.default();
+      inner.push(Opt.Some(Inner { n: 13 }));
+      inner.push(Opt.None2);
+      let items = inner.items();
+      outer.push(items[0]);
+      outer.push(items[1]);
+      round = round + 1;
+    }
+    let e2 = outer.items();
+    printf("e0={}\n", getn(e2[0]));
+  };
+  printf("dropsE={}\n", drops);
+  return 0;
+}

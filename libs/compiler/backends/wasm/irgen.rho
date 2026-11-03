@@ -1133,7 +1133,14 @@ fn gen_slice_walker_fn(mut g: Gen, el: Ty, cell_steps: Vec[ERelStep], cell_strid
     acode.push(instr(WOp.End, 0));
     acode.push(instr(WOp.End, 0));
     acode.push(instr(WOp.End, 0));
+    // the locals: 0 param, 1 n, 2 i, 3 the cell address — and the
+    // enum steps' plans nest from 4 (the struct walker's own depth
+    // law, one local per nesting level; a single-step enum kind
+    // parks its whole plan at 4)
     let mut als: Vec[ValT] = Vec.default();
+    als.push(ValT.I32);
+    als.push(ValT.I32);
+    als.push(ValT.I32);
     als.push(ValT.I32);
     als.push(ValT.I32);
     als.push(ValT.I32);

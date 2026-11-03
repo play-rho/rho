@@ -25,7 +25,61 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
-### Session 118 (2026-11-03), part 4: THE SLICE-CELL FAMILY LANDS — a managed tuple element kind owns its cells' +1s on ALL THREE ROADS; the registered gap closed, and opening the stamp exposed TWO latent defects the gated-off state had been hiding
+### Session 118 (2026-11-03), part 5: THE []ENUM ELEM-WALKER ROOT LANDS — the json tree-scale corruption was the slice-copy seat's copy-aliasing hole; the family closes whole on all three roads
+
+The registered root, reproduced and closed in one arc. THE
+REPRODUCTION: opening only the two boot gates (the checker's enum
+refusal + slice_walker_of's) made props2 OOM at its json section
+within seconds on wasmtime ("panic: out of memory" right past
+"utf8 100 ok") and grind the interpreter for thirteen minutes
+into the same panic — the record's own "props2 budget-exhausted,
+garbage tags in the encoder," live again. THE ROOT, found by
+reading the corrupting path: json.parse builds its trees through
+Vec[Json] and calls items() — A SLICE COPY — and the copy seat
+admitted only rc and aggregate kinds: the fresh block stamped
+nothing and retained nothing, its cells aliasing the source
+buffer's payloads; the source's death walked and released those
+payloads while the copy still referenced them — the encoder then
+read garbage tags through the stale alias (and the parse-shaped
+leaks pinned the arena until the OOM). The walker body the
+original flight had verified line-correct was never the defect —
+the UNSTAMPED, UNRETAINED COPY was. THE FIX is one seat widened
+on each road: the copy gate admits managed-payload enums with a
+per-cell tag-dispatched retain walk (emit_enum_ref_walk_mem /
+low_enum_ref_walk_mem in retain flavor) and the stamp the loop
+head already emits; props2's json section went green on wasmtime
+in the same breath — and the interpreter that had ground for
+thirteen minutes through the corruption cascade now runs the
+whole fixture in 0.6 seconds.
+
+THE SEATS BESIDE IT: boot's slice_walker_of opens for
+ty_is_managed_enum kinds under the ONE-FILTER law (the prescan
+and the emission loop skip a registered but NON-managed enum the
+same way they skip a non-managed aggregate — no id, no fn, no
+byte for the all-scalar kinds); self's stamp_slice_walker admits
+managed enums through the SAME STEPS MACHINERY the aggregate
+kinds ride — the cell walk IS one ERelEnum step at offset 0
+carrying the plan, so the wasm gen's agg arm (wgen_enum_walk in
+the loop) and the native synth's agg arm (ns_enum_plan's
+diamonds inside the body block) need NO distinct enum arm at
+all; the agg walker's wasm locals grow to seven (the enum
+steps' plans nest from local 4 — the struct walker's own
+one-local-per-depth law; the four the agg arm declared left
+every nested plan reading out of bounds, wasmtime refusing with
+"unknown local 5"). ACCEPTANCE: tests/lang/enum_slice_cell_test.rho
+— five rows (literal death with a walked-Nothing cell, the
+overwrite, the make-fill's shared-object rc arithmetic, THE COPY
+SEAT through Vec.items(), and the json-parse shape with copies
+stacked through two Vecs) GREEN and byte-identical on boot wasm,
+self wasm (the floor battery row, heap 67248), AND self native
+(the mac-arm64 artifact exec'd directly); json_test and props2
+green on all three roads (props2's interpreted time 0.6s — the
+cascade was the corruption, never a walker cost); both roads'
+modules wasm-validate; seed.wasm HOLDS; vtag re-keyed; fmt
+canonical. THE WALKER FAMILY IS CLOSED: struct fields (WAggRel),
+closure captures (WEnumRel), tuple/array slice cells, and enum
+slice cells all die through their walkers on all three roads —
+the S1.3 conversion's last registered deferral.
 
 The counting law, whole: the LITERAL's element reads move their
 +1s into the cells (the conversion's read law — no retain at the

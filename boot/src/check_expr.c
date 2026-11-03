@@ -226,15 +226,11 @@ void ck_record_slice_elem(Ck *c, Ty *elem) {
     bool agg = (elem->kind == TY_TUPLE || elem->kind == TY_ARRAY)
                && ck_agg_managed_probe(c, elem);
     if (!cell && !agg && elem->kind != TY_APP) return;
-    // the S1.3 CUT-3 deferral rides here too: enum element kinds
-    // take no walker family seat yet (slice_walker_of refuses them
-    // whole — the family's flight corrupted through the stamped
-    // body; []Enum blocks free directly, payload +1s leaking as
-    // today, until CUT 3's walker-family join)
-    if (!cell && elem->kind == TY_APP) {
-        TypeSym *ts = ck_lookup_type(c, c->cur_mod, elem->u.app.name);
-        if (ts && ts->decl->kind == ND_ENUM) return;
-    }
+    // the S1.3 experiment: enum element kinds REGISTER (the
+    // elem-walker root's reproduction — slice_walker_of gates the
+    // stamp on the emit-side managed classification; a registered
+    // but non-managed enum only emits a walker whose body's
+    // variants all skip)
     const char *key = ty_fmt(elem);
     if (map_get(c->slice_elems, key)) return;
     map_put(c->slice_elems, key, elem);

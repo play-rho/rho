@@ -553,15 +553,14 @@ u32 slice_walker_of(Em *em, Ty *el) {
         if (!ty_agg_managed(em, el)) return 0;
     } else if (el->kind != TY_APP && el->kind != TY_SHARED
         && el->kind != TY_ATOMIC) return 0;
-    // the S1.3 CUT-3 deferral: enum element kinds carry no walker
-    // id yet — the family's flight at tree scale (json) corrupted
-    // through the stamped body (the empty body green, the body
-    // itself verified lane-correct — the root rides CUT 3's own
-    // investigation); []Enum blocks free directly, their payload
-    // +1s leaking as today
-    if (el->kind == TY_APP && enum_decl_of(em, el)) return 0;
     void *hit = em->slice_walker_ids
                 ? map_get(em->slice_walker_ids, ty_fmt(el)) : NULL;
+    // the S1.3 experiment: a managed-payload enum kind walks its
+    // cells tag-dispatched (the emit-side classification is the
+    // stamp's authority; []Enum blocks with all-scalar payloads
+    // free directly as always)
+    if (el->kind == TY_APP && enum_decl_of(em, el))
+        return ty_is_managed_enum(em, el) ? (hit ? (u32)(uintptr_t)hit : 0) : 0;
     return hit ? (u32)(uintptr_t)hit : 0;
 }
 
@@ -714,7 +713,15 @@ void emit_slice(Em *em, Node *n) {
         // cell's +1s ride the memory walk at the row stride
         Ty *el2 = st && st->kind == TY_SLICE ? st->u.elem : NULL;
         bool agg2 = el2 && ty_agg_managed(em, el2);
-        if (el2 && (ty_is_rc(em, el2) || agg2)) {
+        // the S1.3 enum root: a managed-payload enum kind joins the
+        // copy seat — the fresh block stamps and every copied cell
+        // retains tag-dispatched (the copy-aliasing hole the json
+        // flight corrupted through: an unstamped, unretained copy
+        // left the source's walker releasing payloads the copy
+        // still referenced)
+        bool enum2 = el2 && el2->kind == TY_APP && enum_decl_of(em, el2)
+                     && ty_is_managed_enum(em, el2);
+        if (el2 && (ty_is_rc(em, el2) || agg2 || enum2)) {
             u32 d2 = new_slot(em, ty_new(TY_I32));
             e(em, OP_LOCAL_SET, d2);
             emit_stamp_slice_walker(em, d2, el2);
@@ -740,6 +747,12 @@ void emit_slice(Em *em, Node *n) {
                     emit_elem_scale(em, sz);
                     e(em, OP_I32_ADD, 0);
                     emit_agg_ref_walk_mem(em, el2, 0, true);
+                } else if (enum2) {
+                    // the enum cell address; the tag-dispatched
+                    // walk retains the live variant's payload lanes
+                    emit_elem_scale(em, sz);
+                    e(em, OP_I32_ADD, 0);
+                    emit_enum_ref_walk_mem(em, el2, true);
                 } else {
                     e(em, OP_I32_CONST, 2);
                     e(em, OP_I32_SHL, 0);

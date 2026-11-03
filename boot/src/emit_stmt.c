@@ -1703,12 +1703,15 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         // the managed-element slice walker family (B7.5), in the
         // same first-use order the ids were assigned — the
         // prescan's ONE-FILTER law skips a registered but
-        // NON-managed aggregate kind here too (no id, no fn)
+        // NON-managed aggregate kind here too (no id, no fn), and
+        // a non-managed enum kind the same way (the S1.3 join)
         if (g_ck && g_ck->slice_elem_list)
             for (usize i = 0; i < ALEN(g_ck->slice_elem_list); i++) {
                 Ty *sel = g_ck->slice_elem_list[i];
                 if ((sel->kind == TY_TUPLE || sel->kind == TY_ARRAY)
                     && !ty_agg_managed(&em, sel)) continue;
+                if (sel->kind == TY_APP && enum_decl_of(&em, sel)
+                    && !ty_is_managed_enum(&em, sel)) continue;
                 emit_slice_elem_walker(&em, sel);
                 u32 fi = (u32)ALEN(em.m->imports)
                          + (u32)ALEN(em.m->funcs) - 1;

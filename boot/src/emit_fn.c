@@ -1169,9 +1169,14 @@ void emit_closure_prescan(Em *em) {
             // aggregate kind (the checker's probe over-registers)
             // takes no id and no fn — this walk and the emission
             // loop below skip the same kinds, so the ids the map
-            // assigns are exactly the walkers the table emits
+            // assigns are exactly the walkers the table emits. The
+            // S1.3 enum join: a non-managed enum kind (all-scalar
+            // payloads) skips the same way — its walk would emit
+            // nothing but the fn would shift every later id
             if ((el->kind == TY_TUPLE || el->kind == TY_ARRAY)
                 && !ty_agg_managed(em, el)) continue;
+            if (el->kind == TY_APP && enum_decl_of(em, el)
+                && !ty_is_managed_enum(em, el)) continue;
             next_walker++;
             em->nslice_walkers++;
             map_put(em->slice_walker_ids, ty_fmt(el),

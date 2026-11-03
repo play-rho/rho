@@ -811,3 +811,22 @@ test "S1.3: the tuple slice-cell family through self" {
   }
   assert(r.heap_bump == 67104);
 }
+// the S1.3 enum elem-walker through self — the json tree-scale
+// corruption's root: a managed-payload enum kind owns its cells'
+// +1s (literal move-in, make-fill per-cell-past-first, overwrite
+// old-row release), and THE COPY SEAT retains per copied cell and
+// stamps the fresh block (an unstamped, unretained copy left the
+// source's walker releasing payloads the copy still referenced —
+// the encoder's garbage tags); the Vec row is the parse path's
+// own shape
+test "S1.3: the enum slice-cell family through self (the json root)" {
+  let r = self_run("tests/lang/enum_slice_cell_test.rho");
+  if !r.ok {
+    panic("enum_slice_cell did not run: " + r.trap);
+  }
+  let want = "a1=0\ndropsA=2\nb0=7\ndropsB=4\nc2=9\ndropsC=5\nd0=11\ndropsD=6\ne0=13\ndropsE=8\n";
+  if r.out1 != want {
+    panic("enum_slice_cell GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.heap_bump == 67584);
+}

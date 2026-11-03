@@ -92,6 +92,8 @@ use lay.payload_slots;
 use lay.elay_managed;
 use lay.arel_steps_of;
 use lay.agg_total_width;
+use lay.erel_plan_of;
+use lay.ERelStep;
 use lay.layout_key;
 use lay.args_key;
 use lay.enum_row_width;
@@ -7585,6 +7587,27 @@ fn stamp_slice_walker(mut lw: Lower, d: u32, el: Ty) {
     let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.WalkStamp(Val.Reg(d), idx));
     return;
   }
+  // the S1.3 enum join: a managed-payload enum kind rides the SAME
+  // steps machinery — the cell walk IS one ERelEnum step at offset
+  // 0 (the plan's tag dispatch inside the loop; the wasm gen and
+  // the native synth see no distinct enum arm, the agg arm's
+  // ERelEnum step is the whole cell)
+  match elay_lookup(lw, el) {
+    Option.Some(el_lay) => {
+      if elay_has_managed(lw, el_lay) {
+        let plan = erel_plan_of(lw.ck, lw.ls, el_lay);
+        let mut steps: Vec[ERelStep] = Vec.default();
+        steps.push(ERelStep.ERelEnum(0, plan));
+        let stride = agg_total_width(lw.ck, lw.ls, lw.ck.cur_mod, el);
+        let idx = lw.ls.slice_elem_register(el, render(el));
+        lw.ls.slice_agg_set(idx, steps, stride);
+        lw.slog.push(SDelta { key: render(el), el: el, steps: steps, stride: stride, local_id: idx });
+        let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.WalkStamp(Val.Reg(d), idx));
+        return;
+      }
+    },
+    Option.None => {},
+  }
 }
 // [a, b, c]: a fresh counted block, one store per element (the
 // elements' counting rides the walker waves)
@@ -10125,9 +10148,21 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         Ty.Err
       },
     };
-    if (is_rc(lw, el2) || ty_agg_managed(lw, el2)) && !same(el2, Ty.Err) {
+    // the S1.3 enum join: a managed-payload enum kind retains per
+    // copied cell tag-dispatched and stamps the fresh block — the
+    // copy-aliasing hole the json flight corrupted through (an
+    // unstamped, unretained copy left the source's walker
+    // releasing payloads the copy still held)
+    let enum_cp = match elay_lookup(lw, el2) {
+      Option.Some(ecp) => {
+        elay_has_managed(lw, ecp)
+      },
+      Option.None => {
+        false
+      },
+    };
+    if (is_rc(lw, el2) || ty_agg_managed(lw, el2) || enum_cp) && !same(el2, Ty.Err) {
       stamp_slice_walker(mut lw, np, el2);
-      // i in 0..(hi-lo): retain(mem[np + i*4])
       let cnt2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(hi), Val.Reg(lo)));
       let i0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(0)));
       let head = new_block(mut lw);
@@ -10176,10 +10211,24 @@ fn low_slice_expr(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
           let addr4 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(scaled3)));
           low_agg_ref_walk_mem(mut lw, addr4, el2, true);
         } else {
-          let sh = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Shl, Val.Reg(ipb), Val.I64(2)));
-          let addr = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(sh)));
-          let cell = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Load(IrTy.Ref, Val.Reg(addr), 0));
-          let _rt = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(cell)));
+          if enum_cp {
+            // the S1.3 enum join: the cell address; the
+            // tag-dispatched walk retains the live variant's
+            // payload lanes (boot's copy-arm twin)
+            let scaled4 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Mul, Val.Reg(ipb), Val.I64(sz as i64)));
+            let addr5 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(scaled4)));
+            match elay_lookup(lw, el2) {
+              Option.Some(ew) => {
+                low_enum_ref_walk_mem(mut lw, addr5, ew, true);
+              },
+              Option.None => {},
+            }
+          } else {
+            let sh = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Shl, Val.Reg(ipb), Val.I64(2)));
+            let addr = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(dpb), Val.Reg(sh)));
+            let cell = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Load(IrTy.Ref, Val.Reg(addr), 0));
+            let _rt = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(cell)));
+          }
         }
       }
       let nxi = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(ipb), Val.I64(1)));
