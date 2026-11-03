@@ -335,7 +335,15 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
     g.nwalk = nwalkers as i32;
     let mut si2: usize = 0;
     while si2 < ls.slice_elems.len() {
-      let swf = gen_slice_walker_fn(mut g, ls.slice_elems.get(si2).get());
+      let mut cell_steps: Vec[ERelStep] = Vec.default();
+      if si2 < ls.slice_agg.len() {
+        cell_steps = ls.slice_agg.get(si2).get();
+      }
+      let mut cell_stride: u32 = 0;
+      if si2 < ls.slice_strides.len() {
+        cell_stride = ls.slice_strides.get(si2).get();
+      }
+      let swf = gen_slice_walker_fn(mut g, ls.slice_elems.get(si2).get(), cell_steps, cell_stride);
       widx = (g.m.imports.len() + g.m.funcs.len()) as i32;
       g.m.funcs.push(swf);
       seg.push(widx);
@@ -897,6 +905,39 @@ fn gen_walker_fn(mut g: Gen, l: Layout, my_idx: i32) -> WFunc {
         code.push(instr(WOp.LocalSet, 1));
         wgen_enum_walk(mut g, mut code, pl, 1);
       },
+      // the inline-aggregate conversion: the field's managed
+      // elements die UNCONDITIONALLY at their byte offsets (no tag
+      // dispatch — the act's precomputed steps; boot's
+      // emit_agg_ref_walk_mem twin)
+      WalkAct.WAggRel(off, steps) => {
+        let mut si: usize = 0;
+        while si < steps.len() {
+          match steps.get(si).get() {
+            ERelStep.ERelRef(so) => {
+              code.push(instr(WOp.LocalGet, 0));
+              code.push(instr(WOp.I32Const, (off + so) as u64));
+              code.push(instr(WOp.I32Add, 0));
+              code.push(instr(WOp.I32Load, 0));
+              code.push(instr(WOp.Call, g.ids.release as u64));
+            },
+            ERelStep.ERelBuf(so) => {
+              code.push(instr(WOp.LocalGet, 0));
+              code.push(instr(WOp.I32Const, (off + so) as u64));
+              code.push(instr(WOp.I32Add, 0));
+              code.push(instr(WOp.I32Load, 0));
+              code.push(instr(WOp.Call, g.ids.srelease as u64));
+            },
+            ERelStep.ERelEnum(so, sub) => {
+              code.push(instr(WOp.LocalGet, 0));
+              code.push(instr(WOp.I32Const, (off + so) as u64));
+              code.push(instr(WOp.I32Add, 0));
+              code.push(instr(WOp.LocalSet, 1));
+              wgen_enum_walk(mut g, mut code, sub, 1);
+            },
+          }
+          si = si + 1;
+        }
+      },
     }
     ai = ai + 1;
   }
@@ -961,7 +1002,35 @@ fn wgen_enum_walk(mut g: Gen, mut code: Vec[WInstr], pl: ERelPlan, aloc: u64) {
 // refs are one i32 lane each; bounding by the raw byte length
 // would release 4x the owned cells — defect 23's law), each cell
 // releasing through k.release
-fn gen_slice_walker_fn(mut g: Gen, el: Ty) -> WFunc {
+// the cell stride for an agg slice walker: the steps' max byte
+// offset + its load width (a conservative stride — the layout's
+// own packing puts every managed lane inside it)
+fn agg_cell_stride(steps: Vec[ERelStep]) -> u32 {
+  let mut mx: u32 = 0;
+  let mut i: usize = 0;
+  while i < steps.len() {
+    let so = match steps.get(i).get() {
+      ERelStep.ERelRef(o2) => {
+        o2 + 4
+      },
+      ERelStep.ERelBuf(o3) => {
+        o3 + 4
+      },
+      ERelStep.ERelEnum(o4, _) => {
+        o4 + 4
+      },
+    };
+    if so > mx {
+      mx = so;
+    }
+    i = i + 1;
+  }
+  if mx < 4 {
+    return 4;
+  }
+  return mx;
+}
+fn gen_slice_walker_fn(mut g: Gen, el: Ty, cell_steps: Vec[ERelStep], cell_stride: u32) -> WFunc {
   // W.0.2.3h h4 (§27-1): the SENTINEL kind Shared[bool] is the
   // Shared[T] CELL's own walker seat (an impossible slice element
   // — the element law refuses non-struct wraps; from() registers
@@ -990,6 +1059,86 @@ fn gen_slice_walker_fn(mut g: Gen, el: Ty) -> WFunc {
     scode.push(instr(WOp.Call, g.ids.release as u64));
     scode.push(instr(WOp.End, 0));
     return WFunc { tyidx: g.ids.walker_type, locals: Vec.default(), code: scode, name: "k.walk.shared", pub_name: false };
+  }
+  // the inline-aggregate conversion: a managed tuple/array cell
+  // walks its PRECOMPUTED steps at the row stride (the loop shape
+  // of the rc arm; each step loads at its byte offset inside the
+  // cell, enum steps through the plan's diamonds — the walker
+  // body's locals: 1 = n, 2 = i, 3 = the cell address)
+  let agg_el = cell_steps.len() > 0;
+  if agg_el {
+    let mut stride = cell_stride;
+    if stride == 0 {
+      // no stride registered: the conservative fallback (never
+      // taken — the stamp always carries the packed width)
+      stride = agg_cell_stride(cell_steps);
+    }
+    let mut acode: Vec[WInstr] = Vec.default();
+    acode.push(instr(WOp.LocalGet, 0));
+    acode.push(instr(WOp.I32Const, 16));
+    acode.push(instr(WOp.I32Add, 0));
+    acode.push(instr(WOp.I32Load, 0));
+    acode.push(instr(WOp.I32Const, stride as u64));
+    acode.push(instr(WOp.I32DivU, 0));
+    acode.push(instr(WOp.LocalSet, 1));
+    acode.push(instr(WOp.I32Const, 0));
+    acode.push(instr(WOp.LocalSet, 2));
+    acode.push(void_ctrl(WOp.Block));
+    acode.push(void_ctrl(WOp.Loop));
+    acode.push(instr(WOp.LocalGet, 2));
+    acode.push(instr(WOp.LocalGet, 1));
+    acode.push(instr(WOp.I32GeU, 0));
+    acode.push(instr(WOp.BrIf, 1));
+    // local 3 = block + 24 + i*stride (the cell address)
+    acode.push(instr(WOp.LocalGet, 0));
+    acode.push(instr(WOp.I32Const, 24));
+    acode.push(instr(WOp.I32Add, 0));
+    acode.push(instr(WOp.LocalGet, 2));
+    acode.push(instr(WOp.I32Const, stride as u64));
+    acode.push(instr(WOp.I32Mul, 0));
+    acode.push(instr(WOp.I32Add, 0));
+    acode.push(instr(WOp.LocalSet, 3));
+    let mut sti: usize = 0;
+    while sti < cell_steps.len() {
+      match cell_steps.get(sti).get() {
+        ERelStep.ERelRef(so) => {
+          acode.push(instr(WOp.LocalGet, 3));
+          acode.push(instr(WOp.I32Const, so as u64));
+          acode.push(instr(WOp.I32Add, 0));
+          acode.push(instr(WOp.I32Load, 0));
+          acode.push(instr(WOp.Call, g.ids.release as u64));
+        },
+        ERelStep.ERelBuf(so) => {
+          acode.push(instr(WOp.LocalGet, 3));
+          acode.push(instr(WOp.I32Const, so as u64));
+          acode.push(instr(WOp.I32Add, 0));
+          acode.push(instr(WOp.I32Load, 0));
+          acode.push(instr(WOp.Call, g.ids.srelease as u64));
+        },
+        ERelStep.ERelEnum(so, sub) => {
+          acode.push(instr(WOp.LocalGet, 3));
+          acode.push(instr(WOp.I32Const, so as u64));
+          acode.push(instr(WOp.I32Add, 0));
+          acode.push(instr(WOp.LocalSet, 4));
+          wgen_enum_walk(mut g, mut acode, sub, 4);
+        },
+      }
+      sti = sti + 1;
+    }
+    acode.push(instr(WOp.LocalGet, 2));
+    acode.push(instr(WOp.I32Const, 1));
+    acode.push(instr(WOp.I32Add, 0));
+    acode.push(instr(WOp.LocalSet, 2));
+    acode.push(instr(WOp.Br, 0));
+    acode.push(instr(WOp.End, 0));
+    acode.push(instr(WOp.End, 0));
+    acode.push(instr(WOp.End, 0));
+    let mut als: Vec[ValT] = Vec.default();
+    als.push(ValT.I32);
+    als.push(ValT.I32);
+    als.push(ValT.I32);
+    als.push(ValT.I32);
+    return WFunc { tyidx: g.ids.walker_type, locals: als, code: acode, name: "k.walk.slice." + render(el), pub_name: false };
   }
   let mut code: Vec[WInstr] = Vec.default();
   // a PAIR element (string or slice, defect 78's third root): the

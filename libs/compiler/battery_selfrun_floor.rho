@@ -772,9 +772,24 @@ test "S1.3: the tuple/array aggregate conversion through self" {
   if !w.ok {
     panic("tuple_agg_witness did not run: " + w.trap);
   }
-  let want2 = "h=9\nh=10\ndrops=1\na0=8\ndrops=4\ng=12\ndrops=4\n";
+  let want2 = "h=9\nh=10\ndrops=2\na0=8\ndrops=5\ng=12\ndrops=5\n";
   if w.out1 != want2 {
     panic("tuple_agg_witness GOT:\n" + w.out1 + "WANT:\n" + want2);
   }
-  assert(w.heap_bump == 66672);
+  assert(w.heap_bump == 66624);
+}
+// the walker-family join through self: a struct field of MANAGED
+// tuple type dies through the STRUCT's walker (the WAggRel act —
+// the precomputed unconditional steps at byte offsets, nested
+// enums through the plan) — green on all three roads
+test "S1.3: the struct tuple-field walker through self" {
+  let r = self_run("tests/lang/tuple_field_walker_test.rho");
+  if !r.ok {
+    panic("tuple_field_walker did not run: " + r.trap);
+  }
+  let want = "n=1\ndrops=1\nn=3\ndrops=3\n";
+  if r.out1 != want {
+    panic("tuple_field_walker GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.heap_bump == 66192);
 }

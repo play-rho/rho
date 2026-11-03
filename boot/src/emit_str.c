@@ -543,6 +543,9 @@ u32 slice_walker_of(Em *em, Ty *el) {
     // block's death (the registration twin lives in
     // ck_record_slice_elem)
     if (!el) return 0;
+    // the inline-aggregate conversion's REGISTERED GAP (the
+    // recording twin's comment owns the law): tuple/array kinds
+    // take no walker id yet
     if (el->kind != TY_APP && el->kind != TY_SHARED
         && el->kind != TY_ATOMIC) return 0;
     // the S1.3 CUT-3 deferral: enum element kinds carry no walker

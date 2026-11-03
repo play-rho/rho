@@ -10,12 +10,12 @@
 // exit: 0
 // out: h=9
 // out: h=10
-// out: drops=1
+// out: drops=2
 // out: a0=8
-// out: drops=4
+// out: drops=5
 // out: g=12
-// out: drops=4
-// out: heap: bump=66672
+// out: drops=5
+// out: heap: bump=66624
 struct Inner {
   n: i32,
 }
@@ -29,8 +29,8 @@ impl Drop for Inner {
   }
 }
 fn main() -> i32 {
-  // row 6: the struct field store's old-row death (the new row's
-  // death rides the struct's walker — the walker family's cut)
+  // row 6: the struct field store's old-row death AND the struct's
+  // own walker death (the WAggRel act — the walker family's join)
   {
     let mut h = HoldT { tp: (Inner { n: 9 }, 2) };
     printf("h={}\n", h.tp.0.n);

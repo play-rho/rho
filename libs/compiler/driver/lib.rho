@@ -4351,6 +4351,7 @@ fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slice_id
       let mut boff: u32 = 0;
       let mut target = "";
       let mut enum_plan: Option[ERelPlan] = Option.None;
+      let mut agg_steps: Option[Vec[ERelStep]] = Option.None;
       match l.acts.get(ai2).get() {
         WalkAct.WRel(off2) => {
           boff = off2;
@@ -4375,49 +4376,109 @@ fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slice_id
           enum_plan = Option.Some(pl2);
           boff = off2;
         },
-      }
-      match enum_plan {
-        Option.Some(pl3) => {
-          // park the field's row address once, then the plan's
-          // diamonds (each managed variant: tag test, BrIf, body,
-          // skip — the body's steps at their byte offsets)
-          let ar = st.nr;
-          st.nr = st.nr + 1;
-          st.tys.push(IrTy.Ref);
-          st.lanes.push(1);
-          st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: ar, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.I64(boff as i64)) });
-          ns_enum_plan(mut st, pl3, ar);
+        WalkAct.WAggRel(off2, steps2) => {
+          agg_steps = Option.Some(steps2);
+          boff = off2;
         },
+      }
+      // the inline-aggregate conversion: the field's managed
+      // elements die UNCONDITIONALLY at their byte offsets — each
+      // step its own load+call, enum steps through the plan's
+      // diamonds (the WEnumRel shape at the step's own address)
+      match agg_steps {
+        Option.Some(steps3) => {
+          let mut si: usize = 0;
+          while si < steps3.len() {
+            match steps3.get(si).get() {
+              ERelStep.ERelRef(so) => {
+                let lv2 = st.nr;
+                st.nr = st.nr + 1;
+                st.tys.push(IrTy.Ref);
+                st.lanes.push(1);
+                st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: lv2, op: IrOp.Load(IrTy.Ref, Val.Reg(0), boff + so) });
+                let cr2 = st.nr;
+                st.nr = st.nr + 1;
+                st.tys.push(IrTy.I64);
+                st.lanes.push(1);
+                let mut ca3: Vec[Val] = Vec.default();
+                ca3.push(Val.Reg(lv2));
+                st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: cr2, op: IrOp.Call("k.release", ca3) });
+              },
+              ERelStep.ERelBuf(so) => {
+                let lv3 = st.nr;
+                st.nr = st.nr + 1;
+                st.tys.push(IrTy.I32);
+                st.lanes.push(1);
+                st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: lv3, op: IrOp.Load(IrTy.I32, Val.Reg(0), boff + so) });
+                let cr3 = st.nr;
+                st.nr = st.nr + 1;
+                st.tys.push(IrTy.I64);
+                st.lanes.push(1);
+                let mut ca4: Vec[Val] = Vec.default();
+                ca4.push(Val.Reg(lv3));
+                st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: cr3, op: IrOp.Call("k.srelease", ca4) });
+              },
+              ERelStep.ERelEnum(so, sub6) => {
+                let ar2 = st.nr;
+                st.nr = st.nr + 1;
+                st.tys.push(IrTy.Ref);
+                st.lanes.push(1);
+                st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: ar2, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.I64((boff + so) as i64)) });
+                ns_enum_plan(mut st, sub6, ar2);
+              },
+            }
+            si = si + 1;
+          }
+        },
+        // the WAggRel act is FULLY handled above — the enum and
+        // plain arms below belong to the other three act kinds
+        // only (never both: each act sets exactly one of target /
+        // enum_plan / agg_steps)
         Option.None => {
-          // R4 THE WIDTH LAW: the load mirrors the STORE width per
-          // field kind — Str/Slice/Fn fields park their ptr/box
-          // halves as 4-byte i32 lanes (the ctor's Store(I32) at
-          // the pair's off), so an i64 load swallows the adjacent
-          // len half and srelease walks a wild pointer (the min8
-          // first-exec catch; wasm survived by its 32-bit memory).
-          // THE REF-WIDTH LAW (session 51): a struct-ref field
-          // parks in a 4-BYTE lane too (the wasm-shaped layout —
-          // the native heap under 4GiB makes the low 32 bits the
-          // whole reference). App/Fn fields ride Load(Ref) — the
-          // 4-byte width; Str/Slice halves ride plain I32
-          // (k.srelease's own dual test normalizes)
-          let ldty = if target == "k.srelease" {
-            IrTy.I32
-          } else {
-            IrTy.Ref
-          };
-          let lv = st.nr;
-          st.nr = st.nr + 1;
-          st.tys.push(ldty);
-          st.lanes.push(1);
-          st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: lv, op: IrOp.Load(ldty, Val.Reg(0), boff) });
-          let cr = st.nr;
-          st.nr = st.nr + 1;
-          st.tys.push(IrTy.I64);
-          st.lanes.push(1);
-          let mut ca2: Vec[Val] = Vec.default();
-          ca2.push(Val.Reg(lv));
-          st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: cr, op: IrOp.Call(target, ca2) });
+          match enum_plan {
+            Option.Some(pl3) => {
+              // park the field's row address once, then the plan's
+              // diamonds (each managed variant: tag test, BrIf, body,
+              // skip — the body's steps at their byte offsets)
+              let ar = st.nr;
+              st.nr = st.nr + 1;
+              st.tys.push(IrTy.Ref);
+              st.lanes.push(1);
+              st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: ar, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.I64(boff as i64)) });
+              ns_enum_plan(mut st, pl3, ar);
+            },
+            Option.None => {
+              // R4 THE WIDTH LAW: the load mirrors the STORE width per
+              // field kind — Str/Slice/Fn fields park their ptr/box
+              // halves as 4-byte i32 lanes (the ctor's Store(I32) at
+              // the pair's off), so an i64 load swallows the adjacent
+              // len half and srelease walks a wild pointer (the min8
+              // first-exec catch; wasm survived by its 32-bit memory).
+              // THE REF-WIDTH LAW (session 51): a struct-ref field
+              // parks in a 4-BYTE lane too (the wasm-shaped layout —
+              // the native heap under 4GiB makes the low 32 bits the
+              // whole reference). App/Fn fields ride Load(Ref) — the
+              // 4-byte width; Str/Slice halves ride plain I32
+              // (k.srelease's own dual test normalizes)
+              let ldty = if target == "k.srelease" {
+                IrTy.I32
+              } else {
+                IrTy.Ref
+              };
+              let lv = st.nr;
+              st.nr = st.nr + 1;
+              st.tys.push(ldty);
+              st.lanes.push(1);
+              st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: lv, op: IrOp.Load(ldty, Val.Reg(0), boff) });
+              let cr = st.nr;
+              st.nr = st.nr + 1;
+              st.tys.push(IrTy.I64);
+              st.lanes.push(1);
+              let mut ca2: Vec[Val] = Vec.default();
+              ca2.push(Val.Reg(lv));
+              st.blocks.get(st.cur as usize).get().insts.push(Inst { dst: cr, op: IrOp.Call(target, ca2) });
+            },
+          }
         },
       }
       ai2 = ai2 + 1;

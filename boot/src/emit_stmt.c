@@ -1664,6 +1664,18 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                     emit_enum_ref_walk_mem(&em, ft, false);
                     continue;
                 }
+                // the inline-aggregate conversion: a tuple/array
+                // field's managed elements die through the
+                // memory-flavor walk over the field's row
+                if (ft->kind == TY_TUPLE || ft->kind == TY_ARRAY) {
+                    if (ty_agg_managed(&em, ft)) {
+                        e(&em, OP_LOCAL_GET, 0);
+                        e(&em, OP_I32_CONST, L->offs[fi]);
+                        e(&em, OP_I32_ADD, 0);
+                        emit_agg_ref_walk_mem(&em, ft, 0, false);
+                    }
+                    continue;
+                }
                 if (!ty_is_rc(&em, ft) && !ty_is_buf(ft)) continue;
                 e(&em, OP_LOCAL_GET, 0);
                 e(&em, OP_I32_CONST, L->offs[fi]);

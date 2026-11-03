@@ -724,6 +724,70 @@ void emit_shared_walker(Em *em) {
 // element; the live variant's payload lanes release).
 void emit_slice_elem_walker(Em *em, Ty *el) {
     bool enum_el = el->kind == TY_APP && enum_decl_of(em, el) != NULL;
+    // the inline-aggregate conversion: a managed tuple/array cell
+    // walks the aggregate at the row stride (the enum arm's own
+    // loop shape; the walk emits from the cell address on the
+    // stack)
+    bool agg_el = (el->kind == TY_TUPLE || el->kind == TY_ARRAY)
+                  && ty_agg_managed(em, el);
+    if (agg_el) {
+        u32 stride = elem_width(em, el);
+        WType wt2;
+        memset(&wt2, 0, sizeof wt2);
+        ValType *wp2 = NULL;
+        ValType w02 = VT_I32;
+        APUSH(wp2, w02);
+        wt2.params = wp2;
+        APUSH(em->m->types, wt2);
+        WFunc wf2;
+        memset(&wf2, 0, sizeof wf2);
+        wf2.typeidx = ALEN(em->m->types) - 1;
+        wf2.name = arena_sprintf(g_ar, "k.walk.slice.%s", ty_fmt(el));
+        wf2.idx = (u32)ALEN(em->m->imports) + (u32)ALEN(em->m->funcs);
+        em->code = NULL;
+        em->locals = NULL;
+        em->nlocals_alloc = 3;   // param 0 + i + n
+        em->nframes = 0;
+        APUSH(em->m->funcs, wf2);
+        u32 i2 = new_slot(em, ty_new(TY_I32));
+        u32 n2 = new_slot(em, ty_new(TY_I32));
+        e(em, OP_LOCAL_GET, 0);
+        e(em, OP_I32_CONST, 16);
+        e(em, OP_I32_ADD, 0);
+        e(em, OP_I32_LOAD, 0);
+        e(em, OP_I32_CONST, stride);
+        e(em, OP_I32_DIV_U, 0);
+        e(em, OP_LOCAL_SET, n2);
+        ebtv(em, OP_BLOCK);
+        frame_open(em, 0, SYM_NONE);
+        ebtv(em, OP_LOOP);
+        frame_open(em, 1, SYM_NONE);
+        e(em, OP_LOCAL_GET, i2);
+        e(em, OP_LOCAL_GET, n2);
+        e(em, OP_I32_GE_U, 0);
+        e(em, OP_BR_IF, 1);
+        e(em, OP_LOCAL_GET, 0);
+        e(em, OP_I32_CONST, 24);
+        e(em, OP_I32_ADD, 0);
+        e(em, OP_LOCAL_GET, i2);
+        e(em, OP_I32_CONST, stride);
+        e(em, OP_I32_MUL, 0);
+        e(em, OP_I32_ADD, 0);
+        emit_agg_ref_walk_mem(em, el, 0, false);
+        e(em, OP_LOCAL_GET, i2);
+        e(em, OP_I32_CONST, 1);
+        e(em, OP_I32_ADD, 0);
+        e(em, OP_LOCAL_SET, i2);
+        e(em, OP_BR, 0);
+        e(em, OP_END, 0);
+        frame_close(em);
+        e(em, OP_END, 0);
+        frame_close(em);
+        e(em, OP_END, 0);
+        em->m->funcs[wf2.idx - ALEN(em->m->imports)].code = em->code;
+        em->m->funcs[wf2.idx - ALEN(em->m->imports)].locals = em->locals;
+        return;
+    }
     WType wt;
     memset(&wt, 0, sizeof wt);
     ValType *wp = NULL;

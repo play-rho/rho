@@ -1,0 +1,48 @@
+// spec: §1.1 (the inline-aggregate conversion's walker-family
+// join) — a struct field of MANAGED tuple type dies through the
+// STRUCT's walker: the walker's WAggRel act walks the field's row
+// at its byte offsets (unconditional — a tuple has no tag),
+// releasing each managed element's +1 (nested aggregates
+// recursing, managed-payload enums tag-dispatched through the
+// plan). Before this fixture the field leaked whole at the
+// struct's death on both roads (drops=0; the field read and store
+// were already balanced around it).
+// probe: heap
+// exit: 0
+// out: n=1
+// out: drops=1
+// out: n=3
+// out: drops=3
+// out: heap: bump=66192
+struct Inner {
+  n: i32,
+}
+enum Opt {
+  Some(Inner),
+  None2,
+}
+struct HoldT {
+  tp: (Inner, i32),
+  oe: Opt,
+}
+static mut drops: i32 = 0;
+impl Drop for Inner {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+fn main() -> i32 {
+  {
+    let h = HoldT { tp: (Inner { n: 1 }, 2), oe: Opt.None2 };
+    printf("n={}\n", h.tp.0.n);
+  };
+  printf("drops={}\n", drops);
+  // the nested row: a tuple field carrying a managed-payload enum
+  // element — the WAggRel step's ERelEnum plan dispatches the tag
+  {
+    let h2 = HoldT { tp: (Inner { n: 3 }, 4), oe: Opt.Some(Inner { n: 5 }) };
+    printf("n={}\n", h2.tp.0.n);
+  };
+  printf("drops={}\n", drops);
+  return 0;
+}

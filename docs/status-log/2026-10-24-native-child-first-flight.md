@@ -25,7 +25,65 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
-### Session 118 (2026-11-03), part 2: THE INLINE-AGGREGATE CONVERSION lands — tuples and arrays own their managed elements, both roads, every VALUE seat
+### Session 118 (2026-11-03), part 3: the walker family's first half — the STRUCT tuple/array field walker (WAggRel) lands on all three roads; the []Tuple slice chain EMITS with the stamp gated off; the review round found the fork's stale SDelta reader
+
+The registered open half's first cut: a struct field of MANAGED
+tuple/array type dies through the STRUCT's own walker — the new
+WAggRel act carrying the PRECOMPUTED unconditional steps at byte
+offsets (no tag dispatch — a tuple has no tag; arrays unrolled at
+plan-build time, N comptime; nested managed-payload enums riding
+ERelEnum steps through the plan's diamonds, the WEnumRel shape at
+the step's own address). The seats: lay's `agg_field_managed` +
+`arel_steps_of` (the plan builder, `agg_field_width` the lane-row
+packing the layout itself uses), walk_acts_for's aggregate arm,
+layout_of's walker flag twin, irser's wdelta tag 5 + the SDelta
+grown steps/stride fields, par's digest arm, the wasm irgen's
+WAggRel emission, and the native synth's act arm restructured so
+the agg steps emit BEFORE the enum/plain arms (each act sets
+exactly one of target/enum_plan/agg_steps — the `target == ""`
+guard the draft needed is gone). Boot: emit_stmt's walker seat
+(emit_agg_ref_walk_mem over the field row — the same walker the
+field-store's old-row death rides), the emit-side classification
+ty_agg_managed, and the checker's pure probe. ACCEPTANCE:
+tests/lang/tuple_field_walker_test.rho green on boot wasm, self
+wasm (the floor battery row, heap-pinned 66192), AND self native
+(the synth's act arm); the witness fixture's drops move 1→2 / 4→5
+/ 4→5 with the struct's own death now firing (heap 66672→66624);
+the GATE GREEN whole (selftest 2277/0, boot suite 471/471, every
+battery wave, 259 validated binaries, the incremental pair, seed
+pins HOLD on both roads); vtag re-keyed (12223586943829532985).
+
+THE REVIEW ROUND'S OWN FIND — the fork's stale SDelta reader:
+ser_sdelta grew its steps/stride fields, but par_wave1's tag-5
+reader still hand-parsed the OLD three-field shape (key, el,
+local_id) — every fork record with a non-empty slice segment
+would misparse from the stride word on (the wave-0 twin and all
+four later readers already rode rd_sdelta; only this one had been
+hand-rolled). The batteries never caught it because no inc row's
+fixtures stamp slice walkers into a fork record with nsd > 0. The
+fix is the shared reader — the hand-parse is gone. The native
+synth's plain-arm restructure beside it (the WAggRel act fully
+handled in its own match arm, the R4 width-law comment intact).
+
+THE REGISTERED GAP, carried whole: the []Tuple slice-cell family
+CHAINS but does not COUNT — ck_record_slice_elem registers managed
+tuple kinds (the checker's pure probe) and emit_slice_elem_walker
+emits the per-kind agg walker (the stride loop over the block's
+cells, shape-verified in the WAT), while slice_walker_of still
+refuses the kinds and self's stamp_slice_walker returns before
+registering — the stamp never fires on either road, so the
+runtime counts stay exactly today's (no cross-road drop
+divergence; the emitted-but-uncalled walker changes no pinned
+byte — seed and suite hold). The counting seats the flip needs
+are mapped for the next cut: the literal's element reads already
+move their +1s in (the conversion's read law), but the OVERWRITE
+on self never released the replaced tuple row (boot does — the
+cross-road leak this round's probe class found, unexercised by
+every standing fixture), the make-fill retains per cell past the
+first on neither road for tuples (rc and enum fills both have the
+arm), and the slice copy retains per copied cell for rc elements
+only. The []Enum elem-walker root (the json tree-scale
+corruption) stays registered behind it.
 
 The spec's own registered revisit (type-system law 6 still spoke
 the pre-S1.3 borrow law — "a tuple borrows its managed elements…

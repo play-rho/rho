@@ -178,24 +178,60 @@ Map *ck_slice_elems(Ck *c) {
     return c->slice_elems;
 }
 
+// the pure managed-aggregate probe (the checker's own — no Em):
+// any element that is a buffer, a struct ref, an rc cell, or an
+// enum instance makes the aggregate managed (an enum element's
+// own managed-ness settles at EMIT time — the walker's aggregate
+// arm classifies there; over-registering an all-scalar-payload
+// enum's tuple only stamps a walker whose body emits nothing)
+bool ck_agg_managed_probe(Ck *c, Ty *t) {
+    (void)c;
+    if (!t) return false;
+    if (t->kind == TY_TUPLE) {
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++)
+            if (ck_agg_managed_probe(c, t->u.tuple.elems[i]))
+                return true;
+        return false;
+    }
+    if (t->kind == TY_ARRAY)
+        return ck_agg_managed_probe(c, t->u.array.elem);
+    if (t->kind == TY_STRING || t->kind == TY_SLICE) return true;
+    if (t->kind == TY_SHARED || t->kind == TY_ATOMIC) return true;
+    // any named type registers: struct refs and enum instances are
+    // the managed classes, and over-registering a never-managed
+    // named kind only stamps a walker whose body emits nothing
+    // (the emit-side classification is the authority — the probe
+    // never resolves names, so an instantiation's substituted
+    // tuple cannot crash the lookup)
+    if (t->kind == TY_APP && t->u.app.name.id) return true;
+    return false;
+}
+
 // record a managed slice element kind (the emitter's per-kind
 // slice walker family); struct refs need per-element release at the
 // block's death. Enum rows are borrows (0.1.0) and register none —
-// and so do tuples (W.0.2.3b): the non-TY_APP gate below is the
-// tag-less row's borrow law too. The W.0.2.3h cells (§27) are
+// a MANAGED tuple/array element registers its per-cell walker (the
+// inline-aggregate conversion; a non-managed aggregate still
+// borrows). The W.0.2.3h cells (§27) are
 // rc-managed single-lane references: they register, and their
 // walker release rides the counting pick (k_drop_of — atomic for
 // Shared, plain for the single-owner Atomic slot).
 void ck_record_slice_elem(Ck *c, Ty *elem) {
     if (!elem) return;
     bool cell = elem->kind == TY_SHARED || elem->kind == TY_ATOMIC;
-    if (!cell && elem->kind != TY_APP) return;
+    // the inline-aggregate conversion: a managed tuple/array
+    // element kind registers its per-cell walker (the aggregate
+    // walk at the row stride — a non-managed aggregate still
+    // borrows, registering nothing)
+    bool agg = (elem->kind == TY_TUPLE || elem->kind == TY_ARRAY)
+               && ck_agg_managed_probe(c, elem);
+    if (!cell && !agg && elem->kind != TY_APP) return;
     // the S1.3 CUT-3 deferral rides here too: enum element kinds
     // take no walker family seat yet (slice_walker_of refuses them
     // whole — the family's flight corrupted through the stamped
     // body; []Enum blocks free directly, payload +1s leaking as
     // today, until CUT 3's walker-family join)
-    if (!cell) {
+    if (!cell && elem->kind == TY_APP) {
         TypeSym *ts = ck_lookup_type(c, c->cur_mod, elem->u.app.name);
         if (ts && ts->decl->kind == ND_ENUM) return;
     }

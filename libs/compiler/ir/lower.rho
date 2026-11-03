@@ -6143,7 +6143,7 @@ fn low_shared(mut lw: Lower, e: Node, id: i32) -> Val {
     // registry seat of the ONE T-independent cell walker
     let sentinel = Ty.Shared(make([]Ty, 1, Ty.Bool));
     let widx = lw.ls.slice_elem_register(sentinel, "Shared[bool]");
-    lw.slog.push(SDelta { key: "Shared[bool]", el: sentinel, local_id: widx });
+    lw.slog.push(SDelta { key: "Shared[bool]", el: sentinel, steps: Vec.default(), stride: 0, local_id: widx });
     let _ws1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.WalkStampReg(Val.Reg(p), widx));
     let _st1 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Store(IrTy.Ref, Val.Reg(p), v, 16));
     let r = lw.f.emit(lw.cur, IrTy.Shared, IrOp.Retain(Val.Reg(p)));
@@ -7554,10 +7554,17 @@ fn vec4(a: Val, b: Val, c: Val, d2: Val) -> Vec[Val] {
 fn stamp_slice_walker(mut lw: Lower, d: u32, el: Ty) {
   if is_rc(lw, el) {
     let idx = lw.ls.slice_elem_register(el, render(el));
-    lw.slog.push(SDelta { key: render(el), el: el, local_id: idx });
+    lw.slog.push(SDelta { key: render(el), el: el, steps: Vec.default(), stride: 0, local_id: idx });
     let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.WalkStamp(Val.Reg(d), idx));
+    return;
   }
 }
+// the inline-aggregate conversion's REGISTERED GAP: a managed
+// tuple/array element kind does NOT stamp the slice-walker family
+// yet — the whole chain EMITS (the registry, the precomputed
+// steps, the walker fn, the table rec — shape-verified in the
+// flight's WAT) but the runtime count never fires; both roads
+// stay off until that root lands (no cross-road drop divergence)
 // [a, b, c]: a fresh counted block, one store per element (the
 // elements' counting rides the walker waves)
 fn low_slice_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
@@ -12320,6 +12327,12 @@ fn low_array_ix(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
         let lk = full.get(off as usize).get();
         return Val.Reg(lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotGet(lk, Val.Reg(base), off)));
       }
+      if el.len() == 1 && is_rc(lw, et) {
+        // the tuple projection's own law: a single-lane rc element
+        // IS its own value
+        let lk = full.get(off as usize).get();
+        return Val.Reg(lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotGet(lk, Val.Reg(base), off)));
+      }
       let rt = row_ir_ty_of(et, el);
       let dst = lw.f.vregs_typed(rt, el);
       let mut j3: u32 = 0;
@@ -12416,7 +12429,20 @@ fn low_tuple_ix(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
       }
       // a row element: the lanes copy into a fresh row of the
       // element's own kind (the projected element's +1s ride the
-      // copy bare — the read owned them)
+      // copy bare — the read owned them). A single-lane rc element
+      // parks as ITS OWN Ref lane, never a one-lane EnumAs row —
+      // the native release gate refuses non-managed lanes (the
+      // enum walk's own ir_ty-typed-temps law)
+      if el.len() == 1 && is_rc(lw, et) {
+        // a single-lane rc element IS its own value — the lane
+        // reads out at the element's own type (never a one-lane
+        // EnumAs row: the native release gate refuses non-managed
+        // lanes, and the row copy's slot_set rides the row surface
+        // the isel bars — the fast path's own shape, the select
+        // above already owning the other elements' deaths)
+        let lk = tlanes.get(off as usize).get();
+        return Val.Reg(lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotGet(lk, Val.Reg(base), off)));
+      }
       let rt = row_ir_ty_of(et, el);
       let dst = lw.f.vregs_typed(rt, el);
       let mut j3: u32 = 0;

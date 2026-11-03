@@ -49,6 +49,7 @@ use driver.ser_cmpslot;
 use driver.rd_cmpslot;
 use ir.ser_elay;
 use driver.ser_erel_plan;
+use ir.ERelStep;
 use driver.rd_elay;
 use ir.lower_fn_all_t2_w;
 use driver.ser_irfn;
@@ -4538,10 +4539,10 @@ fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Out, s
               let mut sds: Vec[SDelta] = Vec.default();
               let mut si4: u32 = 0;
               while si4 < nsd {
-                let skey = rd_str(mut r2);
-                let sel = rd_ty_rho(mut r2);
-                let slid = rd_u32(mut r2);
-                sds.push(SDelta { key: skey, el: sel, local_id: slid });
+                // the shared reader (the wave-0 twin's own law — a
+                // hand-parse here drifted off ser_sdelta's format
+                // when SDelta grew its steps/stride fields)
+                sds.push(rd_sdelta(mut r2));
                 si4 = si4 + 1;
               }
               if r2.err != "" {
@@ -4787,6 +4788,31 @@ pub fn inc_tables_digest(ls: Layouts, es: Vec[ELay]) -> u64 {
           ser_u8(mut b, 4);
           ser_u32(mut b, bo);
           ser_erel_plan(mut b, pl);
+        },
+        WalkAct.WAggRel(bo, steps) => {
+          ser_u8(mut b, 5);
+          ser_u32(mut b, bo);
+          ser_u32(mut b, steps.len() as u32);
+          let mut si: usize = 0;
+          while si < steps.len() {
+            match steps.get(si).get() {
+              ERelStep.ERelRef(o2) => {
+                ser_u8(mut b, 0);
+                ser_u32(mut b, o2);
+              },
+              ERelStep.ERelBuf(o3) => {
+                ser_u8(mut b, 1);
+                ser_u32(mut b, o3);
+              },
+              ERelStep.ERelEnum(o4, sub) => {
+                ser_u8(mut b, 2);
+                ser_u32(mut b, o4);
+                ser_erel_plan(mut b, sub);
+              },
+              _ => {},
+            }
+            si = si + 1;
+          }
         },
       }
       ai = ai + 1;

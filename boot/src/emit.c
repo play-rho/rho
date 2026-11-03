@@ -393,7 +393,7 @@ Layout *layout_of(Em *em, Node *decl, Module *home, Ty *inst) {
         // tag-dispatched payload walk joins the death walker; a
         // no-payload enum field still borrows, emitting nothing)
         if (ty_is_rc(em, ft) || ty_is_buf(ft) || ft->kind == TY_WEAK
-            || ty_is_managed_enum(em, ft))
+            || ty_is_managed_enum(em, ft) || ty_agg_managed(em, ft))
             L->walker = 1;   // needs a walker (id assigned later)
     }
     // §24: a Drop impl seats the walker even when no field needs

@@ -1470,6 +1470,30 @@ pub fn ser_wdelta(mut b: Vec[u8], d: WDelta) {
         ser_u32(mut b, bo);
         ser_erel_plan(mut b, pl);
       },
+      WalkAct.WAggRel(bo, steps) => {
+        ser_u8(mut b, 5);
+        ser_u32(mut b, bo);
+        ser_u32(mut b, steps.len() as u32);
+        let mut si: usize = 0;
+        while si < steps.len() {
+          match steps.get(si).get() {
+            ERelStep.ERelRef(o2) => {
+              ser_u8(mut b, 0);
+              ser_u32(mut b, o2);
+            },
+            ERelStep.ERelBuf(o3) => {
+              ser_u8(mut b, 1);
+              ser_u32(mut b, o3);
+            },
+            ERelStep.ERelEnum(o4, sub) => {
+              ser_u8(mut b, 2);
+              ser_u32(mut b, o4);
+              ser_erel_plan(mut b, sub);
+            },
+          }
+          si = si + 1;
+        }
+      },
     }
     ai = ai + 1;
   }
@@ -1541,6 +1565,29 @@ pub fn rd_erel_plan(mut r: RdRec) -> Result[ERelPlan, string] {
 pub fn ser_sdelta(mut b: Vec[u8], d: SDelta) {
   ser_str(mut b, d.key);
   ser_ty_rho(mut b, d.el);
+  // the inline-aggregate conversion: the tuple kinds' precomputed
+  // per-cell steps and stride ride the delta (empty/0 for rc)
+  ser_u32(mut b, d.stride);
+  ser_u32(mut b, d.steps.len() as u32);
+  let mut si: usize = 0;
+  while si < d.steps.len() {
+    match d.steps.get(si).get() {
+      ERelStep.ERelRef(o2) => {
+        ser_u8(mut b, 0);
+        ser_u32(mut b, o2);
+      },
+      ERelStep.ERelBuf(o3) => {
+        ser_u8(mut b, 1);
+        ser_u32(mut b, o3);
+      },
+      ERelStep.ERelEnum(o4, sub) => {
+        ser_u8(mut b, 2);
+        ser_u32(mut b, o4);
+        ser_erel_plan(mut b, sub);
+      },
+    }
+    si = si + 1;
+  }
   ser_u32(mut b, d.local_id);
 }
 pub fn ser_cdelta(mut b: Vec[u8], d: CDelta) {
@@ -1601,13 +1648,43 @@ pub fn rd_wdelta_into(mut r: RdRec, mut d: WDelta) {
           if at == 3 {
             d.acts.push(WalkAct.WArel(bo));
           } else {
-            match rd_erel_plan(mut r) {
-              Result.Ok(pl4) => {
-                d.acts.push(WalkAct.WEnumRel(bo, pl4));
-              },
-              Result.Err(e4) => {
-                panic("wdelta act: " + e4);
-              },
+            if at == 5 {
+              // the inline-aggregate conversion's unconditional
+              // steps (the WAggRel act — the plan precomputed)
+              let ns = rd_u32(mut r);
+              let mut steps: Vec[ERelStep] = Vec.default();
+              let mut si: u32 = 0;
+              while si < ns {
+                let st = rd_u8(mut r);
+                let so = rd_u32(mut r);
+                if st == 0 {
+                  steps.push(ERelStep.ERelRef(so));
+                } else {
+                  if st == 1 {
+                    steps.push(ERelStep.ERelBuf(so));
+                  } else {
+                    match rd_erel_plan(mut r) {
+                      Result.Ok(sub5) => {
+                        steps.push(ERelStep.ERelEnum(so, sub5));
+                      },
+                      Result.Err(e5) => {
+                        panic("wdelta agg step: " + e5);
+                      },
+                    }
+                  }
+                }
+                si = si + 1;
+              }
+              d.acts.push(WalkAct.WAggRel(bo, steps));
+            } else {
+              match rd_erel_plan(mut r) {
+                Result.Ok(pl4) => {
+                  d.acts.push(WalkAct.WEnumRel(bo, pl4));
+                },
+                Result.Err(e4) => {
+                  panic("wdelta act: " + e4);
+                },
+              }
             }
           }
         }
@@ -1619,8 +1696,33 @@ pub fn rd_wdelta_into(mut r: RdRec, mut d: WDelta) {
 pub fn rd_sdelta(mut r: RdRec) -> SDelta {
   let skey = rd_str(mut r);
   let sel = rd_ty_rho(mut r);
+  let stride0 = rd_u32(mut r);
+  let nst = rd_u32(mut r);
+  let mut steps: Vec[ERelStep] = Vec.default();
+  let mut si: u32 = 0;
+  while si < nst {
+    let st = rd_u8(mut r);
+    let so = rd_u32(mut r);
+    if st == 0 {
+      steps.push(ERelStep.ERelRef(so));
+    } else {
+      if st == 1 {
+        steps.push(ERelStep.ERelBuf(so));
+      } else {
+        match rd_erel_plan(mut r) {
+          Result.Ok(sub) => {
+            steps.push(ERelStep.ERelEnum(so, sub));
+          },
+          Result.Err(e6) => {
+            panic("sdelta step: " + e6);
+          },
+        }
+      }
+    }
+    si = si + 1;
+  }
   let slid = rd_u32(mut r);
-  return SDelta { key: skey, el: sel, local_id: slid };
+  return SDelta { key: skey, el: sel, steps: steps, stride: stride0, local_id: slid };
 }
 pub fn rd_cdelta(mut r: RdRec) -> CDelta {
   let ckey = rd_str(mut r);
@@ -1713,6 +1815,30 @@ pub fn inc_walker_digest(l: Layout) -> u64 {
         ser_u8(mut b, 4);
         ser_u32(mut b, bo);
         ser_erel_plan(mut b, pl);
+      },
+      WalkAct.WAggRel(bo, steps) => {
+        ser_u8(mut b, 5);
+        ser_u32(mut b, bo);
+        ser_u32(mut b, steps.len() as u32);
+        let mut si: usize = 0;
+        while si < steps.len() {
+          match steps.get(si).get() {
+            ERelStep.ERelRef(o2) => {
+              ser_u8(mut b, 0);
+              ser_u32(mut b, o2);
+            },
+            ERelStep.ERelBuf(o3) => {
+              ser_u8(mut b, 1);
+              ser_u32(mut b, o3);
+            },
+            ERelStep.ERelEnum(o4, sub) => {
+              ser_u8(mut b, 2);
+              ser_u32(mut b, o4);
+              ser_erel_plan(mut b, sub);
+            },
+          }
+          si = si + 1;
+        }
       },
     }
     ai = ai + 1;
