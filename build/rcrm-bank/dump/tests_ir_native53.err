@@ -1,0 +1,51 @@
+native: ck-from-cache (0 of 1 modules)
+native: ck-miss (tests/ir/native53.rho: the manifest is short)
+native: checked
+native: lower tests/ir/native53.rho (0 fns)
+native: rewrites (21 fns)
+RCD R tests/ir/native53.rho.main tyb imm0 owns0 brknoowns xf0
+RCD R tests/ir/native53.rho.main tyb imm0 owns0 brknoowns xf0
+RCD L tests/ir/native53.rho.main tyb imm0
+RCD L tests/ir/native53.rho.main tyb imm0
+RCD R tests/ir/native53.rho.main tyb imm0 owns0 brknoowns xf0
+RCD R tests/ir/native53.rho.main tyb imm0 owns0 brknoowns xf0
+RCD L tests/ir/native53.rho.main tyb imm0
+RCD L tests/ir/native53.rho.main tyb imm0
+RCD L tests/ir/native53.rho.main tyb imm0
+RCS W tests/ir/native53.rho.main 0
+native: rc elision cut 10 calls in tests/ir/native53.rho.main
+RCS W <prelude>.assert 0
+RCD L <prelude>.printf tyb imm0
+RCD L <prelude>.printf tyb imm0
+RCS W <prelude>.printf 0
+RCD L <prelude>.eprintf tyb imm0
+RCD L <prelude>.eprintf tyb imm0
+RCS W <prelude>.eprintf 0
+RCD L <prelude>.thread_spawn tyf imm0
+RCS W <prelude>.thread_spawn 0
+RCS W <prelude>.thread_join 0
+RCS W <prelude>.io_read 0
+RCS W <prelude>.io_write 0
+RCD L <prelude>.io_open tyb imm0
+RCS W <prelude>.io_open 0
+RCS W <prelude>.io_close 0
+RCS W <prelude>.native_fork 0
+RCS W <prelude>.native_getpid 0
+RCS W <prelude>.native_pipe 0
+RCS W <prelude>.native_wait 0
+RCS W <prelude>.native_exit 0
+RCD L <prelude>.native_read tyb imm0
+RCS W <prelude>.native_read 0
+RCD L <prelude>.native_write tyb imm0
+RCS W <prelude>.native_write 0
+RCD L <prelude>.str_ptr tyb imm0
+RCS W <prelude>.str_ptr 0
+RCD L <prelude>.slice_ptr tyb imm0
+RCS W <prelude>.slice_ptr 0
+RCD L <prelude>.str_from_bytes tyb imm0
+RCS W <prelude>.str_from_bytes 0
+RCD L <prelude>.format tyb imm0
+RCD L <prelude>.format tyb imm0
+RCS W <prelude>.format 0
+native: reach (21 fns)
+native: isel mac-arm64 (1 fns)

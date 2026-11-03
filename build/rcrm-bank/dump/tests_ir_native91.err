@@ -1,0 +1,804 @@
+native: ck-from-cache (0 of 7 modules)
+native: ck-miss (tests/ir/native91.rho: the manifest is short)
+native: ck-miss (./std/wasi/lib.rho: the manifest is short)
+native: ck-miss (./std/fs/lib.rho: the manifest is short)
+native: ck-miss (./std/collections/lib.rho: the manifest is short)
+native: ck-miss (./std/process/lib.rho: the manifest is short)
+native: ck-miss (./std/rand/lib.rho: the manifest is short)
+native: ck-miss (./std/time/lib.rho: the manifest is short)
+native: checked
+native: lower tests/ir/native91.rho (0 fns)
+native: lower ./std/wasi/lib.rho (1 fns)
+native: lower ./std/fs/lib.rho (7 fns)
+native: lower ./std/collections/lib.rho (30 fns)
+native: lower ./std/process/lib.rho (44 fns)
+native: lower ./std/rand/lib.rho (66 fns)
+native: lower ./std/time/lib.rho (72 fns)
+native: rewrites (122 fns)
+RCD L tests/ir/native91.rho.main tyr imm0
+RCD L tests/ir/native91.rho.main tyr imm0
+RCD L tests/ir/native91.rho.main tyr imm0
+RCD L tests/ir/native91.rho.main tyr imm0
+RCS W tests/ir/native91.rho.main 0
+RCD L ./std/wasi/lib.rho.FdStat.kind tyr imm0
+RCS W ./std/wasi/lib.rho.FdStat.kind 0
+native: rc elision cut 2 calls in ./std/wasi/lib.rho.FdStat.kind
+RCD R ./std/wasi/lib.rho.rd_u32 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/wasi/lib.rho.rd_u32 tyb imm0
+RCD R ./std/wasi/lib.rho.rd_u32 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/wasi/lib.rho.rd_u32 tyb imm0
+RCD R ./std/wasi/lib.rho.rd_u32 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/wasi/lib.rho.rd_u32 tyb imm0
+RCD R ./std/wasi/lib.rho.rd_u32 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/wasi/lib.rho.rd_u32 tyb imm0
+RCD L ./std/wasi/lib.rho.rd_u32 tyb imm0
+RCS W ./std/wasi/lib.rho.rd_u32 0
+RCD L ./std/wasi/lib.rho.aptr tyb imm0
+RCS W ./std/wasi/lib.rho.aptr 0
+native: rc elision cut 2 calls in ./std/wasi/lib.rho.aptr
+RCD R ./std/wasi/lib.rho.fd_stat tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.fd_stat tyb imm0
+RCD R ./std/wasi/lib.rho.fd_stat tyb imm0 owns0 brknoowns xf0
+RCD R ./std/wasi/lib.rho.fd_stat tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.fd_stat tyb imm0
+RCD L ./std/wasi/lib.rho.fd_stat tyb imm0
+RCD R ./std/wasi/lib.rho.fd_stat tyr imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.fd_stat tyb imm0
+RCS W ./std/wasi/lib.rho.fd_stat 0
+RCD R ./std/wasi/lib.rho.fd_size tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.fd_size tyb imm0
+RCD R ./std/wasi/lib.rho.fd_size tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.fd_size tyb imm0
+RCD R ./std/wasi/lib.rho.fd_size tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.fd_size tyb imm0
+RCD R ./std/wasi/lib.rho.fd_size tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.fd_size tyb imm0
+RCD R ./std/wasi/lib.rho.fd_size tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.fd_size tyb imm0
+RCD R ./std/wasi/lib.rho.fd_size tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.fd_size tyb imm0
+RCD R ./std/wasi/lib.rho.fd_size tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.fd_size tyb imm0
+RCD R ./std/wasi/lib.rho.fd_size tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.fd_size tyb imm0
+RCD R ./std/wasi/lib.rho.fd_size tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.fd_size tyb imm0
+RCD R ./std/wasi/lib.rho.fd_size tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.fd_size tyb imm0
+RCD L ./std/wasi/lib.rho.fd_size tyb imm0
+RCS W ./std/wasi/lib.rho.fd_size 0
+RCD R ./std/wasi/lib.rho.poll_read tyb imm0 owns0 brknoowns xf0
+RCD R ./std/wasi/lib.rho.poll_read tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.poll_read tyb imm0
+RCD R ./std/wasi/lib.rho.poll_read tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.poll_read tyb imm0
+RCD R ./std/wasi/lib.rho.poll_read tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.poll_read tyb imm0
+RCD R ./std/wasi/lib.rho.poll_read tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.poll_read tyb imm0
+RCD R ./std/wasi/lib.rho.poll_read tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.poll_read tyb imm0
+RCD R ./std/wasi/lib.rho.poll_read tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.poll_read tyb imm0
+RCD R ./std/wasi/lib.rho.poll_read tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.poll_read tyb imm0
+RCD L ./std/wasi/lib.rho.poll_read tyb imm0
+RCD R ./std/wasi/lib.rho.poll_read tyb imm0 owns0 brknoowns xf0
+RCD R ./std/wasi/lib.rho.poll_read tyb imm0 owns0 brknoowns xf0
+RCD R ./std/wasi/lib.rho.poll_read tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.poll_read tyb imm0
+RCD L ./std/wasi/lib.rho.poll_read tyb imm0
+RCD L ./std/wasi/lib.rho.poll_read tyb imm0
+RCD R ./std/wasi/lib.rho.poll_read tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.poll_read tyb imm0
+RCD R ./std/wasi/lib.rho.poll_read tyb imm0 owns0 brknoowns xf0
+RCD L ./std/wasi/lib.rho.poll_read tyb imm0
+RCD L ./std/wasi/lib.rho.poll_read tyb imm0
+RCD L ./std/wasi/lib.rho.poll_read tyb imm0
+RCD L ./std/wasi/lib.rho.poll_read tyb imm0
+RCD L ./std/wasi/lib.rho.poll_read tyb imm0
+RCS W ./std/wasi/lib.rho.poll_read 0
+RCD L ./std/fs/lib.rho.FileStat.kind tyr imm0
+RCS W ./std/fs/lib.rho.FileStat.kind 0
+native: rc elision cut 2 calls in ./std/fs/lib.rho.FileStat.kind
+RCD R ./std/fs/lib.rho.rd_u32 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.rd_u32 tyb imm0
+RCD R ./std/fs/lib.rho.rd_u32 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.rd_u32 tyb imm0
+RCD R ./std/fs/lib.rho.rd_u32 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.rd_u32 tyb imm0
+RCD R ./std/fs/lib.rho.rd_u32 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.rd_u32 tyb imm0
+RCD L ./std/fs/lib.rho.rd_u32 tyb imm0
+RCS W ./std/fs/lib.rho.rd_u32 0
+RCD R ./std/fs/lib.rho.rd_u64 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.rd_u64 tyb imm0
+RCD R ./std/fs/lib.rho.rd_u64 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.rd_u64 tyb imm0
+RCD R ./std/fs/lib.rho.rd_u64 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.rd_u64 tyb imm0
+RCD R ./std/fs/lib.rho.rd_u64 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.rd_u64 tyb imm0
+RCD R ./std/fs/lib.rho.rd_u64 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.rd_u64 tyb imm0
+RCD R ./std/fs/lib.rho.rd_u64 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.rd_u64 tyb imm0
+RCD R ./std/fs/lib.rho.rd_u64 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.rd_u64 tyb imm0
+RCD R ./std/fs/lib.rho.rd_u64 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.rd_u64 tyb imm0
+RCD L ./std/fs/lib.rho.rd_u64 tyb imm0
+RCS W ./std/fs/lib.rho.rd_u64 0
+RCD R ./std/fs/lib.rho.read_at tyb imm0 owns1 brkother xf0
+RCD L ./std/fs/lib.rho.read_at tyb imm0
+RCD L ./std/fs/lib.rho.read_at tyb imm0
+RCS W ./std/fs/lib.rho.read_at 0
+native: rc elision cut 2 calls in ./std/fs/lib.rho.read_at
+RCD R ./std/fs/lib.rho.rd_u64_off tyb imm0 owns1 brkother xf0
+RCD L ./std/fs/lib.rho.rd_u64_off tyb imm0
+RCS W ./std/fs/lib.rho.rd_u64_off 0
+native: rc elision cut 2 calls in ./std/fs/lib.rho.rd_u64_off
+RCD L ./std/fs/lib.rho.aptr tyb imm0
+RCS W ./std/fs/lib.rho.aptr 0
+native: rc elision cut 2 calls in ./std/fs/lib.rho.aptr
+RCD L ./std/fs/lib.rho.put_path tyb imm0
+RCD L ./std/fs/lib.rho.put_path tyb imm0
+RCD L ./std/fs/lib.rho.put_path tyb imm0
+RCD L ./std/fs/lib.rho.put_path tyb imm0
+RCD R ./std/fs/lib.rho.put_path tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.put_path tyb imm0
+RCS W ./std/fs/lib.rho.put_path 0
+native: rc elision cut 6 calls in ./std/fs/lib.rho.put_path
+RCS W ./std/fs/lib.rho.err_text 0
+RCD R ./std/fs/lib.rho.open_raw tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.open_raw tyb imm0 owns1 brkblkend xf0
+RCD R ./std/fs/lib.rho.open_raw tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.open_raw tyb imm0
+RCD R ./std/fs/lib.rho.open_raw tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.open_raw tyb imm0
+RCD L ./std/fs/lib.rho.open_raw tyb imm0
+RCD L ./std/fs/lib.rho.open_raw tyb imm0
+RCD L ./std/fs/lib.rho.open_raw tyb imm0
+RCD R ./std/fs/lib.rho.open_raw tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.open_raw tyb imm0
+RCD L ./std/fs/lib.rho.open_raw tyb imm0
+RCD L ./std/fs/lib.rho.open_raw tyb imm0
+RCS W ./std/fs/lib.rho.open_raw 0
+native: rc elision cut 2 calls in ./std/fs/lib.rho.open_raw
+RCD R ./std/fs/lib.rho.metadata tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.metadata tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.metadata tyb imm0
+RCD L ./std/fs/lib.rho.metadata tyb imm0
+RCD R ./std/fs/lib.rho.metadata tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.metadata tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.metadata tyb imm0
+RCD L ./std/fs/lib.rho.metadata tyb imm0
+RCD L ./std/fs/lib.rho.metadata tyb imm0
+RCD L ./std/fs/lib.rho.metadata tyb imm0
+RCD R ./std/fs/lib.rho.metadata tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.metadata tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.metadata tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.metadata tyr imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.metadata tyb imm0
+RCD L ./std/fs/lib.rho.metadata tyb imm0
+RCD L ./std/fs/lib.rho.metadata tyb imm0
+RCS W ./std/fs/lib.rho.metadata 0
+native: rc elision cut 2 calls in ./std/fs/lib.rho.metadata
+RCD R ./std/fs/lib.rho.exists tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.exists tyr imm0
+RCD L ./std/fs/lib.rho.exists tyb imm0
+RCD L ./std/fs/lib.rho.exists tyr imm0
+RCD L ./std/fs/lib.rho.exists tyb imm0
+RCD L ./std/fs/lib.rho.exists tyr imm0
+RCD L ./std/fs/lib.rho.exists tyb imm0
+RCS W ./std/fs/lib.rho.exists 0
+RCD R ./std/fs/lib.rho.is_dir tyb imm0 owns1 brkblkend xf0
+RCD R ./std/fs/lib.rho.is_dir tyr imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.is_dir tyr imm0
+RCD L ./std/fs/lib.rho.is_dir tyr imm0
+RCD L ./std/fs/lib.rho.is_dir tyb imm0
+RCD L ./std/fs/lib.rho.is_dir tyr imm0
+RCD L ./std/fs/lib.rho.is_dir tyb imm0
+RCD L ./std/fs/lib.rho.is_dir tyr imm0
+RCD L ./std/fs/lib.rho.is_dir tyb imm0
+RCS W ./std/fs/lib.rho.is_dir 0
+RCD R ./std/fs/lib.rho.is_file tyb imm0 owns1 brkblkend xf0
+RCD R ./std/fs/lib.rho.is_file tyr imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.is_file tyr imm0
+RCD L ./std/fs/lib.rho.is_file tyr imm0
+RCD L ./std/fs/lib.rho.is_file tyb imm0
+RCD L ./std/fs/lib.rho.is_file tyr imm0
+RCD L ./std/fs/lib.rho.is_file tyb imm0
+RCD L ./std/fs/lib.rho.is_file tyr imm0
+RCD L ./std/fs/lib.rho.is_file tyb imm0
+RCS W ./std/fs/lib.rho.is_file 0
+RCD R ./std/fs/lib.rho.size tyb imm0 owns1 brkblkend xf0
+RCD R ./std/fs/lib.rho.size tyr imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.size tyr imm0
+RCD L ./std/fs/lib.rho.size tyr imm0
+RCD L ./std/fs/lib.rho.size tyb imm0
+RCD R ./std/fs/lib.rho.size tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.size tyr imm0
+RCD L ./std/fs/lib.rho.size tyb imm0
+RCD L ./std/fs/lib.rho.size tyr imm0
+RCD L ./std/fs/lib.rho.size tyb imm0
+RCS W ./std/fs/lib.rho.size 0
+RCD R ./std/fs/lib.rho.mkdir tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.mkdir tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.mkdir tyb imm0
+RCD L ./std/fs/lib.rho.mkdir tyb imm0
+RCD R ./std/fs/lib.rho.mkdir tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.mkdir tyb imm0
+RCD L ./std/fs/lib.rho.mkdir tyb imm0
+RCD L ./std/fs/lib.rho.mkdir tyb imm0
+RCD L ./std/fs/lib.rho.mkdir tyb imm0
+RCD L ./std/fs/lib.rho.mkdir tyb imm0
+RCS W ./std/fs/lib.rho.mkdir 0
+native: rc elision cut 2 calls in ./std/fs/lib.rho.mkdir
+RCD R ./std/fs/lib.rho.rename tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.rename tyb imm0 owns1 brkblkend xf0
+RCD R ./std/fs/lib.rho.rename tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.rename tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.rename tyb imm0
+RCD L ./std/fs/lib.rho.rename tyb imm0
+RCD L ./std/fs/lib.rho.rename tyb imm0
+RCD L ./std/fs/lib.rho.rename tyb imm0
+RCD R ./std/fs/lib.rho.rename tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.rename tyb imm0
+RCD R ./std/fs/lib.rho.rename tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.rename tyb imm0
+RCD L ./std/fs/lib.rho.rename tyb imm0
+RCD L ./std/fs/lib.rho.rename tyb imm0
+RCD L ./std/fs/lib.rho.rename tyb imm0
+RCD L ./std/fs/lib.rho.rename tyb imm0
+RCD L ./std/fs/lib.rho.rename tyb imm0
+RCD L ./std/fs/lib.rho.rename tyb imm0
+RCD L ./std/fs/lib.rho.rename tyb imm0
+RCD L ./std/fs/lib.rho.rename tyb imm0
+RCS W ./std/fs/lib.rho.rename 0
+native: rc elision cut 4 calls in ./std/fs/lib.rho.rename
+RCD R ./std/fs/lib.rho.remove_file tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.remove_file tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.remove_file tyb imm0
+RCD L ./std/fs/lib.rho.remove_file tyb imm0
+RCD R ./std/fs/lib.rho.remove_file tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.remove_file tyb imm0
+RCD L ./std/fs/lib.rho.remove_file tyb imm0
+RCD L ./std/fs/lib.rho.remove_file tyb imm0
+RCD L ./std/fs/lib.rho.remove_file tyb imm0
+RCD L ./std/fs/lib.rho.remove_file tyb imm0
+RCS W ./std/fs/lib.rho.remove_file 0
+native: rc elision cut 2 calls in ./std/fs/lib.rho.remove_file
+RCD R ./std/fs/lib.rho.remove_dir tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.remove_dir tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.remove_dir tyb imm0
+RCD L ./std/fs/lib.rho.remove_dir tyb imm0
+RCD R ./std/fs/lib.rho.remove_dir tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.remove_dir tyb imm0
+RCD L ./std/fs/lib.rho.remove_dir tyb imm0
+RCD L ./std/fs/lib.rho.remove_dir tyb imm0
+RCD L ./std/fs/lib.rho.remove_dir tyb imm0
+RCD L ./std/fs/lib.rho.remove_dir tyb imm0
+RCS W ./std/fs/lib.rho.remove_dir 0
+native: rc elision cut 2 calls in ./std/fs/lib.rho.remove_dir
+RCD R ./std/fs/lib.rho.remove tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.remove tyb imm0
+RCD R ./std/fs/lib.rho.remove tyb imm0 owns1 brkrelease xf0
+RCD L ./std/fs/lib.rho.remove tyb imm0
+RCS W ./std/fs/lib.rho.remove 0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.read_dir tyr imm0 owns1 brkblkend xf0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD R ./std/fs/lib.rho.read_dir tyb imm0 owns1 brkrelease xf0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD L ./std/fs/lib.rho.read_dir tyr imm0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD R ./std/fs/lib.rho.read_dir tyr imm0 owns1 brkrelease xf0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD L ./std/fs/lib.rho.read_dir tyr imm0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCD L ./std/fs/lib.rho.read_dir tyb imm0
+RCS W ./std/fs/lib.rho.read_dir 0
+native: rc elision cut 2 calls in ./std/fs/lib.rho.read_dir
+RCD R ./std/fs/lib.rho.append_file tyb imm0 owns1 brkblkend xf0
+RCD L ./std/fs/lib.rho.append_file tyb imm0
+RCD L ./std/fs/lib.rho.append_file tyb imm0
+RCD R ./std/fs/lib.rho.append_file tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.append_file tyb imm0
+RCD L ./std/fs/lib.rho.append_file tyb imm0
+RCD L ./std/fs/lib.rho.append_file tyb imm0
+RCD L ./std/fs/lib.rho.append_file tyb imm0
+RCD L ./std/fs/lib.rho.append_file tyb imm0
+RCD L ./std/fs/lib.rho.append_file tyb imm0
+RCS W ./std/fs/lib.rho.append_file 0
+native: rc elision cut 6 calls in ./std/fs/lib.rho.append_file
+RCD R ./std/fs/lib.rho.seek tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.seek tyb imm0
+RCD R ./std/fs/lib.rho.seek tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.seek tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.seek tyb imm0
+RCS W ./std/fs/lib.rho.seek 0
+RCD R ./std/fs/lib.rho.tell tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.tell tyb imm0
+RCD R ./std/fs/lib.rho.tell tyb imm0 owns0 brknoowns xf0
+RCD R ./std/fs/lib.rho.tell tyb imm0 owns0 brknoowns xf0
+RCD L ./std/fs/lib.rho.tell tyb imm0
+RCS W ./std/fs/lib.rho.tell 0
+RCS W ./std/collections/lib.rho.next_cap 0
+RCD R ./std/collections/lib.rho.ByteBuf.default tyr imm0 owns0 brknoowns xf0
+RCS W ./std/collections/lib.rho.ByteBuf.default 1
+RCD R ./std/collections/lib.rho.ByteBuf.new tyr imm0 owns0 brknoowns xf0
+RCS W ./std/collections/lib.rho.ByteBuf.new 1
+RCD R ./std/collections/lib.rho.ByteBuf.with_capacity tyr imm0 owns0 brknoowns xf0
+RCS W ./std/collections/lib.rho.ByteBuf.with_capacity 1
+RCD L ./std/collections/lib.rho.ByteBuf.ensure tyb imm0
+RCD L ./std/collections/lib.rho.ByteBuf.ensure tyr imm0
+RCD R ./std/collections/lib.rho.ByteBuf.ensure tyb imm0 owns0 brknoowns xf0
+RCD L ./std/collections/lib.rho.ByteBuf.ensure tyb imm0
+RCD L ./std/collections/lib.rho.ByteBuf.ensure tyr imm0
+RCD R ./std/collections/lib.rho.ByteBuf.ensure tyb imm0 owns0 brknoowns xf0
+RCD L ./std/collections/lib.rho.ByteBuf.ensure tyb imm0
+RCD L ./std/collections/lib.rho.ByteBuf.ensure tyb imm0
+RCS W ./std/collections/lib.rho.ByteBuf.ensure 0
+native: rc elision cut 12 calls in ./std/collections/lib.rho.ByteBuf.ensure
+RCD R ./std/collections/lib.rho.ByteBuf.push tyr imm0 owns1 brkother xf0
+RCD L ./std/collections/lib.rho.ByteBuf.push tyb imm0
+RCD L ./std/collections/lib.rho.ByteBuf.push tyr imm0
+RCS W ./std/collections/lib.rho.ByteBuf.push 0
+native: rc elision cut 8 calls in ./std/collections/lib.rho.ByteBuf.push
+RCD R ./std/collections/lib.rho.ByteBuf.push_bytes tyr imm0 owns1 brkblkend xf0
+RCD L ./std/collections/lib.rho.ByteBuf.push_bytes tyb imm0
+RCD L ./std/collections/lib.rho.ByteBuf.push_bytes tyr imm0
+RCD L ./std/collections/lib.rho.ByteBuf.push_bytes tyb imm0
+RCS W ./std/collections/lib.rho.ByteBuf.push_bytes 0
+native: rc elision cut 12 calls in ./std/collections/lib.rho.ByteBuf.push_bytes
+RCD R ./std/collections/lib.rho.ByteBuf.push_str tyr imm0 owns1 brkblkend xf0
+RCD L ./std/collections/lib.rho.ByteBuf.push_str tyb imm0
+RCD L ./std/collections/lib.rho.ByteBuf.push_str tyr imm0
+RCD L ./std/collections/lib.rho.ByteBuf.push_str tyb imm0
+RCS W ./std/collections/lib.rho.ByteBuf.push_str 0
+native: rc elision cut 12 calls in ./std/collections/lib.rho.ByteBuf.push_str
+RCD L ./std/collections/lib.rho.ByteBuf.len tyr imm0
+RCS W ./std/collections/lib.rho.ByteBuf.len 0
+native: rc elision cut 2 calls in ./std/collections/lib.rho.ByteBuf.len
+RCD L ./std/collections/lib.rho.ByteBuf.capacity tyb imm0
+RCD L ./std/collections/lib.rho.ByteBuf.capacity tyr imm0
+RCS W ./std/collections/lib.rho.ByteBuf.capacity 0
+native: rc elision cut 2 calls in ./std/collections/lib.rho.ByteBuf.capacity
+RCD L ./std/collections/lib.rho.ByteBuf.get tyr imm0
+RCD L ./std/collections/lib.rho.ByteBuf.get tyb imm0
+RCD L ./std/collections/lib.rho.ByteBuf.get tyr imm0
+RCS W ./std/collections/lib.rho.ByteBuf.get 0
+native: rc elision cut 4 calls in ./std/collections/lib.rho.ByteBuf.get
+RCD L ./std/collections/lib.rho.ByteBuf.items tyb imm0
+RCD L ./std/collections/lib.rho.ByteBuf.items tyr imm0
+RCS W ./std/collections/lib.rho.ByteBuf.items 0
+native: rc elision cut 4 calls in ./std/collections/lib.rho.ByteBuf.items
+RCD L ./std/collections/lib.rho.ByteBuf.clear tyr imm0
+RCS W ./std/collections/lib.rho.ByteBuf.clear 0
+native: rc elision cut 4 calls in ./std/collections/lib.rho.ByteBuf.clear
+RCD R ./std/collections/lib.rho.ByteBuf.to_string tyr imm0 owns1 brkrelease xf0
+RCD R ./std/collections/lib.rho.ByteBuf.to_string tyb imm0 owns1 brkother xf0
+RCD L ./std/collections/lib.rho.ByteBuf.to_string tyb imm0
+RCD L ./std/collections/lib.rho.ByteBuf.to_string tyb imm0
+RCD L ./std/collections/lib.rho.ByteBuf.to_string tyr imm0
+RCS W ./std/collections/lib.rho.ByteBuf.to_string 0
+native: rc elision cut 2 calls in ./std/collections/lib.rho.ByteBuf.to_string
+RCD R ./std/process/lib.rho.rd_u32 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/process/lib.rho.rd_u32 tyb imm0
+RCD R ./std/process/lib.rho.rd_u32 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/process/lib.rho.rd_u32 tyb imm0
+RCD R ./std/process/lib.rho.rd_u32 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/process/lib.rho.rd_u32 tyb imm0
+RCD R ./std/process/lib.rho.rd_u32 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/process/lib.rho.rd_u32 tyb imm0
+RCD L ./std/process/lib.rho.rd_u32 tyb imm0
+RCS W ./std/process/lib.rho.rd_u32 0
+RCD R ./std/process/lib.rho.sizes_split tyb imm0 owns1 brkrelease xf0
+RCD L ./std/process/lib.rho.sizes_split tyb imm0
+RCS W ./std/process/lib.rho.sizes_split 0
+RCD R ./std/process/lib.rho.pair_second tyb imm0 owns1 brkrelease xf0
+RCD L ./std/process/lib.rho.pair_second tyb imm0
+RCS W ./std/process/lib.rho.pair_second 0
+RCD R ./std/process/lib.rho.raw_list tyr imm0 owns1 brkrelease xf0
+RCD L ./std/process/lib.rho.raw_list tyr imm0
+RCD R ./std/process/lib.rho.raw_list tyb imm0 owns0 brknoowns xf0
+RCD L ./std/process/lib.rho.raw_list tyb imm0
+RCD R ./std/process/lib.rho.raw_list tyb imm0 owns0 brknoowns xf0
+RCD L ./std/process/lib.rho.raw_list tyb imm0
+RCD R ./std/process/lib.rho.raw_list tyb imm0 owns0 brknoowns xf0
+RCD L ./std/process/lib.rho.raw_list tyb imm0
+RCD R ./std/process/lib.rho.raw_list tyb imm0 owns0 brknoowns xf0
+RCD L ./std/process/lib.rho.raw_list tyb imm0
+RCD R ./std/process/lib.rho.raw_list tyr imm0 owns1 brkrelease xf0
+RCD L ./std/process/lib.rho.raw_list tyb imm0
+RCD L ./std/process/lib.rho.raw_list tyb imm0
+RCD L ./std/process/lib.rho.raw_list tyr imm0
+RCD R ./std/process/lib.rho.raw_list tyr imm0 owns1 brkblkend xf0
+RCD R ./std/process/lib.rho.raw_list tyb imm0 owns0 brknoowns xf0
+RCD R ./std/process/lib.rho.raw_list tyb imm0 owns0 brknoowns xf0
+RCD L ./std/process/lib.rho.raw_list tyb imm0
+RCD L ./std/process/lib.rho.raw_list tyb imm0
+RCD L ./std/process/lib.rho.raw_list tyb imm0
+RCS W ./std/process/lib.rho.raw_list 0
+RCD R ./std/process/lib.rho.args tyb imm0 owns0 brknoowns xf0
+RCD L ./std/process/lib.rho.args tyb imm0
+RCD R ./std/process/lib.rho.args tyb imm0 owns0 brknoowns xf0
+RCD L ./std/process/lib.rho.args tyb imm0
+RCD R ./std/process/lib.rho.args tyb imm0 owns0 brknoowns xf0
+RCD R ./std/process/lib.rho.args tyb imm0 owns0 brknoowns xf0
+RCD L ./std/process/lib.rho.args tyb imm0
+RCS W ./std/process/lib.rho.args 0
+RCD R ./std/process/lib.rho.environ tyb imm0 owns0 brknoowns xf0
+RCD L ./std/process/lib.rho.environ tyb imm0
+RCD R ./std/process/lib.rho.environ tyb imm0 owns0 brknoowns xf0
+RCD L ./std/process/lib.rho.environ tyb imm0
+RCD R ./std/process/lib.rho.environ tyb imm0 owns0 brknoowns xf0
+RCD R ./std/process/lib.rho.environ tyb imm0 owns0 brknoowns xf0
+RCD L ./std/process/lib.rho.environ tyb imm0
+RCS W ./std/process/lib.rho.environ 0
+RCD R ./std/process/lib.rho.getenv tyr imm0 owns1 brkblkend xf0
+RCD L ./std/process/lib.rho.getenv tyb imm0
+RCD L ./std/process/lib.rho.getenv tyr imm0
+RCD L ./std/process/lib.rho.getenv tyb imm0
+RCD R ./std/process/lib.rho.getenv tyr imm0 owns1 brkblkend xf0
+RCD R ./std/process/lib.rho.getenv tyb imm0 owns1 brkblkend xf0
+RCD R ./std/process/lib.rho.getenv tyb imm0 owns0 brknoowns xf0
+RCD R ./std/process/lib.rho.getenv tyb imm0 owns1 brkother xf0
+RCD R ./std/process/lib.rho.getenv tyb imm0 owns0 brknoowns xf0
+RCD L ./std/process/lib.rho.getenv tyb imm0
+RCD L ./std/process/lib.rho.getenv tyb imm0
+RCD L ./std/process/lib.rho.getenv tyb imm0
+RCD L ./std/process/lib.rho.getenv tyb imm0
+RCD L ./std/process/lib.rho.getenv tyb imm0
+RCD L ./std/process/lib.rho.getenv tyr imm0
+RCD L ./std/process/lib.rho.getenv tyb imm0
+RCS W ./std/process/lib.rho.getenv 0
+native: rc elision cut 5 calls in ./std/process/lib.rho.getenv
+RCD L ./std/process/lib.rho.starts_with tyb imm0
+RCD L ./std/process/lib.rho.starts_with tyb imm0
+RCD L ./std/process/lib.rho.starts_with tyb imm0
+RCD L ./std/process/lib.rho.starts_with tyb imm0
+RCD R ./std/process/lib.rho.starts_with tyb imm0 owns1 brkblkend xf0
+RCD L ./std/process/lib.rho.starts_with tyb imm0
+RCD L ./std/process/lib.rho.starts_with tyb imm0
+RCD L ./std/process/lib.rho.starts_with tyb imm0
+RCS W ./std/process/lib.rho.starts_with 0
+native: rc elision cut 8 calls in ./std/process/lib.rho.starts_with
+RCS W ./std/process/lib.rho.exit 0
+RCS W ./std/process/lib.rho.native_run_host 0
+RCD L ./std/process/lib.rho.native_exec tyb imm0
+RCS W ./std/process/lib.rho.native_exec 0
+RCS W ./std/process/lib.rho.native_waitpid 0
+RCD L ./std/process/lib.rho.native_chmod tyb imm0
+RCS W ./std/process/lib.rho.native_chmod 0
+RCD L ./std/process/lib.rho.native_mkdir tyb imm0
+RCS W ./std/process/lib.rho.native_mkdir 0
+RCD L ./std/process/lib.rho.native_unlink tyb imm0
+RCS W ./std/process/lib.rho.native_unlink 0
+RCS W ./std/process/lib.rho.run_host 0
+RCD L ./std/process/lib.rho.exec tyb imm0
+RCS W ./std/process/lib.rho.exec 0
+native: rc elision cut 2 calls in ./std/process/lib.rho.exec
+RCS W ./std/process/lib.rho.waitpid 0
+RCD L ./std/process/lib.rho.chmod tyb imm0
+RCS W ./std/process/lib.rho.chmod 0
+native: rc elision cut 2 calls in ./std/process/lib.rho.chmod
+RCD L ./std/process/lib.rho.mkdir tyb imm0
+RCS W ./std/process/lib.rho.mkdir 0
+native: rc elision cut 2 calls in ./std/process/lib.rho.mkdir
+RCD L ./std/process/lib.rho.unlink tyb imm0
+RCS W ./std/process/lib.rho.unlink 0
+native: rc elision cut 2 calls in ./std/process/lib.rho.unlink
+RCS W ./std/process/lib.rho.exit_code 0
+RCD R ./std/rand/lib.rho.seed_from_os tyb imm0 owns0 brknoowns xf0
+RCD L ./std/rand/lib.rho.seed_from_os tyb imm0
+RCD L ./std/rand/lib.rho.seed_from_os tyb imm0
+RCD R ./std/rand/lib.rho.seed_from_os tyb imm0 owns0 brknoowns xf0
+RCD L ./std/rand/lib.rho.seed_from_os tyb imm0
+RCS W ./std/rand/lib.rho.seed_from_os 0
+RCD R ./std/rand/lib.rho.new tyr imm0 owns0 brknoowns xf0
+RCS W ./std/rand/lib.rho.new 0
+RCD L ./std/rand/lib.rho.next_u64 tyr imm0
+RCS W ./std/rand/lib.rho.next_u64 0
+native: rc elision cut 6 calls in ./std/rand/lib.rho.next_u64
+RCD R ./std/rand/lib.rho.below tyr imm0 owns1 brkrelease xf0
+RCD L ./std/rand/lib.rho.below tyr imm0
+RCS W ./std/rand/lib.rho.below 0
+RCD R ./std/rand/lib.rho.next_f64 tyr imm0 owns1 brkrelease xf0
+RCD L ./std/rand/lib.rho.next_f64 tyr imm0
+RCS W ./std/rand/lib.rho.next_f64 0
+RCD R ./std/rand/lib.rho.fill tyb imm0 owns0 brknoowns xf0
+RCD L ./std/rand/lib.rho.fill tyb imm0
+RCD L ./std/rand/lib.rho.fill tyr imm0
+RCD R ./std/rand/lib.rho.fill tyb imm0 owns0 brknoowns xf0
+RCD R ./std/rand/lib.rho.fill tyr imm0 owns1 brkblkend xf0
+RCD L ./std/rand/lib.rho.fill tyb imm0
+RCS W ./std/rand/lib.rho.fill 0
+RCD R ./std/time/lib.rho.from_unix tyr imm0 owns0 brknoowns xf0
+RCS W ./std/time/lib.rho.from_unix 0
+RCD R ./std/time/lib.rho.from_unix_millis tyr imm0 owns0 brknoowns xf0
+RCS W ./std/time/lib.rho.from_unix_millis 0
+RCD R ./std/time/lib.rho.from_unix_nanos tyr imm0 owns0 brknoowns xf0
+RCS W ./std/time/lib.rho.from_unix_nanos 0
+RCD L ./std/time/lib.rho.le_u64 tyb imm0
+RCD R ./std/time/lib.rho.le_u64 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.le_u64 tyb imm0
+RCS W ./std/time/lib.rho.le_u64 0
+RCD R ./std/time/lib.rho.now tyb imm0 owns0 brknoowns xf0
+RCD L ./std/time/lib.rho.now tyb imm0
+RCD R ./std/time/lib.rho.now tyb imm0 owns0 brknoowns xf0
+RCD R ./std/time/lib.rho.now tyb imm0 owns0 brknoowns xf0
+RCD L ./std/time/lib.rho.now tyb imm0
+RCS W ./std/time/lib.rho.now 0
+RCD L ./std/time/lib.rho.unix_secs tyr imm0
+RCS W ./std/time/lib.rho.unix_secs 0
+native: rc elision cut 2 calls in ./std/time/lib.rho.unix_secs
+RCD L ./std/time/lib.rho.subsec_nanos tyr imm0
+RCS W ./std/time/lib.rho.subsec_nanos 0
+native: rc elision cut 2 calls in ./std/time/lib.rho.subsec_nanos
+RCS W ./std/time/lib.rho.is_leap 0
+RCS W ./std/time/lib.rho.days_in_month 0
+RCS W ./std/time/lib.rho.days_from_civil 0
+RCD R ./std/time/lib.rho.civil_from_days tyr imm0 owns0 brknoowns xf0
+RCS W ./std/time/lib.rho.civil_from_days 0
+RCD L ./std/time/lib.rho.CivilDate.y tyr imm0
+RCS W ./std/time/lib.rho.CivilDate.y 0
+native: rc elision cut 2 calls in ./std/time/lib.rho.CivilDate.y
+RCD L ./std/time/lib.rho.CivilDate.m tyr imm0
+RCS W ./std/time/lib.rho.CivilDate.m 0
+native: rc elision cut 2 calls in ./std/time/lib.rho.CivilDate.m
+RCD L ./std/time/lib.rho.CivilDate.d tyr imm0
+RCS W ./std/time/lib.rho.CivilDate.d 0
+native: rc elision cut 2 calls in ./std/time/lib.rho.CivilDate.d
+RCD L ./std/time/lib.rho.CivilTime.h tyr imm0
+RCS W ./std/time/lib.rho.CivilTime.h 0
+native: rc elision cut 2 calls in ./std/time/lib.rho.CivilTime.h
+RCD L ./std/time/lib.rho.CivilTime.mi tyr imm0
+RCS W ./std/time/lib.rho.CivilTime.mi 0
+native: rc elision cut 2 calls in ./std/time/lib.rho.CivilTime.mi
+RCD L ./std/time/lib.rho.CivilTime.s tyr imm0
+RCS W ./std/time/lib.rho.CivilTime.s 0
+native: rc elision cut 2 calls in ./std/time/lib.rho.CivilTime.s
+RCD R ./std/time/lib.rho.civil_time_of tyr imm0 owns1 brkrelease xf0
+RCD R ./std/time/lib.rho.civil_time_of tyr imm0 owns0 brknoowns xf0
+RCD L ./std/time/lib.rho.civil_time_of tyr imm0
+RCS W ./std/time/lib.rho.civil_time_of 0
+RCD R ./std/time/lib.rho.iso_weekday tyr imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.iso_weekday tyr imm0
+RCD L ./std/time/lib.rho.iso_weekday tyr imm0
+RCS W ./std/time/lib.rho.iso_weekday 0
+RCD L ./std/time/lib.rho.two tyb imm0
+RCS W ./std/time/lib.rho.two 0
+native: rc elision cut 5 calls in ./std/time/lib.rho.two
+RCD R ./std/time/lib.rho.four tyb imm0 owns0 brknoowns xf0
+RCD L ./std/time/lib.rho.four tyb imm0
+RCD L ./std/time/lib.rho.four tyb imm0
+RCD L ./std/time/lib.rho.four tyb imm0
+RCD L ./std/time/lib.rho.four tyb imm0
+RCD L ./std/time/lib.rho.four tyb imm0
+RCD L ./std/time/lib.rho.four tyb imm0
+RCD L ./std/time/lib.rho.four tyb imm0
+RCS W ./std/time/lib.rho.four 0
+native: rc elision cut 8 calls in ./std/time/lib.rho.four
+RCD R ./std/time/lib.rho.format_rfc3339 tyr imm0 owns1 brkother xf0
+RCD R ./std/time/lib.rho.format_rfc3339 tyr imm0 owns1 brkother xf0
+RCD R ./std/time/lib.rho.format_rfc3339 tyr imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.format_rfc3339 tyb imm0
+RCD L ./std/time/lib.rho.format_rfc3339 tyb imm0
+RCD L ./std/time/lib.rho.format_rfc3339 tyb imm0
+RCD L ./std/time/lib.rho.format_rfc3339 tyb imm0
+RCD L ./std/time/lib.rho.format_rfc3339 tyb imm0
+RCD L ./std/time/lib.rho.format_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.format_rfc3339 tyb imm0 owns0 brknoowns xf0
+RCD L ./std/time/lib.rho.format_rfc3339 tyb imm0
+RCD L ./std/time/lib.rho.format_rfc3339 tyb imm0
+RCD L ./std/time/lib.rho.format_rfc3339 tyr imm0
+RCD L ./std/time/lib.rho.format_rfc3339 tyr imm0
+RCD L ./std/time/lib.rho.format_rfc3339 tyr imm0
+RCD R ./std/time/lib.rho.format_rfc3339 tyb imm0 owns0 brknoowns xf0
+RCD L ./std/time/lib.rho.format_rfc3339 tyb imm0
+RCD L ./std/time/lib.rho.format_rfc3339 tyb imm0
+RCD L ./std/time/lib.rho.format_rfc3339 tyb imm0
+RCD L ./std/time/lib.rho.format_rfc3339 tyr imm0
+RCD L ./std/time/lib.rho.format_rfc3339 tyr imm0
+RCD L ./std/time/lib.rho.format_rfc3339 tyr imm0
+RCS W ./std/time/lib.rho.format_rfc3339 0
+native: rc elision cut 22 calls in ./std/time/lib.rho.format_rfc3339
+RCS W ./std/time/lib.rho.digit 0
+RCS W ./std/time/lib.rho.is_digit 0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyb imm0 owns1 brkblkend xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCD R ./std/time/lib.rho.parse_rfc3339 tyr imm0 owns0 brknoowns xf0
+RCD L ./std/time/lib.rho.parse_rfc3339 tyb imm0
+RCS W ./std/time/lib.rho.parse_rfc3339 0
+native: rc elision cut 2 calls in ./std/time/lib.rho.parse_rfc3339
+RCS W <prelude>.assert 0
+RCD L <prelude>.printf tyb imm0
+RCD L <prelude>.printf tyb imm0
+RCS W <prelude>.printf 0
+RCD L <prelude>.eprintf tyb imm0
+RCD L <prelude>.eprintf tyb imm0
+RCS W <prelude>.eprintf 0
+RCD L <prelude>.thread_spawn tyf imm0
+RCS W <prelude>.thread_spawn 0
+RCS W <prelude>.thread_join 0
+RCS W <prelude>.io_read 0
+RCS W <prelude>.io_write 0
+RCD L <prelude>.io_open tyb imm0
+RCS W <prelude>.io_open 0
+RCS W <prelude>.io_close 0
+RCS W <prelude>.native_fork 0
+RCS W <prelude>.native_getpid 0
+RCS W <prelude>.native_pipe 0
+RCS W <prelude>.native_wait 0
+RCS W <prelude>.native_exit 0
+RCD L <prelude>.native_read tyb imm0
+RCS W <prelude>.native_read 0
+RCD L <prelude>.native_write tyb imm0
+RCS W <prelude>.native_write 0
+RCD L <prelude>.str_ptr tyb imm0
+RCS W <prelude>.str_ptr 0
+RCD L <prelude>.slice_ptr tyb imm0
+RCS W <prelude>.slice_ptr 0
+RCD L <prelude>.str_from_bytes tyb imm0
+RCS W <prelude>.str_from_bytes 0
+RCD L <prelude>.format tyb imm0
+RCD L <prelude>.format tyb imm0
+RCS W <prelude>.format 0
+RCD R ./std/collections/lib.rho.Vec.default$string tyr imm0 owns0 brknoowns xf0
+RCS W ./std/collections/lib.rho.Vec.default$string 1
+RCD L ./std/collections/lib.rho.Vec.push$string tyb imm0
+RCD R ./std/collections/lib.rho.Vec.push$string tyb imm0 owns1 brkblkend xf0
+RCD R ./std/collections/lib.rho.Vec.push$string tyb imm0 owns1 brkblkend xf0
+RCD R ./std/collections/lib.rho.Vec.push$string tyb imm0 owns0 brknoowns xf0
+RCD L ./std/collections/lib.rho.Vec.push$string tyb imm0
+RCD R ./std/collections/lib.rho.Vec.push$string tyb imm0 owns0 brknoowns xf0
+RCD L ./std/collections/lib.rho.Vec.push$string tyb imm0
+RCD L ./std/collections/lib.rho.Vec.push$string tyb imm0
+RCD L ./std/collections/lib.rho.Vec.push$string tyb imm0
+RCD R ./std/collections/lib.rho.Vec.push$string tyb imm0 owns1 brkrelease xf0
+RCD L ./std/collections/lib.rho.Vec.push$string tyb imm0
+RCD L ./std/collections/lib.rho.Vec.push$string tyb imm0
+RCD L ./std/collections/lib.rho.Vec.push$string tyb imm0
+RCD L ./std/collections/lib.rho.Vec.push$string tyr imm0
+RCS W ./std/collections/lib.rho.Vec.push$string 1
+native: rc elision cut 20 calls in ./std/collections/lib.rho.Vec.push$string
+RCD L ./std/collections/lib.rho.Vec.len$string tyr imm0
+RCS W ./std/collections/lib.rho.Vec.len$string 0
+native: rc elision cut 2 calls in ./std/collections/lib.rho.Vec.len$string
+RCD L ./std/collections/lib.rho.Vec.get$string tyr imm0
+RCD L ./std/collections/lib.rho.Vec.get$string tyb imm0
+RCD L ./std/collections/lib.rho.Vec.get$string tyr imm0
+RCS W ./std/collections/lib.rho.Vec.get$string 0
+native: rc elision cut 4 calls in ./std/collections/lib.rho.Vec.get$string
+RCD R <prelude>.Option.get_or$string tyb imm0 owns0 brknoowns xf0
+RCD R <prelude>.Option.get_or$string tyb imm0 owns1 brkblkend xf0
+RCD L <prelude>.Option.get_or$string tyb imm0
+RCS W <prelude>.Option.get_or$string 0
+native: reach (125 fns)
+native: isel mac-arm64 (27 fns)
+tests/ir/native91.rho: native: isel_arm64: call to 'ext:wasi_snapshot_preview1:fd_fdstat_get:ii>i' is outside the module (the wasm kernel fns are not native fns)

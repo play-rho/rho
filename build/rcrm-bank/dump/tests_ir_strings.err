@@ -1,0 +1,146 @@
+native: ck-from-cache (0 of 1 modules)
+native: ck-miss (tests/ir/strings.rho: the manifest is short)
+native: checked
+native: lower tests/ir/strings.rho (0 fns)
+native: rewrites (28 fns)
+RCD L tests/ir/strings.rho.greet tyb imm0
+RCS W tests/ir/strings.rho.greet 0
+native: rc elision cut 4 calls in tests/ir/strings.rho.greet
+RCD L tests/ir/strings.rho.both tyb imm0
+RCD L tests/ir/strings.rho.both tyb imm0
+RCS W tests/ir/strings.rho.both 0
+native: rc elision cut 2 calls in tests/ir/strings.rho.both
+RCD L tests/ir/strings.rho.first_len tyb imm0
+RCS W tests/ir/strings.rho.first_len 0
+native: rc elision cut 2 calls in tests/ir/strings.rho.first_len
+RCD R tests/ir/strings.rho.build tyb imm0 owns1 brkrelease xf1
+RCD L tests/ir/strings.rho.build tyb imm0
+RCD L tests/ir/strings.rho.build tyb imm0
+RCS W tests/ir/strings.rho.build 0
+native: rc elision cut 1 calls in tests/ir/strings.rho.build
+RCD R tests/ir/strings.rho.build2 tyb imm0 owns1 brkrelease xf1
+RCD L tests/ir/strings.rho.build2 tyb imm0
+RCD L tests/ir/strings.rho.build2 tyb imm0
+RCS W tests/ir/strings.rho.build2 0
+native: rc elision cut 1 calls in tests/ir/strings.rho.build2
+RCD L tests/ir/strings.rho.sum_bytes tyb imm0
+RCS W tests/ir/strings.rho.sum_bytes 0
+native: rc elision cut 4 calls in tests/ir/strings.rho.sum_bytes
+RCD L tests/ir/strings.rho.Named.show tyb imm0
+RCD L tests/ir/strings.rho.Named.show tyr imm0
+RCS W tests/ir/strings.rho.Named.show 0
+native: rc elision cut 4 calls in tests/ir/strings.rho.Named.show
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns1 brkblkend xf0
+RCD R tests/ir/strings.rho.main tyb imm0 owns1 brkblkend xf0
+RCD R tests/ir/strings.rho.main tyb imm0 owns1 brkother xf0
+RCD R tests/ir/strings.rho.main tyb imm0 owns1 brkblkend xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns1 brkblkend xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns1 brkblkend xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns1 brkblkend xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns1 brkblkend xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns1 brkblkend xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns1 brkblkend xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns1 brkblkend xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns0 brknoowns xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns0 brknoowns xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns0 brknoowns xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns0 brknoowns xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns0 brknoowns xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns0 brknoowns xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns0 brknoowns xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns0 brknoowns xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns0 brknoowns xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns1 brkblkend xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns1 brkblkend xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns1 brkblkend xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns1 brkblkend xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns1 brkblkend xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns1 brkblkend xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns0 brknoowns xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyb imm0 owns0 brknoowns xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyr imm0 owns0 brknoowns xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD R tests/ir/strings.rho.main tyr imm0 owns1 brkblkend xf0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD L tests/ir/strings.rho.main tyr imm0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCD L tests/ir/strings.rho.main tyb imm0
+RCS W tests/ir/strings.rho.main 1
+native: rc elision cut 41 calls in tests/ir/strings.rho.main
+RCS W <prelude>.assert 0
+RCD L <prelude>.printf tyb imm0
+RCD L <prelude>.printf tyb imm0
+RCS W <prelude>.printf 0
+RCD L <prelude>.eprintf tyb imm0
+RCD L <prelude>.eprintf tyb imm0
+RCS W <prelude>.eprintf 0
+RCD L <prelude>.thread_spawn tyf imm0
+RCS W <prelude>.thread_spawn 0
+RCS W <prelude>.thread_join 0
+RCS W <prelude>.io_read 0
+RCS W <prelude>.io_write 0
+RCD L <prelude>.io_open tyb imm0
+RCS W <prelude>.io_open 0
+RCS W <prelude>.io_close 0
+RCS W <prelude>.native_fork 0
+RCS W <prelude>.native_getpid 0
+RCS W <prelude>.native_pipe 0
+RCS W <prelude>.native_wait 0
+RCS W <prelude>.native_exit 0
+RCD L <prelude>.native_read tyb imm0
+RCS W <prelude>.native_read 0
+RCD L <prelude>.native_write tyb imm0
+RCS W <prelude>.native_write 0
+RCD L <prelude>.str_ptr tyb imm0
+RCS W <prelude>.str_ptr 0
+RCD L <prelude>.slice_ptr tyb imm0
+RCS W <prelude>.slice_ptr 0
+RCD L <prelude>.str_from_bytes tyb imm0
+RCS W <prelude>.str_from_bytes 0
+RCD L <prelude>.format tyb imm0
+RCD L <prelude>.format tyb imm0
+RCS W <prelude>.format 0
+native: reach (29 fns)
+native: isel mac-arm64 (9 fns)

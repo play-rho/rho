@@ -1,0 +1,5 @@
+native: ck-from-cache (0 of 1 modules)
+native: ck-miss (tests/ir/native45.rho: the manifest is short)
+native: checked
+native: lower tests/ir/native45.rho (0 fns)
+tests/ir/native45.rho: lower tests/ir/native45.rho.main: lowering: a Show element inside an aggregate keeps the native fmt gate

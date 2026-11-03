@@ -1,0 +1,69 @@
+native: ck-from-cache (0 of 1 modules)
+native: ck-miss (tests/ir/native86.rho: the manifest is short)
+native: checked
+native: lower tests/ir/native86.rho (0 fns)
+native: rewrites (49 fns)
+RCS W tests/ir/native86.rho.chain 0
+RCS W tests/ir/native86.rho.wrapadd 0
+RCS W tests/ir/native86.rho.wrapmul 0
+RCS W tests/ir/native86.rho.wrapu 0
+RCS W tests/ir/native86.rho.add8 0
+RCS W tests/ir/native86.rho.addu8 0
+RCS W tests/ir/native86.rho.add16 0
+RCS W tests/ir/native86.rho.addu16 0
+RCS W tests/ir/native86.rho.m8 0
+RCS W tests/ir/native86.rho.n8 0
+RCS W tests/ir/native86.rho.m16 0
+RCS W tests/ir/native86.rho.n16 0
+RCS W tests/ir/native86.rho.wrapsub 0
+RCS W tests/ir/native86.rho.neg8 0
+RCS W tests/ir/native86.rho.not8 0
+RCS W tests/ir/native86.rho.shl8 0
+RCS W tests/ir/native86.rho.shlu8 0
+RCS W tests/ir/native86.rho.shl16 0
+RCS W tests/ir/native86.rho.shlu16 0
+RCS W tests/ir/native86.rho.shl64 0
+RCS W tests/ir/native86.rho.sar64 0
+RCS W tests/ir/native86.rho.div16 0
+RCS W tests/ir/native86.rho.div8 0
+RCS W tests/ir/native86.rho.negate 0
+RCS W tests/ir/native86.rho.shiftl 0
+RCS W tests/ir/native86.rho.shiftr 0
+RCS W tests/ir/native86.rho.grow 0
+RCS W tests/ir/native86.rho.narrow 0
+RCS W tests/ir/native86.rho.main 0
+RCS W <prelude>.assert 0
+RCD L <prelude>.printf tyb imm0
+RCD L <prelude>.printf tyb imm0
+RCS W <prelude>.printf 0
+RCD L <prelude>.eprintf tyb imm0
+RCD L <prelude>.eprintf tyb imm0
+RCS W <prelude>.eprintf 0
+RCD L <prelude>.thread_spawn tyf imm0
+RCS W <prelude>.thread_spawn 0
+RCS W <prelude>.thread_join 0
+RCS W <prelude>.io_read 0
+RCS W <prelude>.io_write 0
+RCD L <prelude>.io_open tyb imm0
+RCS W <prelude>.io_open 0
+RCS W <prelude>.io_close 0
+RCS W <prelude>.native_fork 0
+RCS W <prelude>.native_getpid 0
+RCS W <prelude>.native_pipe 0
+RCS W <prelude>.native_wait 0
+RCS W <prelude>.native_exit 0
+RCD L <prelude>.native_read tyb imm0
+RCS W <prelude>.native_read 0
+RCD L <prelude>.native_write tyb imm0
+RCS W <prelude>.native_write 0
+RCD L <prelude>.str_ptr tyb imm0
+RCS W <prelude>.str_ptr 0
+RCD L <prelude>.slice_ptr tyb imm0
+RCS W <prelude>.slice_ptr 0
+RCD L <prelude>.str_from_bytes tyb imm0
+RCS W <prelude>.str_from_bytes 0
+RCD L <prelude>.format tyb imm0
+RCD L <prelude>.format tyb imm0
+RCS W <prelude>.format 0
+native: reach (49 fns)
+native: isel mac-arm64 (29 fns)
