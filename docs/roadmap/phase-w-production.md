@@ -415,6 +415,28 @@ TODO items (in rough value order, none scheduled yet):
       [SHAPE (ii) the weak.from deferral + the operand parity heal
       LANDED session 113 — record moved VERBATIM to the same
       archive.]
+      [THE ACCESSOR HALF (shape (a)'s own second cut) FLOWN and
+      REVERTED GREEN session 124 (2026-11-04) — BLOCKED ON THE
+      VAR-NESTED WALL, exactly as the register below predicted:
+      the free-generic form `get_weak[T](v: Vec[weak[T]], i)
+      -> weak[T]` (the miss answering weak.none) LANDS CLEAN ON
+      BOOT — the fixture ran whole (the hit read, the null-handle
+      miss, the scoped target's death naming the view dead, the
+      overwrite seating a live view, drops=1, boot bump 66384) —
+      but SELF's overload pick unifies Vec[weak[T']] against
+      Vec[weak[Concrete]] and dies at unify_into's MISSING WEAK
+      ARM ("no overload of 'get_weak' matches"), the rung-(3)
+      coupling the register named ("the Weak arm and the deref
+      discipline are ONE cut"). Both sides reverted green per
+      the wall's own law; the accessor is the rung's simplest
+      live probe and rides the checker-core rework's window. THE
+      SECOND FIND, structural: THE MAP TWIN IS IMPOSSIBLE AS
+      REGISTERED — Map's storage is keys/vals as []Option[K]/
+      []Option[V], and Option[weak[T]] is the REFUSED enum
+      (B7.5 part 3), so Map[weak[T], K] cannot exist at any
+      price short of a Map storage rework; the weak-valued map
+      shape belongs to shape (b)'s dedicated WeakMap family (or
+      a storage variant), registered there.]
   [THE VAR-NESTED WALL, MAPPED (session 114, 2026-11-02 — two
   boot cuts LANDED, the ladder's remaining rungs registered with
   their exact seats). THE PREMISE CORRECTED: session 113's sketch

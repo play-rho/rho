@@ -25,6 +25,25 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 124, part 3 (2026-11-04): the W.weak accessor flown and reverted green — blocked on the var-nested wall exactly as registered, and the Map twin found structurally impossible
+
+Shape (a)'s second cut (the zero-value accessors) flew: the
+free-generic get_weak[T](v: Vec[weak[T]], i) -> weak[T] (the
+miss answering weak.none) plus its fixture (the hit read, the
+null-handle miss, the scoped target's death naming the view
+dead — wrc keeps the block, rc names the life — the overwrite
+seating a live view, drops=1, boot bump 66384) ran CLEAN on
+boot; the self road refused at the overload pick — unify_into's
+missing Weak arm, the rung-(3) coupling the var-nested wall's
+own register named. Both sides reverted green (the wall's own
+law); the register now carries the flight (the accessor is the
+rung's simplest live probe). The second find is structural: THE
+MAP TWIN CANNOT EXIST — Map's storage is []Option[V] and
+Option[weak[T]] is the refused enum, so the weak-valued map
+shape belongs to shape (b)'s dedicated family. The dev-efficiency
+ledger's fmt row re-measured beside (the superlinearity debt
+repaid ~200x at working sizes; 321.7k in 0.91s).
+
 ### Session 124, part 2 (2026-11-04): session 120's registered follow-up closed — the self runner learns the `// fuel:` header (the both-runners law)
 
 The self runner was fuel-blind: case_fuel hardcoded 2^31 while
