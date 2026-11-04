@@ -37,12 +37,48 @@ static bool arm_body_is_stmt(Node *b);
 static void f_stmt(F *f, Node *n, int depth);
 static void f_block(F *f, Node *b, int depth);
 
-// the 1-based line of a byte offset in the normalized text
+// the 1-based line of a byte offset in the normalized text.
+// The old form rescanned the text from its start on EVERY span
+// lookup — O(text) per node over O(nodes) spans, the fmt
+// superlinearity the ledger measured at tree scale (0.94s on
+// the 321K par.rho; the standalone tail named at the 2026-11-04
+// re-measure). The index: the newline offsets built once (lazily
+// on the first lookup), binary-searched per span — O(n log n)
+// whole, byte-identical output (the fixpoint law holds).
+static u32 *nl_off;
+static u32 nl_n;
+static const char *nl_text;   // the index's owner (one text at a
+                              // time — the fmt verb walks many
+                              // files per process; a text change
+                              // rebuilds whole)
+
+static void nl_build(const char *text) {
+    u32 cap = 64, n = 0;
+    free(nl_off);
+    nl_off = malloc(cap * sizeof(u32));
+    for (u32 i = 0; text[i]; i++) {
+        if (text[i] == '\n') {
+            if (n == cap) {
+                cap *= 2;
+                nl_off = realloc(nl_off, cap * sizeof(u32));
+            }
+            nl_off[n++] = i;
+        }
+    }
+    nl_n = n;
+    nl_text = text;
+}
+
 static u32 line_of(const char *text, u32 off) {
-    u32 line = 1;
-    for (u32 i = 0; i < off && text[i]; i++)
-        if (text[i] == '\n') line++;
-    return line;
+    if (text != nl_text) nl_build(text);
+    // line = 1 + the count of newlines strictly before off
+    u32 lo = 0, hi = nl_n;
+    while (lo < hi) {
+        u32 mid = lo + (hi - lo) / 2;
+        if (nl_off[mid] < off) lo = mid + 1;
+        else hi = mid;
+    }
+    return 1 + lo;
 }
 
 static u32 span_line(F *f, Span sp) {

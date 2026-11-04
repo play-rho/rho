@@ -151,16 +151,18 @@ hand (or with the guard row `D3`, once it lands).
 The measured taxes and the standing decisions, so the next review
 does not re-derive them:
 
-- **fmt is superlinear in file size** (re-measured 2026-11-04,
-  session 124: REPAID at working sizes): the 2026-10-14 numbers
-  (8.3k → 2.8s, 12.3k → 7.8s, 17.0k → 12.6s) no longer hold —
-  the interpreter's perf arcs pulled the constants down ~200x;
-  today 79.5k → 0.04s, 91.3k → 0.10s, 321.7k (par.rho, the
-  tree's largest) → 0.91s. A mild superlinear tail remains
-  (4x size ≈ 9-22x wall between the tiers) but no edit/fmt
-  cycle pays a visible tax at any file the tree carries — the
-  split repayment is no longer urgent money; keep re-checking at
-  each cut (`wc -l` worst offenders first).
+- **fmt is superlinear in file size** (CLOSED 2026-11-05,
+  session 124: the root was line_of — fmt.c rescanned the whole
+  source from its start on EVERY span lookup, O(text) per node
+  over O(nodes) spans). The fix: the newline-offset index built
+  once per text (the owner-pointer guard rebuilding on a text
+  change — the fmt verb walks many files per process),
+  binary-searched per lookup. par.rho (the 321.7k worst) went
+  0.94s → 0.03s (31x), the fixpoint byte-identical over every
+  tracked .rho (`fmt -o` drifted nothing). The 2026-10-14
+  numbers (17.0k → 12.6s) had already fallen ~200x to the
+  interpreter's perf arcs; the residual tail named at the
+  2026-11-04 re-measure was this seat whole.
 - **The kernel-surface inventory gap (the k.strequal class)**: a
   wasm kernel fn with no native-lane test row is a SILENTLY
   missing native rt fn — linux refused string equality at the
