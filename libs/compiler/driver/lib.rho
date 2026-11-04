@@ -6,6 +6,13 @@
 use std.collections.Vec;
 use std.collections.vec_of;
 use std.collections.Map;
+use backends.native.FnMarks;
+use backends.native.FnLines;
+use backends.native.DwarfFn;
+use backends.native.LineNote;
+use ir.LineMark;
+use ir.remap_line_marks;
+use ir.newline_offsets;
 use lex;
 use lex.TokKind;
 use lex.ScanOut;
@@ -140,6 +147,9 @@ use backends.native.isel_module_rt_w_arm64;
 use backends.native.isel_module_rt_wp_amd64;
 use backends.native.isel_module_rt_wpg_amd64;
 use backends.native.isel_module_rt_wpg_amd64_s;
+use backends.native.isel_module_rt_wpg_amd64_sd;
+use backends.native.isel_module_rt_wpg_arm64_sd;
+use backends.native.isel_module_rt_mac_g_arm64_sd;
 use backends.native.isel_module_rt_wpg_arm64;
 use backends.native.isel_module_rt_wpg_arm64_s;
 use backends.native.isel_module_rt_mac_g_arm64;
@@ -148,8 +158,10 @@ use backends.native.GCell;
 use backends.native.NativeSym;
 use backends.native.macho_static;
 use backends.native.macho_static_syms;
+use backends.native.macho_static_syms_d;
 use backends.native.elf_static_pool;
 use backends.native.elf_static_syms;
+use backends.native.elf_static_syms_d;
 use backends.native.isel_module_rt_wp_arm64;
 use backends.native.isel_module_rt_mac_arm64;
 use backends.native.entry_stub_arm64_mac;
@@ -5535,6 +5547,22 @@ pub fn build_native_mac(path: string) -> Result[[]u8, string] {
   return build_native_os(path, "arm64", 1);
 }
 pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, string] {
+  return build_native_os_d(path, arch, mac, false);
+}
+// N1.d2 CUT 3 (the driver threading): the debug twin — dbg arms
+// the whole chain (the lower's marks, the remap at the isel's
+// door, the joined notes through the writers' _d seats); false
+// is the historical road byte-for-byte (every seat below rides
+// the knob's own branch, the production wrappers never move)
+pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Result[[]u8, string] {
+  // the debug carrier: the fn's marks with the dst snapshot the
+  // remap reads (the lower's stream keyed before any edit), and
+  // the newline-offset cache (one read per module)
+  let mut fmarks: Vec[DbgFnMarks] = Vec.default();
+  // the newline-offset cache's own carrier (a Vec is not a Map
+  // key — parallel rows, one read per module path)
+  let mut nlp: Vec[string] = Vec.default();
+  let mut nlv: Vec[Vec[u32]] = Vec.default();
   match modsys.load(path) {
     Result.Err(e) => {
       return Result.Err("load: " + e);
@@ -5600,7 +5628,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                         Option.None => {},
                       }
                     }
-                    let le = lower_into_native(mut funcs, ck, mut ls, es, m, d, d.name);
+                    let le = lower_into_native_d(mut funcs, ck, mut ls, es, m, d, d.name, dbg, mut nlp, mut nlv, mut fmarks);
                     if le != "" {
                       return Result.Err(le);
                     }
@@ -5610,7 +5638,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                     while ki < d.methods.len() {
                       let mm = d.methods.get(ki).get();
                       if mm.gparams.len() == 0 {
-                        let le2 = lower_into_native(mut funcs, ck, mut ls, es, m, mm, mm.owner + "." + mm.name);
+                        let le2 = lower_into_native_d(mut funcs, ck, mut ls, es, m, mm, mm.owner + "." + mm.name, dbg, mut nlp, mut nlv, mut fmarks);
                         if le2 != "" {
                           return Result.Err(le2);
                         }
@@ -5642,7 +5670,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                       Option.None => {},
                     }
                   }
-                  let le5 = lower_into_native(mut funcs, ck, mut ls, es, pm, d2, d2.name);
+                  let le5 = lower_into_native_d(mut funcs, ck, mut ls, es, pm, d2, d2.name, dbg, mut nlp, mut nlv, mut fmarks);
                   if le5 != "" {
                     return Result.Err(le5);
                   }
@@ -5653,7 +5681,7 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                 let mut ii2: usize = 0;
                 while ii2 < ck.ginsts.len() {
                   let inst = ck.ginsts.get(ii2).get();
-                  let le3 = lower_into_native(mut funcs, ck, mut ls, es, inst.home, inst.clone, inst.clone.name);
+                  let le3 = lower_into_native_d(mut funcs, ck, mut ls, es, inst.home, inst.clone, inst.clone.name, dbg, mut nlp, mut nlv, mut fmarks);
                   if le3 != "" {
                     return Result.Err(le3);
                   }
@@ -6454,10 +6482,46 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                 }
               };
               let gseed: i64 = GCELL_BASE + gbytes;
+              // N1.d2 CUT 3: THE REMAP AT THE ISEL'S DOOR — every
+              // stream edit is done (pipeline, rc, statics, call
+              // fixups, the pool rewrites); the dst snapshots
+              // realign the marks onto the final ordinals (a reused
+              // dst or a reorder refuses by name — never a guessed
+              // line), the zero-width statements dropping whole
+              let mut fm: Vec[FnMarks] = Vec.default();
+              if dbg {
+                let mut di2: usize = 0;
+                while di2 < ordered.len() {
+                  let of = ordered.get(di2).get();
+                  let mut ri2: usize = 0;
+                  while ri2 < fmarks.len() {
+                    if fmarks.get(ri2).get().name == of.name {
+                      let re = remap_line_marks(fmarks.get(ri2).get().dseq, of, mut fmarks.get(ri2).get().marks);
+                      if re != "" {
+                        return Result.Err("native: debug lines: " + of.name + ": " + re);
+                      }
+                      if fmarks.get(ri2).get().marks.len() > 0 {
+                        fm.push(FnMarks { name: fmarks.get(ri2).get().name, file: fmarks.get(ri2).get().file, marks: fmarks.get(ri2).get().marks });
+                      }
+                    }
+                    ri2 = ri2 + 1;
+                  }
+                  di2 = di2 + 1;
+                }
+                eprintf("native: debug lines ({} marked fns)\n", fm.len() as i64);
+              }
               if arch == "amd64" {
                 eprintf("native: isel amd64 ({} fns)\n", ordered.len() as i64);
                 let mut syms: Vec[NativeSym] = Vec.default();
-                match isel_module_rt_wpg_amd64_s(ordered, rt, wslots, pool_top, gcells, gseed, mut syms) {
+                // N1.d2 CUT 3: the debug twin's seat — the marks in,
+                // the joined notes out (empty on the plain road)
+                let mut lines: Vec[FnLines] = Vec.default();
+                let ires = if dbg {
+                  isel_module_rt_wpg_amd64_sd(ordered, rt, wslots, pool_top, gcells, gseed, mut syms, fm, mut lines)
+                } else {
+                  isel_module_rt_wpg_amd64_s(ordered, rt, wslots, pool_top, gcells, gseed, mut syms)
+                };
+                match ires {
                   Result.Err(e) => {
                     return Result.Err("native: " + e);
                   },
@@ -6471,6 +6535,14 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                         // own coordinates (the module's tail offset
                         // = the stub's head — len(stub)-len(code0))
                         let mut toff: i32 = len(stub) as i32 - len(code0) as i32;
+                        // the DWARF join rides the pre-shift starts
+                        // (the notes' own buffer coordinates), the
+                        // rows carrying the post-shift seats
+                        let dfns: Vec[DwarfFn] = if dbg {
+                          join_dwarf(syms, lines, fm, toff)
+                        } else {
+                          Vec.default()
+                        };
                         {
                           let mut si: usize = 0;
                           while si < syms.len() {
@@ -6488,7 +6560,12 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                         } else {
                           0
                         };
-                        match elf_static_syms(EM_X86_64, stub, pool, bsssz, syms) {
+                        let wres = if dbg {
+                          elf_static_syms_d(EM_X86_64, stub, pool, bsssz, syms, dfns)
+                        } else {
+                          elf_static_syms(EM_X86_64, stub, pool, bsssz, syms)
+                        };
+                        match wres {
                           Result.Err(e) => {
                             return Result.Err("elf: " + e);
                           },
@@ -6582,7 +6659,14 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                 }
                 eprintf("native: isel mac-arm64 ({} fns)\n", ordered.len() as i64);
                 let mut syms2: Vec[NativeSym] = Vec.default();
-                match isel_module_rt_mac_g_arm64_s(ordered, rt, wslots, 0, pool, gcells, gseed, mut syms2) {
+                // N1.d2 CUT 3: the debug twin's seat (the mac lane)
+                let mut lines2: Vec[FnLines] = Vec.default();
+                let ires2 = if dbg {
+                  isel_module_rt_mac_g_arm64_sd(ordered, rt, wslots, 0, pool, gcells, gseed, mut syms2, fm, mut lines2)
+                } else {
+                  isel_module_rt_mac_g_arm64_s(ordered, rt, wslots, 0, pool, gcells, gseed, mut syms2)
+                };
+                match ires2 {
                   Result.Err(e) => {
                     return Result.Err("native: " + e);
                   },
@@ -6595,6 +6679,12 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                         // the symbol seat rides the stub's own
                         // coordinates (the macho LC_SYMTAB twin)
                         let mut toff2: i32 = len(stub) as i32 - len(code0) as i32;
+                        // the DWARF join rides the pre-shift starts
+                        let dfns2: Vec[DwarfFn] = if dbg {
+                          join_dwarf(syms2, lines2, fm, toff2)
+                        } else {
+                          Vec.default()
+                        };
                         {
                           let mut si2: usize = 0;
                           while si2 < syms2.len() {
@@ -6602,7 +6692,12 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                             si2 = si2 + 1;
                           }
                         };
-                        match macho_static_syms(stub, syms2) {
+                        let wres2 = if dbg {
+                          macho_static_syms_d(stub, syms2, dfns2)
+                        } else {
+                          macho_static_syms(stub, syms2)
+                        };
+                        match wres2 {
                           Result.Err(e) => {
                             return Result.Err("macho: " + e);
                           },
@@ -6618,7 +6713,15 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
               if arch == "arm64" {
                 eprintf("native: isel arm64 ({} fns)\n", ordered.len() as i64);
                 let mut syms3: Vec[NativeSym] = Vec.default();
-                match isel_module_rt_wpg_arm64_s(ordered, rt, wslots, pool_top, gcells, gseed, mut syms3) {
+                // N1.d2 CUT 3: the debug twin's seat (the linux
+                // arm64 lane)
+                let mut lines3: Vec[FnLines] = Vec.default();
+                let ires3 = if dbg {
+                  isel_module_rt_wpg_arm64_sd(ordered, rt, wslots, pool_top, gcells, gseed, mut syms3, fm, mut lines3)
+                } else {
+                  isel_module_rt_wpg_arm64_s(ordered, rt, wslots, pool_top, gcells, gseed, mut syms3)
+                };
+                match ires3 {
                   Result.Err(e) => {
                     return Result.Err("native: " + e);
                   },
@@ -6629,6 +6732,12 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                       },
                       Result.Ok(stub) => {
                         let mut toff3: i32 = len(stub) as i32 - len(code0) as i32;
+                        // the DWARF join rides the pre-shift starts
+                        let dfns3: Vec[DwarfFn] = if dbg {
+                          join_dwarf(syms3, lines3, fm, toff3)
+                        } else {
+                          Vec.default()
+                        };
                         {
                           let mut si3: usize = 0;
                           while si3 < syms3.len() {
@@ -6641,7 +6750,12 @@ pub fn build_native_os(path: string, arch: string, mac: i32) -> Result[[]u8, str
                         } else {
                           0
                         };
-                        match elf_static_syms(EM_AARCH64, stub, pool, bsssz2, syms3) {
+                        let wres3 = if dbg {
+                          elf_static_syms_d(EM_AARCH64, stub, pool, bsssz2, syms3, dfns3)
+                        } else {
+                          elf_static_syms(EM_AARCH64, stub, pool, bsssz2, syms3)
+                        };
+                        match wres3 {
                           Result.Err(e) => {
                             return Result.Err("elf: " + e);
                           },
@@ -6746,6 +6860,147 @@ fn lower_into_t(mut funcs: Vec[IrFunc], ck: Ck, mut ls: Layouts, es: Vec[ELay], 
       return "lower " + m.path + "." + who + ": " + e;
     },
     Result.Ok(all) => {
+      let mut i: usize = 0;
+      while i < all.len() {
+        let pl = ir.default_pipeline();
+        match pl.apply(all.get(i).get()) {
+          Result.Err(e2) => {
+            return "pass " + m.path + "." + who + ": " + e2;
+          },
+          Result.Ok(pf) => {
+            funcs.push(pf);
+          },
+        }
+        i = i + 1;
+      }
+      return "";
+    },
+  }
+  return "";
+}
+// N1.d2 CUT 3: the debug carrier — the fn's marks with the dst
+// snapshot (the lower's stream keyed before any edit, the
+// remap's own input at the isel's door)
+pub struct DbgFnMarks {
+  pub name: string,
+  pub file: string,
+  pub dseq: Vec[i32],
+  pub marks: Vec[LineMark],
+}
+// N1.d2 CUT 3: the DWARF join — the isel's FnLines rows keyed to
+// the syms' fn starts (module coordinates = the notes' own), the
+// notes rebased onto each fn's start (the advance_pc deltas ride
+// translation-invariant), the rows carrying the post-shift seats
+fn join_dwarf(syms: Vec[NativeSym], lines: Vec[FnLines], fm: Vec[FnMarks], toff: i32) -> Vec[DwarfFn] {
+  let mut out: Vec[DwarfFn] = Vec.default();
+  let mut li: usize = 0;
+  while li < lines.len() {
+    let lrow = lines.get(li).get();
+    // the fn's start in module coordinates and its source file
+    let mut start: i32 = 0;
+    let mut found = false;
+    {
+      let mut si: usize = 0;
+      while si < syms.len() {
+        if syms.get(si).get().name == lrow.name {
+          start = syms.get(si).get().off - toff;
+          found = true;
+        }
+        si = si + 1;
+      }
+    };
+    let mut file = "";
+    {
+      let mut fi: usize = 0;
+      while fi < fm.len() {
+        if fm.get(fi).get().name == lrow.name {
+          file = fm.get(fi).get().file;
+        }
+        fi = fi + 1;
+      }
+    };
+    if found && file != "" && lrow.notes.len() > 0 {
+      let mut notes: Vec[LineNote] = Vec.default();
+      {
+        let mut ni: usize = 0;
+        while ni < lrow.notes.len() {
+          let n = lrow.notes.get(ni).get();
+          notes.push(LineNote { off: n.off - start, line: n.line });
+          ni = ni + 1;
+        }
+      };
+      out.push(DwarfFn { addr: (start + toff) as i64, file: file, notes: notes });
+    }
+    li = li + 1;
+  }
+  return out;
+}
+// the debug twin of the lower's door: the module's newline
+// offsets (cached by path — one read per module), the marks
+// recorded under the knob, the dst snapshot taken BEFORE any
+// edit (the pipeline mutates in place — rho structs are refs)
+pub fn lower_into_native_d(mut funcs: Vec[IrFunc], ck: Ck, mut ls: Layouts, es: Vec[ELay], m: Module, d: Node, who: string, dbg: bool, mut nlp: Vec[string], mut nlv: Vec[Vec[u32]], mut fmarks: Vec[DbgFnMarks]) -> string {
+  if !dbg {
+    return lower_into_native(mut funcs, ck, mut ls, es, m, d, who);
+  }
+  // the embedded prelude has no source on disk — its fns ride
+  // without marks (their lines are not the user's source)
+  if m.path == "<prelude>" {
+    return lower_into_native(mut funcs, ck, mut ls, es, m, d, who);
+  }
+  let mut nl: Vec[u32] = Vec.default();
+  {
+    let mut hi: usize = 0;
+    let mut hit = false;
+    while hi < nlp.len() {
+      if nlp.get(hi).get() == m.path {
+        nl = nlv.get(hi).get();
+        hit = true;
+      }
+      hi = hi + 1;
+    }
+    if !hit {
+      match io.read_file(m.path) {
+        Result.Err(e) => {
+          return "debug lines: cannot read " + m.path + ": " + e;
+        },
+        Result.Ok(txt) => {
+          nl = newline_offsets(txt);
+          nlp.push(m.path);
+          nlv.push(nl);
+        },
+      }
+    }
+  };
+  let mut marks: Vec[LineMark] = Vec.default();
+  let mut wl: Vec[WDelta] = Vec.default();
+  let mut sl: Vec[SDelta] = Vec.default();
+  let mut cl: Vec[CDelta] = Vec.default();
+  let mut el: Vec[EDelta] = Vec.default();
+  match ir.lower_fn_all_t2_d(ck, mut ls, es, m, d, true, false, mut wl, mut sl, mut cl, mut el, nl, true, mut marks) {
+    Result.Err(e) => {
+      return "lower " + m.path + "." + who + ": " + e;
+    },
+    Result.Ok(all) => {
+      // the dst snapshot rides home BEFORE the pipeline (the
+      // alignment law's own input)
+      if all.len() > 0 {
+        let mut dseq: Vec[i32] = Vec.default();
+        {
+          let f0 = all.get(0).get();
+          let mut bi: usize = 0;
+          while bi < f0.blocks.len() {
+            let b0 = f0.blocks.get(bi).get();
+            let mut ii: usize = 0;
+            while ii < b0.insts.len() {
+              dseq.push(b0.insts.get(ii).get().dst as i32);
+              ii = ii + 1;
+            }
+            bi = bi + 1;
+          }
+        };
+        fmarks.push(DbgFnMarks { name: all.get(0).get().name, file: m.path, dseq: dseq, marks: marks });
+      }
       let mut i: usize = 0;
       while i < all.len() {
         let pl = ir.default_pipeline();

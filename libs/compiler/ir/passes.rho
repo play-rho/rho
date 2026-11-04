@@ -103,15 +103,19 @@ pub fn remap_line_marks(pre_dsts: Vec[i32], post: IrFunc, mut marks: Vec[LineMar
       pi = pi + 1;
     }
   };
-  // the remap itself — marks are at-ascending (the lower's own
-  // law); a cursor over the survivors walks them in one pass
+  // the remap itself — marks are at-non-decreasing (the lower's
+  // own walk order); THE TIE LAW: a zero-width statement shares
+  // its ordinal with the next mark — the insts there belong to
+  // the LATER statement, so an at-tie replaces (the same law the
+  // survivor collapse applies); a DECREASING at never happens and
+  // refuses by name
   let mut out: Vec[LineMark] = Vec.default();
   let mut cur: usize = 0;
   let mut mi: usize = 0;
   while mi < marks.len() {
     let m = marks.get(mi).get();
-    if mi > 0 && m.at <= marks.get(mi - 1).get().at {
-      return "remap: a mark's ordinal broke the lower's ascending law";
+    if mi > 0 && m.at < marks.get(mi - 1).get().at {
+      return "remap: a mark's ordinal broke the lower's walk order";
     }
     while cur < so.len() && so.get(cur).get() < m.at as i32 {
       cur = cur + 1;
@@ -119,9 +123,9 @@ pub fn remap_line_marks(pre_dsts: Vec[i32], post: IrFunc, mut marks: Vec[LineMar
     if cur < so.len() {
       let nat = sn.get(cur).get();
       let n = out.len();
-      if n > 0 && out.get(n - 1).get().at as i32 == nat {
-        // collapsed onto the same survivor: the earlier mark's
-        // region folded whole — the last of the run wins
+      if n > 0 && (out.get(n - 1).get().at as i32 == nat || out.get(n - 1).get().at == m.at) {
+        // collapsed onto the same survivor — or the tie law above
+        // — the earlier mark's region is empty: the last wins
         out.set(n - 1, LineMark { at: nat as u32, line: m.line });
       } else {
         out.push(LineMark { at: nat as u32, line: m.line });

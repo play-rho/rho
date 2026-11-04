@@ -1608,3 +1608,146 @@ test "N1.d2 CUT 3: elf_static_syms_d — the .debug_line section seated, e_shnum
     panic("fn 1's set_address never carries ELF_BASE + coff2");
   }
 }
+use driver.build_native_os_d;
+
+test "N1.d2 CUT 3: the driver threading lands — DEBUG on/off over the whole mac lane, the pair discipline at the build's own door" {
+  // THE DRIVER'S SEAT END-TO-END: the same source built with the
+  // knob off is the historical road BYTE-IDENTICAL (the plain
+  // entry delegates), the knob on grows the image with __DWARF
+  // seated (the payload found by the emitter's own signature),
+  // and the code bytes never move
+  let a = match build_native_os_d("tests/ir/native48.rho", "arm64", 1, false) {
+    Result.Err(e) => {
+      panic("off: " + e);
+    },
+    Result.Ok(b) => {
+      b
+    },
+  };
+  let a2 = match build_native_os_d("tests/ir/native48.rho", "arm64", 1, false) {
+    Result.Err(e2) => {
+      panic("off2: " + e2);
+    },
+    Result.Ok(b2) => {
+      b2
+    },
+  };
+  if len(a) != len(a2) {
+    panic("the off road is not deterministic");
+  }
+  {
+    let mut i: usize = 0;
+    while i < len(a) {
+      if a[i] != a2[i] {
+        panic("the off road moved a byte");
+      }
+      i = i + 1;
+    }
+  };
+  let d = match build_native_os_d("tests/ir/native48.rho", "arm64", 1, true) {
+    Result.Err(e3) => {
+      panic("on: " + e3);
+    },
+    Result.Ok(b3) => {
+      b3
+    },
+  };
+  if len(d) <= len(a) {
+    panic("the debug image never grew (" + format("{}", len(d) as i64) + " vs " + format("{}", len(a) as i64) + ")");
+  }
+  // the payload: the emitter's signature at a page boundary past
+  // the plain end (unit_length covering the remaining bytes,
+  // version 2)
+  let mut p: usize = len(a) / 16384 * 16384;
+  let mut found = false;
+  while p + 16 < len(d) {
+    let ul = d[p] as i64 | d[p + 1] as i64 << 8 | d[p + 2] as i64 << 16 | d[p + 3] as i64 << 24;
+    if ul == (len(d) - p - 4) as i64 && d[p + 4] == 2 && d[p + 5] == 0 {
+      found = true;
+      break;
+    }
+    p = p + 16384;
+  }
+  if !found {
+    panic("the .debug_line payload never seated");
+  }
+  // the code bytes identical: the __TEXT seat recovered by
+  // walking the command table (the first command is __PAGEZERO)
+  let ncmds = d[16] as i64 | d[17] as i64 << 8 | d[18] as i64 << 16 | d[19] as i64 << 24;
+  let mut cpos: i64 = 32;
+  let mut cbase: i64 = 0;
+  let mut clen: i64 = 0;
+  {
+    let mut ci: i64 = 0;
+    while ci < ncmds {
+      if d[(cpos + 8) as usize] == 95 && d[(cpos + 9) as usize] == 95 && d[(cpos + 10) as usize] == 84 && d[(cpos + 11) as usize] == 69 && d[(cpos + 12) as usize] == 88 && d[(cpos + 13) as usize] == 84 {
+        let sa = (cpos + 72 + 32) as usize;
+        cbase = d[sa] as i64 | d[sa + 1] as i64 << 8 | d[sa + 2] as i64 << 16 | d[sa + 3] as i64 << 24 | d[sa + 4] as i64 << 32;
+        let so = (cpos + 72 + 48) as usize;
+        let soff = d[so] as i64 | d[so + 1] as i64 << 8 | d[so + 2] as i64 << 16 | d[so + 3] as i64 << 24;
+        let ssz = (cpos + 72 + 40) as usize;
+        let size0 = d[ssz] as i64 | d[ssz + 1] as i64 << 8 | d[ssz + 2] as i64 << 16 | d[ssz + 3] as i64 << 24;
+        clen = size0;
+        if soff != cbase - 4294967296 {
+          panic("the __text section's offset and addr disagree");
+        }
+      }
+      cpos = cpos + (d[(cpos + 4) as usize] as i64 | d[(cpos + 5) as usize] as i64 << 8 | d[(cpos + 6) as usize] as i64 << 16 | d[(cpos + 7) as usize] as i64 << 24);
+      ci = ci + 1;
+    }
+  };
+  if cbase < 4294967296 || clen <= 0 {
+    panic("the __text seat never parsed");
+  }
+  {
+    let off: usize = (cbase - 4294967296) as usize;
+    let mut i2: usize = 0;
+    while i2 < clen as usize {
+      if a[off + i2] != d[off + i2] {
+        panic("the debug knob moved code byte " + format("{}", i2 as i64));
+      }
+      i2 = i2 + 1;
+    }
+  };
+  // THE ELF TWIN'S DRIVER ROAD (amd64/linux): the same law — the
+  // off build byte-identical to itself, the on build grown, the
+  // code bytes at the recovered seat identical
+  let ea = match build_native_os_d("tests/ir/native48.rho", "amd64", 0, false) {
+    Result.Err(e4) => {
+      panic("elf off: " + e4);
+    },
+    Result.Ok(b4) => {
+      b4
+    },
+  };
+  let ed = match build_native_os_d("tests/ir/native48.rho", "amd64", 0, true) {
+    Result.Err(e5) => {
+      panic("elf on: " + e5);
+    },
+    Result.Ok(b5) => {
+      b5
+    },
+  };
+  if len(ed) <= len(ea) {
+    panic("the elf debug image never grew");
+  }
+  // e_shnum (bytes 60-61): six with the payload, and the code
+  // seat from the image's own phdrs (64 + 56*e_phnum)
+  {
+    let sh = ed[60] as i64 | ed[61] as i64 << 8;
+    if sh != 6 {
+      panic("the elf debug image lost its section count (" + format("{}", sh) + ")");
+    }
+    let phn = ea[56] as i64 | ea[57] as i64 << 8;
+    let ecoff: usize = (64 as i64 + 56 as i64 * phn) as usize;
+    {
+      let mut i3: usize = 0;
+      while i3 < 512 {
+        if i3 < len(ea) - ecoff && ea[ecoff + i3] != ed[ecoff + i3] {
+          panic("the elf debug knob moved code byte " + format("{}", i3 as i64));
+        }
+        i3 = i3 + 1;
+      }
+    };
+  };
+}
