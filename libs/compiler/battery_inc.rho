@@ -1080,7 +1080,6 @@ test "inc: the inheritance check names every drift (the gate's per-site belt)" {
     panic("an uncovered local EqStep verified");
   }
 }
-
 test "inc: the mint sweep retires the orphaned store rows (§4's law)" {
   // THE SWEEP'S OWN WITNESS: two probe rows keyed by nkeys no
   // real item can name, their anchored paths (record + wave-seat
@@ -1125,14 +1124,18 @@ test "inc: the mint sweep retires the orphaned store rows (§4's law)" {
     while i < 3 {
       match io.write_file(aPaths.get(i).get(), "x") {
         Result.Ok(_) => {},
-        Result.Err(_) => { panic("witness write A" + format("{}", i as i64)); },
+        Result.Err(_) => {
+          panic("witness write A" + format("{}", i as i64));
+        },
       }
       i = i + 1;
     }
   };
   match io.write_file(plan_all.get(3).get(), "x") {
     Result.Ok(_) => {},
-    Result.Err(_) => { panic("witness write B"); },
+    Result.Err(_) => {
+      panic("witness write B");
+    },
   }
   // the manifest rides the file road whole (schema 7): the old
   // mint writes, the read answers the rows, the peek the coarse,
@@ -1162,14 +1165,18 @@ test "inc: the mint sweep retires the orphaned store rows (§4's law)" {
     while i < 3 {
       match io.read_file(aPaths.get(i).get()) {
         Result.Ok(_) => {},
-        Result.Err(_) => { panic("live path " + format("{}", i as i64) + " was swept"); },
+        Result.Err(_) => {
+          panic("live path " + format("{}", i as i64) + " was swept");
+        },
       }
       i = i + 1;
     }
   };
   // the orphan's record is gone
   match io.read_file(plan_all.get(3).get()) {
-    Result.Ok(_) => { panic("the orphan's record survived"); },
+    Result.Ok(_) => {
+      panic("the orphan's record survived");
+    },
     Result.Err(_) => {},
   }
   // THE COARSE-CHANGE ARM: a moved interface key orphans every
@@ -1183,7 +1190,9 @@ test "inc: the mint sweep retires the orphaned store rows (§4's law)" {
     let mut i: usize = 0;
     while i < 3 {
       match io.read_file(aPaths.get(i).get()) {
-        Result.Ok(_) => { panic("coarse-orphaned path " + format("{}", i as i64) + " survived"); },
+        Result.Ok(_) => {
+          panic("coarse-orphaned path " + format("{}", i as i64) + " survived");
+        },
         Result.Err(_) => {},
       }
       i = i + 1;

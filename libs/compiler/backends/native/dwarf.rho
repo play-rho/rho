@@ -17,7 +17,6 @@
 // the historical 76-byte fixture byte-identical.
 use std.collections.Vec;
 use emit.LineNote;
-
 // one fn's row sequence: the fn's start address, its source
 // file (the file table's key), and its line notes (offsets
 // ascending — the isel join's own law)
@@ -26,7 +25,6 @@ pub struct DwarfFn {
   pub file: string,
   pub notes: Vec[LineNote],
 }
-
 // ULEB128 (the line program's operand form)
 fn uleb(mut out: Vec[u8], v: u64) -> Vec[u8] {
   let mut x = v;
@@ -45,27 +43,23 @@ fn loop_uleb(mut out: Vec[u8], x0: u64) {
     loop_uleb(mut out, x);
   }
 }
-
 fn w32(mut out: Vec[u8], v: u32) -> Vec[u8] {
   out.push((v & 255) as u8);
-  out.push(((v >> 8) & 255) as u8);
-  out.push(((v >> 16) & 255) as u8);
-  out.push(((v >> 24) & 255) as u8);
+  out.push((v >> 8 & 255) as u8);
+  out.push((v >> 16 & 255) as u8);
+  out.push((v >> 24 & 255) as u8);
   return out;
 }
-
 fn w16(mut out: Vec[u8], v: u16) -> Vec[u8] {
   out.push((v & 255) as u8);
-  out.push(((v >> 8) & 255) as u8);
+  out.push((v >> 8 & 255) as u8);
   return out;
 }
-
 fn w64(mut out: Vec[u8], v: u64) -> Vec[u8] {
   out = w32(mut out, (v & 4294967295) as u32);
   out = w32(mut out, (v >> 32) as u32);
   return out;
 }
-
 // the section body whole
 pub fn debug_line_bytes(fns: Vec[DwarfFn]) -> Vec[u8] {
   // the file table: one entry per DISTINCT fn source, first-use
@@ -190,9 +184,9 @@ pub fn debug_line_bytes(fns: Vec[DwarfFn]) -> Vec[u8] {
   // after the field's own end (4 + 2 + 4 = 10 bytes in)
   let hl = hdr.len() as u32 - 6;
   hdr.set(2, (hl & 255) as u8);
-  hdr.set(3, ((hl >> 8) & 255) as u8);
-  hdr.set(4, ((hl >> 16) & 255) as u8);
-  hdr.set(5, ((hl >> 24) & 255) as u8);
+  hdr.set(3, (hl >> 8 & 255) as u8);
+  hdr.set(4, (hl >> 16 & 255) as u8);
+  hdr.set(5, (hl >> 24 & 255) as u8);
   // unit_length: everything after the field itself
   let mut out: Vec[u8] = Vec.default();
   let ul = (hdr.len() + prog.len()) as u32;
@@ -209,7 +203,6 @@ pub fn debug_line_bytes(fns: Vec[DwarfFn]) -> Vec[u8] {
   }
   return out;
 }
-
 // ---- CUT 4: the compile unit — lldb indexes a line table only
 // through a CU (a bare .debug_line is legal DWARF but the file
 // names never reach the symbolication map without DW_AT_name +

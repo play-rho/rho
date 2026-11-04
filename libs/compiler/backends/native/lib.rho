@@ -661,7 +661,6 @@ pub fn isel_module_rt_wpg_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
 }
 // N1.d1: the syms-carrying twin — the amd64 driver's seat (the
 // arm64 _s law's own twin)
-
 // N1.d2 CUT 3 (the driver threading): the marks lookup — the
 // fn's row by name, empty when it has none (synth walkers,
 // trampolines, rt fns never lower under the knob)

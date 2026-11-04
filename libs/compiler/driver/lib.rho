@@ -223,7 +223,6 @@ pub use native.dump_ir;
 // the wasm road's own calls into the split
 use native.build_native_os;
 use native.lower_into;
-
 // THE CACHE VERSION TAG (incremental.md §1 key element 3,
 // check-cache.md §2(3)): the one `pub const` every cache refuses
 // on — the check-side digest mint (ckcache) reads it as a key

@@ -1210,7 +1210,6 @@ test "macho: the one-pool law dedups a printed-and-literal string" {
   assert(mop_count(a, "printonly-AA71") == 1);
   assert(mop_count(a, "litonly-BB71") == 1);
 }
-
 test "macho: the __DWARF segment seats under the knob — present with payload, absent byte-identical" {
   // N1.d2 CUT 3's writers' half: an empty dwarf vec rides the
   // historical road BYTE-FOR-BYTE (the segment command absent,
@@ -1273,7 +1272,6 @@ test "macho: the __DWARF segment seats under the knob — present with payload, 
     panic("ncmds did not grow by exactly one");
   }
 }
-
 test "elf: the .debug_line section seats under the knob — present with payload, absent byte-identical" {
   // the macho twin's law on the ELF road: an empty payload is
   // the historical image BYTE-FOR-BYTE (five headers, no name in
@@ -1341,7 +1339,6 @@ test "elf: the .debug_line section seats under the knob — present with payload
     panic("the payload did not land");
   }
 }
-
 test "N1.d2 CUT 3: macho_static_syms_d — the __DWARF seat with a real payload, the addr law mirrored to the symbol seat" {
   // THE DRIVER'S WRITER (the debug twin): a real DwarfFn row
   // seats __debug_line after the signature's pages. The pins:
@@ -1514,7 +1511,6 @@ test "N1.d2 CUT 3: macho_static_syms_d — the __DWARF seat with a real payload,
     panic("the length law broke (" + format("{}", len(img2) as i64) + " vs " + format("{}", len(img) as i64) + ")");
   }
 }
-
 test "N1.d2 CUT 3: elf_static_syms_d — the .debug_line section seated, e_shnum six, the st_value coordinate law" {
   // THE ELF TWIN (the debug twin): the payload rides its own
   // non-alloc PROGBITS section after shstrtab, 8-aligned; the
@@ -1558,7 +1554,7 @@ test "N1.d2 CUT 3: elf_static_syms_d — the .debug_line section seated, e_shnum
   {
     let mut i: usize = 0;
     while i < len(code) {
-      if img[(coff0 as usize) + i] != img0[(coff0 as usize) + i] {
+      if img[coff0 as usize + i] != img0[coff0 as usize + i] {
         panic("the debug knob moved code byte " + format("{}", i as i64));
       }
       i = i + 1;
@@ -1640,7 +1636,6 @@ test "N1.d2 CUT 3: elf_static_syms_d — the .debug_line section seated, e_shnum
   }
 }
 use driver.build_native_os_d;
-
 test "N1.d2 CUT 3: the driver threading lands — DEBUG on/off over the whole mac lane, the pair discipline at the build's own door" {
   // THE DRIVER'S SEAT END-TO-END: the same source built with the
   // knob off is the historical road BYTE-IDENTICAL (the plain
@@ -1794,6 +1789,6 @@ test "N1.d2 CUT 3: the driver threading lands — DEBUG on/off over the whole ma
         }
         i3 = i3 + 1;
       }
-    };
-  };
+    }
+  }
 }

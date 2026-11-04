@@ -31,7 +31,6 @@ use std.collections.Vec;
 use std.collections.Map;
 use std.collections.vec_of;
 use lower_state.LineMark;
-
 // ---- N1.d2 CUT 3: the marks' stream remap ------------------------------------------------
 //
 // The line sidecar's marks key the LOWER's inst ordinals, but

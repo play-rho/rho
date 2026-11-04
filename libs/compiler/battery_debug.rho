@@ -77,7 +77,7 @@ test "N1.d2: the debug chain composes — source to .debug_line bytes through lo
                   // statement lines, the whole chain's proof
                   assert(len(b) > 60);
                   assert(b[4] == 2 && b[5] == 0);
-                  let ul = b[0] as usize | (b[1] as usize) << 8 | (b[2] as usize) << 16 | (b[3] as usize) << 24;
+                  let ul = b[0] as usize | b[1] as usize << 8 | b[2] as usize << 16 | b[3] as usize << 24;
                   assert(ul + 4 == len(b));
                 },
               }

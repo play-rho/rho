@@ -453,7 +453,7 @@ pub fn elf_static_syms_w(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms:
         out.push(h3.b.get(hi4).get());
         hi4 = hi4 + 1;
       }
-    };
+    }
   }
   // patch the ehdr's section fields (e_shoff 40, e_shentsize 58,
   // e_shnum 60, e_shstrndx 62 — LE u16/u64 over the base bytes)
@@ -657,7 +657,6 @@ pub fn demo_exit_arm64() -> []u8 {
   b[11] = 212;
   return b;
 }
-
 // the code offset's own law (elf_static_pool0's phnum math,
 // pulled out for the debug twin): 64 + 56 phdrs, one per the
 // pool and the bss window — the dwarf rides a SECTION, never a

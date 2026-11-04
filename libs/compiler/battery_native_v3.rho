@@ -905,7 +905,6 @@ test "native 9b cut 5: the runtime-zero divisor check fires the trap (both ISAs)
     },
   }
 }
-
 test "native 9b cut 5 (arm64 twin): the runtime-zero divisor check fires the trap" {
   // the row's other half (the over-large-block split, the I-3
   // law): the CBNZ/SDIV arm beside its amd64 twin
@@ -945,7 +944,6 @@ test "native 9b cut 5 (arm64 twin): the runtime-zero divisor check fires the tra
     },
   }
 }
-
 test "native (cut 5's gap, session-28 audit): a spilled-operand arm64 division keeps its check" {
   // the coverage audit's catch: the 8e rows pin the general and
   // literal seatings, but no row forced SPILLED div operands (the

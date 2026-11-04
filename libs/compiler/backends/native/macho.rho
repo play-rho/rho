@@ -456,11 +456,11 @@ pub fn macho_static_syms_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut) -> Re
   w32le(mut h, MH_EXECUTE as i64);
   // ncmds: the historical twelve + the __DWARF segment when a
   // payload rides (CUT 3's own law — the header counts it)
-  w32le(mut h, 12 + (if dl.total > 0 {
+  w32le(mut h, 12 + if dl.total > 0 {
     1
   } else {
     0
-  }));
+  });
   w32le(mut h, cmds.b.len() as i64);
   w32le(mut h, MH_FLAGS_DEFAULT as i64);
   w32le(mut h, 0);

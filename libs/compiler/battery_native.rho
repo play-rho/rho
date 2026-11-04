@@ -1707,7 +1707,6 @@ test "rt: the syscall fn bytes pin exactly (write/exit, both ISAs)" {
     },
   }
 }
-
 test "N1.d2 CUT 2: the isel line maps — marks joined to emitted offsets" {
   // THE JOIN: set_lines arms the Asm with the fn's statement
   // marks (ordinal-sorted), the emission walk's per-inst hook
@@ -1818,7 +1817,6 @@ test "N1.d2 CUT 2: the isel line maps — marks joined to emitted offsets" {
     }
   }
 }
-
 test "N1.d2 CUT 3: the .debug_line emitter pins its exact bytes" {
   // the DWARF 2-form state machine over a two-fn fixture: the
   // header (version 2, one file — the .rho path), then per fn
@@ -1861,7 +1859,6 @@ test "N1.d2 CUT 3: the .debug_line emitter pins its exact bytes" {
   assert(b[70] == 3 && b[71] == 8 && b[72] == 1);
   assert(b[73] == 0 && b[74] == 1 && b[75] == 1);
 }
-
 test "N1.d2 CUT 3: the .debug_line file table — two sources, set_file at the second fn" {
   // THE MULTI-FILE LAW: one file-table entry per DISTINCT source
   // (first-use order — main rides entry 1, aux entry 2, the
@@ -1881,7 +1878,7 @@ test "N1.d2 CUT 3: the .debug_line file table — two sources, set_file at the s
   let bv = debug_line_bytes(fns);
   let b = bv.items();
   assert(len(b) == 103);
-  let ul = b[0] as usize | (b[1] as usize) << 8 | (b[2] as usize) << 16 | (b[3] as usize) << 24;
+  let ul = b[0] as usize | b[1] as usize << 8 | b[2] as usize << 16 | b[3] as usize << 24;
   assert(ul + 4 == len(b));
   // the dirs terminator, then entry 1 "a/main.rho" + its fields
   assert(b[24] == 0);
@@ -1921,7 +1918,6 @@ test "N1.d2 CUT 3: the .debug_line file table — two sources, set_file at the s
   assert(b[89] == 0 && b[90] == 9 && b[91] == 2 && b[92] == 0 && b[93] == 48);
   assert(b[100] == 0 && b[101] == 1 && b[102] == 1);
 }
-
 test "N1.d2 CUT 3: the isel debug twin joins — marks armed per fn, the notes collected, the knob-off bytes identical" {
   // THE ISEL TWIN'S OWN LAW: a hand-built fn pair through
   // isel_module_rt_wpg_amd64_sd with marks — one FnLines row per
@@ -1999,11 +1995,10 @@ test "N1.d2 CUT 3: the isel debug twin joins — marks armed per fn, the notes c
           }
           qi = qi + 1;
         }
-      };
+      }
     },
   }
 }
-
 test "N1.d2 CUT 4: the compile unit — abbrev, info, and the line span byte-pinned" {
   // THE CU FAMILY: lldb indexes a line table only through a
   // DW_TAG_compile_unit (DW_AT_name + DW_AT_stmt_list) — a bare
@@ -2033,7 +2028,7 @@ test "N1.d2 CUT 4: the compile unit — abbrev, info, and the line span byte-pin
   // offset 0, addr size 8, then the DIE — code 1, the name, the
   // stmt list at 0
   let inf = dw.info;
-  let ul = inf[0] as usize | (inf[1] as usize) << 8 | (inf[2] as usize) << 16 | (inf[3] as usize) << 24;
+  let ul = inf[0] as usize | inf[1] as usize << 8 | inf[2] as usize << 16 | inf[3] as usize << 24;
   assert(ul + 4 == len(inf));
   assert(inf[4] == 2 && inf[5] == 0);
   assert(inf[6] == 0 && inf[7] == 0 && inf[8] == 0 && inf[9] == 0);

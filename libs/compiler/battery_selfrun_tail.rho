@@ -965,7 +965,6 @@ test "N1.1i cut 2: a BUF static's gget retains and its gset releases the old (th
     },
   }
 }
-
 test "the self runner learns the // fuel: header (§12's both-runners law)" {
   // THE PARITY SEAT (session 120's registered follow-up): the
   // self runner was fuel-blind — case_fuel hardcoded 2^31. The
@@ -983,7 +982,6 @@ test "the self runner learns the // fuel: header (§12's both-runners law)" {
       panic("pin: " + e);
     },
     Result.Ok(r) => {
-      
       assert(r.total == 1);
       assert(r.passed == 1);
     },
@@ -995,7 +993,6 @@ test "the self runner learns the // fuel: header (§12's both-runners law)" {
       panic("low: " + e);
     },
     Result.Ok(r) => {
-      
       assert(r.total == 1);
       assert(r.passed == 0);
       assert(str_contains(r.text, "FAIL file:testdata/runner/fuel_low_test.rho: wasm trap: instruction budget exhausted"));
@@ -1008,7 +1005,6 @@ test "the self runner learns the // fuel: header (§12's both-runners law)" {
       panic("typo: " + e);
     },
     Result.Ok(r) => {
-      
       assert(r.total == 1);
       assert(r.passed == 0);
       assert(str_contains(r.text, "FAIL file:testdata/runner/fuel_typo_test.rho: malformed // fuel: '2^33'"));
@@ -1021,13 +1017,11 @@ test "the self runner learns the // fuel: header (§12's both-runners law)" {
       panic("blocks: " + e);
     },
     Result.Ok(r) => {
-      
       assert(r.total == 1);
       assert(r.passed == 1);
     },
   }
 }
-
 test "the fn-return tail audit rides self identically (W.weak CUT 4's remainder)" {
   // six return-escape shapes, one number: drops=1 exactly-once
   // through the return move, the field return, the match arm,

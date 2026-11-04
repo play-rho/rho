@@ -763,7 +763,6 @@ test "N1.isl-lane CUT 3: the cmp registry is the entries image, complete before 
     },
   }
 }
-
 test "N1.d2 CUT 1: the lower's line sidecar — per-statement marks, ordinal-keyed" {
   // the debug-lines sidecar (DEBUG-gated): lower_fn_all_d records
   // one (inst-ordinal, line) mark per STATEMENT — the ordinal the
@@ -943,7 +942,7 @@ test "N1.d2 CUT 3: the marks' stream remap — dst-identity through fold, the ze
                       }
                       i4 = i4 + 1;
                     }
-                  };
+                  }
                 },
               }
               // THE ZERO-WIDTH TAIL: an all-const fn folds to no
@@ -1020,7 +1019,6 @@ test "N1.d2 CUT 3: the marks' stream remap — dst-identity through fold, the ze
     },
   }
 }
-
 test "N1.d2 CUT 3: the marks' remap refuses a broken stream by name" {
   // THE REFUSAL SEAT: a reused dst (the fresh-vreg law broke) or
   // a non-ascending mark never guesses a line — the remap errors
