@@ -1,0 +1,13 @@
+// a fuel-declared BLOCK file through the self runner (§12: a
+// block file takes the fuel-only pre-scan — exactly this one
+// header); the pin must carry every block case
+// fuel: 4096
+test "fuel blocks ride the pin" {
+  let mut i: i64 = 0;
+  let mut acc: i64 = 0;
+  while i < 10 {
+    acc = acc + i;
+    i = i + 1;
+  }
+  assert(acc == 45);
+}

@@ -1,0 +1,11 @@
+// a fuel-declared file through the self runner (§12's parity
+// seat): the pin REPLACES the default — this trivial main needs
+// a few hundred instructions, so a pin of 4096 runs green while
+// the too-low twin (fuel_low_test) proves the pin reaches the
+// engine by trapping exhausted
+// fuel: 4096
+// out: fuel ok
+fn main() -> i32 {
+  printf("fuel ok\n");
+  return 0;
+}

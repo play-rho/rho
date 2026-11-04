@@ -1,0 +1,8 @@
+// the too-low pin (§12): a pin of 8 cannot carry even main's
+// prologue — the case traps 'instruction budget exhausted',
+// proving the header pin actually reached the engine (with the
+// 2^31 default this trivial main runs green)
+// fuel: 8
+fn main() -> i32 {
+  return 0;
+}

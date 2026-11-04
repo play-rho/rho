@@ -1,0 +1,7 @@
+// the malformed pin (§12, the B2 law's shape): '2^33' is not
+// plain digits — the case refuses VISIBLY, never a silent
+// default run
+// fuel: 2^33
+fn main() -> i32 {
+  return 0;
+}

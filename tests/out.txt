@@ -434,6 +434,7 @@ ok   file:tests/robust/long_chain_test.rho
 ok   file:tests/robust/wide_call_test.rho
 ok   file:tests/self/runner/file_expect_test.rho
 ok   file:tests/self/runner/file_ok_test.rho
+ok   file:tests/self/runner/fuel_pin_test.rho
 ok   file:tests/std/algorithms_test.rho
 ok   file:tests/std/bytebuf_test.rho
 ok   file:tests/std/collections_api_test.rho
@@ -474,4 +475,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-476/476 passed
+477/477 passed

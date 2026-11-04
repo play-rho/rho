@@ -22,6 +22,7 @@ use backends.wasm.WModule;
 use backends.wasm.WRun;
 use std.io;
 use std.collections.Vec;
+use std.process.environ;
 pub fn sorted_names(names: []string) -> []string {
   let mut out = make([]string, len(names), "");
   let mut i: usize = 0;
@@ -96,9 +97,97 @@ pub fn matches_filter(name: string, filter: string) -> bool {
   }
   return str_contains(name, filter);
 }
-// the fuel per case (boot's RUN_FUEL)
-pub fn case_fuel() -> u64 {
+// the fuel per case (boot's RUN_FUEL): §12's precedence law, the
+// both-runners law's parity seat (boot learned the header in
+// session 120; the self runner was fuel-blind). A set-and-valid
+// RHO_FUEL in the environment WINS (the operator's lever — read
+// through environ; under the interpreter's deterministic shim
+// environ answers EMPTY, so the lever rides the native-child
+// road only), the declared // fuel: pin otherwise replaces the
+// 2^31 default
+pub const FUEL_ERR: u64 = 18446744073709551615;
+pub const fuel_err_text: string = "malformed // fuel: — want plain digits 1..2^64-1 (the pre-scan refuses)";
+pub fn case_fuel_of(pin: u64) -> u64 {
+  let env = environ();
+  let mut i: usize = 0;
+  while i < env.len() {
+    let e = env.get(i).get();
+    if starts_with(e, "RHO_FUEL=") {
+      match pin_u64(drop(e, 9)) {
+        Result.Ok(v) => {
+          return v;
+        },
+        Result.Err(_) => {
+          // an invalid export is ignored (boot's getenv+strtoull
+          // reads 0 and falls through — the belt is the caller's)
+          i = i + 1;
+          continue;
+        },
+      }
+    }
+    i = i + 1;
+  }
+  if pin != 0 && pin != FUEL_ERR {
+    return pin;
+  }
   return 2147483648;
+}
+// the fuel pin's own parse (§12): plain digits, 1..2^64-1 — the
+// B2 pin law's shape (a typo is a VISIBLE refusal, never a
+// silent default). Identical law + wording on boot's side
+// (testrun.c pin_fuel)
+fn pin_u64(s: string) -> Result[u64, string] {
+  let n = len(s);
+  if n == 0 || n > 20 {
+    return Result.Err("malformed // fuel: '" + s + "' — want plain digits 1..2^64-1");
+  }
+  let mut v: u64 = 0;
+  let mut at: usize = 0;
+  while at < n {
+    if s[at] < 48 || s[at] > 57 {
+      return Result.Err("malformed // fuel: '" + s + "' — want plain digits 1..2^64-1");
+    }
+    let d = s[at] as u64 - 48;
+    // the overflow belt: v*10+d must stay under 2^64
+    if v > (18446744073709551615 - d) / 10 {
+      return Result.Err("malformed // fuel: '" + s + "' — want plain digits 1..2^64-1");
+    }
+    v = v * 10 + d;
+    at = at + 1;
+  }
+  if v == 0 {
+    return Result.Err("malformed // fuel: '" + s + "' — want plain digits 1..2^64-1");
+  }
+  return Result.Ok(v);
+}
+// the fuel-only pre-scan over a file's whole text (§12: the last
+// valid pin wins, the // exit: overwriting law's own shape; a
+// malformed pin is the FUEL_ERR poison — the case refuses
+// visibly at its own run, the run itself survives)
+fn fuel_pin_of(src: string) -> u64 {
+  let mut pin: u64 = 0;
+  let mut i: usize = 0;
+  while i < len(src) {
+    if starts_with_at(src, "// fuel:", i) {
+      let mut j = i + 8;
+      while j < len(src) && src[j] != 10 {
+        j = j + 1;
+      }
+      let mut body = take(src, i + 8, j - (i + 8));
+      body = trim_ascii(body);
+      match pin_u64(body) {
+        Result.Ok(v) => {
+          pin = v;
+        },
+        Result.Err(_) => {
+          return FUEL_ERR;
+        },
+      }
+      i = j;
+    }
+    i = i + 1;
+  }
+  return pin;
 }
 pub struct RunReport {
   pub text: string,
@@ -113,6 +202,10 @@ pub struct Row {
   // blocks: the index into the module cache
   modi: i32,
   is_file: bool,
+  // §12's fuel seat (the // fuel: header law): the case's resolved
+  // per-case budget (files: the header pin; blocks: the file's
+  // fuel-only pre-scan) — 0 rides the default at the run site
+  fuel: u64,
 }
 struct ModRef {
   m: WModule,
@@ -146,9 +239,11 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
       // the case's headers judge ITSELF at run time (collect_headers
       // inside run_file_case) — a malformed pin FAILS the case like
       // boot does, not the whole run (the old collection-time sanity
-      // call aborted every run that contained one)
+      // call aborted every run that contained one). The fuel rides
+      // the row (the header parse's own arm)
+      let pin = fuel_pin_of(src);
       if matches_filter("file:" + p, filter) {
-        rows.push(Row { disp: "file:" + p, key: p, modi: -1, is_file: true });
+        rows.push(Row { disp: "file:" + p, key: p, modi: -1, is_file: true, fuel: pin });
       }
     } else {
       let names = scan_test_blocks(src);
@@ -176,6 +271,10 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
           };
           ctx.mods.push(ModRef { m: m });
           let my = ctx.mods.len() - 1;
+          // §12: a block file's fuel-only pre-scan (one scan per
+          // file; malformed is carried per-row — the case refuses,
+          // the run survives)
+          let block_fuel = fuel_pin_of(src);
           let mut i: usize = 0;
           while i < b.test_exports.len() {
             let ex = b.test_exports.get(i).get();
@@ -191,7 +290,10 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
             };
             let disp = "block:" + p + ":" + disp_name;
             if matches_filter(disp, filter) {
-              rows.push(Row { disp: disp, key: ex, modi: my as i32, is_file: false });
+              // a block file takes the FUEL-ONLY pre-scan (§12: a
+              // block case takes exactly this one header — the scan
+              // runs once per file, the pin riding every row)
+              rows.push(Row { disp: disp, key: ex, modi: my as i32, is_file: false, fuel: block_fuel });
             }
             i = i + 1;
           }
@@ -239,9 +341,9 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
     let row = order.get(k).get();
     total = total + 1;
     let verdict = if row.is_file {
-      run_file_case(row.key)
+      run_file_case(row.key, row.fuel)
     } else {
-      run_block_case(ctx.mods.get(row.modi as usize).get().m, row.key)
+      run_block_case(ctx.mods.get(row.modi as usize).get().m, row.key, row.fuel)
     };
     if verdict.ok {
       passed = passed + 1;
@@ -255,9 +357,14 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
   return Result.Ok(RunReport { text: text, passed: passed, total: total });
 }
 // one block entry in its own fresh instance (the isolation law:
-// wasm_run instantiates per call — fresh memory, fresh heap)
-fn run_block_case(m: WModule, export: string) -> Verdict {
-  let r = wasm_run(m, export, Vec.default(), case_fuel());
+// wasm_run instantiates per call — fresh memory, fresh heap); the
+// pin rides the file's fuel-only pre-scan (FUEL_ERR = malformed —
+// the visible refusal, never a silent default run)
+fn run_block_case(m: WModule, export: string, pin: u64) -> Verdict {
+  if pin == FUEL_ERR {
+    return Verdict { ok: false, why: fuel_err_text };
+  }
+  let r = wasm_run(m, export, Vec.default(), case_fuel_of(pin));
   return judge_run(r);
 }
 // the shared judgment: a trap text is the refusal (fuel exhaustion
@@ -338,6 +445,8 @@ pub struct Headers {
   pub final_lines: Vec[string],
   pub exit_code: i32,
   pub concurrent: bool,
+  // §12: the declared per-case budget pin (0 = none declared)
+  pub fuel: u64,
   // W.0.2.3h h4 (§27-8): the wasi value — the file spawns: the
   // in-process runner cannot host threads (the wasi import has no
   // seat here); the build + validate still prove the module, the
@@ -398,7 +507,7 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
       }
     },
   }
-  let mut h = Headers { out_lines: Vec.default(), err_lines: Vec.default(), expects: Vec.default(), set_names: Vec.default(), set_vals: Vec.default(), final_lines: Vec.default(), exit_code: 0, concurrent: false, conc_wasi: false, probe_heap: false };
+  let mut h = Headers { out_lines: Vec.default(), err_lines: Vec.default(), expects: Vec.default(), set_names: Vec.default(), set_vals: Vec.default(), final_lines: Vec.default(), exit_code: 0, concurrent: false, conc_wasi: false, probe_heap: false, fuel: 0 };
   let mut i: usize = 0;
   while i < comments.len() {
     let text = comments.get(i).get();
@@ -455,6 +564,18 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
         } else {
           return Result.Err("malformed // probe: '" + pv + "' — want heap");
         }
+      } else if starts_with(text, "// fuel:") {
+        // the fuel law (§12, boot's pin_fuel twin): plain digits
+        // 1..2^64-1, anything else a VISIBLE refusal; the last
+        // valid pin wins (the // exit: overwriting law's shape)
+        match pin_u64(header_value(text, "// fuel:")) {
+          Result.Ok(v) => {
+            h.fuel = v;
+          },
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
+        }
       }
     }
     i = i + 1;
@@ -478,12 +599,19 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
 }
 // one file test: the must-fail law rides h.expects; the run's exit
 // is main's return unless proc_exit hit
-fn run_file_case(path: string) -> Verdict {
+fn run_file_case(path: string, prescan: u64) -> Verdict {
   let h = match collect_headers(path) {
     Result.Ok(x) => x,
     Result.Err(e) => {
       return Verdict { ok: false, why: e };
     },
+  };
+  // §12: the header's own pin wins over the collection pre-scan
+  // (a file case parses headers whole; the pre-scan is the belt)
+  let pin = if h.fuel != 0 {
+    h.fuel
+  } else {
+    prescan
   };
   if h.expects.len() > 0 {
     // a must-fail fixture: the build refuses and every substring
@@ -542,7 +670,7 @@ fn run_file_case(path: string) -> Verdict {
   if h.concurrent {
     let mut r_i: usize = 0;
     while r_i < 3 {
-      let r = wasm_run(m, "main", Vec.default(), case_fuel());
+      let r = wasm_run(m, "main", Vec.default(), case_fuel_of(pin));
       if len(r.trap) > 0 {
         return Verdict { ok: false, why: "run " + format("{}", (r_i + 1) as i64) + "/3: " + r.trap };
       }
@@ -560,7 +688,7 @@ fn run_file_case(path: string) -> Verdict {
     }
     return Verdict { ok: true, why: "" };
   }
-  let r = wasm_run(m, "main", Vec.default(), case_fuel());
+  let r = wasm_run(m, "main", Vec.default(), case_fuel_of(pin));
   if len(r.trap) > 0 {
     return Verdict { ok: false, why: r.trap };
   }
@@ -722,6 +850,32 @@ fn ends_with_str(s: string, suf: string) -> bool {
     i = i + 1;
   }
   return true;
+}
+// starts_with at an offset (the fuel pre-scan's own text walk)
+fn starts_with_at(s: string, pre: string, at: usize) -> bool {
+  if len(s) < at + len(pre) {
+    return false;
+  }
+  let mut i: usize = 0;
+  while i < len(pre) {
+    if s[at + i] != pre[i] {
+      return false;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+// strip ascii spaces and tabs from both ends (the pin body)
+fn trim_ascii(s: string) -> string {
+  let mut a: usize = 0;
+  let mut b: usize = len(s);
+  while a < b && (s[a] == 32 || s[a] == 9) {
+    a = a + 1;
+  }
+  while b > a && (s[b - 1] == 32 || s[b - 1] == 9) {
+    b = b - 1;
+  }
+  return take(s, a, b - a);
 }
 fn drop(s: string, n: usize) -> string {
   if n >= len(s) {

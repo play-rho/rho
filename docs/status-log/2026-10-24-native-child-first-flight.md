@@ -25,6 +25,37 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 124, part 2 (2026-11-04): session 120's registered follow-up closed — the self runner learns the `// fuel:` header (the both-runners law)
+
+The self runner was fuel-blind: case_fuel hardcoded 2^31 while
+boot learned §12's header law in session 120. The parity seat
+lands whole: the pin_u64 parse (plain digits 1..2^64-1, the
+overflow belt before every multiply — the B2 law's shape, a
+visible refusal on a typo), the `// fuel:` arm in
+collect_headers (files), the FUEL-ONLY PRE-SCAN over the source
+for block files (one scan per file, the pin riding every row;
+§12: a block case takes exactly this one header), and §12's
+precedence whole — a set-and-valid RHO_FUEL in the environment
+WINS (read through environ; under the interpreter's
+deterministic shim environ answers EMPTY, so the lever rides
+the native-child road only — which is also what keeps the
+battery row deterministic under the gate's ambient export), the
+declared pin otherwise replacing the 2^31 default. THE WITNESS,
+battery_selfrun_tail's twenty-fifth row: a generous pin runs
+green, a pin of 8 traps 'instruction budget exhausted' (the pin
+REACHED the engine — under the default the trivial main is
+green), a '2^33' typo refuses visibly, and a fuel-declared
+BLOCK file rides the pre-scan. The low-pin fixture lives under
+testdata/runner (a deliberately-red-standalone file cannot ride
+the suite scan — exit_typo's own precedent); the green fixture
+joins the suite (out.txt 477/477, ambient and standalone both
+green by the precedence law). TIERS: battery_selfrun_tail 25/25,
+battery_selfrun_floor 41/41, battery_inc 9/9 (the cross-vtag
+belt), selftest 2285/0, suites 477/477 with out.txt synced,
+fmt canonical; vtag re-keyed 14084201699323567464 ->
+10242593568088585009.
+
+
 ### Session 124 (2026-11-04): W.rm's store half lands — the mint sweep (§4's registered-but-unbuilt law), the both-roads remove seat, and the struct-return reseat found and registered
 
 The uncommitted tree opened the session (out.txt's overdue
