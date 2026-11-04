@@ -29,6 +29,8 @@ use regfile.reg_of;
 use regfile.linear_scan;
 use emit.Fixup;
 use emit.Asm;
+use emit.FnMarks;
+use emit.FnLines;
 use parasm;
 pub use parasm.asm_frag_ser;
 pub use parasm.asm_frag_merge;
@@ -655,7 +657,48 @@ pub fn isel_module_rt_wpg_amd64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
 }
 // N1.d1: the syms-carrying twin — the amd64 driver's seat (the
 // arm64 _s law's own twin)
+
+// N1.d2 CUT 3 (the driver threading): the marks lookup — the
+// fn's row by name, empty when it has none (synth walkers,
+// trampolines, rt fns never lower under the knob)
+fn marks_of(marks: Vec[FnMarks], name: string) -> Vec[LineMark] {
+  let mut i: usize = 0;
+  while i < marks.len() {
+    if marks.get(i).get().name == name {
+      return marks.get(i).get().marks;
+    }
+    i = i + 1;
+  }
+  return Vec.default();
+}
+// the notes join: the walk's new notes (lnotes[since..]) as the
+// fn's FnLines row — only under the knob, only when rows exist
+fn lines_since(dbg: bool, name: string, a: Asm, since: usize, mut lines: Vec[FnLines]) {
+  if !dbg {
+    return;
+  }
+  if a.lnotes.len() <= since {
+    return;
+  }
+  let mut notes: Vec[LineNote] = Vec.default();
+  let mut i: usize = since;
+  while i < a.lnotes.len() {
+    notes.push(a.lnotes.get(i).get());
+    i = i + 1;
+  }
+  lines.push(FnLines { name: name, notes: notes });
+}
 pub fn isel_module_rt_wpg_amd64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
+  let nomarks: Vec[FnMarks] = Vec.default();
+  let mut nolines: Vec[FnLines] = Vec.default();
+  return isel_module_rt_wpg_amd64_sd(funcs, rt, walkers, pool_top, gcells, gseed, mut syms, nomarks, mut nolines);
+}
+// N1.d2 CUT 3: the debug twin — the marks in (name-keyed, the
+// driver's join), the joined notes out (one FnLines row per fn
+// whose walk crossed a marked ordinal). An EMPTY marks vec is
+// the plain road whole (set_lines never fires, dbgl stays
+// false — the knob-off byte law)
+pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym], marks: Vec[FnMarks], mut lines: Vec[FnLines]) -> Result[[]u8, string] {
   let mut names: Vec[string] = Vec.default();
   {
     let mut fi: usize = 0;
@@ -786,13 +829,27 @@ pub fn isel_module_rt_wpg_amd64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: 
     let f = funcs.get(fi).get();
     fnames.push(f.name);
     a.label("fn_" + f.name);
+    // N1.d2 CUT 3: the fn's marks armed before the walk (the
+    // debug road only — the knob-off byte law), the new notes
+    // collected after
+    let lprev: usize = a.lnotes.len();
+    if marks.len() > 0 {
+      a.set_lines(marks_of(marks, f.name));
+    }
     match isel_one_amd64(mut a, f, names, "fn_" + f.name + "_") {
       Result.Err(e) => {
         return Result.Err(e);
       },
       Result.Ok(_) => {},
     }
+    lines_since(marks.len() > 0, f.name, a, lprev, mut lines);
     fi = fi + 1;
+  }
+  // the join disarms before the rt band (no note_inst fires
+  // there, but the seat is explicit — a stale cursor cannot
+  // outlive its fn)
+  if marks.len() > 0 {
+    a.set_lines(Vec.default());
   }
   let mut names2: Vec[string] = Vec.default();
   {
@@ -928,6 +985,10 @@ pub fn isel_module_rt_wpg_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
 pub fn isel_module_rt_wpg_arm64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
   return isel_module_rt_wpx_arm64_s(funcs, rt, walkers, pool_top, 0, make([]u8, 0), gcells, gseed, mut syms);
 }
+// N1.d2 CUT 3: the debug twin (the linux arm64 lane's seat)
+pub fn isel_module_rt_wpg_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym], marks: Vec[FnMarks], mut lines: Vec[FnLines]) -> Result[[]u8, string] {
+  return isel_module_rt_wpx_arm64_sd(funcs, rt, walkers, pool_top, 0, make([]u8, 0), gcells, gseed, mut syms, marks, mut lines);
+}
 // N1.1b: the darwin lane — the same instruction selection (the
 // ISA is OS-uniform), only the rt table's syscall bytes differ;
 // N1.1c: the pool rides AT the image tail under the macho_pool
@@ -937,6 +998,10 @@ pub fn isel_module_rt_mac_g_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: 
 }
 pub fn isel_module_rt_mac_g_arm64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
   return isel_module_rt_wpx_arm64_s(funcs, rt, walkers, pool_top, 1, vpool, gcells, gseed, mut syms);
+}
+// N1.d2 CUT 3: the debug twin (the darwin arm64 lane's seat)
+pub fn isel_module_rt_mac_g_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym], marks: Vec[FnMarks], mut lines: Vec[FnLines]) -> Result[[]u8, string] {
+  return isel_module_rt_wpx_arm64_sd(funcs, rt, walkers, pool_top, 1, vpool, gcells, gseed, mut syms, marks, mut lines);
 }
 pub fn isel_module_rt_mac_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, vpool: []u8) -> Result[[]u8, string] {
   let none: Vec[GCell] = Vec.default();
@@ -953,6 +1018,14 @@ pub fn isel_module_rt_wpx_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Ve
 // .symtab; the offsets are module-buffer coordinates, the entry
 // stub's tail offset rides the driver's side)
 pub fn isel_module_rt_wpx_arm64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
+  let nomarks: Vec[FnMarks] = Vec.default();
+  let mut nolines: Vec[FnLines] = Vec.default();
+  return isel_module_rt_wpx_arm64_sd(funcs, rt, walkers, pool_top, mac, vpool, gcells, gseed, mut syms, nomarks, mut nolines);
+}
+// N1.d2 CUT 3: the debug twin — the same law as the amd64 arm
+// (marks in name-keyed, the joined notes out; an EMPTY marks vec
+// is the plain road whole)
+pub fn isel_module_rt_wpx_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, mac: i32, vpool: []u8, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym], marks: Vec[FnMarks], mut lines: Vec[FnLines]) -> Result[[]u8, string] {
   // N1.1d: the mac lane rides the lane-0 widening FIRST (after
   // every driver rewrite — the SlotGets the rewrites emit are the
   // pass's own input); the linux lane's bytes stay untouched
@@ -999,6 +1072,13 @@ pub fn isel_module_rt_wpx_arm64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: 
         let f = funcs.get(fi).get();
         fnames.push(f.name);
         a.label("fn_" + f.name);
+        // N1.d2 CUT 3: the fn's marks armed before the walk (the
+        // debug road only — the knob-off byte law), the new notes
+        // collected after
+        let lprev: usize = a.lnotes.len();
+        if marks.len() > 0 {
+          a.set_lines(marks_of(marks, f.name));
+        }
         if mac == 1 {
           match isel_one_mac_arm64(mut a, f, names, "fn_" + f.name + "_", 1) {
             Result.Err(e) => {
@@ -1014,7 +1094,13 @@ pub fn isel_module_rt_wpx_arm64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: 
             Result.Ok(_) => {},
           }
         }
+        lines_since(marks.len() > 0, f.name, a, lprev, mut lines);
         fi = fi + 1;
+      }
+      // the join disarms before the rt band (the par tail's own
+      // emission never notes an inst, but the seat is explicit)
+      if marks.len() > 0 {
+        a.set_lines(Vec.default());
       }
       match isel_par_tail_arm64(mut a, rt, mac, vpool, pool_top, gseed, fnames, mut syms) {
         Result.Err(et) => {

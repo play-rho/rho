@@ -135,6 +135,11 @@ use ir.BinKind;
 use ir.CmpKind;
 use ir.IrTy;
 use backends.native.isel_module_rt_amd64;
+use backends.native.isel_module_rt_wpg_amd64_sd;
+use backends.native.isel_module_rt_wpg_amd64_s;
+use backends.native.FnMarks;
+use backends.native.FnLines;
+use ir.LineMark;
 use nbat_builders.panic_lanes_amd64;
 use nbat_builders.build_amd64_pl;
 use nbat_builders.build_arm64_pl;
@@ -1912,4 +1917,86 @@ test "N1.d2 CUT 3: the .debug_line file table — two sources, set_file at the s
   // set_file, end_sequence alone
   assert(b[89] == 0 && b[90] == 9 && b[91] == 2 && b[92] == 0 && b[93] == 48);
   assert(b[100] == 0 && b[101] == 1 && b[102] == 1);
+}
+
+test "N1.d2 CUT 3: the isel debug twin joins — marks armed per fn, the notes collected, the knob-off bytes identical" {
+  // THE ISEL TWIN'S OWN LAW: a hand-built fn pair through
+  // isel_module_rt_wpg_amd64_sd with marks — one FnLines row per
+  // fn whose walk crossed a marked ordinal (the fn without marks
+  // contributes none), the notes' offsets ascending in
+  // module-buffer coordinates; and the knob-off form (an EMPTY
+  // marks vec) byte-identical to the plain _s road
+  let mut p: Vec[IrParam] = Vec.default();
+  p.push(IrParam { reg: 0, ty: IrTy.I64 });
+  let mut i1: Vec[Inst] = Vec.default();
+  i1.push(Inst { dst: 1, op: IrOp.Const(Val.I64(7)) });
+  i1.push(Inst { dst: 2, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.Reg(1)) });
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(2)) });
+  let f1 = IrFunc { name: "fa", params: p, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 3, reg_tys: Vec.default(), reg_lanes: iv64(3), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  let mut p2: Vec[IrParam] = Vec.default();
+  p2.push(IrParam { reg: 0, ty: IrTy.I64 });
+  let mut i2: Vec[Inst] = Vec.default();
+  i2.push(Inst { dst: 1, op: IrOp.Const(Val.I64(9)) });
+  let mut b2: Vec[IrBlock] = Vec.default();
+  b2.push(IrBlock { id: 0, params: Vec.default(), insts: i2, term: Term.Ret(Val.Reg(1)) });
+  let f2 = IrFunc { name: "fb", params: p2, ret: IrTy.I64, ret_void: false, blocks: b2, next_reg: 2, reg_tys: Vec.default(), reg_lanes: iv64(2), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  let mut fns: Vec[IrFunc] = Vec.default();
+  fns.push(f1);
+  fns.push(f2);
+  // marks: fa's two statements at ordinals 0 and 1, lines 4 and
+  // 7; fb deliberately unmarked
+  let mut mk: Vec[LineMark] = Vec.default();
+  mk.push(LineMark { at: 0, line: 4 });
+  mk.push(LineMark { at: 1, line: 7 });
+  let mut marks: Vec[FnMarks] = Vec.default();
+  marks.push(FnMarks { name: "fa", file: "t/fa.rho", marks: mk });
+  let mut syms: Vec[NativeSym] = Vec.default();
+  let mut lines: Vec[FnLines] = Vec.default();
+  match isel_module_rt_wpg_amd64_sd(fns, Vec.default(), Vec.default(), 0, Vec.default(), 32904, mut syms, marks, mut lines) {
+    Result.Err(e) => {
+      panic("sd: " + e);
+    },
+    Result.Ok(bs) => {
+      if lines.len() != 1 {
+        panic("lines " + format("{}", lines.len() as i64) + ", want 1 (fb never marked)");
+      }
+      if lines.get(0).get().name != "fa" {
+        panic("the row rides the wrong fn");
+      }
+      let ns = lines.get(0).get().notes;
+      if ns.len() != 2 {
+        panic("notes " + format("{}", ns.len() as i64) + ", want 2");
+      }
+      if ns.get(0).get().line != 4 || ns.get(1).get().line != 7 {
+        panic("the note lines moved");
+      }
+      if ns.get(1).get().off <= ns.get(0).get().off {
+        panic("the note offsets do not ascend");
+      }
+      // THE KNOB-OFF LAW: an EMPTY marks vec rides the plain _s
+      // road byte-for-byte
+      let mut syms2: Vec[NativeSym] = Vec.default();
+      let plain = match isel_module_rt_wpg_amd64_s(fns, Vec.default(), Vec.default(), 0, Vec.default(), 32904, mut syms2) {
+        Result.Err(e2) => {
+          panic("s: " + e2);
+        },
+        Result.Ok(b2) => {
+          b2
+        },
+      };
+      if len(plain) != len(bs) {
+        panic("the knob moved the byte count");
+      }
+      {
+        let mut qi: usize = 0;
+        while qi < len(plain) {
+          if plain[qi] != bs[qi] {
+            panic("the knob moved a byte");
+          }
+          qi = qi + 1;
+        }
+      };
+    },
+  }
 }
