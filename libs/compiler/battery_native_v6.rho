@@ -335,23 +335,23 @@ test "native seam session 75b: the live-across active-set sweep pins its boundar
       // N1.d1 RE-PIN (measured): +72 the install head, the first
       // fn's prologue carries the framed pair (+12 body, the
       // sub's imm grew), the ret tail carries the restore.
-      // SESSION 121 RE-PIN: the stub zeroes x29 before the entry
-      // fall (the process base frame, +4 — the span guard flew
-      // briefly and was withdrawn: redundant post-disp0, and its
-      // bound rode the mac layout wrong; the module whole stood
-      // at 979 with the +4 absorbed in the tail)
+      // (this module path's emitter never carried the session-
+      // 121/122 stub bytes — the base-frame zero and the panic-
+      // walk cures live in the par/sequential builders; the
+      // original pins stand, re-verified after the hash-arm64
+      // stamp-park cure)
       assert(len(b) as i32 == 979);
       // the fn's own sub (the imm grew with the fp pair; the
-      // word sits past the 76-byte install head)
-      assert(wd(b, 76) == 3506504703);
-      assert(wd(b, 104) == 4177527776);
+      // word sits past the 72-byte install head)
+      assert(wd(b, 72) == 3506504703);
+      assert(wd(b, 100) == 4177527776);
       // the const seats: MOVZ X1,#5; MOVZ X2,#1
-      assert(wd(b, 96) == 3531604129);
-      assert(wd(b, 100) == 3531604002);
+      assert(wd(b, 92) == 3531604129);
+      assert(wd(b, 96) == 3531604002);
       // the second call's park of v3 (the birth-call survivor)
-      assert(wd(b, 164) == 2852193248);
+      assert(wd(b, 160) == 2852193248);
       // the epilogue's RET
-      assert(wd(b, 180) == 3596551104);
+      assert(wd(b, 176) == 3596551104);
     },
   }
 }

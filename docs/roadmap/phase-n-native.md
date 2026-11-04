@@ -1168,21 +1168,25 @@ undo-journal, the isel reads' serialization).]
 
 ### N1.elf-exec (registered 2026-11-04, session 121; reds 1–3 CLOSED session 122): the ELF roads exec again — and the silent rot the same proof keeps finding
 
-**THE OPEN TAIL (session 122)**: the smoke's 212 green legs end
-at mac65 — the mac-road hash-engine probe (native65, the x27
-BSS seat) segfaults at rc 139 at clean HEAD. lldb forensics:
-the crash is k.hash_memo_grow reading [x12] with x12 = a SMALL
-INT (0x7f/0xd6) parked in the old table's entry-pointer slot;
-the state itself is sane (mbase/mcap/x27 all lawful) and BOTH
-linux roads run the same probe green — a mac-only corruption
-upstream of the grow. A git bisect over the 140-revision window
-(ffd1a97, where the probe last proved green, to HEAD) names
-**c61f27f** — the ring-closure commit whose free-list ladder
-made the mac allocator RECYCLE freed blocks — as the first bad:
-the memo table's entries dangle into recycled memory. The fix
-wants the free-list law audited against the hash memo's cache
-lifetime (a session of its own); the smoke's remaining unrun
-tail (mac66+) is unproven behind it.
+**THE OPEN TAIL — CLOSED same session**: the smoke's 212 green
+legs ended at mac65 — the mac-road hash-engine probe (native65,
+the x27 BSS seat) segfaulting at rc 139 at clean HEAD. lldb
+forensics: k.hash_memo_grow faulted reading [x12] with x12 = a
+small int; a git bisect over the 140-revision window (ffd1a97,
+the probe's last green, to HEAD) named c61f27f first bad — but
+the free-list theory was the bisect's CONFOUND (c61f27f is also
+where the run stamp stopped being pointer-shaped): THE ROOT,
+found against the wasm twin's keep law (`keep = stamp != 0 &&
+(stamp == run || color == grey)` — the entry's word0 is the RUN
+STAMP, an integer), is that the arm64 grow parked `x12 = [x6]`
+— THE STAMP VALUE — as the old entry's address, then copied
+[x12+0..24]; the amd64 twin parks r11 = rsi (the entry ADDRESS,
+a mov) and never had the bug. One word cures it (mov x12, x6):
+native65 prints `hash ok` rc 42 on the mac host and BOTH linux
+roads; native66's cycle panic intact. The wrong-park was LIVE
+from the seat's birth (ffd1a97) — the stamp just happened to be
+pointer-shaped until c61f27f's era made it a small int, and the
+smoke's leg had never been reached in between.
 
 The ret-seats trio's docker exec-proof found EVERY isel-built ELF
 image segfaulting at start — pre-existing at HEAD, invisible

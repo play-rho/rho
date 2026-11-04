@@ -570,10 +570,14 @@ pub fn rt_hash_memo_grow_arm64(mut a: Asm, mac: i32) {
   mn_bcond(mut a, "rt_hmg2_keep", 0);
   mn_b(mut a, "rt_hmg2_skip");
   a.label("rt_hmg2_keep");
-  // x12 = the parked old entry; the count parks on x15 across
-  // the mix and the probe (haA_mix uses x0/x1/x2, the probe
-  // walks x0 — the eq twin's COUNT PARK discipline)
-  mn_ldr_x_imm(mut a, 12, 6, 0);
+  // x12 = the parked old ENTRY ADDRESS (the amd64 twin's own
+  // law: mov, never a load — word0 is the RUN STAMP, an integer;
+  // the load form read [stamp] and crashed the grow the day the
+  // stamp stopped being pointer-shaped, the mac65 find, session
+  // 122); the count parks on x15 across the mix and the probe
+  // (haA_mix uses x0/x1/x2, the probe walks x0 — the eq twin's
+  // COUNT PARK discipline)
+  mn_mov_x(mut a, 12, 6);
   mn_mov_x(mut a, 15, 7);
   mn_ldr_x_imm(mut a, 0, 6, 8);
   haA_mix(mut a);

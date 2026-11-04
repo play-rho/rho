@@ -25,6 +25,28 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 123 (2026-11-04): THE OPEN TAIL CLOSED THE SAME NIGHT — mac65's one-word cure (the stamp is not an address); the free-list theory was the bisect's confound
+
+The mac65 open tail closed inside the hour. The bisect named
+c61f27f (the free-list ladder) first bad — but that was the
+CONFOUND: c61f27f is also where the hash run stamp stopped being
+pointer-shaped. THE ROOT, found against the wasm twin's keep law
+(`keep = stamp != 0 && (stamp == run || color == grey)` — the
+entry's word0 is the RUN STAMP, an integer): the arm64 grow
+parked `x12 = [x6]` — THE STAMP VALUE — as the old entry's
+address, then copied [x12+0..24] into the new table; the amd64
+twin parks r11 = rsi (the entry ADDRESS, a mov) and never had
+the bug. One word cures it (mov x12, x6): native65 prints
+`hash ok` rc 42 on the mac host and BOTH linux roads;
+native66's cycle panic intact. The wrong-park was LIVE from the
+seat's birth (ffd1a97) — the stamp just happened to be
+pointer-shaped for three weeks, and the smoke's leg had never
+been reached in between. The 75b row's arm64 pins stand at their
+ORIGINAL offsets (the module-path emitter never carried the
+session-121/122 stub bytes — a measurement taken mid-guard
+misled the +4 re-pin; re-verified after the cure).
+
+
 ### Session 122 (2026-11-04): N1.elf-exec CLOSED WHOLE — all three registered reds cured in one session (wretain's stale rax; the process base frame + the code-span guard + THE MOD=00 DISP0 CURE); the smoke's 51 exec legs green and one more silent rot found beneath
 
 The session-121 register closed whole, three cures deep. RED 1,
