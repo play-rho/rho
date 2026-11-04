@@ -11,6 +11,9 @@ use backends.native.CLS_GPR;
 use backends.native.CLS_FPR;
 use backends.native.isel_amd64;
 use backends.native.isel_one_amd64;
+use backends.native.DwarfFn;
+use backends.native.LineNote;
+use backends.native.debug_line_bytes;
 use backends.native.isel_one_arm64;
 use backends.native.isel_one_mac_arm64;
 use backends.native.rt_emit_pt_amd64_seed;
@@ -1795,4 +1798,46 @@ test "N1.d2 CUT 2: the isel line maps — marks joined to emitted offsets" {
       },
     }
   }
+}
+
+test "N1.d2 CUT 3: the .debug_line emitter pins its exact bytes" {
+  // the DWARF 2-form state machine over a two-fn fixture: the
+  // header (version 2, one file — the .rho path), then per fn
+  // DW_LNE_set_address + advance_line/advance_pc/copy rows +
+  // DW_LNE_end_sequence. Byte-deterministic by construction; the
+  // pins are the whole body's load-bearing bytes (76 total)
+  let mut n1: Vec[LineNote] = Vec.default();
+  n1.push(LineNote { off: 0, line: 2 });
+  n1.push(LineNote { off: 12, line: 5 });
+  let mut n2: Vec[LineNote] = Vec.default();
+  n2.push(LineNote { off: 0, line: 9 });
+  let mut fns: Vec[DwarfFn] = Vec.default();
+  fns.push(DwarfFn { addr: 4096, notes: n1 });
+  fns.push(DwarfFn { addr: 8192, notes: n2 });
+  let bv = debug_line_bytes("src.rho", fns);
+  let b = bv.items();
+  assert(len(b) == 76);
+  // unit_length 72 - 4 = 68; version 2; header_length 27
+  assert(b[0] == 68 && b[1] == 0 && b[2] == 0 && b[3] == 0);
+  assert(b[4] == 2 && b[5] == 0);
+  assert(b[6] == 27 && b[7] == 0 && b[8] == 0 && b[9] == 0);
+  // min_inst 1, is_stmt 0, line_base 0, line_range 1, base 10
+  assert(b[10] == 1 && b[11] == 0 && b[12] == 0 && b[13] == 1 && b[14] == 10);
+  // DWARF 2's standard opcode lengths
+  assert(b[15] == 0 && b[16] == 1 && b[17] == 1 && b[18] == 1 && b[19] == 1);
+  assert(b[20] == 0 && b[21] == 0 && b[22] == 0 && b[23] == 1);
+  // no include dirs; the one file entry "src.rho" + its fields
+  assert(b[24] == 0);
+  assert(b[25] == 115 && b[26] == 114 && b[27] == 99 && b[28] == 46 && b[29] == 114 && b[30] == 104 && b[31] == 111);
+  assert(b[32] == 0 && b[33] == 0 && b[34] == 0 && b[35] == 0 && b[36] == 0);
+  // fn 1 at 4096: set_address, advance_line 1, copy, advance_line
+  // 3, advance_pc 12, copy, end_sequence
+  assert(b[37] == 0 && b[38] == 9 && b[39] == 2 && b[40] == 0 && b[41] == 16);
+  assert(b[48] == 3 && b[49] == 1 && b[50] == 1);
+  assert(b[51] == 3 && b[52] == 3 && b[53] == 2 && b[54] == 12 && b[55] == 1);
+  assert(b[56] == 0 && b[57] == 1 && b[58] == 1);
+  // fn 2 at 8192: set_address, advance_line 8, copy, end
+  assert(b[59] == 0 && b[60] == 9 && b[61] == 2 && b[62] == 0 && b[63] == 32);
+  assert(b[70] == 3 && b[71] == 8 && b[72] == 1);
+  assert(b[73] == 0 && b[74] == 1 && b[75] == 1);
 }

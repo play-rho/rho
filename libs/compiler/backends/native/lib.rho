@@ -50,6 +50,8 @@ pub use emit.Asm;
 use emit.NativeSym;
 pub use emit.NativeSym;
 pub use emit.LineNote;
+pub use dwarf.DwarfFn;
+pub use dwarf.debug_line_bytes;
 use mn.F32_FADD;
 use mn.F32_FSUB;
 use mn.F32_FMUL;

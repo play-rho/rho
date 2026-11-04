@@ -1,0 +1,165 @@
+// dwarf.rho — N1.d2 CUT 3: the .debug_line emitter (DWARF
+// 2-form, the minimal state machine lldb reads whole). One
+// section body per module: the header (unit_length, version 2,
+// header_length, min_inst 1, default_is_stmt 0, line_base 0,
+// line_range 1, opcode_base 10 with DWARF 2's standard opcode
+// lengths, no include dirs, ONE file — the .rho source), then
+// one row sequence per fn: DW_LNE_set_address at the fn's start,
+// each line note as advance_line + advance_pc + copy (standard
+// opcodes only — special opcodes never fire at line_range 1),
+// DW_LNE_end_sequence closing. Byte-deterministic by
+// construction: a pure function of (path, the fn sequences) —
+// the determinism law extends to debug sections whole.
+use std.collections.Vec;
+use emit.LineNote;
+
+// one fn's row sequence: the fn's start address and its line
+// notes (offsets ascending — the isel join's own law)
+pub struct DwarfFn {
+  pub addr: i64,
+  pub notes: Vec[LineNote],
+}
+
+// ULEB128 (the line program's operand form)
+fn uleb(mut out: Vec[u8], v: u64) -> Vec[u8] {
+  let mut x = v;
+  loop_uleb(mut out, x);
+  return out;
+}
+fn loop_uleb(mut out: Vec[u8], x0: u64) {
+  let mut x = x0;
+  let mut b = x & 127;
+  x = x >> 7;
+  if x != 0 {
+    b = b | 128;
+  }
+  out.push(b as u8);
+  if x != 0 {
+    loop_uleb(mut out, x);
+  }
+}
+
+fn w32(mut out: Vec[u8], v: u32) -> Vec[u8] {
+  out.push((v & 255) as u8);
+  out.push(((v >> 8) & 255) as u8);
+  out.push(((v >> 16) & 255) as u8);
+  out.push(((v >> 24) & 255) as u8);
+  return out;
+}
+
+fn w16(mut out: Vec[u8], v: u16) -> Vec[u8] {
+  out.push((v & 255) as u8);
+  out.push(((v >> 8) & 255) as u8);
+  return out;
+}
+
+fn w64(mut out: Vec[u8], v: u64) -> Vec[u8] {
+  out = w32(mut out, (v & 4294967295) as u32);
+  out = w32(mut out, (v >> 32) as u32);
+  return out;
+}
+
+// the section body whole
+pub fn debug_line_bytes(path: string, fns: Vec[DwarfFn]) -> Vec[u8] {
+  // ---- the header ----
+  let mut hdr: Vec[u8] = Vec.default();
+  hdr = w16(mut hdr, 2);
+  // header_length: patched below (the program starts right after
+  // the header — unit_length/version/header_length/min_stmt/
+  // is_stmt/line_base/line_range/opcode_base/lengths/dirs/files)
+  hdr = w32(mut hdr, 0);
+  hdr.push(1);
+  hdr.push(0);
+  hdr.push(0);
+  hdr.push(1);
+  hdr.push(10);
+  // DWARF 2's standard opcode lengths (opcodes 1..9): copy 0,
+  // advance_pc 1, advance_line 1, file 1, column 1,
+  // negate_stmt 0, set_basic_block 0, const_add_pc 0,
+  // fixed_advance_pc 1
+  hdr.push(0);
+  hdr.push(1);
+  hdr.push(1);
+  hdr.push(1);
+  hdr.push(1);
+  hdr.push(0);
+  hdr.push(0);
+  hdr.push(0);
+  hdr.push(1);
+  // include_directories: none (the single terminator)
+  hdr.push(0);
+  // file_names: exactly one — the .rho source (path, dir 0,
+  // mtime 0, length 0), then the terminator
+  {
+    let mut i: usize = 0;
+    while i < len(path) {
+      hdr.push(path[i] as u8);
+      i = i + 1;
+    }
+  };
+  hdr.push(0);
+  hdr.push(0);
+  hdr.push(0);
+  hdr.push(0);
+  hdr.push(0);
+  // ---- the program ----
+  let mut prog: Vec[u8] = Vec.default();
+  let mut fi: usize = 0;
+  while fi < fns.len() {
+    let f = fns.get(fi).get();
+    // DW_LNE_set_address: 00 <uleb ext_len=9> 02 <addr>
+    prog.push(0);
+    prog.push(9);
+    prog.push(2);
+    prog = w64(mut prog, f.addr as u64);
+    let mut line: u32 = 1;
+    let mut off: i64 = f.addr;
+    let mut ni: usize = 0;
+    while ni < f.notes.len() {
+      let n = f.notes.get(ni).get();
+      // advance_line to the note's line (signed delta rides the
+      // ULEB of the difference — the notes' lines ascend from 1)
+      if n.line != line {
+        prog.push(3);
+        prog = uleb(mut prog, (n.line - line) as u64);
+        line = n.line;
+      }
+      let want = f.addr + n.off as i64;
+      if want != off {
+        prog.push(2);
+        prog = uleb(mut prog, (want - off) as u64);
+        off = want;
+      }
+      // DW_LNS_copy
+      prog.push(1);
+      ni = ni + 1;
+    }
+    // DW_LNE_end_sequence: 00 <uleb ext_len=1> 01
+    prog.push(0);
+    prog.push(1);
+    prog.push(1);
+    fi = fi + 1;
+  }
+  // header_length: the program's start is header_length bytes
+  // after the field's own end (4 + 2 + 4 = 10 bytes in)
+  let hl = hdr.len() as u32 - 6;
+  hdr.set(2, (hl & 255) as u8);
+  hdr.set(3, ((hl >> 8) & 255) as u8);
+  hdr.set(4, ((hl >> 16) & 255) as u8);
+  hdr.set(5, ((hl >> 24) & 255) as u8);
+  // unit_length: everything after the field itself
+  let mut out: Vec[u8] = Vec.default();
+  let ul = (hdr.len() + prog.len() - 4) as u32;
+  out = w32(mut out, ul);
+  let mut ci: usize = 0;
+  while ci < hdr.len() {
+    out.push(hdr.get(ci).get());
+    ci = ci + 1;
+  }
+  let mut cj: usize = 0;
+  while cj < prog.len() {
+    out.push(prog.get(cj).get());
+    cj = cj + 1;
+  }
+  return out;
+}

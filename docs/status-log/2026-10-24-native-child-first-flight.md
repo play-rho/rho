@@ -25,6 +25,23 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 124, part 6 (2026-11-05): N1.d2 CUT 3's first half — the .debug_line emitter, byte-pinned whole; the parked session-120 stash dropped (its content landed with feb68e3)
+
+The DWARF 2-form emitter lands as backends/native/dwarf.rho:
+the minimal state machine lldb reads (version 2, one file entry
+naming the .rho source, standard opcodes only), one row sequence
+per fn — set_address, the line notes as advance_line/advance_pc/
+copy, end_sequence. A pure function of its inputs; battery_
+native's new row pins the whole 76-byte two-fn fixture. The
+flight's own find: the header_length patch first wrote six bytes
+late (the dump probe named it). The writers' seating and the
+driver threading stay CUT 3's registered second half. Beside it:
+the parked session-120 stash (lower/rt_amd64/rt_arm64) verified
+landed via feb68e3 and dropped — the stash stack is clean; the
+coverage audit's shape recorded (218 diag rows against 309
+positive suite files, 23 heap-probe fixtures, the batteries all
+standalone-green after the fuel pins and the v3 closure).
+
 ### Session 124, part 5 (2026-11-05, the small hours): N1.d2 CUT 2 landed — the isel line maps, the join whole on both ISAs; the tier sweep finds the battery bands' standalone fuel debts
 
 The Asm carries the line-note seats (marks, cursor, the pub

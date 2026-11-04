@@ -980,6 +980,27 @@ and `intrinsics.native` (D6).
       ambient too — an assertion failure, not the fuel class;
       pre-existing, exposed by the sweep, REGISTERED here for its
       own forensic flight).]
+      [CUT 3's FIRST HALF LANDED session 124 (2026-11-05, the
+      small hours): THE .debug_line EMITTER — backends/native/
+      dwarf.rho, the DWARF 2-form state machine (version 2, one
+      file entry naming the .rho source, standard opcodes only —
+      special opcodes never fire at line_range 1), one row
+      sequence per fn: DW_LNE_set_address at the fn start, each
+      line note as advance_line + advance_pc + copy,
+      DW_LNE_end_sequence closing; ULEB128 operands; a pure
+      function of (path, the fn sequences) — byte-deterministic
+      by construction. battery_native's thirty-eighth row pins
+      the whole 76-byte two-fn fixture (the header, the file
+      entry, both sequences' opcodes). THE FLIGHT'S OWN FIND: the
+      emitter's header_length patch first wrote at the wrong
+      offset (the dump probe named it — the dump row itself a
+      diagnostic rider, removed at the landing). REMAINING in
+      CUT 3: the writers' seating (the __DWARF segment on macho,
+      the section-header twin on ELF — under the knob, the
+      default artifacts byte-identical) and the driver threading
+      (DEBUG:1 → the lower's marks → the isels' Asm.set_lines →
+      the fn starts beside the notes; the fork road registered
+      behind — its ships carry no marks).]
 
 ### N1.isl-lane (registered 2026-10-31, session 105): the lane-0 form law fires on an i64 shift at tree scale — every native child is born corrupt in the immediate cascade
 
