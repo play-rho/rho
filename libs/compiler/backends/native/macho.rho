@@ -23,7 +23,10 @@ use std.collections.Vec;
 use std.hash.sha256;
 use emit.NativeSym;
 use dwarf.DwarfFn;
-use dwarf.debug_line_bytes;
+use dwarf.DwarfOut;
+use dwarf.debug_sections;
+use dwarf.dwarf_present;
+use dwarf.empty_dwarf;
 // the mach_header_64 constants (little-endian container)
 pub const MH_EXECUTE: i32 = 2;
 // MH_NOUNDEFS | MH_DYLDLINK | MH_TWOLEVEL | MH_PIE (the ld default set;
@@ -109,6 +112,44 @@ fn cstr(mut w: W, s: string) {
   w8(mut w, 0);
 }
 // a fixed-16-byte name field (section/segment names)
+// one 80-byte section_64 header inside __DWARF (align 0, no
+// relocs, the read-only data flags 0)
+fn macho_sect(mut w: W, name: string, addr: i64, size: i64, offset: i64) {
+  cstr16(mut w, name);
+  cstr16(mut w, "__DWARF");
+  w64le(mut w, addr);
+  w64le(mut w, size);
+  w32le(mut w, offset);
+  w32le(mut w, 0);
+  w32le(mut w, 0);
+  w32le(mut w, 0);
+  w32le(mut w, 0);
+  w32le(mut w, 0);
+  w32le(mut w, 0);
+  w32le(mut w, 0);
+}
+// the three-section payload's own layout: each span 4-aligned,
+// the offsets derived once (the command and the payload write
+// read the same law)
+struct DwLens {
+  alen: i64,
+  ilen: i64,
+  llen: i64,
+  aoff: i64,
+  ioff: i64,
+  loff: i64,
+  total: i64,
+}
+fn dw_lens(dw: DwarfOut) -> DwLens {
+  let alen: i64 = len(dw.abbrev) as i64;
+  let ilen: i64 = len(dw.info) as i64;
+  let llen: i64 = len(dw.line) as i64;
+  let aoff: i64 = 0;
+  let ioff: i64 = (alen + 3) / 4 * 4;
+  let loff: i64 = (ioff + ilen + 3) / 4 * 4;
+  let total: i64 = loff + llen;
+  return DwLens { alen: alen, ilen: ilen, llen: llen, aoff: aoff, ioff: ioff, loff: loff, total: total };
+}
 fn cstr16(mut w: W, s: string) {
   cstr(mut w, s);
   let mut i = len(s) as i64 + 1;
@@ -150,7 +191,7 @@ pub fn demo_exit_mac_arm64() -> []u8 {
 // battery's own law), a real table rides __LINKEDIT between the
 // function-starts blob and the signature (INSIDE the hashed
 // [0, sig_off) — the self-sign's pages carry it whole)
-fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64, symoff: i64, nsyms: i64, stroff: i64, strsize: i64, dico_off: i64, dbg_off: i64, dbg_len: i64) -> W {
+fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64, symoff: i64, nsyms: i64, stroff: i64, strsize: i64, dico_off: i64, dbg_off: i64, dl: DwLens) -> W {
   let w = W { b: Vec.default() };
   let vmsz = le_off;
   // LC_SEGMENT_64 __PAGEZERO (4 GiB guard, nothing mapped)
@@ -179,21 +220,16 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64,
   // the signature's own pages; the debug bytes past it are
   // read-only data, legally unhashed). dbg_len 0 = the command
   // absent and the image byte-identical to the default road
-  if dbg_len > 0 {
-    let dvmsz = (dbg_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
-    macho_seg(mut w, "__DWARF", TEXT_BASE + vmsz + le_len, dvmsz, dbg_off, dbg_len, 1, 1, 1);
-    cstr16(mut w, "__debug_line");
-    cstr16(mut w, "__DWARF");
-    w64le(mut w, TEXT_BASE + vmsz + le_len);
-    w64le(mut w, dbg_len);
-    w32le(mut w, dbg_off);
-    w32le(mut w, 0);
-    w32le(mut w, 0);
-    w32le(mut w, 0);
-    w32le(mut w, 0);
-    w32le(mut w, 0);
-    w32le(mut w, 0);
-    w32le(mut w, 0);
+  if dl.total > 0 {
+    // CUT 4's three-section form: __debug_abbrev, __debug_info,
+    // __debug_line — each 4-aligned in the payload, the span
+    // offsets derived from the lengths (the all-or-nothing law:
+    // one payload, three sections, empty spans seat zero-size)
+    let dvmsz = (dl.total + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
+    macho_seg(mut w, "__DWARF", TEXT_BASE + vmsz + le_len, dvmsz, dbg_off, dl.total, 1, 1, 3);
+    macho_sect(mut w, "__debug_abbrev", TEXT_BASE + vmsz + le_len, dl.alen, dbg_off + dl.aoff);
+    macho_sect(mut w, "__debug_info", TEXT_BASE + vmsz + le_len + dl.ioff, dl.ilen, dbg_off + dl.ioff);
+    macho_sect(mut w, "__debug_line", TEXT_BASE + vmsz + le_len + dl.loff, dl.llen, dbg_off + dl.loff);
   }
   // LC_SYMTAB (N1.d1: real when the build carries fns — local
   // N_SECT nlist_64 rows, sect 1 = __text; dyld's own parse)
@@ -310,9 +346,7 @@ pub fn macho_static(code: []u8) -> Result[[]u8, string] {
 // it). An EMPTY syms list keeps the historical empty-symtab
 // image byte-identical (the demo batteries' own law)
 pub fn macho_static_syms(code: []u8, syms: Vec[NativeSym]) -> Result[[]u8, string] {
-  let ev: Vec[u8] = Vec.default();
-  let empty: []u8 = ev.items();
-  return macho_static_syms_w(code, syms, empty);
+  return macho_static_syms_w(code, syms, empty_dwarf());
 }
 // the seat fixpoint's own answer: text_off (the __TEXT file
 // offset, page-aligned over the load-command span) and le_off
@@ -323,10 +357,10 @@ struct MachoSeat {
   text_off: i64,
   le_off: i64,
 }
-fn macho_seat_fix(code: []u8, code_len: i64, dwarf_len: i64) -> MachoSeat {
+fn macho_seat_fix(code: []u8, code_len: i64, dl: DwLens) -> MachoSeat {
   let mut text_off: i64 = 32;
   let mut le_off: i64 = MACHO_PAGE;
-  let mut cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, dwarf_len);
+  let mut cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, dl);
   let mut guard: i64 = 0;
   while guard < 8 {
     // page-aligned (was align4): the entry image's far-pair notes
@@ -339,7 +373,7 @@ fn macho_seat_fix(code: []u8, code_len: i64, dwarf_len: i64) -> MachoSeat {
     }
     text_off = want;
     le_off = (text_off + code_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
-    cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, dwarf_len);
+    cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, dl);
     guard = guard + 1;
   }
   return MachoSeat { text_off: text_off, le_off: le_off };
@@ -350,7 +384,7 @@ fn macho_seat_fix(code: []u8, code_len: i64, dwarf_len: i64) -> MachoSeat {
 // seats the __DWARF segment after __LINKEDIT at the page-rounded
 // file end — read-only, outside the ad-hoc signature's hashed
 // band, the debug bytes legal-unhashed
-pub fn macho_static_syms_w(code: []u8, syms: Vec[NativeSym], dwarf: []u8) -> Result[[]u8, string] {
+pub fn macho_static_syms_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut) -> Result[[]u8, string] {
   if len(code) == 0 {
     return Result.Err("macho: empty code image");
   }
@@ -360,7 +394,8 @@ pub fn macho_static_syms_w(code: []u8, syms: Vec[NativeSym], dwarf: []u8) -> Res
   // pass 1: the load command size fixes text_off (the seat
   // fixpoint, shared whole with the debug twin)
   let code_len: i64 = len(code) as i64;
-  let seat = macho_seat_fix(code, code_len, len(dwarf) as i64);
+  let dl = dw_lens(dw);
+  let seat = macho_seat_fix(code, code_len, dl);
   let text_off: i64 = seat.text_off;
   let le_off: i64 = seat.le_off;
   // the symbol seat's own layout: symtab at le_off+8 (16-byte
@@ -410,7 +445,7 @@ pub fn macho_static_syms_w(code: []u8, syms: Vec[NativeSym], dwarf: []u8) -> Res
   // the kernel killed the exec at the signature check (small
   // images fit inside the 16KiB rounding slack and masked it)
   let le_len: i64 = (sig_off - le_off + sb_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
-  let cmds = macho_cmds(code, text_off, le_off, le_len, sig_off, symoff, nsyms, stroff, strsize, dico_off, le_off + le_len, len(dwarf) as i64);
+  let cmds = macho_cmds(code, text_off, le_off, le_len, sig_off, symoff, nsyms, stroff, strsize, dico_off, le_off + le_len, dl);
   // the image head: header + commands + code, padded to the page
   let mut out: Vec[u8] = Vec.default();
   // the header
@@ -421,7 +456,7 @@ pub fn macho_static_syms_w(code: []u8, syms: Vec[NativeSym], dwarf: []u8) -> Res
   w32le(mut h, MH_EXECUTE as i64);
   // ncmds: the historical twelve + the __DWARF segment when a
   // payload rides (CUT 3's own law — the header counts it)
-  w32le(mut h, 12 + (if len(dwarf) > 0 {
+  w32le(mut h, 12 + (if dl.total > 0 {
     1
   } else {
     0
@@ -602,17 +637,34 @@ pub fn macho_static_syms_w(code: []u8, syms: Vec[NativeSym], dwarf: []u8) -> Res
   while out.len() as i64 < file_end {
     out.push(0);
   }
-  // N1.d2 CUT 3: the __DWARF payload at the segment's own
-  // page-aligned file off (the segment command above already
-  // names it; the pad to the page, then the bytes whole)
-  if len(dwarf) > 0 {
-    while out.len() as i64 < le_off + le_len {
+  // N1.d2 CUT 3 + CUT 4: the __DWARF payload at the segment's
+  // own page-aligned file off — the three spans AT THEIR OWN
+  // 4-aligned seats in order (abbrev, info, line — the command's
+  // own law), the gaps zero
+  if dl.total > 0 {
+    while out.len() as i64 < le_off + le_len + dl.aoff {
       out.push(0);
     }
-    let mut di: usize = 0;
-    while di < len(dwarf) {
-      out.push(dwarf[di]);
-      di = di + 1;
+    let mut ai: usize = 0;
+    while ai < len(dw.abbrev) {
+      out.push(dw.abbrev[ai]);
+      ai = ai + 1;
+    }
+    while out.len() as i64 < le_off + le_len + dl.ioff {
+      out.push(0);
+    }
+    let mut ii: usize = 0;
+    while ii < len(dw.info) {
+      out.push(dw.info[ii]);
+      ii = ii + 1;
+    }
+    while out.len() as i64 < le_off + le_len + dl.loff {
+      out.push(0);
+    }
+    let mut li: usize = 0;
+    while li < len(dw.line) {
+      out.push(dw.line[li]);
+      li = li + 1;
     }
   }
   return Result.Ok(out.items());
@@ -629,11 +681,10 @@ pub fn macho_static_syms_w(code: []u8, syms: Vec[NativeSym], dwarf: []u8) -> Res
 // construction. An EMPTY dfns vec is the plain road whole
 pub fn macho_static_syms_d(code: []u8, syms: Vec[NativeSym], dfns: Vec[DwarfFn]) -> Result[[]u8, string] {
   if dfns.len() == 0 {
-    let ev: Vec[u8] = Vec.default();
-    return macho_static_syms_w(code, syms, ev.items());
+    return macho_static_syms_w(code, syms, empty_dwarf());
   }
-  let probe = debug_line_bytes(dfns);
-  let seat = macho_seat_fix(code, len(code) as i64, probe.len() as i64);
+  let probe = debug_sections(dfns);
+  let seat = macho_seat_fix(code, len(code) as i64, dw_lens(probe));
   let base: i64 = TEXT_BASE + seat.text_off;
   let mut shifted: Vec[DwarfFn] = Vec.default();
   {
@@ -644,5 +695,5 @@ pub fn macho_static_syms_d(code: []u8, syms: Vec[NativeSym], dfns: Vec[DwarfFn])
       fi = fi + 1;
     }
   };
-  return macho_static_syms_w(code, syms, debug_line_bytes(shifted).items());
+  return macho_static_syms_w(code, syms, debug_sections(shifted));
 }

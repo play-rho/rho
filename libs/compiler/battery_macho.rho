@@ -9,6 +9,9 @@ use backends.native.elf_static_syms;
 use backends.native.elf_static_syms_w;
 use backends.native.macho_static_syms_w;
 use backends.native.macho_static_syms_d;
+use backends.native.empty_dwarf;
+use backends.native.DwarfOut;
+use backends.native.debug_sections;
 use backends.native.elf_static_syms_d;
 use backends.native.DwarfFn;
 use backends.native.LineNote;
@@ -1218,19 +1221,22 @@ test "macho: the __DWARF segment seats under the knob — present with payload, 
   let code: []u8 = make([]u8, 16, 0);
   let mut syms: Vec[NativeSym] = Vec.default();
   syms.push(NativeSym { off: 0, name: "main" });
-  // a two-note dwarf body (the emitter's own bytes, pinned by
-  // battery_native's row — here just a distinctive payload)
+  // a two-byte line payload (the emitter's own bytes are pinned
+  // by battery_native's rows — here just a distinctive span; the
+  // all-or-nothing law seats three sections, the empty spans
+  // zero-size)
   let mut dv: Vec[u8] = Vec.default();
   dv.push(7);
   dv.push(7);
-  let dvs = dv.items();
+  let emptyv0: Vec[u8] = Vec.default();
+  let dvs = DwarfOut { abbrev: emptyv0.items(), info: emptyv0.items(), line: dv.items() };
   let plain1 = match macho_static_syms(code, syms) {
     Result.Ok(b) => b,
     Result.Err(e) => {
       panic("plain: " + e);
     },
   };
-  let plain2 = match macho_static_syms_w(code, syms, make([]u8, 0, 0)) {
+  let plain2 = match macho_static_syms_w(code, syms, empty_dwarf()) {
     Result.Ok(b) => b,
     Result.Err(e) => {
       panic("empty-dwarf: " + e);
@@ -1252,8 +1258,9 @@ test "macho: the __DWARF segment seats under the knob — present with payload, 
       panic("dwarf: " + e);
     },
   };
-  // the image grew: the command stream (72 + 80) + the page pad
-  // + the payload — and the payload's LAST TWO BYTES are ours
+  // the image grew: the command stream (72 + 3x80) + the page
+  // pad + the payload — the LINE span rides LAST, so the file's
+  // last two bytes are ours
   if len(dbg) <= len(plain1) {
     panic("the debug image did not grow");
   }
@@ -1271,8 +1278,8 @@ test "elf: the .debug_line section seats under the knob — present with payload
   // the macho twin's law on the ELF road: an empty payload is
   // the historical image BYTE-FOR-BYTE (five headers, no name in
   // shstrtab); a payload appends the name, the bytes after
-  // shstrtab, and the sixth header — e_shnum counted, the
-  // program image untouched below the table (the kernel maps
+  // shstrtab, and the three debug headers — e_shnum counted,
+  // the program image untouched below the table (the kernel maps
   // only PT_LOADs)
   let code: []u8 = make([]u8, 16, 0);
   let pool: []u8 = make([]u8, 0, 0);
@@ -1284,8 +1291,7 @@ test "elf: the .debug_line section seats under the knob — present with payload
       panic("plain: " + e);
     },
   };
-  let emptyv: Vec[u8] = Vec.default();
-  let plain2 = match elf_static_syms_w(62, code, pool, 0, syms, emptyv.items()) {
+  let plain2 = match elf_static_syms_w(62, code, pool, 0, syms, empty_dwarf()) {
     Result.Ok(b) => b,
     Result.Err(e) => {
       panic("empty: " + e);
@@ -1304,7 +1310,9 @@ test "elf: the .debug_line section seats under the knob — present with payload
   let mut dv: Vec[u8] = Vec.default();
   dv.push(9);
   dv.push(9);
-  let dbg = match elf_static_syms_w(62, code, pool, 0, syms, dv.items()) {
+  let emptyv9: Vec[u8] = Vec.default();
+  let dwo9 = DwarfOut { abbrev: emptyv9.items(), info: emptyv9.items(), line: dv.items() };
+  let dbg = match elf_static_syms_w(62, code, pool, 0, syms, dwo9) {
     Result.Ok(b) => b,
     Result.Err(e) => {
       panic("dwarf: " + e);
@@ -1313,8 +1321,9 @@ test "elf: the .debug_line section seats under the knob — present with payload
   if len(dbg) <= len(plain1) {
     panic("the debug image did not grow");
   }
-  // e_shnum (offset 60, LE u16): five -> six
-  if dbg[60] != 6 || plain1[60] != 5 {
+  // e_shnum (offset 60, LE u16): five -> eight (the three
+  // debug sections' own count)
+  if dbg[60] != 8 || plain1[60] != 5 {
     panic("e_shnum drifted");
   }
   // the payload's bytes ride 8-aligned after shstrtab — the last
@@ -1407,21 +1416,25 @@ test "N1.d2 CUT 3: macho_static_syms_d — the __DWARF seat with a real payload,
       i = i + 1;
     }
   };
-  // the payload's seat: a page boundary at-or-past the plain
-  // file end opening the emitter's own signature (unit_length
-  // covering exactly the remaining bytes, version 2)
-  let mut p: usize = len(img0) / 16384 * 16384;
+  // the payload's seat: the ABBREV header's own 9-byte signature
+  // (code 1, DW_TAG_compile_unit, no children, name/string,
+  // stmt_list/data4, 0, 0 — CUT 4's CU family, abbrev first).
+  // THE PAGE-SHIFT LAW: the three-section command grew the load
+  // stream past a page boundary — text_off moves, the whole
+  // image shifts with it (the code BYTES stay identical, their
+  // seats move; the empty road alone is byte-identical) — so the
+  // seat is found by signature, never by the plain road's frame
+  let mut p: usize = len(img0);
   let mut pl = false;
-  while p + 16 < len(img) {
-    let ul0 = img[p] as i64 | img[p + 1] as i64 << 8 | img[p + 2] as i64 << 16 | img[p + 3] as i64 << 24;
-    if ul0 == (len(img) - p - 4) as i64 && img[p + 4] == 2 && img[p + 5] == 0 {
+  while p + 9 < len(img) {
+    if img[p] == 1 && img[p + 1] == 17 && img[p + 2] == 0 && img[p + 3] == 3 && img[p + 4] == 8 && img[p + 5] == 16 && img[p + 6] == 6 && img[p + 7] == 0 && img[p + 8] == 0 {
       pl = true;
       break;
     }
-    p = p + 16384;
+    p = p + 1;
   }
   if !pl {
-    panic("the payload never seated at a page boundary");
+    panic("the payload never seated");
   }
   // THE ADDR LAW: fn 1's set_address (00 09 02 <addr>) carries
   // TEXT_BASE + text_off + the fn's module offset — the nlist_64
@@ -1551,12 +1564,12 @@ test "N1.d2 CUT 3: elf_static_syms_d — the .debug_line section seated, e_shnum
       i = i + 1;
     }
   };
-  // e_shnum (bytes 60-61): five on the plain road, six with the
-  // payload
+  // e_shnum (bytes 60-61): five on the plain road, eight with
+  // the three debug sections
   let sh0 = img0[60] as i64 | img0[61] as i64 << 8;
   let sh1 = img[60] as i64 | img[61] as i64 << 8;
-  if sh0 != 5 || sh1 != 6 {
-    panic("e_shnum " + format("{},{}", sh0, sh1) + " != 5,6");
+  if sh0 != 5 || sh1 != 8 {
+    panic("e_shnum " + format("{},{}", sh0, sh1) + " != 5,8");
   }
   // the name joins shstrtab: ".debug_line" rides the image
   let mut found = false;
@@ -1571,6 +1584,24 @@ test "N1.d2 CUT 3: elf_static_syms_d — the .debug_line section seated, e_shnum
   };
   if !found {
     panic(".debug_line never joined shstrtab");
+  }
+  // the CU's own family rides too (the all-or-nothing law)
+  let mut fa = false;
+  let mut fi2 = false;
+  {
+    let mut i3: usize = 0;
+    while i3 + 12 < len(img) {
+      if img[i3] == 46 && img[i3 + 1] == 100 && img[i3 + 2] == 101 && img[i3 + 3] == 98 && img[i3 + 4] == 117 && img[i3 + 5] == 103 && img[i3 + 6] == 95 && img[i3 + 7] == 97 {
+        fa = true;
+      }
+      if img[i3] == 46 && img[i3 + 1] == 100 && img[i3 + 2] == 101 && img[i3 + 3] == 98 && img[i3 + 4] == 117 && img[i3 + 5] == 103 && img[i3 + 6] == 95 && img[i3 + 7] == 105 {
+        fi2 = true;
+      }
+      i3 = i3 + 1;
+    }
+  };
+  if !fa || !fi2 {
+    panic("the abbrev/info names never joined shstrtab");
   }
   // the addr law: coff2 = 64 + 56*e_phnum from the image itself
   let phnum = img[56] as i64 | img[57] as i64 << 8;
@@ -1655,28 +1686,31 @@ test "N1.d2 CUT 3: the driver threading lands — DEBUG on/off over the whole ma
   if len(d) <= len(a) {
     panic("the debug image never grew (" + format("{}", len(d) as i64) + " vs " + format("{}", len(a) as i64) + ")");
   }
-  // the payload: the emitter's signature at a page boundary past
-  // the plain end (unit_length covering the remaining bytes,
-  // version 2)
-  let mut p: usize = len(a) / 16384 * 16384;
+  // the payload: the CU family's abbrev opener somewhere past
+  // the plain end (the page-shift law — the seat rides the debug
+  // road's own frame, found by signature)
+  let mut p: usize = len(a);
   let mut found = false;
-  while p + 16 < len(d) {
-    let ul = d[p] as i64 | d[p + 1] as i64 << 8 | d[p + 2] as i64 << 16 | d[p + 3] as i64 << 24;
-    if ul == (len(d) - p - 4) as i64 && d[p + 4] == 2 && d[p + 5] == 0 {
+  while p + 9 < len(d) {
+    if d[p] == 1 && d[p + 1] == 17 && d[p + 2] == 0 && d[p + 3] == 3 && d[p + 4] == 8 && d[p + 5] == 16 && d[p + 6] == 6 && d[p + 7] == 0 && d[p + 8] == 0 {
       found = true;
       break;
     }
-    p = p + 16384;
+    p = p + 1;
   }
   if !found {
-    panic("the .debug_line payload never seated");
+    panic("the __DWARF payload never seated");
   }
-  // the code bytes identical: the __TEXT seat recovered by
-  // walking the command table (the first command is __PAGEZERO)
+  // the code bytes identical — each image's __TEXT seat recovered
+  // by walking its own command table (the page-shift law: the
+  // seats may legally differ, the BYTES may not)
   let ncmds = d[16] as i64 | d[17] as i64 << 8 | d[18] as i64 << 16 | d[19] as i64 << 24;
+  let ncmdsa = a[16] as i64 | a[17] as i64 << 8 | a[18] as i64 << 16 | a[19] as i64 << 24;
   let mut cpos: i64 = 32;
   let mut cbase: i64 = 0;
   let mut clen: i64 = 0;
+  let mut cposa: i64 = 32;
+  let mut cbasea: i64 = 0;
   {
     let mut ci: i64 = 0;
     while ci < ncmds {
@@ -1696,14 +1730,26 @@ test "N1.d2 CUT 3: the driver threading lands — DEBUG on/off over the whole ma
       ci = ci + 1;
     }
   };
-  if cbase < 4294967296 || clen <= 0 {
+  {
+    let mut ci: i64 = 0;
+    while ci < ncmdsa {
+      if a[(cposa + 8) as usize] == 95 && a[(cposa + 9) as usize] == 95 && a[(cposa + 10) as usize] == 84 && a[(cposa + 11) as usize] == 69 && a[(cposa + 12) as usize] == 88 && a[(cposa + 13) as usize] == 84 {
+        let sa = (cposa + 72 + 32) as usize;
+        cbasea = a[sa] as i64 | a[sa + 1] as i64 << 8 | a[sa + 2] as i64 << 16 | a[sa + 3] as i64 << 24 | a[sa + 4] as i64 << 32;
+      }
+      cposa = cposa + (a[(cposa + 4) as usize] as i64 | a[(cposa + 5) as usize] as i64 << 8 | a[(cposa + 6) as usize] as i64 << 16 | a[(cposa + 7) as usize] as i64 << 24);
+      ci = ci + 1;
+    }
+  };
+  if cbase < 4294967296 || clen <= 0 || cbasea < 4294967296 {
     panic("the __text seat never parsed");
   }
   {
     let off: usize = (cbase - 4294967296) as usize;
+    let offa: usize = (cbasea - 4294967296) as usize;
     let mut i2: usize = 0;
     while i2 < clen as usize {
-      if a[off + i2] != d[off + i2] {
+      if a[offa + i2] != d[off + i2] {
         panic("the debug knob moved code byte " + format("{}", i2 as i64));
       }
       i2 = i2 + 1;
@@ -1735,7 +1781,7 @@ test "N1.d2 CUT 3: the driver threading lands — DEBUG on/off over the whole ma
   // seat from the image's own phdrs (64 + 56*e_phnum)
   {
     let sh = ed[60] as i64 | ed[61] as i64 << 8;
-    if sh != 6 {
+    if sh != 8 {
       panic("the elf debug image lost its section count (" + format("{}", sh) + ")");
     }
     let phn = ea[56] as i64 | ea[57] as i64 << 8;

@@ -209,3 +209,83 @@ pub fn debug_line_bytes(fns: Vec[DwarfFn]) -> Vec[u8] {
   }
   return out;
 }
+
+// ---- CUT 4: the compile unit — lldb indexes a line table only
+// through a CU (a bare .debug_line is legal DWARF but the file
+// names never reach the symbolication map without DW_AT_name +
+// DW_AT_stmt_list riding a DW_TAG_compile_unit) ---------------
+//
+// The minimal form: one abbrev (code 1 = compile_unit, no
+// children, DW_AT_name string + DW_AT_stmt_list data4) and one
+// CU DIE naming the first source, the stmt list at offset 0 (the
+// one and only line table)
+pub struct DwarfOut {
+  pub abbrev: []u8,
+  pub info: []u8,
+  pub line: []u8,
+}
+// true when any span rides (the writers' all-or-nothing seating
+// law: one payload, three sections — empty spans seat zero-size)
+pub fn dwarf_present(dw: DwarfOut) -> bool {
+  return len(dw.abbrev) > 0 || len(dw.info) > 0 || len(dw.line) > 0;
+}
+pub fn empty_dwarf() -> DwarfOut {
+  let ev: Vec[u8] = Vec.default();
+  return DwarfOut { abbrev: ev.items(), info: ev.items(), line: ev.items() };
+}
+pub fn debug_sections(fns: Vec[DwarfFn]) -> DwarfOut {
+  // __debug_abbrev: uleb(1) DW_TAG_compile_unit(0x11) no-children
+  // (0), [DW_AT_name(0x03) DW_FORM_string(0x08)],
+  // [DW_AT_stmt_list(0x10) DW_FORM_data4(0x06)], then the PAIR
+  // terminator (attr 0, form 0 — two zeros) and the TABLE
+  // terminator (code 0 — the third): llvm's extractor ends a set
+  // only at an explicit code byte, the file's end never
+  // substitutes (the flight's own find — two zeros read as an
+  // unterminated set and the whole CU refuses)
+  let mut ab: Vec[u8] = Vec.default();
+  ab.push(1);
+  ab.push(17);
+  ab.push(0);
+  ab.push(3);
+  ab.push(8);
+  ab.push(16);
+  ab.push(6);
+  ab.push(0);
+  ab.push(0);
+  ab.push(0);
+  // __debug_info: the 32-bit unit head (length, version 2,
+  // abbrev offset 0, addr size 8), then the CU DIE — abbrev
+  // code 1, the name string, the stmt list at 0
+  let mut die: Vec[u8] = Vec.default();
+  die.push(1);
+  {
+    let mut i: usize = 0;
+    let mut nm = "";
+    if fns.len() > 0 {
+      nm = fns.get(0).get().file;
+    }
+    while i < len(nm) {
+      die.push(nm[i] as u8);
+      i = i + 1;
+    }
+  };
+  die.push(0);
+  die.push(0);
+  die.push(0);
+  die.push(0);
+  die.push(0);
+  let mut info: Vec[u8] = Vec.default();
+  info = w32(mut info, (die.len() + 7) as u32);
+  info = w16(mut info, 2);
+  info = w32(mut info, 0);
+  info.push(8);
+  {
+    let mut ci: usize = 0;
+    while ci < die.len() {
+      info.push(die.get(ci).get());
+      ci = ci + 1;
+    }
+  };
+  let lv = debug_line_bytes(fns);
+  return DwarfOut { abbrev: ab.items(), info: info.items(), line: lv.items() };
+}

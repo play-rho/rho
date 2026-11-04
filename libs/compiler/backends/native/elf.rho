@@ -13,7 +13,10 @@
 use std.collections.Vec;
 use emit.NativeSym;
 use dwarf.DwarfFn;
-use dwarf.debug_line_bytes;
+use dwarf.DwarfOut;
+use dwarf.debug_sections;
+use dwarf.dwarf_present;
+use dwarf.empty_dwarf;
 // e_machine codes (the two live native targets)
 pub const EM_X86_64: i32 = 62;
 pub const EM_AARCH64: i32 = 183;
@@ -95,18 +98,18 @@ pub fn elf_static_pool(machine: i32, code: []u8, pool: []u8, bsssz: i64) -> Resu
 // LOCAL row per fn (st_shndx 1 = .text, st_value = ELF_BASE +
 // coff + off, st_size 0), the build's own deterministic order
 pub fn elf_static_syms(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[NativeSym]) -> Result[[]u8, string] {
-  let ev: Vec[u8] = Vec.default();
-  return elf_static_syms_w(machine, code, pool, bsssz, syms, ev.items());
+  return elf_static_syms_w(machine, code, pool, bsssz, syms, empty_dwarf());
 }
-// N1.d2 CUT 3's writers' half, the ELF twin: an EMPTY payload is
-// the historical road byte-for-byte (no .debug_line name, five
-// section headers); a payload appends the name, the bytes after
-// shstrtab (8-aligned), and the sixth header (PROGBITS,
-// non-alloc — the kernel maps only PT_LOADs)
-pub fn elf_static_syms_w(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[NativeSym], dwarf: []u8) -> Result[[]u8, string] {
+// N1.d2 CUT 3's writers' half + CUT 4's CU family: an EMPTY
+// payload is the historical road byte-for-byte (no debug names,
+// five section headers); a payload appends the three names, the
+// three spans after shstrtab (each 8-aligned), and the three
+// PROGBITS headers (non-alloc — the kernel maps only PT_LOADs)
+pub fn elf_static_syms_w(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[NativeSym], dw: DwarfOut) -> Result[[]u8, string] {
   if syms.len() == 0 {
     return elf_static_pool0(machine, code, pool, bsssz);
   }
+  let has_dbg = dwarf_present(dw);
   // the sectionless core first (its own caps + phdr math ride it)
   let base = match elf_static_pool0(machine, code, pool, bsssz) {
     Result.Err(e) => {
@@ -199,22 +202,41 @@ pub fn elf_static_syms_w(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms:
   shstr.b.push(97);
   shstr.b.push(98);
   shstr.b.push(0);
-  // N1.d2: .debug_line rides the name table only when a payload
-  // does (an empty road keeps the historical shstrtab bytes)
-  let mut sh_off_dbg: u32 = 0;
-  if len(dwarf) > 0 {
-    sh_off_dbg = shstr.b.len() as u32;
-    let nm = ".debug_line";
-    let mut ni: usize = 0;
-    while ni < len(nm) {
-      shstr.b.push(nm[ni] as u8);
-      ni = ni + 1;
+  // N1.d2 + CUT 4: the three debug names ride the table only when
+  // a payload does (an empty road keeps the historical shstrtab
+  // bytes) — abbrev, info, line, the CU's own family
+  let mut sh_off_dabbrev: u32 = 0;
+  let mut sh_off_dinfo: u32 = 0;
+  let mut sh_off_dline: u32 = 0;
+  if has_dbg {
+    sh_off_dabbrev = shstr.b.len() as u32;
+    let nm0 = ".debug_abbrev";
+    let mut ni0: usize = 0;
+    while ni0 < len(nm0) {
+      shstr.b.push(nm0[ni0] as u8);
+      ni0 = ni0 + 1;
+    }
+    shstr.b.push(0);
+    sh_off_dinfo = shstr.b.len() as u32;
+    let nm1 = ".debug_info";
+    let mut ni1: usize = 0;
+    while ni1 < len(nm1) {
+      shstr.b.push(nm1[ni1] as u8);
+      ni1 = ni1 + 1;
+    }
+    shstr.b.push(0);
+    sh_off_dline = shstr.b.len() as u32;
+    let nm2 = ".debug_line";
+    let mut ni2: usize = 0;
+    while ni2 < len(nm2) {
+      shstr.b.push(nm2[ni2] as u8);
+      ni2 = ni2 + 1;
     }
     shstr.b.push(0);
   }
-  // the image tail: pad to 8, the three payloads, pad to 8,
-  // then five section headers (null, .text, .symtab, .strtab,
-  // .shstrtab — six when the debug payload rides)
+  // the image tail: pad to 8, the payloads, pad to 8, then the
+  // section headers (null, .text, .symtab, .strtab, .shstrtab —
+  // plus the three debug sections when a payload rides)
   let mut out: Vec[u8] = Vec.default();
   {
     let mut bi: usize = 0;
@@ -253,13 +275,36 @@ pub fn elf_static_syms_w(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms:
   while out.len() % 8 != 0 {
     out.push(0);
   }
-  // N1.d2: the .debug_line payload (8-aligned after shstrtab)
-  let dbg_off: i64 = out.len() as i64;
-  if len(dwarf) > 0 {
-    let mut di: usize = 0;
-    while di < len(dwarf) {
-      out.push(dwarf[di]);
-      di = di + 1;
+  // CUT 4: the three debug payloads (each 8-aligned after
+  // shstrtab, empty spans zero-size at their own seat)
+  let dbg_aoff: i64 = out.len() as i64;
+  if has_dbg {
+    let mut ai: usize = 0;
+    while ai < len(dw.abbrev) {
+      out.push(dw.abbrev[ai]);
+      ai = ai + 1;
+    }
+    while out.len() % 8 != 0 {
+      out.push(0);
+    }
+  }
+  let dbg_ioff: i64 = out.len() as i64;
+  if has_dbg {
+    let mut ii: usize = 0;
+    while ii < len(dw.info) {
+      out.push(dw.info[ii]);
+      ii = ii + 1;
+    }
+    while out.len() % 8 != 0 {
+      out.push(0);
+    }
+  }
+  let dbg_loff: i64 = out.len() as i64;
+  if has_dbg {
+    let mut li: usize = 0;
+    while li < len(dw.line) {
+      out.push(dw.line[li]);
+      li = li + 1;
     }
     while out.len() % 8 != 0 {
       out.push(0);
@@ -351,25 +396,64 @@ pub fn elf_static_syms_w(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms:
       hi = hi + 1;
     }
   };
-  // N1.d2: the .debug_line header (PROGBITS, non-alloc, the
-  // payload's own offset and length)
-  if len(dwarf) > 0 {
-    let mut h = W { b: Vec.default() };
-    w32(mut h, sh_off_dbg as u64);
-    w32(mut h, 1);
-    w64(mut h, 0);
-    w64(mut h, 0);
-    w64(mut h, dbg_off as u64);
-    w64(mut h, len(dwarf) as u64);
-    w32(mut h, 0);
-    w32(mut h, 0);
-    w64(mut h, 1);
-    w64(mut h, 0);
-    let mut hi2: usize = 0;
-    while hi2 < h.b.len() {
-      out.push(h.b.get(hi2).get());
-      hi2 = hi2 + 1;
-    }
+  // CUT 4: the three debug headers (PROGBITS, non-alloc — the
+  // kernel maps only PT_LOADs; one per span, the all-or-nothing
+  // law: empty spans seat zero-size)
+  if has_dbg {
+    {
+      let mut h = W { b: Vec.default() };
+      w32(mut h, sh_off_dabbrev as u64);
+      w32(mut h, 1);
+      w64(mut h, 0);
+      w64(mut h, 0);
+      w64(mut h, dbg_aoff as u64);
+      w64(mut h, len(dw.abbrev) as u64);
+      w32(mut h, 0);
+      w32(mut h, 0);
+      w64(mut h, 1);
+      w64(mut h, 0);
+      let mut hi2: usize = 0;
+      while hi2 < h.b.len() {
+        out.push(h.b.get(hi2).get());
+        hi2 = hi2 + 1;
+      }
+    };
+    {
+      let mut h2 = W { b: Vec.default() };
+      w32(mut h2, sh_off_dinfo as u64);
+      w32(mut h2, 1);
+      w64(mut h2, 0);
+      w64(mut h2, 0);
+      w64(mut h2, dbg_ioff as u64);
+      w64(mut h2, len(dw.info) as u64);
+      w32(mut h2, 0);
+      w32(mut h2, 0);
+      w64(mut h2, 1);
+      w64(mut h2, 0);
+      let mut hi3: usize = 0;
+      while hi3 < h2.b.len() {
+        out.push(h2.b.get(hi3).get());
+        hi3 = hi3 + 1;
+      }
+    };
+    {
+      let mut h3 = W { b: Vec.default() };
+      w32(mut h3, sh_off_dline as u64);
+      w32(mut h3, 1);
+      w64(mut h3, 0);
+      w64(mut h3, 0);
+      w64(mut h3, dbg_loff as u64);
+      w64(mut h3, len(dw.line) as u64);
+      w32(mut h3, 0);
+      w32(mut h3, 0);
+      w64(mut h3, 1);
+      w64(mut h3, 0);
+      let mut hi4: usize = 0;
+      while hi4 < h3.b.len() {
+        out.push(h3.b.get(hi4).get());
+        hi4 = hi4 + 1;
+      }
+    };
   }
   // patch the ehdr's section fields (e_shoff 40, e_shentsize 58,
   // e_shnum 60, e_shstrndx 62 — LE u16/u64 over the base bytes)
@@ -383,8 +467,8 @@ pub fn elf_static_syms_w(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms:
   out.set(47, (shoff >> 56 & 255) as u8);
   out.set(58, 64);
   out.set(59, 0);
-  out.set(60, if len(dwarf) > 0 {
-    6
+  out.set(60, if has_dbg {
+    8
   } else {
     5
   });
@@ -598,8 +682,7 @@ fn elf_code_off(pool_len: usize, bsssz: i64) -> i64 {
 // five section headers)
 pub fn elf_static_syms_d(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[NativeSym], dfns: Vec[DwarfFn]) -> Result[[]u8, string] {
   if dfns.len() == 0 {
-    let ev: Vec[u8] = Vec.default();
-  return elf_static_syms_w(machine, code, pool, bsssz, syms, ev.items());
+    return elf_static_syms_w(machine, code, pool, bsssz, syms, empty_dwarf());
   }
   let base: i64 = ELF_BASE as i64 + elf_code_off(len(pool), bsssz);
   let mut shifted: Vec[DwarfFn] = Vec.default();
@@ -611,5 +694,5 @@ pub fn elf_static_syms_d(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms:
       fi = fi + 1;
     }
   };
-  return elf_static_syms_w(machine, code, pool, bsssz, syms, debug_line_bytes(shifted).items());
+  return elf_static_syms_w(machine, code, pool, bsssz, syms, debug_sections(shifted));
 }

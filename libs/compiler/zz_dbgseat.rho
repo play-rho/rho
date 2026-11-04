@@ -1,0 +1,29 @@
+// zz_dbgseat.rho — N1.d2 CUT 4's mint: the debug-lines seat's
+// fixture built by the self-hosted driver on the sequential mac
+// road with the knob on (the par road's ships carry no marks —
+// registered behind). Run by tools/dbg_lldb.sh; the artifact
+// parks at build/dbgseat/dbgseat.mac-arm64. argv-less: the ELF
+// twin mints to build/dbgseat/dbgseat.arm64 when RHO_DBGSEAT_ELF
+// rides the environment (the interpreter answers empty — the
+// wrapper's seat; both artifacts carry the same debug payload)
+use driver.build_native_os_d;
+use std.io;
+fn main() -> i32 {
+  match build_native_os_d("tests/ir/dbgseat.rho", "arm64", 1, true) {
+    Result.Err(e) => {
+      eprintf("dbgseat: {}\n", e);
+      return 1;
+    },
+    Result.Ok(img) => {
+      match io.write_file("build/dbgseat/dbgseat.mac-arm64", str_from_bytes(img, len(img) as i32)) {
+        Result.Err(e2) => {
+          eprintf("dbgseat: {}\n", e2);
+          return 1;
+        },
+        Result.Ok(_) => {
+          return 0;
+        },
+      }
+    },
+  }
+}

@@ -696,6 +696,17 @@ if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] ; then
     fi
 fi
 
+# ---- 17: the lldb debug seat (N1.d2 CUT 4 — the mac lane) -----------------------------
+# the debugger integration's own acceptance: breakpoints by fn
+# name AND by source line on a self-built child, the frame on
+# the source line. darwin/arm64 only (lldb rides the host), the
+# ELF roads behind the linux box
+if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] ; then
+    leg 17 "the lldb debug seat (N1.d2: breakpoints by name and by line)"
+    cap 120 ./tools/dbg_lldb.sh \
+        || fail "dbg_lldb (the debugger seat lost a pin — by-name/by-line/frame)"
+fi
+
 # ---- 16: the incremental pair (I-3's standing gate row) -------------------------------
 # inc-pair over the PARKED child: the byte law (cold == mint ==
 # hit) on two fixtures, the warm + record hit lines, the
@@ -715,4 +726,4 @@ fi
 
 echo
 echo "GATE GREEN: selftest + suites + self white-box + canary + fmt + \
-$count validated binaries + wasmtime corpus + full map + dump determinism + port map + self lexer parity + self parser parity + truncation fuzz + self checker types parity + docs structure + the native ring CI form + the incremental pair"
+$count validated binaries + wasmtime corpus + full map + dump determinism + port map + self lexer parity + self parser parity + truncation fuzz + self checker types parity + docs structure + the native ring CI form + the incremental pair + the lldb debug seat"

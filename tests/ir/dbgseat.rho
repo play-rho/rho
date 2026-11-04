@@ -1,0 +1,15 @@
+fn work(x: i32) -> i32 {
+  let a: i32 = x + 1;
+  let b: i32 = a * 3;
+  let c: i32 = b - 7;
+  return c;
+}
+fn main() -> i32 {
+  let mut acc: i32 = 0;
+  let mut i: i32 = 0;
+  while i < 5 {
+    acc = acc + work(i);
+    i = i + 1;
+  }
+  return acc;
+}

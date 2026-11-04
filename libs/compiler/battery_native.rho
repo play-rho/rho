@@ -138,6 +138,9 @@ use backends.native.isel_module_rt_amd64;
 use backends.native.isel_module_rt_wpg_amd64_sd;
 use backends.native.isel_module_rt_wpg_amd64_s;
 use backends.native.FnMarks;
+use backends.native.debug_sections;
+use backends.native.empty_dwarf;
+use backends.native.dwarf_present;
 use backends.native.FnLines;
 use ir.LineMark;
 use nbat_builders.panic_lanes_amd64;
@@ -1999,4 +2002,71 @@ test "N1.d2 CUT 3: the isel debug twin joins — marks armed per fn, the notes c
       };
     },
   }
+}
+
+test "N1.d2 CUT 4: the compile unit — abbrev, info, and the line span byte-pinned" {
+  // THE CU FAMILY: lldb indexes a line table only through a
+  // DW_TAG_compile_unit (DW_AT_name + DW_AT_stmt_list) — a bare
+  // .debug_line never reaches the file map. The minimal form:
+  // a 9-byte abbrev table, a 32-bit v2 CU naming the first
+  // source with the stmt list at 0, and the line span BYTE-IDENTICAL
+  // to the standalone emitter (the single-source law)
+  let mut n1: Vec[LineNote] = Vec.default();
+  n1.push(LineNote { off: 0, line: 3 });
+  let mut n2: Vec[LineNote] = Vec.default();
+  n2.push(LineNote { off: 4, line: 8 });
+  let mut fns: Vec[DwarfFn] = Vec.default();
+  fns.push(DwarfFn { addr: 100, file: "a/x.rho", notes: n1 });
+  fns.push(DwarfFn { addr: 200, file: "a/y.rho", notes: n2 });
+  let dw = debug_sections(fns);
+  // the abbrev: code 1, compile_unit(0x11), no children,
+  // name/string, stmt_list/data4, the pair terminator (0,0) and
+  // the TABLE terminator (the third zero — llvm ends a set only
+  // at an explicit code byte)
+  let ab = dw.abbrev;
+  assert(len(ab) == 10);
+  assert(ab[0] == 1 && ab[1] == 17 && ab[2] == 0);
+  assert(ab[3] == 3 && ab[4] == 8);
+  assert(ab[5] == 16 && ab[6] == 6);
+  assert(ab[7] == 0 && ab[8] == 0 && ab[9] == 0);
+  // the info: unit_length self-consistent, version 2, abbrev
+  // offset 0, addr size 8, then the DIE — code 1, the name, the
+  // stmt list at 0
+  let inf = dw.info;
+  let ul = inf[0] as usize | (inf[1] as usize) << 8 | (inf[2] as usize) << 16 | (inf[3] as usize) << 24;
+  assert(ul + 4 == len(inf));
+  assert(inf[4] == 2 && inf[5] == 0);
+  assert(inf[6] == 0 && inf[7] == 0 && inf[8] == 0 && inf[9] == 0);
+  assert(inf[10] == 8);
+  assert(inf[11] == 1);
+  let want = "a/x.rho";
+  let mut i: usize = 0;
+  while i < len(want) {
+    if inf[12 + i] != want[i] {
+      panic("the CU name byte " + format("{}", i as i64) + " drifted");
+    }
+    i = i + 1;
+  }
+  // stmt_list data4 = 0 (the one and only line table)
+  assert(inf[12 + len(want)] == 0);
+  assert(inf[13 + len(want)] == 0 && inf[14 + len(want)] == 0 && inf[15 + len(want)] == 0 && inf[16 + len(want)] == 0);
+  // the line span: byte-identical to the standalone emitter
+  let lv = debug_line_bytes(fns);
+  let lvi = lv.items();
+  let ln = dw.line;
+  assert(len(ln) == len(lvi));
+  {
+    let mut j: usize = 0;
+    while j < len(ln) {
+      if ln[j] != lvi[j] {
+        panic("the line span drifted at byte " + format("{}", j as i64));
+      }
+      j = j + 1;
+    }
+  };
+  // the empty form: no spans, no seating
+  let ed = empty_dwarf();
+  assert(len(ed.abbrev) == 0 && len(ed.info) == 0 && len(ed.line) == 0);
+  assert(!dwarf_present(ed));
+  assert(dwarf_present(dw));
 }
