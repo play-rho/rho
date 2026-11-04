@@ -25,6 +25,19 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 124, part 8 (2026-11-05, late): the macho __DWARF seat lands — the writers' half's first arm (empty payload byte-identical, the knob's law whole)
+
+macho_static_syms_w: the impl form (the public fn delegating
+with an empty vec — one body, no copy), the __DWARF segment
+after __LINKEDIT at the page-rounded file end, read-only and
+outside the ad-hoc signature's hashed band, one __debug_line
+section. battery_macho's twenty-sixth row holds the law whole:
+the empty-vec twin BYTE-IDENTICAL to the plain road, the payload
+growing the image with ncmds counting the command (the header's
+hardcoded twelve was the flight's own find — sizeofcmds was
+already dynamic). The ELF twin and the driver threading stay
+the registered remainder.
+
 ### Session 124, part 7 (2026-11-05): the debug chain composes — battery_debug's own band; fmt's superlinearity closed at the root (31x)
 
 The chain end-to-end in one row: source lowered with the DEBUG

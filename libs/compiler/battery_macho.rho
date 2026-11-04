@@ -4,6 +4,11 @@
 // proof (the demo payload exec'd directly on the darwin host) is
 // tools/native_smoke.sh's mac leg — a shell leg, like the ELF demos.
 use backends.native.macho_static;
+use backends.native.macho_static_syms;
+use backends.native.macho_static_syms_w;
+use backends.native.NativeSym;
+use std.collections.Vec;
+use std.io;
 use backends.native.demo_exit_mac_arm64;
 use backends.native.MACHO_PAGE;
 use std.hash.sha256;
@@ -1193,4 +1198,63 @@ test "macho: the one-pool law dedups a printed-and-literal string" {
   assert(mop_count(a, "shared-ZQ71") == 1);
   assert(mop_count(a, "printonly-AA71") == 1);
   assert(mop_count(a, "litonly-BB71") == 1);
+}
+
+test "macho: the __DWARF segment seats under the knob — present with payload, absent byte-identical" {
+  // N1.d2 CUT 3's writers' half: an empty dwarf vec rides the
+  // historical road BYTE-FOR-BYTE (the segment command absent,
+  // the file never past the signature page); a payload seats
+  // __DWARF after __LINKEDIT — the command stream grows, the
+  // fixpoint moves text_off/le_off, the debug bytes land at the
+  // page-rounded file end
+  let code: []u8 = make([]u8, 16, 0);
+  let mut syms: Vec[NativeSym] = Vec.default();
+  syms.push(NativeSym { off: 0, name: "main" });
+  // a two-note dwarf body (the emitter's own bytes, pinned by
+  // battery_native's row — here just a distinctive payload)
+  let mut dv: Vec[u8] = Vec.default();
+  dv.push(7);
+  dv.push(7);
+  let dvs = dv.items();
+  let plain1 = match macho_static_syms(code, syms) {
+    Result.Ok(b) => b,
+    Result.Err(e) => {
+      panic("plain: " + e);
+    },
+  };
+  let plain2 = match macho_static_syms_w(code, syms, make([]u8, 0, 0)) {
+    Result.Ok(b) => b,
+    Result.Err(e) => {
+      panic("empty-dwarf: " + e);
+    },
+  };
+  if len(plain1) != len(plain2) {
+    panic("the empty-dwarf road is not byte-identical in length");
+  }
+  let mut ei: usize = 0;
+  while ei < len(plain1) {
+    if plain1[ei] != plain2[ei] {
+      panic("the empty-dwarf road drifted at byte " + format("{}", ei as i64));
+    }
+    ei = ei + 1;
+  }
+  let dbg = match macho_static_syms_w(code, syms, dvs) {
+    Result.Ok(b) => b,
+    Result.Err(e) => {
+      panic("dwarf: " + e);
+    },
+  };
+  // the image grew: the command stream (72 + 80) + the page pad
+  // + the payload — and the payload's LAST TWO BYTES are ours
+  if len(dbg) <= len(plain1) {
+    panic("the debug image did not grow");
+  }
+  if dbg[len(dbg) - 2] != 7 || dbg[len(dbg) - 1] != 7 {
+    panic("the payload did not land at the file tail");
+  }
+  // the plain road's leading 32 bytes (the header) hold in the
+  // debug road: ncmds grew by one, so only the size fields move
+  if dbg[16] as i64 != plain1[16] as i64 + 1 {
+    panic("ncmds did not grow by exactly one");
+  }
 }

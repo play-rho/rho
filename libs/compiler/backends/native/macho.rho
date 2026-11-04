@@ -148,7 +148,7 @@ pub fn demo_exit_mac_arm64() -> []u8 {
 // battery's own law), a real table rides __LINKEDIT between the
 // function-starts blob and the signature (INSIDE the hashed
 // [0, sig_off) — the self-sign's pages carry it whole)
-fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64, symoff: i64, nsyms: i64, stroff: i64, strsize: i64, dico_off: i64) -> W {
+fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64, symoff: i64, nsyms: i64, stroff: i64, strsize: i64, dico_off: i64, dbg_off: i64, dbg_len: i64) -> W {
   let w = W { b: Vec.default() };
   let vmsz = le_off;
   // LC_SEGMENT_64 __PAGEZERO (4 GiB guard, nothing mapped)
@@ -171,6 +171,28 @@ fn macho_cmds(code: []u8, text_off: i64, le_off: i64, le_len: i64, sig_off: i64,
   // LC_SEGMENT_64 __LINKEDIT: the symbol table, the string
   // table, the signature area, R only
   macho_seg(mut w, "__LINKEDIT", TEXT_BASE + vmsz, le_len, le_off, le_len, 1, 1, 0);
+  // N1.d2 CUT 3's writers' half: __DWARF after __LINKEDIT (the
+  // page-rounded end — dyld maps whole pages), R only, OUTSIDE
+  // the ad-hoc signature's hashed band (the superblob hashes to
+  // the signature's own pages; the debug bytes past it are
+  // read-only data, legally unhashed). dbg_len 0 = the command
+  // absent and the image byte-identical to the default road
+  if dbg_len > 0 {
+    let dvmsz = (dbg_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
+    macho_seg(mut w, "__DWARF", TEXT_BASE + vmsz + le_len, dvmsz, dbg_off, dbg_len, 1, 1, 1);
+    cstr16(mut w, "__debug_line");
+    cstr16(mut w, "__DWARF");
+    w64le(mut w, TEXT_BASE + vmsz + le_len);
+    w64le(mut w, dbg_len);
+    w32le(mut w, dbg_off);
+    w32le(mut w, 0);
+    w32le(mut w, 0);
+    w32le(mut w, 0);
+    w32le(mut w, 0);
+    w32le(mut w, 0);
+    w32le(mut w, 0);
+    w32le(mut w, 0);
+  }
   // LC_SYMTAB (N1.d1: real when the build carries fns — local
   // N_SECT nlist_64 rows, sect 1 = __text; dyld's own parse)
   w32le(mut w, 2);
@@ -286,6 +308,17 @@ pub fn macho_static(code: []u8) -> Result[[]u8, string] {
 // it). An EMPTY syms list keeps the historical empty-symtab
 // image byte-identical (the demo batteries' own law)
 pub fn macho_static_syms(code: []u8, syms: Vec[NativeSym]) -> Result[[]u8, string] {
+  let ev: Vec[u8] = Vec.default();
+  let empty: []u8 = ev.items();
+  return macho_static_syms_w(code, syms, empty);
+}
+// the impl (N1.d2 CUT 3's writers' half): an EMPTY dwarf vec is
+// the historical road byte-for-byte (the __DWARF command absent,
+// the file never extends past the signature page); a payload
+// seats the __DWARF segment after __LINKEDIT at the page-rounded
+// file end — read-only, outside the ad-hoc signature's hashed
+// band, the debug bytes legal-unhashed
+pub fn macho_static_syms_w(code: []u8, syms: Vec[NativeSym], dwarf: []u8) -> Result[[]u8, string] {
   if len(code) == 0 {
     return Result.Err("macho: empty code image");
   }
@@ -296,7 +329,7 @@ pub fn macho_static_syms(code: []u8, syms: Vec[NativeSym]) -> Result[[]u8, strin
   let code_len: i64 = len(code) as i64;
   let mut text_off: i64 = 32;
   let mut le_off: i64 = MACHO_PAGE;
-  let mut cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8);
+  let mut cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, len(dwarf) as i64);
   let mut guard: i64 = 0;
   while guard < 8 {
     // page-aligned (was align4): the entry image's far-pair notes
@@ -309,7 +342,7 @@ pub fn macho_static_syms(code: []u8, syms: Vec[NativeSym]) -> Result[[]u8, strin
     }
     text_off = want;
     le_off = (text_off + code_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
-    cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8);
+    cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, len(dwarf) as i64);
     guard = guard + 1;
   }
   // the symbol seat's own layout: symtab at le_off+8 (16-byte
@@ -359,7 +392,7 @@ pub fn macho_static_syms(code: []u8, syms: Vec[NativeSym]) -> Result[[]u8, strin
   // the kernel killed the exec at the signature check (small
   // images fit inside the 16KiB rounding slack and masked it)
   let le_len: i64 = (sig_off - le_off + sb_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
-  cmds = macho_cmds(code, text_off, le_off, le_len, sig_off, symoff, nsyms, stroff, strsize, dico_off);
+  cmds = macho_cmds(code, text_off, le_off, le_len, sig_off, symoff, nsyms, stroff, strsize, dico_off, le_off + le_len, len(dwarf) as i64);
   // the image head: header + commands + code, padded to the page
   let mut out: Vec[u8] = Vec.default();
   // the header
@@ -368,7 +401,13 @@ pub fn macho_static_syms(code: []u8, syms: Vec[NativeSym]) -> Result[[]u8, strin
   w32le(mut h, CPU_TYPE_ARM64 as i64);
   w32le(mut h, 0);
   w32le(mut h, MH_EXECUTE as i64);
-  w32le(mut h, 12);
+  // ncmds: the historical twelve + the __DWARF segment when a
+  // payload rides (CUT 3's own law — the header counts it)
+  w32le(mut h, 12 + (if len(dwarf) > 0 {
+    1
+  } else {
+    0
+  }));
   w32le(mut h, cmds.b.len() as i64);
   w32le(mut h, MH_FLAGS_DEFAULT as i64);
   w32le(mut h, 0);
@@ -544,6 +583,19 @@ pub fn macho_static_syms(code: []u8, syms: Vec[NativeSym]) -> Result[[]u8, strin
   let file_end = le_off + le_len;
   while out.len() as i64 < file_end {
     out.push(0);
+  }
+  // N1.d2 CUT 3: the __DWARF payload at the segment's own
+  // page-aligned file off (the segment command above already
+  // names it; the pad to the page, then the bytes whole)
+  if len(dwarf) > 0 {
+    while out.len() as i64 < le_off + le_len {
+      out.push(0);
+    }
+    let mut di: usize = 0;
+    while di < len(dwarf) {
+      out.push(dwarf[di]);
+      di = di + 1;
+    }
   }
   return Result.Ok(out.items());
 }

@@ -1015,6 +1015,22 @@ and `intrinsics.native` (D6).
       THE FLIGHT'S SECOND FIND: the emitter's unit_length had
       subtracted 4 twice (the first fixture pin had encoded the
       bug — both re-pinned whole).]
+      [THE MACHO SEAT LANDED session 124 (2026-11-05, late):
+      macho_static_syms_w — the writers' half's first arm. The
+      impl form (macho_static_syms delegates with an empty vec —
+      ONE body, no copy): an empty payload is the historical
+      road BYTE-FOR-BYTE (battery_macho's twenty-sixth row proves
+      it — the empty-vec twin length-and-byte-compared against
+      the plain road); a payload seats LC_SEGMENT_64 __DWARF
+      after __LINKEDIT at the page-rounded file end — read-only,
+      outside the ad-hoc signature's hashed band (the superblob
+      hashes to the signature's own pages; debug bytes past them
+      are legally unhashed), one 80-byte __debug_line section,
+      ncmds counted (the header's hardcoded twelve was the
+      flight's find — sizeofcmds was already dynamic). THE ELF
+      TWIN + the driver threading (DEBUG:1 through the request
+      vocabulary, the marks to the isels, the fn starts beside
+      the notes) stay the registered remainder.]
 
 ### N1.isl-lane (registered 2026-10-31, session 105): the lane-0 form law fires on an i64 shift at tree scale — every native child is born corrupt in the immediate cascade
 
