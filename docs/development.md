@@ -151,11 +151,16 @@ hand (or with the guard row `D3`, once it lands).
 The measured taxes and the standing decisions, so the next review
 does not re-derive them:
 
-- **fmt is superlinear in file size** (re-measured): 8.3k → 2.8s,
-  12.3k → 7.8s, 17.0k → 12.6s. Every edit/fmt cycle on a monolith
-  pays it — the split repayment is real money, and the sizes are
-  re-checked at each cut (`wc -l` over the tree, worst offenders
-  first).
+- **fmt is superlinear in file size** (re-measured 2026-11-04,
+  session 124: REPAID at working sizes): the 2026-10-14 numbers
+  (8.3k → 2.8s, 12.3k → 7.8s, 17.0k → 12.6s) no longer hold —
+  the interpreter's perf arcs pulled the constants down ~200x;
+  today 79.5k → 0.04s, 91.3k → 0.10s, 321.7k (par.rho, the
+  tree's largest) → 0.91s. A mild superlinear tail remains
+  (4x size ≈ 9-22x wall between the tiers) but no edit/fmt
+  cycle pays a visible tax at any file the tree carries — the
+  split repayment is no longer urgent money; keep re-checking at
+  each cut (`wc -l` worst offenders first).
 - **The kernel-surface inventory gap (the k.strequal class)**: a
   wasm kernel fn with no native-lane test row is a SILENTLY
   missing native rt fn — linux refused string equality at the
