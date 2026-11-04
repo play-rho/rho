@@ -25,6 +25,45 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 124 (2026-11-04): W.rm's store half lands — the mint sweep (§4's registered-but-unbuilt law), the both-roads remove seat, and the struct-return reseat found and registered
+
+The uncommitted tree opened the session (out.txt's overdue
+476/476 sync — verified byte-identical against a fresh run, and
+the rcrm-bank's 9.8 MiB of raw dumps retired; the findings stay
+banked in the session-119 record, the prototypes stay tagged).
+The row's work: THE MINT SWEEP. The store's rows key on content,
+so every source edit orphans the superseded row's files — the
+record, its wv_ twin, its rw_ sidecar — and nothing removed
+them. The manifest's schema moves 6→7, the header carrying the
+mint's own coarse (the old-side anchor for re-deriving dead
+sidecar paths); the sweep retires every path the old manifest
+anchored that the new rows no longer own, through std.process
+.unlink — which now answers on BOTH roads: the native roads'
+k.unlink interception unchanged (the body is dead code,
+reachability prunes it — the argv-externs' precedent), the
+wasm-road plain body delegating to the preview1 twin (proven
+live: unlink=0 file-gone on the interpreter, and the native
+probe build + exec green with the extern pruned at isel).
+battery_inc's ninth row is the witness (the plan's shape, one
+real removal against a kept live trio, the coarse-change arm).
+THE FLIGHT'S OWN FIND, kept honest: the first cut returned an
+IncRead struct by value and the gated-read row trapped OOB at
+entry through inc_row_map (Vec.get → retain on garbage, 17
+pages, RHO_TRAP_DEBUG's path); standalone probes of the same
+shape run green — the corruption is module-scale-dependent.
+The landed shape keeps HEAD's Vec-returning rows-reader and
+adds a scalar coarse walk; the reseat registers OPEN behind
+feb68e3's ret-seats family. TIERS: battery_inc 9/9, irser 9/9,
+ckcache 17/17, selftest 2285/0, suites 476/476 (out.txt
+HOLDS), wasm-validate green on the rebuilt modules, fmt
+canonical; vtag re-keyed 7629568997049732865 →
+14084201699323567464, the store wiped (schema 7's plain-miss
+law). The child-mint flights (inc-pair, parkdiff) wait on the
+next child window — ships_sweep.sh stays the belt; the par
+waves' per-record unlink and the asm-fragment index row ride
+with them.
+
+
 ### Session 123 (2026-11-04): THE OPEN TAIL CLOSED THE SAME NIGHT — mac65's one-word cure (the stamp is not an address); the free-list theory was the bisect's confound
 
 The mac65 open tail closed inside the hour. The bisect named

@@ -11,6 +11,7 @@ extern "wasi_snapshot_preview1" "args_sizes_get" : fn(i32, i32) -> i32;
 extern "wasi_snapshot_preview1" "args_get" : fn(i32, i32) -> i32;
 extern "wasi_snapshot_preview1" "environ_sizes_get" : fn(i32, i32) -> i32;
 extern "wasi_snapshot_preview1" "environ_get" : fn(i32, i32) -> i32;
+extern "wasi_snapshot_preview1" "path_unlink_file" : fn(i32, i32, i32) -> i32;
 extern "wasi_snapshot_preview1" "proc_exit" : fn(i32);
 use std.collections.Vec;
 // the stdio handle set (io_read/io_write's fd lanes)
@@ -124,7 +125,24 @@ fn native_mkdir(path: string, mode: i32) -> i64 {
   return -1;
 }
 fn native_unlink(path: string) -> i64 {
-  return -1;
+  // the wasm road's own seat: the preview1 twin (the interpreter's
+  // host_path_op and wasmtime both answer). The native roads never
+  // reach this body — every call site is intercepted at the lower
+  // into the k.unlink syscall (the anchor law above) and
+  // reachability prunes the fn whole. 0 on success, the negated
+  // WASI errno on failure (this road's raw -errno form; -1 stays
+  // the no-seat answer, which the extern cannot produce here)
+  let mut pb = make([]u8, len(path) as i32 + 8, 0);
+  let mut i: usize = 0;
+  while i < len(path) {
+    pb[i] = path[i] as u8;
+    i = i + 1;
+  }
+  let rc = path_unlink_file(3, slice_ptr(pb), i as i32);
+  if rc == 0 {
+    return 0;
+  }
+  return -(rc as i64);
 }
 // the host's run-dispatch row (-1 = no native exec lane: the
 // wasm road, the interpreter, any host without a seat; 0 =

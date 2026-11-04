@@ -853,13 +853,18 @@ test "irser: the manifest row round-trips its edge lists (I-5 cut 1: schema 2, o
   let mut rows: Vec[IncRow] = Vec.default();
   rows.push(IncRow { nkey: "tests/eq/hash_law_test.rho.main", sdig: 42, rpath: "build/inc/rec_deadbeef", rsum: 7, sname: "main", planes: planes0, ldig: 9, touched: touched0, ordn: 7, edges: edges0, fdigs: fdigs0, lits: lits0, flags: flags0, eqs: eqs0, hsh: hsh0 });
   rows.push(IncRow { nkey: "empty", sdig: 1, rpath: "rec_x", rsum: 2, sname: "e", planes: Vec.default(), ldig: 3, touched: Vec.default(), ordn: 0, edges: Vec.default(), fdigs: Vec.default(), lits: Vec.default(), flags: Vec.default(), eqs: Vec.default(), hsh: Vec.default() });
-  let body = par.inc_manifest_body(4, 111, 222, rows);
+  let body = par.inc_manifest_body(4, 111, 222, 333, rows);
   let fenced = driver.fence_build(body);
   let fv = fenced.items();
   let txt = str_from_bytes(fv, fenced.len() as i32);
   let back = par.inc_manifest_parse(txt);
   if back.len() != 2 {
     panic("row count " + format("{}", back.len() as i64));
+  }
+  // schema 7: the mint's coarse rides the header (the sweep's
+  // old-side anchor) — the peek walk reads it back alone
+  if par.inc_manifest_coarse(txt) != 333 {
+    panic("manifest coarse drifted");
   }
   let b0 = back.get(0).get();
   if b0.nkey != "tests/eq/hash_law_test.rho.main" || b0.sdig != 42 || b0.rsum != 7 || b0.sname != "main" || b0.ldig != 9 || b0.ordn != 7 {

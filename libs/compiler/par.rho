@@ -196,6 +196,7 @@ use std.wasm;
 use std.io;
 use std.hash.fnv1a64;
 use std.process.mkdir;
+use std.process.unlink;
 use fmt;
 use fmt.g17;
 // the fork-parallel native build's knob (cut 2a of the
@@ -2804,7 +2805,27 @@ pub fn build_native_os_par(path: string, arch: string, mac: i32, park: i32, inc:
                       }
                       ri4 = ri4 + 1;
                     }
-                    inc_manifest(park2, rw_warm, rw_findig, rw_mrows);
+                    // the mint sweep (§4's law): capture what
+                    // the OLD manifest anchored before the write
+                    // retires it (one text, both walks), then
+                    // retire every path the new rows no longer
+                    // own — the count rides stderr beside the
+                    // mint's own printers
+                    let old_txt = match io.read_file("build/inc/manifest") {
+                      Result.Ok(t) => {
+                        t
+                      },
+                      Result.Err(_) => {
+                        ""
+                      },
+                    };
+                    let old_rows = inc_manifest_parse(old_txt);
+                    let old_coarse = inc_manifest_coarse(old_txt);
+                    inc_manifest(park2, rw_warm, rw_findig, rw_coarse, rw_mrows);
+                    let swept = inc_store_sweep(old_rows, old_coarse, rw_mrows, rw_coarse);
+                    if swept > 0 {
+                      eprintf("native: inc store swept {} rows\n", swept as i64);
+                    }
                   }
                 },
               }
@@ -5290,18 +5311,20 @@ fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Vec[Ir
 // later shorter rewrite fences its own stale tail
 // the manifest's body builder (I-5 cut 1, extracted for the
 // battery's zero-I/O round-trip: rows -> body -> fence -> parse)
-pub fn inc_manifest_body(park: i32, warm: u64, fin: u64, rows: Vec[IncRow]) -> Vec[u8] {
+pub fn inc_manifest_body(park: i32, warm: u64, fin: u64, coarse: u64, rows: Vec[IncRow]) -> Vec[u8] {
   let mut body: Vec[u8] = Vec.default();
-  // schema 6 (I-5 cut 4b-2): the rows grow their per-fn SHAPE
-  // FLAGS (bit0 = takes_box, the stub's own tramp seat) over
-  // 4b-1's post-pool fdigs and 4a's literal lists — the reader
-  // refuses older schemas whole (a silent re-mint, the store's
-  // own miss law)
-  ser_u8(mut body, 6);
+  // schema 7 (the mint sweep): the header carries the mint's own
+  // COARSE — the fold that keyed the sidecars beside the records
+  // — so a later mint can re-derive the dead sidecar paths it
+  // retires (§4's registered-but-unbuilt law); the reader refuses
+  // older schemas whole (a silent re-mint, the store's own miss
+  // law)
+  ser_u8(mut body, 7);
   ser_u64(mut body, INC_VTAG);
   ser_i32(mut body, park);
   ser_u64(mut body, warm);
   ser_u64(mut body, fin);
+  ser_u64(mut body, coarse);
   ser_u32(mut body, rows.len() as u32);
   let mut ri: usize = 0;
   while ri < rows.len() {
@@ -5391,8 +5414,8 @@ pub fn inc_manifest_body(park: i32, warm: u64, fin: u64, rows: Vec[IncRow]) -> V
   return body;
 }
 // the write (the body under the shared fence, beside the artifact)
-pub fn inc_manifest(park: i32, warm: u64, fin: u64, rows: Vec[IncRow]) {
-  let body = inc_manifest_body(park, warm, fin, rows);
+pub fn inc_manifest(park: i32, warm: u64, fin: u64, coarse: u64, rows: Vec[IncRow]) {
+  let body = inc_manifest_body(park, warm, fin, coarse, rows);
   let bv = body.items();
   let mut f: Vec[u8] = Vec.default();
   ser_u32(mut f, body.len() as u32);
@@ -5409,6 +5432,119 @@ pub fn inc_manifest(park: i32, warm: u64, fin: u64, rows: Vec[IncRow]) {
     },
     Result.Ok(_) => {},
   }
+}
+
+
+// ---- the mint sweep (§4's registered-but-unbuilt law) ----------------
+// The store's rows key on CONTENT (name ‖ source digest ‖ vtag ‖
+// the interface coarse), so a source edit orphans the superseded
+// row's files — the record, its wave-seat twin, its rewrite
+// sidecar — and nothing removed them (the registered litter
+// class; ships_sweep.sh holds the SHIPS, never the store). The
+// sweep runs at the mint's close: every path the OLD manifest
+// anchored that the NEW rows no longer own is dead and unlinks
+// through the remove seat (k.unlink on the native roads, the
+// preview1 twin on wasm — std.process's both-roads law). The asm
+// fragments stay out (their key folds the live names digest the
+// manifest never carried; an index row is their registered
+// seat).
+// the record/wave-seat content hex: one fold, the rec_ and wv_
+// prefixes share it (the seats' own law — I-7's key is the
+// record's key)
+fn inc_row_hex(nkey: string, sdig: u64, coarse: u64) -> string {
+  let mut kb: Vec[u8] = Vec.default();
+  ser_str(mut kb, nkey);
+  ser_u64(mut kb, sdig);
+  ser_u64(mut kb, INC_VTAG);
+  ser_u64(mut kb, coarse);
+  let kv = kb.items();
+  return inc_hex16(fnv1a64(kv));
+}
+// the sidecar's own hex: the same fold plus the u8(1) suffix
+// byte (the rw_ write seat's own form)
+fn inc_sidecar_hex(nkey: string, sdig: u64, coarse: u64) -> string {
+  let mut kb: Vec[u8] = Vec.default();
+  ser_str(mut kb, nkey);
+  ser_u64(mut kb, sdig);
+  ser_u64(mut kb, INC_VTAG);
+  ser_u64(mut kb, coarse);
+  ser_u8(mut kb, 1);
+  let kv = kb.items();
+  return inc_hex16(fnv1a64(kv));
+}
+// every store path one manifest anchors: the derived trio plus
+// the row's own literal rpath (the belt: a row's claim and the
+// fold can never disagree within one vintage, but the sweep
+// retires BOTH)
+fn inc_anchored_paths(r: IncRow, coarse: u64, mut out: Vec[string]) -> Vec[string] {
+  let hex = inc_row_hex(r.nkey, r.sdig, coarse);
+  out.push("build/inc/rec_" + hex);
+  out.push("build/inc/wv_" + hex);
+  out.push("build/inc/rw_" + inc_sidecar_hex(r.nkey, r.sdig, coarse));
+  if len(r.rpath) > 0 {
+    out.push(r.rpath);
+  }
+  return out;
+}
+// the pure decision: the orphan set the sweep retires (old
+// minus new, deduped, order-stable — the battery's zero-I/O
+// row walks exactly this list)
+pub fn inc_sweep_plan(old_rows: Vec[IncRow], old_coarse: u64, new_rows: Vec[IncRow], new_coarse: u64) -> Vec[string] {
+  let mut live: Map[i32, string] = Map.default();
+  {
+    let mut ri: usize = 0;
+    while ri < new_rows.len() {
+      let mut ps: Vec[string] = Vec.default();
+      ps = inc_anchored_paths(new_rows.get(ri).get(), new_coarse, mut ps);
+      let mut pi: usize = 0;
+      while pi < ps.len() {
+        live.put(ps.get(pi).get(), 1);
+        pi = pi + 1;
+      }
+      ri = ri + 1;
+    }
+  };
+  let mut seen: Map[i32, string] = Map.default();
+  let mut out: Vec[string] = Vec.default();
+  let mut ri2: usize = 0;
+  while ri2 < old_rows.len() {
+    let mut ps2: Vec[string] = Vec.default();
+    ps2 = inc_anchored_paths(old_rows.get(ri2).get(), old_coarse, mut ps2);
+    let mut pi2: usize = 0;
+    while pi2 < ps2.len() {
+      let p = ps2.get(pi2).get();
+      match live.get(p) {
+        Option.Some(_) => {},
+        Option.None => {
+          match seen.get(p) {
+            Option.Some(_) => {},
+            Option.None => {
+              seen.put(p, 1);
+              out.push(p);
+            },
+          }
+        },
+      }
+      pi2 = pi2 + 1;
+    }
+    ri2 = ri2 + 1;
+  }
+  return out;
+}
+// the IO twin: retire the plan through the remove seat, counting
+// the real removals (an absent path is not an error — the plan
+// names files a mint may never have written; a refusal counts 0)
+pub fn inc_store_sweep(old_rows: Vec[IncRow], old_coarse: u64, new_rows: Vec[IncRow], new_coarse: u64) -> i32 {
+  let plan = inc_sweep_plan(old_rows, old_coarse, new_rows, new_coarse);
+  let mut n: i32 = 0;
+  let mut pi: usize = 0;
+  while pi < plan.len() {
+    if unlink(plan.get(pi).get()) == 0 {
+      n = n + 1;
+    }
+    pi = pi + 1;
+  }
+  return n;
 }
 // ---- I-2: THE TABLE REPLAY (warm-from-cache) -------------------------
 // The warm wave is a second full lower whose only product is the
@@ -6236,6 +6372,54 @@ pub fn inc_manifest_rows() -> Vec[IncRow] {
   };
   return inc_manifest_parse(txt);
 }
+// schema 7's header peek (the sweep's old-side anchor): the
+// mint's own coarse — the fold that keyed the sidecars this
+// store carries — read back ALONE, 0 on any refusal. A separate
+// walk by design: the rows' reader keeps its HEAD shape whole
+// (the struct-by-value return reseat is NOT a road this store
+// rides — the gated-read battery row trapped OOB through
+// inc_row_map the first time it flew)
+pub fn inc_manifest_coarse(txt: string) -> u64 {
+  let mut r = rd_new_v(txt);
+  let blen = rd_u32(mut r);
+  if r.err != "" || blen as usize + 12 != len(txt) {
+    return 0;
+  }
+  let mut hh: u64 = 14695981039346656037;
+  {
+    let mut i: usize = 0;
+    while i < blen as usize {
+      hh = (hh ^ txt[4 + i] as u64) * 1099511628211;
+      i = i + 1;
+    }
+  };
+  let mut tb: Vec[u8] = Vec.default();
+  ser_u64(mut tb, hh);
+  let tbv = tb.items();
+  {
+    let mut i: usize = 0;
+    while i < 8 {
+      if txt[4 + blen as usize + i] != tbv[i] {
+        return 0;
+      }
+      i = i + 1;
+    }
+  };
+  if rd_u8(mut r) != 7 {
+    return 0;
+  }
+  if rd_u64(mut r) != INC_VTAG {
+    return 0;
+  }
+  let _park = rd_i32(mut r);
+  let _warm = rd_u64(mut r);
+  let _fin = rd_u64(mut r);
+  let coarse = rd_u64(mut r);
+  if r.err != "" {
+    return 0;
+  }
+  return coarse;
+}
 // the fence + schema + rows over the manifest's whole text (the
 // battery's zero-I/O round-trip seat; the file read stays above)
 pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
@@ -6265,7 +6449,7 @@ pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
       i = i + 1;
     }
   };
-  if rd_u8(mut r) != 6 {
+  if rd_u8(mut r) != 7 {
     return Vec.default();
   }
   if rd_u64(mut r) != INC_VTAG {
@@ -6274,6 +6458,7 @@ pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
   let _park = rd_i32(mut r);
   let _warm = rd_u64(mut r);
   let _fin = rd_u64(mut r);
+  let _coarse = rd_u64(mut r);
   let n = rd_u32(mut r);
   let mut rows: Vec[IncRow] = Vec.default();
   let mut i2: u32 = 0;

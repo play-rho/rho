@@ -306,6 +306,51 @@ TODO items (in rough value order, none scheduled yet):
   accumulation measured ~hundreds of files per session, build/
   is ignored, `make clean` is the manual valve — hygiene, not
   correctness).
+      [THE SEAT + THE HARNESS SWEEP LANDED session 112/113
+      (std.process.unlink + k.unlink on all three native roads,
+      native103/104 rows; tools/ships_sweep.sh between families).
+      THE MINT SWEEP — §4's registered-but-unbuilt law — LANDED
+      session 124 (2026-11-04): the store's rows retire at the
+      mint's close. The manifest's schema moves 6→7, the header
+      carrying the mint's own COARSE (the fold that keyed the
+      sidecars — the old-side anchor a later mint needs to
+      re-derive the dead rw_ paths; old schemas are plain
+      misses, the store's own law); every path the OLD manifest
+      anchored that the NEW rows no longer own — the record,
+      its wv_ wave-seat twin, its rw_ sidecar twin, the row's
+      literal rpath as the belt — unlinks through std.process
+      .unlink, which now answers on BOTH roads (the native
+      roads' k.unlink interception unchanged; the wasm-road
+      plain body delegates to the preview1 twin — the body is
+      dead code on native by the interception law, reachability
+      prunes it, the argv-externs' own precedent). The asm
+      fragments stay out (their key folds the live names
+      digest; an index row is the registered follow-up).
+      battery_inc's ninth row is the witness: the plan's
+      order-stable shape, one real removal against a kept live
+      trio, and the coarse-change arm (a moved interface key
+      orphans every anchored path, live rows included — the
+      vintage law's mechanics pinned). THE FLIGHT'S OWN FIND,
+      registered: THE STRUCT-BY-VALUE RETURN RESEAT — the first
+      cut returned an IncRead { rows: Vec[IncRow], coarse } by
+      value and the gated-read row trapped OOB at entry
+      (_start → inc_frag_try → inc_row_map → Vec.get →
+      retain(garbage), 17 pages, RHO_TRAP_DEBUG's own path);
+      standalone probes of the same shape (16-field rows, both
+      the bound and the field-chain forms) run GREEN — the
+      corruption is scale-dependent, battery-module-sized only.
+      The landed shape keeps HEAD's rows-reader whole (the
+      Vec[IncRow] return) and adds a separate scalar walk
+      (inc_manifest_coarse) — the reseat itself stays
+      REGISTERED OPEN behind the ret-seats family (feb68e3's
+      row): a fn returning a struct whose fields carry
+      Vec[BigStruct] miscompiles the payload's rc at module
+      scale on the interpreted road; the repro needs the
+      battery's own module shape. REMAINING in this row: the
+      par waves' per-record unlink after the parent reads it
+      (the fork ships — native-child roads only; rides the next
+      child mint window, ships_sweep.sh the belt until then)
+      and the asm-fragment index row.]
 - [ ] **W.weak (0.3.x, additive) — WEAK REFERENCES LAND THE SPEC'S
   OWN PROMISE**: §1.1 has carried weak views since 0.1.0 — the
   block header's `wrc` at offset 4, the Drop-time negative
