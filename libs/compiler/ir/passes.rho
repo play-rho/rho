@@ -28,7 +28,119 @@ use model.IrBlock;
 use model.IrFunc;
 use model.block_new;
 use std.collections.Vec;
+use std.collections.Map;
 use std.collections.vec_of;
+use lower_state.LineMark;
+
+// ---- N1.d2 CUT 3: the marks' stream remap ------------------------------------------------
+//
+// The line sidecar's marks key the LOWER's inst ordinals, but
+// the stream is edited before the isel reads it — the pipeline
+// (fold deletes, tco drops the tail call), then the driver's
+// rewrite chain (the arg fixups INSERT fresh materializations).
+// THE ALIGNMENT LAW: every lower-emitted inst owns a FRESH vreg
+// (IrFunc.emit's own law — one dst per defining inst, never
+// reused), and the insertions mint fresh vregs too (the type-
+// file law's own walk), so dst identity is exact across every
+// edit: a post inst whose dst rides the pre snapshot is a
+// SURVIVOR at that seat, a snapshot dst absent from the post
+// stream was DELETED, a post dst the snapshot never saw is an
+// INSERTION. Order-preserving local edits make the two-cursor
+// greedy walk exact; a reorder or a reused dst breaks the law
+// and refuses BY NAME (never a guessed line).
+//
+// pre_dsts: the fn's inst dsts in walk order (blocks in id
+// order, insts in order — the isel walk's own law), snapshotted
+// at the lower's exit, before any edit. The remap: a mark owns
+// the first surviving inst at-or-after its `at`; a mark whose
+// whole region folded DROPS (the zero-width statement law, the
+// CUT-2 join's own), and marks collapsing onto one survivor
+// keep the LAST (the earlier statement owns nothing there).
+pub fn remap_line_marks(pre_dsts: Vec[i32], post: IrFunc, mut marks: Vec[LineMark]) -> string {
+  if marks.len() == 0 {
+    return "";
+  }
+  // the post stream's dst -> ordinal; a repeated dst is a broken
+  // invariant (never a fresh-vreg fn) — the walk's own guard
+  let mut seat: Map[i32, i32] = Map.default();
+  {
+    let mut bi: usize = 0;
+    let mut ord2: i32 = 0;
+    while bi < post.blocks.len() {
+      let b = post.blocks.get(bi).get();
+      let mut ii: usize = 0;
+      while ii < b.insts.len() {
+        let d = b.insts.get(ii).get().dst as i32;
+        if seat.has(d) {
+          return "remap: dst " + format("{}", d as i64) + " defined twice in the post stream (the fresh-vreg law broke)";
+        }
+        seat.put(d, ord2);
+        ord2 = ord2 + 1;
+        ii = ii + 1;
+      }
+      bi = bi + 1;
+    }
+  };
+  // the survivors: (pre ordinal, post ordinal), pre order —
+  // the post seats must ascend (an edit never reorders)
+  let mut so: Vec[i32] = Vec.default();
+  let mut sn: Vec[i32] = Vec.default();
+  {
+    let mut ord1: i32 = 0;
+    let mut pi: usize = 0;
+    while pi < pre_dsts.len() {
+      match seat.get(pre_dsts.get(pi).get()) {
+        Option.Some(n) => {
+          if sn.len() > 0 && n <= sn.get(sn.len() - 1).get() {
+            return "remap: the post stream reordered an inst (the alignment law's own guard)";
+          }
+          so.push(ord1);
+          sn.push(n);
+        },
+        Option.None => {},
+      }
+      ord1 = ord1 + 1;
+      pi = pi + 1;
+    }
+  };
+  // the remap itself — marks are at-ascending (the lower's own
+  // law); a cursor over the survivors walks them in one pass
+  let mut out: Vec[LineMark] = Vec.default();
+  let mut cur: usize = 0;
+  let mut mi: usize = 0;
+  while mi < marks.len() {
+    let m = marks.get(mi).get();
+    if mi > 0 && m.at <= marks.get(mi - 1).get().at {
+      return "remap: a mark's ordinal broke the lower's ascending law";
+    }
+    while cur < so.len() && so.get(cur).get() < m.at as i32 {
+      cur = cur + 1;
+    }
+    if cur < so.len() {
+      let nat = sn.get(cur).get();
+      let n = out.len();
+      if n > 0 && out.get(n - 1).get().at as i32 == nat {
+        // collapsed onto the same survivor: the earlier mark's
+        // region folded whole — the last of the run wins
+        out.set(n - 1, LineMark { at: nat as u32, line: m.line });
+      } else {
+        out.push(LineMark { at: nat as u32, line: m.line });
+      }
+    }
+    // past the last survivor: the trailing region folded — the
+    // mark owns nothing and drops
+    mi = mi + 1;
+  }
+  marks.clear();
+  {
+    let mut oi: usize = 0;
+    while oi < out.len() {
+      marks.push(out.get(oi).get());
+      oi = oi + 1;
+    }
+  };
+  return "";
+}
 // ---- the pass table ---------------------------------------------------------------------
 pub fn run_pass(name: string, f: IrFunc) -> Result[IrFunc, string] {
   if name == "fold" {

@@ -135,3 +135,4 @@ pub use passes.tco_func;
 pub use passes.concat_flat;
 pub use passes.escape_func;
 pub use passes.pass_names;
+pub use passes.remap_line_marks;

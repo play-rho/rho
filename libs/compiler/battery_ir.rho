@@ -36,6 +36,12 @@ use comptime;
 use ir;
 use ir.assign_es;
 use ir.LineMark;
+use ir.IrTy;
+use ir.IrOp;
+use ir.Inst;
+use ir.IrFunc;
+use ir.IrBlock;
+use ir.Term;
 use ir.WDelta;
 use ir.SDelta;
 use ir.CDelta;
@@ -829,5 +835,227 @@ test "N1.d2 CUT 1: the lower's line sidecar — per-statement marks, ordinal-key
       }
       panic("no main");
     },
+  }
+}
+test "N1.d2 CUT 3: the marks' stream remap — dst-identity through fold, the zero-width and collapse laws" {
+  // THE ALIGNMENT ROW (the driver threading's own law): the
+  // marks key the lower's ordinals; the pipeline edits the stream
+  // before the isel reads it. The dst snapshot (the lower's
+  // fresh-vreg law) realigns them: a mark owns the first
+  // survivor at-or-after its at, a folded-whole statement's mark
+  // collapses into the NEXT (the last of the run wins — the
+  // insts there belong to the later statement), and a fully
+  // folded tail drops (the zero-width statement law).
+  let src = "fn aux(x: i32) -> i32 {\n  return x + 1;\n}\nfn main() -> i32 {\n  let a: i32 = 1 + 2;\n  let b: i32 = aux(a);\n  let c: i32 = 3 + 4;\n  let d: i32 = aux(c);\n  return b + d;\n}\n";
+  match check.check_src(src) {
+    Result.Err(e) => {
+      panic("check: " + e);
+    },
+    Result.Ok(ck) => {
+      let mut d: usize = 0;
+      while d < ck.g.root.pf.decls.len() {
+        let dd = ck.g.root.pf.decls.get(d).get();
+        if dd.kind == NodeKind.Fn && dd.name == "main" {
+          let ls = ir.assign_layouts(ck);
+          let es = ir.assign_es(ck);
+          let mut marks: Vec[LineMark] = Vec.default();
+          let mut wl: Vec[WDelta] = Vec.default();
+          let mut sl: Vec[SDelta] = Vec.default();
+          let mut cl: Vec[CDelta] = Vec.default();
+          let mut el: Vec[EDelta] = Vec.default();
+          let nl = ir.newline_offsets(src);
+          match ir.lower_fn_all_t2_d(ck, ls, es, ck.g.root, dd, false, false, mut wl, mut sl, mut cl, mut el, nl, true, mut marks) {
+            Result.Err(e2) => {
+              panic("lower: " + e2);
+            },
+            Result.Ok(fs) => {
+              if marks.len() != 5 {
+                panic("pre marks " + format("{}", marks.len() as i64) + ", want 5");
+              }
+              // the dst snapshot — the lower's stream keyed before
+              // any edit (the alignment law's own input)
+              let mut dseq: Vec[i32] = Vec.default();
+              {
+                let f0 = fs.get(0).get();
+                let mut bi: usize = 0;
+                while bi < f0.blocks.len() {
+                  let b0 = f0.blocks.get(bi).get();
+                  let mut ii: usize = 0;
+                  while ii < b0.insts.len() {
+                    dseq.push(b0.insts.get(ii).get().dst as i32);
+                    ii = ii + 1;
+                  }
+                  bi = bi + 1;
+                }
+              };
+              // THE IDENTITY LAW: no edits — the marks ride whole
+              let mut idm: Vec[LineMark] = Vec.default();
+              {
+                let mut i2: usize = 0;
+                while i2 < marks.len() {
+                  idm.push(marks.get(i2).get());
+                  i2 = i2 + 1;
+                }
+              };
+              let ide = ir.remap_line_marks(dseq, fs.get(0).get(), mut idm);
+              if ide != "" {
+                panic("identity remap: " + ide);
+              }
+              if idm.len() != marks.len() {
+                panic("identity remap dropped marks (" + format("{}", idm.len() as i64) + " of " + format("{}", marks.len() as i64) + ")");
+              }
+              {
+                let mut i3: usize = 0;
+                while i3 < marks.len() {
+                  if idm.get(i3).get().at != marks.get(i3).get().at || idm.get(i3).get().line != marks.get(i3).get().line {
+                    panic("identity remap moved mark " + format("{}", i3 as i64));
+                  }
+                  i3 = i3 + 1;
+                }
+              };
+              // THE FOLD REMAP: the const statements fold whole;
+              // the two calls and the closing bin survive
+              match ir.run_pass("fold", fs.get(0).get()) {
+                Result.Err(e4) => {
+                  panic("fold: " + e4);
+                },
+                Result.Ok(_) => {
+                  let re = ir.remap_line_marks(dseq, fs.get(0).get(), mut marks);
+                  if re != "" {
+                    panic("fold remap: " + re);
+                  }
+                  // lines 5 (a) and 7 (c) fold whole — their marks
+                  // collapse into the NEXT statement's seat (the
+                  // last of the run wins): lines 6, 8, 9 remain
+                  // (aux owns the first three lines), seats
+                  // strictly ascending
+                  if marks.len() != 3 {
+                    panic("post marks " + format("{}", marks.len() as i64) + ", want 3");
+                  }
+                  if marks.get(0).get().line != 6 || marks.get(1).get().line != 8 || marks.get(2).get().line != 9 {
+                    panic("post mark lines " + format("{},{},{}", marks.get(0).get().line as i64, marks.get(1).get().line as i64, marks.get(2).get().line as i64) + ", want 6,8,9");
+                  }
+                  {
+                    let mut i4: usize = 0;
+                    while i4 < marks.len() {
+                      if i4 > 0 && marks.get(i4).get().at <= marks.get(i4 - 1).get().at {
+                        panic("post mark seats not ascending");
+                      }
+                      i4 = i4 + 1;
+                    }
+                  };
+                },
+              }
+              // THE ZERO-WIDTH TAIL: an all-const fn folds to no
+              // insts — every mark drops (the CUT-2 join's own law
+              // at the stream level)
+              let src2 = "fn main2() -> i32 {\n  let a: i32 = 1;\n  let b: i32 = a + 2;\n  return b;\n}\n";
+              match check.check_src(src2) {
+                Result.Err(e5) => {
+                  panic("check2: " + e5);
+                },
+                Result.Ok(ck2) => {
+                  let mut d2: usize = 0;
+                  while d2 < ck2.g.root.pf.decls.len() {
+                    let dd2 = ck2.g.root.pf.decls.get(d2).get();
+                    if dd2.kind == NodeKind.Fn && dd2.name == "main2" {
+                      let ls2 = ir.assign_layouts(ck2);
+                      let es2 = ir.assign_es(ck2);
+                      let mut m2: Vec[LineMark] = Vec.default();
+                      let mut wl2: Vec[WDelta] = Vec.default();
+                      let mut sl2: Vec[SDelta] = Vec.default();
+                      let mut cl2: Vec[CDelta] = Vec.default();
+                      let mut el2: Vec[EDelta] = Vec.default();
+                      match ir.lower_fn_all_t2_d(ck2, ls2, es2, ck2.g.root, dd2, false, false, mut wl2, mut sl2, mut cl2, mut el2, ir.newline_offsets(src2), true, mut m2) {
+                        Result.Err(e6) => {
+                          panic("lower2: " + e6);
+                        },
+                        Result.Ok(fs2) => {
+                          if m2.len() != 3 {
+                            panic("pre marks2 " + format("{}", m2.len() as i64) + ", want 3");
+                          }
+                          let mut dseq2: Vec[i32] = Vec.default();
+                          {
+                            let f2 = fs2.get(0).get();
+                            let mut bi2: usize = 0;
+                            while bi2 < f2.blocks.len() {
+                              let b2 = f2.blocks.get(bi2).get();
+                              let mut ii2: usize = 0;
+                              while ii2 < b2.insts.len() {
+                                dseq2.push(b2.insts.get(ii2).get().dst as i32);
+                                ii2 = ii2 + 1;
+                              }
+                              bi2 = bi2 + 1;
+                            }
+                          };
+                          match ir.run_pass("fold", fs2.get(0).get()) {
+                            Result.Err(e7) => {
+                              panic("fold2: " + e7);
+                            },
+                            Result.Ok(_) => {
+                              let re2 = ir.remap_line_marks(dseq2, fs2.get(0).get(), mut m2);
+                              if re2 != "" {
+                                panic("fold remap2: " + re2);
+                              }
+                              if m2.len() != 0 {
+                                panic("the all-folded fn kept " + format("{}", m2.len() as i64) + " marks, want 0");
+                              }
+                            },
+                          }
+                        },
+                      }
+                      return;
+                    }
+                    d2 = d2 + 1;
+                  }
+                  panic("no main2");
+                },
+              }
+            },
+          }
+        }
+        d = d + 1;
+      }
+      panic("no main");
+    },
+  }
+}
+
+test "N1.d2 CUT 3: the marks' remap refuses a broken stream by name" {
+  // THE REFUSAL SEAT: a reused dst (the fresh-vreg law broke) or
+  // a non-ascending mark never guesses a line — the remap errors
+  // by name. A hand-built fn with one dst defined twice trips the
+  // walk's own guard.
+  let mut i1: Vec[Inst] = Vec.default();
+  i1.push(Inst { dst: 7, op: IrOp.Const(Val.I64(1)) });
+  i1.push(Inst { dst: 7, op: IrOp.Const(Val.I64(2)) });
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(7)) });
+  let f = IrFunc { name: "t", params: Vec.default(), ret: IrTy.I32, ret_void: false, blocks: b1, next_reg: 8, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  let mut m: Vec[LineMark] = Vec.default();
+  m.push(LineMark { at: 0, line: 2 });
+  let mut dseq: Vec[i32] = Vec.default();
+  dseq.push(7);
+  dseq.push(7);
+  let e = ir.remap_line_marks(dseq, f, mut m);
+  if e == "" {
+    panic("the reused dst rode the remap whole");
+  }
+  // the non-ascending marks refuse too
+  let mut i2: Vec[Inst] = Vec.default();
+  i2.push(Inst { dst: 3, op: IrOp.Const(Val.I64(1)) });
+  i2.push(Inst { dst: 4, op: IrOp.Const(Val.I64(2)) });
+  let mut b2: Vec[IrBlock] = Vec.default();
+  b2.push(IrBlock { id: 0, params: Vec.default(), insts: i2, term: Term.Ret(Val.Reg(3)) });
+  let f2 = IrFunc { name: "t2", params: Vec.default(), ret: IrTy.I32, ret_void: false, blocks: b2, next_reg: 5, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  let mut m2: Vec[LineMark] = Vec.default();
+  m2.push(LineMark { at: 4, line: 3 });
+  m2.push(LineMark { at: 2, line: 5 });
+  let mut dseq2: Vec[i32] = Vec.default();
+  dseq2.push(3);
+  dseq2.push(4);
+  let e2 = ir.remap_line_marks(dseq2, f2, mut m2);
+  if e2 == "" {
+    panic("the non-ascending marks rode the remap whole");
   }
 }
