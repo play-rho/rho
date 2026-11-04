@@ -11,6 +11,7 @@
 use std.io;
 use std.collections.Vec;
 use driver;
+use driver.build_native_os_d;
 use driver.ck_ver;
 use ckcache;
 use par;
@@ -83,6 +84,12 @@ fn main() -> i32 {
       // the sequential law; the wasm road's dummy anchors answer
       // -1 and any fork falls back mid-flight)
       let mut park: i32 = 0;
+      // DEBUG:1 — N1.d2 CUT 3's knob (the debug-lines chain:
+      // the pair discipline's own law — on/off differs ONLY in
+      // the debug payload, the code bytes identical). Rides the
+      // two sequential native lanes only; the par road and the
+      // wasm lane refuse by name
+      let mut dbg: bool = false;
       // the I-2 knob's default: the read rides, a miss is the
       // warm-lower road (the artifact cannot move — the byte law)
       let mut inc: i32 = 1;
@@ -105,6 +112,8 @@ fn main() -> i32 {
         // TARGET: (no value) is the wrapper's --target= typo
         let is_target = len(l) >= 7 && l[0] == 84 && l[1] == 65 && l[2] == 82 && l[3] == 71 && l[4] == 69 && l[5] == 84 && l[6] == 58;
         let is_park = len(l) >= 5 && l[0] == 80 && l[1] == 65 && l[2] == 82 && l[3] == 75 && l[4] == 58;
+        // DEBUG:1 — N1.d2 CUT 3's knob (D=68,E=69,B=66,U=85,G=71)
+        let is_debug = len(l) >= 6 && l[0] == 68 && l[1] == 69 && l[2] == 66 && l[3] == 85 && l[4] == 71 && l[5] == 58;
         // INC:0|1 — the I-2 knob (the warm-from-cache read; 1 is
         // the default — a miss is today's warm-lower road, so the
         // artifact cannot move; 0 pins the warm lower for the
@@ -163,9 +172,19 @@ fn main() -> i32 {
                       }
                       park = pk;
                     } else {
-                      if len(l) > 0 {
-                        paths[npaths as usize] = l;
-                        npaths = npaths + 1;
+                      if is_debug {
+                        let dv = l[6..len(l) as usize];
+                        if len(dv) > 0 && dv[0] == 49 {
+                          dbg = true;
+                        } else {
+                          eprintf("rho-self: DEBUG takes 1 (DEBUG:1)\n");
+                          return 2;
+                        }
+                      } else {
+                        if len(l) > 0 {
+                          paths[npaths as usize] = l;
+                          npaths = npaths + 1;
+                        }
                       }
                     }
                   }
@@ -182,6 +201,17 @@ fn main() -> i32 {
       // wrapper translates --target= for every verb)
       if target_seen && verb != "build" {
         eprintf("rho-self: the target rides the build verb only ({} got one)\n", verb);
+        return 2;
+      }
+      // the DEBUG knob rides the build verb only, and only the
+      // two sequential native lanes — the fork road (its ships
+      // carry no marks) and the wasm lane refuse by name
+      if dbg && verb != "build" {
+        eprintf("rho-self: DEBUG rides the build verb only ({} got one)\n", verb);
+        return 2;
+      }
+      if dbg && !(target == "native-amd64" || target == "native-arm64") {
+        eprintf("rho-self: DEBUG rides the sequential native lanes only (native-amd64|native-arm64; the fork road's ships carry no marks yet)\n");
         return 2;
       }
       if verb == "run" {
@@ -215,7 +245,7 @@ fn main() -> i32 {
         // g/w/export ride the wasm lane only and are ignored here
         if target == "native-amd64" || target == "native-arm64" {
           let arch = target[7..len(target) as usize];
-          match driver.build_native(live[0], arch) {
+          match driver.build_native_os_d(live[0], arch, 0, dbg) {
             Result.Err(e) => {
               eprintf("{}: {}\n", live[0], e);
               return 1;

@@ -36,7 +36,7 @@ $(BUILD)/rho: $(BOOT_OBJ)
 # structural now)
 $(BUILD)/rho-self: $(BUILD)/rho libs/compiler/zz_selfcli.rho
 	@mkdir -p $(BUILD)
-	@printf '#!/bin/sh\nROOT=$$(cd "$$(dirname "$$0")/.." && pwd)\n# one writer at a time: the request channel is shared global state\n. "$$ROOT/tools/selfcli_lock.sh"\nselfcli_acquire\n{ printf "%%s\\n" "$$1"; shift; for p in "$$@"; do case "$$p" in -g) printf "FLAGS:g\\n";; --emit-wat|-w) printf "FLAGS:w\\n";; --set=*) printf "SET:%%s\\n" "$${p#--set=}";; --export=*) printf "EXPORT:%%s\\n" "$${p#--export=}";; --target=*) printf "TARGET:%%s\\n" "$${p#--target=}";; --no-warn) printf "FLAGS:q\\n";; *) printf "%%s\\n" "$$p";; esac; done; } > "$$ROOT/build/selfcli.txt"\n# run without exec so every exit path releases the lock\n"$$ROOT/build/rho" run "$$ROOT/libs/compiler/zz_selfcli.rho"\nrc=$$?\nselfcli_release\nexit $$rc\n' > $@
+	@printf '#!/bin/sh\nROOT=$$(cd "$$(dirname "$$0")/.." && pwd)\n# one writer at a time: the request channel is shared global state\n. "$$ROOT/tools/selfcli_lock.sh"\nselfcli_acquire\n{ printf "%%s\\n" "$$1"; shift; for p in "$$@"; do case "$$p" in -g) printf "FLAGS:g\\n";; --emit-wat|-w) printf "FLAGS:w\\n";; --set=*) printf "SET:%%s\\n" "$${p#--set=}";; --export=*) printf "EXPORT:%%s\\n" "$${p#--export=}";; --target=*) printf "TARGET:%%s\\n" "$${p#--target=}";; --debug) printf "DEBUG:1\\n";; --no-warn) printf "FLAGS:q\\n";; *) printf "%%s\\n" "$$p";; esac; done; } > "$$ROOT/build/selfcli.txt"\n# run without exec so every exit path releases the lock\n"$$ROOT/build/rho" run "$$ROOT/libs/compiler/zz_selfcli.rho"\nrc=$$?\nselfcli_release\nexit $$rc\n' > $@
 	@chmod +x $@
 
 $(BUILD)/%.o: boot/src/%.c $(BOOT_HDR)
