@@ -1,4 +1,5 @@
-// battery_native_v3 — the native battery's band 3 (the file-size split, session 104): rows moved VERBATIM out of battery_native.rho; the builders import by bare stem from nbat_builders.
+// fuel: 274877906944
+// battery_native_v3 — the native battery's band 3 (the file-size split, session 104): rows moved VERBATIM out of battery_native.rho; the builders import by bare stem from nbat_builders. The fuel self-declaration rides the session-124 sweep's own law (v2/v6 declared; v3's standalone run crossed the 2^31 default — the row the tier sweep exposed, closed here).
 use backends.native;
 use backends.native.target_arm64_darwin;
 use backends.native.target_amd64_linux;
