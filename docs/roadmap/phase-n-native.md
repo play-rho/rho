@@ -1165,3 +1165,45 @@ at tree scale, byte-law-proven twice) — with parkdiff GREEN over
 each commit; the queue's live head is now the 23s split's two
 levers (incremental.md §10: the ck replay's dry+apply
 undo-journal, the isel reads' serialization).]
+
+### N1.elf-exec (registered 2026-11-04, session 121): the ELF roads exec again — and the three standing reds the same proof found
+
+The ret-seats trio's docker exec-proof found EVERY isel-built ELF
+image segfaulting at start — pre-existing at HEAD, invisible
+because the smoke (not a gate leg) rotted silently red at its own
+leg 1 before any image could run. THREE cures landed with the
+batch: **(1) the SIB twin** — `mn_mov_mr_r` with base=rsp(r12)
+emitted no SIB byte (ModRM rm=100 means SIB follows), so the
+entry stub's [rsp] stores ate the next instruction's bytes as the
+SIB and wrote through (rax,rcx,2) — every amd64 image died at the
+sigaction zero-fill; **(2) the sigaction number** — arm64's
+k.sigaction rode syscall 139 (pwrite64 in the asm-generic table);
+rt_sigaction is 134, so the trap handler never installed and the
+first SIGILL died uncaught (strace: the first syscall after
+execve was rt_sigreturn); **(3) the smoke's own rot** —
+zz_native_demo's four bare-int vec_of literals inferred i32
+against u32 lane fields (the u32 widening of b9e7701), and the
+mac image size pin moved 32768 → 49152 (W.weak's rt rows +
+N1.d1's symtab tail; the exec still proves 42). After the cures:
+exit-only, ret_row_box_test, and weak_none_aggregate_test run
+CORRECT under linux/arm64; exit-only and ret_row_box under
+linux/amd64; the mac road never regressed. THE THREE STANDING
+REDS the same proof registered:
+
+- **the amd64 weak-elem defect** (the sharpest): on linux/amd64
+  only, a Vec[weak] elem read through items() answers wrong (a
+  null view reads Some; the full fixture segfaults at the elem
+  section) while mac and linux/arm64 run the same image logic
+  green and the wasm road is byte-clean. Binary-patch forensics
+  narrowed it to the push/items path (the loaded elem is a heap
+  pointer where 0 was stored; the loop's index register observed
+  holding the buffer pointer); it needs in-repo tooling — a
+  battery row bisecting the amd64 isel on this IR against the
+  arm64 twin — not container forensics.
+- **the smoke's isel-image legs red past wtprobe**: the
+  walker-table fill writes into the R+X text segment — the ELF
+  road has no writable data segment for it; `elf_static_rw`
+  exists and is not yet seated in build_native.
+- **rt.btw's fp-chain walk segfaults on linux/arm64** (visible
+  now that the trap handler installs — the panic prints its
+  first frame then dies in the walk).

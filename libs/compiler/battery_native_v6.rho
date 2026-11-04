@@ -305,17 +305,21 @@ test "native seam session 75b: the live-across active-set sweep pins its boundar
       // N1.d1 RE-PIN (measured): the module head carries the
       // sigaction install (72 bytes, +72 to the old byte pins)
       // and the tail carries the panic lanes + the runtime
-      // symtab (the module emitter's own N1.d1 law)
-      assert(len(b) as i32 == 1051);
+      // symtab (the module emitter's own N1.d1 law). SESSION 121
+      // RE-PIN (measured): the head's [rsp] stores carry their
+      // SIB twin now (mn_mov_mr_r's base=rsp cure — every in-head
+      // offset +2); the module whole +8 (the remaining +6 lands
+      // in the tail's own [rsp] parks, measured whole)
+      assert(len(b) as i32 == 1059);
       // the prologue's frame: sub rsp,32 — FOUR 8-byte slots
       // (p0 parks at call1; v2 parks at call1; v3 parks at
       // call2; the args' own seats) — the slot set the sweep
       // must reproduce exactly
-      assert(b[76] == 72 && b[77] == 129 && b[78] == 236 && b[79] == 32);
+      assert(b[78] == 72 && b[79] == 129 && b[80] == 236 && b[81] == 32);
       // v0's park after its def seat: mov [rbp-8],rbp-reg
-      assert(b[106] == 72 && b[107] == 137 && b[108] == 69);
+      assert(b[108] == 72 && b[109] == 137 && b[110] == 69);
       // the second call's park of v3 (the birth-call survivor)
-      assert(b[127] == 72 && b[128] == 137 && b[129] == 199);
+      assert(b[129] == 72 && b[130] == 137 && b[131] == 199);
     },
   }
   let mut fns2: Vec[IrFunc] = Vec.default();
@@ -1691,10 +1695,14 @@ test "N1.d1: the k.sigaction syscall seat (the NATRUN pattern's twin, all three 
       panic("ksa-arm64: " + e);
     },
   };
-  // movz x3,#8 (the sigsetsize seat); movz x8,#139; svc; ret —
-  // the words probe-measured off the live emission
+  // movz x3,#8 (the sigsetsize seat); movz x8,#134; svc; ret —
+  // the words probe-measured off the live emission. 134 =
+  // rt_sigaction in the asm-generic table (session 121: the 139
+  // here was pwrite64 — the trap handler never installed and
+  // every arm64 ELF image died at its first SIGILL; found by
+  // strace, the smoke's rebuilt images proved the cure)
   assert(wd(kl, 0) == 3531604227);
-  assert(wd(kl, 4) == 3531608424);
+  assert(wd(kl, 4) == 3531608264);
   assert(wd(kl, 8) == 3556769793);
   assert(wd(kl, 12) == 3596551104);
   // arm64 mac: sigaction(46) rides x16 | 0x2000000, the BSD
@@ -1778,4 +1786,104 @@ test "N1.d1: the runtime symtab rides the module tail (the walk's own seat)" {
   assert(panic_rt_name(1) == "rt.panic");
   assert(panic_rt_name(2) == "rt.sig");
   assert(panic_rt_name(3) == "rt.btw");
+}
+test "the null views in aggregate seats join whole on every road (weak_none_aggregate — the native walk refusals' cure)" {
+  // THE FIND: the aggregate ref walks folded their field offsets
+  // into the walked row's vreg number (a row+off pseudo-base),
+  // and the native recon gate refuses a mid-row is_row query —
+  // before the cure this fixture refused on every native road
+  // while boot and self wasm ran it green. The _at walkers keep
+  // the base a true row head with the offset riding the IDX
+  // (low_agg_ref_walk_at / low_enum_ref_walk_at), and the fixture
+  // joins whole — the committed trio beside it (mac-arm64 plus
+  // the family's first ELF standing columns, amd64/arm64) is the
+  // roads' own artifact witness; the mac leg's exec proof rides
+  // the smoke (the golden rows print through the artifact)
+  match build_native_mac("tests/lang/weak_none_aggregate_test.rho") {
+    Result.Err(e) => {
+      panic("weak-agg-mac-arm64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/lang/weak_none_aggregate_test.rho", "amd64") {
+    Result.Err(e) => {
+      panic("weak-agg-amd64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/lang/weak_none_aggregate_test.rho", "arm64") {
+    Result.Err(e) => {
+      panic("weak-agg-arm64: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_wasm("tests/lang/weak_none_aggregate_test.rho") {
+    Result.Err(e) => {
+      panic("weak-agg-wasm: " + e);
+    },
+    Result.Ok(w) => {
+      assert(w[0] == 0 && w[1] == 97 && w[2] == 115 && w[3] == 109);
+    },
+  }
+}
+test "the ret-seats law: a 9-lane row crosses every native call shape whole (defect 30's remedy seated)" {
+  // THE ROW: 9 GPR lanes exceed amd64's 5 ret seats AND arm64's 8
+  // — before the law the isels refused by name ("a row return
+  // exceeds the ret seats"); now the callee parks the lanes into
+  // a k.alloc box (Ret carries the box Ref alone) and the caller
+  // reloads + k.releases. The fixture seats FOUR call shapes:
+  // plain call, trait method, closure (the fn-value seat — the
+  // hole the fixture itself found: low_fn_value_call lacked the
+  // unbox gate and refused at isel), and a managed-lane row (the
+  // struct ref rides the box's kind-0 lane, the counts stay with
+  // the row — drops=1 pins it). The byte evidence: the box's
+  // k.alloc size 88 = 16 LHDR + 9*8 lands as movabs rax on amd64
+  // (3x: plain, trait, closure) and movz x0 on arm64 (3x); the
+  // managed twin's 84 = 16 + 4 + 8*8 rides its own seat (the
+  // ref lane's 4-byte box width — the native bss heap is <4GB,
+  // the round-trip is whole by construction). The mac leg's exec
+  // proof rides the smoke; the wasm road never boxes (road 0 —
+  // the multivalue lanes as before, the canary's own law)
+  match build_native_mac("tests/lang/ret_row_box_test.rho") {
+    Result.Err(e) => {
+      panic("retbox-mac-arm64: " + e);
+    },
+    Result.Ok(m) => {
+      // movz x0, #88 (0xD2800B00 LE) — the mac road is arm64
+      // codegen over the mac rt table; movz x0, #84 (0xD2800A00)
+      // — the managed twin's box (16 LHDR + 4-byte ref lane +
+      // 8*8)
+      assert(has_words(m, vec_of([3531606784u32])));
+      assert(has_words(m, vec_of([3531606656u32])));
+    },
+  }
+  match build_native("tests/lang/ret_row_box_test.rho", "amd64") {
+    Result.Err(e) => {
+      panic("retbox-amd64: " + e);
+    },
+    Result.Ok(a) => {
+      assert(has_bytes(a, kb(vec_of([72u8, 184u8, 88u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]))));
+      // the managed twin's movabs rax, 84
+      assert(has_bytes(a, kb(vec_of([72u8, 184u8, 84u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]))));
+    },
+  }
+  match build_native("tests/lang/ret_row_box_test.rho", "arm64") {
+    Result.Err(e) => {
+      panic("retbox-arm64: " + e);
+    },
+    Result.Ok(r) => {
+      // movz x0, #88 = 0xD2800B00 (the box size seats the first
+      // arg through the movz literal form); + the managed 84
+      assert(has_words(r, vec_of([3531606784u32])));
+      assert(has_words(r, vec_of([3531606656u32])));
+    },
+  }
+  match build_wasm("tests/lang/ret_row_box_test.rho") {
+    Result.Err(e) => {
+      panic("retbox-wasm: " + e);
+    },
+    Result.Ok(w) => {
+      assert(w[0] == 0 && w[1] == 97 && w[2] == 115 && w[3] == 109);
+    },
+  }
 }

@@ -2609,7 +2609,10 @@ fn emit_rt_sig_arm64(mut a: Asm, mac: i32) {
 // k.sigaction(x0 = sig, x1 = act, x2 = oldact) — the sigaction
 // syscall seat (the NATRUN arc's own pattern, the k.exec
 // family's twin): the args pass straight through, only the
-// syscall seat differs. linux rides rt_sigaction(139) with
+// syscall seat differs. linux rides rt_sigaction(134 — the
+// asm-generic number; the 139 here was pwrite64, so the trap
+// handler never installed and the first SIGILL died uncaught,
+// found 2026-11-04 by stracing the ELF road's exec) with
 // sigsetsize 8 in x3; darwin rides sigaction(46) with the BSD
 // error law (negate under C — the k.fork seat's own shape)
 fn emit_ksigaction_arm64(mut a: Asm, mac: i32) {
@@ -2624,7 +2627,7 @@ fn emit_ksigaction_arm64(mut a: Asm, mac: i32) {
     mn_ret64(mut a);
   } else {
     mn_movz(mut a, 3, 8);
-    mn_movz(mut a, 8, 139);
+    mn_movz(mut a, 8, 134);
     mn_svc(mut a, 0);
     mn_ret64(mut a);
   }
@@ -3339,9 +3342,11 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     return Result.Ok(0);
   }
   // ---- k.weak_get(x0 = p) -> (x0 = tag, x1 = ref) --------------
-  // masked death (rc <= 0); Some carries a retain the consumer's
-  // keep owns — p parks in x19 across fn_k.retain (k.release's
-  // own law), the park restores x0 for the tag lane
+  // masked death (rc <= 0). Some is a PEEK under the wrc pin —
+  // NO retain here: the consumer's keep owns it (boot kernel.c
+  // and the wasm kernel_core's own law; the retain-on-peek form
+  // leaked the +1 at every tag-only consumer — the object could
+  // never die past the probe)
   if name == "k.weak_get" {
     // W.weak cut 2a — THE ZERO-SAFETY LAW: the null view (0) and
     // pool pointers answer None before any load (address 0 is the
@@ -3357,12 +3362,7 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     mn_ldr_w_imm(mut a, 9, 0, 0);
     mn_cmp_w_imm(mut a, 9, 0);
     mn_bcond(mut a, "rt_wget_none", 13);
-    mn_mov_x(mut a, 19, 0);
-    mn_str_x30_pre(mut a);
-    mn_bl(mut a, "fn_k.retain");
-    mn_ldr_x30_post(mut a);
-    mn_mov_x(mut a, 0, 19);
-    mn_mov_x(mut a, 1, 19);
+    mn_mov_x(mut a, 1, 0);
     mn_movz(mut a, 0, 1);
     mn_ret64(mut a);
     a.label("rt_wget_none");

@@ -25,6 +25,85 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 121 (2026-11-04): THE NATIVE BATCH LANDS — the ret-seats law's fn-value hole cured by its own fixture; THE ELF ROADS EXEC AGAIN (a two-byte SIB cure and a wrong syscall number); the smoke's silent rot healed; vtag re-keyed
+
+The session-120 native batch, completed and landed whole. THE
+RET-SEATS LAW (defect 30's registered shape): a row wider than
+the target's result registers (5 GPR on amd64, 8 on arm64) moves
+through a HEAP BOX — the callee k.allocs a block lane-packed from
+the header, Ret carries the box Ref alone, the caller reloads the
+lanes and k.releases the box; the lanes move as-is (counts stay
+with the row). The flight found the law's OWN HOLE before it
+landed: `low_fn_value_call` — the closure/fn-value call seat —
+had no unbox gate, so `ret_row_box_test.rho`'s closure row
+refused at isel ("a row call_fn result exceeds the ret seats")
+while plain, method, and wasm shapes ran green; the seat now
+mirrors unbox_call_row (CallFn res=1 → the box Ref → lane loads →
+k.release → the pair's own release). The fixture seats FOUR call
+shapes (plain, trait method, closure, managed-lane with a Drop
+counter — drops=1 pins the count law) plus the mixed-lane control
+(2 GPR + 1 float never boxes); the v6 row pins the box bytes:
+k.alloc 88 = movabs rax (amd64 ×3) / movz x0 (arm64 ×3), the
+managed 84 on both. The box's kind-0 ref lane parks 4 bytes —
+sound under the native bss heap (<4GB, the round-trip truncates
+and re-extends whole).
+
+THE `_at` WALKERS (the native walk refusals' cure): the aggregate
+ref walks folded field offsets into the walked row's vreg number
+(a row+off pseudo-base) and the native recon gate refused the
+mid-row is_row query; low_agg_ref_walk_at /
+low_enum_ref_walk_at keep the base a true row head with the
+offset riding the IDX — weak_none_aggregate joins whole on every
+road (the committed trio + the floor row's self bump 66704).
+The weak_get PEEK LAW both native rts adopt: Some is a peek under
+the wrc pin — NO retain at the probe (the consumer's keep owns
+it; the retain-on-peek form leaked +1 at every tag-only
+consumer); v5's byte rows re-pinned. The Weak WIDTH LAW: the
+handle is 8 bytes on native (the full pointer) vs 4 on wasm (the
+pool offset) — elem stride and the match payload lane both ride
+the road's own width.
+
+**THE ELF ROADS EXEC AGAIN.** Exec-proofing the ret-seats trio
+under docker found EVERY isel-built ELF image segfaulting at
+start — pre-existing at HEAD, invisible because the smoke (not a
+gate leg) had rotted silently red before the demos could prove
+it. THREE cures: (1) `mn_mov_mr_r` base=rsp emitted no SIB byte —
+ModRM rm=100 means SIB follows, so the entry stub's [rsp] stores
+ate the next instruction's bytes as the SIB and wrote through
+(rax,rcx,2) — every amd64 image; (2) arm64's k.sigaction rode
+syscall 139 (pwrite64!) — rt_sigaction is 134 in the asm-generic
+table, so the trap handler never installed and the first SIGILL
+died uncaught (found by strace: the first syscall after execve
+was rt_sigreturn); (3) zz_native_demo's own four bare-int
+vec_of literals inferred i32 against u32 lane fields and u8 byte
+pushes (the checker reports one at a time — all four fixed), and
+the mac image size pin moved 32768 → 49152 (W.weak's rt rows +
+N1.d1's symtab tail; exec still proves 42). After the cures:
+exit-only, ret_row_box, and weak_none_aggregate run CORRECT under
+linux/arm64, and exit-only + ret_row_box under linux/amd64; the
+mac road never regressed.
+
+REGISTERED (the amd64 weak-elem exec defect, found by the same
+proof): on linux/amd64 only, a Vec[weak] elem read through items()
+answers wrong (a null view reads Some; the full fixture segfaults
+at the elem section) while mac and linux/arm64 run the same image
+logic green — the wasm road is byte-clean. Binary-patch forensics
+ narrowed it to the push/items path (the loaded elem is a heap
+pointer 0x610338 where 0 was stored; the loop's index register
+was observed holding the buffer pointer); it needs in-repo
+tooling (a battery row bisecting the amd64 isel on this IR), not
+container forensics. ALSO REGISTERED: the smoke's isel-image exec
+legs still red past wtprobe (the walker-table fill writes into
+the R+X text segment — the ELF road has no writable data segment
+for it; elf_static_rw exists and is not yet seated in
+build_native), and the panic backtrace walk itself segfaults on
+linux/arm64 (rt.btw's fp-chain walk — visible now that the trap
+handler installs). vtag re-keyed → 5130609484233551828 after the
+batch bytes settled; all six artifacts reminted and exec-proofed
+on the mac road; floor 40/40, selfrun 29/29 (session 120), v5/v6
+green with the two new rows.
+
+
 ### Session 120 (2026-11-04): THE `// fuel:` HEADER LANDS — the enumstr2 canary's closure; both self_run batteries self-declare their budget; vtag re-keyed
 
 Session 119's two standing reds were one fuel pen: the floor

@@ -416,13 +416,22 @@ pub fn mn_mov_r_mr(mut a: Asm, dr: i32, br: i32) {
   let m = (dr & 7) << 3 | br & 7;
   a.emit8(m as u8);
 }
-// mov [r64], r64 (REX.W 89 /r, mod=00 — the indirect store)
+// mov [r64], r64 (REX.W 89 /r, mod=00 — the indirect store).
+// base=rsp(r12) carries the SIB twin: rm=100 means a SIB byte
+// FOLLOWS, and without it the NEXT instruction's bytes are eaten
+// as the SIB — the entry stub's [rsp] stores wrote through
+// (rax,rcx,2) and segfaulted every isel-built ELF image at exec
+// (found 2026-11-04 by running the smoke's rebuilt leg-1 images;
+// the demo byte arrays predate the stub and never hit it)
 pub fn mn_mov_mr_r(mut a: Asm, br: i32, sr: i32) {
   let rex = 72 | sr >> 3 << 2 | br >> 3;
   a.emit8(rex as u8);
   a.emit8(137);
   let m = (sr & 7) << 3 | br & 7;
   a.emit8(m as u8);
+  if (br & 7) == 4 {
+    a.emit8(36);
+  }
 }
 // test r64, r64 (85 /r — the zero check)
 pub fn mn_test_rr(mut a: Asm, r1: i32, r2: i32) {

@@ -1,0 +1,73 @@
+// the ret-seats law's fixture (defect 30's registered shape): a
+// row WIDER than the native result registers crosses a call
+// boundary — 9 GPR lanes exceed amd64's 5 seats AND arm64's 8, so
+// both native roads take the heap box (the callee parks the lanes
+// lane-packed into a k.alloc block, the Ret carries the box Ref,
+// the caller reloads the row and releases the box; the counts
+// stay with the row — no retain, no release, the multivalue
+// move's own law). The wasm road never boxes (road 0): the nine
+// lanes ride wasm multivalue as before, byte-identical. The
+// second fn mixes a float lane in (8 GPR + 1 float still boxes on
+// amd64; the packing law 8-bytes the f64 beside the i64s), the
+// trait method returns the wide row through the method-call seat,
+// and the closure through the fn-value call seat
+// exit: 0
+// out: nine=1 2 3 4 5 6 7 8 9
+// out: mixed=7 2.5 3
+// out: trait=2 2 3 4 5 6 7 8 9
+// out: closure=5 20 30 40 50 60 70 80 90
+// out: managed=5 9
+// out: drops=1
+use std.io;
+fn wide9() -> (i64, i64, i64, i64, i64, i64, i64, i64, i64) {
+  return (1, 2, 3, 4, 5, 6, 7, 8, 9);
+}
+fn mixed() -> (i64, f64, i32) {
+  return (7, 2.5, 3);
+}
+// a MANAGED lane in the boxed row: the struct ref's count rides
+// the loaded Ref lane whole (the counts-stay-with-the-row law) —
+// the binding's death fires exactly one drop
+struct Inner {
+  n: i32,
+}
+static mut drops: i32 = 0;
+impl Drop for Inner {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+fn wide_managed() -> (Inner, i64, i64, i64, i64, i64, i64, i64, i64) {
+  return (Inner { n: 5 }, 2, 3, 4, 5, 6, 7, 8, 9);
+}
+trait Wide {
+  fn wide(self) -> (i64, i64, i64, i64, i64, i64, i64, i64, i64),
+}
+struct Boxer {
+  k: i64,
+}
+impl Wide for Boxer {
+  fn wide(self) -> (i64, i64, i64, i64, i64, i64, i64, i64, i64) {
+    return (self.k, 2, 3, 4, 5, 6, 7, 8, 9);
+  }
+}
+fn main() -> i32 {
+  let r = wide9();
+  printf("nine={} {} {} {} {} {} {} {} {}\n", r.0, r.1, r.2, r.3, r.4, r.5, r.6, r.7, r.8);
+  let m = mixed();
+  printf("mixed={} {} {}\n", m.0, m.1, m.2);
+  let bx = Boxer { k: 2 };
+  let w = bx.wide();
+  printf("trait={} {} {} {} {} {} {} {} {}\n", w.0, w.1, w.2, w.3, w.4, w.5, w.6, w.7, w.8);
+  let mk = fn(k: i64) -> (i64, i64, i64, i64, i64, i64, i64, i64, i64) {
+    return (k, 20, 30, 40, 50, 60, 70, 80, 90);
+  };
+  let c = mk(5);
+  printf("closure={} {} {} {} {} {} {} {} {}\n", c.0, c.1, c.2, c.3, c.4, c.5, c.6, c.7, c.8);
+  {
+    let g = wide_managed();
+    printf("managed={} {}\n", g.0.n, g.8);
+  };
+  printf("drops={}\n", drops);
+  return 0;
+}

@@ -95,7 +95,12 @@ if [ "$(uname -s)" = "Darwin" ] && [ "$(uname -m)" = "arm64" ]; then
   ' "$TMP/bytes.txt" > "$TMP/demo_mac"
   [ -s "$TMP/demo_mac" ] || fail "no bytes for the mac demo"
   size=$(wc -c < "$TMP/demo_mac" | tr -d ' ')
-  [ "$size" = 32768 ] || fail "the mac image is $size bytes, not 32768"
+  # 32768 → 49152 (2026-11-04): the mac rt table grew past one
+  # 16 KiB step — W.weak's k.weak_* rows plus N1.d1's runtime
+  # symtab riding the module tail; the exec proof below is the
+  # real gate, the size pin is the structure sanity (still page-
+  # aligned, still the whole image in one segment)
+  [ "$size" = 49152 ] || fail "the mac image is $size bytes, not 49152"
   chmod +x "$TMP/demo_mac"
   mrc=$(cap 20 "$TMP/demo_mac"; echo $?)
   [ "$mrc" = 42 ] || fail "mac demo exec: expected rc=42, got '$mrc'"

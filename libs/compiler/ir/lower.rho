@@ -80,6 +80,7 @@ use lay.ELay;
 use lay.CmpSlot;
 use lay.elayout_of;
 use lay.layout_of_inst;
+use lay.LHDR;
 use model.ir_fn_name;
 use lay.layout_of_inst_w;
 use lay.WDelta;
@@ -556,7 +557,7 @@ pub fn lower_fn_all_t2_w(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: N
         if void_ret {
           lw.f.set_term(lw.cur, Term.Ret(Val.I64(0)));
         } else {
-          lw.f.set_term(lw.cur, Term.Ret(tail));
+          lw.f.set_term(lw.cur, Term.Ret(ret_val_seat(mut lw, tail)));
         }
       }
     },
@@ -977,6 +978,124 @@ fn pop_dead_scope(mut lw: Lower, my: i32) {
     restore_floor(mut lw);
   }
 }
+// ---- THE RET-SEATS LAW (the native row-call gap, defect 30's
+// registered shape): the native result registers seat a row's
+// GPR lanes 5-wide on amd64, 8-wide on arm64 (beside the 8 float
+// seats — the isels' own counts); a WIDER user row could never
+// cross a call boundary (the isel's named refusal). The remedy
+// the amd64 isel itself names — "split the payload or heap it":
+// the wide row moves through a HEAP BOX (the closure box's own
+// machinery): the callee k.allocs a block, parks the row's lanes
+// lane-packed from the header, and Ret carries only the box Ref;
+// the caller loads the lanes back into the row vregs and releases
+// the box. The lanes move AS-IS — no retain, no release, the
+// counts stay with the row (the multivalue move's own law). The
+// road flag (9c-2, ck.road: 1 amd64, 2/3 arm64) is the seat
+// fact's carrier — road 0 (the wasm lane, and the native-shaped
+// battery lowers that never ride an isel) never boxes, so the
+// wasm road's bytes never move
+fn ret_row_seats(lanes: Vec[u32], road: i32) -> bool {
+  if road != 1 && road != 2 && road != 3 {
+    return true;
+  }
+  let gprs: u32 = if road == 1 {
+    5
+  } else {
+    8
+  };
+  let mut g: u32 = 0;
+  let mut fl: u32 = 0;
+  let mut i: usize = 0;
+  while i < lanes.len() {
+    let lk = lanes.get(i).get();
+    if lk == 2 || lk == 3 {
+      fl = fl + 1;
+    } else {
+      g = g + 1;
+    }
+    i = i + 1;
+  }
+  return g <= gprs && fl <= 8;
+}
+// the callee's box fill: the row's lanes park into a fresh kernel
+// block lane-packed from the header (cap_store's own widths), the
+// box retains its one count (alloc arrives at rc 0), and the Ret
+// carries the box Ref alone
+fn box_ret_row(mut lw: Lower, rv: Val) -> Val {
+  match rv {
+    Val.Reg(row) => {
+      let lanes = lw.f.ret_lanes;
+      let mut size: u32 = LHDR;
+      let mut q: u32 = 0;
+      while q < lanes.len() as u32 {
+        let lk = lanes.get(q as usize).get();
+        if lk == 1 || lk == 3 {
+          size = size + 8;
+        } else {
+          size = size + 4;
+        }
+        q = q + 1;
+      }
+      let bx = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64(size as i64))));
+      let mut bo: u32 = LHDR;
+      let mut q2: u32 = 0;
+      while q2 < lanes.len() as u32 {
+        let lk = lanes.get(q2 as usize).get();
+        let lt = ty_of_lane(lk);
+        let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(row), q2));
+        let _ = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(bx), Val.Reg(lv), bo));
+        if lk == 1 || lk == 3 {
+          bo = bo + 8;
+        } else {
+          bo = bo + 4;
+        }
+        q2 = q2 + 1;
+      }
+      let _br = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(bx)));
+      return Val.Reg(bx);
+    },
+    _ => {
+      lw.err = "lowering: a boxed wide return needs a row value";
+      return Val.I64(0);
+    },
+  }
+}
+// the three fn-tail Ret seats route through here: the row boxes
+// when the target's seats cannot hold it, untouched else
+fn ret_val_seat(mut lw: Lower, rv: Val) -> Val {
+  if !lw.native {
+    return rv;
+  }
+  if lw.f.ret_lanes.len() == 0 {
+    return rv;
+  }
+  if ret_row_seats(lw.f.ret_lanes, lw.ck.road) {
+    return rv;
+  }
+  return box_ret_row(mut lw, rv);
+}
+// the caller's reload: the Call's dst is the box Ref alone, each
+// lane loads back into the row vreg at its packed offset, and the
+// box's +1 dies at the release (the closure box's own counting)
+fn unbox_call_row(mut lw: Lower, nm: string, args: Vec[Val], ret_t: Ty, rel: Vec[u32]) -> Val {
+  let bx = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call(nm, args));
+  let base = lw.f.vregs_typed(row_ir_ty_of(ret_t, rel), rel);
+  let mut bo: u32 = LHDR;
+  let mut q: u32 = 0;
+  while q < rel.len() as u32 {
+    let lk = rel.get(q as usize).get();
+    let lt = ty_of_lane(lk);
+    lw.f.emit_at(lw.cur, base + q, IrOp.Load(lt, Val.Reg(bx), bo));
+    if lk == 1 || lk == 3 {
+      bo = bo + 8;
+    } else {
+      bo = bo + 4;
+    }
+    q = q + 1;
+  }
+  let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(bx))));
+  return Val.Reg(base);
+}
 fn low_stmt(mut lw: Lower, s: Node) {
   let k = s.kind;
   if k == NodeKind.ExprStmt {
@@ -1092,7 +1211,7 @@ fn low_stmt(mut lw: Lower, s: Node) {
     if lw.err != "" || lw.dead {
       return;
     }
-    lw.f.set_term(lw.cur, Term.Ret(rv));
+    lw.f.set_term(lw.cur, Term.Ret(ret_val_seat(mut lw, rv)));
     lw.dead = true;
     return;
   }
@@ -1489,7 +1608,7 @@ fn low_array_ix_store(mut lw: Lower, s: Node) {
       match elay_lookup(lw, et) {
         Option.Some(ael) => {
           if elay_has_managed(lw, ael) {
-            low_enum_ref_walk(mut lw, b.reg + off, ael, false);
+            low_enum_ref_walk_at(mut lw, b.reg, off, ael, false);
           }
         },
         Option.None => {},
@@ -1498,7 +1617,7 @@ fn low_array_ix_store(mut lw: Lower, s: Node) {
       // managed elements die before the new lanes move in (boot's
       // array-ix-store aggregate arm twin)
       if ty_agg_managed(lw, et) {
-        low_agg_ref_walk(mut lw, b.reg + off, et, false);
+        low_agg_ref_walk_at(mut lw, b.reg, off, et, false);
       }
       let mut j: u32 = 0;
       while j < el.len() as u32 {
@@ -4436,7 +4555,10 @@ fn agg_lane_walk(mut lw: Lower, row: u32, off: u32, et: Ty, retain: bool) {
   match elay_lookup(lw, et) {
     Option.Some(el) => {
       if elay_has_managed(lw, el) {
-        low_enum_ref_walk(mut lw, row + off, el, retain);
+        // the offset flavor (the native row-surface law): a row+off
+        // pseudo-base lands mid-row in the reg table — the base
+        // stays a true row head, the offset rides the idx
+        low_enum_ref_walk_at(mut lw, row, off, el, retain);
       }
     },
     Option.None => {
@@ -4450,7 +4572,7 @@ fn agg_lane_walk(mut lw: Lower, row: u32, off: u32, et: Ty, retain: bool) {
         }
       } else {
         if ty_agg_managed(lw, et) {
-          low_agg_ref_walk(mut lw, row + off, et, retain);
+          low_agg_ref_walk_at(mut lw, row, off, et, retain);
         }
       }
     },
@@ -4591,6 +4713,55 @@ fn low_agg_ref_walk(mut lw: Lower, row: u32, t: Ty, retain: bool) {
     _ => {},
   }
 }
+// the OFFSET flavor (the native row-surface law's own form): the
+// walked row sits at LANE offset `off` inside the row parked at
+// `base` — a row+off pseudo-base folds the offset into the vreg
+// number, and is_row then queries the reg table mid-row (the
+// tails are not whole; the native recon gate refuses). Here the
+// base stays a true row head and the offset rides the IDX
+// (SlotGet(k, base, off+slot)): every consumer resolves base+idx
+// identically (the wasm local base+idx, the native lane vreg
+// base+idx), so for already-buildable programs this is form-only
+// — the off=0 path emits the plain walk's ops instruction for
+// instruction
+fn low_agg_ref_walk_at(mut lw: Lower, base: u32, off: u32, t: Ty, retain: bool) {
+  match t {
+    Ty.Tuple(elems) => {
+      let mut foff: u32 = 0;
+      let mut i: usize = 0;
+      while i < len(elems) {
+        let et = elems[i];
+        if lane_elem_managed(lw, et) {
+          agg_lane_walk(mut lw, base, off + foff, et, retain);
+        }
+        let w = tuple_elem_lanes(mut lw, et);
+        if lw.err != "" {
+          return;
+        }
+        foff = foff + w.len() as u32;
+        i = i + 1;
+      }
+    },
+    Ty.Array(els, n) => {
+      if len(els) > 0 {
+        let et = els[0];
+        if lane_elem_managed(lw, et) {
+          let w = tuple_elem_lanes(mut lw, et);
+          if lw.err != "" {
+            return;
+          }
+          let ln = w.len() as u32;
+          let mut c: u32 = 0;
+          while c < n {
+            agg_lane_walk(mut lw, base, off + c * ln, et, retain);
+            c = c + 1;
+          }
+        }
+      }
+    },
+    _ => {},
+  }
+}
 // the tag-dispatched payload walk over a row parked in vregs —
 // boot's emit_enum_ref_walk twin. JOINLESS by construction (the
 // law the re-flight banked): the variant body falls into the skip
@@ -4657,6 +4828,106 @@ fn low_enum_ref_walk(mut lw: Lower, row: u32, el: ELay, retain: bool) {
                 if elay_has_managed(lw, sub) {
                   let lsub = lw.f.vregs_row(sub.lanes);
                   copy_row(mut lw, row, el.lanes, slot, lsub, sub.lanes, 0, sub.nslots);
+                  low_enum_ref_walk(mut lw, lsub, sub, retain);
+                }
+              },
+              Option.None => {},
+            }
+          }
+        }
+      }
+      match payload_slots(lw.ck, lw.ls, mut lw.es, el.home, ft) {
+        Result.Ok(w) => {
+          lane_off = lane_off + w;
+        },
+        Result.Err(_) => {
+          lane_off = lane_off + 1;
+        },
+      }
+      fi = fi + 1;
+    }
+    if started {
+      // the body falls into the skip block — the walk's remaining
+      // variants (and everything after the seat) continue there
+      lw.f.set_term(lw.cur, Term.Br(nxt, Vec.default()));
+      lw.cur = nxt;
+      lw.dead = false;
+    }
+    vi = vi + 1;
+  }
+}
+// the enum walk's OFFSET flavor (low_agg_ref_walk_at's law): the
+// enum row sits at LANE offset `off` inside the row parked at
+// `base` — the tag and every payload lane read through
+// SlotGet(k, base, off+slot), a true row head with the idx inside
+// the row width (the pseudo-base's mid-row is_row refusal cured).
+// The nested sub-row copies per slot — copy_row's source lane
+// table indexes by RUNNING offset, but the sub-row's kinds live in
+// el.lanes from its own slot — the same ops copy_row emits when
+// the walk parks at a true head
+fn low_enum_ref_walk_at(mut lw: Lower, base: u32, off: u32, el: ELay, retain: bool) {
+  let mut vi: usize = 0;
+  while vi < el.decl.variants.len() {
+    let v = el.decl.variants.get(vi).get();
+    let np = lay.variant_payload_len(v);
+    let mut lane_off: u32 = 0;
+    let mut fi = 0;
+    let mut started = false;
+    let mut nxt: u32 = 0;
+    while fi < np {
+      let ft = lay.variant_payload_ty(v, fi);
+      let cls = enum_field_class(lw, ft);
+      if cls != 0 {
+        if !started {
+          let tv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(base), off));
+          let hit = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(tv), Val.I64(vi as i64)));
+          let body_b = new_block(mut lw);
+          nxt = new_block(mut lw);
+          lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(hit), body_b, Vec.default(), nxt, Vec.default()));
+          lw.cur = body_b;
+          lw.dead = false;
+          started = true;
+        }
+        let slot = lane_off + 1;
+        if cls == 1 {
+          // an rc ref: the lane reads into the field's own ir_ty
+          // and the ops route by it (retain PRESERVES — the unused
+          // dst is the copy's own count; release consumes)
+          let lv = lw.f.emit(lw.cur, ir_ty(ft), IrOp.SlotGet(el.lanes.get(slot as usize).get(), Val.Reg(base), off + slot));
+          if retain {
+            let _k = lw.f.emit(lw.cur, ir_ty(ft), IrOp.Retain(Val.Reg(lv)));
+          } else {
+            let _k = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(lv)));
+          }
+        } else {
+          if cls == 2 {
+            // a buffer: the PTR lane's own kernel calls (the len
+            // lane carries no count)
+            let pv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(el.lanes.get(slot as usize).get(), Val.Reg(base), off + slot));
+            let nm = if retain {
+              "k.sretain"
+            } else {
+              "k.srelease"
+            };
+            let _k = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call(nm, vec1(Val.Reg(pv))));
+          } else {
+            // a nested managed enum: the sub-row copies out (the
+            // enclosing row's lanes may be WIDER — the per-slot
+            // conversion below is copy_row's own law, the
+            // unification-widens-by-position law) and the walk
+            // recurses at the copied row's true head
+            match elay_lookup(lw, ft) {
+              Option.Some(sub) => {
+                if elay_has_managed(lw, sub) {
+                  let lsub = lw.f.vregs_row(sub.lanes);
+                  let mut q: u32 = 0;
+                  while q < sub.nslots {
+                    let kf = el.lanes.get((slot + q) as usize).get();
+                    let kt = sub.lanes.get(q as usize).get();
+                    let gv = lw.f.emit(lw.cur, ty_of_lane(kf), IrOp.SlotGet(kf, Val.Reg(base), off + slot + q));
+                    let _ = lw.f.emit(lw.cur, ty_of_lane(kt), IrOp.SlotSet(kt, Val.Reg(lsub), Val.Reg(gv), q));
+                    q = q + 1;
+                  }
                   low_enum_ref_walk(mut lw, lsub, sub, retain);
                 }
               },
@@ -6680,6 +6951,9 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                     Result.Ok(re) => {
                       match re {
                         Option.Some(rel) => {
+                          if lw.native && !ret_row_seats(rel, lw.ck.road) {
+                            return unbox_call_row(mut lw, ir_name, args, ret_t, rel);
+                          }
                           let base = lw.f.vregs_typed(row_ir_ty_of(ret_t, rel), rel);
                           lw.f.emit_at(lw.cur, base, IrOp.Call(ir_name, args));
                           return Val.Reg(base);
@@ -7274,6 +7548,9 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     Result.Ok(re) => {
       match re {
         Option.Some(rel) => {
+          if lw.native && !ret_row_seats(rel, lw.ck.road) {
+            return unbox_call_row(mut lw, ir_name, args, ret_t, rel);
+          }
           let base = lw.f.vregs_typed(row_ir_ty_of(ret_t, rel), rel);
           lw.f.emit_at(lw.cur, base, IrOp.Call(ir_name, args));
           return Val.Reg(base);
@@ -9690,7 +9967,15 @@ fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
     // the whole Vec[weak] element-STORE road refuse on self with
     // "rides a later wave" while boot accepted it (the push twin
     // worked — append's own seat; the set road never had)
+    // the handle's own WIDTH is road-local: the wasm handle is a
+    // pool offset (4), the native handle is the block's FULL
+    // pointer (8) — a 4-byte native stride truncates the address
+    // at every element store/load (weak_elem_stride's native
+    // segfault; the wasm road's bytes never move)
     Ty.Weak(_) => {
+      if lw.native {
+        return Result.Ok(8);
+      }
       return Result.Ok(4);
     },
     _ => {
@@ -10895,10 +11180,18 @@ fn low_match(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     // retain gate refuses non-managed regs (the 48a7d04-born
     // defect: wasm has no such gate, so only the native road
     // refused — native73's row); the call shape is the gate's
-    // own Ref-arm rewrite, seated on both roads' kcall tables
+    // own Ref-arm rewrite, seated on both roads' kcall tables.
+    // The read rides the road's own width: the native payload
+    // lane carries the FULL pointer (Ref), the wasm lane the
+    // pool offset (i32 — the canary law, byte-identical there)
     let kp = slanes.get(1).get();
-    let pv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kp, Val.Reg(sbase), 1));
-    let pk = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.retain", vec1(Val.Reg(pv))));
+    let pkty = if lw.native {
+      IrTy.Ref
+    } else {
+      IrTy.I32
+    };
+    let pv = lw.f.emit(lw.cur, pkty, IrOp.SlotGet(kp, Val.Reg(sbase), 1));
+    let pk = lw.f.emit(lw.cur, pkty, IrOp.Call("k.retain", vec1(Val.Reg(pv))));
     // W.weak's third find: the keep registers here so EVERY exit
     // releases it — the join below, and a return/break/continue
     // inside an arm (which never reaches the join; before this
@@ -12055,7 +12348,7 @@ fn low_q(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   if lw.err != "" {
     return Val.I64(0);
   }
-  lw.f.set_term(lw.cur, Term.Ret(Val.Reg(fbase)));
+  lw.f.set_term(lw.cur, Term.Ret(ret_val_seat(mut lw, Val.Reg(fbase))));
   lw.dead = true;
   // ok: the payload flows out in its own lanes (scalars read
   // slot 1; nested enums copy their sub-row)
@@ -14480,6 +14773,9 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     Result.Ok(re) => {
       match re {
         Option.Some(rel) => {
+          if lw.native && !ret_row_seats(rel, lw.ck.road) {
+            return unbox_call_row(mut lw, ir_name, args, ret_t, rel);
+          }
           let base = lw.f.vregs_typed(row_ir_ty_of(ret_t, rel), rel);
           lw.f.emit_at(lw.cur, base, IrOp.Call(ir_name, args));
           return Val.Reg(base);
@@ -14582,6 +14878,34 @@ fn low_fn_value_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     Result.Ok(re) => {
       match re {
         Option.Some(rel) => {
+          if lw.native && !ret_row_seats(rel, lw.ck.road) {
+            // the ret-seats law's fn-value seat (the closure call's
+            // own hole — found by ret_row_box's closure row): the
+            // callee's body boxes the wide row by the same fn-tail
+            // law (a closure body lowers through the fn seats), so
+            // the indirect call returns the box Ref ALONE — reload
+            // the lanes lane-packed from the header, k.release the
+            // box, then the pair's own +1 dies as ever (unbox_call_
+            // row's law, the indirect callee's form)
+            let bx = lw.f.emit(lw.cur, IrTy.Ref, IrOp.CallFn(pair, args, 1));
+            let base = lw.f.vregs_typed(row_ir_ty_of(ret_t, rel), rel);
+            let mut bo: u32 = LHDR;
+            let mut q: u32 = 0;
+            while q < rel.len() as u32 {
+              let lk = rel.get(q as usize).get();
+              let lt = ty_of_lane(lk);
+              lw.f.emit_at(lw.cur, base + q, IrOp.Load(lt, Val.Reg(bx), bo));
+              if lk == 1 || lk == 3 {
+                bo = bo + 8;
+              } else {
+                bo = bo + 4;
+              }
+              q = q + 1;
+            }
+            let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(bx))));
+            let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(row_base_of(pair))));
+            return Val.Reg(base);
+          }
           let base = lw.f.vregs_typed(row_ir_ty_of(ret_t, rel), rel);
           lw.f.emit_at(lw.cur, base, IrOp.CallFn(pair, args, rel.len() as u32));
           let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(row_base_of(pair))));

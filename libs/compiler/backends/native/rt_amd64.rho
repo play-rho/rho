@@ -3583,9 +3583,11 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
   }
   // ---- k.weak_get(rdi = p) -> (rax = tag, rdx = ref) -----------
   // masked death: rc <= 0 is dead to weak views for the duration
-  // of the object's own drop (the §24 sentinel reads dead); Some
-  // carries a retain the consumer's keep owns. p parks in RBX
-  // across fn_k.retain (k.release's own law)
+  // of the object's own drop (the §24 sentinel reads dead). Some
+  // is a PEEK under the wrc pin — NO retain here: the consumer's
+  // keep owns it (boot kernel.c and the wasm kernel_core's own
+  // law; the retain-on-peek form leaked the +1 at every tag-only
+  // consumer — the object could never die past the probe)
   if name == "k.weak_get" {
     // W.weak cut 2a — THE ZERO-SAFETY LAW: the null view answers
     // None before any load (the 1.3 zero region is not a header)
@@ -3594,12 +3596,7 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     mn_mov_r32_mr_disp8(mut a, 0, 7, 0);
     mn_test_rr(mut a, 0, 0);
     mn_jle(mut a, "rt_wget_none");
-    mn_mov_r64_r64(mut a, 3, 7);
-    mn_sub_rsp_imm8(mut a, 8);
-    mn_call(mut a, "fn_k.retain");
-    mn_add_rsp_imm8(mut a, 8);
-    mn_mov_r64_r64(mut a, 0, 3);
-    mn_mov_r64_r64(mut a, 2, 3);
+    mn_mov_r64_r64(mut a, 2, 7);
     mn_mov_r32_imm(mut a, 0, 1);
     mn_ret(mut a);
     a.label("rt_wget_none");

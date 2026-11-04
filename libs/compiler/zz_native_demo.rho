@@ -1586,7 +1586,7 @@ fn main() {
   // code and pass 2 plants the real address)
   {
     let rt = vec_of(["nwrite", "nexit"]);
-    let msg = vec_of([72, 105, 10]);
+    let msg = vec_of([72u8, 105u8, 10u8]);
     // amd64: stub 17 bytes
     let mut fns5: Vec[IrFunc] = Vec.default();
     fns5.push(mk_write_main(0x400000));
@@ -1718,14 +1718,14 @@ fn main() {
   // dst lands from xmm0); u = t + 2.5 = 6.25; the NaN-safe FEq
   // against 6.25 -> 42 : 7
   {
-    let lv_hf = vec_of([3, 3, 3]);
+    let lv_hf = vec_of([3u32, 3u32, 3u32]);
     let ph_f = vec_of([IrParam { reg: 0, ty: IrTy.F64 }, IrParam { reg: 1, ty: IrTy.F64 }]);
     let mut ih: Vec[Inst] = Vec.default();
     ih.push(Inst { dst: 2, op: IrOp.Bin(BinKind.FMul, Val.Reg(0), Val.Reg(1)) });
     let mut bh: Vec[IrBlock] = Vec.default();
     bh.push(IrBlock { id: 0, params: Vec.default(), insts: ih, term: Term.Ret(Val.Reg(2)) });
     let fhf = IrFunc { name: "hf", params: ph_f, ret: IrTy.F64, ret_void: false, blocks: bh, next_reg: 3, reg_tys: Vec.default(), reg_lanes: lv_hf, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
-    let lv_m = vec_of([3, 3, 3, 3, 3, 1, 1, 1]);
+    let lv_m = vec_of([3u32, 3u32, 3u32, 3u32, 3u32, 1u32, 1u32, 1u32]);
     let mut im: Vec[Inst] = Vec.default();
     im.push(Inst { dst: 0, op: IrOp.Const(Val.F64v(2.5)) });
     im.push(Inst { dst: 1, op: IrOp.Const(Val.F64v(1.5)) });
@@ -1761,7 +1761,7 @@ fn main() {
     };
     // the fused ordered compare: 1.5 < 2.5 swaps the ucomisd
     // and branches ja -> 42 : 7
-    let lv_l = vec_of([3, 3, 1, 1, 1]);
+    let lv_l = vec_of([3u32, 3u32, 1u32, 1u32, 1u32]);
     let mut il: Vec[Inst] = Vec.default();
     il.push(Inst { dst: 0, op: IrOp.Const(Val.F64v(1.5)) });
     il.push(Inst { dst: 1, op: IrOp.Const(Val.F64v(2.5)) });
@@ -1790,7 +1790,11 @@ fn main() {
     // exit 42 only if both hold
     let z: f64 = 0.0;
     let nan: f64 = z / z;
-    let lv_n = vec_of([3, 3, 1, 1, 1, 1, 1]);
+    // reg_lanes is Vec[u32] (the lane-kind codes) — the bare-int
+    // literal inferred i32 and broke the build (the smoke's leg-1
+    // find, 2026-11-04: the smoke is not a gate leg, so the drift
+    // from b9e7701's u32 widening stood silently red)
+    let lv_n = vec_of([3u32, 3u32, 1u32, 1u32, 1u32, 1u32, 1u32]);
     let mut bn: Vec[IrBlock] = Vec.default();
     let mut i0: Vec[Inst] = Vec.default();
     i0.push(Inst { dst: 0, op: IrOp.Const(Val.F64v(nan)) });

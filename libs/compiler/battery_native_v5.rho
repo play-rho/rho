@@ -1469,10 +1469,10 @@ test "native rt: THE WEAK FAMILY (wretain/weak_get/wrelease — the wasm kernel_
       // weak_get's death test: test rax,rax; jle none (0F 8E —
       // the signed lane)
       assert(has_bytes(b, kb(vec_of([72u8, 133u8, 192u8, 15u8, 142u8]))));
-      // the Some arm parks p in RBX across fn_k.retain (k.release's
-      // own law), seats the pair (rax=tag, rdx=ref), tag 1
-      assert(has_bytes(b, kb(vec_of([72u8, 137u8, 251u8, 72u8, 131u8, 236u8, 8u8]))));
-      assert(has_bytes(b, kb(vec_of([72u8, 137u8, 218u8, 184u8, 1u8, 0u8, 0u8, 0u8, 195u8]))));
+      // the Some arm is a PEEK — no retain (the consumer's keep
+      // owns it; boot kernel.c's law): seats the pair (rax=tag,
+      // rdx=ref), tag 1
+      assert(has_bytes(b, kb(vec_of([72u8, 137u8, 250u8, 184u8, 1u8, 0u8, 0u8, 0u8, 195u8]))));
       // wrelease: the count drops, a positive count on either
       // lane pins (jg 0F 8F — signed)
       assert(has_bytes(b, kb(vec_of([139u8, 71u8, 4u8, 131u8, 232u8, 1u8, 137u8, 71u8, 4u8, 72u8, 133u8, 192u8, 15u8, 143u8]))));
@@ -1488,11 +1488,11 @@ test "native rt: THE WEAK FAMILY (wretain/weak_get/wrelease — the wasm kernel_
       // weak_get's death test: ldr w9,[x0]; cmp w9,#0 (SUBS WZR —
       // 0x7100013F, the 32-bit signed form a zero-extended load
       // needs); b.LE (cond 13)
-      assert(has_words(w, vec_of([3107979273u32, 1895825727u32, 1409286445u32])));
-      // the Some arm: x19 parks p across fn_k.retain, the pair
-      // seats (x0=tag, x1=ref), movz x0,#1
-      assert(has_words(w, vec_of([2852127731u32, 4162785278u32])));
-      assert(has_words(w, vec_of([2853372896u32, 2853372897u32, 3531604000u32])));
+      assert(has_words(w, vec_of([3107979273u32, 1895825727u32, 1409286285u32])));
+      // the Some arm: a PEEK — no retain, no x19/x30 park (the
+      // consumer's keep owns the count; boot kernel.c's law):
+      // the pair seats (x0=tag, x1=ref), movz x0,#1
+      assert(has_words(w, vec_of([2852127713u32, 3531604000u32])));
       // wrelease: ldr w9,[x0,#4]; sub w9,w9,#1; str; cbnz — THE
       // FREE-LIST GATE branches the tail (MAC_FREE_LIST): at 0
       // the both-zero tail no-ops as the pre-ladder law did (the
