@@ -369,6 +369,7 @@ ok   file:tests/lang/precedence_test.rho
 ok   file:tests/lang/q_pair_payload_test.rho
 ok   file:tests/lang/qmark_test.rho
 ok   file:tests/lang/rc_test.rho
+ok   file:tests/lang/ret_row_box_test.rho
 ok   file:tests/lang/shadow_test.rho
 ok   file:tests/lang/shared_atomic_decl_test.rho
 ok   file:tests/lang/shared_cell_test.rho
@@ -473,4 +474,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-475/475 passed
+476/476 passed
