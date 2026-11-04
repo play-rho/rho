@@ -1031,6 +1031,21 @@ and `intrinsics.native` (D6).
       TWIN + the driver threading (DEBUG:1 through the request
       vocabulary, the marks to the isels, the fn starts beside
       the notes) stay the registered remainder.]
+      [THE ELF TWIN LANDED session 124 (2026-11-05, late):
+      elf_static_syms_w — the same impl form (the public fn
+      delegating with an empty vec; the empty road proven
+      byte-identical, the existing elf rows green untouched).
+      A payload appends ".debug_line" to shstrtab ONLY when one
+      rides (the historical bytes otherwise), the bytes after
+      shstrtab 8-aligned, the sixth PROGBITS header (non-alloc —
+      the kernel maps only PT_LOADs, the program image untouched
+      below the table), e_shnum counted five-to-six. battery_
+      macho's twenty-seventh row holds the law (the empty twin
+      byte-compared, the payload found, e_shnum pinned both
+      roads). THE DRIVER THREADING (DEBUG:1 through the request
+      vocabulary, the marks to the isels on the sequential road,
+      the fn starts beside the notes) is CUT 3's registered
+      remainder, then CUT 4 — the lldb session script.]
 
 ### N1.isl-lane (registered 2026-10-31, session 105): the lane-0 form law fires on an i64 shift at tree scale — every native child is born corrupt in the immediate cascade
 

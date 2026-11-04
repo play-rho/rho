@@ -25,6 +25,17 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 124, part 9 (2026-11-05, late): the ELF twin lands — .debug_line on the static-ELF road (both writers seated; the driver threading is CUT 3's remainder)
+
+elf_static_syms_w: the impl form beside the macho arm — the
+empty payload byte-identical (the existing elf rows green
+untouched, the empty twin byte-compared), the payload appending
+the name only when it rides, the bytes 8-aligned after shstrtab,
+the sixth PROGBITS header non-alloc, e_shnum counted. battery_
+macho's twenty-seventh row pins the law. Both writers now carry
+the seat; DEBUG:1's threading and the lldb script are the
+registered remainder.
+
 ### Session 124, part 8 (2026-11-05, late): the macho __DWARF seat lands — the writers' half's first arm (empty payload byte-identical, the knob's law whole)
 
 macho_static_syms_w: the impl form (the public fn delegating

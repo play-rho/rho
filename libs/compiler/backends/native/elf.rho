@@ -93,6 +93,15 @@ pub fn elf_static_pool(machine: i32, code: []u8, pool: []u8, bsssz: i64) -> Resu
 // LOCAL row per fn (st_shndx 1 = .text, st_value = ELF_BASE +
 // coff + off, st_size 0), the build's own deterministic order
 pub fn elf_static_syms(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[NativeSym]) -> Result[[]u8, string] {
+  let ev: Vec[u8] = Vec.default();
+  return elf_static_syms_w(machine, code, pool, bsssz, syms, ev.items());
+}
+// N1.d2 CUT 3's writers' half, the ELF twin: an EMPTY payload is
+// the historical road byte-for-byte (no .debug_line name, five
+// section headers); a payload appends the name, the bytes after
+// shstrtab (8-aligned), and the sixth header (PROGBITS,
+// non-alloc — the kernel maps only PT_LOADs)
+pub fn elf_static_syms_w(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[NativeSym], dwarf: []u8) -> Result[[]u8, string] {
   if syms.len() == 0 {
     return elf_static_pool0(machine, code, pool, bsssz);
   }
@@ -188,9 +197,22 @@ pub fn elf_static_syms(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: V
   shstr.b.push(97);
   shstr.b.push(98);
   shstr.b.push(0);
+  // N1.d2: .debug_line rides the name table only when a payload
+  // does (an empty road keeps the historical shstrtab bytes)
+  let mut sh_off_dbg: u32 = 0;
+  if len(dwarf) > 0 {
+    sh_off_dbg = shstr.b.len() as u32;
+    let nm = ".debug_line";
+    let mut ni: usize = 0;
+    while ni < len(nm) {
+      shstr.b.push(nm[ni] as u8);
+      ni = ni + 1;
+    }
+    shstr.b.push(0);
+  }
   // the image tail: pad to 8, the three payloads, pad to 8,
   // then five section headers (null, .text, .symtab, .strtab,
-  // .shstrtab)
+  // .shstrtab — six when the debug payload rides)
   let mut out: Vec[u8] = Vec.default();
   {
     let mut bi: usize = 0;
@@ -228,6 +250,18 @@ pub fn elf_static_syms(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: V
   };
   while out.len() % 8 != 0 {
     out.push(0);
+  }
+  // N1.d2: the .debug_line payload (8-aligned after shstrtab)
+  let dbg_off: i64 = out.len() as i64;
+  if len(dwarf) > 0 {
+    let mut di: usize = 0;
+    while di < len(dwarf) {
+      out.push(dwarf[di]);
+      di = di + 1;
+    }
+    while out.len() % 8 != 0 {
+      out.push(0);
+    }
   }
   let shoff: i64 = out.len() as i64;
   // the null section
@@ -315,6 +349,26 @@ pub fn elf_static_syms(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: V
       hi = hi + 1;
     }
   };
+  // N1.d2: the .debug_line header (PROGBITS, non-alloc, the
+  // payload's own offset and length)
+  if len(dwarf) > 0 {
+    let mut h = W { b: Vec.default() };
+    w32(mut h, sh_off_dbg as u64);
+    w32(mut h, 1);
+    w64(mut h, 0);
+    w64(mut h, 0);
+    w64(mut h, dbg_off as u64);
+    w64(mut h, len(dwarf) as u64);
+    w32(mut h, 0);
+    w32(mut h, 0);
+    w64(mut h, 1);
+    w64(mut h, 0);
+    let mut hi2: usize = 0;
+    while hi2 < h.b.len() {
+      out.push(h.b.get(hi2).get());
+      hi2 = hi2 + 1;
+    }
+  }
   // patch the ehdr's section fields (e_shoff 40, e_shentsize 58,
   // e_shnum 60, e_shstrndx 62 — LE u16/u64 over the base bytes)
   out.set(40, shoff as u8 & 255);
@@ -327,7 +381,11 @@ pub fn elf_static_syms(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: V
   out.set(47, (shoff >> 56 & 255) as u8);
   out.set(58, 64);
   out.set(59, 0);
-  out.set(60, 5);
+  out.set(60, if len(dwarf) > 0 {
+    6
+  } else {
+    5
+  });
   out.set(61, 0);
   out.set(62, 4);
   out.set(63, 0);

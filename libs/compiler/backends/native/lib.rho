@@ -1423,6 +1423,7 @@ pub use elf.elf_static;
 pub use elf.elf_static_rw;
 pub use elf.elf_static_pool;
 pub use elf.elf_static_syms;
+pub use elf.elf_static_syms_w;
 pub use elf.POOL_BASE;
 pub use elf.POOL_CAP;
 pub use elf.BSS_BASE;
