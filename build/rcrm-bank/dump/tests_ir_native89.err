@@ -1,1 +1,0 @@
-tests/ir/native89.rho: check: check: intrinsics.wasm.memory_size names the linear memory (type-system §19.2: the native roads never gain a portable probe — the wasm table is the wasm roads' own)

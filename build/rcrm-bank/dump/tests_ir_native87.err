@@ -1,1 +1,0 @@
-tests/ir/native87.rho: check: check: the field 'n' of 'ByteBuf' is package-private inside './std/collections'
