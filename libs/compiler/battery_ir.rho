@@ -35,6 +35,11 @@ use modsys;
 use comptime;
 use ir;
 use ir.assign_es;
+use ir.LineMark;
+use ir.WDelta;
+use ir.SDelta;
+use ir.CDelta;
+use ir.EDelta;
 use backends;
 use driver;
 use fmt;
@@ -749,6 +754,80 @@ test "N1.isl-lane CUT 3: the cmp registry is the entries image, complete before 
       if ls.cmp_plans.get(ia as usize).get().len() != 0 {
         panic("the never-compared struct's plan filled (a seat is not a use)");
       }
+    },
+  }
+}
+
+test "N1.d2 CUT 1: the lower's line sidecar — per-statement marks, ordinal-keyed" {
+  // the debug-lines sidecar (DEBUG-gated): lower_fn_all_d records
+  // one (inst-ordinal, line) mark per STATEMENT — the ordinal the
+  // whole-blocks inst count at the statement's entry, the line
+  // the 1-based source line of the statement's span. The join
+  // law a later isel cut walks: a mark owns every inst from its
+  // `at` to the next mark's. Off (dbgl false) NOTHING records.
+  let src = "fn main() -> i32 {\n  let mut a: i32 = 1;\n  let b: i32 = 2;\n  a = a + b;\n  return a;\n}\n";
+  match check.check_src(src) {
+    Result.Err(e) => {
+      panic("check: " + e);
+    },
+    Result.Ok(ck) => {
+      let mut d: usize = 0;
+      while d < ck.g.root.pf.decls.len() {
+        let dd = ck.g.root.pf.decls.get(d).get();
+        if dd.kind == NodeKind.Fn && dd.name == "main" {
+          let ls = ir.assign_layouts(ck);
+          let es = ir.assign_es(ck);
+          let mut marks: Vec[LineMark] = Vec.default();
+          let mut wl: Vec[WDelta] = Vec.default();
+          let mut sl: Vec[SDelta] = Vec.default();
+          let mut cl: Vec[CDelta] = Vec.default();
+          let mut el: Vec[EDelta] = Vec.default();
+          let nl = ir.newline_offsets(src);
+          match ir.lower_fn_all_t2_d(ck, ls, es, ck.g.root, dd, false, false, mut wl, mut sl, mut cl, mut el, nl, true, mut marks) {
+            Result.Err(e2) => {
+              panic("lower: " + e2);
+            },
+            Result.Ok(fs) => {
+              // four statements, lines 2,3,4,5, ordinals strictly
+              // ascending (each statement emits at least one inst
+              // before the next mark)
+              if marks.len() != 4 {
+                panic("marks " + format("{}", marks.len() as i64) + ", want 4");
+              }
+              let mut li: usize = 0;
+              while li < marks.len() {
+                let m = marks.get(li).get();
+                if m.line != (li + 2) as u32 {
+                  panic("mark " + format("{}", li as i64) + " on line " + format("{}", m.line as i64) + ", want " + format("{}", li + 2));
+                }
+                if li > 0 && m.at <= marks.get(li - 1).get().at {
+                  panic("mark " + format("{}", li as i64) + " ordinal not ascending");
+                }
+                li = li + 1;
+              }
+              // the off-form records nothing
+              let mut marks2: Vec[LineMark] = Vec.default();
+              let mut wl2: Vec[WDelta] = Vec.default();
+              let mut sl2: Vec[SDelta] = Vec.default();
+              let mut cl2: Vec[CDelta] = Vec.default();
+              let mut el2: Vec[EDelta] = Vec.default();
+              match ir.lower_fn_all_t2_d(ck, ls, es, ck.g.root, dd, false, false, mut wl2, mut sl2, mut cl2, mut el2, Vec.default(), false, mut marks2) {
+                Result.Err(e3) => {
+                  panic("lower off: " + e3);
+                },
+                Result.Ok(_) => {
+                  if marks2.len() != 0 {
+                    panic("the off-form recorded " + format("{}", marks2.len() as i64) + " marks");
+                  }
+                },
+              }
+            },
+          }
+          return;
+        }
+        d = d + 1;
+      }
+      panic("no main");
     },
   }
 }

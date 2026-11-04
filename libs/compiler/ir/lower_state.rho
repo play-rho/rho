@@ -209,6 +209,24 @@ pub struct Lower {
   // rc (boot's twin rides the scope-ent machinery instead)
   keeps: Vec[KeepEnt],
   nkeeps: i32,
+  // N1.d2 CUT 1 — the debug-lines sidecar (DEBUG-gated, zero
+  // cost off): src_nl is the module source's newline offsets
+  // (built once per module by the caller), marks the current
+  // fn's per-statement line marks — one (inst-ordinal, line)
+  // pair per low_stmt entry, the ordinal the whole-blocks inst
+  // count at record time. The isel join (CUT 2) walks insts by
+  // the same ordinal; a mark's insts are every ordinal from its
+  // `at` to the next mark's (the DWARF row semantics)
+  src_nl: Vec[u32],
+  marks: Vec[LineMark],
+  dbgl: bool,
+}
+// one statement boundary's line mark: the inst ordinal (whole
+// blocks, emit order) where the statement's lowering started,
+// and its 1-based source line
+pub struct LineMark {
+  pub at: u32,
+  pub line: u32,
 }
 // ---- scopes: the counting law's death side ------------------------------------------------
 //

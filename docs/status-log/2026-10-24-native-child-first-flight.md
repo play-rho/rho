@@ -25,6 +25,23 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 124, part 4 (2026-11-04): N1.d2 CUT 1 landed — the lower's line sidecar (the ladder's first rung, registered and flown the same night)
+
+The debug-lines sidecar: the Lower carries the module source's
+newline offsets beside the DEBUG knob and the caller's marks vec
+(the wlog law verbatim — the first cut's two-level wrapper broke
+on the copy-out and the tail-write probe named it: the shared-ref
+append is the law, a ref reassignment is not). One mark per
+statement (the whole-blocks inst ordinal at entry, the 1-based
+span line); dbgl stays false on every production wrapper so the
+emitted bytes cannot move — the canary seed HELD byte-identical
+at the landing, the zero-cost-off law proven by the byte law
+itself. battery_ir's twelfth row pins it whole (marks 2-5,
+ascending ordinals, the off-form recording nothing). The ladder's
+next rungs registered docs-first beside (the isel line maps, the
+one-form DWARF emitter, the lldb script, the DEBUG:1 request
+knob).
+
 ### Session 124, part 3 (2026-11-04): the W.weak accessor flown and reverted green — blocked on the var-nested wall exactly as registered, and the Map twin found structurally impossible
 
 Shape (a)'s second cut (the zero-value accessors) flew: the

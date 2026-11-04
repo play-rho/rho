@@ -115,6 +115,8 @@ use std.collections.Vec;
 use std.collections.vec_of;
 use lower_state;
 use lower_state.Lower;
+use lower_state.LineMark;
+use std.io.write_file;
 use lower_state.Bind;
 use lower_state.KeepEnt;
 use lower_state.LoopCtx;
@@ -401,6 +403,60 @@ pub fn ir_ty(t: Ty) -> IrTy {
 pub fn lower_fn_all(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node) -> Result[Vec[IrFunc], string] {
   return lower_fn_all_t2(mut ck, ls, es, m, f, false, false);
 }
+// N1.d2 CUT 1 — the debug-lines twin: the module source rides in
+// (its newline offsets) with the DEBUG knob, and the current
+// fn's statement line marks ride home through the mut out-param
+// (the wlog law's own shape — the bare-Vec copy-out; a struct
+// return would seat the ret-seats reseat, registered session
+// 124). Marks land ONLY for the fn's own body (closure bodies
+// lower through the sub-lower's own state — their lines ride a
+// later rung). Off (dbgl false / empty src) nothing records.
+// (the src-level wrapper folded away: the mut-param copy-out
+// law carries ONE call level — the wlog delegators carry no
+// out-params of their own — so the debug twin is the _t2_d form
+// itself, callers passing newline_offsets(src) beside the knob)
+// the newline offsets of a normalized source (0-based byte
+// offsets of every 10), the line index the marks join through
+pub fn newline_offsets(src: string) -> Vec[u32] {
+  let mut out: Vec[u32] = Vec.default();
+  let mut i: usize = 0;
+  while i < len(src) {
+    if src[i] == 10 {
+      out.push(i as u32);
+    }
+    i = i + 1;
+  }
+  return out;
+}
+// the 1-based line of a byte offset (the count of newlines
+// strictly before it, +1) — binary search over the offsets
+pub fn line_at(nl: Vec[u32], off: u32) -> u32 {
+  if nl.len() == 0 {
+    return 1;
+  }
+  let mut lo: usize = 0;
+  let mut hi: usize = nl.len();
+  while lo < hi {
+    let mid = (lo + hi) / 2;
+    if nl.get(mid).get() < off {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo as u32 + 1;
+}
+// the whole-fn inst ordinal (blocks in id order, insts in
+// emission order — the consumer's own walk order, the join key)
+pub fn inst_count_of(f: IrFunc) -> u32 {
+  let mut n: u32 = 0;
+  let mut bi: usize = 0;
+  while bi < f.blocks.len() {
+    n = n + f.blocks.get(bi).get().insts.len() as u32;
+    bi = bi + 1;
+  }
+  return n;
+}
 // H3: the native twin's wrapper (threads stays false — the native
 // atomic seat rides Phase N; the wasm lane's own wrapper below)
 pub fn lower_fn_all_t(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node, native: bool) -> Result[Vec[IrFunc], string] {
@@ -422,6 +478,12 @@ pub fn lower_fn_all_t2(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Nod
 // caller rides the delegating form above (a dummy log, zero
 // behavior change)
 pub fn lower_fn_all_t2_w(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node, native: bool, threads: bool, mut wlog: Vec[WDelta], mut slog: Vec[SDelta], mut clog: Vec[CDelta], mut elog: Vec[EDelta]) -> Result[Vec[IrFunc], string] {
+  let mut nomarks: Vec[LineMark] = Vec.default();
+  return lower_fn_all_t2_d(mut ck, ls, es, m, f, native, threads, mut wlog, mut slog, mut clog, mut elog, Vec.default(), false, mut nomarks);
+}
+// the debug twin's own body (CUT 1): src_nl/dbgl ride the Lower,
+// the fn's own statement marks riding home through the out-param
+pub fn lower_fn_all_t2_d(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node, native: bool, threads: bool, mut wlog: Vec[WDelta], mut slog: Vec[SDelta], mut clog: Vec[CDelta], mut elog: Vec[EDelta], src_nl: Vec[u32], dbgl: bool, mut marks: Vec[LineMark]) -> Result[Vec[IrFunc], string] {
   ck.cur_mod = m;
   // the emit-side ladder: a clone's concrete types may name
   // modules this context never imported (boot's
@@ -465,7 +527,7 @@ pub fn lower_fn_all_t2_w(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: N
       ir_ty(ret_t)
     },
   };
-  let mut lw = Lower { ck: ck, threads: threads, f: func_new(ir_fn_name(m, f), ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls: ls, es: es, err: "", caps: Vec.default(), box_reg: 0, clos: Vec.default(), nclos: 0, native: native, wlog: wlog, slog: slog, clog: clog, elog: elog, keeps: Vec.default(), nkeeps: 0 };
+  let mut lw = Lower { ck: ck, threads: threads, f: func_new(ir_fn_name(m, f), ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls: ls, es: es, err: "", caps: Vec.default(), box_reg: 0, clos: Vec.default(), nclos: 0, native: native, wlog: wlog, slog: slog, clog: clog, elog: elog, keeps: Vec.default(), nkeeps: 0, src_nl: src_nl, marks: marks, dbgl: dbgl };
   // THE ITEM BOUNDARY (I-3 cut 2b): the consult log is per-item —
   // the previous item's consults (and the pre-pass's) die here;
   // the frame that owns ls reads the log after this call returns
@@ -588,6 +650,9 @@ pub fn lower_fn_all_t2_w(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: N
   slog = lw.slog;
   clog = lw.clog;
   elog = lw.elog;
+  // CUT 1: the marks ride the caller's vec whole (the wlog law —
+  // the shared ref appends land in the caller's binding directly)
+  marks = lw.marks;
   return Result.Ok(out);
 }
 // the single-fn view (the white-box battery's door): the fn,
@@ -1097,6 +1162,15 @@ fn unbox_call_row(mut lw: Lower, nm: string, args: Vec[Val], ret_t: Ty, rel: Vec
   return Val.Reg(base);
 }
 fn low_stmt(mut lw: Lower, s: Node) {
+  // CUT 1 — the statement line mark (DEBUG-gated): the inst
+  // ordinal where this statement's lowering starts, joined at
+  // the isel by the same walk order (a mark owns every inst up
+  // to the next mark's `at`)
+  if lw.dbgl {
+    let at = inst_count_of(lw.f);
+    let ln = line_at(lw.src_nl, s.span.off);
+    lw.marks.push(LineMark { at: at, line: ln });
+  }
   let k = s.kind;
   if k == NodeKind.ExprStmt {
     match s.expr1 {
@@ -3821,7 +3895,9 @@ fn low_closure_fn(mut lw: Lower, e: Node, fname: string, caps: Vec[CapEnt]) -> R
       ir_ty(ret_t)
     },
   };
-  let mut lw2 = Lower { ck: lw.ck, threads: lw.threads, f: func_new(fname, ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls: lw.ls, es: lw.es, err: "", caps: caps, box_reg: 0, clos: lw.clos, nclos: 0, native: lw.native, wlog: lw.wlog, slog: lw.slog, clog: lw.clog, elog: lw.elog, keeps: Vec.default(), nkeeps: 0 };
+  // the closure's sub-lower: the debug-lines fields ride empty
+  // (a closure body's own lines are a later CUT-1 rung)
+  let mut lw2 = Lower { ck: lw.ck, threads: lw.threads, f: func_new(fname, ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls: lw.ls, es: lw.es, err: "", caps: caps, box_reg: 0, clos: lw.clos, nclos: 0, native: lw.native, wlog: lw.wlog, slog: lw.slog, clog: lw.clog, elog: lw.elog, keeps: Vec.default(), nkeeps: 0, src_nl: Vec.default(), marks: Vec.default(), dbgl: false };
   lw2.f.takes_box = true;
   match ret_lanes {
     Option.Some(ls3) => {

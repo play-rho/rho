@@ -941,6 +941,23 @@ and `intrinsics.native` (D6).
       the driver's request vocabulary grows DEBUG:1 (the pair
       discipline's own law — on/off differs ONLY in the debug
       payload).]
+      [CUT 1 LANDED session 124 (2026-11-04): THE LINE SIDECAR.
+      The Lower carries src_nl (the module source's newline
+      offsets) beside dbgl (the DEBUG knob — false on every
+      production wrapper, so the emitted bytes CANNOT move: the
+      canary seed held byte-identical at the landing) and marks
+      (the caller's own vec, the wlog law verbatim — the shared
+      ref appends land in the caller's binding directly; the
+      first cut's two-level wrapper broke exactly there and the
+      tail-write file probe named it). One mark per low_stmt
+      entry: (inst_count_of the whole-blocks ordinal at the
+      statement's start, line_at the 1-based line of the span)
+      — a mark owns every inst up to the next mark's, the DWARF
+      row semantics. Closure bodies ride the sub-lower with the
+      fields empty (their lines a later rung). battery_ir's
+      twelfth row pins the law (four statements → lines 2-5,
+      ordinals strictly ascending, the off-form recording
+      nothing).]
 
 ### N1.isl-lane (registered 2026-10-31, session 105): the lane-0 form law fires on an i64 shift at tree scale — every native child is born corrupt in the immediate cascade
 
