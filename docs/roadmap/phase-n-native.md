@@ -913,6 +913,34 @@ and `intrinsics.native` (D6).
   and the pair discipline re-flown (a fixture's artifact with
   debug sections on vs off differs ONLY in the debug payload —
   the code bytes identical).
+      [THE CUT LADDER REGISTERED docs-first 2026-11-04, session
+      124 — the seats mapped against the standing tree. THE
+      PREMISE: the IR carries NO spans BY DESIGN (an Inst is
+      (dst, op) "and nothing else" — model.rho's own words), so
+      the lines ride a SIDECAR, never a model change: CUT 1 —
+      THE LOWER'S LINE SIDECAR: per fn, one Vec[u32] (the source
+      line per emitted inst index), recorded at the lower's emit
+      sites from the AST nodes' own spans — the ser/irser/fork
+      streams untouched (no IrFunc field moves; the sidecar
+      rides the build's in-process channel to the isels, the
+      same road the address maps ride). CUT 2 — THE ISEL LINE
+      MAP: the Asm builder already tracks labels/offsets whole
+      (emit.rho) and NativeSym already carries fn starts — each
+      isel joins its emitted offsets to the sidecar at inst
+      boundaries, producing per-fn (addr, line) pairs. CUT 3 —
+      THE EMITTER, ONE FORM TWO WRITERS: a minimal DWARF 2-form
+      .debug_line state machine (file table naming the .rho
+      source, one row sequence per fn — lldb's own reading
+      form), seated as a new backends/native/dwarf.rho with the
+      __DWARF segment on macho and a section-header twin on ELF;
+      byte-deterministic by construction, the self-sign's hash
+      band covering it whole. CUT 4 — THE LLDB SEAT: the
+      acceptance script (breakpoint by fn name and by line, the
+      pinned frame), a battery row of its own kind — the mac
+      lane first, the ELF roads behind the linux box. THE KNOB:
+      the driver's request vocabulary grows DEBUG:1 (the pair
+      discipline's own law — on/off differs ONLY in the debug
+      payload).]
 
 ### N1.isl-lane (registered 2026-10-31, session 105): the lane-0 form law fires on an i64 shift at tree scale — every native child is born corrupt in the immediate cascade
 
