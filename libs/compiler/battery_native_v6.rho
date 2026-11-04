@@ -1,4 +1,11 @@
 // battery_native_v6 — the native battery's band 6 (the file-size split, session 104): rows moved VERBATIM out of battery_native.rho; the builders import by bare stem from nbat_builders.
+// fuel: 274877906944
+// (the band's self-declared budget — the same headroom the gate's
+// ambient export gives it; four heavy rows (9c-3's reach map,
+// defect 94's pm resolver, weak_none_aggregate, the ret-seats
+// law) cross the 2^31 default standalone, the enumstr2 class
+// session 120 closed for the self_run batteries — this band was
+// the registered straggler)
 use backends.native;
 use backends.native.target_arm64_darwin;
 use backends.native.target_amd64_linux;

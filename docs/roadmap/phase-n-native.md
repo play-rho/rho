@@ -958,6 +958,28 @@ and `intrinsics.native` (D6).
       twelfth row pins the law (four statements → lines 2-5,
       ordinals strictly ascending, the off-form recording
       nothing).]
+      [CUT 2 LANDED session 124 (2026-11-04, the small hours):
+      THE ISEL LINE MAPS. The Asm carries the join's own seats
+      (lmarks/lcur/lnotes beside dbgl — set_lines arms it,
+      Asm.note_inst the per-inst hook) and BOTH isels' emission
+      walks call the hook at each inst with the walk's ordinal
+      (blocks in id order, insts in order — the marks' own law):
+      a mark's ordinal opening its line region at the current
+      emission position, same-line marks compressed away. The
+      byte law rides the knob whole — battery_native's
+      thirty-seventh row pins the notes (lines 5 and 9 at
+      ascending offsets on BOTH ISAs) AND the knob-off form
+      byte-identical (finish() compared whole); the canary seed
+      held byte-identical at the landing. BESIDE IT, the tier
+      sweep's own find: battery_native_v2/v6 were STANDALONE-RED
+      (the enumstr2 fuel class — four heavy rows in v6, twin
+      native75 builds in v2, crossing the 2^31 default the gate's
+      ambient hides); both bands now self-declare // fuel:
+      274877906944 and stand green alone. battery_native_v3's
+      "runtime-zero divisor" row is RED STANDALONE AT HEAD (under
+      ambient too — an assertion failure, not the fuel class;
+      pre-existing, exposed by the sweep, REGISTERED here for its
+      own forensic flight).]
 
 ### N1.isl-lane (registered 2026-10-31, session 105): the lane-0 form law fires on an i64 shift at tree scale — every native child is born corrupt in the immediate cascade
 

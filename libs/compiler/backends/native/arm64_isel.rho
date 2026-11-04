@@ -1792,12 +1792,17 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
     }
   };
   let mut bi: usize = 0;
+  // N1.d2 CUT 2 — the line-note join: the walk's inst ordinal
+  // (blocks in id order, insts in order — the marks' own law)
+  let mut lo_ordinal: u32 = 0;
   while bi < f.blocks.len() {
     let b = f.blocks.get(bi).get();
     a.label(lp + "b" + format("{}", bi as i64));
     let mut ii: usize = 0;
     while ii < b.insts.len() {
       let ins = b.insts.get(ii).get();
+      a.note_inst(lo_ordinal);
+      lo_ordinal = lo_ordinal + 1;
       match ins.op {
         IrOp.Cast(to, cv) => {
           // F4c: the float-width casts — f32->f64 (FCVT D,S) and

@@ -110,6 +110,7 @@ use backends.native.rt_emit_pt_arm64_mac;
 use std.collections.Vec;
 use std.collections.vec_of;
 use ir.IrFunc;
+use ir.LineMark;
 use ir.IrBlock;
 use ir.IrParam;
 use ir.Inst;
@@ -1682,5 +1683,116 @@ test "rt: the syscall fn bytes pin exactly (write/exit, both ISAs)" {
     Result.Ok(_) => {
       panic("the unknown rt fn must refuse");
     },
+  }
+}
+
+test "N1.d2 CUT 2: the isel line maps — marks joined to emitted offsets" {
+  // THE JOIN: set_lines arms the Asm with the fn's statement
+  // marks (ordinal-sorted), the emission walk's per-inst hook
+  // opening each mark's line region at the current byte position.
+  // Two insts, a mark at ordinal 0 (line 5) and one at ordinal 1
+  // (line 9): both ISAs seat the notes at strictly ascending
+  // offsets inside the fn's own code, the byte law untouched (the
+  // knob off = no notes, the emitted bytes identical)
+  let mk = fn() -> IrFunc {
+    let mut p: Vec[IrParam] = Vec.default();
+    p.push(IrParam { reg: 0, ty: IrTy.I64 });
+    p.push(IrParam { reg: 1, ty: IrTy.I64 });
+    let mut i1: Vec[Inst] = Vec.default();
+    i1.push(Inst { dst: 2, op: IrOp.Bin(BinKind.Add, Val.Reg(0), Val.Reg(1)) });
+    i1.push(Inst { dst: 3, op: IrOp.Bin(BinKind.Add, Val.Reg(2), Val.I64(1)) });
+    let mut b1: Vec[IrBlock] = Vec.default();
+    b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(3)) });
+    return IrFunc { name: "add2", params: p, ret: IrTy.I64, ret_void: false, blocks: b1, next_reg: 4, reg_tys: Vec.default(), reg_lanes: iv64(4), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  };
+  let mut marks: Vec[LineMark] = Vec.default();
+  marks.push(LineMark { at: 0, line: 5 });
+  marks.push(LineMark { at: 1, line: 9 });
+  // amd64
+  {
+    let mut a = Asm.new();
+    a.set_lines(marks);
+    match isel_one_amd64(mut a, mk(), Vec.default(), "") {
+      Result.Err(e) => {
+        panic("amd64: " + e);
+      },
+      Result.Ok(_) => {
+        if a.lnotes.len() != 2 {
+          panic("amd64 notes " + format("{}", a.lnotes.len() as i64) + ", want 2");
+        }
+        if a.lnotes.get(0).get().line != 5 || a.lnotes.get(1).get().line != 9 {
+          panic("amd64 lines drifted");
+        }
+        if a.lnotes.get(0).get().off < 0 || a.lnotes.get(1).get().off <= a.lnotes.get(0).get().off {
+          panic("amd64 offsets not ascending");
+        }
+      },
+    }
+  };
+  // arm64
+  {
+    let mut a2 = Asm.new();
+    a2.set_lines(marks);
+    match isel_one_arm64(mut a2, mk(), Vec.default(), "") {
+      Result.Err(e) => {
+        panic("arm64: " + e);
+      },
+      Result.Ok(_) => {
+        if a2.lnotes.len() != 2 {
+          panic("arm64 notes " + format("{}", a2.lnotes.len() as i64) + ", want 2");
+        }
+        if a2.lnotes.get(0).get().line != 5 || a2.lnotes.get(1).get().line != 9 {
+          panic("arm64 lines drifted");
+        }
+        if a2.lnotes.get(0).get().off < 0 || a2.lnotes.get(1).get().off <= a2.lnotes.get(0).get().off {
+          panic("arm64 offsets not ascending");
+        }
+      },
+    }
+  };
+  // the byte law: the knob moves no emitted byte
+  {
+    let mut a3 = Asm.new();
+    match isel_one_amd64(mut a3, mk(), Vec.default(), "") {
+      Result.Ok(_) => {},
+      Result.Err(e) => {
+        panic("plain: " + e);
+      },
+    }
+    let mut a4 = Asm.new();
+    a4.set_lines(marks);
+    match isel_one_amd64(mut a4, mk(), Vec.default(), "") {
+      Result.Ok(_) => {},
+      Result.Err(e) => {
+        panic("armed: " + e);
+      },
+    }
+    if a3.lnotes.len() != 0 {
+      panic("the off-form recorded notes");
+    }
+    match a3.finish() {
+      Result.Ok(bs1) => {
+        match a4.finish() {
+          Result.Ok(bs2) => {
+            if len(bs1) != len(bs2) {
+              panic("the knob moved the byte count");
+            }
+            let mut qi: usize = 0;
+            while qi < len(bs1) {
+              if bs1[qi] != bs2[qi] {
+                panic("the knob moved a byte");
+              }
+              qi = qi + 1;
+            }
+          },
+          Result.Err(e2) => {
+            panic("armed finish: " + e2);
+          },
+        }
+      },
+      Result.Err(e1) => {
+        panic("plain finish: " + e1);
+      },
+    }
   }
 }

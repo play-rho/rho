@@ -4,6 +4,7 @@
 // (the file-size law's staged repayment; a pure move — the
 // byte pins and both canaries prove the split inert).
 use std.collections.Vec;
+use ir.LineMark;
 use std.collections.Map;
 // ---- the asm emission infra ---------------------------------------------------
 //
@@ -34,6 +35,16 @@ pub struct Asm {
   bytes: Vec[u8],
   labels: Vec[string],
   offsets: Vec[i32],
+  // N1.d2 CUT 2 — the line-note seats (DEBUG-gated): lmarks the
+  // fn's statement marks (set by set_lines before isel_one_*),
+  // lcur the cursor (marks are ordinal-sorted by construction),
+  // lnotes the emitted map — one (offset, line) row per mark
+  // whose inst the walk crossed, the DWARF row sequence's input
+  lmarks: Vec[LineMark],
+  lcur: u32,
+  // the map rides home pub (the battery's read seat)
+  pub lnotes: Vec[LineNote],
+  dbgl: bool,
   fixups: Vec[Fixup],
   // arm64 branch notes: the instruction word already carries its
   // opcode/register bits; the patch ORs the pc-relative immediate
@@ -48,8 +59,42 @@ pub struct Asm {
   // preserved by the has-guard (a re-put never overwrites)
   lmap: Map[i32, string],
 }
+// one emitted line region: the byte offset where the statement's
+// insts start and its 1-based source line
+pub struct LineNote {
+  pub off: i32,
+  pub line: u32,
+}
+// arm the line-note join: the fn's marks ride in (ordinal-sorted
+// by construction — the lowerer records at statement entries in
+// walk order), the knob on; nothing records until the walk crosses
+// a marked ordinal
+pub fn Asm.set_lines(mut self, marks: Vec[LineMark]) {
+  self.lmarks = marks;
+  self.lcur = 0;
+  self.dbgl = true;
+}
+// the walk's per-inst hook: when the running ordinal reaches the
+// cursor mark's `at`, the mark's line region opens at the current
+// emission position (compressed: a same-line mark reopens nothing)
+pub fn Asm.note_inst(mut self, ordinal: u32) {
+  if !self.dbgl {
+    return;
+  }
+  if self.lcur >= self.lmarks.len() as u32 {
+    return;
+  }
+  let m = self.lmarks.get(self.lcur as usize).get();
+  if m.at == ordinal {
+    let n = self.lnotes.len();
+    if n == 0 || self.lnotes.get(n - 1).get().line != m.line {
+      self.lnotes.push(LineNote { off: self.pos(), line: m.line });
+    }
+    self.lcur = self.lcur + 1;
+  }
+}
 pub fn Asm.new() -> Asm {
-  return Asm { bytes: Vec.default(), labels: Vec.default(), offsets: Vec.default(), fixups: Vec.default(), br_labels: Vec.default(), br_words: Vec.default(), br_widths: Vec.default(), br_ats: Vec.default(), lmap: Map.default() };
+  return Asm { bytes: Vec.default(), labels: Vec.default(), offsets: Vec.default(), lmarks: Vec.default(), lcur: 0, lnotes: Vec.default(), dbgl: false, fixups: Vec.default(), br_labels: Vec.default(), br_words: Vec.default(), br_widths: Vec.default(), br_ats: Vec.default(), lmap: Map.default() };
 }
 // THE MERGE RESERVE SEAT: pre-size the byte buffer to the exact
 // artifact need in one block (Vec.reserve_exact) — the merge's

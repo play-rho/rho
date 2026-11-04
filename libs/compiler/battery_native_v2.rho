@@ -1,4 +1,9 @@
 // battery_native_v2 — the native battery's band 2 (the file-size split, session 104): rows moved VERBATIM out of battery_native.rho; the builders import by bare stem from nbat_builders.
+// fuel: 274877906944
+// (the band's self-declared budget — native 60's twin rows build
+// native75 on both ISAs and cross the 2^31 default standalone,
+// the enumstr2 class session 120 closed for the self_run
+// batteries)
 use backends.native;
 use backends.native.target_arm64_darwin;
 use backends.native.target_amd64_linux;

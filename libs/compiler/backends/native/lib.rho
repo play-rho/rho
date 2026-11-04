@@ -49,6 +49,7 @@ pub use emit.Fixup;
 pub use emit.Asm;
 use emit.NativeSym;
 pub use emit.NativeSym;
+pub use emit.LineNote;
 use mn.F32_FADD;
 use mn.F32_FSUB;
 use mn.F32_FMUL;

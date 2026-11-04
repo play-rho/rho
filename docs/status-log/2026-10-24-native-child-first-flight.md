@@ -25,6 +25,22 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 124, part 5 (2026-11-05, the small hours): N1.d2 CUT 2 landed — the isel line maps, the join whole on both ISAs; the tier sweep finds the battery bands' standalone fuel debts
+
+The Asm carries the line-note seats (marks, cursor, the pub
+notes map, the knob); set_lines arms it, Asm.note_inst is the
+per-inst hook, and BOTH isels' emission walks call it with the
+walk's ordinal — a mark opening its line region at the current
+emission position, same-line marks compressed. battery_native's
+new row pins lines 5/9 at ascending offsets on both ISAs and the
+knob-off form byte-identical (finish() compared); the canary
+seed held. The tier sweep beside it found the battery bands'
+STANDALONE debts: v2/v6 red alone under the 2^31 default (the
+enumstr2 class, hidden by the gate's ambient) — both now
+self-declare their budget; v3's runtime-zero-divisor row is red
+standalone AT HEAD under ambient too (an assertion failure, not
+fuel — registered for its own flight).
+
 ### Session 124, part 4 (2026-11-04): N1.d2 CUT 1 landed — the lower's line sidecar (the ladder's first rung, registered and flown the same night)
 
 The debug-lines sidecar: the Lower carries the module source's
