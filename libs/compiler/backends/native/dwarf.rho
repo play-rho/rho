@@ -3,20 +3,27 @@
 // section body per module: the header (unit_length, version 2,
 // header_length, min_inst 1, default_is_stmt 0, line_base 0,
 // line_range 1, opcode_base 10 with DWARF 2's standard opcode
-// lengths, no include dirs, ONE file — the .rho source), then
-// one row sequence per fn: DW_LNE_set_address at the fn's start,
-// each line note as advance_line + advance_pc + copy (standard
+// lengths, no include dirs, the file table — one entry per
+// DISTINCT fn source, first-use order), then one row sequence
+// per fn: DW_LNE_set_address at the fn's start, DW_LNS_set_file
+// when the fn's file is not the table's first (the register
+// resets at every end_sequence — the default is entry 1), each
+// line note as advance_line + advance_pc + copy (standard
 // opcodes only — special opcodes never fire at line_range 1),
 // DW_LNE_end_sequence closing. Byte-deterministic by
-// construction: a pure function of (path, the fn sequences) —
-// the determinism law extends to debug sections whole.
+// construction: a pure function of the fn sequences — the
+// determinism law extends to debug sections whole. THE
+// SINGLE-FILE LAW: one file emits no set_file opcode anywhere,
+// the historical 76-byte fixture byte-identical.
 use std.collections.Vec;
 use emit.LineNote;
 
-// one fn's row sequence: the fn's start address and its line
-// notes (offsets ascending — the isel join's own law)
+// one fn's row sequence: the fn's start address, its source
+// file (the file table's key), and its line notes (offsets
+// ascending — the isel join's own law)
 pub struct DwarfFn {
   pub addr: i64,
+  pub file: string,
   pub notes: Vec[LineNote],
 }
 
@@ -60,7 +67,34 @@ fn w64(mut out: Vec[u8], v: u64) -> Vec[u8] {
 }
 
 // the section body whole
-pub fn debug_line_bytes(path: string, fns: Vec[DwarfFn]) -> Vec[u8] {
+pub fn debug_line_bytes(fns: Vec[DwarfFn]) -> Vec[u8] {
+  // the file table: one entry per DISTINCT fn source, first-use
+  // order (deterministic — the build's own fn order); fidx rides
+  // beside as the 1-based entry index
+  let mut files: Vec[string] = Vec.default();
+  let mut fidx: Vec[i32] = Vec.default();
+  {
+    let mut fi0: usize = 0;
+    while fi0 < fns.len() {
+      let p0 = fns.get(fi0).get().file;
+      let mut found: i32 = 0;
+      {
+        let mut wi: usize = 0;
+        while wi < files.len() {
+          if files.get(wi).get() == p0 {
+            found = (wi + 1) as i32;
+          }
+          wi = wi + 1;
+        }
+      };
+      if found == 0 {
+        files.push(p0);
+        found = files.len() as i32;
+      }
+      fidx.push(found);
+      fi0 = fi0 + 1;
+    }
+  };
   // ---- the header ----
   let mut hdr: Vec[u8] = Vec.default();
   hdr = w16(mut hdr, 2);
@@ -88,19 +122,24 @@ pub fn debug_line_bytes(path: string, fns: Vec[DwarfFn]) -> Vec[u8] {
   hdr.push(1);
   // include_directories: none (the single terminator)
   hdr.push(0);
-  // file_names: exactly one — the .rho source (path, dir 0,
-  // mtime 0, length 0), then the terminator
+  // file_names: one entry per file (path, dir 0, mtime 0,
+  // length 0), then the table's terminator
   {
-    let mut i: usize = 0;
-    while i < len(path) {
-      hdr.push(path[i] as u8);
-      i = i + 1;
+    let mut fhi: usize = 0;
+    while fhi < files.len() {
+      let path = files.get(fhi).get();
+      let mut i: usize = 0;
+      while i < len(path) {
+        hdr.push(path[i] as u8);
+        i = i + 1;
+      }
+      hdr.push(0);
+      hdr.push(0);
+      hdr.push(0);
+      hdr.push(0);
+      fhi = fhi + 1;
     }
   };
-  hdr.push(0);
-  hdr.push(0);
-  hdr.push(0);
-  hdr.push(0);
   hdr.push(0);
   // ---- the program ----
   let mut prog: Vec[u8] = Vec.default();
@@ -112,6 +151,13 @@ pub fn debug_line_bytes(path: string, fns: Vec[DwarfFn]) -> Vec[u8] {
     prog.push(9);
     prog.push(2);
     prog = w64(mut prog, f.addr as u64);
+    // DW_LNS_set_file when the fn's file is not entry 1 (the
+    // register resets at every end_sequence — the default is
+    // the table's first entry): opcode 4, the 1-based index
+    if fidx.get(fi).get() != 1 {
+      prog.push(4);
+      prog = uleb(mut prog, fidx.get(fi).get() as u64);
+    }
     let mut line: u32 = 1;
     let mut off: i64 = f.addr;
     let mut ni: usize = 0;

@@ -1823,9 +1823,9 @@ test "N1.d2 CUT 3: the .debug_line emitter pins its exact bytes" {
   let mut n2: Vec[LineNote] = Vec.default();
   n2.push(LineNote { off: 0, line: 9 });
   let mut fns: Vec[DwarfFn] = Vec.default();
-  fns.push(DwarfFn { addr: 4096, notes: n1 });
-  fns.push(DwarfFn { addr: 8192, notes: n2 });
-  let bv = debug_line_bytes("src.rho", fns);
+  fns.push(DwarfFn { addr: 4096, file: "src.rho", notes: n1 });
+  fns.push(DwarfFn { addr: 8192, file: "src.rho", notes: n2 });
+  let bv = debug_line_bytes(fns);
   let b = bv.items();
   assert(len(b) == 76);
   // unit_length = the bytes after the field (72); version 2;
@@ -1852,4 +1852,64 @@ test "N1.d2 CUT 3: the .debug_line emitter pins its exact bytes" {
   assert(b[59] == 0 && b[60] == 9 && b[61] == 2 && b[62] == 0 && b[63] == 32);
   assert(b[70] == 3 && b[71] == 8 && b[72] == 1);
   assert(b[73] == 0 && b[74] == 1 && b[75] == 1);
+}
+
+test "N1.d2 CUT 3: the .debug_line file table — two sources, set_file at the second fn" {
+  // THE MULTI-FILE LAW: one file-table entry per DISTINCT source
+  // (first-use order — main rides entry 1, aux entry 2, the
+  // third fn's return to main emits nothing), each entry name\0
+  // + dir/mtime/len zeros, DW_LNS_set_file (opcode 4 + the
+  // 1-based index) opening every sequence whose file is not
+  // entry 1. The single-file form emits none of it (the 76-byte
+  // row's own law)
+  let mut n1: Vec[LineNote] = Vec.default();
+  n1.push(LineNote { off: 0, line: 2 });
+  let mut n2: Vec[LineNote] = Vec.default();
+  n2.push(LineNote { off: 0, line: 9 });
+  let mut fns: Vec[DwarfFn] = Vec.default();
+  fns.push(DwarfFn { addr: 4096, file: "a/main.rho", notes: n1 });
+  fns.push(DwarfFn { addr: 8192, file: "a/aux.rho", notes: n2 });
+  fns.push(DwarfFn { addr: 12288, file: "a/main.rho", notes: Vec.default() });
+  let bv = debug_line_bytes(fns);
+  let b = bv.items();
+  assert(len(b) == 103);
+  let ul = b[0] as usize | (b[1] as usize) << 8 | (b[2] as usize) << 16 | (b[3] as usize) << 24;
+  assert(ul + 4 == len(b));
+  // the dirs terminator, then entry 1 "a/main.rho" + its fields
+  assert(b[24] == 0);
+  let want1 = "a/main.rho";
+  let mut i: usize = 0;
+  while i < len(want1) {
+    if b[25 + i] != want1[i] {
+      panic("entry-1 name byte " + format("{}", i as i64));
+    }
+    i = i + 1;
+  }
+  assert(b[35] == 0 && b[36] == 0 && b[37] == 0 && b[38] == 0);
+  // entry 2 "a/aux.rho" + its fields, the table terminator
+  let want2 = "a/aux.rho";
+  let mut i2: usize = 0;
+  while i2 < len(want2) {
+    if b[39 + i2] != want2[i2] {
+      panic("entry-2 name byte " + format("{}", i2 as i64));
+    }
+    i2 = i2 + 1;
+  }
+  assert(b[48] == 0 && b[49] == 0 && b[50] == 0 && b[51] == 0);
+  assert(b[52] == 0);
+  // fn 1 (entry 1 — NO set_file): set_address at 4096, one row
+  // at line 2, end_sequence
+  assert(b[53] == 0 && b[54] == 9 && b[55] == 2 && b[56] == 0 && b[57] == 16);
+  assert(b[64] == 3 && b[65] == 1 && b[66] == 1);
+  assert(b[67] == 0 && b[68] == 1 && b[69] == 1);
+  // fn 2 (entry 2): set_address at 8192, then set_file 2 (04
+  // 02), a row at line 9, end_sequence
+  assert(b[70] == 0 && b[71] == 9 && b[72] == 2 && b[73] == 0 && b[74] == 32);
+  assert(b[81] == 4 && b[82] == 2);
+  assert(b[83] == 3 && b[84] == 8 && b[85] == 1);
+  assert(b[86] == 0 && b[87] == 1 && b[88] == 1);
+  // fn 3 (back on entry 1, no rows): set_address at 12288, no
+  // set_file, end_sequence alone
+  assert(b[89] == 0 && b[90] == 9 && b[91] == 2 && b[92] == 0 && b[93] == 48);
+  assert(b[100] == 0 && b[101] == 1 && b[102] == 1);
 }

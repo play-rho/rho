@@ -65,6 +65,24 @@ pub struct LineNote {
   pub off: i32,
   pub line: u32,
 }
+// N1.d2 CUT 3 (the driver threading): the marks' carrier from
+// the lower's door to the isel's — keyed by the IR fn's own name
+// (the `ordered` walk's key, the same stream), the fn's source
+// file riding beside for the DWARF file table. Fns the lower
+// never marked (synth walkers, trampolines, rt) simply have no
+// row here
+pub struct FnMarks {
+  pub name: string,
+  pub file: string,
+  pub marks: Vec[LineMark],
+}
+// the isel twin's out: the joined notes per fn (name-keyed),
+// offsets in module-buffer coordinates — the DWARF join rebases
+// them onto the fn's start (the advance_pc deltas)
+pub struct FnLines {
+  pub name: string,
+  pub notes: Vec[LineNote],
+}
 // arm the line-note join: the fn's marks ride in (ordinal-sorted
 // by construction — the lowerer records at statement entries in
 // walk order), the knob on; nothing records until the walk crosses
