@@ -95,12 +95,17 @@ the landed slices — lives in the phase file; this is the map onto them.
       to `W.0.2.3b`), associated types, `#[repr(C)]` by-value
       aggregates, `dyn`/trait objects, then `std.regex`/`std.net`/
       `std.term`. → the Phase W file
-- [ ] **N1.d1/N1.d2 (0.3.x) — the debuggability register** (2026-10-28,
+- [x] **N1.d1/N1.d2 (0.3.x) — the debuggability register** (2026-10-28,
       session 95, user directive): panic backtrace (symbol seat +
       fp-chain walk + one panic print law — the trap seats exist since
       session 83, the names and the walk do not) then DWARF v1 line
       tables = debugger integration (lldb by name and by line on a
-      self-built child). → [`docs/roadmap/phase-n-native.md`](docs/roadmap/phase-n-native.md)
+      self-built child). N1.d1 LANDED 2026-10-28; N1.d2 LANDED
+      2026-11-05 (session 125: the DEBUG:1 chain whole — the
+      dst-snapshot remap, the driver threading, the writers'
+      three-section CU family, and the lldb acceptance on the mac
+      lane; the ELF roads' live seat rides the pending linux box).
+      → [`docs/roadmap/phase-n-native.md`](docs/roadmap/phase-n-native.md)
 - [ ] **W.weak (0.3.x, additive)** — weak references land spec §1.1's
       own promise (wrc at offset 4, the Drop sentinel, the rc+wrc
       reclaim gate — lawed since 0.1.0, never surfaced): `weak[T]`,
