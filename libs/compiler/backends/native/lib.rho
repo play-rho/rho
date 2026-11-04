@@ -759,6 +759,16 @@ pub fn isel_module_rt_wpg_amd64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: 
       wi = wi + 1;
     }
   };
+  // THE PROCESS BASE FRAME (session 121's cli9 cure): zero rbp
+  // before the fall into the entry fn — main's prologue pushes
+  // rbp and the backtrace walk terminates at a NULL caller fp
+  // (55 48 89 e5 + this = a deterministic chain end; without it
+  // the stale entry rbp rode into the walk and the second frame
+  // dereferenced garbage — rc 139 where 101 was owed). 31 ED =
+  // xor ebp,ebp. UNCONDITIONAL — the walkerless fall-through
+  // path needs it as much as the jmp form
+  a.emit8(49);
+  a.emit8(237);
   if walkers.len() > 0 && funcs.len() > 0 {
     // jmp fn_<entry> (E9 rel32)
     a.emit8(233);

@@ -1166,7 +1166,15 @@ each commit; the queue's live head is now the 23s split's two
 levers (incremental.md §10: the ck replay's dry+apply
 undo-journal, the isel reads' serialization).]
 
-### N1.elf-exec (registered 2026-11-04, session 121): the ELF roads exec again — and the three standing reds the same proof found
+### N1.elf-exec (registered 2026-11-04, session 121; reds 1–3 CLOSED session 122): the ELF roads exec again — and the silent rot the same proof keeps finding
+
+**THE OPEN TAIL (session 122)**: the smoke's 212 green legs end
+at mac65 — the mac-road hash-engine probe (native65, the x27
+BSS seat) segfaults at rc 139 at clean HEAD, with and without
+the base-frame zero: pre-existing, invisible because the smoke
+died long before this leg for its whole life. The next layer of
+the same rot class; the smoke's remaining unrun tail (mac66+)
+is unproven behind it.
 
 The ret-seats trio's docker exec-proof found EVERY isel-built ELF
 image segfaulting at start — pre-existing at HEAD, invisible
@@ -1190,20 +1198,44 @@ CORRECT under linux/arm64; exit-only and ret_row_box under
 linux/amd64; the mac road never regressed. THE THREE STANDING
 REDS the same proof registered:
 
-- **the amd64 weak-elem defect** (the sharpest): on linux/amd64
-  only, a Vec[weak] elem read through items() answers wrong (a
-  null view reads Some; the full fixture segfaults at the elem
-  section) while mac and linux/arm64 run the same image logic
-  green and the wasm road is byte-clean. Binary-patch forensics
-  narrowed it to the push/items path (the loaded elem is a heap
-  pointer where 0 was stored; the loop's index register observed
-  holding the buffer pointer); it needs in-repo tooling — a
-  battery row bisecting the amd64 isel on this IR against the
-  arm64 twin — not container forensics.
-- **the smoke's isel-image legs red past wtprobe**: the
-  walker-table fill writes into the R+X text segment — the ELF
-  road has no writable data segment for it; `elf_static_rw`
-  exists and is not yet seated in build_native.
-- **rt.btw's fp-chain walk segfaults on linux/arm64** (visible
-  now that the trap handler installs — the panic prints its
-  first frame then dies in the walk).
+- [x] **the amd64 weak-elem defect — CLOSED same session** (the
+  IR dump was the in-repo instrument the forensics needed):
+  Vec.push stores `k.wretain(elem)`'s RETURN into the elem slot
+  (the retain's result is a moved value), and amd64's wretain
+  ZERO ARM was a BARE RET — stale RAX (the previous call's
+  return, a heap pointer) rode into the slot and every null elem
+  read Some. The fix mirrors k.retain's own zero law (mov eax,0;
+  ret — pinned in v5's weak-family row); the arm64 twin returns
+  x0 = the arg, correct by its own form. After the cure the full
+  weak_none_aggregate fixture runs its six golden rows CORRECT
+  on linux/amd64 (mac/arm64/wasm unchanged).
+- [x] **the smoke's isel-image legs red past wtprobe — CLOSED
+  same session**: the demo images already carried the RW bss
+  segment; the fault was the SIB cure's own tail — once the
+  entry stub's [rsp] stores were legal, all 51 isel-image exec
+  legs went green, and the newly-reached probe-build legs found
+  ONE more silent rot: tests/ir/native87.rho read ByteBuf's
+  package-private `n` (predates W.0.3.0a; the smoke was its only
+  runner and had been red long before) — migrated to the
+  published len().
+- [x] **rt.btw's walk crash — CLOSED same session, and refined
+  to the amd64 half** (arm64's walk was green once the trap
+  handler installed): TWO cures — (a) the stub zeroes rbp/x29
+  before the entry fall (the PROCESS BASE FRAME — a
+  deterministic chain end; arm64 had reached a null terminator
+  by entry-register luck; the zero sits OUTSIDE the walkers
+  guard — the walkerless fall-through path needs it as much as
+  the jmp form); (b) THE ROOT, found by nop-bisect (a
+  loop-bypassed binary exiting 101 proved the crash lived in the
+  loop body): `mn_mov_r_mr` base=rbp/r13 emitted mod=00+rm=101 —
+  RIP-RELATIVE — so the walk's `[r13]` fp read loaded
+  `[rip+<the next instruction's bytes>]` and the fp cursor
+  chased an image word off the stack (the SIB cure's sibling in
+  the mod=00 escape family; mod=01 disp8=0 is the plain form).
+  A code-span guard flew between the two and was WITHDRAWN:
+  redundant once the disp0 cure landed, and its first-symbol
+  bound rode the mac symtab layout wrong — the mac panicbt E2E
+  resolved 0 frames under it. After the cures: panic fixtures
+  exit 101 with the frame chain on BOTH ELF roads, and the mac
+  panicbt resolves its full l11..main chain again; the smoke's
+  cli9 legs green.

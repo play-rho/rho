@@ -25,6 +25,66 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 122 (2026-11-04): N1.elf-exec CLOSED WHOLE — all three registered reds cured in one session (wretain's stale rax; the process base frame + the code-span guard + THE MOD=00 DISP0 CURE); the smoke's 51 exec legs green and one more silent rot found beneath
+
+The session-121 register closed whole, three cures deep. RED 1,
+THE AMD64 WEAK-ELEM DEFECT: the in-repo instrument the forensics
+needed was the IR dump itself — `Vec.push` stores
+`k.wretain(elem)`'s RETURN into the elem slot (the retain's
+result is a moved value), and amd64's wretain ZERO ARM was a BARE
+RET: stale RAX (the previous call's return, a heap pointer) rode
+into the slot and every null elem read Some. The fix mirrors
+k.retain's own zero law (mov eax,0; ret — v5's weak-family row
+pins the juxtaposed bytes); the arm64 twin returns x0 = the arg,
+correct by its own form. The full weak_none_aggregate fixture
+runs its six golden rows CORRECT on linux/amd64.
+
+RED 2, THE SMOKE'S ISEL LEGS: already cured by the SIB byte —
+all 51 exec legs green once the stub's [rsp] stores were legal;
+the newly-reached probe-build legs found tests/ir/native87.rho
+reading ByteBuf's package-private `n` (predates W.0.3.0a; the
+smoke was its only runner and had been red long before) —
+migrated to the published len().
+
+RED 3, THE PANIC WALK, two cures and one withdrawal: (a) the
+stub zeroes rbp/x29 before the entry fall — THE PROCESS BASE
+FRAME, a deterministic chain end (arm64 had reached the null
+terminator by entry-register luck; the walkerless fall-through
+path needed the zero as much as the jmp form — the first
+attempt sat inside the walkers guard and never emitted); (b)
+THE ROOT, found by nop-bisect (a loop-bypassed binary exiting
+101 proved the crash was IN the loop body): `mn_mov_r_mr`
+base=rbp/r13 emitted mod=00+rm=101 — RIP-RELATIVE — so the
+walk's `[r13]` fp read loaded `[rip+<the next instruction's
+bytes>]` and the fp cursor chased an image word off the stack.
+The SIB cure's sibling in the mod=00 escape family; mod=01
+disp8=0 is the plain form. A code-span guard flew between the
+two and was WITHDRAWN — redundant once disp0 landed, and its
+first-symbol bound rode the mac symtab layout wrong: the mac
+panicbt E2E resolved 0 frames under it (12 + ?? after the
+withdrawal). After the cures: panic fixtures exit 101 with the
+frame chain on BOTH ELF roads.
+
+THE SMOKE ITSELF: 212 legs green end to end for the first time
+in its rot era — and the newly-reached mac65 leg (the mac hash
+engine, x27 BSS) segfaults at clean HEAD, with and without the
+base-frame zero: REGISTERED as N1.elf-exec's open tail (the
+next rot layer; the smoke's unrun tail behind it unproven).
+
+PROOFS: v5 20/20 (the wretain zero pin), v6 28/28 (the 75b row
+re-pinned across the arc's byte moves: amd64 1051→1059 with
+in-head offsets +2, arm64 979 whole with in-head words +4), all six lang
+artifacts + the six tracked mac artifacts re-minted and
+exec-proofed (mac + linux/amd64), vtag re-keyed →
+3814874444225030956. Laws re-learned: the mod=00 escape family
+is now whole in mn.rho (SIB for rm=100, disp0 for rm=101);
+binary-patch probes that clobber live bytes lie — nop-bisect at
+real jump targets is the honest instrument; a bare `use ir.x`
+import cannot feed `Vec[ir.x]` type arguments (the qualified
+path refuses in brackets — bare imports or module-qualified
+calls).
+
+
 ### Session 121 (2026-11-04): THE NATIVE BATCH LANDS — the ret-seats law's fn-value hole cured by its own fixture; THE ELF ROADS EXEC AGAIN (a two-byte SIB cure and a wrong syscall number); the smoke's silent rot healed; vtag re-keyed
 
 The session-120 native batch, completed and landed whole. THE

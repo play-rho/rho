@@ -408,13 +408,25 @@ pub fn mn_subs_imm(mut a: Asm, rd: i32, rn: i32, imm: i32) {
   let w = 4043309056 as i64 | imm as i64 << 10 | rn as i64 << 5 | rd as i64;
   a.emit32le(w as u32);
 }
-// mov r64, [r64] (REX.W 8B /r, mod=00 — the indirect load)
+// mov r64, [r64] (REX.W 8B /r — the indirect load). base=rbp(r13)
+// carries the DISP0 twin: mod=00 with rm=101 is RIP-RELATIVE, so
+// the walk's [r13] read became [rip+<the next instruction's
+// bytes>] and the fp cursor chased an image word off the stack —
+// the cli9 amd64 panic crash (session 121, the SIB cure's own
+// sibling in the mod=00 escape family); mod=01 disp8=0 is the
+// plain [rbp]/[r13] form
 pub fn mn_mov_r_mr(mut a: Asm, dr: i32, br: i32) {
   let rex = 72 | dr >> 3 << 2 | br >> 3;
   a.emit8(rex as u8);
   a.emit8(139);
-  let m = (dr & 7) << 3 | br & 7;
-  a.emit8(m as u8);
+  if (br & 7) == 5 {
+    let m = 64 | (dr & 7) << 3 | br & 7;
+    a.emit8(m as u8);
+    a.emit8(0);
+  } else {
+    let m = (dr & 7) << 3 | br & 7;
+    a.emit8(m as u8);
+  }
 }
 // mov [r64], r64 (REX.W 89 /r, mod=00 — the indirect store).
 // base=rsp(r12) carries the SIB twin: rm=100 means a SIB byte

@@ -72,10 +72,13 @@ fn main() -> i32 {
     return 7;
   }
   // the std shape (the original segfault): with_capacity is the
-  // make + literal-field ctor pair behind the std facade
+  // make + literal-field ctor pair behind the std facade. §29
+  // (W.0.3.0a): the count reads through the published len() —
+  // the package-private .n this row read predates the privacy law
+  // (found by the smoke's re-opened leg 3, session 121)
   let mut bb = ByteBuf.with_capacity(8);
   bb.push_bytes(make([]u8, 4, 0)[0..4]);
-  if bb.n != 4 {
+  if bb.len() != 4 {
     return 8;
   }
   // the fn-edge twin (the ctor + ret crossing back)

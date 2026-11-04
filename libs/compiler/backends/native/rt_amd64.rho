@@ -3569,7 +3569,13 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
   // ---- k.wretain(rdi = p) -> rax = p: the weak count bumps ----
   if name == "k.wretain" {
     // W.weak cut 2a — THE ZERO-SAFETY LAW: the null view releases
-    // and retains nothing (k.release's own twin test)
+    // and retains nothing (k.release's own twin test). The zero
+    // arm RETURNS 0 EXPLICITLY (k.retain's own zero law): a bare
+    // ret left STALE RAX in the seat, and the retain's result is
+    // a MOVED VALUE — Vec[weak].push stored the stale register
+    // into the elem slot and every null elem read back as a heap
+    // pointer (the amd64 weak-elem exec defect, session 121; the
+    // arm64 twin returns x0 = the arg, correct by its own form)
     mn_test_rr(mut a, 7, 7);
     mn_je(mut a, "rt_wret_zero");
     mn_mov_r32_mr_disp8(mut a, 0, 7, 4);
@@ -3578,6 +3584,7 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     mn_mov_r64_r64(mut a, 0, 7);
     mn_ret(mut a);
     a.label("rt_wret_zero");
+    mn_mov_r32_imm(mut a, 0, 0);
     mn_ret(mut a);
     return Result.Ok(0);
   }

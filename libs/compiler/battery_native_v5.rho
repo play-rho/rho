@@ -1466,6 +1466,13 @@ test "native rt: THE WEAK FAMILY (wretain/weak_get/wrelease — the wasm kernel_
       // wretain: mov eax,[rdi+4]; add eax,1; mov [rdi+4],eax; mov
       // rax,rdi; ret — the count lane's whole body
       assert(has_bytes(b, kb(vec_of([139u8, 71u8, 4u8, 131u8, 192u8, 1u8, 137u8, 71u8, 4u8, 72u8, 137u8, 248u8, 195u8]))));
+      // THE ZERO ARM RETURNS 0 (session 121's amd64 weak-elem cure):
+      // mov rax,rdi; ret THEN mov eax,0; ret — a bare ret left
+      // stale RAX in the seat and the retain's moved result carried
+      // a heap pointer into Vec[weak]'s elem slot (the null elem
+      // read Some; the arm64 twin returns x0 = the arg, its own
+      // correct form)
+      assert(has_bytes(b, kb(vec_of([72u8, 137u8, 248u8, 195u8, 184u8, 0u8, 0u8, 0u8, 0u8, 195u8]))));
       // weak_get's death test: test rax,rax; jle none (0F 8E —
       // the signed lane)
       assert(has_bytes(b, kb(vec_of([72u8, 133u8, 192u8, 15u8, 142u8]))));
