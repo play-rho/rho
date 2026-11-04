@@ -1,6 +1,7 @@
 // battery_selfrun_floor — the floor's rows through self: structs, compounds,
 // value expressions, closures, labels, generics, weak, statics, the ginsts
 // registry, the first fmt batch (W.TV1 split, 2026-10-12)
+// fuel: 68719476736
 use lex;
 use diag;
 use std.io;

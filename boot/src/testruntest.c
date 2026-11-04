@@ -624,6 +624,81 @@ static void spin_fails_on_fuel(void) {
          "expected the fuel verdict: %s", out);
 }
 
+// 2026-11-04 (§12): `// fuel:` declares the file's own per-case
+// instruction budget. B2: a malformed pin refuses VISIBLY — file
+// case and block file alike (block cases take the fuel-only
+// pre-scan, never parse_headers).
+static void fuel_header_malformed_refuses(void) {
+    const char *d = fixture("fuel_typo_test.rho",
+        "// fuel: 1O1\n"
+        "fn main() -> i32 { return 0; }\n");
+    char out[256];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "malformed // fuel: '1O1'") != NULL,
+         "expected the malformed refusal: %s", out);
+
+    // the block files' fuel-only pre-scan refuses the same way:
+    // every block case fails on the bad pin, never runs
+    const char *d2 = fixture("fuel_typo_block.rho",
+        "// fuel: plenty\n"
+        "test \"t\" { let y = 2; }\n");
+    char out2[256];
+    code = run_test(d2, NULL, out2, sizeof out2);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out2, "FAIL block:") != NULL
+         && strstr(out2, "malformed // fuel: 'plenty'") != NULL,
+         "expected the pre-scan refusal: %s", out2);
+}
+
+// 2026-11-04 (§12): the declared budget MEANS its number —
+// `// fuel: 1` fails even a trivial block on the fuel verdict
+// (fast + deterministic, the same diagnostic path as the spin
+// row), proving the header reached the block case's run. The
+// precedence law the same row pins: a set-and-valid RHO_FUEL
+// WINS over the declared pin — under an ambient 2^31 the very
+// same file runs green.
+static void fuel_header_sets_block_budget(void) {
+    const char *d = fixture("fuelone.rho",
+        "// fuel: 1\n"
+        "test \"tiny\" {\n"
+        "    let x = 1;\n"
+        "}\n");
+    char out[512];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "FAIL block:") != NULL
+         && strstr(out, "instruction budget exhausted") != NULL,
+         "expected the declared-budget verdict: %s", out);
+
+    // the knob beats the pin (run_test scrubs RHO_FUEL, so this
+    // one rides a direct child with the knob set)
+    static char full[512];
+    snprintf(full, sizeof full,
+             "RHO_FUEL=2147483648 ./build/rho test %s >%s/out2.txt "
+             "2>&1; echo $? >%s/code2", d, d, d);
+    (void)system(full);
+    char cpath[192];
+    snprintf(cpath, sizeof cpath, "%s/code2", d);
+    int code2 = -1;
+    FILE *cf = fopen(cpath, "r");
+    if (cf) {
+        if (fscanf(cf, "%d", &code2) != 1) code2 = -1;
+        fclose(cf);
+    }
+    t_eq_i64(code2, 0);
+    char out2[512] = "";
+    snprintf(cpath, sizeof cpath, "%s/out2.txt", d);
+    FILE *o = fopen(cpath, "rb");
+    if (o) {
+        usize got = fread(out2, 1, sizeof out2 - 1, o);
+        out2[got] = 0;
+        fclose(o);
+    }
+    t_ok(strstr(out2, "1/1 passed") != NULL,
+         "expected the knob to win over the pin: %s", out2);
+}
+
 static void set_flag_refused_under_test(void) {
     // --set is not a test flag: the headers own the parameters
     static char dir[64], full[320];
@@ -881,6 +956,8 @@ static Test tests[] = {
     { "zero match is honest", zero_match_is_honest },
     { "directory pickup rules", dir_pickup_rules },
     { "spin fails on fuel", spin_fails_on_fuel },
+    { "fuel header malformed refuses (B2)", fuel_header_malformed_refuses },
+    { "fuel header sets the block budget", fuel_header_sets_block_budget },
     { "--set refused under test", set_flag_refused_under_test },
     { "blocks not run under run", blocks_not_run_under_run },
     { "main and blocks coexist", main_and_blocks_coexist },

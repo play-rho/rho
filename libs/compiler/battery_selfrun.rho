@@ -1,6 +1,7 @@
 // battery_selfrun — the closed-pipeline self_run rows (pipeline, behavior, comptime,
 // consts, IR layouts, the lowering battery); hosts self_run for the selfrun family
 // (W.TV1 split, 2026-10-12)
+// fuel: 68719476736
 use lex;
 use diag;
 use std.io;

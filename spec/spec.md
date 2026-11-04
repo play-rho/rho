@@ -687,3 +687,23 @@ The probe reads one defined run: it cannot combine with
 compilers agree byte-for-byte wherever their allocation sequences
 agree — a divergence is a program whose emission differs between
 the roads, itself a finding.
+
+**`// fuel: <u64>`** (2026-11-04, the enumstr2 canary's closure)
+declares the file's own per-case instruction budget: plain decimal
+digits, `1..2^64-1`; anything else — a typo, a sign, a zero —
+refuses by name (the B2 pin law). The header reaches file tests
+through header parsing and block files through a **fuel-only
+pre-scan** (block cases take exactly this one header and no
+other), so a battery of `test` blocks can declare the budget its
+self-hosted rows need. The precedence is total, never blended: a
+set-and-valid `RHO_FUEL` — the operator's lever, the gate's
+ambient export — **wins** over the declared pin; the declared pin
+replaces the 2^31 default when the knob is absent or broken. A
+max() blend is refused by construction: a declared budget must
+mean its number (the default would otherwise mask a typo'd small
+pin), and no file may silently spend past the ambient the gate
+declared. The founding case: the floor battery's enumstr2 canary,
+a self-hosted row whose interpreted build crossed the 2^31
+default — green under the gate's ambient 2^36, red standalone —
+now declares `// fuel: 68719476736` beside its rows and holds on
+both roads.

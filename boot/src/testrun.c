@@ -51,14 +51,22 @@
 // through the in-wasm self compiler twice — one block over 2^31;
 // the harness fuel family's own accommodation law, drv_run's
 // RHO_FUEL the precedent — unset or unparsable keeps the default,
-// so the selftest's spin-fails-on-fuel pin is unmoved)
-static u64 run_fuel_case(void) {
+// so the selftest's spin-fails-on-fuel pin is unmoved). *pinned
+// reports whether the knob is set AND valid — the operator's
+// manual lever, which always wins over the file's declared
+// budget (case_fuel below).
+static u64 run_fuel_case(bool *pinned) {
     const char *env = getenv("RHO_FUEL");
-    if (!env) return (u64)1 << 31;
-    char *end = NULL;
-    unsigned long long v = strtoull(env, &end, 10);
-    if (end == env || *end != '\0' || v == 0) return (u64)1 << 31;
-    return (u64)v;
+    if (env) {
+        char *end = NULL;
+        unsigned long long v = strtoull(env, &end, 10);
+        if (end != env && *end == '\0' && v != 0) {
+            if (pinned) *pinned = true;
+            return (u64)v;
+        }
+    }
+    if (pinned) *pinned = false;
+    return (u64)1 << 31;
 }
 #define SINK_CAP     (256 * 1024)
 #define REASON_CAP   512
@@ -84,6 +92,10 @@ typedef struct {
     char **final_lines;  // // final: pins (concurrent: stdout tail)
     usize nfinal;
     long exit_code;      // // exit: (default 0)
+    u64 fuel;            // // fuel: the file's declared per-case
+    bool fuel_set;       // instruction budget (§12; block cases
+                         // inherit it through the fuel-only
+                         // pre-scan — never parse_headers)
     char *bad;           // malformed header pin (B2): fail visibly
     bool concurrent;     // // concurrent: true (§12: out/err pins
     bool conc_wasi;    // // concurrent: wasi — the run rides
@@ -103,6 +115,25 @@ typedef struct {
     // through fork (NULL = this case loads and checks itself)
     ModGraph *shared_g;
 } TCase;
+
+// the effective per-case budget (2026-11-04, spec §12): `// fuel:`
+// lets a file declare its own instruction budget. The precedence
+// is TOTAL, not blended: a set-and-valid RHO_FUEL (the operator's
+// lever, the gate's ambient export) WINS over the declared pin;
+// the declared pin replaces the 2^31 default when the knob is
+// absent or broken. A max() blend would let the default mask a
+// typo'd small pin — a declared budget must MEAN its number (the
+// B2 law's shape) — and would let one file silently spend past
+// the gate's declared ambient. The founding case: the floor
+// battery's self-hosted enumstr2 canary grew past the 2^31
+// default — make test green under the gate's ambient 2^36, red
+// standalone; the battery now declares 2^36 beside its rows.
+static u64 case_fuel(const TCase *tc) {
+    bool env_wins = false;
+    u64 v = run_fuel_case(&env_wins);
+    if (!env_wins && tc->fuel_set) v = tc->fuel;
+    return v;
+}
 
 // ---- small helpers ----------------------------------------------------------------
 
@@ -237,6 +268,31 @@ bad:;
     return msg;
 }
 
+// the // fuel: pin law (B2, §12, 2026-11-04): plain decimal
+// digits fitting u64, 1..2^64-1 — anything else is a VISIBLE
+// refusal, never a silent default. Same law + wording shape as
+// pin_exit above. Zero refuses too: a zero budget is a typo, not
+// a trick (a run that cannot take one step proves nothing).
+static char *pin_fuel(const char *body, usize blen, u64 *out) {
+    if (blen == 0) goto bad;
+    u64 v = 0;
+    for (usize i = 0; i < blen; i++) {
+        if (body[i] < '0' || body[i] > '9') goto bad;
+        u64 d = (u64)(body[i] - '0');
+        if (v > (UINT64_MAX - d) / 10) goto bad;
+        v = v * 10 + d;
+    }
+    if (v == 0) goto bad;
+    *out = v;
+    return NULL;
+bad:;
+    char *msg = malloc(22 + blen + 34);
+    snprintf(msg, 22 + blen + 34,
+             "malformed // fuel: '%.*s' — want digits, 1..2^64-1",
+             (int)blen, body);
+    return msg;
+}
+
 static void parse_headers(const char *src, TCase *tc) {
     const char *p = src;
     while (*p) {
@@ -257,8 +313,10 @@ static void parse_headers(const char *src, TCase *tc) {
             { "// final:",      'f' },
             { "// concurrent:", 'c' },
             { "// probe:",      'p' },
+            { "// fuel:",       'F' },
         };
-        for (usize t = 0; t < 8 && !body; t++) {
+        for (usize t = 0;
+             t < (usize)(sizeof tags / sizeof tags[0]) && !body; t++) {
             usize tl = strlen(tags[t].tag);
             if (len >= tl && memcmp(p, tags[t].tag, tl) == 0) {
                 body = p + tl;
@@ -312,6 +370,19 @@ static void parse_headers(const char *src, TCase *tc) {
                                  (int)blen, body);
                         tc->bad = msg;
                     }
+                } else if (tags[t].which == 'F') {
+                    // the fuel law (§12, 2026-11-04): the file's
+                    // declared per-case budget, pin_fuel the B2
+                    // refusal shape; the last valid pin wins (the
+                    // // exit: overwriting law)
+                    u64 v = 0;
+                    char *pin = pin_fuel(body, blen, &v);
+                    if (pin) {
+                        if (!tc->bad) tc->bad = pin;
+                    } else {
+                        tc->fuel = v;
+                        tc->fuel_set = true;
+                    }
                 }
                 // 'o' / 'r' / 'f' handled below (need the line kept)
                 if (tags[t].which == 'o') {
@@ -364,6 +435,44 @@ static bool has_test_blocks(const char *src) {
     return false;
 }
 
+// The block files' FUEL-ONLY header pre-scan (2026-11-04, §12):
+// block cases never run parse_headers — their pins are the block
+// bodies — yet the file-level `// fuel:` budget must reach them
+// (the battery files are block files). Exactly one header is
+// wired through, and nothing else: giving block cases more
+// headers would change what existing battery files mean. The
+// malformed refusal lands in *bad and fails every block case
+// visibly (run_case_child's block arm), the B2 law's shape.
+static void scan_fuel_headers(const char *src, u64 *fuel, bool *set,
+                              char **bad) {
+    const char *p = src;
+    while (*p) {
+        const char *eol = strchr(p, '\n');
+        if (!eol) eol = p + strlen(p);
+        usize len = (usize)(eol - p);
+        if (len >= 8 && memcmp(p, "// fuel:", 8) == 0) {
+            const char *body = p + 8;
+            usize blen = len - 8;
+            if (blen > 0 && body[0] == ' ') {
+                body++;
+                blen--;
+            }
+            // tolerate a trailing \r (normalized sources are \n)
+            while (blen > 0 && body[blen - 1] == '\r') blen--;
+            u64 v = 0;
+            char *pin = pin_fuel(body, blen, &v);
+            if (pin) {
+                if (!*bad) *bad = pin;
+            } else {
+                *fuel = v;
+                *set = true;
+            }
+        }
+        if (!*eol) break;
+        p = eol + 1;
+    }
+}
+
 static void collect_file(const char *path, TCase **cases, usize *n,
                          const char *filter) {
     char *src = read_file(path);
@@ -389,6 +498,12 @@ static void collect_file(const char *path, TCase **cases, usize *n,
     }
 
     if (has_test_blocks(src)) {
+        // the fuel-only pre-scan (2026-11-04): every block case
+        // in this file inherits the file's declared budget
+        u64 file_fuel = 0;
+        bool file_fuel_set = false;
+        char *fuel_bad = NULL;
+        scan_fuel_headers(src, &file_fuel, &file_fuel_set, &fuel_bad);
         const char *p = src;
         while ((p = strstr(p, "test \"")) != NULL) {
             bool boundary = p == src || p[-1] == '\n' || p[-1] == ' '
@@ -406,6 +521,9 @@ static void collect_file(const char *path, TCase **cases, usize *n,
             tc.path = strdup(path);
             tc.is_block = true;
             tc.exit_code = 0;
+            tc.fuel = file_fuel;
+            tc.fuel_set = file_fuel_set;
+            tc.bad = fuel_bad ? strdup(fuel_bad) : NULL;
             tc.test_name = dupn(nm, tl);
             tc.name = malloc(7 + strlen(path) + 1 + tl + 2);
             sprintf(tc.name, "block:%s:%.*s", path, (int)tl, nm);
@@ -537,6 +655,12 @@ static void run_case_child(const TCase *tc, int vfd) {
 
     // block cases: the test's wrapper fn is the program entry
     if (tc->is_block) {
+        // the fuel pre-scan's malformed refusal (B2): visible, per
+        // case, exactly like the file cases' own bad-pin report
+        if (tc->bad) {
+            verdict_write(vfd, false, tc->bad);
+            _exit(1);
+        }
         // a shared graph keeps the parent's registered diag files
         // (emit-time diagnostics render with their source lines);
         // a self-loaded case resets and re-registers via its load
@@ -610,7 +734,7 @@ static void run_case_child(const TCase *tc, int vfd) {
         char *o1, *o2;
         usize l1, l2;
         int code;
-        bool ok = wasm_run_capture(ld, "_start", run_fuel_case(), &o1, &l1,
+        bool ok = wasm_run_capture(ld, "_start", case_fuel(tc), &o1, &l1,
                                    &o2, &l2, &code, NULL);
         if (!ok) {
             // a trap never reaches a defined stop (fuel cap,
@@ -687,7 +811,7 @@ static void run_case_child(const TCase *tc, int vfd) {
                 usize l1 = 0, l2 = 0;
                 int code = -1;
                 bool ok = wasm_run_capture(ld, "_start",
-                                           run_fuel_case(),
+                                           case_fuel(tc),
                                            &o1, &l1, &o2, &l2, &code, NULL);
                 char why[REASON_CAP];
                 if (!ok) {
@@ -723,7 +847,7 @@ static void run_case_child(const TCase *tc, int vfd) {
         usize l1 = 0, l2 = 0;
         int code = -1;
         u32 heap_bump = 0;
-        bool ok = wasm_run_capture(ld, "_start", run_fuel_case(), &o1, &l1,
+        bool ok = wasm_run_capture(ld, "_start", case_fuel(tc), &o1, &l1,
                                    &o2, &l2, &code, &heap_bump);
         char why[REASON_CAP];
         if (!ok) {

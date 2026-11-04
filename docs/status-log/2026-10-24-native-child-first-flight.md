@@ -25,6 +25,41 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 120 (2026-11-04): THE `// fuel:` HEADER LANDS — the enumstr2 canary's closure; both self_run batteries self-declare their budget; vtag re-keyed
+
+Session 119's two standing reds were one fuel pen: the floor
+battery's enumstr2 canary (and its battery_selfrun twin) interpret
+the whole bootstrap compiler to build tests/ir/enumstr2.rho, and
+that interpreted cost crosses the harness's 2^31 per-case default
+— green under the gate's ambient 2^36 export (tools/gate.sh:37),
+red standalone with `wasm trap: instruction budget exhausted`
+(reproduced at HEAD state before the fix, both rows). The law is
+now written (spec §12, beside the // probe: law): `// fuel: <u64>`
+declares the file's own per-case instruction budget — plain
+digits 1..2^64-1, anything else a VISIBLE refusal (the B2 pin
+law); file tests parse it as a header, block files take the
+FUEL-ONLY PRE-SCAN (a block case takes exactly this one header);
+precedence is total, never a max() blend — a set-and-valid
+RHO_FUEL (the operator's lever, the gate's ambient) WINS, the
+declared pin otherwise replaces the default. The harness seats:
+testrun.c's pin_fuel/case_fuel/scan_fuel_headers, two selftest
+rows (the malformed refusal for file and block alike; the budget
+reaching a block case with the knob beating the pin). The founding
+declaration: both batteries carry `// fuel: 68719476736` beside
+their banners — floor 40/40 and selfrun 29/29 STANDALONE
+(env -u RHO_FUEL), the canary ok under ambient too, fmt canonical
+on both files, selftest 2285/0, boot suite 475/475 with
+tests/out.txt untouched. vtag re-keyed 9579182756837245614 →
+16484349811734704122 after the battery bytes settled (the
+session's native-batch edits to lower.rho/rt_amd64.rho/rt_arm64.rho
+ride their own flight, stashed out of the keying window).
+REGISTERED follow-up: the self runner is // fuel:-blind — its
+case_fuel hardcodes 2^31 (libs/compiler/runner/lib.rho:99) —
+unobservable today (no declared file crosses the self road) but
+the both-runners law (cf75fa1, 9ace9f6) says it learns the header
+when one does.
+
+
 ### Session 119 (2026-11-04): S1.3 CUT 4 CLOSED WHOLE — the fn-return tail audit, the cycle fixtures' Option move, the weak/release-aware RC re-measure banked, the null empty slice; the interpreter rider; the battery/vtag closure
 
 Six commits. ITEM 1, THE FN-RETURN TAIL AUDIT (audit-only, no
