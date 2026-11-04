@@ -885,7 +885,7 @@ test "native 9b cut 5: the runtime-zero divisor check fires the trap (both ISAs)
       // RAW 16-byte message + lea rdi + mov esi,#16 + CALL
       // rt.panic), then the division and the leave/ret; the
       // lanes ride after
-      assert(len(b) == 678);
+      assert(len(b) == 679);
       assert(b[16] == 72 && b[17] == 131 && b[18] == 255 && b[19] == 0);
       assert(b[20] == 15 && b[21] == 133 && b[22] == 38);
       // the RAW message at 31 (behind the 5-byte jmp-over):
@@ -903,6 +903,23 @@ test "native 9b cut 5: the runtime-zero divisor check fires the trap (both ISAs)
       assert(b[69] == 72 && b[70] == 247 && b[71] == 255);
     },
   }
+}
+
+test "native 9b cut 5 (arm64 twin): the runtime-zero divisor check fires the trap" {
+  // the row's other half (the over-large-block split, the I-3
+  // law): the CBNZ/SDIV arm beside its amd64 twin
+  let mut b0: Vec[IrBlock] = Vec.default();
+  let mut ins: Vec[Inst] = Vec.default();
+  ins.push(Inst { dst: 2, op: IrOp.Bin(BinKind.DivS, Val.Reg(0), Val.Reg(1)) });
+  b0.push(IrBlock { id: 0, params: Vec.default(), insts: ins, term: Term.Ret(Val.Reg(2)) });
+  // the divisor and dividend are DECLARED params (the slot-area
+  // law of H3 cut 3 made the old paramless fixture's implicit
+  // argregs ride memory — a vreg with no def and no param has no
+  // incoming value; the honest shape declares them)
+  let mut dzp: Vec[IrParam] = Vec.default();
+  dzp.push(IrParam { reg: 0, ty: IrTy.I64 });
+  dzp.push(IrParam { reg: 1, ty: IrTy.I64 });
+  let f = IrFunc { name: "dz", params: dzp, ret: IrTy.I64, ret_void: false, blocks: b0, next_reg: 3, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
   // arm64: CBNZ X1,.div skips the 15-word trap; SDIV; MOV; RET
   match build_arm64_pl(f) {
     Result.Err(e) => {
@@ -927,6 +944,7 @@ test "native 9b cut 5: the runtime-zero divisor check fires the trap (both ISAs)
     },
   }
 }
+
 test "native (cut 5's gap, session-28 audit): a spilled-operand arm64 division keeps its check" {
   // the coverage audit's catch: the 8e rows pin the general and
   // literal seatings, but no row forced SPILLED div operands (the
