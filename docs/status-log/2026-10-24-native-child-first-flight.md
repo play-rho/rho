@@ -25,6 +25,23 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 124, part 7 (2026-11-05): the debug chain composes — battery_debug's own band; fmt's superlinearity closed at the root (31x)
+
+The chain end-to-end in one row: source lowered with the DEBUG
+twin (marks), the Asm armed, the isel walked, the DWARF body
+built — battery_debug.rho, its own file by the ceiling law (the
+row's whole-module imports overgrew battery_native past the
+window; the first flight's signal 11 named it). The join's own
+law found: a statement that emits no insts (the trailing return)
+owns zero extent and drops its row. The emitter's unit_length
+had subtracted four twice — the first fixture pin encoded the
+bug; both re-pinned. BESIDE IT, the night's perf close: fmt's
+superlinearity closed at the ROOT — fmt.c's line_of rescanned
+the whole source per span lookup; the newline index
+(owner-guarded, binary-searched) takes par.rho 0.94s -> 0.03s
+with the fixpoint byte-identical over every tracked .rho. The
+ledger's fmt row reads CLOSED.
+
 ### Session 124, part 6 (2026-11-05): N1.d2 CUT 3's first half — the .debug_line emitter, byte-pinned whole; the parked session-120 stash dropped (its content landed with feb68e3)
 
 The DWARF 2-form emitter lands as backends/native/dwarf.rho:

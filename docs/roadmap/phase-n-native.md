@@ -1001,6 +1001,20 @@ and `intrinsics.native` (D6).
       (DEBUG:1 → the lower's marks → the isels' Asm.set_lines →
       the fn starts beside the notes; the fork road registered
       behind — its ships carry no marks).]
+      [THE CHAIN COMPOSED session 124 (2026-11-05): battery_
+      debug.rho — its own band by the ceiling law (the row
+      needs check/parse/ir WHOLE beside the native trio, and
+      those imports overgrew battery_native past the
+      interpreter's window — the first flight's signal 11) —
+      pins the whole pipeline in one row: a real source lowered
+      with the DEBUG twin (four statement marks), the Asm armed,
+      the amd64 isel walked (THREE line notes — the return
+      statement emits no insts, its mark owns zero extent, the
+      join drops it: the zero-width statement law), the DWARF
+      body built with unit_length + 4 == the body's own length.
+      THE FLIGHT'S SECOND FIND: the emitter's unit_length had
+      subtracted 4 twice (the first fixture pin had encoded the
+      bug — both re-pinned whole).]
 
 ### N1.isl-lane (registered 2026-10-31, session 105): the lane-0 form law fires on an i64 shift at tree scale — every native child is born corrupt in the immediate cascade
 

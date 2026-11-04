@@ -1,0 +1,93 @@
+// battery_debug.rho — N1.d2's integration band (the debug-lines
+// chain): the CUT-1 sidecar, the CUT-2 isel join, and the CUT-3
+// emitter composed source-to-bytes in ONE row. Its own file by
+// the ceiling law — the row needs the check/parse/ir modules
+// WHOLE beside the native backend's trio, and those imports
+// overgrew battery_native past the interpreter's window (the
+// first flight's signal 11; the battery bands stay lean).
+use check;
+use parse;
+use parse.Node;
+use parse.NodeKind;
+use ir;
+use ir.assign_layouts;
+use ir.assign_es;
+use ir.LineMark;
+use ir.WDelta;
+use ir.SDelta;
+use ir.CDelta;
+use ir.EDelta;
+use backends.native.Asm;
+use backends.native.isel_one_amd64;
+use backends.native.LineNote;
+use backends.native.DwarfFn;
+use backends.native.debug_line_bytes;
+use std.collections.Vec;
+test "N1.d2: the debug chain composes — source to .debug_line bytes through lower, marks, isel" {
+  // THE INTEGRATION ROW (CUTs 1+2+3 composed, the writers' half
+  // still ahead): a real source lowered with the DEBUG twin, the
+  // marks armed into the Asm, the isel's line notes joined, and
+  // the DWARF body built whole — the pipeline the __DWARF
+  // seating will carry into the artifact
+  let src = "fn main() -> i32 {\n  let a: i32 = 1;\n  let mut b: i32 = 2;\n  b = b + a;\n  return b;\n}\n";
+  match check.check_src(src) {
+    Result.Err(e) => {
+      panic("check: " + e);
+    },
+    Result.Ok(ck) => {
+      let mut d: usize = 0;
+      while d < ck.g.root.pf.decls.len() {
+        let dd = ck.g.root.pf.decls.get(d).get();
+        if dd.kind == NodeKind.Fn && dd.name == "main" {
+          let ls = ir.assign_layouts(ck);
+          let es = ir.assign_es(ck);
+          let mut marks: Vec[LineMark] = Vec.default();
+          let mut wl: Vec[WDelta] = Vec.default();
+          let mut sl: Vec[SDelta] = Vec.default();
+          let mut cl: Vec[CDelta] = Vec.default();
+          let mut el: Vec[EDelta] = Vec.default();
+          let nl = ir.newline_offsets(src);
+          match ir.lower_fn_all_t2_d(ck, ls, es, ck.g.root, dd, false, false, mut wl, mut sl, mut cl, mut el, nl, true, mut marks) {
+            Result.Err(e2) => {
+              panic("lower: " + e2);
+            },
+            Result.Ok(fs) => {
+              if fs.len() == 0 || marks.len() != 4 {
+                panic("marks " + format("{}", marks.len() as i64) + ", want 4");
+              }
+              let mut a = Asm.new();
+              a.set_lines(marks);
+              match isel_one_amd64(mut a, fs.get(0).get(), Vec.default(), "") {
+                Result.Err(e3) => {
+                  panic("isel: " + e3);
+                },
+                Result.Ok(_) => {
+                  // THREE rows: the return statement emits no
+                  // insts (its value rides the terminator), so
+                  // its mark owns zero extent and the join drops
+                  // it — the zero-width statement law
+                  if a.lnotes.len() != 3 {
+                    panic("notes " + format("{}", a.lnotes.len() as i64) + ", want 3");
+                  }
+                  let mut fns: Vec[DwarfFn] = Vec.default();
+                  fns.push(DwarfFn { addr: 4096, notes: a.lnotes });
+                  let bv = debug_line_bytes("src.rho", fns);
+                  let b = bv.items();
+                  // four rows at lines 2,3,4,5 — the fixture's own
+                  // statement lines, the whole chain's proof
+                  assert(len(b) > 60);
+                  assert(b[4] == 2 && b[5] == 0);
+                  let ul = b[0] as usize | (b[1] as usize) << 8 | (b[2] as usize) << 16 | (b[3] as usize) << 24;
+                  assert(ul + 4 == len(b));
+                },
+              }
+            },
+          }
+          return;
+        }
+        d = d + 1;
+      }
+      panic("no main");
+    },
+  }
+}

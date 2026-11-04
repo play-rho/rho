@@ -12,6 +12,17 @@ use backends.native.CLS_FPR;
 use backends.native.isel_amd64;
 use backends.native.isel_one_amd64;
 use backends.native.DwarfFn;
+use ir.LineMark;
+use ir.newline_offsets;
+use ir.lower_fn_all_t2_d;
+use check.Ck;
+use parse.Node;
+use parse.NodeKind;
+use ir.WDelta;
+use ir.SDelta;
+use ir.CDelta;
+use ir.EDelta;
+use ir.LineMark;
 use backends.native.LineNote;
 use backends.native.debug_line_bytes;
 use backends.native.isel_one_arm64;
@@ -1817,8 +1828,9 @@ test "N1.d2 CUT 3: the .debug_line emitter pins its exact bytes" {
   let bv = debug_line_bytes("src.rho", fns);
   let b = bv.items();
   assert(len(b) == 76);
-  // unit_length 72 - 4 = 68; version 2; header_length 27
-  assert(b[0] == 68 && b[1] == 0 && b[2] == 0 && b[3] == 0);
+  // unit_length = the bytes after the field (72); version 2;
+  // header_length 27
+  assert(b[0] == 72 && b[1] == 0 && b[2] == 0 && b[3] == 0);
   assert(b[4] == 2 && b[5] == 0);
   assert(b[6] == 27 && b[7] == 0 && b[8] == 0 && b[9] == 0);
   // min_inst 1, is_stmt 0, line_base 0, line_range 1, base 10

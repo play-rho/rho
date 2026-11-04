@@ -149,7 +149,7 @@ pub fn debug_line_bytes(path: string, fns: Vec[DwarfFn]) -> Vec[u8] {
   hdr.set(5, ((hl >> 24) & 255) as u8);
   // unit_length: everything after the field itself
   let mut out: Vec[u8] = Vec.default();
-  let ul = (hdr.len() + prog.len() - 4) as u32;
+  let ul = (hdr.len() + prog.len()) as u32;
   out = w32(mut out, ul);
   let mut ci: usize = 0;
   while ci < hdr.len() {
