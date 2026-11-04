@@ -1160,6 +1160,15 @@ test "native rt N1.1h cut 2: THE HASH ENGINE'S ARM64 SEAT (the byte pins — the
       // reach the acc only through these)
       let mut acl = vec_of([4181721386u32, 4181725504u32]);
       assert(has_words(b, acl));
+      // THE STAMP-PARK LAW (session 123's mac65 cure): the grow's
+      // keep branch parks the ENTRY ADDRESS (mov x12,x6 — the
+      // amd64 twin's own form) beside its count park (mov x15,x7)
+      // — the ldr form read the RUN STAMP (an integer, word0 by
+      // the wasm keep law) as an address, and the copy through it
+      // segfaulted the grow the day the stamp stopped being
+      // pointer-shaped
+      let mut stp = vec_of([2852520940u32, 2852586479u32]);
+      assert(has_words(b, stp));
       let mut acs = vec_of([4181721386u32, 4177531200u32]);
       assert(has_words(b, acs));
     },
