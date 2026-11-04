@@ -1,0 +1,100 @@
+// spec: the fn-return tail audit (W.weak CUT 4's registered
+// remainder) — a managed value that RETURNS escapes its birth
+// binding: no death at the returner's scope end, exactly one +1
+// serving the caller (the S1.3 ownership law's own tail). Six
+// shapes: the plain return-escape, a struct field through a
+// param death, an enum payload through a match arm, a Vec
+// element read (retain-on-read + the move), the early-return
+// path, and the weak view riding beside (Holder.w). Drops count
+// the deaths: exactly one by the printf (the first binding's
+// overwrite), every other value alive at main's own end — the
+// count is BOTH roads' number (verified on the self road the
+// same hour).
+// exit: 1
+// out: drops=1
+use std.collections.Vec;
+// THE FN-RETURN TAIL AUDIT's probe family (W.weak CUT 4's
+// remainder): a managed value that RETURNS escapes its birth
+// binding — no death at the returner's scope end, exactly one
+// +1 serving the caller. Shapes: the plain struct, a struct
+// field, an enum payload through a match arm, a Vec element
+// read, a weak view, and the early-return path. Drops count the
+// deaths; both roads must agree (boot and self one number).
+struct Inner {
+  n: i32,
+}
+struct Holder {
+  inner: Inner,
+  w: weak[Inner],
+}
+static mut drops: i32 = 0;
+impl Drop for Inner {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+fn mint(n: i32) -> Inner {
+  let x = Inner { n: n };
+  return x;
+}
+fn via_field(h: Holder) -> Inner {
+  return h.inner;
+}
+fn via_match(o: Option[Inner]) -> Inner {
+  match o {
+    Option.Some(v) => {
+      return v;
+    },
+    Option.None => {
+      return Inner { n: 0 };
+    },
+  }
+}
+fn via_elem(v: Vec[Inner], i: usize) -> Inner {
+  return v.items()[i];
+}
+fn early(n: i32) -> Inner {
+  if n > 0 {
+    return Inner { n: n };
+  }
+  let long = Inner { n: 0 - n };
+  return long;
+}
+fn main() -> i32 {
+  // shape 1: the plain return-escape, twice over one binding
+  let mut a = mint(1);
+  a = mint(2);
+  if drops != 1 {
+    printf("FAIL s1 drops: {}\n", drops);
+    return 101;
+  }
+  // shape 2: the field return — the holder dies, the inner left
+  let h = Holder { inner: mint(3), w: weak.from(a) };
+  let got = via_field(h);
+  if drops != 1 {
+    printf("FAIL s2 drops: {}\n", drops);
+    return 102;
+  }
+  // shape 3: the enum payload through a match arm
+  let m = via_match(Option.Some(mint(4)));
+  if drops != 1 {
+    printf("FAIL s3 drops: {}\n", drops);
+    return 103;
+  }
+  // shape 4: the Vec element read (retain-on-read + the return
+  // move; the vec's own death releases its cell copy)
+  let mut v: Vec[Inner] = Vec.default();
+  v.push(mint(5));
+  let e = via_elem(v, 0);
+  if drops != 1 {
+    printf("FAIL s4 drops: {}\n", drops);
+    return 104;
+  }
+  v.push(mint(6));
+  // shape 5: the early-return path (both arms escape)
+  let er = early(7);
+  let er2 = early(0 - 1);
+  // a's final death lands at main's own end — the count names it
+  printf("drops={}\n", drops);
+  return drops;
+}

@@ -1027,3 +1027,17 @@ test "the self runner learns the // fuel: header (§12's both-runners law)" {
     },
   }
 }
+
+test "the fn-return tail audit rides self identically (W.weak CUT 4's remainder)" {
+  // six return-escape shapes, one number: drops=1 exactly-once
+  // through the return move, the field return, the match arm,
+  // the element read, and the early path — the self road's twin
+  // of tests/lang/ret_tail_audit_test.rho
+  let r = self_run("tests/lang/ret_tail_audit_test.rho");
+  // WRun.exit_code tracks proc_exit alone (-1 when not hit —
+  // main's return is the CLI's own mapping); the audit's witness
+  // is the printed count and the clean exit
+  assert(r.exit_code == -1);
+  assert(r.ok);
+  assert(str_contains(r.out1, "drops=1\n"));
+}
