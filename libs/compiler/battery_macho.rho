@@ -8,6 +8,12 @@ use backends.native.macho_static_syms;
 use backends.native.elf_static_syms;
 use backends.native.elf_static_syms_w;
 use backends.native.macho_static_syms_w;
+use backends.native.macho_static_syms_d;
+use backends.native.elf_static_syms_d;
+use backends.native.DwarfFn;
+use backends.native.LineNote;
+use backends.native.demo_exit_amd64;
+use backends.native.EM_X86_64;
 use backends.native.NativeSym;
 use std.collections.Vec;
 use std.io;
@@ -1324,5 +1330,281 @@ test "elf: the .debug_line section seats under the knob — present with payload
   }
   if !found {
     panic("the payload did not land");
+  }
+}
+
+test "N1.d2 CUT 3: macho_static_syms_d — the __DWARF seat with a real payload, the addr law mirrored to the symbol seat" {
+  // THE DRIVER'S WRITER (the debug twin): a real DwarfFn row
+  // seats __debug_line after the signature's pages. The pins:
+  // the plain road is a strict PREFIX (the pair discipline at
+  // the writer's own door — every byte below the debug payload
+  // identical), the payload page-aligned past the plain file
+  // end, and THE ADDR LAW whole: the row's set_address ==
+  // TEXT_BASE + text_off + the fn's own module offset, text_off
+  // recovered from the image's own __TEXT command (the same
+  // coordinate the nlist_64 values ride)
+  let mut syms: Vec[NativeSym] = Vec.default();
+  syms.push(NativeSym { off: 0, name: "main" });
+  syms.push(NativeSym { off: 64, name: "aux" });
+  let code: []u8 = demo_exit_mac_arm64();
+  let mut n1: Vec[LineNote] = Vec.default();
+  n1.push(LineNote { off: 0, line: 2 });
+  let mut fns: Vec[DwarfFn] = Vec.default();
+  fns.push(DwarfFn { addr: 0, file: "t/main.rho", notes: n1 });
+  fns.push(DwarfFn { addr: 64, file: "t/main.rho", notes: n1 });
+  let img = match macho_static_syms_d(code, syms, fns) {
+    Result.Err(e) => {
+      panic("d: " + e);
+    },
+    Result.Ok(b) => {
+      b
+    },
+  };
+  let mdv: Vec[DwarfFn] = Vec.default();
+  let img0 = match macho_static_syms_d(code, syms, mdv) {
+    Result.Err(e2) => {
+      panic("plain: " + e2);
+    },
+    Result.Ok(b2) => {
+      b2
+    },
+  };
+  if len(img) <= len(img0) {
+    panic("the payload never seated (" + format("{}", len(img) as i64) + " vs " + format("{}", len(img0) as i64) + ")");
+  }
+  // THE CODE SEAT: the __TEXT segment's first section (__text)
+  // carries the code's own base — its addr field is the exact
+  // coordinate the nlist_64 values and the DWARF rows both ride
+  // (found by walking the command table; the first command is
+  // __PAGEZERO, each command's cmdsize at +4)
+  let ncmds = img[16] as i64 | img[17] as i64 << 8 | img[18] as i64 << 16 | img[19] as i64 << 24;
+  let mut cpos: i64 = 32;
+  let mut code_base: i64 = 0;
+  {
+    let mut ci: i64 = 0;
+    while ci < ncmds {
+      if img[(cpos + 8) as usize] == 95 && img[(cpos + 9) as usize] == 95 && img[(cpos + 10) as usize] == 84 && img[(cpos + 11) as usize] == 69 && img[(cpos + 12) as usize] == 88 && img[(cpos + 13) as usize] == 84 {
+        let sa = (cpos + 72 + 32) as usize;
+        code_base = img[sa] as i64 | img[sa + 1] as i64 << 8 | img[sa + 2] as i64 << 16 | img[sa + 3] as i64 << 24 | img[sa + 4] as i64 << 32;
+      }
+      cpos = cpos + (img[(cpos + 4) as usize] as i64 | img[(cpos + 5) as usize] as i64 << 8 | img[(cpos + 6) as usize] as i64 << 16 | img[(cpos + 7) as usize] as i64 << 24);
+      ci = ci + 1;
+    }
+  };
+  if code_base < 4294967296 {
+    panic("the __text section addr never parsed (" + format("{}", code_base) + ")");
+  }
+  // THE PAIR DISCIPLINE's true form: the CODE bytes identical
+  // (the container's own counters — ncmds/sizeofcmds — legally
+  // count the __DWARF command; the law names the code)
+  let coffm: usize = (code_base - 4294967296) as usize;
+  {
+    let mut i: usize = 0;
+    while i < len(code) {
+      if img[coffm + i] != img0[coffm + i] {
+        panic("the debug knob moved code byte " + format("{}", i as i64));
+      }
+      i = i + 1;
+    }
+  };
+  // the payload's seat: a page boundary at-or-past the plain
+  // file end opening the emitter's own signature (unit_length
+  // covering exactly the remaining bytes, version 2)
+  let mut p: usize = len(img0) / 16384 * 16384;
+  let mut pl = false;
+  while p + 16 < len(img) {
+    let ul0 = img[p] as i64 | img[p + 1] as i64 << 8 | img[p + 2] as i64 << 16 | img[p + 3] as i64 << 24;
+    if ul0 == (len(img) - p - 4) as i64 && img[p + 4] == 2 && img[p + 5] == 0 {
+      pl = true;
+      break;
+    }
+    p = p + 16384;
+  }
+  if !pl {
+    panic("the payload never seated at a page boundary");
+  }
+  // THE ADDR LAW: fn 1's set_address (00 09 02 <addr>) carries
+  // TEXT_BASE + text_off + the fn's module offset — the nlist_64
+  // values' exact coordinates — searched as a built pattern
+  let w0 = code_base;
+  let mut pat: []u8 = make([]u8, 7, 0);
+  pat[0] = 0;
+  pat[1] = 9;
+  pat[2] = 2;
+  pat[3] = (w0 & 255) as u8;
+  pat[4] = (w0 >> 8 & 255) as u8;
+  pat[5] = (w0 >> 16 & 255) as u8;
+  pat[6] = (w0 >> 24 & 255) as u8;
+  let mut hit = false;
+  {
+    let mut i3: usize = p;
+    while i3 + 7 <= len(img) {
+      let mut eq = true;
+      let mut k: usize = 0;
+      while k < 7 {
+        if img[i3 + k] != pat[k] {
+          eq = false;
+        }
+        k = k + 1;
+      }
+      if eq {
+        hit = true;
+      }
+      i3 = i3 + 1;
+    }
+  };
+  if !hit {
+    panic("fn 1's set_address never carries TEXT_BASE + text_off");
+  }
+  // fn 2 at module offset 64: the same law + 64
+  let w1 = w0 + 64;
+  pat[3] = (w1 & 255) as u8;
+  pat[4] = (w1 >> 8 & 255) as u8;
+  pat[5] = (w1 >> 16 & 255) as u8;
+  pat[6] = (w1 >> 24 & 255) as u8;
+  let mut hit2 = false;
+  {
+    let mut i4: usize = p;
+    while i4 + 7 <= len(img) {
+      let mut eq2 = true;
+      let mut k2: usize = 0;
+      while k2 < 7 {
+        if img[i4 + k2] != pat[k2] {
+          eq2 = false;
+        }
+        k2 = k2 + 1;
+      }
+      if eq2 {
+        hit2 = true;
+      }
+      i4 = i4 + 1;
+    }
+  };
+  if !hit2 {
+    panic("fn 2's set_address never carries TEXT_BASE + text_off + 64");
+  }
+  // THE LENGTH LAW: the same dfns at a shifted addr grow the
+  // image by the SAME bytes count (the addr rides one fixed
+  // 8-byte field — the seat never moves with the base)
+  let mut fns2: Vec[DwarfFn] = Vec.default();
+  fns2.push(DwarfFn { addr: 4294967296, file: "t/main.rho", notes: n1 });
+  fns2.push(DwarfFn { addr: 4294967360, file: "t/main.rho", notes: n1 });
+  let img2 = match macho_static_syms_d(code, syms, fns2) {
+    Result.Err(e3) => {
+      panic("d2: " + e3);
+    },
+    Result.Ok(b3) => {
+      b3
+    },
+  };
+  if len(img2) != len(img) {
+    panic("the length law broke (" + format("{}", len(img2) as i64) + " vs " + format("{}", len(img) as i64) + ")");
+  }
+}
+
+test "N1.d2 CUT 3: elf_static_syms_d — the .debug_line section seated, e_shnum six, the st_value coordinate law" {
+  // THE ELF TWIN (the debug twin): the payload rides its own
+  // non-alloc PROGBITS section after shstrtab, 8-aligned; the
+  // name joins shstrtab only when a payload does; e_shnum
+  // counts five-to-six. The addr law mirrors the symtab's own:
+  // set_address == ELF_BASE + coff2 + the fn's module offset,
+  // coff2 recovered from the image's own e_phnum
+  let mut syms: Vec[NativeSym] = Vec.default();
+  syms.push(NativeSym { off: 0, name: "main" });
+  let code: []u8 = demo_exit_amd64();
+  let mut n1: Vec[LineNote] = Vec.default();
+  n1.push(LineNote { off: 0, line: 2 });
+  let mut fns: Vec[DwarfFn] = Vec.default();
+  fns.push(DwarfFn { addr: 0, file: "t/main.rho", notes: n1 });
+  let epool: Vec[u8] = Vec.default();
+  let img = match elf_static_syms_d(EM_X86_64, code, epool.items(), 0, syms, fns) {
+    Result.Err(e) => {
+      panic("d: " + e);
+    },
+    Result.Ok(b) => {
+      b
+    },
+  };
+  let edv: Vec[DwarfFn] = Vec.default();
+  let img0 = match elf_static_syms_d(EM_X86_64, code, epool.items(), 0, syms, edv) {
+    Result.Err(e2) => {
+      panic("plain: " + e2);
+    },
+    Result.Ok(b2) => {
+      b2
+    },
+  };
+  if len(img) <= len(img0) {
+    panic("the payload never seated");
+  }
+  // the pair discipline's true form: the code bytes identical
+  // (coff2 = 64 + 56*e_phnum; e_shoff/e_shnum legally move with
+  // the section table's own growth)
+  let phn0 = img0[56] as i64 | img0[57] as i64 << 8;
+  let coff0 = 64 as i64 + 56 as i64 * phn0;
+  {
+    let mut i: usize = 0;
+    while i < len(code) {
+      if img[(coff0 as usize) + i] != img0[(coff0 as usize) + i] {
+        panic("the debug knob moved code byte " + format("{}", i as i64));
+      }
+      i = i + 1;
+    }
+  };
+  // e_shnum (bytes 60-61): five on the plain road, six with the
+  // payload
+  let sh0 = img0[60] as i64 | img0[61] as i64 << 8;
+  let sh1 = img[60] as i64 | img[61] as i64 << 8;
+  if sh0 != 5 || sh1 != 6 {
+    panic("e_shnum " + format("{},{}", sh0, sh1) + " != 5,6");
+  }
+  // the name joins shstrtab: ".debug_line" rides the image
+  let mut found = false;
+  {
+    let mut i2: usize = 0;
+    while i2 + 11 < len(img) {
+      if img[i2] == 46 && img[i2 + 1] == 100 && img[i2 + 2] == 101 && img[i2 + 3] == 98 && img[i2 + 4] == 117 && img[i2 + 5] == 103 && img[i2 + 6] == 95 && img[i2 + 7] == 108 && img[i2 + 8] == 105 && img[i2 + 9] == 110 && img[i2 + 10] == 101 {
+        found = true;
+      }
+      i2 = i2 + 1;
+    }
+  };
+  if !found {
+    panic(".debug_line never joined shstrtab");
+  }
+  // the addr law: coff2 = 64 + 56*e_phnum from the image itself
+  let phnum = img[56] as i64 | img[57] as i64 << 8;
+  let want0 = 4194304 as i64 + 64 as i64 + 56 as i64 * phnum;
+  // THE ADDR LAW: the fn's set_address (00 09 02 <addr>) carries
+  // ELF_BASE + coff2 + the module offset — the st_value rows'
+  // exact coordinates — searched as a built pattern whole
+  let mut pat: []u8 = make([]u8, 11, 0);
+  pat[0] = 0;
+  pat[1] = 9;
+  pat[2] = 2;
+  pat[3] = (want0 & 255) as u8;
+  pat[4] = (want0 >> 8 & 255) as u8;
+  pat[5] = (want0 >> 16 & 255) as u8;
+  pat[6] = (want0 >> 24 & 255) as u8;
+  let mut hit = false;
+  {
+    let mut i3: usize = coff0 as usize;
+    while i3 + 11 <= len(img) {
+      let mut eq = true;
+      let mut k: usize = 0;
+      while k < 7 {
+        if img[i3 + k] != pat[k] {
+          eq = false;
+        }
+        k = k + 1;
+      }
+      if eq {
+        hit = true;
+      }
+      i3 = i3 + 1;
+    }
+  };
+  if !hit {
+    panic("fn 1's set_address never carries ELF_BASE + coff2");
   }
 }

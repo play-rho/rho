@@ -22,6 +22,8 @@
 use std.collections.Vec;
 use std.hash.sha256;
 use emit.NativeSym;
+use dwarf.DwarfFn;
+use dwarf.debug_line_bytes;
 // the mach_header_64 constants (little-endian container)
 pub const MH_EXECUTE: i32 = 2;
 // MH_NOUNDEFS | MH_DYLDLINK | MH_TWOLEVEL | MH_PIE (the ld default set;
@@ -312,6 +314,36 @@ pub fn macho_static_syms(code: []u8, syms: Vec[NativeSym]) -> Result[[]u8, strin
   let empty: []u8 = ev.items();
   return macho_static_syms_w(code, syms, empty);
 }
+// the seat fixpoint's own answer: text_off (the __TEXT file
+// offset, page-aligned over the load-command span) and le_off
+// (the __LINKEDIT page after the code) — shared by the byte road
+// and the debug twin's probe (the payload length fixes the seat
+// before its addrs exist)
+struct MachoSeat {
+  text_off: i64,
+  le_off: i64,
+}
+fn macho_seat_fix(code: []u8, code_len: i64, dwarf_len: i64) -> MachoSeat {
+  let mut text_off: i64 = 32;
+  let mut le_off: i64 = MACHO_PAGE;
+  let mut cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, dwarf_len);
+  let mut guard: i64 = 0;
+  while guard < 8 {
+    // page-aligned (was align4): the entry image's far-pair notes
+    // (ADRP+ADD, the session-84 mac fix) resolve in module-buffer
+    // coordinates — exact iff the image sits on the runtime page
+    // grid (the entry stub pads the module to page in step)
+    let want: i64 = (32 + cmds.b.len() as i64 + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
+    if want == text_off {
+      break;
+    }
+    text_off = want;
+    le_off = (text_off + code_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
+    cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, dwarf_len);
+    guard = guard + 1;
+  }
+  return MachoSeat { text_off: text_off, le_off: le_off };
+}
 // the impl (N1.d2 CUT 3's writers' half): an EMPTY dwarf vec is
 // the historical road byte-for-byte (the __DWARF command absent,
 // the file never extends past the signature page); a payload
@@ -325,26 +357,12 @@ pub fn macho_static_syms_w(code: []u8, syms: Vec[NativeSym], dwarf: []u8) -> Res
   if len(code) as i64 > MACHO_CODE_CAP {
     return Result.Err("macho: the code image over the 64MiB sanity cap: " + format("{}", len(code) as i64));
   }
-  // pass 1: the load command size fixes text_off (align4 fixpoint)
+  // pass 1: the load command size fixes text_off (the seat
+  // fixpoint, shared whole with the debug twin)
   let code_len: i64 = len(code) as i64;
-  let mut text_off: i64 = 32;
-  let mut le_off: i64 = MACHO_PAGE;
-  let mut cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, len(dwarf) as i64);
-  let mut guard: i64 = 0;
-  while guard < 8 {
-    // page-aligned (was align4): the entry image's far-pair notes
-    // (ADRP+ADD, the session-84 mac fix) resolve in module-buffer
-    // coordinates — exact iff the image sits on the runtime page
-    // grid (the entry stub pads the module to page in step)
-    let want: i64 = (32 + cmds.b.len() as i64 + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
-    if want == text_off {
-      break;
-    }
-    text_off = want;
-    le_off = (text_off + code_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
-    cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, len(dwarf) as i64);
-    guard = guard + 1;
-  }
+  let seat = macho_seat_fix(code, code_len, len(dwarf) as i64);
+  let text_off: i64 = seat.text_off;
+  let le_off: i64 = seat.le_off;
   // the symbol seat's own layout: symtab at le_off+8 (16-byte
   // nlist_64 rows), strtab after it ("\0" + one NUL-terminated
   // name per fn, strx = the cumulative offset), DATA_IN_CODE at
@@ -392,7 +410,7 @@ pub fn macho_static_syms_w(code: []u8, syms: Vec[NativeSym], dwarf: []u8) -> Res
   // the kernel killed the exec at the signature check (small
   // images fit inside the 16KiB rounding slack and masked it)
   let le_len: i64 = (sig_off - le_off + sb_len + MACHO_PAGE - 1) / MACHO_PAGE * MACHO_PAGE;
-  cmds = macho_cmds(code, text_off, le_off, le_len, sig_off, symoff, nsyms, stroff, strsize, dico_off, le_off + le_len, len(dwarf) as i64);
+  let cmds = macho_cmds(code, text_off, le_off, le_len, sig_off, symoff, nsyms, stroff, strsize, dico_off, le_off + le_len, len(dwarf) as i64);
   // the image head: header + commands + code, padded to the page
   let mut out: Vec[u8] = Vec.default();
   // the header
@@ -598,4 +616,33 @@ pub fn macho_static_syms_w(code: []u8, syms: Vec[NativeSym], dwarf: []u8) -> Res
     }
   }
   return Result.Ok(out.items());
+}
+// N1.d2 CUT 3 (the driver threading): the debug twin — the fns'
+// DwarfFn rows carry module-buffer seats; THE ADDR LAW mirrors
+// the symbol seat's own (value = TEXT_BASE + text_off + off, the
+// nlist_64 rows' exact coordinates), so a .debug_line row and
+// its fn's symtab name resolve to the same address. THE LENGTH
+// LAW: the payload's length is base-independent (the addr rides
+// one FIXED 8-byte field; every advance_pc encodes a delta), so
+// one probe build sizes the seat fixpoint and the real build
+// carries the vaddr — the two builds are the same length by
+// construction. An EMPTY dfns vec is the plain road whole
+pub fn macho_static_syms_d(code: []u8, syms: Vec[NativeSym], dfns: Vec[DwarfFn]) -> Result[[]u8, string] {
+  if dfns.len() == 0 {
+    let ev: Vec[u8] = Vec.default();
+    return macho_static_syms_w(code, syms, ev.items());
+  }
+  let probe = debug_line_bytes(dfns);
+  let seat = macho_seat_fix(code, len(code) as i64, probe.len() as i64);
+  let base: i64 = TEXT_BASE + seat.text_off;
+  let mut shifted: Vec[DwarfFn] = Vec.default();
+  {
+    let mut fi: usize = 0;
+    while fi < dfns.len() {
+      let f = dfns.get(fi).get();
+      shifted.push(DwarfFn { addr: f.addr + base, file: f.file, notes: f.notes });
+      fi = fi + 1;
+    }
+  };
+  return macho_static_syms_w(code, syms, debug_line_bytes(shifted).items());
 }

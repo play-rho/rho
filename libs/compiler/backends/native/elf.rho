@@ -12,6 +12,8 @@
 // the ELF container is ISA-uniform little-endian.
 use std.collections.Vec;
 use emit.NativeSym;
+use dwarf.DwarfFn;
+use dwarf.debug_line_bytes;
 // e_machine codes (the two live native targets)
 pub const EM_X86_64: i32 = 62;
 pub const EM_AARCH64: i32 = 183;
@@ -570,4 +572,44 @@ pub fn demo_exit_arm64() -> []u8 {
   b[10] = 0;
   b[11] = 212;
   return b;
+}
+
+// the code offset's own law (elf_static_pool0's phnum math,
+// pulled out for the debug twin): 64 + 56 phdrs, one per the
+// pool and the bss window — the dwarf rides a SECTION, never a
+// phdr, so the seat never moves with the payload
+fn elf_code_off(pool_len: usize, bsssz: i64) -> i64 {
+  let phnum: i64 = 1 + if pool_len > 0 {
+    1
+  } else {
+    0
+  } + if bsssz > 0 {
+      1
+    } else {
+      0
+    };
+  return 64 + 56 * phnum;
+}
+// N1.d2 CUT 3 (the driver threading): the ELF debug twin — THE
+// ADDR LAW mirrors the symtab's own (st_value = ELF_BASE +
+// coff2 + off), the payload's length base-independent by the
+// same fixed-addr-field/delta-uleb law as the macho arm. An
+// EMPTY dfns vec is the plain road whole (no .debug_line name,
+// five section headers)
+pub fn elf_static_syms_d(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms: Vec[NativeSym], dfns: Vec[DwarfFn]) -> Result[[]u8, string] {
+  if dfns.len() == 0 {
+    let ev: Vec[u8] = Vec.default();
+  return elf_static_syms_w(machine, code, pool, bsssz, syms, ev.items());
+  }
+  let base: i64 = ELF_BASE as i64 + elf_code_off(len(pool), bsssz);
+  let mut shifted: Vec[DwarfFn] = Vec.default();
+  {
+    let mut fi: usize = 0;
+    while fi < dfns.len() {
+      let f = dfns.get(fi).get();
+      shifted.push(DwarfFn { addr: f.addr + base, file: f.file, notes: f.notes });
+      fi = fi + 1;
+    }
+  };
+  return elf_static_syms_w(machine, code, pool, bsssz, syms, debug_line_bytes(shifted).items());
 }
