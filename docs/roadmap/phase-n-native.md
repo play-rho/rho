@@ -1170,11 +1170,19 @@ undo-journal, the isel reads' serialization).]
 
 **THE OPEN TAIL (session 122)**: the smoke's 212 green legs end
 at mac65 — the mac-road hash-engine probe (native65, the x27
-BSS seat) segfaults at rc 139 at clean HEAD, with and without
-the base-frame zero: pre-existing, invisible because the smoke
-died long before this leg for its whole life. The next layer of
-the same rot class; the smoke's remaining unrun tail (mac66+)
-is unproven behind it.
+BSS seat) segfaults at rc 139 at clean HEAD. lldb forensics:
+the crash is k.hash_memo_grow reading [x12] with x12 = a SMALL
+INT (0x7f/0xd6) parked in the old table's entry-pointer slot;
+the state itself is sane (mbase/mcap/x27 all lawful) and BOTH
+linux roads run the same probe green — a mac-only corruption
+upstream of the grow. A git bisect over the 140-revision window
+(ffd1a97, where the probe last proved green, to HEAD) names
+**c61f27f** — the ring-closure commit whose free-list ladder
+made the mac allocator RECYCLE freed blocks — as the first bad:
+the memo table's entries dangle into recycled memory. The fix
+wants the free-list law audited against the hash memo's cache
+lifetime (a session of its own); the smoke's remaining unrun
+tail (mac66+) is unproven behind it.
 
 The ret-seats trio's docker exec-proof found EVERY isel-built ELF
 image segfaulting at start — pre-existing at HEAD, invisible
