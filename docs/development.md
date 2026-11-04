@@ -434,3 +434,37 @@ Extending the same ledger (F-numbers continue):
   distinguishing mismatch in the band the corruption clobbers — here m0, whose worklist
   entry sits at the region head where the mis-rebased pushes land. Red rc 99 pre-fix, green
   42 post-fix; native64.rho is the permanent row.
+
+## The file-size repayment's seam map, session 125 (2026-11-05)
+
+Three seams landed this window (driver/native + driver/synth +
+check/wr5, all pure moves; the module-order law in session 125's
+log entry). The map for the NEXT cuts, by the files' own section
+markers:
+
+- **lower.rho (15,103)** — five real seams: the head (ty maps,
+  entries, scopes, statements; ~2,500), the expression family
+  (expressions + closures + struct refs + the S1.3/aggregate
+  conversions + enum fields + dispatch/hash/eq; ~5,000), the
+  string/slice/format family (~2,240), the index/enum/match/
+  tuple/array family (~4,120), and calls (~1,060). The closures
+  block (3,134..4,449) is the sharpest single seam — a coherent
+  subsystem with a narrow entry surface.
+- **check/lib.rho (7,004, post-wr5)** — the instantiate family
+  (1,651..2,171), the ty engines (call_ty/intrinsic_ty/method_ty/
+  field_ty, 3,158..5,254) and the module/check tail (9,146+).
+- **par.rho (7,655)** — the flatten/plan family vs the fork
+  protocol vs the shared rewrite tail; the newest file, coupling
+  freshest — cut last.
+
+THE MODULE-ORDER LAW (the arc's own find, applies to every cut
+above): a package-internal split is byte-INERT when the glue
+`use` lines load the new module before its callers (the driver
+splits proved it, the embedded-compiler wasm sha unmoved), and
+byte-VISIBLE when the moved family rides the module stream past
+its siblings (the wr5 family's emission seats relocated — lawful,
+same total bytes, the canary naming it before landing). The
+embedded-compiler wasm build (make
+packages/prettier-plugin-rho/rho.wasm) is the standing witness
+for every future cut; seed.wasm/seed.self.wasm never move on a
+compiler-source split (they compile other programs).
