@@ -174,6 +174,423 @@ fn slot_pair_ok(f: IrFunc, v: Val, idx: u32) -> bool {
 // staged-modernization wave's second cut (a PURE EXTRACTION:
 // reads f and the flatten table, answers the interval vector —
 // the emission's bytes cannot move)
+// the allocation phase, extracted from isel_one_amd64 at the
+// staged-modernization wave's fourth cut (a PURE EXTRACTION: the
+// class split, the two linear scans, the slot-only rows, the
+// active-set sweep, the call-slot and row-seat pre-passes, the
+// one coloring pass — reads f/base/ivs, answers the selector;
+// the emission's bytes cannot move)
+fn isel_alloc_amd64(f: IrFunc, base: Vec[i32], ivs: Vec[Interval]) -> Sel {
+  let nr = f.next_reg as usize;
+  // allocate per class from reduced files (rcx shifts, r10/r11
+  // scratch; the xmm file parks xmm14 reload / xmm15 def — 7a);
+  // the two scans share ONE spill-slot counter
+  let tgt = target_amd64_linux();
+  let mut reduced = Target { name: tgt.name + "-isel", arch: tgt.arch, os: tgt.os, abi: tgt.abi, regs: Vec.default(), ptr_bits: tgt.ptr_bits };
+  let mut freduced = Target { name: tgt.name + "-fisel", arch: tgt.arch, os: tgt.os, abi: tgt.abi, regs: Vec.default(), ptr_bits: tgt.ptr_bits };
+  // a fn that divides excludes rax/rdx from allocation (the
+  // fixed idiv pair becomes scratch)
+  let has_div = fn_has_div(f);
+  {
+    let mut ri: usize = 0;
+    while ri < tgt.regs.len() {
+      let row = tgt.regs.get(ri).get();
+      // THE CALLEE-SAVED EXCLUSION LAW (session 51): rbx/r12..r15
+      // leave the allocatable file — the isel emits no prologue
+      // saves, and the rt fns park their state in those regs
+      // unsaved across the calls they make (k.release parks the
+      // block pointer in rbx across the walker dispatch; a
+      // high-pressure fn seated there clobbered it — the arm64
+      // isel's own reduced file always excluded them; the twin
+      // laws now agree). Fns under pressure spill to their rbp
+      // slots instead (correct, slightly larger)
+      if !row.fpr && !row.callee_saved && row.name != "rcx" && row.name != "r10" && row.name != "r11" {
+        if !has_div || row.name != "rax" && row.name != "rdx" {
+          reduced.regs.push(row);
+        }
+      }
+      if row.fpr && row.name != "xmm14" && row.name != "xmm15" {
+        freduced.regs.push(row);
+      }
+      ri = ri + 1;
+    }
+  };
+  let mut givs: Vec[Interval] = Vec.default();
+  let mut fivs: Vec[Interval] = Vec.default();
+  // H3 cut 3 first-exec: a vreg with no defining inst (the
+  // slot-area pairs — their lanes are written through slot_set
+  // bases) keeps start=0, so the scan seats it from the fn head
+  // and the call parks snapshot unwritten homes (entry garbage)
+  // into its slot — the poison the concat exec caught. Law: such
+  // vregs ride MEMORY ONLY (a slot, no home); the arm64 isel
+  // carries the twin
+  let mut b0param: Vec[bool] = Vec.default();
+  {
+    let mut r: usize = 0;
+    while r < nr {
+      b0param.push(false);
+      r = r + 1;
+    }
+    // the FN params are block 0's incoming too (their start is
+    // also 0 — the walk's entry law)
+    {
+      let mut qi: usize = 0;
+      while qi < f.params.len() {
+        b0param.set(f.params.get(qi).get().reg as usize, true);
+        qi = qi + 1;
+      }
+    };
+    if f.blocks.len() > 0 {
+      let mut qi: usize = 0;
+      let b0 = f.blocks.get(0).get();
+      while qi < b0.params.len() {
+        b0param.set(b0.params.get(qi).get().reg as usize, true);
+        qi = qi + 1;
+      }
+    }
+  };
+  let mut slotonly: Vec[bool] = Vec.default();
+  {
+    let mut r: usize = 0;
+    while r < nr {
+      let iv = ivs.get(r).get();
+      let neverdef = iv.start == 0 && iv.end > 0 && !b0param.get(r).get();
+      slotonly.push(neverdef);
+      if !neverdef {
+        if iv.cls == CLS_FPR {
+          fivs.push(iv);
+        } else {
+          givs.push(iv);
+        }
+      }
+      r = r + 1;
+    }
+  };
+  let assigns = linear_scan(reduced, givs.items());
+  let fassigns = linear_scan(freduced, fivs.items());
+  let mut sel = Sel { reg_of: Vec.default(), slot_of: Vec.default(), lane_of: Vec.default(), frameslots: 0, use_of: isel_use_counts(f) };
+  {
+    let mut r: usize = 0;
+    while r < nr {
+      sel.reg_of.push("");
+      sel.slot_of.push(-1);
+      sel.lane_of.push(lane_at(f, r as i32));
+      r = r + 1;
+    }
+  };
+  // THE SLOT-REUSE LAW: the register homes land first, then every
+  // granting predicate — the slot-only rows, the spilled assigns,
+  // the call parks, the row-seat lanes — funnels into ONE
+  // need-set, and slot_reuse_color assigns the slots by interval
+  let mut slot_needs: Vec[bool] = Vec.default();
+  {
+    let mut r: usize = 0;
+    while r < nr {
+      slot_needs.push(slotonly.get(r).get());
+      r = r + 1;
+    }
+    let mut ai: usize = 0;
+    while ai < len(assigns) {
+      let a = assigns[ai];
+      if a.spill {
+        slot_needs.set(a.vreg as usize, true);
+      } else {
+        sel.reg_of.set(a.vreg as usize, a.reg);
+      }
+      ai = ai + 1;
+    }
+    let mut fi: usize = 0;
+    while fi < len(fassigns) {
+      let a = fassigns[fi];
+      if a.spill {
+        slot_needs.set(a.vreg as usize, true);
+      } else {
+        sel.reg_of.set(a.vreg as usize, a.reg);
+      }
+      fi = fi + 1;
+    }
+  };
+  // THE ACTIVE-SET SWEEP (the N1.x named debt retired — the
+  // live-across walk was O(calls × vregs), the ring leg-2's
+  // patience killer): the reg-homed candidates ride START order
+  // (a counting sort over the position space — deterministic,
+  // no comparison sort), and the active list holds only
+  // UNFLAGGED live vregs: every survivor of a call's scan flags
+  // and leaves (slot_needs is sticky), so each vreg rides a
+  // scan O(1) times and the whole sweep is linear. The flagged
+  // set is the old per-call nr-scan's set exactly — start <=
+  // cpos < end over reg-homed vregs, the call's own dst + row
+  // tails excluded at their birth call (they keep their chance
+  // at the later calls they survive)
+  let mut lacand: Vec[usize] = Vec.default();
+  let mut lanext: usize = 0;
+  let mut laact: Vec[usize] = Vec.default();
+  {
+    // the key domain: one past the last block's term position
+    let mut lspan: i32 = 0;
+    let mut lsb: usize = 0;
+    while lsb < f.blocks.len() {
+      let llim = base.get(lsb).get() + f.blocks.get(lsb).get().insts.len() as i32 + 2;
+      if llim > lspan {
+        lspan = llim;
+      }
+      lsb = lsb + 1;
+    }
+    let mut lkcnt: Vec[i32] = Vec.default();
+    let mut lkoff: Vec[i32] = Vec.default();
+    {
+      let mut lhk: usize = 0;
+      while lhk < lspan as usize + 2 {
+        lkcnt.push(0);
+        lkoff.push(0);
+        lhk = lhk + 1;
+      }
+    };
+    let mut lnh: usize = 0;
+    {
+      let mut lhr: usize = 0;
+      while lhr < nr {
+        if sel.reg_of.get(lhr).get() != "" {
+          let lst = ivs.get(lhr).get().start;
+          lkcnt.set((lst + 1) as usize, lkcnt.get((lst + 1) as usize).get() + 1);
+          lnh = lnh + 1;
+        }
+        lhr = lhr + 1;
+      }
+    };
+    // the placed order: lkoff[i] = the first seat for start i-1
+    let mut lacc: i32 = 0;
+    {
+      let mut lki: usize = 0;
+      while lki < lspan as usize + 2 {
+        lkoff.set(lki, lacc);
+        lacc = lacc + lkcnt.get(lki).get();
+        lki = lki + 1;
+      }
+    };
+    lacand = vec_of(make([]usize, lnh, 0));
+    {
+      let mut lhp: usize = 0;
+      while lhp < nr {
+        if sel.reg_of.get(lhp).get() != "" {
+          let lst2 = ivs.get(lhp).get().start;
+          let lat = lkoff.get((lst2 + 1) as usize).get();
+          lacand.set(lat as usize, lhp);
+          lkoff.set((lst2 + 1) as usize, lat + 1);
+        }
+        lhp = lhp + 1;
+      }
+    }
+  };
+  // the call slots ride the same frame: every Call's args and
+  // live-across values need a slot BEFORE the prologue sizes the
+  // frame (the through-memory discipline — a reg-homed value
+  // parks across the call, the argregs load from memory, no
+  // source/target collisions to resolve)
+  {
+    let mut bi2: usize = 0;
+    while bi2 < f.blocks.len() {
+      let b2 = f.blocks.get(bi2).get();
+      let bs2 = base.get(bi2).get();
+      let mut ii2: usize = 0;
+      while ii2 < b2.insts.len() {
+        match b2.insts.get(ii2).get().op {
+          IrOp.Call(_, cargs) => {
+            let cpos = bs2 + 1 + ii2 as i32;
+            // H1a: a buf2 call result's SECOND lane is born at the
+            // call too (never parked, never reloaded)
+            let dst2 = b2.insts.get(ii2).get().dst as usize;
+            let pdst = dst2 < f.reg_tys.len() && is_row(f, dst2);
+            let dstw2 = row_w(f, dst2) as usize;
+            // the args park themselves and their row lanes (R1)
+            // unconditionally — a reg-homed lane takes its seat
+            // here, once per call; the old per-candidate rescan
+            // (the args loop INSIDE the vreg sweep) was the isel's
+            // own quad on the format chains (native81's 600-row
+            // build died on the interpreter budget inside it)
+            let mut ci: usize = 0;
+            while ci < cargs.len() {
+              match cargs.get(ci).get() {
+                Val.Reg(r2) => {
+                  let mut q: usize = 0;
+                  while q < row_w(f, r2 as usize) as usize {
+                    let vr = r2 as usize + q;
+                    if vr < nr && sel.reg_of.get(vr).get() != "" {
+                      slot_needs.set(vr, true);
+                    }
+                    q = q + 1;
+                  }
+                },
+                _ => {},
+              }
+              ci = ci + 1;
+            }
+            // live across (defined at/before, used after; the dst
+            // and its buf2 tail lane are born at the call) — the
+            // active-set scan: the births first (every candidate
+            // defined at/before the call enters), then ONE fused
+            // pass — dead entries drop, live survivors flag and
+            // leave (slot_needs is sticky — a flagged vreg never
+            // rides a scan again), and the birth call's own dst +
+            // tails keep their seat for the later calls
+            while lanext < lacand.len() && ivs.get(lacand.get(lanext).get()).get().start <= cpos {
+              laact.push(lacand.get(lanext).get());
+              lanext = lanext + 1;
+            }
+            let mut law: usize = 0;
+            let mut ri: usize = 0;
+            while ri < laact.len() {
+              let vr = laact.get(ri).get();
+              if ivs.get(vr).get().end > cpos {
+                if vr == dst2 || pdst && vr > dst2 && vr < dst2 + dstw2 {
+                  laact.set(law, vr);
+                  law = law + 1;
+                } else {
+                  slot_needs.set(vr, true);
+                }
+              }
+              ri = ri + 1;
+            }
+            while laact.len() > law {
+              let _lad = laact.pop();
+            }
+          },
+          IrOp.CallFn(pair3, cargs3, _) => {
+            // the indirect call parks the same set (the CallFn
+            // twin): the pair's own lanes ride as operands — the
+            // address through the call scratch, the box as the
+            // first arg seat — so BOTH need their slots too
+            let cpos3 = bs2 + 1 + ii2 as i32;
+            let dst3 = b2.insts.get(ii2).get().dst as usize;
+            let pdst3 = dst3 < f.reg_tys.len() && is_row(f, dst3);
+            let dstw3 = row_w(f, dst3) as usize;
+            {
+              let mut park3: Vec[Val] = Vec.default();
+              park3.push(pair3);
+              let mut pc3: usize = 0;
+              while pc3 < cargs3.len() {
+                park3.push(cargs3.get(pc3).get());
+                pc3 = pc3 + 1;
+              }
+              let mut ci5: usize = 0;
+              while ci5 < park3.len() {
+                match park3.get(ci5).get() {
+                  Val.Reg(r5p) => {
+                    let mut q6: usize = 0;
+                    while q6 < row_w(f, r5p as usize) as usize {
+                      let vr5 = r5p as usize + q6;
+                      if vr5 < nr && sel.reg_of.get(vr5).get() != "" {
+                        slot_needs.set(vr5, true);
+                      }
+                      q6 = q6 + 1;
+                    }
+                  },
+                  _ => {},
+                }
+                ci5 = ci5 + 1;
+              }
+            };
+            while lanext < lacand.len() && ivs.get(lacand.get(lanext).get()).get().start <= cpos3 {
+              laact.push(lacand.get(lanext).get());
+              lanext = lanext + 1;
+            }
+            let mut law3: usize = 0;
+            let mut ri6: usize = 0;
+            while ri6 < laact.len() {
+              let vr6 = laact.get(ri6).get();
+              if ivs.get(vr6).get().end > cpos3 {
+                if vr6 == dst3 || pdst3 && vr6 > dst3 && vr6 < dst3 + dstw3 {
+                  laact.set(law3, vr6);
+                  law3 = law3 + 1;
+                } else {
+                  slot_needs.set(vr6, true);
+                }
+              }
+              ri6 = ri6 + 1;
+            }
+            while laact.len() > law3 {
+              let _lad3 = laact.pop();
+            }
+          },
+          _ => {},
+        }
+        ii2 = ii2 + 1;
+      }
+      bi2 = bi2 + 1;
+    }
+  };
+  // R5: the row seats' on-demand slots must be counted BEFORE
+  // the prologue sizes the frame (the arm64 twin's law — the
+  // call-result and ret parks grant lanes mid-walk, past this
+  // pre-pass; on amd64 those parks wrote below rsp through the
+  // red zone and survived only while no signal or push touched
+  // them). Grant those lanes here so the walk's own
+  // `slot < 0` guard no-ops and the frame carries them.
+  {
+    let mut bi4: usize = 0;
+    while bi4 < f.blocks.len() {
+      let b4 = f.blocks.get(bi4).get();
+      let mut ii4: usize = 0;
+      while ii4 < b4.insts.len() {
+        match b4.insts.get(ii4).get().op {
+          IrOp.Call(_, _) => {
+            let idst = b4.insts.get(ii4).get().dst as usize;
+            if idst < f.reg_tys.len() && is_row(f, idst) {
+              let mut q: u32 = 0;
+              while q < row_w(f, idst) {
+                let vr = (b4.insts.get(ii4).get().dst + q) as usize;
+                slot_needs.set(vr, true);
+                q = q + 1;
+              }
+            }
+          },
+          IrOp.CallFn(_, _, _) => {
+            // the indirect twin: a row CallFn result parks through
+            // the slots exactly like a Call's (nret lanes)
+            let idst3 = b4.insts.get(ii4).get().dst as usize;
+            if idst3 < f.reg_tys.len() && is_row(f, idst3) {
+              let mut q7: u32 = 0;
+              while q7 < row_w(f, idst3) {
+                let vr7 = (b4.insts.get(ii4).get().dst + q7) as usize;
+                slot_needs.set(vr7, true);
+                q7 = q7 + 1;
+              }
+            }
+          },
+          _ => {},
+        }
+        ii4 = ii4 + 1;
+      }
+      match b4.term {
+        Term.Ret(v4) => {
+          match v4 {
+            Val.Reg(r4) => {
+              if !f.ret_void && f.ret != IrTy.Buf2 && r4 < f.reg_tys.len() as u32 && is_row(f, r4 as usize) && row_tails_ok(f, r4) {
+                let mut q: u32 = 0;
+                while q < row_w(f, r4 as usize) {
+                  let vv = (r4 + q) as usize;
+                  slot_needs.set(vv, true);
+                  q = q + 1;
+                }
+              }
+            },
+            _ => {},
+          }
+        },
+        _ => {},
+      }
+      bi4 = bi4 + 1;
+    }
+  };
+  // the one coloring pass over the collected need-set
+  sel.frameslots = slot_reuse_color(mut sel, f, base, ivs, slot_needs, nr);
+  // the frame ceiling is GONE (the split-frame law's amd64 twin —
+  // the arm64 far seat has no twin here): emit_slot_modrm's
+  // mod=10 disp32 tail already seats every offset a frame can
+  // want (the old 4096-slot sanity cap refused the ring child's
+  // first monster fn; the disp8 floor lift was the real law)
+  return sel;
+}
 fn isel_intervals_amd64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
   let nr = f.next_reg as usize;
   let mut ivs: Vec[Interval] = Vec.default();
@@ -1127,413 +1544,10 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
   // live intervals (the walk, split out — the wave's second cut)
   let nr = f.next_reg as usize;
   let mut ivs: Vec[Interval] = isel_intervals_amd64(f, base);
-  // allocate per class from reduced files (rcx shifts, r10/r11
-  // scratch; the xmm file parks xmm14 reload / xmm15 def — 7a);
-  // the two scans share ONE spill-slot counter
+  // the allocation phase, split out (the wave's fourth cut); tgt
+  // recomputed at the call site (a pure call, one line)
+  let mut sel = isel_alloc_amd64(f, base, ivs);
   let tgt = target_amd64_linux();
-  let mut reduced = Target { name: tgt.name + "-isel", arch: tgt.arch, os: tgt.os, abi: tgt.abi, regs: Vec.default(), ptr_bits: tgt.ptr_bits };
-  let mut freduced = Target { name: tgt.name + "-fisel", arch: tgt.arch, os: tgt.os, abi: tgt.abi, regs: Vec.default(), ptr_bits: tgt.ptr_bits };
-  // a fn that divides excludes rax/rdx from allocation (the
-  // fixed idiv pair becomes scratch)
-  let has_div = fn_has_div(f);
-  {
-    let mut ri: usize = 0;
-    while ri < tgt.regs.len() {
-      let row = tgt.regs.get(ri).get();
-      // THE CALLEE-SAVED EXCLUSION LAW (session 51): rbx/r12..r15
-      // leave the allocatable file — the isel emits no prologue
-      // saves, and the rt fns park their state in those regs
-      // unsaved across the calls they make (k.release parks the
-      // block pointer in rbx across the walker dispatch; a
-      // high-pressure fn seated there clobbered it — the arm64
-      // isel's own reduced file always excluded them; the twin
-      // laws now agree). Fns under pressure spill to their rbp
-      // slots instead (correct, slightly larger)
-      if !row.fpr && !row.callee_saved && row.name != "rcx" && row.name != "r10" && row.name != "r11" {
-        if !has_div || row.name != "rax" && row.name != "rdx" {
-          reduced.regs.push(row);
-        }
-      }
-      if row.fpr && row.name != "xmm14" && row.name != "xmm15" {
-        freduced.regs.push(row);
-      }
-      ri = ri + 1;
-    }
-  };
-  let mut givs: Vec[Interval] = Vec.default();
-  let mut fivs: Vec[Interval] = Vec.default();
-  // H3 cut 3 first-exec: a vreg with no defining inst (the
-  // slot-area pairs — their lanes are written through slot_set
-  // bases) keeps start=0, so the scan seats it from the fn head
-  // and the call parks snapshot unwritten homes (entry garbage)
-  // into its slot — the poison the concat exec caught. Law: such
-  // vregs ride MEMORY ONLY (a slot, no home); the arm64 isel
-  // carries the twin
-  let mut b0param: Vec[bool] = Vec.default();
-  {
-    let mut r: usize = 0;
-    while r < nr {
-      b0param.push(false);
-      r = r + 1;
-    }
-    // the FN params are block 0's incoming too (their start is
-    // also 0 — the walk's entry law)
-    {
-      let mut qi: usize = 0;
-      while qi < f.params.len() {
-        b0param.set(f.params.get(qi).get().reg as usize, true);
-        qi = qi + 1;
-      }
-    };
-    if f.blocks.len() > 0 {
-      let mut qi: usize = 0;
-      let b0 = f.blocks.get(0).get();
-      while qi < b0.params.len() {
-        b0param.set(b0.params.get(qi).get().reg as usize, true);
-        qi = qi + 1;
-      }
-    }
-  };
-  let mut slotonly: Vec[bool] = Vec.default();
-  {
-    let mut r: usize = 0;
-    while r < nr {
-      let iv = ivs.get(r).get();
-      let neverdef = iv.start == 0 && iv.end > 0 && !b0param.get(r).get();
-      slotonly.push(neverdef);
-      if !neverdef {
-        if iv.cls == CLS_FPR {
-          fivs.push(iv);
-        } else {
-          givs.push(iv);
-        }
-      }
-      r = r + 1;
-    }
-  };
-  let assigns = linear_scan(reduced, givs.items());
-  let fassigns = linear_scan(freduced, fivs.items());
-  let mut sel = Sel { reg_of: Vec.default(), slot_of: Vec.default(), lane_of: Vec.default(), frameslots: 0, use_of: isel_use_counts(f) };
-  {
-    let mut r: usize = 0;
-    while r < nr {
-      sel.reg_of.push("");
-      sel.slot_of.push(-1);
-      sel.lane_of.push(lane_at(f, r as i32));
-      r = r + 1;
-    }
-  };
-  // THE SLOT-REUSE LAW: the register homes land first, then every
-  // granting predicate — the slot-only rows, the spilled assigns,
-  // the call parks, the row-seat lanes — funnels into ONE
-  // need-set, and slot_reuse_color assigns the slots by interval
-  let mut slot_needs: Vec[bool] = Vec.default();
-  {
-    let mut r: usize = 0;
-    while r < nr {
-      slot_needs.push(slotonly.get(r).get());
-      r = r + 1;
-    }
-    let mut ai: usize = 0;
-    while ai < len(assigns) {
-      let a = assigns[ai];
-      if a.spill {
-        slot_needs.set(a.vreg as usize, true);
-      } else {
-        sel.reg_of.set(a.vreg as usize, a.reg);
-      }
-      ai = ai + 1;
-    }
-    let mut fi: usize = 0;
-    while fi < len(fassigns) {
-      let a = fassigns[fi];
-      if a.spill {
-        slot_needs.set(a.vreg as usize, true);
-      } else {
-        sel.reg_of.set(a.vreg as usize, a.reg);
-      }
-      fi = fi + 1;
-    }
-  };
-  // THE ACTIVE-SET SWEEP (the N1.x named debt retired — the
-  // live-across walk was O(calls × vregs), the ring leg-2's
-  // patience killer): the reg-homed candidates ride START order
-  // (a counting sort over the position space — deterministic,
-  // no comparison sort), and the active list holds only
-  // UNFLAGGED live vregs: every survivor of a call's scan flags
-  // and leaves (slot_needs is sticky), so each vreg rides a
-  // scan O(1) times and the whole sweep is linear. The flagged
-  // set is the old per-call nr-scan's set exactly — start <=
-  // cpos < end over reg-homed vregs, the call's own dst + row
-  // tails excluded at their birth call (they keep their chance
-  // at the later calls they survive)
-  let mut lacand: Vec[usize] = Vec.default();
-  let mut lanext: usize = 0;
-  let mut laact: Vec[usize] = Vec.default();
-  {
-    // the key domain: one past the last block's term position
-    let mut lspan: i32 = 0;
-    let mut lsb: usize = 0;
-    while lsb < f.blocks.len() {
-      let llim = base.get(lsb).get() + f.blocks.get(lsb).get().insts.len() as i32 + 2;
-      if llim > lspan {
-        lspan = llim;
-      }
-      lsb = lsb + 1;
-    }
-    let mut lkcnt: Vec[i32] = Vec.default();
-    let mut lkoff: Vec[i32] = Vec.default();
-    {
-      let mut lhk: usize = 0;
-      while lhk < lspan as usize + 2 {
-        lkcnt.push(0);
-        lkoff.push(0);
-        lhk = lhk + 1;
-      }
-    };
-    let mut lnh: usize = 0;
-    {
-      let mut lhr: usize = 0;
-      while lhr < nr {
-        if sel.reg_of.get(lhr).get() != "" {
-          let lst = ivs.get(lhr).get().start;
-          lkcnt.set((lst + 1) as usize, lkcnt.get((lst + 1) as usize).get() + 1);
-          lnh = lnh + 1;
-        }
-        lhr = lhr + 1;
-      }
-    };
-    // the placed order: lkoff[i] = the first seat for start i-1
-    let mut lacc: i32 = 0;
-    {
-      let mut lki: usize = 0;
-      while lki < lspan as usize + 2 {
-        lkoff.set(lki, lacc);
-        lacc = lacc + lkcnt.get(lki).get();
-        lki = lki + 1;
-      }
-    };
-    lacand = vec_of(make([]usize, lnh, 0));
-    {
-      let mut lhp: usize = 0;
-      while lhp < nr {
-        if sel.reg_of.get(lhp).get() != "" {
-          let lst2 = ivs.get(lhp).get().start;
-          let lat = lkoff.get((lst2 + 1) as usize).get();
-          lacand.set(lat as usize, lhp);
-          lkoff.set((lst2 + 1) as usize, lat + 1);
-        }
-        lhp = lhp + 1;
-      }
-    }
-  };
-  // the call slots ride the same frame: every Call's args and
-  // live-across values need a slot BEFORE the prologue sizes the
-  // frame (the through-memory discipline — a reg-homed value
-  // parks across the call, the argregs load from memory, no
-  // source/target collisions to resolve)
-  {
-    let mut bi2: usize = 0;
-    while bi2 < f.blocks.len() {
-      let b2 = f.blocks.get(bi2).get();
-      let bs2 = base.get(bi2).get();
-      let mut ii2: usize = 0;
-      while ii2 < b2.insts.len() {
-        match b2.insts.get(ii2).get().op {
-          IrOp.Call(_, cargs) => {
-            let cpos = bs2 + 1 + ii2 as i32;
-            // H1a: a buf2 call result's SECOND lane is born at the
-            // call too (never parked, never reloaded)
-            let dst2 = b2.insts.get(ii2).get().dst as usize;
-            let pdst = dst2 < f.reg_tys.len() && is_row(f, dst2);
-            let dstw2 = row_w(f, dst2) as usize;
-            // the args park themselves and their row lanes (R1)
-            // unconditionally — a reg-homed lane takes its seat
-            // here, once per call; the old per-candidate rescan
-            // (the args loop INSIDE the vreg sweep) was the isel's
-            // own quad on the format chains (native81's 600-row
-            // build died on the interpreter budget inside it)
-            let mut ci: usize = 0;
-            while ci < cargs.len() {
-              match cargs.get(ci).get() {
-                Val.Reg(r2) => {
-                  let mut q: usize = 0;
-                  while q < row_w(f, r2 as usize) as usize {
-                    let vr = r2 as usize + q;
-                    if vr < nr && sel.reg_of.get(vr).get() != "" {
-                      slot_needs.set(vr, true);
-                    }
-                    q = q + 1;
-                  }
-                },
-                _ => {},
-              }
-              ci = ci + 1;
-            }
-            // live across (defined at/before, used after; the dst
-            // and its buf2 tail lane are born at the call) — the
-            // active-set scan: the births first (every candidate
-            // defined at/before the call enters), then ONE fused
-            // pass — dead entries drop, live survivors flag and
-            // leave (slot_needs is sticky — a flagged vreg never
-            // rides a scan again), and the birth call's own dst +
-            // tails keep their seat for the later calls
-            while lanext < lacand.len() && ivs.get(lacand.get(lanext).get()).get().start <= cpos {
-              laact.push(lacand.get(lanext).get());
-              lanext = lanext + 1;
-            }
-            let mut law: usize = 0;
-            let mut ri: usize = 0;
-            while ri < laact.len() {
-              let vr = laact.get(ri).get();
-              if ivs.get(vr).get().end > cpos {
-                if vr == dst2 || pdst && vr > dst2 && vr < dst2 + dstw2 {
-                  laact.set(law, vr);
-                  law = law + 1;
-                } else {
-                  slot_needs.set(vr, true);
-                }
-              }
-              ri = ri + 1;
-            }
-            while laact.len() > law {
-              let _lad = laact.pop();
-            }
-          },
-          IrOp.CallFn(pair3, cargs3, _) => {
-            // the indirect call parks the same set (the CallFn
-            // twin): the pair's own lanes ride as operands — the
-            // address through the call scratch, the box as the
-            // first arg seat — so BOTH need their slots too
-            let cpos3 = bs2 + 1 + ii2 as i32;
-            let dst3 = b2.insts.get(ii2).get().dst as usize;
-            let pdst3 = dst3 < f.reg_tys.len() && is_row(f, dst3);
-            let dstw3 = row_w(f, dst3) as usize;
-            {
-              let mut park3: Vec[Val] = Vec.default();
-              park3.push(pair3);
-              let mut pc3: usize = 0;
-              while pc3 < cargs3.len() {
-                park3.push(cargs3.get(pc3).get());
-                pc3 = pc3 + 1;
-              }
-              let mut ci5: usize = 0;
-              while ci5 < park3.len() {
-                match park3.get(ci5).get() {
-                  Val.Reg(r5p) => {
-                    let mut q6: usize = 0;
-                    while q6 < row_w(f, r5p as usize) as usize {
-                      let vr5 = r5p as usize + q6;
-                      if vr5 < nr && sel.reg_of.get(vr5).get() != "" {
-                        slot_needs.set(vr5, true);
-                      }
-                      q6 = q6 + 1;
-                    }
-                  },
-                  _ => {},
-                }
-                ci5 = ci5 + 1;
-              }
-            };
-            while lanext < lacand.len() && ivs.get(lacand.get(lanext).get()).get().start <= cpos3 {
-              laact.push(lacand.get(lanext).get());
-              lanext = lanext + 1;
-            }
-            let mut law3: usize = 0;
-            let mut ri6: usize = 0;
-            while ri6 < laact.len() {
-              let vr6 = laact.get(ri6).get();
-              if ivs.get(vr6).get().end > cpos3 {
-                if vr6 == dst3 || pdst3 && vr6 > dst3 && vr6 < dst3 + dstw3 {
-                  laact.set(law3, vr6);
-                  law3 = law3 + 1;
-                } else {
-                  slot_needs.set(vr6, true);
-                }
-              }
-              ri6 = ri6 + 1;
-            }
-            while laact.len() > law3 {
-              let _lad3 = laact.pop();
-            }
-          },
-          _ => {},
-        }
-        ii2 = ii2 + 1;
-      }
-      bi2 = bi2 + 1;
-    }
-  };
-  // R5: the row seats' on-demand slots must be counted BEFORE
-  // the prologue sizes the frame (the arm64 twin's law — the
-  // call-result and ret parks grant lanes mid-walk, past this
-  // pre-pass; on amd64 those parks wrote below rsp through the
-  // red zone and survived only while no signal or push touched
-  // them). Grant those lanes here so the walk's own
-  // `slot < 0` guard no-ops and the frame carries them.
-  {
-    let mut bi4: usize = 0;
-    while bi4 < f.blocks.len() {
-      let b4 = f.blocks.get(bi4).get();
-      let mut ii4: usize = 0;
-      while ii4 < b4.insts.len() {
-        match b4.insts.get(ii4).get().op {
-          IrOp.Call(_, _) => {
-            let idst = b4.insts.get(ii4).get().dst as usize;
-            if idst < f.reg_tys.len() && is_row(f, idst) {
-              let mut q: u32 = 0;
-              while q < row_w(f, idst) {
-                let vr = (b4.insts.get(ii4).get().dst + q) as usize;
-                slot_needs.set(vr, true);
-                q = q + 1;
-              }
-            }
-          },
-          IrOp.CallFn(_, _, _) => {
-            // the indirect twin: a row CallFn result parks through
-            // the slots exactly like a Call's (nret lanes)
-            let idst3 = b4.insts.get(ii4).get().dst as usize;
-            if idst3 < f.reg_tys.len() && is_row(f, idst3) {
-              let mut q7: u32 = 0;
-              while q7 < row_w(f, idst3) {
-                let vr7 = (b4.insts.get(ii4).get().dst + q7) as usize;
-                slot_needs.set(vr7, true);
-                q7 = q7 + 1;
-              }
-            }
-          },
-          _ => {},
-        }
-        ii4 = ii4 + 1;
-      }
-      match b4.term {
-        Term.Ret(v4) => {
-          match v4 {
-            Val.Reg(r4) => {
-              if !f.ret_void && f.ret != IrTy.Buf2 && r4 < f.reg_tys.len() as u32 && is_row(f, r4 as usize) && row_tails_ok(f, r4) {
-                let mut q: u32 = 0;
-                while q < row_w(f, r4 as usize) {
-                  let vv = (r4 + q) as usize;
-                  slot_needs.set(vv, true);
-                  q = q + 1;
-                }
-              }
-            },
-            _ => {},
-          }
-        },
-        _ => {},
-      }
-      bi4 = bi4 + 1;
-    }
-  };
-  // the one coloring pass over the collected need-set
-  sel.frameslots = slot_reuse_color(mut sel, f, base, ivs, slot_needs, nr);
-  // the frame ceiling is GONE (the split-frame law's amd64 twin —
-  // the arm64 far seat has no twin here): emit_slot_modrm's
-  // mod=10 disp32 tail already seats every offset a frame can
-  // want (the old 4096-slot sanity cap refused the ring child's
-  // first monster fn; the disp8 floor lift was the real law)
   // prologue: push rbp; mov rbp,rsp; sub rsp, framesz (aligned)
   a.emit8(85);
   a.emit8(72);
