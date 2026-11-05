@@ -56,6 +56,18 @@ canaries byte-identical, battery_irgen 7/7 + battery_wasm 15/15
 + battery_wasm_v2 12/12 + battery_selfrun 29/29, fmt fixpoint
 on all three touched files.
 
+The second cut followed: **the parse head-carve** —
+pexpr_model.rho (787) takes the AST model, the P cursor
+plumbing, and the type/generics/params grammar verbatim
+(pexpr.rho 2,374 → 1,617, the parser families alone), a
+ZERO-BACK-EDGE head cut loaded by the facade ahead of pexpr
+with the deps pre-loading from the facade's own use block —
+the tymap recipe, and it held again: the embedded canary
+BYTE-IDENTICAL (5e6eba9f, no relocation at all), typarity
+183/183 through --dump-types (boot vs self parser parity),
+battery_front 54/54 + battery_stmt 50/50 + battery_selfrun_opt
+10/10, the facade's pub-use belt re-aimed.
+
 The seam map (registered session 125, development.md §"session
 125") resolved in one window. FIVE pure-move cuts, each its own
 commit with its batteries green:

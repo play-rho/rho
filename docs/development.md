@@ -599,6 +599,18 @@ seed AND seed.self canaries byte-identical; battery_irgen 7/7,
 battery_wasm 15/15, battery_wasm_v2 12/12, battery_selfrun
 29/29; all three touched files at fmt fixpoint.
 
+**The second cut** (same night): the parse head-carve —
+**pexpr_model.rho** (787) takes the AST model (NodeKind/Node/
+GParam/Param/Field/VariantDef/ParsedFile), the P cursor
+plumbing, and the type/generics/params grammar verbatim;
+pexpr.rho 2,374 → 1,617 (the statement/expression/pattern
+families). ZERO back edges (the DAG check), the facade loads it
+ahead of pexpr with the deps pre-loaded from the facade's own
+use block — the tymap head-cut recipe, and it held: the
+embedded canary BYTE-IDENTICAL (5e6eba9f — no relocation at
+all), typarity 183/183, battery_front 54/54 + battery_stmt
+50/50 + battery_selfrun_opt 10/10.
+
 **The wave's first three cuts flew the same night** (the method
 proven on both twins): isel_precheck_amd64 (499 ln) and
 isel_intervals_amd64 (435) out of isel_one_amd64, then the arm64
