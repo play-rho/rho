@@ -1,0 +1,825 @@
+// par_flatten — the build's PAR FLATTEN phase (the park lanes),
+// carved from par_main (the 2,000-line law's staged repayment,
+// session 127) with the OUT-ROW RE-BIND method (the wave's own
+// cut-5 invention, returned to by measurement — this phase
+// PRODUCES the whole rewrite plan and the funcs list that the
+// middle and tail consume): ParFlattenOut carries the produced
+// state, the call site re-binds each field to the same bare
+// name. The internal return-Err sites exit the fn with par_main
+// propagating; the body verbatim, fmt re-indented.
+use std.collections.Vec;
+use std.collections.vec_of;
+use std.collections.Map;
+use lex;
+use lex.TokKind;
+use lex.ScanOut;
+use lex.Token;
+use parse;
+use vtag.INC_VTAG;
+use modsys;
+use ty;
+use ty.Ty;
+use ty.same;
+use check.Ck;
+use check.lookup_type;
+use check.fn_type_of;
+use ty.render;
+use driver;
+use driver.lower_into_native;
+use driver.native_synth_walkers;
+use driver.native_lower_pool;
+use driver.native_lower_rc;
+use driver.native_mac_print_rewrite;
+use driver.native_rewrite_statics;
+use driver.native_fixup_calls;
+use driver.native_synth_eqsteps;
+use driver.native_synth_walkers_w;
+use driver.native_synth_eqsteps_w;
+use driver.native_synth_hashsteps_w;
+use driver.WalkersOut;
+use driver.PoolTab;
+use driver.native_synth_hashsteps;
+use driver.native_synth_fntramps;
+use driver.rt_has;
+use driver.CalleeSig;
+use driver.GCELL_BASE;
+use driver.rd_irfn_into;
+use driver.rd_new as rd_new_v;
+use driver.ser_ty_rho;
+use driver.rd_ty_rho;
+use driver.ser_cmpslot;
+use driver.rd_cmpslot;
+use ir.ser_elay;
+use driver.ser_erel_plan;
+use ir.ERelStep;
+use driver.rd_elay;
+use ir.lower_fn_all_t2_w;
+use driver.ser_irfn;
+use driver.ser_u8;
+use driver.ser_u32;
+use driver.ser_u64;
+use driver.ser_str;
+use driver.ser_i32;
+use driver.inc_rec_build;
+use driver.inc_edges_of;
+use driver.inc_lits_of;
+use driver.inc_flags_of;
+use driver.inc_eqidx_of;
+use driver.inc_hsidx_of;
+use driver.native_pool_of_lits;
+use driver.native_pool_table;
+use driver.rw_rec_scan_skip;
+use driver.inc_stub_fn;
+use driver.native_synth_fntramps_w;
+use driver.native_lower_pool_rows;
+use driver.native_pool_patch_fn;
+use driver.native_replay_stub;
+use driver.native_pool_table;
+use driver.IncEdges;
+use driver.inc_inh_of;
+use driver.inc_rec_scan;
+use driver.inc_inh_check;
+use driver.IncInh;
+use driver.IncCons;
+use driver.IncCal;
+use driver.inc_walker_digest;
+use driver.inc_plan_digest;
+use driver.inc_elay_digest;
+use driver.rw_rec_scan;
+use driver.rw_rec_build;
+use driver.fence_scan;
+use driver.fence_build;
+use driver.new_mac_pool;
+use driver.mac_pool_off;
+use driver.MacPool;
+use driver.native_mac_print_rewrite_w;
+use driver.rd_u8;
+use driver.rd_u32;
+use driver.rd_u64;
+use driver.rd_i32;
+use driver.rd_str;
+use driver.ser_wdelta;
+use driver.ser_sdelta;
+use driver.ser_cdelta;
+use driver.ser_edelta;
+use driver.rd_wdelta_into;
+use driver.rd_sdelta;
+use driver.rd_cdelta;
+use driver.rd_edelta;
+use ckcache.fnv_of_text;
+use ckcache.ck_from_ckstore;
+use driver.ck_ver;
+use backends.native.isel_par_head_arm64;
+use backends.native.isel_par_one_arm64;
+use backends.native.isel_par_tail_arm64;
+use backends.native.asm_frag_merge;
+use backends.native.Asm;
+use ir.WDelta;
+use ir.layout_of_inst_w;
+use ir.SDelta;
+use ir.CDelta;
+use ir.EDelta;
+use ir.ELay;
+use parse.NodeKind;
+use lex.Span;
+use ir.Layout;
+use ir.WalkAct;
+use check.TypeSym;
+use check.GInst;
+use check.StaticSym;
+use check.TestSym;
+use check.CVal;
+use modsys.Graph;
+use modsys.Module;
+use parse.Node;
+use parse.Param;
+use parse.GParam;
+use parse.Field;
+use parse.VariantDef;
+use parse.ParsedFile;
+use check;
+use ir;
+use ir.IrFunc;
+use ir.Layouts;
+use ir.Inst;
+use ir.IrOp;
+use ir.Val;
+use ir.Term;
+use ir.IrBlock;
+use ir.IrParam;
+use ir.IrTy;
+use ir.ir_fn_name;
+use ir.func_new;
+use ir.block_new;
+use ir.lane_k;
+use ir.lane_count;
+use ir.CmpSlot;
+use ir.CmpKind;
+use ir.BinKind;
+use backends.native.isel_module_rt_amd64;
+use backends.native.isel_module_rt_arm64;
+use backends.native.elf_static;
+use backends.native.elf_static_rw;
+use backends.native.EM_X86_64;
+use backends.native.EM_AARCH64;
+use backends.native.entry_stub_amd64;
+use backends.native.entry_stub_arm64;
+use backends.native.isel_module_rt_w_amd64;
+use backends.native.isel_module_rt_w_arm64;
+use backends.native.isel_module_rt_wp_amd64;
+use backends.native.isel_module_rt_wpg_amd64;
+use backends.native.isel_module_rt_wpg_amd64_s;
+use backends.native.isel_module_rt_wpg_arm64;
+use backends.native.isel_module_rt_wpg_arm64_s;
+use backends.native.isel_module_rt_mac_g_arm64;
+use backends.native.isel_module_rt_mac_g_arm64_s;
+use backends.native.GCell;
+use backends.native.NativeSym;
+use backends.native.macho_static_syms;
+use backends.native.elf_static_syms;
+use backends.native.isel_module_rt_wp_arm64;
+use backends.native.isel_module_rt_mac_arm64;
+use backends.native.entry_stub_arm64_mac;
+use backends.native.macho_static;
+use backends.native.elf_static_pool;
+use backends.native.WalkerSlot;
+use backends.wasm.gen_module;
+use backends.wasm.gen_module2;
+use backends.wasm.TestExport;
+use backends.wasm.GDef;
+use backends.wasm.write;
+use backends.wasm.WModule;
+use backends.wasm.WExport;
+use backends.wasm.ExpKind;
+use backends.wasm.emit_wat;
+use backends.wasm.load;
+use backends.wasm.wasm_run;
+use std.wasm;
+use std.io;
+use std.hash.fnv1a64;
+use std.process.mkdir;
+use std.process.unlink;
+use fmt;
+use fmt.g17;
+use par_types;
+use par_mint.par_scar_fns;
+use par_mint.inc_fork_ok;
+use par_mint.inc_mint_one;
+use par_mint.inc_store_root;
+use par_mint.par_warm_replay;
+use par_mint.par_strip_fnt;
+use par_mint.inc_interface_digest;
+use par_mint.inc_cal_map;
+use par_mint.inc_state_digest;
+use par_mint.inc_manifest;
+use par_mint.inc_store_sweep;
+use par_mint.inc_warm_mint;
+use par_mint.inc_warm_try;
+use par_mint.inc_warm_digest_stored;
+use par_mint.inc_wave_seats_mint;
+use par_mint.inc_wave_seats_try;
+use par_skip.inc_manifest_coarse;
+use par_skip.inc_manifest_parse;
+use par_skip.par_w1out_sized;
+use par_skip.inc_frag_try_par;
+use par_skip.par_wave2;
+use par_types.ParItem;
+use par_types.Wants;
+use par_types.ParW1Out;
+use par_types.IncRow;
+use par_types.SrcCache;
+use par_types.par_w2_file;
+use par_types.warm_remap_cplan;
+use par_types.inc_hex16;
+use par_types.inc_src_digest;
+use par_types.par_dummy_node;
+use par_types.par_dummy_module;
+use par_mint.CalEnt;
+use par_workers.par_warm_wave;
+use par_workers.par_items;
+use par_workers.par_iprobe_worker;
+use par_workers.iprobe_one;
+use par_workers.iprobe_fdig_of;
+use par_workers.iprobe_key_of;
+use par_workers.par_ipr_file;
+use par_workers.w1_remap_cplan;
+use par_workers.par_wave1;
+use par_link.par_link;
+pub struct ParFlattenOut {
+  pub funcs: Vec[IrFunc],
+  pub rwplan: Vec[i32],
+  pub rwcnt: Vec[i32],
+  pub rwlitsp: Vec[Vec[string]],
+  pub rwidsp: Vec[Vec[IncInh]],
+  pub rw_coarse: u64,
+  pub rw_mrows: Vec[IncRow],
+  pub rw_findig: u64,
+  pub rw_items: Vec[ParItem],
+  pub rw_rows: Vec[IncRow],
+  pub rw_skip: Vec[i32],
+  pub rw_warm: u64,
+  pub rw_warmhit: u64,
+  pub park2: i32,
+}
+pub fn par_flatten(mac: i32, park: i32, inc: i32, ck: Ck, mut ls: Layouts, mut es: Vec[ELay], items: Vec[ParItem], mut funcs: Vec[IrFunc], mut rwplan: Vec[i32], mut rwcnt: Vec[i32], mut rwlitsp: Vec[Vec[string]], mut rwidsp: Vec[Vec[IncInh]], rw_coarse: u64, mut rw_mrows: Vec[IncRow], rw_findig: u64, mut rw_items: Vec[ParItem], mut rw_rows: Vec[IncRow], mut rw_skip: Vec[i32], rw_warm: u64, rw_warmhit: u64) -> Result[ParFlattenOut, string] {
+  let mut park2 = park;
+  let mut rw_coarse = rw_coarse;
+  let mut rw_findig = rw_findig;
+  let mut rw_warm = rw_warm;
+  let mut rw_warmhit = rw_warmhit;
+  if mac != 1 {
+    if park2 > 0 {
+      park2 = 0;
+    }
+  }
+  if park2 > 0 {
+    // THE FORK WAVE (cut 2b, LIVE): the lower rides K
+    // COW'd workers; the fragments + their
+    // registration deltas ride home, and THE REPLAY
+    // runs in this frame — the walkers table grows
+    // by this frame's own pushes (the sequential
+    // loop's law), the registrations re-keyed in
+    // (ordinal, encounter) order so the merged ids
+    // are the sequential build's own. A -1 from the
+    // anchor family (the wasm road's dummy bodies,
+    // or real fork exhaustion) falls back to the
+    // loop below — the artifact identical either way
+    let piv = par_items(ck);
+    // WAVE-0: warm the four registries in THIS frame
+    let mut wds: Vec[Vec[WDelta]] = Vec.default();
+    let mut sds0: Vec[Vec[SDelta]] = Vec.default();
+    let mut cds0: Vec[Vec[CDelta]] = Vec.default();
+    let mut eds0: Vec[Vec[EDelta]] = Vec.default();
+    {
+      let mut zi: usize = 0;
+      while zi < piv.len() {
+        wds.push(Vec.default());
+        sds0.push(Vec.default());
+        cds0.push(Vec.default());
+        eds0.push(Vec.default());
+        zi = zi + 1;
+      }
+    };
+    // I-2 (the table replay): the warm read — a gated
+    // hit fills the four streams from build/inc/warm
+    // and the SAME replay block below rebuilds the
+    // tables; a miss runs today's warm wave. THE SEAT
+    // LAW: the read rides fork-capable seats only (the
+    // probe) — the interpreted/wasmtime seats' fork is
+    // the stub, their cold road is their pinned law,
+    // and the store is never consulted there
+    let mut inc_hit: u64 = 0;
+    let mut inc_seat = 0;
+    // I-6 — the PRE-MINT stored warm digest, captured
+    // the moment the gate misses: the miss road's own
+    // mint below REWRITES build/inc/warm with today's
+    // state before the record read runs, so a probe
+    // taken at the read seat would compare today's
+    // digest against itself — a tautology that would
+    // arm the skip scans on every edit, the
+    // table-moving ones included (unsound). The
+    // pre-mint capture is the previous build's state —
+    // exactly the state the hitting records' baked ids
+    // were last verified under
+    let mut warm_stored: u64 = 0;
+    if inc > 0 {
+      inc_seat = inc_fork_ok();
+      if inc_seat == 1 {
+        inc_store_root();
+        inc_hit = inc_warm_try(ck, park2, piv, mut wds, mut sds0, mut cds0, mut eds0);
+        if inc_hit == 0 {
+          warm_stored = inc_warm_digest_stored();
+        }
+      }
+    }
+    // I-7 — the coarse fold computes BEFORE the wave
+    // (the seats' content key folds it; pure on ck —
+    // the replay below mutates the tables, never ck,
+    // so the digest is the same value either side of
+    // the move)
+    let inc_coarse = inc_interface_digest(ck);
+    let inc_cmap = inc_cal_map(ck);
+    // I-7 — THE WAVE SEATS: on the store seat, every
+    // item whose keyed delta seat still hits pre-fills
+    // its four segments and the wave never sees the
+    // ordinal (the record rows' own discipline, one
+    // layer down); the wave lowers exactly the misses
+    let mut wsk: Vec[i32] = Vec.default();
+    if inc_hit == 0 {
+      if inc > 0 && inc_seat == 1 {
+        let wpre = inc_wave_seats_try(piv, inc_coarse, mut wds, mut sds0, mut cds0, mut eds0, mut wsk);
+        if wpre > 0 {
+          eprintf("native: wave-seats ({} of {} items pre-filled)\n", wpre as i64, piv.len() as i64);
+        }
+      }
+      let w0e = par_warm_wave(mut ck, park2, ls, es, piv, mut wds, mut sds0, mut cds0, mut eds0, wsk);
+      if w0e != "" {
+        if w0e == "par: fallback" {
+          park2 = 0;
+        } else {
+          return Result.Err(w0e);
+        }
+      }
+    } else {
+      eprintf("native: warm-from-cache ({} items)\n", piv.len() as i64);
+    }
+    if park2 > 0 {
+      par_warm_replay(ck, mut ls, mut es, park2, wds, sds0, cds0, eds0);
+      // the belt: a gated hit whose rebuilt tables
+      // drift from the store's own warm digest is an
+      // implementation bug, not a miss — refuse loudly
+      // (never silently mis-lower)
+      if inc_hit != 0 {
+        if inc_state_digest(ck, ls, es) != inc_hit {
+          return Result.Err("inc: warm replay digest drift (remove build/inc to re-mint)");
+        }
+      } else {
+        if inc_seat == 1 {
+          // the mint: persist this build's warm
+          // streams + the gate for the next build
+          // (write-only beside the artifact; a failed
+          // write is a soft miss — one stderr line)
+          inc_warm_mint(ck, park2, piv, wds, sds0, cds0, eds0, inc_state_digest(ck, ls, es));
+          // I-7 — the keyed seats beside the monolith
+          // (the next MISS build's pre-fill; the
+          // monolith stays the full-hit road's own)
+          let _ = inc_wave_seats_mint(piv, inc_coarse, wds, sds0, cds0, eds0);
+        }
+      }
+    }
+    let mut w1o = par_w1out_sized(piv.len());
+    // I-3 (the lower skip): the record read — an item
+    // whose content key resolves through the manifest
+    // decodes in place of lowering; the skip mask rides
+    // the wave so the workers never see a cached
+    // ordinal. THE SEAT LAW is the warm read's own (the
+    // fork-capable seat alone; the interpreted/wasmtime
+    // seats keep their cold law)
+    let mut skip: Vec[i32] = Vec.default();
+    // the coarse fold and the callee map computed ONCE
+    // above the wave (I-7's move: the seats' key folds
+    // the coarse; the interface digest reads every
+    // module file, the map walks every decl — both feed
+    // the read gate and the wave's mint the same values)
+    // I-6 — THE WARM IDENTITY, NOT THE WARM GATE: the
+    // skip scans' proof is the tables' mint-identity
+    // (4b-2's own law), and an edit that moved no
+    // table and no coarse decl keeps it even though
+    // the warm gate missed on the graph digest (any
+    // body edit moves it). The PRE-MINT stored digest
+    // (fence + vtag held, captured above before the
+    // miss road's own mint rewrote the file) tested
+    // for equality with THIS build's state digest —
+    // computed over the SAME final tables the replay
+    // produced — arms the skip scans on the edit road,
+    // and the parent-side whole decode (the ~815MB
+    // floor's own seat) falls away for the
+    // table-neutral edit
+    let mut warmhit2: i32 = if inc_hit != 0 {
+      1
+    } else {
+      0
+    };
+    if warmhit2 == 0 {
+      if warm_stored != 0 && warm_stored == inc_state_digest(ck, ls, es) {
+        warmhit2 = 1;
+        eprintf("native: warm-identity hold ({} items ride the skip scans)\n", piv.len() as i64);
+      }
+    }
+    if inc > 0 && inc_seat == 1 {
+      // b-2: the probe brood (the wave's own pattern)
+      // rides the fork-capable seat; park==0 keeps the
+      // serial probe (the self-build pair's own law)
+      let nhit = inc_frag_try_par(piv, inc_coarse, ls, es, inc_cmap, mut w1o, mut skip, mac, warmhit2, park2);
+      if nhit > 0 {
+        eprintf("native: lower-from-cache ({} of {} items)\n", nhit as i64, piv.len() as i64);
+      }
+    }
+    let we = par_wave1(ck, ls, es, park2, mut w1o, skip, inc_coarse, inc_cmap);
+    if we != "" {
+      if we == "par: fallback" {
+        park2 = 0;
+      } else {
+        return Result.Err(we);
+      }
+    }
+    if park2 > 0 {
+      // THE REPLAY: ordinals ascending; each delta
+      // entry keys into the merged table (idempotent
+      // — the first encounter owns the id), and the
+      // fragment's worker-local stamp ids remap
+      // local->global through this ordinal's pairs
+      let wbase = ls.walkers.len() as u32;
+      let sbase = ls.slice_elems.len() as u32;
+      // cbase stays the fork base of the cmp registry
+      // (the fragment stamp gate below: ids >= cbase are
+      // worker-local growth and remap through the pairs;
+      // ids < cbase are the pre-pass's own table seats
+      // and ride as-is)
+      let cbase = ls.cmp_keys.len() as u32;
+      let mut rkeys: Vec[string] = Vec.default();
+      let mut rids: Vec[u32] = Vec.default();
+      let mut next_id = wbase + 1;
+      let mut skeys: Vec[string] = Vec.default();
+      let mut sids: Vec[u32] = Vec.default();
+      let mut snext = sbase;
+      let ebase = es.len() as u32;
+      let mut ekeys: Vec[string] = Vec.default();
+      let mut eids: Vec[u32] = Vec.default();
+      let mut oi: usize = 0;
+      while oi < piv.len() {
+        let ds = w1o.deltas.get(oi).get();
+        if ds.len() > 0 || w1o.slices.get(oi).get().len() > 0 || w1o.cmps.get(oi).get().len() > 0 {
+          // a no-delta ordinal's fragment carries no
+          // worker-local ids (every seat was inherited)
+          // — the remap walk would be a full pass over
+          // nothing, so the guard stays
+          let mut lids: Vec[u32] = Vec.default();
+          let mut gids: Vec[u32] = Vec.default();
+          // the slice-elem deltas: replay by key
+          let sds = w1o.slices.get(oi).get();
+          let mut slocals: Vec[u32] = Vec.default();
+          let mut sglobs: Vec[u32] = Vec.default();
+          {
+            let mut si3: usize = 0;
+            while si3 < sds.len() {
+              slocals.push(sds.get(si3).get().local_id);
+              si3 = si3 + 1;
+            }
+          };
+          {
+            let mut si4: usize = 0;
+            while si4 < sds.len() {
+              let sd = sds.get(si4).get();
+              let mut found2 = false;
+              {
+                let mut ki3: usize = 0;
+                while ki3 < skeys.len() {
+                  if skeys.get(ki3).get() == sd.key {
+                    found2 = true;
+                    sglobs.push(sids.get(ki3).get());
+                  }
+                  ki3 = ki3 + 1;
+                }
+              };
+              if !found2 {
+                sglobs.push(snext);
+                skeys.push(sd.key);
+                sids.push(snext);
+                // THE COPY-IN MIRROR: the sequential
+                // road's loop-time registrations die in
+                // the by-value ls (lower_fn_all_t's own
+                // law); every real-wave slice delta is
+                // a pipeline-time echo (lower-time needs
+                // are warm-seated), so the table takes
+                // no new seats here — the roads' slice
+                // tables end equal (the dedup bookkeep
+                // stays so the stamp remap stays total;
+                // a stamp that ever rode one of these
+                // ids would refuse at synth, loudly)
+                snext = snext + 1;
+              }
+              si4 = si4 + 1;
+            }
+          };
+          // the enum-row deltas: replay by key into es
+          let eds = w1o.enums.get(oi).get();
+          {
+            let mut ei5: usize = 0;
+            while ei5 < eds.len() {
+              let ed = eds.get(ei5).get();
+              let mut efound = false;
+              {
+                let mut ki5: usize = 0;
+                while ki5 < ekeys.len() {
+                  if ekeys.get(ki5).get() == ed.key {
+                    efound = true;
+                  }
+                  ki5 = ki5 + 1;
+                }
+              };
+              if !efound {
+                ekeys.push(ed.key);
+                eids.push(es.len() as u32);
+                es.push(ed.elay);
+              }
+              ei5 = ei5 + 1;
+            }
+          };
+          // the compare deltas: replay by key, the
+          // plan's CRef children remapped through the
+          // so-far map (children register first — the
+          // delta's own order)
+          let cds = w1o.cmps.get(oi).get();
+          let mut clocals: Vec[u32] = Vec.default();
+          let mut cglobs: Vec[u32] = Vec.default();
+          {
+            let mut ci3: usize = 0;
+            while ci3 < cds.len() {
+              clocals.push(cds.get(ci3).get().local_id);
+              ci3 = ci3 + 1;
+            }
+          };
+          {
+            let mut ci4: usize = 0;
+            while ci4 < cds.len() {
+              let cd = cds.get(ci4).get();
+              let mut found3 = false;
+              let mut fidx3: usize = 0;
+              {
+                // N1.isl-lane CUT 3 (the replay side of
+                // the pre-pass): resolve against the LIVE
+                // TABLE, not a replay-local dedupe vec —
+                // the registry arrives PRE-SEATED (every
+                // layout entry reserves its key in
+                // assign_layouts), so a delta for a
+                // pre-seated key maps to THAT seat's id
+                // (and fills its plan if still empty);
+                // the local-vec dedupe assumed an empty
+                // table at the wave and double-seated
+                // every pre-registered key
+                let mut ki4: usize = 0;
+                while ki4 < ls.cmp_keys.len() {
+                  if ls.cmp_keys.get(ki4).get() == cd.key {
+                    found3 = true;
+                    fidx3 = ki4;
+                  }
+                  ki4 = ki4 + 1;
+                }
+              };
+              if found3 {
+                cglobs.push(fidx3 as u32);
+                if ls.cmp_plans.get(fidx3).get().len() == 0 {
+                  ls.cmp_set_plan(fidx3, w1_remap_cplan(cd.plan, clocals, cglobs));
+                }
+              } else {
+                cglobs.push(ls.cmp_keys.len() as u32);
+                // remap the plan's CRef children (the
+                // helper is the old inline walk, extracted
+                // so the found-fill branch shares it)
+                let pl2 = w1_remap_cplan(cd.plan, clocals, cglobs);
+                ls.cmp_keys.push(cd.key);
+                ls.cmp_lays.push(Layout { key: cd.key, decl: par_dummy_node(""), home: par_dummy_module(""), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: 0, drop_m: Option.None, acts: Vec.default() });
+                ls.cmp_plans.push(pl2);
+              }
+              ci4 = ci4 + 1;
+            }
+          };
+          let mut di: usize = 0;
+          while di < ds.len() {
+            let d = ds.get(di).get();
+            lids.push(d.local_id);
+            let mut found = false;
+            {
+              let mut ki2: usize = 0;
+              while ki2 < rkeys.len() {
+                if rkeys.get(ki2).get() == d.key {
+                  found = true;
+                  gids.push(rids.get(ki2).get());
+                }
+                ki2 = ki2 + 1;
+              }
+            };
+            if !found {
+              gids.push(next_id);
+              rkeys.push(d.key);
+              rids.push(next_id);
+              // THE RECONSTRUCTION: exactly the fields
+              // the walker synth reads — the resolved
+              // hook name re-resolves through the
+              // last-dot split (a zero Module counts
+              // no overloads, the empty owner adds no
+              // dot), decl/ftys/offs never ride
+              // find the LAST dot ("" needs no split —
+              // the closure boxes carry no hook)
+              let mut lastdot: i64 = -1;
+              let mut si: i64 = 0;
+              while si < len(d.drop_name) as i64 {
+                if d.drop_name[si as usize] == 46 {
+                  lastdot = si;
+                }
+                si = si + 1;
+              }
+              let hp = if lastdot < 0 {
+                ""
+              } else {
+                d.drop_name[0..lastdot as usize]
+              };
+              let dn2 = if lastdot < 0 {
+                ""
+              } else {
+                d.drop_name[lastdot as usize + 1..len(d.drop_name) as usize]
+              };
+              let dm: Option[Node] = if d.drop_name == "" {
+                Option.None
+              } else {
+                Option.Some(par_dummy_node(dn2))
+              };
+              ls.walkers.push(Layout { key: d.key, decl: par_dummy_node(""), home: par_dummy_module(hp), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: next_id, drop_m: dm, acts: d.acts });
+              next_id = next_id + 1;
+            }
+            di = di + 1;
+          }
+          // I-5 CUT 0 (the remap's no-op law,
+          // registered docs-first in incremental.md
+          // §8): on a WARM-DIGEST HIT the live tables
+          // are the mint's own — that is what the
+          // digest match MEANS, and the belt above
+          // refuses a drift — so a CACHED ordinal's
+          // worker-local ids already ARE their global
+          // ids and the walk below is a provable no-op
+          // over every inst of every fn: skipped whole.
+          // I-6 widens the gate's own seat: the
+          // identity (the stored digest's equality
+          // with this build's state digest, the warm
+          // gate OR the probe's hold) is the proof —
+          // the graph digest never enters it. The
+          // delta replay above STAYS (the later
+          // ordinals' remaps consult the maps it
+          // feeds); the walk is the only thing the
+          // tables' mint-identity proves away
+          let remap_noop = warmhit2 != 0 && skip.get(oi).get() == 1;
+          if !remap_noop {
+            // remap this ordinal fragment's stamps
+            let mut fg = w1o.frags.get(oi).get();
+            let mut fi2: usize = 0;
+            while fi2 < fg.len() {
+              let mut f3 = fg.get(fi2).get();
+              let mut bi3: usize = 0;
+              while bi3 < f3.blocks.len() {
+                let mut b3 = f3.blocks.get(bi3).get();
+                let mut ii3: usize = 0;
+                while ii3 < b3.insts.len() {
+                  let mut ins3 = b3.insts.get(ii3).get();
+                  match ins3.op {
+                    IrOp.WalkStamp(v3, id3) => {
+                      // WalkStamp carries the SLICE-ELEM
+                      // registry index (0-based, worker-local
+                      // from the same sbase) — remap through
+                      // this ordinal's slice pairs
+                      if id3 >= sbase {
+                        let mut j3b: usize = 0;
+                        while j3b < slocals.len() {
+                          if slocals.get(j3b).get() == id3 {
+                            ins3.op = IrOp.WalkStamp(v3, sglobs.get(j3b).get());
+                          }
+                          j3b = j3b + 1;
+                        }
+                      }
+                    },
+                    IrOp.WalkStampId(v4, id4) => {
+                      if id4 > wbase {
+                        let mut j4: usize = 0;
+                        while j4 < lids.len() {
+                          if lids.get(j4).get() == id4 {
+                            ins3.op = IrOp.WalkStampId(v4, gids.get(j4).get());
+                          }
+                          j4 = j4 + 1;
+                        }
+                      }
+                    },
+                    IrOp.WalkStampReg(v5, id5) => {
+                      if id5 > wbase {
+                        let mut j5: usize = 0;
+                        while j5 < lids.len() {
+                          if lids.get(j5).get() == id5 {
+                            ins3.op = IrOp.WalkStampReg(v5, gids.get(j5).get());
+                          }
+                          j5 = j5 + 1;
+                        }
+                      }
+                    },
+                    IrOp.EqStep(ix10) => {
+                      // the compare-registry index
+                      // (0-based, worker-local from cbase)
+                      if ix10 >= cbase {
+                        let mut j10: usize = 0;
+                        while j10 < clocals.len() {
+                          if clocals.get(j10).get() == ix10 {
+                            ins3.op = IrOp.EqStep(cglobs.get(j10).get());
+                          }
+                          j10 = j10 + 1;
+                        }
+                      }
+                    },
+                    IrOp.HashStep(ix11) => {
+                      if ix11 >= cbase {
+                        let mut j11: usize = 0;
+                        while j11 < clocals.len() {
+                          if clocals.get(j11).get() == ix11 {
+                            ins3.op = IrOp.HashStep(cglobs.get(j11).get());
+                          }
+                          j11 = j11 + 1;
+                        }
+                      }
+                    },
+                    _ => {},
+                  }
+                  b3.insts.set(ii3, ins3);
+                  ii3 = ii3 + 1;
+                }
+                f3.blocks.set(bi3, b3);
+                bi3 = bi3 + 1;
+              }
+              fg.set(fi2, f3);
+              fi2 = fi2 + 1;
+            }
+            w1o.frags.set(oi, fg);
+          }
+        }
+        oi = oi + 1;
+      }
+      // flatten in ordinal order (a sidecar hit's
+      // POST-REWRITE fns ride in place of the
+      // fragment — the rewrite chain skips them, their
+      // pool offsets patched before it runs)
+      let mut oi2: usize = 0;
+      while oi2 < piv.len() {
+        let mut fg2 = w1o.frags.get(oi2).get();
+        let rwf = w1o.rwfns.get(oi2).get();
+        // I-5 cut 3: a sidecar-hit ordinal's fragment
+        // is DELIBERATELY empty (the skip-scan — the
+        // sidecar's post-rewrite fns supersede it
+        // whole); only a sidecar miss with no fragment
+        // is the worker-death error
+        if fg2.len() == 0 && rwf.len() == 0 {
+          return Result.Err("par: no IR for ordinal " + format("{}", oi2) + " (a worker died)");
+        }
+        if rwf.len() > 0 {
+          fg2 = rwf;
+          rwplan.push(1);
+        } else {
+          rwplan.push(0);
+        }
+        rwcnt.push(fg2.len() as i32);
+        rwlitsp.push(w1o.rwlits.get(oi2).get());
+        rwidsp.push(w1o.rwids.get(oi2).get());
+        let mut gi2: usize = 0;
+        while gi2 < fg2.len() {
+          funcs.push(fg2.get(gi2).get());
+          gi2 = gi2 + 1;
+        }
+        oi2 = oi2 + 1;
+      }
+      rw_coarse = inc_coarse;
+      rw_items = piv;
+      // the I-5 captures (the mint itself moved past
+      // the tramp pass — the rows' edge lists mint
+      // from the POST-PIPELINE fn set, which exists
+      // only there)
+      rw_rows = w1o.inc;
+      rw_skip = skip;
+      rw_warm = w1o.inc_warm;
+      rw_warmhit = warmhit2 as u64;
+    }
+  }
+  // the sequential lower rides ONLY when the fork
+  // wave did not fill funcs (the fallback and the
+  // park=0 law); a successful par wave already
+  // produced the whole funcs list in ordinal order.
+  // park2 == -1 is the COLD sequential lane — every
+  // historical caller (the batteries' byte pins ride
+  // its artifact); the warm belongs to the self-build
+  // pair's own road alone
+  return Result.Ok(ParFlattenOut { funcs: funcs, rwplan: rwplan, rwcnt: rwcnt, rwlitsp: rwlitsp, rwidsp: rwidsp, rw_coarse: rw_coarse, rw_mrows: rw_mrows, rw_findig: rw_findig, rw_items: rw_items, rw_rows: rw_rows, rw_skip: rw_skip, rw_warm: rw_warm, rw_warmhit: rw_warmhit, park2: park2 });
+}
