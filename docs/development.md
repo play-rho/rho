@@ -646,6 +646,30 @@ file under the law. The boot side keeps check_stmt.c 5,427
 (registered), checktest.c 3,218 (test driver), interp.c 2,689
 and emit.c 2,138 — C-side cuts for a later window.
 
+**THE WAVE'S REGISTERED DECISION, RESOLVED BY MEASUREMENT
+(session 127, the isel twins' walk cut)**: the ctx struct is
+RETIRED — the "dozen top-level locals" fear does not survive
+contact. The emission walk reads exactly a/f/sel/base/ivs/tgt/lp
+(amd64) plus mac/any_call/lr_at/fp_off/fsz (the arm64 twin's
+frame locals, threaded as plain params); the biggest arm (Cmp,
+575 ln) touches a/f/sel/b/ins alone. rho's struct-by-reference
+law makes plain params the context — every Asm/Sel mutation
+inside an extracted fn is caller-visible with zero copying, and
+the arms' internal `return Result.Err` sites thread through a
+fn boundary UNCHANGED (a return inside the arm now exits the
+arm fn; the call site propagates — no error-out-param, no
+rewrapping). THE BARE-USE LAW, the cut's own find: `use mod;`
+binds the module name for QUALIFIED calls only — a bare call
+needs the per-seat line `use mod.fn;` (the parse facade's
+shape). THE MUT-CALL LAW: a mut param takes `mut` at the call
+site too. Both twins' emission walks now ride their own modules
+(isel_emit_amd64 / isel_emit_arm64, staged over the law — the
+per-arm grind is registered next, Cmp/CallFn/Call first by
+size) and both DRIVER files sit under it whole: amd64_isel
+4,996 → 1,849, arm64_isel 4,824 → 1,886 — the walls the wave
+registered at 4,958/4,775 are repaid by the alloc + walk
+extractions alone.
+
 **The wave's first three cuts flew the same night** (the method
 proven on both twins): isel_precheck_amd64 (499 ln) and
 isel_intervals_amd64 (435) out of isel_one_amd64, then the arm64

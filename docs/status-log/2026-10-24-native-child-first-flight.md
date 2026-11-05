@@ -116,6 +116,24 @@ the nine unregistered files the re-measure named are all
 repaid, in one window, eight cuts, each its own commit with
 its witnesses green.
 
+Then THE REGISTERED DECISION fell to measurement: the isel
+twins' emission walks extracted whole (isel_emit_amd64 /
+isel_emit_arm64 — the blocks loop and every IrOp arm, one fn
+each on the alloc cut's pattern), and the ctx struct the wave
+registered is RETIRED — the walk reads a/f/sel/base/ivs/tgt/lp
+(+ the arm64 frame locals mac/any_call/lr_at/fp_off/fsz), all
+plain params under the struct-by-reference law; the arms'
+return-Err sites thread through the fn boundary unchanged. The
+drivers land UNDER the law whole: amd64_isel 4,996 → 1,849,
+arm64_isel 4,824 → 1,886 — two of the wave's six walls repaid
+(the isel twins at 4,958/4,775 in the register). Two micro-
+laws on the flight: the bare-use law (use mod; binds qualified
+calls only — a bare call needs use mod.fn;) and the mut-call
+law (a mut param takes mut at the call site). The emit modules
+themselves ride staged over the law (3,299 / 3,059) — the
+per-arm grind (Cmp/CallFn/Call by size) is the registered
+next cut.
+
 The seam map (registered session 125, development.md §"session
 125") resolved in one window. FIVE pure-move cuts, each its own
 commit with its batteries green:
