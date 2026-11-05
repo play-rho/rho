@@ -5335,10 +5335,10 @@ fn is_int_ty(t: Ty) -> bool {
 use wr5_oin.oin_try_freeze2;
 use wr5_oin.oin_bin_freeze2;
 use wr5_oin.oin_is_open_init;
-use wr5.wr5_const_width_pass;
+use wr5_cw.wr5_const_width_pass;
 use wr5.wr5_mark_stmts;
 use wr5.wr5_pair_of;
-use wr5.wr5_signed_block_pass;
+use wr5_cw.wr5_signed_block_pass;
 use wr5.is_signed_int_ty;
 pub fn stmt_check(mut ck: Ck, mut s: Node) {
   if ck.err != "" {

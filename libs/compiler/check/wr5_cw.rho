@@ -1,0 +1,726 @@
+// check/wr5_cw.rho — the const-width window family (W.R5 cut 6),
+// carved from wr5.rho (the 2,000-line law's staged repayment,
+// session 127): CwPair, the const-width mark walk and its pass,
+// and the signed-block pass. ONE-WAY edges: this family calls
+// wr5's pair-analysis and snapshot seats, and nothing in wr5
+// calls back (the DAG check) — the moved module imports wr5's
+// seats, the direction the loader demands. A pure move: the
+// lines verbatim, the private cross-seam seats gaining pub at
+// the cut (the synth_walk law); check/lib.rho's two glue lines
+// re-aim (the one-importer law).
+use wr5.is_signed_int_ty;
+use pat.collect_binders;
+use wr5.wr5_pair_of;
+use wr5.wr5_mark_one_if;
+use wr5.wr5_if_guards_stmt;
+use wr5.wr5_mark_stmts;
+use wr5.wr5_nonneg_int_lit;
+use wr5.wr5_sign_scan_stmt;
+use wr5.wr5_snapshot_pair_of;
+use wr5.wr5_len_call_base;
+use wr5.wr5_snap_scan_stmt;
+use ty.Ty;
+use parse.Node;
+use parse.NodeKind;
+use std.collections.Vec;
+// ---- W.R5 cut 6: the const-width window ---------------------------------
+//
+// A binding whose slice/string value has a CHECKER-KNOWN length
+// — make(T, N-literal, fill), a slice literal, a string literal
+// — proves every CONSTANT-index access x[C] with C < N while the
+// name points at that value: slices and strings are fixed-length
+// values, only a let/assign/pattern-bind rebinds the name
+// (defect 86's law), and the index literal is non-negative by
+// construction. One forward sweep per block.
+struct CwPair {
+  base: string,
+  width: i64,
+}
+fn wr5_const_width_of(init: Node) -> i64 {
+  if init.kind as i32 == NodeKind.Make as i32 {
+    match init.count {
+      Option.Some(c) => {
+        if c.kind as i32 == NodeKind.Int as i32 {
+          return c.ival as i64;
+        }
+      },
+      Option.None => {},
+    }
+    return 0;
+  }
+  if init.kind as i32 == NodeKind.SliceLit as i32 {
+    // the parser parks slice-literal elements in pats
+    return init.pats.len() as i64;
+  }
+  if init.kind as i32 == NodeKind.Str as i32 {
+    return len(init.sval) as i64;
+  }
+  return 0;
+}
+fn wr5_cw_written_has(mut written: Vec[string], n: string) -> bool {
+  let mut i: usize = 0;
+  while i < written.len() {
+    if written.get(i).get() == n {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
+fn wr5_cw_mark_expr(mut e: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
+  let k = e.kind as i32;
+  if k == NodeKind.Index as i32 {
+    match e.idx {
+      Option.Some(ix) => {
+        if ix.kind as i32 == NodeKind.Int as i32 {
+          match e.lhs {
+            Option.Some(rv) => {
+              if rv.kind as i32 == NodeKind.Path as i32 && rv.segs.len() == 1 {
+                let mut p: usize = 0;
+                while p < pairs.len() {
+                  let pr = pairs.get(p).get();
+                  if rv.segs.get(0).get() == pr.base && pr.width > 0 && ix.ival as i64 < pr.width {
+                    if !wr5_cw_written_has(mut written, pr.base) {
+                      // the constant window proves this access
+                      e.no_bcheck = true;
+                    }
+                    p = pairs.len();
+                  }
+                  p = p + 1;
+                }
+              }
+            },
+            Option.None => {},
+          }
+        }
+      },
+      Option.None => {},
+    }
+    match e.lhs {
+      Option.Some(rv) => {
+        wr5_cw_mark_expr(mut rv, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    match e.idx {
+      Option.Some(ix) => {
+        wr5_cw_mark_expr(mut ix, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Binary as i32 {
+    match e.lhs {
+      Option.Some(l) => {
+        wr5_cw_mark_expr(mut l, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    match e.rhs {
+      Option.Some(r) => {
+        wr5_cw_mark_expr(mut r, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Unary as i32 {
+    match e.expr1 {
+      Option.Some(x) => {
+        wr5_cw_mark_expr(mut x, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Call as i32 {
+    let mut i: usize = 0;
+    while i < e.args.len() {
+      wr5_cw_mark_expr(mut e.args.get(i).get(), pairs, mut written);
+      i = i + 1;
+    }
+    return;
+  }
+  if k == NodeKind.Method as i32 || k == NodeKind.Field as i32 {
+    match e.lhs {
+      Option.Some(rv) => {
+        wr5_cw_mark_expr(mut rv, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    let mut i: usize = 0;
+    while i < e.args.len() {
+      wr5_cw_mark_expr(mut e.args.get(i).get(), pairs, mut written);
+      i = i + 1;
+    }
+    return;
+  }
+  if k == NodeKind.Slice as i32 {
+    match e.lhs {
+      Option.Some(rv) => {
+        wr5_cw_mark_expr(mut rv, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    match e.lo {
+      Option.Some(lo) => {
+        wr5_cw_mark_expr(mut lo, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    match e.hi {
+      Option.Some(hi) => {
+        wr5_cw_mark_expr(mut hi, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.StructLit as i32 || k == NodeKind.SliceLit as i32 {
+    let mut i: usize = 0;
+    while i < e.fvals.len() {
+      wr5_cw_mark_expr(mut e.fvals.get(i).get(), pairs, mut written);
+      i = i + 1;
+    }
+    let mut j: usize = 0;
+    while j < e.pats.len() {
+      wr5_cw_mark_expr(mut e.pats.get(j).get(), pairs, mut written);
+      j = j + 1;
+    }
+    return;
+  }
+  if k == NodeKind.Make as i32 {
+    match e.count {
+      Option.Some(c) => {
+        wr5_cw_mark_expr(mut c, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    match e.fill {
+      Option.Some(fl) => {
+        wr5_cw_mark_expr(mut fl, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.WeakNone as i32 {
+    return;
+  }
+  if k == NodeKind.WeakFrom as i32 || k == NodeKind.Q as i32 || k == NodeKind.Panic as i32 {
+    match e.expr1 {
+      Option.Some(x) => {
+        wr5_cw_mark_expr(mut x, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.As as i32 {
+    match e.expr1 {
+      Option.Some(x) => {
+        wr5_cw_mark_expr(mut x, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.If as i32 {
+    match e.cond {
+      Option.Some(cd) => {
+        wr5_cw_mark_expr(mut cd, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    match e.then_blk {
+      Option.Some(tb) => {
+        if tb.kind as i32 == NodeKind.Block as i32 {
+          wr5_cw_mark_stmts(mut tb, pairs, mut written);
+        } else {
+          wr5_cw_mark_expr(mut tb, pairs, mut written);
+        }
+      },
+      Option.None => {},
+    }
+    match e.else_blk {
+      Option.Some(eb) => {
+        if eb.kind as i32 == NodeKind.Block as i32 {
+          wr5_cw_mark_stmts(mut eb, pairs, mut written);
+        } else {
+          wr5_cw_mark_expr(mut eb, pairs, mut written);
+        }
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Match as i32 {
+    match e.scrutinee {
+      Option.Some(sc) => {
+        wr5_cw_mark_expr(mut sc, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    let mut i: usize = 0;
+    while i < e.arms.len() {
+      let a = e.arms.get(i).get();
+      match a.guard {
+        Option.Some(g) => {
+          wr5_cw_mark_expr(mut g, pairs, mut written);
+        },
+        Option.None => {},
+      }
+      // defect 86's law: a pattern binding of a tracked base
+      // stops the name from naming the value
+      match a.lhs {
+        Option.Some(pn) => {
+          let mut bnd: Vec[string] = Vec.default();
+          collect_binders(pn, mut bnd);
+          let mut bi: usize = 0;
+          while bi < bnd.len() {
+            let mut p: usize = 0;
+            while p < pairs.len() {
+              if bnd.get(bi).get() == pairs.get(p).get().base {
+                written.push(bnd.get(bi).get());
+                p = pairs.len();
+              }
+              p = p + 1;
+            }
+            bi = bi + 1;
+          }
+        },
+        Option.None => {},
+      }
+      match a.body {
+        Option.Some(bd) => {
+          if bd.kind as i32 == NodeKind.Block as i32 {
+            wr5_cw_mark_stmts(mut bd, pairs, mut written);
+          } else {
+            wr5_cw_mark_expr(mut bd, pairs, mut written);
+          }
+        },
+        Option.None => {},
+      }
+      i = i + 1;
+    }
+    return;
+  }
+  if k == NodeKind.Block as i32 {
+    wr5_cw_mark_stmts(mut e, pairs, mut written);
+    return;
+  }
+}
+fn wr5_cw_mark_stmts(mut b: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
+  if b.kind as i32 != NodeKind.Block as i32 {
+    wr5_cw_mark_one_stmt(mut b, pairs, mut written);
+    return;
+  }
+  let mut i: usize = 0;
+  while i < b.stmts.len() {
+    wr5_cw_mark_one_stmt(mut b.stmts.get(i).get(), pairs, mut written);
+    i = i + 1;
+  }
+  match b.tail {
+    Option.Some(t) => {
+      wr5_cw_mark_expr(mut t, pairs, mut written);
+    },
+    Option.None => {},
+  }
+}
+fn wr5_cw_mark_one_stmt(mut st: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
+  let k = st.kind as i32;
+  if k == NodeKind.Let as i32 {
+    match st.init {
+      Option.Some(iv) => {
+        wr5_cw_mark_expr(mut iv, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    // a rebind of a tracked name stops the fact
+    let mut p: usize = 0;
+    while p < pairs.len() {
+      if st.name == pairs.get(p).get().base {
+        written.push(st.name);
+        p = pairs.len();
+      }
+      p = p + 1;
+    }
+    return;
+  }
+  if k == NodeKind.Assign as i32 {
+    match st.rhs {
+      Option.Some(r) => {
+        wr5_cw_mark_expr(mut r, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    match st.lhs {
+      Option.Some(l) => {
+        wr5_cw_mark_expr(mut l, pairs, mut written);
+        if l.kind as i32 == NodeKind.Path as i32 && l.segs.len() == 1 {
+          let mut p: usize = 0;
+          while p < pairs.len() {
+            if l.segs.get(0).get() == pairs.get(p).get().base {
+              written.push(l.segs.get(0).get());
+              p = pairs.len();
+            }
+            p = p + 1;
+          }
+        }
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.ExprStmt as i32 || k == NodeKind.Return as i32 {
+    match st.expr1 {
+      Option.Some(x) => {
+        wr5_cw_mark_expr(mut x, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Defer as i32 {
+    // runs at scope exit — not under this sweep's order
+    return;
+  }
+  if k == NodeKind.If as i32 || k == NodeKind.Match as i32 {
+    wr5_cw_mark_expr(mut st, pairs, mut written);
+    return;
+  }
+  if k == NodeKind.While as i32 {
+    match st.cond {
+      Option.Some(cd) => {
+        wr5_cw_mark_expr(mut cd, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    match st.body {
+      Option.Some(bd) => {
+        wr5_cw_mark_stmts(mut bd, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Loop as i32 {
+    match st.body {
+      Option.Some(bd) => {
+        wr5_cw_mark_stmts(mut bd, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.For as i32 {
+    match st.init {
+      Option.Some(iv) => {
+        wr5_cw_mark_expr(mut iv, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    match st.body {
+      Option.Some(bd) => {
+        wr5_cw_mark_stmts(mut bd, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Unsafe as i32 {
+    match st.expr1 {
+      Option.Some(x) => {
+        wr5_cw_mark_stmts(mut x, pairs, mut written);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+}
+// the sweep itself: register the block's const-width lets in
+// declaration order and mark every constant-index access while
+// each name still points at its value (a rebind of an
+// already-tracked name only poisons — the by-name walk cannot
+// tell generations apart, so a shadow keeps its checks)
+pub fn wr5_const_width_pass(mut b: Node) {
+  if b.kind as i32 != NodeKind.Block as i32 {
+    return;
+  }
+  let mut pairs: Vec[CwPair] = Vec.default();
+  let mut written: Vec[string] = Vec.default();
+  let mut i: usize = 0;
+  while i < b.stmts.len() {
+    let st = b.stmts.get(i).get();
+    if st.kind as i32 == NodeKind.Let as i32 && st.name != "" {
+      let cw = wr5_const_width_of_stmt(st);
+      if cw > 0 {
+        let mut tracked = false;
+        let mut p: usize = 0;
+        while p < pairs.len() {
+          if st.name == pairs.get(p).get().base {
+            tracked = true;
+            p = pairs.len();
+          }
+          p = p + 1;
+        }
+        if !tracked {
+          pairs.push(CwPair { base: st.name, width: cw });
+          match st.init {
+            Option.Some(iv) => {
+              wr5_cw_mark_expr(mut iv, pairs, mut written);
+            },
+            Option.None => {},
+          }
+          i = i + 1;
+          continue;
+        }
+      }
+    }
+    wr5_cw_mark_one_stmt(mut st, pairs, mut written);
+    i = i + 1;
+  }
+}
+fn wr5_const_width_of_stmt(st: Node) -> i64 {
+  match st.init {
+    Option.Some(iv) => {
+      return wr5_const_width_of(iv);
+    },
+    Option.None => {},
+  }
+  return 0;
+}
+pub fn wr5_signed_block_pass(mut b: Node) {
+  if b.kind as i32 != NodeKind.Block as i32 {
+    return;
+  }
+  let mut w: usize = 0;
+  while w < b.stmts.len() {
+    let mut st = b.stmts.get(w).get();
+    if st.kind as i32 != NodeKind.While as i32 {
+      // W.R5 cut 5, the direct form: a top-level if whose first
+      // conjunct is the usize len call form proves without any
+      // induction — the same-type law makes i's type the sign
+      // proof (the signed cast form proves only under a
+      // validated induction, never here)
+      if st.kind as i32 == NodeKind.If as i32 {
+        wr5_mark_one_if(mut st, "");
+      }
+      w = w + 1;
+      continue;
+    }
+    // W.R5 cut 3: the signed idiom — the sign induction (the
+    // anchor + the write region belong to this block)
+    let mut handled = false;
+    match st.cond {
+      Option.Some(cd) => {
+        match wr5_pair_of(cd) {
+          Option.Some(gp) => {
+            if gp.signed {
+              handled = true;
+              // the anchor: the nearest preceding let of i in this block
+              let mut a = -1;
+              let mut k = w;
+              while k > 0 {
+                k = k - 1;
+                let p = b.stmts.get(k).get();
+                if p.kind as i32 == NodeKind.Let as i32 && p.name == gp.ivar {
+                  a = k as i32;
+                  break;
+                }
+              }
+              let mut anchored = false;
+              if a >= 0 {
+                match b.stmts.get(a as usize).get().init {
+                  Option.Some(iv) => {
+                    anchored = wr5_nonneg_int_lit(iv);
+                  },
+                  Option.None => {},
+                }
+              }
+              if anchored {
+                let mut bad: Vec[bool] = Vec.default();
+                bad.push(false);
+                let mut budget: Vec[u32] = Vec.default();
+                budget.push(0);
+                let mut pk = (a + 1) as usize;
+                while pk < w {
+                  wr5_sign_scan_stmt(mut b.stmts.get(pk).get(), gp.ivar, 0, false, mut bad, mut budget);
+                  pk = pk + 1;
+                }
+                match st.body {
+                  Option.Some(bd) => {
+                    wr5_sign_scan_stmt(mut bd, gp.ivar, 1, false, mut bad, mut budget);
+                  },
+                  Option.None => {},
+                }
+                if !bad.get(0).get() {
+                  let mut written: Vec[string] = Vec.default();
+                  match st.body {
+                    Option.Some(bd) => {
+                      wr5_mark_stmts(mut bd, gp, mut written);
+                      // cut 5: the induction proves every nested
+                      // if-guard on the tracked ivar too
+                      wr5_if_guards_stmt(mut bd, gp.ivar);
+                    },
+                    Option.None => {},
+                  }
+                }
+              }
+            }
+          },
+          Option.None => {},
+        }
+      },
+      Option.None => {},
+    }
+    // W.R5 cut 5: the generalized sign source — a strict `<`
+    // whose LHS is a single-segment path of the anchor's signed
+    // type (the method form included; entering the body pins the
+    // lhs <= MAX-1 whatever the rhs evaluates to). Same anchor/
+    // region/body discipline; the induction feeds the nested
+    // if-guards and proves no range by itself.
+    if !handled {
+      match st.cond {
+        Option.Some(cd) => {
+          if cd.kind as i32 == NodeKind.Binary as i32 && cd.op == "<" {
+            match cd.lhs {
+              Option.Some(li) => {
+                if li.kind as i32 == NodeKind.Path as i32 && li.segs.len() == 1 {
+                  let iv = li.segs.get(0).get();
+                  // the anchor: the nearest preceding let of iv
+                  let mut a = -1;
+                  let mut k = w;
+                  while k > 0 {
+                    k = k - 1;
+                    let p = b.stmts.get(k).get();
+                    if p.kind as i32 == NodeKind.Let as i32 && p.name == iv {
+                      a = k as i32;
+                      break;
+                    }
+                  }
+                  let mut anchored = false;
+                  if a >= 0 {
+                    let ast = b.stmts.get(a as usize).get();
+                    match ast.init {
+                      Option.Some(iv0) => {
+                        // the comparison's domain is the anchor's
+                        // type: the same-type law pins the guard's
+                        // operands together and the region scan
+                        // refuses shadows (an un-annotated literal
+                        // let is i32)
+                        let mut ty_ok = true;
+                        match ast.ty_ann {
+                          Option.Some(t) => {
+                            ty_ok = is_signed_int_ty(t);
+                          },
+                          Option.None => {},
+                        }
+                        anchored = ty_ok && wr5_nonneg_int_lit(iv0);
+                      },
+                      Option.None => {},
+                    }
+                  }
+                  if anchored {
+                    let mut bad: Vec[bool] = Vec.default();
+                    bad.push(false);
+                    let mut budget: Vec[u32] = Vec.default();
+                    budget.push(0);
+                    let mut pk = (a + 1) as usize;
+                    while pk < w {
+                      wr5_sign_scan_stmt(mut b.stmts.get(pk).get(), iv, 0, false, mut bad, mut budget);
+                      pk = pk + 1;
+                    }
+                    match st.body {
+                      Option.Some(bd) => {
+                        wr5_sign_scan_stmt(mut bd, iv, 1, false, mut bad, mut budget);
+                      },
+                      Option.None => {},
+                    }
+                    if !bad.get(0).get() {
+                      handled = true;
+                      match st.body {
+                        Option.Some(bd) => {
+                          wr5_if_guards_stmt(mut bd, iv);
+                        },
+                        Option.None => {},
+                      }
+                    }
+                  }
+                }
+              },
+              Option.None => {},
+            }
+          }
+        },
+        Option.None => {},
+      }
+    }
+    // W.R5 cut 4: the snapshot form — `let n = len(s); ...
+    // while i < n` proves exactly what the call form proves when
+    // nothing between the snapshot and the while rebinds the
+    // measured binding
+    if !handled {
+      match st.cond {
+        Option.Some(cd) => {
+          match wr5_snapshot_pair_of(cd) {
+            Option.Some(sp0) => {
+              let mut sp = sp0;
+              // resolve the snapshot: the nearest preceding let of n
+              let mut ln = -1;
+              let mut k = w;
+              while k > 0 {
+                k = k - 1;
+                let p = b.stmts.get(k).get();
+                if p.kind as i32 == NodeKind.Let as i32 && p.name == sp.snap {
+                  ln = k as i32;
+                  break;
+                }
+              }
+              let mut resolvable = false;
+              if ln >= 0 {
+                let lnd = b.stmts.get(ln as usize).get();
+                if !lnd.is_mut {
+                  match lnd.init {
+                    Option.Some(iv) => {
+                      match wr5_len_call_base(iv) {
+                        Option.Some(bs) => {
+                          sp.base = bs;
+                          resolvable = true;
+                        },
+                        Option.None => {},
+                      }
+                    },
+                    Option.None => {},
+                  }
+                }
+              }
+              if resolvable {
+                let mut bad: Vec[bool] = Vec.default();
+                bad.push(false);
+                let mut pk = (ln + 1) as usize;
+                while pk < w {
+                  wr5_snap_scan_stmt(mut b.stmts.get(pk).get(), sp.base, sp.snap, mut bad);
+                  pk = pk + 1;
+                }
+                if !bad.get(0).get() {
+                  match st.body {
+                    Option.Some(bd) => {
+                      let mut written: Vec[string] = Vec.default();
+                      wr5_mark_stmts(mut bd, sp, mut written);
+                    },
+                    Option.None => {},
+                  }
+                }
+              }
+            },
+            Option.None => {},
+          }
+        },
+        Option.None => {},
+      }
+    }
+    w = w + 1;
+  }
+}
