@@ -33,6 +33,7 @@ use driver;
 use driver.IncInh;
 use par;
 use par_body;
+use par_workers;
 use par_types;
 use par_mint;
 use par_skip;
@@ -293,7 +294,7 @@ fn inc_wave1(ck: Ck, items: Vec[ParItem], ls: Layouts, es: Vec[ELay], mut wds: V
 test "inc: the witness walk persists the warm store (the I-2 shape, condensed)" {
   let ck = inc_checked("tests/eq/hash_law_test.rho");
   let cmap = par_mint.inc_cal_map(ck);
-  let items = par_body.par_items(ck);
+  let items = par_workers.par_items(ck);
   let mut ls = ir.assign_layouts(ck);
   let mut es = ir.assign_es(ck);
   let wds: Vec[Vec[WDelta]] = Vec.default();
@@ -314,7 +315,7 @@ test "inc: the warm identity probe reads the stored digest ungated (I-6)" {
   // mid-body rot -> the fence refuses (0); the restore recovers;
   // an empty store answers 0; the store is left coherent
   let ck = inc_checked("tests/eq/hash_law_test.rho");
-  let items = par_body.par_items(ck);
+  let items = par_workers.par_items(ck);
   let mut ls = ir.assign_layouts(ck);
   let mut es = ir.assign_es(ck);
   let wds: Vec[Vec[WDelta]] = Vec.default();
@@ -419,7 +420,7 @@ test "inc: the wave seats pre-fill per item and refuse per item (I-7)" {
   // single-item refusal from a rotten seat body (per file,
   // never per store); the empty store: zero pre-fills
   let ck = inc_checked("tests/eq/hash_law_test.rho");
-  let items = par_body.par_items(ck);
+  let items = par_workers.par_items(ck);
   let mut ls = ir.assign_layouts(ck);
   let mut es = ir.assign_es(ck);
   let wds: Vec[Vec[WDelta]] = Vec.default();
@@ -557,7 +558,7 @@ test "inc: the wave-1 mint persists one record per item plus the manifest" {
   // fork-state bases — exactly what the gate verifies against
   let ck = inc_checked("tests/eq/hash_law_test.rho");
   let cmap = par_mint.inc_cal_map(ck);
-  let items = par_body.par_items(ck);
+  let items = par_workers.par_items(ck);
   {
     let mut lsw = ir.assign_layouts(ck);
     let mut esw = ir.assign_es(ck);
@@ -614,7 +615,7 @@ test "inc: the gated read resolves every item (the decoded fragment is the mint'
   // fresh lower's bytes against the same tables
   let ck = inc_checked("tests/eq/hash_law_test.rho");
   let cmap = par_mint.inc_cal_map(ck);
-  let items = par_body.par_items(ck);
+  let items = par_workers.par_items(ck);
   {
     let mut lsw = ir.assign_layouts(ck);
     let mut esw = ir.assign_es(ck);
@@ -707,7 +708,7 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
   // fence is the whole-store miss. The store is left coherent
   let ck = inc_checked("tests/eq/hash_law_test.rho");
   let cmap = par_mint.inc_cal_map(ck);
-  let items = par_body.par_items(ck);
+  let items = par_workers.par_items(ck);
   {
     let mut lsw = ir.assign_layouts(ck);
     let mut esw = ir.assign_es(ck);
@@ -834,7 +835,7 @@ test "inc: the rewrite sidecar's read belt (ride, rot, count drift, the seat gat
   // a later real build of the same fixture)
   let ck = inc_checked("tests/eq/hash_law_test.rho");
   let cmap = par_mint.inc_cal_map(ck);
-  let items = par_body.par_items(ck);
+  let items = par_workers.par_items(ck);
   {
     let mut lsw = ir.assign_layouts(ck);
     let mut esw = ir.assign_es(ck);
