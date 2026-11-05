@@ -119,7 +119,7 @@ pub fn Pipeline.apply(self, f: IrFunc) -> Result[IrFunc, string] {
   let mut i: usize = 0;
   while i < self.passes.len() {
     let p = self.passes.get(i).get();
-    cur = match passes.run_pass(p.name, cur) {
+    cur = match passes_tail.run_pass(p.name, cur) {
       Result.Ok(g) => g,
       Result.Err(e) => {
         return Result.Err(e);
@@ -132,10 +132,11 @@ pub fn Pipeline.apply(self, f: IrFunc) -> Result[IrFunc, string] {
 pub fn identity_pass(name: string) -> Pass {
   return Pass { name: name };
 }
-pub use passes.run_pass;
-pub use passes.fold_func;
-pub use passes.tco_func;
-pub use passes.concat_flat;
-pub use passes.escape_func;
-pub use passes.pass_names;
+use passes_tail;
+pub use passes_tail.run_pass;
+pub use passes_fold.fold_func;
+pub use passes_tail.tco_func;
+pub use passes_tail.concat_flat;
+pub use passes_tail.escape_func;
+pub use passes_tail.pass_names;
 pub use passes.remap_line_marks;

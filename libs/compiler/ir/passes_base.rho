@@ -1,0 +1,434 @@
+// ir/passes_base.rho — the pass family's shared tools, cut from
+// passes.rho at the file-size law's staged repayment seam (a PURE
+// MOVE; the lines verbatim, private fns gaining pub at the cut):
+// the substitution family (subst_val/subst_op/subst_term) and the
+// use-testers (val_uses/vals_use/op_uses/term_uses) — the rows the
+// folding, tail-call and escape families all call. Never calls
+// back into any pass (the Tarjan sweep's DAG proof).
+// the pass-envelope law, self-tail-call elimination (boot's exact
+// scope), and concat-chain flattening. The pipeline IS the list.
+//
+// The pass-envelope law lives at each pass's door: a pass may never
+// delete a defined panic. Folding an op that would trap does not
+// delete the panic — it MATERIALIZES it: the block truncates at the
+// trapping instruction and ends in an explicit trap terminator, so
+// the observable panic survives the fold. Ops whose runtime law is
+// ambiguous (i32 MIN / -1 division, casts off untyped immediates)
+// simply do not fold — a pass may only make precise moves.
+//
+// Block law the passes rely on: block 0 is the entry, its params
+// mirror the fn params (TCO branches to it with the new argument
+// row), and block id == index (fold rewrites in place).
+use model;
+use model.Val;
+use model.IrTy;
+use model.BinKind;
+use model.CmpKind;
+use model.IrOp;
+use model.OpRef;
+use model.TermRef;
+use model.Term;
+use model.Inst;
+use model.IrParam;
+use model.IrBlock;
+use model.IrFunc;
+use model.block_new;
+use std.collections.Vec;
+use std.collections.Map;
+use std.collections.vec_of;
+use lower_state.LineMark;
+pub fn subst_val(v: Val, sub: Vec[Option[Val]]) -> Val {
+  match v {
+    Val.Reg(r) => {
+      match sub.get(r as usize).get() {
+        Option.Some(s) => {
+          return s;
+        },
+        Option.None => {
+          return v;
+        },
+      }
+    },
+    _ => {
+      return v;
+    },
+  }
+  return v;
+}
+// substitute every operand of an op. cast_imm: whether an
+// IMMEDIATE may substitute into a Cast operand — the fold's
+// immediates are consts whose f32-slot reading an immediate
+// cannot carry (unsafe); the escape pass's immediates are
+// STORED values at the field's own lane, and f32 traffic is
+// banned from forwarding outright (safe)
+// the native ABI seats row values at call boundaries in registers
+// (8 gpr + 8 float per class on arm64, 5 gpr on amd64) — IrOp's
+// wide variants (Store 10 lanes, SlotSet 9) exceed the ret seats,
+// and Term's BrIf (8 lanes) exceeds amd64's 5, so neither enum
+// may cross a call by value: both ride a heap box (OpRef/TermRef,
+// model.rho — the refusal text's own remedy: heap it). The box is
+// seeded with the source and rewritten IN PLACE — one box per walk
+pub fn subst_op(mut ob: OpRef, sub: Vec[Option[Val]], cast_imm: bool) {
+  match ob.op {
+    IrOp.Bin(k, a, b) => {
+      ob.op = IrOp.Bin(k, subst_val(a, sub), subst_val(b, sub));
+      return;
+    },
+    IrOp.Cmp(k, a, b) => {
+      ob.op = IrOp.Cmp(k, subst_val(a, sub), subst_val(b, sub));
+      return;
+    },
+    IrOp.Cast(t, v) => {
+      // LANE-AWARE (session 58): a Reg -> Reg substitution is
+      // LOAD FORWARDING (the escape pass) — the lane rides the
+      // register, apply it. An IMMEDIATE substitution is the
+      // fold's const — the cast's source lane would be erased
+      // (an f64 immediate for an f32-laned const lost its
+      // demoted reading; defect 82's float twin) — keep the
+      // register, the cast_op gate keeps its Const alive
+      match v {
+        Val.Reg(_) => {
+          match subst_val(v, sub) {
+            Val.Reg(nv) => {
+              ob.op = IrOp.Cast(t, Val.Reg(nv));
+              return;
+            },
+            Val.I64(x2) => {
+              if cast_imm {
+                ob.op = IrOp.Cast(t, Val.I64(x2));
+                return;
+              }
+              ob.op = IrOp.Cast(t, v);
+              return;
+            },
+            Val.F64v(x3) => {
+              if cast_imm {
+                ob.op = IrOp.Cast(t, Val.F64v(x3));
+                return;
+              }
+              ob.op = IrOp.Cast(t, v);
+              return;
+            },
+            _ => {
+              ob.op = IrOp.Cast(t, v);
+              return;
+            },
+          }
+        },
+        _ => {
+          ob.op = IrOp.Cast(t, v);
+          return;
+        },
+      }
+    },
+    IrOp.Neg(v) => {
+      ob.op = IrOp.Neg(subst_val(v, sub));
+      return;
+    },
+    IrOp.Not(v) => {
+      ob.op = IrOp.Not(subst_val(v, sub));
+      return;
+    },
+    IrOp.Call(name, args) => {
+      let mut out: Vec[Val] = Vec.default();
+      let mut i: usize = 0;
+      while i < args.len() {
+        out.push(subst_val(args.get(i).get(), sub));
+        i = i + 1;
+      }
+      ob.op = IrOp.Call(name, out);
+      return;
+    },
+    IrOp.GSet(key, v) => {
+      ob.op = IrOp.GSet(key, subst_val(v, sub));
+      return;
+    },
+    IrOp.CallFn(pair, args, nret) => {
+      ob.op = IrOp.CallFn(subst_val(pair, sub), args, nret);
+      return;
+    },
+    // args stay UNsubstituted: the lowering parks every arg in
+    // a typed reg because IrTy carries no fn signature — an
+    // immediate here loses its param lane width, and
+    // call_indirect demands the exact table-entry type (defect
+    // 82: an i64 immediate became an i32 lane and trapped; an
+    // f64 one made the fn type-invalid)
+    IrOp.Load(t, a, off) => {
+      ob.op = IrOp.Load(t, subst_val(a, sub), off);
+      return;
+    },
+    IrOp.Store(t, a, v, off) => {
+      ob.op = IrOp.Store(t, subst_val(a, sub), subst_val(v, sub), off);
+      return;
+    },
+    // W.0.2.3h h4: the atomic family's operands substitute
+    // (Reg->Reg forwarding rides the register); the sub/width
+    // payload is opaque
+    IrOp.Atomic(asub, wide, aoff, ops) => {
+      let mut out: Vec[Val] = Vec.default();
+      let mut i: usize = 0;
+      while i < ops.len() {
+        out.push(subst_val(ops.get(i).get(), sub));
+        i = i + 1;
+      }
+      ob.op = IrOp.Atomic(asub, wide, aoff, out);
+      return;
+    },
+    IrOp.Retain(v) => {
+      ob.op = IrOp.Retain(subst_val(v, sub));
+      return;
+    },
+    IrOp.TagOf(v) => {
+      ob.op = IrOp.TagOf(subst_val(v, sub));
+      return;
+    },
+    IrOp.SlotGet(k, row, idx) => {
+      ob.op = IrOp.SlotGet(k, subst_val(row, sub), idx);
+      return;
+    },
+    IrOp.SlotSet(k, row, v, idx) => {
+      ob.op = IrOp.SlotSet(k, subst_val(row, sub), subst_val(v, sub), idx);
+      return;
+    },
+    IrOp.EnumCtor(args, n) => {
+      let mut out: Vec[Val] = Vec.default();
+      let mut i: usize = 0;
+      while i < args.len() {
+        out.push(subst_val(args.get(i).get(), sub));
+        i = i + 1;
+      }
+      ob.op = IrOp.EnumCtor(out, n);
+      return;
+    },
+    IrOp.BufLit(s) => {
+      ob.op = IrOp.BufLit(s);
+      return;
+    },
+    IrOp.CloRef(n, b) => {
+      ob.op = IrOp.CloRef(n, subst_val(b, sub));
+      return;
+    },
+    IrOp.WalkStamp(b, idx) => {
+      ob.op = IrOp.WalkStamp(subst_val(b, sub), idx);
+      return;
+    },
+    IrOp.WalkStampId(b3, id3) => {
+      ob.op = IrOp.WalkStampId(subst_val(b3, sub), id3);
+      return;
+    },
+    IrOp.WalkStampReg(b3r, id3r) => {
+      ob.op = IrOp.WalkStampReg(subst_val(b3r, sub), id3r);
+      return;
+    },
+    IrOp.Release(v) => {
+      ob.op = IrOp.Release(subst_val(v, sub));
+      return;
+    },
+    _ => {
+      return;
+    },
+  }
+  return;
+}
+// the Term twin of subst_op's box law: BrIf's 8-lane row exceeds
+// amd64's 5 gpr ret seats (arm64's 8 passes exactly), so the term
+// rewrites in place through a heap box — never by value
+pub fn subst_term(mut tb: TermRef, sub: Vec[Option[Val]]) {
+  match tb.term {
+    Term.Ret(v) => {
+      tb.term = Term.Ret(subst_val(v, sub));
+      return;
+    },
+    Term.Br(b, args) => {
+      let mut out: Vec[Val] = Vec.default();
+      let mut i: usize = 0;
+      while i < args.len() {
+        out.push(subst_val(args.get(i).get(), sub));
+        i = i + 1;
+      }
+      tb.term = Term.Br(b, out);
+      return;
+    },
+    Term.BrIf(c, bt, at, be, ae) => {
+      let mut a1: Vec[Val] = Vec.default();
+      let mut i: usize = 0;
+      while i < at.len() {
+        a1.push(subst_val(at.get(i).get(), sub));
+        i = i + 1;
+      }
+      let mut a2: Vec[Val] = Vec.default();
+      let mut j: usize = 0;
+      while j < ae.len() {
+        a2.push(subst_val(ae.get(j).get(), sub));
+        j = j + 1;
+      }
+      tb.term = Term.BrIf(subst_val(c, sub), bt, a1, be, a2);
+      return;
+    },
+    _ => {
+      return;
+    },
+  }
+  return;
+}
+// the fold pass: one forward walk per block, substituting folded
+// constants into every later operand; a trapping fold truncates the
+// block and materializes the trap (the envelope law)
+// a register's uses outside its defining block (a substituted
+// Const would leave those reads on a never-written local — the
+// per-block sub table cannot see them)
+pub fn val_uses(v: Val, r: u32) -> bool {
+  match v {
+    Val.Reg(x) => {
+      return x == r;
+    },
+    _ => {
+      return false;
+    },
+  }
+  return false;
+}
+pub fn vals_use(vs: Vec[Val], r: u32) -> bool {
+  let mut i: usize = 0;
+  while i < vs.len() {
+    if val_uses(vs.get(i).get(), r) {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
+pub fn op_uses(ob: OpRef, r: u32) -> bool {
+  match ob.op {
+    IrOp.Bin(k, a, b) => {
+      return val_uses(a, r) || val_uses(b, r);
+    },
+    IrOp.Cmp(k, a, b) => {
+      return val_uses(a, r) || val_uses(b, r);
+    },
+    IrOp.Cast(t, v) => {
+      return val_uses(v, r);
+    },
+    IrOp.Neg(v) => {
+      return val_uses(v, r);
+    },
+    IrOp.Not(v) => {
+      return val_uses(v, r);
+    },
+    IrOp.Call(name, args) => {
+      return vals_use(args, r);
+    },
+    // W.0.2.3h h4: every atomic operand is a use (DCE must keep
+    // the cell's def alive — the alloc's dead-reg artifact was
+    // the miscompile's face)
+    IrOp.Atomic(_, _, _, ops) => {
+      return vals_use(ops, r);
+    },
+    IrOp.GSet(_, v) => {
+      return val_uses(v, r);
+    },
+    IrOp.CallFn(pair, args, nret) => {
+      let n2 = nret;
+      return val_uses(pair, r) || vals_use(args, r);
+    },
+    IrOp.Load(t, a, off) => {
+      return val_uses(a, r);
+    },
+    IrOp.Store(t, a, v, off) => {
+      return val_uses(a, r) || val_uses(v, r);
+    },
+    IrOp.Retain(v) => {
+      return val_uses(v, r);
+    },
+    IrOp.Release(v) => {
+      return val_uses(v, r);
+    },
+    IrOp.TagOf(v) => {
+      return val_uses(v, r);
+    },
+    // H3's pair-tail law: a slot op reads the row's lane vreg
+    // (row + idx) — a Get of lane 1 is the ONLY reader a pair's
+    // tail def ever has (the seam's pooled Const), so the use
+    // count must see it or DCE eats the def; a Set copies BOTH
+    // lanes to its dst pair, so it reads the row and the row's
+    // tail alike (conservative keeps-alive — the safe direction)
+    IrOp.SlotGet(k, row, idx) => {
+      if val_uses(row, r) {
+        return true;
+      }
+      match row {
+        Val.Reg(rb) => {
+          return rb + idx == r;
+        },
+        _ => {
+          return false;
+        },
+      }
+    },
+    IrOp.SlotSet(k, row, v, idx) => {
+      if val_uses(row, r) || val_uses(v, r) {
+        return true;
+      }
+      match row {
+        Val.Reg(rb) => {
+          return rb + 1 == r;
+        },
+        _ => {
+          return false;
+        },
+      }
+    },
+    IrOp.EnumCtor(args, n) => {
+      return vals_use(args, r);
+    },
+    IrOp.BufLit(s) => {
+      let s2 = s;
+      return false;
+    },
+    IrOp.CloRef(n, b) => {
+      let n2 = n;
+      return val_uses(b, r);
+    },
+    IrOp.WalkStamp(b, idx) => {
+      let i2 = idx;
+      return val_uses(b, r);
+    },
+    IrOp.WalkStampId(b4, id4) => {
+      let i3 = id4;
+      return val_uses(b4, r);
+    },
+    IrOp.WalkStampReg(b4r, id4r) => {
+      let i3r = id4r;
+      return val_uses(b4r, r);
+    },
+    _ => {
+      return false;
+    },
+  }
+  return false;
+}
+pub fn term_uses(t: Term, r: u32) -> bool {
+  match t {
+    Term.Ret(v) => {
+      return val_uses(v, r);
+    },
+    Term.Br(b, args) => {
+      return vals_use(args, r);
+    },
+    Term.BrIf(c, bt, at, be, ae) => {
+      return val_uses(c, r) || vals_use(at, r) || vals_use(ae, r);
+    },
+    _ => {
+      return false;
+    },
+  }
+  return false;
+}
+// the TCO pass, boot's exact scope: a SELF call as the block's
+// last EFFECTFUL instruction whose result flows straight to ret
+// becomes a branch to the entry block with the call's arguments.
+// The lowering's epilogue (the scope-death releases) may trail
+// between the call and the ret — those survive the rewrite and
+// run before the jump, exactly boot's cleanup-then-rebind order.
+// A fn that lowered any defer refuses: frame reuse would reorder
+// the defer past the callee's return (boot's law).

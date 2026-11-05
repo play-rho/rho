@@ -1,0 +1,474 @@
+// ir/passes_fold.rho — the constant-folding pass, cut from
+// passes.rho (a PURE MOVE; the lines verbatim): try_fold and the
+// fold helpers, used_outside, fold_func. Calls passes.rho's imm/
+// width helpers and passes_base's substitution rows; no pass
+// calls back into it except through the table (which lives in
+// passes_tail, loading last).
+// the pass-envelope law, self-tail-call elimination (boot's exact
+// scope), and concat-chain flattening. The pipeline IS the list.
+//
+// The pass-envelope law lives at each pass's door: a pass may never
+// delete a defined panic. Folding an op that would trap does not
+// delete the panic — it MATERIALIZES it: the block truncates at the
+// trapping instruction and ends in an explicit trap terminator, so
+// the observable panic survives the fold. Ops whose runtime law is
+// ambiguous (i32 MIN / -1 division, casts off untyped immediates)
+// simply do not fold — a pass may only make precise moves.
+//
+// Block law the passes rely on: block 0 is the entry, its params
+// mirror the fn params (TCO branches to it with the new argument
+// row), and block id == index (fold rewrites in place).
+use model;
+use model.Val;
+use model.IrTy;
+use model.BinKind;
+use model.CmpKind;
+use model.IrOp;
+use model.OpRef;
+use model.TermRef;
+use model.Term;
+use model.Inst;
+use model.IrParam;
+use model.IrBlock;
+use model.IrFunc;
+use model.block_new;
+use std.collections.Vec;
+use std.collections.Map;
+use std.collections.vec_of;
+use lower_state.LineMark;
+use passes.is_imm;
+use passes.imm_i64;
+use passes.imm_f64;
+use passes.bit_width;
+use passes.is_signed_ty;
+use passes.wrap_bits;
+use passes.mask_shift;
+use passes_base.subst_val;
+use passes_base.subst_op;
+use passes_base.subst_term;
+use passes_base.op_uses;
+use passes_base.term_uses;
+use passes_base.vals_use;
+// ---- constant folding ----------------------------------------------------------------------
+// try to fold one op whose operands are all immediates; Err(msg)
+// means the op TRAPS at these values (the fold materializes the
+// panic), Option.None means the op does not fold (ambiguous law or
+// non-foldable shape — it stays as an instruction)
+pub fn try_fold(ob: OpRef, dst_ty: IrTy) -> Result[Option[Val], string] {
+  match ob.op {
+    IrOp.Bin(k, a, b) => {
+      // float kinds fold in f64
+      match k {
+        BinKind.FAdd => {
+          return Result.Ok(Option.Some(Val.F64v(imm_f64(a) + imm_f64(b))));
+        },
+        BinKind.FSub => {
+          return Result.Ok(Option.Some(Val.F64v(imm_f64(a) - imm_f64(b))));
+        },
+        BinKind.FMul => {
+          return Result.Ok(Option.Some(Val.F64v(imm_f64(a) * imm_f64(b))));
+        },
+        BinKind.FDiv => {
+          return Result.Ok(Option.Some(Val.F64v(imm_f64(a) / imm_f64(b))));
+        },
+        _ => {},
+      }
+      let x = imm_i64(a);
+      let y = imm_i64(b);
+      match k {
+        BinKind.Add => {
+          return Result.Ok(Option.Some(Val.I64(wrap_bits(x + y, dst_ty))));
+        },
+        BinKind.Sub => {
+          return Result.Ok(Option.Some(Val.I64(wrap_bits(x - y, dst_ty))));
+        },
+        BinKind.Mul => {
+          return Result.Ok(Option.Some(Val.I64(wrap_bits(x * y, dst_ty))));
+        },
+        BinKind.And => {
+          return Result.Ok(Option.Some(Val.I64(wrap_bits(x & y, dst_ty))));
+        },
+        BinKind.Or => {
+          return Result.Ok(Option.Some(Val.I64(wrap_bits(x | y, dst_ty))));
+        },
+        BinKind.Xor => {
+          return Result.Ok(Option.Some(Val.I64(wrap_bits(x ^ y, dst_ty))));
+        },
+        BinKind.Shl => {
+          let s = mask_shift(y, dst_ty);
+          return Result.Ok(Option.Some(Val.I64(wrap_bits(x << s, dst_ty))));
+        },
+        BinKind.ShrS => {
+          let s = mask_shift(y, dst_ty);
+          // the lane holds a sign-extended value; an i64 arithmetic
+          // shift then re-wrap is exact for every lane width
+          let sx = wrap_bits(x, dst_ty);
+          return Result.Ok(Option.Some(Val.I64(wrap_bits(sx >> s, dst_ty))));
+        },
+        BinKind.ShrU => {
+          let s = mask_shift(y, dst_ty);
+          let w = bit_width(dst_ty);
+          let masked: i64 = if w >= 64 {
+            x
+          } else {
+            (x as u64 & (((1 as i64 << w as i64) - 1) as i64) as u64) as i64
+          };
+          return Result.Ok(Option.Some(Val.I64(wrap_bits((masked as u64 >> s as u64) as i64, dst_ty))));
+        },
+        BinKind.DivS => {
+          if y == 0 {
+            return Result.Err("division by zero");
+          }
+          // MIN / -1 is law-ambiguous across runtimes — never fold
+          if y == -1 && wrap_bits(x, dst_ty) == min_of(dst_ty) {
+            return Result.Ok(Option.None);
+          }
+          return Result.Ok(Option.Some(Val.I64(wrap_bits(x / y, dst_ty))));
+        },
+        _ => {},
+      }
+      // unsigned family (DivU/RemU) and RemS share the zero check
+      if y == 0 {
+        if k == BinKind.DivU || k == BinKind.RemU || k == BinKind.RemS {
+          return Result.Err("division by zero");
+        }
+      }
+      if k == BinKind.DivU {
+        return Result.Ok(Option.Some(Val.I64(wrap_bits((imm_i64(a) as u64 / (y as u64)) as i64, dst_ty))));
+      }
+      if k == BinKind.RemS {
+        if y == -1 && wrap_bits(x, dst_ty) == min_of(dst_ty) {
+          return Result.Ok(Option.None);
+        }
+        return Result.Ok(Option.Some(Val.I64(wrap_bits(x % y, dst_ty))));
+      }
+      if k == BinKind.RemU {
+        return Result.Ok(Option.Some(Val.I64(wrap_bits((imm_i64(a) as u64 % (y as u64)) as i64, dst_ty))));
+      }
+      return Result.Ok(Option.None);
+    },
+    IrOp.Cmp(k, a, b) => {
+      // float comparisons first
+      match k {
+        CmpKind.FEq => {
+          return Result.Ok(Option.Some(bval(imm_f64(a) == imm_f64(b))));
+        },
+        CmpKind.FNe => {
+          return Result.Ok(Option.Some(bval(imm_f64(a) != imm_f64(b))));
+        },
+        CmpKind.FLt => {
+          return Result.Ok(Option.Some(bval(imm_f64(a) < imm_f64(b))));
+        },
+        CmpKind.FGt => {
+          return Result.Ok(Option.Some(bval(imm_f64(a) > imm_f64(b))));
+        },
+        CmpKind.FLe => {
+          return Result.Ok(Option.Some(bval(imm_f64(a) <= imm_f64(b))));
+        },
+        CmpKind.FGe => {
+          return Result.Ok(Option.Some(bval(imm_f64(a) >= imm_f64(b))));
+        },
+        _ => {},
+      }
+      let x = imm_i64(a);
+      let y = imm_i64(b);
+      match k {
+        CmpKind.Eq => {
+          return Result.Ok(Option.Some(bval(x == y)));
+        },
+        CmpKind.Ne => {
+          return Result.Ok(Option.Some(bval(x != y)));
+        },
+        _ => {},
+      }
+      // signed kinds compare the sign-extended lanes; unsigned
+      // kinds compare the zero-extended lanes as u64. The
+      // immediates ARE the extension-correct readings by
+      // invariant (literals/consts arrive extended; Bin folds
+      // wrap at their own OPERAND type) — wrapping at this
+      // instruction's dst_ty is wrong for Cmp, whose dst is the
+      // RESULT type (Bool): wrap_bits(-1, Bool) zero-extends the
+      // i64 into a positive i32 reading and GtS flipped (defect
+      // 89: `const NEG: i64 = -1; if NEG > 0` took the then-arm)
+      let sx = x;
+      let sy = y;
+      match k {
+        CmpKind.LtS => {
+          return Result.Ok(Option.Some(bval(sx < sy)));
+        },
+        CmpKind.GtS => {
+          return Result.Ok(Option.Some(bval(sx > sy)));
+        },
+        CmpKind.LeS => {
+          return Result.Ok(Option.Some(bval(sx <= sy)));
+        },
+        CmpKind.GeS => {
+          return Result.Ok(Option.Some(bval(sx >= sy)));
+        },
+        CmpKind.LtU => {
+          return Result.Ok(Option.Some(bval(sx as u64 < sy as u64)));
+        },
+        CmpKind.GtU => {
+          return Result.Ok(Option.Some(bval(sx as u64 > sy as u64)));
+        },
+        CmpKind.LeU => {
+          return Result.Ok(Option.Some(bval(sx as u64 <= sy as u64)));
+        },
+        CmpKind.GeU => {
+          return Result.Ok(Option.Some(bval(sx as u64 >= sy as u64)));
+        },
+        _ => {},
+      }
+      return Result.Ok(Option.None);
+    },
+    IrOp.Neg(v) => {
+      // a float immediate negates in its own domain (multiply by
+      // -1.0, mirroring the emitter: bit-exact for -0.0 and NaN
+      // signs — 0-x can never produce -0.0)
+      match v {
+        Val.F64v(x) => {
+          return Result.Ok(Option.Some(Val.F64v(-1.0 * x)));
+        },
+        _ => {},
+      }
+      return Result.Ok(Option.Some(Val.I64(wrap_bits(0 - imm_i64(v), dst_ty))));
+    },
+    IrOp.Not(v) => {
+      return Result.Ok(Option.Some(Val.I64(wrap_bits(~imm_i64(v), dst_ty))));
+    },
+    IrOp.Cast(_, _) => {
+      return Result.Ok(Option.None);
+    },
+    // a cast off an immediate lacks the source lane — the wrap
+    // law is ambiguous without it, so casts fold only when their
+    // operand is a register the model typed (never here)
+    _ => {},
+  }
+  return Result.Ok(Option.None);
+}
+pub fn bval(b: bool) -> Val {
+  if b {
+    return Val.I64(1);
+  }
+  return Val.I64(0);
+}
+pub fn min_of(t: IrTy) -> i64 {
+  match t {
+    IrTy.I8 => {
+      return -128;
+    },
+    IrTy.I16 => {
+      return -32768;
+    },
+    IrTy.I32 => {
+      return -2147483648;
+    },
+    _ => {
+      return -9223372036854775808;
+    },
+  }
+  return -9223372036854775808;
+}
+// substitute one Val per the pending map
+pub fn used_outside(nf: IrFunc, def_block: Vec[i32], r: u32) -> bool {
+  let mut bi: usize = 0;
+  while bi < nf.blocks.len() {
+    if bi != def_block.get(r as usize).get() as usize {
+      let b = nf.blocks.get(bi).get();
+      let mut ii: usize = 0;
+      while ii < b.insts.len() {
+        if op_uses(OpRef { op: b.insts.get(ii).get().op }, r) {
+          return true;
+        }
+        ii = ii + 1;
+      }
+      if term_uses(b.term, r) {
+        return true;
+      }
+    }
+    bi = bi + 1;
+  }
+  return false;
+}
+pub fn fold_func(f: IrFunc) -> IrFunc {
+  let mut nf = f;
+  // the defining block per register (-1: a param or undefined);
+  // a register read past its own block must keep its defining
+  // instruction (Const or folded) materialized
+  let mut def_block = vec_of(make([]i32, nf.next_reg as i32, -1));
+  let mut ext_used = vec_of(make([]bool, nf.next_reg as i32, false));
+  // regs read as CallFn ARGUMENTS (defect 82): the emission types
+  // those lanes off the register (IrTy carries no fn signature),
+  // so their Const materializations must never fold into uses
+  let mut callfn_arg = vec_of(make([]bool, nf.next_reg as i32, false));
+  // regs read as Cast OPERANDS (defect 82's float twin, session
+  // 58): the cast's source lane is the register's own — an f64
+  // immediate substituted for an f32-laned const lost its
+  // demoted reading (0.1-at-f32 printed as the raw f64)
+  let mut cast_op = vec_of(make([]bool, nf.next_reg as i32, false));
+  {
+    let mut bi0: usize = 0;
+    while bi0 < nf.blocks.len() {
+      let b0 = nf.blocks.get(bi0).get();
+      let mut ii0: usize = 0;
+      while ii0 < b0.insts.len() {
+        def_block.set(b0.insts.get(ii0).get().dst as usize, bi0 as i32);
+        match b0.insts.get(ii0).get().op {
+          IrOp.CallFn(_, args, _) => {
+            let mut ai0: usize = 0;
+            while ai0 < args.len() {
+              match args.get(ai0).get() {
+                Val.Reg(ar) => {
+                  callfn_arg.set(ar as usize, true);
+                },
+                _ => {},
+              }
+              ai0 = ai0 + 1;
+            }
+          },
+          IrOp.Cast(_, cv) => {
+            match cv {
+              Val.Reg(cr) => {
+                cast_op.set(cr as usize, true);
+              },
+              _ => {},
+            }
+          },
+          _ => {},
+        }
+        ii0 = ii0 + 1;
+      }
+      bi0 = bi0 + 1;
+    }
+    let mut r0: u32 = 0;
+    while r0 < nf.next_reg {
+      if def_block.get(r0 as usize).get() >= 0 {
+        ext_used.set(r0 as usize, used_outside(nf, def_block, r0));
+      }
+      r0 = r0 + 1;
+    }
+  };
+  // one op box for the whole walk — re-seeded per inst, rewritten
+  // in place (the alloc never rides the per-inst loop)
+  let mut box2 = OpRef { op: IrOp.MemSize };
+  let mut bi: usize = 0;
+  while bi < nf.blocks.len() {
+    let b = nf.blocks.get(bi).get();
+    let mut sub = vec_of(make([]Option[Val], nf.next_reg as i32, Option.None));
+    let mut kept: Vec[Inst] = Vec.default();
+    let mut trapped = false;
+    let mut ii: usize = 0;
+    while ii < b.insts.len() {
+      let ins = b.insts.get(ii).get();
+      box2.op = ins.op;
+      subst_op(mut box2, sub, false);
+      let op2 = box2.op;
+      let mut all_imm = true;
+      // every operand immediate?
+      match op2 {
+        IrOp.Bin(k, a, bb) => {
+          if !is_imm(a) || !is_imm(bb) {
+            all_imm = false;
+          }
+        },
+        IrOp.Cmp(k, a, bb) => {
+          if !is_imm(a) || !is_imm(bb) {
+            all_imm = false;
+          }
+        },
+        IrOp.Neg(v) => {
+          if !is_imm(v) {
+            all_imm = false;
+          }
+        },
+        IrOp.Not(v) => {
+          if !is_imm(v) {
+            all_imm = false;
+          }
+        },
+        _ => {
+          all_imm = false;
+        },
+      }
+      match op2 {
+        IrOp.Const(v) => {
+          // a bare materialization folds into its uses — unless a
+          // later block still reads the register. A STRING const
+          // never folds: its Buf2 row is positional (slot_get
+          // reads the pair's lanes, not a scalar use)
+          let foldable = match v {
+            Val.StrV(_) => {
+              false
+            },
+            _ => {
+              true
+            },
+          };
+          if foldable && !ext_used.get(ins.dst as usize).get() && !callfn_arg.get(ins.dst as usize).get() && !cast_op.get(ins.dst as usize).get() {
+            sub.set(ins.dst as usize, Option.Some(v));
+            ii = ii + 1;
+            continue;
+          }
+        },
+        _ => {},
+      }
+      // a CONSTANT zero divisor traps whatever the lhs is — the
+      // envelope law applies before any all-immediate check
+      match op2 {
+        IrOp.Bin(k, a, bb) => {
+          if is_imm(bb) && imm_i64(bb) == 0 {
+            if k == BinKind.DivS || k == BinKind.DivU || k == BinKind.RemS || k == BinKind.RemU {
+              trapped = true;
+              nf.blocks.get(bi).get().insts = kept;
+              nf.blocks.get(bi).get().term = Term.Trap("division by zero");
+              ii = b.insts.len();
+            }
+          }
+        },
+        _ => {},
+      }
+      if trapped {
+        ii = ii + 1;
+        continue;
+      }
+      if all_imm {
+        match try_fold(OpRef { op: op2 }, nf.ty_of(ins.dst)) {
+          Result.Err(msg) => {
+            // the panic materializes: truncate here, trap the block
+            trapped = true;
+            ii = b.insts.len();
+            nf.blocks.get(bi).get().insts = kept;
+            nf.blocks.get(bi).get().term = Term.Trap(msg);
+          },
+          Result.Ok(Option.Some(v)) => {
+            if ext_used.get(ins.dst as usize).get() || cast_op.get(ins.dst as usize).get() {
+              // keep the folded form materialized for other
+              // blocks — and for Cast readers (the cast's source
+              // lane rides THIS register; the folded immediate
+              // would erase it — the mini repro of the f32
+              // narrowing fix's first cut: a compound chain
+              // folded away and the printf cast read a dead reg)
+              kept.push(Inst { dst: ins.dst, op: IrOp.Const(v) });
+            } else {
+              sub.set(ins.dst as usize, Option.Some(v));
+            }
+          },
+          Result.Ok(Option.None) => {
+            kept.push(Inst { dst: ins.dst, op: op2 });
+          },
+        }
+      } else {
+        kept.push(Inst { dst: ins.dst, op: op2 });
+      }
+      ii = ii + 1;
+    }
+    if !trapped {
+      nf.blocks.get(bi).get().insts = kept;
+      let tbox = TermRef { term: nf.blocks.get(bi).get().term };
+      subst_term(mut tbox, sub);
+      nf.blocks.get(bi).get().term = tbox.term;
+    }
+    bi = bi + 1;
+  }
+  return nf;
+}
