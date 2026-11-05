@@ -581,6 +581,24 @@ repayment's own working state; these nine were UNREGISTERED
 overage, the repayment's own backlog, pure-move candidates
 pending each file's DAG check (the no-cycle ceiling law).
 
+**The backlog's first cut landed the same night** (session 127):
+the wasm irgen knot — gen_one/gen_body/gen_inst + the call
+family and their body helpers (irgen_base's lines 757–2129,
+verbatim) — rides its own module **irgen_gen.rho** (1,415 ln),
+every edge pointing down into irgen_base's Gen state and emit
+family; nothing left in irgen_base calls back up (the DAG
+check), and NO GLUE sits in irgen_base at all — irgen.rho's use
+block loads the knot module directly, its lines placed AHEAD of
+`use irgen_base;` so the knot's emission block lands ahead of
+the base family's (the module-order law: a use line's position
+is the load point). irgen_base.rho 2,129 → 756, back at its
+0c0712d charter (the base layer + emit family). Witnesses:
+embedded-compiler wasm ab8975a4 → 5e6eba9f, SAME TOTAL BYTES
+(4,651,715 — the lawful same-total relocation class, wr5's);
+seed AND seed.self canaries byte-identical; battery_irgen 7/7,
+battery_wasm 15/15, battery_wasm_v2 12/12, battery_selfrun
+29/29; all three touched files at fmt fixpoint.
+
 **The wave's first three cuts flew the same night** (the method
 proven on both twins): isel_precheck_amd64 (499 ln) and
 isel_intervals_amd64 (435) out of isel_one_amd64, then the arm64

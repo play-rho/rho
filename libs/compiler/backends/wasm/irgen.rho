@@ -16,19 +16,23 @@
 // a later optimization. Self-tail loops (TCO's br b0) ride the same
 // dispatch. Trap terminators call the kernel panic and end
 // unreachable; Ret loads its value and returns.
+// the gen knot rides its own module (session 127's cut): these
+// lines sit BEFORE irgen_base's so the knot's fns keep emitting
+// ahead of the base family's block (the module-order law — a
+// use line's position is the load point)
+use irgen_gen.gen_one;
+use irgen_gen.gen_call_fn;
+use irgen_gen.gen_call;
+use irgen_gen.loop_depth;
+use irgen_gen.gen_body;
+use irgen_gen.set_args;
+use irgen_gen.load_row;
+use irgen_gen.load_val;
+use irgen_gen.pool_str;
+use irgen_gen.gen_inst;
 use irgen_base;
 use irgen_base.Gen;
 use irgen_base.DropHook;
-use irgen_base.gen_one;
-use irgen_base.gen_call_fn;
-use irgen_base.gen_call;
-use irgen_base.loop_depth;
-use irgen_base.gen_body;
-use irgen_base.set_args;
-use irgen_base.load_row;
-use irgen_base.load_val;
-use irgen_base.pool_str;
-use irgen_base.gen_inst;
 use irgen_base.emit_bin;
 use irgen_base.emit_cmp;
 use irgen_base.emit_conv;

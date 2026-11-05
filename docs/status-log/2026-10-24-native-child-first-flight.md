@@ -42,6 +42,20 @@ check_stmt.c 5,427. The correction landed docs-first
 repayment's backlog: pure-move candidates pending each file's
 DAG check, the no-cycle ceiling law applied before every cut.
 
+The backlog's first cut followed at once: **the wasm irgen
+knot-out** — irgen_gen.rho (1,415) takes gen_one/gen_body/
+gen_inst + the call family and their body helpers verbatim
+(irgen_base 2,129 → 756, the file back at its original charter),
+a one-way DAG (the knot imports irgen_base's Gen/emit seats;
+irgen_base holds no glue at all — irgen.rho's use block loads
+the knot directly, its lines placed ahead of `use irgen_base;`
+so the knot emits ahead of the base block). Witnesses: the
+embedded wasm relocated same-total (4,651,715 bytes both sides,
+ab8975a4 → 5e6eba9f — the wr5 class), the seed and seed.self
+canaries byte-identical, battery_irgen 7/7 + battery_wasm 15/15
++ battery_wasm_v2 12/12 + battery_selfrun 29/29, fmt fixpoint
+on all three touched files.
+
 The seam map (registered session 125, development.md §"session
 125") resolved in one window. FIVE pure-move cuts, each its own
 commit with its batteries green:
