@@ -237,7 +237,7 @@ use par_workers.par_ipr_file;
 use par_workers.w1_remap_cplan;
 use par_workers.par_wave1;
 use par_link.par_link;
-pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem], funcs: Vec[IrFunc], rwplan: Vec[i32], rwcnt: Vec[i32], rwlitsp: Vec[Vec[string]], rwidsp: Vec[Vec[IncInh]], rw_coarse: u64, rw_items: Vec[ParItem], mut pstrs: Vec[string], mut sigs: Vec[CalleeSig], mut skeys: Vec[string], mut soffs: Vec[i64]) -> Result[bool, string] {
+pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem], funcs: Vec[IrFunc], rwplan: Vec[i32], rwcnt: Vec[i32], rwlitsp: Vec[Vec[string]], rwidsp: Vec[Vec[IncInh]], rw_coarse: u64, rw_items: Vec[ParItem], mut pstrs: Vec[string], mut sigs: Vec[CalleeSig], mut skeys: Vec[string], mut soffs: Vec[i64]) -> Result[Vec[string], string] {
   if rwplan.len() > 0 && mac == 1 {
     let mut rpool = new_mac_pool();
     let mut fcur: usize = 0;
@@ -730,5 +730,5 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
       }
     }
   }
-  return Result.Ok(true);
+  return Result.Ok(pstrs);
 }

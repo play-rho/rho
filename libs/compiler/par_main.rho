@@ -413,7 +413,9 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     Result.Err(e) => {
       return Result.Err(e);
     },
-    Result.Ok(_) => {},
+    Result.Ok(ps) => {
+      pstrs = ps;
+    },
   }
   // H2a: the walker synthesis — BEFORE the reachability
   // walk, so the walkers' drop hooks pull their user
