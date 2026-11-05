@@ -562,6 +562,22 @@ GIANT FNs or SCCs, not module layout: lower.rho 14,846 (the
 4,517 (the 3,437-line entry fn), amd64_isel 4,958 (isel_one at
 4,754 lines), arm64_isel 4,775 (its twin), iselh_sel 2,322 (the
 selector/resolver/arm64-helper SCC — three flight boundaries
-each cycled through mutual edges the fn names hid). All six are
+each cycled through mutual edges the fn names hid).  All six are
 the staged-modernization wave's own register; every other source
 file in the tree is under the 2,000 law.
+
+**The wave's first three cuts flew the same night** (the method
+proven on both twins): isel_precheck_amd64 (499 ln) and
+isel_intervals_amd64 (435) out of isel_one_amd64, then the arm64
+twins' pair (493 + 434) out of isel_one_mac_arm64 — every cut a
+PURE EXTRACTION (reads f + known/base, answers base/ivs; the
+emitted-machine-code pins whole on both ISAs, battery_native
+41/41 + battery_macho 30/30 per cut). isel_one_amd64 4,754 ->
+4,041; isel_one_mac_arm64 -> 3,678. THE WAVE'S NEXT DECISION,
+registered: the remaining seams (the allocation phase, the
+emission walk) share a dozen top-level locals the emission
+references bare — extracting them needs a CONTEXT STRUCT (base/
+ivs/sel/slot_needs/known/has_div bundled, the emission's
+references rewritten s/sel\./ctx.sel\./) — a design decision to
+make deliberately (the same disease the ledger names for
+lower/check's ck/lw threads), not a late-night cut.
