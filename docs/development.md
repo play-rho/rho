@@ -835,6 +835,17 @@ one distinct decl) rather than pick by order — its own row,
 needing its own diag fixture; the sentinel guard makes every
 future flip a loud refusal instead of a segfault.
 
+**Boot's over-2k list emptied the same window** (2026-11-06,
+evening): checktest.c 3,218 → 849 + checktest_wr5.c 2,385 —
+the file-fixture white-box family (the W.R5 guard passes with
+their fuzz twins, the frame-slot and cmp-steps rows,
+pattern-shadow, the shared sh/write_file/next harness) cut at
+a pure seam; the fifteen roster seats lost static and ride
+selftest.h's split block — the check_suite table in
+checktest.c still names every row. Every source file on both
+sides now stands under the 2,000 law except the two measured
+SCC walls (lower.rho, check/lib.rho).
+
 **The boot C side followed the same hour** (session 127):
 interp.c 2,689 → 1,379 + interp_host.c 624 + interp_load.c 692 —
 the WASI host family through the NEW interp_i.h seam (the C

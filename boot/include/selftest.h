@@ -33,6 +33,23 @@ int selftest_main(void);   // process exit code: 0 all green, 1 failure
 Suite util_suite(void);
 Suite ty_suite(void);
 Suite diag_suite(void);
+// ---- the checktest split (2026-11-06): the wr5 file-fixture seats ---
+void for_access_check_free(void);
+void while_guard_check_free(void);
+void while_guard_fuzz(void);
+void while_signed_check_free(void);
+void while_signed_guard_fuzz(void);
+void while_snapshot_check_free(void);
+void while_snapshot_guard_fuzz(void);
+void if_guard_check_free(void);
+void if_guard_fuzz(void);
+void const_width_check_free(void);
+void const_width_fuzz(void);
+void comptime_width_fuzz(void);
+void pattern_shadow_keeps_check(void);
+void frame_slot_check_free(void);
+void cmp_steps_on_demand(void);
+
 Suite cli_suite(void);
 Suite lex_suite(void);
 Suite parse_suite(void);

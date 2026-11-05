@@ -120,21 +120,6 @@ carry the reason (boot-internal assertion, corpus-covered).
 | check | set_overrides | facade:"--set overrides root consts, range-checked" | check_src_set over the same in-memory surface |
 | check | dead_branch_pruning | facade:"dead branches prune before checking" |  |
 | check | advisories_warn_not_refuse | facade:"diag errors are visible, warnings are not fatal" | D7b left this row unmarked; tests/lang/lints_test rides both runners |
-| check | for_access_check_free | facade:"W.R5: the for desugar's own access carries no bounds check" | W.R5 cut 1 left this row unmarked |
-| check | cmp_steps_on_demand | skip: boot-only cut (W.R4 T2) — the mirror registers cmp steps at its == lowering sites by construction; behavior rides the corpus eq/hash family through superdiff |  |
-| check | while_guard_check_free | facade:"W.R5 cut 2: a while len-guard proves the prefix's accesses" | the drop/keep pins; the signed-idiom row flipped free by cut 3 |
-| check | while_signed_check_free | facade:"W.R5 cut 3: the signed idiom proves through the sign induction" | the drop/keep matrix; mirrored row in the same battery file |
-| check | while_guard_fuzz | skip: boot-internal twin differential at the CLI level (len(s) vs len(s) + 0 through rho run); the self side rides the battery cut-2 row |  |
-| check | while_signed_guard_fuzz | skip: boot-internal twin differential at the CLI level (len(s) as i32 vs len(s) as i32 + 0 through rho run); the self side rides the corpus's 98 signed sites through superdiff |  |
-| check | while_snapshot_check_free | facade:"W.R5 cut 4: a snapshot let n = len(s) proves like the call form" | the drop/keep matrix; mirrored row in the same battery file |
-| check | while_snapshot_guard_fuzz | skip: boot-internal twin differential at the CLI level (let n = len(s) vs let n = len(s) + 0 through rho run); the self side rides the corpus's 33 snapshot sites through superdiff |  |
-| check | if_guard_check_free | facade:"W.R5 cut 5: an if len-guard proves its branch, the sign rides the enclosing while" | the drop/keep matrix + the run behavior; mirrored row in the same battery file |
-| check | if_guard_fuzz | skip: boot-internal twin differential at the CLI level (if i < len(p) as i32 vs if i < len(p) as i32 + 0 through rho run); the self side rides the battery cut-5 row |  |
-| check | pattern_shadow_keeps_check | facade:"defect 86: a pattern binding of a tracked name never forges a proof" | the drop/keep matrix + the trap/run behavior; mirrored row in the same battery file |
-| check | const_width_check_free | facade:"W.R5 cut 6: const-width windows prove their constant-index accesses" | the drop/keep matrix + the run behavior; mirrored rows in the same battery file |
-| check | const_width_fuzz | skip: boot-internal twin differential at the CLI level (make([]i32, W, F) vs W + 0 through rho run); the self side rides the battery cut-6 rows |  |
-| check | comptime_width_fuzz | skip: boot-internal twin differential at the CLI level (the folded comptime-if vs the same values through fn params, rho run); the self side rides tests/params/comptime_width_test.rho under both runners (legs 2 + 2d) |  |
-| check | frame_slot_check_free | skip: boot-side of W.R3 (the frame-slot emitter law); the self side is the escape IR pass, pinned by the battery's cut-1/cut-2 rows |  |
 | wasm | roundtrip_add | facade:"wasm roundtrip: add(i32, i32) through writer, loader, executor" |  |
 | wasm | loop_factorial | facade:"wasm roundtrip: an iterative factorial through a loop" |  |
 | wasm | wasi_hello | facade:"wasm wasi: fd_write captures, proc_exit stops" |  |
