@@ -632,6 +632,20 @@ Every cut: same-total relocation (the wr5 class) or inert, the
 seed and seed.self canaries byte-identical throughout, its
 batteries green, fmt fixpoint on every touched file.
 
+**Cuts seven and eight closed the backlog whole** (same
+window): zz_native_demo_bodies (the demo driver's 26 body
+builders out; the smoke's contract is the driver's OUTPUT and
+108,217 lines compared byte-identical) and battery_native_v7
+(the five N1.d2 debug rows, session 104's band convention,
+36/36 + 5/5). THE BACKLOG'S CLOSE-OUT MEASURE: the rho tree now
+carries exactly the six REGISTERED walls over the 2,000 law —
+lower 14,846, check/lib 7,004, amd64_isel 4,996, arm64_isel
+4,824, par 4,517, iselh_sel 2,321 (all giant-fn/SCC shape, the
+staged-modernization wave's own register) — every other rho
+file under the law. The boot side keeps check_stmt.c 5,427
+(registered), checktest.c 3,218 (test driver), interp.c 2,689
+and emit.c 2,138 — C-side cuts for a later window.
+
 **The wave's first three cuts flew the same night** (the method
 proven on both twins): isel_precheck_amd64 (499 ln) and
 isel_intervals_amd64 (435) out of isel_one_amd64, then the arm64

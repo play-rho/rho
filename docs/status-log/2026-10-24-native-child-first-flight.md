@@ -106,6 +106,16 @@ The window's next four cuts, each its own commit, all green:
   front 54/54, both canaries byte-identical, same-total
   relocation throughout (fe43fc14 at 4,651,715).
 
+Cuts seven (81695fa) and eight (f0e2887) closed the backlog
+WHOLE: zz_native_demo_bodies (2,624 → 1,468 + 1,254; the smoke
+contract proved by 108,217 output lines byte-identical) and
+battery_native_v7 (2,067 → 1,709 + 519; 36/36 + 5/5). The
+close-out measure: the rho tree now carries exactly the six
+REGISTERED walls over the law — every other rho file under it;
+the nine unregistered files the re-measure named are all
+repaid, in one window, eight cuts, each its own commit with
+its witnesses green.
+
 The seam map (registered session 125, development.md §"session
 125") resolved in one window. FIVE pure-move cuts, each its own
 commit with its batteries green:
