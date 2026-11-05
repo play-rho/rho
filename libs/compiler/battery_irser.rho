@@ -4,6 +4,9 @@
 // battery_ir at landing (the parent file's interpreted pool was
 // at the memory cliff; the rows are independent processes by the
 // gate's own law).
+use par_skip;
+use par_mint;
+use par_types;
 use std.collections.Vec;
 use driver;
 use modsys;
@@ -40,7 +43,7 @@ use driver.IncCons;
 use driver.IncCal;
 use driver.IncEdges;
 use par;
-use par.IncRow;
+use par_types.IncRow;
 use std.io;
 use std.hash.fnv1a64;
 test "irser: the IR codec round-trips a fn exercising every op shape (the fork-parallel build's wave-1 channel)" {
@@ -330,9 +333,9 @@ test "irser: the I-1 store record round-trips a real fixture item (the mint's bu
   let inh0 = driver.inc_inh_of(p0, ls, wb0, sb0, cb0);
   // the consult rows from the lower's own log, the callee rows
   // from the fragment — through the mint's own pub builders
-  let cmap0 = par.inc_cal_map(ck);
-  let cons0 = par.inc_cons_rows(ls.consults, ls, es);
-  let cal0 = par.inc_cal_rows(p0, cmap0);
+  let cmap0 = par_mint.inc_cal_map(ck);
+  let cons0 = par_mint.inc_cons_rows(ls.consults, ls, es);
+  let cal0 = par_mint.inc_cal_rows(p0, cmap0);
   let re0 = inc_rt_check(0, p0, w0, s0, c0, e0, inh0, cons0, cal0);
   if re0 != "" {
     panic(re0);
@@ -426,9 +429,9 @@ test "irser: the I-2 warm stream round-trips a real fixture (mint, gated read, r
   // REPLAYED digest, and the store must rebuild exactly it
   let mut lsw = ir.assign_layouts(ck);
   let mut esw = ir.assign_es(ck);
-  par.par_warm_replay(ck, mut lsw, mut esw, 1, wds, sds, cds, eds);
-  let witness = par.inc_tables_digest(lsw, esw);
-  par.inc_warm_mint(ck, 1, items, wds, sds, cds, eds, witness);
+  par_mint.par_warm_replay(ck, mut lsw, mut esw, 1, wds, sds, cds, eds);
+  let witness = par_mint.inc_tables_digest(lsw, esw);
+  par_mint.inc_warm_mint(ck, 1, items, wds, sds, cds, eds, witness);
   // the gated read + the shared replay over a fresh base
   let ck2 = inc_checked("tests/eq/hash_law_test.rho");
   let items2 = par.par_items(ck2);
@@ -448,15 +451,15 @@ test "irser: the I-2 warm stream round-trips a real fixture (mint, gated read, r
       zi = zi + 1;
     }
   };
-  let hit = par.inc_warm_try(ck2, 1, items2, mut wds2, mut sds2, mut cds2, mut eds2);
+  let hit = par_mint.inc_warm_try(ck2, 1, items2, mut wds2, mut sds2, mut cds2, mut eds2);
   if hit == 0 {
     panic("the gated read missed a freshly minted store");
   }
   if hit != witness {
     panic("the stored warm digest is not the witness digest");
   }
-  par.par_warm_replay(ck2, mut ls2, mut es2, 1, wds2, sds2, cds2, eds2);
-  if par.inc_tables_digest(ls2, es2) != witness {
+  par_mint.par_warm_replay(ck2, mut ls2, mut es2, 1, wds2, sds2, cds2, eds2);
+  if par_mint.inc_tables_digest(ls2, es2) != witness {
     panic("the replayed tables' digest drifted from the witness");
   }
   // the streams themselves must round-trip whole: every ordinal's
@@ -473,7 +476,7 @@ test "irser: the I-2 warm stream round-trips a real fixture (mint, gated read, r
     }
   };
   // negative: a wrong stride refuses
-  let hit2 = par.inc_warm_try(ck2, 2, items2, mut wds2, mut sds2, mut cds2, mut eds2);
+  let hit2 = par_mint.inc_warm_try(ck2, 2, items2, mut wds2, mut sds2, mut cds2, mut eds2);
   if hit2 != 0 {
     panic("a wrong stride hit the store");
   }
@@ -481,7 +484,7 @@ test "irser: the I-2 warm stream round-trips a real fixture (mint, gated read, r
   // road at check time — the tables are road-shaped)
   let mut ck2r = ck2;
   ck2r.road = 3;
-  let hitr = par.inc_warm_try(ck2r, 1, items2, mut wds2, mut sds2, mut cds2, mut eds2);
+  let hitr = par_mint.inc_warm_try(ck2r, 1, items2, mut wds2, mut sds2, mut cds2, mut eds2);
   ck2r.road = 0;
   if hitr != 0 {
     panic("a wrong road hit the store");
@@ -496,7 +499,7 @@ test "irser: the I-2 warm stream round-trips a real fixture (mint, gated read, r
       let w0 = io.write_file("build/inc2_variant.rho", txt);
       let ckv = inc_checked("build/inc2_variant.rho");
       let itemsv = par.par_items(ckv);
-      let hitv = par.inc_warm_try(ckv, 1, itemsv, mut wds2, mut sds2, mut cds2, mut eds2);
+      let hitv = par_mint.inc_warm_try(ckv, 1, itemsv, mut wds2, mut sds2, mut cds2, mut eds2);
       if hitv != 0 {
         panic("a drifted graph hit the store");
       }
@@ -520,26 +523,26 @@ test "irser: the I-2 warm stream round-trips a real fixture (mint, gated read, r
       }
       let bv = bs.items();
       let w1 = io.write_file("build/inc/warm", str_from_bytes(bv, bs.len() as i32));
-      let hitc = par.inc_warm_try(ck2, 1, items2, mut wds2, mut sds2, mut cds2, mut eds2);
+      let hitc = par_mint.inc_warm_try(ck2, 1, items2, mut wds2, mut sds2, mut cds2, mut eds2);
       if hitc != 0 {
         panic("a corrupt body hit the store");
       }
       // negative: a truncated tail refuses (the body-len fence)
       let w2 = io.write_file("build/inc/warm", wtxt[0..len(wtxt) as usize - 4]);
-      let hitt = par.inc_warm_try(ck2, 1, items2, mut wds2, mut sds2, mut cds2, mut eds2);
+      let hitt = par_mint.inc_warm_try(ck2, 1, items2, mut wds2, mut sds2, mut cds2, mut eds2);
       if hitt != 0 {
         panic("a truncated store hit");
       }
       // negative: an empty store refuses
       let w3 = io.write_file("build/inc/warm", "");
-      let hitz = par.inc_warm_try(ck2, 1, items2, mut wds2, mut sds2, mut cds2, mut eds2);
+      let hitz = par_mint.inc_warm_try(ck2, 1, items2, mut wds2, mut sds2, mut cds2, mut eds2);
       if hitz != 0 {
         panic("an empty store hit");
       }
     },
   }
   // leave the store coherent (a clean re-mint of the witness)
-  par.inc_warm_mint(ck, 1, items, wds, sds, cds, eds, witness);
+  par_mint.inc_warm_mint(ck, 1, items, wds, sds, cds, eds, witness);
 }
 test "irser: the rewrite sidecar round-trips (post-rewrite fns + per-call literals)" {
   // I-4 cut 1's own codec row: build + scan + rebuild
@@ -853,17 +856,17 @@ test "irser: the manifest row round-trips its edge lists (I-5 cut 1: schema 2, o
   let mut rows: Vec[IncRow] = Vec.default();
   rows.push(IncRow { nkey: "tests/eq/hash_law_test.rho.main", sdig: 42, rpath: "build/inc/rec_deadbeef", rsum: 7, sname: "main", planes: planes0, ldig: 9, touched: touched0, ordn: 7, edges: edges0, fdigs: fdigs0, lits: lits0, flags: flags0, eqs: eqs0, hsh: hsh0 });
   rows.push(IncRow { nkey: "empty", sdig: 1, rpath: "rec_x", rsum: 2, sname: "e", planes: Vec.default(), ldig: 3, touched: Vec.default(), ordn: 0, edges: Vec.default(), fdigs: Vec.default(), lits: Vec.default(), flags: Vec.default(), eqs: Vec.default(), hsh: Vec.default() });
-  let body = par.inc_manifest_body(4, 111, 222, 333, rows);
+  let body = par_mint.inc_manifest_body(4, 111, 222, 333, rows);
   let fenced = driver.fence_build(body);
   let fv = fenced.items();
   let txt = str_from_bytes(fv, fenced.len() as i32);
-  let back = par.inc_manifest_parse(txt);
+  let back = par_skip.inc_manifest_parse(txt);
   if back.len() != 2 {
     panic("row count " + format("{}", back.len() as i64));
   }
   // schema 7: the mint's coarse rides the header (the sweep's
   // old-side anchor) — the peek walk reads it back alone
-  if par.inc_manifest_coarse(txt) != 333 {
+  if par_skip.inc_manifest_coarse(txt) != 333 {
     panic("manifest coarse drifted");
   }
   let b0 = back.get(0).get();
@@ -990,19 +993,19 @@ test "irser: the manifest row round-trips its edge lists (I-5 cut 1: schema 2, o
     }
     bs.set(4, bs.get(4).get() ^ 1);
     let bsv = bs.items();
-    if par.inc_manifest_parse(str_from_bytes(bsv, bs.len() as i32)).len() != 0 {
+    if par_skip.inc_manifest_parse(str_from_bytes(bsv, bs.len() as i32)).len() != 0 {
       panic("a flipped schema byte parsed");
     }
     bs.set(4, bs.get(4).get() ^ 1);
     bs.set(20, bs.get(20).get() ^ 1);
     let bsv2 = bs.items();
-    if par.inc_manifest_parse(str_from_bytes(bsv2, bs.len() as i32)).len() != 0 {
+    if par_skip.inc_manifest_parse(str_from_bytes(bsv2, bs.len() as i32)).len() != 0 {
       panic("a rotten fence parsed");
     }
     bs.set(20, bs.get(20).get() ^ 1);
     bs.pop();
     let bsv3 = bs.items();
-    if par.inc_manifest_parse(str_from_bytes(bsv3, bs.len() as i32)).len() != 0 {
+    if par_skip.inc_manifest_parse(str_from_bytes(bsv3, bs.len() as i32)).len() != 0 {
       panic("a truncated tail parsed");
     }
   }
@@ -1032,9 +1035,9 @@ test "irser: the record's SKIP-SCAN (I-5 cut 3: a sidecar-hit ordinal's supersed
   let sb0 = ls.slice_elems.len() as u32;
   let cb0 = ls.cmp_keys.len() as u32;
   let inh0 = driver.inc_inh_of(p0, ls, wb0, sb0, cb0);
-  let cmap0 = par.inc_cal_map(ck);
-  let cons0 = par.inc_cons_rows(ls.consults, ls, es);
-  let cal0 = par.inc_cal_rows(p0, cmap0);
+  let cmap0 = par_mint.inc_cal_map(ck);
+  let cons0 = par_mint.inc_cons_rows(ls.consults, ls, es);
+  let cal0 = par_mint.inc_cal_rows(p0, cmap0);
   let rb = driver.inc_rec_build(7, p0, w0, s0, c0, e0, inh0, cons0, cal0);
   let rv = rb.items();
   let rs = str_from_bytes(rv, rb.len() as i32);

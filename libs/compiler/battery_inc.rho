@@ -32,10 +32,13 @@ use ir.EDelta;
 use driver;
 use driver.IncInh;
 use par;
-use par.ParItem;
-use par.IncRow;
-use par.ParW1Out;
-use par.SrcCache;
+use par_types;
+use par_mint;
+use par_skip;
+use par_types.ParItem;
+use par_types.IncRow;
+use par_types.ParW1Out;
+use par_types.SrcCache;
 use vtag.INC_VTAG;
 use ckcache.fnv_of_text;
 use std.hash.fnv1a64;
@@ -146,12 +149,12 @@ fn inc_warm_rebuild(ck: Ck, items: Vec[ParItem], mut ls: Layouts, mut es: Vec[EL
     eds.push(Vec.default());
     zi = zi + 1;
   }
-  let hit = par.inc_warm_try(ck, 1, items, mut wds, mut sds, mut cds, mut eds);
+  let hit = par_mint.inc_warm_try(ck, 1, items, mut wds, mut sds, mut cds, mut eds);
   if hit == 0 {
     panic("the gated warm read missed the store the witness mints");
   }
-  par.par_warm_replay(ck, mut ls, mut es, 1, wds, sds, cds, eds);
-  if par.inc_tables_digest(ls, es) != hit {
+  par_mint.par_warm_replay(ck, mut ls, mut es, 1, wds, sds, cds, eds);
+  if par_mint.inc_tables_digest(ls, es) != hit {
     panic("the rebuilt tables drifted from the stored warm digest");
   }
   return hit;
@@ -216,9 +219,9 @@ fn inc_witness(ck: Ck, items: Vec[ParItem], mut ls: Layouts, mut es: Vec[ELay], 
   }
   let mut lsw = ir.assign_layouts(ck);
   let mut esw = ir.assign_es(ck);
-  par.par_warm_replay(ck, mut lsw, mut esw, 1, wds, sds, cds, eds);
-  let warm = par.inc_tables_digest(lsw, esw);
-  par.inc_warm_mint(ck, 1, items, wds, sds, cds, eds, warm);
+  par_mint.par_warm_replay(ck, mut lsw, mut esw, 1, wds, sds, cds, eds);
+  let warm = par_mint.inc_tables_digest(lsw, esw);
+  par_mint.inc_warm_mint(ck, 1, items, wds, sds, cds, eds, warm);
   return warm;
 }
 // the wave-1 mint walk against the GIVEN (rebuilt warm) tables:
@@ -288,7 +291,7 @@ fn inc_wave1(ck: Ck, items: Vec[ParItem], ls: Layouts, es: Vec[ELay], mut wds: V
 }
 test "inc: the witness walk persists the warm store (the I-2 shape, condensed)" {
   let ck = inc_checked("tests/eq/hash_law_test.rho");
-  let cmap = par.inc_cal_map(ck);
+  let cmap = par_mint.inc_cal_map(ck);
   let items = par.par_items(ck);
   let mut ls = ir.assign_layouts(ck);
   let mut es = ir.assign_es(ck);
@@ -321,7 +324,7 @@ test "inc: the warm identity probe reads the stored digest ungated (I-6)" {
   if warm == 0 {
     panic("the witness digest is zero");
   }
-  if par.inc_warm_digest_stored() != warm {
+  if par_mint.inc_warm_digest_stored() != warm {
     panic("the probe drifted from the minted digest");
   }
   let orig = match io.read_file("build/inc/warm") {
@@ -346,20 +349,20 @@ test "inc: the warm identity probe reads the stored digest ungated (I-6)" {
     }
     let bv = bs.items();
     let _ = io.write_file("build/inc/warm", str_from_bytes(bv, bs.len() as i32));
-    if par.inc_warm_digest_stored() != 0 {
+    if par_mint.inc_warm_digest_stored() != 0 {
       panic("a rotten warm body testified");
     }
   };
   // the empty arm: no store answers 0
   {
     let _ = io.write_file("build/inc/warm", "");
-    if par.inc_warm_digest_stored() != 0 {
+    if par_mint.inc_warm_digest_stored() != 0 {
       panic("an empty warm store testified");
     }
   };
   // the restore arm: recovery, and the store left coherent
   let _ = io.write_file("build/inc/warm", orig);
-  if par.inc_warm_digest_stored() != warm {
+  if par_mint.inc_warm_digest_stored() != warm {
     panic("the restored probe drifted from the minted digest");
   }
 }
@@ -426,8 +429,8 @@ test "inc: the wave seats pre-fill per item and refuse per item (I-7)" {
   if warm == 0 {
     panic("the witness digest is zero");
   }
-  let coarse = par.inc_interface_digest(ck);
-  let wrote = par.inc_wave_seats_mint(items, coarse, wds, sds, cds, eds);
+  let coarse = par_mint.inc_interface_digest(ck);
+  let wrote = par_mint.inc_wave_seats_mint(items, coarse, wds, sds, cds, eds);
   if wrote != items.len() as i32 {
     panic("the seats minted " + format("{}", wrote as i64) + " of " + format("{}", items.len() as i64));
   }
@@ -448,7 +451,7 @@ test "inc: the wave seats pre-fill per item and refuse per item (I-7)" {
   let eds2: Vec[Vec[EDelta]] = Vec.default();
   let mut mask: Vec[i32] = Vec.default();
   let _pz = seat_presize(items.len(), mut wds2, mut sds2, mut cds2, mut eds2);
-  let pre = par.inc_wave_seats_try(items, coarse, mut wds2, mut sds2, mut cds2, mut eds2, mut mask);
+  let pre = par_mint.inc_wave_seats_try(items, coarse, mut wds2, mut sds2, mut cds2, mut eds2, mut mask);
   if pre != items.len() as i32 {
     panic("the full pre-fill answered " + format("{}", pre as i64));
   }
@@ -466,7 +469,7 @@ test "inc: the wave seats pre-fill per item and refuse per item (I-7)" {
   };
   // the granularity arm: one seat file removed
   let mut cache0 = SrcCache { path: "", text: "" };
-  let p0 = par.inc_item_seat_path(mut cache0, items.get(0).get(), coarse);
+  let p0 = par_mint.inc_item_seat_path(mut cache0, items.get(0).get(), coarse);
   let orig0 = match io.read_file(p0) {
     Result.Err(e) => {
       panic("the minted seat is absent: " + e);
@@ -482,7 +485,7 @@ test "inc: the wave seats pre-fill per item and refuse per item (I-7)" {
   let eds3: Vec[Vec[EDelta]] = Vec.default();
   let mut mask3: Vec[i32] = Vec.default();
   let _pz3 = seat_presize(items.len(), mut wds3, mut sds3, mut cds3, mut eds3);
-  let pre3 = par.inc_wave_seats_try(items, coarse, mut wds3, mut sds3, mut cds3, mut eds3, mut mask3);
+  let pre3 = par_mint.inc_wave_seats_try(items, coarse, mut wds3, mut sds3, mut cds3, mut eds3, mut mask3);
   if pre3 != items.len() as i32 - 1 {
     panic("the removal arm pre-filled " + format("{}", pre3 as i64) + " (want N-1)");
   }
@@ -510,7 +513,7 @@ test "inc: the wave seats pre-fill per item and refuse per item (I-7)" {
     let eds4: Vec[Vec[EDelta]] = Vec.default();
     let mut mask4: Vec[i32] = Vec.default();
     let _pz4 = seat_presize(items.len(), mut wds4, mut sds4, mut cds4, mut eds4);
-    let pre4 = par.inc_wave_seats_try(items, coarse, mut wds4, mut sds4, mut cds4, mut eds4, mut mask4);
+    let pre4 = par_mint.inc_wave_seats_try(items, coarse, mut wds4, mut sds4, mut cds4, mut eds4, mut mask4);
     if pre4 != items.len() as i32 - 1 {
       panic("the rot arm pre-filled " + format("{}", pre4 as i64) + " (want N-1)");
     }
@@ -523,7 +526,7 @@ test "inc: the wave seats pre-fill per item and refuse per item (I-7)" {
   let eds5: Vec[Vec[EDelta]] = Vec.default();
   let mut mask5: Vec[i32] = Vec.default();
   let _pz5 = seat_presize(items.len(), mut wds5, mut sds5, mut cds5, mut eds5);
-  let pre5 = par.inc_wave_seats_try(items, coarse, mut wds5, mut sds5, mut cds5, mut eds5, mut mask5);
+  let pre5 = par_mint.inc_wave_seats_try(items, coarse, mut wds5, mut sds5, mut cds5, mut eds5, mut mask5);
   if pre5 != items.len() as i32 {
     panic("the restored store pre-filled " + format("{}", pre5 as i64));
   }
@@ -538,7 +541,7 @@ test "inc: the wave seats pre-fill per item and refuse per item (I-7)" {
   let eds6: Vec[Vec[EDelta]] = Vec.default();
   let mut mask6: Vec[i32] = Vec.default();
   let _pz6 = seat_presize(items.len(), mut wds6, mut sds6, mut cds6, mut eds6);
-  let pre6 = par.inc_wave_seats_try(items, coarse + 1, mut wds6, mut sds6, mut cds6, mut eds6, mut mask6);
+  let pre6 = par_mint.inc_wave_seats_try(items, coarse + 1, mut wds6, mut sds6, mut cds6, mut eds6, mut mask6);
   if pre6 != 0 {
     panic("a moved coarse still pre-filled " + format("{}", pre6 as i64) + " items");
   }
@@ -552,7 +555,7 @@ test "inc: the wave-1 mint persists one record per item plus the manifest" {
   // on the rebuilt warm digest with the rebuilt warm lens as the
   // fork-state bases — exactly what the gate verifies against
   let ck = inc_checked("tests/eq/hash_law_test.rho");
-  let cmap = par.inc_cal_map(ck);
+  let cmap = par_mint.inc_cal_map(ck);
   let items = par.par_items(ck);
   {
     let mut lsw = ir.assign_layouts(ck);
@@ -579,7 +582,7 @@ test "inc: the wave-1 mint persists one record per item plus the manifest" {
   let mut mcache = SrcCache { path: "", text: "" };
   let mut mi: usize = 0;
   while mi < items.len() {
-    let me = par.inc_mint_one(mut mcache, items, mi, pipeds.get(mi).get(), wds.get(mi).get(), sds.get(mi).get(), cds.get(mi).get(), eds.get(mi).get(), klss.get(mi).get(), ls, es, wb, sb, cb, warm, cmap, mut rows);
+    let me = par_mint.inc_mint_one(mut mcache, items, mi, pipeds.get(mi).get(), wds.get(mi).get(), sds.get(mi).get(), cds.get(mi).get(), eds.get(mi).get(), klss.get(mi).get(), ls, es, wb, sb, cb, warm, cmap, mut rows);
     if me != "" {
       panic(me);
     }
@@ -588,7 +591,7 @@ test "inc: the wave-1 mint persists one record per item plus the manifest" {
   if rows.len() != items.len() {
     panic("rows " + format("{}", rows.len() as i64));
   }
-  par.inc_manifest(1, warm, par.inc_tables_digest(ls, es), par.inc_interface_digest(ck), rows);
+  par_mint.inc_manifest(1, warm, par_mint.inc_tables_digest(ls, es), par_mint.inc_interface_digest(ck), rows);
   // the fence: one minted record reads back checksum-clean
   match io.read_file(rows.get(0).get().rpath) {
     Result.Err(e) => {
@@ -609,7 +612,7 @@ test "inc: the gated read resolves every item (the decoded fragment is the mint'
   // and the LAST item's decoded fragment re-serializes to a
   // fresh lower's bytes against the same tables
   let ck = inc_checked("tests/eq/hash_law_test.rho");
-  let cmap = par.inc_cal_map(ck);
+  let cmap = par_mint.inc_cal_map(ck);
   let items = par.par_items(ck);
   {
     let mut lsw = ir.assign_layouts(ck);
@@ -637,20 +640,20 @@ test "inc: the gated read resolves every item (the decoded fragment is the mint'
     let mut mcachem = SrcCache { path: "", text: "" };
     let mut mi: usize = 0;
     while mi < items.len() {
-      let me = par.inc_mint_one(mut mcachem, items, mi, pipedm.get(mi).get(), wdsm.get(mi).get(), sdsm.get(mi).get(), cdsm.get(mi).get(), edsm.get(mi).get(), klsm.get(mi).get(), lsm, esm, wbm, sbm, cbm, wm, cmap, mut rowsm);
+      let me = par_mint.inc_mint_one(mut mcachem, items, mi, pipedm.get(mi).get(), wdsm.get(mi).get(), sdsm.get(mi).get(), cdsm.get(mi).get(), edsm.get(mi).get(), klsm.get(mi).get(), lsm, esm, wbm, sbm, cbm, wm, cmap, mut rowsm);
       if me != "" {
         panic(me);
       }
       mi = mi + 1;
     }
-    par.inc_manifest(1, wm, par.inc_tables_digest(lsm, esm), par.inc_interface_digest(ck), rowsm);
+    par_mint.inc_manifest(1, wm, par_mint.inc_tables_digest(lsm, esm), par_mint.inc_interface_digest(ck), rowsm);
   };
   let mut ls = ir.assign_layouts(ck);
   let mut es = ir.assign_es(ck);
   let warm = inc_warm_rebuild(ck, items, mut ls, mut es);
   let mut skip: Vec[i32] = Vec.default();
   let mut w1o = inc_w1o(items);
-  let nhit = par.inc_frag_try(items, warm, ls, es, cmap, mut w1o, mut skip, 1, 0);
+  let nhit = par_skip.inc_frag_try(items, warm, ls, es, cmap, mut w1o, mut skip, 1, 0);
   if nhit != items.len() as i32 {
     panic("hits " + format("{}", nhit as i64) + " of " + format("{}", items.len() as i64));
   }
@@ -702,7 +705,7 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
   // hit, and the healed record hits again; a corrupt manifest
   // fence is the whole-store miss. The store is left coherent
   let ck = inc_checked("tests/eq/hash_law_test.rho");
-  let cmap = par.inc_cal_map(ck);
+  let cmap = par_mint.inc_cal_map(ck);
   let items = par.par_items(ck);
   {
     let mut lsw = ir.assign_layouts(ck);
@@ -730,20 +733,20 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
     let mut mcachem = SrcCache { path: "", text: "" };
     let mut mi: usize = 0;
     while mi < items.len() {
-      let me = par.inc_mint_one(mut mcachem, items, mi, pipedm.get(mi).get(), wdsm.get(mi).get(), sdsm.get(mi).get(), cdsm.get(mi).get(), edsm.get(mi).get(), klsm.get(mi).get(), lsm, esm, wbm, sbm, cbm, wm, cmap, mut rowsm);
+      let me = par_mint.inc_mint_one(mut mcachem, items, mi, pipedm.get(mi).get(), wdsm.get(mi).get(), sdsm.get(mi).get(), cdsm.get(mi).get(), edsm.get(mi).get(), klsm.get(mi).get(), lsm, esm, wbm, sbm, cbm, wm, cmap, mut rowsm);
       if me != "" {
         panic(me);
       }
       mi = mi + 1;
     }
-    par.inc_manifest(1, wm, par.inc_tables_digest(lsm, esm), par.inc_interface_digest(ck), rowsm);
+    par_mint.inc_manifest(1, wm, par_mint.inc_tables_digest(lsm, esm), par_mint.inc_interface_digest(ck), rowsm);
   };
   let mut ls = ir.assign_layouts(ck);
   let mut es = ir.assign_es(ck);
   let warm = inc_warm_rebuild(ck, items, mut ls, mut es);
   // a drifted warm digest: zero hits
   let mut skipb: Vec[i32] = Vec.default();
-  if par.inc_frag_try(items, warm + 1, ls, es, cmap, mut inc_w1o(items), mut skipb, 1, 0) != 0 {
+  if par_skip.inc_frag_try(items, warm + 1, ls, es, cmap, mut inc_w1o(items), mut skipb, 1, 0) != 0 {
     panic("a drifted warm digest hit the store");
   }
   // the first item's record path, recomputed from its content
@@ -751,14 +754,14 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
   let it0 = items.get(0).get();
   let nkey = ir.ir_fn_name(it0.m, it0.d);
   let dcache = SrcCache { path: "", text: "" };
-  let sdig = par.inc_src_digest(mut dcache, it0);
+  let sdig = par_types.inc_src_digest(mut dcache, it0);
   let mut kb: Vec[u8] = Vec.default();
   driver.ser_str(mut kb, nkey);
   driver.ser_u64(mut kb, sdig);
   driver.ser_u64(mut kb, INC_VTAG);
   driver.ser_u64(mut kb, warm);
   let kv = kb.items();
-  let rpath = "build/inc/rec_" + par.inc_hex16(fnv1a64(kv));
+  let rpath = "build/inc/rec_" + par_types.inc_hex16(fnv1a64(kv));
   match io.read_file(rpath) {
     Result.Err(e) => {
       panic("record read: " + e);
@@ -778,7 +781,7 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
       let bv = bs.items();
       let wv1 = io.write_file(rpath, str_from_bytes(bv, bs.len() as i32));
       let mut skipc: Vec[i32] = Vec.default();
-      let nhitc = par.inc_frag_try(items, warm, ls, es, cmap, mut inc_w1o(items), mut skipc, 1, 0);
+      let nhitc = par_skip.inc_frag_try(items, warm, ls, es, cmap, mut inc_w1o(items), mut skipc, 1, 0);
       if nhitc != items.len() as i32 - 1 {
         panic("corrupt hits " + format("{}", nhitc as i64));
       }
@@ -788,7 +791,7 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
       // heal: the full hit again
       let wv2 = io.write_file(rpath, rtxt);
       let mut skipd: Vec[i32] = Vec.default();
-      if par.inc_frag_try(items, warm, ls, es, cmap, mut inc_w1o(items), mut skipd, 1, 0) != items.len() as i32 {
+      if par_skip.inc_frag_try(items, warm, ls, es, cmap, mut inc_w1o(items), mut skipd, 1, 0) != items.len() as i32 {
         panic("the healed record still missed");
       }
     },
@@ -812,7 +815,7 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
       let bv2 = bs2.items();
       let wv3 = io.write_file("build/inc/manifest", str_from_bytes(bv2, bs2.len() as i32));
       let mut skipe: Vec[i32] = Vec.default();
-      if par.inc_frag_try(items, warm, ls, es, cmap, mut inc_w1o(items), mut skipe, 1, 0) != 0 {
+      if par_skip.inc_frag_try(items, warm, ls, es, cmap, mut inc_w1o(items), mut skipe, 1, 0) != 0 {
         panic("a corrupt manifest hit the store");
       }
       let wv4 = io.write_file("build/inc/manifest", mtxt);
@@ -829,7 +832,7 @@ test "inc: the rewrite sidecar's read belt (ride, rot, count drift, the seat gat
   // left coherent (a stale sidecar under a live key would poison
   // a later real build of the same fixture)
   let ck = inc_checked("tests/eq/hash_law_test.rho");
-  let cmap = par.inc_cal_map(ck);
+  let cmap = par_mint.inc_cal_map(ck);
   let items = par.par_items(ck);
   {
     let mut lsw = ir.assign_layouts(ck);
@@ -857,13 +860,13 @@ test "inc: the rewrite sidecar's read belt (ride, rot, count drift, the seat gat
     let mut mcachem = SrcCache { path: "", text: "" };
     let mut mi: usize = 0;
     while mi < items.len() {
-      let me = par.inc_mint_one(mut mcachem, items, mi, pipedm.get(mi).get(), wdsm.get(mi).get(), sdsm.get(mi).get(), cdsm.get(mi).get(), edsm.get(mi).get(), klsm.get(mi).get(), lsm, esm, wbm, sbm, cbm, wm, cmap, mut rowsm);
+      let me = par_mint.inc_mint_one(mut mcachem, items, mi, pipedm.get(mi).get(), wdsm.get(mi).get(), sdsm.get(mi).get(), cdsm.get(mi).get(), edsm.get(mi).get(), klsm.get(mi).get(), lsm, esm, wbm, sbm, cbm, wm, cmap, mut rowsm);
       if me != "" {
         panic(me);
       }
       mi = mi + 1;
     }
-    par.inc_manifest(1, wm, par.inc_tables_digest(lsm, esm), par.inc_interface_digest(ck), rowsm);
+    par_mint.inc_manifest(1, wm, par_mint.inc_tables_digest(lsm, esm), par_mint.inc_interface_digest(ck), rowsm);
   };
   let mut ls = ir.assign_layouts(ck);
   let mut es = ir.assign_es(ck);
@@ -878,7 +881,7 @@ test "inc: the rewrite sidecar's read belt (ride, rot, count drift, the seat gat
   let it0 = items.get(last).get();
   let nkey = ir.ir_fn_name(it0.m, it0.d);
   let dcache = SrcCache { path: "", text: "" };
-  let sdig = par.inc_src_digest(mut dcache, it0);
+  let sdig = par_types.inc_src_digest(mut dcache, it0);
   let mut kb: Vec[u8] = Vec.default();
   driver.ser_str(mut kb, nkey);
   driver.ser_u64(mut kb, sdig);
@@ -886,7 +889,7 @@ test "inc: the rewrite sidecar's read belt (ride, rot, count drift, the seat gat
   driver.ser_u64(mut kb, warm);
   driver.ser_u8(mut kb, 1);
   let kv = kb.items();
-  let rwpath = "build/inc/rw_" + par.inc_hex16(fnv1a64(kv));
+  let rwpath = "build/inc/rw_" + par_types.inc_hex16(fnv1a64(kv));
   let mut irows: Vec[IncInh] = Vec.default();
   irows.push(IncInh { kind: 0, key: "tests/inc/shape.rho.S", cdig: 7 });
   let rb = driver.rw_rec_build(body, lits, irows);
@@ -898,7 +901,7 @@ test "inc: the rewrite sidecar's read belt (ride, rot, count drift, the seat gat
   {
     let mut skipf: Vec[i32] = Vec.default();
     let mut w1of = inc_w1o(items);
-    if par.inc_frag_try(items, warm, ls, es, cmap, mut w1of, mut skipf, 1, 0) != items.len() as i32 {
+    if par_skip.inc_frag_try(items, warm, ls, es, cmap, mut w1of, mut skipf, 1, 0) != items.len() as i32 {
       panic("the records stopped hitting under the sidecar");
     }
     if skipf.get(last).get() != 1 {
@@ -936,7 +939,7 @@ test "inc: the rewrite sidecar's read belt (ride, rot, count drift, the seat gat
     let wv2 = io.write_file(rwpath, str_from_bytes(bv, bs.len() as i32));
     let mut skipg: Vec[i32] = Vec.default();
     let mut w1og = inc_w1o(items);
-    if par.inc_frag_try(items, warm, ls, es, cmap, mut w1og, mut skipg, 1, 0) != items.len() as i32 {
+    if par_skip.inc_frag_try(items, warm, ls, es, cmap, mut w1og, mut skipg, 1, 0) != items.len() as i32 {
       panic("a rotten sidecar gated the record (it must refuse silently)");
     }
     if w1og.rwfns.get(last).get().len() != 0 {
@@ -956,7 +959,7 @@ test "inc: the rewrite sidecar's read belt (ride, rot, count drift, the seat gat
     let wv3 = io.write_file(rwpath, str_from_bytes(rv2, rb2.len() as i32));
     let mut skiph: Vec[i32] = Vec.default();
     let mut w1oh = inc_w1o(items);
-    if par.inc_frag_try(items, warm, ls, es, cmap, mut w1oh, mut skiph, 1, 0) != items.len() as i32 {
+    if par_skip.inc_frag_try(items, warm, ls, es, cmap, mut w1oh, mut skiph, 1, 0) != items.len() as i32 {
       panic("a count-drifted sidecar gated the record");
     }
     if w1oh.rwfns.get(last).get().len() != 0 {
@@ -969,7 +972,7 @@ test "inc: the rewrite sidecar's read belt (ride, rot, count drift, the seat gat
     let wv4 = io.write_file(rwpath, rtxt);
     let mut skipi: Vec[i32] = Vec.default();
     let mut w1oi = inc_w1o(items);
-    if par.inc_frag_try(items, warm, ls, es, cmap, mut w1oi, mut skipi, 0, 0) != items.len() as i32 {
+    if par_skip.inc_frag_try(items, warm, ls, es, cmap, mut w1oi, mut skipi, 0, 0) != items.len() as i32 {
       panic("the seat gate gated the records (it must gate the sidecar only)");
     }
     if w1oi.rwfns.get(last).get().len() != 0 {
@@ -994,8 +997,8 @@ test "inc: the inheritance check names every drift (the gate's per-site belt)" {
   };
   let mkls = fn(ka: string, kb: string) -> Layouts {
     let mut l = ir.new_layouts();
-    l.walkers.push(Layout { key: ka, decl: par.par_dummy_node(""), home: par.par_dummy_module(""), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: 1, drop_m: Option.None, acts: Vec.default() });
-    l.walkers.push(Layout { key: kb, decl: par.par_dummy_node(""), home: par.par_dummy_module(""), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: 2, drop_m: Option.None, acts: Vec.default() });
+    l.walkers.push(Layout { key: ka, decl: par_types.par_dummy_node(""), home: par_types.par_dummy_module(""), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: 1, drop_m: Option.None, acts: Vec.default() });
+    l.walkers.push(Layout { key: kb, decl: par_types.par_dummy_node(""), home: par_types.par_dummy_module(""), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: 2, drop_m: Option.None, acts: Vec.default() });
     return l;
   };
   let mkv = fn(f: IrFunc) -> Vec[IrFunc] {
@@ -1101,11 +1104,11 @@ test "inc: the mint sweep retires the orphaned store rows (§4's law)" {
   rows_new.push(mkrow("sweep_probe_a", 100));
   // the plan's shape: the same-coarse arm retires exactly the
   // orphan's trio (order-stable: rec, wv, rw per row)
-  let plan = par.inc_sweep_plan(rows_old, cA, rows_new, cA);
+  let plan = par_mint.inc_sweep_plan(rows_old, cA, rows_new, cA);
   if plan.len() != 3 {
     panic("same-coarse plan is " + format("{}", plan.len() as i64) + " paths, not 3");
   }
-  let plan_all = par.inc_sweep_plan(rows_old, cA, Vec.default(), cA);
+  let plan_all = par_mint.inc_sweep_plan(rows_old, cA, Vec.default(), cA);
   if plan_all.len() != 6 {
     panic("empty-new plan is " + format("{}", plan_all.len() as i64) + " paths, not 6");
   }
@@ -1140,7 +1143,7 @@ test "inc: the mint sweep retires the orphaned store rows (§4's law)" {
   // the manifest rides the file road whole (schema 7): the old
   // mint writes, the read answers the rows, the peek the coarse,
   // the new mint supersedes
-  par.inc_manifest(1, 111, 222, cA, rows_old);
+  par_mint.inc_manifest(1, 111, 222, cA, rows_old);
   let old_txt = match io.read_file("build/inc/manifest") {
     Result.Ok(t) => {
       t
@@ -1149,13 +1152,13 @@ test "inc: the mint sweep retires the orphaned store rows (§4's law)" {
       panic("the old manifest did not read back");
     },
   };
-  let old_rows = par.inc_manifest_parse(old_txt);
-  if old_rows.len() != 2 || par.inc_manifest_coarse(old_txt) != cA {
+  let old_rows = par_skip.inc_manifest_parse(old_txt);
+  if old_rows.len() != 2 || par_skip.inc_manifest_coarse(old_txt) != cA {
     panic("schema-7 read drifted (" + format("{}", old_rows.len() as i64) + " rows)");
   }
-  par.inc_manifest(1, 333, 444, cA, rows_new);
+  par_mint.inc_manifest(1, 333, 444, cA, rows_new);
   // THE SWEEP: only the orphan's record exists — one removal
-  let swept = par.inc_store_sweep(old_rows, cA, rows_new, cA);
+  let swept = par_mint.inc_store_sweep(old_rows, cA, rows_new, cA);
   if swept != 1 {
     panic("same-coarse sweep removed " + format("{}", swept as i64) + " files, not 1");
   }
@@ -1182,7 +1185,7 @@ test "inc: the mint sweep retires the orphaned store rows (§4's law)" {
   // THE COARSE-CHANGE ARM: a moved interface key orphans every
   // anchored path (the new coarse keys different files), so the
   // live trio retires too — three real removals
-  let swept2 = par.inc_store_sweep(old_rows, cA, rows_new, cB);
+  let swept2 = par_mint.inc_store_sweep(old_rows, cA, rows_new, cB);
   if swept2 != 3 {
     panic("coarse-change sweep removed " + format("{}", swept2 as i64) + " files, not 3");
   }

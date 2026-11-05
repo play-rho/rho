@@ -1,0 +1,331 @@
+// par_types.rho — the parallel build's shared types + leaf
+// helpers, cut from par.rho at the file-size law's staged
+// repayment seam (a PURE MOVE; the lines verbatim, private fns
+// gaining pub at the cut): the wave record's data shapes
+// (ParItem, Wants, ParW1Out, IncRow, SrcCache) and the leaf
+// helpers every wave family shares (par_w2_file, the warm
+// cmp-plan remap, inc_hex16, inc_src_digest). Loads BEFORE par
+// and both tail modules — the acyclic base of the par family.
+use ir.CmpSlot;
+use ir.WDelta;
+use ir.SDelta;
+use ir.CDelta;
+use ir.EDelta;
+use ir.IrFunc;
+use driver.IncInh;
+use driver.IncEdges;
+use modsys.Module;
+use parse.Node;
+use std.collections.Vec;
+use std.hash.fnv1a64;
+use std.io;
+use driver.ser_u8;
+use driver.ser_str;
+use parse.NodeKind;
+use lex.Span;
+use parse.ParsedFile;
+use std.collections.Map;
+use std.io.read_file;
+pub struct ParItem {
+  m: Module,
+  d: Node,
+  who: string,
+}
+// I-5 cut 4b-2 — THE WANTS TABLE (the rt tail's conditional-link
+// flags): one struct so the per-name test lives ONCE — the live
+// inst walk and the stub road's row-edge walk feed the same seat
+pub struct Wants {
+  nprint: bool,
+  npad: bool,
+  ndig: bool,
+  nz: bool,
+  nb: bool,
+  nbz: bool,
+  nsprint: bool,
+  nbapp: bool,
+  nflt: bool,
+  io: bool,
+  proc: bool,
+  exec: bool,
+  scopy: bool,
+  streq: bool,
+  fnv: bool,
+  eq: bool,
+  hash: bool,
+  statics: bool,
+}
+pub struct ParW1Out {
+  frags: Vec[Vec[IrFunc]],
+  deltas: Vec[Vec[WDelta]],
+  slices: Vec[Vec[SDelta]],
+  cmps: Vec[Vec[CDelta]],
+  enums: Vec[Vec[EDelta]],
+  // I-4 cut 1: the per-item POST-REWRITE fns + per-call print
+  // literals from the rewrite sidecar (empty = no sidecar — the
+  // item rides the live rewrite chain; the record itself still
+  // hit, the sidecar is the accelerator, never the gate)
+  rwfns: Vec[Vec[IrFunc]],
+  rwlits: Vec[Vec[string]],
+  // I-4 cut 4: the sidecar's ID ROWS (the tag-8 shape — every
+  // WalkStamp/WalkStampId/WalkStampReg/EqStep/HashStep site's
+  // key + content digest; the interleave REBASES the ids against
+  // the live tables — the sidecar's ids are positions, and a
+  // walker inserted earlier shifts the tail)
+  rwids: Vec[Vec[IncInh]],
+  // I-3 cut 2b: the per-item consult keys (the worker's own view,
+  // shipped in the wave record's tag 9; empty on the warm road)
+  klogs: Vec[Vec[string]],
+  // I-1 (the mint): one manifest row per minted record, and the
+  // warm digest the records were keyed against
+  inc: Vec[IncRow],
+  inc_warm: u64,
+}
+// one manifest row: the item's stable identity, where its record
+// landed, and the cheap per-item digests the later cuts key on
+pub struct IncRow {
+  nkey: string,
+  sdig: u64,
+  rpath: string,
+  rsum: u64,
+  sname: string,
+  planes: Vec[i32],
+  ldig: u64,
+  touched: Vec[string],
+  // I-5 cut 1: the row's own ORDINAL (the fn-range key into the
+  // flatten order — rwcnt slices funcs by it at the edges' fill)
+  // and its per-fn REACHABILITY EDGE LISTS, minted from the
+  // POST-PIPELINE fn set at the manifest's own mint — the BFS's
+  // input shape, so a full-hit build can order the artifact from
+  // the rows alone (the ~815MB IR decode floor's fourth consumer)
+  ordn: u32,
+  edges: Vec[IncEdges],
+  // I-5 cut 2: the per-fn SER DIGESTS (fnv over ser_irfn's bytes
+  // at the manifest's own mint — pre-BFS, pre-isel-widen, the
+  // exact bytes the asm key folds) — the composable asm key's
+  // row side, parallel to the edges' fnames
+  fdigs: Vec[u64],
+  // I-5 cut 4a: the per-fn BufLit VALUES in inst order (the pool
+  // seat's row side — the pool bytes are a pure function of the
+  // seed and these lists in ordered order; the rows-pool belt
+  // proves it byte-identical against the body walk every par
+  // build)
+  lits: Vec[Vec[string]],
+  // I-5 cut 4b-2: the per-fn SHAPE FLAGS (bit0 = takes_box —
+  // the tramp pass's own target lookup; id-free fn-shape
+  // content, the lits belt's own law): the stub seats its flag
+  // from here, the live tables never consulted
+  flags: Vec[u8],
+  // I-5 cut 4b-2: the per-fn USED EqStep/HashStep registry
+  // indices in encounter order (the synth passes' discovery
+  // order law); POSITION-SENSITIVE like fdigs — the registry
+  // shifts on edit roads, so the belt arms on the warm identity
+  // only and off-warm rows refresh from the pre-synth capture
+  eqs: Vec[Vec[i32]],
+  hsh: Vec[Vec[i32]],
+}
+// wave 1 (cut 2b, LIVE): fork the brood, reap, read, decode; the
+// ordinal-indexed pieces ride home through the out-params (the
+// bare-Vec copy-out law). The REPLAY (the registration merge +
+// stamp remap) lives in the DRIVER'S OWN FRAME — its ls binding
+// grows by its own pushes, the sequential loop's own law.
+// WAVE-0 (the fifth law's remedy): the pre-warming wave — each
+// worker lowers its stride against FRESH tables DISCARDING the
+// IR; the four delta streams ride home through bare mut Vec
+// params (the reliable copy-out law) and the DRIVER replays them
+// in its own frame (the seq-loop propagation law)
+// THE WARM CHILD-ID REMAP (the two-movz law): a warm worker's
+// shipped plan carries CRef children indexed into ITS OWN table
+// (every fork's cmp registry starts empty — no seats ride the
+// fork); at stride 1 local == global, so the verbatim push was
+// lawful, but a strided worker's first-use order interleaves
+// with its siblings' and the child indices drift — the k.eq_push
+// seat would route the WRONG child comparator at runtime (the
+// byte diff is the symptom; the routing is the defect). wrow is
+// the owning worker's local->global map, grown by the replay as
+// it seats each key — children first, guaranteed by the cmp
+// builder's own recursive registration order; at stride 1 the
+// map is the identity, so the sequential road's bytes do not
+// move.
+pub struct SrcCache {
+  path: string,
+  text: string,
+}
+// the per-item seat path for a live item (the battery's own rot
+// and removal arms ride it — the store-level pin needs to name
+// the very file the reader resolves)
+pub fn par_w2_file(k: i32, pid: i64) -> string {
+  return format("build/parw2_{}_{}", k, pid);
+}
+// the wave-1 worker (runs INSIDE the forked child): lower the
+// strided items, serialize each fn through the pipeline, write
+// the fragment file, exit. Error records ride the same stream so
+// the parent reports the honest lowering refusal
+pub fn warm_remap_cplan(plan: Vec[CmpSlot], wrow: Vec[u32]) -> Vec[CmpSlot] {
+  let mut out: Vec[CmpSlot] = Vec.default();
+  let mut pi: usize = 0;
+  while pi < plan.len() {
+    match plan.get(pi).get() {
+      CmpSlot.CRef(o, ix) => {
+        let mut ix2 = ix;
+        if ix >= 0 && ix as usize < wrow.len() {
+          ix2 = wrow.get(ix as usize).get() as i32;
+        }
+        out.push(CmpSlot.CRef(o, ix2));
+      },
+      CmpSlot.CEnum(o, rows) => {
+        let mut rrows: Vec[Vec[CmpSlot]] = Vec.default();
+        let mut ri: usize = 0;
+        while ri < rows.len() {
+          rrows.push(warm_remap_cplan(rows.get(ri).get(), wrow));
+          ri = ri + 1;
+        }
+        out.push(CmpSlot.CEnum(o, rrows));
+      },
+      CmpSlot.CI32(o) => {
+        out.push(CmpSlot.CI32(o));
+      },
+      CmpSlot.CI64(o) => {
+        out.push(CmpSlot.CI64(o));
+      },
+      CmpSlot.CF32(o) => {
+        out.push(CmpSlot.CF32(o));
+      },
+      CmpSlot.CF64(o) => {
+        out.push(CmpSlot.CF64(o));
+      },
+      CmpSlot.CBool(o) => {
+        out.push(CmpSlot.CBool(o));
+      },
+      CmpSlot.CStr(o, o2) => {
+        out.push(CmpSlot.CStr(o, o2));
+      },
+    }
+    pi = pi + 1;
+  }
+  return out;
+}
+// N1.isl-lane CUT 3: the W1 replay's plan remap — the clocals/
+// cglobs pairs (this ordinal's delta worker-local ids against
+// the merged table's own), the warm_remap_cplan wrow law's
+// wave-1 twin. A child index not in the pairs rides as-is (an
+// inherited seat: ids below the fork base are the table's own)
+pub fn inc_hex16(v: u64) -> string {
+  let mut bs: Vec[u8] = Vec.default();
+  let mut i: i32 = 15;
+  while i >= 0 {
+    let n: i32 = (v >> i as u64 * 4 & 15) as i32;
+    let mut c: i32 = 87 + n;
+    if n < 10 {
+      c = 48 + n;
+    }
+    bs.push(c as u8);
+    i = i - 1;
+  }
+  let bv = bs.items();
+  return str_from_bytes(bv, bs.len() as i32);
+}
+// the table-state digest: the four registries' identities in
+// table order (the walker/slice/cmp key lists, the es rows
+// through ser_elay). Ids are first-encounter order over exactly
+// these keys and the replay law rebuilds the tables BY KEY, so
+// the key lists are the state a fragment's stamps index into
+// THE CONTENT-ADDRESSING LAW (I-3 cut 2a): the digest folds the
+// registries' CONTENT, never the key strings alone — layout keys
+// are nominal (home.path + "." + decl.name), so an edit that keeps
+// the key sets (a field reorder, a scalar field's type change)
+// moves offs/ftys/plans while every key holds, and the key-set
+// digest served the stale fragments whole (the cross-module find:
+// a field-order edit left every fn's source untouched — sdig is
+// fn-extent-blind to struct edits — and the artifact crashed at
+// the release walk, SIGSEGV). The fold covers every layout ENTRY
+// (named + ginst clones — field offsets embed into IR through
+// field access, managed or not), every walker's acts + drop-hook
+// name (the synth's food), each cmp key's PLAN (CRef offsets ride
+// the CSlots), the slice-elem rendered keys (content-derived by
+// construction), and the enum rows (always content). Every site
+// that computes this sees the SAME construction — the symmetric
+// warm builds the tables through one replay block on both the
+// mint and the hit road — so an unchanged graph folds identical
+// bytes and any content edit moves the digest: the whole store
+// misses (conservative, sound; the per-item narrowing is the
+// tag-8 belt's own cut)
+pub fn inc_src_digest(mut cache: SrcCache, it: ParItem) -> u64 {
+  if it.m.path != cache.path {
+    cache.text = if it.m.path == "<prelude>" {
+      ""
+    } else {
+      match io.read_file(it.m.path) {
+        Result.Ok(t) => t,
+        Result.Err(_) => "",
+      }
+    };
+    cache.path = it.m.path;
+  }
+  let src = cache.text;
+  let mut b: Vec[u8] = Vec.default();
+  let off = it.d.span.off as usize;
+  let end = inc_src_extent(it, len(src));
+  let mut i: usize = 0;
+  while off + i < end && off + i < len(src) {
+    b.push(src[off + i]);
+    i = i + 1;
+  }
+  ser_u8(mut b, 255);
+  ser_str(mut b, it.who);
+  let bv = b.items();
+  return fnv1a64(bv);
+}
+pub fn inc_src_extent(it: ParItem, srclen: usize) -> usize {
+  let mut end = srclen;
+  {
+    let mut ni: usize = 0;
+    while ni < it.m.pf.decls.len() {
+      let nd = it.m.pf.decls.get(ni).get();
+      if nd.span.off > it.d.span.off && nd.span.off as usize < end {
+        end = nd.span.off as usize;
+      }
+      ni = ni + 1;
+    }
+  };
+  if it.d.owner != "" {
+    let mut ni2: usize = 0;
+    while ni2 < it.m.pf.decls.len() {
+      let nd2 = it.m.pf.decls.get(ni2).get();
+      if nd2.kind == NodeKind.ImplDecl && nd2.target == it.d.owner {
+        let mut ki: usize = 0;
+        while ki < nd2.methods.len() {
+          let mm = nd2.methods.get(ki).get();
+          if mm.span.off > it.d.span.off && mm.span.off as usize < end {
+            end = mm.span.off as usize;
+          }
+          ki = ki + 1;
+        }
+      }
+      ni2 = ni2 + 1;
+    }
+  }
+  return end;
+}
+// the item's source digest: the decl's whole extent text plus its
+// item name (a ginst's clone carries the instance key in its
+// name; the template's extent hashes for every instance). The
+// embedded prelude has no source file — its items digest the name
+// alone (the prelude text is a function of the compiler itself;
+// the version tag owns its drift). An unreadable file folds the
+// name alone, never a build error
+// THE ONE-ENTRY FILE CACHE: par_items walks modules contiguously,
+// so consecutive items share one source file — digesting per item
+// re-read it whole every time and the churn (measured: the
+// 2642-item self tree, ~100-500KB per read) pushed the mint
+// build's isel tail over the 2GiB window ceiling (the OOM find,
+// the selftree pair's first flight). The last (path, text) pair
+// serves the whole run; a miss re-reads
+pub fn par_dummy_node(nm: string) -> Node {
+  return Node { kind: NodeKind.Fn, span: Span { off: 0, len: 0 }, end_line: 0, is_pub: false, intr: 0, no_bcheck: false, name: nm, owner: "", gparams: Vec.default(), params: Vec.default(), ret: Option.None, body: Option.None, fields: Vec.default(), variants: Vec.default(), members: Vec.default(), trait_segs: Vec.default(), target: "", targs: Vec.default(), methods: Vec.default(), derived: false, ty_ann: Option.None, init: Option.None, use_segs: Vec.default(), use_as: "", use_star: false, test_name: "", stmts: Vec.default(), tail: Option.None, expr1: Option.None, is_mut: false, plain: false, assign_op: "", lhs: Option.None, rhs: Option.None, cond: Option.None, then_blk: Option.None, else_blk: Option.None, label: "", scrutinee: Option.None, arms: Vec.default(), guard: Option.None, ival: 0, fval: 0.0, bval: false, sval: "", triple: false, segs: Vec.default(), texprs: Vec.default(), fnames: Vec.default(), fvals: Vec.default(), callee: Option.None, args: Vec.default(), arg_mut: Vec.default(), arg_names: Vec.default(), idx: Option.None, lo: Option.None, hi: Option.None, elem: Option.None, count: Option.None, fill: Option.None, op: "", to: Option.None, ext_mod: "", pats: Vec.default(), fpats: Vec.default(), is_become: false };
+}
+// a fully-initialized path-only Module (the reconstructed walker
+// layouts' home seat — ir_fn_name reads path + pf.decls only,
+// and the empty decls count no overloads)
+pub fn par_dummy_module(pth: string) -> Module {
+  return Module { path: pth, dir: "", name: "", is_facade: false, is_root: false, pkg_dir: "", load_state: 0, pf: ParsedFile { decls: Vec.default(), comments: Vec.default() }, items: Map.default(), imports: Map.default(), reexports: Map.default(), closure: Vec.default() };
+}
