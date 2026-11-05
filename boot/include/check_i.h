@@ -273,6 +273,44 @@ const char *fn_display_name(Node *fn);
 bool loop_has_break(Node *loop);
 bool module_visible(Ck *c, Module *m);
 
+// ---- the check_stmt split (2026-11-06): the cross-TU seats ------
+// check_stmt.c (the statement/block walk) was cut into three
+// siblings at pure seams — check_call.c (call resolution),
+// check_pat.c (patterns/match/desugar), check_wr5.c (the
+// W.R5/W.R3 tree passes + the oin freeze family). This block is
+// the whole contract that crossed the cuts; the seats were
+// static in the monolith and promote here.
+
+// the guarded-loop recognition pair (check_wr5.c; ck_stmt reads
+// the pair when it decides a For's indexing checks)
+typedef struct {
+    Sym ivar;       // the guarded index variable
+    Sym base;       // the slice/string binding len() measured
+    bool signed_form;   // W.R5 cut 3: `i < len(s) as <signed>` —
+                        // the sign proof rides the block pass
+    Sym snap;       // W.R5 cut 4: `while i < n` with n the
+                    // snapshot `let n = len(s)` — the mark walk
+                    // poisons its shadows too (id 0 = none)
+} GuardPair;
+
+Local *push_local(Ck *c, Sym name, Ty *ty, bool is_mut, Node *let);
+void bind_pattern(Ck *c, Node *p, Ty *t, Map *reuse);   // check_pat.c
+Sym *binder_set(Node *p);
+void check_binder_laws(Ck *c, Node *p);
+bool pattern_is_irrefutable_tuple(Ck *c, Node *p);
+void desugar_for(Node *n, bool iter_mode, Ty *lo_ann, Ty *hi_ann);
+bool range_bound_is_literal(Node *e);
+bool range_bound_is_bare_lit(Node *e);
+bool guard_pair_of(Node *cond, GuardPair *out);         // check_wr5.c
+void mark_guarded_stmts(Node *b, const GuardPair *pairs,
+                        usize np, Sym **written);
+bool oin_open_init(Node *init, bool *neg);
+void wr5_const_width_pass(Node *b);
+void wr5_signed_block_pass(Node *b);
+void wr3_frame_slot_pass(Node *body, Param *params, usize nparams);
+bool oin_try_freeze(Ck *c, Node *e, Ty *want);
+bool oin_bin_freeze(Ck *c, Node *l, Node *r, Ty *lt, Ty *rt);
+
 // constfold.c — comptime (B5.1)
 bool ck_int_fits(Ty *t, u64 v, bool negated);
 Ty *ty_of_int_suffix(Sym s);   // CUT 11c: the literal's width suffix -> Ty
