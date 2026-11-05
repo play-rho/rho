@@ -751,8 +751,25 @@ THE ISEL WALL FAMILY REPAID WHOLE — six files, every one under
 the law (1,849/1,829/1,655 amd64; 1,886/1,933/1,281 arm64),
 witnesses green on the final tree: native 36/36 + v7 5/5 +
 macho 30/30 (the machine-code pins), both canaries
-byte-identical. The wave's register now carries four walls:
+byte-identical. The wave's register then carried four walls:
 lower 14,846, check/lib 7,004, par 4,517, iselh_sel 2,321.
+
+**THE A64 CUT closed the iselh_sel wall** (2026-11-06): the
+arm64 codegen helper family — every fn that emits arm64 without
+touching selector state (the cond/fcond/fswap maps, regcode/
+vcode, the MOVZ/MOVN/MOVK ladder, the LEA pair, the spill/
+dspill/dflt frame families, the FMOV/FCMP/FBIN seats and their
+flt wrappers, the slice-7b banner) — moved VERBATIM to
+`iselh_a64.rho` (476 lines); iselh_sel stands at 1,880 UNDER
+the law, the four importers' use rows re-pointed per-symbol.
+THE STALE-HEADER FIND: the file's own header claimed "one
+2,211-line SCC by three cycled flight boundaries" — the
+stripped-scan of the file's own graph finds 58 fns and ZERO
+intra-file cycles; the claim named the PRE-cut iselh.rho web,
+and the wall was never a knot at all — a pure move was always
+lawful. The register now carries three walls: lower 14,846,
+check/lib 7,004 (both real-refactoring shape), and boot's
+check_stmt.c 5,427 beside them.
 
 **The boot C side followed the same hour** (session 127):
 interp.c 2,689 → 1,379 + interp_host.c 624 + interp_load.c 692 —

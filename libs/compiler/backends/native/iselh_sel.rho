@@ -1,23 +1,16 @@
-// native/iselh_sel.rho — the selector/resolver/arm64-helper web,
-// cut from iselh.rho WHOLE (a PURE MOVE): CUT R1's lane-park
-// conversions, the block-parallel move resolver with its arm64
-// edges, the arm64 instruction helpers (slice 4), and the F64
-// lane on arm64 (slice 7b). ONE module by the no-cycle law and
-// by measurement: the operand selectors, the resolver and the
-// arm64 helpers reference each other across every internal seam
-// (sel_opnd <-> sel_opnd64, vmove_arm64 <-> the fmov family,
-// the resolver edges <-> the load/store helpers) — a 2,211-line
-// SCC the Tarjan sweep names. It stays modestly over the 2,000
-// law as ONE registered wall: splitting it needs the
-// staged-modernization wave's cycle-breaking, not moves.
-// (Sel/SelHome, the operand/park/spill machinery), the amd64 and
-// arm64 emit helpers (regcodes, casts, lane parks, f32/f64 lanes),
-// the parallel-move twins (pm_amd64/pm_arm64 + PmPair), and the
-// row-width utilities (row_w/is_row). Cut from lib.rho at a pure
-// seam (the file-size law's staged repayment; a pure move — the
-// byte pins and both canaries prove the split inert; the private
-// helpers the isel bodies share go pub at the cut, the seam map's
-// own law).
+// native/iselh_sel.rho — the selector/resolver web: CUT R1's
+// lane-park conversions, the block-parallel move resolvers with
+// their edges, the operand selectors (sel_opnd/sel_opnd64/
+// sel_opndf_w), the store-backs and vmoves, the slot-reuse
+// colorer, and the wrap/entry-stub/pair-tail utilities.
+// THE A64 CUT (2026-11-06): the arm64 codegen helper family —
+// every fn that emits arm64 without touching selector state —
+// moved VERBATIM to iselh_a64.rho, and the file is UNDER the
+// 2,000 law. The old header's "one 2,211-line SCC" claim named
+// the PRE-cut iselh.rho web: the stripped-scan of THIS file's
+// own graph finds 58 fns, zero intra-file cycles — the
+// selector/resolver core here is a DAG over the a64 helpers,
+// not a knot with them.
 use std.collections.Vec;
 use std.collections.vec_of;
 use std.wasm.f64_bits;
@@ -93,6 +86,17 @@ use iselh.emit_rr32;
 use iselh.amd64_regcode;
 use iselh.emit_movsxd;
 use iselh.emit_amd64_movx;
+use iselh_a64.arm64_flt_move;
+use iselh_a64.arm64_dflt_store;
+use iselh_a64.arm64_dflt_load;
+use iselh_a64.arm64_regcode;
+use iselh_a64.arm64_spill_store;
+use iselh_a64.arm64_spill_load_r;
+use iselh_a64.arm64_spill_load;
+use iselh_a64.arm64_vcode;
+use iselh_a64.arm64_fmov;
+use iselh_a64.arm64_fmov_from_gpr;
+use iselh_a64.arm64_load_imm;
 // ---- CUT R1: the LANE-PARK conversions — the wasm lane's
 // emit_lane_conv_w table, natively. Slot_get needs none (the
 // lower types its dst at the slot's own lane); slot_set's value
@@ -1509,206 +1513,6 @@ pub fn pm_arm64(mut a: Asm, pairs: Vec[PmPair]) -> Result[i32, string] {
 // allocated); spills ride [sp, #8k]; the frame is a 16-aligned
 // sub sp with no FP/LR save (leaf fns only — the demo shapes).
 // Everything else refuses BY NAME.
-// the arm64 condition codes
-pub fn arm64_cond(k: CmpKind) -> i32 {
-  match k {
-    CmpKind.Eq => {
-      return 0;
-    },
-    CmpKind.Ne => {
-      return 1;
-    },
-    CmpKind.LtS => {
-      return 11;
-    },
-    CmpKind.GeS => {
-      return 10;
-    },
-    CmpKind.LeS => {
-      return 13;
-    },
-    CmpKind.GtS => {
-      return 12;
-    },
-    CmpKind.LtU => {
-      return 3;
-    },
-    CmpKind.GeU => {
-      return 2;
-    },
-    CmpKind.LeU => {
-      return 9;
-    },
-    CmpKind.GtU => {
-      return 8;
-    },
-    _ => {
-      return 0;
-    },
-  }
-  return 0;
-}
-// GPR index of an arm64 register name (x0..x30; xzr/sp = 31)
-pub fn arm64_regcode(name: string) -> Result[i32, string] {
-  if name == "x0" {
-    return Result.Ok(0);
-  }
-  if name == "x1" {
-    return Result.Ok(1);
-  }
-  if name == "x2" {
-    return Result.Ok(2);
-  }
-  if name == "x3" {
-    return Result.Ok(3);
-  }
-  if name == "x4" {
-    return Result.Ok(4);
-  }
-  if name == "x5" {
-    return Result.Ok(5);
-  }
-  if name == "x6" {
-    return Result.Ok(6);
-  }
-  if name == "x7" {
-    return Result.Ok(7);
-  }
-  if name == "x8" {
-    return Result.Ok(8);
-  }
-  if name == "x9" {
-    return Result.Ok(9);
-  }
-  if name == "x10" {
-    return Result.Ok(10);
-  }
-  if name == "x11" {
-    return Result.Ok(11);
-  }
-  if name == "x12" {
-    return Result.Ok(12);
-  }
-  if name == "x13" {
-    return Result.Ok(13);
-  }
-  if name == "x14" {
-    return Result.Ok(14);
-  }
-  if name == "x15" {
-    return Result.Ok(15);
-  }
-  if name == "x16" {
-    return Result.Ok(16);
-  }
-  if name == "x17" {
-    return Result.Ok(17);
-  }
-  if name == "x18" {
-    return Result.Ok(18);
-  }
-  if name == "x19" {
-    return Result.Ok(19);
-  }
-  if name == "x20" {
-    return Result.Ok(20);
-  }
-  if name == "x21" {
-    return Result.Ok(21);
-  }
-  if name == "x22" {
-    return Result.Ok(22);
-  }
-  if name == "x23" {
-    return Result.Ok(23);
-  }
-  if name == "x24" {
-    return Result.Ok(24);
-  }
-  if name == "x25" {
-    return Result.Ok(25);
-  }
-  if name == "x26" {
-    return Result.Ok(26);
-  }
-  if name == "x27" {
-    return Result.Ok(27);
-  }
-  if name == "x28" {
-    return Result.Ok(28);
-  }
-  if name == "x29" {
-    return Result.Ok(29);
-  }
-  if name == "x30" {
-    return Result.Ok(30);
-  }
-  if name == "xzr" || name == "sp" {
-    return Result.Ok(31);
-  }
-  return Result.Err("isel_arm64: not a GPR: " + name);
-}
-// MOVZ Xd, imm16<<hw
-pub fn arm64_movz(mut a: Asm, rd: i32, imm16: i32, hw: i32) {
-  let w = 3531603968 as i64 | (hw << 21) as i64 | (imm16 << 5) as i64 | rd as i64;
-  a.emit32le(w as u32);
-}
-// MOVN Xd, imm16<<hw (loads ~imm)
-pub fn arm64_movn(mut a: Asm, rd: i32, imm16: i32, hw: i32) {
-  let w = 2457862144 as i64 | (hw << 21) as i64 | (imm16 << 5) as i64 | rd as i64;
-  a.emit32le(w as u32);
-}
-// MOVK Xd, imm16<<hw
-pub fn arm64_movk(mut a: Asm, rd: i32, imm16: i32, hw: i32) {
-  let w = 4068474880 as i64 | (hw << 21) as i64 | (imm16 << 5) as i64 | rd as i64;
-  a.emit32le(w as u32);
-}
-// THE UNALIGNED-WIDE LEA (session 52): materialize [x_br + off]
-// into an excluded scratch register (rd) — for a WIDE access
-// whose offset is not 8-aligned (the enum payload lane at tag+4;
-// the imm12-scaled STR X/LDR X cannot encode it, and off/8 would
-// TRUNCATE toward the tag word). The zero-offset form that
-// consumes the address is alignment-free (plain LDR/STR over
-// normal memory). imm12 ADD up to 4095, the ladder + ADD reg
-// beyond. THE SEAT LAW: loads LEA into x10 (the base is consumed
-// — even a base reloaded INTO x10 reads-then-writes safely);
-// stores LEA into x11 (the def park, free mid-store) BEFORE the
-// value materializes — the value's spill reload claims x10, so a
-// late x10 LEA would destroy the value's seat
-pub fn arm64_unaligned_lea_r(mut a: Asm, rd: i32, br: i32, off: u32) {
-  if off <= 4095 {
-    mn_add_imm(mut a, rd, br, off as i32);
-    return;
-  }
-  arm64_load_imm(mut a, rd, off as i64);
-  mn_add_rr(mut a, rd, br, rd);
-}
-pub fn arm64_unaligned_lea(mut a: Asm, br: i32, off: u32) {
-  arm64_unaligned_lea_r(mut a, 10, br, off);
-}
-// load any i64: the 16-bit slice ladder
-pub fn arm64_load_imm(mut a: Asm, rd: i32, v: i64) {
-  if v >= 0 && v <= 65535 {
-    arm64_movz(mut a, rd, v as i32, 0);
-    return;
-  }
-  if v < 0 && v >= -65536 {
-    let notv = ~v;
-    arm64_movn(mut a, rd, (notv & 65535) as i32, 0);
-    return;
-  }
-  // MOVZ slice 0, then MOVK slices 1..3 (skipping zero slices)
-  arm64_movz(mut a, rd, (v & 65535) as i32, 0);
-  let mut hw = 1;
-  while hw < 4 {
-    let sh = hw * 16;
-    let slice = v >> sh as i64 & 65535;
-    if slice != 0 {
-      arm64_movk(mut a, rd, slice as i32, hw);
-    }
-    hw = hw + 1;
-  }
-}
 // the register-register integer ops. THE LANE-0 FORM LAW: a
 // lane-0 op computes in the 32-bit form (exactly wasm's mod-2^32
 // semantics — the add/sub/mul wrap, the shift-count masks) and
@@ -1834,38 +1638,6 @@ pub fn arm64_bin(mut a: Asm, k: BinKind, rd: i32, rn: i32, rm: i32, ln: i32, dt:
     arm64_wrap_narrow(mut a, dt, rd);
   }
 }
-// a spill load into x10
-pub fn arm64_spill_load(mut a: Asm, off: i32) {
-  arm64_spill_load_r(mut a, 10, off);
-}
-// a spill load into any GPR (x17 rides the both-spilled law)
-pub fn arm64_spill_load_r(mut a: Asm, rd: i32, off: i32) {
-  // THE FAR SEAT (the split-frame law): a slot past the STR/LDR
-  // imm12 reach (32760) seats through x28 = sp+off — the
-  // dedicated far-frame address register (callee-saved, never a
-  // home, never a scratch, dead between its accesses — nothing
-  // else in the generated code or the rt ever writes x28)
-  if off > 32760 {
-    arm64_load_imm(mut a, 28, off as i64);
-    mn_add_sp_rr(mut a, 28, 28);
-    mn_ldr_x(mut a, rd, 28);
-    return;
-  }
-  let w = 4181721088 as i64 | ((off / 8 & 4095) << 10) as i64 | (31 << 5) as i64 | rd as i64;
-  a.emit32le(w as u32);
-}
-// a spill store from xs
-pub fn arm64_spill_store(mut a: Asm, xs: i32, off: i32) {
-  // the far seat's twin (the split-frame law)
-  if off > 32760 {
-    arm64_load_imm(mut a, 28, off as i64);
-    mn_add_sp_rr(mut a, 28, 28);
-    mn_str_x(mut a, xs, 28);
-    return;
-  }
-  let w = 4177526784 as i64 | ((off / 8 & 4095) << 10) as i64 | (31 << 5) as i64 | xs as i64;
-  a.emit32le(w as u32);
-}
 // the arm64 twin of sel_opnd (spills reload through x10, f64
 // through v30 — the reload parks of the two classes)
 // THE F32 LITERAL BRIDGE (the F4c compare law's Bin twin, found
@@ -1982,219 +1754,6 @@ pub fn sel_store_back64(mut sel: Sel, mut a: Asm, dst: u32, live: string) {
       }
     },
   }
-}
-// ---- slice 7b: the F64 lane on arm64 (the 7a twin) ---------------------------
-//
-// The v-file allocates v0..v7 and v16..v29 (v8..v15 are the
-// aapcs64 callee-saved low halves — the x19+ twins, never
-// touched); v30 is the reload scratch, v31 the def park (the
-// r10/r11 discipline's twins). Frame slots are the same
-// [sp,#8k] bytes both classes share (the D-width LDR/STR rides
-// the same imm12-scaled-by-8 law).
-pub fn arm64_vcode(name: string) -> Result[i32, string] {
-  if len(name) as i32 < 2 {
-    return Result.Err("isel_arm64: not a v-register: " + name);
-  }
-  if name[0] != 118 {
-    // 'v' — anything else (the x-file) refuses by name
-    return Result.Err("isel_arm64: not a v-register: " + name);
-  }
-  if name == "v30" {
-    return Result.Ok(30);
-  }
-  if name == "v31" {
-    return Result.Ok(31);
-  }
-  // v0..v29: the digit suffix
-  let mut i = 1;
-  let mut n = 0;
-  while i < len(name) as i32 {
-    let c = name[i as usize] as i64;
-    if c < 48 || c > 57 {
-      return Result.Err("isel_arm64: not a v-register: " + name);
-    }
-    n = n * 10 + (c - 48) as i32;
-    i = i + 1;
-  }
-  if n < 0 || n > 29 {
-    return Result.Err("isel_arm64: not a v-register: " + name);
-  }
-  return Result.Ok(n);
-}
-// LDR Ddt, [sp, #off] — the f64 spill reload
-pub fn arm64_dspill_load(mut a: Asm, dt: i32, off: i32) {
-  // the far seat's f64 twin (the split-frame law — the
-  // register-base LDR D, [x28] pinned against the system
-  // assembler: fd4003__ is the zero-imm word's form)
-  if off > 32760 {
-    arm64_load_imm(mut a, 28, off as i64);
-    mn_add_sp_rr(mut a, 28, 28);
-    let w = 4248829952 as i64 | (28 << 5) as i64 | dt as i64;
-    a.emit32le(w as u32);
-    return;
-  }
-  let w = 4248829952 as i64 | ((off / 8 & 4095) << 10) as i64 | (31 << 5) as i64 | dt as i64;
-  a.emit32le(w as u32);
-}
-// STR Dst, [sp, #off] — the f64 spill store
-pub fn arm64_dspill_store(mut a: Asm, st: i32, off: i32) {
-  // the far seat's store twin (STR D, [x28]: fd0003__)
-  if off > 32760 {
-    arm64_load_imm(mut a, 28, off as i64);
-    mn_add_sp_rr(mut a, 28, 28);
-    let w = 4244635648 as i64 | (28 << 5) as i64 | st as i64;
-    a.emit32le(w as u32);
-    return;
-  }
-  let w = 4244635648 as i64 | ((off / 8 & 4095) << 10) as i64 | (31 << 5) as i64 | st as i64;
-  a.emit32le(w as u32);
-}
-// FMOV Dd, Ds — the float seat/move (one word)
-pub fn arm64_fmov(mut a: Asm, d: i32, s: i32) {
-  let w = 509624320 as i64 | (s << 5) as i64 | d as i64;
-  a.emit32le(w as u32);
-}
-// FMOV Dd, Xn — the GPR-bits bridge for constants (base
-// 0x9E670000, bit10 CLEAR: the 0x9E6704xx form is UNDEFINED —
-// caught by the first native 7b exec)
-pub fn arm64_fmov_from_gpr(mut a: Asm, d: i32, n: i32) {
-  let w = 2657550336 as i64 | (n << 5) as i64 | d as i64;
-  a.emit32le(w as u32);
-}
-// FCMP Dn, Dm — flags only. The REGISTER form's low five bits
-// are ZERO (the 31 pattern is the #0.0 form's; the 0x1E6020__1F
-// encoding is UNDEFINED — caught by the first native 7b exec)
-pub fn arm64_fcmp(mut a: Asm, n: i32, m: i32) {
-  let w = 509616128 as i64 | (m << 16) as i64 | (n << 5) as i64;
-  a.emit32le(w as u32);
-}
-// the scalar f64 binops: FADD/FSUB/FMUL/FDIV Dd, Dn, Dm
-pub fn arm64_fbin(mut a: Asm, k: BinKind, d: i32, n: i32, m: i32) {
-  let base = 509618176 as i64;
-  if k == BinKind.FSub {
-    let w = 509655040 as i64 | (m << 16) as i64 | (n << 5) as i64 | d as i64;
-    a.emit32le(w as u32);
-    return;
-  }
-  if k == BinKind.FMul {
-    let w = 509609984 as i64 | (m << 16) as i64 | (n << 5) as i64 | d as i64;
-    a.emit32le(w as u32);
-    return;
-  }
-  if k == BinKind.FDiv {
-    let w = 509614080 as i64 | (m << 16) as i64 | (n << 5) as i64 | d as i64;
-    a.emit32le(w as u32);
-    return;
-  }
-  let w = base | (m << 16) as i64 | (n << 5) as i64 | d as i64;
-  a.emit32le(w as u32);
-}
-pub fn arm64_dflt_load(mut a: Asm, lane: i32, dt: i32, off: i32) {
-  // the far seat's float dispatch (the split-frame law): the
-  // S/D register-base forms over x28 (bd4003__/fd4003__ pinned
-  // against the system assembler)
-  if off > 32760 {
-    arm64_load_imm(mut a, 28, off as i64);
-    mn_add_sp_rr(mut a, 28, 28);
-    if lane == 2 {
-      let w = 3175088128 as i64 | (28 << 5) as i64 | dt as i64;
-      a.emit32le(w as u32);
-    } else {
-      let w = 4248829952 as i64 | (28 << 5) as i64 | dt as i64;
-      a.emit32le(w as u32);
-    }
-    return;
-  }
-  if lane == 2 {
-    mn_ldr_s_imm(mut a, dt, 31, off);
-  } else {
-    arm64_dspill_load(mut a, dt, off);
-  }
-}
-pub fn arm64_dflt_store(mut a: Asm, lane: i32, st: i32, off: i32) {
-  // the far seat's store twin (bd0003__/fd0003__)
-  if off > 32760 {
-    arm64_load_imm(mut a, 28, off as i64);
-    mn_add_sp_rr(mut a, 28, 28);
-    if lane == 2 {
-      let w = 3170893824 as i64 | (28 << 5) as i64 | st as i64;
-      a.emit32le(w as u32);
-    } else {
-      let w = 4244635648 as i64 | (28 << 5) as i64 | st as i64;
-      a.emit32le(w as u32);
-    }
-    return;
-  }
-  if lane == 2 {
-    mn_str_s_imm(mut a, st, 31, off);
-  } else {
-    arm64_dspill_store(mut a, st, off);
-  }
-}
-pub fn arm64_flt_move(mut a: Asm, lane: i32, d: i32, src: i32) {
-  if lane == 2 {
-    mn_fmov_s(mut a, d, src);
-  } else {
-    arm64_fmov(mut a, d, src);
-  }
-}
-pub fn arm64_flt_bin(mut a: Asm, k: BinKind, lane: i32, d: i32, n: i32, m: i32) {
-  if lane == 2 {
-    if k == BinKind.FSub {
-      mn_fbin_s(mut a, F32_FSUB, d, n, m);
-      return;
-    }
-    if k == BinKind.FMul {
-      mn_fbin_s(mut a, F32_FMUL, d, n, m);
-      return;
-    }
-    if k == BinKind.FDiv {
-      mn_fbin_s(mut a, F32_FDIV, d, n, m);
-      return;
-    }
-    mn_fbin_s(mut a, F32_FADD, d, n, m);
-    return;
-  }
-  arm64_fbin(mut a, k, d, n, m);
-}
-pub fn arm64_flt_fcmp(mut a: Asm, lane: i32, n: i32, m: i32) {
-  if lane == 2 {
-    mn_fcmp_s(mut a, n, m);
-  } else {
-    arm64_fcmp(mut a, n, m);
-  }
-}
-// the float condition codes over FCMP's NZCV — every one of the
-// six is NaN-safe DIRECTLY (unordered sets N=0 Z=0 C=1 V=1: eq
-// reads Z=0 false, ne true, gt/ge read N==V false), so arm64
-// needs neither the swap nor the arithmetic law — the plain
-// condition IS the IEEE verdict
-pub fn arm64_fcond(k: CmpKind) -> i32 {
-  if k == CmpKind.FEq {
-    return 0;
-  }
-  if k == CmpKind.FNe {
-    return 1;
-  }
-  if k == CmpKind.FGt {
-    return 12;
-  }
-  if k == CmpKind.FGe {
-    return 10;
-  }
-  if k == CmpKind.FLt {
-    return 12;
-  }
-  return 10;
-}
-// lt/le swap the FCMP operands (a<b as b>a) — same law as amd64,
-// though only for encoding symmetry: gt/ge already read false on
-// the unordered flags
-pub fn arm64_fswap(k: CmpKind) -> bool {
-  if k == CmpKind.FLt || k == CmpKind.FLe {
-    return true;
-  }
-  return false;
 }
 // the float gate for Bin (the validation side of the lane law)
 pub fn bin_f64_ok64(k: BinKind) -> bool {
