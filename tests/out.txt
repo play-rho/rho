@@ -194,6 +194,7 @@ ok   file:tests/diag/payload_field_privacy_test.rho
 ok   file:tests/diag/payload_field_type_test.rho
 ok   file:tests/diag/payload_type_test.rho
 ok   file:tests/diag/ptr_eq_test.rho
+ok   file:tests/diag/pub_use_facade_only_test.rho
 ok   file:tests/diag/q_on_scalar_test.rho
 ok   file:tests/diag/qmark_channel_test.rho
 ok   file:tests/diag/qmark_errtype_test.rho
@@ -477,4 +478,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-479/479 passed
+480/480 passed
