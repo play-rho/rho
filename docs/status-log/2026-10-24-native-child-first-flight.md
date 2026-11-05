@@ -25,7 +25,22 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
-### Session 126 (2026-11-05, night): the file-size repayment's five-cut window — the module-order law completed, the no-cycle ceiling measured, five pure moves landed
+### Session 127 (2026-11-06, night): the register re-measured — the "every other source file under the law" claim FALSE, nine unregistered overage files named, the backlog repayment begins
+
+The window opened with the working tree clean (nothing to
+review) and the staged-modernization wave's register in hand.
+The re-measure: `wc -l` over every source tree found the
+session-126 ledger's closing claim — "every other source file in
+the tree is under the 2,000 law" — false in both directions it
+could be checked. Seven rho files were over (ckcache 2,905,
+check/wr5 2,822 — the split window's own product, landed over,
+wasm/run 2,703, zz_native_demo 2,624, parse/pexpr 2,374,
+wasm/irgen_base 2,129, battery_native 2,067), and the boot side
+carried interp.c 2,689 + emit.c 2,138 beside the named
+check_stmt.c 5,427. The correction landed docs-first
+(development.md's register section), the nine named as the
+repayment's backlog: pure-move candidates pending each file's
+DAG check, the no-cycle ceiling law applied before every cut.
 
 The seam map (registered session 125, development.md §"session
 125") resolved in one window. FIVE pure-move cuts, each its own

@@ -563,8 +563,23 @@ GIANT FNs or SCCs, not module layout: lower.rho 14,846 (the
 4,754 lines), arm64_isel 4,775 (its twin), iselh_sel 2,322 (the
 selector/resolver/arm64-helper SCC — three flight boundaries
 each cycled through mutual edges the fn names hid).  All six are
-the staged-modernization wave's own register; every other source
-file in the tree is under the 2,000 law.
+the staged-modernization wave's own register.
+
+**THE REGISTER'S RE-MEASURE (session 127, 2026-11-06): the
+"every other source file under the law" claim above was FALSE.**
+Seven rho files and two boot C files sat over the 2,000 line the
+night it was written: ckcache 2,905, check/wr5 2,822 (the split
+window's own product, landed over), wasm/run 2,703,
+zz_native_demo 2,624 (the smoke leg's ELF driver), parse/pexpr
+2,374, wasm/irgen_base 2,129, battery_native 2,067 (batteries
+ride the law — session 104's split is the precedent), and on the
+boot side interp.c 2,689 + emit.c 2,138 beside the named
+check_stmt.c 5,427 (checktest.c 3,218 is a test driver, named
+here for the record). The convention the register actually kept:
+over-limit files are tolerated ONLY mid-arc — the staged
+repayment's own working state; these nine were UNREGISTERED
+overage, the repayment's own backlog, pure-move candidates
+pending each file's DAG check (the no-cycle ceiling law).
 
 **The wave's first three cuts flew the same night** (the method
 proven on both twins): isel_precheck_amd64 (499 ln) and
