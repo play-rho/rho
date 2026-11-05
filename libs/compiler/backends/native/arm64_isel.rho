@@ -634,6 +634,215 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string
 // the live-interval walk, extracted from isel_one_mac_arm64 at
 // the staged-modernization wave's third cut (a PURE EXTRACTION:
 // reads f and the flatten table, answers the interval vector)
+// the allocation phase, extracted from isel_one_mac_arm64 at the
+// staged-modernization wave's fifth cut (a PURE EXTRACTION: the
+// class split, the two linear scans, the slot-only rows, the
+// active-set sweep, the call-slot and row-seat pre-passes, the
+// one coloring pass — reads f/mac/base/ivs, answers the out
+// row; the emission re-binds the fields to the same bare names,
+// its body untouched)
+struct AllocOutArm {
+  sel: Sel,
+  slot_needs: Vec[bool],
+  lacand: Vec[usize],
+  lanext: usize,
+  laact: Vec[usize],
+}
+fn isel_alloc_arm64(f: IrFunc, mac: i32, base: Vec[i32], ivs: Vec[Interval]) -> AllocOutArm {
+  let nr = f.next_reg as usize;
+  // reduced files, one per class (7b): the GPRs keep the
+  // caller-saved x0..x9 + x12..x15 (x10 the reload scratch, x11
+  // the def park — never allocated, the v30/v31 discipline's GPR
+  // twins; x16/x17 the intra-call scratch, x18 the platform
+  // register); the V file keeps the caller-saved
+  // v0..v7 + v16..v29 (v8..v15 are the aapcs64 callee-saved low
+  // halves — never touched, the x19+ twins), v30/v31 the reload
+  // and def parks. The two scans share ONE spill-slot counter
+  let tgt = target_arm64_linux();
+  let mut reduced = Target { name: tgt.name + "-isel", arch: tgt.arch, os: tgt.os, abi: tgt.abi, regs: Vec.default(), ptr_bits: tgt.ptr_bits };
+  let mut freduced = Target { name: tgt.name + "-fisel", arch: tgt.arch, os: tgt.os, abi: tgt.abi, regs: Vec.default(), ptr_bits: tgt.ptr_bits };
+  {
+    let mut ri: usize = 0;
+    while ri < tgt.regs.len() {
+      let row = tgt.regs.get(ri).get();
+      let x27_parked = mac == 1 && row.name == "x27";
+      if !row.fpr && !row.reserved && !row.callee_saved && row.name != "x10" && row.name != "x11" && row.name != "x16" && row.name != "x17" && row.name != "x18" && !x27_parked {
+        reduced.regs.push(row);
+      }
+      if row.fpr && !row.reserved && !row.callee_saved && row.name != "v30" && row.name != "v31" {
+        freduced.regs.push(row);
+      }
+      ri = ri + 1;
+    }
+  };
+  let mut givs: Vec[Interval] = Vec.default();
+  let mut fivs: Vec[Interval] = Vec.default();
+  // the amd64 twin's law (H3 cut 3 first-exec): a vreg with no
+  // defining inst (the slot-area pairs) keeps start=0, so the
+  // scan seats it from the fn head and the call parks snapshot
+  // unwritten homes (entry garbage) into its slot — such vregs
+  // ride MEMORY ONLY (a slot, no home)
+  let mut b0param: Vec[bool] = Vec.default();
+  {
+    let mut r: usize = 0;
+    while r < nr {
+      b0param.push(false);
+      r = r + 1;
+    }
+    // the FN params are block 0's incoming too (their start is
+    // also 0 — the walk's entry law)
+    {
+      let mut qi: usize = 0;
+      while qi < f.params.len() {
+        b0param.set(f.params.get(qi).get().reg as usize, true);
+        qi = qi + 1;
+      }
+    };
+    if f.blocks.len() > 0 {
+      let mut qi: usize = 0;
+      let b0 = f.blocks.get(0).get();
+      while qi < b0.params.len() {
+        b0param.set(b0.params.get(qi).get().reg as usize, true);
+        qi = qi + 1;
+      }
+    }
+  };
+  let mut slotonly: Vec[bool] = Vec.default();
+  {
+    let mut r: usize = 0;
+    while r < nr {
+      let iv = ivs.get(r).get();
+      let neverdef = iv.start == 0 && iv.end > 0 && !b0param.get(r).get();
+      slotonly.push(neverdef);
+      if !neverdef {
+        if iv.cls == CLS_FPR {
+          fivs.push(iv);
+        } else {
+          givs.push(iv);
+        }
+      }
+      r = r + 1;
+    }
+  };
+  let assigns = linear_scan(reduced, givs.items());
+  let fassigns = linear_scan(freduced, fivs.items());
+  let mut sel = Sel { reg_of: Vec.default(), slot_of: Vec.default(), lane_of: Vec.default(), frameslots: 0, use_of: isel_use_counts(f) };
+  {
+    let mut r: usize = 0;
+    while r < nr {
+      sel.reg_of.push("");
+      sel.slot_of.push(-1);
+      sel.lane_of.push(lane_at(f, r as i32));
+      r = r + 1;
+    }
+  };
+  // THE SLOT-REUSE LAW (the amd64 twin): the register homes land
+  // first, then every granting predicate — the slot-only rows, the
+  // spilled assigns, the call parks, the row-seat lanes — funnels
+  // into ONE need-set, and slot_reuse_color assigns the slots by
+  // interval
+  let mut slot_needs: Vec[bool] = Vec.default();
+  {
+    let mut r: usize = 0;
+    while r < nr {
+      slot_needs.push(slotonly.get(r).get());
+      r = r + 1;
+    }
+    let mut ai = 0;
+    while ai < len(assigns) as i32 {
+      let a2 = assigns[ai as usize];
+      if a2.spill {
+        slot_needs.set(a2.vreg as usize, true);
+      } else {
+        sel.reg_of.set(a2.vreg as usize, a2.reg);
+      }
+      ai = ai + 1;
+    }
+    let mut fi = 0;
+    while fi < len(fassigns) as i32 {
+      let a2 = fassigns[fi as usize];
+      if a2.spill {
+        slot_needs.set(a2.vreg as usize, true);
+      } else {
+        sel.reg_of.set(a2.vreg as usize, a2.reg);
+      }
+      fi = fi + 1;
+    }
+  };
+  // (the shared asm arrives pre-built; the prologue follows)
+  // THE ACTIVE-SET SWEEP (the amd64 twin's law — the N1.x named
+  // debt retired): the reg-homed candidates ride START order (a
+  // counting sort over the position space), and the active list
+  // holds only UNFLAGGED live vregs — every survivor of a call's
+  // scan flags and leaves (slot_needs is sticky), so each vreg
+  // rides a scan O(1) times and the whole sweep is linear; the
+  // flagged set is the old per-call nr-scan's set exactly (the
+  // birth call's own dst + row tails excluded, keeping their
+  // chance at the later calls they survive)
+  let mut lacand: Vec[usize] = Vec.default();
+  let mut lanext: usize = 0;
+  let mut laact: Vec[usize] = Vec.default();
+  {
+    // the key domain: one past the last block's term position
+    let mut lspan: i32 = 0;
+    let mut lsb: usize = 0;
+    while lsb < f.blocks.len() {
+      let llim = base.get(lsb).get() + f.blocks.get(lsb).get().insts.len() as i32 + 2;
+      if llim > lspan {
+        lspan = llim;
+      }
+      lsb = lsb + 1;
+    }
+    let mut lkcnt: Vec[i32] = Vec.default();
+    let mut lkoff: Vec[i32] = Vec.default();
+    {
+      let mut lhk: usize = 0;
+      while lhk < lspan as usize + 2 {
+        lkcnt.push(0);
+        lkoff.push(0);
+        lhk = lhk + 1;
+      }
+    };
+    let mut lnh: usize = 0;
+    {
+      let mut lhr: usize = 0;
+      while lhr < nr {
+        if sel.reg_of.get(lhr).get() != "" {
+          let lst = ivs.get(lhr).get().start;
+          lkcnt.set((lst + 1) as usize, lkcnt.get((lst + 1) as usize).get() + 1);
+          lnh = lnh + 1;
+        }
+        lhr = lhr + 1;
+      }
+    };
+    // the placed order: lkoff[i] = the first seat for start i-1
+    let mut lacc: i32 = 0;
+    {
+      let mut lki: usize = 0;
+      while lki < lspan as usize + 2 {
+        lkoff.set(lki, lacc);
+        lacc = lacc + lkcnt.get(lki).get();
+        lki = lki + 1;
+      }
+    };
+    lacand = vec_of(make([]usize, lnh, 0));
+    {
+      let mut lhp: usize = 0;
+      while lhp < nr {
+        if sel.reg_of.get(lhp).get() != "" {
+          let lst2 = ivs.get(lhp).get().start;
+          let lat = lkoff.get((lst2 + 1) as usize).get();
+          lacand.set(lat as usize, lhp);
+          lkoff.set((lst2 + 1) as usize, lat + 1);
+        }
+        lhp = lhp + 1;
+      }
+    }
+  };
+  // the call slots ride the same frame (the amd64 twin): every
+  // Call's args and live-across values need a slot BEFORE the
+  return AllocOutArm { sel: sel, slot_needs: slot_needs, lacand: lacand, lanext: lanext, laact: laact };
+}
 fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
   let nr = f.next_reg as usize;
   let mut ivs: Vec[Interval] = Vec.default();
@@ -1081,197 +1290,15 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
   };
   let nr = f.next_reg as usize;
   let mut ivs: Vec[Interval] = isel_intervals_arm64(f, base);
-  // reduced files, one per class (7b): the GPRs keep the
-  // caller-saved x0..x9 + x12..x15 (x10 the reload scratch, x11
-  // the def park — never allocated, the v30/v31 discipline's GPR
-  // twins; x16/x17 the intra-call scratch, x18 the platform
-  // register); the V file keeps the caller-saved
-  // v0..v7 + v16..v29 (v8..v15 are the aapcs64 callee-saved low
-  // halves — never touched, the x19+ twins), v30/v31 the reload
-  // and def parks. The two scans share ONE spill-slot counter
+  // the allocation phase, split out (the wave's fifth cut); tgt
+  // recomputed at the call site (mac picks the twin)
+  let ao = isel_alloc_arm64(f, mac, base, ivs);
+  let mut sel = ao.sel;
+  let mut slot_needs = ao.slot_needs;
+  let mut lacand = ao.lacand;
+  let mut lanext = ao.lanext;
+  let mut laact = ao.laact;
   let tgt = target_arm64_linux();
-  let mut reduced = Target { name: tgt.name + "-isel", arch: tgt.arch, os: tgt.os, abi: tgt.abi, regs: Vec.default(), ptr_bits: tgt.ptr_bits };
-  let mut freduced = Target { name: tgt.name + "-fisel", arch: tgt.arch, os: tgt.os, abi: tgt.abi, regs: Vec.default(), ptr_bits: tgt.ptr_bits };
-  {
-    let mut ri: usize = 0;
-    while ri < tgt.regs.len() {
-      let row = tgt.regs.get(ri).get();
-      let x27_parked = mac == 1 && row.name == "x27";
-      if !row.fpr && !row.reserved && !row.callee_saved && row.name != "x10" && row.name != "x11" && row.name != "x16" && row.name != "x17" && row.name != "x18" && !x27_parked {
-        reduced.regs.push(row);
-      }
-      if row.fpr && !row.reserved && !row.callee_saved && row.name != "v30" && row.name != "v31" {
-        freduced.regs.push(row);
-      }
-      ri = ri + 1;
-    }
-  };
-  let mut givs: Vec[Interval] = Vec.default();
-  let mut fivs: Vec[Interval] = Vec.default();
-  // the amd64 twin's law (H3 cut 3 first-exec): a vreg with no
-  // defining inst (the slot-area pairs) keeps start=0, so the
-  // scan seats it from the fn head and the call parks snapshot
-  // unwritten homes (entry garbage) into its slot — such vregs
-  // ride MEMORY ONLY (a slot, no home)
-  let mut b0param: Vec[bool] = Vec.default();
-  {
-    let mut r: usize = 0;
-    while r < nr {
-      b0param.push(false);
-      r = r + 1;
-    }
-    // the FN params are block 0's incoming too (their start is
-    // also 0 — the walk's entry law)
-    {
-      let mut qi: usize = 0;
-      while qi < f.params.len() {
-        b0param.set(f.params.get(qi).get().reg as usize, true);
-        qi = qi + 1;
-      }
-    };
-    if f.blocks.len() > 0 {
-      let mut qi: usize = 0;
-      let b0 = f.blocks.get(0).get();
-      while qi < b0.params.len() {
-        b0param.set(b0.params.get(qi).get().reg as usize, true);
-        qi = qi + 1;
-      }
-    }
-  };
-  let mut slotonly: Vec[bool] = Vec.default();
-  {
-    let mut r: usize = 0;
-    while r < nr {
-      let iv = ivs.get(r).get();
-      let neverdef = iv.start == 0 && iv.end > 0 && !b0param.get(r).get();
-      slotonly.push(neverdef);
-      if !neverdef {
-        if iv.cls == CLS_FPR {
-          fivs.push(iv);
-        } else {
-          givs.push(iv);
-        }
-      }
-      r = r + 1;
-    }
-  };
-  let assigns = linear_scan(reduced, givs.items());
-  let fassigns = linear_scan(freduced, fivs.items());
-  let mut sel = Sel { reg_of: Vec.default(), slot_of: Vec.default(), lane_of: Vec.default(), frameslots: 0, use_of: isel_use_counts(f) };
-  {
-    let mut r: usize = 0;
-    while r < nr {
-      sel.reg_of.push("");
-      sel.slot_of.push(-1);
-      sel.lane_of.push(lane_at(f, r as i32));
-      r = r + 1;
-    }
-  };
-  // THE SLOT-REUSE LAW (the amd64 twin): the register homes land
-  // first, then every granting predicate — the slot-only rows, the
-  // spilled assigns, the call parks, the row-seat lanes — funnels
-  // into ONE need-set, and slot_reuse_color assigns the slots by
-  // interval
-  let mut slot_needs: Vec[bool] = Vec.default();
-  {
-    let mut r: usize = 0;
-    while r < nr {
-      slot_needs.push(slotonly.get(r).get());
-      r = r + 1;
-    }
-    let mut ai = 0;
-    while ai < len(assigns) as i32 {
-      let a2 = assigns[ai as usize];
-      if a2.spill {
-        slot_needs.set(a2.vreg as usize, true);
-      } else {
-        sel.reg_of.set(a2.vreg as usize, a2.reg);
-      }
-      ai = ai + 1;
-    }
-    let mut fi = 0;
-    while fi < len(fassigns) as i32 {
-      let a2 = fassigns[fi as usize];
-      if a2.spill {
-        slot_needs.set(a2.vreg as usize, true);
-      } else {
-        sel.reg_of.set(a2.vreg as usize, a2.reg);
-      }
-      fi = fi + 1;
-    }
-  };
-  // (the shared asm arrives pre-built; the prologue follows)
-  // THE ACTIVE-SET SWEEP (the amd64 twin's law — the N1.x named
-  // debt retired): the reg-homed candidates ride START order (a
-  // counting sort over the position space), and the active list
-  // holds only UNFLAGGED live vregs — every survivor of a call's
-  // scan flags and leaves (slot_needs is sticky), so each vreg
-  // rides a scan O(1) times and the whole sweep is linear; the
-  // flagged set is the old per-call nr-scan's set exactly (the
-  // birth call's own dst + row tails excluded, keeping their
-  // chance at the later calls they survive)
-  let mut lacand: Vec[usize] = Vec.default();
-  let mut lanext: usize = 0;
-  let mut laact: Vec[usize] = Vec.default();
-  {
-    // the key domain: one past the last block's term position
-    let mut lspan: i32 = 0;
-    let mut lsb: usize = 0;
-    while lsb < f.blocks.len() {
-      let llim = base.get(lsb).get() + f.blocks.get(lsb).get().insts.len() as i32 + 2;
-      if llim > lspan {
-        lspan = llim;
-      }
-      lsb = lsb + 1;
-    }
-    let mut lkcnt: Vec[i32] = Vec.default();
-    let mut lkoff: Vec[i32] = Vec.default();
-    {
-      let mut lhk: usize = 0;
-      while lhk < lspan as usize + 2 {
-        lkcnt.push(0);
-        lkoff.push(0);
-        lhk = lhk + 1;
-      }
-    };
-    let mut lnh: usize = 0;
-    {
-      let mut lhr: usize = 0;
-      while lhr < nr {
-        if sel.reg_of.get(lhr).get() != "" {
-          let lst = ivs.get(lhr).get().start;
-          lkcnt.set((lst + 1) as usize, lkcnt.get((lst + 1) as usize).get() + 1);
-          lnh = lnh + 1;
-        }
-        lhr = lhr + 1;
-      }
-    };
-    // the placed order: lkoff[i] = the first seat for start i-1
-    let mut lacc: i32 = 0;
-    {
-      let mut lki: usize = 0;
-      while lki < lspan as usize + 2 {
-        lkoff.set(lki, lacc);
-        lacc = lacc + lkcnt.get(lki).get();
-        lki = lki + 1;
-      }
-    };
-    lacand = vec_of(make([]usize, lnh, 0));
-    {
-      let mut lhp: usize = 0;
-      while lhp < nr {
-        if sel.reg_of.get(lhp).get() != "" {
-          let lst2 = ivs.get(lhp).get().start;
-          let lat = lkoff.get((lst2 + 1) as usize).get();
-          lacand.set(lat as usize, lhp);
-          lkoff.set((lst2 + 1) as usize, lat + 1);
-        }
-        lhp = lhp + 1;
-      }
-    }
-  };
-  // the call slots ride the same frame (the amd64 twin): every
-  // Call's args and live-across values need a slot BEFORE the
   // prologue sizes the frame
   {
     let mut bi2: usize = 0;
