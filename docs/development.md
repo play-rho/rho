@@ -829,11 +829,16 @@ in one graph (modsys and std.wasm) the winner flips with any
 module-order change, which is exactly what the carve's new
 files did. The rungs above (the module's own view) answer
 whenever the name is imported; the fallback exists for
-signature-flow types with no by-name import. The registered
-fix shape: the fallback must refuse on AMBIGUITY (more than
-one distinct decl) rather than pick by order — its own row,
-needing its own diag fixture; the sentinel guard makes every
-future flip a loud refusal instead of a segfault.
+signature-flow types with no by-name import. The fix
+flown and KEPT: stamps-first at every decl-sensitive site (the
+RESOLUTION LAW above); the ambiguity-REFUSAL itself was tried
+and REVERTED the same hour — 'Module' is ambiguous ~180 times
+per battery run through kind-only consumers (ty_is_rc answers
+the same for every candidate), and refusing broke them (wasm
+traps from managed values read as non-rc). The standing law:
+stamps-first where decl identity matters, first-hit for
+kind-only predicates, the sentinel guard turning any future
+flip into a loud refusal instead of a segfault.
 
 **Boot's over-2k list emptied the same window** (2026-11-06,
 evening): checktest.c 3,218 → 849 + checktest_wr5.c 2,385 —
