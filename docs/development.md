@@ -699,7 +699,19 @@ real lesson: an extraction hunt that edits the tree between
 its bisect legs measures its own damage — each leg must fly
 from a clean regeneration, never from a hand-restore. The
 nine-line probe keeps its negative result (plain-bound Vec
+params share element mutations on both roads).The
+nine-line probe keeps its negative result (plain-bound Vec
 params share element mutations on both roads).
+
+**THE REBIND LAW (7ef373d, found at the gate's own farseat
+leg)**: a mut param shares WRITES (field and element) but
+NEVER REBINDS — `pstrs = rpool.strs` inside an extracted fn
+dies there; the rebinding phase answers an out-row or a return
+value, the call site re-binds. THE FALSE-NEGATIVE LAW beside
+it: a witness fixture that does not exercise the changed path
+proves nothing (native1 carries rwplan=0 — the mac lane's
+rebind path never ran — while the gate's native96 leg caught
+the break in one flight).
 
 **THE WAVE'S REGISTERED DECISION, RESOLVED BY MEASUREMENT
 (session 127, the isel twins' walk cut)**: the ctx struct is
