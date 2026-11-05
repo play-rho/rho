@@ -666,7 +666,24 @@ PRODUCES forward-flowing state — par_main's remainder needs a
 build-state struct + out-rows (the AllocOutArm pattern), the
 registered method for the next window. Every cut witnessed:
 battery_inc 9/9 + battery_irser 9/9 and the par road's
-mac-arm64 artifact BYTE-IDENTICAL through the whole chain.
+mac-arm64 artifact BYTE-IDENTICAL through the whole chain.mac-arm64 artifact BYTE-IDENTICAL through the whole chain.
+
+**THE PARKED CUT, registered with its lead (session 127's close
+of the par arc)**: the rwmac extraction (the `rwplan.len() > 0
+&& mac == 1` rewrite lane, 492 ln) and the serial-lane twin
+were flown to token-identical fidelity — both bodies verified
+token-for-token against the pre-cut block — and the mac road's
+artifact still BROKE (the isel refusing call args as non-
+register values). Param-level sharing audited exhaustively:
+every value the block reads is a param, every fill is a mut
+param, no rebind escapes. THE LAW-LEAD: a mut-call into a
+plain-bound container's ELEMENT (`native_lower_rc(mut
+funcs.get(k).get(), ...)` — the element-mutation shape) behaves
+differently inside an extracted fn than inline — the next
+window hunts it with a nine-line repro before the cut re-flies.
+par_main rides staged at 2,612 (the flatten/link/workers/
+body/shell family all under the law); the two parked cuts take
+it under when the law lands.
 
 **THE WAVE'S REGISTERED DECISION, RESOLVED BY MEASUREMENT
 (session 127, the isel twins' walk cut)**: the ctx struct is
