@@ -1,0 +1,613 @@
+// ir/lowcap.rho — the capability (W.0.2.3h §4) family, cut
+// from lower.rho at a pure seam: the capability scan
+// (cap_scan with its scope helpers cs_*), the reads and
+// stores (low_cap_read, cap_store, cap_relay_store), the
+// closure width analysis (cap_widths, closure_caps, cap_hit,
+// cap_decl, cap_lookup, pat_names). Bodies VERBATIM; every
+// seat pub at the cut. Rides lowwalk for the aggregate/enum
+// walker seats and lowhelp for the shared row predicates.
+use model.Val;
+use model.IrTy;
+use model.IrOp;
+use model.IrFunc;
+use check.Ty;
+use lay.Layout;
+use parse.Node;
+use parse.NodeKind;
+use std.collections.Vec;
+use lower_state.Lower;
+use lower_state.Bind;
+use lower_state.CapEnt;
+use lower_state.lookup_bind;
+use lower_state.lanes00;
+use lower_tymap.elay_of_ty_w;
+use lower_tymap.ir_ty;
+use lowhelp.is_buf_ty;
+use lowhelp.is_fn_ty;
+use lowhelp.is_rc;
+use lowhelp.row_ir_ty_of;
+use lowhelp.tuple_elem_lanes;
+use lowhelp.ty_of_lane;
+use lowhelp.buf_lane;
+use lowwalk.elay_has_managed;
+use lowwalk.low_enum_ref_walk;
+use lowwalk.low_agg_ref_walk;
+use lowwalk.ty_agg_managed;
+// the capture scan's state: decls rides the checker's blanked-
+// slot idiom (a popped scope blanks its names, never truncates),
+// floors is sp-indexed by nf
+pub struct CapScan {
+  decls: Vec[string],
+  floors: Vec[i32],
+  nf: i32,
+  caps: Vec[CapEnt],
+}
+// ---- closures (B7.4's law: counted capture boxes) -------------------------------------------
+//
+// A closure value is the (table slot, box) pair. The box is a
+// kernel block: [rc][wrc][walker][size] header, then the captures
+// lane-packed in FIRST-USE order. A managed capture (rc struct,
+// buffer, fn value) enters the box with its own +1; the box's
+// walker (one synthetic Layout per managed box, appended to
+// ls.walkers) releases each at the box's death. The body lowers
+// as its own IrFunc whose param 0 is the box — borrowed for the
+// call's duration (the caller owns the +1) — with captured names
+// reading through box loads (+1 per read, released as the
+// expression dies: the counting law never bends).
+// the capture table's entry for a name (closure bodies only)
+pub fn cap_lookup(lw: Lower, name: string) -> Option[CapEnt] {
+  let mut i: usize = 0;
+  while i < lw.caps.len() {
+    let ce = lw.caps.get(i).get();
+    if ce.name == name {
+      return Option.Some(ce);
+    }
+    i = i + 1;
+  }
+  return Option.None;
+}
+// a capture read: load the slot from the box; the managed kinds
+// retain (the box keeps its own +1)
+pub fn low_cap_read(mut lw: Lower, ce: CapEnt) -> Val {
+  let t = ce.ty;
+  if is_buf_ty(t) {
+    let raw = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+    lw.f.emit_at(lw.cur, raw, IrOp.Load(IrTy.I32, Val.Reg(lw.box_reg), ce.off));
+    lw.f.emit_at(lw.cur, raw + 1, IrOp.Load(IrTy.I32, Val.Reg(lw.box_reg), ce.off + 4));
+    let base = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+    lw.f.emit_at(lw.cur, base, IrOp.Retain(Val.Reg(raw)));
+    return Val.Reg(base);
+  }
+  if is_fn_ty(t) {
+    let raw2 = lw.f.vregs_typed(IrTy.Fn2, lanes00());
+    lw.f.emit_at(lw.cur, raw2, IrOp.Load(IrTy.I32, Val.Reg(lw.box_reg), ce.off));
+    lw.f.emit_at(lw.cur, raw2 + 1, IrOp.Load(IrTy.I32, Val.Reg(lw.box_reg), ce.off + 4));
+    let base2 = lw.f.vregs_typed(IrTy.Fn2, lanes00());
+    lw.f.emit_at(lw.cur, base2, IrOp.Retain(Val.Reg(raw2)));
+    return Val.Reg(base2);
+  }
+  let re = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
+    Result.Ok(o) => o,
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return Val.I64(0);
+    },
+  };
+  match re {
+    Option.Some(el) => {
+      // an enum row capture: slot-by-slot loads, unmanaged
+      let base3 = lw.f.vregs_row(el.lanes);
+      let mut bo: u32 = 0;
+      let mut li: usize = 0;
+      while li < el.lanes.len() {
+        let lk = el.lanes.get(li).get();
+        lw.f.emit_at(lw.cur, base3 + li as u32, IrOp.Load(ty_of_lane(lk), Val.Reg(lw.box_reg), ce.off + bo));
+        if lk == 1 || lk == 3 {
+          bo = bo + 8;
+        } else {
+          bo = bo + 4;
+        }
+        li = li + 1;
+      }
+      // the S1.3 conversion: the captured row reads out of the box
+      // WITH its payload +1s (the walk over the parked copy —
+      // boot's capture-read twin)
+      if elay_has_managed(lw, el) {
+        low_enum_ref_walk(mut lw, base3, el, true);
+      }
+      return Val.Reg(base3);
+    },
+    Option.None => {},
+  }
+  // the inline-aggregate conversion: a captured tuple/array row
+  // reads out of the box lane by lane WITH its managed +1s (the
+  // enum arm's own shape — the walk over the parked copy; the
+  // PRE-EXISTING fallthrough loaded ONE lane as the whole row, so
+  // a scalar tuple capture misread every element past lane 0)
+  match t {
+    Ty.Tuple(_) | Ty.Array(_, _) => {
+      let tl = tuple_elem_lanes(mut lw, t);
+      if lw.err != "" {
+        return Val.I64(0);
+      }
+      let base4 = lw.f.vregs_typed(row_ir_ty_of(t, tl), tl);
+      let mut bo2: u32 = 0;
+      let mut li2: usize = 0;
+      while li2 < tl.len() {
+        let lk = tl.get(li2).get();
+        let lt2 = ty_of_lane(lk);
+        let lv = lw.f.emit(lw.cur, lt2, IrOp.Load(lt2, Val.Reg(lw.box_reg), ce.off + bo2));
+        let _w4 = lw.f.emit(lw.cur, lt2, IrOp.SlotSet(lk, Val.Reg(base4), Val.Reg(lv), li2 as u32));
+        if lk == 1 || lk == 3 {
+          bo2 = bo2 + 8;
+        } else {
+          bo2 = bo2 + 4;
+        }
+        li2 = li2 + 1;
+      }
+      if ty_agg_managed(lw, t) {
+        low_agg_ref_walk(mut lw, base4, t, true);
+      }
+      return Val.Reg(base4);
+    },
+    _ => {},
+  }
+  if is_rc(lw, t) {
+    let p = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Load(IrTy.I32, Val.Reg(lw.box_reg), ce.off));
+    let r = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(p)));
+    return Val.Reg(r);
+  }
+  let r2 = lw.f.emit(lw.cur, ir_ty(t), IrOp.Load(ir_ty(t), Val.Reg(lw.box_reg), ce.off));
+  return Val.Reg(r2);
+}
+// the byte widths of a type's lanes, in box order (pairs are two
+// i32s; enum rows ride the layout's per-slot lanes)
+pub fn cap_widths(mut lw: Lower, t: Ty) -> Result[Vec[u32], string] {
+  let mut out: Vec[u32] = Vec.default();
+  if is_buf_ty(t) || is_fn_ty(t) {
+    out.push(4);
+    out.push(4);
+    return Result.Ok(out);
+  }
+  match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
+    Result.Err(msg) => {
+      return Result.Err(msg);
+    },
+    Result.Ok(oe) => {
+      match oe {
+        Option.Some(el) => {
+          let mut i: usize = 0;
+          while i < el.lanes.len() {
+            let lk = el.lanes.get(i).get();
+            if lk == 1 || lk == 3 {
+              out.push(8);
+            } else {
+              out.push(4);
+            }
+            i = i + 1;
+          }
+          return Result.Ok(out);
+        },
+        Option.None => {},
+      }
+    },
+  }
+  // the inline-aggregate arm: a tuple/array capture is its whole
+  // lane row (the PRE-EXISTING fallthrough sized ONE lane — the
+  // box never stored the elements past lane 0)
+  match t {
+    Ty.Tuple(_) | Ty.Array(_, _) => {
+      let tl = tuple_elem_lanes(mut lw, t);
+      if lw.err != "" {
+        return Result.Err(lw.err);
+      }
+      let mut li: usize = 0;
+      while li < tl.len() {
+        let lk = tl.get(li).get();
+        if lk == 1 || lk == 3 {
+          out.push(8);
+        } else {
+          out.push(4);
+        }
+        li = li + 1;
+      }
+      return Result.Ok(out);
+    },
+    _ => {},
+  }
+  match ir_ty(t) {
+    IrTy.I64 => {
+      out.push(8);
+    },
+    IrTy.U64 => {
+      out.push(8);
+    },
+    IrTy.F64 => {
+      out.push(8);
+    },
+    _ => {
+      out.push(4);
+    },
+  }
+  return Result.Ok(out);
+}
+// the scoped capture scan: a name referenced in the body that
+// binds OUTSIDE the closure (and is not shadowed anywhere inside)
+// is captured, in first-use order. decls/floors are the scan's
+// scope stack (params, lets, pattern binders, nested-closure
+// params shadow exactly as the checker's locals did)
+pub fn closure_caps(mut lw: Lower, clo: Node) -> Vec[CapEnt] {
+  let mut st = CapScan { decls: Vec.default(), floors: Vec.default(), nf: 0, caps: Vec.default() };
+  let mut pi: usize = 0;
+  while pi < clo.params.len() {
+    st.decls.push(clo.params.get(pi).get().name);
+    pi = pi + 1;
+  }
+  match clo.body {
+    Option.Some(b) => {
+      cap_scan(mut lw, b, mut st);
+    },
+    Option.None => {},
+  }
+  return st.caps;
+}
+pub fn cs_push_scope(mut st: CapScan) {
+  let f = st.decls.len() as i32;
+  if st.nf < st.floors.len() as i32 {
+    st.floors.set(st.nf as usize, f);
+  } else {
+    st.floors.push(f);
+  }
+  st.nf = st.nf + 1;
+}
+pub fn cs_pop_scope(mut st: CapScan) {
+  st.nf = st.nf - 1;
+  let f = st.floors.get(st.nf as usize).get();
+  let mut j = st.decls.len();
+  while j > f as usize {
+    j = j - 1;
+    st.decls.set(j, "");
+  }
+}
+pub fn cap_decl(st: CapScan, name: string) -> bool {
+  let mut i: usize = 0;
+  while i < st.decls.len() {
+    if st.decls.get(i).get() == name {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
+pub fn cap_hit(mut lw: Lower, name: string, mut st: CapScan) {
+  if cap_decl(st, name) {
+    return;
+  }
+  match lookup_bind(lw, name) {
+    Option.Some(b) => {
+      let mut i: usize = 0;
+      while i < st.caps.len() {
+        if st.caps.get(i).get().name == name {
+          return;
+        }
+        i = i + 1;
+      }
+      st.caps.push(CapEnt { name: name, ty: b.ty, off: 0 });
+    },
+    Option.None => {
+      // the relay: inside a closure BODY a name from beyond the
+      // enclosing frame resolves through the ENCLOSING closure's
+      // own capture table (its scan walked this body through — the
+      // entry is already seated in its box)
+      match cap_lookup(lw, name) {
+        Option.Some(ce) => {
+          let mut j: usize = 0;
+          let mut have = false;
+          while j < st.caps.len() {
+            if st.caps.get(j).get().name == name {
+              have = true;
+            }
+            j = j + 1;
+          }
+          if !have {
+            st.caps.push(CapEnt { name: name, ty: ce.ty, off: 0 });
+          }
+        },
+        Option.None => {},
+      }
+    },
+  }
+}
+// the pattern binders an arm introduces (PatBind names, plus a
+// field shorthand's own name when no sub-pattern rides it)
+pub fn pat_names(pat: Node, mut out: Vec[string]) {
+  if pat.kind == NodeKind.PatBind {
+    out.push(pat.name);
+    return;
+  }
+  let mut i: usize = 0;
+  while i < pat.pats.len() {
+    pat_names(pat.pats.get(i).get(), mut out);
+    i = i + 1;
+  }
+  let mut j: usize = 0;
+  while j < pat.fpats.len() {
+    pat_names(pat.fpats.get(j).get(), mut out);
+    j = j + 1;
+  }
+  if pat.fpats.len() < pat.fnames.len() {
+    let mut k = pat.fpats.len();
+    while k < pat.fnames.len() {
+      out.push(pat.fnames.get(k).get());
+      k = k + 1;
+    }
+  }
+}
+pub fn cap_scan_opt(mut lw: Lower, o: Option[Node], mut st: CapScan) {
+  match o {
+    Option.Some(n) => {
+      cap_scan(mut lw, n, mut st);
+    },
+    Option.None => {},
+  }
+}
+pub fn cap_scan(mut lw: Lower, n: Node, mut st: CapScan) {
+  let k = n.kind;
+  if k == NodeKind.Path {
+    if n.segs.len() == 1 {
+      cap_hit(mut lw, n.segs.get(0).get(), mut st);
+    }
+    return;
+  }
+  if k == NodeKind.Let {
+    // the init sees the enclosing scope; the name declares after
+    cap_scan_opt(mut lw, n.init, mut st);
+    st.decls.push(n.name);
+    return;
+  }
+  if k == NodeKind.Block {
+    cs_push_scope(mut st);
+    let mut i: usize = 0;
+    while i < n.stmts.len() {
+      cap_scan(mut lw, n.stmts.get(i).get(), mut st);
+      i = i + 1;
+    }
+    cap_scan_opt(mut lw, n.tail, mut st);
+    cs_pop_scope(mut st);
+    return;
+  }
+  if k == NodeKind.Closure {
+    // a nested closure: its captures may ride THIS box — the
+    // scan continues through with the nested params shadowing
+    cs_push_scope(mut st);
+    let mut pi: usize = 0;
+    while pi < n.params.len() {
+      st.decls.push(n.params.get(pi).get().name);
+      pi = pi + 1;
+    }
+    cap_scan_opt(mut lw, n.body, mut st);
+    cs_pop_scope(mut st);
+    return;
+  }
+  if k == NodeKind.Match {
+    cap_scan_opt(mut lw, n.scrutinee, mut st);
+    let mut ai: usize = 0;
+    while ai < n.arms.len() {
+      let arm = n.arms.get(ai).get();
+      cs_push_scope(mut st);
+      match arm.lhs {
+        Option.Some(p) => {
+          pat_names(p, mut st.decls);
+        },
+        Option.None => {},
+      }
+      cap_scan_opt(mut lw, arm.guard, mut st);
+      cap_scan_opt(mut lw, arm.body, mut st);
+      cs_pop_scope(mut st);
+      ai = ai + 1;
+    }
+    return;
+  }
+  // the generic children walk (every other kind scopes nothing)
+  cap_scan_opt(mut lw, n.expr1, mut st);
+  cap_scan_opt(mut lw, n.cond, mut st);
+  cap_scan_opt(mut lw, n.then_blk, mut st);
+  cap_scan_opt(mut lw, n.else_blk, mut st);
+  cap_scan_opt(mut lw, n.rhs, mut st);
+  cap_scan_opt(mut lw, n.lhs, mut st);
+  cap_scan_opt(mut lw, n.body, mut st);
+  cap_scan_opt(mut lw, n.scrutinee, mut st);
+  cap_scan_opt(mut lw, n.callee, mut st);
+  cap_scan_opt(mut lw, n.idx, mut st);
+  cap_scan_opt(mut lw, n.lo, mut st);
+  cap_scan_opt(mut lw, n.hi, mut st);
+  cap_scan_opt(mut lw, n.count, mut st);
+  cap_scan_opt(mut lw, n.fill, mut st);
+  cap_scan_opt(mut lw, n.guard, mut st);
+  cap_scan_opt(mut lw, n.tail, mut st);
+  let mut i: usize = 0;
+  while i < n.stmts.len() {
+    cap_scan(mut lw, n.stmts.get(i).get(), mut st);
+    i = i + 1;
+  }
+  let mut a2: usize = 0;
+  while a2 < n.args.len() {
+    cap_scan(mut lw, n.args.get(a2).get(), mut st);
+    a2 = a2 + 1;
+  }
+  let mut f2: usize = 0;
+  while f2 < n.fvals.len() {
+    cap_scan(mut lw, n.fvals.get(f2).get(), mut st);
+    f2 = f2 + 1;
+  }
+}
+// one capture's fill: the outer binding's value copies into the
+// box (+1 first for the managed kinds — the box's own count)
+pub fn cap_store(mut lw: Lower, boxr: u32, off: u32, b: Bind) {
+  let t = b.ty;
+  if is_buf_ty(t) {
+    let rp = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+    lw.f.emit_at(lw.cur, rp, IrOp.Retain(Val.Reg(b.reg)));
+    let l0 = buf_lane(mut lw, rp, 0, IrTy.I32);
+    let _w0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(boxr), Val.Reg(l0), off));
+    let l1 = buf_lane(mut lw, rp, 1, IrTy.I32);
+    let _w1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(boxr), Val.Reg(l1), off + 4));
+    return;
+  }
+  if is_fn_ty(t) {
+    let rp2 = lw.f.vregs_typed(IrTy.Fn2, lanes00());
+    lw.f.emit_at(lw.cur, rp2, IrOp.Retain(Val.Reg(b.reg)));
+    let l0 = buf_lane(mut lw, rp2, 0, IrTy.I32);
+    let _w2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(boxr), Val.Reg(l0), off));
+    let l1 = buf_lane(mut lw, rp2, 1, IrTy.I32);
+    let _w3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(boxr), Val.Reg(l1), off + 4));
+    return;
+  }
+  let re = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
+    Result.Ok(o) => o,
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return;
+    },
+  };
+  match re {
+    Option.Some(el) => {
+      // an enum row: slot-by-slot, width per lane (unmanaged)
+      let mut bo: u32 = 0;
+      let mut li: usize = 0;
+      while li < el.lanes.len() {
+        let lk = el.lanes.get(li).get();
+        let lt = ty_of_lane(lk);
+        let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(b.reg), li as u32));
+        let _ = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(boxr), Val.Reg(lv), off + bo));
+        if lk == 1 || lk == 3 {
+          bo = bo + 8;
+        } else {
+          bo = bo + 4;
+        }
+        li = li + 1;
+      }
+      // the S1.3 conversion: the copy-IN owns its payload +1s (the
+      // walk over the source row — the closure's box now holds a
+      // second count; boot's closure capture twin)
+      if elay_has_managed(lw, el) {
+        low_enum_ref_walk(mut lw, b.reg, el, true);
+      }
+      return;
+    },
+    Option.None => {
+      // the inline-aggregate conversion: a tuple/array capture
+      // stores its whole lane row, the copy-IN owning its managed
+      // +1s (the walk over the source row — the box's second
+      // count; the box's own death rides the walker family)
+      match t {
+        Ty.Tuple(_) | Ty.Array(_, _) => {
+          let tl = tuple_elem_lanes(mut lw, t);
+          if lw.err != "" {
+            return;
+          }
+          let mut bo2: u32 = 0;
+          let mut li2: usize = 0;
+          while li2 < tl.len() {
+            let lk = tl.get(li2).get();
+            let lt3 = ty_of_lane(lk);
+            let lv2 = lw.f.emit(lw.cur, lt3, IrOp.SlotGet(lk, Val.Reg(b.reg), li2 as u32));
+            let _ = lw.f.emit(lw.cur, lt3, IrOp.Store(lt3, Val.Reg(boxr), Val.Reg(lv2), off + bo2));
+            if lk == 1 || lk == 3 {
+              bo2 = bo2 + 8;
+            } else {
+              bo2 = bo2 + 4;
+            }
+            li2 = li2 + 1;
+          }
+          if ty_agg_managed(lw, t) {
+            low_agg_ref_walk(mut lw, b.reg, t, true);
+          }
+          return;
+        },
+        _ => {},
+      }
+    },
+  }
+  if is_rc(lw, t) {
+    let r = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(b.reg)));
+    let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Store(IrTy.Ref, Val.Reg(boxr), Val.Reg(r), off));
+    return;
+  }
+  let _ = lw.f.emit(lw.cur, ir_ty(t), IrOp.Store(ir_ty(t), Val.Reg(boxr), Val.Reg(b.reg), off));
+}
+// a relay capture's fill: the value loads RAW from the enclosing
+// box (no retain — the load moves the box's count into the inner
+// box's slot) and stores lane by lane
+pub fn cap_relay_store(mut lw: Lower, boxr: u32, off: u32, cs: CapEnt) {
+  let t = cs.ty;
+  if is_buf_ty(t) || is_fn_ty(t) {
+    let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lw.box_reg), cs.off));
+    let _s0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(boxr), Val.Reg(p0), off));
+    let p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lw.box_reg), cs.off + 4));
+    let _s1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(boxr), Val.Reg(p1), off + 4));
+    return;
+  }
+  let re = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
+    Result.Ok(o) => o,
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return;
+    },
+  };
+  match re {
+    Option.Some(el) => {
+      let mut bo: u32 = 0;
+      let mut li: usize = 0;
+      while li < el.lanes.len() {
+        let lk = el.lanes.get(li).get();
+        let lt = ty_of_lane(lk);
+        let lv = lw.f.emit(lw.cur, lt, IrOp.Load(lt, Val.Reg(lw.box_reg), cs.off + bo));
+        let _ = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(boxr), Val.Reg(lv), off + bo));
+        if lk == 1 || lk == 3 {
+          bo = bo + 8;
+        } else {
+          bo = bo + 4;
+        }
+        li = li + 1;
+      }
+      return;
+    },
+    Option.None => {
+      // the inline-aggregate conversion: a tuple/array relay moves
+      // its whole lane row box-to-box (raw — the load moves the
+      // count; the PRE-EXISTING fallthrough moved one lane)
+      match t {
+        Ty.Tuple(_) | Ty.Array(_, _) => {
+          let tl = tuple_elem_lanes(mut lw, t);
+          if lw.err != "" {
+            return;
+          }
+          let mut bo2: u32 = 0;
+          let mut li2: usize = 0;
+          while li2 < tl.len() {
+            let lk = tl.get(li2).get();
+            let lt3 = ty_of_lane(lk);
+            let lv2 = lw.f.emit(lw.cur, lt3, IrOp.Load(lt3, Val.Reg(lw.box_reg), cs.off + bo2));
+            let _ = lw.f.emit(lw.cur, lt3, IrOp.Store(lt3, Val.Reg(boxr), Val.Reg(lv2), off + bo2));
+            if lk == 1 || lk == 3 {
+              bo2 = bo2 + 8;
+            } else {
+              bo2 = bo2 + 4;
+            }
+            li2 = li2 + 1;
+          }
+          return;
+        },
+        _ => {},
+      }
+    },
+  }
+  let lt2 = if is_rc(lw, t) {
+    IrTy.Ref
+  } else {
+    ir_ty(t)
+  };
+  let v = lw.f.emit(lw.cur, lt2, IrOp.Load(IrTy.I32, Val.Reg(lw.box_reg), cs.off));
+  let _ = lw.f.emit(lw.cur, lt2, IrOp.Store(lt2, Val.Reg(boxr), Val.Reg(v), off));
+}

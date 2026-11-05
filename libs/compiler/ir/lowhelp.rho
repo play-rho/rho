@@ -30,6 +30,23 @@ use lower_tymap.row_lanes_of;
 use lower_tymap.elay_of_ty;
 use lower_tymap.elay_of_ty_w;
 use lower_tymap.ir_ty;
+// the shared walk: scan the literal, emit literal runs and holes
+// in order; printf/io at the caller
+// ---- the native fmt lane (H3) ----------------------------------------------------
+// printf/eprintf desugar PER CALL SITE onto the write surface
+// (B7.3's own law): literal runs pool and write, each hole prints
+// through its own rt fn — nprint_str/nwrite for text, nprint_i64
+// for the integer family — nothing routes through the wasm
+// string-builder kernel (it is wasm bytecode, not rho IR). The
+// event grammar is the wasm walk's own; every shape the native
+// printers cannot render yet refuses BY NAME.
+// H3 cut 7b: the format verb's builder state — the row's (ptr,
+// len) lanes; every append reloads the len from the header
+// (np-8, low_append_stmt's own law)
+pub struct NBld {
+  sb0: u32,
+  sbl: u32,
+}
 // a fresh block appended after the current ones
 pub fn new_block(mut lw: Lower) -> u32 {
   let id = lw.f.blocks.len() as u32;
@@ -297,5 +314,25 @@ pub fn vec2(a: Val, b: Val) -> Vec[Val] {
   let mut v: Vec[Val] = Vec.default();
   v.push(a);
   v.push(b);
+  return v;
+}
+// one (ptr, len) lane of a buffer value as a register
+pub fn buf_lane(mut lw: Lower, b: u32, lane: u32, t: IrTy) -> u32 {
+  return lw.f.emit(lw.cur, t, IrOp.SlotGet(0, Val.Reg(b), lane));
+}
+// a buffer value's row base (a diagnostic refusal otherwise)
+pub fn row_base_of(v: Val) -> u32 {
+  match v {
+    Val.Reg(r) => {
+      return r;
+    },
+    _ => {
+      return 0;
+    },
+  }
+}
+pub fn vec1(a: Val) -> Vec[Val] {
+  let mut v: Vec[Val] = Vec.default();
+  v.push(a);
   return v;
 }
