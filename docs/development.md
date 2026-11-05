@@ -687,6 +687,23 @@ macho 30/30 (the machine-code pins), both canaries
 byte-identical. The wave's register now carries four walls:
 lower 14,846, check/lib 7,004, par 4,517, iselh_sel 2,321.
 
+**The boot C side followed the same hour** (session 127):
+interp.c 2,689 → 1,379 + interp_host.c 624 + interp_load.c 692 —
+the WASI host family through the NEW interp_i.h seam (the C
+mirror of run_host.rho: the executor state VStack/Frame/Exe
+rides the header, trap/cap_append/call_import are the whole
+cross-TU contract, cap_on/g_trace_host go extern, call_import
+alone loses static) and the loader family whole (Rd readers,
+op_from_code, rd_instrs, wasm_load, resolve_targets). emit.c
+2,138 → 1,937 + emit_row.c 214 — the layout family (slots_of/
+ty_field_align/row_store_op/emit_row_store) through emit_i.h's
+EXISTING seam, zero cross-edges, POOL_BASE's define promoted to
+the header (shared by both TUs). The C selftest 2285/0, battery_
+front 54/54 + battery_stmt 50/50 through the rebuilt
+interpreter, both canaries byte-identical. The boot side's
+remaining overage: check_stmt.c 5,427 (registered) and
+checktest.c 3,218 (test driver).
+
 **The wave's first three cuts flew the same night** (the method
 proven on both twins): isel_precheck_amd64 (499 ln) and
 isel_intervals_amd64 (435) out of isel_one_amd64, then the arm64

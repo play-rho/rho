@@ -312,4 +312,6 @@ void emit_loop(Em *em, Node *n);
 void emit_divmod_uns(Em *em, Node *n, BinOp op, ValType lane);
 void emit_divmod(Em *em, Node *n, BinOp op, ValType lane);
 
+#define POOL_BASE (em->pool_base)   // W.0.2.3g: past the vtable records
+
 #endif

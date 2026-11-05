@@ -143,6 +143,19 @@ needs its ';' once a fn's return follows it. The wave's
 register now: lower 14,846, check/lib 7,004, par 4,517,
 iselh_sel 2,321.
 
+The boot C side followed the same hour: interp.c 2,689 → 1,379
++ interp_host.c 624 (the WASI family through the NEW interp_i.h
+seam — VStack/Frame/Exe ride the header, trap/cap_append/
+call_import are the whole cross-TU contract, cap_on/g_trace_host
+extern) + interp_load.c 692 (the loader family whole); emit.c
+2,138 → 1,937 + emit_row.c 214 (the layout family through
+emit_i.h's existing seam, POOL_BASE's define promoted to the
+header). Selftest 2285/0, front 54/54 + stmt 50/50 through the
+rebuilt interpreter, wasm 15/15 through the re-split emitter,
+both canaries byte-identical — the C refactors are behavior-
+invisible. Boot's remaining overage: check_stmt.c 5,427
+(registered) and checktest.c 3,218 (test driver).
+
 The seam map (registered session 125, development.md §"session
 125") resolved in one window. FIVE pure-move cuts, each its own
 commit with its batteries green:
