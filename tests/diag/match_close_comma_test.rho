@@ -1,0 +1,13 @@
+// spec: syntax §5 (session 127's match-close law, found in the
+// par pyramid's unwrap) — a match's closing brace takes NO
+// comma; only ARMS close with one. The unwrap's first flight
+// wrote `},` at the match's own close and the parser named it.
+// expect: expected '}', found ','
+fn main() -> i32 {
+  match 1 {
+    _ => {
+      return 0;
+    },
+  },
+  return 1;
+}

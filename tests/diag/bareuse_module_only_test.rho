@@ -1,0 +1,11 @@
+// spec: module-system §6 (session 127's bare-use law) — `use
+// mod;` binds the MODULE NAME for qualified calls only; a BARE
+// call to one of its seats refuses by name. The per-seat line
+// (`use mod.fn;`) is what binds a bare name. Found live in the
+// isel walk cut (the qualified-only import); pinned here so the
+// two import forms have their own rows.
+// expect: unknown function
+use bareuse;
+fn main() -> i32 {
+  return row();
+}

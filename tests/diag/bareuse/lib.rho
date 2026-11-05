@@ -1,0 +1,4 @@
+// the bare-use law's own package: the facade publishes one seat
+pub fn row() -> i32 {
+  return 7;
+}
