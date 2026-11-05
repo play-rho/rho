@@ -5332,9 +5332,9 @@ fn is_int_ty(t: Ty) -> bool {
 }
 // the wr5 pass family, split out (internal to the package —
 // the checker's statement/binop seats call in)
-use wr5.oin_try_freeze2;
-use wr5.oin_bin_freeze2;
-use wr5.oin_is_open_init;
+use wr5_oin.oin_try_freeze2;
+use wr5_oin.oin_bin_freeze2;
+use wr5_oin.oin_is_open_init;
 use wr5.wr5_const_width_pass;
 use wr5.wr5_mark_stmts;
 use wr5.wr5_pair_of;
