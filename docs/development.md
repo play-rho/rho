@@ -670,6 +670,23 @@ size) and both DRIVER files sit under it whole: amd64_isel
 registered at 4,958/4,775 are repaid by the alloc + walk
 extractions alone.
 
+**The per-arm grind finished the repayment the same hour**
+(b36d02c): isel_arms_amd64 (1,655 — Cmp/Call/CallFn) and
+isel_arms_arm64 (1,281 — Cmp/Call/CallFn) take the walks'
+biggest arms, each arm its own fn with the plain-params law
+(the arm64 CallFn carries the whole frame context —
+tgt/lp/mac/any_call/lr_at/fp_off/fsz beside sel/base/ivs and
+the walk's bi/ii). THE LIFTED-BLOCK LAW, the grind's own find:
+a trailing scoped block inside a match arm needs its ';' once
+a fn's own return follows it (the parser names the two spots);
+everything else rides verbatim, fmt-normalized at the boundary.
+THE ISEL WALL FAMILY REPAID WHOLE — six files, every one under
+the law (1,849/1,829/1,655 amd64; 1,886/1,933/1,281 arm64),
+witnesses green on the final tree: native 36/36 + v7 5/5 +
+macho 30/30 (the machine-code pins), both canaries
+byte-identical. The wave's register now carries four walls:
+lower 14,846, check/lib 7,004, par 4,517, iselh_sel 2,321.
+
 **The wave's first three cuts flew the same night** (the method
 proven on both twins): isel_precheck_amd64 (499 ln) and
 isel_intervals_amd64 (435) out of isel_one_amd64, then the arm64

@@ -132,7 +132,16 @@ calls only — a bare call needs use mod.fn;) and the mut-call
 law (a mut param takes mut at the call site). The emit modules
 themselves ride staged over the law (3,299 / 3,059) — the
 per-arm grind (Cmp/CallFn/Call by size) is the registered
-next cut.
+next cut — and it landed the same hour (b36d02c): both twins'
+biggest arms ride isel_arms_amd64 (1,655) / isel_arms_arm64
+(1,281), the whole isel family under the law (six files:
+1,849/1,829/1,655 amd64, 1,886/1,933/1,281 arm64), the
+machine-code pins green (native 36/36 + v7 5/5 + macho 30/30)
+and both canaries byte-identical on the final tree. THE
+LIFTED-BLOCK LAW: a trailing scoped block inside a match arm
+needs its ';' once a fn's return follows it. The wave's
+register now: lower 14,846, check/lib 7,004, par 4,517,
+iselh_sel 2,321.
 
 The seam map (registered session 125, development.md §"session
 125") resolved in one window. FIVE pure-move cuts, each its own
