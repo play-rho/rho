@@ -1,4 +1,4 @@
-# Status log — 2026-11-02 … the S1.3 conversion arc (live)
+# Status log — 2026-11-05 … the S1.3 conversion arc + the file-size repayment (live)
 
 **LIVE** — session 116 and later land here in ARRIVAL ORDER (the
 append convention sessions 101+ actually used). Covers the S1.3
@@ -25,7 +25,55 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
-### Session 124, part 9 (2026-11-05, late): the ELF twin lands — .debug_line on the static-ELF road (both writers seated; the driver threading is CUT 3's remainder)
+### Session 126 (2026-11-05, night): the file-size repayment's five-cut window — the module-order law completed, the no-cycle ceiling measured, five pure moves landed
+
+The seam map (registered session 125, development.md §"session
+125") resolved in one window. FIVE pure-move cuts, each its own
+commit with its batteries green:
+
+- **ae00eaf — lower_tymap**: the Ty→IrTy map family out of
+  lower.rho's head (15,103→14,848). BYTE-INERT (the wasm sha
+  unmoved, 5fb28d07) — the proof cut for the completed law.
+- **b00ad80 — par into par_types + par_mint + par_skip**
+  (7,656→4,517+331+1,817+1,486). Three cycle refusals taught the
+  shared-leaf layout (every shared shape and leaf in the base;
+  one direction only). Canary walked to 4e53832d. battery_inc
+  9/9, battery_irser 9/9 (qualified par.X calls re-pointed),
+  native 41/41, selfrun 29/29.
+- **d3cdf6f — synth into synth_walk + synth_pool**
+  (3,950→1,503+1,976+919; all under the law). BYTE-INERT — zero
+  cross edges (Tarjan), tail glue in original family order, sha
+  unmoved. macho 30/30, native 41/41.
+- **644c4c8 — irser_codec** (2,921→1,067+1,926): the payload
+  codecs (Ty/CmpSlot/ELay/delta rows/the I-1 store). The needless
+  tail glue named as a cycle by the loader; dropped, the facade's
+  re-pointed lines discover the codec after irser. Canary
+  04c0c5a4 (fn count UNMOVED 3384). irser 9/9, inc 9/9.
+- **ce0b643 — passes into base+fold+tail-with-table**
+  (2,318→274+437+477+1,285). THE TABLE LAW: run_pass references
+  every pass, so under the no-cycle rule the table lives in the
+  LAST-loaded module (passes_tail). Canary 4ce91ae6. ir 14/14,
+  selfrun 29/29.
+- **0b5fa76 — the ledger registration**: the law, the ceiling,
+  the table law, the remaining wall named (giant fns — the
+  3,437-line build_native_os_par entry — not module layout).
+
+**THE MODULE-ORDER LAW, COMPLETED** (three measured experiments:
+a glue move inside check/lib.rho changed bytes; a seam-glue cut
+moved the seats anyway; a filename rename moved nothing): the
+loader is a **pre-order DFS — a module's fns emit as one
+contiguous block the moment its load STARTS, before its own use
+lines process**. Only head cuts are byte-inert; mid-file cuts are
+always lawful byte-visible relocations (the wr5 423k move,
+finally explained); the new module's use block must be minimal
+(only already-loaded seats); filename sort is irrelevant.
+
+**THE NO-CYCLE CEILING** (rho refuses use cycles): the Tarjan
+sweep — lower's largest SCC is 62 fns / 8,577 lines with 221 of
+230 fns reachable from low_expr; check's is 20 / 4,646. The seam
+map's remaining lower/check seams are DEAD for pure moves; that
+debt belongs to the staged-modernization wave (real refactoring).
+par/synth/irser/passes/lay are DAGs — split, or next (lay 2,010).
 
 elf_static_syms_w: the impl form beside the macho arm — the
 empty payload byte-identical (the existing elf rows green
