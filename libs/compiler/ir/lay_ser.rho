@@ -1,0 +1,203 @@
+// ir/lay_ser.rho — the ELay record and its serialization codec,
+// cut from lay.rho at the file-size law's staged repayment seam (a
+// PURE MOVE; the lines verbatim, private fns gaining pub at the
+// cut): the ELay struct (the enum-layout row) and the ser family
+// (ser_ty_rho_pub / ser_tys_rho_pub / ser_str_pub / mk_elay /
+// ser_elay — the codec irser_codec's rd_elay mirrors). Zero edges
+// into lay.rho's remaining families (the Tarjan sweep's DAG
+// proof); discovered through lay.rho's head glue so the codec's
+// emission seats stay at lay's fn head, byte-inert.
+use check.Ty;
+use modsys.Module;
+use parse.Node;
+use std.collections.Vec;
+pub fn ser_ty_rho_pub(mut b: Vec[u8], t: Ty) {
+  match t {
+    Ty.Unit => {
+      b.push(0);
+    },
+    Ty.Err => {
+      b.push(1);
+    },
+    Ty.I8 => {
+      b.push(2);
+    },
+    Ty.I16 => {
+      b.push(3);
+    },
+    Ty.I32 => {
+      b.push(4);
+    },
+    Ty.I64 => {
+      b.push(5);
+    },
+    Ty.U8 => {
+      b.push(6);
+    },
+    Ty.U16 => {
+      b.push(7);
+    },
+    Ty.U32 => {
+      b.push(8);
+    },
+    Ty.U64 => {
+      b.push(9);
+    },
+    Ty.Usize => {
+      b.push(10);
+    },
+    Ty.F32 => {
+      b.push(11);
+    },
+    Ty.F64 => {
+      b.push(12);
+    },
+    Ty.Bool => {
+      b.push(13);
+    },
+    Ty.Str => {
+      b.push(14);
+    },
+    Ty.Slice(ts) => {
+      b.push(15);
+      ser_tys_rho_pub(mut b, ts);
+    },
+    Ty.Weak(ts) => {
+      b.push(16);
+      ser_tys_rho_pub(mut b, ts);
+    },
+    Ty.Ptr(ts) => {
+      b.push(17);
+      ser_tys_rho_pub(mut b, ts);
+    },
+    Ty.Shared(ts) => {
+      b.push(18);
+      ser_tys_rho_pub(mut b, ts);
+    },
+    Ty.Atomic(ts) => {
+      b.push(19);
+      ser_tys_rho_pub(mut b, ts);
+    },
+    Ty.V128 => {
+      b.push(20);
+    },
+    Ty.Fn(ps, rs) => {
+      b.push(21);
+      ser_tys_rho_pub(mut b, ps);
+      ser_tys_rho_pub(mut b, rs);
+    },
+    Ty.App(nm, ts) => {
+      b.push(22);
+      ser_str_pub(mut b, nm);
+      ser_tys_rho_pub(mut b, ts);
+    },
+    Ty.Var(nm) => {
+      b.push(23);
+      ser_str_pub(mut b, nm);
+    },
+    Ty.SelfT => {
+      b.push(24);
+    },
+    Ty.Tuple(ts) => {
+      b.push(25);
+      ser_tys_rho_pub(mut b, ts);
+    },
+    Ty.Array(ts, n) => {
+      b.push(26);
+      ser_tys_rho_pub(mut b, ts);
+      b.push((n & 255) as u8);
+      b.push((n >> 8 & 255) as u8);
+      b.push((n >> 16 & 255) as u8);
+      b.push((n >> 24 & 255) as u8);
+    },
+  }
+}
+fn ser_tys_rho_pub(mut b: Vec[u8], ts: []Ty) {
+  b.push((len(ts) as u32 & 255) as u8);
+  b.push((len(ts) as u32 >> 8 & 255) as u8);
+  b.push((len(ts) as u32 >> 16 & 255) as u8);
+  b.push((len(ts) as u32 >> 24 & 255) as u8);
+  let mut i: usize = 0;
+  while i < len(ts) {
+    ser_ty_rho_pub(mut b, ts[i]);
+    i = i + 1;
+  }
+}
+fn ser_str_pub(mut b: Vec[u8], s: string) {
+  b.push((len(s) as u32 & 255) as u8);
+  b.push((len(s) as u32 >> 8 & 255) as u8);
+  b.push((len(s) as u32 >> 16 & 255) as u8);
+  b.push((len(s) as u32 >> 24 & 255) as u8);
+  let mut i: usize = 0;
+  while i < len(s) {
+    b.push(s[i]);
+    i = i + 1;
+  }
+}
+pub fn mk_elay(key: string, decl: Node, home: Module, nslots: u32, lanes: Vec[u32], vtys: Vec[Vec[Ty]], vslots: Vec[u32]) -> ELay {
+  return ELay { key: key, decl: decl, home: home, nslots: nslots, lanes: lanes, vtys: vtys, vslots: vslots };
+}
+pub fn ser_elay(mut b: Vec[u8], el: ELay) {
+  b.push((el.nslots & 255) as u8);
+  b.push((el.nslots >> 8 & 255) as u8);
+  b.push((el.nslots >> 16 & 255) as u8);
+  b.push((el.nslots >> 24 & 255) as u8);
+  let mut li: usize = 0;
+  b.push((el.lanes.len() as u32 & 255) as u8);
+  b.push((el.lanes.len() as u32 >> 8 & 255) as u8);
+  b.push((el.lanes.len() as u32 >> 16 & 255) as u8);
+  b.push((el.lanes.len() as u32 >> 24 & 255) as u8);
+  while li < el.lanes.len() {
+    let v = el.lanes.get(li).get();
+    b.push((v & 255) as u8);
+    b.push((v >> 8 & 255) as u8);
+    b.push((v >> 16 & 255) as u8);
+    b.push((v >> 24 & 255) as u8);
+    li = li + 1;
+  }
+  let mut vi: usize = 0;
+  b.push((el.vtys.len() as u32 & 255) as u8);
+  b.push((el.vtys.len() as u32 >> 8 & 255) as u8);
+  b.push((el.vtys.len() as u32 >> 16 & 255) as u8);
+  b.push((el.vtys.len() as u32 >> 24 & 255) as u8);
+  while vi < el.vtys.len() {
+    let row = el.vtys.get(vi).get();
+    b.push((row.len() as u32 & 255) as u8);
+    b.push((row.len() as u32 >> 8 & 255) as u8);
+    b.push((row.len() as u32 >> 16 & 255) as u8);
+    b.push((row.len() as u32 >> 24 & 255) as u8);
+    let mut ri: usize = 0;
+    while ri < row.len() {
+      ser_ty_rho_pub(mut b, row.get(ri).get());
+      ri = ri + 1;
+    }
+    vi = vi + 1;
+  }
+  let mut vs: usize = 0;
+  b.push((el.vslots.len() as u32 & 255) as u8);
+  b.push((el.vslots.len() as u32 >> 8 & 255) as u8);
+  b.push((el.vslots.len() as u32 >> 16 & 255) as u8);
+  b.push((el.vslots.len() as u32 >> 24 & 255) as u8);
+  while vs < el.vslots.len() {
+    let v2 = el.vslots.get(vs).get();
+    b.push((v2 & 255) as u8);
+    b.push((v2 >> 8 & 255) as u8);
+    b.push((v2 >> 16 & 255) as u8);
+    b.push((v2 >> 24 & 255) as u8);
+    vs = vs + 1;
+  }
+}
+pub struct ELay {
+  pub key: string,
+  decl: Node,
+  home: Module,
+  nslots: u32,
+  // per slot: the unify lane 0 i32 / 1 i64 / 2 f32 / 3 f64
+  lanes: Vec[u32],
+  // per variant: the payload field types (scalar or struct-ref
+  // fields this wave; nested enums take their FULL row width)
+  vtys: Vec[Vec[Ty]],
+  // per variant: the payload slot count (each field's width in
+  // SLOTS: scalars/refs 1, nested enums their row width)
+  vslots: Vec[u32],
+}

@@ -54,7 +54,7 @@ use lay;
 use lay.Layouts;
 use lay.Layout;
 use lay.assign_layouts;
-use lay.ELay;
+use lay_ser.ELay;
 use lay.CmpSlot;
 use lay.elayout_of;
 use lay.layout_of_inst;

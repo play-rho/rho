@@ -18,7 +18,7 @@ use check.render;
 use check.lookup_type_closure;
 use model.lane_k;
 use lay.Layouts;
-use lay.ELay;
+use lay_ser.ELay;
 use lay.EDelta;
 use lay.elayout_of;
 use lay.elayout_of_inst_w;
