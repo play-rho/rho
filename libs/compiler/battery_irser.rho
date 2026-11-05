@@ -43,6 +43,7 @@ use driver.IncCons;
 use driver.IncCal;
 use driver.IncEdges;
 use par;
+use par_body;
 use par_types.IncRow;
 use std.io;
 use std.hash.fnv1a64;
@@ -361,7 +362,7 @@ test "irser: the I-2 warm stream round-trips a real fixture (mint, gated read, r
   // a truncated tail, an empty store — every one a silent miss
   // (0), never a wrong table
   let ck = inc_checked("tests/eq/hash_law_test.rho");
-  let items = par.par_items(ck);
+  let items = par_body.par_items(ck);
   // the witness: the warm worker's own walk
   let mut ls = ir.assign_layouts(ck);
   let mut es = ir.assign_es(ck);
@@ -434,7 +435,7 @@ test "irser: the I-2 warm stream round-trips a real fixture (mint, gated read, r
   par_mint.inc_warm_mint(ck, 1, items, wds, sds, cds, eds, witness);
   // the gated read + the shared replay over a fresh base
   let ck2 = inc_checked("tests/eq/hash_law_test.rho");
-  let items2 = par.par_items(ck2);
+  let items2 = par_body.par_items(ck2);
   let mut ls2 = ir.assign_layouts(ck2);
   let mut es2 = ir.assign_es(ck2);
   let mut wds2: Vec[Vec[WDelta]] = Vec.default();
@@ -498,7 +499,7 @@ test "irser: the I-2 warm stream round-trips a real fixture (mint, gated read, r
     Result.Ok(txt) => {
       let w0 = io.write_file("build/inc2_variant.rho", txt);
       let ckv = inc_checked("build/inc2_variant.rho");
-      let itemsv = par.par_items(ckv);
+      let itemsv = par_body.par_items(ckv);
       let hitv = par_mint.inc_warm_try(ckv, 1, itemsv, mut wds2, mut sds2, mut cds2, mut eds2);
       if hitv != 0 {
         panic("a drifted graph hit the store");
