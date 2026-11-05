@@ -733,7 +733,14 @@ TODO items (in rough value order, none scheduled yet):
   pre-S1.3 borrow law retired, the ownership law written);
   REMAINING under CUT 4: the fn-return tail audit, the cycle
   fixture's Option move, the weak/release-aware RC re-measure,
-  the 48-byte Vec buffer divergence.]
+  the 48-byte Vec buffer divergence — ALL FOUR since landed or
+  resolved (the first three session 119; THE 48-BYTE VEC BUFFER
+  DIVERGENCE HEALED, proven 2026-11-06 session 128: the old
+  Vec-kids cycle shape and a minimal push fixture both build
+  BYTE-IDENTICAL wat on the two roads, and the wat-census
+  counts agree — cured somewhere in the sessions-107–119
+  emission fixes, most likely the elem-width parity heal; the
+  registration is retired, not parked).]
   [THE CUT-1 SITE INVENTORY (session 114, 2026-11-02 — the
   scoping cut, docs-first; ~14 sites per road, each named for
   the conversion's two arms). THE COPY SITES (gain the
