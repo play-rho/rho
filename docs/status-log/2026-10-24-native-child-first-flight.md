@@ -103,6 +103,22 @@ SCCs: lower 14,846, check/lib 7,004, par 4,517, amd64_isel
 staged-modernization wave's register; every other source file
 under the law.
 
+**The wave's own first three cuts flew before the window
+closed** (the pure-seam method, proven on both twins):
+isel_precheck_amd64 (499 ln) + isel_intervals_amd64 (435) out of
+isel_one_amd64, then the arm64 twins' pair (493 + 434) — every
+cut a PURE EXTRACTION with battery_native 41/41 + battery_macho
+30/30 as the emitted-machine-code pins (isel_one_amd64 4,754 →
+4,041; isel_one_mac_arm64 → 3,678). The wave's next decision
+registered: the remaining seams share a dozen top-level locals
+the emission references bare — a context struct, the deliberate
+design step. The window's close: the FULL GATE GREEN on the
+final tree (17 legs — the mid-run reds were a stale portmap pin,
+regenerated in-commit, and one transient where the gate's leg-1
+rebuild raced the window's own edits; the clean no-edits run is
+the standing verdict). Twenty commits, one session, every cut
+carrying its batteries and its canary step.
+
 elf_static_syms_w: the impl form beside the macho arm — the
 empty payload byte-identical (the existing elf rows green
 untouched, the empty twin byte-compared), the payload appending
