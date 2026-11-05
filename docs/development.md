@@ -767,9 +767,39 @@ THE STALE-HEADER FIND: the file's own header claimed "one
 stripped-scan of the file's own graph finds 58 fns and ZERO
 intra-file cycles; the claim named the PRE-cut iselh.rho web,
 and the wall was never a knot at all — a pure move was always
-lawful. The register now carries three walls: lower 14,846,
-check/lib 7,004 (both real-refactoring shape), and boot's
-check_stmt.c 5,427 beside them.
+lawful.
+
+**The same window took the C twin and both rho giants down a
+size** (2026-11-06, the third repayment hour): boot's
+check_stmt.c 5,427 → 1,142 + check_call.c 1,596 + check_pat.c
+827 + check_wr5.c 1,886 (the C linker allows across TUs what
+rho's no-cycle law forbids — sixteen seats promoted through
+check_i.h's new split block, GuardPair lifted with them, both
+canaries byte-identical); check/lib.rho 7,004 → 5,711 with
+decls/audit/build/spawnsee.rho out at pure seams (the
+mid-facade pub-use belt BETWEEN check_graph and ty_validate is
+the carve's own find — a naive band cut steals it); and
+lower.rho 14,846 → 12,490 with ir/lowhelp.rho 301 (the shared
+row/layout predicate library — the bottom of the helper DAG),
+ir/lowpat.rho 966 (the pattern walk + binder machinery, the
+OrJoin struct riding with its family), ir/lowrow.rho 1,227
+(the Eq/Hash row engine: the row comparators with their cmp
+plans, the fnv folds). THE CLOSURE LAW, the lower carve's own
+tool finding: a moveable family is only moveable as a CLOSED
+set — every intra-lower callee of a moved fn must move too or
+the new file's `use lower.X` row plus lower's `use newfile.Y`
+row is a use cycle the loader refuses; the cut set grew from
+34 hand-picked fns to 48 by that closure before it flew. THE
+REGISTER now: the two standing walls are lower.rho's 62-fn
+SCC (8,577 body lines — the expr/stmt/loop lowering knot,
+221 of 230 fns reachable from low_expr) and check/lib.rho's
+20-fn SCC (5,983 span — expr_ty ↔ the typer arms ↔
+stmt/block/fn_check); both are unbreakable by ANY file layout
+under the no-use-cycle law (each closes through the walk's
+own arms), and their repayment is the staged-modernization
+wave's own register — closure-parameter threading or a
+module-system change, decided docs-first. Boot's over-2k
+list: checktest.c 3,218 (the test driver) alone.
 
 **The boot C side followed the same hour** (session 127):
 interp.c 2,689 → 1,379 + interp_host.c 624 + interp_load.c 692 —

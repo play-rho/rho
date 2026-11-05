@@ -1,0 +1,301 @@
+// ir/lowhelp.rho — the lowering's shared row/layout predicate
+// library, cut from lower.rho at a pure seam (the file-size
+// law's staged repayment): the ty predicates (is_slice/buf/fn/
+// rc), lane maps (ty_of_lane, tuple_elem_lanes, lanes0,
+// row_ir_ty_of), the layout/field lookups (layout_for,
+// field_index_of, variant_index_of, elay_opt), the row builders
+// (new_block, copy_row, vec2/3/4). Bodies VERBATIM; every seat
+// went pub at the cut (the seam map's law). This is the bottom
+// layer of the lowering's helper DAG — lowpat and lowrow import
+// it, lower.rho imports all three, nothing here calls back.
+use model.Val;
+use model.IrTy;
+use model.IrOp;
+use model.lane_k;
+use model.block_new;
+use check.Ty;
+use check.same;
+use check.render;
+use check.lookup_type;
+use check.lookup_type_closure;
+use lay;
+use lay.Layout;
+use lay_ser.ELay;
+use lay.layout_of_inst_w;
+use parse.Node;
+use parse.NodeKind;
+use std.collections.Vec;
+use lower_state.Lower;
+use lower_tymap.row_lanes_of;
+use lower_tymap.elay_of_ty;
+use lower_tymap.elay_of_ty_w;
+use lower_tymap.ir_ty;
+// a fresh block appended after the current ones
+pub fn new_block(mut lw: Lower) -> u32 {
+  let id = lw.f.blocks.len() as u32;
+  lw.f.push_block(block_new(id));
+  return id;
+}
+pub fn is_slice_ty(t: Ty) -> bool {
+  match t {
+    Ty.Slice(els) => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
+  }
+  return false;
+}
+pub fn is_buf_ty(t: Ty) -> bool {
+  return same(t, Ty.Str) || is_slice_ty(t);
+}
+pub fn is_fn_ty(t: Ty) -> bool {
+  match t {
+    Ty.Fn(_, _) => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
+  }
+  return false;
+}
+// the row IrTy of a Ty (Buf2 for pairs, EnumAs for enum rows);
+// scalars/refs take ir_ty
+pub fn row_ir_ty_of(t: Ty, lanes: Vec[u32]) -> IrTy {
+  if same(t, Ty.Str) || is_slice_ty(t) {
+    return IrTy.Buf2;
+  }
+  match t {
+    Ty.Fn(_, _) => {
+      return IrTy.Fn2;
+    },
+    _ => {},
+  }
+  return IrTy.EnumAs(lanes.len() as u32);
+}
+// ---- struct references (H1.16) ------------------------------------------------------------
+//
+// Struct types are non-null references to kernel blocks: a Ty.App
+// resolving to a struct decl. The counting law: every rc-typed
+// expression owns exactly one count (a path/field read retains;
+// a literal's alloc self-retains; a call's result arrives with
+// the callee's moved +1).
+pub fn is_rc(lw: Lower, t: Ty) -> bool {
+  // buffers are managed too (sretain/srelease through the same
+  // Retain/Release ops — irgen routes by the Buf2 lane type); a
+  // fn value manages its capture box (k.retain guards 0)
+  if same(t, Ty.Str) || is_slice_ty(t) {
+    return true;
+  }
+  match t {
+    Ty.Fn(_, _) => {
+      return true;
+    },
+    // W.0.2.3h h4: the Atomic slot is an rc-managed cell (one raw
+    // scalar field; walker 0 — the default — releases nothing)
+    Ty.Atomic(_) => {
+      return true;
+    },
+    // W.0.2.3h h4 (§27-1): the Shared wrapper is an rc-managed
+    // cell whose counting rides the ATOMIC twins (irgen routes
+    // by the Shared lane type)
+    Ty.Shared(_) => {
+      return true;
+    },
+    _ => {},
+  }
+  match t {
+    Ty.App(name, targs) => {
+      match lookup_type(lw.ck, lw.ck.cur_mod, name) {
+        Option.Some(ts) => {
+          return ts.decl.kind == NodeKind.StructDecl;
+        },
+        Option.None => {
+          return false;
+        },
+      }
+    },
+    _ => {},
+  }
+  return false;
+}
+pub fn layout_for(mut lw: Lower, t: Ty) -> Result[Layout, string] {
+  match t {
+    Ty.App(name, args) => {
+      // the closure fallback: a payload type the consumer never
+      // imported by name (the checker's field-access law)
+      match lookup_type_closure(lw.ck, lw.ck.cur_mod, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind != NodeKind.StructDecl {
+            return Result.Err("type '" + name + "' rides H1.20 (value receivers)");
+          }
+          // a generic struct lays out per INSTANCE (H1.20: the
+          // concrete-decl clone, lazily)
+          if len(args) > 0 {
+            return layout_of_inst_w(lw.ck, mut lw.ls, ts.home, ts.decl, args, mut lw.wlog);
+          }
+          return lay.layout_of(lw.ck, mut lw.ls, ts.home, ts.decl);
+        },
+        Option.None => {
+          return Result.Err("type '" + name + "' resolves nowhere");
+        },
+      }
+    },
+    _ => {
+      return Result.Err("type is not a struct reference");
+    },
+  }
+  return Result.Err("type is not a struct reference");
+}
+pub fn field_index_of(decl: Node, name: string) -> i32 {
+  let mut i: usize = 0;
+  while i < decl.fields.len() {
+    if decl.fields.get(i).get().name == name {
+      return i as i32;
+    }
+    i = i + 1;
+  }
+  return -1;
+}
+// ---- strings & slices (H1.18) ---------------------------------------------------------------
+//
+// A string/slice value is the (data_ptr, len) pair: two adjacent
+// i32 registers typed Buf2 — the same row discipline as enum
+// rows, but managed (sretain/srelease). Literals point into the
+// pool (immortal); heap blocks carry the 24-byte header. Every
+// buffer-typed expression yields +1 (boot's B7.3 law).
+pub fn lanes0() -> Vec[u32] {
+  let mut ls1: Vec[u32] = Vec.default();
+  ls1.push(0);
+  return ls1;
+}
+pub fn vec4(a: Val, b: Val, c: Val, d2: Val) -> Vec[Val] {
+  let mut v: Vec[Val] = Vec.default();
+  v.push(a);
+  v.push(b);
+  v.push(c);
+  v.push(d2);
+  return v;
+}
+pub fn vec3(a: Val, b: Val, c: Val) -> Vec[Val] {
+  let mut v: Vec[Val] = Vec.default();
+  v.push(a);
+  v.push(b);
+  v.push(c);
+  return v;
+}
+// elay_of_ty with the error folded away (refusals read as
+// not-an-enum; the strict errors flow through the other callers)
+pub fn elay_opt(mut lw: Lower, t: Ty) -> Option[ELay] {
+  match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
+    Result.Ok(o) => {
+      return o;
+    },
+    Result.Err(msg3) => {
+      return Option.None;
+    },
+  }
+  return Option.None;
+}
+// the IrTy of a row-lane int (0 i32 / 1 i64 / 2 f32 / 3 f64 /
+// 4 v128 — W.0.2.3j; the placement laws keep v128 out of the
+// slot rows, the arm keeps the domain total)
+pub fn ty_of_lane(k: u32) -> IrTy {
+  if k == 1 {
+    return IrTy.I64;
+  }
+  if k == 2 {
+    return IrTy.F32;
+  }
+  if k == 3 {
+    return IrTy.F64;
+  }
+  if k == 4 {
+    return IrTy.V128;
+  }
+  return IrTy.I32;
+}
+pub fn variant_index_of(decl: Node, vname: string) -> i32 {
+  let mut i: usize = 0;
+  while i < decl.variants.len() {
+    if decl.variants.get(i).get().name == vname {
+      return i as i32;
+    }
+    i = i + 1;
+  }
+  return -1;
+}
+// copy n slots between rows with lane conversion on every hop
+// (SlotGet converts out of the source lane, SlotSet into the
+// target lane — bit-exact parking both directions)
+pub fn copy_row(mut lw: Lower, src: u32, slanes: Vec[u32], soff: u32, dst: u32, dlans: Vec[u32], doff: u32, n: u32) {
+  let mut q: u32 = 0;
+  while q < n {
+    let kf = slanes.get((soff + q) as usize).get();
+    let kt = dlans.get((doff + q) as usize).get();
+    let gv = lw.f.emit(lw.cur, ty_of_lane(kf), IrOp.SlotGet(kf, Val.Reg(src), soff + q));
+    let _ = lw.f.emit(lw.cur, ty_of_lane(kt), IrOp.SlotSet(kt, Val.Reg(dst), Val.Reg(gv), doff + q));
+    q = q + 1;
+  }
+}
+// ---- enum == / != -------------------------------------------------------------------------
+// The span law (boot's): tags first; when they match, the LIVE
+// variant's payload slots compare each as if by == — in that
+// variant's own lanes, never the unified row (a mixed slot would
+// compare raw lanes). Struct-ref payloads ride H1.20's derived
+// eq; string payloads H1.18.
+// ---- W.0.2.3b: the tuple row lowering ---------------------------------------------------
+//
+// A tuple is the enum payload row without the tag: each element's
+// own lanes, concatenated. Literals park the elements then push the
+// row; projections park the row then read the element's lanes
+// (retaining for managed elements — an ordinary read out of a
+// borrowed row, the struct-field-read law); eq and hash walk the
+// same spans elementwise (no tag dispatch).
+pub fn tuple_elem_lanes(mut lw: Lower, et: Ty) -> Vec[u32] {
+  // W.0.2.3b: weak and fn elements refuse — the enum-payload law
+  match et {
+    Ty.Weak(_) => {
+      lw.err = "lowering: tuple '" + render(et) + "': weak and fn elements ride the weak-views wave";
+      let mut one: Vec[u32] = Vec.default();
+      one.push(0);
+      return one;
+    },
+    Ty.Fn(_, _) => {
+      lw.err = "lowering: tuple '" + render(et) + "': weak and fn elements ride the weak-views wave";
+      let mut one: Vec[u32] = Vec.default();
+      one.push(0);
+      return one;
+    },
+    _ => {},
+  }
+  match row_lanes_of(lw.ck, lw.ls, mut lw.es, et) {
+    Result.Ok(o) => {
+      match o {
+        Option.Some(ls2) => {
+          return ls2;
+        },
+        Option.None => {
+          let mut one: Vec[u32] = Vec.default();
+          one.push(lane_k(ir_ty(et)));
+          return one;
+        },
+      }
+    },
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      let mut one: Vec[u32] = Vec.default();
+      one.push(0);
+      return one;
+    },
+  }
+  return lanes0();
+}
+pub fn vec2(a: Val, b: Val) -> Vec[Val] {
+  let mut v: Vec[Val] = Vec.default();
+  v.push(a);
+  v.push(b);
+  return v;
+}

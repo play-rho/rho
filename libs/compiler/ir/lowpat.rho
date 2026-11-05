@@ -1,0 +1,966 @@
+// ir/lowpat.rho — the pattern-lowering family, cut from
+// lower.rho at a pure seam: the pattern walk (low_pattern and
+// its struct/tuple/variant/lit/subpat/or arms), the binder
+// machinery (bind_or_temp, collect_binders, or_join_tail,
+// span_of, pat_field_base, tuple_bind_pat, enum_row_load,
+// sub_el_lanes, low_buf_lit). Bodies VERBATIM; every seat went
+// pub at the cut. Rides lowhelp for the shared row/layout
+// predicates; the expression walk's knot stays whole in
+// lower.rho by rho's no-use-cycle law.
+use model.Val;
+use model.IrTy;
+use model.CmpKind;
+use model.IrOp;
+use model.Term;
+use model.lane_k;
+use check.Local;
+use check.Ty;
+use check.same;
+use lay;
+use lay_ser.ELay;
+use parse.Node;
+use parse.NodeKind;
+use std.collections.Vec;
+use lower_state.Lower;
+use lower_state.Bind;
+use lower_state.lanes00;
+use lower_tymap.row_lanes_of;
+use lower_tymap.elay_of_ty_w;
+use lower_tymap.ir_ty;
+use lowhelp.copy_row;
+use lowhelp.elay_opt;
+use lowhelp.field_index_of;
+use lowhelp.is_buf_ty;
+use lowhelp.is_fn_ty;
+use lowhelp.is_slice_ty;
+use lowhelp.layout_for;
+use lowhelp.new_block;
+use lowhelp.row_ir_ty_of;
+use lowhelp.tuple_elem_lanes;
+use lowhelp.ty_of_lane;
+use lowhelp.variant_index_of;
+use lowhelp.vec4;
+// the or-alternative join: every alternative binds the same names
+// (the checker's law), so the shared ok block takes one param per
+// name and each alternative feeds its own binder registers as the
+// branch args.
+struct OrJoin {
+  ok_b: u32,
+  // alt0's binder names — the ok params' order
+  names: Vec[string],
+  // THIS alternative's binder regs and their names
+  temps: Vec[u32],
+  tnames: Vec[string],
+}
+pub fn enum_row_load(mut lw: Lower, el: ELay, p: Val, off: u32) -> Val {
+  let out = lw.f.vregs_row(el.lanes);
+  let mut bo: u32 = 0;
+  let mut li: usize = 0;
+  while li < el.lanes.len() {
+    let lk = el.lanes.get(li).get();
+    let lt = ty_of_lane(lk);
+    let lv = lw.f.emit(lw.cur, lt, IrOp.Load(lt, p, off + bo));
+    let w = lw.f.emit(lw.cur, lt, IrOp.SlotSet(lk, Val.Reg(out), Val.Reg(lv), li as u32));
+    if lk == 1 || lk == 3 {
+      bo = bo + 8;
+    } else {
+      bo = bo + 4;
+    }
+    li = li + 1;
+  }
+  return Val.Reg(out);
+}
+pub fn low_buf_lit(mut lw: Lower, s: string) -> Val {
+  let base = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+  lw.f.emit_at(lw.cur, base, IrOp.BufLit(s));
+  return Val.Reg(base);
+}
+// a payload ty's slot span: nested enums their full row, every
+// other kind one slot (the layout's own law)
+pub fn span_of(mut lw: Lower, t: Ty) -> u32 {
+  // a managed pair payload (string/slice) spans two i32 slots
+  if same(t, Ty.Str) || is_slice_ty(t) {
+    return 2;
+  }
+  match t {
+    Ty.Tuple(_) => {
+      // W.0.2.3b: the tag-less row's slot count
+      return tuple_elem_lanes(mut lw, t).len() as u32;
+    },
+    Ty.Array(_, _) => {
+      // W.0.2.3c: the fixed-arity row's slot count (row_lanes_of
+      // repeats the element's lanes N times)
+      return tuple_elem_lanes(mut lw, t).len() as u32;
+    },
+    _ => {},
+  }
+  match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
+    Result.Ok(Option.Some(sub)) => {
+      return sub.nslots;
+    },
+    _ => {
+      return 1;
+    },
+  }
+  return 1;
+}
+// one pattern test against the parked row: mismatches branch to
+// fail_b, matches continue in a fresh block. Binders alias the
+// payload slots (rows are borrows).
+// W.0.2.5b: one struct pattern against the referenced object at
+// base (a Ref reg): each named field's parked lanes LOAD from the
+// object at the field's byte offset (the borrow law — loads only,
+// no retains; the field-access read minus the value's counts),
+// then the sub-pattern runs on the fresh row. Unnamed fields
+// carry no test (the checker's law: they read as `_`).
+pub fn pat_field_base(mut lw: Lower, base: u32, off: u32, ft: Ty) -> (u32, Option[ELay], Vec[u32]) {
+  let is_pair = same(ft, Ty.Str) || is_slice_ty(ft);
+  let is_fnf = is_fn_ty(ft);
+  let is_tup = match ft {
+    Ty.Tuple(_) => true,
+    Ty.Array(_, _) => true,
+    _ => false,
+  };
+  if is_pair || is_fnf {
+    // the managed (or fn) pair: two i32 lanes load into a fresh
+    // row — a borrow, sretain/retain never ride here
+    let rty = if is_pair {
+      IrTy.Buf2
+    } else {
+      IrTy.Fn2
+    };
+    let nb = lw.f.vregs_typed(rty, lanes00());
+    let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(base), off));
+    let _w0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(nb), Val.Reg(p0), 0));
+    let p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(base), off + 4));
+    let _w1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(nb), Val.Reg(p1), 1));
+    return (nb, Option.None, lanes00());
+  }
+  if is_tup {
+    let el = tuple_elem_lanes(mut lw, ft);
+    if lw.err != "" {
+      return (0, Option.None, lanes00());
+    }
+    let nb = lw.f.vregs_typed(row_ir_ty_of(ft, el), el);
+    let mut bo: u32 = 0;
+    let mut li: usize = 0;
+    while li < el.len() {
+      let lk = el.get(li).get();
+      let lt = ty_of_lane(lk);
+      let lv = lw.f.emit(lw.cur, lt, IrOp.Load(lt, Val.Reg(base), off + bo));
+      let _wv = lw.f.emit(lw.cur, lt, IrOp.SlotSet(lk, Val.Reg(nb), Val.Reg(lv), li as u32));
+      if lk == 1 || lk == 3 {
+        bo = bo + 8;
+      } else {
+        bo = bo + 4;
+      }
+      li = li + 1;
+    }
+    return (nb, Option.None, el);
+  }
+  match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ft, mut lw.elog) {
+    Result.Ok(Option.Some(sub)) => {
+      // an enum field: the whole slot row loads out (enum_row_load)
+      let out = enum_row_load(mut lw, sub, Val.Reg(base), off);
+      match out {
+        Val.Reg(r0) => {
+          return (r0, Option.Some(sub), sub.lanes);
+        },
+        _ => {
+          return (0, Option.None, lanes00());
+        },
+      }
+    },
+    _ => {
+      // a scalar or a nested struct ref: one plain load — the
+      // nested struct pattern re-walks from that ref
+      let nb = lw.f.emit(lw.cur, ir_ty(ft), IrOp.Load(ir_ty(ft), Val.Reg(base), off));
+      let mut fl: Vec[u32] = Vec.default();
+      fl.push(lane_k(ir_ty(ft)));
+      return (nb, Option.None, fl);
+    },
+  }
+  return (0, Option.None, lanes00());
+}
+pub fn low_pat_struct(mut lw: Lower, pat: Node, base: u32, st: Ty, fail_b: u32, oj: Option[OrJoin]) {
+  match layout_for(mut lw, st) {
+    Result.Err(msg) => {
+      lw.err = "lowering: a struct pattern's scrutinee " + msg;
+      return;
+    },
+    Result.Ok(l) => {
+      let mut j: usize = 0;
+      while j < pat.fnames.len() {
+        let fname = pat.fnames.get(j).get();
+        let fi = field_index_of(l.decl, fname);
+        if fi < 0 {
+          lw.err = "lowering: no field '" + fname + "' on '" + l.decl.name + "'";
+          return;
+        }
+        let off = l.offs.get(fi as usize).get();
+        let ft = l.ftys.get(fi as usize).get();
+        let loaded = pat_field_base(mut lw, base, off, ft);
+        if lw.err != "" {
+          return;
+        }
+        let sub = pat.fpats.get(j).get();
+        if sub.kind != NodeKind.PatWild {
+          low_pattern(mut lw, sub, loaded.0, loaded.1, loaded.2, ft, fail_b, oj);
+          if lw.err != "" {
+            return;
+          }
+        }
+        j = j + 1;
+      }
+      return;
+    },
+  }
+}
+// W.0.2.5b: the oj threads through EVERY nested pattern walk —
+// a binder met anywhere inside an or-alternative parks its value
+// as the join's temp (the nested-row defect class: a tuple or
+// struct sub-pattern with binders used to bind directly and the
+// join read a 0 placeholder for it)
+pub fn low_pattern(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes: Vec[u32], st: Ty, fail_b: u32, oj: Option[OrJoin]) {
+  let k = pat.kind;
+  if k == NodeKind.PatWild {
+    return;
+  }
+  if k == NodeKind.PatBind {
+    match oj {
+      Option.Some(o0) => {
+        let mut o = o0;
+        o.temps.push(sbase);
+        o.tnames.push(pat.name);
+      },
+      Option.None => {
+        lw.binds.push(Bind { name: pat.name, reg: sbase, ty: st, borrow: false });
+        lw.ck.locals.push(Local { name: pat.name, ty: st, is_mut: false, consumed: false });
+      },
+    }
+    return;
+  }
+  if k == NodeKind.PatLit {
+    let ok_b = new_block(mut lw);
+    low_pat_lit(mut lw, pat, sbase, slanes, 0, fail_b, ok_b, ir_ty(st), true);
+    return;
+  }
+  if k == NodeKind.PatVariant {
+    low_pat_variant(mut lw, pat, sbase, sopt, slanes, fail_b, oj);
+    return;
+  }
+  if k == NodeKind.PatOr {
+    low_pat_or(mut lw, pat, sbase, sopt, slanes, st, fail_b);
+    return;
+  }
+  if k == NodeKind.PatTuple {
+    // W.0.2.3b: elementwise — sub-patterns test at their slot
+    // offsets in the parked row
+    low_pat_tuple(mut lw, pat, sbase, slanes, st, fail_b, oj);
+    return;
+  }
+  if k == NodeKind.PatStruct {
+    // W.0.2.5b: the struct-pattern walk over the referenced
+    // object (the scrutinee's ref parks at sbase)
+    low_pat_struct(mut lw, pat, sbase, st, fail_b, oj);
+    return;
+  }
+  lw.err = "lowering: this pattern kind rides a later slice";
+}
+// one tuple pattern at (row base): per element, the sub-pattern at
+// its slot offset (binds copy lanes — the match-bind borrow law)
+pub fn low_pat_tuple(mut lw: Lower, pat: Node, sbase: u32, slanes: Vec[u32], st: Ty, fail_b: u32, oj: Option[OrJoin]) {
+  match st {
+    Ty.Tuple(elems) => {
+      let mut slot: u32 = 0;
+      let mut i: usize = 0;
+      while i < pat.pats.len() && i < len(elems) {
+        let et = elems[i as usize];
+        let el = tuple_elem_lanes(mut lw, et);
+        if lw.err != "" {
+          return;
+        }
+        low_subpat(mut lw, pat.pats.get(i).get(), sbase, slanes, slot, et, fail_b, oj);
+        slot = slot + el.len() as u32;
+        i = i + 1;
+      }
+      return;
+    },
+    _ => {
+      lw.err = "lowering: a tuple pattern on a non-tuple scrutinee";
+    },
+  }
+}
+// a literal against one slot: read the slot, compare, branch.
+// The continuation is ok_b (a fresh block for a lone pattern, the
+// shared ok block for an or-alternative).
+// THE SCALAR-TOP LAW (the ring leg-2's 10-20 find): a TOP-LEVEL
+// literal pattern's scrutinee is a SCALAR by the checker's law
+// (enums ride PatVariant, tuples ride PatTuple) — the old
+// unconditional SlotGet read "lane 0" of a non-row base (a bool
+// from a Cmp, an i64, an f64), which the wasm lane's local.get
+// silently satisfied and the native isels' row surface refused
+// by name (the first consumer was the child build's own
+// `match g.m.elems.len() > 0`). The direct arm compares the
+// scrutinee's own register; row contexts (tuple elements, enum
+// payloads, or-alternative binders) keep the slot read.
+pub fn low_pat_lit(mut lw: Lower, pat: Node, sbase: u32, slanes: Vec[u32], slot: u32, fail_b: u32, ok_b: u32, cty: IrTy, direct: bool) {
+  let lit = match pat.expr1 {
+    Option.Some(l0) => l0,
+    Option.None => {
+      lw.err = "lowering: a literal pattern without its literal";
+      return;
+    },
+  };
+  // W.0.2.5a: a string literal compares BY CONTENT — k.strequal
+  // over the scrutinee's two parked lanes and the pooled literal.
+  // A string scrutinee is always a ROW (a top-level one parks as
+  // a Buf2 row), so `direct` never rides here — only scalars
+  // compare their own register (the scalar-top law); row contexts
+  // (a tuple element, an enum payload) read the enclosing row's
+  // slots at the same offsets. The literal folds into the pool
+  // (BufLit's own law — pool bytes are static, no retain).
+  if lit.kind == NodeKind.Str {
+    let litb = match low_buf_lit(mut lw, lit.sval) {
+      Val.Reg(r0) => r0,
+      _ => {
+        lw.err = "lowering: the string literal did not fold into the pool";
+        return;
+      },
+    };
+    let kp = slanes.get(slot as usize).get();
+    let kl = slanes.get((slot + 1) as usize).get();
+    let sp = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kp, Val.Reg(sbase), slot));
+    let sl = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(kl, Val.Reg(sbase), slot + 1));
+    let lp = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(litb), 0));
+    let ll = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(litb), 1));
+    let eq = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.strequal", vec4(Val.Reg(sp), Val.Reg(sl), Val.Reg(lp), Val.Reg(ll))));
+    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(eq), ok_b, Vec.default(), fail_b, Vec.default()));
+    lw.cur = ok_b;
+    lw.dead = false;
+    return;
+  }
+  // the compare runs in the VALUE's own kind (cty); the slot lane
+  // only parks the bits (a float field in an i64 slot reads back
+  // through reinterpret)
+  let k = slanes.get(slot as usize).get();
+  let svv: Val = if direct {
+    Val.Reg(sbase)
+  } else {
+    Val.Reg(lw.f.emit(lw.cur, cty, IrOp.SlotGet(k, Val.Reg(sbase), slot)))
+  };
+  let lv: Val = match lit.kind {
+    NodeKind.Int => {
+      Val.I64(lit.ival as i64)
+    },
+    NodeKind.Bool => {
+      if lit.bval {
+        Val.I64(1)
+      } else {
+        Val.I64(0)
+      }
+    },
+    NodeKind.Float => {
+      Val.F64v(lit.fval)
+    },
+    _ => {
+      lw.err = "lowering: this literal pattern kind rides H1.18 (strings)";
+      return;
+    },
+  };
+  let lr = lw.f.emit(lw.cur, cty, IrOp.Const(lv));
+  let ck2 = if cty == IrTy.F64 || cty == IrTy.F32 {
+    CmpKind.FEq
+  } else {
+    CmpKind.Eq
+  };
+  let eqr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(ck2, svv, Val.Reg(lr)));
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(eqr), ok_b, Vec.default(), fail_b, Vec.default()));
+  lw.cur = ok_b;
+  lw.dead = false;
+}
+// a variant pattern: tag compare, then the subpatterns against
+// the payload slots (positional for tuple forms, by name for
+// struct forms — the shorthand binds the field name). Lone
+// patterns bind straight into the emit state; or-alternatives
+// park their binders as temps and branch to the shared ok.
+pub fn low_pat_variant(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes: Vec[u32], fail_b: u32, oj: Option[OrJoin]) {
+  let e0 = match sopt {
+    Option.Some(x) => x,
+    Option.None => {
+      lw.err = "lowering: a variant pattern on a scalar scrutinee";
+      return;
+    },
+  };
+  let vname = pat.segs.get(pat.segs.len() - 1).get();
+  let vi = variant_index_of(e0.decl, vname);
+  if vi < 0 {
+    lw.err = "lowering: '" + e0.decl.name + "' has no variant '" + vname + "'";
+    return;
+  }
+  let tagv = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(sbase), 0));
+  let eqr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(tagv), Val.I64(vi as i64)));
+  let sub_b = new_block(mut lw);
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(eqr), sub_b, Vec.default(), fail_b, Vec.default()));
+  lw.cur = sub_b;
+  lw.dead = false;
+  let v = e0.decl.variants.get(vi as usize).get();
+  let np = lay.variant_payload_len(v);
+  // positional subpatterns (tuple form)
+  let mut slot: u32 = 1;
+  let mut pi: usize = 0;
+  while pi < pat.pats.len() && pi < np as usize {
+    let ft = lay.variant_payload_ty(v, pi as i32);
+    low_subpat(mut lw, pat.pats.get(pi).get(), sbase, e0.lanes, slot, ft, fail_b, oj);
+    if lw.err != "" {
+      return;
+    }
+    slot = slot + span_of(mut lw, ft);
+    pi = pi + 1;
+  }
+  // named subpatterns (struct form): declaration order lays the
+  // slots, so field di sits at 1 + the spans before it
+  let mut fi2: usize = 0;
+  while fi2 < pat.fnames.len() {
+    let fname = pat.fnames.get(fi2).get();
+    let mut di: usize = 0;
+    while di < v.fields.len() {
+      if v.fields.get(di).get().name == fname {
+        let ft = v.fields.get(di).get().ty;
+        let mut ds: u32 = 1;
+        let mut pre: usize = 0;
+        while pre < di {
+          ds = ds + span_of(mut lw, v.fields.get(pre).get().ty);
+          pre = pre + 1;
+        }
+        if fi2 < pat.fpats.len() {
+          low_subpat(mut lw, pat.fpats.get(fi2).get(), sbase, e0.lanes, ds, ft, fail_b, oj);
+        } else {
+          // the shorthand: the field name IS the binder
+          bind_or_temp(mut lw, fname, sbase, e0.lanes, ds, ft, oj);
+        }
+        if lw.err != "" {
+          return;
+        }
+      }
+      di = di + 1;
+    }
+    fi2 = fi2 + 1;
+  }
+  // the or-alternative's binders ride to the shared ok
+  match oj {
+    Option.Some(o) => {
+      let mut args: Vec[Val] = Vec.default();
+      let mut ni: usize = 0;
+      while ni < o.names.len() {
+        let nm = o.names.get(ni).get();
+        let mut ti: usize = 0;
+        let mut found = -1;
+        while ti < o.tnames.len() {
+          if o.tnames.get(ti).get() == nm {
+            found = ti as i32;
+          }
+          ti = ti + 1;
+        }
+        if found >= 0 {
+          args.push(Val.Reg(o.temps.get(found as usize).get()));
+        } else {
+          args.push(Val.I64(0));
+        }
+        ni = ni + 1;
+      }
+      lw.f.set_term(lw.cur, Term.Br(o.ok_b, args));
+      lw.dead = true;
+    },
+    Option.None => {},
+  }
+}
+// one payload subpattern at (row base, slot)
+pub fn low_subpat(mut lw: Lower, sub: Node, sbase: u32, slanes: Vec[u32], slot: u32, ft: Ty, fail_b: u32, oj: Option[OrJoin]) {
+  let k = sub.kind;
+  if k == NodeKind.PatWild {
+    return;
+  }
+  if k == NodeKind.PatBind {
+    bind_or_temp(mut lw, sub.name, sbase, slanes, slot, ft, oj);
+    return;
+  }
+  if k == NodeKind.PatLit {
+    let ok_b = new_block(mut lw);
+    low_pat_lit(mut lw, sub, sbase, slanes, slot, fail_b, ok_b, ir_ty(ft), false);
+    return;
+  }
+  if k == NodeKind.PatVariant {
+    // a nested enum payload: copy the sub-row out, then test it
+    let fe = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ft, mut lw.elog) {
+      Result.Ok(o) => o,
+      Result.Err(msg) => {
+        lw.err = "lowering: " + msg;
+        return;
+      },
+    };
+    match fe {
+      Option.Some(sub_el) => {
+        let nb = lw.f.vregs_row(sub_el.lanes);
+        copy_row(mut lw, sbase, slanes, slot, nb, sub_el.lanes, 0, sub_el.nslots);
+        low_pattern(mut lw, sub, nb, Option.Some(sub_el), sub_el.lanes, ft, fail_b, oj);
+      },
+      Option.None => {
+        lw.err = "lowering: a variant subpattern on a scalar payload";
+      },
+    }
+    return;
+  }
+  if k == NodeKind.PatTuple {
+    // W.0.2.3b: a nested tuple element — copy the sub-row out,
+    // then test elementwise
+    match ft {
+      Ty.Tuple(_) => {
+        let el = tuple_elem_lanes(mut lw, ft);
+        if lw.err != "" {
+          return;
+        }
+        let nb = lw.f.vregs_row(el);
+        copy_row(mut lw, sbase, slanes, slot, nb, el, 0, el.len() as u32);
+        low_pat_tuple(mut lw, sub, nb, el, ft, fail_b, oj);
+      },
+      _ => {
+        lw.err = "lowering: a tuple subpattern on a non-tuple element";
+      },
+    }
+    return;
+  }
+  if k == NodeKind.PatStruct {
+    // W.0.2.5b: a nested struct pattern — the element's ref reads
+    // out of the enclosing row first (the scalar lane law), then
+    // the field walk runs from it
+    let kk = slanes.get(slot as usize).get();
+    let pv = lw.f.emit(lw.cur, ir_ty(ft), IrOp.SlotGet(kk, Val.Reg(sbase), slot));
+    low_pat_struct(mut lw, sub, pv, ft, fail_b, oj);
+    return;
+  }
+  lw.err = "lowering: this payload pattern rides a later slice";
+}
+// bind a name to one payload slot (scalar lanes read out through
+// the slot's unified lane; nested enums bind a copied sub-row) —
+// or park the register as an or-alternative temp
+pub fn bind_or_temp(mut lw: Lower, name: string, sbase: u32, slanes: Vec[u32], slot: u32, ft: Ty, oj: Option[OrJoin]) {
+  // a managed pair payload (string/slice): a fresh Buf2 row with
+  // the two lanes copied out — the borrow law (no count moves)
+  let is_pair = same(ft, Ty.Str) || is_slice_ty(ft);
+  let is_tuple = match ft {
+    Ty.Tuple(_) => true,
+    Ty.Array(_, _) => true,
+    _ => false,
+  };
+  match oj {
+    Option.None => {
+      if is_pair {
+        let nb2 = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+        copy_row(mut lw, sbase, slanes, slot, nb2, lanes00(), 0, 2);
+        lw.binds.push(Bind { name: name, reg: nb2, ty: ft, borrow: true });
+        lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false, consumed: false });
+        return;
+      }
+      if is_tuple {
+        // W.0.2.3b: a tuple payload binds a copied sub-row (the
+        // match-bind borrow law)
+        let el = tuple_elem_lanes(mut lw, ft);
+        if lw.err != "" {
+          return;
+        }
+        let nt = lw.f.vregs_typed(row_ir_ty_of(ft, el), el);
+        copy_row(mut lw, sbase, slanes, slot, nt, el, 0, el.len() as u32);
+        lw.binds.push(Bind { name: name, reg: nt, ty: ft, borrow: true });
+        lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false, consumed: false });
+        return;
+      }
+      match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ft, mut lw.elog) {
+        Result.Ok(Option.Some(sub)) => {
+          let nb = lw.f.vregs_row(sub.lanes);
+          copy_row(mut lw, sbase, slanes, slot, nb, sub_el_lanes(sub), 0, sub.nslots);
+          lw.binds.push(Bind { name: name, reg: nb, ty: ft, borrow: true });
+          lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false, consumed: false });
+        },
+        _ => {
+          let kk = slanes.get(slot as usize).get();
+          let pv = lw.f.emit(lw.cur, ir_ty(ft), IrOp.SlotGet(kk, Val.Reg(sbase), slot));
+          lw.binds.push(Bind { name: name, reg: pv, ty: ft, borrow: true });
+          lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false, consumed: false });
+        },
+      }
+    },
+    Option.Some(o0) => {
+      let mut o = o0;
+      if is_pair {
+        let nb3 = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+        copy_row(mut lw, sbase, slanes, slot, nb3, lanes00(), 0, 2);
+        o.temps.push(nb3);
+        o.tnames.push(name);
+        return;
+      }
+      if is_tuple {
+        let el = tuple_elem_lanes(mut lw, ft);
+        if lw.err != "" {
+          return;
+        }
+        let nt = lw.f.vregs_typed(row_ir_ty_of(ft, el), el);
+        copy_row(mut lw, sbase, slanes, slot, nt, el, 0, el.len() as u32);
+        o.temps.push(nt);
+        o.tnames.push(name);
+        return;
+      }
+      match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ft, mut lw.elog) {
+        Result.Ok(Option.Some(sub)) => {
+          let nb = lw.f.vregs_row(sub.lanes);
+          copy_row(mut lw, sbase, slanes, slot, nb, sub.lanes, 0, sub.nslots);
+          o.temps.push(nb);
+          o.tnames.push(name);
+        },
+        _ => {
+          let kk = slanes.get(slot as usize).get();
+          let pv = lw.f.emit(lw.cur, ir_ty(ft), IrOp.SlotGet(kk, Val.Reg(sbase), slot));
+          o.temps.push(pv);
+          o.tnames.push(name);
+        },
+      }
+    },
+  }
+}
+pub fn sub_el_lanes(sub: ELay) -> Vec[u32] {
+  return sub.lanes;
+}
+// walk a pattern collecting its binder names and types (the
+// or-join's params mirror the FIRST alternative)
+pub fn collect_binders(mut lw: Lower, pat: Node, sopt: Option[ELay], st: Ty, mut names: Vec[string], mut tys: Vec[Ty]) {
+  let k = pat.kind;
+  if k == NodeKind.PatBind {
+    names.push(pat.name);
+    tys.push(st);
+    return;
+  }
+  if k == NodeKind.PatVariant {
+    let e0 = match sopt {
+      Option.Some(x) => x,
+      Option.None => {
+        return;
+      },
+    };
+    let vname = pat.segs.get(pat.segs.len() - 1).get();
+    let vi = variant_index_of(e0.decl, vname);
+    if vi < 0 {
+      return;
+    }
+    let v = e0.decl.variants.get(vi as usize).get();
+    let np = lay.variant_payload_len(v);
+    let mut pi: usize = 0;
+    while pi < pat.pats.len() && pi < np as usize {
+      let ft = lay.variant_payload_ty(v, pi as i32);
+      let fe = elay_opt(mut lw, ft);
+      collect_binders(mut lw, pat.pats.get(pi).get(), fe, ft, mut names, mut tys);
+      pi = pi + 1;
+    }
+    let mut fi2: usize = 0;
+    while fi2 < pat.fnames.len() {
+      let fname = pat.fnames.get(fi2).get();
+      let mut di: usize = 0;
+      while di < v.fields.len() {
+        if v.fields.get(di).get().name == fname {
+          let ft = v.fields.get(di).get().ty;
+          let fe = elay_opt(mut lw, ft);
+          if fi2 < pat.fpats.len() {
+            collect_binders(mut lw, pat.fpats.get(fi2).get(), fe, ft, mut names, mut tys);
+          } else {
+            names.push(fname);
+            tys.push(ft);
+          }
+        }
+        di = di + 1;
+      }
+      fi2 = fi2 + 1;
+    }
+    return;
+  }
+  if k == NodeKind.PatTuple {
+    // W.0.2.3b: elementwise binder collection
+    match st {
+      Ty.Tuple(elems) => {
+        let mut i: usize = 0;
+        while i < pat.pats.len() && i < len(elems) {
+          let et = elems[i as usize];
+          collect_binders(mut lw, pat.pats.get(i).get(), elay_opt(mut lw, et), et, mut names, mut tys);
+          i = i + 1;
+        }
+        return;
+      },
+      _ => {
+        return;
+      },
+    }
+  }
+  if k == NodeKind.PatStruct {
+    // W.0.2.5b: the struct pattern's binders — each named field's
+    // sub-pattern walks at its substituted type (the layout's
+    // own ftys, the instance's substitution)
+    match layout_for(mut lw, st) {
+      Result.Ok(l) => {
+        let mut j: usize = 0;
+        while j < pat.fnames.len() {
+          let fi = field_index_of(l.decl, pat.fnames.get(j).get());
+          if fi >= 0 && j < pat.fpats.len() {
+            let ft = l.ftys.get(fi as usize).get();
+            collect_binders(mut lw, pat.fpats.get(j).get(), elay_opt(mut lw, ft), ft, mut names, mut tys);
+          }
+          j = j + 1;
+        }
+      },
+      Result.Err(_) => {},
+    }
+    return;
+  }
+}
+// or-patterns: try each alternative; all bind one name set — the
+// FIRST alternative's binders name the shared ok block's params,
+// each alternative feeding its own registers as the branch args.
+// W.0.2.5b: an alternative's matched tail — the parked temps
+// flow to the join under their names (the tuple and struct
+// alternatives' shared shape)
+pub fn or_join_tail(mut lw: Lower, oj: OrJoin) {
+  if !lw.dead {
+    let mut args: Vec[Val] = Vec.default();
+    let mut ni2: usize = 0;
+    while ni2 < oj.names.len() {
+      let nm = oj.names.get(ni2).get();
+      let mut ti: usize = 0;
+      let mut found = -1;
+      while ti < oj.tnames.len() {
+        if oj.tnames.get(ti).get() == nm {
+          found = ti as i32;
+        }
+        ti = ti + 1;
+      }
+      if found >= 0 {
+        args.push(Val.Reg(oj.temps.get(found as usize).get()));
+      } else {
+        args.push(Val.I64(0));
+      }
+      ni2 = ni2 + 1;
+    }
+    lw.f.set_term(lw.cur, Term.Br(oj.ok_b, args));
+    lw.dead = true;
+  }
+}
+pub fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slanes: Vec[u32], st: Ty, fail_b: u32) {
+  let na = pat.pats.len();
+  if na == 0 {
+    return;
+  }
+  let mut names: Vec[string] = Vec.default();
+  let mut tys: Vec[Ty] = Vec.default();
+  collect_binders(mut lw, pat.pats.get(0).get(), sopt, st, mut names, mut tys);
+  let ok_b = new_block(mut lw);
+  let mut pregs: Vec[u32] = Vec.default();
+  let mut ni: usize = 0;
+  while ni < names.len() {
+    let bt = tys.get(ni).get();
+    let bt_pair = same(bt, Ty.Str) || is_slice_ty(bt);
+    let bt_tuple = match bt {
+      Ty.Tuple(_) => true,
+      _ => false,
+    };
+    if bt_pair {
+      // W.0.2.3b: a pair binder joins as a Buf2 row param
+      let pr = lw.f.block_param_row(ok_b, IrTy.Buf2, lanes00());
+      pregs.push(pr);
+      ni = ni + 1;
+      continue;
+    }
+    if bt_tuple {
+      let el = tuple_elem_lanes(mut lw, bt);
+      if lw.err != "" {
+        return;
+      }
+      let pr = lw.f.block_param_row(ok_b, row_ir_ty_of(bt, el), el);
+      pregs.push(pr);
+      ni = ni + 1;
+      continue;
+    }
+    match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, bt, mut lw.elog) {
+      Result.Err(msg) => {
+        lw.err = "lowering: " + msg;
+        return;
+      },
+      Result.Ok(be) => {
+        match be {
+          Option.Some(bel) => {
+            let pr = lw.f.block_param_row(ok_b, IrTy.EnumAs(bel.nslots), bel.lanes);
+            pregs.push(pr);
+          },
+          Option.None => {
+            let pr = lw.f.block_param(ok_b, ir_ty(bt));
+            pregs.push(pr);
+          },
+        }
+      },
+    }
+    ni = ni + 1;
+  }
+  // the alternatives, one block each; a fail lands on the next
+  let mut ai: usize = 0;
+  while ai < na {
+    let alt = pat.pats.get(ai).get();
+    let next_b = if ai + 1 < na {
+      new_block(mut lw)
+    } else {
+      fail_b
+    };
+    if alt.kind == NodeKind.PatVariant {
+      let oj = OrJoin { ok_b: ok_b, names: names, temps: Vec.default(), tnames: Vec.default() };
+      low_pat_variant(mut lw, alt, sbase, sopt, slanes, next_b, Option.Some(oj));
+    } else {
+      if alt.kind == NodeKind.PatLit {
+        low_pat_lit(mut lw, alt, sbase, slanes, 0, next_b, ok_b, ir_ty(st), true);
+      } else {
+        if alt.kind == NodeKind.PatTuple {
+          // W.0.2.3b: a tuple alternative — elementwise sub-pattern
+          // tests against the parked row, temps through the join
+          let oj = OrJoin { ok_b: ok_b, names: names, temps: Vec.default(), tnames: Vec.default() };
+          let mut slot: u32 = 0;
+          match st {
+            Ty.Tuple(elems) => {
+              let mut i: usize = 0;
+              while i < alt.pats.len() && i < len(elems) {
+                let et = elems[i as usize];
+                let el = tuple_elem_lanes(mut lw, et);
+                if lw.err != "" {
+                  return;
+                }
+                low_subpat(mut lw, alt.pats.get(i).get(), sbase, slanes, slot, et, next_b, Option.Some(oj));
+                if lw.err != "" {
+                  return;
+                }
+                slot = slot + el.len() as u32;
+                i = i + 1;
+              }
+            },
+            _ => {
+              lw.err = "lowering: a tuple alternative on a non-tuple scrutinee";
+              return;
+            },
+          }
+          // matched: the temps flow to the join
+          or_join_tail(mut lw, oj);
+        } else {
+          if alt.kind == NodeKind.PatStruct {
+            // W.0.2.5b: a struct alternative — the named fields
+            // load from the referenced object (the borrow law);
+            // every sub-pattern (binders included, nested ones
+            // too) rides low_pattern with the join, parking its
+            // value as a temp (a loaded value is already
+            // materialized — no slot reads)
+            let mut oj = OrJoin { ok_b: ok_b, names: names, temps: Vec.default(), tnames: Vec.default() };
+            match layout_for(mut lw, st) {
+              Result.Err(msg) => {
+                lw.err = "lowering: a struct pattern's scrutinee " + msg;
+                return;
+              },
+              Result.Ok(l) => {
+                let mut j: usize = 0;
+                while j < alt.fnames.len() {
+                  let fi = field_index_of(l.decl, alt.fnames.get(j).get());
+                  if fi < 0 {
+                    lw.err = "lowering: no field '" + alt.fnames.get(j).get() + "' on '" + l.decl.name + "'";
+                    return;
+                  }
+                  let off = l.offs.get(fi as usize).get();
+                  let ft = l.ftys.get(fi as usize).get();
+                  let loaded = pat_field_base(mut lw, sbase, off, ft);
+                  if lw.err != "" {
+                    return;
+                  }
+                  let sub = alt.fpats.get(j).get();
+                  if sub.kind != NodeKind.PatWild {
+                    low_pattern(mut lw, sub, loaded.0, loaded.1, loaded.2, ft, next_b, Option.Some(oj));
+                    if lw.err != "" {
+                      return;
+                    }
+                  }
+                  j = j + 1;
+                }
+              },
+            }
+            // matched: the temps flow to the join
+            or_join_tail(mut lw, oj);
+          } else {
+            lw.err = "lowering: this or-alternative rides a later slice";
+            return;
+          }
+        }
+      }
+    }
+    if lw.err != "" {
+      return;
+    }
+    lw.cur = next_b;
+    lw.dead = false;
+    ai = ai + 1;
+  }
+  lw.cur = ok_b;
+  lw.dead = false;
+  // the ok params bind under their names (alt0's order)
+  ni = 0;
+  while ni < names.len() {
+    lw.binds.push(Bind { name: names.get(ni).get(), reg: pregs.get(ni).get(), ty: tys.get(ni).get(), borrow: true });
+    lw.ck.locals.push(Local { name: names.get(ni).get(), ty: tys.get(ni).get(), is_mut: false, consumed: false });
+    ni = ni + 1;
+  }
+}
+pub fn tuple_bind_pat(mut lw: Lower, p: Node, t: Ty, base: u32, tlanes: Vec[u32], off: u32) {
+  match t {
+    Ty.Tuple(elems) => {
+      let mut slot = off;
+      let mut i: usize = 0;
+      while i < p.pats.len() && i < len(elems) {
+        let sub = p.pats.get(i).get();
+        let et = elems[i as usize];
+        let el = tuple_elem_lanes(mut lw, et);
+        if lw.err != "" {
+          return;
+        }
+        if sub.kind == NodeKind.PatBind {
+          if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
+            Result.Ok(Option.None) => true,
+            _ => false,
+          } {
+            let kk = tlanes.get(slot as usize).get();
+            let pv = lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotGet(kk, Val.Reg(base), slot));
+            lw.binds.push(Bind { name: sub.name, reg: pv, ty: et, borrow: true });
+            lw.ck.locals.push(Local { name: sub.name, ty: et, is_mut: sub.is_mut, consumed: false });
+          } else {
+            let rt = row_ir_ty_of(et, el);
+            let dst = lw.f.vregs_typed(rt, el);
+            let mut j: u32 = 0;
+            while j < el.len() as u32 {
+              let lk = tlanes.get((slot + j) as usize).get();
+              let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(base), slot + j));
+              let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(dst), Val.Reg(lv), j));
+              j = j + 1;
+            }
+            lw.binds.push(Bind { name: sub.name, reg: dst, ty: et, borrow: true });
+            lw.ck.locals.push(Local { name: sub.name, ty: et, is_mut: sub.is_mut, consumed: false });
+          }
+        } else {
+          if sub.kind == NodeKind.PatTuple {
+            tuple_bind_pat(mut lw, sub, et, base, tlanes, slot);
+          }
+        }
+        slot = slot + el.len() as u32;
+        i = i + 1;
+      }
+      return;
+    },
+    _ => {
+      return;
+    },
+  }
+}
