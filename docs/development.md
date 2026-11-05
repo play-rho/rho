@@ -611,6 +611,27 @@ embedded canary BYTE-IDENTICAL (5e6eba9f — no relocation at
 all), typarity 183/183, battery_front 54/54 + battery_stmt
 50/50 + battery_selfrun_opt 10/10.
 
+**Cuts three through six** (same night, same window): run_host
+(run.rho 2,703 → 1,867 + 874 — the executor state + primitives
++ the WASI host family; THE TYPE-EDGE LAW: Exe embeds
+Vec[FileEnt], so state rides WITH host or the loader refuses
+the type cycle); ckcache_replay (ckcache.rho 2,905 → 1,790 +
+1,146 — the record rows, the C-3.1 undo journal, stamp_rows,
+the ginst keys, rec_replay; THE FACADE-BELT LIMIT: pub use is
+legal only in a package facade, so moved pub seats re-point at
+their one outside importer); the fmt tier-B blind spot closed
+one level up (top-level libs/compiler/*.rho matched no glob —
+ckcache and nbat_builders had drifted the parasm way; glob
+grown, files formatted, canary byte-identical through the
+reformat); and wr5's own second and third cuts (wr5_oin 659 +
+wr5_cw 725; wr5.rho 2,822 → 1,478 UNDER the law; THE SYMS LAW:
+a check sibling imports shared types from the defining module
+(syms.Ck), never the facade — the facade loads the siblings,
+the sibling's facade import is the cycle the loader names).
+Every cut: same-total relocation (the wr5 class) or inert, the
+seed and seed.self canaries byte-identical throughout, its
+batteries green, fmt fixpoint on every touched file.
+
 **The wave's first three cuts flew the same night** (the method
 proven on both twins): isel_precheck_amd64 (499 ln) and
 isel_intervals_amd64 (435) out of isel_one_amd64, then the arm64

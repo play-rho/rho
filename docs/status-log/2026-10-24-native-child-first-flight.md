@@ -68,6 +68,44 @@ BYTE-IDENTICAL (5e6eba9f, no relocation at all), typarity
 battery_front 54/54 + battery_stmt 50/50 + battery_selfrun_opt
 10/10, the facade's pub-use belt re-aimed.
 
+The window's next four cuts, each its own commit, all green:
+
+- **2138ef3 — run_host**: the interpreter's host surface out of
+  run.rho (2,703 → 1,867 + run_host 874) — the executor state
+  (Label/Frame/Exe), the value/memory primitives, and the WASI
+  preview-1 family whole. THE TYPE-EDGE LAW, the cut's own find:
+  Exe embeds Vec[FileEnt], so the state structs must ride WITH
+  the host family — a host-only cut leaves the type-level cycle
+  the loader refuses; 17 private seats gain pub. Same-total
+  relocation (8142544c), both canaries byte-identical,
+  wasm 15/15 + wasm_v2 12/12 + selfrun 29/29 + selfrun_tail
+  26/26.
+- **bad0412 — ckcache_replay**: the check-cache's replay engine
+  out of ckcache.rho (2,905 → 1,790 + 1,146) — the record rows,
+  the C-3.1 undo journal, stamp_rows, the ginst key family, the
+  rec_replay walk. ZERO back edges both directions. THE
+  FACADE-BELT LIMIT, the flight's find: pub use is legal ONLY in
+  a package facade — the moved pub seats re-point at their ONE
+  outside importer (battery_ckcache) instead. battery_ckcache
+  17/17 (its use lines and qualified calls re-aimed), inc 9/9,
+  front 54/54.
+- **dd85bfb — the fmt tier-B blind spot closed one level up**:
+  the TOP-LEVEL compiler files matched no glob but battery_/zz_
+  and drifted the parasm way (ckcache's ty_enc arms,
+  nbat_builders) — both formatted (canary byte-identical through
+  the reformat) and the tier-B glob grows libs/compiler/*.rho.
+- **2c87f77 + 490031d — wr5's own second and third cuts**:
+  wr5_oin (659, the open-init freeze family — ZERO edges either
+  way) then wr5_cw (725, the const-width window — one-way DOWN
+  into wr5's pair-analysis seats, seven private seats gaining
+  pub); wr5.rho 2,822 → 1,478, UNDER the law it itself landed
+  over. THE SYMS LAW, wr5_oin's find: a check sibling imports
+  shared types from the DEFINING module (syms.Ck), never the
+  facade — the facade loads the siblings, so the sibling's
+  facade import is the cycle the loader names. stmt 50/50,
+  front 54/54, both canaries byte-identical, same-total
+  relocation throughout (fe43fc14 at 4,651,715).
+
 The seam map (registered session 125, development.md §"session
 125") resolved in one window. FIVE pure-move cuts, each its own
 commit with its batteries green:
