@@ -520,8 +520,13 @@ What remains over the 2,000 law: lower.rho 14,848 + check/lib.rho
 7,004 + par.rho 4,517 (the 3,437-line build_native_os_par entry
 fn is each file's wall — giant FNs, not module layout; the
 refactoring wave's own work), the native package's isel/rt
-siblings (one-fn isel bodies — the same wave), and driver/lib.rho
-2,685 (the verb surface). New surface lands in new files.
+siblings (one-fn isel bodies — the same wave), and boot's
+check_stmt.c. New surface lands in new files. The driver facade
+left the list the same night (driver_dump.rho took the dump
+renderers whole, 2,685 → 1,225 + 1,710, canary 95ab6f66 — the
+facade-re-export belt: a moved pub seat an outside module
+reaches QUALIFIED needs its own pub use line, battery_front's
+driver.kind_name named the first flight's miss).
 
 **lay.rho left the list the same night** (the last DAG file):
 lay_ser.rho took the ELay record + its ser family (2,010 →
