@@ -1,0 +1,4 @@
+// the facade pulls the interior file; the interior's pub use is
+// the refusal under test
+use inner;
+pub use inner.row;

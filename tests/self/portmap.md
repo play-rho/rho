@@ -205,6 +205,8 @@ carry the reason (boot-internal assertion, corpus-covered).
 | testrun | zero_match_is_honest |  |  |
 | testrun | dir_pickup_rules |  |  |
 | testrun | spin_fails_on_fuel |  |  |
+| testrun | fuel_header_malformed_refuses |  |  |
+| testrun | fuel_header_sets_block_budget |  |  |
 | testrun | set_flag_refused_under_test |  |  |
 | testrun | blocks_not_run_under_run |  |  |
 | testrun | main_and_blocks_coexist |  |  |

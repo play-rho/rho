@@ -1,0 +1,10 @@
+// spec: module-system §6 — pub use is legal ONLY in a facade
+// (lib.rho): the re-export monopoly. An interior file's pub use
+// refuses, naming the law (found live in the driver_dump cut —
+// the dump module's copied use block carried the facade's pub
+// use lines; pinned here so the monopoly has its own row).
+// expect: pub use is legal only in a facade
+use pufac;
+fn main() -> i32 {
+  return row();
+}
