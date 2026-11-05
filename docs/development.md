@@ -542,3 +542,26 @@ the seed canary byte-identical with its digest pinned (the
 splits move the compiler's OWN bytes, never a compiled child's),
 tier B over the whole compiler tree, the plugin byte-identity
 tests (prettier + vite), and wasm-validate over the canary.
+
+**The native package's split-era siblings followed the same
+night** (three more cuts, the ledger's "needs REAL refactoring"
+claim half-retired): rt_arm64 → num/flt/os/pt/mac + the
+dispatchers (4,963 → 209 beside 1,571 + 556 + 671 + 987 +
+1,506), rt_amd64 → num/flt/os/pt + the facade dispatcher (3,735
+→ 151 beside 1,152 + 1,188 + 649 + 1,028 — first flight built
+green), iselh → f32/row/sel + the base helpers (4,464 → 457
+beside 1,635 + 282 + 2,322), and driver/lib → driver_dump
+(2,685 → 1,225 + 1,710). THE CLUSTER TEST, the cuts' own tool:
+before cutting a family out, measure the cluster [the table +
+its callees] — rt_arm64's dispatcher+seed+mac_seed+class-table
+cluster is 2,246 lines, so the five-way separates the two seeds
+along their one edge and parks the shared flag at the OS leaf
+(the only acyclic home). THE REMAINING WALLS, all one shape —
+GIANT FNs or SCCs, not module layout: lower.rho 14,846 (the
+62-fn knot), check/lib.rho 7,004 (the 20-fn knot), par.rho
+4,517 (the 3,437-line entry fn), amd64_isel 4,958 (isel_one at
+4,754 lines), arm64_isel 4,775 (its twin), iselh_sel 2,322 (the
+selector/resolver/arm64-helper SCC — three flight boundaries
+each cycled through mutual edges the fn names hid). All six are
+the staged-modernization wave's own register; every other source
+file in the tree is under the 2,000 law.

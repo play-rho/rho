@@ -75,6 +75,34 @@ map's remaining lower/check seams are DEAD for pure moves; that
 debt belongs to the staged-modernization wave (real refactoring).
 par/synth/irser/passes/lay are DAGs — split, or next (lay 2,010).
 
+**The window's second half — the native package and the driver
+facade** (six more cuts, the same pipeline): driver/lib →
+driver_dump (2,685 → 1,225 + 1,710; the dump renderers —
+battery_front's qualified driver.kind_name named the
+facade-re-export belt: a moved pub seat reached QUALIFIED from
+outside needs its own facade pub use line); rt_arm64 → five
+emitter families (4,963 → 209 + 1,571 + 556 + 671 + 987 +
+1,506; THE CLUSTER TEST born here — the dispatcher+seed+mac_seed
+cluster measured 2,246 before any cut, so the layout separates
+the seeds along their one edge and parks MAC_FREE_LIST at the OS
+leaf); rt_amd64 → four (3,735 → 151 + 1,152 + 1,188 + 649 +
+1,028, first flight green); iselh → f32/row/sel + base (4,464 →
+457 + 1,635 + 282 + 2,322 — the selector/resolver/arm64-helper
+web is ONE SCC by three cycled flight boundaries, landing WHOLE
+as its own registered wall); the loader's module-cycle refusal
+pinned by tests/diag/mod_cycle_test.rho (the coverage gap the
+cuts' own refusals exposed; suites 479/479). Canary walk whole:
+5fb28d07 → 4e53832d → (synth inert) → 04c0c5a4 → 4ce91ae6 →
+a0aeef64 → 95ab6f66 → 67aef8af → acac4c64 → dae57c54. Every
+cut's witnesses: the owning batteries green, fmt tier B at the
+fixpoint, the seed canary byte-identical throughout (the splits
+move the compiler's own bytes, never a compiled child's). The
+tree's remaining over-2k files are SIX walls, all giant fns or
+SCCs: lower 14,846, check/lib 7,004, par 4,517, amd64_isel
+4,958, arm64_isel 4,775, iselh_sel 2,322 — the
+staged-modernization wave's register; every other source file
+under the law.
+
 elf_static_syms_w: the impl form beside the macho arm — the
 empty payload byte-identical (the existing elf rows green
 untouched, the empty twin byte-compared), the payload appending
