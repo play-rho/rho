@@ -840,6 +840,41 @@ stamps-first where decl identity matters, first-hit for
 kind-only predicates, the sentinel guard turning any future
 flip into a loud refusal instead of a segfault.
 
+**THE MODERNIZATION WAVE'S DESIGN ROW** (2026-11-06, from
+the repayment window's own measurements — the input map for
+breaking the two standing walls): both knots are the SAME
+defect shape — a mutually recursive walk (lower's low_expr ↔
+low_stmt ↔ the loop/arm/field family; check's expr_ty ↔ the
+typer arms ↔ stmt/block/fn_check) that rho's module system
+cannot split because a USE CYCLE refuses in BOTH directions,
+and each knot closes through the walk's own arms (expr_ty
+calls INTO the stmt side at closure bodies and become arms;
+instantiate_with calls fn_check; the stmt side calls expr_ty
+everywhere). THE THREE BREAK OPTIONS, measured against
+today's facts: (1) CLOSURE-PARAMETER THREADING — expr_ty
+gains a body-walk capability parameter; blast radius = every
+expr_ty caller INCLUDING lower.rho (the oracle calls, 14,846
+lines of them) — the largest surface, zero language change;
+(2) STATE-CARRIED CAPABILITY — the Ck/Lower struct carries a
+closure field wired at entry; PROVEN IMPOSSIBLE as a pure
+file layout (the wiring itself is the reverse edge: the entry
+fn lives in the knot's own file), only viable if the ENTRY
+moves to a third module that both knot-halves import — which
+needs the entry's own dependencies out of the knot first
+(check_module's fn_check edge is exactly such a dependency,
+and it stayed for that reason in the carve); (3) THE
+MODULE-SYSTEM CHANGE — allow use cycles (the C linker's own
+model: boot's check_expr/check_stmt split works BECAUSE C TUs
+may mutually recurse), decided docs-first against the loader's
+pre-order-DFS emission law (a cycle has no emission order —
+the module-order law of session 126 would need a two-phase
+form: declare-then-emit, an architecture decision for the
+0.4.0 register at the earliest). THE REGISTERED PICK: option
+(2)-shaped — keep carving toward the entry seam until the
+knot's files shrink to the walk alone, THEN decide (1) vs (3)
+with the smaller blast radius in hand. The carve's own law
+(the CLOSURE LAW) bounds each step.
+
 **Boot's over-2k list emptied the same window** (2026-11-06,
 evening): checktest.c 3,218 → 849 + checktest_wr5.c 2,385 —
 the file-fixture white-box family (the W.R5 guard passes with
