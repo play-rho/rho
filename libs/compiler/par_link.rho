@@ -1,0 +1,778 @@
+// par_link — the build's isel/link tail, carved from par_main
+// (the 2,000-line law's staged repayment, session 127): the
+// arch dispatch (amd64/linux, arm64/mac, arm64/linux) with its
+// isel calls, the entry stubs, the container writers, and the
+// artifact write. Thirteen plain params — the phase's whole
+// shared state (the struct-by-reference law carries the vecs);
+// the internal return-Err sites exit the fn with par_main
+// propagating. A pure move: the body verbatim, fmt re-indented.
+use std.collections.Vec;
+use std.collections.vec_of;
+use std.collections.Map;
+use lex;
+use lex.TokKind;
+use lex.ScanOut;
+use lex.Token;
+use parse;
+use vtag.INC_VTAG;
+use modsys;
+use ty;
+use ty.Ty;
+use ty.same;
+use check.Ck;
+use check.lookup_type;
+use check.fn_type_of;
+use ty.render;
+use driver;
+use driver.lower_into_native;
+use driver.native_synth_walkers;
+use driver.native_lower_pool;
+use driver.native_lower_rc;
+use driver.native_mac_print_rewrite;
+use driver.native_rewrite_statics;
+use driver.native_fixup_calls;
+use driver.native_synth_eqsteps;
+use driver.native_synth_walkers_w;
+use driver.native_synth_eqsteps_w;
+use driver.native_synth_hashsteps_w;
+use driver.WalkersOut;
+use driver.PoolTab;
+use driver.native_synth_hashsteps;
+use driver.native_synth_fntramps;
+use driver.rt_has;
+use driver.CalleeSig;
+use driver.GCELL_BASE;
+use driver.rd_irfn_into;
+use driver.rd_new as rd_new_v;
+use driver.ser_ty_rho;
+use driver.rd_ty_rho;
+use driver.ser_cmpslot;
+use driver.rd_cmpslot;
+use ir.ser_elay;
+use driver.ser_erel_plan;
+use ir.ERelStep;
+use driver.rd_elay;
+use ir.lower_fn_all_t2_w;
+use driver.ser_irfn;
+use driver.ser_u8;
+use driver.ser_u32;
+use driver.ser_u64;
+use driver.ser_str;
+use driver.ser_i32;
+use driver.inc_rec_build;
+use driver.inc_edges_of;
+use driver.inc_lits_of;
+use driver.inc_flags_of;
+use driver.inc_eqidx_of;
+use driver.inc_hsidx_of;
+use driver.native_pool_of_lits;
+use driver.native_pool_table;
+use driver.rw_rec_scan_skip;
+use driver.inc_stub_fn;
+use driver.native_synth_fntramps_w;
+use driver.native_lower_pool_rows;
+use driver.native_pool_patch_fn;
+use driver.native_replay_stub;
+use driver.native_pool_table;
+use driver.IncEdges;
+use driver.inc_inh_of;
+use driver.inc_rec_scan;
+use driver.inc_inh_check;
+use driver.IncInh;
+use driver.IncCons;
+use driver.IncCal;
+use driver.inc_walker_digest;
+use driver.inc_plan_digest;
+use driver.inc_elay_digest;
+use driver.rw_rec_scan;
+use driver.rw_rec_build;
+use driver.fence_scan;
+use driver.fence_build;
+use driver.new_mac_pool;
+use driver.mac_pool_off;
+use driver.MacPool;
+use driver.native_mac_print_rewrite_w;
+use driver.rd_u8;
+use driver.rd_u32;
+use driver.rd_u64;
+use driver.rd_i32;
+use driver.rd_str;
+use driver.ser_wdelta;
+use driver.ser_sdelta;
+use driver.ser_cdelta;
+use driver.ser_edelta;
+use driver.rd_wdelta_into;
+use driver.rd_sdelta;
+use driver.rd_cdelta;
+use driver.rd_edelta;
+use ckcache.fnv_of_text;
+use ckcache.ck_from_ckstore;
+use driver.ck_ver;
+use backends.native.isel_par_head_arm64;
+use backends.native.isel_par_one_arm64;
+use backends.native.isel_par_tail_arm64;
+use backends.native.asm_frag_merge;
+use backends.native.Asm;
+use ir.WDelta;
+use ir.layout_of_inst_w;
+use ir.SDelta;
+use ir.CDelta;
+use ir.EDelta;
+use ir.ELay;
+use parse.NodeKind;
+use lex.Span;
+use ir.Layout;
+use ir.WalkAct;
+use check.TypeSym;
+use check.GInst;
+use check.StaticSym;
+use check.TestSym;
+use check.CVal;
+use modsys.Graph;
+use modsys.Module;
+use parse.Node;
+use parse.Param;
+use parse.GParam;
+use parse.Field;
+use parse.VariantDef;
+use parse.ParsedFile;
+use check;
+use ir;
+use ir.IrFunc;
+use ir.Layouts;
+use ir.Inst;
+use ir.IrOp;
+use ir.Val;
+use ir.Term;
+use ir.IrBlock;
+use ir.IrParam;
+use ir.IrTy;
+use ir.ir_fn_name;
+use ir.func_new;
+use ir.block_new;
+use ir.lane_k;
+use ir.lane_count;
+use ir.CmpSlot;
+use ir.CmpKind;
+use ir.BinKind;
+use backends.native.isel_module_rt_amd64;
+use backends.native.isel_module_rt_arm64;
+use backends.native.elf_static;
+use backends.native.elf_static_rw;
+use backends.native.EM_X86_64;
+use backends.native.EM_AARCH64;
+use backends.native.entry_stub_amd64;
+use backends.native.entry_stub_arm64;
+use backends.native.isel_module_rt_w_amd64;
+use backends.native.isel_module_rt_w_arm64;
+use backends.native.isel_module_rt_wp_amd64;
+use backends.native.isel_module_rt_wpg_amd64;
+use backends.native.isel_module_rt_wpg_amd64_s;
+use backends.native.isel_module_rt_wpg_arm64;
+use backends.native.isel_module_rt_wpg_arm64_s;
+use backends.native.isel_module_rt_mac_g_arm64;
+use backends.native.isel_module_rt_mac_g_arm64_s;
+use backends.native.GCell;
+use backends.native.NativeSym;
+use backends.native.macho_static_syms;
+use backends.native.elf_static_syms;
+use backends.native.isel_module_rt_wp_arm64;
+use backends.native.isel_module_rt_mac_arm64;
+use backends.native.entry_stub_arm64_mac;
+use backends.native.macho_static;
+use backends.native.elf_static_pool;
+use backends.native.WalkerSlot;
+use backends.wasm.gen_module;
+use backends.wasm.gen_module2;
+use backends.wasm.TestExport;
+use backends.wasm.GDef;
+use backends.wasm.write;
+use backends.wasm.WModule;
+use backends.wasm.WExport;
+use backends.wasm.ExpKind;
+use backends.wasm.emit_wat;
+use backends.wasm.load;
+use backends.wasm.wasm_run;
+use std.wasm;
+use std.io;
+use std.hash.fnv1a64;
+use std.process.mkdir;
+use std.process.unlink;
+use fmt;
+use fmt.g17;
+use par_types;
+use par_mint.par_scar_fns;
+use par_mint.inc_fork_ok;
+use par_mint.inc_mint_one;
+use par_mint.inc_store_root;
+use par_mint.par_warm_replay;
+use par_mint.par_strip_fnt;
+use par_mint.inc_interface_digest;
+use par_mint.inc_cal_map;
+use par_mint.inc_state_digest;
+use par_mint.inc_manifest;
+use par_mint.inc_store_sweep;
+use par_mint.inc_warm_mint;
+use par_mint.inc_warm_try;
+use par_mint.inc_warm_digest_stored;
+use par_mint.inc_wave_seats_mint;
+use par_mint.inc_wave_seats_try;
+use par_skip.inc_manifest_coarse;
+use par_skip.inc_manifest_parse;
+use par_skip.par_w1out_sized;
+use par_skip.inc_frag_try_par;
+use par_skip.par_wave2;
+use par_types.ParItem;
+use par_types.Wants;
+use par_types.ParW1Out;
+use par_types.IncRow;
+use par_types.SrcCache;
+use par_types.par_w2_file;
+use par_types.warm_remap_cplan;
+use par_types.inc_hex16;
+use par_types.inc_src_digest;
+use par_types.par_dummy_node;
+use par_types.par_dummy_module;
+use par_mint.CalEnt;
+use par_workers.par_warm_wave;
+use par_workers.par_items;
+use par_workers.par_iprobe_worker;
+use par_workers.iprobe_one;
+use par_workers.iprobe_fdig_of;
+use par_workers.iprobe_key_of;
+use par_workers.par_ipr_file;
+use par_workers.w1_remap_cplan;
+use par_workers.par_wave1;
+pub fn par_link(path: string, arch: string, mac: i32, park: i32, ck: Ck, ordered: Vec[IrFunc], mut rt: Vec[string], pool: []u8, wslots: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, park2: i32, kcalls: bool, mut pstrs: Vec[string], rw_stubs: bool, rw_mrows: Vec[IncRow], belt_onames: Vec[string], belt_oper: Vec[Vec[string]], pool_base: i64, pseed: Vec[string], rw_lnames: Vec[string], rw_tgts: Vec[string]) -> Result[[]u8, string] {
+  if arch == "amd64" {
+    eprintf("native: isel amd64 ({} fns)\n", ordered.len() as i64);
+    let mut syms: Vec[NativeSym] = Vec.default();
+    match isel_module_rt_wpg_amd64_s(ordered, rt, wslots, pool_top, gcells, gseed, mut syms) {
+      Result.Err(e) => {
+        return Result.Err("native: " + e);
+      },
+      Result.Ok(code0) => {
+        match entry_stub_amd64(code0) {
+          Result.Err(e2) => {
+            return Result.Err("stub: " + e2);
+          },
+          Result.Ok(stub) => {
+            // N1.d1: the symbol seat rides the stub's
+            // own coordinates (the driver's twin law)
+            let mut toff: i32 = len(stub) as i32 - len(code0) as i32;
+            {
+              let mut si: usize = 0;
+              while si < syms.len() {
+                syms.get(si).get().off = syms.get(si).get().off + toff;
+                si = si + 1;
+              }
+            };
+            // the kernel's bss window: 64 MiB of
+            // demand-zero pages (nalloc's own cap law)
+            // N1.1i: the statics' init fill writes
+            // absolute cells even in a kernel-free
+            // program — the window rides statics too
+            let bsssz: i64 = if kcalls || gcells.len() > 0 {
+              67108864
+            } else {
+              0
+            };
+            match elf_static_syms(EM_X86_64, stub, pool, bsssz, syms) {
+              Result.Err(e) => {
+                return Result.Err("elf: " + e);
+              },
+              Result.Ok(img) => {
+                return Result.Ok(img);
+              },
+            }
+          },
+        }
+      },
+    }
+  }
+  if arch == "arm64" && mac == 1 {
+    // N1.1b's cut-1 gates: the darwin lane refuses BY
+    // NAME the surfaces whose tails wait — string
+    // literals (the pool rewrite already consumed the
+    // BufLits; a non-empty pool IS the literal surface,
+    // and it rides absolute addresses the mac kernel's
+    // enforced PIE would slide — the pool cut re-homes
+    // them PC-relative) and the k.* kernel family (the
+    // allocator's mmap flags differ on mac)
+    // N1.1c: the rewrite already ran (before the rc
+    // pass); every OTHER literal consumer (holes,
+    // directives, concat, compares) refuses below
+    {
+      let mut mi2: usize = 0;
+      let mut leftover = false;
+      while mi2 < ordered.len() && !leftover {
+        let mf = ordered.get(mi2).get();
+        let mut bi6: usize = 0;
+        while bi6 < mf.blocks.len() && !leftover {
+          let b6 = mf.blocks.get(bi6).get();
+          let mut ii6: usize = 0;
+          while ii6 < b6.insts.len() {
+            match b6.insts.get(ii6).get().op {
+              IrOp.BufLit(_) => {
+                leftover = true;
+              },
+              _ => {},
+            }
+            ii6 = ii6 + 1;
+          }
+          bi6 = bi6 + 1;
+        }
+        mi2 = mi2 + 1;
+      }
+      if leftover {
+        return Result.Err("native-mac: this literal shape waits for a later darwin cut (whole-string printf/eprintf ride N1.1c)");
+      }
+    };
+    // N1.1j: THE ONE-POOL LAW - the print strings ride
+    // the shared window pool (the seed above); the
+    // image-tail macho_pool and its bytes retire
+    // N1.1d: the counted-block kernel rides (nalloc +
+    // alloc/free/retain/release over the parked x27
+    // window); every other k.* fn still refuses by name
+    {
+      let mut bad = "";
+      let mut mi4: usize = 0;
+      while mi4 < ordered.len() && bad == "" {
+        let mf4 = ordered.get(mi4).get();
+        let mut bi8: usize = 0;
+        while bi8 < mf4.blocks.len() && bad == "" {
+          let b8 = mf4.blocks.get(bi8).get();
+          let mut ii8: usize = 0;
+          while ii8 < b8.insts.len() {
+            match b8.insts.get(ii8).get().op {
+              IrOp.Call(tn8, _) => {
+                if len(tn8) as i32 >= 2 && tn8[0] == 107 && tn8[1] == 46 {
+                  if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.rn_norm" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.wretain" && tn8 != "k.weak_get" && tn8 != "k.wrelease" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.fork" && tn8 != "k.getpid" && tn8 != "k.pipe" && tn8 != "k.wait" && tn8 != "k.exit" && tn8 != "k.exec" && tn8 != "k.waitpid" && tn8 != "k.chmod" && tn8 != "k.mkdir" && tn8 != "k.unlink" && tn8 != "k.slice_copy" && bad == "" {
+                    bad = tn8;
+                  }
+                }
+              },
+              _ => {},
+            }
+            ii8 = ii8 + 1;
+          }
+          bi8 = bi8 + 1;
+        }
+        mi4 = mi4 + 1;
+      }
+      if bad != "" {
+        return Result.Err("native-mac: the kernel fn '" + bad + "' waits for a later darwin cut (N1.1f carries the counted-block kernel + the concat family + equality)");
+      }
+    };
+    // the printers the rewrite names join the rt table
+    if pstrs.len() > 0 {
+      rt.push("mac.print");
+      rt.push("mac.eprint");
+    }
+    eprintf("native: isel mac-arm64 ({} fns)\n", ordered.len() as i64);
+    // WAVE-2 (LIVE): workers isel strided fns into
+    // private Asms, the fragments merge by ordinal
+    // (asm_frag_merge) and the tail finalizes against
+    // the parent's global tables — a fork refusal (the
+    // stub roads, exhaustion) falls back to the
+    // sequential module fn, the wave-1 law's own shape.
+    // N1.d1: BOTH lanes fill the same syms seat (the
+    // byte-law pair's own demand — PARK:4 and PARK:0
+    // must carry the identical symbol table)
+    let mut syms2: Vec[NativeSym] = Vec.default();
+    let mut seq_fb = false;
+    // I-5 CUT 4b-2 — THE PARENT-SIDE ASM PROBE (the
+    // fragment-direct road's wave-2 flip): every
+    // ordinal's key composes without a worker — the
+    // stub fns fold the ROW fdig (4b-1's post-pool
+    // form, the worker's own bytes), the live fns ser
+    // as the worker would; a HIT ships in the parent
+    // and only the misses ride the brood. A stub MISS
+    // decodes its sidecar ON DEMAND, replays the synth
+    // rewrites (eq/hash/tramp/pool — the mint's own
+    // forms on the warm identity's proof), and BELTS
+    // the row fdig against the replayed ser (CUT 2's
+    // registered decode belt, seated here)
+    let mut pfrag: Vec[[]u8] = Vec.default();
+    let mut w2ir: Vec[IrFunc] = Vec.default();
+    let mut pfd: Vec[u64] = Vec.default();
+    {
+      let mut nkb2: Vec[u8] = Vec.default();
+      {
+        let mut fiN: usize = 0;
+        while fiN < ordered.len() {
+          ser_str(mut nkb2, ordered.get(fiN).get().name);
+          fiN = fiN + 1;
+        }
+      };
+      {
+        let mut riN: usize = 0;
+        while riN < rt.len() {
+          ser_str(mut nkb2, rt.get(riN).get());
+          riN = riN + 1;
+        }
+      };
+      let nkv2 = nkb2.items();
+      let ndig2 = fnv1a64(nkv2);
+      // the row fdigs seat per ordered index (stubs)
+      let mut rowfd: Vec[u64] = Vec.default();
+      {
+        let mut ziP: usize = 0;
+        while ziP < ordered.len() {
+          rowfd.push(0);
+          ziP = ziP + 1;
+        }
+      };
+      if rw_stubs {
+        // b-4 — ordered's name seat: ONE build, the
+        // FIRST ordinal a name owns (the scan's own
+        // first-match law, kept whole by the has gate)
+        let mut nseat: Map[i64, string] = Map.default();
+        {
+          let mut fiP2: usize = 0;
+          while fiP2 < ordered.len() {
+            let nmP2 = ordered.get(fiP2).get().name;
+            if !nseat.has(nmP2) {
+              nseat.put(nmP2, fiP2 as i64);
+            }
+            fiP2 = fiP2 + 1;
+          }
+        };
+        let mut rjP: usize = 0;
+        while rjP < rw_mrows.len() {
+          let rrP = rw_mrows.get(rjP).get();
+          let mut ejP: usize = 0;
+          while ejP < rrP.edges.len() {
+            let nmP = rrP.edges.get(ejP).get().fname;
+            let mut oiP: i64 = -1;
+            match nseat.get(nmP) {
+              Option.Some(fiP3) => {
+                oiP = fiP3;
+              },
+              Option.None => {},
+            }
+            if oiP >= 0 && ejP < rrP.fdigs.len() {
+              rowfd.set(oiP as usize, rrP.fdigs.get(ejP).get());
+            }
+            ejP = ejP + 1;
+          }
+          rjP = rjP + 1;
+        }
+      }
+      // the pool table for the miss replay (the same
+      // inputs the pool seat rode)
+      let mut tabP: PoolTab = PoolTab { strs: Vec.default(), offs: Vec.default(), total: 0 };
+      if rw_stubs {
+        match native_pool_table(belt_onames, belt_oper, pool_base, pseed) {
+          Result.Err(eP2) => {
+            return Result.Err(eP2);
+          },
+          Result.Ok(tP2) => {
+            tabP = tP2;
+          },
+        }
+      }
+      // the on-demand decode cache (per row nkey)
+      let mut cnkP: Vec[string] = Vec.default();
+      let mut cfnP: Vec[Vec[IrFunc]] = Vec.default();
+      let coarseP = inc_interface_digest(ck);
+      // b-3 — THE ISEL PROBE BROOD: park readers fork,
+      // each walks its shard through iprobe_one and
+      // ships key + payload per ordinal (hits only); the
+      // parent merges BY ORDINAL (never arrival), folding
+      // its OWN fdig and key for every ordinal (the ser
+      // is ~free, the measurement's own law) — a ship
+      // seats its body only when its key equals the
+      // parent's own fold (THE SHIP BELT: a stale file —
+      // a pid reuse the child never overwrote — or a
+      // foreign vintage is a plain miss, never a hit),
+      // and pfd never rides a ship (it feeds the wave-2
+      // stub keys). A first-fork refusal or a park==0
+      // road keeps the serial probe; an absent or rotten
+      // ship is a plain miss — the stub road or the wave
+      // lowers it
+      let mut shippedIP: Vec[i32] = Vec.default();
+      {
+        let mut ziQ: usize = 0;
+        while ziQ < ordered.len() {
+          shippedIP.push(0);
+          ziQ = ziQ + 1;
+        }
+      };
+      let mut broodIP = false;
+      if park2 > 0 {
+        let mut pidsIP: Vec[i64] = Vec.default();
+        let mut kIP: i32 = 0;
+        let mut fellIP = false;
+        while kIP < park2 {
+          let rIP = native_fork();
+          if rIP < 0 {
+            if kIP == 0 {
+              fellIP = true;
+            }
+            break;
+          }
+          if native_getpid() == rIP {
+            let rcIP = par_iprobe_worker(kIP, park2, ordered, rowfd, ndig2);
+            native_exit(rcIP);
+            return Result.Err("par: isel probe child escaped exit");
+          }
+          pidsIP.push(rIP);
+          kIP = kIP + 1;
+        }
+        if !fellIP {
+          {
+            let mut wiP: usize = 0;
+            while wiP < pidsIP.len() {
+              let _ = native_wait();
+              wiP = wiP + 1;
+            }
+          };
+          let mut nhitIP: i64 = 0;
+          let mut oiIP: usize = 0;
+          while oiIP < ordered.len() {
+            let ePH: Vec[u8] = Vec.default();
+            pfrag.push(ePH.items());
+            pfd.push(0);
+            // the parent's own fdig and key — never a
+            // ship's
+            let fdigIP = iprobe_fdig_of(ordered.get(oiIP).get(), rowfd.get(oiIP).get());
+            pfd.set(oiIP, fdigIP);
+            let keyIP = iprobe_key_of(fdigIP, ndig2);
+            let wkIP = (oiIP % (park2 as usize)) as i32;
+            if wkIP as usize < pidsIP.len() {
+              match io.read_file(par_ipr_file(wkIP, pidsIP.get(wkIP as usize).get(), oiIP as i32)) {
+                Result.Ok(txtIP) => {
+                  let mut rIP2 = rd_new_v(txtIP);
+                  let hIP = rd_u8(mut rIP2);
+                  let kIP2 = rd_u64(mut rIP2);
+                  let lnIP = rd_u32(mut rIP2) as usize;
+                  if rIP2.err == "" && hIP == 1 && kIP2 == keyIP && lnIP > 0 && rIP2.at + lnIP <= len(rIP2.b) {
+                    let mut bodyIP: Vec[u8] = Vec.default();
+                    bodyIP.reserve_exact(lnIP, 0);
+                    let mut biP: usize = 0;
+                    while biP < lnIP {
+                      bodyIP.push(rIP2.b[rIP2.at + biP]);
+                      biP = biP + 1;
+                    }
+                    rIP2.at = rIP2.at + lnIP;
+                    if rIP2.err == "" {
+                      let bvIP = bodyIP.items();
+                      pfrag.set(oiIP, bvIP);
+                      shippedIP.set(oiIP, 1);
+                      nhitIP = nhitIP + 1;
+                    }
+                  }
+                },
+                Result.Err(_) => {},
+              }
+            }
+            oiIP = oiIP + 1;
+          }
+          eprintf("native: isel-probe ({} of {} fragments pre-read through the brood)\n", nhitIP, ordered.len() as i64);
+          broodIP = true;
+        }
+      }
+      if !broodIP {
+        // the serial probe (the fallback and the
+        // park==0 road) — the same per-ordinal seat
+        let mut oiS: usize = 0;
+        while oiS < ordered.len() {
+          let oneS = iprobe_one(ordered.get(oiS).get(), rowfd.get(oiS).get(), ndig2);
+          pfrag.push(oneS.body);
+          pfd.push(oneS.fdig);
+          if oneS.hit {
+            shippedIP.set(oiS, 1);
+          }
+          oiS = oiS + 1;
+        }
+      }
+      let mut oi2P: usize = 0;
+      while oi2P < ordered.len() {
+        let fP = ordered.get(oi2P).get();
+        if shippedIP.get(oi2P).get() == 0 && fP.blocks.len() == 0 {
+          // THE STUB MISS: decode, replay, BELT, seat
+          // the real fn for the worker
+          let mut ownerP: i64 = -1;
+          {
+            let mut niP: usize = 0;
+            while niP < rw_lnames.len() {
+              if rw_lnames.get(niP).get() == fP.name {
+                ownerP = niP as i64;
+                niP = rw_lnames.len();
+              }
+              niP = niP + 1;
+            }
+          };
+          let mut realP: IrFunc = fP;
+          let mut okP = false;
+          if ownerP >= 0 {
+            let mut riP: i64 = -1;
+            {
+              let mut rj2: usize = 0;
+              let mut cntP: usize = 0;
+              while rj2 < rw_mrows.len() && riP < 0 {
+                let rr2 = rw_mrows.get(rj2).get();
+                let mut ej2: usize = 0;
+                while ej2 < rr2.edges.len() {
+                  if cntP == ownerP as usize {
+                    riP = rj2 as i64;
+                  }
+                  cntP = cntP + 1;
+                  ej2 = ej2 + 1;
+                }
+                rj2 = rj2 + 1;
+              }
+            };
+            if riP >= 0 {
+              let rr3 = rw_mrows.get(riP as usize).get();
+              let mut cachedP: i64 = -1;
+              {
+                let mut ciP: usize = 0;
+                while ciP < cnkP.len() {
+                  if cnkP.get(ciP).get() == rr3.nkey {
+                    cachedP = ciP as i64;
+                    ciP = cnkP.len();
+                  }
+                  ciP = ciP + 1;
+                }
+              };
+              if cachedP < 0 {
+                let dfP = par_scar_fns(rr3.nkey, rr3.sdig, coarseP);
+                if dfP.len() > 0 {
+                  cnkP.push(rr3.nkey);
+                  cfnP.push(dfP);
+                  cachedP = (cnkP.len() - 1) as i64;
+                }
+              }
+              if cachedP >= 0 {
+                let dfP2 = cfnP.get(cachedP as usize).get();
+                let mut fjP: usize = 0;
+                while fjP < dfP2.len() {
+                  if dfP2.get(fjP).get().name == fP.name {
+                    realP = dfP2.get(fjP).get();
+                    okP = true;
+                    fjP = dfP2.len();
+                  }
+                  fjP = fjP + 1;
+                }
+              }
+            }
+          }
+          if !okP {
+            return Result.Err("native: the stub road's on-demand decode failed for " + fP.name);
+          }
+          let rpe = native_replay_stub(mut realP, rw_tgts, tabP, pool_base);
+          if rpe != "" {
+            return Result.Err(rpe);
+          }
+          // THE DECODE BELT (CUT 2's registered law): the
+          // replayed ser's digest must equal the row fdig
+          let mut sbP2: Vec[u8] = Vec.default();
+          ser_irfn(mut sbP2, realP);
+          let svP2 = sbP2.items();
+          if fnv1a64(svP2) != rowfd.get(oi2P).get() {
+            return Result.Err("native: the stub road's decode belt fired for " + fP.name);
+          }
+          w2ir.push(realP);
+        } else {
+          w2ir.push(fP);
+        }
+        oi2P = oi2P + 1;
+      }
+    };
+    let isel_res: Result[[]u8, string] = if park2 > 0 {
+      match par_wave2(ordered, rt, wslots, pool, gcells, gseed, park2, mut syms2, pfrag, w2ir, pfd) {
+        Result.Err(e2) => {
+          if e2 == "par: isel fork refused" {
+            if rw_stubs {
+              return Result.Err("native: the fragment-direct road requires the isel fork (the sequential fallback would isel stubs — refuse)");
+            }
+            seq_fb = true;
+            isel_module_rt_mac_g_arm64_s(ordered, rt, wslots, 0, pool, gcells, gseed, mut syms2)
+          } else {
+            Result.Err(e2)
+          }
+        },
+        Result.Ok(bs) => {
+          Result.Ok(bs)
+        },
+      }
+    } else {
+      isel_module_rt_mac_g_arm64_s(ordered, rt, wslots, 0, pool, gcells, gseed, mut syms2)
+    };
+    match isel_res {
+      Result.Err(e) => {
+        return Result.Err("native: " + e);
+      },
+      Result.Ok(code0) => {
+        match entry_stub_arm64_mac(code0) {
+          Result.Err(e2) => {
+            return Result.Err("stub: " + e2);
+          },
+          Result.Ok(stub) => {
+            // N1.d1: the symbol seat rides the stub's
+            // own coordinates (the driver's twin law)
+            let mut toff2: i32 = len(stub) as i32 - len(code0) as i32;
+            {
+              let mut si2: usize = 0;
+              while si2 < syms2.len() {
+                syms2.get(si2).get().off = syms2.get(si2).get().off + toff2;
+                si2 = si2 + 1;
+              }
+            };
+            match macho_static_syms(stub, syms2) {
+              Result.Err(e) => {
+                return Result.Err("macho: " + e);
+              },
+              Result.Ok(img) => {
+                return Result.Ok(img);
+              },
+            }
+          },
+        }
+      },
+    }
+  }
+  if arch == "arm64" {
+    eprintf("native: isel arm64 ({} fns)\n", ordered.len() as i64);
+    let mut syms3: Vec[NativeSym] = Vec.default();
+    match isel_module_rt_wpg_arm64_s(ordered, rt, wslots, pool_top, gcells, gseed, mut syms3) {
+      Result.Err(e) => {
+        return Result.Err("native: " + e);
+      },
+      Result.Ok(code0) => {
+        match entry_stub_arm64(code0) {
+          Result.Err(e2) => {
+            return Result.Err("stub: " + e2);
+          },
+          Result.Ok(stub) => {
+            let mut toff3: i32 = len(stub) as i32 - len(code0) as i32;
+            {
+              let mut si3: usize = 0;
+              while si3 < syms3.len() {
+                syms3.get(si3).get().off = syms3.get(si3).get().off + toff3;
+                si3 = si3 + 1;
+              }
+            };
+            let bsssz2: i64 = if kcalls || gcells.len() > 0 {
+              67108864
+            } else {
+              0
+            };
+            match elf_static_syms(EM_AARCH64, stub, pool, bsssz2, syms3) {
+              Result.Err(e) => {
+                return Result.Err("elf: " + e);
+              },
+              Result.Ok(img) => {
+                return Result.Ok(img);
+              },
+            }
+          },
+        }
+      },
+    }
+  }
+  return Result.Err("native: unknown arch '" + arch + "' (amd64|arm64)");
+  return Result.Err("native: unreachable");
+}
