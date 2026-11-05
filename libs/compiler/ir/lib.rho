@@ -48,6 +48,9 @@ pub use lay.erel_plan_of;
 pub use lay.elay_managed;
 pub use lay.ser_elay;
 pub use lay.mk_elay;
+use lower_tymap.row_lanes_of;
+use lower_tymap.elay_of_ty;
+use lower_tymap.elay_of_ty_w;
 pub use lower.lower_fn_all_t2_w;
 pub use lay.WalkAct;
 pub use lay.layout_of_inst_w;
@@ -74,7 +77,7 @@ pub use lower.newline_offsets;
 pub use lower.line_at;
 pub use lower.inst_count_of;
 pub use model.ir_fn_name;
-pub use lower.ir_ty;
+pub use lower_tymap.ir_ty;
 pub struct Pass {
   name: string,
 }
