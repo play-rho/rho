@@ -128,7 +128,6 @@ use ir.BinKind;
 use ir.CmpKind;
 use ir.IrTy;
 use backends.native.isel_module_rt_amd64;
-
 pub fn panic_lanes_amd64(mut a: Asm) {
   a.label("fn_rt.panic");
   match rt_emit_pt_amd64_seed("rt.panic", mut a, 0, 32904) {

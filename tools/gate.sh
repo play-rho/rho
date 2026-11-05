@@ -442,8 +442,13 @@ done
 # The N1.d1 integration found the old glob blind spot: the
 # backends (native/ and wasm/ sit TWO levels down) escaped both
 # tiers — parasm.rho drifted undetected for days; the glob now
+# covers the whole compiler tree by class. Session 127 found the
+# SAME class one level up: the TOP-LEVEL compiler files
+# (libs/compiler/*.rho — ckcache, nbat_builders) matched no glob
+# but battery_*/kernel_battery/zz_* and drifted the same way;
+# the first glob below now covers them
 # covers the whole compiler tree by class
-for f in libs/compiler/*/*.rho libs/compiler/*/*/*.rho \
+for f in libs/compiler/*.rho libs/compiler/*/*.rho libs/compiler/*/*/*.rho \
          libs/compiler/battery_*.rho libs/compiler/kernel_battery.rho \
          libs/compiler/zz_*.rho; do
     # zz_gate_fmt.rho is the tier A scratch (gitignored, regenerated)
