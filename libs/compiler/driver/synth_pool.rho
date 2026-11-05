@@ -1,0 +1,919 @@
+// driver/synth_pool.rho — the pool/mac/fntramp tail, cut from
+// synth.rho at the pool seam (the file-size law's staged
+// repayment; a PURE MOVE, the lines verbatim): the pool lowering
+// family (native_lower_pool*, pool_patch_fn, replay_stub), the
+// mac print rewrite, MacPool, and the fntramp synthesis. Depends
+// on synth_walk's step-base consts; never on synth.rho.
+// family, cut from native.rho at the second seam (the file-size
+// law's staged repayment; a PURE MOVE): the callee-signature
+// table, the rc-elision + statics + call-fixup rewrites, the
+// walker/tramp synthesis family (eq/hash steps, walkers,
+// fntramps), the mac print rewrite + pool, and the pool
+// lowering — everything the build ladder CALLS, owning no build
+// state of its own.
+// driver/native.rho — the native build road, cut from lib.rho at
+// the native seam (the file-size law's staged repayment; a PURE
+// MOVE — the moved lines verbatim, the battery rows and the
+// canary seeds prove the split inert). Owns: the callee-signature
+// table, the rc/statics/call-fixup rewrites, the walker/tramp
+// synthesis family, the mac pool, the pool lowering, the whole
+// build_native* entry ladder with the DEBUG:1 chain (the lower's
+// debug door, the remap seat, join_dwarf), and the lower doors
+// (lower_into_t/lower_into/lower_into_native[_d]) the wasm road
+// shares.
+// compiler.driver — the verb surface (H1.1): build/check/fmt/
+// run/test, exit codes 1 (compile refusal) and 2 (usage refusal)
+// exactly as boot. Argument parsing here; the verbs' bodies grow
+// with the H1.x waves. Boot's CLI grammar is the oracle (clitest
+// pins it; the corpus diffself floor pins the behavior).
+use std.collections.Vec;
+use std.collections.vec_of;
+use std.collections.Map;
+use backends.native.FnMarks;
+use backends.native.FnLines;
+use backends.native.DwarfFn;
+use backends.native.LineNote;
+use ir.LineMark;
+use ir.remap_line_marks;
+use ir.newline_offsets;
+use lex;
+use lex.TokKind;
+use lex.ScanOut;
+use lex.Token;
+use parse;
+use modsys;
+use ty;
+use ty.Ty;
+use ty.same;
+use check.Ck;
+use check.lookup_type;
+use irser;
+use irser.ser_erel_plan;
+use irser.ser_irfn;
+use irser.rd_irfn_into;
+use irser.rd_new;
+use irser.RdRec;
+use irser.ser_ty_rho;
+use irser.rd_ty_rho;
+use irser.ser_cmpslot;
+use irser.rd_cmpslot;
+use irser.rd_elay;
+use irser.rd_u8;
+use irser.rd_u32;
+use irser.rd_str;
+use irser.ser_u8;
+use irser.ser_u32;
+use irser.ser_str;
+use irser.ser_i32;
+use irser.ser_u64;
+use irser.rd_i32;
+use irser.rd_u64;
+use irser.IncInh;
+use irser.IncCons;
+use irser.IncCal;
+use irser.IncEdges;
+use irser.inc_edges_of;
+use irser.inc_lits_of;
+use irser.native_pool_of_lits;
+use irser.inc_walker_digest;
+use irser.inc_plan_digest;
+use irser.inc_elay_digest;
+use irser.rw_rec_build;
+use irser.rw_rec_scan;
+use irser.rw_rec_scan_skip;
+use irser.inc_stub_fn;
+use irser.inc_flags_of;
+use irser.inc_eqidx_of;
+use irser.inc_hsidx_of;
+use irser.PoolTab;
+use irser.native_pool_table;
+use irser.fence_build;
+use irser.fence_scan;
+use irser.inc_inh_of;
+use irser.inc_inh_check;
+use irser.inc_rec_build;
+use irser.inc_rec_scan;
+use irser.ser_wdelta;
+use irser.ser_sdelta;
+use irser.ser_cdelta;
+use irser.ser_edelta;
+use irser.rd_wdelta_into;
+use irser.rd_sdelta;
+use irser.rd_cdelta;
+use irser.rd_edelta;
+use irser.rd_new as rd_new_v;
+use irser.PoolTab;
+use irser.native_pool_table;
+use backends.native.isel_par_head_arm64;
+use backends.native.isel_par_one_arm64;
+use backends.native.isel_par_tail_arm64;
+use backends.native.asm_frag_merge;
+use backends.native.Asm;
+use ir.WDelta;
+use ir.layout_of_inst_w;
+use ir.SDelta;
+use ir.CDelta;
+use ir.EDelta;
+use ir.ser_elay;
+use ir.ELay;
+use parse.NodeKind;
+use lex.Span;
+use ir.Layout;
+use ir.lower_fn_all_t2_w;
+use ir.WalkAct;
+use ir.ERelPlan;
+use ir.ERelStep;
+use check.TypeSym;
+use check.GInst;
+use check.StaticSym;
+use check.TestSym;
+use check.CVal;
+use modsys.Graph;
+use modsys.Module;
+use parse.Node;
+use parse.Param;
+use parse.GParam;
+use parse.Field;
+use parse.VariantDef;
+use parse.ParsedFile;
+use check;
+use ir;
+use ir.IrFunc;
+use ir.Layouts;
+use ir.Inst;
+use ir.IrOp;
+use ir.Val;
+use ir.Term;
+use ir.IrBlock;
+use ir.IrParam;
+use ir.IrTy;
+use ir.ir_fn_name;
+use ir.func_new;
+use ir.block_new;
+use ir.lane_k;
+use ir.lane_count;
+// N1.1g: the eq step synthesis rides the comparison plans
+use ir.CmpSlot;
+use ir.CmpKind;
+// session 59: the slice-element walker synth rides the Bin laws
+use ir.BinKind;
+use backends.native.isel_module_rt_amd64;
+use backends.native.isel_module_rt_arm64;
+use backends.native.elf_static;
+use backends.native.elf_static_rw;
+use backends.native.EM_X86_64;
+use backends.native.EM_AARCH64;
+use backends.native.entry_stub_amd64;
+use backends.native.entry_stub_arm64;
+use backends.native.isel_module_rt_w_amd64;
+use backends.native.isel_module_rt_w_arm64;
+use backends.native.isel_module_rt_wp_amd64;
+use backends.native.isel_module_rt_wpg_amd64;
+use backends.native.isel_module_rt_wpg_amd64_s;
+use backends.native.isel_module_rt_wpg_amd64_sd;
+use backends.native.isel_module_rt_wpg_arm64_sd;
+use backends.native.isel_module_rt_mac_g_arm64_sd;
+use backends.native.isel_module_rt_wpg_arm64;
+use backends.native.isel_module_rt_wpg_arm64_s;
+use backends.native.isel_module_rt_mac_g_arm64;
+use backends.native.isel_module_rt_mac_g_arm64_s;
+use backends.native.GCell;
+use backends.native.NativeSym;
+use backends.native.macho_static;
+use backends.native.macho_static_syms;
+use backends.native.macho_static_syms_d;
+use backends.native.elf_static_pool;
+use backends.native.elf_static_syms;
+use backends.native.elf_static_syms_d;
+use backends.native.isel_module_rt_wp_arm64;
+use backends.native.isel_module_rt_mac_arm64;
+use backends.native.entry_stub_arm64_mac;
+use backends.native.WalkerSlot;
+use backends.wasm.gen_module;
+use backends.wasm.gen_module2;
+use backends.wasm.TestExport;
+use backends.wasm.GDef;
+use backends.wasm.write;
+use backends.wasm.WModule;
+use backends.wasm.WExport;
+use backends.wasm.ExpKind;
+use backends.wasm.emit_wat;
+use backends.wasm.load;
+use backends.wasm.wasm_run;
+use std.wasm;
+use std.io;
+use std.process;
+use std.hash.sha256;
+use fmt;
+use fmt.g17;
+use fmt.g17;
+use vtag.INC_VTAG;
+use synth_walk.EQSTEP_BASE;
+use synth_walk.HASHSTEP_BASE;
+pub fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Result[[]u8, string] {
+  let mut strs: Vec[string] = Vec.default();
+  let mut offs: Vec[i64] = Vec.default();
+  let mut total: i64 = 0;
+  // N1.1j: THE ONE-POOL LAW - the print rewrite's strings seed
+  // the table first (their cumulative offsets match mac_pool_off's
+  // own assignment, so the emitted 32MiB+off consts resolve); a
+  // literal sharing a print string dedups onto the same bytes
+  {
+    let mut sdi: usize = 0;
+    while sdi < seed.len() {
+      let sv = seed.get(sdi).get();
+      if len(sv) > 0 {
+        offs.push(total);
+        strs.push(sv);
+        total = total + len(sv) as i64;
+      }
+      sdi = sdi + 1;
+    }
+  };
+  // the dedup is a linear scan — image literal counts are small
+  // and the order law (first use) is the pool's determinism
+  let mut fi: usize = 0;
+  while fi < funcs.len() {
+    let f = funcs.get(fi).get();
+    let mut bi: usize = 0;
+    while bi < f.blocks.len() {
+      let mut b = f.blocks.get(bi).get();
+      let mut ni: Vec[Inst] = Vec.default();
+      let mut ii: usize = 0;
+      while ii < b.insts.len() {
+        let ins = b.insts.get(ii).get();
+        let mut done = false;
+        match ins.op {
+          IrOp.BufLit(sv) => {
+            if ins.dst as usize + 1 >= f.reg_tys.len() || f.reg_tys.get(ins.dst as usize).get() != IrTy.Buf2 || f.reg_tys.get(ins.dst as usize + 1).get() != IrTy.Buf2 {
+              return Result.Err("native: a buf literal needs its adjacent lane vregs");
+            }
+            let mut off: i64 = -1;
+            let mut si: usize = 0;
+            while si < strs.len() {
+              if strs.get(si).get() == sv {
+                off = offs.get(si).get();
+              }
+              si = si + 1;
+            }
+            if off < 0 {
+              // the EMPTY literal seats at offset 0: a zero-length
+              // write never dereferences, but its RELEASE still
+              // reads the guard — one-past-the-end would fall to
+              // the counted-block path and fault on garbage (the
+              // native16 first-exec catch)
+              if len(sv) == 0 {
+                off = 0;
+              } else {
+                off = total;
+              }
+              strs.push(sv);
+              offs.push(off);
+              total = total + len(sv) as i64;
+            }
+            ni.push(Inst { dst: ins.dst, op: IrOp.Const(Val.I64(base + off)) });
+            ni.push(Inst { dst: ins.dst + 1, op: IrOp.Const(Val.I64(len(sv) as i64)) });
+            done = true;
+          },
+          _ => {},
+        }
+        if !done {
+          ni.push(ins);
+        }
+        ii = ii + 1;
+      }
+      b.insts = ni;
+      bi = bi + 1;
+    }
+    fi = fi + 1;
+  }
+  if total > 1048576 {
+    return Result.Err("native: the string pool over its 1MiB budget (" + format("{}", total) + " bytes)");
+  }
+  // THE 16MiB RESERVE LAW (the 2GiB top-band's own): the pool
+  // rides [base, 0x80000000) and the dual test owns everything
+  // below 2GiB — a pool running past the band's top would push
+  // its consts onto the >= 2GiB side (full pointers, no window
+  // reconstruction) and the first deref faults. native_lower_pool
+  // refuses by name before any image is emitted
+  if base + total >= 2147483648 {
+    return Result.Err("native_lower_pool: the pool overflows the 16MiB top-band reserve (base " + format("{}", base) + " + " + format("{}", total) + " bytes past 0x80000000)");
+  }
+  let mut pool = make([]u8, total as usize, 0);
+  let mut pi: usize = 0;
+  while pi < strs.len() {
+    let sv = strs.get(pi).get();
+    let base = offs.get(pi).get() as usize;
+    let mut ci: usize = 0;
+    while ci < len(sv) {
+      pool[base + ci] = sv[ci];
+      ci = ci + 1;
+    }
+    pi = pi + 1;
+  }
+  return Result.Ok(pool);
+}
+// I-5 cut 4b-2 — THE STUB ROAD'S POOL PASS: the table comes from
+// the ROWS' per-fn literal lists (the stub fns carry no insts —
+// their literals ride the row; the LIVE fns' lists walk at the
+// same seat, the belt-input road), then every LIVE fn's BufLit
+// insts rewrite onto the table's Const pairs (the same two-lane
+// law + the same lane validation the body walk rides; a literal
+// absent from the table refuses loudly — the inputs' own
+// construction makes it unreachable, the seat's belt). The bytes
+// are the one-pool law's own: cut 4a's belt proved this table
+// byte-identical to the body walk on every road where both exist
+// the per-fn BufLit rewrite against a built table (the one walk:
+// native_lower_pool_rows' fused loop and the on-demand replay's
+// single-fn form — one body)
+pub fn native_pool_patch_fn(mut f: IrFunc, t: PoolTab, base: i64) -> string {
+  let mut bi: usize = 0;
+  while bi < f.blocks.len() {
+    let mut b = f.blocks.get(bi).get();
+    let mut ni: Vec[Inst] = Vec.default();
+    let mut ii: usize = 0;
+    while ii < b.insts.len() {
+      let ins = b.insts.get(ii).get();
+      let mut done = false;
+      match ins.op {
+        IrOp.BufLit(sv) => {
+          if ins.dst as usize + 1 >= f.reg_tys.len() || f.reg_tys.get(ins.dst as usize).get() != IrTy.Buf2 || f.reg_tys.get(ins.dst as usize + 1).get() != IrTy.Buf2 {
+            return "native: a buf literal needs its adjacent lane vregs";
+          }
+          let mut off: i64 = -1;
+          let mut si: usize = 0;
+          while si < t.strs.len() {
+            if t.strs.get(si).get() == sv {
+              off = t.offs.get(si).get();
+            }
+            si = si + 1;
+          }
+          if off < 0 {
+            return "native: a live literal absent from the rows pool table: " + f.name;
+          }
+          ni.push(Inst { dst: ins.dst, op: IrOp.Const(Val.I64(base + off)) });
+          ni.push(Inst { dst: ins.dst + 1, op: IrOp.Const(Val.I64(len(sv) as i64)) });
+          done = true;
+        },
+        _ => {},
+      }
+      if !done {
+        ni.push(ins);
+      }
+      ii = ii + 1;
+    }
+    b.insts = ni;
+    f.blocks.set(bi, b);
+    bi = bi + 1;
+  }
+  return "";
+}
+// I-5 cut 4b-2 — THE ON-DEMAND REPLAY (the wave-2 miss road's
+// per-fn pipeline over a DECODED sidecar fn — the pre-synth form):
+// the eq/hash step rewrites, the tramp FnRef rewrite against the
+// build's own target set, and the pool Const patch against the
+// build's own table — exactly the passes the mint ran, in their
+// own order; the caller BELTS the row fdig against the replayed
+// ser before any isel (CUT 2's registered decode belt)
+pub fn native_replay_stub(mut f: IrFunc, tgts: Vec[string], t: PoolTab, base: i64) -> string {
+  let mut bi: usize = 0;
+  while bi < f.blocks.len() {
+    let mut b = f.blocks.get(bi).get();
+    let mut ii: usize = 0;
+    while ii < b.insts.len() {
+      let mut ins = b.insts.get(ii).get();
+      match ins.op {
+        IrOp.EqStep(ix) => {
+          ins.op = IrOp.Const(Val.I64((EQSTEP_BASE + ix) as i64));
+        },
+        IrOp.HashStep(ix) => {
+          if ix >= 1024 {
+            return "native: the comparison registry (eq+hash) exceeds the 1024-slot table band (replay)";
+          }
+          ins.op = IrOp.Const(Val.I64((HASHSTEP_BASE + ix) as i64));
+        },
+        IrOp.FnRef(nm) => {
+          let mut hit = false;
+          let mut di2: usize = 0;
+          while di2 < tgts.len() {
+            if tgts.get(di2).get() == nm {
+              hit = true;
+            }
+            di2 = di2 + 1;
+          }
+          if hit {
+            ins.op = IrOp.FnRef("k.fnt$" + nm);
+          }
+        },
+        _ => {},
+      }
+      b.insts.set(ii, ins);
+      ii = ii + 1;
+    }
+    f.blocks.set(bi, b);
+    bi = bi + 1;
+  }
+  let pe = native_pool_patch_fn(mut f, t, base);
+  if pe != "" {
+    return pe;
+  }
+  return "";
+}
+pub fn native_lower_pool_rows(funcs: Vec[IrFunc], names: Vec[string], per: Vec[Vec[string]], base: i64, seed: Vec[string]) -> Result[[]u8, string] {
+  let mut t: PoolTab = PoolTab { strs: Vec.default(), offs: Vec.default(), total: 0 };
+  match native_pool_table(names, per, base, seed) {
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+    Result.Ok(tb) => {
+      t = tb;
+    },
+  }
+  let mut fi: usize = 0;
+  while fi < funcs.len() {
+    let pe = native_pool_patch_fn(mut funcs.get(fi).get(), t, base);
+    if pe != "" {
+      return Result.Err(pe);
+    }
+    fi = fi + 1;
+  }
+  let mut pool = make([]u8, t.total as usize, 0);
+  let mut pi: usize = 0;
+  while pi < t.strs.len() {
+    let sv = t.strs.get(pi).get();
+    let bo = t.offs.get(pi).get() as usize;
+    let mut ci: usize = 0;
+    while ci < len(sv) {
+      pool[bo + ci] = sv[ci];
+      ci = ci + 1;
+    }
+    pi = pi + 1;
+  }
+  return Result.Ok(pool);
+}
+// N1.1c: the mac lane's whole-string print rewrite. The exact
+// literal-run shape the lower emits — BufLit(base) feeding two
+// SlotGets feeding nprint_str (stdout) or nwrite(2, ...) — becomes
+// a direct mac.print/mac.eprint call over INTEGER args (the pool
+// offset rides a Const; the rt fn's ADR makes the pointer at
+// runtime, the PIE law's own answer). Any OTHER BufLit consumer
+// (holes, directives, concat, compares) stays for later cuts and
+// the pool gate refuses it by name. Returns the pool strings in
+// first-use order (the pool's own determinism law).
+pub fn native_mac_print_rewrite(funcs: Vec[IrFunc]) -> Vec[string] {
+  let mut pool = new_mac_pool();
+  let mut throwaway: Vec[Vec[string]] = Vec.default();
+  let _ = native_mac_print_rewrite_w(funcs, mut pool, mut throwaway);
+  return pool.strs;
+}
+// the threaded form (I-4 cut 1): the same walk over the given
+// pool (continuing its first-use state) and per-FN per-call
+// literal collection (the walk's own order, repeats included —
+// the read-side offset patch replays it); returns "" on success
+pub fn native_mac_print_rewrite_w(funcs: Vec[IrFunc], mut pool: MacPool, mut fnlits: Vec[Vec[string]]) -> string {
+  let mut fi: usize = 0;
+  while fi < funcs.len() {
+    let mut f = funcs.get(fi).get();
+    let mut mylits: Vec[string] = Vec.default();
+    // the rewritten runs' pair bases: their Releases drop at push
+    // time (position-independent — the pipeline may place them)
+    let mut drops: Vec[u32] = Vec.default();
+    let mut bi: usize = 0;
+    while bi < f.blocks.len() {
+      let mut b = f.blocks.get(bi).get();
+      let mut ni: Vec[Inst] = Vec.default();
+      let mut ii: usize = 0;
+      while ii < b.insts.len() {
+        let ins = b.insts.get(ii).get();
+        let mut rewrote = false;
+        let mut extra: usize = 4;
+        match ins.op {
+          IrOp.BufLit(sv) => {
+            if ii + 3 < b.insts.len() {
+              let g0 = b.insts.get(ii + 1).get().op;
+              let g1 = b.insts.get(ii + 2).get().op;
+              let cl = b.insts.get(ii + 3).get().op;
+              let base = ins.dst;
+              // lane 0 then lane 1 off the same pair base
+              let lanes_ok = match g0 {
+                IrOp.SlotGet(0, Val.Reg(sb), 0) => {
+                  if sb == base {
+                    match g1 {
+                      IrOp.SlotGet(0, Val.Reg(sb2), 1) => {
+                        sb2 == base
+                      },
+                      _ => {
+                        false
+                      },
+                    }
+                  } else {
+                    false
+                  }
+                },
+                _ => {
+                  false
+                },
+              };
+              if lanes_ok {
+                match cl {
+                  IrOp.Call(tn, args) => {
+                    if tn == "nprint_str" && args.len() == 2 {
+                      // stdout: mac.print(0x7F000000+off, len) - the
+                      // ONE-POOL law: the string rides the shared
+                      // window pool (seeded first), the address
+                      // reconstructs through x27; the pool rides the
+                      // 2GiB top-band (16MiB reserve under the
+                      // ceiling, the dual test's own side)
+                      let off = mac_pool_off(mut pool, sv);
+                      mylits.push(sv);
+                      let mut av: Vec[Val] = Vec.default();
+                      av.push(Val.I64(2130706432 + off));
+                      av.push(Val.I64(len(sv) as i64));
+                      ni.push(Inst { dst: b.insts.get(ii + 3).get().dst, op: IrOp.Call("mac.print", av) });
+                      drops.push(base);
+                      rewrote = true;
+                      extra = 4;
+                    } else {
+                      if tn == "nwrite" && args.len() == 3 {
+                        // stderr only (fd const 2 — eprintf's lane)
+                        match args.get(0).get() {
+                          Val.I64(fdv) => {
+                            if fdv == 2 {
+                              let off = mac_pool_off(mut pool, sv);
+                              mylits.push(sv);
+                              let mut av: Vec[Val] = Vec.default();
+                              av.push(Val.I64(2130706432 + off));
+                              av.push(Val.I64(len(sv) as i64));
+                              ni.push(Inst { dst: b.insts.get(ii + 3).get().dst, op: IrOp.Call("mac.eprint", av) });
+                              drops.push(base);
+                              rewrote = true;
+                            }
+                          },
+                          _ => {},
+                        }
+                      }
+                    }
+                  },
+                  _ => {},
+                }
+              }
+            }
+          },
+          _ => {},
+        }
+        if !rewrote {
+          // the rewritten pair's Release drops here (the raw
+          // syscall never owns the pool bytes)
+          let mut dropped = false;
+          match ins.op {
+            IrOp.Release(Val.Reg(rb)) => {
+              let mut di2: usize = 0;
+              while di2 < drops.len() {
+                if drops.get(di2).get() == rb {
+                  dropped = true;
+                }
+                di2 = di2 + 1;
+              }
+            },
+            _ => {},
+          }
+          if !dropped {
+            ni.push(ins);
+          }
+        } else {
+          ii = ii + extra - 1;
+        }
+        ii = ii + 1;
+      }
+      b.insts = ni;
+      bi = bi + 1;
+    }
+    fnlits.push(mylits);
+    fi = fi + 1;
+  }
+  return "";
+}
+// the mac print pool: strs in first-use order + the dedup index +
+// the running byte total (the next new entry's offset). PUB for
+// the par road's rewrite cache (I-4 cut 1): the pool threads
+// across items so a miss's literals continue the global first-use
+// order exactly as the fused walk assigned it
+pub struct MacPool {
+  pub strs: Vec[string],
+  seen: Map[i64, string],
+  tot: i64,
+}
+pub fn new_mac_pool() -> MacPool {
+  return MacPool { strs: Vec.default(), seen: Map.default(), tot: 0 };
+}
+// the pool offset of s (dedup by first use; push when new) — the
+// session-84 perf cut: the linear scan was O(N^2) RC'd string
+// compares and owned ~90% of native build time at pool sizes past
+// a few thousand strings (the spread-probe profile: retain+release
+// 53%, Vec.len 17%); the Map dedups O(1). The first-use order and
+// cumulative-offset law are IDENTICAL to the linear scan, so the
+// emitted pool bytes stay byte-identical (the determinism law is
+// the proof)
+pub fn mac_pool_off(mut p: MacPool, s: string) -> i64 {
+  match p.seen.get(s) {
+    Option.Some(o) => {
+      return o;
+    },
+    Option.None => {},
+  }
+  let o = p.tot;
+  p.seen.put(s, o);
+  p.strs.push(s);
+  p.tot = o + len(s) as i64;
+  return o;
+}
+// THE FN-VALUE TRAMPOLINES (defect 3, the wasm irgen's own law):
+// a CallFn always passes the capture box as param 0 (boot's
+// fn-value ABI — low_closure_fn gives every closure body its box
+// param 0, capture-free included), but a PLAIN fn's param 0 is
+// its first declared param. The wasm road adapts through
+// trampoline TABLE entries (gen_fnref_tramp drops the box and
+// tails the target; a takes_box closure body seats directly).
+// The native road owns no table: this pass rewrites every FnRef
+// over a plain fn onto a synthesized trampoline fn
+// ("k.fnt$"+target, param 0 = the dropped box, body = the target
+// call + ret), so the isel's BLR/call-r10 law stays uniform.
+// CloRef targets are closure bodies — their param 0 already IS
+// the box — and never rewrite
+pub fn ty_row_w_native(t: IrTy) -> u32 {
+  match t {
+    IrTy.EnumAs(n) => {
+      return n;
+    },
+    IrTy.Buf2 => {
+      return 2;
+    },
+    IrTy.Fn2 => {
+      return 2;
+    },
+    _ => {
+      return 1;
+    },
+  }
+  return 1;
+}
+pub fn native_fntramp_for(tf: IrFunc) -> IrFunc {
+  let mut t = func_new("k.fnt$" + tf.name, tf.ret, tf.ret_void);
+  t.takes_box = true;
+  {
+    let mut ri: usize = 0;
+    while ri < tf.ret_lanes.len() {
+      t.ret_lanes.push(tf.ret_lanes.get(ri).get());
+      ri = ri + 1;
+    }
+  };
+  t.push_block(block_new(0));
+  // param 0 = the capture box the CallFn ABI hands every fn
+  // value (plain fns carry none; the trampoline drops it)
+  let boxp = t.param(IrTy.Ref);
+  t.blocks.get(0).get().params.push(IrParam { reg: boxp, ty: IrTy.Ref });
+  let mut cargs: Vec[Val] = Vec.default();
+  {
+    let mut pi: usize = 0;
+    while pi < tf.params.len() {
+      let pp = tf.params.get(pi).get();
+      let w = ty_row_w_native(pp.ty);
+      let mut lanes: Vec[u32] = Vec.default();
+      {
+        let mut q: u32 = 0;
+        while q < w {
+          let lnp = if pp.reg + q < tf.reg_lanes.len() as u32 {
+            tf.reg_lanes.get((pp.reg + q) as usize).get()
+          } else {
+            lane_k(pp.ty)
+          };
+          lanes.push(lnp);
+          q = q + 1;
+        }
+      };
+      // param_row allocates the width AND records the signature
+      // entry (low_closure_fn's own law); block 0's seat list
+      // carries the same base
+      let base = t.param_row(pp.ty, lanes);
+      t.blocks.get(0).get().params.push(IrParam { reg: base, ty: pp.ty });
+      cargs.push(Val.Reg(base));
+      pi = pi + 1;
+    }
+  };
+  // the call + the ret (row dsts park their width; a void call
+  // owns its dead bool dst — the lower's own law)
+  let dst = if ty_row_w_native(tf.ret) > 1 {
+    let mut rl: Vec[u32] = Vec.default();
+    if tf.ret_lanes.len() > 0 {
+      let mut ri2: usize = 0;
+      while ri2 < tf.ret_lanes.len() {
+        rl.push(tf.ret_lanes.get(ri2).get());
+        ri2 = ri2 + 1;
+      }
+    } else {
+      rl.push(0);
+      rl.push(0);
+    }
+    t.vregs_typed(tf.ret, rl)
+  } else {
+    if tf.ret_void {
+      t.vreg(IrTy.Bool)
+    } else {
+      t.vreg(tf.ret)
+    }
+  };
+  t.emit_at(0, dst, IrOp.Call(tf.name, cargs));
+  if tf.ret_void {
+    t.set_term(0, Term.Ret(Val.I64(0)));
+  } else {
+    t.set_term(0, Term.Ret(Val.Reg(dst)));
+  }
+  return t;
+}
+pub fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] {
+  // the pass-one scan: every FnRef over a found, boxless target
+  // collects (dedup, scan order) — the rewrite rides pass two so
+  // one walk owns both
+  let mut targets: Vec[string] = Vec.default();
+  {
+    let mut fi: usize = 0;
+    while fi < funcs.len() {
+      let f = funcs.get(fi).get();
+      let mut bi: usize = 0;
+      while bi < f.blocks.len() {
+        let b = f.blocks.get(bi).get();
+        let mut ii: usize = 0;
+        while ii < b.insts.len() {
+          match b.insts.get(ii).get().op {
+            IrOp.FnRef(nm) => {
+              let mut dupe = false;
+              let mut di: usize = 0;
+              while di < targets.len() {
+                if targets.get(di).get() == nm {
+                  dupe = true;
+                }
+                di = di + 1;
+              }
+              if !dupe {
+                let mut fj: usize = 0;
+                while fj < funcs.len() {
+                  if funcs.get(fj).get().name == nm {
+                    if !funcs.get(fj).get().takes_box {
+                      targets.push(nm);
+                    }
+                    fj = funcs.len();
+                  }
+                  fj = fj + 1;
+                }
+              }
+            },
+            _ => {},
+          }
+          ii = ii + 1;
+        }
+        bi = bi + 1;
+      }
+      fi = fi + 1;
+    }
+  };
+  // pass two: the rewrite (a target that never lowered stays
+  // untouched — the isel's own gate refuses it by name)
+  {
+    let mut fi: usize = 0;
+    while fi < funcs.len() {
+      let f = funcs.get(fi).get();
+      let mut bi: usize = 0;
+      while bi < f.blocks.len() {
+        let mut b = f.blocks.get(bi).get();
+        let mut ni: Vec[Inst] = Vec.default();
+        let mut ii: usize = 0;
+        while ii < b.insts.len() {
+          let ins = b.insts.get(ii).get();
+          let mut keep = ins;
+          match ins.op {
+            IrOp.FnRef(nm) => {
+              let mut hit = false;
+              let mut di2: usize = 0;
+              while di2 < targets.len() {
+                if targets.get(di2).get() == nm {
+                  hit = true;
+                }
+                di2 = di2 + 1;
+              }
+              if hit {
+                keep = Inst { dst: ins.dst, op: IrOp.FnRef("k.fnt$" + nm) };
+              }
+            },
+            _ => {},
+          }
+          ni.push(keep);
+          ii = ii + 1;
+        }
+        b.insts = ni;
+        bi = bi + 1;
+      }
+      fi = fi + 1;
+    }
+  };
+  // the trampolines (deterministic: the scan's own order)
+  let mut out: Vec[IrFunc] = Vec.default();
+  {
+    let mut ti: usize = 0;
+    while ti < targets.len() {
+      let nm = targets.get(ti).get();
+      let mut fj2: usize = 0;
+      while fj2 < funcs.len() {
+        if funcs.get(fj2).get().name == nm {
+          out.push(native_fntramp_for(funcs.get(fj2).get()));
+          fj2 = funcs.len();
+        }
+        fj2 = fj2 + 1;
+      }
+      ti = ti + 1;
+    }
+  };
+  return Result.Ok(out);
+}
+// I-5 cut 4b-2 — THE STUB ROAD'S TRAMP PASS: the caller owns the
+// target discovery (the merge of the live inst scan with the
+// rows' per-fn post-tramp edge names — the stub fns' FnRefs live
+// only in the rows, and the mint build's discovery order is the
+// rows' own fn-then-edge order; ALREADY dedup'd, first discovery
+// wins); this pass rewrites the LIVE insts (a stub fn carries no
+// insts — its edges are post-tramp already) and mints each
+// trampoline from the target's real shape: the live fn table
+// first, then the caller's on-demand sidecar decodes (a stubbed
+// target's shape is its sidecar's own — tramp bodies are minted
+// from real fns, never stubs)
+pub fn native_synth_fntramps_w(funcs: Vec[IrFunc], targets: Vec[string], shapes: Vec[string], shapefns: Vec[IrFunc]) -> Result[Vec[IrFunc], string] {
+  {
+    let mut fi: usize = 0;
+    while fi < funcs.len() {
+      let f = funcs.get(fi).get();
+      let mut bi: usize = 0;
+      while bi < f.blocks.len() {
+        let mut b = f.blocks.get(bi).get();
+        let mut ni: Vec[Inst] = Vec.default();
+        let mut ii: usize = 0;
+        while ii < b.insts.len() {
+          let ins = b.insts.get(ii).get();
+          let mut keep = ins;
+          match ins.op {
+            IrOp.FnRef(nm) => {
+              let mut hit = false;
+              let mut di2: usize = 0;
+              while di2 < targets.len() {
+                if targets.get(di2).get() == nm {
+                  hit = true;
+                }
+                di2 = di2 + 1;
+              }
+              if hit {
+                keep = Inst { dst: ins.dst, op: IrOp.FnRef("k.fnt$" + nm) };
+              }
+            },
+            _ => {},
+          }
+          ni.push(keep);
+          ii = ii + 1;
+        }
+        b.insts = ni;
+        bi = bi + 1;
+      }
+      fi = fi + 1;
+    }
+  };
+  let mut out: Vec[IrFunc] = Vec.default();
+  {
+    let mut ti: usize = 0;
+    while ti < targets.len() {
+      let nm = targets.get(ti).get();
+      let mut seated = false;
+      let mut fj2: usize = 0;
+      while fj2 < funcs.len() {
+        if funcs.get(fj2).get().name == nm {
+          out.push(native_fntramp_for(funcs.get(fj2).get()));
+          seated = true;
+          fj2 = funcs.len();
+        }
+        fj2 = fj2 + 1;
+      }
+      if !seated {
+        let mut si3: usize = 0;
+        while si3 < shapes.len() {
+          if shapes.get(si3).get() == nm && si3 < shapefns.len() {
+            out.push(native_fntramp_for(shapefns.get(si3).get()));
+            seated = true;
+            si3 = shapes.len();
+          }
+          si3 = si3 + 1;
+        }
+      }
+      if !seated {
+        return Result.Err("native: tramp target absent (live or shapes): " + nm);
+      }
+      ti = ti + 1;
+    }
+  };
+  return Result.Ok(out);
+}
