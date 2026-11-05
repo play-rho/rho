@@ -1,0 +1,598 @@
+// check/decls.rho — the decl-level audit leaves cut from lib.rho
+// at a pure seam (the file-size law's staged repayment): the
+// §24-5 no-resurrect walk over drop bodies, trait-decl
+// checking, the owner-shadow refusal, the enum-cycle guard
+// (defect 84's bound), and the ffi lane/seat widths. Bodies
+// moved VERBATIM; the seats lib.rho still calls went pub at
+// the cut (the seam map's own law). No edge returns to the
+// walk's mutual recursion — that knot (expr_ty <-> stmt_check,
+// fn_check) stays whole in lib.rho by rho's no-use-cycle law.
+use syms.bail;
+use syms.Ck;
+use syms.lookup_type;
+use ty;
+use ty.Ty;
+use ty.same;
+use modsys.Module;
+use parse.Node;
+use parse.NodeKind;
+use parse.Field;
+use std.collections.Vec;
+// ---- impls and traits (H1.9 — B4.4) -----------------------------------------------------
+//
+// Satisfaction is the impl block, checked at declaration: every
+// body-less trait member must appear; default-bodied members
+// resolve to the trait's default when omitted. Operator traits
+// are sealed to the prelude — a user trait may not declare an
+// operator shape. (trait, target) is unique per module.
+// the (trait, target) impl table is per graph — but per-module
+// uniqueness refuses at declaration; visible_impls serves the
+// dispatch questions
+// the §24-5 no-resurrect walk: inside a drop body the bare name
+// `self` may appear only as a field-access base or a method-call
+// receiver — every other position is a named refusal
+pub fn noresurrect(mut ck: Ck, n: Node, self_ok: bool) {
+  if n.kind == NodeKind.Path {
+    if !self_ok && n.segs.len() == 1 && n.segs.get(0).get() == "self" {
+      bail(mut ck, "the no-resurrect law: 'self' may not leave a drop body — only 'self.field' reads and 'self.'method() calls are legal here");
+    }
+    return;
+  }
+  if n.kind == NodeKind.Field || n.kind == NodeKind.TupIx {
+    match n.lhs {
+      Option.Some(b) => {
+        noresurrect(mut ck, b, true);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Method {
+    match n.lhs {
+      Option.Some(b) => {
+        noresurrect(mut ck, b, true);
+      },
+      Option.None => {},
+    }
+    let mut i: usize = 0;
+    while i < n.args.len() {
+      noresurrect(mut ck, n.args.get(i).get(), false);
+      i = i + 1;
+    }
+    return;
+  }
+  if n.kind == NodeKind.Call {
+    match n.callee {
+      Option.Some(cl) => {
+        noresurrect(mut ck, cl, false);
+      },
+      Option.None => {},
+    }
+    let mut i: usize = 0;
+    while i < n.args.len() {
+      noresurrect(mut ck, n.args.get(i).get(), false);
+      i = i + 1;
+    }
+    return;
+  }
+  if n.kind == NodeKind.Block {
+    let mut i: usize = 0;
+    while i < n.stmts.len() {
+      noresurrect(mut ck, n.stmts.get(i).get(), false);
+      i = i + 1;
+    }
+    match n.tail {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Let {
+    match n.init {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Assign {
+    match n.lhs {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.rhs {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.If {
+    match n.cond {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.then_blk {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.else_blk {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.While || n.kind == NodeKind.Loop {
+    match n.cond {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.body {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.For {
+    match n.init {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.hi {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.body {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Match {
+    match n.scrutinee {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    let mut i: usize = 0;
+    while i < n.arms.len() {
+      noresurrect(mut ck, n.arms.get(i).get(), false);
+      i = i + 1;
+    }
+    return;
+  }
+  if n.kind == NodeKind.Arm {
+    match n.lhs {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.guard {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.body {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Return || n.kind == NodeKind.Defer || n.kind == NodeKind.ExprStmt || n.kind == NodeKind.Unsafe || n.kind == NodeKind.Q || n.kind == NodeKind.Panic || n.kind == NodeKind.WeakFrom || n.kind == NodeKind.WeakNone {
+    match n.expr1 {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Index {
+    match n.lhs {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.idx {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Slice {
+    match n.lhs {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.lo {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.hi {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.StructLit {
+    let mut i: usize = 0;
+    while i < n.fvals.len() {
+      noresurrect(mut ck, n.fvals.get(i).get(), false);
+      i = i + 1;
+    }
+    return;
+  }
+  if n.kind == NodeKind.Make {
+    match n.count {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.fill {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.SliceLit || n.kind == NodeKind.Tuple || n.kind == NodeKind.PatOr || n.kind == NodeKind.PatTuple {
+    let mut i: usize = 0;
+    while i < n.pats.len() {
+      noresurrect(mut ck, n.pats.get(i).get(), false);
+      i = i + 1;
+    }
+    return;
+  }
+  if n.kind == NodeKind.ArrayRep {
+    match n.expr1 {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Unary {
+    match n.expr1 {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Binary {
+    match n.lhs {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    match n.rhs {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.Closure {
+    match n.body {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.As {
+    match n.expr1 {
+      Option.Some(t) => {
+        noresurrect(mut ck, t, false);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if n.kind == NodeKind.PatVariant || n.kind == NodeKind.PatStruct {
+    let mut i: usize = 0;
+    while i < n.pats.len() {
+      noresurrect(mut ck, n.pats.get(i).get(), false);
+      i = i + 1;
+    }
+    let mut j: usize = 0;
+    while j < n.fpats.len() {
+      noresurrect(mut ck, n.fpats.get(j).get(), false);
+      j = j + 1;
+    }
+    return;
+  }
+}
+pub fn check_trait_decl(mut ck: Ck, d: Node, m: Module) {
+  if m.path == "<prelude>" || m.path == ck.prelude.path {
+    return;
+  }
+  let mut i: usize = 0;
+  while i < d.members.len() {
+    let mem = d.members.get(i).get();
+    if mem.name == "eq" || mem.name == "lt" || mem.name == "hash" || mem.name == "to_str" {
+      bail(mut ck, "the operator trait shapes are sealed to the prelude: '" + mem.name + "'");
+    }
+    // the death shape seals the same way (§24-7): a user trait
+    // declaring `drop(mut self)` could never be satisfied
+    if d.name != "Drop" && mem.name == "drop" && mem.params.len() == 1 && mem.params.get(0).get().name == "self" && mem.params.get(0).get().ty == Option.None && (mem.ret == Option.None || same(mem.ret.get(), Ty.Unit)) {
+      bail(mut ck, "the death shape ('drop(mut self)') is sealed to the prelude's Drop trait and its impls");
+    }
+    // the initial-value shape seals the same way (§25)
+    if d.name != "Default" && mem.name == "default" && mem.params.len() == 0 && mem.ret != Option.None && same(mem.ret.get(), Ty.SelfT) {
+      bail(mut ck, "the default shape ('fn default() -> Self') is sealed to the prelude's Default trait and its impls");
+    }
+    // the copying shape seals the same way (§26): a user trait
+    // declaring `clone(self) -> Self` would mint a second Clone
+    if d.name != "Clone" && mem.name == "clone" && mem.params.len() == 1 && mem.params.get(0).get().name == "self" && mem.params.get(0).get().ty == Option.None && !mem.params.get(0).get().is_mut && mem.ret != Option.None && same(mem.ret.get(), Ty.SelfT) {
+      bail(mut ck, "the clone shape ('fn clone(self) -> Self') is sealed to the prelude's Clone trait and its impls");
+    }
+    // the advancement shape seals the same way (§28.2): a user
+    // trait declaring `next(mut self) -> Option[_]` could never
+    // back a for-in — the desugar resolves the prelude's trait
+    if d.name != "Iterator" && mem.name == "next" && mem.params.len() == 1 && mem.params.get(0).get().name == "self" && mem.params.get(0).get().ty == Option.None && mem.params.get(0).get().is_mut {
+      let mut iter_shape = false;
+      match mem.ret {
+        Option.Some(r2) => {
+          match r2 {
+            Ty.App(rn, rargs) => {
+              if rn == "Option" && len(rargs) == 1 {
+                iter_shape = true;
+              }
+            },
+            _ => {},
+          }
+        },
+        Option.None => {},
+      }
+      if iter_shape {
+        bail(mut ck, "the iterator shape ('fn next(mut self) -> Option[T]') is sealed to the prelude's Iterator trait and its impls");
+      }
+    }
+    i = i + 1;
+  }
+}
+// W.0.2.3a — a module-level method's OWN type parameters may not
+// shadow the owner's (boot's graft law; the targeted refusal sits
+// here so the message agrees byte for byte). Impl methods never
+// pass through — their gparams ride the impl graft, where an
+// owner-named param IS the same variable
+pub fn owner_shadow_refusal(mut ck: Ck, f: Node) {
+  if f.owner == "" || f.gparams.len() == 0 {
+    return;
+  }
+  match lookup_type(ck, ck.cur_mod, f.owner) {
+    Option.Some(ots) => {
+      let mut g: usize = 0;
+      while g < ots.decl.gparams.len() {
+        let on = ots.decl.gparams.get(g).get().name;
+        let mut h: usize = 0;
+        while h < f.gparams.len() {
+          if f.gparams.get(h).get().name == on {
+            bail(mut ck, "the method's type parameter '" + on + "' shadows the owner's");
+            return;
+          }
+          h = h + 1;
+        }
+        g = g + 1;
+      }
+    },
+    Option.None => {},
+  }
+}
+// check every module's declarations over a loaded graph — the
+// whole-graph pass (the dump-types and module-graph entry)
+// boot's ck_enum_cycles law, ported: an enum embedding ITSELF
+// through enum payloads without indirection refuses at the decl
+// check (type-system §3 — the flat lane row would be unbounded).
+// Without this guard every later walk (rows, layouts, lowering)
+// recurses without bound — the pre-fix compiler trapped with
+// `call stack exhausted` on enum T { A, Sl(T) } (defect 84).
+fn enum_cycles_walk(mut ck: Ck, stack: Vec[string], t: Ty) -> bool {
+  match t {
+    Ty.Slice(_) => {
+      return false;
+    },
+    Ty.Weak(_) => {
+      return false;
+    },
+    Ty.App(an, _) => {
+      match lookup_type(ck, ck.cur_mod, an) {
+        Option.Some(ts) => {
+          if ts.decl.kind != NodeKind.EnumDecl {
+            return false;
+          }
+          // qualified identity (types are per-module unique)
+          let key = ts.home.path + "." + an;
+          let mut i: usize = 0;
+          while i < stack.len() {
+            if stack.get(i).get() == key {
+              bail(mut ck, "enum '" + an + "' embeds itself without indirection " + "(ride a slice, a weak view, or a struct reference)");
+              return true;
+            }
+            i = i + 1;
+          }
+          // a fresh stack per branch (Vec has no pop; depth is
+          // tiny and diamond shapes must not cross-match)
+          let mut next: Vec[string] = Vec.default();
+          let mut ci: usize = 0;
+          while ci < stack.len() {
+            next.push(stack.get(ci).get());
+            ci = ci + 1;
+          }
+          next.push(key);
+          let mut bad = false;
+          let mut vi: usize = 0;
+          while vi < ts.decl.variants.len() {
+            let vd = ts.decl.variants.get(vi).get();
+            let mut ti: usize = 0;
+            while ti < vd.tuple_tys.len() {
+              bad = enum_cycles_walk(mut ck, next, vd.tuple_tys.get(ti).get()) || bad;
+              ti = ti + 1;
+            }
+            let mut fi: usize = 0;
+            while fi < vd.fields.len() {
+              bad = enum_cycles_walk(mut ck, next, vd.fields.get(fi).get().ty) || bad;
+              fi = fi + 1;
+            }
+            vi = vi + 1;
+          }
+          return bad;
+        },
+        Option.None => {
+          return false;
+        },
+      }
+    },
+    _ => {
+      return false;
+    },
+  }
+  return false;
+}
+pub fn check_enum_cycles(mut ck: Ck, d: Node, m: Module) {
+  let mut stack: Vec[string] = Vec.default();
+  stack.push(m.path + "." + d.name);
+  let mut vi: usize = 0;
+  while vi < d.variants.len() {
+    let vd = d.variants.get(vi).get();
+    let mut ti: usize = 0;
+    while ti < vd.tuple_tys.len() {
+      enum_cycles_walk(mut ck, stack, vd.tuple_tys.get(ti).get());
+      ti = ti + 1;
+    }
+    let mut fi: usize = 0;
+    while fi < vd.fields.len() {
+      enum_cycles_walk(mut ck, stack, vd.fields.get(fi).get().ty);
+      fi = fi + 1;
+    }
+    vi = vi + 1;
+  }
+}
+// the FFI lane-law counter (spec.md §1.6): a type's width under
+// the wasm value model — mirrors boot's payload_lanes (string/
+// slice the ptr+len pair, fn the [idx, box] pair, an enum the
+// tag plus its widest variant row, a struct ref one lane)
+fn ffi_lanes(ck: Ck, t: Ty) -> i32 {
+  match t {
+    Ty.Str => {
+      return 2;
+    },
+    Ty.Slice(_) => {
+      return 2;
+    },
+    Ty.Fn(_, _) => {
+      return 2;
+    },
+    Ty.Tuple(els) => {
+      let mut n = 0;
+      let mut i: usize = 0;
+      while i < len(els) {
+        n = n + ffi_lanes(ck, els[i]);
+        i = i + 1;
+      }
+      return n;
+    },
+    Ty.Array(aels, cnt) => {
+      if len(aels) == 1 {
+        return ffi_lanes(ck, aels[0]) * (cnt as i32);
+      }
+      return cnt as i32;
+    },
+    Ty.App(name, _) => {
+      match lookup_type(ck, ck.cur_mod, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.EnumDecl {
+            let mut widest = 0;
+            let mut vi: usize = 0;
+            while vi < ts.decl.variants.len() {
+              let v = ts.decl.variants.get(vi).get();
+              let mut row = 0;
+              let mut ti: usize = 0;
+              while ti < v.tuple_tys.len() {
+                row = row + ffi_lanes(ck, v.tuple_tys.get(ti).get());
+                ti = ti + 1;
+              }
+              let mut fi: usize = 0;
+              while fi < v.fields.len() {
+                row = row + ffi_lanes(ck, v.fields.get(fi).get().ty);
+                fi = fi + 1;
+              }
+              if row > widest {
+                widest = row;
+              }
+              vi = vi + 1;
+            }
+            return 1 + widest;
+          }
+        },
+        Option.None => {},
+      }
+      return 1;
+    },
+    _ => {
+      return 1;
+    },
+  }
+  return 1;
+}
+// the boundary seat: one lane per seat — string/[]T cross as the
+// block POINTER (len/cap readable through the published header);
+// every other type rides its value-model width
+pub fn ffi_seat(ck: Ck, t: Ty) -> i32 {
+  match t {
+    Ty.Str => {
+      return 1;
+    },
+    Ty.Slice(_) => {
+      return 1;
+    },
+    _ => {
+      return ffi_lanes(ck, t);
+    },
+  }
+  return 1;
+}

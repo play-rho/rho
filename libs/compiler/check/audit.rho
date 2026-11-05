@@ -1,0 +1,296 @@
+// check/audit.rho — the standalone audits cut from lib.rho at
+// a pure seam: the capability-const graph pass, the whole-tree
+// annotation validation (ty_validate), the drop-clone lookup,
+// and the tail-call set walk. Bodies VERBATIM; ty_validate and
+// tail_set_walk are called back by lib.rho's walk and went pub.
+use syms;
+use clone;
+use comptime.seed_prelude_consts;
+use syms.bail;
+use impls;
+use tyutil.targs_same;
+use syms.Ck;
+use syms.CVal;
+use syms.ck_decl_key;
+use syms.Local;
+use syms.resolve_path;
+use lex.span;
+use syms.lookup_type;
+use syms.lookup_type_closure;
+use syms.method_candidates;
+use syms.syms_of;
+use ty.Ty;
+use ty.render;
+use modsys.Graph;
+use parse.Node;
+use parse.NodeKind;
+use std.collections.Vec;
+// boot folds the prelude's consts on every check road (its
+// ck_fold_all sweeps the graph's modules, the prelude among
+// them); the wrapper seats those defaults after the graph pass
+// so every entry — build, dump, check_src — folds the capability
+// const alike (the h4 typarity find: a dead-arm prune must fold
+// have_threads on the dump road too)
+pub fn check_graph(g: Graph) -> Result[Ck, string] {
+  match syms.check_graph(g) {
+    Result.Ok(c0) => {
+      let mut ck = c0;
+      seed_prelude_consts(mut ck);
+      return Result.Ok(ck);
+    },
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+  }
+}
+// an annotation's named aggregates must resolve (App names; the
+// generic args ride the same check)
+pub fn ty_validate(mut ck: Ck, t: Ty) {
+  match t {
+    Ty.App(name, args) => {
+      let hit = if ck.emit_ladder {
+        lookup_type_closure(ck, ck.cur_mod, name)
+      } else {
+        lookup_type(ck, ck.cur_mod, name)
+      };
+      match hit {
+        Option.Some(ts) => {
+          // the instance arity: an aggregate takes exactly its
+          // declared parameters
+          if len(args) != ts.decl.gparams.len() && !(len(args) == 0 && ts.decl.gparams.len() > 0) {
+            bail(mut ck, "'" + name + "' takes " + format("{}", ts.decl.gparams.len() as i64) + " type argument(s), got " + format("{}", len(args) as i64));
+          }
+        },
+        Option.None => {
+          // a gparam of the enclosing generic binds here (boot's
+          // is_tvar): the abstract body validates, the clone
+          // re-checks at concrete types
+          let mut gi: usize = 0;
+          let mut isgp = false;
+          while gi < ck.cur_gps.len() {
+            if ck.cur_gps.get(gi).get().name == name {
+              isgp = true;
+            }
+            gi = gi + 1;
+          }
+          if !isgp {
+            bail(mut ck, "unknown type '" + name + "'");
+          }
+        },
+      }
+      let mut i: usize = 0;
+      while i < len(args) {
+        ty_validate(mut ck, args[i]);
+        i = i + 1;
+      }
+    },
+    Ty.Slice(els) => {
+      if len(els) > 0 {
+        // W.0.2.3j §19.1: a register value — never a slice element
+        match els[0] {
+          Ty.V128 => {
+            bail(mut ck, "v128 is a register value: bindings, parameters, results — never a slice element (the layout wave)");
+          },
+          _ => {},
+        }
+        ty_validate(mut ck, els[0]);
+      }
+    },
+    Ty.Tuple(tels) => {
+      // W.0.2.3j: tuple lanes refuse the register value
+      let mut ti: usize = 0;
+      while ti < len(tels) {
+        match tels[ti] {
+          Ty.V128 => {
+            bail(mut ck, "v128 is a register value: bindings, parameters, results — never a tuple lane (the layout wave)");
+          },
+          _ => {},
+        }
+        ti = ti + 1;
+      }
+    },
+    Ty.Array(aels, n) => {
+      // W.0.2.3c: weak and fn elements refuse (the enum-payload
+      // law); the early lane cap catches huge arities
+      if len(aels) > 0 {
+        match aels[0] {
+          Ty.Weak(_) => {
+            bail(mut ck, "array '" + render(t) + "': weak and fn elements ride the weak-views wave");
+          },
+          Ty.Fn(_, _) => {
+            bail(mut ck, "array '" + render(t) + "': weak and fn elements ride the weak-views wave");
+          },
+          Ty.V128 => {
+            // W.0.2.3j §19.1: 16-byte lane alignment rides the
+            // layout wave
+            bail(mut ck, "v128 is a register value: bindings, parameters, results — never an array row (the layout wave)");
+          },
+          _ => {},
+        }
+        if n > 128 {
+          bail(mut ck, "array '" + render(t) + "' exceeds the inline cap (N x element width <= 512 bytes and lanes <= 128); a heap buffer (make, slices) is the large path");
+        }
+        ty_validate(mut ck, aels[0]);
+      }
+    },
+    Ty.Weak(els) => {
+      if len(els) > 0 {
+        ty_validate(mut ck, els[0]);
+      }
+    },
+    Ty.Shared(sels) => {
+      // W.0.2.3h §27-1: Shared wraps a struct reference
+      if len(sels) > 0 {
+        ty_validate(mut ck, sels[0]);
+        let el = sels[0];
+        let mut ref = false;
+        match el {
+          Ty.App(sname, _) => {
+            match lookup_type(ck, ck.cur_mod, sname) {
+              Option.Some(ts2) => {
+                ref = ts2.decl.kind == NodeKind.StructDecl;
+              },
+              Option.None => {},
+            }
+          },
+          _ => {},
+        }
+        if !ref {
+          bail(mut ck, "Shared[" + render(el) + "] wraps a struct reference (type-system §27-1)");
+        }
+      }
+    },
+    Ty.Atomic(aels) => {
+      // W.0.2.3h §27-2: the slot holds one integer or bool
+      if len(aels) > 0 {
+        ty_validate(mut ck, aels[0]);
+        let el2 = aels[0];
+        let scalar = match el2 {
+          Ty.Bool => true,
+          Ty.I8 => true,
+          Ty.I16 => true,
+          Ty.I32 => true,
+          Ty.I64 => true,
+          Ty.U8 => true,
+          Ty.U16 => true,
+          Ty.U32 => true,
+          Ty.U64 => true,
+          Ty.Usize => true,
+          _ => false,
+        };
+        if !scalar {
+          bail(mut ck, "Atomic[" + render(el2) + "] holds one integer or bool (type-system §27-2); a managed value rides Shared");
+        }
+      }
+    },
+    _ => {},
+  }
+}
+// ---- the expression typer (slice 1) ------------------------------------------------------
+// the minted drop-method clone for an instance (the ginsts lookup
+// by template + targs; None when the type carries no generic hook)
+pub fn find_drop_clone(ck: Ck, tname: string, targs: []Ty) -> Option[Node] {
+  match impls.drop_impl_for(ck, tname) {
+    Option.Some(im) => {
+      if !im.generic || im.targ_names.len() != len(targs) {
+        return Option.None;
+      }
+      let mut fd = im.methods.get(0).get();
+      let mut j: usize = 0;
+      while j < im.methods.len() {
+        if im.methods.get(j).get().name == "drop" {
+          fd = im.methods.get(j).get();
+        }
+        j = j + 1;
+      }
+      let mut i: usize = 0;
+      while i < ck.ginsts.len() {
+        let gi = ck.ginsts.get(i).get();
+        if gi.f.name == fd.name && gi.f.owner == fd.owner && gi.home.path == im.home.path && targs_same(gi.targs, targs) {
+          return Option.Some(gi.clone);
+        }
+        i = i + 1;
+      }
+      return Option.None;
+    },
+    Option.None => {
+      return Option.None;
+    },
+  }
+}
+// W.0.2.3i3 (§28.1-5): the tail-position set — the statements a
+// 'become' may occupy. The fn body's last statement is one; the
+// tail-transparent statements (if/else blocks, match arms, plain
+// blocks, unsafe windows) pass it to their own last statements.
+// A block with a tail expression descends only through an
+// if/match VALUE (a become-ending branch never yields — the
+// other arm's type IS the value); loop and defer bodies never
+// carry it; closures establish their own frame and set.
+pub fn tail_set_walk(n: Node, mut offs: Vec[u32]) {
+  match n.kind {
+    NodeKind.Block => {
+      match n.tail {
+        Option.Some(t) => {
+          if t.kind == NodeKind.If || t.kind == NodeKind.Match {
+            tail_set_walk(t, mut offs);
+          }
+          return;
+        },
+        Option.None => {},
+      }
+      if n.stmts.len() == 0 {
+        return;
+      }
+      let last = n.stmts.get(n.stmts.len() - 1).get();
+      offs.push(last.span.off);
+      tail_set_walk(last, mut offs);
+      return;
+    },
+    NodeKind.If => {
+      match n.then_blk {
+        Option.Some(tb) => {
+          tail_set_walk(tb, mut offs);
+        },
+        Option.None => {},
+      }
+      match n.else_blk {
+        Option.Some(eb) => {
+          tail_set_walk(eb, mut offs);
+        },
+        Option.None => {},
+      }
+      return;
+    },
+    NodeKind.Match => {
+      let mut i: usize = 0;
+      while i < n.arms.len() {
+        match n.arms.get(i).get().body {
+          Option.Some(b) => {
+            // statement-led arms (W.R7): the bare statement IS the
+            // tail; only a return can be a become among them
+            if b.kind == NodeKind.Return {
+              offs.push(b.span.off);
+            } else {
+              tail_set_walk(b, mut offs);
+            }
+          },
+          Option.None => {},
+        }
+        i = i + 1;
+      }
+      return;
+    },
+    NodeKind.Unsafe => {
+      match n.expr1 {
+        Option.Some(u) => {
+          tail_set_walk(u, mut offs);
+        },
+        Option.None => {},
+      }
+      return;
+    },
+    _ => {
+      return;
+    },
+  }
+}
