@@ -1,0 +1,15 @@
+// spec: type-system (session 127's handles-only law) — a mut
+// PARAMETER refuses on scalars: u64/i64/bool carry no
+// store-through view (mut is a declaration-site view on HANDLE
+// bindings; a scalar param is a value). Found live in the
+// par_flatten flight (rw_coarse/rw_findig); the shadow-local
+// (let mut x = x) is the form. Pinned so the refusal has its
+// own row.
+// expect: mut parameter
+fn warm(mut coarse: u64) {
+  coarse = coarse + 1;
+}
+fn main() -> i32 {
+  warm(1);
+  return 0;
+}
