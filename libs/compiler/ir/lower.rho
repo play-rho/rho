@@ -217,6 +217,21 @@ use lowstatic.fn_value_ref;
 use lowstatic.is_prelude_anchor;
 use lowstatic.static_of;
 use lowstatic.static_ty_of;
+use lowintr.ty_align_of;
+use lowintr.ty_size_of;
+use lowintr.v128_subop;
+use lowgen.bare_ctor_enum;
+use lowgen.cval_of;
+use lowgen.elay_for;
+use lowgen.enum_row_store;
+use lowgen.ext_key;
+use lowgen.field_arg_index;
+use lowgen.low_generic_target;
+use lowret.box_ret_row;
+use lowret.ret_row_seats;
+use lowret.unbox_call_row;
+use lowpeek.emit_peek_releases;
+use lowpeek.emit_peek_releases_for_jump;
 // ---- the naming law ----------------------------------------------------------------------
 // the IR-level fn name: home-qualified; methods ride their owner
 // (T.m keys apart from a free fn m in the same module); when the
@@ -643,81 +658,6 @@ fn pop_scope_effects(mut lw: Lower) {
   }
   restore_floor(mut lw);
 }
-// EMIT the unwind's effects for a divergence on one path (a
-// return/break/continue): defers LIFO then the owned releases,
-// scope by scope, innermost first — but the binds and the scope
-// stack STAY: this is one emit-time walk among several, and the
-// paths that flow on still resolve through the same bindings
-// (boot's saved-nscopes law). Each bind releases once, in its own
-// scope's band [floor(si), floor(si+1)).
-// W.weak's third find: release the LIVE peek keeps down to a
-// base mark, newest first (LIFO — the keep is the innermost
-// death, so divergence paths run this BEFORE unwind_to). The
-// regs are the retain calls' own dsts (SSA values defined at the
-// match seat, dominating every arm block)
-fn emit_peek_releases(mut lw: Lower, down_to: i32) {
-  // a PURE emit-time walk (boot's saved-nscopes law): the release
-  // fires on THIS runtime path only, and the stack STAYS for the
-  // paths that flow on — a return inside one if-branch must not
-  // zero the keeps a later break in the same arm still owes (the
-  // sp-index push overwrites stale entries at the next match)
-  let mut i = lw.nkeeps;
-  while i > down_to {
-    i = i - 1;
-    let ke = lw.keeps.get(i as usize).get();
-    // the S1.3 conversion: an enum-park keep (ety set) releases
-    // tag-dispatched — the walk over the parked row; a peek keep
-    // keeps its k.release call (the retain's own dst)
-    match elay_lookup(lw, ke.ety) {
-      Option.Some(el) => {
-        low_enum_ref_walk(mut lw, ke.reg as u32, el, false);
-      },
-      Option.None => {
-        // the inline-aggregate conversion: a managed tuple/array
-        // park releases through the aggregate walk — never the
-        // bare k.release (the row's base lane is not a ref)
-        if ty_agg_managed(lw, ke.ety) {
-          low_agg_ref_walk(mut lw, ke.reg as u32, ke.ety, false);
-        } else {
-          let _pr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.release", vec1(Val.Reg(ke.reg as u32))));
-        }
-      },
-    }
-  }
-}
-// the break/continue form: a jump to loop t releases ONLY the
-// keeps whose match the loop encloses (their joins live inside
-// the loop, skipped by the jump) — the rest keep their seats,
-// their joins still run on the path after the loop. Survivors
-// rewrite to the stack's base, order preserved
-fn emit_peek_releases_for_jump(mut lw: Lower, t: i32) {
-  if lw.nkeeps == 0 {
-    return;
-  }
-  let mut i = lw.nkeeps;
-  while i > 0 {
-    i = i - 1;
-    let ke = lw.keeps.get(i as usize).get();
-    if ke.loops > t {
-      // the enum-park keep walks its release (the seat above's law)
-      match elay_lookup(lw, ke.ety) {
-        Option.Some(el) => {
-          low_enum_ref_walk(mut lw, ke.reg as u32, el, false);
-        },
-        Option.None => {
-          // the inline-aggregate conversion: a managed tuple/array
-          // park releases through the aggregate walk (the twin
-          // above)
-          if ty_agg_managed(lw, ke.ety) {
-            low_agg_ref_walk(mut lw, ke.reg as u32, ke.ety, false);
-          } else {
-            let _pr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.release", vec1(Val.Reg(ke.reg as u32))));
-          }
-        },
-      }
-    }
-  }
-}
 fn unwind_to(mut lw: Lower, to: i32) {
   let mut si = lw.nscopes - 1;
   while si > to {
@@ -862,88 +802,6 @@ fn pop_dead_scope(mut lw: Lower, my: i32) {
     restore_floor(mut lw);
   }
 }
-// ---- THE RET-SEATS LAW (the native row-call gap, defect 30's
-// registered shape): the native result registers seat a row's
-// GPR lanes 5-wide on amd64, 8-wide on arm64 (beside the 8 float
-// seats — the isels' own counts); a WIDER user row could never
-// cross a call boundary (the isel's named refusal). The remedy
-// the amd64 isel itself names — "split the payload or heap it":
-// the wide row moves through a HEAP BOX (the closure box's own
-// machinery): the callee k.allocs a block, parks the row's lanes
-// lane-packed from the header, and Ret carries only the box Ref;
-// the caller loads the lanes back into the row vregs and releases
-// the box. The lanes move AS-IS — no retain, no release, the
-// counts stay with the row (the multivalue move's own law). The
-// road flag (9c-2, ck.road: 1 amd64, 2/3 arm64) is the seat
-// fact's carrier — road 0 (the wasm lane, and the native-shaped
-// battery lowers that never ride an isel) never boxes, so the
-// wasm road's bytes never move
-fn ret_row_seats(lanes: Vec[u32], road: i32) -> bool {
-  if road != 1 && road != 2 && road != 3 {
-    return true;
-  }
-  let gprs: u32 = if road == 1 {
-    5
-  } else {
-    8
-  };
-  let mut g: u32 = 0;
-  let mut fl: u32 = 0;
-  let mut i: usize = 0;
-  while i < lanes.len() {
-    let lk = lanes.get(i).get();
-    if lk == 2 || lk == 3 {
-      fl = fl + 1;
-    } else {
-      g = g + 1;
-    }
-    i = i + 1;
-  }
-  return g <= gprs && fl <= 8;
-}
-// the callee's box fill: the row's lanes park into a fresh kernel
-// block lane-packed from the header (cap_store's own widths), the
-// box retains its one count (alloc arrives at rc 0), and the Ret
-// carries the box Ref alone
-fn box_ret_row(mut lw: Lower, rv: Val) -> Val {
-  match rv {
-    Val.Reg(row) => {
-      let lanes = lw.f.ret_lanes;
-      let mut size: u32 = LHDR;
-      let mut q: u32 = 0;
-      while q < lanes.len() as u32 {
-        let lk = lanes.get(q as usize).get();
-        if lk == 1 || lk == 3 {
-          size = size + 8;
-        } else {
-          size = size + 4;
-        }
-        q = q + 1;
-      }
-      let bx = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64(size as i64))));
-      let mut bo: u32 = LHDR;
-      let mut q2: u32 = 0;
-      while q2 < lanes.len() as u32 {
-        let lk = lanes.get(q2 as usize).get();
-        let lt = ty_of_lane(lk);
-        let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(row), q2));
-        let _ = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(bx), Val.Reg(lv), bo));
-        if lk == 1 || lk == 3 {
-          bo = bo + 8;
-        } else {
-          bo = bo + 4;
-        }
-        q2 = q2 + 1;
-      }
-      let _br = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(bx)));
-      return Val.Reg(bx);
-    },
-    _ => {
-      lw.err = "lowering: a boxed wide return needs a row value";
-      return Val.I64(0);
-    },
-  }
-}
 // the three fn-tail Ret seats route through here: the row boxes
 // when the target's seats cannot hold it, untouched else
 fn ret_val_seat(mut lw: Lower, rv: Val) -> Val {
@@ -957,28 +815,6 @@ fn ret_val_seat(mut lw: Lower, rv: Val) -> Val {
     return rv;
   }
   return box_ret_row(mut lw, rv);
-}
-// the caller's reload: the Call's dst is the box Ref alone, each
-// lane loads back into the row vreg at its packed offset, and the
-// box's +1 dies at the release (the closure box's own counting)
-fn unbox_call_row(mut lw: Lower, nm: string, args: Vec[Val], ret_t: Ty, rel: Vec[u32]) -> Val {
-  let bx = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call(nm, args));
-  let base = lw.f.vregs_typed(row_ir_ty_of(ret_t, rel), rel);
-  let mut bo: u32 = LHDR;
-  let mut q: u32 = 0;
-  while q < rel.len() as u32 {
-    let lk = rel.get(q as usize).get();
-    let lt = ty_of_lane(lk);
-    lw.f.emit_at(lw.cur, base + q, IrOp.Load(lt, Val.Reg(bx), bo));
-    if lk == 1 || lk == 3 {
-      bo = bo + 8;
-    } else {
-      bo = bo + 4;
-    }
-    q = q + 1;
-  }
-  let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(bx))));
-  return Val.Reg(base);
 }
 fn low_stmt(mut lw: Lower, s: Node) {
   // CUT 1 — the statement line mark (DEBUG-gated): the inst
@@ -2803,29 +2639,6 @@ fn low_closure_fn(mut lw: Lower, e: Node, fname: string, caps: Vec[CapEnt]) -> R
   lw.elog = lw2.elog;
   return Result.Ok(lw2.f);
 }
-fn cval_of(v: CVal) -> Val {
-  match v {
-    CVal.VI(x) => {
-      return Val.I64(x);
-    },
-    CVal.VU(x) => {
-      return Val.I64(x as i64);
-    },
-    CVal.VF(x) => {
-      return Val.F64v(x);
-    },
-    CVal.VB(x) => {
-      if x {
-        return Val.I64(1);
-      }
-      return Val.I64(0);
-    },
-    CVal.VS(x) => {
-      return Val.StrV(x);
-    },
-  }
-  return Val.I64(0);
-}
 // the binop law: same type both sides (the checker unified them);
 // the operands lower at the binop's own decided type
 // spec §4's narrow shift-count law (session 76): the shift count
@@ -3239,27 +3052,6 @@ fn low_as(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     return Val.I64(0);
   }
   return Val.Reg(lw.f.emit(lw.cur, ir_ty(t), IrOp.Cast(ir_ty(t), v)));
-}
-// ---- enum-typed struct fields (H1.20) -------------------------------------------------------
-//
-// An enum field parks its whole slot row in the block: slots packed
-// by lane width (8 for i64/f64 lanes, 4 otherwise — the slice-cell
-// law). Rows are borrows in 0.1.0: no counts move in or out.
-fn enum_row_store(mut lw: Lower, row: u32, el: ELay, p: Val, off: u32) {
-  let mut bo: u32 = 0;
-  let mut li: usize = 0;
-  while li < el.lanes.len() {
-    let lk = el.lanes.get(li).get();
-    let lt = ty_of_lane(lk);
-    let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(row), li as u32));
-    let w = lw.f.emit(lw.cur, lt, IrOp.Store(lt, p, Val.Reg(lv), off + bo));
-    if lk == 1 || lk == 3 {
-      bo = bo + 8;
-    } else {
-      bo = bo + 4;
-    }
-    li = li + 1;
-  }
 }
 // ---- impl-trait dispatch at operator sites (H1.20 slice 5c) ------------------------------
 // the (method, home) of a visible impl's member for a type —
@@ -4220,186 +4012,6 @@ fn low_intrinsic(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   lw.err = "lowering: unhandled intrinsic";
   return Val.I64(0);
-}
-// W.R11: a struct instance's block size through the layouts
-// registry (the checker's view of the decl; enums fall back to 8 —
-// their row is register-shaped)
-fn layout_size_of(t: Ty) -> i64 {
-  match t {
-    Ty.App(name, args) => {
-      return 8;
-    },
-    _ => {
-      return 8;
-    },
-  }
-}
-// W.R11: the layout constants (boot's ty_size_bytes/ty_align_bytes
-// mirror; struct sizes read the layouts registry)
-fn ty_size_of(t: Ty) -> i64 {
-  match t {
-    Ty.U8 => {
-      return 1;
-    },
-    Ty.I8 => {
-      return 1;
-    },
-    Ty.Bool => {
-      return 1;
-    },
-    Ty.I16 => {
-      return 2;
-    },
-    Ty.U16 => {
-      return 2;
-    },
-    Ty.I64 => {
-      return 8;
-    },
-    Ty.U64 => {
-      return 8;
-    },
-    Ty.F64 => {
-      return 8;
-    },
-    Ty.Str => {
-      return 8;
-    },
-    Ty.Slice(els) => {
-      return 8;
-    },
-    Ty.Ptr(els) => {
-      return 4;
-    },
-    Ty.App(name, args) => {
-      return layout_size_of(t);
-    },
-    _ => {
-      return 4;
-    },
-  }
-}
-fn ty_align_of(t: Ty) -> i64 {
-  match t {
-    Ty.U8 => {
-      return 1;
-    },
-    Ty.I8 => {
-      return 1;
-    },
-    Ty.Bool => {
-      return 1;
-    },
-    Ty.I16 => {
-      return 2;
-    },
-    Ty.U16 => {
-      return 2;
-    },
-    Ty.I64 => {
-      return 8;
-    },
-    Ty.U64 => {
-      return 8;
-    },
-    Ty.F64 => {
-      return 8;
-    },
-    _ => {
-      return 4;
-    },
-  }
-}
-// W.0.2.3j (§19.1): the v128 table's lowering — one Simd op per
-// entry; the lane literal rides the instruction (subop codes are
-// the calibrated wasm SIMD numbers)
-fn v128_subop(id: i32) -> u64 {
-  // splats
-  if id == 16 {
-    return 0x11;
-  }
-  if id == 17 {
-    return 0x12;
-  }
-  if id == 18 {
-    return 0x13;
-  }
-  if id == 19 {
-    return 0x14;
-  }
-  // extract
-  if id == 20 {
-    return 0x1B;
-  }
-  if id == 21 {
-    return 0x1D;
-  }
-  if id == 22 {
-    return 0x1F;
-  }
-  if id == 23 {
-    return 0x21;
-  }
-  // replace
-  if id == 24 {
-    return 0x1C;
-  }
-  if id == 25 {
-    return 0x1E;
-  }
-  if id == 26 {
-    return 0x20;
-  }
-  if id == 27 {
-    return 0x22;
-  }
-  // add
-  if id == 28 {
-    return 0xAE;
-  }
-  if id == 29 {
-    return 0xCE;
-  }
-  if id == 30 {
-    return 0xE4;
-  }
-  if id == 31 {
-    return 0xF0;
-  }
-  // sub
-  if id == 32 {
-    return 0xB1;
-  }
-  if id == 33 {
-    return 0xD1;
-  }
-  if id == 34 {
-    return 0xE5;
-  }
-  if id == 35 {
-    return 0xF1;
-  }
-  // mul
-  if id == 36 {
-    return 0xB5;
-  }
-  if id == 37 {
-    return 0xD5;
-  }
-  if id == 38 {
-    return 0xE6;
-  }
-  if id == 39 {
-    return 0xF2;
-  }
-  // bitwise
-  if id == 40 {
-    return 0x4E;
-  }
-  if id == 41 {
-    return 0x50;
-  }
-  return 0x51;
 }
 fn low_intrinsic_v128(mut lw: Lower, e: Node, id: i32) -> Val {
   if id == 43 {
@@ -7740,33 +7352,6 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   return Val.I64(0);
 }
-// ---- enums & match (H1.17) ------------------------------------------------------------------
-//
-// An enum value is a uniform slot row [tag: i32, payload slots...]
-// shaped by the widest variant (the ELay table); the row travels
-// as ONE value — the base register — and spans nslots adjacent
-// registers whose backend locals carry each slot's unified lane.
-// Rows are borrows in 0.1.0: no counts move (payload rc ownership
-// is the parked walker-engine work, boot's law).
-// the ELay of a Ty that must be an enum (the row shape)
-fn elay_for(mut lw: Lower, t: Ty) -> Result[ELay, string] {
-  match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
-    Result.Ok(o) => {
-      match o {
-        Option.Some(e) => {
-          return Result.Ok(e);
-        },
-        Option.None => {
-          return Result.Err("type is not an enum");
-        },
-      }
-    },
-    Result.Err(msg) => {
-      return Result.Err(msg);
-    },
-  }
-  return Result.Err("type is not an enum");
-}
 // park a lane-typed zero into one row slot
 fn zero_row_slot(mut lw: Lower, base: u32, lanes: Vec[u32], slot: u32) {
   let k = lanes.get(slot as usize).get();
@@ -7780,26 +7365,6 @@ fn zero_row_span(mut lw: Lower, base: u32, lanes: Vec[u32], slot: u32, n: u32) {
     zero_row_slot(mut lw, base, lanes, slot + q);
     q = q + 1;
   }
-}
-// the argument index for declaration field k (positional for
-// tuple forms; named for struct forms — no name, no argument,
-// mirroring boot's zero-fill)
-fn field_arg_index(v: VariantDef, k: i32, nargs: i32, arg_names: Vec[string]) -> i32 {
-  if v.form == 1 {
-    if k < nargs {
-      return k;
-    }
-    return -1;
-  }
-  let want = v.fields.get(k as usize).get().name;
-  let mut j: usize = 0;
-  while j < nargs as usize {
-    if j < arg_names.len() && arg_names.get(j).get() == want {
-      return j as i32;
-    }
-    j = j + 1;
-  }
-  return -1;
 }
 // a variant ctor through EITHER call shape: Enum.Variant(args) or
 // a bare Variant(args) by consumer want. The row: tag into slot
@@ -7939,24 +7504,6 @@ fn low_variant_ctor(mut lw: Lower, decl: Node, e: ELay, vname: string, args: Vec
     slot = slot + 1;
   }
   return Val.Reg(base);
-}
-// enum-typed want resolution for BARE variant names in call or
-// value position: Some(1), Ok(2), Red(3), Nothing
-fn bare_ctor_enum(mut lw: Lower, name: string, want: Option[Ty]) -> Option[ELay] {
-  match want {
-    Option.Some(w) => {
-      match elay_for(mut lw, w) {
-        Result.Ok(e) => {
-          if variant_index_of(e.decl, name) >= 0 {
-            return Option.Some(e);
-          }
-        },
-        Result.Err(_) => {},
-      }
-    },
-    Option.None => {},
-  }
-  return Option.None;
 }
 // match lowering: the scrutinee parks as a row; each arm tests
 // its pattern (binding payload slots as borrows) with a fail edge
@@ -9014,153 +8561,6 @@ fn low_enum_eq(mut lw: Lower, e: Node, el: ELay, ne: bool) -> Val {
     }
   }
   return Val.Reg(res);
-}
-// ---- calls ---------------------------------------------------------------------------------
-// a direct call: a free fn by simple name, resolved unique by
-// arity (then by exact param types)
-// a plain named generic's inference replay: bind the vars from
-// the arg types (unification included), then the registry hit
-struct GTgt {
-  clone: Node,
-  home: Module,
-}
-fn is_tvar(t: Ty) -> bool {
-  match t {
-    Ty.Var(n) => {
-      let n2 = n;
-      return true;
-    },
-    _ => {
-      return false;
-    },
-  }
-  return false;
-}
-fn tvar_name(t: Ty) -> string {
-  match t {
-    Ty.Var(n) => {
-      return n;
-    },
-    _ => {
-      return "";
-    },
-  }
-  return "";
-}
-fn low_generic_target(mut lw: Lower, e: Node, target: Node) -> Result[GTgt, string] {
-  let mut names: Vec[string] = Vec.default();
-  let mut g: usize = 0;
-  while g < target.gparams.len() {
-    names.push(target.gparams.get(g).get().name);
-    g = g + 1;
-  }
-  let mut tvec: Vec[Ty] = Vec.default();
-  let mut pre: usize = 0;
-  while pre < names.len() {
-    tvec.push(Ty.Err);
-    pre = pre + 1;
-  }
-  let mut ti: usize = 0;
-  while ti < target.params.len() && ti < e.args.len() {
-    let mut pt = Ty.Err;
-    match target.params.get(ti).get().ty {
-      Option.Some(t) => {
-        pt = ty_gparamize(t, names);
-      },
-      Option.None => {},
-    }
-    let at = expr_ty(mut lw.ck, e.args.get(ti).get(), Option.Some(pt));
-    if lw.ck.err != "" {
-      lw.ck.err = "";
-    }
-    if is_tvar(pt) {
-      let mut vi: usize = 0;
-      while vi < names.len() {
-        if names.get(vi).get() == tvar_name(pt) {
-          tvec.set(vi, at);
-        }
-        vi = vi + 1;
-      }
-    } else {
-      let _u = unify_into(mut lw.ck, pt, at, names, mut tvec);
-      if lw.ck.err != "" {
-        lw.ck.err = "";
-      }
-    }
-    ti = ti + 1;
-  }
-  let tys = tvec.items();
-  let mut gi: usize = 0;
-  while gi < lw.ck.ginsts.len() {
-    let inst = lw.ck.ginsts.get(gi).get();
-    if inst.f != target {
-      gi = gi + 1;
-      continue;
-    }
-    if len(inst.targs) != len(tys) {
-      gi = gi + 1;
-      continue;
-    }
-    let mut ok2 = true;
-    let mut k: usize = 0;
-    while k < len(tys) {
-      if !same(inst.targs[k], tys[k]) {
-        ok2 = false;
-      }
-      k = k + 1;
-    }
-    if ok2 {
-      return Result.Ok(GTgt { clone: inst.clone, home: inst.home });
-    }
-    gi = gi + 1;
-  }
-  return Result.Err("the generic instance of '" + target.name + "' was not registered (checker/lowering drift)");
-}
-// W.R10: the extern signature key — "ext:<mod>:<name>:<params>><ret>"
-// with i32/i64/f32/f64 runes; irgen's pre-pass parses it back and
-// registers the import BEFORE the kernel (the index law)
-fn ext_key(mod_s: string, nm: string, ty: Ty) -> string {
-  let mut k = "ext:" + mod_s + ":" + nm + ":";
-  match ty {
-    Ty.Fn(ps, rs) => {
-      let mut i: usize = 0;
-      while i < len(ps) {
-        k = k + ty_lane_rune(ps[i]);
-        i = i + 1;
-      }
-      k = k + ">";
-      // the ABI law: unit rides the void lane — a unit return is
-      // NO result (the arrow-less fn-type annotation parses with
-      // rs = [Unit]; a rune for it fabricated (i32)->(i32) imports
-      // the host then refuses to instantiate — the superdiff tail)
-      if len(rs) > 0 && !same(rs[0], Ty.Unit) {
-        k = k + ty_lane_rune(rs[0]);
-      }
-    },
-    _ => {
-      k = k + "?";
-    },
-  }
-  return k;
-}
-fn ty_lane_rune(t: Ty) -> string {
-  match t {
-    Ty.I64 => {
-      return "l";
-    },
-    Ty.U64 => {
-      return "l";
-    },
-    Ty.F32 => {
-      return "f";
-    },
-    Ty.F64 => {
-      return "d";
-    },
-    _ => {
-      return "i";
-    },
-  }
 }
 fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let callee = e.callee.get();

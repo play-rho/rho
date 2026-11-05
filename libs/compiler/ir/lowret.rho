@@ -1,0 +1,121 @@
+// ir/lowret.rho — the ret-row family, cut from lower.rho at a
+// pure seam: ret_row_seats, box_ret_row, ret_val_seat,
+// unbox_call_row (the aggregate-return row boxing/unboxing).
+// Bodies VERBATIM; every seat pub at the cut (the call/return
+// arms in lower.rho call them).
+use model.Val;
+use model.IrTy;
+use model.IrOp;
+use check.Ty;
+use lay.LHDR;
+use lay.LHDR;
+use std.collections.Vec;
+use lower_state.Lower;
+use lowhelp.row_ir_ty_of;
+use lowhelp.ty_of_lane;
+use lowcap.cap_store;
+use lowhelp.vec1;
+// ---- THE RET-SEATS LAW (the native row-call gap, defect 30's
+// registered shape): the native result registers seat a row's
+// GPR lanes 5-wide on amd64, 8-wide on arm64 (beside the 8 float
+// seats — the isels' own counts); a WIDER user row could never
+// cross a call boundary (the isel's named refusal). The remedy
+// the amd64 isel itself names — "split the payload or heap it":
+// the wide row moves through a HEAP BOX (the closure box's own
+// machinery): the callee k.allocs a block, parks the row's lanes
+// lane-packed from the header, and Ret carries only the box Ref;
+// the caller loads the lanes back into the row vregs and releases
+// the box. The lanes move AS-IS — no retain, no release, the
+// counts stay with the row (the multivalue move's own law). The
+// road flag (9c-2, ck.road: 1 amd64, 2/3 arm64) is the seat
+// fact's carrier — road 0 (the wasm lane, and the native-shaped
+// battery lowers that never ride an isel) never boxes, so the
+// wasm road's bytes never move
+pub fn ret_row_seats(lanes: Vec[u32], road: i32) -> bool {
+  if road != 1 && road != 2 && road != 3 {
+    return true;
+  }
+  let gprs: u32 = if road == 1 {
+    5
+  } else {
+    8
+  };
+  let mut g: u32 = 0;
+  let mut fl: u32 = 0;
+  let mut i: usize = 0;
+  while i < lanes.len() {
+    let lk = lanes.get(i).get();
+    if lk == 2 || lk == 3 {
+      fl = fl + 1;
+    } else {
+      g = g + 1;
+    }
+    i = i + 1;
+  }
+  return g <= gprs && fl <= 8;
+}
+// the callee's box fill: the row's lanes park into a fresh kernel
+// block lane-packed from the header (cap_store's own widths), the
+// box retains its one count (alloc arrives at rc 0), and the Ret
+// carries the box Ref alone
+pub fn box_ret_row(mut lw: Lower, rv: Val) -> Val {
+  match rv {
+    Val.Reg(row) => {
+      let lanes = lw.f.ret_lanes;
+      let mut size: u32 = LHDR;
+      let mut q: u32 = 0;
+      while q < lanes.len() as u32 {
+        let lk = lanes.get(q as usize).get();
+        if lk == 1 || lk == 3 {
+          size = size + 8;
+        } else {
+          size = size + 4;
+        }
+        q = q + 1;
+      }
+      let bx = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64(size as i64))));
+      let mut bo: u32 = LHDR;
+      let mut q2: u32 = 0;
+      while q2 < lanes.len() as u32 {
+        let lk = lanes.get(q2 as usize).get();
+        let lt = ty_of_lane(lk);
+        let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(row), q2));
+        let _ = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(bx), Val.Reg(lv), bo));
+        if lk == 1 || lk == 3 {
+          bo = bo + 8;
+        } else {
+          bo = bo + 4;
+        }
+        q2 = q2 + 1;
+      }
+      let _br = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(bx)));
+      return Val.Reg(bx);
+    },
+    _ => {
+      lw.err = "lowering: a boxed wide return needs a row value";
+      return Val.I64(0);
+    },
+  }
+}
+// the caller's reload: the Call's dst is the box Ref alone, each
+// lane loads back into the row vreg at its packed offset, and the
+// box's +1 dies at the release (the closure box's own counting)
+pub fn unbox_call_row(mut lw: Lower, nm: string, args: Vec[Val], ret_t: Ty, rel: Vec[u32]) -> Val {
+  let bx = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call(nm, args));
+  let base = lw.f.vregs_typed(row_ir_ty_of(ret_t, rel), rel);
+  let mut bo: u32 = LHDR;
+  let mut q: u32 = 0;
+  while q < rel.len() as u32 {
+    let lk = rel.get(q as usize).get();
+    let lt = ty_of_lane(lk);
+    lw.f.emit_at(lw.cur, base + q, IrOp.Load(lt, Val.Reg(bx), bo));
+    if lk == 1 || lk == 3 {
+      bo = bo + 8;
+    } else {
+      bo = bo + 4;
+    }
+    q = q + 1;
+  }
+  let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(bx))));
+  return Val.Reg(base);
+}

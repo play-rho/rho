@@ -1,0 +1,187 @@
+// ir/lowintr.rho — the intrinsic-size leaves, cut from lower.rho
+// at a pure seam (the file-size law's staged repayment, the
+// window's fourth carve): v128_subop (the v128 lane sub-op
+// table), ty_size_of/ty_align_of with layout_size_of (the
+// size_of/align_of intrinsic answers). Bodies VERBATIM; every
+// seat pub at the cut (low_intrinsic calls them).
+use check.Ty;
+// W.R11: a struct instance's block size through the layouts
+// registry (the checker's view of the decl; enums fall back to 8 —
+// their row is register-shaped)
+pub fn layout_size_of(t: Ty) -> i64 {
+  match t {
+    Ty.App(name, args) => {
+      return 8;
+    },
+    _ => {
+      return 8;
+    },
+  }
+}
+// W.R11: the layout constants (boot's ty_size_bytes/ty_align_bytes
+// mirror; struct sizes read the layouts registry)
+pub fn ty_size_of(t: Ty) -> i64 {
+  match t {
+    Ty.U8 => {
+      return 1;
+    },
+    Ty.I8 => {
+      return 1;
+    },
+    Ty.Bool => {
+      return 1;
+    },
+    Ty.I16 => {
+      return 2;
+    },
+    Ty.U16 => {
+      return 2;
+    },
+    Ty.I64 => {
+      return 8;
+    },
+    Ty.U64 => {
+      return 8;
+    },
+    Ty.F64 => {
+      return 8;
+    },
+    Ty.Str => {
+      return 8;
+    },
+    Ty.Slice(els) => {
+      return 8;
+    },
+    Ty.Ptr(els) => {
+      return 4;
+    },
+    Ty.App(name, args) => {
+      return layout_size_of(t);
+    },
+    _ => {
+      return 4;
+    },
+  }
+}
+pub fn ty_align_of(t: Ty) -> i64 {
+  match t {
+    Ty.U8 => {
+      return 1;
+    },
+    Ty.I8 => {
+      return 1;
+    },
+    Ty.Bool => {
+      return 1;
+    },
+    Ty.I16 => {
+      return 2;
+    },
+    Ty.U16 => {
+      return 2;
+    },
+    Ty.I64 => {
+      return 8;
+    },
+    Ty.U64 => {
+      return 8;
+    },
+    Ty.F64 => {
+      return 8;
+    },
+    _ => {
+      return 4;
+    },
+  }
+}
+// W.0.2.3j (§19.1): the v128 table's lowering — one Simd op per
+// entry; the lane literal rides the instruction (subop codes are
+// the calibrated wasm SIMD numbers)
+pub fn v128_subop(id: i32) -> u64 {
+  // splats
+  if id == 16 {
+    return 0x11;
+  }
+  if id == 17 {
+    return 0x12;
+  }
+  if id == 18 {
+    return 0x13;
+  }
+  if id == 19 {
+    return 0x14;
+  }
+  // extract
+  if id == 20 {
+    return 0x1B;
+  }
+  if id == 21 {
+    return 0x1D;
+  }
+  if id == 22 {
+    return 0x1F;
+  }
+  if id == 23 {
+    return 0x21;
+  }
+  // replace
+  if id == 24 {
+    return 0x1C;
+  }
+  if id == 25 {
+    return 0x1E;
+  }
+  if id == 26 {
+    return 0x20;
+  }
+  if id == 27 {
+    return 0x22;
+  }
+  // add
+  if id == 28 {
+    return 0xAE;
+  }
+  if id == 29 {
+    return 0xCE;
+  }
+  if id == 30 {
+    return 0xE4;
+  }
+  if id == 31 {
+    return 0xF0;
+  }
+  // sub
+  if id == 32 {
+    return 0xB1;
+  }
+  if id == 33 {
+    return 0xD1;
+  }
+  if id == 34 {
+    return 0xE5;
+  }
+  if id == 35 {
+    return 0xF1;
+  }
+  // mul
+  if id == 36 {
+    return 0xB5;
+  }
+  if id == 37 {
+    return 0xD5;
+  }
+  if id == 38 {
+    return 0xE6;
+  }
+  if id == 39 {
+    return 0xF2;
+  }
+  // bitwise
+  if id == 40 {
+    return 0x4E;
+  }
+  if id == 41 {
+    return 0x50;
+  }
+  return 0x51;
+}

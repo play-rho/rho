@@ -805,7 +805,14 @@ oob/bounds/addr/lane-cast family), lowloop.rho (loop_skeleton
 and the whole carry machinery), lowstatic.rho (fn_value_ref,
 the static/prelude resolution leaves, collect_assigned) —
 lower.rho 10,754 → 10,084, ~43 moveable leaf fns left beside
-the knot for future windows.
+the knot for future windows. THE FOURTH carve took the largest
+of them the same evening: lowintr.rho (v128_subop, the
+size_of/align_of answers), lowgen.rho (low_generic_target
+with the tvar predicates and the GTgt struct, ext_key,
+elay_for, bare_ctor_enum, cval_of, enum_row_store), lowret.rho
+(the aggregate-return ret-row family), lowpeek.rho (the
+match-peek release pair) — lower.rho 10,084 → 9,484, the
+remaining ~24 moveable leaves the small scattered tail.
 THE REGISTER now: the two standing walls are lower.rho's 62-fn
 SCC (8,577 body lines — the expr/stmt/loop lowering knot,
 221 of 230 fns reachable from low_expr) and check/lib.rho's

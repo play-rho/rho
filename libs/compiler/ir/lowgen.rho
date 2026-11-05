@@ -1,0 +1,279 @@
+// ir/lowgen.rho — the generic-call resolution leaves, cut from
+// lower.rho at a pure seam: low_generic_target (a generic call's
+// instance target with the tvar predicates), ext_key + ty_lane_
+// rune (the extern-lane key), elay_for, bare_ctor_enum,
+// field_arg_index, cval_of, enum_row_store. Bodies VERBATIM;
+// every seat pub at the cut.
+use model.Val;
+use model.IrOp;
+use check.CVal;
+use check.Ty;
+use check.same;
+use check.ty_gparamize;
+use check.unify_into;
+use check.expr_ty;
+use lay_ser.ELay;
+use parse.Node;
+use parse.VariantDef;
+use std.collections.Vec;
+use lower_state.Lower;
+use lower_tymap.elay_of_ty_w;
+use lowhelp.ty_of_lane;
+use lowhelp.variant_index_of;
+use modsys.Module;
+// ---- calls ---------------------------------------------------------------------------------
+// a direct call: a free fn by simple name, resolved unique by
+// arity (then by exact param types)
+// a plain named generic's inference replay: bind the vars from
+// the arg types (unification included), then the registry hit
+struct GTgt {
+  clone: Node,
+  home: Module,
+}
+pub fn cval_of(v: CVal) -> Val {
+  match v {
+    CVal.VI(x) => {
+      return Val.I64(x);
+    },
+    CVal.VU(x) => {
+      return Val.I64(x as i64);
+    },
+    CVal.VF(x) => {
+      return Val.F64v(x);
+    },
+    CVal.VB(x) => {
+      if x {
+        return Val.I64(1);
+      }
+      return Val.I64(0);
+    },
+    CVal.VS(x) => {
+      return Val.StrV(x);
+    },
+  }
+  return Val.I64(0);
+}
+// ---- enum-typed struct fields (H1.20) -------------------------------------------------------
+//
+// An enum field parks its whole slot row in the block: slots packed
+// by lane width (8 for i64/f64 lanes, 4 otherwise — the slice-cell
+// law). Rows are borrows in 0.1.0: no counts move in or out.
+pub fn enum_row_store(mut lw: Lower, row: u32, el: ELay, p: Val, off: u32) {
+  let mut bo: u32 = 0;
+  let mut li: usize = 0;
+  while li < el.lanes.len() {
+    let lk = el.lanes.get(li).get();
+    let lt = ty_of_lane(lk);
+    let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(row), li as u32));
+    let w = lw.f.emit(lw.cur, lt, IrOp.Store(lt, p, Val.Reg(lv), off + bo));
+    if lk == 1 || lk == 3 {
+      bo = bo + 8;
+    } else {
+      bo = bo + 4;
+    }
+    li = li + 1;
+  }
+}
+// ---- enums & match (H1.17) ------------------------------------------------------------------
+//
+// An enum value is a uniform slot row [tag: i32, payload slots...]
+// shaped by the widest variant (the ELay table); the row travels
+// as ONE value — the base register — and spans nslots adjacent
+// registers whose backend locals carry each slot's unified lane.
+// Rows are borrows in 0.1.0: no counts move (payload rc ownership
+// is the parked walker-engine work, boot's law).
+// the ELay of a Ty that must be an enum (the row shape)
+pub fn elay_for(mut lw: Lower, t: Ty) -> Result[ELay, string] {
+  match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
+    Result.Ok(o) => {
+      match o {
+        Option.Some(e) => {
+          return Result.Ok(e);
+        },
+        Option.None => {
+          return Result.Err("type is not an enum");
+        },
+      }
+    },
+    Result.Err(msg) => {
+      return Result.Err(msg);
+    },
+  }
+  return Result.Err("type is not an enum");
+}
+// the argument index for declaration field k (positional for
+// tuple forms; named for struct forms — no name, no argument,
+// mirroring boot's zero-fill)
+pub fn field_arg_index(v: VariantDef, k: i32, nargs: i32, arg_names: Vec[string]) -> i32 {
+  if v.form == 1 {
+    if k < nargs {
+      return k;
+    }
+    return -1;
+  }
+  let want = v.fields.get(k as usize).get().name;
+  let mut j: usize = 0;
+  while j < nargs as usize {
+    if j < arg_names.len() && arg_names.get(j).get() == want {
+      return j as i32;
+    }
+    j = j + 1;
+  }
+  return -1;
+}
+// enum-typed want resolution for BARE variant names in call or
+// value position: Some(1), Ok(2), Red(3), Nothing
+pub fn bare_ctor_enum(mut lw: Lower, name: string, want: Option[Ty]) -> Option[ELay] {
+  match want {
+    Option.Some(w) => {
+      match elay_for(mut lw, w) {
+        Result.Ok(e) => {
+          if variant_index_of(e.decl, name) >= 0 {
+            return Option.Some(e);
+          }
+        },
+        Result.Err(_) => {},
+      }
+    },
+    Option.None => {},
+  }
+  return Option.None;
+}
+pub fn is_tvar(t: Ty) -> bool {
+  match t {
+    Ty.Var(n) => {
+      let n2 = n;
+      return true;
+    },
+    _ => {
+      return false;
+    },
+  }
+  return false;
+}
+pub fn tvar_name(t: Ty) -> string {
+  match t {
+    Ty.Var(n) => {
+      return n;
+    },
+    _ => {
+      return "";
+    },
+  }
+  return "";
+}
+pub fn low_generic_target(mut lw: Lower, e: Node, target: Node) -> Result[GTgt, string] {
+  let mut names: Vec[string] = Vec.default();
+  let mut g: usize = 0;
+  while g < target.gparams.len() {
+    names.push(target.gparams.get(g).get().name);
+    g = g + 1;
+  }
+  let mut tvec: Vec[Ty] = Vec.default();
+  let mut pre: usize = 0;
+  while pre < names.len() {
+    tvec.push(Ty.Err);
+    pre = pre + 1;
+  }
+  let mut ti: usize = 0;
+  while ti < target.params.len() && ti < e.args.len() {
+    let mut pt = Ty.Err;
+    match target.params.get(ti).get().ty {
+      Option.Some(t) => {
+        pt = ty_gparamize(t, names);
+      },
+      Option.None => {},
+    }
+    let at = expr_ty(mut lw.ck, e.args.get(ti).get(), Option.Some(pt));
+    if lw.ck.err != "" {
+      lw.ck.err = "";
+    }
+    if is_tvar(pt) {
+      let mut vi: usize = 0;
+      while vi < names.len() {
+        if names.get(vi).get() == tvar_name(pt) {
+          tvec.set(vi, at);
+        }
+        vi = vi + 1;
+      }
+    } else {
+      let _u = unify_into(mut lw.ck, pt, at, names, mut tvec);
+      if lw.ck.err != "" {
+        lw.ck.err = "";
+      }
+    }
+    ti = ti + 1;
+  }
+  let tys = tvec.items();
+  let mut gi: usize = 0;
+  while gi < lw.ck.ginsts.len() {
+    let inst = lw.ck.ginsts.get(gi).get();
+    if inst.f != target {
+      gi = gi + 1;
+      continue;
+    }
+    if len(inst.targs) != len(tys) {
+      gi = gi + 1;
+      continue;
+    }
+    let mut ok2 = true;
+    let mut k: usize = 0;
+    while k < len(tys) {
+      if !same(inst.targs[k], tys[k]) {
+        ok2 = false;
+      }
+      k = k + 1;
+    }
+    if ok2 {
+      return Result.Ok(GTgt { clone: inst.clone, home: inst.home });
+    }
+    gi = gi + 1;
+  }
+  return Result.Err("the generic instance of '" + target.name + "' was not registered (checker/lowering drift)");
+}
+// W.R10: the extern signature key — "ext:<mod>:<name>:<params>><ret>"
+// with i32/i64/f32/f64 runes; irgen's pre-pass parses it back and
+// registers the import BEFORE the kernel (the index law)
+pub fn ext_key(mod_s: string, nm: string, ty: Ty) -> string {
+  let mut k = "ext:" + mod_s + ":" + nm + ":";
+  match ty {
+    Ty.Fn(ps, rs) => {
+      let mut i: usize = 0;
+      while i < len(ps) {
+        k = k + ty_lane_rune(ps[i]);
+        i = i + 1;
+      }
+      k = k + ">";
+      // the ABI law: unit rides the void lane — a unit return is
+      // NO result (the arrow-less fn-type annotation parses with
+      // rs = [Unit]; a rune for it fabricated (i32)->(i32) imports
+      // the host then refuses to instantiate — the superdiff tail)
+      if len(rs) > 0 && !same(rs[0], Ty.Unit) {
+        k = k + ty_lane_rune(rs[0]);
+      }
+    },
+    _ => {
+      k = k + "?";
+    },
+  }
+  return k;
+}
+pub fn ty_lane_rune(t: Ty) -> string {
+  match t {
+    Ty.I64 => {
+      return "l";
+    },
+    Ty.U64 => {
+      return "l";
+    },
+    Ty.F32 => {
+      return "f";
+    },
+    Ty.F64 => {
+      return "d";
+    },
+    _ => {
+      return "i";
+    },
+  }
+}

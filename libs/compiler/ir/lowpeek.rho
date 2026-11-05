@@ -1,0 +1,89 @@
+// ir/lowpeek.rho — the match-peek release family, cut from
+// lower.rho at a pure seam: emit_peek_releases and its
+// for-jump twin (the weak.get scrutinee's keep-band release at
+// every exit). Bodies VERBATIM; every seat pub at the cut.
+use model.Val;
+use model.IrTy;
+use model.IrOp;
+use check.same;
+use lower_state.Lower;
+use lowwalk.elay_lookup;
+use lowwalk.low_agg_ref_walk;
+use lowwalk.low_enum_ref_walk;
+use lowwalk.ty_agg_managed;
+use lowhelp.vec1;
+// EMIT the unwind's effects for a divergence on one path (a
+// return/break/continue): defers LIFO then the owned releases,
+// scope by scope, innermost first — but the binds and the scope
+// stack STAY: this is one emit-time walk among several, and the
+// paths that flow on still resolve through the same bindings
+// (boot's saved-nscopes law). Each bind releases once, in its own
+// scope's band [floor(si), floor(si+1)).
+// W.weak's third find: release the LIVE peek keeps down to a
+// base mark, newest first (LIFO — the keep is the innermost
+// death, so divergence paths run this BEFORE unwind_to). The
+// regs are the retain calls' own dsts (SSA values defined at the
+// match seat, dominating every arm block)
+pub fn emit_peek_releases(mut lw: Lower, down_to: i32) {
+  // a PURE emit-time walk (boot's saved-nscopes law): the release
+  // fires on THIS runtime path only, and the stack STAYS for the
+  // paths that flow on — a return inside one if-branch must not
+  // zero the keeps a later break in the same arm still owes (the
+  // sp-index push overwrites stale entries at the next match)
+  let mut i = lw.nkeeps;
+  while i > down_to {
+    i = i - 1;
+    let ke = lw.keeps.get(i as usize).get();
+    // the S1.3 conversion: an enum-park keep (ety set) releases
+    // tag-dispatched — the walk over the parked row; a peek keep
+    // keeps its k.release call (the retain's own dst)
+    match elay_lookup(lw, ke.ety) {
+      Option.Some(el) => {
+        low_enum_ref_walk(mut lw, ke.reg as u32, el, false);
+      },
+      Option.None => {
+        // the inline-aggregate conversion: a managed tuple/array
+        // park releases through the aggregate walk — never the
+        // bare k.release (the row's base lane is not a ref)
+        if ty_agg_managed(lw, ke.ety) {
+          low_agg_ref_walk(mut lw, ke.reg as u32, ke.ety, false);
+        } else {
+          let _pr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.release", vec1(Val.Reg(ke.reg as u32))));
+        }
+      },
+    }
+  }
+}
+// the break/continue form: a jump to loop t releases ONLY the
+// keeps whose match the loop encloses (their joins live inside
+// the loop, skipped by the jump) — the rest keep their seats,
+// their joins still run on the path after the loop. Survivors
+// rewrite to the stack's base, order preserved
+pub fn emit_peek_releases_for_jump(mut lw: Lower, t: i32) {
+  if lw.nkeeps == 0 {
+    return;
+  }
+  let mut i = lw.nkeeps;
+  while i > 0 {
+    i = i - 1;
+    let ke = lw.keeps.get(i as usize).get();
+    if ke.loops > t {
+      // the enum-park keep walks its release (the seat above's law)
+      match elay_lookup(lw, ke.ety) {
+        Option.Some(el) => {
+          low_enum_ref_walk(mut lw, ke.reg as u32, el, false);
+        },
+        Option.None => {
+          // the inline-aggregate conversion: a managed tuple/array
+          // park releases through the aggregate walk (the twin
+          // above)
+          if ty_agg_managed(lw, ke.ety) {
+            low_agg_ref_walk(mut lw, ke.reg as u32, ke.ety, false);
+          } else {
+            let _pr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.release", vec1(Val.Reg(ke.reg as u32))));
+          }
+        },
+      }
+    }
+  }
+}
