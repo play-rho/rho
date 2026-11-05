@@ -468,3 +468,57 @@ embedded-compiler wasm build (make
 packages/prettier-plugin-rho/rho.wasm) is the standing witness
 for every future cut; seed.wasm/seed.self.wasm never move on a
 compiler-source split (they compile other programs).
+
+## Session 126 (2026-11-05, later) — the map resolved: five cuts landed, the law completed, the ceiling measured
+
+The seam map above resolved this session. FIVE pure-move cuts
+landed (each its own commit, batteries green on every one):
+lower→lower_tymap (the Ty→IrTy maps), par→par_types+par_mint+
+par_skip (7,656→4,517), synth→synth_walk+synth_pool (3,950→
+1,503+1,976+919), irser→irser_codec (2,921→1,067+1,926), and
+passes→passes_base+passes_fold+passes_tail (2,318→274+437+477+
+1,285). The embedded-compiler canary walked 5fb28d07 → 4e53832d
+(par, byte-visible) → UNMOVED through synth → 04c0c5a4 (irser)
+→ 4ce91ae6 (passes).
+
+**THE MODULE-ORDER LAW, COMPLETED** (three measured experiments —
+a glue move inside check/lib.rho, a cut with glue at the seam,
+and a filename rename that did NOT move the seats): the loader is
+a **pre-order DFS — a module's fns emit as ONE CONTIGUOUS BLOCK
+the moment its load STARTS, BEFORE its own use lines process**.
+Consequences: (1) only a HEAD cut of a file can be byte-inert
+(the family sits ahead of the remainder's fns; the tymap and
+synth cuts proved it twice — synth's tail glue loads the two new
+modules in the original family order, sha unmoved); (2) a
+mid-file cut is ALWAYS a lawful byte-visible relocation — the
+family's block can never interleave back inside the remainder's
+block (the wr5 split's 423k move, finally explained); (3) the new
+module's use block must be MINIMAL — only seats already loaded at
+its discovery point (the battery split's hoist-the-whole-use-list
+trick would pull siblings early and relocate them); (4) filename
+sort order is IRRELEVANT to emission (the lzz rename proved it).
+
+**THE NO-CYCLE CEILING** (rho refuses use cycles — named by the
+loader at the first attempt): a family can move only if it never
+calls back into the remainder. The Tarjan sweep over every big
+file: **lower.rho's largest SCC is 62 fns / 8,577 lines and 221
+of its 230 fns are reachable from low_expr** — the statement/
+expression/closure/match/call families are ONE mutually-recursive
+web; **check/lib.rho's largest SCC is 20 fns / 4,646 lines** —
+the same shape. The seam map's remaining lower/check seams are
+DEAD for pure moves (only newline_offsets and model_bin_sub are
+below the knot); repaying them needs the staged-modernization
+wave (real refactoring — phase-separating the ck/lw threads),
+not cuts. By contrast **par.rho, synth.rho, irser.rho,
+passes.rho, lay.rho are DAGs** (largest SCC ≤ 5) — pure-move
+splittable, and now split. **THE TABLE LAW** (the passes cut's
+find): a dispatch table that references every pass fn can only
+live in the module that loads LAST — it rides the tail beside
+the passes it names.
+
+What remains over the 2,000 law: lower.rho 14,848 + check/lib.rho
+7,004 + par.rho 4,517 (the 3,437-line build_native_os_par entry
+fn is each file's wall — giant FNS, not module layout; the
+refactoring wave's own work), the native package's isel/rt
+siblings (one-fn isel bodies — the same wave), and driver/lib.rho
+2,685 (the verb surface). New surface lands in new files.
