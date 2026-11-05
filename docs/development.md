@@ -676,11 +676,12 @@ token-for-token against the pre-cut block — and the mac road's
 artifact still BROKE (the isel refusing call args as non-
 register values). Param-level sharing audited exhaustively:
 every value the block reads is a param, every fill is a mut
-param, no rebind escapes. THE LAW-LEAD: a mut-call into a
-plain-bound container's ELEMENT (`native_lower_rc(mut
-funcs.get(k).get(), ...)` — the element-mutation shape) behaves
-differently inside an extracted fn than inline — the next
-window hunts it with a nine-line repro before the cut re-flies.
+param, no rebind escapes. THE LAW-LEAD, already narrowed by the probe: a
+nine-line /tmp repro DISPROVED the simple element-copy
+hypothesis (a plain-bound Vec param's element mutations DO
+propagate — first=11, second=12, both roads share) — the
+break's cause is still open; the next window hunts it with the
+real failing input's isel dump before the cut re-flies.
 par_main rides staged at 2,612 (the flatten/link/workers/
 body/shell family all under the law); the two parked cuts take
 it under when the law lands.
