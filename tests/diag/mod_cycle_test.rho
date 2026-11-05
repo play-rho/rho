@@ -1,0 +1,11 @@
+// spec: module-system §1/§4 — sibling modules may import
+// siblings, but a USE CYCLE refuses: the loader is a pre-order
+// DFS (a module's fns emit when its load starts, before its use
+// lines process — the module-order law, session 126), so a back
+// edge into an in-flight module has no emission slot and the
+// compile names the cycle. The pin for the loader's own refusal.
+// expect: module cycle
+use cyc;
+fn main() -> i32 {
+  return entry();
+}

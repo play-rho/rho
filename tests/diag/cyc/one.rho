@@ -1,0 +1,6 @@
+// the cycle's first arm: one uses two's helper while two uses
+// one's entry — the loader names the cycle at two's use line
+use two.helper;
+pub fn entry() -> i32 {
+  return helper();
+}

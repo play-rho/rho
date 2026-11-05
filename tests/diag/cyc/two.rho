@@ -1,0 +1,7 @@
+// the cycle's second arm: two uses one's entry — closing the
+// loop the loader must refuse (a module's fns emit when its load
+// starts, pre-order; a back edge has no slot)
+use one.entry;
+pub fn helper() -> i32 {
+  return 7;
+}

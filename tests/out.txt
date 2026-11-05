@@ -180,6 +180,7 @@ ok   file:tests/diag/match_arms_unify_test.rho
 ok   file:tests/diag/method_gparam_shadow_test.rho
 ok   file:tests/diag/method_gparam_unbound_test.rho
 ok   file:tests/diag/method_on_scalar_test.rho
+ok   file:tests/diag/mod_cycle_test.rho
 ok   file:tests/diag/module_call_arg_type_test.rho
 ok   file:tests/diag/mut_receiver_test.rho
 ok   file:tests/diag/null_keyword_test.rho
@@ -476,4 +477,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-478/478 passed
+479/479 passed
