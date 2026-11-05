@@ -1,0 +1,1710 @@
+// driver/driver_dump.rho — the dump renderers, cut from the
+// driver facade at the file-size law's staged repayment seam (a
+// PURE MOVE; the lines verbatim, private seats gaining pub at
+// the cut): the --dump-tokens rendering (kind_name, byte_str,
+// dump_escape, dump_tokens), the --dump-ast rendering (ind,
+// ast_escape, the render helpers, dump_node/dump_arm/dump_pat),
+// and the --dump-types family (indent_of, render_ty, the binder
+// walkers, dump_types_stmts/fn_body/decl_ck). Zero edges back
+// into the verb surface (the DAG proof); the verbs call the two
+// entry seats through the facade glue.
+// run/test, exit codes 1 (compile refusal) and 2 (usage refusal)
+// exactly as boot. Argument parsing here; the verbs' bodies grow
+// with the H1.x waves. Boot's CLI grammar is the oracle (clitest
+// pins it; the corpus diffself floor pins the behavior).
+use std.collections.Vec;
+use std.collections.vec_of;
+use std.collections.Map;
+use backends.native.FnMarks;
+use backends.native.FnLines;
+use backends.native.DwarfFn;
+use backends.native.LineNote;
+use ir.LineMark;
+use ir.remap_line_marks;
+use ir.newline_offsets;
+use lex;
+use lex.TokKind;
+use lex.ScanOut;
+use lex.Token;
+use parse;
+use modsys;
+use ty;
+use ty.Ty;
+use ty.same;
+use check.Ck;
+use check.lookup_type;
+use irser;
+use irser_codec.ser_erel_plan;
+use irser.ser_irfn;
+use irser.rd_irfn_into;
+use irser.rd_new;
+use irser.RdRec;
+use irser_codec.ser_ty_rho;
+use irser_codec.rd_ty_rho;
+use irser_codec.ser_cmpslot;
+use irser_codec.rd_cmpslot;
+use irser_codec.rd_elay;
+use irser.rd_u8;
+use irser.rd_u32;
+use irser.rd_str;
+use irser.ser_u8;
+use irser.ser_u32;
+use irser.ser_str;
+use irser.ser_i32;
+use irser.ser_u64;
+use irser.rd_i32;
+use irser.rd_u64;
+use irser_codec.IncInh;
+use irser_codec.IncCons;
+use irser_codec.IncCal;
+use irser_codec.IncEdges;
+use irser_codec.inc_edges_of;
+use irser_codec.inc_lits_of;
+use irser_codec.native_pool_of_lits;
+use irser_codec.inc_walker_digest;
+use irser_codec.inc_plan_digest;
+use irser_codec.inc_elay_digest;
+use irser_codec.rw_rec_build;
+use irser_codec.rw_rec_scan;
+use irser_codec.rw_rec_scan_skip;
+use irser_codec.inc_stub_fn;
+use irser_codec.inc_flags_of;
+use irser_codec.inc_eqidx_of;
+use irser_codec.inc_hsidx_of;
+use irser_codec.PoolTab;
+use irser_codec.native_pool_table;
+use irser_codec.fence_build;
+use irser_codec.fence_scan;
+use irser_codec.inc_inh_of;
+use irser_codec.inc_inh_check;
+use irser_codec.inc_rec_build;
+use irser_codec.inc_rec_scan;
+use irser_codec.ser_wdelta;
+use irser_codec.ser_sdelta;
+use irser_codec.ser_cdelta;
+use irser_codec.ser_edelta;
+use irser_codec.rd_wdelta_into;
+use irser_codec.rd_sdelta;
+use irser_codec.rd_cdelta;
+use irser_codec.rd_edelta;
+use irser.rd_new as rd_new_v;
+use irser_codec.PoolTab;
+use irser_codec.native_pool_table;
+use backends.native.isel_par_head_arm64;
+use backends.native.isel_par_one_arm64;
+use backends.native.isel_par_tail_arm64;
+use backends.native.asm_frag_merge;
+use backends.native.Asm;
+use ir.WDelta;
+use ir.layout_of_inst_w;
+use ir.SDelta;
+use ir.CDelta;
+use ir.EDelta;
+use ir.ser_elay;
+use ir.ELay;
+use parse.NodeKind;
+use lex.Span;
+use ir.Layout;
+use ir.lower_fn_all_t2_w;
+use ir.WalkAct;
+use ir.ERelPlan;
+use ir.ERelStep;
+use check.TypeSym;
+use check.GInst;
+use check.StaticSym;
+use check.TestSym;
+use check.CVal;
+use modsys.Graph;
+use modsys.Module;
+use parse.Node;
+use parse.Param;
+use parse.GParam;
+use parse.Field;
+use parse.VariantDef;
+use parse.ParsedFile;
+use check;
+use ir;
+use ir.IrFunc;
+use ir.Layouts;
+use ir.Inst;
+use ir.IrOp;
+use ir.Val;
+use ir.Term;
+use ir.IrBlock;
+use ir.IrParam;
+use ir.IrTy;
+use ir.ir_fn_name;
+use ir.func_new;
+use ir.block_new;
+use ir.lane_k;
+use ir.lane_count;
+// N1.1g: the eq step synthesis rides the comparison plans
+use ir.CmpSlot;
+use ir.CmpKind;
+// session 59: the slice-element walker synth rides the Bin laws
+use ir.BinKind;
+use backends.native.isel_module_rt_amd64;
+use backends.native.isel_module_rt_arm64;
+use backends.native.elf_static;
+use backends.native.elf_static_rw;
+use backends.native.EM_X86_64;
+use backends.native.EM_AARCH64;
+use backends.native.entry_stub_amd64;
+use backends.native.entry_stub_arm64;
+use backends.native.isel_module_rt_w_amd64;
+use backends.native.isel_module_rt_w_arm64;
+use backends.native.isel_module_rt_wp_amd64;
+use backends.native.isel_module_rt_wpg_amd64;
+use backends.native.isel_module_rt_wpg_amd64_s;
+use backends.native.isel_module_rt_wpg_amd64_sd;
+use backends.native.isel_module_rt_wpg_arm64_sd;
+use backends.native.isel_module_rt_mac_g_arm64_sd;
+use backends.native.isel_module_rt_wpg_arm64;
+use backends.native.isel_module_rt_wpg_arm64_s;
+use backends.native.isel_module_rt_mac_g_arm64;
+use backends.native.isel_module_rt_mac_g_arm64_s;
+use backends.native.GCell;
+use backends.native.NativeSym;
+use backends.native.macho_static;
+use backends.native.macho_static_syms;
+use backends.native.macho_static_syms_d;
+use backends.native.elf_static_pool;
+use backends.native.elf_static_syms;
+use backends.native.elf_static_syms_d;
+use backends.native.isel_module_rt_wp_arm64;
+use backends.native.isel_module_rt_mac_arm64;
+use backends.native.entry_stub_arm64_mac;
+use backends.native.WalkerSlot;
+use backends.wasm.gen_module;
+use backends.wasm.gen_module2;
+use backends.wasm.TestExport;
+use backends.wasm.GDef;
+use backends.wasm.write;
+use backends.wasm.WModule;
+use backends.wasm.WExport;
+use backends.wasm.ExpKind;
+use backends.wasm.emit_wat;
+use backends.wasm.load;
+use backends.wasm.wasm_run;
+use std.wasm;
+use std.io;
+use std.process;
+use std.hash.sha256;
+use fmt;
+use fmt.g17;
+use fmt.g17;
+use vtag.INC_VTAG;
+// the native road's seats, re-exported from the split (the
+// package facade's law — external `driver.X` paths unchanged)
+use synth.CalleeSig;
+use synth.GCELL_BASE;
+use synth_pool.MacPool;
+use synth_walk.WalkersOut;
+use native.build_native;
+use native.build_native_mac;
+use native.build_native_os;
+use native.build_native_os_d;
+use native.lower_into_native;
+use native.lower_into_native_d;
+use native.DbgFnMarks;
+use synth_pool.mac_pool_off;
+use synth.native_fixup_calls;
+use synth_pool.native_lower_pool;
+use synth_pool.native_lower_pool;
+use synth_pool.native_lower_pool_rows;
+use synth.native_lower_rc;
+use synth_pool.native_mac_print_rewrite;
+use synth_pool.native_mac_print_rewrite_w;
+use synth_pool.native_pool_patch_fn;
+use synth_pool.native_replay_stub;
+use synth.native_rewrite_statics;
+use synth_walk.native_synth_eqsteps;
+use synth_walk.native_synth_eqsteps_w;
+use synth_pool.native_synth_fntramps;
+use synth_pool.native_synth_fntramps_w;
+use synth_walk.native_synth_hashsteps;
+use synth_walk.native_synth_hashsteps_w;
+use synth_walk.native_synth_walkers;
+use synth_walk.native_synth_walkers_w;
+use synth_pool.new_mac_pool;
+use synth.rt_has;
+use native.dump_ir;
+// the wasm road's own calls into the split
+use native.build_native_os;
+use native.lower_into;
+// THE CACHE VERSION TAG (incremental.md §1 key element 3,
+// check-cache.md §2(3)): the one `pub const` every cache refuses
+// on — the check-side digest mint (ckcache) reads it as a key
+// element today; the lower-side cache joins when incremental
+// lands. Bumped at EVERY landing (one bump refuses both caches
+// whole).
+pub const CACHE_VER: string = "ck5";
+// u64 -> decimal string (the ck ver's vintage axis — no std
+// formatter seat rides this module's own law; the div/mod walk
+// is the io read_line idiom in miniature)
+// ---- --dump-tokens rendering (H1.2 slice 5) -------------------------------------------
+//
+// Byte-parity with boot's dump_tokens: `file <fname>` header, one
+// token per line — ident names as-is, ints in decimal, floats as
+// exact hex bit patterns (std.wasm.f64_bits), strings length-
+// prefixed with escaped bytes, keywords/punctuation by name, and
+// the eof tail. Values, not spellings: 0x10 and 16 print the same.
+// The canonical kind spellings live in lex.tok_name (H1.3 moved
+// them there — the parse wave's diagnostics render through the
+// same table, exactly as boot's TOKEN_NAMES sits in lex.c).
+pub fn kind_name(k: TokKind) -> string {
+  return lex.tok_name(k);
+}
+pub fn byte_str(b: u8) -> string {
+  let buf = make([]u8, 1, b);
+  return str_from_bytes(buf, 1);
+}
+// dump-escaped string bytes: `"` and `\` backslash-escaped,
+// printables raw, everything else \x%02x (boot's dump law)
+pub fn dump_escape(s: string) -> string {
+  let mut out = "";
+  let n = len(s);
+  let mut i: usize = 0;
+  while i < n {
+    let b = s[i];
+    if b == 34 {
+      out = out + "\\\"";
+    } else if b == 92 {
+      out = out + "\\\\";
+    } else if b >= 32 && b < 127 {
+      out = out + byte_str(b);
+    } else {
+      out = out + "\\x" + format("{:02x}", b);
+    }
+    i = i + 1;
+  }
+  return out;
+}
+pub fn dump_tokens(fname: string, src: string) -> string {
+  let text = match lex.normalize(src) {
+    Result.Ok(t) => t,
+    Result.Err(e) => {
+      return "lexerror " + e;
+    },
+  };
+  match lex.scan_full(text) {
+    Result.Ok(o) => {
+      let mut out = "file " + fname + "\n";
+      let toks = o.toks;
+      let mut i: usize = 0;
+      while i < toks.len() {
+        let t = toks.get(i).get();
+        if t.kind == TokKind.Ident {
+          out = out + "ident " + t.text + "\n";
+        } else if t.kind == TokKind.Int {
+          // CUT 11c: the width suffix rides the token's text
+          if t.text != "" {
+            out = out + "int " + format("{}", t.ival) + " " + t.text + "\n";
+          } else {
+            out = out + "int " + format("{}", t.ival) + "\n";
+          }
+        } else if t.kind == TokKind.Float {
+          out = out + "float 0x" + format("{:016x}", wasm.f64_bits(t.fval)) + "\n";
+        } else if t.kind == TokKind.Str {
+          out = out + "string " + format("{}", len(t.text)) + " " + dump_escape(t.text) + "\n";
+        } else {
+          out = out + kind_name(t.kind) + "\n";
+        }
+        i = i + 1;
+      }
+      return out;
+    },
+    Result.Err(e) => {
+      return "lexerror " + e;
+    },
+  }
+}
+// ---- --dump-ast rendering (H1.3 slice 2) -------------------------------------------------
+//
+// Byte-parity with boot's dump_file: one node per line, children
+// indented two spaces, spans and stamps stay out (semantics only).
+// String literals render with UPPERCASE \x hex escapes here (the
+// token dump folds to lowercase — boot's two tables, both mirrored);
+// floats render through g17 (C's %.17g).
+pub fn ind(d: i32) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < d {
+    out = out + "  ";
+    i = i + 1;
+  }
+  return out;
+}
+pub fn ast_escape(s: string, triple: bool) -> string {
+  let mut out = "";
+  if triple {
+    out = "$";
+  }
+  out = out + "\"";
+  let n = len(s);
+  let mut i: usize = 0;
+  while i < n {
+    let b = s[i];
+    if b == 34 {
+      out = out + "\\\"";
+    } else if b == 92 {
+      out = out + "\\\\";
+    } else if b >= 32 && b < 127 {
+      out = out + byte_str(b);
+    } else {
+      out = out + "\\x" + format("{:02X}", b);
+    }
+    i = i + 1;
+  }
+  return out + "\"";
+}
+pub fn render_gparams(gp: Vec[GParam]) -> string {
+  let mut out = "[";
+  let mut i: usize = 0;
+  while i < gp.len() {
+    if i > 0 {
+      out = out + " ";
+    }
+    out = out + gp.get(i).get().name + ":";
+    let mut b: usize = 0;
+    while b < gp.get(i).get().bounds.len() {
+      out = out + " " + gp.get(i).get().bounds.get(b).get();
+      b = b + 1;
+    }
+    i = i + 1;
+  }
+  return out + "]";
+}
+pub fn render_params(ps: Vec[Param]) -> string {
+  let mut out = "";
+  let mut i: usize = 0;
+  while i < ps.len() {
+    if i > 0 {
+      out = out + " ";
+    }
+    if ps.get(i).get().is_mut {
+      out = out + "mut ";
+    }
+    out = out + ps.get(i).get().name + ": ";
+    match ps.get(i).get().ty {
+      Option.Some(t) => {
+        out = out + check.render(t);
+      },
+      Option.None => {
+        out = out + "_bare";
+      },
+    }
+    if ps.get(i).get().variadic {
+      out = out + "...";
+    }
+    i = i + 1;
+  }
+  return out;
+}
+pub fn dump_node(n: Node, d: i32) -> string {
+  let k = n.kind;
+  let mut out = ind(d);
+  if k == NodeKind.Fn {
+    if n.owner != "" {
+      out = out + "fn " + n.owner + "." + n.name + " ";
+    } else {
+      out = out + "fn " + n.name + " ";
+    }
+    out = out + render_gparams(n.gparams);
+    out = out + " (" + render_params(n.params) + ")";
+    match n.ret {
+      Option.Some(t) => {
+        out = out + " -> " + check.render(t);
+      },
+      Option.None => {},
+    }
+    if n.is_pub {
+      out = out + " pub";
+    }
+    out = out + "\n";
+    match n.body {
+      Option.Some(b) => {
+        out = out + dump_node(b, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.StructDecl {
+    out = out + "struct " + n.name + " " + render_gparams(n.gparams);
+    if n.is_pub {
+      out = out + " pub";
+    }
+    out = out + "\n";
+    let mut i: usize = 0;
+    while i < n.fields.len() {
+      let fd = n.fields.get(i).get();
+      if fd.is_pub {
+        out = out + ind(d + 1) + "field pub " + fd.name + ": " + check.render(fd.ty) + "\n";
+      } else {
+        out = out + ind(d + 1) + "field " + fd.name + ": " + check.render(fd.ty) + "\n";
+      }
+      i = i + 1;
+    }
+    return out;
+  }
+  if k == NodeKind.EnumDecl {
+    out = out + "enum " + n.name + " " + render_gparams(n.gparams);
+    if n.is_pub {
+      out = out + " pub";
+    }
+    out = out + "\n";
+    let mut i: usize = 0;
+    while i < n.variants.len() {
+      let v = n.variants.get(i).get();
+      out = out + ind(d + 1) + "variant " + v.name + " form=" + format("{}", v.form);
+      if v.form == 1 {
+        out = out + " (";
+        let mut t: usize = 0;
+        while t < v.tuple_tys.len() {
+          if t > 0 {
+            out = out + ", ";
+          }
+          out = out + check.render(v.tuple_tys.get(t).get());
+          t = t + 1;
+        }
+        out = out + ")";
+      } else if v.form == 2 {
+        out = out + " {";
+        let mut t: usize = 0;
+        while t < v.fields.len() {
+          if t > 0 {
+            out = out + ", ";
+          }
+          if v.fields.get(t).get().is_pub {
+            out = out + "pub ";
+          }
+          out = out + v.fields.get(t).get().name + ": " + check.render(v.fields.get(t).get().ty);
+          t = t + 1;
+        }
+        out = out + "}";
+      }
+      out = out + "\n";
+      i = i + 1;
+    }
+    return out;
+  }
+  if k == NodeKind.TraitDecl {
+    out = out + "trait " + n.name;
+    if n.is_pub {
+      out = out + " pub";
+    }
+    out = out + "\n";
+    let mut i: usize = 0;
+    while i < n.members.len() {
+      out = out + dump_node(n.members.get(i).get(), d + 1);
+      i = i + 1;
+    }
+    return out;
+  }
+  if k == NodeKind.ImplDecl {
+    out = out + if n.derived {
+      "derive impl "
+    } else {
+      "impl "
+    } + render_gparams(n.gparams) + " ";
+    let mut i: usize = 0;
+    while i < n.trait_segs.len() {
+      if i > 0 {
+        out = out + ".";
+      }
+      out = out + n.trait_segs.get(i).get();
+      i = i + 1;
+    }
+    out = out + " for " + n.target;
+    if n.targs.len() > 0 {
+      out = out + "[";
+      let mut t: usize = 0;
+      while t < n.targs.len() {
+        if t > 0 {
+          out = out + ", ";
+        }
+        out = out + n.targs.get(t).get();
+        t = t + 1;
+      }
+      out = out + "]";
+    }
+    out = out + "\n";
+    let mut mi: usize = 0;
+    while mi < n.methods.len() {
+      out = out + dump_node(n.methods.get(mi).get(), d + 1);
+      mi = mi + 1;
+    }
+    return out;
+  }
+  if k == NodeKind.ConstDecl {
+    out = out + "const " + n.name;
+    match n.ty_ann {
+      Option.Some(t) => {
+        out = out + " : " + check.render(t);
+      },
+      Option.None => {},
+    }
+    if n.is_pub {
+      out = out + " pub";
+    }
+    out = out + "\n";
+    match n.init {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.StaticDecl {
+    out = out + "static mut " + n.name + " : ";
+    match n.ty_ann {
+      Option.Some(t) => {
+        out = out + check.render(t);
+      },
+      Option.None => {
+        out = out + "<null>";
+      },
+    }
+    if n.is_pub {
+      out = out + " pub";
+    }
+    out = out + "\n";
+    match n.init {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.ExternDecl {
+    if len(n.ext_mod) > 0 {
+      out = out + "extern \"" + n.ext_mod + "\" \"" + n.name + "\" : ";
+    } else {
+      out = out + "extern " + n.name + " : ";
+    }
+    match n.ty_ann {
+      Option.Some(t) => {
+        out = out + check.render(t);
+      },
+      Option.None => {
+        out = out + "?";
+      },
+    }
+    out = out + "\n";
+    return out;
+  }
+  if k == NodeKind.UseDecl {
+    out = out + "use";
+    if n.is_pub {
+      out = out + " pub";
+    }
+    let mut i: usize = 0;
+    while i < n.use_segs.len() {
+      out = out + "." + n.use_segs.get(i).get();
+      i = i + 1;
+    }
+    if n.use_star {
+      out = out + ".*";
+    }
+    if n.use_as != "" {
+      out = out + " as " + n.use_as;
+    }
+    out = out + "\n";
+    return out;
+  }
+  if k == NodeKind.TestDecl {
+    out = out + "test " + ast_escape(n.test_name, false) + "\n";
+    match n.body {
+      Option.Some(b) => {
+        out = out + dump_node(b, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  // the minimal statement/expression floor (H1.4 grows this)
+  if k == NodeKind.Unsafe {
+    out = out + "unsafe\n";
+    match n.expr1 {
+      Option.Some(b) => {
+        out = out + dump_node(b, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.Block {
+    out = out + "block\n";
+    let mut i: usize = 0;
+    while i < n.stmts.len() {
+      out = out + dump_node(n.stmts.get(i).get(), d + 1);
+      i = i + 1;
+    }
+    match n.tail {
+      Option.Some(t) => {
+        out = out + ind(d + 1) + "tail\n" + dump_node(t, d + 2);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.Return {
+    // W.0.2.3i3: the dump names the become form (boot's twin)
+    if n.is_become {
+      out = out + "become\n";
+    } else {
+      out = out + "return\n";
+    }
+    match n.expr1 {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.ExprStmt {
+    out = out + "expr;\n";
+    match n.expr1 {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.Int {
+    // CUT 11c: the width suffix rides the node's name
+    if n.name != "" {
+      return out + "int " + format("{}", n.ival) + " " + n.name + "\n";
+    }
+    return out + "int " + format("{}", n.ival) + "\n";
+  }
+  if k == NodeKind.Float {
+    return out + "float " + g17(n.fval) + "\n";
+  }
+  if k == NodeKind.Bool {
+    if n.bval {
+      return out + "bool true\n";
+    }
+    return out + "bool false\n";
+  }
+  if k == NodeKind.Str {
+    return out + "string " + ast_escape(n.sval, n.triple) + "\n";
+  }
+  if k == NodeKind.Path {
+    out = out + "path";
+    let mut i: usize = 0;
+    while i < n.segs.len() {
+      out = out + " " + n.segs.get(i).get();
+      i = i + 1;
+    }
+    return out + "\n";
+  }
+  // ---- statements & expressions (B2.2) ----
+  if k == NodeKind.Let {
+    match n.lhs {
+      Option.Some(pt) => {
+        // W.0.2.3b: the destructuring let — pattern, then init
+        out = out + "let-pat : ";
+        match n.ty_ann {
+          Option.Some(t) => {
+            out = out + check.render(t);
+          },
+          Option.None => {
+            out = out + "_";
+          },
+        }
+        out = out + "\n";
+        out = out + dump_pat(pt, d + 1);
+        match n.init {
+          Option.Some(e) => {
+            out = out + dump_node(e, d + 1);
+          },
+          Option.None => {},
+        }
+        return out;
+      },
+      Option.None => {},
+    }
+    out = out + "let ";
+    if n.is_mut {
+      out = out + "mut ";
+    }
+    out = out + n.name + " : ";
+    match n.ty_ann {
+      Option.Some(t) => {
+        out = out + check.render(t);
+      },
+      Option.None => {
+        out = out + "_";
+      },
+    }
+    out = out + "\n";
+    match n.init {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.Assign {
+    if n.plain {
+      out = out + "assign =\n";
+    } else {
+      out = out + "assign " + n.assign_op + "\n";
+    }
+    match n.lhs {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    match n.rhs {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.If {
+    out = out + "if\n";
+    match n.cond {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    match n.then_blk {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    match n.else_blk {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.For {
+    if n.label != "" {
+      out = out + "for label " + n.name + "\n";
+    } else {
+      out = out + "for " + n.name + "\n";
+    }
+    match n.init {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    match n.hi {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    match n.body {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.While {
+    if n.label != "" {
+      out = out + "while label\n";
+    } else {
+      out = out + "while\n";
+    }
+    match n.cond {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    match n.body {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.Loop {
+    if n.label != "" {
+      out = out + "loop label\n";
+    } else {
+      out = out + "loop\n";
+    }
+    match n.body {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.Match {
+    out = out + "match\n";
+    match n.scrutinee {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    let mut i: usize = 0;
+    while i < n.arms.len() {
+      out = out + dump_arm(n.arms.get(i).get(), d + 1);
+      i = i + 1;
+    }
+    return out;
+  }
+  if k == NodeKind.Defer {
+    out = out + "defer\n";
+    match n.expr1 {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.BreakK {
+    if n.label != "" {
+      return out + "break " + n.label + "\n";
+    }
+    return out + "break _\n";
+  }
+  if k == NodeKind.ContinueK {
+    if n.label != "" {
+      return out + "continue " + n.label + "\n";
+    }
+    return out + "continue _\n";
+  }
+  if k == NodeKind.Call {
+    out = out + "call\n";
+    match n.callee {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    let mut i: usize = 0;
+    while i < n.args.len() {
+      out = out + ind(d + 1);
+      let nm = n.arg_names.get(i).get();
+      if nm != "" {
+        out = out + "arg " + nm + "=\n";
+      } else {
+        out = out + "arg\n";
+      }
+      if n.arg_mut.get(i).get() {
+        out = out + ind(d + 2) + "mut\n";
+      }
+      out = out + dump_node(n.args.get(i).get(), d + 2);
+      i = i + 1;
+    }
+    return out;
+  }
+  if k == NodeKind.Method {
+    out = out + "method " + n.name + "\n";
+    match n.lhs {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    let mut i: usize = 0;
+    while i < n.args.len() {
+      out = out + ind(d + 1);
+      let nm = n.arg_names.get(i).get();
+      if nm != "" {
+        out = out + "arg " + nm + "=\n";
+      } else {
+        out = out + "arg\n";
+      }
+      out = out + dump_node(n.args.get(i).get(), d + 2);
+      i = i + 1;
+    }
+    return out;
+  }
+  if k == NodeKind.Field {
+    out = out + "field " + n.name + "\n";
+    match n.lhs {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.Index {
+    out = out + "index\n";
+    match n.lhs {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    match n.idx {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.Slice {
+    out = out + "slice\n";
+    match n.lhs {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    match n.lo {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {
+        out = out + ind(d + 1) + "lo-open\n";
+      },
+    }
+    match n.hi {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {
+        out = out + ind(d + 1) + "hi-open\n";
+      },
+    }
+    return out;
+  }
+  if k == NodeKind.StructLit {
+    out = out + "struct-lit";
+    let mut i: usize = 0;
+    while i < n.segs.len() {
+      out = out + " " + n.segs.get(i).get();
+      i = i + 1;
+    }
+    if n.texprs.len() > 0 {
+      out = out + " [";
+      let mut t: usize = 0;
+      while t < n.texprs.len() {
+        if t > 0 {
+          out = out + ", ";
+        }
+        out = out + check.render(n.texprs.get(t).get());
+        t = t + 1;
+      }
+      out = out + "]";
+    }
+    out = out + "\n";
+    let mut fi: usize = 0;
+    while fi < n.fvals.len() {
+      out = out + ind(d + 1) + "field " + n.fnames.get(fi).get() + "\n";
+      out = out + dump_node(n.fvals.get(fi).get(), d + 2);
+      fi = fi + 1;
+    }
+    return out;
+  }
+  if k == NodeKind.Make {
+    out = out + "make []";
+    match n.elem {
+      Option.Some(t) => {
+        out = out + check.render(t);
+      },
+      Option.None => {},
+    }
+    out = out + "\n";
+    match n.count {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    match n.fill {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.SliceLit {
+    out = out + "slice-lit\n";
+    let mut i: usize = 0;
+    while i < n.pats.len() {
+      out = out + dump_node(n.pats.get(i).get(), d + 1);
+      i = i + 1;
+    }
+    return out;
+  }
+  if k == NodeKind.ArrayRep {
+    // W.0.2.3c: the repeat fill — the value, then the arity
+    out = out + "array-rep " + format("{}", n.ival) + "\n";
+    match n.expr1 {
+      Option.Some(v0) => {
+        out = out + dump_node(v0, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.Tuple {
+    out = out + "tuple-lit\n";
+    let mut i: usize = 0;
+    while i < n.pats.len() {
+      out = out + dump_node(n.pats.get(i).get(), d + 1);
+      i = i + 1;
+    }
+    return out;
+  }
+  if k == NodeKind.TupIx {
+    out = out + "tuple-ix " + format("{}", n.ival) + "\n";
+    match n.lhs {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.WeakFrom {
+    out = out + "weak.from\n";
+    match n.expr1 {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.WeakNone {
+    out = out + "weak.none\n";
+    return out;
+  }
+  if k == NodeKind.Unary {
+    out = out + "unary " + n.op + "\n";
+    match n.expr1 {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.Binary {
+    out = out + "binary " + n.op + "\n";
+    match n.lhs {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    match n.rhs {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.Closure {
+    out = out + "closure (" + render_params(n.params) + ")";
+    match n.ret {
+      Option.Some(t) => {
+        out = out + " -> " + check.render(t);
+      },
+      Option.None => {},
+    }
+    out = out + "\n";
+    match n.body {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.Q {
+    out = out + "q\n";
+    match n.expr1 {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.As {
+    out = out + "as ";
+    match n.to {
+      Option.Some(t) => {
+        out = out + check.render(t);
+      },
+      Option.None => {},
+    }
+    out = out + "\n";
+    match n.expr1 {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if k == NodeKind.Panic {
+    out = out + "panic\n";
+    match n.expr1 {
+      Option.Some(e) => {
+        out = out + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  return out + "?\n";
+}
+pub fn dump_arm(n: Node, d: i32) -> string {
+  let mut out = ind(d) + "arm\n";
+  match n.lhs {
+    Option.Some(pa) => {
+      out = out + dump_pat(pa, d + 1);
+    },
+    Option.None => {},
+  }
+  match n.guard {
+    Option.Some(g) => {
+      out = out + ind(d + 1) + "guard\n" + dump_node(g, d + 2);
+    },
+    Option.None => {},
+  }
+  out = out + ind(d + 1) + "body\n";
+  match n.body {
+    Option.Some(b) => {
+      out = out + dump_node(b, d + 2);
+    },
+    Option.None => {},
+  }
+  return out;
+}
+pub fn dump_pat(n: Node, d: i32) -> string {
+  let k = n.kind;
+  let out = ind(d);
+  if k == NodeKind.PatWild {
+    return out + "pat-wild\n";
+  }
+  if k == NodeKind.PatBind {
+    if n.is_mut {
+      return out + "pat-bind mut " + n.name + "\n";
+    }
+    return out + "pat-bind " + n.name + "\n";
+  }
+  if k == NodeKind.PatLit {
+    let mut o = out + "pat-lit\n";
+    match n.expr1 {
+      Option.Some(e) => {
+        o = o + dump_node(e, d + 1);
+      },
+      Option.None => {},
+    }
+    return o;
+  }
+  if k == NodeKind.PatVariant {
+    let mut o = out + "pat-variant ";
+    let mut i: usize = 0;
+    while i < n.segs.len() {
+      if i > 0 {
+        o = o + ".";
+      }
+      o = o + n.segs.get(i).get();
+      i = i + 1;
+    }
+    o = o + " form=" + format("{}", n.ival);
+    if n.ival == 2 {
+      let mut i: usize = 0;
+      while i < n.fnames.len() {
+        o = o + " :" + n.fnames.get(i).get();
+        i = i + 1;
+      }
+    }
+    o = o + "\n";
+    if n.ival == 1 {
+      let mut i: usize = 0;
+      while i < n.pats.len() {
+        o = o + dump_pat(n.pats.get(i).get(), d + 1);
+        i = i + 1;
+      }
+    }
+    return o;
+  }
+  if k == NodeKind.PatStruct {
+    let mut o = out + "pat-struct ";
+    let mut i: usize = 0;
+    while i < n.segs.len() {
+      if i > 0 {
+        o = o + ".";
+      }
+      o = o + n.segs.get(i).get();
+      i = i + 1;
+    }
+    o = o + "\n";
+    let mut gi: usize = 0;
+    while gi < n.fpats.len() {
+      o = o + ind(d + 1) + "field " + n.fnames.get(gi).get() + "\n";
+      o = o + dump_pat(n.fpats.get(gi).get(), d + 2);
+      gi = gi + 1;
+    }
+    return o;
+  }
+  if k == NodeKind.PatOr {
+    let mut o = out + "pat-or\n";
+    let mut i: usize = 0;
+    while i < n.pats.len() {
+      o = o + dump_pat(n.pats.get(i).get(), d + 1);
+      i = i + 1;
+    }
+    return o;
+  }
+  if k == NodeKind.PatTuple {
+    let mut o = out + "pat-tuple\n";
+    let mut i: usize = 0;
+    while i < n.pats.len() {
+      o = o + dump_pat(n.pats.get(i).get(), d + 1);
+      i = i + 1;
+    }
+    return o;
+  }
+  return out + "pat-?\n";
+}
+// ---- the types dump (H1.7's parity leg) --------------------------------------------------
+//
+// The post-check type map over the module graph in load order:
+// resolved signatures, aggregate shapes, impl targets, and every
+// param/let binder in source order (inferred types pinned on the
+// nodes during checking). Byte-parity with boot's --dump-types.
+pub fn indent_of(d: i32) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < d {
+    out = out + "  ";
+    i = i + 1;
+  }
+  return out;
+}
+pub fn ty_or_self(t: Option[Ty]) -> string {
+  match t {
+    Option.Some(a) => {
+      return render_ty(a);
+    },
+    Option.None => {
+      return "self";
+    },
+  }
+}
+pub fn render_ty(t: Ty) -> string {
+  return ty.render(t);
+}
+pub fn dump_types_pat_binders(out: string, n: Node, d: i32) -> string {
+  let k = n.kind;
+  if k == NodeKind.PatBind {
+    return dump_binder(out, "let", n.name, n.ty_ann, d, "<error>");
+  }
+  if k == NodeKind.PatTuple || k == NodeKind.PatOr {
+    let mut o = out;
+    let mut i: usize = 0;
+    while i < n.pats.len() {
+      o = dump_types_pat_binders(o, n.pats.get(i).get(), d);
+      i = i + 1;
+    }
+    return o;
+  }
+  if k == NodeKind.PatVariant {
+    let mut o = out;
+    let mut i: usize = 0;
+    while i < n.pats.len() {
+      o = dump_types_pat_binders(o, n.pats.get(i).get(), d);
+      i = i + 1;
+    }
+    return o;
+  }
+  if k == NodeKind.PatStruct {
+    let mut o = out;
+    let mut i: usize = 0;
+    while i < n.fpats.len() {
+      o = dump_types_pat_binders(o, n.fpats.get(i).get(), d);
+      i = i + 1;
+    }
+    return o;
+  }
+  return out;
+}
+// the None-placeholder is caller law (the h4 typarity find):
+// a LET/pattern binder the checker reached always carries its
+// back-filled ty_ann — None means never checked (a comptime-dead
+// arm's names) and renders boot's sem-default '<error>'; a bare
+// self param is CHECKED but deliberately keeps no type — boot's
+// NULL sem ty — and renders '<inferred>' (consts/statics keep
+// their own '<inferred>' law at their own site)
+pub fn dump_binder(out: string, kind: string, name: string, t: Option[Ty], d: i32, none_word: string) -> string {
+  let line = indent_of(d) + kind + " " + name + ": ";
+  match t {
+    Option.Some(a) => {
+      return out + line + render_ty(a) + "\n";
+    },
+    Option.None => {
+      return out + line + none_word + "\n";
+    },
+  }
+}
+pub fn dump_types_stmts(out: string, n: Node, d: i32, ck: Ck) -> string {
+  if n.kind == NodeKind.Unsafe {
+    match n.expr1 {
+      Option.Some(b) => {
+        return dump_types_stmts(out, b, d, ck);
+      },
+      Option.None => {},
+    }
+    return out;
+  }
+  if n.kind == NodeKind.Block {
+    let mut i: usize = 0;
+    let mut o = out;
+    while i < n.stmts.len() {
+      o = dump_types_stmts(o, n.stmts.get(i).get(), d, ck);
+      i = i + 1;
+    }
+    return o;
+  }
+  if n.kind == NodeKind.Let {
+    match n.lhs {
+      Option.Some(pt) => {
+        // W.0.2.3b: one row per pattern binder, in pattern order
+        return dump_types_pat_binders(out, pt, d);
+      },
+      Option.None => {},
+    }
+    return dump_binder(out, "let", n.name, n.ty_ann, d, "<error>");
+  }
+  if n.kind == NodeKind.If {
+    let mut o = dump_types_stmts(out, n.then_blk.get(), d, ck);
+    match n.else_blk {
+      Option.Some(e) => {
+        o = dump_types_stmts(o, e, d, ck);
+      },
+      Option.None => {},
+    }
+    return o;
+  }
+  if n.kind == NodeKind.While || n.kind == NodeKind.Loop {
+    return dump_types_stmts(out, n.body.get(), d, ck);
+  }
+  if n.kind == NodeKind.Match {
+    let mut o = out;
+    let mut i: usize = 0;
+    while i < n.arms.len() {
+      o = dump_types_stmts(o, n.arms.get(i).get().body.get(), d, ck);
+      i = i + 1;
+    }
+    return o;
+  }
+  if n.kind == NodeKind.Defer {
+    return dump_types_stmts(out, n.expr1.get(), d, ck);
+  }
+  if n.kind == NodeKind.Closure {
+    return dump_types_fn_body(out, n, d, ck);
+  }
+  return out;
+}
+pub fn dump_types_fn_body(out: string, f: Node, d: i32, ck: Ck) -> string {
+  let mut o = out;
+  let mut i: usize = 0;
+  while i < f.params.len() {
+    // defect 104: a GENERIC owner's bare self prints its resolved
+    // instance on the param row too (boot stamps the annotation)
+    let mut pt = f.params.get(i).get().ty;
+    let mut pt_none = false;
+    match pt {
+      Option.None => {
+        pt_none = true;
+      },
+      Option.Some(_) => {},
+    }
+    if i == 0 && pt_none && f.owner != "" && f.params.get(0).get().name == "self" {
+      match check.lookup_type(ck, ck.cur_mod, f.owner) {
+        Option.Some(ots2) => {
+          if ots2.decl.gparams.len() > 0 {
+            let mut targs: Vec[Ty] = Vec.default();
+            let mut si: usize = 0;
+            while si < ots2.decl.gparams.len() {
+              targs.push(Ty.Var(ots2.decl.gparams.get(si).get().name));
+              si = si + 1;
+            }
+            pt = Option.Some(Ty.App(f.owner, targs.items()));
+          }
+        },
+        Option.None => {},
+      }
+    }
+    o = dump_binder(o, "param", f.params.get(i).get().name, pt, d, "<inferred>");
+    i = i + 1;
+  }
+  match f.body {
+    Option.Some(b) => {
+      o = dump_types_stmts(o, b, d, ck);
+    },
+    Option.None => {},
+  }
+  return o;
+}
+pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
+  let k = n.kind;
+  if k == NodeKind.Fn {
+    let mut o = out + "fn ";
+    if n.owner != "" {
+      o = o + n.owner + ".";
+    }
+    o = o + n.name;
+    // defect 104 (the W.0.2.3a dump-parity tail): boot's checker
+    // grafts the owner's names onto the METHOD NODE — the dump
+    // reads the mutated gparams (owner's first, own appended).
+    // The self checker grafts into its context only; the dump
+    // renders the grafted VIEW without mutating (the lowering's
+    // own-parameter counting reads the raw node — mutating here
+    // broke the monomorphization's substitution)
+    let mut gnames: Vec[string] = Vec.default();
+    if n.owner != "" {
+      match check.lookup_type(ck, ck.cur_mod, n.owner) {
+        Option.Some(ots) => {
+          let mut gi: usize = 0;
+          while gi < ots.decl.gparams.len() {
+            let og = ots.decl.gparams.get(gi).get();
+            let mut clash = false;
+            let mut hj: usize = 0;
+            while hj < n.gparams.len() {
+              if n.gparams.get(hj).get().name == og.name {
+                clash = true;
+              }
+              hj = hj + 1;
+            }
+            if !clash {
+              gnames.push(og.name);
+            }
+            gi = gi + 1;
+          }
+        },
+        Option.None => {},
+      }
+    }
+    let mut ni2: usize = 0;
+    while ni2 < n.gparams.len() {
+      gnames.push(n.gparams.get(ni2).get().name);
+      ni2 = ni2 + 1;
+    }
+    if gnames.len() > 0 {
+      o = o + " [";
+      let mut i: usize = 0;
+      while i < gnames.len() {
+        if i > 0 {
+          o = o + ", ";
+        }
+        o = o + gnames.get(i).get();
+        i = i + 1;
+      }
+      o = o + "]";
+    }
+    o = o + " (";
+    let mut j: usize = 0;
+    while j < n.params.len() {
+      if j > 0 {
+        o = o + ", ";
+      }
+      // the bare self of a GENERIC owner prints its resolved
+      // instance (boot stamps the annotation; a plain owner's
+      // bare self prints 'self')
+      let mut pt = n.params.get(j).get().ty;
+      let mut pt_none = false;
+      match pt {
+        Option.None => {
+          pt_none = true;
+        },
+        Option.Some(_) => {},
+      }
+      if j == 0 && pt_none && n.owner != "" && n.params.get(0).get().name == "self" {
+        match check.lookup_type(ck, ck.cur_mod, n.owner) {
+          Option.Some(ots2) => {
+            if ots2.decl.gparams.len() > 0 {
+              let mut targs: Vec[Ty] = Vec.default();
+              let mut si: usize = 0;
+              while si < ots2.decl.gparams.len() {
+                targs.push(Ty.Var(ots2.decl.gparams.get(si).get().name));
+                si = si + 1;
+              }
+              pt = Option.Some(Ty.App(n.owner, targs.items()));
+            }
+          },
+          Option.None => {},
+        }
+      }
+      o = o + n.params.get(j).get().name + ": " + ty_or_self(pt);
+      j = j + 1;
+    }
+    o = o + ") -> ";
+    match n.ret {
+      Option.Some(r) => {
+        o = o + render_ty(r);
+      },
+      Option.None => {
+        o = o + "()";
+      },
+    }
+    o = o + "\n";
+    return dump_types_fn_body(o, n, 1, ck);
+  }
+  if k == NodeKind.StructDecl {
+    let mut o = out + "struct " + n.name;
+    if n.gparams.len() > 0 {
+      o = o + " [";
+      let mut i: usize = 0;
+      while i < n.gparams.len() {
+        if i > 0 {
+          o = o + ", ";
+        }
+        o = o + n.gparams.get(i).get().name;
+        i = i + 1;
+      }
+      o = o + "]";
+    }
+    o = o + " { ";
+    let mut j: usize = 0;
+    while j < n.fields.len() {
+      if j > 0 {
+        o = o + ", ";
+      }
+      o = o + n.fields.get(j).get().name + ": " + render_ty(n.fields.get(j).get().ty);
+      j = j + 1;
+    }
+    return o + " }\n";
+  }
+  if k == NodeKind.EnumDecl {
+    let mut o = out + "enum " + n.name + " { ";
+    let mut i: usize = 0;
+    while i < n.variants.len() {
+      if i > 0 {
+        o = o + ", ";
+      }
+      let v = n.variants.get(i).get();
+      o = o + v.name;
+      if v.form == 1 {
+        o = o + "(";
+        let mut t: usize = 0;
+        while t < v.tuple_tys.len() {
+          if t > 0 {
+            o = o + ", ";
+          }
+          o = o + render_ty(v.tuple_tys.get(t).get());
+          t = t + 1;
+        }
+        o = o + ")";
+      } else if v.form == 2 {
+        o = o + " { ";
+        let mut t2: usize = 0;
+        while t2 < v.fields.len() {
+          if t2 > 0 {
+            o = o + ", ";
+          }
+          o = o + v.fields.get(t2).get().name + ": " + render_ty(v.fields.get(t2).get().ty);
+          t2 = t2 + 1;
+        }
+        o = o + " }";
+      }
+      i = i + 1;
+    }
+    return o + " }\n";
+  }
+  if k == NodeKind.TraitDecl {
+    let mut o = out + "trait " + n.name + " { ";
+    let mut i: usize = 0;
+    while i < n.members.len() {
+      if i > 0 {
+        o = o + " ";
+      }
+      o = o + n.members.get(i).get().name;
+      i = i + 1;
+    }
+    return o + " }\n";
+  }
+  if k == NodeKind.ImplDecl {
+    let mut o = out + if n.derived {
+      "derive for "
+    } else {
+      "impl for "
+    } + n.target;
+    if n.targs.len() > 0 {
+      o = o + " [";
+      let mut i: usize = 0;
+      while i < n.targs.len() {
+        if i > 0 {
+          o = o + ", ";
+        }
+        o = o + n.targs.get(i).get();
+        i = i + 1;
+      }
+      o = o + "]";
+    }
+    o = o + "\n";
+    let mut j: usize = 0;
+    while j < n.methods.len() {
+      o = dump_types_decl_ck(o + "  ", n.methods.get(j).get(), ck);
+      j = j + 1;
+    }
+    return o;
+  }
+  if k == NodeKind.ConstDecl || k == NodeKind.StaticDecl {
+    let mut word = "const";
+    if k == NodeKind.StaticDecl {
+      word = "static";
+    }
+    let mut o = out + word + " " + n.name + ": ";
+    match n.ty_ann {
+      Option.Some(t) => {
+        o = o + render_ty(t);
+      },
+      Option.None => {
+        o = o + "<inferred>";
+      },
+    }
+    return o + "\n";
+  }
+  if k == NodeKind.TestDecl {
+    return out + "test \"" + n.test_name + "\"\n";
+  }
+  if k == NodeKind.UseDecl {
+    let mut o = out + "use ";
+    let mut i: usize = 0;
+    while i < n.use_segs.len() {
+      if i > 0 {
+        o = o + ".";
+      }
+      o = o + n.use_segs.get(i).get();
+      i = i + 1;
+    }
+    return o + "\n";
+  }
+  return out;
+}
+// --dump-ir: lower every fn of every module and print the SSA
+// text; after = the pass to stop at ("fold" prints post-fold) —
+// the debug verbs H1.14 owes. Refusals print as named notes so a
+// sweep over the corpus stays honest about the lowered subset.
