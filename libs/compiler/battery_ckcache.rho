@@ -25,11 +25,12 @@ use check.CkPin;
 use check.CkNodeRow;
 use check.CkGi;
 use ckcache;
-use ckcache.DecRec;
+use ckcache_replay;
+use ckcache_replay.DecRec;
 use ckcache.CkRd;
 use parse.GParam;
-use ckcache.StRow;
-use ckcache.TsRow;
+use ckcache_replay.StRow;
+use ckcache_replay.TsRow;
 use ty;
 use ty.Ty;
 use driver.ser_u8;
@@ -824,7 +825,7 @@ test "ckcache: the replay equals the cold walk (dump byte-equal, registry, table
     while mi < g2.modules.len() {
       let m2 = g2.modules.get(mi).get();
       let rec = recs.get(mi).get();
-      match ckcache.rec_replay_unwind(ck2, m2, rec) {
+      match ckcache_replay.rec_replay_unwind(ck2, m2, rec) {
         Result.Ok(c3) => {
           ck2 = c3;
         },
@@ -960,7 +961,7 @@ test "ckcache: the replay equals the cold walk (dump byte-equal, registry, table
   };
   let mut ck3 = c03;
   ck3.consts.put("have_threads", CVal.VB(false));
-  match ckcache.rec_replay_unwind(ck3, g3.modules.get(0).get(), recs.get(1).get()) {
+  match ckcache_replay.rec_replay_unwind(ck3, g3.modules.get(0).get(), recs.get(1).get()) {
     Result.Ok(_) => {
       panic("a foreign record replayed (the module guard is broken)");
     },
@@ -1013,7 +1014,7 @@ test "ckcache: the undo journal unwinds a mid-walk refusal to the pristine tree"
   {
     let mut mi: usize = 0;
     while mi < gA.modules.len() {
-      match ckcache.rec_replay_unwind(ckA, gA.modules.get(mi).get(), recs.get(mi).get()) {
+      match ckcache_replay.rec_replay_unwind(ckA, gA.modules.get(mi).get(), recs.get(mi).get()) {
         Result.Ok(c2) => {
           ckA = c2;
         },
@@ -1062,7 +1063,7 @@ test "ckcache: the undo journal unwinds a mid-walk refusal to the pristine tree"
     let mut mi: usize = 0;
     while mi < gB.modules.len() {
       if mi == dep_i {
-        let refused = match ckcache.rec_replay_unwind(ckB, gB.modules.get(mi).get(), recsB.get(mi).get()) {
+        let refused = match ckcache_replay.rec_replay_unwind(ckB, gB.modules.get(mi).get(), recsB.get(mi).get()) {
           Result.Ok(_) => {
             panic("the rotted record rode (the seat check is broken)");
           },
@@ -1073,7 +1074,7 @@ test "ckcache: the undo journal unwinds a mid-walk refusal to the pristine tree"
         if !str_contains(refused, "never found its seat") {
           panic("the refusal was not the applied-check's own (got: " + refused + ")");
         }
-        match ckcache.rec_replay_unwind(ckB, gB.modules.get(mi).get(), recs.get(mi).get()) {
+        match ckcache_replay.rec_replay_unwind(ckB, gB.modules.get(mi).get(), recs.get(mi).get()) {
           Result.Ok(c3) => {
             ckB = c3;
           },
@@ -1082,7 +1083,7 @@ test "ckcache: the undo journal unwinds a mid-walk refusal to the pristine tree"
           },
         }
       } else {
-        match ckcache.rec_replay_unwind(ckB, gB.modules.get(mi).get(), recs.get(mi).get()) {
+        match ckcache_replay.rec_replay_unwind(ckB, gB.modules.get(mi).get(), recs.get(mi).get()) {
           Result.Ok(c4) => {
             ckB = c4;
           },
@@ -1805,18 +1806,18 @@ test "ckcache: the manifest's ginst-sequence digest (C-4's handshake line)" {
   }
 }
 test "ckcache: the off parser's edges (empty, pure digits, noise-skipping, the u32 top)" {
-  if ckcache.gi_off_num("") != 0 {
+  if ckcache_replay.gi_off_num("") != 0 {
     panic("the empty offset did not parse to 0");
   }
-  if ckcache.gi_off_num("1540") != 1540 {
+  if ckcache_replay.gi_off_num("1540") != 1540 {
     panic("the plain decimal form misparsed");
   }
   // non-digits are skipped (the lenient form — a real key's off
   // field is pure digits, the parser never refuses)
-  if ckcache.gi_off_num("x1y2z") != 12 {
+  if ckcache_replay.gi_off_num("x1y2z") != 12 {
     panic("the noise-skipping law broke");
   }
-  if ckcache.gi_off_num("4294967295") != 4294967295 {
+  if ckcache_replay.gi_off_num("4294967295") != 4294967295 {
     panic("the u32 top misparsed");
   }
 }
