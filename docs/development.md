@@ -799,9 +799,13 @@ sits at the layer below both), lowcap.rho (the W.0.2.3h
 capability family whole — the scan, the reads/stores, the
 closure width analysis; CapScan riding with it), lowwalk.rho
 (the aggregate/enum row-walker family), and vec1/buf_lane/
-row_base_of joining lowhelp — lower.rho 12,490 → 10,754, the
-moveable remainder now the index/elem-width family and the
-loop/carry machinery.
+row_base_of joining lowhelp — lower.rho 12,490 → 10,754. THE THIRD carve closed the named
+remainder the same evening: lowidx.rho (elem_width_of with the
+oob/bounds/addr/lane-cast family), lowloop.rho (loop_skeleton
+and the whole carry machinery), lowstatic.rho (fn_value_ref,
+the static/prelude resolution leaves, collect_assigned) —
+lower.rho 10,754 → 10,084, ~43 moveable leaf fns left beside
+the knot for future windows.
 THE REGISTER now: the two standing walls are lower.rho's 62-fn
 SCC (8,577 body lines — the expr/stmt/loop lowering knot,
 221 of 230 fns reachable from low_expr) and check/lib.rho's
