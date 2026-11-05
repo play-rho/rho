@@ -789,8 +789,20 @@ tool finding: a moveable family is only moveable as a CLOSED
 set — every intra-lower callee of a moved fn must move too or
 the new file's `use lower.X` row plus lower's `use newfile.Y`
 row is a use cycle the loader refuses; the cut set grew from
-34 hand-picked fns to 48 by that closure before it flew. THE
-REGISTER now: the two standing walls are lower.rho's 62-fn
+34 hand-picked fns to 48 by that closure before it flew. A
+SECOND lower carve the same evening, per the design row's own
+pick (keep carving toward the entry seam): lowfmt.rho (the
+native-fmt leaf family — nfmt_*, nb_*, the tuple show park,
+the string/cat literals; NBld lifted to lowhelp where both
+knot and leaves import it one-directionally — a SHARED type
+sits at the layer below both), lowcap.rho (the W.0.2.3h
+capability family whole — the scan, the reads/stores, the
+closure width analysis; CapScan riding with it), lowwalk.rho
+(the aggregate/enum row-walker family), and vec1/buf_lane/
+row_base_of joining lowhelp — lower.rho 12,490 → 10,754, the
+moveable remainder now the index/elem-width family and the
+loop/carry machinery.
+THE REGISTER now: the two standing walls are lower.rho's 62-fn
 SCC (8,577 body lines — the expr/stmt/loop lowering knot,
 221 of 230 fns reachable from low_expr) and check/lib.rho's
 20-fn SCC (5,983 span — expr_ty ↔ the typer arms ↔
