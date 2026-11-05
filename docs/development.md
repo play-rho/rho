@@ -646,6 +646,28 @@ file under the law. The boot side keeps check_stmt.c 5,427
 (registered), checktest.c 3,218 (test driver), interp.c 2,689
 and emit.c 2,138 — C-side cuts for a later window.
 
+**The par wall fell the same window** (ea39156 + d8539d0 +
+688edc9 + 81a8fc2): the 3,409-line pyramid entry is now a
+family — par.rho 276 (the load/check shell, UNDER the law
+whole) + par_body 281 (the ckr gate) + par_workers 1,024 (the
+w1/warm/wave workers with the iprobe probes and par_items) +
+par_link 778 (the isel/link arch tail) + par_main 3,141 (the
+build main phase, STAGED — the registered remainder). THE
+CONTINUATION METHOD: a nested Result-match pyramid unwraps as
+one-shot continuation fns (the Ok-arm's body rides its own fn
+verbatim; the shell closes the cascade itself — THE MATCH-CLOSE
+LAW: a match's closing brace takes no comma, arms do), each
+pull following the compiler's own refusals until the family
+settles (the cycle law arbitrated every home). THE GRAPH LAW:
+modsys.load's Ok payload is Graph, not Module. THE MEASURED
+CTX FINDING: the isel walks shared seven values and plain
+params won; par_link's tail shares TWENTY-FOUR and the head
+PRODUCES forward-flowing state — par_main's remainder needs a
+build-state struct + out-rows (the AllocOutArm pattern), the
+registered method for the next window. Every cut witnessed:
+battery_inc 9/9 + battery_irser 9/9 and the par road's
+mac-arm64 artifact BYTE-IDENTICAL through the whole chain.
+
 **THE WAVE'S REGISTERED DECISION, RESOLVED BY MEASUREMENT
 (session 127, the isel twins' walk cut)**: the ctx struct is
 RETIRED — the "dozen top-level locals" fear does not survive

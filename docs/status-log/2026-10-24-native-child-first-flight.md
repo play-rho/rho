@@ -156,6 +156,15 @@ both canaries byte-identical — the C refactors are behavior-
 invisible. Boot's remaining overage: check_stmt.c 5,427
 (registered) and checktest.c 3,218 (test driver).
 
+Then THE PAR WALL FELL (four commits): the continuation method
+(ea39156), the worker family (d8539d0), the build main phase
+(688edc9), the isel/link tail (81a8fc2) — par.rho 276 under
+the law whole, a five-module family, the mac-arm64 artifact
+byte-identical through the whole chain, the ctx question
+resolved by measurement twice over (seven values: plain
+params; twenty-four: the build-state struct returns,
+registered for par_main's remainder with the out-row pattern).
+
 The seam map (registered session 125, development.md §"session
 125") resolved in one window. FIVE pure-move cuts, each its own
 commit with its batteries green:
