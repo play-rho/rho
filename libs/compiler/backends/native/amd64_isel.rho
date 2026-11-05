@@ -166,7 +166,11 @@ fn slot_pair_ok(f: IrFunc, v: Val, idx: u32) -> bool {
   // 2-lane row; behavior identical)
   return slot_row_ok(f, v, idx);
 }
-pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> Result[bool, string] {
+// the validation preamble, extracted from isel_one_amd64 at the
+// staged-modernization wave's first cut (a PURE EXTRACTION: the
+// lane law, the flatten table, the op-surface walk — reads f,
+// answers base; the emission's bytes cannot move)
+fn isel_precheck_amd64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string] {
   // the stack-args slice: no param-count gate — the landing's
   // per-class walk seats what fits (rdi..r9 / xmm0..7) and the
   // rest lands from the caller's window at [rbp+16+8si]
@@ -665,6 +669,17 @@ pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
       }
       bi = bi + 1;
     }
+  };
+  return Result.Ok(base);
+}
+pub fn isel_one_amd64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> Result[bool, string] {
+  // the validation preamble, split out (the wave's first cut —
+  // the lane law, the flatten table, the op-surface check)
+  let mut base: Vec[i32] = match isel_precheck_amd64(f, known) {
+    Result.Ok(b) => b,
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
   };
   // live intervals
   let nr = f.next_reg as usize;
