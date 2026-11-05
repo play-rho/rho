@@ -131,7 +131,11 @@ pub fn isel_arm64(f: IrFunc) -> Result[[]u8, string] {
 pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> Result[bool, string] {
   return isel_one_mac_arm64(mut a, f, known, lp, 0);
 }
-pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string, mac: i32) -> Result[bool, string] {
+// the validation preamble, extracted from isel_one_mac_arm64 at
+// the staged-modernization wave's third cut (a PURE EXTRACTION:
+// the lane law, the flatten table, the op-surface walk — reads f
+// and known, answers base; the emission's bytes cannot move)
+fn isel_precheck_arm64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string] {
   // the stack-args slice: no param-count gate — the landing's
   // walk seats x0..x7 / v0..v7 and the rest lands from the
   // caller's window at [sp+fsz+8si]
@@ -625,6 +629,12 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
       bi = bi + 1;
     }
   };
+  return Result.Ok(base);
+}
+// the live-interval walk, extracted from isel_one_mac_arm64 at
+// the staged-modernization wave's third cut (a PURE EXTRACTION:
+// reads f and the flatten table, answers the interval vector)
+fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
   let nr = f.next_reg as usize;
   let mut ivs: Vec[Interval] = Vec.default();
   {
@@ -1059,6 +1069,18 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
       }
     }
   };
+  return ivs;
+}
+pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string, mac: i32) -> Result[bool, string] {
+  // the validation preamble, split out (the wave's third cut)
+  let mut base: Vec[i32] = match isel_precheck_arm64(f, known) {
+    Result.Ok(b) => b,
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+  };
+  let nr = f.next_reg as usize;
+  let mut ivs: Vec[Interval] = isel_intervals_arm64(f, base);
   // reduced files, one per class (7b): the GPRs keep the
   // caller-saved x0..x9 + x12..x15 (x10 the reload scratch, x11
   // the def park — never allocated, the v30/v31 discipline's GPR
