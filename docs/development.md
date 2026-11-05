@@ -573,8 +573,18 @@ twins' pair (493 + 434) out of isel_one_mac_arm64 — every cut a
 PURE EXTRACTION (reads f + known/base, answers base/ivs; the
 emitted-machine-code pins whole on both ISAs, battery_native
 41/41 + battery_macho 30/30 per cut). isel_one_amd64 4,754 ->
-4,041; isel_one_mac_arm64 -> 3,678. THE WAVE'S NEXT DECISION,
-registered: the remaining seams (the allocation phase, the
+4,041; isel_one_mac_arm64 -> 3,678; then cuts four and five the same
+night — isel_alloc_amd64 (the whole allocation phase, ~390 ln,
+answering the selector) and isel_alloc_arm64 (the twin, with the
+OUT-ROW RE-BIND method's first use: the twin's emission continues
+the active-set sweep, so AllocOutArm carries sel/slot_needs/
+lacand/lanext/laact and the call site re-binds each field to the
+same bare name — the emission body untouched, zero token edits).
+isel_one_amd64 4,754 -> 3,426; isel_one_mac_arm64 -> 3,498. The
+prologue/params boundary has its own law (cut four's first
+attempt): those sections EMIT through the assembler — they are
+the emission's head, never the allocation's tail. THE WAVE'S
+NEXT DECISION, registered: the remaining seams (the allocation phase, the
 emission walk) share a dozen top-level locals the emission
 references bare — extracting them needs a CONTEXT STRUCT (base/
 ivs/sel/slot_needs/known/has_div bundled, the emission's
