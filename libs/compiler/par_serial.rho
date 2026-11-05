@@ -1,0 +1,424 @@
+// par_serial — the build's COLD SEQUENTIAL lane, carved from
+// par_main (the 2,000-line law's staged repayment, session 127):
+// park2 < 1 — every historical caller's road (the batteries'
+// byte pins ride its artifact), the symmetric warm pass with
+// the plain per-fn flatten. Produces the SAME forward state as
+// the par flatten (the plan family + funcs), so it answers
+// par_flatten's own ParFlattenOut — the out-row shared by both
+// lanes of the same phase boundary. The internal return-Err
+// sites exit the fn with par_main propagating; the body
+// verbatim, fmt re-indented.
+use std.collections.Vec;
+use std.collections.vec_of;
+use std.collections.Map;
+use lex;
+use lex.TokKind;
+use lex.ScanOut;
+use lex.Token;
+use parse;
+use vtag.INC_VTAG;
+use modsys;
+use ty;
+use ty.Ty;
+use ty.same;
+use check.Ck;
+use check.lookup_type;
+use check.fn_type_of;
+use ty.render;
+use driver;
+use driver.lower_into_native;
+use driver.native_synth_walkers;
+use driver.native_lower_pool;
+use driver.native_lower_rc;
+use driver.native_mac_print_rewrite;
+use driver.native_rewrite_statics;
+use driver.native_fixup_calls;
+use driver.native_synth_eqsteps;
+use driver.native_synth_walkers_w;
+use driver.native_synth_eqsteps_w;
+use driver.native_synth_hashsteps_w;
+use driver.WalkersOut;
+use driver.PoolTab;
+use driver.native_synth_hashsteps;
+use driver.native_synth_fntramps;
+use driver.rt_has;
+use driver.CalleeSig;
+use driver.GCELL_BASE;
+use driver.rd_irfn_into;
+use driver.rd_new as rd_new_v;
+use driver.ser_ty_rho;
+use driver.rd_ty_rho;
+use driver.ser_cmpslot;
+use driver.rd_cmpslot;
+use ir.ser_elay;
+use driver.ser_erel_plan;
+use ir.ERelStep;
+use driver.rd_elay;
+use ir.lower_fn_all_t2_w;
+use driver.ser_irfn;
+use driver.ser_u8;
+use driver.ser_u32;
+use driver.ser_u64;
+use driver.ser_str;
+use driver.ser_i32;
+use driver.inc_rec_build;
+use driver.inc_edges_of;
+use driver.inc_lits_of;
+use driver.inc_flags_of;
+use driver.inc_eqidx_of;
+use driver.inc_hsidx_of;
+use driver.native_pool_of_lits;
+use driver.native_pool_table;
+use driver.rw_rec_scan_skip;
+use driver.inc_stub_fn;
+use driver.native_synth_fntramps_w;
+use driver.native_lower_pool_rows;
+use driver.native_pool_patch_fn;
+use driver.native_replay_stub;
+use driver.native_pool_table;
+use driver.IncEdges;
+use driver.inc_inh_of;
+use driver.inc_rec_scan;
+use driver.inc_inh_check;
+use driver.IncInh;
+use driver.IncCons;
+use driver.IncCal;
+use driver.inc_walker_digest;
+use driver.inc_plan_digest;
+use driver.inc_elay_digest;
+use driver.rw_rec_scan;
+use driver.rw_rec_build;
+use driver.fence_scan;
+use driver.fence_build;
+use driver.new_mac_pool;
+use driver.mac_pool_off;
+use driver.MacPool;
+use driver.native_mac_print_rewrite_w;
+use driver.rd_u8;
+use driver.rd_u32;
+use driver.rd_u64;
+use driver.rd_i32;
+use driver.rd_str;
+use driver.ser_wdelta;
+use driver.ser_sdelta;
+use driver.ser_cdelta;
+use driver.ser_edelta;
+use driver.rd_wdelta_into;
+use driver.rd_sdelta;
+use driver.rd_cdelta;
+use driver.rd_edelta;
+use ckcache.fnv_of_text;
+use ckcache.ck_from_ckstore;
+use driver.ck_ver;
+use backends.native.isel_par_head_arm64;
+use backends.native.isel_par_one_arm64;
+use backends.native.isel_par_tail_arm64;
+use backends.native.asm_frag_merge;
+use backends.native.Asm;
+use ir.WDelta;
+use ir.layout_of_inst_w;
+use ir.SDelta;
+use ir.CDelta;
+use ir.EDelta;
+use ir.ELay;
+use parse.NodeKind;
+use lex.Span;
+use ir.Layout;
+use ir.WalkAct;
+use check.TypeSym;
+use check.GInst;
+use check.StaticSym;
+use check.TestSym;
+use check.CVal;
+use modsys.Graph;
+use modsys.Module;
+use parse.Node;
+use parse.Param;
+use parse.GParam;
+use parse.Field;
+use parse.VariantDef;
+use parse.ParsedFile;
+use check;
+use ir;
+use ir.IrFunc;
+use ir.Layouts;
+use ir.Inst;
+use ir.IrOp;
+use ir.Val;
+use ir.Term;
+use ir.IrBlock;
+use ir.IrParam;
+use ir.IrTy;
+use ir.ir_fn_name;
+use ir.func_new;
+use ir.block_new;
+use ir.lane_k;
+use ir.lane_count;
+use ir.CmpSlot;
+use ir.CmpKind;
+use ir.BinKind;
+use backends.native.isel_module_rt_amd64;
+use backends.native.isel_module_rt_arm64;
+use backends.native.elf_static;
+use backends.native.elf_static_rw;
+use backends.native.EM_X86_64;
+use backends.native.EM_AARCH64;
+use backends.native.entry_stub_amd64;
+use backends.native.entry_stub_arm64;
+use backends.native.isel_module_rt_w_amd64;
+use backends.native.isel_module_rt_w_arm64;
+use backends.native.isel_module_rt_wp_amd64;
+use backends.native.isel_module_rt_wpg_amd64;
+use backends.native.isel_module_rt_wpg_amd64_s;
+use backends.native.isel_module_rt_wpg_arm64;
+use backends.native.isel_module_rt_wpg_arm64_s;
+use backends.native.isel_module_rt_mac_g_arm64;
+use backends.native.isel_module_rt_mac_g_arm64_s;
+use backends.native.GCell;
+use backends.native.NativeSym;
+use backends.native.macho_static_syms;
+use backends.native.elf_static_syms;
+use backends.native.isel_module_rt_wp_arm64;
+use backends.native.isel_module_rt_mac_arm64;
+use backends.native.entry_stub_arm64_mac;
+use backends.native.macho_static;
+use backends.native.elf_static_pool;
+use backends.native.WalkerSlot;
+use backends.wasm.gen_module;
+use backends.wasm.gen_module2;
+use backends.wasm.TestExport;
+use backends.wasm.GDef;
+use backends.wasm.write;
+use backends.wasm.WModule;
+use backends.wasm.WExport;
+use backends.wasm.ExpKind;
+use backends.wasm.emit_wat;
+use backends.wasm.load;
+use backends.wasm.wasm_run;
+use std.wasm;
+use std.io;
+use std.hash.fnv1a64;
+use std.process.mkdir;
+use std.process.unlink;
+use fmt;
+use fmt.g17;
+use par_types;
+use par_mint.par_scar_fns;
+use par_mint.inc_fork_ok;
+use par_mint.inc_mint_one;
+use par_mint.inc_store_root;
+use par_mint.par_warm_replay;
+use par_mint.par_strip_fnt;
+use par_mint.inc_interface_digest;
+use par_mint.inc_cal_map;
+use par_mint.inc_state_digest;
+use par_mint.inc_manifest;
+use par_mint.inc_store_sweep;
+use par_mint.inc_warm_mint;
+use par_mint.inc_warm_try;
+use par_mint.inc_warm_digest_stored;
+use par_mint.inc_wave_seats_mint;
+use par_mint.inc_wave_seats_try;
+use par_skip.inc_manifest_coarse;
+use par_skip.inc_manifest_parse;
+use par_skip.par_w1out_sized;
+use par_skip.inc_frag_try_par;
+use par_skip.par_wave2;
+use par_types.ParItem;
+use par_types.Wants;
+use par_types.ParW1Out;
+use par_types.IncRow;
+use par_types.SrcCache;
+use par_types.par_w2_file;
+use par_types.warm_remap_cplan;
+use par_types.inc_hex16;
+use par_types.inc_src_digest;
+use par_types.par_dummy_node;
+use par_types.par_dummy_module;
+use par_mint.CalEnt;
+use par_workers.par_warm_wave;
+use par_workers.par_items;
+use par_workers.par_iprobe_worker;
+use par_workers.iprobe_one;
+use par_workers.iprobe_fdig_of;
+use par_workers.iprobe_key_of;
+use par_workers.par_ipr_file;
+use par_workers.w1_remap_cplan;
+use par_workers.par_wave1;
+use par_link.par_link;
+use par_flatten.ParFlattenOut;
+pub fn par_serial(path: string, inc: i32, g: Graph, ck: Ck, mut ls: Layouts, mut es: Vec[ELay], items: Vec[ParItem], funcs: Vec[IrFunc], mut rwplan: Vec[i32], mut rwcnt: Vec[i32], mut rwlitsp: Vec[Vec[string]], mut rwidsp: Vec[Vec[IncInh]], rw_coarse: u64, mut rw_mrows: Vec[IncRow], rw_findig: u64, mut rw_items: Vec[ParItem], mut rw_rows: Vec[IncRow], mut rw_skip: Vec[i32], rw_warm: u64, rw_warmhit: u64, park2: i32) -> Result[ParFlattenOut, string] {
+  let mut funcs = funcs;
+  let mut rw_coarse = rw_coarse;
+  let mut rw_findig = rw_findig;
+  let mut rw_warm = rw_warm;
+  let mut rw_warmhit = rw_warmhit;
+  let mut park2 = park2;
+  if park2 < 1 {
+    // THE SYMMETRIC WARM (the byte law's closer): the
+    // sequential road runs the SAME warm pass the
+    // fork road warms from — both roads lower against
+    // identical tables from fn 0; the eleven checker-
+    // re-entry divergences (the cmp/eq warm-up law)
+    // cease to distinguish the roads
+    if park2 == 0 {
+      {
+        let mut wds2: Vec[Vec[WDelta]] = Vec.default();
+        let mut sds2: Vec[Vec[SDelta]] = Vec.default();
+        let mut cds2: Vec[Vec[CDelta]] = Vec.default();
+        let mut eds2: Vec[Vec[EDelta]] = Vec.default();
+        let piv2 = par_items(ck);
+        {
+          let mut zi2: usize = 0;
+          while zi2 < piv2.len() {
+            wds2.push(Vec.default());
+            sds2.push(Vec.default());
+            cds2.push(Vec.default());
+            eds2.push(Vec.default());
+            zi2 = zi2 + 1;
+          }
+        };
+        // I-2 (the table replay), the sequential road's
+        // own seat: the same gated read (the stride is
+        // 1 — the single warm worker), the same replay
+        // through the shared block, the same belt; the
+        // mint only rides a real warm (a stub-fallback
+        // seat lowered COLD — its empty streams would
+        // poison the store)
+        let mut inc_hit2: u64 = 0;
+        let mut inc_seat2 = 0;
+        if inc > 0 {
+          inc_seat2 = inc_fork_ok();
+          if inc_seat2 == 1 {
+            inc_store_root();
+            inc_hit2 = inc_warm_try(ck, 1, piv2, mut wds2, mut sds2, mut cds2, mut eds2);
+          }
+        }
+        // I-7 — the seats ride the sequential warm's
+        // own road (the coarse is the same pure fold
+        // the fork site computed in its own lane; this
+        // lane computes its own — the interface digest
+        // is pure on ck, the probe cache keeps it one
+        // file read)
+        let inc_coarse2 = inc_interface_digest(ck);
+        let mut wsk2: Vec[i32] = Vec.default();
+        let mut inc_warmed = false;
+        if inc_hit2 == 0 {
+          if inc > 0 && inc_seat2 == 1 {
+            let wpre2 = inc_wave_seats_try(piv2, inc_coarse2, mut wds2, mut sds2, mut cds2, mut eds2, mut wsk2);
+            if wpre2 > 0 {
+              eprintf("native: wave-seats ({} of {} items pre-filled)\n", wpre2 as i64, piv2.len() as i64);
+            }
+          }
+          let w0e2 = par_warm_wave(mut ck, 1, ls, es, piv2, mut wds2, mut sds2, mut cds2, mut eds2, wsk2);
+          if w0e2 != "" && w0e2 != "par: fallback" {
+            return Result.Err(w0e2);
+          }
+          inc_warmed = w0e2 == "";
+        } else {
+          eprintf("native: warm-from-cache ({} items)\n", piv2.len() as i64);
+        }
+        par_warm_replay(ck, mut ls, mut es, 1, wds2, sds2, cds2, eds2);
+        if inc_hit2 != 0 {
+          if inc_state_digest(ck, ls, es) != inc_hit2 {
+            return Result.Err("inc: warm replay digest drift (remove build/inc to re-mint)");
+          }
+        } else {
+          if inc_warmed && inc_seat2 == 1 {
+            inc_warm_mint(ck, 1, piv2, wds2, sds2, cds2, eds2, inc_state_digest(ck, ls, es));
+            // I-7 — the seats beside the sequential
+            // mint (the same key, the same content)
+            let _ = inc_wave_seats_mint(piv2, inc_coarse2, wds2, sds2, cds2, eds2);
+          }
+        }
+      }
+    }
+    // the same lower walks as build_wasm_g (no test
+    // wrappers on the native road): every module, the
+    // prelude's plain fns, the generic instances
+    let mut mi: usize = 0;
+    while mi < ck.g.modules.len() {
+      let m = ck.g.modules.get(mi).get();
+      eprintf("native: lower {} ({} fns)\n", m.path, funcs.len() as i64);
+      let mut di: usize = 0;
+      while di < m.pf.decls.len() {
+        let d = m.pf.decls.get(di).get();
+        if d.kind == NodeKind.Fn {
+          if d.gparams.len() > 0 {
+            di = di + 1;
+            continue;
+          }
+          if d.owner != "" {
+            match lookup_type(ck, m, d.owner) {
+              Option.Some(ots) => {
+                if ots.decl.gparams.len() > 0 {
+                  di = di + 1;
+                  continue;
+                }
+              },
+              Option.None => {},
+            }
+          }
+          let le = lower_into_native(mut funcs, ck, mut ls, es, m, d, d.name);
+          if le != "" {
+            return Result.Err(le);
+          }
+        }
+        if d.kind == NodeKind.ImplDecl {
+          let mut ki: usize = 0;
+          while ki < d.methods.len() {
+            let mm = d.methods.get(ki).get();
+            if mm.gparams.len() == 0 {
+              let le2 = lower_into_native(mut funcs, ck, mut ls, es, m, mm, mm.owner + "." + mm.name);
+              if le2 != "" {
+                return Result.Err(le2);
+              }
+            }
+            ki = ki + 1;
+          }
+        }
+        di = di + 1;
+      }
+      mi = mi + 1;
+    }
+    {
+      let pm = ck.prelude;
+      let mut di2: usize = 0;
+      while di2 < pm.pf.decls.len() {
+        let d2 = pm.pf.decls.get(di2).get();
+        if d2.kind != NodeKind.Fn || d2.gparams.len() > 0 {
+          di2 = di2 + 1;
+          continue;
+        }
+        if d2.owner != "" {
+          match lookup_type(ck, pm, d2.owner) {
+            Option.Some(ots) => {
+              if ots.decl.gparams.len() > 0 {
+                di2 = di2 + 1;
+                continue;
+              }
+            },
+            Option.None => {},
+          }
+        }
+        let le5 = lower_into_native(mut funcs, ck, mut ls, es, pm, d2, d2.name);
+        if le5 != "" {
+          return Result.Err(le5);
+        }
+        di2 = di2 + 1;
+      }
+    };
+    {
+      let mut ii2: usize = 0;
+      while ii2 < ck.ginsts.len() {
+        let inst = ck.ginsts.get(ii2).get();
+        let le3 = lower_into_native(mut funcs, ck, mut ls, es, inst.home, inst.clone, inst.clone.name);
+        if le3 != "" {
+          return Result.Err(le3);
+        }
+        ii2 = ii2 + 1;
+      }
+    }
+  }
+  return Result.Ok(ParFlattenOut { funcs: funcs, rwplan: rwplan, rwcnt: rwcnt, rwlitsp: rwlitsp, rwidsp: rwidsp, rw_coarse: rw_coarse, rw_mrows: rw_mrows, rw_findig: rw_findig, rw_items: rw_items, rw_rows: rw_rows, rw_skip: rw_skip, rw_warm: rw_warm, rw_warmhit: rw_warmhit, park2: park2 });
+}
