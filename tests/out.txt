@@ -68,6 +68,7 @@ ok   file:tests/diag/atomic_profile_refusal_test.rho
 ok   file:tests/diag/bare_ctor_arity_test.rho
 ok   file:tests/diag/bare_ctor_infer_test.rho
 ok   file:tests/diag/bare_variant_payload_test.rho
+ok   file:tests/diag/bareuse_module_only_test.rho
 ok   file:tests/diag/become_cross_fn_test.rho
 ok   file:tests/diag/become_not_call_test.rho
 ok   file:tests/diag/become_not_tail_test.rho
@@ -177,12 +178,14 @@ ok   file:tests/diag/make_count_type_test.rho
 ok   file:tests/diag/make_neg_unfit_test.rho
 ok   file:tests/diag/match_arm_let_test.rho
 ok   file:tests/diag/match_arms_unify_test.rho
+ok   file:tests/diag/match_close_comma_test.rho
 ok   file:tests/diag/method_gparam_shadow_test.rho
 ok   file:tests/diag/method_gparam_unbound_test.rho
 ok   file:tests/diag/method_on_scalar_test.rho
 ok   file:tests/diag/mod_cycle_test.rho
 ok   file:tests/diag/module_call_arg_type_test.rho
 ok   file:tests/diag/mut_receiver_test.rho
+ok   file:tests/diag/mut_scalar_param_test.rho
 ok   file:tests/diag/null_keyword_test.rho
 ok   file:tests/diag/option_weak_payload_test.rho
 ok   file:tests/diag/pat_lit_width_signed_test.rho
@@ -478,4 +481,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-480/480 passed
+483/483 passed
