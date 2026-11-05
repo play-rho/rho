@@ -518,7 +518,22 @@ the passes it names.
 
 What remains over the 2,000 law: lower.rho 14,848 + check/lib.rho
 7,004 + par.rho 4,517 (the 3,437-line build_native_os_par entry
-fn is each file's wall — giant FNS, not module layout; the
+fn is each file's wall — giant FNs, not module layout; the
 refactoring wave's own work), the native package's isel/rt
 siblings (one-fn isel bodies — the same wave), and driver/lib.rho
 2,685 (the verb surface). New surface lands in new files.
+
+**lay.rho left the list the same night** (the last DAG file):
+lay_ser.rho took the ELay record + its ser family (2,010 →
+1,830 + 206; every ir-package file under the law; canary walked
+to a0aeef64 — the facade-order experiment on that cut measured
+the discovery rule twice more: head glue inside a file pulls the
+new module AFTER that file's fns, a facade line before the
+file's first reference pulls it before the earlier siblings —
+neither slots inside a file's block, the contiguous-block law's
+corollary). The window's close-out witnesses, all green: the
+full battery set 485/485 across 22 files, the suites 478/478,
+the seed canary byte-identical with its digest pinned (the
+splits move the compiler's OWN bytes, never a compiled child's),
+tier B over the whole compiler tree, the plugin byte-identity
+tests (prettier + vite), and wasm-validate over the canary.
