@@ -1,0 +1,280 @@
+// ir/lowidx.rho — the index/bounds family, cut from lower.rho
+// at a pure seam (the file-size law's staged repayment, the
+// repayment window's third carve): elem_width_of (the element
+// lane-width oracle for index/slice/make), the oob trap and
+// bounds check, elem_addr, the lane_to_i32/i64 casts. Bodies
+// VERBATIM; every seat pub at the cut (the index and slice
+// arms in lower.rho call them).
+use model.Val;
+use model.IrTy;
+use model.BinKind;
+use model.CmpKind;
+use model.IrOp;
+use model.Term;
+use check;
+use check.Ty;
+use check.same;
+use check.lookup_type;
+use lay.elayout_of;
+use lay.elayout_of_inst;
+use lay.enum_row_width;
+use parse.NodeKind;
+use std.collections.Vec;
+use lower_state.Lower;
+use lower_state.materialize;
+use lower_tymap.ir_ty;
+use lowhelp.new_block;
+use lowhelp.tuple_elem_lanes;
+use lowhelp.buf_lane;
+// ---- indexing, slicing, make, slice literals (H1.18) ---------------------------------------
+// an element's byte width: scalars by kind, enum rows their lane
+// bytes; buffer pairs 8 (ptr+len); rc refs 4; fn pairs 8 (those
+// ride their waves for ELEMENT duty)
+pub fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
+  match el {
+    Ty.I8 => {
+      return Result.Ok(1);
+    },
+    Ty.U8 => {
+      return Result.Ok(1);
+    },
+    Ty.I16 => {
+      return Result.Ok(2);
+    },
+    Ty.U16 => {
+      return Result.Ok(2);
+    },
+    Ty.I32 => {
+      return Result.Ok(4);
+    },
+    Ty.U32 => {
+      return Result.Ok(4);
+    },
+    Ty.F32 => {
+      return Result.Ok(4);
+    },
+    Ty.Bool => {
+      return Result.Ok(4);
+    },
+    Ty.I64 => {
+      return Result.Ok(8);
+    },
+    Ty.U64 => {
+      return Result.Ok(8);
+    },
+    // THE USIZE CELL (session 58, boot emit_str.c's elem_size
+    // twin): a usize slice element parks at EIGHT bytes — boot's
+    // default arm (the i64/u64/f64 family) froze the cell law,
+    // and usize rides the u32 lane only in REGISTERS. The self
+    // table missed the kind entirely and refused every usize-cell
+    // container with "this element kind rides a later wave" —
+    // invisible to the corpus until the class ladder let the
+    // mirror child past the old memory wall (the child died
+    // lowering backends/wasm/lib.rho.write's Vec[usize]); corpus
+    // 097 is the parity pin (boot and self must emit the same
+    // cell math)
+    Ty.Usize => {
+      return Result.Ok(8);
+    },
+    Ty.F64 => {
+      return Result.Ok(8);
+    },
+    Ty.App(name, targs) => {
+      match lookup_type(lw.ck, lw.ck.cur_mod, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.EnumDecl {
+            // a generic enum's element rows per INSTANCE (H1.20)
+            if len(targs) > 0 {
+              match elayout_of_inst(lw.ck, mut lw.ls, mut lw.es, ts.home, ts.decl, targs) {
+                Result.Ok(e2) => {
+                  return Result.Ok(enum_row_width(e2));
+                },
+                Result.Err(msg2) => {
+                  return Result.Err(msg2);
+                },
+              }
+            }
+            match elayout_of(lw.ck, mut lw.ls, mut lw.es, ts.home, ts.decl) {
+              Result.Ok(e) => {
+                let mut w: u32 = 0;
+                let mut i: usize = 0;
+                while i < e.lanes.len() {
+                  let lk = e.lanes.get(i).get();
+                  if lk == 1 || lk == 3 {
+                    w = w + 8;
+                  } else {
+                    w = w + 4;
+                  }
+                  i = i + 1;
+                }
+                return Result.Ok(w);
+              },
+              Result.Err(msg) => {
+                return Result.Err(msg);
+              },
+            }
+          }
+          if ts.decl.kind == NodeKind.StructDecl {
+            // a struct-reference element: one i32 cell; the block
+            // stamps the per-kind slice walker (7b)
+            return Result.Ok(4);
+          }
+          return Result.Err("element type '" + name + "' is not a value type");
+        },
+        Option.None => {
+          return Result.Err("element type '" + name + "' resolves nowhere");
+        },
+      }
+    },
+    // a string element: an 8-byte (ptr, len) pair per cell; no
+    // walker (boot's law — the cell counts leak until 0.2)
+    Ty.Str => {
+      return Result.Ok(8);
+    },
+    Ty.Slice(els) => {
+      return Result.Ok(8);
+    },
+    // an 8-byte (ptr, len) pair per cell; no walker (boot's
+    // law — the cell counts leak until 0.2)
+    Ty.Fn(a, b2) => {
+      return Result.Ok(8);
+    },
+    // an 8-byte (slot, box) pair per cell; no walker (boot's
+    // law — the cell counts leak until 0.2)
+    Ty.Tuple(elems) => {
+      // W.0.2.3b: the tag-less row — the packed lane widths
+      let lanes = tuple_elem_lanes(mut lw, Ty.Tuple(elems));
+      if lw.err != "" {
+        return Result.Err(lw.err);
+      }
+      let mut w: u32 = 0;
+      let mut i: usize = 0;
+      while i < lanes.len() {
+        let lk = lanes.get(i).get();
+        if lk == 1 || lk == 3 {
+          w = w + 8;
+        } else {
+          w = w + 4;
+        }
+        i = i + 1;
+      }
+      return Result.Ok(w);
+    },
+    Ty.Array(_, _) => {
+      // W.0.2.3c: the fixed-arity row — the packed lane widths
+      let lanes = tuple_elem_lanes(mut lw, el);
+      if lw.err != "" {
+        return Result.Err(lw.err);
+      }
+      let mut w: u32 = 0;
+      let mut i: usize = 0;
+      while i < lanes.len() {
+        let lk = lanes.get(i).get();
+        if lk == 1 || lk == 3 {
+          w = w + 8;
+        } else {
+          w = w + 4;
+        }
+        i = i + 1;
+      }
+      return Result.Ok(w);
+    },
+    // W.0.2.3h h4 (§27): the Atomic slot and the Shared wrapper
+    // are rc CELLS — one i32 reference lane each, like a struct
+    // reference (boot's elem_width fix: the fallthrough would
+    // size them 8 and the slice stride read garbage)
+    Ty.Atomic(_) => {
+      return Result.Ok(4);
+    },
+    Ty.Shared(_) => {
+      return Result.Ok(4);
+    },
+    // W.weak's third find, second half: a weak VIEW element is the
+    // same one-i32-lane shape (the handle) — the missing case made
+    // the whole Vec[weak] element-STORE road refuse on self with
+    // "rides a later wave" while boot accepted it (the push twin
+    // worked — append's own seat; the set road never had)
+    // the handle's own WIDTH is road-local: the wasm handle is a
+    // pool offset (4), the native handle is the block's FULL
+    // pointer (8) — a 4-byte native stride truncates the address
+    // at every element store/load (weak_elem_stride's native
+    // segfault; the wasm road's bytes never move)
+    Ty.Weak(_) => {
+      if lw.native {
+        return Result.Ok(8);
+      }
+      return Result.Ok(4);
+    },
+    _ => {
+      return Result.Err("this element kind rides a later wave");
+    },
+  }
+  return Result.Err("this element kind rides a later wave");
+}
+// the trap block for a failed bounds check
+pub fn oob_trap(mut lw: Lower, msg: string) -> u32 {
+  let b = new_block(mut lw);
+  lw.f.set_term(b, Term.Trap(msg));
+  return b;
+}
+// idx >= len (unsigned) branches to the trap
+pub fn bounds_check(mut lw: Lower, lenr: u32, idxr: u32, trap_b: u32) {
+  let bad = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GeU, Val.Reg(idxr), Val.Reg(lenr)));
+  let ok_b = new_block(mut lw);
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad), trap_b, Vec.default(), ok_b, Vec.default()));
+  lw.cur = ok_b;
+  lw.dead = false;
+}
+// ptr + idx*scale as one address register
+// THE ADDRESS-TYPE LAW (the lane-0 form law's correction,
+// native51's segfault): the element-address chain is REF-typed
+// end to end — on the native roads these lane-0 vregs carry
+// FULL 64-bit pointers (the mac window's rebased bases parked
+// whole in the 8-byte slots), so the W-form arithmetic law must
+// never touch them (an add w + sxtw truncated a heap pointer at
+// the dword and strb'd through the wild address). The wasm road
+// is untouched: Ref's lane is 0, the same i32 local and op
+// forms byte-for-byte
+pub fn elem_addr(mut lw: Lower, base: u32, idx: u32, sz: u32) -> u32 {
+  let p0 = buf_lane(mut lw, base, 0, IrTy.Ref);
+  if sz == 1 {
+    return lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(p0), Val.Reg(idx)));
+  }
+  if sz == 2 || sz == 4 || sz == 8 {
+    let sh: i64 = if sz == 2 {
+      1
+    } else {
+      if sz == 4 {
+        2
+      } else {
+        3
+      }
+    };
+    let scaled = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Shl, Val.Reg(idx), Val.I64(sh)));
+    return lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(p0), Val.Reg(scaled)));
+  }
+  let muled = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Mul, Val.Reg(idx), Val.I64(sz as i64)));
+  return lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(p0), Val.Reg(muled)));
+}
+// W.R16: an index/bound value may ride any integer width (plus a
+// string receiver's historical float) — land it on the i32 lane:
+// floats saturate (defect 57's law), narrow ints keep their bits
+pub fn lane_to_i32(mut lw: Lower, v: Val, it: Ty) -> u32 {
+  let own = ir_ty(it);
+  let r0 = materialize(mut lw, v, own);
+  if own == IrTy.I32 || own == IrTy.U32 || own == IrTy.Bool {
+    return r0;
+  }
+  return lw.f.emit(lw.cur, IrTy.I32, IrOp.Cast(IrTy.I32, Val.Reg(r0)));
+}
+// the i64 lane, zero-extended: every i32-lane bound compares
+// unsigned (the i32 path's own law), so the retype rides u32
+// before the widening — a plain i32 would sign-extend
+pub fn lane_to_i64(mut lw: Lower, v: Val, it: Ty) -> u32 {
+  if same(it, Ty.I64) || same(it, Ty.U64) {
+    return materialize(mut lw, v, IrTy.I64);
+  }
+  let r32 = lane_to_i32(mut lw, v, it);
+  let rw = lw.f.emit(lw.cur, IrTy.U32, IrOp.Cast(IrTy.U32, Val.Reg(r32)));
+  return lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, Val.Reg(rw)));
+}

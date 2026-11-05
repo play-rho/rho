@@ -1,0 +1,225 @@
+// ir/lowloop.rho — the loop-carry machinery, cut from lower.rho
+// at a pure seam: loop_skeleton (the while/loop header with
+// its carried registers), the carried-names analysis, the
+// carry params/args wiring, the loop stack (push/pop/loop_
+// target), rebind_after_loop, now_args. Bodies VERBATIM; every
+// seat pub at the cut (low_while/low_loop call them).
+use model.Val;
+use model.Term;
+use parse.Node;
+use std.collections.Vec;
+use lower_state.Lower;
+use lower_state.LoopCtx;
+use lower_state.lookup_bind;
+use lower_state.rebind;
+use lower_tymap.row_lanes_of;
+use lower_tymap.ir_ty;
+use lowhelp.new_block;
+use lowhelp.row_ir_ty_of;
+use lowstatic.collect_assigned;
+// ---- if -----------------------------------------------------------------------------------
+// the names ASSIGNED inside arms that bind right now: boot writes
+// locals, so an assign inside an arm survives the join by itself;
+// the IR carries each through a join param instead
+pub fn carried_names2(lw: Lower, bodies: Vec[Node]) -> Vec[string] {
+  let mut all: Vec[string] = Vec.default();
+  let mut i: usize = 0;
+  while i < bodies.len() {
+    collect_assigned(mut all, bodies.get(i).get());
+    i = i + 1;
+  }
+  let mut out: Vec[string] = Vec.default();
+  let mut j: usize = 0;
+  while j < all.len() {
+    let nm = all.get(j).get();
+    match lookup_bind(lw, nm) {
+      Option.Some(b) => {
+        if b.name != "" {
+          out.push(nm);
+        }
+      },
+      Option.None => {},
+    }
+    j = j + 1;
+  }
+  return out;
+}
+// one join param per carried name (rows for enums), regs returned
+pub fn carry_params(mut lw: Lower, join: u32, carried: Vec[string]) -> Vec[u32] {
+  let mut regs: Vec[u32] = Vec.default();
+  let mut i: usize = 0;
+  while i < carried.len() {
+    let nm = carried.get(i).get();
+    match lookup_bind(lw, nm) {
+      Option.Some(b) => {
+        match row_lanes_of(lw.ck, lw.ls, mut lw.es, b.ty) {
+          Result.Err(msg) => {
+            lw.err = "lowering: " + msg;
+            return regs;
+          },
+          Result.Ok(ce) => {
+            match ce {
+              Option.Some(el) => {
+                let pr = lw.f.block_param_row(join, row_ir_ty_of(b.ty, el), el);
+                regs.push(pr);
+              },
+              Option.None => {
+                let pr = lw.f.block_param(join, ir_ty(b.ty));
+                regs.push(pr);
+              },
+            }
+          },
+        }
+      },
+      Option.None => {
+        regs.push(0);
+      },
+    }
+    i = i + 1;
+  }
+  return regs;
+}
+// the carried names' current registers as branch args
+pub fn carry_args(lw: Lower, carried: Vec[string]) -> Vec[Val] {
+  let mut out: Vec[Val] = Vec.default();
+  let mut i: usize = 0;
+  while i < carried.len() {
+    match lookup_bind(lw, carried.get(i).get()) {
+      Option.Some(b) => {
+        out.push(Val.Reg(b.reg));
+      },
+      Option.None => {
+        out.push(Val.I64(0));
+      },
+    }
+    i = i + 1;
+  }
+  return out;
+}
+// the carried set: assigned names that bind at loop entry
+pub fn carried_names(lw: Lower, body: Node) -> Vec[string] {
+  let mut names: Vec[string] = Vec.default();
+  collect_assigned(mut names, body);
+  let mut out: Vec[string] = Vec.default();
+  let mut i: usize = 0;
+  while i < names.len() {
+    let name = names.get(i).get();
+    match lookup_bind(lw, name) {
+      Option.Some(_) => {
+        out.push(name);
+      },
+      Option.None => {},
+    }
+    i = i + 1;
+  }
+  return out;
+}
+// build the loop skeleton: a header carrying the assigned names,
+// an exit fed by the cond-false edge and every break. After this,
+// env entries for carried names point at the header params (the
+// body's view); rebind_after_loop moves them to the exit params.
+pub fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
+  let carried = carried_names(lw, body);
+  let header = new_block(mut lw);
+  let exit = new_block(mut lw);
+  // entry edge with the pre-loop registers
+  let mut entry: Vec[Val] = Vec.default();
+  let mut i: usize = 0;
+  while i < carried.len() {
+    match lookup_bind(lw, carried.get(i).get()) {
+      Option.Some(b) => {
+        entry.push(Val.Reg(b.reg));
+      },
+      Option.None => {
+        entry.push(Val.I64(0));
+      },
+    }
+    i = i + 1;
+  }
+  lw.f.set_term(lw.cur, Term.Br(header, entry));
+  // header params rebind the carried names for the body; the exit
+  // params wait in the ctx for the loop's end
+  let mut exit_regs: Vec[u32] = Vec.default();
+  let mut bi: usize = 0;
+  while bi < carried.len() {
+    let name = carried.get(bi).get();
+    match lookup_bind(lw, name) {
+      Option.Some(b) => {
+        // an enum- or buffer-typed carried var rides as a ROW param
+        let ce = match row_lanes_of(lw.ck, lw.ls, mut lw.es, b.ty) {
+          Result.Ok(o) => o,
+          Result.Err(msg) => {
+            lw.err = "lowering: " + msg;
+            return LoopCtx { header: header, exit: exit, carried: Vec.default(), exit_regs: Vec.default(), label: label, scope_idx: -1, nbreaks: 0, stack_idx: lw.nloops };
+          },
+        };
+        match ce {
+          Option.Some(el) => {
+            let hp = lw.f.block_param_row(header, row_ir_ty_of(b.ty, el), el);
+            rebind(mut lw, name, hp);
+            let ep = lw.f.block_param_row(exit, row_ir_ty_of(b.ty, el), el);
+            exit_regs.push(ep);
+          },
+          Option.None => {
+            let hp = lw.f.block_param(header, ir_ty(b.ty));
+            rebind(mut lw, name, hp);
+            let ep = lw.f.block_param(exit, ir_ty(b.ty));
+            exit_regs.push(ep);
+          },
+        }
+      },
+      Option.None => {},
+    }
+    bi = bi + 1;
+  }
+  return LoopCtx { header: header, exit: exit, carried: carried, exit_regs: exit_regs, label: label, scope_idx: -1, nbreaks: 0, stack_idx: lw.nloops };
+}
+// after the loop: the carried names become the exit's params
+pub fn rebind_after_loop(mut lw: Lower, lc: LoopCtx) {
+  let mut i: usize = 0;
+  while i < lc.carried.len() {
+    rebind(mut lw, lc.carried.get(i).get(), lc.exit_regs.get(i).get());
+    i = i + 1;
+  }
+}
+// the block-argument rows: current env registers in carried order
+pub fn now_args(lw: Lower, lc: LoopCtx) -> Vec[Val] {
+  let mut args: Vec[Val] = Vec.default();
+  let mut i: usize = 0;
+  while i < lc.carried.len() {
+    match lookup_bind(lw, lc.carried.get(i).get()) {
+      Option.Some(b) => {
+        args.push(Val.Reg(b.reg));
+      },
+      Option.None => {
+        args.push(Val.I64(0));
+      },
+    }
+    i = i + 1;
+  }
+  return args;
+}
+pub fn push_loop(mut lw: Lower, lc: LoopCtx) {
+  if lw.nloops < lw.loops.len() as i32 {
+    lw.loops.set(lw.nloops as usize, lc);
+  } else {
+    lw.loops.push(lc);
+  }
+  lw.nloops = lw.nloops + 1;
+}
+pub fn pop_loop(mut lw: Lower) {
+  lw.nloops = lw.nloops - 1;
+}
+// the loop a break/continue targets: labeled by name, else the
+// innermost live one
+pub fn loop_target(lw: Lower, label: string) -> Option[LoopCtx] {
+  let mut i = lw.nloops;
+  while i > 0 {
+    i = i - 1;
+    let lc = lw.loops.get(i as usize).get();
+    if label == "" || lc.label == label {
+      return Option.Some(lc);
+    }
+  }
+  return Option.None;
+}
