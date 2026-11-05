@@ -869,6 +869,86 @@ pub fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Ou
   out.inc = inc_rows;
   return "";
 }
+pub fn iprobe_fdig_of(fP: IrFunc, rowfd_v: u64) -> u64 {
+  if fP.blocks.len() == 0 {
+    return rowfd_v;
+  }
+  let mut sbP: Vec[u8] = Vec.default();
+  ser_irfn(mut sbP, fP);
+  let svP = sbP.items();
+  return fnv1a64(svP);
+}
+// the fragment's content key (the ONE key road — the probe, the
+// wave-2 worker's mint and the parent's ship belt all fold the
+// same digest ‖ names-digest ‖ vtag ‖ seat bytes)
+pub fn iprobe_key_of(fdig: u64, ndig2: u64) -> u64 {
+  let mut kbP: Vec[u8] = Vec.default();
+  ser_u64(mut kbP, fdig);
+  ser_u64(mut kbP, ndig2);
+  ser_u64(mut kbP, INC_VTAG);
+  ser_u8(mut kbP, 2);
+  let kvP = kbP.items();
+  return fnv1a64(kvP);
+}
+struct IPrOne {
+  fdig: u64,
+  key: u64,
+  body: []u8,
+  hit: bool,
+}
+pub fn iprobe_one(fP: IrFunc, rowfd_v: u64, ndig2: u64) -> IPrOne {
+  let fdigP: u64 = iprobe_fdig_of(fP, rowfd_v);
+  let keyP: u64 = iprobe_key_of(fdigP, ndig2);
+  let akeyP = "build/inc/asm_" + inc_hex16(keyP);
+  match io.read_file(akeyP) {
+    Result.Ok(atP) => {
+      let mut fvP: Vec[u8] = Vec.default();
+      if fence_scan(atP, mut fvP) == "" && fvP.len() > 0 {
+        let fvvP = fvP.items();
+        return IPrOne { fdig: fdigP, key: keyP, body: fvvP, hit: true };
+      }
+      let e9: Vec[u8] = Vec.default();
+      return IPrOne { fdig: fdigP, key: keyP, body: e9.items(), hit: false };
+    },
+    Result.Err(_) => {
+      let e9b: Vec[u8] = Vec.default();
+      return IPrOne { fdig: fdigP, key: keyP, body: e9b.items(), hit: false };
+    },
+  }
+}
+pub fn par_ipr_file(k: i32, pid: i64, ordn: i32) -> string {
+  return format("build/parip_{}_{}_{}", k, pid, ordn);
+}
+// THE SHIP BELT (the consult-row law's own form, one stage
+// later): a ship seats a body only when its key equals the
+// parent's own fold — a stale file (a pid reuse the child never
+// overwrote) or a foreign vintage is a plain miss, never a hit.
+// Misses ship nothing: an absent file is already a miss (the
+// cold road writes no ships at all)
+pub fn par_iprobe_worker(k: i32, park: i32, ordered: Vec[IrFunc], rowfd: Vec[u64], ndig2: u64) -> i32 {
+  let pid = native_getpid();
+  let mut oi = k as usize;
+  while oi < ordered.len() {
+    let one = iprobe_one(ordered.get(oi).get(), rowfd.get(oi).get(), ndig2);
+    if one.hit {
+      let mut b: Vec[u8] = Vec.default();
+      ser_u8(mut b, 1);
+      ser_u64(mut b, one.key);
+      ser_u32(mut b, len(one.body) as u32);
+      {
+        let mut bi: usize = 0;
+        while bi < len(one.body) {
+          b.push(one.body[bi]);
+          bi = bi + 1;
+        }
+      };
+      let bv = b.items();
+      let _ = io.write_file(par_ipr_file(k, pid, oi as i32), str_from_bytes(bv, b.len() as i32));
+    }
+    oi = oi + park as usize;
+  }
+  return 0;
+}
 pub fn par_items(ck: Ck) -> Vec[ParItem] {
   let mut items: Vec[ParItem] = Vec.default();
   let mut mi: usize = 0;
