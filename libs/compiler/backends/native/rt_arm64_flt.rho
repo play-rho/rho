@@ -10,8 +10,8 @@
 // pins and both canaries prove the split inert).
 use std.collections.Vec;
 use emit.Asm;
-use iselh.emit_arm64_trap_seq;
-use iselh.emit_arm64_trap_seq_mac;
+use iselh_f32.emit_arm64_trap_seq;
+use iselh_f32.emit_arm64_trap_seq_mac;
 use mn.mn_bl;
 use mn.mn_movz;
 use mn.mn_svc;

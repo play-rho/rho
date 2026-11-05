@@ -1,0 +1,282 @@
+// native/iselh_row.rho — the row-law family, cut from iselh.rho
+// (a PURE MOVE, private fns gaining pub at the cut): CUT R1's
+// buf2 pair-law rows (is_row / row_w and kin). A LEAF — every
+// lane/move family and both isel bodies call in; it calls
+// nothing.
+// (Sel/SelHome, the operand/park/spill machinery), the amd64 and
+// arm64 emit helpers (regcodes, casts, lane parks, f32/f64 lanes),
+// the parallel-move twins (pm_amd64/pm_arm64 + PmPair), and the
+// row-width utilities (row_w/is_row). Cut from lib.rho at a pure
+// seam (the file-size law's staged repayment; a pure move — the
+// byte pins and both canaries prove the split inert; the private
+// helpers the isel bodies share go pub at the cut, the seam map's
+// own law).
+use std.collections.Vec;
+use std.collections.vec_of;
+use std.wasm.f64_bits;
+use std.wasm.f32_bits;
+use regfile.Reg;
+use regfile.Interval;
+use regfile.reg_of;
+use emit.Asm;
+use mn.F32_FADD;
+use mn.F32_FSUB;
+use mn.F32_FMUL;
+use mn.F32_FDIV;
+use mn.mn_mov_r32_imm;
+use mn.mn_mov_r64_imm32;
+use mn.mn_syscall;
+use mn.mn_movz;
+use mn.mn_svc;
+use mn.mn_movq_xmm_gpr;
+use mn.mn_add_imm;
+use mn.mn_movd_gpr_xmm;
+use mn.mn_cbnz;
+use mn.mn_fmov_x_d;
+use mn.mn_fmov_d_x;
+use mn.mn_fbin_s;
+use mn.mn_fcmp_s;
+use mn.mn_fmov_s;
+use mn.mn_fmov_w_s;
+use mn.mn_fmov_s_w;
+use mn.mn_sxtw;
+use mn.mn_ldr_s_imm;
+use mn.mn_str_s_imm;
+use mn.mn_ldr_x;
+use mn.mn_str_x;
+use mn.mn_add_rr;
+use mn.mn_add_sp_rr;
+use ir.IrFunc;
+use ir.IrBlock;
+use ir.IrOp;
+use ir.Term;
+use ir.Val;
+use ir.BinKind;
+use ir.CmpKind;
+use ir.IrTy;
+use mn.mn_mov_r64_r64;
+use mn.mn_call;
+use mn.mn_bl;
+use mn.mn_lsr_x_imm;
+use mn.mn_movn_x;
+use mn.mn_bic;
+use mn.mn_cbz;
+use mn.mn_movk_hw;
+use mn.mn_movk16;
+use iselh_f32.ir_ty_name;
+use iselh.SelHome;
+// ---- CUT R1: the ROW law — the buf2 pair's discipline over N
+// lanes. A row value is N ADJACENT vregs sharing one type —
+// EnumAs(n) the enum rows, Buf2/Fn2 the 2-lane pairs — each lane
+// seating by its OWN class (0/1 GPR, 2/3 float), the tails
+// adjacent and same-typed. The shared lower already speaks rows
+// (the tag rides slot 0; every enum construction is SlotSet/
+// SlotGet pairs); R1 generalizes the isel's pair special cases
+// through these helpers.
+// the row width at a register (1 = a scalar)
+pub fn row_w(f: IrFunc, r: usize) -> u32 {
+  if r >= f.reg_tys.len() {
+    return 1;
+  }
+  match f.reg_tys.get(r).get() {
+    IrTy.EnumAs(n) => {
+      return n;
+    },
+    IrTy.Buf2 => {
+      return 2;
+    },
+    IrTy.Fn2 => {
+      return 2;
+    },
+    _ => {
+      return 1;
+    },
+  }
+}
+pub fn is_row(f: IrFunc, r: usize) -> bool {
+  return row_w(f, r) > 1;
+}
+// the row's tails: n-1 adjacent vregs of the SAME row type (the
+// buf2 pair law generalized to n lanes)
+pub fn row_tails_ok(f: IrFunc, r: u32) -> bool {
+  let n = row_w(f, r as usize);
+  if n < 2 {
+    return true;
+  }
+  let ri = r as usize;
+  if ri + n as usize > f.reg_tys.len() {
+    return false;
+  }
+  let ty = f.reg_tys.get(ri).get();
+  let mut q: usize = 1;
+  while q < n as usize {
+    if f.reg_tys.get(ri + q).get() != ty {
+      return false;
+    }
+    q = q + 1;
+  }
+  return true;
+}
+// the row-surface refusals' base diagnostic: the vreg id, its
+// reg_tys entry (or its absence — an out-of-table base is the
+// silent non-row), and the defining op kind with its seat (a
+// param base names its block; the self build's row-surface
+// refusals became locatable without a debugger)
+pub fn def_op_diag(f: IrFunc, v: u32) -> string {
+  let mut out = "";
+  let mut bi: usize = 0;
+  while bi < f.blocks.len() {
+    let b = f.blocks.get(bi).get();
+    let mut ii: usize = 0;
+    while ii < b.insts.len() {
+      let ins = b.insts.get(ii).get();
+      if ins.dst == v {
+        let tag = match ins.op {
+          IrOp.GGet(_) => {
+            "GGet"
+          },
+          IrOp.GSet(_, _) => {
+            "GSet"
+          },
+          IrOp.Const(_) => {
+            "Const"
+          },
+          IrOp.Call(_, _) => {
+            "Call"
+          },
+          IrOp.SlotGet(_, _, _) => {
+            "SlotGet"
+          },
+          IrOp.SlotSet(_, _, _, _) => {
+            "SlotSet"
+          },
+          IrOp.BufLit(_) => {
+            "BufLit"
+          },
+          IrOp.FnRef(_) => {
+            "FnRef"
+          },
+          IrOp.Bin(_, _, _) => {
+            "Bin"
+          },
+          IrOp.Cmp(_, _, _) => {
+            "Cmp"
+          },
+          IrOp.Load(_, _, _) => {
+            "Load"
+          },
+          IrOp.Atomic(_, _, _, _) => {
+            "Atomic"
+          },
+          _ => {
+            "other"
+          },
+        };
+        out = tag + "@b" + format("{}", bi as i64) + "i" + format("{}", ii as i64);
+      }
+      ii = ii + 1;
+    }
+    match b.term {
+      Term.Ret(rv) => {
+        match rv {
+          Val.Reg(r) => {
+            if r == v {
+              out = out + "+ret";
+            }
+          },
+          _ => {},
+        }
+      },
+      _ => {},
+    }
+    let mut pi: usize = 0;
+    while pi < b.params.len() {
+      if b.params.get(pi).get().reg == v {
+        out = "param@b" + format("{}", bi as i64);
+      }
+      pi = pi + 1;
+    }
+    bi = bi + 1;
+  }
+  return out;
+}
+pub fn base_diag(f: IrFunc, v: Val) -> string {
+  match v {
+    Val.Reg(r) => {
+      if r as usize >= f.reg_tys.len() {
+        return "v" + format("{}", r as i64) + " (no ty)";
+      }
+      return "v" + format("{}", r as i64) + " " + ir_ty_name(f.reg_tys.get(r as usize).get()) + " def=" + def_op_diag(f, r);
+    },
+    _ => {
+      return "(not a reg)";
+    },
+  }
+}
+// a slot op's base: a proper row with the idx inside and the
+// tails whole (slot_pair_ok's generalization — a Buf2 pair still
+// passes; an EnumAs(n) row passes for any idx < n)
+pub fn slot_row_ok(f: IrFunc, v: Val, idx: u32) -> bool {
+  match v {
+    Val.Reg(r) => {
+      // the degenerate row: EnumAs(1) — the 1-tuple ((T,), the
+      // trailing comma the only distinguishing syntax) and the
+      // tag-only enum — is a legal row base (idx 0, no tails);
+      // the emit walks ride it through the scalar paths (a
+      // width-1 park/read is the base vreg's own move)
+      if r as usize < f.reg_tys.len() {
+        match f.reg_tys.get(r as usize).get() {
+          IrTy.EnumAs(n2) => {
+            if n2 == 1 {
+              return idx == 0;
+            }
+          },
+          _ => {},
+        }
+      }
+      if !is_row(f, r as usize) {
+        return false;
+      }
+      if idx >= row_w(f, r as usize) {
+        return false;
+      }
+      return row_tails_ok(f, r);
+    },
+    _ => {
+      return false;
+    },
+  }
+}
+// H3 cut 5: a Buf2 pair crosses a block edge as TWO lane moves
+// (the pm's lane expansion — the head into the target param's
+// head, the tail vreg into the param's own tail). The edge law:
+// a pair arg must land on a pair param, each side carrying its
+// adjacent tail vreg; the two sides must agree lane for lane
+pub fn term_edge_pair_ok(f: IrFunc, v: Val, preg: u32, isa: string) -> Result[bool, string] {
+  match v {
+    Val.Reg(r) => {
+      let a_w = row_w(f, r as usize);
+      let p_w = row_w(f, preg as usize);
+      if a_w > 1 && p_w > 1 {
+        if a_w != p_w {
+          return Result.Err(isa + ": a block edge must move a row whole (a " + format("{}", a_w as i64) + "-lane row -> a " + format("{}", p_w as i64) + "-lane param)");
+        }
+        if !row_tails_ok(f, r) {
+          return Result.Err(isa + ": a row edge arg needs its adjacent lane vregs (reg " + format("{}", r as i64) + ")");
+        }
+        if !row_tails_ok(f, preg) {
+          return Result.Err(isa + ": a row edge param needs its adjacent lane vregs (reg " + format("{}", preg as i64) + ")");
+        }
+        return Result.Ok(true);
+      }
+      if a_w != p_w {
+        return Result.Err(isa + ": a block edge must move a row whole (reg " + format("{}", r as i64) + " -> param " + format("{}", preg as i64) + ")");
+      }
+      return Result.Ok(true);
+    },
+    _ => {
+      return Result.Ok(true);
+    },
+  }
+}
+// n lanes of 1 (the i64 lane) for the hand-built test fns
