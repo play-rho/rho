@@ -686,6 +686,21 @@ par_main rides staged at 2,612 (the flatten/link/workers/
 body/shell family all under the law); the two parked cuts take
 it under when the law lands.
 
+**THE VERDICT, CORRECTED THE SAME NIGHT (37be22f)**: there was
+no compiler law. The breakage was the hunt's own corrupted
+bisect state — an imperfect inline-restore left par_main
+damaged between tests, and the damaged tree produced the
+refusal. Re-flown from a fresh generation, BOTH cuts land
+clean (par_rwmac 734 + par_serial 424, par_main 1,989) and the
+family stands at EIGHT files all under the 2,000 law (276/
+281/1,024/778/818/734/424/1,989), the mac road's artifact
+byte-identical with both applied. THE BISECT-STATE LAW, the
+real lesson: an extraction hunt that edits the tree between
+its bisect legs measures its own damage — each leg must fly
+from a clean regeneration, never from a hand-restore. The
+nine-line probe keeps its negative result (plain-bound Vec
+params share element mutations on both roads).
+
 **THE WAVE'S REGISTERED DECISION, RESOLVED BY MEASUREMENT
 (session 127, the isel twins' walk cut)**: the ctx struct is
 RETIRED — the "dozen top-level locals" fear does not survive
