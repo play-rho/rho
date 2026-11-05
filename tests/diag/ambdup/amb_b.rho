@@ -1,0 +1,8 @@
+// the B side of the ambiguous pair: a Dup with field y — a DIFFERENT
+// decl under the same name, loaded but never imported by symbol
+pub struct Dup {
+  pub y: i32,
+}
+pub fn probe() -> i32 {
+  return 1;
+}

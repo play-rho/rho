@@ -1,0 +1,20 @@
+// spec: emit-side type resolution — a type that reaches a module
+// only through a SIGNATURE (mint's return type, never imported by
+// name) must not resolve by MODULE LOAD ORDER at emit: two modules
+// exporting distinct decls under one name ('Dup' here) made the
+// graph-wide fallback flip with module order (the 2026-11-06 find:
+// a carve's reshuffle flipped modsys.Module vs std.wasm.Module and
+// the unguarded field_index sentinel read 16GiB past the layout).
+// THE RESOLUTION LAW pin: the checker's annotation stamp (a
+// signature's return type IS an annotation) answers BEFORE any
+// lookup, so the access emits against amb_a's Dup — correct and
+// green under a same-named pair, the pre-fix crash shape's twin.
+// exit: 0
+// out: 7
+use ambdup.amb_a;
+use ambdup.amb_b;
+fn main() -> i32 {
+  let d = amb_a.mint(7);
+  printf("{}\n", d.x);
+  return 0;
+}

@@ -22,6 +22,7 @@ use syms.syms_of;
 use ty.Ty;
 use ty.render;
 use modsys.Graph;
+use modsys.Module;
 use parse.Node;
 use parse.NodeKind;
 use std.collections.Vec;

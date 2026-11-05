@@ -356,6 +356,19 @@ TypeSym *ck_lookup_type_emit(Ck *c, Module *from, Sym name) {
         if (ts) return ts;
     }
     if (c->g) {
+        // THE ORDER-PICK HAZARD (2026-11-06, measured live): two
+        // modules exporting DISTINCT decls under one name (modsys
+        // Module vs std.wasm Module) make this fallback pick by
+        // MODULE LOAD ORDER — a module reshuffle flips the winner.
+        // An ambiguity-refusal was tried and REVERTED the same
+        // hour: the battery graphs hit the Module ambiguity ~180
+        // times per run through kind-only consumers (ty_is_rc)
+        // that answer the same for every candidate. The law that
+        // stands instead: every DECL-SENSITIVE consumer (field
+        // offsets, layout sizes) resolves through the checker's
+        // own stamps FIRST (t->u.app.decl, the field's home
+        // module) and reaches this fallback only as the last
+        // resort; kind-only consumers may take the first hit.
         for (usize i = 0; i < ALEN(c->g->modules); i++) {
             ts = ck_lookup_type(c, c->g->modules[i], name);
             if (ts) return ts;

@@ -1,0 +1,8 @@
+// the A side of the ambiguous pair: a Dup with field x
+pub struct Dup {
+  pub x: i32,
+}
+pub fn mint(v: i32) -> Dup {
+  let mut d = Dup { x: v };
+  return d;
+}

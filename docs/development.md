@@ -801,6 +801,40 @@ wave's own register — closure-parameter threading or a
 module-system change, decided docs-first. Boot's over-2k
 list: checktest.c 3,218 (the test driver) alone.
 
+**THE EMIT-FIELD SENTINEL LAW** (2026-11-06, the gate's own
+catch on the carve above): the full gate went RED at leg 2b —
+battery_irgen 0/7 and battery_macho 0/30, crashed children,
+signal 10/11 varying — while every per-carve witness battery
+(front/stmt/irser/inc/ckcache/native) ran green. The bisect
+(each leg a clean worktree regeneration) pinned it to the check
+carve; a standalone probe (the battery's blocks as plain fns)
+reproduced it single-process under lldb: `emit_expr` reading
+`L->offs[fi]` with fi = **UINT32_MAX — field_index's not-found
+sentinel, UNGUARDED at emit.c's ND_FIELD site** — a wild read
+16GiB past the layout table that only bit at -O2 (-O0 clean,
+the classic UB signature). THREE LAYERS, all real: (1) the
+unguarded sentinel — fixed with the name-fallback + loud
+refusal (field names are unique within a struct; a checker
+Field* from a different-but-equal decl node resolves by name,
+a genuinely absent field refuses instead of reading wild);
+(2) the carve's minimal-use-block computation dropped
+`use modsys.Module;` from audit.rho — the name appears only
+through CkGi's field types, never as text, so the identifier
+intersection missed it, and the checker never needed it (types
+flow through signatures) while the EMIT-side lookup did;
+(3) THE ORDER-SENSITIVE AMBIGUITY HAZARD, registered open:
+`ck_lookup_type_emit`'s last rung scans the graph's modules IN
+LOAD ORDER and returns the FIRST hit — with two `Module` types
+in one graph (modsys and std.wasm) the winner flips with any
+module-order change, which is exactly what the carve's new
+files did. The rungs above (the module's own view) answer
+whenever the name is imported; the fallback exists for
+signature-flow types with no by-name import. The registered
+fix shape: the fallback must refuse on AMBIGUITY (more than
+one distinct decl) rather than pick by order — its own row,
+needing its own diag fixture; the sentinel guard makes every
+future flip a loud refusal instead of a segfault.
+
 **The boot C side followed the same hour** (session 127):
 interp.c 2,689 → 1,379 + interp_host.c 624 + interp_load.c 692 —
 the WASI host family through the NEW interp_i.h seam (the C

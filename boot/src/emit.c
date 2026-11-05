@@ -107,6 +107,9 @@ bool ty_is_rc(Em *em, Ty *t) {
     // k_drop_of (spec §1.4's shared amendment)
     if (t->kind == TY_SHARED) return true;
     if (t->kind != TY_APP || !t->u.app.name.id) return false;
+    // the annotation stamp first (the order-pick hazard law); the
+    // graph fallback may answer through a same-named decl pair
+    if (t->u.app.decl) return t->u.app.decl->kind == ND_STRUCT;
     TypeSym *ts = ck_lookup_type_emit(g_ck, em->cur_mod, t->u.app.name);
     return ts && ts->decl->kind == ND_STRUCT;
 }
@@ -528,9 +531,15 @@ static u32 ty_align_bytes(Ty *t) {
 static u32 ty_size_bytes(Em *em, Ty *t);
 
 static u32 struct_size_bytes(Em *em, Ty *t) {
-    TypeSym *ts = ck_lookup_type_emit(g_ck, em->cur_mod, t->u.app.name);
-    if (!ts || ts->decl->kind != ND_STRUCT) return 8;
-    Layout *L = layout_of(em, ts->decl, NULL, t);
+    // the annotation stamp first — a wrong decl here is a wrong
+    // SIZE (the order-pick hazard law)
+    Node *d = t->u.app.decl;
+    if (!d) {
+        TypeSym *ts = ck_lookup_type_emit(g_ck, em->cur_mod, t->u.app.name);
+        d = ts ? ts->decl : NULL;
+    }
+    if (!d || d->kind != ND_STRUCT) return 8;
+    Layout *L = layout_of(em, d, NULL, t);
     return L ? L->size : 8;
 }
 
@@ -1747,19 +1756,59 @@ void emit_expr(Em *em, Node *n) {
         // the receiver is a reference; the field loads inline
         emit_expr(em, n->u.field.recv);
         Sem *rs = sem_of(n->u.field.recv);
+        // THE RESOLUTION LAW (2026-11-06): the checker's own stamps
+        // answer FIRST — the annotation-stamped t->u.app.decl, then
+        // the field's home module's own view — and only the
+        // order-picking graph fallback last (a same-named decl pair
+        // made it flip with module order and crash on the sentinel)
         Node *decl = NULL;
         if (rs && rs->ty && rs->ty->kind == TY_APP) {
-            TypeSym *ts = ck_lookup_type_emit(g_ck, em->cur_mod, rs->ty->u.app.name);
-            decl = ts ? ts->decl : NULL;
+            decl = rs->ty->u.app.decl;
+            if (!decl && fs && fs->home)
+                decl = ck_lookup_type(g_ck, fs->home, rs->ty->u.app.name)
+                           ? ck_lookup_type(g_ck, fs->home,
+                                            rs->ty->u.app.name)->decl
+                           : NULL;
+            if (!decl) {
+                TypeSym *ts =
+                    ck_lookup_type_emit(g_ck, em->cur_mod, rs->ty->u.app.name);
+                decl = ts ? ts->decl : NULL;
+            }
         }
         if (!decl || decl->kind != ND_STRUCT) {
-            diag_err(n->span, "emit: field on a non-struct");
+            if (!decl && rs && rs->ty && rs->ty->kind == TY_APP)
+                diag_err(n->span, "emit: the receiver's type '%s' does not "
+                         "resolve to one decl at emit — import it by name in "
+                         "this module", sym_str(rs->ty->u.app.name));
+            else
+                diag_err(n->span, "emit: field on a non-struct");
             em->bad = true;
             return;
         }
         Layout *L = layout_of(em, decl, fs->home, rs ? rs->ty : NULL);
         if (!L) return;
         u32 fi = field_index(decl, (Field *)fs->field);
+        if (fi == UINT32_MAX) {
+            // the checker's Field* can belong to a different-but-equal
+            // decl node than this re-derived one (module-identity
+            // divergence); field names are unique within a struct, so
+            // resolve by NAME — never index the layout with the
+            // not-found sentinel (field_index answers UINT32_MAX, and
+            // L->offs[UINT32_MAX] was a wild 16GiB-off read that only
+            // surfaced at -O2 on module-order changes)
+            for (usize i = 0; i < ALEN(decl->u.struct_.fields); i++)
+                if (sym_eq(decl->u.struct_.fields[i].name,
+                           ((Field *)fs->field)->name)) {
+                    fi = (u32)i;
+                    break;
+                }
+        }
+        if (fi == UINT32_MAX) {
+            diag_err(n->span, "emit: field '%s' not in the derived layout",
+                     sym_str(((Field *)fs->field)->name));
+            em->bad = true;
+            return;
+        }
         u32 off = L->offs[fi];   // layouts already include the header
         u32 p = new_slot(em, ty_new(TY_I32));
         e(em, OP_LOCAL_SET, p);
