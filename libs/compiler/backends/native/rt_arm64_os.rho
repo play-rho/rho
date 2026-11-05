@@ -1,0 +1,671 @@
+// native/rt_arm64_os.rho — the arm64 OS-surface emitters, cut
+// from rt_arm64.rho (a PURE MOVE, private fns gaining pub at the
+// cut): io_open, kcopy, the exec family with its row table, the
+// N1.d1 panic-backtrace family. Leaf: the seeds and the mac lane
+// call in; it calls nothing behind.
+// dispatcher (rt_emit_arm64), the print twins (rt_emit_pt_arm64*
+// over the pool/gseed variants + the mac seat), the rt byte
+// extractors (rt_fn_bytes_arm64*), and the module-assembly data
+// structs (GCell, WalkerSlot). Cut from lib.rho at a pure seam
+// (the file-size law's staged repayment; a pure move — the byte
+// pins and both canaries prove the split inert).
+use std.collections.Vec;
+use emit.Asm;
+use iselh.emit_arm64_trap_seq;
+use iselh.emit_arm64_trap_seq_mac;
+use mn.mn_bl;
+use mn.mn_movz;
+use mn.mn_svc;
+use mn.mn_ret64;
+use mn.mn_cmp_reg;
+use mn.mn_bcond;
+use mn.mn_b;
+use mn.mn_ldrb_idx;
+use mn.mn_strb_idx;
+use mn.mn_add_imm;
+use mn.mn_sub_imm;
+use mn.mn_subs_rr;
+use mn.mn_subs_imm;
+use mn.mn_cmp_w_imm;
+use eq_arm64.rt_eq_arm64;
+use eq_arm64.rt_eq_scratch_arm64;
+use eq_arm64.rt_eq_push_arm64;
+use eq_arm64.rt_eq_grow_arm64;
+use eq_arm64.rt_eq_fail_arm64;
+use eq_arm64.rt_eq_memo_find_arm64;
+use eq_arm64.rt_eq_memo_grey_arm64;
+use eq_arm64.rt_eq_memo_grow_arm64;
+use hash_arm64.rt_hash_arm64;
+use hash_arm64.rt_hash_scratch_arm64;
+use hash_arm64.rt_h_push_arm64;
+use hash_arm64.rt_h_grow_arm64;
+use hash_arm64.rt_hash_memo_find_arm64;
+use hash_arm64.rt_hash_memo_grey_arm64;
+use hash_arm64.rt_hash_memo_grow_arm64;
+use hash_arm64.rt_h_acc_load_arm64;
+use hash_arm64.rt_h_acc_store_arm64;
+use statics.rt_gload_arm64;
+use statics.rt_gstore_arm64;
+use statics.rt_gstore32_arm64;
+use statics.rt_gload_f_arm64;
+use statics.rt_gstore_f_arm64;
+use fnv.emit_fnvs_arm64;
+use fnv.emit_fnvstr_arm64;
+use mn.mn_ldr_x;
+use mn.mn_str_x;
+use mn.mn_ldr_x_imm;
+use mn.mn_str_x_imm;
+use mn.mn_blr;
+use mn.mn_str_x30_pre;
+use mn.mn_stp_x30_x19_pre;
+use mn.mn_ldr_x30_post;
+use mn.mn_ldp_x30_x19_post;
+use mn.mn_ldr_w;
+use mn.mn_str_w;
+use mn.mn_ldr_w_imm;
+use mn.mn_str_w_imm;
+use mn.mn_add_w_imm;
+use mn.mn_sub_w_imm;
+use mn.mn_ldrsw_imm;
+use mn.mn_ldr_x_lsl3;
+use mn.mn_cbnz;
+use mn.mn_ldr_w_lsl2;
+use mn.mn_str_w_lsl2;
+use mn.mn_madd;
+use mn.mn_lsr_x_imm;
+use mn.mn_lsr_w_imm;
+use mn.mn_lsl_x_imm;
+use mn.mn_lsl_x_reg;
+use mn.mn_orr_x;
+use mn.mn_movn_x;
+use mn.mn_fmov_x_d;
+use mn.mn_strb_imm;
+use mn.mn_bic;
+use mn.mn_add_rr;
+use mn.mn_sub_x;
+use mn.mn_udiv;
+use mn.mn_msub;
+use mn.mn_cbz;
+use mn.mn_movk_hw;
+use mn.mn_movk16;
+use mn.mn_mov_x;
+pub fn emit_io_open_arm64(mut a: Asm) -> Result[i32, string] {
+  // SP NEVER MOVES: the buffer rides [x5 + i] with x5 = sp-4104
+  // (the sub/add 4095+9 window left sp at 8 mod 16 through the
+  // svc and qemu delivered SIGBUS on the syscall — io_close and
+  // io_write, whose sp stays aligned, ran clean; the amd64 twin
+  // may move rsp freely, syscalls do not police alignment)
+  mn_movz(mut a, 9, 4096);
+  mn_cmp_reg(mut a, 1, 9);
+  mn_bcond(mut a, "rt_ioofail", 2);
+  mn_sub_imm(mut a, 5, 31, 4095);
+  mn_sub_imm(mut a, 5, 5, 9);
+  mn_movz(mut a, 3, 0);
+  a.label("rt_iooloop");
+  mn_cmp_reg(mut a, 3, 1);
+  mn_bcond(mut a, "rt_ioocdone", 2);
+  mn_ldrb_idx(mut a, 9, 0, 3);
+  mn_strb_idx(mut a, 9, 5, 3);
+  mn_add_imm(mut a, 3, 3, 1);
+  mn_b(mut a, "rt_iooloop");
+  a.label("rt_ioocdone");
+  // strb wzr, [x5, x1]
+  mn_strb_idx(mut a, 31, 5, 1);
+  // the flags: write ? 577 : 0
+  mn_cmp_reg(mut a, 2, 31);
+  mn_bcond(mut a, "rt_ioowflag", 1);
+  mn_movz(mut a, 2, 0);
+  mn_b(mut a, "rt_ioofdone");
+  a.label("rt_ioowflag");
+  mn_movz(mut a, 2, 577);
+  a.label("rt_ioofdone");
+  // openat: x0=AT_FDCWD, x1=buf (the ADD-immediate law — an
+  // ORR-alias mov reads XZR at 31), x3=0644, x8=56
+  mn_movn_x(mut a, 0, 99);
+  mn_mov_x(mut a, 1, 5);
+  mn_movz(mut a, 3, 420);
+  mn_movz(mut a, 8, 56);
+  mn_svc(mut a, 0);
+  mn_ret64(mut a);
+  a.label("rt_ioofail");
+  mn_movn_x(mut a, 0, 0);
+  mn_ret64(mut a);
+  return Result.Ok(0);
+}
+// R3/N1.1f cut 5: the counted copy — the seat-shared body (the
+// linux and mac dispatchers call it verbatim; on mac the ptr
+// args arrive full through the widening and buf_fill's own
+// normalizer heals the rest). Everything parks on the stack
+// window (rt fns clobber any register at will — the isel parks
+// its homes before calls; x19 is NOT safe across them, the
+// min2 catch); [sp]=retaddr, +8=src, +16=a, +24=len, +32=d;
+// 48 keeps sp 16-aligned
+pub fn emit_kcopy_arm64(mut a: Asm) {
+  mn_sub_imm(mut a, 31, 31, 48);
+  mn_str_x_imm(mut a, 30, 31, 0);
+  mn_str_x_imm(mut a, 0, 31, 8);
+  mn_str_x_imm(mut a, 1, 31, 16);
+  mn_sub_x(mut a, 1, 2, 1);
+  mn_str_x_imm(mut a, 1, 31, 24);
+  mn_mov_x(mut a, 0, 1);
+  mn_bl(mut a, "fn_k.buf_alloc");
+  mn_str_x_imm(mut a, 0, 31, 32);
+  mn_mov_x(mut a, 1, 31);
+  mn_ldr_x_imm(mut a, 2, 31, 8);
+  mn_ldr_x_imm(mut a, 4, 31, 16);
+  mn_add_rr(mut a, 2, 2, 4);
+  mn_ldr_x_imm(mut a, 3, 31, 24);
+  mn_ldr_x_imm(mut a, 0, 31, 32);
+  mn_bl(mut a, "fn_k.buf_fill");
+  mn_ldr_x_imm(mut a, 0, 31, 32);
+  mn_ldr_x_imm(mut a, 30, 31, 0);
+  mn_add_imm(mut a, 31, 31, 48);
+  mn_ret64(mut a);
+}
+// N1.1f cut 6: the FNV arm64 emitters — cut to fnv.rho at the
+// new-surface-in-new-files seam (a pure move; the dispatch sites
+// below and in the mac table call through the use imports)
+pub fn exec_row_arm64(darwin: i32) -> ExecRowArm64 {
+  if darwin == 1 {
+    // darwin arm64: execve 59, wait4 7, chmod 15, mkdir 136,
+    // unlink 10
+    return ExecRowArm64 { nr_exec: 59, nr_wait: 7, nr_chmod: 15, nr_mkdir: 136, nr_unlink: 10, darwin: 1 };
+  }
+  // aarch64 linux (asm-generic): execve 221, wait4 260,
+  // fchmodat 53, mkdirat 34, unlinkat 35 — the *at family: the
+  // plain chmod/mkdir/unlink entries DO NOT EXIST in the
+  // asm-generic table, so the lanes carry AT_FDCWD (-100) and
+  // the path moves to arg 2 (the call-shape fix rides the same
+  // cut as the unlink seat; the numbers were right all along,
+  // the LANES were the defect — never run live before the
+  // pending linux box)
+  return ExecRowArm64 { nr_exec: 221, nr_wait: 260, nr_chmod: 53, nr_mkdir: 34, nr_unlink: 35, darwin: 0 };
+}
+// the shared path-copy head: cap (4096, the io law), the mac
+// heal, the below-sp window, the NUL-terminated copy. x0 full
+// path ptr home, x5 = window base, x1 = len preserved
+pub fn emit_exec_path_arm64(mut a: Asm, pfx: string, r: ExecRowArm64) {
+  mn_movz(mut a, 9, 4096);
+  mn_cmp_reg(mut a, 1, 9);
+  mn_bcond(mut a, pfx + "fail", 2);
+  if r.darwin == 1 {
+    // the window-relative dual test (io_open's rt_mio_p law)
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, pfx + "heal", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label(pfx + "heal");
+    mn_sub_imm(mut a, 5, 31, 4095);
+    mn_sub_x(mut a, 5, 5, 9);
+  } else {
+    mn_sub_imm(mut a, 5, 31, 4095);
+    mn_sub_imm(mut a, 5, 5, 9);
+  }
+  mn_movz(mut a, 3, 0);
+  a.label(pfx + "loop");
+  mn_cmp_reg(mut a, 3, 1);
+  mn_bcond(mut a, pfx + "done", 2);
+  mn_ldrb_idx(mut a, 9, 0, 3);
+  mn_strb_idx(mut a, 9, 5, 3);
+  mn_add_imm(mut a, 3, 3, 1);
+  mn_b(mut a, pfx + "loop");
+  a.label(pfx + "done");
+  // strb wzr, [x5, x1]
+  mn_strb_idx(mut a, 31, 5, 1);
+}
+// the shared error tail: darwin negates the positive errno under
+// C; linux returns the kernel's own negative word
+pub fn emit_exec_err_arm64(mut a: Asm, pfx: string, r: ExecRowArm64) {
+  if r.darwin == 1 {
+    mn_ret64(mut a);
+    a.label(pfx + "err");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+  } else {
+    mn_ret64(mut a);
+  }
+}
+// k.exec(ptr=x0, len=x1) — execve(path, {path, 0}, {0}); never
+// returns through success, so the fallthrough ret is dead code
+pub fn emit_exec_arm64(mut a: Asm, r: ExecRowArm64) {
+  emit_exec_path_arm64(mut a, "rt_mex_", r);
+  // argv at x5-32 = {healed path, 0}, envp at x5-16 = {0}
+  mn_sub_imm(mut a, 6, 5, 32);
+  mn_sub_imm(mut a, 4, 5, 16);
+  mn_str_x_imm(mut a, 0, 6, 0);
+  mn_str_x_imm(mut a, 31, 6, 8);
+  mn_str_x_imm(mut a, 31, 4, 0);
+  mn_mov_x(mut a, 1, 6);
+  mn_mov_x(mut a, 2, 4);
+  if r.darwin == 1 {
+    mn_movz(mut a, 16, r.nr_exec);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    mn_movz(mut a, 8, r.nr_exec);
+  }
+  mn_svc(mut a, 0);
+  if r.darwin == 1 {
+    mn_bcond(mut a, "rt_mex_err", 2);
+  }
+  emit_exec_err_arm64(mut a, "rt_mex_", r);
+  a.label("rt_mex_fail");
+  mn_movn_x(mut a, 0, 0);
+  mn_ret64(mut a);
+}
+// k.waitpid(pid=x0) — wait4(pid, &status, 0, 0); the status
+// rides home composed pid | status<<32 (the pipe leaf's
+// no-out-cell law: Vec snapshots cannot carry an out cell)
+pub fn emit_waitpid_arm64(mut a: Asm, r: ExecRowArm64) {
+  mn_movz(mut a, 9, 4096);
+  mn_sub_imm(mut a, 5, 31, 4095);
+  if r.darwin == 1 {
+    mn_sub_x(mut a, 5, 5, 9);
+  } else {
+    mn_sub_imm(mut a, 5, 5, 9);
+  }
+  mn_mov_x(mut a, 1, 5);
+  mn_movz(mut a, 2, 0);
+  mn_movz(mut a, 3, 0);
+  if r.darwin == 1 {
+    mn_movz(mut a, 16, r.nr_wait);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    mn_movz(mut a, 8, r.nr_wait);
+  }
+  mn_svc(mut a, 0);
+  if r.darwin == 1 {
+    mn_bcond(mut a, "rt_mwp_err", 2);
+  }
+  mn_ldr_w_imm(mut a, 9, 5, 0);
+  mn_lsl_x_imm(mut a, 9, 9, 32);
+  mn_orr_x(mut a, 0, 0, 9);
+  emit_exec_err_arm64(mut a, "rt_mwp_", r);
+}
+// k.chmod(ptr=x0, len=x1, mode=x2) — chmod(path, mode) on
+// darwin; fchmodat(AT_FDCWD, path, mode, 0) on linux-arm64 (the
+// asm-generic *at shape — the plain chmod entry does not exist
+// there; the run-cache artifact's x bit, io_open writes 0644)
+pub fn emit_chmod_arm64(mut a: Asm, r: ExecRowArm64) {
+  emit_exec_path_arm64(mut a, "rt_mcm_", r);
+  if r.darwin == 1 {
+    mn_mov_x(mut a, 0, 5);
+    mn_mov_x(mut a, 1, 2);
+    mn_movz(mut a, 16, r.nr_chmod);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    // fchmodat(dirfd=AT_FDCWD, path, mode, flags=0): x2 holds
+    // the mode already, x1 takes the window path, x3 zeroes the
+    // flags lane
+    mn_movn_x(mut a, 0, 99);
+    mn_mov_x(mut a, 1, 5);
+    mn_mov_x(mut a, 3, 31);
+    mn_movz(mut a, 8, r.nr_chmod);
+  }
+  mn_svc(mut a, 0);
+  if r.darwin == 1 {
+    mn_bcond(mut a, "rt_mcm_err", 2);
+  }
+  emit_exec_err_arm64(mut a, "rt_mcm_", r);
+  a.label("rt_mcm_fail");
+  mn_movn_x(mut a, 0, 0);
+  mn_ret64(mut a);
+}
+// k.mkdir(ptr=x0, len=x1, mode=x2) — mkdir(path, mode) on
+// darwin; mkdirat(AT_FDCWD, path, mode) on linux-arm64 (the
+// asm-generic *at shape); EEXIST is the run lane's non-error
+// (the cache dir probe)
+pub fn emit_mkdir_arm64(mut a: Asm, r: ExecRowArm64) {
+  emit_exec_path_arm64(mut a, "rt_mmk_", r);
+  if r.darwin == 1 {
+    mn_mov_x(mut a, 0, 5);
+    mn_mov_x(mut a, 1, 2);
+    mn_movz(mut a, 16, r.nr_mkdir);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    // mkdirat(dirfd=AT_FDCWD, path, mode): x2 holds the mode
+    mn_movn_x(mut a, 0, 99);
+    mn_mov_x(mut a, 1, 5);
+    mn_movz(mut a, 8, r.nr_mkdir);
+  }
+  mn_svc(mut a, 0);
+  if r.darwin == 1 {
+    mn_bcond(mut a, "rt_mmk_err", 2);
+  }
+  emit_exec_err_arm64(mut a, "rt_mmk_", r);
+  a.label("rt_mmk_fail");
+  mn_movn_x(mut a, 0, 0);
+  mn_ret64(mut a);
+}
+// k.unlink(ptr=x0, len=x1) — unlink(path) on darwin;
+// unlinkat(AT_FDCWD, path, 0) on linux-arm64 (the asm-generic
+// *at shape — no plain unlink entry); the litter sweep's own
+// registered seat (std.process.unlink's syscall lane: the dead
+// ship files, the stale store rows — a rho-side sweep finally
+// has a seat to ride). 0 on success, the raw -errno on failure
+pub fn emit_unlink_arm64(mut a: Asm, r: ExecRowArm64) {
+  emit_exec_path_arm64(mut a, "rt_mul_", r);
+  if r.darwin == 1 {
+    mn_mov_x(mut a, 0, 5);
+    mn_movz(mut a, 16, r.nr_unlink);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    // unlinkat(dirfd=AT_FDCWD, path, flags=0): the flags lane
+    // zeroed (garbage x2 must not become AT_REMOVEDIR)
+    mn_movn_x(mut a, 0, 99);
+    mn_mov_x(mut a, 1, 5);
+    mn_mov_x(mut a, 2, 31);
+    mn_movz(mut a, 8, r.nr_unlink);
+  }
+  mn_svc(mut a, 0);
+  if r.darwin == 1 {
+    mn_bcond(mut a, "rt_mul_err", 2);
+  }
+  emit_exec_err_arm64(mut a, "rt_mul_", r);
+  a.label("rt_mul_fail");
+  mn_movn_x(mut a, 0, 0);
+  mn_ret64(mut a);
+}
+// ---- N1.d1 (PANIC BACKTRACE): the panic runtime, arm64 ----------------
+//
+// Four seats, one unified print form. Every defined panic lane
+// (the Term.Trap seqs, the div-by-zero check, the mac OOM lane)
+// tails into rt.panic with the RAW message; the trap seats
+// (brk #1 = SIGTRAP, ud2's arm64 twin) arrive at rt.sig through
+// the sigaction seat the module head installs (k.sigaction).
+// Both print "panic: <lane>\n" then tail into rt.btw, which
+// prints "backtrace:" and walks the FP CHAIN the prologues pin
+// (the x29 pair law, arm64_isel's own seat), resolving every
+// return address through the runtime symtab (the module tail's
+// rt_symtab: [u32 count][pad][i64 deltas][u32 nlens][names],
+// deltas relative to the anchor, entry order = the build's own
+// fn order) to name+offset lines, then exits 101 (spec §7).
+//
+// REGISTER LAWS: x28 carries the anchor (the far seat's register
+// — dead in normal code, and the panic path never returns);
+// x27 is NEVER touched (the mac heap window); x18 is NEVER
+// touched (darwin's platform register); x14/x15 carry the walk
+// loop's frame count and fp cursor and survive rt_frame; the
+// lane bodies borrow x19/x20 (the rt's own scratch law).
+//
+// The macOS arm64 signal frame offsets are PINNED against this
+// host's headers (the probe ran before the bytes were written):
+// ucontext's mcontext pointer at +48, __ss.__fp (x29) at
+// mcontext+248, __ss.__pc at mcontext+272. The linux arm64
+// numbers come from the kernel's uapi headers (uc_mcontext at
+// +176 — the sigcontext's own 16-alignment; fp = regs[29] at
+// ucontext+416, pc at +440) — structurally pinned, the live
+// E2E rides the linux box (pending-linux-box).
+// the shared write-to-stderr helper: x1 = buf, x2 = len. Lives
+// inside rt.btw's body (one builder binds its labels globally);
+// the other lanes reach it with a plain BL — the anchor rides
+// x28, which no syscall touches (mac's x16 syscall seat is why
+// the anchor is NOT x16)
+pub fn rt_btw_wr_arm64(mut a: Asm, mac: i32) {
+  a.label("rt_wr");
+  // movz w0,#2 (fd 2)
+  mn_movz(mut a, 0, 2);
+  if mac == 1 {
+    // write = 0x2000004, the x16 seat
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    mn_movz(mut a, 8, 64);
+  }
+  mn_svc(mut a, 0);
+  mn_ret64(mut a);
+}
+// one inline constant + its print: B-over, bytes (4-padded),
+// ADR x1, movz w2,#len, BL rt_wr
+pub fn rt_btw_str_arm64(mut a: Asm, s: string, base: string) {
+  a.note_branch(base + "ov", 335544320 as u32, 26);
+  a.label(base + "m");
+  {
+    let mut z = 0;
+    while z < len(s) as i32 {
+      a.emit8(s[z as usize]);
+      z = z + 1;
+    }
+    let mut pad = 4 - len(s) as i32 % 4;
+    if pad == 4 {
+      pad = 0;
+    }
+    let mut q = 0;
+    while q < pad {
+      a.emit8(0);
+      q = q + 1;
+    }
+  };
+  a.label(base + "ov");
+  a.note_branch(base + "m", 268435456 as u32 | 1, 21);
+  mn_movz(mut a, 2, len(s) as i32);
+  mn_bl(mut a, "rt_wr");
+}
+// rt.btw(x0 = the fp to walk from, x1 = the optional first
+// frame's pc — the trap site itself, 0 to start at the chain):
+// prints "backtrace:" + one "  name+0xNN" line per frame, then
+// exits 101. THE WALK: each frame's return address is [fp+8],
+// the caller's fp is [fp] (the prologue pair law); the walk
+// stops on fp==0, a misaligned fp, a non-growing fp (the chain
+// must climb toward the stack base), or 64 frames (the cap law
+// — a garbage fp from a frameless tail cannot loop the walker)
+pub fn emit_rt_btw_arm64(mut a: Asm, mac: i32) {
+  // the walk engine's own pair (it is CALLED — rt_frame's BLs
+  // need a return site; the pair is also the discipline law)
+  a.emit32le(2847898621 as u32);
+  a.emit32le(2432697341 as u32);
+  // sub sp, sp, #64 — the hex digits' scratch (rt_frame prints
+  // through [sp..sp+32])
+  mn_sub_imm(mut a, 31, 31, 64);
+  // ADR x28, rt_symtab — the anchor. rt.btw sits at the rt
+  // band's tail and the symtab rides immediately after it, so
+  // ADR's +-1MiB reach holds by construction on BOTH lanes (the
+  // value pool that follows the symtab cannot wedge between
+  // them)
+  a.note_branch("rt_symtab", 268435456 as u32 | 28, 21);
+  // PARK THE INCOMING SEATS FIRST: rt_wr's syscall returns in
+  // x0 and the print args ride x1/x2 — the fp (x0) and the
+  // first frame's pc (x1) would not survive the header print
+  mn_mov_x(mut a, 15, 0);
+  mn_mov_x(mut a, 14, 1);
+  // "backtrace:\n"
+  rt_btw_str_arm64(mut a, "backtrace:\n", "rt_btw_bt");
+  // the optional first frame (the trap site's pc — the handler
+  // lane hands it in; rt.panic walks the chain whole)
+  mn_cbz(mut a, 14, "rt_btw_walk");
+  mn_mov_x(mut a, 11, 14);
+  mn_bl(mut a, "rt_frame");
+  a.label("rt_btw_walk");
+  mn_movz(mut a, 14, 0);
+  a.label("rt_btw_loop");
+  // the frame's return address, then the caller's fp. THE -4
+  // LAW: a return address points PAST its bl — the frame it
+  // names is the bl's OWN fn, so the resolver sees pc-4 (the
+  // handler's first frame is a trap pc, not a return, and rides
+  // the x14 path unshifted)
+  mn_ldr_x_imm(mut a, 11, 15, 8);
+  mn_sub_imm(mut a, 11, 11, 4);
+  mn_bl(mut a, "rt_frame");
+  mn_ldr_x(mut a, 9, 15);
+  mn_cbz(mut a, 9, "rt_btw_done");
+  // the guards: aligned, strictly growing, under the cap
+  a.emit32le(2453671210 as u32);
+  mn_cbnz(mut a, 10, "rt_btw_done");
+  mn_subs_rr(mut a, 31, 9, 15);
+  mn_bcond(mut a, "rt_btw_done", 13);
+  mn_subs_imm(mut a, 31, 14, 64);
+  mn_bcond(mut a, "rt_btw_done", 10);
+  mn_mov_x(mut a, 15, 9);
+  mn_add_w_imm(mut a, 14, 14, 1);
+  mn_b(mut a, "rt_btw_loop");
+  a.label("rt_btw_done");
+  // exit(101) — spec §7
+  mn_movz(mut a, 0, 101);
+  if mac == 1 {
+    mn_movz(mut a, 16, 1);
+    mn_movk16(mut a, 16, 512);
+  } else {
+    mn_movz(mut a, 8, 93);
+  }
+  mn_svc(mut a, 0);
+  // ---- rt_wr (x1 = buf, x2 = len): write(2, ...) ----
+  rt_btw_wr_arm64(mut a, mac);
+  // ---- rt_frame (x11 = the pc): resolve + print one line ----
+  // preserves x14/x15/x28/x29 (the walk loop's live state)
+  a.label("rt_frame");
+  mn_str_x30_pre(mut a);
+  // the scan's cursors: x20 the deltas, x25 the nlens, x24 the
+  // names blob (advances by each entry's own nlen), x21/x22/x23
+  // the best hit (the LAST entry whose start <= pc — the entry
+  // order is the emission order, ascending addresses)
+  mn_ldr_w(mut a, 17, 28);
+  mn_add_imm(mut a, 20, 28, 8);
+  mn_lsl_x_imm(mut a, 10, 17, 3);
+  mn_add_rr(mut a, 25, 20, 10);
+  mn_lsl_x_imm(mut a, 10, 17, 2);
+  mn_add_rr(mut a, 24, 25, 10);
+  mn_movz(mut a, 12, 0);
+  mn_movz(mut a, 21, 0);
+  a.label("rt_fr_scan");
+  mn_subs_rr(mut a, 31, 12, 17);
+  mn_bcond(mut a, "rt_fr_res", 10);
+  mn_ldr_x(mut a, 26, 20);
+  mn_add_rr(mut a, 26, 28, 26);
+  mn_subs_rr(mut a, 31, 26, 11);
+  mn_bcond(mut a, "rt_fr_nx", 12);
+  mn_mov_x(mut a, 21, 26);
+  mn_mov_x(mut a, 22, 24);
+  mn_ldr_w_imm(mut a, 23, 25, 0);
+  a.label("rt_fr_nx");
+  mn_ldr_w_imm(mut a, 26, 25, 0);
+  // add x24, x24, w26, uxtw (0x8B204000 | Rm<<16 | Rn<<5 | Rd —
+  // pinned against the system assembler)
+  a.emit32le((2334146560 | 26 << 16 | 24 << 5 | 24) as u32);
+  mn_add_imm(mut a, 20, 20, 8);
+  mn_add_imm(mut a, 25, 25, 4);
+  mn_add_imm(mut a, 12, 12, 1);
+  mn_b(mut a, "rt_fr_scan");
+  a.label("rt_fr_res");
+  mn_subs_imm(mut a, 31, 21, 0);
+  mn_bcond(mut a, "rt_fr_unk", 0);
+  // off = pc - best (the name's own offset)
+  mn_sub_x(mut a, 9, 11, 21);
+  // "  " + name + "+0x"
+  rt_btw_str_arm64(mut a, "  ", "rt_btw_sp");
+  mn_mov_x(mut a, 1, 22);
+  mn_mov_x(mut a, 2, 23);
+  mn_bl(mut a, "rt_wr");
+  rt_btw_str_arm64(mut a, "+0x", "rt_btw_hx");
+  // the hex digits, built right-to-left at [sp+31] down: the
+  // nibble rides lsr/lsl/sub (no AND-imm seat needed)
+  mn_add_imm(mut a, 10, 31, 31);
+  mn_movz(mut a, 13, 0);
+  a.label("rt_fr_hx");
+  mn_lsr_x_imm(mut a, 11, 9, 4);
+  mn_lsl_x_imm(mut a, 12, 11, 4);
+  mn_sub_x(mut a, 26, 9, 12);
+  mn_subs_imm(mut a, 31, 26, 10);
+  mn_bcond(mut a, "rt_fr_dg", 11);
+  mn_add_imm(mut a, 26, 26, 87);
+  mn_b(mut a, "rt_fr_st");
+  a.label("rt_fr_dg");
+  mn_add_imm(mut a, 26, 26, 48);
+  a.label("rt_fr_st");
+  mn_strb_imm(mut a, 26, 10, 0);
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_add_w_imm(mut a, 13, 13, 1);
+  mn_mov_x(mut a, 9, 11);
+  mn_cbnz(mut a, 9, "rt_fr_hx");
+  mn_add_imm(mut a, 1, 10, 1);
+  mn_mov_x(mut a, 2, 13);
+  mn_bl(mut a, "rt_wr");
+  rt_btw_str_arm64(mut a, "\n", "rt_btw_nl");
+  mn_b(mut a, "rt_fr_ret");
+  a.label("rt_fr_unk");
+  rt_btw_str_arm64(mut a, "  ??\n", "rt_btw_uk");
+  a.label("rt_fr_ret");
+  mn_ldr_x30_post(mut a);
+  mn_ret64(mut a);
+}
+// rt.panic(x0 = the raw message, w1 = its len): the unified
+// header, then the walk. The trap seqs BL here, so the walk's
+// FIRST frame is the return address INTO the trapping fn — the
+// trap site itself, named
+pub fn emit_rt_panic_arm64(mut a: Asm, mac: i32) {
+  // the pair: [x29] = the trapping fn's fp, [x29+8] = the trap
+  // site (stp x29,x30,[sp,#-16]! = 0xA9BF7BFD, mov x29,sp =
+  // 0x910003FD — pinned against the system assembler)
+  a.emit32le(2847898621 as u32);
+  a.emit32le(2432697341 as u32);
+  mn_mov_x(mut a, 19, 0);
+  mn_mov_x(mut a, 20, 1);
+  rt_btw_str_arm64(mut a, "panic: ", "rt_pp_p");
+  mn_mov_x(mut a, 1, 19);
+  mn_mov_x(mut a, 2, 20);
+  mn_bl(mut a, "rt_wr");
+  rt_btw_str_arm64(mut a, "\n", "rt_pp_n");
+  // tail into the walk: fp = the own pair, first frame = none
+  mn_mov_x(mut a, 0, 29);
+  mn_mov_x(mut a, 1, 31);
+  mn_b(mut a, "fn_rt.btw");
+}
+// rt.sig(x0 = sig, x1 = siginfo, x2 = ucontext): the SIGILL/
+// SIGTRAP handler. The interrupted fp and pc ride the signal
+// frame (the per-OS offsets pinned above); the FIRST printed
+// frame is the trap site itself, the walk starts at the
+// interrupted fn's own pair
+pub fn emit_rt_sig_arm64(mut a: Asm, mac: i32) {
+  if mac == 1 {
+    // darwin: the mcontext pointer at ucontext+48, fp at
+    // mcontext+248, pc at mcontext+272 (probe-pinned)
+    mn_ldr_x_imm(mut a, 9, 2, 48);
+    mn_ldr_x_imm(mut a, 10, 9, 248);
+    mn_ldr_x_imm(mut a, 11, 9, 272);
+  } else {
+    // linux: uc_mcontext embedded at +176 (the sigcontext's
+    // 16-alignment), fp = regs[29] at +176+240, pc at +176+264
+    mn_ldr_x_imm(mut a, 10, 2, 416);
+    mn_ldr_x_imm(mut a, 11, 2, 440);
+  }
+  rt_btw_str_arm64(mut a, "panic: unreachable trap\n", "rt_sg_h");
+  mn_mov_x(mut a, 0, 10);
+  mn_mov_x(mut a, 1, 11);
+  mn_b(mut a, "fn_rt.btw");
+}
+// k.sigaction(x0 = sig, x1 = act, x2 = oldact) — the sigaction
+// syscall seat (the NATRUN arc's own pattern, the k.exec
+// family's twin): the args pass straight through, only the
+// syscall seat differs. linux rides rt_sigaction(134 — the
+// asm-generic number; the 139 here was pwrite64, so the trap
+// handler never installed and the first SIGILL died uncaught,
+// found 2026-11-04 by stracing the ELF road's exec) with
+// sigsetsize 8 in x3; darwin rides sigaction(46) with the BSD
+// error law (negate under C — the k.fork seat's own shape)
+pub fn emit_ksigaction_arm64(mut a: Asm, mac: i32) {
+  if mac == 1 {
+    mn_movz(mut a, 16, 46);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_bcond(mut a, "rt_ksa_e", 2);
+    mn_ret64(mut a);
+    a.label("rt_ksa_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+  } else {
+    mn_movz(mut a, 3, 8);
+    mn_movz(mut a, 8, 134);
+    mn_svc(mut a, 0);
+    mn_ret64(mut a);
+  }
+}
+struct ExecRowArm64 {
+  nr_exec: i32,
+  nr_wait: i32,
+  nr_chmod: i32,
+  nr_mkdir: i32,
+  nr_unlink: i32,
+  darwin: i32,
+}
+// the mac class-list flag (read by the pt and mac seeds; this
+// leaf home keeps the graph acyclic)
+pub const MAC_FREE_LIST: i32 = 1;

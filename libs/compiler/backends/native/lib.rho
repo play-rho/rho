@@ -271,16 +271,16 @@ pub use rt_arm64.rt_emit_arm64;
 // rows branch on it): 0 keeps the ladder machinery out of the
 // emission (the measured load-path UAF's quarantine), 1 emits
 // the free lists whole
-use rt_arm64.MAC_FREE_LIST;
-pub use rt_arm64.MAC_FREE_LIST;
-use rt_arm64.rt_emit_pt_arm64;
-pub use rt_arm64.rt_emit_pt_arm64;
-use rt_arm64.rt_emit_pt_arm64_seed;
-pub use rt_arm64.rt_emit_pt_arm64_seed;
+use rt_arm64_os.MAC_FREE_LIST;
+pub use rt_arm64_os.MAC_FREE_LIST;
+use rt_arm64_pt.rt_emit_pt_arm64;
+pub use rt_arm64_pt.rt_emit_pt_arm64;
+use rt_arm64_pt.rt_emit_pt_arm64_seed;
+pub use rt_arm64_pt.rt_emit_pt_arm64_seed;
 use rt_arm64.rt_emit_pt_arm64_mac;
 pub use rt_arm64.rt_emit_pt_arm64_mac;
-use rt_arm64.rt_emit_pt_arm64_mac_seed;
-pub use rt_arm64.rt_emit_pt_arm64_mac_seed;
+use rt_arm64_mac.rt_emit_pt_arm64_mac_seed;
+pub use rt_arm64_mac.rt_emit_pt_arm64_mac_seed;
 use rt_arm64.rt_fn_bytes_arm64;
 pub use rt_arm64.rt_fn_bytes_arm64;
 use rt_arm64.rt_fns_bytes_arm64_pool;

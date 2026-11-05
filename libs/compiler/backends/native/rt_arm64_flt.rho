@@ -1,0 +1,556 @@
+// native/rt_arm64_flt.rho — the arm64 float-format tail, cut
+// from rt_arm64.rho (a PURE MOVE): the F3 fix-point sprint, the
+// float byte-appends, the float printer. Calls the numeric
+// family through glue; nothing calls back up.
+// dispatcher (rt_emit_arm64), the print twins (rt_emit_pt_arm64*
+// over the pool/gseed variants + the mac seat), the rt byte
+// extractors (rt_fn_bytes_arm64*), and the module-assembly data
+// structs (GCell, WalkerSlot). Cut from lib.rho at a pure seam
+// (the file-size law's staged repayment; a pure move — the byte
+// pins and both canaries prove the split inert).
+use std.collections.Vec;
+use emit.Asm;
+use iselh.emit_arm64_trap_seq;
+use iselh.emit_arm64_trap_seq_mac;
+use mn.mn_bl;
+use mn.mn_movz;
+use mn.mn_svc;
+use mn.mn_ret64;
+use mn.mn_cmp_reg;
+use mn.mn_bcond;
+use mn.mn_b;
+use mn.mn_ldrb_idx;
+use mn.mn_strb_idx;
+use mn.mn_add_imm;
+use mn.mn_sub_imm;
+use mn.mn_subs_rr;
+use mn.mn_subs_imm;
+use mn.mn_cmp_w_imm;
+use eq_arm64.rt_eq_arm64;
+use eq_arm64.rt_eq_scratch_arm64;
+use eq_arm64.rt_eq_push_arm64;
+use eq_arm64.rt_eq_grow_arm64;
+use eq_arm64.rt_eq_fail_arm64;
+use eq_arm64.rt_eq_memo_find_arm64;
+use eq_arm64.rt_eq_memo_grey_arm64;
+use eq_arm64.rt_eq_memo_grow_arm64;
+use hash_arm64.rt_hash_arm64;
+use hash_arm64.rt_hash_scratch_arm64;
+use hash_arm64.rt_h_push_arm64;
+use hash_arm64.rt_h_grow_arm64;
+use hash_arm64.rt_hash_memo_find_arm64;
+use hash_arm64.rt_hash_memo_grey_arm64;
+use hash_arm64.rt_hash_memo_grow_arm64;
+use hash_arm64.rt_h_acc_load_arm64;
+use hash_arm64.rt_h_acc_store_arm64;
+use statics.rt_gload_arm64;
+use statics.rt_gstore_arm64;
+use statics.rt_gstore32_arm64;
+use statics.rt_gload_f_arm64;
+use statics.rt_gstore_f_arm64;
+use fnv.emit_fnvs_arm64;
+use fnv.emit_fnvstr_arm64;
+use mn.mn_ldr_x;
+use mn.mn_str_x;
+use mn.mn_ldr_x_imm;
+use mn.mn_str_x_imm;
+use mn.mn_blr;
+use mn.mn_str_x30_pre;
+use mn.mn_stp_x30_x19_pre;
+use mn.mn_ldr_x30_post;
+use mn.mn_ldp_x30_x19_post;
+use mn.mn_ldr_w;
+use mn.mn_str_w;
+use mn.mn_ldr_w_imm;
+use mn.mn_str_w_imm;
+use mn.mn_add_w_imm;
+use mn.mn_sub_w_imm;
+use mn.mn_ldrsw_imm;
+use mn.mn_ldr_x_lsl3;
+use mn.mn_cbnz;
+use mn.mn_ldr_w_lsl2;
+use mn.mn_str_w_lsl2;
+use mn.mn_madd;
+use mn.mn_lsr_x_imm;
+use mn.mn_lsr_w_imm;
+use mn.mn_lsl_x_imm;
+use mn.mn_lsl_x_reg;
+use mn.mn_orr_x;
+use mn.mn_movn_x;
+use mn.mn_fmov_x_d;
+use mn.mn_strb_imm;
+use mn.mn_bic;
+use mn.mn_add_rr;
+use mn.mn_sub_x;
+use mn.mn_udiv;
+use mn.mn_msub;
+use mn.mn_cbz;
+use mn.mn_movk_hw;
+use mn.mn_movk16;
+use mn.mn_mov_x;
+use rt_arm64_num.emit_nbapp_tail_arm64;
+pub fn emit_nflt_sprint_fix_arm64(mut a: Asm, pfx: string) {
+  // the save block (the sprint's own): x19/20/21 at [sp+0/8/16],
+  // x30 at [sp+32], then the 1248-byte work frame
+  mn_str_x30_pre(mut a);
+  mn_sub_imm(mut a, 31, 31, 32);
+  mn_str_x_imm(mut a, 19, 31, 0);
+  mn_str_x_imm(mut a, 20, 31, 8);
+  mn_str_x_imm(mut a, 21, 31, 16);
+  mn_sub_imm(mut a, 31, 31, 1248);
+  // park prec (the +56 WORD) and out BEFORE the zero loop
+  mn_str_w_imm(mut a, 1, 31, 56);
+  mn_str_x_imm(mut a, 0, 31, 40);
+  // zero [sp+60, sp+396): xzr over 42 qwords
+  mn_add_imm(mut a, 9, 31, 60);
+  mn_movz(mut a, 10, 42);
+  a.label(pfx + "_z");
+  mn_str_x_imm(mut a, 31, 9, 0);
+  mn_add_imm(mut a, 9, 9, 8);
+  mn_sub_w_imm(mut a, 10, 10, 1);
+  mn_cbnz(mut a, 10, pfx + "_z");
+  // the bits: x0 = d0's raw pattern
+  mn_fmov_x_d(mut a, 0, 0);
+  // sign park (x9 = bits >> 63)
+  mn_lsr_x_imm(mut a, 9, 0, 63);
+  mn_str_x_imm(mut a, 9, 31, 0);
+  // m in x10 (low 52), expfield in x11 (sign dropped, 11 kept)
+  mn_lsl_x_imm(mut a, 10, 0, 12);
+  mn_lsr_x_imm(mut a, 10, 10, 12);
+  mn_lsl_x_imm(mut a, 11, 0, 1);
+  mn_lsr_x_imm(mut a, 11, 11, 53);
+  // exp all-ones -> nan (frac!=0, NO sign) / inf
+  mn_movz(mut a, 13, 2047);
+  mn_cmp_reg(mut a, 11, 13);
+  mn_bcond(mut a, pfx + "_nx", 1);
+  mn_cbz(mut a, 10, pfx + "_inf");
+  mn_ldr_x_imm(mut a, 20, 31, 40);
+  mn_movz(mut a, 14, 110);
+  mn_strb_imm(mut a, 14, 20, 0);
+  mn_movz(mut a, 14, 97);
+  mn_strb_imm(mut a, 14, 20, 1);
+  mn_movz(mut a, 14, 110);
+  mn_strb_imm(mut a, 14, 20, 2);
+  mn_movz(mut a, 0, 3);
+  mn_b(mut a, pfx + "_ep");
+  a.label(pfx + "_inf");
+  mn_ldr_x_imm(mut a, 20, 31, 40);
+  mn_ldr_x_imm(mut a, 9, 31, 0);
+  mn_cbz(mut a, 9, pfx + "_ip");
+  mn_movz(mut a, 14, 45);
+  mn_strb_imm(mut a, 14, 20, 0);
+  mn_movz(mut a, 14, 105);
+  mn_strb_imm(mut a, 14, 20, 1);
+  mn_movz(mut a, 14, 110);
+  mn_strb_imm(mut a, 14, 20, 2);
+  mn_movz(mut a, 14, 102);
+  mn_strb_imm(mut a, 14, 20, 3);
+  mn_movz(mut a, 0, 4);
+  mn_b(mut a, pfx + "_ep");
+  a.label(pfx + "_ip");
+  mn_movz(mut a, 14, 105);
+  mn_strb_imm(mut a, 14, 20, 0);
+  mn_movz(mut a, 14, 110);
+  mn_strb_imm(mut a, 14, 20, 1);
+  mn_movz(mut a, 14, 102);
+  mn_strb_imm(mut a, 14, 20, 2);
+  mn_movz(mut a, 0, 3);
+  mn_b(mut a, pfx + "_ep");
+  a.label(pfx + "_nx");
+  // zero -> [-]0[.prec zeros] (the -0.0 sign kept)
+  mn_cbnz(mut a, 10, pfx + "_dc");
+  mn_cbnz(mut a, 11, pfx + "_dc");
+  mn_ldr_x_imm(mut a, 20, 31, 40);
+  mn_mov_x(mut a, 21, 20);
+  mn_ldr_x_imm(mut a, 9, 31, 0);
+  mn_cbz(mut a, 9, pfx + "_zn");
+  mn_movz(mut a, 14, 45);
+  mn_strb_imm(mut a, 14, 21, 0);
+  mn_add_imm(mut a, 21, 21, 1);
+  a.label(pfx + "_zn");
+  mn_movz(mut a, 14, 48);
+  mn_strb_imm(mut a, 14, 21, 0);
+  mn_add_imm(mut a, 21, 21, 1);
+  mn_ldr_w_imm(mut a, 9, 31, 56);
+  mn_cbz(mut a, 9, pfx + "_zf");
+  mn_movz(mut a, 14, 46);
+  mn_strb_imm(mut a, 14, 21, 0);
+  mn_add_imm(mut a, 21, 21, 1);
+  a.label(pfx + "_zz");
+  mn_movz(mut a, 14, 48);
+  mn_strb_imm(mut a, 14, 21, 0);
+  mn_add_imm(mut a, 21, 21, 1);
+  mn_sub_imm(mut a, 9, 9, 1);
+  mn_cbnz(mut a, 9, pfx + "_zz");
+  a.label(pfx + "_zf");
+  mn_sub_x(mut a, 0, 21, 20);
+  mn_b(mut a, pfx + "_ep");
+  // decompose: subnormal keeps m, E=-1074 (movn's ~1073);
+  // normal ORs the implicit bit, E=expfield-1075
+  a.label(pfx + "_dc");
+  mn_cbnz(mut a, 11, pfx + "_nm");
+  mn_mov_x(mut a, 8, 10);
+  mn_movn_x(mut a, 9, 1073);
+  mn_b(mut a, pfx + "_nz");
+  a.label(pfx + "_nm");
+  mn_movz(mut a, 13, 1);
+  mn_lsl_x_imm(mut a, 13, 13, 52);
+  mn_orr_x(mut a, 10, 10, 13);
+  mn_mov_x(mut a, 8, 10);
+  mn_mov_x(mut a, 9, 11);
+  mn_movz(mut a, 13, 1075);
+  mn_sub_x(mut a, 9, 9, 13);
+  // normalize m odd: bit 0 via <<63 >>63 (no AND helper needed)
+  a.label(pfx + "_nz");
+  mn_movz(mut a, 13, 1);
+  a.label(pfx + "_nl");
+  mn_lsl_x_imm(mut a, 14, 8, 63);
+  mn_lsr_x_imm(mut a, 14, 14, 63);
+  mn_cbnz(mut a, 14, pfx + "_nd");
+  mn_lsr_x_imm(mut a, 8, 8, 1);
+  mn_add_imm(mut a, 9, 9, 1);
+  mn_b(mut a, pfx + "_nl");
+  a.label(pfx + "_nd");
+  mn_str_x_imm(mut a, 8, 31, 24);
+  mn_str_x_imm(mut a, 9, 31, 32);
+  // R = m
+  mn_add_imm(mut a, 0, 31, 64);
+  mn_mov_x(mut a, 1, 8);
+  mn_bl(mut a, "fn_bn_set64");
+  // E-1 >= 0: R <<= E, S = 1; else R <<= 1, S = 1 << (1-E)
+  mn_ldr_x_imm(mut a, 11, 31, 32);
+  mn_movz(mut a, 13, 1);
+  mn_sub_x(mut a, 11, 11, 13);
+  mn_lsr_x_imm(mut a, 14, 11, 63);
+  mn_cbnz(mut a, 14, pfx + "_eln");
+  mn_add_imm(mut a, 0, 31, 64);
+  mn_ldr_x_imm(mut a, 1, 31, 32);
+  mn_bl(mut a, "fn_bn_shl");
+  mn_add_imm(mut a, 0, 31, 232);
+  mn_movz(mut a, 1, 1);
+  mn_bl(mut a, "fn_bn_set64");
+  mn_b(mut a, pfx + "_rs");
+  a.label(pfx + "_eln");
+  mn_add_imm(mut a, 0, 31, 64);
+  mn_movz(mut a, 1, 1);
+  mn_bl(mut a, "fn_bn_shl");
+  mn_add_imm(mut a, 0, 31, 232);
+  mn_movz(mut a, 1, 1);
+  mn_bl(mut a, "fn_bn_set64");
+  mn_ldr_x_imm(mut a, 1, 31, 32);
+  mn_movz(mut a, 13, 1);
+  mn_sub_x(mut a, 1, 13, 1);
+  mn_add_imm(mut a, 0, 31, 232);
+  mn_bl(mut a, "fn_bn_shl");
+  // X scaling: while cmp(R,S) >= 0: S *= 10, X++
+  a.label(pfx + "_rs");
+  mn_movz(mut a, 9, 0);
+  mn_str_x_imm(mut a, 9, 31, 8);
+  a.label(pfx + "_xs");
+  mn_add_imm(mut a, 0, 31, 64);
+  mn_add_imm(mut a, 1, 31, 232);
+  mn_bl(mut a, "fn_bn_cmp");
+  mn_subs_imm(mut a, 31, 0, 0);
+  mn_bcond(mut a, pfx + "_xb", 10);
+  mn_b(mut a, pfx + "_xd");
+  a.label(pfx + "_xb");
+  mn_add_imm(mut a, 0, 31, 232);
+  mn_bl(mut a, "fn_bn_mul10");
+  mn_ldr_x_imm(mut a, 9, 31, 8);
+  mn_add_imm(mut a, 9, 9, 1);
+  mn_str_x_imm(mut a, 9, 31, 8);
+  mn_b(mut a, pfx + "_xs");
+  // skip leading zero fractional digits (X counts them down)
+  a.label(pfx + "_xd");
+  mn_add_imm(mut a, 0, 31, 64);
+  mn_add_imm(mut a, 1, 31, 232);
+  mn_bl(mut a, "fn_bn_digstep");
+  mn_cbnz(mut a, 0, pfx + "_d0");
+  mn_ldr_x_imm(mut a, 9, 31, 8);
+  mn_sub_imm(mut a, 9, 9, 1);
+  mn_str_x_imm(mut a, 9, 31, 8);
+  mn_b(mut a, pfx + "_xd");
+  a.label(pfx + "_d0");
+  mn_add_imm(mut a, 19, 31, 400);
+  mn_strb_idx(mut a, 0, 19, 31);
+  mn_movz(mut a, 9, 1);
+  mn_str_x_imm(mut a, 9, 31, 16);
+  // needed = X + prec + 1 (parked +24); the walk runs iff
+  // needed >= 2 (X can be negative — GE covers both signs)
+  mn_ldr_x_imm(mut a, 9, 31, 8);
+  mn_ldr_w_imm(mut a, 10, 31, 56);
+  mn_add_rr(mut a, 9, 9, 10);
+  mn_add_imm(mut a, 9, 9, 1);
+  mn_str_x_imm(mut a, 9, 31, 24);
+  mn_subs_imm(mut a, 31, 9, 2);
+  mn_bcond(mut a, pfx + "_nw", 10);
+  mn_b(mut a, pfx + "_gg");
+  a.label(pfx + "_nw");
+  mn_movz(mut a, 9, 1);
+  mn_str_x_imm(mut a, 9, 31, 48);
+  // while i <u needed: digstep, dig[i], i++
+  a.label(pfx + "_dl");
+  mn_ldr_x_imm(mut a, 9, 31, 24);
+  mn_ldr_x_imm(mut a, 10, 31, 48);
+  mn_cmp_reg(mut a, 9, 10);
+  mn_bcond(mut a, pfx + "_db", 8);
+  mn_b(mut a, pfx + "_dn");
+  a.label(pfx + "_db");
+  mn_add_imm(mut a, 0, 31, 64);
+  mn_add_imm(mut a, 1, 31, 232);
+  mn_bl(mut a, "fn_bn_digstep");
+  mn_ldr_x_imm(mut a, 10, 31, 48);
+  mn_strb_idx(mut a, 0, 19, 10);
+  mn_ldr_x_imm(mut a, 9, 31, 48);
+  mn_add_imm(mut a, 9, 9, 1);
+  mn_str_x_imm(mut a, 9, 31, 48);
+  mn_b(mut a, pfx + "_dl");
+  a.label(pfx + "_dn");
+  mn_ldr_x_imm(mut a, 9, 31, 24);
+  mn_str_x_imm(mut a, 9, 31, 16);
+  // idx = X + prec (parked +32); guard = (0 <= idx < n) ? dig[idx] : 0
+  a.label(pfx + "_gg");
+  mn_ldr_x_imm(mut a, 11, 31, 8);
+  mn_ldr_w_imm(mut a, 10, 31, 56);
+  mn_add_rr(mut a, 11, 11, 10);
+  mn_str_x_imm(mut a, 11, 31, 32);
+  mn_movz(mut a, 0, 0);
+  mn_lsr_x_imm(mut a, 14, 11, 63);
+  mn_cbnz(mut a, 14, pfx + "_gd");
+  mn_ldr_x_imm(mut a, 9, 31, 16);
+  mn_cmp_reg(mut a, 9, 11);
+  mn_bcond(mut a, pfx + "_gl", 8);
+  mn_b(mut a, pfx + "_gd");
+  a.label(pfx + "_gl");
+  mn_ldrb_idx(mut a, 0, 19, 11);
+  a.label(pfx + "_gd");
+  // half-even: g>5 || (g==5 && (R!=0 || (idx>=1 && dig[idx-1]&1)))
+  mn_movz(mut a, 13, 5);
+  mn_cmp_reg(mut a, 0, 13);
+  mn_bcond(mut a, pfx + "_up", 8);
+  mn_bcond(mut a, pfx + "_nu", 1);
+  mn_add_imm(mut a, 0, 31, 64);
+  mn_bl(mut a, "fn_bn_is_zero");
+  mn_cbnz(mut a, 0, pfx + "_te");
+  mn_b(mut a, pfx + "_up");
+  a.label(pfx + "_te");
+  mn_ldr_x_imm(mut a, 11, 31, 32);
+  mn_sub_imm(mut a, 2, 11, 1);
+  mn_lsr_x_imm(mut a, 14, 2, 63);
+  mn_cbnz(mut a, 14, pfx + "_nu");
+  mn_ldrb_idx(mut a, 0, 19, 2);
+  mn_lsl_x_imm(mut a, 0, 0, 63);
+  mn_lsr_x_imm(mut a, 0, 0, 63);
+  mn_cbz(mut a, 0, pfx + "_nu");
+  a.label(pfx + "_up");
+  mn_movz(mut a, 0, 1);
+  mn_b(mut a, pfx + "_upark");
+  a.label(pfx + "_nu");
+  mn_movz(mut a, 0, 0);
+  a.label(pfx + "_upark");
+  mn_str_x_imm(mut a, 0, 31, 24);
+  // intc = max(X, 1) (parked +32; X-1's sign picks); x10 = total
+  mn_ldr_x_imm(mut a, 10, 31, 8);
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_lsr_x_imm(mut a, 14, 10, 63);
+  mn_cbnz(mut a, 14, pfx + "_i0");
+  mn_ldr_x_imm(mut a, 10, 31, 8);
+  mn_b(mut a, pfx + "_i1");
+  a.label(pfx + "_i0");
+  mn_movz(mut a, 10, 1);
+  a.label(pfx + "_i1");
+  mn_str_x_imm(mut a, 10, 31, 32);
+  mn_ldr_w_imm(mut a, 9, 31, 56);
+  mn_add_rr(mut a, 10, 10, 9);
+  // A[k] = dig[t], t = X - intc + k, zeros outside [0, n)
+  mn_movz(mut a, 0, 0);
+  a.label(pfx + "_fl");
+  mn_cmp_reg(mut a, 10, 0);
+  mn_bcond(mut a, pfx + "_fb", 8);
+  mn_b(mut a, pfx + "_fd");
+  a.label(pfx + "_fb");
+  mn_ldr_x_imm(mut a, 8, 31, 8);
+  mn_ldr_x_imm(mut a, 9, 31, 32);
+  mn_sub_x(mut a, 8, 8, 9);
+  mn_add_rr(mut a, 8, 8, 0);
+  mn_movz(mut a, 9, 0);
+  mn_lsr_x_imm(mut a, 14, 8, 63);
+  mn_cbnz(mut a, 14, pfx + "_fz");
+  mn_ldr_x_imm(mut a, 11, 31, 16);
+  mn_cmp_reg(mut a, 11, 8);
+  mn_bcond(mut a, pfx + "_fq", 8);
+  mn_b(mut a, pfx + "_fz");
+  a.label(pfx + "_fq");
+  mn_ldrb_idx(mut a, 9, 19, 8);
+  a.label(pfx + "_fz");
+  mn_add_imm(mut a, 14, 31, 816);
+  mn_strb_idx(mut a, 9, 14, 0);
+  mn_add_imm(mut a, 0, 0, 1);
+  mn_b(mut a, pfx + "_fl");
+  // the 9-carry chain from total-1 down; the flag RESETS here —
+  // a chain that stops on a digit parks 0, only the full-window
+  // walk-off rewrites 1 (the amd64 twin's phantom-'1' lesson)
+  a.label(pfx + "_fd");
+  mn_ldr_x_imm(mut a, 0, 31, 24);
+  mn_cbz(mut a, 0, pfx + "_fm");
+  mn_movz(mut a, 9, 0);
+  mn_str_x_imm(mut a, 9, 31, 24);
+  mn_sub_imm(mut a, 10, 10, 1);
+  a.label(pfx + "_cl");
+  mn_add_imm(mut a, 14, 31, 816);
+  mn_ldrb_idx(mut a, 8, 14, 10);
+  mn_movz(mut a, 13, 9);
+  mn_cmp_reg(mut a, 8, 13);
+  mn_bcond(mut a, pfx + "_cz", 1);
+  mn_movz(mut a, 9, 0);
+  mn_strb_idx(mut a, 9, 14, 10);
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_lsr_x_imm(mut a, 14, 10, 63);
+  mn_cbz(mut a, 14, pfx + "_cl");
+  mn_movz(mut a, 9, 1);
+  mn_str_x_imm(mut a, 9, 31, 24);
+  mn_b(mut a, pfx + "_fm");
+  a.label(pfx + "_cz");
+  mn_add_imm(mut a, 8, 8, 1);
+  mn_strb_idx(mut a, 8, 14, 10);
+  // render: [-] [carry '1'] intc digits [. prec digits]
+  a.label(pfx + "_fm");
+  mn_ldr_x_imm(mut a, 20, 31, 40);
+  mn_mov_x(mut a, 21, 20);
+  mn_ldr_x_imm(mut a, 9, 31, 0);
+  mn_cbz(mut a, 9, pfx + "_ns");
+  mn_movz(mut a, 14, 45);
+  mn_strb_imm(mut a, 14, 21, 0);
+  mn_add_imm(mut a, 21, 21, 1);
+  a.label(pfx + "_ns");
+  mn_ldr_x_imm(mut a, 9, 31, 24);
+  mn_cbz(mut a, 9, pfx + "_i0r");
+  mn_movz(mut a, 14, 49);
+  mn_strb_imm(mut a, 14, 21, 0);
+  mn_add_imm(mut a, 21, 21, 1);
+  a.label(pfx + "_i0r");
+  mn_movz(mut a, 1, 0);
+  a.label(pfx + "_il");
+  mn_ldr_x_imm(mut a, 9, 31, 32);
+  mn_cmp_reg(mut a, 9, 1);
+  mn_bcond(mut a, pfx + "_ib", 8);
+  mn_b(mut a, pfx + "_pi");
+  a.label(pfx + "_ib");
+  mn_add_imm(mut a, 14, 31, 816);
+  mn_ldrb_idx(mut a, 8, 14, 1);
+  mn_add_imm(mut a, 8, 8, 48);
+  mn_strb_imm(mut a, 8, 21, 0);
+  mn_add_imm(mut a, 21, 21, 1);
+  mn_add_imm(mut a, 1, 1, 1);
+  mn_b(mut a, pfx + "_il");
+  a.label(pfx + "_pi");
+  mn_ldr_w_imm(mut a, 9, 31, 56);
+  mn_cbz(mut a, 9, pfx + "_fin");
+  mn_movz(mut a, 14, 46);
+  mn_strb_imm(mut a, 14, 21, 0);
+  mn_add_imm(mut a, 21, 21, 1);
+  mn_movz(mut a, 1, 0);
+  a.label(pfx + "_pl");
+  mn_ldr_w_imm(mut a, 9, 31, 56);
+  mn_cmp_reg(mut a, 9, 1);
+  mn_bcond(mut a, pfx + "_pb", 8);
+  mn_b(mut a, pfx + "_fin");
+  a.label(pfx + "_pb");
+  mn_ldr_x_imm(mut a, 10, 31, 32);
+  mn_add_rr(mut a, 2, 10, 1);
+  mn_add_imm(mut a, 14, 31, 816);
+  mn_ldrb_idx(mut a, 8, 14, 2);
+  mn_add_imm(mut a, 8, 8, 48);
+  mn_strb_imm(mut a, 8, 21, 0);
+  mn_add_imm(mut a, 21, 21, 1);
+  mn_add_imm(mut a, 1, 1, 1);
+  mn_b(mut a, pfx + "_pl");
+  a.label(pfx + "_fin");
+  mn_sub_x(mut a, 0, 21, 20);
+  a.label(pfx + "_ep");
+  mn_add_imm(mut a, 31, 31, 1248);
+  mn_ldr_x_imm(mut a, 21, 31, 16);
+  mn_ldr_x_imm(mut a, 20, 31, 8);
+  mn_ldr_x_imm(mut a, 19, 31, 0);
+  mn_ldr_x_imm(mut a, 30, 31, 32);
+  mn_add_imm(mut a, 31, 31, 48);
+  mn_ret64(mut a);
+}
+// F3: the float composite append core (arm64) — nb_appflt(x0=
+// sb0, x1=sbl, d0=v, x2=prec, x3=width, x4=zalign) -> k.append's
+// return; the amd64 twin's exact law: prec >= 0 rides
+// nflt_sprint_fix, a negative prec the bare {} hole
+// (nflt_sprint). The render lands at the frame top (out =
+// sp+1104, 416 bytes), the pads reach down at most the 1024
+// width cap (bottom >= sp+80, above every park at [sp+0..40)),
+// the parks ride the frame bottom (the render BLs clobber the
+// caller-saved file — d0 alone rides through), and the shared
+// tail (frame 1520, 16-aligned under the x30 pre-store) does
+// the pad/zfill/emit. sbl's park at [sp+8] is the tail's own
+// read seat; sb0 reloads into x8 after the render
+pub fn emit_nbappflt_arm64(mut a: Asm, pfx: string) {
+  mn_str_x30_pre(mut a);
+  mn_sub_imm(mut a, 31, 31, 1520);
+  // the parks: sb0, sbl, prec, width, zalign
+  mn_str_x_imm(mut a, 0, 31, 0);
+  mn_str_x_imm(mut a, 1, 31, 8);
+  mn_str_x_imm(mut a, 2, 31, 16);
+  mn_str_x_imm(mut a, 3, 31, 24);
+  mn_str_x_imm(mut a, 4, 31, 32);
+  // prec >= 0 -> fix(v, prec, out); else sprint(v, out)
+  mn_ldr_x_imm(mut a, 9, 31, 16);
+  mn_lsr_x_imm(mut a, 14, 9, 63);
+  mn_cbnz(mut a, 14, pfx + "_sp0");
+  mn_ldr_x_imm(mut a, 1, 31, 16);
+  mn_add_imm(mut a, 0, 31, 1104);
+  mn_bl(mut a, "fn_nflt_sprint_fix");
+  mn_b(mut a, pfx + "_dn");
+  a.label(pfx + "_sp0");
+  mn_add_imm(mut a, 0, 31, 1104);
+  mn_bl(mut a, "fn_nflt_sprint");
+  a.label(pfx + "_dn");
+  // the tail's entry contract: x0=P, x9=L, x3=width, x4=zalign,
+  // x8=sb0, sbl at [sp+8] (already seated)
+  mn_mov_x(mut a, 9, 0);
+  mn_add_imm(mut a, 0, 31, 1104);
+  mn_ldr_x_imm(mut a, 3, 31, 24);
+  mn_ldr_x_imm(mut a, 4, 31, 32);
+  mn_ldr_x_imm(mut a, 8, 31, 0);
+  emit_nbapp_tail_arm64(mut a, pfx, 1520, false);
+}
+// F3: the float print core (arm64) — nflt_print(x0=fd, d0=v,
+// x1=prec, x2=width, x3=zalign): the printf/eprintf lane's
+// float hole — the same render and pad law, the emit one
+// nwrite(fd, P, total) (the tail's print mode; x8 = fd seated
+// at the tail's entry). fd parks at [sp+0]; prec < 0 is the
+// bare hole, exactly the composite's law
+pub fn emit_nfltp_arm64(mut a: Asm, pfx: string) {
+  mn_str_x30_pre(mut a);
+  mn_sub_imm(mut a, 31, 31, 1520);
+  // the parks: fd, prec, width, zalign
+  mn_str_x_imm(mut a, 0, 31, 0);
+  mn_str_x_imm(mut a, 1, 31, 16);
+  mn_str_x_imm(mut a, 2, 31, 24);
+  mn_str_x_imm(mut a, 3, 31, 32);
+  mn_ldr_x_imm(mut a, 9, 31, 16);
+  mn_lsr_x_imm(mut a, 14, 9, 63);
+  mn_cbnz(mut a, 14, pfx + "_sp0");
+  mn_ldr_x_imm(mut a, 1, 31, 16);
+  mn_add_imm(mut a, 0, 31, 1104);
+  mn_bl(mut a, "fn_nflt_sprint_fix");
+  mn_b(mut a, pfx + "_dn");
+  a.label(pfx + "_sp0");
+  mn_add_imm(mut a, 0, 31, 1104);
+  mn_bl(mut a, "fn_nflt_sprint");
+  a.label(pfx + "_dn");
+  mn_mov_x(mut a, 9, 0);
+  mn_add_imm(mut a, 0, 31, 1104);
+  mn_ldr_x_imm(mut a, 3, 31, 24);
+  mn_ldr_x_imm(mut a, 4, 31, 32);
+  mn_ldr_x_imm(mut a, 8, 31, 0);
+  emit_nbapp_tail_arm64(mut a, pfx, 1520, true);
+}
+// R3: k.io_open(path=x0, len=x1, write=x2) -> fd — the amd64
+// twin: cap 4096 (x9 the compare scratch), the byte copy onto a
+// 4104-byte window (4095+9 chunks — imm12's law), NUL, then
+// openat(AT_FDCWD, buf, 577 : 0, 0644)

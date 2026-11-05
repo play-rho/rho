@@ -1,0 +1,1506 @@
+// native/rt_arm64_mac.rho — the arm64 mac lane, cut from
+// rt_arm64.rho (a PURE MOVE, private fns gaining pub at the
+// cut): the mac class table (mac_class_at + MAC_FREE_LIST) and
+// the mac runtime seed (rt_emit_pt_arm64_mac_seed) that emits
+// the OS rows beside it. Calls num/flt/os and the pt dispatcher
+// through glue; never the other way (the no-cycle law).
+// dispatcher (rt_emit_arm64), the print twins (rt_emit_pt_arm64*
+// over the pool/gseed variants + the mac seat), the rt byte
+// extractors (rt_fn_bytes_arm64*), and the module-assembly data
+// structs (GCell, WalkerSlot). Cut from lib.rho at a pure seam
+// (the file-size law's staged repayment; a pure move — the byte
+// pins and both canaries prove the split inert).
+use rt_arm64_os.MAC_FREE_LIST;
+use std.collections.Vec;
+use emit.Asm;
+use iselh.emit_arm64_trap_seq;
+use iselh.emit_arm64_trap_seq_mac;
+use mn.mn_bl;
+use mn.mn_movz;
+use mn.mn_svc;
+use mn.mn_ret64;
+use mn.mn_cmp_reg;
+use mn.mn_bcond;
+use mn.mn_b;
+use mn.mn_ldrb_idx;
+use mn.mn_strb_idx;
+use mn.mn_add_imm;
+use mn.mn_sub_imm;
+use mn.mn_subs_rr;
+use mn.mn_subs_imm;
+use mn.mn_cmp_w_imm;
+use eq_arm64.rt_eq_arm64;
+use eq_arm64.rt_eq_scratch_arm64;
+use eq_arm64.rt_eq_push_arm64;
+use eq_arm64.rt_eq_grow_arm64;
+use eq_arm64.rt_eq_fail_arm64;
+use eq_arm64.rt_eq_memo_find_arm64;
+use eq_arm64.rt_eq_memo_grey_arm64;
+use eq_arm64.rt_eq_memo_grow_arm64;
+use hash_arm64.rt_hash_arm64;
+use hash_arm64.rt_hash_scratch_arm64;
+use hash_arm64.rt_h_push_arm64;
+use hash_arm64.rt_h_grow_arm64;
+use hash_arm64.rt_hash_memo_find_arm64;
+use hash_arm64.rt_hash_memo_grey_arm64;
+use hash_arm64.rt_hash_memo_grow_arm64;
+use hash_arm64.rt_h_acc_load_arm64;
+use hash_arm64.rt_h_acc_store_arm64;
+use statics.rt_gload_arm64;
+use statics.rt_gstore_arm64;
+use statics.rt_gstore32_arm64;
+use statics.rt_gload_f_arm64;
+use statics.rt_gstore_f_arm64;
+use fnv.emit_fnvs_arm64;
+use fnv.emit_fnvstr_arm64;
+use mn.mn_ldr_x;
+use mn.mn_str_x;
+use mn.mn_ldr_x_imm;
+use mn.mn_str_x_imm;
+use mn.mn_blr;
+use mn.mn_str_x30_pre;
+use mn.mn_stp_x30_x19_pre;
+use mn.mn_ldr_x30_post;
+use mn.mn_ldp_x30_x19_post;
+use mn.mn_ldr_w;
+use mn.mn_str_w;
+use mn.mn_ldr_w_imm;
+use mn.mn_str_w_imm;
+use mn.mn_add_w_imm;
+use mn.mn_sub_w_imm;
+use mn.mn_ldrsw_imm;
+use mn.mn_ldr_x_lsl3;
+use mn.mn_cbnz;
+use mn.mn_ldr_w_lsl2;
+use mn.mn_str_w_lsl2;
+use mn.mn_madd;
+use mn.mn_lsr_x_imm;
+use mn.mn_lsr_w_imm;
+use mn.mn_lsl_x_imm;
+use mn.mn_lsl_x_reg;
+use mn.mn_orr_x;
+use mn.mn_movn_x;
+use mn.mn_fmov_x_d;
+use mn.mn_strb_imm;
+use mn.mn_bic;
+use mn.mn_add_rr;
+use mn.mn_sub_x;
+use mn.mn_udiv;
+use mn.mn_msub;
+use mn.mn_cbz;
+use mn.mn_movk_hw;
+use mn.mn_movk16;
+use mn.mn_mov_x;
+use rt_arm64_num.emit_bn_cmp_arm64;
+use rt_arm64_num.emit_bn_digstep_arm64;
+use rt_arm64_num.emit_bn_is_zero_arm64;
+use rt_arm64_num.emit_bn_mul10_arm64;
+use rt_arm64_num.emit_bn_set64_arm64;
+use rt_arm64_num.emit_bn_shl_arm64;
+use rt_arm64_num.emit_bn_sub_arm64;
+use rt_arm64_num.emit_nbapp_arm64;
+use rt_arm64_num.emit_nbappb_arm64;
+use rt_arm64_num.emit_nbappbool_arm64;
+use rt_arm64_num.emit_nbpads_arm64;
+use rt_arm64_num.emit_ndig_arm64;
+use rt_arm64_num.emit_ndigb_arm64;
+use rt_arm64_num.emit_nflt_sprint_arm64;
+use rt_arm64_num.emit_npad_arm64;
+use rt_arm64_num.emit_p64z_arm64;
+use rt_arm64_num.emit_pbits_arm64;
+use rt_arm64_num.emit_pbitsz_arm64;
+use rt_arm64_num.emit_pi64_arm64;
+use rt_arm64_num.emit_pu64_arm64;
+use rt_arm64_flt.emit_nbappflt_arm64;
+use rt_arm64_flt.emit_nflt_sprint_fix_arm64;
+use rt_arm64_flt.emit_nfltp_arm64;
+use rt_arm64_os.emit_chmod_arm64;
+use rt_arm64_os.emit_exec_arm64;
+use rt_arm64_os.emit_kcopy_arm64;
+use rt_arm64_os.emit_ksigaction_arm64;
+use rt_arm64_os.emit_mkdir_arm64;
+use rt_arm64_os.emit_rt_btw_arm64;
+use rt_arm64_os.emit_rt_panic_arm64;
+use rt_arm64_os.emit_rt_sig_arm64;
+use rt_arm64_os.emit_unlink_arm64;
+use rt_arm64_os.emit_waitpid_arm64;
+use rt_arm64_os.exec_row_arm64;
+use rt_arm64_pt.rt_emit_pt_arm64;
+pub fn mac_class_at(i: i32) -> i64 {
+  match i {
+    0 => {
+      return 16;
+    },
+    1 => {
+      return 24;
+    },
+    2 => {
+      return 32;
+    },
+    3 => {
+      return 48;
+    },
+    4 => {
+      return 64;
+    },
+    5 => {
+      return 96;
+    },
+    6 => {
+      return 128;
+    },
+    7 => {
+      return 192;
+    },
+    8 => {
+      return 256;
+    },
+    9 => {
+      return 384;
+    },
+    10 => {
+      return 512;
+    },
+    11 => {
+      return 768;
+    },
+    12 => {
+      return 1024;
+    },
+    13 => {
+      return 1536;
+    },
+    14 => {
+      return 2048;
+    },
+    15 => {
+      return 3072;
+    },
+    16 => {
+      return 4096;
+    },
+    17 => {
+      return 6144;
+    },
+    18 => {
+      return 8192;
+    },
+    19 => {
+      return 12288;
+    },
+    20 => {
+      return 16384;
+    },
+    21 => {
+      return 24576;
+    },
+    22 => {
+      return 32768;
+    },
+    23 => {
+      return 49152;
+    },
+    24 => {
+      return 65536;
+    },
+    25 => {
+      return 98304;
+    },
+    26 => {
+      return 131072;
+    },
+    27 => {
+      return 196608;
+    },
+    28 => {
+      return 262144;
+    },
+    29 => {
+      return 393216;
+    },
+    30 => {
+      return 524288;
+    },
+    31 => {
+      return 786432;
+    },
+    32 => {
+      return 1048576;
+    },
+    33 => {
+      return 1572864;
+    },
+    _ => {
+      return 2097152;
+    },
+  }
+}
+pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64) -> Result[i32, string] {
+  // ---- N1.d1: the panic runtime lanes (the unified form; the
+  // darwin rows of the four seats) ----
+  if name == "k.sigaction" {
+    emit_ksigaction_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "rt.panic" {
+    emit_rt_panic_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "rt.sig" {
+    emit_rt_sig_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "rt.btw" {
+    emit_rt_btw_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "nwrite" {
+    // write(4): movz x16,#4; movk x16,#0x200,lsl#16; svc #0; ret
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "nexit" {
+    // exit(1): movz x16,#1; movk x16,#0x200,lsl#16; svc #0
+    mn_movz(mut a, 16, 1);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    return Result.Ok(0);
+  }
+  if name == "mac.print" {
+    // N1.1j: THE ONE-POOL LAW — x0 = the window-relative value
+    // (0x7F000000+off, the literal Consts' own form at the 2GiB
+    // top-band), x1 = len; the string bytes ride the entry-copied
+    // window pool and the address reconstructs as x27 + x0 (the
+    // dual form's window branch, standing alone — the image-tail
+    // macho_pool ADR is retired)
+    mn_mov_x(mut a, 2, 1);
+    mn_add_rr(mut a, 1, 27, 0);
+    mn_movz(mut a, 0, 1);
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "mac.eprint" {
+    // the stderr twin (fd 2) — the ONE-POOL law's x27 branch
+    mn_mov_x(mut a, 2, 1);
+    mn_add_rr(mut a, 1, 27, 0);
+    mn_movz(mut a, 0, 2);
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "nalloc" {
+    // the mac twin re-based: the bump cell rides [x27+32896];
+    // the heap ceiling sits at 0x7F000000 (the 2GiB top-band
+    // rebalance) — the pool copy rides [x27+0x7F000000..) and
+    // must never be bumped into; overrun exits loudly (the
+    // winfail law's budget twin)
+    // THE IMM12 CEILING (defect 3's child flight): the cell rides
+    // past the 4095-byte ADD reach — the bare mn_add_imm silently
+    // overlaps the sh bit and the cell read landed on walker slot
+    // 16 ([x27+128]): a small image's empty slot seeded fine,
+    // a real image's fn pointer poisoned the head and every
+    // alloc died "out of memory" at startup. movz + add_rr, the
+    // eq engine's own law
+    mn_movz(mut a, 9, 32896);
+    mn_add_rr(mut a, 9, 27, 9);
+    mn_ldr_x(mut a, 10, 9);
+    mn_cbnz(mut a, 10, "rt_mall_have");
+    mn_movz(mut a, 10, gseed as i32);
+    // THE CLASS LADDER'S LAZY FILL (session 58's "free lists to
+    // 2 MiB", the mac port): the geometric classes table rides
+    // [x27+32904, +35*8) — the SAME values as the wasm kernel's
+    // kernel_base C0..C34 (the tables must agree byte-for-byte)
+    // — and the class heads [x27+33184, +35*8) ride demand-zero
+    // (a fresh window). The fill runs ONCE, on the seed branch
+    // (the first alloc): k.alloc's pop walk and k.free's push
+    // walk both tolerate the zero table (every class reads 0 <
+    // total, the walk falls through to the bump/leak lanes and
+    // the fill lands before any list can be consulted again).
+    // THE LOCK LAW: the wasm twin rides h4's allocator lock; the
+    // native child is single-threaded and the port runs bare —
+    // the lock joins when the native road grows threads.
+    // x0/x1 scratch (x10 = the seed lives across; x9 = the cell
+    // is dead until recomputed below). MAC_FREE_LIST gates the
+    // fill off whole (the commit gate's law — the table rides
+    // only when the lists do)
+    if MAC_FREE_LIST == 1 {
+      mn_movz(mut a, 1, 32904);
+      mn_add_rr(mut a, 1, 27, 1);
+      {
+        let mut ci: i32 = 0;
+        while ci < 35 {
+          let v = mac_class_at(ci);
+          mn_movz(mut a, 0, (v & 65535) as i32);
+          if v > 65535 {
+            mn_movk16(mut a, 0, (v >> 16) as i32);
+          }
+          mn_str_x_imm(mut a, 0, 1, ci * 8);
+          ci = ci + 1;
+        }
+      }
+    }
+    a.label("rt_mall_have");
+    mn_add_rr(mut a, 11, 10, 0);
+    mn_add_imm(mut a, 11, 11, 7);
+    mn_movz(mut a, 12, 7);
+    mn_bic(mut a, 11, 11, 12);
+    // the heap ceiling rides 0x7F000000 (the 2GiB top-band
+    // rebalance): the pool rides [x27+0x7F000000, x27+0x80000000)
+    // — a 16MiB reserve the driver-side refusal holds — and the
+    // bump owns everything below it. The i32-lane law still caps
+    // the whole window below 2GiB (bit-31 sign-extends under every
+    // W-form read); the 1GiB law starved the native child's
+    // self-compile (the measured live set rides past it). THE
+    // CELL-OFFSET HALT: the block address is cell+bump
+    // (x27+32896+bump), so a bare bump < 0x7F000000 test let the
+    // last 32KB of heap spill INTO the pool band. The seat-baked
+    // 0x7EFF8100 = the ceiling MINUS the cell offset — the heap
+    // stays strictly under the pool, and nalloc still scratches
+    // x9..x12 only (k.alloc parks its total in x13 across this
+    // call — a ceiling scratch there poisoned every size word to
+    // 0x7F000000 and every free bailed over-ladder)
+    mn_movz(mut a, 12, 33024);
+    mn_movk16(mut a, 12, 32511);
+    mn_cmp_reg(mut a, 11, 12);
+    mn_bcond(mut a, "rt_mall_oom", 2);
+    mn_str_x(mut a, 11, 9);
+    mn_add_rr(mut a, 0, 9, 10);
+    mn_ret64(mut a);
+    a.label("rt_mall_oom");
+    // the OOM lane TALKS before it dies (the wasm kernel's own
+    // text; the native seat was mute — the silent-exit-8 night).
+    // N1.d1: the unified form — the raw message rides the trap
+    // tail, the walker (rt.panic) prints the header + the frame
+    // chain and exits 101 (the walker's own OS row carries the
+    // syscall seat, so the lane split retired here)
+    emit_arm64_trap_seq_mac(mut a, "out of memory", "rt_mall_oom_msg");
+    return Result.Ok(0);
+  }
+  if name == "k.alloc" {
+    // [rc:i32@0][wrc:i32@4][walker id:i32@8][size:i32@12], payload
+    // +16. THE FREE-LIST POP (session 58's class ladder, the mac
+    // port): the classes table rides [x27+32904, +35*8) (nalloc's
+    // seed branch fills it), the heads [x27+33184, +35*8) ride
+    // demand-zero; a request whose total fits a class POPS the
+    // head, scrubs the block whole to its class size, zeroes the
+    // count/walker words (the rc seat held the list's next link),
+    // and returns without the bump.
+    // THE CLASS-SPAN LAW (the wasm kernel's own — the port's
+    // first draft missed it and corrupted the child's load path):
+    // a CLASS-BUMPED block physically spans its full class size —
+    // the bump asks for CSIZE, not the request total, and the
+    // size word stores CSIZE — so any request the class serves
+    // fits the recycled block and the pop's scrub-to-csize stays
+    // inside the span. Over-ladder requests bump by their raw
+    // total and their frees leak in place (k.free's span guard:
+    // the stored size must equal the class size — the pre-fill
+    // first block and every raw span stay off the lists). NO
+    // LOCK — the native child is single-threaded; the wasm
+    // kernel's h4 allocator lock joins when the native road
+    // grows threads
+    mn_add_imm(mut a, 0, 0, 23);
+    mn_movz(mut a, 10, 7);
+    mn_bic(mut a, 0, 0, 10);
+    mn_mov_x(mut a, 13, 0);
+    if MAC_FREE_LIST == 1 {
+      // the class walk: x9 = &table[i], x1 = i, first class >= total
+      mn_movz(mut a, 9, 32904);
+      mn_add_rr(mut a, 9, 27, 9);
+      mn_movz(mut a, 1, 0);
+      a.label("rt_mkal_cls");
+      mn_ldr_x(mut a, 10, 9);
+      mn_cmp_reg(mut a, 10, 13);
+      mn_bcond(mut a, "rt_mkal_hit", 2);
+      mn_add_imm(mut a, 9, 9, 8);
+      mn_add_imm(mut a, 1, 1, 1);
+      mn_subs_imm(mut a, 31, 1, 35);
+      mn_bcond(mut a, "rt_mkal_cls", 3);
+      mn_mov_x(mut a, 0, 13);
+      mn_mov_x(mut a, 14, 13);
+      mn_b(mut a, "rt_mkal_bump");
+      a.label("rt_mkal_hit");
+      // the heads sit 280 bytes past the table (33184 = 32904+280);
+      // x10 holds the class size across the head test
+      mn_add_imm(mut a, 9, 9, 280);
+      mn_ldr_x(mut a, 11, 9);
+      mn_cbnz(mut a, 11, "rt_mkal_pop");
+      // empty list: bump by the CLASS size, the span law's own seat
+      mn_mov_x(mut a, 0, 10);
+      mn_mov_x(mut a, 14, 10);
+      mn_b(mut a, "rt_mkal_bump");
+      a.label("rt_mkal_pop");
+      // pop: heads[i] = the block's link at [p+16] — THE LINK SEAT
+      // LAW: the rc family's dangling ops (a retain/release on a
+      // stale ref — the load path's standing borrow shapes, silent
+      // under the bump road's leaks) touch ONLY [p+0..8]; the link
+      // rides the dead payload head, out of their reach
+      mn_ldr_x_imm(mut a, 10, 11, 16);
+      mn_str_x(mut a, 10, 9);
+      // the scrub top: csize = table[i] (the seat 280 bytes back)
+      mn_sub_imm(mut a, 12, 9, 280);
+      mn_ldr_x(mut a, 12, 12);
+      mn_add_imm(mut a, 10, 11, 16);
+      mn_add_rr(mut a, 0, 11, 12);
+      a.label("rt_mkal_scrub");
+      mn_cmp_reg(mut a, 10, 0);
+      mn_bcond(mut a, "rt_mkal_zero", 2);
+      mn_str_x(mut a, 31, 10);
+      mn_add_imm(mut a, 10, 10, 8);
+      mn_b(mut a, "rt_mkal_scrub");
+      a.label("rt_mkal_zero");
+      mn_str_w_imm(mut a, 31, 11, 0);
+      mn_str_w_imm(mut a, 31, 11, 4);
+      mn_str_w_imm(mut a, 31, 11, 8);
+      mn_mov_x(mut a, 0, 11);
+      mn_ret64(mut a);
+      a.label("rt_mkal_bump");
+      mn_str_x30_pre(mut a);
+      mn_bl(mut a, "fn_nalloc");
+      mn_str_w_imm(mut a, 14, 0, 12);
+      mn_ldr_x30_post(mut a);
+      mn_ret64(mut a);
+      return Result.Ok(0);
+    }
+    // MAC_FREE_LIST == 0: the bump-only law, byte for byte the
+    // pre-ladder body (bic total; the park; the relative nalloc
+    // call; the size word) — the gate's own clean-off state
+    mn_str_x30_pre(mut a);
+    mn_bl(mut a, "fn_nalloc");
+    mn_str_w_imm(mut a, 13, 0, 12);
+    mn_ldr_x30_post(mut a);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.free" {
+    // THE FREE-LIST GATE's own seat: 0 keeps the honest no-op law
+    // (the bump never reuses — a freed block dies in place), 1
+    // emits the push walk below
+    if MAC_FREE_LIST == 0 {
+      mn_ret64(mut a);
+      return Result.Ok(0);
+    }
+    // THE FREE-LIST PUSH (session 58's ladder, the mac port): the
+    // block re-enters its class list WITH its header intact — the
+    // next link parks in the dead payload head [p+16] (the LINK
+    // SEAT LAW — the rc family's dangling ops touch only
+    // [p+0..8]), and the size word at [p+12] re-derives the class
+    // deterministically (k.alloc's own law). THE SPAN GUARD: only
+    // a block whose stored size EQUALS its class size rides a
+    // list — the class-span law's own enforcement (a raw-spanned
+    // block — the pre-fill first block, an over-ladder store —
+    // would scrub past its physical end on the next pop; those
+    // leak in place, the wasm leak guard's own law). A leaf — the
+    // class walk is inlined, no x30 park
+    mn_cbz(mut a, 0, "rt_mkf_ret");
+    mn_mov_x(mut a, 12, 0);
+    mn_ldr_w_imm(mut a, 9, 12, 12);
+    mn_mov_x(mut a, 13, 9);
+    mn_movz(mut a, 9, 32904);
+    mn_add_rr(mut a, 9, 27, 9);
+    mn_movz(mut a, 1, 0);
+    a.label("rt_mkf_cls");
+    mn_ldr_x(mut a, 10, 9);
+    mn_cmp_reg(mut a, 10, 13);
+    mn_bcond(mut a, "rt_mkf_hit", 2);
+    mn_add_imm(mut a, 9, 9, 8);
+    mn_add_imm(mut a, 1, 1, 1);
+    mn_subs_imm(mut a, 31, 1, 35);
+    mn_bcond(mut a, "rt_mkf_cls", 3);
+    mn_b(mut a, "rt_mkf_ret");
+    a.label("rt_mkf_hit");
+    // the span guard: table[i] must equal the stored size
+    mn_cmp_reg(mut a, 10, 13);
+    mn_bcond(mut a, "rt_mkf_ret", 1);
+    mn_add_imm(mut a, 9, 9, 280);
+    mn_ldr_x(mut a, 10, 9);
+    mn_str_x_imm(mut a, 10, 12, 16);
+    mn_str_x(mut a, 12, 9);
+    a.label("rt_mkf_ret");
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.rn_norm" {
+    // THE REF WINDOW CLASS'S MAC LEAF (the A-class elision):
+    // k.retain's own OUTPUT CONTRACT minus the count traffic —
+    // the zero guard (a None row's payload 0 stays 0), then the
+    // dual test of k.retain's own boundary (a full pointer >=
+    // 2GiB passes; a window offset rebuilds through x27 — the
+    // identical word sequence, so the retained temp d sees
+    // bit-for-bit what k.retain would have returned). The window
+    // law proved the pair's count nets zero; the rc word is never
+    // touched (the memory-bound lesson: the call is free, the
+    // count load/store was the cost)
+    mn_cbz(mut a, 0, "rt_krn_zero");
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_krn_full", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_krn_full");
+    mn_ret64(mut a);
+    a.label("rt_krn_zero");
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.retain" {
+    // THE MAC REF BOUNDARY (session 51's ref-width law): a ref
+    // arriving from a 4-byte lane is the window OFFSET (<
+    // 64MiB) — the sretain law's own dual test rebuilds the
+    // pointer before any deref (a full pointer is >= 4GiB, the
+    // window base; deterministic both ways). The zero guard
+    // rides ahead of it (the wasm pool-guard's law — a None
+    // row's payload carries 0, retaining nothing no-ops)
+    mn_cbz(mut a, 0, "rt_mkret_zero");
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_mkret_full", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_mkret_full");
+    mn_ldr_w(mut a, 9, 0);
+    mn_add_w_imm(mut a, 9, 9, 1);
+    mn_str_w(mut a, 9, 0);
+    mn_ret64(mut a);
+    a.label("rt_mkret_zero");
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.release" {
+    // the linux twin with the walker lookup re-based: the table
+    // rides [x27, id*8]; the ref boundary normalizes first (the
+    // retain arm's own dual test); the zero guard rides ahead of
+    // it (the retain twin's law — a None payload releases
+    // nothing)
+    mn_cbz(mut a, 0, "rt_mkrel_zero");
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_mkrel_full", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_mkrel_full");
+    mn_ldr_w(mut a, 9, 0);
+    mn_sub_w_imm(mut a, 9, 9, 1);
+    mn_str_w(mut a, 9, 0);
+    mn_cbnz(mut a, 9, "rt_mkrel_ret");
+    mn_mov_x(mut a, 19, 0);
+    mn_ldrsw_imm(mut a, 10, 0, 8);
+    mn_cbz(mut a, 10, "rt_mkrel_nowalk");
+    mn_ldr_x_lsl3(mut a, 10, 27, 10);
+    // THE RECURSION LAW (the walker park): the walker releases the
+    // block's cells through k.srelease -> k.release and the nested
+    // call REUSES x19 — the pair park (x30 with x19) is the only
+    // seat that survives; a bare x19 park handed the tail the LAST
+    // CELL's block, k.free pushed it a second time, and the class
+    // list self-linked (every later pop handing the live block out
+    // again — the request-load corruption the child flew)
+    mn_stp_x30_x19_pre(mut a);
+    mn_blr(mut a, 10);
+    mn_ldp_x30_x19_post(mut a);
+    a.label("rt_mkrel_nowalk");
+    mn_ldr_w_imm(mut a, 9, 19, 4);
+    mn_cbnz(mut a, 9, "rt_mkrel_ret");
+    // THE FREE-LIST HANDOFF (session 58's ladder, the mac port):
+    // both counts at zero and the walker already ran — the block
+    // re-enters its class (k.free's push; the bump-only law died
+    // with the free lists — the footprint held the TOTAL
+    // allocation, not the live set, and the self-compile OOM'd
+    // at a window the live set fit in). MAC_FREE_LIST gates the
+    // call off whole (k.free returns to the no-op ret and the
+    // tail keeps its counts-only law)
+    if MAC_FREE_LIST == 1 {
+      mn_mov_x(mut a, 0, 19);
+      mn_str_x30_pre(mut a);
+      mn_bl(mut a, "fn_k.free");
+      mn_ldr_x30_post(mut a);
+    }
+    a.label("rt_mkrel_ret");
+    mn_ret64(mut a);
+    a.label("rt_mkrel_zero");
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.buf_alloc" {
+    // byte-identical to the linux twin — no bss reference (the
+    // header rides the payload, k.alloc is a relative call)
+    mn_mov_x(mut a, 19, 0);
+    mn_mov_x(mut a, 20, 1);
+    mn_add_imm(mut a, 0, 1, 24);
+    mn_str_x30_pre(mut a);
+    mn_bl(mut a, "fn_k.alloc");
+    mn_movz(mut a, 9, 1);
+    mn_str_w(mut a, 9, 0);
+    mn_str_w_imm(mut a, 19, 0, 16);
+    mn_str_w_imm(mut a, 20, 0, 20);
+    mn_add_imm(mut a, 0, 0, 24);
+    mn_ldr_x30_post(mut a);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.sretain" || name == "k.srelease" {
+    // the I32-LANE LAW's boundary (N1.1d): the ptr arrives EITHER
+    // as a full pointer (>= 4GiB — a pool literal, a value freshly
+    // built in registers) OR as a 32-bit truncation of a window
+    // pointer — the OFFSET, < 64MiB because the window base is
+    // 4GiB-aligned; normalize first (one unsigned compare, one add)
+    let norm_lbl = if name == "k.sretain" {
+      "rt_mksr_full"
+    } else {
+      "rt_mksl_full"
+    };
+    let pool_lbl = if name == "k.sretain" {
+      "rt_mksr_pool"
+    } else {
+      "rt_mksl_pool"
+    };
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cbz(mut a, 0, pool_lbl);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, norm_lbl, 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label(norm_lbl);
+    // the window-membership guard at the HEAP ceiling (0x7F000000
+    // — the 2GiB top-band rebalance's own seat); below it a
+    // counted block, the refcount path; the pool copy rides
+    // [x27+0x7F000000..) and everything outside no-ops; the linux
+    // twin's below-pool-top law re-based)
+    mn_sub_x(mut a, 9, 0, 27);
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32512);
+    mn_cmp_reg(mut a, 9, 10);
+    mn_bcond(mut a, pool_lbl, 2);
+    if name == "k.sretain" {
+      mn_mov_x(mut a, 19, 0);
+      mn_sub_imm(mut a, 0, 0, 24);
+      mn_str_x30_pre(mut a);
+      mn_bl(mut a, "fn_k.retain");
+      mn_mov_x(mut a, 0, 19);
+      mn_ldr_x30_post(mut a);
+      mn_ret64(mut a);
+      a.label(pool_lbl);
+      mn_ret64(mut a);
+    } else {
+      mn_sub_imm(mut a, 0, 0, 24);
+      mn_str_x30_pre(mut a);
+      mn_bl(mut a, "fn_k.release");
+      mn_ldr_x30_post(mut a);
+      mn_ret64(mut a);
+      a.label(pool_lbl);
+      mn_ret64(mut a);
+    }
+    return Result.Ok(0);
+  }
+  if name == "nmemcpy" {
+    // N1.1e: the linux twin's byte loop with the dual-test
+    // normalizers on dst and src — the literal operands of the
+    // concat family arrive as pool consts (0x7F000000+off, the
+    // pool-in-window law at the 2GiB top-band), heap lanes as
+    // offsets or fulls
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_mmc_df", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_mmc_df");
+    mn_cmp_reg(mut a, 1, 10);
+    mn_bcond(mut a, "rt_mmc_sf", 2);
+    mn_add_rr(mut a, 1, 1, 27);
+    a.label("rt_mmc_sf");
+    mn_movz(mut a, 3, 0);
+    a.label("rt_mmc_loop");
+    mn_cmp_reg(mut a, 3, 2);
+    mn_bcond(mut a, "rt_mmc_done", 2);
+    mn_ldrb_idx(mut a, 9, 1, 3);
+    mn_strb_idx(mut a, 9, 0, 3);
+    mn_add_imm(mut a, 3, 3, 1);
+    mn_b(mut a, "rt_mmc_loop");
+    a.label("rt_mmc_done");
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.buf_fill" {
+    // the linux twin: the tail B into nmemcpy (x0 += x1; x1 = x2;
+    // x2 = x3) — nmemcpy's normalizers heal the dst
+    mn_add_rr(mut a, 0, 0, 1);
+    mn_mov_x(mut a, 1, 2);
+    mn_mov_x(mut a, 2, 3);
+    mn_b(mut a, "fn_nmemcpy");
+    return Result.Ok(0);
+  }
+  if name == "k.strcat2" {
+    // N1.1e: byte-identical to the linux twin (the parks save
+    // x19-x23 + x30; the calls are relative) — the literal
+    // operands ride as pool consts which nmemcpy's normalizers
+    // heal; buf_alloc hands out window blocks either way
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_msc_p1", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_msc_p1");
+    mn_cmp_reg(mut a, 2, 10);
+    mn_bcond(mut a, "rt_msc_p2", 2);
+    mn_add_rr(mut a, 2, 2, 27);
+    a.label("rt_msc_p2");
+    mn_sub_imm(mut a, 31, 31, 64);
+    mn_str_x_imm(mut a, 19, 31, 0);
+    mn_str_x_imm(mut a, 20, 31, 8);
+    mn_str_x_imm(mut a, 21, 31, 16);
+    mn_str_x_imm(mut a, 22, 31, 24);
+    mn_str_x_imm(mut a, 23, 31, 32);
+    mn_str_x_imm(mut a, 30, 31, 40);
+    mn_mov_x(mut a, 19, 0);
+    mn_mov_x(mut a, 20, 1);
+    mn_mov_x(mut a, 21, 2);
+    mn_mov_x(mut a, 22, 3);
+    mn_add_rr(mut a, 0, 20, 22);
+    mn_add_imm(mut a, 1, 0, 1);
+    mn_str_x_imm(mut a, 19, 31, 48);
+    mn_str_x_imm(mut a, 20, 31, 56);
+    mn_bl(mut a, "fn_k.buf_alloc");
+    mn_ldr_x_imm(mut a, 19, 31, 48);
+    mn_ldr_x_imm(mut a, 20, 31, 56);
+    mn_mov_x(mut a, 23, 0);
+    mn_mov_x(mut a, 0, 23);
+    mn_mov_x(mut a, 1, 19);
+    mn_mov_x(mut a, 2, 20);
+    mn_bl(mut a, "fn_nmemcpy");
+    mn_add_rr(mut a, 0, 23, 20);
+    mn_mov_x(mut a, 1, 21);
+    mn_mov_x(mut a, 2, 22);
+    mn_bl(mut a, "fn_nmemcpy");
+    mn_mov_x(mut a, 0, 23);
+    mn_ldr_x_imm(mut a, 19, 31, 0);
+    mn_ldr_x_imm(mut a, 20, 31, 8);
+    mn_ldr_x_imm(mut a, 21, 31, 16);
+    mn_ldr_x_imm(mut a, 22, 31, 24);
+    mn_ldr_x_imm(mut a, 23, 31, 32);
+    mn_ldr_x_imm(mut a, 30, 31, 40);
+    mn_add_imm(mut a, 31, 31, 64);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.append" {
+    // N1.1e: the linux twin with the POOL GUARD re-based: the
+    // membership test at the 0x7F000000 heap ceiling (non-members —
+    // the pool copy, the image — always grow, the linux pool law's
+    // mac twin at the 2GiB top-band); the dual-test normalizers on
+    // both ptr args first
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_mka_s", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_mka_s");
+    mn_cmp_reg(mut a, 2, 10);
+    mn_bcond(mut a, "rt_mka_t", 2);
+    mn_add_rr(mut a, 2, 2, 27);
+    a.label("rt_mka_t");
+    mn_sub_imm(mut a, 31, 31, 64);
+    mn_str_x_imm(mut a, 19, 31, 0);
+    mn_str_x_imm(mut a, 20, 31, 8);
+    mn_str_x_imm(mut a, 21, 31, 16);
+    mn_str_x_imm(mut a, 22, 31, 24);
+    mn_str_x_imm(mut a, 23, 31, 32);
+    mn_str_x_imm(mut a, 30, 31, 40);
+    mn_mov_x(mut a, 19, 0);
+    mn_mov_x(mut a, 20, 1);
+    mn_mov_x(mut a, 21, 2);
+    mn_mov_x(mut a, 22, 3);
+    mn_add_rr(mut a, 8, 20, 22);
+    // a pooled literal (outside the heap ceiling — the 0x7F000000
+    // top-band rebalance's own seat) has no header — the cap read
+    // would fault; a pooled append always grows
+    mn_sub_x(mut a, 9, 19, 27);
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32512);
+    mn_cmp_reg(mut a, 9, 10);
+    mn_bcond(mut a, "rt_mkap_grow", 2);
+    mn_sub_imm(mut a, 9, 0, 4);
+    mn_ldr_w_imm(mut a, 10, 9, 0);
+    mn_subs_rr(mut a, 31, 8, 10);
+    mn_bcond(mut a, "rt_mkap_grow", 8);
+    mn_add_rr(mut a, 0, 19, 20);
+    mn_mov_x(mut a, 1, 21);
+    mn_mov_x(mut a, 2, 22);
+    mn_bl(mut a, "fn_nmemcpy");
+    mn_sub_imm(mut a, 9, 19, 8);
+    mn_str_w_imm(mut a, 8, 9, 0);
+    mn_mov_x(mut a, 0, 19);
+    mn_ldr_x_imm(mut a, 19, 31, 0);
+    mn_ldr_x_imm(mut a, 20, 31, 8);
+    mn_ldr_x_imm(mut a, 21, 31, 16);
+    mn_ldr_x_imm(mut a, 22, 31, 24);
+    mn_ldr_x_imm(mut a, 23, 31, 32);
+    mn_ldr_x_imm(mut a, 30, 31, 40);
+    mn_add_imm(mut a, 31, 31, 64);
+    mn_ret64(mut a);
+    a.label("rt_mkap_grow");
+    mn_add_rr(mut a, 1, 8, 8);
+    mn_add_imm(mut a, 1, 1, 1);
+    mn_mov_x(mut a, 0, 8);
+    mn_str_x_imm(mut a, 19, 31, 48);
+    mn_str_x_imm(mut a, 20, 31, 56);
+    mn_bl(mut a, "fn_k.buf_alloc");
+    mn_ldr_x_imm(mut a, 19, 31, 48);
+    mn_ldr_x_imm(mut a, 20, 31, 56);
+    mn_mov_x(mut a, 23, 0);
+    mn_mov_x(mut a, 0, 23);
+    mn_mov_x(mut a, 1, 19);
+    mn_mov_x(mut a, 2, 20);
+    mn_bl(mut a, "fn_nmemcpy");
+    mn_add_rr(mut a, 0, 23, 20);
+    mn_mov_x(mut a, 1, 21);
+    mn_mov_x(mut a, 2, 22);
+    mn_bl(mut a, "fn_nmemcpy");
+    mn_mov_x(mut a, 0, 23);
+    mn_ldr_x_imm(mut a, 19, 31, 0);
+    mn_ldr_x_imm(mut a, 20, 31, 8);
+    mn_ldr_x_imm(mut a, 21, 31, 16);
+    mn_ldr_x_imm(mut a, 22, 31, 24);
+    mn_ldr_x_imm(mut a, 23, 31, 32);
+    mn_ldr_x_imm(mut a, 30, 31, 40);
+    mn_add_imm(mut a, 31, 31, 64);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "nprint_i64" {
+    // N1.1e: the int printer on the mac seat (the shared core,
+    // stack-only digits — no bss)
+    emit_pi64_arm64(mut a, 1, "rt_mpi", 1);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "nprint_i64_err" {
+    emit_pi64_arm64(mut a, 2, "rt_mpe", 1);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "nprint_u64" {
+    emit_pu64_arm64(mut a, 1, "rt_mpu", 1);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "nprint_u64_err" {
+    emit_pu64_arm64(mut a, 2, "rt_mqe", 1);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "nprint_str" {
+    // N1.1e: the runtime string print — write(1, ptr, len) on the
+    // mac seat; the dual-test normalizer first (field lanes
+    // truncate to offsets, slots travel full)
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cbz(mut a, 0, "rt_mps_zero");
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_mps_p", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_mps_p");
+    mn_mov_x(mut a, 2, 1);
+    mn_mov_x(mut a, 1, 0);
+    mn_movz(mut a, 0, 1);
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_ret64(mut a);
+    a.label("rt_mps_zero");
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "nprint_str_err" {
+    // defect 93: the eprintf string hole's fd-2 twin — a RUNTIME
+    // (ptr, len) pair (a call-returned literal, a concat result)
+    // reached the raw nwrite stub as a window-relative pool const
+    // and the write EFAULTed SILENTLY (the child's empty
+    // ir_ty_name traces); the same dual-test reconstruction as
+    // nprint_str, fd 2 baked (the _err int twins' own law)
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cbz(mut a, 0, "rt_mpse_zero");
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_mpse_p", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_mpse_p");
+    mn_mov_x(mut a, 2, 1);
+    mn_mov_x(mut a, 1, 0);
+    mn_movz(mut a, 0, 2);
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_ret64(mut a);
+    a.label("rt_mpse_zero");
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.strequal" {
+    // N1.1f: content equality on the mac seat — the dual-test
+    // normalizer heals both ptr lanes first (the reconstruction
+    // test: < 64MiB is a window offset — a pool const or a
+    // truncated field lane; full pointers sit past PAGEZERO).
+    // A leaf: the scratch file x4..x6/x10 is free, no parks
+    mn_cmp_reg(mut a, 1, 3);
+    mn_bcond(mut a, "rt_mse_ne", 1);
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_mse_p1", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_mse_p1");
+    mn_cmp_reg(mut a, 2, 10);
+    mn_bcond(mut a, "rt_mse_p2", 2);
+    mn_add_rr(mut a, 2, 2, 27);
+    a.label("rt_mse_p2");
+    mn_movz(mut a, 4, 0);
+    a.label("rt_mse_loop");
+    mn_cmp_reg(mut a, 4, 1);
+    mn_bcond(mut a, "rt_mse_eq", 2);
+    mn_ldrb_idx(mut a, 5, 0, 4);
+    mn_ldrb_idx(mut a, 6, 2, 4);
+    mn_cmp_reg(mut a, 5, 6);
+    mn_bcond(mut a, "rt_mse_ne", 1);
+    mn_add_imm(mut a, 4, 4, 1);
+    mn_b(mut a, "rt_mse_loop");
+    a.label("rt_mse_eq");
+    mn_movz(mut a, 0, 1);
+    mn_ret64(mut a);
+    a.label("rt_mse_ne");
+    mn_movz(mut a, 0, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "npad" {
+    // N1.1f cut 2: the spaces pad on the mac seat — the pooled
+    // run's base arrives window-relative (a 32MiB+off const),
+    // so the reconstruction test heals it before the shared
+    // core (the syscall seat threads mac)
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_mnp_p", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_mnp_p");
+    emit_npad_arm64(mut a, 1, "rt_mnp", 1);
+    return Result.Ok(0);
+  }
+  if name == "npad_err" {
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_mnq_p", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_mnq_p");
+    emit_npad_arm64(mut a, 2, "rt_mnq", 1);
+    return Result.Ok(0);
+  }
+  if name == "ndigits_i64" {
+    // pure compute — the shared core as-is
+    emit_ndig_arm64(mut a, true, "rt_mdi");
+    return Result.Ok(0);
+  }
+  if name == "ndigits_u64" {
+    emit_ndig_arm64(mut a, false, "rt_mdu");
+    return Result.Ok(0);
+  }
+  if name == "nprint_i64_z" {
+    // the pooled zeros run rides x2 — normalize at entry, before
+    // the core parks it in the run pair
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 2, 10);
+    mn_bcond(mut a, "rt_mzi_p", 2);
+    mn_add_rr(mut a, 2, 2, 27);
+    a.label("rt_mzi_p");
+    emit_p64z_arm64(mut a, 1, "rt_mzi", true, 1);
+    return Result.Ok(0);
+  }
+  if name == "nprint_u64_z" {
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 2, 10);
+    mn_bcond(mut a, "rt_mzu_p", 2);
+    mn_add_rr(mut a, 2, 2, 27);
+    a.label("rt_mzu_p");
+    emit_p64z_arm64(mut a, 1, "rt_mzu", false, 1);
+    return Result.Ok(0);
+  }
+  if name == "nprint_i64_z_err" {
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 2, 10);
+    mn_bcond(mut a, "rt_mzj_p", 2);
+    mn_add_rr(mut a, 2, 2, 27);
+    a.label("rt_mzj_p");
+    emit_p64z_arm64(mut a, 2, "rt_mzj", true, 1);
+    return Result.Ok(0);
+  }
+  if name == "nprint_u64_z_err" {
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 2, 10);
+    mn_bcond(mut a, "rt_mzv_p", 2);
+    mn_add_rr(mut a, 2, 2, 27);
+    a.label("rt_mzv_p");
+    emit_p64z_arm64(mut a, 2, "rt_mzv", false, 1);
+    return Result.Ok(0);
+  }
+  if name == "ndigits_base" {
+    emit_ndigb_arm64(mut a, "rt_mdb");
+    return Result.Ok(0);
+  }
+  if name == "nprint_bits" {
+    // no pooled ptr rides the plain base render — digits stack
+    emit_pbits_arm64(mut a, 1, "rt_mbi", 1);
+    return Result.Ok(0);
+  }
+  if name == "nprint_bits_err" {
+    emit_pbits_arm64(mut a, 2, "rt_mbj", 1);
+    return Result.Ok(0);
+  }
+  if name == "nprint_bits_z" {
+    // the pooled zeros run rides x4 — normalize BEFORE the core
+    // parks it at [sp,#0]
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 4, 10);
+    mn_bcond(mut a, "rt_mby_p", 2);
+    mn_add_rr(mut a, 4, 4, 27);
+    a.label("rt_mby_p");
+    emit_pbitsz_arm64(mut a, 1, "rt_mby", 1);
+    return Result.Ok(0);
+  }
+  if name == "nprint_bits_z_err" {
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 4, 10);
+    mn_bcond(mut a, "rt_mbw_p", 2);
+    mn_add_rr(mut a, 4, 4, 27);
+    a.label("rt_mbw_p");
+    emit_pbitsz_arm64(mut a, 2, "rt_mbw", 1);
+    return Result.Ok(0);
+  }
+  if name == "nb_pads" {
+    // N1.1f cut 3: the format verb's builder family — the
+    // composites hold no syscalls and no pooled ptrs (the
+    // renders live in their own frames, "true"/"false" ride
+    // immediates), so the shared cores seat directly; the
+    // builder ptr args arrive FULL (the widening flips the
+    // composite dsts to i64 lanes) and k.append's own
+    // normalizer covers the rest
+    emit_nbpads_arm64(mut a, "rt_mps2");
+    return Result.Ok(0);
+  }
+  if name == "nb_appi" {
+    emit_nbapp_arm64(mut a, "rt_mai", true);
+    return Result.Ok(0);
+  }
+  if name == "nb_appu" {
+    emit_nbapp_arm64(mut a, "rt_mau", false);
+    return Result.Ok(0);
+  }
+  if name == "nb_appb" {
+    emit_nbappb_arm64(mut a, "rt_mab");
+    return Result.Ok(0);
+  }
+  if name == "nb_appbool" {
+    emit_nbappbool_arm64(mut a, "rt_mbo");
+    return Result.Ok(0);
+  }
+  if name == "bn_set64" {
+    // N1.1f cut 4: the float family — the whole arm64 band holds
+    // no syscalls and no absolute refs (thirty inter-fn BLs
+    // only; the renders live in the callers' frames, full
+    // pointers), so every core seats directly
+    emit_bn_set64_arm64(mut a, "rt_mbs6");
+    return Result.Ok(0);
+  }
+  if name == "bn_shl" {
+    emit_bn_shl_arm64(mut a, "rt_mbsh");
+    return Result.Ok(0);
+  }
+  if name == "bn_mul10" {
+    emit_bn_mul10_arm64(mut a, "rt_mbmu");
+    return Result.Ok(0);
+  }
+  if name == "bn_cmp" {
+    emit_bn_cmp_arm64(mut a, "rt_mbcp");
+    return Result.Ok(0);
+  }
+  if name == "bn_sub" {
+    emit_bn_sub_arm64(mut a, "rt_mbsb");
+    return Result.Ok(0);
+  }
+  if name == "bn_is_zero" {
+    emit_bn_is_zero_arm64(mut a, "rt_mbiz");
+    return Result.Ok(0);
+  }
+  if name == "bn_digstep" {
+    emit_bn_digstep_arm64(mut a, "rt_mbds");
+    return Result.Ok(0);
+  }
+  if name == "nflt_sprint" {
+    emit_nflt_sprint_arm64(mut a, "rt_mnfs");
+    return Result.Ok(0);
+  }
+  if name == "nflt_sprint_fix" {
+    emit_nflt_sprint_fix_arm64(mut a, "rt_mnff");
+    return Result.Ok(0);
+  }
+  if name == "nb_appflt" {
+    emit_nbappflt_arm64(mut a, "rt_mnba");
+    return Result.Ok(0);
+  }
+  if name == "nflt_print" {
+    emit_nfltp_arm64(mut a, "rt_mnpr");
+    return Result.Ok(0);
+  }
+  if name == "k.io_write" {
+    // N1.1f cut 5: the io family on the mac seat — write(4)/
+    // read(3)/close(6), each |0x2000000 class in x16. TWO darwin
+    // laws the first exec caught: (1) the ERROR CONVENTION — a
+    // raw svc returns x0 = the POSITIVE errno with C set (the
+    // absent-file open came back fd=2 and a pool-const write
+    // EFAULTed as n=14; read_file's n>0 loop read fake progress
+    // off stderr until nalloc's exit-8) — every stub negates x0
+    // under b.cs so the callers' <0 guards see the linux
+    // convention; (2) the BUF PTR rides the dual-form (a pool
+    // const or a truncated lane) — the reconstruction test heals
+    // it or the kernel EFAULTs on the unmapped 32MiB window const
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 1, 10);
+    mn_bcond(mut a, "rt_miwv_p", 2);
+    mn_add_rr(mut a, 1, 1, 27);
+    a.label("rt_miwv_p");
+    mn_movz(mut a, 16, 4);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_bcond(mut a, "rt_miwv_e", 2);
+    mn_ret64(mut a);
+    a.label("rt_miwv_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.io_read" {
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 1, 10);
+    mn_bcond(mut a, "rt_mird_p", 2);
+    mn_add_rr(mut a, 1, 1, 27);
+    a.label("rt_mird_p");
+    mn_movz(mut a, 16, 3);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_bcond(mut a, "rt_mird_e", 2);
+    mn_ret64(mut a);
+    a.label("rt_mird_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.io_close" {
+    mn_movz(mut a, 16, 6);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_bcond(mut a, "rt_mic_e", 2);
+    mn_ret64(mut a);
+    a.label("rt_mic_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.io_open" {
+    // darwin open(5): the path copied NUL-terminated into the
+    // stack window (the linux twin's SP NEVER MOVES law — the
+    // 4095+4096 sub pair keeps every access 16-aligned), flags
+    // 513 (O_WRONLY|O_CREAT — the linux 577's own no-trunc
+    // semantic) / 0, mode 0644; NO AT_FDCWD (darwin's open
+    // takes the path directly). The path ptr normalizes first
+    // (a pool const or a truncated field lane)
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_mio_p", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_mio_p");
+    mn_movz(mut a, 9, 4096);
+    mn_cmp_reg(mut a, 1, 9);
+    mn_bcond(mut a, "rt_mio_fail", 2);
+    mn_sub_imm(mut a, 5, 31, 4095);
+    mn_sub_x(mut a, 5, 5, 9);
+    mn_movz(mut a, 3, 0);
+    a.label("rt_mio_loop");
+    mn_cmp_reg(mut a, 3, 1);
+    mn_bcond(mut a, "rt_mio_cp", 2);
+    mn_ldrb_idx(mut a, 9, 0, 3);
+    mn_strb_idx(mut a, 9, 5, 3);
+    mn_add_imm(mut a, 3, 3, 1);
+    mn_b(mut a, "rt_mio_loop");
+    a.label("rt_mio_cp");
+    // strb wzr, [x5, x1]
+    mn_strb_idx(mut a, 31, 5, 1);
+    // the flags seat x1: write ? 513 : 0
+    mn_cmp_reg(mut a, 2, 31);
+    mn_bcond(mut a, "rt_mio_wf", 1);
+    mn_movz(mut a, 1, 0);
+    mn_b(mut a, "rt_mio_go");
+    a.label("rt_mio_wf");
+    mn_movz(mut a, 1, 513);
+    a.label("rt_mio_go");
+    mn_mov_x(mut a, 0, 5);
+    mn_movz(mut a, 2, 420);
+    mn_movz(mut a, 16, 5);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    // darwin's error law: negate the positive errno under C
+    mn_bcond(mut a, "rt_mio_e", 2);
+    mn_ret64(mut a);
+    a.label("rt_mio_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+    a.label("rt_mio_fail");
+    mn_movn_x(mut a, 0, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  // ---- the proc family (the module-parallelism arc's seat):
+  // fork(2)/pipe(42)/wait4(7)/exit(1) raw, the same |0x2000000
+  // class in x16 and the same negate-under-C error law. The
+  // parallel native build forks workers over the COW'd checked
+  // graph; the workers pipe Asm fragments home and exit; the
+  // parent wait4s the brood. pipe's out cell heals through the
+  // x27 window first (the one-pool law's dual test)
+  if name == "k.fork" {
+    mn_movz(mut a, 16, 2);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_bcond(mut a, "rt_mfork_e", 2);
+    mn_ret64(mut a);
+    a.label("rt_mfork_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.pipe" {
+    // pipe(42): rfd rides x0, wfd rides x1 — composed into one
+    // i64 (rfd | wfd<<32). NO out-cell: Vec.items() hands the
+    // anchor a SNAPSHOT copy (the first exec's law — the stores
+    // landed in the copy and the live Vec read zeros), so the
+    // pair rides the return lane instead
+    mn_movz(mut a, 16, 42);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_bcond(mut a, "rt_mpipe_e", 2);
+    mn_lsl_x_imm(mut a, 1, 1, 32);
+    mn_orr_x(mut a, 0, 0, 1);
+    mn_ret64(mut a);
+    a.label("rt_mpipe_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.wait" {
+    // wait4(0, 0, 0, 0): any child, no status cell — the
+    // reaped pid rides x0 home
+    mn_movz(mut a, 0, 0);
+    mn_movz(mut a, 1, 0);
+    mn_movz(mut a, 2, 0);
+    mn_movz(mut a, 3, 0);
+    mn_movz(mut a, 16, 7);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_bcond(mut a, "rt_mwait_e", 2);
+    mn_ret64(mut a);
+    a.label("rt_mwait_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.exit" {
+    // exit(code) — the worker's last call; never returns (the
+    // nexit law: the svc stands alone, no ret, no fallthrough)
+    mn_movz(mut a, 16, 1);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    return Result.Ok(0);
+  }
+  if name == "k.getpid" {
+    // getpid(20) — the raw fork law's other half: darwin's
+    // kernel returns the CHILD'S OWN PID in the child too (the
+    // POSIX return-0 is libSystem's wrapper work — a raw-syscall
+    // image cannot see it), so the only lawful side test is
+    // getpid() == the fork return: true in the child, false in
+    // the parent
+    mn_movz(mut a, 16, 20);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_bcond(mut a, "rt_mgpid_e", 2);
+    mn_ret64(mut a);
+    a.label("rt_mgpid_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  // the exec family (the native run lane's seat): the darwin row
+  // of the OS number table above
+  if name == "k.exec" {
+    emit_exec_arm64(mut a, exec_row_arm64(1));
+    return Result.Ok(0);
+  }
+  if name == "k.waitpid" {
+    emit_waitpid_arm64(mut a, exec_row_arm64(1));
+    return Result.Ok(0);
+  }
+  if name == "k.chmod" {
+    emit_chmod_arm64(mut a, exec_row_arm64(1));
+    return Result.Ok(0);
+  }
+  if name == "k.mkdir" {
+    emit_mkdir_arm64(mut a, exec_row_arm64(1));
+    return Result.Ok(0);
+  }
+  if name == "k.unlink" {
+    emit_unlink_arm64(mut a, exec_row_arm64(1));
+    return Result.Ok(0);
+  }
+  if name == "k.slice_copy" {
+    // N1.1f cut 5: the seat-shared body — on mac the ptr args
+    // arrive full (the widening) and buf_fill's normalizer
+    // heals the slices it derefs
+    emit_kcopy_arm64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.fnv_bool" || name == "k.fnv_i32" || name == "k.fnv_i64" || name == "k.fnv_f32" || name == "k.fnv_f64" {
+    // N1.1f cut 6: the FNV family — the seat-shared scalar core
+    // (no ptrs, no syscall; the float value rides s0/d0 and the
+    // bit move happens inside)
+    emit_fnvs_arm64(mut a, name);
+    return Result.Ok(0);
+  }
+  if name == "k.fnv_str" {
+    // mac=1: the ptr normalizer first (a pooled key reaches
+    // here as a 32MiB+off window const)
+    emit_fnvstr_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  // N1.1g cut 2: the eq engine's darwin seat (the SEAT LAW: the
+  // state and the step table route through the parked window
+  // base x27; the trap tail rides the x16 syscall convention
+  // with the 0x200 class bits)
+  if name == "k.eq" {
+    rt_eq_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.eq_scratch" {
+    rt_eq_scratch_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.eq_push" {
+    rt_eq_push_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.eq_grow" {
+    rt_eq_grow_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.eq_fail" {
+    rt_eq_fail_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.eq_memo_find" {
+    rt_eq_memo_find_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.eq_memo_grey" {
+    rt_eq_memo_grey_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.eq_memo_grow" {
+    rt_eq_memo_grow_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  // N1.1h cut 2: the hash engine's darwin seat (the state
+  // routes through x27 at +16448 — the IMM12 CEILING law)
+  if name == "k.hash" {
+    rt_hash_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.hash_scratch" {
+    rt_hash_scratch_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.h_push" {
+    rt_h_push_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.h_grow" {
+    rt_h_grow_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.hash_memo_find" {
+    rt_hash_memo_find_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.hash_memo_grey" {
+    rt_hash_memo_grey_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.hash_memo_grow" {
+    rt_hash_memo_grow_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.h_acc_load" {
+    rt_h_acc_load_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.h_acc_store" {
+    rt_h_acc_store_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  // N1.1i cut 1: the static cells (the darwin seat — x27)
+  if name == "k.gload" {
+    rt_gload_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.gstore" {
+    rt_gstore_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.gstore32" {
+    rt_gstore32_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.gload_f" {
+    rt_gload_f_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  if name == "k.gstore_f" {
+    rt_gstore_f_arm64(mut a, 1);
+    return Result.Ok(0);
+  }
+  // THE WEAK FAMILY: the bodies are seat-free (plain [x0+4]/[x0]
+  // words) — the linux arms serve the mac table directly
+  if name == "k.wretain" || name == "k.weak_get" || name == "k.wrelease" {
+    let we = rt_emit_pt_arm64(name, mut a, 0);
+    match we {
+      Result.Err(we2) => {
+        return Result.Err(we2);
+      },
+      Result.Ok(_) => {},
+    }
+    return Result.Ok(0);
+  }
+  return Result.Err("rt_arm64_mac: '" + name + "' waits for a later darwin-tails cut (N1.1f carries the kernel + concat + equality + the directives + the format verb + floats + io + the fnv hash family; the named walls are all down — the nsprint_* render cores wait for a mac consumer (the linux demo lanes' own))");
+}
+// the solo byte form and the LIST form (the kernel fns reference
+// each other through fn_<name> labels — only a shared builder
+// resolves them)
