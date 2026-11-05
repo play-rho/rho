@@ -84,13 +84,20 @@ pre-fix crash shape's positive twin. The suite stands 484/484,
 selftest 2285/0, the whole battery sweep green, both canaries
 byte-identical throughout.
 
+The window's last hours: **boot's over-2k list EMPTIED**
+(a257ddf) — checktest.c 3,218 → 849 + checktest_wr5.c 2,385
+(the file-fixture white-box family, fifteen roster seats
+through selftest.h's split block), riding the portmap regen
+the gate's leg 9 demanded for the window's new fixtures; the
+log's ~1,000-line cut flew in the same hour (sessions 116–127
+verbatim to 2026-11-02--11-06-s13-repayment.md, 30ca32c).
+
 THE REGISTER after the window: two standing walls, both
 unbreakable by file layout under the no-use-cycle law (each
 closes through the walk's own arms) — lower.rho's 62-fn SCC
-(8,577 body lines) and check/lib.rho's 20-fn SCC (5,983 span);
-their repayment is the staged-modernization wave (closure-
-parameter threading or a module-system change, docs-first).
-Boot's list: checktest.c 3,218 (the test driver) alone. The
-live log passed the ~1,000-line convention cut this entry
-crosses — the next housekeeping cut moves 116–127 verbatim to
-a dated archive.
+(8,577 body lines) at 12,490 lines and check/lib.rho's 20-fn
+SCC (5,983 span) at 5,711; their repayment is the staged-
+modernization wave (closure-parameter threading or a
+module-system change, docs-first). EVERY other source file on
+both sides — rho and boot C alike — now stands under the
+2,000-line law.
