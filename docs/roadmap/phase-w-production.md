@@ -559,6 +559,35 @@ TODO items (in rough value order, none scheduled yet):
   names — alpha-renaming at instantiate or id-carrying tvars —
   a checker-core rework in the S1.3 scale, not a unify patch.
   Both flights reverted green; the baseline holds.]
+  [THE RUNG-(3) DESIGN ROW (2026-11-06 night, docs-first per the
+  root's own verdict — "variable identity beyond names", the
+  two candidate mechanisms measured against tonight's tree):
+  (A) ALPHA-RENAMING AT INSTANTIATION — the callee's tvars get
+  FRESH NAMES at every instantiate before unify (a deterministic
+  per-checker counter; the subs table then never aliases). Blast
+  radius: boot's instantiate/clone path + self's instantiate_with
+  (which tonight's split seats in its own module, inst_family
+  pending the loader row) + the fresh-name source threaded
+  through the checker state — the unify sites THEMSELVES stay
+  name-keyed and untouched (boot's 11 sym_eq-on-var sites, the
+  self side's ty_gsub/ty_gparamize family); the risk class is
+  RENDER drift (fresh names leaking into diagnostics/dumps —
+  typarity and the diag needles pin every render).
+  (B) ID-CARRYING TVARS — Ty's var gains an identity (a u64 at
+  mint), every name compare becomes an id compare. Blast radius:
+  every Ty.Var site tree-wide (self: 16 sites beside the gsub/
+  gparamize family; boot: 11 sym_eq sites), the CK CACHE'S TYPE
+  SER (ckcache's Ty.Var rows — ids must ride or the cache
+  aliases across processes; a cache-key bump, the vintage law's
+  plain-miss heal), and the DUMP PARITY (typarity byte-pins the
+  rendered types — ids must not leak into renders). THE ROW'S
+  OWN PICK: (A) first — the smaller, render-local surface, no
+  cache-schema ride, and the instantiate seam is exactly where
+  the aliasing is born; (B) registered behind it if the render
+  discipline proves heavier than the id plumbing. Both roads
+  re-fly the rung's two proven failure modes (the deref hang,
+  the occurs false-refusal) as their acceptance: the patch that
+  could not exist under name-keying must exist under identity.]
   [A THIRD FIND registered (session 106, pre-existing — proven on
   HEAD before the cut's own changes): `Vec.set` over a weak[T]
   element LEAKS the new value's target — after `v.set(0,
