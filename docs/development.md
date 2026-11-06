@@ -951,6 +951,24 @@ wall: lower.rho's 62-fn knot (9,008) beside exprty's 15-fn A-knot
 byte-identical, typarity 183/183, the suite 484/484, the
 six-battery round green, fmt fixpoint on every touched file.
 
+**THE LOADER'S SIBLING-IMPORT ROW, registered the same night**
+(the exprty tail carve's flight, reverted clean): two finds.
+(1) THE NAME→FILE PROBE — `use check.GInst;` (a STRUCT import)
+resolves by probing check/GInst.rho, and on a case-insensitive
+filesystem a new sibling file (ginst.rho) SHADOW-CAPTURES the
+probe: ckcache_replay's struct import read the wrong file and
+refused "package-private". Sibling filenames that case-fold
+onto imported names are a live hazard class. (2) THE
+SIBLING-IMPORT FAILURE — `use inst_family.X` from exprty (a
+sibling module of the same package) refused "unknown function"
+for every moved seat while the SAME row from check/lib.rho (the
+facade) resolved clean — the check package's whole history is
+facade-mediated (only lib imports siblings), so the first
+sibling-to-sibling fn import hit an unexercised loader path
+(exprty→walk works, but walk holds traits and the inst family
+holds generic fns — the discriminating axis is unmeasured).
+Both reverted green; the carve re-flies after the loader read.
+
 **THE CHECK CUT REGISTERED** (the
 pick's own execution, one window, atomic per the closure law):
 (0) the capability type lands first at the layer below (a
