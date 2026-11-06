@@ -216,5 +216,21 @@ rows the second-through-fourth carves orphaned, removed on the
 empirical road the gate-catch law names (boot build + canary +
 determinism + the whole witness round). THE TREE-WIDE FINDING
 measured beside it: ~5,321 dead use rows across libs/compiler
-(the file-split era copied use blocks wholesale) — their
-retirement is its own row, per-file batches under witnesses.
+(the file-split era copied use blocks wholesale) — and THE
+SWEEP LANDED WHOLE the same evening, six batches in one
+session (ddba3f2 ir/+wasm 170; 3dfbe11 the check family 145
+under the catch's own battery pair; aebc854 the driver 877;
+6a33bec backends/native 889; adeb3b2 the par family 1,778;
+a23d38f the batteries+zz 1,461; ecbef8a the cascade tail) —
+5,350 rows retired, every batch proven on its own surface, and
+THE AUDIT LAW'S LIVE PROOF riding the sixth: battery_stmt's
+resolution-ladder row went RED at "emit: no comparison step
+for 'Sem'" — the swept use-check.Sem row had ZERO textual
+references in the file, yet the emitter resolves the prelude's
+Sem comparison through the importing battery's use block, the
+exact audit.rho mechanism; the row restored, the whole leg-2b
+equivalent run green (ALL TWENTY-THREE battery files), and the
+standing law the find pins: a textual dead-row scan may
+PROPOSE removals, only the emit road may CONSENT. One row in
+all of libs/ stands flagged today — that Sem row, kept
+deliberately as the law's own monument.
