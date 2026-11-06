@@ -3219,15 +3219,26 @@ pub fn method_ty[W: WalkStmt](mut ck: Ck, mut e: Node, want: Option[Ty], wlk: W)
                         if ck.cur_gps.len() > 0 {
                           // the template ctx: NO registration (a
                           // var-keyed instance never lowers); the
-                          // ret's Self takes the want's shape so
-                          // the annotation compares green — the
-                          // clone's re-check seats the concrete
-                          // instance its own want carries
+                          // ret takes the want's shape — Self
+                          // substituted AND the owner's own
+                          // variables bound positionally from the
+                          // want's args (the non-template branch's
+                          // instantiate_method_g binding; a grafted
+                          // ret Vec[T] once stayed raw and the
+                          // annotation compared against an open
+                          // var — the canary's second layer)
                           let mut snames: Vec[string] = Vec.default();
                           snames.push("Self");
                           let mut stys = make([]Ty, 1, w);
                           let subr = ty_gsub(arets.get(0).get(), snames, stys);
-                          arets.set(0, subr);
+                          let mut onames: Vec[string] = Vec.default();
+                          let mut gi7: usize = 0;
+                          while gi7 < ts.decl.gparams.len() {
+                            onames.push(ts.decl.gparams.get(gi7).get().name);
+                            gi7 = gi7 + 1;
+                          }
+                          let subr2 = ty_gsub(ty_gparamize(subr, onames), onames, wargs);
+                          arets.set(0, subr2);
                         } else {
                           // the owner's own variables, receiver-args
                           // shape — the SelfT ret binds the instance
