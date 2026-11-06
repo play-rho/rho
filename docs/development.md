@@ -983,6 +983,17 @@ sibling-to-sibling fn import hit an unexercised loader path
 (exprty→walk works, but walk holds traits and the inst family
 holds generic fns — the discriminating axis is unmeasured).
 Both reverted green; the carve re-flies after the loader read.
+**THE CARVE RE-FLOWN AND LANDED (session 130)**: the inst family
+(160 lines, bodies verbatim) now lives in check/inst_family.rho;
+exprty 3,888 -> 3,752. The re-flight's own find: THE ALT_HOME
+IMPORTS RUNG — a clone re-check (the facade's Walk tie
+instantiating expr_ty_g[Walk]) once resolved body names through
+the home's DECLS only, so the moved family's names (imported by
+exprty's own use block) refused 'unknown function' AT THE
+FACADE; both twins now consult the home's imports in the
+alt_home rung (boot ck_resolve_path + the self call_candidates
+twin). Canary BYTE-IDENTICAL both sides of the move (proven
+with the rung present on both).
 **THE ROW'S OWN ROOTS, session 130 (2026-11-07), both roads
 measured**: the discriminator was never the loader — sibling
 item imports (plain AND generic fns) resolve in both compilers.

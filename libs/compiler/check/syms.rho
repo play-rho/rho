@@ -1050,7 +1050,11 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
     Option.None => {},
   }
   // a clone re-check's home fallback (boot's alt_home rung): a
-  // private helper like collections' next_cap rides here
+  // private helper like collections' next_cap rides here — through
+  // the home's DECLS and, when the body called an imported sibling,
+  // the home's IMPORTS (the carve law: a moved family's names
+  // resolve exactly as the home's own body resolved them; boot's
+  // ck_resolve_path rung twin)
   if ck.alt_home.path != "<none>" && ck.alt_home.path != ck.cur_mod.path {
     match syms_of(ck, ck.alt_home) {
       Option.Some(hs) => {
@@ -1063,6 +1067,31 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
             }
           },
           Option.None => {},
+        }
+      },
+      Option.None => {},
+    }
+    match ck.alt_home.imports.get(name) {
+      Option.Some(b) => {
+        if !b.is_module {
+          let it = b.item.get();
+          if it.kind == NodeKind.Fn {
+            match syms_of(ck, b.home.get()) {
+              Option.Some(hs) => {
+                match hs.fns.get(it.name) {
+                  Option.Some(overs) => {
+                    let mut i: usize = 0;
+                    while i < overs.len() {
+                      push_fn_unique(mut out, overs.get(i).get().f);
+                      i = i + 1;
+                    }
+                  },
+                  Option.None => {},
+                }
+              },
+              Option.None => {},
+            }
+          }
         }
       },
       Option.None => {},

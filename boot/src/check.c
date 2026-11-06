@@ -567,7 +567,10 @@ Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs) {
         }
         // a monomorphized clone's re-check runs at the instantiation
         // site; names private to the generic's home still resolve
-        // there (the home wrote the body)
+        // there (the home wrote the body) — through the home's own
+        // DECLS and, when the body called an imported sibling, the
+        // home's IMPORTS (the carve law: a moved family's names
+        // resolve exactly as the home's own body resolved them)
         if (c->alt_home && c->alt_home != from) {
             ModSyms *hs = ck_syms_of(c, c->alt_home);
             FnSym *hfs = hs ? map_get(hs->fns, key) : NULL;
@@ -578,6 +581,24 @@ Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs) {
                 s->home = hfs->overs[0].home;
                 s->ty = fn_type_of(c, s->fn);
                 return s;
+            }
+            Binding *hb = map_get(c->alt_home->imports, key);
+            if (hb && hb->kind == BIND_ITEM && hb->item
+                && hb->item->kind == ND_FN && hb->home) {
+                ModSyms *ihs = ck_syms_of(c, hb->home);
+                const char *hkey = sym_str(hb->item->u.fn.name);
+                FnSym *ifs2 = ihs ? map_get(ihs->fns, hkey) : NULL;
+                if (ifs2) {
+                    Sem *s = arena_alloc(g_ar, sizeof *s, 16);
+                    memset(s, 0, sizeof *s);
+                    s->fn = ifs2->overs[0].fn;
+                    s->home = ifs2->overs[0].home;
+                    if (ALEN(ifs2->overs) == 1)
+                        s->ty = fn_type_of(c, s->fn);
+                    else
+                        s->ty = ty_err();   // the call site resolves
+                    return s;
+                }
             }
         }
         if (from != c->g->root) {
