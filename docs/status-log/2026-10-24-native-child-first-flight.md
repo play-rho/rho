@@ -101,3 +101,17 @@ modernization wave (closure-parameter threading or a
 module-system change, docs-first). EVERY other source file on
 both sides — rho and boot C alike — now stands under the
 2,000-line law.
+
+The evening's tail, per the design row's own pick (d694265,
+keep carving toward the entry seam): THREE more lower carves —
+7ef2f55 (lowfmt/lowcap/lowwalk, 12,490→10,754; NBld LIFTED TO
+LOWHELP, a shared type sits at the layer below both the knot
+and the leaves), 4fc7528 (lowidx/lowloop/lowstatic, →10,084),
+1481151 (lowintr/lowgen/lowret/lowpeek, →9,484; GTgt rode
+with lowgen) — the knot untouched, the file around it thinned
+to 9,484, the helper DAG's longest chain now six nodes deep
+(lower → lowret → lowcap → lowwalk → lowhelp → lower_state),
+fifteen modules under the knot; ~24 scattered moveable leaves
+remain the small tail for future windows, every cut witnessed
+with the gate's own pair (irgen 7/7 + macho 30/30) in the
+round.
