@@ -33,7 +33,6 @@ use check;
 use ir;
 use ir.IrFunc;
 use ir.Layouts;
-use std.wasm;
 use fmt;
 use par_types;
 use par_mint.inc_fork_ok;
