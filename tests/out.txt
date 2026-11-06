@@ -419,6 +419,7 @@ ok   file:tests/lang/weak_overwrite_test.rho
 ok   file:tests/lang/weak_pin_test.rho
 ok   file:tests/lang/weak_read_arm_test.rho
 ok   file:tests/lang/wide_enum_row_test.rho
+ok   file:tests/modsys/candset_test.rho
 ok   file:tests/modsys/crossmod_fold_test.rho
 ok   file:tests/modsys/method_visibility_test.rho
 ok   file:tests/modsys/pub_use_test.rho
@@ -484,4 +485,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-486/486 passed
+487/487 passed

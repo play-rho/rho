@@ -1,0 +1,9 @@
+// interior: the instantiation site — a sibling that item-imports
+// the generic (the facade-mediated shape the check split gave
+// lib.rho: the candidate ladder once gathered the SAME decl from
+// BOTH alt_home and this import and read the pair as an
+// ambiguity)
+use a.count_down;
+pub fn drive() -> usize {
+  return count_down(3, "seed");
+}

@@ -1,0 +1,9 @@
+// interior: a self-recursive generic — the clone re-check's body
+// re-resolves the recursive call with cur_mod at the
+// instantiation site and alt_home at the declaration site
+pub fn count_down[T](n: usize, tag: T) -> usize {
+  if n == 0 {
+    return 0;
+  }
+  return 1 + count_down(n - 1, tag);
+}

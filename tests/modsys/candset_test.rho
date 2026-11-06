@@ -1,0 +1,14 @@
+// spec: module-system §2 × the generics law — one declaration
+// node enters a call's candidate set ONCE: a clone re-check
+// (cur_mod at the instantiation site, alt_home at the
+// declaration) with the site's own item import of the same fn
+// once double-collected the decl and refused the recursive call
+// as an ambiguity (the check split's canary regression, found by
+// the self-built-canary witness).
+// exit: 0
+// out: 3
+use candset;
+fn main() -> i32 {
+  printf("{}\n", candset.drive());
+  return 0;
+}

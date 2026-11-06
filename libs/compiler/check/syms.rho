@@ -1040,7 +1040,7 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
         Option.Some(overs) => {
           let mut i: usize = 0;
           while i < overs.len() {
-            out.push(overs.get(i).get().f);
+            push_fn_unique(mut out, overs.get(i).get().f);
             i = i + 1;
           }
         },
@@ -1058,7 +1058,7 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
           Option.Some(overs) => {
             let mut i: usize = 0;
             while i < overs.len() {
-              out.push(overs.get(i).get().f);
+              push_fn_unique(mut out, overs.get(i).get().f);
               i = i + 1;
             }
           },
@@ -1072,7 +1072,7 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
     Option.Some(overs) => {
       let mut i: usize = 0;
       while i < overs.len() {
-        out.push(overs.get(i).get().f);
+        push_fn_unique(mut out, overs.get(i).get().f);
         i = i + 1;
       }
     },
@@ -1080,7 +1080,12 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
   }
   // item-imported fns (use other.f;): the home's full overload set
   // rides the name (module-system §2 — resolve_path's law; the
-  // call site gathers what the path resolver binds)
+  // call site gathers what the path resolver binds). THE SET LAW:
+  // the ladder's sources OVERLAP (the facade's own use block
+  // imports the alt_home's decl — the check split's lib.rho
+  // shape); one declaration node enters ONCE or the overload
+  // loop reads the duplicate pair as an ambiguity (the canary's
+  // stmt_check, found by the self-built-canary witness)
   match ck.cur_mod.imports.get(name) {
     Option.Some(b) => {
       if !b.is_module {
@@ -1092,7 +1097,7 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
                 Option.Some(overs) => {
                   let mut i: usize = 0;
                   while i < overs.len() {
-                    out.push(overs.get(i).get().f);
+                    push_fn_unique(mut out, overs.get(i).get().f);
                     i = i + 1;
                   }
                 },
@@ -1107,6 +1112,19 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
     Option.None => {},
   }
   return out;
+}
+// one declaration node enters a candidate set once (node
+// identity; two DISTINCT overloads of a name are different
+// nodes and both stay — call_candidates' set law)
+fn push_fn_unique(mut out: Vec[Node], f: Node) {
+  let mut i: usize = 0;
+  while i < out.len() {
+    if out.get(i).get() == f {
+      return;
+    }
+    i = i + 1;
+  }
+  out.push(f);
 }
 // ---- generics (H1.9 — call-site inference, arity, bounds) ---------------------------
 // unify a param type with an arg type, binding type variables;
