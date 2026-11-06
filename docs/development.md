@@ -898,6 +898,42 @@ stamps-first where decl identity matters, first-hit for
 kind-only predicates, the sentinel guard turning any future
 flip into a loud refusal instead of a segfault.
 
+**THE WAVE'S DECISION ROW** (2026-11-06 evening, the carve
+milestone reached the same day — both knots measured at
+walk-plus-entries, the decision's own precondition): option
+(1) vs option (3), the blast radii now exact. **(1) CLOSURE-
+PARAMETER THREADING, measured**: the check knot's break costs
+the 20-fn SCC's signatures (every mutually recursive fn gains
+the body-walk capability parameter) plus 178 call sites
+(check/lib.rho's own 108, the lower family's oracle calls 71
+across four files — lower.rho 68, lowfmt/lowgen/lowrow one
+each — beside fn_check's 6, all inside lib.rho); a one-window
+mechanical cut, semantics-neutral by the byte law (the canary
+must answer byte-identical), zero language change, landable on
+the 0.3.x line. The lower knot (62 fns, self-contained in
+lower.rho, hundreds of internal sites) is the SECOND such cut
+— threadable the same way, but two-to-three windows of work.
+**(3) DECLARE-THEN-EMIT MODULE CYCLES**: zero threading cost
+at every split site forever, but the loader's pre-order-DFS
+emission law becomes a two-phase form (declare-then-emit) on
+BOTH loaders (modsys + boot's C twin), an architecture change
+the register places at the 0.4.0 window AT THE EARLIEST — and
+every future file split tree-wide inherits its gift. **THE
+ROW'S OWN PICK, docs-first**: (1) for the CHECK knot first —
+the smallest measured blast radius, the only option legal
+before 0.4.0, and the threading machinery (the capability
+type, the threading discipline, the byte-law witness set) is
+REUSABLE for the lower knot's own cut; (3) stays REGISTERED
+for the 0.4.0 window as the standing architecture gift, taken
+if the register's window wants it — the two are not exclusive
+(threading now does not waste the later cycle gift: the split
+seams (1) creates remain the seams (3) would have made). The
+check cut's entry seam is named: expr_ty + the typer arms move
+BEHIND the parameter, fn_check's family stays the entry's own
+side, and the capability's type lives in the layer below both
+(the lower_state precedent — a shared type sits at the layer
+below its every consumer).
+
 **THE MODERNIZATION WAVE'S DESIGN ROW** (2026-11-06, from
 the repayment window's own measurements — the input map for
 breaking the two standing walls): both knots are the SAME
