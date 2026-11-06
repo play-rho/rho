@@ -966,6 +966,37 @@ knot's first break did; the 140-line instantiate family and the
 mint pair ride out as closure-clean leaves the moment the
 sibling-import row heals.
 
+**THE SIBLING-IMPORT ROW SOLVED TO ITS ROOTS** (the same
+night, instrumented — the loader was NEVER broken): the trace
+showed every sibling use row resolving PUB on the first try;
+the failures lived in the CLONE RE-CHKK's name resolution.
+check2.c's instantiate_with re-checks a generic's clone at the
+instantiation site with c->alt_home = home — and the alt_home
+rung in ck_resolve_path covers the home's OWN fns but NOT the
+home's IMPORTS: a clone body calling a sibling the home
+imported refuses at every instantiating module that lacks the
+row (the check knot's split made this visible overnight —
+pre-split the home WAS the monolith). Boot-side fix flown: the
+imports half added to the rung, miss-only, the exprty carve
+building green twice (the carve + the committed tree, canary
+byte-identical); SELF's twin flown in call_candidates and
+REVERTED — the candidates set is pick-shaping (a rung there
+changes green picks, and the naive (home,name) dedup collapsed
+legitimate overloads); the self shape wants the same miss-only
+discipline in resolve_path. THE FLAKY MYSTERY that grounded the
+flight (held honestly): the minimal red fixture
+(whomod/aux+gen + a one-call test, red on unfixed boot by
+construction) ran GREEN once on the fixed binary then RED on
+the same binary — an order-dependent second path (boot's
+candidates lane?) or a cache effect the trace did not cover;
+per the no-flaky-tests law the fix does not land unproven.
+THE WALL BESIDE IT, hit through the fixed resolver on self:
+the carve's clone re-check reaches the REGISTERED RUNG-(3)
+ALIASING ('Vec[Ty]' vs 'Vec[T]' — the name-keyed substitution,
+the S1.3-scale rework) — the inst-family carve is BLOCKED on
+rung (3) exactly as the design row predicts; the carve, the
+fixture, and both fixes stay parked with this map.
+
 **THE LOADER'S SIBLING-IMPORT ROW, registered the same night**
 (the exprty tail carve's flight, reverted clean): two finds.
 (1) THE NAME→FILE PROBE — `use check.GInst;` (a STRUCT import)
