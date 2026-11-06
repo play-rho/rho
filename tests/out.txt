@@ -121,6 +121,7 @@ ok   file:tests/diag/extern_ffi_tuple_result_test.rho
 ok   file:tests/diag/extern_ffi_variadic_test.rho
 ok   file:tests/diag/extern_ffi_weak_param_test.rho
 ok   file:tests/diag/f32_underflow_test.rho
+ok   file:tests/diag/facade_selfuse_miss_test.rho
 ok   file:tests/diag/field_on_scalar_test.rho
 ok   file:tests/diag/field_privacy_access_test.rho
 ok   file:tests/diag/field_privacy_lit_test.rho
@@ -488,4 +489,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-490/490 passed
+491/491 passed

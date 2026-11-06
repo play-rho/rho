@@ -66,12 +66,30 @@ static bool name_in_dir(const char *dir, const char *base, bool want_dir) {
     return found;
 }
 
+// the probe cache (the self loader's readable_g twin): a build
+// probes the same facade paths once per use row — thousands of
+// readdirs on the same handful of directories otherwise. A
+// probe's answer is immutable within a build (the loader never
+// writes sources mid-build).
+static Map *probe_cache;
+
+static bool exact_cached(const char *p, bool want_dir) {
+    if (!probe_cache) probe_cache = map_new();
+    const char *key = arena_sprintf(g_ar, "%c%s", want_dir ? 'd' : 'f', p);
+    void *hit = map_get(probe_cache, key);
+    if (hit) return (bool)(usize)hit;
+    bool v = name_in_dir(mod_dir_of(p),
+                         strrchr(p, '/') ? strrchr(p, '/') + 1 : p, want_dir);
+    map_put(probe_cache, key, (void *)(usize)(v ? 1 : 0));
+    return v;
+}
+
 static bool file_exists_exact(const char *p) {
-    return name_in_dir(mod_dir_of(p), strrchr(p, '/') ? strrchr(p, '/') + 1 : p, false);
+    return exact_cached(p, false);
 }
 
 static bool is_dir_exact(const char *p) {
-    return name_in_dir(mod_dir_of(p), strrchr(p, '/') ? strrchr(p, '/') + 1 : p, true);
+    return exact_cached(p, true);
 }
 
 const char *mods_std_dir(void) {

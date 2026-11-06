@@ -1,0 +1,9 @@
+// spec: module-system §6 (the refusal side) — pub use binds only
+// what it names: a call through the facade binding for a name the
+// facade never published still refuses by the ordinary ladder
+// (the re-export surface is exactly what pub use names)
+// expect: unknown name 'fsmiss'
+use fsmiss;
+fn main() -> i32 {
+  return fsmiss.does_not_exist();
+}
