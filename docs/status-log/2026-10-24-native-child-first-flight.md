@@ -234,3 +234,27 @@ standing law the find pins: a textual dead-row scan may
 PROPOSE removals, only the emit road may CONSENT. One row in
 all of libs/ stands flagged today — that Sem row, kept
 deliberately as the law's own monument.
+
+**THE CHECK KNOT BROKEN before midnight** (the wave's decision
+row written 2657f7b, its stage 1 AND stage 3 flown the same
+night): the threading (df5c8a8) put a WalkStmt/WalkExpr
+capability param on every fn of the 20-fn SCC — the param named
+wlk because the file's own `w` is the want-unwrap idiom
+(Option.Some(w) arms everywhere, the first flight's collision
+caught by the compiler) — the twelve cross-seam seats calling
+through the traits, the three public fns wrapped on the Walk
+real so the 71 oracle calls and the five entries never saw the
+capability; the split (9d3b5ad) then moved at the seams:
+check/walk.rho (the traits, the layer below both sides),
+check/exprty.rho (the 15-fn expression side, 3,756 lines — the
+new standing wall, the A-knot), check/stmtty.rho (the 5-fn
+statement side, under the law), and check/lib.rho itself
+5,744 → 1,189 lines — THE FIRST KNOT UNDER THE 2,000-LINE
+LAW. Byte-law proof at every stage: both canaries
+byte-identical, typarity whole (162/162 at the threading,
+183/183 at the split), the suite 484/484, the six-battery
+round green twice, fmt fixpoint. The window's standing walls
+at close: lower.rho's 62-fn knot (9,008) and exprty's A-knot
+(3,756) — the register that opened the evening with "two
+unbreakable walls" now holds two MEASURED, BREAKABLE ones with
+their seams named.
