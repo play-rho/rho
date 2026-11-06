@@ -24,7 +24,6 @@ use irgen_base.callee_results;
 use irgen_base.vt_of_k;
 use irgen_base.emit_lane_conv_w;
 use model.ValT;
-use model.WInstr;
 use model.instr;
 use model.WFunc;
 use model.WType;

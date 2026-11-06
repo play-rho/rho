@@ -26,12 +26,9 @@ use parse;
 use parse.Node;
 use parse.Field;
 use parse.VariantDef;
-use parse.GParam;
-use parse.ParsedFile;
 use parse.NodeKind;
 use modsys;
 use modsys.Module;
-use modsys.Graph;
 use std.collections.Vec;
 // the block header width — must equal the kernel's K_HDR_BYTES
 // (backends/wasm/kernel_base.rho); the white-box battery pins it
@@ -87,9 +84,6 @@ pub struct Layout {
 // the ELay record + ser codec, split out (internal to the package —
 // the tail family and the irser reader counterpart call in)
 use lay_ser.ELay;
-use lay_ser.ser_ty_rho_pub;
-use lay_ser.mk_elay;
-use lay_ser.ser_elay;
 pub struct EDelta {
   pub key: string,
   pub elay: ELay,

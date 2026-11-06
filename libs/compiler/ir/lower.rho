@@ -84,7 +84,6 @@ use std.collections.vec_of;
 use lower_state;
 use lower_state.Lower;
 use lower_state.LineMark;
-use std.io.write_file;
 use lower_state.Bind;
 use lower_state.KeepEnt;
 use lower_state.CapEnt;

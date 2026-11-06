@@ -22,7 +22,6 @@ use lay_ser.ELay;
 use lay.EDelta;
 use lay.elayout_of;
 use lay.elayout_of_inst_w;
-use lay.new_es;
 use parse.NodeKind;
 use std.collections.Vec;
 // ---- Ty → IrTy ---------------------------------------------------------------------------

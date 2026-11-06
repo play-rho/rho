@@ -5,7 +5,6 @@
 // and narrow_shift_count (spec §4's narrow shift-count mask, the
 // same-typed And on the count operand). Every seat pub at the cut.
 use model.Val;
-use model.IrTy;
 use model.BinKind;
 use model.CmpKind;
 use model.IrOp;

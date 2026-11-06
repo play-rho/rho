@@ -16,7 +16,6 @@ use model.instr;
 use kernel_base;
 use kernel_base.KFn;
 use kernel_base.k;
-use kernel_base.k_v;
 use kernel_base.k_t;
 use kernel_base.KCtx;
 pub const K_IO_IOV = 1832;

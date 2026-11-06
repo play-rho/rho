@@ -19,18 +19,12 @@
 // Strictly 0.1.0 rho.
 use std.collections.Vec;
 use model;
-use model.IrTy;
-use model.BinKind;
-use model.CmpKind;
 use model.IrOp;
 use model.OpRef;
 use model.Term;
 use model.Val;
 use model.render_val;
 use model.IrFunc;
-use model.IrBlock;
-use model.IrParam;
-use model.Inst;
 use model.ty_name;
 use model.bin_name;
 use model.cmp_name;

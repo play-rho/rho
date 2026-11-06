@@ -21,14 +21,10 @@ use ops.WOp;
 use model;
 use model.ValT;
 use model.WType;
-use model.WInstr;
-use model.WFunc;
 use model.WImport;
 use model.WExport;
-use model.WElem;
 use model.WData;
 use model.WModule;
-use model.instr;
 use model.ExpKind;
 use std.collections.Vec;
 use kernel_base;
@@ -117,7 +113,6 @@ use kernel_io.build_io_write;
 use kernel_io.build_io_open;
 use kernel_io.build_io_close;
 use kernel_eq;
-use kernel_eq.EqInstall;
 // ---- the defined OOM tail (boot kernel.c's k_oom twin): the
 // message parks at the panic buffer's tail (1248) as immediate
 // stores — the panic line copy never reaches it ("out of memory",

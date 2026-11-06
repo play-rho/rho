@@ -18,7 +18,6 @@ use ops;
 use ops.WOp;
 use model;
 use model.ValT;
-use model.WInstr;
 use model.instr;
 use kernel_base;
 use kernel_base.KFn;

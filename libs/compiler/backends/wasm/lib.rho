@@ -17,7 +17,6 @@
 // Strictly 0.1.0 rho.
 use std.wasm;
 use std.wasm.FuncType;
-use std.wasm.Module;
 use std.wasm.Import;
 use std.wasm.Func;
 use std.wasm.Global;

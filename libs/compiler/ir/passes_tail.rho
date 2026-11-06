@@ -22,33 +22,19 @@
 use model;
 use model.Val;
 use model.IrTy;
-use model.BinKind;
-use model.CmpKind;
 use model.IrOp;
 use model.OpRef;
 use model.TermRef;
 use model.Term;
 use model.Inst;
-use model.IrParam;
-use model.IrBlock;
 use model.IrFunc;
-use model.block_new;
 use std.collections.Vec;
-use std.collections.Map;
 use std.collections.vec_of;
-use lower_state.LineMark;
-use passes.is_imm;
-use passes.imm_i64;
-use passes.bit_width;
-use passes.is_signed_ty;
-use passes.wrap_bits;
-use passes_base.subst_val;
 use passes_base.subst_op;
 use passes_base.subst_term;
 use passes_base.op_uses;
 use passes_base.term_uses;
 use passes_base.val_uses;
-use passes_base.vals_use;
 use passes_fold.fold_func;
 // ---- tail-call elimination ------------------------------------------------------------------
 // does any inst or term in the fn reference the register?

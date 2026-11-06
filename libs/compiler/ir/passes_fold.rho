@@ -28,27 +28,19 @@ use model.OpRef;
 use model.TermRef;
 use model.Term;
 use model.Inst;
-use model.IrParam;
-use model.IrBlock;
 use model.IrFunc;
-use model.block_new;
 use std.collections.Vec;
-use std.collections.Map;
 use std.collections.vec_of;
-use lower_state.LineMark;
 use passes.is_imm;
 use passes.imm_i64;
 use passes.imm_f64;
 use passes.bit_width;
-use passes.is_signed_ty;
 use passes.wrap_bits;
 use passes.mask_shift;
-use passes_base.subst_val;
 use passes_base.subst_op;
 use passes_base.subst_term;
 use passes_base.op_uses;
 use passes_base.term_uses;
-use passes_base.vals_use;
 // ---- constant folding ----------------------------------------------------------------------
 // try to fold one op whose operands are all immediates; Err(msg)
 // means the op TRAPS at these values (the fold materializes the
