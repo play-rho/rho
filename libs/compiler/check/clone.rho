@@ -6,13 +6,10 @@
 use syms;
 use syms.Ck;
 use syms.bail;
-use syms.Local;
 use ty;
 use ty.Ty;
-use ty.same;
 use tyutil;
 use tyutil.ty_gsub;
-use tyutil.ty_gparamize;
 use tyutil.ty_self_subst;
 use tyutil.is_handle;
 use parse;

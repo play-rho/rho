@@ -19,7 +19,6 @@ use wr5.wr5_sign_scan_stmt;
 use wr5.wr5_snapshot_pair_of;
 use wr5.wr5_len_call_base;
 use wr5.wr5_snap_scan_stmt;
-use ty.Ty;
 use parse.Node;
 use parse.NodeKind;
 use std.collections.Vec;

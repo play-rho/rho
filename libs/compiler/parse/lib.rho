@@ -3,10 +3,7 @@
 // carries the AST model and the statement/expression/pattern
 // grammar). Strictly 0.1.0 rho.
 use lex;
-use lex.Span;
 use lex.TokKind;
-use lex.Token;
-use lex.ScanOut;
 use ty.Ty;
 use std.collections.Vec;
 use pexpr_model;
@@ -24,7 +21,6 @@ pub use pexpr_model.node;
 pub use pexpr_model.gparam;
 pub use pexpr_model.p_line_of;
 pub use pexpr_model.p_new;
-use pexpr_model.is_expr;
 use pexpr_model.p_line_of;
 use pexpr_model.P;
 use pexpr_model.p_new;
@@ -38,10 +34,7 @@ use pexpr_model.p_expect;
 use pexpr_model.p_expect_ident;
 use pexpr_model.p_text;
 use pexpr.parse_expr;
-use pexpr.parse_pattern;
-use pexpr.parse_or_pattern;
 use pexpr.parse_block;
-use pexpr.parse_stmt;
 use pexpr_model.parse_type;
 use pexpr_model.parse_generics;
 use pexpr_model.parse_params;

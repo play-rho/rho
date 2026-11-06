@@ -7,7 +7,6 @@
 use syms;
 use syms.Ck;
 use syms.TypeSym;
-use syms.ModSyms;
 use syms.lookup_type;
 use syms.bail;
 use syms.syms_of;
@@ -16,7 +15,6 @@ use ty.Ty;
 use ty.same;
 use ty.render;
 use tyutil.ty_is_float;
-use tyutil.is_comparison;
 use fmtd;
 use fmtd.FmtSpec;
 use fmtd.char_str;

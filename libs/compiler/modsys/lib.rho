@@ -20,7 +20,6 @@ use parse;
 use parse.Node;
 use parse.NodeKind;
 use parse.ParsedFile;
-use lex.Comment;
 use lex;
 use std.io;
 use std.collections.Vec;

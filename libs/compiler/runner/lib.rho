@@ -10,9 +10,7 @@
 // `test "name" { … }` block is a unit fn judged by panic versus
 // clean return.
 use driver;
-use driver.BuildOut;
 use parse;
-use parse.ParsedFile;
 use lex;
 use lex.Comment;
 use backends.wasm;
