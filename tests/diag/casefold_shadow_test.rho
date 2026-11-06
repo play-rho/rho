@@ -1,0 +1,19 @@
+// spec: module-system §2 (the exact-case probe law) — a
+// name-derived module probe answers by the BYTE-EXACT directory
+// entry: 'use cfold.GInst' must resolve through the facade's
+// re-export, never through a differently-cased sibling file that
+// a case-insensitive stat would hand it (the shadow-capture once
+// read the wrong file whole and refused 'package-private'; mac
+// and linux disagreed on the same tree — the determinism break).
+// BOOT'S LAW TODAY: the self loader's exact-case twin is a
+// registered open row (it needs a directory-listing io seat —
+// std.fs's read_dir rides the wasm extern), which is why this
+// fixture lives outside the typarity sweep's directories.
+// exit: 0
+// out: 7
+use cfold.GInst;
+fn main() -> i32 {
+  let g = GInst { answer: 7 };
+  printf("{}\n", g.answer);
+  return 0;
+}

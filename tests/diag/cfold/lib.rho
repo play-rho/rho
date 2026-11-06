@@ -1,0 +1,2 @@
+pub use seat.GInst;
+pub use ginst.Shadow;

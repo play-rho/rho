@@ -76,6 +76,8 @@ ok   file:tests/diag/become_not_tail_test.rho
 ok   file:tests/diag/block_comment_unterminated_test.rho
 ok   file:tests/diag/bounds_arity_test.rho
 ok   file:tests/diag/break_unknown_label_test.rho
+ok   file:tests/diag/casefold_miss_test.rho
+ok   file:tests/diag/casefold_shadow_test.rho
 ok   file:tests/diag/clone_bad_shape_test.rho
 ok   file:tests/diag/clone_builtin_target_test.rho
 ok   file:tests/diag/clone_foreign_home_test.rho
@@ -421,6 +423,7 @@ ok   file:tests/lang/weak_read_arm_test.rho
 ok   file:tests/lang/wide_enum_row_test.rho
 ok   file:tests/modsys/candset_test.rho
 ok   file:tests/modsys/crossmod_fold_test.rho
+ok   file:tests/modsys/facade_selfuse_test.rho
 ok   file:tests/modsys/method_visibility_test.rho
 ok   file:tests/modsys/pub_use_test.rho
 ok   file:tests/modsys/qcall_generic_test.rho
@@ -485,4 +488,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-487/487 passed
+490/490 passed

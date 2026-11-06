@@ -1,0 +1,5 @@
+// the real seat, published by the facade under the name the
+// probe case-folds onto
+pub struct GInst {
+  pub answer: i32,
+}

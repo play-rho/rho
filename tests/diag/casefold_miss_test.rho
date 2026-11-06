@@ -1,0 +1,10 @@
+// spec: module-system §2 (the exact-case probe law, the refusal
+// side) — a case that matches NOTHING byte-exactly refuses
+// 'unresolved use': neither a file module (no Ginst.rho exists —
+// only ginst.rho, a different name) nor a facade item (the
+// facade exports GInst, not Ginst).
+// expect: unresolved use 'cfold.Ginst'
+use cfold.Ginst;
+fn main() -> i32 {
+  return 0;
+}

@@ -1001,7 +1001,20 @@ facade `use stmtty.stmt_check;` made `call_candidates`
 double-collect the decl (alt_home + imports) — "ambiguous call
 to 'stmt_check'" — and behind it a second layer (an associated
 ctor's want law). Both pre-existing at the session-129 tree
-(proven by stash); the loader probe row (1) stays open.
+(proven by stash); the loader probe row (1) — LANDED ON BOOT the
+same night: every name-derived module probe (the use
+segment walk, the module/facade block, pub use's walk,
+find_pkg_dir, the vendor probe) answers by the BYTE-EXACT
+directory entry (readdir + d_name compare); the user-typed
+entry path and the reserved std/ layout stay stat-based.
+Tests: tests/diag/casefold_shadow_test (the shadow-capture
+refusal reproduced RED pre-fix, verbatim: "is package-private")
++ casefold_miss (the refusal side). The SELF loader's twin is
+the row's remaining open half — it needs a directory-listing
+io seat (std.fs's read_dir rides the wasm extern; the
+compiler's native builds cannot link it), so the shadow
+fixture lives outside the typarity sweep's directories under
+the std-exclusion law's own pattern.
 
 **THE CHECK CUT REGISTERED** (the
 pick's own execution, one window, atomic per the closure law):

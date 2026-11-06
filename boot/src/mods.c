@@ -9,6 +9,7 @@
 #include "diag.h"
 
 #include <sys/stat.h>
+#include <dirent.h>
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
 #else
@@ -29,6 +30,48 @@ static bool file_exists(const char *p) {
 static bool is_dir(const char *p) {
     struct stat st;
     return stat(p, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+// THE EXACT-CASE PROBE LAW (the loader sibling-import row's find
+// 1, session 130): module resolution answers by the BYTE-EXACT
+// directory entry. stat() on a case-insensitive filesystem
+// succeeds for 'GInst.rho' when only 'ginst.rho' exists — a
+// differently-cased sibling SHADOW-CAPTURES the probe, the wrong
+// file loads whole, and mac and linux (case-sensitive) DISAGREE
+// on the same tree, breaking the cross-platform determinism
+// promise. Every NAME-DERIVED probe in module resolution goes
+// through these; the user-typed entry path and the reserved
+// std/ layout stay stat-based.
+static bool name_in_dir(const char *dir, const char *base, bool want_dir) {
+    DIR *d = opendir(dir);
+    if (!d) return false;
+    bool found = false;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        if (strcmp(de->d_name, base) != 0) continue;
+#ifdef DT_DIR
+        if (de->d_type != DT_UNKNOWN) {
+            found = want_dir ? de->d_type == DT_DIR : de->d_type != DT_DIR;
+            break;
+        }
+#endif
+        // d_type unknown (some filesystems): stat the full path
+        struct stat st;
+        char *full = arena_sprintf(g_ar, "%s/%s", dir, base);
+        if (stat(full, &st) == 0)
+            found = want_dir ? S_ISDIR(st.st_mode) : !S_ISDIR(st.st_mode);
+        break;
+    }
+    closedir(d);
+    return found;
+}
+
+static bool file_exists_exact(const char *p) {
+    return name_in_dir(mod_dir_of(p), strrchr(p, '/') ? strrchr(p, '/') + 1 : p, false);
+}
+
+static bool is_dir_exact(const char *p) {
+    return name_in_dir(mod_dir_of(p), strrchr(p, '/') ? strrchr(p, '/') + 1 : p, true);
 }
 
 const char *mods_std_dir(void) {
@@ -77,7 +120,7 @@ static const char *stem_of(const char *path) {
 static const char *find_pkg_dir(const char *dir) {
     const char *d = dir;
     for (;;) {
-        if (file_exists(path_join(d, "lib.rho"))) return d;
+        if (file_exists_exact(path_join(d, "lib.rho"))) return d;
         const char *up = mod_dir_of(d);
         if (strcmp(up, d) == 0) return NULL;
         d = up;
@@ -94,7 +137,7 @@ const char *mods_vendor_dir(const char *from) {
     cached = NULL;
     const char *d = from;
     for (;;) {
-        if (is_dir(path_join(d, "vendor"))) {
+        if (is_dir_exact(path_join(d, "vendor"))) {
             cached = path_join(d, "vendor");
             break;
         }
@@ -251,11 +294,11 @@ static void resolve_use(Res *r, Module *m, Node *u) {
     if (sym_eq(segs[0], intern("std"))) {
         const char *std = mods_std_dir();
         const char *vendor = mods_vendor_dir(r->g->root->dir);
-        if (file_exists(path_join(m->dir, "std.rho"))
-            || is_dir(path_join(m->dir, "std"))
-            || file_exists(path_join(r->g->root->dir, "std.rho"))
-            || is_dir(path_join(r->g->root->dir, "std"))
-            || (vendor && is_dir(path_join(vendor, "std")))) {
+        if (file_exists_exact(path_join(m->dir, "std.rho"))
+            || is_dir_exact(path_join(m->dir, "std"))
+            || file_exists_exact(path_join(r->g->root->dir, "std.rho"))
+            || is_dir_exact(path_join(r->g->root->dir, "std"))
+            || (vendor && is_dir_exact(path_join(vendor, "std")))) {
             diag_err(u->span, "nothing outside the reserved std/ may be named 'std'");
             r->ok = false;
             return;
@@ -288,17 +331,17 @@ static void resolve_use(Res *r, Module *m, Node *u) {
         usize i = sym_eq(segs[0], intern("std")) ? 1 : 0;
         for (; i + 1 < nsegs; i++) {
             const char *name = sym_str(segs[i]);
-            if (is_dir(path_join(cur, name))) {
+            if (is_dir_exact(path_join(cur, name))) {
                 cur = path_join(cur, name);
                 continue;
             }
             const char *file = arena_sprintf(g_ar, "%s/%s.rho", cur, name);
-            if (file_exists(file) && i + 2 == nsegs) {
+            if (file_exists_exact(file) && i + 2 == nsegs) {
                 landed = load_module(r, file, u);
                 if (!landed) return;
                 break;
             }
-            if (file_exists(file)) {
+            if (file_exists_exact(file)) {
                 diag_err(u->span, "'%s' is a file module; it cannot contain '%s'",
                          name, sym_str(segs[i + 1]));
                 r->ok = false;
@@ -339,8 +382,8 @@ static void resolve_use(Res *r, Module *m, Node *u) {
             const char *mod_dir = path_join(cur, seg);
             const char *mod_lib = path_join(mod_dir, "lib.rho");
 
-            bool has_file = file_exists(mod_file);
-            bool has_pkg = is_dir(mod_dir) && file_exists(mod_lib);
+            bool has_file = file_exists_exact(mod_file);
+            bool has_pkg = is_dir_exact(mod_dir) && file_exists_exact(mod_lib);
             if (has_file && has_pkg) {
                 diag_err(u->span, "ambiguous module '%s': both '%s' and '%s' match",
                          seg, mod_file, mod_lib);
@@ -368,7 +411,7 @@ static void resolve_use(Res *r, Module *m, Node *u) {
             }
             // item of the package facade the path landed in
             const char *landed_lib = path_join(cur, "lib.rho");
-            if (nsegs >= 2 && is_dir(cur) && file_exists(landed_lib)) {
+            if (nsegs >= 2 && is_dir_exact(cur) && file_exists_exact(landed_lib)) {
                 Module *host = load_module(r, landed_lib, u);
                 if (host) {
                     Node *it = map_get(host->items, seg);
@@ -428,11 +471,11 @@ static void resolve_pub_use(Res *r, Module *m, Node *u) {
             const char *name = sym_str(segs[i]);
             const char *next = path_join(walk, name);
             const char *file = arena_sprintf(g_ar, "%s/%s.rho", walk, name);
-            if (is_dir(next)) {
+            if (is_dir_exact(next)) {
                 walk = next;
                 continue;
             }
-            if (file_exists(file) && i + 1 == upto) {
+            if (file_exists_exact(file) && i + 1 == upto) {
                 landed_file = load_module(r, file, u);
                 if (!landed_file) return;
                 break;
@@ -453,7 +496,7 @@ static void resolve_pub_use(Res *r, Module *m, Node *u) {
         // pub use tools.*; — every public item of the landed module
         const char *lib = path_join(cur, "lib.rho");
         Module *sub = landed_file;
-        if (!sub && is_dir(cur) && file_exists(lib)) sub = load_module(r, lib, u);
+        if (!sub && is_dir_exact(cur) && file_exists_exact(lib)) sub = load_module(r, lib, u);
         if (!sub) {
             diag_err(u->span, "pub use: '%s' has no facade to flatten", cur);
             r->ok = false;
@@ -503,7 +546,7 @@ static void resolve_pub_use(Res *r, Module *m, Node *u) {
     const char *mod_dir = path_join(cur, seg);
     const char *mod_lib = path_join(mod_dir, "lib.rho");
 
-    if (file_exists(mod_file)) {
+    if (file_exists_exact(mod_file)) {
         Module *tm = load_module(r, mod_file, u);
         if (!tm) return;
         Binding *bi = arena_alloc(g_ar, sizeof *bi, 16);
@@ -515,7 +558,7 @@ static void resolve_pub_use(Res *r, Module *m, Node *u) {
         map_put(m->imports, sym_str(bi->name), bi);
         return;
     }
-    if (is_dir(mod_dir) && file_exists(mod_lib)) {
+    if (is_dir_exact(mod_dir) && file_exists_exact(mod_lib)) {
         // re-export a subpackage: pub use sub; / pub use sub.name as n;
         // where sub is a directory package — the subPACKAGE binds.
         Module *tm = load_module(r, mod_lib, u);
@@ -531,7 +574,7 @@ static void resolve_pub_use(Res *r, Module *m, Node *u) {
     }
     // pub use sub.name; — one public item of the package at cur
     const char *lib = path_join(cur, "lib.rho");
-    if (file_exists(lib)) {
+    if (file_exists_exact(lib)) {
         Module *sub = load_module(r, lib, u);
         if (sub) {
             Node *it = map_get(sub->items, seg);

@@ -1,0 +1,9 @@
+// THE SHADOW: a sibling whose filename case-folds onto the
+// imported name (GInst) — on a case-insensitive filesystem the
+// probe 'check/GInst.rho' once stat-hit THIS file and read it
+// whole (the loader sibling-import row's find 1). If anything
+// ever reads this module as GInst, the facade test below fails
+// (Shadow has no field named 'answer').
+pub struct Shadow {
+  pub wrong: i32,
+}
