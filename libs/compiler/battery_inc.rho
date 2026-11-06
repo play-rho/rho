@@ -1158,6 +1158,24 @@ test "inc: the mint sweep retires the orphaned store rows (§4's law)" {
   if old_rows.len() != 2 || par_skip.inc_manifest_coarse(old_txt) != cA {
     panic("schema-7 read drifted (" + format("{}", old_rows.len() as i64) + " rows)");
   }
+  // THE RET-SEATS PIN (the first cut's own shape, riding the
+  // battery's module shape forever — the standalone probes ran
+  // green, the original trap was module-scale-dependent): the
+  // struct-by-value return carrying the rows, consumed through
+  // the row-scan Map seat — the first cut's own trap path
+  // (inc_row_map's Vec.get); probed NOT-REPRODUCING on both read
+  // roads session 129, the likely cure 9f52d58's resolution law
+  let pr = par_skip.inc_read_full();
+  if pr.rows.len() != 2 || pr.coarse != cA {
+    panic("ret-seats probe read drifted (" + format("{}", pr.rows.len() as i64) + " rows)");
+  }
+  let prm = par_skip.inc_row_map(pr.rows);
+  match prm.get(par_skip.inc_row_key("sweep_probe_a", 100)) {
+    Option.Some(_) => {},
+    Option.None => {
+      panic("ret-seats probe map membership drifted");
+    },
+  }
   par_mint.inc_manifest(1, 333, 444, cA, rows_new);
   // THE SWEEP: only the orphan's record exists — one removal
   let swept = par_mint.inc_store_sweep(old_rows, cA, rows_new, cA);

@@ -193,3 +193,28 @@ arms, two real removals against a shared-fdig survivor, the
 index round-trip, the unhex edges); the live E2E over a minted
 child rides the next mint window with the per-record unlink
 (same row).
+
+**THE RET-SEATS RESEAT probed to NOT-REPRODUCE and PINNED** the
+same evening: the first cut's exact shape — IncRead { rows:
+Vec[IncRow], coarse } returned by value from the io-reading
+manifest reader — flew GREEN on BOTH read roads (the serial
+gated-read whole, the brood road's read) inside the battery's
+own module shape with RHO_TRAP_DEBUG armed, beside the row-arm
+probe; the trap's signature (Vec.get → retain on garbage,
+module-scale-dependent, standalone probes green) matches the
+ORDER-PICK hazard's own — a same-named struct's layout flipping
+between definer and caller seats a garbage field handle at a
+wrong offset — and 9f52d58's resolution law landed AFTER the
+find, the likely cure (unprovable directly without reverting
+the law; the 52278a6 precedent's shape, closed by proof). The
+PIN rides battery_inc's ninth row forever: par_skip.IncRead +
+inc_read_full consumed through inc_row_map — the first cut's
+own trap path; the production roads keep their HEAD Vec shape.
+
+**The dead-row audit retired lower.rho's 29** (19bd61d): the
+rows the second-through-fourth carves orphaned, removed on the
+empirical road the gate-catch law names (boot build + canary +
+determinism + the whole witness round). THE TREE-WIDE FINDING
+measured beside it: ~5,321 dead use rows across libs/compiler
+(the file-split era copied use blocks wholesale) — their
+retirement is its own row, per-file batches under witnesses.

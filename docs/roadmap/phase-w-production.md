@@ -341,12 +341,28 @@ TODO items (in rough value order, none scheduled yet):
       corruption is scale-dependent, battery-module-sized only.
       The landed shape keeps HEAD's rows-reader whole (the
       Vec[IncRow] return) and adds a separate scalar walk
-      (inc_manifest_coarse) — the reseat itself stays
-      REGISTERED OPEN behind the ret-seats family (feb68e3's
-      row): a fn returning a struct whose fields carry
-      Vec[BigStruct] miscompiles the payload's rc at module
-      scale on the interpreted road; the repro needs the
-      battery's own module shape. THE ASM-FRAGMENT INDEX ROW
+      (inc_manifest_coarse) — the reseat itself was REGISTERED
+      OPEN behind the ret-seats family (feb68e3's row): a fn
+      returning a struct whose fields carry Vec[BigStruct]
+      miscompiles the payload's rc at module scale on the
+      interpreted road; the repro needs the battery's own module
+      shape. [PROBED TO NOT-REPRODUCE AND PINNED session 129
+      (2026-11-06): the first cut's exact shape — IncRead { rows:
+      Vec[IncRow], coarse } returned by value from the io-reading
+      reader — flew GREEN on BOTH read roads (the serial
+      gated-read whole and the brood road's own read) inside the
+      battery's own module shape, RHO_TRAP_DEBUG armed, 10/10;
+      the trap's signature (Vec.get → retain on garbage,
+      module-scale-dependent) matches the ORDER-PICK hazard's
+      own (a same-named struct's layout flipping between definer
+      and caller — a garbage field handle at a wrong offset),
+      and 9f52d58's resolution law landed AFTER the find — the
+      likely cure, unprovable directly without reverting the
+      law. The pin rides the ninth row forever: par_skip's
+      IncRead + inc_read_full (the production roads keep their
+      HEAD Vec shape) consumed through inc_row_map — the first
+      cut's own trap path; a return of the defect traps the
+      battery.] THE ASM-FRAGMENT INDEX ROW
       LANDED session 129 (2026-11-06): build/inc/asmindex — one
       line, the build's NAMESPACE DIGEST, written at the LINK's
       close through par_link's mut copy-out (the manifest closes

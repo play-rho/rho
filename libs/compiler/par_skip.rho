@@ -290,6 +290,30 @@ pub fn inc_manifest_coarse(txt: string) -> u64 {
   }
   return coarse;
 }
+// THE RET-SEATS PIN (the reseat found session 124, probed to
+// NOT-REPRODUCE session 129): the struct-by-value return
+// carrying the rows — the first cut's own shape, parked here as
+// the battery's standing pin; the production roads keep their
+// HEAD Vec shape. The find's trap (Vec.get → retain on garbage,
+// module-scale-dependent) matches the ORDER-PICK hazard's
+// signature (a same-named struct's layout flipping between
+// definer and caller), and 9f52d58's resolution law landed
+// AFTER the find — the likely cure, the pin the standing proof
+pub struct IncRead {
+  rows: Vec[IncRow],
+  coarse: u64,
+}
+pub fn inc_read_full() -> IncRead {
+  let txt = match io.read_file("build/inc/manifest") {
+    Result.Err(_) => {
+      return IncRead { rows: Vec.default(), coarse: 0 };
+    },
+    Result.Ok(t) => {
+      t
+    },
+  };
+  return IncRead { rows: inc_manifest_parse(txt), coarse: inc_manifest_coarse(txt) };
+}
 // the fence + schema + rows over the manifest's whole text (the
 // battery's zero-I/O round-trip seat; the file read stays above)
 pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
