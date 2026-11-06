@@ -1,0 +1,49 @@
+// check/walk.rho — the walk capability traits (the modernization
+// wave's knot break, the layer below both sides): the expr side and
+// the stmt side close through each other's arms, the module law
+// refuses the cycle both ways, and these traits are the seam — each
+// side threads the other's seats as a capability param, monomorphized
+// once at the tie (check/lib.rho's Walk real).
+use syms;
+use syms.local_consumed;
+use syms.local_consume;
+use syms.local_unconsume;
+use syms.local_consumed;
+use syms.local_consume;
+use syms.local_unconsume;
+use pat;
+use clone;
+use comptime;
+use impls;
+use tyutil;
+use syms.Ck;
+use syms.Local;
+use lex;
+use fmtd;
+use ty;
+use ty.Ty;
+use modsys;
+use parse;
+use parse.Node;
+use prelude_text;
+use prelude_text.prelude_text;
+use syms.Local;
+use wr5_oin.oin_try_freeze2;
+use wr5_oin.oin_bin_freeze2;
+use wr5_oin.oin_is_open_init;
+use wr5_cw.wr5_const_width_pass;
+use wr5.wr5_mark_stmts;
+use wr5.wr5_pair_of;
+use wr5_cw.wr5_signed_block_pass;
+use wr5.is_signed_int_ty;
+pub trait WalkStmt {
+  fn stmt_check_w(self, mut ck: Ck, mut s: Node),
+  fn block_ty_w(self, mut ck: Ck, b: Node, want: Option[Ty]) -> Ty,
+  fn fn_check_w(self, mut ck: Ck, f: Node),
+  fn arm_body_ty_w(self, mut ck: Ck, b: Node, want: Option[Ty]) -> Ty,
+}
+pub trait WalkExpr {
+  fn expr_ty_w(self, mut ck: Ck, e: Node, want: Option[Ty]) -> Ty,
+  fn match_ty_w(self, mut ck: Ck, e: Node, want: Option[Ty]) -> Ty,
+  fn assign_check_w(self, mut ck: Ck, s: Node),
+}

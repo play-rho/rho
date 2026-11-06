@@ -932,7 +932,26 @@ check cut's entry seam is named: expr_ty + the typer arms move
 BEHIND the parameter, fn_check's family stays the entry's own
 side, and the capability's type lives in the layer below both
 (the lower_state precedent — a shared type sits at the layer
-below its every consumer). **THE CHECK CUT REGISTERED** (the
+below its every consumer). **THE CHECK KNOT BROKEN** (2026-11-06 night, the threading and
+the split both landed the same evening — the decision row's stage
+1 and stage 3 flown whole): stage 1 threaded the 20-fn SCC on
+WalkStmt/WalkExpr capability params (the wlk name — the file's
+own 'w' is the want-unwrap idiom), the twelve cross-seam seats
+calling through the traits, the three public fns wrapped on the
+Walk real (the 71 oracle calls and the five entries never saw
+the capability); stage 3 split at the seams — check/walk.rho
+(the two traits, the layer below both sides), check/exprty.rho
+(the 15-fn expression side, 3,756 lines — THE NEW STANDING WALL,
+the A-knot, same SCC, the next threading target), check/stmtty.rho
+(the 5-fn statement side, 976 lines, UNDER the law), and
+check/lib.rho itself 5,744 -> 1,189 lines — THE FIRST KNOT UNDER
+THE 2,000-LINE LAW, the file-size debt's register now exactly one
+wall: lower.rho's 62-fn knot (9,008) beside exprty's 15-fn A-knot
+(3,756). Byte-law proof whole at every stage: both canaries
+byte-identical, typarity 183/183, the suite 484/484, the
+six-battery round green, fmt fixpoint on every touched file.
+
+**THE CHECK CUT REGISTERED** (the
 pick's own execution, one window, atomic per the closure law):
 (0) the capability type lands first at the layer below (a
 check_state-shaped module: the struct of the two fn-typed

@@ -1,0 +1,977 @@
+// check/stmtty.rho — the statement side of the typing knot (the
+// modernization wave's split, bodies verbatim from check/lib.rho):
+// fn_check, stmt_check, block_ty and their scope arm; every
+// cross-seam call threads the WalkExpr capability. The expression
+// side lives in exprty.rho behind WalkStmt.
+use walk.WalkExpr;
+use walk.WalkStmt;
+use syms;
+use syms.unify_assign;
+use syms.declare;
+use syms.lookup_local;
+use syms.local_consumed;
+use syms.local_consume;
+use syms.local_unconsume;
+use syms.local_consumed;
+use syms.local_consume;
+use syms.local_unconsume;
+use pat;
+use pat.pat_binders;
+use pat.binder_names;
+use pat.pat_irrefutable;
+use clone;
+use clone.node_diverges;
+use comptime;
+use comptime.comptime_bool;
+use syms.bail;
+use impls;
+use impls.has_visible_impl;
+use tyutil;
+use tyutil.ty_is_err;
+use tyutil.var_name;
+use tyutil.ty_gparamize;
+use syms.Ck;
+use syms.CkNodeRow;
+use syms.Local;
+use lex;
+use lex.span;
+use fmtd;
+use syms.lookup_type;
+use ty;
+use ty.Ty;
+use ty.same;
+use ty.render;
+use modsys;
+use parse;
+use parse.Node;
+use parse.NodeKind;
+use prelude_text;
+use prelude_text.prelude_text;
+use std.collections.Vec;
+use syms.Local;
+use syms.OinFrame;
+use wr5_oin.oin_try_freeze2;
+use wr5_oin.oin_bin_freeze2;
+use wr5_oin.oin_is_open_init;
+use wr5_cw.wr5_const_width_pass;
+use wr5.wr5_mark_stmts;
+use wr5.wr5_pair_of;
+use wr5_cw.wr5_signed_block_pass;
+use wr5.is_signed_int_ty;
+use audit.ty_validate;
+use audit.tail_set_walk;
+use build.mk_path_1;
+use build.mk_int_lit;
+use build.mk_bin_1;
+use build.mk_let_1;
+use build.mk_while_1;
+use build.range_bound_is_literal;
+use build.neg_bare_lit;
+use build.range_bound_is_bare_lit;
+use build.is_int_ty;
+pub fn arm_body_ty[W: WalkExpr](mut ck: Ck, b: Node, want: Option[Ty], wlk: W) -> Ty {
+  if b.kind == NodeKind.Block {
+    return block_ty(mut ck, b, want, wlk);
+  }
+  return wlk.expr_ty_w(mut ck, b, want);
+}
+pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
+  if ck.err != "" {
+    return;
+  }
+  let k = s.kind;
+  if k == NodeKind.Let {
+    // W.0.2.3b: the destructuring let — the initializer types the
+    // tuple, the pattern binds its elements (irrefutable only)
+    match s.lhs {
+      Option.Some(pt) => {
+        let mut dt = Ty.Err;
+        match s.ty_ann {
+          Option.Some(a) => {
+            let mut gp_names_d: Vec[string] = Vec.default();
+            let mut gjd: usize = 0;
+            while gjd < ck.cur_gps.len() {
+              gp_names_d.push(ck.cur_gps.get(gjd).get().name);
+              gjd = gjd + 1;
+            }
+            dt = ty_gparamize(a, gp_names_d);
+            ty_validate(mut ck, dt);
+          },
+          Option.None => {
+            dt = wlk.expr_ty_w(mut ck, s.init.get(), Option.None);
+          },
+        }
+        if s.ty_ann != Option.None {
+          let got = wlk.expr_ty_w(mut ck, s.init.get(), Option.Some(dt));
+          // boot's destructuring form (no binder name — the
+          // pattern binds many)
+          if !same(dt, got) && !ty_is_err(got) {
+            bail(mut ck, "let is annotated '" + render(dt) + "' but the initializer has type '" + render(got) + "'");
+          }
+        }
+        if ty_is_err(dt) {
+          return;
+        }
+        // pin the tuple type (the types dump reads the node)
+        s.ty_ann = Option.Some(dt);
+        ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: s.span.off, kind: 2, ty: dt, aux: 0, text: "" });
+        if same(dt, Ty.Unit) {
+          bail(mut ck, "unit cannot be bound");
+          return;
+        }
+        match dt {
+          Ty.Tuple(els) => {
+            // binder-name laws: duplicates within the pattern refuse
+            // by name (the declare pass would give the scope text)
+            let names = pat.binder_names(pt);
+            let mut ni: usize = 0;
+            while ni < names.len() {
+              let mut mi = ni + 1;
+              while mi < names.len() {
+                if names.get(ni).get() == names.get(mi).get() {
+                  bail(mut ck, "binder '" + names.get(ni).get() + "' appears twice in one pattern");
+                }
+                mi = mi + 1;
+              }
+              ni = ni + 1;
+            }
+            if !pat.pat_irrefutable(pt, dt, ck) {
+              bail(mut ck, "a destructuring 'let' pattern must be irrefutable (binders, '_', or nested irrefutable tuple patterns)");
+            }
+            ck.let_pat = true;
+            pat.pat_binders(mut ck, mut pt, dt);
+            ck.let_pat = false;
+            return;
+          },
+          _ => {
+            bail(mut ck, "a destructuring 'let' needs a tuple initializer, found '" + render(dt) + "'");
+            return;
+          },
+        }
+      },
+      Option.None => {},
+    }
+    let mut t = Ty.Err;
+    // W.0.2.4a: an unannotated bare-literal let stays OPEN — the
+    // flag is read HERE (before the pin below makes ty_ann read
+    // as an annotation) and applied after declare
+    let mut oin_mark = false;
+    match s.ty_ann {
+      Option.Some(a) => {
+        let mut gp_names3: Vec[string] = Vec.default();
+        let mut gj3: usize = 0;
+        while gj3 < ck.cur_gps.len() {
+          gp_names3.push(ck.cur_gps.get(gj3).get().name);
+          gj3 = gj3 + 1;
+        }
+        t = ty_gparamize(a, gp_names3);
+        ty_validate(mut ck, t);
+      },
+      Option.None => {
+        t = wlk.expr_ty_w(mut ck, s.init.get(), Option.None);
+        if s.name != "" && oin_is_open_init(s.init.get()) {
+          oin_mark = true;
+        }
+        // pin the inferred type (the types dump reads the node)
+        if !ty_is_err(t) {
+          s.ty_ann = Option.Some(t);
+          ck.rec.nodes.push(CkNodeRow { decl: ck.cur_decl, off: s.span.off, kind: 2, ty: t, aux: 0, text: "" });
+        }
+      },
+    }
+    if ty_is_err(t) && s.ty_ann == Option.None {
+      // session 100's never-block row (the typarity find, session
+      // 105): boot DECLARES the error-typed binder and continues
+      // (its dump renders the unannotated row '<error>', later
+      // uses resolve to err and never refuse) — self's early
+      // return left the binder undeclared and the module died at
+      // the first use ('unknown name'). Parity: declare as err.
+      // The cache row still skips (an error-typed let is not a
+      // law to key a record on)
+      declare(mut ck, s.name, t, s.is_mut);
+      return;
+    }
+    if s.ty_ann != Option.None {
+      let got = wlk.expr_ty_w(mut ck, s.init.get(), Option.Some(t));
+      // boot's named form (the binding names itself in the
+      // refusal — the unify_assign generic retired here)
+      if !same(t, got) && !ty_is_err(got) {
+        bail(mut ck, "let '" + s.name + "' is annotated '" + render(t) + "' but the initializer has type '" + render(got) + "'");
+      }
+    }
+    if same(t, Ty.Unit) {
+      bail(mut ck, "unit cannot be bound");
+      return;
+    }
+    declare(mut ck, s.name, t, s.is_mut);
+    // apply the open mark AFTER declare (the fresh local is the
+    // one marked; identity by span.off — the tree has no node
+    // identity)
+    if oin_mark {
+      let li = ck.locals.len() - 1;
+      let lo0 = ck.locals.get(li).get();
+      if lo0.name == s.name {
+        let mut lo = lo0;
+        lo.open_off = s.span.off;
+        ck.locals.set(li, lo);
+      }
+    }
+    return;
+  }
+  if k == NodeKind.Return {
+    if s.is_become {
+      // §28.1-1: the operand is a call
+      match s.expr1 {
+        Option.Some(x) => {
+          if x.kind != NodeKind.Call && x.kind != NodeKind.Method {
+            bail(mut ck, "a 'become' operand is a call ('become f(args);')");
+            return;
+          }
+        },
+        Option.None => {
+          bail(mut ck, "a 'become' operand is a call ('become f(args);')");
+          return;
+        },
+      }
+      // §28.1-5: tail position only — the last statement of the
+      // fn's value path
+      let mut in_tail = false;
+      let mut ti: usize = 0;
+      while ti < ck.tail_offs.len() {
+        if ck.tail_offs.get(ti).get() == s.span.off {
+          in_tail = true;
+        }
+        ti = ti + 1;
+      }
+      if !in_tail {
+        bail(mut ck, "a 'become' is legal only in tail position (the last statement of the fn's value path — where a 'return' could stand as the fn's answer)");
+        return;
+      }
+    }
+    let mut rv: Option[Node] = Option.None;
+    match s.expr1 {
+      Option.Some(x) => {
+        rv = Option.Some(x);
+      },
+      Option.None => {},
+    }
+    match rv {
+      Option.Some(x) => {
+        let mut want: Option[Ty] = Option.None;
+        if !same(ck.cur_ret, Ty.Unit) {
+          want = Option.Some(ck.cur_ret);
+        }
+        let t = wlk.expr_ty_w(mut ck, x, want);
+        // the want hint adapts literals only — a TYPED operand at
+        // another width refuses (boot's return arm; the missing
+        // compare let a usize return out of an i32 fn and the
+        // lowering emitted a raw narrowing tail)
+        if !same(ck.cur_ret, Ty.Unit) && !same(t, ck.cur_ret) && !ty_is_err(t) {
+          bail(mut ck, "return type '" + render(t) + "' does not match '" + render(ck.cur_ret) + "'");
+        }
+      },
+      Option.None => {
+        if !same(ck.cur_ret, Ty.Unit) {
+          bail(mut ck, "this function returns '" + render(ck.cur_ret) + "'; return needs a value");
+        }
+      },
+    }
+    return;
+  }
+  if k == NodeKind.ExprStmt {
+    wlk.expr_ty_w(mut ck, s.expr1.get(), Option.None);
+    return;
+  }
+  if k == NodeKind.Defer {
+    // the body checks AT the defer statement (boot's ck_stmt law:
+    // an assign-form body rides the assign check — the W.0.2.4a
+    // freeze seat — any other expression types in place; the
+    // deferred RUNTIME timing is the lowerer's, the checking
+    // timing is here)
+    match s.expr1 {
+      Option.Some(x) => {
+        if x.kind == NodeKind.Assign {
+          wlk.assign_check_w(mut ck, x);
+          return;
+        }
+        wlk.expr_ty_w(mut ck, x, Option.None);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.If {
+    // comptime pruning: the dead branch is never checked (the
+    // condition is live code — defect 92: it type-checks even
+    // when it folds)
+    match comptime_bool(mut ck, s.cond.get()) {
+      Option.Some(live) => {
+        let lc = wlk.expr_ty_w(mut ck, s.cond.get(), Option.Some(Ty.Bool));
+        if !same(lc, Ty.Bool) && !ty_is_err(lc) {
+          bail(mut ck, "the condition must be bool, got '" + render(lc) + "'");
+        }
+        if live {
+          stmt_check(mut ck, mut s.then_blk.get(), wlk);
+        } else {
+          match s.else_blk {
+            Option.Some(b) => {
+              stmt_check(mut ck, mut b, wlk);
+            },
+            Option.None => {},
+          }
+        }
+        return;
+      },
+      Option.None => {},
+    }
+    // the non-comptime path owes the same bool law (the want
+    // hint adapts literals only — a typed cond refuses, boot's
+    // if-expression text)
+    let lc2 = wlk.expr_ty_w(mut ck, s.cond.get(), Option.Some(Ty.Bool));
+    if !same(lc2, Ty.Bool) && !ty_is_err(lc2) {
+      bail(mut ck, "the condition must be bool, got '" + render(lc2) + "'");
+    }
+    stmt_check(mut ck, mut s.then_blk.get(), wlk);
+    match s.else_blk {
+      Option.Some(b) => {
+        stmt_check(mut ck, mut b, wlk);
+      },
+      Option.None => {},
+    }
+    return;
+  }
+  if k == NodeKind.Block {
+    check_block_scope(mut ck, mut s, wlk);
+    return;
+  }
+  if k == NodeKind.Unsafe {
+    // W.R11: the window checks as its body with the gate open
+    // (lexical; a closure inside keeps it)
+    let save = ck.in_unsafe;
+    ck.in_unsafe = true;
+    match s.expr1 {
+      Option.Some(b) => {
+        check_block_scope(mut ck, mut b, wlk);
+      },
+      Option.None => {},
+    }
+    ck.in_unsafe = save;
+    return;
+  }
+  if k == NodeKind.For {
+    // capture the mode + iter span before the rewrite drops them
+    let range_mode = s.hi != Option.None;
+    let mut iter_mode = false;
+    let mut iter_span = lex.span(0, 0);
+    match s.init {
+      Option.Some(it) => {
+        iter_span = it.span;
+      },
+      Option.None => {},
+    }
+    // validate BEFORE the rewrite: bail is first-error-wins, so
+    // the range/slice law must speak before the desugared pieces'
+    // own typing errors can (boot accumulates; self does not)
+    // CUT 11a: a BARE LITERAL range bound adapts to the other
+    // bound's type — the §20 want-adaptation granted at index
+    // sites, extended to the range position (`0..n` with n: usize
+    // types 0 as usize; both-literal ranges keep the i32 default).
+    // The annotation rides the desugared temp's let so the re-type
+    // through the temps sees the same want.
+    let mut lo_ann: Option[Ty] = Option.None;
+    let mut hi_ann: Option[Ty] = Option.None;
+    if range_mode {
+      let lo_lit = range_bound_is_literal(s.init.get());
+      let hi_lit = range_bound_is_literal(s.hi.get());
+      if lo_lit != hi_lit {
+        // exactly one side bare-literal: the other side determines
+        let other = if lo_lit {
+          wlk.expr_ty_w(mut ck, s.hi.get(), Option.None)
+        } else {
+          wlk.expr_ty_w(mut ck, s.init.get(), Option.None)
+        };
+        if is_int_ty(other) && !ty_is_err(other) {
+          // CUT 11c law 3's adaptive arm: a NEGATED literal cannot
+          // adopt an unsigned type at the range position
+          let lit_side = if lo_lit {
+            s.init.get()
+          } else {
+            s.hi.get()
+          };
+          let neg = lit_side.kind == NodeKind.Unary && lit_side.op == "-";
+          let uns = same(other, Ty.U8) || same(other, Ty.U16) || same(other, Ty.U32) || same(other, Ty.U64) || same(other, Ty.Usize);
+          if neg && uns {
+            bail(mut ck, "a negated literal cannot be '" + render(other) + "'");
+            return;
+          }
+          if lo_lit {
+            lo_ann = Option.Some(other);
+          } else {
+            hi_ann = Option.Some(other);
+          }
+        }
+      } else {
+        if lo_lit && hi_lit && range_bound_is_bare_lit(s.init.get()) && range_bound_is_bare_lit(s.hi.get()) {
+          // CUT 11a-r2 (0.3.0's breaking window, the range tail):
+          // BOTH bounds bare literals — the range defaults to
+          // USIZE, not i32 (§20; a suffixed bound keeps the old
+          // no-adapt path, so `1..10i32` is the registered
+          // escape). A NEGATED bound refuses by name — the
+          // default is an unsigned site (syntax §2.2 law 3)
+          if neg_bare_lit(s.init.get()) || neg_bare_lit(s.hi.get()) {
+            bail(mut ck, "a negated literal cannot be 'usize'");
+            return;
+          }
+          lo_ann = Option.Some(Ty.Usize);
+          hi_ann = Option.Some(Ty.Usize);
+        }
+      }
+    }
+    if range_mode {
+      let lt = wlk.expr_ty_w(mut ck, s.init.get(), lo_ann);
+      let ht = wlk.expr_ty_w(mut ck, s.hi.get(), hi_ann);
+      if !is_int_ty(lt) && !ty_is_err(lt) {
+        bail(mut ck, "a range's bounds must be integers, got '" + render(lt) + "'");
+      }
+      if !same(lt, ht) && !ty_is_err(ht) && !ty_is_err(lt) {
+        bail(mut ck, "a range's bounds must have the same type ('" + render(lt) + "' vs '" + render(ht) + "')");
+      }
+    } else {
+      let st0 = wlk.expr_ty_w(mut ck, s.init.get(), Option.None);
+      // §28.2-1: an Iterator operand takes the protocol desugar —
+      // the pre-type above IS the mode probe (self validates before
+      // the rewrite; boot probes with diagnostics held)
+      match st0 {
+        Ty.App(tname, targs) => {
+          if has_visible_impl(ck, ck.cur_mod, "Iterator", tname) {
+            iter_mode = true;
+          }
+        },
+        _ => {},
+      }
+      if !iter_mode {
+        let mut is_seq = false;
+        match st0 {
+          Ty.Slice(els) => {
+            is_seq = true;
+          },
+          _ => {},
+        }
+        if !is_seq && !ty_is_err(st0) {
+          bail(mut ck, "'for' iterates a slice (or a range with '..'); '" + render(st0) + "' is not one");
+        }
+      }
+    }
+    if ck.err != "" {
+      return;
+    }
+    if iter_mode {
+      // the protocol desugar: `for x in it` becomes
+      //   let mut __it = it;
+      //   [label:] loop { match __it.next() {
+      //       Some(x) => { body }, None => break } }
+      // The temp IS the mut binding the law says the desugar owns
+      // (§28.2-2); the operand moves into it exactly once
+      let base = "__for" + format("{}", s.span.off as i64);
+      let it_n = base + "_it";
+      let mut ab = parse.node(NodeKind.Block, lex.span(0, 0));
+      match s.body {
+        Option.Some(ob) => {
+          let mut k3: usize = 0;
+          while k3 < ob.stmts.len() {
+            ab.stmts.push(ob.stmts.get(k3).get());
+            k3 = k3 + 1;
+          }
+          match ob.tail {
+            Option.Some(t) => {
+              let mut es = parse.node(NodeKind.ExprStmt, lex.span(0, 0));
+              es.expr1 = Option.Some(t);
+              ab.stmts.push(es);
+            },
+            Option.None => {},
+          }
+        },
+        Option.None => {},
+      }
+      let mut pv = parse.node(NodeKind.PatVariant, lex.span(0, 0));
+      pv.segs.push("Option");
+      pv.segs.push("Some");
+      pv.ival = 1;
+      let mut pb = parse.node(NodeKind.PatBind, lex.span(0, 0));
+      pb.name = s.name;
+      pv.pats.push(pb);
+      let mut arm_some = parse.node(NodeKind.Arm, lex.span(0, 0));
+      arm_some.lhs = Option.Some(pv);
+      arm_some.body = Option.Some(ab);
+      let mut pn = parse.node(NodeKind.PatVariant, lex.span(0, 0));
+      pn.segs.push("Option");
+      pn.segs.push("None");
+      pn.ival = 0;
+      let mut arm_none = parse.node(NodeKind.Arm, lex.span(0, 0));
+      arm_none.lhs = Option.Some(pn);
+      arm_none.body = Option.Some(parse.node(NodeKind.BreakK, lex.span(0, 0)));
+      let mut call = parse.node(NodeKind.Method, lex.span(0, 0));
+      call.name = "next";
+      call.lhs = Option.Some(mk_path_1(it_n));
+      let mut mt = parse.node(NodeKind.Match, lex.span(0, 0));
+      mt.scrutinee = Option.Some(call);
+      mt.arms.push(arm_some);
+      mt.arms.push(arm_none);
+      let mut lb = parse.node(NodeKind.Block, lex.span(0, 0));
+      lb.stmts.push(mt);
+      let mut lp = parse.node(NodeKind.Loop, lex.span(0, 0));
+      lp.label = s.label;
+      lp.cond = Option.None;
+      lp.body = Option.Some(lb);
+      // §28.2-2: the operand's value moved into the loop — the
+      // binding it named reads-after-refuses (a store rebinds
+      // and clears the mark); capture the name BEFORE the rewrite
+      let mut moved_name = "";
+      match s.init {
+        Option.Some(ie) => {
+          if ie.kind == NodeKind.Path && ie.segs.len() == 1 {
+            moved_name = ie.segs.get(0).get();
+          }
+        },
+        Option.None => {},
+      }
+      s.kind = NodeKind.Block;
+      let mut fresh: Vec[Node] = Vec.default();
+      fresh.push(mk_let_1(it_n, s.init.get(), true, Option.None));
+      fresh.push(lp);
+      s.stmts = fresh;
+      s.tail = Option.None;
+      stmt_check(mut ck, mut s, wlk);
+      if moved_name != "" && lookup_local(ck, moved_name) != Option.None {
+        local_consume(mut ck, moved_name);
+      }
+      return;
+    }
+    let label = s.label;
+    let var_name = s.name;
+    let base = "__for" + format("{}", s.span.off as i64);
+    let lo_n = base + "_lo";
+    let hi_n = base + "_hi";
+    let i_n = base + "_i";
+    // the loop body: `let v = <elem>; i = i + 1; <orig stmts>;`
+    let mut vb = parse.node(NodeKind.Block, lex.span(0, 0));
+    let bind = if range_mode {
+      mk_let_1(var_name, mk_path_1(i_n), false, Option.None)
+    } else {
+      let mut ix = parse.node(NodeKind.Index, lex.span(0, 0));
+      ix.lhs = Option.Some(mk_path_1(lo_n));
+      ix.idx = Option.Some(mk_path_1(i_n));
+      // W.R5: the guard (i < hi) + the snapshot (hi = len(lo)) +
+      // fixed-length slices prove this access — the check drops
+      ix.no_bcheck = true;
+      mk_let_1(var_name, ix, false, Option.None)
+    };
+    vb.stmts.push(bind);
+    let mut inc = parse.node(NodeKind.Assign, lex.span(0, 0));
+    inc.lhs = Option.Some(mk_path_1(i_n));
+    inc.plain = true;
+    inc.rhs = Option.Some(mk_bin_1(mk_path_1(i_n), "+", mk_int_lit(1)));
+    vb.stmts.push(inc);
+    match s.body {
+      Option.Some(ob) => {
+        let mut k2: usize = 0;
+        while k2 < ob.stmts.len() {
+          vb.stmts.push(ob.stmts.get(k2).get());
+          k2 = k2 + 1;
+        }
+        match ob.tail {
+          Option.Some(t) => {
+            let mut es = parse.node(NodeKind.ExprStmt, lex.span(0, 0));
+            es.expr1 = Option.Some(t);
+            vb.stmts.push(es);
+          },
+          Option.None => {},
+        }
+      },
+      Option.None => {},
+    }
+    let wh = mk_while_1(label, mk_bin_1(mk_path_1(i_n), "<", mk_path_1(hi_n)), vb);
+    // rewrite in place: the enclosing stmts array keeps this node;
+    // downstream sees only the desugared block
+    s.kind = NodeKind.Block;
+    let mut fresh: Vec[Node] = Vec.default();
+    fresh.push(mk_let_1(lo_n, s.init.get(), false, lo_ann));
+    if range_mode {
+      fresh.push(mk_let_1(hi_n, s.hi.get(), false, hi_ann));
+      fresh.push(mk_let_1(i_n, mk_path_1(lo_n), true, Option.None));
+    } else {
+      let mut lc = parse.node(NodeKind.Call, lex.span(0, 0));
+      lc.callee = Option.Some(mk_path_1("len"));
+      lc.args.push(mk_path_1(lo_n));
+      fresh.push(mk_let_1(hi_n, lc, false, Option.None));
+      fresh.push(mk_let_1(i_n, mk_int_lit(0), true, Option.Some(Ty.Usize)));
+    }
+    fresh.push(wh);
+    s.stmts = fresh;
+    s.tail = Option.None;
+    // re-run as the desugared block (the pieces re-type through
+    // the temps — re-typing is the let law's own pattern)
+    stmt_check(mut ck, mut s, wlk);
+    return;
+  }
+  if k == NodeKind.While {
+    // the cond owes the bool law (boot's while text — no got; the
+    // want hint adapts literals only)
+    let wct = wlk.expr_ty_w(mut ck, s.cond.get(), Option.Some(Ty.Bool));
+    if !same(wct, Ty.Bool) {
+      bail(mut ck, "the condition must be bool");
+    }
+    // W.R5 cut 2: a `i < len(s)` guard proves `s[i]` for the
+    // iteration prefix before any write to i or rebinding of
+    // s — mark what proves, leave everything else checked.
+    // The signed (cast) form proves nothing HERE — cut 3's
+    // block-level pass owns it (the sign induction needs the
+    // anchor and the write region of the enclosing block)
+    match wr5_pair_of(s.cond.get()) {
+      Option.Some(gp) => {
+        if !gp.signed {
+          let mut written: Vec[string] = Vec.default();
+          wr5_mark_stmts(mut s.body.get(), gp, mut written);
+        }
+      },
+      Option.None => {},
+    }
+    if s.label != "" {
+      ck.labels.push(s.label);
+    }
+    stmt_check(mut ck, mut s.body.get(), wlk);
+    if s.label != "" {
+      ck.labels.set(ck.labels.len() - 1, "");
+    }
+    return;
+  }
+  if k == NodeKind.Loop {
+    if s.label != "" {
+      ck.labels.push(s.label);
+    }
+    stmt_check(mut ck, mut s.body.get(), wlk);
+    if s.label != "" {
+      ck.labels.set(ck.labels.len() - 1, "");
+    }
+    return;
+  }
+  if k == NodeKind.Match {
+    wlk.match_ty_w(mut ck, s, Option.None);
+    return;
+  }
+  if k == NodeKind.BreakK || k == NodeKind.ContinueK {
+    if s.label != "" {
+      let mut i: usize = 0;
+      while i < ck.labels.len() {
+        if ck.labels.get(i).get() == s.label {
+          return;
+        }
+        i = i + 1;
+      }
+      bail(mut ck, "unknown label '" + s.label + "'");
+    }
+    return;
+  }
+  if k == NodeKind.Assign {
+    wlk.assign_check_w(mut ck, s);
+    return;
+  }
+}
+pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
+  ck.cur_decl = f.name;
+  let mark = ck.locals.len();
+  let mut gnames: Vec[string] = Vec.default();
+  let mut gi: usize = 0;
+  while gi < f.gparams.len() {
+    gnames.push(f.gparams.get(gi).get().name);
+    gi = gi + 1;
+  }
+  // the receiver instance: a bare self (or a Self annotation) in a
+  // method binds the owner's instance — the owner's own generics
+  // ride as free variables
+  let mut self_ty = Ty.Err;
+  if f.owner != "" {
+    match lookup_type(ck, ck.cur_mod, f.owner) {
+      Option.Some(ots) => {
+        let mut tinst: Vec[Ty] = Vec.default();
+        let mut ogi: usize = 0;
+        while ogi < ots.decl.gparams.len() {
+          tinst.push(Ty.Var(ots.decl.gparams.get(ogi).get().name));
+          ogi = ogi + 1;
+        }
+        self_ty = Ty.App(f.owner, tinst.items());
+      },
+      Option.None => {},
+    }
+    // the owner's generics ride grafted into the method (boot's
+    // law): Vec.push's `v: T` binds Vec's T as a free variable in
+    // the abstract check; the clone re-checks at concrete types
+    match lookup_type(ck, ck.cur_mod, f.owner) {
+      Option.Some(ots2) => {
+        let mut oi: usize = 0;
+        while oi < ots2.decl.gparams.len() {
+          let og = ots2.decl.gparams.get(oi).get();
+          // an impl's own grafted generics shadow the owner's
+          let mut clash = false;
+          let mut ci2: usize = 0;
+          while ci2 < gnames.len() {
+            if gnames.get(ci2).get() == og.name {
+              clash = true;
+            }
+            ci2 = ci2 + 1;
+          }
+          if !clash {
+            gnames.push(og.name);
+            ck.cur_gps.push(og);
+          }
+          oi = oi + 1;
+        }
+      },
+      Option.None => {},
+    }
+  }
+  let mut i: usize = 0;
+  while i < f.params.len() {
+    let pr = f.params.get(i).get();
+    let mut t = Ty.Err;
+    match pr.ty {
+      Option.Some(a) => {
+        t = ty_gparamize(a, gnames);
+        match t {
+          Ty.SelfT => {
+            if f.owner != "" {
+              t = self_ty;
+            }
+          },
+          _ => {},
+        }
+        ty_validate(mut ck, t);
+      },
+      Option.None => {
+        if pr.name == "self" && f.owner != "" {
+          t = self_ty;
+        }
+      },
+    }
+    // a variadic rest parameter IS a slice in the body
+    if pr.variadic {
+      t = Ty.Slice(make([]Ty, 1, t));
+    }
+    declare(mut ck, pr.name, t, pr.is_mut);
+    i = i + 1;
+  }
+  let mut ret_t = Ty.Unit;
+  match f.ret {
+    Option.Some(r) => {
+      ret_t = ty_gparamize(r, gnames);
+      match ret_t {
+        Ty.SelfT => {
+          if f.owner != "" {
+            ret_t = self_ty;
+          }
+        },
+        _ => {},
+      }
+      ck.cur_ret = ret_t;
+    },
+    Option.None => {
+      ck.cur_ret = Ty.Unit;
+    },
+  }
+  let mut gi3: usize = 0;
+  while gi3 < f.gparams.len() {
+    ck.cur_gps.push(f.gparams.get(gi3).get());
+    gi3 = gi3 + 1;
+  }
+  // mut params are handles-only (struct references, slices,
+  // strings — §1.1); enum owners take no mut self
+  let mut pi: usize = 0;
+  while pi < f.params.len() {
+    let pr = f.params.get(pi).get();
+    if pr.is_mut {
+      match pr.ty {
+        Option.Some(t) => {
+          let mut handle = false;
+          match t {
+            Ty.Str => {
+              handle = true;
+            },
+            Ty.Slice(els) => {
+              handle = true;
+            },
+            Ty.App(name, args) => {
+              match lookup_type(ck, ck.cur_mod, name) {
+                Option.Some(ts) => {
+                  if ts.decl.kind == NodeKind.StructDecl {
+                    handle = true;
+                  }
+                },
+                Option.None => {
+                  handle = true;
+                },
+              }
+            },
+            _ => {
+              handle = false;
+            },
+          }
+          if !handle {
+            bail(mut ck, "mut parameters are handles-only: '" + pr.name + "' is '" + render(t) + "'");
+          }
+        },
+        Option.None => {},
+      }
+    }
+    pi = pi + 1;
+  }
+  if f.owner != "" {
+    match lookup_type(ck, ck.cur_mod, f.owner) {
+      Option.Some(ts) => {
+        if ts.decl.kind == NodeKind.EnumDecl && f.params.len() > 0 && f.params.get(0).get().is_mut {
+          bail(mut ck, "a mut receiver needs a handle owner: '" + f.owner + "' is an enum");
+        }
+      },
+      Option.None => {},
+    }
+  }
+  let mut body_t = Ty.Unit;
+  let mut body_div = false;
+  ck.tail_offs = Vec.default();
+  // 11a-r2's nested-demand reach: a fn body starts its own frame
+  // chain — an instantiation clone re-checked mid-statement must
+  // not see the caller's frames (its names cannot reach them,
+  // and the cut keeps the chain honest)
+  let save_frames = ck.oin_frames;
+  ck.oin_frames = Vec.default();
+  match f.body {
+    Option.Some(b) => {
+      tail_set_walk(b, mut ck.tail_offs);
+      body_t = block_ty(mut ck, b, Option.Some(ret_t), wlk);
+      body_div = node_diverges(b);
+    },
+    Option.None => {},
+  }
+  ck.oin_frames = save_frames;
+  // the definite-exit law: the tail has the return type, or the
+  // body diverges; a unit body discards any tail
+  if !same(ret_t, Ty.Unit) && !ty_is_err(body_t) {
+    if !same(ret_t, body_t) && !body_div {
+      bail(mut ck, "the body must return '" + render(ret_t) + "', it completes with '" + render(body_t) + "'");
+    }
+  }
+  let mut j = mark;
+  while j < ck.locals.len() {
+    ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false, open_off: 0 });
+    j = j + 1;
+  }
+  ck.cur_gps = Vec.default();
+}
+pub fn check_block_scope[W: WalkExpr](mut ck: Ck, mut b: Node, wlk: W) {
+  let outer = ck.scope_floor;
+  let floor = ck.locals.len();
+  ck.scope_floor = floor;
+  // W.0.2.4a: the statement tail rides the checker while the
+  // block iterates — an open bare-literal let reads it
+  let save_blk = ck.cur_blk;
+  let save_i = ck.cur_blk_i;
+  // 11a-r2's nested-demand reach: this block rides the frame
+  // chain; the pop below drops the length (rho Vecs alias — a
+  // saved value would share the growth)
+  ck.oin_frames.push(OinFrame { blk: b, stmts: b.stmts, i: 0 });
+  ck.cur_blk = b.stmts;
+  let mut i: usize = 0;
+  while i < b.stmts.len() {
+    ck.cur_blk_i = i;
+    let mut topfr = ck.oin_frames.get(ck.oin_frames.len() - 1).get();
+    topfr.i = i;
+    stmt_check(mut ck, mut b.stmts.get(i).get(), wlk);
+    i = i + 1;
+  }
+  let _fr0 = ck.oin_frames.pop();
+  ck.cur_blk = save_blk;
+  ck.cur_blk_i = save_i;
+  match b.tail {
+    Option.Some(t) => {
+      // W.0.2.4a: the TAIL checks one past the last statement
+      ck.oin_frames.push(OinFrame { blk: b, stmts: b.stmts, i: b.stmts.len() });
+      ck.cur_blk = b.stmts;
+      ck.cur_blk_i = b.stmts.len();
+      wlk.expr_ty_w(mut ck, t, Option.None);
+      let _tailfr = ck.oin_frames.pop();
+      ck.cur_blk = save_blk;
+      ck.cur_blk_i = save_i;
+    },
+    Option.None => {},
+  }
+  // the block's binders die with it (blank-pop, the arm idiom)
+  let mut j = floor;
+  while j < ck.locals.len() {
+    ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false, open_off: 0 });
+    j = j + 1;
+  }
+  ck.scope_floor = outer;
+  // W.R5 cut 3: the signed idiom's proof runs here, where the
+  // block's statement list (the anchor + the write region) is
+  // in hand
+  wr5_signed_block_pass(mut b);
+  // W.R5 cut 6: the const-width window sweep — the block's
+  // fixed-length bindings prove their constant-index accesses
+  wr5_const_width_pass(mut b);
+}
+pub fn block_ty[W: WalkExpr](mut ck: Ck, b: Node, want: Option[Ty], wlk: W) -> Ty {
+  let outer = ck.scope_floor;
+  let floor = ck.locals.len();
+  ck.scope_floor = floor;
+  // W.0.2.4a: the statement tail rides the checker while the
+  // block iterates — an open bare-literal let reads it
+  let save_blk = ck.cur_blk;
+  let save_i = ck.cur_blk_i;
+  // 11a-r2's nested-demand reach: this block rides the frame
+  // chain (the pop before the tail re-entry drops the length —
+  // rho Vecs alias, a saved value would share the growth)
+  ck.oin_frames.push(OinFrame { blk: b, stmts: b.stmts, i: 0 });
+  ck.cur_blk = b.stmts;
+  let mut i: usize = 0;
+  while i < b.stmts.len() {
+    ck.cur_blk_i = i;
+    let mut topfr = ck.oin_frames.get(ck.oin_frames.len() - 1).get();
+    topfr.i = i;
+    stmt_check(mut ck, mut b.stmts.get(i).get(), wlk);
+    i = i + 1;
+  }
+  // the statement frame pops BEFORE the tail re-entry (the
+  // check_block_scope shape, boot's ck_block law): the tail rides
+  // its OWN frame — a same-block pair on the chain would break
+  // the prior-mention walk's frame-pair law (the child of a
+  // frame is a nested block, never the same block's tail)
+  let _frA = ck.oin_frames.pop();
+  ck.cur_blk = save_blk;
+  ck.cur_blk_i = save_i;
+  let mut out = Ty.Unit;
+  match b.tail {
+    Option.Some(t) => {
+      // W.0.2.4a: the TAIL checks one past the last statement
+      ck.oin_frames.push(OinFrame { blk: b, stmts: b.stmts, i: b.stmts.len() });
+      ck.cur_blk = b.stmts;
+      ck.cur_blk_i = b.stmts.len();
+      out = wlk.expr_ty_w(mut ck, t, want);
+      let _tailfr = ck.oin_frames.pop();
+      ck.cur_blk = save_blk;
+      ck.cur_blk_i = save_i;
+    },
+    Option.None => {},
+  }
+  // the block's binders die with it (blank-pop, the arm idiom)
+  let mut j = floor;
+  while j < ck.locals.len() {
+    ck.locals.set(j, Local { name: "", ty: Ty.Err, is_mut: false, consumed: false, open_off: 0 });
+    j = j + 1;
+  }
+  ck.scope_floor = outer;
+  // W.R5 cut 3: the signed idiom's proof runs here, where the
+  // block's statement list (the anchor + the write region) is
+  // in hand
+  wr5_signed_block_pass(mut b);
+  wr5_const_width_pass(mut b);
+  return out;
+}
