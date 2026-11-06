@@ -258,3 +258,56 @@ at close: lower.rho's 62-fn knot (9,008) and exprty's A-knot
 (3,756) — the register that opened the evening with "two
 unbreakable walls" now holds two MEASURED, BREAKABLE ones with
 their seams named.
+### Session 130 (2026-11-07 night): THE LOADER ROW WHOLE ON BOOT — six commits, the self-built canary's regression found and three of its four layers healed, and the exprty tail carve re-flown at last
+
+Worked per the standing directive (perf/refactor priority, the 60s
+command cap via background alarm batches, no workflows). The
+session opened on the registered loader sibling-import row
+(d33c3ab) and closed it on the boot side whole:
+
+- **9b45124** — a GENERIC fn through a module binding
+  (`use a;` + `a.f(x)`) refused 'expected T' in BOTH compilers;
+  the generic now rides the inference machinery (boot's
+  pick_overload lane, the self's module-lane candidate loop, the
+  lowerer's low_generic_target replay), and the self's inference
+  lanes lost the blind pt_is_var rebind (same_t(1, "s") once
+  passed with T both i32 and string). Tests: tests/modsys/qcall +
+  tests/diag/qcall_generic_type_test.
+- **ab93f6b** — THE CANDIDATE SET IS A SET: call_candidates
+  double-collected the facade-imported decl (alt_home + imports)
+  and the check split's own lib.rho made every clone re-check of
+  the threaded seam refuse 'ambiguous stmt_check' — THE
+  SELF-BUILT CANARY's first regression layer, landed unnoticed at
+  9d3b5ad because the split's witnesses flew boot-built canaries
+  only. Test: tests/modsys/candset (red proven by stash).
+- **e1cea08** — PUB USE BINDS INWARD (spec §6): resolve_pub_use
+  once filled reexports alone; a facade's own body refused its
+  own published surface ('unknown function dbl', the native
+  facade's Vec[LineNote] = canary layer 3). Both loaders twin the
+  puts. Test: tests/modsys/facade_selfuse (all four forms).
+- **3644f78** — the template ctx's associated-ctor ret binds the
+  owner's variables from the want (canary layer 2; a grafted
+  ret Vec[T] once stayed raw — no small fixture reaches the graft
+  state, the canary leg is the witness).
+- **fc3e055** — THE EXACT-CASE PROBE LAW (the row's find 1,
+  boot's half): name-derived module probes answer by the BYTE-
+  EXACT directory entry (readdir + d_name); the case-insensitive
+  shadow-capture reproduced RED verbatim. The SELF loader's twin
+  is the row's open half (needs a directory-listing io seat).
+  Tests: tests/diag/casefold_shadow_test + casefold_miss_test.
+- **4034100** — THE EXPRTY TAIL CARVE RE-FLOWN: the inst family
+  (160 lines, verbatim) to check/inst_family.rho, exprty 3,888
+  -> 3,752; the re-flight's own find THE ALT_HOME IMPORTS RUNG
+  (a clone re-check resolves body names through the home's
+  DECLS only — the moved family's names refused from the
+  facade's scope); canary BYTE-IDENTICAL both sides of the move.
+
+**The A-knot threading, measured and parked**: the call-family
+seam threaded whole and reverted clean — three checker laws
+measured (the comma law, the lookup_type alt_home-imports rung,
+the gparam-receiver dispatch), all in docs/development.md with
+the instrument. The self-built canary's layer 4 (cross-package
+signature-carried type validation) remains, registered. Suite
+490/490, typarity 186/186, the six-battery round green, the full
+gate green over the final tree.
+

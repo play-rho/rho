@@ -983,6 +983,31 @@ sibling-to-sibling fn import hit an unexercised loader path
 (exprty→walk works, but walk holds traits and the inst family
 holds generic fns — the discriminating axis is unmeasured).
 Both reverted green; the carve re-flies after the loader read.
+**THE A-KNOT THREADING, MEASURED AND PARKED (session
+130's second half)**: the call-family seam (call_ty,
+variant_ctor_ty, intrinsic_ty, method_ty — the four fns, the
+uniform expr_ty_g back-edge x48 + printf_anchor_ok x1 + one
+block_ty_w seat) was threaded whole and REVERTED CLEAN — three
+checker laws measured on the way, all registered for the next
+window: (1) THE COMMA LAW — rho's generics comma is the BOUND
+separator (`gparam := ident [':' bound (',' bound)*]`), so two
+BOUNDED params cannot be written side by side; the single-
+capability redesign ([WC: WalkCore] carrying block_ty_w and
+fn_check_w as pass-through seats) is the shape that parses. (2)
+THE LOOKUP_TYPE ALT_HOME-IMPORTS RUNG — a clone re-check's
+TRAIT BOUNDS resolve from cur_mod (the facade at the tie) and
+the alt_home rung answered DECLS only; the home's imports must
+answer (the carve law's type half — ck_lookup_type + the self
+twin; written and reverted with the threading, rides the same
+window). (3) THE GPARAM-RECEIVER DISPATCH — a capability-typed
+param's method call once resolved to the CONCRETE impl
+(ExprCore.expr_ty_w with uninferable owner args) instead of the
+trait seat through the bound — the bare-App-vs-TY_VAR duality
+class again; the fix belongs to the bounds-dispatch lane. The
+instrument lives at /tmp/thread_exprty_v2.py (leftmost-call
+rewrite, string-aware parens, wlk-stripping); the threading's
+adapter: ExprCore[W] carrying the caller's wlk (no facade
+cycle). Canary byte-identical after the revert (proven).
 **THE CARVE RE-FLOWN AND LANDED (session 130)**: the inst family
 (160 lines, bodies verbatim) now lives in check/inst_family.rho;
 exprty 3,888 -> 3,752. The re-flight's own find: THE ALT_HOME
