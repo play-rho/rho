@@ -997,6 +997,30 @@ the S1.3-scale rework) — the inst-family carve is BLOCKED on
 rung (3) exactly as the design row predicts; the carve, the
 fixture, and both fixes stay parked with this map.
 
+**THE ROW'S RE-FLIGHT, the final two data points** (the same
+night, one instrument round more): (1) THE FLAKE WAS NEVER A
+FLAKE — the fixed binary ran the red fixture 10/10 green with
+the fallback rung firing exactly once per run; the earlier
+red-after-green was a cp-restore landing in the same filesystem
+second as the prior build, make's timestamp compare seeing
+nothing to do — a STALE BINARY, not nondeterminism (the lesson
+rides the flight instruments: force `touch` or verify the
+binary after a same-second restore). (2) THE SELF TWIN'S TRUE
+SHAPE = PICK-LEVEL FALLBACK: self's call lane resolves through
+call_candidates (a SET, not a path) — an additive alt_home rung
+there (span-guarded, never collapsing true overloads) flies the
+fixture green but breaks the tree's own build through the
+SAME-NAMED TWINS the split era left in the check family
+(ty_gparamize twice: the rung's second candidate makes the
+legal pick ambiguous); and resolve_path-level rungs do not feed
+the call lane at all. The self fix wants the pick loop itself:
+cur_mod's candidates first, the alt_home set consulted only
+when the first pick answers zero — boot's ck_resolve_path shape
+one layer up. The boot half (miss-only, deterministic, the
+whole standing corpus agreeing: boot build, canary, typarity
+183/183, suite 485/485 WITH the fixture row) stays parked with
+it for the parity law — the row lands whole or not at all.
+
 **THE LOADER'S SIBLING-IMPORT ROW, registered the same night**
 (the exprty tail carve's flight, reverted clean): two finds.
 (1) THE NAME→FILE PROBE — `use check.GInst;` (a STRUCT import)
