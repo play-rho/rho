@@ -17,7 +17,6 @@ use modsys;
 use check;
 use check.Ck;
 use check.CVal;
-use check.CkRec;
 use check.CkFold;
 use check.CkNamed;
 use check.CkGraft;

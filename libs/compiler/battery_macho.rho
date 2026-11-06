@@ -11,7 +11,6 @@ use backends.native.macho_static_syms_w;
 use backends.native.macho_static_syms_d;
 use backends.native.empty_dwarf;
 use backends.native.DwarfOut;
-use backends.native.debug_sections;
 use backends.native.elf_static_syms_d;
 use backends.native.DwarfFn;
 use backends.native.LineNote;
@@ -23,7 +22,6 @@ use std.io;
 use backends.native.demo_exit_mac_arm64;
 use backends.native.MACHO_PAGE;
 use std.hash.sha256;
-use battery_stmt.str_contains;
 fn build_demo() -> []u8 {
   let img = match macho_static(demo_exit_mac_arm64()) {
     Result.Ok(b) => {

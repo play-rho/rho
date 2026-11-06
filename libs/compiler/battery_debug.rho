@@ -7,7 +7,6 @@
 // first flight's signal 11; the battery bands stay lean).
 use check;
 use parse;
-use parse.Node;
 use parse.NodeKind;
 use ir;
 use ir.assign_layouts;
@@ -19,7 +18,6 @@ use ir.CDelta;
 use ir.EDelta;
 use backends.native.Asm;
 use backends.native.isel_one_amd64;
-use backends.native.LineNote;
 use backends.native.DwarfFn;
 use backends.native.debug_line_bytes;
 use std.collections.Vec;

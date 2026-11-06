@@ -13,19 +13,14 @@
 // gaining pub at the cut (the synth_walk law); the glue sits at
 // the seam, and the module's block emits after ckcache's fns — a
 // lawful same-total relocation (the wr5 class).
-use std.process.mkdir;
 use modsys;
 use modsys.Module;
-use modsys.Binding;
 use parse.Node;
 use parse.NodeKind;
-use parse.GParam;
 use ty.Ty;
-use ty.render;
 use check;
 use check.Ck;
 use check.CVal;
-use check.CkRec;
 use check.CkFold;
 use check.CkNamed;
 use check.CkGraft;
@@ -43,13 +38,8 @@ use check.lookup_type;
 use check.lookup_type_closure;
 use check.syms_of;
 use check.targs_same;
-use check.targs_key;
 use ty.same;
 use lex;
-use std.io;
-use std.wasm.f64_bits;
-use std.wasm.f64_from_bits;
-use std.collections.Map;
 use std.collections.Vec;
 // ---- the record itself -----------------------------------------------------------
 // the statics and tests rows (home-attributed post-walk: both carry

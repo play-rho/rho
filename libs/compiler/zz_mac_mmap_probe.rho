@@ -10,9 +10,7 @@
 use backends.native.Asm;
 use backends.native.mn_movz;
 use backends.native.mn_movk16;
-use backends.native.mn_movk_hw;
 use backends.native.mn_svc;
-use backends.native.mn_mov_x;
 use backends.native.mn_movn_x;
 use backends.native.mn_sub_x;
 use backends.native.mn_lsr_x_imm;

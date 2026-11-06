@@ -13,7 +13,6 @@ use check;
 use check.Ck;
 use parse;
 use parse.Node;
-use parse.NodeKind;
 use ir;
 use ir.Val;
 use ir.Inst;
