@@ -469,6 +469,11 @@ static void resolve_pub_use(Res *r, Module *m, Node *u) {
             bi->item = it;
             bi->home = sub;
             map_put(m->reexports, map_key(sub->items, i), bi);
+            // spec §6: pub use BINDS the item — the facade's own
+            // body uses the name too (the outward monopoly does
+            // not hollow the inward binding; the sibling-import
+            // row's root, session 130)
+            map_put(m->imports, map_key(sub->items, i), bi);
         }
         return;
     }
@@ -489,6 +494,7 @@ static void resolve_pub_use(Res *r, Module *m, Node *u) {
         bi->item = it;
         bi->home = landed_file;
         map_put(m->reexports, sym_str(bi->name), bi);
+        map_put(m->imports, sym_str(bi->name), bi);
         return;
     }
 
@@ -506,6 +512,7 @@ static void resolve_pub_use(Res *r, Module *m, Node *u) {
         bi->name = un->as.id ? un->as : segs[nsegs - 1];
         bi->m = tm;
         map_put(m->reexports, sym_str(bi->name), bi);
+        map_put(m->imports, sym_str(bi->name), bi);
         return;
     }
     if (is_dir(mod_dir) && file_exists(mod_lib)) {
@@ -519,6 +526,7 @@ static void resolve_pub_use(Res *r, Module *m, Node *u) {
         bi->name = un->as.id ? un->as : segs[nsegs - 1];
         bi->m = tm;
         map_put(m->reexports, sym_str(bi->name), bi);
+        map_put(m->imports, sym_str(bi->name), bi);
         return;
     }
     // pub use sub.name; — one public item of the package at cur
@@ -535,6 +543,7 @@ static void resolve_pub_use(Res *r, Module *m, Node *u) {
                 bi->item = it;
                 bi->home = sub;
                 map_put(m->reexports, sym_str(bi->name), bi);
+                map_put(m->imports, sym_str(bi->name), bi);
                 return;
             }
         }

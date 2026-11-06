@@ -1,0 +1,14 @@
+// spec: module-system §6 — pub use BINDS: a facade's own body
+// calls/names what it re-exports (star, item, `as` rename, and
+// the module form's qualified call). The re-export monopoly is
+// OUTWARD-only; inward, the binding is a binding (the loader's
+// sibling-import row's root class — resolve_pub_use once filled
+// reexports alone and the facade's own body refused 'unknown
+// function' / 'unknown type' on its own published surface).
+// exit: 0
+// out: 53
+use fself;
+fn main() -> i32 {
+  printf("{}\n", fself.facade_sum(7) + fself.dbl(4));
+  return 0;
+}

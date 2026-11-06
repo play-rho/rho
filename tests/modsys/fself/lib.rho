@@ -1,0 +1,11 @@
+// spec module-system §6: pub use BINDS the item — the facade's
+// own body uses its re-exported names (the outward monopoly does
+// not hollow the inward binding). All four forms: the star, the
+// renamed item, the plain item, and the module binding itself.
+pub use seat.*;
+pub use seat.twice as dbl;
+pub use seat.base;
+pub use mod;
+pub fn facade_sum(x: i32) -> i32 {
+  return dbl(x) + base + mod.triple(x);
+}

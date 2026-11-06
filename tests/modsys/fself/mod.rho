@@ -1,0 +1,5 @@
+// interior: a nested package reached through the facade's own
+// module re-export
+pub fn triple(x: i32) -> i32 {
+  return x * 3;
+}

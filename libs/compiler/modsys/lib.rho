@@ -570,6 +570,10 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
             let it = s.items.get(key).get();
             if it.is_pub {
               m.reexports.put(key, item_binding(key, it, s));
+              // spec §6: pub use BINDS the item — the facade's own
+              // body uses the name too (boot mods.c's twin put; the
+              // sibling-import row's root, session 130)
+              m.imports.put(key, item_binding(key, it, s));
             }
             ki = ki + 1;
           }
@@ -595,6 +599,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
             return Result.Err("pub use: no public '" + last + "' in '" + lm.path + "'");
           }
           m.reexports.put(bind_as, item_binding(bind_as, it, lm));
+          m.imports.put(bind_as, item_binding(bind_as, it, lm));
           return Result.Ok(true);
         },
         Option.None => {
@@ -613,6 +618,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
         },
       };
       m.reexports.put(bind_as, module_binding(bind_as, tm));
+      m.imports.put(bind_as, module_binding(bind_as, tm));
       return Result.Ok(true);
     }
     if readable_g(mut g, mod_lib) {
@@ -623,6 +629,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
         },
       };
       m.reexports.put(bind_as, module_binding(bind_as, tm));
+      m.imports.put(bind_as, module_binding(bind_as, tm));
       return Result.Ok(true);
     }
     let lib = path_join(prefix, "lib.rho");
@@ -637,6 +644,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
         Option.Some(it) => {
           if it.is_pub {
             m.reexports.put(bind_as, item_binding(bind_as, it, sub));
+            m.imports.put(bind_as, item_binding(bind_as, it, sub));
             return Result.Ok(true);
           }
         },
