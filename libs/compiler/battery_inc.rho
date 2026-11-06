@@ -1341,3 +1341,45 @@ test "inc: the asm-fragment index and sweep (W.rm's follow-up)" {
     panic("unhex non-hex guard drifted");
   }
 }
+// THE NAMESPACE DIGEST'S OWN LAWS (the fold's first white-box
+// pin — order-sensitivity and the rt tail were only implicit
+// through the fragment keys until now), beside the ONE key
+// road's argument-order law
+test "inc: the namespace digest's laws and the key road's argument order" {
+  let mkf = fn(nm: string) -> IrFunc {
+    let blocks: Vec[IrBlock] = Vec.default();
+    return IrFunc { name: nm, params: Vec.default(), ret: IrTy.I32, ret_void: false, blocks: blocks, next_reg: 3, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  };
+  let mut ab: Vec[IrFunc] = Vec.default();
+  ab.push(mkf("nd_a"));
+  ab.push(mkf("nd_b"));
+  let mut ba: Vec[IrFunc] = Vec.default();
+  ba.push(mkf("nd_b"));
+  ba.push(mkf("nd_a"));
+  let rt0: Vec[string] = Vec.default();
+  let mut rt1: Vec[string] = Vec.default();
+  rt1.push("nprint_str");
+  // THE ORDER LAW: a fn inserted above shifts every callee index
+  // after it — the fold is order-sensitive by construction
+  if par_mint.inc_namesdig(ab, rt0) == par_mint.inc_namesdig(ba, rt0) {
+    panic("the namespace fold lost its order sensitivity");
+  }
+  // THE TAIL LAW: the rt tail rides the fold whole
+  if par_mint.inc_namesdig(ab, rt0) == par_mint.inc_namesdig(ab, rt1) {
+    panic("the rt tail does not ride the fold");
+  }
+  // STABILITY: the same inputs fold the same digest, and the
+  // empty edge is a defined value
+  if par_mint.inc_namesdig(ab, rt0) != par_mint.inc_namesdig(ab, rt0) {
+    panic("the fold is not stable");
+  }
+  let empty: Vec[IrFunc] = Vec.default();
+  if par_mint.inc_namesdig(empty, rt0) != par_mint.inc_namesdig(empty, rt0) {
+    panic("the empty fold is not stable");
+  }
+  // THE ONE KEY ROAD's argument order: fdig and ndig2 are
+  // positional — a swap is a different key, never a collision
+  if par_mint.iprobe_key_of(1094869889, 42) == par_mint.iprobe_key_of(42, 1094869889) {
+    panic("the key road folded a swapped-argument collision");
+  }
+}

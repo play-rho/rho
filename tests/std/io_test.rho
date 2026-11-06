@@ -4,6 +4,7 @@
 // out: alpha beta gamma
 // out: missing
 // out: dir=0
+// out: empty=0
 use std.io;
 fn main() -> i32 {
   let text = "alpha beta gamma";
@@ -14,6 +15,28 @@ fn main() -> i32 {
     },
     Result.Err(e) => {
       printf("write failed\n");
+      return 1;
+    },
+  }
+  // the empty-file edge: a zero-byte write is a legal file whose
+  // read answers the empty string (the asm index's 16-char gate
+  // and every fenced reader ride this len law)
+  let we = io.write_file("/tmp/rho-stdio-empty.txt", "");
+  match we {
+    Result.Ok(_) => {
+      let re = io.read_file("/tmp/rho-stdio-empty.txt");
+      match re {
+        Result.Ok(got) => {
+          printf("empty={}\n", len(got) as i32);
+        },
+        Result.Err(e2) => {
+          printf("empty read failed\n");
+          return 1;
+        },
+      }
+    },
+    Result.Err(e) => {
+      printf("empty write failed\n");
       return 1;
     },
   }
