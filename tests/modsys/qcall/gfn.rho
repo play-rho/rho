@@ -1,0 +1,15 @@
+// interior: the qualified-call seats (plain, generic, the
+// unify-through-wrapper shape) — private to the package,
+// published by the facade
+pub fn plain_twice(x: i32) -> i32 {
+  return x * 2;
+}
+pub fn generic_id[T](x: T) -> T {
+  return x;
+}
+pub fn elem0[T](xs: []T, fallback: T) -> T {
+  if len(xs) == 0 {
+    return fallback;
+  }
+  return xs[0];
+}

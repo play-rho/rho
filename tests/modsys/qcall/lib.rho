@@ -1,0 +1,3 @@
+// the facade: the same seats ride out through the reexport lane
+pub use gfn.*;
+pub use caller.direct_sum;

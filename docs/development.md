@@ -983,6 +983,25 @@ sibling-to-sibling fn import hit an unexercised loader path
 (exprty→walk works, but walk holds traits and the inst family
 holds generic fns — the discriminating axis is unmeasured).
 Both reverted green; the carve re-flies after the loader read.
+**THE ROW'S OWN ROOTS, session 130 (2026-11-07), both roads
+measured**: the discriminator was never the loader — sibling
+item imports (plain AND generic fns) resolve in both compilers.
+The live defects the flight brushed against: (a) a GENERIC fn
+through a module binding (`use a;` + `a.f(x)`) never reached the
+inference machinery — the raw signature checked args against
+tvars and refused "expected 'T'" in BOTH compilers (boot's
+module-qualified call arm + the self twin); LANDED the same
+night — the generic rides `pick_overload`/the candidate loop,
+the self lowerer replays through `low_generic_target`, and the
+self inference lanes' blind `pt_is_var` rebind (which once
+accepted `same_t(1, "s")` with T both i32 and string) now unifies
+through `unify_into` (boot's ck_unify law). (b) THE SELF-BUILT
+CANARY REGRESSION, found while witnessing (a): the check split's
+facade `use stmtty.stmt_check;` made `call_candidates`
+double-collect the decl (alt_home + imports) — "ambiguous call
+to 'stmt_check'" — and behind it a second layer (an associated
+ctor's want law). Both pre-existing at the session-129 tree
+(proven by stash); the loader probe row (1) stays open.
 
 **THE CHECK CUT REGISTERED** (the
 pick's own execution, one window, atomic per the closure law):

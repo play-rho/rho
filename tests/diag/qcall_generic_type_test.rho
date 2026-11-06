@@ -1,0 +1,11 @@
+// spec: module-system §2 × type-system — a generic through a
+// module binding still type-checks its instance: one variable
+// across two args must unify, and the mismatch refuses with the
+// overload lane's own wording (pinned across compilers — boot's
+// pick_overload and the self twin agree on it)
+// expect: no overload of 'same_t' matches the argument types
+use qdiag;
+fn main() -> i32 {
+  let x = qdiag.same_t(1, "s");
+  return 0;
+}

@@ -1995,22 +1995,15 @@ pub fn call_ty[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> Ty
           if ty_is_err(at) {
             fits = false;
           } else {
-            if pt_is_var(pt) {
-              // bind the variable to the arg's type
-              let mut vi: usize = 0;
-              while vi < names.len() {
-                if names.get(vi).get() == var_name(pt) {
-                  tys.set(vi, at);
-                }
-                vi = vi + 1;
-              }
-            } else {
-              // unify against the param BEFORE substitution — the
-              // vars must survive so they can bind (substituting
-              // first would erase them into Err placeholders)
-              if !unify_into(mut ck, pt, at, names, mut tys) {
-                fits = false;
-              }
+            // unify against the param BEFORE substitution — the
+            // vars must survive so they can bind (substituting
+            // first would erase them into Err placeholders);
+            // unify_into itself binds an OPEN var and requires
+            // same-type once bound (boot's ck_unify law — the
+            // blind pt_is_var rebind once accepted same_t(1, "s")
+            // with T both i32 and string)
+            if !unify_into(mut ck, pt, at, names, mut tys) {
+              fits = false;
             }
           }
           // the mut marker pairs both directions (§1.1)
@@ -2984,6 +2977,133 @@ pub fn method_ty[W: WalkStmt](mut ck: Ck, mut e: Node, want: Option[Ty], wlk: W)
             // §24-8: the death-check hook is never callable
             if is_drop_method(ck, f) {
               bail(mut ck, "'drop' runs at the death check and cannot be called — write a second, ordinary method for explicit close and call it from 'drop'");
+              return Ty.Err;
+            }
+            // a GENERIC through a module binding: the raw signature
+            // would check args against tvars — inference owns the
+            // args and the site instantiation (the plain-call
+            // lane's law; boot's pick_overload twin)
+            if f.gparams.len() > 0 {
+              let mut cands: Vec[Node] = Vec.default();
+              match syms.syms_of(ck, home_of_fn(ck, f)) {
+                Option.Some(ms) => {
+                  match ms.fns.get(f.name) {
+                    Option.Some(overs) => {
+                      let mut oi: usize = 0;
+                      while oi < overs.len() {
+                        cands.push(overs.get(oi).get().f);
+                        oi = oi + 1;
+                      }
+                    },
+                    Option.None => {},
+                  }
+                },
+                Option.None => {},
+              }
+              if cands.len() == 0 {
+                bail(mut ck, "no overloads visible for '" + f.name + "'");
+                return Ty.Err;
+              }
+              let mut picks: Vec[Node] = Vec.default();
+              let mut rets: Vec[Ty] = Vec.default();
+              let mut ptys: Vec[[]Ty] = Vec.default();
+              let mut ci: usize = 0;
+              while ci < cands.len() {
+                let cf = cands.get(ci).get();
+                let fixed = cf.params.len();
+                let variadic = fixed > 0 && cf.params.get(fixed - 1).get().variadic;
+                let mut need = fixed;
+                if variadic {
+                  need = fixed - 1;
+                }
+                if !variadic && e.args.len() != fixed || variadic && e.args.len() < need {
+                  ci = ci + 1;
+                  continue;
+                }
+                let mut names: Vec[string] = Vec.default();
+                let mut tys: Vec[Ty] = Vec.default();
+                let mut gi: usize = 0;
+                while gi < cf.gparams.len() {
+                  names.push(cf.gparams.get(gi).get().name);
+                  tys.push(Ty.Err);
+                  gi = gi + 1;
+                }
+                let mut cnames: Vec[string] = Vec.default();
+                let mut cgi: usize = 0;
+                while cgi < cf.gparams.len() {
+                  cnames.push(cf.gparams.get(cgi).get().name);
+                  cgi = cgi + 1;
+                }
+                let mut fits = true;
+                let mut i: usize = 0;
+                while i < need {
+                  let mut pt = Ty.Err;
+                  match cf.params.get(i).get().ty {
+                    Option.Some(t) => {
+                      pt = ty_gparamize(t, cnames);
+                    },
+                    Option.None => {},
+                  }
+                  let at = expr_ty_g(mut ck, e.args.get(i).get(), Option.Some(pt), wlk);
+                  if ty_is_err(at) {
+                    fits = false;
+                  } else {
+                    // the plain lane's law: unify_into binds an
+                    // OPEN var and requires same-type once bound
+                    if !unify_into(mut ck, pt, at, names, mut tys) {
+                      fits = false;
+                    }
+                  }
+                  let mut marked = false;
+                  if i < e.arg_mut.len() {
+                    marked = e.arg_mut.get(i).get();
+                  }
+                  if marked != cf.params.get(i).get().is_mut {
+                    fits = false;
+                  }
+                  i = i + 1;
+                }
+                if fits && cf.gparams.len() > 0 {
+                  if !bounds_ok(mut ck, cf, names, mut tys) {
+                    fits = false;
+                  }
+                }
+                if fits {
+                  picks.push(cf);
+                  rets.push(fn_ret_of_subst(cf, names, tys));
+                  ptys.push(tys.items());
+                }
+                ci = ci + 1;
+              }
+              if picks.len() == 1 {
+                let pf = picks.get(0).get();
+                if pf.gparams.len() > 0 {
+                  let its = ptys.get(0).get();
+                  let mut bound = true;
+                  let mut bi: usize = 0;
+                  while bi < len(its) {
+                    if same(its[bi], Ty.Err) {
+                      bound = false;
+                    }
+                    match its[bi] {
+                      Ty.Var(_) => {
+                        bound = false;
+                      },
+                      _ => {},
+                    }
+                    bi = bi + 1;
+                  }
+                  if bound {
+                    let _ic = instantiate(mut ck, pf, home_of_fn(ck, pf), its, wlk);
+                  }
+                }
+                return rets.get(0).get();
+              }
+              if picks.len() > 1 {
+                bail(mut ck, "ambiguous call to '" + f.name + "'");
+                return Ty.Err;
+              }
+              bail(mut ck, "no overload of '" + f.name + "' matches the argument types");
               return Ty.Err;
             }
             if e.args.len() != f.params.len() {

@@ -1265,6 +1265,33 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                              "method for explicit close");
                     return sem_set(e, ty_err())->ty;
                 }
+                // a GENERIC through a module binding: the raw
+                // signature would check args against tvars — the
+                // overload machinery owns inference and the clone
+                // rebind (the associated-call lane's own wiring;
+                // module-system §2, the sibling-import row's find)
+                if (ALEN(q->fn->u.fn.gparams)) {
+                    ModSyms *ms = ck_syms_of(c, q->home);
+                    FnSym *fs = ms ? map_get(ms->fns,
+                                     sym_str(q->fn->u.fn.name)) : NULL;
+                    if (!fs) {
+                        diag_err(e->span, "no overloads visible for '%s'",
+                                 sym_str(q->fn->u.fn.name));
+                        return sem_set(e, ty_err())->ty;
+                    }
+                    Overload *hit = pick_overload(c, e, fs->overs,
+                                                  e->u.method.args,
+                                                  e->u.method.arg_mut,
+                                                  ALEN(e->u.method.args),
+                                                  want);
+                    if (!hit) return sem_set(e, ty_err())->ty;
+                    s->fn = hit->fn;
+                    s->home = hit->home;
+                    return sem_set(e, ck_subst_ret(c, hit->fn,
+                                     hit->fn->u.fn.ret
+                                         ? hit->fn->u.fn.ret : ty_unit(),
+                                     e, want))->ty;
+                }
                 s->fn = q->fn;
                 s->home = q->home;
                 Ty *ft = fn_type_of(c, q->fn);

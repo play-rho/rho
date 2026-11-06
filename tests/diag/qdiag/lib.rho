@@ -1,0 +1,2 @@
+// the facade over the one generic seat
+pub use g.*;

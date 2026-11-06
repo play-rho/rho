@@ -200,6 +200,7 @@ ok   file:tests/diag/payload_type_test.rho
 ok   file:tests/diag/ptr_eq_test.rho
 ok   file:tests/diag/pub_use_facade_only_test.rho
 ok   file:tests/diag/q_on_scalar_test.rho
+ok   file:tests/diag/qcall_generic_type_test.rho
 ok   file:tests/diag/qmark_channel_test.rho
 ok   file:tests/diag/qmark_errtype_test.rho
 ok   file:tests/diag/rebind_test.rho
@@ -421,6 +422,7 @@ ok   file:tests/lang/wide_enum_row_test.rho
 ok   file:tests/modsys/crossmod_fold_test.rho
 ok   file:tests/modsys/method_visibility_test.rho
 ok   file:tests/modsys/pub_use_test.rho
+ok   file:tests/modsys/qcall_generic_test.rho
 ok   file:tests/modsys/use_forms_test.rho
 ok   file:tests/modsys/vendor_base_test.rho
 ok   file:tests/multiline/escapes_test.rho
@@ -482,4 +484,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-484/484 passed
+486/486 passed

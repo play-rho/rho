@@ -1,0 +1,9 @@
+// interior: the DIRECT module-binding lane — a sibling qualifying
+// its own package's file module (the compiler's own shape:
+// check/exprty.rho calling syms.instantiate)
+use gfn;
+pub fn direct_sum() -> i32 {
+  let a = gfn.plain_twice(10);
+  let b = gfn.generic_id(3);
+  return a + b;
+}

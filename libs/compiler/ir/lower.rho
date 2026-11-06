@@ -3830,11 +3830,31 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
             }
             match q.home {
               Option.Some(h) => {
-                if plain && fd.params.len() == e.args.len() {
+                // a GENERIC through a module binding: the registry
+                // replay — the checker instantiated the clone at
+                // the site; the clone's concrete params become the
+                // plain block's own target (low_call's law)
+                let mut tf = fd;
+                let mut th = h;
+                let mut tplain = plain;
+                if fd.gparams.len() > 0 {
+                  match low_generic_target(mut lw, e, fd) {
+                    Result.Err(msg) => {
+                      lw.err = "lowering: " + msg;
+                      return Val.I64(0);
+                    },
+                    Result.Ok(pair) => {
+                      tf = pair.clone;
+                      th = pair.home;
+                      tplain = true;
+                    },
+                  }
+                }
+                if tplain && tf.params.len() == e.args.len() {
                   let mut args: Vec[Val] = Vec.default();
                   let mut ai: usize = 0;
                   while ai < e.args.len() {
-                    let pt = match fd.params.get(ai).get().ty {
+                    let pt = match tf.params.get(ai).get().ty {
                       Option.Some(pt0) => pt0,
                       Option.None => Ty.Err,
                     };
@@ -3846,13 +3866,13 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
                     ai = ai + 1;
                   }
                   let mut ret_t = Ty.Unit;
-                  match fd.ret {
+                  match tf.ret {
                     Option.Some(r) => {
                       ret_t = r;
                     },
                     Option.None => {},
                   }
-                  let ir_name = ir_fn_name(h, fd);
+                  let ir_name = ir_fn_name(th, tf);
                   if same(ret_t, Ty.Unit) {
                     let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(ir_name, args));
                     return Val.I64(0);

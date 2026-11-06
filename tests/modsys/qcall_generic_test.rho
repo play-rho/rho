@@ -1,0 +1,16 @@
+// spec: module-system §2 — a module binding's f(args): the plain
+// AND the generic seats resolve through the qualified path, the
+// generic inferring its variables at the site (the loader's
+// sibling-import row's own find: the raw signature once checked
+// args against tvars and refused 'expected T'). Both lanes ride:
+// the facade binding (qcall.generic_id, the reexport lane) and
+// the package-inside direct binding (caller's gfn.generic_id).
+// exit: 0
+// out: 33
+use qcall;
+fn main() -> i32 {
+  let b = qcall.generic_id(3);
+  let f = qcall.elem0([7, 8], 0);
+  printf("{}\n", qcall.direct_sum() + b + f);
+  return 0;
+}

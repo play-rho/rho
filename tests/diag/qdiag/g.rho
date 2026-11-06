@@ -1,0 +1,4 @@
+// interior: one variable across two args
+pub fn same_t[T](a: T, b: T) -> T {
+  return b;
+}
