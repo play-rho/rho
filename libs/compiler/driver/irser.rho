@@ -15,8 +15,6 @@
 // zz_f64t pinned it over both zeros, inf, subnormals, and nan's
 // canonical fold — bits(of_bits(bits(v))) == bits(v)).
 use std.collections.Vec;
-use std.hash.fnv1a64;
-use ckcache.fnv_of_text;
 use std.wasm.f64_bits;
 use std.wasm.f64_from_bits;
 use ir.IrFunc;
@@ -28,28 +26,7 @@ use ir.IrBlock;
 use ir.IrParam;
 use ir.IrTy;
 use ir.CmpKind;
-use ty.Ty;
-use ir.ELay;
-use ir.mk_elay;
-use parse.Node;
-use parse.NodeKind;
-use lex.Span;
-use modsys.Module;
-use parse.ParsedFile;
-use std.collections.Map;
-use ir.CmpSlot;
 use ir.BinKind;
-use ir.WDelta;
-use ir.SDelta;
-use ir.CDelta;
-use ir.EDelta;
-use ir.WalkAct;
-use ir.ERelPlan;
-use ir.ERelStep;
-use ir.ERelVariant;
-use ir.ser_elay;
-use ir.Layout;
-use ir.Layouts;
 // ---- the write side ---------------------------------------------------------
 pub fn ser_u8(mut b: Vec[u8], v: u8) {
   b.push(v);
