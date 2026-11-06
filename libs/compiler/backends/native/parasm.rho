@@ -10,7 +10,6 @@
 // par0-vs-parK diff. Lives beside emit.rho for the Asm fields'
 // package privacy (the facade re-exports).
 use std.collections.Vec;
-use std.collections.Map;
 use emit.Asm;
 use emit.Fixup;
 // ---- the write side ---------------------------------------------------------

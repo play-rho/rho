@@ -25,7 +25,6 @@ use emit.NativeSym;
 use dwarf.DwarfFn;
 use dwarf.DwarfOut;
 use dwarf.debug_sections;
-use dwarf.dwarf_present;
 use dwarf.empty_dwarf;
 // the mach_header_64 constants (little-endian container)
 pub const MH_EXECUTE: i32 = 2;

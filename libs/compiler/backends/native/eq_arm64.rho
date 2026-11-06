@@ -41,7 +41,6 @@ use mn.mn_bl;
 use mn.mn_blr;
 use mn.mn_cmp_reg;
 use mn.mn_madd;
-use mn.mn_orr_x;
 use mn.mn_str_x30_pre;
 use mn.mn_ldr_x30_post;
 use mn.mn_svc;

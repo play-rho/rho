@@ -3,7 +3,6 @@
 // emitters over the Asm builder. Cut from lib.rho at a pure
 // seam (the file-size law's staged repayment; a pure move —
 // the byte pins and both canaries prove the split inert).
-use std.collections.Vec;
 use emit.Asm;
 // ---- slice 9a: the mnemonic layer ------------------------------------------
 //

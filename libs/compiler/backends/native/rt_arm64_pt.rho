@@ -10,7 +10,6 @@
 // (the file-size law's staged repayment; a pure move — the byte
 // pins and both canaries prove the split inert).
 use rt_arm64_os.MAC_FREE_LIST;
-use std.collections.Vec;
 use emit.Asm;
 use iselh_f32.emit_arm64_trap_seq;
 use iselh_f32.emit_arm64_trap_seq_mac;
@@ -26,7 +25,6 @@ use mn.mn_strb_idx;
 use mn.mn_add_imm;
 use mn.mn_sub_imm;
 use mn.mn_subs_rr;
-use mn.mn_subs_imm;
 use mn.mn_cmp_w_imm;
 use eq_arm64.rt_eq_arm64;
 use eq_arm64.rt_eq_scratch_arm64;
@@ -70,22 +68,8 @@ use mn.mn_sub_w_imm;
 use mn.mn_ldrsw_imm;
 use mn.mn_ldr_x_lsl3;
 use mn.mn_cbnz;
-use mn.mn_ldr_w_lsl2;
-use mn.mn_str_w_lsl2;
-use mn.mn_madd;
-use mn.mn_lsr_x_imm;
-use mn.mn_lsr_w_imm;
-use mn.mn_lsl_x_imm;
-use mn.mn_lsl_x_reg;
-use mn.mn_orr_x;
-use mn.mn_movn_x;
-use mn.mn_fmov_x_d;
-use mn.mn_strb_imm;
 use mn.mn_bic;
 use mn.mn_add_rr;
-use mn.mn_sub_x;
-use mn.mn_udiv;
-use mn.mn_msub;
 use mn.mn_cbz;
 use mn.mn_movk_hw;
 use mn.mn_movk16;
