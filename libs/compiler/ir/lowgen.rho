@@ -21,6 +21,8 @@ use lower_tymap.elay_of_ty_w;
 use lowhelp.ty_of_lane;
 use lowhelp.variant_index_of;
 use modsys.Module;
+use check.visible_impls;
+use check.instantiate_method;
 // ---- calls ---------------------------------------------------------------------------------
 // a direct call: a free fn by simple name, resolved unique by
 // arity (then by exact param types)
@@ -276,4 +278,59 @@ pub fn ty_lane_rune(t: Ty) -> string {
       return "i";
     },
   }
+}
+// the (method, home) of a visible impl's member for a type —
+// satisfaction checked at declaration; the home carries the ir
+// name's module
+pub struct ImplM {
+  m: Node,
+  home: Module,
+}
+pub fn impl_method_for(mut lw: Lower, t: Ty, trait_name: string, member: string) -> Option[ImplM] {
+  match t {
+    Ty.App(name, targs) => {
+      // boot's dispatch law (ck_impl_method): a visible impl's
+      // named method serves the operator; a GENERIC impl
+      // instantiates at the concrete instance (the methods carry
+      // the impl's grafted gparams; the clone registers in the
+      // checker's instance table and the driver lowers it in
+      // first-use order)
+      let imps = visible_impls(lw.ck, lw.ck.cur_mod);
+      let mut i: usize = 0;
+      while i < imps.len() {
+        let im = imps.get(i).get();
+        if im.trait_name == trait_name && im.target == name {
+          if im.generic {
+            let mut gi: usize = 0;
+            while gi < im.methods.len() {
+              let mm = im.methods.get(gi).get();
+              if mm.name == member && mm.gparams.len() == len(targs) {
+                let mut names: Vec[string] = Vec.default();
+                let mut ni: usize = 0;
+                while ni < mm.gparams.len() {
+                  names.push(mm.gparams.get(ni).get().name);
+                  ni = ni + 1;
+                }
+                let cl = instantiate_method(mut lw.ck, mm, im.home, names, targs);
+                return Option.Some(ImplM { m: cl, home: im.home });
+              }
+              gi = gi + 1;
+            }
+          } else {
+            let mut k: usize = 0;
+            while k < im.methods.len() {
+              let mm = im.methods.get(k).get();
+              if mm.name == member && mm.gparams.len() == 0 {
+                return Option.Some(ImplM { m: mm, home: im.home });
+              }
+              k = k + 1;
+            }
+          }
+        }
+        i = i + 1;
+      }
+    },
+    _ => {},
+  }
+  return Option.None;
 }

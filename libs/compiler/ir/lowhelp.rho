@@ -336,3 +336,50 @@ pub fn vec1(a: Val) -> Vec[Val] {
   v.push(a);
   return v;
 }
+// the kind predicates and tiny constructors (from lower.rho, the tail carve)
+pub fn empty_names() -> Vec[string] {
+  return Vec.default();
+}
+pub fn is_unsigned(t: Ty) -> bool {
+  return same(t, Ty.U8) || same(t, Ty.U16) || same(t, Ty.U32) || same(t, Ty.U64) || same(t, Ty.Usize);
+}
+pub fn is_weak_ty(t: Ty) -> bool {
+  match t {
+    Ty.Weak(_) => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
+  }
+  return false;
+}
+// a row-valued lowering result: register 0 is a LEGAL row base
+// (the first param's row) — the shape decides, never the index
+// (the == 0 sentinel refused via_param(k: K, ...)'s field store,
+// defect 69)
+pub fn is_row_val(v: Val) -> bool {
+  match v {
+    Val.Reg(_) => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
+  }
+}
+pub fn st_name(t: Ty) -> string {
+  match t {
+    Ty.App(nm, args) => {
+      return nm;
+    },
+    _ => {
+      return "";
+    },
+  }
+  return "";
+}
+pub fn ls_empty() -> []Ty {
+  let a: []Ty = make([]Ty, 0, Ty.Err);
+  return a;
+}

@@ -119,3 +119,17 @@ pub fn unbox_call_row(mut lw: Lower, nm: string, args: Vec[Val], ret_t: Ty, rel:
   let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(bx))));
   return Val.Reg(base);
 }
+// the three fn-tail Ret seats route through here: the row boxes
+// when the target's seats cannot hold it, untouched else
+pub fn ret_val_seat(mut lw: Lower, rv: Val) -> Val {
+  if !lw.native {
+    return rv;
+  }
+  if lw.f.ret_lanes.len() == 0 {
+    return rv;
+  }
+  if ret_row_seats(lw.f.ret_lanes, lw.ck.road) {
+    return rv;
+  }
+  return box_ret_row(mut lw, rv);
+}

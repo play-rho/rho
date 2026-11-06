@@ -1,0 +1,50 @@
+// ir/lowmetric.rho — the source/IR metric leaves, cut from
+// lower.rho at a pure seam (the tail carve's second cut, bodies
+// verbatim): newline_offsets + line_at (the debug-lines twin's
+// source helpers — the offsets of a normalized source, the
+// 1-based line of a byte offset) and inst_count_of (the whole-fn
+// inst ordinal, the marks' join key). Every seat pub at the cut.
+use model.IrFunc;
+use std.collections.Vec;
+// the newline offsets of a normalized source (0-based byte
+// offsets of every 10), the line index the marks join through
+pub fn newline_offsets(src: string) -> Vec[u32] {
+  let mut out: Vec[u32] = Vec.default();
+  let mut i: usize = 0;
+  while i < len(src) {
+    if src[i] == 10 {
+      out.push(i as u32);
+    }
+    i = i + 1;
+  }
+  return out;
+}
+// the 1-based line of a byte offset (the count of newlines
+// strictly before it, +1) — binary search over the offsets
+pub fn line_at(nl: Vec[u32], off: u32) -> u32 {
+  if nl.len() == 0 {
+    return 1;
+  }
+  let mut lo: usize = 0;
+  let mut hi: usize = nl.len();
+  while lo < hi {
+    let mid = (lo + hi) / 2;
+    if nl.get(mid).get() < off {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo as u32 + 1;
+}
+// the whole-fn inst ordinal (blocks in id order, insts in
+// emission order — the consumer's own walk order, the join key)
+pub fn inst_count_of(f: IrFunc) -> u32 {
+  let mut n: u32 = 0;
+  let mut bi: usize = 0;
+  while bi < f.blocks.len() {
+    n = n + f.blocks.get(bi).get().insts.len() as u32;
+    bi = bi + 1;
+  }
+  return n;
+}

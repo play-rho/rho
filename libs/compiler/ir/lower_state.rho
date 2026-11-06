@@ -328,3 +328,19 @@ pub fn lanes00() -> Vec[u32] {
   ls2.push(0);
   return ls2;
 }
+// a scope whose block died without unwinding (a trap): pop the
+// stack entry and blank its binds — no effects (boot's law: the
+// divergence takes the frame whole)
+pub fn pop_dead_scope(mut lw: Lower, my: i32) {
+  if lw.nscopes > my {
+    let floor = lw.scopes.get(my as usize).get().floor;
+    blank_locals_from(mut lw, lw.scopes.get(my as usize).get().lfloor);
+    let mut j = floor as usize;
+    while j < lw.binds.len() {
+      lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err, borrow: false });
+      j = j + 1;
+    }
+    lw.nscopes = my;
+    restore_floor(mut lw);
+  }
+}

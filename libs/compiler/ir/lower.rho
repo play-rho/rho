@@ -57,7 +57,6 @@ use check.expr_ty;
 use check.comptime_bool;
 use check.lookup_type;
 use check.lookup_type_closure;
-use check.visible_impls;
 use check.ImplSym;
 use check.TypeSym;
 use check.syms_of;
@@ -69,7 +68,6 @@ use check.FmtSpec;
 use check.fmtd_default;
 use check.fmtd_parse;
 use check.impl_show_to_str;
-use check.instantiate_method;
 use lay;
 use lay.Layouts;
 use lay.Layout;
@@ -91,10 +89,6 @@ use lay.elayout_of_inst_w;
 use lay.elayout_of_inst;
 use lay.payload_slots;
 use lay.elay_managed;
-use lay.arel_steps_of;
-use lay.agg_total_width;
-use lay.erel_plan_of;
-use lay.ERelStep;
 use lay.layout_key;
 use lay.args_key;
 use lay.enum_row_width;
@@ -124,6 +118,7 @@ use lower_state.LScope;
 use lower_state.CapEnt;
 use lower_state.push_scope;
 use lower_state.blank_locals_from;
+use lower_state.pop_dead_scope;
 use lower_state.restore_floor;
 use lower_state.lookup_bind;
 use lower_state.rebind;
@@ -134,6 +129,10 @@ use lower_state.lanes00;
 use lower_tymap.row_lanes_of;
 use lower_tymap.elay_of_ty;
 use lower_tymap.elay_of_ty_w;
+use lowmetric.newline_offsets;
+use lowmetric.line_at;
+use lowmetric.inst_count_of;
+use lower_tymap.row_lanes_simple;
 use lower_tymap.ir_ty;
 use lowhelp.copy_row;
 use lowhelp.field_index_of;
@@ -163,6 +162,9 @@ use lowrow.hash_fold_row;
 use lowrow.hash_fold_scalar;
 use lowrow.hash_fold_tuple;
 use lowrow.tuple_row_eq;
+use lowrow.enum_eq_operand_owns;
+use lowrow.zero_row_slot;
+use lowrow.zero_row_span;
 use lowfmt.fmt_cat_lit;
 use lowfmt.fmt_sb_fill;
 use lowfmt.nb_append;
@@ -177,6 +179,11 @@ use lowfmt.sub_str;
 use lowfmt.tuple_show_parked;
 use lowfmt.vec5;
 use lowfmt.vec6;
+use lowop.compound_op;
+use lowop.is_cmp_op;
+use lowop.cmp_kind;
+use lowop.narrow_shift_count;
+use lowfmt.collect_cat_pieces;
 use lowcap.cap_lookup;
 use lowcap.cap_relay_store;
 use lowcap.cap_store;
@@ -194,9 +201,17 @@ use lowwalk.low_enum_ref_walk;
 use lowwalk.low_enum_ref_walk_at;
 use lowwalk.low_enum_ref_walk_mem;
 use lowwalk.ty_agg_managed;
+use lowwalk.low_discard_val;
+use lowwalk.stamp_slice_walker;
 use lowhelp.buf_lane;
 use lowhelp.row_base_of;
 use lowhelp.vec1;
+use lowhelp.empty_names;
+use lowhelp.is_row_val;
+use lowhelp.is_unsigned;
+use lowhelp.is_weak_ty;
+use lowhelp.ls_empty;
+use lowhelp.st_name;
 use lowhelp.NBld;
 use lowidx.bounds_check;
 use lowidx.elem_addr;
@@ -204,6 +219,7 @@ use lowidx.elem_width_of;
 use lowidx.lane_to_i32;
 use lowidx.lane_to_i64;
 use lowidx.oob_trap;
+use lowidx.array_elem_lanes;
 use lowloop.carried_names2;
 use lowloop.carry_args;
 use lowloop.carry_params;
@@ -227,9 +243,11 @@ use lowgen.enum_row_store;
 use lowgen.ext_key;
 use lowgen.field_arg_index;
 use lowgen.low_generic_target;
-use lowret.box_ret_row;
+use lowgen.ImplM;
+use lowgen.impl_method_for;
 use lowret.ret_row_seats;
 use lowret.unbox_call_row;
+use lowret.ret_val_seat;
 use lowpeek.emit_peek_releases;
 use lowpeek.emit_peek_releases_for_jump;
 // ---- the naming law ----------------------------------------------------------------------
@@ -255,48 +273,6 @@ pub fn lower_fn_all(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node) 
 // law carries ONE call level — the wlog delegators carry no
 // out-params of their own — so the debug twin is the _t2_d form
 // itself, callers passing newline_offsets(src) beside the knob)
-// the newline offsets of a normalized source (0-based byte
-// offsets of every 10), the line index the marks join through
-pub fn newline_offsets(src: string) -> Vec[u32] {
-  let mut out: Vec[u32] = Vec.default();
-  let mut i: usize = 0;
-  while i < len(src) {
-    if src[i] == 10 {
-      out.push(i as u32);
-    }
-    i = i + 1;
-  }
-  return out;
-}
-// the 1-based line of a byte offset (the count of newlines
-// strictly before it, +1) — binary search over the offsets
-pub fn line_at(nl: Vec[u32], off: u32) -> u32 {
-  if nl.len() == 0 {
-    return 1;
-  }
-  let mut lo: usize = 0;
-  let mut hi: usize = nl.len();
-  while lo < hi {
-    let mid = (lo + hi) / 2;
-    if nl.get(mid).get() < off {
-      lo = mid + 1;
-    } else {
-      hi = mid;
-    }
-  }
-  return lo as u32 + 1;
-}
-// the whole-fn inst ordinal (blocks in id order, insts in
-// emission order — the consumer's own walk order, the join key)
-pub fn inst_count_of(f: IrFunc) -> u32 {
-  let mut n: u32 = 0;
-  let mut bi: usize = 0;
-  while bi < f.blocks.len() {
-    n = n + f.blocks.get(bi).get().insts.len() as u32;
-    bi = bi + 1;
-  }
-  return n;
-}
 // H3: the native twin's wrapper (threads stays false — the native
 // atomic seat rides Phase N; the wasm lane's own wrapper below)
 pub fn lower_fn_all_t(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node, native: bool) -> Result[Vec[IrFunc], string] {
@@ -517,65 +493,6 @@ pub fn lower_fn(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node) -> R
 // the defers LIFO, then releases the scope's owned slots in
 // reverse bind order (boot's emit_cleanup order); return/break/
 // continue unwind the scopes they cross.
-// boot's emit_discard_value twin: a managed value dying in
-// statement position (a bare expression's result, a block tail,
-// a defer's replayed expression) releases by kind — rc drops,
-// buffers srelease the data pointer (pool literals ride the
-// kernel's guard), fn values release the box (0 is the release
-// guard's own no-op), weak wreleases (the irgen routing law:
-// Release on a Weak-typed vreg lowers to k.wrelease). Scalars
-// and enum rows (borrows, S1.3) just die. The parity defect this
-// closes: self leaked every bare-discarded managed value whole
-// (a Vec[Inner] element read dropped bare counted drops=0
-// against boot's 1; a bare format(...) statement leaked its
-// block — wat-censused, no release call existed at the seat).
-fn low_discard_val(mut lw: Lower, v: Val, t: Ty) {
-  if lw.err != "" || lw.dead {
-    return;
-  }
-  if is_buf_ty(t) {
-    let b = materialize(mut lw, v, IrTy.Buf2);
-    let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.srelease", vec1(Val.Reg(b))));
-    return;
-  }
-  if is_fn_ty(t) {
-    // the box rides the pair's second lane (adjacent vregs)
-    let b2 = materialize(mut lw, v, IrTy.Fn2);
-    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(b2 + 1))));
-    return;
-  }
-  if is_rc(lw, t) || is_weak_ty(t) {
-    let r = materialize(mut lw, v, ir_ty(t));
-    let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(r)));
-    return;
-  }
-  // the S1.3 conversion: a discarded managed-payload enum owns
-  // its payload +1s — park the row, walk-release it (the slots
-  // are the walk's own temps; boot's emit_discard_value twin)
-  match elay_lookup(lw, t) {
-    Option.Some(del) => {
-      if elay_has_managed(lw, del) {
-        let r2 = materialize(mut lw, v, row_ir_ty_of(t, del.lanes));
-        low_enum_ref_walk(mut lw, r2, del, false);
-      }
-      return;
-    },
-    Option.None => {
-      // the inline-aggregate conversion: a discarded tuple/array
-      // of managed elements owns their +1s — park the row,
-      // walk-release it (the enum arm's own shape; boot's
-      // emit_discard_value twin)
-      if ty_agg_managed(lw, t) {
-        let lanes2 = tuple_elem_lanes(mut lw, t);
-        if lw.err == "" {
-          let r3 = materialize(mut lw, v, row_ir_ty_of(t, lanes2));
-          low_agg_ref_walk(mut lw, r3, t, false);
-        }
-      }
-      return;
-    },
-  }
-}
 // one scope's death with effects: defers LIFO, then the owned
 // slots release in reverse order, then the bind blank (the
 // defect-28 law). Emits into lw.cur — the caller guarantees it is
@@ -785,36 +702,6 @@ fn low_block_stmt(mut lw: Lower, b: Node) {
   if lw.nscopes > my {
     pop_scope_effects(mut lw);
   }
-}
-// a scope whose block died without unwinding (a trap): pop the
-// stack entry and blank its binds — no effects (boot's law: the
-// divergence takes the frame whole)
-fn pop_dead_scope(mut lw: Lower, my: i32) {
-  if lw.nscopes > my {
-    let floor = lw.scopes.get(my as usize).get().floor;
-    blank_locals_from(mut lw, lw.scopes.get(my as usize).get().lfloor);
-    let mut j = floor as usize;
-    while j < lw.binds.len() {
-      lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err, borrow: false });
-      j = j + 1;
-    }
-    lw.nscopes = my;
-    restore_floor(mut lw);
-  }
-}
-// the three fn-tail Ret seats route through here: the row boxes
-// when the target's seats cannot hold it, untouched else
-fn ret_val_seat(mut lw: Lower, rv: Val) -> Val {
-  if !lw.native {
-    return rv;
-  }
-  if lw.f.ret_lanes.len() == 0 {
-    return rv;
-  }
-  if ret_row_seats(lw.f.ret_lanes, lw.ck.road) {
-    return rv;
-  }
-  return box_ret_row(mut lw, rv);
 }
 fn low_stmt(mut lw: Lower, s: Node) {
   // CUT 1 — the statement line mark (DEBUG-gated): the inst
@@ -1117,40 +1004,6 @@ fn low_let(mut lw: Lower, s: Node) {
       lw.err = "lowering: a let without an init";
     },
   }
-}
-// the binop spelling under a compound assign token ("+=" -> "+")
-fn compound_op(op: string) -> string {
-  if op == "+=" {
-    return "+";
-  }
-  if op == "-=" {
-    return "-";
-  }
-  if op == "*=" {
-    return "*";
-  }
-  if op == "/=" {
-    return "/";
-  }
-  if op == "%=" {
-    return "%";
-  }
-  if op == "&=" {
-    return "&";
-  }
-  if op == "|=" {
-    return "|";
-  }
-  if op == "^=" {
-    return "^";
-  }
-  if op == "<<=" {
-    return "<<";
-  }
-  if op == ">>=" {
-    return ">>";
-  }
-  return op;
 }
 fn low_assign(mut lw: Lower, mut s: Node) {
   // compound assignment (the S5 family): `s += tail` on a buffer
@@ -2349,9 +2202,6 @@ fn low_path(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   lw.err = "lowering: qualified paths ride slice 4 (monomorphization)";
   return Val.I64(0);
 }
-fn empty_names() -> Vec[string] {
-  return Vec.default();
-}
 // the closure literal: scan the captures, lay out the box, lower
 // the body as its own fn, and emit the alloc + fill + CloRef
 fn low_closure(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
@@ -2641,29 +2491,6 @@ fn low_closure_fn(mut lw: Lower, e: Node, fname: string, caps: Vec[CapEnt]) -> R
 }
 // the binop law: same type both sides (the checker unified them);
 // the operands lower at the binop's own decided type
-// spec §4's narrow shift-count law (session 76): the shift count
-// masks by the LEFT operand's WIDTH — 1 << 33 on i32 shifts by 1,
-// and at i8 the width is 8 (1i8 << 8 shifts by 0, << 9 by 1).
-// Boot's emit masks the count at emission (i32.const bits-1;
-// i32.and over the loaded count); the shared lower seats the same
-// mask as a same-typed And on the COUNT operand, so both backends
-// carry it — the roads' own count laws (31/63) never conflict,
-// the pre-masked count is already under the width
-fn narrow_shift_count(mut lw: Lower, r: Val, ot: Ty) -> Val {
-  let bits: i64 = if same(ot, Ty.I8) || same(ot, Ty.U8) {
-    8
-  } else {
-    if same(ot, Ty.I16) || same(ot, Ty.U16) {
-      16
-    } else {
-      0
-    }
-  };
-  if bits == 0 {
-    return r;
-  }
-  return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.And, r, Val.I64(bits - 1))));
-}
 fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let op = e.op;
   // short-circuit booleans: lhs ? rhs : false (&&), lhs ? true :
@@ -2915,45 +2742,6 @@ fn low_binary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   lw.err = "lowering: operator '" + op + "' on '" + render(ot) + "' rides a later slice";
   return Val.I64(0);
 }
-fn is_cmp_op(op: string) -> bool {
-  return op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=";
-}
-fn is_unsigned(t: Ty) -> bool {
-  return same(t, Ty.U8) || same(t, Ty.U16) || same(t, Ty.U32) || same(t, Ty.U64) || same(t, Ty.Usize);
-}
-fn cmp_kind(op: string, uns: bool) -> CmpKind {
-  if op == "==" {
-    return CmpKind.Eq;
-  }
-  if op == "!=" {
-    return CmpKind.Ne;
-  }
-  if op == "<" {
-    if uns {
-      return CmpKind.LtU;
-    }
-    return CmpKind.LtS;
-  }
-  if op == ">" {
-    if uns {
-      return CmpKind.GtU;
-    }
-    return CmpKind.GtS;
-  }
-  if op == "<=" {
-    if uns {
-      return CmpKind.LeU;
-    }
-    return CmpKind.LeS;
-  }
-  if op == ">=" {
-    if uns {
-      return CmpKind.GeU;
-    }
-    return CmpKind.GeS;
-  }
-  return CmpKind.Eq;
-}
 fn low_unary(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let t = expr_ty(mut lw.ck, e, want);
   if lw.ck.err != "" {
@@ -3054,61 +2842,6 @@ fn low_as(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   return Val.Reg(lw.f.emit(lw.cur, ir_ty(t), IrOp.Cast(ir_ty(t), v)));
 }
 // ---- impl-trait dispatch at operator sites (H1.20 slice 5c) ------------------------------
-// the (method, home) of a visible impl's member for a type —
-// satisfaction checked at declaration; the home carries the ir
-// name's module
-pub struct ImplM {
-  m: Node,
-  home: Module,
-}
-fn impl_method_for(mut lw: Lower, t: Ty, trait_name: string, member: string) -> Option[ImplM] {
-  match t {
-    Ty.App(name, targs) => {
-      // boot's dispatch law (ck_impl_method): a visible impl's
-      // named method serves the operator; a GENERIC impl
-      // instantiates at the concrete instance (the methods carry
-      // the impl's grafted gparams; the clone registers in the
-      // checker's instance table and the driver lowers it in
-      // first-use order)
-      let imps = visible_impls(lw.ck, lw.ck.cur_mod);
-      let mut i: usize = 0;
-      while i < imps.len() {
-        let im = imps.get(i).get();
-        if im.trait_name == trait_name && im.target == name {
-          if im.generic {
-            let mut gi: usize = 0;
-            while gi < im.methods.len() {
-              let mm = im.methods.get(gi).get();
-              if mm.name == member && mm.gparams.len() == len(targs) {
-                let mut names: Vec[string] = Vec.default();
-                let mut ni: usize = 0;
-                while ni < mm.gparams.len() {
-                  names.push(mm.gparams.get(ni).get().name);
-                  ni = ni + 1;
-                }
-                let cl = instantiate_method(mut lw.ck, mm, im.home, names, targs);
-                return Option.Some(ImplM { m: cl, home: im.home });
-              }
-              gi = gi + 1;
-            }
-          } else {
-            let mut k: usize = 0;
-            while k < im.methods.len() {
-              let mm = im.methods.get(k).get();
-              if mm.name == member && mm.gparams.len() == 0 {
-                return Option.Some(ImplM { m: mm, home: im.home });
-              }
-              k = k + 1;
-            }
-          }
-        }
-        i = i + 1;
-      }
-    },
-    _ => {},
-  }
-  return Option.None;
-}
 // a == b through impl Eq (boot: a.eq(b); != negates). The
 // operands' +1s move into the call
 fn low_impl_eq(mut lw: Lower, e: Node, im: ImplM, t: Ty, ne: bool) -> Val {
@@ -4774,44 +4507,6 @@ fn low_method(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   return Val.I64(0);
 }
-// a static value's register lanes: a scalar's single lane, a
-// string's (ptr, len) pair
-fn row_lanes_simple(t: Ty) -> Vec[u32] {
-  let mut out: Vec[u32] = Vec.default();
-  if same(t, Ty.Str) {
-    out.push(0);
-    out.push(0);
-    return out;
-  }
-  out.push(lane_k(ir_ty(t)));
-  return out;
-}
-fn is_weak_ty(t: Ty) -> bool {
-  match t {
-    Ty.Weak(_) => {
-      return true;
-    },
-    _ => {
-      return false;
-    },
-  }
-  return false;
-}
-// the left spine of a + chain over buffers flattens to pieces
-fn collect_cat_pieces(mut lw: Lower, n: Node, mut out: Vec[Node]) {
-  if n.kind == NodeKind.Binary && n.op == "+" {
-    let lt = expr_ty(mut lw.ck, n.lhs.get(), Option.None);
-    if lw.ck.err != "" {
-      lw.ck.err = "";
-    }
-    if same(lt, Ty.Str) || is_slice_ty(lt) {
-      collect_cat_pieces(mut lw, n.lhs.get(), mut out);
-      out.push(n.rhs.get());
-      return;
-    }
-  }
-  out.push(n);
-}
 // s + t (+ u ...): boot's concat law
 fn low_concat(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let mut pieces: Vec[Node] = Vec.default();
@@ -4943,20 +4638,6 @@ fn low_append_stmt(mut lw: Lower, name: string, b: Bind, tail: Node, t: Ty) {
   let _rt = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(tb)));
   rebind(mut lw, name, out);
 }
-// a row-valued lowering result: register 0 is a LEGAL row base
-// (the first param's row) — the shape decides, never the index
-// (the == 0 sentinel refused via_param(k: K, ...)'s field store,
-// defect 69)
-fn is_row_val(v: Val) -> bool {
-  match v {
-    Val.Reg(_) => {
-      return true;
-    },
-    _ => {
-      return false;
-    },
-  }
-}
 // content equality through k.strequal (boot leaves the operands'
 // +1s — mirrored exactly)
 fn low_buf_eq(mut lw: Lower, e: Node, ne: bool) -> Val {
@@ -4979,54 +4660,6 @@ fn low_buf_eq(mut lw: Lower, e: Node, ne: bool) -> Val {
     return Val.Reg(lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(eq), Val.I64(0))));
   }
   return Val.Reg(eq);
-}
-// stamp a managed-element slice block's walker header (rc struct
-// references only — string cells leak their counts until 0.2,
-// boot's law); the registry index rides the op, the table id
-// assigns at gen
-fn stamp_slice_walker(mut lw: Lower, d: u32, el: Ty) {
-  if is_rc(lw, el) {
-    let idx = lw.ls.slice_elem_register(el, render(el));
-    lw.slog.push(SDelta { key: render(el), el: el, steps: Vec.default(), stride: 0, local_id: idx });
-    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.WalkStamp(Val.Reg(d), idx));
-    return;
-  }
-  // the inline-aggregate conversion's slice-cell family: a
-  // managed tuple/array kind registers the PRECOMPUTED per-cell
-  // steps and the packed lane stride beside the id — the walker
-  // unrolls the steps per cell at the stride, and the SDelta
-  // carries both to the fork/inc roads (the wasm gen and the
-  // native synth read ls.slice_agg/slice_strides at their seats)
-  if ty_agg_managed(lw, el) {
-    let steps = arel_steps_of(lw.ck, mut lw.ls, lw.ck.cur_mod, el);
-    let stride = agg_total_width(lw.ck, lw.ls, lw.ck.cur_mod, el);
-    let idx = lw.ls.slice_elem_register(el, render(el));
-    lw.ls.slice_agg_set(idx, steps, stride);
-    lw.slog.push(SDelta { key: render(el), el: el, steps: steps, stride: stride, local_id: idx });
-    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.WalkStamp(Val.Reg(d), idx));
-    return;
-  }
-  // the S1.3 enum join: a managed-payload enum kind rides the SAME
-  // steps machinery — the cell walk IS one ERelEnum step at offset
-  // 0 (the plan's tag dispatch inside the loop; the wasm gen and
-  // the native synth see no distinct enum arm, the agg arm's
-  // ERelEnum step is the whole cell)
-  match elay_lookup(lw, el) {
-    Option.Some(el_lay) => {
-      if elay_has_managed(lw, el_lay) {
-        let plan = erel_plan_of(lw.ck, lw.ls, el_lay);
-        let mut steps: Vec[ERelStep] = Vec.default();
-        steps.push(ERelStep.ERelEnum(0, plan));
-        let stride = agg_total_width(lw.ck, lw.ls, lw.ck.cur_mod, el);
-        let idx = lw.ls.slice_elem_register(el, render(el));
-        lw.ls.slice_agg_set(idx, steps, stride);
-        lw.slog.push(SDelta { key: render(el), el: el, steps: steps, stride: stride, local_id: idx });
-        let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.WalkStamp(Val.Reg(d), idx));
-        return;
-      }
-    },
-    Option.None => {},
-  }
 }
 // [a, b, c]: a fresh counted block, one store per element (the
 // elements' counting rides the walker waves)
@@ -7352,20 +6985,6 @@ fn low_make(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   return Val.I64(0);
 }
-// park a lane-typed zero into one row slot
-fn zero_row_slot(mut lw: Lower, base: u32, lanes: Vec[u32], slot: u32) {
-  let k = lanes.get(slot as usize).get();
-  let lt = ty_of_lane(k);
-  let z = lw.f.emit(lw.cur, lt, IrOp.Const(Val.I64(0)));
-  let _ = lw.f.emit(lw.cur, lt, IrOp.SlotSet(k, Val.Reg(base), Val.Reg(z), slot));
-}
-fn zero_row_span(mut lw: Lower, base: u32, lanes: Vec[u32], slot: u32, n: u32) {
-  let mut q: u32 = 0;
-  while q < n {
-    zero_row_slot(mut lw, base, lanes, slot + q);
-    q = q + 1;
-  }
-}
 // a variant ctor through EITHER call shape: Enum.Variant(args) or
 // a bare Variant(args) by consumer want. The row: tag into slot
 // 0, payload fields in declaration order converted into the
@@ -7995,17 +7614,6 @@ fn low_q(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   }
   return Val.I64(0);
 }
-fn st_name(t: Ty) -> string {
-  match t {
-    Ty.App(nm, args) => {
-      return nm;
-    },
-    _ => {
-      return "";
-    },
-  }
-  return "";
-}
 // the slot offset (and slot count) of element `idx`
 fn low_tuple_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let t = expr_ty(mut lw.ck, e, want);
@@ -8072,30 +7680,6 @@ fn low_tuple_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   return Val.I64(0);
 }
 // ---- W.0.2.3c: the array emitters ------------------------------------------------------
-// the lane count of one element of an array type (row_lanes_of
-// repeats it N times — the element's own count)
-fn array_elem_lanes(mut lw: Lower, t: Ty) -> Vec[u32] {
-  let full = tuple_elem_lanes(mut lw, t);
-  if lw.err != "" {
-    let mut z: Vec[u32] = Vec.default();
-    z.push(0);
-    return z;
-  }
-  match t {
-    Ty.Array(aels, n) => {
-      if len(aels) > 0 && n > 0 {
-        return tuple_elem_lanes(mut lw, aels[0]);
-      }
-      let mut z: Vec[u32] = Vec.default();
-      z.push(0);
-      return z;
-    },
-    _ => {
-      return full;
-    },
-  }
-  return full;
-}
 // an array literal (the list form; the checker typed it Array)
 fn low_array_lit(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let t = expr_ty(mut lw.ck, e, want);
@@ -8479,33 +8063,6 @@ fn low_array_eq(mut lw: Lower, e: Node, ne: bool) -> Val {
     low_agg_ref_walk(mut lw, rb, ot, false);
   }
   return Val.Reg(res);
-}
-// an eq operand's row owns its payload +1s unless the operand is a
-// peek: w.get() rows own nothing (the 032 masked-death law — the
-// get's Some is a PEEK under the wrc pin; the match scrutinee's
-// keep is the one owner). Every other enum-valued expression owns
-// its counts (the CUT-1 law — boot's enum_eq_operand_owns twin).
-fn enum_eq_operand_owns(mut lw: Lower, n: Node) -> bool {
-  if n.kind == NodeKind.Method && n.name == "get" && n.args.len() == 0 {
-    match n.lhs {
-      Option.Some(r) => {
-        match expr_ty(mut lw.ck, r, Option.None) {
-          Ty.Weak(_) => {
-            if lw.ck.err != "" {
-              lw.ck.err = "";
-            }
-            return false;
-          },
-          _ => {},
-        }
-        if lw.ck.err != "" {
-          lw.ck.err = "";
-        }
-      },
-      Option.None => {},
-    }
-  }
-  return true;
 }
 fn low_enum_eq(mut lw: Lower, e: Node, el: ELay, ne: bool) -> Val {
   let ot = expr_ty(mut lw.ck, e.lhs.get(), Option.None);
@@ -9279,10 +8836,6 @@ fn low_call(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     },
   }
   return Val.I64(0);
-}
-fn ls_empty() -> []Ty {
-  let a: []Ty = make([]Ty, 0, Ty.Err);
-  return a;
 }
 // g(x, y) through a fn value: evaluate the callee pair, the args
 // at their param types, then CallFn — the box rides param 0 and

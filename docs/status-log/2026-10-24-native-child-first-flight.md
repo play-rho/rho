@@ -115,3 +115,58 @@ fifteen modules under the knot; ~24 scattered moveable leaves
 remain the small tail for future windows, every cut witnessed
 with the gate's own pair (irgen 7/7 + macho 30/30) in the
 round.
+
+
+### Session 129 (2026-11-06 evening): THE MOVEABLE REGISTER EMPTIED — lower.rho carved to the knot plus its entries
+
+Opened with the uncommitted log row placed and measured
+(348b82d — the tail paragraph moved to the file's end per the
+arrival-order convention, the DAG claim replaced with the
+measured six-node chain). Then the fifth lower carve, per the
+design row's own pick, the whole scattered tail in TWO cuts at
+pure seams, bodies VERBATIM under the closure law. CUT 1, THE
+THEMATIC JOINS — seventeen leaves into the families they
+served all along: ret_val_seat home to lowret beside the seats
+it routes, pop_dead_scope to lower_state's scope stack,
+impl_method_for with its ImplM struct to lowgen's resolution
+family, array_elem_lanes to lowidx beside elem_width_of,
+collect_cat_pieces to lowfmt's cat family, low_discard_val and
+stamp_slice_walker to lowwalk (whose whole callee set was
+already local), the zero_row pair and enum_eq_operand_owns to
+lowrow, the six kind predicates and tiny constructors
+(is_weak_ty, is_unsigned, st_name, is_row_val, ls_empty,
+empty_names) to lowhelp, row_lanes_simple to lower_tymap beside
+ir_ty — and the carve's own seven newly-dead use rows retired
+with it. CUT 2 — ir/lowop.rho (compound_op, is_cmp_op,
+cmp_kind, narrow_shift_count: the operator mapping leaves) and
+ir/lowmetric.rho (newline_offsets, line_at, inst_count_of: the
+source/IR metrics, the facade's three pub-use rows re-pointed).
+lower.rho 9,484 → 9,036 — exactly the 62-fn knot (8,380 body
+lines by the def-to-close count) plus its six entry fns; the
+moveable register stands EMPTY by measurement (92 → 68 fns
+defined, the closure scan clean). Witnesses: the suite 484/484,
+the self canary BYTE-IDENTICAL, battery_irgen 7/7 + macho
+30/30 + front 54/54 + stmt 50/50 + irser 9/9 + native 36/36;
+fmt fixpoint on all thirteen touched files.
+
+**THE FLIGHT'S OWN LESSON, lawed: the fmt in-place clobber.**
+`rho fmt f > f` — the shell truncates the target before the
+reader opens it — emptied the nine carved targets mid-flight,
+and the clobbered witness round read GREEN by a VACUOUS cmp
+(fmt of an empty file is empty; the fixpoint check compared
+the file to itself through the same redirect). The recovery
+re-extracted every block from HEAD's recorded ranges; the
+standing laws it leaves: (1) every in-place fmt rides the
+temp-file-and-rename shape (the overwrite-an-executable law's
+own extension to source rewrites), and (2) the witness script
+FAILS LOUDLY on red rows (rc != 0 or N/M mismatch), so a
+broken tree can never again read as a green round.
+
+LEFT REGISTERED for a coming window: the 29 use rows already
+dead at HEAD in lower.rho (names the second-through-fourth
+carves orphaned) — their removal needs the per-row
+reachability audit the gate-catch law demands (a use row can
+be load-bearing through field types without any textual
+reference), never a mechanical sweep; and beside them the
+check/lib.rho 20-fn knot's own tail — the modernization wave's
+other half.

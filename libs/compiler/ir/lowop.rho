@@ -1,0 +1,108 @@
+// ir/lowop.rho — the operator mapping leaves, cut from lower.rho
+// at a pure seam (the tail carve's second cut, bodies verbatim):
+// compound_op (the binop spelling under a compound assign token),
+// is_cmp_op + cmp_kind (the comparison token -> CmpKind answer),
+// and narrow_shift_count (spec §4's narrow shift-count mask, the
+// same-typed And on the count operand). Every seat pub at the cut.
+use model.Val;
+use model.IrTy;
+use model.BinKind;
+use model.CmpKind;
+use model.IrOp;
+use check.Ty;
+use check.same;
+use lower_state.Lower;
+use lower_tymap.ir_ty;
+// the binop spelling under a compound assign token ("+=" -> "+")
+pub fn compound_op(op: string) -> string {
+  if op == "+=" {
+    return "+";
+  }
+  if op == "-=" {
+    return "-";
+  }
+  if op == "*=" {
+    return "*";
+  }
+  if op == "/=" {
+    return "/";
+  }
+  if op == "%=" {
+    return "%";
+  }
+  if op == "&=" {
+    return "&";
+  }
+  if op == "|=" {
+    return "|";
+  }
+  if op == "^=" {
+    return "^";
+  }
+  if op == "<<=" {
+    return "<<";
+  }
+  if op == ">>=" {
+    return ">>";
+  }
+  return op;
+}
+// spec §4's narrow shift-count law (session 76): the shift count
+// masks by the LEFT operand's WIDTH — 1 << 33 on i32 shifts by 1,
+// and at i8 the width is 8 (1i8 << 8 shifts by 0, << 9 by 1).
+// Boot's emit masks the count at emission (i32.const bits-1;
+// i32.and over the loaded count); the shared lower seats the same
+// mask as a same-typed And on the COUNT operand, so both backends
+// carry it — the roads' own count laws (31/63) never conflict,
+// the pre-masked count is already under the width
+pub fn narrow_shift_count(mut lw: Lower, r: Val, ot: Ty) -> Val {
+  let bits: i64 = if same(ot, Ty.I8) || same(ot, Ty.U8) {
+    8
+  } else {
+    if same(ot, Ty.I16) || same(ot, Ty.U16) {
+      16
+    } else {
+      0
+    }
+  };
+  if bits == 0 {
+    return r;
+  }
+  return Val.Reg(lw.f.emit(lw.cur, ir_ty(ot), IrOp.Bin(BinKind.And, r, Val.I64(bits - 1))));
+}
+pub fn is_cmp_op(op: string) -> bool {
+  return op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=";
+}
+pub fn cmp_kind(op: string, uns: bool) -> CmpKind {
+  if op == "==" {
+    return CmpKind.Eq;
+  }
+  if op == "!=" {
+    return CmpKind.Ne;
+  }
+  if op == "<" {
+    if uns {
+      return CmpKind.LtU;
+    }
+    return CmpKind.LtS;
+  }
+  if op == ">" {
+    if uns {
+      return CmpKind.GtU;
+    }
+    return CmpKind.GtS;
+  }
+  if op == "<=" {
+    if uns {
+      return CmpKind.LeU;
+    }
+    return CmpKind.LeS;
+  }
+  if op == ">=" {
+    if uns {
+      return CmpKind.GeU;
+    }
+    return CmpKind.GeS;
+  }
+  return CmpKind.Eq;
+}

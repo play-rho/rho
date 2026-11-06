@@ -73,9 +73,9 @@ pub use lower.lower_fn_all_t;
 pub use lower.lower_fn_all_t2;
 pub use lower.lower_fn_all_t2_d;
 pub use lower_state.LineMark;
-pub use lower.newline_offsets;
-pub use lower.line_at;
-pub use lower.inst_count_of;
+pub use lowmetric.newline_offsets;
+pub use lowmetric.line_at;
+pub use lowmetric.inst_count_of;
 pub use model.ir_fn_name;
 pub use lower_tymap.ir_ty;
 pub struct Pass {

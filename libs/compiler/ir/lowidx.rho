@@ -278,3 +278,27 @@ pub fn lane_to_i64(mut lw: Lower, v: Val, it: Ty) -> u32 {
   let rw = lw.f.emit(lw.cur, IrTy.U32, IrOp.Cast(IrTy.U32, Val.Reg(r32)));
   return lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, Val.Reg(rw)));
 }
+// the lane count of one element of an array type (row_lanes_of
+// repeats it N times — the element's own count)
+pub fn array_elem_lanes(mut lw: Lower, t: Ty) -> Vec[u32] {
+  let full = tuple_elem_lanes(mut lw, t);
+  if lw.err != "" {
+    let mut z: Vec[u32] = Vec.default();
+    z.push(0);
+    return z;
+  }
+  match t {
+    Ty.Array(aels, n) => {
+      if len(aels) > 0 && n > 0 {
+        return tuple_elem_lanes(mut lw, aels[0]);
+      }
+      let mut z: Vec[u32] = Vec.default();
+      z.push(0);
+      return z;
+    },
+    _ => {
+      return full;
+    },
+  }
+  return full;
+}

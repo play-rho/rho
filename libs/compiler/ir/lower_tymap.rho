@@ -288,3 +288,15 @@ pub fn ir_ty(t: Ty) -> IrTy {
   }
   return IrTy.Ref;
 }
+// a static value's register lanes: a scalar's single lane, a
+// string's (ptr, len) pair
+pub fn row_lanes_simple(t: Ty) -> Vec[u32] {
+  let mut out: Vec[u32] = Vec.default();
+  if same(t, Ty.Str) {
+    out.push(0);
+    out.push(0);
+    return out;
+  }
+  out.push(lane_k(ir_ty(t)));
+  return out;
+}

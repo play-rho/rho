@@ -813,6 +813,29 @@ elay_for, bare_ctor_enum, cval_of, enum_row_store), lowret.rho
 (the aggregate-return ret-row family), lowpeek.rho (the
 match-peek release pair) — lower.rho 10,084 → 9,484, the
 remaining ~24 moveable leaves the small scattered tail.
+THE FIFTH carve (the next window) took that whole tail in two
+cuts at pure seams, bodies VERBATIM per the closure law: cut 1,
+the THEMATIC JOINS — seventeen leaves into the families they
+served all along (ret_val_seat home to lowret beside the seats
+it routes; pop_dead_scope to lower_state's scope stack;
+impl_method_for with its ImplM struct to lowgen's resolution
+family; array_elem_lanes to lowidx beside elem_width_of;
+collect_cat_pieces to lowfmt's cat family; low_discard_val and
+stamp_slice_walker to lowwalk, whose whole callee set was
+already local; the zero_row pair and enum_eq_operand_owns to
+lowrow; the six kind predicates and tiny constructors
+(is_weak_ty, is_unsigned, st_name, is_row_val, ls_empty,
+empty_names) to lowhelp; row_lanes_simple to lower_tymap beside
+ir_ty) — lower.rho 9,484 → 9,164 with the knot untouched, and
+the carve's own seven use rows retired with it (the fn/enum
+names whose only callers moved; the 29 rows already dead at
+HEAD stay registered below). Cut 2 lands the tail's two
+homeless families beside it: lowop.rho (compound_op, is_cmp_op,
+cmp_kind, narrow_shift_count — the operator mapping leaves) and
+lowmetric.rho (newline_offsets, line_at, inst_count_of — the
+source/IR metrics, the facade's three pub-use rows re-pointed)
+— after which the moveable register stands EMPTY and lower.rho
+is the knot plus its entry fns alone.
 THE REGISTER now: the two standing walls are lower.rho's 62-fn
 SCC (8,577 body lines — the expr/stmt/loop lowering knot,
 221 of 230 fns reachable from low_expr) and check/lib.rho's

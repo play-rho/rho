@@ -33,6 +33,16 @@ use lowhelp.new_block;
 use lowhelp.tuple_elem_lanes;
 use lowhelp.ty_of_lane;
 use lowhelp.vec1;
+use lower_state.materialize;
+use lowhelp.is_fn_ty;
+use lowhelp.is_weak_ty;
+use lowhelp.row_ir_ty_of;
+use check.render;
+use lay.SDelta;
+use lay.arel_steps_of;
+use lay.agg_total_width;
+use lay.erel_plan_of;
+use lay.ERelStep;
 // ---- the S1.3 conversion (W.weak CUT 1's self road) --------------------------------------
 //
 // Enum values own their payload +1s: every COPY retains and every
@@ -667,5 +677,112 @@ pub fn low_enum_ref_walk_mem(mut lw: Lower, addr: u32, el: ELay, retain: bool) {
       lw.dead = false;
     }
     vi = vi + 1;
+  }
+}
+// boot's emit_discard_value twin: a managed value dying in
+// statement position (a bare expression's result, a block tail,
+// a defer's replayed expression) releases by kind — rc drops,
+// buffers srelease the data pointer (pool literals ride the
+// kernel's guard), fn values release the box (0 is the release
+// guard's own no-op), weak wreleases (the irgen routing law:
+// Release on a Weak-typed vreg lowers to k.wrelease). Scalars
+// and enum rows (borrows, S1.3) just die. The parity defect this
+// closes: self leaked every bare-discarded managed value whole
+// (a Vec[Inner] element read dropped bare counted drops=0
+// against boot's 1; a bare format(...) statement leaked its
+// block — wat-censused, no release call existed at the seat).
+pub fn low_discard_val(mut lw: Lower, v: Val, t: Ty) {
+  if lw.err != "" || lw.dead {
+    return;
+  }
+  if is_buf_ty(t) {
+    let b = materialize(mut lw, v, IrTy.Buf2);
+    let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.srelease", vec1(Val.Reg(b))));
+    return;
+  }
+  if is_fn_ty(t) {
+    // the box rides the pair's second lane (adjacent vregs)
+    let b2 = materialize(mut lw, v, IrTy.Fn2);
+    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(b2 + 1))));
+    return;
+  }
+  if is_rc(lw, t) || is_weak_ty(t) {
+    let r = materialize(mut lw, v, ir_ty(t));
+    let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(r)));
+    return;
+  }
+  // the S1.3 conversion: a discarded managed-payload enum owns
+  // its payload +1s — park the row, walk-release it (the slots
+  // are the walk's own temps; boot's emit_discard_value twin)
+  match elay_lookup(lw, t) {
+    Option.Some(del) => {
+      if elay_has_managed(lw, del) {
+        let r2 = materialize(mut lw, v, row_ir_ty_of(t, del.lanes));
+        low_enum_ref_walk(mut lw, r2, del, false);
+      }
+      return;
+    },
+    Option.None => {
+      // the inline-aggregate conversion: a discarded tuple/array
+      // of managed elements owns their +1s — park the row,
+      // walk-release it (the enum arm's own shape; boot's
+      // emit_discard_value twin)
+      if ty_agg_managed(lw, t) {
+        let lanes2 = tuple_elem_lanes(mut lw, t);
+        if lw.err == "" {
+          let r3 = materialize(mut lw, v, row_ir_ty_of(t, lanes2));
+          low_agg_ref_walk(mut lw, r3, t, false);
+        }
+      }
+      return;
+    },
+  }
+}
+// stamp a managed-element slice block's walker header (rc struct
+// references only — string cells leak their counts until 0.2,
+// boot's law); the registry index rides the op, the table id
+// assigns at gen
+pub fn stamp_slice_walker(mut lw: Lower, d: u32, el: Ty) {
+  if is_rc(lw, el) {
+    let idx = lw.ls.slice_elem_register(el, render(el));
+    lw.slog.push(SDelta { key: render(el), el: el, steps: Vec.default(), stride: 0, local_id: idx });
+    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.WalkStamp(Val.Reg(d), idx));
+    return;
+  }
+  // the inline-aggregate conversion's slice-cell family: a
+  // managed tuple/array kind registers the PRECOMPUTED per-cell
+  // steps and the packed lane stride beside the id — the walker
+  // unrolls the steps per cell at the stride, and the SDelta
+  // carries both to the fork/inc roads (the wasm gen and the
+  // native synth read ls.slice_agg/slice_strides at their seats)
+  if ty_agg_managed(lw, el) {
+    let steps = arel_steps_of(lw.ck, mut lw.ls, lw.ck.cur_mod, el);
+    let stride = agg_total_width(lw.ck, lw.ls, lw.ck.cur_mod, el);
+    let idx = lw.ls.slice_elem_register(el, render(el));
+    lw.ls.slice_agg_set(idx, steps, stride);
+    lw.slog.push(SDelta { key: render(el), el: el, steps: steps, stride: stride, local_id: idx });
+    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.WalkStamp(Val.Reg(d), idx));
+    return;
+  }
+  // the S1.3 enum join: a managed-payload enum kind rides the SAME
+  // steps machinery — the cell walk IS one ERelEnum step at offset
+  // 0 (the plan's tag dispatch inside the loop; the wasm gen and
+  // the native synth see no distinct enum arm, the agg arm's
+  // ERelEnum step is the whole cell)
+  match elay_lookup(lw, el) {
+    Option.Some(el_lay) => {
+      if elay_has_managed(lw, el_lay) {
+        let plan = erel_plan_of(lw.ck, lw.ls, el_lay);
+        let mut steps: Vec[ERelStep] = Vec.default();
+        steps.push(ERelStep.ERelEnum(0, plan));
+        let stride = agg_total_width(lw.ck, lw.ls, lw.ck.cur_mod, el);
+        let idx = lw.ls.slice_elem_register(el, render(el));
+        lw.ls.slice_agg_set(idx, steps, stride);
+        lw.slog.push(SDelta { key: render(el), el: el, steps: steps, stride: stride, local_id: idx });
+        let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.WalkStamp(Val.Reg(d), idx));
+        return;
+      }
+    },
+    Option.None => {},
   }
 }

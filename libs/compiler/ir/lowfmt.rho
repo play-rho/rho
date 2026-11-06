@@ -35,6 +35,10 @@ use lowhelp.NBld;
 use lowhelp.row_base_of;
 use lowhelp.buf_lane;
 use lowhelp.vec1;
+use check.expr_ty;
+use lowhelp.is_slice_ty;
+use parse.Node;
+use parse.NodeKind;
 // ---- the format directive walk (H1.18) -----------------------------------------------------
 //
 // The grammar (boot's fmtdir): a hole is {} or {:align? 0?
@@ -554,4 +558,19 @@ pub fn char_str(ch: u8) -> string {
 }
 pub fn model_bin_sub() -> BinKind {
   return BinKind.Sub;
+}
+// the left spine of a + chain over buffers flattens to pieces
+pub fn collect_cat_pieces(mut lw: Lower, n: Node, mut out: Vec[Node]) {
+  if n.kind == NodeKind.Binary && n.op == "+" {
+    let lt = expr_ty(mut lw.ck, n.lhs.get(), Option.None);
+    if lw.ck.err != "" {
+      lw.ck.err = "";
+    }
+    if same(lt, Ty.Str) || is_slice_ty(lt) {
+      collect_cat_pieces(mut lw, n.lhs.get(), mut out);
+      out.push(n.rhs.get());
+      return;
+    }
+  }
+  out.push(n);
 }
