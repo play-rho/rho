@@ -835,7 +835,19 @@ cmp_kind, narrow_shift_count — the operator mapping leaves) and
 lowmetric.rho (newline_offsets, line_at, inst_count_of — the
 source/IR metrics, the facade's three pub-use rows re-pointed)
 — after which the moveable register stands EMPTY and lower.rho
-is the knot plus its entry fns alone.
+is the knot plus its entry fns alone. THE MILESTONE THIS
+CLOSES, measured on both knots the same evening: check/lib.rho
+25 fns = its 20-fn SCC (4,555 body lines) + exactly the five
+module-entry fns (check_all/check_module/check_src/check_src_set/
+check_impl_decl, every one calling into the knot through
+fn_check — zero moveable leaves, the file-layout treatment
+exhausted there all along), lower.rho 68 fns = its 62-fn SCC +
+the six entries — the design row's carve-toward-the-entry-seam
+pick is COMPLETE whole; what remains of the modernization wave
+is the registered decision itself (closure-parameter threading
+vs the module-system change, decided docs-first — option (3)
+an architecture decision for the 0.4.0 register at the
+earliest), with both knots' blast radii now measured in hand.
 THE REGISTER now: the two standing walls are lower.rho's 62-fn
 SCC (8,577 body lines — the expr/stmt/loop lowering knot,
 221 of 230 fns reachable from low_expr) and check/lib.rho's
