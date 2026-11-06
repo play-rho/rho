@@ -951,6 +951,21 @@ wall: lower.rho's 62-fn knot (9,008) beside exprty's 15-fn A-knot
 byte-identical, typarity 183/183, the suite 484/484, the
 six-battery round green, fmt fixpoint on every touched file.
 
+**THE EXPRTY A-KNOT'S OWN MAP** (measured the same night, the
+next threading target's input): the 15-fn file holds a 9-fn SCC
+— expr_ty_g (1,178 body lines), method_ty (793), intrinsic_ty
+(613), call_ty (406), variant_ctor_ty (171), field_ty (95),
+match_ty (71), printf_anchor_ok (48), else_arm_ty (6) — with a
+natural second seam at the CALL FAMILY {call_ty, method_ty,
+intrinsic_ty, variant_ctor_ty, printf_anchor_ok ≈ 2,031 lines}
+against the CORE {expr_ty_g, match_ty, else_arm_ty, field_ty ≈
+1,350}: the cross edges are expr_ty_g → {call_ty, method_ty,
+variant_ctor_ty} and the family's uniform → expr_ty_g — a
+WalkCall/WalkCore capability pair threads it exactly as the
+knot's first break did; the 140-line instantiate family and the
+mint pair ride out as closure-clean leaves the moment the
+sibling-import row heals.
+
 **THE LOADER'S SIBLING-IMPORT ROW, registered the same night**
 (the exprty tail carve's flight, reverted clean): two finds.
 (1) THE NAME→FILE PROBE — `use check.GInst;` (a STRUCT import)
