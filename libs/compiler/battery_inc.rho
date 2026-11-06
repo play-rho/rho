@@ -1204,3 +1204,123 @@ test "inc: the mint sweep retires the orphaned store rows (§4's law)" {
     }
   }
 }
+// THE ASM-FRAGMENT INDEX ROW (W.rm's registered follow-up): the
+// fragments' sweep rides the namespace digest the manifest never
+// carried — the plan composes every row's fdigs against the
+// digest through the ONE key road (the probe's own), a dead row
+// retires its fragments, a SHARED fdig survives through its live
+// row, the namespace law orphans the whole set on any digest
+// change, and the index seat round-trips (a rotten index reads
+// absent and the sweep skips)
+test "inc: the asm-fragment index and sweep (W.rm's follow-up)" {
+  let mkarow = fn(nkey: string, fd0: u64, fd1: u64, nfd: usize) -> IncRow {
+    let mut fd: Vec[u64] = Vec.default();
+    if nfd > 0 {
+      fd.push(fd0);
+    }
+    if nfd > 1 {
+      fd.push(fd1);
+    }
+    return IncRow { nkey: nkey, sdig: 1, rpath: "", rsum: 1, sname: "s", planes: Vec.default(), ldig: 1, touched: Vec.default(), ordn: 0, edges: Vec.default(), fdigs: fd, lits: Vec.default(), flags: Vec.default(), eqs: Vec.default(), hsh: Vec.default() };
+  };
+  let ndA: u64 = 1111111111111111111;
+  let ndB: u64 = 2222222222222222222;
+  // A carries the shared fdig; B carries two of its own
+  let mut arows: Vec[IncRow] = Vec.default();
+  arows.push(mkarow("asm_probe_a", 1094869889, 0, 1));
+  let mut brows: Vec[IncRow] = Vec.default();
+  brows.push(mkarow("asm_probe_a", 1094869889, 0, 1));
+  brows.push(mkarow("asm_probe_b", 1099511627, 1099511628, 2));
+  let apath = "build/inc/asm_" + par_types.inc_hex16(par_mint.iprobe_key_of(1094869889, ndA));
+  let bpath0 = "build/inc/asm_" + par_types.inc_hex16(par_mint.iprobe_key_of(1099511627, ndA));
+  let bpath1 = "build/inc/asm_" + par_types.inc_hex16(par_mint.iprobe_key_of(1099511628, ndA));
+  // same-digest, B dies: exactly B's two paths, A's shared fdig
+  // survives through its live row
+  let aplan = par_mint.inc_asm_sweep_plan(brows, ndA, arows, ndA);
+  if aplan.len() != 2 {
+    panic("same-nd asm plan is " + format("{}", aplan.len() as i64) + " paths, not 2");
+  }
+  // empty new side: every anchored fragment dies
+  let aplan_all = par_mint.inc_asm_sweep_plan(brows, ndA, Vec.default(), ndA);
+  if aplan_all.len() != 3 {
+    panic("empty-new asm plan is " + format("{}", aplan_all.len() as i64) + " paths, not 3");
+  }
+  // THE NAMESPACE LAW: the digest itself moved — every path
+  // re-keys, the identical rows orphan their whole set
+  let aplan_nd = par_mint.inc_asm_sweep_plan(brows, ndA, brows, ndB);
+  if aplan_nd.len() != 3 {
+    panic("nd-change asm plan is " + format("{}", aplan_nd.len() as i64) + " paths, not 3");
+  }
+  // the real-io arm: all three fragments exist, the sweep retires
+  // B's two and keeps A's shared one, then the nd change retires
+  // the survivor — nothing litters
+  match io.write_file(apath, "x") {
+    Result.Ok(_) => {},
+    Result.Err(_) => {
+      panic("asm witness write A");
+    },
+  }
+  match io.write_file(bpath0, "x") {
+    Result.Ok(_) => {},
+    Result.Err(_) => {
+      panic("asm witness write B0");
+    },
+  }
+  match io.write_file(bpath1, "x") {
+    Result.Ok(_) => {},
+    Result.Err(_) => {
+      panic("asm witness write B1");
+    },
+  }
+  let aswept = par_mint.inc_asm_sweep(brows, ndA, arows, ndA);
+  if aswept != 2 {
+    panic("same-nd asm sweep removed " + format("{}", aswept as i64) + " files, not 2");
+  }
+  match io.read_file(apath) {
+    Result.Ok(_) => {},
+    Result.Err(_) => {
+      panic("the shared fdig's fragment was swept");
+    },
+  }
+  let aswept2 = par_mint.inc_asm_sweep(brows, ndA, arows, ndB);
+  if aswept2 != 1 {
+    panic("nd-change asm sweep removed " + format("{}", aswept2 as i64) + " files, not 1");
+  }
+  match io.read_file(apath) {
+    Result.Ok(_) => {
+      panic("the nd-orphaned fragment survived");
+    },
+    Result.Err(_) => {},
+  }
+  // the index seat: the round-trip, then the rotten-file law
+  par_mint.inc_asmindex_write(ndA);
+  if par_mint.inc_asmindex_read() != ndA {
+    panic("asm index round-trip drifted");
+  }
+  match io.write_file("build/inc/asmindex", "zzzzzzzzzzzzzzzz") {
+    Result.Ok(_) => {},
+    Result.Err(_) => {
+      panic("asm index rotten write");
+    },
+  }
+  if par_mint.inc_asmindex_read() != 0 {
+    panic("a rotten asm index did not read as absent");
+  }
+  // the empty-file edge: the 16-char gate reads it absent too
+  match io.write_file("build/inc/asmindex", "") {
+    Result.Ok(_) => {},
+    Result.Err(_) => {
+      panic("asm index empty write");
+    },
+  }
+  if par_mint.inc_asmindex_read() != 0 {
+    panic("an empty asm index did not read as absent");
+  }
+  // the unhex twin's own edges: the high digit and the guard
+  if par_mint.inc_unhex16("000000000000000f") != 15 {
+    panic("unhex nibble edge drifted");
+  }
+  if par_mint.inc_unhex16("000000000000000Z") != 0 {
+    panic("unhex non-hex guard drifted");
+  }
+}

@@ -202,6 +202,7 @@ use fmt;
 use fmt.g17;
 use par_types;
 use par_mint.par_scar_fns;
+use par_mint.inc_namesdig;
 use par_mint.inc_fork_ok;
 use par_mint.inc_mint_one;
 use par_mint.inc_store_root;
@@ -239,11 +240,11 @@ use par_workers.par_items;
 use par_workers.par_iprobe_worker;
 use par_workers.iprobe_one;
 use par_workers.iprobe_fdig_of;
-use par_workers.iprobe_key_of;
+use par_mint.iprobe_key_of;
 use par_workers.par_ipr_file;
 use par_workers.w1_remap_cplan;
 use par_workers.par_wave1;
-pub fn par_link(path: string, arch: string, mac: i32, park: i32, ck: Ck, ordered: Vec[IrFunc], mut rt: Vec[string], pool: []u8, wslots: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, park2: i32, kcalls: bool, mut pstrs: Vec[string], rw_stubs: bool, rw_mrows: Vec[IncRow], belt_onames: Vec[string], belt_oper: Vec[Vec[string]], pool_base: i64, pseed: Vec[string], rw_lnames: Vec[string], rw_tgts: Vec[string]) -> Result[[]u8, string] {
+pub fn par_link(path: string, arch: string, mac: i32, park: i32, ck: Ck, ordered: Vec[IrFunc], mut rt: Vec[string], pool: []u8, wslots: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, park2: i32, kcalls: bool, mut pstrs: Vec[string], rw_stubs: bool, rw_mrows: Vec[IncRow], belt_onames: Vec[string], belt_oper: Vec[Vec[string]], pool_base: i64, pseed: Vec[string], rw_lnames: Vec[string], rw_tgts: Vec[string], mut ndout: Vec[u64]) -> Result[[]u8, string] {
   if arch == "amd64" {
     eprintf("native: isel amd64 ({} fns)\n", ordered.len() as i64);
     let mut syms: Vec[NativeSym] = Vec.default();
@@ -681,6 +682,13 @@ pub fn par_link(path: string, arch: string, mac: i32, park: i32, ck: Ck, ordered
         oi2P = oi2P + 1;
       }
     };
+    // THE NAMESPACE DIGEST OUT-PARAM (the mut copy-out law): the
+    // fold runs HERE — after rt's link-road growth (mac.print and
+    // the tail below), exactly the inputs every isel road below
+    // sees — and rides home for the asm index's post-link write
+    // (the manifest closed too early to carry it; a recompute at
+    // the write point would fold a different rt)
+    ndout.push(inc_namesdig(ordered, rt));
     let isel_res: Result[[]u8, string] = if park2 > 0 {
       match par_wave2(ordered, rt, wslots, pool, gcells, gseed, park2, mut syms2, pfrag, w2ir, pfd) {
         Result.Err(e2) => {

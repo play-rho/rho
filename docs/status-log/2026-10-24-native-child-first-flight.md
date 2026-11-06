@@ -169,4 +169,27 @@ reachability audit the gate-catch law demands (a use row can
 be load-bearing through field types without any textual
 reference), never a mechanical sweep; and beside them the
 check/lib.rho 20-fn knot's own tail — the modernization wave's
-other half.
+other half (MEASURED EMPTY the same evening: 25 fns = the
+20-fn SCC + exactly the five module-entry fns, every entry
+calling into the knot through fn_check — the file-layout
+treatment was exhausted there all along, b16ceb4, and the
+wave's remaining half is the registered (1)-vs-(3) decision
+itself, docs-first).
+
+**W.rm's asm-fragment index row landed** the same evening: the
+fragments' sweep rides build/inc/asmindex — one line, the
+build's namespace digest, written at the LINK's close through
+par_link's mut copy-out (the manifest closes too early: rt
+grows inside the link road; the fold — extracted to
+par_mint.inc_namesdig, the ONE fold the wave and the sweep
+now share — only exists at the isel's own seat), the sweep
+composing every row's fdigs against the digest through the
+ONE key road (iprobe_key_of moved to par_mint, cycle-free),
+old-minus-new on the store sweep's own law; the namespace law
+rides free (a digest change re-keys every path), cross-vintage
+fragments stay for the manual valve, a rotten index reads
+absent. battery_inc's TENTH row the witness (the plan's three
+arms, two real removals against a shared-fdig survivor, the
+index round-trip, the unhex edges); the live E2E over a minted
+child rides the next mint window with the per-record unlink
+(same row).

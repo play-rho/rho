@@ -988,6 +988,176 @@ pub fn inc_store_sweep(old_rows: Vec[IncRow], old_coarse: u64, new_rows: Vec[Inc
   }
   return n;
 }
+// ---- the asm-fragment index (W.rm's registered follow-up) ----------------
+// The wave-2 isel's per-fn fragments (asm_<key>) outlived every
+// sweep: their key folds the NAMESPACE DIGEST the manifest never
+// carried, so no old-side index could name them. The seat is a
+// one-line index written AFTER the link (the manifest itself
+// closes too early — rt grows inside the link road, so the
+// fold's true value only exists there); the sweep runs beside it
+// on the same old-minus-new law. Cross-vintage fragments (a
+// moved INC_VTAG) key outside every index and stay for the
+// manual valve — this sweep owns the within-vintage
+// supersession class, the dominant accumulation.
+// the namespace digest (the ONE fold, extracted from the wave's
+// own inline): every fn name in order + the rt tail — the
+// fragment keys' one cross-fn input (order-sensitive: a fn
+// inserted above shifts every callee index after it)
+pub fn inc_namesdig(ordered: Vec[IrFunc], rt: Vec[string]) -> u64 {
+  let mut nkb: Vec[u8] = Vec.default();
+  {
+    let mut fi3: usize = 0;
+    while fi3 < ordered.len() {
+      ser_str(mut nkb, ordered.get(fi3).get().name);
+      fi3 = fi3 + 1;
+    }
+  };
+  {
+    let mut ri3: usize = 0;
+    while ri3 < rt.len() {
+      ser_str(mut nkb, rt.get(ri3).get());
+      ri3 = ri3 + 1;
+    }
+  };
+  let nkv = nkb.items();
+  return fnv1a64(nkv);
+}
+// the fragment's content key (the ONE key road — the probe, the
+// wave-2 worker's mint, the parent's ship belt and the asm sweep
+// all fold the same digest ‖ names-digest ‖ vtag ‖ seat bytes;
+// moved here from par_workers so the sweep layer shares the one
+// definition without an import cycle)
+pub fn iprobe_key_of(fdig: u64, ndig2: u64) -> u64 {
+  let mut kbP: Vec[u8] = Vec.default();
+  ser_u64(mut kbP, fdig);
+  ser_u64(mut kbP, ndig2);
+  ser_u64(mut kbP, INC_VTAG);
+  ser_u8(mut kbP, 2);
+  let kvP = kbP.items();
+  return fnv1a64(kvP);
+}
+// every asm path one row anchors: its fdigs against the build's
+// namespace digest (the row's own law — fdigs ARE the digests
+// the keys fold, the decode belt's standing invariant; stubs
+// included through their row fdigs)
+pub fn inc_asm_paths(r: IncRow, ndig2: u64, mut out: Vec[string]) -> Vec[string] {
+  let mut fi: usize = 0;
+  while fi < r.fdigs.len() {
+    out.push("build/inc/asm_" + inc_hex16(iprobe_key_of(r.fdigs.get(fi).get(), ndig2)));
+    fi = fi + 1;
+  }
+  return out;
+}
+// the pure decision, the asm twin of inc_sweep_plan: the paths
+// the old rows' digest anchored that the new rows' do not — the
+// namespace law rides free (any nd change re-keys every path,
+// the edit's own semantics, not a special case)
+pub fn inc_asm_sweep_plan(old_rows: Vec[IncRow], old_nd: u64, new_rows: Vec[IncRow], new_nd: u64) -> Vec[string] {
+  let mut live: Map[i32, string] = Map.default();
+  {
+    let mut ri: usize = 0;
+    while ri < new_rows.len() {
+      let mut ps: Vec[string] = Vec.default();
+      ps = inc_asm_paths(new_rows.get(ri).get(), new_nd, mut ps);
+      let mut pi: usize = 0;
+      while pi < ps.len() {
+        live.put(ps.get(pi).get(), 1);
+        pi = pi + 1;
+      }
+      ri = ri + 1;
+    }
+  };
+  let mut seen: Map[i32, string] = Map.default();
+  let mut out: Vec[string] = Vec.default();
+  let mut ri2: usize = 0;
+  while ri2 < old_rows.len() {
+    let mut ps2: Vec[string] = Vec.default();
+    ps2 = inc_asm_paths(old_rows.get(ri2).get(), old_nd, mut ps2);
+    let mut pi2: usize = 0;
+    while pi2 < ps2.len() {
+      let p = ps2.get(pi2).get();
+      match live.get(p) {
+        Option.Some(_) => {},
+        Option.None => {
+          match seen.get(p) {
+            Option.Some(_) => {},
+            Option.None => {
+              seen.put(p, 1);
+              out.push(p);
+            },
+          }
+        },
+      }
+      pi2 = pi2 + 1;
+    }
+    ri2 = ri2 + 1;
+  }
+  return out;
+}
+// the IO twin: retire the plan, counting real removals (absent
+// paths count 0 — a serial road anchors paths it never wrote)
+pub fn inc_asm_sweep(old_rows: Vec[IncRow], old_nd: u64, new_rows: Vec[IncRow], new_nd: u64) -> i32 {
+  let plan = inc_asm_sweep_plan(old_rows, old_nd, new_rows, new_nd);
+  let mut n: i32 = 0;
+  let mut pi: usize = 0;
+  while pi < plan.len() {
+    if unlink(plan.get(pi).get()) == 0 {
+      n = n + 1;
+    }
+    pi = pi + 1;
+  }
+  return n;
+}
+// the index seat: one line, the build's own namespace digest,
+// written at the link's close; 0 answers absent (the sweep skips
+// — a store from before the seat simply keeps its fragments
+// until their first within-vintage supersession)
+pub fn inc_asmindex_write(nd: u64) {
+  match io.write_file("build/inc/asmindex", inc_hex16(nd)) {
+    Result.Err(_) => {
+      eprintf("native: asm index write failed (build/inc missing?)\n");
+    },
+    Result.Ok(_) => {},
+  }
+}
+// inc_hex16's twin: 16 hex chars back to the u64 (0 on any
+// non-hex byte — a rotten index reads as absent, the sweep's
+// own conservative law)
+pub fn inc_unhex16(s: string) -> u64 {
+  let mut v: u64 = 0;
+  let mut i: usize = 0;
+  while i < 16 && i < len(s) {
+    let c = s[i] as i32;
+    let n: i32 = if c >= 48 && c <= 57 {
+      c - 48
+    } else {
+      if c >= 97 && c <= 102 {
+        c - 87
+      } else {
+        -1
+      }
+    };
+    if n < 0 {
+      return 0;
+    }
+    v = v << 4 | n as u64;
+    i = i + 1;
+  }
+  return v;
+}
+pub fn inc_asmindex_read() -> u64 {
+  match io.read_file("build/inc/asmindex") {
+    Result.Ok(t) => {
+      if len(t) == 16 {
+        return inc_unhex16(t);
+      }
+      return 0;
+    },
+    Result.Err(_) => {
+      return 0;
+    },
+  }
+}
 // ---- I-2: THE TABLE REPLAY (warm-from-cache) -------------------------
 // The warm wave is a second full lower whose only product is the
 // four delta streams; this cut persists those streams (beside

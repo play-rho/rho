@@ -204,6 +204,7 @@ use par_mint.inc_fork_ok;
 use par_mint.inc_mint_one;
 use par_mint.inc_store_root;
 use par_mint.par_warm_replay;
+use par_mint.iprobe_key_of;
 use par_mint.par_strip_fnt;
 use par_mint.inc_interface_digest;
 use par_mint.inc_cal_map;
@@ -877,18 +878,6 @@ pub fn iprobe_fdig_of(fP: IrFunc, rowfd_v: u64) -> u64 {
   ser_irfn(mut sbP, fP);
   let svP = sbP.items();
   return fnv1a64(svP);
-}
-// the fragment's content key (the ONE key road — the probe, the
-// wave-2 worker's mint and the parent's ship belt all fold the
-// same digest ‖ names-digest ‖ vtag ‖ seat bytes)
-pub fn iprobe_key_of(fdig: u64, ndig2: u64) -> u64 {
-  let mut kbP: Vec[u8] = Vec.default();
-  ser_u64(mut kbP, fdig);
-  ser_u64(mut kbP, ndig2);
-  ser_u64(mut kbP, INC_VTAG);
-  ser_u8(mut kbP, 2);
-  let kvP = kbP.items();
-  return fnv1a64(kvP);
 }
 struct IPrOne {
   fdig: u64,

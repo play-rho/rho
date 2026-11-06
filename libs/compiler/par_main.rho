@@ -212,6 +212,9 @@ use par_mint.inc_cal_map;
 use par_mint.inc_state_digest;
 use par_mint.inc_manifest;
 use par_mint.inc_store_sweep;
+use par_mint.inc_asm_sweep;
+use par_mint.inc_asmindex_read;
+use par_mint.inc_asmindex_write;
 use par_mint.inc_warm_mint;
 use par_mint.inc_warm_try;
 use par_mint.inc_warm_digest_stored;
@@ -239,7 +242,7 @@ use par_workers.par_items;
 use par_workers.par_iprobe_worker;
 use par_workers.iprobe_one;
 use par_workers.iprobe_fdig_of;
-use par_workers.iprobe_key_of;
+use par_mint.iprobe_key_of;
 use par_workers.par_ipr_file;
 use par_workers.w1_remap_cplan;
 use par_workers.par_wave1;
@@ -1394,6 +1397,13 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   } else {
     native_lower_pool(ordered, pool_base, pseed)
   };
+  // the asm sweep's old side rides the manifest's close block
+  // below (its rows + the asm index's digest), hoisted here for
+  // the post-link sweep — the fragment paths only exist after
+  // the isel roads ran
+  let mut asm_old_rows: Vec[IncRow] = Vec.default();
+  let mut asm_old_nd: u64 = 0;
+  let mut asm_gated: bool = false;
   match poolres {
     Result.Err(e) => {
       return Result.Err(e);
@@ -1581,6 +1591,9 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
         if swept > 0 {
           eprintf("native: inc store swept {} rows\n", swept as i64);
         }
+        asm_old_rows = old_rows;
+        asm_old_nd = inc_asmindex_read();
+        asm_gated = true;
       }
     },
   }
@@ -1923,8 +1936,25 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     }
   };
   let gseed: i64 = GCELL_BASE + gbytes;
-  // the isel/link tail rides its own module (session 127)
-  return par_link(path, arch, mac, park, ck, ordered, mut rt, pool, wslots, pool_top, gcells, gseed, park2, kcalls, mut pstrs, rw_stubs, rw_mrows, belt_onames, belt_oper, pool_base, pseed, rw_lnames, rw_tgts);
+  // the isel/link tail rides its own module (session 127); the
+  // namespace digest rides home beside the artifact (the asm
+  // index's own law: the fold's true value only exists here)
+  let mut ndout: Vec[u64] = Vec.default();
+  let lres = par_link(path, arch, mac, park, ck, ordered, mut rt, pool, wslots, pool_top, gcells, gseed, park2, kcalls, mut pstrs, rw_stubs, rw_mrows, belt_onames, belt_oper, pool_base, pseed, rw_lnames, rw_tgts, mut ndout);
+  // THE ASM SWEEP, post-link (W.rm's registered follow-up): the
+  // fragments the OLD index anchored that the new rows' digest
+  // no longer owns retire beside the store sweep — the index
+  // writes only on the road that folded (an early refusal left
+  // ndout empty and the old index stands, the conservative law)
+  if asm_gated && ndout.len() > 0 {
+    let new_nd = ndout.get(0).get();
+    let aswept = inc_asm_sweep(asm_old_rows, asm_old_nd, rw_mrows, new_nd);
+    if aswept > 0 {
+      eprintf("native: inc store swept {} asm fragments\n", aswept as i64);
+    }
+    inc_asmindex_write(new_nd);
+  }
+  return lres;
 }
 pub fn wants_new() -> Wants {
   return Wants { nprint: false, npad: false, ndig: false, nz: false, nb: false, nbz: false, nsprint: false, nbapp: false, nflt: false, io: false, proc: false, exec: false, scopy: false, streq: false, fnv: false, eq: false, hash: false, statics: false };

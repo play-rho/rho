@@ -346,11 +346,31 @@ TODO items (in rough value order, none scheduled yet):
       row): a fn returning a struct whose fields carry
       Vec[BigStruct] miscompiles the payload's rc at module
       scale on the interpreted road; the repro needs the
-      battery's own module shape. REMAINING in this row: the
-      par waves' per-record unlink after the parent reads it
-      (the fork ships — native-child roads only; rides the next
-      child mint window, ships_sweep.sh the belt until then)
-      and the asm-fragment index row.]
+      battery's own module shape. THE ASM-FRAGMENT INDEX ROW
+      LANDED session 129 (2026-11-06): build/inc/asmindex — one
+      line, the build's NAMESPACE DIGEST, written at the LINK's
+      close through par_link's mut copy-out (the manifest closes
+      too early: rt grows inside the link road, so the fold's
+      true value — extracted to par_mint.inc_namesdig, the ONE
+      fold the wave now shares — only exists there); the sweep
+      (inc_asm_sweep, beside the store sweep) composes every
+      row's fdigs against the digest through the ONE key road
+      (iprobe_key_of MOVED to par_mint so the sweep layer shares
+      it without a cycle) and retires old-minus-new — the
+      namespace law rides free (any digest change re-keys every
+      path, the edit's own semantics), cross-vintage fragments
+      stay for the manual valve, and a rotten index reads absent
+      (the sweep skips). battery_inc's tenth row is the witness:
+      the plan's three arms (a dead row's fragments, a SHARED
+      fdig surviving through its live row, the digest-change
+      orphaning), two real removals against one survivor, the
+      index round-trip, and the unhex edges. REMAINING in this
+      row: the par waves' per-record unlink after the parent
+      reads it (the fork ships — native-child roads only; rides
+      the next child mint window, ships_sweep.sh the belt until
+      then), and the asm sweep's live E2E over a minted child
+      (the white-box row is the landed proof; the park>0 roads
+      alone run the sweep — same mint window).]
 - [ ] **W.weak (0.3.x, additive) — WEAK REFERENCES LAND THE SPEC'S
   OWN PROMISE**: §1.1 has carried weak views since 0.1.0 — the
   block header's `wrc` at offset 4, the Drop-time negative

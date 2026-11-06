@@ -213,6 +213,7 @@ use par_types.par_w2_file;
 use par_types.inc_hex16;
 use par_types.inc_src_digest;
 use par_mint.CalEnt;
+use par_mint.inc_namesdig;
 // ---- I-3: THE LOWER SKIP (fragments from the store) ------------------
 // The wave-1 lower is the build's own cost; this cut reads I-1's
 // minted records BACK on the fork-capable seat: an item whose
@@ -1247,24 +1248,9 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
   let mut pids2: Vec[i64] = Vec.default();
   // the namespace digest (once — the fork carries it to every
   // worker): every fn name in order + the rt tail, the fragment
-  // keys' one cross-fn input
-  let mut nkb: Vec[u8] = Vec.default();
-  {
-    let mut fi3: usize = 0;
-    while fi3 < ordered.len() {
-      ser_str(mut nkb, ordered.get(fi3).get().name);
-      fi3 = fi3 + 1;
-    }
-  };
-  {
-    let mut ri3: usize = 0;
-    while ri3 < rt.len() {
-      ser_str(mut nkb, rt.get(ri3).get());
-      ri3 = ri3 + 1;
-    }
-  };
-  let nkv = nkb.items();
-  let namesdig = fnv1a64(nkv);
+  // keys' one cross-fn input. THE ONE FOLD now lives in par_mint
+  // (inc_namesdig) — the wave and the asm sweep's index share it
+  let namesdig = inc_namesdig(ordered, rt);
   // I-5 CUT 4b-2 — THE FRAGMENT-DIRECT ROAD: when the parent's
   // own probes shipped every ordinal (the full-hit road) the
   // isel brood never forks — the merge rides the parent-read
