@@ -932,7 +932,24 @@ check cut's entry seam is named: expr_ty + the typer arms move
 BEHIND the parameter, fn_check's family stays the entry's own
 side, and the capability's type lives in the layer below both
 (the lower_state precedent — a shared type sits at the layer
-below its every consumer).
+below its every consumer). **THE CHECK CUT REGISTERED** (the
+pick's own execution, one window, atomic per the closure law):
+(0) the capability type lands first at the layer below (a
+check_state-shaped module: the struct of the two fn-typed
+seats — the body-walk and the instantiate/fn_check bridge —
+plus whatever context they carry); (1) the 20-fn SCC's
+signatures gain the parameter, threaded verbatim through the
+mutual recursion, the ~6 DYNAMIC call seats (the closure
+bodies, the become arms, instantiate_with's fn_check bridge)
+calling through the capability where the static calls stood;
+(2) the 178 external call sites gain the argument (check/
+lib.rho's 108 ride the local capability; the lower family's 71
+oracle calls thread the capability the entries hand them);
+(3) the split itself follows ONLY after the threaded tree
+proves byte-identical (the canary, typarity 162/162, the whole
+battery sweep) — the split is then a pure file move under the
+closure law. The witnesses per step: the standing set + the
+byte law twice over (before/after the split).
 
 **THE MODERNIZATION WAVE'S DESIGN ROW** (2026-11-06, from
 the repayment window's own measurements — the input map for
