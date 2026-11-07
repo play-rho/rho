@@ -1,0 +1,1518 @@
+// lowixe.rho — the index/row lanes (the lower knot's second
+// threaded cut): low_index, low_index_store, low_idx_slot, the
+// array lanes (lit/rep/ix/ix_store/eq), the tuple lanes
+// (lit/ix/eq), the enum/buf/impl eq lanes, and low_match — the
+// expression core's indexing and row-lowering family, carved out
+// of lower.rho along the LowExprCore seam (22 low_expr back-edges
+// + one low_block_value edge; low_idx_slot moved WITH the family —
+// its only callers are here). This file imports neither lower.rho
+// nor the facade. Bodies moved VERBATIM (the pub marker and the
+// capability threading aside); the use block is exactly the names
+// the bodies reference.
+use model.Val;
+use model.IrTy;
+use model.BinKind;
+use model.CmpKind;
+use model.IrOp;
+use model.Term;
+use model.lane_k;
+use check;
+use check.Ty;
+use check.same;
+use check.expr_ty;
+use lay_ser.ELay;
+use model.ir_fn_name;
+use parse.Node;
+use parse.NodeKind;
+use std.collections.Vec;
+use lower_state.Lower;
+use lower_state.Bind;
+use lower_state.KeepEnt;
+use lower_state.blank_locals_from;
+use lower_state.lookup_bind;
+use lower_state.rebind;
+use lower_state.materialize;
+use lower_state.lanes00;
+use lower_tymap.row_lanes_of;
+use lower_tymap.elay_of_ty_w;
+use lower_tymap.ir_ty;
+use lowhelp.is_buf_ty;
+use lowhelp.is_fn_ty;
+use lowhelp.is_rc;
+use lowhelp.is_slice_ty;
+use lowhelp.new_block;
+use lowhelp.row_ir_ty_of;
+use lowhelp.tuple_elem_lanes;
+use lowhelp.ty_of_lane;
+use lowhelp.vec2;
+use lowhelp.vec4;
+use lowpat.low_pattern;
+use lowrow.array_row_eq;
+use lowrow.enum_row_eq;
+use lowrow.tuple_row_eq;
+use lowrow.enum_eq_operand_owns;
+use lowwalk.agg_lane_walk;
+use lowwalk.elay_has_managed;
+use lowwalk.elay_lookup;
+use lowwalk.lane_elem_managed;
+use lowwalk.low_agg_ref_walk;
+use lowwalk.low_agg_ref_walk_at;
+use lowwalk.low_agg_ref_walk_mem;
+use lowwalk.low_enum_ref_walk;
+use lowwalk.low_enum_ref_walk_at;
+use lowwalk.low_enum_ref_walk_mem;
+use lowwalk.ty_agg_managed;
+use lowwalk.low_discard_val;
+use lowhelp.buf_lane;
+use lowhelp.row_base_of;
+use lowhelp.vec1;
+use lowhelp.is_weak_ty;
+use lowidx.bounds_check;
+use lowidx.elem_addr;
+use lowidx.elem_width_of;
+use lowidx.lane_to_i32;
+use lowidx.lane_to_i64;
+use lowidx.oob_trap;
+use lowidx.array_elem_lanes;
+use lowloop.carried_names2;
+use lowloop.carry_args;
+use lowloop.carry_params;
+use lowgen.ImplM;
+use lowpeek.emit_peek_releases;
+use lower_state.LowExprCore;
+// a[k] = v on an array (W.0.2.3c): the local binding's row reg
+// takes the element's lanes at k*eln — the comptime k, a borrow
+// row (no releases)
+pub fn low_array_ix_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
+  let lhs = s.lhs.get();
+  let at = expr_ty(mut lw.ck, lhs.lhs.get(), Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return;
+  }
+  let recv = lhs.lhs.get();
+  if recv.kind != NodeKind.Path || recv.segs.len() != 1 {
+    lw.err = "lowering: an array element store targets a local binding in 0.2.x";
+    return;
+  }
+  let name = recv.segs.get(0).get();
+  let b = match lookup_bind(lw, name) {
+    Option.Some(bb) => bb,
+    Option.None => {
+      lw.err = "lowering: array element store without a binding";
+      return;
+    },
+  };
+  match at {
+    Ty.Array(aels, n) => {
+      let k = lhs.idx.get().ival;
+      if k >= n as u64 {
+        lw.err = "lowering: array index out of range";
+        return;
+      }
+      let et = if len(aels) > 0 {
+        aels[0]
+      } else {
+        Ty.Err
+      };
+      let el = array_elem_lanes(mut lw, at);
+      if lw.err != "" {
+        return;
+      }
+      let off = k as u32 * (el.len() as u32);
+      let v = wc.low_expr_w(mut lw, s.rhs.get(), Option.Some(et));
+      if lw.err != "" || lw.dead {
+        return;
+      }
+      if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
+        Result.Ok(Option.None) => true,
+        _ => false,
+      } {
+        let rv = materialize(mut lw, v, ir_ty(et));
+        let _ = lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotSet(el.get(0).get(), Val.Reg(b.reg), Val.Reg(rv), off));
+        return;
+      }
+      let vb = materialize(mut lw, v, row_ir_ty_of(et, el));
+      // the S1.3 conversion: the old cell's payload +1s die first
+      // — the walk over the binding's slots at the cell BEFORE the
+      // new lanes move in (boot's array-ix-store twin)
+      match elay_lookup(lw, et) {
+        Option.Some(ael) => {
+          if elay_has_managed(lw, ael) {
+            low_enum_ref_walk_at(mut lw, b.reg, off, ael, false);
+          }
+        },
+        Option.None => {},
+      }
+      // the inline-aggregate conversion: a tuple/array cell's old
+      // managed elements die before the new lanes move in (boot's
+      // array-ix-store aggregate arm twin)
+      if ty_agg_managed(lw, et) {
+        low_agg_ref_walk_at(mut lw, b.reg, off, et, false);
+      }
+      let mut j: u32 = 0;
+      while j < el.len() as u32 {
+        let lk = el.get(j as usize).get();
+        let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(vb), j));
+        let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(b.reg), Val.Reg(lv), off + j));
+        j = j + 1;
+      }
+    },
+    _ => {
+      lw.err = "lowering: an array element store on a non-array";
+    },
+  }
+}
+// s[i] = v: bounds-checked element store (scalar elements and
+// enum rows this wave — string bytes do not store)
+pub fn low_index_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
+  let lhs = s.lhs.get();
+  let st = expr_ty(mut lw.ck, lhs.lhs.get(), Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return;
+  }
+  match st {
+    Ty.Array(_, _) => {
+      // W.0.2.3c: the binding's own row slots take the lanes (a
+      // borrow row — no old-cell release, the enum-row law); the
+      // receiver must be a local path (the checker's law)
+      low_array_ix_store(mut lw, s, wc);
+      return;
+    },
+    _ => {},
+  }
+  if same(st, Ty.Str) {
+    lw.err = "lowering: string elements do not store";
+    return;
+  }
+  let el: Ty = match st {
+    Ty.Slice(els) => {
+      if len(els) > 0 {
+        els[0]
+      } else {
+        Ty.Err
+      }
+    },
+    _ => {
+      Ty.Err
+    },
+  };
+  let el_lanes = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, el, mut lw.elog) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return;
+    },
+    Result.Ok(oe) => {
+      oe
+    },
+  };
+  let sz = match elem_width_of(mut lw, el) {
+    Result.Ok(w) => {
+      w
+    },
+    Result.Err(msg2) => {
+      lw.err = "lowering: " + msg2;
+      return;
+    },
+  };
+  let b = wc.low_expr_w(mut lw, lhs.lhs.get(), Option.Some(st));
+  if lw.err != "" || lw.dead {
+    return;
+  }
+  let base = row_base_of(b);
+  // W.R5 cut 6: a checker-proved constant window stores without
+  // the check (the load path's own law); the lane law is the
+  // load path's own (W.R16)
+  let idx = match low_idx_slot(mut lw, lhs.idx.get(), base, !lhs.no_bcheck, wc) {
+    Result.Err(m) => {
+      lw.err = m;
+      return;
+    },
+    Result.Ok(r) => r,
+  };
+  let fv = wc.low_expr_w(mut lw, s.rhs.get(), Option.Some(el));
+  if lw.err != "" || lw.dead {
+    return;
+  }
+  let addr = elem_addr(mut lw, base, idx, sz);
+  let el_is_tuple = match el {
+    Ty.Tuple(_) => true,
+    Ty.Array(_, _) => true,
+    _ => false,
+  };
+  if el_is_tuple {
+    // W.0.2.3b: a tuple cell — the row's lanes store in order. THE
+    // INLINE-AGGREGATE CONVERSION: the old cell's row owned its
+    // managed elements' +1s — the memory-flavor walk BEFORE the
+    // new lanes store over it (boot's emit_index_store twin; the
+    // new row's own +1s are the read's, they move in bare)
+    if ty_agg_managed(lw, el) {
+      low_agg_ref_walk_mem(mut lw, addr, el, false);
+    }
+    let tl = tuple_elem_lanes(mut lw, el);
+    if lw.err != "" {
+      return;
+    }
+    let vb = materialize(mut lw, fv, row_ir_ty_of(el, tl));
+    let mut bo2: u32 = 0;
+    let mut li2: usize = 0;
+    while li2 < tl.len() {
+      let lk = tl.get(li2).get();
+      let lt = ty_of_lane(lk);
+      let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(vb), li2 as u32));
+      let a3 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo2 as i64)));
+      let _w3 = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a3), Val.Reg(lv), 0));
+      if lk == 1 || lk == 3 {
+        bo2 = bo2 + 8;
+      } else {
+        bo2 = bo2 + 4;
+      }
+      li2 = li2 + 1;
+    }
+    // the receiver's borrow +1 dies here too (the tail's own law —
+    // the early arm used to skip it, pinning the block's rc one
+    // high: the stamped walker never fired at the binding's death)
+    let _rrt = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(base)));
+    return;
+  }
+  match el_lanes {
+    Option.Some(sub) => {
+      // the S1.3 conversion: the old cell's payload +1s die first
+      // — the walk over the element's memory BEFORE the new row's
+      // lanes store over it (boot's elem-store twin)
+      if elay_has_managed(lw, sub) {
+        low_enum_ref_walk_mem(mut lw, addr, sub, false);
+      }
+      // the inline-aggregate conversion: a tuple/array cell's old
+      // managed elements die the same way — the memory-flavor walk
+      // (boot's emit_index_store aggregate arm twin)
+      if ty_agg_managed(lw, el) {
+        low_agg_ref_walk_mem(mut lw, addr, el, false);
+      }
+      let mut bo: u32 = 0;
+      let mut li: usize = 0;
+      while li < sub.lanes.len() {
+        let lk = sub.lanes.get(li).get();
+        let lt = ty_of_lane(lk);
+        let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(row_base_of(fv)), li as u32));
+        let a2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
+        let w = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a2), Val.Reg(lv), 0));
+        if lk == 1 || lk == 3 {
+          bo = bo + 8;
+        } else {
+          bo = bo + 4;
+        }
+        li = li + 1;
+      }
+    },
+    Option.None => {
+      if is_buf_ty(el) || is_fn_ty(el) {
+        // a PAIR element (string/slice/fn): retire the old pair's
+        // +1 FIRST (it may be a shared fill value), then every
+        // lane stores — a ptr-only store would leave the len lane
+        // at the fill's value (boot's element-store law)
+        // the reg rides the ROW lane kind — ir_ty maps Str to Ref
+        // and irgen's Release then dispatches k.release on the
+        // data ptr, decrementing the string's first data word
+        // (defect 78: Vec[string] pushes corrupted every heap
+        // string they overwrote, one count per push)
+        let opr = lw.f.vregs_typed(row_ir_ty_of(el, lanes00()), lanes00());
+        let o0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(addr), 0));
+        let _os0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(opr), Val.Reg(o0), 0));
+        let o1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(addr), 4));
+        let _os1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(opr), Val.Reg(o1), 1));
+        let _sro = lw.f.emit(lw.cur, row_ir_ty_of(el, lanes00()), IrOp.Release(Val.Reg(opr)));
+        // an immediate rhs (a literal string) parks into a row
+        // first — row_base_of reads register lanes
+        let b = materialize(mut lw, fv, row_ir_ty_of(el, lanes00()));
+        let l0 = buf_lane(mut lw, b, 0, IrTy.I32);
+        let _n0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(addr), Val.Reg(l0), 0));
+        let l1 = buf_lane(mut lw, b, 1, IrTy.I32);
+        let _n1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(addr), Val.Reg(l1), 4));
+      } else {
+        if is_rc(lw, el) {
+          // the overwrite law: the cell's old +1 dies, the new +1
+          // moves in (boot's B7.5 store law)
+          let old = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Load(IrTy.Ref, Val.Reg(addr), 0));
+          let _ro = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(old)));
+          let vv = materialize(mut lw, fv, ir_ty(el));
+          let w2 = lw.f.emit(lw.cur, ir_ty(el), IrOp.Store(ir_ty(el), Val.Reg(addr), Val.Reg(vv), 0));
+        } else {
+          // W.weak's third find, second half: a weak element's old
+          // VIEW dies through the Weak lane's release (irgen routes
+          // k.wrelease; §1.4 — the field store's own law, seated
+          // here for the element store; the skipped arm parked the
+          // replaced view's wrc forever and the block lingered
+          // wrc-pinned past its last rc)
+          if is_weak_ty(el) {
+            let oldw = lw.f.emit(lw.cur, IrTy.Weak, IrOp.Load(IrTy.Weak, Val.Reg(addr), 0));
+            let _row = lw.f.emit(lw.cur, IrTy.Weak, IrOp.Release(Val.Reg(oldw)));
+          }
+          let vv = materialize(mut lw, fv, ir_ty(el));
+          let w2 = lw.f.emit(lw.cur, ir_ty(el), IrOp.Store(ir_ty(el), Val.Reg(addr), Val.Reg(vv), 0));
+        }
+      }
+    },
+  }
+  let _rr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(base)));
+}
+// ---- impl-trait dispatch at operator sites (H1.20 slice 5c) ------------------------------
+// a == b through impl Eq (boot: a.eq(b); != negates). The
+// operands' +1s move into the call
+pub fn low_impl_eq[WC: LowExprCore](mut lw: Lower, e: Node, im: ImplM, t: Ty, ne: bool, wc: WC) -> Val {
+  let a = wc.low_expr_w(mut lw, e.lhs.get(), Option.Some(t));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let b = wc.low_expr_w(mut lw, e.rhs.get(), Option.Some(t));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let name = ir_fn_name(im.home, im.m);
+  let is_row = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
+    Result.Ok(Option.Some(_)) => true,
+    _ => false,
+  };
+  let av: Val = if is_row {
+    a
+  } else {
+    Val.Reg(materialize(mut lw, a, IrTy.Ref))
+  };
+  let bv: Val = if is_row {
+    b
+  } else {
+    Val.Reg(materialize(mut lw, b, IrTy.Ref))
+  };
+  let r = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(name, vec2(av, bv)));
+  if ne {
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(r), Val.I64(0))));
+  }
+  return Val.Reg(r);
+}
+// content equality through k.strequal (boot leaves the operands'
+// +1s — mirrored exactly)
+pub fn low_buf_eq[WC: LowExprCore](mut lw: Lower, e: Node, ne: bool, wc: WC) -> Val {
+  let l = wc.low_expr_w(mut lw, e.lhs.get(), Option.None);
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let r = wc.low_expr_w(mut lw, e.rhs.get(), Option.None);
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let lb = row_base_of(l);
+  let rb = row_base_of(r);
+  let l0 = buf_lane(mut lw, lb, 0, IrTy.I32);
+  let l1 = buf_lane(mut lw, lb, 1, IrTy.I32);
+  let r0 = buf_lane(mut lw, rb, 0, IrTy.I32);
+  let r1 = buf_lane(mut lw, rb, 1, IrTy.I32);
+  let eq = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.strequal", vec4(Val.Reg(l0), Val.Reg(l1), Val.Reg(r0), Val.Reg(r1))));
+  if ne {
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(eq), Val.I64(0))));
+  }
+  return Val.Reg(eq);
+}
+// an index site: emit the idx expr, bounds-check in the VALUE's
+// own lane (an i64-lane idx checks BEFORE its wrap — 2^32+k must
+// trap, never silently read k), land on the i32 address lane;
+// the allocation order (idx, then len) is the historical one —
+// the common i32-lane path stays byte-identical
+pub fn low_idx_slot[WC: LowExprCore](mut lw: Lower, e_idx: Node, base: u32, check: bool, wc: WC) -> Result[u32, string] {
+  let it = expr_ty(mut lw.ck, e_idx, Option.Some(Ty.Usize));
+  if lw.ck.err != "" {
+    return Result.Err("lowering: " + lw.ck.err);
+  }
+  let iv = wc.low_expr_w(mut lw, e_idx, Option.Some(it));
+  if lw.err != "" || lw.dead {
+    return Result.Err(lw.err);
+  }
+  if same(it, Ty.I64) || same(it, Ty.U64) {
+    let w = materialize(mut lw, iv, IrTy.I64);
+    let lenr = buf_lane(mut lw, base, 1, IrTy.I32);
+    if check {
+      let len64 = lane_to_i64(mut lw, Val.Reg(lenr), Ty.Usize);
+      let bad = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GeU, Val.Reg(w), Val.Reg(len64)));
+      let trap_b = oob_trap(mut lw, "index out of bounds");
+      let ok_b = new_block(mut lw);
+      lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(bad), trap_b, Vec.default(), ok_b, Vec.default()));
+      lw.cur = ok_b;
+      lw.dead = false;
+    }
+    return Result.Ok(lw.f.emit(lw.cur, IrTy.I32, IrOp.Cast(IrTy.I32, Val.Reg(w))));
+  }
+  let idx = lane_to_i32(mut lw, iv, it);
+  let lenr = buf_lane(mut lw, base, 1, IrTy.I32);
+  if check {
+    let trap_b = oob_trap(mut lw, "index out of bounds");
+    bounds_check(mut lw, lenr, idx, trap_b);
+  }
+  return Result.Ok(idx);
+}
+// s[i]: bounds-checked load (string bytes are u8; slice elements
+// load per lane — enum rows lane by lane)
+pub fn low_index[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: WC) -> Val {
+  let st = expr_ty(mut lw.ck, e.lhs.get(), Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  match st {
+    Ty.Array(_, _) => {
+      // W.0.2.3c: the comptime index — a lane read off the row
+      return low_array_ix(mut lw, e, want, wc);
+    },
+    _ => {},
+  }
+  let b = wc.low_expr_w(mut lw, e.lhs.get(), Option.Some(st));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let base = row_base_of(b);
+  // W.R5: the for desugar's own access carries its proof (the
+  // guard + the snapshot + fixed-length slices); every other
+  // access keeps the check — in the idx's own lane (W.R16)
+  let idx = match low_idx_slot(mut lw, e.idx.get(), base, !e.no_bcheck, wc) {
+    Result.Err(m) => {
+      lw.err = m;
+      return Val.I64(0);
+    },
+    Result.Ok(r) => r,
+  };
+  // the element kind
+  let el: Ty = match st {
+    Ty.Slice(els) => {
+      if len(els) > 0 {
+        els[0]
+      } else {
+        Ty.Err
+      }
+    },
+    Ty.Str => {
+      Ty.U8
+    },
+    _ => {
+      Ty.Err
+    },
+  };
+  let mut out = Val.I64(0);
+  if same(st, Ty.Str) {
+    let addr = elem_addr(mut lw, base, idx, 1);
+    let v = lw.f.emit(lw.cur, IrTy.U8, IrOp.Load(IrTy.U8, Val.Reg(addr), 0));
+    out = Val.Reg(v);
+  } else {
+    match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, el, mut lw.elog) {
+      Result.Err(msg) => {
+        lw.err = "lowering: " + msg;
+        return Val.I64(0);
+      },
+      Result.Ok(oe) => {
+        match oe {
+          Option.Some(el_lay) => {
+            // an enum row element: lane loads at the stride
+            let sz = match elem_width_of(mut lw, el) {
+              Result.Ok(w) => {
+                w
+              },
+              Result.Err(msg2) => {
+                lw.err = "lowering: " + msg2;
+                return Val.I64(0);
+              },
+            };
+            let addr = elem_addr(mut lw, base, idx, sz);
+            let row = lw.f.vregs_row(el_lay.lanes);
+            let mut bo: u32 = 0;
+            let mut li: usize = 0;
+            while li < el_lay.lanes.len() {
+              let lk = el_lay.lanes.get(li).get();
+              let lt = ty_of_lane(lk);
+              let a2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
+              let lv = lw.f.emit(lw.cur, lt, IrOp.Load(lt, Val.Reg(a2), 0));
+              let w = lw.f.emit(lw.cur, lt, IrOp.SlotSet(lk, Val.Reg(row), Val.Reg(lv), li as u32));
+              if lk == 1 || lk == 3 {
+                bo = bo + 8;
+              } else {
+                bo = bo + 4;
+              }
+              li = li + 1;
+            }
+            // the S1.3 conversion: an enum element read owns its
+            // payload +1s (the walk over the parked row — boot's
+            // emit_index twin)
+            if elay_has_managed(lw, el_lay) {
+              low_enum_ref_walk(mut lw, row, el_lay, true);
+            }
+            out = Val.Reg(row);
+          },
+          Option.None => {
+            let sz2 = match elem_width_of(mut lw, el) {
+              Result.Ok(w2) => {
+                w2
+              },
+              Result.Err(msg3) => {
+                lw.err = "lowering: " + msg3;
+                return Val.I64(0);
+              },
+            };
+            let addr2 = elem_addr(mut lw, base, idx, sz2);
+            let el_is_tuple = match el {
+              Ty.Tuple(_) => true,
+              Ty.Array(_, _) => true,
+              _ => false,
+            };
+            if el_is_tuple {
+              // W.0.2.3b: a tuple cell — the tag-less row loads
+              // lane by lane at the stride
+              let tl = tuple_elem_lanes(mut lw, el);
+              if lw.err != "" {
+                return Val.I64(0);
+              }
+              let trow = lw.f.vregs_typed(row_ir_ty_of(el, tl), tl);
+              let mut bo2: u32 = 0;
+              let mut li2: usize = 0;
+              while li2 < tl.len() {
+                let lk = tl.get(li2).get();
+                let lt = ty_of_lane(lk);
+                let a3 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr2), Val.I64(bo2 as i64)));
+                let lv = lw.f.emit(lw.cur, lt, IrOp.Load(lt, Val.Reg(a3), 0));
+                let _w3 = lw.f.emit(lw.cur, lt, IrOp.SlotSet(lk, Val.Reg(trow), Val.Reg(lv), li2 as u32));
+                if lk == 1 || lk == 3 {
+                  bo2 = bo2 + 8;
+                } else {
+                  bo2 = bo2 + 4;
+                }
+                li2 = li2 + 1;
+              }
+              // the inline-aggregate conversion: a tuple/array cell
+              // read owns its managed elements' +1s (boot's
+              // emit_index row arm twin)
+              if ty_agg_managed(lw, el) {
+                low_agg_ref_walk(mut lw, trow, el, true);
+              }
+              out = Val.Reg(trow);
+            } else {
+              if is_buf_ty(el) {
+                // a string/slice cell: the (ptr, len) pair loads
+                // lane by lane and the read retains through the
+                // sretain call — the struct-field read's own law.
+                // THE RETAINED-POINTER LAW: lane 0 parks keep (the
+                // call result), never the raw lane load — a mac
+                // cell lane holds the window OFFSET (4-byte lanes
+                // truncate), and only the rt's dual test rebuilds
+                // the full pointer; a raw offset parked here would
+                // fault the moment a chained read used it as a
+                // load base (boot sretains; pool pointers ride the
+                // guard)
+                let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(addr2), 0));
+                let p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(addr2), 4));
+                let keep = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sretain", vec1(Val.Reg(p0))));
+                let pr = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+                let _s0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(pr), Val.Reg(keep), 0));
+                let _s1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(pr), Val.Reg(p1), 1));
+                out = Val.Reg(pr);
+              } else {
+                let v2 = lw.f.emit(lw.cur, ir_ty(el), IrOp.Load(ir_ty(el), Val.Reg(addr2), 0));
+                if is_rc(lw, el) {
+                  // a managed element: the +1 retain rides the load
+                  let _rt2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(v2)));
+                } else {
+                  if is_weak_ty(el) {
+                    // a weak element: the read's wrc +1 rides the
+                    // load (§1.4's pure-local law, boot's
+                    // emit_index twin — the Retain op routes to
+                    // k.wretain by the vreg's Weak type)
+                    let _wk = lw.f.emit(lw.cur, IrTy.Weak, IrOp.Retain(Val.Reg(v2)));
+                  }
+                }
+                out = Val.Reg(v2);
+              }
+            }
+          },
+        }
+      },
+    }
+  }
+  // the receiver's +1 dies here (the read borrowed it)
+  let _rr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(base)));
+  return out;
+}
+// match lowering: the scrutinee parks as a row; each arm tests
+// its pattern (binding payload slots as borrows) with a fail edge
+// to the next arm; the join carries the value. Guards never close
+// the dispatch — a guard-fail falls to the next arm; the last
+// arm's refutable fallthrough is unreachable (the checker proved
+// exhaustiveness) and traps like boot's OP_UNREACHABLE.
+pub fn low_match[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: WC) -> Val {
+  let st = expr_ty(mut lw.ck, e.scrutinee.get(), Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let sopt = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, st, mut lw.elog) {
+    Result.Err(msg) => {
+      lw.err = "lowering: the scrutinee " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(o) => o,
+  };
+  // park the scrutinee: a row reg for enums (the regs are frozen
+  // SSA — a later rebind of the source can't disturb the tests),
+  // one plain reg for scalars
+  let sv = wc.low_expr_w(mut lw, e.scrutinee.get(), Option.Some(st));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let sbase = match sv {
+    Val.Reg(r0) => {
+      r0
+    },
+    _ => {
+      match sopt {
+        Option.Some(_) => {
+          lw.err = "lowering: the scrutinee did not lower to a row";
+          return Val.I64(0);
+        },
+        Option.None => {
+          materialize(mut lw, sv, ir_ty(st))
+        },
+      }
+    },
+  };
+  let mut slanes: Vec[u32] = Vec.default();
+  match sopt {
+    Option.Some(el) => {
+      slanes = el.lanes;
+    },
+    Option.None => {
+      match st {
+        Ty.Tuple(_) => {
+          // W.0.2.3b: the scrutinee parks as a row — the tag-less
+          // lanes of the tuple
+          slanes = tuple_elem_lanes(mut lw, st);
+        },
+        _ => {
+          // W.0.2.5a: a string/slice scrutinee parks as the Buf2
+          // pair (ptr, len) — TWO i32 lanes, not one scalar lane
+          // (the string-lit pattern's reads ride both)
+          if same(st, Ty.Str) || is_slice_ty(st) {
+            slanes = lanes00();
+          } else {
+            slanes.push(lane_k(ir_ty(st)));
+          }
+        },
+      }
+    },
+  }
+  // W.0.2.3h h4 (§9): a weak.get() scrutinee's Some row carries
+  // a peek THIS match owns — the consumer's keep, seated here and
+  // released at the join (every arm's borrow reads under it;
+  // tag-only and let consumers take no keep — the kernel's peek
+  // retains nothing, the leak law; boot's emit_match twin)
+  let mut peek_keep = false;
+  let sc0 = e.scrutinee.get();
+  if sc0.kind == NodeKind.Method && sc0.name == "get" && sc0.args.len() == 0 {
+    let wty0 = expr_ty(mut lw.ck, sc0.lhs.get(), Option.None);
+    if lw.ck.err != "" {
+      lw.ck.err = "";
+    }
+    match wty0 {
+      Ty.Weak(_) => {
+        peek_keep = slanes.len() == 2;
+      },
+      _ => {},
+    }
+  }
+  // the match's keep-stack mark, taken BEFORE this match pushes
+  // its own keep (the join releases exactly [keep_base, nkeeps) —
+  // an inner match's keeps died at ITS join emission already)
+  let keep_base = lw.nkeeps;
+  if peek_keep {
+    // the peek keeps the payload ref under the view — boot's
+    // twin: a DIRECT k.retain call over the slot read. A Retain
+    // OP here would key the row's i32 LANE type and the native
+    // retain gate refuses non-managed regs (the 48a7d04-born
+    // defect: wasm has no such gate, so only the native road
+    // refused — native73's row); the call shape is the gate's
+    // own Ref-arm rewrite, seated on both roads' kcall tables.
+    // The read rides the road's own width: the native payload
+    // lane carries the FULL pointer (Ref), the wasm lane the
+    // pool offset (i32 — the canary law, byte-identical there)
+    let kp = slanes.get(1).get();
+    let pkty = if lw.native {
+      IrTy.Ref
+    } else {
+      IrTy.I32
+    };
+    let pv = lw.f.emit(lw.cur, pkty, IrOp.SlotGet(kp, Val.Reg(sbase), 1));
+    let pk = lw.f.emit(lw.cur, pkty, IrOp.Call("k.retain", vec1(Val.Reg(pv))));
+    // W.weak's third find: the keep registers here so EVERY exit
+    // releases it — the join below, and a return/break/continue
+    // inside an arm (which never reaches the join; before this
+    // seat the keep leaked one parked rc on those paths)
+    if lw.nkeeps < lw.keeps.len() as i32 {
+      lw.keeps.set(lw.nkeeps as usize, KeepEnt { reg: pk as i32, loops: lw.nloops, ety: Ty.Err });
+    } else {
+      lw.keeps.push(KeepEnt { reg: pk as i32, loops: lw.nloops, ety: Ty.Err });
+    }
+    lw.nkeeps = lw.nkeeps + 1;
+  }
+  // the S1.3 conversion: a managed-payload enum scrutinee park
+  // owns its +1s (the read retained them) — the peek-keep seat
+  // one kind wider (boot's ScopeEnt twin): the join and every
+  // divergence path release tag-dispatched through the widened
+  // KeepEnt. NEVER a peek scrutinee: the peek's own keep IS the
+  // Some payload's +1 (the get absorbed it at the ctor) — a walk
+  // here would double-release (032_weak's law)
+  if !peek_keep {
+    match elay_lookup(lw, st) {
+      Option.Some(pkel) => {
+        if elay_has_managed(lw, pkel) {
+          if lw.nkeeps < lw.keeps.len() as i32 {
+            lw.keeps.set(lw.nkeeps as usize, KeepEnt { reg: sbase as i32, loops: lw.nloops, ety: st });
+          } else {
+            lw.keeps.push(KeepEnt { reg: sbase as i32, loops: lw.nloops, ety: st });
+          }
+          lw.nkeeps = lw.nkeeps + 1;
+        }
+      },
+      Option.None => {
+        // the inline-aggregate conversion: a managed tuple/array
+        // scrutinee park owns its elements' +1s (the read retained
+        // them) — the same keep law (the join and every divergence
+        // release through the widened KeepEnt's aggregate arm;
+        // boot's agg_park twin)
+        if ty_agg_managed(lw, st) {
+          if lw.nkeeps < lw.keeps.len() as i32 {
+            lw.keeps.set(lw.nkeeps as usize, KeepEnt { reg: sbase as i32, loops: lw.nloops, ety: st });
+          } else {
+            lw.keeps.push(KeepEnt { reg: sbase as i32, loops: lw.nloops, ety: st });
+          }
+          lw.nkeeps = lw.nkeeps + 1;
+        }
+      },
+    }
+  }
+  // the arm blocks, the join, the unreachable tail
+  let mut arm_bs: Vec[u32] = Vec.default();
+  let mut ai: usize = 0;
+  while ai < e.arms.len() {
+    arm_bs.push(new_block(mut lw));
+    ai = ai + 1;
+  }
+  let join = new_block(mut lw);
+  let unreach_b = new_block(mut lw);
+  lw.f.set_term(unreach_b, Term.Trap("match: unreachable fallthrough"));
+  // the join's value param (a ROW when the arms produce an enum)
+  let mut want_t = Ty.Unit;
+  let mut is_value = false;
+  match want {
+    Option.Some(w) => {
+      if !same(w, Ty.Unit) && !same(w, Ty.Err) {
+        is_value = true;
+        want_t = w;
+      }
+    },
+    Option.None => {},
+  }
+  let mut jreg: u32 = 0;
+  let mut jis_row = false;
+  if is_value {
+    match row_lanes_of(lw.ck, lw.ls, mut lw.es, want_t) {
+      Result.Err(msg) => {
+        lw.err = "lowering: " + msg;
+        return Val.I64(0);
+      },
+      Result.Ok(we) => {
+        match we {
+          Option.Some(wel) => {
+            jis_row = true;
+            jreg = lw.f.block_param_row(join, row_ir_ty_of(want_t, wel), wel);
+          },
+          Option.None => {
+            jreg = lw.f.block_param(join, ir_ty(want_t));
+          },
+        }
+      },
+    }
+  }
+  // names assigned inside arm bodies ride the join (boot's locals)
+  let mut abodies: Vec[Node] = Vec.default();
+  let mut ai3: usize = 0;
+  while ai3 < e.arms.len() {
+    match e.arms.get(ai3).get().body {
+      Option.Some(bd) => {
+        abodies.push(bd);
+      },
+      Option.None => {},
+    }
+    ai3 = ai3 + 1;
+  }
+  let carried = carried_names2(lw, abodies);
+  let cpregs = carry_params(mut lw, join, carried);
+  if lw.err != "" {
+    return Val.I64(0);
+  }
+  // dispatch: straight into arm 0 (each arm's own fail edges
+  // chain to the next)
+  lw.f.set_term(lw.cur, Term.Br(arm_bs.get(0).get(), Vec.default()));
+  // arms
+  let mut i2: usize = 0;
+  while i2 < e.arms.len() {
+    let arm = e.arms.get(i2).get();
+    let ab = arm_bs.get(i2).get();
+    lw.cur = ab;
+    lw.dead = false;
+    let floor = lw.binds.len() as i32;
+    let lbase2 = lw.ck.locals.len() as i32;
+    let outer = lw.floor;
+    lw.floor = floor;
+    // this arm's entry registers (arms lower in sequence; the
+    // later arms must see the entry state, not this arm's own
+    // rebinds)
+    let saved = carry_args(lw, carried);
+    let fail_b = if i2 + 1 < arm_bs.len() {
+      arm_bs.get(i2 + 1).get()
+    } else {
+      unreach_b
+    };
+    let pat = match arm.lhs {
+      Option.Some(p0) => p0,
+      Option.None => {
+        lw.err = "lowering: an arm without a pattern";
+        return Val.I64(0);
+      },
+    };
+    low_pattern(mut lw, pat, sbase, sopt, slanes, st, fail_b, Option.None);
+    if lw.err != "" {
+      return Val.I64(0);
+    }
+    // the guard: fail falls to the next arm; the pass edge
+    // continues in a FRESH block (the body's own)
+    match arm.guard {
+      Option.Some(g) => {
+        let c = wc.low_expr_w(mut lw, g, Option.Some(Ty.Bool));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        let cr = materialize(mut lw, c, IrTy.Bool);
+        let pass_b = new_block(mut lw);
+        lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), pass_b, Vec.default(), fail_b, Vec.default()));
+        lw.cur = pass_b;
+        lw.dead = false;
+      },
+      Option.None => {},
+    }
+    let body = match arm.body {
+      Option.Some(b0) => b0,
+      Option.None => {
+        lw.err = "lowering: an arm without a body";
+        return Val.I64(0);
+      },
+    };
+    if !lw.dead {
+      // block bodies lower for their value; a bare expression IS
+      // the value (boot's arm law)
+      let v = if body.kind == NodeKind.Block {
+        wc.low_block_value_w(mut lw, body, want)
+      } else {
+        wc.low_expr_w(mut lw, body, want)
+      };
+      if lw.err != "" {
+        return Val.I64(0);
+      }
+      if !lw.dead {
+        let mut args: Vec[Val] = Vec.default();
+        if is_value {
+          if jis_row {
+            match v {
+              Val.Reg(r2) => {
+                args.push(Val.Reg(r2));
+              },
+              _ => {
+                lw.err = "lowering: the arm value did not lower to a row";
+                return Val.I64(0);
+              },
+            }
+          } else {
+            let r = materialize(mut lw, v, ir_ty(want_t));
+            args.push(Val.Reg(r));
+          }
+        } else {
+          // statement position: the arm body's value dies here — a
+          // managed tail releases by kind (the discard law, boot's
+          // void-match twin)
+          let mdt = expr_ty(mut lw.ck, body, Option.None);
+          if lw.ck.err != "" {
+            lw.ck.err = "";
+          }
+          low_discard_val(mut lw, v, mdt);
+        }
+        // the carried names' current registers follow the value
+        let mut ci: usize = 0;
+        while ci < carried.len() {
+          match lookup_bind(lw, carried.get(ci).get()) {
+            Option.Some(b) => {
+              args.push(Val.Reg(b.reg));
+            },
+            Option.None => {
+              args.push(Val.I64(0));
+            },
+          }
+          ci = ci + 1;
+        }
+        lw.f.set_term(lw.cur, Term.Br(join, args));
+        lw.dead = true;
+      }
+    }
+    // the arm floor: pattern binders blank (borrows — no counts)
+    let mut j = floor as usize;
+    while j < lw.binds.len() {
+      lw.binds.set(j, Bind { name: "", reg: 0, ty: Ty.Err, borrow: false });
+      j = j + 1;
+    }
+    blank_locals_from(mut lw, lbase2);
+    lw.floor = outer;
+    // restore the entry state for the arms that follow
+    let mut si: usize = 0;
+    while si < carried.len() {
+      match saved.get(si).get() {
+        Val.Reg(sr) => {
+          rebind(mut lw, carried.get(si).get(), sr);
+        },
+        _ => {},
+      }
+      si = si + 1;
+    }
+    i2 = i2 + 1;
+  }
+  lw.cur = join;
+  lw.dead = false;
+  // the carried names become the join's params
+  let mut ci2: usize = 0;
+  while ci2 < carried.len() {
+    rebind(mut lw, carried.get(ci2).get(), cpregs.get(ci2).get());
+    ci2 = ci2 + 1;
+  }
+  // the weak.get() scrutinee's peek keep dies with the match (the
+  // arms' borrows are done) — the call twin of the seat above,
+  // released down to the match's own base mark (an inner match's
+  // keeps already died at ITS join; the divergence paths released
+  // through emit_peek_releases before their unwind)
+  emit_peek_releases(mut lw, keep_base);
+  // the JOIN POP LAW (the S1.3 re-flight's banked find): the join
+  // RETIRES its keep entries — without the pop, every divergence
+  // AFTER the match re-emits the join's releases through
+  // emit_peek_releases' pure walk (the triple-release the first
+  // pass hunted; a live latent double-release for peek keeps on
+  // the pre-conversion tree)
+  lw.nkeeps = keep_base;
+  if is_value {
+    return Val.Reg(jreg);
+  }
+  return Val.I64(0);
+}
+// the slot offset (and slot count) of element `idx`
+pub fn low_tuple_lit[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: WC) -> Val {
+  let t = expr_ty(mut lw.ck, e, want);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  match t {
+    Ty.Tuple(elems) => {
+      let mut lanes: Vec[u32] = Vec.default();
+      let mut i = 0;
+      while i < len(elems) as i32 {
+        let el = tuple_elem_lanes(mut lw, elems[i as usize]);
+        let mut j: usize = 0;
+        while j < el.len() {
+          lanes.push(el.get(j).get());
+          j = j + 1;
+        }
+        i = i + 1;
+      }
+      if lw.err != "" {
+        return Val.I64(0);
+      }
+      let base = lw.f.vregs_typed(IrTy.EnumAs(lanes.len() as u32), lanes);
+      let mut slot: u32 = 0;
+      let mut ei: usize = 0;
+      while ei < e.pats.len() && ei < len(elems) {
+        let et = elems[ei as usize];
+        let el = tuple_elem_lanes(mut lw, et);
+        if lw.err != "" {
+          return Val.I64(0);
+        }
+        let v = wc.low_expr_w(mut lw, e.pats.get(ei).get(), Option.Some(et));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
+          Result.Ok(Option.None) => true,
+          _ => false,
+        } {
+          let rv = materialize(mut lw, v, ir_ty(et));
+          let _ = lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotSet(el.get(0).get(), Val.Reg(base), Val.Reg(rv), slot));
+        } else {
+          let rt = row_ir_ty_of(et, el);
+          let b = materialize(mut lw, v, rt);
+          let mut j2: u32 = 0;
+          while j2 < el.len() as u32 {
+            let lk = el.get(j2 as usize).get();
+            let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(b), j2));
+            let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(base), Val.Reg(lv), slot + j2));
+            j2 = j2 + 1;
+          }
+        }
+        slot = slot + el.len() as u32;
+        ei = ei + 1;
+      }
+      return Val.Reg(base);
+    },
+    _ => {
+      lw.err = "lowering: a tuple literal without a tuple type";
+      return Val.I64(0);
+    },
+  }
+  return Val.I64(0);
+}
+// ---- W.0.2.3c: the array emitters ------------------------------------------------------
+// an array literal (the list form; the checker typed it Array)
+pub fn low_array_lit[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: WC) -> Val {
+  let t = expr_ty(mut lw.ck, e, want);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  match t {
+    Ty.Array(aels, n) => {
+      let el = array_elem_lanes(mut lw, t);
+      if lw.err != "" {
+        return Val.I64(0);
+      }
+      let base = lw.f.vregs_typed(row_ir_ty_of(t, tuple_elem_lanes(mut lw, t)), tuple_elem_lanes(mut lw, t));
+      let mut slot: u32 = 0;
+      let mut ei: usize = 0;
+      while ei < e.pats.len() && ei < n as usize {
+        let et = if len(aels) > 0 {
+          aels[0]
+        } else {
+          Ty.Err
+        };
+        let v = wc.low_expr_w(mut lw, e.pats.get(ei).get(), Option.Some(et));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
+          Result.Ok(Option.None) => true,
+          _ => false,
+        } {
+          let rv = materialize(mut lw, v, ir_ty(et));
+          let _ = lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotSet(el.get(0).get(), Val.Reg(base), Val.Reg(rv), slot));
+        } else {
+          let rt = row_ir_ty_of(et, el);
+          let b = materialize(mut lw, v, rt);
+          let mut j2: u32 = 0;
+          while j2 < el.len() as u32 {
+            let lk = el.get(j2 as usize).get();
+            let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(b), j2));
+            let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(base), Val.Reg(lv), slot + j2));
+            j2 = j2 + 1;
+          }
+        }
+        slot = slot + el.len() as u32;
+        ei = ei + 1;
+      }
+      return Val.Reg(base);
+    },
+    _ => {
+      lw.err = "lowering: an array literal without an array type";
+      return Val.I64(0);
+    },
+  }
+  return Val.I64(0);
+}
+// [v; N] — the fill lowers ONCE, its lanes copied per position
+pub fn low_array_rep[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: WC) -> Val {
+  let t = expr_ty(mut lw.ck, e, want);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  match t {
+    Ty.Array(aels, n) => {
+      let et = if len(aels) > 0 {
+        aels[0]
+      } else {
+        Ty.Err
+      };
+      let el = array_elem_lanes(mut lw, t);
+      if lw.err != "" {
+        return Val.I64(0);
+      }
+      let v = wc.low_expr_w(mut lw, e.expr1.get(), Option.Some(et));
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
+      let full = tuple_elem_lanes(mut lw, t);
+      let base = lw.f.vregs_typed(row_ir_ty_of(t, full), full);
+      if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
+        Result.Ok(Option.None) => true,
+        _ => false,
+      } {
+        // a scalar fill: one materialized reg, SlotSet per position
+        let rv = materialize(mut lw, v, ir_ty(et));
+        let mut i: u32 = 0;
+        while i < n {
+          let _ = lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotSet(el.get(0).get(), Val.Reg(base), Val.Reg(rv), i));
+          i = i + 1;
+        }
+        return Val.Reg(base);
+      }
+      let b = materialize(mut lw, v, row_ir_ty_of(et, el));
+      let mut i2: u32 = 0;
+      while i2 < n {
+        let mut j: u32 = 0;
+        while j < el.len() as u32 {
+          let lk = el.get(j as usize).get();
+          let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(b), j));
+          let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(base), Val.Reg(lv), i2 * (el.len() as u32) + j));
+          j = j + 1;
+        }
+        // the inline-aggregate conversion: one fill +1 cannot
+        // serve N cells (the rc road's own law, boot's rep twin) —
+        // every cell past the first retains its own copy
+        if i2 > 0 && lane_elem_managed(lw, et) {
+          agg_lane_walk(mut lw, base, i2 * (el.len() as u32), et, true);
+        }
+        i2 = i2 + 1;
+      }
+      return Val.Reg(base);
+    },
+    _ => {
+      lw.err = "lowering: a repeat literal without an array type";
+      return Val.I64(0);
+    },
+  }
+  return Val.I64(0);
+}
+// a[k] — the comptime index reads the element's lanes out of the
+// parked row (managed elements retain, the projection law)
+pub fn low_array_ix[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: WC) -> Val {
+  let recv = e.lhs.get();
+  let at = expr_ty(mut lw.ck, recv, Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  match at {
+    Ty.Array(aels, n) => {
+      let k = e.idx.get().ival;
+      if k >= n as u64 {
+        lw.err = "lowering: array index out of range";
+        return Val.I64(0);
+      }
+      let et = if len(aels) > 0 {
+        aels[0]
+      } else {
+        Ty.Err
+      };
+      let el = array_elem_lanes(mut lw, at);
+      if lw.err != "" {
+        return Val.I64(0);
+      }
+      let off = k as u32 * (el.len() as u32);
+      let v = wc.low_expr_w(mut lw, recv, Option.Some(at));
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
+      let full = tuple_elem_lanes(mut lw, at);
+      let base = materialize(mut lw, v, row_ir_ty_of(at, full));
+      // the inline-aggregate conversion — the projection is a
+      // SELECT (boot's emit_array_ix twin): the receiver's read
+      // owned the whole row's +1s, the projected cell's pass to
+      // the consumer bare, every OTHER managed cell's +1 dies here
+      // (BOTH paths — the fast path and the row copy)
+      if lane_elem_managed(lw, et) {
+        let mut c: u32 = 0;
+        while c < n {
+          if c != k as u32 {
+            agg_lane_walk(mut lw, base, c * (el.len() as u32), et, false);
+          }
+          c = c + 1;
+        }
+      }
+      if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && !is_rc(lw, et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
+        Result.Ok(Option.None) => true,
+        _ => false,
+      } {
+        let lk = full.get(off as usize).get();
+        return Val.Reg(lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotGet(lk, Val.Reg(base), off)));
+      }
+      if el.len() == 1 && is_rc(lw, et) {
+        // the tuple projection's own law: a single-lane rc element
+        // IS its own value
+        let lk = full.get(off as usize).get();
+        return Val.Reg(lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotGet(lk, Val.Reg(base), off)));
+      }
+      let rt = row_ir_ty_of(et, el);
+      let dst = lw.f.vregs_typed(rt, el);
+      let mut j3: u32 = 0;
+      while j3 < el.len() as u32 {
+        let lk = full.get((off + j3) as usize).get();
+        let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(base), off + j3));
+        let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(dst), Val.Reg(lv), j3));
+        j3 = j3 + 1;
+      }
+      return Val.Reg(dst);
+    },
+    _ => {
+      lw.err = "lowering: an array index on a non-array";
+      return Val.I64(0);
+    },
+  }
+  return Val.I64(0);
+}
+pub fn low_tuple_ix[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: WC) -> Val {
+  let recv = match e.lhs {
+    Option.Some(r) => r,
+    Option.None => {
+      lw.err = "lowering: a projection without a receiver";
+      return Val.I64(0);
+    },
+  };
+  let tt = expr_ty(mut lw.ck, recv, Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  match tt {
+    Ty.Tuple(elems) => {
+      if e.ival >= len(elems) as u64 {
+        lw.err = "lowering: tuple index out of range";
+        return Val.I64(0);
+      }
+      let idx = e.ival as usize;
+      let et = elems[idx];
+      let el = tuple_elem_lanes(mut lw, et);
+      if lw.err != "" {
+        return Val.I64(0);
+      }
+      // the row's own lanes (the recv's full row)
+      let mut tlanes: Vec[u32] = Vec.default();
+      let mut i = 0;
+      while i < len(elems) as i32 {
+        let el2 = tuple_elem_lanes(mut lw, elems[i as usize]);
+        let mut j: usize = 0;
+        while j < el2.len() {
+          tlanes.push(el2.get(j).get());
+          j = j + 1;
+        }
+        i = i + 1;
+      }
+      let mut off: u32 = 0;
+      let mut i2: usize = 0;
+      while i2 < idx {
+        off = off + tuple_elem_lanes(mut lw, elems[i2]).len() as u32;
+        i2 = i2 + 1;
+      }
+      let v = wc.low_expr_w(mut lw, recv, Option.Some(tt));
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
+      let base = materialize(mut lw, v, row_ir_ty_of(tt, tlanes));
+      // the inline-aggregate conversion — the projection is a
+      // SELECT (boot's emit_tuple_ix twin): the receiver's read
+      // owned the whole row's +1s, the projected element's pass to
+      // the consumer bare, every OTHER managed element's +1 dies
+      // here (BOTH paths — the fast path and the row copy)
+      if ty_agg_managed(lw, tt) {
+        let mut off2: u32 = 0;
+        let mut i3: usize = 0;
+        while i3 < len(elems) {
+          let eit = elems[i3];
+          let w2 = tuple_elem_lanes(mut lw, eit);
+          if lw.err != "" {
+            return Val.I64(0);
+          }
+          if i3 != idx && lane_elem_managed(lw, eit) {
+            agg_lane_walk(mut lw, base, off2, eit, false);
+          }
+          off2 = off2 + w2.len() as u32;
+          i3 = i3 + 1;
+        }
+      }
+      if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && !is_rc(lw, et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {
+        Result.Ok(Option.None) => true,
+        _ => false,
+      } {
+        let lk = tlanes.get(off as usize).get();
+        return Val.Reg(lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotGet(lk, Val.Reg(base), off)));
+      }
+      // a row element: the lanes copy into a fresh row of the
+      // element's own kind (the projected element's +1s ride the
+      // copy bare — the read owned them). A single-lane rc element
+      // parks as ITS OWN Ref lane, never a one-lane EnumAs row —
+      // the native release gate refuses non-managed lanes (the
+      // enum walk's own ir_ty-typed-temps law)
+      if el.len() == 1 && is_rc(lw, et) {
+        // a single-lane rc element IS its own value — the lane
+        // reads out at the element's own type (never a one-lane
+        // EnumAs row: the native release gate refuses non-managed
+        // lanes, and the row copy's slot_set rides the row surface
+        // the isel bars — the fast path's own shape, the select
+        // above already owning the other elements' deaths)
+        let lk = tlanes.get(off as usize).get();
+        return Val.Reg(lw.f.emit(lw.cur, ir_ty(et), IrOp.SlotGet(lk, Val.Reg(base), off)));
+      }
+      let rt = row_ir_ty_of(et, el);
+      let dst = lw.f.vregs_typed(rt, el);
+      let mut j3: u32 = 0;
+      while j3 < el.len() as u32 {
+        let lk = tlanes.get((off + j3) as usize).get();
+        let lv = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotGet(lk, Val.Reg(base), off + j3));
+        let _ = lw.f.emit(lw.cur, ty_of_lane(lk), IrOp.SlotSet(lk, Val.Reg(dst), Val.Reg(lv), j3));
+        j3 = j3 + 1;
+      }
+      return Val.Reg(dst);
+    },
+    _ => {
+      lw.err = "lowering: a positional projection on a non-tuple";
+      return Val.I64(0);
+    },
+  }
+  return Val.I64(0);
+}
+pub fn low_tuple_eq[WC: LowExprCore](mut lw: Lower, e: Node, ne: bool, wc: WC) -> Val {
+  let ot = expr_ty(mut lw.ck, e.lhs.get(), Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let l = wc.low_expr_w(mut lw, e.lhs.get(), Option.Some(ot));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let r = wc.low_expr_w(mut lw, e.rhs.get(), Option.Some(ot));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let lanes = tuple_elem_lanes(mut lw, ot);
+  if lw.err != "" {
+    return Val.I64(0);
+  }
+  let lb = materialize(mut lw, l, row_ir_ty_of(ot, lanes));
+  let rb = materialize(mut lw, r, row_ir_ty_of(ot, lanes));
+  let b = tuple_row_eq(mut lw, lb, rb, ot, lanes);
+  if lw.err != "" {
+    return Val.I64(0);
+  }
+  let res = if ne {
+    let nr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(b), Val.I64(0)));
+    nr
+  } else {
+    b
+  };
+  // the inline-aggregate conversion: both operand rows own their
+  // managed elements' +1s — the operand-park law (boot's
+  // emit_tuple_eq twin; the compare is a borrow off both rows)
+  if ty_agg_managed(lw, ot) {
+    low_agg_ref_walk(mut lw, lb, ot, false);
+    low_agg_ref_walk(mut lw, rb, ot, false);
+  }
+  return Val.Reg(res);
+}
+pub fn low_array_eq[WC: LowExprCore](mut lw: Lower, e: Node, ne: bool, wc: WC) -> Val {
+  let ot = expr_ty(mut lw.ck, e.lhs.get(), Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let l = wc.low_expr_w(mut lw, e.lhs.get(), Option.Some(ot));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let r = wc.low_expr_w(mut lw, e.rhs.get(), Option.Some(ot));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let lanes = tuple_elem_lanes(mut lw, ot);
+  if lw.err != "" {
+    return Val.I64(0);
+  }
+  let lb = materialize(mut lw, l, row_ir_ty_of(ot, lanes));
+  let rb = materialize(mut lw, r, row_ir_ty_of(ot, lanes));
+  let b = array_row_eq(mut lw, lb, rb, ot, lanes);
+  if lw.err != "" {
+    return Val.I64(0);
+  }
+  let res = if ne {
+    let nr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(b), Val.I64(0)));
+    nr
+  } else {
+    b
+  };
+  // the inline-aggregate conversion: both operand rows own their
+  // managed elements' +1s — the operand-park law (the tuple eq
+  // twin above)
+  if ty_agg_managed(lw, ot) {
+    low_agg_ref_walk(mut lw, lb, ot, false);
+    low_agg_ref_walk(mut lw, rb, ot, false);
+  }
+  return Val.Reg(res);
+}
+pub fn low_enum_eq[WC: LowExprCore](mut lw: Lower, e: Node, el: ELay, ne: bool, wc: WC) -> Val {
+  let ot = expr_ty(mut lw.ck, e.lhs.get(), Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let l = wc.low_expr_w(mut lw, e.lhs.get(), Option.Some(ot));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let r = wc.low_expr_w(mut lw, e.rhs.get(), Option.Some(ot));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let lb = match l {
+    Val.Reg(b0) => b0,
+    _ => {
+      lw.err = "lowering: '==' on an enum needs row operands";
+      return Val.I64(0);
+    },
+  };
+  let rb = match r {
+    Val.Reg(b1) => b1,
+    _ => {
+      lw.err = "lowering: '==' on an enum needs row operands";
+      return Val.I64(0);
+    },
+  };
+  let b = enum_row_eq(mut lw, lb, rb, el);
+  if lw.err != "" {
+    return Val.I64(0);
+  }
+  let res = if ne {
+    // NOT b: eq-to-zero (ne-of-zero would be the identity on a
+    // boolean — join values are 0/1)
+    let nr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(b), Val.I64(0)));
+    nr
+  } else {
+    b
+  };
+  // the operand rows own their payload +1s (every enum-valued
+  // expression owns its counts — the CUT-1 law): the compare is a
+  // borrow off both rows, so the rows' own +1s die HERE, after the
+  // result is computed (boot's emit_enum_eq twin) — EXCEPT peek
+  // rows, which own nothing (the 032 law)
+  if elay_has_managed(lw, el) {
+    if enum_eq_operand_owns(mut lw, e.lhs.get()) {
+      low_enum_ref_walk(mut lw, lb, el, false);
+    }
+    if enum_eq_operand_owns(mut lw, e.rhs.get()) {
+      low_enum_ref_walk(mut lw, rb, el, false);
+    }
+  }
+  return Val.Reg(res);
+}

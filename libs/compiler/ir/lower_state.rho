@@ -304,4 +304,5 @@ pub fn pop_dead_scope(mut lw: Lower, my: i32) {
 // law); the real is lower.rho's unit adapter.
 pub trait LowExprCore {
   fn low_expr_w(self, mut lw: Lower, e: Node, want: Option[Ty]) -> Val,
+  fn low_block_value_w(self, mut lw: Lower, b: Node, want: Option[Ty]) -> Val,
 }

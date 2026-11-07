@@ -983,6 +983,27 @@ sibling-to-sibling fn import hit an unexercised loader path
 (exprty→walk works, but walk holds traits and the inst family
 holds generic fns — the discriminating axis is unmeasured).
 Both reverted green; the carve re-flies after the loader read.
+**THE LOWER KNOT'S SECOND CUT — THE INDEX/ROW SEAM (session
+131, the same evening)**: the map's index/enum/match/tuple/array
+family lands in ir/lowixe.rho — low_index, low_index_store,
+low_idx_slot (moved WITH the family: its only callers are the two
+index lanes), the array lanes (lit/rep/ix/ix_store/eq), the tuple
+lanes (lit/ix/eq), the enum/buf/impl eq lanes, and low_match: 15
+fns, 1,436 lines VERBATIM (the pub marker and the threading
+aside); lower.rho 7,436 -> 6,018. The capability grew its second
+seat: the family's non-low_expr cross-edge was ONE call to
+low_block_value — LowExprCore now carries low_block_value_w
+alongside low_expr_w, and the unit real (LowCore) implements both
+by direct delegation (the fmt family rides the wider bound
+unchanged — a capability may carry seats its holders never call,
+WalkStmt's own shape). The match-head call shape (a callee result
+matched inline, `match low_idx_slot(..) {`) is the cut's own
+rewrite note: the statement-tail rewrite law misses it; the two
+sites thread wc before the match brace. Witnesses: canary
+BYTE-IDENTICAL to the pin, suite 493/493, typarity 188/188,
+battery_stmt 50/50, battery_front 54/54, selftest 2285/0, fmt
+fixpoint.
+
 **THE LOWER KNOT'S FIRST CUT — THE FMT SEAM (session 131,
 later)**: the A-knot's method applied to the last wall, at its
 measured-perfect seam: the fmt expression family (low_concat,

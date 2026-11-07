@@ -25,6 +25,20 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 131d (2026-11-07): THE LOWER KNOT'S SECOND CUT — the index/row family lands in ir/lowixe.rho
+
+15 fns, 1,436 lines VERBATIM (low_index, low_index_store,
+low_idx_slot — moved with the family, its only callers are here —
+the array/tuple/enum/buf/impl lanes, and low_match); lower.rho
+7,436 -> 6,018. LowExprCore grew its second seat
+(low_block_value_w — the family's one non-low_expr cross-edge);
+the unit real implements both seats by direct delegation. The
+cut's own rewrite note: the match-head call shape needs wc
+before the match brace (the statement-tail law misses it).
+Witnesses: canary byte-identical, suite 493/493, typarity
+188/188, batteries 50/50 + 54/54, selftest 2285/0.
+
+
 ### Session 131c (2026-11-07): THE LOWER KNOT'S FIRST CUT — the fmt family threads LowExprCore and lands in ir/lowfmte.rho
 
 The A-knot's method, applied to the last wall at its
