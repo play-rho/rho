@@ -481,3 +481,29 @@ signature-carried type validation) remains, registered. Suite
 490/490, typarity 186/186, the six-battery round green, the full
 gate green over the final tree.
 
+
+
+### Session 132 (2026-11-07): THE RUNG-(3) IDENTITY LAW LANDED WHOLE — variable identity at every inference seam, both roads, and W.weak's accessor rides it in
+
+Four commits. (1) Boot's core: fresh tvar names at the seams
+(ren/subs/back, the read-out wash, the projection law — bounds
+verify and the enum payload checks read the declared-keyed
+projection), pick_overload + the method lane + ck_subst_ret; the
+push wall fell (Vec[weak[T]].push(weak.from(t)) inside a generic
+body — green; the bare-T twin still refuses — pinned by
+weak_generic_push_test + weak_push_bare_test). (2) The literal
+seams (enum payload, struct field) + the identity fixture; the
+first cut's own find: the fresh table must never cross the seam
+(the payload checks read the outer subs and stopped
+substituting — the suite's own family caught it). (3) Self's
+mirror: stateless fresh keys (the binding vectors are
+positional), the associated lane's '#O'/'#T' split, the §25
+rebind's double-wrap root (owner vars bind BEFORE the Self
+graft), the literal lanes GAINING the unify discipline, and
+unify_into's Weak/Shared/Atomic arms — the one-cut law honored.
+(4) std.collections.get_weak landed (shape (a)), both roads,
+the fixture + floor row. The acceptance answered by
+construction: the deref-hang and the occurs-false-refusal
+programs are both green with no patch at all. Witnesses: suite
+498/498, selftest 2285/0, typarity 188/188, batteries 54/54 +
+50/50, both canaries byte-identical through the whole arc.

@@ -465,8 +465,22 @@ TODO items (in rough value order, none scheduled yet):
       coupling the register named ("the Weak arm and the deref
       discipline are ONE cut"). Both sides reverted green per
       the wall's own law; the accessor is the rung's simplest
-      live probe and rides the checker-core rework's window. THE
-      SECOND FIND, structural: THE MAP TWIN IS IMPOSSIBLE AS
+      live probe and rides the checker-core rework's window.]
+      [THE ACCESSOR HALF LANDED WHOLE session 132 (2026-11-07) —
+      BEHIND THE RUNG-(3) IDENTITY LAW, which landed the same
+      evening (the design row's pick (A), both roads, the record
+      below): std.collections.get_weak rides the free lane's
+      positional wrapper unify on BOTH roads (the parked flight's
+      exact shape; the grammar's own law seats it FREE-GENERIC —
+      a Vec method's receiver carries the owner's bare [T] and
+      cannot express the Vec[weak[T]] receiver). Fixture:
+      tests/std/weak_accessor_test (the hit read, the
+      null-handle miss, the scoped target's death reading dead
+      through the stored view, drops=1, boot bump pinned at the
+      measured 66272) + the floor row (green through rho-self).
+      Shape (a) CLOSES; the WeakMap/WeakVec companion (b) stays
+      registered behind it for the compaction shapes. THE SECOND
+      FIND, structural: THE MAP TWIN IS IMPOSSIBLE AS
       REGISTERED — Map's storage is keys/vals as []Option[K]/
       []Option[V], and Option[weak[T]] is the REFUSED enum
       (B7.5 part 3), so Map[weak[T], K] cannot exist at any
@@ -588,6 +602,49 @@ TODO items (in rough value order, none scheduled yet):
   re-fly the rung's two proven failure modes (the deref hang,
   the occurs false-refusal) as their acceptance: the patch that
   could not exist under name-keying must exist under identity.]
+  [PICK (A) LANDED WHOLE session 132 (2026-11-07, both roads,
+  four commits): THE IDENTITY LAW — a callee's tvars enter every
+  unify dance under FRESH names ('#T<n>'/'#O<n>' — '#'
+  never appears in a source identifier), so the name-keyed
+  substitution regains variable identity with ck_subst_ty and
+  ck_unify/ty_gsub untouched (boot: the per-check-counter core
+  with ren/subs/back tables, the read-out wash, and the
+  declared-keyed projection for every consumer crossing the
+  seam — bounds verify, the enum payload checks; self: the
+  STATELESS per-candidate spellings — the binding vectors are
+  positional, so the fresh keys live only inside the dance).
+  SEATS: boot's pick_overload + the method lane + the enum and
+  struct literal lanes + ck_subst_ret; self's free-fn and cf
+  method lanes + the associated lane (owner '#O' / own '#T',
+  the pre-bound owner entries unreachable by the caller's
+  same-named vars) + the §25 template-ctx rebind (the
+  double-wrap root: the owner's vars now bind BEFORE the Self
+  graft, so the grafted caller vars are never re-bound) + the
+  literal lanes GAINING the unify discipline (exact-compare
+  was weaker than boot) + unify_into's Weak/Shared/Atomic arms
+  (boot's law mirrored, the one-cut law honored — the arm and
+  the identity landed together). THE ACCEPTANCE, answered by
+  construction: both failure modes are GONE — the deref-hang's
+  program (the push wall) and the occurs-false-refusal's
+  program (the want-driven default's T := weak[T'] binding)
+  both check GREEN on both roads with NO deref/occurs patch at
+  all — under identity the binding chain never regresses
+  through the recursive arms (the callee's fresh key cannot
+  appear inside its own binding) and the occurs check's false
+  self-reference cannot exist (the caller's T is never the
+  callee's key). The entry-deref discipline stays UNNECESSARY
+  (registered: land it only when a real program demands it —
+  a fresh var bound to a chain containing ANOTHER fresh var of
+  the same dance is the shape that would need it; the seams'
+  binding values are caller-side types by construction).
+  WITNESSES: suite 498/498, selftest 2285/0, typarity 188/188
+  byte-parity, battery_front 54/54 + battery_stmt 50/50, BOTH
+  canaries byte-identical through the whole arc (no re-pin
+  ever — the fresh spellings never reach output), the floor
+  rows riding the re-host. (B) stays registered as the
+  alternative mechanism; the pick-(A) answer is now measured —
+  the render discipline cost NOTHING (typarity held byte-exact
+  throughout).]
   [A THIRD FIND registered (session 106, pre-existing — proven on
   HEAD before the cut's own changes): `Vec.set` over a weak[T]
   element LEAKS the new value's target — after `v.set(0,

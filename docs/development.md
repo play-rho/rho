@@ -1410,3 +1410,80 @@ ivs/sel/slot_needs/known/has_div bundled, the emission's
 references rewritten s/sel\./ctx.sel\./) — a design decision to
 make deliberately (the same disease the ledger names for
 lower/check's ck/lw threads), not a late-night cut.
+
+## Session 132 (2026-11-07, evening) — THE RUNG-(3) IDENTITY LAW, LANDED WHOLE (both roads)
+
+The modernization wave's keystone correctness row closed in one
+evening, four commits: **the variable-identity law — a callee's
+tvars enter every unify dance under FRESH names** ('#T<n>'/
+'#O<n>'; '#' never appears in a source identifier, so a fresh
+key is disjoint from every caller tvar by construction). The
+name-keyed substitution model regains variable identity with
+ck_subst_ty and ck_unify/ty_gsub left byte-frozen.
+
+**Boot's mechanism** (check2.c/check_call.c/check_expr.c/
+check_stmt.c): a per-check counter (`Ck.tvar_seq`), three tables
+per seam (ren: declared→fresh; subs: the binding table keyed
+fresh, identity entry = open; back: fresh→declared — the
+read-out wash), and THE PROJECTION LAW: a seam's fresh table
+never crosses the seam — targs read out declared-keyed (open
+positions are the declared tvar, the pre-identity
+representation), bounds verify from the targs projection, the
+enum payload checks substitute through the declared-keyed
+rebuild (the first cut's find: the payload checks read the
+outer subs and stopped substituting — six standing fixtures
+red, the suite's own family the catch), and the arg's checking
+want rides the declared-rendered twin so a fresh spelling can
+never reach a diagnostic (the belt-and-braces split: unify key
+fresh, render want declared).
+
+**Self's mechanism** (tyutil/callty/exprty/varty/syms):
+STATELESS — the binding vectors (names/tys) are POSITIONAL, so
+the fresh keys live only inside the dance and every read-out
+stays the declared lists unchanged. tyutil gains
+ty_gparamize_fresh/fresh_tvars/ty_wash_fresh. The §25
+template-ctx rebind's DOUBLE-WRAP fell at its root (the owner's
+vars bind BEFORE the Self graft — the graft embeds the want's
+caller-side vars, and a later name-keyed bind over the owner's
+same-named gparams re-bound them: Vec.default() at want
+Vec[weak[T]] read Vec[weak[weak[T]]]). The literal lanes GAINED
+the unify discipline (their compares were exact-only — weaker
+than boot's ck_unify; the refusal wordings stay byte-pinned).
+unify_into gained the Weak/Shared/Atomic recursion arms —
+boot's law mirrored, the ONE-CUT law honored: the arm and the
+identity landed together (the arm alone regressed the push
+through the pre-bound conflict; under fresh keys the conflict
+cannot exist).
+
+**THE ACCEPTANCE** (the design row's own): both proven failure
+modes are GONE — the deref-hang's program (the push wall) and
+the occurs-false-refusal's program (the want-driven default's
+T := weak[T'] binding) check green on both roads with NO
+deref/occurs patch at all; a fresh key cannot appear inside its
+own binding, and the caller's T is never the callee's key. The
+entry-deref discipline stays UNNECESSARY (registered for the
+day a real program demands it).
+
+**W.weak shape (a) rode the law in the same evening**:
+std.collections.get_weak (the zero-value weak accessor, the
+miss answering weak.none) lands on BOTH roads — free-generic by
+the grammar's own law (a Vec method's receiver carries the
+owner's bare [T]; the Vec[weak[T]] receiver binds only through
+the free lane). Fixture tests/std/weak_accessor_test (bump
+pinned at the measured 66272) + the floor row.
+
+**The unblocks this carries, for the next windows**: the
+sibling-import row's parked tail (the clone re-check that
+reached the rung-(3) aliasing — blocked exactly as the design
+row predicted — now has the identity law under it; the row
+still lands whole or not at all per the parity law), the
+shadow-home hazard's mixed pair (the return-annotation side
+keeps the home's stamp — an identity-adjacent seam, re-measure
+before flying), and every future carve's clone re-check.
+
+Witnesses: suite 498/498, selftest 2285/0, typarity 188/188
+byte-parity, battery_front 54/54 + battery_stmt 50/50, BOTH
+canaries byte-identical through the whole arc (no re-pin ever —
+the fresh spellings never reach any output; the self-built
+canary even held through the std change — the emitter prunes
+the unused accessor).
