@@ -25,6 +25,24 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 131c (2026-11-07): THE LOWER KNOT'S FIRST CUT — the fmt family threads LowExprCore and lands in ir/lowfmte.rho
+
+The A-knot's method, applied to the last wall at its
+measured-perfect seam: the 7-fn fmt expression family has ONE
+callee in the rest of the 62-fn knot (low_expr, 23 uniform
+single-line back-edges) and 4 inbound sites — and since low_expr
+carries no generics, the capability's real is a UNIT adapter
+(LowCore { }, the facade Walk's own pattern). The seat lands in
+lower_state.rho (the layer below every lowering file); the
+family lands in ir/lowfmte.rho (1,678 lines, use block computed
+from the bodies); lower.rho 9,026 -> 7,436 — the first cut into
+the knot, both states byte-proven (threaded tree: canary
+byte-identical, suite 493/493, typarity 188/188; moved tree: the
+same set again). The knot's remaining seams are measured and
+named for later windows (the index/enum/match/tuple/array family
+~4,100; the stmt side 946 with 22/10 edges).
+
+
 ### Session 131b (2026-11-07): THE A-KNOT SPLIT — the call family lands in check/callty.rho and exprty falls under the 2,000-line law
 
 The threading's payoff, one commit later: the five family fns

@@ -1,0 +1,1678 @@
+// lowfmte.rho — the fmt expression lanes (the lower knot's first
+// threaded cut, the A-knot's own method at the ir layer):
+// low_concat, low_slice_lit, fmt_hole, nfmt_hole, nfmt_hole_b,
+// low_fmt_call, low_fmt_call_native — the expression core's
+// string/format/slice lowering family, carved out of lower.rho
+// along the LowExprCore seam (23 uniform back-edges into low_expr,
+// threaded as one capability; the real is lower.rho's unit adapter
+// LowCore). This file imports neither lower.rho nor the facade —
+// the module-law cycle the seam breaks. Bodies moved VERBATIM; the
+// use block is exactly the names the bodies reference.
+use model.Val;
+use model.IrTy;
+use model.BinKind;
+use model.CmpKind;
+use model.IrOp;
+use model.Term;
+use check;
+use check.Ty;
+use check.same;
+use check.targs_same;
+use check.render;
+use check.ty_is_int;
+use check.ty_is_float;
+use check.expr_ty;
+use check.FmtSpec;
+use check.fmtd_default;
+use check.fmtd_parse;
+use check.impl_show_to_str;
+use model.ir_fn_name;
+use parse.Node;
+use parse.NodeKind;
+use std.collections.Vec;
+use lower_state.Lower;
+use lower_state.materialize;
+use lower_state.lanes00;
+use lower_tymap.elay_of_ty_w;
+use lower_tymap.ir_ty;
+use lowhelp.is_buf_ty;
+use lowhelp.new_block;
+use lowhelp.row_ir_ty_of;
+use lowhelp.tuple_elem_lanes;
+use lowhelp.ty_of_lane;
+use lowhelp.vec2;
+use lowhelp.vec3;
+use lowhelp.vec4;
+use lowpat.low_buf_lit;
+use lowfmt.fmt_cat_lit;
+use lowfmt.fmt_sb_fill;
+use lowfmt.nb_append;
+use lowfmt.nb_append_lit;
+use lowfmt.nb_pads;
+use lowfmt.nfmt_pad_const;
+use lowfmt.nfmt_pad_reg;
+use lowfmt.nfmt_run;
+use lowfmt.nfmt_zeros;
+use lowfmt.ntuple_show;
+use lowfmt.sub_str;
+use lowfmt.tuple_show_parked;
+use lowfmt.vec5;
+use lowfmt.vec6;
+use lowfmt.collect_cat_pieces;
+use lowwalk.stamp_slice_walker;
+use lowhelp.buf_lane;
+use lowhelp.row_base_of;
+use lowhelp.vec1;
+use lowhelp.NBld;
+use lowidx.elem_width_of;
+use lower_state.LowExprCore;
+// s + t (+ u ...): boot's concat law
+pub fn low_concat[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: WC) -> Val {
+  let mut pieces: Vec[Node] = Vec.default();
+  collect_cat_pieces(mut lw, e, mut pieces);
+  let np = pieces.len();
+  // all-literal chains fold into the pool at lowering time
+  let mut all_lit = np > 1;
+  let mut joined = "";
+  let mut pi: usize = 0;
+  while pi < np {
+    let pc = pieces.get(pi).get();
+    if pc.kind == NodeKind.Str {
+      joined = joined + pc.sval;
+    } else {
+      all_lit = false;
+    }
+    pi = pi + 1;
+  }
+  if all_lit {
+    return low_buf_lit(mut lw, joined);
+  }
+  if np == 2 {
+    // the pairwise shape through k.strcat2: the result parks in
+    // its own registers, both pieces release after the copy
+    let lp = wc.low_expr_w(mut lw, e.lhs.get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let lpb = row_base_of(lp);
+    let rp = wc.low_expr_w(mut lw, e.rhs.get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let rpb = row_base_of(rp);
+    let out = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+    let lp0 = buf_lane(mut lw, lpb, 0, IrTy.I32);
+    let lp1 = buf_lane(mut lw, lpb, 1, IrTy.I32);
+    let rp0 = buf_lane(mut lw, rpb, 0, IrTy.I32);
+    let rp1 = buf_lane(mut lw, rpb, 1, IrTy.I32);
+    let ptr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.strcat2", vec4(Val.Reg(lp0), Val.Reg(lp1), Val.Reg(rp0), Val.Reg(rp1))));
+    let total = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(lp1), Val.Reg(rp1)));
+    let s0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(ptr), 0));
+    let s1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(total), 1));
+    let _r1 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(rpb)));
+    let _r2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(lpb)));
+    return Val.Reg(out);
+  }
+  // N pieces: park every pair, total the lens, one block with
+  // headroom, one fill per piece, every piece's +1 releases
+  let mut bases: Vec[u32] = Vec.default();
+  let mut qi: usize = 0;
+  while qi < np {
+    let pv = wc.low_expr_w(mut lw, pieces.get(qi).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    bases.push(row_base_of(pv));
+    qi = qi + 1;
+  }
+  // total = sum of lens
+  let mut total = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(bases.get(0).get()), 1));
+  let mut ti: usize = 1;
+  while ti < np {
+    let ln = buf_lane(mut lw, bases.get(ti).get(), 1, IrTy.I32);
+    total = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(total), Val.Reg(ln)));
+    ti = ti + 1;
+  }
+  // cap = total + total/2 + 1
+  let half = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.DivS, Val.Reg(total), Val.I64(2)));
+  let cap = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(half), Val.Reg(total)));
+  let cap2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(cap), Val.I64(1)));
+  let d = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.buf_alloc", vec2(Val.Reg(total), Val.Reg(cap2))));
+  // fill each piece at a running offset
+  let mut run = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(0)));
+  let mut fi: usize = 0;
+  while fi < np {
+    let b = bases.get(fi as usize).get();
+    let b0 = buf_lane(mut lw, b, 0, IrTy.I32);
+    let b1 = buf_lane(mut lw, b, 1, IrTy.I32);
+    let _f = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.buf_fill", vec4(Val.Reg(d), Val.Reg(run), Val.Reg(b0), Val.Reg(b1))));
+    run = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(run), Val.Reg(b1)));
+    fi = fi + 1;
+  }
+  // every piece's +1 releases; the result pair = (d, total)
+  let out = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+  let s2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(d), 0));
+  let s3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(total), 1));
+  let mut ri: usize = 0;
+  while ri < np {
+    let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(bases.get(ri).get())));
+    ri = ri + 1;
+  }
+  return Val.Reg(out);
+}
+// [a, b, c]: a fresh counted block, one store per element (the
+// elements' counting rides the walker waves)
+pub fn low_slice_lit[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: WC) -> Val {
+  let t = expr_ty(mut lw.ck, e, want);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return Val.I64(0);
+  }
+  let el: Ty = match t {
+    Ty.Slice(els) => {
+      if len(els) > 0 {
+        els[0]
+      } else {
+        Ty.Err
+      }
+    },
+    _ => {
+      Ty.Err
+    },
+  };
+  let el_lanes = match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, el, mut lw.elog) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(oe) => {
+      oe
+    },
+  };
+  let sz = match elem_width_of(mut lw, el) {
+    Result.Ok(w) => {
+      w
+    },
+    Result.Err(msg2) => {
+      lw.err = "lowering: " + msg2;
+      return Val.I64(0);
+    },
+  };
+  let n: i64 = e.pats.len() as i64;
+  if n == 0 {
+    // THE NULL EMPTY SLICE (the memory wall's own law): a
+    // zero-length literal owns no block — the (0, 0) pair rides
+    // two const lanes and every boundary's zero guard owns the
+    // null ptr (retain/release/sretain/srelease all test 0
+    // first; a length-0 span never reads its base). The type
+    // walk above still ran: the element registrations (elay,
+    // width) keep the walker and compare tables byte-identical,
+    // so only the dead buf_alloc call leaves the image — a
+    // program with no empty literal builds the exact bytes it
+    // always did. Every Vec.default()/Map.default() field (the
+    // Node constructor's twenty empty Vecs among them) stops
+    // paying a counted block per construction.
+    let z = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(0)));
+    let outz = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+    let wz0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(outz), Val.Reg(z), 0));
+    let wz1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(outz), Val.Reg(z), 1));
+    return Val.Reg(outz);
+  }
+  let bytes = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(n * (sz as i64))));
+  let d = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.buf_alloc", vec2(Val.Reg(bytes), Val.Reg(bytes))));
+  stamp_slice_walker(mut lw, d, el);
+  let mut i: usize = 0;
+  while i < e.pats.len() {
+    let fv = wc.low_expr_w(mut lw, e.pats.get(i).get(), Option.Some(el));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let off = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(i as i64 * (sz as i64))));
+    let addr = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(d), Val.Reg(off)));
+    let sl_el_is_row = match el {
+      Ty.Tuple(_) => true,
+      Ty.Array(_, _) => true,
+      _ => false,
+    };
+    if sl_el_is_row {
+      // W.0.2.3b/c: a tuple or array cell parks lane by lane
+      let tl = tuple_elem_lanes(mut lw, el);
+      if lw.err != "" {
+        return Val.I64(0);
+      }
+      let vb = materialize(mut lw, fv, row_ir_ty_of(el, tl));
+      let mut bo: u32 = 0;
+      let mut li: usize = 0;
+      while li < tl.len() {
+        let lk = tl.get(li).get();
+        let lt = ty_of_lane(lk);
+        let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(vb), li as u32));
+        let a2 = if bo == 0 {
+          addr
+        } else {
+          lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)))
+        };
+        let _ = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a2), Val.Reg(lv), 0));
+        if lk == 1 || lk == 3 {
+          bo = bo + 8;
+        } else {
+          bo = bo + 4;
+        }
+        li = li + 1;
+      }
+      i = i + 1;
+      continue;
+    }
+    match el_lanes {
+      Option.Some(sub) => {
+        let mut bo: u32 = 0;
+        let mut li: usize = 0;
+        while li < sub.lanes.len() {
+          let lk = sub.lanes.get(li).get();
+          let lt = ty_of_lane(lk);
+          let lv = lw.f.emit(lw.cur, lt, IrOp.SlotGet(lk, Val.Reg(row_base_of(fv)), li as u32));
+          let a2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(addr), Val.I64(bo as i64)));
+          let w2 = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(a2), Val.Reg(lv), 0));
+          if lk == 1 || lk == 3 {
+            bo = bo + 8;
+          } else {
+            bo = bo + 4;
+          }
+          li = li + 1;
+        }
+      },
+      Option.None => {
+        if is_buf_ty(el) {
+          // a string/slice cell: the (ptr, len) pair parks side by
+          // side; the +1 moves into the cell (no walker — boot leaks it)
+          let b = row_base_of(fv);
+          let l0 = buf_lane(mut lw, b, 0, IrTy.I32);
+          let _w0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(addr), Val.Reg(l0), 0));
+          let l1 = buf_lane(mut lw, b, 1, IrTy.I32);
+          let _w1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(addr), Val.Reg(l1), 4));
+        } else {
+          let vv = materialize(mut lw, fv, ir_ty(el));
+          let w3 = lw.f.emit(lw.cur, ir_ty(el), IrOp.Store(ir_ty(el), Val.Reg(addr), Val.Reg(vv), 0));
+        }
+      },
+    }
+    i = i + 1;
+  }
+  let cnt = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(n)));
+  let out = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+  let w4 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(d), 0));
+  let w5 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(cnt), 1));
+  return Val.Reg(out);
+}
+// one hole: render the value's text into fresh (P, L) regs, then
+// pad/cat per the directive; string args release their +1 after
+pub fn fmt_hole[WC: LowExprCore](mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32, ai: usize, wc: WC) -> u32 {
+  let mut sb = sb0;
+  let at = expr_ty(mut lw.ck, arg, Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return sb;
+  }
+  // bools: two constant arms around the pooled text
+  if same(at, Ty.Bool) {
+    let align: u8 = if d.align == 0 {
+      60
+    } else {
+      d.align
+    };
+    let v = wc.low_expr_w(mut lw, arg, Option.Some(Ty.Bool));
+    if lw.err != "" || lw.dead {
+      return sb;
+    }
+    let cr = materialize(mut lw, v, IrTy.Bool);
+    let t_b = new_block(mut lw);
+    let f_b = new_block(mut lw);
+    let j = new_block(mut lw);
+    // the arms build off the INCOMING sb and the join receives
+    // whichever arm ran (reading the join's own param before
+    // entering it would read an unwritten local)
+    let jsb = lw.f.block_param(j, IrTy.I32);
+    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), t_b, Vec.default(), f_b, Vec.default()));
+    let mut ti = 0;
+    while ti < 2 {
+      let cur2 = if ti == 0 {
+        t_b
+      } else {
+        f_b
+      };
+      lw.cur = cur2;
+      lw.dead = false;
+      let mut jsb2 = sb;
+      let txt = if ti == 0 {
+        "true"
+      } else {
+        "false"
+      };
+      let tl: i64 = if ti == 0 {
+        4
+      } else {
+        5
+      };
+      if d.width as i64 > tl {
+        let pad: i64 = d.width as i64 - tl;
+        let half = pad / 2;
+        let before: i64 = if align == 62 {
+          pad
+        } else {
+          if align == 94 {
+            half
+          } else {
+            0
+          }
+        };
+        if before > 0 {
+          let cnt = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(before)));
+          jsb2 = fmt_sb_fill(mut lw, jsb2, cnt);
+        }
+      }
+      jsb2 = fmt_cat_lit(mut lw, jsb2, txt);
+      if d.width as i64 > tl {
+        let pad2: i64 = d.width as i64 - tl;
+        let half2: i64 = pad2 / 2;
+        let after: i64 = if align == 60 {
+          pad2
+        } else {
+          if align == 94 {
+            pad2 - half2
+          } else {
+            0
+          }
+        };
+        if after > 0 {
+          let cnt2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(after)));
+          jsb2 = fmt_sb_fill(mut lw, jsb2, cnt2);
+        }
+      }
+      let mut args: Vec[Val] = Vec.default();
+      args.push(Val.Reg(jsb2));
+      lw.f.set_term(lw.cur, Term.Br(j, args));
+      lw.dead = true;
+      ti = ti + 1;
+    }
+    lw.cur = j;
+    lw.dead = false;
+    return jsb;
+  }
+  // W.0.2.3b: a tuple arg — a nested builder collects
+  // '(' elem (', ' elem)* ')', then the generic tail pads/cats it
+  // as one text and releases the block. W.0.2.3c: an array arg the
+  // same, '[e0, e1, …]' (the slice-literal rendering law)
+  match at {
+    Ty.Tuple(_) | Ty.Array(_, _) => {
+      let lanes = tuple_elem_lanes(mut lw, at);
+      if lw.err != "" {
+        return sb;
+      }
+      let v = wc.low_expr_w(mut lw, arg, Option.Some(at));
+      if lw.err != "" || lw.dead {
+        return sb;
+      }
+      let row = materialize(mut lw, v, row_ir_ty_of(at, lanes));
+      let sub0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.buf_alloc", vec2(Val.I64(0), Val.I64(16))));
+      let sub = tuple_show_parked(mut lw, at, row, lanes, 0, sub0);
+      if lw.err != "" {
+        return sb;
+      }
+      // the value: (sub, len@sub-8)
+      let subm = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(sub), Val.I64(8)));
+      let lv = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(subm), 0));
+      let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+      let _s0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(pb), Val.Reg(sub), 0));
+      let _s1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(pb), Val.Reg(lv), 1));
+      let p0 = buf_lane(mut lw, pb, 0, IrTy.I32);
+      let p1 = buf_lane(mut lw, pb, 1, IrTy.I32);
+      let align_t: u8 = if d.align == 0 {
+        60
+      } else {
+        d.align
+      };
+      let mut sb2 = sb;
+      if d.width > 0 && (align_t == 62 || align_t == 94) {
+        // pad-before: width minus the text's own length (boot's
+        // emit_sb_fill law), half before for center
+        let rest = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(lv)));
+        let cnt = if align_t == 62 {
+          rest
+        } else {
+          let half = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.DivU, Val.Reg(rest), Val.I64(2)));
+          half
+        };
+        let pos = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GtU, Val.Reg(cnt), Val.I64(0)));
+        let pad_b = new_block(mut lw);
+        let nop_b = new_block(mut lw);
+        let pj = new_block(mut lw);
+        let pjsb = lw.f.block_param(pj, IrTy.I32);
+        lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(pos), pad_b, Vec.default(), nop_b, Vec.default()));
+        lw.cur = pad_b;
+        lw.dead = false;
+        let padded = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sb_fill", vec3(Val.Reg(sb2), Val.I64(32), Val.Reg(cnt))));
+        let mut pargs: Vec[Val] = Vec.default();
+        pargs.push(Val.Reg(padded));
+        lw.f.set_term(lw.cur, Term.Br(pj, pargs));
+        lw.dead = true;
+        lw.cur = nop_b;
+        lw.dead = false;
+        let mut nargs2: Vec[Val] = Vec.default();
+        nargs2.push(Val.Reg(sb2));
+        lw.f.set_term(lw.cur, Term.Br(pj, nargs2));
+        lw.dead = true;
+        lw.cur = pj;
+        lw.dead = false;
+        sb2 = pjsb;
+      }
+      let sb3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sb_cat", vec3(Val.Reg(sb2), Val.Reg(p0), Val.Reg(p1))));
+      let _rel = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.srelease", vec1(Val.Reg(p0))));
+      let mut sb4 = sb3;
+      if d.width > 0 && (align_t == 60 || align_t == 94) {
+        // pad-after: the remainder of width minus the text length
+        let rest2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(lv)));
+        let cnt2 = if align_t == 60 {
+          rest2
+        } else {
+          let half2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.DivU, Val.Reg(rest2), Val.I64(2)));
+          let back = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(rest2), Val.Reg(half2)));
+          back
+        };
+        let pos2 = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GtU, Val.Reg(cnt2), Val.I64(0)));
+        let pad_b2 = new_block(mut lw);
+        let nop_b2 = new_block(mut lw);
+        let pj2 = new_block(mut lw);
+        let pjsb2 = lw.f.block_param(pj2, IrTy.I32);
+        lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(pos2), pad_b2, Vec.default(), nop_b2, Vec.default()));
+        lw.cur = pad_b2;
+        lw.dead = false;
+        let padded2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sb_fill", vec3(Val.Reg(sb4), Val.I64(32), Val.Reg(cnt2))));
+        let mut pargs2: Vec[Val] = Vec.default();
+        pargs2.push(Val.Reg(padded2));
+        lw.f.set_term(lw.cur, Term.Br(pj2, pargs2));
+        lw.dead = true;
+        lw.cur = nop_b2;
+        lw.dead = false;
+        let mut nargs3: Vec[Val] = Vec.default();
+        nargs3.push(Val.Reg(sb4));
+        lw.f.set_term(lw.cur, Term.Br(pj2, nargs3));
+        lw.dead = true;
+        lw.cur = pj2;
+        lw.dead = false;
+        sb4 = pjsb2;
+      }
+      return sb4;
+    },
+    _ => {},
+  }
+  // render (P, L) by kind
+  let is_int = ty_is_int(at);
+  let is_flt = ty_is_float(at);
+  let is_str = same(at, Ty.Str);
+  let mut owned = false;
+  let pair = if is_int && d.base_ch != 0 {
+    let v = wc.low_expr_w(mut lw, arg, Option.Some(at));
+    if lw.err != "" || lw.dead {
+      return sb;
+    }
+    let wide = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, v));
+    let bits: i64 = if same(at, Ty.I8) || same(at, Ty.U8) {
+      8
+    } else {
+      if same(at, Ty.I16) || same(at, Ty.U16) {
+        16
+      } else {
+        if same(at, Ty.I64) || same(at, Ty.U64) {
+          64
+        } else {
+          32
+        }
+      }
+    };
+    let base: i64 = if d.base_ch == 98 {
+      2
+    } else {
+      if d.base_ch == 111 {
+        8
+      } else {
+        16
+      }
+    };
+    let upper: i64 = if d.base_ch == 88 {
+      1
+    } else {
+      0
+    };
+    let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+    lw.f.emit_at(lw.cur, pb, IrOp.Call("k.sprint_bits", vec4(Val.Reg(wide), Val.I64(bits), Val.I64(base), Val.I64(upper))));
+    pb
+  } else {
+    if is_int {
+      let v = wc.low_expr_w(mut lw, arg, Option.Some(at));
+      if lw.err != "" || lw.dead {
+        return sb;
+      }
+      let wide = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, v));
+      let sig = same(at, Ty.I8) || same(at, Ty.I16) || same(at, Ty.I32) || same(at, Ty.I64);
+      let callee = if sig {
+        "k.sprint_i64"
+      } else {
+        "k.sprint_u64"
+      };
+      let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+      lw.f.emit_at(lw.cur, pb, IrOp.Call(callee, vec2(Val.I64(0), Val.Reg(wide))));
+      pb
+    } else {
+      if is_flt {
+        let v = wc.low_expr_w(mut lw, arg, Option.Some(at));
+        if lw.err != "" || lw.dead {
+          return sb;
+        }
+        // an f32 arg promotes exactly (boot's fmt law): the Cast
+        // rides F64PromoteF32 for f32, a no-op lane for f64
+        let fv = lw.f.emit(lw.cur, IrTy.F64, IrOp.Cast(IrTy.F64, v));
+        if d.has_prec {
+          let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+          lw.f.emit_at(lw.cur, pb, IrOp.Call("k.sprint_f64_fix", vec2(Val.Reg(fv), Val.I64(d.prec as i64))));
+          pb
+        } else {
+          let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+          lw.f.emit_at(lw.cur, pb, IrOp.Call("k.sprint_f64", vec2(Val.I64(0), Val.Reg(fv))));
+          pb
+        }
+      } else {
+        if is_str {
+          // a string arg: the pair rides as-is (its +1 releases
+          // after the cat); an immediate (a const string) parks
+          // into a Buf2 row first
+          let v = wc.low_expr_w(mut lw, arg, Option.Some(at));
+          if lw.err != "" || lw.dead {
+            return sb;
+          }
+          owned = true;
+          materialize(mut lw, v, IrTy.Buf2)
+        } else {
+          // a Show-routed aggregate (§16, boot's fmt law): the
+          // visible impl's to_str(self) renders the pair; the
+          // callee owns the receiver's +1, the pair's own +1
+          // rides the caller (released after the cat like a
+          // string's)
+          match impl_show_to_str(lw.ck, lw.ck.cur_mod, at) {
+            Option.Some(im) => {
+              let mut fd2 = im.methods.get(0).get();
+              let mut j: usize = 0;
+              while j < im.methods.len() {
+                if im.methods.get(j).get().name == "to_str" {
+                  fd2 = im.methods.get(j).get();
+                }
+                j = j + 1;
+              }
+              // defect 97: a GENERIC impl's check site minted
+              // the owner-method clone into ginsts — dispatch to
+              // the clone (Vec[i32] prints via to_str$i32), the
+              // template name alone has no code
+              let mut call_fn = fd2;
+              if im.generic {
+                match at {
+                  Ty.App(_, aargs) => {
+                    let mut gi: usize = 0;
+                    while gi < lw.ck.ginsts.len() {
+                      let g2 = lw.ck.ginsts.get(gi).get();
+                      if g2.f == fd2 && targs_same(g2.targs, aargs) {
+                        call_fn = g2.clone;
+                      }
+                      gi = gi + 1;
+                    }
+                  },
+                  _ => {},
+                }
+              }
+              let v = wc.low_expr_w(mut lw, arg, Option.Some(at));
+              if lw.err != "" || lw.dead {
+                return sb;
+              }
+              let ir_name = ir_fn_name(im.home, call_fn);
+              let pb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+              lw.f.emit_at(lw.cur, pb, IrOp.Call(ir_name, vec1(v)));
+              owned = true;
+              pb
+            },
+            Option.None => {
+              lw.err = "lowering: a '{}' argument must be printable " + "(a text kind or a type with a Show impl)";
+              return sb;
+            },
+          }
+        }
+      }
+    }
+  };
+  let p0 = buf_lane(mut lw, pair, 0, IrTy.I32);
+  let p1 = buf_lane(mut lw, pair, 1, IrTy.I32);
+  let align2: u8 = if d.align == 0 {
+    if is_int || is_flt {
+      62
+    } else {
+      60
+    }
+  } else {
+    d.align
+  };
+  if d.zero {
+    sb = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sb_zfill", vec4(Val.Reg(sb), Val.Reg(p0), Val.Reg(p1), Val.I64(d.width as i64))));
+  } else {
+    if d.width > 0 && align2 == 62 {
+      let diff = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));
+      sb = fmt_sb_fill(mut lw, sb, diff);
+    } else {
+      if d.width > 0 && align2 == 94 {
+        let diff = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));
+        let half = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.DivS, Val.Reg(diff), Val.I64(2)));
+        sb = fmt_sb_fill(mut lw, sb, half);
+      }
+    }
+    let c0 = buf_lane(mut lw, pair, 0, IrTy.I32);
+    let c1 = buf_lane(mut lw, pair, 1, IrTy.I32);
+    sb = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.sb_cat", vec3(Val.Reg(sb), Val.Reg(c0), Val.Reg(c1))));
+    if d.width > 0 && align2 == 60 {
+      let diff2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(c1)));
+      sb = fmt_sb_fill(mut lw, sb, diff2);
+    } else {
+      if d.width > 0 && align2 == 94 {
+        let diff3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(c1)));
+        let half3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Sub, Val.Reg(diff3), Val.I64(1)));
+        let half4 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.DivS, Val.Reg(half3), Val.I64(2)));
+        let half5 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(half4), Val.I64(1)));
+        sb = fmt_sb_fill(mut lw, sb, half5);
+      }
+    }
+  }
+  if owned {
+    let _ro = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(pair)));
+  }
+  return sb;
+}
+// the clamped pads ride cut 7c's composite append cores (one rt
+// fn per shape owning its pad/zfill internally — npadb-in-lower
+// was transitional and its grow path faults under the tail-jmp)
+pub fn low_fmt_call_native[WC: LowExprCore](mut lw: Lower, e: Node, is_fmt: bool, fd: i64, wc: WC) -> Val {
+  // H3 cut 7b: the format verb builds through the native builder
+  // (k.buf_alloc seeds the row; literal runs and rendered holes
+  // APPEND — k.append; the len reloads from the header after
+  // every append). The scanner is the printf walk's own event
+  // grammar; is_fmt only swaps the flush and the hole dispatch
+  let mut b = NBld { sb0: 0, sbl: 0 };
+  if is_fmt {
+    let sb = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+    lw.f.emit_at(lw.cur, sb, IrOp.Call("k.buf_alloc", vec2(Val.I64(0), Val.I64(64))));
+    b.sb0 = buf_lane(mut lw, sb, 0, IrTy.I32);
+    // the native buf_alloc returns only the ptr (rdx carries
+    // nothing — the wasm twin's pair law does not cross); the
+    // len starts at 0 by the buffer law
+    b.sbl = lw.f.emit(lw.cur, IrTy.I64, IrOp.Const(Val.I64(0)));
+  }
+  let a0 = e.args.get(0).get();
+  let lit = a0.sval;
+  let mut i: usize = 0;
+  let mut ai: usize = 1;
+  let mut run_lo: usize = 0;
+  while i < len(lit) {
+    let ch = lit[i];
+    if ch == 123 {
+      if i + 1 < len(lit) && lit[i + 1] == 123 {
+        if is_fmt {
+          nb_append_lit(mut lw, mut b, sub_str(lit, run_lo, i + 1));
+        } else {
+          nfmt_run(mut lw, sub_str(lit, run_lo, i + 1), fd);
+        }
+        i = i + 2;
+        run_lo = i;
+        continue;
+      }
+      if i + 1 < len(lit) && lit[i + 1] == 125 {
+        if is_fmt {
+          nb_append_lit(mut lw, mut b, sub_str(lit, run_lo, i));
+          run_lo = i + 2;
+          nfmt_hole_b(mut lw, mut b, e.args.get(ai as usize).get(), fmtd_default(), wc);
+        } else {
+          nfmt_run(mut lw, sub_str(lit, run_lo, i), fd);
+          run_lo = i + 2;
+          nfmt_hole(mut lw, e.args.get(ai as usize).get(), fd, fmtd_default(), wc);
+        }
+        ai = ai + 1;
+        i = i + 2;
+        continue;
+      }
+      if i + 1 < len(lit) && lit[i + 1] == 58 {
+        let mut j: usize = i + 2;
+        while j < len(lit) && lit[j] != 125 && lit[j] != 123 {
+          j = j + 1;
+        }
+        if j >= len(lit) || lit[j] != 125 {
+          lw.err = "lowering: a '{:' directive has no closing '}'";
+          return Val.I64(0);
+        }
+        // H3 cut 6a: the directive rides for TEXT holes (strings
+        // and bools take width/align — the checker's anchor law
+        // already confines '0'/prec to numbers and base to ints);
+        // every other kind refuses by name inside the hole
+        match fmtd_parse(sub_str(lit, i + 2, j)) {
+          Result.Err(msg) => {
+            lw.err = "lowering: " + msg;
+            return Val.I64(0);
+          },
+          Result.Ok(d) => {
+            if is_fmt {
+              nb_append_lit(mut lw, mut b, sub_str(lit, run_lo, i));
+              run_lo = j + 1;
+              nfmt_hole_b(mut lw, mut b, e.args.get(ai as usize).get(), d, wc);
+            } else {
+              nfmt_run(mut lw, sub_str(lit, run_lo, i), fd);
+              run_lo = j + 1;
+              nfmt_hole(mut lw, e.args.get(ai as usize).get(), fd, d, wc);
+            }
+            ai = ai + 1;
+            i = j + 1;
+          },
+        }
+        continue;
+      }
+      lw.err = "lowering: a lone '{' in the format string";
+      return Val.I64(0);
+    }
+    if ch == 125 {
+      if i + 1 < len(lit) && lit[i + 1] == 125 {
+        if is_fmt {
+          nb_append_lit(mut lw, mut b, sub_str(lit, run_lo, i + 1));
+        } else {
+          nfmt_run(mut lw, sub_str(lit, run_lo, i + 1), fd);
+        }
+        i = i + 2;
+        run_lo = i;
+        continue;
+      }
+      lw.err = "lowering: a lone '}' in the format string";
+      return Val.I64(0);
+    }
+    i = i + 1;
+  }
+  if is_fmt {
+    nb_append_lit(mut lw, mut b, sub_str(lit, run_lo, len(lit)));
+    // the result row: the final (ptr, len) seat into a fresh
+    // Buf2 row (low_append_stmt's own closing shape)
+    let out = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+    let _w0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(b.sb0), 0));
+    let _w1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(b.sbl), 1));
+    return Val.Reg(out);
+  }
+  nfmt_run(mut lw, sub_str(lit, run_lo, len(lit)), fd);
+  return Val.I64(0);
+}
+// H3 cut 7b: one hole BUILT into the format verb's row — the
+// printf lane's own laws (nfmt_hole's twin), the appends
+// replacing the writes; the pair returns ride Buf2 rows (the
+// H1a two-value law)
+// H3 cut 7c: INT holes ride the composite append cores (one rt
+// fn per shape — the render, its pads and its zfill all inside
+// the callee's own frame, one nested k.append call; the red-zone
+// lifetime law's cure); zalign packs the directive for the rt
+// boundary: bits0-1 the align code (1 '<', 2 '>', 3 '^' — the
+// int default RIGHT resolved here), bit2 the '0' flag
+pub fn nfmt_hole_b[WC: LowExprCore](mut lw: Lower, mut b: NBld, arg: Node, d: FmtSpec, wc: WC) {
+  if lw.err != "" || lw.dead {
+    return;
+  }
+  let at = expr_ty(mut lw.ck, arg, Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return;
+  }
+  if same(at, Ty.Bool) {
+    // H3 cut 7c-4: the bool hole rides nb_appbool — "true"/
+    // "false" rendered INSIDE the callee, the branch living in
+    // hand-written asm. THE 7b FAULT'S CLOSURE: the first draft
+    // built the two arms in IR and the builder pair had to
+    // cross the block edges — the isel's pairs-never-cross-edges
+    // law; owning the shape in rt dissolves the join entirely
+    // (the wasm lane keeps its own block-param walk)
+    let v = wc.low_expr_w(mut lw, arg, Option.Some(Ty.Bool));
+    if lw.err != "" || lw.dead {
+      return;
+    }
+    let cr = materialize(mut lw, v, IrTy.Bool);
+    let np5 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("nb_appbool", vec3(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(cr))));
+    b.sb0 = np5;
+    let lenp5 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(np5), Val.I64(8)));
+    b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp5), 0));
+    return;
+  }
+  if same(at, Ty.Str) {
+    // H3 cut 7c-3: the string directive lands — the value is an
+    // EXISTING pair (its len is an IR lane), so the pads count
+    // rides IR (width minus the len, clamped inside nb_pads by
+    // the nonpositive read) and only the FILL belongs to rt;
+    // '0'/prec/base stay confined to numbers by the checker's
+    // own anchor law (refused here by name if they ever arrive)
+    if d.zero || d.has_prec || d.base_ch != 0 {
+      lw.err = "lowering: the native string directive takes align/width only";
+      return;
+    }
+    let v = wc.low_expr_w(mut lw, arg, Option.Some(at));
+    if lw.err != "" || lw.dead {
+      return;
+    }
+    let row = materialize(mut lw, v, IrTy.Buf2);
+    let p0 = buf_lane(mut lw, row, 0, IrTy.I32);
+    let p1 = buf_lane(mut lw, row, 1, IrTy.I32);
+    let align4: u8 = if d.align == 0 {
+      60
+    } else {
+      d.align
+    };
+    let mut cnt4: u32 = 0;
+    if d.width > 0 && align4 == 62 {
+      let diff4 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));
+      nb_pads(mut lw, mut b, diff4);
+    } else {
+      if d.width > 0 && align4 == 94 {
+        let diff4 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));
+        let half4 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.DivS, Val.Reg(diff4), Val.I64(2)));
+        cnt4 = diff4;
+        nb_pads(mut lw, mut b, half4);
+      }
+    }
+    nb_append(mut lw, mut b, p0, p1);
+    if d.width > 0 && align4 == 60 {
+      let diff5 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));
+      nb_pads(mut lw, mut b, diff5);
+    } else {
+      if d.width > 0 && align4 == 94 {
+        let half5 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.DivS, Val.Reg(cnt4), Val.I64(2)));
+        let rest5 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.Reg(cnt4), Val.Reg(half5)));
+        nb_pads(mut lw, mut b, rest5);
+      }
+    }
+    let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(row)));
+    return;
+  }
+  match at {
+    // the row arc's fmt cut: the aggregate hole — a sub-builder
+    // collects the walk's text, then the pair lands through the
+    // STRING tail (pads/append/pads), the sub released after
+    Ty.Tuple(_) | Ty.Array(_, _) => {
+      if d.zero || d.has_prec || d.base_ch != 0 {
+        lw.err = "lowering: the native string directive takes align/width only";
+        return;
+      }
+      let lanes = tuple_elem_lanes(mut lw, at);
+      if lw.err != "" {
+        return;
+      }
+      let v = wc.low_expr_w(mut lw, arg, Option.Some(at));
+      if lw.err != "" || lw.dead {
+        return;
+      }
+      let row = materialize(mut lw, v, row_ir_ty_of(at, lanes));
+      let sub0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.buf_alloc", vec2(Val.I64(0), Val.I64(16))));
+      // the len seeds as a CONST-0 vreg (7b's law: buf_alloc
+      // returns only the ptr) — sbl:0 would name vreg #0
+      let sbl0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(0)));
+      let mut sub = NBld { sb0: sub0, sbl: sbl0 };
+      ntuple_show(mut lw, at, row, lanes, 0, mut sub);
+      if lw.err != "" {
+        return;
+      }
+      let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(sub.sb0), Val.I64(8)));
+      let lv = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
+      let align4: u8 = if d.align == 0 {
+        60
+      } else {
+        d.align
+      };
+      let mut cnt4: u32 = 0;
+      if d.width > 0 && align4 == 62 {
+        let diff4 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(lv)));
+        nb_pads(mut lw, mut b, diff4);
+      } else {
+        if d.width > 0 && align4 == 94 {
+          let diff4 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(lv)));
+          let half4 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.DivS, Val.Reg(diff4), Val.I64(2)));
+          cnt4 = diff4;
+          nb_pads(mut lw, mut b, half4);
+        }
+      }
+      nb_append(mut lw, mut b, sub.sb0, lv);
+      if d.width > 0 && align4 == 60 {
+        let diff5 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(lv)));
+        nb_pads(mut lw, mut b, diff5);
+      } else {
+        if d.width > 0 && align4 == 94 {
+          let half5 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.DivS, Val.Reg(cnt4), Val.I64(2)));
+          let rest5 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.Reg(cnt4), Val.Reg(half5)));
+          nb_pads(mut lw, mut b, rest5);
+        }
+      }
+      let _rl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.srelease", vec1(Val.Reg(sub.sb0))));
+      return;
+    },
+    _ => {},
+  }
+  if ty_is_float(at) {
+    // F3: the float hole unrefused for F64 — nb_appflt owns the
+    // whole render + pad (prec < 0 is the bare {} hole,
+    // nflt_sprint's shortest roundtrip); the builder's len
+    // reloads from the header like every append. Floats default
+    // RIGHT, a leading '-' rides leftmost under '0' (sb_zfill's
+    // law). F4 unrefused F32 too — the hole promotes to f64
+    // below (cvtss2sd/FCVT D,S at the isel)
+    let v = wc.low_expr_w(mut lw, arg, Option.Some(at));
+    if lw.err != "" || lw.dead {
+      return;
+    }
+    // F4: the f32 promote rides here too (the format verb's own
+    // nb_appflt path takes the promoted f64 — cvtss2sd/FCVT D,S)
+    let fv = if same(at, Ty.F32) {
+      let v32 = materialize(mut lw, v, IrTy.F32);
+      lw.f.emit(lw.cur, IrTy.F64, IrOp.Cast(IrTy.F64, Val.Reg(v32)))
+    } else {
+      materialize(mut lw, v, IrTy.F64)
+    };
+    let prec: i64 = if d.has_prec {
+      d.prec as i64
+    } else {
+      -1
+    };
+    let align4: u8 = if d.align == 0 {
+      62
+    } else {
+      d.align
+    };
+    let acode: i64 = if align4 == 60 {
+      1
+    } else {
+      if align4 == 94 {
+        3
+      } else {
+        2
+      }
+    };
+    let mut zalign: i64 = acode;
+    if d.zero {
+      zalign = acode + 4;
+    }
+    let np = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("nb_appflt", vec6(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(fv), Val.I64(prec), Val.I64(d.width as i64), Val.I64(zalign))));
+    b.sb0 = np;
+    let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
+    b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
+    return;
+  }
+  if ty_is_int(at) {
+    // H3 cut 7c-2: the base family (x/X/o/b) rides the nb_appb
+    // composite — the letter-offset walk inside its own frame;
+    // the DECLARED width's mask rides IR ops exactly as the
+    // printf lane shapes it (bits==64 passes as-is)
+    if d.base_ch != 0 {
+      let v = wc.low_expr_w(mut lw, arg, Option.Some(at));
+      if lw.err != "" || lw.dead {
+        return;
+      }
+      let wide0 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, v));
+      let bits: i64 = if same(at, Ty.I8) || same(at, Ty.U8) {
+        8
+      } else {
+        if same(at, Ty.I16) || same(at, Ty.U16) {
+          16
+        } else {
+          if same(at, Ty.I64) || same(at, Ty.U64) {
+            64
+          } else {
+            32
+          }
+        }
+      };
+      let wide = if bits == 64 {
+        wide0
+      } else {
+        let sh = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Shl, Val.I64(1), Val.I64(bits)));
+        let m = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.Reg(sh), Val.I64(1)));
+        lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.And, Val.Reg(wide0), Val.Reg(m)))
+      };
+      let base: i64 = if d.base_ch == 98 {
+        2
+      } else {
+        if d.base_ch == 111 {
+          8
+        } else {
+          16
+        }
+      };
+      let upper: i64 = if d.base_ch == 88 {
+        1
+      } else {
+        0
+      };
+      let bspec: i64 = base + upper * 256;
+      let align3: u8 = if d.align == 0 {
+        62
+      } else {
+        d.align
+      };
+      let acode3: i64 = if align3 == 60 {
+        1
+      } else {
+        if align3 == 94 {
+          3
+        } else {
+          2
+        }
+      };
+      let mut zalign3: i64 = acode3;
+      if d.zero {
+        zalign3 = acode3 + 4;
+      }
+      let npb = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("nb_appb", vec6(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(wide), Val.I64(bspec), Val.I64(d.width as i64), Val.I64(zalign3))));
+      b.sb0 = npb;
+      let lenp3 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(npb), Val.I64(8)));
+      b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp3), 0));
+      return;
+    }
+    // prec on ints is inert on the wasm lane (fmt_hole reads it
+    // for floats only) — parity ignores it here
+    let v = wc.low_expr_w(mut lw, arg, Option.Some(at));
+    if lw.err != "" || lw.dead {
+      return;
+    }
+    // u64's magnitude needs the UNSIGNED composite (i64 reads
+    // the domain signed past 2^63 — the printf lane's own law);
+    // the smaller widths ride the signed walk nonneg
+    let is_u = same(at, Ty.U64);
+    let wide = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, v));
+    let align2: u8 = if d.align == 0 {
+      62
+    } else {
+      d.align
+    };
+    let acode: i64 = if align2 == 60 {
+      1
+    } else {
+      if align2 == 94 {
+        3
+      } else {
+        2
+      }
+    };
+    let mut zalign: i64 = acode;
+    if d.zero {
+      zalign = acode + 4;
+    }
+    let callee = if is_u {
+      "nb_appu"
+    } else {
+      "nb_appi"
+    };
+    let np = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call(callee, vec5(Val.Reg(b.sb0), Val.Reg(b.sbl), Val.Reg(wide), Val.I64(d.width as i64), Val.I64(zalign))));
+    b.sb0 = np;
+    let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(np), Val.I64(8)));
+    b.sbl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
+    return;
+  }
+  // the catch-all (nfmt_hole's own tail law): tuples, arrays and
+  // Show aggregates refuse by name — without it the hole fell
+  // through SILENTLY (no append, no error) and the build died
+  // later in the isel under an unrelated slot_set message
+  lw.err = "lowering: the native format aggregate hole rides a later cut";
+}
+// one hole through the native printers, by the arg's static type;
+// H3 cut 6a: TEXT holes take the width/align directives (the pad
+// rides npad — the tail slice of one pooled 1024-space run; bool
+// counts are compile-time, string counts ride the len lane)
+pub fn nfmt_hole[WC: LowExprCore](mut lw: Lower, arg: Node, fd: i64, d: FmtSpec, wc: WC) {
+  if lw.err != "" || lw.dead {
+    return;
+  }
+  let at = expr_ty(mut lw.ck, arg, Option.None);
+  if lw.ck.err != "" {
+    lw.err = "lowering: " + lw.ck.err;
+    return;
+  }
+  if same(at, Ty.Bool) {
+    // two pooled arms around the branch — fmt_hole's own shape,
+    // the writes replacing the builder cats; the pad counts are
+    // CONST (the texts are "true"/"false", lengths 4/5)
+    let v = wc.low_expr_w(mut lw, arg, Option.Some(Ty.Bool));
+    if lw.err != "" || lw.dead {
+      return;
+    }
+    let cr = materialize(mut lw, v, IrTy.Bool);
+    // the pad core needs the pooled run even at width 0 (skipped
+    // below — the lit is only built when a pad exists)
+    let align: u8 = if d.align == 0 {
+      60
+    } else {
+      d.align
+    };
+    let t_b = new_block(mut lw);
+    let f_b = new_block(mut lw);
+    let j = new_block(mut lw);
+    lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(cr), t_b, Vec.default(), f_b, Vec.default()));
+    let mut ti: usize = 0;
+    while ti < 2 {
+      let cur2 = if ti == 0 {
+        t_b
+      } else {
+        f_b
+      };
+      lw.cur = cur2;
+      lw.dead = false;
+      let txt = if ti == 0 {
+        "true"
+      } else {
+        "false"
+      };
+      let tl: i64 = if ti == 0 {
+        4
+      } else {
+        5
+      };
+      if d.width as i64 > tl {
+        let pad: i64 = d.width as i64 - tl;
+        let half: i64 = pad / 2;
+        let before: i64 = if align == 62 {
+          pad
+        } else {
+          if align == 94 {
+            half
+          } else {
+            0
+          }
+        };
+        nfmt_pad_const(mut lw, fd, before);
+        nfmt_run(mut lw, txt, fd);
+        let after: i64 = if align == 60 {
+          pad
+        } else {
+          if align == 94 {
+            pad - half
+          } else {
+            0
+          }
+        };
+        nfmt_pad_const(mut lw, fd, after);
+      } else {
+        nfmt_run(mut lw, txt, fd);
+      }
+      lw.f.set_term(lw.cur, Term.Br(j, Vec.default()));
+      lw.dead = true;
+      ti = ti + 1;
+    }
+    lw.cur = j;
+    lw.dead = false;
+    return;
+  }
+  if same(at, Ty.Str) {
+    // the checker confines a string's directive to align+width;
+    // the defensive arm refuses the rest BY NAME (drift guard)
+    if d.zero || d.has_prec || d.base_ch != 0 {
+      lw.err = "lowering: the native string directive takes align/width only";
+      return;
+    }
+    let v = wc.low_expr_w(mut lw, arg, Option.Some(at));
+    if lw.err != "" || lw.dead {
+      return;
+    }
+    let b = materialize(mut lw, v, IrTy.Buf2);
+    let p0 = buf_lane(mut lw, b, 0, IrTy.I32);
+    let p1 = buf_lane(mut lw, b, 1, IrTy.I32);
+    let align2: u8 = if d.align == 0 {
+      // the wasm lane's own default: text aligns LEFT, numbers RIGHT
+      60
+    } else {
+      d.align
+    };
+    // the center half rides BOTH sides of the value write — one
+    // vreg, live across the write (0 = unused, the arm law)
+    let mut half_v: u32 = 0;
+    if d.width > 0 && align2 == 62 {
+      let diff = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));
+      nfmt_pad_reg(mut lw, fd, diff);
+    } else {
+      if d.width > 0 && align2 == 94 {
+        let diff = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));
+        let half = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.DivS, Val.Reg(diff), Val.I64(2)));
+        half_v = half;
+        nfmt_pad_reg(mut lw, fd, half);
+      }
+    }
+    if fd == 1 {
+      let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("nprint_str", vec2(Val.Reg(p0), Val.Reg(p1))));
+    } else {
+      // defect 93: the RUNTIME pair rides the fd-2 twin (never
+      // the raw nwrite stub — a mac-seat pool const ptr would
+      // EFAULT silently; the twin carries the dual test)
+      let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("nprint_str_err", vec2(Val.Reg(p0), Val.Reg(p1))));
+    }
+    if d.width > 0 && align2 == 60 {
+      let diff2 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));
+      nfmt_pad_reg(mut lw, fd, diff2);
+    } else {
+      if d.width > 0 && align2 == 94 {
+        let diff3 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(p1)));
+        let rest = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.Reg(diff3), Val.Reg(half_v)));
+        nfmt_pad_reg(mut lw, fd, rest);
+      }
+    }
+    let _rl = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(b)));
+    return;
+  }
+  match at {
+    // the row arc's fmt cut: the aggregate hole — a sub-builder
+    // collects the walk's text, then the pair rides the STRING
+    // tail (pads/write/pads over nprint_str/nwrite), the sub
+    // released after
+    Ty.Tuple(_) | Ty.Array(_, _) => {
+      if d.zero || d.has_prec || d.base_ch != 0 {
+        lw.err = "lowering: the native string directive takes align/width only";
+        return;
+      }
+      let lanes = tuple_elem_lanes(mut lw, at);
+      if lw.err != "" {
+        return;
+      }
+      let v = wc.low_expr_w(mut lw, arg, Option.Some(at));
+      if lw.err != "" || lw.dead {
+        return;
+      }
+      let row = materialize(mut lw, v, row_ir_ty_of(at, lanes));
+      let sub0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.buf_alloc", vec2(Val.I64(0), Val.I64(16))));
+      // the len seeds as a CONST-0 vreg (7b's law: buf_alloc
+      // returns only the ptr) — sbl:0 would name vreg #0
+      let sbl0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Const(Val.I64(0)));
+      let mut sub = NBld { sb0: sub0, sbl: sbl0 };
+      ntuple_show(mut lw, at, row, lanes, 0, mut sub);
+      if lw.err != "" {
+        return;
+      }
+      let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(sub.sb0), Val.I64(8)));
+      let lv = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
+      let align2: u8 = if d.align == 0 {
+        // the wasm lane's own default: text aligns LEFT
+        60
+      } else {
+        d.align
+      };
+      let mut half_v: u32 = 0;
+      if d.width > 0 && align2 == 62 {
+        let diff = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(lv)));
+        nfmt_pad_reg(mut lw, fd, diff);
+      } else {
+        if d.width > 0 && align2 == 94 {
+          let diff = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(lv)));
+          let half = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.DivS, Val.Reg(diff), Val.I64(2)));
+          half_v = half;
+          nfmt_pad_reg(mut lw, fd, half);
+        }
+      }
+      if fd == 1 {
+        let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("nprint_str", vec2(Val.Reg(sub.sb0), Val.Reg(lv))));
+      } else {
+        let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("nwrite", vec3(Val.I64(fd), Val.Reg(sub.sb0), Val.Reg(lv))));
+      }
+      if d.width > 0 && align2 == 60 {
+        let diff2 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(lv)));
+        nfmt_pad_reg(mut lw, fd, diff2);
+      } else {
+        if d.width > 0 && align2 == 94 {
+          let diff3 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(lv)));
+          let rest = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.Reg(diff3), Val.Reg(half_v)));
+          nfmt_pad_reg(mut lw, fd, rest);
+        }
+      }
+      let _rl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.srelease", vec1(Val.Reg(sub.sb0))));
+      return;
+    },
+    _ => {},
+  }
+  if ty_is_float(at) {
+    // F3: the float hole unrefused for F64 — nflt_print owns
+    // the render + pad + ONE write (prec < 0 is the bare {});
+    // the RIGHT default/zero-fill laws are the format verb's
+    // own. F4 unrefused F32 too (the promote below)
+    let v = wc.low_expr_w(mut lw, arg, Option.Some(at));
+    if lw.err != "" || lw.dead {
+      return;
+    }
+    // F4: an f32 hole promotes through cvtss2sd/FCVT D,S — the
+    // f64 render's own precision law (the double-rounding note:
+    // the wasm lane prints f32 exactly this way, the promote IS
+    // the reference law)
+    let fv = if same(at, Ty.F32) {
+      let v32 = materialize(mut lw, v, IrTy.F32);
+      lw.f.emit(lw.cur, IrTy.F64, IrOp.Cast(IrTy.F64, Val.Reg(v32)))
+    } else {
+      materialize(mut lw, v, IrTy.F64)
+    };
+    let prec: i64 = if d.has_prec {
+      d.prec as i64
+    } else {
+      -1
+    };
+    let align3: u8 = if d.align == 0 {
+      62
+    } else {
+      d.align
+    };
+    let acode: i64 = if align3 == 60 {
+      1
+    } else {
+      if align3 == 94 {
+        3
+      } else {
+        2
+      }
+    };
+    let mut zalign: i64 = acode;
+    if d.zero {
+      zalign = acode + 4;
+    }
+    let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("nflt_print", vec5(Val.I64(fd), Val.Reg(fv), Val.I64(prec), Val.I64(d.width as i64), Val.I64(zalign))));
+    return;
+  }
+  if ty_is_int(at) {
+    // H3 cut 6c: the BASE family — x/X/o/b render the DECLARED
+    // width's two's-complement pattern unsigned (no prefix, no
+    // leading zeros, zero prints "0" — the wasm kernel's law).
+    // The mask rides IR ops (And over (1<<bits)-1); bits==64
+    // passes as-is (the mask would overflow the shift)
+    if d.base_ch != 0 {
+      let v = wc.low_expr_w(mut lw, arg, Option.Some(at));
+      if lw.err != "" || lw.dead {
+        return;
+      }
+      let wide0 = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, v));
+      let bits: i64 = if same(at, Ty.I8) || same(at, Ty.U8) {
+        8
+      } else {
+        if same(at, Ty.I16) || same(at, Ty.U16) {
+          16
+        } else {
+          if same(at, Ty.I64) || same(at, Ty.U64) {
+            64
+          } else {
+            32
+          }
+        }
+      };
+      let wide = if bits == 64 {
+        wide0
+      } else {
+        let sh = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Shl, Val.I64(1), Val.I64(bits)));
+        let m = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.Reg(sh), Val.I64(1)));
+        lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.And, Val.Reg(wide0), Val.Reg(m)))
+      };
+      let base: i64 = if d.base_ch == 98 {
+        2
+      } else {
+        if d.base_ch == 111 {
+          8
+        } else {
+          16
+        }
+      };
+      let upper: i64 = if d.base_ch == 88 {
+        1
+      } else {
+        0
+      };
+      if d.zero {
+        // the sb_zfill law over base text: no sign byte, the
+        // zeros sit before ALL the digits; pad = w - ndigits
+        // clamped unsigned inside the core
+        let callee = if fd == 1 {
+          "nprint_bits_z"
+        } else {
+          "nprint_bits_z_err"
+        };
+        let zlit = low_buf_lit(mut lw, nfmt_zeros());
+        let zb = row_base_of(zlit);
+        let zp = buf_lane(mut lw, zb, 0, IrTy.I32);
+        let zl = buf_lane(mut lw, zb, 1, IrTy.I32);
+        let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(callee, vec6(Val.Reg(wide), Val.I64(base), Val.I64(upper), Val.I64(d.width as i64), Val.Reg(zp), Val.Reg(zl))));
+        let _rz = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(zb)));
+        return;
+      }
+      let pc = if fd == 1 {
+        "nprint_bits"
+      } else {
+        "nprint_bits_err"
+      };
+      if d.width > 0 {
+        // ints default RIGHT (the wasm lane's law); the count
+        // rides ndigits_base, the pads ride npad — the int
+        // arm's own shape
+        let nd = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("ndigits_base", vec2(Val.Reg(wide), Val.I64(base))));
+        let cnt = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(nd)));
+        let align2: u8 = if d.align == 0 {
+          62
+        } else {
+          d.align
+        };
+        let mut half_v: u32 = 0;
+        if align2 == 62 {
+          nfmt_pad_reg(mut lw, fd, cnt);
+        } else {
+          if align2 == 94 {
+            let half = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.DivS, Val.Reg(cnt), Val.I64(2)));
+            half_v = half;
+            nfmt_pad_reg(mut lw, fd, half);
+          }
+        }
+        let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(pc, vec3(Val.Reg(wide), Val.I64(base), Val.I64(upper))));
+        if align2 == 60 {
+          nfmt_pad_reg(mut lw, fd, cnt);
+        } else {
+          if align2 == 94 {
+            let rest = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.Reg(cnt), Val.Reg(half_v)));
+            nfmt_pad_reg(mut lw, fd, rest);
+          }
+        }
+        return;
+      }
+      let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(pc, vec3(Val.Reg(wide), Val.I64(base), Val.I64(upper))));
+      return;
+    }
+    // H3 cut 6b: the INT directives ride — width/align through
+    // ndigits + npad, the '0' flag through the zfill renders (the
+    // pooled 1024-zero run rides the caller's pool like the
+    // spaces).
+    // H3 cut 4: the stderr ints ride the fd-2 printer twins
+    // (nprint_*_err — the same cores over fd 2); only the two
+    // fmt fds exist on the native side today
+    if fd != 1 && fd != 2 {
+      lw.err = "lowering: the native fmt int hole is stdout/stderr only";
+      return;
+    }
+    let v = wc.low_expr_w(mut lw, arg, Option.Some(at));
+    if lw.err != "" || lw.dead {
+      return;
+    }
+    // u64's magnitude needs the UNSIGNED formatter — the i64
+    // printer reads the domain signed past 2^63 (H3 cut 2 wired
+    // nprint_u64; the cast is the width-preserving move)
+    let is_u = same(at, Ty.U64);
+    let wide = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, v));
+    if d.zero {
+      // the parser's own law: '0' carries a width and excludes an
+      // explicit align — one render, the sign counted in the total
+      let callee = if is_u {
+        if fd == 1 {
+          "nprint_u64_z"
+        } else {
+          "nprint_u64_z_err"
+        }
+      } else {
+        if fd == 1 {
+          "nprint_i64_z"
+        } else {
+          "nprint_i64_z_err"
+        }
+      };
+      let zlit = low_buf_lit(mut lw, nfmt_zeros());
+      let zb = row_base_of(zlit);
+      let zp = buf_lane(mut lw, zb, 0, IrTy.I32);
+      let zl = buf_lane(mut lw, zb, 1, IrTy.I32);
+      let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(callee, vec4(Val.Reg(wide), Val.I64(d.width as i64), Val.Reg(zp), Val.Reg(zl))));
+      let _rz = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(zb)));
+      return;
+    }
+    if d.width > 0 {
+      // the align law: ints default RIGHT (the wasm lane's own
+      // default); the count rides ndigits (i64 counts the '-')
+      let dn = if is_u {
+        "ndigits_u64"
+      } else {
+        "ndigits_i64"
+      };
+      let nd = lw.f.emit(lw.cur, IrTy.I64, IrOp.Call(dn, vec1(Val.Reg(wide))));
+      let cnt = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.I64(d.width as i64), Val.Reg(nd)));
+      let align2: u8 = if d.align == 0 {
+        62
+      } else {
+        d.align
+      };
+      // the center half rides both sides (the string arm's law)
+      let mut half_v: u32 = 0;
+      if align2 == 62 {
+        nfmt_pad_reg(mut lw, fd, cnt);
+      } else {
+        if align2 == 94 {
+          let half = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.DivS, Val.Reg(cnt), Val.I64(2)));
+          half_v = half;
+          nfmt_pad_reg(mut lw, fd, half);
+        }
+      }
+      let pc = if is_u {
+        if fd == 1 {
+          "nprint_u64"
+        } else {
+          "nprint_u64_err"
+        }
+      } else {
+        if fd == 1 {
+          "nprint_i64"
+        } else {
+          "nprint_i64_err"
+        }
+      };
+      let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(pc, vec1(Val.Reg(wide))));
+      if align2 == 60 {
+        nfmt_pad_reg(mut lw, fd, cnt);
+      } else {
+        if align2 == 94 {
+          let rest = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.Sub, Val.Reg(cnt), Val.Reg(half_v)));
+          nfmt_pad_reg(mut lw, fd, rest);
+        }
+      }
+      return;
+    }
+    let callee = if is_u {
+      if fd == 1 {
+        "nprint_u64"
+      } else {
+        "nprint_u64_err"
+      }
+    } else {
+      if fd == 1 {
+        "nprint_i64"
+      } else {
+        "nprint_i64_err"
+      }
+    };
+    let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(callee, vec1(Val.Reg(wide))));
+    return;
+  }
+  lw.err = "lowering: the native fmt hole needs a scalar or a string here";
+}
+pub fn low_fmt_call[WC: LowExprCore](mut lw: Lower, e: Node, is_fmt: bool, fd: i64, wc: WC) -> Val {
+  let a0 = e.args.get(0).get();
+  let lit = a0.sval;
+  // sb = k.buf_alloc(0, 64) — a builder with slack to start
+  let sb = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.buf_alloc", vec2(Val.I64(0), Val.I64(64))));
+  let mut i: usize = 0;
+  let mut ai: usize = 1;
+  let mut run_lo: usize = 0;
+  let mut cur = sb;
+  while i < len(lit) {
+    let ch = lit[i];
+    if ch == 123 {
+      if i + 1 < len(lit) && lit[i + 1] == 123 {
+        cur = fmt_cat_lit(mut lw, cur, sub_str(lit, run_lo, i + 1));
+        i = i + 2;
+        run_lo = i;
+        continue;
+      }
+      if i + 1 < len(lit) && lit[i + 1] == 125 {
+        cur = fmt_cat_lit(mut lw, cur, sub_str(lit, run_lo, i));
+        run_lo = i + 2;
+        let d = fmtd_default();
+        cur = fmt_hole(mut lw, e.args.get(ai as usize).get(), d, cur, ai, wc);
+        ai = ai + 1;
+        i = i + 2;
+        continue;
+      }
+      if i + 1 < len(lit) && lit[i + 1] == 58 {
+        let mut j: usize = i + 2;
+        while j < len(lit) && lit[j] != 125 && lit[j] != 123 {
+          j = j + 1;
+        }
+        if j >= len(lit) || lit[j] != 125 {
+          lw.err = "lowering: a '{:' directive has no closing '}'";
+          return Val.I64(0);
+        }
+        match fmtd_parse(sub_str(lit, i + 2, j)) {
+          Result.Err(msg) => {
+            lw.err = "lowering: " + msg;
+            return Val.I64(0);
+          },
+          Result.Ok(d) => {
+            cur = fmt_cat_lit(mut lw, cur, sub_str(lit, run_lo, i));
+            run_lo = j + 1;
+            cur = fmt_hole(mut lw, e.args.get(ai as usize).get(), d, cur, ai, wc);
+            ai = ai + 1;
+            i = j + 1;
+          },
+        }
+        continue;
+      }
+      lw.err = "lowering: a lone '{' in the format string";
+      return Val.I64(0);
+    }
+    if ch == 125 {
+      if i + 1 < len(lit) && lit[i + 1] == 125 {
+        cur = fmt_cat_lit(mut lw, cur, sub_str(lit, run_lo, i + 1));
+        i = i + 2;
+        run_lo = i;
+        continue;
+      }
+      lw.err = "lowering: a lone '}' in the format string";
+      return Val.I64(0);
+    }
+    i = i + 1;
+  }
+  cur = fmt_cat_lit(mut lw, cur, sub_str(lit, run_lo, len(lit)));
+  let fin = cur;
+  if is_fmt {
+    // the value: (sb, len@sb-8) — one +1 held by the block
+    let lenp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(fin), Val.I64(8)));
+    let ln = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp), 0));
+    let out = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+    let w0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(fin), 0));
+    let w1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(out), Val.Reg(ln), 1));
+    return Val.Reg(out);
+  }
+  // printf: io_write(fd, sb, len); the builder's +1 drops
+  let f0 = buf_lane(mut lw, fin, 0, IrTy.I32);
+  let lenp2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(fin), Val.I64(8)));
+  let f1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp2), 0));
+  let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.io_write", vec3(Val.I64(fd), Val.Reg(f0), Val.Reg(f1))));
+  let _rr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(fin)));
+  return Val.I64(0);
+}

@@ -983,6 +983,34 @@ sibling-to-sibling fn import hit an unexercised loader path
 (exprty→walk works, but walk holds traits and the inst family
 holds generic fns — the discriminating axis is unmeasured).
 Both reverted green; the carve re-flies after the loader read.
+**THE LOWER KNOT'S FIRST CUT — THE FMT SEAM (session 131,
+later)**: the A-knot's method applied to the last wall, at its
+measured-perfect seam: the fmt expression family (low_concat,
+low_slice_lit, fmt_hole, nfmt_hole, nfmt_hole_b, low_fmt_call,
+low_fmt_call_native — 7 fns, 1,610 lines) has exactly ONE callee
+in the rest of the knot: low_expr, through 23 UNIFORM single-line
+back-edges (every one `low_expr(mut lw, X, Y)`), with 4
+single-line call sites inbound — the A-knot's shape with a
+simpler real: low_expr carries no generics, so the capability's
+real is a UNIT adapter (LowCore { } implementing LowExprCore by
+calling low_expr directly — the facade Walk's own pattern,
+nothing to monomorphize). THE SEAT: LowExprCore lands in
+lower_state.rho (the layer below every lowering file; a trait
+decl breaks no call laws) carrying the one seat low_expr_w; the
+seven fns take [WC: LowExprCore](.., wc: WC) (the comma law's
+single-bound shape), the 23 back-edges ride wc.low_expr_w, the
+six intra-family calls pass wc, the four core sites pass
+LowCore { }. THE MOVE: the family lands in ir/lowfmte.rho
+(1,678 lines) with a use block COMPUTED from the bodies (58
+rows, the A-knot split's own method), importing neither lower
+nor the facade — lower.rho 9,026 -> 7,436, the first cut into
+the 62-fn knot, both states byte-proven (the threaded tree:
+canary byte-identical + suite 493/493 + typarity 188/188 before
+the move; the moved tree: the same set again). The knot's
+remaining seams are the map's own: the index/enum/match/tuple/
+array family (~4,100) and the stmt side (946, 22 edges out /
+10 in) — the same method, later windows.
+
 **THE A-KNOT SPLIT LANDED (session 131, the threading's payoff)**:
 the call family — call_ty, variant_ctor_ty, intrinsic_ty,
 method_ty, printf_anchor_ok, 2,191 body lines VERBATIM — now
