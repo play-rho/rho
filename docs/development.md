@@ -983,6 +983,56 @@ sibling-to-sibling fn import hit an unexercised loader path
 (exprty→walk works, but walk holds traits and the inst family
 holds generic fns — the discriminating axis is unmeasured).
 Both reverted green; the carve re-flies after the loader read.
+**THE LOWER KNOT'S THIRD, FOURTH AND FINAL CUTS + THE REGISTER
+CLOSES (session 131, night)**: three more cuts by the same
+method, every landing byte-proven against the pin. CUT 3, the
+call/intrinsic seam: twelve fns, 2,244 lines, landing in TWO
+files — lowcall.rho (low_call, low_method, low_fn_value_call,
+low_pack_variadic — 1,703) and lowintr.rho (the intrinsic family
+whole: low_intrinsic, low_intrinsic_v128, atomic/shared,
+scalar_hash, weak_get, the thread pair — lowintr 187 -> 860);
+lower.rho 6,018 -> 3,789. The closure grew twice at the flight's
+own finding (the "private leaves" each carry their OWN low_expr
+back-edges — all twelve thread; the thread pair's only callers
+are low_intrinsic — the closure law's move), and LowExprCore
+gained its third seat (low_variant_ctor_w, 5 edges). The
+sub-split's own law: the family whole measured 2,332 — over the
+2,000 law — so the intrinsic half rides its own one-directional
+import; the glue lesson: a file's self-qualified use rows must
+not copy into the file itself (the loader refuses the cycle).
+CUT 4, the value seam: nine fns, 1,328 lines into lowval.rho
+(the field/struct lanes, the operator lanes with low_impl_lt,
+the closure pair); lower.rho 3,789 -> 2,473. The capability's
+fourth seat (pop_scope_effects_w — the closure pair's scope
+exit); the RECEIVER-NAME law (the closure pair calls through
+its own state copy lw2 — the seats thread whatever receiver the
+body holds). CUT 5, the statement seam: thirteen fns, 972 lines
+into lowstmt.rho (low_stmt, the block/if/loop/while/let/assign
+lanes, the arm pair, the scope machinery, low_block_value);
+lower.rho 2,473 -> **1,514 — the 62-fn knot FULLY BROKEN** (the
+seam measured perfect: the family's only in-file cross-edge was
+low_expr x15). The TAIL-SHAPE LAW, the final cut's finds: the
+match-arm comma tail, the bare tail expression, the single-arg
+seat call — four tail classes threaded. THE CALLTY SUB-SPLIT:
+the A-knot's family file landed at 2,255 — its variant/intrinsic
+half (832 lines) rides into check/varty.rho (callty 1,429,
+varty 868). **THE REGISTER CLOSES: no source file in the tree
+exceeds the 2,000-line law**, and the staged-modernization
+wave's architecture decision is ANSWERED BY CONSTRUCTION —
+option (1), closure-parameter threading. **THE DEAD-ROW SWEEP +
+THE ALT_HOME LIVENESS LAW**: the splits' debris — use rows whose
+only users moved — swept under the law the sweep itself found: a
+home file's rows stay LIVE after a carve whenever any carved
+family still names the row (clone re-checks resolve through the
+home's imports — the rung cuts both ways); lower.rho measured
+ZERO removable rows (all 150 naively-dead rows live for some
+family), exprty retired 20. **THE SHADOW-HOME HAZARD, measured
+and REGISTERED** (not pinned — the current behavior is a
+refusal): a site-declared type shadowing the home's imported
+type SPLITS a clone's resolution (body names resolve site-first,
+the return annotation keeps the home's stamp — the mixed pair
+refuses); registered for the module-system's own window.
+
 **THE LOWER KNOT'S SECOND CUT — THE INDEX/ROW SEAM (session
 131, the same evening)**: the map's index/enum/match/tuple/array
 family lands in ir/lowixe.rho — low_index, low_index_store,
