@@ -983,6 +983,22 @@ sibling-to-sibling fn import hit an unexercised loader path
 (exprty→walk works, but walk holds traits and the inst family
 holds generic fns — the discriminating axis is unmeasured).
 Both reverted green; the carve re-flies after the loader read.
+**THE LAST OVER-2K FILE — CHECKTEST_WR5 CARVED (session 131,
+evening)**: the repo's final overage, boot's white-box W.R5 test
+driver, cut at its family seam — the while-guard family (the
+check-free seats with their fuzz twins and RNG statics, 895
+lines VERBATIM) moves to checktest_wr5w.c (909); checktest_wr5.c
+2,385 -> 1,491. The shared harness lifts to checktest_i.h
+(sh/write_file lose static, definitions stay in the wr5 TU —
+interp_i.h's own cross-TU pattern), and ONE shared fuzz RNG
+(wr5fs_next) rides the same header: if_guard_fuzz and the moved
+while_signed_guard_fuzz draw from the same global state in the
+same roster order, so the fuzz sequences are preserved exactly
+(selftest 2285/0 — the roster runs the seats through the same
+table). **THE 2,000-LINE LAW NOW HOLDS REPO-WIDE** — boot's C
+included (largest: emit.c 1,986); the file-size register is
+empty at every level.
+
 **THE LOWER KNOT'S THIRD, FOURTH AND FINAL CUTS + THE REGISTER
 CLOSES (session 131, night)**: three more cuts by the same
 method, every landing byte-proven against the pin. CUT 3, the

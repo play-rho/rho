@@ -56,6 +56,18 @@ byte-identical, suite 493/493, typarity 188/188, batteries
 50/50 + 54/54, selftest 2285/0.
 
 
+### Session 131h (2026-11-07): THE LAST OVER-2K FILE — checktest_wr5 carved, the 2,000-line law holds repo-wide
+
+The repo's final overage (boot's white-box W.R5 test driver,
+2,385) cut at its family seam: the while-guard family (895
+lines) to checktest_wr5w.c, the shared harness (sh/write_file)
+and the one shared fuzz RNG lifted to checktest_i.h —
+interp_i.h's cross-TU pattern, with the fuzz sequences preserved
+(the roster order unchanged, the RNG state global). wr5 1,491;
+**the 2,000-line law holds repo-wide, boot's C included**.
+Witness: selftest 2285/0 (the roster runs the seats).
+
+
 ### Session 131e (2026-11-07): THE LOWER KNOT'S THIRD CUT — the call/intrinsic family lands in lowcall.rho + lowintr.rho
 
 Twelve fns, 2,244 lines, in two files (lowcall.rho 1,703 —
