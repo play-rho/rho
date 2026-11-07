@@ -1,0 +1,75 @@
+// spec: W.weak shape (b), the second half — WeakMap[T, K], the
+// strong-key/weak-value registry: keys are STRONG (the registry's
+// own identity), values are weak views over parallel Vecs (Map's
+// []Option[weak] storage is the REFUSED enum by the payload law —
+// the impossibility the register measured; remove() rebuilds for
+// the same law — Vec.remove_at answers Option[weak[T]]), lookups
+// are linear scans, put replaces on the same key, len() compacts
+// first (the dead never count), view() answers a VIEW (the seating
+// law — wrc-sound at every boundary), and the drop counter pins
+// the whole-program rc ledger: exactly ONE death (the scoped
+// target's), the survivor intact.
+// exit: 0
+// out: weakmap ok a=1 drops=1
+use std.collections.WeakMap;
+struct Obs { n: i32 }
+static mut drops: i32 = 0;
+impl Drop for Obs {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+fn seat_dead(mut wm: WeakMap[Obs, string]) {
+  let c = Obs { n: 3 };
+  wm.put("dead", weak.from(c));
+}
+fn main() -> i32 {
+  let a = Obs { n: 1 };
+  let b = Obs { n: 2 };
+  let mut wm: WeakMap[Obs, string] = WeakMap.default();
+  wm.put("a", weak.from(a));
+  wm.put("b", weak.from(b));
+  wm.put("a", weak.from(a));
+  if wm.len() != 2 {
+    printf("len {}\n", wm.len());
+    return 1;
+  }
+  seat_dead(mut wm);
+  // len() compacts first: the dead entry never counts (the
+  // compaction law answering at the iteration-time query)
+  if wm.len() != 2 {
+    return 2;
+  }
+  let live = wm.compact();
+  if live != 2 {
+    printf("live {}\n", live);
+    return 3;
+  }
+  match wm.view("a").get() {
+    Option.Some(v) => {
+      if v.n != 1 {
+        return 4;
+      }
+    },
+    Option.None => {
+      return 5;
+    },
+  }
+  match wm.view("dead").get() {
+    Option.Some(_) => {
+      return 6;
+    },
+    Option.None => {},
+  }
+  if !wm.remove("b") {
+    return 7;
+  }
+  if wm.remove("b") {
+    return 8;
+  }
+  if wm.len() != 1 {
+    return 9;
+  }
+  printf("weakmap ok a={} drops={}\n", a.n, drops);
+  return 0;
+}

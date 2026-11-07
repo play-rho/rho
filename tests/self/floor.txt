@@ -67,3 +67,4 @@ tests/std/weak_accessor_test.rho
 tests/modsys/whomod_test.rho
 tests/lang/generic_identity_edges_test.rho
 tests/std/weakvec_test.rho
+tests/std/weakmap_test.rho

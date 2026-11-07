@@ -679,3 +679,114 @@ pub fn WeakVec.each(mut self, f: fn(T)) {
     i = i + 1;
   }
 }
+
+// ---- WeakMap (W.weak shape (b), the second half): the strong-key /
+// weak-value registry ------------------------------------------------------------------
+//
+// The observer/cache registry shape the register names: keys are
+// STRONG (the registry's own identity), values are weak views —
+// the storage rides parallel Vecs (Map's own []Option[weak] is the
+// refused enum by the payload law, the impossibility the register
+// measured), lookups are linear scans (registry-sized tables), and
+// the compaction law is WeakVec's own: dead values drop at
+// iteration time. The seating law rides here too: view() answers
+// a VIEW (wrc-sound at every boundary), never a peeked Option.
+pub struct WeakMap[T, K: Eq] {
+  keys: Vec[K],
+  vals: Vec[weak[T]],
+}
+impl[T, K: Eq] Default for WeakMap[T, K] {
+  fn default() -> Self {
+    return WeakMap[T, K] { keys: Vec.default(), vals: Vec.default() };
+  }
+}
+pub fn WeakMap.put(mut self, k: K, w: weak[T]) {
+  let ks = self.keys.items();
+  let mut i: usize = 0;
+  while i < len(ks) {
+    if ks[i] == k {
+      self.vals.set(i, w);
+      return;
+    }
+    i = i + 1;
+  }
+  self.keys.push(k);
+  self.vals.push(w);
+}
+// the registry's live count (compacts first — the slot truth is
+// compact()'s own answer)
+pub fn WeakMap.len(mut self) -> usize {
+  return self.compact();
+}
+// the value VIEW under a key: weak.none on a miss or a dead value
+// (the consumer peeks inline and binds — the balanced form)
+pub fn WeakMap.view(self, k: K) -> weak[T] {
+  let ks = self.keys.items();
+  let vs = self.vals.items();
+  let mut i: usize = 0;
+  while i < len(ks) {
+    if ks[i] == k {
+      if i < len(vs) {
+        return vs[i];
+      }
+      return weak.none;
+    }
+    i = i + 1;
+  }
+  return weak.none;
+}
+pub fn WeakMap.remove(mut self, k: K) -> bool {
+  let ks = self.keys.items();
+  let mut i: usize = 0;
+  while i < len(ks) {
+    if ks[i] == k {
+      // the rebuild drop (Vec.remove_at answers Option[weak[T]] —
+      // the REFUSED enum by the payload law, the same
+      // impossibility the register measured for Map's storage)
+      let vs = self.vals.items();
+      let mut nk: Vec[K] = Vec.default();
+      let mut nv: Vec[weak[T]] = Vec.default();
+      let mut j: usize = 0;
+      while j < len(ks) {
+        if j != i {
+          nk.push(ks[j]);
+          if j < len(vs) {
+            nv.push(vs[j]);
+          }
+        }
+        j = j + 1;
+      }
+      self.keys = nk;
+      self.vals = nv;
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
+// the compaction law: entries whose value died drop HERE, the
+// parallel arrays rebuilt over the live set (the returned count is
+// the live registry's size)
+pub fn WeakMap.compact(mut self) -> usize {
+  let ks = self.keys.items();
+  let vs = self.vals.items();
+  let mut lk: Vec[K] = Vec.default();
+  let mut lv: Vec[weak[T]] = Vec.default();
+  let mut i: usize = 0;
+  while i < len(ks) {
+    if i < len(vs) {
+      match vs[i].get() {
+        Option.Some(v) => {
+          lk.push(ks[i]);
+          lv.push(vs[i]);
+        },
+        Option.None => {},
+      }
+    }
+    i = i + 1;
+  }
+  let n = lk.len();
+  self.keys = lk;
+  self.vals = lv;
+  return n;
+}

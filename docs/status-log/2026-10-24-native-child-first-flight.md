@@ -546,3 +546,21 @@ green. Fixture: tests/lang/generic_identity_edges_test (six rows,
 both roads) + the floor row. Witnesses: suite 501/501, selftest
 2285/0, typarity 189/189, both canaries byte-identical, batteries
 54/54 + 50/50.
+
+
+### Session 132 (cont., 2026-11-07): WeakMap closes shape (b) whole; the peeked-Option row carries its first flight's data
+
+WeakMap[T, K] — the strong-key/weak-value registry (parallel
+Vec storage; the payload law made remove() a rebuild since
+Vec.remove_at answers the refused Option[weak[T]]); put replaces
+on key, view answers a VIEW (the seating law), len compacts
+first, and the compaction law is WeakVec's own. Shape (b) of the
+W.weak companion register CLOSES: WeakVec + WeakMap whole, both
+roads, the rc ledger pinned in both fixtures. The peeked-Option
+ownership row (registered earlier the same night) gained its
+first flight's data before that landing: the kernel retain-on-
+Some alone balances all four consumer forms; retiring the match's
+peek_keep seat corrupts the binder arm reads (the park window
+fires before the read) — the remaining seat named, the flight
+reverted green. Witnesses: suite 503/503, selftest 2285/0,
+canary byte-identical, batteries 54/54 + 50/50.
