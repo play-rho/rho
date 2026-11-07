@@ -1,0 +1,26 @@
+// spec: the trait-dispatch lowering lane (H1.20 5c's general
+// form, the parking-law blocker's second layer): a plain impl's
+// method called through a generic's type variable must LOWER at
+// the clone's home — the generic fn's own module — whose use
+// closure never carries the impl (it lives here, at the site).
+// The checker resolved the call at the consumer (this module,
+// where the impl is visible); the lowering consults the impls
+// graph-wide (the home-module law makes the (target, method)
+// pair unique), exactly drop_impl_for's shape. The Walk family's
+// own shape (check/lib.rho's impls vs the split files' clones)
+// in miniature.
+use traitlane.apply_greet;
+use traitlane.Greeter;
+struct Shouty {
+  pub n: i32,
+}
+impl Greeter for Shouty {
+  fn greet(self, who: string) -> i32 {
+    return self.n + len(who) as i32;
+  }
+}
+fn main() -> i32 {
+  let s = Shouty { n: 2 };
+  printf("{}\n", apply_greet(s, "abcd"));
+  return 0;
+}

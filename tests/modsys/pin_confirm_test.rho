@@ -8,16 +8,17 @@
 // confirm re-walk refused with 'unknown type Pn' (the g2/GInst
 // find at lowfmte, dc7be37's LowCore carve). One walk infers, pins,
 // and both roads read the payload through the home's own scope.
-use pinhome.get_pns;
+use pinhome.get_pn;
+use pinhome.get_pn2;
 fn main() -> i32 {
   let t = true;
   let pair = if t {
-    let g = get_pns().get(0).get();
+    let g = get_pn().get();
     g.v
   } else {
     0
   };
-  let h = get_pns().get(1).get();
+  let h = get_pn2().get();
   printf("{} {}\n", pair, h.v);
   return 0;
 }

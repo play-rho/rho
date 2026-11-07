@@ -1,0 +1,6 @@
+// the trait lane fixture tree: the trait and the generic
+// consumer live here; the IMPL lives at the site — the generic
+// fn's closure (its own module + the trait) never sees it
+pub trait Greeter {
+  fn greet(self, who: string) -> i32,
+}

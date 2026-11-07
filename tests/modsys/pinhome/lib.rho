@@ -1,14 +1,18 @@
 // the inference-only payload home: Pn never rides the consumer's
-// source — values of the type cross a signature (get_pns' Vec[Pn]),
-// so a consumer's INFERRED lets carry the type by name through
-// inference alone, never through the site's own use block
-use std.collections.Vec;
+// source — values of the type cross a signature (get_pn's
+// Option[Pn]), so a consumer's INFERRED lets carry the type by
+// name through inference alone, never through the site's own use
+// block. The payload rides the prelude's Option on purpose: the
+// tree stays std-free, the typarity sweep's own law (the two
+// roads key std module paths differently — std-using fixtures
+// are excluded, and the exclusion greps the site file, so the
+// tree must not pull std either)
 pub struct Pn {
   pub v: i32,
 }
-pub fn get_pns() -> Vec[Pn] {
-  let mut out: Vec[Pn] = Vec.default();
-  out.push(Pn { v: 7 });
-  out.push(Pn { v: 9 });
-  return out;
+pub fn get_pn() -> Option[Pn] {
+  return Option.Some(Pn { v: 7 });
+}
+pub fn get_pn2() -> Option[Pn] {
+  return Option.Some(Pn { v: 9 });
 }

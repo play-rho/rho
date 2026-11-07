@@ -1,0 +1,3 @@
+// the facade: the trait + the generic ride outward
+pub use greeter.Greeter;
+pub use applier.apply_greet;

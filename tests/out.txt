@@ -442,6 +442,7 @@ ok   file:tests/modsys/shadow_payload_refuse_test.rho
 ok   file:tests/modsys/shadow_prelude_refuse_test.rho
 ok   file:tests/modsys/shadow_store_refuse_test.rho
 ok   file:tests/modsys/shadow_test.rho
+ok   file:tests/modsys/trait_lane_test.rho
 ok   file:tests/modsys/use_forms_test.rho
 ok   file:tests/modsys/vendor_base_test.rho
 ok   file:tests/modsys/whomod_test.rho
@@ -508,4 +509,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-510/510 passed
+511/511 passed

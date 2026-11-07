@@ -22,6 +22,7 @@ use parse.NodeKind;
 use parse.ParsedFile;
 use lex;
 use std.io;
+use std.fs.read_dir;
 use std.collections.Vec;
 use std.collections.Map;
 // ---- the model -------------------------------------------------------------------------
@@ -99,6 +100,54 @@ fn readable_g(mut g: Graph, p: string) -> bool {
   }
   let v = readable(p);
   g.probes.put(p, v);
+  return v;
+}
+// THE EXACT-CASE PROBE LAW (boot mods.c's twin, session 130's
+// loader row — the port self never got): module resolution
+// answers by the BYTE-EXACT directory entry. A plain read on a
+// case-insensitive filesystem succeeds for 'Greeter.rho' when
+// only 'greeter.rho' exists — the differently-cased sibling
+// SHADOW-CAPTURES the probe, the wrong file loads whole, and mac
+// and linux (case-sensitive) DISAGREE on the same tree, breaking
+// the cross-platform determinism promise (and the shadow-captured
+// sibling is package-private, so the use refuses where the
+// facade's re-export was the lawful answer). Only the
+// NAME-DERIVED probes go through this — the user-typed entry
+// path, the reserved std/ layout and the once-per-build seats
+// stay on the plain read, boot's own law.
+fn base_of(p: string) -> string {
+  let n = len(p) as i32;
+  let mut i = n - 1;
+  while i >= 0 {
+    if p[i as usize] == 47 {
+      return p[(i + 1) as usize..n as usize];
+    }
+    i = i - 1;
+  }
+  return p;
+}
+fn readable_exact_g(mut g: Graph, p: string) -> bool {
+  match g.probes.get("e:" + p) {
+    Option.Some(v) => {
+      return v;
+    },
+    Option.None => {},
+  }
+  let mut v = false;
+  match read_dir(dir_of(p)) {
+    Result.Ok(names) => {
+      let want = base_of(p);
+      let mut i: usize = 0;
+      while i < names.len() {
+        if names.get(i).get() == want {
+          v = true;
+        }
+        i = i + 1;
+      }
+    },
+    Result.Err(_) => {},
+  }
+  g.probes.put("e:" + p, v);
   return v;
 }
 // dir of a path — no trailing slash, "." for bare names
@@ -304,11 +353,12 @@ fn try_base(mut g: Graph, m: Module, segs: Vec[string], base: string, first: usi
   } else {
     bind_as = as_name;
   }
-  // the module file and the package facade
+  // the module file and the package facade (name-derived probes:
+  // the exact-case law)
   let mod_file = path_join(cur, last + ".rho");
   let mod_lib = path_join(path_join(cur, last), "lib.rho");
-  let has_file = readable_g(mut g, mod_file);
-  let has_pkg = readable_g(mut g, mod_lib);
+  let has_file = readable_exact_g(mut g, mod_file);
+  let has_pkg = readable_exact_g(mut g, mod_lib);
   if has_file && has_pkg {
     return Result.Err("ambiguous module '" + last + "': both '" + mod_file + "' and '" + mod_lib + "' match");
   }
@@ -332,7 +382,7 @@ fn try_base(mut g: Graph, m: Module, segs: Vec[string], base: string, first: usi
   }
   // an item (or reexport) of the package facade the path landed in
   let landed_lib = path_join(cur, "lib.rho");
-  if nsegs >= 2 && readable_g(mut g, landed_lib) {
+  if nsegs >= 2 && readable_exact_g(mut g, landed_lib) {
     let host = match load_module(mut g, landed_lib) {
       Result.Ok(t) => t,
       Result.Err(e) => {
@@ -366,7 +416,7 @@ fn try_base(mut g: Graph, m: Module, segs: Vec[string], base: string, first: usi
       j = j + 1;
     }
     let file_mod = path_join(parent, segs.get(nsegs - 2).get() + ".rho");
-    if readable_g(mut g, file_mod) {
+    if readable_exact_g(mut g, file_mod) {
       let landed = match load_module(mut g, file_mod) {
         Result.Ok(t) => t,
         Result.Err(e) => {
@@ -542,7 +592,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
       parent = path_join(parent, segs.get(j2).get());
       j2 = j2 + 1;
     }
-    let landed = upto >= 1 && readable_g(mut g, path_join(parent, segs.get(upto - 1).get() + ".rho"));
+    let landed = upto >= 1 && readable_exact_g(mut g, path_join(parent, segs.get(upto - 1).get() + ".rho"));
     if star {
       // pub use tools.*; — every public item of the landed module
       let mut sub: Option[Module] = Option.None;
@@ -553,7 +603,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
             return Result.Err(e);
           },
         });
-      } else if readable_g(mut g, path_join(prefix, "lib.rho")) {
+      } else if readable_exact_g(mut g, path_join(prefix, "lib.rho")) {
         sub = Option.Some(match load_module(mut g, path_join(prefix, "lib.rho")) {
           Result.Ok(t) => t,
           Result.Err(e) => {
@@ -610,7 +660,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
     // the module file, then the subpackage, then the package's item
     let mod_file = path_join(prefix, last + ".rho");
     let mod_lib = path_join(path_join(prefix, last), "lib.rho");
-    if readable_g(mut g, mod_file) {
+    if readable_exact_g(mut g, mod_file) {
       let tm = match load_module(mut g, mod_file) {
         Result.Ok(t) => t,
         Result.Err(e) => {
@@ -621,7 +671,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
       m.imports.put(bind_as, module_binding(bind_as, tm));
       return Result.Ok(true);
     }
-    if readable_g(mut g, mod_lib) {
+    if readable_exact_g(mut g, mod_lib) {
       let tm = match load_module(mut g, mod_lib) {
         Result.Ok(t) => t,
         Result.Err(e) => {
@@ -633,7 +683,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
       return Result.Ok(true);
     }
     let lib = path_join(prefix, "lib.rho");
-    if readable_g(mut g, lib) {
+    if readable_exact_g(mut g, lib) {
       let sub = match load_module(mut g, lib) {
         Result.Ok(t) => t,
         Result.Err(e) => {

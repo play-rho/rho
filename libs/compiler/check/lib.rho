@@ -72,6 +72,7 @@ pub use impls.drop_method_of;
 pub use impls.drop_impl_exists;
 pub use impls.is_drop_method;
 pub use impls.visible_impls;
+pub use impls.impls_of_module;
 pub use impls.impl_trait_method;
 pub use impls.impl_show_to_str;
 use tyutil;

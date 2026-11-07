@@ -1,0 +1,7 @@
+// the generic over the bound: its clone lowers HERE, at this
+// module's scope — the impl that answers greet at the call site
+// is not in this closure
+use greeter.Greeter;
+pub fn apply_greet[G: Greeter](g: G, who: string) -> i32 {
+  return g.greet(who);
+}
