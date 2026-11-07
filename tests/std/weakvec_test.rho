@@ -1,0 +1,62 @@
+// spec: W.weak shape (b)'s first half — WeakVec[T], the weak-view
+// container owning the compaction law (iteration drops dead entries;
+// no GC callback exists, so liveness compaction is the wrapper's own
+// iteration-time work). The storage is a Vec[weak[T]] (the element
+// kind rides the slice, never an Option payload — the enum-payload
+// law that made Map[weak,..] impossible as registered); reads answer
+// VIEWS (wrc-sound at every boundary — a returned Option[peek]
+// crosses fn boundaries without the +1 its type claims, the
+// peeked-Option ownership row registered beside this family), and
+// the consumer peeks inline and binds — the balanced form. The
+// drop counter pins the whole-program rc ledger: exactly ONE death
+// (the scoped target's), the survivors intact.
+// exit: 0
+// out: slots 3
+// out: live 2
+// out: weakvec ok a=1 b=2 drops=1
+use std.collections.WeakVec;
+struct Obs {
+  n: i32,
+}
+static mut drops: i32 = 0;
+impl Drop for Obs {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+fn seat_dead(mut wv: WeakVec[Obs]) {
+  let c = Obs { n: 3 };
+  wv.push(weak.from(c));
+}
+fn main() -> i32 {
+  let a = Obs { n: 1 };
+  let b = Obs { n: 2 };
+  let mut wv: WeakVec[Obs] = WeakVec.default();
+  wv.push(weak.from(a));
+  wv.push(weak.from(b));
+  seat_dead(mut wv);
+  printf("slots {}\n", wv.len());
+  let live = wv.compact();
+  if live != 2 {
+    return 1;
+  }
+  printf("live {}\n", live);
+  match wv.view(0).get() {
+    Option.Some(v) => {
+      if v.n != 1 {
+        return 2;
+      }
+    },
+    Option.None => {
+      return 3;
+    },
+  }
+  match wv.view(9).get() {
+    Option.Some(_) => {
+      return 4;
+    },
+    Option.None => {},
+  }
+  printf("weakvec ok a={} b={} drops={}\n", a.n, b.n, drops);
+  return 0;
+}

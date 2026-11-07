@@ -466,6 +466,40 @@ TODO items (in rough value order, none scheduled yet):
       discipline are ONE cut"). Both sides reverted green per
       the wall's own law; the accessor is the rung's simplest
       live probe and rides the checker-core rework's window.]
+      [SHAPE (b)'s FIRST HALF LANDED session 132 (2026-11-07,
+      later): WeakVec[T] on std.collections — the weak-view
+      container owning the compaction law (compact() rebuilds the
+      slots over the live views; len() is the storage truth;
+      view(i) answers the i-th LIVE VIEW; each() iterates the
+      compacted live set). THE SEATING LAW it landed with: the
+      accessor answers VIEWS, never peeked Options — a weak
+      return is wrc-sound at every fn boundary, while a RETURNED
+      Option[peek] crosses boundaries without the +1 its type
+      claims (THE PEEKED-OPTION OWNERSHIP ROW, registered with
+      this family, the read-arm's remaining law): a peeked
+      Option's payload is owned by NOBODY (k.weak_get retains
+      nothing — the consumer's keep seats it), so every
+      type-trusting lane over-releases one rc — the measured map,
+      both roads identical: the INLINE match-with-BINDER is the
+      one balanced consumer; the inline wildcard/named-let/
+      wildcard-match forms each over-release one rc per call;
+      ANY fn-RETURN of a peeked Option over-releases even for
+      binding callers (the death walks and the return lanes trust
+      the type). Values survive only by allocator luck (no churn
+      between the release and the read) — the premature-reclaim
+      class, trigger-narrow (a non-binding consumer of a .get()
+      result) but real. THE TWO FIX DIRECTIONS, for the owning
+      window: (a) RETAIN-AT-PEEP + the temp-walk completion (the
+      uniform ownership law — every enum-value temp death walks,
+      closing the tag-only consumer leak that rejected
+      retain-at-peek in W.0.2.3h's corpus; an S1.3-class emit
+      arc), or (b) ORIGIN-TRACKING (the peek flag on the call's
+      sem; the death/return lanes skip the payload release for
+      flagged temps — narrower, but checker-state-threaded).
+      Fixture: tests/std/weakvec_test (the whole-program rc
+      ledger pinned: exactly ONE death, the survivors intact,
+      both roads byte-agree) + the floor row. WeakMap[K,T] stays
+      registered behind (the parallel-storage twin).]
       [THE ACCESSOR HALF LANDED WHOLE session 132 (2026-11-07) —
       BEHIND THE RUNG-(3) IDENTITY LAW, which landed the same
       evening (the design row's pick (A), both roads, the record

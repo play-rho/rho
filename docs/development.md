@@ -1560,3 +1560,34 @@ rides when it lands.
 Witnesses: suite 501/501, selftest 2285/0, canary byte-identical,
 battery_front 54/54, battery_stmt 50/50, the self road green on
 every battery row.
+
+## Session 132 (2026-11-07, night cont.) — WeakVec lands + THE PEEKED-OPTION OWNERSHIP ROW (the read-arm's remaining law, measured on both roads)
+
+W.weak shape (b)'s first half: std.collections.WeakVec[T] — the
+weak-view container owning the compaction law (compact/len/view/
+each over a Vec[weak[T]] storage). The landing's own find, run
+to ground through a nine-probe bisection: **THE PEEKED-OPTION
+OWNERSHIP DEFECT** — k.weak_get retains nothing (the kernel's own
+law: "the consumer's keep owns it"), so an Option[Obs] produced
+by .get() claims an owned +1 its value never carried, and every
+type-trusting lane over-releases one rc. THE MEASURED MAP (m10's
+four-form battery, both roads identical): the INLINE
+match-with-BINDER is the one balanced consumer; the inline
+wildcard let / named let / wildcard match each over-release one
+rc per call; ANY fn-RETURN of a peeked Option over-releases even
+for binding callers. Values survive by allocator luck (no churn
+between the release and the read) — the premature-reclaim class,
+trigger-narrow but real, BOTH roads sharing the semantics (a
+spec-level ownership question, not a compiler divergence — the
+earlier "main is clean" readings were an illusion: main's temps
+die after the prints). THE SEATING LAW the container landed with:
+view(i) answers VIEWS (wrc-sound at every boundary); the consumer
+peeks inline and binds. The two fix directions registered in the
+phase row: (a) retain-at-peek + the temp-walk completion (the
+uniform law, S1.3-class) or (b) origin-tracking (the peek flag on
+the sem). Fixture: tests/std/weakvec_test (the whole-program rc
+ledger pinned: exactly one death, survivors intact, both roads)
++ the floor row.
+
+Witnesses: suite 502/502, canary byte-identical, battery_front
+54/54, battery_stmt 50/50.

@@ -600,3 +600,82 @@ pub fn ByteBuf.to_string(self) -> string {
   let its = self.items();
   return str_from_bytes(its, len(its) as i32);
 }
+
+// ---- WeakVec (W.weak shape (b)): the weak-view container owning the
+// compaction law ------------------------------------------------------------------
+//
+// The register's dedicated lifecycle family: iteration drops dead
+// entries (no GC callback exists — liveness compaction is the
+// wrapper's own iteration-time work). The storage is a Vec[weak[T]]
+// (legal: the element kind rides the slice, never an Option payload
+// — the enum-payload law that made Map[weak,..] impossible as
+// registered); reads go through get_weak's null-handle law, so a
+// dead view reads None and compact() rebuilds the slots over the
+// live views only.
+pub struct WeakVec[T] {
+  slots: Vec[weak[T]],
+}
+impl[T] Default for WeakVec[T] {
+  fn default() -> Self {
+    return WeakVec[T] { slots: Vec.default() };
+  }
+}
+pub fn WeakVec.push(mut self, w: weak[T]) {
+  self.slots.push(w);
+}
+// the compaction law: dead views drop HERE — the slot vector is
+// rebuilt over the live views and the answer is the live count
+pub fn WeakVec.compact(mut self) -> usize {
+  let mut live: Vec[weak[T]] = Vec.default();
+  let xs = self.slots.items();
+  let mut i: usize = 0;
+  while i < len(xs) {
+    match get_weak(self.slots, i).get() {
+      Option.Some(v) => {
+        // the binder is the peek's balanced consumer (the
+        // scrutinee seats the keep, the arm's exit releases it —
+        // the wildcard form reads the same but the death walk
+        // over-releases the never-retained payload, the
+        // peeked-Option row registered with this family)
+        live.push(xs[i]);
+      },
+      Option.None => {},
+    }
+    i = i + 1;
+  }
+  let n = live.len();
+  self.slots = live;
+  return n;
+}
+// the SLOT count (compaction is explicit; len is the storage truth)
+pub fn WeakVec.len(self) -> usize {
+  return self.slots.len();
+}
+// the i-th LIVE VIEW: compacts first, so indices are live-indices.
+// The accessor answers a VIEW, never a peeked Option — a weak
+// return is wrc-sound at every boundary (the read-arm's +1 is
+// real), while a returned Option[Option-carrying peek] crosses
+// fn boundaries without the +1 its type claims (the peeked-Option
+// ownership row registered with this family); the caller peeks
+// inline and binds — the balanced consumer
+pub fn WeakVec.view(mut self, i: usize) -> weak[T] {
+  let n = self.compact();
+  if i >= n {
+    return weak.none;
+  }
+  let xs = self.slots.items();
+  return xs[i];
+}
+pub fn WeakVec.each(mut self, f: fn(T)) {
+  let n = self.compact();
+  let mut i: usize = 0;
+  while i < n {
+    match self.slots.items()[i].get() {
+      Option.Some(v) => {
+        f(v);
+      },
+      Option.None => {},
+    }
+    i = i + 1;
+  }
+}
