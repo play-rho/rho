@@ -1,0 +1,9 @@
+// the instantiation site: item-imports the generic WITHOUT the
+// payload type — the clone re-check runs here (cur_mod), and the
+// body's Pair2 must resolve through the HOME's imports (the
+// carve law's type half)
+use a.pair_of;
+pub fn drive() -> i32 {
+  let p = pair_of(1, 2);
+  return p.fst + p.snd;
+}

@@ -25,6 +25,46 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 131 (2026-11-07): THE A-KNOT THREADING FLOWN — the parked exprty call-family seam landed with all three registered checker laws healed, each pinned out-of-tree, and the canary byte-identical through the whole change
+
+The next window executed the registered pick (session 130's
+second half): the call-family seam threaded so the family can
+split out of exprty at the next cut. The capability measured
+MINIMAL, not assumed: every one of the family's 67 `wlk` uses is
+a pure pass-through (51 to expr_ty_g, the rest to the inst
+bridge), zero direct stmt-seat calls — so WalkCore carries four
+seats (expr_ty_w + the three inst-bridge fns), not the parked
+design's pass-through set; the parked block_ty_w/fn_check_w
+seats measured empty. The comma law held exactly as registered
+(single capability, single bound). The other two registered laws
+turned out to be three defects stacked: (2) the lookup_type
+alt_home-imports rung, the type half — healed on both twins,
+pinned by tests/modsys/altty (RED pre-fix: 'Pair2' is not a
+struct type'); (3) the gparam-receiver dispatch root-caused to
+TWO layers — (a) the NESTED TEMPLATE law (an App targ carrying
+the caller's free variable counted as bound; pick_overload
+eagerly cloned inside the still-generic caller and the clone's
+stripped gparams tripped the method lane's refusal — healed on
+both lanes both compilers via ty_has_tvar/ty_has_var, pinned by
+tests/lang/nested_tpl_law_test, RED pre-fix with the registered
+refusal verbatim) and (b) the METHOD-LANE GRAFT (the facade's
+pre-order-DFS clone re-checks run before the impl's home-module
+impl-bodies pass grafts owner gparams, so the raw member bound
+without an instantiation seat and the emitter refused —
+pick_overload's §25 free-fn graft now has its method-lane twin
+with the receiver stamp; the self twin needs none, its lane
+already rides the owner's decl). Witnesses: the canary
+BYTE-IDENTICAL to the pin through the whole change — the split
+proof ran a laws-only tree against the pin (identical) and the
+full tree against the laws-only tree (identical): the threading
+is byte-neutral and no pin refresh rode the commit; suite
+493/493 with both new fixtures, typarity 188/188 (both fixtures
+riding the parity sweep), battery_stmt 50/50, battery_front
+54/54, selftest 2285/0, fmt fixpoint on every touched file. The
+split itself (the family file out of exprty, a pure move under
+the closure law) is the next commit's own row.
+
+
 ### Session 128 (2026-11-06, the repayment window): FOUR WALLS DOWN + THE GATE'S OWN CATCH — the file-size debt repaid to two measured knots, and a latent boot UB found, root-caused and lawed whole
 
 Opened with one uncommitted row (the out.txt manifest

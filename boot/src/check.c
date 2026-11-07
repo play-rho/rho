@@ -417,11 +417,25 @@ TypeSym *ck_lookup_type(Ck *c, Module *from, Sym name) {
     }
     // a monomorphized clone re-checks at the instantiation site,
     // which may not import the struct the clone's types name — the
-    // generic's home module (alt_home) still declares it
+    // generic's home module (alt_home) still declares it, and the
+    // home's IMPORTS answer too (the carve law's type half: a
+    // bound the body names through its own use block resolves at
+    // the clone re-check exactly as the home's own body resolved
+    // it — ck_resolve_path's imports rung, the type twin)
     if (c->alt_home && c->alt_home != from) {
         ModSyms *hs = ck_syms_of(c, c->alt_home);
         TypeSym *hts = hs ? map_get(hs->types, key) : NULL;
         if (hts) return hts;
+        Binding *hb = map_get(c->alt_home->imports, key);
+        if (hb && hb->kind == BIND_ITEM && hb->item
+            && (hb->item->kind == ND_STRUCT || hb->item->kind == ND_ENUM
+                || hb->item->kind == ND_TRAIT)) {
+            TypeSym *ts = arena_alloc(g_ar, sizeof *ts, 16);
+            memset(ts, 0, sizeof *ts);
+            ts->decl = hb->item;
+            ts->home = hb->home;
+            return ts;
+        }
     }
     // item-imported types (use other.Q;)
     if (from) {

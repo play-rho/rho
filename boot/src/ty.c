@@ -16,6 +16,34 @@ Ty *ty_shared(Ty *elem) { Ty *t = ty_new(TY_SHARED); t->u.elem = elem; return t;
 Ty *ty_atomic(Ty *elem) { Ty *t = ty_new(TY_ATOMIC); t->u.elem = elem; return t; }
 Ty *ty_var(Sym name)   { Ty *t = ty_new(TY_VAR);   t->u.var = name; return t; }
 
+// a free generic variable anywhere in the type (the top-level kind
+// checks at instantiation sites see only the head; an App argument
+// can carry the CALLER's own variable — pick_overload's template
+// pass-through law, nested)
+bool ty_has_tvar(const Ty *t) {
+    if (!t) return false;
+    switch (t->kind) {
+    case TY_VAR: return true;
+    case TY_APP:
+        for (usize i = 0; i < ALEN(t->u.app.args); i++)
+            if (ty_has_tvar(t->u.app.args[i])) return true;
+        return false;
+    case TY_SLICE: case TY_WEAK: case TY_PTR: case TY_SHARED:
+    case TY_ATOMIC:
+        return ty_has_tvar(t->u.elem);
+    case TY_FN: {
+        for (usize i = 0; i < ALEN(t->u.fn.params); i++)
+            if (ty_has_tvar(t->u.fn.params[i])) return true;
+        return ty_has_tvar(t->u.fn.ret);
+    }
+    case TY_TUPLE:
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++)
+            if (ty_has_tvar(t->u.tuple.elems[i])) return true;
+        return false;
+    default: return false;
+    }
+}
+
 Ty *ty_fn(Ty **params, Ty *ret) {
     Ty *t = ty_new(TY_FN);
     t->u.fn.params = params;

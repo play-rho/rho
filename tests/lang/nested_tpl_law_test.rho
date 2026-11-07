@@ -1,0 +1,34 @@
+// spec: the generics law (the NESTED template pass-through) — a
+// capability-typed callee (tvar param, trait bound) instantiated
+// with an App arg carrying the caller's own variable once
+// eagerly cloned AT THE TEMPLATE BODY: the clone re-checked with
+// the receiver App(Wrap[V]) still carrying the free variable, and
+// the method lane's generic-ctx guard (the clone has no gparams)
+// refused 'cannot infer the type argument(s) of Wrap.next'. The
+// law: at a template context an App targ carrying the caller's
+// variable passes through uncloned — the outer template's
+// concrete instantiation seats the instance.
+// exit: 0
+// out: 8
+pub trait Counter {
+  fn next(self) -> i32,
+}
+pub struct Wrap[T] {
+  pub it: T,
+}
+impl[T] Counter for Wrap[T] {
+  fn next(self) -> i32 {
+    return 8;
+  }
+}
+pub fn mid[U: Counter](w: U) -> i32 {
+  return w.next();
+}
+pub fn outer[V](v: V) -> i32 {
+  let w = Wrap { it: v };
+  return mid(w);
+}
+fn main() -> i32 {
+  printf("{}\n", outer(5));
+  return 0;
+}

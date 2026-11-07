@@ -201,6 +201,16 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
                 if (!tgs[g] || tgs[g]->kind == TY_VAR
                     || tgs[g]->kind == TY_ERR)
                     bound = false;
+            // the same law, NESTED: an App argument can carry the
+            // caller's own variable (ExprCore[W] inside a template
+            // body) — an eager clone would embed the free variable
+            // in the instance registry; at a template context it
+            // passes through uncloned like a bare tvar. Concrete
+            // contexts keep today's behavior (the guard order is
+            // the law)
+            if (bound && generic_ctx)
+                for (usize g = 0; g < ALEN(tgs); g++)
+                    if (ty_has_tvar(tgs[g])) { bound = false; break; }
             if (!bound && !generic_ctx) {
                 // §25 (W.0.3.0a): a self-less associated ctor takes
                 // its instance from the CONSUMER's want — the
@@ -1534,6 +1544,49 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                  ty_fmt(rt));
         return sem_set(e, ty_err())->ty;
     }
+    // §25's own graft, the method lane: an impl member's own [T]
+    // grafts in the impl-bodies pass of its HOME module — a
+    // consumer can check BEFORE that pass pins the node (the
+    // facade's clone re-checks run at the package root, pre-order
+    // DFS, before the impl's home module passes), so gparams sit
+    // empty, the receiver stamp is missing, and the raw member
+    // would bind without an instantiation seat. Graft the owner's
+    // declared gparams and stamp the receiver over fresh tvars —
+    // the later pass sees them seated and skips (idempotent, the
+    // free-fn lane's own law in pick_overload)
+    for (usize i = 0; i < n; i++) {
+        Node *fn = cands[i].fn;
+        if (ALEN(fn->u.fn.gparams) || !fn->u.fn.owner.id) continue;
+        TypeSym *ots = ck_lookup_type(c, c->cur_mod, fn->u.fn.owner);
+        if (!ots || ots->decl->kind != ND_STRUCT
+            || !ALEN(ots->decl->u.struct_.gparams))
+            continue;
+        Subst *osubs = NULL;
+        Ty **tinst = NULL;
+        for (usize g = 0; g < ALEN(ots->decl->u.struct_.gparams); g++) {
+            GParam gp = ots->decl->u.struct_.gparams[g];
+            Ty *tv = ty_var(gp.name);
+            Subst s = { gp.name, tv };
+            APUSH(osubs, s);
+            APUSH(tinst, tv);
+            APUSH(fn->u.fn.gparams, gp);
+        }
+        Subst sf = { SYM_NONE, ty_app(fn->u.fn.owner, tinst) };
+        APUSH(osubs, sf);
+        for (usize p = 0; p < ALEN(fn->u.fn.params); p++)
+            if (fn->u.fn.params[p].ty)
+                fn->u.fn.params[p].ty =
+                    ck_subst_ty(c, fn->u.fn.params[p].ty, osubs);
+        if (fn->u.fn.ret)
+            fn->u.fn.ret = ck_subst_ty(c, fn->u.fn.ret, osubs);
+        // the receiver stamp (the impl-bodies pass's own law): a
+        // NULL self type never unifies — the owner's instance over
+        // the fresh tvars is the seat the receiver binds against
+        if (ALEN(fn->u.fn.params)
+            && sym_eq(fn->u.fn.params[0].name, intern("self"))
+            && !fn->u.fn.params[0].ty)
+            fn->u.fn.params[0].ty = ty_app(fn->u.fn.owner, tinst);
+    }
     // methods: the receiver consumes the first parameter; on a
     // generic method (implicit owner-generics included) the receiver
     // unifies — its instance args bind the owner's variables
@@ -1601,6 +1654,14 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             if (!tgs[g] || tgs[g]->kind == TY_VAR
                 || tgs[g]->kind == TY_ERR)
                 bound = false;
+        // the fn path's NESTED template law, the method lane's own
+        // (the bounds-dispatch row): an App carrying the caller's
+        // variable (ExprCore[W].expr_ty_w inside a template body)
+        // passes through uncloned — the clone re-check of the outer
+        // template's concrete instantiation binds it
+        if (bound && generic_ctx)
+            for (usize g = 0; g < ALEN(tgs); g++)
+                if (ty_has_tvar(tgs[g])) { bound = false; break; }
         if (!bound && !generic_ctx) {
             diag_err(e->span, "cannot infer the type argument(s) of "
                      "'%s'", fn_display_name(mfn));

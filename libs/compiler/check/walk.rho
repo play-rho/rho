@@ -23,6 +23,8 @@ use fmtd;
 use ty;
 use ty.Ty;
 use modsys;
+use modsys.Module;
+use std.collections.Vec;
 use parse;
 use parse.Node;
 use prelude_text;
@@ -46,4 +48,17 @@ pub trait WalkExpr {
   fn expr_ty_w(self, mut ck: Ck, e: Node, want: Option[Ty]) -> Ty,
   fn match_ty_w(self, mut ck: Ck, e: Node, want: Option[Ty]) -> Ty,
   fn assign_check_w(self, mut ck: Ck, s: Node),
+}
+
+// the call family's capability (the A-knot threading, the same seam
+// shape): the family closes back into the expression core and the
+// instantiate bridge, and after its file splits out the module law
+// refuses the cycle — these seats are the back-edges it threads.
+// One capability, one bound: the generics comma separates bounds, so
+// a fn cannot carry two bounded gparams side by side.
+pub trait WalkCore {
+  fn expr_ty_w(self, mut ck: Ck, e: Node, want: Option[Ty]) -> Ty,
+  fn instantiate_w(self, mut ck: Ck, f: Node, home: Module, targs: []Ty) -> Node,
+  fn instantiate_method_g_w(self, mut ck: Ck, f: Node, home: Module, onames: Vec[string], targs: []Ty) -> Node,
+  fn mint_generic_show_w(self, mut ck: Ck, at: Ty),
 }

@@ -1,0 +1,6 @@
+// the generic's home: imports the payload type from the sibling
+use b.Pair2;
+pub fn pair_of[T](x: T, y: T) -> Pair2 {
+  let p = Pair2 { fst: 3, snd: 4 };
+  return p;
+}

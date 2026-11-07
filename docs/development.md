@@ -983,6 +983,61 @@ sibling-to-sibling fn import hit an unexercised loader path
 (exprty→walk works, but walk holds traits and the inst family
 holds generic fns — the discriminating axis is unmeasured).
 Both reverted green; the carve re-flies after the loader read.
+**THE A-KNOT THREADING FLOWN (session 131, 2026-11-07)**: the
+parked threading landed whole, and the three registered laws
+healed on the way — each with its own out-of-tree pin. THE SHAPE:
+`WalkCore` (walk.rho, beside the two standing traits) carries the
+four seats the family actually closes through, MEASURED not
+assumed — expr_ty_w (the expr back-edge x51), instantiate_w +
+instantiate_method_g_w + mint_generic_show_w (the inst bridge —
+the parked design's block_ty_w/fn_check_w pass-throughs measured
+EMPTY: every one of the family's 67 `wlk` uses is a pure
+pass-through to expr_ty_g or the bridge, zero direct stmt-seat
+calls, so the minimal trait is the lawful one). The real:
+`ExprCore[W: WalkStmt] { wlk: W }` in exprty — the adapter
+carrying the caller's wlk (no facade cycle); the five family fns
+take `[WC: WalkCore](.., wc: WC)`, the 51 back-edges ride
+`wc.expr_ty_w`, the five core call sites pass
+`ExprCore { wlk: wlk }`. THE THREE LAWS, healed: (1) THE COMMA
+LAW held as registered (single capability, single bound — the
+parse shape). (2) THE LOOKUP_TYPE ALT_HOME-IMPORTS RUNG, the type
+half — ck_lookup_type consulted the home's DECLS only, so the
+facade's clone re-check refused "bound 'WalkCore' is not a trait"
+at all five core sites; both twins (boot ck_lookup_type + the
+self lookup_type) now walk the home's IMPORTS after its decls —
+pinned by tests/modsys/altty (RED pre-fix: 'Pair2' is not a
+struct type). (3) THE GPARAM-RECEIVER DISPATCH — root-caused to
+TWO stacked defects, not one: (a) THE NESTED TEMPLATE LAW — a
+targ that is an App CARRYING the caller's free variable
+(ExprCore[W]) counted as bound, so pick_overload eagerly cloned
+the callee INSIDE the still-generic caller; the clone (gparams
+stripped, "the clone is concrete") then met the method lane's
+generic_ctx guard and refused "cannot infer the type
+argument(s)". The fn lane's own template law ("inside another
+generic's template body a tvar target passes through") now has
+its NESTED half on BOTH lanes (pick_overload + the method lane,
+boot; the free-fn and method gates, self) via ty_has_tvar/
+ty_has_var — pinned by tests/lang/nested_tpl_law_test (RED
+pre-fix, the registered refusal verbatim). (b) THE METHOD-LANE
+GRAFT — with (a) healed, the facade's family clones still bound
+their seat calls to the RAW impl members ("emit: callee
+'ExprCore.expr_ty_w' was not emitted"): the impl-bodies pass
+grafts owner gparams onto members in the impl's HOME module, but
+the facade (pre-order DFS, the package root) re-checks its Walk
+tie clones BEFORE exprty's pass runs — pick_overload's §25 graft
+(free-fn lane, the "consumer's impl body can check before that
+pass pins the node" law) now has its METHOD-LANE twin: graft the
+owner's declared gparams + the receiver stamp over fresh tvars,
+idempotent with the later pass; the self twin needs none (its
+method lane already rides the OWNER's decl for generic-ness, the
+§25 law's own shape). WITNESSES: the canary BYTE-IDENTICAL to
+the pin through the whole change (the split proof: laws-only
+tree == pin, full tree == laws-only — the threading is
+byte-neutral, no pin refresh), determinism twice, suite 493/493
+(both new fixtures in), typarity 188/188 (both fixtures riding
+the parity sweep), battery_stmt 50/50, battery_front 54/54,
+selftest 2285/0, fmt fixpoint over every touched file.
+
 **THE A-KNOT THREADING, MEASURED AND PARKED (session
 130's second half)**: the call-family seam (call_ty,
 variant_ctor_ty, intrinsic_ty, method_ty — the four fns, the

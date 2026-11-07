@@ -172,6 +172,7 @@ Ty *ty_tuple(Ty **elems);                 // W.0.2.3b; elems ≥1
 Ty *ty_array(Ty *elem, u32 n);            // W.0.2.3c; n ≥ 1 comptime
 Ty *ty_var(Sym name);
 Ty *ty_unit(void);                        // the shared TY_UNIT
+bool ty_has_tvar(const Ty *t);            // a free generic variable anywhere
 Ty *ty_err(void);                         // the shared TY_ERR
 
 bool ty_eq(Ty *a, Ty *b);                 // structural, recursive

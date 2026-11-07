@@ -615,3 +615,115 @@ pub fn ty_gparamize(t: Ty, gnames: Vec[string]) -> Ty {
     },
   }
 }
+// boot's ty_has_tvar twin: a free generic variable anywhere in the
+// type. The top-level Var checks at instantiation sites see only
+// the head; an App argument can carry the CALLER's own variable —
+// the template pass-through law's nested half (pick_overload and
+// the method lane, both compilers)
+pub fn ty_has_var(t: Ty) -> bool {
+  match t {
+    Ty.Var(n) => {
+      return true;
+    },
+    Ty.App(name, args) => {
+      let mut i: usize = 0;
+      while i < len(args) {
+        if ty_has_var(args[i]) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    Ty.Slice(els) => {
+      let mut i: usize = 0;
+      while i < len(els) {
+        if ty_has_var(els[i]) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    Ty.Weak(els) => {
+      let mut i: usize = 0;
+      while i < len(els) {
+        if ty_has_var(els[i]) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    Ty.Ptr(els) => {
+      let mut i: usize = 0;
+      while i < len(els) {
+        if ty_has_var(els[i]) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    Ty.Shared(els) => {
+      let mut i: usize = 0;
+      while i < len(els) {
+        if ty_has_var(els[i]) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    Ty.Atomic(els) => {
+      let mut i: usize = 0;
+      while i < len(els) {
+        if ty_has_var(els[i]) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    Ty.Fn(ps, rs) => {
+      let mut i: usize = 0;
+      while i < len(ps) {
+        if ty_has_var(ps[i]) {
+          return true;
+        }
+        i = i + 1;
+      }
+      let mut j: usize = 0;
+      while j < len(rs) {
+        if ty_has_var(rs[j]) {
+          return true;
+        }
+        j = j + 1;
+      }
+      return false;
+    },
+    Ty.Tuple(els) => {
+      let mut i: usize = 0;
+      while i < len(els) {
+        if ty_has_var(els[i]) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    Ty.Array(els, n) => {
+      let mut i: usize = 0;
+      while i < len(els) {
+        if ty_has_var(els[i]) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    _ => {
+      return false;
+    },
+  }
+}

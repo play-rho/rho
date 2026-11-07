@@ -366,6 +366,7 @@ ok   file:tests/lang/method_gparams_test.rho
 ok   file:tests/lang/mut_param_test.rho
 ok   file:tests/lang/mut_test.rho
 ok   file:tests/lang/nested_enum_pat_test.rho
+ok   file:tests/lang/nested_tpl_law_test.rho
 ok   file:tests/lang/ok_or_test.rho
 ok   file:tests/lang/option_test.rho
 ok   file:tests/lang/overload_test.rho
@@ -422,6 +423,7 @@ ok   file:tests/lang/weak_overwrite_test.rho
 ok   file:tests/lang/weak_pin_test.rho
 ok   file:tests/lang/weak_read_arm_test.rho
 ok   file:tests/lang/wide_enum_row_test.rho
+ok   file:tests/modsys/altty_test.rho
 ok   file:tests/modsys/candset_test.rho
 ok   file:tests/modsys/crossmod_fold_test.rho
 ok   file:tests/modsys/facade_selfuse_test.rho
@@ -489,4 +491,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-491/491 passed
+493/493 passed

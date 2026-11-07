@@ -1,0 +1,6 @@
+// the type the generic's body names through ITS OWN use block —
+// never imported by the instantiation site
+pub struct Pair2 {
+  pub fst: i32,
+  pub snd: i32,
+}

@@ -1,0 +1,15 @@
+// spec: module-system §2 × the generics law (the alt_home
+// IMPORTS rung, the type half) — a clone re-check (cur_mod at the
+// instantiation site, alt_home at the generic's home) once
+// resolved the body's TYPES through the home's DECLS only: a type
+// the home IMPORTS (Pair2 via a's own use block) refused 'unknown
+// type' from the site's scope. The rung: the home's imports
+// answer too — the name resolves exactly as the home's own body
+// resolved it.
+// exit: 0
+// out: 7
+use altty;
+fn main() -> i32 {
+  printf("{}\n", altty.drive());
+  return 0;
+}
