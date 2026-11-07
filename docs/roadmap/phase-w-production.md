@@ -480,6 +480,64 @@ TODO items (in rough value order, none scheduled yet):
       re-seat after remove.]
   [THE VAR-NESTED WALL, MAPPED (session 114) and BROKEN (sessions 125-132, the ladder landed rung by rung) — the full map and every rung record moved VERBATIM to the rung-3 records archive ([2026-11-06--11-08-rung3-records.md](../status-log/2026-11-06--11-08-rung3-records.md)).]
   [THE RUNG-(3) DESIGN ROW (2026-11-06, docs-first) — RESOLVED 2026-11-07 (session 132): pick (A), alpha-renaming at instantiation under fresh names, LANDED WHOLE both roads; the design row, both candidates, and the landing record moved VERBATIM to the rung-3 records archive ([2026-11-06--11-08-rung3-records.md](../status-log/2026-11-06--11-08-rung3-records.md)). THE LANDED LAW: a callee tvars enter every unify dance under fresh names (#T<n>/#O<n>); the projection law keeps fresh spellings inside the seam; the acceptance answered by construction — both registered failure modes green with no deref/occurs patch.]
+- [ ] **W.paystamp (0.3.x, parity) — THE PAYLOAD-STAMP LAW**: the
+  shadow-home law's registered find (session 133, docs-first):
+  the CONSUMER-side direct field read `p.x` on a value whose type
+  crossed a signature is STAMP-CORRECT on boot (boot's Ty carries
+  the resolved decl — `t->u.app.decl`, stamped where the
+  annotation was resolved, `ty_eq` never reads it) but
+  NAME-RESOLVED on self (the self Ty carries no decl —
+  `lookup_type_closure`'s own law), so a site-declared same-named
+  type STEALS the read: `mkpt2()` returns the home's
+  `Pt { x: i32 = 7 }`, the site declares `Pt { x: bool }`, and
+  `p.x` prints `true` on self, `7` on boot — silent miscompile
+  class, PRE-EXISTING at HEAD (non-generic, proven with the tree
+  stashed), invisible until the shadow fixture named the type.
+  The layout half is worse: the site's `{ x: bool, y: i64 }` laid
+  over the home's one-field struct reads past the payload. THE
+  DESIGN (the registered question answered — a decl seat on
+  self's Ty, or the payload consumer threading the declaring
+  home): **a stamp seat on `Ty.App` carrying the DECLARING
+  MODULE'S PATH** (a string, `""` = unstamped), not a Node/Module
+  seat — `ty` sits beneath `parse` (parse imports ty; the model
+  lives there so neither imports the other), so the seat must be
+  bottom-layer; the path recovers the TypeSym through the home's
+  own scope, which is exactly what boot's decl stamp answers. The
+  WRITER rides the syms build's second pass (every fn's params +
+  ret, struct fields, enum variant payloads, const/static/extern
+  annotations, impl methods, trait members — each annotation App
+  re-resolved at the DECLARING module's scope, stamped only on
+  resolve success): syms build unconditionally (they are the
+  name-resolution substrate), so cached-skip modules carry their
+  stamps in every road — live, replay, and lowering never
+  diverge. THE READERS (boot's resolution law, emit.c's own
+  order): every decl-sensitive consumer consults the stamp FIRST
+  — the check field-read lane (exprty's `lookup_type_closure`
+  seat) and the lowering's `layout_for` — then today's
+  name ladder as the fallback (unstamped Tys behave exactly as
+  today; `same()`/`render`/the serialized forms ignore the seat,
+  so the wire schema and every equality law are untouched). THE
+  CUTS: (1) the mechanical seat — `App(string, []Ty, string)`,
+  every construction sites `""`, every pattern a wildcard, the
+  compiler's own exhaustiveness the guide; byte-identity the
+  witness (no reader exists yet). (2) THE STAMP LAW — the writer
+  + both readers + the shadow tree's payload rows END-TO-END:
+  `p.x` answers `7` on BOTH roads (the generic clone's and the
+  non-generic twin's), the site-only field name REFUSES with
+  boot's exact text (`'Pt' has no field 'y'` — boot already
+  refuses; self's steal lane dies), the store lane
+  (`p.x = v` through `layout_for`) rides the same consult.
+  (3) the consumer audit — the pattern lane on signature-crossed
+  values, the enum unit-variant path lanes (lowidx/lowcall/
+  tymap's name lookups), any other decl-sensitive seat the audit
+  finds (each registered or fixed in the cut that finds it), the
+  edge battery (a site shadowing a payload type whose field
+  ORDER differs — the offset law, not just the width law), and
+  the row's records to the log. Acceptance: the shadow fixture's
+  payload rows green on both roads; the layout-confusion repro
+  refuses on self as boot does; canaries byte-identical (the
+  stamp moves no emission in a non-shadowed tree — resolution
+  picks the same decl the import/closure ladder picked).
 - [ ] **W.ffi-native (0.4.0, rides W.register's #[repr(C)]) — THE
   NATIVE C-ABI LANE**: W.R10 landed the wasm road's host FFI; the
   native road has none. Rides `#[repr(C)]` (already ordered in
