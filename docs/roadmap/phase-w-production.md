@@ -480,8 +480,32 @@ TODO items (in rough value order, none scheduled yet):
       re-seat after remove.]
   [THE VAR-NESTED WALL, MAPPED (session 114) and BROKEN (sessions 125-132, the ladder landed rung by rung) — the full map and every rung record moved VERBATIM to the rung-3 records archive ([2026-11-06--11-08-rung3-records.md](../status-log/2026-11-06--11-08-rung3-records.md)).]
   [THE RUNG-(3) DESIGN ROW (2026-11-06, docs-first) — RESOLVED 2026-11-07 (session 132): pick (A), alpha-renaming at instantiation under fresh names, LANDED WHOLE both roads; the design row, both candidates, and the landing record moved VERBATIM to the rung-3 records archive ([2026-11-06--11-08-rung3-records.md](../status-log/2026-11-06--11-08-rung3-records.md)). THE LANDED LAW: a callee tvars enter every unify dance under fresh names (#T<n>/#O<n>); the projection law keeps fresh spellings inside the seam; the acceptance answered by construction — both registered failure modes green with no deref/occurs patch.]
-- [ ] **W.paystamp (0.3.x, parity) — THE PAYLOAD-STAMP LAW**: the
-  shadow-home law's registered find (session 133, docs-first):
+- [x] **W.paystamp (0.3.x, parity) — THE PAYLOAD-STAMP LAW**: LANDED
+  2026-11-08 (session 134, three cuts + the docs row): Ty.App
+  gains the declaring-path stamp seat (CUT 1, the mechanical
+  wave — 126 sites compiler-guided, canary pinned), the syms
+  build's second pass stamps every declaration signature at its
+  home while the check field-read lane and the lowering's
+  layout_for consult the stamp first (CUT 2 — the registered
+  miscompile dies: `p.x` answers 7 on both roads, the
+  layout-confusion variant refuses with boot's exact text, the
+  store rides the same consult), and the consumer audit closes
+  by measurement (CUT 3: the METHOD lane refuses loudly on both
+  roads — ambiguous + the operator-trait home law; the STRUCT and
+  ENUM PATTERN lanes name-resolve IDENTICALLY on both roads — a
+  shared design law, patterns name types at the consumer like
+  literals, registered as the row's design note; the
+  same-variant-names-different-payload-widths gray zone agrees
+  byte-for-byte; the offset-law rows — the site's x at a
+  non-zero offset — pin the layout, not just the width). The
+  full CUT records live in the session log (session 134). The
+  registered design note stands: the pattern lane's
+  name-resolution is a language-design question, not a parity
+  gap — both roads agree, and any future stamp-first pattern law
+  is its own row.
+  [the original registration — the find, the design pick, the
+  cuts — preserved verbatim below:]
+  the shadow-home law's registered find (session 133, docs-first):
   the CONSUMER-side direct field read `p.x` on a value whose type
   crossed a signature is STAMP-CORRECT on boot (boot's Ty carries
   the resolved decl — `t->u.app.decl`, stamped where the

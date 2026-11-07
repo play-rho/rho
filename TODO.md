@@ -121,14 +121,17 @@ the landed slices — lives in the phase file; this is the map onto them.
       windows; the standing battery rows carry the weak-aware
       non-regression continuously).
       → the Phase W file
-- [ ] **W.paystamp (0.3.x, parity)** — the payload-stamp law: a
-      consumer-side field read on a signature-crossed type is
+- [x] **W.paystamp (0.3.x, parity)** — the payload-stamp law:
+      a consumer-side field read on a signature-crossed type is
       stamp-correct on boot, name-resolved on self (a
       site-declared same-named type steals the read — silent
       miscompile class, registered by the shadow-home law's
-      fixture, session 133). `Ty.App` gains a declaring-path
-      stamp seat written at the syms build; decl-sensitive
+      fixture, session 133). `Ty.App` gained a declaring-path
+      stamp seat written at the syms build; the decl-sensitive
       consumers consult it first (boot's resolution law).
+      LANDED 2026-11-08 (session 134, whole: the mechanical seat,
+      the stamp law — writer + both readers, the consumer audit
+      closed by measurement, the offset-law rows).
       → the Phase W file
 - [ ] **W.ffi-native (0.4.0)** — the native C-ABI lane riding
       W.register's `#[repr(C)]`: dlopen seats, `extern "C"`, varargs

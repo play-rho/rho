@@ -627,3 +627,58 @@ soft boundary (1413 -> 506; the landed records verbatim into the
 weak-cut archive and the new rung3 records archive, one pointer
 per block). Also this window: lowixe's tier-B fmt tail healed
 and the vtag re-keyed (16201949676245394578).
+
+
+### Session 134 (2026-11-08, early): W.paystamp LANDED WHOLE — the payload-stamp law, both roads
+
+Session 133's registered find, closed in one arc (the docs row
+first, then three cuts): Ty.App gained the DECLARING-PATH stamp
+seat — App(string, []Ty, string), '' = unstamped — the
+layering-law mirror of boot's t->u.app.decl (ty sits beneath
+parse; a Node/Module seat would invert the layering, the path
+string recovers the TypeSym through the home's own scope).
+CUT 1 (6058a46): the mechanical wave, 126 sites (112 in the
+compiler graph driven by the compiler's own arity errors, 14 in
+the standalone battery drivers the zz_selfcli check never sees);
+same()'s App arm ignores the seat (boot's ty_eq law), the wire
+forms never read it. CUT 2: THE WRITER rides the syms build's
+second pass (syms build in EVERY road — fresh, cached, replay,
+lowering — so fn_type_of always sees stamps; a check-phase-only
+writer would go stale on a cache hit) resolving every
+declaration signature's App names at the DECLARING module's own
+scope (decls, item imports, prelude — never alt_home, never the
+graph ladder); THE SUBSTITUTION LAW threads the stamp through
+ty_gsub/ty_self_subst/ty_gparamize/ty_gparamize_fresh; THE
+READERS (boot's resolution-law order) consult stamped_ts first
+in the check field-read lane (field_ts_ty, both arms one body)
+and the lowering's layout_for (layout_ts). The registered
+miscompile DIES: p.x answers 7 on both roads (was true on
+self), the layout-confusion variant (site {x: bool, y: i64}
+over the home's one-field struct) REFUSES with boot's exact
+text, the store lane rides the same consult. CUT 3: the audit
+closed BY MEASUREMENT — the METHOD lane refuses loudly on both
+roads (ambiguous + the operator-trait home law), the STRUCT and
+ENUM PATTERN lanes name-resolve IDENTICALLY on both roads (a
+shared design law — patterns name types at the consumer like
+literals; registered as the row's design note, any future
+stamp-first pattern law is its own row), the enum gray zone
+(same variant names, different payload widths) agrees
+byte-for-byte; the site's Pt gained a leading pad field so the
+payload rows pin the OFFSET law, not just the width. FIXTURES:
+shadow_test's payload rows (7 7 9 9 — the generic clone's and
+non-generic twin's direct reads, the store, getx agreement) +
+the refusal fixture shadow_payload_refuse_test.rho (beside the
+shadow tree — module paths are directory-relative, tests/diag
+cannot reach it) + typarity.sh's general expect-exclusion law
+(a refusal fixture refuses by design, no tree to dump; session
+131i's directory form was the special case). Witnesses: suite
+507/507, modsys 12/12, diag 231/231, selftest 2285/0, typarity
+190/190 byte-identical, BOTH canaries byte-identical through
+every cut (the pin held through writer, readers, and both
+re-keys), fmt fixpoint on every touched file, the batteries
+whole at gate fuel (front 54/54, stmt 50/50, ir 14/14, irgen
+7/7, irser 9/9, wasm 15/15, wasm_v2 12/12, native 36/36,
+ckcache 17/17 — the replay agrees with the live stamps, macho
+30/30, selfrun 29/29, kernel 2/2, inc 11/11 over the re-keyed
+tag 7067084216767067028), the floor re-host green on both new
+rows.

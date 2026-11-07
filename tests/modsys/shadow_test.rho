@@ -32,6 +32,7 @@ use shadow.use_fnval;
 use shadow.call_pickone;
 use shaux;
 pub struct Pt {
+  pub pad: bool,
   pub x: bool,
 }
 pub fn seven() -> i32 {

@@ -1724,3 +1724,49 @@ threads artifact BYTE-IDENTICAL pre/post carve (the stash A/B —
 the pure-move proof on the exact carved surface), selftest
 2285/0, suite 506/506, battery_wasm 15/15 + wasm_v2 12/12 (the
 h4 concurrent rows) + native 36/36, the threads suite 3/3.
+
+## Session 134 (2026-11-08) — W.paystamp LANDED WHOLE: the payload-stamp law on Ty.App, both roads
+
+The arc in one law: a signature's named types carry their
+DECLARING home across every module boundary, and the
+decl-sensitive consumers (the field read, the layout) consult
+that home before the consumer's own scope — boot's own
+resolution law (check.c's stamp, emit.c's consult order), which
+self never had. The seat: App(string, []Ty, string) — the third
+seat the declaring module's PATH, '' unstamped (ty sits beneath
+parse; a Node/Module seat would invert the layering the model's
+own header states). The writer rides the syms build (it runs in
+every road — the cache-skip module still stamps, the replay
+agrees with the live check, the lowering's re-walk sees them);
+the reader is stamped_ts (the home's own rungs, never alt_home)
+consulted FIRST in the check field-read lane and the lowering's
+layout_for. The name-preserving rebuilders thread the stamp
+(ty_gsub's bare-App no-op always returned t — that path was
+never broken).
+
+THE AUDIT'S MEASURES (what did NOT need the law): the METHOD
+lane refuses loudly on both roads (boot's "ambiguous method
+call" + the operator-trait home law — the steal class cannot
+form silently); the STRUCT and ENUM PATTERN lanes name-resolve
+IDENTICALLY on both roads (the site's same-named type binds the
+pattern's fields on BOOT too — a shared design law, patterns
+name types at the consumer like literals; registered as the
+row's design note); the enum gray zone (same variant names,
+different payload widths — both print b 41) agrees. The
+registered design note: any future stamp-first pattern law is
+its own row, not this one's scope.
+
+THE ENGINEERING NOTE for future mechanical waves: the compiler's
+own arity errors drive the whole fix (a paren-matching fixer
+over the flagged occurrences only — never an unflagged line),
+but the zz_selfcli check graph does NOT cover the standalone
+test drivers (the battery files construct Ty.App 14 times) — a
+whole-tree syntactic sweep (top-level comma count) is the
+complement; and the wave's own gap found the batteries red on
+their first flight (0/54, 0/17 — the compile refused before any
+block ran).
+
+Witnesses: suite 507/507, selftest 2285/0, typarity 190/190,
+BOTH canaries byte-identical through every cut, the batteries
+whole at gate fuel, inc 11/11 over the re-keyed tag
+7067084216767067028, the floor re-host green on both new rows.
