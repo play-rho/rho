@@ -306,4 +306,5 @@ pub trait LowExprCore {
   fn low_expr_w(self, mut lw: Lower, e: Node, want: Option[Ty]) -> Val,
   fn low_block_value_w(self, mut lw: Lower, b: Node, want: Option[Ty]) -> Val,
   fn low_variant_ctor_w(self, mut lw: Lower, decl: Node, e: ELay, vname: string, args: Vec[Node], arg_names: Vec[string]) -> Val,
+  fn pop_scope_effects_w(self, mut lw: Lower),
 }

@@ -25,6 +25,18 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 131f (2026-11-07): THE LOWER KNOT'S FOURTH CUT — the value family lands in ir/lowval.rho
+
+Nine fns, 1,328 lines (the field/struct lanes, the operator
+lanes with low_impl_lt, the closure pair); lower.rho 3,789 ->
+2,473. LowExprCore gained its fourth seat (pop_scope_effects_w —
+the closure pair's scope exit). The cut's own find, THE
+RECEIVER-NAME LAW: the closure pair calls through its own state
+copy (lw2) — the rewrite patterns now thread whatever receiver
+the body holds. Witnesses: canary byte-identical, suite 493/493,
+typarity 188/188, batteries 50/50 + 54/54, selftest 2285/0.
+
+
 ### Session 131e (2026-11-07): THE LOWER KNOT'S THIRD CUT — the call/intrinsic family lands in lowcall.rho + lowintr.rho
 
 Twelve fns, 2,244 lines, in two files (lowcall.rho 1,703 —
