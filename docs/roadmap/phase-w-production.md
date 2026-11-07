@@ -499,7 +499,24 @@ TODO items (in rough value order, none scheduled yet):
       Fixture: tests/std/weakvec_test (the whole-program rc
       ledger pinned: exactly ONE death, the survivors intact,
       both roads byte-agree) + the floor row. WeakMap[K,T] stays
-      registered behind (the parallel-storage twin).]
+      registered behind (the parallel-storage twin).
+      [THE FIRST FLIGHT'S DATA (session 132's window tail,
+      reverted green): direction (a) is VIABLE and measured — the
+      kernel change ALONE (retain-on-Some in build_weak_get, the
+      if-result ref lane replacing the select) balances ALL FOUR
+      consumer forms (the m10 battery: wildcard/named/wildcard-
+      match/binder all clean, drops=0); the second seat — retiring
+      emit_match's peek_keep so the generic managed-enum park owns
+      the scrutinee's death — CORRUPTS the match-binder arm reads
+      (r=16, the recycled-bytes signature: the park's release
+      fires before the arm binder's read on the return path — the
+      whole weak fixture family reads 16). THE REMAINING SEAT:
+      the park's liveness window vs the arm binder's read window
+      (the S1.3 arm-conversion lane) — the flight wants the park
+      to hold through the arm's value evaluation. A two-seat
+      flight: kernel retain + the park-window fix; the re-pin wave
+      (both canaries, the weak fixtures' .wat/bump pins) rides the
+      landing.]
       [THE ACCESSOR HALF LANDED WHOLE session 132 (2026-11-07) —
       BEHIND THE RUNG-(3) IDENTITY LAW, which landed the same
       evening (the design row's pick (A), both roads, the record
