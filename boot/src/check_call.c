@@ -331,7 +331,12 @@ static Ty *check_variant_ctor(Ck *c, Node *e, Sem *vs, Ty *want) {
                          sym_str(en->u.enum_.name));
                 return sem_set(e, ty_err())->ty;
             }
-            subs = ck_tvar_subst(c, gps);
+            // the variable-identity seam (rung (3)): the variant's
+            // payload tvars unify under fresh names — a payload
+            // expression's caller-side tvar sharing the declared
+            // spelling must not alias it
+            Subst *ren = NULL, *back = NULL;
+            ck_fresh_subst(c, gps, &ren, &subs, &back);
             bool bound_all = true;
             for (usize i = 0; i < nargs; i++) {
                 Ty *pt = v->form == 1 ? v->tuple_tys[i] : NULL;
@@ -344,14 +349,14 @@ static Ty *check_variant_ctor(Ck *c, Node *e, Sem *vs, Ty *want) {
                     if (!hit) continue;
                     pt = hit->ty;
                 }
-                Ty *pt_sub = ck_subst_ty(c, pt, subs);
+                Ty *pt_sub = ck_subst_ty(c, ck_subst_ty(c, pt, ren), subs);
                 Ty *t = ck_expr(c, args[i], NULL);
                 if (!ck_unify(pt_sub, t, &subs)) bound_all = false;
             }
             for (usize g = 0; g < ALEN(gps); g++) {
                 bool bound = false;
                 for (usize k = 0; k < ALEN(subs); k++)
-                    if (sym_eq(subs[k].name, gps[g].name)
+                    if (sym_eq(subs[k].name, ren[g].to->u.var)
                         && subs[k].to->kind != TY_VAR)
                         bound = true;
                 if (!bound) bound_all = false;
@@ -362,7 +367,16 @@ static Ty *check_variant_ctor(Ck *c, Node *e, Sem *vs, Ty *want) {
                          sym_str(en->u.enum_.name));
                 return sem_set(e, ty_err())->ty;
             }
-            Ty **targs = subst_targets2(c, gps, subs);
+            Ty **targs = subst_targets_fresh(c, gps, ren, subs, back);
+            // the payload checks below substitute through the
+            // DECLARED-keyed projection of the seam (targs in
+            // declaration order; open positions are the declared
+            // tvars — the pre-identity representation)
+            subs = NULL;
+            for (usize g = 0; g < ALEN(gps); g++) {
+                Subst s2 = { gps[g].name, targs[g] };
+                APUSH(subs, s2);
+            }
             retty = ty_app(en->u.enum_.name, targs);
         } else {
             for (usize i = 0; i < ALEN(gps); i++) {

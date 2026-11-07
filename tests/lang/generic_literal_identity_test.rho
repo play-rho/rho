@@ -1,0 +1,42 @@
+// spec: the variable-identity law at the aggregate-literal seams
+// (the rung-(3) row) — an enum payload and a struct field unify
+// the AGGREGATE's tvars against CALLER-side types inside a generic
+// body, and the caller's own gparam carries the same spelling
+// ('T' here on both sides). Under name-keying these lanes passed
+// by name coincidence (the entry read 'open' because both sides
+// spell 'T'); under the seam's fresh names the binding is real
+// and the same programs stay green BY LAW — Pair's field 'a'
+// binds the aggregate's T := Vec[T] and field 'b' must then read
+// the binding (a bare T accepted, a mismatched weak[T] would
+// refuse — the diag side of the same law).
+// exit: 0
+// out: pair 2 7
+// out: open 9
+use std.collections.Vec;
+enum Cell[T] {
+  Open(T),
+}
+struct Pair[T] {
+  a: Vec[T],
+  b: i32,
+}
+fn mk[T](t: T) -> Pair[T] {
+  let mut xs: Vec[T] = Vec.default();
+  xs.push(t);
+  xs.push(t);
+  return Pair { a: xs, b: 7 };
+}
+fn wrap[T](t: T) -> Cell[T] {
+  return Cell.Open(t);
+}
+fn main() -> i32 {
+  let p = mk(5);
+  printf("pair {} {}\n", p.a.len(), p.b);
+  match wrap(9) {
+    Cell.Open(n) => {
+      printf("open {}\n", n);
+      return 0;
+    },
+  }
+  return 1;
+}

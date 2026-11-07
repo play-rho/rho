@@ -272,6 +272,7 @@ ok   file:tests/diag/vec_nonshow_test.rho
 ok   file:tests/diag/weak_from_i32_test.rho
 ok   file:tests/diag/weak_none_no_want_test.rho
 ok   file:tests/diag/weak_none_wrong_want_test.rho
+ok   file:tests/diag/weak_push_bare_test.rho
 ok   file:tests/diag/while_cond_bool_test.rho
 ok   file:tests/eq/enum_impl_test.rho
 ok   file:tests/eq/enum_str_payload_test.rho
@@ -335,6 +336,7 @@ ok   file:tests/lang/for_range_adapt_test.rho
 ok   file:tests/lang/for_range_default_test.rho
 ok   file:tests/lang/for_test.rho
 ok   file:tests/lang/generic_annotation_test.rho
+ok   file:tests/lang/generic_literal_identity_test.rho
 ok   file:tests/lang/generic_trait_test.rho
 ok   file:tests/lang/generics_test.rho
 ok   file:tests/lang/have_threads_gate_test.rho
@@ -416,6 +418,7 @@ ok   file:tests/lang/weak_during_drop_test.rho
 ok   file:tests/lang/weak_elem_overwrite_test.rho
 ok   file:tests/lang/weak_elem_stride_test.rho
 ok   file:tests/lang/weak_from_generic_test.rho
+ok   file:tests/lang/weak_generic_push_test.rho
 ok   file:tests/lang/weak_keep_exit_test.rho
 ok   file:tests/lang/weak_linger_test.rho
 ok   file:tests/lang/weak_none_aggregate_test.rho
@@ -492,4 +495,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-494/494 passed
+497/497 passed

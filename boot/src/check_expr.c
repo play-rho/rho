@@ -1796,20 +1796,24 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
                 ck_record_struct_inst(c, st, lit);
                 return sem_set(e, lit)->ty;
             }
-            Subst *subs = ck_tvar_subst(c, st->u.struct_.gparams);
+            // the variable-identity seam (rung (3)): the literal's
+            // field tvars unify under fresh names
+            Subst *ren = NULL, *subs = NULL, *back = NULL;
+            ck_fresh_subst(c, st->u.struct_.gparams, &ren, &subs, &back);
             for (usize i = 0; i < ALEN(e->u.agg.fvals); i++) {
                 Field *hit = NULL;
                 for (usize k = 0; k < ALEN(st->u.struct_.fields); k++)
                     if (sym_eq(st->u.struct_.fields[k].name, e->u.agg.fnames[i]))
                         hit = &st->u.struct_.fields[k];
                 if (!hit) continue;
-                Ty *want = ck_subst_ty(c, hit->ty, subs);
+                Ty *want = ck_subst_ty(c, ck_subst_ty(c, hit->ty, ren),
+                                       subs);
                 Sem *fs = sem_of(e->u.agg.fvals[i]);
                 if (want) ck_unify(want, fs->ty, &subs);
             }
             Ty *lit = ty_app(st->u.struct_.name,
-                             subst_targets2(c, st->u.struct_.gparams,
-                                            subs));
+                             subst_targets_fresh(c, st->u.struct_.gparams,
+                                                 ren, subs, back));
             ck_record_struct_inst(c, st, lit);
             return sem_set(e, lit)->ty;
         }
