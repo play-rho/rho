@@ -774,3 +774,42 @@ pair, lldb seat). The window's register: W.paystamp LANDED
 WHOLE, two rows flipped on verified acceptance, three tool laws
 (typarity's expect-exclusion, the gate legs 5+8's own, the
 manifest regeneration), and the perf shelf measured empty.
+
+
+### Session 134 (cont.): THE PARKING LAW'S BLOCKER FOUND — the wasmtime-lane child build refuses the self tree's own check, instrumented to the chimera-params class
+
+The toolchain-parking law demanded a parked child after this
+window's source-changing landings; the wasmtime lane (the
+sandbox method: /tmp copies of libs+std, own build/selfcli.txt,
+wasmtime --dir ., boot-built self.wasm driving the
+native-mac-arm64 build) REFUSES: "check: unknown type 'GInst'"
+— PRE-EXISTING at 7040faf (the whole session's landings reproof
+innocent: the same refusal on the pre-session tree), invisible
+to every standing witness (no gate leg compiles the self tree
+through the self checker — leg 15 skips without a parked child,
+and the child is what's broken: the loop the parking law
+exists to break). THE INSTRUMENT (sandbox-only probes,
+eprintf in the disposable tree copies): the refusal is
+ty_validate at the fn-check PARAM loop; fmt_hole's params are
+PERFECT at the syms build and at fn_check_g's entry, and the
+CLONE fmt_hole$LowCore (the unit adapter's instantiation,
+lower.rho) validates a CHIMERA bucket — u32,u32,u32,Val,Node,
+usize,Node,usize,GInst,Val: params from SEVERAL fns mixed in
+one walk, ten for a six-param fn; the ORIGINAL's own param loop
+then sees a corrupted slot moments after its entry dump showed
+six perfect params — mutation DURING the interleaved walk. The
+GInst carrier is a PIN (stmtty's let-pin writes the inferred
+type into s.ty_ann; a later walk re-validates it as an
+annotation at its own module's scope — session 130's
+REGISTERED layer 4, "cross-package signature-carried type
+validation at the checker", exactly). The refusal NAME varies
+with the entry (Vec under lib.rho's entry, GInst under
+zz_selfcli's) — an order-dependent shared-mutation, the
+registered A-class's own signature. THE BISECT vehicle
+(/tmp/psg/bisect_child.sh: worktree → make → boot builds
+self.wasm → sandbox copies → wasmtime build → grep) validates
+GOOD at c61f27f (the ring close, 9.9MB child) and at 3854366;
+the full bisect c61f27f..7040faf is in flight at this entry —
+the breaking commit lands in the next entry. THE RIDERS BLOCKED
+with it: the child park, gate legs 15/15b, childcanary, and
+W.rm's two live-E2E seats all wait on the heal.
