@@ -1001,12 +1001,17 @@ void ck_note_capture(Ck *c, Local *loc, Span sp) {
 Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at, Ty *want) {
     if (!ALEN(fn->u.fn.gparams)) return ret;
     // recover the bindings by unifying the template params against
-    // the recorded argument types at this site
-    Subst *subs = ck_tvar_subst(c, fn->u.fn.gparams);
+    // the recorded argument types at this site — under the seam's
+    // FRESH tvar names (the variable-identity law, rung (3)): the
+    // recorded sems carry the CALLER's types, and a caller tvar
+    // sharing the callee's declared spelling must not alias it
+    Subst *ren = NULL, *subs = NULL, *back = NULL;
+    ck_fresh_subst(c, fn->u.fn.gparams, &ren, &subs, &back);
     if (at->kind == ND_METHOD && ALEN(fn->u.fn.params)) {
         // the receiver carries the owner's bindings — an arity-zero
         // method like Option.get binds T through the receiver alone
-        Ty *w0 = ck_subst_ty(c, fn->u.fn.params[0].ty, subs);
+        Ty *w0 = ck_subst_ty(c, ck_subst_ty(c, fn->u.fn.params[0].ty,
+                                            ren), subs);
         Sem *rs = sem_of(at->u.method.recv);
         if (w0 && rs && rs->ty) ck_unify(w0, rs->ty, &subs);
     }
@@ -1014,7 +1019,8 @@ Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at, Ty *want) {
     usize skip = at->kind == ND_METHOD ? 1 : 0;   // the receiver param
     for (usize a = 0; a < ALEN(args); a++) {
         if (a + skip >= ALEN(fn->u.fn.params)) break;
-        Ty *pa = ck_subst_ty(c, fn->u.fn.params[a + skip].ty, subs);
+        Ty *pa = ck_subst_ty(c, ck_subst_ty(c, fn->u.fn.params[a + skip].ty,
+                                            ren), subs);
         Sem *as = sem_of(args[a]);
         if (pa) ck_unify(pa, as->ty, &subs);
     }
@@ -1028,10 +1034,10 @@ Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at, Ty *want) {
     // the emit whole (the clone's re-check binds the concrete
     // types, its want carrying the same law)
     if (want) {
-        Ty *r2 = ck_subst_ty(c, ret, subs);
+        Ty *r2 = ck_subst_ty(c, ck_subst_ty(c, ret, ren), subs);
         if (r2) ck_unify(r2, want, &subs);
     }
-    return ck_subst_ty(c, ret, subs);
+    return ck_subst_ty_fresh(c, ret, ren, subs, back);
 }
 
 

@@ -175,6 +175,11 @@ struct Ck {
     bool in_oin;   // W.0.2.4a: a probe's nested check (method
                    // resolution, generic clones) never launches
                    // its own scan — the reentrancy guard
+    u64 tvar_seq;  // the variable-identity counter (rung (3),
+                   // pick (A)): the fresh-tvar name source at the
+                   // inference seams — the values never reach
+                   // output (the read-out wash), so any per-check
+                   // sequence is behaviorally inert
     bool ok;
     // --set overrides ride B5.1
 };
@@ -366,6 +371,15 @@ bool ck_verify_bounds(Ck *c, Node *fn, Subst *subs, Node *at);
 void ck_reset_registry(void);
 Ty **subst_targets(Ck *c, Node *fn, Subst *subs);
 Ty **subst_targets2(Ck *c, GParam *gps, Subst *subs);
+// the variable-identity seats (rung (3), pick (A)) — the
+// inference seams' fresh-name tables and their read-outs
+Sym ck_fresh_tvar(Ck *c);
+void ck_fresh_subst(Ck *c, GParam *gps, Subst **ren, Subst **subs,
+                    Subst **back);
+Ty **subst_targets_fresh(Ck *c, GParam *gps, Subst *ren, Subst *subs,
+                         Subst *back);
+Ty *ck_subst_ty_fresh(Ck *c, Ty *t, Subst *ren, Subst *subs, Subst *back);
+bool ck_verify_bounds_tgs(Ck *c, Node *fn, Ty **tgs, Node *at);
 Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at, Ty *want);
 Node *ck_instantiate(Ck *c, Node *fn, Module *home, Ty **targs);
 usize ck_inst_list(Node ***clones, Module ***ctxs, Module ***homes);

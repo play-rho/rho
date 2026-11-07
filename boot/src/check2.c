@@ -880,6 +880,94 @@ void ck_check_generic_fn(Ck *c, Node *fn) {
     ck_fn_body(c, fn, ps, ret, fn->u.fn.params, false);
 }
 
+// ---- variable identity at the inference seams (the rung-(3) row, pick (A)) ----
+//
+// The substitution model is name-keyed, so a caller's tvar and a
+// callee's same-named tvar share ONE table entry — two distinct
+// variables aliased by spelling (the push wall: the receiver binds
+// the callee's T := weak[T'] and the later T-vs-T unify reads the
+// binding structurally, render-identically). The identity law: a
+// callee's tvars get FRESH names at every inference seam, minted
+// from a per-check counter. '#' cannot appear in a source
+// identifier, so a fresh name is disjoint from every caller name
+// by construction — the name-keyed table regains variable
+// identity without touching ck_subst_ty or ck_unify.
+//
+// The three tables of a seam: `ren` substitutes declared gparam
+// names to fresh tvars (parametrizing the signature), `subs` is
+// the open binding table the unify dance mutates (identity entry
+// = open, keyed by the fresh names), `back` maps fresh names to
+// their declared names — the read-out's wash, so a fresh tvar
+// never reaches a targ, a diagnostic, or a render.
+
+Sym ck_fresh_tvar(Ck *c) {
+    char buf[32];
+    snprintf(buf, sizeof buf, "#T%llu",
+             (unsigned long long)c->tvar_seq++);
+    return intern(buf);
+}
+
+void ck_fresh_subst(Ck *c, GParam *gps, Subst **ren, Subst **subs,
+                    Subst **back) {
+    *ren = NULL;
+    *subs = NULL;
+    *back = NULL;
+    for (usize i = 0; i < ALEN(gps); i++) {
+        Sym fresh = ck_fresh_tvar(c);
+        Subst r = { gps[i].name, ty_var(fresh) };
+        APUSH(*ren, r);
+        Subst s = { fresh, ty_var(fresh) };
+        APUSH(*subs, s);
+        Subst b = { fresh, ty_var(gps[i].name) };
+        APUSH(*back, b);
+    }
+}
+
+// The declared-order targs of a seam: the fresh binding when
+// bound, the DECLARED name's tvar when still open (the identity
+// entry or a miss both mean open — exactly the pre-identity
+// unbound representation), and the back-wash over any binding so
+// the invariant "no fresh name escapes the seam" holds by
+// construction even if a future seam binds fresh into fresh.
+static Ty *fresh_target(Ck *c, Subst *subs, Subst *back, Ty *fresh) {
+    Ty *open = NULL;
+    for (usize s = 0; s < ALEN(subs); s++) {
+        if (!sym_eq(subs[s].name, fresh->u.var)) continue;
+        Ty *to = subs[s].to;
+        if (to->kind == TY_VAR && sym_eq(to->u.var, subs[s].name))
+            open = to;   // identity entry: still open
+        else
+            open = ck_subst_ty(c, to, back);   // the wash
+    }
+    // no entry: the tvar never unified — open under its fresh
+    // spelling, washed to the declared name below
+    if (!open) open = fresh;
+    if (open->kind == TY_VAR) return ck_subst_ty(c, open, back);
+    return open;
+}
+
+Ty **subst_targets_fresh(Ck *c, GParam *gps, Subst *ren, Subst *subs,
+                         Subst *back) {
+    Ty **out = NULL;
+    for (usize g = 0; g < ALEN(gps); g++) {
+        Ty *t = ty_var(gps[g].name);   // the pre-identity unbound form
+        for (usize i = 0; i < ALEN(ren); i++)
+            if (sym_eq(ren[i].name, gps[g].name))
+                t = fresh_target(c, subs, back, ren[i].to);
+        APUSH(out, t);
+    }
+    return out;
+}
+
+// The ret of a seam under its bindings: substitute through the
+// rename then the binding table, then wash — an open position
+// reads as the declared name's tvar, exactly the pre-identity
+// representation.
+Ty *ck_subst_ty_fresh(Ck *c, Ty *t, Subst *ren, Subst *subs, Subst *back) {
+    return ck_subst_ty(c, ck_subst_ty(c, ck_subst_ty(c, t, ren), subs),
+                       back);
+}
+
 
 // ---- the monomorphizer (B7.5 part 2) --------------------------------------
 //
@@ -1330,6 +1418,19 @@ bool ck_verify_bounds(Ck *c, Node *fn, Subst *subs, Node *at) {
         }
     }
     return true;
+}
+
+// Bounds verification from a seam's read-out targs (the
+// variable-identity law's bookend: the fresh-keyed binding table
+// never leaves the seam, so bounds — like every consumer
+// downstream — verify against the declared-name projection)
+bool ck_verify_bounds_tgs(Ck *c, Node *fn, Ty **tgs, Node *at) {
+    Subst *vsubs = NULL;
+    for (usize g = 0; g < ALEN(fn->u.fn.gparams); g++) {
+        Subst s = { fn->u.fn.gparams[g].name, tgs[g] };
+        APUSH(vsubs, s);
+    }
+    return ck_verify_bounds(c, fn, vsubs, at);
 }
 
 // Does the caller's own generics (its fn's, or its enclosing impl's)

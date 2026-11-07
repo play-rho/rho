@@ -1,0 +1,41 @@
+// spec: the variable-identity law at the inference seams (the
+// rung-(3) row, pick (A)) — a callee's tvars enter every unify
+// dance under FRESH names, so a caller's same-named tvar can
+// never alias them in the name-keyed substitution table. This is
+// the push wall's own row: inside a generic body over T,
+// Vec[weak[T]].push(weak.from(t)) binds push's T := weak[T] and
+// the later item unify of T-vs-weak[T] read the binding
+// structurally, render-identically ('weak[T] vs weak[T]') — the
+// pre-identity refusal this fixture pinned shut. The want-driven
+// default (Vec.default() at the Vec[weak[T]] annotation) rides
+// the same seam: the ret's open element binds through the wrapper
+// without double-wrapping. The refusal twin (a bare T pushed
+// onto Vec[weak[T]]) is the diag fixture weak_push_bare_test.
+// exit: 0
+// out: len 1
+// out: alive 5
+use std.collections.Vec;
+struct Inner {
+  n: i32,
+}
+fn f[T](t: T) -> Vec[weak[T]] {
+  let w: weak[T] = weak.from(t);
+  let mut v: Vec[weak[T]] = Vec.default();
+  v.push(w);
+  return v;
+}
+fn main() -> i32 {
+  let t = Inner { n: 5 };
+  let v = f(t);
+  printf("len {}\n", v.len());
+  match v.items()[0].get() {
+    Option.Some(p) => {
+      printf("alive {}\n", p.n);
+      return 0;
+    },
+    Option.None => {
+      printf("none\n");
+      return 1;
+    },
+  }
+}

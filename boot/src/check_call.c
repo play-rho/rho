@@ -70,6 +70,7 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
     (void)arg_mut;   // marker pairing is B4.3's law
     Overload *hit = NULL;
     Subst *hit_subs = NULL;
+    Subst *hit_ren = NULL, *hit_back = NULL;   // the seam's rename/wash
     usize hits = 0;
     for (usize i = 0; i < ALEN(cands); i++) {
         Node *fn = cands[i].fn;
@@ -118,6 +119,8 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
             if (ok) {
                 hit = &cands[i];
                 hit_subs = NULL;
+                hit_ren = NULL;
+                hit_back = NULL;
                 hits++;
             }
             continue;
@@ -125,7 +128,18 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
         usize np = ALEN(fn->u.fn.params);
         bool variadic = np > 0 && fn->u.fn.params[np - 1].variadic;
         if (variadic ? (nargs + 1 < np) : (np != nargs)) continue;
-        Subst *subs = ck_tvar_subst(c, fn->u.fn.gparams);
+        // the variable-identity seam (rung (3), pick (A)): the
+        // candidate's tvars enter the unify dance under FRESH
+        // names, so a caller's same-named tvar can never alias
+        // them in the name-keyed table — ren parametrizes the
+        // signature, subs is the binding table, back is the wash
+        Subst *ren = NULL, *subs = NULL, *back = NULL;
+        ck_fresh_subst(c, fn->u.fn.gparams, &ren, &subs, &back);
+        Ty **sig2 = NULL;   // the renamed param types, once
+        for (usize p = 0; p < np; p++) {
+            Ty *pt2 = ck_subst_ty(c, fn->u.fn.params[p].ty, ren);
+            APUSH(sig2, pt2);
+        }
         if (fn->u.fn.owner.id && ALEN(fn->u.fn.params) > 0
             && sym_eq(fn->u.fn.params[0].name, intern("self"))) {
             // methods: first param is the receiver, matched by caller
@@ -134,7 +148,7 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
         for (usize a = 0; a < nargs && ok; a++) {
             Ty *t = NULL;
             Param *pa = &fn->u.fn.params[a < np ? a : np - 1];   // rest rides the last
-            Ty *want = ck_subst_ty(c, pa->ty, subs);
+            Ty *want = ck_subst_ty(c, sig2[a < np ? a : np - 1], subs);
             if (!want) want = ty_err();
             arg_matches(c, args[a], want, &t);
             // exact equality or tvar unification (generics)
@@ -146,6 +160,8 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
         if (ok) {
             hit = &cands[i];
             hit_subs = subs;
+            hit_ren = ren;
+            hit_back = back;
             hits++;
         }
     }
@@ -190,7 +206,14 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
             }
         }
         if (ALEN(hit->fn->u.fn.gparams)) {
-            Ty **tgs = subst_targets(c, hit->fn, hit_subs);
+            // the read-out: fresh bindings map back to declared
+            // names (open positions are the declared tvar — the
+            // pre-identity representation every consumer below
+            // was written against)
+            Ty **tgs = hit_ren
+                ? subst_targets_fresh(c, hit->fn->u.fn.gparams,
+                                      hit_ren, hit_subs, hit_back)
+                : subst_targets(c, hit->fn, hit_subs);
             // inside another generic's template body a tvar target
             // passes through (the clone's re-check binds concrete
             // types); from a concrete context it is inference failure
@@ -242,7 +265,7 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
                          fn_display_name(hit->fn));
                 return NULL;
             }
-            if (!ck_verify_bounds(c, hit->fn, hit_subs, e)) return NULL;
+            if (!ck_verify_bounds_tgs(c, hit->fn, tgs, e)) return NULL;
             if (!bound) return hit;   // template ctx: no clone
             // the call binds to the monomorphized instantiation — a
             // local copy; the registry's entry stays the generic fn
@@ -1603,15 +1626,21 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
     // unifies — its instance args bind the owner's variables
     Overload *hit = NULL;
     Subst *hit_subs = NULL;
+    Subst *hit_ren = NULL, *hit_back = NULL;   // the seam's rename/wash
     usize hits = 0;
     for (usize i = 0; i < n; i++) {
         Node *fn = cands[i].fn;
         if (!ALEN(fn->u.fn.params)) continue;
         Param *self = &fn->u.fn.params[0];
         if (!sym_eq(self->name, intern("self"))) continue;
-        Subst *subs = ck_tvar_subst(c, fn->u.fn.gparams);
+        // the variable-identity seam (rung (3)): fresh tvar names,
+        // never the declared spellings, against the receiver's and
+        // the args' caller-side types
+        Subst *ren = NULL, *subs = NULL, *back = NULL;
+        ck_fresh_subst(c, fn->u.fn.gparams, &ren, &subs, &back);
         if (self->ty) {
-            Ty *want_self = ck_subst_ty(c, self->ty, subs);
+            Ty *want_self = ck_subst_ty(c, ck_subst_ty(c, self->ty, ren),
+                                        subs);
             if (ALEN(fn->u.fn.gparams)) {
                 if (!ck_unify(want_self, rt, &subs)) continue;
             } else if (!ty_eq(self->ty, rt)) {
@@ -1623,7 +1652,9 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
         bool ok = true;
         for (usize a = 0; a < np && ok; a++) {
             Ty *t = NULL;
-            Ty *want2 = ck_subst_ty(c, fn->u.fn.params[a + 1].ty, subs);
+            Ty *want2 = ck_subst_ty(c, ck_subst_ty(c,
+                                     fn->u.fn.params[a + 1].ty, ren),
+                                    subs);
             // the free-fn call law (ck_call): arg_matches types the
             // argument (its strict ty_eq is not the verdict — a
             // tvar want binds through unify, W.0.2.3a's method-own
@@ -1635,6 +1666,8 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
         if (ok) {
             hit = &cands[i];
             hit_subs = subs;
+            hit_ren = ren;
+            hit_back = back;
             hits++;
         }
     }
@@ -1657,7 +1690,10 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
         return sem_set(e, ty_err())->ty;
     }
     if (ALEN(mfn->u.fn.gparams)) {
-        Ty **tgs = subst_targets(c, mfn, hit_subs);
+        Ty **tgs = hit_ren
+            ? subst_targets_fresh(c, mfn->u.fn.gparams,
+                                  hit_ren, hit_subs, hit_back)
+            : subst_targets(c, mfn, hit_subs);
         bool generic_ctx = c->cur && c->cur->fn
                            && ALEN(c->cur->fn->u.fn.gparams);
         bool bound = true;
@@ -1678,7 +1714,7 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                      "'%s'", fn_display_name(mfn));
             return sem_set(e, ty_err())->ty;
         }
-        if (!ck_verify_bounds(c, mfn, hit_subs, e))
+        if (!ck_verify_bounds_tgs(c, mfn, tgs, e))
             return sem_set(e, ty_err())->ty;
         if (bound)
             mfn = ck_instantiate(c, mfn, hit->home, tgs);

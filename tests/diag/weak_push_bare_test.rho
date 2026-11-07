@@ -1,0 +1,23 @@
+// spec: the variable-identity law's refusal side (the rung-(3)
+// row) — identity is not permission: pushing a BARE T onto a
+// Vec[weak[T]] inside the generic body still refuses (the
+// callee's fresh T binds weak[T] at the receiver, and the item
+// unify of the bare T against the binding is a structural
+// conflict, correctly). The pre-identity checker refused this
+// same shape render-identically while ALSO refusing the legal
+// weak.from twin (weak_generic_push_test) — the aliasing class
+// this row closes both sides of.
+// expect: no overload of 'Vec.push'
+use std.collections.Vec;
+struct Inner {
+  n: i32,
+}
+fn f[T](t: T) -> Vec[weak[T]] {
+  let mut v: Vec[weak[T]] = Vec.default();
+  v.push(t);
+  return v;
+}
+fn main() -> i32 {
+  let v = f(Inner { n: 5 });
+  return 0;
+}
