@@ -25,6 +25,23 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 131e (2026-11-07): THE LOWER KNOT'S THIRD CUT — the call/intrinsic family lands in lowcall.rho + lowintr.rho
+
+Twelve fns, 2,244 lines, in two files (lowcall.rho 1,703 —
+low_call, low_method, low_fn_value_call, low_pack_variadic;
+lowintr.rho 860 — the intrinsic family whole with the atomic/
+shared/scalar-hash/weak-get lanes and the thread pair);
+lower.rho 6,018 -> 3,789. The closure grew twice at the flight's
+own finding (the private leaves carry their own back-edges — all
+twelve thread; the thread pair's only callers are low_intrinsic
+— the closure law's move). LowExprCore gained its third seat
+(low_variant_ctor_w, 5 edges). The sub-split keeps every file
+under the 2,000 law, and the fmt-family handoff passes the
+caller's wc onward — LowCore never leaks into a family file.
+Witnesses: canary byte-identical, suite 493/493, typarity
+188/188, batteries 50/50 + 54/54, selftest 2285/0.
+
+
 ### Session 131d (2026-11-07): THE LOWER KNOT'S SECOND CUT — the index/row family lands in ir/lowixe.rho
 
 15 fns, 1,436 lines VERBATIM (low_index, low_index_store,

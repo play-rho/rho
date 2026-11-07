@@ -185,3 +185,676 @@ pub fn v128_subop(id: i32) -> u64 {
   }
   return 0x51;
 }
+
+// ---- the intrinsic lanes (the lower knot's third cut, the
+// sub-split that keeps every file under the 2,000 law): the
+// intrinsic family whole — low_intrinsic, low_intrinsic_v128, the
+// atomic/shared lanes, the scalar hash, the weak get, and the
+// thread spawn/join pair — moved from lowcall.rho VERBATIM; the
+// low_expr back-edges ride the LowExprCore capability, one
+// import of lower_state, no cycle.
+use model.Val;
+use model.IrTy;
+use model.BinKind;
+use model.CmpKind;
+use model.IrOp;
+use model.Term;
+use check;
+use check.Ty;
+use check.same;
+use check.expr_ty;
+use lay.SDelta;
+use parse.Node;
+use std.collections.Vec;
+use std.collections.vec_of;
+use lower_state.Lower;
+use lower_state.materialize;
+use lower_tymap.elay_of_ty_w;
+use lower_tymap.ir_ty;
+use lowhelp.new_block;
+use lowhelp.row_ir_ty_of;
+use lowhelp.vec2;
+use lowhelp.vec3;
+use lowrow.hash_fold_row;
+use lowrow.hash_fold_scalar;
+use lowhelp.buf_lane;
+use lowhelp.row_base_of;
+use lowhelp.vec1;
+use lower_state.LowExprCore;
+// a non-rc receiver's hash: scalars, strings, and enum rows
+pub fn low_scalar_hash[WC: LowExprCore](mut lw: Lower, e: Node, t: Ty, wc: WC) -> Val {
+  let recv = e.lhs.get();
+  if same(t, Ty.Str) {
+    let v = wc.low_expr_w(mut lw, recv, Option.Some(t));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let b = row_base_of(v);
+    let p0 = buf_lane(mut lw, b, 0, IrTy.I32);
+    let p1 = buf_lane(mut lw, b, 1, IrTy.I32);
+    let off = lw.f.emit(lw.cur, IrTy.I64, IrOp.Const(Val.I64(-3750763034362895579)));
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.fnv_str", vec3(Val.Reg(off), Val.Reg(p0), Val.Reg(p1)))));
+  }
+  match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, t, mut lw.elog) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(fe) => {
+      match fe {
+        Option.Some(el) => {
+          let v = wc.low_expr_w(mut lw, recv, Option.Some(t));
+          if lw.err != "" || lw.dead {
+            return Val.I64(0);
+          }
+          let b = row_base_of(v);
+          let off = lw.f.emit(lw.cur, IrTy.I64, IrOp.Const(Val.I64(-3750763034362895579)));
+          let h = hash_fold_row(mut lw, off, b, el);
+          if lw.err != "" {
+            return Val.I64(0);
+          }
+          return Val.Reg(h);
+        },
+        Option.None => {
+          let v = wc.low_expr_w(mut lw, recv, Option.Some(t));
+          if lw.err != "" || lw.dead {
+            return Val.I64(0);
+          }
+          let rv = materialize(mut lw, v, ir_ty(t));
+          let off = lw.f.emit(lw.cur, IrTy.I64, IrOp.Const(Val.I64(-3750763034362895579)));
+          return Val.Reg(hash_fold_scalar(mut lw, off, rv, t));
+        },
+      }
+    },
+  }
+  return Val.I64(0);
+}
+// obj.m(args): a struct method call — the receiver prepends to
+// the args (its +1 moves in; the callee's exit releases it). The
+// method resolves by owner over the use closure, arity-unique
+// then exact-typed, exactly the free-fn law.
+// the weak probe: k.weak_get(p) rows (tag, elem) — the Option
+// instance's own lanes; the parked receiver's +1 wrc dies after
+pub fn low_weak_get[WC: LowExprCore](mut lw: Lower, e: Node, recv: Node, elem: Ty, wc: WC) -> Val {
+  let rv = wc.low_expr_w(mut lw, recv, Option.None);
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let p = materialize(mut lw, rv, IrTy.Weak);
+  let oty = Ty.App("Option", make([]Ty, 1, elem));
+  match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, oty, mut lw.elog) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(oe) => {
+      match oe {
+        Option.Some(oel) => {
+          let base = lw.f.vregs_typed(row_ir_ty_of(oty, oel.lanes), oel.lanes);
+          lw.f.emit_at(lw.cur, base, IrOp.Call("k.weak_get", vec_of(make([]Val, 1, Val.Reg(p)))));
+          let _ = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.wrelease", vec_of(make([]Val, 1, Val.Reg(p)))));
+          return Val.Reg(base);
+        },
+        Option.None => {
+          lw.err = "lowering: weak get needs the Option row";
+          return Val.I64(0);
+        },
+      }
+    },
+  }
+  return Val.I64(0);
+}
+// W.R11: the intrinsics table's lowering — boot's emit sequences
+// composed from the IR's own ops (the names resolve through irgen's
+// fn table; alloc/free ride the header-adjust pair the kernel owns)
+// W.0.2.3h h4 (§27-2): the Atomic slot's lowering — boot's twin
+// law for law: the cell is a one-field rc block (16-byte kernel
+// header; walker 0, the zero-fresh default, releases nothing),
+// the scalar at +16; new() plain-stores (a fresh block cannot be
+// visible to another thread before publication); the methods emit
+// the 0xFE family at the payload offset, cas folds old==expect at
+// the element's own width. The D19 guard rides the Lower's threads
+// flag — a build-time refusal, never a probe.
+pub fn low_atomic[WC: LowExprCore](mut lw: Lower, e: Node, id: i32, wc: WC) -> Val {
+  if !lw.threads {
+    if lw.native {
+      lw.err = "atomics outside the wasm32-wasi-threads target (the native atomic seat rides Phase N)";
+    } else {
+      lw.err = "atomics ride the threads target (--target=wasm32-wasi-threads; test files mark `// concurrent: true`)";
+    }
+    return Val.I64(0);
+  }
+  let recv = e.lhs.get();
+  let mut elem = Ty.Err;
+  if id == 48 {
+    // Atomic.new(v): the element rides the expression's own type
+    match expr_ty(mut lw.ck, e, Option.None) {
+      Ty.Atomic(aels) => {
+        if len(aels) == 1 {
+          elem = aels[0];
+        }
+      },
+      _ => {},
+    }
+  } else {
+    match expr_ty(mut lw.ck, recv, Option.None) {
+      Ty.Atomic(aels) => {
+        if len(aels) == 1 {
+          elem = aels[0];
+        }
+      },
+      _ => {},
+    }
+  }
+  if same(elem, Ty.Err) {
+    lw.err = "lowering: an atomic op without its element";
+    return Val.I64(0);
+  }
+  let wide = same(elem, Ty.I64) || same(elem, Ty.U64);
+  let lane = if wide {
+    IrTy.I64
+  } else {
+    IrTy.I32
+  };
+  if id == 48 {
+    let v = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(elem));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let size = if wide {
+      24
+    } else {
+      20
+    };
+    let p = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64(size as i64))));
+    let _ = lw.f.emit(lw.cur, lane, IrOp.Store(lane, Val.Reg(p), v, 16));
+    let r = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(p)));
+    return Val.Reg(r);
+  }
+  let base = wc.low_expr_w(mut lw, recv, Option.None);
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  if id == 49 {
+    // load
+    let ops = vec1(base);
+    let d = lw.f.emit(lw.cur, lane, IrOp.Atomic((0x10 + if wide {
+      1
+    } else {
+      0
+    }) as u64, if wide {
+        1
+      } else {
+        0
+      } as i32, 16, ops));
+    let _rl = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
+    return Val.Reg(d);
+  }
+  if id == 50 {
+    // store: unit
+    let v = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(elem));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let mut ops: Vec[Val] = Vec.default();
+    ops.push(base);
+    ops.push(v);
+    let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.Atomic((0x17 + if wide {
+      1
+    } else {
+      0
+    }) as u64, if wide {
+        1
+      } else {
+        0
+      } as i32, 16, ops));
+    let _rs = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
+    return Val.I64(0);
+  }
+  if id == 51 || id == 52 {
+    // fetch_add / fetch_sub — the OLD value yields
+    let v = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(elem));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let mut ops: Vec[Val] = Vec.default();
+    ops.push(base);
+    ops.push(v);
+    let sub = if id == 51 {
+      if wide {
+        0x1F
+      } else {
+        0x1E
+      }
+    } else {
+      if wide {
+        0x26
+      } else {
+        0x25
+      }
+    };
+    let d = lw.f.emit(lw.cur, lane, IrOp.Atomic(sub as u64, if wide {
+      1
+    } else {
+      0
+    } as i32, 16, ops));
+    let _rf = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
+    return Val.Reg(d);
+  }
+  // cas: the old value folds against expect at the element's width
+  let ex = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(elem));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let wv = wc.low_expr_w(mut lw, e.args.get(1).get(), Option.Some(elem));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let mut ops: Vec[Val] = Vec.default();
+  ops.push(base);
+  ops.push(ex);
+  ops.push(wv);
+  let old = lw.f.emit(lw.cur, lane, IrOp.Atomic(if wide {
+    0x49
+  } else {
+    0x48
+  } as u64, if wide {
+      1
+    } else {
+      0
+    } as i32, 16, ops));
+  let d = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(old), ex));
+  // the receiver read's +1 dies with the call (the intrinsic law
+  // — no callee exists to own it; boot's slice-6 fix, the leak
+  // every Atomic corpus row carried silently since slice 4)
+  let _rc = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
+  return Val.Reg(d);
+}
+// W.0.2.3h h4 (§27-1): the Shared wrapper's lowering — boot's
+// twin. from() MOVES the operand's +1 into the cell (a one-field
+// rc block, the shared walker's sentinel stamped at +8); the
+// consumer's +1 rides the ATOMIC keep (the Shared-typed Retain
+// routes to k.atain in irgen). get() borrows the wrapped ordinary
+// object with one PLAIN retain under the shared count, then
+// consumes the receiver read's +1 (the Shared-typed Release routes
+// to k.atrelease)
+pub fn low_shared[WC: LowExprCore](mut lw: Lower, e: Node, id: i32, wc: WC) -> Val {
+  if !lw.threads {
+    if lw.native {
+      lw.err = "the Shared wrapper outside the wasm32-wasi-threads target (the native seat rides Phase N)";
+    } else {
+      lw.err = "the Shared wrapper rides the threads target (--target=wasm32-wasi-threads; test files mark `// concurrent: true`)";
+    }
+    return Val.I64(0);
+  }
+  if id == 54 {
+    let v = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let p = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64(20))));
+    // the sentinel kind Shared[bool]: an impossible slice element
+    // (the §27-1 element law refuses non-struct wraps) — the
+    // registry seat of the ONE T-independent cell walker
+    let sentinel = Ty.Shared(make([]Ty, 1, Ty.Bool));
+    let widx = lw.ls.slice_elem_register(sentinel, "Shared[bool]");
+    lw.slog.push(SDelta { key: "Shared[bool]", el: sentinel, steps: Vec.default(), stride: 0, local_id: widx });
+    let _ws1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.WalkStampReg(Val.Reg(p), widx));
+    let _st1 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Store(IrTy.Ref, Val.Reg(p), v, 16));
+    let r = lw.f.emit(lw.cur, IrTy.Shared, IrOp.Retain(Val.Reg(p)));
+    return Val.Reg(r);
+  }
+  let recv = e.lhs.get();
+  let base = wc.low_expr_w(mut lw, recv, Option.None);
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let inner = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Load(IrTy.Ref, base, 16));
+  let kept = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(inner)));
+  let _rb1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
+  return Val.Reg(kept);
+}
+pub fn low_intrinsic[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: WC) -> Val {
+  let id = e.intr;
+  // 9c-2 (§19.2): the native facts — compile-time constants of
+  // the TARGET, folded here (never runtime calls); the checker's
+  // road split already refused the wrong road by name
+  if id >= 56 {
+    if lw.ck.road == 0 {
+      // the defense seat: the wasm road refuses at check, so this
+      // arm only fires if that refusal was bypassed — never
+      // silent wrong code
+      lw.err = "lowering: intrinsics.native reached the wasm road (the check-time refusal was bypassed)";
+      return Val.I64(0);
+    }
+    // road 1 = amd64/linux, 2 = arm64/linux, 3 = arm64/mac
+    if id == 56 {
+      return Val.I64(if lw.ck.road == 1 {
+        0
+      } else {
+        1
+      });
+    }
+    if id == 57 {
+      return Val.I64(if lw.ck.road == 3 {
+        1
+      } else {
+        0
+      });
+    }
+    return Val.I64(if lw.ck.road == 3 {
+      16384
+    } else {
+      4096
+    });
+  }
+  // W.0.2.3j (§19.1): the v128 table rides its own lowering
+  if id >= 54 {
+    // W.0.2.3h h4 (§27-1): the Shared wrapper's own table
+    return low_shared(mut lw, e, id, wc);
+  }
+  if id >= 48 {
+    // W.0.2.3h h4 (§27-2): the Atomic slot's own table
+    return low_atomic(mut lw, e, id, wc);
+  }
+  if id >= 16 {
+    return low_intrinsic_v128(mut lw, e, id, wc);
+  }
+  if id == 1 {
+    // alloc(n) -> k.alloc(n) + 16 (payload address)
+    let n = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let base = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(n)));
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(base), Val.I64(16))));
+  }
+  if id == 2 {
+    // free(p) -> k.release(p - 16)
+    let p = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let hb = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, p, Val.I64(16)));
+    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.release", vec1(Val.Reg(hb))));
+    return Val.I64(0);
+  }
+  if id == 3 {
+    // realloc(p, old, new) -> k.realloc(p-16, old, new) + 16
+    let p = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.None);
+    let old = wc.low_expr_w(mut lw, e.args.get(1).get(), Option.None);
+    let nw = wc.low_expr_w(mut lw, e.args.get(2).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let hb = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, p, Val.I64(16)));
+    let mut args: Vec[Val] = Vec.default();
+    args.push(Val.Reg(hb));
+    args.push(old);
+    args.push(nw);
+    let base = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.realloc", args));
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, Val.Reg(base), Val.I64(16))));
+  }
+  if id == 4 || id == 5 || id == 6 {
+    // memcpy/memmove/memset(d, s|byte, n)
+    let a = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.None);
+    let b = wc.low_expr_w(mut lw, e.args.get(1).get(), Option.None);
+    let c = wc.low_expr_w(mut lw, e.args.get(2).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let mut args: Vec[Val] = Vec.default();
+    args.push(a);
+    args.push(b);
+    args.push(c);
+    let nm = if id == 4 {
+      "k.memcpy"
+    } else if id == 5 {
+      "k.memmove"
+    } else {
+      "k.memset"
+    };
+    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call(nm, args));
+    return Val.I64(0);
+  }
+  if id == 7 || id == 8 {
+    // size_of/align_of: evaluate for effects, fold the constant
+    let v = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let t = expr_ty(mut lw.ck, e.args.get(0).get(), Option.None);
+    let n = if id == 7 {
+      ty_size_of(t)
+    } else {
+      ty_align_of(t)
+    };
+    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Drop(v));
+    return Val.I64(n);
+  }
+  if id == 9 {
+    // load(p) -> Load(ir_ty(elem), p, 0)
+    let p = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let t = expr_ty(mut lw.ck, e.args.get(0).get(), Option.None);
+    let mut elem = Ty.I32;
+    match t {
+      Ty.Ptr(els) => {
+        elem = els[0];
+      },
+      _ => {},
+    }
+    return Val.Reg(lw.f.emit(lw.cur, ir_ty(elem), IrOp.Load(ir_ty(elem), p, 0)));
+  }
+  if id == 10 {
+    // store(p, v) -> Store(ir_ty(elem), p, v, 0)
+    let p = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.None);
+    let t = expr_ty(mut lw.ck, e.args.get(0).get(), Option.None);
+    let mut elem = Ty.I32;
+    match t {
+      Ty.Ptr(els) => {
+        elem = els[0];
+      },
+      _ => {},
+    }
+    let v = wc.low_expr_w(mut lw, e.args.get(1).get(), Option.Some(elem));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Store(ir_ty(elem), p, v, 0));
+    return Val.I64(0);
+  }
+  if id == 11 {
+    // ptr_add(p, n)
+    let p = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.None);
+    let n = wc.low_expr_w(mut lw, e.args.get(1).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Add, p, n)));
+  }
+  if id == 12 {
+    // reinterpret: the identity
+    return wc.low_expr_w(mut lw, e.args.get(0).get(), want);
+  }
+  if id == 13 {
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.I32, IrOp.MemSize));
+  }
+  if id == 14 {
+    let d = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.I32, IrOp.MemGrow(d)));
+  }
+  lw.err = "lowering: unhandled intrinsic";
+  return Val.I64(0);
+}
+pub fn low_intrinsic_v128[WC: LowExprCore](mut lw: Lower, e: Node, id: i32, wc: WC) -> Val {
+  if id == 43 {
+    // load(ptr) -> v128
+    let a = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.V128, IrOp.SimdV128Load(a)));
+  }
+  if id == 44 {
+    // store(ptr, v)
+    let a = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.None);
+    let v = wc.low_expr_w(mut lw, e.args.get(1).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.SimdV128Store(a, v));
+    return Val.I64(0);
+  }
+  if id >= 16 && id <= 19 {
+    // splat: the operand's lane type
+    let want = match id {
+      16 => Ty.I32,
+      17 => Ty.I64,
+      18 => Ty.F32,
+      _ => Ty.F64,
+    };
+    let v = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(want));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.V128, IrOp.Simd(v128_subop(id), -1, vec1(v))));
+  }
+  if id >= 20 && id <= 27 {
+    // extract/replace: (v128, lane-lit[, value])
+    let v = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.None);
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    let lane = e.args.get(1).get().ival as i32;
+    let repl = id >= 24;
+    if repl {
+      let want = match id {
+        24 => Ty.I32,
+        25 => Ty.I64,
+        26 => Ty.F32,
+        _ => Ty.F64,
+      };
+      let x = wc.low_expr_w(mut lw, e.args.get(2).get(), Option.Some(want));
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
+      let mut ops2: Vec[Val] = Vec.default();
+      ops2.push(v);
+      ops2.push(x);
+      return Val.Reg(lw.f.emit(lw.cur, IrTy.V128, IrOp.Simd(v128_subop(id), lane, ops2)));
+    }
+    let out_t = match id {
+      20 => IrTy.I32,
+      21 => IrTy.I64,
+      22 => IrTy.F32,
+      _ => IrTy.F64,
+    };
+    return Val.Reg(lw.f.emit(lw.cur, out_t, IrOp.Simd(v128_subop(id), lane, vec1(v))));
+  }
+  // 28..42: the (v128, v128) family
+  let a = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.None);
+  let b = wc.low_expr_w(mut lw, e.args.get(1).get(), Option.None);
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let mut ops2: Vec[Val] = Vec.default();
+  ops2.push(a);
+  ops2.push(b);
+  return Val.Reg(lw.f.emit(lw.cur, IrTy.V128, IrOp.Simd(v128_subop(id), -1, ops2)));
+}
+// W.0.2.3h h4 (§27-6): thread_spawn's tail. Plain profile: the §3
+// named panic (the comptime-if over have_threads is the zero-size
+// path — this row is the honesty backstop). Threads profile: claim
+// one of the 64 [fnidx, box] slots atomically (the rmw's OLD
+// value), park the closure pair — the value's +1s MOVE, no
+// counting, no heap — and pass the SLOT INDEX to the wasi import
+// (its wasm seat claims the index through the ext-key pre-pass,
+// W.R10's law; the module's wasi_thread_start entry loads the pair
+// back and releases the box after the call)
+pub fn low_thread_spawn[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC) -> Val {
+  if !lw.threads {
+    lw.f.set_term(lw.cur, Term.Trap("thread: spawn refused by host"));
+    lw.dead = true;
+    return Val.I64(0);
+  }
+  let pv = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.None);
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let pair = materialize(mut lw, pv, IrTy.Fn2);
+  let fi = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(pair), 0));
+  let bx = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(pair), 1));
+  // slot = rmw.add(K_THR_CLAIM, 1) — the OLD value is the slot
+  let slot = lw.f.emit(lw.cur, IrTy.I32, IrOp.Atomic(0x1E, 0, 0, vec2(Val.I64(7688), Val.I64(1))));
+  // the table is finite: the 65th claim is the defined panic
+  let full = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.GeU, Val.Reg(slot), Val.I64(64)));
+  let full_b = new_block(mut lw);
+  let park_b = new_block(mut lw);
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(full), full_b, Vec.default(), park_b, Vec.default()));
+  lw.f.set_term(full_b, Term.Trap("thread: the spawn slot table is full"));
+  lw.cur = park_b;
+  lw.dead = false;
+  // park [fnidx, box] at K_THR_BASE + slot*8 — ATOMIC stores
+  // (release): the child's entry acquire-pairs with them (plain
+  // stores on shared memory are no synchronization)
+  let sh = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Shl, Val.Reg(slot), Val.I64(3)));
+  let ad0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.I64(7168), Val.Reg(sh)));
+  let ad4 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(ad0), Val.I64(4)));
+  let _p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Atomic(0x17, 0, 0, vec2(Val.Reg(ad0), Val.Reg(fi))));
+  let _p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Atomic(0x17, 0, 0, vec2(Val.Reg(ad4), Val.Reg(bx))));
+  // tid = wasi thread-spawn(slot)
+  let tid = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("ext:wasi:thread-spawn:i>i", vec1(Val.Reg(slot))));
+  return Val.Reg(tid);
+}
+// W.0.2.3h h4 (§27-6): thread_join(tid) — the done-bit wait. The
+// mask loads atomically; the futex wait64 blocks until it CHANGES
+// (any bit; the loop re-tests). The plain profile panics (the
+// spawn it would wait on never started); the in-process runner
+// never reaches the threads tail (the conc:wasi law — build +
+// validate only)
+pub fn low_thread_join[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC) -> Val {
+  if !lw.threads {
+    lw.f.set_term(lw.cur, Term.Trap("thread: spawn refused by host"));
+    lw.dead = true;
+    return Val.I64(0);
+  }
+  let tv = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(Ty.I32));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let t = materialize(mut lw, tv, IrTy.I32);
+  let hdr = new_block(mut lw);
+  let tp = lw.f.block_param(hdr, IrTy.I32);
+  lw.f.set_term(lw.cur, Term.Br(hdr, vec1(Val.Reg(t))));
+  lw.cur = hdr;
+  lw.dead = false;
+  // done bit: (load64(K_THR_DONE) >> (t & 63)) & 1
+  let mask = lw.f.emit(lw.cur, IrTy.I64, IrOp.Atomic(0x11, 1, 0, vec1(Val.I64(7680))));
+  let b63 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Bin(BinKind.And, Val.Reg(tp), Val.I64(63)));
+  let wide = lw.f.emit(lw.cur, IrTy.I64, IrOp.Cast(IrTy.I64, Val.Reg(b63)));
+  let shf = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.ShrU, Val.Reg(mask), Val.Reg(wide)));
+  let bit = lw.f.emit(lw.cur, IrTy.I64, IrOp.Bin(BinKind.And, Val.Reg(shf), Val.I64(1)));
+  let done = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Ne, Val.Reg(bit), Val.I64(0)));
+  let wait_b = new_block(mut lw);
+  let out_b = new_block(mut lw);
+  let wp = lw.f.block_param(wait_b, IrTy.I32);
+  lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(done), out_b, Vec.default(), wait_b, vec1(Val.Reg(tp))));
+  lw.cur = wait_b;
+  lw.dead = false;
+  // wait64(K_THR_DONE, expected, -1): the operand row is
+  // [addr(i32), expected(i64), timeout(i64)] — the expected loads
+  // through its OWN address push (the wait's addr stays)
+  let curm = lw.f.emit(lw.cur, IrTy.I64, IrOp.Atomic(0x11, 1, 0, vec1(Val.I64(7680))));
+  let st = lw.f.emit(lw.cur, IrTy.I32, IrOp.Atomic(0x02, 1, 0, vec3(Val.I64(7680), Val.Reg(curm), Val.I64(-1))));
+  let _dr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Drop(Val.Reg(st)));
+  lw.f.set_term(lw.cur, Term.Br(hdr, vec1(Val.Reg(wp))));
+  lw.cur = out_b;
+  lw.dead = false;
+  return Val.I64(0);
+}
