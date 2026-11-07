@@ -759,3 +759,18 @@ CLONE'S STORE (mkpt(5)'s clone stores 21 through the home's
 i32 field — shadow_test's tail row, the clone lane + the stamp
 consult together). Suite 509/509; the floor manifest carries
 the new refusal row.
+
+
+### Session 134 (close): the second full-gate flight green over the complete tree
+
+The store-pins commit landed after the first full-gate flight,
+so the close re-flew the gate over the complete tree: GREEN
+whole, all 27 legs (selftest 2285/0, the suites 509/509, self
+white-box 487/487, BOTH canaries byte-identical, fmt fixpoint,
+280 validated binaries, wasmtime corpus, full map, dump
+determinism, port map, lexer/parser parity, truncation fuzz,
+checker types parity, docs structure, ring CI form, incremental
+pair, lldb seat). The window's register: W.paystamp LANDED
+WHOLE, two rows flipped on verified acceptance, three tool laws
+(typarity's expect-exclusion, the gate legs 5+8's own, the
+manifest regeneration), and the perf shelf measured empty.
