@@ -185,7 +185,6 @@ pub fn v128_subop(id: i32) -> u64 {
   }
   return 0x51;
 }
-
 // ---- the intrinsic lanes (the lower knot's third cut, the
 // sub-split that keeps every file under the 2,000 law): the
 // intrinsic family whole — low_intrinsic, low_intrinsic_v128, the

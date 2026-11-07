@@ -49,7 +49,6 @@ pub trait WalkExpr {
   fn match_ty_w(self, mut ck: Ck, e: Node, want: Option[Ty]) -> Ty,
   fn assign_check_w(self, mut ck: Ck, s: Node),
 }
-
 // the call family's capability (the A-knot threading, the same seam
 // shape): the family closes back into the expression core and the
 // instantiate bridge, and after its file splits out the module law

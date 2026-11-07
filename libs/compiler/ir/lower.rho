@@ -518,7 +518,8 @@ pub fn lower_fn(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: Node) -> R
 // use cycle, so the family threads ONE capability param instead —
 // and because low_expr carries no generics of its own, the real is
 // a unit adapter, monomorphized away at every call site.
-pub struct LowCore { }
+pub struct LowCore {
+}
 impl LowExprCore for LowCore {
   fn low_expr_w(self, mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     return low_expr(mut lw, e, want);

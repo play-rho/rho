@@ -295,7 +295,6 @@ pub fn pop_dead_scope(mut lw: Lower, my: i32) {
     restore_floor(mut lw);
   }
 }
-
 // the fmt lanes' capability (the lower knot's first threaded seam,
 // walk.rho's own shape at the ir layer): the fmt expression family
 // closes into the expression core through low_expr alone, and after
