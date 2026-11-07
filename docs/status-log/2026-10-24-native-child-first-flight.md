@@ -527,3 +527,22 @@ row's four corners (module/item × qualified/unqualified) all
 pinned. Witnesses: suite 500/500, selftest 2285/0, typarity
 189/189 (the new fixture entered the sweep, parity held),
 canaries byte-identical, batteries 54/54 + 50/50.
+
+
+### Session 132 (cont., 2026-11-07): THE COVERAGE PASS — four latent generic-instantiation defects healed, the edge battery pins the lanes
+
+The identity law's edge battery (two-tvar dances, same-named
+generic-in-generic, transitive bounds, weak[weak[T]], tuple
+returns, tuple patterns) found four PRE-EXISTING defects: boot's
+clone_subst missing ND_TUPLE (kind-40 death) and ND_PAT_TUPLE +
+dropping the let's pattern (lost binders); self's ty_gparamize
+missing the Tuple arm (render-identical ret refusals — the fresh
+twin had copied the gap, both gained the arm together); self's
+satisfies missing boot's whole law (scalars/strings native for
+Show/operators, Eq's DEFAULT as satisfaction §10/§15) and
+bounds_ok missing the transitive §8 arm — a default-Eq aggregate
+through a bounded generic refused on self while boot answered
+green. Fixture: tests/lang/generic_identity_edges_test (six rows,
+both roads) + the floor row. Witnesses: suite 501/501, selftest
+2285/0, typarity 189/189, both canaries byte-identical, batteries
+54/54 + 50/50.

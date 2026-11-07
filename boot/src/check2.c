@@ -996,6 +996,10 @@ static Node *clone_subst(Ck *c, Node *n, Subst *subs) {
         m->u.let_.is_mut = n->u.let_.is_mut;
         m->u.let_.name = n->u.let_.name;
         m->u.let_.ty = ck_subst_ty(c, n->u.let_.ty, subs);
+        // the destructuring pattern rides the clone (its binders
+        // are the body's names — dropped binders read 'unknown
+        // name' at the re-check)
+        m->u.let_.pat = clone_subst(c, n->u.let_.pat, subs);
         m->u.let_.init = clone_subst(c, n->u.let_.init, subs);
         return m;
     case ND_ASSIGN:
@@ -1119,7 +1123,7 @@ static Node *clone_subst(Ck *c, Node *n, Subst *subs) {
         m->u.make.count = clone_subst(c, n->u.make.count, subs);
         m->u.make.fill = clone_subst(c, n->u.make.fill, subs);
         return m;
-    case ND_SLICE_LIT: case ND_PAT_OR:
+    case ND_SLICE_LIT: case ND_TUPLE: case ND_PAT_OR: case ND_PAT_TUPLE:
         for (usize i = 0; i < ALEN(n->u.elems); i++) {
             Node *t = clone_subst(c, n->u.elems[i], subs);
             APUSH(m->u.elems, t);

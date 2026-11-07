@@ -14,6 +14,7 @@ use ty;
 use ty.Ty;
 use ty.same;
 use ty.render;
+use tyutil.ty_is_scalar;
 use tyutil.ty_is_float;
 use fmtd;
 use fmtd.FmtSpec;
@@ -562,9 +563,34 @@ pub fn closure_has_mod(m: Module, of: Module) -> bool {
 // does the type satisfy the trait bound? (builtins satisfy the
 // operator traits; aggregates need a visible impl)
 pub fn satisfies(ck: Ck, m: Module, t: Ty, trait_name: string) -> bool {
+  // boot's ck_satisfies law mirrored whole: scalars/strings
+  // satisfy Show and the operator traits NATIVELY (§10/§15), and
+  // the operator traits' defaults ARE the satisfaction — an
+  // aggregate comparable by the default == satisfies Eq (Ord has
+  // no default: lt is always user-written, so Ord needs the
+  // impl; Hash's default twin rides the same shape when a
+  // default_hash_ok lands)
+  let is_op = trait_name == "Eq" || trait_name == "Ord" || trait_name == "Hash";
+  if (trait_name == "Show" || is_op) && ty_is_scalar(t) {
+    return true;
+  }
+  if (trait_name == "Show" || is_op) && same(t, Ty.Str) {
+    return true;
+  }
   match t {
     Ty.App(name, args) => {
-      return has_visible_impl(ck, m, trait_name, name);
+      if has_visible_impl(ck, m, trait_name, name) {
+        return true;
+      }
+      if trait_name == "Eq" {
+        match default_eq_ok(ck, t, "") {
+          Result.Ok(true) => {
+            return true;
+          },
+          _ => {},
+        }
+      }
+      return false;
     },
     _ => {
       return true;
@@ -787,6 +813,44 @@ pub fn bounds_ok(mut ck: Ck, f: Node, names: Vec[string], mut tys: Vec[Ty]) -> b
           subj = tys.get(si).get();
         }
         si = si + 1;
+      }
+      // boot's transitive arm (§8, ck_tvar_has_bound's twin): a
+      // generic type argument satisfies a bound transitively — the
+      // CALLER's own generic parameter carries it, and the real
+      // instantiation verifies against the concrete type. The
+      // subject may be a tvar or its unresolved nullary-path form
+      let mut bn = "";
+      match subj {
+        Ty.Var(vn) => {
+          bn = vn;
+        },
+        Ty.App(an, aargs) => {
+          if len(aargs) == 0 {
+            bn = an;
+          }
+        },
+        _ => {},
+      }
+      if bn != "" {
+        let mut carried = false;
+        let mut cgi: usize = 0;
+        while cgi < ck.cur_gps.len() {
+          let cgp = ck.cur_gps.get(cgi).get();
+          if cgp.name == bn {
+            let mut cb: usize = 0;
+            while cb < cgp.bounds.len() {
+              if cgp.bounds.get(cb).get() == b {
+                carried = true;
+              }
+              cb = cb + 1;
+            }
+          }
+          cgi = cgi + 1;
+        }
+        if carried {
+          bi = bi + 1;
+          continue;
+        }
       }
       if !satisfies(ck, ck.cur_mod, subj, b) {
         bail(mut ck, "'" + render(subj) + "' does not satisfy '" + b + "'");

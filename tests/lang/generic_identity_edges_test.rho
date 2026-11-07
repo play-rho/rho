@@ -1,0 +1,63 @@
+// spec: the variable-identity law's edge battery (the rung-(3)
+// row's coverage pass) — the shapes the seams meet at their
+// limits, all green BOTH roads: (1) two tvars cross-inferred in
+// one dance; (2) generic-in-generic with the SAME tvar name at
+// every level (the aliasing shape the law itself answers); (3) a
+// bounded generic called from a same-named bounded generic (the
+// transitive §8 arm — the caller's own parameter carries the
+// bound; and default-Eq satisfies through the bound, §10/§15);
+// (4) the double-nested weak[weak[T]] annotation inside a
+// generic body; (5) a TUPLE-typed return from a generic (the
+// clone's tuple seat + the parametrizer's tuple arm — the ret
+// once read render-identically wrong on self, '(T, i32)' vs
+// '(T, i32)', and the clone died at node kind 40 on boot); (6) a
+// destructuring tuple-pattern let inside a generic body (the
+// clone's pattern seat — dropped binders once read 'unknown
+// name' at the re-check).
+// exit: 0
+// out: edges 1 5 6 7 4
+use std.collections.Vec;
+struct Inner {
+  n: i32,
+}
+fn two[T, U](a: T, b: U) -> (T, U) {
+  return (a, b);
+}
+fn inner[T](v: T) -> T {
+  return v;
+}
+fn outer[T](v: T) -> T {
+  return inner(v);
+}
+fn eq_pick[T: Eq](a: T, b: T) -> bool {
+  return a == b;
+}
+fn use_eq[T: Eq](x: T, y: T) -> bool {
+  return eq_pick(x, y);
+}
+fn ww[T](t: T) -> Vec[weak[weak[T]]] {
+  let ww2: weak[weak[T]] = weak.none;
+  let mut v: Vec[weak[weak[T]]] = Vec.default();
+  v.push(ww2);
+  return v;
+}
+fn tup_ret[T](t: T) -> (T, i32) {
+  return (t, 7);
+}
+fn tup_pat[T](t: T) -> i32 {
+  let pr = (t, 4);
+  let (a, b) = pr;
+  return b;
+}
+fn main() -> i32 {
+  let v = ww(Inner { n: 3 });
+  let same = use_eq(Inner { n: 2 }, Inner { n: 2 });
+  if !same {
+    return 1;
+  }
+  let p = two(Inner { n: 1 }, 6);
+  let tr = tup_ret(5);
+  let tp = tup_pat(9);
+  printf("edges {} {} {} {} {}\n", v.len(), outer(5), p.1, tr.1, tp);
+  return 0;
+}

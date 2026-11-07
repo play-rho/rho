@@ -1526,3 +1526,37 @@ blocked on has long since landed.
 Witnesses: suite 500/500, selftest 2285/0, canary byte-identical,
 typarity 188/188, battery_front 54/54 + battery_stmt 50/50, the
 self road green on every new fixture.
+
+## Session 132 (2026-11-07, night) — THE COVERAGE PASS over the identity law's lanes: FOUR latent defects found and healed (the edge battery)
+
+The user-directed coverage pass over tonight's lanes (positive/
+negative/edge) probed the seams at their limits and found four
+PRE-EXISTING defects, all in the generic-instantiation family,
+all now healed with the edge battery pinning them (tests/lang/
+generic_identity_edges_test, both roads, + the floor row):
+
+(1) BOOT'S CLONE MISSED THE TUPLE SEAT — clone_subst had no
+ND_TUPLE case: a generic returning `(t, 7)` died "internal:
+clone of node kind 40". (2) BOOT'S CLONE MISSED THE TUPLE
+PATTERN and DROPPED THE LET'S PATTERN — ND_PAT_TUPLE absent and
+ND_LET never cloned u.let_.pat: a destructuring `let (a, b) =`
+inside a generic body lost its binders ("unknown name 'b'").
+(3) SELF'S ty_gparamize MISSED THE TUPLE ARM — a gparam inside
+(T, i32) stayed the raw nullary App and the template's ret
+compare refused render-identically ('(T, i32)' does not match
+'(T, i32)'); the identity law's ty_gparamize_fresh had copied
+the gap and both gained the arm together. (4) SELF'S satisfies
+WAS IMPL-ONLY — boot's ck_satisfies law (scalars/strings
+satisfy Show and the operator traits NATIVELY; Eq's DEFAULT is
+the satisfaction — §10/§15) and bounds_ok's TRANSITIVE §8 arm
+(the caller's own generic parameter carries the bound) were
+both missing: a bounded generic called with a default-Eq
+aggregate refused "'Inner' does not satisfy 'Eq'" on self while
+boot answered green — the parity hole the battery's row (3)
+pinned shut. Registered beside it: Hash's default twin
+(default_hash_ok) does not exist on self yet — the arm's shape
+rides when it lands.
+
+Witnesses: suite 501/501, selftest 2285/0, canary byte-identical,
+battery_front 54/54, battery_stmt 50/50, the self road green on
+every battery row.

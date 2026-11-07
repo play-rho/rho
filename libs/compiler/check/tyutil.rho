@@ -572,6 +572,18 @@ pub fn ty_gparamize(t: Ty, gnames: Vec[string]) -> Ty {
       }
       return Ty.App(name, out);
     },
+    // the tuple's elements parametrize too (the ret-compare trap:
+    // a gparam inside (T, i32) stayed the raw nullary App and the
+    // body's return read render-identically wrong)
+    Ty.Tuple(tels) => {
+      let mut tout = make([]Ty, len(tels), Ty.Err);
+      let mut ti: usize = 0;
+      while ti < len(tels) {
+        tout[ti] = ty_gparamize(tels[ti], gnames);
+        ti = ti + 1;
+      }
+      return Ty.Tuple(tout);
+    },
     Ty.Slice(els) => {
       if len(els) > 0 {
         return Ty.Slice(make([]Ty, 1, ty_gparamize(els[0], gnames)));
@@ -647,6 +659,15 @@ pub fn ty_gparamize_fresh(t: Ty, gnames: Vec[string], fnames: Vec[string]) -> Ty
         return Ty.Slice(make([]Ty, 1, ty_gparamize_fresh(els[0], gnames, fnames)));
       }
       return t;
+    },
+    Ty.Tuple(tfels) => {
+      let mut tfout = make([]Ty, len(tfels), Ty.Err);
+      let mut tfi: usize = 0;
+      while tfi < len(tfels) {
+        tfout[tfi] = ty_gparamize_fresh(tfels[tfi], gnames, fnames);
+        tfi = tfi + 1;
+      }
+      return Ty.Tuple(tfout);
     },
     Ty.Weak(els2) => {
       if len(els2) > 0 {
