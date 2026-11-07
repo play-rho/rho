@@ -101,8 +101,11 @@ defect references resolve there.
       the open tail: the native threads lane rides 0.3.0's N1.x.]
 - [x] **W.0.2.3i** `become` + the Iterator protocol with for-in. — full record in the W row archives (see the intro)
 - [x] **W.0.2.3j** intrinsics.v128 (the SIMD minimal set). — full record in the W row archives (see the intro)
-- [ ] **N1.0/N1.x (0.3.0)** the native backends become a scheduled
-      release (plan §2.4) — see Phase N above.
+- [x] **N1.0/N1.x (0.3.0)** the native backends became a scheduled
+      release — LANDED: the tag **v0.3.0** cut 2026-10-28
+      (98c2982, in master's history), riding the close-out arc
+      (the review chain, the perf ladder, the ring's parked-child
+      CI form) recorded in the Phase N file. — see Phase N above.
 - [x] **W.0.3.0a (0.3.0 window)** the field privacy law — LANDED — registered
       2026-10-24 (session 87, docs-first): fields package-private by
       default, `pub` opt-out, the four-lane refusal outside the
@@ -290,8 +293,30 @@ TODO items (in rough value order, none scheduled yet):
 
 ## The 0.3.x/0.4.0 additions — the runtime-surface register (2026-10-28, session 95, user directive)
 
-- [ ] **W.rm (0.3.x, small) — THE io.remove SEAT**: std.io has
-  read/write but no remove, so the fork-parallel build's
+- [x] **W.rm (0.3.x, small) — THE io.remove SEAT**: LANDED whole
+  across sessions 97–129 — every acceptance arm green and
+  witnessed: the seat itself on every road (std.process.unlink,
+  sessions 112/113 — boot's C seat, the wasm VM's preview1 twin,
+  k.unlink on all three native lanes), the battery rows +
+  the port map row, the par waves' per-record unlink, and the
+  mint sweep (session 124 — §4's registered-but-unbuilt law,
+  the manifest schema 6→7 with the mint's own COARSE, every
+  dead anchored path unlinked, battery_inc's ninth row the
+  witness) plus the asm-fragment index (30600ca — the store's
+  last unswept family, inc_namesdig/iprobe_key_of unified, the
+  conservative rotten/empty/early-refusal edges, battery_inc's
+  tenth row the witness). TWO LIVE-E2E RIDERS stand registered
+  in the brackets below (they were never this row's acceptance
+  arms — they are confirmation seats for the next child mint
+  window): the per-record unlink's live E2E over a minted
+  child, and the asm sweep's live E2E over the same. The
+  struct-by-value reseat behind the find was PROBED TO
+  NOT-REPRODUCE and pinned (session 129 — 9f52d58's resolution
+  law is the likely cure; the exact shape flies green on both
+  read roads, RHO_TRAP_DEBUG armed).
+  [the original registration and the landed records preserved
+  below:]
+  std.io has read/write but no remove, so the fork-parallel build's
   per-ordinal wave files (`build/parw0_/parw1_/parw2_<k>_<pid>_<ord>`)
   accumulate across builds — the pid suffix is load-bearing
   (concurrent battery waves fork sibling broods that would

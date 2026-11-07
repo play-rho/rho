@@ -77,8 +77,9 @@ the landed slices — lives in the phase file; this is the map onto them.
       0-placeholder defect — the join now threads through every
       nested walk).
       → [`docs/roadmap/phase-w-0-2-5.md`](docs/roadmap/phase-w-0-2-5.md)
-- [ ] **N1.0/N1.x (0.3.0)** — the native backends become a scheduled
-      release (plan §2.4). → the Phase N file
+- [x] **N1.0/N1.x (0.3.0)** — the native backends became a scheduled
+      release (plan §2.4): the tag **v0.3.0** cut 2026-10-28
+      (98c2982). → the Phase N file
 - [x] **W.0.3.0a** — the field privacy law rides 0.3.0's breaking
       window (registered 2026-10-24, session 87, docs-first):
       struct fields are package-private by default, `pub` on the

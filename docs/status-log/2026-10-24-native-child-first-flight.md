@@ -705,3 +705,20 @@ suite 508/508; the floor manifest carries the new refusal row;
 opt7's fmt canonicalization (?i32 is Option[i32]) caught by the
 fixpoint check on the seat itself. The method/pattern/enum
 lanes of the audit stand as CUT 3 recorded them.
+
+
+### Session 134 (cont.): the register's bookkeeping — W.rm and the 0.3.0 release row flip
+
+Two rows whose acceptance landed sessions ago, flipped with
+their records verified arm by arm: W.rm (the io.remove seat —
+the seat on every road, the battery + port-map rows, the par
+waves' per-record unlink, the mint sweep, and 30600ca's
+asm-fragment index; the two LIVE-E2E riders — the per-record
+unlink and the asm sweep over a minted child — were never the
+row's acceptance arms, they are confirmation seats riding the
+next child mint window, and the struct-by-value reseat behind
+the find was probed to not-reproduce and pinned in session
+129) and N1.0/N1.x 0.3.0 (the tag v0.3.0 cut 2026-10-28,
+98c2982, in master's history). The open register now: N1.x's
+linux roads (blocked on the linux box), W.register 0.4.0,
+W.ffi-native, W.ulc, W.0.5 windows.
