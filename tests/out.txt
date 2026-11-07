@@ -487,6 +487,7 @@ ok   file:tests/std/utf8_test.rho
 ok   file:tests/std/vec_growth_struct_test.rho
 ok   file:tests/std/wasi_test.rho
 ok   file:tests/std/wasm_test.rho
+ok   file:tests/std/weak_accessor_test.rho
 ok   file:tests/strops/bytes_test.rho
 ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
@@ -495,4 +496,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-497/497 passed
+498/498 passed

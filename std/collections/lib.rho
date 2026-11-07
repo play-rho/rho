@@ -162,6 +162,23 @@ pub fn Vec.set(mut self, i: usize, v: T) {
 pub fn Vec.items(self) -> []T {
   return self.buf[0..self.n];
 }
+// W.weak shape (a): the zero-value weak accessor. Option[weak[T]]
+// is the REFUSED enum (the payload law — weak rides no enum), so
+// the weak-element read can never route through an Option: the
+// miss answers weak.none (the null view — the 0 handle; w.get()
+// on it answers None at the view, where the aliveness check
+// belongs, never in the container). Free-generic by the method
+// grammar's own law: a Vec method's receiver carries the owner's
+// bare [T], which cannot express the Vec[weak[T]] receiver this
+// binds through (the rung-(3) identity law's seam — the free lane
+// unifies the wrapper positionally, both roads)
+pub fn get_weak[T](v: Vec[weak[T]], i: usize) -> weak[T] {
+  let xs = v.items();
+  if i >= len(xs) {
+    return weak.none;
+  }
+  return xs[i];
+}
 pub fn Vec.each(self, f: fn(T)) {
   let mut i: usize = 0;
   while i < self.n as usize {

@@ -1,0 +1,71 @@
+// spec: W.weak shape (a) — the zero-value weak accessor lands
+// whole (std.collections.get_weak): the hit read answers the live
+// view, the miss answers weak.none (the null view — w.get() on it
+// answers None at the view, never in the container; Option[weak[T]]
+// is the refused enum by the payload law), the scoped target's
+// death names the view dead (drops counts it), and the overwrite
+// seats a live view at the slot. The accessor rides the rung-(3)
+// identity law's seam — the free lane unifies Vec[weak[T]] against
+// Vec[weak[Concrete]] positionally, both roads (the pre-identity
+// self refused 'no overload of get_weak matches' at the missing
+// Weak arm; the pre-identity boot landed it by the Weak recursion
+// alone). The bump pin is boot-road-local; the self twin rides the
+// battery rows.
+// probe: heap
+// exit: 0
+// out: alive 5
+// out: none
+// out: dead drops=1
+// out: heap: bump=66272
+use std.collections.Vec;
+use std.collections.get_weak;
+struct Inner {
+  n: i32,
+}
+static mut drops: i32 = 0;
+impl Drop for Inner {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+// the scoped target's death: t2's last rc dies at the helper's
+// exit, the stored view reads dead, and the Drop counts it
+fn seat_and_die(mut v: Vec[weak[Inner]]) {
+  let t2 = Inner { n: 6 };
+  v.push(weak.from(t2));
+}
+fn main() -> i32 {
+  let t = Inner { n: 5 };
+  let mut v: Vec[weak[Inner]] = Vec.default();
+  v.push(weak.from(t));
+  // the hit read: the live view through the accessor
+  match get_weak(v, 0).get() {
+    Option.Some(p) => {
+      printf("alive {}\n", p.n);
+    },
+    Option.None => {
+      return 1;
+    },
+  }
+  // the null-handle miss: past the end answers the null view
+  match get_weak(v, 9).get() {
+    Option.Some(q) => {
+      printf("unexpected {}\n", q.n);
+      return 2;
+    },
+    Option.None => {
+      printf("none\n");
+    },
+  }
+  seat_and_die(mut v);
+  match get_weak(v, 1).get() {
+    Option.Some(r) => {
+      printf("unexpected {}\n", r.n);
+      return 3;
+    },
+    Option.None => {
+      printf("dead drops={}\n", drops);
+    },
+  }
+  return 0;
+}

@@ -63,3 +63,4 @@ tests/lang/weak_pin_test.rho
 tests/lang/weak_overwrite_test.rho
 tests/lang/weak_generic_push_test.rho
 tests/lang/generic_literal_identity_test.rho
+tests/std/weak_accessor_test.rho
