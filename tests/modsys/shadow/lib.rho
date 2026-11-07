@@ -1,0 +1,49 @@
+// the generic's home — every free name in these bodies bound at
+// THIS module's own scope: the module binding `shaux` (base-1
+// win, the real sibling), the item bindings Pt and seven (the
+// real sibling's), the private const LIMIT, the private fn
+// nextcap, and the pickone overload set. The shadow-home law: a
+// clone's re-check resolves every one of them through THIS scope
+// first — the instantiating site's same-named decls never answer
+use shaux;
+use shaux.Pt;
+use shaux.seven;
+const LIMIT: i32 = 41;
+fn nextcap(n: i32) -> i32 {
+  n * 2 + 1
+}
+pub fn pickone(v: i32) -> i32 {
+  v + 40
+}
+pub fn pickone(v: bool) -> i32 {
+  50
+}
+pub fn mkpt[T](v: T) -> Pt {
+  Pt { x: seven() }
+}
+pub fn call_seven[T](v: T) -> i32 {
+  seven() + 1
+}
+pub fn call_qualified[T](v: T) -> i32 {
+  shaux.tag() + 3
+}
+pub fn use_const[T](v: T) -> i32 {
+  LIMIT + 1
+}
+pub fn use_fnval[T](v: T) -> i32 {
+  let g = nextcap;
+  g(5)
+}
+// the home's overload set answers with CONCRETE-typed args (an
+// opaque tvar cannot dispatch — the language's own law); the site
+// declares its own i32 arm (777) and the old site-first order
+// silently answered IT for the first call
+pub fn call_pickone[T](v: T) -> i32 {
+  pickone(3) + 40 + pickone(true)
+}
+pub fn mkpt2() -> Pt {
+  Pt { x: 7 }
+}
+pub fn getx(q: Pt) -> i32 {
+  q.x
+}

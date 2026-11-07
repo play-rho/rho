@@ -586,3 +586,30 @@ the fn-RETURN lane balanced through the drop oracle, both roads
 whole, both canaries re-pinned once with double-build
 determinism, the linger wat refreshed. The during-drop sentinel
 holds through the law (§24-5's fixture green both roads).
+
+
+### Session 133 (2026-11-08, early): THE SHADOW-HOME LAW — a clone's free names resolve through the home first, both roads
+
+Session 131's registered hazard re-measured: the mixed-type pair
+refuses, but VALUE shadows silently miscompiled (seven()+1
+answered 101 at a site declaring its own seven). The law: the
+home's scope answers FIRST (decls, imports, consts, overload
+sets — the marker binds so the site's arms never join), the
+site's bindings only on the home's miss. Boot: ck_home_type +
+ck_home_value + the qualified head, all home-first under the
+alt_home guard. Self: lookup_type, resolve_path's value arm
+(seats the value-form rung self never had), the qualified head,
+and call_candidates HOME-EXCLUSIVE. Fixture tests/modsys/
+shadow_test + the shadow/shaux tree (real sibling at the home's
+base-1, fake at the site's) — six forms green both roads, the
+site's own semantics untouched. THE FIND registered for its own
+row: the consumer-side p.x read is stamp-correct on boot,
+name-resolved on self (pre-existing at HEAD, non-generic repro
+`getx=7 own=true`) — the payload-stamp gap, docs-first. Also
+this window: battery_native_v5's ownership-law re-pins
+completed (f20b14b — the amd64 Some arm, the arm64 branch
+offset, both ISAs' None-arm payload-zero pins) and the vtag
+re-keyed (1577125168145737452). Witnesses: suite 505/505,
+diag 231/231, selftest 2285/0, typarity 190/190, batteries
+front/stmt/ckcache/inc/macho/v5 whole at gate fuel, BOTH
+canaries byte-identical, floor row green.

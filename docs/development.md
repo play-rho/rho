@@ -1591,3 +1591,84 @@ ledger pinned: exactly one death, survivors intact, both roads)
 
 Witnesses: suite 502/502, canary byte-identical, battery_front
 54/54, battery_stmt 50/50.
+
+## Session 133 (2026-11-08, early) — THE SHADOW-HOME LAW LANDS: a clone's free names resolve through the home's scope first, both roads
+
+The hazard session 131 measured and registered ("a site-declared
+type shadowing the home's imported type SPLITS a clone's
+resolution — body names resolve site-first, the return annotation
+keeps the home's stamp") re-measured after the rung-(3) identity
+law — and the re-measure found the hazard's DANGEROUS half: the
+mixed-type pair refused loudly (as registered), but VALUE shadows
+were a SILENT MISCOMPILE — a generic's body `seven() + 1` at a
+home importing a sibling `seven` answered **101** at a site
+declaring its own `seven` (100): the clone's body called the
+SITE's fn through the site-first order the carve-law rungs
+landed. The law that closes it, the sibling-import row's own
+principle made whole: **a clone resolves exactly as the home's
+own body did — the HOME's scope answers FIRST** (its decls, its
+imports), the site's own bindings only on the home's miss (which
+a green home body never produces for source names).
+
+THE SEATS, both compilers, miss-order flipped to home-first with
+the alt_home guard (`alt_home != from`): boot's `ck_lookup_type`
+(home block extracted to `ck_home_type`, consulted first),
+`ck_resolve_path`'s unqualified value arm (extracted to
+`ck_home_value` — which also GAINS the home's consts arm and the
+overload-set marker the miss-only form lacked) and the qualified
+head (the home's module binding answers before the site's); self's
+`lookup_type`, `resolve_path`'s unqualified arm (the home-first
+value block seats the VALUE-form rung self never had — fn-as-value
+in a clone body refused 'unknown name' before), and the qualified
+head; self's `call_candidates` becomes HOME-EXCLUSIVE — when the
+home's scope yields any candidate the site's fns and item-imports
+never join the set (the prelude rides both, the home's own
+ladder's tail). The extension law: the home's CONSTS answer too
+(a clone body reading a home-private const refused 'unknown name
+LIMIT' on BOTH roads before — the carve law's completed family),
+and the home's overload sets bind their marker so a clone's call
+resolves among the HOME's arms only.
+
+THE FIXTURE pins every form green on BOTH roads
+(tests/modsys/shadow_test + the shadow/ tree: a REAL sibling at
+the home's base-1 (shadow/shaux) and a FAKE at the site's base
+(tests/modsys/shaux) sharing the name, plus the site's own local
+shadows of every free name): the type pair (mkpt builds the
+HOME's Pt — x: i32, observed through the home's getx), the value
+shadow (call_seven = 8, not 101), the qualified head
+(call_qualified rides the home's shaux binding = 73, not 903),
+the home-private const (42) and fn-as-value (11), and the
+overload set (133 = the home's 43+40+50 — the site's 777 arm
+never joins; the call must use concrete-typed args: an opaque
+tvar cannot dispatch an overload set, the language's own law —
+the fixture's first draft rode `pickone(v)` and both roads
+refused it at the home's own template check, t=T). The site's
+own semantics stand untouched (100 900 999 777 — the law moves
+nothing the site itself wrote).
+
+THE FIND, registered for its own row (docs-first, the
+payload-stamp gap): the CONSUMER-side direct field read `p.x`
+on a value whose type crossed a signature is STAMP-CORRECT on
+boot (the Ty carries the decl) but NAME-RESOLVED on self (the
+self Ty carries no decl — lookup_type_closure's own law) — a
+site-declared same-named type STEALS the read: `own=true`
+printed where the home's Pt has `x: i32 = 7`. PRE-EXISTING at
+HEAD (proven on the non-generic twin with the tree stashed:
+`getx=7 own=true` — no clone, no generics involved), invisible
+until a fixture shadowed the name. The fixture's payload rows
+observe values through the home's own fns (getx takes the
+home's Pt); the gap itself — self's Ty gaining a decl seat, or
+the payload consumer threading the declaring home — is the
+registered design question, NOT rushed here.
+
+Witnesses: suite 505/505 (shadow_test entered), diag 231/231,
+modsys 11/11, lang 145/145, selftest 2285/0, typarity 190/190
+byte-parity (the fixture entered the sweep), battery_front
+54/54 + stmt 50/50 + ckcache 17/17 + inc 11/11, BOTH canaries
+byte-identical (the resolution order moves no emission — the
+double-proof: boot's checker change and self's syms.rho change
+both held the pins), the vtag re-keyed
+(13806003981018151831 -> 1577125168145737452 — the ownership
+law's landing had left it stale; the re-key covers this window's
+compiler source edits), and the self floor row green
+(tests/self/floor.txt).

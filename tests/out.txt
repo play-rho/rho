@@ -437,6 +437,7 @@ ok   file:tests/modsys/facade_selfuse_test.rho
 ok   file:tests/modsys/method_visibility_test.rho
 ok   file:tests/modsys/pub_use_test.rho
 ok   file:tests/modsys/qcall_generic_test.rho
+ok   file:tests/modsys/shadow_test.rho
 ok   file:tests/modsys/use_forms_test.rho
 ok   file:tests/modsys/vendor_base_test.rho
 ok   file:tests/modsys/whomod_test.rho
@@ -502,4 +503,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-504/504 passed
+505/505 passed

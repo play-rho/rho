@@ -1,0 +1,64 @@
+// spec: module-system §2 — THE SHADOW-HOME LAW: a monomorphized
+// clone's free names resolve exactly as the generic's own body
+// resolved them — the HOME's scope (its decls, its imports) answers
+// BEFORE the site's own bindings. The site here shadows EVERY free
+// name the home's bodies use (the type Pt, the fns seven/tag, the
+// pickone overload set, even the module binding shaux through its
+// own base), and none of it may reach the clones: mkpt builds the
+// HOME's Pt (x: i32, prints 7), call_seven answers 8 (the home's
+// seven + 1, not 101), call_qualified rides the home's shaux (73,
+// not 903), the home's private LIMIT and nextcap resolve (42, 11),
+// and call_pickone picks among the HOME's overload set only (133 =
+// 43 + 40 + 50, the site's i32 arm 777 never joins). The site's
+// own semantics stand untouched beside them (100, 900, 999, 777,
+// the bool-field Pt). The payload values are observed through the
+// HOME's own fns (getx takes the home's Pt) — both mkpt's clone
+// and the non-generic mkpt2 answer 7. Both roads.
+// exit: 0
+// out: 7 7 8 73 42 11 133
+// out: 100 900 999 777
+use shadow.mkpt;
+use shadow.mkpt2;
+use shadow.getx;
+use shadow.call_seven;
+use shadow.call_qualified;
+use shadow.use_const;
+use shadow.use_fnval;
+use shadow.call_pickone;
+use shaux;
+pub struct Pt {
+  pub x: bool,
+}
+pub fn seven() -> i32 {
+  100
+}
+pub fn tag() -> i32 {
+  900
+}
+pub fn pickone(v: i32) -> i32 {
+  777
+}
+pub fn pickone(v: string) -> i32 {
+  999
+}
+fn main() -> i32 {
+  let p = mkpt(5);
+  let p2 = mkpt2();
+  let a = call_seven(5);
+  let q = call_qualified(5);
+  let c = use_const(5);
+  let f = use_fnval(5);
+  let k = call_pickone(5);
+  // the payload reads ride the HOME's own fns (getx's param is
+  // the home's Pt): the value's field is observed where the type
+  // lives, never through the site's same-named decl — the
+  // consumer-side direct read p.x is the payload-stamp gap's own
+  // row (self's name-based resolution; boot stamps the decl)
+  printf("{} {} {} {} {} {} {}\n", getx(p), getx(p2), a, q, c, f, k);
+  let own_seven = seven();
+  let own_tag = shaux.tag();
+  let own_str = pickone("x");
+  let own_i32 = pickone(9);
+  printf("{} {} {} {}\n", own_seven, own_tag, own_str, own_i32);
+  return 0;
+}

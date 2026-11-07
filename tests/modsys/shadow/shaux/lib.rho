@@ -1,0 +1,14 @@
+// the REAL sibling — the module the HOME's own base resolves
+// first for the same name `shaux` (tests/modsys/shadow/shaux/,
+// the user's base shadowing the entry's): the home's bodies bound
+// THESE values at their own check, and a clone must resolve them
+// exactly the same way at any site
+pub struct Pt {
+  pub x: i32,
+}
+pub fn seven() -> i32 {
+  7
+}
+pub fn tag() -> i32 {
+  70
+}

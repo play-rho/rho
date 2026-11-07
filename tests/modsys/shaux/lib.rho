@@ -1,0 +1,14 @@
+// the FAKE sibling — the module the SITE's own base resolves for
+// the name `shaux` (tests/modsys/shaux/): every value here is the
+// site's own semantics (100/900, the bool-field Pt), and the
+// shadow-home law's whole point is that NONE of it may reach a
+// clone's body through the site's binding
+pub struct Pt {
+  pub x: bool,
+}
+pub fn seven() -> i32 {
+  100
+}
+pub fn tag() -> i32 {
+  900
+}

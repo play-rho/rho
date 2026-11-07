@@ -408,34 +408,45 @@ const char *ck_field_pkg(Module *home) {
     return home->pkg_dir ? home->pkg_dir : home->path;
 }
 
+// THE SHADOW-HOME LAW's type seat: the home's own decls and its
+// item-imported types — exactly the names the home's own body
+// resolved. Consulted BEFORE the site's own scope during a clone
+// re-check, so a site-declared type shadowing the home's imported
+// type never splits the clone's resolution (the registered
+// hazard: the body read the site's decl while the return
+// annotation kept the home's stamp — the mixed pair refused)
+static TypeSym *ck_home_type(Ck *c, Sym name) {
+    const char *key = sym_str(name);
+    ModSyms *hs = ck_syms_of(c, c->alt_home);
+    TypeSym *hts = hs ? map_get(hs->types, key) : NULL;
+    if (hts) return hts;
+    Binding *hb = map_get(c->alt_home->imports, key);
+    if (hb && hb->kind == BIND_ITEM && hb->item
+        && (hb->item->kind == ND_STRUCT || hb->item->kind == ND_ENUM
+            || hb->item->kind == ND_TRAIT)) {
+        TypeSym *ts = arena_alloc(g_ar, sizeof *ts, 16);
+        memset(ts, 0, sizeof *ts);
+        ts->decl = hb->item;
+        ts->home = hb->home;
+        return ts;
+    }
+    return NULL;
+}
+
 TypeSym *ck_lookup_type(Ck *c, Module *from, Sym name) {
     const char *key = sym_str(name);
+    // THE SHADOW-HOME LAW: a clone re-check's free names resolve
+    // exactly as the home's own body did — the home's scope
+    // answers FIRST, the site's own bindings only on the home's
+    // miss (which a green home body never produces)
+    if (c->alt_home && c->alt_home != from) {
+        TypeSym *hts = ck_home_type(c, name);
+        if (hts) return hts;
+    }
     ModSyms *ms = ck_syms_of(c, from);
     if (ms) {
         TypeSym *ts = map_get(ms->types, key);
         if (ts) return ts;
-    }
-    // a monomorphized clone re-checks at the instantiation site,
-    // which may not import the struct the clone's types name — the
-    // generic's home module (alt_home) still declares it, and the
-    // home's IMPORTS answer too (the carve law's type half: a
-    // bound the body names through its own use block resolves at
-    // the clone re-check exactly as the home's own body resolved
-    // it — ck_resolve_path's imports rung, the type twin)
-    if (c->alt_home && c->alt_home != from) {
-        ModSyms *hs = ck_syms_of(c, c->alt_home);
-        TypeSym *hts = hs ? map_get(hs->types, key) : NULL;
-        if (hts) return hts;
-        Binding *hb = map_get(c->alt_home->imports, key);
-        if (hb && hb->kind == BIND_ITEM && hb->item
-            && (hb->item->kind == ND_STRUCT || hb->item->kind == ND_ENUM
-                || hb->item->kind == ND_TRAIT)) {
-            TypeSym *ts = arena_alloc(g_ar, sizeof *ts, 16);
-            memset(ts, 0, sizeof *ts);
-            ts->decl = hb->item;
-            ts->home = hb->home;
-            return ts;
-        }
     }
     // item-imported types (use other.Q;)
     if (from) {
@@ -492,6 +503,72 @@ Overload *ck_method_candidates(Ck *c, Module *from, Sym owner, Sym name,
 }
 
 // Resolve a value path. Single names walk the scope ladder; qualified
+// THE SHADOW-HOME LAW's value seat: the home's own decls (fns
+// with their overload sets, consts) and its item-imported values —
+// exactly the names the home's own body resolved. The overload
+// marker binds for the home's sets: the clone's call site resolves
+// among the HOME's arms only, the site's same-named decls never
+// join (their silent join changed the body's meaning — the
+// measured hazard: seven()+1 answered 101 at a site declaring its
+// own seven)
+static Sem *ck_home_value(Ck *c, Sym name) {
+    const char *key = sym_str(name);
+    ModSyms *hs = ck_syms_of(c, c->alt_home);
+    if (hs) {
+        FnSym *hfs = map_get(hs->fns, key);
+        if (hfs) {
+            Sem *s = arena_alloc(g_ar, sizeof *s, 16);
+            memset(s, 0, sizeof *s);
+            s->fn = hfs->overs[0].fn;
+            s->home = hfs->overs[0].home;
+            s->ty = ALEN(hfs->overs) == 1 ? fn_type_of(c, s->fn)
+                                          : ty_err();
+            return s;
+        }
+        Node *hk = map_get(hs->consts, key);
+        if (hk) {
+            Sem *s = arena_alloc(g_ar, sizeof *s, 16);
+            memset(s, 0, sizeof *s);
+            s->item = hk;
+            s->home = c->alt_home;
+            s->konst = hk;
+            s->ty = hk->u.konst.ty ? hk->u.konst.ty : ck_const_ty(hk);
+            return s;
+        }
+    }
+    Binding *hb = map_get(c->alt_home->imports, key);
+    if (hb && hb->kind == BIND_ITEM && hb->item && hb->home) {
+        if (hb->item->kind == ND_FN) {
+            // the binding's home knows the fn under its OWN name
+            // (the import may bind an `as` rename)
+            const char *hkey = sym_str(hb->item->u.fn.name);
+            ModSyms *ihs = ck_syms_of(c, hb->home);
+            FnSym *ifs2 = ihs ? map_get(ihs->fns, hkey) : NULL;
+            if (ifs2) {
+                Sem *s = arena_alloc(g_ar, sizeof *s, 16);
+                memset(s, 0, sizeof *s);
+                s->fn = ifs2->overs[0].fn;
+                s->home = ifs2->overs[0].home;
+                s->ty = ALEN(ifs2->overs) == 1 ? fn_type_of(c, s->fn)
+                                               : ty_err();
+                return s;
+            }
+        } else if (hb->item->kind == ND_CONST
+                   || hb->item->kind == ND_STATIC
+                   || hb->item->kind == ND_EXTERN) {
+            Sem *s = arena_alloc(g_ar, sizeof *s, 16);
+            memset(s, 0, sizeof *s);
+            s->item = hb->item;
+            s->home = hb->home;
+            s->konst = hb->item;
+            s->ty = hb->item->u.konst.ty ? hb->item->u.konst.ty
+                                         : ck_const_ty(hb->item);
+            return s;
+        }
+    }
+    return NULL;
+}
+
 // names go through import bindings. Returns NULL when nothing binds.
 Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs) {
     if (ALEN(segs) == 1) {
@@ -506,6 +583,16 @@ Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs) {
                     s->loc = l;
                     return s;
                 }
+        }
+        // THE SHADOW-HOME LAW: a clone re-check resolves its free
+        // names through the home's scope FIRST — exactly as the
+        // home's own body did (the clone's own locals aside, which
+        // the walk above already answered). The site's bindings
+        // answer only on the home's miss, so a site shadow never
+        // changes a clone's meaning
+        if (c->alt_home && c->alt_home != from) {
+            Sem *hv = ck_home_value(c, name);
+            if (hv) return hv;
         }
         const char *key = sym_str(name);
         ModSyms *ms = ck_syms_of(c, from);
@@ -579,42 +666,6 @@ Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs) {
                 }
             }
         }
-        // a monomorphized clone's re-check runs at the instantiation
-        // site; names private to the generic's home still resolve
-        // there (the home wrote the body) — through the home's own
-        // DECLS and, when the body called an imported sibling, the
-        // home's IMPORTS (the carve law: a moved family's names
-        // resolve exactly as the home's own body resolved them)
-        if (c->alt_home && c->alt_home != from) {
-            ModSyms *hs = ck_syms_of(c, c->alt_home);
-            FnSym *hfs = hs ? map_get(hs->fns, key) : NULL;
-            if (hfs && ALEN(hfs->overs) == 1) {
-                Sem *s = arena_alloc(g_ar, sizeof *s, 16);
-                memset(s, 0, sizeof *s);
-                s->fn = hfs->overs[0].fn;
-                s->home = hfs->overs[0].home;
-                s->ty = fn_type_of(c, s->fn);
-                return s;
-            }
-            Binding *hb = map_get(c->alt_home->imports, key);
-            if (hb && hb->kind == BIND_ITEM && hb->item
-                && hb->item->kind == ND_FN && hb->home) {
-                ModSyms *ihs = ck_syms_of(c, hb->home);
-                const char *hkey = sym_str(hb->item->u.fn.name);
-                FnSym *ifs2 = ihs ? map_get(ihs->fns, hkey) : NULL;
-                if (ifs2) {
-                    Sem *s = arena_alloc(g_ar, sizeof *s, 16);
-                    memset(s, 0, sizeof *s);
-                    s->fn = ifs2->overs[0].fn;
-                    s->home = ifs2->overs[0].home;
-                    if (ALEN(ifs2->overs) == 1)
-                        s->ty = fn_type_of(c, s->fn);
-                    else
-                        s->ty = ty_err();   // the call site resolves
-                    return s;
-                }
-            }
-        }
         if (from != c->g->root) {
             // build params reach every module; statics stay private
             // to their home (module-system §5 — outsiders reach the
@@ -656,17 +707,17 @@ Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs) {
     }
 
     // qualified: walk import bindings
-    Binding *b = map_get(from->imports, sym_str(segs[0]));
-    if ((!b || b->kind != BIND_MODULE) && c->alt_home
-        && c->alt_home != from) {
-        // a clone re-check's home fallback, the qualified twin: the
-        // home's own use block bound the module the body qualified
-        // through, and the clone's body resolves it exactly as the
-        // home's own body did (the carve law — the site's own
-        // bindings answer first, miss-only)
+    Binding *b = NULL;
+    // THE SHADOW-HOME LAW's qualified seat: the home's own use
+    // block bound the module the body qualified through — the
+    // clone's head resolves through the HOME's binding first,
+    // exactly as the home's own body did (the site's own binding
+    // of the same name never answers for a body it did not write)
+    if (c->alt_home && c->alt_home != from) {
         Binding *hb = map_get(c->alt_home->imports, sym_str(segs[0]));
         if (hb && hb->kind == BIND_MODULE) b = hb;
     }
+    if (!b) b = map_get(from->imports, sym_str(segs[0]));
     if (!b || b->kind != BIND_MODULE) {
         // item imports bind items directly: a.itemname where a is BIND_ITEM?
         // no — item bindings are unqualified. Qualified paths need modules.

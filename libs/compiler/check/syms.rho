@@ -562,22 +562,14 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
 }
 // ---- type lookup ------------------------------------------------------------------------
 pub fn lookup_type(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
-  match syms_of(ck, m) {
-    Option.Some(ms) => {
-      match ms.types.get(name) {
-        Option.Some(t) => {
-          return Option.Some(t);
-        },
-        Option.None => {},
-      }
-    },
-    Option.None => {},
-  }
-  // a clone re-check's home fallback (boot's alt_home rung) — the
-  // home's DECLS and, when the body named a type through its own
-  // use block, the home's IMPORTS (the carve law's type half: the
-  // name resolves at the clone re-check exactly as the home's own
-  // body resolved it; boot's ck_lookup_type imports rung twin)
+  // THE SHADOW-HOME LAW: a clone re-check's free names resolve
+  // exactly as the home's own body did — the home's scope (its
+  // decls, then its imports) answers BEFORE the site's own
+  // bindings, so a site-declared type shadowing the home's
+  // imported type never splits the clone's resolution (the
+  // registered hazard: the body read the site's decl while the
+  // return annotation kept the home's stamp — the mixed pair
+  // refused; boot's ck_home_type twin)
   if m.path != ck.alt_home.path && ck.alt_home.path != "<none>" {
     match syms_of(ck, ck.alt_home) {
       Option.Some(hs) => {
@@ -601,6 +593,17 @@ pub fn lookup_type(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
       },
       Option.None => {},
     }
+  }
+  match syms_of(ck, m) {
+    Option.Some(ms) => {
+      match ms.types.get(name) {
+        Option.Some(t) => {
+          return Option.Some(t);
+        },
+        Option.None => {},
+      }
+    },
+    Option.None => {},
   }
   // item-imported types (use other.Q;)
   match m.imports.get(name) {
@@ -713,6 +716,68 @@ fn sem_item(ck: Ck, it: Node, home: Module) -> Sem {
 pub fn resolve_path(ck: Ck, m: Module, segs: Vec[string]) -> Option[Sem] {
   if segs.len() == 1 {
     let name = segs.get(0).get();
+    // THE SHADOW-HOME LAW's value seat: a clone re-check's free
+    // names resolve through the home's scope FIRST — the home's
+    // decls (fns with their overload sets, consts) and its item
+    // imports, exactly as the home's own body resolved them. The
+    // site's same-named bindings answer only on the home's miss,
+    // so a site shadow never changes a clone's meaning (boot's
+    // ck_home_value twin; this also seats the value-form rung the
+    // call lane's call_candidates never carried — fn-as-value in
+    // a clone body)
+    if m.path != ck.alt_home.path && ck.alt_home.path != "<none>" {
+      match syms_of(ck, ck.alt_home) {
+        Option.Some(hs) => {
+          match hs.fns.get(name) {
+            Option.Some(overs) => {
+              if overs.len() == 1 {
+                let o = overs.get(0).get();
+                return Option.Some(sem_fn(o.f, o.home, false));
+              }
+              // the home's overload set binds the marker — the
+              // clone's call resolves among the HOME's arms only
+              let r = overs.get(0).get();
+              return Option.Some(sem_fn(r.f, r.home, true));
+            },
+            Option.None => {},
+          }
+          match hs.consts.get(name) {
+            Option.Some(k) => {
+              return Option.Some(sem_item(ck, k, ck.alt_home));
+            },
+            Option.None => {},
+          }
+        },
+        Option.None => {},
+      }
+      match ck.alt_home.imports.get(name) {
+        Option.Some(b) => {
+          if !b.is_module {
+            let it = b.item.get();
+            let bhome = b.home.get();
+            if it.kind == NodeKind.Fn {
+              // the binding's home knows the fn under its OWN name
+              // (the import may bind an `as` rename)
+              match syms_of(ck, bhome) {
+                Option.Some(ihs) => {
+                  match ihs.fns.get(it.name) {
+                    Option.Some(overs) => {
+                      let r = overs.get(0).get();
+                      return Option.Some(sem_fn(r.f, r.home, overs.len() > 1));
+                    },
+                    Option.None => {},
+                  }
+                },
+                Option.None => {},
+              }
+            } else if it.kind == NodeKind.ConstDecl || it.kind == NodeKind.StaticDecl || it.kind == NodeKind.ExternDecl {
+              return Option.Some(sem_item(ck, it, bhome));
+            }
+          }
+        },
+        Option.None => {},
+      }
+    }
     match syms_of(ck, m) {
       Option.Some(ms) => {
         match ms.fns.get(name) {
@@ -802,31 +867,34 @@ pub fn resolve_path(ck: Ck, m: Module, segs: Vec[string]) -> Option[Sem] {
   // qualification rides the expression checker)
   let head = segs.get(0).get();
   let mut tm: Option[Module] = Option.None;
-  match m.imports.get(head) {
-    Option.Some(b) => {
-      if b.is_module {
-        tm = Option.Some(b.m.get());
-      }
-    },
-    Option.None => {},
-  }
-  // a clone re-check's home fallback, the qualified twin: the
-  // home's own use block bound the module the body qualified
-  // through, and the clone's body resolves it exactly as the
-  // home's own body did (the carve law — the site's own bindings
-  // answer first, miss-only)
-  let mut tm_missed = false;
-  match tm {
-    Option.None => {
-      tm_missed = true;
-    },
-    Option.Some(_) => {},
-  }
-  if tm_missed && ck.alt_home.path != "<none>" && ck.alt_home.path != m.path {
+  // THE SHADOW-HOME LAW's qualified seat: the home's own use block
+  // bound the module the body qualified through — the head
+  // resolves through the HOME's binding first, exactly as the
+  // home's own body did (the site's same-named binding never
+  // answers for a body it did not write; boot's ck_resolve_path
+  // qualified twin)
+  if ck.alt_home.path != "<none>" && ck.alt_home.path != m.path {
     match ck.alt_home.imports.get(head) {
       Option.Some(b2) => {
         if b2.is_module {
           tm = Option.Some(b2.m.get());
+        }
+      },
+      Option.None => {},
+    }
+  }
+  let mut tm_bound = false;
+  match tm {
+    Option.Some(_) => {
+      tm_bound = true;
+    },
+    Option.None => {},
+  }
+  if !tm_bound {
+    match m.imports.get(head) {
+      Option.Some(b) => {
+        if b.is_module {
+          tm = Option.Some(b.m.get());
         }
       },
       Option.None => {},
@@ -1071,32 +1139,22 @@ pub fn unify_assign(mut ck: Ck, want_t: Ty, got: Ty, what: string) -> bool {
 // set (and the prelude's), keeping exact-arity fits
 pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
   let mut out: Vec[Node] = Vec.default();
-  match syms_of(ck, ck.cur_mod) {
-    Option.Some(ms) => {
-      match ms.fns.get(name) {
-        Option.Some(overs) => {
-          let mut i: usize = 0;
-          while i < overs.len() {
-            push_fn_unique(mut out, overs.get(i).get().f);
-            i = i + 1;
-          }
-        },
-        Option.None => {},
-      }
-    },
-    Option.None => {},
-  }
-  // a clone re-check's home fallback (boot's alt_home rung): a
-  // private helper like collections' next_cap rides here — through
-  // the home's DECLS and, when the body called an imported sibling,
-  // the home's IMPORTS (the carve law: a moved family's names
-  // resolve exactly as the home's own body resolved them; boot's
-  // ck_resolve_path rung twin)
+  // THE SHADOW-HOME LAW: a clone re-check's calls gather their
+  // candidates through the HOME's scope first — exactly as the
+  // home's own body resolved them (the private helpers and
+  // imported siblings the carve law seated). When the home's
+  // scope yields at least one candidate the site's own bindings
+  // NEVER join (their silent join changed the body's meaning —
+  // the measured hazard: seven()+1 answered 101 at a site
+  // declaring its own seven); the prelude rides both, the home's
+  // own ladder's tail. Boot's ck_home_value twin
+  let mut home_hit = false;
   if ck.alt_home.path != "<none>" && ck.alt_home.path != ck.cur_mod.path {
     match syms_of(ck, ck.alt_home) {
       Option.Some(hs) => {
         match hs.fns.get(name) {
           Option.Some(overs) => {
+            home_hit = true;
             let mut i: usize = 0;
             while i < overs.len() {
               push_fn_unique(mut out, overs.get(i).get().f);
@@ -1109,6 +1167,71 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
       Option.None => {},
     }
     match ck.alt_home.imports.get(name) {
+      Option.Some(b) => {
+        if !b.is_module {
+          let it = b.item.get();
+          if it.kind == NodeKind.Fn {
+            match syms_of(ck, b.home.get()) {
+              Option.Some(hs) => {
+                match hs.fns.get(it.name) {
+                  Option.Some(overs) => {
+                    home_hit = true;
+                    let mut i: usize = 0;
+                    while i < overs.len() {
+                      push_fn_unique(mut out, overs.get(i).get().f);
+                      i = i + 1;
+                    }
+                  },
+                  Option.None => {},
+                }
+              },
+              Option.None => {},
+            }
+          }
+        }
+      },
+      Option.None => {},
+    }
+  }
+  if !home_hit {
+    match syms_of(ck, ck.cur_mod) {
+      Option.Some(ms) => {
+        match ms.fns.get(name) {
+          Option.Some(overs) => {
+            let mut i: usize = 0;
+            while i < overs.len() {
+              push_fn_unique(mut out, overs.get(i).get().f);
+              i = i + 1;
+            }
+          },
+          Option.None => {},
+        }
+      },
+      Option.None => {},
+    }
+  }
+  match ck.pre.fns.get(name) {
+    Option.Some(overs) => {
+      let mut i: usize = 0;
+      while i < overs.len() {
+        push_fn_unique(mut out, overs.get(i).get().f);
+        i = i + 1;
+      }
+    },
+    Option.None => {},
+  }
+  // item-imported fns (use other.f;): the home's full overload set
+  // rides the name (module-system §2 — resolve_path's law; the
+  // call site gathers what the path resolver binds). THE SET LAW:
+  // the ladder's sources OVERLAP (the facade's own use block
+  // imports the alt_home's decl — the check split's lib.rho
+  // shape); one declaration node enters ONCE or the overload
+  // loop reads the duplicate pair as an ambiguity (the canary's
+  // stmt_check, found by the self-built-canary witness) — and the
+  // shadow-home law gates the whole source: the site's imports
+  // answer only when the home's scope missed the name
+  if !home_hit {
+    match ck.cur_mod.imports.get(name) {
       Option.Some(b) => {
         if !b.is_module {
           let it = b.item.get();
@@ -1133,49 +1256,6 @@ pub fn call_candidates(ck: Ck, name: string) -> Vec[Node] {
       },
       Option.None => {},
     }
-  }
-  match ck.pre.fns.get(name) {
-    Option.Some(overs) => {
-      let mut i: usize = 0;
-      while i < overs.len() {
-        push_fn_unique(mut out, overs.get(i).get().f);
-        i = i + 1;
-      }
-    },
-    Option.None => {},
-  }
-  // item-imported fns (use other.f;): the home's full overload set
-  // rides the name (module-system §2 — resolve_path's law; the
-  // call site gathers what the path resolver binds). THE SET LAW:
-  // the ladder's sources OVERLAP (the facade's own use block
-  // imports the alt_home's decl — the check split's lib.rho
-  // shape); one declaration node enters ONCE or the overload
-  // loop reads the duplicate pair as an ambiguity (the canary's
-  // stmt_check, found by the self-built-canary witness)
-  match ck.cur_mod.imports.get(name) {
-    Option.Some(b) => {
-      if !b.is_module {
-        let it = b.item.get();
-        if it.kind == NodeKind.Fn {
-          match syms_of(ck, b.home.get()) {
-            Option.Some(hs) => {
-              match hs.fns.get(it.name) {
-                Option.Some(overs) => {
-                  let mut i: usize = 0;
-                  while i < overs.len() {
-                    push_fn_unique(mut out, overs.get(i).get().f);
-                    i = i + 1;
-                  }
-                },
-                Option.None => {},
-              }
-            },
-            Option.None => {},
-          }
-        }
-      }
-    },
-    Option.None => {},
   }
   return out;
 }
