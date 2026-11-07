@@ -19,6 +19,9 @@ use tyutil.ty_gsub;
 use tyutil.pt_is_var;
 use tyutil.var_name;
 use tyutil.ty_gparamize;
+use tyutil.ty_gparamize_fresh;
+use tyutil.fresh_tvars;
+use syms.unify_into;
 use syms.Ck;
 use syms.CkNodeRow;
 use syms.TypeSym;
@@ -163,9 +166,36 @@ pub fn variant_ctor_ty[WC: WalkCore](mut ck: Ck, e: Node, decl: Node, vname: str
               vi = vi + 1;
             }
           } else {
-            // boot's named form: the payload's 1-based index and
-            // the bare variant name
-            if !same(known, at) && !ty_is_err(at) {
+            // THE VARIABLE-IDENTITY SEAM (rung (3)) at the variant
+            // lane: a STRUCTURAL payload unifies (boot's ck_unify
+            // law) — the enum's vars bind through wrappers under
+            // fresh spellings; the refusal keeps boot's named form
+            // (the payload's 1-based index and the bare variant
+            // name — the diag suites pin the wording)
+            let vfnames: Vec[string] = fresh_tvars(decl.gparams);
+            let pt_key = ty_gparamize_fresh(raw, gnames, vfnames);
+            let mut vtys: Vec[Ty] = Vec.default();
+            let mut vj: usize = 0;
+            while vj < gnames.len() {
+              if vj < args.len() {
+                vtys.push(args.get(vj).get());
+              } else {
+                vtys.push(Ty.Err);
+              }
+              vj = vj + 1;
+            }
+            let vunified = unify_into(mut ck, pt_key, at, vfnames, mut vtys);
+            if vunified {
+              let mut wk2: usize = 0;
+              while wk2 < vtys.len() {
+                if wk2 < args.len() {
+                  args.set(wk2, vtys.get(wk2).get());
+                } else {
+                  args.push(vtys.get(wk2).get());
+                }
+                wk2 = wk2 + 1;
+              }
+            } else if !same(known, at) && !ty_is_err(at) {
               bail(mut ck, "payload " + format("{}", pi as i64 + 1) + " of '" + vname + "' must be '" + render(known) + "', got '" + render(at) + "'");
             }
           }

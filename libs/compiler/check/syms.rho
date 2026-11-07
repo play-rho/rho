@@ -1225,6 +1225,56 @@ pub fn unify_into(mut ck: Ck, param: Ty, arg: Ty, names: Vec[string], mut tys: V
         },
       }
     },
+    // the Weak arm (boot's ck_unify law, mirrored whole): a weak
+    // wrapper unifies through its element — binding the tvar INSIDE
+    // it, never the flat same() the permissive fallthrough ran (the
+    // fallthrough accepted same-named elements by coincidence and
+    // never bound them — the vn4 green that was never a law). The
+    // arm rides the variable-identity seams' fresh names: the
+    // bound var is a fresh spelling, so a caller's same-named tvar
+    // can never collide with it (the one-cut law — the arm and the
+    // identity law land together or the push regresses)
+    Ty.Weak(pw) => {
+      match arg {
+        Ty.Weak(aw) => {
+          if len(pw) > 0 && len(aw) > 0 {
+            return unify_into(mut ck, pw[0], aw[0], names, mut tys);
+          }
+          return true;
+        },
+        _ => {
+          return false;
+        },
+      }
+    },
+    // Shared/Atomic ride the same recursion (boot's ck_unify treats
+    // all three wrappers alike)
+    Ty.Shared(psh) => {
+      match arg {
+        Ty.Shared(ash) => {
+          if len(psh) > 0 && len(ash) > 0 {
+            return unify_into(mut ck, psh[0], ash[0], names, mut tys);
+          }
+          return true;
+        },
+        _ => {
+          return false;
+        },
+      }
+    },
+    Ty.Atomic(pat2) => {
+      match arg {
+        Ty.Atomic(aat2) => {
+          if len(pat2) > 0 && len(aat2) > 0 {
+            return unify_into(mut ck, pat2[0], aat2[0], names, mut tys);
+          }
+          return true;
+        },
+        _ => {
+          return false;
+        },
+      }
+    },
     // boot's law mirrored: a fn type unifies positionally — every
     // parameter and each return (defect 95: a comparator-style
     // generic `fn sort[T](xs: []T, less: fn(T, T) -> bool)` once

@@ -9,6 +9,7 @@ use ty.same;
 use ty.render;
 use parse;
 use parse.Node;
+use parse.GParam;
 use std.collections.Vec;
 // ---- the fit law ------------------------------------------------------------------------
 pub fn ty_is_int(t: Ty) -> bool {
@@ -614,6 +615,102 @@ pub fn ty_gparamize(t: Ty, gnames: Vec[string]) -> Ty {
       return t;
     },
   }
+}
+// THE VARIABLE-IDENTITY PARAMETRIZER (the rung-(3) row, pick (A)):
+// like ty_gparamize, but each declared gparam name maps to its own
+// FRESH tvar spelling — a caller's same-named tvar can never alias
+// the callee's in the name-keyed binding vectors ('#' cannot appear
+// in a source identifier). The fresh spellings are KEYS ONLY: the
+// binding VALUES are caller-side types by construction, and every
+// read-out maps back to the declared names (positionally, or via
+// ty_wash_fresh) — a fresh name never crosses the seam
+pub fn ty_gparamize_fresh(t: Ty, gnames: Vec[string], fnames: Vec[string]) -> Ty {
+  match t {
+    Ty.App(name, args) => {
+      let mut i: usize = 0;
+      while i < gnames.len() {
+        if gnames.get(i).get() == name && len(args) == 0 {
+          return Ty.Var(fnames.get(i).get());
+        }
+        i = i + 1;
+      }
+      let mut out = make([]Ty, len(args), Ty.Err);
+      let mut k: usize = 0;
+      while k < len(args) {
+        out[k] = ty_gparamize_fresh(args[k], gnames, fnames);
+        k = k + 1;
+      }
+      return Ty.App(name, out);
+    },
+    Ty.Slice(els) => {
+      if len(els) > 0 {
+        return Ty.Slice(make([]Ty, 1, ty_gparamize_fresh(els[0], gnames, fnames)));
+      }
+      return t;
+    },
+    Ty.Weak(els2) => {
+      if len(els2) > 0 {
+        return Ty.Weak(make([]Ty, 1, ty_gparamize_fresh(els2[0], gnames, fnames)));
+      }
+      return t;
+    },
+    Ty.Shared(els3) => {
+      if len(els3) > 0 {
+        return Ty.Shared(make([]Ty, 1, ty_gparamize_fresh(els3[0], gnames, fnames)));
+      }
+      return t;
+    },
+    Ty.Atomic(els4) => {
+      if len(els4) > 0 {
+        return Ty.Atomic(make([]Ty, 1, ty_gparamize_fresh(els4[0], gnames, fnames)));
+      }
+      return t;
+    },
+    Ty.Fn(ps2, rs2) => {
+      let mut pos = make([]Ty, len(ps2), Ty.Err);
+      let mut i2: usize = 0;
+      while i2 < len(ps2) {
+        pos[i2] = ty_gparamize_fresh(ps2[i2], gnames, fnames);
+        i2 = i2 + 1;
+      }
+      let mut outs = make([]Ty, len(rs2), Ty.Err);
+      let mut j: usize = 0;
+      while j < len(rs2) {
+        outs[j] = ty_gparamize_fresh(rs2[j], gnames, fnames);
+        j = j + 1;
+      }
+      return Ty.Fn(pos, outs);
+    },
+    _ => {
+      return t;
+    },
+  }
+}
+// the fresh spellings of a candidate's gparams — "#T<k>" by
+// position. Stateless by design: within one unify dance the keys
+// need only be pairwise distinct and disjoint from every SOURCE
+// identifier (the '#' law); no counter, no checker state, and two
+// candidates' dances never share a table
+pub fn fresh_tvars(gps: Vec[GParam]) -> Vec[string] {
+  let mut fnames: Vec[string] = Vec.default();
+  let mut i: usize = 0;
+  while i < gps.len() {
+    fnames.push("#T" + format("{}", i as i64));
+    i = i + 1;
+  }
+  return fnames;
+}
+// the read-out wash: every surviving fresh Var reads as its
+// declared name's Var (an unbound position keeps the declared
+// spelling — the pre-identity representation)
+pub fn ty_wash_fresh(t: Ty, gnames: Vec[string], fnames: Vec[string]) -> Ty {
+  let mut vs: Vec[Ty] = Vec.default();
+  let mut i: usize = 0;
+  while i < gnames.len() {
+    vs.push(Ty.Var(gnames.get(i).get()));
+    i = i + 1;
+  }
+  return ty_gsub(t, fnames, vs.items());
 }
 // boot's ty_has_tvar twin: a free generic variable anywhere in the
 // type. The top-level Var checks at instantiation sites see only

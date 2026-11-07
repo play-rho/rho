@@ -148,11 +148,17 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
         for (usize a = 0; a < nargs && ok; a++) {
             Ty *t = NULL;
             Param *pa = &fn->u.fn.params[a < np ? a : np - 1];   // rest rides the last
-            Ty *want = ck_subst_ty(c, sig2[a < np ? a : np - 1], subs);
+            // the unify key rides the fresh spellings; the want
+            // handed to the arg's own checking is the declared-
+            // rendered twin (today's exact tree) — a fresh name
+            // can never reach a diagnostic through the arg walk
+            Ty *want_fresh = ck_subst_ty(c, sig2[a < np ? a : np - 1],
+                                         subs);
+            Ty *want = ck_subst_ty_fresh(c, pa->ty, ren, subs, back);
             if (!want) want = ty_err();
             arg_matches(c, args[a], want, &t);
             // exact equality or tvar unification (generics)
-            if (!ck_unify(want, t, &subs)) ok = false;
+            if (!ck_unify(want_fresh, t, &subs)) ok = false;
             // mut markers pair in both directions (§14)
             bool marked = arg_mut && arg_mut[a];
             if (marked != pa->is_mut) ok = false;
@@ -1666,16 +1672,21 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
         bool ok = true;
         for (usize a = 0; a < np && ok; a++) {
             Ty *t = NULL;
-            Ty *want2 = ck_subst_ty(c, ck_subst_ty(c,
-                                     fn->u.fn.params[a + 1].ty, ren),
-                                    subs);
+            // the unify key rides the fresh spellings; the arg's
+            // checking want is the declared-rendered twin (a
+            // fresh name never reaches a diagnostic)
+            Ty *want_fresh = ck_subst_ty(c, ck_subst_ty(c,
+                                         fn->u.fn.params[a + 1].ty, ren),
+                                         subs);
+            Ty *want2 = ck_subst_ty_fresh(c, fn->u.fn.params[a + 1].ty,
+                                          ren, subs, back);
             // the free-fn call law (ck_call): arg_matches types the
             // argument (its strict ty_eq is not the verdict — a
             // tvar want binds through unify, W.0.2.3a's method-own
             // parameters arrive here as unbound tvars)
             arg_matches(c, e->u.method.args[a],
                         want2 ? want2 : ty_err(), &t);
-            if (want2 && !ck_unify(want2, t, &subs)) ok = false;
+            if (want_fresh && !ck_unify(want_fresh, t, &subs)) ok = false;
         }
         if (ok) {
             hit = &cands[i];

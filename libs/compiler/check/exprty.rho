@@ -60,6 +60,8 @@ use tyutil.fn_ret_of_subst;
 use tyutil.fn_ret_of;
 use tyutil.is_handle;
 use tyutil.ty_gparamize;
+use tyutil.ty_gparamize_fresh;
+use tyutil.fresh_tvars;
 use syms.Ck;
 use syms.CkNodeRow;
 use syms.FnSym;
@@ -1031,9 +1033,30 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
               vi = vi + 1;
             }
           } else {
-            // boot's exact field-init wording (the suites' expect
-            // substrings pin it across compilers)
-            if !ty_is_err(got) && !same(probe, got) {
+            // THE VARIABLE-IDENTITY SEAM (rung (3)) at the literal
+            // lane: a STRUCTURAL field unifies (boot's ck_unify
+            // law) — the aggregate's vars bind through wrappers
+            // (Vec[T] binding from a Vec[T] value inside a generic
+            // body), the unify keys riding fresh spellings so the
+            // caller's same-named vars never alias the binding
+            // positions; the refusal keeps boot's exact field-init
+            // wording (the suites' expect substrings pin it)
+            let fnames2: Vec[string] = fresh_tvars(ts.decl.gparams);
+            let gf_key = ty_gparamize_fresh(want_f, names, fnames2);
+            let mut utys: Vec[Ty] = Vec.default();
+            let mut ui3: usize = 0;
+            while ui3 < targs.len() {
+              utys.push(targs.get(ui3).get());
+              ui3 = ui3 + 1;
+            }
+            let unified = unify_into(mut ck, gf_key, got, fnames2, mut utys);
+            if unified {
+              let mut wi3: usize = 0;
+              while wi3 < utys.len() {
+                targs.set(wi3, utys.get(wi3).get());
+                wi3 = wi3 + 1;
+              }
+            } else if !ty_is_err(got) && !same(probe, got) {
               bail(mut ck, "field '" + fname + "' is '" + render(probe) + "' but the initializer has type '" + render(got) + "'");
             }
           }

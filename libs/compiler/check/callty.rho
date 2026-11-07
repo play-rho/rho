@@ -40,6 +40,9 @@ use tyutil.var_name;
 use tyutil.fn_ret_of_subst;
 use tyutil.fn_ret_of;
 use tyutil.ty_gparamize;
+use tyutil.ty_gparamize_fresh;
+use tyutil.ty_wash_fresh;
+use tyutil.fresh_tvars;
 use syms.Ck;
 use syms.CkNodeRow;
 use syms.FnSym;
@@ -378,16 +381,30 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
           cnames.push(f.gparams.get(cgi).get().name);
           cgi = cgi + 1;
         }
+        // THE VARIABLE-IDENTITY SEAM (the rung-(3) row, pick (A)):
+        // the candidate's tvars enter the unify dance under FRESH
+        // spellings ('#T<k>' — '#' never appears in a source
+        // identifier), so a caller's same-named tvar cannot alias
+        // them in the name-keyed vectors. `names` stays the
+        // declared list for every read-out (the tys VALUES bind
+        // caller-side types and align positionally); the fresh
+        // spellings live only inside this dance's pt and keys
+        let fnames: Vec[string] = fresh_tvars(f.gparams);
         let mut fits = true;
         let mut i: usize = 0;
         while i < need {
           let mut pt = Ty.Err;
+          let mut pt_key = Ty.Err;
           match f.params.get(i).get().ty {
             Option.Some(t) => {
-              pt = ty_gparamize(t, cnames);
+              pt_key = ty_gparamize_fresh(t, cnames, fnames);
+              pt = ty_wash_fresh(pt_key, cnames, fnames);
             },
             Option.None => {},
           }
+          // the arg's own checking rides the declared-rendered
+          // want (a fresh spelling never reaches a diagnostic);
+          // the unify rides the fresh key
           let at = wc.expr_ty_w(mut ck, e.args.get(i).get(), Option.Some(pt));
           if ty_is_err(at) {
             fits = false;
@@ -399,7 +416,7 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
             // same-type once bound (boot's ck_unify law — the
             // blind pt_is_var rebind once accepted same_t(1, "s")
             // with T both i32 and string)
-            if !unify_into(mut ck, pt, at, names, mut tys) {
+            if !unify_into(mut ck, pt_key, at, fnames, mut tys) {
               fits = false;
             }
           }
@@ -662,13 +679,19 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
                   cnames.push(cf.gparams.get(cgi).get().name);
                   cgi = cgi + 1;
                 }
+                // the variable-identity seam (rung (3)): fresh
+                // spellings inside the dance; the declared list
+                // stays the read-out's key
+                let fnames: Vec[string] = fresh_tvars(cf.gparams);
                 let mut fits = true;
                 let mut i: usize = 0;
                 while i < need {
                   let mut pt = Ty.Err;
+                  let mut pt_key = Ty.Err;
                   match cf.params.get(i).get().ty {
                     Option.Some(t) => {
-                      pt = ty_gparamize(t, cnames);
+                      pt_key = ty_gparamize_fresh(t, cnames, fnames);
+                      pt = ty_wash_fresh(pt_key, cnames, fnames);
                     },
                     Option.None => {},
                   }
@@ -678,7 +701,7 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
                   } else {
                     // the plain lane's law: unify_into binds an
                     // OPEN var and requires same-type once bound
-                    if !unify_into(mut ck, pt, at, names, mut tys) {
+                    if !unify_into(mut ck, pt_key, at, fnames, mut tys) {
                       fits = false;
                     }
                   }
@@ -855,18 +878,28 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
                           // ret Vec[T] once stayed raw and the
                           // annotation compared against an open
                           // var — the canary's second layer)
+                          // THE IDENTITY LAW (rung (3)): the owner's
+                          // vars bind from the want's args BEFORE
+                          // the Self graft — the graft embeds the
+                          // want's CALLER-side vars, and a later
+                          // name-keyed bind over the owner's
+                          // same-named gparams re-bound them (the
+                          // double-wrap: Vec.default() at want
+                          // Vec[weak[T]] read Vec[weak[weak[T]]]).
+                          // Binding first, the grafted vars stay
+                          // the caller's own — never the callee's keys
                           let mut snames: Vec[string] = Vec.default();
                           snames.push("Self");
                           let mut stys = make([]Ty, 1, w);
-                          let subr = ty_gsub(arets.get(0).get(), snames, stys);
                           let mut onames: Vec[string] = Vec.default();
                           let mut gi7: usize = 0;
                           while gi7 < ts.decl.gparams.len() {
                             onames.push(ts.decl.gparams.get(gi7).get().name);
                             gi7 = gi7 + 1;
                           }
-                          let subr2 = ty_gsub(ty_gparamize(subr, onames), onames, wargs);
-                          arets.set(0, subr2);
+                          let subr0 = ty_gsub(ty_gparamize(arets.get(0).get(), onames), onames, wargs);
+                          let subr = ty_gsub(subr0, snames, stys);
+                          arets.set(0, subr);
                         } else {
                           // the owner's own variables, receiver-args
                           // shape — the SelfT ret binds the instance
@@ -1265,13 +1298,37 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
       all_tys.push(Ty.Err);
       oi2 = oi2 + 1;
     }
+    // THE VARIABLE-IDENTITY SEAM (rung (3)) at the associated
+    // lane: the unify KEYS are fresh spellings for owner and own
+    // vars alike — the owner entries are PRE-BOUND values (their
+    // spellings substituted out of pt by gargs below), and the
+    // gargs VALUES can carry the CALLER's same-named vars, which
+    // must never hit the owner's declared keys when they ride the
+    // param side (the pre-bound conflict: push over Vec[weak[T]]
+    // read same(weak[T], T) through the owner's pre-bound entry)
+    let mut all_fnames: Vec[string] = Vec.default();
+    let mut gfnames: Vec[string] = Vec.default();
+    let mut fi3: usize = 0;
+    while fi3 < gnames.len() {
+      all_fnames.push("#O" + format("{}", fi3 as i64));
+      gfnames.push("#O" + format("{}", fi3 as i64));
+      fi3 = fi3 + 1;
+    }
+    let mut foi: usize = 0;
+    while foi < onames.len() {
+      all_fnames.push("#T" + format("{}", foi as i64));
+      foi = foi + 1;
+    }
     let mut fits = true;
     let mut i: usize = 1;
     while i < need {
       let mut pt = Ty.Err;
+      let mut pt_key = Ty.Err;
       match f.params.get(i).get().ty {
         Option.Some(t) => {
-          pt = ty_gsub(ty_gparamize(t, all_names), gnames, gargs);
+          pt_key = ty_gsub(ty_gparamize_fresh(t, all_names, all_fnames), gfnames, gargs);
+          // the arg's checking want reads the DECLARED spellings
+          pt = ty_wash_fresh(pt_key, all_names, all_fnames);
         },
         Option.None => {},
       }
@@ -1279,19 +1336,20 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
       if ty_is_err(at) {
         fits = false;
       } else {
-        if pt_is_var(pt) {
+        if pt_is_var(pt_key) {
           // bind the variable to the arg's type (an owner var left
-          // open by a non-App receiver binds here too)
-          let vn = var_name(pt);
+          // open by a non-App receiver binds here too) — keyed by
+          // the fresh spelling, value side unchanged
+          let vn = var_name(pt_key);
           let mut vi: usize = 0;
-          while vi < all_names.len() {
-            if all_names.get(vi).get() == vn {
+          while vi < all_fnames.len() {
+            if all_fnames.get(vi).get() == vn {
               all_tys.set(vi, at);
             }
             vi = vi + 1;
           }
         } else {
-          if !unify_into(mut ck, pt, at, all_names, mut all_tys) {
+          if !unify_into(mut ck, pt_key, at, all_fnames, mut all_tys) {
             fits = false;
           }
         }
