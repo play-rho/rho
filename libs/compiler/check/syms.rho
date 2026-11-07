@@ -17,6 +17,8 @@ use parse;
 use parse.Node;
 use parse.NodeKind;
 use parse.GParam;
+use parse.Param;
+use parse.Field;
 use prelude_text;
 use prelude_text.prelude_text;
 use std.collections.Map;
@@ -392,7 +394,215 @@ fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
     i = i + 1;
   }
   ck.syms.put(m.path, ms);
+  // W.paystamp CUT 2: THE STAMP WRITER — every DECLARATION
+  // signature's App names resolve once at the DECLARING module's
+  // own scope, the resolved home stamped into the seat (boot's
+  // ck_resolve_ty law, check.c: the annotation keeps its binding
+  // when the Ty crosses a signature; ty_eq never reads it —
+  // same()'s App arm ignores the seat). The pass rides the syms
+  // build because syms build in EVERY road — fresh check, cached
+  // check, replay, the lowering's re-walk — so any fn_type_of
+  // read sees the stamp (a check-phase-only writer would go stale
+  // on a cache hit). The table is complete (put above), so the
+  // home's own decls answer; unresolved names stay unstamped and
+  // ty_validate reports them as today
+  stamp_module_decls(ck, ms, m);
   return Result.Ok(ms);
+}
+// the home's OWN scope rungs — the in-hand decls table, the item
+// imports, the prelude/root consts: never alt_home (a lazily
+// built table must not bind through a clone site in flight) and
+// never the graph ladder (the stamp carries the home's own view,
+// the writer and the reader agree on these rungs so the round
+// trip is stable)
+fn mod_scope_ts(ms: ModSyms, m: Module, name: string) -> Option[TypeSym] {
+  match ms.types.get(name) {
+    Option.Some(t) => {
+      return Option.Some(t);
+    },
+    Option.None => {},
+  }
+  match m.imports.get(name) {
+    Option.Some(b) => {
+      if !b.is_module {
+        let it = b.item.get();
+        if it.kind == NodeKind.StructDecl || it.kind == NodeKind.EnumDecl || it.kind == NodeKind.TraitDecl {
+          return Option.Some(TypeSym { decl: it, home: b.home.get() });
+        }
+      }
+    },
+    Option.None => {},
+  }
+  return Option.None;
+}
+fn stamp_ty(ck: Ck, ms: ModSyms, m: Module, t: Ty) -> Ty {
+  match t {
+    Ty.App(name, args, _old) => {
+      // the home's own scope answers first; the prelude rung rides
+      // ck.pre (the root build params reach every module the same
+      // way); a miss on both leaves the annotation unstamped
+      match mod_scope_ts(ms, m, name) {
+        Option.Some(_ts) => {
+          let mut out = make([]Ty, len(args), Ty.Err);
+          let mut k: usize = 0;
+          while k < len(args) {
+            out[k] = stamp_ty(ck, ms, m, args[k]);
+            k = k + 1;
+          }
+          return Ty.App(name, out, m.path);
+        },
+        Option.None => {
+          match ck.pre.types.get(name) {
+            Option.Some(_pt) => {
+              let mut out2 = make([]Ty, len(args), Ty.Err);
+              let mut k2: usize = 0;
+              while k2 < len(args) {
+                out2[k2] = stamp_ty(ck, ms, m, args[k2]);
+                k2 = k2 + 1;
+              }
+              return Ty.App(name, out2, "<prelude>");
+            },
+            Option.None => {
+              return t;
+            },
+          }
+        },
+      }
+    },
+    Ty.Tuple(tels) => {
+      let mut tout = make([]Ty, len(tels), Ty.Err);
+      let mut ti: usize = 0;
+      while ti < len(tels) {
+        tout[ti] = stamp_ty(ck, ms, m, tels[ti]);
+        ti = ti + 1;
+      }
+      return Ty.Tuple(tout);
+    },
+    Ty.Slice(tels2) => {
+      if len(tels2) > 0 {
+        return Ty.Slice(make([]Ty, 1, stamp_ty(ck, ms, m, tels2[0])));
+      }
+      return t;
+    },
+    Ty.Weak(wels) => {
+      if len(wels) > 0 {
+        return Ty.Weak(make([]Ty, 1, stamp_ty(ck, ms, m, wels[0])));
+      }
+      return t;
+    },
+    Ty.Shared(sels) => {
+      if len(sels) > 0 {
+        return Ty.Shared(make([]Ty, 1, stamp_ty(ck, ms, m, sels[0])));
+      }
+      return t;
+    },
+    Ty.Atomic(aels) => {
+      if len(aels) > 0 {
+        return Ty.Atomic(make([]Ty, 1, stamp_ty(ck, ms, m, aels[0])));
+      }
+      return t;
+    },
+    Ty.Array(aels2, n) => {
+      if len(aels2) > 0 {
+        return Ty.Array(make([]Ty, 1, stamp_ty(ck, ms, m, aels2[0])), n);
+      }
+      return t;
+    },
+    Ty.Fn(ps, rs) => {
+      let mut pos = make([]Ty, len(ps), Ty.Err);
+      let mut pi: usize = 0;
+      while pi < len(ps) {
+        pos[pi] = stamp_ty(ck, ms, m, ps[pi]);
+        pi = pi + 1;
+      }
+      let mut rts = make([]Ty, len(rs), Ty.Err);
+      let mut ri: usize = 0;
+      while ri < len(rs) {
+        rts[ri] = stamp_ty(ck, ms, m, rs[ri]);
+        ri = ri + 1;
+      }
+      return Ty.Fn(pos, rts);
+    },
+    _ => {
+      return t;
+    },
+  }
+}
+// one fn-shaped decl's signature: params + ret (free fns, impl
+// methods, trait members — the same node shape)
+fn stamp_fn_sig(ck: Ck, ms: ModSyms, m: Module, mut d: Node) {
+  let mut i: usize = 0;
+  while i < d.params.len() {
+    let pr = d.params.get(i).get();
+    match pr.ty {
+      Option.Some(t) => {
+        d.params.set(i, Param { name: pr.name, ty: Option.Some(stamp_ty(ck, ms, m, t)), is_mut: pr.is_mut, variadic: pr.variadic });
+      },
+      Option.None => {},
+    }
+    i = i + 1;
+  }
+  match d.ret {
+    Option.Some(rt) => {
+      d.ret = Option.Some(stamp_ty(ck, ms, m, rt));
+    },
+    Option.None => {},
+  }
+}
+fn stamp_module_decls(ck: Ck, ms: ModSyms, m: Module) {
+  let mut i: usize = 0;
+  while i < m.pf.decls.len() {
+    let mut d = m.pf.decls.get(i).get();
+    if d.kind == NodeKind.Fn {
+      stamp_fn_sig(ck, ms, m, mut d);
+    } else if d.kind == NodeKind.StructDecl {
+      let mut fi: usize = 0;
+      while fi < d.fields.len() {
+        let f = d.fields.get(fi).get();
+        d.fields.set(fi, Field { name: f.name, ty: stamp_ty(ck, ms, m, f.ty), line: f.line, is_pub: f.is_pub });
+        fi = fi + 1;
+      }
+    } else if d.kind == NodeKind.EnumDecl {
+      let mut vi: usize = 0;
+      while vi < d.variants.len() {
+        let mut v = d.variants.get(vi).get();
+        let mut ti: usize = 0;
+        while ti < v.tuple_tys.len() {
+          v.tuple_tys.set(ti, stamp_ty(ck, ms, m, v.tuple_tys.get(ti).get()));
+          ti = ti + 1;
+        }
+        let mut fi2: usize = 0;
+        while fi2 < v.fields.len() {
+          let f2 = v.fields.get(fi2).get();
+          v.fields.set(fi2, Field { name: f2.name, ty: stamp_ty(ck, ms, m, f2.ty), line: f2.line, is_pub: f2.is_pub });
+          fi2 = fi2 + 1;
+        }
+        vi = vi + 1;
+      }
+    } else if d.kind == NodeKind.ConstDecl || d.kind == NodeKind.StaticDecl || d.kind == NodeKind.ExternDecl {
+      match d.ty_ann {
+        Option.Some(t) => {
+          d.ty_ann = Option.Some(stamp_ty(ck, ms, m, t));
+        },
+        Option.None => {},
+      }
+    } else if d.kind == NodeKind.TraitDecl {
+      let mut mi: usize = 0;
+      while mi < d.members.len() {
+        let mut mem = d.members.get(mi).get();
+        stamp_fn_sig(ck, ms, m, mut mem);
+        mi = mi + 1;
+      }
+    } else if d.kind == NodeKind.ImplDecl {
+      let mut mi2: usize = 0;
+      while mi2 < d.methods.len() {
+        let mut meth = d.methods.get(mi2).get();
+        stamp_fn_sig(ck, ms, m, mut meth);
+        mi2 = mi2 + 1;
+      }
+    }
+    i = i + 1;
+  }
 }
 pub fn syms_of(ck: Ck, m: Module) -> Option[ModSyms] {
   return ck.syms.get(m.path);
@@ -700,6 +910,48 @@ pub fn lookup_type_closure(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
       Option.None => {},
     }
     gi = gi + 1;
+  }
+  return Option.None;
+}
+// W.paystamp CUT 2: THE READER — a decl-sensitive consumer
+// resolves a stamped App through the DECLARING home's scope FIRST
+// (boot's resolution law, emit.c: the annotation stamp answers,
+// the name ladder only on the miss). The home's view is the
+// writer's own rungs — its decls table, its item imports — so the
+// round trip is stable; an unstamped App ('') or a stamp that no
+// longer resolves (None here) falls to the caller's ladder with
+// today's semantics unchanged
+pub fn stamped_ts(ck: Ck, stamp: string, name: string) -> Option[TypeSym] {
+  if stamp == "" {
+    return Option.None;
+  }
+  if stamp == "<prelude>" {
+    match ck.pre.types.get(name) {
+      Option.Some(t0) => {
+        return Option.Some(t0);
+      },
+      Option.None => {},
+    }
+    return Option.None;
+  }
+  let mut i: usize = 0;
+  while i < ck.g.modules.len() {
+    let gm = ck.g.modules.get(i).get();
+    if gm.path == stamp {
+      match syms_of(ck, gm) {
+        Option.Some(ms) => {
+          match mod_scope_ts(ms, gm, name) {
+            Option.Some(t) => {
+              return Option.Some(t);
+            },
+            Option.None => {},
+          }
+        },
+        Option.None => {},
+      }
+      return Option.None;
+    }
+    i = i + 1;
   }
   return Option.None;
 }

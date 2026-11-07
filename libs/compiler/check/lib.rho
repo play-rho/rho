@@ -177,6 +177,7 @@ pub use syms.Local;
 pub use syms.CVal;
 pub use syms.lookup_type;
 pub use syms.lookup_type_closure;
+pub use syms.stamped_ts;
 pub use syms.resolve_path;
 pub use syms.method_candidates;
 pub use syms.syms_of;

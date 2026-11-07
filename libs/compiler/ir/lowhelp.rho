@@ -18,6 +18,8 @@ use check.same;
 use check.render;
 use check.lookup_type;
 use check.lookup_type_closure;
+use check.stamped_ts;
+use check.TypeSym;
 use lay;
 use lay.Layout;
 use lay_ser.ELay;
@@ -140,20 +142,22 @@ pub fn is_rc(lw: Lower, t: Ty) -> bool {
 }
 pub fn layout_for(mut lw: Lower, t: Ty) -> Result[Layout, string] {
   match t {
-    Ty.App(name, args, _) => {
-      // the closure fallback: a payload type the consumer never
-      // imported by name (the checker's field-access law)
+    Ty.App(name, args, stamp) => {
+      // W.paystamp CUT 2: THE STAMP FIRST (boot's emit-side
+      // resolution law, emit.c — the annotation stamp answers
+      // before the site's own scope; a site-declared same-named
+      // type never steals the layout); the closure fallback (a
+      // payload type the consumer never imported by name, the
+      // checker's field-access law) stands for unstamped Tys
+      match stamped_ts(lw.ck, stamp, name) {
+        Option.Some(ts0) => {
+          return layout_ts(mut lw, name, args, ts0);
+        },
+        Option.None => {},
+      }
       match lookup_type_closure(lw.ck, lw.ck.cur_mod, name) {
         Option.Some(ts) => {
-          if ts.decl.kind != NodeKind.StructDecl {
-            return Result.Err("type '" + name + "' rides H1.20 (value receivers)");
-          }
-          // a generic struct lays out per INSTANCE (H1.20: the
-          // concrete-decl clone, lazily)
-          if len(args) > 0 {
-            return layout_of_inst_w(lw.ck, mut lw.ls, ts.home, ts.decl, args, mut lw.wlog);
-          }
-          return lay.layout_of(lw.ck, mut lw.ls, ts.home, ts.decl);
+          return layout_ts(mut lw, name, args, ts);
         },
         Option.None => {
           return Result.Err("type '" + name + "' resolves nowhere");
@@ -165,6 +169,20 @@ pub fn layout_for(mut lw: Lower, t: Ty) -> Result[Layout, string] {
     },
   }
   return Result.Err("type is not a struct reference");
+}
+// the resolved-TypeSym half of the layout consult (both the stamp
+// and the closure ladder land here — one body, the H1.20 instance
+// law unchanged)
+fn layout_ts(mut lw: Lower, name: string, args: []Ty, ts: TypeSym) -> Result[Layout, string] {
+  if ts.decl.kind != NodeKind.StructDecl {
+    return Result.Err("type '" + name + "' rides H1.20 (value receivers)");
+  }
+  // a generic struct lays out per INSTANCE (H1.20: the
+  // concrete-decl clone, lazily)
+  if len(args) > 0 {
+    return layout_of_inst_w(lw.ck, mut lw.ls, ts.home, ts.decl, args, mut lw.wlog);
+  }
+  return lay.layout_of(lw.ck, mut lw.ls, ts.home, ts.decl);
 }
 pub fn field_index_of(decl: Node, name: string) -> i32 {
   let mut i: usize = 0;

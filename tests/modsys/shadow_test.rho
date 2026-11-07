@@ -1,22 +1,27 @@
-// spec: module-system §2 — THE SHADOW-HOME LAW: a monomorphized
-// clone's free names resolve exactly as the generic's own body
-// resolved them — the HOME's scope (its decls, its imports) answers
-// BEFORE the site's own bindings. The site here shadows EVERY free
-// name the home's bodies use (the type Pt, the fns seven/tag, the
-// pickone overload set, even the module binding shaux through its
-// own base), and none of it may reach the clones: mkpt builds the
-// HOME's Pt (x: i32, prints 7), call_seven answers 8 (the home's
-// seven + 1, not 101), call_qualified rides the home's shaux (73,
-// not 903), the home's private LIMIT and nextcap resolve (42, 11),
-// and call_pickone picks among the HOME's overload set only (133 =
+// spec: module-system §2 — THE SHADOW-HOME LAW + THE PAYLOAD-STAMP
+// LAW (W.paystamp): a monomorphized clone's free names resolve
+// exactly as the generic's own body resolved them — the HOME's
+// scope (its decls, its imports) answers BEFORE the site's own
+// bindings. The site here shadows EVERY free name the home's
+// bodies use (the type Pt, the fns seven/tag, the pickone overload
+// set, even the module binding shaux through its own base), and
+// none of it may reach the clones: mkpt builds the HOME's Pt
+// (x: i32, prints 7), call_seven answers 8 (the home's seven + 1,
+// not 101), call_qualified rides the home's shaux (73, not 903),
+// the home's private LIMIT and nextcap resolve (42, 11), and
+// call_pickone picks among the HOME's overload set only (133 =
 // 43 + 40 + 50, the site's i32 arm 777 never joins). The site's
 // own semantics stand untouched beside them (100, 900, 999, 777,
-// the bool-field Pt). The payload values are observed through the
-// HOME's own fns (getx takes the home's Pt) — both mkpt's clone
-// and the non-generic mkpt2 answer 7. Both roads.
+// the bool-field Pt). THE PAYLOAD-STAMP ROWS: the signature's
+// Pt carries its declaring home, so the CONSUMER-side direct
+// reads answer through the HOME's Pt (p.x and p2.x print 7 —
+// i32, never the site's bool lane) and the store rides the
+// home's layout (p3.x = 9 stores the i32 field); the home's own
+// getx agrees. Both roads.
 // exit: 0
 // out: 7 7 8 73 42 11 133
 // out: 100 900 999 777
+// out: 7 7 9 9
 use shadow.mkpt;
 use shadow.mkpt2;
 use shadow.getx;
@@ -49,16 +54,19 @@ fn main() -> i32 {
   let c = use_const(5);
   let f = use_fnval(5);
   let k = call_pickone(5);
-  // the payload reads ride the HOME's own fns (getx's param is
-  // the home's Pt): the value's field is observed where the type
-  // lives, never through the site's same-named decl — the
-  // consumer-side direct read p.x is the payload-stamp gap's own
-  // row (self's name-based resolution; boot stamps the decl)
+  // the payload rows, both halves: the HOME's own fn (getx's
+  // param is the home's Pt) AND the consumer-side direct reads —
+  // the signature's Pt carries its declaring home (the
+  // payload-stamp law), so the site's same-named bool-field decl
+  // never steals the read or the layout
+  let mut p3 = mkpt2();
+  p3.x = 9;
   printf("{} {} {} {} {} {} {}\n", getx(p), getx(p2), a, q, c, f, k);
   let own_seven = seven();
   let own_tag = shaux.tag();
   let own_str = pickone("x");
   let own_i32 = pickone(9);
   printf("{} {} {} {}\n", own_seven, own_tag, own_str, own_i32);
+  printf("{} {} {} {}\n", p.x, p2.x, getx(p3), p3.x);
   return 0;
 }

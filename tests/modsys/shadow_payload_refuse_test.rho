@@ -1,0 +1,19 @@
+// spec: module-system §2 — THE PAYLOAD-STAMP LAW (W.paystamp):
+// a signature-crossed type resolves its fields through the
+// DECLARING home, so a field the SITE's same-named struct adds
+// never exists on the value — the refusal names the payload's
+// own struct, exactly as boot's stamp-correct lane always did
+// (self's name-resolved steal read past the payload's end before
+// the law; the fixture was RED on self at the gap, proven with
+// the tree stashed)
+// expect: 'Pt' has no field 'y'
+use shadow.mkpt2;
+pub struct Pt {
+  pub x: bool,
+  pub y: i64,
+}
+fn main() -> i32 {
+  let p = mkpt2();
+  printf("{}\n", p.y);
+  return 0;
+}

@@ -23,6 +23,16 @@ for f in tests/corpus/*_test.rho tests/lang/*_test.rho \
     if grep -q "^use std\." "$f" 2>/dev/null; then
         continue
     fi
+    # a refusal fixture (// expect:) refuses by design — there is
+    # no typed tree to dump. The sweep's law needs it exclusion-
+    # shaped, not directory-shaped: a refusal that must sit beside
+    # its module tree (the payload-stamp fixture rides the shadow
+    # tree in modsys — module paths are directory-relative) would
+    # otherwise redden the parity leg (session 131i re-learned the
+    # directory form; this is the general form)
+    if grep -q "^// expect:" "$f" 2>/dev/null; then
+        continue
+    fi
     FILES="$FILES $f"
 done
 

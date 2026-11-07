@@ -66,6 +66,7 @@ use syms.Ck;
 use syms.CkNodeRow;
 use syms.FnSym;
 use syms.TypeSym;
+use syms.stamped_ts;
 use syms.Local;
 use syms.resolve_path;
 use lex;
@@ -1562,45 +1563,23 @@ pub fn field_ty[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> T
   }
   let rt = expr_ty_g(mut ck, recv, Option.None, wlk);
   match rt {
-    Ty.App(name, args, _) => {
-      // the closure fallback carries payload types the consumer
-      // never imported by name (a signature's instance arg)
+    Ty.App(name, args, stamp) => {
+      // W.paystamp CUT 2: THE STAMP FIRST (boot's resolution law,
+      // check_expr.c — the annotation stamped the resolved decl
+      // where the type was declared; a payload type the consumer
+      // never imported by name resolves through the stamp, not its
+      // own scope). A site-declared same-named type never steals
+      // the read; the closure fallback (a payload type the
+      // consumer never imported by name) stands for unstamped Tys
+      match stamped_ts(ck, stamp, name) {
+        Option.Some(ts0) => {
+          return field_ts_ty(mut ck, e, name, args, ts0);
+        },
+        Option.None => {},
+      }
       match lookup_type_closure(ck, ck.cur_mod, name) {
         Option.Some(ts) => {
-          if ts.decl.kind != NodeKind.StructDecl {
-            bail(mut ck, "'" + name + "' is not a struct type");
-            return Ty.Err;
-          }
-          // a generic instance projects its fields through the
-          // substitution (H1.20: Pair[i32, i64].first is i32,
-          // never the bare T)
-          let mut gnames: Vec[string] = Vec.default();
-          if len(args) > 0 {
-            let mut gi: usize = 0;
-            while gi < ts.decl.gparams.len() {
-              gnames.push(ts.decl.gparams.get(gi).get().name);
-              gi = gi + 1;
-            }
-          }
-          let mut i: usize = 0;
-          while i < ts.decl.fields.len() {
-            let f = ts.decl.fields.get(i).get();
-            if f.name == e.name {
-              // §29: reading (or storing through) a package-private
-              // field outside the declaring package tree refuses
-              if !field_visible(ck, ts.home, f.is_pub) {
-                bail(mut ck, "the field '" + e.name + "' of '" + name + "' is package-private inside '" + field_pkg(ts.home) + "'");
-                return Ty.Err;
-              }
-              if len(args) > 0 {
-                return ty_gsub(f.ty, gnames, args);
-              }
-              return f.ty;
-            }
-            i = i + 1;
-          }
-          bail(mut ck, "'" + name + "' has no field '" + e.name + "'");
-          return Ty.Err;
+          return field_ts_ty(mut ck, e, name, args, ts);
         },
         Option.None => {
           bail(mut ck, "unknown type '" + name + "'");
@@ -1614,6 +1593,47 @@ pub fn field_ty[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> T
       }
       return Ty.Err;
     },
+  }
+}
+// the resolved-TypeSym half of the field-read lane (both the
+// stamp consult and the closure ladder land here — one body, the
+// §29 visibility and the H1.20 substitution laws unchanged)
+fn field_ts_ty(mut ck: Ck, e: Node, name: string, args: []Ty, ts: TypeSym) -> Ty {
+  {
+    if ts.decl.kind != NodeKind.StructDecl {
+      bail(mut ck, "'" + name + "' is not a struct type");
+      return Ty.Err;
+    }
+    // a generic instance projects its fields through the
+    // substitution (H1.20: Pair[i32, i64].first is i32,
+    // never the bare T)
+    let mut gnames: Vec[string] = Vec.default();
+    if len(args) > 0 {
+      let mut gi: usize = 0;
+      while gi < ts.decl.gparams.len() {
+        gnames.push(ts.decl.gparams.get(gi).get().name);
+        gi = gi + 1;
+      }
+    }
+    let mut i: usize = 0;
+    while i < ts.decl.fields.len() {
+      let f = ts.decl.fields.get(i).get();
+      if f.name == e.name {
+        // §29: reading (or storing through) a package-private
+        // field outside the declaring package tree refuses
+        if !field_visible(ck, ts.home, f.is_pub) {
+          bail(mut ck, "the field '" + e.name + "' of '" + name + "' is package-private inside '" + field_pkg(ts.home) + "'");
+          return Ty.Err;
+        }
+        if len(args) > 0 {
+          return ty_gsub(f.ty, gnames, args);
+        }
+        return f.ty;
+      }
+      i = i + 1;
+    }
+    bail(mut ck, "'" + name + "' has no field '" + e.name + "'");
+    return Ty.Err;
   }
 }
 pub fn else_arm_ty[W: WalkStmt](mut ck: Ck, eb: Node, want: Option[Ty], wlk: W) -> Ty {
