@@ -833,11 +833,12 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     return Result.Ok(0);
   }
   // ---- k.weak_get(x0 = p) -> (x0 = tag, x1 = ref) --------------
-  // masked death (rc <= 0). Some is a PEEK under the wrc pin —
-  // NO retain here: the consumer's keep owns it (boot kernel.c
-  // and the wasm kernel_core's own law; the retain-on-peek form
-  // leaked the +1 at every tag-only consumer — the object could
-  // never die past the probe)
+  // masked death (rc <= 0). Some RETAINS — the peeked-Option
+  // ownership law (session 132): the peeked Option owns its +1
+  // and every consumer's value death releases it, the tag-only
+  // consumers included (the old peek form leaked the +1 at every
+  // keep — the object could never die past the probe; k.retain
+  // preserves x0, the zero guard no-ops None's 0)
   if name == "k.weak_get" {
     // W.weak cut 2a — THE ZERO-SAFETY LAW: the null view (0) and
     // pool pointers answer None before any load (address 0 is the

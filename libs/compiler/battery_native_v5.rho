@@ -1378,10 +1378,18 @@ test "native rt: THE WEAK FAMILY (wretain/weak_get/wrelease — the wasm kernel_
       // weak_get's death test: test rax,rax; jle none (0F 8E —
       // the signed lane)
       assert(has_bytes(b, kb(vec_of([72u8, 133u8, 192u8, 15u8, 142u8]))));
-      // the Some arm is a PEEK — no retain (the consumer's keep
-      // owns it; boot kernel.c's law): seats the pair (rax=tag,
-      // rdx=ref), tag 1
-      assert(has_bytes(b, kb(vec_of([72u8, 137u8, 250u8, 184u8, 1u8, 0u8, 0u8, 0u8, 195u8]))));
+      // THE OWNERSHIP LAW (session 132): Some RETAINS — the peeked
+      // Option owns its +1 and every consumer's value death
+      // releases it. The alive tail: call fn_k.retain (rdi=p ->
+      // rax=p), mov rdx,RAX parks the payload BEFORE the tag
+      // clobbers rax (the old peek form parked rdi — the register
+      // the law moved is the pin's own signature), mov eax,1 the
+      // tag, ret
+      assert(has_bytes(b, kb(vec_of([232u8, 60u8, 0u8, 0u8, 0u8, 72u8, 137u8, 194u8, 184u8, 1u8, 0u8, 0u8, 0u8, 195u8]))));
+      // None parks 0 in the payload lane (the wasm twin's law —
+      // the peek's release reads it; a dead block's pointer there
+      // resurrected its rc on the retain)
+      assert(has_bytes(b, kb(vec_of([186u8, 0u8, 0u8, 0u8, 0u8, 184u8, 0u8, 0u8, 0u8, 0u8, 195u8]))));
       // wrelease: the count drops, a positive count on either
       // lane pins (jg 0F 8F — signed)
       assert(has_bytes(b, kb(vec_of([139u8, 71u8, 4u8, 131u8, 232u8, 1u8, 137u8, 71u8, 4u8, 72u8, 133u8, 192u8, 15u8, 143u8]))));
@@ -1396,12 +1404,20 @@ test "native rt: THE WEAK FAMILY (wretain/weak_get/wrelease — the wasm kernel_
       assert(has_words(w, vec_of([3107980297u32, 285213993u32, 3103785993u32, 3596551104u32])));
       // weak_get's death test: ldr w9,[x0]; cmp w9,#0 (SUBS WZR —
       // 0x7100013F, the 32-bit signed form a zero-extended load
-      // needs); b.LE (cond 13)
-      assert(has_words(w, vec_of([3107979273u32, 1895825727u32, 1409286285u32])));
-      // the Some arm: a PEEK — no retain, no x19/x30 park (the
-      // consumer's keep owns the count; boot kernel.c's law):
-      // the pair seats (x0=tag, x1=ref), movz x0,#1
-      assert(has_words(w, vec_of([2852127713u32, 3531604000u32])));
+      // needs); b.LE (cond 13) — the branch offset RE-PINNED with
+      // the ownership law: the alive tail grew three words (the
+      // x30 park, the retain bl, the restore), the none label
+      // moved with it (1409286285 → 1409286381)
+      assert(has_words(w, vec_of([3107979273u32, 1895825727u32, 1409286381u32])));
+      // THE OWNERSHIP LAW (session 132): Some RETAINS — the alive
+      // path parks x30, calls k.retain (x0 preserved by the
+      // callee), restores, mov x1,x0 parks the payload, movz x0,#1
+      // seats the tag (the whole tail: str x30 pre; bl; ldr x30
+      // post; mov; movz; ret)
+      assert(has_words(w, vec_of([4162785278u32, 2483027988u32, 4165011454u32, 2852127713u32, 3531604000u32, 3596551104u32])));
+      // None parks 0 in the payload lane (the wasm twin's law —
+      // the peek's release reads it): movz x1,#0; movz x0,#0; ret
+      assert(has_words(w, vec_of([3531603969u32, 3531603968u32, 3596551104u32])));
       // wrelease: ldr w9,[x0,#4]; sub w9,w9,#1; str; cbnz — THE
       // FREE-LIST GATE branches the tail (MAC_FREE_LIST): at 0
       // the both-zero tail no-ops as the pre-ladder law did (the
