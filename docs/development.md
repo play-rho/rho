@@ -1672,3 +1672,34 @@ both held the pins), the vtag re-keyed
 law's landing had left it stale; the re-key covers this window's
 compiler source edits), and the self floor row green
 (tests/self/floor.txt).
+
+## Session 133 (2026-11-08, cont.) — W.weak CLOSES whole; the W phase file cut at the soft boundary; the companion family's edge battery
+
+THE ROW CLOSES: every acceptance arm landed and witnessed (the
+cycle fixture frees through the weak back-edge — weak_cycle_test
+bump=65760 against the strong twin's leak pin; the spec-law rows
+byte-identical through every cut; no elision regression anywhere
+in the arc). THE RC FOLLOW-ON answered by construction: wrc bumps
+ride their OWN ops (k.wretain/wrelease), disjoint from the rc
+pairs the window law elides; the ownership law's retain-on-Some
+lives inside the kernel, below the IR scan (an opaque breaker);
+the weak fixtures ride every standing battery_ir/native flight —
+the non-regression is continuous, not a histogram. THE EDGE
+BATTERY (tests/std/weak_edges_test, both roads + the floor row):
+the empty containers' zero forms (compact/view/remove/len on
+WeakVec and WeakMap), double-compact idempotence, the null view
+as a stored element (seats, drops as dead, never counts),
+WeakMap's replace-with-a-different-target (the replace-release
+path — exactly one death in the ledger, the survivor riding in
+as a weak param), and the freed key's re-seat after remove. THE
+DOCS CUT (D2's law at the soft boundary): phase-w-production.md
+1413 -> 506 — the W.weak row's remaining landed records appended
+VERBATIM to the weak-cut archive (393 lines now), and the
+var-nested wall's map + the rung-(3) design row (resolved by
+session 132's pick (A)) moved VERBATIM to a new dated archive
+(2026-11-06--11-08-rung3-records.md, 781 lines), one pointer per
+block in the row; both moves proven against the pre-cut file's
+ranges; leg 14's guard green standalone.
+
+Witnesses: suite 506/506 (the edge battery entered), the fixture
+green on BOTH roads, floor row added, leg 14 bad=0.

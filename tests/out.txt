@@ -493,6 +493,7 @@ ok   file:tests/std/vec_growth_struct_test.rho
 ok   file:tests/std/wasi_test.rho
 ok   file:tests/std/wasm_test.rho
 ok   file:tests/std/weak_accessor_test.rho
+ok   file:tests/std/weak_edges_test.rho
 ok   file:tests/std/weakmap_test.rho
 ok   file:tests/std/weakvec_test.rho
 ok   file:tests/strops/bytes_test.rho
@@ -503,4 +504,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-505/505 passed
+506/506 passed

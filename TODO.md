@@ -106,11 +106,20 @@ the landed slices — lives in the phase file; this is the map onto them.
       three-section CU family, and the lldb acceptance on the mac
       lane; the ELF roads' live seat rides the pending linux box).
       → [`docs/roadmap/phase-n-native.md`](docs/roadmap/phase-n-native.md)
-- [ ] **W.weak (0.3.x, additive)** — weak references land spec §1.1's
+- [x] **W.weak (0.3.x, additive)** — weak references land spec §1.1's
       own promise (wrc at offset 4, the Drop sentinel, the rc+wrc
       reclaim gate — lawed since 0.1.0, never surfaced): `weak[T]`,
       `weak.get()`, the runtime seats, the stdlib cycle-breakers that
       leak by construction today, the RC re-measure weak-aware.
+      LANDED 2026-11-08 (sessions 106–133, whole): the language
+      surface (weak/get/from/none, the payload law's diag pins),
+      the runtime wrc seats on every road, the cycle fixtures
+      (weak breaks what strong leaks, the heap-bump witness),
+      get_weak + WeakVec + WeakMap, THE PEEKED-OPTION OWNERSHIP
+      LAW (retain-on-Some, both roads), and the RC follow-on
+      answered by construction (the wrc ops disjoint from the rc
+      windows; the standing battery rows carry the weak-aware
+      non-regression continuously).
       → the Phase W file
 - [ ] **W.ffi-native (0.4.0)** — the native C-ABI lane riding
       W.register's `#[repr(C)]`: dlopen seats, `extern "C"`, varargs

@@ -70,3 +70,4 @@ tests/std/weakvec_test.rho
 tests/std/weakmap_test.rho
 tests/lang/weak_peek_own_test.rho
 tests/modsys/shadow_test.rho
+tests/std/weak_edges_test.rho

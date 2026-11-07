@@ -248,3 +248,146 @@ it) stay in the row.
   ladder (CUT 2(b)) and the var-nested instantiation work the
   WeakVec sketch needs.]
 
+
+
+## Appended 2026-11-08 (row D2's verbatim-move law) — the W.weak row's remaining landed records
+
+Moved VERBATIM from
+[phase-w-production.md](../../roadmap/phase-w-production.md)
+at the docs soft cut (the row closed whole the same day; ids,
+wording and pins untouched, so every commit message or code
+comment that names one still resolves).
+
+  [THE COMPANION HALF REGISTERED docs-first 2026-10-31, session
+  104 — THE OPTION[weak] BOUNDARY IS THE DESIGN'S CENTER: the
+  probe (`Vec[weak[Inner]]`, push then get) refuses to COMPILE —
+  Vec.get returns ?T, and Option[weak[T]] is an enum with a weak
+  payload, refused at the layout by B7.5 part 3's payload law
+  (weak and fn payloads ride no enum, by design since 0.1.0).
+  The natural companion shape is therefore IMPOSSIBLE as-is, and
+  the API must never route a weak view through an Option. THE
+  SHAPE CANDIDATES, for the docs-first decision: (a) ZERO-VALUE
+  ACCESSORS — `Vec.get_weak(i) -> weak[T]` and Map's twin, the
+  miss answering the NULL WEAK HANDLE (0 — the same zero weak
+  views already carry; `w.get()` on it answers None, the existing
+  sentinel law doing the aliveness check where it belongs, at the
+  view, never in the container); (b) A DEDICATED WeakVec[T] /
+  WeakMap[K,T] wrapper owning the compaction law (iteration drops
+  dead entries — no GC callback exists, so liveness compaction is
+  the wrapper's own iteration-time work). (a) is the minimal
+  additive surface on the EXISTING containers (new methods, no
+  new types, the wrc counting untouched — the view copies retain
+  wrc per §1.4 today); (b) is the honest lifecycle container but
+  a new std family. THE REGISTERED PICK: (a) first (small,
+  additive, unblocks the parent-pointer/observer shapes the row
+  names), (b) registered behind it for the cache shapes that need
+  compaction. **(a)'S OWN PREREQUISITE, found scoping it the same
+  hour: the surface has NO NULL VIEW — `weak.from(p)` is the only
+  constructor (spec §9), so the miss answer needs `weak.none`
+  (the 0 handle the lanes already carry, the pool-guard law's own
+  zero) as an ADDITIVE language surface: spec §9 amendment, the
+  parser/checker seats on both compilers, the zero-safety law
+  (weak's zero is the null view), THEN the std accessors. The
+  second probe confirmed the storage laws already stand: a
+  Vec[weak[T]] push/vec-death/target-overwrite frees whole today
+  (drops=1) — only the ACCESSOR and its null spelling are owed.
+  Both roads byte-lawed, tests/std rows + a cycle fixture riding
+  the new accessors, the probe's refusal pinned as a diag row
+  (the boundary is a LAW, not an accident).]
+      [THE ACCESSOR HALF (shape (a)'s own second cut) FLOWN and
+      REVERTED GREEN session 124 (2026-11-04) — BLOCKED ON THE
+      VAR-NESTED WALL, exactly as the register below predicted:
+      the free-generic form `get_weak[T](v: Vec[weak[T]], i)
+      -> weak[T]` (the miss answering weak.none) LANDS CLEAN ON
+      BOOT — the fixture ran whole (the hit read, the null-handle
+      miss, the scoped target's death naming the view dead, the
+      overwrite seating a live view, drops=1, boot bump 66384) —
+      but SELF's overload pick unifies Vec[weak[T']] against
+      Vec[weak[Concrete]] and dies at unify_into's MISSING WEAK
+      ARM ("no overload of 'get_weak' matches"), the rung-(3)
+      coupling the register named ("the Weak arm and the deref
+      discipline are ONE cut"). Both sides reverted green per
+      the wall's own law; the accessor is the rung's simplest
+      live probe and rides the checker-core rework's window.]
+      [SHAPE (b)'s FIRST HALF LANDED session 132 (2026-11-07,
+      later): WeakVec[T] on std.collections — the weak-view
+      container owning the compaction law (compact() rebuilds the
+      slots over the live views; len() is the storage truth;
+      view(i) answers the i-th LIVE VIEW; each() iterates the
+      compacted live set). THE SEATING LAW it landed with: the
+      accessor answers VIEWS, never peeked Options — a weak
+      return is wrc-sound at every fn boundary, while a RETURNED
+      Option[peek] crosses boundaries without the +1 its type
+      claims (THE PEEKED-OPTION OWNERSHIP ROW, registered with
+      this family, the read-arm's remaining law): a peeked
+      Option's payload is owned by NOBODY (k.weak_get retains
+      nothing — the consumer's keep seats it), so every
+      type-trusting lane over-releases one rc — the measured map,
+      both roads identical: the INLINE match-with-BINDER is the
+      one balanced consumer; the inline wildcard/named-let/
+      wildcard-match forms each over-release one rc per call;
+      ANY fn-RETURN of a peeked Option over-releases even for
+      binding callers (the death walks and the return lanes trust
+      the type). Values survive only by allocator luck (no churn
+      between the release and the read) — the premature-reclaim
+      class, trigger-narrow (a non-binding consumer of a .get()
+      result) but real. THE TWO FIX DIRECTIONS, for the owning
+      window: (a) RETAIN-AT-PEEP + the temp-walk completion (the
+      uniform ownership law — every enum-value temp death walks,
+      closing the tag-only consumer leak that rejected
+      retain-at-peek in W.0.2.3h's corpus; an S1.3-class emit
+      arc), or (b) ORIGIN-TRACKING (the peek flag on the call's
+      sem; the death/return lanes skip the payload release for
+      flagged temps — narrower, but checker-state-threaded).
+      Fixture: tests/std/weakvec_test (the whole-program rc
+      ledger pinned: exactly ONE death, the survivors intact,
+      both roads byte-agree) + the floor row. WeakMap[K,T] stays
+      registered behind (the parallel-storage twin).
+      [THE OWNERSHIP LAW LANDED session 132 (2026-11-07, the
+      night's last arc) — THE PEEKED-OPTION ROW CLOSED WHOLE, both
+      roads, three seats + one polarity find: (1) THE KERNELS
+      RETAIN ON SOME — build_weak_get's if-result ref lane (the
+      wasm kernel ×2: boot's C and self's kernel_core; the native
+      twins: rt_arm64_pt's alive path calls fn_k.retain, rt_amd64
+      _pt's moves rax before the tag clobbers it; the mac road
+      delegates to the shared arm64 builder); THE POLARITY FIND,
+      the flight's own: local 2 is the ALIVE cond — the first cut
+      rode dead-polarity arms and every Some answered ref 0 (the
+      arm binder read pool-header bytes — 16, the wrong-alive
+      signature up and down the weak family). (2) THE MATCH'S
+      DEDICATED SCRUTINEE KEEP RETIRED — emit_match's peek_keep
+      seat and self's lowixe twin: the generic managed-enum park
+      owns the scrutinee's death on every road (the walk at the
+      tail, the divergence paths' cleanup). (3) THE COMPARE'S
+      OPERAND WALK RELEASES PEEKS — enum_eq_operand_owns answers
+      true unconditionally on both roads: the tag-only consumer's
+      leak (the W.0.2.3h rejection, `w.get() != Option.None`)
+      closed by the same law. THE WITNESS SET: the four consumer
+      forms (wildcard let, named let, wildcard match, binding
+      match) and the fn-RETURN lane all balanced through the drop
+      oracle — tests/lang/weak_peek_own_test (four survivors
+      intact, zero stray deaths, both roads + the floor row);
+      suite 504/504, selftest 2285/0, batteries front/stmt/ir/
+      wasm/native/macho whole, both canaries re-pinned ONCE with
+      double-build determinism (the deliberate-emission-change
+      law), the linger wat refreshed. THE DURING-DROP SENTINEL
+      holds through the law (§24-5's balanced transient retain
+      rides the sentinel exactly as before — the fixture's row
+      green both roads).]
+      [THE FIRST FLIGHT'S DATA (session 132's window tail,
+      reverted green): direction (a) is VIABLE and measured — the
+      kernel change ALONE (retain-on-Some in build_weak_get, the
+      if-result ref lane replacing the select) balances ALL FOUR
+      consumer forms (the m10 battery: wildcard/named/wildcard-
+      match/binder all clean, drops=0); the second seat — retiring
+      emit_match's peek_keep so the generic managed-enum park owns
+      the scrutinee's death — CORRUPTS the match-binder arm reads
+      (r=16, the recycled-bytes signature: the park's release
+      fires before the arm binder's read on the return path — the
+      whole weak fixture family reads 16). THE REMAINING SEAT:
+      the park's liveness window vs the arm binder's read window
+      (the S1.3 arm-conversion lane) — the flight wants the park
+      to hold through the arm's value evaluation. A two-seat
+      flight: kernel retain + the park-window fix; the re-pin wave
+      (both canaries, the weak fixtures' .wat/bump pins) rides the
+      landing.]

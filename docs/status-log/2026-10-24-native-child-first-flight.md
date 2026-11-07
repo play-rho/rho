@@ -613,3 +613,17 @@ re-keyed (1577125168145737452). Witnesses: suite 505/505,
 diag 231/231, selftest 2285/0, typarity 190/190, batteries
 front/stmt/ckcache/inc/macho/v5 whole at gate fuel, BOTH
 canaries byte-identical, floor row green.
+
+
+### Session 133 (cont.): W.weak closes whole; the W phase file cut; the companion edge battery
+
+The row's last open question (the RC follow-on) answered by
+construction (the wrc ops disjoint from the rc windows; the
+standing batteries carry the non-regression continuously), the
+edge battery pins the empty containers, double-compact
+idempotence, the null-view element, and the replace-release path
+(both roads + floor row), and phase-w-production.md cut at the
+soft boundary (1413 -> 506; the landed records verbatim into the
+weak-cut archive and the new rung3 records archive, one pointer
+per block). Also this window: lowixe's tier-B fmt tail healed
+and the vtag re-keyed (16201949676245394578).

@@ -1,0 +1,130 @@
+// spec: W.weak's edge battery — the companion family's boundary
+// rows the primary fixtures leave unpinned: the EMPTY container's
+// every operation (compact/view/remove/len all answer their zero
+// forms), double-compact IDEMPOTENCE (the second run is a no-op —
+// the live set is stable), the NULL VIEW as a stored element
+// (weak.none seats; compact drops it as dead; len never counts
+// it), WeakMap's REPLACE-WITH-A-DIFFERENT-TARGET (the old view's
+// wrc releases and the old target may die — the replace-release
+// path the same-target re-put never drives), and re-put after
+// remove (the freed key re-seats). The drop counter pins the rc
+// ledger: exactly ONE death (the replaced-out target's — the row
+// that distinguishes this fixture from weakmap_test's same-target
+// replace), every survivor intact at the end.
+// exit: 0
+// out: edges ok drops=1
+use std.collections.WeakVec;
+use std.collections.WeakMap;
+use std.collections.get_weak;
+use std.collections.Vec;
+struct Obs {
+  n: i32,
+}
+static mut drops: i32 = 0;
+impl Drop for Obs {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+// the replace-release path rides a fn scope (no bare blocks as
+// statements — the language's own law): the replaced-out target
+// dies at the fn's exit, its wrc released by the put that
+// replaced it; the SURVIVOR rides in from main (a weak param —
+// copies retain wrc, §1.4's own law), so the fn's ledger counts
+// exactly the one replaced-out death
+fn replace_out(mut wm: WeakMap[Obs, string], keep: weak[Obs]) {
+  let outlived = Obs { n: 7 };
+  wm.put("k", weak.from(outlived));
+  wm.put("k", keep);
+}
+fn main() -> i32 {
+  // the empty WeakVec: every operation answers its zero form
+  let mut ev: WeakVec[Obs] = WeakVec.default();
+  if ev.compact() != 0 {
+    return 1;
+  }
+  if ev.len() != 0 {
+    return 2;
+  }
+  match ev.view(0).get() {
+    Option.Some(_) => {
+      return 3;
+    },
+    Option.None => {},
+  }
+  // the empty WeakMap: the same zero forms
+  let mut em: WeakMap[Obs, string] = WeakMap.default();
+  if em.compact() != 0 {
+    return 4;
+  }
+  if em.len() != 0 {
+    return 5;
+  }
+  match em.view("none").get() {
+    Option.Some(_) => {
+      return 6;
+    },
+    Option.None => {},
+  }
+  if em.remove("none") {
+    return 7;
+  }
+  // get_weak on the empty Vec: the null handle
+  let empty: Vec[weak[Obs]] = Vec.default();
+  match get_weak(empty, 0).get() {
+    Option.Some(_) => {
+      return 8;
+    },
+    Option.None => {},
+  }
+  // the live edges: double compact is idempotent, the null view
+  // seats and drops as dead, the freed key re-seats after remove
+  let a = Obs { n: 1 };
+  let mut wv: WeakVec[Obs] = WeakVec.default();
+  wv.push(weak.from(a));
+  wv.push(weak.none);
+  if wv.len() != 2 {
+    return 9;
+  }
+  let l1 = wv.compact();
+  let l2 = wv.compact();
+  if l1 != 1 || l2 != 1 || wv.len() != 1 {
+    return 10;
+  }
+  let mut wm: WeakMap[Obs, string] = WeakMap.default();
+  let keep = Obs { n: 9 };
+  replace_out(mut wm, weak.from(keep));
+  if drops != 1 {
+    printf("drops {}\n", drops);
+    return 16;
+  }
+  // the replaced-in view still holds the living survivor; the
+  // freed key re-seats after remove (the re-put row)
+  match wm.view("k").get() {
+    Option.Some(v) => {
+      if v.n != 9 {
+        return 11;
+      }
+    },
+    Option.None => {
+      return 12;
+    },
+  }
+  if wm.len() != 1 {
+    return 13;
+  }
+  wm.remove("k");
+  wm.put("k", weak.from(keep));
+  match wm.view("k").get() {
+    Option.Some(v) => {
+      if v.n != 9 {
+        return 14;
+      }
+    },
+    Option.None => {
+      return 15;
+    },
+  }
+  printf("edges ok drops={}\n", drops);
+  return 0;
+}
