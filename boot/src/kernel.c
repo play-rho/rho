@@ -557,15 +557,16 @@ static void build_wretain(KFn *f) {
 // at every tag-only consumer (the `w.get() != Option.None` shape)
 // — the object could never die past the probe; found by
 // W.0.2.3h's Shared corpus (the exact-count death oracle).
-static void build_weak_get(KFn *f) {
+static void build_weak_get(KFn *f, u32 retain_fn) {
     f->nparams = 1;
     f->params[0] = VT_I32;
     f->nresults = 2;
     f->results[0] = VT_I32;
     f->results[1] = VT_I32;
     f->n = 0;
-    f->nlocals = 1;
+    f->nlocals = 2;
     f->locals[0] = VT_I32;
+    f->locals[1] = VT_I32;
     // W.weak cut 2a — THE ZERO-SAFETY LAW: the null view (0) and
     // pool pointers answer None before any load (address 0 is the
     // header region — the null view must never read through)
@@ -582,25 +583,20 @@ static void build_weak_get(KFn *f) {
     k(f, OP_LOCAL_SET, 1);      // keep the loaded rc
     k(f, OP_LOCAL_GET, 1);
     k(f, OP_I32_CONST, 0);
-    k(f, OP_I32_LE_S, 0);       // dead iff rc <= 0
-    k_t(f, OP_IF, VT_I32);
-    k(f, OP_I32_CONST, 0);      // None
-    k(f, OP_ELSE, 0);
-    k(f, OP_I32_CONST, 1);      // Some
-    k(f, OP_END, 0);
-    // the ref lane: 0 under None — the peek keep (the match's
-    // park retain, §9) feeds on this lane, and a NONZERO lane
-    // under None RESURRECTED the dead object (retain(p) wrote rc
-    // 0 -> 1; the next probe read Some off the stale payload —
-    // the linger law's own find, the floor battery's weak row).
-    // select keeps the tag's single-result if shape (a two-value
-    // arm would need a multi-value blocktype): dead ? 0 : p
-    k(f, OP_I32_CONST, 0);      // val1: the None lane
-    k(f, OP_LOCAL_GET, 0);      // val2: p
-    k(f, OP_LOCAL_GET, 1);
+    k(f, OP_I32_GT_S, 0);       // alive iff rc > 0
+    k(f, OP_LOCAL_SET, 2);
+    // THE OWNERSHIP LAW: Some RETAINS (the peeked Option owns its
+    // +1; every consumer's value death releases it). The ref
+    // lane: 0 under None (a nonzero lane resurrected the dead —
+    // the linger law); retain preserves its argument
+    k(f, OP_LOCAL_GET, 2);
+    k(f, OP_LOCAL_GET, 2);      // the tag result lane
+    k_t(f, OP_IF, VT_I32);      // the ref lane: alive ? retain(p) : 0
+    k(f, OP_LOCAL_GET, 0);      // (local 2 is the ALIVE cond — the
+    k(f, OP_CALL, retain_fn);   // arms ride its polarity; the None
+    k(f, OP_ELSE, 0);           // lane stays 0, never resurrecting)
     k(f, OP_I32_CONST, 0);
-    k(f, OP_I32_LE_S, 0);       // the dead cond, recomputed
-    k(f, OP_SELECT, 0);
+    k(f, OP_END, 0);
 }
 
 // wrelease(p): wrc--; when wrc reaches 0 and rc is already 0 the
@@ -1509,7 +1505,7 @@ u32 kernel_install_f(WModule *m, u32 nwalkers, bool floats,
     u32 wretain = k_emit(m, &f, "k.wretain");
 
     memset(&f, 0, sizeof f);
-    build_weak_get(&f);
+    build_weak_get(&f, retain);
     u32 weak_get = k_emit(m, &f, "k.weak_get");
 
     memset(&f, 0, sizeof f);

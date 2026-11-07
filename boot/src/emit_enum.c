@@ -953,39 +953,16 @@ void emit_match(Em *em, Node *n, bool want_value) {
     emit_expr(em, scrut);
     u32 sb = new_slots_for(em, st);
     for (u32 k = sn; k > 0; k--) e(em, OP_LOCAL_SET, sb + k - 1);
-    // W.0.2.3h h4 (§9): a weak.get() scrutinee's Some row carries a
-    // peek THIS match owns — the consumer's keep, seated here and
-    // released at the match's end (every arm's borrow reads under
-    // it; tag-only and let consumers take no keep at all — the
-    // kernel's peek retains nothing, the leak law)
-    bool peek_keep = ss && ss->weak_peek && sn == 2;
-    if (peek_keep) {
-        e(em, OP_LOCAL_GET, sb + 1);
-        e(em, OP_CALL, k_ids.retain);   // None's 0 rides the pool guard
-        // retain RETURNS its argument — the kept reference lives
-        // in the scrutinee's slot, not on the stack; the undropped
-        // result leaked an i32 into every void-context match (the
-        // weak probe fn's both-arms-return shape tripped strict
-        // validation at the enclosing block's end)
-        e(em, OP_DROP, 0);
-        // W.weak's third find: the keep must die on EVERY exit of
-        // the match, and ONLY there — an arm that returns (or
-        // breaks) mid-body never reaches the tail and the keep
-        // leaked one parked rc (the WAT census: retain 12 /
-        // release 12, net 0, the target never died). Registered
-        // into the enclosing scope's ents the cleanup walk
-        // releases it on the divergence paths (return, break/
-        // continue — emit-time once per path); the fallthrough
-        // releases at the tail below and POPS the ent, so no path
-        // releases twice and the liveness window stays the match
-        // itself (weak_none_test's resurrected row pins it)
-        Ty *pt = st && st->kind == TY_APP && st->u.app.args
-                     ? st->u.app.args[0] : NULL;
-        if (pt) {
-            ScopeEnt sek = { .loc = NULL, .slot = sb + 1, .ty = pt };
-            APUSH(em->scopes[em->nscopes - 1].ents, sek);
-        }
-    }
+    // THE OWNERSHIP LAW (the peeked-Option row's answer): the
+    // weak.get() kernel RETAINS on Some — the scrutinee's Option
+    // row genuinely owns its +1, and the generic managed-enum
+    // park below owns its death (the walk at the match's tail and
+    // the divergence paths' cleanup walk, exactly like every
+    // managed-payload enum scrutinee). The old peek_keep seat —
+    // the one-balanced-consumer patchwork the wildcard/let/return
+    // forms over-released against — RETIRES whole
+    bool peek_keep = false;   // the seat retired; the park is uniform
+
     // the S1.3 conversion: a managed-payload enum scrutinee park
     // owns its +1s (the read retained them); the parked row dies
     // on EVERY match exit — the peek-keep ent law one kind wider
@@ -1110,12 +1087,6 @@ void emit_match(Em *em, Node *n, bool want_value) {
     // pops HERE, so the divergence paths (which already released
     // it through the cleanup walk) and this one each fire exactly
     // once
-    if (peek_keep) {
-        e(em, OP_LOCAL_GET, sb + 1);
-        e(em, OP_CALL, k_ids.release);
-        Scope *ksc = &em->scopes[em->nscopes - 1];
-        if (ALEN(ksc->ents) > 0) arr_pop_(ksc->ents);
-    }
     if (multi) {
         u32 rn;
         (void)payload_lanes(em, rt, &rn);
@@ -1210,8 +1181,13 @@ void emit_q(Em *em, Node *n) {
 // keep is the one owner). Every other enum-valued expression owns
 // its counts (the CUT-1 law).
 static bool enum_eq_operand_owns(Node *n) {
-    Sem *s = sem_of(n);
-    return !(s && s->builtin_weak_get);
+    // THE OWNERSHIP LAW (the peeked-Option row's answer): the
+    // weak.get() kernel RETAINS on Some now — the peek row owns
+    // its +1 like every other enum-valued expression, and the
+    // compare's operand walk releases it (the tag-only consumer's
+    // leak closed with the law)
+    (void)n;
+    return true;
 }
 
 void emit_enum_eq(Em *em, Node *n, bool ne) {

@@ -703,59 +703,21 @@ pub fn low_match[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
       }
     },
   }
-  // W.0.2.3h h4 (§9): a weak.get() scrutinee's Some row carries
-  // a peek THIS match owns — the consumer's keep, seated here and
-  // released at the join (every arm's borrow reads under it;
-  // tag-only and let consumers take no keep — the kernel's peek
-  // retains nothing, the leak law; boot's emit_match twin)
-  let mut peek_keep = false;
-  let sc0 = e.scrutinee.get();
-  if sc0.kind == NodeKind.Method && sc0.name == "get" && sc0.args.len() == 0 {
-    let wty0 = expr_ty(mut lw.ck, sc0.lhs.get(), Option.None);
-    if lw.ck.err != "" {
-      lw.ck.err = "";
-    }
-    match wty0 {
-      Ty.Weak(_) => {
-        peek_keep = slanes.len() == 2;
-      },
-      _ => {},
-    }
-  }
   // the match's keep-stack mark, taken BEFORE this match pushes
   // its own keep (the join releases exactly [keep_base, nkeeps) —
   // an inner match's keeps died at ITS join emission already)
   let keep_base = lw.nkeeps;
-  if peek_keep {
-    // the peek keeps the payload ref under the view — boot's
-    // twin: a DIRECT k.retain call over the slot read. A Retain
-    // OP here would key the row's i32 LANE type and the native
-    // retain gate refuses non-managed regs (the 48a7d04-born
-    // defect: wasm has no such gate, so only the native road
-    // refused — native73's row); the call shape is the gate's
-    // own Ref-arm rewrite, seated on both roads' kcall tables.
-    // The read rides the road's own width: the native payload
-    // lane carries the FULL pointer (Ref), the wasm lane the
-    // pool offset (i32 — the canary law, byte-identical there)
-    let kp = slanes.get(1).get();
-    let pkty = if lw.native {
-      IrTy.Ref
-    } else {
-      IrTy.I32
-    };
-    let pv = lw.f.emit(lw.cur, pkty, IrOp.SlotGet(kp, Val.Reg(sbase), 1));
-    let pk = lw.f.emit(lw.cur, pkty, IrOp.Call("k.retain", vec1(Val.Reg(pv))));
-    // W.weak's third find: the keep registers here so EVERY exit
-    // releases it — the join below, and a return/break/continue
-    // inside an arm (which never reaches the join; before this
-    // seat the keep leaked one parked rc on those paths)
-    if lw.nkeeps < lw.keeps.len() as i32 {
-      lw.keeps.set(lw.nkeeps as usize, KeepEnt { reg: pk as i32, loops: lw.nloops, ety: Ty.Err });
-    } else {
-      lw.keeps.push(KeepEnt { reg: pk as i32, loops: lw.nloops, ety: Ty.Err });
-    }
-    lw.nkeeps = lw.nkeeps + 1;
-  }
+  // THE OWNERSHIP LAW (the peeked-Option row's answer, boot's
+  // twin): the weak.get() kernel RETAINS on Some — the
+  // scrutinee's Option row genuinely owns its +1, and the generic
+  // managed-enum park below owns its death (the join and every
+  // divergence path release tag-dispatched through the widened
+  // KeepEnt, exactly like every managed-payload enum scrutinee).
+  // The old peek_keep seat — the one-balanced-consumer patchwork
+  // the wildcard/let/return forms over-released against — RETIRES
+  // whole
+  let peek_keep = false;
+
   // the S1.3 conversion: a managed-payload enum scrutinee park
   // owns its +1s (the read retained them) — the peek-keep seat
   // one kind wider (boot's ScopeEnt twin): the join and every

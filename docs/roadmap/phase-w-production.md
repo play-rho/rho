@@ -500,6 +500,37 @@ TODO items (in rough value order, none scheduled yet):
       ledger pinned: exactly ONE death, the survivors intact,
       both roads byte-agree) + the floor row. WeakMap[K,T] stays
       registered behind (the parallel-storage twin).
+      [THE OWNERSHIP LAW LANDED session 132 (2026-11-07, the
+      night's last arc) — THE PEEKED-OPTION ROW CLOSED WHOLE, both
+      roads, three seats + one polarity find: (1) THE KERNELS
+      RETAIN ON SOME — build_weak_get's if-result ref lane (the
+      wasm kernel ×2: boot's C and self's kernel_core; the native
+      twins: rt_arm64_pt's alive path calls fn_k.retain, rt_amd64
+      _pt's moves rax before the tag clobbers it; the mac road
+      delegates to the shared arm64 builder); THE POLARITY FIND,
+      the flight's own: local 2 is the ALIVE cond — the first cut
+      rode dead-polarity arms and every Some answered ref 0 (the
+      arm binder read pool-header bytes — 16, the wrong-alive
+      signature up and down the weak family). (2) THE MATCH'S
+      DEDICATED SCRUTINEE KEEP RETIRED — emit_match's peek_keep
+      seat and self's lowixe twin: the generic managed-enum park
+      owns the scrutinee's death on every road (the walk at the
+      tail, the divergence paths' cleanup). (3) THE COMPARE'S
+      OPERAND WALK RELEASES PEEKS — enum_eq_operand_owns answers
+      true unconditionally on both roads: the tag-only consumer's
+      leak (the W.0.2.3h rejection, `w.get() != Option.None`)
+      closed by the same law. THE WITNESS SET: the four consumer
+      forms (wildcard let, named let, wildcard match, binding
+      match) and the fn-RETURN lane all balanced through the drop
+      oracle — tests/lang/weak_peek_own_test (four survivors
+      intact, zero stray deaths, both roads + the floor row);
+      suite 504/504, selftest 2285/0, batteries front/stmt/ir/
+      wasm/native/macho whole, both canaries re-pinned ONCE with
+      double-build determinism (the deliberate-emission-change
+      law), the linger wat refreshed. THE DURING-DROP SENTINEL
+      holds through the law (§24-5's balanced transient retain
+      rides the sentinel exactly as before — the fixture's row
+      green both roads).]
       [THE FIRST FLIGHT'S DATA (session 132's window tail,
       reverted green): direction (a) is VIABLE and measured — the
       kernel change ALONE (retain-on-Some in build_weak_get, the

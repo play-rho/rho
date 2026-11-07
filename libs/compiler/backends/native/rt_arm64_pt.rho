@@ -853,6 +853,14 @@ pub fn rt_emit_pt_arm64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     mn_ldr_w_imm(mut a, 9, 0, 0);
     mn_cmp_w_imm(mut a, 9, 0);
     mn_bcond(mut a, "rt_wget_none", 13);
+    // THE OWNERSHIP LAW (the peeked-Option row's answer): Some
+    // RETAINS — the peeked Option owns its +1 and every
+    // consumer's value death releases it (k.retain preserves x0;
+    // the wasm twin's law, the tag-only leak closed at the
+    // compare's operand walk)
+    mn_str_x30_pre(mut a);
+    mn_bl(mut a, "fn_k.retain");
+    mn_ldr_x30_post(mut a);
     mn_mov_x(mut a, 1, 0);
     mn_movz(mut a, 0, 1);
     mn_ret64(mut a);

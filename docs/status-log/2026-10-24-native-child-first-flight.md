@@ -564,3 +564,25 @@ peek_keep seat corrupts the binder arm reads (the park window
 fires before the read) — the remaining seat named, the flight
 reverted green. Witnesses: suite 503/503, selftest 2285/0,
 canary byte-identical, batteries 54/54 + 50/50.
+
+
+### Session 132 (cont., 2026-11-07, the night's last arc): THE PEEKED-OPTION OWNERSHIP LAW LANDS — the read-arm's remaining question closed, both roads
+
+Three seats + one polarity find: the kernels RETAIN on Some
+(build_weak_get's if-result ref lane — the wasm kernel on both
+compilers and the native twins, arm64 calling fn_k.retain and
+amd64 moving rax before the tag clobbers it); the match's
+dedicated scrutinee keep RETIRED on both roads (the generic
+managed-enum park owns the scrutinee's death); the compare's
+operand walk releases peeks (enum_eq_operand_owns true
+unconditionally — the tag-only consumer's leak, the W.0.2.3h
+rejection, closed by the same law). THE POLARITY FIND: local 2
+is the ALIVE cond — the first cut rode dead-polarity arms and
+every Some answered ref 0 (the binder read pool-header bytes,
+the 16 signature up and down the weak family). Witness:
+tests/lang/weak_peek_own_test — all four consumer forms plus
+the fn-RETURN lane balanced through the drop oracle, both roads
++ the floor row; suite 504/504, selftest 2285/0, six batteries
+whole, both canaries re-pinned once with double-build
+determinism, the linger wat refreshed. The during-drop sentinel
+holds through the law (§24-5's fixture green both roads).

@@ -426,6 +426,7 @@ ok   file:tests/lang/weak_linger_test.rho
 ok   file:tests/lang/weak_none_aggregate_test.rho
 ok   file:tests/lang/weak_none_test.rho
 ok   file:tests/lang/weak_overwrite_test.rho
+ok   file:tests/lang/weak_peek_own_test.rho
 ok   file:tests/lang/weak_pin_test.rho
 ok   file:tests/lang/weak_read_arm_test.rho
 ok   file:tests/lang/wide_enum_row_test.rho
@@ -501,4 +502,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-503/503 passed
+504/504 passed

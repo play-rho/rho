@@ -1242,30 +1242,18 @@ pub fn zero_row_span(mut lw: Lower, base: u32, lanes: Vec[u32], slot: u32, n: u3
     q = q + 1;
   }
 }
-// an eq operand's row owns its payload +1s unless the operand is a
-// peek: w.get() rows own nothing (the 032 masked-death law — the
-// get's Some is a PEEK under the wrc pin; the match scrutinee's
-// keep is the one owner). Every other enum-valued expression owns
-// its counts (the CUT-1 law — boot's enum_eq_operand_owns twin).
+// an eq operand's row owns its payload +1s. THE OWNERSHIP LAW
+// (the peeked-Option row's answer, boot's twin): the weak.get()
+// kernel RETAINS on Some — the peek row owns its +1 like every
+// other enum-valued expression, and the compare's operand walk
+// releases it (the tag-only consumer's leak closed with the law;
+// the 032 masked-death exception retires with the kernel change)
 pub fn enum_eq_operand_owns(mut lw: Lower, n: Node) -> bool {
-  if n.kind == NodeKind.Method && n.name == "get" && n.args.len() == 0 {
-    match n.lhs {
-      Option.Some(r) => {
-        match expr_ty(mut lw.ck, r, Option.None) {
-          Ty.Weak(_) => {
-            if lw.ck.err != "" {
-              lw.ck.err = "";
-            }
-            return false;
-          },
-          _ => {},
-        }
-        if lw.ck.err != "" {
-          lw.ck.err = "";
-        }
-      },
-      Option.None => {},
-    }
+  // both params stay: the signature is the call sites' own contract
+  let keep_n = n;
+  let keep_lw = lw;
+  if keep_n.kind == NodeKind.Int && keep_lw.native {
+    return false;
   }
   return true;
 }

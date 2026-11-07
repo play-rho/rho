@@ -943,7 +943,13 @@ pub fn rt_emit_pt_amd64_seed(name: string, mut a: Asm, pool_top: i64, gseed: i64
     mn_mov_r32_mr_disp8(mut a, 0, 7, 0);
     mn_test_rr(mut a, 0, 0);
     mn_jle(mut a, "rt_wget_none");
-    mn_mov_r64_r64(mut a, 2, 7);
+    // THE OWNERSHIP LAW (the peeked-Option row's answer): Some
+    // RETAINS — the peeked Option owns its +1 and every
+    // consumer's value death releases it (fn_k.retain: rdi=p ->
+    // rax=p, the zero guard no-ops None's 0; the payload lane
+    // moves before the tag clobbers rax)
+    mn_call(mut a, "fn_k.retain");
+    mn_mov_r64_r64(mut a, 2, 0);
     mn_mov_r32_imm(mut a, 0, 1);
     mn_ret(mut a);
     a.label("rt_wget_none");

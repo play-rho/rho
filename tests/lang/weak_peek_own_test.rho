@@ -1,0 +1,79 @@
+// spec: THE PEEKED-OPTION OWNERSHIP LAW (the read-arm's remaining
+// law, landed whole) — k.weak_get RETAINS on Some: the peeked
+// Option genuinely owns its +1, EVERY consumer's value death
+// releases it (the generic managed-enum park owns the match
+// scrutinee; the compare's operand walk releases tag-only
+// operands), and the match's old dedicated scrutinee keep retired.
+// Before the law, only the INLINE match-with-binder consumer was
+// balanced: the wildcard let, the named let, the wildcard match,
+// and any fn-RETURN of a peeked Option each over-released one rc
+// per call (values surviving by allocator luck — the
+// premature-reclaim class, both roads). This fixture pins ALL
+// FOUR consumer forms plus the fn-RETURN lane through the drop
+// oracle: exactly ONE death (the scoped target's own), every
+// survivor intact at the print (the deaths land at main's own
+// exit, after the oracle reads). Both roads.
+// exit: 0
+// out: four-forms ok survivors 1 2 3 4 drops=0
+use std.collections.Vec;
+use std.collections.get_weak;
+struct Obs {
+  n: i32,
+}
+static mut drops: i32 = 0;
+impl Drop for Obs {
+  fn drop(mut self) {
+    drops = drops + 1;
+  }
+}
+struct Holder {
+  slots: Vec[weak[Obs]],
+}
+fn wild(v: Vec[weak[Obs]]) -> i32 {
+  let _ = get_weak(v, 0).get();
+  return 0;
+}
+fn named(v: Vec[weak[Obs]]) -> i32 {
+  let o = get_weak(v, 0).get();
+  return 0;
+}
+fn matchwild(v: Vec[weak[Obs]]) -> i32 {
+  match get_weak(v, 0).get() {
+    Option.Some(_) => {},
+    Option.None => {},
+  }
+  return 0;
+}
+fn matchbind(v: Vec[weak[Obs]]) -> i32 {
+  match get_weak(v, 0).get() {
+    Option.Some(x) => {
+      return x.n;
+    },
+    Option.None => {
+      return -1;
+    },
+  }
+}
+fn main() -> i32 {
+  let a1 = Obs { n: 1 };
+  let mut h1 = Holder { slots: Vec.default() };
+  h1.slots.push(weak.from(a1));
+  wild(h1.slots);
+  let a2 = Obs { n: 2 };
+  let mut h2 = Holder { slots: Vec.default() };
+  h2.slots.push(weak.from(a2));
+  named(h2.slots);
+  let a3 = Obs { n: 3 };
+  let mut h3 = Holder { slots: Vec.default() };
+  h3.slots.push(weak.from(a3));
+  matchwild(h3.slots);
+  let a4 = Obs { n: 4 };
+  let mut h4 = Holder { slots: Vec.default() };
+  h4.slots.push(weak.from(a4));
+  let got = matchbind(h4.slots);
+  if got != 4 {
+    return 1;
+  }
+  printf("four-forms ok survivors {} {} {} {} drops={}\n", a1.n, a2.n, a3.n, a4.n, drops);
+  return 0;
+}

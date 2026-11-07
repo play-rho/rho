@@ -869,16 +869,19 @@ fn build_wretain(mut f: KFn) {
 // weak_get(p) -> (tag, ref): None once the object died (rc <= 0 —
 // masked death; the <= reads the §24 sentinel as dead: a dying
 // object is dead to weak views for the duration of its own drop).
-// Some is a PEEK under the wrc pin — NO retain here: the
-// consumer's keep owns it (type-system §9), and the one binding
-// consumer (match) seats the keep at its scrutinee. The
-// retain-on-peek form leaked the +1 at every tag-only consumer
-// (the `w.get() != Option.None` shape) — found by W.0.2.3h's
-// Shared corpus (the exact-count death oracle); boot's twin
-fn build_weak_get(mut f: KFn) {
+// THE OWNERSHIP LAW (the peeked-Option row's answer, boot's twin):
+// Some RETAINS — the peeked Option really owns its +1, every
+// consumer's value death releases it, and the match's own
+// scrutinee keep retires (the uniform law replaces the
+// one-balanced-consumer patchwork: the wildcard/let/return forms
+// over-released the never-retained payload, the premature-reclaim
+// class). The tag-only consumer's leak closed the same law — the
+// compare's operand walk now releases peeks like every enum row
+fn build_weak_get(mut f: KFn, retain_fn: i32) {
   f.params.push(I32);
   f.results.push(I32);
   f.results.push(I32);
+  f.locals.push(I32);
   f.locals.push(I32);
   // W.weak cut 2a — THE ZERO-SAFETY LAW: the null view (0) and
   // pool pointers answer None before any load (address 0 is the
@@ -897,26 +900,20 @@ fn build_weak_get(mut f: KFn) {
   k(mut f, WOp.LocalSet, 1);
   k(mut f, WOp.LocalGet, 1);
   k(mut f, WOp.I32Const, 0);
-  k(mut f, WOp.I32LeS, 0);
+  k(mut f, WOp.I32GtS, 0);
+  k(mut f, WOp.LocalSet, 2);
+  // the ref lane: 0 under None (a NONZERO lane under None
+  // RESURRECTED the dead object — the linger law's own find);
+  // retain preserves its argument. local 2 is the ALIVE cond —
+  // the arms ride its polarity (alive ? retain(p) : 0)
+  k(mut f, WOp.LocalGet, 2);
+  k(mut f, WOp.LocalGet, 2);
   k_t(mut f, WOp.If, I32);
-  // None
-  k(mut f, WOp.I32Const, 0);
-  k(mut f, WOp.Else, 0);
-  // Some
-  k(mut f, WOp.I32Const, 1);
-  k_end(mut f);
-  // the ref lane: 0 under None — the peek keep (the match's park
-  // retain, §9) feeds on this lane, and a NONZERO lane under None
-  // RESURRECTED the dead object (retain(p) wrote rc 0 -> 1; the
-  // next probe read Some off the stale payload — the linger law's
-  // own find, the floor battery's weak row; boot's select twin:
-  // dead ? 0 : p — the tag's if keeps its single-result shape)
-  k(mut f, WOp.I32Const, 0);
   k(mut f, WOp.LocalGet, 0);
-  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.Call, retain_fn as u64);
+  k(mut f, WOp.Else, 0);
   k(mut f, WOp.I32Const, 0);
-  k(mut f, WOp.I32LeS, 0);
-  k(mut f, WOp.Select, 0);
+  k_end(mut f);
 }
 // wrelease(p): wrc--; when both counts sit at 0 the block dies
 fn build_wrelease(mut f: KFn, ctx: KCtx) {
@@ -1498,7 +1495,7 @@ pub fn kernel_install_f(mut m: WModule, nwalkers: i32, floats: bool, threads: bo
   build_wretain(mut f);
   ids.wretain = k_emit(mut m, mut f, "k.wretain");
   f = knew();
-  build_weak_get(mut f);
+  build_weak_get(mut f, ctx2.retain);
   ids.weak_get = k_emit(mut m, mut f, "k.weak_get");
   // W.0.2.3h h4 (§27-1): the Shared counting twins ride the
   // threads profile only (D19 — an uncalled atomic fn would still
