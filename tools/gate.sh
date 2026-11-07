@@ -481,6 +481,12 @@ if command -v wasm-validate >/dev/null 2>&1; then
         # module's own seats are the battery's both-arch builds
         # and the smoke's exec rows
         [ "$f" = "std/native/lib.rho" ] && continue
+        # a refusal fixture (// expect:) refuses by design — there
+        # is no binary to validate. The general law (typarity.sh's
+        # own): an expect-marked row can sit beside its module
+        # tree (module paths are directory-relative — the
+        # payload-stamp refusals ride the shadow tree in modsys)
+        grep -q "^// expect:" "$f" 2>/dev/null && continue
         b=/tmp/gate-bin/$(echo "$f" | tr / _).wasm
         # W.0.2.3h h4: the CONCURRENT corpus rides the threads
         # target (D19 — atomics refuse the plain profile at
@@ -539,6 +545,10 @@ for f in tests/corpus/*_test.rho tests/lang/*_test.rho \
          tests/modsys/*_test.rho tests/eq/*_test.rho \
          tests/print/*_test.rho tests/params/*_test.rho \
          tests/std/*_test.rho; do
+    # a refusal fixture refuses at check (no typed tree to dump);
+    # the token dump would pass but the types dump cannot — the
+    # expect-exclusion law, the same shape leg 5 carries
+    grep -q "^// expect:" "$f" 2>/dev/null && continue
     ./build/rho check "$f" --dump-tokens > /tmp/gate-d1.tok 2>/dev/null \
         || { echo "tokens refuse: $f"; bad=1; continue; }
     ./build/rho check "$f" --dump-tokens > /tmp/gate-d2.tok 2>/dev/null

@@ -722,3 +722,27 @@ the find was probed to not-reproduce and pinned in session
 98c2982, in master's history). The open register now: N1.x's
 linux roads (blocked on the linux box), W.register 0.4.0,
 W.ffi-native, W.ulc, W.0.5 windows.
+
+
+### Session 134 (cont.): THE FULL GATE GREEN over the final tree — and the gate's own expect-exclusion law
+
+The close-out flight: the full gate over everything this window
+landed (paystamp whole, the coverage rows, the register flips).
+The first flight failed at its own build-legs — leg 5
+(wasm-validate over every binary) and leg 8 (dump determinism)
+glob tests/modsys/*_test.rho, and the payload-stamp REFUSAL
+fixtures refuse by design (there is no binary, no typed tree).
+Both legs gain the expect-exclusion law typarity.sh already
+carries (grep '^// expect:' -> skip) — the general form: a
+refusal fixture that must sit beside its module tree (module
+paths are directory-relative) is lawfully excluded from every
+build-or-check-everything leg; leg 4 (fmt, parse-only) needs
+none. The quoting find, the flight's own: an apostrophe inside
+a sh -c '...' body (leg 8's) terminates the quote — bash -n is
+the pre-flight. THE SECOND FLIGHT GREEN WHOLE: selftest 2285/0,
+suites + corpus, self white-box 487/487 (waves of four), BOTH
+canaries byte-identical, fmt fixpoint tree-wide, 280 validated
+binaries, wasmtime corpus, the full map, dump determinism, port
+map, self lexer/parser parity, truncation fuzz, self checker
+types parity 190/190, docs structure, the native ring CI form,
+the incremental pair, the lldb debug seat.
