@@ -34,7 +34,16 @@ pub enum Ty {
   // results only in this cut
   V128,
   Fn([]Ty, []Ty),
-  App(string, []Ty),
+  // W.paystamp CUT 1: the third seat is the payload stamp — the
+  // DECLARING module's path ('' = unstamped). Boot's Ty carries
+  // the resolved decl pointer (t->u.app.decl, stamped where the
+  // annotation was resolved, ty_eq never reads it); self's Ty
+  // sits beneath parse, so the seat is the path string — the
+  // decl-sensitive consumers resolve it through the home's own
+  // scope (the stamp law, W.paystamp CUT 2). same()/render/the
+  // serialized forms ignore it; '' behaves exactly as the
+  // two-seat era did
+  App(string, []Ty, string),
   Var(string),
   SelfT,
   // W.0.2.3b: the tag-less row — the enum payload row without the
@@ -146,7 +155,7 @@ pub fn render(t: Ty) -> string {
       }
       return out + ")";
     },
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       if len(args) == 0 {
         return name;
       }
@@ -320,9 +329,11 @@ pub fn same(a: Ty, b: Ty) -> bool {
         },
       }
     },
-    Ty.App(n1, a1) => {
+    Ty.App(n1, a1, _s1) => {
+      // the stamp seat never keys equality (boot's ty_eq law:
+      // the decl stamp is resolution metadata, not identity)
       match b {
-        Ty.App(n2, a2) => {
+        Ty.App(n2, a2, _s2) => {
           if n1 != n2 {
             return false;
           }

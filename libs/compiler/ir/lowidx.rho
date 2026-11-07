@@ -79,7 +79,7 @@ pub fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
     Ty.F64 => {
       return Result.Ok(8);
     },
-    Ty.App(name, targs) => {
+    Ty.App(name, targs, _) => {
       match lookup_type(lw.ck, lw.ck.cur_mod, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.EnumDecl {

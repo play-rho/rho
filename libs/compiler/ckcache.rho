@@ -920,7 +920,7 @@ pub fn ty_enc(mut b: Vec[u8], t: Ty) {
         ri = ri + 1;
       }
     },
-    Ty.App(path, args) => {
+    Ty.App(path, args, _) => {
       kb_u8(mut b, 26);
       kb_str(mut b, path);
       kb_u32(mut b, len(args) as u32);
@@ -1043,7 +1043,7 @@ pub fn ty_dec(mut r: CkRd) -> Ty {
   if tag == 26 {
     let path = kd_str(mut r);
     let args = tys_dec(mut r);
-    return Ty.App(path, args);
+    return Ty.App(path, args, "");
   }
   if tag == 27 {
     return Ty.Var(kd_str(mut r));

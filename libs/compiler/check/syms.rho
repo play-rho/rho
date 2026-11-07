@@ -1294,9 +1294,9 @@ pub fn unify_into(mut ck: Ck, param: Ty, arg: Ty, names: Vec[string], mut tys: V
       // an unbound variable outside the fn's own set
       return true;
     },
-    Ty.App(pn, pargs) => {
+    Ty.App(pn, pargs, _) => {
       match arg {
-        Ty.App(an, aargs) => {
+        Ty.App(an, aargs, _) => {
           if pn != an || len(pargs) != len(aargs) {
             return false;
           }

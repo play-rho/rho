@@ -442,7 +442,7 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
       // the pre-type above IS the mode probe (self validates before
       // the rewrite; boot probes with diagnostics held)
       match st0 {
-        Ty.App(tname, targs) => {
+        Ty.App(tname, targs, _) => {
           if has_visible_impl(ck, ck.cur_mod, "Iterator", tname) {
             iter_mode = true;
           }
@@ -699,7 +699,7 @@ pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
           tinst.push(Ty.Var(ots.decl.gparams.get(ogi).get().name));
           ogi = ogi + 1;
         }
-        self_ty = Ty.App(f.owner, tinst.items());
+        self_ty = Ty.App(f.owner, tinst.items(), "");
       },
       Option.None => {},
     }
@@ -799,7 +799,7 @@ pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
             Ty.Slice(els) => {
               handle = true;
             },
-            Ty.App(name, args) => {
+            Ty.App(name, args, _) => {
               match lookup_type(ck, ck.cur_mod, name) {
                 Option.Some(ts) => {
                   if ts.decl.kind == NodeKind.StructDecl {

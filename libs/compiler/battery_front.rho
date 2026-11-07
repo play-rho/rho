@@ -67,19 +67,19 @@ test "ty renders canonically" {
   assert(check.render(Ty.Slice(make([]Ty, 1, Ty.U8))) == "[]u8");
   let mut v = make([]Ty, 1, Ty.I32);
   v[0] = Ty.I32;
-  assert(check.render(Ty.App("Vec", v)) == "Vec[i32]");
+  assert(check.render(Ty.App("Vec", v, "")) == "Vec[i32]");
   let e = make([]Ty, 0, Ty.Unit);
-  assert(check.render(Ty.App("Pt", e)) == "Pt");
+  assert(check.render(Ty.App("Pt", e, "")) == "Pt");
 }
 test "ty structural equality sees through nesting" {
   assert(check.same(Ty.Slice(make([]Ty, 1, Ty.U8)), Ty.Slice(make([]Ty, 1, Ty.U8))));
   assert(!check.same(Ty.Slice(make([]Ty, 1, Ty.U8)), Ty.Slice(make([]Ty, 1, Ty.I32))));
   let v1 = make([]Ty, 1, Ty.I32);
   let v2 = make([]Ty, 1, Ty.I32);
-  assert(check.same(Ty.App("Vec", v1), Ty.App("Vec", v2)));
+  assert(check.same(Ty.App("Vec", v1, ""), Ty.App("Vec", v2, "")));
   let v3 = make([]Ty, 1, Ty.Str);
-  assert(!check.same(Ty.App("Vec", v1), Ty.App("Vec", v3)));
-  assert(!check.same(Ty.App("Vec", v1), Ty.App("Map", v2)));
+  assert(!check.same(Ty.App("Vec", v1, ""), Ty.App("Vec", v3, "")));
+  assert(!check.same(Ty.App("Vec", v1, ""), Ty.App("Map", v2, "")));
 }
 test "comptime folds wrap at the lane width" {
   match comptime.fold_int("+", 127, 1, 8) {

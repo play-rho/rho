@@ -56,7 +56,7 @@ pub fn build_ginst_clone(mut ck: Ck, f: Node, names: Vec[string], targs: []Ty) -
       btys[cp0 as usize] = targs[cp0 as usize];
       cp0 = cp0 + 1;
     }
-    btys[len(btys) - 1 as usize] = Ty.App(f.owner, tvec.items());
+    btys[len(btys) - 1 as usize] = Ty.App(f.owner, tvec.items(), "");
   }
   // a generic-owner method's bare SELF carries no annotation: its
   // type IS the owner instance (the receiver's args, H1.20) — the
@@ -79,7 +79,7 @@ pub fn build_ginst_clone(mut ck: Ck, f: Node, names: Vec[string], targs: []Ty) -
       tvec.push(targs[ti]);
       ti = ti + 1;
     }
-    self_inst = Option.Some(Ty.App(f.owner, tvec.items()));
+    self_inst = Option.Some(Ty.App(f.owner, tvec.items(), ""));
   }
   let mut pi: usize = 0;
   while pi < f.params.len() {

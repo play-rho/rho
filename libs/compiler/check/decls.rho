@@ -378,7 +378,7 @@ pub fn check_trait_decl(mut ck: Ck, d: Node, m: Module) {
       match mem.ret {
         Option.Some(r2) => {
           match r2 {
-            Ty.App(rn, rargs) => {
+            Ty.App(rn, rargs, _) => {
               if rn == "Option" && len(rargs) == 1 {
                 iter_shape = true;
               }
@@ -439,7 +439,7 @@ fn enum_cycles_walk(mut ck: Ck, stack: Vec[string], t: Ty) -> bool {
     Ty.Weak(_) => {
       return false;
     },
-    Ty.App(an, _) => {
+    Ty.App(an, _, _) => {
       match lookup_type(ck, ck.cur_mod, an) {
         Option.Some(ts) => {
           if ts.decl.kind != NodeKind.EnumDecl {
@@ -542,7 +542,7 @@ fn ffi_lanes(ck: Ck, t: Ty) -> i32 {
       }
       return cnt as i32;
     },
-    Ty.App(name, _) => {
+    Ty.App(name, _, _) => {
       match lookup_type(ck, ck.cur_mod, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.EnumDecl {

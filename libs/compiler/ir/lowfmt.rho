@@ -212,7 +212,7 @@ pub fn ntuple_show(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: u32, m
       nb_append_lit(mut lw, mut sub, ")");
       return;
     },
-    Ty.App(_, _) => {
+    Ty.App(_, _, _) => {
       lw.err = "lowering: a Show element inside an aggregate keeps the native fmt gate";
       return;
     },
@@ -438,7 +438,7 @@ pub fn tuple_show_parked(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: 
       s2 = fmt_cat_lit(mut lw, s2, ")");
       return s2;
     },
-    Ty.App(_, _) => {
+    Ty.App(_, _, _) => {
       match impl_show_to_str(lw.ck, lw.ck.cur_mod, st) {
         Option.Some(im) => {
           let mut fd2 = im.methods.get(0).get();
@@ -452,7 +452,7 @@ pub fn tuple_show_parked(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: 
           let mut call_fn = fd2;
           if im.generic {
             match st {
-              Ty.App(_, aargs) => {
+              Ty.App(_, aargs, _) => {
                 let mut gi: usize = 0;
                 while gi < lw.ck.ginsts.len() {
                   let g2 = lw.ck.ginsts.get(gi).get();

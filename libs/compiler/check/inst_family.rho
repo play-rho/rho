@@ -22,7 +22,7 @@ use modsys.Module;
 use parse.Node;
 pub fn mint_generic_drop[W: WalkStmt](mut ck: Ck, at: Ty, wlk: W) {
   match at {
-    Ty.App(tname, aargs) => {
+    Ty.App(tname, aargs, _) => {
       match impls.drop_impl_for(ck, tname) {
         Option.Some(im) => {
           if im.generic && im.targ_names.len() == len(aargs) {
@@ -45,7 +45,7 @@ pub fn mint_generic_drop[W: WalkStmt](mut ck: Ck, at: Ty, wlk: W) {
 }
 pub fn mint_generic_show[W: WalkStmt](mut ck: Ck, at: Ty, wlk: W) {
   match at {
-    Ty.App(_, aargs) => {
+    Ty.App(_, aargs, _) => {
       match impl_show_to_str(ck, ck.cur_mod, at) {
         Option.Some(im) => {
           if im.generic && im.targ_names.len() == len(aargs) {

@@ -442,9 +442,9 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
             lw.ck.err = "";
           }
           match et {
-            Ty.App(n2, iargs) => {
+            Ty.App(n2, iargs, _) => {
               if n2 == ename && len(iargs) > 0 {
-                match elay_for(mut lw, Ty.App(ename, iargs)) {
+                match elay_for(mut lw, Ty.App(ename, iargs, "")) {
                   Result.Ok(el) => {
                     return wc.low_variant_ctor_w(mut lw, ts.decl, el, e.name, e.args, e.arg_names);
                   },
@@ -461,7 +461,7 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
           // associated call on an enum owner (Mode.default())
           // falls through to the method path
           if variant_index_of(ts.decl, e.name) >= 0 {
-            match elay_for(mut lw, Ty.App(ename, ls_empty())) {
+            match elay_for(mut lw, Ty.App(ename, ls_empty(), "")) {
               Result.Ok(el) => {
                 return wc.low_variant_ctor_w(mut lw, ts.decl, el, e.name, e.args, e.arg_names);
               },
@@ -486,7 +486,7 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
       return Val.I64(0);
     }
     match rt {
-      Ty.App(nm, targs) => {
+      Ty.App(nm, targs, _) => {
         owner = nm;
       },
       _ => {
@@ -576,7 +576,7 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
           let mut rty2 = rty;
           let mut rty_ok = false;
           match rty2 {
-            Ty.App(rn0, _) => {
+            Ty.App(rn0, _, _) => {
               if rn0 == target.f.owner {
                 rty_ok = true;
               }
@@ -588,7 +588,7 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
           }
           let mut found = false;
           match rty2 {
-            Ty.App(rn, ra) => {
+            Ty.App(rn, ra, _) => {
               if rn == target.f.owner {
                 // W.0.2.3a: the registry key is the receiver's owner
                 // args ++ the method's OWN args — rebuild the own
@@ -933,9 +933,9 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
             lw.ck.err = "";
           }
           match et {
-            Ty.App(n2, iargs) => {
+            Ty.App(n2, iargs, _) => {
               if n2 == ename && len(iargs) > 0 {
-                match elay_for(mut lw, Ty.App(ename, iargs)) {
+                match elay_for(mut lw, Ty.App(ename, iargs, "")) {
                   Result.Ok(el) => {
                     return wc.low_variant_ctor_w(mut lw, ts.decl, el, vname, e.args, e.arg_names);
                   },
@@ -948,7 +948,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
             },
             _ => {},
           }
-          match elay_for(mut lw, Ty.App(ename, ls_empty())) {
+          match elay_for(mut lw, Ty.App(ename, ls_empty(), "")) {
             Result.Ok(el) => {
               return wc.low_variant_ctor_w(mut lw, ts.decl, el, vname, e.args, e.arg_names);
             },

@@ -1270,7 +1270,7 @@ pub fn dump_types_fn_body(out: string, f: Node, d: i32, ck: Ck) -> string {
               targs.push(Ty.Var(ots2.decl.gparams.get(si).get().name));
               si = si + 1;
             }
-            pt = Option.Some(Ty.App(f.owner, targs.items()));
+            pt = Option.Some(Ty.App(f.owner, targs.items(), ""));
           }
         },
         Option.None => {},
@@ -1370,7 +1370,7 @@ pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
                 targs.push(Ty.Var(ots2.decl.gparams.get(si).get().name));
                 si = si + 1;
               }
-              pt = Option.Some(Ty.App(n.owner, targs.items()));
+              pt = Option.Some(Ty.App(n.owner, targs.items(), ""));
             }
           },
           Option.None => {},

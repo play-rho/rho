@@ -105,7 +105,7 @@ pub fn variant_ctor_ty[WC: WalkCore](mut ck: Ck, e: Node, decl: Node, vname: str
       match want {
         Option.Some(w) => {
           match w {
-            Ty.App(wn, wa) => {
+            Ty.App(wn, wa, _) => {
               if wn == decl.name {
                 let mut qi: usize = 0;
                 while qi < len(wa) {
@@ -124,7 +124,7 @@ pub fn variant_ctor_ty[WC: WalkCore](mut ck: Ck, e: Node, decl: Node, vname: str
           bail(mut ck, "'" + decl.name + "." + vname + "' needs an explicit instance (annotate the consumer)");
           return Ty.Err;
         }
-        let out = Ty.App(decl.name, args.items());
+        let out = Ty.App(decl.name, args.items(), "");
         return out;
       }
       if vd.form == 1 {
@@ -212,7 +212,7 @@ pub fn variant_ctor_ty[WC: WalkCore](mut ck: Ck, e: Node, decl: Node, vname: str
             qi = qi + 1;
           }
         }
-        return Ty.App(decl.name, args.items());
+        return Ty.App(decl.name, args.items(), "");
       }
       // struct-form payload: named args (arg_names parallel args)
       let mut fi: usize = 0;
@@ -279,7 +279,7 @@ pub fn variant_ctor_ty[WC: WalkCore](mut ck: Ck, e: Node, decl: Node, vname: str
         bail(mut ck, "'" + decl.name + "." + vname + "' needs an explicit instance (annotate the consumer)");
         return Ty.Err;
       }
-      return Ty.App(decl.name, args.items());
+      return Ty.App(decl.name, args.items(), "");
     },
   }
 }

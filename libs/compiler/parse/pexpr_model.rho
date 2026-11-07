@@ -421,7 +421,7 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
       },
     };
     let args = make([]Ty, 1, inner);
-    return Result.Ok(Ty.App("Option", args));
+    return Result.Ok(Ty.App("Option", args, ""));
   }
   if k as i32 == TokKind.LP as i32 {
     // W.0.2.3b: a tuple type — two or more types, or exactly one
@@ -671,7 +671,7 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
         },
       }
     }
-    return Result.Ok(Ty.App(name, args.items()));
+    return Result.Ok(Ty.App(name, args.items(), ""));
   }
   return Result.Err("expected a type, found '" + lex.tok_name(k) + "'");
 }

@@ -143,7 +143,7 @@ pub fn ser_ty_rho(mut b: Vec[u8], t: Ty) {
       ser_tys_rho(mut b, ps);
       ser_tys_rho(mut b, rs);
     },
-    Ty.App(nm, ts) => {
+    Ty.App(nm, ts, _) => {
       ser_u8(mut b, 22);
       ser_str(mut b, nm);
       ser_tys_rho(mut b, ts);
@@ -245,7 +245,7 @@ pub fn rd_ty_rho(mut r: RdRec) -> Ty {
   }
   if t == 22 {
     let nm = rd_str(mut r);
-    return Ty.App(nm, rd_tys_rho(mut r));
+    return Ty.App(nm, rd_tys_rho(mut r), "");
   }
   if t == 23 {
     return Ty.Var(rd_str(mut r));

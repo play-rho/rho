@@ -41,7 +41,7 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
 // generic args ride the same check)
 pub fn ty_validate(mut ck: Ck, t: Ty) {
   match t {
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       let hit = if ck.emit_ladder {
         lookup_type_closure(ck, ck.cur_mod, name)
       } else {
@@ -139,7 +139,7 @@ pub fn ty_validate(mut ck: Ck, t: Ty) {
         let el = sels[0];
         let mut ref = false;
         match el {
-          Ty.App(sname, _) => {
+          Ty.App(sname, _, _) => {
             match lookup_type(ck, ck.cur_mod, sname) {
               Option.Some(ts2) => {
                 ref = ts2.decl.kind == NodeKind.StructDecl;

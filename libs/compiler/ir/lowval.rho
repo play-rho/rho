@@ -443,7 +443,7 @@ pub fn low_path[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
             lw.ck.err = "";
           }
           match et {
-            Ty.App(n2, ia) => {
+            Ty.App(n2, ia, _) => {
               if n2 == ename {
                 iargs = ia;
               }
@@ -453,7 +453,7 @@ pub fn low_path[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
           if len(iargs) == 0 {
             iargs = ls_empty();
           }
-          match elay_for(mut lw, Ty.App(ename, iargs)) {
+          match elay_for(mut lw, Ty.App(ename, iargs, "")) {
             Result.Ok(el) => {
               if variant_index_of(el.decl, uname) >= 0 {
                 let mut nargs: Vec[Node] = Vec.default();
@@ -1269,9 +1269,9 @@ pub fn low_field[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
             lw.ck.err = "";
           }
           match ut {
-            Ty.App(n2, iargs) => {
+            Ty.App(n2, iargs, _) => {
               if n2 == ename && len(iargs) > 0 {
-                match elay_for(mut lw, Ty.App(ename, iargs)) {
+                match elay_for(mut lw, Ty.App(ename, iargs, "")) {
                   Result.Ok(el) => {
                     if variant_index_of(el.decl, e.name) >= 0 {
                       let mut nargs: Vec[Node] = Vec.default();
@@ -1284,7 +1284,7 @@ pub fn low_field[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
             },
             _ => {},
           }
-          match elay_for(mut lw, Ty.App(ename, ls_empty())) {
+          match elay_for(mut lw, Ty.App(ename, ls_empty(), "")) {
             Result.Ok(el) => {
               if variant_index_of(el.decl, e.name) >= 0 {
                 let mut nargs: Vec[Node] = Vec.default();

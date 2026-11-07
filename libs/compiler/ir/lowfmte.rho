@@ -614,7 +614,7 @@ pub fn fmt_hole[WC: LowExprCore](mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32,
               let mut call_fn = fd2;
               if im.generic {
                 match at {
-                  Ty.App(_, aargs) => {
+                  Ty.App(_, aargs, _) => {
                     let mut gi: usize = 0;
                     while gi < lw.ck.ginsts.len() {
                       let g2 = lw.ck.ginsts.get(gi).get();

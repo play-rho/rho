@@ -403,7 +403,7 @@ pub fn lower_fn_all_t2_d(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: N
         // a bare `self` binds the owner instance (the checker's
         // receiver law; non-generic owners this wave)
         if pi == 0 && pr.name == "self" && f.owner != "" {
-          t = Ty.App(f.owner, ls_empty());
+          t = Ty.App(f.owner, ls_empty(), "");
         } else {
           t = Ty.Err;
         }

@@ -181,8 +181,8 @@ test "ckcache: the ty codec round-trips every variant, nested" {
   tys.push(Ty.Fn(make([]Ty, 2, Ty.I32), make([]Ty, 1, Ty.Str)));
   {
     let mut app2 = make([]Ty, 2, Ty.Str);
-    app2[0] = Ty.App("m.Box", make([]Ty, 1, Ty.I64));
-    tys.push(Ty.App("std.collections.Vec", app2));
+    app2[0] = Ty.App("m.Box", make([]Ty, 1, Ty.I64), "");
+    tys.push(Ty.App("std.collections.Vec", app2, ""));
   };
   tys.push(Ty.Var("T"));
   {
@@ -331,13 +331,13 @@ test "ckcache: the record round-trips (all streams; rot refused at head/body/tai
   rec.warns.push("the unused z advisory");
   rec.warns.push("the shadowed q advisory");
   rec.folds.push(CkFold { name: "K", val: CVal.VI(5) });
-  rec.recv.push(CkNamed { owner: 77, name: "show", ty: Ty.App("m.Box", make([]Ty, 1, Ty.I32)) });
-  rec.members.push(CkNamed { owner: 77, name: "tag", ty: Ty.App("m.Box", make([]Ty, 1, Ty.I32)) });
+  rec.recv.push(CkNamed { owner: 77, name: "show", ty: Ty.App("m.Box", make([]Ty, 1, Ty.I32), "") });
+  rec.members.push(CkNamed { owner: 77, name: "tag", ty: Ty.App("m.Box", make([]Ty, 1, Ty.I32), "") });
   let mut bounds: Vec[string] = Vec.default();
   bounds.push("Show");
   rec.grafts.push(CkGraft { owner: 77, name: "show", gp: GParam { name: "T", bounds: bounds } });
   rec.pins.push(CkPin { owner: 77, name: "tag", sub: 4294967295, ty: Ty.Str });
-  rec.nodes.push(CkNodeRow { decl: "main", off: 311, kind: 1, ty: Ty.App("m.Box", make([]Ty, 1, Ty.I32)), aux: 0, text: "" });
+  rec.nodes.push(CkNodeRow { decl: "main", off: 311, kind: 1, ty: Ty.App("m.Box", make([]Ty, 1, Ty.I32), ""), aux: 0, text: "" });
   rec.nodes.push(CkNodeRow { decl: "twice", off: 122, kind: 2, ty: Ty.I64, aux: 0, text: "" });
   rec.nodes.push(CkNodeRow { decl: "main", off: 144, kind: 3, ty: Ty.Err, aux: 7, text: "" });
   rec.nodes.push(CkNodeRow { decl: "main", off: 166, kind: 4, ty: Ty.Err, aux: 0, text: "Some" });
@@ -374,7 +374,7 @@ test "ckcache: the record round-trips (all streams; rot refused at head/body/tai
   if back.nodes.len() != 4 {
     panic("node rows drifted in count");
   }
-  if back.nodes.get(0).get().kind != 1 || back.nodes.get(0).get().off != 311 || back.nodes.get(0).get().decl != "main" || !same_ty(back.nodes.get(0).get().ty, Ty.App("m.Box", make([]Ty, 1, Ty.I32))) {
+  if back.nodes.get(0).get().kind != 1 || back.nodes.get(0).get().off != 311 || back.nodes.get(0).get().decl != "main" || !same_ty(back.nodes.get(0).get().ty, Ty.App("m.Box", make([]Ty, 1, Ty.I32), "")) {
     panic("the texprs row drifted");
   }
   if back.nodes.get(1).get().kind != 2 || back.nodes.get(1).get().aux != 0 || !same_ty(back.nodes.get(1).get().ty, Ty.I64) {

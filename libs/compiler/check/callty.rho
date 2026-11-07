@@ -296,7 +296,7 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
         match want {
           Option.Some(w) => {
             match w {
-              Ty.App(wn, wa) => {
+              Ty.App(wn, wa, _) => {
                 match lookup_type(ck, ck.cur_mod, wn) {
                   Option.Some(ts) => {
                     if ts.decl.kind == NodeKind.EnumDecl {
@@ -568,7 +568,7 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
     }
     let mut ref_ok = false;
     match at2 {
-      Ty.App(aname, _) => {
+      Ty.App(aname, _, _) => {
         match lookup_type(ck, ck.cur_mod, aname) {
           Option.Some(ts2) => {
             ref_ok = ts2.decl.kind == NodeKind.StructDecl;
@@ -865,7 +865,7 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
               match want {
                 Option.Some(w) => {
                   match w {
-                    Ty.App(wname, wargs) => {
+                    Ty.App(wname, wargs, _) => {
                       if wname == aname && len(wargs) == ts.decl.gparams.len() {
                         if ck.cur_gps.len() > 0 {
                           // the template ctx: NO registration (a
@@ -951,7 +951,7 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
   match rt {
     Ty.Weak(wels) => {
       if e.name == "get" && e.args.len() == 0 {
-        return Ty.App("Option", make([]Ty, 1, wels[0]));
+        return Ty.App("Option", make([]Ty, 1, wels[0]), "");
       }
       if e.name == "is_dead" && e.args.len() == 0 {
         return Ty.Bool;
@@ -1052,7 +1052,7 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
     // to method resolution (boot's law — the intercept is the
     // native fold's gate only); a derived impl IS the fold
     match rt {
-      Ty.App(name, args) => {
+      Ty.App(name, args, _) => {
         if has_visible_impl_hand(ck, ck.cur_mod, "Hash", name) {
         } else {
           // fall through to the method path below
@@ -1173,7 +1173,7 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
   }
   let mut owner = "";
   match rt {
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       owner = name;
     },
     _ => {
@@ -1230,7 +1230,7 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
         gi = gi + 1;
       }
       match rt {
-        Ty.App(rn, ra) => {
+        Ty.App(rn, ra, _) => {
           if rn == owner {
             gargs = ra;
           }

@@ -10,7 +10,7 @@ use check.Ty;
 // their row is register-shaped)
 pub fn layout_size_of(t: Ty) -> i64 {
   match t {
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       return 8;
     },
     _ => {
@@ -55,7 +55,7 @@ pub fn ty_size_of(t: Ty) -> i64 {
     Ty.Ptr(els) => {
       return 4;
     },
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       return layout_size_of(t);
     },
     _ => {
@@ -280,7 +280,7 @@ pub fn low_weak_get[WC: LowExprCore](mut lw: Lower, e: Node, recv: Node, elem: T
     return Val.I64(0);
   }
   let p = materialize(mut lw, rv, IrTy.Weak);
-  let oty = Ty.App("Option", make([]Ty, 1, elem));
+  let oty = Ty.App("Option", make([]Ty, 1, elem), "");
   match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, oty, mut lw.elog) {
     Result.Err(msg) => {
       lw.err = "lowering: " + msg;

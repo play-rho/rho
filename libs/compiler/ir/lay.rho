@@ -220,7 +220,7 @@ pub fn is_managed_field_ty(ck: Ck, ls: Layouts, t: Ty) -> bool {
     Ty.Shared(_) => {
       return true;
     },
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       match lookup_type_closure(ck, ck.cur_mod, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.StructDecl {
@@ -333,7 +333,7 @@ fn agg_step_push(ck: Ck, mut ls: Layouts, home: Module, et: Ty, bo: u32, mut out
     Ty.Slice(_) => {
       out.push(ERelStep.ERelBuf(bo));
     },
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       match lookup_type(ck, home, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.StructDecl {
@@ -416,7 +416,7 @@ pub fn walk_acts_for(ck: Ck, mut ls: Layouts, home: Module, ftys: Vec[Ty], offs:
     let ft = ftys.get(i).get();
     let off = offs.get(i).get();
     match ft {
-      Ty.App(name, args) => {
+      Ty.App(name, args, _) => {
         match lookup_type(ck, home, name) {
           Option.Some(ts) => {
             if ts.decl.kind == NodeKind.StructDecl {
@@ -509,7 +509,7 @@ pub fn erel_plan_of(ck: Ck, ls: Layouts, el: ELay) -> ERelPlan {
         steps.push(ERelStep.ERelBuf(bo));
       } else {
         match ft {
-          Ty.App(n2, a2) => {
+          Ty.App(n2, a2, _) => {
             match lookup_type_closure(ck, ck.cur_mod, n2) {
               Option.Some(ts2) => {
                 if ts2.decl.kind == NodeKind.EnumDecl {
@@ -790,7 +790,7 @@ fn elem_lane_row(ck: Ck, ls: Layouts, home: Module, t: Ty) -> Result[Vec[u32], s
       }
       return Result.Ok(out);
     },
-    Ty.App(name, targs) => {
+    Ty.App(name, targs, _) => {
       // an enum element parks its whole slot row (the same law as
       // an enum-TYPED field); anything else is a single ref slot
       match lookup_type_closure(ck, home, name) {
@@ -1024,7 +1024,7 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
       // payload enum field dies tag-dispatched through the
       // walker's WEnumRel act (a no-payload enum field still
       // borrows — no walker work, boot's emit.c twin)
-      Ty.App(_, _) => {
+      Ty.App(_, _, _) => {
         if is_managed_field_ty(ck, ls, ft) {
           walker = 1;
         }
@@ -1105,7 +1105,7 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
           },
         }
       },
-      Ty.App(name, targs) => {
+      Ty.App(name, targs, _) => {
         match lookup_type(ck, home, name) {
           Option.Some(ts) => {
             if ts.decl.kind == NodeKind.StructDecl {
@@ -1451,7 +1451,7 @@ pub fn payload_slots(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty
     Ty.F32 => {
       return Result.Ok(1);
     },
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       // an instance clone's payloads may name types foreign to
       // the enum's home (the targs came from the use site) — the
       // current module resolves them (H1.20); the closure rides
@@ -1562,7 +1562,7 @@ fn payload_lane(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty, slo
     Ty.F32 => {
       return Result.Ok(2);
     },
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       // N1.isl-lane CUT 2: a GENERIC INSTANCE payload unifies
       // through its own instance row. payload_slots always
       // consulted elayout_of_inst (the slot COUNT was right), but

@@ -190,7 +190,7 @@ pub fn elay_of_ty(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty) -> Result[Optio
 }
 pub fn elay_of_ty_w(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty, mut elog: Vec[EDelta]) -> Result[Option[ELay], string] {
   match t {
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       match lookup_type_closure(ck, ck.cur_mod, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.EnumDecl {

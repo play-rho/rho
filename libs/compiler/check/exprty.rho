@@ -210,7 +210,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
           match want {
             Option.Some(w) => {
               match w {
-                Ty.App(wn, wa) => {
+                Ty.App(wn, wa, _) => {
                   match lookup_type(ck, ck.cur_mod, wn) {
                     Option.Some(ts) => {
                       if ts.decl.kind == NodeKind.EnumDecl {
@@ -407,7 +407,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
           bail(mut ck, "v128 values are never comparable (extract the lanes and compare there)");
           return Ty.Err;
         },
-        Ty.App(name, args) => {
+        Ty.App(name, args, _) => {
           if !has_visible_impl(ck, ck.cur_mod, "Eq", name) {
             match default_eq_ok(ck, l, "slot") {
               Result.Ok(v) => {},
@@ -453,7 +453,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
         return Ty.Err;
       }
       match l {
-        Ty.App(name, args) => {
+        Ty.App(name, args, _) => {
           if !has_visible_impl(ck, ck.cur_mod, "Ord", name) {
             bail(mut ck, "ordering on '" + render(l) + "' requires impl Ord");
             return Ty.Err;
@@ -516,7 +516,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
         // old args-empty guard refused Option[..] whole, a parity
         // gap the typarity leg pinned)
         match t0 {
-          Ty.App(name0, _) => {
+          Ty.App(name0, _, _) => {
             if same(t, Ty.I32) {
               match lookup_type(ck, ck.cur_mod, name0) {
                 Option.Some(ts) => {
@@ -1078,7 +1078,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
           ti2 = ti2 + 1;
         }
         if allc && ts.decl.gparams.len() > 0 {
-          mint_generic_drop(mut ck, Ty.App(tname, targs.items()), wlk);
+          mint_generic_drop(mut ck, Ty.App(tname, targs.items(), ""), wlk);
         }
         // every unmentioned field must be zero-safe
         let mut di: usize = 0;
@@ -1098,7 +1098,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
           }
           di = di + 1;
         }
-        return Ty.App(tname, targs.items());
+        return Ty.App(tname, targs.items(), "");
       },
       Option.None => {
         bail(mut ck, "unknown struct '" + tname + "'");
@@ -1109,7 +1109,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
   if k == NodeKind.Q {
     let rt = expr_ty_g(mut ck, e.expr1.get(), Option.None, wlk);
     match rt {
-      Ty.App(name, args) => {
+      Ty.App(name, args, _) => {
         if name == "Option" && len(args) == 1 {
           if !q_channel_ok(mut ck, "Option", rt) {
             return Ty.Err;
@@ -1199,7 +1199,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     if !is_param {
       let mut ref_ok = false;
       match it {
-        Ty.App(aname, _) => {
+        Ty.App(aname, _, _) => {
           match lookup_type(ck, ck.cur_mod, aname) {
             Option.Some(ts2) => {
               ref_ok = ts2.decl.kind == NodeKind.StructDecl;
@@ -1562,7 +1562,7 @@ pub fn field_ty[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> T
   }
   let rt = expr_ty_g(mut ck, recv, Option.None, wlk);
   match rt {
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       // the closure fallback carries payload types the consumer
       // never imported by name (a signature's instance arg)
       match lookup_type_closure(ck, ck.cur_mod, name) {

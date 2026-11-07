@@ -288,7 +288,7 @@ pub struct ImplM {
 }
 pub fn impl_method_for(mut lw: Lower, t: Ty, trait_name: string, member: string) -> Option[ImplM] {
   match t {
-    Ty.App(name, targs) => {
+    Ty.App(name, targs, _) => {
       // boot's dispatch law (ck_impl_method): a visible impl's
       // named method serves the operator; a GENERIC impl
       // instantiates at the concrete instance (the methods carry

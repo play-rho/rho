@@ -327,7 +327,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
     }
     let mut safe = false;
     if tn == "Eq" {
-      match default_eq_ok(ck, Ty.App(d.target, make([]Ty, 0, Ty.Err)), "derive") {
+      match default_eq_ok(ck, Ty.App(d.target, make([]Ty, 0, Ty.Err), ""), "derive") {
         Result.Ok(b) => {
           safe = b;
         },
@@ -336,7 +336,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
         },
       }
     } else {
-      match ty_hashable(ck, Ty.App(d.target, make([]Ty, 0, Ty.Err)), "derive") {
+      match ty_hashable(ck, Ty.App(d.target, make([]Ty, 0, Ty.Err), ""), "derive") {
         Result.Ok(b2) => {
           safe = b2;
         },
@@ -495,7 +495,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   // receiver instance, appended to the impl's method list —
   // candidate collection, satisfaction lookup, and the types dump
   // all walk that list, so nothing downstream distinguishes it
-  let mut self_ty = Ty.App(d.target, make([]Ty, 0, Ty.Err));
+  let mut self_ty = Ty.App(d.target, make([]Ty, 0, Ty.Err), "");
   if d.targs.len() > 0 {
     let mut tinst: Vec[Ty] = Vec.default();
     let mut ti: usize = 0;
@@ -503,7 +503,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       tinst.push(Ty.Var(d.targs.get(ti).get()));
       ti = ti + 1;
     }
-    self_ty = Ty.App(d.target, tinst.items());
+    self_ty = Ty.App(d.target, tinst.items(), "");
   }
   match lookup_type(ck, m, tn) {
     Option.Some(ts) => {

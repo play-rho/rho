@@ -91,7 +91,7 @@ pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
     Ty.Weak(els) => {
       return false;
     },
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       if name == "Result" {
         return true;
       }
@@ -264,7 +264,7 @@ pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
       }
       return Result.Ok(true);
     },
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       match lookup_type_admission(ck, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.StructDecl {
@@ -278,7 +278,7 @@ pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
                 Ty.Fn(ps, rs) => {
                   return Result.Err("the " + word + " '" + f.name + "' is a never-comparable " + word);
                 },
-                Ty.App(n2, a2) => {
+                Ty.App(n2, a2, _) => {
                   match default_eq_ok(ck, f.ty, word) {
                     Result.Ok(v) => {},
                     Result.Err(e2) => {
@@ -393,7 +393,7 @@ pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
     Ty.Atomic(_) => {
       return Result.Err("Atomic cells are never hashable (the §27 never-list)");
     },
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       let mut i: usize = 0;
       while i < len(args) {
         match args[i] {
@@ -475,11 +475,11 @@ pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
 // propagated type
 pub fn q_channel_ok(mut ck: Ck, chan: string, op: Ty) -> bool {
   match ck.cur_ret {
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       if name == chan {
         if chan == "Result" && len(args) == 2 {
           match op {
-            Ty.App(n2, a2) => {
+            Ty.App(n2, a2, _) => {
               if len(a2) == 2 && !same(a2[1], args[1]) {
                 bail(mut ck, "'?' on " + render(op) + " propagates out of a " + "function whose error type is '" + render(args[1]) + "'");
                 return false;
@@ -578,7 +578,7 @@ pub fn satisfies(ck: Ck, m: Module, t: Ty, trait_name: string) -> bool {
     return true;
   }
   match t {
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       if has_visible_impl(ck, m, trait_name, name) {
         return true;
       }
@@ -608,7 +608,7 @@ pub fn satisfies(ck: Ck, m: Module, t: Ty, trait_name: string) -> bool {
 // it for the call key)
 pub fn impl_trait_method(ck: Ck, from: Module, t: Ty, trait_name: string, mname: string) -> Option[ImplSym] {
   match t {
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       let imps = visible_impls(ck, from);
       let mut i: usize = 0;
       while i < imps.len() {
@@ -743,7 +743,7 @@ pub fn ty_printable(mut ck: Ck, t: Ty) -> bool {
       bail(mut ck, "Atomic cells are never printable (the §27 never-list)");
       return false;
     },
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       if name == "Option" || name == "Result" {
         bail(mut ck, name + " is never printable");
         return false;
@@ -827,7 +827,7 @@ pub fn bounds_ok(mut ck: Ck, f: Node, names: Vec[string], mut tys: Vec[Ty]) -> b
         Ty.Var(vn) => {
           bn = vn;
         },
-        Ty.App(an, aargs) => {
+        Ty.App(an, aargs, _) => {
           if len(aargs) == 0 {
             bn = an;
           }

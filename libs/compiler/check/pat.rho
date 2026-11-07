@@ -36,7 +36,7 @@ use std.collections.Vec;
 // variant form, 2 = refused (a payload variant must bind).
 pub fn refine_bare_variant(mut ck: Ck, mut pat: Node, t: Ty) -> i32 {
   match t {
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       match lookup_type(ck, ck.cur_mod, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.EnumDecl {
@@ -155,7 +155,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
     // segment names it, the prefix its enum
     let vname = pat.segs.get(pat.segs.len() - 1).get();
     match t {
-      Ty.App(name, args) => {
+      Ty.App(name, args, _) => {
         match lookup_type(ck, ck.cur_mod, name) {
           Option.Some(ts) => {
             if ts.decl.kind != NodeKind.EnumDecl {
@@ -254,7 +254,7 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
       return;
     }
     match t {
-      Ty.App(name, args) => {
+      Ty.App(name, args, _) => {
         match lookup_type(ck, ck.cur_mod, name) {
           Option.Some(ts) => {
             if ts.decl.kind != NodeKind.StructDecl {
@@ -441,7 +441,7 @@ pub fn pat_irrefutable(pat: Node, t: Ty, ck: Ck) -> bool {
   }
   if pat.kind == NodeKind.PatStruct {
     match t {
-      Ty.App(name, args) => {
+      Ty.App(name, args, _) => {
         // a struct-pattern arm is irrefutable when every subpattern
         // is (fields may be omitted); the generic instance's field
         // types substitute first (W.0.2.5b — the binder law's twin)
@@ -548,7 +548,7 @@ pub fn match_exhaustive(mut ck: Ck, scrut_t: Ty, arms: Vec[Node]) -> bool {
   }
   // enum scrutinee: all variants listed closes the match
   match scrut_t {
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       match lookup_type(ck, ck.cur_mod, name) {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.EnumDecl {

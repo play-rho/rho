@@ -124,7 +124,7 @@ pub fn is_rc(lw: Lower, t: Ty) -> bool {
     _ => {},
   }
   match t {
-    Ty.App(name, targs) => {
+    Ty.App(name, targs, _) => {
       match lookup_type(lw.ck, lw.ck.cur_mod, name) {
         Option.Some(ts) => {
           return ts.decl.kind == NodeKind.StructDecl;
@@ -140,7 +140,7 @@ pub fn is_rc(lw: Lower, t: Ty) -> bool {
 }
 pub fn layout_for(mut lw: Lower, t: Ty) -> Result[Layout, string] {
   match t {
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       // the closure fallback: a payload type the consumer never
       // imported by name (the checker's field-access law)
       match lookup_type_closure(lw.ck, lw.ck.cur_mod, name) {
@@ -370,7 +370,7 @@ pub fn is_row_val(v: Val) -> bool {
 }
 pub fn st_name(t: Ty) -> string {
   match t {
-    Ty.App(nm, args) => {
+    Ty.App(nm, args, _) => {
       return nm;
     },
     _ => {

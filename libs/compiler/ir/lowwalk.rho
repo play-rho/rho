@@ -59,7 +59,7 @@ use lay.ERelStep;
 // structurally).
 pub fn elay_lookup(lw: Lower, t: Ty) -> Option[ELay] {
   match t {
-    Ty.App(name, args) => {
+    Ty.App(name, args, _) => {
       match lookup_type_closure(lw.ck, lw.ck.cur_mod, name) {
         Option.Some(ts) => {
           if ts.decl.kind != NodeKind.EnumDecl {

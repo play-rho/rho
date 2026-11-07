@@ -86,7 +86,7 @@ pub fn ser_ty_rho_pub(mut b: Vec[u8], t: Ty) {
       ser_tys_rho_pub(mut b, ps);
       ser_tys_rho_pub(mut b, rs);
     },
-    Ty.App(nm, ts) => {
+    Ty.App(nm, ts, _) => {
       b.push(22);
       ser_str_pub(mut b, nm);
       ser_tys_rho_pub(mut b, ts);
