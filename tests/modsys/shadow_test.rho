@@ -23,6 +23,7 @@
 // out: 100 900 999 777
 // out: 7 7 9 9
 // out: 3 4 9
+// out: 21
 use shadow.mkpt;
 use shadow.mkpt2;
 use shadow.getx;
@@ -78,5 +79,10 @@ fn main() -> i32 {
   let v = mkpts();
   let b = mkbox2();
   printf("{} {} {}\n", v[0].x, v[1].x, b.v.x);
+  // the generic clone's STORE rides the same consult (the clone
+  // lane + the stamp): the home's i32 field takes the 21
+  let mut pg = mkpt(5);
+  pg.x = 21;
+  printf("{}\n", pg.x);
   return 0;
 }

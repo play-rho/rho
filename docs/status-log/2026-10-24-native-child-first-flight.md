@@ -746,3 +746,16 @@ binaries, wasmtime corpus, the full map, dump determinism, port
 map, self lexer/parser parity, truncation fuzz, self checker
 types parity 190/190, docs structure, the native ring CI form,
 the incremental pair, the lldb debug seat.
+
+
+### Session 134 (cont.): the store lane's pins — the audit's last unpinned edges
+
+The refusal-coverage audit over the payload-stamp law's lanes
+found two unpinned edges, both probed green on both roads and
+both pinned: the SITE-ONLY FIELD STORE (p.y = 1 through the
+site's wider same-named struct refuses with the read lane's
+exact text — shadow_store_refuse_test.rho) and the GENERIC
+CLONE'S STORE (mkpt(5)'s clone stores 21 through the home's
+i32 field — shadow_test's tail row, the clone lane + the stamp
+consult together). Suite 509/509; the floor manifest carries
+the new refusal row.

@@ -1,0 +1,17 @@
+// spec: module-system §2 — THE PAYLOAD-STAMP LAW's store lane
+// (W.paystamp's coverage): storing through a field the SITE's
+// same-named struct adds never touches the signature-crossed
+// value — the refusal names the payload's own struct, exactly
+// as the read lane and boot's stamp-correct store always did
+// expect: 'Pt' has no field 'y'
+use shadow.mkpt2;
+pub struct Pt {
+  pub x: bool,
+  pub y: i64,
+}
+fn main() -> i32 {
+  let mut p = mkpt2();
+  p.y = 1;
+  printf("{}\n", p.x);
+  return 0;
+}
