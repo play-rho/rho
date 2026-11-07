@@ -1,0 +1,35 @@
+// spec: the generics law (bounds dispatch, the refusal side) — a
+// method call on a tvar receiver resolves ONLY through the
+// bound's seats: a name carried by a DIFFERENT trait the receiver
+// does not bound refuses, even though the concrete type the
+// caller passes implements it (the bound is the whole contract;
+// the receiver is never secretly concrete — the capability lanes
+// of the file-size wave all ride this law).
+// expect: 'W' has no methods
+pub trait Seated {
+  fn seat(self) -> i32,
+}
+pub trait Other {
+  fn unseated(self) -> i32,
+}
+pub struct Holder {
+  pub v: i32,
+}
+impl Seated for Holder {
+  fn seat(self) -> i32 {
+    return self.v;
+  }
+}
+impl Other for Holder {
+  fn unseated(self) -> i32 {
+    return self.v + 1;
+  }
+}
+pub fn through[W: Seated](w: W) -> i32 {
+  return w.unseated();
+}
+fn main() -> i32 {
+  let h = Holder { v: 7 };
+  printf("{}\n", through(h));
+  return 0;
+}

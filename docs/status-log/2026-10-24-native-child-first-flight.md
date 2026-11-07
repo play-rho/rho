@@ -68,6 +68,24 @@ interp_i.h's cross-TU pattern, with the fuzz sequences preserved
 Witness: selftest 2285/0 (the roster runs the seats).
 
 
+### Session 131i (2026-11-07, close-out): the coverage audit's refusal pin + the final gate green
+
+The window's audit pass added the capability lanes' refusal
+side: tests/diag/bounds_dispatch_miss — a method carried by a
+trait the receiver does NOT bound refuses ('W' has no methods)
+even though the concrete type the caller passes implements it
+(the bound is the whole contract; the bounds-dispatch lanes the
+file-size wave rides all close through this law). The fixture
+first lived in tests/lang and the typarity sweep refused it —
+refusal fixtures live under tests/diag (the sweep's own law,
+re-learned). Suite 494/494, typarity 188/188, and the FULL GATE
+GREEN over the final tree: selftest + suites + self white-box +
+canary + fmt + 270 validated binaries + wasmtime corpus + full
+map + dump determinism + port map + self lexer/parser/checker
+parity + truncation fuzz + docs structure + the native ring CI
+form + the incremental pair + the lldb debug seat.
+
+
 ### Session 131e (2026-11-07): THE LOWER KNOT'S THIRD CUT — the call/intrinsic family lands in lowcall.rho + lowintr.rho
 
 Twelve fns, 2,244 lines, in two files (lowcall.rho 1,703 —

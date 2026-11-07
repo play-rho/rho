@@ -75,6 +75,7 @@ ok   file:tests/diag/become_not_call_test.rho
 ok   file:tests/diag/become_not_tail_test.rho
 ok   file:tests/diag/block_comment_unterminated_test.rho
 ok   file:tests/diag/bounds_arity_test.rho
+ok   file:tests/diag/bounds_dispatch_miss_test.rho
 ok   file:tests/diag/break_unknown_label_test.rho
 ok   file:tests/diag/casefold_miss_test.rho
 ok   file:tests/diag/casefold_shadow_test.rho
@@ -491,4 +492,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-493/493 passed
+494/494 passed
