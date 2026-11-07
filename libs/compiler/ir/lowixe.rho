@@ -717,7 +717,6 @@ pub fn low_match[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
   // the wildcard/let/return forms over-released against — RETIRES
   // whole
   let peek_keep = false;
-
   // the S1.3 conversion: a managed-payload enum scrutinee park
   // owns its +1s (the read retained them) — the peek-keep seat
   // one kind wider (boot's ScopeEnt twin): the join and every
