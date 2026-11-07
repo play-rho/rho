@@ -188,6 +188,7 @@ ok   file:tests/diag/method_gparam_shadow_test.rho
 ok   file:tests/diag/method_gparam_unbound_test.rho
 ok   file:tests/diag/method_on_scalar_test.rho
 ok   file:tests/diag/mod_cycle_test.rho
+ok   file:tests/diag/mod_import_unqualified_test.rho
 ok   file:tests/diag/module_call_arg_type_test.rho
 ok   file:tests/diag/mut_receiver_test.rho
 ok   file:tests/diag/mut_scalar_param_test.rho
@@ -436,6 +437,7 @@ ok   file:tests/modsys/pub_use_test.rho
 ok   file:tests/modsys/qcall_generic_test.rho
 ok   file:tests/modsys/use_forms_test.rho
 ok   file:tests/modsys/vendor_base_test.rho
+ok   file:tests/modsys/whomod_test.rho
 ok   file:tests/multiline/escapes_test.rho
 ok   file:tests/multiline/verbatim_test.rho
 ok   file:tests/params/comptime_width_set_test.rho
@@ -496,4 +498,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-498/498 passed
+500/500 passed

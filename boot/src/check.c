@@ -657,6 +657,16 @@ Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs) {
 
     // qualified: walk import bindings
     Binding *b = map_get(from->imports, sym_str(segs[0]));
+    if ((!b || b->kind != BIND_MODULE) && c->alt_home
+        && c->alt_home != from) {
+        // a clone re-check's home fallback, the qualified twin: the
+        // home's own use block bound the module the body qualified
+        // through, and the clone's body resolves it exactly as the
+        // home's own body did (the carve law — the site's own
+        // bindings answer first, miss-only)
+        Binding *hb = map_get(c->alt_home->imports, sym_str(segs[0]));
+        if (hb && hb->kind == BIND_MODULE) b = hb;
+    }
     if (!b || b->kind != BIND_MODULE) {
         // item imports bind items directly: a.itemname where a is BIND_ITEM?
         // no — item bindings are unqualified. Qualified paths need modules.

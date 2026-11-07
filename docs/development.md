@@ -1487,3 +1487,42 @@ canaries byte-identical through the whole arc (no re-pin ever —
 the fresh spellings never reach any output; the self-built
 canary even held through the std change — the emitter prunes
 the unused accessor).
+
+## Session 132 (2026-11-07, later) — THE SIBLING-IMPORT ROW CLOSES — the module-binding rung, both roads
+
+The parked row's remaining half fell in one flight (the rung-(3)
+unblock made the re-flight trivial): the ITEM-import rung had
+landed (a clone body's unqualified call through `use a.f;`); the
+MODULE-binding twin was owed — a clone body's QUALIFIED call
+(`aux.aux_id(v)` through the home's `use whomod.aux;`) refused
+'unknown name aux' at every instantiating site, both roads.
+THE RUNG (miss-only, both roads): the qualified path's HEAD
+resolves through the ALT_HOME's imports when the site's own
+bindings miss — ck_resolve_path's qualified walk (boot) and
+resolve_path's one-hop lane (self) — the same law as the
+unqualified rungs: a clone resolves exactly as the home's own
+body did; the site's own bindings answer first.
+
+THE FORM AUDIT that came with it (the first drafts were wrong,
+the spec corrected them): `use whomod.gen;` binds the MODULE
+(module-system §2's module-first rule) — the unqualified
+`gen_id(7)` at the site REFUSES on both roads identically
+(the earlier "boot over-accepts" was a cascade-misread — boot's
+first line said 'unknown function' all along), and the refusal
+now has its pin: tests/diag/mod_import_unqualified_test (with
+tests/diag/wrefmod — the ambdup pattern, a module dir under
+tests/diag; the typarity sweep's refusal law keeps it out of
+tests/modsys). Fixtures: tests/modsys/whomod (both forms —
+gen_q the qualified module call, gen_u the unqualified item
+call) + whomod_test green BOTH roads + the floor row.
+
+THE PARITY FIND beside it, honest: the parked map's "flake" was
+already explained (the stale-binary lesson, fa29bab); the
+rung-(3) wall it named is gone (the identity law); the row's
+fixture family now pins all four corners (module/item ×
+qualified/unqualified). The inst-family carve the row once
+blocked on has long since landed.
+
+Witnesses: suite 500/500, selftest 2285/0, canary byte-identical,
+typarity 188/188, battery_front 54/54 + battery_stmt 50/50, the
+self road green on every new fixture.

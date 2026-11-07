@@ -810,6 +810,28 @@ pub fn resolve_path(ck: Ck, m: Module, segs: Vec[string]) -> Option[Sem] {
     },
     Option.None => {},
   }
+  // a clone re-check's home fallback, the qualified twin: the
+  // home's own use block bound the module the body qualified
+  // through, and the clone's body resolves it exactly as the
+  // home's own body did (the carve law — the site's own bindings
+  // answer first, miss-only)
+  let mut tm_missed = false;
+  match tm {
+    Option.None => {
+      tm_missed = true;
+    },
+    Option.Some(_) => {},
+  }
+  if tm_missed && ck.alt_home.path != "<none>" && ck.alt_home.path != m.path {
+    match ck.alt_home.imports.get(head) {
+      Option.Some(b2) => {
+        if b2.is_module {
+          tm = Option.Some(b2.m.get());
+        }
+      },
+      Option.None => {},
+    }
+  }
   match tm {
     Option.Some(t) => {
       let key = segs.get(1).get();

@@ -1,0 +1,6 @@
+// the sibling the home imports as a MODULE (the shape the landed
+// item-import rung does not cover): the home's body calls aux_id
+// unqualified through the closure the use-block pulls in
+pub fn aux_id[T](v: T) -> T {
+  return v;
+}

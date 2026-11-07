@@ -1,0 +1,5 @@
+// the minimal module for the unqualified-use refusal pin (a real
+// module binding, one pub fn — tests/diag/ambdup's own pattern)
+pub fn wref_id(v: i32) -> i32 {
+  return v;
+}

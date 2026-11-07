@@ -1,0 +1,12 @@
+// spec: module-system §2 — the final segment binds a MODULE first
+// (`use wrefmod;` binds the module under 'wrefmod'), so the
+// module's items are reachable QUALIFIED (wrefmod.wref_id(..));
+// the unqualified spelling refuses on both compilers with the
+// same wording — a module binding is not an item binding (the
+// refusal side of the sibling-import row's fixture family).
+// expect: unknown function 'wref_id'
+use wrefmod;
+fn main() -> i32 {
+  let n = wref_id(7);
+  return n;
+}

@@ -1,0 +1,19 @@
+// spec: module-system §2 × the carve law's sibling-import row, the
+// value half — a clone re-check (cur_mod at the instantiation site,
+// alt_home at the generic's home) resolves the body's CALLS exactly
+// as the home's own body did, through BOTH import forms: the home's
+// ITEM import answers unqualified (the landed rung), and the home's
+// MODULE binding answers the QUALIFIED path's head (the row's
+// remaining rung, miss-only — the site's own bindings answer first;
+// the unqualified use of a module-bound name still refuses, the diag
+// row mod_import_unqualified_test). Both roads.
+// exit: 0
+// out: 7 8
+use whomod.gen.gen_q;
+use whomod.gen.gen_u;
+fn main() -> i32 {
+  let a = gen_q(7);
+  let b = gen_u(8);
+  printf("{} {}\n", a, b);
+  return 0;
+}

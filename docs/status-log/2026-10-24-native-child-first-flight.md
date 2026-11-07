@@ -507,3 +507,23 @@ construction: the deref-hang and the occurs-false-refusal
 programs are both green with no patch at all. Witnesses: suite
 498/498, selftest 2285/0, typarity 188/188, batteries 54/54 +
 50/50, both canaries byte-identical through the whole arc.
+
+
+### Session 132 (cont., 2026-11-07): THE SIBLING-IMPORT ROW CLOSES — the module-binding rung lands on both roads
+
+The parked row's last half: a clone body's QUALIFIED call
+through the home's module import (`aux.aux_id(v)` at
+`use whomod.aux;`) refused 'unknown name aux' at every
+instantiating site. The rung (miss-only, both roads): the
+qualified path's HEAD falls back to the ALT_HOME's imports —
+ck_resolve_path's qualified walk and resolve_path's one-hop
+lane, the unqualified rungs' own law. The form audit corrected
+the first drafts (§2's module-first rule: unqualified use of a
+module-bound name refuses identically on both roads — now
+pinned by tests/diag/mod_import_unqualified_test + the wrefmod
+module dir, the ambdup pattern). Fixtures: tests/modsys/whomod
+(both import forms) green on both roads + the floor row. The
+row's four corners (module/item × qualified/unqualified) all
+pinned. Witnesses: suite 500/500, selftest 2285/0, typarity
+189/189 (the new fixture entered the sweep, parity held),
+canaries byte-identical, batteries 54/54 + 50/50.

@@ -1,0 +1,15 @@
+// the generic's home: BOTH import forms of the sibling — a MODULE
+// binding (the body qualifies: aux.aux_id) and an ITEM binding
+// (the body calls unqualified: aux_id)
+use whomod.aux;
+use whomod.aux.aux_id;
+pub fn gen_q[T](v: T) -> T {
+  // the qualified path's head resolves through the home's own
+  // module binding at the clone's re-check (the site imports
+  // neither the sibling nor the row)
+  return aux.aux_id(v);
+}
+pub fn gen_u[T](v: T) -> T {
+  // the item binding rides the home's item-import rung
+  return aux_id(v);
+}
