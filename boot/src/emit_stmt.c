@@ -1564,7 +1564,6 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         e(&em, OP_I32_AND, 0);
         e(&em, OP_I64_EXTEND_I32_U, 0);
         e(&em, OP_I64_SHL, 0);
-        extern void emit_atomic_rmw_or64(Em *em);
         emit_atomic_rmw_or64(&em);
         // W.0.2.3h h4 slice 8b: NOTIFY the mask's waiters — the
         // futex contract: an rmw does NOT wake a sleeping wait64

@@ -200,6 +200,14 @@ void emit_slicebuf_walker(Em *em);
 // W.0.2.3h h4: the 0xFE family's one-instruction push (the spawn
 // handshake's own seat)
 void atomic(Em *em, u64 subop, u32 off);
+// the concurrency + intrinsics family (emit_conc.c — the carve's
+// cross-file seats; everything else in the family stays local)
+void emit_intrinsic(Em *em, Node *n, int id);
+void emit_atomic(Em *em, Node *n, Sem *s, Ty *t);
+void emit_shared(Em *em, Node *n, Sem *s, Ty *t);
+void emit_atomic_rmw_or64(Em *em);
+void emit_thread_spawn(Em *em, Node *n);
+void emit_thread_join(Em *em, Node *n);
 // the deduping signature-type seat (W.0.2.3h h4: the spawn entry
 // reuses it — an identical shape must share the index)
 u32 sig_type_idx(Em *em, ValType *ps, usize np, ValType *rs,

@@ -1703,3 +1703,24 @@ ranges; leg 14's guard green standalone.
 
 Witnesses: suite 506/506 (the edge battery entered), the fixture
 green on BOTH roads, floor row added, leg 14 bad=0.
+
+## Session 133 (2026-11-08, cont.) — the emitter's concurrency family carves out: emit.c 1,986 -> 1,444 at the file-size law's approach
+
+The tree's largest boot source sat 14 lines under the 2,000 cap;
+the next emit-touching landing would breach it. THE CARVE:
+boot/src/emit_conc.c (562 lines) takes the W.R11 intrinsics
+table (the size/align consults, simd, the 0xFE atomic family,
+thread_spawn/thread_join, emit_intrinsic) and the W.0.2.3h
+method twins (emit_atomic, emit_shared) VERBATIM — one
+architectural seam (the concurrent surface + the intrinsics that
+share its size consults), the file-split era's pure-move law.
+The cross-file seats de-static and declare in emit_i.h
+(emit_intrinsic, emit_atomic, emit_shared, emit_atomic_rmw_or64,
+emit_thread_spawn, emit_thread_join — the last retiring the ad-hoc
+extern at emit_stmt.c's rmw site); emit_call keeps the
+spawn/join/eprintf DISPATCH, calling into the family through the
+header. Witnesses: BOTH canaries byte-identical, the spawn
+threads artifact BYTE-IDENTICAL pre/post carve (the stash A/B —
+the pure-move proof on the exact carved surface), selftest
+2285/0, suite 506/506, battery_wasm 15/15 + wasm_v2 12/12 (the
+h4 concurrent rows) + native 36/36, the threads suite 3/3.
