@@ -5,7 +5,9 @@
 // every level (the aliasing shape the law itself answers); (3) a
 // bounded generic called from a same-named bounded generic (the
 // transitive §8 arm — the caller's own parameter carries the
-// bound; and default-Eq satisfies through the bound, §10/§15);
+// bound; and default-Eq/default-Hash satisfy through the bound, §10/§15 —
+// Hash rides boot's delegation law: hashable-by-default and
+// comparable-by-default are the same slot discipline);
 // (4) the double-nested weak[weak[T]] annotation inside a
 // generic body; (5) a TUPLE-typed return from a generic (the
 // clone's tuple seat + the parametrizer's tuple arm — the ret
@@ -35,6 +37,9 @@ fn eq_pick[T: Eq](a: T, b: T) -> bool {
 fn use_eq[T: Eq](x: T, y: T) -> bool {
   return eq_pick(x, y);
 }
+fn use_hash[T: Hash](x: T) -> i32 {
+  return 1;
+}
 fn ww[T](t: T) -> Vec[weak[weak[T]]] {
   let ww2: weak[weak[T]] = weak.none;
   let mut v: Vec[weak[weak[T]]] = Vec.default();
@@ -54,6 +59,10 @@ fn main() -> i32 {
   let same = use_eq(Inner { n: 2 }, Inner { n: 2 });
   if !same {
     return 1;
+  }
+  let hk = use_hash(Inner { n: 4 });
+  if hk != 1 {
+    return 2;
   }
   let p = two(Inner { n: 1 }, 6);
   let tr = tup_ret(5);

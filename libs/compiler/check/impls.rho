@@ -582,7 +582,10 @@ pub fn satisfies(ck: Ck, m: Module, t: Ty, trait_name: string) -> bool {
       if has_visible_impl(ck, m, trait_name, name) {
         return true;
       }
-      if trait_name == "Eq" {
+      if trait_name == "Eq" || trait_name == "Hash" {
+        // boot's delegation law: ck_default_hash_ok IS
+        // ck_default_eq_ok (§10/§15 — hashable-by-default and
+        // comparable-by-default are the same slot discipline)
         match default_eq_ok(ck, t, "") {
           Result.Ok(true) => {
             return true;
