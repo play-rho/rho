@@ -37,6 +37,25 @@ the body holds. Witnesses: canary byte-identical, suite 493/493,
 typarity 188/188, batteries 50/50 + 54/54, selftest 2285/0.
 
 
+### Session 131g (2026-11-07): THE KNOT IS BROKEN — the statement family lands in lowstmt.rho, the callty sub-split lands in varty.rho, and the 2,000-line law holds tree-wide
+
+The final cut: 13 fns, 972 lines (the statement family whole);
+lower.rho 2,473 -> 1,514 — the 62-fn knot fully broken, the
+seam measuring perfect (the family's only in-file cross-edge:
+low_expr x15). The TAIL-SHAPE LAW gained three shapes in one
+file (match-arm comma, bare tail expression, single-arg seat
+call). The A-knot's family file had landed at 2,255 — its
+variant/intrinsic half rides into check/varty.rho (868 lines;
+callty 1,429). **THE REGISTER CLOSES: no source file in the
+tree exceeds the 2,000-line law** — both "unbreakable" knots
+broken by one method, every landing byte-proven against the
+pin. The staged-modernization wave's architecture decision is
+answered by construction: closure-parameter threading, five
+lower cuts and one checker cut. Witnesses: canary
+byte-identical, suite 493/493, typarity 188/188, batteries
+50/50 + 54/54, selftest 2285/0.
+
+
 ### Session 131e (2026-11-07): THE LOWER KNOT'S THIRD CUT — the call/intrinsic family lands in lowcall.rho + lowintr.rho
 
 Twelve fns, 2,244 lines, in two files (lowcall.rho 1,703 —

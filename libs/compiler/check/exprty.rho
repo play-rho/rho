@@ -7,7 +7,7 @@ use walk.WalkStmt;
 use walk.WalkExpr;
 use walk.WalkCore;
 use callty.call_ty;
-use callty.variant_ctor_ty;
+use varty.variant_ctor_ty;
 use callty.method_ty;
 use syms;
 use syms.call_candidates;
