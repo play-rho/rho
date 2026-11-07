@@ -47,3 +47,22 @@ pub fn mkpt2() -> Pt {
 pub fn getx(q: Pt) -> i32 {
   q.x
 }
+// the wrapper-payload seats (W.paystamp CUT 3's coverage pass):
+// the Option channel (the prelude-shadow edge refuses on both
+// roads through its own fixture), the slice-of-payload, and the
+// generic-instance payload — every wrapper a signature's named
+// type can cross
+pub fn opt7() -> Option[i32] {
+  Option.Some(7)
+}
+pub fn mkpts() -> []Pt {
+  return [Pt { x: 3 }, Pt { x: 4 }];
+}
+// the generic-instance payload probe seat: Box2[Pt] crossing a
+// signature — the instance arg's stamp rides the projection
+pub struct Box2[T] {
+  pub v: T,
+}
+pub fn mkbox2() -> Box2[Pt] {
+  return Box2 { v: Pt { x: 9 } };
+}

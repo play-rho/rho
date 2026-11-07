@@ -22,6 +22,7 @@
 // out: 7 7 8 73 42 11 133
 // out: 100 900 999 777
 // out: 7 7 9 9
+// out: 3 4 9
 use shadow.mkpt;
 use shadow.mkpt2;
 use shadow.getx;
@@ -30,6 +31,8 @@ use shadow.call_qualified;
 use shadow.use_const;
 use shadow.use_fnval;
 use shadow.call_pickone;
+use shadow.mkpts;
+use shadow.mkbox2;
 use shaux;
 pub struct Pt {
   pub pad: bool,
@@ -69,5 +72,11 @@ fn main() -> i32 {
   let own_i32 = pickone(9);
   printf("{} {} {} {}\n", own_seven, own_tag, own_str, own_i32);
   printf("{} {} {} {}\n", p.x, p2.x, getx(p3), p3.x);
+  // the wrapper rows: the payload inside a slice and inside a
+  // generic instance — the stamp rides the wrapper recursion
+  // (the writer) and the substitution threading (ty_gsub's args)
+  let v = mkpts();
+  let b = mkbox2();
+  printf("{} {} {}\n", v[0].x, v[1].x, b.v.x);
   return 0;
 }

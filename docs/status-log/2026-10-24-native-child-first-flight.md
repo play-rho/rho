@@ -682,3 +682,26 @@ ckcache 17/17 — the replay agrees with the live stamps, macho
 30/30, selfrun 29/29, kernel 2/2, inc 11/11 over the re-keyed
 tag 7067084216767067028), the floor re-host green on both new
 rows.
+
+
+### Session 134 (cont.): the coverage pass — three wrapper edges probed, all green, all pinned
+
+The stamp law's unpinned edges, probed and promoted to fixtures:
+(1) the PRELUDE-SHADOW edge — a site declaring `struct Option`
+   against a home signature riding the ?i32 channel REFUSES on
+   both roads (the site's struct is not an enum; the refusal is
+   loud, never a silent steal) — pinned by
+   tests/modsys/shadow_prelude_refuse_test.rho through the
+   SHARED substring "is not an enum" (the roads' full texts
+   differ; the verdict does not);
+(2) the WRAPPER row — []Pt crossing a signature (v[0].x reads
+   the home's fields, 3 4 on both roads; the writer's Slice
+   recursion carries the element's stamp);
+(3) the GENERIC-INSTANCE row — Box2[Pt].v.x through the site's
+   shadow (9 on both roads; ty_gsub's arg threading carries the
+   instance arg's stamp into the projection).
+The shadow tree gains the seats (opt7/mkpts/Box2+mkbox2); the
+suite 508/508; the floor manifest carries the new refusal row;
+opt7's fmt canonicalization (?i32 is Option[i32]) caught by the
+fixpoint check on the seat itself. The method/pattern/enum
+lanes of the audit stand as CUT 3 recorded them.

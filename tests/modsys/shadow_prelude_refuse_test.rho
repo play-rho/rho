@@ -1,0 +1,22 @@
+// spec: module-system §2 — THE PAYLOAD-STAMP LAW's prelude
+// edge (W.paystamp CUT 3's coverage pass): a site shadowing a
+// PRELUDE type name (struct Option) against a home signature
+// riding the prelude's Option channel (?i32) refuses on BOTH
+// roads — the site's struct is not an enum, the match cannot
+// dispatch; the refusal is loud, never a silent steal
+// expect: is not an enum
+use shadow.opt7;
+pub struct Option {
+  pub b: bool,
+}
+fn main() -> i32 {
+  match opt7() {
+    Option.Some(v) => {
+      printf("some {}\n", v);
+    },
+    Option.None => {
+      printf("none\n");
+    },
+  }
+  return 0;
+}
