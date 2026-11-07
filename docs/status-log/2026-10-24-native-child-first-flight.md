@@ -25,6 +25,26 @@ on 2026-10-31 at the session-108 boundary. The index is
 ---
 
 
+### Session 131b (2026-11-07): THE A-KNOT SPLIT — the call family lands in check/callty.rho and exprty falls under the 2,000-line law
+
+The threading's payoff, one commit later: the five family fns
+(2,191 body lines, VERBATIM) move to check/callty.rho with a
+use block computed from the bodies' own references (52 rows, no
+hand-picking); exprty 3,752 -> 1,621 — the A-knot is broken, and
+the file-size register now holds exactly one wall (lower.rho,
+9,026). The family imports neither exprty nor the facade — the
+use cycle the threading existed to break. The split's own find:
+the graft's owner lookup needed a CLOSURE rung (the family's new
+home neither declares nor imports ExprCore, the adapter's own
+name — the facade's clone re-checks run with alt_home=callty and
+every earlier rung missed; defect 56's law, the walk the self's
+lookup_type_closure has always ridden — the self twin needed no
+change). Witnesses: canary BYTE-IDENTICAL to the pin through the
+move, suite 493/493, typarity 188/188, battery_stmt 50/50,
+battery_front 54/54, selftest 2285/0, fmt fixpoint on both
+files.
+
+
 ### Session 131 (2026-11-07): THE A-KNOT THREADING FLOWN — the parked exprty call-family seam landed with all three registered checker laws healed, each pinned out-of-tree, and the canary byte-identical through the whole change
 
 The next window executed the registered pick (session 130's

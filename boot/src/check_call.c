@@ -1558,6 +1558,17 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
         Node *fn = cands[i].fn;
         if (ALEN(fn->u.fn.gparams) || !fn->u.fn.owner.id) continue;
         TypeSym *ots = ck_lookup_type(c, c->cur_mod, fn->u.fn.owner);
+        if (!ots && c->cur_mod) {
+            // the owner may live only in the consumer's use closure
+            // (the split family's adapter: neither the site nor the
+            // clone home names it) — defect 56's law, the closure
+            // walk the self twin's lookup_type_closure rides
+            for (usize ci = 0; ci < ALEN(c->cur_mod->closure); ci++) {
+                ots = ck_lookup_type(c, c->cur_mod->closure[ci],
+                                     fn->u.fn.owner);
+                if (ots) break;
+            }
+        }
         if (!ots || ots->decl->kind != ND_STRUCT
             || !ALEN(ots->decl->u.struct_.gparams))
             continue;

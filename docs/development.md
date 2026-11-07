@@ -983,6 +983,32 @@ sibling-to-sibling fn import hit an unexercised loader path
 (exprty→walk works, but walk holds traits and the inst family
 holds generic fns — the discriminating axis is unmeasured).
 Both reverted green; the carve re-flies after the loader read.
+**THE A-KNOT SPLIT LANDED (session 131, the threading's payoff)**:
+the call family — call_ty, variant_ctor_ty, intrinsic_ty,
+method_ty, printf_anchor_ok, 2,191 body lines VERBATIM — now
+lives in check/callty.rho (2,255 lines with its own use block,
+exactly the 52 names the bodies reference, computed not
+hand-picked); exprty 3,752 -> 1,621 — **THE A-KNOT IS UNDER THE
+2,000-LINE LAW**, and the file-size debt's register now holds
+exactly ONE wall: lower.rho's 62-fn knot (9,026). The family
+imports neither exprty nor the facade — the module-law cycle the
+threading broke; the core's three call rows repoint (call_ty,
+variant_ctor_ty, method_ty). THE SPLIT'S OWN FIND, THE GRAFT'S
+CLOSURE LADDER: with the family re-homed, the facade's clone
+re-checks run with alt_home=callty — a module that neither
+declares nor imports ExprCore (the adapter is the CORE's name;
+the family only receives it as a type) — so the method-lane
+graft's owner lookup missed at every ladder rung (the site, the
+clone home, the prelude) and the raw member bound again
+('callee was not emitted'). The graft now walks the consumer's
+USE CLOSURE as its last rung — defect 56's own law, the walk the
+self twin's lookup_type_closure has always ridden; the self
+twin needs no change (its gnames already ride the closure).
+Witnesses: the canary BYTE-IDENTICAL to the pin through the
+move (pure move proven — no pin refresh), suite 493/493,
+typarity 188/188, battery_stmt 50/50, battery_front 54/54,
+selftest 2285/0, fmt fixpoint on both files.
+
 **THE A-KNOT THREADING FLOWN (session 131, 2026-11-07)**: the
 parked threading landed whole, and the three registered laws
 healed on the way — each with its own out-of-tree pin. THE SHAPE:
