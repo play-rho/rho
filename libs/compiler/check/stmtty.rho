@@ -156,6 +156,20 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
     // flag is read HERE (before the pin below makes ty_ann read
     // as an annotation) and applied after declare
     let mut oin_mark = false;
+    // boot's `ann` law (check_stmt.c): the annotation seat is read
+    // ONCE, before any pin — the confirm walk below belongs to
+    // SOURCE-ANNOTATED lets only. The pin (the None arm) makes
+    // ty_ann Some mid-statement, and a confirm gated on the live
+    // seat would re-walk every inferred initializer a second
+    // time, re-validating the freshly pinned types as if they
+    // were user annotations — a pinned App names types by the
+    // INFERENCE's scope (e.g. a Vec[GInst] element read), which
+    // the site's own use block need not bind (dc7be37's LowCore
+    // carve moved fmt_hole's ginsts scan to lowfmte.rho, whose
+    // computed use block has no GInst — the row rides inference,
+    // never source). Boot never re-walks: ck_expr carries the
+    // want on the one walk.
+    let had_ann = s.ty_ann != Option.None;
     match s.ty_ann {
       Option.Some(a) => {
         let mut gp_names3: Vec[string] = Vec.default();
@@ -191,7 +205,7 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
       declare(mut ck, s.name, t, s.is_mut);
       return;
     }
-    if s.ty_ann != Option.None {
+    if had_ann {
       let got = wlk.expr_ty_w(mut ck, s.init.get(), Option.Some(t));
       // boot's named form (the binding names itself in the
       // refusal — the unify_assign generic retired here)

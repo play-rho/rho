@@ -1,0 +1,14 @@
+// the inference-only payload home: Pn never rides the consumer's
+// source — values of the type cross a signature (get_pns' Vec[Pn]),
+// so a consumer's INFERRED lets carry the type by name through
+// inference alone, never through the site's own use block
+use std.collections.Vec;
+pub struct Pn {
+  pub v: i32,
+}
+pub fn get_pns() -> Vec[Pn] {
+  let mut out: Vec[Pn] = Vec.default();
+  out.push(Pn { v: 7 });
+  out.push(Pn { v: 9 });
+  return out;
+}

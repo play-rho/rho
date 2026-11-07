@@ -435,6 +435,7 @@ ok   file:tests/modsys/candset_test.rho
 ok   file:tests/modsys/crossmod_fold_test.rho
 ok   file:tests/modsys/facade_selfuse_test.rho
 ok   file:tests/modsys/method_visibility_test.rho
+ok   file:tests/modsys/pin_confirm_test.rho
 ok   file:tests/modsys/pub_use_test.rho
 ok   file:tests/modsys/qcall_generic_test.rho
 ok   file:tests/modsys/shadow_payload_refuse_test.rho
@@ -507,4 +508,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-509/509 passed
+510/510 passed

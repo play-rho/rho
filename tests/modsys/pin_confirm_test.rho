@@ -1,0 +1,23 @@
+// spec: the pinned-annotation law (boot parity, check_stmt.c's
+// `ann`): a let's INFERRED type may name aggregates the site's own
+// use block never binds — they rode a signature, and inference
+// resolved them through the home's scope. The pin the checker
+// writes for the types dump is NOT a source annotation: no confirm
+// re-walk may re-validate it as one. The if-expression initializer
+// nests the inferred let (g's Pn) — the exact shape the old
+// confirm re-walk refused with 'unknown type Pn' (the g2/GInst
+// find at lowfmte, dc7be37's LowCore carve). One walk infers, pins,
+// and both roads read the payload through the home's own scope.
+use pinhome.get_pns;
+fn main() -> i32 {
+  let t = true;
+  let pair = if t {
+    let g = get_pns().get(0).get();
+    g.v
+  } else {
+    0
+  };
+  let h = get_pns().get(1).get();
+  printf("{} {}\n", pair, h.v);
+  return 0;
+}
