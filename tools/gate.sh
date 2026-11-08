@@ -396,6 +396,29 @@ chmod +x "$FST/tests/ir/native106.mac-arm64"
 got=$( cd "$FST" && cap 30 ./tests/ir/native106.mac-arm64 2>/dev/null )
 [ "$got" = "n=13 io=1 fs=1 proc=1" ] \
     || { rm -rf "$FST"; fail "readdir exec drift: '$got'"; }
+# THE ELF TWINS' LIVE SEAT (the registered port landed): both
+# linux roads exec the SAME oracle line under docker (alpine; a
+# missing docker or image is a SKIP — the smoke's own law, the
+# ELF legs degrade like the ring's). NOTE the osxfs law: the
+# docker-desktop bind mount answers EINVAL to O_DIRECTORY and
+# the seats open O_RDONLY plain (getdents64 itself reports
+# ENOTDIR, so the error surface is unchanged on real linux)
+if command -v docker >/dev/null 2>&1 \
+   && docker image inspect docker.m.daocloud.io/library/alpine:3.20 >/dev/null 2>&1; then
+    chmod +x "$FST/tests/ir/native106.arm64" "$FST/tests/ir/native106.amd64"
+    for pair in linux/arm64:arm64 linux/amd64:amd64; do
+        plat=${pair%%:*}
+        isa=${pair##*:}
+        got2=$( cap 55 docker run --rm --platform "$plat" \
+                -v "$FST:/probe" docker.m.daocloud.io/library/alpine:3.20 \
+                sh -c "cd /probe && ./tests/ir/native106.$isa" 2>/dev/null )
+        [ "$got2" = "n=13 io=1 fs=1 proc=1" ] \
+            || { rm -rf "$FST"; fail "readdir ELF exec drift ($isa): '$got2'"; }
+    done
+    echo "  the ELF twins exec the oracle line under docker (arm64 + amd64)"
+else
+    echo "  (docker unavailable — the ELF exec rows SKIP, the smoke's own law)"
+fi
 rm -rf "$FST"
 
 # ---- 2m: the arg-window bundle E2E (session 136's fourth find) ---------------------------

@@ -17,6 +17,10 @@ use mn.mn_bl;
 use mn.mn_movz;
 use mn.mn_svc;
 use mn.mn_ret64;
+use mn.mn_str_w;
+use mn.mn_str_w_imm;
+use mn.mn_ldrh_imm;
+use mn.mn_ldrb_imm;
 use mn.mn_cmp_reg;
 use mn.mn_bcond;
 use mn.mn_b;
@@ -642,3 +646,149 @@ struct ExecRowArm64 {
 // the mac class-list flag (read by the pt and mac seeds; this
 // leaf home keeps the graph acyclic)
 pub const MAC_FREE_LIST: i32 = 1;
+// ---- the readdir family's linux seats (the registered port
+// landed: read_dir on the ELF roads) ----
+// k.open_dir(ptr=x0, len=x1) -> fd — openat(AT_FDCWD, path,
+// O_DIRECTORY|O_RDONLY) on linux-arm64 (the asm-generic table's
+// *at shape, io_open's own law); the fd home, the kernel's own
+// negative errno word on failure (the linux error law — no
+// negation, the raw word IS -errno)
+pub fn emit_open_dir_arm64(mut a: Asm) {
+  let r0 = exec_row_arm64(0);
+  emit_exec_path_arm64(mut a, "rt_odl_", r0);
+  mn_movn_x(mut a, 0, 99);
+  mn_mov_x(mut a, 1, 5);
+  // O_RDONLY plain — NO O_DIRECTORY bit: the docker-desktop
+  // osxfs bind mounts answer EINVAL to O_DIRECTORY on their
+  // directories (measured live: flags 0 opens the same path to
+  // fd 3, the 0x10000 arm gets -22; container-local filesystems
+  // take the bit fine), and the bit is a redundant guard anyway
+  // — getdents64 itself reports ENOTDIR on a non-directory fd,
+  // so the seat's error surface is unchanged on real linux
+  mn_movz(mut a, 2, 0);
+  mn_movz(mut a, 3, 0);
+  mn_movz(mut a, 8, 56);
+  mn_svc(mut a, 0);
+  mn_ret64(mut a);
+  a.label("rt_odl_fail");
+  mn_movn_x(mut a, 0, 0);
+  mn_ret64(mut a);
+}
+// k.getdents(fd=x0, buf=x1, cap=x2, used=x3) -> 0 — getdents64
+// (61, the ASM-GENERIC table's own row — the x86_64 twin's 217
+// names add_key here) into a raw window below sp, then THE
+// LINUX->WASI DIRENT TRANSFORM in place into
+// the caller's buf: linux's dirent64 {ino@0(8), off@8(8),
+// reclen@16(2), type@18(1), name@19} becomes wasi's compact
+// {next@0(8)=off, ino@8(8)=ino, namlen@16(4)=strlen(name),
+// type@20(1), name@24} — the SAME compact shape the darwin
+// transform emits, so std.fs's ONE parse walks all three roads
+// byte-identically (namlen has no linux field: the name is
+// NUL-terminated, the strlen is the transform's own; the walk
+// advances by the kernel's reclen, the output by 24+namlen).
+// The count lands at [x3] (the used lane), the answer 0; the
+// error path returns the kernel's own negative word untouched.
+// LEAF registers: x0..x5, x9..x14 scratch. SP NEVER MOVES (the
+// raw window rides [x5-4096, x5) like io_open's own — qemu
+// SIGBUS law)
+pub fn emit_getdents_arm64(mut a: Asm) {
+  // x4 = used, x6 = the caller's buf (both parked across the
+  // syscall — they survive svc; x1 becomes the raw window's
+  // pointer at the syscall seat, the mac twin parks the buf in
+  // x5 the same way)
+  mn_mov_x(mut a, 4, 3);
+  mn_mov_x(mut a, 6, 1);
+  // the cap lane floors at 4096 (the raw window's own size)
+  mn_movz(mut a, 9, 4096);
+  mn_cmp_reg(mut a, 2, 9);
+  mn_bcond(mut a, "rt_gdl_c", 3);
+  mn_mov_x(mut a, 2, 9);
+  a.label("rt_gdl_c");
+  // the raw window below sp: x5 = sp - 4096
+  mn_sub_imm(mut a, 5, 31, 4095);
+  mn_sub_x(mut a, 5, 5, 9);
+  mn_mov_x(mut a, 1, 5);
+  // getdents64 = 61 on the ASM-GENERIC table (arm64's own row —
+  // 217 is the x86_64 number, and on arm64 it names add_key,
+  // whose EPERM answer to dirent-shaped args was the first
+  // flight's whole mystery; gdb's catchpoint named the call
+  // straight out)
+  mn_movz(mut a, 8, 61);
+  mn_svc(mut a, 0);
+  // x0 = n or the kernel's -errno (negative, non-zero — the
+  // caller's rc != 0 lane); park the count and screen it
+  mn_mov_x(mut a, 10, 0);
+  mn_cmp_reg(mut a, 0, 31);
+  // MI (the negative screen — code 4): the kernel's -errno word
+  // rides home untouched; the count x10 is dead on that path
+  mn_bcond(mut a, "rt_gdl_e", 4);
+  // the transform walk: x9=at(window), x10=end(window+n),
+  // x11=out(buf), x2=buf0, x12=reclen, x13=namlen, x14=copy idx
+  mn_mov_x(mut a, 9, 5);
+  mn_add_rr(mut a, 10, 5, 0);
+  mn_mov_x(mut a, 11, 6);
+  mn_mov_x(mut a, 2, 6);
+  a.label("rt_gdl_loop");
+  mn_cmp_reg(mut a, 9, 10);
+  mn_bcond(mut a, "rt_gdl_done", 2);
+  // reclen@16 (u16); a zero reclen corrupts — stop, deliver
+  // what transformed
+  mn_ldrh_imm(mut a, 12, 9, 16);
+  mn_cbz(mut a, 12, "rt_gdl_done");
+  // out.next = off@8; out.ino = ino@0
+  mn_ldr_x_imm(mut a, 13, 9, 8);
+  mn_str_x_imm(mut a, 13, 11, 0);
+  mn_ldr_x_imm(mut a, 13, 9, 0);
+  mn_str_x_imm(mut a, 13, 11, 8);
+  // the namlen: strlen from at+19 — the source base folds to
+  // x13 (arm64 has no [base+idx+imm] addressing), x14 the index
+  mn_add_imm(mut a, 13, 9, 19);
+  mn_movz(mut a, 14, 0);
+  a.label("rt_gdl_sz");
+  mn_ldrb_idx(mut a, 15, 13, 14);
+  mn_cbz(mut a, 15, "rt_gdl_szd");
+  mn_add_imm(mut a, 14, 14, 1);
+  mn_b(mut a, "rt_gdl_sz");
+  a.label("rt_gdl_szd");
+  // namlen lands at out+16 (the wasi seat) — a bare str w14,[x11]
+  // wrote it over next's low half and the parse then walked
+  // garbage (the out-of-bounds panic's own find)
+  mn_str_w_imm(mut a, 14, 11, 16);
+  // out.type = type@18 — w15 carries the byte (x13 is the name's
+  // source base and must SURVIVE into the copy loop; the first
+  // draft's type load through x13 was the transform crash: the
+  // copy then read from the type VALUE as an address)
+  mn_ldrb_imm(mut a, 15, 9, 18);
+  mn_strb_imm(mut a, 15, 11, 20);
+  // the name copy: x14 bytes from x13 (the source base) to the
+  // out+24 base folded into x15 (w15's type value is consumed);
+  // x3 the index
+  mn_add_imm(mut a, 15, 11, 24);
+  mn_movz(mut a, 3, 0);
+  a.label("rt_gdl_cp");
+  mn_cmp_reg(mut a, 3, 14);
+  mn_bcond(mut a, "rt_gdl_cpd", 2);
+  // w0 carries the byte (x0's syscall word is dead this deep in
+  // the leaf; the first draft's w13 carrier ATE the source base —
+  // after one byte x13 held '.' and the next read faulted at
+  // 0x2e+1)
+  mn_ldrb_idx(mut a, 0, 13, 3);
+  mn_strb_idx(mut a, 0, 15, 3);
+  mn_add_imm(mut a, 3, 3, 1);
+  mn_b(mut a, "rt_gdl_cp");
+  a.label("rt_gdl_cpd");
+  // out += 24+namlen; at += reclen
+  mn_add_imm(mut a, 11, 11, 24);
+  mn_add_rr(mut a, 11, 11, 14);
+  mn_add_rr(mut a, 9, 9, 12);
+  mn_b(mut a, "rt_gdl_loop");
+  a.label("rt_gdl_done");
+  // n' = out - buf0 lands at [used]; the answer 0
+  mn_sub_x(mut a, 0, 11, 2);
+  mn_str_w(mut a, 0, 4);
+  mn_movz(mut a, 0, 0);
+  mn_ret64(mut a);
+  a.label("rt_gdl_e");
+  mn_mov_x(mut a, 0, 10);
+  mn_ret64(mut a);
+}

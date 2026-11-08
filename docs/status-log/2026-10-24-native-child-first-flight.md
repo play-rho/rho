@@ -791,3 +791,55 @@ touched files; INC_VTAG re-keyed
 (9419773108344135764 → 7486593871184089734). The env/args family
 is now whole on mac-arm64; the ELF twins' live seats ride the
 pending linux box.
+
+
+### Session 139d (2026-11-09, cont.): THE REGISTERED PORT LANDS — read_dir on the ELF roads, live under docker on both ISAs
+
+93c1822's own deferral ("the ELF twins' dirent layouts are the
+registered port") closes: k.open_dir/k.getdents seat on both
+linux roads, and the live E2E rides docker alpine on this host
+(arm64 native, amd64 under qemu) — the same 'n=13 io=1 fs=1
+proc=1' oracle line the mac road and the interpreter print. THE
+LEAVES: openat(AT_FDCWD, path, O_RDONLY) + getdents64 into a raw
+window below sp, then THE LINUX->WASI DIRENT TRANSFORM — linux's
+dirent64 {ino@0, off@8, reclen@16(u16), type@18, name@19} reshaped
+to the SAME compact wasi form every road emits (namlen has no
+linux field: the transform strslen's the NUL-terminated name),
+so std.fs's ONE parse walks all four roads byte-identically.
+FIVE flight finds, every one a law of its own: (1) THE SYSCALL
+TABLE IS NOT PORTABLE — 217 is getdents64 on x86_64 but
+**add_key** on the asm-generic table (arm64's getdents64 is 61);
+the first arm64 flight called add_key with dirent-shaped args
+and its EPERM answer was the whole mystery — gdb's CATCHPOINT
+named the call straight out; the io family's own numbers
+(read=63/write=64/close=57) were the table hint sitting in the
+dispatcher all along. (2) THE OSXFS LAW — docker-desktop's bind
+mounts answer EINVAL to O_DIRECTORY on their own directories
+(measured: flags 0 opens to fd 3, the bit gets -22; container-
+local filesystems take it fine) — the linux seats open
+O_RDONLY plain: the bit was a redundant guard, getdents64 itself
+reports ENOTDIR, the error surface is unchanged on real linux.
+(3) THE REGISTER-CARRIER LAW (arm64, twice): the type byte's
+load must not ride the name-source base's register, and the copy
+loop's byte carrier must not either — each collision crashed at
+the second record (x13 held '.' once; the crash address decoded
+the story). (4) THE BRANCH-FORM LAW (amd64): a single-byte
+conditional (0x73/0x74/0x78) takes a REL8 — pairing one with a
+rel32 note desyncs the whole stream; every branch in the leaf
+rides the two-byte 0F 8x form (io_open's own precedent). (5)
+namlen's wasi seat is out+16 — a bare [out] store wrote it over
+next's low half and the parse walked garbage into the
+out-of-bounds panic (the panic was DEFINED behavior — the
+transform's output was the defect, the language held). PLUS the
+osxfs probe table (the sandbox std's err_text instrumented with
+E<n> rows — the honest errno readout no wrapper gives), and
+clang-pinned words throughout (the mov rdi,-100 sign-extended
+form: mov edi would zero-extend and the kernel reads the whole
+dfd lane). GATE leg 2l grows the ELF exec rows (docker missing
+or uncached = SKIP, the smoke's own law). Witnesses: both linux
+roads exec the oracle line under docker; battery v6 whole; suite
+511/511; the canary BYTE-IDENTICAL (the ELF seats are
+emission-inert for the mac/wasm roads); fmt fixpoint on every
+touched file; INC_VTAG re-keyed twice
+(7486593871184089734 → 11155841088590320796 →
+11356778297134423988 — the std.fs fmt fix rode between).

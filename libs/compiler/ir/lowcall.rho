@@ -1318,13 +1318,14 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
   // the readdir anchors (the loader's probe law on the child
   // road): mac-arm64 seats k.open_dir (open O_DIRECTORY) and
   // k.getdents (getdents64 + THE DARWIN->WASI DIRENT TRANSFORM —
-  // std.fs's one parse walks both roads); the cookie lane is
+  // std.fs's one parse walks every road); the cookie lane is
   // darwin's own no-op (the kernel tracks the position); n lands
   // in the used slice at the kernel's own hand. The wasm road
-  // lowers the plain bodies (the preview1 externs); the OTHER
-  // native roads answer -1 (the refusal-by-value law — the ELF
-  // twins join with their own dirent layouts, the registered
-  // port)
+  // lowers the plain bodies (the preview1 externs); the ELF
+  // twins seat the same call names with their own syscall rows
+  // and dirent layouts (the LINUX->WASI transform emits the SAME
+  // compact shape — the registered port landed; the linux roads'
+  // live E2E rides docker)
   if name == "native_dir_open" || name == "native_dir_read" {
     if lw.native {
       if e.args.len() == 1 && name == "native_dir_open" {
@@ -1336,7 +1337,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
         let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 0));
         let p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 1));
         let _rp8 = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(b)));
-        if lw.ck.road == 3 {
+        if lw.ck.road == 3 || lw.ck.road == 1 || lw.ck.road == 2 {
           return Val.Reg(lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.open_dir", vec2(Val.Reg(p0), Val.Reg(p1)))));
         }
         return Val.I64(-1);
@@ -1366,7 +1367,7 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
         let ub = materialize(mut lw, uv, IrTy.Buf2);
         let u0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(ub), 0));
         let _rpa = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(ub)));
-        if lw.ck.road == 3 {
+        if lw.ck.road == 3 || lw.ck.road == 1 || lw.ck.road == 2 {
           return Val.Reg(lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.getdents", vec4(Val.Reg(f0), Val.Reg(b0), Val.Reg(b1), Val.Reg(u0)))));
         }
         return Val.I64(-1);

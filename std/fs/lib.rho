@@ -234,14 +234,14 @@ pub fn remove(path: string) -> Result[bool, string] {
   return remove_dir(path);
 }
 // the readdir anchors (the loader's probe law on the child road):
-// the wasm road lowers these bodies (the preview1 externs); the
-// mac native road intercepts every call site at the lower into
-// k.open_dir (open O_DIRECTORY) and k.getdents (getdents64 + THE
-// DARWIN->WASI DIRENT TRANSFORM — read_dir's ONE parse walks both
-// roads byte-identically: the kernel-side transform reshapes
-// darwin's dirent into wasi's layout in place); the other native
-// roads answer -1 (the refusal-by-value law — the ELF twins join
-// with their own dirent layouts, the registered port)
+// the wasm road lowers these bodies (the preview1 externs); every
+// NATIVE road intercepts the call sites at the lower into
+// k.open_dir (open O_DIRECTORY — the openat/*at shape on the
+// linux twins) and k.getdents (getdents64 + THE DIRENT TRANSFORM
+// — read_dir's ONE parse walks every road byte-identically: the
+// kernel-side transform reshapes the host dirent (darwin's or
+// linux's dirent64) into the same compact wasi layout in place;
+// the linux roads' live E2E rides docker)
 fn native_dir_open(path: string) -> i64 {
   let mut pb = make([]u8, len(path) as i32 + 1, 0);
   let pl = put_path(mut pb, path);
@@ -272,7 +272,7 @@ pub fn read_dir(path: string) -> Result[Vec[string], string] {
     // the errno rides home negated (the anchor's wasm body the
     // preview1 rc, the mac kernel the darwin errno — both map
     // through the same text table below)
-    return Result.Err(err_text((-(dfd)) as i32));
+    return Result.Err(err_text(-dfd as i32));
   }
   let mut names: Vec[string] = Vec.default();
   let mut rbuf = make([]u8, 4104, 0);

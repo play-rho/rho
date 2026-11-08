@@ -585,3 +585,269 @@ pub fn emit_ksigaction_amd64(mut a: Asm) {
 // N1.1i cut 1: the seed twin — the nalloc band's first block
 // rides past the static cells (16520 when no statics ride, so
 // every statics-free image stays byte-identical)
+// ---- the readdir family's linux seats (the registered port
+// landed: read_dir on the ELF roads) ----
+// k.open_dir(ptr=rdi, len=rsi) -> fd — openat(AT_FDCWD, path,
+// O_DIRECTORY|O_RDONLY): the *at shape both linux ISAs share
+// (the plain open entry exists on x86_64 but the family's io
+// twin already rides openat — one law); the fd home, the
+// kernel's own negative errno word on failure. Every word
+// clang-pinned (the hex rides each line)
+pub fn emit_open_dir_amd64(mut a: Asm) {
+  emit_exec_path_amd64(mut a, "od64_", 0);
+  // lea rsi, [rsp] (48 8D 34 24)
+  a.emit8(72);
+  a.emit8(141);
+  a.emit8(52);
+  a.emit8(36);
+  // mov rdi, -100 / AT_FDCWD (48 C7 C7 9C FF FF FF — the
+  // SIGN-EXTENDED 64-bit form: mov edi would zero-extend and the
+  // kernel reads the whole dfd lane; clang-pinned)
+  a.emit8(72);
+  a.emit8(199);
+  a.emit8(199);
+  a.emit32le(4294967196 as u32);
+  // xor edx, edx / O_RDONLY plain — NO O_DIRECTORY bit (the
+  // osxfs law, the arm64 row's own find: docker-desktop bind
+  // mounts answer EINVAL to the bit; getdents64 itself reports
+  // ENOTDIR, so the error surface is unchanged) (31 D2)
+  a.emit8(49);
+  a.emit8(210);
+  // xor r10d, r10d / mode 0 (45 31 D2)
+  a.emit8(69);
+  a.emit8(49);
+  a.emit8(210);
+  // mov eax, 257 / openat (B8 01 01 00 00)
+  mn_mov_r32_imm(mut a, 0, 257);
+  mn_syscall(mut a);
+  emit_exec_tail_amd64(mut a, "od64_", 0);
+}
+// k.getdents(fd=rdi, buf=rsi, cap=rdx, used=rcx) -> 0 —
+// getdents64(217) into a raw window, then THE LINUX->WASI
+// DIRENT TRANSFORM in place into the caller's buf (the arm64
+// twin's law: linux's {ino@0, off@8, reclen@16(u16), type@18,
+// name@19} becomes wasi's compact {next=off, ino, namlen@16(u32)
+// =strlen(name), type@20, name@24}; the walk advances by the
+// kernel's reclen, the output by 24+namlen — std.fs's ONE parse
+// walks every road byte-identically). The count lands at [used],
+// the answer 0; the error path returns the kernel's own negative
+// word untouched (the rc != 0 lane). The cap floors at 4096 (the
+// raw window's size). Registers: r8=at, r9=end, r11=out,
+// r10=reclen, rcx=namlen/index, rdi=the name's source base,
+// r15=out+24 base; the caller's buf and used park in the stack
+// window's top 16 bytes — NO callee-saved register is touched
+pub fn emit_getdents_amd64(mut a: Asm) {
+  // the cap clamp: cmp rdx, 4096; jbe keep; mov edx, 4096 (the
+  // compare names RDX the cap lane — an early draft compared RSI
+  // the buf pointer, benign only by accident)
+  mn_movabs(mut a, 11, 4096);
+  mn_cmp_r64_r64(mut a, 2, 11);
+  a.emit8(15);
+  a.emit8(134);
+  a.rel32("gd64_keep", 0);
+  mn_mov_r32_imm(mut a, 2, 4096);
+  a.label("gd64_keep");
+  // sub rsp, 4104 (48 81 EC 08 10 00 00) — the raw window is
+  // [rsp, rsp+4096); the caller's buf and used park in the
+  // window's own top 16 bytes ([rsp+4096] and [rsp+4088] — past
+  // any getdents write, and NO callee-saved register is touched
+  // (the rsv's rsi becomes the window pointer at the syscall
+  // seat, the mac twin parks the buf the same way)
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(236);
+  a.emit32le(4104);
+  // mov [rsp+4096], rsi (48 89 B4 24 00 10 00 00)
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(180);
+  a.emit8(36);
+  a.emit32le(4096);
+  // mov [rsp+4088], rcx (48 89 8C 24 F8 0F 00 00)
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(140);
+  a.emit8(36);
+  a.emit32le(4088);
+  // mov rsi, rsp (48 89 E6)
+  a.emit8(72);
+  a.emit8(137);
+  a.emit8(230);
+  // mov eax, 217 / getdents64 (B8 D9 00 00 00); syscall
+  mn_mov_r32_imm(mut a, 0, 217);
+  mn_syscall(mut a);
+  // test rax, rax (48 85 C0); js err — the kernel's negative
+  // word rides home untouched
+  a.emit8(72);
+  a.emit8(133);
+  a.emit8(192);
+  // 0F 88 = JS rel32 (a bare 0x78 is the REL8 opcode — pairing
+  // it with a rel32 note was the amd64 crash's whole root: the
+  // stream desynced at the first branch and every later word
+  // decoded as garbage)
+  a.emit8(15);
+  a.emit8(136);
+  a.rel32("gd64_err", 0);
+  // r8 = at(rsp) (49 89 E0); r9 = at+n (4D 89 C1 + 49 01 C1);
+  // r11 = out — the parked buf (4C 8B 9C 24 00 10 00 00);
+  // clang-pinned every word
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(224);
+  a.emit8(77);
+  a.emit8(137);
+  a.emit8(193);
+  a.emit8(73);
+  a.emit8(1);
+  a.emit8(193);
+  a.emit8(76);
+  a.emit8(139);
+  a.emit8(156);
+  a.emit8(36);
+  a.emit32le(4096);
+  a.label("gd64_loop");
+  // cmp r8, r9; jae done
+  mn_cmp_r64_r64(mut a, 8, 9);
+  a.emit8(15);
+  a.emit8(131);
+  a.rel32("gd64_done", 0);
+  // movzx r10d, word [r8+16] (45 0F B7 50 10); test r10d,r10d;
+  // jz done — a zero reclen corrupts, deliver what transformed
+  a.emit8(69);
+  a.emit8(15);
+  a.emit8(183);
+  a.emit8(80);
+  a.emit8(16);
+  a.emit8(69);
+  a.emit8(133);
+  a.emit8(210);
+  a.emit8(15);
+  a.emit8(132);
+  a.rel32("gd64_done", 0);
+  // mov rax,[r8+8] (49 8B 40 08); mov [r11], rax (49 89 03)
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(64);
+  a.emit8(8);
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(3);
+  // mov rax,[r8] (49 8B 00); mov [r11+8], rax (49 89 43 08)
+  a.emit8(73);
+  a.emit8(139);
+  a.emit8(0);
+  a.emit8(73);
+  a.emit8(137);
+  a.emit8(67);
+  a.emit8(8);
+  // lea rdi, [r8+19] (49 8D 78 13); xor ecx, ecx (31 C9)
+  a.emit8(73);
+  a.emit8(141);
+  a.emit8(120);
+  a.emit8(19);
+  a.emit8(49);
+  a.emit8(201);
+  a.label("gd64_sz");
+  // cmp byte [rdi+rcx], 0 (80 3C 0F 00); je szd
+  a.emit8(128);
+  a.emit8(60);
+  a.emit8(15);
+  a.emit8(0);
+  a.emit8(15);
+  a.emit8(132);
+  a.rel32("gd64_szd", 0);
+  // inc rcx (48 FF C1); jmp sz
+  a.emit8(72);
+  a.emit8(255);
+  a.emit8(193);
+  a.emit8(233);
+  a.rel32("gd64_sz", 0);
+  a.label("gd64_szd");
+  // mov [r11+16], ecx (41 89 4B 10)
+  a.emit8(65);
+  a.emit8(137);
+  a.emit8(75);
+  a.emit8(16);
+  // movzx eax, byte [r8+18] (41 0F B6 40 12); mov [r11+20], al
+  a.emit8(65);
+  a.emit8(15);
+  a.emit8(182);
+  a.emit8(64);
+  a.emit8(18);
+  a.emit8(65);
+  a.emit8(136);
+  a.emit8(67);
+  a.emit8(20);
+  // lea r15, [r11+24] (4D 8D 7B 18); xor edx, edx (31 D2)
+  a.emit8(77);
+  a.emit8(141);
+  a.emit8(123);
+  a.emit8(24);
+  a.emit8(49);
+  a.emit8(210);
+  a.label("gd64_cp");
+  // cmp rdx, rcx; jae cpd
+  mn_cmp_r64_r64(mut a, 2, 1);
+  a.emit8(15);
+  a.emit8(131);
+  a.rel32("gd64_cpd", 0);
+  // mov al, [rdi+rdx] (8A 04 17); mov [r15+rdx], al (41 88 04 17)
+  a.emit8(138);
+  a.emit8(4);
+  a.emit8(23);
+  a.emit8(65);
+  a.emit8(136);
+  a.emit8(4);
+  a.emit8(23);
+  // inc rdx (48 FF C2); jmp cp
+  a.emit8(72);
+  a.emit8(255);
+  a.emit8(194);
+  a.emit8(233);
+  a.rel32("gd64_cp", 0);
+  a.label("gd64_cpd");
+  // lea r11, [r11+rcx+24] (4D 8D 5C 0B 18); add r8, r10 (4D 01 D0)
+  a.emit8(77);
+  a.emit8(141);
+  a.emit8(92);
+  a.emit8(11);
+  a.emit8(24);
+  a.emit8(77);
+  a.emit8(1);
+  a.emit8(208);
+  a.emit8(233);
+  a.rel32("gd64_loop", 0);
+  a.label("gd64_done");
+  // mov rax, r11 (4C 89 D8); sub rax, [rsp+4096] (48 2B 84 24
+  // 00 10 00 00); mov rcx, [rsp+4088] (48 8B 8C 24 F8 0F 00
+  // 00); mov [rcx], eax (89 01); xor eax, eax; add rsp; ret
+  a.emit8(76);
+  a.emit8(137);
+  a.emit8(216);
+  a.emit8(72);
+  a.emit8(43);
+  a.emit8(132);
+  a.emit8(36);
+  a.emit32le(4096);
+  a.emit8(72);
+  a.emit8(139);
+  a.emit8(140);
+  a.emit8(36);
+  a.emit32le(4088);
+  a.emit8(137);
+  a.emit8(1);
+  a.emit8(49);
+  a.emit8(192);
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(196);
+  a.emit32le(4104);
+  mn_ret(mut a);
+  a.label("gd64_err");
+  // add rsp, 4104; ret — rax carries the kernel's negative word
+  a.emit8(72);
+  a.emit8(129);
+  a.emit8(196);
+  a.emit32le(4104);
+  mn_ret(mut a);
+}
