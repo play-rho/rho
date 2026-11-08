@@ -19,6 +19,7 @@ use syms.call_candidates;
 use syms.unify_into;
 use impls.bounds_ok;
 use impls.is_drop_method;
+use impls.impl_lane_candidates;
 use syms.prelude_variant_owner;
 use impls.ty_printable;
 use impls.fmt_dir_type_ok;
@@ -1183,7 +1184,22 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
       return Ty.Err;
     },
   }
-  let cands = method_candidates(ck, ck.cur_mod, owner, e.name);
+  let cands0 = method_candidates(ck, ck.cur_mod, owner, e.name);
+  // THE TRAIT-DISPATCH CONSULT (the checker's seat, sharing
+  // impls.impl_lane_candidates with the lowerer's method lane):
+  // the impl that answers this call may live outside this scope's
+  // use closure — an oracle re-typing (a registry clone lowers at
+  // its HOME, whose closure need not carry the impl's module —
+  // the Walk family's impls sit in the facade) types the call
+  // where the impl is invisible. LADDER-GATED, the ty_validate
+  // law's own shape: only the lowering/re-check road widens; at
+  // declaration time the scoped visibility law stands exactly as
+  // boot enforces it.
+  let cands = if cands0.len() == 0 && ck.emit_ladder {
+    impl_lane_candidates(ck, owner, e.name, e.args.len() + 1)
+  } else {
+    cands0
+  };
   if cands.len() == 0 {
     // call-through-field sugar (defect 18, boot's law): x.f(args)
     // with f a FIELD of fn type — retype as a field read plus a

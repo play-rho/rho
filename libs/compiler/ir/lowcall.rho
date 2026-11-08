@@ -31,7 +31,7 @@ use check.syms_of;
 use check.resolve_path;
 use check.FnSym;
 use check.method_candidates;
-use check.impls_of_module;
+use check.impl_lane_candidates;
 use lay.LHDR;
 use model.ir_fn_name;
 use lay.SDelta;
@@ -498,36 +498,22 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
   }
   let mut cands = method_candidates(lw.ck, lw.ck.cur_mod, owner, e.name);
   if cands.len() == 0 && !assoc {
-    // trait dispatch, 5c's general lane: the checker resolved this
-    // call at the CONSUMER's scope (the impl visible there — the
-    // clone re-checks at the site), but a registry clone LOWERS at
-    // its home, whose use closure need not carry the impl's module
-    // (the Walk family: the impls live in check/lib.rho, the homes
-    // in the split files that import the family's items directly,
-    // never the facade). The (target, name) pair is unique by the
-    // home-module law, so the consult is GRAPH-WIDE —
-    // drop_impl_for's own shape — and can only find calls the
-    // checker already accepted at some consumer. Plain impls only:
-    // the generic family keeps its dedicated mint lanes (5c's law).
-    let mut mi: usize = 0;
-    while mi < lw.ck.g.modules.len() {
-      let imps = impls_of_module(lw.ck, lw.ck.g.modules.get(mi).get());
-      let mut ii: usize = 0;
-      while ii < imps.len() {
-        let im = imps.get(ii).get();
-        if !im.generic && im.target == owner {
-          let mut ki: usize = 0;
-          while ki < im.methods.len() {
-            let mm = im.methods.get(ki).get();
-            if mm.name == e.name && mm.params.len() == e.args.len() + 1 {
-              cands.push(FnSym { f: mm, home: im.home });
-            }
-            ki = ki + 1;
-          }
-        }
-        ii = ii + 1;
-      }
-      mi = mi + 1;
+    // trait dispatch, 5c's general lane — the shared consult seat
+    // (impls.impl_lane_candidates; the checker's method_ty carries
+    // the same law, ladder-gated): a registry clone LOWERS at its
+    // home, whose use closure need not carry the impl's module (the
+    // Walk family's impls live in check/lib.rho, the homes in the
+    // split files that import the family's items directly, never
+    // the facade). A plain impl's method rides the candidates
+    // directly; a GENERIC impl's method (the Walk tie's
+    // ExprCore[W]) flows into the generic-owner lane below, which
+    // resolves the checker-minted instance from the registry by
+    // the receiver's args.
+    let mut ti: usize = 0;
+    let extra = impl_lane_candidates(lw.ck, owner, e.name, e.args.len() + 1);
+    while ti < extra.len() {
+      cands.push(extra.get(ti).get());
+      ti = ti + 1;
     }
   }
   if cands.len() == 0 {

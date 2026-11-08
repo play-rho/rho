@@ -7,6 +7,7 @@
 use syms;
 use syms.Ck;
 use syms.TypeSym;
+use syms.FnSym;
 use syms.lookup_type;
 use syms.bail;
 use syms.syms_of;
@@ -496,6 +497,50 @@ pub fn q_channel_ok(mut ck: Ck, chan: string, op: Ty) -> bool {
   bail(mut ck, "'?' on " + chan + " propagates out of a function returning " + "the same channel");
   return false;
 }
+// THE TRAIT-DISPATCH CONSULT'S SHARED SEAT: candidates for a
+// VALUE call from an impl (plain OR generic) targeting `owner`
+// with a method named `name` of arity `np` (self included),
+// GRAPH-WIDE. The (target, name) pair is unique by the
+// home-module law, so the scan is unambiguous — drop_impl_for's
+// own shape. Two callers, one law: the CHECKER's method_ty (gated
+// on the emit ladder — never at declaration time, where the
+// scoped visibility law stands) and the LOWERER's method lane
+// reach for it ONLY when the scoped candidates are empty — the
+// scope of an oracle re-typing (a registry clone lowers at its
+// HOME, whose use closure need not carry the impl's module)
+// differs from the scope that accepted the call at check (the
+// consumer, where the impl was visible). The fallback can only
+// resolve calls the check phase already accepted somewhere; code
+// the checker refused never reaches the oracle. A PLAIN impl's
+// method lowers directly; a GENERIC impl's method (the Walk tie:
+// impl[W: WalkStmt] WalkCore for ExprCore[W]) flows into the
+// callers' own instance machinery — the checker's pick mints the
+// clone through the registry bridge, the lowerer's generic-owner
+// lane resolves it from the registry by the receiver's args.
+pub fn impl_lane_candidates(ck: Ck, owner: string, name: string, np: usize) -> Vec[FnSym] {
+  let mut out: Vec[FnSym] = Vec.default();
+  let mut mi: usize = 0;
+  while mi < ck.g.modules.len() {
+    let imps = impls_of_module(ck, ck.g.modules.get(mi).get());
+    let mut ii: usize = 0;
+    while ii < imps.len() {
+      let im = imps.get(ii).get();
+      if im.target == owner {
+        let mut ki: usize = 0;
+        while ki < im.methods.len() {
+          let mm = im.methods.get(ki).get();
+          if mm.name == name && mm.params.len() == np {
+            out.push(FnSym { f: mm, home: im.home });
+          }
+          ki = ki + 1;
+        }
+      }
+      ii = ii + 1;
+    }
+    mi = mi + 1;
+  }
+  return out;
+}
 pub fn impls_of_module(ck: Ck, m: Module) -> Vec[ImplSym] {
   let mut out: Vec[ImplSym] = Vec.default();
   let mut i: usize = 0;
@@ -609,7 +654,7 @@ pub fn satisfies(ck: Ck, m: Module, t: Ty, trait_name: string) -> bool {
 pub fn impl_trait_method(ck: Ck, from: Module, t: Ty, trait_name: string, mname: string) -> Option[ImplSym] {
   match t {
     Ty.App(name, args, _) => {
-      let imps = visible_impls(ck, from);
+      let imps = ladder_impls(ck, from);
       let mut i: usize = 0;
       while i < imps.len() {
         let im = imps.get(i).get();
@@ -661,8 +706,35 @@ pub fn impl_show_to_str(ck: Ck, from: Module, t: Ty) -> Option[ImplSym] {
   return impl_trait_method(ck, from, t, "Show", "to_str");
 }
 // impl Eq for a type replaces the disabled default ==
+// THE EMIT LADDER'S IMPL ARM (the ty_validate precedent — boot's
+// ck_lookup_type_emit law): an oracle re-typing during a registry
+// clone's lowering resolves at the clone's HOME, whose use closure
+// need not carry the impl's module (the Walk family's impls live
+// in check/lib.rho, the homes in the split files). On the lowering
+// road (ck.emit_ladder — set by lower_fn_all_t2_d and the clone
+// re-check) impl visibility answers GRAPH-WIDE, exactly as the
+// type ladder already does; declaration-time checks keep the
+// strict scoped law (the ladder is never set there), so no call
+// the checker refused can slip through.
+fn ladder_impls(ck: Ck, from: Module) -> Vec[ImplSym] {
+  if !ck.emit_ladder {
+    return visible_impls(ck, from);
+  }
+  let mut out: Vec[ImplSym] = Vec.default();
+  let mut mi: usize = 0;
+  while mi < ck.g.modules.len() {
+    let imps = impls_of_module(ck, ck.g.modules.get(mi).get());
+    let mut ii: usize = 0;
+    while ii < imps.len() {
+      out.push(imps.get(ii).get());
+      ii = ii + 1;
+    }
+    mi = mi + 1;
+  }
+  return out;
+}
 pub fn has_visible_impl(ck: Ck, from: Module, trait_name: string, target: string) -> bool {
-  let imps = visible_impls(ck, from);
+  let imps = ladder_impls(ck, from);
   let mut i: usize = 0;
   while i < imps.len() {
     if imps.get(i).get().trait_name == trait_name && imps.get(i).get().target == target {
@@ -676,7 +748,7 @@ pub fn has_visible_impl(ck: Ck, from: Module, trait_name: string, target: string
 // .hash() routing look through derived impls (the default's own
 // satisfaction)
 pub fn has_visible_impl_hand(ck: Ck, from: Module, trait_name: string, target: string) -> bool {
-  let imps = visible_impls(ck, from);
+  let imps = ladder_impls(ck, from);
   let mut i: usize = 0;
   while i < imps.len() {
     let im = imps.get(i).get();
