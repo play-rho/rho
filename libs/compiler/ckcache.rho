@@ -127,17 +127,12 @@ fn ty_text(t: Option[Ty]) -> string {
 fn r_gparams(h: u64, gps: Vec[GParam]) -> u64 {
   let mut hh = h;
   hh = r_n(hh, gps.len() as u64);
-  let mut i: usize = 0;
-  while i < gps.len() {
-    let g = gps.get(i).get();
+  for g in gps.items() {
     hh = r_f(hh, g.name);
     hh = r_n(hh, g.bounds.len() as u64);
-    let mut j: usize = 0;
-    while j < g.bounds.len() {
-      hh = r_f(hh, g.bounds.get(j).get());
-      j = j + 1;
+    for b in g.bounds.items() {
+      hh = r_f(hh, b);
     }
-    i = i + 1;
   }
   return hh;
 }
@@ -151,9 +146,7 @@ fn r_sig(h: u64, f: Node) -> u64 {
   hh = r_f(hh, f.owner);
   hh = r_gparams(hh, f.gparams);
   hh = r_n(hh, f.params.len() as u64);
-  let mut i: usize = 0;
-  while i < f.params.len() {
-    let p = f.params.get(i).get();
+  for p in f.params.items() {
     hh = r_f(hh, ty_text(p.ty));
     if p.is_mut {
       hh = r_f(hh, "mut");
@@ -165,7 +158,6 @@ fn r_sig(h: u64, f: Node) -> u64 {
     } else {
       hh = r_f(hh, "fix");
     }
-    i = i + 1;
   }
   hh = r_f(hh, ty_text(f.ret));
   return hh;
@@ -178,9 +170,8 @@ fn r_binding_map(h: u64, mp: Map[Binding, string]) -> u64 {
   let mut hh = h;
   hh = r_n(hh, mp.len() as u64);
   let ks = mp.keys();
-  let mut i: usize = 0;
-  while i < ks.len() {
-    let b = mp.get(ks.get(i).get()).get();
+  for k in ks.items() {
+    let b = mp.get(k).get();
     hh = r_f(hh, b.name);
     if b.is_module {
       hh = r_f(hh, "M");
@@ -190,7 +181,6 @@ fn r_binding_map(h: u64, mp: Map[Binding, string]) -> u64 {
       hh = r_f(hh, b.home.get().path);
       hh = r_f(hh, b.item.get().name);
     }
-    i = i + 1;
   }
   return hh;
 }
