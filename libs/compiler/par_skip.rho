@@ -77,6 +77,7 @@ use backends.native.WalkerSlot;
 use backends.wasm.write;
 use std.wasm;
 use std.io;
+use std.process.unlink;
 use std.hash.fnv1a64;
 use fmt;
 use par_types.ParItem;
@@ -1257,7 +1258,8 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
   };
   let mut ki: i32 = 0;
   while ki < park {
-    match io.read_file(par_w2_file(ki, pids2.get(ki as usize).get())) {
+    let rp2 = par_w2_file(ki, pids2.get(ki as usize).get());
+    match io.read_file(rp2) {
       Result.Err(_) => {
         return Result.Err("par: isel worker " + format("{}", ki) + " left no fragment file");
       },
@@ -1299,6 +1301,11 @@ pub fn par_wave2(ordered: Vec[IrFunc], rt: Vec[string], wslots: Vec[WalkerSlot],
             }
           }
         }
+        // the per-record unlink law (the w1/w0 twins' own seat):
+        // the worker's fragment record rode home whole — retire
+        // the handoff file; a decode failure returns above and
+        // leaves its evidence
+        let _ = unlink(rp2);
       },
     }
     ki = ki + 1;

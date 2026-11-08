@@ -618,3 +618,63 @@ The child re-park + legs 15/15b/16 over the fresh child ride
 the verdict; W.rm's two live-E2E riders ride the next mint
 window (the session-138 find: one of them was never landed at
 all — the per-record unlink's story is the next entry).
+
+### Session 138 (2026-11-09): THE RIDERS' FIND — the per-record unlink never landed; the wave-join retire law + its belt, closed over a fresh child with both live-E2E riders green
+
+Opened at commit 59dda9e's tail (the fuse law whole) with the
+W.rm riders registered to "ride the next child mint window" —
+and the first rider's preparation found the row's own record
+overstated by one arm: THE PER-RECORD UNLINK NEVER LANDED. The
+claim ("the par waves' per-record unlink", among W.rm's landed
+arms at 818acd2) has no code behind it — tree-wide, the only
+unlink call sites were the two STORE sweeps in par_mint
+(inc_store_sweep, inc_asm_sweep); the wave-join read sites
+(w0/w1 in par_workers, w2 in par_skip) read each handoff record
+and left every one on disk. THE LIVE EVIDENCE, measured: a
+single hello-scale PARK:4 build through the freshly parked
+full12 child left 46 parw records in its build/ (the full11
+sandbox's two stale parw0 records were the quieter earlier
+witness). THE STRUCTURAL BLINDNESS, mapped on the way: the boot
+VM's prelude stubs native_fork() to -1 (the interpreted road
+CANNOT fork — every interpreted build falls back to the serial
+road, park silently ignored), wasmtime likewise, and the ring's
+own legs request park=0 — the ONLY standing seat that forks
+real par waves is inc-pair (gate leg 16) over the parked child.
+No standing witness could ever have seen the accumulation; the
+row's rider was the first instrument pointed at it.
+
+THE LAW, TWO SEATS. (1) THE RETIRE: every wave-join read
+retires its record — after a record's clean decode (tag-3 end
+reached, r.err empty), the parent unlinks the handoff file
+through the remove seat; a record whose decode FAILED stays on
+disk as the failure's own evidence. Three sites: the w0
+warm-gate join, the w1 per-ordinal join, the w2 isel-fragment
+join. (2) THE HANDOFF SWEEP BELT — the first inc-pair flight
+over the retire-law child left THREE parw0 rows behind on a
+GREEN run (a flaky un-read record class; the records' bytes
+decoded as well-formed ordinals whose join never reached them,
+and the second identical flight left none): retire-at-read
+bounds the litter, the BELT ends it — inc_handoff_sweep at
+par_main's link close (beside the store sweeps) retires every
+parw*/parip* row under build/ (the iprobe ships never had a
+read-side retire at all and ride the belt whole; an early
+refusal keeps its records as evidence — the conservative law).
+battery_inc's twelfth row the white-box pin (two staged rows +
+a stranger: the count exact, the strangers standing, the
+idempotent clean-build answer 0 — its FIRST run went 11/12
+against real leftover litter and cleaned it, the belt's own
+live proof). THE STANDING GUARD: inc-pair's tail asserts zero
+build/parw* after the whole discipline (RED against the
+pre-fix child by the 46-record measurement, GREEN against the
+belt).
+
+VERDICTS: fix26.wasm minted from the twice-re-keyed tree
+(INC_VTAG 16053087433614925753); full14 — the re-flight over
+the retire-and-belt tree — GOOD — the child built: 25,116,672 bytes, rc=0 (the isel walk at 3,209 fns, the belt fn aboard). THE RIDERS over
+the fresh child: (1) the per-record unlink's live E2E GREEN (a PARK:4 build through the child, zero parw litter, the artifact green);
+(2) the asm-fragment sweep's live E2E GREEN (a cold PARK:4 mint, a body edit moving one fn's fdig, the orphaned fragment key RETIRED, fragments not accumulated, the artifacts exec'ing their oracles 15 → 25). inc-pair over
+the re-parked child GREEN whole INCLUDING the litter assert (byte law x18, every edit column, the park gate); legs 15/15b re-green over the same child. The change is emission-inert
+(the join lanes and the belt touch no emitted byte): canary
+byte-identical, suite 511/511, typarity 192/192,
+battery_native_v4 17/17, battery_inc 12/12, fmt fixpoint on
+every touched file.

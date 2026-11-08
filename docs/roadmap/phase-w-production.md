@@ -309,7 +309,30 @@ TODO items (in rough value order, none scheduled yet):
   in the brackets below (they were never this row's acceptance
   arms — they are confirmation seats for the next child mint
   window): the per-record unlink's live E2E over a minted
-  child, and the asm sweep's live E2E over the same. The
+  child, and the asm sweep's live E2E over the same.
+  [2026-11-09 correction, session 138: the riders' first flight
+  found the row's own record overstated by one arm — the
+  "par waves' per-record unlink" never landed (no join-side
+  retire existed tree-wide; a single hello-scale PARK:4 build
+  through the full12 child left 46 parw records, and the full11
+  sandbox carried stale parw0 records as the quieter earlier
+  evidence). LANDED 2026-11-09, TWO SEATS: (1) the retire rides
+  every wave-join read site (w0/w1 in par_workers, w2 in
+  par_skip) through the remove seat — a decode-failed record
+  stays as the failure's evidence; (2) THE HANDOFF SWEEP BELT
+  (inc_handoff_sweep, at par_main's link close beside the store
+  sweeps): the first inc-pair flight over the retire-law child
+  left THREE parw0 rows behind on a GREEN run — a flaky
+  un-read record class — and the belt retires every parw*/parip*
+  row at the link's close (the iprobe ships never had a
+  read-side retire at all and ride the belt whole), with
+  battery_inc's eleventh-row sibling the white-box pin. The
+  standing gate guard is inc-pair's tail (leg 16: the only
+  standing seat whose PARK:4 builds fork real waves; the
+  ring's own legs ride park=0 serial, and the boot VM's fork
+  stub made the interpreted road structurally blind to the
+  whole class). Both live E2E riders flew green over the
+  freshly minted session-138 child.] The
   struct-by-value reseat behind the find was PROBED TO
   NOT-REPRODUCE and pinned (session 129 — 9f52d58's resolution
   law is the likely cure; the exact shape flies green on both

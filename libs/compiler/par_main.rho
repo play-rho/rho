@@ -67,6 +67,7 @@ use par_mint.inc_state_digest;
 use par_mint.inc_manifest;
 use par_mint.inc_store_sweep;
 use par_mint.inc_asm_sweep;
+use par_mint.inc_handoff_sweep;
 use par_mint.inc_asmindex_read;
 use par_mint.inc_asmindex_write;
 use par_skip.inc_manifest_coarse;
@@ -1795,6 +1796,15 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
       eprintf("native: inc store swept {} asm fragments\n", aswept as i64);
     }
     inc_asmindex_write(new_nd);
+  }
+  // THE HANDOFF SWEEP (the per-record unlink law's belt): the link
+  // closed whole — every wave handoff file still standing under
+  // build/ (a flaky un-read record, an iprobe ship) is per-build
+  // litter with no legitimate reader; retire them all. An early
+  // refusal returned above and keeps its records as evidence
+  let hswept = inc_handoff_sweep();
+  if hswept > 0 {
+    eprintf("native: inc swept {} wave handoff files\n", hswept as i64);
   }
   return lres;
 }

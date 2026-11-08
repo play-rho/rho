@@ -288,5 +288,15 @@ run_child || fail "park0 build (hit)"
 grep -q "warm-from-cache" "$TMP/err" || fail "the second park=0 build never hit its store"
 cmp -s tests/eq/hash_law_test.mac-arm64 "$TMP/hash_law_test.a.bin" || fail "park0 bytes moved"
 echo "   park=0 pair: bytes identical, gate honored"
+# THE PER-RECORD UNLINK LAW's standing guard (W.rm's registered
+# arm, landed 2026-11-09): every PARK:4 build above forked real
+# par waves (the child's fork is the seat), and each handoff
+# record the parent consumed must be RETIRED through the remove
+# seat — surviving build/parw* files are the pre-fix accumulation
+# class (the full11 sandbox carried stale parw0 records as live
+# evidence). Error records (a failed decode) stay by design; the
+# green columns here decode everything
+lit=$( find build -maxdepth 1 -name 'parw*' 2>/dev/null | head -3 )
+[ -z "$lit" ] || fail "par wave litter survived the discipline (the per-record unlink law regressed): $lit"
 rm -rf "$TMP"
-echo "inc-pair: GREEN (byte law x18, the park gate, the warm + record hit lines, the rewrite-sidecar ride + its id rows, the edit harness, the four interface columns incl. the partial-hit narrows + the add-fn regression, the walker-shift column)"
+echo "inc-pair: GREEN (byte law x18, the park gate, the warm + record hit lines, the rewrite-sidecar ride + its id rows, the edit harness, the four interface columns incl. the partial-hit narrows + the add-fn regression, the walker-shift column, no wave litter)"

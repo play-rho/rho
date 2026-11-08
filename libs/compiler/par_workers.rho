@@ -55,6 +55,7 @@ use ir.CmpSlot;
 use backends.wasm.write;
 use std.wasm;
 use std.io;
+use std.process.unlink;
 use std.hash.fnv1a64;
 use fmt;
 use par_types;
@@ -330,7 +331,8 @@ pub fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: V
       continue;
     }
     let wk0 = oi0 % (park as usize);
-    match io.read_file(par_w0_file_rec(wk0 as i32, pids0.get(wk0).get(), oi0 as i32)) {
+    let rp0 = par_w0_file_rec(wk0 as i32, pids0.get(wk0).get(), oi0 as i32);
+    match io.read_file(rp0) {
       Result.Err(_) => {
         return "par: wave-0 worker left no record for ordinal " + format("{}", oi0);
       },
@@ -411,6 +413,10 @@ pub fn par_warm_wave(mut ck: Ck, park: i32, ls: Layouts, es: Vec[ELay], items: V
             }
           }
         }
+        // the per-record unlink law (the w1 twin's own seat): the
+        // warm record rode home whole — retire the handoff file;
+        // a decode failure returns above and leaves its evidence
+        let _ = unlink(rp0);
       },
     }
     oi0 = oi0 + 1;
@@ -496,7 +502,8 @@ pub fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Ou
       continue;
     }
     let wk = oi % (pk as usize);
-    match io.read_file(par_w1_file_rec(wk as i32, pids.get(wk).get(), oi as i32)) {
+    let rp1 = par_w1_file_rec(wk as i32, pids.get(wk).get(), oi as i32);
+    match io.read_file(rp1) {
       Result.Err(_) => {
         return "par: worker " + format("{}", wk) + " left no record for ordinal " + format("{}", oi);
       },
@@ -697,6 +704,14 @@ pub fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Ou
             }
           }
         }
+        // THE PER-RECORD UNLINK LAW (W.rm's registered arm,
+        // landed here): the record rode home whole and its
+        // ordinal's slots stand — retire the handoff file through
+        // the remove seat so build/ never accumulates wave
+        // litter. A record whose decode FAILED stays on disk as
+        // the failure's own evidence (the error return skips
+        // this seat)
+        let _ = unlink(rp1);
       },
     }
     oi = oi + 1;

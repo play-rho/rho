@@ -44,6 +44,7 @@ use vtag.INC_VTAG;
 use ckcache.fnv_of_text;
 use std.hash.fnv1a64;
 use std.io;
+use std.process.unlink;
 // load + check a real fixture and hand back the checked graph
 // (battery_irser's own helper, same shape)
 fn inc_checked(path: string) -> Ck {
@@ -1381,5 +1382,60 @@ test "inc: the namespace digest's laws and the key road's argument order" {
   // positional — a swap is a different key, never a collision
   if par_mint.iprobe_key_of(1094869889, 42) == par_mint.iprobe_key_of(42, 1094869889) {
     panic("the key road folded a swapped-argument collision");
+  }
+}
+// THE HANDOFF SWEEP's own laws (the per-record unlink law's
+// belt, the eleventh row's sibling): every parw*/parip* row
+// under build/ retires, non-matching names stand, and the count
+// answers exactly the removals (the flaky un-read record class
+// the first retire-law flight caught live)
+test "inc: the handoff sweep retires the wave litter and keeps the strangers" {
+  let a1 = io.write_file("build/parw0_9_424242_7", "x");
+  match a1 {
+    Result.Err(e) => {
+      panic("the sweep row could not stage its parw record: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  let a2 = io.write_file("build/parip_3_424243_1", "y");
+  match a2 {
+    Result.Err(e) => {
+      panic("the sweep row could not stage its parip ship: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  let a3 = io.write_file("build/parq_stranger", "z");
+  match a3 {
+    Result.Err(e) => {
+      panic("the sweep row could not stage its stranger: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  let swept = par_mint.inc_handoff_sweep();
+  if swept != 2 {
+    panic("the handoff sweep counted " + format("{}", swept) + " removals, not the two staged");
+  }
+  match io.read_file("build/parw0_9_424242_7") {
+    Result.Ok(_) => {
+      panic("the parw record survived the sweep");
+    },
+    Result.Err(_) => {},
+  }
+  match io.read_file("build/parip_3_424243_1") {
+    Result.Ok(_) => {
+      panic("the parip ship survived the sweep");
+    },
+    Result.Err(_) => {},
+  }
+  match io.read_file("build/parq_stranger") {
+    Result.Err(_) => {
+      panic("the sweep ate a stranger (the par-prefix law broke)");
+    },
+    Result.Ok(_) => {},
+  }
+  // IDEMPOTENCE: a clean build/ answers 0 (the soft direction)
+  let _ = unlink("build/parq_stranger");
+  if par_mint.inc_handoff_sweep() != 0 {
+    panic("the handoff sweep is not idempotent on a clean build/");
   }
 }

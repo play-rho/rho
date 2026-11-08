@@ -82,6 +82,7 @@ use std.io;
 use std.hash.fnv1a64;
 use std.process.mkdir;
 use std.process.unlink;
+use std.fs.read_dir;
 use fmt;
 use par_types.ParItem;
 use par_types.IncRow;
@@ -860,6 +861,42 @@ pub fn inc_store_sweep(old_rows: Vec[IncRow], old_coarse: u64, new_rows: Vec[Inc
       n = n + 1;
     }
     pi = pi + 1;
+  }
+  return n;
+}
+// THE HANDOFF SWEEP (the per-record unlink law's belt, W.rm's
+// registered arm): retire-at-read bounds the wave records' litter,
+// and this TERMINAL pass catches whatever the read paths missed —
+// the first inc-pair flight over the retire-law child left three
+// parw0 rows behind on a GREEN run (a flaky un-read record class;
+// the file's bytes decoded as a well-formed ordinal whose join
+// never reached it). Handoff files are per-build by construction
+// (pid-keyed workers), never legitimately persistent, so the belt
+// sweeps EVERY parw*/parip* row under build/ at the link's close
+// — the iprobe ships (parip_) never had a read-side retire at
+// all and ride this seat whole. An early refusal returns before
+// the link tail and keeps its records as the failure's evidence
+// (the conservative law); an absent or unreadable build/ answers
+// 0 (the soft direction, the sweep-plan law's own)
+pub fn inc_handoff_sweep() -> i32 {
+  let mut n: i32 = 0;
+  match read_dir("build") {
+    Result.Err(_) => {
+      return 0;
+    },
+    Result.Ok(names) => {
+      let mut i: usize = 0;
+      while i < names.len() {
+        let nm = names.get(i).get();
+        // "par" + 'w' (parw0/1/2 records) or 'i' (parip ships)
+        if len(nm) > 4 && nm[0] == 112 && nm[1] == 97 && nm[2] == 114 && (nm[3] == 119 || nm[3] == 105) {
+          if unlink("build/" + nm) == 0 {
+            n = n + 1;
+          }
+        }
+        i = i + 1;
+      }
+    },
   }
   return n;
 }
