@@ -220,9 +220,7 @@ pub fn src_digest(path: string) -> Result[u64, string] {
 pub fn iface_digest(ck: Ck, m: Module) -> u64 {
   let mut h = r_init();
   h = r_f(h, m.path);
-  let mut di: usize = 0;
-  while di < m.pf.decls.len() {
-    let d = m.pf.decls.get(di).get();
+  for d in m.pf.decls.items() {
     if d.kind == NodeKind.Fn {
       h = r_f(h, "fn");
       h = r_sig(h, d);
@@ -362,7 +360,6 @@ pub fn iface_digest(ck: Ck, m: Module) -> u64 {
       h = r_f(h, ty_text(d.ty_ann));
       h = r_e(h);
     }
-    di = di + 1;
   }
   h = r_f(h, "imports");
   h = r_binding_map(h, m.imports);
@@ -421,9 +418,7 @@ pub fn fold_prefixes(ck: Ck) -> Vec[u64] {
   while mi < ck.g.modules.len() {
     out.push(h);
     let m = ck.g.modules.get(mi).get();
-    let mut di: usize = 0;
-    while di < m.pf.decls.len() {
-      let d = m.pf.decls.get(di).get();
+    for d in m.pf.decls.items() {
       if d.kind == NodeKind.ConstDecl {
         if !seen.has(d.name) {
           match ck.consts.get(d.name) {
@@ -437,7 +432,6 @@ pub fn fold_prefixes(ck: Ck) -> Vec[u64] {
           }
         }
       }
-      di = di + 1;
     }
     mi = mi + 1;
   }
@@ -451,9 +445,7 @@ pub fn key_digest(m: Module, ifaces: Map[string, string], src: u64, ver: string,
   let mut h = r_init();
   h = r_f(h, ver);
   h = r_n(h, src);
-  let mut i: usize = 0;
-  while i < m.closure.len() {
-    let cm = m.closure.get(i).get();
+  for cm in m.closure.items() {
     h = r_f(h, cm.path);
     match ifaces.get(cm.path) {
       Option.Some(ix) => {
@@ -463,7 +455,6 @@ pub fn key_digest(m: Module, ifaces: Map[string, string], src: u64, ver: string,
         h = r_f(h, "<miss>");
       },
     }
-    i = i + 1;
   }
   h = r_n(h, sm);
   h = r_n(h, of);
@@ -529,14 +520,11 @@ pub fn digest_rows(ck: Ck, ver: string, road: i32, threads: bool, setn: Vec[stri
 // never the byte seat. Order-sensitive by design
 pub fn ginst_seq_digest(ck: Ck) -> u64 {
   let mut h = r_init();
-  let mut i: usize = 0;
-  while i < ck.ginsts.len() {
-    let gi = ck.ginsts.get(i).get();
+  for gi in ck.ginsts.items() {
     h = r_f(h, gi.clone.name);
     h = r_f(h, gi.f.owner);
     h = r_f(h, gi.home.path);
     h = r_f(h, targs_key(gi.targs));
-    i = i + 1;
   }
   return h;
 }
@@ -1132,21 +1120,15 @@ pub fn dec_rec_of_rec(ck: Ck, rec: CkRec, m: Module) -> Result[DecRec, string] {
   let mut sts: Vec[StRow] = Vec.default();
   let mut tss: Vec[TsRow] = Vec.default();
   {
-    let mut si: usize = 0;
-    while si < ck.statics.len() {
-      let st = ck.statics.get(si).get();
+    for st in ck.statics.items() {
       if st.home.path == m.path {
         sts.push(StRow { name: st.name, ty: st.ty, val: st.val });
       }
-      si = si + 1;
     }
-    let mut ti: usize = 0;
-    while ti < ck.tests.len() {
-      let ts = ck.tests.get(ti).get();
+    for ts in ck.tests.items() {
       if ts.home.path == m.path {
         tss.push(TsRow { name: ts.name, off: ts.decl.span.off });
       }
-      ti = ti + 1;
     }
   };
   return Result.Ok(DecRec { mod_path: rec.mod_path, folds: rec.folds, recv: rec.recv, members: rec.members, grafts: rec.grafts, pins: rec.pins, nodes: rec.nodes, ginsts: rec.ginsts, statics: sts, tests: tss, warns: rec.warns });
@@ -1232,23 +1214,18 @@ pub fn rec_enc(rec: DecRec) -> Vec[u8] {
   };
   kb_u32(mut b, rec.nodes.len() as u32);
   {
-    let mut i: usize = 0;
-    while i < rec.nodes.len() {
-      let nr = rec.nodes.get(i).get();
+    for nr in rec.nodes.items() {
       kb_str(mut b, nr.decl);
       kb_u32(mut b, nr.off);
       kb_u8(mut b, nr.kind);
       ty_enc(mut b, nr.ty);
       kb_u32(mut b, nr.aux as u32);
       kb_str(mut b, nr.text);
-      i = i + 1;
     }
   };
   kb_u32(mut b, rec.ginsts.len() as u32);
   {
-    let mut i: usize = 0;
-    while i < rec.ginsts.len() {
-      let g = rec.ginsts.get(i).get();
+    for g in rec.ginsts.items() {
       if g.mint {
         kb_u8(mut b, 1);
       } else {
@@ -1261,7 +1238,6 @@ pub fn rec_enc(rec: DecRec) -> Vec[u8] {
         ty_enc(mut b, g.targs[t]);
         t = t + 1;
       }
-      i = i + 1;
     }
   };
   kb_u32(mut b, rec.statics.len() as u32);
