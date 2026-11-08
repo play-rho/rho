@@ -930,3 +930,33 @@ selfrun_tail 26/26, kernel 2/2 (every converted battery green
 under its own clock); self builds whole; the canary pinned
 byte-identical; fmt fixpoint every file; INC_VTAG re-keyed at
 every cut (final 11062245962196784545).
+
+
+### Session 139g (2026-11-09, cont.): THE WAVE'S LAST CUTS AND THE STANDING HEALTH — 668 walks (84%), the converter as a tree tool, the smoke PASS
+
+Cuts eight and nine close the mechanical mass: the comment-gap
+variant (95 walks — commentary riding between the declaration
+and the walk converts under the same guards) and the string
+range-for (193 walks — 'while i < len(s)' with the body
+addressing s[i] takes 'for i in 0..len(s)', the index staying,
+the declaration and increment going). The range cut's own two
+lessons, both caught by the standing witnesses before landing:
+the JUMP walk (runner's fuel pre-scan assigns i = j past a pin's
+text — a mutable-index shape the immutable copy cannot spell;
+restored to while) and THE LOOP-EXIT REFERENCE (two std walks
+used the loop's final i as their byte count — the value is
+len(s) by construction, both now name len() directly; the suite
+read 499/511 until the fix, then whole). The converter lands as
+a tree tool — tools/modernize_loops.py, both shapes, the full
+guard set, the standing rule in its docstring. THE HEALTH
+CLOSES: the native smoke's fifth flight PASSES whole (240 legs,
+the first full run since the seats landed — the earlier four all
+died on the editor's own half-committed tree, the smoke's
+rho-self probes read the live sources and every mid-edit run was
+its own red herring; the discipline: smoke runs on a still
+tree). The wave's totals: 668 of 799 walks (84%), net −1,900
+lines across nine cuts, the canary pinned byte-identical through
+every one, and the emission law proven at every scale (std, the
+checker, the lower, the isels — all modernized inside the
+building compiler, same bytes out). INC_VTAG's final key this
+window: 188834166120232562 (eleven re-keys — every cut's fold).
