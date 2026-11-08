@@ -234,28 +234,35 @@ pub fn isel_arm_call_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
     if wslot.len() > 0 {
       let raw = wslot.len() as i32 * 8;
       let s = (raw + 15) / 16 * 16;
-      // the post-sub reads are S-compensated — they must
-      // stay under the imm12 scaled reach too (the frame
-      // cap alone does not bound them); the shuttles are
-      // x11/d31, both outside allocation (the parks)
-      {
-        let mut wi2: usize = 0;
-        while wi2 < wslot.len() {
-          if s + wslot.get(wi2).get() > 32760 {
-            return Result.Err("isel_arm64: the arg window's slot read is past the imm12 reach (the frame is too large for stack args)");
-          }
-          wi2 = wi2 + 1;
-        }
-      };
+      // the post-sub reads are S-compensated; a read past the
+      // imm12 scaled reach (a monster-frame caller reading its
+      // own arg slots) seats through x28 — the register-offset
+      // [sp, x28] loads, the landing far seat's own words; the
+      // shuttles are x11/d31, both outside allocation (the parks)
       mn_sub_imm(mut a, 31, 31, s);
       let mut wi: usize = 0;
       while wi < wslot.len() {
         let wln2 = wfp.get(wi).get();
+        let rsrc = s + wslot.get(wi).get();
         if lane_is_flty(wln2) {
-          arm64_dflt_load(mut a, wln2, 31, s + wslot.get(wi).get());
+          if rsrc > 32760 {
+            arm64_load_imm(mut a, 28, rsrc as i64);
+            if wln2 == 2 {
+              a.emit32le(3162270719 as u32);
+            } else {
+              a.emit32le(4236012543 as u32);
+            }
+          } else {
+            arm64_dflt_load(mut a, wln2, 31, rsrc);
+          }
           arm64_dflt_store(mut a, wln2, 31, wseat.get(wi).get() * 8);
         } else {
-          mn_ldr_x_imm(mut a, 11, 31, s + wslot.get(wi).get());
+          if rsrc > 32760 {
+            arm64_load_imm(mut a, 28, rsrc as i64);
+            a.emit32le(4168903659 as u32);
+          } else {
+            mn_ldr_x_imm(mut a, 11, 31, rsrc);
+          }
           mn_str_x_imm(mut a, 11, 31, wseat.get(wi).get() * 8);
         }
         wi = wi + 1;
@@ -691,24 +698,35 @@ pub fn isel_arm_callfn_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, b: IrBlock, in
     if wslot.len() > 0 {
       let raw = wslot.len() as i32 * 8;
       let s = (raw + 15) / 16 * 16;
-      {
-        let mut wi2: usize = 0;
-        while wi2 < wslot.len() {
-          if s + wslot.get(wi2).get() > 32760 {
-            return Result.Err("isel_arm64: the arg window's slot read is past the imm12 reach (the frame is too large for stack args; fn " + f.name + ")");
-          }
-          wi2 = wi2 + 1;
-        }
-      };
+      // the CallFn twin's reads seat past the imm12 reach the
+      // same way (the x28 register-offset loads — one law, both
+      // call arms; the refusal this replaces named the fn but
+      // could not stand: a monster-frame caller may lawfully
+      // pass frame-resident args through the window)
       mn_sub_imm(mut a, 31, 31, s);
       let mut wi: usize = 0;
       while wi < wslot.len() {
         let wln2 = wfp.get(wi).get();
+        let rsrc = s + wslot.get(wi).get();
         if lane_is_flty(wln2) {
-          arm64_dflt_load(mut a, wln2, 31, s + wslot.get(wi).get());
+          if rsrc > 32760 {
+            arm64_load_imm(mut a, 28, rsrc as i64);
+            if wln2 == 2 {
+              a.emit32le(3162270719 as u32);
+            } else {
+              a.emit32le(4236012543 as u32);
+            }
+          } else {
+            arm64_dflt_load(mut a, wln2, 31, rsrc);
+          }
           arm64_dflt_store(mut a, wln2, 31, wseat.get(wi).get() * 8);
         } else {
-          mn_ldr_x_imm(mut a, 11, 31, s + wslot.get(wi).get());
+          if rsrc > 32760 {
+            arm64_load_imm(mut a, 28, rsrc as i64);
+            a.emit32le(4168903659 as u32);
+          } else {
+            mn_ldr_x_imm(mut a, 11, 31, rsrc);
+          }
           mn_str_x_imm(mut a, 11, 31, wseat.get(wi).get() * 8);
         }
         wi = wi + 1;

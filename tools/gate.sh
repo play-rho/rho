@@ -207,17 +207,19 @@ print('  far-seat adds in the mac artifact:', n)
 " || { rm -rf "$FST"; fail "farseat far-seat scan"; }
 rm -rf "$FST"
 
-# ---- 2j: the landing far seat E2E (session 136) ----------------------------------------
-# native97 is the 34KB-frame fixture WITH spilled params (17 GPR
-# params, 9 past x0..x7): every spilled param's landing read sits
-# past the LDR imm12 reach and seats through the x28 register-
-# offset loads — the split-frame law's own arm at the prologue
-# (found by the child re-flight over the par-serial-bundled tree;
-# RED = the old isel's 'landing read is past the imm12 reach').
-# The mac leg EXECS the artifact: the landing correctness proof —
-# a wrong far read lands wrong params and the oracle line drifts
-# (the wasm road's own output, byte-compared)
-leg "2j" "landing far seat E2E: the 17-param monster-frame fixture (native97)"
+# ---- 2j: the landing + slot far seat E2E (session 136) ----------------------------------
+# native97 is the 34KB-frame fixture with spilled args on BOTH
+# sides of the window: monster17 takes 17 GPR params (9 past
+# x0..x7 — the CALLEE's landing reads) and monster_caller keeps a
+# monster crowd live, derives 17 args LAST (the frame's top slots
+# — the CALLER's S-compensated slot reads), both past the LDR
+# imm12 reach and seated through the x28 register-offset loads
+# (found by the child re-flight's onion, one refusal per side;
+# RED = the old isel's two 'past the imm12 reach' refusals). The
+# mac leg EXECS the artifact: the correctness proof — a wrong far
+# read lands wrong args and the oracle line drifts (the wasm
+# road's own output, byte-compared)
+leg "2j" "landing + slot far seat E2E: the 17-param monster-frame fixture (native97)"
 FST=$(mktemp -d /tmp/gate-landseat.XXXXXX) || fail "mktemp landseat"
 mkdir -p "$FST/build" "$FST/tests/ir"
 cp -r std "$FST"/ || { rm -rf "$FST"; fail "landseat std copy"; }
@@ -238,17 +240,18 @@ printf 'build\ntests/ir/native97.rho\n' > "$FST/build/selfcli.txt"
     || { rm -rf "$FST"; fail "landseat wasm artifact missing"; }
 # the oracle: the wasm road's own output
 oracle=$( cd "$FST" && cap 60 wasmtime run tests/ir/native97.wasm 2>/dev/null )
-[ "$oracle" = "landing r=646289" ] \
+[ "$oracle" = "landing r=1270799" ] \
     || { rm -rf "$FST"; fail "landseat oracle drift: '$oracle'"; }
-# the mac artifact carries the landing far seat in mass: 9 spilled
-# params, 9 register-offset landing reads (ldr x11,[sp,x28], the
-# word pinned against the system assembler), then EXECS to the
-# oracle line — the landing correctness proof end to end
+# the mac artifact carries both far seats in mass: the callee's
+# landing reads and the caller's slot reads (ldr x11,[sp,x28],
+# the word pinned against the system assembler — 9 spilled params
+# each side at minimum), then EXECS to the oracle line — the
+# correctness proof end to end
 python3 -c "
 import struct
 d = open('$FST/tests/ir/native97.mac-arm64', 'rb').read()
 n = d.count(struct.pack('<I', 0xF87C6BEB))
-assert n >= 9, 'landing far seat missing: %d' % n
+assert n >= 18, 'far seats missing: %d' % n
 print('  landing far-seat reads in the mac artifact:', n)
 " || { rm -rf "$FST"; fail "landseat far-seat scan"; }
 chmod +x "$FST/tests/ir/native97.mac-arm64"
