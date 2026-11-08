@@ -52,15 +52,12 @@ pub fn row_lanes_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty) -> Result[Opt
           match o {
             Option.Some(sub) => {
               let mut bytes: u32 = 0;
-              let mut q: usize = 0;
-              while q < sub.len() {
-                let lk = sub.get(q).get();
+              for lk in sub.items() {
                 if lk == 1 || lk == 3 {
                   bytes = bytes + 8;
                 } else {
                   bytes = bytes + 4;
                 }
-                q = q + 1;
               }
               if sub.len() as u32 * n > 128 || bytes * n > 512 {
                 return Result.Err("array '" + render(t) + "' exceeds the inline cap (N x element width <= 512 bytes and lanes <= 128); a heap buffer (make, slices) is the large path");

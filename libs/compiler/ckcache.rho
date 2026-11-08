@@ -256,9 +256,7 @@ pub fn iface_digest(ck: Ck, m: Module) -> u64 {
             ti = ti + 1;
           }
           h = r_n(h, vd.fields.len() as u64);
-          let mut fi2: usize = 0;
-          while fi2 < vd.fields.len() {
-            let fl2 = vd.fields.get(fi2).get();
+          for fl2 in vd.fields.items() {
             h = r_f(h, fl2.name);
             h = r_f(h, render(fl2.ty));
             if fl2.is_pub {
@@ -266,7 +264,6 @@ pub fn iface_digest(ck: Ck, m: Module) -> u64 {
             } else {
               h = r_f(h, "prv");
             }
-            fi2 = fi2 + 1;
           }
         }
         h = r_e(h);

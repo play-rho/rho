@@ -1635,9 +1635,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       } else {
         field_line
       };
-      let mut fi: usize = 0;
-      while fi < d.fields.len() {
-        let fd = d.fields.get(fi).get();
+      for fd in d.fields.items() {
         let mut fl = field_line;
         // a stamped field carries its real source line — comments
         // (and blank lines) between fields hold their places;
@@ -1662,7 +1660,6 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
         on_line(mut f, fl);
         put(mut f, "\n");
         field_line = field_line + 1;
-        fi = fi + 1;
       }
       put(mut f, "}");
       on_line(mut f, d.end_line);
@@ -1677,9 +1674,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       f_gparams(mut f, d.gparams);
       put(mut f, " {\n");
       let mut variant_line = dl + 1;
-      let mut vi: usize = 0;
-      while vi < d.variants.len() {
-        let v = d.variants.get(vi).get();
+      for v in d.variants.items() {
         let mut vl = variant_line;
         if v.line != 0 {
           vl = v.line;
@@ -1717,7 +1712,6 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
           put(mut f, " }");
         }
         put(mut f, ",\n");
-        vi = vi + 1;
       }
       put(mut f, "}\n");
     } else if k == NodeKind.TraitDecl as i32 {
@@ -1729,9 +1723,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       put(mut f, d.name);
       f_gparams(mut f, d.gparams);
       put(mut f, " {\n");
-      let mut m: usize = 0;
-      while m < d.members.len() {
-        let mm = d.members.get(m).get();
+      for mm in d.members.items() {
         leading(mut f, span_line(f, mm.span), 1);
         put_indent(mut f, 1);
         put(mut f, "fn ");
@@ -1752,7 +1744,6 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
           Option.None => {},
         }
         put(mut f, ",\n");
-        m = m + 1;
       }
       put(mut f, "}\n");
     } else if k == NodeKind.ImplDecl as i32 {

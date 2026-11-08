@@ -469,12 +469,9 @@ pub fn ser_irfn(mut b: Vec[u8], f: IrFunc) {
       pi = pi + 1;
     }
     ser_u32(mut b, blk.insts.len() as u32);
-    let mut ii: usize = 0;
-    while ii < blk.insts.len() {
-      let ins = blk.insts.get(ii).get();
+    for ins in blk.insts.items() {
       ser_u32(mut b, ins.dst);
       ser_op(mut b, ins.op);
-      ii = ii + 1;
     }
     ser_term(mut b, blk.term);
   }

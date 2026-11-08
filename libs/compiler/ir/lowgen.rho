@@ -299,9 +299,7 @@ pub fn impl_method_for(mut lw: Lower, t: Ty, trait_name: string, member: string)
       for im in imps.items() {
         if im.trait_name == trait_name && im.target == name {
           if im.generic {
-            let mut gi: usize = 0;
-            while gi < im.methods.len() {
-              let mm = im.methods.get(gi).get();
+            for mm in im.methods.items() {
               if mm.name == member && mm.gparams.len() == len(targs) {
                 let mut names: Vec[string] = Vec.default();
                 let mut ni: usize = 0;
@@ -312,16 +310,12 @@ pub fn impl_method_for(mut lw: Lower, t: Ty, trait_name: string, member: string)
                 let cl = instantiate_method(mut lw.ck, mm, im.home, names, targs);
                 return Option.Some(ImplM { m: cl, home: im.home });
               }
-              gi = gi + 1;
             }
           } else {
-            let mut k: usize = 0;
-            while k < im.methods.len() {
-              let mm = im.methods.get(k).get();
+            for mm in im.methods.items() {
               if mm.name == member && mm.gparams.len() == 0 {
                 return Option.Some(ImplM { m: mm, home: im.home });
               }
-              k = k + 1;
             }
           }
         }

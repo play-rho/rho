@@ -279,16 +279,13 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     let mut sk2: Vec[string] = Vec.default();
     {
       for rowsW in rwidsp.items() {
-        let mut xiW: usize = 0;
-        while xiW < rowsW.len() {
-          let rwW = rowsW.get(xiW).get();
+        for rwW in rowsW.items() {
           if rwW.kind == 0 || rwW.kind == 1 {
             wk2.push(rwW.key);
           }
           if rwW.kind == 2 {
             sk2.push(rwW.key);
           }
-          xiW = xiW + 1;
         }
       }
     };
@@ -500,9 +497,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
           };
           if gi7 >= 0 {
             let eds7 = rw_ledges.get(gi7 as usize).get();
-            let mut ei7: usize = 0;
-            while ei7 < eds7.len() {
-              let en7 = eds7.get(ei7).get();
+            for en7 in eds7.items() {
               if len(en7) > 6 && en7[0] == 107 && en7[1] == 46 && en7[2] == 102 && en7[3] == 110 && en7[4] == 116 && en7[5] == 36 {
                 let nm7 = par_strip_fnt(en7);
                 let mut dupe7 = false;
@@ -517,13 +512,10 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
                   tgts.push(nm7);
                 }
               }
-              ei7 = ei7 + 1;
             }
           }
         } else {
-          let mut bi7: usize = 0;
-          while bi7 < f7.blocks.len() {
-            let b7 = f7.blocks.get(bi7).get();
+          for b7 in f7.blocks.items() {
             let mut ii7: usize = 0;
             while ii7 < b7.insts.len() {
               match b7.insts.get(ii7).get().op {
@@ -555,7 +547,6 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
               }
               ii7 = ii7 + 1;
             }
-            bi7 = bi7 + 1;
           }
         }
       }
@@ -1058,22 +1049,17 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
         };
         if gi5 >= 0 {
           let eds5 = rw_ledges.get(gi5 as usize).get();
-          let mut ei5: usize = 0;
-          while ei5 < eds5.len() {
-            let en5 = eds5.get(ei5).get();
+          for en5 in eds5.items() {
             if len(en5) as i32 >= 2 && en5[0] == 107 && en5[1] == 46 {
               kcalls = true;
               if kfirst == "" {
                 kfirst = en5;
               }
             }
-            ei5 = ei5 + 1;
           }
         }
       }
-      let mut bi4: usize = 0;
-      while bi4 < f3.blocks.len() {
-        let b4 = f3.blocks.get(bi4).get();
+      for b4 in f3.blocks.items() {
         let mut ii4: usize = 0;
         while ii4 < b4.insts.len() {
           match b4.insts.get(ii4).get().op {
@@ -1089,7 +1075,6 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
           }
           ii4 = ii4 + 1;
         }
-        bi4 = bi4 + 1;
       }
     }
   };
@@ -1435,9 +1420,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
             }
           }
         } else {
-          let mut bi5: usize = 0;
-          while bi5 < f4.blocks.len() {
-            let b5 = f4.blocks.get(bi5).get();
+          for b5 in f4.blocks.items() {
             let mut ii5: usize = 0;
             while ii5 < b5.insts.len() {
               match b5.insts.get(ii5).get().op {
@@ -1448,7 +1431,6 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
               }
               ii5 = ii5 + 1;
             }
-            bi5 = bi5 + 1;
           }
         }
       }

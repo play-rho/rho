@@ -85,9 +85,7 @@ pub fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Re
     while bi < f.blocks.len() {
       let mut b = f.blocks.get(bi).get();
       let mut ni: Vec[Inst] = Vec.default();
-      let mut ii: usize = 0;
-      while ii < b.insts.len() {
-        let ins = b.insts.get(ii).get();
+      for ins in b.insts.items() {
         let mut done = false;
         match ins.op {
           IrOp.BufLit(sv) => {
@@ -126,7 +124,6 @@ pub fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Re
         if !done {
           ni.push(ins);
         }
-        ii = ii + 1;
       }
       b.insts = ni;
       bi = bi + 1;
@@ -576,9 +573,7 @@ pub fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] 
   let mut targets: Vec[string] = Vec.default();
   {
     for f in funcs.items() {
-      let mut bi: usize = 0;
-      while bi < f.blocks.len() {
-        let b = f.blocks.get(bi).get();
+      for b in f.blocks.items() {
         let mut ii: usize = 0;
         while ii < b.insts.len() {
           match b.insts.get(ii).get().op {
@@ -608,7 +603,6 @@ pub fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] 
           }
           ii = ii + 1;
         }
-        bi = bi + 1;
       }
     }
   };
@@ -620,9 +614,7 @@ pub fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] 
       while bi < f.blocks.len() {
         let mut b = f.blocks.get(bi).get();
         let mut ni: Vec[Inst] = Vec.default();
-        let mut ii: usize = 0;
-        while ii < b.insts.len() {
-          let ins = b.insts.get(ii).get();
+        for ins in b.insts.items() {
           let mut keep = ins;
           match ins.op {
             IrOp.FnRef(nm) => {
@@ -641,7 +633,6 @@ pub fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] 
             _ => {},
           }
           ni.push(keep);
-          ii = ii + 1;
         }
         b.insts = ni;
         bi = bi + 1;
@@ -682,9 +673,7 @@ pub fn native_synth_fntramps_w(funcs: Vec[IrFunc], targets: Vec[string], shapes:
       while bi < f.blocks.len() {
         let mut b = f.blocks.get(bi).get();
         let mut ni: Vec[Inst] = Vec.default();
-        let mut ii: usize = 0;
-        while ii < b.insts.len() {
-          let ins = b.insts.get(ii).get();
+        for ins in b.insts.items() {
           let mut keep = ins;
           match ins.op {
             IrOp.FnRef(nm) => {
@@ -703,7 +692,6 @@ pub fn native_synth_fntramps_w(funcs: Vec[IrFunc], targets: Vec[string], shapes:
             _ => {},
           }
           ni.push(keep);
-          ii = ii + 1;
         }
         b.insts = ni;
         bi = bi + 1;

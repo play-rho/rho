@@ -56,13 +56,10 @@ pub struct CapScan {
 // expression dies: the counting law never bends).
 // the capture table's entry for a name (closure bodies only)
 pub fn cap_lookup(lw: Lower, name: string) -> Option[CapEnt] {
-  let mut i: usize = 0;
-  while i < lw.caps.len() {
-    let ce = lw.caps.get(i).get();
+  for ce in lw.caps.items() {
     if ce.name == name {
       return Option.Some(ce);
     }
-    i = i + 1;
   }
   return Option.None;
 }
@@ -176,15 +173,12 @@ pub fn cap_widths(mut lw: Lower, t: Ty) -> Result[Vec[u32], string] {
     Result.Ok(oe) => {
       match oe {
         Option.Some(el) => {
-          let mut i: usize = 0;
-          while i < el.lanes.len() {
-            let lk = el.lanes.get(i).get();
+          for lk in el.lanes.items() {
             if lk == 1 || lk == 3 {
               out.push(8);
             } else {
               out.push(4);
             }
-            i = i + 1;
           }
           return Result.Ok(out);
         },
@@ -201,15 +195,12 @@ pub fn cap_widths(mut lw: Lower, t: Ty) -> Result[Vec[u32], string] {
       if lw.err != "" {
         return Result.Err(lw.err);
       }
-      let mut li: usize = 0;
-      while li < tl.len() {
-        let lk = tl.get(li).get();
+      for lk in tl.items() {
         if lk == 1 || lk == 3 {
           out.push(8);
         } else {
           out.push(4);
         }
-        li = li + 1;
       }
       return Result.Ok(out);
     },
@@ -391,9 +382,7 @@ pub fn cap_scan(mut lw: Lower, n: Node, mut st: CapScan) {
   }
   if k == NodeKind.Match {
     cap_scan_opt(mut lw, n.scrutinee, mut st);
-    let mut ai: usize = 0;
-    while ai < n.arms.len() {
-      let arm = n.arms.get(ai).get();
+    for arm in n.arms.items() {
       cs_push_scope(mut st);
       match arm.lhs {
         Option.Some(p) => {
@@ -404,7 +393,6 @@ pub fn cap_scan(mut lw: Lower, n: Node, mut st: CapScan) {
       cap_scan_opt(mut lw, arm.guard, mut st);
       cap_scan_opt(mut lw, arm.body, mut st);
       cs_pop_scope(mut st);
-      ai = ai + 1;
     }
     return;
   }
@@ -558,9 +546,7 @@ pub fn cap_relay_store(mut lw: Lower, boxr: u32, off: u32, cs: CapEnt) {
   match re {
     Option.Some(el) => {
       let mut bo: u32 = 0;
-      let mut li: usize = 0;
-      while li < el.lanes.len() {
-        let lk = el.lanes.get(li).get();
+      for lk in el.lanes.items() {
         let lt = ty_of_lane(lk);
         let lv = lw.f.emit(lw.cur, lt, IrOp.Load(lt, Val.Reg(lw.box_reg), cs.off + bo));
         let _ = lw.f.emit(lw.cur, lt, IrOp.Store(lt, Val.Reg(boxr), Val.Reg(lv), off + bo));
@@ -569,7 +555,6 @@ pub fn cap_relay_store(mut lw: Lower, boxr: u32, off: u32, cs: CapEnt) {
         } else {
           bo = bo + 4;
         }
-        li = li + 1;
       }
       return;
     },
@@ -584,9 +569,7 @@ pub fn cap_relay_store(mut lw: Lower, boxr: u32, off: u32, cs: CapEnt) {
             return;
           }
           let mut bo2: u32 = 0;
-          let mut li2: usize = 0;
-          while li2 < tl.len() {
-            let lk = tl.get(li2).get();
+          for lk in tl.items() {
             let lt3 = ty_of_lane(lk);
             let lv2 = lw.f.emit(lw.cur, lt3, IrOp.Load(lt3, Val.Reg(lw.box_reg), cs.off + bo2));
             let _ = lw.f.emit(lw.cur, lt3, IrOp.Store(lt3, Val.Reg(boxr), Val.Reg(lv2), off + bo2));
@@ -595,7 +578,6 @@ pub fn cap_relay_store(mut lw: Lower, boxr: u32, off: u32, cs: CapEnt) {
             } else {
               bo2 = bo2 + 4;
             }
-            li2 = li2 + 1;
           }
           return;
         },

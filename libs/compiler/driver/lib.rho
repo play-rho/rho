@@ -900,16 +900,13 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                       let mut f2 = m2.funcs.get(fi2).get();
                       f2.pub_name = false;
                       for mmod in ck.g.modules.items() {
-                        let mut di7: usize = 0;
-                        while di7 < mmod.pf.decls.len() {
-                          let dd2 = mmod.pf.decls.get(di7).get();
+                        for dd2 in mmod.pf.decls.items() {
                           if dd2.kind == NodeKind.Fn && dd2.owner == "" && dd2.gparams.len() == 0 && f2.name == mmod.path + "." + dd2.name {
                             f2.name = dd2.name;
                             if dd2.is_pub {
                               f2.pub_name = true;
                             }
                           }
-                          di7 = di7 + 1;
                         }
                       }
                       m2.funcs.set(fi2, f2);

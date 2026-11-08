@@ -211,12 +211,9 @@ pub fn clone_mono_node(n: Node, names: Vec[string], tys: []Ty) -> Node {
       tk = tk + 1;
     }
     let mut fs: Vec[Field] = Vec.default();
-    let mut fk: usize = 0;
-    while fk < vd.fields.len() {
-      let fl = vd.fields.get(fk).get();
+    for fl in vd.fields.items() {
       let fq = Field { name: fl.name, ty: ty_gsub(fl.ty, names, tys), line: 0, is_pub: fl.is_pub };
       fs.push(fq);
-      fk = fk + 1;
     }
     let vq = VariantDef { name: vd.name, form: vd.form, tuple_tys: tt, fields: fs, line: 0 };
     m.variants.push(vq);
@@ -552,13 +549,10 @@ pub fn home_of_fn(ck: Ck, f: Node) -> Module {
     }
   }
   for m in ck.g.modules.items() {
-    let mut dj: usize = 0;
-    while dj < m.pf.decls.len() {
-      let d2 = m.pf.decls.get(dj).get();
+    for d2 in m.pf.decls.items() {
       if d2.name == f.name && d2.owner == f.owner && d2.span.off == f.span.off {
         return m;
       }
-      dj = dj + 1;
     }
   }
   return ck.g.root;

@@ -500,13 +500,10 @@ pub fn impl_lane_candidates(ck: Ck, owner: string, name: string, np: usize) -> V
     let imps = impls_of_module(ck, ck.g.modules.get(mi).get());
     for im in imps.items() {
       if im.target == owner {
-        let mut ki: usize = 0;
-        while ki < im.methods.len() {
-          let mm = im.methods.get(ki).get();
+        for mm in im.methods.items() {
           if mm.name == name && mm.params.len() == np {
             out.push(FnSym { f: mm, home: im.home });
           }
-          ki = ki + 1;
         }
       }
     }

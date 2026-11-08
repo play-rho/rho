@@ -471,9 +471,7 @@ fn native_rc_elide(mut f: IrFunc, mac: i32) -> i64 {
           qi = qi + 1;
         }
       };
-      let mut ii: usize = 0;
-      while ii < b.insts.len() {
-        let ins = b.insts.get(ii).get();
+      for ins in b.insts.items() {
         if ins.dst as usize < nr {
           match ins.op {
             IrOp.BufLit(_) => {
@@ -523,7 +521,6 @@ fn native_rc_elide(mut f: IrFunc, mac: i32) -> i64 {
             immortal.set(ins.dst as usize, 3);
           }
         }
-        ii = ii + 1;
       }
     }
   };

@@ -809,15 +809,12 @@ test "N1.d2 CUT 3: the marks' stream remap — dst-identity through fold, the ze
               let mut dseq: Vec[i32] = Vec.default();
               {
                 let f0 = fs.get(0).get();
-                let mut bi: usize = 0;
-                while bi < f0.blocks.len() {
-                  let b0 = f0.blocks.get(bi).get();
+                for b0 in f0.blocks.items() {
                   let mut ii: usize = 0;
                   while ii < b0.insts.len() {
                     dseq.push(b0.insts.get(ii).get().dst as i32);
                     ii = ii + 1;
                   }
-                  bi = bi + 1;
                 }
               };
               // THE IDENTITY LAW: no edits — the marks ride whole
@@ -887,9 +884,7 @@ test "N1.d2 CUT 3: the marks' stream remap — dst-identity through fold, the ze
                   panic("check2: " + e5);
                 },
                 Result.Ok(ck2) => {
-                  let mut d2: usize = 0;
-                  while d2 < ck2.g.root.pf.decls.len() {
-                    let dd2 = ck2.g.root.pf.decls.get(d2).get();
+                  for dd2 in ck2.g.root.pf.decls.items() {
                     if dd2.kind == NodeKind.Fn && dd2.name == "main2" {
                       let ls2 = ir.assign_layouts(ck2);
                       let es2 = ir.assign_es(ck2);
@@ -938,7 +933,6 @@ test "N1.d2 CUT 3: the marks' stream remap — dst-identity through fold, the ze
                       }
                       return;
                     }
-                    d2 = d2 + 1;
                   }
                   panic("no main2");
                 },

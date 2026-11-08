@@ -867,9 +867,7 @@ pub fn inc_elay_digest(el: ELay) -> u64 {
 pub fn inc_inh_of(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbase: u32) -> Vec[IncInh] {
   let mut out: Vec[IncInh] = Vec.default();
   for f in fns.items() {
-    let mut bi: usize = 0;
-    while bi < f.blocks.len() {
-      let b = f.blocks.get(bi).get();
+    for b in f.blocks.items() {
       let mut ii: usize = 0;
       while ii < b.insts.len() {
         match b.insts.get(ii).get().op {
@@ -907,7 +905,6 @@ pub fn inc_inh_of(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbase: 
         }
         ii = ii + 1;
       }
-      bi = bi + 1;
     }
   }
   return out;
@@ -927,9 +924,7 @@ pub fn inc_inh_of(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbase: 
 pub fn inc_inh_check(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbase: u32, wds: Vec[WDelta], sds: Vec[SDelta], cds: Vec[CDelta], inh: Vec[IncInh]) -> string {
   let mut ri: usize = 0;
   for f in fns.items() {
-    let mut bi: usize = 0;
-    while bi < f.blocks.len() {
-      let b = f.blocks.get(bi).get();
+    for b in f.blocks.items() {
       let mut ii: usize = 0;
       while ii < b.insts.len() {
         let mut ins = b.insts.get(ii).get();
@@ -1144,7 +1139,6 @@ pub fn inc_inh_check(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbas
         }
         ii = ii + 1;
       }
-      bi = bi + 1;
     }
   }
   if ri != inh.len() {
@@ -1187,9 +1181,7 @@ pub fn inc_lits_of(fns: Vec[IrFunc]) -> Vec[Vec[string]] {
   let mut out: Vec[Vec[string]] = Vec.default();
   for f in fns.items() {
     let mut mine: Vec[string] = Vec.default();
-    let mut bi: usize = 0;
-    while bi < f.blocks.len() {
-      let b = f.blocks.get(bi).get();
+    for b in f.blocks.items() {
       let mut ii: usize = 0;
       while ii < b.insts.len() {
         match b.insts.get(ii).get().op {
@@ -1200,7 +1192,6 @@ pub fn inc_lits_of(fns: Vec[IrFunc]) -> Vec[Vec[string]] {
         }
         ii = ii + 1;
       }
-      bi = bi + 1;
     }
     out.push(mine);
   }
@@ -1287,9 +1278,7 @@ pub fn inc_eqidx_of(fns: Vec[IrFunc]) -> Vec[Vec[i32]] {
   let mut out: Vec[Vec[i32]] = Vec.default();
   for f in fns.items() {
     let mut mine: Vec[i32] = Vec.default();
-    let mut bi: usize = 0;
-    while bi < f.blocks.len() {
-      let b = f.blocks.get(bi).get();
+    for b in f.blocks.items() {
       let mut ii: usize = 0;
       while ii < b.insts.len() {
         match b.insts.get(ii).get().op {
@@ -1310,7 +1299,6 @@ pub fn inc_eqidx_of(fns: Vec[IrFunc]) -> Vec[Vec[i32]] {
         }
         ii = ii + 1;
       }
-      bi = bi + 1;
     }
     out.push(mine);
   }
@@ -1322,9 +1310,7 @@ pub fn inc_hsidx_of(fns: Vec[IrFunc]) -> Vec[Vec[i32]] {
   let mut out: Vec[Vec[i32]] = Vec.default();
   for f in fns.items() {
     let mut mine: Vec[i32] = Vec.default();
-    let mut bi: usize = 0;
-    while bi < f.blocks.len() {
-      let b = f.blocks.get(bi).get();
+    for b in f.blocks.items() {
       let mut ii: usize = 0;
       while ii < b.insts.len() {
         match b.insts.get(ii).get().op {
@@ -1345,7 +1331,6 @@ pub fn inc_hsidx_of(fns: Vec[IrFunc]) -> Vec[Vec[i32]] {
         }
         ii = ii + 1;
       }
-      bi = bi + 1;
     }
     out.push(mine);
   }
@@ -1386,9 +1371,7 @@ pub fn inc_edges_of(fns: Vec[IrFunc]) -> Vec[IncEdges] {
   let mut out: Vec[IncEdges] = Vec.default();
   for f in fns.items() {
     let mut mine: Vec[string] = Vec.default();
-    let mut bi: usize = 0;
-    while bi < f.blocks.len() {
-      let b = f.blocks.get(bi).get();
+    for b in f.blocks.items() {
       let mut ii: usize = 0;
       while ii < b.insts.len() {
         match b.insts.get(ii).get().op {
@@ -1405,7 +1388,6 @@ pub fn inc_edges_of(fns: Vec[IrFunc]) -> Vec[IncEdges] {
         }
         ii = ii + 1;
       }
-      bi = bi + 1;
     }
     out.push(IncEdges { fname: f.name, edges: mine });
   }

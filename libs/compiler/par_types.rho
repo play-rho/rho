@@ -289,13 +289,10 @@ pub fn inc_src_extent(it: ParItem, srclen: usize) -> usize {
   if it.d.owner != "" {
     for nd2 in it.m.pf.decls.items() {
       if nd2.kind == NodeKind.ImplDecl && nd2.target == it.d.owner {
-        let mut ki: usize = 0;
-        while ki < nd2.methods.len() {
-          let mm = nd2.methods.get(ki).get();
+        for mm in nd2.methods.items() {
           if mm.span.off > it.d.span.off && mm.span.off as usize < end {
             end = mm.span.off as usize;
           }
-          ki = ki + 1;
         }
       }
     }

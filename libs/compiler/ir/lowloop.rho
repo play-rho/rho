@@ -29,9 +29,7 @@ pub fn carried_names2(lw: Lower, bodies: Vec[Node]) -> Vec[string] {
     i = i + 1;
   }
   let mut out: Vec[string] = Vec.default();
-  let mut j: usize = 0;
-  while j < all.len() {
-    let nm = all.get(j).get();
+  for nm in all.items() {
     match lookup_bind(lw, nm) {
       Option.Some(b) => {
         if b.name != "" {
@@ -40,16 +38,13 @@ pub fn carried_names2(lw: Lower, bodies: Vec[Node]) -> Vec[string] {
       },
       Option.None => {},
     }
-    j = j + 1;
   }
   return out;
 }
 // one join param per carried name (rows for enums), regs returned
 pub fn carry_params(mut lw: Lower, join: u32, carried: Vec[string]) -> Vec[u32] {
   let mut regs: Vec[u32] = Vec.default();
-  let mut i: usize = 0;
-  while i < carried.len() {
-    let nm = carried.get(i).get();
+  for nm in carried.items() {
     match lookup_bind(lw, nm) {
       Option.Some(b) => {
         match row_lanes_of(lw.ck, lw.ls, mut lw.es, b.ty) {
@@ -75,7 +70,6 @@ pub fn carry_params(mut lw: Lower, join: u32, carried: Vec[string]) -> Vec[u32] 
         regs.push(0);
       },
     }
-    i = i + 1;
   }
   return regs;
 }
@@ -101,16 +95,13 @@ pub fn carried_names(lw: Lower, body: Node) -> Vec[string] {
   let mut names: Vec[string] = Vec.default();
   collect_assigned(mut names, body);
   let mut out: Vec[string] = Vec.default();
-  let mut i: usize = 0;
-  while i < names.len() {
-    let name = names.get(i).get();
+  for name in names.items() {
     match lookup_bind(lw, name) {
       Option.Some(_) => {
         out.push(name);
       },
       Option.None => {},
     }
-    i = i + 1;
   }
   return out;
 }
@@ -140,9 +131,7 @@ pub fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
   // header params rebind the carried names for the body; the exit
   // params wait in the ctx for the loop's end
   let mut exit_regs: Vec[u32] = Vec.default();
-  let mut bi: usize = 0;
-  while bi < carried.len() {
-    let name = carried.get(bi).get();
+  for name in carried.items() {
     match lookup_bind(lw, name) {
       Option.Some(b) => {
         // an enum- or buffer-typed carried var rides as a ROW param
@@ -170,7 +159,6 @@ pub fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
       },
       Option.None => {},
     }
-    bi = bi + 1;
   }
   return LoopCtx { header: header, exit: exit, carried: carried, exit_regs: exit_regs, label: label, scope_idx: -1, nbreaks: 0, stack_idx: lw.nloops };
 }

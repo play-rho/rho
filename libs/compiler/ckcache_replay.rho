@@ -588,13 +588,10 @@ fn find_decl_by_key(m: Module, k: GiKey) -> Option[Node] {
       return Option.Some(d);
     }
     if d.kind == NodeKind.ImplDecl {
-      let mut mi: usize = 0;
-      while mi < d.methods.len() {
-        let mf = d.methods.get(mi).get();
+      for mf in d.methods.items() {
         if mf.name == k.name && mf.owner == k.owner && format("{}", mf.span.off) == k.off {
           return Option.Some(mf);
         }
-        mi = mi + 1;
       }
     }
   }
@@ -845,13 +842,10 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
       // the registry probe (the dedupe law's own shape)
       let mut seated = false;
       {
-        let mut j: usize = 0;
-        while j < ck.ginsts.len() {
-          let gi = ck.ginsts.get(j).get();
+        for gi in ck.ginsts.items() {
           if gi.f.name == k.name && gi.f.owner == k.owner && gi.home.path == k.home && gi.f.span.off == koff && targs_same(gi.targs, g.targs) {
             seated = true;
           }
-          j = j + 1;
         }
       };
       // THE GINST REBIND (C-3): a row records an ENCOUNTER — the
@@ -868,13 +862,10 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
       // the encounter stands
       if seated {
         {
-          let mut j3: usize = 0;
-          while j3 < ck.ginsts.len() {
-            let gi2 = ck.ginsts.get(j3).get();
+          for gi2 in ck.ginsts.items() {
             if gi2.f.name == k.name && gi2.f.owner == k.owner && gi2.home.path == k.home && gi2.f.span.off == koff && targs_same(gi2.targs, g.targs) {
               clones.push(gi2.clone);
             }
-            j3 = j3 + 1;
           }
         }
       } else {
@@ -973,16 +964,13 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
           }
         }
         if d.kind == NodeKind.ImplDecl {
-          let mut k: usize = 0;
-          while k < d.methods.len() {
-            let mf = d.methods.get(k).get();
+          for mf in d.methods.items() {
             match mf.body {
               Option.Some(b) => {
                 stamp_rows(mut b, rec.nodes, rows_of_decl(rec.nodes, mf.name), mut applied, mut undo);
               },
               Option.None => {},
             }
-            k = k + 1;
           }
         }
         if d.kind == NodeKind.TestDecl {
@@ -1026,13 +1014,10 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
     for ts in rec.tests.items() {
       let mut found: Option[Node] = Option.None;
       {
-        let mut di: usize = 0;
-        while di < m.pf.decls.len() {
-          let d = m.pf.decls.get(di).get();
+        for d in m.pf.decls.items() {
           if d.kind == NodeKind.TestDecl && d.span.off == ts.off {
             found = Option.Some(d);
           }
-          di = di + 1;
         }
       };
       match found {

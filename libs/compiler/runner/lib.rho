@@ -273,9 +273,7 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
           // file; malformed is carried per-row — the case refuses,
           // the run survives)
           let block_fuel = fuel_pin_of(src);
-          let mut i: usize = 0;
-          while i < b.test_exports.len() {
-            let ex = b.test_exports.get(i).get();
+          for ex in b.test_exports.items() {
             let mut nm = ex;
             if starts_with(nm, "test$") {
               nm = drop(nm, 5);
@@ -293,7 +291,6 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
               // runs once per file, the pin riding every row)
               rows.push(Row { disp: disp, key: ex, modi: my as i32, is_file: false, fuel: block_fuel });
             }
-            i = i + 1;
           }
         }
       }
@@ -334,9 +331,7 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
   let mut text = "";
   let mut passed = 0;
   let mut total = 0;
-  let mut k: usize = 0;
-  while k < order.len() {
-    let row = order.get(k).get();
+  for row in order.items() {
     total = total + 1;
     let verdict = if row.is_file {
       run_file_case(row.key, row.fuel)
@@ -349,7 +344,6 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
     } else {
       text = text + "FAIL " + row.disp + ": " + verdict.why + "\n";
     }
-    k = k + 1;
   }
   text = text + format("{}/{} passed\n", passed as i64, total as i64);
   return Result.Ok(RunReport { text: text, passed: passed, total: total });
@@ -506,9 +500,7 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
     },
   }
   let mut h = Headers { out_lines: Vec.default(), err_lines: Vec.default(), expects: Vec.default(), set_names: Vec.default(), set_vals: Vec.default(), final_lines: Vec.default(), exit_code: 0, concurrent: false, conc_wasi: false, probe_heap: false, fuel: 0 };
-  let mut i: usize = 0;
-  while i < comments.len() {
-    let text = comments.get(i).get();
+  for text in comments.items() {
     let v_out = header_value(text, "// out:");
     if v_out != "<none>" {
       h.out_lines.push(v_out);
@@ -576,7 +568,6 @@ pub fn collect_headers(path: string) -> Result[Headers, string] {
         }
       }
     }
-    i = i + 1;
   }
   // the combination law (§12): a must-fail fixture never runs, so
   // the concurrent run protocol has nothing to say about it

@@ -540,9 +540,7 @@ pub fn native_synth_eqsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string],
           }
         };
         if found2 {
-          let mut mi2: usize = 0;
-          while mi2 < mine.len() {
-            let ix2 = mine.get(mi2).get();
+          for ix2 in mine.items() {
             let mut seen2 = false;
             let mut si2: usize = 0;
             while si2 < idxs.len() {
@@ -554,7 +552,6 @@ pub fn native_synth_eqsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string],
             if !seen2 {
               idxs.push(ix2);
             }
-            mi2 = mi2 + 1;
           }
         }
       } else {
@@ -1000,9 +997,7 @@ pub fn native_synth_hashsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string
           }
         };
         if found2 {
-          let mut mi2: usize = 0;
-          while mi2 < mine.len() {
-            let ix2 = mine.get(mi2).get();
+          for ix2 in mine.items() {
             let mut seen2 = false;
             let mut si2: usize = 0;
             while si2 < idxs.len() {
@@ -1014,7 +1009,6 @@ pub fn native_synth_hashsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string
             if !seen2 {
               idxs.push(ix2);
             }
-            mi2 = mi2 + 1;
           }
         }
       } else {
@@ -1067,9 +1061,7 @@ pub fn native_synth_walkers_collect(funcs: Vec[IrFunc], mut ids: Vec[u32], mut s
   // pointer, the walker ids continue the struct band)
   {
     for f in funcs.items() {
-      let mut bi: usize = 0;
-      while bi < f.blocks.len() {
-        let b = f.blocks.get(bi).get();
+      for b in f.blocks.items() {
         let mut ii: usize = 0;
         while ii < b.insts.len() {
           match b.insts.get(ii).get().op {
@@ -1103,7 +1095,6 @@ pub fn native_synth_walkers_collect(funcs: Vec[IrFunc], mut ids: Vec[u32], mut s
           }
           ii = ii + 1;
         }
-        bi = bi + 1;
       }
     }
   }

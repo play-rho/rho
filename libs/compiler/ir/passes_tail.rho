@@ -368,9 +368,7 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
   // classify: every use of every candidate (or its aliases), across
   // the whole fn
   for b in nf.blocks.items() {
-    let mut ii: usize = 0;
-    while ii < b.insts.len() {
-      let ins = b.insts.get(ii).get();
+    for ins in b.insts.items() {
       let mut ci: usize = 0;
       while ci < cands.len() {
         let r = cands.get(ci).get();
@@ -461,7 +459,6 @@ pub fn escape_func(f: IrFunc) -> IrFunc {
         }
         ci = ci + 1;
       }
-      ii = ii + 1;
     }
     // the terminator mentioning a candidate rejects it
     let mut ci2: usize = 0;

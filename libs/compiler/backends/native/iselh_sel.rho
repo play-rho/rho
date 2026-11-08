@@ -641,9 +641,7 @@ pub fn sel_store_back(mut sel: Sel, mut a: Asm, dst: u32, live: string) {
 pub fn isel_use_counts(f: IrFunc) -> Vec[i32] {
   let mut out = make([]i32, f.next_reg as i32, 0);
   for b in f.blocks.items() {
-    let mut ii: usize = 0;
-    while ii < b.insts.len() {
-      let ins = b.insts.get(ii).get();
+    for ins in b.insts.items() {
       match ins.op {
         IrOp.Bin(_, x, y) => {
           match x {
@@ -687,7 +685,6 @@ pub fn isel_use_counts(f: IrFunc) -> Vec[i32] {
         },
         _ => {},
       }
-      ii = ii + 1;
     }
     match b.term {
       Term.Ret(v) => {

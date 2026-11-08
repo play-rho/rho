@@ -521,9 +521,7 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
               let mut kfirst = "";
               {
                 for f3 in ordered.items() {
-                  let mut bi4: usize = 0;
-                  while bi4 < f3.blocks.len() {
-                    let b4 = f3.blocks.get(bi4).get();
+                  for b4 in f3.blocks.items() {
                     let mut ii4: usize = 0;
                     while ii4 < b4.insts.len() {
                       match b4.insts.get(ii4).get().op {
@@ -539,7 +537,6 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                       }
                       ii4 = ii4 + 1;
                     }
-                    bi4 = bi4 + 1;
                   }
                 }
               };
@@ -676,9 +673,7 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                 // consumer — the rewritten calls name the family)
                 let mut wants_statics = false;
                 for f4 in ordered.items() {
-                  let mut bi5: usize = 0;
-                  while bi5 < f4.blocks.len() {
-                    let b5 = f4.blocks.get(bi5).get();
+                  for b5 in f4.blocks.items() {
                     let mut ii5: usize = 0;
                     while ii5 < b5.insts.len() {
                       match b5.insts.get(ii5).get().op {
@@ -748,7 +743,6 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                       }
                       ii5 = ii5 + 1;
                     }
-                    bi5 = bi5 + 1;
                   }
                 }
                 if wants_nprint {
@@ -1384,9 +1378,7 @@ pub fn dump_ir(path: string, after: string) -> string {
               let es = ir.assign_es(ck);
               let mut out = "";
               for m in ck.g.modules.items() {
-                let mut di: usize = 0;
-                while di < m.pf.decls.len() {
-                  let d = m.pf.decls.get(di).get();
+                for d in m.pf.decls.items() {
                   if d.kind == NodeKind.Fn {
                     match ir.lower_fn(ck, ls, es, m, d) {
                       Result.Err(e) => {
@@ -1421,7 +1413,6 @@ pub fn dump_ir(path: string, after: string) -> string {
                       },
                     }
                   }
-                  di = di + 1;
                 }
               }
               return out;
@@ -1504,11 +1495,8 @@ fn join_dwarf(syms: Vec[NativeSym], lines: Vec[FnLines], fm: Vec[FnMarks], toff:
     if found && file != "" && lrow.notes.len() > 0 {
       let mut notes: Vec[LineNote] = Vec.default();
       {
-        let mut ni: usize = 0;
-        while ni < lrow.notes.len() {
-          let n = lrow.notes.get(ni).get();
+        for n in lrow.notes.items() {
           notes.push(LineNote { off: n.off - start, line: n.line });
-          ni = ni + 1;
         }
       };
       out.push(DwarfFn { addr: (start + toff) as i64, file: file, notes: notes });

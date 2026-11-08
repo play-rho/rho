@@ -81,13 +81,10 @@ pub fn collect_assigned(mut names: Vec[string], n: Node) {
     collect_assigned(mut names, n.fpats.get(fpi).get());
     fpi = fpi + 1;
   }
-  let mut ai: usize = 0;
-  while ai < n.arms.len() {
-    let arm = n.arms.get(ai).get();
+  for arm in n.arms.items() {
     walk_opt_child(mut names, arm.lhs);
     walk_opt_child(mut names, arm.guard);
     walk_opt_child(mut names, arm.body);
-    ai = ai + 1;
   }
 }
 pub fn walk_opt_child(mut names: Vec[string], o: Option[Node]) {
@@ -219,29 +216,23 @@ pub fn fn_value_ref(lw: Lower, name: string) -> Option[string] {
 // a static visible from the current module (module-private state,
 // H1.20 slice 6): the ir key is home.name
 pub fn static_of(lw: Lower, name: string) -> Option[string] {
-  let mut i: usize = 0;
-  while i < lw.ck.statics.len() {
-    let st = lw.ck.statics.get(i).get();
+  for st in lw.ck.statics.items() {
     if st.name == name {
       if st.home.path == lw.ck.cur_mod.path {
         return Option.Some(st.home.path + "." + st.name);
       }
     }
-    i = i + 1;
   }
   return Option.None;
 }
 // the static's declared type (for the read row / store lanes)
 pub fn static_ty_of(lw: Lower, name: string) -> Option[Ty] {
-  let mut i: usize = 0;
-  while i < lw.ck.statics.len() {
-    let st = lw.ck.statics.get(i).get();
+  for st in lw.ck.statics.items() {
     if st.name == name {
       if st.home.path == lw.ck.cur_mod.path {
         return Option.Some(st.ty);
       }
     }
-    i = i + 1;
   }
   return Option.None;
 }

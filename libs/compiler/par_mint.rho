@@ -351,11 +351,8 @@ pub fn inc_cal_map(ck: Ck) -> Vec[CalEnt] {
         out.push(CalEnt { name: ir_fn_name(m, d), sig: render(fn_type_of(d)) });
       }
       if d.kind == NodeKind.ImplDecl {
-        let mut ki: usize = 0;
-        while ki < d.methods.len() {
-          let mm = d.methods.get(ki).get();
+        for mm in d.methods.items() {
           out.push(CalEnt { name: ir_fn_name(m, mm), sig: render(fn_type_of(mm)) });
-          ki = ki + 1;
         }
       }
     }
@@ -450,9 +447,7 @@ pub fn inc_cal_rows(fns: Vec[IrFunc], cmap: Vec[CalEnt]) -> Vec[IncCal] {
   let mut cal: Vec[IncCal] = Vec.default();
   {
     for f in fns.items() {
-      let mut bi: usize = 0;
-      while bi < f.blocks.len() {
-        let b = f.blocks.get(bi).get();
+      for b in f.blocks.items() {
         let mut ii: usize = 0;
         while ii < b.insts.len() {
           match b.insts.get(ii).get().op {
@@ -469,7 +464,6 @@ pub fn inc_cal_rows(fns: Vec[IrFunc], cmap: Vec[CalEnt]) -> Vec[IncCal] {
           }
           ii = ii + 1;
         }
-        bi = bi + 1;
       }
     }
   };
@@ -551,9 +545,7 @@ pub fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Ve
   // the literal-list digest: the BufLit strings in walk order
   let mut lb: Vec[u8] = Vec.default();
   for f2 in fns.items() {
-    let mut bi: usize = 0;
-    while bi < f2.blocks.len() {
-      let b2 = f2.blocks.get(bi).get();
+    for b2 in f2.blocks.items() {
       let mut ii: usize = 0;
       while ii < b2.insts.len() {
         match b2.insts.get(ii).get().op {
@@ -564,7 +556,6 @@ pub fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Ve
         }
         ii = ii + 1;
       }
-      bi = bi + 1;
     }
   }
   let lv = lb.items();
@@ -648,16 +639,13 @@ pub fn inc_manifest_body(park: i32, warm: u64, fin: u64, coarse: u64, rows: Vec[
       fi6 = fi6 + 1;
     }
     ser_u32(mut body, r.lits.len() as u32);
-    let mut li6: usize = 0;
-    while li6 < r.lits.len() {
-      let l6 = r.lits.get(li6).get();
+    for l6 in r.lits.items() {
       ser_u32(mut body, l6.len() as u32);
       let mut lj6: usize = 0;
       while lj6 < l6.len() {
         ser_str(mut body, l6.get(lj6).get());
         lj6 = lj6 + 1;
       }
-      li6 = li6 + 1;
     }
     ser_u32(mut body, r.flags.len() as u32);
     let mut gi6: usize = 0;
@@ -666,28 +654,22 @@ pub fn inc_manifest_body(park: i32, warm: u64, fin: u64, coarse: u64, rows: Vec[
       gi6 = gi6 + 1;
     }
     ser_u32(mut body, r.eqs.len() as u32);
-    let mut gi8: usize = 0;
-    while gi8 < r.eqs.len() {
-      let e8 = r.eqs.get(gi8).get();
+    for e8 in r.eqs.items() {
       ser_u32(mut body, e8.len() as u32);
       let mut gj8: usize = 0;
       while gj8 < e8.len() {
         ser_i32(mut body, e8.get(gj8).get());
         gj8 = gj8 + 1;
       }
-      gi8 = gi8 + 1;
     }
     ser_u32(mut body, r.hsh.len() as u32);
-    let mut gi9: usize = 0;
-    while gi9 < r.hsh.len() {
-      let h9 = r.hsh.get(gi9).get();
+    for h9 in r.hsh.items() {
       ser_u32(mut body, h9.len() as u32);
       let mut gj9: usize = 0;
       while gj9 < h9.len() {
         ser_i32(mut body, h9.get(gj9).get());
         gj9 = gj9 + 1;
       }
-      gi9 = gi9 + 1;
     }
     ser_u32(mut body, r.ordn);
     ser_u32(mut body, r.edges.len() as u32);

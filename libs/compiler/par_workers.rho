@@ -790,9 +790,7 @@ pub fn par_iprobe_worker(k: i32, park: i32, ordered: Vec[IrFunc], rowfd: Vec[u64
 pub fn par_items(ck: Ck) -> Vec[ParItem] {
   let mut items: Vec[ParItem] = Vec.default();
   for m in ck.g.modules.items() {
-    let mut di: usize = 0;
-    while di < m.pf.decls.len() {
-      let d = m.pf.decls.get(di).get();
+    for d in m.pf.decls.items() {
       if d.kind == NodeKind.Fn {
         if d.gparams.len() == 0 {
           let mut skip = false;
@@ -821,7 +819,6 @@ pub fn par_items(ck: Ck) -> Vec[ParItem] {
           ki = ki + 1;
         }
       }
-      di = di + 1;
     }
   }
   let pm = ck.prelude;

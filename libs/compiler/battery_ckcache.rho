@@ -1533,9 +1533,7 @@ test "ckcache: C-3 the ginst rebind — a minter that stops minting never false-
           si = si + 1;
         }
       };
-      let mut gi: usize = 0;
-      while gi < rec.ginsts.len() {
-        let g = rec.ginsts.get(gi).get();
+      for g in rec.ginsts.items() {
         let mut is_get = false;
         {
           let mut si2: usize = 0;
@@ -1552,7 +1550,6 @@ test "ckcache: C-3 the ginst rebind — a minter that stops minting never false-
         if is_get && is_dep && !g.mint {
           dep_inherits = true;
         }
-        gi = gi + 1;
       }
     }
     if !main_mints || !dep_inherits {
@@ -1648,9 +1645,7 @@ test "ckcache: C-3 the ginst rebind, reversed — an earlier cold module's mint 
           si = si + 1;
         }
       };
-      let mut gi: usize = 0;
-      while gi < rec.ginsts.len() {
-        let g = rec.ginsts.get(gi).get();
+      for g in rec.ginsts.items() {
         let mut is_get = false;
         {
           let mut si2: usize = 0;
@@ -1664,7 +1659,6 @@ test "ckcache: C-3 the ginst rebind, reversed — an earlier cold module's mint 
         if is_get && is_dep && g.mint {
           dep_mints = true;
         }
-        gi = gi + 1;
       }
     }
     if !dep_mints {

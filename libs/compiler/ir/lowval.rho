@@ -544,9 +544,7 @@ pub fn low_closure[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc
     }
     let mut wtys: Vec[Ty] = Vec.default();
     let mut woffs: Vec[u32] = Vec.default();
-    let mut wi2: usize = 0;
-    while wi2 < caps.len() {
-      let ce2 = caps.get(wi2).get();
+    for ce2 in caps.items() {
       // the S1.3 conversion's walker-family join: a captured
       // managed-payload enum rides the closure box's walker (the
       // copy-in retained at cap_store; the box's death releases
@@ -564,7 +562,6 @@ pub fn low_closure[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc
         wtys.push(ce2.ty);
         woffs.push(ce2.off);
       }
-      wi2 = wi2 + 1;
     }
     let wacts = walk_acts_for(lw.ck, mut lw.ls, lw.ck.cur_mod, wtys, woffs);
     if reuse == 0 {
@@ -677,15 +674,10 @@ pub fn low_closure_fn[WC: LowExprCore](mut lw: Lower, e: Node, fname: string, ca
   let boxp = lw2.f.param(IrTy.Ref);
   lw2.f.blocks.get(0).get().params.push(IrParam { reg: boxp, ty: IrTy.Ref });
   lw2.box_reg = boxp;
-  let mut cci: usize = 0;
-  while cci < caps.len() {
-    let ce = caps.get(cci).get();
+  for ce in caps.items() {
     lw2.ck.locals.push(Local { name: ce.name, ty: ce.ty, is_mut: false, consumed: false });
-    cci = cci + 1;
   }
-  let mut pi: usize = 0;
-  while pi < e.params.len() {
-    let pr = e.params.get(pi).get();
+  for pr in e.params.items() {
     let mut t = Ty.Err;
     match pr.ty {
       Option.Some(a) => {
@@ -717,7 +709,6 @@ pub fn low_closure_fn[WC: LowExprCore](mut lw: Lower, e: Node, fname: string, ca
       },
     }
     lw2.ck.locals.push(Local { name: pr.name, ty: t, is_mut: pr.is_mut, consumed: false });
-    pi = pi + 1;
   }
   match e.body {
     Option.Some(b) => {

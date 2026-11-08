@@ -121,9 +121,7 @@ pub fn gen_module(mut funcs: Vec[IrFunc], ls: Layouts) -> Result[WModule, string
 fn scan_ext_imports(funcs: Vec[IrFunc]) -> Vec[string] {
   let mut out: Vec[string] = Vec.default();
   for f in funcs.items() {
-    let mut bi: usize = 0;
-    while bi < f.blocks.len() {
-      let blk = f.blocks.get(bi).get();
+    for blk in f.blocks.items() {
       let mut ii: usize = 0;
       while ii < blk.insts.len() {
         let ins = blk.insts.get(ii).get();
@@ -147,7 +145,6 @@ fn scan_ext_imports(funcs: Vec[IrFunc]) -> Vec[string] {
         }
         ii = ii + 1;
       }
-      bi = bi + 1;
     }
   }
   return out;
