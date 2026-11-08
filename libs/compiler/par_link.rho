@@ -42,6 +42,7 @@ use backends.native.NativeSym;
 use backends.native.macho_static_syms;
 use backends.native.elf_static_syms;
 use backends.native.entry_stub_arm64_mac;
+use backends.native.entry_stub_arm64_mac_env;
 use backends.native.WalkerSlot;
 use backends.wasm.write;
 use std.wasm;
@@ -224,7 +225,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
             match b8.insts.get(ii8).get().op {
               IrOp.Call(tn8, _) => {
                 if len(tn8) as i32 >= 2 && tn8[0] == 107 && tn8[1] == 46 {
-                  if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.rn_norm" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.wretain" && tn8 != "k.weak_get" && tn8 != "k.wrelease" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.fork" && tn8 != "k.getpid" && tn8 != "k.pipe" && tn8 != "k.wait" && tn8 != "k.exit" && tn8 != "k.exec" && tn8 != "k.waitpid" && tn8 != "k.chmod" && tn8 != "k.mkdir" && tn8 != "k.unlink" && tn8 != "k.open_dir" && tn8 != "k.getdents" && tn8 != "k.slice_copy" && bad == "" {
+                  if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.rn_norm" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.wretain" && tn8 != "k.weak_get" && tn8 != "k.wrelease" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.fork" && tn8 != "k.getpid" && tn8 != "k.pipe" && tn8 != "k.wait" && tn8 != "k.exit" && tn8 != "k.exec" && tn8 != "k.waitpid" && tn8 != "k.chmod" && tn8 != "k.mkdir" && tn8 != "k.unlink" && tn8 != "k.open_dir" && tn8 != "k.getdents" && tn8 != "k.env_sizes" && tn8 != "k.env_get" && tn8 != "k.slice_copy" && bad == "" {
                     bad = tn8;
                   }
                 }
@@ -590,7 +591,24 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
         return Result.Err("native: " + e);
       },
       Result.Ok(code0) => {
-        match entry_stub_arm64_mac(code0) {
+        // THE NATIVE ENV SEAT: the capture stub rides the want —
+        // the rt names carry it (the link-side fold of the same
+        // scan the driver runs)
+        let mut wants_env2 = false;
+        {
+          let mut ei2: usize = 0;
+          while ei2 < rt.len() {
+            if rt.get(ei2).get() == "k.env_sizes" {
+              wants_env2 = true;
+            }
+            ei2 = ei2 + 1;
+          }
+        };
+        match entry_stub_arm64_mac_env(code0, if wants_env2 {
+          1
+        } else {
+          0
+        }) {
           Result.Err(e2) => {
             return Result.Err("stub: " + e2);
           },

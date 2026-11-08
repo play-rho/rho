@@ -284,9 +284,48 @@ for tgt in native-mac-arm64 native-amd64 native-arm64; do
         || { rm -rf "$FST"; fail "envshim artifact missing: $tgt"; }
 done
 chmod +x "$FST/tests/ir/native105.mac-arm64"
-got=$( cap 30 "$FST/tests/ir/native105.mac-arm64" 2>/dev/null )
+# THE NATIVE ENV SEAT (2026-11-09): mac answers the REAL env now
+# — the exec rides env -i so the empty block prints the shim's
+# own line (the parity law's stronger form: the real seat's
+# empty answer == the shim's line, byte for byte)
+got=$( cap 30 env -i "$FST/tests/ir/native105.mac-arm64" 2>/dev/null )
 [ "$got" = "args 0 environ 0" ] \
     || { rm -rf "$FST"; fail "envshim exec drift: '$got'"; }
+rm -rf "$FST"
+
+# ---- 2p: the native env seat E2E (the RHO_FUEL lever's lane) ----------------------------
+# native113 is THE NATIVE ENV SEAT's fixture: the entry stub
+# captures envp at LC_MAIN (x19 across the mmap, stored into the
+# guard-band cell [x27+0x7EFFFF8]) and the k.env_sizes/k.env_get
+# leaves walk it — std.process.environ answers the REAL process
+# environment on the mac road. Two deterministic execs: 'env -i'
+# prints the shim-parity line ('n=0 fuel=none'), and
+# 'env -i RHO_FUEL=68719476736' prints 'n=1 fuel=68719476736' —
+# the exact lane the runner's case_fuel_of reads (the operator's
+# fuel lever, live on the native child road). The wasm road's
+# RUN is host-dependent and pinned nowhere; the ELF roads keep
+# the empty shim (build-only here)
+leg "2p" "native env seat E2E: environ answers the real process (native113)"
+FST=$(mktemp -d /tmp/gate-envseat.XXXXXX) || fail "mktemp envseat"
+mkdir -p "$FST/build" "$FST/tests/ir"
+cp -r std "$FST"/ || { rm -rf "$FST"; fail "envseat std copy"; }
+cp tests/ir/native113.rho "$FST/tests/ir/" || { rm -rf "$FST"; fail "envseat fixture copy"; }
+cap 90 ./build/rho build libs/compiler/zz_selfcli.rho -g -o "$FST/mod.wasm" \
+    || { rm -rf "$FST"; fail "envseat module build"; }
+for tgt in native-mac-arm64 native-amd64 native-arm64; do
+    printf 'build\ntests/ir/native113.rho\nTARGET:%s\n' "$tgt" > "$FST/build/selfcli.txt"
+    ( cd "$FST" && cap 300 wasmtime run --dir . mod.wasm >/dev/null 2>&1 ) \
+        || { rm -rf "$FST"; fail "envseat build: $tgt"; }
+    [ -s "$FST/tests/ir/native113.${tgt#native-}" ] \
+        || { rm -rf "$FST"; fail "envseat artifact missing: $tgt"; }
+done
+chmod +x "$FST/tests/ir/native113.mac-arm64"
+got=$( cap 30 env -i "$FST/tests/ir/native113.mac-arm64" 2>/dev/null )
+[ "$got" = "n=0 fuel=none" ] \
+    || { rm -rf "$FST"; fail "envseat empty-env drift: '$got'"; }
+got2=$( cap 30 env -i RHO_FUEL=68719476736 "$FST/tests/ir/native113.mac-arm64" 2>/dev/null )
+[ "$got2" = "n=1 fuel=68719476736" ] \
+    || { rm -rf "$FST"; fail "envseat fuel drift: '$got2'"; }
 rm -rf "$FST"
 
 # ---- 2l: the native readdir seat E2E (session 136) ---------------------------------------

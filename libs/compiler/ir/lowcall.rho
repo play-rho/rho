@@ -1382,6 +1382,35 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
   // raw_list returns the empty Vec without ever calling the get
   // twin, and both get twins seat the same answer for any direct
   // caller. The extern bodies never lower native-side
+  // THE NATIVE ENV SEAT's lowering (the RHO_FUEL lever's row):
+  // mac-arm64 (road 3) seats the two anchors at the kernel —
+  // k.env_sizes/k.env_get read THE ENVP CELL (the entry stub's
+  // capture, [x27+0x7EFFFF8]); the args stay the empty shim and
+  // the ELF roads keep the empty shim whole (the block below —
+  // the refusal-by-value law, their live seat rides the pending
+  // linux box)
+  if name == "native_env_sizes" || name == "native_env_get" {
+    if lw.native {
+      if lw.ck.road == 3 && e.args.len() == 2 {
+        let eva0 = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(Ty.I32));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        let eva1 = wc.low_expr_w(mut lw, e.args.get(1).get(), Option.Some(Ty.I32));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        let ea0m = materialize(mut lw, eva0, IrTy.I32);
+        let ea1m = materialize(mut lw, eva1, IrTy.I32);
+        let callee = if name == "native_env_sizes" {
+          "k.env_sizes"
+        } else {
+          "k.env_get"
+        };
+        return Val.Reg(lw.f.emit(lw.cur, IrTy.I64, IrOp.Call(callee, vec2(Val.Reg(ea0m), Val.Reg(ea1m)))));
+      }
+    }
+  }
   if name == "native_env_sizes" || name == "native_arg_sizes" || name == "native_env_get" || name == "native_arg_get" {
     if lw.native {
       if e.args.len() == 2 {

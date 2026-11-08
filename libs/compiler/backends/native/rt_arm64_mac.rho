@@ -1498,6 +1498,27 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     emit_unlink_arm64(mut a, exec_row_arm64(1));
     return Result.Ok(0);
   }
+  // THE NATIVE ENV SEAT (the RHO_FUEL lever's mac lane, the
+  // registered row landed): the two leaves read THE ENVP CELL —
+  // the entry stub's capture at [x27+0x7EFFFF8] (the guard
+  // band's top-8; 0 = the wants_env-0 image, which never links
+  // these). The protocol is the preview1 twin's: sizes writes
+  // (count, bytes) at the two x27-relative offsets; get writes
+  // the u32 offset lane per entry and copies the NUL-terminated
+  // "K=V" strings into the buffer — std.process's raw_list walks
+  // the buf NUL-separated (the ptrs lane is protocol honesty).
+  // LEAVES (no BL): x0..x6, x9..x14 scratch; the answer rides
+  // x0 = 0 (errno-free). The ELF roads keep the empty shim (the
+  // refusal-by-value law; their live seat rides the pending
+  // linux box)
+  if name == "k.env_sizes" {
+    emit_env_sizes_arm64_mac(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.env_get" {
+    emit_env_get_arm64_mac(mut a);
+    return Result.Ok(0);
+  }
   if name == "k.slice_copy" {
     // N1.1f cut 5: the seat-shared body — on mac the ptr args
     // arrive full (the widening) and buf_fill's normalizer
@@ -1630,3 +1651,99 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
 // the solo byte form and the LIST form (the kernel fns reference
 // each other through fn_<name> labels — only a shared builder
 // resolves them)
+// ---- THE NATIVE ENV SEAT's leaves (the RHO_FUEL lever's row) ----
+// k.env_sizes(x0 = &count, x1 = &bytes — both x27-relative i32
+// window offsets) -> 0: walks the captured envp array (absolute
+// stack pointers), counting entries and NUL-inclusive bytes
+pub fn emit_env_sizes_arm64_mac(mut a: Asm) {
+  // the destination cells fold to absolute addresses first (x0's
+  // and x1's lanes are dead once folded — x0 becomes the byte
+  // scratch the strlen loop reuses)
+  // THE I32-LANE LAW at the seat: the offsets arrive on I32 lanes
+  // whose upper halves may carry spill garbage (the caller loaded
+  // them 64-bit off i32 spill slots) — the fold reads the 32-bit
+  // register UXTW (add x5,x27,w0,uxtw / add x6,x27,w1,uxtw, the
+  // words clang-pinned: 0x8B204365 / 0x8B214366)
+  a.emit32le(2334147429 as u32);
+  a.emit32le(2334212966 as u32);
+  // the envp cell: [x27+0x7EFFFF8]
+  mn_movz(mut a, 9, 65528);
+  mn_movk16(mut a, 9, 32511);
+  mn_add_rr(mut a, 9, 27, 9);
+  mn_ldr_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "env_sz_zero");
+  // x10 = envp, x11 = i, x12 = bytes, x13 = the current string
+  mn_movz(mut a, 11, 0);
+  mn_movz(mut a, 12, 0);
+  a.label("env_sz_loop");
+  mn_ldr_x_lsl3(mut a, 13, 10, 11);
+  mn_cbz(mut a, 13, "env_sz_done");
+  // the strlen: x14 indexes, w0 carries the byte
+  mn_movz(mut a, 14, 0);
+  a.label("env_sz_len");
+  mn_ldrb_idx(mut a, 0, 13, 14);
+  mn_cbz(mut a, 0, "env_sz_next");
+  mn_add_imm(mut a, 14, 14, 1);
+  mn_b(mut a, "env_sz_len");
+  a.label("env_sz_next");
+  // +1 rides the NUL
+  mn_add_imm(mut a, 12, 12, 1);
+  mn_add_rr(mut a, 12, 12, 14);
+  mn_add_imm(mut a, 11, 11, 1);
+  mn_b(mut a, "env_sz_loop");
+  a.label("env_sz_done");
+  mn_str_w(mut a, 11, 5);
+  mn_str_w(mut a, 12, 6);
+  mn_movz(mut a, 0, 0);
+  mn_ret64(mut a);
+  a.label("env_sz_zero");
+  mn_str_w(mut a, 31, 5);
+  mn_str_w(mut a, 31, 6);
+  mn_movz(mut a, 0, 0);
+  mn_ret64(mut a);
+}
+// k.env_get(x0 = the ptrs array, x1 = the buf — x27-relative)
+// -> 0: per entry writes the running u32 buf offset at the ptrs
+// slot and copies the string NUL-inclusive; the buffer pointer
+// and the ptrs slot both RUN (no recompute per byte)
+pub fn emit_env_get_arm64_mac(mut a: Asm) {
+  // x5 = the running ptrs slot, x6 = the running buf pointer
+  // THE I32-LANE LAW at the seat: the offsets arrive on I32 lanes
+  // whose upper halves may carry spill garbage (the caller loaded
+  // them 64-bit off i32 spill slots) — the fold reads the 32-bit
+  // register UXTW (add x5,x27,w0,uxtw / add x6,x27,w1,uxtw, the
+  // words clang-pinned: 0x8B204365 / 0x8B214366)
+  a.emit32le(2334147429 as u32);
+  a.emit32le(2334212966 as u32);
+  mn_movz(mut a, 9, 65528);
+  mn_movk16(mut a, 9, 32511);
+  mn_add_rr(mut a, 9, 27, 9);
+  mn_ldr_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "env_gv_none");
+  // x11 = i, x12 = the running buf offset, x13 = the string,
+  // x14 = the byte index, w0 = the byte
+  mn_movz(mut a, 11, 0);
+  mn_movz(mut a, 12, 0);
+  a.label("env_gv_loop");
+  mn_ldr_x_lsl3(mut a, 13, 10, 11);
+  mn_cbz(mut a, 13, "env_gv_done");
+  mn_str_w(mut a, 12, 5);
+  mn_add_imm(mut a, 5, 5, 4);
+  mn_movz(mut a, 14, 0);
+  a.label("env_gv_cpy");
+  mn_ldrb_idx(mut a, 0, 13, 14);
+  mn_strb_idx(mut a, 0, 6, 31);
+  mn_add_imm(mut a, 6, 6, 1);
+  mn_add_imm(mut a, 14, 14, 1);
+  // the NUL copies too, then the loop falls through (w0 = 0)
+  mn_cbnz(mut a, 0, "env_gv_cpy");
+  mn_add_rr(mut a, 12, 12, 14);
+  mn_add_imm(mut a, 11, 11, 1);
+  mn_b(mut a, "env_gv_loop");
+  a.label("env_gv_done");
+  mn_movz(mut a, 0, 0);
+  mn_ret64(mut a);
+  a.label("env_gv_none");
+  mn_movz(mut a, 0, 0);
+  mn_ret64(mut a);
+}

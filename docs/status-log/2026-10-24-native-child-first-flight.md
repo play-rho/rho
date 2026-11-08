@@ -713,3 +713,54 @@ fmt fixpoint on both touched files, INC_VTAG re-keyed
 (1163566445455717158; the battery edit is emission-inert by
 construction — battery files sit outside the self module's
 import graph). The full gate re-flight is the acceptance.
+
+
+### Session 139b (2026-11-09, cont.): THE NATIVE ENV SEAT LANDS — environ answers the real process on the mac road (the RHO_FUEL lever's own lane)
+
+The registered row (e43e219's own deferral: "the native env seat
+is REGISTERED as its own row — the shim is the honest interim")
+closes. THE CAPTURE: LC_MAIN enters with the C main convention —
+envp in x2 — but the stub's first act is the window mmap whose
+arg setup clobbers x0..x5; entry_stub_arm64_mac_env (wants_env,
+the driver's own scan of k.env_sizes/k.env_get in the lowered
+IR) parks envp in the CALLEE-SAVED x19 before the mmap and
+stores it into THE ENVP CELL once x27 stands: [x27+0x7EFFFF8],
+the guard band's top-8 — above the heap's seat-baked 0x7EFF8100
+ceiling and below the pool's 0x7F000000 base, so no lawful image
+can ever land there; wants_env 0 keeps the stub byte-identical
+(every standing artifact unmoved — the canary BYTE-IDENTICAL,
+proven). THE LEAVES: k.env_sizes/k.env_get (rt_arm64_mac, leaves
+— x0..x6/x9..x14 scratch) walk the captured array under the
+preview1 protocol std.process's raw_list already decodes. TWO
+FLIGHT FINDS on the way, both the laws' own classes: (1) the
+bare `return;` mid-void-fn DROPPED everything after it at
+lowering — the env_sz_zero label never landed and the asm
+refused 'unknown label' (sequential emission is the leaf law);
+(2) THE I32-LANE LAW AT THE SEAT — the two offsets arrive on I32
+lanes whose upper halves carry spill garbage (the caller loads
+them 64-bit off i32 spill slots), so the folds read the 32-bit
+register UXTW (add x5,x27,w0,uxtw — the words clang-pinned...
+and hand-miscopied the first time: 2334943845 is NOT 0x8B204365,
+the artifact's `add x5,x19,x12,uxtx#2` decoded the typo straight
+out — the tool's hex goes in the comment beside the decimal
+now). THE WIRING: lowcall's road-3 arm seats native_env_sizes/
+env_get at the kernel (args lowered whole, the answer the call);
+the args family and the ELF roads keep the empty shim (refusal-
+by-value); driver + par carry the want end to end (the scan, the
+rt push, both allowlists, both stub call sites re-derive from
+the rt names). PIN native113 (environ count + the RHO_FUEL
+read); GATE leg 2p the live E2E — 'env -i' prints the shim's own
+line ('n=0 fuel=none', the parity law's stronger form: the real
+seat's empty answer == the shim's), 'env -i RHO_FUEL=…' prints
+'n=1 fuel=68719476736' — the exact lane the runner's case_fuel_of
+reads, the operator's lever LIVE on the native child road; a
+third multi-entry probe (A=1 B=22 RHO_FUEL=99 → 'n=3 fuel=99')
+walks the get loop's NUL discipline. LEG 2K RE-PINNED: the mac
+exec rides env -i (the parity line holds byte-for-byte under the
+REAL seat). Witnesses: the four roads build native113 through
+the self compiler under wasmtime; battery v6 whole green with
+the env row; battery_macho 30/30; suite 511/511; fmt fixpoint on
+all eleven touched files; INC_VTAG re-keyed
+(1163566445455717158 → 9419773108344135764). The child's
+re-flight over the seated tree is the acceptance; the args seat
+and the ELF twins' live seats stay their own rows.

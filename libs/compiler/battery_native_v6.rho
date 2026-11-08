@@ -1141,6 +1141,30 @@ test "the proc anchors' roads: mac builds whole, wasm compiles the dummy bodies,
     },
   }
 }
+// THE NATIVE ENV SEAT's standing build row (the RHO_FUEL lever's
+// mac lane): the mac road emits the capture stub (envp parked in
+// x19 across the window mmap, stored at [x27+0x7EFFFF8]) beside
+// the k.env_sizes/k.env_get leaves; the ELF roads keep the empty
+// shim (build whole, answer 0); the wasm road keeps the externs.
+// GATE leg 2p carries the live E2E (the env -i exec pair — the
+// empty block agrees with the shim's line, the RHO_FUEL= line is
+// the lever itself)
+test "the env anchors' roads: mac seats the capture stub + the kernel pair (native113), wasm keeps the externs" {
+  match build_native_mac("tests/ir/native113.rho") {
+    Result.Err(e) => {
+      panic("envseat-mac: " + e);
+    },
+    Result.Ok(b) => {
+      assert(b[0] == 207 && b[1] == 250 && b[2] == 237 && b[3] == 254);
+    },
+  }
+  match build_wasm("tests/ir/native113.rho") {
+    Result.Err(e) => {
+      panic("envseat-wasm: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+}
 test "cut 2b/2c: the nested CRef eq family builds whole on every road (native101 — the warm child-id remap's seat)" {
   match build_native_mac("tests/ir/native101.rho") {
     Result.Err(e) => {

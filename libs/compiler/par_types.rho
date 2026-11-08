@@ -48,6 +48,7 @@ pub struct Wants {
   proc: bool,
   exec: bool,
   dir: bool,
+  env: bool,
   scopy: bool,
   streq: bool,
   fnv: bool,

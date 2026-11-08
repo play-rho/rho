@@ -45,6 +45,8 @@ use mn.mn_bl;
 use mn.mn_lsr_x_imm;
 use mn.mn_movn_x;
 use mn.mn_bic;
+use mn.mn_orr_x;
+use mn.mn_str_x;
 use mn.mn_cbz;
 use iselh_f32.amd64_xmmcode;
 use iselh_f32.emit_f32_store;
@@ -1797,7 +1799,30 @@ pub fn entry_stub_arm64(code: []u8) -> Result[[]u8, string] {
 // exit rides x16 = 1 | 0x2000000 (the Unix class rides movk's
 // upper half), so the pair is movz x16,#1; movk x16,#0x200,lsl#16
 pub fn entry_stub_arm64_mac(code: []u8) -> Result[[]u8, string] {
+  return entry_stub_arm64_mac_env(code, 0);
+}
+// THE NATIVE ENV SEAT's capture arm (the RHO_FUEL lever's own
+// row): LC_MAIN enters with the C main convention — argc in x0,
+// argv in x1, envp in x2 — but the stub's FIRST act is the
+// window mmap, whose arg setup clobbers x0..x5 whole. When the
+// module reads the env family (wants_env — the driver's own
+// scan, k.env_sizes/k.env_get in the lowered IR), the stub
+// parks envp in the CALLEE-SAVED x19 before the mmap (the
+// syscall preserves it; nothing downstream reads x19's incoming
+// value — the process ends at the entry fn's RET) and stores it
+// into THE ENVP CELL once x27 stands: the guard band's top-8
+// [x27+0x7EFFFF8] — above the heap ceiling (the seat-baked
+// 0x7EFF8100 compare keeps every block strictly under it) and
+// below the pool base (0x7F000000, the copy starts AT the base),
+// so no lawful image can ever land there. wants_env 0 keeps the
+// stub byte-identical (every standing artifact unmoved — the
+// emission-inert-by-construction law)
+pub fn entry_stub_arm64_mac_env(code: []u8, wants_env: i32) -> Result[[]u8, string] {
   let mut a = Asm.new();
+  if wants_env == 1 {
+    // mov x19, x2 — the park (ORR x19, xzr, x2)
+    mn_orr_x(mut a, 19, 31, 2);
+  }
   // N1.1d: park X27 = the heap window — one 4GiB+64MiB anon mmap,
   // the base aligned UP to the next 4GiB boundary. PAGEZERO owns
   // the low 4GiB (the hint probe refuses any lower ask), and the
@@ -1834,6 +1859,15 @@ pub fn entry_stub_arm64_mac(code: []u8) -> Result[[]u8, string] {
   mn_movk16(mut a, 9, 65535);
   mn_add_rr(mut a, 10, 0, 9);
   mn_bic(mut a, 27, 10, 9);
+  if wants_env == 1 {
+    // the envp cell's store — x9's mask value is dead here; the
+    // cell rides the guard band's top-8 (0x7EFFFF8): movz/movk
+    // the offset, add the base, store the parked x19
+    mn_movz(mut a, 9, 65528);
+    mn_movk16(mut a, 9, 32511);
+    mn_add_rr(mut a, 9, 27, 9);
+    mn_str_x(mut a, 19, 9);
+  }
   mn_bl(mut a, "entry_tail_arm64_mac");
   mn_movz(mut a, 16, 1);
   mn_movk16(mut a, 16, 512);

@@ -1,0 +1,29 @@
+// native113.rho — THE NATIVE ENV SEAT's E2E (the RHO_FUEL
+// lever's mac lane): std.process's environ answers the REAL
+// process environment on mac-arm64 — the entry stub captures
+// envp at LC_MAIN (parked in x19 across the window mmap, stored
+// into the guard-band cell [x27+0x7EFFFF8]) and the k.env_sizes
+// /k.env_get leaves walk it. The interpreter keeps the
+// deterministic shim (this file's interpreter line is pinned:
+// 'n=0 fuel=none'); the wasm road's RUN is host-dependent and
+// pinned NOWHERE (std.process's own law: pin nothing
+// cross-runtime); the mac artifact EXECS deterministically under
+// a controlled environment — 'env -i' answers 'n=0 fuel=none'
+// (the real seat's empty block agrees with the shim's line, the
+// parity law's stronger form), 'env -i RHO_FUEL=68719476736'
+// answers 'n=1 fuel=68719476736' (the lever the seat exists
+// for: the runner's case_fuel_of reads exactly this lane).
+use std.process.environ;
+use std.process.getenv;
+fn main() -> i32 {
+  let e = environ();
+  match getenv("RHO_FUEL") {
+    Option.Some(v) => {
+      printf("n={} fuel={}\n", e.len() as i64, v);
+    },
+    Option.None => {
+      printf("n={} fuel=none\n", e.len() as i64);
+    },
+  }
+  return 0;
+}
