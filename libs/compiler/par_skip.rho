@@ -708,13 +708,10 @@ pub fn par_probe_worker(k: i32, park: i32, items: Vec[ParItem], rows: Vec[IncRow
         let rids = out.rwids.get(oi).get();
         ser_u32(mut b, rids.len() as u32);
         {
-          let mut ii: usize = 0;
-          while ii < rids.len() {
-            let row = rids.get(ii).get();
+          for row in rids.items() {
             ser_u8(mut b, row.kind);
             ser_str(mut b, row.key);
             ser_u64(mut b, row.cdig);
-            ii = ii + 1;
           }
         }
       } else {
@@ -908,9 +905,7 @@ pub fn inc_frag_try_par(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[E
 // the mint stamped — an absent key or a content drift is a miss
 // (the caller turns every refusal into silence)
 pub fn inc_cons_check(cons: Vec[IncCons], ls: Layouts, es: Vec[ELay]) -> string {
-  let mut ci: usize = 0;
-  while ci < cons.len() {
-    let row = cons.get(ci).get();
+  for row in cons.items() {
     if row.kind == 0 {
       match ls.find(row.key) {
         Option.Some(le) => {
@@ -946,7 +941,6 @@ pub fn inc_cons_check(cons: Vec[IncCons], ls: Layouts, es: Vec[ELay]) -> string 
         }
       }
     }
-    ci = ci + 1;
   }
   return "";
 }

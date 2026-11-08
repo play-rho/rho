@@ -451,9 +451,7 @@ pub fn low_pat_variant(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay],
   match oj {
     Option.Some(o) => {
       let mut args: Vec[Val] = Vec.default();
-      let mut ni: usize = 0;
-      while ni < o.names.len() {
-        let nm = o.names.get(ni).get();
+      for nm in o.names.items() {
         let mut ti: usize = 0;
         let mut found = -1;
         while ti < o.tnames.len() {
@@ -467,7 +465,6 @@ pub fn low_pat_variant(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay],
         } else {
           args.push(Val.I64(0));
         }
-        ni = ni + 1;
       }
       lw.f.set_term(lw.cur, Term.Br(o.ok_b, args));
       lw.dead = true;
@@ -728,9 +725,7 @@ pub fn collect_binders(mut lw: Lower, pat: Node, sopt: Option[ELay], st: Ty, mut
 pub fn or_join_tail(mut lw: Lower, oj: OrJoin) {
   if !lw.dead {
     let mut args: Vec[Val] = Vec.default();
-    let mut ni2: usize = 0;
-    while ni2 < oj.names.len() {
-      let nm = oj.names.get(ni2).get();
+    for nm in oj.names.items() {
       let mut ti: usize = 0;
       let mut found = -1;
       while ti < oj.tnames.len() {
@@ -744,7 +739,6 @@ pub fn or_join_tail(mut lw: Lower, oj: OrJoin) {
       } else {
         args.push(Val.I64(0));
       }
-      ni2 = ni2 + 1;
     }
     lw.f.set_term(lw.cur, Term.Br(oj.ok_b, args));
     lw.dead = true;

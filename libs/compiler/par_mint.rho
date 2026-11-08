@@ -145,9 +145,7 @@ pub fn par_strip_fnt(nm: string) -> string {
 }
 pub fn inc_tables_digest(ls: Layouts, es: Vec[ELay]) -> u64 {
   let mut b: Vec[u8] = Vec.default();
-  let mut ei: usize = 0;
-  while ei < ls.entries.len() {
-    let e = ls.entries.get(ei).get();
+  for e in ls.entries.items() {
     ser_str(mut b, e.key);
     ser_u32(mut b, e.size);
     ser_u32(mut b, e.offs.len() as u32);
@@ -162,11 +160,8 @@ pub fn inc_tables_digest(ls: Layouts, es: Vec[ELay]) -> u64 {
       ser_ty_rho(mut b, e.ftys.get(ti).get());
       ti = ti + 1;
     }
-    ei = ei + 1;
   }
-  let mut wi: usize = 0;
-  while wi < ls.walkers.len() {
-    let w = ls.walkers.get(wi).get();
+  for w in ls.walkers.items() {
     ser_str(mut b, w.key);
     ser_u32(mut b, w.size);
     ser_u32(mut b, w.offs.len() as u32);
@@ -236,7 +231,6 @@ pub fn inc_tables_digest(ls: Layouts, es: Vec[ELay]) -> u64 {
       }
       ai = ai + 1;
     }
-    wi = wi + 1;
   }
   let mut si: usize = 0;
   while si < ls.slice_elem_keys.len() {
@@ -284,9 +278,7 @@ pub fn inc_tables_digest(ls: Layouts, es: Vec[ELay]) -> u64 {
 pub fn inc_interface_digest(ck: Ck) -> u64 {
   let mut b: Vec[u8] = Vec.default();
   let mut cache = SrcCache { path: "", text: "" };
-  let mut mi: usize = 0;
-  while mi < ck.g.modules.len() {
-    let m = ck.g.modules.get(mi).get();
+  for m in ck.g.modules.items() {
     ser_str(mut b, m.path);
     if cache.path != m.path {
       cache.text = match io.read_file(m.path) {
@@ -328,7 +320,6 @@ pub fn inc_interface_digest(ck: Ck) -> u64 {
       }
       di = di + 1;
     }
-    mi = mi + 1;
   }
   let bv = b.items();
   return fnv1a64(bv);
@@ -355,9 +346,7 @@ pub fn inc_cal_map(ck: Ck) -> Vec[CalEnt] {
     } else {
       ck.g.modules.get(mi).get()
     };
-    let mut di: usize = 0;
-    while di < m.pf.decls.len() {
-      let d = m.pf.decls.get(di).get();
+    for d in m.pf.decls.items() {
       if d.kind == NodeKind.Fn {
         out.push(CalEnt { name: ir_fn_name(m, d), sig: render(fn_type_of(d)) });
       }
@@ -369,15 +358,11 @@ pub fn inc_cal_map(ck: Ck) -> Vec[CalEnt] {
           ki = ki + 1;
         }
       }
-      di = di + 1;
     }
     mi = mi + 1;
   }
-  let mut gi: usize = 0;
-  while gi < ck.ginsts.len() {
-    let inst = ck.ginsts.get(gi).get();
+  for inst in ck.ginsts.items() {
     out.push(CalEnt { name: ir_fn_name(inst.home, inst.clone), sig: render(fn_type_of(inst.clone)) });
-    gi = gi + 1;
   }
   return out;
 }
@@ -427,9 +412,7 @@ pub fn inc_touch(mut ts: Vec[string], k: string) {
 pub fn inc_cons_rows(klog: Vec[string], ls: Layouts, es: Vec[ELay]) -> Vec[IncCons] {
   let mut cons: Vec[IncCons] = Vec.default();
   {
-    let mut ki: usize = 0;
-    while ki < klog.len() {
-      let kk = klog.get(ki).get();
+    for kk in klog.items() {
       if len(kk) > 1 && kk[0] == 76 {
         let mkey = kk[1..len(kk)];
         match ls.find(mkey) {
@@ -456,7 +439,6 @@ pub fn inc_cons_rows(klog: Vec[string], ls: Layouts, es: Vec[ELay]) -> Vec[IncCo
           cons.push(IncCons { kind: 1, key: mkey2, cdig: cd });
         }
       }
-      ki = ki + 1;
     }
   };
   return cons;
@@ -467,9 +449,7 @@ pub fn inc_cons_rows(klog: Vec[string], ls: Layouts, es: Vec[ELay]) -> Vec[IncCo
 pub fn inc_cal_rows(fns: Vec[IrFunc], cmap: Vec[CalEnt]) -> Vec[IncCal] {
   let mut cal: Vec[IncCal] = Vec.default();
   {
-    let mut fi: usize = 0;
-    while fi < fns.len() {
-      let f = fns.get(fi).get();
+    for f in fns.items() {
       let mut bi: usize = 0;
       while bi < f.blocks.len() {
         let b = f.blocks.get(bi).get();
@@ -491,7 +471,6 @@ pub fn inc_cal_rows(fns: Vec[IrFunc], cmap: Vec[CalEnt]) -> Vec[IncCal] {
         }
         bi = bi + 1;
       }
-      fi = fi + 1;
     }
   };
   return cal;
@@ -571,9 +550,7 @@ pub fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Ve
   }
   // the literal-list digest: the BufLit strings in walk order
   let mut lb: Vec[u8] = Vec.default();
-  let mut fi: usize = 0;
-  while fi < fns.len() {
-    let f2 = fns.get(fi).get();
+  for f2 in fns.items() {
     let mut bi: usize = 0;
     while bi < f2.blocks.len() {
       let b2 = f2.blocks.get(bi).get();
@@ -589,7 +566,6 @@ pub fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Ve
       }
       bi = bi + 1;
     }
-    fi = fi + 1;
   }
   let lv = lb.items();
   let ldig = fnv1a64(lv);
@@ -646,9 +622,7 @@ pub fn inc_manifest_body(park: i32, warm: u64, fin: u64, coarse: u64, rows: Vec[
   ser_u64(mut body, fin);
   ser_u64(mut body, coarse);
   ser_u32(mut body, rows.len() as u32);
-  let mut ri: usize = 0;
-  while ri < rows.len() {
-    let r = rows.get(ri).get();
+  for r in rows.items() {
     ser_str(mut body, r.nkey);
     ser_u64(mut body, r.sdig);
     ser_str(mut body, r.rpath);
@@ -729,7 +703,6 @@ pub fn inc_manifest_body(park: i32, warm: u64, fin: u64, coarse: u64, rows: Vec[
       }
       ei = ei + 1;
     }
-    ri = ri + 1;
   }
   return body;
 }
@@ -828,9 +801,7 @@ pub fn inc_sweep_plan(old_rows: Vec[IncRow], old_coarse: u64, new_rows: Vec[IncR
   while ri2 < old_rows.len() {
     let mut ps2: Vec[string] = Vec.default();
     ps2 = inc_anchored_paths(old_rows.get(ri2).get(), old_coarse, mut ps2);
-    let mut pi2: usize = 0;
-    while pi2 < ps2.len() {
-      let p = ps2.get(pi2).get();
+    for p in ps2.items() {
       match live.get(p) {
         Option.Some(_) => {},
         Option.None => {
@@ -843,7 +814,6 @@ pub fn inc_sweep_plan(old_rows: Vec[IncRow], old_coarse: u64, new_rows: Vec[IncR
           }
         },
       }
-      pi2 = pi2 + 1;
     }
     ri2 = ri2 + 1;
   }
@@ -985,9 +955,7 @@ pub fn inc_asm_sweep_plan(old_rows: Vec[IncRow], old_nd: u64, new_rows: Vec[IncR
   while ri2 < old_rows.len() {
     let mut ps2: Vec[string] = Vec.default();
     ps2 = inc_asm_paths(old_rows.get(ri2).get(), old_nd, mut ps2);
-    let mut pi2: usize = 0;
-    while pi2 < ps2.len() {
-      let p = ps2.get(pi2).get();
+    for p in ps2.items() {
       match live.get(p) {
         Option.Some(_) => {},
         Option.None => {
@@ -1000,7 +968,6 @@ pub fn inc_asm_sweep_plan(old_rows: Vec[IncRow], old_nd: u64, new_rows: Vec[IncR
           }
         },
       }
-      pi2 = pi2 + 1;
     }
     ri2 = ri2 + 1;
   }
@@ -1308,9 +1275,7 @@ pub fn inc_graph_digest(ck: Ck) -> u64 {
   let mut b: Vec[u8] = Vec.default();
   ser_u64(mut b, INC_VTAG);
   ser_i32(mut b, ck.road);
-  let mut mi: usize = 0;
-  while mi < ck.g.modules.len() {
-    let m = ck.g.modules.get(mi).get();
+  for m in ck.g.modules.items() {
     ser_str(mut b, m.path);
     match io.read_file(m.path) {
       Result.Ok(t) => {
@@ -1325,7 +1290,6 @@ pub fn inc_graph_digest(ck: Ck) -> u64 {
         ser_u64(mut b, 0);
       },
     }
-    mi = mi + 1;
   }
   let bv = b.items();
   return fnv1a64(bv);

@@ -42,15 +42,12 @@ pub fn ret_row_seats(lanes: Vec[u32], road: i32) -> bool {
   };
   let mut g: u32 = 0;
   let mut fl: u32 = 0;
-  let mut i: usize = 0;
-  while i < lanes.len() {
-    let lk = lanes.get(i).get();
+  for lk in lanes.items() {
     if lk == 2 || lk == 3 {
       fl = fl + 1;
     } else {
       g = g + 1;
     }
-    i = i + 1;
   }
   return g <= gprs && fl <= 8;
 }

@@ -789,9 +789,7 @@ pub fn par_iprobe_worker(k: i32, park: i32, ordered: Vec[IrFunc], rowfd: Vec[u64
 }
 pub fn par_items(ck: Ck) -> Vec[ParItem] {
   let mut items: Vec[ParItem] = Vec.default();
-  let mut mi: usize = 0;
-  while mi < ck.g.modules.len() {
-    let m = ck.g.modules.get(mi).get();
+  for m in ck.g.modules.items() {
     let mut di: usize = 0;
     while di < m.pf.decls.len() {
       let d = m.pf.decls.get(di).get();
@@ -825,12 +823,9 @@ pub fn par_items(ck: Ck) -> Vec[ParItem] {
       }
       di = di + 1;
     }
-    mi = mi + 1;
   }
   let pm = ck.prelude;
-  let mut di2: usize = 0;
-  while di2 < pm.pf.decls.len() {
-    let d2 = pm.pf.decls.get(di2).get();
+  for d2 in pm.pf.decls.items() {
     if d2.kind == NodeKind.Fn {
       if d2.gparams.len() == 0 {
         let mut skip2 = false;
@@ -849,13 +844,9 @@ pub fn par_items(ck: Ck) -> Vec[ParItem] {
         }
       }
     }
-    di2 = di2 + 1;
   }
-  let mut ii2: usize = 0;
-  while ii2 < ck.ginsts.len() {
-    let inst = ck.ginsts.get(ii2).get();
+  for inst in ck.ginsts.items() {
     items.push(ParItem { m: inst.home, d: inst.clone, who: inst.clone.name });
-    ii2 = ii2 + 1;
   }
   return items;
 }

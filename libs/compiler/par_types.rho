@@ -280,19 +280,14 @@ pub fn inc_src_digest(mut cache: SrcCache, it: ParItem) -> u64 {
 pub fn inc_src_extent(it: ParItem, srclen: usize) -> usize {
   let mut end = srclen;
   {
-    let mut ni: usize = 0;
-    while ni < it.m.pf.decls.len() {
-      let nd = it.m.pf.decls.get(ni).get();
+    for nd in it.m.pf.decls.items() {
       if nd.span.off > it.d.span.off && nd.span.off as usize < end {
         end = nd.span.off as usize;
       }
-      ni = ni + 1;
     }
   };
   if it.d.owner != "" {
-    let mut ni2: usize = 0;
-    while ni2 < it.m.pf.decls.len() {
-      let nd2 = it.m.pf.decls.get(ni2).get();
+    for nd2 in it.m.pf.decls.items() {
       if nd2.kind == NodeKind.ImplDecl && nd2.target == it.d.owner {
         let mut ki: usize = 0;
         while ki < nd2.methods.len() {
@@ -303,7 +298,6 @@ pub fn inc_src_extent(it: ParItem, srclen: usize) -> usize {
           ki = ki + 1;
         }
       }
-      ni2 = ni2 + 1;
     }
   }
   return end;

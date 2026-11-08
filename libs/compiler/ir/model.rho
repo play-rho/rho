@@ -1019,9 +1019,7 @@ pub fn ir_fn_name(m: Module, f: Node) -> string {
   };
   let base = m.path + "." + own + f.name;
   let mut overs = 0;
-  let mut i: usize = 0;
-  while i < m.pf.decls.len() {
-    let d = m.pf.decls.get(i).get();
+  for d in m.pf.decls.items() {
     if d.kind == NodeKind.Fn && d.name == f.name && d.owner == f.owner {
       overs = overs + 1;
     }
@@ -1035,7 +1033,6 @@ pub fn ir_fn_name(m: Module, f: Node) -> string {
         k = k + 1;
       }
     }
-    i = i + 1;
   }
   if overs <= 1 {
     return base;

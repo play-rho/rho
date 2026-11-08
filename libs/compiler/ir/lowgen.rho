@@ -296,9 +296,7 @@ pub fn impl_method_for(mut lw: Lower, t: Ty, trait_name: string, member: string)
       // checker's instance table and the driver lowers it in
       // first-use order)
       let imps = visible_impls(lw.ck, lw.ck.cur_mod);
-      let mut i: usize = 0;
-      while i < imps.len() {
-        let im = imps.get(i).get();
+      for im in imps.items() {
         if im.trait_name == trait_name && im.target == name {
           if im.generic {
             let mut gi: usize = 0;
@@ -327,7 +325,6 @@ pub fn impl_method_for(mut lw: Lower, t: Ty, trait_name: string, member: string)
             }
           }
         }
-        i = i + 1;
       }
     },
     _ => {},

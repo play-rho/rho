@@ -185,9 +185,7 @@ pub fn par_serial(mut st: ParSerArgs) -> Result[ParFlattenOut, string] {
     // the same lower walks as build_wasm_g (no test
     // wrappers on the native road): every module, the
     // prelude's plain fns, the generic instances
-    let mut mi: usize = 0;
-    while mi < ck.g.modules.len() {
-      let m = ck.g.modules.get(mi).get();
+    for m in ck.g.modules.items() {
       eprintf("native: lower {} ({} fns)\n", m.path, funcs.len() as i64);
       let mut di: usize = 0;
       while di < m.pf.decls.len() {
@@ -228,7 +226,6 @@ pub fn par_serial(mut st: ParSerArgs) -> Result[ParFlattenOut, string] {
         }
         di = di + 1;
       }
-      mi = mi + 1;
     }
     {
       let pm = ck.prelude;
@@ -258,14 +255,11 @@ pub fn par_serial(mut st: ParSerArgs) -> Result[ParFlattenOut, string] {
       }
     };
     {
-      let mut ii2: usize = 0;
-      while ii2 < ck.ginsts.len() {
-        let inst = ck.ginsts.get(ii2).get();
+      for inst in ck.ginsts.items() {
         let le3 = lower_into_native(mut funcs, ck, mut ls, es, inst.home, inst.clone, inst.clone.name);
         if le3 != "" {
           return Result.Err(le3);
         }
-        ii2 = ii2 + 1;
       }
     }
   }

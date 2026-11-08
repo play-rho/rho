@@ -343,9 +343,7 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
             }
           };
           {
-            let mut si4: usize = 0;
-            while si4 < sds.len() {
-              let sd = sds.get(si4).get();
+            for sd in sds.items() {
               let mut found2 = false;
               {
                 let mut ki3: usize = 0;
@@ -374,15 +372,12 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
                 // ids would refuse at synth, loudly)
                 snext = snext + 1;
               }
-              si4 = si4 + 1;
             }
           };
           // the enum-row deltas: replay by key into es
           let eds = w1o.enums.get(oi).get();
           {
-            let mut ei5: usize = 0;
-            while ei5 < eds.len() {
-              let ed = eds.get(ei5).get();
+            for ed in eds.items() {
               let mut efound = false;
               {
                 let mut ki5: usize = 0;
@@ -398,7 +393,6 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
                 eids.push(es.len() as u32);
                 es.push(ed.elay);
               }
-              ei5 = ei5 + 1;
             }
           };
           // the compare deltas: replay by key, the
@@ -416,9 +410,7 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
             }
           };
           {
-            let mut ci4: usize = 0;
-            while ci4 < cds.len() {
-              let cd = cds.get(ci4).get();
+            for cd in cds.items() {
               let mut found3 = false;
               let mut fidx3: usize = 0;
               {
@@ -457,7 +449,6 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
                 ls.cmp_lays.push(Layout { key: cd.key, decl: par_dummy_node(""), home: par_dummy_module(""), offs: Vec.default(), ftys: Vec.default(), size: 0, walker: 0, drop_m: Option.None, acts: Vec.default() });
                 ls.cmp_plans.push(pl2);
               }
-              ci4 = ci4 + 1;
             }
           };
           let mut di: usize = 0;

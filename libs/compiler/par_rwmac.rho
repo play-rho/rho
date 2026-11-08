@@ -252,9 +252,7 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
               let mut poff: Vec[i64] = Vec.default();
               let mut bad3 = "";
               {
-                let mut bi3: usize = 0;
-                while bi3 < f3.blocks.len() {
-                  let b3 = f3.blocks.get(bi3).get();
+                for b3 in f3.blocks.items() {
                   let mut ii3: usize = 0;
                   while ii3 < b3.insts.len() {
                     match b3.insts.get(ii3).get().op {
@@ -277,7 +275,6 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
                     }
                     ii3 = ii3 + 1;
                   }
-                  bi3 = bi3 + 1;
                 }
               };
               if bad3 != "" {
@@ -379,15 +376,12 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
             let kv4 = kb4.items();
             let mut flat4: Vec[string] = Vec.default();
             {
-              let mut fi5: usize = 0;
-              while fi5 < fnlits4.len() {
-                let fl5 = fnlits4.get(fi5).get();
+              for fl5 in fnlits4.items() {
                 let mut fj5: usize = 0;
                 while fj5 < fl5.len() {
                   flat4.push(fl5.get(fj5).get());
                   fj5 = fj5 + 1;
                 }
-                fi5 = fi5 + 1;
               }
             };
             // cut 4 — the mint's own rows: every
@@ -400,9 +394,7 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
               let mut ki10: usize = 0;
               while ki10 < n3 {
                 let f10 = funcs.get(fcur + ki10).get();
-                let mut bi10: usize = 0;
-                while bi10 < f10.blocks.len() {
-                  let b10 = f10.blocks.get(bi10).get();
+                for b10 in f10.blocks.items() {
                   let mut ai10: usize = 0;
                   while ai10 < b10.insts.len() {
                     match b10.insts.get(ai10).get().op {
@@ -442,7 +434,6 @@ pub fn par_rwmac(mac: i32, inc: i32, ck: Ck, mut ls: Layouts, items: Vec[ParItem
                     }
                     ai10 = ai10 + 1;
                   }
-                  bi10 = bi10 + 1;
                 }
                 ki10 = ki10 + 1;
               }

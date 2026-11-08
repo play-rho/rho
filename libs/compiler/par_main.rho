@@ -191,9 +191,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   // f32 arg rides the S width); both fixups read it
   let mut sigs: Vec[CalleeSig] = Vec.default();
   {
-    let mut fi2: usize = 0;
-    while fi2 < funcs.len() {
-      let cf = funcs.get(fi2).get();
+    for cf in funcs.items() {
       let mut lanes2: Vec[i32] = Vec.default();
       let mut pi2: usize = 0;
       while pi2 < cf.params.len() {
@@ -206,7 +204,6 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
         pi2 = pi2 + 1;
       }
       sigs.push(CalleeSig { name: cf.name, planes: lanes2 });
-      fi2 = fi2 + 1;
     }
   };
   // N1.1c + I-4 cut 1 — THE REWRITE CHAIN, two roads:
@@ -281,9 +278,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     let mut wk2: Vec[string] = Vec.default();
     let mut sk2: Vec[string] = Vec.default();
     {
-      let mut oiW: usize = 0;
-      while oiW < rwidsp.len() {
-        let rowsW = rwidsp.get(oiW).get();
+      for rowsW in rwidsp.items() {
         let mut xiW: usize = 0;
         while xiW < rowsW.len() {
           let rwW = rowsW.get(xiW).get();
@@ -295,7 +290,6 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
           }
           xiW = xiW + 1;
         }
-        oiW = oiW + 1;
       }
     };
     native_synth_walkers_w(funcs, ls, wk2, sk2)
@@ -336,9 +330,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     }
   };
   if park2 > 0 {
-    let mut ri3: usize = 0;
-    while ri3 < rw_rows.len() {
-      let row3 = rw_rows.get(ri3).get();
+    for row3 in rw_rows.items() {
       if row3.ordn as usize < rowEdgesOf.len() {
         rowEdgesOf.set(row3.ordn as usize, row3.edges);
       }
@@ -354,8 +346,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
           rw_ledges.push(row3.edges.get(fi8).get().edges);
           fi8 = fi8 + 1;
         }
-      };
-      ri3 = ri3 + 1;
+      }
     }
   }
   // I-5 CUT 4b-2 — THE PRE-SYNTH CAPTURE (the used
@@ -406,9 +397,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   let mut rw_peq: Vec[Vec[i32]] = Vec.default();
   let mut rw_phs: Vec[Vec[i32]] = Vec.default();
   if rw_stubs {
-    let mut ri8: usize = 0;
-    while ri8 < rw_rows.len() {
-      let rr8 = rw_rows.get(ri8).get();
+    for rr8 in rw_rows.items() {
       let mut gi8: usize = 0;
       while gi8 < rr8.edges.len() {
         rw_pre.push(rr8.edges.get(gi8).get().fname);
@@ -424,7 +413,6 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
         }
         gi8 = gi8 + 1;
       }
-      ri8 = ri8 + 1;
     }
   }
   let eqres: Result[WalkersOut, string] = if rw_stubs {
@@ -497,9 +485,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     let coarse9 = inc_interface_digest(ck);
     let mut tgts: Vec[string] = Vec.default();
     {
-      let mut fi7: usize = 0;
-      while fi7 < funcs.len() {
-        let f7 = funcs.get(fi7).get();
+      for f7 in funcs.items() {
         if f7.blocks.len() == 0 {
           let mut gi7: i64 = -1;
           {
@@ -572,7 +558,6 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
             bi7 = bi7 + 1;
           }
         }
-        fi7 = fi7 + 1;
       }
     };
     // the stubbed targets' shapes: the on-demand sidecar
@@ -582,9 +567,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     {
       let mut cnk: Vec[string] = Vec.default();
       let mut cfn: Vec[Vec[IrFunc]] = Vec.default();
-      let mut ti9: usize = 0;
-      while ti9 < tgts.len() {
-        let tg9 = tgts.get(ti9).get();
+      for tg9 in tgts.items() {
         let mut live9 = false;
         {
           let mut fj9: usize = 0;
@@ -662,7 +645,6 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
             }
           }
         }
-        ti9 = ti9 + 1;
       }
     };
     rw_tgts = tgts;
@@ -1028,9 +1010,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
       Option.Some(fi4) => {
         let f2 = funcs.get(fi4).get();
         let mine = edges.get(fi4).get();
-        let mut ei5: usize = 0;
-        while ei5 < mine.len() {
-          let tn = mine.get(ei5).get();
+        for tn in mine.items() {
           match seen.get(tn) {
             Option.Some(_) => {},
             Option.None => {
@@ -1038,7 +1018,6 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
               queue.push(tn);
             },
           }
-          ei5 = ei5 + 1;
         }
         ordered.push(f2);
       },
@@ -1060,9 +1039,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   let mut kcalls = false;
   let mut kfirst = "";
   {
-    let mut fi3: usize = 0;
-    while fi3 < ordered.len() {
-      let f3 = ordered.get(fi3).get();
+    for f3 in ordered.items() {
       if f3.blocks.len() == 0 {
         // I-5 CUT 4b-2 — the stub fn's k.* calls ride
         // its row edges (the k.-prefix test, the same
@@ -1114,7 +1091,6 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
         }
         bi4 = bi4 + 1;
       }
-      fi3 = fi3 + 1;
     }
   };
   if kcalls {
@@ -1194,9 +1170,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   let mut belt_onames: Vec[string] = Vec.default();
   let mut belt_oper: Vec[Vec[string]] = Vec.default();
   if park2 > 0 {
-    let mut oi8: usize = 0;
-    while oi8 < ordered.len() {
-      let f8 = ordered.get(oi8).get();
+    for f8 in ordered.items() {
       belt_onames.push(f8.name);
       let mut got: i64 = -1;
       {
@@ -1217,7 +1191,6 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
         let sl2 = inc_lits_of(single);
         belt_oper.push(sl2.get(0).get());
       }
-      oi8 = oi8 + 1;
     }
   }
   // I-5 CUT 4b-2 — THE STUB ROAD'S POOL: the table
@@ -1436,9 +1409,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   {
     let mut w4 = wants_new();
     {
-      let mut fi4: usize = 0;
-      while fi4 < ordered.len() {
-        let f4 = ordered.get(fi4).get();
+      for f4 in ordered.items() {
         if f4.blocks.len() == 0 {
           // I-5 CUT 4b-2 — the stub fn's wants names ride
           // its row edges (the one test, the same seat;
@@ -1480,7 +1451,6 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
             bi5 = bi5 + 1;
           }
         }
-        fi4 = fi4 + 1;
       }
     };
     if w4.nprint {

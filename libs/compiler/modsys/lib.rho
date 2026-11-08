@@ -614,9 +614,7 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
       match sub {
         Option.Some(s) => {
           let ks = s.items.keys();
-          let mut ki: usize = 0;
-          while ki < ks.len() {
-            let key = ks.get(ki).get();
+          for key in ks.items() {
             let it = s.items.get(key).get();
             if it.is_pub {
               m.reexports.put(key, item_binding(key, it, s));
@@ -625,7 +623,6 @@ fn resolve_pub_use(mut g: Graph, mut m: Module, u: Node) -> Result[bool, string]
               // sibling-import row's root, session 130)
               m.imports.put(key, item_binding(key, it, s));
             }
-            ki = ki + 1;
           }
           return Result.Ok(true);
         },

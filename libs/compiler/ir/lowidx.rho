@@ -97,15 +97,12 @@ pub fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
             match elayout_of(lw.ck, mut lw.ls, mut lw.es, ts.home, ts.decl) {
               Result.Ok(e) => {
                 let mut w: u32 = 0;
-                let mut i: usize = 0;
-                while i < e.lanes.len() {
-                  let lk = e.lanes.get(i).get();
+                for lk in e.lanes.items() {
                   if lk == 1 || lk == 3 {
                     w = w + 8;
                   } else {
                     w = w + 4;
                   }
-                  i = i + 1;
                 }
                 return Result.Ok(w);
               },
@@ -148,15 +145,12 @@ pub fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
         return Result.Err(lw.err);
       }
       let mut w: u32 = 0;
-      let mut i: usize = 0;
-      while i < lanes.len() {
-        let lk = lanes.get(i).get();
+      for lk in lanes.items() {
         if lk == 1 || lk == 3 {
           w = w + 8;
         } else {
           w = w + 4;
         }
-        i = i + 1;
       }
       return Result.Ok(w);
     },
@@ -167,15 +161,12 @@ pub fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
         return Result.Err(lw.err);
       }
       let mut w: u32 = 0;
-      let mut i: usize = 0;
-      while i < lanes.len() {
-        let lk = lanes.get(i).get();
+      for lk in lanes.items() {
         if lk == 1 || lk == 3 {
           w = w + 8;
         } else {
           w = w + 4;
         }
-        i = i + 1;
       }
       return Result.Ok(w);
     },

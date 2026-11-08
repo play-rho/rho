@@ -113,16 +113,13 @@ pub fn Pipeline.names(self) -> string {
 // list, nothing else. A pass refusal rides Result.Err.
 pub fn Pipeline.apply(self, f: IrFunc) -> Result[IrFunc, string] {
   let mut cur = f;
-  let mut i: usize = 0;
-  while i < self.passes.len() {
-    let p = self.passes.get(i).get();
+  for p in self.passes.items() {
     cur = match passes_tail.run_pass(p.name, cur) {
       Result.Ok(g) => g,
       Result.Err(e) => {
         return Result.Err(e);
       },
     };
-    i = i + 1;
   }
   return Result.Ok(cur);
 }

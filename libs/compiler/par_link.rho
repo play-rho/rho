@@ -316,9 +316,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
             fiP2 = fiP2 + 1;
           }
         };
-        let mut rjP: usize = 0;
-        while rjP < rw_mrows.len() {
-          let rrP = rw_mrows.get(rjP).get();
+        for rrP in rw_mrows.items() {
           let mut ejP: usize = 0;
           while ejP < rrP.edges.len() {
             let nmP = rrP.edges.get(ejP).get().fname;
@@ -334,7 +332,6 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
             }
             ejP = ejP + 1;
           }
-          rjP = rjP + 1;
         }
       }
       // the pool table for the miss replay (the same
@@ -596,13 +593,10 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
         // scan the driver runs)
         let mut wants_env2 = false;
         {
-          let mut ei2: usize = 0;
-          while ei2 < rt.len() {
-            let rn2 = rt.get(ei2).get();
+          for rn2 in rt.items() {
             if rn2 == "k.env_sizes" || rn2 == "k.env_get" || rn2 == "k.arg_sizes" || rn2 == "k.arg_get" {
               wants_env2 = true;
             }
-            ei2 = ei2 + 1;
           }
         };
         match entry_stub_arm64_mac_env(code0, if wants_env2 {

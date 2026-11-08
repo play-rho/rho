@@ -30,13 +30,10 @@ pub fn Diags.len(self) -> usize {
   return self.items.len();
 }
 pub fn Diags.has_errors(self) -> bool {
-  let mut i: usize = 0;
-  while i < self.items.len() {
-    let d = self.items.get(i).get();
+  for d in self.items.items() {
     if d.sev == Severity.Err {
       return true;
     }
-    i = i + 1;
   }
   return false;
 }
