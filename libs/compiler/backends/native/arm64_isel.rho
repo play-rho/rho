@@ -1538,8 +1538,9 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
     // the STR/LDR imm12 reach (32760) seat through the far seat —
     // x28 = sp+off at each access (the callee-saved register the
     // allocator never touches; the helpers' own arm). The
-    // arg-window reads keep their named refusals (the
-    // S-compensated window is its own law)
+    // arg-window reads seat the same way (the landing far seat
+    // below); the window's own named refusal is the COUNT law
+    // (ARGWIN_CAP) alone
     let mut rem = fsz;
     while rem > 4095 {
       let w = 3506438144 as i64 | (4095 << 10) as i64 | (31 << 5) as i64 | 31 as i64;
@@ -1755,13 +1756,16 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
     // argregs dead by now. d31 (the def park), NEVER d16: v16 is
     // allocatable, and the pm may have landed a float param's
     // home there — a d16 shuttle would clobber it
-    // the imm12 reach law holds only when window params EXIST —
-    // an empty window reads nothing (the unconditional form was
-    // dead conservatism under the old frame cap; with the
-    // split-frame law a paramless monster fn must not refuse)
-    if sparams.len() > 0 && fsz + si * 8 > 32760 {
-      return Result.Err("isel_arm64: the arg window's landing read is past the imm12 reach (the frame is too large for stack args)");
-    }
+    // THE LANDING READ'S FAR SEAT (the split-frame law's own arm,
+    // found by the child re-flight over the par-serial-bundled
+    // tree): a window param past the LDR imm12 reach (32760) reads
+    // through x28 = the seat's offset, [sp, x28] register-offset —
+    // the register the allocator never touches, dead between
+    // accesses (the fp far path's own shape at the prologue, the
+    // three words pinned against the system assembler the same
+    // way). The refusal this replaces could not stand: a
+    // monster-frame fn may lawfully carry spilled params, and the
+    // count law above (ARGWIN_CAP) is the window's whole contract.
     {
       let mut wi: usize = 0;
       while wi < sparams.len() {
@@ -1770,9 +1774,19 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
         let wln = sfp.get(wi).get();
         if lane_is_flty(wln) {
           if wln == 2 {
-            mn_ldr_s_imm(mut a, 31, 31, soff);
+            if soff > 32760 {
+              arm64_load_imm(mut a, 28, soff as i64);
+              a.emit32le(3162270719 as u32);
+            } else {
+              mn_ldr_s_imm(mut a, 31, 31, soff);
+            }
           } else {
-            arm64_dspill_load(mut a, 31, soff);
+            if soff > 32760 {
+              arm64_load_imm(mut a, 28, soff as i64);
+              a.emit32le(4236012543 as u32);
+            } else {
+              arm64_dspill_load(mut a, 31, soff);
+            }
           }
           let home2 = sel.reg_of.get(vr).get();
           if home2 != "" {
@@ -1792,7 +1806,12 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
             arm64_dflt_store(mut a, wln, 31, sel.slot_of.get(vr).get() * 8);
           }
         } else {
-          mn_ldr_x_imm(mut a, 11, 31, soff);
+          if soff > 32760 {
+            arm64_load_imm(mut a, 28, soff as i64);
+            a.emit32le(4168903659 as u32);
+          } else {
+            mn_ldr_x_imm(mut a, 11, 31, soff);
+          }
           let home3 = sel.reg_of.get(vr).get();
           if home3 != "" {
             match arm64_regcode(home3) {

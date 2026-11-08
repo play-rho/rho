@@ -207,6 +207,56 @@ print('  far-seat adds in the mac artifact:', n)
 " || { rm -rf "$FST"; fail "farseat far-seat scan"; }
 rm -rf "$FST"
 
+# ---- 2j: the landing far seat E2E (session 136) ----------------------------------------
+# native97 is the 34KB-frame fixture WITH spilled params (17 GPR
+# params, 9 past x0..x7): every spilled param's landing read sits
+# past the LDR imm12 reach and seats through the x28 register-
+# offset loads — the split-frame law's own arm at the prologue
+# (found by the child re-flight over the par-serial-bundled tree;
+# RED = the old isel's 'landing read is past the imm12 reach').
+# The mac leg EXECS the artifact: the landing correctness proof —
+# a wrong far read lands wrong params and the oracle line drifts
+# (the wasm road's own output, byte-compared)
+leg "2j" "landing far seat E2E: the 17-param monster-frame fixture (native97)"
+FST=$(mktemp -d /tmp/gate-landseat.XXXXXX) || fail "mktemp landseat"
+mkdir -p "$FST/build" "$FST/tests/ir"
+cp -r std "$FST"/ || { rm -rf "$FST"; fail "landseat std copy"; }
+cp tests/ir/native97.rho "$FST/tests/ir/" || { rm -rf "$FST"; fail "landseat fixture copy"; }
+cap 90 ./build/rho build libs/compiler/zz_selfcli.rho -g -o "$FST/mod.wasm" \
+    || { rm -rf "$FST"; fail "landseat module build"; }
+for tgt in native-mac-arm64 native-amd64 native-arm64; do
+    printf 'build\ntests/ir/native97.rho\nTARGET:%s\n' "$tgt" > "$FST/build/selfcli.txt"
+    ( cd "$FST" && cap 300 wasmtime run --dir . mod.wasm >/dev/null 2>&1 ) \
+        || { rm -rf "$FST"; fail "landseat build: $tgt"; }
+    [ -s "$FST/tests/ir/native97.${tgt#native-}" ] \
+        || { rm -rf "$FST"; fail "landseat artifact missing: $tgt"; }
+done
+printf 'build\ntests/ir/native97.rho\n' > "$FST/build/selfcli.txt"
+( cd "$FST" && cap 300 wasmtime run --dir . mod.wasm >/dev/null 2>&1 ) \
+    || { rm -rf "$FST"; fail "landseat build: wasm"; }
+[ -s "$FST/tests/ir/native97.wasm" ] \
+    || { rm -rf "$FST"; fail "landseat wasm artifact missing"; }
+# the oracle: the wasm road's own output
+oracle=$( cd "$FST" && cap 60 wasmtime run tests/ir/native97.wasm 2>/dev/null )
+[ "$oracle" = "landing r=646289" ] \
+    || { rm -rf "$FST"; fail "landseat oracle drift: '$oracle'"; }
+# the mac artifact carries the landing far seat in mass: 9 spilled
+# params, 9 register-offset landing reads (ldr x11,[sp,x28], the
+# word pinned against the system assembler), then EXECS to the
+# oracle line — the landing correctness proof end to end
+python3 -c "
+import struct
+d = open('$FST/tests/ir/native97.mac-arm64', 'rb').read()
+n = d.count(struct.pack('<I', 0xF87C6BEB))
+assert n >= 9, 'landing far seat missing: %d' % n
+print('  landing far-seat reads in the mac artifact:', n)
+" || { rm -rf "$FST"; fail "landseat far-seat scan"; }
+chmod +x "$FST/tests/ir/native97.mac-arm64"
+got=$( cap 30 "$FST/tests/ir/native97.mac-arm64" 2>/dev/null )
+[ "$got" = "$oracle" ] \
+    || { rm -rf "$FST"; fail "landseat exec drift: '$got' != '$oracle'"; }
+rm -rf "$FST"
+
 # ---- 2d: self re-hosts its suites under its own runner (H1.22) --------------------------
 # the floor manifest's *_test.rho rows as FILE cases through
 # rho-self (the self runner compiles + runs each under its own
