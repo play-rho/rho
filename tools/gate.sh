@@ -326,6 +326,12 @@ got=$( cap 30 env -i "$FST/tests/ir/native113.mac-arm64" 2>/dev/null )
 got2=$( cap 30 env -i RHO_FUEL=68719476736 "$FST/tests/ir/native113.mac-arm64" 2>/dev/null )
 [ "$got2" = "n=1 fuel=68719476736" ] \
     || { rm -rf "$FST"; fail "envseat fuel drift: '$got2'"; }
+# the edge probe: a 4KiB value beside an empty one — the sizes'
+# byte sum and the get loop's copy cross page-shaped buffers
+LV=$( printf 'x%.0s' $(seq 1 4096) )
+got3=$( cap 30 env -i "LONG=$LV" "EMPTY=" RHO_FUEL=7 "$FST/tests/ir/native113.mac-arm64" 2>/dev/null )
+[ "$got3" = "n=3 fuel=7" ] \
+    || { rm -rf "$FST"; fail "envseat edge drift: '$got3'"; }
 rm -rf "$FST"
 
 # ---- 2q: the args seat E2E (the argv twin riding the env capture) ----------------------
