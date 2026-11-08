@@ -31,6 +31,29 @@ fn main() -> i32 {
         i = i + 1;
       }
       printf("n={} io={} fs={} proc={}\n", names.len() as i64, fio, ffs, fproc);
+      // the NEGATIVE rows (the first ELF flight's own lesson: a
+      // broken seat can swallow the error into an EMPTY OK — the
+      // strongest negative is that the Err branch itself is
+      // reached, on every road). The errno TEXT diverges by host
+      // number system (preview1/wasi vs darwin vs linux — the
+      // registered divergence), so only the branch shape is
+      // pinned cross-road
+      match read_dir("std/no_such_dir_xyz") {
+        Result.Ok(_) => {
+          printf("neg1=OK-BAD\n");
+        },
+        Result.Err(_) => {
+          printf("neg1=e\n");
+        },
+      }
+      match read_dir("std/fs/lib.rho") {
+        Result.Ok(_) => {
+          printf("neg2=OK-BAD\n");
+        },
+        Result.Err(_) => {
+          printf("neg2=e\n");
+        },
+      }
       return 0;
     },
     Result.Err(e) => {

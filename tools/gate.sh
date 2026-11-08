@@ -372,12 +372,17 @@ rm -rf "$FST"
 # ---- 2l: the native readdir seat E2E (session 136) ---------------------------------------
 # native106 is the readdir family's fixture: std.fs's read_dir
 # on the mac native road through k.open_dir + k.getdents
-# (getdents64 + THE DARWIN->WASI DIRENT TRANSFORM — the fixture's
-# parse is std.fs's ONE parse, byte-identical on both roads; RED
-# = the old isel's 'call to ext:…fd_readdir… is outside the
-# module'). The listed dir is the tree's own std/ (identical
-# beside every runner); the mac artifact EXECS to the
-# interpreter's own line: 'n=13 io=1 fs=1 proc=1'
+# (getdents64 + THE DIRENT TRANSFORM — the fixture's parse is
+# std.fs's ONE parse, byte-identical on every road; RED = the
+# old isel's 'call to ext:…fd_readdir… is outside the module').
+# The listed dir is the tree's own std/ (identical beside every
+# runner); TWO NEGATIVE rows beside the count (a missing dir and
+# a FILE read as a dir): the first ELF flight's own lesson — a
+# broken seat swallows errors into an EMPTY OK, so the strongest
+# cross-road negative is the Err branch itself being reached;
+# the errno TEXT diverges by host number system (the registered
+# divergence), only the branch shape is pinned. The oracle is
+# three lines: 'n=13 io=1 fs=1 proc=1' / 'neg1=e' / 'neg2=e'
 leg "2l" "native readdir E2E: read_dir on the mac road (native106)"
 FST=$(mktemp -d /tmp/gate-readdir.XXXXXX) || fail "mktemp readdir"
 mkdir -p "$FST/build" "$FST/tests/ir"
@@ -394,7 +399,8 @@ for tgt in native-mac-arm64 native-amd64 native-arm64; do
 done
 chmod +x "$FST/tests/ir/native106.mac-arm64"
 got=$( cd "$FST" && cap 30 ./tests/ir/native106.mac-arm64 2>/dev/null )
-[ "$got" = "n=13 io=1 fs=1 proc=1" ] \
+want=$( printf 'n=13 io=1 fs=1 proc=1\nneg1=e\nneg2=e' )
+[ "$got" = "$want" ] \
     || { rm -rf "$FST"; fail "readdir exec drift: '$got'"; }
 # THE ELF TWINS' LIVE SEAT (the registered port landed): both
 # linux roads exec the SAME oracle line under docker (alpine; a
@@ -412,7 +418,7 @@ if command -v docker >/dev/null 2>&1 \
         got2=$( cap 55 docker run --rm --platform "$plat" \
                 -v "$FST:/probe" docker.m.daocloud.io/library/alpine:3.20 \
                 sh -c "cd /probe && ./tests/ir/native106.$isa" 2>/dev/null )
-        [ "$got2" = "n=13 io=1 fs=1 proc=1" ] \
+        [ "$got2" = "$want" ] \
             || { rm -rf "$FST"; fail "readdir ELF exec drift ($isa): '$got2'"; }
     done
     echo "  the ELF twins exec the oracle line under docker (arm64 + amd64)"
