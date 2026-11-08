@@ -260,6 +260,35 @@ got=$( cap 30 "$FST/tests/ir/native97.mac-arm64" 2>/dev/null )
     || { rm -rf "$FST"; fail "landseat exec drift: '$got' != '$oracle'"; }
 rm -rf "$FST"
 
+# ---- 2k: the env shim-parity E2E (session 136) -----------------------------------------
+# native105 is the env family's fixture: std.process's args/
+# environ answer EMPTY on every seatless road (the interpreter's
+# own deterministic shim — the native roads' law now too; the
+# extern bodies never lower native-side. RED = the old isel's
+# 'call to ext:…environ_sizes_get… is outside the module'). The
+# wasm road keeps the real externs (host-dependent run, pinned
+# nowhere); the mac artifact EXECS deterministically under the
+# shim: 'args 0 environ 0'
+leg "2k" "env shim-parity E2E: the args/environ family on the native roads (native105)"
+FST=$(mktemp -d /tmp/gate-envshim.XXXXXX) || fail "mktemp envshim"
+mkdir -p "$FST/build" "$FST/tests/ir"
+cp -r std "$FST"/ || { rm -rf "$FST"; fail "envshim std copy"; }
+cp tests/ir/native105.rho "$FST/tests/ir/" || { rm -rf "$FST"; fail "envshim fixture copy"; }
+cap 90 ./build/rho build libs/compiler/zz_selfcli.rho -g -o "$FST/mod.wasm" \
+    || { rm -rf "$FST"; fail "envshim module build"; }
+for tgt in native-mac-arm64 native-amd64 native-arm64; do
+    printf 'build\ntests/ir/native105.rho\nTARGET:%s\n' "$tgt" > "$FST/build/selfcli.txt"
+    ( cd "$FST" && cap 300 wasmtime run --dir . mod.wasm >/dev/null 2>&1 ) \
+        || { rm -rf "$FST"; fail "envshim build: $tgt"; }
+    [ -s "$FST/tests/ir/native105.${tgt#native-}" ] \
+        || { rm -rf "$FST"; fail "envshim artifact missing: $tgt"; }
+done
+chmod +x "$FST/tests/ir/native105.mac-arm64"
+got=$( cap 30 "$FST/tests/ir/native105.mac-arm64" 2>/dev/null )
+[ "$got" = "args 0 environ 0" ] \
+    || { rm -rf "$FST"; fail "envshim exec drift: '$got'"; }
+rm -rf "$FST"
+
 # ---- 2d: self re-hosts its suites under its own runner (H1.22) --------------------------
 # the floor manifest's *_test.rho rows as FILE cases through
 # rho-self (the self runner compiles + runs each under its own

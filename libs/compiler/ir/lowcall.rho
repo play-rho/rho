@@ -1314,6 +1314,30 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
       }
     }
   }
+  // the env/args anchors (THE SHIM-PARITY LAW, std.process's env
+  // family): every native road answers EMPTY — the interpreter's
+  // own deterministic shim, the same law on every seatless road
+  // (the native env seat is its own registered row). The args
+  // evaluate for their side effects (the anchor law's own shape);
+  // the answer is the constant 0 — the sizes read (0,0) so
+  // raw_list returns the empty Vec without ever calling the get
+  // twin, and both get twins seat the same answer for any direct
+  // caller. The extern bodies never lower native-side
+  if name == "native_env_sizes" || name == "native_arg_sizes" || name == "native_env_get" || name == "native_arg_get" {
+    if lw.native {
+      if e.args.len() == 2 {
+        let _ea0 = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(Ty.I32));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        let _ea1 = wc.low_expr_w(mut lw, e.args.get(1).get(), Option.Some(Ty.I32));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        return Val.I64(0);
+      }
+    }
+  }
   if name == "str_from_bytes" {
     if e.args.len() == 2 {
       // the O(n) []u8 -> string conversion: a fresh counted copy

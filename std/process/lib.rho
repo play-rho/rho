@@ -39,9 +39,9 @@ fn raw_list(count: i32, bufsize: i32, want_args: bool) -> Vec[string] {
   let mut ptrs = make([]u8, count * 4 + 8, 0);
   let mut buf = make([]u8, bufsize + 8, 0);
   if want_args {
-    args_get(slice_ptr(ptrs), slice_ptr(buf));
+    native_arg_get(slice_ptr(ptrs), slice_ptr(buf));
   } else {
-    environ_get(slice_ptr(ptrs), slice_ptr(buf));
+    native_env_get(slice_ptr(ptrs), slice_ptr(buf));
   }
   let mut i = 0;
   let mut at = 0;
@@ -59,13 +59,13 @@ fn raw_list(count: i32, bufsize: i32, want_args: bool) -> Vec[string] {
 // the argv list (empty interpreted; real under an external runtime)
 pub fn args() -> Vec[string] {
   let mut pair = make([]u8, 8, 0);
-  args_sizes_get(slice_ptr(pair), slice_ptr(pair) + 4);
+  native_arg_sizes(slice_ptr(pair), slice_ptr(pair) + 4);
   return raw_list(sizes_split(pair), pair_second(pair), true);
 }
 // the environment as "KEY=VALUE" entries
 pub fn environ() -> Vec[string] {
   let mut pair = make([]u8, 8, 0);
-  environ_sizes_get(slice_ptr(pair), slice_ptr(pair) + 4);
+  native_env_sizes(slice_ptr(pair), slice_ptr(pair) + 4);
   return raw_list(sizes_split(pair), pair_second(pair), false);
 }
 // one variable's value (None when absent or malformed)
@@ -143,6 +143,26 @@ fn native_unlink(path: string) -> i64 {
     return 0;
   }
   return -(rc as i64);
+}
+// the env/args anchors (THE SHIM-PARITY LAW): the native roads
+// have no env seat yet (the RHO_FUEL lever's native lane is its
+// own registered row) — every call site is intercepted at the
+// native lower to the EMPTY answer, the interpreter's own
+// deterministic shim (the same law on every seatless road:
+// args/environ answer EMPTY, never trap), and the extern bodies
+// below never lower native-side. The wasm road keeps the real
+// externs (an external runtime answers the true process)
+fn native_env_sizes(a: i32, b: i32) -> i32 {
+  return environ_sizes_get(a, b);
+}
+fn native_env_get(a: i32, b: i32) -> i32 {
+  return environ_get(a, b);
+}
+fn native_arg_sizes(a: i32, b: i32) -> i32 {
+  return args_sizes_get(a, b);
+}
+fn native_arg_get(a: i32, b: i32) -> i32 {
+  return args_get(a, b);
 }
 // the host's run-dispatch row (-1 = no native exec lane: the
 // wasm road, the interpreter, any host without a seat; 0 =

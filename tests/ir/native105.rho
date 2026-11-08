@@ -1,0 +1,19 @@
+// native105.rho — the env shim-parity law's E2E: std.process's
+// args/environ family answers EMPTY on every seatless road — the
+// interpreter's own deterministic shim, now the native roads'
+// law too (every call site intercepted at the lower to the
+// constant 0; the extern bodies never lower native-side). RED =
+// the old isel's 'call to ext:…environ_sizes_get… is outside
+// the module'. The wasm road keeps the real externs — an
+// external runtime answers the true process, so this fixture's
+// wasm RUN is host-dependent and pinned NOWHERE (std.process's
+// own law: pin nothing cross-runtime); the mac artifact EXECs
+// deterministically under the shim: 'args 0 environ 0'.
+use std.process.args;
+use std.process.environ;
+fn main() -> i32 {
+  let a = args();
+  let e = environ();
+  printf("args {} environ {}\n", a.len() as i64, e.len() as i64);
+  return 0;
+}
