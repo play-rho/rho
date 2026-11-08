@@ -813,3 +813,166 @@ the full bisect c61f27f..7040faf is in flight at this entry —
 the breaking commit lands in the next entry. THE RIDERS BLOCKED
 with it: the child park, gate legs 15/15b, childcanary, and
 W.rm's two live-E2E seats all wait on the heal.
+
+
+### Session 135 (2026-11-08): THE PARKING-LAW BLOCKER HEALS IN THE OPEN — three self-vs-boot divergences closed whole, the par family's ABI debt reshaped, and the child's check phase passes at tree scale for the first time in the rot era
+
+The blocker's registered hunt ("the breaking commit lands in the
+next entry") resolved differently than the bisect expected: the
+worktree bisect over (cdad3eb, 7ef373d] ran with the corrected
+no-arg vehicle, and its FIRST verdict (f0d4711 BAD) was the alarm
+cap, not a refusal — a cold child build under contention wants
+more than the 1500s wasmtime cap (the re-verify at 2700s ran;
+verdict recorded below). The direct hunt went BETTER: five probe
+rounds over the mini-tree closure (use ir; + the check family —
+the refusal reproduces at 15-module scale in ~10s) took the
+refusal from "unknown type GInst" to the SEAT:
+
+(1) THE PINNED-ANNOTATION LAW (0fba6cc). The instrument chain:
+ty_validate's refusing arm prints cur_mod/cur_decl (lowfmte,
+fmt_hole) — the ORIGINAL fn, its own module; fn_check_g's param
+loop prints perfect params; the LET validate lane prints the
+pinned annotations (sig: bool, v: Val, g2: GInst — none are
+source annotations); the pin-writer probe prints the same off
+(22719) minted FIRST during the CLONE's re-check at lower.rho
+(fmt_hole$LowCore, spans copied); the statement-sequence probe
+shows the whole subtree from off 19016 walked TWICE. The shape:
+`let pair = if ... { ... let g2 = lw.ck.ginsts.get(gi).get();
+... }` — the let-pin (the types dump reads the node) makes the
+UNANNOTATED let read as annotated mid-statement, and the confirm
+pass (written for source annotations) re-walks the whole
+initializer, re-validating every inner pin as a user annotation
+at the site's own scope. dc7be37's LowCore carve moved the ginsts
+scan into lowfmte.rho whose COMPUTED use block (built from source
+references) never bound GInst — the name rides INFERENCE only
+(the element type of ck.ginsts). Boot never re-walks: check_stmt.c
+captures `ann` before anything, validates only `if (ann)`, and
+ck_expr carries the want on the ONE walk (boot's pins live in
+the sem seat). The fix is boot's own shape — `had_ann` captured at
+entry gates the confirm — and it HALVES the expression work on
+every unannotated let (the redundant confirm was a full second
+walk; a quiet perf cut that rode the correctness fix).
+
+(2) THE TRAIT-DISPATCH CONSULT (125550c). With check passing, the
+child refused one layer deeper: `stmt_check$Walk: no method
+'expr_ty_w' on 'Walk' lowers here`. The df5c8a8 capability
+threading made the checker's own fns generic over Walk/WalkExpr;
+the impls live in check/lib.rho (the facade) while the split
+files' clones (the homes lower_into uses) import the family's
+items directly — the impl is INVISIBLE at the clone's lowering
+scope. The checker resolved the call at the CONSUMER (the clone
+re-checks at the site); boot lowers from the sem's resolved seat;
+self re-resolved at the wrong scope. The consult: on empty scoped
+candidates for a VALUE call, scan the impls table GRAPH-WIDE for
+a plain impl targeting the receiver (the home-module law makes
+the (target, method) pair unique — drop_impl_for's own shape);
+generic impls keep their dedicated mint lanes (5c's law).
+
+(3) THE EXACT-CASE PROBE LAW, PORTED TO SELF (125550c). The trait
+fixture's site `use traitlane.Greeter;` refused on self with
+"'Greeter.rho' is package-private" — on a case-insensitive
+filesystem the plain read opens the differently-cased sibling
+greeter.rho, the shadow-capture the loader row's own find
+registered (session 130 landed boot's byte-exact directory
+probes; self's readable() was never ported). The facade's pub use
+re-export was the lawful answer (spec §6's publish-outward
+monopoly) — boot green, self red, a mac/linux portability defect.
+try_base's four name-derived probes and resolve_pub_use's five
+now answer by the byte-exact directory entry (std.fs.read_dir,
+cached 'e:'-keyed on the graph's probe map); the entry path, the
+reserved std/ layout and the once-per-build seats stay plain —
+boot's own partition.
+
+FIXTURES: pin_confirm_test.rho + pinhome/ (the inference-only
+payload home, prelude-Option-based — the typarity sweep's own
+byte law caught the first draft's std-pull: the sweep excludes
+std-using fixtures because the roads key std paths differently,
+and the exclusion greps the site file, so the TREE must stay
+std-free too) and trait_lane_test.rho + traitlane/ (the Walk
+shape in miniature; RED on the old lowerer, RED on the old
+loader, GREEN on boot and the fixed self). Witnesses per commit:
+suite 510→511, typarity 190→192 byte-identical, batteries
+(stmt/ckcache/front/inc) green, canary byte-identical through
+both re-keys, fmt fixpoint, INC_VTAG 7067084216767067028 →
+15998055218499123816 → 3097543570893066099.
+
+(4) THE EMIT LADDER'S IMPL ARM (b46df53). Each landing peeled one
+layer and the child refused one deeper: the consult resolved the
+lowerer's own lane, then the ORACLE hit the same gap at the
+checker's method_ty ('no method expr_ty_w for Walk', probe-pinned
+at stmtty off 2673 — the lowerer re-types through the checker),
+then the BOUNDS check ('Walk does not satisfy WalkStmt' —
+satisfies → has_visible_impl, scoped to from). The law that
+closes the CLASS is ty_validate's own emit-ladder precedent
+(boot's ck_lookup_type_emit): on the lowering road the resolution
+is graph-wide. impls.rho grows ladder_impls — has_visible_impl,
+has_visible_impl_hand and impl_trait_method answer graph-wide
+under ck.emit_ladder (set by lower_fn_all_t2_d and the clone
+re-check, never at declaration time); the checker's consult
+(method_ty's fallback, renamed impl_lane_candidates) takes the
+same gate and grows the GENERIC arm — the checker's pick mints
+the instance through the registry bridge, and the lowerer's
+generic-owner lane resolves it by the receiver's args, so the
+Walk tie (impl[W] WalkCore for ExprCore[W]) rides the existing
+machinery with no new mint lane. THE MINI TREE (use ir;) builds
+GREEN through the self road whole — 10,154,915 bytes, the first
+self-side compile of the threaded checker's own closure.
+
+(5) THE PAR FAMILY'S ARG-WINDOW RESHAPE (cb66173) — the
+re-flight's own find, the tree's ABI debt named by the child's
+native isel refusal: par_link's 25-param call spilled 17 slots
+past the register classes (the isel's window caps at ARGWIN_CAP;
+the family grew past it session by session), and par_flatten sat
+EXACTLY at the cap, zero headroom — the par road compiles at tree
+scale through NO standing witness, exactly the blocker's
+invisibility class (every gate leg that could catch it rides the
+parked child, the thing that was broken). Both fns take their
+state as ONE bundled reference now (ParLinkArgs / ParFlatArgs,
+every field pub); a head-rebind keeps each body verbatim (the
+fields become locals at the door), and rho's Vec aliasing carries
+the mut-param write shares whole — rt/pstrs/ndout pushes inside
+par_link land in par_main's handles exactly as the old mut
+params shared them (the rebind law's own shape, 7ef373d's
+precedent at par_rwmac). The calls pass the mut view (the
+call-site law). Witnesses: suite 511/511, typarity 192/192
+byte-identical, canary pin identical, fmt fixpoint on the three
+touched files, boot build of the reshaped tree whole.
+
+THE BISECT LEDGER: the corrected no-arg vehicle ran over
+(cdad3eb, 7ef373d]; its first verdict (f0d4711 BAD) was at first
+reading the alarm cap, but the 2700s re-verify WEDGED the same
+way — the f0d4711-era driver busy-loops after 'rho-self: open
+failed' post-isel (no artifact) — a genuine BAD, the verdict
+accidentally right. 2e14dbb GOOD (11,665,408 bytes). The watchdog
+vehicle (bisect_child5.sh: poll the log, kill on the wedge
+signature, let the artifact decide) then landed c4b5cbf GOOD
+(11,763,712 bytes) and one more alarm-BAD at 4c966c8 (mid-lower
+at amd64_isel — slow build under contention, NOT a refusal) —
+the run stopped there: the remaining range is (c4b5cbf,
+4c966c8] with one unproven verdict, and the direct hunt
+superseded the archaeology (every class the bisect was hunting
+is healed at HEAD by the three landings). FIRST-BAD for the
+record: the layer-3 LineNote class entered somewhere in
+(cdad3eb, 7ef373d], most likely the file-size-carve era; the
+registered range stands narrowed at (c4b5cbf, 4c966c8].
+
+(6) THE PAR FAMILY'S THIRD OFFENDER (4bd7eab) — the re-flight
+over the reshaped tree refused one name deeper and named
+par_serial: the 21-param call spilled 13 slots past the register
+classes (par_link's 25 and par_flatten's 12 were bundled in the
+first cut; par_serial sat BEHIND them in the isel's walk order,
+invisible until the first two healed — the onion the re-flight
+exists to peel, the acceptance the first cut's own message
+named). ParSerArgs carries the state as ONE bundled reference;
+the head-rebind keeps the body verbatim (the six plain params
+the body mutates rebind let-mut from the bundle directly — the
+old shadow round would double-declare in one scope, the boot
+build's own loud refusal); the write shares ride rho's Vec
+aliasing whole. A tree-wide scan for 20+-comma call lines
+confirms no fourth offender outside the battery fixtures that
+TEST the refusal. Witnesses: suite 511/511, typarity 192/192,
+canary pin identical, fmt fixpoint, boot build whole
+(4,702,093-byte module), INC_VTAG re-keyed → 4186481760747982108.
+
+The re-flight over 4bd7eab's tree is in flight at this entry;
+the child park + legs 15/15b/16 ride its verdict.
