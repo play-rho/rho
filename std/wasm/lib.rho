@@ -494,15 +494,12 @@ pub fn Module.encode(self) -> Vec[u8] {
   if self.types.len() > 0 {
     let mut s: Vec[u8] = Vec.default();
     put_uleb(mut s, self.types.len() as u64);
-    let mut i: usize = 0;
-    while i < self.types.len() {
-      let ft = self.types.get(i).get();
+    for ft in self.types.items() {
       s.push(96);
       put_uleb(mut s, ft.params.len() as u64);
       vput(mut s, ft.params.items());
       put_uleb(mut s, ft.results.len() as u64);
       vput(mut s, ft.results.items());
-      i = i + 1;
     }
     sec(mut out, 1, s);
   }
@@ -513,14 +510,11 @@ pub fn Module.encode(self) -> Vec[u8] {
       count = count + 1;
     }
     put_uleb(mut s, count as u64);
-    let mut i: usize = 0;
-    while i < self.imports.len() {
-      let im = self.imports.get(i).get();
+    for im in self.imports.items() {
       put_name(mut s, im.module);
       put_name(mut s, im.field);
       s.push(0);
       put_uleb(mut s, im.tyidx as u64);
-      i = i + 1;
     }
     // W.R10: the imported memory rides last — kind 0x02 keeps
     // every func import's index fixed; memory index 0 is the
@@ -590,35 +584,27 @@ pub fn Module.encode(self) -> Vec[u8] {
   if self.globals.len() > 0 {
     let mut s: Vec[u8] = Vec.default();
     put_uleb(mut s, self.globals.len() as u64);
-    let mut i: usize = 0;
-    while i < self.globals.len() {
-      let g = self.globals.get(i).get();
+    for g in self.globals.items() {
       s.push(g.ty);
       s.push(g.mutability);
       vput(mut s, g.init.items());
-      i = i + 1;
     }
     sec(mut out, 6, s);
   }
   if self.exports.len() > 0 {
     let mut s: Vec[u8] = Vec.default();
     put_uleb(mut s, self.exports.len() as u64);
-    let mut i: usize = 0;
-    while i < self.exports.len() {
-      let ex = self.exports.get(i).get();
+    for ex in self.exports.items() {
       put_name(mut s, ex.name);
       s.push(ex.kind);
       put_uleb(mut s, ex.idx as u64);
-      i = i + 1;
     }
     sec(mut out, 7, s);
   }
   if self.elems.len() > 0 {
     let mut s: Vec[u8] = Vec.default();
     put_uleb(mut s, self.elems.len() as u64);
-    let mut i: usize = 0;
-    while i < self.elems.len() {
-      let el = self.elems.get(i).get();
+    for el in self.elems.items() {
       s.push(0);
       s.push(65);
       put_sleb(mut s, el.offset as i64);
@@ -629,16 +615,13 @@ pub fn Module.encode(self) -> Vec[u8] {
         put_uleb(mut s, el.funcs.get(k).get() as u64);
         k = k + 1;
       }
-      i = i + 1;
     }
     sec(mut out, 9, s);
   }
   if self.codes.len() > 0 {
     let mut s: Vec[u8] = Vec.default();
     put_uleb(mut s, self.codes.len() as u64);
-    let mut i: usize = 0;
-    while i < self.codes.len() {
-      let f = self.codes.get(i).get();
+    for f in self.codes.items() {
       let mut entry: Vec[u8] = Vec.default();
       if f.locals.len() == 0 {
         entry.push(0);
@@ -647,35 +630,28 @@ pub fn Module.encode(self) -> Vec[u8] {
       vput(mut entry, f.body);
       put_uleb(mut s, entry.len() as u64);
       vput(mut s, entry.items());
-      i = i + 1;
     }
     sec(mut out, 10, s);
   }
   if self.datas.len() > 0 {
     let mut s: Vec[u8] = Vec.default();
     put_uleb(mut s, self.datas.len() as u64);
-    let mut i: usize = 0;
-    while i < self.datas.len() {
-      let d = self.datas.get(i).get();
+    for d in self.datas.items() {
       s.push(0);
       s.push(65);
       put_sleb(mut s, d.offset as i64);
       s.push(11);
       put_uleb(mut s, d.bytes.len() as u64);
       vput(mut s, d.bytes.items());
-      i = i + 1;
     }
     sec(mut out, 11, s);
   }
   if self.names.len() > 0 {
     let content: Vec[u8] = Vec.default();
     put_uleb(mut content, self.names.len() as u64);
-    let mut i: usize = 0;
-    while i < self.names.len() {
-      let ne = self.names.get(i).get();
+    for ne in self.names.items() {
       put_uleb(mut content, ne.idx as u64);
       put_name(mut content, ne.name);
-      i = i + 1;
     }
     let mut sub: Vec[u8] = Vec.default();
     sub.push(1);
