@@ -73,12 +73,55 @@ pub struct ParFlattenOut {
   pub rw_warmhit: u64,
   pub park2: i32,
 }
-pub fn par_flatten(mac: i32, park: i32, inc: i32, ck: Ck, mut ls: Layouts, mut es: Vec[ELay], items: Vec[ParItem], mut funcs: Vec[IrFunc], mut rwplan: Vec[i32], mut rwcnt: Vec[i32], mut rwlitsp: Vec[Vec[string]], mut rwidsp: Vec[Vec[IncInh]], rw_coarse: u64, mut rw_mrows: Vec[IncRow], rw_findig: u64, mut rw_items: Vec[ParItem], mut rw_rows: Vec[IncRow], mut rw_skip: Vec[i32], rw_warm: u64, rw_warmhit: u64) -> Result[ParFlattenOut, string] {
+// THE ARG-WINDOW BUNDLE (par_link's own law — this call sat at
+// exactly ARGWIN_CAP spilled slots, zero headroom; the bundle
+// rides one reference). The head-rebind keeps the body verbatim;
+// the Vec/struct handles alias, so every mut field's writes land
+// in the caller's handles exactly as the mut params shared them.
+pub struct ParFlatArgs {
+  pub mac: i32,
+  pub park: i32,
+  pub inc: i32,
+  pub ck: Ck,
+  pub ls: Layouts,
+  pub es: Vec[ELay],
+  pub items: Vec[ParItem],
+  pub funcs: Vec[IrFunc],
+  pub rwplan: Vec[i32],
+  pub rwcnt: Vec[i32],
+  pub rwlitsp: Vec[Vec[string]],
+  pub rwidsp: Vec[Vec[IncInh]],
+  pub rw_coarse: u64,
+  pub rw_mrows: Vec[IncRow],
+  pub rw_findig: u64,
+  pub rw_items: Vec[ParItem],
+  pub rw_rows: Vec[IncRow],
+  pub rw_skip: Vec[i32],
+  pub rw_warm: u64,
+  pub rw_warmhit: u64,
+}
+pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
+  let mac = st.mac;
+  let park = st.park;
+  let inc = st.inc;
+  let ck = st.ck;
+  let mut ls = st.ls;
+  let mut es = st.es;
+  let items = st.items;
+  let mut funcs = st.funcs;
+  let mut rwplan = st.rwplan;
+  let mut rwcnt = st.rwcnt;
+  let mut rwlitsp = st.rwlitsp;
+  let mut rwidsp = st.rwidsp;
+  let mut rw_coarse = st.rw_coarse;
+  let mut rw_mrows = st.rw_mrows;
+  let mut rw_findig = st.rw_findig;
+  let mut rw_items = st.rw_items;
+  let mut rw_rows = st.rw_rows;
+  let mut rw_skip = st.rw_skip;
+  let mut rw_warm = st.rw_warm;
+  let mut rw_warmhit = st.rw_warmhit;
   let mut park2 = park;
-  let mut rw_coarse = rw_coarse;
-  let mut rw_findig = rw_findig;
-  let mut rw_warm = rw_warm;
-  let mut rw_warmhit = rw_warmhit;
   if mac != 1 {
     if park2 > 0 {
       park2 = 0;

@@ -61,7 +61,66 @@ use par_workers.iprobe_one;
 use par_workers.iprobe_fdig_of;
 use par_mint.iprobe_key_of;
 use par_workers.par_ipr_file;
-pub fn par_link(path: string, arch: string, mac: i32, park: i32, ck: Ck, ordered: Vec[IrFunc], mut rt: Vec[string], pool: []u8, wslots: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, park2: i32, kcalls: bool, mut pstrs: Vec[string], rw_stubs: bool, rw_mrows: Vec[IncRow], belt_onames: Vec[string], belt_oper: Vec[Vec[string]], pool_base: i64, pseed: Vec[string], rw_lnames: Vec[string], rw_tgts: Vec[string], mut ndout: Vec[u64]) -> Result[[]u8, string] {
+// THE ARG-WINDOW BUNDLE (the native ABI's own law: the isel's
+// spill window holds ARGWIN_CAP slots past the register classes —
+// the family's 25-param shape spilled 17 and the child's native
+// isel refused; no other witness compiles the par road at tree
+// scale, which is how the shape grew past the law unseen). The
+// state rides ONE reference; the head-rebind below keeps the body
+// verbatim, and rho's Vec aliasing carries the mut-param write
+// shares whole (rt/pstrs/ndout pushes land in the caller's
+// handles exactly as the mut params did).
+pub struct ParLinkArgs {
+  pub path: string,
+  pub arch: string,
+  pub mac: i32,
+  pub park: i32,
+  pub ck: Ck,
+  pub ordered: Vec[IrFunc],
+  pub rt: Vec[string],
+  pub pool: []u8,
+  pub wslots: Vec[WalkerSlot],
+  pub pool_top: i64,
+  pub gcells: Vec[GCell],
+  pub gseed: i64,
+  pub park2: i32,
+  pub kcalls: bool,
+  pub pstrs: Vec[string],
+  pub rw_stubs: bool,
+  pub rw_mrows: Vec[IncRow],
+  pub belt_onames: Vec[string],
+  pub belt_oper: Vec[Vec[string]],
+  pub pool_base: i64,
+  pub pseed: Vec[string],
+  pub rw_lnames: Vec[string],
+  pub rw_tgts: Vec[string],
+  pub ndout: Vec[u64],
+}
+pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
+  let path = st.path;
+  let arch = st.arch;
+  let mac = st.mac;
+  let park = st.park;
+  let ck = st.ck;
+  let ordered = st.ordered;
+  let mut rt = st.rt;
+  let pool = st.pool;
+  let wslots = st.wslots;
+  let pool_top = st.pool_top;
+  let gcells = st.gcells;
+  let gseed = st.gseed;
+  let park2 = st.park2;
+  let kcalls = st.kcalls;
+  let mut pstrs = st.pstrs;
+  let rw_stubs = st.rw_stubs;
+  let rw_mrows = st.rw_mrows;
+  let belt_onames = st.belt_onames;
+  let belt_oper = st.belt_oper;
+  let pool_base = st.pool_base;
+  let pseed = st.pseed;
+  let rw_lnames = st.rw_lnames;
+  let rw_tgts = st.rw_tgts;
+  let mut ndout = st.ndout;
   if arch == "amd64" {
     eprintf("native: isel amd64 ({} fns)\n", ordered.len() as i64);
     let mut syms: Vec[NativeSym] = Vec.default();
