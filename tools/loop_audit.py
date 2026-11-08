@@ -29,7 +29,7 @@ def audit(path):
                 # (the +1 form, but also binary-search moves like
                 # lo = mid / hi = mid - 1)
                 if not re.search(
-                    re.escape(iv) + r" = [^=]", body
+                    re.escape(iv) + r" (= [^=]|\+=)", body
                 ):
                     bad.append((path, idx + 1, l.strip()[:60]))
                 break

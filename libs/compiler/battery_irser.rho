@@ -287,13 +287,10 @@ fn inc_checked(path: string) -> Ck {
 }
 // the root module's fn decl by name
 fn inc_fn_of(ck: Ck, name: string) -> Node {
-  let mut di: usize = 0;
-  while di < ck.g.root.pf.decls.len() {
-    let d = ck.g.root.pf.decls.get(di).get();
+  for d in ck.g.root.pf.decls.items() {
     if d.kind == NodeKind.Fn && d.name == name {
       return d;
     }
-    di = di + 1;
   }
   panic("no fn '" + name + "' in the fixture");
 }
@@ -562,9 +559,7 @@ test "irser: the rewrite sidecar round-trips (post-rewrite fns + per-call litera
   // the post-rewrite form: the fused chain over the item
   let mut sigs: Vec[CalleeSig] = Vec.default();
   {
-    let mut fi: usize = 0;
-    while fi < p0.len() {
-      let cf = p0.get(fi).get();
+    for cf in p0.items() {
       let mut lanes: Vec[i32] = Vec.default();
       let mut pi: usize = 0;
       while pi < cf.params.len() {
@@ -577,7 +572,6 @@ test "irser: the rewrite sidecar round-trips (post-rewrite fns + per-call litera
         pi = pi + 1;
       }
       sigs.push(CalleeSig { name: cf.name, planes: lanes });
-      fi = fi + 1;
     }
   };
   let mut pool = new_mac_pool();
@@ -598,15 +592,12 @@ test "irser: the rewrite sidecar round-trips (post-rewrite fns + per-call litera
   };
   let mut flat: Vec[string] = Vec.default();
   {
-    let mut fi: usize = 0;
-    while fi < fnlits.len() {
-      let fl = fnlits.get(fi).get();
+    for fl in fnlits.items() {
       let mut fj: usize = 0;
       while fj < fl.len() {
         flat.push(fl.get(fj).get());
         fj = fj + 1;
       }
-      fi = fi + 1;
     }
   };
   // cut 4's id rows ride the same record: one synthetic row of

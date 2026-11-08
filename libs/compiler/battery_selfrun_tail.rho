@@ -385,16 +385,13 @@ test "T1: a bound call is a DIRECT call (static dispatch, no table)" {
       // their bodies; a non-kernel fn holding a call_indirect fails
       let lines = split_lines_t1(w);
       let mut in_kernel = false;
-      let mut i: usize = 0;
-      while i < lines.len() {
-        let ln = lines.get(i).get();
+      for ln in lines.items() {
         if str_contains(ln, "(func $") {
           in_kernel = str_contains(ln, "k.");
         }
         if !in_kernel && str_contains(ln, "call_indirect") {
           panic("a non-kernel fn dispatches indirectly: " + ln);
         }
-        i = i + 1;
       }
       // and the direct numeric call form is present
       assert(str_contains(w, "call "));
@@ -856,9 +853,7 @@ test "N1.1i cut 2: a BUF static's gget retains and its gset releases the old (th
       // the kernel fn indices ride their headers ($fNN_k.sretain)
       let mut sr = "";
       let mut sl = "";
-      let mut i: usize = 0;
-      while i < lines.len() {
-        let ln = lines.get(i).get();
+      for ln in lines.items() {
         if str_contains(ln, "(func $f") {
           if str_contains(ln, "_k.sretain") && sr == "" {
             let at = str_index(ln, "$f") + 2;
@@ -877,7 +872,6 @@ test "N1.1i cut 2: a BUF static's gget retains and its gset releases the old (th
             sl = ln[at2 as usize..q2];
           }
         }
-        i = i + 1;
       }
       assert(sr != "" && sl != "");
       // the store's old-release: global.get N then call <srelease>

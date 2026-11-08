@@ -33,9 +33,7 @@ test "N1.d2: the debug chain composes — source to .debug_line bytes through lo
       panic("check: " + e);
     },
     Result.Ok(ck) => {
-      let mut d: usize = 0;
-      while d < ck.g.root.pf.decls.len() {
-        let dd = ck.g.root.pf.decls.get(d).get();
+      for dd in ck.g.root.pf.decls.items() {
         if dd.kind == NodeKind.Fn && dd.name == "main" {
           let ls = ir.assign_layouts(ck);
           let es = ir.assign_es(ck);
@@ -83,7 +81,6 @@ test "N1.d2: the debug chain composes — source to .debug_line bytes through lo
           }
           return;
         }
-        d = d + 1;
       }
       panic("no main");
     },

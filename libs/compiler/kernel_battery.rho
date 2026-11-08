@@ -30,9 +30,7 @@ test "the class ladder sits in the state segment (the twin table law)" {
   kernel_install(mut m, 0);
   // the kernel state rides the data segment pinned at offset 0
   let mut state: Vec[u8] = Vec.default();
-  let mut di: usize = 0;
-  while di < m.datas.len() {
-    let d = m.datas.get(di).get();
+  for d in m.datas.items() {
     if d.offset == 0 {
       let mut j: usize = 0;
       while j < d.bytes.len() {
@@ -40,7 +38,6 @@ test "the class ladder sits in the state segment (the twin table law)" {
         j = j + 1;
       }
     }
-    di = di + 1;
   }
   assert(state.len() >= 1024);
   let mut i: usize = 0;
@@ -69,9 +66,7 @@ test "kernel bodies end cleanly and stay bisectable" {
   let mut m = wmod_new();
   kernel_install(mut m, 0);
   let mut bad = 0;
-  let mut i: usize = 0;
-  while i < m.funcs.len() {
-    let f = m.funcs.get(i).get();
+  for f in m.funcs.items() {
     if f.code.len() == 0 || f.code.get(f.code.len() - 1).get().op != WOp.End {
       bad = bad + 1;
     }
@@ -91,7 +86,6 @@ test "kernel bodies end cleanly and stay bisectable" {
     if opens + 1 != ends {
       bad = bad + 1;
     }
-    i = i + 1;
   }
   assert(bad == 0);
   // bisect: the first k kernel fns as a module must load. The

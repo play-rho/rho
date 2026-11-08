@@ -537,9 +537,7 @@ test "ckcache: the collector's shape over the fixture (trait default + impl stam
   let mut saw_mint = false;
   let mut saw_inherit = false;
   {
-    let mut i: usize = 0;
-    while i < dep.ginsts.len() {
-      let g = dep.ginsts.get(i).get();
+    for g in dep.ginsts.items() {
       if g.mint {
         saw_mint = true;
       } else {
@@ -548,7 +546,6 @@ test "ckcache: the collector's shape over the fixture (trait default + impl stam
       if len(g.targs) != 1 {
         panic("a ginst row lost its targs");
       }
-      i = i + 1;
     }
   };
   if !saw_mint || !saw_inherit {
@@ -563,9 +560,7 @@ test "ckcache: the collector's shape over the fixture (trait default + impl stam
   // '<prelude>' is absent") — the tree-scale gate's own miss
   {
     let mut saw_prelude = false;
-    let mut i2: usize = 0;
-    while i2 < main.ginsts.len() {
-      let g2 = main.ginsts.get(i2).get();
+    for g2 in main.ginsts.items() {
       let mut j2: usize = 0;
       while j2 < len(g2.key) {
         if j2 + 9 <= len(g2.key) {
@@ -576,7 +571,6 @@ test "ckcache: the collector's shape over the fixture (trait default + impl stam
         }
         j2 = j2 + 1;
       }
-      i2 = i2 + 1;
     }
     if !saw_prelude {
       panic("the fixture's Option.get never minted its prelude-home ginst row");
@@ -589,13 +583,10 @@ test "ckcache: the collector's shape over the fixture (trait default + impl stam
   // replay row's own refusal)
   {
     let mut saw_fill = false;
-    let mut i3: usize = 0;
-    while i3 < main.nodes.len() {
-      let r3 = main.nodes.get(i3).get();
+    for r3 in main.nodes.items() {
       if r3.decl == "fill" && r3.kind == 1 {
         saw_fill = true;
       }
-      i3 = i3 + 1;
     }
     if !saw_fill {
       panic("fill's method-argument Vec.default() never minted its texprs row");
@@ -657,9 +648,7 @@ test "ckcache: the collector's shape over the fixture (trait default + impl stam
   };
   let mut gi_live: Vec[string] = Vec.default();
   {
-    let mut i: usize = 0;
-    while i < ck.ginsts.len() {
-      let live = ck.ginsts.get(i).get();
+    for live in ck.ginsts.items() {
       let key = check.ck_decl_key(live.f, live.home);
       let mut found = false;
       {
@@ -674,7 +663,6 @@ test "ckcache: the collector's shape over the fixture (trait default + impl stam
       if !found {
         gi_live.push(key);
       }
-      i = i + 1;
     }
   };
   // the dep's mint stream is an IN-ORDER SUBSEQUENCE of the live
@@ -886,9 +874,7 @@ test "ckcache: the replay equals the cold walk (dump byte-equal, registry, table
   };
   // (3) the fold map: every recorded name probes equal
   {
-    let mut mi3: usize = 0;
-    while mi3 < recs.len() {
-      let r3 = recs.get(mi3).get();
+    for r3 in recs.items() {
       let mut fi: usize = 0;
       while fi < r3.folds.len() {
         let nm = r3.folds.get(fi).get().name;
@@ -937,7 +923,6 @@ test "ckcache: the replay equals the cold walk (dump byte-equal, registry, table
         }
         fi = fi + 1;
       }
-      mi3 = mi3 + 1;
     }
   };
   // (4) the statics and tests tables equal
@@ -1529,9 +1514,7 @@ test "ckcache: C-3 the ginst rebind — a minter that stops minting never false-
     };
     let mut main_mints = false;
     let mut dep_inherits = false;
-    let mut ri: usize = 0;
-    while ri < recs.len() {
-      let rec = recs.get(ri).get();
+    for rec in recs.items() {
       let mut is_dep = false;
       let mut is_main = false;
       {
@@ -1571,7 +1554,6 @@ test "ckcache: C-3 the ginst rebind — a minter that stops minting never false-
         }
         gi = gi + 1;
       }
-      ri = ri + 1;
     }
     if !main_mints || !dep_inherits {
       panic("the fixture lost its cross-module mint/inherit pair (main mints get: " + format("{}", main_mints) + ", dep inherits: " + format("{}", dep_inherits) + ")");
@@ -1653,9 +1635,7 @@ test "ckcache: C-3 the ginst rebind, reversed — an earlier cold module's mint 
       },
     };
     let mut dep_mints = false;
-    let mut ri: usize = 0;
-    while ri < recs.len() {
-      let rec = recs.get(ri).get();
+    for rec in recs.items() {
       let mut is_dep = false;
       {
         let mut si: usize = 0;
@@ -1686,7 +1666,6 @@ test "ckcache: C-3 the ginst rebind, reversed — an earlier cold module's mint 
         }
         gi = gi + 1;
       }
-      ri = ri + 1;
     }
     if !dep_mints {
       panic("the fixture never minted Option.get inside the dep");

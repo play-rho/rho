@@ -283,13 +283,10 @@ test "dead branches prune before checking" {
 }
 // the first top-level fn with a name (the refusal rows)
 pub fn fn_decl_of(ck: Ck, name: string) -> Node {
-  let mut i: usize = 0;
-  while i < ck.g.root.pf.decls.len() {
-    let d = ck.g.root.pf.decls.get(i).get();
+  for d in ck.g.root.pf.decls.items() {
     if d.kind == NodeKind.Fn && d.name == name {
       return d;
     }
-    i = i + 1;
   }
   return ck.g.root.pf.decls.get(0).get();
 }

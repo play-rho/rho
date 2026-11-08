@@ -173,9 +173,7 @@ fn inc_witness(ck: Ck, items: Vec[ParItem], mut ls: Layouts, mut es: Vec[ELay], 
   let mut cl: Vec[CDelta] = Vec.default();
   let mut el: Vec[EDelta] = Vec.default();
   let mut ndeltas: usize = 0;
-  let mut oi: usize = 0;
-  while oi < items.len() {
-    let it = items.get(oi).get();
+  for it in items.items() {
     let pre = wl.len();
     let spre = sl.len();
     let cpre = cl.len();
@@ -214,7 +212,6 @@ fn inc_witness(ck: Ck, items: Vec[ParItem], mut ls: Layouts, mut es: Vec[ELay], 
     }
     eds.push(sege);
     ndeltas = ndeltas + (wl.len() - pre) + (sl.len() - spre) + (cl.len() - cpre) + (el.len() - epre);
-    oi = oi + 1;
   }
   if ndeltas == 0 {
     panic("the fixture seats no lazy deltas");
@@ -235,9 +232,7 @@ fn inc_wave1(ck: Ck, items: Vec[ParItem], ls: Layouts, es: Vec[ELay], mut wds: V
   let mut sl: Vec[SDelta] = Vec.default();
   let mut cl: Vec[CDelta] = Vec.default();
   let mut el: Vec[EDelta] = Vec.default();
-  let mut oi: usize = 0;
-  while oi < items.len() {
-    let it = items.get(oi).get();
+  for it in items.items() {
     let pre = wl.len();
     let spre = sl.len();
     let cpre = cl.len();
@@ -287,7 +282,6 @@ fn inc_wave1(ck: Ck, items: Vec[ParItem], ls: Layouts, es: Vec[ELay], mut wds: V
     }
     eds.push(sege);
     pipeds.push(piped);
-    oi = oi + 1;
   }
   return pipeds;
 }
