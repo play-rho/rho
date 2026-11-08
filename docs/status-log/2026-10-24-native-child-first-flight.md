@@ -893,3 +893,40 @@ fixpoint on every touched file; INC_VTAG re-keyed
 (11356778297134423988 -> 2616177075585244751). env, args, and
 read_dir now answer on every road the compiler ships; the
 child's re-flight is the acceptance.
+
+
+### Session 139f (2026-11-09, cont.): THE MODERNIZATION WAVE — 162 walks to for-in, the audit tool grown from three live lessons
+
+The feature-usage audit opened the arc: W.R6's for-in lands in
+0.2.3 and the tree never adopted it — 16 real uses against 799
+handwritten 'while i < v.len()' walks. Spec R6 pins the safety
+contract (for-in over a slice lowers to EXACTLY the handwritten
+index loop — leg 2f's byte-identical law; immutable per-copy
+element; length snapshots once), so every pure-read walk is a
+mechanical rewrite. Five cuts land 162 walks: the pilot in
+ckcache's digest walks (the strictest class — the store's
+digests; 5), ckcache batch (12), fmt/check/replay (39), the
+lower and par families whole (75), the batteries (31). THE
+EMISSION LAW HELD THROUGH: the canary BYTE-IDENTICAL with fmt,
+check, lower, and par modernized inside the building compiler —
+the output is a pure function of semantics, and the semantics
+did not move. THE GUARD, tools/loop_audit.py, grown from three
+live lessons: (1) a pattern-regex rewrite SWALLOWED tail
+increments and battery_ckcache hung on a real infinite loop —
+the audit asserts every 'while VAR <' advances VAR inside its
+own body; (2) the continue+count walk (its increment rides a
+skip path the tail never sees) and the parallel-index walks
+(pairs of collections walked seat-by-seat) legitimately keep
+their indexes — the script now rejects ANY index reference in
+the body, and the smoke's probe caught the masked-copy variant
+mid-edit; (3) the compound-assignment increment ('pi += 1') is
+a legal form the =-only scan first flagged — both accepted. The
+standing rule, a sibling of the dead-use-row sweep's own law:
+a pattern rewrite PROPOSES, the per-loop index-needs audit
+CONSENTS, and loop_audit runs before any battery does.
+Witnesses across the cuts: suite 511/511; battery_front 54/54,
+ckcache 17/17, inc 12/12, ir 14/14, irser 9/9, selfrun 29/29,
+selfrun_tail 26/26, kernel 2/2 (every converted battery green
+under its own clock); self builds whole; the canary pinned
+byte-identical; fmt fixpoint every file; INC_VTAG re-keyed at
+every cut (final 11062245962196784545).
