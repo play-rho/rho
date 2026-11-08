@@ -374,6 +374,42 @@ got=$( cap 30 "$FST/tests/ir/native111.mac-arm64" 2>/dev/null )
     || { rm -rf "$FST"; fail "fuseadj exec drift: '$got'"; }
 rm -rf "$FST"
 
+# ---- 2o: the A-class RC elision E2E (the restored fixture) ------------------------------
+# native112 is the A-class row's Ref shape, restored to its own
+# file (2026-11-09): native97's monster-frame rewrite silently
+# took the row's witness while outgrowing the battery's 45s
+# per-case cap. The battery rows ride the interpreted roads;
+# THIS leg is the standing E2E the arc's own flights proved —
+# all four roads build through the self compiler (wasmtime),
+# and the mac artifact EXECS the wasm road's oracle
+# byte-for-byte (a racing interior drop prints zeros — the
+# allocator-exception law's wrong-answer oracle)
+leg "2o" "A-class RC elision E2E: the Ref window class (native112)"
+FST=$(mktemp -d /tmp/gate-aclass.XXXXXX) || fail "mktemp aclass"
+mkdir -p "$FST/build" "$FST/tests/ir"
+cp -r std "$FST"/ || { rm -rf "$FST"; fail "aclass std copy"; }
+cp tests/ir/native112.rho "$FST/tests/ir/" || { rm -rf "$FST"; fail "aclass fixture copy"; }
+cap 90 ./build/rho build libs/compiler/zz_selfcli.rho -g -o "$FST/mod.wasm" \
+    || { rm -rf "$FST"; fail "aclass module build"; }
+for tgt in native-mac-arm64 native-amd64 native-arm64; do
+    printf 'build\ntests/ir/native112.rho\nTARGET:%s\n' "$tgt" > "$FST/build/selfcli.txt"
+    ( cd "$FST" && cap 300 wasmtime run --dir . mod.wasm >/dev/null 2>&1 ) \
+        || { rm -rf "$FST"; fail "aclass build: $tgt"; }
+    [ -s "$FST/tests/ir/native112.${tgt#native-}" ] \
+        || { rm -rf "$FST"; fail "aclass artifact missing: $tgt"; }
+done
+printf 'build\ntests/ir/native112.rho\n' > "$FST/build/selfcli.txt"
+( cd "$FST" && cap 300 wasmtime run --dir . mod.wasm >/dev/null 2>&1 ) \
+    || { rm -rf "$FST"; fail "aclass build: wasm"; }
+[ -s "$FST/tests/ir/native112.wasm" ] \
+    || { rm -rf "$FST"; fail "aclass wasm artifact missing"; }
+( cd "$FST" && cap 30 wasmtime run tests/ir/native112.wasm > oracle.txt 2>/dev/null )
+chmod +x "$FST/tests/ir/native112.mac-arm64"
+cap 30 "$FST/tests/ir/native112.mac-arm64" > "$FST/got.txt" 2>/dev/null
+cmp -s "$FST/oracle.txt" "$FST/got.txt" \
+    || { rm -rf "$FST"; fail "aclass exec drift (mac vs wasm oracle)"; }
+rm -rf "$FST"
+
 # ---- 2d: self re-hosts its suites under its own runner (H1.22) --------------------------
 # the floor manifest's *_test.rho rows as FILE cases through
 # rho-self (the self runner compiles + runs each under its own

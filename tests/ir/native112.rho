@@ -1,0 +1,58 @@
+// native112.rho — the A-class RC elision's standing fixture,
+// restored to its own file (2026-11-09). native97 carried this
+// law's shape from 278e70b until the landing/slot far-seat arc
+// rewrote it into the 17k-line monster-frame fixture (095bedf,
+// ec63c22): the rewrite silently took the A-class row's witness
+// with it — the battery row kept building "native97" while the
+// file no longer held a single Ref, and the interpreted build
+// outgrew the battery's 45s per-case cap besides (the standing
+// red the 2026-11-09 gate flight died on). The monster frame
+// keeps gate leg 2j; this file is the Ref shape, fresh bodies.
+//
+// THREE laws the shape pins (the A-class row's own contract):
+//   1. THE ALLOCATOR EXCEPTION — `orig` is a struct literal
+//      (k.alloc's rc=0 result; the +1 is the retain at the
+//      binding, NOT the call), so a Ref window anchored on it
+//      owns nothing and the interior release must not fire the
+//      walker at 0 mid-window — the reads after the clone chain
+//      are the witness (a racing drop prints zeros).
+//   2. THE RETAINED-TEMP LANES — the clone chain keeps results
+//      live across calls (the needs-scan's read side).
+//   3. THE CALL-FORM SUBSTITUTION — a clone() call's dst seats
+//      x0 whole; the chained `cp.clone().clone()` reads the
+//      call-form lane twice.
+struct Leaf {
+  v: i32,
+}
+struct Branch {
+  leaf: Leaf,
+  tag: i32,
+}
+impl Clone for Leaf {
+  fn clone(self) -> Self {
+    return Leaf { v: self.v };
+  }
+}
+impl Clone for Branch {
+  fn clone(self) -> Self {
+    return Branch { leaf: self.leaf.clone(), tag: self.tag };
+  }
+}
+fn chain() -> i32 {
+  let orig = Branch { leaf: Leaf { v: 7 }, tag: 2 };
+  let mut cp = orig.clone();
+  cp.leaf.v = 3;
+  cp.tag = 5;
+  printf("orig=({} {}) cp=({} {})\n", orig.leaf.v, orig.tag, cp.leaf.v, cp.tag);
+  let mut alias = orig;
+  alias.leaf.v = 11;
+  printf("shared=({} {})\n", orig.leaf.v, orig.tag);
+  let deep = cp.clone().clone();
+  printf("deep=({} {})\n", deep.leaf.v, deep.tag);
+  return 0;
+}
+fn main() -> i32 {
+  chain();
+  printf("done\n");
+  return 0;
+}

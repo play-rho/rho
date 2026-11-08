@@ -862,47 +862,55 @@ test "the far seat's bytes: near forms unchanged, far forms the x28 = sp+off law
     },
   }
 }
-test "the A-class RC elision: the Ref window class builds on every road (native97 — the allocator-exception law's fixture)" {
-  // THE A-CLASS E2E ROW: plain-Ref retain/release pairs (92% of
-  // the 97k uncut ops) now cut under the same window+owns laws,
-  // the substitution riding k.rn_norm (mac normalizes — k.retain's
-  // own dual-test boundary minus the count; linux/amd64 are the
-  // identity twin). THREE laws this row's fixture pins the shape
-  // of: the ALLOCATOR EXCEPTION (k.alloc returns rc=0 — an
-  // alloc-anchored window owns nothing, the interior release
-  // fired the walker at 0 mid-window and orig printed 0), the
-  // PAIR-LANE MIRROR (the needs-scan marks what the park parks —
-  // the Fn2 callback row's tail lane), and the call-form
-  // substitution (a call dst seats x0 whole; the bitwise +0
-  // copy truncated in the W-form). The exec proof rode the arc's
-  // own flights: orig=1 cp=5 / shared=9 / done, byte-identical
-  // to the stock module's artifact, and the differential scan
-  // across print/std/lang fixtures identical everywhere stock
-  // runs (it also HEALS algorithms_test and props_test, which
-  // crash at HEAD — the latent pair-lane defect no native gate
-  // lane ever covered). The measured arc: mint cuts 6,706 ->
-  // 22,516 (3.36x), the child proxy 4:32.3 -> 3:39.7 (1.24x),
-  // the full native self-compile 7:49.44 -> 5:41 (1.37x user
-  // time), the grandchild seed canary byte-identical
-  match build_native("tests/ir/native97.rho", "amd64") {
+// THE A-CLASS E2E ROW: plain-Ref retain/release pairs (92% of
+// the 97k uncut ops) cut under the same window+owns laws, the
+// substitution riding k.rn_norm (mac normalizes — k.retain's
+// own dual-test boundary minus the count; linux/amd64 are the
+// identity twin). THREE laws this fixture pins the shape of:
+// the ALLOCATOR EXCEPTION (k.alloc returns rc=0 — an
+// alloc-anchored window owns nothing, the interior release
+// fired the walker at 0 mid-window and orig printed 0), the
+// PAIR-LANE MIRROR (the needs-scan marks what the park parks —
+// the Fn2 callback row's tail lane), and the call-form
+// substitution (a call dst seats x0 whole; the bitwise +0
+// copy truncated in the W-form). THE FIXTURE SPLIT (2026-11-09):
+// native97 carried this shape from 278e70b until the
+// landing/slot far-seat arc rewrote it into the 17k-line
+// monster-frame fixture (095bedf, ec63c22) — the rewrite
+// silently took the row's witness (native97 holds no Ref at
+// all now) AND outgrew the battery's 45s per-case cap
+// interpreted (the standing red the 2026-11-09 gate flight
+// died on; a single amd64 build measured >55s — the four-block
+// split alone cannot cure it). native112 is the restored Ref
+// shape, fresh bodies; the monster frame keeps gate leg 2j
+// (wasmtime, the 300s-per-road seat). THE BUDGET LAW besides:
+// one road per block (session 136's census-pairs law).
+test "the A-class RC elision: the Ref window class builds — native112 amd64 (the allocator-exception law's fixture)" {
+  match build_native("tests/ir/native112.rho", "amd64") {
     Result.Err(e) => {
       panic("aclass-amd64: " + e);
     },
     Result.Ok(_) => {},
   }
-  match build_native("tests/ir/native97.rho", "arm64") {
+}
+test "the A-class RC elision: native112 arm64 (the ELF twin)" {
+  match build_native("tests/ir/native112.rho", "arm64") {
     Result.Err(e) => {
       panic("aclass-arm64: " + e);
     },
     Result.Ok(_) => {},
   }
-  match build_native_mac("tests/ir/native97.rho") {
+}
+test "the A-class RC elision: native112 mac-arm64 (the par-road seat)" {
+  match build_native_mac("tests/ir/native112.rho") {
     Result.Err(e) => {
       panic("aclass-mac-arm64: " + e);
     },
     Result.Ok(_) => {},
   }
-  match build_wasm("tests/ir/native97.rho") {
+}
+test "the A-class RC elision: native112 wasm (the oracle road, the module header pinned)" {
+  match build_wasm("tests/ir/native112.rho") {
     Result.Err(e) => {
       panic("aclass-wasm: " + e);
     },

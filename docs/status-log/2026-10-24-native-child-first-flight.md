@@ -678,3 +678,38 @@ the re-parked child GREEN whole INCLUDING the litter assert (byte law x18, every
 byte-identical, suite 511/511, typarity 192/192,
 battery_native_v4 17/17, battery_inc 12/12, fmt fixpoint on
 every touched file.
+
+
+### Session 139 (2026-11-09): THE STANDING RED FOUND AND CLOSED — the A-class row's witness was stolen by the monster-frame rewrite (native112 restores it)
+
+The 2026-11-09 02:45 gate flight died at leg 2b on
+battery_native_v6's A-class row (27/28, time cap exceeded) — a
+standing red since the landing/slot far-seat arc rewrote
+native97 into the 17k-line monster-frame fixture (095bedf,
+ec63c22). TWO defects in one: (1) the interpreted build of the
+grown fixture outgrew the battery's 45s per-case cap (measured
+live: a single amd64 build >55s through zz_selfcli under boot's
+interpreter with the gate's full RHO_FUEL — the four-block split
+alone cannot cure it); (2) the SILENT WITNESS THEFT — the row
+kept building "native97" while the rewrite left the file without
+a single Ref: the A-class RC elision's battery witness has been
+a false pin since 095bedf, exactly the fixture-coupling class
+the row riders keep finding (a law's fixture rewritten under
+another law's name). THE CURE, the repo's own fixture-split
+pattern: native112 restores the A-class Ref shape to its own
+file, fresh bodies (Leaf/Branch, the clone chain, the shallow
+alias, the mutation-through-alias, the chained call-form lane);
+the monster frame keeps gate leg 2j (wasmtime, the 300s-per-road
+seat). The battery row rewires to native112, one road per block
+(the census-pairs budget law); GATE leg 2o is the standing E2E
+the arc's own flights proved — all four roads build through the
+self compiler and the mac artifact EXECS the wasm oracle
+byte-for-byte (a racing interior drop prints zeros: the
+allocator-exception law's wrong-answer oracle). Witnesses:
+battery_native_v6 31/31 whole (was 27/28), the four A-class
+rows green interpreted, leg 2o green standalone (four-road build
++ exec byte-law), wasm oracle = interpreter line byte-identical,
+fmt fixpoint on both touched files, INC_VTAG re-keyed
+(1163566445455717158; the battery edit is emission-inert by
+construction — battery files sit outside the self module's
+import graph). The full gate re-flight is the acceptance.
