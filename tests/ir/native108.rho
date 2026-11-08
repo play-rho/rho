@@ -1,0 +1,57 @@
+// native108.rho — the ARG-WINDOW BUNDLE's E2E (ParLinkArgs' own
+// shape at the CallFn arm, the re-flight's fourth find's cure):
+// the same 18-field state as ONE bundled reference — a single
+// lane, no window — builds on every native road and the mac
+// artifact EXECS deterministically ('125', native107's own
+// arithmetic under the bundled shape). RED for the class was
+// the tree's own shape (the 18-param arm spilled 13); the tree
+// now rides the bundle, and this fixture pins the user-visible
+// law: the bundle carries the multi-lane fields (the string
+// pair, the enum-with-string-payload row, the Vec ref) whole
+// and the body reads them as fields at the door.
+use std.collections.Vec;
+enum LaneE {
+  N,
+  S(string),
+}
+struct LaneBundle {
+  a: i32,
+  b: i32,
+  c: i32,
+  d: i32,
+  e: i32,
+  f: i32,
+  lp: string,
+  g: i32,
+  h: i32,
+  i: i32,
+  j: i32,
+  k: i32,
+  m: i32,
+  n: i32,
+  o: i32,
+  r: i32,
+  p: LaneE,
+  q: Vec[i32],
+}
+fn lanes_bundled(st: LaneBundle) -> i32 {
+  let mut t = st.a + st.b + st.c + st.d + st.e + st.f + st.g + st.h + st.i + st.j + st.k + st.m + st.n + st.o + st.r;
+  t = t + len(st.lp) as i32;
+  match st.p {
+    LaneE.N => {
+      t = t + 1;
+    },
+    LaneE.S(s) => {
+      t = t + len(s) as i32;
+    },
+  }
+  t = t + st.q.len() as i32;
+  return t;
+}
+fn main() -> i32 {
+  let mut v: Vec[i32] = Vec.default();
+  v.push(9);
+  let st = LaneBundle { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, lp: "lp", g: 7, h: 8, i: 9, j: 10, k: 11, m: 12, n: 13, o: 14, r: 15, p: LaneE.S("xy"), q: v };
+  printf("{}\n", lanes_bundled(st));
+  return 0;
+}

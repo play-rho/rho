@@ -1,0 +1,41 @@
+// native109.rho — the WIDE-ENUM PAIR law's honest gate (the
+// re-flight's eighth peel, the lane census's own find): a single
+// wide enum VALUE is lawful anywhere (its row seats or spills
+// whole under ARGWIN_CAP) — but TWO of them in one call's window
+// group-seat their rows past the classes. WideE mirrors Ty's own
+// shape (its widest case carries string + slice + string = 6
+// payload slots; the row is tag+6 = 7 lanes): 3 singles, then
+// the two 7-lane rows spill 7 + 7 = 14 past arm64's 8 and
+// amd64's 6 alike — five params, and the comma-count scans never
+// see it. The wasm lane runs it fine (its own seat law differs).
+use std.collections.Vec;
+enum WideE {
+  N,
+  S(string, []WideE, string),
+}
+fn wide2(a: i32, b: i32, c: i32, x: WideE, y: WideE) -> i32 {
+  let mut t = a + b + c;
+  match x {
+    WideE.N => {
+      t = t + 1;
+    },
+    WideE.S(p, m, q) => {
+      t = t + len(p) as i32 + len(m) as i32 + len(q) as i32;
+    },
+  }
+  match y {
+    WideE.N => {
+      t = t + 1;
+    },
+    WideE.S(p, m, q) => {
+      t = t + len(p) as i32 + len(m) as i32 + len(q) as i32;
+    },
+  }
+  return t;
+}
+fn main() -> i32 {
+  let x = WideE.S("ab", [], "cd");
+  let y = WideE.N;
+  printf("{}\n", wide2(1, 2, 3, x, y));
+  return 0;
+}

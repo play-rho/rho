@@ -515,7 +515,55 @@ pub fn isel_arm_call_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
   };
   return Result.Ok(true);
 }
-pub fn isel_arm_callfn_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, b: IrBlock, ins: Inst, tgt: Target, lp: string, base: Vec[i32], ivs: Vec[Interval], mac: i32, any_call: bool, lr_at: i32, fp_off: i32, fsz: i32, bi: usize, ii: usize, pair: Val, cargs: Vec[Val]) -> Result[bool, string] {
+// THE ARG-WINDOW BUNDLE, the CallFn arm's own seat (ParLinkArgs'
+// own shape, the arg-window family's fourth offender): the arm's 18 params
+// seat as 20 lanes — lp is a string (the Buf2 pair), pair a Val
+// (the tag + the string payload's two slots, a 3-lane row) — and
+// the lane order spilled 13 past the register classes (8 seats,
+// then 9 singles + pair's 3 + cargs), one over ARGWIN_CAP. The
+// comma-count scans miss this class whole (18 args reads under
+// the 21-int shape native39 pins); the LANE model is the law —
+// strings are 2, enums tag+payload. The state rides ONE
+// reference; the head-rebind keeps the body verbatim.
+pub struct CallFnArmArgs {
+  pub a: Asm,
+  pub f: IrFunc,
+  pub sel: Sel,
+  pub b: IrBlock,
+  pub ins: Inst,
+  pub tgt: Target,
+  pub lp: string,
+  pub base: Vec[i32],
+  pub ivs: Vec[Interval],
+  pub mac: i32,
+  pub any_call: bool,
+  pub lr_at: i32,
+  pub fp_off: i32,
+  pub fsz: i32,
+  pub bi: usize,
+  pub ii: usize,
+  pub pair: Val,
+  pub cargs: Vec[Val],
+}
+pub fn isel_arm_callfn_arm64(mut st: CallFnArmArgs) -> Result[bool, string] {
+  let mut a = st.a;
+  let f = st.f;
+  let mut sel = st.sel;
+  let b = st.b;
+  let ins = st.ins;
+  let tgt = st.tgt;
+  let lp = st.lp;
+  let base = st.base;
+  let ivs = st.ivs;
+  let mac = st.mac;
+  let any_call = st.any_call;
+  let lr_at = st.lr_at;
+  let fp_off = st.fp_off;
+  let fsz = st.fsz;
+  let bi = st.bi;
+  let ii = st.ii;
+  let pair = st.pair;
+  let cargs = st.cargs;
   let nr = f.next_reg as usize;
   // the indirect call, the Call arm's own discipline: park
   // the operands (the pair's lanes ride as args — the

@@ -1,0 +1,38 @@
+// native107.rho — the LANE-COUNTING law's honest gate (the
+// re-flight's fourth find, the CallFn arm's own class): the arg
+// window counts LANES, not params — a string is the Buf2 pair
+// (2 int lanes), an enum row is the tag + its widest payload's
+// slots (a string payload rides 2 — 3 lanes whole). This fn's
+// 18 params seat 21 lanes (6 singles, the string pair fitting
+// arm64's last 2 GPRs CONTIGUOUSLY — the contiguous-or-whole
+// seating law, 9 singles, the enum's 3-lane row, the ref) — 13
+// past arm64's classes, 15 past amd64's, and the build refuses
+// by name on BOTH ISAs while the comma count (18) reads legal
+// under either seat+cap shape (20/18): the per-param miscount
+// is exactly the regression this fixture exists to catch. The
+// wasm lane runs it fine (its own seat law differs).
+use std.collections.Vec;
+enum LaneE {
+  N,
+  S(string),
+}
+fn lanes21(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, lp: string, g: i32, h: i32, i: i32, j: i32, k: i32, m: i32, n: i32, o: i32, r: i32, p: LaneE, q: Vec[i32]) -> i32 {
+  let mut t = a + b + c + d + e + f + g + h + i + j + k + m + n + o + r;
+  t = t + len(lp) as i32;
+  match p {
+    LaneE.N => {
+      t = t + 1;
+    },
+    LaneE.S(s) => {
+      t = t + len(s) as i32;
+    },
+  }
+  t = t + q.len() as i32;
+  return t;
+}
+fn main() -> i32 {
+  let mut v: Vec[i32] = Vec.default();
+  v.push(9);
+  printf("{}\n", lanes21(1, 2, 3, 4, 5, 6, "lp", 7, 8, 9, 10, 11, 12, 13, 14, 15, LaneE.S("xy"), v));
+  return 0;
+}

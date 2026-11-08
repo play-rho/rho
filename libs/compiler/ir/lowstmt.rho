@@ -800,13 +800,13 @@ pub fn low_if[WC: LowExprCore](mut lw: Lower, s: Node, want: Option[Ty], wc: WC)
   // then arm
   lw.cur = then_b;
   lw.dead = false;
-  let then_dead = low_arm(mut lw, s.then_blk.get(), want, join, vreg, carried, wc);
+  let then_dead = low_arm(mut lw, LowArmState { body: s.then_blk.get(), want: want, join: join, vreg: vreg, carried: carried }, wc);
   // else arm (a missing else falls straight to the join with the
   // names as they were)
   lw.cur = else_b;
   lw.dead = false;
   let else_dead = match s.else_blk {
-    Option.Some(eb) => low_arm(mut lw, eb, want, join, vreg, carried, wc),
+    Option.Some(eb) => low_arm(mut lw, LowArmState { body: eb, want: want, join: join, vreg: vreg, carried: carried }, wc),
     Option.None => {
       let mut eargs: Vec[Val] = Vec.default();
       let mut ci: usize = 0;
@@ -860,7 +860,30 @@ pub fn low_inline_arm[WC: LowExprCore](mut lw: Lower, body: Node, want: Option[T
 }
 // lower one arm's block-or-expr; when it lives, branch to the join
 // (with the value when the if is an expression). Returns deadness.
-pub fn low_arm[WC: LowExprCore](mut lw: Lower, body: Node, want: Option[Ty], join: u32, vreg: Option[u32], carried: Vec[string], wc: WC) -> bool {
+// THE ARG-WINDOW BUNDLE, the lower's arm seat (the arg-window
+// family's fifth offender, the re-flight's eighth peel): the
+// arm's 7 params seat 17 lanes — want is an Option[Ty] (Ty's
+// widest case App carries string + slice + string = 6 payload
+// slots; the row is tag+6 = 7, Option's tag makes 8 whole) and
+// vreg an Option[u32] pair — and the group seating spills 13
+// past the register classes. The comma-count scans are blind to
+// the class whole (7 params reads tiny); the LANE model is the
+// law. The arm state rides ONE reference (CallFnArmArgs' own
+// shape); the head-rebind keeps the body verbatim; lw and the
+// trait param stay in their proven seats.
+pub struct LowArmState {
+  pub body: Node,
+  pub want: Option[Ty],
+  pub join: u32,
+  pub vreg: Option[u32],
+  pub carried: Vec[string],
+}
+pub fn low_arm[WC: LowExprCore](mut lw: Lower, st: LowArmState, wc: WC) -> bool {
+  let body = st.body;
+  let want = st.want;
+  let join = st.join;
+  let vreg = st.vreg;
+  let carried = st.carried;
   let floor = lw.binds.len() as i32;
   // the lockstep tables DIVERGE (binds resets per fn, locals
   // accumulates program-wide): the arm's locals baseline is its

@@ -318,6 +318,33 @@ got=$( cd "$FST" && cap 30 ./tests/ir/native106.mac-arm64 2>/dev/null )
     || { rm -rf "$FST"; fail "readdir exec drift: '$got'"; }
 rm -rf "$FST"
 
+# ---- 2m: the arg-window bundle E2E (session 136's fourth find) ---------------------------
+# native108 is the bundle law's fixture: the 18-field state as
+# ONE bundled reference — a single lane, no window — builds on
+# every native road and the mac artifact EXECS '125' (native107
+# is the LANE-counting refusal twin — 18 params, 21 lanes —
+# pinned refusal-side in battery_native_v4; the wasm road runs
+# both fine and rides the suite's own discovery)
+leg "2m" "arg-window bundle E2E: the 18-field state as one reference (native108)"
+FST=$(mktemp -d /tmp/gate-argwin.XXXXXX) || fail "mktemp argwin"
+mkdir -p "$FST/build" "$FST/tests/ir"
+cp -r std "$FST"/ || { rm -rf "$FST"; fail "argwin std copy"; }
+cp tests/ir/native108.rho "$FST/tests/ir/" || { rm -rf "$FST"; fail "argwin fixture copy"; }
+cap 90 ./build/rho build libs/compiler/zz_selfcli.rho -g -o "$FST/mod.wasm" \
+    || { rm -rf "$FST"; fail "argwin module build"; }
+for tgt in native-mac-arm64 native-amd64 native-arm64; do
+    printf 'build\ntests/ir/native108.rho\nTARGET:%s\n' "$tgt" > "$FST/build/selfcli.txt"
+    ( cd "$FST" && cap 300 wasmtime run --dir . mod.wasm >/dev/null 2>&1 ) \
+        || { rm -rf "$FST"; fail "argwin build: $tgt"; }
+    [ -s "$FST/tests/ir/native108.${tgt#native-}" ] \
+        || { rm -rf "$FST"; fail "argwin artifact missing: $tgt"; }
+done
+chmod +x "$FST/tests/ir/native108.mac-arm64"
+got=$( cap 30 "$FST/tests/ir/native108.mac-arm64" 2>/dev/null )
+[ "$got" = "125" ] \
+    || { rm -rf "$FST"; fail "argwin exec drift: '$got'"; }
+rm -rf "$FST"
+
 # ---- 2d: self re-hosts its suites under its own runner (H1.22) --------------------------
 # the floor manifest's *_test.rho rows as FILE cases through
 # rho-self (the self runner compiles + runs each under its own

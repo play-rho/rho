@@ -88,6 +88,7 @@ use parse.Field;
 use parse.VariantDef;
 use std.collections.Vec;
 use syms.Local;
+use wr5_oin.OinBinState;
 use wr5_oin.oin_try_freeze2;
 use wr5_oin.oin_bin_freeze2;
 use audit.ty_validate;
@@ -362,7 +363,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
       // W.0.2.4a: an OPEN bare-literal binding on one side freezes
       // to the other's integer width; the re-check agrees (the
       // open mark is consumed — one freeze per binding, no loop)
-      let fz = oin_bin_freeze2(mut ck, e.lhs.get(), e.rhs.get(), l, r);
+      let fz = oin_bin_freeze2(mut ck, OinBinState { l: e.lhs.get(), r: e.rhs.get(), lt: l, rt: r });
       if fz == 0 {
         return expr_ty_g(mut ck, e, want, wlk);
       }
@@ -1429,7 +1430,7 @@ pub fn assign_check[W: WalkStmt](mut ck: Ck, s: Node, wlk: W) {
       // W.0.2.4a: an OPEN binding on either side freezes to the
       // other's width first (boot's oin_bin_freeze seat — the
       // re-check agrees; 2 = the neg/fit law already refused)
-      let fz = oin_bin_freeze2(mut ck, lhs, s.rhs.get(), lt, rt);
+      let fz = oin_bin_freeze2(mut ck, OinBinState { l: lhs, r: s.rhs.get(), lt: lt, rt: rt });
       let mut rt_f = rt;
       if fz == 0 {
         let rt2 = expr_ty_g(mut ck, s.rhs.get(), Option.Some(lt), wlk);

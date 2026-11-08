@@ -651,7 +651,25 @@ pub fn oin_try_freeze2(mut ck: Ck, e: Node, want: Ty) -> i32 {
   let_blks.set(let_idx, letst2);
   return 0;
 }
-pub fn oin_bin_freeze2(mut ck: Ck, l: Node, r: Node, lt: Ty, rt: Ty) -> i32 {
+// THE ARG-WINDOW BUNDLE, the open-int lane's own seat (the
+// arg-window family's sixth offender, found by the lane-model
+// census the low_arm refusal forced): the two Ty params are the
+// killer — a Ty VALUE is a tag+6 row (App's string + slice +
+// string payload) and two of them group-seat 14 lanes past the
+// register classes where a single Ty rides whole. The pair state
+// rides ONE reference (LowArmState's own shape); the head-rebind
+// keeps the body verbatim; ck stays in its proven seat.
+pub struct OinBinState {
+  pub l: Node,
+  pub r: Node,
+  pub lt: Ty,
+  pub rt: Ty,
+}
+pub fn oin_bin_freeze2(mut ck: Ck, st: OinBinState) -> i32 {
+  let l = st.l;
+  let r = st.r;
+  let lt = st.lt;
+  let rt = st.rt;
   let a = oin_try_freeze2(mut ck, l, rt);
   if a != 1 {
     return a;

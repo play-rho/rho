@@ -1,0 +1,43 @@
+// native110.rho — the WIDE-ENUM PAIR's bundled twin (the bundle
+// law's E2E at the lane census's own class): the same five-field
+// state as ONE reference — a single lane, no window — builds on
+// every native road and the mac artifact EXECS '11' (native109's
+// own arithmetic under the bundled shape: 6 + the S pair's 4 +
+// N's 1).
+use std.collections.Vec;
+enum WideE {
+  N,
+  S(string, []WideE, string),
+}
+struct WidePair {
+  a: i32,
+  b: i32,
+  c: i32,
+  x: WideE,
+  y: WideE,
+}
+fn wide2_bundled(st: WidePair) -> i32 {
+  let mut t = st.a + st.b + st.c;
+  match st.x {
+    WideE.N => {
+      t = t + 1;
+    },
+    WideE.S(p, m, q) => {
+      t = t + len(p) as i32 + len(m) as i32 + len(q) as i32;
+    },
+  }
+  match st.y {
+    WideE.N => {
+      t = t + 1;
+    },
+    WideE.S(p, m, q) => {
+      t = t + len(p) as i32 + len(m) as i32 + len(q) as i32;
+    },
+  }
+  return t;
+}
+fn main() -> i32 {
+  let st = WidePair { a: 1, b: 2, c: 3, x: WideE.S("ab", [], "cd"), y: WideE.N };
+  printf("{}\n", wide2_bundled(st));
+  return 0;
+}
