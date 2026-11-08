@@ -1128,6 +1128,40 @@ if [ -x ./build/rho-self ]; then
     [ "$frames" -ge 8 ] || fail "panicbt resolved frames: expected >=8, got '$frames'"
     printf '%s\n' "$pbout1" | grep -q 'rho\.l11+' \
         || fail "panicbt innermost frame (l11): ($pbout1)"
+
+    # THE ELF TWINS' LIVE SEAT — docker IS the linux box (the
+    # "pending linux box" register closes for the backtrace row):
+    # both ELF roads exec the SAME oracle (rc 101, the panic
+    # header, the backtrace walk, >=8 resolved frames, l11
+    # innermost) under alpine; docker missing = SKIP (the law)
+    if command -v docker >/dev/null 2>&1 \
+       && docker image inspect docker.m.daocloud.io/library/alpine:3.20 >/dev/null 2>&1; then
+        for elfisa in amd64 arm64; do
+            cap 120 ./build/rho-self build "$TMP/pbt.rho" --target=native-$elfisa \
+                >"$TMP/pbt-$elfisa.log" 2>&1 \
+                || fail "rho-self native-$elfisa panicbt build: $(tail -1 "$TMP/pbt-$elfisa.log")"
+            [ -s "$TMP/pbt.$elfisa" ] || fail "no panicbt artifact ($elfisa)"
+            chmod +x "$TMP/pbt.$elfisa"
+            eout=$(cap 55 docker run --rm --platform linux/$elfisa \
+                   -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                   /smoke/pbt.$elfisa 2>&1; true)
+            erc=$(cap 55 docker run --rm --platform linux/$elfisa \
+                  -v "$TMP:/smoke" docker.m.daocloud.io/library/alpine:3.20 \
+                  sh -c '/smoke/pbt.'$elfisa' >/dev/null 2>&1; echo $?')
+            [ "$erc" = "101" ] || fail "panicbt ELF exec ($elfisa): expected rc=101, got '$erc'"
+            printf '%s\n' "$eout" | head -1 | grep -q '^panic: boom at the bottom$' \
+                || fail "panicbt ELF header ($elfisa): ($eout)"
+            printf '%s\n' "$eout" | sed -n 2p | grep -q '^backtrace:$' \
+                || fail "panicbt ELF backtrace header ($elfisa): ($eout)"
+            eframes=$(printf '%s\n' "$eout" | grep -c '+0x')
+            [ "$eframes" -ge 8 ] || fail "panicbt ELF frames ($elfisa): expected >=8, got '$eframes'"
+            printf '%s\n' "$eout" | grep -q 'rho\.l11+' \
+                || fail "panicbt ELF innermost ($elfisa): ($eout)"
+        done
+        say "leg 4 ok: the panic backtrace execs on BOTH ELF roads under docker (rc 101, the walk, l11 innermost)"
+    else
+        say "leg 4: (docker away — the ELF backtrace rows SKIP)"
+    fi
     printf '%s\n' "$pbout1" | grep -q 'rho\.main+' \
         || fail "panicbt outermost frame (main): ($pbout1)"
     pbout2=$(cap 20 "$TMP/pbt.mac-arm64" 2>&1; true)
