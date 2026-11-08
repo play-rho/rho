@@ -23,6 +23,9 @@ use mn.mn_cmp_reg;
 use mn.mn_bcond;
 use mn.mn_b;
 use mn.mn_ldrb_idx;
+use mn.mn_ldrh_imm;
+use mn.mn_ldrb_imm;
+use mn.mn_strb_imm;
 use mn.mn_strb_idx;
 use mn.mn_add_imm;
 use mn.mn_sub_imm;
@@ -1257,6 +1260,141 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     mn_ret64(mut a);
     a.label("rt_mio_fail");
     mn_movn_x(mut a, 0, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.open_dir" {
+    // the readdir family's open seat (the loader's probe law on
+    // the child road): darwin open(5) with O_DIRECTORY|O_RDONLY
+    // = 0x100000 (movz+movk16's 16<<16), mode 0, the io_open
+    // path-copy shape whole (NUL-terminated into the stack
+    // window); the fd home, the negated errno under C
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 0, 10);
+    mn_bcond(mut a, "rt_mod_p", 2);
+    mn_add_rr(mut a, 0, 0, 27);
+    a.label("rt_mod_p");
+    mn_movz(mut a, 9, 4096);
+    mn_cmp_reg(mut a, 1, 9);
+    mn_bcond(mut a, "rt_mod_fail", 2);
+    mn_sub_imm(mut a, 5, 31, 4095);
+    mn_sub_x(mut a, 5, 5, 9);
+    mn_movz(mut a, 3, 0);
+    a.label("rt_mod_loop");
+    mn_cmp_reg(mut a, 3, 1);
+    mn_bcond(mut a, "rt_mod_cp", 2);
+    mn_ldrb_idx(mut a, 9, 0, 3);
+    mn_strb_idx(mut a, 9, 5, 3);
+    mn_add_imm(mut a, 3, 3, 1);
+    mn_b(mut a, "rt_mod_loop");
+    a.label("rt_mod_cp");
+    mn_strb_idx(mut a, 31, 5, 1);
+    // flags: O_DIRECTORY|O_RDONLY = 0x10 << 16
+    mn_movz(mut a, 1, 0);
+    mn_movk16(mut a, 1, 16);
+    mn_mov_x(mut a, 0, 5);
+    mn_movz(mut a, 2, 0);
+    mn_movz(mut a, 16, 5);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_bcond(mut a, "rt_mod_e", 2);
+    mn_ret64(mut a);
+    a.label("rt_mod_e");
+    mn_sub_x(mut a, 0, 31, 0);
+    mn_ret64(mut a);
+    a.label("rt_mod_fail");
+    mn_movn_x(mut a, 0, 0);
+    mn_ret64(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.getdents" {
+    // the readdir family's read seat: getdents64(344) into a
+    // stack raw window, then THE DARWIN->WASI DIRENT TRANSFORM
+    // in place into the caller's buf — darwin's {ino@0(8),
+    // seekoff@8(8), reclen@16(2), namlen@18(2), type@20(1),
+    // name@21} becomes wasi's {next@0(8)=seekoff, ino@8(8)=ino,
+    // namlen@16(4)=namlen, type@20(1), name@24} — so std.fs's
+    // ONE parse walks both roads byte-identically (the cookie
+    // lanes read d_next=seekoff; darwin's kernel tracks the
+    // position itself, the cookie arg a no-op). Returns the
+    // transformed byte count with the count stored at [x3] (the
+    // used lane), 0 at end, the negated errno under C. Args:
+    // x0=fd x1=buf x2=cap x3=used
+    mn_movz(mut a, 10, 0);
+    mn_movk16(mut a, 10, 32768);
+    mn_cmp_reg(mut a, 1, 10);
+    mn_bcond(mut a, "rt_mgd_p", 2);
+    mn_add_rr(mut a, 1, 1, 27);
+    a.label("rt_mgd_p");
+    mn_cmp_reg(mut a, 3, 10);
+    mn_bcond(mut a, "rt_mgd_q", 2);
+    mn_add_rr(mut a, 3, 3, 27);
+    a.label("rt_mgd_q");
+    mn_mov_x(mut a, 4, 3);
+    // cap at 4096 (the raw window's own size)
+    mn_movz(mut a, 9, 4096);
+    mn_cmp_reg(mut a, 2, 9);
+    mn_bcond(mut a, "rt_mgd_c", 3);
+    mn_mov_x(mut a, 2, 9);
+    a.label("rt_mgd_c");
+    // the raw window below sp (io_open's own sub pair — sp
+    // itself never moves)
+    mn_mov_x(mut a, 5, 1);
+    mn_sub_imm(mut a, 11, 31, 4095);
+    mn_sub_x(mut a, 11, 11, 9);
+    mn_mov_x(mut a, 1, 11);
+    mn_movz(mut a, 16, 344);
+    mn_movk16(mut a, 16, 512);
+    mn_svc(mut a, 0);
+    mn_bcond(mut a, "rt_mgd_e", 2);
+    // the transform walk: x9=at(raw), x10=end(raw+n), x5=out(buf),
+    // x2=buf0 (the cap lane dead after the svc)
+    mn_mov_x(mut a, 9, 11);
+    mn_add_rr(mut a, 10, 11, 0);
+    mn_mov_x(mut a, 2, 5);
+    a.label("rt_mgd_loop");
+    mn_cmp_reg(mut a, 9, 10);
+    mn_bcond(mut a, "rt_mgd_done", 2);
+    // reclen@16 (u16); a zero reclen corrupts — stop, deliver
+    // what transformed
+    mn_ldrh_imm(mut a, 11, 9, 16);
+    mn_cbz(mut a, 11, "rt_mgd_done");
+    // out.next = seekoff@8; out.ino = ino@0
+    mn_ldr_x_imm(mut a, 13, 9, 8);
+    mn_str_x_imm(mut a, 13, 5, 0);
+    mn_ldr_x_imm(mut a, 13, 9, 0);
+    mn_str_x_imm(mut a, 13, 5, 8);
+    // out.namlen = namlen@18 (u16 -> the u32 seat); out.type
+    mn_ldrh_imm(mut a, 12, 9, 18);
+    mn_str_w_imm(mut a, 12, 5, 16);
+    mn_ldrb_imm(mut a, 13, 9, 20);
+    mn_strb_imm(mut a, 13, 5, 20);
+    // the name copy: namlen bytes from at+21 to out+24
+    mn_add_imm(mut a, 13, 9, 21);
+    mn_add_imm(mut a, 14, 5, 24);
+    mn_movz(mut a, 3, 0);
+    a.label("rt_mgd_cp");
+    mn_cmp_reg(mut a, 3, 12);
+    mn_bcond(mut a, "rt_mgd_cpd", 2);
+    mn_ldrb_idx(mut a, 15, 13, 3);
+    mn_strb_idx(mut a, 15, 14, 3);
+    mn_add_imm(mut a, 3, 3, 1);
+    mn_b(mut a, "rt_mgd_cp");
+    a.label("rt_mgd_cpd");
+    // out += 24+namlen; at += reclen
+    mn_movz(mut a, 13, 24);
+    mn_add_rr(mut a, 13, 13, 12);
+    mn_add_rr(mut a, 5, 5, 13);
+    mn_add_rr(mut a, 9, 9, 11);
+    mn_b(mut a, "rt_mgd_loop");
+    a.label("rt_mgd_done");
+    mn_sub_x(mut a, 0, 5, 2);
+    mn_str_w_imm(mut a, 0, 4, 0);
+    mn_movz(mut a, 0, 0);
+    mn_ret64(mut a);
+    a.label("rt_mgd_e");
+    mn_sub_x(mut a, 0, 31, 0);
     mn_ret64(mut a);
     return Result.Ok(0);
   }

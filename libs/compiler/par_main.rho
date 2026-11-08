@@ -1622,6 +1622,13 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
       rt.push("k.mkdir");
       rt.push("k.unlink");
     }
+    if w4.dir {
+      // the readdir family (the loader's probe law on
+      // the child road): open_dir + getdents travel
+      // together (the transform seats between them)
+      rt.push("k.open_dir");
+      rt.push("k.getdents");
+    }
     if w4.nflt {
       // F3: the float text family — the sprint cores
       // and both fmt-lane composites; the bn_* kernel
@@ -1792,7 +1799,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   return lres;
 }
 pub fn wants_new() -> Wants {
-  return Wants { nprint: false, npad: false, ndig: false, nz: false, nb: false, nbz: false, nsprint: false, nbapp: false, nflt: false, io: false, proc: false, exec: false, scopy: false, streq: false, fnv: false, eq: false, hash: false, statics: false };
+  return Wants { nprint: false, npad: false, ndig: false, nz: false, nb: false, nbz: false, nsprint: false, nbapp: false, nflt: false, io: false, proc: false, exec: false, dir: false, scopy: false, streq: false, fnv: false, eq: false, hash: false, statics: false };
 }
 // the one per-name test (a Call target on the live road; a row
 // edge name on the stub road — FnRef/CloRef targets are
@@ -1834,6 +1841,9 @@ pub fn wants_note(nm: string, mut w: Wants) {
   }
   if nm == "k.exec" || nm == "k.waitpid" || nm == "k.chmod" || nm == "k.mkdir" || nm == "k.unlink" {
     w.exec = true;
+  }
+  if nm == "k.open_dir" || nm == "k.getdents" {
+    w.dir = true;
   }
   if nm == "k.slice_copy" {
     w.scopy = true;

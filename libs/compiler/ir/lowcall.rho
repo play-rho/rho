@@ -64,6 +64,7 @@ use lowhelp.ty_of_lane;
 use lowhelp.variant_index_of;
 use lowhelp.vec2;
 use lowhelp.vec3;
+use lowhelp.vec4;
 use lowrow.cmp_register_for;
 use lowrow.hash_fold_array;
 use lowrow.hash_fold_row;
@@ -1311,6 +1312,64 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
       } else {
         lw.err = "lowering: the exec anchors ride the native roads (the run lane's own seat)";
         return Val.I64(0);
+      }
+    }
+  }
+  // the readdir anchors (the loader's probe law on the child
+  // road): mac-arm64 seats k.open_dir (open O_DIRECTORY) and
+  // k.getdents (getdents64 + THE DARWIN->WASI DIRENT TRANSFORM —
+  // std.fs's one parse walks both roads); the cookie lane is
+  // darwin's own no-op (the kernel tracks the position); n lands
+  // in the used slice at the kernel's own hand. The wasm road
+  // lowers the plain bodies (the preview1 externs); the OTHER
+  // native roads answer -1 (the refusal-by-value law — the ELF
+  // twins join with their own dirent layouts, the registered
+  // port)
+  if name == "native_dir_open" || name == "native_dir_read" {
+    if lw.native {
+      if e.args.len() == 1 && name == "native_dir_open" {
+        let pv = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(Ty.Str));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        let b = materialize(mut lw, pv, IrTy.Buf2);
+        let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 0));
+        let p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b), 1));
+        let _rp8 = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(b)));
+        if lw.ck.road == 3 {
+          return Val.Reg(lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.open_dir", vec2(Val.Reg(p0), Val.Reg(p1)))));
+        }
+        return Val.I64(-1);
+      }
+      if e.args.len() == 4 && name == "native_dir_read" {
+        let fv = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(Ty.I64));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        let f0 = materialize(mut lw, fv, IrTy.I64);
+        let bv = wc.low_expr_w(mut lw, e.args.get(1).get(), Option.None);
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        let bb = materialize(mut lw, bv, IrTy.Buf2);
+        let b0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(bb), 0));
+        let b1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(bb), 1));
+        let _rp9 = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(bb)));
+        let _ck = wc.low_expr_w(mut lw, e.args.get(2).get(), Option.Some(Ty.I64));
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        let uv = wc.low_expr_w(mut lw, e.args.get(3).get(), Option.None);
+        if lw.err != "" || lw.dead {
+          return Val.I64(0);
+        }
+        let ub = materialize(mut lw, uv, IrTy.Buf2);
+        let u0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(ub), 0));
+        let _rpa = lw.f.emit(lw.cur, IrTy.Buf2, IrOp.Release(Val.Reg(ub)));
+        if lw.ck.road == 3 {
+          return Val.Reg(lw.f.emit(lw.cur, IrTy.I64, IrOp.Call("k.getdents", vec4(Val.Reg(f0), Val.Reg(b0), Val.Reg(b1), Val.Reg(u0)))));
+        }
+        return Val.I64(-1);
       }
     }
   }

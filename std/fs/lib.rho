@@ -233,6 +233,31 @@ pub fn remove(path: string) -> Result[bool, string] {
   }
   return remove_dir(path);
 }
+// the readdir anchors (the loader's probe law on the child road):
+// the wasm road lowers these bodies (the preview1 externs); the
+// mac native road intercepts every call site at the lower into
+// k.open_dir (open O_DIRECTORY) and k.getdents (getdents64 + THE
+// DARWIN->WASI DIRENT TRANSFORM — read_dir's ONE parse walks both
+// roads byte-identically: the kernel-side transform reshapes
+// darwin's dirent into wasi's layout in place); the other native
+// roads answer -1 (the refusal-by-value law — the ELF twins join
+// with their own dirent layouts, the registered port)
+fn native_dir_open(path: string) -> i64 {
+  let mut pb = make([]u8, len(path) as i32 + 1, 0);
+  let pl = put_path(mut pb, path);
+  if pl < 0 {
+    return -1;
+  }
+  let out = make([]u8, 12, 0);
+  let orc = path_open(3, 0, slice_ptr(pb), pl, 2, 38, 0, 0, aptr(out));
+  if orc != 0 {
+    return -(orc as i64);
+  }
+  return rd_u32(out, aptr(out) - slice_ptr(out)) as i64;
+}
+fn native_dir_read(fd: i64, buf: []u8, cookie: i64, used: []u8) -> i64 {
+  return fd_readdir(fd as i32, slice_ptr(buf), len(buf) as i32, cookie, slice_ptr(used)) as i64;
+}
 // the directory listing: names in HOST order (never pinned unsorted;
 // . and .. never appear — the std layer's law, both runtimes agree).
 // One 4K page at a time; the cookie resumes where the page stopped
@@ -242,12 +267,13 @@ pub fn read_dir(path: string) -> Result[Vec[string], string] {
   if pl < 0 {
     return Result.Err("io error");
   }
-  let out = make([]u8, 12, 0);
-  let orc = path_open(3, 0, slice_ptr(pb), pl, 2, 38, 0, 0, aptr(out));
-  if orc != 0 {
-    return Result.Err(err_text(orc));
+  let dfd = native_dir_open(path);
+  if dfd < 0 {
+    // the errno rides home negated (the anchor's wasm body the
+    // preview1 rc, the mac kernel the darwin errno — both map
+    // through the same text table below)
+    return Result.Err(err_text((-(dfd)) as i32));
   }
-  let dfd = rd_u32(out, aptr(out) - slice_ptr(out)) as i32;
   let mut names: Vec[string] = Vec.default();
   let mut rbuf = make([]u8, 4104, 0);
   let rp = aptr(rbuf);
@@ -256,9 +282,9 @@ pub fn read_dir(path: string) -> Result[Vec[string], string] {
   let mut cookie: i64 = 0;
   let mut fail = "";
   loop {
-    let rc = fd_readdir(dfd, rp, 4096, cookie, up);
+    let rc = native_dir_read(dfd, rbuf, cookie, used);
     if rc != 0 {
-      fail = err_text(rc);
+      fail = err_text(rc as i32);
       break;
     }
     let n = rd_u32(used, up - slice_ptr(used)) as i32;
@@ -278,7 +304,7 @@ pub fn read_dir(path: string) -> Result[Vec[string], string] {
       off = off + 24 + namlen;
     }
   }
-  io_close(dfd);
+  io_close(dfd as i32);
   if fail != "" {
     return Result.Err(fail);
   }

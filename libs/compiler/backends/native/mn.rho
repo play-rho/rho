@@ -1233,6 +1233,19 @@ pub fn mn_strb_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
   let w = 956301312 as i64 | imm as i64 << 10 | rn as i64 << 5 | rt as i64;
   a.emit32le(w as u32);
 }
+// LDRH Wt, [Xn, #imm12*2] (the u16 load — the readdir transform's
+// reclen/namlen reads; 0x7940212b-pinned against the system
+// assembler: ldrh w11,[x9,#16])
+pub fn mn_ldrh_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
+  let w = 2034237440 as i64 | (imm / 2) as i64 << 10 | rn as i64 << 5 | rt as i64;
+  a.emit32le(w as u32);
+}
+// LDRB Wt, [Xn, #imm12] (the byte-with-offset load — the dirent
+// type read; 0x3940512d-pinned: ldrb w13,[x9,#20])
+pub fn mn_ldrb_imm(mut a: Asm, rt: i32, rn: i32, imm: i32) {
+  let w = 960495616 as i64 | imm as i64 << 10 | rn as i64 << 5 | rt as i64;
+  a.emit32le(w as u32);
+}
 // BIC Xd, Xn, Xm (the clear-bits register form — the align mask)
 pub fn mn_bic(mut a: Asm, rd: i32, rn: i32, rm: i32) {
   let w = 2317352960 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;

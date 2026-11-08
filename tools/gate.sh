@@ -289,6 +289,35 @@ got=$( cap 30 "$FST/tests/ir/native105.mac-arm64" 2>/dev/null )
     || { rm -rf "$FST"; fail "envshim exec drift: '$got'"; }
 rm -rf "$FST"
 
+# ---- 2l: the native readdir seat E2E (session 136) ---------------------------------------
+# native106 is the readdir family's fixture: std.fs's read_dir
+# on the mac native road through k.open_dir + k.getdents
+# (getdents64 + THE DARWIN->WASI DIRENT TRANSFORM — the fixture's
+# parse is std.fs's ONE parse, byte-identical on both roads; RED
+# = the old isel's 'call to ext:…fd_readdir… is outside the
+# module'). The listed dir is the tree's own std/ (identical
+# beside every runner); the mac artifact EXECS to the
+# interpreter's own line: 'n=13 io=1 fs=1 proc=1'
+leg "2l" "native readdir E2E: read_dir on the mac road (native106)"
+FST=$(mktemp -d /tmp/gate-readdir.XXXXXX) || fail "mktemp readdir"
+mkdir -p "$FST/build" "$FST/tests/ir"
+cp -r std "$FST"/ || { rm -rf "$FST"; fail "readdir std copy"; }
+cp tests/ir/native106.rho "$FST/tests/ir/" || { rm -rf "$FST"; fail "readdir fixture copy"; }
+cap 90 ./build/rho build libs/compiler/zz_selfcli.rho -g -o "$FST/mod.wasm" \
+    || { rm -rf "$FST"; fail "readdir module build"; }
+for tgt in native-mac-arm64 native-amd64 native-arm64; do
+    printf 'build\ntests/ir/native106.rho\nTARGET:%s\n' "$tgt" > "$FST/build/selfcli.txt"
+    ( cd "$FST" && cap 300 wasmtime run --dir . mod.wasm >/dev/null 2>&1 ) \
+        || { rm -rf "$FST"; fail "readdir build: $tgt"; }
+    [ -s "$FST/tests/ir/native106.${tgt#native-}" ] \
+        || { rm -rf "$FST"; fail "readdir artifact missing: $tgt"; }
+done
+chmod +x "$FST/tests/ir/native106.mac-arm64"
+got=$( cd "$FST" && cap 30 ./tests/ir/native106.mac-arm64 2>/dev/null )
+[ "$got" = "n=13 io=1 fs=1 proc=1" ] \
+    || { rm -rf "$FST"; fail "readdir exec drift: '$got'"; }
+rm -rf "$FST"
+
 # ---- 2d: self re-hosts its suites under its own runner (H1.22) --------------------------
 # the floor manifest's *_test.rho rows as FILE cases through
 # rho-self (the self runner compiles + runs each under its own
