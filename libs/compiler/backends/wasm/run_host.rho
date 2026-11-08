@@ -91,10 +91,8 @@ pub fn trap(mut x: Exe, why: string) {
 // the defined panic line (spec §3): exactly `panic: <message>`
 pub fn panic_line(mut x: Exe, msg: string) {
   let line = "panic: " + msg + "\n";
-  let mut i: usize = 0;
-  while i < len(line) {
+  for i in 0..len(line) {
     x.cap2.push(line[i]);
-    i = i + 1;
   }
 }
 pub fn push_f64(mut x: Exe, d: f64) {

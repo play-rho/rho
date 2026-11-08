@@ -411,12 +411,10 @@ pub fn img_str_at(b: []u8, off: usize, s: string) -> bool {
   if off + len(s) > len(b) {
     return false;
   }
-  let mut i: usize = 0;
-  while i < len(s) {
+  for i in 0..len(s) {
     if b[off + i] != s[i] {
       return false;
     }
-    i = i + 1;
   }
   return true;
 }

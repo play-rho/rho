@@ -410,10 +410,8 @@ pub fn macho_static_syms_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut) -> Re
   {
     for s in syms.items() {
       strxs.push(strtab.len() as i64);
-      let mut ci: usize = 0;
-      while ci < len(s.name) {
+      for ci in 0..len(s.name) {
         strtab.push(s.name[ci]);
-        ci = ci + 1;
       }
       strtab.push(0);
     }
@@ -641,26 +639,20 @@ pub fn macho_static_syms_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut) -> Re
     while out.len() as i64 < le_off + le_len + dl.aoff {
       out.push(0);
     }
-    let mut ai: usize = 0;
-    while ai < len(dw.abbrev) {
+    for ai in 0..len(dw.abbrev) {
       out.push(dw.abbrev[ai]);
-      ai = ai + 1;
     }
     while out.len() as i64 < le_off + le_len + dl.ioff {
       out.push(0);
     }
-    let mut ii: usize = 0;
-    while ii < len(dw.info) {
+    for ii in 0..len(dw.info) {
       out.push(dw.info[ii]);
-      ii = ii + 1;
     }
     while out.len() as i64 < le_off + le_len + dl.loff {
       out.push(0);
     }
-    let mut li: usize = 0;
-    while li < len(dw.line) {
+    for li in 0..len(dw.line) {
       out.push(dw.line[li]);
-      li = li + 1;
     }
   }
   return Result.Ok(out.items());

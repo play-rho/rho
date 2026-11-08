@@ -55,10 +55,8 @@ pub fn put_sleb(mut out: Vec[u8], v: i64) {
 }
 pub fn put_name(mut out: Vec[u8], s: string) {
   put_uleb(mut out, len(s) as u64);
-  let mut i: usize = 0;
-  while i < len(s) {
+  for i in 0..len(s) {
     out.push(s[i]);
-    i = i + 1;
   }
 }
 pub fn put_f32(mut out: Vec[u8], v: f32) {
@@ -475,10 +473,8 @@ fn sec(mut out: Vec[u8], id: u8, payload: Vec[u8]) {
   }
 }
 fn vput(mut v: Vec[u8], b: []u8) {
-  let mut i: usize = 0;
-  while i < len(b) {
+  for i in 0..len(b) {
     v.push(b[i]);
-    i = i + 1;
   }
 }
 pub fn Module.encode(self) -> Vec[u8] {

@@ -11,10 +11,8 @@ fn dump_one(tag: string, f: IrFunc) -> i32 {
     },
     Result.Ok(b) => {
       printf("{} len={}\n", tag, len(b));
-      let mut i: usize = 0;
-      while i < len(b) {
+      for i in 0..len(b) {
         printf("{},", b[i] as i64);
-        i = i + 1;
       }
       printf("\n");
     },

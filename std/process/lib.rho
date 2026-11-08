@@ -87,12 +87,10 @@ fn starts_with(s: string, pre: string) -> bool {
   if len(s) < len(pre) {
     return false;
   }
-  let mut i: usize = 0;
-  while i < len(pre) {
+  for i in 0..len(pre) {
     if s[i] != pre[i] {
       return false;
     }
-    i = i + 1;
   }
   return true;
 }
@@ -133,12 +131,10 @@ fn native_unlink(path: string) -> i64 {
   // WASI errno on failure (this road's raw -errno form; -1 stays
   // the no-seat answer, which the extern cannot produce here)
   let mut pb = make([]u8, len(path) as i32 + 8, 0);
-  let mut i: usize = 0;
-  while i < len(path) {
+  for i in 0..len(path) {
     pb[i] = path[i] as u8;
-    i = i + 1;
   }
-  let rc = path_unlink_file(3, slice_ptr(pb), i as i32);
+  let rc = path_unlink_file(3, slice_ptr(pb), len(path) as i32);
   if rc == 0 {
     return 0;
   }

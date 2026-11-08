@@ -278,8 +278,7 @@ pub fn cmp_tuple_steps(mut lw: Lower, t: Ty, base: u32) -> Result[Vec[CmpSlot], 
     },
     Ty.Tuple(elems) => {
       let mut bo: u32 = 0;
-      let mut i: usize = 0;
-      while i < len(elems) {
+      for i in 0..len(elems) {
         let et = elems[i];
         let el = tuple_elem_lanes(mut lw, et);
         if lw.err != "" {
@@ -350,7 +349,6 @@ pub fn cmp_tuple_steps(mut lw: Lower, t: Ty, base: u32) -> Result[Vec[CmpSlot], 
             bo = bo + 4;
           }
         }
-        i = i + 1;
       }
     },
     _ => {},

@@ -120,10 +120,8 @@ pub fn debug_line_bytes(fns: Vec[DwarfFn]) -> Vec[u8] {
   // length 0), then the table's terminator
   {
     for path in files.items() {
-      let mut i: usize = 0;
-      while i < len(path) {
+      for i in 0..len(path) {
         hdr.push(path[i] as u8);
-        i = i + 1;
       }
       hdr.push(0);
       hdr.push(0);

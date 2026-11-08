@@ -262,15 +262,13 @@ pub fn is_managed_field_ty(ck: Ck, ls: Layouts, t: Ty) -> bool {
 pub fn agg_field_managed(ck: Ck, ls: Layouts, t: Ty) -> bool {
   match t {
     Ty.Tuple(elems) => {
-      let mut i: usize = 0;
-      while i < len(elems) {
+      for i in 0..len(elems) {
         if is_managed_field_ty(ck, ls, elems[i]) {
           return true;
         }
         if agg_field_managed(ck, ls, elems[i]) {
           return true;
         }
-        i = i + 1;
       }
       return false;
     },
@@ -297,12 +295,10 @@ pub fn arel_steps_of(ck: Ck, mut ls: Layouts, home: Module, t: Ty) -> Vec[ERelSt
   match t {
     Ty.Tuple(elems) => {
       let mut bo: u32 = 0;
-      let mut i: usize = 0;
-      while i < len(elems) {
+      for i in 0..len(elems) {
         let et = elems[i];
         agg_step_push(ck, mut ls, home, et, bo, mut out);
         bo = bo + agg_field_width(ck, ls, home, et);
-        i = i + 1;
       }
     },
     Ty.Array(els, n) => {
@@ -742,8 +738,7 @@ fn elem_lane_row(ck: Ck, ls: Layouts, home: Module, t: Ty) -> Result[Vec[u32], s
     },
     Ty.Tuple(elems) => {
       let mut out: Vec[u32] = Vec.default();
-      let mut i: usize = 0;
-      while i < len(elems) {
+      for i in 0..len(elems) {
         match elem_lane_row(ck, ls, home, elems[i]) {
           Result.Ok(sub) => {
             let mut j: usize = 0;
@@ -756,7 +751,6 @@ fn elem_lane_row(ck: Ck, ls: Layouts, home: Module, t: Ty) -> Result[Vec[u32], s
             return Result.Err(msg);
           },
         }
-        i = i + 1;
       }
       return Result.Ok(out);
     },
@@ -1161,13 +1155,11 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
 // the instance suffix of a type-argument list
 pub fn args_key(args: []Ty) -> string {
   let mut s = "";
-  let mut i: usize = 0;
-  while i < len(args) {
+  for i in 0..len(args) {
     if i > 0 {
       s = s + ",";
     }
     s = s + render(args[i]);
-    i = i + 1;
   }
   return s;
 }
@@ -1216,10 +1208,8 @@ fn gparam_names(decl: Node) -> Vec[string] {
 // the concrete fields are managed, continues the walker table)
 fn vec_tys(ts: []Ty) -> Vec[Ty] {
   let mut out: Vec[Ty] = Vec.default();
-  let mut i: usize = 0;
-  while i < len(ts) {
+  for i in 0..len(ts) {
     out.push(ts[i]);
-    i = i + 1;
   }
   return out;
 }
@@ -1489,8 +1479,7 @@ pub fn payload_slots(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty
       // W.0.2.3b: the tag-less row — the element slot counts,
       // summed in order
       let mut n2: u32 = 0;
-      let mut i: usize = 0;
-      while i < len(elems) {
+      for i in 0..len(elems) {
         match payload_slots(ck, ls, mut es, home, elems[i]) {
           Result.Ok(w) => {
             n2 = n2 + w;
@@ -1499,7 +1488,6 @@ pub fn payload_slots(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty
             return Result.Err(msg);
           },
         }
-        i = i + 1;
       }
       return Result.Ok(n2);
     },
@@ -1591,8 +1579,7 @@ fn payload_lane(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty, slo
     Ty.Tuple(elems) => {
       // W.0.2.3b: the lane of the sub-element covering `slot`
       let mut off: u32 = 0;
-      let mut i: usize = 0;
-      while i < len(elems) {
+      for i in 0..len(elems) {
         match payload_slots(ck, ls, mut es, home, elems[i]) {
           Result.Ok(w) => {
             if slot < off + w {
@@ -1604,7 +1591,6 @@ fn payload_lane(ck: Ck, ls: Layouts, mut es: Vec[ELay], home: Module, t: Ty, slo
             return Result.Err(msg);
           },
         }
-        i = i + 1;
       }
       return Result.Ok(0);
     },

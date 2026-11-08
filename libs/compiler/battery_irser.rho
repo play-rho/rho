@@ -130,12 +130,10 @@ test "irser: the IR codec round-trips a fn exercising every op shape (the fork-p
   if len(v1) != len(v2) {
     panic("len");
   }
-  let mut i: usize = 0;
-  while i < len(v1) {
+  for i in 0..len(v1) {
     if v1[i] != v2[i] {
       panic("byte " + format("{}", i));
     }
-    i = i + 1;
   }
   if f2.name != "test$fn" {
     panic("name");
@@ -226,12 +224,10 @@ fn inc_rt_check(ordn: u32, piped: Vec[IrFunc], wl: Vec[WDelta], sl: Vec[SDelta],
     }
     let v1 = b1.items();
     let v2 = b2.items();
-    let mut qi: usize = 0;
-    while qi < len(v1) {
+    for qi in 0..len(v1) {
       if v1[qi] != v2[qi] {
         return "fn bytes at " + format("{}", qi as i64);
       }
-      qi = qi + 1;
     }
     bi = bi + 1;
   }
@@ -246,12 +242,10 @@ fn inc_rt_check(ordn: u32, piped: Vec[IrFunc], wl: Vec[WDelta], sl: Vec[SDelta],
     return "rebuild len";
   }
   let rv2 = rb2.items();
-  let mut qi2: usize = 0;
-  while qi2 < len(rv) {
+  for qi2 in 0..len(rv) {
     if rv[qi2] != rv2[qi2] {
       return "rebuild at " + format("{}", qi2 as i64);
     }
-    qi2 = qi2 + 1;
   }
   return "";
 }
@@ -508,14 +502,12 @@ test "irser: the I-2 warm stream round-trips a real fixture (mint, gated read, r
     },
     Result.Ok(wtxt) => {
       let mut bs: Vec[u8] = Vec.default();
-      let mut bi: usize = 0;
-      while bi < len(wtxt) {
+      for bi in 0..len(wtxt) {
         if bi == 20 {
           bs.push(wtxt[bi] ^ 255);
         } else {
           bs.push(wtxt[bi]);
         }
-        bi = bi + 1;
       }
       let bv = bs.items();
       let w1 = io.write_file("build/inc/warm", str_from_bytes(bv, bs.len() as i32));
@@ -648,25 +640,21 @@ test "irser: the rewrite sidecar round-trips (post-rewrite fns + per-call litera
     panic("rebuild len");
   }
   {
-    let mut qi: usize = 0;
-    while qi < len(rv) {
+    for qi in 0..len(rv) {
       if rv[qi] != rb2.get(qi).get() {
         panic("rebuild bytes");
       }
-      qi = qi + 1;
     }
   };
   // rot the fence: a refusal
   let mut bs: Vec[u8] = Vec.default();
   {
-    let mut bi: usize = 0;
-    while bi < len(rs) {
+    for bi in 0..len(rs) {
       if bi == 8 {
         bs.push(rs[bi] ^ 255);
       } else {
         bs.push(rs[bi]);
       }
-      bi = bi + 1;
     }
   };
   let bv = bs.items();
@@ -719,12 +707,10 @@ test "irser: the shared record fence round-trips (body bytes, rot, the empty bod
     panic("rebuild len");
   }
   {
-    let mut qi: usize = 0;
-    while qi < len(f1v) {
+    for qi in 0..len(f1v) {
       if f1v[qi] != f2.get(qi).get() {
         panic("rebuild bytes");
       }
-      qi = qi + 1;
     }
   };
   // the rot: head, mid-body and checksum tail each refuse
@@ -741,14 +727,12 @@ test "irser: the shared record fence round-trips (body bytes, rot, the empty bod
           f1.len() - 1
         }
       };
-      let mut bi: usize = 0;
-      while bi < len(f1s) {
+      for bi in 0..len(f1s) {
         if bi == at {
           bs.push(f1s[bi] ^ 255);
         } else {
           bs.push(f1s[bi]);
         }
-        bi = bi + 1;
       }
       let bsv = bs.items();
       let rotted = str_from_bytes(bsv, bs.len() as i32);
@@ -976,10 +960,8 @@ test "irser: the manifest row round-trips its edge lists (I-5 cut 1: schema 2, o
   // body's head), body flip (the fence catches), tail truncation
   {
     let mut bs: Vec[u8] = Vec.default();
-    let mut ci: usize = 0;
-    while ci < len(txt) {
+    for ci in 0..len(txt) {
       bs.push(txt[ci]);
-      ci = ci + 1;
     }
     bs.set(4, bs.get(4).get() ^ 1);
     let bsv = bs.items();

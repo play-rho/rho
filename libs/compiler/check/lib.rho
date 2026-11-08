@@ -891,8 +891,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
           Option.Some(ft) => {
             match ft {
               Ty.Fn(ps, rs) => {
-                let mut pi: usize = 0;
-                while pi < len(ps) {
+                for pi in 0..len(ps) {
                   let pt = ps[pi];
                   let bad = match pt {
                     Ty.Tuple(_) => " (a tuple is rho's by-value aggregate — pass a struct reference or separate scalars)",
@@ -906,7 +905,6 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
                   if bad != "" {
                     bail(mut ck, "the FFI whitelist: '" + render(pt) + "' never crosses the boundary" + bad);
                   }
-                  pi = pi + 1;
                 }
                 if len(rs) == 1 {
                   let rt = rs[0];
@@ -926,14 +924,12 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
                 // the lane backstop (the emitter-side walk in boot):
                 // one lane per boundary seat — a payload enum's
                 // tag+row must not silently drop its tail lanes
-                let mut pi2: usize = 0;
-                while pi2 < len(ps) {
+                for pi2 in 0..len(ps) {
                   let pt2 = ps[pi2];
                   let seats = ffi_seat(ck, pt2);
                   if seats != 1 {
                     bail(mut ck, "the FFI whitelist: extern '" + d.name + "' argument " + format("{}", pi2 + 1) + " lowers to " + format("{}", seats) + " lanes — one lane per boundary seat (pass a pointer or split the scalars)");
                   }
-                  pi2 = pi2 + 1;
                 }
                 if len(rs) == 1 {
                   let rt2 = rs[0];

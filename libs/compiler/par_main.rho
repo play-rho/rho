@@ -1219,12 +1219,10 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
             if len(rpool2) != len(pool) {
               return Result.Err("inc: rows-pool drift (len " + format("{}", len(pool) as i64) + " vs " + format("{}", len(rpool2) as i64) + ")");
             }
-            let mut bi9: usize = 0;
-            while bi9 < len(pool) {
+            for bi9 in 0..len(pool) {
               if pool[bi9] != rpool2[bi9] {
                 return Result.Err("inc: rows-pool drift at byte " + format("{}", bi9 as i64));
               }
-              bi9 = bi9 + 1;
             }
           },
         }

@@ -248,25 +248,21 @@ fn isel_alloc_amd64(f: IrFunc, base: Vec[i32], ivs: Vec[Interval]) -> Sel {
       slot_needs.push(slotonly.get(r).get());
       r = r + 1;
     }
-    let mut ai: usize = 0;
-    while ai < len(assigns) {
+    for ai in 0..len(assigns) {
       let a = assigns[ai];
       if a.spill {
         slot_needs.set(a.vreg as usize, true);
       } else {
         sel.reg_of.set(a.vreg as usize, a.reg);
       }
-      ai = ai + 1;
     }
-    let mut fi: usize = 0;
-    while fi < len(fassigns) {
+    for fi in 0..len(fassigns) {
       let a = fassigns[fi];
       if a.spill {
         slot_needs.set(a.vreg as usize, true);
       } else {
         sel.reg_of.set(a.vreg as usize, a.reg);
       }
-      fi = fi + 1;
     }
   };
   // THE ACTIVE-SET SWEEP (the N1.x named debt retired — the

@@ -66,12 +66,10 @@ pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
     Ty.Tuple(els) => {
       // W.0.2.3b: a tuple slot disables exactly when an element
       // does — inherited, never rescued
-      let mut i: usize = 0;
-      while i < len(els) {
+      for i in 0..len(els) {
         if slot_disables_default(ck, els[i]) {
           return true;
         }
-        i = i + 1;
       }
       return false;
     },
@@ -241,15 +239,13 @@ pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
     Ty.Tuple(els) => {
       // W.0.2.3b: slotwise default, elementwise — a disabling
       // element disables the whole tuple and no impl can rescue
-      let mut i: usize = 0;
-      while i < len(els) {
+      for i in 0..len(els) {
         match default_eq_ok(ck, els[i], word) {
           Result.Ok(_) => {},
           Result.Err(e) => {
             return Result.Err("tuple '" + render(t) + "' has a never-comparable element ('" + render(els[i]) + "')");
           },
         }
-        i = i + 1;
       }
       return Result.Ok(true);
     },
@@ -283,8 +279,7 @@ pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
             // arg disables the aggregate's default — and so does a
             // DECLARED variant payload (boot's slot_disables_default
             // walks every variant's tuple/field types; defect 51)
-            let mut i: usize = 0;
-            while i < len(args) {
+            for i in 0..len(args) {
               match args[i] {
                 Ty.Slice(els) => {
                   return Result.Err("never-comparable payload");
@@ -294,7 +289,6 @@ pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
                 },
                 _ => {},
               }
-              i = i + 1;
             }
             for v in ts.decl.variants.items() {
               let mut pi: usize = 0;
@@ -349,15 +343,13 @@ pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
     },
     Ty.Tuple(els) => {
       // W.0.2.3b: hashable exactly when comparable (elementwise)
-      let mut i: usize = 0;
-      while i < len(els) {
+      for i in 0..len(els) {
         match ty_hashable(ck, els[i], word) {
           Result.Ok(_) => {},
           Result.Err(e) => {
             return Result.Err("tuple '" + render(t) + "' has a never-hashable element ('" + render(els[i]) + "')");
           },
         }
-        i = i + 1;
       }
       return Result.Ok(true);
     },
@@ -377,8 +369,7 @@ pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
       return Result.Err("Atomic cells are never hashable (the §27 never-list)");
     },
     Ty.App(name, args, _) => {
-      let mut i: usize = 0;
-      while i < len(args) {
+      for i in 0..len(args) {
         match args[i] {
           Ty.Slice(els) => {
             return Result.Err("never-hashable payload");
@@ -388,7 +379,6 @@ pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
           },
           _ => {},
         }
-        i = i + 1;
       }
       match lookup_type_admission(ck, name) {
         Option.Some(ts) => {
@@ -739,12 +729,10 @@ pub fn ty_printable(mut ck: Ck, t: Ty) -> bool {
     Ty.Tuple(els) => {
       // W.0.2.3b: the builtin rendering — printable exactly when
       // every element is
-      let mut i: usize = 0;
-      while i < len(els) {
+      for i in 0..len(els) {
         if !ty_printable(mut ck, els[i]) {
           return false;
         }
-        i = i + 1;
       }
       return true;
     },

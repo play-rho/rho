@@ -520,10 +520,8 @@ fn ffi_lanes(ck: Ck, t: Ty) -> i32 {
     },
     Ty.Tuple(els) => {
       let mut n = 0;
-      let mut i: usize = 0;
-      while i < len(els) {
+      for i in 0..len(els) {
         n = n + ffi_lanes(ck, els[i]);
-        i = i + 1;
       }
       return n;
     },

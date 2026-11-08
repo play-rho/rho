@@ -146,10 +146,8 @@ pub fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Re
   while pi < strs.len() {
     let sv = strs.get(pi).get();
     let base = offs.get(pi).get() as usize;
-    let mut ci: usize = 0;
-    while ci < len(sv) {
+    for ci in 0..len(sv) {
       pool[base + ci] = sv[ci];
-      ci = ci + 1;
     }
     pi = pi + 1;
   }
@@ -281,10 +279,8 @@ pub fn native_lower_pool_rows(funcs: Vec[IrFunc], names: Vec[string], per: Vec[V
   while pi < t.strs.len() {
     let sv = t.strs.get(pi).get();
     let bo = t.offs.get(pi).get() as usize;
-    let mut ci: usize = 0;
-    while ci < len(sv) {
+    for ci in 0..len(sv) {
       pool[bo + ci] = sv[ci];
-      ci = ci + 1;
     }
     pi = pi + 1;
   }

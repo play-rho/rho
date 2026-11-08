@@ -1564,10 +1564,8 @@ fn ckb_manifest(ck: Ck) -> string {
 test "ckcache: the rolling fnv is std.hash's fnv1a64" {
   let s = "ckb-rho-digest-probe";
   let mut b = make([]u8, len(s), 0);
-  let mut i: usize = 0;
-  while i < len(s) {
+  for i in 0..len(s) {
     b[i] = s[i];
-    i = i + 1;
   }
   assert(ckcache.fnv_of_text(s) == fnv1a64(b));
 }

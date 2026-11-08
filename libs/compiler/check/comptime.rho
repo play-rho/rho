@@ -49,12 +49,10 @@ pub fn eval_const(mut ck: Ck, e: Node, want: Option[Ty], visiting: []string) -> 
   }
   if k == NodeKind.Path && e.segs.len() == 1 {
     let name = e.segs.get(0).get();
-    let mut vi: usize = 0;
-    while vi < len(visiting) {
+    for vi in 0..len(visiting) {
       if visiting[vi] == name {
         return Result.Err("the initializer of '" + name + "' is not comptime (a cycle)");
       }
-      vi = vi + 1;
     }
     match ck.consts.get(name) {
       Option.Some(v) => {

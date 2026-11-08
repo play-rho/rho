@@ -100,13 +100,11 @@ fn enc_into(mut b: ByteBuf, j: Json) {
     },
     Json.Arr(items) => {
       b.push(91);
-      let mut i: usize = 0;
-      while i < len(items) {
+      for i in 0..len(items) {
         if i > 0 {
           b.push(44);
         }
         enc_into(mut b, items[i]);
-        i = i + 1;
       }
       b.push(93);
     },

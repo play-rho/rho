@@ -132,10 +132,8 @@ pub fn elf_static_syms_w(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms:
   {
     for s in syms.items() {
       strxs.push(strtab.b.len() as u32);
-      let mut ci: usize = 0;
-      while ci < len(s.name) {
+      for ci in 0..len(s.name) {
         strtab.b.push(s.name[ci]);
-        ci = ci + 1;
       }
       strtab.b.push(0);
     }
@@ -208,26 +206,20 @@ pub fn elf_static_syms_w(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms:
   if has_dbg {
     sh_off_dabbrev = shstr.b.len() as u32;
     let nm0 = ".debug_abbrev";
-    let mut ni0: usize = 0;
-    while ni0 < len(nm0) {
+    for ni0 in 0..len(nm0) {
       shstr.b.push(nm0[ni0] as u8);
-      ni0 = ni0 + 1;
     }
     shstr.b.push(0);
     sh_off_dinfo = shstr.b.len() as u32;
     let nm1 = ".debug_info";
-    let mut ni1: usize = 0;
-    while ni1 < len(nm1) {
+    for ni1 in 0..len(nm1) {
       shstr.b.push(nm1[ni1] as u8);
-      ni1 = ni1 + 1;
     }
     shstr.b.push(0);
     sh_off_dline = shstr.b.len() as u32;
     let nm2 = ".debug_line";
-    let mut ni2: usize = 0;
-    while ni2 < len(nm2) {
+    for ni2 in 0..len(nm2) {
       shstr.b.push(nm2[ni2] as u8);
-      ni2 = ni2 + 1;
     }
     shstr.b.push(0);
   }
@@ -276,10 +268,8 @@ pub fn elf_static_syms_w(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms:
   // shstrtab, empty spans zero-size at their own seat)
   let dbg_aoff: i64 = out.len() as i64;
   if has_dbg {
-    let mut ai: usize = 0;
-    while ai < len(dw.abbrev) {
+    for ai in 0..len(dw.abbrev) {
       out.push(dw.abbrev[ai]);
-      ai = ai + 1;
     }
     while out.len() % 8 != 0 {
       out.push(0);
@@ -287,10 +277,8 @@ pub fn elf_static_syms_w(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms:
   }
   let dbg_ioff: i64 = out.len() as i64;
   if has_dbg {
-    let mut ii: usize = 0;
-    while ii < len(dw.info) {
+    for ii in 0..len(dw.info) {
       out.push(dw.info[ii]);
-      ii = ii + 1;
     }
     while out.len() % 8 != 0 {
       out.push(0);
@@ -298,10 +286,8 @@ pub fn elf_static_syms_w(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms:
   }
   let dbg_loff: i64 = out.len() as i64;
   if has_dbg {
-    let mut li: usize = 0;
-    while li < len(dw.line) {
+    for li in 0..len(dw.line) {
       out.push(dw.line[li]);
-      li = li + 1;
     }
     while out.len() % 8 != 0 {
       out.push(0);

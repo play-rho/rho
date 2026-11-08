@@ -51,10 +51,8 @@ pub fn build_ginst_clone(mut ck: Ck, f: Node, names: Vec[string], targs: []Ty) -
     }
     bnames.push("Self");
     btys = make([]Ty, len(btys) + 1, Ty.Err);
-    let mut cp0: usize = 0;
-    while cp0 < len(targs) {
+    for cp0 in 0..len(targs) {
       btys[cp0 as usize] = targs[cp0 as usize];
-      cp0 = cp0 + 1;
     }
     btys[len(btys) - 1 as usize] = Ty.App(f.owner, tvec.items(), "");
   }

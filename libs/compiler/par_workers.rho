@@ -774,10 +774,8 @@ pub fn par_iprobe_worker(k: i32, park: i32, ordered: Vec[IrFunc], rowfd: Vec[u64
       ser_u64(mut b, one.key);
       ser_u32(mut b, len(one.body) as u32);
       {
-        let mut bi: usize = 0;
-        while bi < len(one.body) {
+        for bi in 0..len(one.body) {
           b.push(one.body[bi]);
-          bi = bi + 1;
         }
       };
       let bv = b.items();

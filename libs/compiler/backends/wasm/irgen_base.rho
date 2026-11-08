@@ -187,12 +187,10 @@ pub fn ends_with(s: string, suf: string) -> bool {
   if len(s) < len(suf) {
     return false;
   }
-  let mut i: usize = 0;
-  while i < len(suf) {
+  for i in 0..len(suf) {
     if s[len(s) - len(suf) + i] != suf[i] {
       return false;
     }
-    i = i + 1;
   }
   return true;
 }

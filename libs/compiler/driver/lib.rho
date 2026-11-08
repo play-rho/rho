@@ -387,10 +387,8 @@ fn run_hex16(d: []u8) -> string {
 }
 fn run_src_bytes(src: string) -> []u8 {
   let mut b = make([]u8, len(src), 0);
-  let mut i: usize = 0;
-  while i < len(src) {
+  for i in 0..len(src) {
     b[i] = src[i];
-    i = i + 1;
   }
   return b;
 }

@@ -50,10 +50,8 @@ pub fn ser_u64(mut b: Vec[u8], v: u64) {
 }
 pub fn ser_str(mut b: Vec[u8], s: string) {
   ser_u32(mut b, len(s) as u32);
-  let mut i: usize = 0;
-  while i < len(s) {
+  for i in 0..len(s) {
     b.push(s[i]);
-    i = i + 1;
   }
 }
 pub fn ser_ty(mut b: Vec[u8], t: IrTy) {

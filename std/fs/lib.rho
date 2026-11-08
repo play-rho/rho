@@ -67,12 +67,10 @@ fn put_path(mut b: []u8, s: string) -> i32 {
   if len(s) as i32 > 4095 {
     return -1;
   }
-  let mut i: usize = 0;
-  while i < len(s) {
+  for i in 0..len(s) {
     b[i] = s[i] as u8;
-    i = i + 1;
   }
-  return i as i32;
+  return len(s) as i32;
 }
 fn err_text(rc: i32) -> string {
   if rc == 44 {

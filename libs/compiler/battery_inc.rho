@@ -334,14 +334,12 @@ test "inc: the warm identity probe reads the stored digest ungated (I-6)" {
   // the rot arm: one body byte flipped, the fence must refuse
   {
     let mut bs: Vec[u8] = Vec.default();
-    let mut bi: usize = 0;
-    while bi < len(orig) {
+    for bi in 0..len(orig) {
       if bi == 8 {
         bs.push(orig[bi] ^ 255);
       } else {
         bs.push(orig[bi]);
       }
-      bi = bi + 1;
     }
     let bv = bs.items();
     let _ = io.write_file("build/inc/warm", str_from_bytes(bv, bs.len() as i32));
@@ -492,14 +490,12 @@ test "inc: the wave seats pre-fill per item and refuse per item (I-7)" {
   // body byte flipped, the file refuses alone
   {
     let mut bs: Vec[u8] = Vec.default();
-    let mut bi: usize = 0;
-    while bi < len(orig0) {
+    for bi in 0..len(orig0) {
       if bi == 8 {
         bs.push(orig0[bi] ^ 255);
       } else {
         bs.push(orig0[bi]);
       }
-      bi = bi + 1;
     }
     let bv = bs.items();
     let _ = io.write_file(p0, str_from_bytes(bv, bs.len() as i32));
@@ -684,12 +680,10 @@ test "inc: the gated read resolves every item (the decoded fragment is the mint'
     }
     let v1 = b1.items();
     let v2 = b2.items();
-    let mut qi: usize = 0;
-    while qi < len(v1) {
+    for qi in 0..len(v1) {
       if v1[qi] != v2[qi] {
         panic("frag bytes at " + format("{}", qi as i64));
       }
-      qi = qi + 1;
     }
     fi = fi + 1;
   }
@@ -765,14 +759,12 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
     Result.Ok(rtxt) => {
       // rot the middle byte: exactly this item misses
       let mut bs: Vec[u8] = Vec.default();
-      let mut bi: usize = 0;
-      while bi < len(rtxt) {
+      for bi in 0..len(rtxt) {
         if bi == len(rtxt) / 2 {
           bs.push(rtxt[bi] ^ 255);
         } else {
           bs.push(rtxt[bi]);
         }
-        bi = bi + 1;
       }
       let bv = bs.items();
       let wv1 = io.write_file(rpath, str_from_bytes(bv, bs.len() as i32));
@@ -799,14 +791,12 @@ test "inc: every gate refusal is a silent miss (drift, rot, fence)" {
     },
     Result.Ok(mtxt) => {
       let mut bs2: Vec[u8] = Vec.default();
-      let mut bi2: usize = 0;
-      while bi2 < len(mtxt) {
+      for bi2 in 0..len(mtxt) {
         if bi2 == 12 {
           bs2.push(mtxt[bi2] ^ 255);
         } else {
           bs2.push(mtxt[bi2]);
         }
-        bi2 = bi2 + 1;
       }
       let bv2 = bs2.items();
       let wv3 = io.write_file("build/inc/manifest", str_from_bytes(bv2, bs2.len() as i32));
@@ -922,14 +912,12 @@ test "inc: the rewrite sidecar's read belt (ride, rot, count drift, the seat gat
   // arm 2 — the rot: a mid-byte flip refuses, the record still hits
   {
     let mut bs: Vec[u8] = Vec.default();
-    let mut bi: usize = 0;
-    while bi < len(rtxt) {
+    for bi in 0..len(rtxt) {
       if bi == len(rtxt) / 2 {
         bs.push(rtxt[bi] ^ 255);
       } else {
         bs.push(rtxt[bi]);
       }
-      bi = bi + 1;
     }
     let bv = bs.items();
     let wv2 = io.write_file(rwpath, str_from_bytes(bv, bs.len() as i32));

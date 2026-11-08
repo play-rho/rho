@@ -423,13 +423,11 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
         Ty.Tuple(elems) => {
           // W.0.2.3b: slotwise default, elementwise — a disabling
           // element disables the whole tuple (no impl can rescue)
-          let mut ei: usize = 0;
-          while ei < len(elems) {
+          for ei in 0..len(elems) {
             if slot_disables_default(ck, elems[ei]) {
               bail(mut ck, "tuple '" + render(l) + "' has a never-comparable element ('" + render(elems[ei]) + "')");
               return Ty.Err;
             }
-            ei = ei + 1;
           }
         },
         Ty.Array(aels, _) => {

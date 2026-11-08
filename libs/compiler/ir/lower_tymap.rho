@@ -106,8 +106,7 @@ pub fn row_lanes_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty) -> Result[Opt
       // concatenated in element order; weak and fn elements refuse
       // (the enum-payload law)
       let mut out: Vec[u32] = Vec.default();
-      let mut i: usize = 0;
-      while i < len(elems) {
+      for i in 0..len(elems) {
         match elems[i] {
           Ty.Weak(_) => {
             return Result.Err("tuple '" + render(t) + "': weak and fn elements ride the weak-views wave");
@@ -136,7 +135,6 @@ pub fn row_lanes_of(ck: Ck, ls: Layouts, mut es: Vec[ELay], t: Ty) -> Result[Opt
             return Result.Err(msg);
           },
         }
-        i = i + 1;
       }
       return Result.Ok(Option.Some(out));
     },

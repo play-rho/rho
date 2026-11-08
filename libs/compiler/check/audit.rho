@@ -72,10 +72,8 @@ pub fn ty_validate(mut ck: Ck, t: Ty) {
           }
         },
       }
-      let mut i: usize = 0;
-      while i < len(args) {
+      for i in 0..len(args) {
         ty_validate(mut ck, args[i]);
-        i = i + 1;
       }
     },
     Ty.Slice(els) => {
@@ -92,15 +90,13 @@ pub fn ty_validate(mut ck: Ck, t: Ty) {
     },
     Ty.Tuple(tels) => {
       // W.0.2.3j: tuple lanes refuse the register value
-      let mut ti: usize = 0;
-      while ti < len(tels) {
+      for ti in 0..len(tels) {
         match tels[ti] {
           Ty.V128 => {
             bail(mut ck, "v128 is a register value: bindings, parameters, results — never a tuple lane (the layout wave)");
           },
           _ => {},
         }
-        ti = ti + 1;
       }
     },
     Ty.Array(aels, n) => {

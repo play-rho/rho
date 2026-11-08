@@ -438,10 +438,8 @@ fn stamp_ty(ck: Ck, ms: ModSyms, m: Module, t: Ty) -> Ty {
       match mod_scope_ts(ms, m, name) {
         Option.Some(_ts) => {
           let mut out = make([]Ty, len(args), Ty.Err);
-          let mut k: usize = 0;
-          while k < len(args) {
+          for k in 0..len(args) {
             out[k] = stamp_ty(ck, ms, m, args[k]);
-            k = k + 1;
           }
           return Ty.App(name, out, m.path);
         },
@@ -449,10 +447,8 @@ fn stamp_ty(ck: Ck, ms: ModSyms, m: Module, t: Ty) -> Ty {
           match ck.pre.types.get(name) {
             Option.Some(_pt) => {
               let mut out2 = make([]Ty, len(args), Ty.Err);
-              let mut k2: usize = 0;
-              while k2 < len(args) {
+              for k2 in 0..len(args) {
                 out2[k2] = stamp_ty(ck, ms, m, args[k2]);
-                k2 = k2 + 1;
               }
               return Ty.App(name, out2, "<prelude>");
             },
@@ -465,10 +461,8 @@ fn stamp_ty(ck: Ck, ms: ModSyms, m: Module, t: Ty) -> Ty {
     },
     Ty.Tuple(tels) => {
       let mut tout = make([]Ty, len(tels), Ty.Err);
-      let mut ti: usize = 0;
-      while ti < len(tels) {
+      for ti in 0..len(tels) {
         tout[ti] = stamp_ty(ck, ms, m, tels[ti]);
-        ti = ti + 1;
       }
       return Ty.Tuple(tout);
     },
@@ -504,16 +498,12 @@ fn stamp_ty(ck: Ck, ms: ModSyms, m: Module, t: Ty) -> Ty {
     },
     Ty.Fn(ps, rs) => {
       let mut pos = make([]Ty, len(ps), Ty.Err);
-      let mut pi: usize = 0;
-      while pi < len(ps) {
+      for pi in 0..len(ps) {
         pos[pi] = stamp_ty(ck, ms, m, ps[pi]);
-        pi = pi + 1;
       }
       let mut rts = make([]Ty, len(rs), Ty.Err);
-      let mut ri: usize = 0;
-      while ri < len(rs) {
+      for ri in 0..len(rs) {
         rts[ri] = stamp_ty(ck, ms, m, rs[ri]);
-        ri = ri + 1;
       }
       return Ty.Fn(pos, rts);
     },
@@ -1528,12 +1518,10 @@ pub fn unify_into(mut ck: Ck, param: Ty, arg: Ty, names: Vec[string], mut tys: V
           if pn != an || len(pargs) != len(aargs) {
             return false;
           }
-          let mut k: usize = 0;
-          while k < len(pargs) {
+          for k in 0..len(pargs) {
             if !unify_into(mut ck, pargs[k], aargs[k], names, mut tys) {
               return false;
             }
-            k = k + 1;
           }
           return true;
         },
@@ -1615,19 +1603,15 @@ pub fn unify_into(mut ck: Ck, param: Ty, arg: Ty, names: Vec[string], mut tys: V
           if len(pparams) != len(aparams) || len(prets) != len(arets) {
             return false;
           }
-          let mut k: usize = 0;
-          while k < len(pparams) {
+          for k in 0..len(pparams) {
             if !unify_into(mut ck, pparams[k], aparams[k], names, mut tys) {
               return false;
             }
-            k = k + 1;
           }
-          let mut r: usize = 0;
-          while r < len(prets) {
+          for r in 0..len(prets) {
             if !unify_into(mut ck, prets[r], arets[r], names, mut tys) {
               return false;
             }
-            r = r + 1;
           }
           return true;
         },

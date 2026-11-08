@@ -168,10 +168,8 @@ pub fn ser_ty_rho(mut b: Vec[u8], t: Ty) {
 }
 fn ser_tys_rho(mut b: Vec[u8], ts: []Ty) {
   ser_u32(mut b, len(ts) as u32);
-  let mut i: usize = 0;
-  while i < len(ts) {
+  for i in 0..len(ts) {
     ser_ty_rho(mut b, ts[i]);
-    i = i + 1;
   }
 }
 pub fn rd_ty_rho(mut r: RdRec) -> Ty {
@@ -1352,10 +1350,8 @@ pub fn native_pool_of_lits(names: Vec[string], per: Vec[Vec[string]], base: i64,
       while pi < t.strs.len() {
         let sv = t.strs.get(pi).get();
         let bo = t.offs.get(pi).get() as usize;
-        let mut ci: usize = 0;
-        while ci < len(sv) {
+        for ci in 0..len(sv) {
           pool[bo + ci] = sv[ci];
-          ci = ci + 1;
         }
         pi = pi + 1;
       }

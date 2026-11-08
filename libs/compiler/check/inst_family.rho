@@ -100,12 +100,10 @@ pub fn instantiate_with[W: WalkStmt](mut ck: Ck, f: Node, home: Module, names: V
   }
   // an unbound inference leaves an error type: the call site has
   // already reported; clone nothing
-  let mut k: usize = 0;
-  while k < len(targs) {
+  for k in 0..len(targs) {
     if same(targs[k], Ty.Err) {
       return f;
     }
-    k = k + 1;
   }
   let cl = build_ginst_clone(mut ck, f, names, targs);
   ck.ginsts.push(GInst { f: f, home: home, targs: targs, clone: cl });

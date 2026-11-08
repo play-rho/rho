@@ -64,10 +64,8 @@ fn r_step(h: u64, b: u8) -> u64 {
 }
 fn r_bytes(h: u64, s: string) -> u64 {
   let mut hh = h;
-  let mut i: usize = 0;
-  while i < len(s) {
+  for i in 0..len(s) {
     hh = r_step(hh, s[i]);
-    i = i + 1;
   }
   return hh;
 }
@@ -719,10 +717,8 @@ pub fn kb_i64(mut b: Vec[u8], v: i64) {
 }
 pub fn kb_str(mut b: Vec[u8], s: string) {
   kb_u32(mut b, len(s) as u32);
-  let mut i: usize = 0;
-  while i < len(s) {
+  for i in 0..len(s) {
     b.push(s[i]);
-    i = i + 1;
   }
 }
 pub fn kd_u8(mut r: CkRd) -> u8 {
@@ -826,71 +822,55 @@ pub fn ty_enc(mut b: Vec[u8], t: Ty) {
     Ty.Slice(els) => {
       kb_u8(mut b, 20);
       kb_u32(mut b, len(els) as u32);
-      let mut i: usize = 0;
-      while i < len(els) {
+      for i in 0..len(els) {
         ty_enc(mut b, els[i]);
-        i = i + 1;
       }
     },
     Ty.Weak(els2) => {
       kb_u8(mut b, 21);
       kb_u32(mut b, len(els2) as u32);
-      let mut i2: usize = 0;
-      while i2 < len(els2) {
+      for i2 in 0..len(els2) {
         ty_enc(mut b, els2[i2]);
-        i2 = i2 + 1;
       }
     },
     Ty.Ptr(els3) => {
       kb_u8(mut b, 22);
       kb_u32(mut b, len(els3) as u32);
-      let mut i3: usize = 0;
-      while i3 < len(els3) {
+      for i3 in 0..len(els3) {
         ty_enc(mut b, els3[i3]);
-        i3 = i3 + 1;
       }
     },
     Ty.Shared(els4) => {
       kb_u8(mut b, 23);
       kb_u32(mut b, len(els4) as u32);
-      let mut i4: usize = 0;
-      while i4 < len(els4) {
+      for i4 in 0..len(els4) {
         ty_enc(mut b, els4[i4]);
-        i4 = i4 + 1;
       }
     },
     Ty.Atomic(els5) => {
       kb_u8(mut b, 24);
       kb_u32(mut b, len(els5) as u32);
-      let mut i5: usize = 0;
-      while i5 < len(els5) {
+      for i5 in 0..len(els5) {
         ty_enc(mut b, els5[i5]);
-        i5 = i5 + 1;
       }
     },
     Ty.Fn(ps, rs) => {
       kb_u8(mut b, 25);
       kb_u32(mut b, len(ps) as u32);
-      let mut pi: usize = 0;
-      while pi < len(ps) {
+      for pi in 0..len(ps) {
         ty_enc(mut b, ps[pi]);
-        pi = pi + 1;
       }
       kb_u32(mut b, len(rs) as u32);
-      let mut ri: usize = 0;
-      while ri < len(rs) {
+      for ri in 0..len(rs) {
         ty_enc(mut b, rs[ri]);
-        ri = ri + 1;
       }
     },
     Ty.App(path, args, _) => {
       kb_u8(mut b, 26);
       kb_str(mut b, path);
       kb_u32(mut b, len(args) as u32);
-      let mut ai: usize = 0;
-      while ai < len(args) {
+      for ai in 0..len(args) {
         ty_enc(mut b, args[ai]);
-        ai = ai + 1;
       }
     },
     Ty.Var(name) => {
@@ -900,20 +880,16 @@ pub fn ty_enc(mut b: Vec[u8], t: Ty) {
     Ty.Tuple(elems) => {
       kb_u8(mut b, 28);
       kb_u32(mut b, len(elems) as u32);
-      let mut ti: usize = 0;
-      while ti < len(elems) {
+      for ti in 0..len(elems) {
         ty_enc(mut b, elems[ti]);
-        ti = ti + 1;
       }
     },
     Ty.Array(els6, n) => {
       kb_u8(mut b, 29);
       kb_u32(mut b, len(els6) as u32);
       {
-        let mut i6: usize = 0;
-        while i6 < len(els6) {
+        for i6 in 0..len(els6) {
           ty_enc(mut b, els6[i6]);
-          i6 = i6 + 1;
         }
       };
       kb_u32(mut b, n);
@@ -1218,10 +1194,8 @@ pub fn rec_enc(rec: DecRec) -> Vec[u8] {
       }
       kb_str(mut b, g.key);
       kb_u32(mut b, len(g.targs) as u32);
-      let mut t: usize = 0;
-      while t < len(g.targs) {
+      for t in 0..len(g.targs) {
         ty_enc(mut b, g.targs[t]);
-        t = t + 1;
       }
     }
   };

@@ -1121,10 +1121,8 @@ test "isel module: cross-module Call — the image is grouping-independent" {
         },
         Result.Ok(b1) => {
           assert(len(b1) == len(b2));
-          let mut ki: usize = 0;
-          while ki < len(b1) {
+          for ki in 0..len(b1) {
             assert(b1[ki] == b2[ki]);
-            ki = ki + 1;
           }
         },
       }
@@ -1141,10 +1139,8 @@ test "isel module: cross-module Call — the image is grouping-independent" {
         },
         Result.Ok(b1) => {
           assert(len(b1) == len(b2));
-          let mut ki: usize = 0;
-          while ki < len(b1) {
+          for ki in 0..len(b1) {
             assert(b1[ki] == b2[ki]);
-            ki = ki + 1;
           }
         },
       }

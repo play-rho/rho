@@ -898,10 +898,8 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
       } else {
         names2.get(bi2 - fnames.len()).get()
       };
-      let mut si2: usize = 0;
-      while si2 < len(nm3) {
+      for si2 in 0..len(nm3) {
         a.emit8(nm3[si2]);
-        si2 = si2 + 1;
       }
       bi2 = bi2 + 1;
     }
@@ -1400,10 +1398,8 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
       } else {
         names.get(bi2 - fnames.len()).get()
       };
-      let mut si2: usize = 0;
-      while si2 < len(nm3) {
+      for si2 in 0..len(nm3) {
         a.emit8(nm3[si2]);
-        si2 = si2 + 1;
       }
       bi2 = bi2 + 1;
     }

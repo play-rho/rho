@@ -107,10 +107,8 @@ pub fn variant_ctor_ty[WC: WalkCore](mut ck: Ck, e: Node, decl: Node, vname: str
           match w {
             Ty.App(wn, wa, _) => {
               if wn == decl.name {
-                let mut qi: usize = 0;
-                while qi < len(wa) {
+                for qi in 0..len(wa) {
                   args.push(wa[qi]);
-                  qi = qi + 1;
                 }
               }
             },

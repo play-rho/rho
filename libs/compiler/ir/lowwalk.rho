@@ -144,12 +144,10 @@ pub fn lane_elem_managed(lw: Lower, et: Ty) -> bool {
 pub fn ty_agg_managed(lw: Lower, t: Ty) -> bool {
   match t {
     Ty.Tuple(elems) => {
-      let mut i: usize = 0;
-      while i < len(elems) {
+      for i in 0..len(elems) {
         if lane_elem_managed(lw, elems[i]) {
           return true;
         }
-        i = i + 1;
       }
       return false;
     },
@@ -263,8 +261,7 @@ pub fn low_agg_ref_walk_mem(mut lw: Lower, addr: u32, t: Ty, retain: bool) {
   match t {
     Ty.Tuple(elems) => {
       let mut off: u32 = 0;
-      let mut i: usize = 0;
-      while i < len(elems) {
+      for i in 0..len(elems) {
         let et = elems[i];
         let w = tuple_elem_lanes(mut lw, et);
         if lw.err != "" {
@@ -274,7 +271,6 @@ pub fn low_agg_ref_walk_mem(mut lw: Lower, addr: u32, t: Ty, retain: bool) {
           agg_lane_walk_mem(mut lw, addr, off, et, retain);
         }
         off = off + agg_lane_off(w, w.len() as u32);
-        i = i + 1;
       }
     },
     Ty.Array(els, n) => {
@@ -305,8 +301,7 @@ pub fn low_agg_ref_walk(mut lw: Lower, row: u32, t: Ty, retain: bool) {
   match t {
     Ty.Tuple(elems) => {
       let mut off: u32 = 0;
-      let mut i: usize = 0;
-      while i < len(elems) {
+      for i in 0..len(elems) {
         let et = elems[i];
         if lane_elem_managed(lw, et) {
           agg_lane_walk(mut lw, row, off, et, retain);
@@ -316,7 +311,6 @@ pub fn low_agg_ref_walk(mut lw: Lower, row: u32, t: Ty, retain: bool) {
           return;
         }
         off = off + w.len() as u32;
-        i = i + 1;
       }
     },
     Ty.Array(els, n) => {
@@ -354,8 +348,7 @@ pub fn low_agg_ref_walk_at(mut lw: Lower, base: u32, off: u32, t: Ty, retain: bo
   match t {
     Ty.Tuple(elems) => {
       let mut foff: u32 = 0;
-      let mut i: usize = 0;
-      while i < len(elems) {
+      for i in 0..len(elems) {
         let et = elems[i];
         if lane_elem_managed(lw, et) {
           agg_lane_walk(mut lw, base, off + foff, et, retain);
@@ -365,7 +358,6 @@ pub fn low_agg_ref_walk_at(mut lw: Lower, base: u32, off: u32, t: Ty, retain: bo
           return;
         }
         foff = foff + w.len() as u32;
-        i = i + 1;
       }
     },
     Ty.Array(els, n) => {

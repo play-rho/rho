@@ -219,12 +219,10 @@ pub fn low_generic_target(mut lw: Lower, e: Node, target: Node) -> Result[GTgt, 
       continue;
     }
     let mut ok2 = true;
-    let mut k: usize = 0;
-    while k < len(tys) {
+    for k in 0..len(tys) {
       if !same(inst.targs[k], tys[k]) {
         ok2 = false;
       }
-      k = k + 1;
     }
     if ok2 {
       return Result.Ok(GTgt { clone: inst.clone, home: inst.home });
@@ -240,10 +238,8 @@ pub fn ext_key(mod_s: string, nm: string, ty: Ty) -> string {
   let mut k = "ext:" + mod_s + ":" + nm + ":";
   match ty {
     Ty.Fn(ps, rs) => {
-      let mut i: usize = 0;
-      while i < len(ps) {
+      for i in 0..len(ps) {
         k = k + ty_lane_rune(ps[i]);
-        i = i + 1;
       }
       k = k + ">";
       // the ABI law: unit rides the void lane — a unit return is

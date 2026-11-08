@@ -1242,12 +1242,10 @@ test "macho: the __DWARF segment seats under the knob — present with payload, 
   if len(plain1) != len(plain2) {
     panic("the empty-dwarf road is not byte-identical in length");
   }
-  let mut ei: usize = 0;
-  while ei < len(plain1) {
+  for ei in 0..len(plain1) {
     if plain1[ei] != plain2[ei] {
       panic("the empty-dwarf road drifted at byte " + format("{}", ei as i64));
     }
-    ei = ei + 1;
   }
   let dbg = match macho_static_syms_w(code, syms, dvs) {
     Result.Ok(b) => b,
@@ -1296,12 +1294,10 @@ test "elf: the .debug_line section seats under the knob — present with payload
   if len(plain1) != len(plain2) {
     panic("the empty road is not byte-identical in length");
   }
-  let mut ei: usize = 0;
-  while ei < len(plain1) {
+  for ei in 0..len(plain1) {
     if plain1[ei] != plain2[ei] {
       panic("the empty road drifted at byte " + format("{}", ei as i64));
     }
-    ei = ei + 1;
   }
   let mut dv: Vec[u8] = Vec.default();
   dv.push(9);
@@ -1403,12 +1399,10 @@ test "N1.d2 CUT 3: macho_static_syms_d — the __DWARF seat with a real payload,
   // count the __DWARF command; the law names the code)
   let coffm: usize = (code_base - 4294967296) as usize;
   {
-    let mut i: usize = 0;
-    while i < len(code) {
+    for i in 0..len(code) {
       if img[coffm + i] != img0[coffm + i] {
         panic("the debug knob moved code byte " + format("{}", i as i64));
       }
-      i = i + 1;
     }
   };
   // the payload's seat: the ABBREV header's own 9-byte signature
@@ -1550,12 +1544,10 @@ test "N1.d2 CUT 3: elf_static_syms_d — the .debug_line section seated, e_shnum
   let phn0 = img0[56] as i64 | img0[57] as i64 << 8;
   let coff0 = 64 as i64 + 56 as i64 * phn0;
   {
-    let mut i: usize = 0;
-    while i < len(code) {
+    for i in 0..len(code) {
       if img[coff0 as usize + i] != img0[coff0 as usize + i] {
         panic("the debug knob moved code byte " + format("{}", i as i64));
       }
-      i = i + 1;
     }
   };
   // e_shnum (bytes 60-61): five on the plain road, eight with
@@ -1660,12 +1652,10 @@ test "N1.d2 CUT 3: the driver threading lands — DEBUG on/off over the whole ma
     panic("the off road is not deterministic");
   }
   {
-    let mut i: usize = 0;
-    while i < len(a) {
+    for i in 0..len(a) {
       if a[i] != a2[i] {
         panic("the off road moved a byte");
       }
-      i = i + 1;
     }
   };
   let d = match build_native_os_d("tests/ir/native48.rho", "arm64", 1, true) {

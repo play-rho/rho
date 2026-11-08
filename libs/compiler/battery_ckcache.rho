@@ -71,10 +71,8 @@ fn ckt_swap(s: string, from: string, to: string) -> string {
         out.push(s[k]);
         k = k + 1;
       }
-      let mut k2: usize = 0;
-      while k2 < len(to) {
+      for k2 in 0..len(to) {
         out.push(to[k2]);
-        k2 = k2 + 1;
       }
       let mut k3: usize = i + nf;
       while k3 < len(s) {
@@ -561,15 +559,13 @@ test "ckcache: the collector's shape over the fixture (trait default + impl stam
   {
     let mut saw_prelude = false;
     for g2 in main.ginsts.items() {
-      let mut j2: usize = 0;
-      while j2 < len(g2.key) {
+      for j2 in 0..len(g2.key) {
         if j2 + 9 <= len(g2.key) {
           let seg = g2.key[j2..(j2 + 9) as usize];
           if seg == "<prelude>" {
             saw_prelude = true;
           }
         }
-        j2 = j2 + 1;
       }
     }
     if !saw_prelude {
@@ -1463,14 +1459,12 @@ test "ckcache: C-3 per-module granularity — a dep body edit misses exactly the
   let n0 = ride.notes.get(0).get();
   {
     let mut saw_dep = false;
-    let mut si: usize = 0;
-    while si < len(n0) {
+    for si in 0..len(n0) {
       if si + 11 <= len(n0) {
         if n0[si..(si + 11) as usize] == "ckt_dep.rho" {
           saw_dep = true;
         }
       }
-      si = si + 1;
     }
     if !saw_dep {
       panic("the miss note never named the dep (" + n0 + ")");
@@ -1518,8 +1512,7 @@ test "ckcache: C-3 the ginst rebind — a minter that stops minting never false-
       let mut is_dep = false;
       let mut is_main = false;
       {
-        let mut si: usize = 0;
-        while si < len(rec.mod_path) {
+        for si in 0..len(rec.mod_path) {
           if si + 11 <= len(rec.mod_path) {
             if rec.mod_path[si..(si + 11) as usize] == "ckt_dep.rho" {
               is_dep = true;
@@ -1530,7 +1523,6 @@ test "ckcache: C-3 the ginst rebind — a minter that stops minting never false-
               is_main = true;
             }
           }
-          si = si + 1;
         }
       };
       for g in rec.ginsts.items() {
@@ -1635,14 +1627,12 @@ test "ckcache: C-3 the ginst rebind, reversed — an earlier cold module's mint 
     for rec in recs.items() {
       let mut is_dep = false;
       {
-        let mut si: usize = 0;
-        while si < len(rec.mod_path) {
+        for si in 0..len(rec.mod_path) {
           if si + 11 <= len(rec.mod_path) {
             if rec.mod_path[si..(si + 11) as usize] == "ckt_dep.rho" {
               is_dep = true;
             }
           }
-          si = si + 1;
         }
       };
       for g in rec.ginsts.items() {
@@ -1720,14 +1710,12 @@ test "ckcache: the manifest's ginst-sequence digest (C-4's handshake line)" {
     Result.Ok(t) => {
       let mut saw = false;
       {
-        let mut li: usize = 0;
-        while li < len(t) {
+        for li in 0..len(t) {
           if li + len(want) <= len(t) {
             if t[li..(li + len(want)) as usize] == want {
               saw = true;
             }
           }
-          li = li + 1;
         }
       };
       if !saw {
@@ -1827,10 +1815,8 @@ test "ckcache: a raw-rotten record refuses at the scan and self-heals (the check
   }
   let mut bs: Vec[u8] = Vec.default();
   {
-    let mut i: usize = 0;
-    while i < len(rtxt) {
+    for i in 0..len(rtxt) {
       bs.push(rtxt[i]);
-      i = i + 1;
     }
   };
   // flip a body byte (well inside, away from the schema head and

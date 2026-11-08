@@ -10,12 +10,10 @@ use std.collections.Vec;
 // offsets of every 10), the line index the marks join through
 pub fn newline_offsets(src: string) -> Vec[u32] {
   let mut out: Vec[u32] = Vec.default();
-  let mut i: usize = 0;
-  while i < len(src) {
+  for i in 0..len(src) {
     if src[i] == 10 {
       out.push(i as u32);
     }
-    i = i + 1;
   }
   return out;
 }

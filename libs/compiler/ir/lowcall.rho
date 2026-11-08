@@ -713,19 +713,15 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
                   let inst = lw.ck.ginsts.get(gi).get();
                   if inst.f == target.f && len(inst.targs) == len(ra) + len(own_tys) {
                     let mut ok3 = true;
-                    let mut k3: usize = 0;
-                    while k3 < len(ra) {
+                    for k3 in 0..len(ra) {
                       if !same(inst.targs[k3], ra[k3]) {
                         ok3 = false;
                       }
-                      k3 = k3 + 1;
                     }
-                    let mut k4: usize = 0;
-                    while k4 < len(own_tys) {
+                    for k4 in 0..len(own_tys) {
                       if !same(inst.targs[len(ra) as usize + k4], own_tys[k4]) {
                         ok3 = false;
                       }
-                      k4 = k4 + 1;
                     }
                     if ok3 {
                       target = FnSym { f: inst.clone, home: inst.home };
@@ -1748,10 +1744,8 @@ pub fn low_fn_value_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[T
   let mut pts: Vec[Ty] = Vec.default();
   match ct {
     Ty.Fn(ps, rs) => {
-      let mut i: usize = 0;
-      while i < len(ps) {
+      for i in 0..len(ps) {
         pts.push(ps[i]);
-        i = i + 1;
       }
     },
     _ => {},

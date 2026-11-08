@@ -1289,8 +1289,7 @@ pub fn low_tuple_ix[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], w
       // here (BOTH paths — the fast path and the row copy)
       if ty_agg_managed(lw, tt) {
         let mut off2: u32 = 0;
-        let mut i3: usize = 0;
-        while i3 < len(elems) {
+        for i3 in 0..len(elems) {
           let eit = elems[i3];
           let w2 = tuple_elem_lanes(mut lw, eit);
           if lw.err != "" {
@@ -1300,7 +1299,6 @@ pub fn low_tuple_ix[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], w
             agg_lane_walk(mut lw, base, off2, eit, false);
           }
           off2 = off2 + w2.len() as u32;
-          i3 = i3 + 1;
         }
       }
       if el.len() == 1 && !is_buf_ty(et) && !is_fn_ty(et) && !is_rc(lw, et) && match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, et, mut lw.elog) {

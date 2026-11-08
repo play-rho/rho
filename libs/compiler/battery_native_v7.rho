@@ -125,12 +125,10 @@ test "N1.d2 CUT 2: the isel line maps — marks joined to emitted offsets" {
             if len(bs1) != len(bs2) {
               panic("the knob moved the byte count");
             }
-            let mut qi: usize = 0;
-            while qi < len(bs1) {
+            for qi in 0..len(bs1) {
               if bs1[qi] != bs2[qi] {
                 panic("the knob moved a byte");
               }
-              qi = qi + 1;
             }
           },
           Result.Err(e2) => {
@@ -210,22 +208,18 @@ test "N1.d2 CUT 3: the .debug_line file table — two sources, set_file at the s
   // the dirs terminator, then entry 1 "a/main.rho" + its fields
   assert(b[24] == 0);
   let want1 = "a/main.rho";
-  let mut i: usize = 0;
-  while i < len(want1) {
+  for i in 0..len(want1) {
     if b[25 + i] != want1[i] {
       panic("entry-1 name byte " + format("{}", i as i64));
     }
-    i = i + 1;
   }
   assert(b[35] == 0 && b[36] == 0 && b[37] == 0 && b[38] == 0);
   // entry 2 "a/aux.rho" + its fields, the table terminator
   let want2 = "a/aux.rho";
-  let mut i2: usize = 0;
-  while i2 < len(want2) {
+  for i2 in 0..len(want2) {
     if b[39 + i2] != want2[i2] {
       panic("entry-2 name byte " + format("{}", i2 as i64));
     }
-    i2 = i2 + 1;
   }
   assert(b[48] == 0 && b[49] == 0 && b[50] == 0 && b[51] == 0);
   assert(b[52] == 0);
@@ -315,12 +309,10 @@ test "N1.d2 CUT 3: the isel debug twin joins — marks armed per fn, the notes c
         panic("the knob moved the byte count");
       }
       {
-        let mut qi: usize = 0;
-        while qi < len(plain) {
+        for qi in 0..len(plain) {
           if plain[qi] != bs[qi] {
             panic("the knob moved a byte");
           }
-          qi = qi + 1;
         }
       }
     },
@@ -362,12 +354,10 @@ test "N1.d2 CUT 4: the compile unit — abbrev, info, and the line span byte-pin
   assert(inf[10] == 8);
   assert(inf[11] == 1);
   let want = "a/x.rho";
-  let mut i: usize = 0;
-  while i < len(want) {
+  for i in 0..len(want) {
     if inf[12 + i] != want[i] {
       panic("the CU name byte " + format("{}", i as i64) + " drifted");
     }
-    i = i + 1;
   }
   // stmt_list data4 = 0 (the one and only line table)
   assert(inf[12 + len(want)] == 0);
@@ -378,12 +368,10 @@ test "N1.d2 CUT 4: the compile unit — abbrev, info, and the line span byte-pin
   let ln = dw.line;
   assert(len(ln) == len(lvi));
   {
-    let mut j: usize = 0;
-    while j < len(ln) {
+    for j in 0..len(ln) {
       if ln[j] != lvi[j] {
         panic("the line span drifted at byte " + format("{}", j as i64));
       }
-      j = j + 1;
     }
   };
   // the empty form: no spans, no seating

@@ -457,8 +457,7 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
         if pf.gparams.len() > 0 {
           let its = ptys.get(0).get();
           let mut bound = true;
-          let mut bi: usize = 0;
-          while bi < len(its) {
+          for bi in 0..len(its) {
             if same(its[bi], Ty.Err) {
               bound = false;
             }
@@ -468,7 +467,6 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
               },
               _ => {},
             }
-            bi = bi + 1;
           }
           // boot's NESTED template law twin (pick_overload's own):
           // an App targ carrying the caller's own variable
@@ -477,12 +475,10 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
           // registry; the outer template's concrete re-check seats
           // the instance
           if bound && ck.cur_gps.len() > 0 {
-            let mut bi2: usize = 0;
-            while bi2 < len(its) {
+            for bi2 in 0..len(its) {
               if ty_has_var(its[bi2]) {
                 bound = false;
               }
-              bi2 = bi2 + 1;
             }
           }
           if bound {
@@ -732,8 +728,7 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
                 if pf.gparams.len() > 0 {
                   let its = ptys.get(0).get();
                   let mut bound = true;
-                  let mut bi: usize = 0;
-                  while bi < len(its) {
+                  for bi in 0..len(its) {
                     if same(its[bi], Ty.Err) {
                       bound = false;
                     }
@@ -743,7 +738,6 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
                       },
                       _ => {},
                     }
-                    bi = bi + 1;
                   }
                   if bound {
                     let _ic = wc.instantiate_w(mut ck, pf, home_of_fn(ck, pf), its);
@@ -1413,8 +1407,7 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
       // checks against the generic shape, no clone
       let its = ptys.get(0).get();
       let mut concrete = true;
-      let mut bi: usize = 0;
-      while bi < len(its) {
+      for bi in 0..len(its) {
         if same(its[bi], Ty.Err) {
           concrete = false;
         }
@@ -1424,7 +1417,6 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
           },
           _ => {},
         }
-        bi = bi + 1;
       }
       // boot's NESTED template law twin (the fn lane's own): an
       // App arg carrying the caller's own variable (ExprCore[W] at
@@ -1432,12 +1424,10 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
       // instance would embed a free variable in the registry; the
       // outer template's concrete re-check seats the instance
       if concrete && ck.cur_gps.len() > 0 {
-        let mut bi2: usize = 0;
-        while bi2 < len(its) {
+        for bi2 in 0..len(its) {
           if ty_has_var(its[bi2]) {
             concrete = false;
           }
-          bi2 = bi2 + 1;
         }
       }
       if !concrete && ck.cur_gps.len() == 0 && !ck.emit_ladder {

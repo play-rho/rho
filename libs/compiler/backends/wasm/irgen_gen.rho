@@ -321,10 +321,8 @@ pub fn pool_str(mut g: Gen, s: string) -> i32 {
   let off = g.pool_base + g.pool;
   g.pool_of.put(s, off);
   let mut d: Vec[u8] = Vec.default();
-  let mut i: usize = 0;
-  while i < len(s) {
+  for i in 0..len(s) {
     d.push(s[i]);
-    i = i + 1;
   }
   let wd = WData { offset: off, bytes: d };
   g.m.datas.push(wd);

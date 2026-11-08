@@ -23,10 +23,8 @@ use std.collections.Vec;
 use std.process.environ;
 pub fn sorted_names(names: []string) -> []string {
   let mut out = make([]string, len(names), "");
-  let mut i: usize = 0;
-  while i < len(names) {
+  for i in 0..len(names) {
     out[i] = names[i];
-    i = i + 1;
   }
   let mut gap: usize = len(out);
   let mut swapped = true;
@@ -164,6 +162,9 @@ fn pin_u64(s: string) -> Result[u64, string] {
 // visibly at its own run, the run itself survives)
 fn fuel_pin_of(src: string) -> u64 {
   let mut pin: u64 = 0;
+  // the walk keeps its while: the body JUMPS the index (i = j
+  // past the pin's text — a mutable-index shape the range-for's
+  // immutable copy cannot spell)
   let mut i: usize = 0;
   while i < len(src) {
     if starts_with_at(src, "// fuel:", i) {
@@ -224,8 +225,7 @@ pub struct Verdict {
 pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
   let mut ctx = Ctx { mods: Vec.default() };
   let mut rows: Vec[Row] = Vec.default();
-  let mut pi: usize = 0;
-  while pi < len(paths) {
+  for pi in 0..len(paths) {
     let p = paths[pi];
     let src = match io.read_file(p) {
       Result.Ok(s) => s,
@@ -295,7 +295,6 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
         }
       }
     }
-    pi = pi + 1;
   }
   // name-sort the whole collection (rows are small; a stable
   // insertion sort over the display keeps equal names in decl
@@ -387,13 +386,11 @@ fn judge_run(r: WRun) -> Verdict {
 fn case_name(disp: string) -> string {
   let mut at: usize = 0;
   let mut seen = false;
-  let mut i: usize = 0;
-  while i < len(disp) {
+  for i in 0..len(disp) {
     if disp[i] == 58 {
       at = i;
       seen = true;
     }
-    i = i + 1;
   }
   if !seen {
     return disp;
@@ -817,12 +814,10 @@ fn starts_with(s: string, pre: string) -> bool {
   if len(s) < len(pre) {
     return false;
   }
-  let mut i: usize = 0;
-  while i < len(pre) {
+  for i in 0..len(pre) {
     if s[i] != pre[i] {
       return false;
     }
-    i = i + 1;
   }
   return true;
 }
@@ -845,12 +840,10 @@ fn starts_with_at(s: string, pre: string, at: usize) -> bool {
   if len(s) < at + len(pre) {
     return false;
   }
-  let mut i: usize = 0;
-  while i < len(pre) {
+  for i in 0..len(pre) {
     if s[at + i] != pre[i] {
       return false;
     }
-    i = i + 1;
   }
   return true;
 }
@@ -879,12 +872,10 @@ fn take(s: string, off: usize, n: usize) -> string {
   return s[off..off + n];
 }
 fn find_ch(s: string, c: u8) -> i32 {
-  let mut i: usize = 0;
-  while i < len(s) {
+  for i in 0..len(s) {
     if s[i] == c {
       return i as i32;
     }
-    i = i + 1;
   }
   return -1;
 }

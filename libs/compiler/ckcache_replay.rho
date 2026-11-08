@@ -536,15 +536,13 @@ struct GiKey {
 fn gi_key_parse(key: string) -> GiKey {
   let mut parts: Vec[string] = Vec.default();
   let mut cur: Vec[u8] = Vec.default();
-  let mut i: usize = 0;
-  while i < len(key) {
+  for i in 0..len(key) {
     if key[i] == 31 {
       parts.push(str_from_bytes(cur.items(), cur.len() as i32));
       cur = Vec.default();
     } else {
       cur.push(key[i]);
     }
-    i = i + 1;
   }
   parts.push(str_from_bytes(cur.items(), cur.len() as i32));
   let mut out = GiKey { name: "", owner: "", home: "", off: "" };
@@ -569,12 +567,10 @@ fn gi_key_parse(key: string) -> GiKey {
 // strings at tree scale)
 pub fn gi_off_num(off: string) -> u32 {
   let mut v: u32 = 0;
-  let mut i: usize = 0;
-  while i < len(off) {
+  for i in 0..len(off) {
     if off[i] >= 48 && off[i] <= 57 {
       v = v * 10 + (off[i] - 48) as u32;
     }
-    i = i + 1;
   }
   return v;
 }
@@ -1092,12 +1088,10 @@ pub fn ck_line_is(lt: string, pre: string) -> bool {
   if len(lt) < len(pre) {
     return false;
   }
-  let mut i: usize = 0;
-  while i < len(pre) {
+  for i in 0..len(pre) {
     if lt[i] != pre[i] {
       return false;
     }
-    i = i + 1;
   }
   return true;
 }

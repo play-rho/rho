@@ -38,25 +38,21 @@ fn split_lines(txt: string) -> Vec[string] {
 }
 fn has_flag(flags: string, c: u8) -> bool {
   // the FLAGS: prefixes stripped at parse — membership by byte
-  let mut j: usize = 0;
-  while j < len(flags) {
+  for j in 0..len(flags) {
     if flags[j] == c {
       return true;
     }
-    j = j + 1;
   }
   return false;
 }
 fn drop_ext(p: string) -> string {
   let mut at: usize = 0;
   let mut seen = false;
-  let mut i: usize = 0;
-  while i < len(p) {
+  for i in 0..len(p) {
     if p[i] == 46 {
       at = i;
       seen = true;
     }
-    i = i + 1;
   }
   if !seen {
     return p;
@@ -138,13 +134,11 @@ fn main() -> i32 {
                 let rest = l[4..len(l) as usize];
                 let mut eq: usize = 0;
                 let mut seen = false;
-                let mut q: usize = 0;
-                while q < len(rest) {
+                for q in 0..len(rest) {
                   if rest[q] == 61 {
                     eq = q;
                     seen = true;
                   }
-                  q = q + 1;
                 }
                 if seen && eq > 0 {
                   setn.push(rest[0..eq]);
@@ -163,12 +157,10 @@ fn main() -> i32 {
                     if is_park {
                       let pv = l[5..len(l) as usize];
                       let mut pk: i32 = 0;
-                      let mut qi: usize = 0;
-                      while qi < len(pv) {
+                      for qi in 0..len(pv) {
                         if pv[qi] >= 48 && pv[qi] <= 57 {
                           pk = pk * 10 + (pv[qi] as i32 - 48);
                         }
-                        qi = qi + 1;
                       }
                       park = pk;
                     } else {

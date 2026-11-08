@@ -117,10 +117,8 @@ fn ser_tys_rho_pub(mut b: Vec[u8], ts: []Ty) {
   b.push((len(ts) as u32 >> 8 & 255) as u8);
   b.push((len(ts) as u32 >> 16 & 255) as u8);
   b.push((len(ts) as u32 >> 24 & 255) as u8);
-  let mut i: usize = 0;
-  while i < len(ts) {
+  for i in 0..len(ts) {
     ser_ty_rho_pub(mut b, ts[i]);
-    i = i + 1;
   }
 }
 fn ser_str_pub(mut b: Vec[u8], s: string) {
@@ -128,10 +126,8 @@ fn ser_str_pub(mut b: Vec[u8], s: string) {
   b.push((len(s) as u32 >> 8 & 255) as u8);
   b.push((len(s) as u32 >> 16 & 255) as u8);
   b.push((len(s) as u32 >> 24 & 255) as u8);
-  let mut i: usize = 0;
-  while i < len(s) {
+  for i in 0..len(s) {
     b.push(s[i]);
-    i = i + 1;
   }
 }
 pub fn mk_elay(key: string, decl: Node, home: Module, nslots: u32, lanes: Vec[u32], vtys: Vec[Vec[Ty]], vslots: Vec[u32]) -> ELay {
