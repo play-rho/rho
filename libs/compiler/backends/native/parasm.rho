@@ -46,13 +46,10 @@ pub fn asm_frag_ser(a: Asm) -> Vec[u8] {
     li = li + 1;
   }
   par_u32(mut b, a.fixups.len() as u32);
-  let mut fi: usize = 0;
-  while fi < a.fixups.len() {
-    let fx = a.fixups.get(fi).get();
+  for fx in a.fixups.items() {
     par_u32(mut b, fx.at as u32);
     par_str(mut b, fx.label);
     par_u32(mut b, fx.addend as u32);
-    fi = fi + 1;
   }
   par_u32(mut b, a.br_labels.len() as u32);
   let mut bi: usize = 0;

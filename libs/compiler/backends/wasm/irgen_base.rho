@@ -173,13 +173,10 @@ pub fn new_fnslots() -> Map[i32, string] {
 }
 // find the IrFunc a fn-value name references
 pub fn fn_target(funcs: Vec[IrFunc], name: string) -> Option[IrFunc] {
-  let mut i: usize = 0;
-  while i < funcs.len() {
-    let f = funcs.get(i).get();
+  for f in funcs.items() {
     if f.name == name {
       return Option.Some(f);
     }
-    i = i + 1;
   }
   return Option.None;
 }

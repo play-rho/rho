@@ -338,9 +338,7 @@ fn name_reserved(n: string) -> bool {
 fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
   let mut ms = new_syms();
   let is_prelude = m.path == "<prelude>";
-  let mut i: usize = 0;
-  while i < m.pf.decls.len() {
-    let d = m.pf.decls.get(i).get();
+  for d in m.pf.decls.items() {
     if !is_prelude {
       if d.kind == NodeKind.Fn || d.kind == NodeKind.ConstDecl || d.kind == NodeKind.StaticDecl {
         if name_reserved(d.name) {
@@ -391,7 +389,6 @@ fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
     } else if d.kind == NodeKind.ConstDecl || d.kind == NodeKind.StaticDecl || d.kind == NodeKind.ExternDecl {
       ms.consts.put(d.name, d);
     }
-    i = i + 1;
   }
   ck.syms.put(m.path, ms);
   // W.paystamp CUT 2: THE STAMP WRITER — every DECLARATION
@@ -721,9 +718,7 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
     },
   };
   m.pf = pf;
-  let mut i: usize = 0;
-  while i < pf.decls.len() {
-    let d = pf.decls.get(i).get();
+  for d in pf.decls.items() {
     if d.kind == NodeKind.Fn {
       let mut overs: Vec[FnSym] = Vec.default();
       match ck.pre.fns.get(d.name) {
@@ -743,7 +738,6 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
     } else if d.kind == NodeKind.ConstDecl || d.kind == NodeKind.StaticDecl || d.kind == NodeKind.ExternDecl {
       ck.pre.consts.put(d.name, d);
     }
-    i = i + 1;
   }
   return Result.Ok(m);
 }
@@ -757,16 +751,13 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
       return Result.Err(e);
     },
   }
-  let mut i: usize = 0;
-  while i < g.modules.len() {
-    let m = g.modules.get(i).get();
+  for m in g.modules.items() {
     match syms_of_module(mut ck, m) {
       Result.Ok(v) => {},
       Result.Err(e) => {
         return Result.Err(e);
       },
     }
-    i = i + 1;
   }
   return Result.Ok(ck);
 }
@@ -875,9 +866,7 @@ pub fn lookup_type_closure(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
     },
     Option.None => {},
   }
-  let mut i: usize = 0;
-  while i < m.closure.len() {
-    let cm = m.closure.get(i).get();
+  for cm in m.closure.items() {
     match syms_of(ck, cm) {
       Option.Some(ms) => {
         match ms.types.get(name) {
@@ -889,15 +878,12 @@ pub fn lookup_type_closure(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
       },
       Option.None => {},
     }
-    i = i + 1;
   }
   // the emit-side last resort (boot's ck_lookup_type_emit): a
   // monomorphized clone lowers at a site whose module never
   // imported the type its concrete fields name — the whole graph
   // resolves in load order
-  let mut gi: usize = 0;
-  while gi < ck.g.modules.len() {
-    let gm = ck.g.modules.get(gi).get();
+  for gm in ck.g.modules.items() {
     match syms_of(ck, gm) {
       Option.Some(gs) => {
         match gs.types.get(name) {
@@ -909,7 +895,6 @@ pub fn lookup_type_closure(ck: Ck, m: Module, name: string) -> Option[TypeSym] {
       },
       Option.None => {},
     }
-    gi = gi + 1;
   }
   return Option.None;
 }
@@ -934,9 +919,7 @@ pub fn stamped_ts(ck: Ck, stamp: string, name: string) -> Option[TypeSym] {
     }
     return Option.None;
   }
-  let mut i: usize = 0;
-  while i < ck.g.modules.len() {
-    let gm = ck.g.modules.get(i).get();
+  for gm in ck.g.modules.items() {
     if gm.path == stamp {
       match syms_of(ck, gm) {
         Option.Some(ms) => {
@@ -951,7 +934,6 @@ pub fn stamped_ts(ck: Ck, stamp: string, name: string) -> Option[TypeSym] {
       }
       return Option.None;
     }
-    i = i + 1;
   }
   return Option.None;
 }
@@ -1252,13 +1234,10 @@ pub fn method_candidates(ck: Ck, from: Module, owner: string, name: string) -> V
   }
   match ck.pre.fns.get(name) {
     Option.Some(overs) => {
-      let mut j: usize = 0;
-      while j < overs.len() {
-        let o = overs.get(j).get();
+      for o in overs.items() {
         if o.f.owner == owner {
           out.push(o);
         }
-        j = j + 1;
       }
     },
     Option.None => {},

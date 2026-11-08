@@ -120,9 +120,7 @@ pub fn gen_module(mut funcs: Vec[IrFunc], ls: Layouts) -> Result[WModule, string
 // index accounts for it (the same law as boot's pre-pass)
 fn scan_ext_imports(funcs: Vec[IrFunc]) -> Vec[string] {
   let mut out: Vec[string] = Vec.default();
-  let mut fi: usize = 0;
-  while fi < funcs.len() {
-    let f = funcs.get(fi).get();
+  for f in funcs.items() {
     let mut bi: usize = 0;
     while bi < f.blocks.len() {
       let blk = f.blocks.get(bi).get();
@@ -151,7 +149,6 @@ fn scan_ext_imports(funcs: Vec[IrFunc]) -> Vec[string] {
       }
       bi = bi + 1;
     }
-    fi = fi + 1;
   }
   return out;
 }
@@ -256,9 +253,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   // (H1.20 slice 6); a string spans (ptr, len) with its bytes in
   // the pool
   {
-    let mut si: usize = 0;
-    while si < statics.len() {
-      let d = statics.get(si).get();
+    for d in statics.items() {
       if d.is_str {
         let off = pool_str(mut g, d.sval);
         g.m.globals.push(WGlobal { ty: ValT.I32, mutability: 1, init: off as u64, finit: 0.0 });
@@ -269,7 +264,6 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
         g.m.globals.push(WGlobal { ty: vt, mutability: 1, init: d.ival as u64, finit: d.fval });
         g.gidx.put(d.key, g.m.globals.len() as i32 - 1);
       }
-      si = si + 1;
     }
   };
   // the kernel fns are already in the module — index them by name
@@ -361,9 +355,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   // passes the capture box as param 0)
   let mut fnrefs: Vec[string] = Vec.default();
   {
-    let mut fi0: usize = 0;
-    while fi0 < funcs.len() {
-      let f0 = funcs.get(fi0).get();
+    for f0 in funcs.items() {
       let mut bi0: u32 = 0;
       while bi0 < f0.blocks.len() as u32 {
         let b0 = f0.blocks.get(bi0 as usize).get();
@@ -403,7 +395,6 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
         }
         bi0 = bi0 + 1;
       }
-      fi0 = fi0 + 1;
     }
   };
   {
@@ -488,9 +479,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   // §24: the drop hooks' Call immediates resolve now — every user
   // fn (the drop methods included) is registered above
   if g.drop_hooks.len() > 0 {
-    let mut hi: usize = 0;
-    while hi < g.drop_hooks.len() {
-      let h = g.drop_hooks.get(hi).get();
+    for h in g.drop_hooks.items() {
       match g.fidx.get(h.name) {
         Option.Some(tidx) => {
           g.m.funcs.get((h.wfn - g.m.imports.len() as i32) as usize).get().code.get(h.at as usize).get().imm = tidx as u64;
@@ -499,7 +488,6 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
           return Result.Err("irgen: the drop method '" + h.name + "' was not lowered");
         },
       }
-      hi = hi + 1;
     }
   }
   // the trampolines ride after every user fn (their targets are
@@ -548,9 +536,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   let mut main_idx2 = -1;
   let mut main_void = true;
   let mut main_bad = false;
-  let mut mi: usize = 0;
-  while mi < funcs.len() {
-    let f = funcs.get(mi).get();
+  for f in funcs.items() {
     if ends_with(f.name, ".main") {
       let idx2 = match g.fidx.get(f.name) {
         Option.Some(i) => i,
@@ -568,7 +554,6 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
         }
       }
     }
-    mi = mi + 1;
   }
   if main_bad {
     return Result.Err("irgen: main returns a non-i32");
@@ -686,9 +671,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   }
   // the test wrappers ride their own exports (H1.22): the runner
   // instantiates each fresh — per-case isolation without a fork
-  let mut ti: usize = 0;
-  while ti < tests.len() {
-    let te = tests.get(ti).get();
+  for te in tests.items() {
     match g.fidx.get(te.ir_name) {
       Option.Some(i) => {
         g.m.exports.push(WExport { kind: ExpKind.Func, name: te.export, idx: i });
@@ -697,7 +680,6 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
         return Result.Err("irgen: test wrapper '" + te.ir_name + "' was not lowered");
       },
     }
-    ti = ti + 1;
   }
   // the pool's budget ends at K_HEAP_BASE; a program whose
   // literals outgrow it (the compiler itself pools ~590KB) would
@@ -753,9 +735,7 @@ fn gen_fnref_tramp(mut g: Gen, target: IrFunc) -> WFunc {
   ps.push(ValT.I32);
   let mut code: Vec[WInstr] = Vec.default();
   let mut slot: i32 = 1;
-  let mut pi: usize = 0;
-  while pi < target.params.len() {
-    let pr = target.params.get(pi).get();
+  for pr in target.params.items() {
     let lc = lane_count(pr.ty);
     let mut q: u32 = 0;
     while q < lc {
@@ -765,7 +745,6 @@ fn gen_fnref_tramp(mut g: Gen, target: IrFunc) -> WFunc {
       slot = slot + 1;
       q = q + 1;
     }
-    pi = pi + 1;
   }
   let mut rs: Vec[ValT] = Vec.default();
   if !target.ret_void {
@@ -932,9 +911,7 @@ fn gen_walker_fn(mut g: Gen, l: Layout, my_idx: i32) -> WFunc {
 // calling its release callee; nested plans recurse at the next
 // local depth
 fn wgen_enum_walk(mut g: Gen, mut code: Vec[WInstr], pl: ERelPlan, aloc: u64) {
-  let mut i: usize = 0;
-  while i < pl.variants.len() {
-    let vr = pl.variants.get(i).get();
+  for vr in pl.variants.items() {
     // the tag loads from the parked row address; a hit runs the
     // variant's steps (offsets are from the row's start — slot 0
     // the tag, so every step offset already carries its 4 bytes)
@@ -972,7 +949,6 @@ fn wgen_enum_walk(mut g: Gen, mut code: Vec[WInstr], pl: ERelPlan, aloc: u64) {
       j = j + 1;
     }
     code.push(instr(WOp.End, 0));
-    i = i + 1;
   }
 }
 // a managed-element slice walker (slice 7b): param 0 is the block

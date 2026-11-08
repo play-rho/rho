@@ -964,9 +964,7 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
   // trait's members (the §8 dispatch)
   match rt {
     Ty.Var(n) => {
-      let mut bi: usize = 0;
-      while bi < ck.cur_gps.len() {
-        let gp = ck.cur_gps.get(bi).get();
+      for gp in ck.cur_gps.items() {
         if gp.name == n {
           let mut bdi: usize = 0;
           while bdi < gp.bounds.len() {
@@ -1014,7 +1012,6 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
             bdi = bdi + 1;
           }
         }
-        bi = bi + 1;
       }
       bail(mut ck, "no method '" + e.name + "' for the type variable '" + n + "'");
       return Ty.Err;

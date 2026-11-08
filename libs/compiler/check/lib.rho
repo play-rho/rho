@@ -727,9 +727,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
         ck.cur_gps.push(d.gparams.get(gi5).get());
         gi5 = gi5 + 1;
       }
-      let mut mi2: usize = 0;
-      while mi2 < d.members.len() {
-        let mm2 = d.members.get(mi2).get();
+      for mm2 in d.members.items() {
         let mut pi5: usize = 0;
         while pi5 < mm2.params.len() {
           match mm2.params.get(pi5).get().ty {
@@ -746,7 +744,6 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
           },
           Option.None => {},
         }
-        mi2 = mi2 + 1;
       }
       ck.cur_gps = saved_gps4;
     }
@@ -777,9 +774,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
           fi2 = fi2 + 1;
         }
       } else {
-        let mut vi2: usize = 0;
-        while vi2 < d.variants.len() {
-          let vd2 = d.variants.get(vi2).get();
+        for vd2 in d.variants.items() {
           let mut ti3: usize = 0;
           while ti3 < vd2.tuple_tys.len() {
             ty_validate(mut ck, vd2.tuple_tys.get(ti3).get());
@@ -790,7 +785,6 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
             ty_validate(mut ck, vd2.fields.get(fi3).get().ty);
             fi3 = fi3 + 1;
           }
-          vi2 = vi2 + 1;
         }
       }
       ck.cur_gps = saved_gps3;

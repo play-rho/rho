@@ -130,9 +130,7 @@ fn encode_locals(ls: Vec[ValT]) -> Vec[u8] {
 // LEB128)
 pub fn write(m: WModule) -> Vec[u8] {
   let mut sm = wasm.new_module();
-  let mut ti: usize = 0;
-  while ti < m.types.len() {
-    let t = m.types.get(ti).get();
+  for t in m.types.items() {
     let mut ps: Vec[u8] = Vec.default();
     let mut pi: usize = 0;
     while pi < t.params.len() {
@@ -146,21 +144,14 @@ pub fn write(m: WModule) -> Vec[u8] {
       ri = ri + 1;
     }
     sm.add_type(FuncType.new(ps, rs));
-    ti = ti + 1;
   }
-  let mut ii: usize = 0;
-  while ii < m.imports.len() {
-    let im = m.imports.get(ii).get();
+  for im in m.imports.items() {
     sm.add_import(Import.new(im.module, im.field, im.tyidx));
-    ii = ii + 1;
   }
-  let mut fi: usize = 0;
-  while fi < m.funcs.len() {
-    let f = m.funcs.get(fi).get();
+  for f in m.funcs.items() {
     sm.add_func(f.tyidx);
     let body = code.encode_code(f.code);
     sm.add_code(Func.new(encode_locals(f.locals), body));
-    fi = fi + 1;
   }
   sm.set_table_min(m.table_min);
   sm.set_mem_min(m.mem_min);
@@ -168,9 +159,7 @@ pub fn write(m: WModule) -> Vec[u8] {
   sm.set_mem_max(m.mem_max);
   sm.set_mem_shared(m.mem_shared);
   sm.set_import_mem_mod(m.import_mem_mod);
-  let mut gi: usize = 0;
-  while gi < m.globals.len() {
-    let g = m.globals.get(gi).get();
+  for g in m.globals.items() {
     let mut init: Vec[u8] = Vec.default();
     match g.ty {
       ValT.I32 => {
@@ -207,11 +196,8 @@ pub fn write(m: WModule) -> Vec[u8] {
       },
     }
     sm.add_global(Global.new(valt_code(g.ty), g.mutability, init));
-    gi = gi + 1;
   }
-  let mut ei: usize = 0;
-  while ei < m.exports.len() {
-    let ex = m.exports.get(ei).get();
+  for ex in m.exports.items() {
     let mut kind: u8 = 0;
     match ex.kind {
       ExpKind.Func => {
@@ -225,19 +211,12 @@ pub fn write(m: WModule) -> Vec[u8] {
       },
     }
     sm.add_export(Export.new(ex.name, kind, ex.idx));
-    ei = ei + 1;
   }
-  let mut li: usize = 0;
-  while li < m.elems.len() {
-    let el = m.elems.get(li).get();
+  for el in m.elems.items() {
     sm.add_elem(Elem.new(el.offset, el.funcs));
-    li = li + 1;
   }
-  let mut di: usize = 0;
-  while di < m.datas.len() {
-    let d = m.datas.get(di).get();
+  for d in m.datas.items() {
     sm.add_data(Data.new(d.offset, d.bytes));
-    di = di + 1;
   }
   let base = sm.encode();
   // the name section — the symbol policy (spec §7, H1.23) as a

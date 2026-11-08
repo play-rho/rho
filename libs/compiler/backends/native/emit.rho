@@ -258,9 +258,7 @@ pub fn Asm.rel32(mut self, label: string, addend: i32) {
   self.emit32le(0);
 }
 pub fn Asm.finish(mut self) -> Result[[]u8, string] {
-  let mut fi: usize = 0;
-  while fi < self.fixups.len() {
-    let fx = self.fixups.get(fi).get();
+  for fx in self.fixups.items() {
     match self.label_offset(fx.label) {
       Option.None => {
         return Result.Err("asm: unknown label '" + fx.label + "'");
@@ -273,7 +271,6 @@ pub fn Asm.finish(mut self) -> Result[[]u8, string] {
         self.bytes.set((fx.at + 3) as usize, (disp >> 24 & 255) as u8);
       },
     }
-    fi = fi + 1;
   }
   return Result.Ok(self.bytes.items());
 }

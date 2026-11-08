@@ -450,9 +450,7 @@ pub fn fold_consts(mut ck: Ck, m: Module) {
 // initializer must be comptime-evaluable (boot's law — the global
 // emits its value as the init expr)
 pub fn fold_statics(mut ck: Ck, m: Module) {
-  let mut di: usize = 0;
-  while di < m.pf.decls.len() {
-    let d = m.pf.decls.get(di).get();
+  for d in m.pf.decls.items() {
     if d.kind == NodeKind.StaticDecl {
       let mut want: Option[Ty] = Option.None;
       match d.ty_ann {
@@ -504,7 +502,6 @@ pub fn fold_statics(mut ck: Ck, m: Module) {
         },
       }
     }
-    di = di + 1;
   }
 }
 // boot's ck_fold_all sweeps every module of the graph — the
@@ -518,9 +515,7 @@ pub fn fold_statics(mut ck: Ck, m: Module) {
 // find); the seed also pre-empts the user fold, which is boot's
 // own resolution order
 pub fn seed_prelude_consts(mut ck: Ck) {
-  let mut pi: usize = 0;
-  while pi < ck.prelude.pf.decls.len() {
-    let pd = ck.prelude.pf.decls.get(pi).get();
+  for pd in ck.prelude.pf.decls.items() {
     if pd.kind == NodeKind.ConstDecl && !ck.consts.has(pd.name) {
       let mut vis: Vec[string] = Vec.default();
       vis.push(pd.name);
@@ -531,7 +526,6 @@ pub fn seed_prelude_consts(mut ck: Ck) {
         Result.Err(_) => {},
       }
     }
-    pi = pi + 1;
   }
 }
 // a comptime-bool condition prunes: Some(true/false) when the cond

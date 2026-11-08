@@ -515,16 +515,13 @@ fn join_parts(parts: Vec[string]) -> string {
   }
   let mut buf = make([]u8, total, 0);
   let mut at = 0;
-  let mut j: usize = 0;
-  while j < parts.len() {
-    let s = parts.get(j).get();
+  for s in parts.items() {
     let mut k: usize = 0;
     while k < len(s) {
       buf[at as usize] = s[k];
       at = at + 1;
       k = k + 1;
     }
-    j = j + 1;
   }
   return str_from_bytes(buf, total);
 }
@@ -607,9 +604,7 @@ pub fn wat(m: WModule) -> string {
     }
   };
   {
-    let mut i: usize = 0;
-    while i < m.elems.len() {
-      let el = m.elems.get(i).get();
+    for el in m.elems.items() {
       parts.push("  (elem (i32.const " + format("{}", el.offset as i64) + ") func");
       let mut k: usize = 0;
       while k < el.funcs.len() {
@@ -617,7 +612,6 @@ pub fn wat(m: WModule) -> string {
         k = k + 1;
       }
       parts.push(")\n");
-      i = i + 1;
     }
   };
   {
@@ -662,9 +656,7 @@ pub fn wat(m: WModule) -> string {
     }
   }
   {
-    let mut i: usize = 0;
-    while i < m.exports.len() {
-      let ex = m.exports.get(i).get();
+    for ex in m.exports.items() {
       let kind = match ex.kind {
         ExpKind.Func => {
           "func"
@@ -677,24 +669,18 @@ pub fn wat(m: WModule) -> string {
         },
       };
       parts.push("  (export \"" + ex.name + "\" (" + kind + " " + format("{}", ex.idx as i64) + "))\n");
-      i = i + 1;
     }
   };
   {
-    let mut i: usize = 0;
-    while i < m.datas.len() {
-      let d = m.datas.get(i).get();
+    for d in m.datas.items() {
       parts.push("  (data (i32.const " + format("{}", d.offset as i64) + ") \"…" + format("{}", d.bytes.len() as i64) + " bytes\")\n");
-      i = i + 1;
     }
   };
   parts.push(")\n");
   return join_parts(parts);
 }
 fn wat_body(mut parts: Vec[string], f: WFunc) {
-  let mut pc: usize = 0;
-  while pc < f.code.len() {
-    let in2 = f.code.get(pc).get();
+  for in2 in f.code.items() {
     match in2.op {
       WOp.I32Const => {
         parts.push("    i32.const " + format("{}", ((in2.imm as u32) as i32) as i64) + "\n");
@@ -742,6 +728,5 @@ fn wat_body(mut parts: Vec[string], f: WFunc) {
         parts.push("    " + op_name(in2.op, in2.imm) + "\n");
       },
     }
-    pc = pc + 1;
   }
 }

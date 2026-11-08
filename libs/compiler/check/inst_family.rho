@@ -79,9 +79,7 @@ pub fn instantiate_method_g[W: WalkStmt](mut ck: Ck, f: Node, home: Module, onam
   return instantiate_with(mut ck, f, home, onames, targs, wlk);
 }
 pub fn instantiate_with[W: WalkStmt](mut ck: Ck, f: Node, home: Module, names: Vec[string], targs: []Ty, wlk: W) -> Node {
-  let mut i: usize = 0;
-  while i < ck.ginsts.len() {
-    let gi = ck.ginsts.get(i).get();
+  for gi in ck.ginsts.items() {
     // THE DECL-IDENTITY LAW (the memory wall's quadratic): `==`
     // on a Node is the DERIVED structural eq — the engine walks
     // the whole fn body per scan step, and the registry's linear
@@ -99,7 +97,6 @@ pub fn instantiate_with[W: WalkStmt](mut ck: Ck, f: Node, home: Module, names: V
       ck.rec.ginsts.push(CkGi { mint: false, key: ck_decl_key(f, home), targs: targs });
       return gi.clone;
     }
-    i = i + 1;
   }
   // an unbound inference leaves an error type: the call site has
   // already reported; clone nothing

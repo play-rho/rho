@@ -113,13 +113,10 @@ pub fn eqstep_blocks(plan: Vec[CmpSlot]) -> i32 {
     match plan.get(i).get() {
       CmpSlot.CEnum(_, variants) => {
         n = n + 1;
-        let mut vi: usize = 0;
-        while vi < variants.len() {
-          let vp = variants.get(vi).get();
+        for vp in variants.items() {
           if vp.len() > 0 {
             n = n + 1 + eqstep_blocks(vp);
           }
-          vi = vi + 1;
         }
       },
       CmpSlot.CRef(_, _) => {},
@@ -284,14 +281,11 @@ pub fn eq_emit(mut s: EqSyn, plan: Vec[CmpSlot], rejoin: u32) -> string {
         let mut has_body = false;
         let mut etotal: i32 = 1;
         {
-          let mut vi0: usize = 0;
-          while vi0 < variants.len() {
-            let vp0 = variants.get(vi0).get();
+          for vp0 in variants.items() {
             if vp0.len() > 0 {
               has_body = true;
               etotal = etotal + 1 + eqstep_blocks(vp0);
             }
-            vi0 = vi0 + 1;
           }
         };
         // THE AFTER LAW: the block past this enum's whole
@@ -402,9 +396,7 @@ pub fn native_synth_eqsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOu
   // EqStep — the native_lower_pool law's own)
   let mut idxs: Vec[i32] = Vec.default();
   {
-    let mut fi: usize = 0;
-    while fi < funcs.len() {
-      let f = funcs.get(fi).get();
+    for f in funcs.items() {
       let mut bi: usize = 0;
       while bi < f.blocks.len() {
         let mut b = f.blocks.get(bi).get();
@@ -432,7 +424,6 @@ pub fn native_synth_eqsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[WalkersOu
         }
         bi = bi + 1;
       }
-      fi = fi + 1;
     }
   };
   return native_synth_eqsteps_tail(mut idxs, ls);
@@ -451,18 +442,13 @@ pub fn native_synth_eqsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[Walk
     while grew {
       grew = false;
       let mut kids: Vec[i32] = Vec.default();
-      let mut ci: usize = 0;
-      while ci < idxs.len() {
-        let ci2 = idxs.get(ci).get();
+      for ci2 in idxs.items() {
         if ci2 >= 0 && ci2 < ls.cmp_plans.len() as i32 {
           let plan = ls.cmp_plans.get(ci2 as usize).get();
           eqstep_children(plan, mut kids);
         }
-        ci = ci + 1;
       }
-      let mut ki: usize = 0;
-      while ki < kids.len() {
-        let k = kids.get(ki).get();
+      for k in kids.items() {
         let mut seen = false;
         let mut si: usize = 0;
         while si < idxs.len() {
@@ -475,7 +461,6 @@ pub fn native_synth_eqsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[Walk
           idxs.push(k);
           grew = true;
         }
-        ki = ki + 1;
       }
     }
   };
@@ -497,9 +482,7 @@ pub fn native_synth_eqsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[Walk
   };
   let mut out: Vec[IrFunc] = Vec.default();
   let mut slots: Vec[WalkerSlot] = Vec.default();
-  let mut ii2: usize = 0;
-  while ii2 < idxs.len() {
-    let idx = idxs.get(ii2).get();
+  for idx in idxs.items() {
     if idx >= 1024 {
       return Result.Err("native: the eq registry exceeds the 1024-slot table band (eq step " + format("{}", idx as i64) + " — the fixpoint's children included)");
     }
@@ -530,7 +513,6 @@ pub fn native_synth_eqsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[Walk
     s.blocks.push(IrBlock { id: s.blocks.len() as u32, params: Vec.default(), insts: Vec.default(), term: Term.Ret(Val.I64(0)) });
     out.push(IrFunc { name: "k.cmp." + format("{}", idx as i64), params: vec_of([IrParam { reg: 0, ty: IrTy.Ref }, IrParam { reg: 1, ty: IrTy.Ref }]), ret: IrTy.I64, ret_void: false, blocks: s.blocks, next_reg: s.nr, reg_tys: s.tys, reg_lanes: s.lanes, ret_lanes: Vec.default(), any_defer: false, takes_box: false });
     slots.push(WalkerSlot { id: EQSTEP_BASE + idx as u32, fn_name: "k.cmp." + format("{}", idx as i64) });
-    ii2 = ii2 + 1;
   }
   return Result.Ok(WalkersOut { fns: out, slots: slots });
 }
@@ -542,9 +524,7 @@ pub fn native_synth_eqsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[Walk
 pub fn native_synth_eqsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string], preidx: Vec[Vec[i32]]) -> Result[WalkersOut, string] {
   let mut idxs: Vec[i32] = Vec.default();
   {
-    let mut fi: usize = 0;
-    while fi < funcs.len() {
-      let f = funcs.get(fi).get();
+    for f in funcs.items() {
       if f.blocks.len() == 0 {
         let mut mine: Vec[i32] = Vec.default();
         let mut found2 = false;
@@ -606,7 +586,6 @@ pub fn native_synth_eqsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string],
           bi = bi + 1;
         }
       }
-      fi = fi + 1;
     }
   };
   return native_synth_eqsteps_tail(mut idxs, ls);
@@ -893,9 +872,7 @@ pub fn native_synth_hashsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[Walkers
   // HashStep — the native_lower_pool law's own)
   let mut idxs: Vec[i32] = Vec.default();
   {
-    let mut fi: usize = 0;
-    while fi < funcs.len() {
-      let f = funcs.get(fi).get();
+    for f in funcs.items() {
       let mut bi: usize = 0;
       while bi < f.blocks.len() {
         let mut b = f.blocks.get(bi).get();
@@ -926,7 +903,6 @@ pub fn native_synth_hashsteps(funcs: Vec[IrFunc], ls: Layouts) -> Result[Walkers
         }
         bi = bi + 1;
       }
-      fi = fi + 1;
     }
   };
   return native_synth_hashsteps_tail(mut idxs, ls);
@@ -941,17 +917,12 @@ pub fn native_synth_hashsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[Wa
     while grew {
       grew = false;
       let mut kids: Vec[i32] = Vec.default();
-      let mut ci: usize = 0;
-      while ci < idxs.len() {
-        let ci2 = idxs.get(ci).get();
+      for ci2 in idxs.items() {
         if ci2 >= 0 && ci2 < ls.cmp_plans.len() as i32 {
           eqstep_children(ls.cmp_plans.get(ci2 as usize).get(), mut kids);
         }
-        ci = ci + 1;
       }
-      let mut ki: usize = 0;
-      while ki < kids.len() {
-        let k = kids.get(ki).get();
+      for k in kids.items() {
         let mut seen = false;
         let mut si: usize = 0;
         while si < idxs.len() {
@@ -964,7 +935,6 @@ pub fn native_synth_hashsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[Wa
           idxs.push(k);
           grew = true;
         }
-        ki = ki + 1;
       }
     }
   };
@@ -986,9 +956,7 @@ pub fn native_synth_hashsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[Wa
   };
   let mut out: Vec[IrFunc] = Vec.default();
   let mut slots: Vec[WalkerSlot] = Vec.default();
-  let mut ii2: usize = 0;
-  while ii2 < idxs.len() {
-    let idx = idxs.get(ii2).get();
+  for idx in idxs.items() {
     if idx >= 1024 {
       return Result.Err("native: the hash registry exceeds the 1024-slot table band (hash step " + format("{}", idx as i64) + " — the fixpoint's children included)");
     }
@@ -1009,7 +977,6 @@ pub fn native_synth_hashsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[Wa
     hash_emit(mut s, phases);
     out.push(IrFunc { name: "k.hash." + format("{}", idx as i64), params: vec_of([IrParam { reg: 0, ty: IrTy.Ref }, IrParam { reg: 1, ty: IrTy.I32 }]), ret: IrTy.I64, ret_void: false, blocks: s.blocks, next_reg: s.nr, reg_tys: s.tys, reg_lanes: s.lanes, ret_lanes: Vec.default(), any_defer: false, takes_box: false });
     slots.push(WalkerSlot { id: HASHSTEP_BASE + idx as u32, fn_name: "k.hash." + format("{}", idx as i64) });
-    ii2 = ii2 + 1;
   }
   return Result.Ok(WalkersOut { fns: out, slots: slots });
 }
@@ -1017,9 +984,7 @@ pub fn native_synth_hashsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[Wa
 pub fn native_synth_hashsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string], preidx: Vec[Vec[i32]]) -> Result[WalkersOut, string] {
   let mut idxs: Vec[i32] = Vec.default();
   {
-    let mut fi: usize = 0;
-    while fi < funcs.len() {
-      let f = funcs.get(fi).get();
+    for f in funcs.items() {
       if f.blocks.len() == 0 {
         let mut mine: Vec[i32] = Vec.default();
         let mut found2 = false;
@@ -1084,7 +1049,6 @@ pub fn native_synth_hashsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string
           bi = bi + 1;
         }
       }
-      fi = fi + 1;
     }
   };
   return native_synth_hashsteps_tail(mut idxs, ls);
@@ -1102,9 +1066,7 @@ pub fn native_synth_walkers_collect(funcs: Vec[IrFunc], mut ids: Vec[u32], mut s
   // natively session 59: the stamp's operand is the slice DATA
   // pointer, the walker ids continue the struct band)
   {
-    let mut fi: usize = 0;
-    while fi < funcs.len() {
-      let f = funcs.get(fi).get();
+    for f in funcs.items() {
       let mut bi: usize = 0;
       while bi < f.blocks.len() {
         let b = f.blocks.get(bi).get();
@@ -1143,7 +1105,6 @@ pub fn native_synth_walkers_collect(funcs: Vec[IrFunc], mut ids: Vec[u32], mut s
         }
         bi = bi + 1;
       }
-      fi = fi + 1;
     }
   }
 }
@@ -1227,9 +1188,7 @@ pub struct NsWalk {
 // their release callee; nested plans park the sub-row address in
 // a fresh reg and recurse
 pub fn ns_enum_plan(mut st: NsWalk, pl: ERelPlan, ar: u32) {
-  let mut i: usize = 0;
-  while i < pl.variants.len() {
-    let vr = pl.variants.get(i).get();
+  for vr in pl.variants.items() {
     let tg = st.nr;
     st.nr = st.nr + 1;
     st.tys.push(IrTy.I32);
@@ -1296,7 +1255,6 @@ pub fn ns_enum_plan(mut st: NsWalk, pl: ERelPlan, ar: u32) {
     }
     st.blocks.get(st.cur as usize).get().term = Term.Br(nxt, Vec.default());
     st.cur = nxt;
-    i = i + 1;
   }
 }
 // the unconditional agg steps against a base register (the act's
@@ -1367,9 +1325,7 @@ pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slic
   };
   let mut out: Vec[IrFunc] = Vec.default();
   let mut slots: Vec[WalkerSlot] = Vec.default();
-  let mut ii2: usize = 0;
-  while ii2 < ids.len() {
-    let id = ids.get(ii2).get();
+  for id in ids.items() {
     if id == 0 || id as usize > ls.walkers.len() {
       return Result.Err("native: walker id " + format("{}", id as i64) + " has no layout");
     }
@@ -1511,7 +1467,6 @@ pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slic
     blocks = st.blocks;
     out.push(IrFunc { name: "k.walk." + format("{}", id as i64), params: vec_of([IrParam { reg: 0, ty: IrTy.Ref }]), ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: nr, reg_tys: tys, reg_lanes: lanes, ret_lanes: Vec.default(), any_defer: false, takes_box: false });
     slots.push(WalkerSlot { id: id, fn_name: "k.walk." + format("{}", id as i64) });
-    ii2 = ii2 + 1;
   }
   // THE SLICE-ELEMENT BAND (the wasm lane's 7b law, session 59):
   // ids continue the struct band — 1 + the struct-walker count +
@@ -1542,9 +1497,7 @@ pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slic
       i2 = i2 + 1;
     }
     let nwalk: u32 = ls.walkers.len() as u32;
-    let mut si3: usize = 0;
-    while si3 < slice_idx.len() {
-      let sidx = slice_idx.get(si3).get();
+    for sidx in slice_idx.items() {
       if sidx as usize >= ls.slice_elems.len() {
         return Result.Err("native: slice-elem registry index " + format("{}", sidx as i64) + " has no element kind");
       }
@@ -1565,7 +1518,6 @@ pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slic
       }
       out.push(synth_slice_walker(swid, ls.slice_elems.get(sidx as usize).get(), cell_steps, cell_stride));
       slots.push(WalkerSlot { id: swid, fn_name: "k.walk." + format("{}", swid as i64) });
-      si3 = si3 + 1;
     }
   };
   // THE STAMP REWRITE: WalkStamp(data, idx) becomes the block-base
@@ -1583,9 +1535,7 @@ pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slic
       while bi4 < f3.blocks.len() {
         let mut b4 = f3.blocks.get(bi4).get();
         let mut ni4: Vec[Inst] = Vec.default();
-        let mut ii4: usize = 0;
-        while ii4 < b4.insts.len() {
-          let ins4 = b4.insts.get(ii4).get();
+        for ins4 in b4.insts.items() {
           let mut done4 = false;
           match ins4.op {
             IrOp.WalkStamp(bop, sidx2) => {
@@ -1613,7 +1563,6 @@ pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slic
           if !done4 {
             ni4.push(ins4);
           }
-          ii4 = ii4 + 1;
         }
         b4.insts = ni4;
         bi4 = bi4 + 1;

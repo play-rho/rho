@@ -311,16 +311,13 @@ pub fn ser_cmpslot(mut b: Vec[u8], c: CmpSlot) {
       ser_u8(mut b, 7);
       ser_u32(mut b, o);
       ser_u32(mut b, rows.len() as u32);
-      let mut ri: usize = 0;
-      while ri < rows.len() {
-        let row = rows.get(ri).get();
+      for row in rows.items() {
         ser_u32(mut b, row.len() as u32);
         let mut si: usize = 0;
         while si < row.len() {
           ser_cmpslot(mut b, row.get(si).get());
           si = si + 1;
         }
-        ri = ri + 1;
       }
     },
   }
@@ -502,9 +499,7 @@ pub fn ser_wdelta(mut b: Vec[u8], d: WDelta) {
 }
 pub fn ser_erel_plan(mut b: Vec[u8], pl: ERelPlan) {
   ser_u32(mut b, pl.variants.len() as u32);
-  let mut i: usize = 0;
-  while i < pl.variants.len() {
-    let vr = pl.variants.get(i).get();
+  for vr in pl.variants.items() {
     ser_u32(mut b, vr.vi);
     ser_u32(mut b, vr.steps.len() as u32);
     let mut j: usize = 0;
@@ -526,7 +521,6 @@ pub fn ser_erel_plan(mut b: Vec[u8], pl: ERelPlan) {
       }
       j = j + 1;
     }
-    i = i + 1;
   }
 }
 pub fn rd_erel_plan(mut r: RdRec) -> Result[ERelPlan, string] {
@@ -872,9 +866,7 @@ pub fn inc_elay_digest(el: ELay) -> u64 {
 // worker's own seats (they ride tags 4/5/6/7, never this list)
 pub fn inc_inh_of(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbase: u32) -> Vec[IncInh] {
   let mut out: Vec[IncInh] = Vec.default();
-  let mut fi: usize = 0;
-  while fi < fns.len() {
-    let f = fns.get(fi).get();
+  for f in fns.items() {
     let mut bi: usize = 0;
     while bi < f.blocks.len() {
       let b = f.blocks.get(bi).get();
@@ -917,7 +909,6 @@ pub fn inc_inh_of(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbase: 
       }
       bi = bi + 1;
     }
-    fi = fi + 1;
   }
   return out;
 }
@@ -935,9 +926,7 @@ pub fn inc_inh_of(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbase: 
 // refusal into a miss, never a build error)
 pub fn inc_inh_check(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbase: u32, wds: Vec[WDelta], sds: Vec[SDelta], cds: Vec[CDelta], inh: Vec[IncInh]) -> string {
   let mut ri: usize = 0;
-  let mut fi: usize = 0;
-  while fi < fns.len() {
-    let f = fns.get(fi).get();
+  for f in fns.items() {
     let mut bi: usize = 0;
     while bi < f.blocks.len() {
       let b = f.blocks.get(bi).get();
@@ -1157,7 +1146,6 @@ pub fn inc_inh_check(fns: Vec[IrFunc], ls: Layouts, wbase: u32, sbase: u32, cbas
       }
       bi = bi + 1;
     }
-    fi = fi + 1;
   }
   if ri != inh.len() {
     return "inh rows left over";
@@ -1197,9 +1185,7 @@ pub struct IncEdges {
 // build, the fragment-direct road's trust basis)
 pub fn inc_lits_of(fns: Vec[IrFunc]) -> Vec[Vec[string]] {
   let mut out: Vec[Vec[string]] = Vec.default();
-  let mut fi: usize = 0;
-  while fi < fns.len() {
-    let f = fns.get(fi).get();
+  for f in fns.items() {
     let mut mine: Vec[string] = Vec.default();
     let mut bi: usize = 0;
     while bi < f.blocks.len() {
@@ -1217,7 +1203,6 @@ pub fn inc_lits_of(fns: Vec[IrFunc]) -> Vec[Vec[string]] {
       bi = bi + 1;
     }
     out.push(mine);
-    fi = fi + 1;
   }
   return out;
 }
@@ -1235,24 +1220,19 @@ pub fn native_pool_table(names: Vec[string], per: Vec[Vec[string]], base: i64, s
   let mut offs: Vec[i64] = Vec.default();
   let mut total: i64 = 0;
   {
-    let mut sdi: usize = 0;
-    while sdi < seed.len() {
-      let sv = seed.get(sdi).get();
+    for sv in seed.items() {
       if len(sv) > 0 {
         offs.push(total);
         strs.push(sv);
         total = total + len(sv) as i64;
       }
-      sdi = sdi + 1;
     }
   };
   let mut fi: usize = 0;
   while fi < names.len() {
     if fi < per.len() {
       let mine = per.get(fi).get();
-      let mut li: usize = 0;
-      while li < mine.len() {
-        let sv = mine.get(li).get();
+      for sv in mine.items() {
         let mut off: i64 = -1;
         let mut si: usize = 0;
         while si < strs.len() {
@@ -1271,7 +1251,6 @@ pub fn native_pool_table(names: Vec[string], per: Vec[Vec[string]], base: i64, s
           offs.push(off);
           total = total + len(sv) as i64;
         }
-        li = li + 1;
       }
     }
     fi = fi + 1;
@@ -1306,9 +1285,7 @@ pub fn inc_flags_of(fns: Vec[IrFunc]) -> Vec[u8] {
 // lists in fn order and the merged order is the mint's own)
 pub fn inc_eqidx_of(fns: Vec[IrFunc]) -> Vec[Vec[i32]] {
   let mut out: Vec[Vec[i32]] = Vec.default();
-  let mut fi: usize = 0;
-  while fi < fns.len() {
-    let f = fns.get(fi).get();
+  for f in fns.items() {
     let mut mine: Vec[i32] = Vec.default();
     let mut bi: usize = 0;
     while bi < f.blocks.len() {
@@ -1336,7 +1313,6 @@ pub fn inc_eqidx_of(fns: Vec[IrFunc]) -> Vec[Vec[i32]] {
       bi = bi + 1;
     }
     out.push(mine);
-    fi = fi + 1;
   }
   return out;
 }
@@ -1344,9 +1320,7 @@ pub fn inc_eqidx_of(fns: Vec[IrFunc]) -> Vec[Vec[i32]] {
 // hash synth pass's own discovery order law — eqidx's twin)
 pub fn inc_hsidx_of(fns: Vec[IrFunc]) -> Vec[Vec[i32]] {
   let mut out: Vec[Vec[i32]] = Vec.default();
-  let mut fi: usize = 0;
-  while fi < fns.len() {
-    let f = fns.get(fi).get();
+  for f in fns.items() {
     let mut mine: Vec[i32] = Vec.default();
     let mut bi: usize = 0;
     while bi < f.blocks.len() {
@@ -1374,7 +1348,6 @@ pub fn inc_hsidx_of(fns: Vec[IrFunc]) -> Vec[Vec[i32]] {
       bi = bi + 1;
     }
     out.push(mine);
-    fi = fi + 1;
   }
   return out;
 }
@@ -1411,9 +1384,7 @@ pub fn native_pool_of_lits(names: Vec[string], per: Vec[Vec[string]], base: i64,
 // map does the dynamic dedup)
 pub fn inc_edges_of(fns: Vec[IrFunc]) -> Vec[IncEdges] {
   let mut out: Vec[IncEdges] = Vec.default();
-  let mut fi: usize = 0;
-  while fi < fns.len() {
-    let f = fns.get(fi).get();
+  for f in fns.items() {
     let mut mine: Vec[string] = Vec.default();
     let mut bi: usize = 0;
     while bi < f.blocks.len() {
@@ -1437,7 +1408,6 @@ pub fn inc_edges_of(fns: Vec[IrFunc]) -> Vec[IncEdges] {
       bi = bi + 1;
     }
     out.push(IncEdges { fname: f.name, edges: mine });
-    fi = fi + 1;
   }
   return out;
 }
@@ -1792,13 +1762,10 @@ pub fn rw_rec_build(fns: Vec[IrFunc], lits: Vec[string], ids: Vec[IncInh]) -> Ve
     li = li + 1;
   }
   ser_u32(mut body, ids.len() as u32);
-  let mut ii: usize = 0;
-  while ii < ids.len() {
-    let row = ids.get(ii).get();
+  for row in ids.items() {
     ser_u8(mut body, row.kind);
     ser_str(mut body, row.key);
     ser_u64(mut body, row.cdig);
-    ii = ii + 1;
   }
   return fence_build(body);
 }

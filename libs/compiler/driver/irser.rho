@@ -459,9 +459,7 @@ pub fn ser_irfn(mut b: Vec[u8], f: IrFunc) {
     0
   });
   ser_u32(mut b, f.blocks.len() as u32);
-  let mut bi: usize = 0;
-  while bi < f.blocks.len() {
-    let blk = f.blocks.get(bi).get();
+  for blk in f.blocks.items() {
     ser_u32(mut b, blk.id);
     ser_u32(mut b, blk.params.len() as u32);
     let mut pi: usize = 0;
@@ -479,7 +477,6 @@ pub fn ser_irfn(mut b: Vec[u8], f: IrFunc) {
       ii = ii + 1;
     }
     ser_term(mut b, blk.term);
-    bi = bi + 1;
   }
   ser_u32(mut b, f.next_reg);
   ser_u32(mut b, f.reg_tys.len() as u32);

@@ -709,9 +709,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               let mut ls = ir.assign_layouts(ck);
               let es = ir.assign_es(ck);
               let mut funcs: Vec[IrFunc] = Vec.default();
-              let mut mi: usize = 0;
-              while mi < ck.g.modules.len() {
-                let m = ck.g.modules.get(mi).get();
+              for m in ck.g.modules.items() {
                 let mut di: usize = 0;
                 while di < m.pf.decls.len() {
                   let d = m.pf.decls.get(di).get();
@@ -755,7 +753,6 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   }
                   di = di + 1;
                 }
-                mi = mi + 1;
               }
               // the prelude's plain fns lower like any module's
               // (boot emits them into every program; generic decls
@@ -794,14 +791,11 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               // the generic instances (H1.20): first-use order; the
               // list can grow while a clone's body lowers (nested
               // instantiations), so the walk is index-based
-              let mut ii: usize = 0;
-              while ii < ck.ginsts.len() {
-                let inst = ck.ginsts.get(ii).get();
+              for inst in ck.ginsts.items() {
                 let le3 = lower_into(mut funcs, ck, mut ls, es, inst.home, inst.clone, inst.clone.name, threads);
                 if le3 != "" {
                   return Result.Err(le3);
                 }
-                ii = ii + 1;
               }
               // the test wrappers (H1.22): each block lowers as a
               // unit fn under a '$'-unique name and exports as
@@ -844,9 +838,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               // spans (ptr, len) with its bytes in the pool
               let mut gdefs: Vec[GDef] = Vec.default();
               {
-                let mut si: usize = 0;
-                while si < ck.statics.len() {
-                  let st = ck.statics.get(si).get();
+                for st in ck.statics.items() {
                   let mut gd = GDef { key: st.home.path + "." + st.name, ty: ir.ir_ty(st.ty), is_str: false, ival: 0, fval: 0.0, sval: "" };
                   match st.val {
                     CVal.VS(sv) => {
@@ -869,7 +861,6 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                     },
                   }
                   gdefs.push(gd);
-                  si = si + 1;
                 }
               };
               let mut names: Vec[string] = Vec.default();
@@ -891,13 +882,10 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   let mut has_main = false;
                   {
                     let rd = g.root.pf.decls;
-                    let mut di6: usize = 0;
-                    while di6 < rd.len() {
-                      let dd = rd.get(di6).get();
+                    for dd in rd.items() {
                       if dd.kind == NodeKind.Fn && dd.name == "main" {
                         has_main = true;
                       }
-                      di6 = di6 + 1;
                     }
                   };
                   m2.lib_artifact = !has_main && !with_tests;
@@ -911,9 +899,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                     while fi2 < m2.funcs.len() {
                       let mut f2 = m2.funcs.get(fi2).get();
                       f2.pub_name = false;
-                      let mut mi2: usize = 0;
-                      while mi2 < ck.g.modules.len() {
-                        let mmod = ck.g.modules.get(mi2).get();
+                      for mmod in ck.g.modules.items() {
                         let mut di7: usize = 0;
                         while di7 < mmod.pf.decls.len() {
                           let dd2 = mmod.pf.decls.get(di7).get();
@@ -925,7 +911,6 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                           }
                           di7 = di7 + 1;
                         }
-                        mi2 = mi2 + 1;
                       }
                       m2.funcs.set(fi2, f2);
                       fi2 = fi2 + 1;
@@ -994,16 +979,13 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
 // walk's; dump_types(path) is the cold lane's own entry)
 pub fn dump_types_of(ck: Ck) -> string {
   let mut out = "";
-  let mut mi: usize = 0;
-  while mi < ck.g.modules.len() {
-    let m = ck.g.modules.get(mi).get();
+  for m in ck.g.modules.items() {
     out = out + "module " + m.path + "\n";
     let mut di: usize = 0;
     while di < m.pf.decls.len() {
       out = dump_types_decl_ck(out, m.pf.decls.get(di).get(), ck);
       di = di + 1;
     }
-    mi = mi + 1;
   }
   return out;
 }

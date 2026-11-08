@@ -70,22 +70,17 @@ pub fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Re
   // own assignment, so the emitted 32MiB+off consts resolve); a
   // literal sharing a print string dedups onto the same bytes
   {
-    let mut sdi: usize = 0;
-    while sdi < seed.len() {
-      let sv = seed.get(sdi).get();
+    for sv in seed.items() {
       if len(sv) > 0 {
         offs.push(total);
         strs.push(sv);
         total = total + len(sv) as i64;
       }
-      sdi = sdi + 1;
     }
   };
   // the dedup is a linear scan — image literal counts are small
   // and the order law (first use) is the pool's determinism
-  let mut fi: usize = 0;
-  while fi < funcs.len() {
-    let f = funcs.get(fi).get();
+  for f in funcs.items() {
     let mut bi: usize = 0;
     while bi < f.blocks.len() {
       let mut b = f.blocks.get(bi).get();
@@ -136,7 +131,6 @@ pub fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Re
       b.insts = ni;
       bi = bi + 1;
     }
-    fi = fi + 1;
   }
   if total > 1048576 {
     return Result.Err("native: the string pool over its 1MiB budget (" + format("{}", total) + " bytes)");
@@ -182,9 +176,7 @@ pub fn native_pool_patch_fn(mut f: IrFunc, t: PoolTab, base: i64) -> string {
   while bi < f.blocks.len() {
     let mut b = f.blocks.get(bi).get();
     let mut ni: Vec[Inst] = Vec.default();
-    let mut ii: usize = 0;
-    while ii < b.insts.len() {
-      let ins = b.insts.get(ii).get();
+    for ins in b.insts.items() {
       let mut done = false;
       match ins.op {
         IrOp.BufLit(sv) => {
@@ -211,7 +203,6 @@ pub fn native_pool_patch_fn(mut f: IrFunc, t: PoolTab, base: i64) -> string {
       if !done {
         ni.push(ins);
       }
-      ii = ii + 1;
     }
     b.insts = ni;
     f.blocks.set(bi, b);
@@ -525,9 +516,7 @@ pub fn native_fntramp_for(tf: IrFunc) -> IrFunc {
   t.blocks.get(0).get().params.push(IrParam { reg: boxp, ty: IrTy.Ref });
   let mut cargs: Vec[Val] = Vec.default();
   {
-    let mut pi: usize = 0;
-    while pi < tf.params.len() {
-      let pp = tf.params.get(pi).get();
+    for pp in tf.params.items() {
       let w = ty_row_w_native(pp.ty);
       let mut lanes: Vec[u32] = Vec.default();
       {
@@ -548,7 +537,6 @@ pub fn native_fntramp_for(tf: IrFunc) -> IrFunc {
       let base = t.param_row(pp.ty, lanes);
       t.blocks.get(0).get().params.push(IrParam { reg: base, ty: pp.ty });
       cargs.push(Val.Reg(base));
-      pi = pi + 1;
     }
   };
   // the call + the ret (row dsts park their width; a void call
@@ -587,9 +575,7 @@ pub fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] 
   // one walk owns both
   let mut targets: Vec[string] = Vec.default();
   {
-    let mut fi: usize = 0;
-    while fi < funcs.len() {
-      let f = funcs.get(fi).get();
+    for f in funcs.items() {
       let mut bi: usize = 0;
       while bi < f.blocks.len() {
         let b = f.blocks.get(bi).get();
@@ -624,15 +610,12 @@ pub fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] 
         }
         bi = bi + 1;
       }
-      fi = fi + 1;
     }
   };
   // pass two: the rewrite (a target that never lowered stays
   // untouched — the isel's own gate refuses it by name)
   {
-    let mut fi: usize = 0;
-    while fi < funcs.len() {
-      let f = funcs.get(fi).get();
+    for f in funcs.items() {
       let mut bi: usize = 0;
       while bi < f.blocks.len() {
         let mut b = f.blocks.get(bi).get();
@@ -663,15 +646,12 @@ pub fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] 
         b.insts = ni;
         bi = bi + 1;
       }
-      fi = fi + 1;
     }
   };
   // the trampolines (deterministic: the scan's own order)
   let mut out: Vec[IrFunc] = Vec.default();
   {
-    let mut ti: usize = 0;
-    while ti < targets.len() {
-      let nm = targets.get(ti).get();
+    for nm in targets.items() {
       let mut fj2: usize = 0;
       while fj2 < funcs.len() {
         if funcs.get(fj2).get().name == nm {
@@ -680,7 +660,6 @@ pub fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] 
         }
         fj2 = fj2 + 1;
       }
-      ti = ti + 1;
     }
   };
   return Result.Ok(out);
@@ -698,9 +677,7 @@ pub fn native_synth_fntramps(funcs: Vec[IrFunc]) -> Result[Vec[IrFunc], string] 
 // from real fns, never stubs)
 pub fn native_synth_fntramps_w(funcs: Vec[IrFunc], targets: Vec[string], shapes: Vec[string], shapefns: Vec[IrFunc]) -> Result[Vec[IrFunc], string] {
   {
-    let mut fi: usize = 0;
-    while fi < funcs.len() {
-      let f = funcs.get(fi).get();
+    for f in funcs.items() {
       let mut bi: usize = 0;
       while bi < f.blocks.len() {
         let mut b = f.blocks.get(bi).get();
@@ -731,14 +708,11 @@ pub fn native_synth_fntramps_w(funcs: Vec[IrFunc], targets: Vec[string], shapes:
         b.insts = ni;
         bi = bi + 1;
       }
-      fi = fi + 1;
     }
   };
   let mut out: Vec[IrFunc] = Vec.default();
   {
-    let mut ti: usize = 0;
-    while ti < targets.len() {
-      let nm = targets.get(ti).get();
+    for nm in targets.items() {
       let mut seated = false;
       let mut fj2: usize = 0;
       while fj2 < funcs.len() {
@@ -763,7 +737,6 @@ pub fn native_synth_fntramps_w(funcs: Vec[IrFunc], targets: Vec[string], shapes:
       if !seated {
         return Result.Err("native: tramp target absent (live or shapes): " + nm);
       }
-      ti = ti + 1;
     }
   };
   return Result.Ok(out);

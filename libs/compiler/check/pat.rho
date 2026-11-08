@@ -321,13 +321,10 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
     ck.scope_floor = ck.locals.len();
     // bare names refine against the scrutinee first (a unit
     // variant is never a binder)
-    let mut ri: usize = 0;
-    while ri < pat.pats.len() {
-      let alt0 = pat.pats.get(ri).get();
+    for alt0 in pat.pats.items() {
       if alt0.kind == NodeKind.PatBind {
         refine_bare_variant(mut ck, mut alt0, t);
       }
-      ri = ri + 1;
     }
     let first_names = binder_names(pat.pats.get(0).get());
     let mut ai: usize = 0;

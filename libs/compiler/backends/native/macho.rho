@@ -408,9 +408,7 @@ pub fn macho_static_syms_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut) -> Re
   strtab.push(0);
   let mut strxs: Vec[i64] = Vec.default();
   {
-    let mut si: usize = 0;
-    while si < syms.len() {
-      let s = syms.get(si).get();
+    for s in syms.items() {
       strxs.push(strtab.len() as i64);
       let mut ci: usize = 0;
       while ci < len(s.name) {
@@ -418,7 +416,6 @@ pub fn macho_static_syms_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut) -> Re
         ci = ci + 1;
       }
       strtab.push(0);
-      si = si + 1;
     }
   };
   let strsize: i64 = strtab.len() as i64;
@@ -687,11 +684,8 @@ pub fn macho_static_syms_d(code: []u8, syms: Vec[NativeSym], dfns: Vec[DwarfFn])
   let base: i64 = TEXT_BASE + seat.text_off;
   let mut shifted: Vec[DwarfFn] = Vec.default();
   {
-    let mut fi: usize = 0;
-    while fi < dfns.len() {
-      let f = dfns.get(fi).get();
+    for f in dfns.items() {
       shifted.push(DwarfFn { addr: f.addr + base, file: f.file, notes: f.notes });
-      fi = fi + 1;
     }
   };
   return macho_static_syms_w(code, syms, debug_sections(shifted));

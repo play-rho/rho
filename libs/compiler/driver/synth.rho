@@ -460,9 +460,7 @@ fn native_rc_elide(mut f: IrFunc, mac: i32) -> i64 {
       }
       pi = pi + 1;
     }
-    let mut bi: usize = 0;
-    while bi < f.blocks.len() {
-      let b = f.blocks.get(bi).get();
+    for b in f.blocks.items() {
       {
         let mut qi: usize = 0;
         while qi < b.params.len() {
@@ -527,7 +525,6 @@ fn native_rc_elide(mut f: IrFunc, mac: i32) -> i64 {
         }
         ii = ii + 1;
       }
-      bi = bi + 1;
     }
   };
   // the cut: one left-to-right walk per block, the copy downgrades
@@ -704,9 +701,7 @@ pub fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig], mac: i32) -> string 
   while bi < f.blocks.len() {
     let mut b = f.blocks.get(bi).get();
     let mut ni: Vec[Inst] = Vec.default();
-    let mut ii: usize = 0;
-    while ii < b.insts.len() {
-      let ins = b.insts.get(ii).get();
+    for ins in b.insts.items() {
       let mut kept = true;
       match ins.op {
         IrOp.Retain(v) => {
@@ -837,7 +832,6 @@ pub fn native_lower_rc(mut f: IrFunc, sigs: Vec[CalleeSig], mac: i32) -> string 
       if kept {
         ni.push(ins);
       }
-      ii = ii + 1;
     }
     b.insts = ni;
     bi = bi + 1;
@@ -879,9 +873,7 @@ pub fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string], offs: Vec[i64]) 
   while bi < f.blocks.len() {
     let mut b = f.blocks.get(bi).get();
     let mut ni: Vec[Inst] = Vec.default();
-    let mut ii: usize = 0;
-    while ii < b.insts.len() {
-      let ins = b.insts.get(ii).get();
+    for ins in b.insts.items() {
       let mut kept = true;
       match ins.op {
         IrOp.GGet(key) => {
@@ -1049,7 +1041,6 @@ pub fn native_rewrite_statics(mut f: IrFunc, keys: Vec[string], offs: Vec[i64]) 
       if kept {
         ni.push(ins);
       }
-      ii = ii + 1;
     }
     b.insts = ni;
     bi = bi + 1;
@@ -1192,9 +1183,7 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
       },
       _ => {},
     }
-    let mut ii: usize = 0;
-    while ii < b.insts.len() {
-      let ins = b.insts.get(ii).get();
+    for ins in b.insts.items() {
       let mut rewrote = false;
       match ins.op {
         IrOp.Call(cname, cargs) => {
@@ -1311,7 +1300,6 @@ pub fn native_fixup_calls(mut f: IrFunc, sigs: Vec[CalleeSig]) -> string {
       if !rewrote {
         ni.push(ins);
       }
-      ii = ii + 1;
     }
     f.blocks.get(bi).get().insts = ni;
     bi = bi + 1;

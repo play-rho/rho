@@ -713,9 +713,7 @@ pub fn sysv_fargreg(i: i32) -> string {
 // allocation (the rcx/r10/r11 discipline's cousins: two fewer
 // allocatable GPRs for such fns, deterministic and safe)
 pub fn fn_has_div(f: IrFunc) -> bool {
-  let mut bi: usize = 0;
-  while bi < f.blocks.len() {
-    let b = f.blocks.get(bi).get();
+  for b in f.blocks.items() {
     let mut ii: usize = 0;
     while ii < b.insts.len() {
       match b.insts.get(ii).get().op {
@@ -735,7 +733,6 @@ pub fn fn_has_div(f: IrFunc) -> bool {
       }
       ii = ii + 1;
     }
-    bi = bi + 1;
   }
   return false;
 }

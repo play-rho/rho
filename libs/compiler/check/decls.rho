@@ -350,9 +350,7 @@ pub fn check_trait_decl(mut ck: Ck, d: Node, m: Module) {
   if m.path == "<prelude>" || m.path == ck.prelude.path {
     return;
   }
-  let mut i: usize = 0;
-  while i < d.members.len() {
-    let mem = d.members.get(i).get();
+  for mem in d.members.items() {
     if mem.name == "eq" || mem.name == "lt" || mem.name == "hash" || mem.name == "to_str" {
       bail(mut ck, "the operator trait shapes are sealed to the prelude: '" + mem.name + "'");
     }
@@ -392,7 +390,6 @@ pub fn check_trait_decl(mut ck: Ck, d: Node, m: Module) {
         bail(mut ck, "the iterator shape ('fn next(mut self) -> Option[T]') is sealed to the prelude's Iterator trait and its impls");
       }
     }
-    i = i + 1;
   }
 }
 // W.0.2.3a — a module-level method's OWN type parameters may not
@@ -465,9 +462,7 @@ fn enum_cycles_walk(mut ck: Ck, stack: Vec[string], t: Ty) -> bool {
           }
           next.push(key);
           let mut bad = false;
-          let mut vi: usize = 0;
-          while vi < ts.decl.variants.len() {
-            let vd = ts.decl.variants.get(vi).get();
+          for vd in ts.decl.variants.items() {
             let mut ti: usize = 0;
             while ti < vd.tuple_tys.len() {
               bad = enum_cycles_walk(mut ck, next, vd.tuple_tys.get(ti).get()) || bad;
@@ -478,7 +473,6 @@ fn enum_cycles_walk(mut ck: Ck, stack: Vec[string], t: Ty) -> bool {
               bad = enum_cycles_walk(mut ck, next, vd.fields.get(fi).get().ty) || bad;
               fi = fi + 1;
             }
-            vi = vi + 1;
           }
           return bad;
         },
@@ -496,9 +490,7 @@ fn enum_cycles_walk(mut ck: Ck, stack: Vec[string], t: Ty) -> bool {
 pub fn check_enum_cycles(mut ck: Ck, d: Node, m: Module) {
   let mut stack: Vec[string] = Vec.default();
   stack.push(m.path + "." + d.name);
-  let mut vi: usize = 0;
-  while vi < d.variants.len() {
-    let vd = d.variants.get(vi).get();
+  for vd in d.variants.items() {
     let mut ti: usize = 0;
     while ti < vd.tuple_tys.len() {
       enum_cycles_walk(mut ck, stack, vd.tuple_tys.get(ti).get());
@@ -509,7 +501,6 @@ pub fn check_enum_cycles(mut ck: Ck, d: Node, m: Module) {
       enum_cycles_walk(mut ck, stack, vd.fields.get(fi).get().ty);
       fi = fi + 1;
     }
-    vi = vi + 1;
   }
 }
 // the FFI lane-law counter (spec.md §1.6): a type's width under
@@ -547,9 +538,7 @@ fn ffi_lanes(ck: Ck, t: Ty) -> i32 {
         Option.Some(ts) => {
           if ts.decl.kind == NodeKind.EnumDecl {
             let mut widest = 0;
-            let mut vi: usize = 0;
-            while vi < ts.decl.variants.len() {
-              let v = ts.decl.variants.get(vi).get();
+            for v in ts.decl.variants.items() {
               let mut row = 0;
               let mut ti: usize = 0;
               while ti < v.tuple_tys.len() {
@@ -564,7 +553,6 @@ fn ffi_lanes(ck: Ck, t: Ty) -> i32 {
               if row > widest {
                 widest = row;
               }
-              vi = vi + 1;
             }
             return 1 + widest;
           }

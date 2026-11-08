@@ -154,9 +154,7 @@ fn isel_alloc_amd64(f: IrFunc, base: Vec[i32], ivs: Vec[Interval]) -> Sel {
   // fixed idiv pair becomes scratch)
   let has_div = fn_has_div(f);
   {
-    let mut ri: usize = 0;
-    while ri < tgt.regs.len() {
-      let row = tgt.regs.get(ri).get();
+    for row in tgt.regs.items() {
       // THE CALLEE-SAVED EXCLUSION LAW (session 51): rbx/r12..r15
       // leave the allocatable file — the isel emits no prologue
       // saves, and the rt fns park their state in those regs
@@ -174,7 +172,6 @@ fn isel_alloc_amd64(f: IrFunc, base: Vec[i32], ivs: Vec[Interval]) -> Sel {
       if row.fpr && row.name != "xmm14" && row.name != "xmm15" {
         freduced.regs.push(row);
       }
-      ri = ri + 1;
     }
   };
   let mut givs: Vec[Interval] = Vec.default();
@@ -489,9 +486,7 @@ fn isel_alloc_amd64(f: IrFunc, base: Vec[i32], ivs: Vec[Interval]) -> Sel {
   // them). Grant those lanes here so the walk's own
   // `slot < 0` guard no-ops and the frame carries them.
   {
-    let mut bi4: usize = 0;
-    while bi4 < f.blocks.len() {
-      let b4 = f.blocks.get(bi4).get();
+    for b4 in f.blocks.items() {
       let mut ii4: usize = 0;
       while ii4 < b4.insts.len() {
         match b4.insts.get(ii4).get().op {
@@ -541,7 +536,6 @@ fn isel_alloc_amd64(f: IrFunc, base: Vec[i32], ivs: Vec[Interval]) -> Sel {
         },
         _ => {},
       }
-      bi4 = bi4 + 1;
     }
   };
   // the one coloring pass over the collected need-set
@@ -1001,13 +995,10 @@ fn isel_precheck_amd64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string
   // (the S-width seat rides the same xmm file; F4b) — v128's 4
   // rides a later cut
   {
-    let mut li: usize = 0;
-    while li < f.reg_lanes.len() {
-      let lk = f.reg_lanes.get(li).get();
+    for lk in f.reg_lanes.items() {
       if lk != 0 && lk != 1 && lk != 2 && lk != 3 {
         return Result.Err("isel_amd64: the slice is i64/f64-only");
       }
-      li = li + 1;
     }
   };
   // flatten: block b's insts occupy base+1..base+n, its term
@@ -1015,12 +1006,9 @@ fn isel_precheck_amd64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string
   let mut base: Vec[i32] = Vec.default();
   {
     let mut acc = 0;
-    let mut bi: usize = 0;
-    while bi < f.blocks.len() {
-      let b = f.blocks.get(bi).get();
+    for b in f.blocks.items() {
       base.push(acc);
       acc = acc + b.insts.len() as i32 + 2;
-      bi = bi + 1;
     }
   };
   // validate the op surface
@@ -1794,9 +1782,7 @@ pub fn isel_module_amd64(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
     }
   };
   let mut a = Asm.new();
-  let mut fi: usize = 0;
-  while fi < funcs.len() {
-    let f = funcs.get(fi).get();
+  for f in funcs.items() {
     a.label("fn_" + f.name);
     match isel_one_amd64(mut a, f, names, "fn_" + f.name + "_") {
       Result.Err(e) => {
@@ -1804,7 +1790,6 @@ pub fn isel_module_amd64(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
       },
       Result.Ok(_) => {},
     }
-    fi = fi + 1;
   }
   return a.finish();
 }

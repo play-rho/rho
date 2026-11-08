@@ -258,9 +258,7 @@ pub fn variant_ctor_ty[WC: WalkCore](mut ck: Ck, e: Node, decl: Node, vname: str
         }
         fi = fi + 1;
       }
-      let mut di2: usize = 0;
-      while di2 < vd.fields.len() {
-        let df = vd.fields.get(di2).get();
+      for df in vd.fields.items() {
         let mut given = false;
         let mut fi: usize = 0;
         while fi < e.arg_names.len() {
@@ -273,7 +271,6 @@ pub fn variant_ctor_ty[WC: WalkCore](mut ck: Ck, e: Node, decl: Node, vname: str
           bail(mut ck, "the payload field '" + df.name + "' is not zero-safe; " + "it must be initialized");
           return Ty.Err;
         }
-        di2 = di2 + 1;
       }
       if decl.gparams.len() > 0 && args.len() == 0 {
         bail(mut ck, "'" + decl.name + "." + vname + "' needs an explicit instance (annotate the consumer)");

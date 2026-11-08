@@ -114,24 +114,18 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string
     // the lane law (7b + F4c): 0/1 = the GPR file (bools ride
     // 0), 3 = f64, 2 = f32 (the S-width seat rides the same V
     // file)
-    let mut li: usize = 0;
-    while li < f.reg_lanes.len() {
-      let lk = f.reg_lanes.get(li).get();
+    for lk in f.reg_lanes.items() {
       if lk != 0 && lk != 1 && lk != 2 && lk != 3 {
         return Result.Err("isel_arm64: the slice is i64/f64-only");
       }
-      li = li + 1;
     }
   };
   let mut base: Vec[i32] = Vec.default();
   {
     let mut acc = 0;
-    let mut bi: usize = 0;
-    while bi < f.blocks.len() {
-      let b = f.blocks.get(bi).get();
+    for b in f.blocks.items() {
       base.push(acc);
       acc = acc + b.insts.len() as i32 + 2;
-      bi = bi + 1;
     }
   };
   {
@@ -633,9 +627,7 @@ fn isel_alloc_arm64(f: IrFunc, mac: i32, base: Vec[i32], ivs: Vec[Interval]) -> 
   let mut reduced = Target { name: tgt.name + "-isel", arch: tgt.arch, os: tgt.os, abi: tgt.abi, regs: Vec.default(), ptr_bits: tgt.ptr_bits };
   let mut freduced = Target { name: tgt.name + "-fisel", arch: tgt.arch, os: tgt.os, abi: tgt.abi, regs: Vec.default(), ptr_bits: tgt.ptr_bits };
   {
-    let mut ri: usize = 0;
-    while ri < tgt.regs.len() {
-      let row = tgt.regs.get(ri).get();
+    for row in tgt.regs.items() {
       let x27_parked = mac == 1 && row.name == "x27";
       if !row.fpr && !row.reserved && !row.callee_saved && row.name != "x10" && row.name != "x11" && row.name != "x16" && row.name != "x17" && row.name != "x18" && !x27_parked {
         reduced.regs.push(row);
@@ -643,7 +635,6 @@ fn isel_alloc_arm64(f: IrFunc, mac: i32, base: Vec[i32], ivs: Vec[Interval]) -> 
       if row.fpr && !row.reserved && !row.callee_saved && row.name != "v30" && row.name != "v31" {
         freduced.regs.push(row);
       }
-      ri = ri + 1;
     }
   };
   let mut givs: Vec[Interval] = Vec.default();
@@ -1427,9 +1418,7 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
   // those lanes here so the walk's own `slot < 0` guard no-ops
   // and the frame carries them.
   {
-    let mut bi4: usize = 0;
-    while bi4 < f.blocks.len() {
-      let b4 = f.blocks.get(bi4).get();
+    for b4 in f.blocks.items() {
       let mut ii4: usize = 0;
       while ii4 < b4.insts.len() {
         match b4.insts.get(ii4).get().op {
@@ -1479,7 +1468,6 @@ pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string,
         },
         _ => {},
       }
-      bi4 = bi4 + 1;
     }
   };
   // the one coloring pass over the collected need-set (the amd64
@@ -1859,9 +1847,7 @@ pub fn isel_module_arm64(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
     }
   };
   let mut a = Asm.new();
-  let mut fi: usize = 0;
-  while fi < funcs.len() {
-    let f = funcs.get(fi).get();
+  for f in funcs.items() {
     a.label("fn_" + f.name);
     match isel_one_arm64(mut a, f, names, "fn_" + f.name + "_") {
       Result.Err(e) => {
@@ -1869,7 +1855,6 @@ pub fn isel_module_arm64(funcs: Vec[IrFunc]) -> Result[[]u8, string] {
       },
       Result.Ok(_) => {},
     }
-    fi = fi + 1;
   }
   return a.finish_branches();
 }

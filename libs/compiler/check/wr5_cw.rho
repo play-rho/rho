@@ -261,9 +261,7 @@ fn wr5_cw_mark_expr(mut e: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
       },
       Option.None => {},
     }
-    let mut i: usize = 0;
-    while i < e.arms.len() {
-      let a = e.arms.get(i).get();
+    for a in e.arms.items() {
       match a.guard {
         Option.Some(g) => {
           wr5_cw_mark_expr(mut g, pairs, mut written);
@@ -301,7 +299,6 @@ fn wr5_cw_mark_expr(mut e: Node, pairs: Vec[CwPair], mut written: Vec[string]) {
         },
         Option.None => {},
       }
-      i = i + 1;
     }
     return;
   }

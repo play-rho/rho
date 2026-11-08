@@ -123,16 +123,13 @@ pub fn gen_one(mut g: Gen, f: IrFunc) -> WFunc {
   // the type: params expand rows slot-by-slot; a row ret takes
   // one result per slot lane
   let mut ps: Vec[ValT] = Vec.default();
-  let mut pi: usize = 0;
-  while pi < f.params.len() {
-    let pr = f.params.get(pi).get();
+  for pr in f.params.items() {
     let lc = lane_count(pr.ty);
     let mut q: u32 = 0;
     while q < lc {
       ps.push(vt_of_k(f.lane_of(pr.reg + q)));
       q = q + 1;
     }
-    pi = pi + 1;
   }
   let mut rs: Vec[ValT] = Vec.default();
   if !f.ret_void {

@@ -130,9 +130,7 @@ pub fn elf_static_syms_w(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms:
   strtab.b.push(0);
   let mut strxs: Vec[u32] = Vec.default();
   {
-    let mut si: usize = 0;
-    while si < syms.len() {
-      let s = syms.get(si).get();
+    for s in syms.items() {
       strxs.push(strtab.b.len() as u32);
       let mut ci: usize = 0;
       while ci < len(s.name) {
@@ -140,7 +138,6 @@ pub fn elf_static_syms_w(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms:
         ci = ci + 1;
       }
       strtab.b.push(0);
-      si = si + 1;
     }
   };
   {
@@ -686,11 +683,8 @@ pub fn elf_static_syms_d(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms:
   let base: i64 = ELF_BASE as i64 + elf_code_off(len(pool), bsssz);
   let mut shifted: Vec[DwarfFn] = Vec.default();
   {
-    let mut fi: usize = 0;
-    while fi < dfns.len() {
-      let f = dfns.get(fi).get();
+    for f in dfns.items() {
       shifted.push(DwarfFn { addr: f.addr + base, file: f.file, notes: f.notes });
-      fi = fi + 1;
     }
   };
   return elf_static_syms_w(machine, code, pool, bsssz, syms, debug_sections(shifted));

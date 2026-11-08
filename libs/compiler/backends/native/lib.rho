@@ -743,9 +743,7 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
   // N1.1i cut 1: the statics' init fill (the folded initializer
   // into the absolute cell — floats ride their bits)
   {
-    let mut gi: usize = 0;
-    while gi < gcells.len() {
-      let c = gcells.get(gi).get();
+    for c in gcells.items() {
       if c.is_f == 0 {
         mn_movabs(mut a, 0, c.ival);
       } else {
@@ -757,22 +755,18 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
       }
       mn_movabs(mut a, 11, 6291456 + c.off);
       mn_mov_mr_r(mut a, 11, 0);
-      gi = gi + 1;
     }
   };
   // the walker-table fill: lea rax,[rip+fn] (the rel32 fixups);
   // movabs r11, the bss slot; mov [r11], rax; then jmp the entry
   {
-    let mut wi: usize = 0;
-    while wi < walkers.len() {
-      let w = walkers.get(wi).get();
+    for w in walkers.items() {
       a.emit8(72);
       a.emit8(141);
       a.emit8(5);
       a.rel32("fn_" + w.fn_name, 0);
       mn_movabs(mut a, 11, 6291456 + w.id as i64 * 8);
       mn_mov_mr_r(mut a, 11, 0);
-      wi = wi + 1;
     }
   };
   // THE PROCESS BASE FRAME (session 121's cli9 cure): zero rbp
@@ -791,9 +785,7 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
     a.rel32("fn_" + funcs.get(0).get().name, 0);
   }
   let mut fnames: Vec[string] = Vec.default();
-  let mut fi: usize = 0;
-  while fi < funcs.len() {
-    let f = funcs.get(fi).get();
+  for f in funcs.items() {
     fnames.push(f.name);
     a.label("fn_" + f.name);
     // N1.d2 CUT 3: the fn's marks armed before the walk (the
@@ -810,7 +802,6 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
       Result.Ok(_) => {},
     }
     lines_since(marks.len() > 0, f.name, a, lprev, mut lines);
-    fi = fi + 1;
   }
   // the join disarms before the rt band (no note_inst fires
   // there, but the seat is explicit — a stale cursor cannot
@@ -831,9 +822,7 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
       pi2 = pi2 + 1;
     }
   };
-  let mut ri: usize = 0;
-  while ri < names2.len() {
-    let nm = names2.get(ri).get();
+  for nm in names2.items() {
     a.label("fn_" + nm);
     match rt_emit_pt_amd64_seed(nm, mut a, pool_top, gseed) {
       Result.Err(e) => {
@@ -841,7 +830,6 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
       },
       Result.Ok(_) => {},
     }
-    ri = ri + 1;
   }
   // N1.d1: the runtime symtab (the arm64 tail's own law — the
   // amd64 twin: [u32 count][pad][i64 deltas][u32 nlens][names],
@@ -1034,9 +1022,7 @@ pub fn isel_module_rt_wpx_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
     Result.Ok(ah) => {
       let mut a = ah;
       let mut fnames: Vec[string] = Vec.default();
-      let mut fi: usize = 0;
-      while fi < funcs.len() {
-        let f = funcs.get(fi).get();
+      for f in funcs.items() {
         fnames.push(f.name);
         a.label("fn_" + f.name);
         // N1.d2 CUT 3: the fn's marks armed before the walk (the
@@ -1062,7 +1048,6 @@ pub fn isel_module_rt_wpx_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
           }
         }
         lines_since(marks.len() > 0, f.name, a, lprev, mut lines);
-        fi = fi + 1;
       }
       // the join disarms before the rt band (the par tail's own
       // emission never notes an inst, but the seat is explicit)
@@ -1210,9 +1195,7 @@ pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[Wal
   // cell through x27 (the window head band, str's scaled imm12
   // covers it)
   {
-    let mut gi: usize = 0;
-    while gi < gcells.len() {
-      let c = gcells.get(gi).get();
+    for c in gcells.items() {
       if c.is_f == 0 {
         arm64_load_imm(mut a, 0, c.ival);
       } else {
@@ -1238,15 +1221,12 @@ pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[Wal
         arm64_load_imm(mut a, 10, 6291456 + c.off);
         mn_str_x(mut a, 0, 10);
       }
-      gi = gi + 1;
     }
   };
   // the walker-table fill: ADR X9, fn (the width-21 note); the
   // bss slot ladder; STR X9, [X10]; then B the entry
   {
-    let mut wi: usize = 0;
-    while wi < walkers.len() {
-      let w = walkers.get(wi).get();
+    for w in walkers.items() {
       // the far pair for every walker fn — ADRP+ADD (widths 22+12,
       // +-4GiB), MAC ONLY this cut: the head references fns across
       // the whole image and ADR's +-1MiB reach wrapped past 1MiB
@@ -1272,7 +1252,6 @@ pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[Wal
         arm64_load_imm(mut a, 10, 6291456 + w.id as i64 * 8);
         mn_str_x(mut a, 9, 10);
       }
-      wi = wi + 1;
     }
   };
   if walkers.len() > 0 && funcs.len() > 0 {
@@ -1328,9 +1307,7 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
       fi2 = fi2 + 1;
     }
   };
-  let mut ri: usize = 0;
-  while ri < names.len() {
-    let nm = names.get(ri).get();
+  for nm in names.items() {
     a.label("fn_" + nm);
     if mac == 1 {
       match rt_emit_pt_arm64_mac_seed(nm, mut a, pool_top, gseed) {
@@ -1347,7 +1324,6 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
         Result.Ok(_) => {},
       }
     }
-    ri = ri + 1;
   }
   // N1.d1: the runtime symtab — BETWEEN the rt band and the
   // pool: rt.btw (the band's last fn) reaches the anchor with

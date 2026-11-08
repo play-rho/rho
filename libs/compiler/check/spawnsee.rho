@@ -171,9 +171,7 @@ pub fn spawn_sees_weak(ck: Ck, n: Node) -> bool {
       },
       Option.None => {},
     }
-    let mut ai: usize = 0;
-    while ai < n.arms.len() {
-      let arm = n.arms.get(ai).get();
+    for arm in n.arms.items() {
       match arm.guard {
         Option.Some(g) => {
           if spawn_sees_weak(ck, g) {
@@ -190,7 +188,6 @@ pub fn spawn_sees_weak(ck: Ck, n: Node) -> bool {
         },
         Option.None => {},
       }
-      ai = ai + 1;
     }
     return false;
   }

@@ -168,9 +168,7 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
               // the same lower walks as build_wasm_g (no test
               // wrappers on the native road): every module, the
               // prelude's plain fns, the generic instances
-              let mut mi: usize = 0;
-              while mi < ck.g.modules.len() {
-                let m = ck.g.modules.get(mi).get();
+              for m in ck.g.modules.items() {
                 eprintf("native: lower {} ({} fns)\n", m.path, funcs.len() as i64);
                 let mut di: usize = 0;
                 while di < m.pf.decls.len() {
@@ -211,7 +209,6 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                   }
                   di = di + 1;
                 }
-                mi = mi + 1;
               }
               {
                 let pm = ck.prelude;
@@ -241,14 +238,11 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                 }
               };
               {
-                let mut ii2: usize = 0;
-                while ii2 < ck.ginsts.len() {
-                  let inst = ck.ginsts.get(ii2).get();
+                for inst in ck.ginsts.items() {
                   let le3 = lower_into_native_d(mut funcs, ck, mut ls, es, inst.home, inst.clone, inst.clone.name, dbg, mut nlp, mut nlv, mut fmarks);
                   if le3 != "" {
                     return Result.Err(le3);
                   }
-                  ii2 = ii2 + 1;
                 }
               };
               // F4: the callee signature table — a float const
@@ -256,9 +250,7 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
               // f32 arg rides the S width); both fixups read it
               let mut sigs: Vec[CalleeSig] = Vec.default();
               {
-                let mut fi2: usize = 0;
-                while fi2 < funcs.len() {
-                  let cf = funcs.get(fi2).get();
+                for cf in funcs.items() {
                   let mut lanes2: Vec[i32] = Vec.default();
                   let mut pi2: usize = 0;
                   while pi2 < cf.params.len() {
@@ -271,7 +263,6 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                     pi2 = pi2 + 1;
                   }
                   sigs.push(CalleeSig { name: cf.name, planes: lanes2 });
-                  fi2 = fi2 + 1;
                 }
               };
               // N1.1c: the mac print rewrite rides BEFORE the rc
@@ -454,9 +445,7 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                 while fi2 < funcs.len() {
                   if funcs.get(fi2).get().name == want {
                     let f2 = funcs.get(fi2).get();
-                    let mut bi3: usize = 0;
-                    while bi3 < f2.blocks.len() {
-                      let b3 = f2.blocks.get(bi3).get();
+                    for b3 in f2.blocks.items() {
                       let mut ii3: usize = 0;
                       while ii3 < b3.insts.len() {
                         match b3.insts.get(ii3).get().op {
@@ -510,7 +499,6 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                         }
                         ii3 = ii3 + 1;
                       }
-                      bi3 = bi3 + 1;
                     }
                     ordered.push(f2);
                   }
@@ -532,9 +520,7 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
               let mut kcalls = false;
               let mut kfirst = "";
               {
-                let mut fi3: usize = 0;
-                while fi3 < ordered.len() {
-                  let f3 = ordered.get(fi3).get();
+                for f3 in ordered.items() {
                   let mut bi4: usize = 0;
                   while bi4 < f3.blocks.len() {
                     let b4 = f3.blocks.get(bi4).get();
@@ -555,7 +541,6 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                     }
                     bi4 = bi4 + 1;
                   }
-                  fi3 = fi3 + 1;
                 }
               };
               if kcalls {
@@ -690,9 +675,7 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                 // N1.1i cut 1: the static cells (GGet/GSet's
                 // consumer — the rewritten calls name the family)
                 let mut wants_statics = false;
-                let mut fi4: usize = 0;
-                while fi4 < ordered.len() {
-                  let f4 = ordered.get(fi4).get();
+                for f4 in ordered.items() {
                   let mut bi5: usize = 0;
                   while bi5 < f4.blocks.len() {
                     let b5 = f4.blocks.get(bi5).get();
@@ -767,7 +750,6 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                     }
                     bi5 = bi5 + 1;
                   }
-                  fi4 = fi4 + 1;
                 }
                 if wants_nprint {
                   rt.push("nprint_str");
@@ -1082,9 +1064,7 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
               // line), the zero-width statements dropping whole
               let mut fm: Vec[FnMarks] = Vec.default();
               if dbg {
-                let mut di2: usize = 0;
-                while di2 < ordered.len() {
-                  let of = ordered.get(di2).get();
+                for of in ordered.items() {
                   let mut ri2: usize = 0;
                   while ri2 < fmarks.len() {
                     if fmarks.get(ri2).get().name == of.name {
@@ -1098,7 +1078,6 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                     }
                     ri2 = ri2 + 1;
                   }
-                  di2 = di2 + 1;
                 }
                 eprintf("native: debug lines ({} marked fns)\n", fm.len() as i64);
               }
@@ -1269,13 +1248,10 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                     // byte-identical, the emission-inert law)
                     let mut wants_env2 = false;
                     {
-                      let mut ei2: usize = 0;
-                      while ei2 < rt.len() {
-                        let rn2 = rt.get(ei2).get();
+                      for rn2 in rt.items() {
                         if rn2 == "k.env_sizes" || rn2 == "k.env_get" || rn2 == "k.arg_sizes" || rn2 == "k.arg_get" {
                           wants_env2 = true;
                         }
-                        ei2 = ei2 + 1;
                       }
                     };
                     match entry_stub_arm64_mac_env(code0, if wants_env2 {
@@ -1407,9 +1383,7 @@ pub fn dump_ir(path: string, after: string) -> string {
               let mut ls = ir.assign_layouts(ck);
               let es = ir.assign_es(ck);
               let mut out = "";
-              let mut mi: usize = 0;
-              while mi < ck.g.modules.len() {
-                let m = ck.g.modules.get(mi).get();
+              for m in ck.g.modules.items() {
                 let mut di: usize = 0;
                 while di < m.pf.decls.len() {
                   let d = m.pf.decls.get(di).get();
@@ -1449,7 +1423,6 @@ pub fn dump_ir(path: string, after: string) -> string {
                   }
                   di = di + 1;
                 }
-                mi = mi + 1;
               }
               return out;
             },
@@ -1504,9 +1477,7 @@ pub struct DbgFnMarks {
 // translation-invariant), the rows carrying the post-shift seats
 fn join_dwarf(syms: Vec[NativeSym], lines: Vec[FnLines], fm: Vec[FnMarks], toff: i32) -> Vec[DwarfFn] {
   let mut out: Vec[DwarfFn] = Vec.default();
-  let mut li: usize = 0;
-  while li < lines.len() {
-    let lrow = lines.get(li).get();
+  for lrow in lines.items() {
     // the fn's start in module coordinates and its source file
     let mut start: i32 = 0;
     let mut found = false;
@@ -1542,7 +1513,6 @@ fn join_dwarf(syms: Vec[NativeSym], lines: Vec[FnLines], fm: Vec[FnMarks], toff:
       };
       out.push(DwarfFn { addr: (start + toff) as i64, file: file, notes: notes });
     }
-    li = li + 1;
   }
   return out;
 }
@@ -1599,15 +1569,12 @@ pub fn lower_into_native_d(mut funcs: Vec[IrFunc], ck: Ck, mut ls: Layouts, es: 
         let mut dseq: Vec[i32] = Vec.default();
         {
           let f0 = all.get(0).get();
-          let mut bi: usize = 0;
-          while bi < f0.blocks.len() {
-            let b0 = f0.blocks.get(bi).get();
+          for b0 in f0.blocks.items() {
             let mut ii: usize = 0;
             while ii < b0.insts.len() {
               dseq.push(b0.insts.get(ii).get().dst as i32);
               ii = ii + 1;
             }
-            bi = bi + 1;
           }
         };
         fmarks.push(DbgFnMarks { name: all.get(0).get().name, file: m.path, dseq: dseq, marks: marks });

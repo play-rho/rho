@@ -396,13 +396,10 @@ fn vfs_file_ancestor(x: Exe, path: string) -> bool {
 }
 // does any live node sit under dir/ (one level or deeper)?
 fn vfs_has_children(x: Exe, dir: string) -> bool {
-  let mut fi: usize = 0;
-  while fi < x.files.len() {
-    let n = x.files.get(fi).get();
+  for n in x.files.items() {
     if !n.deleted && vfs_child_name(dir, n.path) != Option.None {
       return true;
     }
-    fi = fi + 1;
   }
   return false;
 }

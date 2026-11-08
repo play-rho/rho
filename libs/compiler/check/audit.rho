@@ -197,13 +197,10 @@ pub fn find_drop_clone(ck: Ck, tname: string, targs: []Ty) -> Option[Node] {
         }
         j = j + 1;
       }
-      let mut i: usize = 0;
-      while i < ck.ginsts.len() {
-        let gi = ck.ginsts.get(i).get();
+      for gi in ck.ginsts.items() {
         if gi.f.name == fd.name && gi.f.owner == fd.owner && gi.home.path == im.home.path && targs_same(gi.targs, targs) {
           return Option.Some(gi.clone);
         }
-        i = i + 1;
       }
       return Option.None;
     },

@@ -278,13 +278,10 @@ fn wr5_pat_poisons(pat: Option[Node], p: Wr5Pair, mut written: Vec[string]) {
     Option.Some(pn) => {
       let mut bnd: Vec[string] = Vec.default();
       collect_binders(pn, mut bnd);
-      let mut i: usize = 0;
-      while i < bnd.len() {
-        let n = bnd.get(i).get();
+      for n in bnd.items() {
         if wr5_poison(p, n) {
           written.push(n);
         }
-        i = i + 1;
       }
     },
     Option.None => {},
@@ -381,9 +378,7 @@ fn wr5_if_guards_expr(mut e: Node, ivar: string) {
       },
       Option.None => {},
     }
-    let mut i: usize = 0;
-    while i < e.arms.len() {
-      let a = e.arms.get(i).get();
+    for a in e.arms.items() {
       match a.guard {
         Option.Some(g) => {
           wr5_if_guards_expr(mut g, ivar);
@@ -404,7 +399,6 @@ fn wr5_if_guards_expr(mut e: Node, ivar: string) {
         },
         Option.None => {},
       }
-      i = i + 1;
     }
     return;
   }
@@ -698,9 +692,7 @@ fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
       },
       Option.None => {},
     }
-    let mut i: usize = 0;
-    while i < e.arms.len() {
-      let a = e.arms.get(i).get();
+    for a in e.arms.items() {
       match a.guard {
         Option.Some(g) => {
           wr5_mark_expr(mut g, p, mut written);
@@ -720,7 +712,6 @@ fn wr5_mark_expr(mut e: Node, p: Wr5Pair, mut written: Vec[string]) {
         },
         Option.None => {},
       }
-      i = i + 1;
     }
     return;
   }
@@ -733,9 +724,7 @@ pub fn wr5_mark_stmts(mut b: Node, p: Wr5Pair, mut written: Vec[string]) {
     wr5_mark_expr(mut b, p, mut written);
     return;
   }
-  let mut i: usize = 0;
-  while i < b.stmts.len() {
-    let st = b.stmts.get(i).get();
+  for st in b.stmts.items() {
     let k = st.kind as i32;
     if k == NodeKind.Let as i32 {
       match st.init {
@@ -839,7 +828,6 @@ pub fn wr5_mark_stmts(mut b: Node, p: Wr5Pair, mut written: Vec[string]) {
         }
       }
     }
-    i = i + 1;
   }
   match b.tail {
     Option.Some(t) => {
@@ -912,9 +900,7 @@ fn wr5_sign_scan_expr(mut e: Node, ivar: string, mode: i32, in_nested_loop: bool
       },
       Option.None => {},
     }
-    let mut i: usize = 0;
-    while i < e.arms.len() {
-      let a = e.arms.get(i).get();
+    for a in e.arms.items() {
       // defect 86: the arm pattern binds the tracked name — the
       // binding is shadowed inside, refuse the induction
       if wr5_pat_binds(a.lhs, ivar) {
@@ -932,7 +918,6 @@ fn wr5_sign_scan_expr(mut e: Node, ivar: string, mode: i32, in_nested_loop: bool
         },
         Option.None => {},
       }
-      i = i + 1;
     }
     return;
   }
@@ -1245,9 +1230,7 @@ fn wr5_snap_scan_expr(mut e: Node, base: string, snap: string, mut bad: Vec[bool
       },
       Option.None => {},
     }
-    let mut i: usize = 0;
-    while i < e.arms.len() {
-      let a = e.arms.get(i).get();
+    for a in e.arms.items() {
       // defect 86: the arm pattern binds the measured binding or
       // the snapshot name — shadowed inside, refuse
       if wr5_pat_binds(a.lhs, base) || wr5_pat_binds(a.lhs, snap) {
@@ -1265,7 +1248,6 @@ fn wr5_snap_scan_expr(mut e: Node, base: string, snap: string, mut bad: Vec[bool
         },
         Option.None => {},
       }
-      i = i + 1;
     }
     return;
   }

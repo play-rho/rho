@@ -175,15 +175,12 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
     vi = vi + 1;
   }
   // exported names land on their funcs (the debug face)
-  let mut xi: usize = 0;
-  while xi < m.exports.len() {
-    let ex = m.exports.get(xi).get();
+  for ex in m.exports.items() {
     let nimp = m.imports.len() as i32;
     let idx = ex.idx - nimp;
     if ex.idx >= nimp && idx >= 0 && idx < m.funcs.len() as i32 {
       m.funcs.get(idx as usize).get().name = ex.name;
     }
-    xi = xi + 1;
   }
   return Result.Ok(m);
 }
@@ -1716,13 +1713,10 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
   let mut out = WRun { ok: false, results: Vec.default(), exit_code: -1, overflow: false, steps: 0, out1: "", out2: "", trap: "", heap_bump: 0 };
   let nimp = m.imports.len();
   let mut target = -1;
-  let mut ei: usize = 0;
-  while ei < m.exports.len() {
-    let ex = m.exports.get(ei).get();
+  for ex in m.exports.items() {
     if ex.name == export_name && ex.kind == ExpKind.Func {
       target = ex.idx;
     }
-    ei = ei + 1;
   }
   if target < 0 {
     out.trap = "wasm: no export '" + export_name + "'";
@@ -1746,9 +1740,7 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
     x.mem_pages = 1;
   }
   x.mem = make([]u8, x.mem_pages * PAGE, 0);
-  let mut gi: usize = 0;
-  while gi < m.globals.len() {
-    let g = m.globals.get(gi).get();
+  for g in m.globals.items() {
     match g.ty {
       ValT.F64 => {
         x.globals.push(wasm.f64_bits(g.finit));
@@ -1760,22 +1752,16 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
         x.globals.push(g.init);
       },
     }
-    gi = gi + 1;
   }
   // one table: every element segment's funcs, in order
-  let mut li: usize = 0;
-  while li < m.elems.len() {
-    let el = m.elems.get(li).get();
+  for el in m.elems.items() {
     let mut k: usize = 0;
     while k < el.funcs.len() {
       x.ftable.push(el.funcs.get(k).get());
       k = k + 1;
     }
-    li = li + 1;
   }
-  let mut di: usize = 0;
-  while di < m.datas.len() {
-    let d = m.datas.get(di).get();
+  for d in m.datas.items() {
     if d.offset < 0 || d.offset + d.bytes.len() as i32 > mem_size(x) {
       out.trap = "wasm: data segment out of bounds";
       return out;
@@ -1785,7 +1771,6 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
       x.mem[(d.offset + k as i32) as usize] = d.bytes.get(k).get();
       k = k + 1;
     }
-    di = di + 1;
   }
   // the entry frame
   let total = ty.params.len() + fn2.locals.len();

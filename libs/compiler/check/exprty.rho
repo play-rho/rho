@@ -1083,9 +1083,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
           mint_generic_drop(mut ck, Ty.App(tname, targs.items(), ""), wlk);
         }
         // every unmentioned field must be zero-safe
-        let mut di: usize = 0;
-        while di < ts.decl.fields.len() {
-          let df = ts.decl.fields.get(di).get();
+        for df in ts.decl.fields.items() {
           let mut given = false;
           let mut fi: usize = 0;
           while fi < e.fnames.len() {
@@ -1098,7 +1096,6 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
             bail(mut ck, "the field '" + df.name + "' is not zero-safe; " + "it must be initialized");
             return Ty.Err;
           }
-          di = di + 1;
         }
         return Ty.App(tname, targs.items(), "");
       },
@@ -1276,9 +1273,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
       cgi = cgi + 1;
     }
     let mut ps: Vec[Ty] = Vec.default();
-    let mut pi: usize = 0;
-    while pi < e.params.len() {
-      let pr = e.params.get(pi).get();
+    for pr in e.params.items() {
       let mut pt = Ty.Err;
       match pr.ty {
         Option.Some(a) => {
@@ -1288,7 +1283,6 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
       }
       ps.push(pt);
       declare(mut ck, pr.name, pt, pr.is_mut);
-      pi = pi + 1;
     }
     // 11a-r2's nested-demand reach: a closure body never freezes
     // an outer open binding — the capture copies the value at one
@@ -1616,9 +1610,7 @@ fn field_ts_ty(mut ck: Ck, e: Node, name: string, args: []Ty, ts: TypeSym) -> Ty
         gi = gi + 1;
       }
     }
-    let mut i: usize = 0;
-    while i < ts.decl.fields.len() {
-      let f = ts.decl.fields.get(i).get();
+    for f in ts.decl.fields.items() {
       if f.name == e.name {
         // §29: reading (or storing through) a package-private
         // field outside the declaring package tree refuses
@@ -1631,7 +1623,6 @@ fn field_ts_ty(mut ck: Ck, e: Node, name: string, args: []Ty, ts: TypeSym) -> Ty
         }
         return f.ty;
       }
-      i = i + 1;
     }
     bail(mut ck, "'" + name + "' has no field '" + e.name + "'");
     return Ty.Err;

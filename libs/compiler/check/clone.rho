@@ -179,9 +179,7 @@ pub fn clone_mono_node(n: Node, names: Vec[string], tys: []Ty) -> Node {
     Option.None => {},
   }
   // vectors copy per element (params substitute their types)
-  let mut gi: usize = 0;
-  while gi < n.gparams.len() {
-    let g = n.gparams.get(gi).get();
+  for g in n.gparams.items() {
     let mut bnd: Vec[string] = Vec.default();
     let mut bi: usize = 0;
     while bi < g.bounds.len() {
@@ -190,11 +188,8 @@ pub fn clone_mono_node(n: Node, names: Vec[string], tys: []Ty) -> Node {
     }
     let gq = GParam { name: g.name, bounds: bnd };
     m.gparams.push(gq);
-    gi = gi + 1;
   }
-  let mut pi: usize = 0;
-  while pi < n.params.len() {
-    let pr = n.params.get(pi).get();
+  for pr in n.params.items() {
     let mut q = Param { name: pr.name, ty: Option.None, is_mut: pr.is_mut, variadic: pr.variadic };
     match pr.ty {
       Option.Some(t) => {
@@ -203,18 +198,12 @@ pub fn clone_mono_node(n: Node, names: Vec[string], tys: []Ty) -> Node {
       Option.None => {},
     }
     m.params.push(q);
-    pi = pi + 1;
   }
-  let mut fi: usize = 0;
-  while fi < n.fields.len() {
-    let fl = n.fields.get(fi).get();
+  for fl in n.fields.items() {
     let fq = Field { name: fl.name, ty: ty_gsub(fl.ty, names, tys), line: 0, is_pub: fl.is_pub };
     m.fields.push(fq);
-    fi = fi + 1;
   }
-  let mut vi: usize = 0;
-  while vi < n.variants.len() {
-    let vd = n.variants.get(vi).get();
+  for vd in n.variants.items() {
     let mut tt: Vec[Ty] = Vec.default();
     let mut tk: usize = 0;
     while tk < vd.tuple_tys.len() {
@@ -231,7 +220,6 @@ pub fn clone_mono_node(n: Node, names: Vec[string], tys: []Ty) -> Node {
     }
     let vq = VariantDef { name: vd.name, form: vd.form, tuple_tys: tt, fields: fs, line: 0 };
     m.variants.push(vq);
-    vi = vi + 1;
   }
   let mut mi: usize = 0;
   while mi < n.members.len() {
@@ -318,9 +306,7 @@ pub fn clone_default_member(mem: Node, target: string, self_ty: Ty) -> Node {
   cl.name = mem.name;
   cl.owner = target;
   cl.is_pub = mem.is_pub;
-  let mut gi: usize = 0;
-  while gi < mem.gparams.len() {
-    let g = mem.gparams.get(gi).get();
+  for g in mem.gparams.items() {
     let mut bnd: Vec[string] = Vec.default();
     let mut bi: usize = 0;
     while bi < g.bounds.len() {
@@ -329,11 +315,8 @@ pub fn clone_default_member(mem: Node, target: string, self_ty: Ty) -> Node {
     }
     let gq = GParam { name: g.name, bounds: bnd };
     cl.gparams.push(gq);
-    gi = gi + 1;
   }
-  let mut pi: usize = 0;
-  while pi < mem.params.len() {
-    let pr = mem.params.get(pi).get();
+  for pr in mem.params.items() {
     let mut q = Param { name: pr.name, ty: Option.None, is_mut: pr.is_mut, variadic: pr.variadic };
     match pr.ty {
       Option.Some(t) => {
@@ -342,7 +325,6 @@ pub fn clone_default_member(mem: Node, target: string, self_ty: Ty) -> Node {
       Option.None => {},
     }
     cl.params.push(q);
-    pi = pi + 1;
   }
   match mem.ret {
     Option.Some(r) => {
@@ -564,17 +546,12 @@ pub fn collect_children(n: Node, mut kids: Vec[Node]) {
 // at most one decl per module, so the identity compare is exact —
 // and the walk stays O(decls) scalar compares
 pub fn home_of_fn(ck: Ck, f: Node) -> Module {
-  let mut di: usize = 0;
-  while di < ck.prelude.pf.decls.len() {
-    let d = ck.prelude.pf.decls.get(di).get();
+  for d in ck.prelude.pf.decls.items() {
     if d.name == f.name && d.owner == f.owner && d.span.off == f.span.off {
       return ck.prelude;
     }
-    di = di + 1;
   }
-  let mut mi: usize = 0;
-  while mi < ck.g.modules.len() {
-    let m = ck.g.modules.get(mi).get();
+  for m in ck.g.modules.items() {
     let mut dj: usize = 0;
     while dj < m.pf.decls.len() {
       let d2 = m.pf.decls.get(dj).get();
@@ -583,7 +560,6 @@ pub fn home_of_fn(ck: Ck, f: Node) -> Module {
       }
       dj = dj + 1;
     }
-    mi = mi + 1;
   }
   return ck.g.root;
 }

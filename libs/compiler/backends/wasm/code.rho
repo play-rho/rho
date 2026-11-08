@@ -487,15 +487,12 @@ pub fn resolve_targets(code: Vec[WInstr]) {
           if ob.else_pc > 0 {
             code.get(ob.else_pc as usize).get().t1 = after as i32;
           }
-          let mut i: usize = 0;
-          while i < ob.brs.len() {
-            let brpc = ob.brs.get(i).get();
+          for brpc in ob.brs.items() {
             if ob.is_loop {
               code.get(brpc as usize).get().t1 = ob.open_pc;
             } else {
               code.get(brpc as usize).get().t1 = after as i32;
             }
-            i = i + 1;
           }
         }
       },

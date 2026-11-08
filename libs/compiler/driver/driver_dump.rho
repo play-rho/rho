@@ -110,9 +110,7 @@ pub fn dump_tokens(fname: string, src: string) -> string {
     Result.Ok(o) => {
       let mut out = "file " + fname + "\n";
       let toks = o.toks;
-      let mut i: usize = 0;
-      while i < toks.len() {
-        let t = toks.get(i).get();
+      for t in toks.items() {
         if t.kind == TokKind.Ident {
           out = out + "ident " + t.text + "\n";
         } else if t.kind == TokKind.Int {
@@ -129,7 +127,6 @@ pub fn dump_tokens(fname: string, src: string) -> string {
         } else {
           out = out + kind_name(t.kind) + "\n";
         }
-        i = i + 1;
       }
       return out;
     },
@@ -255,15 +252,12 @@ pub fn dump_node(n: Node, d: i32) -> string {
       out = out + " pub";
     }
     out = out + "\n";
-    let mut i: usize = 0;
-    while i < n.fields.len() {
-      let fd = n.fields.get(i).get();
+    for fd in n.fields.items() {
       if fd.is_pub {
         out = out + ind(d + 1) + "field pub " + fd.name + ": " + check.render(fd.ty) + "\n";
       } else {
         out = out + ind(d + 1) + "field " + fd.name + ": " + check.render(fd.ty) + "\n";
       }
-      i = i + 1;
     }
     return out;
   }
@@ -273,9 +267,7 @@ pub fn dump_node(n: Node, d: i32) -> string {
       out = out + " pub";
     }
     out = out + "\n";
-    let mut i: usize = 0;
-    while i < n.variants.len() {
-      let v = n.variants.get(i).get();
+    for v in n.variants.items() {
       out = out + ind(d + 1) + "variant " + v.name + " form=" + format("{}", v.form);
       if v.form == 1 {
         out = out + " (";
@@ -304,7 +296,6 @@ pub fn dump_node(n: Node, d: i32) -> string {
         out = out + "}";
       }
       out = out + "\n";
-      i = i + 1;
     }
     return out;
   }
@@ -1306,9 +1297,7 @@ pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
     if n.owner != "" {
       match check.lookup_type(ck, ck.cur_mod, n.owner) {
         Option.Some(ots) => {
-          let mut gi: usize = 0;
-          while gi < ots.decl.gparams.len() {
-            let og = ots.decl.gparams.get(gi).get();
+          for og in ots.decl.gparams.items() {
             let mut clash = false;
             let mut hj: usize = 0;
             while hj < n.gparams.len() {
@@ -1320,7 +1309,6 @@ pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
             if !clash {
               gnames.push(og.name);
             }
-            gi = gi + 1;
           }
         },
         Option.None => {},

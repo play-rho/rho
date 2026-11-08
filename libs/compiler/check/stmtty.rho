@@ -722,9 +722,7 @@ pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
     // the abstract check; the clone re-checks at concrete types
     match lookup_type(ck, ck.cur_mod, f.owner) {
       Option.Some(ots2) => {
-        let mut oi: usize = 0;
-        while oi < ots2.decl.gparams.len() {
-          let og = ots2.decl.gparams.get(oi).get();
+        for og in ots2.decl.gparams.items() {
           // an impl's own grafted generics shadow the owner's
           let mut clash = false;
           let mut ci2: usize = 0;
@@ -738,15 +736,12 @@ pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
             gnames.push(og.name);
             ck.cur_gps.push(og);
           }
-          oi = oi + 1;
         }
       },
       Option.None => {},
     }
   }
-  let mut i: usize = 0;
-  while i < f.params.len() {
-    let pr = f.params.get(i).get();
+  for pr in f.params.items() {
     let mut t = Ty.Err;
     match pr.ty {
       Option.Some(a) => {
@@ -772,7 +767,6 @@ pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
       t = Ty.Slice(make([]Ty, 1, t));
     }
     declare(mut ck, pr.name, t, pr.is_mut);
-    i = i + 1;
   }
   let mut ret_t = Ty.Unit;
   match f.ret {
@@ -799,9 +793,7 @@ pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
   }
   // mut params are handles-only (struct references, slices,
   // strings — §1.1); enum owners take no mut self
-  let mut pi: usize = 0;
-  while pi < f.params.len() {
-    let pr = f.params.get(pi).get();
+  for pr in f.params.items() {
     if pr.is_mut {
       match pr.ty {
         Option.Some(t) => {
@@ -836,7 +828,6 @@ pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
         Option.None => {},
       }
     }
-    pi = pi + 1;
   }
   if f.owner != "" {
     match lookup_type(ck, ck.cur_mod, f.owner) {
