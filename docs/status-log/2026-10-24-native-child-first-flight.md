@@ -843,3 +843,53 @@ emission-inert for the mac/wasm roads); fmt fixpoint on every
 touched file; INC_VTAG re-keyed twice
 (7486593871184089734 → 11155841088590320796 →
 11356778297134423988 — the std.fs fmt fix rode between).
+
+
+### Session 139e (2026-11-09, cont.): THE ELF ENV/ARGS SEATS — the fuel lever goes linux-wide, the _start stack walked into the bss
+
+The env/args family closes tree-wide: every native road now
+answers the REAL process. THE CAPTURE: linux enters _start with
+NO register ABI — argc at [sp], argv at [sp+8..], envp past
+argv's NULL — so the ELF heads themselves walk the block when
+the module reads the family (the rt names carry the want; no
+signature change, the driver's wants threading untouched). The
+cells ride the bss head band: envp at 0x604070 / argv at
+0x604078 (under the nalloc cell at 16512 and the statics at
+16520; the 64MiB demand-zero bss exists whenever any k.* rides,
+kcalls' own law). THE LEAVES: k.env_sizes/env_get/arg_sizes/
+arg_get on both ISAs (rt_amd64_os/rt_arm64_os + both pt
+dispatchers) — the absolute-cell twins of the mac leaves; the
+args arrive on i32 lanes whose upper halves carry spill garbage,
+so the folds read the 32-bit registers (mov r8d,edi / mov w5,w0
+— the mac seat's UXTW lesson, live on both roads). FOUR flight
+finds: (1) THE SP-SEAT LAW — in shifted-register ADD, X31 reads
+XZR on BOTH operands; SP seats only as the immediate form's Rn
+(mov x10,sp IS add x10,sp,#0) — the draft's reg-form add left
+envp a small integer and the first environ() walk faulted on
+it; (2) THE CALL-FRAME LAW — the amd64 head ENTERS through a
+call (the exit tail sits between) and x86's call PUSHES the
+return address: the block reads one slot up ([rsp+8]=argc,
+[rsp+16]=argv, envp at [rsp+8*(argc+3)]) — the arm64 twin needs
+no shift, BL parks the link in x30 and never touches sp; (3)
+THE LABEL-NAMESPACE LAW — one Asm builder emits the whole rt
+band, so twin leaves sharing label names resolve each other's
+branches (the arm64 pair survived only by isomorphism's
+accident); every leaf's labels now carry its own prefix; (4)
+the count store's REX must carry BOTH R and B (45 89 18 — the
+draft's 0x44 dropped B and stored to RAX's slot), and the get
+loop's BUF CURSOR must advance (add r9,rdx — the draft never
+moved it and every entry overwrote the buffer's head; the
+per-entry markers read the last name first and the tails of the
+overwritten ones behind it). The live proof under docker, both
+ISAs: 'env -i' prints the shim's own line, 'env -i
+RHO_FUEL=68719476736' prints 'n=1 fuel=68719476736' — the
+operator's lever LIVE on the linux roads; './prog a b c' answers
+'n=4 last=c' with argv[0] the full program name (the diagnostic
+markers printed every entry whole). GATE legs 2p/2q grow the
+docker ELF rows (SKIP when docker is away, 2l's own law).
+Witnesses: all six exec oracles green under docker on both ISAs;
+battery v6 whole; suite 511/511; the canary BYTE-IDENTICAL; fmt
+fixpoint on every touched file; INC_VTAG re-keyed
+(11356778297134423988 -> 2616177075585244751). env, args, and
+read_dir now answer on every road the compiler ships; the
+child's re-flight is the acceptance.

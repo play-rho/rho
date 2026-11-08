@@ -332,6 +332,30 @@ LV=$( printf 'x%.0s' $(seq 1 4096) )
 got3=$( cap 30 env -i "LONG=$LV" "EMPTY=" RHO_FUEL=7 "$FST/tests/ir/native113.mac-arm64" 2>/dev/null )
 [ "$got3" = "n=3 fuel=7" ] \
     || { rm -rf "$FST"; fail "envseat edge drift: '$got3'"; }
+# THE ELF TWINS' LIVE SEAT (the head's own capture — the _start
+# stack block walked into the bss cells): the same env -i pair
+# under docker; a missing docker or image is a SKIP (2l's own law)
+if command -v docker >/dev/null 2>&1 \
+   && docker image inspect docker.m.daocloud.io/library/alpine:3.20 >/dev/null 2>&1; then
+    chmod +x "$FST/tests/ir/native113.arm64" "$FST/tests/ir/native113.amd64"
+    for pair in linux/arm64:arm64 linux/amd64:amd64; do
+        plat=${pair%%:*}
+        isa=${pair##*:}
+        got4=$( cap 55 docker run --rm --platform "$plat" -v "$FST:/probe" \
+                docker.m.daocloud.io/library/alpine:3.20 \
+                sh -c "env -i /probe/tests/ir/native113.$isa" 2>/dev/null )
+        [ "$got4" = "n=0 fuel=none" ] \
+            || { rm -rf "$FST"; fail "envseat ELF empty drift ($isa): '$got4'"; }
+        got5=$( cap 55 docker run --rm --platform "$plat" -v "$FST:/probe" \
+                docker.m.daocloud.io/library/alpine:3.20 \
+                sh -c "env -i RHO_FUEL=68719476736 /probe/tests/ir/native113.$isa" 2>/dev/null )
+        [ "$got5" = "n=1 fuel=68719476736" ] \
+            || { rm -rf "$FST"; fail "envseat ELF fuel drift ($isa): '$got5'"; }
+    done
+    echo "  the ELF twins answer the env oracles under docker (the fuel lever linux-wide)"
+else
+    echo "  (docker unavailable — the ELF env rows SKIP, 2l's own law)"
+fi
 rm -rf "$FST"
 
 # ---- 2q: the args seat E2E (the argv twin riding the env capture) ----------------------
@@ -367,6 +391,24 @@ case "$got2" in
     n=1\ last=*mac-arm64) ;;
     *) { rm -rf "$FST"; fail "argsseat argv0 drift: '$got2'"; } ;;
 esac
+# THE ELF TWINS' LIVE SEAT: './prog a b c' answers the same
+# 'n=4 last=c' under docker (the head's stack-block capture)
+if command -v docker >/dev/null 2>&1 \
+   && docker image inspect docker.m.daocloud.io/library/alpine:3.20 >/dev/null 2>&1; then
+    chmod +x "$FST/tests/ir/native114.arm64" "$FST/tests/ir/native114.amd64"
+    for pair in linux/arm64:arm64 linux/amd64:amd64; do
+        plat=${pair%%:*}
+        isa=${pair##*:}
+        got3=$( cap 55 docker run --rm --platform "$plat" -v "$FST:/probe" \
+                docker.m.daocloud.io/library/alpine:3.20 \
+                sh -c "/probe/tests/ir/native114.$isa a b c" 2>/dev/null )
+        [ "$got3" = "n=4 last=c" ] \
+            || { rm -rf "$FST"; fail "argsseat ELF drift ($isa): '$got3'"; }
+    done
+    echo "  the ELF twins answer the argv oracle under docker"
+else
+    echo "  (docker unavailable — the ELF argv rows SKIP, 2l's own law)"
+fi
 rm -rf "$FST"
 
 # ---- 2l: the native readdir seat E2E (session 136) ---------------------------------------

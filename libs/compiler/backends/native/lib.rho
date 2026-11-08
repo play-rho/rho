@@ -647,6 +647,62 @@ pub fn isel_module_rt_wpg_amd64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
     }
   };
   let mut a = Asm.new();
+  // THE NATIVE ENV SEAT's ELF capture (the RHO_FUEL lever's
+  // linux lane): linux enters _start with NO register ABI —
+  // argc at [rsp], argv at [rsp+8..], envp right past argv's
+  // NULL — so the head itself walks the block when the module
+  // reads the env/args family (the rt names carry the want; the
+  // sigaction install below would clobber the scratch first).
+  // The cells ride the bss head band PAST nothing and BELOW
+  // everything: envp at 0x604070 / argv at 0x604078 (bss+16496
+  // / +16504 — under the nalloc cell at 16512, under the
+  // statics at 16520; the 64MiB demand-zero bss exists whenever
+  // any k.* rides — kcalls' own law). Clang-pinned words
+  {
+    let mut we: usize = 0;
+    let mut wants_env = false;
+    while we < rt.len() {
+      let rn = rt.get(we).get();
+      if rn == "k.env_sizes" || rn == "k.env_get" || rn == "k.arg_sizes" || rn == "k.arg_get" {
+        wants_env = true;
+      }
+      we = we + 1;
+    }
+    if wants_env {
+      // THE CALL-FRAME LAW: the amd64 head ENTERS through a call
+      // (the exit tail sits between), and x86's call PUSHES the
+      // return address — [rsp] names it, not argc. The block
+      // reads one slot up: argc at [rsp+8] (4C 8B 54 24 08),
+      // argv at [rsp+16] (4C 8D 5C 24 10), envp at
+      // [rsp+8*(argc+3)] (4E 8D 54 D4 18). The arm64 twin needs
+      // no shift — BL parks the link in x30 and never touches sp
+      a.emit8(76);
+      a.emit8(139);
+      a.emit8(84);
+      a.emit8(36);
+      a.emit8(8);
+      a.emit8(76);
+      a.emit8(141);
+      a.emit8(92);
+      a.emit8(36);
+      a.emit8(16);
+      a.emit8(78);
+      a.emit8(141);
+      a.emit8(84);
+      a.emit8(212);
+      a.emit8(24);
+      // movabs rax,0x604078 (the argv cell); mov [rax],r11
+      mn_movabs(mut a, 0, 6307960);
+      a.emit8(76);
+      a.emit8(137);
+      a.emit8(24);
+      // movabs rax,0x604070 (the envp cell); mov [rax],r10
+      mn_movabs(mut a, 0, 6307952);
+      a.emit8(76);
+      a.emit8(137);
+      a.emit8(16);
+    }
+  };
   // N1.d1: install the trap-seat handler — SIGILL(4), the ud2
   // seat (the amd64 road is linux-only). The act struct (the
   // kernel's asm-generic sigaction): handler@0, flags@8 =
@@ -971,7 +1027,7 @@ pub fn isel_module_rt_wpx_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
       i = i + 1;
     }
   };
-  match isel_par_head_arm64(funcs, walkers, mac, vpool, gcells) {
+  match isel_par_head_arm64(funcs, rt, walkers, mac, vpool, gcells) {
     Result.Err(eh) => {
       return Result.Err(eh);
     },
@@ -1032,8 +1088,47 @@ pub fn isel_module_rt_wpx_arm64_sd(funcs: Vec[IrFunc], rt: Vec[string], walkers:
 // the entry branch to the first fn. EXTRACTED VERBATIM from
 // isel_module_rt_wpx_arm64 (the pure-seam law: bytes-neutral,
 // pinned by the artifact diff).
-pub fn isel_par_head_arm64(funcs: Vec[IrFunc], walkers: Vec[WalkerSlot], mac: i32, vpool: []u8, gcells: Vec[GCell]) -> Result[Asm, string] {
+pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], mac: i32, vpool: []u8, gcells: Vec[GCell]) -> Result[Asm, string] {
   let mut a = Asm.new();
+  // THE NATIVE ENV SEAT's ELF capture (the arm64 twin — the
+  // stack block's shape is ISA-independent; LINUX ONLY, this
+  // head serves both lanes and the darwin lane keeps its own
+  // x27-stub capture): envp parks at the bss cell 0x604070,
+  // argv at 0x604078 (the amd64 row's own band; the 64MiB bss
+  // exists whenever any k.* rides, kcalls' own law)
+  {
+    let mut we: usize = 0;
+    let mut wants_env = false;
+    while we < rt.len() {
+      let rn = rt.get(we).get();
+      if rn == "k.env_sizes" || rn == "k.env_get" || rn == "k.arg_sizes" || rn == "k.arg_get" {
+        wants_env = true;
+      }
+      we = we + 1;
+    }
+    if wants_env && mac == 0 {
+      // x9 = argc; x10 = envp = sp + 8*(argc+2); x11 = argv
+      mn_ldr_x_imm(mut a, 9, 31, 0);
+      mn_add_imm(mut a, 9, 9, 2);
+      mn_lsl_x_imm(mut a, 9, 9, 3);
+      // THE SP-LANE LAW: in shifted-register ADD, X31 reads XZR
+      // on BOTH operands — SP seats only as the immediate form's
+      // Rn (mov x10,sp IS add x10,sp,#0). The draft's reg-form
+      // adds left envp a small integer and the first environ()
+      // walk faulted on it
+      mn_add_imm(mut a, 10, 31, 0);
+      mn_add_rr(mut a, 10, 10, 9);
+      mn_add_imm(mut a, 11, 31, 8);
+      // the argv cell 0x604078: movz/movk the low word 16504
+      mn_movz(mut a, 9, 16504);
+      mn_movk16(mut a, 9, 96);
+      mn_str_x(mut a, 11, 9);
+      // the envp cell 0x604070: low word 16496
+      mn_movz(mut a, 9, 16496);
+      mn_movk16(mut a, 9, 96);
+      mn_str_x(mut a, 10, 9);
+    }
+  };
   // N1.d1 (PANIC BACKTRACE): install the trap-seat handler —
   // SIGILL(4) + SIGTRAP(5) ride the sigaction seat (k.sigaction,
   // the NATRUN arc's own pattern). The act struct builds on the

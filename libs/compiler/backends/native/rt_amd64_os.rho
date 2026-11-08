@@ -851,3 +851,231 @@ pub fn emit_getdents_amd64(mut a: Asm) {
   a.emit32le(4104);
   mn_ret(mut a);
 }
+// ---- THE NATIVE ENV SEAT's ELF leaves (the linux twins, the
+// RHO_FUEL lever's lane) ----
+// The cells: envp at 0x604070 / argv at 0x604078 (the head's
+// own capture band — under the nalloc cell at 16512 and the
+// statics at 16520; the 64MiB demand-zero bss exists whenever
+// any k.* rides, kcalls' own law). The protocol is the preview1
+// twin's, the same one the mac leaves serve: sizes writes
+// (count, bytes) at the two absolute addresses; get writes the
+// u32 offset lane per entry and copies the NUL-terminated
+// strings — std.process's raw_list walks the buf NUL-separated.
+// LEAVES, no callee-saved register touched; the kernel's
+// negative words never ride here (the cells are program state)
+pub fn emit_envf_sizes_amd64(mut a: Asm, cell: i64, pfx: string) {
+  // r8 = &count, r9 = &bytes — through the 32-BIT MOVs (41 89 F8
+  // / 41 89 F1, zero-extending): the args arrive on i32 lanes
+  // whose upper halves may carry spill garbage (the mac seat's
+  // own lesson, live again on this road)
+  a.emit8(65);
+  a.emit8(137);
+  a.emit8(248);
+  a.emit8(65);
+  a.emit8(137);
+  a.emit8(241);
+  // r10 = [cell]
+  mn_movabs(mut a, 10, cell);
+  a.emit8(77);
+  a.emit8(139);
+  a.emit8(18);
+  // test r10,r10 (4D 85 D2); jz zero — 0F 84 rel32
+  a.emit8(77);
+  a.emit8(133);
+  a.emit8(210);
+  a.emit8(15);
+  a.emit8(132);
+  a.rel32(pfx + "sz_zero", 0);
+  // r11 = i (45 31 DB); rcx = bytes (31 C9)
+  a.emit8(69);
+  a.emit8(49);
+  a.emit8(219);
+  a.emit8(49);
+  a.emit8(201);
+  a.label(pfx + "sz_loop");
+  // rax = [r10+r11*8] (4B 8B 04 DA); test; jz done
+  a.emit8(75);
+  a.emit8(139);
+  a.emit8(4);
+  a.emit8(218);
+  a.emit8(72);
+  a.emit8(133);
+  a.emit8(192);
+  a.emit8(15);
+  a.emit8(132);
+  a.rel32(pfx + "sz_done", 0);
+  // strlen: rdx = 0 (31 D2); loop cmp byte [rax+rdx],0 (80 3C 10
+  // 00); je out; inc rdx (48 FF C2); jmp
+  a.emit8(49);
+  a.emit8(210);
+  a.label(pfx + "sz_len");
+  a.emit8(128);
+  a.emit8(60);
+  a.emit8(16);
+  a.emit8(0);
+  a.emit8(15);
+  a.emit8(132);
+  a.rel32(pfx + "sz_next", 0);
+  a.emit8(72);
+  a.emit8(255);
+  a.emit8(194);
+  a.emit8(233);
+  a.rel32(pfx + "sz_len", 0);
+  a.label(pfx + "sz_next");
+  // rcx += rdx+1 (48 01 D1 + 48 FF C1); r11++ (49 FF C3); jmp loop
+  a.emit8(72);
+  a.emit8(1);
+  a.emit8(209);
+  a.emit8(72);
+  a.emit8(255);
+  a.emit8(193);
+  a.emit8(73);
+  a.emit8(255);
+  a.emit8(195);
+  a.emit8(233);
+  a.rel32(pfx + "sz_loop", 0);
+  a.label(pfx + "sz_done");
+  // [r8] = r11d (45 89 18 — REX 0x45 carries BOTH R and B; the
+  // draft's 0x44 dropped B and the store landed on RAX's slot,
+  // the crash the markers pinned to args() itself); [r9] =
+  // ecx (41 89 09); xor eax; ret
+  a.emit8(69);
+  a.emit8(137);
+  a.emit8(24);
+  a.emit8(65);
+  a.emit8(137);
+  a.emit8(9);
+  a.emit8(49);
+  a.emit8(192);
+  mn_ret(mut a);
+  a.label(pfx + "sz_zero");
+  // mov dword [r8],0 (41 C7 00 00000000); mov dword [r9],0
+  a.emit8(65);
+  a.emit8(199);
+  a.emit8(0);
+  a.emit32le(0);
+  a.emit8(65);
+  a.emit8(199);
+  a.emit8(1);
+  a.emit32le(0);
+  a.emit8(49);
+  a.emit8(192);
+  mn_ret(mut a);
+}
+pub fn emit_env_sizes_amd64(mut a: Asm) {
+  emit_envf_sizes_amd64(mut a, 6307952, "env_sz_");
+}
+pub fn emit_arg_sizes_amd64(mut a: Asm) {
+  emit_envf_sizes_amd64(mut a, 6307960, "arg_sz_");
+}
+// k.env_get(rdi = the ptrs array, rsi = the buf) / the arg twin:
+// per entry the running u32 offset lands at the ptrs slot and
+// the string copies NUL-inclusive; the ptrs slot and the buf
+// pointer both RUN (r8 = ptrs, r9 = buf, r10 = [cell], r11 = i,
+// rcx = the running offset, rdx = the byte index, rax/rdi
+// scratch — rdi carries each entry's pointer)
+pub fn emit_envf_get_amd64(mut a: Asm, cell: i64, pfx: string) {
+  // r8 = the ptrs array, r9 = the buf — the zero-extending 32-bit
+  // MOVs (the i32-lane law)
+  a.emit8(65);
+  a.emit8(137);
+  a.emit8(248);
+  a.emit8(65);
+  a.emit8(137);
+  a.emit8(241);
+  mn_movabs(mut a, 10, cell);
+  a.emit8(77);
+  a.emit8(139);
+  a.emit8(18);
+  a.emit8(77);
+  a.emit8(133);
+  a.emit8(210);
+  a.emit8(15);
+  a.emit8(132);
+  a.rel32(pfx + "gv_none", 0);
+  // r11 = 0; rcx = 0
+  a.emit8(69);
+  a.emit8(49);
+  a.emit8(219);
+  a.emit8(49);
+  a.emit8(201);
+  a.label(pfx + "gv_loop");
+  // rdi = [r10+r11*8] (4B 8B 3C DA); test rdi,rdi; jz done
+  a.emit8(75);
+  a.emit8(139);
+  a.emit8(60);
+  a.emit8(218);
+  // test rdi,rdi = 48 85 FF (the draft's F8 named RM=RAX — the
+  // terminator test then ANDed two live registers and the walk
+  // ran past the array's end)
+  a.emit8(72);
+  a.emit8(133);
+  a.emit8(255);
+  a.emit8(15);
+  a.emit8(132);
+  a.rel32(pfx + "gv_done", 0);
+  // [r8] = ecx (41 89 08); r8 += 4 (49 83 C0 04); rdx = 0
+  a.emit8(65);
+  a.emit8(137);
+  a.emit8(8);
+  a.emit8(73);
+  a.emit8(131);
+  a.emit8(192);
+  a.emit8(4);
+  a.emit8(49);
+  a.emit8(210);
+  a.label(pfx + "gv_cpy");
+  // al = [rdi+rdx] (8A 04 17); [r9+rdx] = al (41 88 04 11 — the
+  // REX.B is load-bearing: r9 seats only under it; the first
+  // draft's bare 88 0C 11 decoded a different base); inc rdx;
+  // test al,al (84 C0); jnz cpy rides the REL32 form (0F 85 —
+  // the builder resolves backward labels; no hand-counted rel8)
+  a.emit8(138);
+  a.emit8(4);
+  a.emit8(23);
+  a.emit8(65);
+  a.emit8(136);
+  a.emit8(4);
+  a.emit8(17);
+  a.emit8(72);
+  a.emit8(255);
+  a.emit8(194);
+  a.emit8(132);
+  a.emit8(192);
+  a.emit8(15);
+  a.emit8(133);
+  a.rel32(pfx + "gv_cpy", 0);
+  // add r9, rdx (49 01 D1 — THE BUF CURSOR'S ADVANCE: the draft
+  // never moved r9 and every entry overwrote the buffer's head;
+  // the markers read the last name first and the tails of the
+  // overwritten ones behind it)
+  a.emit8(73);
+  a.emit8(1);
+  a.emit8(209);
+  a.emit8(72);
+  a.emit8(1);
+  a.emit8(209);
+  a.emit8(72);
+  a.emit8(255);
+  a.emit8(193);
+  a.emit8(73);
+  a.emit8(255);
+  a.emit8(195);
+  a.emit8(233);
+  a.rel32(pfx + "gv_loop", 0);
+  a.label(pfx + "gv_done");
+  // xor eax; ret
+  a.emit8(49);
+  a.emit8(192);
+  mn_ret(mut a);
+  a.label(pfx + "gv_none");
+  a.emit8(49);
+  a.emit8(192);
+  mn_ret(mut a);
+}
+pub fn emit_env_get_amd64(mut a: Asm) {
+  emit_envf_get_amd64(mut a, 6307952, "env_gv_");
+}
+pub fn emit_arg_get_amd64(mut a: Asm) {
+  emit_envf_get_amd64(mut a, 6307960, "arg_gv_");
+}

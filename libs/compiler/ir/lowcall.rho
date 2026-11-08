@@ -1388,12 +1388,14 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
   // 3) seats all four anchors at the kernel — k.env_sizes/
   // k.env_get read THE ENVP CELL ([x27+0x7EFFFF8]), k.arg_sizes/
   // k.arg_get THE ARGV CELL ([x27+0x7EFFFF0]), both written by
-  // the entry stub's one capture; the ELF roads keep the empty
-  // shim whole (the block below — the refusal-by-value law,
-  // their live seat rides the pending linux box)
+  // the entry stub's one capture; the ELF twins seat the same
+  // call names — the head itself walks the _start stack block
+  // into the bss cells (envp 0x604070 / argv 0x604078), the
+  // leaves are the absolute-cell twins; every native road
+  // answers the REAL process now
   if name == "native_env_sizes" || name == "native_env_get" || name == "native_arg_sizes" || name == "native_arg_get" {
     if lw.native {
-      if lw.ck.road == 3 && e.args.len() == 2 {
+      if (lw.ck.road == 3 || lw.ck.road == 1 || lw.ck.road == 2) && e.args.len() == 2 {
         let eva0 = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(Ty.I32));
         if lw.err != "" || lw.dead {
           return Val.I64(0);

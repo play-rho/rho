@@ -18,6 +18,7 @@ use mn.mn_movz;
 use mn.mn_svc;
 use mn.mn_ret64;
 use mn.mn_str_w;
+use mn.mn_ldr_x_lsl3;
 use mn.mn_str_w_imm;
 use mn.mn_ldrh_imm;
 use mn.mn_ldrb_imm;
@@ -791,4 +792,100 @@ pub fn emit_getdents_arm64(mut a: Asm) {
   a.label("rt_gdl_e");
   mn_mov_x(mut a, 0, 10);
   mn_ret64(mut a);
+}
+// ---- THE NATIVE ENV SEAT's ELF leaves (the arm64 twins) ----
+// The cells: envp at 0x604070 / argv at 0x604078 (the head's
+// own capture band). Same protocol as the mac leaves, but the
+// cells load as ABSOLUTE addresses (no x27 window on this road)
+// and the two args are the absolute cell addresses the caller
+// passes plain. LEAVES: x0..x6, x9..x14 scratch
+pub fn emit_envf_sizes_arm64(mut a: Asm, cell_lo: i32, pfx: string) {
+  // x5 = &count, x6 = &bytes — the 32-bit MOVs zero-extend (2A00
+  // 03E5 / 2A01 03E6, pinned): the args arrive on i32 lanes that
+  // may carry spill garbage above the half (the mac seat's own
+  // lesson, live again on this road)
+  // 0x2A0003E5
+  a.emit32le(704644069 as u32);
+  // 0x2A0103E6
+  a.emit32le(704709606 as u32);
+  // x9 = the cell (movz/movk the absolute 0x6040xx)
+  mn_movz(mut a, 9, cell_lo);
+  mn_movk16(mut a, 9, 96);
+  mn_ldr_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, pfx + "sz_zero");
+  mn_movz(mut a, 11, 0);
+  mn_movz(mut a, 12, 0);
+  a.label(pfx + "sz_loop");
+  mn_ldr_x_lsl3(mut a, 13, 10, 11);
+  mn_cbz(mut a, 13, pfx + "sz_done");
+  mn_movz(mut a, 14, 0);
+  a.label(pfx + "sz_len");
+  mn_ldrb_idx(mut a, 0, 13, 14);
+  mn_cbz(mut a, 0, pfx + "sz_next");
+  mn_add_imm(mut a, 14, 14, 1);
+  mn_b(mut a, pfx + "sz_len");
+  a.label(pfx + "sz_next");
+  mn_add_imm(mut a, 12, 12, 1);
+  mn_add_rr(mut a, 12, 12, 14);
+  mn_add_imm(mut a, 11, 11, 1);
+  mn_b(mut a, pfx + "sz_loop");
+  a.label(pfx + "sz_done");
+  mn_str_w(mut a, 11, 5);
+  mn_str_w(mut a, 12, 6);
+  mn_movz(mut a, 0, 0);
+  mn_ret64(mut a);
+  a.label(pfx + "sz_zero");
+  mn_str_w(mut a, 31, 5);
+  mn_str_w(mut a, 31, 6);
+  mn_movz(mut a, 0, 0);
+  mn_ret64(mut a);
+}
+pub fn emit_env_sizes_arm64(mut a: Asm) {
+  emit_envf_sizes_arm64(mut a, 16496, "env_sz_");
+}
+pub fn emit_arg_sizes_arm64(mut a: Asm) {
+  emit_envf_sizes_arm64(mut a, 16504, "arg_sz_");
+}
+pub fn emit_envf_get_arm64(mut a: Asm, cell_lo: i32, pfx: string) {
+  // x5 = the running ptrs slot, x6 = the running buf pointer —
+  // the zero-extending 32-bit MOVs (the i32-lane law)
+  // 0x2A0003E5
+  a.emit32le(704644069 as u32);
+  // 0x2A0103E6
+  a.emit32le(704709606 as u32);
+  mn_movz(mut a, 9, cell_lo);
+  mn_movk16(mut a, 9, 96);
+  mn_ldr_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, pfx + "gv_none");
+  mn_movz(mut a, 11, 0);
+  mn_movz(mut a, 12, 0);
+  a.label(pfx + "gv_loop");
+  mn_ldr_x_lsl3(mut a, 13, 10, 11);
+  mn_cbz(mut a, 13, pfx + "gv_done");
+  mn_str_w(mut a, 12, 5);
+  mn_add_imm(mut a, 5, 5, 4);
+  mn_movz(mut a, 14, 0);
+  a.label(pfx + "gv_cpy");
+  // w0 carries the byte — never the bases (the register-carrier
+  // law, the mac seat's own lesson)
+  mn_ldrb_idx(mut a, 0, 13, 14);
+  mn_strb_idx(mut a, 0, 6, 31);
+  mn_add_imm(mut a, 6, 6, 1);
+  mn_add_imm(mut a, 14, 14, 1);
+  mn_cbnz(mut a, 0, pfx + "gv_cpy");
+  mn_add_rr(mut a, 12, 12, 14);
+  mn_add_imm(mut a, 11, 11, 1);
+  mn_b(mut a, pfx + "gv_loop");
+  a.label(pfx + "gv_done");
+  mn_movz(mut a, 0, 0);
+  mn_ret64(mut a);
+  a.label(pfx + "gv_none");
+  mn_movz(mut a, 0, 0);
+  mn_ret64(mut a);
+}
+pub fn emit_env_get_arm64(mut a: Asm) {
+  emit_envf_get_arm64(mut a, 16496, "env_gv_");
+}
+pub fn emit_arg_get_arm64(mut a: Asm) {
+  emit_envf_get_arm64(mut a, 16504, "arg_gv_");
 }
