@@ -25,8 +25,11 @@ def audit(path):
             depth += lines[j].count("{") - lines[j].count("}")
             if j > idx and depth == 0:
                 body = "\n".join(lines[idx + 1 : j])
+                # any assignment TO the index var advances it
+                # (the +1 form, but also binary-search moves like
+                # lo = mid / hi = mid - 1)
                 if not re.search(
-                    re.escape(iv) + r" = " + re.escape(iv) + r" \+ 1", body
+                    re.escape(iv) + r" = [^=]", body
                 ):
                     bad.append((path, idx + 1, l.strip()[:60]))
                 break

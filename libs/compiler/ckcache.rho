@@ -230,9 +230,7 @@ pub fn iface_digest(ck: Ck, m: Module) -> u64 {
         h = r_f(h, "struct");
         h = r_f(h, d.name);
         h = r_gparams(h, d.gparams);
-        let mut fi: usize = 0;
-        while fi < d.fields.len() {
-          let fl = d.fields.get(fi).get();
+        for fl in d.fields.items() {
           h = r_f(h, fl.name);
           h = r_f(h, render(fl.ty));
           if fl.is_pub {
@@ -240,7 +238,6 @@ pub fn iface_digest(ck: Ck, m: Module) -> u64 {
           } else {
             h = r_f(h, "prv");
           }
-          fi = fi + 1;
         }
         h = r_e(h);
       }
@@ -249,9 +246,7 @@ pub fn iface_digest(ck: Ck, m: Module) -> u64 {
         h = r_f(h, "enum");
         h = r_f(h, d.name);
         h = r_gparams(h, d.gparams);
-        let mut vi: usize = 0;
-        while vi < d.variants.len() {
-          let vd = d.variants.get(vi).get();
+        for vd in d.variants.items() {
           h = r_f(h, vd.name);
           h = r_n(h, vd.form as u64);
           h = r_n(h, vd.tuple_tys.len() as u64);
@@ -273,7 +268,6 @@ pub fn iface_digest(ck: Ck, m: Module) -> u64 {
             }
             fi2 = fi2 + 1;
           }
-          vi = vi + 1;
         }
         h = r_e(h);
       }
@@ -282,9 +276,7 @@ pub fn iface_digest(ck: Ck, m: Module) -> u64 {
         h = r_f(h, "trait");
         h = r_f(h, d.name);
         h = r_gparams(h, d.gparams);
-        let mut mi2: usize = 0;
-        while mi2 < d.members.len() {
-          let mm = d.members.get(mi2).get();
+        for mm in d.members.items() {
           if mm.kind == NodeKind.Fn {
             h = r_f(h, "m");
             h = r_sig(h, mm);
@@ -298,7 +290,6 @@ pub fn iface_digest(ck: Ck, m: Module) -> u64 {
               },
             }
           }
-          mi2 = mi2 + 1;
         }
         h = r_e(h);
       }
@@ -328,16 +319,13 @@ pub fn iface_digest(ck: Ck, m: Module) -> u64 {
         h = r_f(h, "d0");
       }
       // the provided-method NAME SET, decl order (deterministic)
-      let mut ki: usize = 0;
-      while ki < d.methods.len() {
-        let mm2 = d.methods.get(ki).get();
+      for mm2 in d.methods.items() {
         match mm2.body {
           Option.Some(_) => {
             h = r_f(h, mm2.name);
           },
           Option.None => {},
         }
-        ki = ki + 1;
       }
       h = r_e(h);
     } else if d.kind == NodeKind.ConstDecl {

@@ -583,9 +583,7 @@ pub fn gi_off_num(off: string) -> u32 {
 // instance's decl lives inside its impl — 'default' under
 // impl[T] Default for Vec[T] is the canonical seat)
 fn find_decl_by_key(m: Module, k: GiKey) -> Option[Node] {
-  let mut di: usize = 0;
-  while di < m.pf.decls.len() {
-    let d = m.pf.decls.get(di).get();
+  for d in m.pf.decls.items() {
     if d.name == k.name && d.owner == k.owner && format("{}", d.span.off) == k.off {
       return Option.Some(d);
     }
@@ -599,7 +597,6 @@ fn find_decl_by_key(m: Module, k: GiKey) -> Option[Node] {
         mi = mi + 1;
       }
     }
-    di = di + 1;
   }
   return Option.None;
 }
@@ -631,34 +628,26 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
   ck.cur_mod = m;
   // (1) the fold delta, put-if-absent in stream order
   {
-    let mut i: usize = 0;
-    while i < rec.folds.len() {
-      let f = rec.folds.get(i).get();
+    for f in rec.folds.items() {
       if !ck.consts.has(f.name) {
         ck.consts.put(f.name, f.val);
       }
-      i = i + 1;
     }
   };
   // (2) the impl index by span seat
   let mut impl_seats: Vec[u32] = Vec.default();
   let mut impls: Vec[Node] = Vec.default();
   {
-    let mut di: usize = 0;
-    while di < m.pf.decls.len() {
-      let d = m.pf.decls.get(di).get();
+    for d in m.pf.decls.items() {
       if d.kind == NodeKind.ImplDecl {
         impl_seats.push(d.span.off);
         impls.push(d);
       }
-      di = di + 1;
     }
   };
   // (3) the materialized members, re-derived from the live trait
   {
-    let mut i: usize = 0;
-    while i < rec.members.len() {
-      let row = rec.members.get(i).get();
+    for row in rec.members.items() {
       let mut d = match ck_find_impl(impl_seats, impls, row.owner) {
         Option.Some(x) => x,
         Option.None => {
@@ -723,14 +712,11 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
         },
         Option.None => {},
       }
-      i = i + 1;
     }
   };
   // (4) the receiver stamps, (5) the grafts, (6) the Self pins
   {
-    let mut i: usize = 0;
-    while i < rec.recv.len() {
-      let row = rec.recv.get(i).get();
+    for row in rec.recv.items() {
       let d = match ck_find_impl(impl_seats, impls, row.owner) {
         Option.Some(x) => x,
         Option.None => {
@@ -760,13 +746,10 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
       u4r.oldty = f.params.get(0).get().ty;
       undo.push(u4r);
       f.params.get(0).get().ty = Option.Some(row.ty);
-      i = i + 1;
     }
   };
   {
-    let mut i: usize = 0;
-    while i < rec.grafts.len() {
-      let row = rec.grafts.get(i).get();
+    for row in rec.grafts.items() {
       let d = match ck_find_impl(impl_seats, impls, row.owner) {
         Option.Some(x) => x,
         Option.None => {
@@ -793,13 +776,10 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
       u3.oldlen = f.gparams.len();
       undo.push(u3);
       f.gparams.push(row.gp);
-      i = i + 1;
     }
   };
   {
-    let mut i: usize = 0;
-    while i < rec.pins.len() {
-      let row = rec.pins.get(i).get();
+    for row in rec.pins.items() {
       let d = match ck_find_impl(impl_seats, impls, row.owner) {
         Option.Some(x) => x,
         Option.None => {
@@ -853,16 +833,13 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
           },
         }
       }
-      i = i + 1;
     }
   };
   // (7) the ginst stream in encounter order — the registry grows
   // exactly as the cold walk grew it
   let mut clones: Vec[Node] = Vec.default();
   {
-    let mut i: usize = 0;
-    while i < rec.ginsts.len() {
-      let g = rec.ginsts.get(i).get();
+    for g in rec.ginsts.items() {
       let k = gi_key_parse(g.key);
       let koff = gi_off_num(k.off);
       // the registry probe (the dedupe law's own shape)
@@ -972,7 +949,6 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
         ck.ginsts.push(GInst { f: fnd, home: hm, targs: g.targs, clone: cl });
         clones.push(cl);
       }
-      i = i + 1;
     }
   };
   // (8) the texprs stamps, by decl name + span seat — the module's
@@ -987,9 +963,7 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
       }
     };
     {
-      let mut di: usize = 0;
-      while di < m.pf.decls.len() {
-        let d = m.pf.decls.get(di).get();
+      for d in m.pf.decls.items() {
         if d.kind == NodeKind.Fn {
           match d.body {
             Option.Some(b) => {
@@ -1019,20 +993,16 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
             Option.None => {},
           }
         }
-        di = di + 1;
       }
     };
     {
-      let mut ci: usize = 0;
-      while ci < clones.len() {
-        let cl = clones.get(ci).get();
+      for cl in clones.items() {
         match cl.body {
           Option.Some(b) => {
             stamp_rows(mut b, rec.nodes, rows_of_decl(rec.nodes, cl.name), mut applied, mut undo);
           },
           Option.None => {},
         }
-        ci = ci + 1;
       }
     };
     {
@@ -1048,17 +1018,12 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
   // (9) the statics and tests rows (home-attributed at the live
   // module; the test's decl located by seat)
   {
-    let mut i: usize = 0;
-    while i < rec.statics.len() {
-      let st = rec.statics.get(i).get();
+    for st in rec.statics.items() {
       ck.statics.push(StaticSym { name: st.name, home: m, ty: st.ty, val: st.val });
-      i = i + 1;
     }
   };
   {
-    let mut i: usize = 0;
-    while i < rec.tests.len() {
-      let ts = rec.tests.get(i).get();
+    for ts in rec.tests.items() {
       let mut found: Option[Node] = Option.None;
       {
         let mut di: usize = 0;
@@ -1078,7 +1043,6 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
           return Result.Err("ck replay: the test decl '" + ts.name + "' is absent in " + m.path);
         },
       }
-      i = i + 1;
     }
   };
   // (10) the module's own warn texts, re-appended verbatim

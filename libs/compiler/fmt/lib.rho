@@ -1342,9 +1342,7 @@ fn f_stmt_inline(mut f: F, n: Node) {
 // a multi-line block: statements one per line, the tail on its own
 // line without a semicolon
 fn f_block(mut f: F, b: Node, depth: i32) {
-  let mut i: usize = 0;
-  while i < b.stmts.len() {
-    let st = b.stmts.get(i).get();
+  for st in b.stmts.items() {
     leading(mut f, span_line(f, st.span), depth + 1);
     put_indent(mut f, depth + 1);
     f_stmt(mut f, st, depth + 1);
@@ -1352,7 +1350,6 @@ fn f_block(mut f: F, b: Node, depth: i32) {
     // continuation line leads the NEXT statement (a trailing form
     // would move on the re-parse and break the fixpoint)
     put(mut f, "\n");
-    i = i + 1;
   }
   match b.tail {
     Option.Some(t) => {
@@ -1611,9 +1608,7 @@ fn f_fn_decl_bare(mut f: F, n: Node, depth: i32, bare: bool) {
 // line at depth 0, comments replayed around them
 pub fn fmt_text(pf: ParsedFile, text: string) -> string {
   let mut f = f_new(text, pf.comments);
-  let mut i: usize = 0;
-  while i < pf.decls.len() {
-    let d = pf.decls.get(i).get();
+  for d in pf.decls.items() {
     let dl = span_line(f, d.span);
     if dl > 0 {
       leading(mut f, dl - 1, 0);
@@ -1891,7 +1886,6 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       f_block(mut f, opt_node(d.body), 0);
       put(mut f, "}\n");
     }
-    i = i + 1;
   }
   // any comments past the last decl
   while f.next < f.comments.len() {

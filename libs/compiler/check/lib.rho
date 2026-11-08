@@ -283,13 +283,10 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   // check is already in the table, so a collision means two
   let mine = impls_of_module(ck, m);
   let mut same_pair = 0;
-  let mut i: usize = 0;
-  while i < mine.len() {
-    let other = mine.get(i).get();
+  for other in mine.items() {
     if other.trait_name == tn && other.target == d.target {
       same_pair = same_pair + 1;
     }
-    i = i + 1;
   }
   if same_pair > 1 {
     bail(mut ck, "a second impl of '" + tn + "' for '" + d.target + "' in one module duplicates every method");
@@ -354,14 +351,11 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
     }
     if tn == "Hash" {
       let imps = impls_of_module(ck, m);
-      let mut hi: usize = 0;
-      while hi < imps.len() {
-        let im = imps.get(hi).get();
+      for im in imps.items() {
         if !im.derived && im.trait_name == "Eq" && im.target == d.target {
           bail(mut ck, "derive Hash beside a hand-written impl Eq refuses — the hand eq retires the default fold; hand-write Hash too");
           return;
         }
-        hi = hi + 1;
       }
     }
     return;
@@ -378,9 +372,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       },
       Option.None => {},
     }
-    let mut dj: usize = 0;
-    while dj < d.methods.len() {
-      let f = d.methods.get(dj).get();
+    for f in d.methods.items() {
       if f.name == "default" {
         let shape_ok = f.params.len() == 0 && f.ret != Option.None && same(f.ret.get(), Ty.SelfT);
         if !shape_ok {
@@ -388,7 +380,6 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
           return;
         }
       }
-      dj = dj + 1;
     }
   }
   // the Clone laws (§26): user aggregates, the sealed shape
@@ -403,9 +394,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       },
       Option.None => {},
     }
-    let mut dj: usize = 0;
-    while dj < d.methods.len() {
-      let f = d.methods.get(dj).get();
+    for f in d.methods.items() {
       if f.name == "clone" {
         let p0 = f.params.get(0).get();
         let shape_ok = f.params.len() == 1 && p0.name == "self" && p0.ty == Option.None && !p0.is_mut && f.ret != Option.None && same(f.ret.get(), Ty.SelfT);
@@ -414,7 +403,6 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
           return;
         }
       }
-      dj = dj + 1;
     }
   }
   // the Drop laws (§24-6): a user struct, concrete in this cut —
@@ -429,9 +417,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       },
       Option.None => {},
     }
-    let mut dj: usize = 0;
-    while dj < d.methods.len() {
-      let f = d.methods.get(dj).get();
+    for f in d.methods.items() {
       if f.name == "drop" {
         let shape_ok = f.params.len() == 1 && f.params.get(0).get().name == "self" && f.params.get(0).get().ty == Option.None && (f.ret == Option.None || same(f.ret.get(), Ty.Unit));
         if !shape_ok {
@@ -439,7 +425,6 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
           return;
         }
       }
-      dj = dj + 1;
     }
   }
   // satisfaction: every body-less member implemented; defaults fill
@@ -457,9 +442,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
         bail(mut ck, "'" + tn + "' takes no trait arguments");
         return;
       }
-      let mut mi: usize = 0;
-      while mi < ts.decl.members.len() {
-        let mem = ts.decl.members.get(mi).get();
+      for mem in ts.decl.members.items() {
         let mut found = false;
         let mut j: usize = 0;
         while j < d.methods.len() {
@@ -472,7 +455,6 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
           bail(mut ck, "the impl is missing '" + mem.name + "'");
           return;
         }
-        mi = mi + 1;
       }
     },
     Option.None => {},
@@ -510,9 +492,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   }
   match lookup_type(ck, m, tn) {
     Option.Some(ts) => {
-      let mut mi: usize = 0;
-      while mi < ts.decl.members.len() {
-        let mem = ts.decl.members.get(mi).get();
+      for mem in ts.decl.members.items() {
         let mut provided = false;
         let mut j: usize = 0;
         while j < d.methods.len() {
@@ -556,7 +536,6 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
             Option.None => {},
           }
         }
-        mi = mi + 1;
       }
     },
     Option.None => {},
@@ -734,9 +713,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
   let warn_base = ck.warns.len();
   fold_consts(mut ck, m);
   fold_statics(mut ck, m);
-  let mut di: usize = 0;
-  while di < m.pf.decls.len() {
-    let d = m.pf.decls.get(di).get();
+  for d in m.pf.decls.items() {
     if d.kind == NodeKind.EnumDecl {
       check_enum_cycles(mut ck, d, m);
     }
@@ -999,7 +976,6 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
       fn_check(mut ck, wrap);
       ck.tests.push(TestSym { name: d.test_name, home: m, decl: d });
     }
-    di = di + 1;
   }
   // the collector's span closes: the module's warn texts splice
   // off the flat stream, and the record moves to ck.recs in
@@ -1015,11 +991,8 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
   return ck;
 }
 pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
-  let mut mi: usize = 0;
-  while mi < ck.g.modules.len() {
-    let m = ck.g.modules.get(mi).get();
+  for m in ck.g.modules.items() {
     ck = check_module(mut ck, m);
-    mi = mi + 1;
   }
   if ck.err != "" {
     // session 58: boot prints every refusal the walk met — the
@@ -1044,9 +1017,7 @@ pub fn check_src_set(src: string, names: Vec[string], vals: Vec[string]) -> Resu
   };
   let mut root = modsys.pseudo_module("<src>");
   root.pf = pf;
-  let mut i: usize = 0;
-  while i < pf.decls.len() {
-    let d = pf.decls.get(i).get();
+  for d in pf.decls.items() {
     let mut key = "";
     if d.kind == NodeKind.Fn || d.kind == NodeKind.StructDecl || d.kind == NodeKind.EnumDecl || d.kind == NodeKind.TraitDecl || d.kind == NodeKind.ConstDecl || d.kind == NodeKind.StaticDecl || d.kind == NodeKind.ExternDecl {
       key = d.name;
@@ -1056,7 +1027,6 @@ pub fn check_src_set(src: string, names: Vec[string], vals: Vec[string]) -> Resu
     if key != "" && !root.items.has(key) {
       root.items.put(key, d);
     }
-    i = i + 1;
   }
   let g = modsys.graph_of(root);
   let mut ck = match check_graph(g) {
@@ -1106,9 +1076,7 @@ pub fn check_src_set(src: string, names: Vec[string], vals: Vec[string]) -> Resu
     si = si + 1;
   }
   fold_consts(mut ck, root);
-  let mut j: usize = 0;
-  while j < root.pf.decls.len() {
-    let d = root.pf.decls.get(j).get();
+  for d in root.pf.decls.items() {
     if d.kind == NodeKind.Fn {
       owner_shadow_refusal(mut ck, d);
       fn_check(mut ck, d);
@@ -1119,7 +1087,6 @@ pub fn check_src_set(src: string, names: Vec[string], vals: Vec[string]) -> Resu
     if d.kind == NodeKind.TraitDecl {
       check_trait_decl(mut ck, d, root);
     }
-    j = j + 1;
   }
   if ck.err != "" {
     // session 58: boot prints every refusal the walk met — the
@@ -1142,9 +1109,7 @@ pub fn check_src(src: string) -> Result[Ck, string] {
   };
   let mut root = modsys.pseudo_module("<src>");
   root.pf = pf;
-  let mut i: usize = 0;
-  while i < pf.decls.len() {
-    let d = pf.decls.get(i).get();
+  for d in pf.decls.items() {
     let mut key = "";
     if d.kind == NodeKind.Fn || d.kind == NodeKind.StructDecl || d.kind == NodeKind.EnumDecl || d.kind == NodeKind.TraitDecl || d.kind == NodeKind.ConstDecl || d.kind == NodeKind.StaticDecl || d.kind == NodeKind.ExternDecl {
       key = d.name;
@@ -1154,7 +1119,6 @@ pub fn check_src(src: string) -> Result[Ck, string] {
     if key != "" && !root.items.has(key) {
       root.items.put(key, d);
     }
-    i = i + 1;
   }
   let g = modsys.graph_of(root);
   let mut ck = match check_graph(g) {
@@ -1165,9 +1129,7 @@ pub fn check_src(src: string) -> Result[Ck, string] {
   };
   ck.cur_mod = root;
   fold_consts(mut ck, root);
-  let mut j: usize = 0;
-  while j < root.pf.decls.len() {
-    let d = root.pf.decls.get(j).get();
+  for d in root.pf.decls.items() {
     if d.kind == NodeKind.Fn {
       owner_shadow_refusal(mut ck, d);
       fn_check(mut ck, d);
@@ -1178,7 +1140,6 @@ pub fn check_src(src: string) -> Result[Ck, string] {
     if d.kind == NodeKind.TraitDecl {
       check_trait_decl(mut ck, d, root);
     }
-    j = j + 1;
   }
   if ck.err != "" {
     // session 58: boot prints every refusal the walk met — the
