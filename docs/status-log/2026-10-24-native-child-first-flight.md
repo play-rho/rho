@@ -960,3 +960,27 @@ every one, and the emission law proven at every scale (std, the
 checker, the lower, the isels — all modernized inside the
 building compiler, same bytes out). INC_VTAG's final key this
 window: 188834166120232562 (eleven re-keys — every cut's fold).
+
+
+### Session 139h (2026-11-09, cont.): the box named — the panic backtrace's ELF rows close under docker; the DWARF twin's first probe registered
+
+The pending-linux-box register empties one row and names its
+successor: docker IS the linux box (the alpine lane the smoke
+itself rides), and the panic backtrace now execs under it on
+BOTH ELF roads — the smoke's panicbt leg grows the twin rows
+(rc 101, the panic header, the backtrace walk, >=8 resolved
+frames, l11 innermost — verified live by hand first: 12 frames
+on both ISAs, the symtab resolving name+offset per frame). THE
+DWARF TWIN's first probe, honestly held: the same mint with
+DEBUG:1 and PARK:0 (the serial road — the par ships carry no
+marks, the registered behind) prints 'debug lines (2 marked
+fns)' (the isel line maps ARE threaded) yet the artifact lands
+byte-identical to the knob-off build — the three .debug_*
+sections never append. The wiring LOOKS whole (selfcli's DEBUG
+parsing, build_native_os_d's dbg, join_dwarf over syms/lines/
+fm, elf_static_syms_d's debug_sections) — the break sits
+somewhere between the isel's lines out-param and the writer's
+payload, and pinning it is a debugging session of its own:
+REGISTERED as the follow-up row (the gdb seat is ready in the
+cached alpine-gdb images; the qemu ptrace quirk means the amd64
+gdb rows may need the arm64 container).
