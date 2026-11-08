@@ -81,6 +81,7 @@ use par_flatten.par_flatten;
 use par_flatten.ParFlatArgs;
 use par_rwmac.par_rwmac;
 use par_serial.par_serial;
+use par_serial.ParSerArgs;
 pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Graph, ck: Ck) -> Result[[]u8, string] {
   // THE PROGRESS MARKERS (session 76, the ring's
   // patience question): the capped leg-2 flights die
@@ -162,7 +163,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   // it answers the par flatten's own out-row — both lanes of the
   // same phase boundary
   if park2 < 1 {
-    match par_serial(path, inc, g, ck, mut ls, mut es, items, funcs, mut rwplan, mut rwcnt, mut rwlitsp, mut rwidsp, rw_coarse, mut rw_mrows, rw_findig, mut rw_items, mut rw_rows, mut rw_skip, rw_warm, rw_warmhit, park2) {
+    match par_serial(mut ParSerArgs { path: path, inc: inc, g: g, ck: ck, ls: ls, es: es, items: items, funcs: funcs, rwplan: rwplan, rwcnt: rwcnt, rwlitsp: rwlitsp, rwidsp: rwidsp, rw_coarse: rw_coarse, rw_mrows: rw_mrows, rw_findig: rw_findig, rw_items: rw_items, rw_rows: rw_rows, rw_skip: rw_skip, rw_warm: rw_warm, rw_warmhit: rw_warmhit, park2: park2 }) {
       Result.Err(e) => {
         return Result.Err(e);
       },

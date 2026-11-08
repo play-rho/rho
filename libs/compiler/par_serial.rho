@@ -49,13 +49,60 @@ use par_types.IncRow;
 use par_workers.par_warm_wave;
 use par_workers.par_items;
 use par_flatten.ParFlattenOut;
-pub fn par_serial(path: string, inc: i32, g: Graph, ck: Ck, mut ls: Layouts, mut es: Vec[ELay], items: Vec[ParItem], funcs: Vec[IrFunc], mut rwplan: Vec[i32], mut rwcnt: Vec[i32], mut rwlitsp: Vec[Vec[string]], mut rwidsp: Vec[Vec[IncInh]], rw_coarse: u64, mut rw_mrows: Vec[IncRow], rw_findig: u64, mut rw_items: Vec[ParItem], mut rw_rows: Vec[IncRow], mut rw_skip: Vec[i32], rw_warm: u64, rw_warmhit: u64, park2: i32) -> Result[ParFlattenOut, string] {
-  let mut funcs = funcs;
-  let mut rw_coarse = rw_coarse;
-  let mut rw_findig = rw_findig;
-  let mut rw_warm = rw_warm;
-  let mut rw_warmhit = rw_warmhit;
-  let mut park2 = park2;
+// THE ARG-WINDOW BUNDLE (the native ABI's own law: the isel's
+// spill window holds ARGWIN_CAP slots past the register classes —
+// the 21-param shape spilled 13 and the child's native isel
+// refused; the family's third offender, found by the re-flight
+// over the reshaped tree). The state rides ONE reference; the
+// head-rebind below keeps the body verbatim, and rho's Vec
+// aliasing carries the mut-param write shares whole (ls/es/
+// rwplan pushes land in the caller's handles exactly as the mut
+// params did) — ParLinkArgs' own shape.
+pub struct ParSerArgs {
+  pub path: string,
+  pub inc: i32,
+  pub g: Graph,
+  pub ck: Ck,
+  pub ls: Layouts,
+  pub es: Vec[ELay],
+  pub items: Vec[ParItem],
+  pub funcs: Vec[IrFunc],
+  pub rwplan: Vec[i32],
+  pub rwcnt: Vec[i32],
+  pub rwlitsp: Vec[Vec[string]],
+  pub rwidsp: Vec[Vec[IncInh]],
+  pub rw_coarse: u64,
+  pub rw_mrows: Vec[IncRow],
+  pub rw_findig: u64,
+  pub rw_items: Vec[ParItem],
+  pub rw_rows: Vec[IncRow],
+  pub rw_skip: Vec[i32],
+  pub rw_warm: u64,
+  pub rw_warmhit: u64,
+  pub park2: i32,
+}
+pub fn par_serial(mut st: ParSerArgs) -> Result[ParFlattenOut, string] {
+  let path = st.path;
+  let inc = st.inc;
+  let g = st.g;
+  let ck = st.ck;
+  let mut ls = st.ls;
+  let mut es = st.es;
+  let items = st.items;
+  let mut funcs = st.funcs;
+  let mut rwplan = st.rwplan;
+  let mut rwcnt = st.rwcnt;
+  let mut rwlitsp = st.rwlitsp;
+  let mut rwidsp = st.rwidsp;
+  let mut rw_coarse = st.rw_coarse;
+  let mut rw_mrows = st.rw_mrows;
+  let mut rw_findig = st.rw_findig;
+  let mut rw_items = st.rw_items;
+  let mut rw_rows = st.rw_rows;
+  let mut rw_skip = st.rw_skip;
+  let mut rw_warm = st.rw_warm;
+  let mut rw_warmhit = st.rw_warmhit;
+  let mut park2 = st.park2;
   if park2 < 1 {
     // THE SYMMETRIC WARM (the byte law's closer): the
     // sequential road runs the SAME warm pass the
