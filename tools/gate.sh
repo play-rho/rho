@@ -328,6 +328,41 @@ got2=$( cap 30 env -i RHO_FUEL=68719476736 "$FST/tests/ir/native113.mac-arm64" 2
     || { rm -rf "$FST"; fail "envseat fuel drift: '$got2'"; }
 rm -rf "$FST"
 
+# ---- 2q: the args seat E2E (the argv twin riding the env capture) ----------------------
+# native114 is the args family's fixture: the same stub capture
+# parks argv at [x27+0x7EFFFF0] (x20 across the mmap — x18 is
+# darwin-reserved), and k.arg_sizes/k.arg_get walk the same
+# NULL-terminated array shape. './prog a b c' answers 'n=4
+# last=c' (argv[0] + three args, the last arg the
+# path-independent witness); bare './prog' answers 'n=1' (the
+# argv[0] row — the program's own name, shape-pinned by suffix).
+# The interpreter line is 'n=0 last=none' (the shim); the wasm
+# road's RUN is host-dependent and pinned nowhere
+leg "2q" "args seat E2E: argv answers the real process (native114)"
+FST=$(mktemp -d /tmp/gate-argsseat.XXXXXX) || fail "mktemp argsseat"
+mkdir -p "$FST/build" "$FST/tests/ir"
+cp -r std "$FST"/ || { rm -rf "$FST"; fail "argsseat std copy"; }
+cp tests/ir/native114.rho "$FST/tests/ir/" || { rm -rf "$FST"; fail "argsseat fixture copy"; }
+cap 90 ./build/rho build libs/compiler/zz_selfcli.rho -g -o "$FST/mod.wasm" \
+    || { rm -rf "$FST"; fail "argsseat module build"; }
+for tgt in native-mac-arm64 native-amd64 native-arm64; do
+    printf 'build\ntests/ir/native114.rho\nTARGET:%s\n' "$tgt" > "$FST/build/selfcli.txt"
+    ( cd "$FST" && cap 300 wasmtime run --dir . mod.wasm >/dev/null 2>&1 ) \
+        || { rm -rf "$FST"; fail "argsseat build: $tgt"; }
+    [ -s "$FST/tests/ir/native114.${tgt#native-}" ] \
+        || { rm -rf "$FST"; fail "argsseat artifact missing: $tgt"; }
+done
+chmod +x "$FST/tests/ir/native114.mac-arm64"
+got=$( cap 30 "$FST/tests/ir/native114.mac-arm64" a b c 2>/dev/null )
+[ "$got" = "n=4 last=c" ] \
+    || { rm -rf "$FST"; fail "argsseat argv drift: '$got'"; }
+got2=$( cap 30 "$FST/tests/ir/native114.mac-arm64" 2>/dev/null )
+case "$got2" in
+    n=1\ last=*mac-arm64) ;;
+    *) { rm -rf "$FST"; fail "argsseat argv0 drift: '$got2'"; } ;;
+esac
+rm -rf "$FST"
+
 # ---- 2l: the native readdir seat E2E (session 136) ---------------------------------------
 # native106 is the readdir family's fixture: std.fs's read_dir
 # on the mac native road through k.open_dir + k.getdents

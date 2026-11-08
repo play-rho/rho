@@ -1820,7 +1820,12 @@ pub fn entry_stub_arm64_mac(code: []u8) -> Result[[]u8, string] {
 pub fn entry_stub_arm64_mac_env(code: []u8, wants_env: i32) -> Result[[]u8, string] {
   let mut a = Asm.new();
   if wants_env == 1 {
-    // mov x19, x2 — the park (ORR x19, xzr, x2)
+    // the park captures BOTH entry blocks: envp in x2 AND argv in
+    // x1 (mov x20, x1 / mov x19, x2 — ORR with xzr) — the args
+    // seat reads the same capture (x18 is darwin-reserved — the
+    // thread pointer, never touched); one wants bit drives the
+    // whole family (x20/x19 callee-saved, dead at entry)
+    mn_orr_x(mut a, 20, 31, 1);
     mn_orr_x(mut a, 19, 31, 2);
   }
   // N1.1d: park X27 = the heap window — one 4GiB+64MiB anon mmap,
@@ -1860,9 +1865,13 @@ pub fn entry_stub_arm64_mac_env(code: []u8, wants_env: i32) -> Result[[]u8, stri
   mn_add_rr(mut a, 10, 0, 9);
   mn_bic(mut a, 27, 10, 9);
   if wants_env == 1 {
-    // the envp cell's store — x9's mask value is dead here; the
-    // cell rides the guard band's top-8 (0x7EFFFF8): movz/movk
-    // the offset, add the base, store the parked x19
+    // the cells' stores — x9's mask value is dead here; the cells
+    // ride the guard band's top-16: argv at 0x7EFFFF0 (the parked
+    // x18), envp at 0x7EFFFF8 (the parked x19)
+    mn_movz(mut a, 9, 65520);
+    mn_movk16(mut a, 9, 32511);
+    mn_add_rr(mut a, 9, 27, 9);
+    mn_str_x(mut a, 20, 9);
     mn_movz(mut a, 9, 65528);
     mn_movk16(mut a, 9, 32511);
     mn_add_rr(mut a, 9, 27, 9);

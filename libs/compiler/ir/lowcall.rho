@@ -1382,14 +1382,15 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
   // raw_list returns the empty Vec without ever calling the get
   // twin, and both get twins seat the same answer for any direct
   // caller. The extern bodies never lower native-side
-  // THE NATIVE ENV SEAT's lowering (the RHO_FUEL lever's row):
-  // mac-arm64 (road 3) seats the two anchors at the kernel —
-  // k.env_sizes/k.env_get read THE ENVP CELL (the entry stub's
-  // capture, [x27+0x7EFFFF8]); the args stay the empty shim and
-  // the ELF roads keep the empty shim whole (the block below —
-  // the refusal-by-value law, their live seat rides the pending
-  // linux box)
-  if name == "native_env_sizes" || name == "native_env_get" {
+  // THE NATIVE ENV SEAT's lowering (the RHO_FUEL lever's row),
+  // and the args twin riding the same capture: mac-arm64 (road
+  // 3) seats all four anchors at the kernel — k.env_sizes/
+  // k.env_get read THE ENVP CELL ([x27+0x7EFFFF8]), k.arg_sizes/
+  // k.arg_get THE ARGV CELL ([x27+0x7EFFFF0]), both written by
+  // the entry stub's one capture; the ELF roads keep the empty
+  // shim whole (the block below — the refusal-by-value law,
+  // their live seat rides the pending linux box)
+  if name == "native_env_sizes" || name == "native_env_get" || name == "native_arg_sizes" || name == "native_arg_get" {
     if lw.native {
       if lw.ck.road == 3 && e.args.len() == 2 {
         let eva0 = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(Ty.I32));
@@ -1404,8 +1405,12 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
         let ea1m = materialize(mut lw, eva1, IrTy.I32);
         let callee = if name == "native_env_sizes" {
           "k.env_sizes"
-        } else {
+        } else if name == "native_env_get" {
           "k.env_get"
+        } else if name == "native_arg_sizes" {
+          "k.arg_sizes"
+        } else {
+          "k.arg_get"
         };
         return Val.Reg(lw.f.emit(lw.cur, IrTy.I64, IrOp.Call(callee, vec2(Val.Reg(ea0m), Val.Reg(ea1m)))));
       }

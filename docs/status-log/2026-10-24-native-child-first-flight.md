@@ -764,3 +764,30 @@ all eleven touched files; INC_VTAG re-keyed
 (1163566445455717158 → 9419773108344135764). The child's
 re-flight over the seated tree is the acceptance; the args seat
 and the ELF twins' live seats stay their own rows.
+
+
+### Session 139c (2026-11-09, cont.): THE ARGS SEAT — argv rides the env capture (the family closes on the mac road)
+
+The argv twin, landing on the capture the env seat just proved:
+the stub's ONE wants bit now parks BOTH entry blocks — envp in
+x19, argv in x20 (x18 is darwin-reserved, the thread pointer —
+never touched), stored into THE ARGV CELL [x27+0x7EFFFF0],
+the eight bytes under the envp cell in the guard band's top-16.
+k.arg_sizes/k.arg_get are byte-for-byte the env twins' shapes
+against the argv cell (argv is the same NULL-terminated array of
+NUL-terminated strings; argv[0] the program name); lowcall's
+road-3 arm widens to all four anchors; driver+par scan/push/
+allowlists/stub sites carry the pair. PIN native114 (the count +
+the last arg); GATE leg 2q the live E2E — './prog a b c' answers
+'n=4 last=c' (the path-independent witness), bare './prog'
+answers 'n=1 last=<the program's own name>' (the argv[0] row,
+shape-pinned by the mac-arm64 suffix — the full path is the
+runner's own, never pinned). Witnesses: four roads build native114
+through the self compiler under wasmtime; the env seat regression
+green (native113 under env -i RHO_FUEL); battery v6 whole with
+the args row; suite 511/511; the canary BYTE-IDENTICAL (the
+capture widens only wants-bit modules); fmt fixpoint on all nine
+touched files; INC_VTAG re-keyed
+(9419773108344135764 → 7486593871184089734). The env/args family
+is now whole on mac-arm64; the ELF twins' live seats ride the
+pending linux box.

@@ -145,17 +145,18 @@ fn native_unlink(path: string) -> i64 {
   return -(rc as i64);
 }
 // the env/args anchors (THE SHIM-PARITY LAW, and THE NATIVE ENV
-// SEAT's mac lane landed 2026-11-09): mac-arm64 seats the ENV
-// pair at the kernel — k.env_sizes/k.env_get read the entry
-// stub's captured envp (the RHO_FUEL lever rides it: a set
-// RHO_FUEL in the child's environment WINS over every declared
-// pin, the runner's own precedence law); the ARGS stay the
-// empty shim and the ELF native roads keep the empty shim whole
-// (the same law on every seatless road: args/environ answer
-// EMPTY on a seatless road, never trap — the args seat and the
-// ELF twins' live seats ride their own rows). The wasm road
-// keeps the real externs (an external runtime answers the true
-// process)
+// SEAT's mac lane landed 2026-11-09, the args twin riding the
+// same capture): mac-arm64 seats ALL FOUR anchors at the kernel
+// — k.env_sizes/k.env_get read the entry stub's captured envp,
+// k.arg_sizes/k.arg_get the captured argv (one stub capture
+// parks both blocks; the RHO_FUEL lever rides the env lane: a
+// set RHO_FUEL in the child's environment WINS over every
+// declared pin, the runner's own precedence law); the ELF native
+// roads keep the empty shim whole (the same law on every
+// seatless road: args/environ answer EMPTY on a seatless road,
+// never trap — the ELF twins' live seats ride the pending linux
+// box). The wasm road keeps the real externs (an external
+// runtime answers the true process)
 fn native_env_sizes(a: i32, b: i32) -> i32 {
   return environ_sizes_get(a, b);
 }

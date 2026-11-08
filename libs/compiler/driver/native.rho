@@ -739,7 +739,7 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                           if tn2 == "k.open_dir" || tn2 == "k.getdents" {
                             wants_dir = true;
                           }
-                          if tn2 == "k.env_sizes" || tn2 == "k.env_get" {
+                          if tn2 == "k.env_sizes" || tn2 == "k.env_get" || tn2 == "k.arg_sizes" || tn2 == "k.arg_get" {
                             wants_env = true;
                           }
                           if tn2 == "k.slice_copy" {
@@ -918,12 +918,15 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                   rt.push("k.getdents");
                 }
                 if wants_env {
-                  // THE NATIVE ENV SEAT (the RHO_FUEL lever's row):
+                  // THE NATIVE ENV SEAT (the RHO_FUEL lever's row)
+                  // and the args twin riding the same capture:
                   // sizes + get travel together (raw_list names
                   // them as a pair; the capture stub rides the
                   // same wants_env)
                   rt.push("k.env_sizes");
                   rt.push("k.env_get");
+                  rt.push("k.arg_sizes");
+                  rt.push("k.arg_get");
                 }
                 if wants_nflt {
                   // F3: the float text family — the sprint cores
@@ -1224,7 +1227,7 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                         match b8.insts.get(ii8).get().op {
                           IrOp.Call(tn8, _) => {
                             if len(tn8) as i32 >= 2 && tn8[0] == 107 && tn8[1] == 46 {
-                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.rn_norm" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.wretain" && tn8 != "k.weak_get" && tn8 != "k.wrelease" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.fork" && tn8 != "k.getpid" && tn8 != "k.pipe" && tn8 != "k.wait" && tn8 != "k.exit" && tn8 != "k.exec" && tn8 != "k.waitpid" && tn8 != "k.chmod" && tn8 != "k.mkdir" && tn8 != "k.unlink" && tn8 != "k.open_dir" && tn8 != "k.getdents" && tn8 != "k.env_sizes" && tn8 != "k.env_get" && tn8 != "k.slice_copy" && bad == "" {
+                              if tn8 != "k.alloc" && tn8 != "k.free" && tn8 != "k.retain" && tn8 != "k.release" && tn8 != "k.buf_alloc" && tn8 != "k.sretain" && tn8 != "k.srelease" && tn8 != "k.rn_norm" && tn8 != "k.strcat2" && tn8 != "k.buf_fill" && tn8 != "k.append" && tn8 != "k.strequal" && tn8 != "k.eq" && tn8 != "k.eq_scratch" && tn8 != "k.eq_push" && tn8 != "k.eq_grow" && tn8 != "k.eq_fail" && tn8 != "k.eq_memo_find" && tn8 != "k.eq_memo_grey" && tn8 != "k.eq_memo_grow" && tn8 != "k.hash" && tn8 != "k.hash_scratch" && tn8 != "k.h_push" && tn8 != "k.h_grow" && tn8 != "k.hash_memo_find" && tn8 != "k.hash_memo_grey" && tn8 != "k.hash_memo_grow" && tn8 != "k.h_acc_load" && tn8 != "k.h_acc_store" && tn8 != "k.gload" && tn8 != "k.gstore" && tn8 != "k.gstore32" && tn8 != "k.gload_f" && tn8 != "k.gstore_f" && tn8 != "k.wretain" && tn8 != "k.weak_get" && tn8 != "k.wrelease" && tn8 != "k.fnv_bool" && tn8 != "k.fnv_i32" && tn8 != "k.fnv_i64" && tn8 != "k.fnv_f32" && tn8 != "k.fnv_f64" && tn8 != "k.fnv_str" && tn8 != "k.io_open" && tn8 != "k.io_read" && tn8 != "k.io_write" && tn8 != "k.io_close" && tn8 != "k.fork" && tn8 != "k.getpid" && tn8 != "k.pipe" && tn8 != "k.wait" && tn8 != "k.exit" && tn8 != "k.exec" && tn8 != "k.waitpid" && tn8 != "k.chmod" && tn8 != "k.mkdir" && tn8 != "k.unlink" && tn8 != "k.open_dir" && tn8 != "k.getdents" && tn8 != "k.env_sizes" && tn8 != "k.env_get" && tn8 != "k.arg_sizes" && tn8 != "k.arg_get" && tn8 != "k.slice_copy" && bad == "" {
                                 bad = tn8;
                               }
                             }
@@ -1268,7 +1271,8 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                     {
                       let mut ei2: usize = 0;
                       while ei2 < rt.len() {
-                        if rt.get(ei2).get() == "k.env_sizes" {
+                        let rn2 = rt.get(ei2).get();
+                        if rn2 == "k.env_sizes" || rn2 == "k.env_get" || rn2 == "k.arg_sizes" || rn2 == "k.arg_get" {
                           wants_env2 = true;
                         }
                         ei2 = ei2 + 1;

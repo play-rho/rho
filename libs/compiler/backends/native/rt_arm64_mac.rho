@@ -1519,6 +1519,17 @@ pub fn rt_emit_pt_arm64_mac_seed(name: string, mut a: Asm, pool_top: i64, gseed:
     emit_env_get_arm64_mac(mut a);
     return Result.Ok(0);
   }
+  // the args seat (the argv twin, riding the same capture): the
+  // stub parks argv at [x27+0x7EFFFF0] whenever it parks envp —
+  // one wants bit drives the whole env/args family
+  if name == "k.arg_sizes" {
+    emit_arg_sizes_arm64_mac(mut a);
+    return Result.Ok(0);
+  }
+  if name == "k.arg_get" {
+    emit_arg_get_arm64_mac(mut a);
+    return Result.Ok(0);
+  }
   if name == "k.slice_copy" {
     // N1.1f cut 5: the seat-shared body — on mac the ptr args
     // arrive full (the widening) and buf_fill's normalizer
@@ -1744,6 +1755,82 @@ pub fn emit_env_get_arm64_mac(mut a: Asm) {
   mn_movz(mut a, 0, 0);
   mn_ret64(mut a);
   a.label("env_gv_none");
+  mn_movz(mut a, 0, 0);
+  mn_ret64(mut a);
+}
+// ---- the args seat's leaves (the argv twin, same capture) ----
+// k.arg_sizes(x0 = &count, x1 = &bytes) -> 0 and k.arg_get(x0 =
+// the ptrs array, x1 = the buf) -> 0: byte-for-byte the env
+// twins' shapes against THE ARGV CELL [x27+0x7EFFFF0] (the
+// stub's x20 park) — argv is the same NULL-terminated array of
+// NUL-terminated strings (argv[0] the program name, argv[argc]
+// the terminator; the count comes off the array's own walk, the
+// same as env's)
+pub fn emit_arg_sizes_arm64_mac(mut a: Asm) {
+  a.emit32le(2334147429 as u32);
+  a.emit32le(2334212966 as u32);
+  // the argv cell: [x27+0x7EFFFF0]
+  mn_movz(mut a, 9, 65520);
+  mn_movk16(mut a, 9, 32511);
+  mn_add_rr(mut a, 9, 27, 9);
+  mn_ldr_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "arg_sz_zero");
+  mn_movz(mut a, 11, 0);
+  mn_movz(mut a, 12, 0);
+  a.label("arg_sz_loop");
+  mn_ldr_x_lsl3(mut a, 13, 10, 11);
+  mn_cbz(mut a, 13, "arg_sz_done");
+  mn_movz(mut a, 14, 0);
+  a.label("arg_sz_len");
+  mn_ldrb_idx(mut a, 0, 13, 14);
+  mn_cbz(mut a, 0, "arg_sz_next");
+  mn_add_imm(mut a, 14, 14, 1);
+  mn_b(mut a, "arg_sz_len");
+  a.label("arg_sz_next");
+  mn_add_imm(mut a, 12, 12, 1);
+  mn_add_rr(mut a, 12, 12, 14);
+  mn_add_imm(mut a, 11, 11, 1);
+  mn_b(mut a, "arg_sz_loop");
+  a.label("arg_sz_done");
+  mn_str_w(mut a, 11, 5);
+  mn_str_w(mut a, 12, 6);
+  mn_movz(mut a, 0, 0);
+  mn_ret64(mut a);
+  a.label("arg_sz_zero");
+  mn_str_w(mut a, 31, 5);
+  mn_str_w(mut a, 31, 6);
+  mn_movz(mut a, 0, 0);
+  mn_ret64(mut a);
+}
+pub fn emit_arg_get_arm64_mac(mut a: Asm) {
+  a.emit32le(2334147429 as u32);
+  a.emit32le(2334212966 as u32);
+  mn_movz(mut a, 9, 65520);
+  mn_movk16(mut a, 9, 32511);
+  mn_add_rr(mut a, 9, 27, 9);
+  mn_ldr_x(mut a, 10, 9);
+  mn_cbz(mut a, 10, "arg_gv_none");
+  mn_movz(mut a, 11, 0);
+  mn_movz(mut a, 12, 0);
+  a.label("arg_gv_loop");
+  mn_ldr_x_lsl3(mut a, 13, 10, 11);
+  mn_cbz(mut a, 13, "arg_gv_done");
+  mn_str_w(mut a, 12, 5);
+  mn_add_imm(mut a, 5, 5, 4);
+  mn_movz(mut a, 14, 0);
+  a.label("arg_gv_cpy");
+  mn_ldrb_idx(mut a, 0, 13, 14);
+  mn_strb_idx(mut a, 0, 6, 31);
+  mn_add_imm(mut a, 6, 6, 1);
+  mn_add_imm(mut a, 14, 14, 1);
+  mn_cbnz(mut a, 0, "arg_gv_cpy");
+  mn_add_rr(mut a, 12, 12, 14);
+  mn_add_imm(mut a, 11, 11, 1);
+  mn_b(mut a, "arg_gv_loop");
+  a.label("arg_gv_done");
+  mn_movz(mut a, 0, 0);
+  mn_ret64(mut a);
+  a.label("arg_gv_none");
   mn_movz(mut a, 0, 0);
   mn_ret64(mut a);
 }

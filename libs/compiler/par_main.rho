@@ -1631,11 +1631,14 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
       rt.push("k.getdents");
     }
     if w4.env {
-      // THE NATIVE ENV SEAT (the RHO_FUEL lever's row):
-      // sizes + get travel together (the capture stub rides
-      // the same want at the link close)
+      // THE NATIVE ENV SEAT (the RHO_FUEL lever's row) and the
+      // args twin riding the same capture: sizes + get travel
+      // together (the capture stub rides the same want at the
+      // link close)
       rt.push("k.env_sizes");
       rt.push("k.env_get");
+      rt.push("k.arg_sizes");
+      rt.push("k.arg_get");
     }
     if w4.nflt {
       // F3: the float text family — the sprint cores
@@ -1862,7 +1865,7 @@ pub fn wants_note(nm: string, mut w: Wants) {
   if nm == "k.open_dir" || nm == "k.getdents" {
     w.dir = true;
   }
-  if nm == "k.env_sizes" || nm == "k.env_get" {
+  if nm == "k.env_sizes" || nm == "k.env_get" || nm == "k.arg_sizes" || nm == "k.arg_get" {
     w.env = true;
   }
   if nm == "k.slice_copy" {

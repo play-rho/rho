@@ -1165,6 +1165,27 @@ test "the env anchors' roads: mac seats the capture stub + the kernel pair (nati
     Result.Ok(_) => {},
   }
 }
+// the args seat's standing build row (the argv twin riding the
+// same capture): the x20 park + the k.arg_sizes/k.arg_get leaves
+// seat beside the env pair; GATE leg 2q carries the live E2E
+// (the './prog a b c' -> 'n=4 last=c' oracle and the bare
+// argv[0] row)
+test "the args anchors' roads: mac seats the argv twin beside the env capture (native114)" {
+  match build_native_mac("tests/ir/native114.rho") {
+    Result.Err(e) => {
+      panic("argsseat-mac: " + e);
+    },
+    Result.Ok(b) => {
+      assert(b[0] == 207 && b[1] == 250 && b[2] == 237 && b[3] == 254);
+    },
+  }
+  match build_wasm("tests/ir/native114.rho") {
+    Result.Err(e) => {
+      panic("argsseat-wasm: " + e);
+    },
+    Result.Ok(_) => {},
+  }
+}
 test "cut 2b/2c: the nested CRef eq family builds whole on every road (native101 — the warm child-id remap's seat)" {
   match build_native_mac("tests/ir/native101.rho") {
     Result.Err(e) => {

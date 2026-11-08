@@ -1,0 +1,22 @@
+// native114.rho — the args seat's E2E (the argv twin riding the
+// env capture): std.process's args answers the REAL argv on
+// mac-arm64 — argv[0] the program name, argv[argc] the NULL
+// terminator, the same array walk as env's. The interpreter
+// keeps the deterministic shim (this file's interpreter line is
+// pinned: 'n=0 last=none'); the wasm road's RUN is
+// host-dependent and pinned NOWHERE; the mac artifact EXECS
+// deterministically under a controlled argv — './prog a b c'
+// answers 'n=4 last=c' (the program name + three args; the last
+// arg is the path-independent witness), and bare './prog'
+// answers 'n=1 last=<the program's own name>' (the argv[0] row).
+use std.process.args;
+fn main() -> i32 {
+  let a = args();
+  let n = a.len();
+  if n == 0 {
+    printf("n=0 last=none\n");
+  } else {
+    printf("n={} last={}\n", n as i64, a.get(n - 1).get_or(""));
+  }
+  return 0;
+}
