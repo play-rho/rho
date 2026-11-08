@@ -550,3 +550,71 @@ refusals — emit, link, write), the onion's end.
 The child park + legs 15/15b/16 + childcanary + W.rm's two
 live-E2E riders (the per-record unlink and the asm sweep over
 the minted child) ride the verdict.
+
+### Session 137 (2026-11-08 night → 11-09): THE CHILD'S DEATH-WALK SEGFAULT — the fuse-adjacency law, found by forensics over a parked child, closed at both cmp arms
+
+The lane-model arc's acceptance (full11's GOOD child, 25.1MB
+codesign-valid) parked at build/ring and the legs refused to
+ride: the child SEGFAULTS at native exec — k.release(0x2ffffffe9)
+called from k.srelease(1) called from k.walk.56, fold_func's
+death scope. THE FORENSICS: x27 is the UNIFIED base (the walker
+table at x27+id*8 AND the managed heap above it), so a string
+ptr lane of literal 1 lands at x27+1-0x18 — the fault address
+bit-exact; k.walk.56's shape fingerprint (case0 Ret(Val.StrV) /
+case1 Br's Vec / case2 BrIf(Val.StrV)) matched the Term walker;
+and a write-watchpoint on the bad slot caught the whole life
+story — the Term built by low_if$LowCore, the payload 1 written
+by fold_func itself. THE BLOCKED-ERA FIND: the b4 child (d0e6ebf,
+Nov 1) still execs green, but EVERY intermediate day-boundary
+tree refuses to self-build at all ('unknown type LineNote'/
+'GInst' — the parking-law blocker era's own refusals): the
+245-commit window was STRUCTURALLY un-witnessable — no child
+could exist between Nov 2 and session 135's heals, so the
+native-codegen debt accumulated blind and surfaced whole the
+moment the child could build again. The parent-commit flight
+(93c1822's module over the same tree) minted a byte-identical
+crashing child — the lane-model commit exonerated (its bundles
+emit-inert on the native road too, the canary's wasm verdict
+now triple-witnessed).
+
+THE ROOT CAUSE, read straight off k.walk.56's case-2 arm: THE
+FUSE ASYMMETRY. The compare's isel arm fused (skipping the CSET
+materialization, flags only) whenever the block's TERM was a
+BrIf consuming its single-use dst — regardless of what sat
+between; the BrIf's emission arm fuses only when the compare is
+the block's LAST inst (the flags die at every intervening
+instruction, calls whole). The walker synth's nested-enum check
+is exactly the gap's shape — cmp tag, #3; TWO k.release CALLS
+(the two Vec field walks); then the conditional string release —
+so the cmp emitted flags-only, the branch read a NEVER-WRITTEN
+register (garbage), the garbage gate fired srelease on an
+integer payload (the Val.Reg's reg number, 1), and the death
+walk dereferenced x27+1-0x18. Both ISAs carried it (the amd64
+twin's Jcc reads the same destroyed flags); every earlier
+witness was blind to it because the only tree-scale consumer of
+self's native backend IS the child — the invisibility class the
+re-flight exists to end.
+
+THE CURE is the FUSE ADJACENCY LAW at both cmp arms
+(isel_arms_arm64 / isel_arms_amd64): fuse only when THIS cmp is
+the block's last inst — the same law the BrIf emission already
+applied (a vreg has one def, so last.dst == ins.dst names this
+inst); everything else materializes through the CSET path. The
+two sides' predicates now match exactly (amd64's cmp_may_fuse
+on both, arm64's unrestricted fuse on both). PIN
+tests/ir/native111.rho — the shape in miniature (the compare, a
+CALL, then the branch): the pre-fix module's mac artifact prints
+BOTH branches INVERTED ('ne:1 eq:1'), the fixed module prints
+the wasm oracle line ('eq:1 ne:1') — the wrong-answer oracle,
+sharper than the segfault it came from. Battery rows carry the
+must-build pair; GATE leg 2n wires the E2E (three native roads +
+the mac exec oracle).
+
+VERDICT: full12 — the re-flight over the fuse-fixed tree
+(fix24.wasm, minted fresh AFTER the INC_VTAG bump; the first
+draft's fix23 predated it) — GOOD — the child built: a 25,116,672-byte Mach-O arm64, rc=0, the crash class healed at the artifact itself. The child parked at build/ring; legs 15/15b/16 GREEN whole over it (the ring's grandchild + native-on-native — the exact legs the crashing child died at; childcanary x3 agreement; inc-pair byte law x18 + every edit column)
+
+The child re-park + legs 15/15b/16 over the fresh child ride
+the verdict; W.rm's two live-E2E riders ride the next mint
+window (the session-138 find: one of them was never landed at
+all — the per-record unlink's story is the next entry).

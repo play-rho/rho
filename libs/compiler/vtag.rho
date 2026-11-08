@@ -5,4 +5,4 @@
 // EXCLUDED — the generated constant never moves its own key).
 // Recompute at every compiler landing — the ring's parked-child
 // divergence leg backstops a forgotten bump.
-pub const INC_VTAG: u64 = 6700457685262930258;
+pub const INC_VTAG: u64 = 8520576685133672629;

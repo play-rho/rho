@@ -1016,7 +1016,29 @@ pub fn isel_arm_cmp_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, b: IrBlock, ins: 
   let mut fuse = false;
   match b.term {
     Term.BrIf(c, _, _, _, _) => {
-      if c == Val.Reg(ins.dst) && sel.use_of.get(ins.dst as usize).get() == 1 {
+      // THE FUSE ADJACENCY LAW (the child walker crash's own
+      // seat): fuse only when THIS cmp is the block's LAST inst
+      // — the flags the fused B.cond reads die at every
+      // intervening instruction (calls whole), and the BrIf
+      // emission fuses on the same last-inst law
+      // (isel_emit_arm64's term walk). The old one-sided check
+      // (term consumes my dst, single use) skipped the CSET
+      // materialization for a cmp separated from its branch by
+      // other insts — the walker's nested-enum check shape
+      // (cmp …, #3, two k.release CALLS, then the conditional
+      // srelease) emitted cmp-flags-only + CBNZ on a
+      // never-written register, and the garbage gate fired the
+      // string release on an integer payload: srelease(1) →
+      // x27+1-0x18 → the death-walk segfault. A vreg has ONE
+      // def, so last.dst == ins.dst names THIS inst.
+      let mut adjacent = false;
+      if b.insts.len() > 0 {
+        let last = b.insts.get(b.insts.len() - 1).get();
+        if last.dst == ins.dst {
+          adjacent = true;
+        }
+      }
+      if c == Val.Reg(ins.dst) && sel.use_of.get(ins.dst as usize).get() == 1 && adjacent {
         fuse = true;
       }
     },

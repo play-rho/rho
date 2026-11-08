@@ -99,11 +99,26 @@ use ir.CmpKind;
 pub fn isel_arm_cmp_amd64(mut a: Asm, f: IrFunc, sel: Sel, b: IrBlock, ins: Inst, k: CmpKind, x: Val, y: Val) -> Result[bool, string] {
   // fuse into this block's brif when the dst feeds
   // NOTHING else (FEq/FNe never fuse — the NaN fixup
-  // materializes into a register)
+  // materializes into a register) — and only when THIS cmp is
+  // the block's LAST inst: THE FUSE ADJACENCY LAW (the arm64
+  // walker crash's own seat, the twin fix): the flags a fused
+  // Jcc reads die at every intervening instruction, and the
+  // BrIf emission fuses on the same last-inst law
+  // (isel_emit_amd64's term walk). The one-sided check skipped
+  // the materialization for a cmp separated from its branch by
+  // other insts, and the branch read a never-written register.
+  // A vreg has ONE def: last.dst == ins.dst names THIS inst.
   let mut fuse = false;
   match b.term {
     Term.BrIf(c, _, _, _, _) => {
-      if c == Val.Reg(ins.dst) && sel.use_of.get(ins.dst as usize).get() == 1 && cmp_may_fuse(k) {
+      let mut adjacent = false;
+      if b.insts.len() > 0 {
+        let last = b.insts.get(b.insts.len() - 1).get();
+        if last.dst == ins.dst {
+          adjacent = true;
+        }
+      }
+      if c == Val.Reg(ins.dst) && sel.use_of.get(ins.dst as usize).get() == 1 && cmp_may_fuse(k) && adjacent {
         fuse = true;
       }
     },

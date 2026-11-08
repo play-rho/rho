@@ -345,6 +345,35 @@ got=$( cap 30 "$FST/tests/ir/native108.mac-arm64" 2>/dev/null )
     || { rm -rf "$FST"; fail "argwin exec drift: '$got'"; }
 rm -rf "$FST"
 
+# ---- 2n: the fuse adjacency E2E (the child walker crash's fix) ---------------------------
+# native111 is the fuse-adjacency law's fixture: a compare whose
+# brif consumer sits beyond a CALL must materialize its verdict —
+# the fused flags die at every intervening instruction. The old
+# one-sided fuse skipped the CSET and the branch read a
+# never-written register (the pre-fix child's walker sreleased an
+# integer payload — the death-walk segfault that parked the
+# child; the pre-fix artifact printed BOTH branches inverted).
+# The mac artifact EXECS the wasm oracle line: 'eq:1 ne:1'
+leg "2n" "fuse adjacency E2E: the separated compare materializes (native111)"
+FST=$(mktemp -d /tmp/gate-fuseadj.XXXXXX) || fail "mktemp fuseadj"
+mkdir -p "$FST/build" "$FST/tests/ir"
+cp -r std "$FST"/ || { rm -rf "$FST"; fail "fuseadj std copy"; }
+cp tests/ir/native111.rho "$FST/tests/ir/" || { rm -rf "$FST"; fail "fuseadj fixture copy"; }
+cap 90 ./build/rho build libs/compiler/zz_selfcli.rho -g -o "$FST/mod.wasm" \
+    || { rm -rf "$FST"; fail "fuseadj module build"; }
+for tgt in native-mac-arm64 native-amd64 native-arm64; do
+    printf 'build\ntests/ir/native111.rho\nTARGET:%s\n' "$tgt" > "$FST/build/selfcli.txt"
+    ( cd "$FST" && cap 300 wasmtime run --dir . mod.wasm >/dev/null 2>&1 ) \
+        || { rm -rf "$FST"; fail "fuseadj build: $tgt"; }
+    [ -s "$FST/tests/ir/native111.${tgt#native-}" ] \
+        || { rm -rf "$FST"; fail "fuseadj artifact missing: $tgt"; }
+done
+chmod +x "$FST/tests/ir/native111.mac-arm64"
+got=$( cap 30 "$FST/tests/ir/native111.mac-arm64" 2>/dev/null )
+[ "$got" = "eq:1 ne:1" ] \
+    || { rm -rf "$FST"; fail "fuseadj exec drift: '$got'"; }
+rm -rf "$FST"
+
 # ---- 2d: self re-hosts its suites under its own runner (H1.22) --------------------------
 # the floor manifest's *_test.rho rows as FILE cases through
 # rho-self (the self runner compiles + runs each under its own

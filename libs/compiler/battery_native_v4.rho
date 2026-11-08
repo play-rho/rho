@@ -1296,6 +1296,25 @@ test "native seam: the WIDE-ENUM PAIR's honest gates (the lane census's own find
     },
     Result.Ok(_) => {},
   }
+  // native111: THE FUSE ADJACENCY LAW (the child walker crash's
+  // own class): a compare whose brif consumer sits beyond other
+  // insts must MATERIALIZE its verdict — the fused flags die at
+  // every intervening call. The old one-sided fuse skipped the
+  // CSET and the branch read a never-written register (the
+  // pre-fix artifact printed BOTH branches inverted; the exec
+  // oracle rides gate leg 2n)
+  match build_native("tests/ir/native111.rho", "amd64") {
+    Result.Err(e) => {
+      panic("the fuse-adjacency shape must build (amd64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
+  match build_native("tests/ir/native111.rho", "arm64") {
+    Result.Err(e) => {
+      panic("the fuse-adjacency shape must build (arm64): " + e);
+    },
+    Result.Ok(_) => {},
+  }
 }
 test "native seam: the aggregate fmt suite must build, amd64 (the row arc's fmt cut)" {
   // native44 is the MINIMAL build gate (the native37 precedent:

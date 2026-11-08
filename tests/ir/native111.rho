@@ -1,0 +1,43 @@
+// native111.rho — THE FUSE ADJACENCY LAW's honest gate (the
+// child walker crash's own class): a compare whose brif consumer
+// sits BEYOND other instructions in the same block must
+// MATERIALIZE its verdict into the dst register (the CSET path)
+// — the fused flags die at every intervening instruction (calls
+// whole). The old one-sided fuse check (the term consumes my
+// dst, single use) skipped the materialization whenever the
+// block's tail was the consuming brif, and the branch then read
+// a never-written register: the child's walker synth hit the
+// shape whole (cmp …, #3, two k.release CALLS, then the
+// conditional string release) and the garbage gate sreleased an
+// integer payload — the death-walk segfault that parked the
+// child. Here the shape in miniature: the compare, a CALL, then
+// the branch. All roads must agree: 'eq:1 ne:1' (the wasm road
+// the oracle; the native artifact EXECS the same line).
+struct Box {
+  pub v: i32,
+}
+fn bump(mut b: Box) -> i32 {
+  b.v = b.v + 1;
+  return b.v;
+}
+fn main() -> i32 {
+  let a = 4;
+  let b = 4;
+  let c = a == b;
+  let box = Box { v: 10 };
+  let r1 = bump(mut box);
+  if c {
+    printf("eq:{}", r1 as i64 - 10);
+  } else {
+    printf("ne:{}", r1 as i64 - 10);
+  }
+  let d = a != 5;
+  let r2 = bump(mut box);
+  if d {
+    printf(" ne:{}", r2 as i64 - 11);
+  } else {
+    printf(" eq:{}", r2 as i64 - 11);
+  }
+  printf("\n");
+  return 0;
+}
