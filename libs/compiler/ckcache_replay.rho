@@ -655,7 +655,7 @@ fn stamp_rows(mut n: Node, rows: Vec[CkNodeRow], seats: Vec[i32], mut applied: V
       let row = rows.get(i).get();
       if !applied.get(i).get() && row.off == n.span.off {
         // the zero-offset one-per-kind gate
-        let zero_ok = row.off != 0 || (row.kind == 1 && !took0k1 && n.kind == NodeKind.Method) || (row.kind == 2 && n.ty_ann == Option.None && (n.kind == NodeKind.Let || n.kind == NodeKind.PatBind || n.kind == NodeKind.PatWild || n.kind == NodeKind.PatVariant || n.kind == NodeKind.PatStruct || n.kind == NodeKind.PatTuple || n.kind == NodeKind.PatLit || n.kind == NodeKind.PatOr)) || (row.kind == 3 && !took0k3 && n.kind == NodeKind.Call) || (row.kind == 4 && !took0k4 && n.kind == NodeKind.Path);
+        let zero_ok = row.off != 0 || row.kind == 1 && !took0k1 && n.kind == NodeKind.Method || row.kind == 2 && n.ty_ann == Option.None && (n.kind == NodeKind.Let || n.kind == NodeKind.PatBind || n.kind == NodeKind.PatWild || n.kind == NodeKind.PatVariant || n.kind == NodeKind.PatStruct || n.kind == NodeKind.PatTuple || n.kind == NodeKind.PatLit || n.kind == NodeKind.PatOr) || row.kind == 3 && !took0k3 && n.kind == NodeKind.Call || row.kind == 4 && !took0k4 && n.kind == NodeKind.Path;
         if zero_ok {
           // the stamp writes journal their old values (the undo
           // journal's law: the single-pass walk mutates as it goes,
@@ -1552,7 +1552,7 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
         }
         i = i + 1;
       }
-    };
+    }
   };
   // (9) the statics and tests rows (home-attributed at the live
   // module; the test's decl located by seat)
