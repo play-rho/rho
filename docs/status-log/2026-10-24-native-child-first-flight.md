@@ -960,3 +960,19 @@ against the relative-path CU ('No line N in file' while
 and pins that form on the mac lane; a comp_dir seat would cure
 gdb's matching but break the payload's byte determinism, so the
 tail waits on a law that keeps both.
+
+### Session 139l (2026-11-09, cont.): THE EMPTY-SEAT FAST PATH — the for-seat prepass skips the tree when the record carries no seats
+
+The prepass's own cost seat, paid at landing: the replay walked
+every module's whole tree hunting Fors even when the record's
+for-seat stream was empty (the common case at tree scale — most
+modules own no for-walk). THE EMPTY-SEAT LAW: the record's key
+already proved the source digest identical to the mint's, and the
+mint seated every For it desugared — an empty seat stream
+therefore means the minted tree carried no For, and by the
+digest's own law neither does this one; the prepass, the member
+clone walk, and the ginst clone walk all skip whole when the
+stream is empty. Witnesses: battery_ckcache 17/17 in 31s wall
+(well inside the gate's 550s cap), suite 511/511, the seed
+canary byte-identical, loop_audit, fmt fixpoint. INC_VTAG
+re-keyed.

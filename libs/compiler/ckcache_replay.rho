@@ -1091,7 +1091,13 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
   // (1a) THE FOR-SEAT PREPASS: rebuild the desugared shape BEFORE
   // anything seats against it — the synthetic rows stamp span-0
   // nodes that exist only after this rewrite (the seat-consumed
-  // belt rides after the stamp walk, step 8b)
+  // belt rides after the stamp walk, step 8b). THE EMPTY-SEAT
+  // FAST PATH: the record's key already proved the source digest
+  // identical to the mint's, and the mint seated every For it
+  // desugared — an empty seat stream therefore means the minted
+  // tree carried no For, and (the digest's own law) neither does
+  // this one: the whole-tree walk is skipped, the common case at
+  // tree scale (most modules own no for-walk)
   let mut seats_used: Vec[bool] = Vec.default();
   {
     let mut i: usize = 0;
@@ -1100,12 +1106,12 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
       i = i + 1;
     }
   };
-  {
+  if rec.fors.len() > 0 {
     let fe = for_prepass(m, rec, mut seats_used);
     if fe != "" {
       return Result.Err("ck replay: " + fe + " in " + m.path);
     }
-  };
+  }
   // (1) the fold delta, put-if-absent in stream order
   {
     for f in rec.folds.items() {
@@ -1165,15 +1171,18 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
       // walked at its DEFINING module (check_trait_decl seals
       // signatures only), so the clone copies the For-form body —
       // its own mint-time walk desugared it, and the seats for
-      // that shape live in THIS record (the consumer's own walk)
-      match clone.body {
-        Option.Some(cb) => {
-          let ce = desugar_walk(mut cb, rec, mut seats_used);
-          if ce != "" {
-            return Result.Err("ck replay: " + ce + " (member clone) in " + m.path);
-          }
-        },
-        Option.None => {},
+      // that shape live in THIS record (the consumer's own walk;
+      // empty seats = no For anywhere, the digest's own law)
+      if rec.fors.len() > 0 {
+        match clone.body {
+          Option.Some(cb) => {
+            let ce = desugar_walk(mut cb, rec, mut seats_used);
+            if ce != "" {
+              return Result.Err("ck replay: " + ce + " (member clone) in " + m.path);
+            }
+          },
+          Option.None => {},
+        }
       }
       // the single-pass law: the push is real and journaled (a
       // refusal unwinds it; the dry pass's virtual copy rode
@@ -1485,15 +1494,18 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
         // mint-time walk desugared the clone itself, and those
         // seats live in THIS record; a same-module original is
         // already desugared by the prepass and the copy carries
-        // the frame whole (no For, the walk idles)
-        match cl.body {
-          Option.Some(cb) => {
-            let ce = desugar_walk(mut cb, rec, mut seats_used);
-            if ce != "" {
-              return Result.Err("ck replay: " + ce + " (instance clone) in " + m.path);
-            }
-          },
-          Option.None => {},
+        // the frame whole (no For, the walk idles; empty seats
+        // skip the walk whole — the digest's own law)
+        if rec.fors.len() > 0 {
+          match cl.body {
+            Option.Some(cb) => {
+              let ce = desugar_walk(mut cb, rec, mut seats_used);
+              if ce != "" {
+                return Result.Err("ck replay: " + ce + " (instance clone) in " + m.path);
+              }
+            },
+            Option.None => {},
+          }
         }
         ck.ginsts.push(GInst { f: fnd, home: hm, targs: g.targs, clone: cl });
         clones.push(cl);
