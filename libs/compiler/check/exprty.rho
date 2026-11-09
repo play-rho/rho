@@ -9,6 +9,7 @@ use callty.call_ty;
 use varty.variant_ctor_ty;
 use callty.method_ty;
 use syms;
+use syms.static_in_module;
 use syms.call_candidates;
 use syms.unify_into;
 use impls.bounds_ok;
@@ -1538,6 +1539,24 @@ pub fn field_ty[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> T
         }
       },
       Option.None => {},
+    }
+    // module-system §5's own named refusal (boot's twin): the
+    // combined path missed, but the field names a STATIC in the
+    // binding's package tree — global state never crosses
+    // modules, and the refusal teaches it
+    if recv.segs.len() == 1 {
+      let bname = recv.segs.get(0).get();
+      match ck.cur_mod.imports.get(bname) {
+        Option.Some(b) => {
+          if b.is_module {
+            if static_in_module(ck, b.m.get(), e.name) {
+              bail(mut ck, "'" + e.name + "' is a static — statics never leave their home module (module-system §5)");
+              return Ty.Err;
+            }
+          }
+        },
+        Option.None => {},
+      }
     }
   }
   // E.A — a unit variant through the field shape (the instance

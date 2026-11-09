@@ -1174,6 +1174,22 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
                 *s = *q;
                 return s->ty;
             }
+            // module-system §5's own named refusal: the combined
+            // path missed, but the last segment names a STATIC in
+            // the binding's package tree — global state never
+            // crosses modules, and the refusal teaches it (the
+            // unknown-name miss once named the receiver alone)
+            if (ALEN(e->u.field.recv->u.path.segs) == 1) {
+                Binding *mb = map_get(c->cur_mod->imports,
+                                      sym_str(e->u.field.recv->u.path.segs[0]));
+                if (mb && mb->kind == BIND_MODULE
+                    && ck_static_in_module(c, mb->m, e->u.field.name)) {
+                    diag_err(e->span, "'%s' is a static — statics never "
+                             "leave their home module (module-system §5)",
+                             sym_str(e->u.field.name));
+                    return sem_set(e, ty_err())->ty;
+                }
+            }
         }
         // E.A — a unit variant through the field shape
         Sem *vs = try_variant_dotted(c, e, e->u.field.recv, e->u.field.name);

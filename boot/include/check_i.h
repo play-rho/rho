@@ -285,6 +285,7 @@ TypeSym *ck_lookup_type_emit(Ck *c, Module *from, Sym name);   // module → roo
 bool ck_field_visible(Ck *c, Module *home, bool is_pub);
 const char *ck_field_pkg(Module *home);
 Module *ck_home_of_decl(Ck *c, Node *decl);   // §29: a payload decl's home
+bool ck_static_in_module(Ck *c, Module *home, Sym name);   // §5: the privacy refusal's seat
 Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs);      // qualified/unqualified value+type paths
 Overload *ck_method_candidates(Ck *c, Module *from, Sym owner, Sym name, usize *n_out);
 

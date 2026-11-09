@@ -98,6 +98,28 @@ pub struct StaticSym {
   // strings)
   pub val: CVal,
 }
+// module-system §5's diagnostic seat (boot's ck_static_in_module
+// twin): does the module's package tree declare a static of this
+// name? A qualified read that lands here is the privacy refusal,
+// not a plain miss — the scan rides the PARSED decls (the statics
+// registry fills during the body pass, and the root's bodies
+// check before its dependencies' decls register)
+pub fn static_in_module(ck: Ck, home: Module, name: string) -> bool {
+  let pre = home.dir;
+  let pl = len(pre);
+  for m in ck.g.modules.items() {
+    let d = m.dir;
+    let dl = len(d);
+    if dl >= pl && d[0..pl] == pre {
+      for dec in m.pf.decls.items() {
+        if dec.kind == NodeKind.StaticDecl && dec.name == name {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
 // ---- the check-record collector (C-2a, docs/check-cache.md §3's
 // record, mint-side) -------------------------------------------------------
 // The check walk's own observations, one row per MUTATION the walk

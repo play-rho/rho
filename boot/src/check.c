@@ -408,6 +408,34 @@ Module *ck_home_of_decl(Ck *c, Node *decl) {
     }
     return NULL;
 }
+
+// module-system §5's diagnostic seat: does the module's package
+// tree (its own file first, then every module under its package
+// directory) declare a `static mut` of this name? A qualified
+// read that lands here is the privacy refusal, not a plain miss
+bool ck_static_in_module(Ck *c, Module *home, Sym name) {
+    const char *want = sym_str(name);
+    usize prefix = strlen(home->dir);
+    for (usize i = 0; i < ALEN(c->g->modules); i++) {
+        Module *m = c->g->modules[i];
+        // same tree: the module itself, or a file under its dir
+        if (m != home) {
+            usize dl = strlen(m->dir);
+            if (dl < prefix || memcmp(m->dir, home->dir, prefix) != 0
+                || (m->dir[prefix] != '/' && m->dir[prefix] != '\0'))
+                continue;
+        }
+        if (!m->pf) continue;
+        for (usize d = 0; d < ALEN(m->pf->decls); d++) {
+            Node *nd = m->pf->decls[d];
+            if (nd->kind == ND_STATIC
+                && sym_eq(nd->u.konst.name, name))
+                return true;
+            (void)want;
+        }
+    }
+    return false;
+}
 const char *ck_field_pkg(Module *home) {
     return home->pkg_dir ? home->pkg_dir : home->path;
 }

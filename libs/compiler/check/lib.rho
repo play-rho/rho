@@ -1159,7 +1159,24 @@ fn repr_c_law(mut ck: Ck, m: Module, d: Node) {
         }
       },
       Option.None => {
-        bail(mut ck, "repr(C) field '" + fd.name + "' has type '" + render(fd.ty) + "': a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — " + repr_c_why(ck, m, fd.ty));
+        let mut why = repr_c_why(ck, m, fd.ty);
+        // a BARE generic parameter reads as a nullary type path
+        // (Ty.App, no args) — repr_c_why's gparam arm never sees
+        // it; the struct's own gparams answer here (boot's twin:
+        // same text, both roads)
+        match fd.ty {
+          Ty.App(nm, _ga, _gs) => {
+            let mut gi: usize = 0;
+            while gi < d.gparams.len() {
+              if d.gparams.get(gi).get().name == nm {
+                why = "a generic parameter is not a C shape (a repr(C) struct is concrete in 0.4.0)";
+              }
+              gi = gi + 1;
+            }
+          },
+          _ => {},
+        }
+        bail(mut ck, "repr(C) field '" + fd.name + "' has type '" + render(fd.ty) + "': a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — " + why);
         bad = true;
       },
     }

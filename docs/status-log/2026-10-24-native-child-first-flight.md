@@ -523,15 +523,27 @@ THE FULL SUPERDIFF, run at this tree AND at the session's base:
 the base carried seven visible reds; this tree carries four (the
 name-collision law healed payload_field_privacy,
 pub_use_facade_only, and qcall_generic_type on the mirror lane
-with it). The four that remain are pre-existing, named for their
-owning rows: repr_c_test's mirror-lane divergence and
-repr_c_field_gparam's missing-self refusal (D2's repr(C)
-execution tail), field_pub_test's missing artifact, and
-static_privacy's cross-road diagnostic shape (the self road's
-load errors carry no path prefix — the boot row itself passes
-only vacuously, its expect substring matching the FILE NAME in
-the diagnostic header; the parity debt is the diag shape, not
-the law).
+with it). Two of the four pre-existing reds healed in the third arc:
+static_privacy was VACUOUS FROM BIRTH (the fixture sat in
+tests/diag where its util package never resolved — the expect
+substring matched the FILE NAME in boot's diagnostic header; it
+now lives beside util in tests/modsys and BOTH roads refuse with
+the named law, a new §5 seat on each compiler: a qualified read
+whose last segment names a static in the binding's package tree
+refuses "'<name>' is a static — statics never leave their home
+module"); and repr_c_field_gparam's self refusal now carries
+boot's exact text (a bare generic parameter reads as a nullary
+type path — the struct's own gparams answer at the field seat).
+The two that remain are REGISTERED for their owning rows:
+field_pub_test's mirror lane dies as 'panic: slice out of
+bounds' on ANY load-error path under wasmtime (reproduced on a
+fresh cache with a relocated file — boot's interpreter renders
+the same error cleanly; a self-compiler memory-integrity class,
+its own flight), and repr_c_test's artifact pair diverges at
+run time under wasmtime (the boot-built artifact's fd_sync
+import signature disagrees with the host's preview1 shape where
+the self-built artifact's does not — D2's repr(C) tail owns the
+chase).
 
 Witnesses: the suite 554/554 (five new rows this session),
 selftest 2321/0, both canaries byte-identical, io_crossrt agree
