@@ -984,3 +984,37 @@ payload, and pinning it is a debugging session of its own:
 REGISTERED as the follow-up row (the gdb seat is ready in the
 cached alpine-gdb images; the qemu ptrace quirk means the amd64
 gdb rows may need the arm64 container).
+
+
+### Session 139i (2026-11-09, cont.): THE REGRESSION THE STANDING WITNESSES CAUGHT — std/collections' range-for reverts, the root cause registered open
+
+The full-battery sweep over the wave's tree read 22/23 green and
+battery_ckcache 11/17 — the standing discipline did its work
+(the per-battery wall clock, again). THE HUNT, four bisections
+deep: the worktree probes cleared cuts three through eight
+whole (17/17 each, with build/ck present — the sweep's first
+worktree run had read 5/17 on a missing-store artifact, the
+gate's own mkdir law forgotten in the probe); cut nine named;
+the single-file revert of std/collections restored 17/17; the
+single-FUNCTION transplant of Map.keys alone reproduced the
+failure. THE FAILURE'S SHAPE: four cache-hit rows read '0 of 3
+modules' (every digest misses) and two replay rows panic at 'a
+node row never found its seat (rehash@0 kind 2)' — the
+self-compiler's own ck chain, NOT the mechanism (inc-pair
+GREEN whole over the parked child; keys probes behavior-correct
+on both roads). THE REVERT: std/collections' seven range-for
+walks (Map.rehash/keys/each, WeakVec.compact, WeakMap.put/view/
+remove/compact) return to the while form — the wave's total
+stands at 661 — and the battery, suite (511/511), canary
+(byte-identical), audit, and fmt all hold. THE OPEN REGISTER:
+the root cause is an interaction between the SELF compiler's
+lowering (itself range-for modernized across its checker,
+lower, and runner) and a range-for Map.keys INSIDE the compiled
+std — the boot road compiles both shapes behavior-identical
+(keys probes green both roads), the seed canary is std-free and
+never saw it, and R6's byte-identical law is proven for the
+same-shape pair — the failing pair is cross-shape (a for-walk
+in std against the compiler's own for-walk lowering of its
+consumers). The hunt needs a ckt-scale repro minimized to the
+two interacting walks; REGISTERED as the wave's one open row.
+INC_VTAG 3151478217890146022.
