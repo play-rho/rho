@@ -162,7 +162,7 @@ struct Ty {
         struct { Ty **elems; } tuple;            // TY_TUPLE (≥1)
         struct { Ty *elem; u32 n; } array;       // TY_ARRAY (n ≥ 1, comptime literal)
         Sym var;                                 // TY_VAR
-        struct { Sym base; Sym trait_; Sym seat; } proj;  // TY_PROJ — trait_: the bound trait (stamped at the annotation walk; SYM_NONE off the parse)
+        struct { Sym base; Sym trait_; Sym seat; Node *decl; } proj;  // TY_PROJ — trait_/decl: the bound trait (name + resolved decl, stamped at the annotation walk; ty_eq ignores both, app.decl's law)
     } u;
 };
 

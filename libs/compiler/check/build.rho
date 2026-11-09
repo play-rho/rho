@@ -4,6 +4,7 @@
 // neg_bare_lit, is_int_ty. Bodies VERBATIM; every seat is
 // called by lib.rho's walk and went pub at the cut.
 use clone.clone_mono_node;
+use impls.proj_resolve;
 use tyutil.int_suffix_ty;
 use tyutil.targs_key;
 use tyutil.ty_gsub;
@@ -93,7 +94,7 @@ pub fn build_ginst_clone(mut ck: Ck, f: Node, names: Vec[string], targs: []Ty) -
     }
     match pr.ty {
       Option.Some(t) => {
-        q.ty = Option.Some(ty_gsub(ty_gparamize(t, bnames), bnames, btys));
+        q.ty = Option.Some(proj_resolve(mut ck, ty_gsub(ty_gparamize(t, bnames), bnames, btys), f.gparams));
       },
       Option.None => {},
     }
@@ -102,13 +103,14 @@ pub fn build_ginst_clone(mut ck: Ck, f: Node, names: Vec[string], targs: []Ty) -
   }
   match f.ret {
     Option.Some(r) => {
-      cl.ret = Option.Some(ty_gsub(ty_gparamize(r, bnames), bnames, btys));
+      cl.ret = Option.Some(proj_resolve(mut ck, ty_gsub(ty_gparamize(r, bnames), bnames, btys), f.gparams));
     },
     Option.None => {},
   }
   match f.body {
     Option.Some(b) => {
-      cl.body = Option.Some(clone_mono_node(b, bnames, btys));
+      // 2c: the mint resolves projections at the concrete types (30.4)
+      cl.body = Option.Some(clone_mono_node(mut ck, b, bnames, btys, f.gparams));
     },
     Option.None => {},
   }

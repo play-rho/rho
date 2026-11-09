@@ -18,6 +18,7 @@ use syms;
 use syms.call_candidates;
 use syms.unify_into;
 use impls.bounds_ok;
+use impls.proj_resolve;
 use impls.is_drop_method;
 use impls.impl_lane_candidates;
 use syms.prelude_variant_owner;
@@ -399,6 +400,15 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
           match f.params.get(i).get().ty {
             Option.Some(t) => {
               pt_key = ty_gparamize_fresh(t, cnames, fnames);
+              // 2c: a projection param resolves at the BOUND base
+              // (30.4) — the table's entry names the concrete
+              // type, the candidate's gparams carry the bounds
+              match pt_key {
+                Ty.Proj(_, _, _) => {
+                  pt_key = proj_resolve(mut ck, ty_gsub(pt_key, fnames, tys.items()), f.gparams);
+                },
+                _ => {},
+              }
               pt = ty_wash_fresh(pt_key, cnames, fnames);
             },
             Option.None => {},
@@ -438,7 +448,7 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
         }
         if fits {
           picks.push(f);
-          rets.push(fn_ret_of_subst(f, names, tys));
+          rets.push(proj_resolve(mut ck, fn_ret_of_subst(f, names, tys), f.gparams));
           ptys.push(tys.items());
         }
         ci = ci + 1;
@@ -1330,7 +1340,9 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
       let mut pt_key = Ty.Err;
       match f.params.get(i).get().ty {
         Option.Some(t) => {
-          pt_key = ty_gsub(ty_gparamize_fresh(t, all_names, all_fnames), gfnames, gargs);
+          // 2c: a projection param resolves at the bound base (30.4) —
+          // the candidate's gparams carry the bounds
+          pt_key = proj_resolve(mut ck, ty_gsub(ty_gparamize_fresh(t, all_names, all_fnames), gfnames, gargs), f.gparams);
           // the arg's checking want reads the DECLARED spellings
           pt = ty_wash_fresh(pt_key, all_names, all_fnames);
         },
@@ -1379,7 +1391,7 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
       }
       match f.ret {
         Option.Some(r) => {
-          rets.push(ty_gsub(ty_gparamize(r, bnames), bnames, btys.items()));
+          rets.push(proj_resolve(mut ck, ty_gsub(ty_gparamize(r, bnames), bnames, btys.items()), f.gparams));
         },
         Option.None => {
           rets.push(Ty.Unit);

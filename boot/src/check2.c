@@ -9,6 +9,8 @@
 // Self → the impl target; tvars → their bindings. Copies structurally;
 // unmapped nodes pass through untouched.
 
+static ImplSym **impls_for(Ck *c, Node *trait, Sym target);   // 2c: the projection's mint consults it
+
 Ty *ck_subst_ty(Ck *c, Ty *t, Subst *subs) {
     if (!t) return t;
     if (t->kind == TY_SELF || t->kind == TY_APP || t->kind == TY_VAR) {
@@ -74,6 +76,53 @@ Ty *ck_subst_ty(Ck *c, Ty *t, Subst *subs) {
         Ty *e2 = ck_subst_ty(c, t->u.array.elem, subs);
         if (e2 != t->u.array.elem) return ty_array(e2, t->u.array.n);
         return t;
+    }
+    case TY_PROJ: {
+        // W.0.4.0 §30.4 (2c): RESOLUTION IS AT THE INSTANTIATION —
+        // the base's substitution names the concrete type and the
+        // satisfying impl's pin names the seat. A tvar binding
+        // (the fresh-name renames) REBUILDS the projection under
+        // the fresh base — the symbolic form rides the unify
+        // dance whole; only a concrete base resolves. The bounds
+        // law already proved the impl at the call ('S does not
+        // satisfy Q'), and 2b proved the pin exact; the fallbacks
+        // poison the clone (the standing already-reported pattern)
+        Ty *base = NULL;
+        for (usize i = 0; i < ALEN(subs); i++)
+            if (sym_eq(subs[i].name, t->u.proj.base)) base = subs[i].to;
+        if (!base) return t;   // the base unbound: symbolic stays
+        if (base->kind == TY_VAR) {
+            if (sym_eq(base->u.var, t->u.proj.base)) return t;
+            Ty *r = ty_proj(base->u.var, t->u.proj.trait_,
+                            t->u.proj.seat);
+            r->u.proj.decl = t->u.proj.decl;
+            return r;
+        }
+        Node *tr = t->u.proj.decl;
+        if (tr && tr->kind == ND_TRAIT && base->kind == TY_APP) {
+            ImplSym **cands = impls_for(c, tr, base->u.app.name);
+            for (usize ci = 0; ci < ALEN(cands); ci++) {
+                Node *im = cands[ci]->impl;
+                for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
+                    Node *pin = im->u.impl_.methods[k];
+                    if (pin->kind != ND_TYPE_SEAT) continue;
+                    if (!sym_eq(pin->u.fn.name, t->u.proj.seat)) continue;
+                    if (!pin->u.fn.ret) continue;
+                    if (!ALEN(im->u.impl_.gparams)) return pin->u.fn.ret;
+                    // a generic impl's pin rides its own generics:
+                    // the base's args bind them positionally
+                    Subst *psubs = NULL;
+                    for (usize g = 0; g < ALEN(im->u.impl_.gparams); g++) {
+                        Ty *arg = g < ALEN(base->u.app.args)
+                                  ? base->u.app.args[g] : NULL;
+                        Subst s2 = { im->u.impl_.gparams[g].name, arg };
+                        APUSH(psubs, s2);
+                    }
+                    return ck_subst_ty(c, pin->u.fn.ret, psubs);
+                }
+            }
+        }
+        return ty_err();
     }
     default:
         return t;

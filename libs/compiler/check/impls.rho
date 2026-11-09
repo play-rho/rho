@@ -22,6 +22,8 @@ use fmtd.FmtSpec;
 use fmtd.char_str;
 use tyutil;
 use tyutil.ty_is_int;
+use tyutil.ty_gsub;
+use parse.GParam;
 use modsys;
 use modsys.Module;
 use parse;
@@ -147,6 +149,128 @@ pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
 //
 // the Drop impl for a target name (any module — the home-module
 // law makes the pair unique); None when the type carries no hook
+// W.0.4.0 §30.4 (2c): resolve a projection whose base has become
+// CONCRETE — the source declaration's gparams (GPS) carry the
+// bounds; the bound trait declaring the seat names the impl, and
+// the impl's pin names the seat (a generic impl's pin rides its
+// own targs, bound positionally by the base's args). A base still
+// a variable stays symbolic (the fresh-name dance rewrites the
+// base in flight); an unresolvable concrete projection poisons
+// with Err — the bounds law already refused at the call
+pub fn proj_resolve(mut ck: Ck, t: Ty, gps: Vec[GParam]) -> Ty {
+  match t {
+    Ty.Proj(bels, _, seat) => {
+      if len(bels) == 0 {
+        return t;
+      }
+      match bels[0] {
+        Ty.App(bname, bargs, _) => {
+          for gp in gps.items() {
+            for b in gp.bounds.items() {
+              // the bound must DECLARE the seat (the first such
+              // bound with an impl for the target wins)
+              let mut declares = false;
+              match lookup_type(ck, ck.cur_mod, b) {
+                Option.Some(ts0) => {
+                  for sm0 in ts0.decl.members.items() {
+                    if sm0.kind == NodeKind.TypeSeat && sm0.name == seat {
+                      declares = true;
+                    }
+                  }
+                },
+                Option.None => {},
+              }
+              if !declares {
+                continue;
+              }
+              let mut mi: usize = 0;
+              while mi < ck.g.modules.len() {
+                let imps = impls_of_module(ck, ck.g.modules.get(mi).get());
+                for im in imps.items() {
+                  if im.trait_name != b || im.target != bname {
+                    continue;
+                  }
+                  for mm in im.methods.items() {
+                    if mm.kind != NodeKind.TypeSeat || mm.name != seat {
+                      continue;
+                    }
+                    match mm.ty_ann {
+                      Option.Some(pt) => {
+                        if im.generic && im.targ_names.len() > 0 && len(bargs) == im.targ_names.len() {
+                          let mut tnv: Vec[string] = Vec.default();
+                          let mut ti3: usize = 0;
+                          while ti3 < im.targ_names.len() {
+                            tnv.push(im.targ_names.get(ti3).get());
+                            ti3 = ti3 + 1;
+                          }
+                          return ty_gsub(pt, tnv, bargs);
+                        }
+                        return pt;
+                      },
+                      Option.None => {},
+                    }
+                  }
+                }
+                mi = mi + 1;
+              }
+            }
+          }
+          return Ty.Err;
+        },
+        _ => {
+          return t;
+        },
+      }
+    },
+    Ty.App(name, args, st) => {
+      let mut out = make([]Ty, len(args), Ty.Err);
+      for k in 0..len(args) {
+        out[k] = proj_resolve(mut ck, args[k], gps);
+      }
+      return Ty.App(name, out, st);
+    },
+    Ty.Slice(els) => {
+      if len(els) > 0 {
+        return Ty.Slice(make([]Ty, 1, proj_resolve(mut ck, els[0], gps)));
+      }
+      return t;
+    },
+    Ty.Weak(els2) => {
+      if len(els2) > 0 {
+        return Ty.Weak(make([]Ty, 1, proj_resolve(mut ck, els2[0], gps)));
+      }
+      return t;
+    },
+    Ty.Shared(els3) => {
+      if len(els3) > 0 {
+        return Ty.Shared(make([]Ty, 1, proj_resolve(mut ck, els3[0], gps)));
+      }
+      return t;
+    },
+    Ty.Atomic(els4) => {
+      if len(els4) > 0 {
+        return Ty.Atomic(make([]Ty, 1, proj_resolve(mut ck, els4[0], gps)));
+      }
+      return t;
+    },
+    Ty.Tuple(tels) => {
+      let mut out2 = make([]Ty, len(tels), Ty.Err);
+      for i in 0..len(tels) {
+        out2[i] = proj_resolve(mut ck, tels[i], gps);
+      }
+      return Ty.Tuple(out2);
+    },
+    Ty.Array(aels, n) => {
+      if len(aels) > 0 {
+        return Ty.Array(make([]Ty, 1, proj_resolve(mut ck, aels[0], gps)), n);
+      }
+      return t;
+    },
+    _ => {
+      return t;
+    },
+  }
+}
 pub fn drop_impl_for(ck: Ck, target: string) -> Option[ImplSym] {
   let mut mi: usize = 0;
   while mi < ck.g.modules.len() {

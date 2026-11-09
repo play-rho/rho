@@ -10,6 +10,7 @@ use ty;
 use ty.Ty;
 use tyutil;
 use tyutil.ty_gsub;
+use impls.proj_resolve;
 use tyutil.ty_self_subst;
 use tyutil.is_handle;
 use parse;
@@ -24,13 +25,13 @@ use modsys.Module;
 use std.collections.Vec;
 // a body's deep clone with Self bound away (the trait-default
 // path's shape): every node fresh, every type position substituted
-pub fn clone_subst_node(n: Node, self_ty: Ty) -> Node {
+pub fn clone_subst_node(mut ck: Ck, n: Node, self_ty: Ty, gps: Vec[GParam]) -> Node {
   let mut names: Vec[string] = Vec.default();
   names.push("Self");
   let tys = make([]Ty, 1, self_ty);
-  return clone_mono_node(n, names, tys);
+  return clone_mono_node(mut ck, n, names, tys, gps);
 }
-pub fn clone_mono_node(n: Node, names: Vec[string], tys: []Ty) -> Node {
+pub fn clone_mono_node(mut ck: Ck, n: Node, names: Vec[string], tys: []Ty, gps: Vec[GParam]) -> Node {
   let mut m = parse.node(n.kind, n.span);
   m.end_line = n.end_line;
   m.is_pub = n.is_pub;
@@ -53,128 +54,128 @@ pub fn clone_mono_node(n: Node, names: Vec[string], tys: []Ty) -> Node {
   // the type positions substitute
   match n.ty_ann {
     Option.Some(t) => {
-      m.ty_ann = Option.Some(ty_gsub(t, names, tys));
+      m.ty_ann = Option.Some(proj_resolve(mut ck, ty_gsub(t, names, tys), gps));
     },
     Option.None => {},
   }
   match n.ret {
     Option.Some(t) => {
-      m.ret = Option.Some(ty_gsub(t, names, tys));
+      m.ret = Option.Some(proj_resolve(mut ck, ty_gsub(t, names, tys), gps));
     },
     Option.None => {},
   }
   match n.to {
     Option.Some(t) => {
-      m.to = Option.Some(ty_gsub(t, names, tys));
+      m.to = Option.Some(proj_resolve(mut ck, ty_gsub(t, names, tys), gps));
     },
     Option.None => {},
   }
   match n.elem {
     Option.Some(t) => {
-      m.elem = Option.Some(ty_gsub(t, names, tys));
+      m.elem = Option.Some(proj_resolve(mut ck, ty_gsub(t, names, tys), gps));
     },
     Option.None => {},
   }
   // child nodes recurse
   match n.body {
     Option.Some(x) => {
-      m.body = Option.Some(clone_mono_node(x, names, tys));
+      m.body = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
     },
     Option.None => {},
   }
   match n.init {
     Option.Some(x) => {
-      m.init = Option.Some(clone_mono_node(x, names, tys));
+      m.init = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
     },
     Option.None => {},
   }
   match n.expr1 {
     Option.Some(x) => {
-      m.expr1 = Option.Some(clone_mono_node(x, names, tys));
+      m.expr1 = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
     },
     Option.None => {},
   }
   match n.lhs {
     Option.Some(x) => {
-      m.lhs = Option.Some(clone_mono_node(x, names, tys));
+      m.lhs = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
     },
     Option.None => {},
   }
   match n.rhs {
     Option.Some(x) => {
-      m.rhs = Option.Some(clone_mono_node(x, names, tys));
+      m.rhs = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
     },
     Option.None => {},
   }
   match n.cond {
     Option.Some(x) => {
-      m.cond = Option.Some(clone_mono_node(x, names, tys));
+      m.cond = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
     },
     Option.None => {},
   }
   match n.then_blk {
     Option.Some(x) => {
-      m.then_blk = Option.Some(clone_mono_node(x, names, tys));
+      m.then_blk = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
     },
     Option.None => {},
   }
   match n.else_blk {
     Option.Some(x) => {
-      m.else_blk = Option.Some(clone_mono_node(x, names, tys));
+      m.else_blk = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
     },
     Option.None => {},
   }
   match n.scrutinee {
     Option.Some(x) => {
-      m.scrutinee = Option.Some(clone_mono_node(x, names, tys));
+      m.scrutinee = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
     },
     Option.None => {},
   }
   match n.guard {
     Option.Some(x) => {
-      m.guard = Option.Some(clone_mono_node(x, names, tys));
+      m.guard = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
     },
     Option.None => {},
   }
   match n.callee {
     Option.Some(x) => {
-      m.callee = Option.Some(clone_mono_node(x, names, tys));
+      m.callee = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
     },
     Option.None => {},
   }
   match n.idx {
     Option.Some(x) => {
-      m.idx = Option.Some(clone_mono_node(x, names, tys));
+      m.idx = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
     },
     Option.None => {},
   }
   match n.lo {
     Option.Some(x) => {
-      m.lo = Option.Some(clone_mono_node(x, names, tys));
+      m.lo = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
     },
     Option.None => {},
   }
   match n.hi {
     Option.Some(x) => {
-      m.hi = Option.Some(clone_mono_node(x, names, tys));
+      m.hi = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
     },
     Option.None => {},
   }
   match n.count {
     Option.Some(x) => {
-      m.count = Option.Some(clone_mono_node(x, names, tys));
+      m.count = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
     },
     Option.None => {},
   }
   match n.fill {
     Option.Some(x) => {
-      m.fill = Option.Some(clone_mono_node(x, names, tys));
+      m.fill = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
     },
     Option.None => {},
   }
   match n.tail {
     Option.Some(x) => {
-      m.tail = Option.Some(clone_mono_node(x, names, tys));
+      m.tail = Option.Some(clone_mono_node(mut ck, x, names, tys, gps));
     },
     Option.None => {},
   }
@@ -220,42 +221,42 @@ pub fn clone_mono_node(n: Node, names: Vec[string], tys: []Ty) -> Node {
   }
   let mut mi: usize = 0;
   while mi < n.members.len() {
-    m.members.push(clone_mono_node(n.members.get(mi).get(), names, tys));
+    m.members.push(clone_mono_node(mut ck, n.members.get(mi).get(), names, tys, gps));
     mi = mi + 1;
   }
   let mut meth: usize = 0;
   while meth < n.methods.len() {
-    m.methods.push(clone_mono_node(n.methods.get(meth).get(), names, tys));
+    m.methods.push(clone_mono_node(mut ck, n.methods.get(meth).get(), names, tys, gps));
     meth = meth + 1;
   }
   let mut si: usize = 0;
   while si < n.stmts.len() {
-    m.stmts.push(clone_mono_node(n.stmts.get(si).get(), names, tys));
+    m.stmts.push(clone_mono_node(mut ck, n.stmts.get(si).get(), names, tys, gps));
     si = si + 1;
   }
   let mut ai: usize = 0;
   while ai < n.arms.len() {
-    m.arms.push(clone_mono_node(n.arms.get(ai).get(), names, tys));
+    m.arms.push(clone_mono_node(mut ck, n.arms.get(ai).get(), names, tys, gps));
     ai = ai + 1;
   }
   let mut pai: usize = 0;
   while pai < n.pats.len() {
-    m.pats.push(clone_mono_node(n.pats.get(pai).get(), names, tys));
+    m.pats.push(clone_mono_node(mut ck, n.pats.get(pai).get(), names, tys, gps));
     pai = pai + 1;
   }
   let mut fpi: usize = 0;
   while fpi < n.fpats.len() {
-    m.fpats.push(clone_mono_node(n.fpats.get(fpi).get(), names, tys));
+    m.fpats.push(clone_mono_node(mut ck, n.fpats.get(fpi).get(), names, tys, gps));
     fpi = fpi + 1;
   }
   let mut ari: usize = 0;
   while ari < n.args.len() {
-    m.args.push(clone_mono_node(n.args.get(ari).get(), names, tys));
+    m.args.push(clone_mono_node(mut ck, n.args.get(ari).get(), names, tys, gps));
     ari = ari + 1;
   }
   let mut fvi: usize = 0;
   while fvi < n.fvals.len() {
-    m.fvals.push(clone_mono_node(n.fvals.get(fvi).get(), names, tys));
+    m.fvals.push(clone_mono_node(mut ck, n.fvals.get(fvi).get(), names, tys, gps));
     fvi = fvi + 1;
   }
   let mut segi: usize = 0;
@@ -298,7 +299,7 @@ pub fn clone_mono_node(n: Node, names: Vec[string], tys: []Ty) -> Node {
 // a default-body trait member materialized for one target: the
 // clone carries the target as its owner and Self bound to the
 // receiver instance; the caller checks it in the impl's home scope
-pub fn clone_default_member(mem: Node, target: string, self_ty: Ty) -> Node {
+pub fn clone_default_member(mut ck: Ck, mem: Node, target: string, self_ty: Ty) -> Node {
   let mut cl = parse.node(NodeKind.Fn, mem.span);
   cl.name = mem.name;
   cl.owner = target;
@@ -331,7 +332,7 @@ pub fn clone_default_member(mem: Node, target: string, self_ty: Ty) -> Node {
   }
   match mem.body {
     Option.Some(b) => {
-      cl.body = Option.Some(clone_subst_node(b, self_ty));
+      cl.body = Option.Some(clone_subst_node(mut ck, b, self_ty, mem.gparams));
     },
     Option.None => {},
   }

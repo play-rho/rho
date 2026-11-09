@@ -622,7 +622,8 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
           return Result.Err(e);
         },
       };
-      return Result.Ok(Ty.Proj(name, "", seat));
+      let oneb = make([]Ty, 1, Ty.App(name, make([]Ty, 0, Ty.Err), ""));
+      return Result.Ok(Ty.Proj(oneb, "", seat));
     }
     // W.R11: ptr[T] — contextual (only IDENT + '[' in type position)
     if name == "ptr" && p.toks.get((p.pos + 1) as usize).get().kind as i32 == TokKind.LBrack as i32 {

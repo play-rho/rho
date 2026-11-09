@@ -998,6 +998,7 @@ static void check_annotation(Ck *c, Node *at, Ty *t) {
             return;
         }
         t->u.proj.trait_ = btrait->u.trait_.name;
+        t->u.proj.decl = btrait;
         return;
     }
 }

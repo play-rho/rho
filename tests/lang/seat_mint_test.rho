@@ -1,0 +1,47 @@
+// spec: type-system §30.4 slice 2c — RESOLUTION IS AT THE
+// INSTANTIATION: the clone mint substitutes the bounded parameter
+// for the concrete type and the projection for the satisfying
+// impl's pin — the clone's body checks at the pinned type and the
+// dump carries no projection syntax (the byte law with boot holds
+// at every seat). Two pin shapes: the concrete impl (Item = i32)
+// and the GENERIC impl whose pin names its own parameter
+// (Item = K, bound positionally by the base's args).
+// exit: 0
+// out: v=41
+// out: s=ho
+trait Carrier {
+  type Item,
+  fn take(mut self) -> i32,
+}
+struct C {
+  n: i32,
+}
+impl Carrier for C {
+  type Item = i32;
+  fn take(mut self) -> i32 {
+    return self.n;
+  }
+}
+struct Pair[K, V] {
+  k: K,
+  v: V,
+}
+impl[K, V] Carrier for Pair[K, V] {
+  type Item = K;
+  fn take(mut self) -> i32 {
+    return 1;
+  }
+}
+fn pick[T: Carrier](c: T, x: T.Item) -> T.Item {
+  return x;
+}
+fn main() -> i32 {
+  let v = pick(C { n: 1 }, 41);
+  printf("v={}\n", v);
+  let s = pick(Pair { k: "hey", v: 9 }, "ho");
+  printf("s={}\n", s);
+  if v == 41 && s == "ho" {
+    return 0;
+  }
+  return 1;
+}

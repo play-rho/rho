@@ -54,12 +54,13 @@ pub enum Ty {
   Array([]Ty, u32),
   // W.0.4.0 §30.3: the projection T.Item — symbolic inside
   // generic bodies (renders by its spelling, same()s only to
-  // itself, satisfies no operator). BASE names the bounded
-  // generic parameter, SEAT the trait's seat; the middle seat
-  // carries the bound TRAIT path ('' = the parse, stamped never —
-  // the mint resolves the seat at instantiation, 2c-2). The
-  // projection never reaches a checked tree of concrete code
-  Proj(string, string, string),
+  // itself, satisfies no operator). The BASE rides a one-element
+  // slice (a Ty, so the substitution walks rewrite it whole);
+  // SEAT names the trait's seat; the middle seat carries the
+  // bound TRAIT name ('' = the parse — the mint resolves the
+  // seat at instantiation through the source's bounds, 2c-2).
+  // The projection never reaches a checked tree of concrete code
+  Proj([]Ty, string, string),
 }
 pub fn render(t: Ty) -> string {
   match t {
@@ -180,10 +181,13 @@ pub fn render(t: Ty) -> string {
     Ty.SelfT => {
       return "Self";
     },
-    Ty.Proj(base, _, seat) => {
+    Ty.Proj(bels, _, seat) => {
       // §30.3: symbolic inside generic bodies — the projection
       // renders by its spelling
-      return base + "." + seat;
+      if len(bels) == 0 {
+        return "." + seat;
+      }
+      return render(bels[0]) + "." + seat;
     },
     Ty.Tuple(els) => {
       // the 1-tuple keeps its trailing comma — the only thing
@@ -395,7 +399,10 @@ pub fn same(a: Ty, b: Ty) -> bool {
     Ty.Proj(b1, _, s1) => {
       match b {
         Ty.Proj(b2, _, s2) => {
-          if b1 != b2 {
+          if len(b1) != len(b2) {
+            return false;
+          }
+          if len(b1) > 0 && !same(b1[0], b2[0]) {
             return false;
           }
           return s1 == s2;

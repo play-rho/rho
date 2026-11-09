@@ -592,7 +592,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
         if !provided {
           match mem.body {
             Option.Some(_) => {
-              let clone = clone_default_member(mem, d.target, self_ty);
+              let clone = clone_default_member(mut ck, mem, d.target, self_ty);
               d.methods.push(clone);
               // C-2a: the materialization's own row — the replay
               // re-derives the clone from the LIVE trait decl

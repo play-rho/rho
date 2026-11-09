@@ -414,6 +414,21 @@ pub fn ty_gsub(t: Ty, names: Vec[string], tys: []Ty) -> Ty {
       }
       return Ty.Fn(pos, outs);
     },
+    // W.0.4.0 §30.4 (2c): the projection's BASE substitutes here
+    // (a tvar binding renames it, a concrete binding seats it);
+    // the RESOLUTION — the pin — needs the impl tables and rides
+    // the ck-threaded proj_resolve at the mint and call seams.
+    // This walk is pure: the base's rewrite alone
+    Ty.Proj(bels, tname, seat) => {
+      if len(bels) == 0 {
+        return t;
+      }
+      let nb = ty_gsub(bels[0], names, tys);
+      if same(nb, bels[0]) {
+        return t;
+      }
+      return Ty.Proj(make([]Ty, 1, nb), tname, seat);
+    },
     _ => {
       return t;
     },
@@ -562,6 +577,18 @@ pub fn ty_gparamize(t: Ty, gnames: Vec[string]) -> Ty {
       }
       return Ty.Tuple(tout);
     },
+    Ty.Proj(bels, tn, seat) => {
+      // 2c: the base gparamizes with the rest (the mint's source
+      // walk reads the rewritten base)
+      if len(bels) == 0 {
+        return t;
+      }
+      let nb = ty_gparamize(bels[0], gnames);
+      if same(nb, bels[0]) {
+        return t;
+      }
+      return Ty.Proj(make([]Ty, 1, nb), tn, seat);
+    },
     Ty.Slice(els) => {
       if len(els) > 0 {
         return Ty.Slice(make([]Ty, 1, ty_gparamize(els[0], gnames)));
@@ -625,6 +652,18 @@ pub fn ty_gparamize_fresh(t: Ty, gnames: Vec[string], fnames: Vec[string]) -> Ty
         out[k] = ty_gparamize_fresh(args[k], gnames, fnames);
       }
       return Ty.App(name, out, st);
+    },
+    Ty.Proj(bels, tn, seat) => {
+      // 2c: the base gparamizes with the rest (a Proj-typed param
+      // must rename its base through the fresh-name dance)
+      if len(bels) == 0 {
+        return t;
+      }
+      let nb = ty_gparamize_fresh(bels[0], gnames, fnames);
+      if same(nb, bels[0]) {
+        return t;
+      }
+      return Ty.Proj(make([]Ty, 1, nb), tn, seat);
     },
     Ty.Slice(els) => {
       if len(els) > 0 {

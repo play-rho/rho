@@ -176,7 +176,26 @@ defect references resolve there.
       validates (the old after-order was masked — tvars
       gparamized to Var and skipped validation whole); the
       abstract generic body carries projections symbolic and
-      uninstantiated — 2c-2 is the mint**;
+      uninstantiated — 2c-2 is the mint**. 2c-2 LANDED 2026-11-10
+      (session 140): the mint resolves — boot's ck_subst_ty gained
+      the TY_PROJ arm (a tvar binding REBUILDS the projection
+      under the fresh base — the unify dance's renames ride whole;
+      only a concrete base resolves, through the trait decl
+      stamped on the node at the annotation walk, to the
+      satisfying impl's pin, a generic impl's pin binding its own
+      targs positionally from the base's args; unresolvable
+      concretes poison with Err — the bounds law already refused
+      at the call); self gained proj_resolve (the impl-table
+      consult, threaded through build_ginst_clone, clone_mono_node
+      — now carrying (ck, gps) — the default-member clone, and
+      both call lanes' want/ret seams), the Proj base moved onto a
+      one-element Ty payload (the substitution walks rewrite it
+      whole), and ty_gparamize/ty_gparamize_fresh rewrite the
+      base with the rest (the fresh-name dance never strands an
+      original spelling inside a projection). Both pin shapes fly
+      on both roads (concrete Item=i32; generic Item=K bound
+      positionally), the clone's body checks at the pinned type,
+      and the dump carries no projection syntax;
       (2c) the projection type + its symbolic Eq + the clone-mint
       substitution at instantiation; (2d) the Iterator re-shape +
       std/prelude migration + the named diagnostic; (2e) the

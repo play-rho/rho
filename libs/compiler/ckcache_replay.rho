@@ -1166,7 +1166,7 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
           return Result.Err("ck replay: trait member '" + row.name + "' absent in " + m.path);
         },
       };
-      let clone = clone_default_member(mm, d.target, row.ty);
+      let clone = clone_default_member(mut ck, mm, d.target, row.ty);
       // the clone's for-desugar: a trait default's body is never
       // walked at its DEFINING module (check_trait_decl seals
       // signatures only), so the clone copies the For-form body —

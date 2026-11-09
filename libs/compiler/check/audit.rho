@@ -91,7 +91,24 @@ pub fn ty_validate_pin(mut ck: Ck, t: Ty, pin_seat: string) {
     // the seat; the projection itself stays symbolic (it
     // satisfies nothing, and the mint substitutes it at
     // instantiation)
-    Ty.Proj(base, _, seat) => {
+    Ty.Proj(bels, _, seat) => {
+      // the base's NAME rides the one-element payload (an App off
+      // the parse, a Var once gparamized)
+      if len(bels) == 0 {
+        return;
+      }
+      let mut base = "";
+      match bels[0] {
+        Ty.App(bn, _, _) => {
+          base = bn;
+        },
+        Ty.Var(bv) => {
+          base = bv;
+        },
+        _ => {
+          return;
+        },
+      }
       let mut isgp2 = false;
       let mut gi2: usize = 0;
       while gi2 < ck.cur_gps.len() {
