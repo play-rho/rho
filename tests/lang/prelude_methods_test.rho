@@ -1,0 +1,118 @@
+// spec: docs/roadmap/phase-w-0-4-register.md B2 (0.4.0) — the
+// Option/Result method group rides the prelude: is_some/is_none/
+// is_ok/is_err, map/map_or/map_err, and_then/or_else,
+// unwrap_or_else, expect. take/replace are value-semantics
+// refused (an Option is a value enum — the let-rebind is the
+// idiom) and the row laws the omission. Every method carries the
+// owner's generics with method-level brackets for the new ones.
+// exit: 0
+// out: o true false
+// out: map 6 0 1
+// out: chain 3 none
+// out: orelse 9 9
+// out: expect 3
+// out: r true false
+// out: rmap 10 err
+// out: rchain 5 err2
+// out: rorelse 8 4
+// out: runwrap 4
+// out: fallback
+fn double(x: i32) -> i32 {
+  return x * 2;
+}
+fn halve(x: i32) -> i32 {
+  return x / 2;
+}
+fn to_some_str(x: i32) -> Option[string] {
+  if x > 0 {
+    let s: Option[string] = Option.Some("pos");
+    return s;
+  }
+  let n: Option[string] = Option.None;
+  return n;
+}
+fn ok_num(x: i32) -> Result[i32, string] {
+  if x >= 0 {
+    let r: Result[i32, string] = Result.Ok(x);
+    return r;
+  }
+  let e: Result[i32, string] = Result.Err("neg");
+  return e;
+}
+fn tag(e: string) -> string {
+  return e + "2";
+}
+fn main() -> i32 {
+  // the Option family
+  let some: Option[i32] = Option.Some(3);
+  let none: Option[i32] = Option.None;
+  printf("o {} {}\n", some.is_some(), some.is_none());
+  printf("map {} {} {}\n", some.map(double).get_or(0), none.map(double).get_or(0), some.map_or(0, halve));
+  match some.and_then(to_some_str) {
+    Option.Some(s) => {
+      printf("chain {} ", len(s) as i32);
+    },
+    Option.None => {
+      printf("chain none ");
+    },
+  }
+  match none.and_then(to_some_str) {
+    Option.Some(_) => {
+      printf("some\n");
+    },
+    Option.None => {
+      printf("none\n");
+    },
+  }
+  let fallback: Option[i32] = Option.None;
+  let picked = fallback.or_else(fn() -> Option[i32] {
+    let nine: Option[i32] = Option.Some(9);
+    return nine;
+  });
+  printf("orelse {} ", picked.get_or(-1));
+  let gave = fallback.unwrap_or_else(fn() -> i32 {
+    return 9;
+  });
+  printf("{}\n", gave);
+  printf("expect {}\n", some.expect("missing!"));
+  // the Result family
+  let ok5: Result[i32, string] = Result.Ok(5);
+  let errn: Result[i32, string] = Result.Err("bad");
+  printf("r {} {}\n", ok5.is_ok(), ok5.is_err());
+  printf("rmap {} ", ok5.map(double).unwrap_or(0));
+  match errn.map(double) {
+    Result.Ok(_) => {
+      printf("ok\n");
+    },
+    Result.Err(e) => {
+      printf("err\n");
+    },
+  }
+  printf("rchain {} ", ok5.and_then(ok_num).unwrap_or(-1));
+  match errn.and_then(ok_num) {
+    Result.Ok(_) => {
+      printf("ok\n");
+    },
+    Result.Err(e) => {
+      printf("err2\n");
+    },
+  }
+  let flipped = errn.or_else(fn(e: string) -> Result[i32, string] {
+    let r: Result[i32, string] = Result.Ok(8);
+    return r;
+  });
+  printf("rorelse {} ", flipped.unwrap_or(-1));
+  printf("{}\n", errn.map_err(tag).unwrap_or_else(fn(e: string) -> i32 {
+    return 4;
+  }));
+  printf("runwrap {}\n", errn.unwrap_or_else(fn(e: string) -> i32 {
+    return 4;
+  }));
+  let msg: string = "fallback";
+  printf("{}\n", if errn.is_err() {
+    msg
+  } else {
+    "ok"
+  });
+  return 0;
+}

@@ -46,9 +46,11 @@ trait Default {
 trait Clone {
   fn clone(self) -> Self,
 }
-// The advancement protocol (type-system §28): for-in's operand —
-// `next` advances the iterator and answers Some(item) or None
-// (exhausted); the shape is sealed here and in its impls.
+// The advancement protocol (type-system §28.2, reshaped §30.5):
+// for-in's operand — `next` advances the iterator and answers
+// Some(item) or None (exhausted); the element is the SEAT Item
+// (0.4.0's breaking row — the gparam era spelled Iterator[T]);
+// the shape is sealed here and in its impls.
 trait Iterator {
   type Item,
   fn next(mut self) -> Option[Item],
@@ -68,6 +70,59 @@ fn Option.get_or(self, d: T) -> T {
     Option.None => d,
   };
 }
+fn Option.is_some(self) -> bool {
+  return match self {
+    Option.Some(_) => true,
+    Option.None => false,
+  };
+}
+fn Option.is_none(self) -> bool {
+  return match self {
+    Option.Some(_) => false,
+    Option.None => true,
+  };
+}
+// B2 (0.4.0): the Option method group — map/map_or/and_then/or_else/
+// unwrap_or_else/expect beside the standing get/get_or/ok_or family.
+// take/replace are VALUE-SEMANTICS REFUSED: an Option is a value
+// enum (no mutable place to swap under the caller) — the idiom is
+// the let-rebind, and the row laws the omission.
+fn Option.map[U](self, f: fn(T) -> U) -> Option[U] {
+  return match self {
+    Option.Some(v) => Option.Some(f(v)),
+    Option.None => Option.None,
+  };
+}
+fn Option.map_or[U](self, d: U, f: fn(T) -> U) -> U {
+  return match self {
+    Option.Some(v) => f(v),
+    Option.None => d,
+  };
+}
+fn Option.and_then[U](self, f: fn(T) -> Option[U]) -> Option[U] {
+  return match self {
+    Option.Some(v) => f(v),
+    Option.None => Option.None,
+  };
+}
+fn Option.or_else(self, f: fn() -> Option[T]) -> Option[T] {
+  return match self {
+    Option.Some(v) => Option.Some(v),
+    Option.None => f(),
+  };
+}
+fn Option.unwrap_or_else(self, f: fn() -> T) -> T {
+  return match self {
+    Option.Some(v) => v,
+    Option.None => f(),
+  };
+}
+fn Option.expect(self, msg: string) -> T {
+  return match self {
+    Option.Some(v) => v,
+    Option.None => panic(msg),
+  };
+}
 fn Option.ok_or[E](self, e: E) -> Result[T, E] {
   return match self {
     Option.Some(v) => Result.Ok(v),
@@ -78,6 +133,56 @@ fn Option.ok_or_else[E](self, f: fn() -> E) -> Result[T, E] {
   return match self {
     Option.Some(v) => Result.Ok(v),
     Option.None => Result.Err(f()),
+  };
+}
+fn Result.is_ok(self) -> bool {
+  return match self {
+    Result.Ok(_) => true,
+    Result.Err(_) => false,
+  };
+}
+fn Result.is_err(self) -> bool {
+  return match self {
+    Result.Ok(_) => false,
+    Result.Err(_) => true,
+  };
+}
+// B2 (0.4.0): the Result method group — map/map_err/and_then/
+// or_else/unwrap_or_else/expect beside the standing unwrap family
+fn Result.map[U](self, f: fn(T) -> U) -> Result[U, E] {
+  return match self {
+    Result.Ok(v) => Result.Ok(f(v)),
+    Result.Err(m) => Result.Err(m),
+  };
+}
+fn Result.map_err[F](self, f: fn(E) -> F) -> Result[T, F] {
+  return match self {
+    Result.Ok(v) => Result.Ok(v),
+    Result.Err(m) => Result.Err(f(m)),
+  };
+}
+fn Result.and_then[U](self, f: fn(T) -> Result[U, E]) -> Result[U, E] {
+  return match self {
+    Result.Ok(v) => f(v),
+    Result.Err(m) => Result.Err(m),
+  };
+}
+fn Result.or_else[F](self, f: fn(E) -> Result[T, F]) -> Result[T, F] {
+  return match self {
+    Result.Ok(v) => Result.Ok(v),
+    Result.Err(m) => f(m),
+  };
+}
+fn Result.unwrap_or_else(self, f: fn(E) -> T) -> T {
+  return match self {
+    Result.Ok(v) => v,
+    Result.Err(m) => f(m),
+  };
+}
+fn Result.expect(self, msg: string) -> T {
+  return match self {
+    Result.Ok(v) => v,
+    Result.Err(m) => panic(msg),
   };
 }
 fn Result.unwrap(self) -> T {
