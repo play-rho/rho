@@ -197,8 +197,11 @@ struct rho_vtable {                 /* the walker table, widened */
   `rho_panic`.
 - **The FFI whitelist**: extern fn types accept scalars,
   payload-free enums (the C-enum shape — a payload enum's
-  tag+row is multi-lane), `ptr[T]`, `string`, `[]T`, and struct
-  references (a reference IS the pointer). **Refused**: variadics
+  tag+row is multi-lane), `ptr[T]`, `string`, `[]T`, struct
+  references (a reference IS the pointer), and — the 0.4.0
+  opening, type-system.md §31 — `#[repr(C)]` aggregates by
+  value (the scalar-whitelist payload as a plain copy; sret by
+  the platform rule). **Refused**: variadics
   (parse-level, standing), tuple parameters or results (rho's
   by-value aggregate shape — pass a struct reference or separate
   scalars), any multi-lane seat (until an sret lowering exists),

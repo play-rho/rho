@@ -232,11 +232,22 @@ defect references resolve there.
       commits, both compilers at every seat**;
       fixtures re-pinned); (3) `#[repr(C)]` by-value
       aggregates — needs #1 plus a D30/D34 opening (pointers-only
-      today), A2 + D34 revision, and **recommended to move into
-      0.2.x too** (2026-10-07 night: it is additive, its prerequisite
-      is landing, the ABI is pointer-based by design so nothing waits
-      on it, and it unlocks the most common C-interop shape after
-      strings — pending an explicit D30/D34 revision);
+      today), A2 + D34 revision — **DOCS-FIRST SETTLED
+      (2026-11-10, session 140): `type-system.md` §31** carries
+      the law whole and the D30/D34 revision is recorded (the
+      attribute seat is exactly 'repr(C)' on struct declarations,
+      the field law is the scalar whitelist plus C-shaped enums
+      and fixed rows, managed fields refuse — a value copy has no
+      reference to borrow, the boundary copy is the payload alone
+      at natural C alignment with the sret crossing by the
+      platform rule, and the ownership law bars Drop on a value
+      copy while Eq/Hash/Show ride the ordinary impls); the 0.2.x
+      move-on recommendation is overtaken — 0.3.0 shipped, the
+      row rides 0.4.0 as scheduled, W.ffi-native consumes the
+      table. Slices: (3a) the attribute grammar + the field law
+      + the layout pin; (3b) the FFI lanes (signature whitelist,
+      sret both directions, the emitted header's typedef); (3c)
+      the battery/native differential rows;
       (4) `dyn`/trait objects — needs #3
       plus a **T1 revision** (T1 pins "no `call_indirect` outside the
       kernel", landed 84ebf23; §5.5 records static dispatch as an

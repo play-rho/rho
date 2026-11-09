@@ -1399,3 +1399,71 @@ work (the register's own discipline).
    reserved (the register's item 4); projections are static. The
    native roads lower pins as the concrete types they resolved to
    — no runtime seat exists, the zero-UB law unchanged.
+
+## 31. `#[repr(C)]` by-value aggregates (W.0.4.0 register, docs-first)
+
+The FFI whitelist (§1.6, D30) passes rho aggregates as REFERENCES
+only — the C side holds `rho_obj*` and the payload sits behind the
+header. The register's item 3 opens one explicit by-value class:
+a struct declaration may pin its payload to the C layout and cross
+the boundary as a plain value copy. The law is settled here before
+any compiler work (the register's own discipline, §30's twin).
+
+1. **The attribute.** `#[repr(C)]` precedes a struct declaration.
+   rho has no attribute grammar today; the attribute seat is
+   minimal and closed — exactly one attribute name exists in
+   0.4.0 (`repr`), its argument is exactly `C`, and it attaches
+   to struct declarations alone. Anything else inside `#[...]`
+   is a parse refusal naming the attribute surface ("the
+   attribute seat carries 'repr(C)' alone in 0.4.0").
+
+2. **The field law.** A `#[repr(C)]` struct's fields are the
+   scalar whitelist whole — the integer and float widths, `bool`,
+   `usize`, payload-free enums (the C-enum shape), and `[N]T`
+   rows of exactly those. **Managed fields refuse** — `string`,
+   `[]T`, struct references (rho objects are headered), `weak`,
+   `Shared`, `Atomic`, `fn`, tuples, v128: a by-value copy has no
+   reference to borrow (§1.6's borrow law never reaches a value
+   copy; C owns the bytes). The refusal names the field and the
+   law ("a repr(C) field is a scalar, a C-shaped enum, or a fixed
+   row of those — 'string' is managed, pass a reference or
+   (ptr,len)").
+
+3. **The layout.** Fields sit in DECLARATION order at their
+   natural C alignment — the layout the target's ABI gives the
+   equivalent C struct. There is no `rho_obj` header in the
+   value: the copy is the payload bytes alone. The struct's
+   REFERENCE form (an ordinary binding of the type) keeps the
+   object ABI whole (§1.6) — the attribute pins the BOUNDARY
+   shape, not the in-rho representation; `rho_size_of` answers
+   the headered size, the boundary copy is the payload stride.
+
+4. **The crossing.** A `#[repr(C)]` struct may appear as an
+   extern fn's parameter and result type — the C side receives
+   and returns the struct by value (the sret lowering rides the
+   target ABI: aggregates over the register count pass by hidden
+   pointer, both directions, the platform's own rule). The
+   signature whitelist (D30) grows exactly this class; variadics
+   stay refused; the tuple stays refused (a tuple is rho's
+   by-value aggregate — the repr(C) struct is the spelled,
+   nameable form; pass a struct reference or scalars otherwise).
+
+5. **The ownership law.** The by-value copy is a plain byte copy
+   — no retain, no release, no death check. A `#[repr(C)]`
+   struct therefore carries no `Drop` impl (the impl refuses at
+   the declaration: a value copy would skip the death check by
+   construction), no `Clone` requirement (the byte copy IS the
+   clone at the boundary; in-rho clone rides the object ABI as
+   for any struct), and Eq/Hash/Show ride the ordinary impl laws.
+   Zero-UB unchanged: the copy is bytes of whitelisted scalars —
+   no trap class exists in it.
+
+6. **The roads.** Both compilers pin the same field order and
+   alignment from the same declaration (deterministic
+   compilation unchanged); the native roads emit the C struct in
+   the emitted header (`--emit-header` grows the typedef beside
+   `rho_obj`), and the wasm road lays the value copy the same —
+   the byte law (same input, byte-identical output) holds at
+   every seat. W.ffi-native (dlopen seats, `extern "C"`, the
+   varargs tail — a later row) consumes this table; nothing in
+   it waits on `dyn` (the register's item 4 stays after).
