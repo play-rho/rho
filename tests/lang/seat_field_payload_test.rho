@@ -1,0 +1,63 @@
+// spec: type-system §30.3/§30.4 — the projection names the pinned
+// type in STRUCT FIELD and ENUM PAYLOAD positions too, and the
+// generic instances resolve them at the instantiation: Box2[C].v
+// reads at i32 (the literal's want, the read's type, and the
+// layout's concrete-decl clone all resolve the pin), and the
+// enum's payload binder types at the pin through the match arm
+// (the constructor want, the pattern binder, and the layout's
+// variant clone). The nested return (Option[T.Item]) rides the
+// same resolution through the argument recursion.
+// exit: 0
+// out: field=7
+// out: enum=7
+trait Carrier {
+  type Item,
+  fn take(mut self) -> i32,
+}
+struct C {
+  n: i32,
+}
+impl Carrier for C {
+  type Item = i32;
+  fn take(mut self) -> i32 {
+    return self.n;
+  }
+}
+struct Box2[T: Carrier] {
+  v: T.Item,
+  t: T,
+}
+enum Cell[T: Carrier] {
+  Full(T.Item),
+  Empty,
+}
+fn pick2[T: Carrier](c: T, x: T.Item) -> Option[T.Item] {
+  return Option.Some(x);
+}
+fn main() -> i32 {
+  let mut b = Box2[C] { v: 7, t: C { n: 1 } };
+  printf("field={}\n", b.v);
+  if b.v != 7 || b.t.take() != 1 {
+    return 1;
+  }
+  let c: Cell[C] = Cell.Full(7);
+  match c {
+    Cell.Full(v) => {
+      printf("enum={}\n", v);
+      match pick2(C { n: 1 }, 5) {
+        Option.Some(w) => {
+          if v == 7 && w == 5 {
+            return 0;
+          }
+          return 1;
+        },
+        Option.None => {
+          return 1;
+        },
+      }
+    },
+    Cell.Empty => {
+      return 1;
+    },
+  }
+}

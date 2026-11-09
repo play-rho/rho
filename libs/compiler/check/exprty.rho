@@ -12,6 +12,7 @@ use syms;
 use syms.call_candidates;
 use syms.unify_into;
 use impls.bounds_ok;
+use impls.proj_resolve;
 use impls.is_drop_method;
 use syms.prelude_variant_owner;
 use impls.ty_printable;
@@ -1022,7 +1023,11 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
           }
           // a Var field's value binds its variable (inference)
           let gf = ty_gparamize(want_f, names);
-          let probe = ty_gsub(gf, names, targs.items());
+          // 2c (30.4): a projection field resolves at the
+          // instance's bound variables — the struct's own gparams
+          // carry the bounds (the literal at Box2[C] wants
+          // C.Item's pin, not the symbolic spelling)
+          let probe = proj_resolve(mut ck, ty_gsub(gf, names, targs.items()), ts.decl.gparams);
           let got = expr_ty_g(mut ck, e.fvals.get(fi).get(), Option.Some(probe), wlk);
           if pt_is_var(gf) {
             let mut vi: usize = 0;
@@ -1617,7 +1622,9 @@ fn field_ts_ty(mut ck: Ck, e: Node, name: string, args: []Ty, ts: TypeSym) -> Ty
           return Ty.Err;
         }
         if len(args) > 0 {
-          return ty_gsub(f.ty, gnames, args);
+          // 2c (30.4): a projection field reads at the resolved
+          // pin (the struct's own gparams carry the bounds)
+          return proj_resolve(mut ck, ty_gsub(f.ty, gnames, args), ts.decl.gparams);
         }
         return f.ty;
       }

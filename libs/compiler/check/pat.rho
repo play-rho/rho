@@ -190,7 +190,10 @@ pub fn pat_binders(mut ck: Ck, mut pat: Node, t: Ty) {
                   }
                   let mut j: usize = 0;
                   while j < v.tuple_tys.len() {
-                    let pt = ty_gsub(ty_gparamize(v.tuple_tys.get(j).get(), gnames), gnames, args);
+                    // 2c (30.4): a projection payload's binder
+                    // reads at the resolved pin (the enum's own
+                    // gparams carry the bounds)
+                    let pt = impls.proj_resolve(mut ck, ty_gsub(ty_gparamize(v.tuple_tys.get(j).get(), gnames), gnames, args), ts.decl.gparams);
                     pat_binders(mut ck, mut pat.pats.get(j).get(), pt);
                     j = j + 1;
                   }

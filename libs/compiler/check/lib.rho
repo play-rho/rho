@@ -810,6 +810,7 @@ pub use build.mk_int_lit;
 pub use build.mk_bin_1;
 pub use build.mk_let_1;
 pub use build.mk_while_1;
+pub use impls.proj_resolve;
 pub use audit.find_drop_clone;
 pub use audit.check_graph;
 // a block's value: the tail expression's type, unit when bare.

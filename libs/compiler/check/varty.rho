@@ -7,6 +7,7 @@
 // imports neither callty, exprty, nor the facade.
 use walk.WalkCore;
 use impls.ty_printable;
+use impls.proj_resolve;
 use impls.fmt_dir_type_ok;
 use clone;
 use syms.bail;
@@ -145,7 +146,10 @@ pub fn variant_ctor_ty[WC: WalkCore](mut ck: Ck, e: Node, decl: Node, vname: str
         while pi < vd.tuple_tys.len() {
           let raw = vd.tuple_tys.get(pi).get();
           let pt = ty_gparamize(raw, gnames);
-          let known = ty_gsub(pt, gnames, args.items());
+          // 2c (30.4): a projection payload resolves at the
+          // instance's bound variables (the enum's own gparams
+          // carry the bounds)
+          let known = proj_resolve(mut ck, ty_gsub(pt, gnames, args.items()), decl.gparams);
           let at = wc.expr_ty_w(mut ck, e.args.get(pi).get(), Option.Some(known));
           if ty_is_err(at) {
             return Ty.Err;

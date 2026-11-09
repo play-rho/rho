@@ -16,6 +16,7 @@ use check.Ck;
 use check.Ty;
 use check.same;
 use check.lookup_type;
+use check.proj_resolve;
 use check.lookup_type_closure;
 use check.TypeSym;
 use check.ty_gsub;
@@ -1164,30 +1165,30 @@ pub fn args_key(args: []Ty) -> string {
   return s;
 }
 // the concrete-decl clone of a generic struct at args
-fn inst_struct_decl(decl: Node, names: Vec[string], args: []Ty, sfx: string) -> Node {
+fn inst_struct_decl(mut ck: Ck, decl: Node, names: Vec[string], args: []Ty, sfx: string) -> Node {
   let mut cl = parse.node(NodeKind.StructDecl, decl.span);
   cl.name = decl.name + "$" + sfx;
   for f in decl.fields.items() {
-    cl.fields.push(Field { name: f.name, ty: ty_gsub(f.ty, names, args), line: 0, is_pub: f.is_pub });
+    cl.fields.push(Field { name: f.name, ty: proj_resolve(mut ck, ty_gsub(f.ty, names, args), decl.gparams), line: 0, is_pub: f.is_pub });
   }
   return cl;
 }
 // the concrete-decl clone of a generic enum at args
-fn inst_enum_decl(decl: Node, names: Vec[string], args: []Ty, sfx: string) -> Node {
+fn inst_enum_decl(mut ck: Ck, decl: Node, names: Vec[string], args: []Ty, sfx: string) -> Node {
   let mut cl = parse.node(NodeKind.EnumDecl, decl.span);
   cl.name = decl.name + "$" + sfx;
   for v in decl.variants.items() {
     let mut tt: Vec[Ty] = Vec.default();
     let mut tk: usize = 0;
     while tk < v.tuple_tys.len() {
-      tt.push(ty_gsub(v.tuple_tys.get(tk).get(), names, args));
+      tt.push(proj_resolve(mut ck, ty_gsub(v.tuple_tys.get(tk).get(), names, args), decl.gparams));
       tk = tk + 1;
     }
     let mut fs: Vec[Field] = Vec.default();
     let mut fk: usize = 0;
     while fk < v.fields.len() {
       let fl = v.fields.get(fk).get();
-      fs.push(Field { name: fl.name, ty: ty_gsub(fl.ty, names, args), line: 0, is_pub: fl.is_pub });
+      fs.push(Field { name: fl.name, ty: proj_resolve(mut ck, ty_gsub(fl.ty, names, args), decl.gparams), line: 0, is_pub: fl.is_pub });
       fk = fk + 1;
     }
     cl.variants.push(VariantDef { name: v.name, form: v.form, tuple_tys: tt, fields: fs, line: 0 });
@@ -1236,7 +1237,7 @@ pub fn layout_of_inst_w(ck: Ck, mut ls: Layouts, home: Module, decl: Node, args:
   if decl.gparams.len() != len(args) {
     return Result.Err("layout: '" + decl.name + "' takes " + format("{}", decl.gparams.len() as i64) + " type argument(s), got " + format("{}", len(args) as i64));
   }
-  let cl = inst_struct_decl(decl, gparam_names(decl), args, sfx);
+  let cl = inst_struct_decl(mut ck, decl, gparam_names(decl), args, sfx);
   let mut out = match layout_of(ck, mut ls, home, cl) {
     Result.Err(msg) => {
       return Result.Err(msg);
@@ -1297,7 +1298,7 @@ pub fn elayout_of_inst_w(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], home: Modul
   if decl.gparams.len() != len(args) {
     return Result.Err("layout: '" + decl.name + "' takes " + format("{}", decl.gparams.len() as i64) + " type argument(s), got " + format("{}", len(args) as i64));
   }
-  let cl = inst_enum_decl(decl, gparam_names(decl), args, sfx);
+  let cl = inst_enum_decl(mut ck, decl, gparam_names(decl), args, sfx);
   let prelen = es.len();
   let out = match elayout_of(ck, mut ls, mut es, home, cl) {
     Result.Err(msg) => {

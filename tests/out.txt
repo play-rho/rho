@@ -400,6 +400,7 @@ ok   file:tests/lang/qmark_test.rho
 ok   file:tests/lang/rc_test.rho
 ok   file:tests/lang/ret_row_box_test.rho
 ok   file:tests/lang/ret_tail_audit_test.rho
+ok   file:tests/lang/seat_field_payload_test.rho
 ok   file:tests/lang/seat_mint_test.rho
 ok   file:tests/lang/seat_pin_test.rho
 ok   file:tests/lang/seat_projection_test.rho
@@ -525,4 +526,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-527/527 passed
+528/528 passed
