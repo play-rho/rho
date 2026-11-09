@@ -99,9 +99,10 @@ hold.
       is the class the new leg refuses). The gate grows one
       docs leg: README/RELEASE/development.md agree with the
       newest tag, the map's links resolve, and every `registered`
-      row of §9 either landed or moved whole — the leg lands
-      green by construction (the docs it checks are fixed in the
-      same commit; the F5 CLI rows wire it into `tools/gate.sh`).
+      row of §9 either landed or moved whole — F5 wires it into
+      `tools/gate.sh` and it holds the release cut green (the
+      docs it checks are fixed by G5's rows; the stale-status
+      class it refuses is this registration's own first find).
 
 ## Wave A — the front-end window (one boot+self window, ONE canary re-pin, one parity sweep; every row docs-first, then both compilers)
 

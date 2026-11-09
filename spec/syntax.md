@@ -777,19 +777,22 @@ Registered with the 0.4.0 window (2026-11-10); the states:
 ### 9.3 Never
 
 Operator overloading beyond the Eq/Ord/Hash/Show/Debug family
-(§15's family, Debug the one addition this window); Index and
+(`type-system.md` §15's family, Debug the one addition this
+window); Index and
 Deref traits; new operators (`??`, `?.`, `|>`); declarative
 macros and the `foo!()` form; string-interpolation literals; raw
 strings; named call arguments (the variant constructor's `w: 7`
 is the one form, §6.2); UFCS for free functions; destructuring
 assignment (patterns bind in `let` and `for` heads alone);
 inline modules; visibility finer than pub/private plus the
-package-private field (§29); `_` type holes; `impl Trait`
+package-private field (`type-system.md` §29); `_` type holes;
+`impl Trait`
 positions; trailing-closure and dot-shorthand call forms;
 call-site spread; `const fn`; `asm!`; the `async`/`await`
 keywords (ulc's 0.5 profile names its own shape, never these
 words); `try` blocks; a `char` type and `'a'` literals (and
-lifetimes with them — the reference model has none, §1); octal
+lifetimes with them — the reference model has none, `spec.md`
+§1); octal
 `0o` and byte-string `b""` literals; `#[derive]` (the derive
 STATEMENT, `type-system.md` §25, is the one form); a formatted
 `panic` (the divergence expression takes one string, §6.6 —
