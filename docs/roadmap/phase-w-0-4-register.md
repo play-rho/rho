@@ -303,7 +303,9 @@ hold.
 - [ ] **F5 (0.4.0) — THE CLI CONTRACT**: `--help`/`--version` on
       every face, `rho run x.rho -- args` (the interpreter's
       host-args seat; the wasm and native roads already answer),
-      `rho fmt -w/--check`, `rho build --target` as the ONE
+      `rho fmt -w/--check`, an `-O` stage (the pinned wasm-opt
+      seat, G1's own lever — determinism-safe under the pinned
+      version + flags law), `rho build --target` as the ONE
       dispatch — `rho-self` stays the internal channel it
       already is, and the documentation teaches one entry.
       Acceptance: CLI golden rows; development.md's verb table
@@ -317,12 +319,29 @@ hold.
 
 ## Wave G — the evidence line (the four standing promises become shippable assets; docs-first, no compiler change)
 
-- [ ] **G1 (0.4.0) — THE BENCH LINE**: a hello-wasm size pin; a
-      bench suite (n-body, json, a hash walk, a text-parse walk)
-      with rust-wasm and tinygo baselines on one page; RC's cost
-      measured (retain/release counts per bench, the elision
-      classes' effect). NOT a gate leg (numbers drift by host) —
-      a RELEASE table that makes the claims checkable.
+- [ ] **G1 (0.4.0) — THE BENCH LINE, WITH ITS BARS**: a hello-wasm
+      size pin; a bench suite (n-body, json, a hash walk, a
+      text-parse walk) with rust-wasm, tinygo, AND hand-written
+      V8 JS columns on one page; RC's cost measured
+      (retain/release counts per bench, the elision classes'
+      effect); the kernel floor measured (the smallest wasm a
+      pure-arithmetic program yields). THE BARS (the release
+      cut checks each; a miss is not a tuning note — it trips
+      the clause below): same-task time ≤ 1.5x rust-wasm;
+      compute benches ≥ 1.5x over V8 JS; hello ≤ 15 KB raw /
+      8 KB gzipped; the kernel floor ≤ 3 KB. THE DOWNGRADE
+      CLAUSE: a bar missed at the release cut demotes the
+      mission line's "first-line wasm language" claim for that
+      release — the README carries the measured table and the
+      honest sentence, and the claim returns only when the bar
+      holds (the uncontested ground — the deterministic
+      toolchain, the sandbox lanes, the method — never depended
+      on it). NOT a gate leg (numbers drift by host) — a
+      RELEASE table that makes the claims checkable. THE
+      REGISTERED CHEAP LEVER beside the bars: a pinned-version
+      wasm-opt (binaryen) `-O` stage — version and flags fixed,
+      the output is as deterministic as the pipeline it joins
+      (plan §0.1's A4 class); the flag rides F5's CLI contract.
 - [ ] **G2 (0.4.0) — THE DETERMINISM CLAIM, PUBLISHED**: the
       reproducible-builds test protocol run over the
       three-platform artifacts; the statement and the
@@ -373,7 +392,7 @@ and §9's `registered` rows are all `owned` or re-pointed at
 | runtimes | wasmtime and node run the WASI face out of the box; one browser demo rides the vite plugin (a WASI shim or the `--export` pure-function face) |
 | host interop | the two-segment extern and `--export` carry official JS-host examples |
 | capability | the threads profile, v128, host FFI, buffered io, and the std.text/json/collections surface are complete for application work |
-| size and time | the hello-wasm size is pinned and the bench table published (G1) |
+| size and time | the hello-wasm size is pinned, G1's bars hold, and the bench table is published (G1) |
 | toolchain | one `rho` entry: build/run/check/fmt/test/pkg/lsp green; LSP references/rename; `fmt -w` |
 
 ## The native-line acceptance table

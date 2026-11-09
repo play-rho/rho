@@ -366,3 +366,24 @@ byte-identical, fmt fixpoint on both new files, INC_VTAG
 re-keyed (7995414439678675798 — the fold's 188th file). std.net
 and std.term ride their own windows; the dyn docs-first settle
 is the register's next design row.
+
+
+### Session 142 (2026-11-10, cont.): THE G1 BARS — the bench line's numbers, the downgrade clause, and the wasm-opt lever
+
+The performance challenge (if the wasm loses to JS/TS on both
+size and speed, what is the point?) answered in the register's
+own currency: **G1** gains four bars — same-task time ≤ 1.5x
+rust-wasm; compute benches ≥ 1.5x over V8 JS; hello ≤ 15 KB
+raw / 8 KB gzipped; the kernel floor ≤ 3 KB — a V8 JS column
+beside the rust-wasm/tinygo baselines (the honest gap is to
+rust-wasm, and it is unmeasured — which is why G1 exists; on
+compute-bound loads wasm beats JS, and size loses only on toy
+programs), the kernel-floor metric, **THE DOWNGRADE CLAUSE** (a
+missed bar demotes the "first-line wasm language" claim for
+that release — the README carries the measured table and the
+honest sentence; the uncontested ground never depended on the
+claim), and the registered cheap lever: a pinned-version
+wasm-opt `-O` stage (determinism-safe — pinned version +
+flags; the flag rides F5's CLI contract, and the wasm-line
+table's size-and-time cell now names the bars). Docs-only; D3
+leg green over the tree.
