@@ -422,15 +422,23 @@ hold.
       build-twice procedure (SHA256SUMS' own method) in README —
       the promise the whole gate architecture already keeps,
       said out loud.
-- [ ] **G3 (0.4.0) — THE PANIC CATALOG + CONFORMANCE MAP,
+- [x] **G3 (0.4.0) — THE PANIC CATALOG + CONFORMANCE MAP,
       PUBLISHED**: spec §3's catalog and §11's map as the
       user-facing complete-behavior-boundary page — zero UB's
-      own receipt.
-- [ ] **G4 (0.4.0) — THE TWO-COMPILER METHOD NOTE**: the
+      own receipt. LANDED: docs/panics.md — the complete
+      table (the std.text separator law joined it with F1),
+      the boundary statements, and the rule→suite anchors; the
+      page and the conformance map move in the same commit or
+      neither moves.
+- [x] **G4 (0.4.0) — THE TWO-COMPILER METHOD NOTE**: the
       differential floor, the three parity legs, the ring, the
       gate — one engineering note (`docs/method.md`) written
       from the standing material: how a small language buys
-      compiler trust without a proof assistant.
+      compiler trust without a proof assistant. LANDED:
+      docs/method.md — the differential floor, the three
+      parity legs, the canaries, the ring, the gate, and the
+      discipline clause (the fix lands in the commit that
+      triggered it).
 - [ ] **G5 (0.4.0) — THE ONBOARDING FACE**: README rewritten
       (the mission line, hello world, the three tables' links),
       `examples/` (a browser wasm component over the vite

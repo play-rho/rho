@@ -48,7 +48,9 @@ error model, the Map migration, the native close, the user
 surface, and the evidence line — see [RELEASE.md](RELEASE.md)
 and [docs/production-plan.md](docs/production-plan.md), with the
 phased roadmap that binds every implementation decision in
-[TODO.md](TODO.md). The language law lives in `spec/`.
+[TODO.md](TODO.md). The language law lives in `spec/`; the
+zero-UB receipt is [docs/panics.md](docs/panics.md) and the
+two-compiler evidence architecture is [docs/method.md](docs/method.md).
 
 ## Layout
 
