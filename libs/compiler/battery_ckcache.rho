@@ -23,6 +23,7 @@ use check.CkGraft;
 use check.CkPin;
 use check.CkNodeRow;
 use check.CkGi;
+use check.CkForSeat;
 use ckcache;
 use ckcache_replay;
 use ckcache_replay.DecRec;
@@ -325,7 +326,7 @@ test "ckcache: the cval codec round-trips every lane, f64 bits exact" {
   }
 }
 test "ckcache: the record round-trips (all streams; rot refused at head/body/tail)" {
-  let mut rec = DecRec { mod_path: "build/x.rho", folds: Vec.default(), recv: Vec.default(), members: Vec.default(), grafts: Vec.default(), pins: Vec.default(), nodes: Vec.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default() };
+  let mut rec = DecRec { mod_path: "build/x.rho", folds: Vec.default(), recv: Vec.default(), members: Vec.default(), grafts: Vec.default(), pins: Vec.default(), nodes: Vec.default(), ginsts: Vec.default(), fors: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default() };
   rec.warns.push("the unused z advisory");
   rec.warns.push("the shadowed q advisory");
   rec.folds.push(CkFold { name: "K", val: CVal.VI(5) });
@@ -343,6 +344,10 @@ test "ckcache: the record round-trips (all streams; rot refused at head/body/tai
   rec.ginsts.push(CkGi { mint: false, key: "idfmbuild/x.rho9", targs: make([]Ty, 1, Ty.I32) });
   rec.statics.push(StRow { name: "S", ty: Ty.U32, val: CVal.VU(7) });
   rec.tests.push(TsRow { name: "the row", off: 404 });
+  // the for-seat stream: a slice-mode seat (no annotations) and a
+  // range-mode seat with both bound annotations pinned
+  rec.fors.push(CkForSeat { off: 311, mode: 1, lo_ann: Option.None, hi_ann: Option.None });
+  rec.fors.push(CkForSeat { off: 122, mode: 0, lo_ann: Option.Some(Ty.Usize), hi_ann: Option.Some(Ty.U32) });
   let b = ckcache.rec_enc(rec);
   let txt = str_from_bytes(b.items(), b.len() as i32);
   let back = match ckcache.rec_scan(txt) {
@@ -386,6 +391,34 @@ test "ckcache: the record round-trips (all streams; rot refused at head/body/tai
   }
   if back.ginsts.len() != 2 || back.ginsts.get(0).get().mint != true || back.ginsts.get(1).get().mint != false || len(back.ginsts.get(0).get().targs) != 1 {
     panic("ginst rows drifted");
+  }
+  // the for-seat rows: mode, offset, and both annotation flags
+  // with their types (the None/Some pair covers the flag codec)
+  if back.fors.len() != 2 || back.fors.get(0).get().mode != 1 || back.fors.get(0).get().off != 311 || back.fors.get(0).get().lo_ann != Option.None || back.fors.get(0).get().hi_ann != Option.None {
+    panic("for-seat rows drifted (slice mode)");
+  }
+  if back.fors.get(1).get().mode != 0 || back.fors.get(1).get().off != 122 {
+    panic("for-seat rows drifted (range mode)");
+  }
+  match back.fors.get(1).get().lo_ann {
+    Option.Some(t) => {
+      if !same_ty(t, Ty.Usize) {
+        panic("for-seat lo_ann drifted");
+      }
+    },
+    Option.None => {
+      panic("for-seat lo_ann was dropped");
+    },
+  }
+  match back.fors.get(1).get().hi_ann {
+    Option.Some(t2) => {
+      if !same_ty(t2, Ty.U32) {
+        panic("for-seat hi_ann drifted");
+      }
+    },
+    Option.None => {
+      panic("for-seat hi_ann was dropped");
+    },
   }
   if back.statics.len() != 1 || back.tests.len() != 1 || back.tests.get(0).get().off != 404 {
     panic("statics/tests rows drifted");

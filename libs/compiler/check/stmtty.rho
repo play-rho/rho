@@ -69,6 +69,28 @@ use build.range_bound_is_literal;
 use build.neg_bare_lit;
 use build.range_bound_is_bare_lit;
 use build.is_int_ty;
+use syms.CkForSeat;
+// THE FOR-SEAT PUSH (the synthetic-node law's mint half): the
+// desugar is about to rewrite this For out of the tree — record
+// the seat first, or the replay could never rebuild the shape
+// (dedupe: a clone's re-walk re-desugars the same source For,
+// spans surviving the monomorphizing copy, and one seat serves
+// every clone of that source position)
+fn for_seat_push(mut ck: Ck, off: u32, mode: u8, lo_ann: Option[Ty], hi_ann: Option[Ty]) {
+  let mut seen = false;
+  {
+    let mut i: usize = 0;
+    while i < ck.rec.fors.len() {
+      if ck.rec.fors.get(i).get().off == off {
+        seen = true;
+      }
+      i = i + 1;
+    }
+  };
+  if !seen {
+    ck.rec.fors.push(CkForSeat { off: off, mode: mode, lo_ann: lo_ann, hi_ann: hi_ann });
+  }
+}
 pub fn arm_body_ty[W: WalkExpr](mut ck: Ck, b: Node, want: Option[Ty], wlk: W) -> Ty {
   if b.kind == NodeKind.Block {
     return block_ty(mut ck, b, want, wlk);
@@ -549,6 +571,7 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
         },
         Option.None => {},
       }
+      for_seat_push(mut ck, s.span.off, 2, lo_ann, hi_ann);
       s.kind = NodeKind.Block;
       let mut fresh: Vec[Node] = Vec.default();
       fresh.push(mk_let_1(it_n, s.init.get(), true, Option.None));
@@ -607,6 +630,11 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
     let wh = mk_while_1(label, mk_bin_1(mk_path_1(i_n), "<", mk_path_1(hi_n)), vb);
     // rewrite in place: the enclosing stmts array keeps this node;
     // downstream sees only the desugared block
+    if range_mode {
+      for_seat_push(mut ck, s.span.off, 0, lo_ann, hi_ann);
+    } else {
+      for_seat_push(mut ck, s.span.off, 1, lo_ann, hi_ann);
+    }
     s.kind = NodeKind.Block;
     let mut fresh: Vec[Node] = Vec.default();
     fresh.push(mk_let_1(lo_n, s.init.get(), false, lo_ann));

@@ -377,8 +377,7 @@ fn Map.rehash(mut self, newcap: usize) {
   let mut nkeys = make([]Option[K], newcap, Option.None);
   let mut nvals = make([]Option[V], newcap, Option.None);
   let mut nstate = make([]u8, newcap, 0);
-  let mut i: usize = 0;
-  while i < len(self.state) {
+  for i in 0..len(self.state) {
     if self.state[i] == 1 {
       let mut j = (self.keys[i].get().hash() & (newcap - 1) as u64) as usize;
       while nstate[j] == 1 {
@@ -388,7 +387,6 @@ fn Map.rehash(mut self, newcap: usize) {
       nvals[j] = self.vals[i];
       nstate[j] = 1;
     }
-    i = i + 1;
   }
   self.keys = nkeys;
   self.vals = nvals;
@@ -490,22 +488,18 @@ pub fn Map.remove(mut self, k: K) -> bool {
 }
 pub fn Map.keys(self) -> Vec[K] {
   let mut out = Vec[K] { buf: [], n: 0 };
-  let mut i: usize = 0;
-  while i < len(self.state) {
+  for i in 0..len(self.state) {
     if self.state[i] == 1 {
       out.push(self.keys[i].get());
     }
-    i = i + 1;
   }
   return out;
 }
 pub fn Map.each(self, f: fn(K, V)) {
-  let mut i: usize = 0;
-  while i < len(self.state) {
+  for i in 0..len(self.state) {
     if self.state[i] == 1 {
       f(self.keys[i].get(), self.vals[i].get());
     }
-    i = i + 1;
   }
 }
 // ---- ByteBuf (0.2.2 slice G) --------------------------------------------
@@ -627,8 +621,7 @@ pub fn WeakVec.push(mut self, w: weak[T]) {
 pub fn WeakVec.compact(mut self) -> usize {
   let mut live: Vec[weak[T]] = Vec.default();
   let xs = self.slots.items();
-  let mut i: usize = 0;
-  while i < len(xs) {
+  for i in 0..len(xs) {
     match get_weak(self.slots, i).get() {
       Option.Some(v) => {
         // the binder is the peek's balanced consumer (the
@@ -640,7 +633,6 @@ pub fn WeakVec.compact(mut self) -> usize {
       },
       Option.None => {},
     }
-    i = i + 1;
   }
   let n = live.len();
   self.slots = live;
@@ -700,13 +692,11 @@ impl[T, K: Eq] Default for WeakMap[T, K] {
 }
 pub fn WeakMap.put(mut self, k: K, w: weak[T]) {
   let ks = self.keys.items();
-  let mut i: usize = 0;
-  while i < len(ks) {
+  for i in 0..len(ks) {
     if ks[i] == k {
       self.vals.set(i, w);
       return;
     }
-    i = i + 1;
   }
   self.keys.push(k);
   self.vals.push(w);
@@ -721,22 +711,19 @@ pub fn WeakMap.len(mut self) -> usize {
 pub fn WeakMap.view(self, k: K) -> weak[T] {
   let ks = self.keys.items();
   let vs = self.vals.items();
-  let mut i: usize = 0;
-  while i < len(ks) {
+  for i in 0..len(ks) {
     if ks[i] == k {
       if i < len(vs) {
         return vs[i];
       }
       return weak.none;
     }
-    i = i + 1;
   }
   return weak.none;
 }
 pub fn WeakMap.remove(mut self, k: K) -> bool {
   let ks = self.keys.items();
-  let mut i: usize = 0;
-  while i < len(ks) {
+  for i in 0..len(ks) {
     if ks[i] == k {
       // the rebuild drop (Vec.remove_at answers Option[weak[T]] —
       // the REFUSED enum by the payload law, the same
@@ -758,7 +745,6 @@ pub fn WeakMap.remove(mut self, k: K) -> bool {
       self.vals = nv;
       return true;
     }
-    i = i + 1;
   }
   return false;
 }
@@ -770,8 +756,7 @@ pub fn WeakMap.compact(mut self) -> usize {
   let vs = self.vals.items();
   let mut lk: Vec[K] = Vec.default();
   let mut lv: Vec[weak[T]] = Vec.default();
-  let mut i: usize = 0;
-  while i < len(ks) {
+  for i in 0..len(ks) {
     if i < len(vs) {
       match vs[i].get() {
         Option.Some(v) => {
@@ -781,7 +766,6 @@ pub fn WeakMap.compact(mut self) -> usize {
         Option.None => {},
       }
     }
-    i = i + 1;
   }
   let n = lk.len();
   self.keys = lk;

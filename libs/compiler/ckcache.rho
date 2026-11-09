@@ -42,6 +42,7 @@ use check.CkGraft;
 use check.CkPin;
 use check.CkNodeRow;
 use check.CkGi;
+use check.CkForSeat;
 use check.targs_key;
 use ty.same;
 use lex;
@@ -1092,7 +1093,7 @@ pub fn dec_rec_of_rec(ck: Ck, rec: CkRec, m: Module) -> Result[DecRec, string] {
       }
     }
   };
-  return Result.Ok(DecRec { mod_path: rec.mod_path, folds: rec.folds, recv: rec.recv, members: rec.members, grafts: rec.grafts, pins: rec.pins, nodes: rec.nodes, ginsts: rec.ginsts, statics: sts, tests: tss, warns: rec.warns });
+  return Result.Ok(DecRec { mod_path: rec.mod_path, folds: rec.folds, recv: rec.recv, members: rec.members, grafts: rec.grafts, pins: rec.pins, nodes: rec.nodes, ginsts: rec.ginsts, fors: rec.fors, statics: sts, tests: tss, warns: rec.warns });
 }
 pub fn dec_recs_at(ck: Ck, mi: usize) -> Result[DecRec, string] {
   return dec_rec_of_rec(ck, ck.recs.get(mi).get(), ck.g.modules.get(mi).get());
@@ -1173,6 +1174,15 @@ pub fn rec_enc(rec: DecRec) -> Vec[u8] {
       i = i + 1;
     }
   };
+  // THE SYNTHETIC-NODE LAW, SETTLED: node rows at offset ZERO are
+  // the checker's desugar products (R6's for-in desugars in the
+  // checker; the synthesized statements carry all-zero spans) —
+  // they RIDE the record whole (their stamps are the synthesized
+  // frame's types; dropping them starves the replay's dump), and
+  // the REPLAY rebuilds the frame from the for-seat stream before
+  // stamping, so every synthetic row finds its span-0 node
+  // standing (an earlier cut filtered them at this door — the
+  // replay then diverged at the dump with the temps untyped)
   kb_u32(mut b, rec.nodes.len() as u32);
   {
     for nr in rec.nodes.items() {
@@ -1196,6 +1206,34 @@ pub fn rec_enc(rec: DecRec) -> Vec[u8] {
       kb_u32(mut b, len(g.targs) as u32);
       for t in 0..len(g.targs) {
         ty_enc(mut b, g.targs[t]);
+      }
+    }
+  };
+  // THE FOR-SEAT STREAM: one row per desugared for — the replay's
+  // mechanical rewrite recipe (offset + mode + the bound
+  // annotations the re-derivation cannot recompute without types)
+  kb_u32(mut b, rec.fors.len() as u32);
+  {
+    for fs in rec.fors.items() {
+      kb_u32(mut b, fs.off);
+      kb_u8(mut b, fs.mode);
+      match fs.lo_ann {
+        Option.Some(t) => {
+          kb_u8(mut b, 1);
+          ty_enc(mut b, t);
+        },
+        Option.None => {
+          kb_u8(mut b, 0);
+        },
+      }
+      match fs.hi_ann {
+        Option.Some(t2) => {
+          kb_u8(mut b, 1);
+          ty_enc(mut b, t2);
+        },
+        Option.None => {
+          kb_u8(mut b, 0);
+        },
       }
     }
   };
@@ -1267,7 +1305,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
   if kd_u8(mut r) != 3 {
     return Result.Err("ck: record schema");
   }
-  let mut rec = DecRec { mod_path: kd_str(mut r), folds: Vec.default(), recv: Vec.default(), members: Vec.default(), grafts: Vec.default(), pins: Vec.default(), nodes: Vec.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default() };
+  let mut rec = DecRec { mod_path: kd_str(mut r), folds: Vec.default(), recv: Vec.default(), members: Vec.default(), grafts: Vec.default(), pins: Vec.default(), nodes: Vec.default(), ginsts: Vec.default(), fors: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default() };
   let nf = kd_u32(mut r) as usize;
   {
     let mut i: usize = 0;
@@ -1351,6 +1389,26 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
         t = t + 1;
       }
       rec.ginsts.push(CkGi { mint: mint, key: key, targs: targs });
+      i = i + 1;
+    }
+  };
+  // the for-seat stream (the encoder's own order: offset, mode,
+  // then the two bound-annotation flags with their types)
+  let nfs = kd_u32(mut r) as usize;
+  {
+    let mut i: usize = 0;
+    while i < nfs {
+      let off = kd_u32(mut r);
+      let mode = kd_u8(mut r);
+      let mut lo_ann: Option[Ty] = Option.None;
+      if kd_u8(mut r) == 1 {
+        lo_ann = Option.Some(ty_dec(mut r));
+      }
+      let mut hi_ann: Option[Ty] = Option.None;
+      if kd_u8(mut r) == 1 {
+        hi_ann = Option.Some(ty_dec(mut r));
+      }
+      rec.fors.push(CkForSeat { off: off, mode: mode, lo_ann: lo_ann, hi_ann: hi_ann });
       i = i + 1;
     }
   };

@@ -57,7 +57,7 @@ use native.build_native_os;
 // element today; the lower-side cache joins when incremental
 // lands. Bumped at EVERY landing (one bump refuses both caches
 // whole).
-pub const CACHE_VER: string = "ck5";
+pub const CACHE_VER: string = "ck6";
 // u64 -> decimal string (the ck ver's vintage axis — no std
 // formatter seat rides this module's own law; the div/mod walk
 // is the io read_line idiom in miniature)

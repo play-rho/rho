@@ -1,11 +1,13 @@
 # Status log — 2026-11-07 … the parking-law heal and the child re-flight's onion (live)
 
-**LIVE** — session 131 and later land here in ARRIVAL ORDER (the
-append convention sessions 101+ actually used). Sessions 128–134
+**LIVE** — session 135 and later land here in ARRIVAL ORDER (the
+append convention sessions 101+ actually used). Sessions 131f–131i
 moved verbatim to
+[2026-11-07-131-knot-cuts.md](2026-11-07-131-knot-cuts.md)
+at the 2026-11-09 cut (the ~1,000-line protocol boundary, D1's
+law); sessions 128–134 to
 [2026-11-06--11-08-s128-134-repayment.md](2026-11-06--11-08-s128-134-repayment.md)
-at the 2026-11-08 cut (the ~1,000-line protocol boundary, D1's
-law); sessions 116–127 to
+at the 2026-11-08 cut; sessions 116–127 to
 [2026-11-02--11-06-s13-repayment.md](2026-11-02--11-06-s13-repayment.md)
 at the 2026-11-06 cut; sessions 108–115 to
 [2026-10-31--11-02-read-arm-s13-boot.md](2026-10-31--11-02-read-arm-s13-boot.md)
@@ -25,178 +27,6 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 
 ---
-
-
-### Session 131f (2026-11-07): THE LOWER KNOT'S FOURTH CUT — the value family lands in ir/lowval.rho
-
-Nine fns, 1,328 lines (the field/struct lanes, the operator
-lanes with low_impl_lt, the closure pair); lower.rho 3,789 ->
-2,473. LowExprCore gained its fourth seat (pop_scope_effects_w —
-the closure pair's scope exit). The cut's own find, THE
-RECEIVER-NAME LAW: the closure pair calls through its own state
-copy (lw2) — the rewrite patterns now thread whatever receiver
-the body holds. Witnesses: canary byte-identical, suite 493/493,
-typarity 188/188, batteries 50/50 + 54/54, selftest 2285/0.
-
-
-### Session 131g (2026-11-07): THE KNOT IS BROKEN — the statement family lands in lowstmt.rho, the callty sub-split lands in varty.rho, and the 2,000-line law holds tree-wide
-
-The final cut: 13 fns, 972 lines (the statement family whole);
-lower.rho 2,473 -> 1,514 — the 62-fn knot fully broken, the
-seam measuring perfect (the family's only in-file cross-edge:
-low_expr x15). The TAIL-SHAPE LAW gained three shapes in one
-file (match-arm comma, bare tail expression, single-arg seat
-call). The A-knot's family file had landed at 2,255 — its
-variant/intrinsic half rides into check/varty.rho (868 lines;
-callty 1,429). **THE REGISTER CLOSES: no source file in the
-tree exceeds the 2,000-line law** — both "unbreakable" knots
-broken by one method, every landing byte-proven against the
-pin. The staged-modernization wave's architecture decision is
-answered by construction: closure-parameter threading, five
-lower cuts and one checker cut. Witnesses: canary
-byte-identical, suite 493/493, typarity 188/188, batteries
-50/50 + 54/54, selftest 2285/0.
-
-
-### Session 131h (2026-11-07): THE LAST OVER-2K FILE — checktest_wr5 carved, the 2,000-line law holds repo-wide
-
-The repo's final overage (boot's white-box W.R5 test driver,
-2,385) cut at its family seam: the while-guard family (895
-lines) to checktest_wr5w.c, the shared harness (sh/write_file)
-and the one shared fuzz RNG lifted to checktest_i.h —
-interp_i.h's cross-TU pattern, with the fuzz sequences preserved
-(the roster order unchanged, the RNG state global). wr5 1,491;
-**the 2,000-line law holds repo-wide, boot's C included**.
-Witness: selftest 2285/0 (the roster runs the seats).
-
-
-### Session 131i (2026-11-07, close-out): the coverage audit's refusal pin + the final gate green
-
-The window's audit pass added the capability lanes' refusal
-side: tests/diag/bounds_dispatch_miss — a method carried by a
-trait the receiver does NOT bound refuses ('W' has no methods)
-even though the concrete type the caller passes implements it
-(the bound is the whole contract; the bounds-dispatch lanes the
-file-size wave rides all close through this law). The fixture
-first lived in tests/lang and the typarity sweep refused it —
-refusal fixtures live under tests/diag (the sweep's own law,
-re-learned). Suite 494/494, typarity 188/188, and the FULL GATE
-GREEN over the final tree: selftest + suites + self white-box +
-canary + fmt + 270 validated binaries + wasmtime corpus + full
-map + dump determinism + port map + self lexer/parser/checker
-parity + truncation fuzz + docs structure + the native ring CI
-form + the incremental pair + the lldb debug seat.
-
-
-### Session 131e (2026-11-07): THE LOWER KNOT'S THIRD CUT — the call/intrinsic family lands in lowcall.rho + lowintr.rho
-
-Twelve fns, 2,244 lines, in two files (lowcall.rho 1,703 —
-low_call, low_method, low_fn_value_call, low_pack_variadic;
-lowintr.rho 860 — the intrinsic family whole with the atomic/
-shared/scalar-hash/weak-get lanes and the thread pair);
-lower.rho 6,018 -> 3,789. The closure grew twice at the flight's
-own finding (the private leaves carry their own back-edges — all
-twelve thread; the thread pair's only callers are low_intrinsic
-— the closure law's move). LowExprCore gained its third seat
-(low_variant_ctor_w, 5 edges). The sub-split keeps every file
-under the 2,000 law, and the fmt-family handoff passes the
-caller's wc onward — LowCore never leaks into a family file.
-Witnesses: canary byte-identical, suite 493/493, typarity
-188/188, batteries 50/50 + 54/54, selftest 2285/0.
-
-
-### Session 131d (2026-11-07): THE LOWER KNOT'S SECOND CUT — the index/row family lands in ir/lowixe.rho
-
-15 fns, 1,436 lines VERBATIM (low_index, low_index_store,
-low_idx_slot — moved with the family, its only callers are here —
-the array/tuple/enum/buf/impl lanes, and low_match); lower.rho
-7,436 -> 6,018. LowExprCore grew its second seat
-(low_block_value_w — the family's one non-low_expr cross-edge);
-the unit real implements both seats by direct delegation. The
-cut's own rewrite note: the match-head call shape needs wc
-before the match brace (the statement-tail law misses it).
-Witnesses: canary byte-identical, suite 493/493, typarity
-188/188, batteries 50/50 + 54/54, selftest 2285/0.
-
-
-### Session 131c (2026-11-07): THE LOWER KNOT'S FIRST CUT — the fmt family threads LowExprCore and lands in ir/lowfmte.rho
-
-The A-knot's method, applied to the last wall at its
-measured-perfect seam: the 7-fn fmt expression family has ONE
-callee in the rest of the 62-fn knot (low_expr, 23 uniform
-single-line back-edges) and 4 inbound sites — and since low_expr
-carries no generics, the capability's real is a UNIT adapter
-(LowCore { }, the facade Walk's own pattern). The seat lands in
-lower_state.rho (the layer below every lowering file); the
-family lands in ir/lowfmte.rho (1,678 lines, use block computed
-from the bodies); lower.rho 9,026 -> 7,436 — the first cut into
-the knot, both states byte-proven (threaded tree: canary
-byte-identical, suite 493/493, typarity 188/188; moved tree: the
-same set again). The knot's remaining seams are measured and
-named for later windows (the index/enum/match/tuple/array family
-~4,100; the stmt side 946 with 22/10 edges).
-
-
-### Session 131b (2026-11-07): THE A-KNOT SPLIT — the call family lands in check/callty.rho and exprty falls under the 2,000-line law
-
-The threading's payoff, one commit later: the five family fns
-(2,191 body lines, VERBATIM) move to check/callty.rho with a
-use block computed from the bodies' own references (52 rows, no
-hand-picking); exprty 3,752 -> 1,621 — the A-knot is broken, and
-the file-size register now holds exactly one wall (lower.rho,
-9,026). The family imports neither exprty nor the facade — the
-use cycle the threading existed to break. The split's own find:
-the graft's owner lookup needed a CLOSURE rung (the family's new
-home neither declares nor imports ExprCore, the adapter's own
-name — the facade's clone re-checks run with alt_home=callty and
-every earlier rung missed; defect 56's law, the walk the self's
-lookup_type_closure has always ridden — the self twin needed no
-change). Witnesses: canary BYTE-IDENTICAL to the pin through the
-move, suite 493/493, typarity 188/188, battery_stmt 50/50,
-battery_front 54/54, selftest 2285/0, fmt fixpoint on both
-files.
-
-
-### Session 131 (2026-11-07): THE A-KNOT THREADING FLOWN — the parked exprty call-family seam landed with all three registered checker laws healed, each pinned out-of-tree, and the canary byte-identical through the whole change
-
-The next window executed the registered pick (session 130's
-second half): the call-family seam threaded so the family can
-split out of exprty at the next cut. The capability measured
-MINIMAL, not assumed: every one of the family's 67 `wlk` uses is
-a pure pass-through (51 to expr_ty_g, the rest to the inst
-bridge), zero direct stmt-seat calls — so WalkCore carries four
-seats (expr_ty_w + the three inst-bridge fns), not the parked
-design's pass-through set; the parked block_ty_w/fn_check_w
-seats measured empty. The comma law held exactly as registered
-(single capability, single bound). The other two registered laws
-turned out to be three defects stacked: (2) the lookup_type
-alt_home-imports rung, the type half — healed on both twins,
-pinned by tests/modsys/altty (RED pre-fix: 'Pair2' is not a
-struct type'); (3) the gparam-receiver dispatch root-caused to
-TWO layers — (a) the NESTED TEMPLATE law (an App targ carrying
-the caller's free variable counted as bound; pick_overload
-eagerly cloned inside the still-generic caller and the clone's
-stripped gparams tripped the method lane's refusal — healed on
-both lanes both compilers via ty_has_tvar/ty_has_var, pinned by
-tests/lang/nested_tpl_law_test, RED pre-fix with the registered
-refusal verbatim) and (b) the METHOD-LANE GRAFT (the facade's
-pre-order-DFS clone re-checks run before the impl's home-module
-impl-bodies pass grafts owner gparams, so the raw member bound
-without an instantiation seat and the emitter refused —
-pick_overload's §25 free-fn graft now has its method-lane twin
-with the receiver stamp; the self twin needs none, its lane
-already rides the owner's decl). Witnesses: the canary
-BYTE-IDENTICAL to the pin through the whole change — the split
-proof ran a laws-only tree against the pin (identical) and the
-full tree against the laws-only tree (identical): the threading
-is byte-neutral and no pin refresh rode the commit; suite
-493/493 with both new fixtures, typarity 188/188 (both fixtures
-riding the parity sweep), battery_stmt 50/50, battery_front
-54/54, selftest 2285/0, fmt fixpoint on every touched file. The
-split itself (the family file out of exprty, a pure move under
-the closure law) is the next commit's own row.
-
-
 
 ### Session 135 (2026-11-08): THE PARKING-LAW BLOCKER HEALS IN THE OPEN — three self-vs-boot divergences closed whole, the par family's ABI debt reshaped, and the child's check phase passes at tree scale for the first time in the rot era
 
@@ -1031,3 +861,56 @@ synthetic one. The while form synthesizes nothing. The hunt's
 next step is one probe away: mint a one-for-loop module with
 the knob on and read the record's node rows for the zero
 offsets.
+
+### Session 139j (2026-11-09, cont.): THE SYNTHETIC-NODE LAW SETTLED — the for-seat stream lands, the register's open row closes, std/collections re-modernized
+
+The registered hunt closed in one sitting, and the first cut's
+own shape was the map. A ckt-scale probe (a fresh fixture pair
+over the same shape class — trait default + impl, a generic fn,
+Option.get in a user span, Vec fields defaulted inside call
+arguments) reproduced BOTH failure classes in-process: the
+full-hit replay's type dump diverged at a desugared frame
+(`__for10967_hi`) and the mixed ride refused on an offset-shifted
+ginst. THE ROOT, sharper than the register's guess: R6's for-in
+desugars IN THE CHECKER, so the CHECKED TREE'S SHAPE is part of
+what a record replays — the cold walk rewrote every For into its
+while frame with span-0 synthesized nodes, but the replay stamped
+its cached rows onto the PARSED tree, For intact. Two laws land
+together. THE FOR-SEAT STREAM: each desugared for pushes one
+seat (offset + mode + the CUT 11a bound annotations, whose
+re-derivation needs the typing the replay does not do) into
+CkRec/DecRec, deduped by offset (a clone's re-walk re-desugars
+the same source For; spans survive the monomorphizing copy); the
+replay then drives the SAME mechanical rewrite — the checker's
+own builders, shape-for-shape — over the module's own decls (the
+prepass, before anything seats), every materialized member clone
+(a trait default's body is never walked at its defining module),
+and every ginst clone (a cross-module generic's body is still
+For-formed when its consumer replays — the home module walks
+later in the frame). THE SYNTHETIC PAIRING LAW: the stamp walk's
+row scan never consumed a node once — harmless when every real
+offset names one node, fatal at offset zero, where a decl's every
+synthetic row landed on the FIRST zero-offset binder and the
+later temps starved (the probe's dump showed lo triple-stamped,
+hi/i/bind at <error>); zero-offset rows now pair IN ORDER, one
+per node per kind, and a kind-2 row seats only a binder whose
+ty_ann is still None — the seat's own baked annotation (the
+literal adaptation) aligns both sides by the mint's no-row-for-
+annotated-lets law. The originals' stamping moved BEFORE the
+ginst step (the mint's own order — a same-module clone copies an
+already-walked original and carries its stamps; no clone-named
+rows exist for it to seat), the strict unseated-row law returned
+(synthetic rows seat exactly as real ones), and a seat-consumed
+belt refuses any seat that never found its For. The encode-side
+zero-offset FILTER of the first cut was REVERTED — the synthetic
+rows ARE the frame's types; dropping them starves the replay's
+dump (the first cut's tolerance on the replay side masked the
+starvation as a silent divergence). std/collections' seven
+range-for walks re-modernized (the wave's total back at 668);
+CACHE_VER ck5→ck6; INC_VTAG re-keyed (6544574284627086986).
+Witnesses: battery_ckcache 17/17 (the six red rows whole — the
+replay-equals-cold-walk row's dump byte-equal), battery_front
+54/54, battery_inc 12/12, suite 511/511, the seed canary
+byte-identical (sha pinned), loop_audit clean, fmt fixpoint every
+changed file. The log file cut at the 1,000-line boundary
+(sessions 131f–131i verbatim to 2026-11-07-131-knot-cuts.md).

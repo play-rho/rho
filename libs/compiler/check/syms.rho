@@ -175,6 +175,29 @@ pub struct CkGi {
   pub key: string,
   pub targs: []Ty,
 }
+// THE FOR-SEAT STREAM (the synthetic-node law's own record half):
+// R6's for-in desugars IN THE CHECKER, so the checked tree's shape
+// is part of what a record replays — each desugared for pushes one
+// seat here (offset + mode + the typing-derived bound annotations),
+// and the replay drives the SAME mechanical rewrite from the seats
+// before any row stamps (the synthetic rows then find their span-0
+// nodes standing). Offsets dedupe: a clone's re-walk re-desugars
+// the same source For (spans survive the monomorphizing copy), so
+// the first seat wins — a range over GENERIC bounds instantiated
+// at differing widths would seat a stale annotation and refuse
+// loudly at the dump compare (the conservative belt; the standing
+// tree's ranges are over len() and literals)
+pub struct CkForSeat {
+  // the For's own span offset — the seat's identity
+  pub off: u32,
+  // 0 range, 1 slice, 2 iterator (the protocol desugar of §28.2)
+  pub mode: u8,
+  // the CUT 11a literal-adaptation annotations baked into the
+  // synthesized bound lets (range mode only; the re-derivation
+  // needs types, so the seat carries them)
+  pub lo_ann: Option[Ty],
+  pub hi_ann: Option[Ty],
+}
 // one module's collected record (ck.rec during its span, moved
 // into ck.recs at its boundary)
 pub struct CkRec {
@@ -186,12 +209,13 @@ pub struct CkRec {
   pub pins: Vec[CkPin],
   pub nodes: Vec[CkNodeRow],
   pub ginsts: Vec[CkGi],
+  pub fors: Vec[CkForSeat],
   // the module's own warn TEXTS (the flat first-decl-order stream
   // on ck, split per module — replay re-appends them verbatim)
   pub warns: Vec[string],
 }
 pub fn new_ckrec(mod_path: string) -> CkRec {
-  return CkRec { mod_path: mod_path, folds: Vec.default(), recv: Vec.default(), members: Vec.default(), grafts: Vec.default(), pins: Vec.default(), nodes: Vec.default(), ginsts: Vec.default(), warns: Vec.default() };
+  return CkRec { mod_path: mod_path, folds: Vec.default(), recv: Vec.default(), members: Vec.default(), grafts: Vec.default(), pins: Vec.default(), nodes: Vec.default(), ginsts: Vec.default(), fors: Vec.default(), warns: Vec.default() };
 }
 // the decl-identity key (instantiate_with's dedupe law, as one
 // string): name + owner + home path + the decl's span offset — a
