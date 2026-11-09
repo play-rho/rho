@@ -264,3 +264,43 @@ dump-parity byte-identical over the fixture, fmt fixpoint,
 INC_VTAG re-keyed (10370742243997319022). 3c (the
 battery/native differential rows) rides the next window — the
 dlopen machinery it exercises is W.ffi-native's own row.
+
+
+### Session 142 (2026-11-10): THE 0.4.0 REGISTER REGISTERED — phase W.0.4 opens: the decision group, seven waves, and the no-partial-landing law
+
+Docs-only (no compiler change; both canaries untouched). The
+0.4.0 window gains its execution line around W.register's landed
+and in-flight items (§30 whole, §31 slicing): **W.0.4.0a–f** —
+the landing rule amended (both compilers whole; boot stays the
+user's `rho`; the native-only surface is target surface, never
+language surface); the **Map[K, V] reorder** (spec §30's own
+examples write key-first while std declares value-first — the
+law and the library have contradicted each other since §30
+landed; one migration commit, no compat layer, no deprecation
+window); the **main protocol** (the u8/Result holes named and
+lawed: `()`, `i32`, or `Result[(), E: Error]` — an Err prints
+and exits 1, every other return type refuses at check); the
+**symbol-space register + the never-list** as `spec/syntax.md`
+§9 (every token sequence owned, registered, reserved-0.5, or
+never — the syntax closes once, in this window); the **mission
+line + the docs-consistency leg** (README's stale 0.2.2 status
+is the class the new leg refuses). Waves A–G register the
+front-end window (where/bounds/supertraits, the if-let trio,
+for-head patterns, init shorthand, `..=`, type alias, short
+closures, Debug), the error model (From/Error, the Option/Result
+methods, main), the breaking cleanup (the Map migration, the
+Iterator old-form zeroing), the register's tail (dyn + the
+named-argument seat; the native C lane), the native close (the
+native91 remainder, threads + Mutex/RwLock/Channel, the pin
+recast — its "later 0.3.x cuts" header already drifted), the
+user surface (std.text with the span law, buffered io, the
+collections completion, for-over-containers, the CLI contract,
+the LSP seats), and the evidence line (the bench table, the
+determinism claim published, the panic catalog published, the
+two-compiler method note, onboarding, the release cut). The
+mission line: production-usable — a first-line wasm language,
+native binaries for real tools; the two acceptance tables at
+the phase file's bottom are the release gate's last legs. The
+**no-partial-landing law**: a row lands whole or moves whole to
+0.5. Witness: the map resolves, D3's caps hold (the new file
+215 lines, TODO under 320), the live log stays under its cut.

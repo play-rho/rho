@@ -1,0 +1,392 @@
+# Phase W.0.4 — the 0.4.0 register: the closing window (0.4.0; the usability line, the register's own tail, and the evidence line)
+
+> Phase file of the rho roadmap — the binding index is
+> [TODO.md](../../TODO.md); row ids keep their meaning.
+
+Registered 2026-11-10 (session 142, docs-first, user directive:
+one pass, no dangling threads — the syntax closes in THIS
+window, the line ships production-usable as a first-line wasm
+language, the native roads usable for real tools). The register's
+founding rows — **W.register** (the ordered breaking list) and
+**W.ffi-native** — stay in
+[`phase-w-production.md`](phase-w-production.md); items 1–3 of
+that list have landed or are in flight (tuples as W.0.2.3b;
+associated types as `type-system.md` §30, landed whole session
+140; `#[repr(C)]` as §31, slicing now). This file registers the
+execution line AROUND them: the decision group that binds the
+window, seven waves that fill it, and the no-partial-landing law
+that closes it.
+
+**The mission line** (README + spec §10's own amendment, row
+W.0.4.0f): rho 0.4.0 is **production-usable** — a first-line
+**wasm** language (plugins, edge compute, serverless, browser
+components) whose **native** binaries serve CLI and systems
+tools. The two acceptance tables at this file's bottom are the
+release gate's last two legs; a wave is not done until its rows
+hold.
+
+## The W.0.4.0 decision group (docs-only; lands FIRST — every wave below waits on it)
+
+- [ ] **W.0.4.0a (0.4.0) — THE LANDING RULE, AMENDED**: the plan's
+      §0.4 landing rule (additive surface: both compilers) and
+      the register's breaking-window framing once read as if boot
+      could stay behind at 0.4.0. THE LAW: 0.4.0 lands on BOTH
+      compilers whole — boot IS the user's `rho` through this
+      release and the differential floor stays total; no
+      self-only language surface, no half-synced item. The
+      native-only rows (Wave E) are target surface, never
+      language surface — boot never grows a second backend
+      (spec §7's standing law) and the wasm road stays their
+      oracle. Acceptance: spec §10's 0.4.0 paragraph rewritten in
+      the same commit; every Wave A–D row's witnesses name the
+      parity legs (10/11/13) and both compilers.
+- [ ] **W.0.4.0b (0.4.0) — THE Map[K, V] REORDER**: spec §30's
+      own examples write key-first (`Map[K, (V, u32)]`,
+      `MapIter[K, V] for Map[K, V]`) while std declares
+      `Map[V, K: Eq, Hash]` — the law and the library have
+      contradicted each other since §30 landed. THE MOVE: std's
+      Map becomes key-first under A1's grammar (the declaration
+      `[K: Eq, Hash, V]`-shaped, which the 0.1.0 bounds grammar
+      could never write — the value-first order was the
+      workaround, phase-s §1.2's own record), the whole tree
+      migrates in ONE commit, the old shape refuses by name, and
+      there is NO compat alias and NO deprecation window — 0.4.0
+      IS the window. Acceptance: a tree-wide grep finds the
+      value-first shape only in the status log; corpus + suites
+      green on both compilers; the canary re-pins once, in the
+      migration commit.
+- [ ] **W.0.4.0c (0.4.0) — THE main PROTOCOL**: today `fn main()
+      -> u8` compiles and exits 7, and `-> Result[.., string]`
+      compiles while `?`-propagation exits 4 with no error line —
+      the entry's return semantics were never lawed (spec names
+      main's existence, module-system §5; the emitter's "main
+      returns a non-i32" guard is a backstop, not a type law).
+      THE LAW: main returns `()` (exit 0), or `i32` (the exit
+      code), or `Result[(), E]` with `E: Error` (B1's trait) — an
+      Err prints `error: ` + the Debug text to stderr and exits
+      1; every other return type refuses at CHECK, both
+      compilers, one text. Acceptance: three lang fixtures + two
+      diag pins (the u8 hole itself, RED pre-fix); B3 carries the
+      implementation.
+- [ ] **W.0.4.0d (0.4.0) — THE SYMBOL-SPACE REGISTER**
+      (`spec/syntax.md` §9, landed with this registration): one
+      table, four states — `owned` (the grammar has it),
+      `registered` (a wave row below lands it), `reserved-0.5`
+      (named now, additive when it comes), `never` (W.0.4.0e's
+      list). THE LAW it closes: every token sequence the language
+      could ever want has a row, so no later window re-litigates
+      syntax to add one — a change that grows the grammar without
+      touching the table is a defect, and the docs-consistency
+      leg (W.0.4.0f's gate row) refuses it. This is the window's
+      own anti-relapse anchor: the syntax closes once, here.
+- [ ] **W.0.4.0e (0.4.0) — THE NON-GOALS, LAWED**: the never-list
+      rides §9.3 verbatim (operator overloading beyond the
+      Eq/Ord/Hash/Show/Debug family; Index/Deref traits; new
+      operators; macros; interpolation literals; raw strings;
+      named call arguments; UFCS; destructuring assignment;
+      inline modules; finer visibility; `_` type holes;
+      `impl Trait` positions; spread; `const fn`; `asm!`; the
+      async keywords; `try` blocks; char and lifetimes; octal and
+      byte-string literals; `#[derive]`; formatted panic). Each
+      entry is a door the language never opens — the list exists
+      so no future window opens one by accident. Registering the
+      list is the act; §9.3 is the text.
+- [ ] **W.0.4.0f (0.4.0) — THE MISSION LINE + THE DOCS-CONSISTENCY
+      LEG**: README's first section and spec §10 carry the
+      production-usable sentence and this file's two acceptance
+      tables; README's stale "Status: 0.2.2" dies here (it
+      predates the 0.3.0 tag — the drift this registration found
+      is the class the new leg refuses). The gate grows one
+      docs leg: README/RELEASE/development.md agree with the
+      newest tag, the map's links resolve, and every `registered`
+      row of §9 either landed or moved whole — the leg lands
+      green by construction (the docs it checks are fixed in the
+      same commit; the F5 CLI rows wire it into `tools/gate.sh`).
+
+## Wave A — the front-end window (one boot+self window, ONE canary re-pin, one parity sweep; every row docs-first, then both compilers)
+
+- [ ] **A1 (0.4.0) — `where` + PER-PARAMETER BOUNDS + SUPERTRAITS**:
+      the bounds grammar forces bounded parameters last — a comma
+      after a bound never returns to parameter position
+      (`syntax.md` §4.1), so a fn cannot carry two bounded gparams
+      side by side, which is why std's Map cannot express its own
+      Eq and why the value-first order existed at all. THE LAW:
+      `fn f[T][U](..) where T: Eq, Hash, ..`, per-parameter bound
+      lists in the bracket form, and supertraits (`trait Ord:
+      Eq` — §15's Ord-requires-Eq edge generalized to a declared
+      law). Front-end shape: the bounds land in the EXISTING
+      GParam seats and the supertrait set in the trait's own
+      declaration — zero IR, zero backends. Acceptance: an
+      `impl Eq for Map[K, V]`-shaped fixture compiles (C1's
+      unblock); conformance `lang/where`; diag pins for the
+      never-grammar's refusals; typarity.
+- [ ] **A2 (0.4.0) — `if let` / `while let` / `let .. else`**: the
+      refutable-consumption trio, all three in one cut (a later
+      `let else` would be a second bite at the same seam).
+      Front-end desugar to match / loop+match; no IR, no new
+      pattern classes (refutable patterns are legal in these
+      heads and nowhere else in statement position). Acceptance:
+      `lang/iflet` (hit/miss/nested, the else-divergence law of
+      `let .. else` riding §17's definite-exit), diag pins;
+      fmt/dump fixtures both printers byte-identical.
+- [ ] **A3 (0.4.0) — FOR-HEAD PATTERNS**: `for` takes exactly one
+      ident today (§5's own grammar line), so `for (k, v) in
+      m.entries()` never parses and Map iteration stays a
+      while-loop idiom. THE LAW: the for head takes any
+      irrefutable pattern (tuple and struct forms); the desugar
+      binds through the existing loop-var seat. Acceptance: F3's
+      entries fixture rides it; `lang/forpat`; the snapshot law's
+      pin unchanged.
+- [ ] **A4 (0.4.0) — STRUCT-LITERAL INIT SHORTHAND**: the pattern
+      side binds by name (`Pt { w, h }`) while the literal side
+      demands `Pt { x: x }` — one form of elision, two answers.
+      THE LAW: `Pt { x, y }` initializes from same-named locals;
+      fmt prints the shorthand exactly when the spellings match
+      (W.0.2.4b's preservation law inverts for free). Acceptance:
+      lang + fmt fixtures; the §29 field-privacy lanes refuse
+      shorthand names identically.
+- [ ] **A5 (0.4.0) — THE CLOSED RANGE `a..=b`**: ranges exist only
+      in `for` heads and slice bounds today, half-open, and the
+      pattern range does not exist. THE LAW: `a..=b` is the
+      closed form, EXPRESSION and PATTERN in one cut, so the
+      pattern class never invents a second spelling later;
+      `a..b` stays half-open forever (§20's literal laws ride
+      both bounds unchanged). `..=` is a new token — A1-legal.
+      Acceptance: for-range and match-arm fixtures; diag for the
+      negated-unsigned edge; the bare-literal usize default's
+      pins extended.
+- [ ] **A6 (0.4.0) — `type Alias = T;`**: the one missing naming
+      form (a `use .. as` renames bindings, never types).
+      Non-generic in this window; the generic alias is §9.2's
+      own reservation (the bracket window is named now so 0.5
+      never reshapes the head). Acceptance: modsys fixture; fmt;
+      the alias resolves in every type position (fields, params,
+      bounds, targs).
+- [ ] **A7 (0.4.0) — SHORT CLOSURES `|x| e`**: added now or never
+      — a later arrival splits the ecosystem between `fn(x)`
+      and `|x|`, the double-style tail this register exists to
+      cut. Lexically clean (paired `|` in expression head
+      position parses as nothing today). THE LAW: one expression
+      body, parameters inferred from the consumer, `|| e` for
+      zero arguments; the desugar is the closure expression
+      verbatim (§6.4's capture laws ride unchanged). Acceptance:
+      lang + fmt + LSP hover fixtures; the F1 batteries' closure
+      rows extended.
+- [ ] **A8 (0.4.0) — `Debug` + `{:?}`**: the second printing
+      trait: `trait Debug { fn debug(self) -> string }`, the `?`
+      directive routes through it, Option/Result debug slotwise
+      by default (the operator-trait default family), `derive
+      Debug for T;` legal (Eq/Hash/Debug the whole derive set,
+      §25 amended), and Show keeps `{}` with Option/Result
+      unprintable there (§16 unchanged — Debug is the debugging
+      lane, Show the presentation lane). Generated-cost law:
+      debug walkers ride the on-demand emission family (R4's
+      table) — a type that never debugs never grows one.
+      Acceptance: print fixtures; typarity; the kernel-exact
+      audit row (the walker table's new ids counted).
+
+## Wave B — the error model
+
+- [ ] **B1 (0.4.0) — `From` + `Error` + THE `?` RING**: `trait
+      From[T] { fn from(v: T) -> Self }` and `trait Error:
+      Debug` (A1's supertrait seat); `?` matches the channel
+      exactly, else converts through ONE visible From impl, and
+      never converts twice. Acceptance: `lang/qmark` extended;
+      diag (no-From refusal naming both types); §12 amended
+      docs-first with the ring's law.
+- [ ] **B2 (0.4.0) — THE Option/Result METHOD GROUP** (the
+      prelude line: `boot/prelude/prelude.rho` edited, both
+      embeddings regenerated by `tools/embed_prelude.py` in the
+      same commit — the generated files are never hand-touched):
+      is_some/is_none/is_ok/is_err/map/map_or/map_err/and_then/
+      or_else/unwrap_or_else/expect/take/replace. Acceptance:
+      suite rows; prelude regen green; LSP hover inherits.
+- [ ] **B3 (0.4.0) — THE main PROTOCOL, LANDED**: W.0.4.0c's
+      implementation — the three legal shapes check and run, the
+      Err line prints, the exit codes agree across the
+      interpreter, wasmtime, and every native road. Acceptance:
+      the W.0.4.0c fixtures green on all roads.
+
+## Wave C — the breaking cleanup (one migration commit, no compat layer)
+
+- [ ] **C1 (0.4.0) — THE Map REORDER + THE WHOLE-TREE MIGRATION**:
+      W.0.4.0b's move itself, under A1's grammar, with `Map`'s
+      Eq/Hash/Show/Debug/Clone impls landing in the same commit
+      (the never-comparable-slot refusal text that today
+      suggests an impl the grammar cannot write becomes a
+      suggestion that compiles). Acceptance: the tree-wide grep;
+      std suite whole; corpus green both compilers; canary
+      re-pinned once, here.
+- [ ] **C2 (0.4.0) — THE ITERATOR OLD-FORM ZEROING**: §30 reshaped
+      the trait on associated types; every pre-§30 `Iterator[T]`
+      spelling, impl, adapter, and for-in lowering path is gone
+      or migrated in ONE commit. Acceptance: tree-wide grep finds
+      one form; the §28.2 fixtures rewritten in the same commit;
+      typarity whole.
+
+## Wave D — the register's own tail (items 4 closes here; item 3's execution is in flight and lands under its own slices)
+
+- [ ] **D1 (0.4.0) — `dyn Trait` + THE NAMED-ARGUMENT SEAT**:
+      `dyn Iterator`, `dyn Iterator[Item = i32]` — named type
+      arguments exist ONLY inside the dyn bracket (§9.1's own
+      law); object-safety rules lawed docs-first with the T1
+      revision (call_indirect leaves the kernel's monopoly —
+      §5.5's static-dispatch asset becomes the dyn ABI's own
+      constraint table). Acceptance: a heterogeneous-container
+      fixture; the T1 white-box row re-pinned with the dyn lane;
+      both compilers.
+- [ ] **D2 (0.4.0) — `#[repr(C)]` + THE NATIVE C LANE**: §31's
+      execution is in flight under its own slices (the attribute
+      grammar, the field law, the FFI lanes) and lands with its
+      own witnesses; what this row ADDS is the lane W.ffi-native
+      owns — dlopen/dlsym/dlclose seats, `extern "C"`, the
+      varargs tail — with that row's acceptance unchanged: a
+      fixture calls libsystem's strlen AND a C-compiled helper
+      dylib on the mac and linux rows; every unmappable C type
+      refuses BY NAME.
+
+## Wave E — the native close (boot untouched by design; the wasm road is the oracle)
+
+- [ ] **E1 (0.4.0) — THE native91 REMAINDER**: time.now /
+      rand.seed_from_os / wasi fd_stat·fd_size·poll_read /
+      fs metadata·rename·remove·seek·tell / read_dir on BOTH
+      linux roads — every cell the reach map refuses today,
+      following the argv/environ/read_dir pattern the 0.3.x cuts
+      already proved (native105/106/113/114 and their gate
+      legs). Acceptance: each seat's E2E fixture + leg; the
+      reach map cell flips in the same commit.
+- [ ] **E2 (0.4.0) — NATIVE THREADS + THE SYNCHRONIZATION
+      SURFACE**: thread_spawn/join on the native roads (the
+      wasm-threads profile keeps its own lane), and
+      `Mutex[T]`/`RwLock[T]`/`Channel[T]` as std types with ONE
+      api shape on every road; the allocator lock's native seat
+      completes (the rt files' "single-threaded child" comments
+      retire with it). Acceptance: concurrent fixtures per road;
+      the `// concurrent:` protocol extended to the native
+      lanes; the §27 profile table amended.
+- [ ] **E3 (0.4.0) — THE native91 PIN RECAST**: the pin's own
+      header still says "the later 0.3.x cuts will flip" —
+      drifted the day the first seat landed. The fixture becomes
+      the reach map's GREEN table and the leg moves from
+      refusal-witness to capability-witness. Acceptance: the
+      rewritten pin green on all four roads.
+
+## Wave F — the user surface (std + toolchain; most rows zero boot C)
+
+- [ ] **F1 (0.4.0) — `std.text`**: split/split_once/rsplit/lines/
+      trim/trim_start/trim_end/replace/starts_with/ends_with/
+      contains/find/join/parse_i8..parse_f64. THE SPAN LAW:
+      splitters return (start, len) spans over the source — a
+      splitter never allocates a substring per piece; join sizes
+      once; parse never allocates. Acceptance: std suite + a
+      zero-copy assertion row on the heap-bump probe.
+- [ ] **F2 (0.4.0) — `std.io` BUFFERED**: read_line rides a 4K
+      buffered reader (the one-syscall-per-byte law dies —
+      production-plan M7's own target), BufferedReader/Writer
+      types, read_to_string/write_all. Acceptance: the M7 metric
+      row; io_crossrt green both runtimes.
+- [ ] **F3 (0.4.0) — COLLECTIONS COMPLETION**: Vec.new/
+      with_capacity/retain/contains/sort_by; `HashSet[T: Eq,
+      Hash]`; Map.entries/keys/values/clear/get_or; Map and Vec
+      Eq/Hash/Show/Debug/Clone whole (A1's grammar is the
+      unblock, C1's impls the start). Acceptance: std suite;
+      for-over-container fixtures riding A3.
+- [ ] **F4 (0.4.0) — FOR OVER CONTAINERS + THE ARRAY'S DYNAMIC
+      INDEX**: `for x in v` lowers to the index loop over
+      `items()` (no iterator machinery — R6's own law), and
+      `a[k]` on a computed index borrows a frame view with the
+      bounds check (`.as_slice()` stays the escape hatch for
+      ESCAPING views, never the toll for indexing). Acceptance:
+      lang rows; the for-lowering emit-parity pin; the §23
+      refusal text retired with a diag row.
+- [ ] **F5 (0.4.0) — THE CLI CONTRACT**: `--help`/`--version` on
+      every face, `rho run x.rho -- args` (the interpreter's
+      host-args seat; the wasm and native roads already answer),
+      `rho fmt -w/--check`, `rho build --target` as the ONE
+      dispatch — `rho-self` stays the internal channel it
+      already is, and the documentation teaches one entry.
+      Acceptance: CLI golden rows; development.md's verb table
+      rewritten in the same commit; W.0.4.0f's docs leg wired
+      into `tools/gate.sh`.
+- [ ] **F6 (0.4.0) — THE LSP SEATS**: references/rename/
+      documentSymbol over the green-check binding walk
+      (definition's own machinery); rename refuses cross-package
+      private targets BY NAME. Acceptance: lsp_e2e rows; a
+      hover/completion refresh over Wave A's grammar.
+
+## Wave G — the evidence line (the four standing promises become shippable assets; docs-first, no compiler change)
+
+- [ ] **G1 (0.4.0) — THE BENCH LINE**: a hello-wasm size pin; a
+      bench suite (n-body, json, a hash walk, a text-parse walk)
+      with rust-wasm and tinygo baselines on one page; RC's cost
+      measured (retain/release counts per bench, the elision
+      classes' effect). NOT a gate leg (numbers drift by host) —
+      a RELEASE table that makes the claims checkable.
+- [ ] **G2 (0.4.0) — THE DETERMINISM CLAIM, PUBLISHED**: the
+      reproducible-builds test protocol run over the
+      three-platform artifacts; the statement and the
+      build-twice procedure (SHA256SUMS' own method) in README —
+      the promise the whole gate architecture already keeps,
+      said out loud.
+- [ ] **G3 (0.4.0) — THE PANIC CATALOG + CONFORMANCE MAP,
+      PUBLISHED**: spec §3's catalog and §11's map as the
+      user-facing complete-behavior-boundary page — zero UB's
+      own receipt.
+- [ ] **G4 (0.4.0) — THE TWO-COMPILER METHOD NOTE**: the
+      differential floor, the three parity legs, the ring, the
+      gate — one engineering note (`docs/method.md`) written
+      from the standing material: how a small language buys
+      compiler trust without a proof assistant.
+- [ ] **G5 (0.4.0) — THE ONBOARDING FACE**: README rewritten
+      (the mission line, hello world, the three tables' links),
+      `examples/` (a browser wasm component over the vite
+      plugin, one native CLI tool written in rho and shipped,
+      one wasi handler), a getting-started page. Acceptance:
+      every example builds in the release cut.
+- [ ] **G6 (0.4.0) — THE RELEASE CUT**: RELEASE.md 0.4.0, dist
+      regenerated on all three platforms, the plugins' embedded
+      rho.wasm re-minted, and the final gate + ring + superdiff
+      whole. The release commit checks the tail-zero list below,
+      every cell.
+
+## The no-partial-landing law (this register's own close)
+
+A row lands whole or moves whole to the 0.5 file — a half-landed
+row is the dangling thread this register exists to cut. The
+release gate's tail-zero checklist: the conformance map holds no
+empty row; typarity and the port map are green or every skip
+carries its reason; fmt and dump answer for EVERY new construct
+(both printers byte-identical); every prelude edit rode
+`tools/embed_prelude.py`; each canary re-pin rode its landing
+commit; the tree greps to ONE Map shape and ONE Iterator shape;
+native91 is the recast green pin; the main protocol's three
+shapes are pinned with the u8 hole's diag row; the CLI goldens
+hold; README, RELEASE, and development.md agree with the tag;
+and §9's `registered` rows are all `owned` or re-pointed at
+0.5.
+
+## The wasm-line acceptance table
+
+| dimension | holds when |
+| --- | --- |
+| runtimes | wasmtime and node run the WASI face out of the box; one browser demo rides the vite plugin (a WASI shim or the `--export` pure-function face) |
+| host interop | the two-segment extern and `--export` carry official JS-host examples |
+| capability | the threads profile, v128, host FFI, buffered io, and the std.text/json/collections surface are complete for application work |
+| size and time | the hello-wasm size is pinned and the bench table published (G1) |
+| toolchain | one `rho` entry: build/run/check/fmt/test/pkg/lsp green; LSP references/rename; `fmt -w` |
+
+## The native-line acceptance table
+
+| dimension | holds when |
+| --- | --- |
+| platforms | mac-arm64 Mach-O and linux arm64/amd64 static ELF from the release cut, codesign and `nm` clean |
+| capability | args/environ, fs (read/write/readdir/metadata/rename/remove/seek/tell), time.now, rand-os, the wasi stat seats, threads, Mutex/RwLock/Channel |
+| evidence | native91 GREEN whole (E3); the differential native leg byte-compares stdout + exit on all four roads |
+| proof of life | one real CLI tool in `examples/` built and shipped (G5) |
+
+The 0.5 reservations (first-class ranges, generic aliases, `@`
+bindings, `repr(packed)`, the §30 seats, ulc's profile, windows)
+live in their owning files; §9.2 indexes them. Nothing in this
+file re-opens a frozen form — spec §10's compatibility promises
+own those, and the breaking window spends itself exactly once,
+here.

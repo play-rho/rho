@@ -25,13 +25,16 @@ still resolves (`grep -rn '<id>' docs/`).
 | Phase W — the production line | 0.2.1+ | [`docs/roadmap/phase-w-production.md`](docs/roadmap/phase-w-production.md) | **live** (W.register; 0.2.3 closed 2026-10-19) |
 | Phase W.0.2.4 — the inference & preservation ladder | 0.2.x | [`docs/roadmap/phase-w-0-2-4.md`](docs/roadmap/phase-w-0-2-4.md) | done |
 | Phase W.0.2.5 — the pattern-family conformance completion | 0.2.x | [`docs/roadmap/phase-w-0-2-5.md`](docs/roadmap/phase-w-0-2-5.md) | done (landed 2026-10-20) |
+| Phase W.0.4 — the 0.4.0 register: the closing window | 0.4.0 | [`docs/roadmap/phase-w-0-4-register.md`](docs/roadmap/phase-w-0-4-register.md) | **live** (registered 2026-11-10; §30 landed, §31 in flight; the W.0.4.0 decisions land first) |
 | Phase W.0.5 — the portability line: windows | 0.5.0 | [`docs/roadmap/phase-w-0-5-windows.md`](docs/roadmap/phase-w-0-5-windows.md) | registered (2026-10-28) |
 | Phase D — the documentation restructure | — | this file, below | done (D1–D3) |
 | the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-10-24-native-child-first-flight.md`](docs/status-log/2026-10-24-native-child-first-flight.md) |
 
 ## The open rows
 
-Six product rows are open (W.0.3.0a landed 2026-10-24, session 87). The full row — the pins, the acceptance,
+The product rows now open (W.0.3.0a landed 2026-10-24, session 87;
+the count is never hard-coded again — the rows below are the
+count). The full row — the pins, the acceptance,
 the landed slices — lives in the phase file; this is the map onto them.
 
 - [x] **N1.0** — the native backends' internals (regalloc, ABI
@@ -146,6 +149,34 @@ the landed slices — lives in the phase file; this is the map onto them.
       DLL-import kernel tails + CreateProcess on the dispatch table's
       reserved row; cross-produced, wasmtime-minted first child.
       → [`docs/roadmap/phase-w-0-5-windows.md`](docs/roadmap/phase-w-0-5-windows.md)
+- [ ] **W.0.4.0 (0.4.0)** — the closing window's decision group and
+      seven waves (registered 2026-11-10, session 142): the landing
+      rule amended (both compilers whole — boot stays the user's
+      `rho`), the **Map[K, V]** reorder (spec §30's examples and std
+      have contradicted each other since §30 landed; one migration
+      commit, no compat layer), the **main protocol** (the u8/Result
+      holes are lawed: `()`, `i32`, or `Result[(), E: Error]`), the
+      **symbol-space register + the never-list** (`spec/syntax.md` §9
+      — every token sequence owned, registered, reserved-0.5, or
+      never; the syntax closes once, here), and the **mission line**
+      (production-usable: a first-line wasm language, native
+      binaries for real tools — the two acceptance tables are the
+      release gate's last legs). Then: **A** the front-end window
+      (where/bounds/supertraits, if-let/while-let/let-else, for-head
+      patterns, init shorthand, `..=`, type alias, short closures,
+      Debug), **B** the error model (From/Error, the Option/Result
+      methods, main), **C** the breaking cleanup (the Map migration,
+      the Iterator old-form zeroing), **D** the register's tail (dyn
+      + the named-argument seat; the native C lane), **E** the
+      native close (the native91 remainder, threads + Mutex/RwLock/
+      Channel, the pin recast), **F** the user surface (std.text,
+      buffered io, collections, for-over-containers, the CLI
+      contract, the LSP seats), **G** the evidence line (the bench
+      table, the determinism claim, the published panic catalog, the
+      two-compiler method note, onboarding, the release cut). The
+      no-partial-landing law governs the whole file: a row lands
+      whole or moves whole to 0.5.
+      → [`docs/roadmap/phase-w-0-4-register.md`](docs/roadmap/phase-w-0-4-register.md)
 
 Sequencing of the new register (the user directive: windows last,
 the rest soon): the 0.3.0 tag closes → **N1.d1** (smallest,
@@ -153,7 +184,11 @@ user-visible) ∥ the speed arcs already in flight (I-1..I-4, C-1..C-4)
 → **W.weak** (closes a spec gap; unblocks the leaking stdlib shapes)
 → **N1.d2** (debugger seat) → the 0.4.0 window carries
 **W.register + W.ffi-native** together → **W.ulc** → **0.5.0
-windows**.
+windows**. The 0.4.0 window's own order (registered 2026-11-10,
+session 142): the **W.0.4.0** decisions first (docs-only), then
+**A/B** in one front-end window (one canary re-pin) → **C** one
+migration commit → **D** → **E** → **F** → **G** the release cut;
+the no-partial-landing law moves stragglers whole to 0.5.
 
 ## The mission
 
