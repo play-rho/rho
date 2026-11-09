@@ -22,22 +22,33 @@ manager `rho-pkg` lands, then the LSP and editor/site plugins, and
 then — as the **0.3.0** release — the native backends join as
 std-library components (the breaking register follows as 0.4.0).
 
-**Status: 0.2.2 released.** The self-hosting ring is closed (the
-compiler rewritten in rho, compiled by boot; mirror → child →
-grandchild byte-identical) and `rho-boot` ships prebuilt for
-darwin/aarch64, linux/arm64, and linux/amd64. The 0.2.x production
-line's first two waves are in — the production floor (`for`-in,
-`?`, host FFI via the extern route, `unsafe` + intrinsics, escape
-analysis, the fmt layout law) and the library/kernel wave (the
-`usize` index **law** — `type-system.md` §20, with the index
-tightening itself scheduled for 0.3.0 — plus the full
-`std.collections`/`encoding`/`hash` surface and
-`std.fs`/`process`/`wasi` over WASI syscalls) — see
-[RELEASE.md](RELEASE.md) and
-[docs/production-plan.md](docs/production-plan.md)
-(additive only) — with the phased roadmap that binds every
-implementation decision in [TODO.md](TODO.md). The language law
-lives in `spec/`.
+**The mission line** (the 0.4.0 window's own law): rho 0.4.0 is
+**production-usable** — a first-line **wasm** language (plugins,
+edge compute, serverless, browser components) whose **native**
+binaries serve CLI and systems tools. The window's wasm-line and
+native-line acceptance tables
+([docs/roadmap/phase-w-0-4-register.md](docs/roadmap/phase-w-0-4-register.md))
+are the release gate's last legs.
+
+**Status: 0.3.0 released; the 0.4.0 window executing.** The
+native line shipped (mac arm64 Mach-O ad-hoc codesigned; linux
+arm64/amd64 static ELF over raw syscalls; the **native ring** —
+the self compiler building itself a native binary that rebuilds
+the corpus byte-identically), the debuggability register landed
+with it (panic backtrace, DWARF line tables, lldb by name and by
+line on the mac lane), and the 0.3.x tail closed the
+weak-reference surface (`weak[T]` and the cycle-breakers,
+W.weak), the payload-stamp law (W.paystamp), and the
+`std.regex` package (Thompson NFA, no backtracking, captures,
+find_all/replace_all). The **0.4.0 register** is executing
+([docs/roadmap/phase-w-0-4-register.md](docs/roadmap/phase-w-0-4-register.md)):
+associated types and `#[repr(C)]` landed whole, the decision
+group is closed, and waves A–G carry the front-end window, the
+error model, the Map migration, the native close, the user
+surface, and the evidence line — see [RELEASE.md](RELEASE.md)
+and [docs/production-plan.md](docs/production-plan.md), with the
+phased roadmap that binds every implementation decision in
+[TODO.md](TODO.md). The language law lives in `spec/`.
 
 ## Layout
 
@@ -46,7 +57,7 @@ lives in `spec/`.
 | `spec/`   | the language law: syntax, types, modules, formatting, spec |
 | `docs/`   | development guide, ecosystem plan                          |
 | `boot/`   | the C seed compiler (the trust root)                      |
-| `std/`    | standard packages (io, collections, time, rand, fs, process, wasi, encoding, hash, json, utf8, wasm) |
+| `std/`    | standard packages (io, collections, time, rand, fs, process, wasi, encoding, hash, json, utf8, regex, wasm, native) |
 | `tests/`  | suites (lang/modsys/eq/print/…) + runners                  |
 | `tools/`  | the gate, parity/fuzz legs, release + cross-runtime probes |
 | `parity/` | differential manifests (boot vs self host surfaces)       |

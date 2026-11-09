@@ -108,7 +108,7 @@ hold.
       list is the act; §9.3 is the text. LANDED with the
       registration (4f90623): §9.3 verbatim; the box is repaid
       here (the completing commit left it open).
-- [ ] **W.0.4.0f (0.4.0) — THE MISSION LINE + THE DOCS-CONSISTENCY
+- [x] **W.0.4.0f (0.4.0) — THE MISSION LINE + THE DOCS-CONSISTENCY
       LEG**: README's first section and spec §10 carry the
       production-usable sentence and this file's two acceptance
       tables; README's stale "Status: 0.2.2" dies here (it
@@ -120,6 +120,13 @@ hold.
       `tools/gate.sh` and it holds the release cut green (the
       docs it checks are fixed by G5's rows; the stale-status
       class it refuses is this registration's own first find).
+      LANDED (docs): the mission line and the acceptance-table
+      pointer sit in README's first section, the stale
+      "Status: 0.2.2" died (now 0.3.0 released + this window
+      executing, matching RELEASE.md's newest tag), and the
+      std-package list caught up (regex, native); spec §10's
+      mission sentence rode the registration (4f90623). The
+      gate leg itself wires in with F5, per the row's own text.
 
 ## Wave A — the front-end window (one boot+self window, ONE canary re-pin, one parity sweep; every row docs-first, then both compilers)
 
