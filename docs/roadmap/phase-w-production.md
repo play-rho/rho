@@ -198,7 +198,27 @@ defect references resolve there.
       and the dump carries no projection syntax;
       (2c) the projection type + its symbolic Eq + the clone-mint
       substitution at instantiation; (2d) the Iterator re-shape +
-      std/prelude migration + the named diagnostic; (2e) the
+      std/prelude migration + the named diagnostic — **LANDED
+      2026-11-10 (session 140): the prelude's Iterator carries
+      the seat (`trait Iterator { type Item, fn next(mut self) ->
+      Option[Item], }`, all three embedded copies re-shaped), a
+      BARE seat identifier inside the trait's own members is the
+      projection Self.Item (the member's signature sees the
+      satisfying impl's pin; the rewrite lands on the node, the
+      tables share it), the shape compare resolves the
+      Self-projection at the impl's target (boot's tsubs grows a
+      Self entry for SEATED traits only — the seatless operator
+      family keeps its raw-Self flow), and for-in over a BOUNDED
+      GENERIC fires the protocol desugar by the bound (the loop
+      variable rides the symbolic projection in the abstract
+      body; the clone's re-check types it at the pin). The old
+      arity refuses with the NAMED diagnostic — 'the element of
+      Iterator is the associated seat Item (0.4.0)' — quoting the
+      spelling, identically on both roads; the §28.2 fixtures
+      re-pinned in the same cut (Countdown + the generic Wrap[T]
+      impl with `type Item = T`), std carries no Iterator impls of
+      its own (grep-verified — the migration is prelude +
+      fixtures whole)**; (2e) the
       battery/suite rows (round-trip, dump parity, the §28.2
       fixtures re-pinned); (3) `#[repr(C)]` by-value
       aggregates — needs #1 plus a D30/D34 opening (pointers-only

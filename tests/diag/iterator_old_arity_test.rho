@@ -1,0 +1,16 @@
+// spec: type-system §30.5 (W.0.4.0, the breaking row) — the
+// element gparam era spelled `impl Iterator[i32]`; the element is
+// the associated seat 'Item' now, and the old arity refuses with
+// the NAMED diagnostic (identically on both compilers)
+// expect: the element of 'Iterator' is the associated seat 'Item' (0.4.0)
+struct Countdown {
+  n: i32,
+}
+impl Iterator[i32] for Countdown {
+  fn next(mut self) -> Option[i32] {
+    return Option.None;
+  }
+}
+fn main() -> i32 {
+  return 0;
+}

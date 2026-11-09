@@ -88,8 +88,16 @@ Ty *ck_subst_ty(Ck *c, Ty *t, Subst *subs) {
         // satisfy Q'), and 2b proved the pin exact; the fallbacks
         // poison the clone (the standing already-reported pattern)
         Ty *base = NULL;
-        for (usize i = 0; i < ALEN(subs); i++)
-            if (sym_eq(subs[i].name, t->u.proj.base)) base = subs[i].to;
+        // 2d: a Self-base projection (a trait member's own
+        // signature) binds through the table's Self entry — the
+        // name-less row, TY_SELF's own convention
+        bool want_self = t->u.proj.base.id
+                         && sym_eq(t->u.proj.base, intern("Self"));
+        for (usize i = 0; i < ALEN(subs); i++) {
+            bool match = want_self ? subs[i].name.id == 0
+                        : sym_eq(subs[i].name, t->u.proj.base);
+            if (match) base = subs[i].to;
+        }
         if (!base) return t;   // the base unbound: symbolic stays
         if (base->kind == TY_VAR) {
             if (sym_eq(base->u.var, t->u.proj.base)) return t;
@@ -470,6 +478,19 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
     // unresolved name in a pin are declaration errors naming the
     // seat. The pin's right side walks as an annotation over the
     // impl's visible names (its own generics, Self)
+    // §30.5: the gparam era's Iterator[T] spelling refuses FIRST —
+    // the named old-arity diagnostic outranks the pin refusals
+    if (!ALEN(trait->u.trait_.gparams)
+        && ALEN(im->u.impl_.trait_targs)
+        && trait == prelude_trait(c, "Iterator")) {
+        diag_err(im->span, "the element of 'Iterator' is the "
+                 "associated seat 'Item' (0.4.0) — spell "
+                 "'impl Iterator for %s' and pin 'type Item = "
+                 "...;' (trait arguments are the old arity)",
+                 sym_str(im->u.impl_.target));
+        c->ok = false;
+        return;
+    }
     for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
         Node *pin = im->u.impl_.methods[k];
         if (pin->kind != ND_TYPE_SEAT) continue;
@@ -697,6 +718,18 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
     Subst *tsubs = NULL;
     if (!ALEN(trait->u.trait_.gparams)
         && ALEN(im->u.impl_.trait_targs)) {
+        // W.0.4.0 §30.5: the element-gparam era's spelling — a
+        // NAMED diagnostic quoting the old arity (both compilers
+        // identically)
+        if (trait == prelude_trait(c, "Iterator")) {
+            diag_err(im->span, "the element of 'Iterator' is the "
+                     "associated seat 'Item' (0.4.0) — spell "
+                     "'impl Iterator for %s' and pin 'type Item = "
+                     "...;' (trait arguments are the old arity)",
+                     sym_str(target));
+            c->ok = false;
+            return;
+        }
         diag_err(im->span, "'%s' takes no trait arguments",
                  sym_str(trait->u.trait_.name));
         c->ok = false;
@@ -717,6 +750,29 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
             Subst ss = { .name = trait->u.trait_.gparams[g].name,
                          .to = im->u.impl_.trait_targs[g] };
             APUSH(tsubs, ss);
+        }
+    }
+    // 2d: the trait member's Self-projections resolve at the
+    // impl's TARGET through the table's Self entry — the target
+    // instance spells the impl's targs as bare apps (the unwalked
+    // method sigs' own form, so the pin's resolution compares
+    // equal by ty_eq). SEATED traits only: the seatless operator
+    // family's shape compare keeps its raw-Self flow (the entry
+    // would substitute TY_SELF early and break the sealed shapes)
+    {
+        bool seated = false;
+        for (usize i = 0; i < ALEN(trait->u.trait_.members); i++)
+            if (trait->u.trait_.members[i]->kind == ND_TYPE_SEAT)
+                seated = true;
+        if (seated) {
+            Ty **tinst = NULL;
+            for (usize t = 0; t < ALEN(im->u.impl_.targs); t++) {
+                Ty *ta = ty_app(im->u.impl_.targs[t], NULL);
+                APUSH(tinst, ta);
+            }
+            Ty *tapp = ty_app(target, tinst);
+            Subst sf = { .name = SYM_NONE, .to = tapp };
+            APUSH(tsubs, sf);
         }
     }
     // coverage: every non-default member provided with a matching shape

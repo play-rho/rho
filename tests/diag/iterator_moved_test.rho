@@ -6,7 +6,8 @@
 struct C {
   n: i32,
 }
-impl Iterator[i32] for C {
+impl Iterator for C {
+  type Item = i32;
   fn next(mut self) -> Option[i32] {
     return Option.None;
   }

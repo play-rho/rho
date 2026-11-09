@@ -1,0 +1,37 @@
+// spec: type-system §30.5 (W.0.4.0) — for-in over a BOUNDED
+// GENERIC inside a generic body: the operand is a type variable
+// bounded by the prelude's Iterator, the protocol desugar fires
+// by the BOUND (the loop variable rides the symbolic projection
+// in the abstract body — operators refuse until the clone's
+// re-check), and the clone's re-check types the loop at the
+// satisfying impl's pin (x: i32 at the instantiation).
+// exit: 0
+// out: drain=3
+struct Countdown {
+  n: i32,
+}
+impl Iterator for Countdown {
+  type Item = i32;
+  fn next(mut self) -> Option[i32] {
+    if self.n > 0 {
+      self.n = self.n - 1;
+      return Option.Some(self.n + 1);
+    }
+    return Option.None;
+  }
+}
+fn drain[T: Iterator](it: T) -> i32 {
+  let mut total = 0;
+  for x in it {
+    total = total + 1;
+  }
+  return total;
+}
+fn main() -> i32 {
+  let n = drain(Countdown { n: 3 });
+  printf("drain={}\n", n);
+  if n == 3 {
+    return 0;
+  }
+  return 1;
+}

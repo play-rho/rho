@@ -969,9 +969,21 @@ static void check_annotation(Ck *c, Node *at, Ty *t) {
         // instantiation). The satisfying bound's trait is stamped
         // onto the node for the mint
         GParam *gp = NULL;
-        for (usize i = 0; i < ALEN(g_tvars_for); i++)
-            if (sym_eq(g_tvars_for[i].name, t->u.proj.base)) gp = &g_tvars_for[i];
-        if (!gp) {
+        // 2d: the Self base rides a trait member's own signature
+        // (Item = Self.Item there); legal exactly in the
+        // trait/impl context, no gparam consult
+        bool self_base = t->u.proj.base.id
+                         && sym_eq(t->u.proj.base, intern("Self"));
+        if (self_base && !c->in_decl_self) {
+            diag_err(at->span, "'Self.%s' is legal only in trait and "
+                     "impl context", sym_str(t->u.proj.seat));
+            c->ok = false;
+            return;
+        }
+        if (!self_base)
+            for (usize i = 0; i < ALEN(g_tvars_for); i++)
+                if (sym_eq(g_tvars_for[i].name, t->u.proj.base)) gp = &g_tvars_for[i];
+        if (!gp && !self_base) {
             diag_err(at->span, "'%s.%s' is not a projection: '%s' is "
                      "not a generic parameter of this declaration",
                      sym_str(t->u.proj.base), sym_str(t->u.proj.seat),
@@ -980,6 +992,17 @@ static void check_annotation(Ck *c, Node *at, Ty *t) {
             return;
         }
         Node *btrait = NULL;
+        if (self_base) {
+            // the rewrite stamped the owning trait at the parse of
+            // the member's signature; trust it (the rewrite IS the
+            // declaration's own resolution)
+            if (t->u.proj.decl && t->u.proj.decl->kind == ND_TRAIT)
+                return;
+            diag_err(at->span, "'Self.%s' names no seat of this trait",
+                     sym_str(t->u.proj.seat));
+            c->ok = false;
+            return;
+        }
         for (usize b = 0; b < ALEN(gp->bounds); b++) {
             TypeSym *ts = ck_lookup_type(c, c->cur_mod, gp->bounds[b]);
             Node *tr = ts && ts->decl->kind == ND_TRAIT ? ts->decl : NULL;
@@ -1018,6 +1041,45 @@ void ck_walk_pin_annotation(Ck *c, Node *pin, GParam *gps) {
     g_seat_pin = saved_seat;
     g_tvars_for = saved_gps;
     c->in_decl_self = saved_self;
+}
+
+// W.0.4.0 §30.5 (2d): inside the trait's own members a BARE
+// identifier naming a declared seat is the projection Self.Seat —
+// the member's signature sees the satisfying impl's pin (the
+// shape compare resolves it at the target; the desugar reads the
+// impl's own concrete method). In place: the member nodes are the
+// tables' nodes, so the rewrite lands everywhere at once
+static void rewrite_seats(Ck *c, Node *tr, Ty *t) {
+    if (!t) return;
+    if (t->kind == TY_APP && !ALEN(t->u.app.args)) {
+        for (usize i = 0; i < ALEN(tr->u.trait_.members); i++) {
+            Node *s = tr->u.trait_.members[i];
+            if (s->kind != ND_TYPE_SEAT) continue;
+            if (!sym_eq(s->u.fn.name, t->u.app.name)) continue;
+            Ty *p = ty_proj(intern("Self"), tr->u.trait_.name,
+                            s->u.fn.name);
+            p->u.proj.decl = tr;
+            (void)c;
+            *t = *p;
+            return;
+        }
+    }
+    if (t->kind == TY_APP)
+        for (usize i = 0; i < ALEN(t->u.app.args); i++)
+            rewrite_seats(c, tr, t->u.app.args[i]);
+    else if (t->kind == TY_SLICE || t->kind == TY_WEAK || t->kind == TY_PTR
+             || t->kind == TY_SHARED || t->kind == TY_ATOMIC)
+        rewrite_seats(c, tr, t->u.elem);
+    else if (t->kind == TY_ARRAY)
+        rewrite_seats(c, tr, t->u.array.elem);
+    else if (t->kind == TY_TUPLE)
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++)
+            rewrite_seats(c, tr, t->u.tuple.elems[i]);
+    else if (t->kind == TY_FN) {
+        for (usize i = 0; i < ALEN(t->u.fn.params); i++)
+            rewrite_seats(c, tr, t->u.fn.params[i]);
+        rewrite_seats(c, tr, t->u.fn.ret);
+    }
 }
 
 // Walk every declared type annotation in the module.
@@ -1092,6 +1154,10 @@ static void check_module_annotations(Ck *c, Module *m) {
             for (usize mm = 0; mm < ALEN(d->u.trait_.members); mm++) {
                 Node *m = d->u.trait_.members[mm];
                 if (m->kind == ND_TYPE_SEAT) continue;   // 2a: a seat declares no signature
+                // 2d: bare seat idents become Self-projections first
+                for (usize pp = 0; pp < ALEN(m->u.fn.params); pp++)
+                    rewrite_seats(c, d, m->u.fn.params[pp].ty);
+                rewrite_seats(c, d, m->u.fn.ret);
                 for (usize pp = 0; pp < ALEN(m->u.fn.params); pp++)
                     check_annotation(c, d, m->u.fn.params[pp].ty);
                 check_annotation(c, d, m->u.fn.ret);

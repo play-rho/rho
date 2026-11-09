@@ -483,6 +483,38 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
             iter_mode = true;
           }
         },
+        // W.0.4.0 30.5 (2d): a TVAR operand bounded by the
+        // prelude's Iterator takes the protocol desugar too —
+        // the bound copy types from the impl's pin at the
+        // instantiation; inside the abstract body the loop
+        // variable rides the symbolic projection
+        Ty.Var(vn) => {
+          let mut gi6: usize = 0;
+          while gi6 < ck.cur_gps.len() && !iter_mode {
+            if ck.cur_gps.get(gi6).get().name == vn {
+              for bnd in ck.cur_gps.get(gi6).get().bounds.items() {
+                match lookup_type(ck, ck.cur_mod, bnd) {
+                  Option.Some(bts) => {
+                    if bts.decl.name == "Iterator" && bts.decl.kind == NodeKind.TraitDecl {
+                      // the prelude's own decl (a same-named user
+                      // trait never backs a for-in)
+                      match lookup_type(ck, ck.prelude, "Iterator") {
+                        Option.Some(pits) => {
+                          if pits.decl == bts.decl {
+                            iter_mode = true;
+                          }
+                        },
+                        Option.None => {},
+                      }
+                    }
+                  },
+                  Option.None => {},
+                }
+              }
+            }
+            gi6 = gi6 + 1;
+          }
+        },
         _ => {},
       }
       if !iter_mode {

@@ -381,6 +381,36 @@ static void ck_stmt(Ck *c, Node *s) {
                     if (r && r->local && r->loc) moved = r->loc;
                 }
             }
+            // W.0.4.0 §30.5 (2d): a TVAR operand bounded by the
+            // prelude's Iterator takes the protocol desugar too —
+            // the bound copy types from the impl's pin at the
+            // instantiation; inside the abstract body the loop
+            // variable rides the symbolic projection (operators
+            // refuse per §30.3 until the clone's re-check)
+            if (st && st->kind == TY_VAR && it_trait && !iter_mode) {
+                Node *cfn = c->cur ? c->cur->fn : NULL;
+                if (cfn) {
+                    for (usize g = 0;
+                         g < ALEN(cfn->u.fn.gparams) && !iter_mode; g++) {
+                        if (!sym_eq(cfn->u.fn.gparams[g].name,
+                                    st->u.var)) continue;
+                        for (usize b = 0;
+                             b < ALEN(cfn->u.fn.gparams[g].bounds); b++) {
+                            TypeSym *bts = ck_lookup_type(
+                                c, c->cur_mod,
+                                cfn->u.fn.gparams[g].bounds[b]);
+                            if (bts && bts->decl == it_trait)
+                                iter_mode = true;
+                        }
+                    }
+                }
+                if (iter_mode
+                    && s->u.for_.iter->kind == ND_PATH
+                    && ALEN(s->u.for_.iter->u.path.segs) == 1) {
+                    Sem *r = sem_of(s->u.for_.iter);
+                    if (r && r->local && r->loc) moved = r->loc;
+                }
+            }
         }
         // CUT 11a: a BARE LITERAL range bound adapts to the other
         // bound's type — the §20 want-adaptation granted at index

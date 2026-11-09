@@ -19,7 +19,8 @@
 struct Countdown {
   n: i32,
 }
-impl Iterator[i32] for Countdown {
+impl Iterator for Countdown {
+  type Item = i32;
   fn next(mut self) -> Option[i32] {
     if self.n > 0 {
       self.n = self.n - 1;
@@ -32,7 +33,8 @@ struct Wrap[T] {
   v: T,
   times: i32,
 }
-impl[T] Iterator[T] for Wrap[T] {
+impl[T] Iterator for Wrap[T] {
+  type Item = T;
   fn next(mut self) -> Option[T] {
     if self.times > 0 {
       self.times = self.times - 1;

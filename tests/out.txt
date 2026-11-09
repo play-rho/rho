@@ -163,6 +163,7 @@ ok   file:tests/diag/int_suffix_malformed_test.rho
 ok   file:tests/diag/int_suffix_neg_unsigned_test.rho
 ok   file:tests/diag/int_suffix_range_mixed_test.rho
 ok   file:tests/diag/iterator_moved_test.rho
+ok   file:tests/diag/iterator_old_arity_test.rho
 ok   file:tests/diag/iterator_seal_test.rho
 ok   file:tests/diag/len_wrong_type_test.rho
 ok   file:tests/diag/let_annotation_type_test.rho
@@ -364,6 +365,7 @@ ok   file:tests/lang/index_usize_lit_test.rho
 ok   file:tests/lang/int_form_edge_test.rho
 ok   file:tests/lang/int_form_test.rho
 ok   file:tests/lang/int_suffix_test.rho
+ok   file:tests/lang/iterator_generic_drain_test.rho
 ok   file:tests/lang/labels_test.rho
 ok   file:tests/lang/let_frozen_width_test.rho
 ok   file:tests/lang/let_infer_nested_test.rho
@@ -523,4 +525,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-525/525 passed
+527/527 passed

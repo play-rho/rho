@@ -450,6 +450,24 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
         return;
       }
       if ts.decl.gparams.len() == 0 && d.texprs.len() > 0 {
+        // W.0.4.0 §30.5: the gparam era's Iterator[T] spelling —
+        // the NAMED old-arity diagnostic (boot check2.c's exact
+        // wording), keyed on the PRELUDE's Iterator decl
+        let mut is_iter_decl = false;
+        if tn == "Iterator" {
+          match lookup_type(ck, ck.prelude, "Iterator") {
+            Option.Some(its) => {
+              if its.decl == ts.decl {
+                is_iter_decl = true;
+              }
+            },
+            Option.None => {},
+          }
+        }
+        if is_iter_decl {
+          bail(mut ck, "the element of 'Iterator' is the associated seat 'Item' (0.4.0) — spell 'impl Iterator for " + d.target + "' and pin 'type Item = ...;' (trait arguments are the old arity)");
+          return;
+        }
         bail(mut ck, "'" + tn + "' takes no trait arguments");
         return;
       }
@@ -806,6 +824,81 @@ pub use audit.check_graph;
 // store self-heals per module). The fold pass may already have
 // run over this ck (the gate's fold-only pre-seat): the puts are
 // if-absent and re-run as no-ops, by the fold-row law
+// 2d (type-system 30.5): inside the trait's own members a BARE
+// identifier naming a declared seat is the projection Self.Seat —
+// the member's signature sees the satisfying impl's pin (boot's
+// rewrite_seats law; the nodes carry the rewrite, the tables share
+// the nodes)
+fn rewrite_seats(t: Ty, tr: Node) -> Ty {
+  match t {
+    Ty.App(name, args, st) => {
+      if len(args) == 0 {
+        for s in tr.members.items() {
+          if s.kind == NodeKind.TypeSeat && s.name == name {
+            let one = make([]Ty, 1, Ty.SelfT);
+            return Ty.Proj(one, tr.name, name);
+          }
+        }
+      }
+      let mut out = make([]Ty, len(args), Ty.Err);
+      for k in 0..len(args) {
+        out[k] = rewrite_seats(args[k], tr);
+      }
+      return Ty.App(name, out, st);
+    },
+    Ty.Slice(els) => {
+      if len(els) > 0 {
+        return Ty.Slice(make([]Ty, 1, rewrite_seats(els[0], tr)));
+      }
+      return t;
+    },
+    Ty.Weak(els2) => {
+      if len(els2) > 0 {
+        return Ty.Weak(make([]Ty, 1, rewrite_seats(els2[0], tr)));
+      }
+      return t;
+    },
+    Ty.Shared(els3) => {
+      if len(els3) > 0 {
+        return Ty.Shared(make([]Ty, 1, rewrite_seats(els3[0], tr)));
+      }
+      return t;
+    },
+    Ty.Atomic(els4) => {
+      if len(els4) > 0 {
+        return Ty.Atomic(make([]Ty, 1, rewrite_seats(els4[0], tr)));
+      }
+      return t;
+    },
+    Ty.Tuple(tels) => {
+      let mut out2 = make([]Ty, len(tels), Ty.Err);
+      for i in 0..len(tels) {
+        out2[i] = rewrite_seats(tels[i], tr);
+      }
+      return Ty.Tuple(out2);
+    },
+    Ty.Array(aels, n) => {
+      if len(aels) > 0 {
+        return Ty.Array(make([]Ty, 1, rewrite_seats(aels[0], tr)), n);
+      }
+      return t;
+    },
+    Ty.Fn(ps, rs) => {
+      let mut pos = make([]Ty, len(ps), Ty.Err);
+      for i in 0..len(ps) {
+        pos[i] = rewrite_seats(ps[i], tr);
+      }
+      let mut outs = make([]Ty, len(rs), Ty.Err);
+      for j in 0..len(rs) {
+        outs[j] = rewrite_seats(rs[j], tr);
+      }
+      return Ty.Fn(pos, outs);
+    },
+    _ => {
+      return t;
+    },
+  }
+}
 pub fn check_module(mut ck: Ck, m: Module) -> Ck {
   ck.cur_mod = m;
   // C-2a: the module's collector span opens here (the record
@@ -831,16 +924,24 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
         ck.cur_gps.push(d.gparams.get(gi5).get());
         gi5 = gi5 + 1;
       }
-      for mm2 in d.members.items() {
+      // 2d (30.5): a BARE identifier naming a declared seat is
+      // the projection Self.Seat — the rewrite lands on the NODE
+      // (the tables share it); the while-indexed walk holds the
+      // mut ref the store needs
+      let mut mmi: usize = 0;
+      while mmi < d.members.len() {
+        let mut mm2 = d.members.get(mmi).get();
         // W.0.4.0 2a: a seat is not a method signature
         if mm2.kind == NodeKind.TypeSeat {
+          mmi = mmi + 1;
           continue;
         }
         let mut pi5: usize = 0;
         while pi5 < mm2.params.len() {
           match mm2.params.get(pi5).get().ty {
             Option.Some(pt4) => {
-              ty_validate(mut ck, pt4);
+              mm2.params.get(pi5).get().ty = Option.Some(rewrite_seats(pt4, d));
+              ty_validate(mut ck, mm2.params.get(pi5).get().ty.get());
             },
             Option.None => {},
           }
@@ -848,10 +949,12 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
         }
         match mm2.ret {
           Option.Some(rt4) => {
-            ty_validate(mut ck, rt4);
+            mm2.ret = Option.Some(rewrite_seats(rt4, d));
+            ty_validate(mut ck, mm2.ret.get());
           },
           Option.None => {},
         }
+        mmi = mmi + 1;
       }
       ck.cur_gps = saved_gps4;
     }
