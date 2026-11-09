@@ -677,7 +677,7 @@ pub fn macho_static_syms_d(code: []u8, syms: Vec[NativeSym], dfns: Vec[DwarfFn])
   let mut shifted: Vec[DwarfFn] = Vec.default();
   {
     for f in dfns.items() {
-      shifted.push(DwarfFn { addr: f.addr + base, file: f.file, notes: f.notes });
+      shifted.push(DwarfFn { addr: f.addr + base, slo: f.slo + base, end: f.end + base, name: f.name, file: f.file, notes: f.notes });
     }
   };
   return macho_static_syms_w(code, syms, debug_sections(shifted));

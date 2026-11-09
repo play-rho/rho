@@ -914,3 +914,49 @@ replay-equals-cold-walk row's dump byte-equal), battery_front
 byte-identical (sha pinned), loop_audit clean, fmt fixpoint every
 changed file. The log file cut at the 1,000-line boundary
 (sessions 131f–131i verbatim to 2026-11-07-131-knot-cuts.md).
+
+### Session 139k (2026-11-09, cont.): THE DWARF TWIN FLIES — the subprogram law lands, gdb seats the ELF roads, 139h's register closes
+
+The registered follow-up ("the sections never append; the break
+sits between the isel's lines and the writer") closed with a
+sharper shape than the register guessed: the sections DO append
+on the standing tree (a fresh two-fn fixture mints .debug_abbrev/
+info/line whole, llvm-dwarfdump --verify clean — 139h's probe
+itself was the artifact-overwrite trap this session hit too, the
+debug mint overwritten by the plain one before the compare). The
+REAL break was one layer deeper: gdb 14 links a CU's line rows
+into its symbol tables ONLY through the CU's CHILD DIEs — the
+children-less CU names the file (gdb's `list` works) but
+`break file:line` and `break name` answer "not defined" while
+lldb (lazier) reads the same bytes whole — the mac seat had flown
+on lldb's tolerance alone. THE SUBPROGRAM LAW: the CU now carries
+one DW_TAG_subprogram per marked fn (DW_AT_name + low_pc +
+high_pc), DwarfFn growing the fn's qualified name and its DIE
+seats beside the line base. THE SUBPROGRAM SEAT LAW (the flight's
+second find, measured by probe prints on both roads): the DIE's
+low/high must ride the SYMS' post-shift coordinates — the stub
+PREPENDS on the mac road (a 4096-byte page pad) and the amd64 ELF
+road (17 bytes; the arm64 ELF road's toff was 0 and hid the
+class), and while the line rows net the stub band through the
+join's note rebasing, the DIE read f.addr directly and seated a
+page low — the DIE seats (slo/end) now shift with the syms in all
+three branches, slo split from addr so the line program's base
+never moves (the first cut bumped addr itself and double-padded
+every row). Witnesses: battery_macho 30/30 + v7 5/5 + debug 1/1
+(the CU row's byte pins grown to the children form: the 21-byte
+abbrev, the sub-DIE fields, the end-of-children zero); dbg_lldb
+PASS whole (by name and by line, the frame on the source line);
+the smoke's DWARF-twin leg under docker — gdb on the arm64 ELF
+road breaks BY NAME, hits, and the backtrace frames carry SOURCE
+LINES ('main () at tests/ir/dbgseat.rho:11'), the amd64 road
+seating the breakpoint and reading the DIE (the Rosetta
+container's ptrace quirk refuses inferior runs — 139h's own
+note; the row pins the seat, not the run); suite 511/511, the
+seed canary byte-identical, fmt fixpoint every changed file,
+loop_audit clean. INC_VTAG re-keyed (10723028545466887339).
+THE ELF TWIN'S OWN TAIL, registered: gdb refuses file:line SPECS
+against the relative-path CU ('No line N in file' while
+`info line *addr` resolves the very row) — lldb matches basenames
+and pins that form on the mac lane; a comp_dir seat would cure
+gdb's matching but break the payload's byte determinism, so the
+tail waits on a law that keeps both.

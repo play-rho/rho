@@ -66,7 +66,7 @@ test "N1.d2: the debug chain composes — source to .debug_line bytes through lo
                     panic("notes " + format("{}", a.lnotes.len() as i64) + ", want 3");
                   }
                   let mut fns: Vec[DwarfFn] = Vec.default();
-                  fns.push(DwarfFn { addr: 4096, file: "src.rho", notes: a.lnotes });
+                  fns.push(DwarfFn { addr: 4096, slo: 4096, end: 4160, name: "src[main]", file: "src.rho", notes: a.lnotes });
                   let bv = debug_line_bytes(fns);
                   let b = bv.items();
                   // four rows at lines 2,3,4,5 — the fixture's own

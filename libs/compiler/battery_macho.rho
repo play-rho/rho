@@ -1350,8 +1350,8 @@ test "N1.d2 CUT 3: macho_static_syms_d — the __DWARF seat with a real payload,
   let mut n1: Vec[LineNote] = Vec.default();
   n1.push(LineNote { off: 0, line: 2 });
   let mut fns: Vec[DwarfFn] = Vec.default();
-  fns.push(DwarfFn { addr: 0, file: "t/main.rho", notes: n1 });
-  fns.push(DwarfFn { addr: 64, file: "t/main.rho", notes: n1 });
+  fns.push(DwarfFn { addr: 0, slo: 0, end: 64, name: "t[one]", file: "t/main.rho", notes: n1 });
+  fns.push(DwarfFn { addr: 64, slo: 64, end: 128, name: "t[two]", file: "t/main.rho", notes: n1 });
   let img = match macho_static_syms_d(code, syms, fns) {
     Result.Err(e) => {
       panic("d: " + e);
@@ -1406,8 +1406,9 @@ test "N1.d2 CUT 3: macho_static_syms_d — the __DWARF seat with a real payload,
     }
   };
   // the payload's seat: the ABBREV header's own 9-byte signature
-  // (code 1, DW_TAG_compile_unit, no children, name/string,
-  // stmt_list/data4, 0, 0 — CUT 4's CU family, abbrev first).
+  // (code 1, DW_TAG_compile_unit, WITH children, name/string,
+  // stmt_list/data4, 0, 0 — CUT 4's CU family, abbrev first; the
+  // children bit is the subprogram law's own print).
   // THE PAGE-SHIFT LAW: the three-section command grew the load
   // stream past a page boundary — text_off moves, the whole
   // image shifts with it (the code BYTES stay identical, their
@@ -1416,7 +1417,7 @@ test "N1.d2 CUT 3: macho_static_syms_d — the __DWARF seat with a real payload,
   let mut p: usize = len(img0);
   let mut pl = false;
   while p + 9 < len(img) {
-    if img[p] == 1 && img[p + 1] == 17 && img[p + 2] == 0 && img[p + 3] == 3 && img[p + 4] == 8 && img[p + 5] == 16 && img[p + 6] == 6 && img[p + 7] == 0 && img[p + 8] == 0 {
+    if img[p] == 1 && img[p + 1] == 17 && img[p + 2] == 1 && img[p + 3] == 3 && img[p + 4] == 8 && img[p + 5] == 16 && img[p + 6] == 6 && img[p + 7] == 0 && img[p + 8] == 0 {
       pl = true;
       break;
     }
@@ -1489,8 +1490,8 @@ test "N1.d2 CUT 3: macho_static_syms_d — the __DWARF seat with a real payload,
   // image by the SAME bytes count (the addr rides one fixed
   // 8-byte field — the seat never moves with the base)
   let mut fns2: Vec[DwarfFn] = Vec.default();
-  fns2.push(DwarfFn { addr: 4294967296, file: "t/main.rho", notes: n1 });
-  fns2.push(DwarfFn { addr: 4294967360, file: "t/main.rho", notes: n1 });
+  fns2.push(DwarfFn { addr: 4294967296, slo: 4294967296, end: 4294967360, name: "t[one]", file: "t/main.rho", notes: n1 });
+  fns2.push(DwarfFn { addr: 4294967360, slo: 4294967360, end: 4294967424, name: "t[two]", file: "t/main.rho", notes: n1 });
   let img2 = match macho_static_syms_d(code, syms, fns2) {
     Result.Err(e3) => {
       panic("d2: " + e3);
@@ -1516,7 +1517,7 @@ test "N1.d2 CUT 3: elf_static_syms_d — the .debug_line section seated, e_shnum
   let mut n1: Vec[LineNote] = Vec.default();
   n1.push(LineNote { off: 0, line: 2 });
   let mut fns: Vec[DwarfFn] = Vec.default();
-  fns.push(DwarfFn { addr: 0, file: "t/main.rho", notes: n1 });
+  fns.push(DwarfFn { addr: 0, slo: 0, end: 64, name: "t[one]", file: "t/main.rho", notes: n1 });
   let epool: Vec[u8] = Vec.default();
   let img = match elf_static_syms_d(EM_X86_64, code, epool.items(), 0, syms, fns) {
     Result.Err(e) => {
@@ -1675,7 +1676,7 @@ test "N1.d2 CUT 3: the driver threading lands — DEBUG on/off over the whole ma
   let mut p: usize = len(a);
   let mut found = false;
   while p + 9 < len(d) {
-    if d[p] == 1 && d[p + 1] == 17 && d[p + 2] == 0 && d[p + 3] == 3 && d[p + 4] == 8 && d[p + 5] == 16 && d[p + 6] == 6 && d[p + 7] == 0 && d[p + 8] == 0 {
+    if d[p] == 1 && d[p + 1] == 17 && d[p + 2] == 1 && d[p + 3] == 3 && d[p + 4] == 8 && d[p + 5] == 16 && d[p + 6] == 6 && d[p + 7] == 0 && d[p + 8] == 0 {
       found = true;
       break;
     }

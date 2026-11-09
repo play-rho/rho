@@ -154,8 +154,8 @@ test "N1.d2 CUT 3: the .debug_line emitter pins its exact bytes" {
   let mut n2: Vec[LineNote] = Vec.default();
   n2.push(LineNote { off: 0, line: 9 });
   let mut fns: Vec[DwarfFn] = Vec.default();
-  fns.push(DwarfFn { addr: 4096, file: "src.rho", notes: n1 });
-  fns.push(DwarfFn { addr: 8192, file: "src.rho", notes: n2 });
+  fns.push(DwarfFn { addr: 4096, slo: 4096, end: 8192, name: "m[one]", file: "src.rho", notes: n1 });
+  fns.push(DwarfFn { addr: 8192, slo: 8192, end: 12288, name: "m[two]", file: "src.rho", notes: n2 });
   let bv = debug_line_bytes(fns);
   let b = bv.items();
   assert(len(b) == 76);
@@ -197,9 +197,9 @@ test "N1.d2 CUT 3: the .debug_line file table — two sources, set_file at the s
   let mut n2: Vec[LineNote] = Vec.default();
   n2.push(LineNote { off: 0, line: 9 });
   let mut fns: Vec[DwarfFn] = Vec.default();
-  fns.push(DwarfFn { addr: 4096, file: "a/main.rho", notes: n1 });
-  fns.push(DwarfFn { addr: 8192, file: "a/aux.rho", notes: n2 });
-  fns.push(DwarfFn { addr: 12288, file: "a/main.rho", notes: Vec.default() });
+  fns.push(DwarfFn { addr: 4096, slo: 4096, end: 8192, name: "a[one]", file: "a/main.rho", notes: n1 });
+  fns.push(DwarfFn { addr: 8192, slo: 8192, end: 12288, name: "a[two]", file: "a/aux.rho", notes: n2 });
+  fns.push(DwarfFn { addr: 12288, slo: 12288, end: 16384, name: "a[three]", file: "a/main.rho", notes: Vec.default() });
   let bv = debug_line_bytes(fns);
   let b = bv.items();
   assert(len(b) == 103);
@@ -330,22 +330,30 @@ test "N1.d2 CUT 4: the compile unit — abbrev, info, and the line span byte-pin
   let mut n2: Vec[LineNote] = Vec.default();
   n2.push(LineNote { off: 4, line: 8 });
   let mut fns: Vec[DwarfFn] = Vec.default();
-  fns.push(DwarfFn { addr: 100, file: "a/x.rho", notes: n1 });
-  fns.push(DwarfFn { addr: 200, file: "a/y.rho", notes: n2 });
+  fns.push(DwarfFn { addr: 100, slo: 100, end: 200, name: "x[work]", file: "a/x.rho", notes: n1 });
+  fns.push(DwarfFn { addr: 200, slo: 200, end: 300, name: "y[aux]", file: "a/y.rho", notes: n2 });
   let dw = debug_sections(fns);
-  // the abbrev: code 1, compile_unit(0x11), no children,
-  // name/string, stmt_list/data4, the pair terminator (0,0) and
-  // the TABLE terminator (the third zero — llvm ends a set only
-  // at an explicit code byte)
+  // the abbrev: code 1, compile_unit(0x11) WITH children(1),
+  // name/string, stmt_list/data4, the pair terminator (0,0);
+  // code 2, subprogram(0x2e) no children, name/string,
+  // low_pc/addr, high_pc/addr, the pair terminator; the TABLE
+  // terminator (the trailing zero — llvm ends a set only at an
+  // explicit code byte)
   let ab = dw.abbrev;
-  assert(len(ab) == 10);
-  assert(ab[0] == 1 && ab[1] == 17 && ab[2] == 0);
+  assert(len(ab) == 21);
+  assert(ab[0] == 1 && ab[1] == 17 && ab[2] == 1);
   assert(ab[3] == 3 && ab[4] == 8);
   assert(ab[5] == 16 && ab[6] == 6);
-  assert(ab[7] == 0 && ab[8] == 0 && ab[9] == 0);
+  assert(ab[7] == 0 && ab[8] == 0);
+  assert(ab[9] == 2 && ab[10] == 46 && ab[11] == 0);
+  assert(ab[12] == 3 && ab[13] == 8);
+  assert(ab[14] == 17 && ab[15] == 1);
+  assert(ab[16] == 18 && ab[17] == 1);
+  assert(ab[18] == 0 && ab[19] == 0 && ab[20] == 0);
   // the info: unit_length self-consistent, version 2, abbrev
-  // offset 0, addr size 8, then the DIE — code 1, the name, the
-  // stmt list at 0
+  // offset 0, addr size 8, then the CU DIE — code 1, the name,
+  // the stmt list at 0 — one subprogram DIE per fn (code 2,
+  // name, low_pc, high_pc), closed by the end-of-children zero
   let inf = dw.info;
   let ul = inf[0] as usize | inf[1] as usize << 8 | inf[2] as usize << 16 | inf[3] as usize << 24;
   assert(ul + 4 == len(inf));
@@ -362,6 +370,35 @@ test "N1.d2 CUT 4: the compile unit — abbrev, info, and the line span byte-pin
   // stmt_list data4 = 0 (the one and only line table)
   assert(inf[12 + len(want)] == 0);
   assert(inf[13 + len(want)] == 0 && inf[14 + len(want)] == 0 && inf[15 + len(want)] == 0 && inf[16 + len(want)] == 0);
+  // the first subprogram DIE: code 2, the fn's qualified name,
+  // low_pc 100, high_pc 200 (little-endian u64 forms)
+  let sp = 17 as usize + len(want);
+  assert(inf[sp] == 2);
+  {
+    let nm = "x[work]";
+    for i2 in 0..len(nm) {
+      if inf[sp + 1 + i2] != nm[i2] {
+        panic("the subprogram name byte " + format("{}", i2 as i64) + " drifted");
+      }
+    }
+    let lo = sp + 2 + len(nm);
+    assert(inf[lo] == 100);
+    assert(inf[lo + 8] == 200);
+  };
+  // the second subprogram DIE seats after the first (code byte +
+  // name + NUL + the two u64s), the children list closed by the
+  // end-of-children zero
+  let sp2 = sp + 2 + len("x[work]") + 16;
+  assert(inf[sp2] == 2);
+  {
+    let nm2 = "y[aux]";
+    let lo2 = sp2 + 2 + len(nm2);
+    assert(inf[lo2] == 200);
+    assert(inf[lo2 + 8] == 44 && inf[lo2 + 9] == 1);
+  };
+  let tail = sp2 + 2 + len("y[aux]") + 16;
+  assert(inf[tail] == 0);
+  assert(tail + 1 == len(inf));
   // the line span: byte-identical to the standalone emitter
   let lv = debug_line_bytes(fns);
   let lvi = lv.items();

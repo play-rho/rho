@@ -17,11 +17,21 @@
 // the historical 76-byte fixture byte-identical.
 use std.collections.Vec;
 use emit.LineNote;
-// one fn's row sequence: the fn's start address, its source
-// file (the file table's key), and its line notes (offsets
-// ascending — the isel join's own law)
+// one fn's row sequence: the fn's start address, its END (the
+// next seat's start — the subprogram DIE's high_pc), its
+// source file (the file table's key), the fn's name (the
+// symtab's own qualified name — the DIE matches it), and its
+// line notes (offsets ascending — the isel join's own law)
 pub struct DwarfFn {
+  // the line program's base (the join's own coordinate — the
+  // rows advance from here through the rebased notes)
   pub addr: i64,
+  // the subprogram DIE's low/high — the SYM's own post-shift
+  // coordinates (the branch stub band included; addr EXCLUDES
+  // it, the notes' rebasing already nets it into the rows)
+  pub slo: i64,
+  pub end: i64,
+  pub name: string,
   pub file: string,
   pub notes: Vec[LineNote],
 }
@@ -203,10 +213,13 @@ pub fn debug_line_bytes(fns: Vec[DwarfFn]) -> Vec[u8] {
 // names never reach the symbolication map without DW_AT_name +
 // DW_AT_stmt_list riding a DW_TAG_compile_unit) ---------------
 //
-// The minimal form: one abbrev (code 1 = compile_unit, no
-// children, DW_AT_name string + DW_AT_stmt_list data4) and one
-// CU DIE naming the first source, the stmt list at offset 0 (the
-// one and only line table)
+// THE SUBPROGRAM LAW (the gdb seat's own find): gdb links a CU's
+// line rows into its symbol tables only through the CU's CHILD
+// DIEs — a children-less CU names the file but its line table
+// never reaches the symtab, and `break file:line` answers "no
+// line N in file" while lldb (lazier) reads the same bytes
+// whole. The CU therefore carries one DW_TAG_subprogram per fn
+// (name + low_pc + high_pc), and gdb seats every fn's rows.
 pub struct DwarfOut {
   pub abbrev: []u8,
   pub info: []u8,
@@ -222,28 +235,43 @@ pub fn empty_dwarf() -> DwarfOut {
   return DwarfOut { abbrev: ev.items(), info: ev.items(), line: ev.items() };
 }
 pub fn debug_sections(fns: Vec[DwarfFn]) -> DwarfOut {
-  // __debug_abbrev: uleb(1) DW_TAG_compile_unit(0x11) no-children
-  // (0), [DW_AT_name(0x03) DW_FORM_string(0x08)],
-  // [DW_AT_stmt_list(0x10) DW_FORM_data4(0x06)], then the PAIR
-  // terminator (attr 0, form 0 — two zeros) and the TABLE
-  // terminator (code 0 — the third): llvm's extractor ends a set
-  // only at an explicit code byte, the file's end never
-  // substitutes (the flight's own find — two zeros read as an
-  // unterminated set and the whole CU refuses)
+  // __debug_abbrev: uleb(1) DW_TAG_compile_unit(0x11) WITH
+  // children(1), [DW_AT_name(0x03) DW_FORM_string(0x08)],
+  // [DW_AT_stmt_list(0x10) DW_FORM_data4(0x06)], the pair
+  // terminator (attr 0, form 0); uleb(2)
+  // DW_TAG_subprogram(0x2e) no children,
+  // [DW_AT_name(0x03) string], [DW_AT_low_pc(0x11)
+  // DW_FORM_addr(0x01)], [DW_AT_high_pc(0x12) addr], its pair
+  // terminator; then the TABLE terminator (code 0 — llvm's
+  // extractor ends a set only at an explicit code byte, the
+  // file's end never substitutes)
   let mut ab: Vec[u8] = Vec.default();
   ab.push(1);
   ab.push(17);
-  ab.push(0);
+  ab.push(1);
   ab.push(3);
   ab.push(8);
   ab.push(16);
   ab.push(6);
   ab.push(0);
   ab.push(0);
+  ab.push(2);
+  ab.push(46);
+  ab.push(0);
+  ab.push(3);
+  ab.push(8);
+  ab.push(17);
+  ab.push(1);
+  ab.push(18);
+  ab.push(1);
+  ab.push(0);
+  ab.push(0);
   ab.push(0);
   // __debug_info: the 32-bit unit head (length, version 2,
   // abbrev offset 0, addr size 8), then the CU DIE — abbrev
-  // code 1, the name string, the stmt list at 0
+  // code 1, the name string, the stmt list at 0 — one
+  // subprogram DIE per fn (code 2, name, low_pc, high_pc), the
+  // children list closed by the end-of-children zero
   let mut die: Vec[u8] = Vec.default();
   die.push(1);
   {
@@ -261,6 +289,23 @@ pub fn debug_sections(fns: Vec[DwarfFn]) -> DwarfOut {
   die.push(0);
   die.push(0);
   die.push(0);
+  die.push(0);
+  {
+    for f in fns.items() {
+      die.push(2);
+      {
+        let mut k: usize = 0;
+        while k < len(f.name) {
+          die.push(f.name[k] as u8);
+          k = k + 1;
+        }
+      };
+      die.push(0);
+      die = w64(mut die, f.slo as u64);
+      die = w64(mut die, f.end as u64);
+    }
+  };
+  // the end-of-children marker closes the CU
   die.push(0);
   let mut info: Vec[u8] = Vec.default();
   info = w32(mut info, (die.len() + 7) as u32);

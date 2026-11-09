@@ -1115,6 +1115,23 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                             si = si + 1;
                           }
                         };
+                        // THE SUBPROGRAM SEAT LAW: the DIE seats ride
+                        // the syms' own post-shift coordinates — the
+                        // stub PREPENDS on this road and the line
+                        // rows already net the stub band through the
+                        // join's rebasing; the subprogram DIE reads
+                        // f.addr directly and must not miss it (the
+                        // mac road's page pad and the amd64 road's
+                        // 17-byte stub were both caught by the seat)
+
+                        {
+                          let mut di: usize = 0;
+                          while di < dfns.len() {
+                            dfns.get(di).get().slo = dfns.get(di).get().slo + toff as i64;
+                            dfns.get(di).get().end = dfns.get(di).get().end + toff as i64;
+                            di = di + 1;
+                          }
+                        };
                         // the kernel's bss window: 64 MiB of
                         // demand-zero pages (nalloc's own cap law)
                         // N1.1i: the statics' init fill writes
@@ -1273,6 +1290,23 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                             si2 = si2 + 1;
                           }
                         };
+                        // THE SUBPROGRAM SEAT LAW: the DIE seats ride
+                        // the syms' own post-shift coordinates — the
+                        // stub PREPENDS on this road and the line
+                        // rows already net the stub band through the
+                        // join's rebasing; the subprogram DIE reads
+                        // f.addr directly and must not miss it (the
+                        // mac road's page pad and the amd64 road's
+                        // 17-byte stub were both caught by the seat)
+
+                        {
+                          let mut di: usize = 0;
+                          while di < dfns2.len() {
+                            dfns2.get(di).get().slo = dfns2.get(di).get().slo + toff2 as i64;
+                            dfns2.get(di).get().end = dfns2.get(di).get().end + toff2 as i64;
+                            di = di + 1;
+                          }
+                        };
                         let wres2 = if dbg {
                           macho_static_syms_d(stub, syms2, dfns2)
                         } else {
@@ -1324,6 +1358,23 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                           while si3 < syms3.len() {
                             syms3.get(si3).get().off = syms3.get(si3).get().off + toff3;
                             si3 = si3 + 1;
+                          }
+                        };
+                        // THE SUBPROGRAM SEAT LAW: the DIE seats ride
+                        // the syms' own post-shift coordinates — the
+                        // stub PREPENDS on this road and the line
+                        // rows already net the stub band through the
+                        // join's rebasing; the subprogram DIE reads
+                        // f.addr directly and must not miss it (the
+                        // mac road's page pad and the amd64 road's
+                        // 17-byte stub were both caught by the seat)
+
+                        {
+                          let mut di: usize = 0;
+                          while di < dfns3.len() {
+                            dfns3.get(di).get().slo = dfns3.get(di).get().slo + toff3 as i64;
+                            dfns3.get(di).get().end = dfns3.get(di).get().end + toff3 as i64;
+                            di = di + 1;
                           }
                         };
                         let bsssz2: i64 = if kcalls || gcells.len() > 0 {
@@ -1499,7 +1550,24 @@ fn join_dwarf(syms: Vec[NativeSym], lines: Vec[FnLines], fm: Vec[FnMarks], toff:
           notes.push(LineNote { off: n.off - start, line: n.line });
         }
       };
-      out.push(DwarfFn { addr: (start + toff) as i64, file: file, notes: notes });
+      // THE HIGH-PC LAW: the fn's end is the NEXT seat's start
+      // (the module emits contiguously — fns then rt leaves, so
+      // the least seat strictly above this fn's start closes it;
+      // absent one, the last note's seat plus a tail covers the
+      // epilogue — the subprogram DIE's high_pc, module coords)
+      let mut end: i64 = start as i64 + notes.get(notes.len() - 1).get().off as i64 + 32;
+      {
+        let mut ei: usize = 0;
+        while ei < syms.len() {
+          let so = (syms.get(ei).get().off - toff) as i64;
+          if so > start as i64 && so < end {
+            end = so;
+          }
+          ei = ei + 1;
+        }
+      };
+      let seat0 = (start + toff) as i64;
+      out.push(DwarfFn { addr: seat0, slo: seat0, end: end + toff as i64, name: lrow.name, file: file, notes: notes });
     }
   }
   return out;

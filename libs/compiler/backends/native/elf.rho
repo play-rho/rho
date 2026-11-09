@@ -670,7 +670,7 @@ pub fn elf_static_syms_d(machine: i32, code: []u8, pool: []u8, bsssz: i64, syms:
   let mut shifted: Vec[DwarfFn] = Vec.default();
   {
     for f in dfns.items() {
-      shifted.push(DwarfFn { addr: f.addr + base, file: f.file, notes: f.notes });
+      shifted.push(DwarfFn { addr: f.addr + base, slo: f.slo + base, end: f.end + base, name: f.name, file: f.file, notes: f.notes });
     }
   };
   return elf_static_syms_w(machine, code, pool, bsssz, syms, debug_sections(shifted));

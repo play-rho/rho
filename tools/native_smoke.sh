@@ -10,6 +10,7 @@
 # wrong exit code is a FAIL.
 set -u
 cd "$(dirname "$0")/.."
+ROOT=$(pwd)
 
 # the self-compiled probes ride the interpreter's outer budget:
 # the mac lane's widening pass pushed native55's build past boot's
@@ -1161,6 +1162,60 @@ if [ -x ./build/rho-self ]; then
         say "leg 4 ok: the panic backtrace execs on BOTH ELF roads under docker (rc 101, the walk, l11 innermost)"
     else
         say "leg 4: (docker away — the ELF backtrace rows SKIP)"
+    fi
+    # N1.d2's DWARF TWIN — the gdb seat under docker (the 139h
+    # register's follow-up, settled by the subprogram law): the
+    # debug-lines fixture minted on the ELF road with the knob
+    # carries the three .debug_* sections with a subprogram DIE
+    # per fn (gdb links a CU's line rows only through the CU's
+    # child DIEs — a children-less CU names the file but gdb
+    # never seats its rows), and gdb breaks BY NAME with the
+    # backtrace frames carrying SOURCE LINES. Docker or the gdb
+    # image missing = SKIP (the law). THE BY-LINE SPEC ROW: gdb
+    # 14 refuses file:line specs against the relative-path CU
+    # (lldb matches by basename — the mac lane's dbg_lldb seat
+    # pins that form); registered as the twin's own tail — a
+    # comp_dir seat would break the payload's byte determinism
+    if command -v docker >/dev/null 2>&1 \
+       && docker image inspect alpine-gdb:x >/dev/null 2>&1; then
+        cap 120 ./build/rho-self build tests/ir/dbgseat.rho \
+            --target=native-arm64 --debug >"$TMP/dbgw.log" 2>&1 \
+            || fail "rho-self native-arm64 dbg build: $(tail -1 "$TMP/dbgw.log")"
+        [ -s tests/ir/dbgseat.arm64 ] || fail "no dbg artifact"
+        gdbout=$(cap 55 docker run --rm \
+            -v "$ROOT/tests/ir:/w/tests/ir:ro" \
+            -v "$ROOT/tests/ir/dbgseat.arm64:/w/dbgseat.arm64" \
+            -w /w alpine-gdb:x /bin/sh -c \
+            "chmod +x ./dbgseat.arm64 && gdb -batch \
+             -ex 'file -readnow ./dbgseat.arm64' \
+             -ex 'break tests/ir/dbgseat.rho.work' -ex run -ex bt \
+             ./dbgseat.arm64 2>&1")
+        printf '%s\n' "$gdbout" | grep -q 'Breakpoint 1 at' \
+            || fail "gdb never seated the by-name breakpoint: ($gdbout)"
+        printf '%s\n' "$gdbout" | grep -q 'Breakpoint 1\.[0-9]*, .*in tests/ir/dbgseat.rho.work' \
+            || fail "gdb never hit the breakpoint: ($gdbout)"
+        printf '%s\n' "$gdbout" | grep -q 'main .*at tests/ir/dbgseat.rho:1[01]' \
+            || fail "gdb frames never carried the source line: ($gdbout)"
+        # the amd64 twin's seat (the Rosetta container's ptrace quirk
+        # refuses inferior runs — 139h's own note): the breakpoint
+        # SEATS and an address resolves to its line, no run needed
+        cap 120 ./build/rho-self build tests/ir/dbgseat.rho \
+            --target=native-amd64 --debug >"$TMP/dbgw64.log" 2>&1 \
+            || fail "rho-self native-amd64 dbg build: $(tail -1 "$TMP/dbgw64.log")"
+        gdbout2=$(cap 55 docker run --rm --platform linux/amd64 \
+            -v "$ROOT/tests/ir/dbgseat.amd64:/w/dbgseat.amd64:ro" \
+            -w /w alpine-gdb-amd64:x /bin/sh -c \
+            "gdb -batch -ex 'file -readnow ./dbgseat.amd64' \
+             -ex 'break tests/ir/dbgseat.rho.work' \
+             -ex 'info functions work' \
+             ./dbgseat.amd64 2>&1")
+        printf '%s\n' "$gdbout2" | grep -q 'Breakpoint 1 at' \
+            || fail "gdb amd64 never seated the by-name breakpoint: ($gdbout2)"
+        printf '%s\n' "$gdbout2" | grep -q 'static void tests/ir/dbgseat.rho.work' \
+            || fail "gdb amd64 never read the subprogram DIE: ($gdbout2)"
+        say "leg 4 ok: the DWARF twin under gdb (arm64 by-name + source-lined frames; amd64 seats)"
+    else
+        say "leg 4: (docker/gdb away — the DWARF twin rows SKIP)"
     fi
     printf '%s\n' "$pbout1" | grep -q 'rho\.main+' \
         || fail "panicbt outermost frame (main): ($pbout1)"
