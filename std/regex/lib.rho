@@ -96,10 +96,8 @@ fn cls_space() -> []u8 {
 }
 fn cls_neg(bm: []u8) -> []u8 {
   let mut out = cls_new();
-  let mut i: usize = 0;
-  while i < 32 {
+  for i in 0..32 {
     out[i] = ~bm[i];
-    i = i + 1;
   }
   return out;
 }
@@ -516,12 +514,10 @@ fn c_class(mut cx: Cx) -> string {
       // under construction folds it)
       if cx.classes.len() > before_classes {
         let shorth = cx.classes.get(cx.classes.len() - 1).get();
-        let mut b: i32 = 0;
-        while b < 256 {
+        for b in 0..256 {
           if cls_has(shorth, b as u8) {
             cls_set(mut bm, b as u8);
           }
-          b = b + 1;
         }
         cx.classes.pop();
         cx.prog.pop();
@@ -654,10 +650,8 @@ struct Thread {
 }
 fn slots_new(n: usize) -> Vec[i64] {
   let mut v: Vec[i64] = Vec.default();
-  let mut i: usize = 0;
-  while i < n {
+  for _ in 0..n {
     v.push(-1);
-    i = i + 1;
   }
   return v;
 }
@@ -724,10 +718,8 @@ fn find_hit(re: Regex, s: string) -> Option[Hit] {
   let nslots = (re.ngroups + 1) * 2;
   let mut sim = Sim { re: re, mark: Vec.default() };
   let plen = sim.re.prog.len();
-  let mut i: usize = 0;
-  while i < plen {
+  for _ in 0..plen {
     sim.mark.push(0);
-    i = i + 1;
   }
   let mut gen: u32 = 0;
   // THE SINGLE-PASS UNANCHORED LAW: one thread list runs the
