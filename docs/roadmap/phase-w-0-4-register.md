@@ -27,7 +27,7 @@ hold.
 
 ## The W.0.4.0 decision group (docs-only; lands FIRST — every wave below waits on it)
 
-- [ ] **W.0.4.0a (0.4.0) — THE LANDING RULE, AMENDED**: the plan's
+- [x] **W.0.4.0a (0.4.0) — THE LANDING RULE, AMENDED**: the plan's
       §0.4 landing rule (additive surface: both compilers) and
       the register's breaking-window framing once read as if boot
       could stay behind at 0.4.0. THE LAW: 0.4.0 lands on BOTH
@@ -39,7 +39,10 @@ hold.
       (spec §7's standing law) and the wasm road stays their
       oracle. Acceptance: spec §10's 0.4.0 paragraph rewritten in
       the same commit; every Wave A–D row's witnesses name the
-      parity legs (10/11/13) and both compilers.
+      parity legs (10/11/13) and both compilers. LANDED: the
+      §10 closing-window block rode the registration (4f90623);
+      the row-side witness clause landed with this commit —
+      every A–D acceptance now names both compilers and the legs.
 - [ ] **W.0.4.0b (0.4.0) — THE Map[K, V] REORDER**: spec §30's
       own examples write key-first (`Map[K, (V, u32)]`,
       `MapIter[K, V] for Map[K, V]`) while std declares
@@ -68,7 +71,7 @@ hold.
       compilers, one text. Acceptance: three lang fixtures + two
       diag pins (the u8 hole itself, RED pre-fix); B3 carries the
       implementation.
-- [ ] **W.0.4.0d (0.4.0) — THE SYMBOL-SPACE REGISTER**
+- [x] **W.0.4.0d (0.4.0) — THE SYMBOL-SPACE REGISTER**
       (`spec/syntax.md` §9, landed with this registration): one
       table, four states — `owned` (the grammar has it),
       `registered` (a wave row below lands it), `reserved-0.5`
@@ -79,7 +82,10 @@ hold.
       touching the table is a defect, and the docs-consistency
       leg (W.0.4.0f's gate row) refuses it. This is the window's
       own anti-relapse anchor: the syntax closes once, here.
-- [ ] **W.0.4.0e (0.4.0) — THE NON-GOALS, LAWED**: the never-list
+      LANDED with the registration (4f90623): syntax.md §9 with
+      §§9.1–9.4 whole; the box is repaid here (the completing
+      commit left it open).
+- [x] **W.0.4.0e (0.4.0) — THE NON-GOALS, LAWED**: the never-list
       rides §9.3 verbatim (operator overloading beyond the
       Eq/Ord/Hash/Show/Debug family; Index/Deref traits; new
       operators; macros; interpolation literals; raw strings;
@@ -90,7 +96,9 @@ hold.
       byte-string literals; `#[derive]`; formatted panic). Each
       entry is a door the language never opens — the list exists
       so no future window opens one by accident. Registering the
-      list is the act; §9.3 is the text.
+      list is the act; §9.3 is the text. LANDED with the
+      registration (4f90623): §9.3 verbatim; the box is repaid
+      here (the completing commit left it open).
 - [ ] **W.0.4.0f (0.4.0) — THE MISSION LINE + THE DOCS-CONSISTENCY
       LEG**: README's first section and spec §10 carry the
       production-usable sentence and this file's two acceptance
@@ -120,7 +128,7 @@ hold.
       declaration — zero IR, zero backends. Acceptance: an
       `impl Eq for Map[K, V]`-shaped fixture compiles (C1's
       unblock); conformance `lang/where`; diag pins for the
-      never-grammar's refusals; typarity.
+      never-grammar's refusals; typarity. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
 - [ ] **A2 (0.4.0) — `if let` / `while let` / `let .. else`**: the
       refutable-consumption trio, all three in one cut (a later
       `let else` would be a second bite at the same seam).
@@ -129,7 +137,7 @@ hold.
       heads and nowhere else in statement position). Acceptance:
       `lang/iflet` (hit/miss/nested, the else-divergence law of
       `let .. else` riding §17's definite-exit), diag pins;
-      fmt/dump fixtures both printers byte-identical.
+      fmt/dump fixtures both printers byte-identical. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
 - [ ] **A3 (0.4.0) — FOR-HEAD PATTERNS**: `for` takes exactly one
       ident today (§5's own grammar line), so `for (k, v) in
       m.entries()` never parses and Map iteration stays a
@@ -137,7 +145,7 @@ hold.
       irrefutable pattern (tuple and struct forms); the desugar
       binds through the existing loop-var seat. Acceptance: F3's
       entries fixture rides it; `lang/forpat`; the snapshot law's
-      pin unchanged.
+      pin unchanged. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
 - [ ] **A4 (0.4.0) — STRUCT-LITERAL INIT SHORTHAND**: the pattern
       side binds by name (`Pt { w, h }`) while the literal side
       demands `Pt { x: x }` — one form of elision, two answers.
@@ -145,7 +153,7 @@ hold.
       fmt prints the shorthand exactly when the spellings match
       (W.0.2.4b's preservation law inverts for free). Acceptance:
       lang + fmt fixtures; the §29 field-privacy lanes refuse
-      shorthand names identically.
+      shorthand names identically. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
 - [ ] **A5 (0.4.0) — THE CLOSED RANGE `a..=b`**: ranges exist only
       in `for` heads and slice bounds today, half-open, and the
       pattern range does not exist. THE LAW: `a..=b` is the
@@ -155,14 +163,14 @@ hold.
       both bounds unchanged). `..=` is a new token — A1-legal.
       Acceptance: for-range and match-arm fixtures; diag for the
       negated-unsigned edge; the bare-literal usize default's
-      pins extended.
+      pins extended. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
 - [ ] **A6 (0.4.0) — `type Alias = T;`**: the one missing naming
       form (a `use .. as` renames bindings, never types).
       Non-generic in this window; the generic alias is §9.2's
       own reservation (the bracket window is named now so 0.5
       never reshapes the head). Acceptance: modsys fixture; fmt;
       the alias resolves in every type position (fields, params,
-      bounds, targs).
+      bounds, targs). Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
 - [ ] **A7 (0.4.0) — SHORT CLOSURES `|x| e`**: added now or never
       — a later arrival splits the ecosystem between `fn(x)`
       and `|x|`, the double-style tail this register exists to
@@ -172,7 +180,7 @@ hold.
       zero arguments; the desugar is the closure expression
       verbatim (§6.4's capture laws ride unchanged). Acceptance:
       lang + fmt + LSP hover fixtures; the F1 batteries' closure
-      rows extended.
+      rows extended. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
 - [ ] **A8 (0.4.0) — `Debug` + `{:?}`**: the second printing
       trait: `trait Debug { fn debug(self) -> string }`, the `?`
       directive routes through it, Option/Result debug slotwise
@@ -184,7 +192,7 @@ hold.
       debug walkers ride the on-demand emission family (R4's
       table) — a type that never debugs never grows one.
       Acceptance: print fixtures; typarity; the kernel-exact
-      audit row (the walker table's new ids counted).
+      audit row (the walker table's new ids counted). Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
 
 ## Wave B — the error model
 
@@ -194,19 +202,19 @@ hold.
       exactly, else converts through ONE visible From impl, and
       never converts twice. Acceptance: `lang/qmark` extended;
       diag (no-From refusal naming both types); §12 amended
-      docs-first with the ring's law.
+      docs-first with the ring's law. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
 - [ ] **B2 (0.4.0) — THE Option/Result METHOD GROUP** (the
       prelude line: `boot/prelude/prelude.rho` edited, both
       embeddings regenerated by `tools/embed_prelude.py` in the
       same commit — the generated files are never hand-touched):
       is_some/is_none/is_ok/is_err/map/map_or/map_err/and_then/
       or_else/unwrap_or_else/expect/take/replace. Acceptance:
-      suite rows; prelude regen green; LSP hover inherits.
+      suite rows; prelude regen green; LSP hover inherits. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
 - [ ] **B3 (0.4.0) — THE main PROTOCOL, LANDED**: W.0.4.0c's
       implementation — the three legal shapes check and run, the
       Err line prints, the exit codes agree across the
       interpreter, wasmtime, and every native road. Acceptance:
-      the W.0.4.0c fixtures green on all roads.
+      the W.0.4.0c fixtures green on all roads. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
 
 ## Wave C — the breaking cleanup (one migration commit, no compat layer)
 
@@ -217,13 +225,13 @@ hold.
       suggests an impl the grammar cannot write becomes a
       suggestion that compiles). Acceptance: the tree-wide grep;
       std suite whole; corpus green both compilers; canary
-      re-pinned once, here.
+      re-pinned once, here. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
 - [ ] **C2 (0.4.0) — THE ITERATOR OLD-FORM ZEROING**: §30 reshaped
       the trait on associated types; every pre-§30 `Iterator[T]`
       spelling, impl, adapter, and for-in lowering path is gone
       or migrated in ONE commit. Acceptance: tree-wide grep finds
       one form; the §28.2 fixtures rewritten in the same commit;
-      typarity whole.
+      typarity whole. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
 
 ## Wave D — the register's own tail (items 4 closes here; item 3's execution is in flight and lands under its own slices)
 
@@ -235,7 +243,7 @@ hold.
       §5.5's static-dispatch asset becomes the dyn ABI's own
       constraint table). Acceptance: a heterogeneous-container
       fixture; the T1 white-box row re-pinned with the dyn lane;
-      both compilers.
+      both compilers. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
 - [ ] **D2 (0.4.0) — `#[repr(C)]` + THE NATIVE C LANE**: §31's
       execution is in flight under its own slices (the attribute
       grammar, the field law, the FFI lanes) and lands with its
@@ -244,7 +252,7 @@ hold.
       varargs tail — with that row's acceptance unchanged: a
       fixture calls libsystem's strlen AND a C-compiled helper
       dylib on the mac and linux rows; every unmappable C type
-      refuses BY NAME.
+      refuses BY NAME. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
 
 ## Wave E — the native close (boot untouched by design; the wasm road is the oracle)
 
