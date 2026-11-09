@@ -1,0 +1,499 @@
+// std.text — the text surface over string bytes (F1, 0.4.0).
+//
+// THE SPAN LAW: a splitter never allocates a substring per piece
+// — it answers (start, len) spans over the SOURCE and the caller
+// slices on demand (`s[st..st + len]`); join sizes once and
+// allocates its result exactly once; the parsers scan bytes and
+// never allocate. Materializing a piece is the caller's choice,
+// never the splitter's.
+//
+// The empty-separator law: a splitter with an empty separator
+// has no pieces to name — the defined panic names it. An empty
+// NEEDLE in the boolean/find family matches everywhere (find
+// answers 0, contains/starts_with/ends_with answer true).
+use std.collections.Vec;
+use std.collections.ByteBuf;
+// does s[at..at+len(t)) equal t? (bounds-safe: false past the end)
+fn range_eq(s: string, at: usize, t: string) -> bool {
+  let n = len(s);
+  let m = len(t);
+  if at > n || n - at < m {
+    return false;
+  }
+  let mut i: usize = 0;
+  while i < m {
+    if s[at + i] != t[i] {
+      return false;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+// the first byte offset of sub in s; None when absent
+pub fn find(s: string, sub: string) -> Option[usize] {
+  let n = len(s);
+  let m = len(sub);
+  if m == 0 {
+    return Option.Some(0 as usize);
+  }
+  if m > n {
+    return Option.None;
+  }
+  let mut i: usize = 0;
+  while i + m <= n {
+    if range_eq(s, i, sub) {
+      return Option.Some(i);
+    }
+    i = i + 1;
+  }
+  return Option.None;
+}
+pub fn contains(s: string, sub: string) -> bool {
+  let hit = find(s, sub);
+  return match hit {
+    Option.Some(_) => true,
+    Option.None => false,
+  };
+}
+pub fn starts_with(s: string, pre: string) -> bool {
+  return range_eq(s, 0, pre);
+}
+pub fn ends_with(s: string, suf: string) -> bool {
+  let n = len(s);
+  let m = len(suf);
+  if m > n {
+    return false;
+  }
+  return range_eq(s, n - m, suf);
+}
+// split around a byte (the innermost walk; sep is one byte here)
+fn split_byte(s: string, b: u8) -> Vec[(usize, usize)] {
+  let mut out: Vec[(usize, usize)] = Vec.default();
+  let n = len(s);
+  let mut start: usize = 0;
+  let mut i: usize = 0;
+  while i < n {
+    if s[i] == b {
+      out.push((start, i - start));
+      start = i + 1;
+    }
+    i = i + 1;
+  }
+  out.push((start, n - start));
+  return out;
+}
+// the pieces between separators, left to right, as spans over s;
+// adjacent separators yield empty spans; a trailing separator
+// yields the trailing empty piece (the same advance law
+// std.regex's find_all rides). An empty separator is the
+// defined panic.
+pub fn split(s: string, sep: string) -> Vec[(usize, usize)] {
+  let m = len(sep);
+  if m == 0 {
+    panic("the separator is empty");
+  }
+  if m == 1 {
+    return split_byte(s, sep[0]);
+  }
+  let mut out: Vec[(usize, usize)] = Vec.default();
+  let n = len(s);
+  let mut start: usize = 0;
+  let mut i: usize = 0;
+  while i + m <= n {
+    if range_eq(s, i, sep) {
+      out.push((start, i - start));
+      i = i + m;
+      start = i;
+    } else {
+      i = i + 1;
+    }
+  }
+  out.push((start, n - start));
+  return out;
+}
+// the same pieces right to left (the last piece first)
+pub fn rsplit(s: string, sep: string) -> Vec[(usize, usize)] {
+  let fwd = split(s, sep);
+  let mut out: Vec[(usize, usize)] = Vec.default();
+  let mut i = fwd.len();
+  while i > 0 {
+    i = i - 1;
+    out.push(fwd.get(i).get());
+  }
+  return out;
+}
+// the spans around the FIRST separator: (before, after)
+pub fn split_once(s: string, sep: string) -> Option[((usize, usize), (usize, usize))] {
+  let m = len(sep);
+  if m == 0 {
+    panic("the separator is empty");
+  }
+  let hit = find(s, sep);
+  return match hit {
+    Option.Some(at) => {
+      let n = len(s);
+      Option.Some(((0 as usize, at), (at + m, n - at - m)))
+    },
+    Option.None => Option.None,
+  };
+}
+// line spans over s: split on '\n', the trailing newline's empty
+// piece CLAMPED away (a final newline ends the last line, it
+// does not open one); '\r' is data (the caller's trim decides)
+pub fn lines(s: string) -> Vec[(usize, usize)] {
+  let n0 = len(s);
+  if n0 == 0 {
+    let none: Vec[(usize, usize)] = Vec.default();
+    return none;
+  }
+  let raw = split_byte(s, 10);
+  let n = len(s);
+  if raw.len() > 0 && n > 0 && s[n - 1] == 10 {
+    let mut out: Vec[(usize, usize)] = Vec.default();
+    let mut i: usize = 0;
+    while i + 1 < raw.len() {
+      out.push(raw.get(i).get());
+      i = i + 1;
+    }
+    return out;
+  }
+  return raw;
+}
+fn is_ws(b: u8) -> bool {
+  return b == 32 || b == 9 || b == 10 || b == 13;
+}
+// the span of s without leading ASCII whitespace
+pub fn trim_start(s: string) -> (usize, usize) {
+  let n = len(s);
+  let mut i: usize = 0;
+  while i < n && is_ws(s[i]) {
+    i = i + 1;
+  }
+  return (i, n - i);
+}
+// the span of s without trailing ASCII whitespace
+pub fn trim_end(s: string) -> (usize, usize) {
+  let n = len(s);
+  let mut e = n;
+  while e > 0 && is_ws(s[e - 1]) {
+    e = e - 1;
+  }
+  return (0 as usize, e);
+}
+// the span of s without either; trim(s) of all-space answers a
+// zero-length span at the first non-space position law: the
+// START is the first non-ws byte, the LEN runs to the last
+pub fn trim(s: string) -> (usize, usize) {
+  let n = len(s);
+  let mut i: usize = 0;
+  while i < n && is_ws(s[i]) {
+    i = i + 1;
+  }
+  let mut e = n;
+  while e > i && is_ws(s[e - 1]) {
+    e = e - 1;
+  }
+  return (i, e - i);
+}
+// every occurrence of `from` swapped for `to` — the one
+// allocating splitter (a new string by definition), built
+// linearly through the byte accumulator
+pub fn replace(s: string, from: string, to: string) -> string {
+  if len(from) == 0 {
+    panic("the pattern is empty");
+  }
+  let mut out = ByteBuf.new();
+  let n = len(s);
+  let m = len(from);
+  let mut start: usize = 0;
+  let mut i: usize = 0;
+  while i + m <= n {
+    if range_eq(s, i, from) {
+      out.push_str(s[start..i]);
+      out.push_str(to);
+      i = i + m;
+      start = i;
+    } else {
+      i = i + 1;
+    }
+  }
+  out.push_str(s[start..n]);
+  return out.to_string();
+}
+// the pieces joined under sep — sized once up front (the
+// accumulator never regrows), the span law's one-allocation
+// compose
+pub fn join(pieces: Vec[string], sep: string) -> string {
+  let mut total: usize = 0;
+  let mut i: usize = 0;
+  while i < pieces.len() {
+    total = total + len(pieces.get(i).get());
+    i = i + 1;
+  }
+  if pieces.len() > 0 {
+    total = total + len(sep) * (pieces.len() - 1);
+  }
+  let mut out = ByteBuf.with_capacity(total);
+  let mut k: usize = 0;
+  while k < pieces.len() {
+    if k > 0 {
+      out.push_str(sep);
+    }
+    out.push_str(pieces.get(k).get());
+    k = k + 1;
+  }
+  return out.to_string();
+}
+// ---- the parse family: byte scans, no allocation ----------------------------
+fn digit_val(b: u8) -> i64 {
+  if b >= 48 && b <= 57 {
+    return (b - 48) as i64;
+  }
+  return -1;
+}
+// the magnitude cap: 2^63 exactly (the negative min's own
+// magnitude — the accumulation admits it, the sign branch sorts
+// it) — accumulation refuses past it instead of wrapping (the
+// overflow law: a parse that cannot land answers None, never a
+// silently-wrapped value)
+const I64_MAG_CAP: u64 = 9223372036854775808;
+fn parse_signed_core(s: string) -> Option[i64] {
+  let n = len(s);
+  if n == 0 {
+    return Option.None;
+  }
+  let mut i: usize = 0;
+  let mut neg = false;
+  if s[0] == 43 || s[0] == 45 {
+    neg = s[0] == 45;
+    i = 1;
+  }
+  if i >= n {
+    return Option.None;
+  }
+  let mut v: u64 = 0;
+  while i < n {
+    let d = digit_val(s[i]);
+    if d < 0 {
+      return Option.None;
+    }
+    if v > (I64_MAG_CAP - d as u64) / 10 {
+      return Option.None;
+    }
+    v = v * 10 + d as u64;
+    i = i + 1;
+  }
+  if neg {
+    if v == I64_MAG_CAP {
+      return Option.Some(-9223372036854775807 - 1);
+    }
+    return Option.Some(-(v as i64));
+  }
+  if v >= I64_MAG_CAP {
+    return Option.None;
+  }
+  return Option.Some(v as i64);
+}
+fn parse_unsigned_core(s: string) -> Option[u64] {
+  let n = len(s);
+  if n == 0 {
+    return Option.None;
+  }
+  let mut i: usize = 0;
+  if s[0] == 43 {
+    i = 1;
+  }
+  if i >= n {
+    return Option.None;
+  }
+  let mut v: u64 = 0;
+  while i < n {
+    let d = digit_val(s[i]);
+    if d < 0 {
+      return Option.None;
+    }
+    if v > (18446744073709551615 - d as u64) / 10 {
+      return Option.None;
+    }
+    v = v * 10 + d as u64;
+    i = i + 1;
+  }
+  return Option.Some(v);
+}
+fn fit_i(v: i64, lo: i64, hi: i64) -> bool {
+  return v >= lo && v <= hi;
+}
+fn fit_u(v: u64, hi: u64) -> bool {
+  return v <= hi;
+}
+pub fn parse_i8(s: string) -> Option[i8] {
+  let c = parse_signed_core(s);
+  return match c {
+    Option.Some(v) => {
+      if fit_i(v, -128, 127) {
+        Option.Some(v as i8)
+      } else {
+        Option.None
+      }
+    },
+    Option.None => Option.None,
+  };
+}
+pub fn parse_i16(s: string) -> Option[i16] {
+  let c = parse_signed_core(s);
+  return match c {
+    Option.Some(v) => {
+      if fit_i(v, -32768, 32767) {
+        Option.Some(v as i16)
+      } else {
+        Option.None
+      }
+    },
+    Option.None => Option.None,
+  };
+}
+pub fn parse_i32(s: string) -> Option[i32] {
+  let c = parse_signed_core(s);
+  return match c {
+    Option.Some(v) => {
+      if fit_i(v, -2147483648, 2147483647) {
+        Option.Some(v as i32)
+      } else {
+        Option.None
+      }
+    },
+    Option.None => Option.None,
+  };
+}
+pub fn parse_i64(s: string) -> Option[i64] {
+  return parse_signed_core(s);
+}
+pub fn parse_u8(s: string) -> Option[u8] {
+  let c = parse_unsigned_core(s);
+  return match c {
+    Option.Some(v) => {
+      if fit_u(v, 255) {
+        Option.Some(v as u8)
+      } else {
+        Option.None
+      }
+    },
+    Option.None => Option.None,
+  };
+}
+pub fn parse_u16(s: string) -> Option[u16] {
+  let c = parse_unsigned_core(s);
+  return match c {
+    Option.Some(v) => {
+      if fit_u(v, 65535) {
+        Option.Some(v as u16)
+      } else {
+        Option.None
+      }
+    },
+    Option.None => Option.None,
+  };
+}
+pub fn parse_u32(s: string) -> Option[u32] {
+  let c = parse_unsigned_core(s);
+  return match c {
+    Option.Some(v) => {
+      if fit_u(v, 4294967295) {
+        Option.Some(v as u32)
+      } else {
+        Option.None
+      }
+    },
+    Option.None => Option.None,
+  };
+}
+pub fn parse_u64(s: string) -> Option[u64] {
+  return parse_unsigned_core(s);
+}
+// [-]digits[.digits][eE[-]digits] — one decimal pass into f64;
+// no allocation, no libc
+pub fn parse_f64(s: string) -> Option[f64] {
+  let n = len(s);
+  if n == 0 {
+    return Option.None;
+  }
+  let mut i: usize = 0;
+  let mut neg = false;
+  if s[0] == 43 || s[0] == 45 {
+    neg = s[0] == 45;
+    i = 1;
+  }
+  let mut mant: f64 = 0.0;
+  let mut saw_digit = false;
+  while i < n && digit_val(s[i]) >= 0 {
+    mant = mant * 10.0 + digit_val(s[i]) as f64;
+    saw_digit = true;
+    i = i + 1;
+  }
+  if i < n && s[i] == 46 {
+    i = i + 1;
+    let mut scale: f64 = 0.1;
+    while i < n && digit_val(s[i]) >= 0 {
+      mant = mant + digit_val(s[i]) as f64 * scale;
+      scale = scale * 0.1;
+      saw_digit = true;
+      i = i + 1;
+    }
+  }
+  if !saw_digit {
+    return Option.None;
+  }
+  let mut exp: i64 = 0;
+  if i < n && (s[i] == 101 || s[i] == 69) {
+    i = i + 1;
+    let mut eneg = false;
+    if i < n && (s[i] == 43 || s[i] == 45) {
+      eneg = s[i] == 45;
+      i = i + 1;
+    }
+    let mut saw_e = false;
+    while i < n && digit_val(s[i]) >= 0 {
+      if exp < 100000 {
+        exp = exp * 10 + digit_val(s[i]);
+      }
+      saw_e = true;
+      i = i + 1;
+    }
+    if !saw_e {
+      return Option.None;
+    }
+    if eneg {
+      exp = -exp;
+    }
+    // the scaling loop is bounded: an exponent past ±10000
+    // refuses (f64's own range ends near ±308 — the headroom is
+    // generous and the loop can never spin on a malicious input)
+    if exp > 10000 || exp < -10000 {
+      return Option.None;
+    }
+  }
+  if i != n {
+    return Option.None;
+  }
+  let mut scale: f64 = 10.0;
+  if exp < 0 {
+    scale = 0.1;
+    exp = -exp;
+  }
+  let mut k: i64 = 0;
+  while k < exp {
+    mant = mant * scale;
+    k = k + 1;
+  }
+  if neg {
+    mant = -mant;
+  }
+  return Option.Some(mant);
+}
+pub fn parse_f32(s: string) -> Option[f32] {
+  let c = parse_f64(s);
+  return match c {
+    Option.Some(v) => Option.Some(v as f32),
+    Option.None => Option.None,
+  };
+}

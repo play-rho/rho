@@ -460,3 +460,81 @@ re-keyed (3062815858062554669). The std.regex package stands
 whole: compile (12 named refusals), is_match, find
 (leftmost-longest, the single-pass O(n*m) simulation),
 find_groups (the capture slots), find_all, replace_all.
+
+### Session 143 (2026-11-10): the decision group closes; F2's buffered window and F1's std.text land whole — three latent defects found and healed on the way
+
+Seven commits then one more. The W.0.4.0 decision group closed
+whole: 0a's row-side witness clause (every Wave A–D acceptance
+names both compilers and the parity legs 10/11/13) with the
+0d/0e boxes repaid to their landing commit; 0b's Map-reorder law
+at syntax.md §4.1 (the never-return comma named as the cause,
+key-first as the move, no compat alias); 0c's main protocol at
+module-system.md §5 (the three legal shapes, the Err print +
+exit 1, the u8 hole re-probed live before lawing it dead);
+0f's README (the mission line, the stale 0.2.2 status, the
+package list).
+
+F2 (std.io buffered) flew whole: the free read_line serves its
+leftover first (a line inside the window answers with no syscall
+at all), refills 4K at a time into a ByteBuf, keeps the tail in
+the module-private string static; BufferedReader/Writer are
+explicit per-fd state on the constructor surface; read_to_string
+drains the leftover (the composition law); write_all loops short
+writes and write_file rides it. M7 measured under wasmtime, 1MB
+piped stdin, 50K lines: 0.058s buffered against 0.222s
+byte-at-a-time — 245 io_reads against 1,000,000.
+
+F1 (std.text) flew whole after it: splitters answer (start, len)
+spans and never allocate a piece; join sizes once; the parsers
+scan bytes and never allocate. The surface's own laws: the empty
+separator is the defined panic; the boolean family's empty
+needle matches everywhere; lines clamps the trailing newline's
+empty piece; the parse family's overflow law (None past the i64
+magnitude cap, which admits the negative min) and the f64
+exponent bound (±10000 — the scaling loop can never spin on a
+hostile input); the lenient float law accepts ".5" and "5.".
+The heap-bump row pins the span law live: a 300-piece split
+bumps the allocator by the one Vec's growth (89280), pieces
+sliced on demand — and the bump pin agrees on BOTH roads.
+
+THE FLIGHT'S FINDS, each healed in its own commit with its own
+pin: (1) THE FACADE NAME-COLLISION LAW — a pub method beside a
+same-named pub free fn once killed std.io's whole facade
+(boot's items walk and its overs==1 resolver failed silently;
+the self road's representative was file-order-dependent);
+methods are not module items and qualified paths answer free
+overloads only — pinned by tests/modsys/mcoll. (2) THE RUN
+HOST'S FD LAWS — the vfs once panicked 'unwrap on empty' on a
+failed open's -1 (a negative i32 index passed the signed bounds
+checks into files.get()) and folded two opens of one path into
+one fd (a close of either killed both); one u64 guard law and
+one descriptor per open with the bytes shared by reference —
+pinned by tests/std/io_fdhygiene_test. (3) BOOT'S UNRETAINED
+STATIC-STRING READ — every managed read is a +1 but the
+static's pair read the globals bare, so a static sliced in a
+loop released the static's own string under the global (a pool
+literal survived by the pool guard; a stored heap string
+dangled) — the read now sretains; and the free read_line's
+chunk scan seeds its absolute positions with the leftover's
+length (base 0 once split a boundary-spanning line's head off
+its position — the 1-in-250 corruption the 50K probe caught).
+
+THE FULL SUPERDIFF, run at this tree AND at the session's base:
+the base carried seven visible reds; this tree carries four (the
+name-collision law healed payload_field_privacy,
+pub_use_facade_only, and qcall_generic_type on the mirror lane
+with it). The four that remain are pre-existing, named for their
+owning rows: repr_c_test's mirror-lane divergence and
+repr_c_field_gparam's missing-self refusal (D2's repr(C)
+execution tail), field_pub_test's missing artifact, and
+static_privacy's cross-road diagnostic shape (the self road's
+load errors carry no path prefix — the boot row itself passes
+only vacuously, its expect substring matching the FILE NAME in
+the diagnostic header; the parity debt is the diag shape, not
+the law).
+
+Witnesses: the suite 554/554 (five new rows this session),
+selftest 2321/0, both canaries byte-identical, io_crossrt agree
+both runtimes, astparity 278/278, the floor re-host green on
+every new row, fmt fixpoint + loop_audit whole, INC_VTAG
+re-keyed (2199748704048802003).

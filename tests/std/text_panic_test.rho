@@ -1,0 +1,14 @@
+// spec: docs/roadmap/phase-w-0-4-register.md F1 (0.4.0) — the
+// empty-separator law: a splitter with an empty separator has no
+// pieces to name (split, split_once) and replace's empty pattern
+// has nothing to swap — the defined panic names each seat.
+// exit: 101
+// out: before
+// err: panic: the separator is empty
+use std.text;
+fn main() -> i32 {
+  printf("before\n");
+  let sp = text.split("a,b", "");
+  printf("unreachable {}\n", sp.len() as i32);
+  return 0;
+}

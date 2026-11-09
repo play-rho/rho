@@ -45,266 +45,1008 @@ ok   file:tests/corpus/099_int_f32_cast_test.rho
 ok   file:tests/corpus/0xx_never_match_test.rho
 ok   file:tests/corpus/100_enum_tag_as_test.rho
 ok   file:tests/diag/amb_type_emit_test.rho
+[sink-dbg] tests/diag/anchor_value_io_test.rho:6:11: error: emit: 'io_read' cannot be taken as a value (anchors desugar at call sites; generics and variadics land with H1.20)
+<prelude>:124:1: error: emit: fn-value target 'io_read' was not emitted
+
 ok   file:tests/diag/anchor_value_io_test.rho
+[sink-dbg] tests/diag/anchor_value_test.rho:6:11: error: emit: 'thread_spawn' cannot be taken as a value (anchors desugar at call sites; generics and variadics land with H1.20)
+<prelude>:119:1: error: emit: fn-value target 'thread_spawn' was not emitted
+
 ok   file:tests/diag/anchor_value_test.rho
+[sink-dbg] tests/diag/arity_test.rho:7:10: error: no overload of 'f' matches the argument types
+tests/diag/arity_test.rho:3:1: error: candidate: f
+
 ok   file:tests/diag/arity_test.rho
+[sink-dbg] tests/diag/array_cap_test.rho:5:3: error: array '[i32; 200]' exceeds the inline cap (N x element width <= 512 bytes and lanes <= 128); a heap buffer (make, slices) is the large path
+
 ok   file:tests/diag/array_cap_test.rho
+[sink-dbg] tests/diag/array_comptime_test.rho:4:1: error: the initializer of 'A' is an array literal — an array literal is not a comptime value
+
 ok   file:tests/diag/array_comptime_test.rho
+[sink-dbg] tests/diag/array_dyn_index_test.rho:7:12: error: array indexing is comptime in 0.2.x: the index must be an integer literal (take .as_slice() for a computed index)
+
 ok   file:tests/diag/array_dyn_index_test.rho
+[sink-dbg] tests/diag/array_index_neg_unsigned_test.rho:10:12: error: a negated literal cannot be 'usize'
+
 ok   file:tests/diag/array_index_neg_unsigned_test.rho
+[sink-dbg] tests/diag/array_named_len_test.rho:6:16: error: array length is a comptime integer literal in 0.2.x (a named length rides a later wave)
+tests/diag/array_named_len_test.rho:6:16: error: expected '=' and an initializer (let requires one), found 'ident'
+tests/diag/array_named_len_test.rho:6:17: error: expected ';' after let, found ']'
+tests/diag/array_named_len_test.rho:6:17: error: expected an expression, found ']'
+tests/diag/array_named_len_test.rho:6:17: error: expected '}', found ']'
+tests/diag/array_named_len_test.rho:6:17: error: expected a declaration, found ']'
+tests/diag/array_named_len_test.rho:6:19: error: expected a declaration, found '='
+tests/diag/array_named_len_test.rho:6:21: error: expected a declaration, found '['
+tests/diag/array_named_len_test.rho:6:22: error: expected a declaration, found 'int'
+tests/diag/array_named_len_test.rho:6:23: error: expected a declaration, found ';'
+tests/diag/array_named_len_test.rho:6:25: error: expected a declaration, found 'int'
+tests/diag/array_named_len_test.rho:6:26: error: expected a declaration, found ']'
+tests/diag/array_named_len_test.rho:6:27: error: expected a declaration, found ';'
+tests/diag/array_named_len_test.rho:7:3: error: expected a declaration, found 'return'
+tests/diag/array_named_len_test.rho:7:10: error: expected a declaration, found 'ident'
+tests/diag/array_named_len_test.rho:7:11: error: expected a declaration, found '['
+tests/diag/array_named_len_test.rho:7:12: error: expected a declaration, found 'int'
+tests/diag/array_named_len_test.rho:7:13: error: expected a declaration, found ']'
+tests/diag/array_named_len_test.rho:7:14: error: expected a declaration, found ';'
+tests/diag/array_named_len_test.rho:8:1: error: expected a declaration, found '}'
+
 ok   file:tests/diag/array_named_len_test.rho
+[sink-dbg] tests/diag/array_nevereq_test.rho:8:6: error: array '[[]i32; 1]' has a never-comparable element ('[]i32')
+tests/diag/array_nevereq_test.rho:8:6: error: the condition must be bool, got '<error>'
+
 ok   file:tests/diag/array_nevereq_test.rho
+[sink-dbg] tests/diag/array_oob_test.rho:6:12: error: array index 5 is out of range for '[i32; 2]' (arity 2)
+
 ok   file:tests/diag/array_oob_test.rho
+[sink-dbg] tests/diag/array_zero_test.rho:5:16: error: array length is at least 1 ('[T; 0]' never parses — there is no empty array)
+tests/diag/array_zero_test.rho:5:17: error: expected '=' and an initializer (let requires one), found ']'
+tests/diag/array_zero_test.rho:5:17: error: expected an expression, found ']'
+tests/diag/array_zero_test.rho:5:17: error: expected ';' after let, found ']'
+tests/diag/array_zero_test.rho:5:17: error: expected an expression, found ']'
+tests/diag/array_zero_test.rho:5:17: error: expected '}', found ']'
+tests/diag/array_zero_test.rho:5:17: error: expected a declaration, found ']'
+tests/diag/array_zero_test.rho:5:19: error: expected a declaration, found '='
+tests/diag/array_zero_test.rho:5:21: error: expected a declaration, found '['
+tests/diag/array_zero_test.rho:5:22: error: expected a declaration, found 'int'
+tests/diag/array_zero_test.rho:5:23: error: expected a declaration, found ';'
+tests/diag/array_zero_test.rho:5:25: error: expected a declaration, found 'int'
+tests/diag/array_zero_test.rho:5:26: error: expected a declaration, found ']'
+tests/diag/array_zero_test.rho:5:27: error: expected a declaration, found ';'
+tests/diag/array_zero_test.rho:6:3: error: expected a declaration, found 'return'
+tests/diag/array_zero_test.rho:6:10: error: expected a declaration, found 'ident'
+tests/diag/array_zero_test.rho:6:11: error: expected a declaration, found '['
+tests/diag/array_zero_test.rho:6:12: error: expected a declaration, found 'int'
+tests/diag/array_zero_test.rho:6:13: error: expected a declaration, found ']'
+tests/diag/array_zero_test.rho:6:14: error: expected a declaration, found ';'
+tests/diag/array_zero_test.rho:7:1: error: expected a declaration, found '}'
+
 ok   file:tests/diag/array_zero_test.rho
+[sink-dbg] tests/diag/as_nonnum_refusal_test.rho:13:11: error: 'as' cannot convert 'bool' to 'i32'
+tests/diag/as_nonnum_refusal_test.rho:14:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/as_nonnum_refusal_test.rho
+[sink-dbg] tests/diag/as_nonnum_str_refusal_test.rho:7:11: error: 'as' cannot convert 'string' to 'i32'
+tests/diag/as_nonnum_str_refusal_test.rho:8:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/as_nonnum_str_refusal_test.rho
+[sink-dbg] tests/diag/as_nonnum_v128_refusal_test.rho:8:13: error: 'as' cannot convert 'v128' to 'i32'
+tests/diag/as_nonnum_v128_refusal_test.rho:9:5: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/as_nonnum_v128_refusal_test.rho
+[sink-dbg] tests/diag/assign_lane_refusal_test.rho:13:3: error: the assignment to 's' wants 'i32', got 'usize'
+
 ok   file:tests/diag/assign_lane_refusal_test.rho
+[sink-dbg] tests/diag/atomic_arity_refusal_test.rho:5:10: error: a.fetch_add(n) takes exactly one argument
+
 ok   file:tests/diag/atomic_arity_refusal_test.rho
+[sink-dbg] tests/diag/atomic_eq_test.rho:4:10: error: 'Atomic[i32]' is never comparable (the §27 never-list)
+
 ok   file:tests/diag/atomic_eq_test.rho
+[sink-dbg] tests/diag/atomic_float_refusal_test.rho:5:11: error: Atomic[f64] holds one integer or bool (type-system §27-2); a managed value rides Shared
+
 ok   file:tests/diag/atomic_float_refusal_test.rho
+[sink-dbg] tests/diag/atomic_managed_test.rho:4:1: error: Atomic[string] holds one integer or bool (type-system §27-2); a managed value rides Shared
+
 ok   file:tests/diag/atomic_managed_test.rho
+[sink-dbg] tests/diag/atomic_method_refusal_test.rho:5:10: error: Atomic[i32] has no method 'zap' (type-system §27-2: load/store/fetch_add/fetch_sub/cas)
+
 ok   file:tests/diag/atomic_method_refusal_test.rho
+[sink-dbg] tests/diag/atomic_profile_refusal_test.rho:5:11: error: atomics ride the threads target (--target=wasm32-wasi-threads; test files mark `// concurrent: true`)
+rho: error: the wasm32-wasi profile carries no atomics: 'Atomic[i32]' needs the wasi-threads profile (type-system §27)
+tests/diag/atomic_profile_refusal_test.rho:6:10: error: atomics ride the threads target (--target=wasm32-wasi-threads; test files mark `// concurrent: true`)
+
 ok   file:tests/diag/atomic_profile_refusal_test.rho
+[sink-dbg] tests/diag/bare_ctor_arity_test.rho:4:32: error: variant 'Ok' takes 1 payload(s), got 2
+
 ok   file:tests/diag/bare_ctor_arity_test.rho
+[sink-dbg] tests/diag/bare_ctor_infer_test.rho:5:11: error: cannot infer the enum for bare variant 'Some' (annotate the consumer, or write 'Option.Some')
+
 ok   file:tests/diag/bare_ctor_infer_test.rho
+[sink-dbg] tests/diag/bare_variant_payload_test.rho:7:10: error: variant 'Some' carries a payload — bind it ('Some(...)')
+tests/diag/bare_variant_payload_test.rho:6:9: error: match is not exhaustive: variant 'Some' uncovered (add it or '_')
+
 ok   file:tests/diag/bare_variant_payload_test.rho
+[sink-dbg] tests/diag/bareuse_module_only_test.rho:10:10: error: unknown function 'row'
+
 ok   file:tests/diag/bareuse_module_only_test.rho
+[sink-dbg] tests/diag/become_cross_fn_test.rho:11:3: error: emit: 'become' across functions rides the wasm tail-call proposal (a registered follow-up); self-recursion only in this cut
+
 ok   file:tests/diag/become_cross_fn_test.rho
+[sink-dbg] tests/diag/become_not_call_test.rho:5:3: error: a 'become' operand is a call ('become f(args);')
+
 ok   file:tests/diag/become_not_call_test.rho
+[sink-dbg] tests/diag/become_not_tail_test.rho:7:5: error: a 'become' is legal only in tail position (the last statement of the fn's value path — where a 'return' could stand as the fn's answer)
+
 ok   file:tests/diag/become_not_tail_test.rho
+[sink-dbg] tests/diag/block_comment_unterminated_test.rho:4:1: error: unterminated block comment
+
 ok   file:tests/diag/block_comment_unterminated_test.rho
+[sink-dbg] tests/diag/bounds_arity_test.rho:8:11: error: 'Pair' expects 2 type argument(s), got 1
+
 ok   file:tests/diag/bounds_arity_test.rho
+[sink-dbg] tests/diag/bounds_dispatch_miss_test.rho:29:10: error: 'W' has no methods
+
 ok   file:tests/diag/bounds_dispatch_miss_test.rho
+[sink-dbg] tests/diag/break_unknown_label_test.rho:5:3: error: unknown label 'nowhere'
+
 ok   file:tests/diag/break_unknown_label_test.rho
+[sink-dbg] tests/diag/casefold_miss_test.rho:7:1: error: unresolved use 'cfold.Ginst'
+
 ok   file:tests/diag/casefold_miss_test.rho
 ok   file:tests/diag/casefold_shadow_test.rho
+[sink-dbg] tests/diag/clone_bad_shape_test.rho:7:3: error: the Clone member's shape is sealed: 'fn clone(self) -> Self' — one immutable self, no further parameters
+tests/diag/clone_bad_shape_test.rho:6:1: error: impl is missing 'clone' (required by the trait)
+
 ok   file:tests/diag/clone_bad_shape_test.rho
+[sink-dbg] tests/diag/clone_builtin_target_test.rho:5:16: error: expected an impl target type, found 'string'
+tests/diag/clone_builtin_target_test.rho:5:16: error: expected '{' in impl, found 'string'
+tests/diag/clone_builtin_target_test.rho:5:23: error: expected a function name, found '{'
+tests/diag/clone_builtin_target_test.rho:5:23: error: expected '(', found '{'
+tests/diag/clone_builtin_target_test.rho:5:23: error: expected a parameter name, found '{'
+tests/diag/clone_builtin_target_test.rho:6:6: error: expected '(', found 'ident'
+tests/diag/clone_builtin_target_test.rho:6:11: error: expected ':' in parameter, found '('
+tests/diag/clone_builtin_target_test.rho:6:16: error: '(' never groups one type — write the type alone; a 1-tuple takes a trailing comma '(T,)'
+tests/diag/clone_builtin_target_test.rho:9:1: error: expected '}' in impl, found 'eof'
+
 ok   file:tests/diag/clone_builtin_target_test.rho
+[sink-dbg] tests/diag/clone_foreign_home_test.rho:5:1: error: a Clone impl lives in the target's home module ('Foreign' lives in 'tests/diag/clonemod/lib.rho')
+tests/diag/clone_foreign_home_test.rho:7:25: error: the field 'n' of 'Foreign' is package-private inside 'tests/diag/clonemod'
+tests/diag/clone_foreign_home_test.rho:7:25: error: the field 'n' of 'Foreign' is package-private inside 'tests/diag/clonemod'
+
 ok   file:tests/diag/clone_foreign_home_test.rho
+[sink-dbg] tests/diag/clone_mut_self_test.rho:8:3: error: the Clone member's shape is sealed: 'fn clone(self) -> Self' — one immutable self, no further parameters
+
 ok   file:tests/diag/clone_mut_self_test.rho
+[sink-dbg] tests/diag/clone_sealed_test.rho:6:3: error: the clone shape ('fn clone(self) -> Self') is sealed to the prelude's Clone trait and its impls
+
 ok   file:tests/diag/clone_sealed_test.rho
+[sink-dbg] tests/diag/closure_arg_type_test.rho:11:13: error: argument 1 of 'g' must be 'i32', got 'bool'
+
 ok   file:tests/diag/closure_arg_type_test.rho
+[sink-dbg] tests/diag/closure_arity_test.rho:10:3: error: 'g' takes 1 argument(s), got 0
+
 ok   file:tests/diag/closure_arity_test.rho
+[sink-dbg] tests/diag/closure_ret_frame_test.rho:11:5: error: return type 'string' does not match 'i32'
+
 ok   file:tests/diag/closure_ret_frame_test.rho
+[sink-dbg] tests/diag/collide_item_import_test.rho:7:1: error: 'tests/diag/collide/probe.rho' is package-private inside 'tests/diag/collide'
+
 ok   file:tests/diag/collide_item_import_test.rho
 ok   file:tests/diag/collide_qualified_test.rho
+[sink-dbg] tests/diag/comptime_cond_type_test.rho:10:6: error: operator '+' needs both sides the same type ('u64' vs 'u32'); widen explicitly with as
+tests/diag/comptime_cond_type_test.rho:10:6: error: the condition must be bool, got '<error>'
+
 ok   file:tests/diag/comptime_cond_type_test.rho
+[sink-dbg] tests/diag/const_assign_test.rho:9:3: error: cannot assign to const 'K'
+
 ok   file:tests/diag/const_assign_test.rho
+[sink-dbg] tests/diag/const_literal_fit_neg_test.rho:5:15: error: integer literal -200 does not fit 'i8'
+
 ok   file:tests/diag/const_literal_fit_neg_test.rho
+[sink-dbg] tests/diag/const_literal_fit_test.rho:10:16: error: integer literal 52171 does not fit 'i16'
+
 ok   file:tests/diag/const_literal_fit_test.rho
+[sink-dbg] tests/diag/count_utf8_step_i32_test.rho:9:12: error: no overload of 'step' matches the argument types
+/Users/ning/Developer/play-rho/rho/build/../std/utf8/lib.rho:25:5: error: candidate: step
+
 ok   file:tests/diag/count_utf8_step_i32_test.rho
+[sink-dbg] tests/diag/count_vec_i32_test.rho:12:13: error: no overload of 'Vec.get' matches the arguments
+
 ok   file:tests/diag/count_vec_i32_test.rho
+[sink-dbg] tests/diag/default_bad_shape_test.rho:7:3: error: the Default member's shape is sealed: 'fn default() -> Self' — no parameters
+tests/diag/default_bad_shape_test.rho:6:1: error: impl is missing 'default' (required by the trait)
+
 ok   file:tests/diag/default_bad_shape_test.rho
+[sink-dbg] tests/diag/default_sealed_test.rho:5:3: error: the default shape ('fn default() -> Self') is sealed to the prelude's Default trait and its impls
+
 ok   file:tests/diag/default_sealed_test.rho
+[sink-dbg] tests/diag/derive_dup_test.rho:8:1: error: a second impl of 'Eq' for 'Pt' in one module duplicates every method
+
 ok   file:tests/diag/derive_dup_test.rho
+[sink-dbg] tests/diag/derive_never_test.rho:8:1: error: the byte law cannot derive 'Eq' — a never-listed or disabling slot refuses; hand-write the impls instead
+
 ok   file:tests/diag/derive_never_test.rho
+[sink-dbg] tests/diag/derive_ord_test.rho:7:1: error: only Eq and Hash derive (the §25 law; 'Ord' has no compiler-generated body)
+
 ok   file:tests/diag/derive_ord_test.rho
+[sink-dbg] tests/diag/derive_show_test.rho:7:1: error: only Eq and Hash derive (the §25 law; 'Show' has no compiler-generated body)
+
 ok   file:tests/diag/derive_show_test.rho
+[sink-dbg] tests/diag/drop_bad_shape_test.rho:7:3: error: the Drop method's shape is sealed: 'fn drop(mut self)' — no further parameters, unit return
+tests/diag/drop_bad_shape_test.rho:6:1: error: impl is missing 'drop' (required by the trait)
+
 ok   file:tests/diag/drop_bad_shape_test.rho
+[sink-dbg] tests/diag/drop_enum_target_test.rho:6:1: error: a Drop impl targets a user struct ('E' is not one; enums are inline values with no death check, builtins and slices carry no hook)
+
 ok   file:tests/diag/drop_enum_target_test.rho
+[sink-dbg] tests/diag/drop_escape_arg_test.rho:9:12: error: the no-resurrect law: 'self' may not leave a drop body — only 'self.field' reads and 'self.'method() calls are legal here
+
 ok   file:tests/diag/drop_escape_arg_test.rho
+[sink-dbg] tests/diag/drop_escape_let_test.rho:9:17: error: the no-resurrect law: 'self' may not leave a drop body — only 'self.field' reads and 'self.'method() calls are legal here
+
 ok   file:tests/diag/drop_escape_let_test.rho
+[sink-dbg] tests/diag/drop_explicit_call_test.rho:12:3: error: 'drop' runs at the death check and cannot be called — write a second, ordinary method for explicit close and call it from 'drop'
+
 ok   file:tests/diag/drop_explicit_call_test.rho
+[sink-dbg] tests/diag/drop_foreign_home_test.rho:5:1: error: a Drop impl lives in the target's home module ('Foreign' lives in 'tests/diag/dropmod/lib.rho')
+
 ok   file:tests/diag/drop_foreign_home_test.rho
+[sink-dbg] tests/diag/drop_missing_member_test.rho:7:1: error: impl is missing 'drop' (required by the trait)
+
 ok   file:tests/diag/drop_missing_member_test.rho
+[sink-dbg] tests/diag/drop_sealed_shape_test.rho:5:3: error: the death shape ('drop(mut self)') is sealed to the prelude's Drop trait and its impls
+
 ok   file:tests/diag/drop_sealed_shape_test.rho
+[sink-dbg] tests/diag/enum_recursion_test.rho:5:1: error: enum 'T' embeds itself without indirection (ride a slice, a weak view, or a struct reference)
+
 ok   file:tests/diag/enum_recursion_test.rho
+[sink-dbg] tests/diag/enum_slice_payload_test.rho:11:18: error: 'Bag' has a never-comparable slot (variant 'Items'); impl Eq in its home module to compare
+tests/diag/enum_slice_payload_test.rho:11:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/enum_slice_payload_test.rho
+[sink-dbg] tests/diag/escape_bad_test.rho:4:12: error: unknown escape '\q' in string literal
+
 ok   file:tests/diag/escape_bad_test.rho
+[sink-dbg] tests/diag/exhaustive_test.rho:9:9: error: match is not exhaustive: variant 'B' uncovered (add it or '_')
+
 ok   file:tests/diag/exhaustive_test.rho
+[sink-dbg] tests/diag/extern_arg_type_test.rho:10:38: error: argument 2 of 'random_get' must be 'i32', got 'bool'
+
 ok   file:tests/diag/extern_arg_type_test.rho
+[sink-dbg] tests/diag/extern_ffi_fn_param_test.rho:4:1: error: the FFI whitelist: 'fn() -> i32' never crosses the boundary (rho-internal shape)
+
 ok   file:tests/diag/extern_ffi_fn_param_test.rho
+[sink-dbg] tests/diag/extern_ffi_multilane_test.rho:9:1: error: the FFI whitelist: extern 'take_e2' argument 1 lowers to 2 lanes — one lane per boundary seat (pass a pointer or split the scalars)
+tests/diag/extern_ffi_multilane_test.rho:9:1: error: the FFI whitelist: extern 'take_e2' result lowers to 2 lanes — no sret lowering exists; return one lane
+
 ok   file:tests/diag/extern_ffi_multilane_test.rho
+[sink-dbg] tests/diag/extern_ffi_option_param_test.rho:5:1: error: the FFI whitelist: extern 'take_opt' argument 1 lowers to 2 lanes — one lane per boundary seat (pass a pointer or split the scalars)
+
 ok   file:tests/diag/extern_ffi_option_param_test.rho
+[sink-dbg] tests/diag/extern_ffi_tuple_param_test.rho:4:1: error: the FFI whitelist: '(i32, i32)' never crosses the boundary (a tuple is rho's by-value aggregate — pass a struct reference or separate scalars)
+
 ok   file:tests/diag/extern_ffi_tuple_param_test.rho
+[sink-dbg] tests/diag/extern_ffi_tuple_result_test.rho:4:1: error: the FFI whitelist: '(i32, i32)' never crosses the boundary (a tuple is rho's by-value aggregate — return a struct reference or take an out-pointer)
+
 ok   file:tests/diag/extern_ffi_tuple_result_test.rho
+[sink-dbg] tests/diag/extern_ffi_variadic_test.rho:4:28: error: expected ')' in fn type, found '...'
+tests/diag/extern_ffi_variadic_test.rho:4:28: error: expected ';' after extern, found '...'
+tests/diag/extern_ffi_variadic_test.rho:4:28: error: expected a declaration, found '...'
+tests/diag/extern_ffi_variadic_test.rho:4:31: error: expected a declaration, found ')'
+tests/diag/extern_ffi_variadic_test.rho:4:33: error: expected a declaration, found '->'
+tests/diag/extern_ffi_variadic_test.rho:4:36: error: expected a declaration, found 'i32'
+tests/diag/extern_ffi_variadic_test.rho:4:39: error: expected a declaration, found ';'
+
 ok   file:tests/diag/extern_ffi_variadic_test.rho
+[sink-dbg] tests/diag/extern_ffi_weak_param_test.rho:7:1: error: the FFI whitelist: 'weak[W]' never crosses the boundary (rho-internal shape)
+
 ok   file:tests/diag/extern_ffi_weak_param_test.rho
+[sink-dbg] tests/diag/f32_underflow_test.rho:10:16: error: float literal out of range for 'f32'
+tests/diag/f32_underflow_test.rho:19:16: error: float literal out of range for 'f32'
+
 ok   file:tests/diag/f32_underflow_test.rho
+[sink-dbg] tests/diag/facade_selfuse_miss_test.rho:8:10: error: unknown name 'fsmiss'
+
 ok   file:tests/diag/facade_selfuse_miss_test.rho
+[sink-dbg] tests/diag/field_on_scalar_test.rho:7:18: error: 'usize' has no fields
+tests/diag/field_on_scalar_test.rho:7:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/field_on_scalar_test.rho
+[sink-dbg] tests/diag/field_privacy_access_test.rho:8:14: error: the field 'n' of 'Vec' is package-private inside '/Users/ning/Developer/play-rho/rho/build/../std/collections'
+tests/diag/field_privacy_access_test.rho:9:3: error: the field 'n' of 'Vec' is package-private inside '/Users/ning/Developer/play-rho/rho/build/../std/collections'
+
 ok   file:tests/diag/field_privacy_access_test.rho
+[sink-dbg] tests/diag/field_privacy_lit_test.rho:7:38: error: the field 'buf' of 'Vec' is package-private inside '/Users/ning/Developer/play-rho/rho/build/../std/collections'
+tests/diag/field_privacy_lit_test.rho:7:38: error: an empty slice literal needs a consumer type
+tests/diag/field_privacy_lit_test.rho:7:44: error: the field 'n' of 'Vec' is package-private inside '/Users/ning/Developer/play-rho/rho/build/../std/collections'
+
 ok   file:tests/diag/field_privacy_lit_test.rho
+[sink-dbg] tests/diag/field_privacy_pat_test.rho:8:11: error: the field 'buf' of 'Vec' is package-private inside '/Users/ning/Developer/play-rho/rho/build/../std/collections'
+tests/diag/field_privacy_pat_test.rho:8:11: error: the field 'n' of 'Vec' is package-private inside '/Users/ning/Developer/play-rho/rho/build/../std/collections'
+
 ok   file:tests/diag/field_privacy_pat_test.rho
+[sink-dbg] tests/diag/field_unknown_test.rho:11:18: error: 'P' has no field 'nope'
+tests/diag/field_unknown_test.rho:11:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/field_unknown_test.rho
+[sink-dbg] tests/diag/float_fit_test.rho:4:16: error: float literal out of range for 'f32'
+
 ok   file:tests/diag/float_fit_test.rho
+[sink-dbg] tests/diag/float_toolong_test.rho:4:11: error: float literal too long
+tests/diag/float_toolong_test.rho:4:143: error: expected an expression, found ';'
+
 ok   file:tests/diag/float_toolong_test.rho
+[sink-dbg] tests/diag/fmt_dir_base_test.rho:4:20: error: a base directive ('x') needs an integer argument
+tests/diag/fmt_dir_base_test.rho:4:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/fmt_dir_base_test.rho
+[sink-dbg] tests/diag/fmt_dir_count_test.rho:4:3: error: the format string has 2 '{}' placeholder(s) but 1 argument(s) follow
+tests/diag/fmt_dir_count_test.rho:4:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/fmt_dir_count_test.rho
+[sink-dbg] tests/diag/fmt_dir_prec_test.rho:4:21: error: a precision ('.3') needs a float argument
+tests/diag/fmt_dir_prec_test.rho:4:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/fmt_dir_prec_test.rho
+[sink-dbg] tests/diag/fmt_dir_precbase_test.rho:4:10: error: format string byte 0: a precision and a base are exclusive
+tests/diag/fmt_dir_precbase_test.rho:4:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/fmt_dir_precbase_test.rho
+[sink-dbg] tests/diag/fmt_dir_precdigits_test.rho:4:10: error: format string byte 0: the precision needs digits
+tests/diag/fmt_dir_precdigits_test.rho:4:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/fmt_dir_precdigits_test.rho
+[sink-dbg] tests/diag/fmt_dir_syntax_test.rho:4:10: error: format string byte 0: unknown directive (the order is align, '0', width, '.prec', base)
+tests/diag/fmt_dir_syntax_test.rho:4:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/fmt_dir_syntax_test.rho
+[sink-dbg] tests/diag/fmt_dir_width_test.rho:4:10: error: format string byte 1: the width exceeds 1024
+tests/diag/fmt_dir_width_test.rho:4:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/fmt_dir_width_test.rho
+[sink-dbg] tests/diag/fmt_dir_zero_test.rho:4:21: error: the '0' flag needs a number argument
+tests/diag/fmt_dir_zero_test.rho:4:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/fmt_dir_zero_test.rho
+[sink-dbg] tests/diag/fmt_dir_zeroalign_test.rho:4:10: error: format string byte 1: the '0' flag and an explicit alignment are exclusive
+tests/diag/fmt_dir_zeroalign_test.rho:4:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/fmt_dir_zeroalign_test.rho
+[sink-dbg] tests/diag/fmt_dir_zerowidth_test.rho:4:10: error: format string byte 1: the '0' flag needs a width
+tests/diag/fmt_dir_zerowidth_test.rho:4:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/fmt_dir_zerowidth_test.rho
+[sink-dbg] tests/diag/fmt_stray_brace_test.rho:4:10: error: format string byte 5: stray '{' (write '{{' for a literal brace)
+tests/diag/fmt_stray_brace_test.rho:4:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/fmt_stray_brace_test.rho
+[sink-dbg] tests/diag/for_not_slice_test.rho:6:12: error: 'for' iterates a slice (or a range with '..'); 'string' is not one
+
 ok   file:tests/diag/for_not_slice_test.rho
+[sink-dbg] tests/diag/for_range_default_i32acc_test.rho:12:9: error: operator '+' needs both sides the same type ('i32' vs 'usize'); widen explicitly with as
+
 ok   file:tests/diag/for_range_default_i32acc_test.rho
+[sink-dbg] tests/diag/for_range_default_neg_test.rho:7:12: error: a negated literal cannot be 'usize'
+
 ok   file:tests/diag/for_range_default_neg_test.rho
+[sink-dbg] tests/diag/for_range_lit_too_big_test.rho:8:12: error: integer literal 300 does not fit 'u8'
+rho: error: the condition must be bool
+
 ok   file:tests/diag/for_range_lit_too_big_test.rho
+[sink-dbg] rho: error: operator '<' needs both sides the same type ('i32' vs 'u64'); widen explicitly with as
+rho: error: the condition must be bool
+tests/diag/for_range_mixed_test.rho:11:15: error: a range's bounds must have the same type ('i32' vs 'u64')
+
 ok   file:tests/diag/for_range_mixed_test.rho
+[sink-dbg] tests/diag/for_range_neg_unsigned_test.rho:8:12: error: a negated literal cannot be 'usize'
+rho: error: operator '<' needs both sides the same type ('i32' vs 'usize'); widen explicitly with as
+rho: error: the condition must be bool
+tests/diag/for_range_neg_unsigned_test.rho:8:16: error: a range's bounds must have the same type ('i32' vs 'usize')
+
 ok   file:tests/diag/for_range_neg_unsigned_test.rho
+[sink-dbg] rho: error: operator '+' needs both sides the same type ('f64' vs 'i32'); widen explicitly with as
+tests/diag/for_range_not_int_test.rho:4:12: error: a range's bounds must be integers, got 'f64'
+
 ok   file:tests/diag/for_range_not_int_test.rho
+[sink-dbg] tests/diag/for_var_immutable_test.rho:7:5: error: assignment to 'i' requires a mut binding ('let mut')
+tests/diag/for_var_immutable_test.rho:10:3: error: return type 'usize' does not match 'i32'
+
 ok   file:tests/diag/for_var_immutable_test.rho
+[sink-dbg] tests/diag/generic_annotation_mismatch_test.rho:8:3: error: let 'y' is annotated 'T' but the initializer has type 'i32'
+
 ok   file:tests/diag/generic_annotation_mismatch_test.rho
+[sink-dbg] tests/diag/generic_slice_bound_test.rho:12:18: error: '[]i32' does not satisfy 'Show' (required by the bound on 'T')
+tests/diag/generic_slice_bound_test.rho:12:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/generic_slice_bound_test.rho
+[sink-dbg] tests/diag/if_arms_unify_test.rho:7:11: error: if arms must unify ('i32' vs 'i64')
+tests/diag/if_arms_unify_test.rho:12:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/if_arms_unify_test.rho
+[sink-dbg] tests/diag/if_cond_bool_test.rho:9:6: error: the condition must be bool, got 'usize'
+
 ok   file:tests/diag/if_cond_bool_test.rho
+[sink-dbg] tests/diag/index_bool_test.rho:7:13: error: index needs usize, got 'bool'
+
 ok   file:tests/diag/index_bool_test.rho
+[sink-dbg] tests/diag/index_float_string_test.rho:7:12: error: index needs usize, got 'f64'
+
 ok   file:tests/diag/index_float_string_test.rho
+[sink-dbg] tests/diag/index_neg_unsigned_test.rho:12:13: error: a negated literal cannot be 'usize'
+
 ok   file:tests/diag/index_neg_unsigned_test.rho
+[sink-dbg] tests/diag/index_width_tighten_test.rho:8:13: error: index needs usize, got 'i64'
+
 ok   file:tests/diag/index_width_tighten_test.rho
+[sink-dbg] tests/diag/int_lit_i64_ceiling_test.rho:8:16: error: integer literal 9223372036854775808 does not fit 'i64'
+
 ok   file:tests/diag/int_lit_i64_ceiling_test.rho
+[sink-dbg] tests/diag/int_suffix_fit_test.rho:6:11: error: integer literal 300 does not fit 'u8'
+
 ok   file:tests/diag/int_suffix_fit_test.rho
+[sink-dbg] tests/diag/int_suffix_malformed_test.rho:6:11: error: unknown integer suffix 'i33'
+
 ok   file:tests/diag/int_suffix_malformed_test.rho
+[sink-dbg] tests/diag/int_suffix_neg_unsigned_test.rho:7:11: error: a negated literal cannot be 'usize'
+
 ok   file:tests/diag/int_suffix_neg_unsigned_test.rho
+[sink-dbg] tests/diag/int_suffix_range_mixed_test.rho:7:20: error: a range's bounds must have the same type ('usize' vs 'i32')
+
 ok   file:tests/diag/int_suffix_range_mixed_test.rho
+[sink-dbg] tests/diag/iterator_moved_test.rho:20:18: error: 'c' was moved into its 'for' loop — rebind a copy before the loop to use it after
+tests/diag/iterator_moved_test.rho:20:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/iterator_moved_test.rho
+[sink-dbg] tests/diag/iterator_old_arity_test.rho:9:1: error: the element of 'Iterator' is the associated seat 'Item' (0.4.0) — spell 'impl Iterator for Countdown' and pin 'type Item = ...;' (trait arguments are the old arity)
+
 ok   file:tests/diag/iterator_old_arity_test.rho
+[sink-dbg] tests/diag/iterator_seal_test.rho:8:3: error: the iterator shape ('fn next(mut self) -> Option[T]') is sealed to the prelude's Iterator trait and its impls
+
 ok   file:tests/diag/iterator_seal_test.rho
+[sink-dbg] tests/diag/len_wrong_type_test.rho:7:18: error: len applies to string or slice, got 'i32'
+tests/diag/len_wrong_type_test.rho:7:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/len_wrong_type_test.rho
+[sink-dbg] tests/diag/let_annotation_type_test.rho:8:3: error: let 'q' is annotated 'i32' but the initializer has type 'usize'
+
 ok   file:tests/diag/let_annotation_type_test.rho
+[sink-dbg] tests/diag/let_infer_blockexpr_prior_test.rho:15:7: error: operator '+' needs both sides the same type ('i32' vs 'usize'); widen explicitly with as
+
 ok   file:tests/diag/let_infer_blockexpr_prior_test.rho
+[sink-dbg] tests/diag/let_infer_closure_demand_test.rho:12:13: error: operator '+' needs both sides the same type ('i32' vs 'usize'); widen explicitly with as
+
 ok   file:tests/diag/let_infer_closure_demand_test.rho
+[sink-dbg] tests/diag/let_infer_closure_pin_test.rho:14:11: error: operator '+' needs both sides the same type ('i32' vs 'usize'); widen explicitly with as
+
 ok   file:tests/diag/let_infer_closure_pin_test.rho
+[sink-dbg] tests/diag/let_infer_conflict_test.rho:13:9: error: operator '<' needs both sides the same type ('usize' vs 'i32'); widen explicitly with as
+tests/diag/let_infer_conflict_test.rho:13:9: error: the condition must be bool
+
 ok   file:tests/diag/let_infer_conflict_test.rho
+[sink-dbg] tests/diag/let_infer_defer_check_test.rho:8:9: error: unknown function 'undefined_fn_name'
+
 ok   file:tests/diag/let_infer_defer_check_test.rho
+[sink-dbg] tests/diag/let_infer_fit_test.rho:7:3: error: integer literal 300 does not fit 'u8'
+tests/diag/let_infer_fit_test.rho:8:9: error: the condition must be bool
+
 ok   file:tests/diag/let_infer_fit_test.rho
+[sink-dbg] tests/diag/let_infer_ifarm_prior_test.rho:13:9: error: operator '+' needs both sides the same type ('i32' vs 'usize'); widen explicitly with as
+
 ok   file:tests/diag/let_infer_ifarm_prior_test.rho
+[sink-dbg] tests/diag/let_infer_matcharm_prior_test.rho:16:11: error: operator '+' needs both sides the same type ('i32' vs 'usize'); widen explicitly with as
+
 ok   file:tests/diag/let_infer_matcharm_prior_test.rho
+[sink-dbg] tests/diag/let_infer_neg_unsigned_test.rho:8:3: error: a negated literal cannot be 'usize'
+tests/diag/let_infer_neg_unsigned_test.rho:9:9: error: the condition must be bool
+
 ok   file:tests/diag/let_infer_neg_unsigned_test.rho
+[sink-dbg] tests/diag/let_infer_nested_prior_test.rho:13:9: error: operator '+' needs both sides the same type ('i32' vs 'usize'); widen explicitly with as
+
 ok   file:tests/diag/let_infer_nested_prior_test.rho
+[sink-dbg] tests/diag/let_infer_stmt_after_test.rho:18:5: error: operator '+' needs both sides the same type ('i32' vs 'usize'); widen explicitly with as
+tests/diag/let_infer_stmt_after_test.rho:17:3: error: no overload of 'pick2' matches the argument types
+tests/diag/let_infer_stmt_after_test.rho:11:1: error: candidate: pick2
+
 ok   file:tests/diag/let_infer_stmt_after_test.rho
+[sink-dbg] tests/diag/let_infer_tail_after_test.rho:18:7: error: operator '+' needs both sides the same type ('i32' vs 'usize'); widen explicitly with as
+tests/diag/let_infer_tail_after_test.rho:17:5: error: no overload of 'pick2' matches the argument types
+tests/diag/let_infer_tail_after_test.rho:10:1: error: candidate: pick2
+tests/diag/let_infer_tail_after_test.rho:21:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/let_infer_tail_after_test.rho
+[sink-dbg] tests/diag/let_infer_tail_prior_test.rho:19:7: error: operator '+' needs both sides the same type ('i32' vs 'usize'); widen explicitly with as
+tests/diag/let_infer_tail_prior_test.rho:18:5: error: no overload of 'pick' matches the argument types
+tests/diag/let_infer_tail_prior_test.rho:11:1: error: candidate: pick
+tests/diag/let_infer_tail_prior_test.rho:22:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/let_infer_tail_prior_test.rho
+[sink-dbg] tests/diag/make_count_type_test.rho:8:23: error: the make count needs usize, got 'i64'
+
 ok   file:tests/diag/make_count_type_test.rho
+[sink-dbg] tests/diag/make_neg_unfit_test.rho:8:23: error: integer literal -3000000000 does not fit 'i32'
+
 ok   file:tests/diag/make_neg_unfit_test.rho
+[sink-dbg] tests/diag/match_arm_let_test.rho:7:10: error: expected an expression, found 'let'
+tests/diag/match_arm_let_test.rho:7:10: error: expected '}' in match, found 'let'
+tests/diag/match_arm_let_test.rho:7:19: error: expected ';' after let, found ','
+tests/diag/match_arm_let_test.rho:7:19: error: expected an expression, found ','
+tests/diag/match_arm_let_test.rho:7:19: error: expected '}', found ','
+tests/diag/match_arm_let_test.rho:7:19: error: expected a declaration, found ','
+tests/diag/match_arm_let_test.rho:8:5: error: expected a declaration, found 'ident'
+tests/diag/match_arm_let_test.rho:8:7: error: expected a declaration, found '=>'
+tests/diag/match_arm_let_test.rho:8:10: error: expected a declaration, found 'int'
+tests/diag/match_arm_let_test.rho:8:11: error: expected a declaration, found ','
+tests/diag/match_arm_let_test.rho:9:3: error: expected a declaration, found '}'
+tests/diag/match_arm_let_test.rho:10:3: error: expected a declaration, found 'return'
+tests/diag/match_arm_let_test.rho:10:10: error: expected a declaration, found 'int'
+tests/diag/match_arm_let_test.rho:10:11: error: expected a declaration, found ';'
+tests/diag/match_arm_let_test.rho:11:1: error: expected a declaration, found '}'
+
 ok   file:tests/diag/match_arm_let_test.rho
+[sink-dbg] tests/diag/match_arms_unify_test.rho:8:5: error: match arms must unify ('i32' vs 'i64')
+
 ok   file:tests/diag/match_arms_unify_test.rho
+[sink-dbg] tests/diag/match_close_comma_test.rho:11:4: error: expected an expression, found ','
+tests/diag/match_close_comma_test.rho:11:4: error: expected '}', found ','
+tests/diag/match_close_comma_test.rho:11:4: error: expected a declaration, found ','
+tests/diag/match_close_comma_test.rho:12:3: error: expected a declaration, found 'return'
+tests/diag/match_close_comma_test.rho:12:10: error: expected a declaration, found 'int'
+tests/diag/match_close_comma_test.rho:12:11: error: expected a declaration, found ';'
+tests/diag/match_close_comma_test.rho:13:1: error: expected a declaration, found '}'
+
 ok   file:tests/diag/match_close_comma_test.rho
+[sink-dbg] tests/diag/method_gparam_shadow_test.rho:5:1: error: the method's type parameter 'T' shadows the owner's
+
 ok   file:tests/diag/method_gparam_shadow_test.rho
+[sink-dbg] tests/diag/method_gparam_unbound_test.rho:9:11: error: cannot infer the type argument(s) of 'Option.ephemeral'
+
 ok   file:tests/diag/method_gparam_unbound_test.rho
+[sink-dbg] tests/diag/method_on_scalar_test.rho:7:11: error: 'i32' has no methods
+tests/diag/method_on_scalar_test.rho:8:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/method_on_scalar_test.rho
+[sink-dbg] tests/diag/cyc/two.rho:4:1: error: module cycle through 'tests/diag/cyc/one.rho'
+
 ok   file:tests/diag/mod_cycle_test.rho
+[sink-dbg] tests/diag/mod_import_unqualified_test.rho:10:11: error: unknown function 'wref_id'
+
 ok   file:tests/diag/mod_import_unqualified_test.rho
+[sink-dbg] tests/diag/module_call_arg_type_test.rho:10:23: error: argument 2 of 'put_f32' has type 'f64', expected 'f32'
+
 ok   file:tests/diag/module_call_arg_type_test.rho
+[sink-dbg] tests/diag/mut_receiver_test.rho:11:3: error: 'S.bump' takes a mut receiver; the binding 's' is not mut
+
 ok   file:tests/diag/mut_receiver_test.rho
+[sink-dbg] tests/diag/mut_scalar_param_test.rho:9:1: error: mut parameter 'coarse' is handles-only ('u64' carries no store-through view)
+tests/diag/mut_scalar_param_test.rho:13:3: error: no overload of 'warm' matches the argument types
+tests/diag/mut_scalar_param_test.rho:9:1: error: candidate: warm
+
 ok   file:tests/diag/mut_scalar_param_test.rho
+[sink-dbg] tests/diag/null_keyword_test.rho:4:11: error: 'null' never parses: references are non-null and absence is ?T
+
 ok   file:tests/diag/null_keyword_test.rho
+[sink-dbg] <prelude>:5:1: error: enum 'Option': weak and fn payloads ride the weak-views wave (B7.5 part 3)
+
 ok   file:tests/diag/option_weak_payload_test.rho
+[sink-dbg] tests/diag/pat_lit_width_signed_test.rho:11:11: error: integer literal 9223372036854775808 does not fit 'i64'
+
 ok   file:tests/diag/pat_lit_width_signed_test.rho
+[sink-dbg] tests/diag/pat_lit_width_test.rho:11:12: error: integer literal 256 does not fit 'u8'
+
 ok   file:tests/diag/pat_lit_width_test.rho
+[sink-dbg] tests/diag/pat_struct_exhaustive_test.rho:11:9: error: match on a struct needs '_' or an irrefutable struct-pattern arm
+
 ok   file:tests/diag/pat_struct_exhaustive_test.rho
+[sink-dbg] tests/diag/pat_struct_field_test.rho:12:10: error: 'Pt' has no field 'z'
+
 ok   file:tests/diag/pat_struct_field_test.rho
+[sink-dbg] tests/diag/pattern_form_test.rho:9:18: error: variant 'Circle' declares tuple payload; the pattern gives no payload
+tests/diag/pattern_form_test.rho:9:18: error: variant 'Circle' pattern form mismatch
+
 ok   file:tests/diag/pattern_form_test.rho
+[sink-dbg] tests/diag/payload_field_privacy_test.rho:11:22: error: the field 'n' of 'Rep' is package-private inside 'tests/diag/payload'
+tests/diag/payload_field_privacy_test.rho:11:7: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/payload_field_privacy_test.rho
+[sink-dbg] tests/diag/payload_field_type_test.rho:11:20: error: payload 'x' of 'XY' must be 'i32', got 'usize'
+
 ok   file:tests/diag/payload_field_type_test.rho
+[sink-dbg] tests/diag/payload_type_test.rho:11:15: error: payload 1 of 'A' must be 'i32', got 'usize'
+
 ok   file:tests/diag/payload_type_test.rho
+[sink-dbg] tests/diag/ptr_eq_test.rho:8:8: error: ptr types are never comparable (addresses are unobservable)
+tests/diag/ptr_eq_test.rho:8:8: error: the condition must be bool, got '<error>'
+
 ok   file:tests/diag/ptr_eq_test.rho
+[sink-dbg] tests/diag/pufac/inner.rho:4:5: error: pub use is legal only in a facade (lib.rho)
+
 ok   file:tests/diag/pub_use_facade_only_test.rho
+[sink-dbg] tests/diag/q_on_scalar_test.rho:6:11: error: '?' applies to Option or Result, got 'i32'
+tests/diag/q_on_scalar_test.rho:7:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/q_on_scalar_test.rho
+[sink-dbg] tests/diag/qcall_generic_type_test.rho:9:11: error: no overload of 'same_t' matches the argument types
+tests/diag/qdiag/g.rho:2:5: error: candidate: same_t
+
 ok   file:tests/diag/qcall_generic_type_test.rho
+[sink-dbg] tests/diag/qmark_channel_test.rho:4:11: error: '?' on Option propagates out of a function returning the same channel
+
 ok   file:tests/diag/qmark_channel_test.rho
+[sink-dbg] tests/diag/qmark_errtype_test.rho:9:11: error: '?' on Result[i32, string] propagates out of a function whose error type is 'i32' (§12: exactly the propagated error type)
+
 ok   file:tests/diag/qmark_errtype_test.rho
+[sink-dbg] tests/diag/rebind_test.rho:5:3: error: 'x' is declared twice in this scope
+
 ok   file:tests/diag/rebind_test.rho
+[sink-dbg] tests/diag/repr_c_attr_arg_test.rho:5:8: error: the attribute seat carries 'repr(C)' alone in 0.4.0
+tests/diag/repr_c_attr_arg_test.rho:5:8: error: expected a declaration, found 'ident'
+tests/diag/repr_c_attr_arg_test.rho:5:9: error: expected a declaration, found ')'
+tests/diag/repr_c_attr_arg_test.rho:5:10: error: expected a declaration, found ']'
+
 ok   file:tests/diag/repr_c_attr_arg_test.rho
+[sink-dbg] tests/diag/repr_c_attr_attach_test.rho:5:1: error: the attribute attaches to struct declarations alone in 0.4.0
+
 ok   file:tests/diag/repr_c_attr_attach_test.rho
+[sink-dbg] tests/diag/repr_c_attr_surface_test.rho:6:8: error: the attribute seat carries 'repr(C)' alone in 0.4.0
+tests/diag/repr_c_attr_surface_test.rho:6:8: error: expected a declaration, found 'ident'
+tests/diag/repr_c_attr_surface_test.rho:6:14: error: expected a declaration, found ')'
+tests/diag/repr_c_attr_surface_test.rho:6:15: error: expected a declaration, found ']'
+
 ok   file:tests/diag/repr_c_attr_surface_test.rho
+[sink-dbg] tests/diag/repr_c_attr_two_test.rho:5:1: error: the attribute seat carries 'repr(C)' alone in 0.4.0 (one attribute)
+
 ok   file:tests/diag/repr_c_attr_two_test.rho
+[sink-dbg] tests/diag/repr_c_drop_test.rho:10:1: error: the struct 'P' is repr(C): a value copy would skip the death check by construction — a repr(C) struct carries no Drop impl
+
 ok   file:tests/diag/repr_c_drop_test.rho
+[sink-dbg] rho: error: the by-value repr(C) crossing needs the FFI machinery (W.ffi-native, 0.4.0): 'fd_close' crosses 'P' by value — the signature is law, the call seat is the dlopen row
+
 ok   file:tests/diag/repr_c_ffi_call_test.rho
+[sink-dbg] tests/diag/repr_c_ffi_generic_test.rho:9:1: error: the FFI whitelist: the repr(C) crossing is concrete (0.4.0) — 'G' is generic; the by-value class crosses instantiated scalars, pin a concrete struct
+
 ok   file:tests/diag/repr_c_ffi_generic_test.rho
+[sink-dbg] tests/diag/repr_c_field_fn_test.rho:6:3: error: repr(C) field 'f' has type 'fn(i32) -> i32': a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — 'fn' types are managed
+
 ok   file:tests/diag/repr_c_field_fn_test.rho
+[sink-dbg] tests/diag/repr_c_field_gparam_test.rho:7:3: error: repr(C) field 'v' has type 'T': a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — a generic parameter is not a C shape (a repr(C) struct is concrete in 0.4.0)
+
 ok   file:tests/diag/repr_c_field_gparam_test.rho
+[sink-dbg] tests/diag/repr_c_field_nestrow_test.rho:7:3: error: repr(C) field 'grid' has type '[[i16; 2]; 3]': a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — the row's element is not a C shape
+
 ok   file:tests/diag/repr_c_field_nestrow_test.rho
+[sink-dbg] tests/diag/repr_c_field_payload_test.rho:7:3: error: repr(C) field 'e' has type 'Option[i32]': a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — 'Option[i32]' carries payloads (a C-shaped enum is payload-free)
+
 ok   file:tests/diag/repr_c_field_payload_test.rho
+[sink-dbg] tests/diag/repr_c_field_ptr_test.rho:7:3: error: repr(C) field 'p' has type 'ptr[u8]': a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — 'ptr[T]' is a raw address (the FFI signature row owns the pointer class)
+
 ok   file:tests/diag/repr_c_field_ptr_test.rho
+[sink-dbg] tests/diag/repr_c_field_rowelem_test.rho:6:3: error: repr(C) field 'words' has type '[string; 2]': a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — the row's element is not a C shape
+
 ok   file:tests/diag/repr_c_field_rowelem_test.rho
+[sink-dbg] tests/diag/repr_c_field_shared_test.rho:4:1: error: Shared[i32] wraps a struct reference (type-system §27-1)
+tests/diag/repr_c_field_shared_test.rho:6:3: error: repr(C) field 's' has type 'Shared[i32]': a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — 'Shared[T]' is managed
+
 ok   file:tests/diag/repr_c_field_shared_test.rho
+[sink-dbg] tests/diag/repr_c_field_slice_test.rho:6:3: error: repr(C) field 'xs' has type '[]i32': a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — '[]T' is managed, pass a (ptr, len) row
+
 ok   file:tests/diag/repr_c_field_slice_test.rho
+[sink-dbg] tests/diag/repr_c_field_string_test.rho:6:3: error: repr(C) field 'name' has type 'string': a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — 'string' is managed, pass a reference or (ptr, len)
+
 ok   file:tests/diag/repr_c_field_string_test.rho
+[sink-dbg] tests/diag/repr_c_field_struct_test.rho:10:3: error: repr(C) field 'inner' has type 'Inner': a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — 'Inner' is a struct reference (rho objects are headered)
+
 ok   file:tests/diag/repr_c_field_struct_test.rho
+[sink-dbg] tests/diag/repr_c_field_tuple_test.rho:7:3: error: repr(C) field 'pair' has type '(i32, i64)': a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — a tuple is rho's by-value aggregate (pass a repr(C) struct)
+
 ok   file:tests/diag/repr_c_field_tuple_test.rho
+[sink-dbg] tests/diag/repr_c_field_weak_test.rho:6:3: error: repr(C) field 'w' has type 'weak[i32]': a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — 'weak[T]' is managed
+
 ok   file:tests/diag/repr_c_field_weak_test.rho
+[sink-dbg] tests/diag/return_needs_value_test.rho:7:3: error: this function returns 'i32'; return needs a value
+
 ok   file:tests/diag/return_needs_value_test.rho
+[sink-dbg] tests/diag/return_type_refusal_test.rho:13:3: error: return type 'usize' does not match 'i32'
+
 ok   file:tests/diag/return_type_refusal_test.rho
+[sink-dbg] tests/diag/same_type_law_test.rho:6:11: error: operator '+' needs both sides the same type ('i32' vs 'f64'); widen explicitly with as
+
 ok   file:tests/diag/same_type_law_test.rho
+[sink-dbg] tests/diag/seat_double_pin_test.rho:12:3: error: the seat 'Item' is pinned twice in this impl
+
 ok   file:tests/diag/seat_double_pin_test.rho
+[sink-dbg] tests/diag/seat_method_collision_test.rho:6:3: error: the seat 'Item' collides with a method of the trait
+
 ok   file:tests/diag/seat_method_collision_test.rho
+[sink-dbg] tests/diag/seat_no_name_test.rho:5:7: error: expected a seat name, found ';'
+tests/diag/seat_no_name_test.rho:5:7: error: expected '}' in trait, found ';'
+tests/diag/seat_no_name_test.rho:5:7: error: expected a declaration, found ';'
+tests/diag/seat_no_name_test.rho:6:1: error: expected a declaration, found '}'
+
 ok   file:tests/diag/seat_no_name_test.rho
+[sink-dbg] tests/diag/seat_pin_no_eq_test.rho:13:13: error: expected '=' in a seat pin, found 'i32'
+
 ok   file:tests/diag/seat_pin_no_eq_test.rho
+[sink-dbg] tests/diag/seat_pin_no_semi_test.rho:11:1: error: expected ';' after a seat pin, found '}'
+
 ok   file:tests/diag/seat_pin_no_semi_test.rho
+[sink-dbg] tests/diag/seat_pin_unknown_ty_test.rho:12:3: error: the pin of seat 'Item' names the unknown type 'Q'
+
 ok   file:tests/diag/seat_pin_unknown_ty_test.rho
+[sink-dbg] tests/diag/seat_proj_not_gparam_test.rho:12:1: error: 'Z.Item' is not a projection: 'Z' is not a generic parameter of this declaration
+
 ok   file:tests/diag/seat_proj_not_gparam_test.rho
+[sink-dbg] tests/diag/seat_proj_unbounded_test.rho:7:1: error: 'T' is not bounded by a trait declaring the seat 'Item'
+
 ok   file:tests/diag/seat_proj_unbounded_test.rho
+[sink-dbg] tests/diag/seat_twice_test.rho:6:3: error: the seat 'Item' is declared twice in the trait
+
 ok   file:tests/diag/seat_twice_test.rho
+[sink-dbg] tests/diag/seat_unknown_pin_test.rho:11:3: error: the trait 'P' declares no seat 'Stuff'
+
 ok   file:tests/diag/seat_unknown_pin_test.rho
+[sink-dbg] tests/diag/seat_unpinned_test.rho:12:1: error: the impl does not pin the seat 'Item' (required by the trait)
+
 ok   file:tests/diag/seat_unpinned_test.rho
+[sink-dbg] tests/diag/shared_ffi_test.rho:7:1: error: the FFI whitelist: 'Shared[P]' never crosses the boundary (rho-internal shape)
+
 ok   file:tests/diag/shared_ffi_test.rho
+[sink-dbg] tests/diag/shared_from_arity_test.rho:7:11: error: Shared.from takes exactly one value
+
 ok   file:tests/diag/shared_from_arity_test.rho
+[sink-dbg] tests/diag/shared_from_nonstruct_test.rho:5:11: error: Shared.from wraps a struct reference (type-system §27-1), got 'i32'
+
 ok   file:tests/diag/shared_from_nonstruct_test.rho
+[sink-dbg] tests/diag/shared_get_arity_test.rho:7:10: error: s.get() takes no arguments
+
 ok   file:tests/diag/shared_get_arity_test.rho
+[sink-dbg] tests/diag/shared_method_refusal_test.rho:9:10: error: Shared[T] has no method 'load' (type-system §27-1: the constructor is Shared.from(v), the receiver method is get)
+
 ok   file:tests/diag/shared_method_refusal_test.rho
+[sink-dbg] tests/diag/shared_nonstruct_test.rho:3:1: error: Shared[i32] wraps a struct reference (type-system §27-1)
+
 ok   file:tests/diag/shared_nonstruct_test.rho
+[sink-dbg] tests/diag/shared_profile_refusal_test.rho:7:11: error: the Shared wrapper rides the threads target (--target=wasm32-wasi-threads; test files mark `// concurrent: true`)
+rho: error: the wasm32-wasi profile carries no atomics: 'Shared[T]' needs the wasi-threads profile (type-system §27)
+tests/diag/shared_profile_refusal_test.rho:8:10: error: the Shared wrapper rides the threads target (--target=wasm32-wasi-threads; test files mark `// concurrent: true`)
+
 ok   file:tests/diag/shared_profile_refusal_test.rho
+[sink-dbg] tests/diag/shift_no_want_refuses_test.rho:8:18: error: integer literal 3000000000 does not fit 'i32'
+tests/diag/shift_no_want_refuses_test.rho:8:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/shift_no_want_refuses_test.rho
+[sink-dbg] tests/diag/slice_bound_float_test.rho:7:14: error: slice bound needs usize, got 'f64'
+tests/diag/slice_bound_float_test.rho:7:19: error: slice bound needs usize, got 'f64'
+
 ok   file:tests/diag/slice_bound_float_test.rho
+[sink-dbg] tests/diag/slice_bound_neg_unsigned_test.rho:11:17: error: a negated literal cannot be 'usize'
+tests/diag/slice_bound_neg_unsigned_test.rho:12:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/slice_bound_neg_unsigned_test.rho
+[sink-dbg] tests/diag/slice_bound_width_test.rho:8:14: error: slice bound needs usize, got 'i64'
+
 ok   file:tests/diag/slice_bound_width_test.rho
+[sink-dbg] tests/diag/slice_mixed_elems_test.rho:8:15: error: slice elements must share one type ('usize' vs 'i32')
+
 ok   file:tests/diag/slice_mixed_elems_test.rho
+[sink-dbg] tests/diag/spawn_weak_capture_test.rho:11:12: error: weak views are thread-affine (type-system §27-3): a spawn boundary may not capture one
+tests/diag/spawn_weak_capture_test.rho:14:3: error: no overload of 'thread_join' matches the argument types
+<prelude>:122:1: error: candidate: thread_join
+
 ok   file:tests/diag/spawn_weak_capture_test.rho
+[sink-dbg] tests/diag/static_privacy_test.rho:3:1: error: unresolved use 'util'
+
 ok   file:tests/diag/static_privacy_test.rho
+[sink-dbg] /Users/ning/Developer/play-rho/rho/build/../std/native/lib.rho:15:9: error: intrinsics.native.isa names native facts (type-system §19.2: the wasm roads never gain a machine fact — the native backends are the compiler's own lane)
+/Users/ning/Developer/play-rho/rho/build/../std/native/lib.rho:22:9: error: intrinsics.native.os names native facts (type-system §19.2: the wasm roads never gain a machine fact — the native backends are the compiler's own lane)
+/Users/ning/Developer/play-rho/rho/build/../std/native/lib.rho:29:9: error: intrinsics.native.page_size names native facts (type-system §19.2: the wasm roads never gain a machine fact — the native backends are the compiler's own lane)
+
 ok   file:tests/diag/std_native_wasm_test.rho
+[sink-dbg] tests/diag/store_lane_refusal_test.rho:12:3: error: the store through 'xs' wants 'i32', got 'usize'
+
 ok   file:tests/diag/store_lane_refusal_test.rho
+[sink-dbg] tests/diag/store_mut_binding_test.rho:9:3: error: storing through 'xs' requires a mut binding ('let mut' or a mut parameter)
+
 ok   file:tests/diag/store_mut_binding_test.rho
+[sink-dbg] tests/diag/string_index_neg_unsigned_test.rho:9:12: error: a negated literal cannot be 'usize'
+
 ok   file:tests/diag/string_index_neg_unsigned_test.rho
+[sink-dbg] tests/diag/struct_field_type_test.rho:10:18: error: field 's' is 'string' but the initializer has type 'i32'
+
 ok   file:tests/diag/struct_field_type_test.rho
+[sink-dbg] tests/diag/struct_lit_unknown_field_test.rho:9:24: error: 'P' has no field 'z'
+
 ok   file:tests/diag/struct_lit_unknown_field_test.rho
+[sink-dbg] tests/diag/trait_arg_arity_test.rho:5:3: error: the iterator shape ('fn next(mut self) -> Option[T]') is sealed to the prelude's Iterator trait and its impls
+tests/diag/trait_arg_arity_test.rho:10:1: error: impl of 'Feed' wants 1 trait argument(s), got 0
+
 ok   file:tests/diag/trait_arg_arity_test.rho
+[sink-dbg] tests/diag/trait_no_args_test.rho:10:1: error: 'Plain' takes no trait arguments
+
 ok   file:tests/diag/trait_no_args_test.rho
+[sink-dbg] tests/diag/trait_satisfaction_test.rho:14:10: error: 'Quiet' does not satisfy 'Loud' (required by the bound on 'T')
+
 ok   file:tests/diag/trait_satisfaction_test.rho
+[sink-dbg] tests/diag/tuple_comptime_test.rho:4:1: error: the initializer of 'T' is a tuple literal — a tuple literal is not a comptime value
+
 ok   file:tests/diag/tuple_comptime_test.rho
+[sink-dbg] tests/diag/tuple_exhaustive_test.rho:5:10: error: match on a tuple needs '_' or an irrefutable tuple-pattern arm
+
 ok   file:tests/diag/tuple_exhaustive_test.rho
+[sink-dbg] tests/diag/tuple_index_oob_test.rho:6:16: error: tuple index 5 is out of range for '(i32, i32)' (arity 2)
+tests/diag/tuple_index_oob_test.rho:7:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/tuple_index_oob_test.rho
+[sink-dbg] tests/diag/tuple_let_mut_head_test.rho:5:11: error: expected a binding name, found '('
+tests/diag/tuple_let_mut_head_test.rho:5:11: error: expected '=' and an initializer (let requires one), found '('
+tests/diag/tuple_let_mut_head_test.rho:5:18: error: expected ';' after let, found '='
+tests/diag/tuple_let_mut_head_test.rho:5:18: error: expected an expression, found '='
+tests/diag/tuple_let_mut_head_test.rho:5:18: error: expected '}', found '='
+tests/diag/tuple_let_mut_head_test.rho:5:18: error: expected a declaration, found '='
+tests/diag/tuple_let_mut_head_test.rho:5:20: error: expected a declaration, found '('
+tests/diag/tuple_let_mut_head_test.rho:5:21: error: expected a declaration, found 'int'
+tests/diag/tuple_let_mut_head_test.rho:5:22: error: expected a declaration, found ','
+tests/diag/tuple_let_mut_head_test.rho:5:24: error: expected a declaration, found 'int'
+tests/diag/tuple_let_mut_head_test.rho:5:25: error: expected a declaration, found ')'
+tests/diag/tuple_let_mut_head_test.rho:5:26: error: expected a declaration, found ';'
+tests/diag/tuple_let_mut_head_test.rho:6:3: error: expected a declaration, found 'return'
+tests/diag/tuple_let_mut_head_test.rho:6:10: error: expected a declaration, found 'ident'
+tests/diag/tuple_let_mut_head_test.rho:6:11: error: expected a declaration, found ';'
+tests/diag/tuple_let_mut_head_test.rho:7:1: error: expected a declaration, found '}'
+
 ok   file:tests/diag/tuple_let_mut_head_test.rho
+[sink-dbg] tests/diag/tuple_let_refutable_test.rho:5:8: error: a destructuring 'let' pattern must be irrefutable (binders, '_', or nested irrefutable tuple patterns)
+
 ok   file:tests/diag/tuple_let_refutable_test.rho
+[sink-dbg] tests/diag/tuple_mut_arm_test.rho:6:11: error: 'mut' binders live in a destructuring let, not a match arm
+
 ok   file:tests/diag/tuple_mut_arm_test.rho
+[sink-dbg] tests/diag/tuple_not_tuple_init_test.rho:5:3: error: a destructuring 'let' needs a tuple initializer, found 'i32'
+tests/diag/tuple_not_tuple_init_test.rho:6:10: error: unknown name 'a'
+
 ok   file:tests/diag/tuple_not_tuple_init_test.rho
+[sink-dbg] tests/diag/tuple_paren_type_test.rho:5:14: error: '(' never groups one type — write the type alone; a 1-tuple takes a trailing comma '(T,)'
+
 ok   file:tests/diag/tuple_paren_type_test.rho
+[sink-dbg] tests/diag/tuple_pat_arity_test.rho:5:6: error: tuple pattern has 2 element(s) but '(i32, i32, i32)' has 3
+tests/diag/tuple_pat_arity_test.rho:6:14: error: unknown name 'a'
+
 ok   file:tests/diag/tuple_pat_arity_test.rho
+[sink-dbg] tests/diag/tuple_print_slice_elem_test.rho:5:19: error: slices are never printable
+tests/diag/tuple_print_slice_elem_test.rho:5:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/tuple_print_slice_elem_test.rho
+[sink-dbg] tests/diag/tuple_proj_non_tuple_test.rho:5:10: error: a positional projection '.0' needs a tuple receiver, found 'i32'
+
 ok   file:tests/diag/tuple_proj_non_tuple_test.rho
+[sink-dbg] tests/diag/tuple_proj_oob_test.rho:6:10: error: tuple index 2 is out of range for '(i32, i32)' (arity 2)
+
 ok   file:tests/diag/tuple_proj_oob_test.rho
+[sink-dbg] tests/diag/tuple_slice_elem_eq_test.rho:7:6: error: tuple '(i32, []i32)' has a never-comparable element ('[]i32')
+tests/diag/tuple_slice_elem_eq_test.rho:7:6: error: the condition must be bool, got '<error>'
+
 ok   file:tests/diag/tuple_slice_elem_eq_test.rho
+[sink-dbg] tests/diag/tuple_unit_lit_test.rho:6:12: error: '()' never parses: the unit value has no literal and the unit type is unnameable
+
 ok   file:tests/diag/tuple_unit_lit_test.rho
+[sink-dbg] tests/diag/tuple_unit_type_test.rho:5:11: error: '()' never parses: the unit type is unnameable
+
 ok   file:tests/diag/tuple_unit_type_test.rho
+[sink-dbg] rho: error: tuple '(i32, weak[P])': weak and fn elements ride the weak-views wave
+rho: error: tuple '(i32, weak[P])': weak and fn elements ride the weak-views wave
+rho: error: tuple '(i32, weak[P])': weak and fn elements ride the weak-views wave
+rho: error: tuple '(i32, weak[P])': weak and fn elements ride the weak-views wave
+rho: error: tuple '(i32, weak[P])': weak and fn elements ride the weak-views wave
+rho: error: tuple '(i32, weak[P])': weak and fn elements ride the weak-views wave
+rho: error: tuple '(i32, weak[P])': weak and fn elements ride the weak-views wave
+
 ok   file:tests/diag/tuple_weak_elem_test.rho
+[sink-dbg] tests/diag/unit_bind_test.rho:7:3: error: unit cannot be bound
+
 ok   file:tests/diag/unit_bind_test.rho
+[sink-dbg] tests/diag/unknown_name_test.rho:4:10: error: unknown name 'nowhere'
+
 ok   file:tests/diag/unknown_name_test.rho
+[sink-dbg] tests/diag/unsafe_arity_test.rho:5:13: error: intrinsics.core.alloc takes 1 arg
+
 ok   file:tests/diag/unsafe_arity_test.rho
+[sink-dbg] tests/diag/unsafe_native_test.rho:10:13: error: intrinsics.native.isa names native facts (type-system §19.2: the wasm roads never gain a machine fact — the native backends are the compiler's own lane)
+
 ok   file:tests/diag/unsafe_native_test.rho
+[sink-dbg] tests/diag/unsafe_native_unknown_test.rho:9:13: error: unknown intrinsic 'intrinsics.native.bogus'
+
 ok   file:tests/diag/unsafe_native_unknown_test.rho
+[sink-dbg] tests/diag/unsafe_table_test.rho:6:13: error: unknown intrinsic 'intrinsics.core.nope'
+
 ok   file:tests/diag/unsafe_table_test.rho
+[sink-dbg] tests/diag/unsafe_window_test.rho:6:11: error: intrinsics are the unsafe window: wrap the call in unsafe { ... }
+
 ok   file:tests/diag/unsafe_window_test.rho
+[sink-dbg] tests/diag/usize_ceiling_test.rho:10:18: error: integer literal 4294967296 does not fit 'usize'
+
 ok   file:tests/diag/usize_ceiling_test.rho
+[sink-dbg] tests/diag/v128_arr_test.rho:5:1: error: v128 is a register value: bindings, parameters, results — never an array row (the layout wave)
+tests/diag/v128_arr_test.rho:6:3: error: unknown function 'unreachable'
+
 ok   file:tests/diag/v128_arr_test.rho
+[sink-dbg] tests/diag/v128_ffi_test.rho:5:1: error: the FFI whitelist: 'v128' never crosses the boundary (rho-internal shape)
+
 ok   file:tests/diag/v128_ffi_test.rho
+[sink-dbg] tests/diag/v128_gated_test.rho:5:11: error: intrinsics are the unsafe window: wrap the call in unsafe { ... }
+
 ok   file:tests/diag/v128_gated_test.rho
+[sink-dbg] tests/diag/v128_lane_test.rho:7:12: error: intrinsics.v128.extract_i32x4: the lane index is a literal 0..3
+
 ok   file:tests/diag/v128_lane_test.rho
+[sink-dbg] tests/diag/v128_never_test.rho:8:15: error: v128 values are never comparable (extract the lanes and compare there)
+tests/diag/v128_never_test.rho:8:15: error: the condition must be bool, got '<error>'
+
 ok   file:tests/diag/v128_never_test.rho
+[sink-dbg] tests/diag/v128_placement_test.rho:5:1: error: v128 is a register value: bindings, parameters, results — never a struct field (the layout wave)
+
 ok   file:tests/diag/v128_placement_test.rho
+[sink-dbg] tests/diag/v128_print_test.rho:8:20: error: v128 values are never printable (extract the lanes and print those)
+tests/diag/v128_print_test.rho:8:5: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/diag/v128_print_test.rho
+[sink-dbg] tests/diag/v128_slice_test.rho:5:1: error: v128 is a register value: bindings, parameters, results — never a slice element (the layout wave)
+
 ok   file:tests/diag/v128_slice_test.rho
+[sink-dbg] tests/diag/v128_tuple_test.rho:5:1: error: v128 is a register value: bindings, parameters, results — never a tuple lane (the layout wave)
+tests/diag/v128_tuple_test.rho:6:3: error: unknown function 'unreachable'
+
 ok   file:tests/diag/v128_tuple_test.rho
 ok   file:tests/diag/vec_default_impl_body_test.rho
+[sink-dbg] /Users/ning/Developer/play-rho/rho/build/../std/collections/lib.rho:212:32: error: 'P' is not printable (no visible Show impl)
+/Users/ning/Developer/play-rho/rho/build/../std/collections/lib.rho:212:19: error: no overload of 'format' matches the argument types
+<prelude>:166:1: error: candidate: format
+
 ok   file:tests/diag/vec_nonshow_test.rho
+[sink-dbg] tests/diag/weak_from_i32_test.rho:7:19: error: weak.from takes a struct reference, got 'i32'
+
 ok   file:tests/diag/weak_from_i32_test.rho
+[sink-dbg] tests/diag/weak_none_no_want_test.rho:6:20: error: weak.none needs its type from context (a weak[T] want)
+
 ok   file:tests/diag/weak_none_no_want_test.rho
+[sink-dbg] tests/diag/weak_none_wrong_want_test.rho:4:25: error: weak.none needs its type from context (a weak[T] want), got 'i32'
+
 ok   file:tests/diag/weak_none_wrong_want_test.rho
+[sink-dbg] tests/diag/weak_push_bare_test.rho:17:3: error: no overload of 'Vec.push' matches the arguments
+tests/diag/weak_push_bare_test.rho:17:3: error: no overload of 'Vec.push' matches the arguments
+
 ok   file:tests/diag/weak_push_bare_test.rho
+[sink-dbg] tests/diag/while_cond_bool_test.rho:8:9: error: the condition must be bool
+
 ok   file:tests/diag/while_cond_bool_test.rho
 ok   file:tests/eq/enum_impl_test.rho
 ok   file:tests/eq/enum_str_payload_test.rho
@@ -476,8 +1218,21 @@ ok   file:tests/modsys/method_visibility_test.rho
 ok   file:tests/modsys/pin_confirm_test.rho
 ok   file:tests/modsys/pub_use_test.rho
 ok   file:tests/modsys/qcall_generic_test.rho
+[sink-dbg] tests/modsys/shadow_payload_refuse_test.rho:17:18: error: 'Pt' has no field 'y'
+tests/modsys/shadow_payload_refuse_test.rho:17:3: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+
 ok   file:tests/modsys/shadow_payload_refuse_test.rho
+[sink-dbg] tests/modsys/shadow_prelude_refuse_test.rho:14:16: error: 'Option[i32]' is not an enum
+tests/modsys/shadow_prelude_refuse_test.rho:15:27: error: unknown name 'v'
+tests/modsys/shadow_prelude_refuse_test.rho:15:7: error: no overload of 'printf' matches the argument types
+<prelude>:101:1: error: candidate: printf
+tests/modsys/shadow_prelude_refuse_test.rho:17:17: error: 'Option[i32]' is not an enum
+tests/modsys/shadow_prelude_refuse_test.rho:13:9: error: match on a struct needs '_' or an irrefutable struct-pattern arm
+
 ok   file:tests/modsys/shadow_prelude_refuse_test.rho
+[sink-dbg] tests/modsys/shadow_store_refuse_test.rho:14:3: error: 'Pt' has no field 'y'
+
 ok   file:tests/modsys/shadow_store_refuse_test.rho
 ok   file:tests/modsys/shadow_test.rho
 ok   file:tests/modsys/trait_lane_test.rho
@@ -500,6 +1255,9 @@ ok   file:tests/print/text_kinds_test.rho
 ok   file:tests/robust/deep_nesting_test.rho
 ok   file:tests/robust/long_chain_test.rho
 ok   file:tests/robust/wide_call_test.rho
+[sink-dbg] tests/self/runner/file_expect_test.rho:7:3: error: unknown type 'Missing'
+tests/self/runner/file_expect_test.rho:7:3: error: let 'x' is annotated 'Missing' but the initializer has type 'i32'
+
 ok   file:tests/self/runner/file_expect_test.rho
 ok   file:tests/self/runner/file_ok_test.rho
 ok   file:tests/self/runner/fuel_pin_test.rho
@@ -531,6 +1289,8 @@ ok   file:tests/std/rand_os_test.rho
 ok   file:tests/std/rand_test.rho
 ok   file:tests/std/regex_test.rho
 ok   file:tests/std/sweep_test.rho
+ok   file:tests/std/text_panic_test.rho
+ok   file:tests/std/text_test.rho
 ok   file:tests/std/time_now_test.rho
 ok   file:tests/std/time_test.rho
 ok   file:tests/std/usize_counts_test.rho
@@ -550,4 +1310,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-552/552 passed
+554/554 passed

@@ -298,13 +298,27 @@ hold.
 
 ## Wave F — the user surface (std + toolchain; most rows zero boot C)
 
-- [ ] **F1 (0.4.0) — `std.text`**: split/split_once/rsplit/lines/
+- [x] **F1 (0.4.0) — `std.text`**: split/split_once/rsplit/lines/
       trim/trim_start/trim_end/replace/starts_with/ends_with/
       contains/find/join/parse_i8..parse_f64. THE SPAN LAW:
       splitters return (start, len) spans over the source — a
       splitter never allocates a substring per piece; join sizes
       once; parse never allocates. Acceptance: std suite + a
-      zero-copy assertion row on the heap-bump probe.
+      zero-copy assertion row on the heap-bump probe. LANDED
+      WHOLE: spans are plain tuples (`.0/.1`, destructurable);
+      the empty-separator law is the defined panic (split,
+      split_once, replace's empty pattern); the boolean family's
+      empty needle matches everywhere; lines clamps the trailing
+      newline's empty piece; replace is the one allocating
+      splitter and builds linearly through ByteBuf, join sizes
+      once via with_capacity; the parse family scans bytes with
+      the overflow law (a parse that cannot land answers None —
+      the i64 magnitude cap admits the negative min) and the
+      f64 exponent is bounded (±10000, the scaling loop can
+      never spin on a hostile input); the lenient float law
+      accepts ".5" and "5.". The heap-bump row pins the span
+      law live: a 300-piece split bumps by the one Vec's growth
+      (89280 total), pieces sliced on demand.
 - [x] **F2 (0.4.0) — `std.io` BUFFERED**: read_line rides a 4K
       buffered reader (the one-syscall-per-byte law dies —
       production-plan M7's own target), BufferedReader/Writer

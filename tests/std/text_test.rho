@@ -1,0 +1,285 @@
+// spec: docs/roadmap/phase-w-0-4-register.md F1 (0.4.0) — std.text's
+// span law: splitters answer (start, len) spans over the source and
+// never allocate a substring per piece (the heap-bump row pins it:
+// splitting a 1200-byte, 300-piece string bumps the allocator by
+// the ONE Vec's growth, not by 300 substrings); join sizes once;
+// the parsers scan and never allocate; the boolean/find family's
+// empty-needle law matches everywhere.
+// probe: heap
+// exit: 0
+// out: spans 0,1 2,1 4,0 5,1
+// out: trail 0,1 2,0
+// out: multi 0,1 3,1 6,1
+// out: empty-src 0,0
+// out: rev 5,1 4,0 2,1 0,1
+// out: once 0,1|2,1
+// out: once-miss none
+// out: lines 2: 0,1 2,1
+// out: lines-tail 2: 0,1 2,1
+// out: lines-empty 0
+// out: trim 2,2
+// out: trims 2,2 0,2
+// out: find 2
+// out: find-empty 0
+// out: contains 1
+// out: edges 1 1
+// out: rep aXXbXXc
+// out: rep-over ba
+// out: join a/b/c
+// out: join0 0
+// out: i8 -128 127 none
+// out: i32 2147483647 none
+// out: u8 255 none
+// out: i64-min -9223372036854775808
+// out: i64-ovf none
+// out: plus 5
+// out: f64 3.25 -150.0 0.5 0.0010000000000000002
+// out: f64-bad none
+// out: f32 2.5
+// out: piece-0 [x]1
+// out: piece-299 []0
+// out: heap: bump=89280
+use std.text;
+use std.collections.Vec;
+use std.utf8.to_text;
+fn spans_str(v: Vec[(usize, usize)]) -> string {
+  let mut out = "";
+  let mut i: usize = 0;
+  while i < v.len() {
+    let sp = v.get(i).get();
+    if i > 0 {
+      out = out + " ";
+    }
+    out = out + to_text(sp.0 as i32) + "," + to_text(sp.1 as i32);
+    i = i + 1;
+  }
+  return out;
+}
+fn main() -> i32 {
+  // the split family over spans
+  printf("spans {}\n", spans_str(text.split("a,b,,c", ",")));
+  printf("trail {}\n", spans_str(text.split("a,", ",")));
+  printf("multi {}\n", spans_str(text.split("a::b::c", "::")));
+  printf("empty-src {}\n", spans_str(text.split("", ",")));
+  printf("rev {}\n", spans_str(text.rsplit("a,b,,c", ",")));
+  match text.split_once("a,b", ",") {
+    Option.Some(pair) => {
+      let before = pair.0;
+      let after = pair.1;
+      printf("once {},{}|{},{}\n", before.0 as i32, before.1 as i32, after.0 as i32, after.1 as i32);
+    },
+    Option.None => {
+      printf("once none\n");
+    },
+  }
+  match text.split_once("ab", ",") {
+    Option.Some(pair) => {
+      printf("once-unexpected\n");
+    },
+    Option.None => {
+      printf("once-miss none\n");
+    },
+  }
+  // lines: the trailing-newline clamp
+  printf("lines {}: {}\n", text.lines("a\nb\n").len() as i32, spans_str(text.lines("a\nb\n")));
+  printf("lines-tail {}: {}\n", text.lines("a\nb").len() as i32, spans_str(text.lines("a\nb")));
+  printf("lines-empty {}\n", text.lines("").len() as i32);
+  // the trim family (spans over the source)
+  let t = text.trim("  ab  ");
+  printf("trim {},{}\n", t.0 as i32, t.1 as i32);
+  let ts = text.trim_start("  ab");
+  let te = text.trim_end("ab  ");
+  printf("trims {},{} {},{}\n", ts.0 as i32, ts.1 as i32, te.0 as i32, te.1 as i32);
+  // the boolean/find family + the empty-needle law
+  match text.find("abcbc", "cbc") {
+    Option.Some(at) => {
+      printf("find {}\n", at as i32);
+    },
+    Option.None => {
+      printf("find none\n");
+    },
+  }
+  match text.find("abc", "") {
+    Option.Some(at) => {
+      printf("find-empty {}\n", at as i32);
+    },
+    Option.None => {
+      printf("find-empty none\n");
+    },
+  }
+  printf("contains {}\n", if text.contains("abc", "b") {
+    1
+  } else {
+    0
+  });
+  printf("edges {} {}\n", if text.starts_with("abc", "ab") {
+    1
+  } else {
+    0
+  }, if text.ends_with("abc", "bc") {
+      1
+    } else {
+      0
+    });
+  // replace (the one allocating splitter) + the leftmost
+  // non-overlap law
+  printf("rep {}\n", text.replace("aXbXc", "X", "XX"));
+  printf("rep-over {}\n", text.replace("aaa", "aa", "b"));
+  // join (sized once)
+  let mut ps: Vec[string] = Vec.default();
+  ps.push("a");
+  ps.push("b");
+  ps.push("c");
+  printf("join {}\n", text.join(ps, "/"));
+  let empty: Vec[string] = Vec.default();
+  printf("join0 {}\n", len(text.join(empty, "/")) as i32);
+  // the parse family
+  match text.parse_i8("-128") {
+    Option.Some(v) => {
+      printf("i8 {} ", v as i32);
+    },
+    Option.None => {
+      printf("i8 none ");
+    },
+  }
+  match text.parse_i8("127") {
+    Option.Some(v) => {
+      printf("{} ", v as i32);
+    },
+    Option.None => {
+      printf("none ");
+    },
+  }
+  match text.parse_i8("128") {
+    Option.Some(v) => {
+      printf("{}\n", v as i32);
+    },
+    Option.None => {
+      printf("none\n");
+    },
+  }
+  match text.parse_i32("2147483647") {
+    Option.Some(v) => {
+      printf("i32 {} ", v);
+    },
+    Option.None => {
+      printf("i32 none ");
+    },
+  }
+  match text.parse_i32("2147483648") {
+    Option.Some(v) => {
+      printf("{}\n", v);
+    },
+    Option.None => {
+      printf("none\n");
+    },
+  }
+  match text.parse_u8("255") {
+    Option.Some(v) => {
+      printf("u8 {} ", v as i32);
+    },
+    Option.None => {
+      printf("u8 none ");
+    },
+  }
+  match text.parse_u8("256") {
+    Option.Some(v) => {
+      printf("{}\n", v as i32);
+    },
+    Option.None => {
+      printf("none\n");
+    },
+  }
+  match text.parse_i64("-9223372036854775808") {
+    Option.Some(v) => {
+      printf("i64-min {}\n", v);
+    },
+    Option.None => {
+      printf("i64-min none\n");
+    },
+  }
+  match text.parse_i64("99999999999999999999") {
+    Option.Some(v) => {
+      printf("i64-ovf {}\n", v);
+    },
+    Option.None => {
+      printf("i64-ovf none\n");
+    },
+  }
+  match text.parse_i32("+5") {
+    Option.Some(v) => {
+      printf("plus {}\n", v);
+    },
+    Option.None => {
+      printf("plus none\n");
+    },
+  }
+  // f64: int, frac, exp, the lenient ".5", and refusals
+  match text.parse_f64("3.25") {
+    Option.Some(v) => {
+      printf("f64 {} ", v);
+    },
+    Option.None => {
+      printf("f64 none ");
+    },
+  }
+  match text.parse_f64("-1.5e2") {
+    Option.Some(v) => {
+      printf("{} ", v);
+    },
+    Option.None => {
+      printf("none ");
+    },
+  }
+  match text.parse_f64(".5") {
+    Option.Some(v) => {
+      printf("{} ", v);
+    },
+    Option.None => {
+      printf("none ");
+    },
+  }
+  match text.parse_f64("1e-3") {
+    Option.Some(v) => {
+      printf("{}\n", v);
+    },
+    Option.None => {
+      printf("none\n");
+    },
+  }
+  match text.parse_f64("1e") {
+    Option.Some(v) => {
+      printf("f64-bad {}\n", v);
+    },
+    Option.None => {
+      printf("f64-bad none\n");
+    },
+  }
+  match text.parse_f32("2.5") {
+    Option.Some(v) => {
+      printf("f32 {}\n", v as f64);
+    },
+    Option.None => {
+      printf("f32 none\n");
+    },
+  }
+  // THE SPAN LAW, live: a 300-piece split materializes NOTHING —
+  // first and last pieces answer from the source on demand
+  let mut big = "";
+  let mut i: i32 = 0;
+  while i < 300 {
+    if i > 0 {
+      big = big + ",";
+    }
+    if i % 10 == 0 {
+      big = big + "x";
+    }
+    i = i + 1;
+  }
+  let sp = text.split(big, ",");
+  let p0 = sp.get(0).get();
+  let p299 = sp.get(299).get();
+  printf("piece-0 [{}]{}\n", big[p0.0..p0.0 + p0.1], to_text(p0.1 as i32));
+  printf("piece-299 [{}]{}\n", big[p299.0..p299.0 + p299.1], to_text(p299.1 as i32));
+  return 0;
+}

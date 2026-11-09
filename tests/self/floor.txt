@@ -84,3 +84,6 @@ tests/std/io_fdhygiene_test.rho
 # for the doubly-interpreted run: the window-crossing law is the
 # pin, 4400 bytes past the 4096 window)
 tests/std/io_buffered_test.rho
+# F1 (0.4.0): std.text rides the re-host floor — the span law's
+# rows and the heap-bump pin agree cross-road
+tests/std/text_test.rho
