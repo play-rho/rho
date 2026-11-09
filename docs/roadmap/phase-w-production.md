@@ -329,6 +329,37 @@ defect references resolve there.
       green, selftest 2321/0, suite 543/543, canary
       byte-identical, fmt fixpoint, INC_VTAG re-keyed
       (10129704096597790617)**;
+      (5a) `std.regex` — **LANDED 2026-11-10 (session 141,
+      0.4.0 item 5's first package): a Thompson-NFA regex engine
+      whole — patterns compile through a named-refusal parser
+      (the catalog: unclosed '(' / '[' , unbalanced ')', the
+      empty class, the trailing backslash, nothing-to-repeat,
+      m<=n, non-numeric bounds, the '}' miss, double quantifiers,
+      the bad escape, the empty '|' arm, the 1000-bound and
+      65536-instruction caps) into a split/jmp program over
+      byte-literal/any/class instructions, classes as 32-byte
+      bitmaps with the ASCII shorthands (\d \w \s and their
+      negations, merges inside [...] legal), anchors resolved in
+      the epsilon closure with the position context, and the
+      bounded repeats as textual re-expansion. Matching is a
+      generation-stamped thread-list simulation — LINEAR in the
+      input per start, no backtracking, no catastrophic cases;
+      find() answers LEFTMOST-LONGEST (the POSIX-lite law, pinned
+      by the a|ab row); the semantics law (byte strings, '.'
+      excluding '\n', '^'/'$' at the ends alone) is the module
+      header and the test matrix both. THE ENGINEERING LESSONS
+      the matrix probe caught, all in the compiler's own shape:
+      the quantifier scaffolding OWNS the atom's seat (a stray
+      leading copy turns '*' into '+'), the alternation's head
+      split must be the fragment's ENTRY (arm2 is unreachable
+      when arm1's first byte fails otherwise), and the anchors
+      ride the closure, never the step. The surface:
+      compile/is_match/find over a package-private Regex (§29's
+      constructor law), Match { pub start, pub end }. Witnesses:
+      suite 549/549 (the 40-case matrix, both roads), selftest
+      2321/0, the canary byte-identical, fmt fixpoint, INC_VTAG
+      re-keyed (7995414439678675798, 188 files)**; then (5b)
+      std.net and (5c) std.term ride their own windows;
       (4) `dyn`/trait objects — needs #3
       plus a **T1 revision** (T1 pins "no `call_indirect` outside the
       kernel", landed 84ebf23; §5.5 records static dispatch as an

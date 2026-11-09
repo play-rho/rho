@@ -331,3 +331,38 @@ green, selftest 2321/0, suite 543/543, the canary
 byte-identical, fmt fixpoint, INC_VTAG re-keyed
 (10129704096597790617). ITEM (3) #[repr(C)] LANDED WHOLE —
 slices 3a/3b/3c, three commits, both compilers at every seat.
+
+### Session 141 (2026-11-10, cont.): std.regex — the register's item 5 opens with the Thompson-NFA engine whole
+
+One window, one package, both roads green. THE DESIGN (the
+module header is the law): byte semantics (a UTF-8 corpus matches
+by its bytes), '.' excluding '\n', the ASCII shorthands, '^'/'$'
+at the ends alone, quantifiers as counts, and find() answering
+LEFTMOST-LONGEST — the POSIX-lite law with no capture priority
+(groups are the grouping form alone in this cut). THE COMPILER:
+a named-refusal recursive descent (twelve refusals in the catalog,
+each pinned by its own fixture row), classes as 32-byte bitmaps
+(merges inside [...] legal, negation by complement), bounded
+repeats as textual re-expansion under the 1000 bound, and the
+65536-instruction program cap. THE MATCHER: a generation-stamped
+thread-list simulation — linear in the input per start position,
+no backtracking, the classic catastrophic class structurally
+absent. THE FLIGHT'S OWN FINDS (the matrix probe earned its
+keep): the quantifier scaffolding must OWN the atom's seat — a
+stray leading copy turned '*' into '+' and '?' into a mandatory
+atom; the alternation's head split must be the fragment's ENTRY
+— with arm1's code preceding a late split, arm2 was unreachable
+whenever arm1's first byte failed; and the anchors resolve in
+the epsilon closure with the position context, never in the step
+(a step-side anchor skips the byte it never consumed). Plus the
+rho-law lessons on the way: the mut-slice parameter cascade (the
+mut-ARGUMENT spelling at every call site), the precedence of
+comparison over '&', and the store-through slice local wanting
+its mut. The surface keeps §29's constructor law (the program is
+package-private; compile/is_match/find and Match { pub start,
+pub end } are the API). Witnesses: the 40-case matrix green on
+BOTH roads (suite 549/549), selftest 2321/0, the canary
+byte-identical, fmt fixpoint on both new files, INC_VTAG
+re-keyed (7995414439678675798 — the fold's 188th file). std.net
+and std.term ride their own windows; the dyn docs-first settle
+is the register's next design row.

@@ -1,0 +1,730 @@
+// std.regex — the 0.4.0 regex seat (W.register item 5): patterns
+// compile through a named-refusal parser into a Thompson NFA
+// program, and matching is a thread-list simulation — LINEAR in
+// the input per start position, no backtracking, no catastrophic
+// cases (rho's determinism/zero-UB ethos applied to the classic
+// blow-up class).
+//
+// THE SEMANTICS LAW (pinned by tests/std/regex_test.rho):
+//   - strings are BYTE strings: patterns match bytes (a UTF-8
+//     corpus matches by its bytes; '.' can split a code point)
+//   - '.' is any byte except '\n'
+//   - classes are ASCII ranges/sets; '\d' [0-9], '\w'
+//     [0-9A-Za-z_], '\s' [ \t\n\r], the upper forms negate
+//   - '^' matches position 0 alone, '$' position len alone
+//   - find() answers LEFTMOST-LONGEST: the earliest start that
+//     can match, and among the ends that start reaches, the
+//     longest (a POSIX-lite law — no capture priority exists in
+//     this cut, groups '(...)' are the grouping form alone)
+//   - quantifiers are counts, not priorities: '*' '+' '?' and
+//     '{m,n}' explore every repetition count the NFA allows
+// The compile refusals are named; nothing compiles half-way — a
+// refused pattern answers Result.Err whole.
+use std.collections.Vec;
+// one program instruction; ISplit/IJmp targets are absolute
+// program indices
+pub enum Inst {
+  IChr(u8),
+  IAny,
+  IClass(usize),
+  ISplit(usize, usize),
+  IJmp(usize),
+  IStart,
+  IEnd,
+  IMatch,
+}
+pub struct Regex {
+  // §29: the program is package-private — the surface is the
+  // fn family below (compile/is_match/find)
+  prog: Vec[Inst],
+  // each class is a 32-byte bitmap over the 256 byte values
+  classes: Vec[[]u8],
+}
+pub struct Match {
+  pub start: usize,
+  pub end: usize,
+}
+// ---- the class bitmaps -----------------------------------------------------------------
+fn cls_set(mut bm: []u8, c: u8) {
+  bm[(c >> 3) as usize] = bm[(c >> 3) as usize] | 1u8 << (c & 7);
+}
+fn cls_has(bm: []u8, c: u8) -> bool {
+  return (bm[(c >> 3) as usize] & 1u8 << (c & 7)) != 0;
+}
+fn cls_new() -> []u8 {
+  return make([]u8, 32, 0);
+}
+fn cls_range(mut bm: []u8, lo: u8, hi: u8) {
+  let mut c = lo;
+  loop {
+    cls_set(mut bm, c);
+    if c == hi {
+      break;
+    }
+    c = c + 1;
+  }
+}
+fn cls_digit() -> []u8 {
+  let mut bm = cls_new();
+  cls_range(mut bm, 48, 57);
+  return bm;
+}
+fn cls_word() -> []u8 {
+  let mut bm = cls_new();
+  cls_range(mut bm, 48, 57);
+  cls_range(mut bm, 65, 90);
+  cls_range(mut bm, 97, 122);
+  cls_set(mut bm, 95);
+  return bm;
+}
+fn cls_space() -> []u8 {
+  let mut bm = cls_new();
+  cls_set(mut bm, 32);
+  cls_set(mut bm, 9);
+  cls_set(mut bm, 10);
+  cls_set(mut bm, 13);
+  return bm;
+}
+fn cls_neg(bm: []u8) -> []u8 {
+  let mut out = cls_new();
+  let mut i: usize = 0;
+  while i < 32 {
+    out[i] = ~bm[i];
+    i = i + 1;
+  }
+  return out;
+}
+// ---- the cursor and the compiler state -------------------------------------------------
+struct PCur {
+  p: string,
+  pos: usize,
+}
+fn pc_peek(c: PCur) -> i32 {
+  if c.pos < len(c.p) {
+    return c.p[c.pos] as i32;
+  }
+  return -1;
+}
+fn pc_at(c: PCur, k: usize) -> i32 {
+  if c.pos + k < len(c.p) {
+    return c.p[c.pos + k] as i32;
+  }
+  return -1;
+}
+fn pc_num(mut c: PCur) -> i64 {
+  let mut v: i64 = 0;
+  let mut any = false;
+  loop {
+    let k = pc_peek(c);
+    if k >= 48 && k <= 57 {
+      any = true;
+      v = v * 10 + (k - 48) as i64;
+      if v > 100000 {
+        return -1;
+      }
+      c.pos = c.pos + 1;
+    } else {
+      break;
+    }
+  }
+  if !any {
+    return -1;
+  }
+  return v;
+}
+fn chr_of(k: i32) -> string {
+  let b = make([]u8, 1, k as u8);
+  return str_from_bytes(b, 1);
+}
+fn pc_rest(c: PCur) -> string {
+  if c.pos < len(c.p) {
+    return chr_of(c.p[c.pos] as i32);
+  }
+  return "the end of the pattern";
+}
+struct Cx {
+  cur: PCur,
+  prog: Vec[Inst],
+  classes: Vec[[]u8],
+  // the atom source offset behind the cursor — quantifiers
+  // re-parse the atom's bytes from here (atoms are bracketed:
+  // one char, one escape, one class, one group)
+  dup_from: usize,
+}
+fn emit(mut cx: Cx, i: Inst) -> usize {
+  cx.prog.push(i);
+  return cx.prog.len() - 1;
+}
+fn cx_cap(cx: Cx) -> bool {
+  return cx.prog.len() > 65536;
+}
+fn cap_err() -> string {
+  return "the pattern compiles past 65536 instructions (the program cap)";
+}
+// ---- the grammar: alt := concat ('|' alt)? --------------------------------------------
+fn c_alt(mut cx: Cx) -> string {
+  if pc_peek(cx.cur) == 124 {
+    return "an empty '|' arm refuses (the pattern needs an atom before '|')";
+  }
+  // THE HEAD DISPATCH: the split emits FIRST — the alternation's
+  // entry is always pc 0 of its own fragment (the simulation
+  // enters at the fragment head; arm1's code would precede any
+  // later-emitted split and the second arm would be unreachable
+  // when arm1's first byte fails). With no '|' the dispatch
+  // degenerates to a fall-through split(sp+1, sp+1)
+  let sp = emit(mut cx, Inst.ISplit(0, 0));
+  let arm1 = cx.prog.len();
+  let e1 = c_concat(mut cx);
+  if e1 != "" {
+    return e1;
+  }
+  if pc_peek(cx.cur) != 124 {
+    if cx.prog.len() == arm1 {
+      cx.prog.pop();
+      return "";
+    }
+    cx.prog.set(sp, Inst.ISplit(sp + 1, sp + 1));
+    return "";
+  }
+  if cx.prog.len() == arm1 {
+    return "an empty '|' arm refuses (the pattern needs an atom before '|')";
+  }
+  cx.cur.pos = cx.cur.pos + 1;
+  let j1 = emit(mut cx, Inst.IJmp(0));
+  let arm2 = cx.prog.len();
+  let e2 = c_concat(mut cx);
+  if e2 != "" {
+    return e2;
+  }
+  if cx.prog.len() == arm2 {
+    return "an empty '|' arm refuses (the pattern needs an atom after '|')";
+  }
+  let e3 = c_alt(mut cx);
+  if e3 != "" {
+    return e3;
+  }
+  let after = cx.prog.len();
+  cx.prog.set(sp, Inst.ISplit(arm1, arm2));
+  cx.prog.set(j1, Inst.IJmp(after));
+  if cx_cap(cx) {
+    return cap_err();
+  }
+  return "";
+}
+// concat := repeat* (until '|', ')' or the end)
+fn c_concat(mut cx: Cx) -> string {
+  loop {
+    let k = pc_peek(cx.cur);
+    if k == -1 || k == 124 || k == 41 {
+      return "";
+    }
+    let e = c_repeat(mut cx);
+    if e != "" {
+      return e;
+    }
+  }
+  return "";
+}
+fn is_quant(k: i32) -> bool {
+  return k == 42 || k == 43 || k == 63 || k == 123;
+}
+// repeat := atom quantifier?
+fn c_repeat(mut cx: Cx) -> string {
+  let k = pc_peek(cx.cur);
+  if is_quant(k) {
+    return "nothing to repeat (the quantifier '" + chr_of(k) + "' has no operand)";
+  }
+  let mark0 = cx.prog.len();
+  let e = c_atom(mut cx);
+  if e != "" {
+    return e;
+  }
+  let q = pc_peek(cx.cur);
+  if q == -1 || !is_quant(q) {
+    return "";
+  }
+  if q == 123 {
+    return c_bounded(mut cx, mark0);
+  }
+  cx.cur.pos = cx.cur.pos + 1;
+  // THE SHAPE LAW: the scaffolding owns the atom's seat —
+  //   star:  L: split(L1, after); L1: <e>; jmp L
+  //   plus:  <e>; L: split(L1, after); L1: <e>; jmp L
+  //   opt:   split(L1, after); L1: <e>
+  // PLUS keeps the atom's first emission as the mandatory copy;
+  // STAR and OPT truncate it first (the split precedes the atom,
+  // and a stray leading copy would turn '*' into '+' and '?'
+  // into a mandatory atom — the matrix probe's own find)
+  if q == 43 {
+    let sp = emit(mut cx, Inst.ISplit(0, 0));
+    let l1 = cx.prog.len();
+    let ed2 = c_atom_dup(mut cx);
+    if ed2 != "" {
+      return ed2;
+    }
+    let j = emit(mut cx, Inst.IJmp(sp));
+    let after = cx.prog.len();
+    cx.prog.set(sp, Inst.ISplit(l1, after));
+  } else {
+    while cx.prog.len() > mark0 {
+      let _d = cx.prog.pop();
+    }
+    let sp = emit(mut cx, Inst.ISplit(0, 0));
+    let l1 = cx.prog.len();
+    let ed3 = c_atom_dup(mut cx);
+    if ed3 != "" {
+      return ed3;
+    }
+    if q == 42 {
+      let j2 = emit(mut cx, Inst.IJmp(sp));
+    }
+    let after = cx.prog.len();
+    cx.prog.set(sp, Inst.ISplit(l1, after));
+  }
+  if cx_cap(cx) {
+    return cap_err();
+  }
+  return c_repeat_q(mut cx);
+}
+// a quantifier directly behind a quantified atom refuses (the
+// 0.4.0 grammar has no double quantifiers)
+fn c_repeat_q(mut cx: Cx) -> string {
+  let k = pc_peek(cx.cur);
+  if is_quant(k) {
+    return "a quantifier may not follow a quantifier ('" + chr_of(k) + "')";
+  }
+  return "";
+}
+// '{m}', '{m,}', '{m,n}': m mandatory copies of the atom, then a
+// star tail ('{m,}') or (n-m) sequential optionals. The atom's
+// bytes re-parse per copy (dup_from carries its offset)
+fn c_bounded(mut cx: Cx, mark0: usize) -> string {
+  cx.cur.pos = cx.cur.pos + 1;
+  let m = pc_num(mut cx.cur);
+  if m < 0 {
+    return "the repeat '{m,n}' wants a number (found '" + pc_rest(cx.cur) + "')";
+  }
+  let mut n = m;
+  let mut star = false;
+  if pc_peek(cx.cur) == 44 {
+    cx.cur.pos = cx.cur.pos + 1;
+    if pc_peek(cx.cur) == 125 {
+      star = true;
+    } else {
+      let n2 = pc_num(mut cx.cur);
+      if n2 < 0 {
+        return "the repeat '{m,n}' wants a number (found '" + pc_rest(cx.cur) + "')";
+      }
+      n = n2;
+    }
+  }
+  if pc_peek(cx.cur) != 125 {
+    return "the repeat '{m,n}' wants '}' (found '" + pc_rest(cx.cur) + "')";
+  }
+  if n < m {
+    return "the repeat '{m,n}' wants m <= n";
+  }
+  if n > 1000 {
+    return "the repeat bound exceeds 1000 (the expansion cap)";
+  }
+  // skip past '}' and land the cursor after the quantifier; the
+  // scaffolding owns the atom's seat — the first emission goes
+  // (the m mandatory copies below re-parse it)
+  cx.cur.pos = cx.cur.pos + 1;
+  while cx.prog.len() > mark0 {
+    let _d2 = cx.prog.pop();
+  }
+  let mut i: i64 = 0;
+  while i < m {
+    let e = c_atom_dup(mut cx);
+    if e != "" {
+      return e;
+    }
+    i = i + 1;
+  }
+  if star {
+    let sp = emit(mut cx, Inst.ISplit(0, 0));
+    let l1 = cx.prog.len();
+    let e6 = c_atom_dup(mut cx);
+    if e6 != "" {
+      return e6;
+    }
+    let j = emit(mut cx, Inst.IJmp(sp));
+    let after = cx.prog.len();
+    cx.prog.set(sp, Inst.ISplit(l1, after));
+  } else {
+    let mut d = m;
+    let mut splits: Vec[usize] = Vec.default();
+    while d < n {
+      let sp = emit(mut cx, Inst.ISplit(0, 0));
+      splits.push(sp);
+      let e7 = c_atom_dup(mut cx);
+      if e7 != "" {
+        return e7;
+      }
+      d = d + 1;
+    }
+    let after = cx.prog.len();
+    for sp2 in splits.items() {
+      cx.prog.set(sp2, Inst.ISplit(sp2 + 1, after));
+    }
+  }
+  if cx_cap(cx) {
+    return cap_err();
+  }
+  return c_repeat_q(mut cx);
+}
+// the quantifier's atom re-parse: the cursor restores to the
+// atom's source offset, parses once, then returns to the
+// quantifier seat
+fn c_atom_dup(mut cx: Cx) -> string {
+  let from = cx.dup_from;
+  let quant_at = cx.cur.pos;
+  cx.cur.pos = from;
+  let e = c_atom(mut cx);
+  cx.cur.pos = quant_at;
+  if e != "" {
+    return e;
+  }
+  return "";
+}
+// atom := '(' alt ')' | class | escape | '.' | '^' | '$' | literal
+fn c_atom(mut cx: Cx) -> string {
+  let from = cx.cur.pos;
+  let k = pc_peek(cx.cur);
+  if k == -1 {
+    return "the pattern ended where an atom was expected";
+  }
+  if k == 40 {
+    cx.cur.pos = cx.cur.pos + 1;
+    let e = c_alt(mut cx);
+    if e != "" {
+      return e;
+    }
+    if pc_peek(cx.cur) != 41 {
+      return "unclosed '(' in the pattern";
+    }
+    cx.cur.pos = cx.cur.pos + 1;
+    cx.dup_from = from;
+    return "";
+  }
+  if k == 41 {
+    return "unbalanced ')' in the pattern";
+  }
+  if k == 91 {
+    let e = c_class(mut cx);
+    if e != "" {
+      return e;
+    }
+    cx.dup_from = from;
+    return "";
+  }
+  if k == 92 {
+    // consume the backslash; c_escape reads the escaped char
+    cx.cur.pos = cx.cur.pos + 1;
+    let e = c_escape(mut cx);
+    if e != "" {
+      return e;
+    }
+    cx.dup_from = from;
+    return "";
+  }
+  if k == 46 {
+    cx.cur.pos = cx.cur.pos + 1;
+    emit(mut cx, Inst.IAny);
+    cx.dup_from = from;
+    return "";
+  }
+  if k == 94 {
+    cx.cur.pos = cx.cur.pos + 1;
+    emit(mut cx, Inst.IStart);
+    cx.dup_from = from;
+    return "";
+  }
+  if k == 36 {
+    cx.cur.pos = cx.cur.pos + 1;
+    emit(mut cx, Inst.IEnd);
+    cx.dup_from = from;
+    return "";
+  }
+  cx.cur.pos = cx.cur.pos + 1;
+  emit(mut cx, Inst.IChr(k as u8));
+  cx.dup_from = from;
+  return "";
+}
+// class := '[' ('^')? item+ ']'; items are bytes, ranges 'a-z'
+// and the escapes (the shorthands seat their whole bitmaps)
+fn c_class(mut cx: Cx) -> string {
+  cx.cur.pos = cx.cur.pos + 1;
+  let neg = pc_peek(cx.cur) == 94;
+  if neg {
+    cx.cur.pos = cx.cur.pos + 1;
+  }
+  let mut bm = cls_new();
+  let mut any = false;
+  loop {
+    let k = pc_peek(cx.cur);
+    if k == -1 {
+      return "unclosed '[' in the class";
+    }
+    if k == 93 {
+      cx.cur.pos = cx.cur.pos + 1;
+      break;
+    }
+    if k == 92 {
+      let before_classes = cx.classes.len();
+      cx.cur.pos = cx.cur.pos + 1;
+      let e = c_escape(mut cx);
+      if e != "" {
+        return e;
+      }
+      any = true;
+      // a shorthand escape seats its bitmap; merge it in and
+      // drop the emitted instruction + class row (the class
+      // under construction folds it)
+      if cx.classes.len() > before_classes {
+        let shorth = cx.classes.get(cx.classes.len() - 1).get();
+        let mut b: i32 = 0;
+        while b < 256 {
+          if cls_has(shorth, b as u8) {
+            cls_set(mut bm, b as u8);
+          }
+          b = b + 1;
+        }
+        cx.classes.pop();
+        cx.prog.pop();
+      }
+      continue;
+    }
+    let lo = k;
+    cx.cur.pos = cx.cur.pos + 1;
+    cls_set(mut bm, k as u8);
+    any = true;
+    // a range 'lo-hi' (a '-' before ']' is a literal)
+    if pc_peek(cx.cur) == 45 && pc_at(cx.cur, 1) != 93 && pc_at(cx.cur, 1) != -1 {
+      cx.cur.pos = cx.cur.pos + 1;
+      let hi = pc_peek(cx.cur);
+      if hi == -1 {
+        return "unclosed '[' in the class";
+      }
+      cx.cur.pos = cx.cur.pos + 1;
+      if hi < lo {
+        return "the class range wants lo <= hi ('" + chr_of(lo) + "-" + chr_of(hi) + "')";
+      }
+      cls_range(mut bm, lo as u8, hi as u8);
+    }
+  }
+  if !any {
+    return "an empty class refuses ('[]')";
+  }
+  let final_bm = if neg {
+    cls_neg(bm)
+  } else {
+    bm
+  };
+  cx.classes.push(final_bm);
+  emit(mut cx, Inst.IClass(cx.classes.len() - 1));
+  return "";
+}
+// escapes: the class shorthands (own bitmaps), the controls, and
+// every non-alphanumeric byte as a literal; an escaped letter or
+// digit outside the table refuses by name
+fn c_escape(mut cx: Cx) -> string {
+  let k = pc_peek(cx.cur);
+  if k == -1 {
+    return "a trailing '\\' escapes nothing";
+  }
+  cx.cur.pos = cx.cur.pos + 1;
+  if k == 100 {
+    cx.classes.push(cls_digit());
+    emit(mut cx, Inst.IClass(cx.classes.len() - 1));
+    return "";
+  }
+  if k == 68 {
+    cx.classes.push(cls_neg(cls_digit()));
+    emit(mut cx, Inst.IClass(cx.classes.len() - 1));
+    return "";
+  }
+  if k == 119 {
+    cx.classes.push(cls_word());
+    emit(mut cx, Inst.IClass(cx.classes.len() - 1));
+    return "";
+  }
+  if k == 87 {
+    cx.classes.push(cls_neg(cls_word()));
+    emit(mut cx, Inst.IClass(cx.classes.len() - 1));
+    return "";
+  }
+  if k == 115 {
+    cx.classes.push(cls_space());
+    emit(mut cx, Inst.IClass(cx.classes.len() - 1));
+    return "";
+  }
+  if k == 83 {
+    cx.classes.push(cls_neg(cls_space()));
+    emit(mut cx, Inst.IClass(cx.classes.len() - 1));
+    return "";
+  }
+  if k == 110 {
+    emit(mut cx, Inst.IChr(10));
+    return "";
+  }
+  if k == 116 {
+    emit(mut cx, Inst.IChr(9));
+    return "";
+  }
+  if k == 114 {
+    emit(mut cx, Inst.IChr(13));
+    return "";
+  }
+  if k == 48 {
+    emit(mut cx, Inst.IChr(0));
+    return "";
+  }
+  if k >= 65 && k <= 90 || k >= 97 && k <= 122 || k >= 48 && k <= 57 {
+    return "a bad escape '\\" + chr_of(k) + "'";
+  }
+  emit(mut cx, Inst.IChr(k as u8));
+  return "";
+}
+// ---- the surface -----------------------------------------------------------------------
+pub fn compile(p: string) -> Result[Regex, string] {
+  let mut cx = Cx { cur: PCur { p: p, pos: 0 }, prog: Vec.default(), classes: Vec.default(), dup_from: 0 };
+  let e = c_alt(mut cx);
+  if e != "" {
+    return Result.Err(e);
+  }
+  if cx.cur.pos < len(p) {
+    return Result.Err("unbalanced ')' in the pattern");
+  }
+  emit(mut cx, Inst.IMatch);
+  return Result.Ok(Regex { prog: cx.prog, classes: cx.classes });
+}
+// ---- the simulation --------------------------------------------------------------------
+struct Sim {
+  re: Regex,
+  mark: Vec[u32],
+}
+// the epsilon closure of `pc` lands on `out` (a caller-owned
+// list — rho Vecs alias, the pushes share storage); `gen` is the
+// generation stamp, one per closure walk, so no pc rides a list
+// twice in one step. The ANCHORS resolve here, with the position
+// context: '^' continues at position 0 alone, '$' at len alone —
+// a frontier list holds only consuming instructions and IMatch,
+// so every step consumes exactly one byte
+fn addpc(mut sim: Sim, pc: usize, gen: u32, pos: usize, n: usize, mut out: Vec[usize]) {
+  let mut stack: Vec[usize] = Vec.default();
+  stack.push(pc);
+  while stack.len() > 0 {
+    let p = stack.get(stack.len() - 1).get();
+    stack.pop();
+    if sim.mark.get(p).get() == gen {
+      continue;
+    }
+    sim.mark.set(p, gen);
+    match sim.re.prog.get(p).get() {
+      Inst.IJmp(t) => {
+        stack.push(t);
+      },
+      Inst.ISplit(a, b) => {
+        stack.push(a);
+        stack.push(b);
+      },
+      Inst.IStart => {
+        if pos == 0 {
+          stack.push(p + 1);
+        }
+      },
+      Inst.IEnd => {
+        if pos == n {
+          stack.push(p + 1);
+        }
+      },
+      _ => {
+        out.push(p);
+      },
+    }
+  }
+}
+pub fn find(re: Regex, s: string) -> Option[Match] {
+  let n = len(s);
+  let mut sim = Sim { re: re, mark: Vec.default() };
+  let plen = sim.re.prog.len();
+  let mut i: usize = 0;
+  while i < plen {
+    sim.mark.push(0);
+    i = i + 1;
+  }
+  let mut gen: u32 = 0;
+  // the leftmost law: the earliest start that can match answers;
+  // within a start the longest end wins (threads keep running
+  // past a match)
+  let mut start: usize = 0;
+  while start <= n {
+    let mut list: Vec[usize] = Vec.default();
+    gen = gen + 1;
+    addpc(mut sim, 0, gen, start, n, mut list);
+    let mut best: i64 = -1;
+    let mut pos = start;
+    loop {
+      // record the matches the current frontier reaches
+      let mut li: usize = 0;
+      while li < list.len() {
+        match sim.re.prog.get(list.get(li).get()).get() {
+          Inst.IMatch => {
+            if pos as i64 > best {
+              best = pos as i64;
+            }
+          },
+          _ => {},
+        }
+        li = li + 1;
+      }
+      if pos >= n || list.len() == 0 {
+        break;
+      }
+      let b = s[pos];
+      gen = gen + 1;
+      let next: Vec[usize] = Vec.default();
+      let mut li2: usize = 0;
+      while li2 < list.len() {
+        let p2 = list.get(li2).get();
+        let ok: bool = match sim.re.prog.get(p2).get() {
+          Inst.IChr(c) => {
+            c == b
+          },
+          Inst.IAny => {
+            b != 10
+          },
+          Inst.IClass(ci) => {
+            cls_has(sim.re.classes.get(ci).get(), b)
+          },
+          _ => {
+            false
+          },
+        };
+        if ok {
+          addpc(mut sim, p2 + 1, gen, pos + 1, n, mut next);
+        }
+        li2 = li2 + 1;
+      }
+      list = next;
+      pos = pos + 1;
+    }
+    if best >= 0 {
+      return Option.Some(Match { start: start, end: best as usize });
+    }
+    start = start + 1;
+  }
+  return Option.None;
+}
+pub fn is_match(re: Regex, s: string) -> bool {
+  match find(re, s) {
+    Option.Some(_) => {
+      return true;
+    },
+    Option.None => {
+      return false;
+    },
+  }
+}

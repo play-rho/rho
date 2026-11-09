@@ -526,6 +526,7 @@ ok   file:tests/std/props_fs_test.rho
 ok   file:tests/std/props_test.rho
 ok   file:tests/std/rand_os_test.rho
 ok   file:tests/std/rand_test.rho
+ok   file:tests/std/regex_test.rho
 ok   file:tests/std/sweep_test.rho
 ok   file:tests/std/time_now_test.rho
 ok   file:tests/std/time_test.rho
@@ -546,4 +547,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-548/548 passed
+549/549 passed
