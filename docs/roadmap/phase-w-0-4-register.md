@@ -43,7 +43,7 @@ hold.
       §10 closing-window block rode the registration (4f90623);
       the row-side witness clause landed with this commit —
       every A–D acceptance now names both compilers and the legs.
-- [ ] **W.0.4.0b (0.4.0) — THE Map[K, V] REORDER**: spec §30's
+- [x] **W.0.4.0b (0.4.0) — THE Map[K, V] REORDER**: spec §30's
       own examples write key-first (`Map[K, (V, u32)]`,
       `MapIter[K, V] for Map[K, V]`) while std declares
       `Map[V, K: Eq, Hash]` — the law and the library have
@@ -57,8 +57,12 @@ hold.
       IS the window. Acceptance: a tree-wide grep finds the
       value-first shape only in the status log; corpus + suites
       green on both compilers; the canary re-pins once, in the
-      migration commit.
-- [ ] **W.0.4.0c (0.4.0) — THE main PROTOCOL**: today `fn main()
+      migration commit. LANDED (docs): the decision is lawed at
+      `syntax.md` §4.1's bounds grammar — the never-return comma
+      named as the cause, the key-first move and its no-alias
+      law as the register's act; C1 executes the migration under
+      A1's grammar and owns this acceptance's greps.
+- [x] **W.0.4.0c (0.4.0) — THE main PROTOCOL**: today `fn main()
       -> u8` compiles and exits 7, and `-> Result[.., string]`
       compiles while `?`-propagation exits 4 with no error line —
       the entry's return semantics were never lawed (spec names
@@ -70,7 +74,12 @@ hold.
       1; every other return type refuses at CHECK, both
       compilers, one text. Acceptance: three lang fixtures + two
       diag pins (the u8 hole itself, RED pre-fix); B3 carries the
-      implementation.
+      implementation. LANDED (docs): the protocol is lawed at
+      `module-system.md` §5 (the three legal shapes, the Err
+      print + exit 1, the check-time refusal, both compilers one
+      text); the u8 hole's own probe re-confirmed on the boot
+      interpreter (`-> u8` exits 7, riding the i32 lane); B3
+      lands the fixtures and the checkers' refusals.
 - [x] **W.0.4.0d (0.4.0) — THE SYMBOL-SPACE REGISTER**
       (`spec/syntax.md` §9, landed with this registration): one
       table, four states — `owned` (the grammar has it),

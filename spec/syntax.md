@@ -235,6 +235,17 @@ position. `[A, B: Eq]` = two parameters; `[T: Show, Eq]` = one
 parameter with two bounds; `[A: Show, B]` = one parameter with bounds
 `Show` and `B` (a checker error when `B` is not a trait).
 
+**The Map reorder rides this constraint's removal** (W.0.4.0b,
+the register's decision, lawed here): the never-return comma is
+why std's Map declares value-first today (`Map[V, K: Eq, Hash]` —
+the bounded key had to come last, phase-s §1.2's own record).
+A1's grammar lifts the constraint, and the 0.4.0 migration (C1)
+moves Map to key-first — `Map[K, V]` with `K: Eq, Hash`, the
+spelling `type-system.md` §30's own examples have carried since
+§30 landed. The whole tree migrates in one commit; the old shape
+refuses by name; there is no compat alias and no deprecation
+window — 0.4.0 is the window.
+
 - The last parameter may be variadic: `rest: T...` — a concrete
   element type, seen as `[]T` in the body. At most one per function,
   must be last; variadic functions are not first-class values.

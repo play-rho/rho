@@ -67,6 +67,18 @@ private (global state never crosses modules). `main` is reserved in
 the root module: `fn main` must exist in the entry file; a `main`
 anywhere else is an error.
 
+**main's return protocol** (W.0.4.0c, lawed 0.4.0; B3 lands the
+implementation): `fn main` returns `()` — the process exits 0 —
+or `i32` — the process exit code — or `Result[(), E]` with
+`E: Error` (B1's trait): an `Err` result prints `error: ` followed
+by the error's `{:?}` text to stderr and exits 1. Every other
+return type refuses at check, both compilers, one text — the
+u8-returning shape compiles today, riding the i32 lane, and
+exits its raw value (the probe's own witness: `-> u8` exits 7);
+that hole closes with this law. Before 0.4.0 the entry's return
+semantics were never lawed (the emitter's "main returns a
+non-i32" backstop guard retires with the law).
+
 **Fields are package-private by default; `pub` is the opt-out** —
 `field := 'pub'? ident ':' type` (`syntax.md` §struct). A bare field
 is touchable (read, write, literal naming, pattern binding) only
