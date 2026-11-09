@@ -243,11 +243,18 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                 }
               };
               {
-                for inst in ck.ginsts.items() {
+                // THE GROWTH LAW (the wave's seventh cut broke the
+                // wasm twin and the re-host leg died at irgen): the
+                // registry grows while a clone's body lowers, so
+                // the walk is INDEX-BASED, never a snapshot
+                let mut ii: usize = 0;
+                while ii < ck.ginsts.len() {
+                  let inst = ck.ginsts.get(ii).get();
                   let le3 = lower_into_native_d(mut funcs, ck, mut ls, es, inst.home, inst.clone, inst.clone.name, dbg, mut nlp, mut nlv, mut fmarks);
                   if le3 != "" {
                     return Result.Err(le3);
                   }
+                  ii = ii + 1;
                 }
               };
               // F4: the callee signature table — a float const

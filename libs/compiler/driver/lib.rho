@@ -793,12 +793,20 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               };
               // the generic instances (H1.20): first-use order; the
               // list can grow while a clone's body lowers (nested
-              // instantiations), so the walk is index-based
-              for inst in ck.ginsts.items() {
+              // instantiations), so the walk is INDEX-BASED — a
+              // for-in over items() snapshots the Vec and drops
+              // every clone minted mid-walk (the wave's seventh
+              // cut broke this law and the nested-instantiation
+              // callers died at irgen 'unknown callee'; the re-host
+              // leg's standing red, session 140's find)
+              let mut ii: usize = 0;
+              while ii < ck.ginsts.len() {
+                let inst = ck.ginsts.get(ii).get();
                 let le3 = lower_into(mut funcs, ck, mut ls, es, inst.home, inst.clone, inst.clone.name, threads);
                 if le3 != "" {
                   return Result.Err(le3);
                 }
+                ii = ii + 1;
               }
               // the test wrappers (H1.22): each block lowers as a
               // unit fn under a '$'-unique name and exports as
