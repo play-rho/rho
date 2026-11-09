@@ -132,6 +132,24 @@ own method declarations anchor them (§15, §16). An impl of such a
 prelude trait targeting a builtin is an error: the operators and
 format routing never consult it (a dead door the law closes).
 
+**Supertraits** (A1, 0.4.0). A trait declaration may carry
+supers — `trait Ord: Eq` — and the declaration is law in three
+seats, all checked at declarations, both compilers, one text:
+
+- **The impl gate.** `impl Sub for X` requires an impl of every
+  declared super of Sub for X **in the same module** (transitively
+  — the whole acyclic super set). §15's single pinned edge
+  (Ord requires Eq) becomes the prelude's own
+  `trait Ord: Eq` declaration under this general law.
+- **The bound closure.** A type parameter bounded by Sub carries
+  every super's bound: `T: Ord` satisfies an `Eq` demand at §8's
+  transitive check. The closure walks the declared super set; a
+  cyclic set refuses at the trait's own declaration, so the walk
+  always terminates.
+- **Nullary supers only.** A supertrait with type parameters
+  refuses by name (`syntax.md` §4.2) — the parameterized seat is
+  future work, lawed shut so no window opens it by accident.
+
 ## 5. Function overloading — exact match unique
 
 Several functions may share one name. A call resolves by **exact
@@ -175,12 +193,15 @@ item; the brace sugar and collision law live in `module-system.md`
 
 Generic functions and types may carry bounds: `fn show[T: Show](x: T)`.
 At every instantiation the bound is verified: the type argument must
-satisfy the trait (§4). Bounds stack (`[T: Show, Eq]`); a struct's
+satisfy the trait (§4). Bounds stack (`[T: Show, Eq]` — inside the
+bracket after a `:`, or beside the signature in a `where` clause,
+`syntax.md` §4.1 — the two spellings are one seat); a struct's
 bounds are checked at each instantiation site. Calls through a bound
 dispatch statically to the satisfying method for that instantiation
 (bounds dispatch is always static). A bound licenses exactly its own
-trait's operators (§15); builtins satisfy the operator-trait bounds
-natively (§4).
+trait's operators (§15) **and every supertrait's** (§4's bound
+closure — `T: Ord` licenses `==` through `Eq`); builtins satisfy
+the operator-trait bounds natively (§4).
 
 ## 9. References non-null; `?T` is Option sugar; weak
 
@@ -355,9 +376,9 @@ mutate its copy.
 Three prelude traits anchor the comparison and hash laws:
 
 ```
-trait Eq   { fn eq(self, other: Self) -> bool }
-trait Ord  { fn lt(self, other: Self) -> bool }
-trait Hash { fn hash(self) -> u64 }
+trait Eq    { fn eq(self, other: Self) -> bool }
+trait Ord : Eq { fn lt(self, other: Self) -> bool }
+trait Hash  { fn hash(self) -> u64 }
 ```
 
 **Self** is reserved: inside a trait declaration it names the type
@@ -392,10 +413,13 @@ pinned rules, all checked at declaration:
   declaration. As a result `a == b`, `a.eq(b)`, and bound dispatch
   all name the same function — there is no second `eq` they could
   diverge to.
-- **Ord requires Eq.** `impl Ord for T` requires `impl Eq for T`
-  in the same module: the derived orderings (below) are sound only
-  when `lt` and `eq` agree. The language pins this single edge
-  rather than growing a supertrait mechanism.
+- **Ord requires Eq — declared, not pinned.** `impl Ord for T`
+  requires `impl Eq for T` in the same module: the derived
+  orderings (below) are sound only when `lt` and `eq` agree.
+  0.1.0 pinned this single edge instead of growing a supertrait
+  mechanism; 0.4.0 (A1) grew the mechanism — the prelude now
+  declares `trait Ord: Eq` and §4's supertrait law carries the
+  requirement (the impl gate and the bound closure alike).
 
 ### The contract
 

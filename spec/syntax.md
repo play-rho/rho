@@ -32,14 +32,20 @@ license.
 ident := [a-zA-Z_][a-zA-Z0-9_]*
 ```
 
-Reserved words (final for 0.1.0):
+Reserved words:
 
 ```
 fn let mut const static extern struct enum trait impl for dyn test
-use pub as if else while loop match return defer break continue
-panic make null true false Self weak
-i8 i16 i32 i64 u8 u16 u32 u64 usize f32 f64 bool string
+use pub as type where if else while loop match return defer become
+break continue panic make null true false Self weak
+i8 i16 i32 i64 u8 u16 u32 u64 usize f32 f64 bool string v128
 ```
+
+(The list was final for 0.1.0; the 0.2.x–0.4.0 windows added
+`type` (§30's seats), `become` (the guaranteed tail call),
+`v128` (§19.1), and `where` (A1 below) — each at its own
+breaking or additive window, each still closed: no identifier
+may spell any of them.)
 
 - `null` is reserved **and removed**: it never parses (references
   are non-null; absence is `?T`).
@@ -217,7 +223,9 @@ decl := fndecl | struct | enum | trait | impl | const | static
 ### 4.1 Functions
 
 ```
-fndecl   := 'fn' name generics? '(' params ')' ['->' type] block
+fndecl   := 'fn' name generics? '(' params ')' ['->' type] wherecl? block
+wherecl  := 'where' witem (',' witem)*
+witem    := ident ':' bound (',' bound)*
 generics := '[' gparam (',' gparam)* ']'
 gparam   := ident [':' bound (',' bound)*]
 bound    := ident
@@ -228,16 +236,47 @@ param    := 'mut'? ident ':' type '...'?
 (No trailing comma in parameter lists; struct fields, enum variants,
 variant payload type lists, and trait member lists may carry one.)
 
-**Bounds grammar**: once a `:` introduces a bound list inside the
-generics bracket, every comma-separated identifier up to `]` is a
-bound of that parameter — a comma never returns to parameter
-position. `[A, B: Eq]` = two parameters; `[T: Show, Eq]` = one
-parameter with two bounds; `[A: Show, B]` = one parameter with bounds
-`Show` and `B` (a checker error when `B` is not a trait).
+**Bounds grammar** (A1, 0.4.0 — the never-return comma law
+retired): inside the generics bracket, a `:` opens a bound list
+that the **trait table splits** at the declaration's
+registration — the bound list runs while its names resolve to
+traits in scope at the declaring module; from the first name
+that is not a trait, that name and every name after it are
+generic parameters of the declaration, appended in source
+order. `[A, B: Eq]` = two parameters; `[T: Show, Eq]` = one
+parameter with two bounds; `[K: Eq, Hash, V]` = `K` with bounds
+`Eq` and `Hash`, then a second parameter `V`; `[A: Show, B]` =
+`A` bounded by `Show` and `B` a second parameter — the 0.1.0
+reading (one parameter, bounds `Show` and `B`, a checker error
+when `B` is not a trait) is retired by this window. A
+misspelled bound name therefore lands as a fresh parameter and
+surfaces where the declaration is used (the call site's
+inference cannot bind it), not as a not-a-trait error — the
+price of the comma's return. The split consults the same
+resolution as every other name (the declaring module's scope
+and its imports); both compilers split identically, and the
+parity legs pin it.
 
-**The Map reorder rides this constraint's removal** (W.0.4.0b,
-the register's decision, lawed here): the never-return comma is
-why std's Map declares value-first today (`Map[V, K: Eq, Hash]` —
+**The `where` clause** (A1): `fn f[T, U](x: T) -> U where T:
+Eq, Hash, U: Show { .. }` — the bounds ride beside the
+signature instead of inside the bracket. Inside the list, a
+comma followed by `ident ':'` begins the next item; a comma
+followed by a bare identifier continues the current item's
+bound list (deterministic in one lookahead — every item carries
+its own `:`). The clause is **sugar into the bracket's own
+seats**: at the declaration's check each item's bounds append
+to the named parameter's bound list, after the split above has
+run, and the item's name must be a parameter of the same
+declaration — a where clause naming anything else refuses at
+check, both compilers, one text. fmt prints the clause back
+(the authored form is preserved; the fixpoint law is untouched),
+and the AST dump carries it as its own seat. The clause seats
+on `fndecl` alone this window — a where on a struct, enum,
+trait, or impl head is a parse refusal.
+
+**The Map reorder rides this grammar** (W.0.4.0b, the
+register's decision, lawed here): the never-return comma was
+why std's Map declared value-first (`Map[V, K: Eq, Hash]` —
 the bounded key had to come last, phase-s §1.2's own record).
 A1's grammar lifts the constraint, and the 0.4.0 migration (C1)
 moves Map to key-first — `Map[K, V]` with `K: Eq, Hash`, the
@@ -286,7 +325,8 @@ fields  := field (',' field)* ','?
 field   := 'pub'? ident ':' type
 enum    := 'enum' name generics? '{' variants '}'
 variant := name | name '(' types ')' | name '{' fields '}'
-trait    := 'trait' name '{' sigs '}'
+trait    := 'trait' name generics? supers? '{' sigs '}'
+supers   := ':' ident (',' ident)*
 sigs     := member (',' member)* ','?
 member   := sig | fndecl
 sig      := 'fn' name '(' params ')' ['->' type]
@@ -306,6 +346,14 @@ impltype := ident ['[' ident (',' ident)* ']']
   trait declarations of this shape and declare no defaults. Trait
   type parameters are future work; `Self` is a trait's only
   parameter.
+- **Supertraits** (A1, 0.4.0): `trait Ord: Eq { .. }` — the
+  declared supers sit between the (optional) generics and the
+  body. Each super must resolve to a **nullary** trait (a
+  supertrait carrying type parameters refuses by name — the
+  parameterized-supertrait seat is future work), and the
+  supertrait set must be acyclic — a cycle refuses at the
+  trait's declaration, both compilers, one text. The
+  satisfaction law is `type-system.md` §4's own.
 - An impl block must provide **every** signature of the trait that
   lacks a default body, checked at declaration; a (trait, type)
   pair is the unit of satisfaction and has exactly one impl block
