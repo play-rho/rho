@@ -332,6 +332,27 @@ void ck_check_trait_decl(Ck *c, Node *tr) {
         // back a for-in — the desugar resolves the prelude's trait
         iterator_seal_check(c, tr, m);
     }
+    // W.0.4.0 §30.1 (2b): the seat's name shares the trait's member
+    // namespace — a seat colliding with a method, or a seat
+    // declared twice, refuses at the declaration
+    for (usize i = 0; i < ALEN(tr->u.trait_.members); i++) {
+        Node *s1 = tr->u.trait_.members[i];
+        if (s1->kind != ND_TYPE_SEAT) continue;
+        for (usize j = 0; j < ALEN(tr->u.trait_.members); j++) {
+            if (j == i) continue;
+            Node *s2 = tr->u.trait_.members[j];
+            if (!sym_eq(s2->u.fn.name, s1->u.fn.name)) continue;
+            if (s2->kind != ND_TYPE_SEAT) {
+                diag_err(s1->span, "the seat '%s' collides with a "
+                         "method of the trait", sym_str(s1->u.fn.name));
+                c->ok = false;
+            } else if (j > i) {
+                diag_err(s2->span, "the seat '%s' is declared twice "
+                         "in the trait", sym_str(s2->u.fn.name));
+                c->ok = false;
+            }
+        }
+    }
 }
 
 // ---- impl declaration checking --------------------------------------------------------
@@ -393,6 +414,58 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
                  sym_str(tsegs[ALEN(tsegs) - 1]));
         c->ok = false;
         return;
+    }
+    // W.0.4.0 §30.2 (2b): the impl pins every declared seat
+    // exactly once — a pin naming a seat the trait does not
+    // declare, a doubly-pinned seat, an unpinned seat, and an
+    // unresolved name in a pin are declaration errors naming the
+    // seat. The pin's right side walks as an annotation over the
+    // impl's visible names (its own generics, Self)
+    for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
+        Node *pin = im->u.impl_.methods[k];
+        if (pin->kind != ND_TYPE_SEAT) continue;
+        bool declared = false;
+        for (usize i = 0; i < ALEN(trait->u.trait_.members); i++)
+            if (trait->u.trait_.members[i]->kind == ND_TYPE_SEAT
+                && sym_eq(trait->u.trait_.members[i]->u.fn.name,
+                          pin->u.fn.name))
+                declared = true;
+        if (!declared) {
+            diag_err(pin->span, "the trait '%s' declares no seat '%s'",
+                     sym_str(tsegs[ALEN(tsegs) - 1]),
+                     sym_str(pin->u.fn.name));
+            c->ok = false;
+            continue;
+        }
+        bool dbl = false;
+        for (usize j = 0; j < k; j++)
+            if (im->u.impl_.methods[j]->kind == ND_TYPE_SEAT
+                && sym_eq(im->u.impl_.methods[j]->u.fn.name,
+                          pin->u.fn.name))
+                dbl = true;
+        if (dbl) {
+            diag_err(pin->span, "the seat '%s' is pinned twice in "
+                     "this impl", sym_str(pin->u.fn.name));
+            c->ok = false;
+            continue;
+        }
+        ck_walk_pin_annotation(c, pin, im->u.impl_.gparams);
+    }
+    for (usize i = 0; i < ALEN(trait->u.trait_.members); i++) {
+        Node *seat = trait->u.trait_.members[i];
+        if (seat->kind != ND_TYPE_SEAT) continue;
+        bool pinned = false;
+        for (usize k = 0; k < ALEN(im->u.impl_.methods); k++)
+            if (im->u.impl_.methods[k]->kind == ND_TYPE_SEAT
+                && sym_eq(im->u.impl_.methods[k]->u.fn.name,
+                          seat->u.fn.name))
+                pinned = true;
+        if (!pinned) {
+            diag_err(im->span, "the impl does not pin the seat '%s' "
+                     "(required by the trait)",
+                     sym_str(seat->u.fn.name));
+            c->ok = false;
+        }
     }
     // resolve the target
     Sym target = im->u.impl_.target;

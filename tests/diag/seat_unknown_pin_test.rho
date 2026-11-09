@@ -1,0 +1,16 @@
+// spec: type-system §30.2 (2b) — a pin names a seat the trait
+// declares; an unknown-seat pin refuses naming the seat
+// expect: the trait 'P' declares no seat 'Stuff'
+trait P {
+  type Item,
+}
+struct S {
+  n: i32,
+}
+impl P for S {
+  type Stuff = i32;
+  type Item = i32;
+}
+fn main() -> i32 {
+  return 0;
+}

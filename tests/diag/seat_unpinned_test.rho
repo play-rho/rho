@@ -1,0 +1,19 @@
+// spec: type-system §30.2 (2b) — a satisfying impl pins every
+// declared seat exactly once; an unpinned seat is a declaration
+// error naming the seat
+// expect: the impl does not pin the seat 'Item'
+trait P {
+  type Item,
+  fn take(mut self) -> i32,
+}
+struct S {
+  n: i32,
+}
+impl P for S {
+  fn take(mut self) -> i32 {
+    return self.n;
+  }
+}
+fn main() -> i32 {
+  return 0;
+}

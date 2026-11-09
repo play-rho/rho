@@ -797,6 +797,10 @@ bool module_visible(Ck *c, Module *m) {
 // context's own type variables included); Self is legal only in
 // trait/impl contexts.
 static GParam *g_tvars_for;   // the decl's own generic parameters
+// W.0.4.0 §30.2 (2b): the seat whose pin is being walked — the
+// unknown-name refusal names the seat (a pin's right side is
+// checked as an annotation over the impl's visible names)
+static Sym g_seat_pin;
 
 static bool is_tvar(Sym name) {
     for (usize i = 0; i < ALEN(g_tvars_for); i++)
@@ -821,7 +825,12 @@ static void check_annotation(Ck *c, Node *at, Ty *t) {
         }
         TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
         if (!ts) {
-            diag_err(at->span, "unknown type '%s'", ty_fmt(t));
+            if (g_seat_pin.id)   // 2b: the pin's refusal names its seat
+                diag_err(at->span, "the pin of seat '%s' names the "
+                         "unknown type '%s'", sym_str(g_seat_pin),
+                         ty_fmt(t));
+            else
+                diag_err(at->span, "unknown type '%s'", ty_fmt(t));
             c->ok = false;
             return;
         }
@@ -950,6 +959,23 @@ static void check_annotation(Ck *c, Node *at, Ty *t) {
             c->ok = false;
         }
     }
+}
+
+// W.0.4.0 §30.2 (2b): validate a seat pin's type expression as an
+// ordinary annotation — the impl's own generics are the tvar
+// context, Self is legal (it is the impl's target), and the
+// unknown-name refusal names the seat
+void ck_walk_pin_annotation(Ck *c, Node *pin, GParam *gps) {
+    Sym saved_seat = g_seat_pin;
+    GParam *saved_gps = g_tvars_for;
+    bool saved_self = c->in_decl_self;
+    g_seat_pin = pin->u.fn.name;
+    g_tvars_for = gps;
+    c->in_decl_self = true;
+    check_annotation(c, pin, pin->u.fn.ret);
+    g_seat_pin = saved_seat;
+    g_tvars_for = saved_gps;
+    c->in_decl_self = saved_self;
 }
 
 // Walk every declared type annotation in the module.

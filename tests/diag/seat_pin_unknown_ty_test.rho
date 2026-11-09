@@ -1,0 +1,16 @@
+// spec: type-system §30.2 (2b) — the pin's right side is a type
+// expression over names visible at the impl; an unresolved name
+// in a pin refuses naming the seat
+// expect: the pin of seat 'Item' names the unknown type
+trait P {
+  type Item,
+}
+struct S {
+  n: i32,
+}
+impl P for S {
+  type Item = Q;
+}
+fn main() -> i32 {
+  return 0;
+}

@@ -453,7 +453,84 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
         bail(mut ck, "'" + tn + "' takes no trait arguments");
         return;
       }
+      // W.0.4.0 §30.2 (2b): the impl pins every declared seat
+      // exactly once — a pin naming a seat the trait does not
+      // declare, a doubly-pinned seat, an unpinned seat, and an
+      // unresolved name in a pin are declaration errors naming
+      // the seat (the pin's right side walks as an annotation
+      // over the impl's visible names: its own generics, Self)
+      {
+        let mut k: usize = 0;
+        while k < d.methods.len() {
+          let pin = d.methods.get(k).get();
+          if pin.kind != NodeKind.TypeSeat {
+            k = k + 1;
+            continue;
+          }
+          let mut declared = false;
+          for sm in ts.decl.members.items() {
+            if sm.kind == NodeKind.TypeSeat && sm.name == pin.name {
+              declared = true;
+            }
+          }
+          if !declared {
+            bail(mut ck, "the trait '" + tn + "' declares no seat '" + pin.name + "'");
+            return;
+          }
+          let mut dbl = false;
+          let mut j: usize = 0;
+          while j < k {
+            let other = d.methods.get(j).get();
+            if other.kind == NodeKind.TypeSeat && other.name == pin.name {
+              dbl = true;
+            }
+            j = j + 1;
+          }
+          if dbl {
+            bail(mut ck, "the seat '" + pin.name + "' is pinned twice in this impl");
+            return;
+          }
+          // the pin's type expression resolves under the impl's
+          // own generics (the receiver's Self law rides the
+          // methods' own walk below)
+          let saved_gps5 = ck.cur_gps;
+          ck.cur_gps = Vec.default();
+          for gp5 in d.gparams.items() {
+            ck.cur_gps.push(gp5);
+          }
+          match pin.ty_ann {
+            Option.Some(pt5) => {
+              ty_validate_pin(mut ck, pt5, pin.name);
+            },
+            Option.None => {},
+          }
+          ck.cur_gps = saved_gps5;
+          k = k + 1;
+        }
+        for sm2 in ts.decl.members.items() {
+          if sm2.kind != NodeKind.TypeSeat {
+            continue;
+          }
+          let mut pinned = false;
+          let mut j2: usize = 0;
+          while j2 < d.methods.len() {
+            let other2 = d.methods.get(j2).get();
+            if other2.kind == NodeKind.TypeSeat && other2.name == sm2.name {
+              pinned = true;
+            }
+            j2 = j2 + 1;
+          }
+          if !pinned {
+            bail(mut ck, "the impl does not pin the seat '" + sm2.name + "' (required by the trait)");
+            return;
+          }
+        }
+      };
       for mem in ts.decl.members.items() {
+        // 2b: a seat's provision is the pin block above
+        if mem.kind == NodeKind.TypeSeat {
+          continue;
+        }
         let mut found = false;
         let mut j: usize = 0;
         while j < d.methods.len() {
@@ -576,6 +653,10 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
     let mut k: usize = 0;
     while k < d.methods.len() {
       let mut f = d.methods.get(k).get();
+      if f.kind == NodeKind.TypeSeat {
+        k = k + 1;
+        continue;
+      }
       if f.gparams.len() > 0 {
         k = k + 1;
         continue;
@@ -592,10 +673,16 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       k = k + 1;
     }
   }
-  // the methods themselves check as fns
+  // the methods themselves check as fns (2b: a pin is not a fn —
+  // its walk is the pin block above, and it never rides the
+  // Self-subst or the check-cache pin rows)
   let mut k2: usize = 0;
   while k2 < d.methods.len() {
     let mut mf = d.methods.get(k2).get();
+    if mf.kind == NodeKind.TypeSeat {
+      k2 = k2 + 1;
+      continue;
+    }
     // §25 pin-the-node: Self in a declared signature substitutes
     // onto the NODE (params and ret — boot's law; raw Self never
     // escapes the impl to call sites or the lowering)
@@ -674,6 +761,7 @@ use decls.check_enum_cycles;
 use decls.ffi_seat;
 use audit.check_graph;
 use audit.ty_validate;
+use audit.ty_validate_pin;
 use audit.find_drop_clone;
 use audit.tail_set_walk;
 use build.build_ginst_clone;

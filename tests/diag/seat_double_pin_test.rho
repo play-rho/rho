@@ -1,0 +1,16 @@
+// spec: type-system §30.2 (2b) — one pin per (trait, type, seat):
+// a doubly-pinned seat refuses naming the seat
+// expect: the seat 'Item' is pinned twice
+trait P {
+  type Item,
+}
+struct S {
+  n: i32,
+}
+impl P for S {
+  type Item = i32;
+  type Item = string;
+}
+fn main() -> i32 {
+  return 0;
+}

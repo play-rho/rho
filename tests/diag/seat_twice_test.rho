@@ -1,0 +1,10 @@
+// spec: type-system §30.1 (2b) — a seat is declared once; a
+// second declaration of the same seat refuses at the trait
+// expect: the seat 'Item' is declared twice
+trait P {
+  type Item,
+  type Item,
+}
+fn main() -> i32 {
+  return 0;
+}

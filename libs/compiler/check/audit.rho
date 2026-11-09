@@ -38,8 +38,13 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
   }
 }
 // an annotation's named aggregates must resolve (App names; the
-// generic args ride the same check)
+// generic args ride the same check). W.0.4.0 §30.2 (2b): the
+// PIN_SEAT thread names the seat in the unknown-type refusal — a
+// seat pin's right side walks the same laws with the seat named
 pub fn ty_validate(mut ck: Ck, t: Ty) {
+  ty_validate_pin(mut ck, t, "");
+}
+pub fn ty_validate_pin(mut ck: Ck, t: Ty, pin_seat: string) {
   match t {
     Ty.App(name, args, _) => {
       let hit = if ck.emit_ladder {
@@ -68,12 +73,16 @@ pub fn ty_validate(mut ck: Ck, t: Ty) {
             gi = gi + 1;
           }
           if !isgp {
-            bail(mut ck, "unknown type '" + name + "'");
+            if pin_seat != "" {
+              bail(mut ck, "the pin of seat '" + pin_seat + "' names the unknown type '" + name + "'");
+            } else {
+              bail(mut ck, "unknown type '" + name + "'");
+            }
           }
         },
       }
       for i in 0..len(args) {
-        ty_validate(mut ck, args[i]);
+        ty_validate_pin(mut ck, args[i], pin_seat);
       }
     },
     Ty.Slice(els) => {
@@ -85,7 +94,7 @@ pub fn ty_validate(mut ck: Ck, t: Ty) {
           },
           _ => {},
         }
-        ty_validate(mut ck, els[0]);
+        ty_validate_pin(mut ck, els[0], pin_seat);
       }
     },
     Ty.Tuple(tels) => {
@@ -120,18 +129,18 @@ pub fn ty_validate(mut ck: Ck, t: Ty) {
         if n > 128 {
           bail(mut ck, "array '" + render(t) + "' exceeds the inline cap (N x element width <= 512 bytes and lanes <= 128); a heap buffer (make, slices) is the large path");
         }
-        ty_validate(mut ck, aels[0]);
+        ty_validate_pin(mut ck, aels[0], pin_seat);
       }
     },
     Ty.Weak(els) => {
       if len(els) > 0 {
-        ty_validate(mut ck, els[0]);
+        ty_validate_pin(mut ck, els[0], pin_seat);
       }
     },
     Ty.Shared(sels) => {
       // W.0.2.3h §27-1: Shared wraps a struct reference
       if len(sels) > 0 {
-        ty_validate(mut ck, sels[0]);
+        ty_validate_pin(mut ck, sels[0], pin_seat);
         let el = sels[0];
         let mut ref = false;
         match el {
@@ -153,7 +162,7 @@ pub fn ty_validate(mut ck: Ck, t: Ty) {
     Ty.Atomic(aels) => {
       // W.0.2.3h §27-2: the slot holds one integer or bool
       if len(aels) > 0 {
-        ty_validate(mut ck, aels[0]);
+        ty_validate_pin(mut ck, aels[0], pin_seat);
         let el2 = aels[0];
         let scalar = match el2 {
           Ty.Bool => true,

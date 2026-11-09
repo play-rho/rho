@@ -146,7 +146,19 @@ defect references resolve there.
       fingerprint stays seat-blind in 2a by construction (seats
       are observable to nothing — 2b grows the fingerprint when
       pins begin to refuse)**; (2b) the trait tables + pin
-      checking (unpinned/doubly-pinned/unresolved-name refusals);
+      checking (unpinned/doubly-pinned/unresolved-name refusals)
+      — **LANDED 2026-11-10 (session 140): six identical
+      refusals on both roads (unknown-seat pin, doubly-pinned,
+      unpinned, unresolved-name-in-pin naming the seat, seat/
+      method collision, seat declared twice), the pin's right
+      side walking as a full annotation under the impl's own
+      generics with Self legal; the check-cache interface
+      fingerprint grows seat rows (pub traits) and pin rows
+      (name + pinned type) — a trait gaining a seat or an impl's
+      pin changing re-keys dependents, so the refusals hold on a
+      warm cache; the self impl-decl walk now skips pins at the
+      fn-check, graft, and receiver-stamp passes (a pin never
+      rides the Self-subst or the cache rows)**;
       (2c) the projection type + its symbolic Eq + the clone-mint
       substitution at instantiation; (2d) the Iterator re-shape +
       std/prelude migration + the named diagnostic; (2e) the

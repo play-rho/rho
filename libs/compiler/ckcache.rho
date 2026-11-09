@@ -215,7 +215,11 @@ pub fn src_digest(path: string) -> Result[u64, string] {
 // and consts are pub-only per the law; statics are module-private
 // and never ride. A pub const whose bare name an earlier module
 // or the prelude seed already seated carries the SEATED value —
-// the reading every consumer's fold observes.
+// the reading every consumer's fold observes. W.0.4.0 §30 (2b):
+// a trait's declared SEATS and an impl's PINS ride too — a trait
+// gaining a seat (or an impl's pin changing) re-keys every
+// dependent record, exactly as a signature change would (the
+// unpinned/double-pin refusals are cross-interface facts).
 pub fn iface_digest(ck: Ck, m: Module) -> u64 {
   let mut h = r_init();
   h = r_f(h, m.path);
@@ -285,6 +289,12 @@ pub fn iface_digest(ck: Ck, m: Module) -> u64 {
                 h = r_f(h, "def0");
               },
             }
+          } else {
+            // W.0.4.0 §30 (2b): the declared seat rows
+            if mm.kind == NodeKind.TypeSeat {
+              h = r_f(h, "seat");
+              h = r_f(h, mm.name);
+            }
           }
         }
         h = r_e(h);
@@ -314,13 +324,28 @@ pub fn iface_digest(ck: Ck, m: Module) -> u64 {
       } else {
         h = r_f(h, "d0");
       }
-      // the provided-method NAME SET, decl order (deterministic)
+      // the provided-method NAME SET, decl order (deterministic);
+      // W.0.4.0 §30 (2b): the pin rows ride beside it — a pin's
+      // name and pinned type are interface surface
       for mm2 in d.methods.items() {
-        match mm2.body {
-          Option.Some(_) => {
-            h = r_f(h, mm2.name);
-          },
-          Option.None => {},
+        if mm2.kind == NodeKind.TypeSeat {
+          h = r_f(h, "pin");
+          h = r_f(h, mm2.name);
+          match mm2.ty_ann {
+            Option.Some(pt6) => {
+              h = r_f(h, ty_text(Option.Some(pt6)));
+            },
+            Option.None => {
+              h = r_f(h, "?");
+            },
+          }
+        } else {
+          match mm2.body {
+            Option.Some(_) => {
+              h = r_f(h, mm2.name);
+            },
+            Option.None => {},
+          }
         }
       }
       h = r_e(h);

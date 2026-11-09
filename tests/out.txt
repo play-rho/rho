@@ -212,9 +212,15 @@ ok   file:tests/diag/rebind_test.rho
 ok   file:tests/diag/return_needs_value_test.rho
 ok   file:tests/diag/return_type_refusal_test.rho
 ok   file:tests/diag/same_type_law_test.rho
+ok   file:tests/diag/seat_double_pin_test.rho
+ok   file:tests/diag/seat_method_collision_test.rho
 ok   file:tests/diag/seat_no_name_test.rho
 ok   file:tests/diag/seat_pin_no_eq_test.rho
 ok   file:tests/diag/seat_pin_no_semi_test.rho
+ok   file:tests/diag/seat_pin_unknown_ty_test.rho
+ok   file:tests/diag/seat_twice_test.rho
+ok   file:tests/diag/seat_unknown_pin_test.rho
+ok   file:tests/diag/seat_unpinned_test.rho
 ok   file:tests/diag/shared_ffi_test.rho
 ok   file:tests/diag/shared_from_arity_test.rho
 ok   file:tests/diag/shared_from_nonstruct_test.rho
@@ -513,4 +519,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-515/515 passed
+521/521 passed
