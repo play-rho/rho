@@ -45,6 +45,20 @@ fn raw_list(count: i32, bufsize: i32, want_args: bool) -> Vec[string] {
   }
   let mut i = 0;
   let mut at = 0;
+  // THE PROG-NAME LAW (the shim-parity law's stronger form, held
+  // at the one shared read): argv[0] is the program's own name on
+  // every real seat (wasi injects the artifact path, the mac
+  // capture parks it first) — args() answers USER arguments, the
+  // first string never rides. environ has no prog entry; the
+  // shim's empty answer stays the real seat's empty answer,
+  // byte for byte
+  if want_args {
+    while at < bufsize && buf[at as usize] != 0 {
+      at = at + 1;
+    }
+    at = at + 1;
+    i = 1;
+  }
   while i < count && at < bufsize {
     let mut end = at;
     while end < bufsize && buf[end as usize] != 0 {
@@ -56,7 +70,8 @@ fn raw_list(count: i32, bufsize: i32, want_args: bool) -> Vec[string] {
   }
   return out;
 }
-// the argv list (empty interpreted; real under an external runtime)
+// the argv list (empty interpreted; real under an external runtime —
+// USER arguments alone, the prog-name law above)
 pub fn args() -> Vec[string] {
   let mut pair = make([]u8, 8, 0);
   native_arg_sizes(slice_ptr(pair), slice_ptr(pair) + 4);
