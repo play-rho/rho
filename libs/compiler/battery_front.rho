@@ -803,6 +803,48 @@ test "dump rendering is boot's byte format" {
   assert(driver.kind_name(TokKind.ShlEq) == "<<=");
   assert(driver.kind_name(TokKind.SelfTy) == "Self");
 }
+test "associated seats parse, dump, and check whole (W.0.4.0 30)" {
+  // the seat, the pin, and the projection through the AST dump —
+  // boot's byte format (the dump-parity law's own row: the trait
+  // row, the impl pin row, and the projection's spelling in the
+  // generic signature)
+  let d = driver.dump_ast("t.rho", "trait Carrier { type Item, fn take(mut self) -> i32, }\nstruct S { n: i32, }\nimpl Carrier for S { type Item = i32; fn take(mut self) -> i32 { return self.n; } }\nfn g[T: Carrier](x: T.Item) -> T.Item { return x; }");
+  let want = "file t.rho\n  trait Carrier\n    type Item\n    fn take [] (mut self: _bare) -> i32\n  struct S []\n    field n: i32\n  impl [] Carrier for S\n    type Item = i32\n    fn S.take [] (mut self: _bare) -> i32\n      block\n        return\n          field n\n            path self\n  fn g [T: Carrier] (x: T.Item) -> T.Item\n    block\n      return\n        path x\n";
+  if d != want {
+    printf("got:\n{}want:\n{}\n", d, want);
+  }
+  assert(d == want);
+  // the fmt round-trip: the canonical text re-parses to the same
+  // tree (the fixpoint law over the seat surface)
+  let canon = "trait Carrier {\n  type Item,\n  fn take(mut self) -> i32,\n}\nstruct S {\n  n: i32,\n}\nimpl Carrier for S {\n  type Item = i32;\n  fn take(mut self) -> i32 {\n    return self.n;\n  }\n}\nfn g[T: Carrier](x: T.Item) -> T.Item {\n  return x;\n}\n";
+  let pf1 = match parse.parse_file(canon) {
+    Result.Ok(p1) => p1,
+    Result.Err(e1) => {
+      printf("canon refused: {}\n", e1);
+      panic("canon refused");
+    },
+  };
+  let f1 = fmt.fmt_text(pf1, canon);
+  assert(f1 == canon);
+  let pf2 = match parse.parse_file(f1) {
+    Result.Ok(p2) => p2,
+    Result.Err(e2) => {
+      printf("round 1 refused: {}\n", e2);
+      panic("round 1 refused");
+    },
+  };
+  let f2 = fmt.fmt_text(pf2, f1);
+  assert(f2 == f1);
+  // the mint: the projection resolves at the instantiation — the
+  // clone's body checks at the pinned type (both pin shapes)
+  match check.check_src("trait Carrier { type Item, fn take(mut self) -> i32, }\nstruct C { n: i32, }\nimpl Carrier for C { type Item = i32; fn take(mut self) -> i32 { return self.n; } }\nstruct Pair[K, V] { k: K, v: V, }\nimpl[K, V] Carrier for Pair[K, V] { type Item = K; fn take(mut self) -> i32 { return 1; } }\nfn pick[T: Carrier](c: T, x: T.Item) -> T.Item { return x; }\nfn main() -> i32 { if pick(C { n: 1 }, 41) == 41 { if pick(Pair { k: \"hey\", v: 9 }, \"ho\") == \"ho\" { return 0; } } return 1; }") {
+    Result.Ok(ck) => {},
+    Result.Err(e) => {
+      printf("mint refused: {}\n", e);
+      assert(false);
+    },
+  }
+}
 test "for parses into the model and dumps boot's byte format (W.R6)" {
   let d = driver.dump_ast("t.rho", "fn f(xs: []i32) -> i32 { let mut s = 0; for x in xs { s += x; } outer: for i in 0..3 { if i == 2 { break outer; } s += i; } return s; }");
   let want = "file t.rho\n  fn f [] (xs: []i32) -> i32\n    block\n      let mut s : _\n        int 0\n      for x\n        path xs\n        block\n          assign +=\n            path s\n            path x\n      for label i\n        int 0\n        int 3\n        block\n          if\n            binary ==\n              path i\n              int 2\n            block\n              break outer\n          assign +=\n            path s\n            path i\n      return\n        path s\n";

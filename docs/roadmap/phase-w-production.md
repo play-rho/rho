@@ -218,8 +218,18 @@ defect references resolve there.
       re-pinned in the same cut (Countdown + the generic Wrap[T]
       impl with `type Item = T`), std carries no Iterator impls of
       its own (grep-verified — the migration is prelude +
-      fixtures whole)**; (2e) the
-      battery/suite rows (round-trip, dump parity, the §28.2
+      fixtures whole)**; (2e) the battery/suite rows (round-trip,
+      dump parity, the §28.2
+      fixtures re-pinned) — **LANDED 2026-11-10 (session 140):
+      battery_front's own row pins the whole surface — the AST
+      dump's byte format over the seat/pin/projection rows (the
+      dump-parity law's row: 'type Item', 'type Item = i32', and
+      the projection's spelling in the generic signature), the
+      fmt round-trip fixpoint over the canonical seat text, and
+      the mint through check_src (both pin shapes, concrete and
+      generic, resolving at the instantiation). ITEM (2)
+      ASSOCIATED TYPES LANDED WHOLE — slices 2a–2e, seven
+      commits, both compilers at every seat**;
       fixtures re-pinned); (3) `#[repr(C)]` by-value
       aggregates — needs #1 plus a D30/D34 opening (pointers-only
       today), A2 + D34 revision, and **recommended to move into
