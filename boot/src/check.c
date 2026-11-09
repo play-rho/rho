@@ -1083,6 +1083,124 @@ static void rewrite_seats(Ck *c, Node *tr, Ty *t) {
 }
 
 // Walk every declared type annotation in the module.
+// ---- W.0.4.0 §31 (3a): the repr(C) field law + the boundary layout ------------
+
+// the scalar whitelist consult: the C shape of a field type — the
+// integer/float widths, bool, usize, payload-free enums (an int
+// tag), and [N]T rows of exactly those. Managed kinds answer false
+static bool ck_repr_c_shape(Ty *t, u32 *sz, u32 *al) {
+    switch (t->kind) {
+    case TY_BOOL: case TY_I8: case TY_U8:
+        *sz = 1; *al = 1; return true;
+    case TY_I16: case TY_U16:
+        *sz = 2; *al = 2; return true;
+    case TY_I32: case TY_U32: case TY_F32:
+        *sz = 4; *al = 4; return true;
+    case TY_I64: case TY_U64: case TY_USIZE: case TY_F64:
+        *sz = 8; *al = 8; return true;
+    case TY_ARRAY: {
+        u32 esz = 0, eal = 0;
+        if (!ck_repr_c_shape(t->u.array.elem, &esz, &eal)) return false;
+        *sz = esz * t->u.array.n;
+        *al = eal;
+        return true;
+    }
+    case TY_APP: {
+        // the C-enum shape: a named enum with every variant
+        // payload-free (the decl stamp rides the annotation walk)
+        Node *decl = t->u.app.decl;
+        if (!decl || decl->kind != ND_ENUM) return false;
+        for (usize v = 0; v < ALEN(decl->u.enum_.variants); v++)
+            if (decl->u.enum_.variants[v].form != 0) return false;
+        *sz = 4; *al = 4; return true;
+    }
+    default:
+        return false;
+    }
+}
+
+// the refusal's tail — WHY the class refuses (the field and the
+// law ride the message head; this names the managed class)
+static const char *ck_repr_c_why(Ty *t) {
+    if (!t) return "the type is unresolved";
+    switch (t->kind) {
+    case TY_STRING: return "'string' is managed, pass a reference "
+                          "or (ptr, len)";
+    case TY_SLICE:  return "'[]T' is managed, pass a (ptr, len) row";
+    case TY_WEAK:   return "'weak[T]' is managed";
+    case TY_SHARED: return "'Shared[T]' is managed";
+    case TY_ATOMIC: return "'Atomic[T]' is managed";
+    case TY_FN:     return "'fn' types are managed";
+    case TY_TUPLE:  return "a tuple is rho's by-value aggregate "
+                           "(pass a repr(C) struct)";
+    case TY_V128:   return "'v128' is a register value";
+    case TY_PTR:    return "'ptr[T]' is a raw address (the FFI "
+                          "signature row owns the pointer class)";
+    case TY_VAR:    return "a generic parameter is not a C shape "
+                           "(a repr(C) struct is concrete in 0.4.0)";
+    case TY_PROJ:   return "a projection resolves at the "
+                           "instantiation (not a C shape here)";
+    case TY_ARRAY:  return "the row's element is not a C shape";
+    case TY_APP: {
+        Node *decl = t->u.app.decl;
+        if (decl && decl->kind == ND_ENUM)
+            return arena_sprintf(g_ar, "'%s' carries payloads "
+                                "(a C-shaped enum is payload-free)",
+                                ty_fmt(t));
+        return arena_sprintf(g_ar, "'%s' is a struct reference "
+                            "(rho objects are headered)", ty_fmt(t));
+    }
+    default:
+        return "the type is not on the scalar whitelist";
+    }
+}
+
+// the law's own walk, at the struct's annotation close: every field
+// consults the whitelist (the refusal names the field and the law),
+// then the C-layout row lands on c->clayouts — declaration order at
+// natural alignment, NO rho_obj header (the boundary shape; the
+// in-rho layout and every emitted byte stand unchanged). A struct
+// with any refusing field rows NOTHING (the table stays green)
+static void ck_repr_c_law(Ck *c, Node *d) {
+    CLayout L;
+    memset(&L, 0, sizeof L);
+    L.decl = d;
+    L.key = arena_sprintf(g_ar, "%s.%s", c->cur_mod->path,
+                          sym_str(d->u.struct_.name));
+    u32 run = 0, maxal = 1;
+    bool bad = false;
+    for (usize f = 0; f < ALEN(d->u.struct_.fields); f++) {
+        Field *fd = &d->u.struct_.fields[f];
+        Ty *ft = fd->ty;
+        u32 sz = 0, al = 0;
+        if (!ft || !ck_repr_c_shape(ft, &sz, &al)) {
+            diag_err(fd->span, "repr(C) field '%s' has type '%s': "
+                     "a repr(C) field is a scalar, a C-shaped enum, "
+                     "or a fixed row of those — %s",
+                     sym_str(fd->name), ft ? ty_fmt(ft) : "?",
+                     ck_repr_c_why(ft));
+            c->ok = false;
+            bad = true;
+            continue;
+        }
+        run = (run + al - 1) & ~(al - 1);
+        u32 off = run;
+        APUSH(L.offs, off);
+        run += sz;
+        if (al > maxal) maxal = al;
+    }
+    if (bad) return;
+    // a GENERIC repr(C) decl rows nothing: the boundary shape is
+    // per-instantiation, and the 0.4.0 crossing (3b) refuses
+    // generic instances at the extern signature — the whitelist
+    // above already refuses gparam fields, a scalar-only generic
+    // decl keeps its in-rho shape alone
+    if (ALEN(d->u.struct_.gparams)) return;
+    L.size = (run + maxal - 1) & ~(maxal - 1);
+    L.align = maxal;
+    APUSH(c->clayouts, L);
+}
+
 static void check_module_annotations(Ck *c, Module *m) {
     c->cur_mod = m;
     for (usize i = 0; i < ALEN(m->pf->decls); i++) {
@@ -1181,6 +1299,10 @@ static void check_module_annotations(Ck *c, Module *m) {
                 check_annotation(c, d, d->u.struct_.fields[f].ty);
             }
             g_tvars_for = NULL;
+            // W.0.4.0 §31 (3a): the repr(C) field law + the boundary
+            // layout row — the annotations have resolved (the app
+            // decl stamps ride the fields' own types)
+            if (d->repr_c) ck_repr_c_law(c, d);
             break;
         case ND_ENUM:
             g_tvars_for = d->u.enum_.gparams;

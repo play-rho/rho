@@ -362,6 +362,10 @@ struct Node {
                           // field read/store; the name is declared
                           // once fn-wide) — the emitter parks each
                           // field in its own temp
+    bool repr_c;    // W.0.4.0 §31: ND_STRUCT parsed under
+                    // '#[repr(C)]' — pins the FFI BOUNDARY shape
+                    // (the field law + the no-header C layout);
+                    // the in-rho representation is unchanged
     union {
         FnNode fn;
         StructNode struct_;

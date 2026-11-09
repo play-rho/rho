@@ -1,0 +1,80 @@
+// spec: type-system §31 slice 3a — the attribute grammar ('#['
+// opens the one attribute seat 0.4.0 carries, exactly 'repr(C)',
+// attaching to struct declarations alone), the field law (every
+// field is the scalar whitelist whole — the integer/float widths,
+// bool, usize, payload-free enums, [N]T rows of those), and the
+// layout pin (declaration order at natural C alignment, no
+// rho_obj header in the boundary copy). The in-rho reference form
+// is unchanged: an ordinary binding of a repr(C) struct keeps the
+// object ABI whole, so construction, field reads, and Eq ride the
+// ordinary laws.
+// exit: 0
+// out: sum=474747474837
+// out: flag=1
+// out: acc=0
+// out: slicescan=0
+// out: same=1
+// out: rowmut=11
+#[repr(C)]
+pub struct Point {
+  x: i32,
+  y: i32,
+  tag: u8,
+  big: i64,
+}
+enum Shade {
+  Light,
+  Dark,
+}
+#[repr(C)]
+pub struct Row {
+  a: Shade,
+  words: [i16; 4],
+}
+fn main() -> i32 {
+  let p = Point { x: 41, y: 42, tag: 7, big: 474747474747 };
+  let r = Row { a: Shade.Dark, words: [0; 4] };
+  let sum: i64 = p.x as i64 + p.y as i64 + p.tag as i64 + p.big;
+  printf("sum={}\n", sum);
+  // the C-shaped enum field reads and match-binds like any scalar
+  let mut flag: i32 = 0;
+  match r.a {
+    Shade.Dark => {
+      flag = 1;
+    },
+    Shade.Light => {
+      flag = 0;
+    },
+  }
+  printf("flag={}\n", flag);
+  // the fixed row's elements read by index (the comptime lanes
+  // plus .as_slice() for the computed one — the ordinary [N]T
+  // laws, unchanged by the attribute)
+  let acc: i32 = r.words[0] as i32 + r.words[3] as i32;
+  printf("acc={}\n", acc);
+  let sl = r.words.as_slice();
+  let mut acc2: i32 = 0;
+  let mut i: usize = 0;
+  while i < 4 {
+    acc2 = acc2 + sl[i] as i32;
+    i = i + 1;
+  }
+  printf("slicescan={}\n", acc2);
+  // an ordinary struct binding: Eq rides the slotwise default
+  let q = Point { x: 41, y: 42, tag: 7, big: 474747474747 };
+  if p == q {
+    printf("same=1\n");
+  } else {
+    printf("same=0\n");
+  }
+  // the row's aggregate lanes (copy at take, element store, ==)
+  // ride the ordinary [N]T laws
+  let mut words2 = r.words;
+  words2[0] = 11;
+  if words2 == r.words {
+    printf("rowmut=0\n");
+  } else {
+    printf("rowmut={}\n", words2[0] as i32);
+  }
+  return 0;
+}

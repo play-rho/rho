@@ -107,6 +107,9 @@ pub enum TokKind {
   AmpAmp,
   PipePipe,
   Question,
+  // W.0.4.0 §31: the attribute opener '#[' — the one attribute
+  // seat repr(C) rides; '#' alone keeps the stray refusal
+  Attr,
 }
 // a byte span into the normalized source text
 pub struct Span {
@@ -442,6 +445,9 @@ pub fn tok_name(k: TokKind) -> string {
     TokKind.Question => {
       return "?";
     },
+    TokKind.Attr => {
+      return "#[";
+    },
   }
 }
 // ---- the scanner (H1.2) -------------------------------------------------------------
@@ -758,6 +764,15 @@ fn punct_kind(src: string, at: i32) -> Option[Punct] {
   }
   if a == 63 {
     return Option.Some(punct(TokKind.Question, 1));
+  }
+  // W.0.4.0 §31: the attribute opener — '#[' lexes as ONE
+  // two-byte token; a '#' not followed by '[' is not an attribute
+  // and answers Option.None here (the scanner's stray-character
+  // refusal keeps its seat)
+  if a == 35 {
+    if b && src[(at + 1) as usize] == 91 {
+      return Option.Some(punct(TokKind.Attr, 2));
+    }
   }
   if a == 126 {
     return Option.Some(punct(TokKind.Tilde, 1));

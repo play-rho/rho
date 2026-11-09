@@ -1,0 +1,10 @@
+// spec: type-system §31.2 (3a) — managed slices refuse (a slice is
+// a (ptr, len) pair behind a reference, not bytes)
+// expect: repr(C) field 'xs' has type '[]i32': a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — '[]T' is managed, pass a (ptr, len) row
+#[repr(C)]
+struct P {
+  xs: []i32,
+}
+fn main() -> i32 {
+  return 0;
+}

@@ -226,6 +226,16 @@ static void qmark_postfix_and_labels(void) {
     KINDS(T_QUESTION, T_I32, T_IDENT, T_COLON, T_LOOP);
 }
 
+// W.0.4.0 §31: the attribute opener lexes as ONE two-byte token;
+// a '#' alone is not an attribute (the stray-character refusal)
+static void attr_opener(void) {
+    Token *toks = NULL;
+    T_CHECK(lexit("#[repr", &toks, NULL));
+    KINDS(T_ATTR, T_IDENT);
+    t_ok(toks[0].span.len == 2, "attr span %u, want 2", toks[0].span.len);
+    t_ok(strcmp(tok_str(toks[0].kind), "#[") == 0, "attr name");
+}
+
 static void comments_side_table(void) {
     Token *toks = NULL;
     Comment *cms = NULL;
@@ -320,6 +330,7 @@ static void diag_stray(void) {
     with_diag("@", "stray character '@'");
     with_diag("a\rb", "stray character");   // lone CR survived normalization
     with_diag("é", "stray character 'é'");
+    with_diag("# nope", "stray character '#'");   // §31: not an opener
 }
 
 static void diag_numbers(void) {
@@ -367,6 +378,7 @@ static Test tests[] = {
     { "triple_strings", triple_strings },
     { "operators", operators },
     { "qmark_postfix_and_labels", qmark_postfix_and_labels },
+    { "attr_opener (W.0.4.0 §31)", attr_opener },
     { "comments_side_table", comments_side_table },
     { "block_comments_side_table (W.R8)", block_comments_side_table },
     { "spans_are_bytes", spans_are_bytes },

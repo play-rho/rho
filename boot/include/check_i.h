@@ -115,6 +115,19 @@ typedef struct OinFrame {
     usize n, i;
 } OinFrame;
 
+// W.0.4.0 §31 (3a): one repr(C) boundary layout row — the C shape
+// of a checked #[repr(C)] struct decl (declaration order, natural
+// alignment, NO rho_obj header — the copy is the payload alone).
+// Keyed nominally like the layout tables (home path + "." + name);
+// the row is the FFI lanes' (3b) table, inert until they consume it
+typedef struct CLayout {
+    Node *decl;          // the struct declaration (repr_c true)
+    const char *key;     // "home.path.name" — the nominal key law
+    u32 *offs;           // per-field C offsets (payload bytes)
+    u32 size;            // the payload stride (C size, tail-padded)
+    u32 align;           // the max field alignment
+} CLayout;
+
 struct Ck {
     ModGraph *g;
     Module *prelude;         // the loaded prelude module
@@ -180,6 +193,10 @@ struct Ck {
                    // inference seams — the values never reach
                    // output (the read-out wash), so any per-check
                    // sequence is behaviorally inert
+    CLayout *clayouts;   // W.0.4.0 §31 (3a): one row per checked
+                         // #[repr(C)] struct, in check order (the
+                         // determinism law) — the boundary table
+                         // the FFI lanes (3b) consume
     bool ok;
     // --set overrides ride B5.1
 };

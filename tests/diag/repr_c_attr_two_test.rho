@@ -1,0 +1,11 @@
+// spec: type-system §31.1 (3a) — one attribute per declaration; a
+// second behind the first refuses by the same surface law
+// expect: the attribute seat carries 'repr(C)' alone in 0.4.0 (one attribute)
+#[repr(C)]
+#[repr(C)]
+struct P {
+  a: i32,
+}
+fn main() -> i32 {
+  return 0;
+}

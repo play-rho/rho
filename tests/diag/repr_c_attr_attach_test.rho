@@ -1,0 +1,10 @@
+// spec: type-system §31.1 (3a) — the attribute attaches to struct
+// declarations alone; every other declaration head refuses
+// expect: the attribute attaches to struct declarations alone in 0.4.0
+#[repr(C)]
+fn work() -> i32 {
+  return 0;
+}
+fn main() -> i32 {
+  return 0;
+}

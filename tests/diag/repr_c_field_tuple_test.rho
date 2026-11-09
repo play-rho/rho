@@ -1,0 +1,11 @@
+// spec: type-system §31.2/31.4 (3a) — tuples refuse (a tuple is
+// rho's by-value aggregate; the repr(C) struct is the spelled,
+// nameable form)
+// expect: a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — a tuple is rho's by-value aggregate (pass a repr(C) struct)
+#[repr(C)]
+struct P {
+  pair: (i32, i64),
+}
+fn main() -> i32 {
+  return 0;
+}

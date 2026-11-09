@@ -245,9 +245,43 @@ defect references resolve there.
       move-on recommendation is overtaken — 0.3.0 shipped, the
       row rides 0.4.0 as scheduled, W.ffi-native consumes the
       table. Slices: (3a) the attribute grammar + the field law
-      + the layout pin; (3b) the FFI lanes (signature whitelist,
-      sret both directions, the emitted header's typedef); (3c)
-      the battery/native differential rows;
+      + the layout pin — **LANDED 2026-11-10 (session 141):
+      `#[` lexes as ONE two-byte token (T_ATTR/TokKind.Attr, '#'
+      alone keeps the stray-character refusal), the attribute
+      parse seats exactly `repr` `(` `C` `)` `]` at the decl head
+      with every miss refusing by the surface law ("the attribute
+      seat carries 'repr(C)' alone in 0.4.0", one attribute per
+      decl) and the attach law ("the attribute attaches to struct
+      declarations alone in 0.4.0", every non-struct head alike),
+      Node carries repr_c and the struct's SPAN OPENS AT THE `#[`
+      (the extent law — adding the attribute re-keys every digest
+      that folds the declaration); the FIELD LAW fires at the
+      struct's annotation close on both roads with the spec's own
+      message whole (the managed class named in the tail: string
+      the spec's quoted example, slices, struct refs, payload
+      enums, tuples, fn, v128, gparams, rows of managed elements);
+      the OWNERSHIP LAW's Drop impl refuses at the declaration;
+      and THE LAYOUT PIN — one CLayout/CLay row per checked
+      repr(C) struct on the checker's own table (declaration order
+      at natural alignment, no rho_obj header, tail-padded; a
+      generic decl rows nothing — the crossing is 3b's), pinned by
+      battery_front's white-box row on the self road and the
+      checktest row on boot (the same declaration, the same
+      offsets: P [0,8,16,18] size 24 align 8, Q [0,4] 8/4); the
+      check-cache interface digest grows the reprc seat for pub
+      structs (the 2b precedent — a stale record never swallows
+      the refusals), and check_src/check_src_set's hand-driven
+      walk seats the law too (the batteries' harness reads the
+      table). Witnesses: selftest 2309/0 (the lex rows + the
+      layout pin), suite 541/541 (the lang fixture + twelve diag
+      rows, both roads), battery_front 56/56 + stmt 50/50 +
+      ckcache 17/17, the canary BYTE-IDENTICAL (the attribute
+      moves zero existing bytes), dump-parity byte-identical over
+      the repr(C) fixture, fmt fixpoint (the attribute renders on
+      its own line, the round-trip re-parses), INC_VTAG re-keyed
+      (the parse surface moved)**; (3b) the FFI lanes (signature
+      whitelist, sret both directions, the emitted header's
+      typedef); (3c) the battery/native differential rows;
       (4) `dyn`/trait objects — needs #3
       plus a **T1 revision** (T1 pins "no `call_indirect` outside the
       kernel", landed 84ebf23; §5.5 records static dispatch as an

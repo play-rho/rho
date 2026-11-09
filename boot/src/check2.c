@@ -472,6 +472,22 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
         c->ok = false;
         return;
     }
+    // W.0.4.0 §31.5: the ownership law — a #[repr(C)] struct
+    // carries no Drop impl (the boundary copy is plain bytes: no
+    // retain, no release, no death check; a value copy would skip
+    // the hook by construction). The impl refuses at the
+    // declaration, naming the struct
+    if (trait == prelude_trait(c, "Drop")) {
+        TypeSym *ts = ck_lookup_type(c, home, im->u.impl_.target);
+        if (ts && ts->decl->kind == ND_STRUCT && ts->decl->repr_c) {
+            diag_err(im->span, "the struct '%s' is repr(C): a value "
+                     "copy would skip the death check by construction "
+                     "— a repr(C) struct carries no Drop impl",
+                     sym_str(im->u.impl_.target));
+            c->ok = false;
+            return;
+        }
+    }
     // W.0.4.0 §30.2 (2b): the impl pins every declared seat
     // exactly once — a pin naming a seat the trait does not
     // declare, a doubly-pinned seat, an unpinned seat, and an

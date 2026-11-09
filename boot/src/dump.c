@@ -187,6 +187,7 @@ static void dump_node(Out *o, Node *n, int d) {
     case ND_STRUCT:
         o_fmt(o, "struct %s ", sym_str(n->u.struct_.name));
         dump_gparams(o, n->u.struct_.gparams);
+        if (n->repr_c) o_str(o, " repr(C)");   // §31
         if (n->pub) o_str(o, " pub");
         o_str(o, "\n");
         for (usize i = 0; i < ALEN(n->u.struct_.fields); i++) {
@@ -708,6 +709,7 @@ static void types_decl(Out *o, Node *n) {
     }
     case ND_STRUCT: {
         o_fmt(o, "struct %s", sym_str(n->u.struct_.name));
+        if (n->repr_c) o_str(o, " #[repr(C)]");   // §31
         if (ALEN(n->u.struct_.gparams)) {
             o_str(o, " [");
             for (usize i = 0; i < ALEN(n->u.struct_.gparams); i++)

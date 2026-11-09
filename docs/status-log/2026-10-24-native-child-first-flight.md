@@ -142,3 +142,72 @@ on every landing (the final key 2197247349159962299).
 2026-11-10 cut) — the arc closed at 03:07 with the log cut
 pending; the debt is repaid here, entries resume same-commit
 with session 141.]
+
+### Session 141 (2026-11-10): repr(C) slice 3a — the attribute grammar, the field law, and the layout pin
+
+The register's item 3 opens its implementation exactly as §31
+settled it, docs-first. THE ATTRIBUTE SEAT: `#[` lexes as ONE
+two-byte token on both roads (T_ATTR / TokKind.Attr — '#' alone
+keeps the stray-character refusal; the token's two-byte span pins
+the lextest row), and the parse seats exactly `repr` `(` `C` `)`
+`]` at the declaration head. Every miss refuses by the surface
+law — "the attribute seat carries 'repr(C)' alone in 0.4.0" (one
+attribute per declaration, the argument exactly C) — and every
+non-struct head refuses by the attach law, ONE seat before the
+switch ("the attribute attaches to struct declarations alone in
+0.4.0", fn/enum/trait/impl/derive/'pub #[…]' alike). Node carries
+repr_c, and THE EXTENT LAW rode the seat: the struct's span OPENS
+AT THE `#[` — the cache digests fold the declaration from its
+head token, and an attribute outside the extent would have been
+invisible to every source digest (the stale-hit class the extent
+law was minted against). THE FIELD LAW fires at the struct's
+annotation close with the spec's own message whole: the field, its
+rendered type, the law sentence, and the managed class named in
+the tail (string is the spec's quoted example — "…is managed,
+pass a reference or (ptr, len)"; slices, struct references with
+the headered-objects why, payload-carrying enums, tuples with the
+by-value-aggregate why, fn, v128, gparams, a raw ptr with the
+FFI-row pointer note, and rows of managed elements). Twelve diag
+rows pin each refusal, both roads identical. THE OWNERSHIP LAW:
+an impl Drop for a repr(C) struct refuses at the declaration ("a
+value copy would skip the death check by construction — a
+repr(C) struct carries no Drop impl"). THE LAYOUT PIN: one
+CLayout/CLay row per checked repr(C) struct on the checker's own
+table — declaration order at natural C alignment (1/2/4/8 for
+the width classes, 4/4 for the C-shaped payload-free enum, the
+row's element alignment), NO rho_obj header, tail-padded to the
+max alignment; a struct with any refusing field rows nothing, and
+a GENERIC decl rows nothing (the boundary shape is
+per-instantiation, and 3b's crossing refuses generic instances —
+the whitelist already refuses gparam fields). battery_front's
+white-box row pins the table on the self road through check_src
+(P [0,8,16,18] size 24 align 8; Q [0,4] 8/4 — the same
+declaration the checktest row pins on boot: the two roads compute
+the identical C shape from the same source), plus the AST dump's
+byte format over the attribute row ("struct P [] repr(C)") and
+the fmt round-trip fixpoint over the canonical attribute text
+(the attribute renders on its own line). THE CACHE LAWS: the
+check-cache interface digest grows the reprc seat for pub structs
+(the 2b precedent — a dependent's stale record never swallows the
+refusals), and check_src/check_src_set's hand-driven decl walk
+seats the law too (check_src never enters check_module's
+annotation pass — the finding the battery row's first flight
+made: the table was empty until the harness walk carried it).
+
+The session's own finds on the way: (1) the hand-written row's
+probe caught the check_src gap above; (2) the fixture's computed
+index on a fixed row re-learned the comptime-index law
+(as_slice() for computed lanes); (3) the fmt canonical rewriter
+caught two drifts in check/lib.rho (blank lines + an as-cast
+paren) — healed at the fixpoint before landing; (4) the vtag
+tool's tracked-file fold caught a STALE zz_astparity.rho my own
+docs commit (c298263) had swept in from a generated artifact —
+the deletion rides this commit (the tool's law: "deleted after
+the run"; git add -A does not read docstrings). Witnesses:
+selftest 2309/0, suite 541/541 (the lang fixture green on both
+roads — the in-rho reference form unchanged, construction and Eq
+riding the ordinary laws), battery_front 56/56, battery_stmt
+50/50, battery_ckcache 17/17, the seed canary BYTE-IDENTICAL (the
+attribute moves zero existing bytes), dump-parity byte-identical
+over the repr(C) fixture, fmt fixpoint on every touched file,
+INC_VTAG re-keyed (7447662235156659091, 187 files).

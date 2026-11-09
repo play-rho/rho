@@ -1,0 +1,11 @@
+// spec: type-system §31.2 (3a) — payload-free enums are the
+// C-shaped enum; a payload-carrying enum is not (its rho form is
+// the tagged object row)
+// expect: repr(C) field 'e' has type 'Option[i32]': a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — 'Option[i32]' carries payloads (a C-shaped enum is payload-free)
+#[repr(C)]
+struct P {
+  e: Option[i32],
+}
+fn main() -> i32 {
+  return 0;
+}

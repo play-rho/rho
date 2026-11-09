@@ -1,0 +1,11 @@
+// spec: type-system §31.2 (3a) — a generic parameter is not a C
+// shape: the whitelist consults concrete fields (the boundary
+// copy is concrete bytes)
+// expect: a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — a generic parameter is not a C shape (a repr(C) struct is concrete in 0.4.0)
+#[repr(C)]
+struct P[T] {
+  v: T,
+}
+fn main() -> i32 {
+  return 0;
+}

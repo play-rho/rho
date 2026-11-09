@@ -1,0 +1,11 @@
+// spec: type-system §31.1 (3a) — the argument is exactly 'C': the
+// surface refusal names the seat whole ('#[repr(D)]' is not a
+// 0.4.0 attribute)
+// expect: the attribute seat carries 'repr(C)' alone in 0.4.0
+#[repr(D)]
+struct P {
+  a: i32,
+}
+fn main() -> i32 {
+  return 0;
+}

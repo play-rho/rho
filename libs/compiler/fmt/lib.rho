@@ -1619,7 +1619,17 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
     if k == NodeKind.Fn as i32 {
       f_fn_decl_bare(mut f, d, 0, false);
     } else if k == NodeKind.StructDecl as i32 {
-      let mut field_line = dl + 1;
+      // §31: the attribute renders on its own line before the
+      // struct (the canonical form; the fixpoint re-parses it)
+      let mut head_line = dl;
+      if d.repr_c {
+        put_indent(mut f, 0);
+        put(mut f, "#[repr(C)]");
+        on_line(mut f, head_line);
+        put(mut f, "\n");
+        head_line = head_line + 1;
+      }
+      let mut field_line = head_line + 1;
       put_indent(mut f, 0);
       if d.is_pub {
         put(mut f, "pub ");
@@ -1628,7 +1638,7 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       put(mut f, d.name);
       f_gparams(mut f, d.gparams);
       put(mut f, " {");
-      on_line(mut f, dl);
+      on_line(mut f, head_line);
       put(mut f, "\n");
       let mut last_field_line = if d.end_line != 0 {
         d.end_line - 1

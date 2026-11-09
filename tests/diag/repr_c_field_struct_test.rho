@@ -1,0 +1,14 @@
+// spec: type-system §31.2 (3a) — struct references refuse (rho
+// objects are headered; a by-value copy has no reference to
+// borrow)
+// expect: a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — 'Inner' is a struct reference (rho objects are headered)
+struct Inner {
+  v: i32,
+}
+#[repr(C)]
+struct P {
+  inner: Inner,
+}
+fn main() -> i32 {
+  return 0;
+}

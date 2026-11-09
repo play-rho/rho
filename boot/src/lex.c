@@ -31,6 +31,7 @@ static const char *const TOKEN_NAMES[] = {
     "&=", "|=", "^=", "<<=", ">>=",
     "&&", "||",
     "?",
+    "#[",
     "v128",
 };
 
@@ -526,6 +527,17 @@ static const char *const OPS2[] = {
 };
 
 static bool lex_op(Lx *lx) {
+    // W.0.4.0 §31: the attribute opener lexes as ONE two-byte
+    // token — '#[' (T_ATTR); a '#' not followed by '[' is not an
+    // attribute and falls through to the stray-character refusal
+    // below (the seat is closed: repr(C) is the only 0.4.0
+    // attribute, and the parser names the surface on any miss)
+    if (peek(lx, 0) == '#' && peek(lx, 1) == '[') {
+        usize start = lx->pos;
+        adv(lx); adv(lx);
+        push_tok(lx, T_ATTR, start);
+        return true;
+    }
     for (usize i = 0; i < sizeof OPS3 / sizeof OPS3[0]; i++) {
         if (memcmp(lx->src + lx->pos, OPS3[i], 3) == 0) {
             usize start = lx->pos;

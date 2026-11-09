@@ -778,6 +778,34 @@ fn parse_test(mut p: P) -> Result[Node, string] {
 // ---- the module --------------------------------------------------------------------------------
 fn parse_decls(mut p: P) -> Result[Vec[Node], string] {
   let mut out: Vec[Node] = Vec.default();
+  // W.0.4.0 §31: the attribute seat — '#[' opens the one attribute
+  // grammar 0.4.0 carries, 'repr' '(' 'C' ')' ']' is its whole
+  // shape, and it attaches to a struct declaration alone. Anything
+  // else inside the brackets is a parse refusal NAMING the
+  // attribute surface; a second attribute behind the first refuses
+  // the same way. The struct node's span starts AT the '#[' so the
+  // decl's extent (the cache digests' law) covers the attribute
+  let mut attr_repr_c = false;
+  let mut attr_span = p_span(p);
+  if p_kind(p) as i32 == TokKind.Attr as i32 {
+    attr_span = p_span(p);
+    p.pos = p.pos + 1;
+    if p_kind(p) as i32 != TokKind.Ident as i32 || p_text(p, 0) != "repr" {
+      return Result.Err("the attribute seat carries 'repr(C)' alone in 0.4.0");
+    }
+    p.pos = p.pos + 1;
+    if !p_eat(mut p, TokKind.LP) || p_kind(p) as i32 != TokKind.Ident as i32 || p_text(p, 0) != "C" {
+      return Result.Err("the attribute seat carries 'repr(C)' alone in 0.4.0");
+    }
+    p.pos = p.pos + 1;
+    if !p_eat(mut p, TokKind.RP) || !p_eat(mut p, TokKind.RBrack) {
+      return Result.Err("the attribute seat carries 'repr(C)' alone in 0.4.0");
+    }
+    if p_kind(p) as i32 == TokKind.Attr as i32 {
+      return Result.Err("the attribute seat carries 'repr(C)' alone in 0.4.0 (one attribute)");
+    }
+    attr_repr_c = true;
+  }
   let mut pubf = false;
   if p_at(p, TokKind.Pub) {
     pubf = true;
@@ -788,6 +816,12 @@ fn parse_decls(mut p: P) -> Result[Vec[Node], string] {
     }
   }
   let k = p_kind(p);
+  // §31: with the attribute parsed, the NEXT token is the
+  // declaration it attaches to — and only 'struct' is legal (every
+  // non-struct head refuses by the one law)
+  if attr_repr_c && k as i32 != TokKind.Struct as i32 {
+    return Result.Err("the attribute attaches to struct declarations alone in 0.4.0");
+  }
   // §25: the contextual `derive` keyword — `derive Eq, Hash for T;`
   // desugars to one derived impl node per trait
   if k as i32 == TokKind.Ident as i32 && p_text(p, 0) == "derive" && p.toks.get((p.pos + 1) as usize).get().kind as i32 == TokKind.Ident as i32 {
@@ -860,6 +894,11 @@ fn parse_decls(mut p: P) -> Result[Vec[Node], string] {
       },
     };
     n.is_pub = pubf;
+    // §31: the span opens at the attribute's '#[' (the extent law)
+    if attr_repr_c {
+      n.repr_c = true;
+      n.span = attr_span;
+    }
     out.push(n);
     return Result.Ok(out);
   }

@@ -1,0 +1,10 @@
+// spec: type-system §31.2 (3a) — managed fields refuse by name:
+// 'string' first (the spec's own quoted example, the tail whole)
+// expect: repr(C) field 'name' has type 'string': a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — 'string' is managed, pass a reference or (ptr, len)
+#[repr(C)]
+struct P {
+  name: string,
+}
+fn main() -> i32 {
+  return 0;
+}

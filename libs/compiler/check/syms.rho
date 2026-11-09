@@ -223,6 +223,18 @@ pub fn new_ckrec(mod_path: string) -> CkRec {
 pub fn ck_decl_key(f: Node, home: Module) -> string {
   return f.name + "" + f.owner + "" + home.path + "" + format("{}", f.span.off);
 }
+// W.0.4.0 §31 (3a): one repr(C) boundary layout row — the C shape
+// of a checked #[repr(C)] struct decl (declaration order, natural
+// alignment, NO rho_obj header — the copy is the payload alone).
+// Keyed nominally like the layout tables (home path + "." + name);
+// the row is the FFI lanes' (3b) table, inert until they consume it
+pub struct CLay {
+  pub key: string,
+  pub name: string,
+  pub offs: Vec[i64],
+  pub size: i64,
+  pub align: i64,
+}
 pub struct Ck {
   pub g: Graph,
   pub prelude: Module,
@@ -319,6 +331,10 @@ pub struct Ck {
   // clone's re-check rebinds it to the clone's name — the texprs
   // rows' decl addressing rides it)
   pub cur_decl: string,
+  // W.0.4.0 §31 (3a): one row per checked #[repr(C)] struct, in
+  // check order (the determinism law) — the boundary table the
+  // FFI lanes (3b) consume
+  pub clayouts: Vec[CLay],
 }
 // 11a-r2's nested-demand reach: one block-iteration frame on the
 // checker's chain (Ck.oin_frames) — blk is the block node itself
@@ -756,7 +772,7 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
   return Result.Ok(m);
 }
 pub fn check_graph(g: Graph) -> Result[Ck, string] {
-  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map.default(), cur_mod: g.root, tail_offs: Vec.default(), locals: Vec.default(), scope_floor: 0, err: "", err2: "", cur_ret: Ty.Unit, labels: Vec.default(), cur_gps: Vec.default(), alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default(), warns_on: true, in_unsafe: false, road: 0, let_pat: false, cur_blk: Vec.default(), cur_blk_i: 0, oin_frames: Vec.default(), rec: new_ckrec(""), recs: Vec.default(), cur_decl: "" };
+  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map.default(), cur_mod: g.root, tail_offs: Vec.default(), locals: Vec.default(), scope_floor: 0, err: "", err2: "", cur_ret: Ty.Unit, labels: Vec.default(), cur_gps: Vec.default(), alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default(), warns_on: true, in_unsafe: false, road: 0, let_pat: false, cur_blk: Vec.default(), cur_blk_i: 0, oin_frames: Vec.default(), rec: new_ckrec(""), recs: Vec.default(), cur_decl: "", clayouts: Vec.default() };
   match install_prelude(mut ck) {
     Result.Ok(p) => {
       ck.prelude = p;

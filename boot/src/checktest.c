@@ -773,6 +773,52 @@ static void dead_branch_pruning(void) {
 
 // W.D7b: the two advisories — they warn and the check SUCCEEDS
 // (zero errors recorded; the 0.2.0 floor cannot see them)
+// W.0.4.0 §31 (3a): the repr(C) boundary layout pins its C shape on
+// the boot road — the same declaration, the same offsets (the
+// battery_front row pins the self road's twin; this is the parity
+// seat for the table itself)
+static void repr_c_layout_pins(void) {
+    Ck *ck = build_inner("reprc",
+        "#[repr(C)]\n"
+        "struct P { a: u8, b: i64, c: u16, d: [i8; 3], }\n"
+        "enum E { A, B, }\n"
+        "#[repr(C)]\n"
+        "struct Q { e: E, f: i32, }\n"
+        "fn main() -> i32 { return 0; }\n");
+    if (!ck) return;
+    t_ok(ALEN(ck->clayouts) == 2, "clayouts %zu, want 2", ALEN(ck->clayouts));
+    if (ALEN(ck->clayouts) != 2) return;
+    CLayout *p = &ck->clayouts[0];
+    // the nominal key law: the home module's path + "." + the name
+    // (the harness's tree path prefixes it — the suffix pins it)
+    usize klen = strlen(p->key);
+    t_ok(klen > 2 && strcmp(p->key + klen - 2, ".P") == 0, "P key %s", p->key);
+    t_ok(ALEN(p->offs) == 4, "P offs %zu", ALEN(p->offs));
+    if (ALEN(p->offs) == 4) {
+        t_ok(p->offs[0] == 0 && p->offs[1] == 8 && p->offs[2] == 16
+             && p->offs[3] == 18, "P offs %u %u %u %u",
+             p->offs[0], p->offs[1], p->offs[2], p->offs[3]);
+    }
+    t_ok(p->size == 24, "P size %u", p->size);
+    t_ok(p->align == 8, "P align %u", p->align);
+    CLayout *q = &ck->clayouts[1];
+    t_ok(ALEN(q->offs) == 2, "Q offs %zu", ALEN(q->offs));
+    if (ALEN(q->offs) == 2)
+        t_ok(q->offs[0] == 0 && q->offs[1] == 4, "Q offs %u %u",
+             q->offs[0], q->offs[1]);
+    t_ok(q->size == 8, "Q size %u", q->size);
+    t_ok(q->align == 4, "Q align %u", q->align);
+    // the refusals through the same harness (the managed field and
+    // the Drop impl — the diag rows pin the CLI rendering)
+    expect_fail("reprcstr",
+        "#[repr(C)]\nstruct B { s: string, }\nfn main() -> i32 { return 0; }\n",
+        "repr(C) field 's' has type 'string'");
+    expect_fail("reprcdrop",
+        "#[repr(C)]\nstruct B { a: i32, }\nimpl Drop for B { fn drop(mut self) { } }\n"
+        "fn main() -> i32 { return 0; }\n",
+        "a repr(C) struct carries no Drop impl");
+}
+
 static void advisories_warn_not_refuse(void) {
     static char cap[4096];
     diag_reset();
@@ -814,6 +860,7 @@ static Test tests[] = {
     { "frame_slot_check_free (W.R3 boot sync)", frame_slot_check_free },
     { "cmp_steps_on_demand (W.R4 T2)", cmp_steps_on_demand },
     { "advisories_warn_not_refuse", advisories_warn_not_refuse },
+    { "repr_c_layout_pins (W.0.4.0 §31)", repr_c_layout_pins },
     { "prelude_identity", prelude_identity },
     { "duplicate_type_refused", duplicate_type_refused },
     { "method_candidates_native", method_candidates_native },

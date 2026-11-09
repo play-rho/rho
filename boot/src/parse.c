@@ -1025,6 +1025,46 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
 // ---- module ----------------------------------------------------------------------------
 
 static void parse_decl(P *p, Node ***decls) {
+    // W.0.4.0 §31: the attribute seat — '#[' opens the one
+    // attribute grammar 0.4.0 carries, 'repr' '(' 'C' ')' ']' is
+    // its whole shape, and it attaches to a struct declaration
+    // alone. Anything else inside the brackets is a parse refusal
+    // NAMING the attribute surface; a second attribute behind the
+    // first refuses the same way (the seat carries one attribute).
+    // The struct node's span starts AT the '#[' so the decl's
+    // extent (the cache digests' law) covers the attribute —
+    // adding or removing it re-keys every digest that folds the
+    // declaration.
+    bool attr_repr_c = false;
+    Span attr_span = SPAN_NONE;
+    if (p_at(p, T_ATTR)) {
+        attr_span = p_cur(p)->span;
+        p->pos++;
+        if (!p_at(p, T_IDENT) || !sym_eq(p_cur(p)->ident, intern("repr"))) {
+            p_err(p, "the attribute seat carries 'repr(C)' alone in "
+                   "0.4.0");
+            return;
+        }
+        p->pos++;
+        if (!p_eat(p, T_LP) || !p_at(p, T_IDENT)
+            || !sym_eq(p_cur(p)->ident, intern("C"))) {
+            p_err(p, "the attribute seat carries 'repr(C)' alone in "
+                   "0.4.0");
+            return;
+        }
+        p->pos++;
+        if (!p_eat(p, T_RP) || !p_eat(p, T_RBRACK)) {
+            p_err(p, "the attribute seat carries 'repr(C)' alone in "
+                   "0.4.0");
+            return;
+        }
+        if (p_at(p, T_ATTR)) {
+            p_err(p, "the attribute seat carries 'repr(C)' alone in "
+                   "0.4.0 (one attribute)");
+            return;
+        }
+        attr_repr_c = true;
+    }
     bool pub = false;
     if (p_at(p, T_PUB)) {
         pub = true;
@@ -1036,6 +1076,15 @@ static void parse_decl(P *p, Node ***decls) {
     // §25: the contextual `derive` keyword — `derive Eq, Hash for T;`
     // desugars to one derived impl node per trait (A1-legal: the
     // word parses as an unknown ident today)
+    // §31: with the attribute parsed, the NEXT token is the
+    // declaration it attaches to — and only 'struct' is legal
+    // (this seat covers every non-struct head alike: fn/enum/
+    // trait/impl/const/derive/'pub #[…]' — the refusal is one law)
+    if (attr_repr_c && !p_at(p, T_STRUCT)) {
+        p_err(p, "the attribute attaches to struct declarations "
+               "alone in 0.4.0");
+        return;
+    }
     if (p_at(p, T_IDENT)
         && sym_eq(p_cur(p)->ident, intern("derive"))
         && p->toks[p->pos + 1].kind == T_IDENT) {
@@ -1082,6 +1131,12 @@ static void parse_decl(P *p, Node ***decls) {
     case T_STRUCT: {
         Node *n = parse_struct(p);
         n->pub = pub;
+        // §31: the span opens at the attribute's '#[' (the extent
+        // law — the attribute is part of the declaration)
+        if (attr_repr_c) {
+            n->repr_c = true;
+            n->span = attr_span;
+        }
         APUSH(*decls, n);
         return;
     }

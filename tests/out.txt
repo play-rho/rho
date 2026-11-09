@@ -210,6 +210,18 @@ ok   file:tests/diag/qcall_generic_type_test.rho
 ok   file:tests/diag/qmark_channel_test.rho
 ok   file:tests/diag/qmark_errtype_test.rho
 ok   file:tests/diag/rebind_test.rho
+ok   file:tests/diag/repr_c_attr_arg_test.rho
+ok   file:tests/diag/repr_c_attr_attach_test.rho
+ok   file:tests/diag/repr_c_attr_surface_test.rho
+ok   file:tests/diag/repr_c_attr_two_test.rho
+ok   file:tests/diag/repr_c_drop_test.rho
+ok   file:tests/diag/repr_c_field_gparam_test.rho
+ok   file:tests/diag/repr_c_field_payload_test.rho
+ok   file:tests/diag/repr_c_field_rowelem_test.rho
+ok   file:tests/diag/repr_c_field_slice_test.rho
+ok   file:tests/diag/repr_c_field_string_test.rho
+ok   file:tests/diag/repr_c_field_struct_test.rho
+ok   file:tests/diag/repr_c_field_tuple_test.rho
 ok   file:tests/diag/return_needs_value_test.rho
 ok   file:tests/diag/return_type_refusal_test.rho
 ok   file:tests/diag/same_type_law_test.rho
@@ -398,6 +410,7 @@ ok   file:tests/lang/precedence_test.rho
 ok   file:tests/lang/q_pair_payload_test.rho
 ok   file:tests/lang/qmark_test.rho
 ok   file:tests/lang/rc_test.rho
+ok   file:tests/lang/repr_c_test.rho
 ok   file:tests/lang/ret_row_box_test.rho
 ok   file:tests/lang/ret_tail_audit_test.rho
 ok   file:tests/lang/seat_field_payload_test.rho
@@ -526,4 +539,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-528/528 passed
+541/541 passed

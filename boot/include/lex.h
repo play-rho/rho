@@ -64,6 +64,9 @@ typedef enum {
     T_ANDEQ, T_OREQ, T_XOREQ, T_SHLEQ, T_SHREQ,
     T_AMPAMP, T_PIPEPIPE,
     T_QUESTION,
+    T_ATTR,     // W.0.4.0 §31: the attribute opener '#[' — the
+                // one attribute seat repr(C) rides; '#' alone
+                // keeps the stray-character refusal
     T_V128TY,   // W.0.2.3j: the v128 builtin type name
 } TokenKind;
 

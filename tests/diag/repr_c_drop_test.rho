@@ -1,0 +1,16 @@
+// spec: type-system §31.5 (3a) — the ownership law: the by-value
+// copy is plain bytes (no retain, no release, no death check), so
+// a repr(C) struct carries no Drop impl — the impl refuses at the
+// declaration
+// expect: the struct 'P' is repr(C): a value copy would skip the death check by construction — a repr(C) struct carries no Drop impl
+#[repr(C)]
+struct P {
+  a: i32,
+}
+impl Drop for P {
+  fn drop(mut self) {
+  }
+}
+fn main() -> i32 {
+  return 0;
+}

@@ -164,6 +164,8 @@ pub use syms.Sem;
 use syms.Local;
 use syms.OinFrame;
 pub use syms.Ck;
+// W.0.4.0 §31 (3a): the repr(C) boundary-layout row
+pub use syms.CLay;
 pub use syms.GInst;
 pub use syms.StaticSym;
 pub use syms.TestSym;
@@ -301,6 +303,14 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
     Option.Some(ts) => {
       if ts.home.path != m.path {
         bail(mut ck, "operator/trait impls live in the target's home module: '" + d.target + "' is homed at " + ts.home.path);
+        return;
+      }
+      // W.0.4.0 §31.5: the ownership law — a #[repr(C)] struct
+      // carries no Drop impl (the boundary copy is plain bytes:
+      // no retain, no release, no death check; a value copy would
+      // skip the hook by construction)
+      if tn == "Drop" && ts.decl.kind == NodeKind.StructDecl && ts.decl.repr_c {
+        bail(mut ck, "the struct '" + d.target + "' is repr(C): a value copy would skip the death check by construction — a repr(C) struct carries no Drop impl");
         return;
       }
     },
@@ -900,6 +910,165 @@ fn rewrite_seats(t: Ty, tr: Node) -> Ty {
     },
   }
 }
+// ---- W.0.4.0 §31 (3a): the repr(C) field law + the boundary layout --------
+// the consult's out-row (the mut-param law: a scalar carries no
+// store-through view — the shape returns as a value)
+struct CShape {
+  sz: i64,
+  al: i64,
+}
+// the scalar whitelist consult: the C shape of a field type — the
+// integer/float widths, bool, usize, payload-free enums (an int
+// tag), and [N]T rows of exactly those. Managed kinds answer None
+fn repr_c_shape(ck: Ck, m: Module, t: Ty) -> Option[CShape] {
+  if same(t, Ty.Bool) || same(t, Ty.I8) || same(t, Ty.U8) {
+    return Option.Some(CShape { sz: 1, al: 1 });
+  }
+  if same(t, Ty.I16) || same(t, Ty.U16) {
+    return Option.Some(CShape { sz: 2, al: 2 });
+  }
+  if same(t, Ty.I32) || same(t, Ty.U32) || same(t, Ty.F32) {
+    return Option.Some(CShape { sz: 4, al: 4 });
+  }
+  if same(t, Ty.I64) || same(t, Ty.U64) || same(t, Ty.Usize) || same(t, Ty.F64) {
+    return Option.Some(CShape { sz: 8, al: 8 });
+  }
+  match t {
+    Ty.Array(els, n) => {
+      if len(els) == 0 {
+        return Option.None;
+      }
+      match repr_c_shape(ck, m, els[0]) {
+        Option.Some(e) => {
+          return Option.Some(CShape { sz: e.sz * (n as i64), al: e.al });
+        },
+        Option.None => {
+          return Option.None;
+        },
+      }
+    },
+    Ty.App(name, _args, _stamp) => {
+      // the C-enum shape: a payload-free enum, resolved through
+      // the home's own scope (the stamp law — the same consult
+      // the annotation walk rides)
+      match lookup_type(ck, m, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind != NodeKind.EnumDecl {
+            return Option.None;
+          }
+          for vd in ts.decl.variants.items() {
+            if vd.form != 0 {
+              return Option.None;
+            }
+          }
+          return Option.Some(CShape { sz: 4, al: 4 });
+        },
+        Option.None => {
+          return Option.None;
+        },
+      }
+    },
+    _ => {
+      return Option.None;
+    },
+  }
+}
+// the refusal's tail — WHY the class refuses (the field and the
+// law ride the message head; this names the managed class)
+fn repr_c_why(ck: Ck, m: Module, t: Ty) -> string {
+  match t {
+    Ty.Str => {
+      return "'string' is managed, pass a reference or (ptr, len)";
+    },
+    Ty.Slice(_) => {
+      return "'[]T' is managed, pass a (ptr, len) row";
+    },
+    Ty.Weak(_) => {
+      return "'weak[T]' is managed";
+    },
+    Ty.Shared(_) => {
+      return "'Shared[T]' is managed";
+    },
+    Ty.Atomic(_) => {
+      return "'Atomic[T]' is managed";
+    },
+    Ty.Fn(_, _) => {
+      return "'fn' types are managed";
+    },
+    Ty.Tuple(_) => {
+      return "a tuple is rho's by-value aggregate (pass a repr(C) struct)";
+    },
+    Ty.V128 => {
+      return "'v128' is a register value";
+    },
+    Ty.Ptr(_) => {
+      return "'ptr[T]' is a raw address (the FFI signature row owns the pointer class)";
+    },
+    Ty.Var(_) => {
+      return "a generic parameter is not a C shape (a repr(C) struct is concrete in 0.4.0)";
+    },
+    Ty.Proj(_, _, _) => {
+      return "a projection resolves at the instantiation (not a C shape here)";
+    },
+    Ty.Array(_, _) => {
+      return "the row's element is not a C shape";
+    },
+    Ty.App(name, _args2, _stamp2) => {
+      match lookup_type(ck, m, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.EnumDecl {
+            return "'" + render(t) + "' carries payloads (a C-shaped enum is payload-free)";
+          }
+          return "'" + render(t) + "' is a struct reference (rho objects are headered)";
+        },
+        Option.None => {
+          return "the type is unresolved";
+        },
+      }
+    },
+    _ => {
+      return "the type is not on the scalar whitelist";
+    },
+  }
+}
+// the law's own walk, at the struct's annotation close: every field
+// consults the whitelist (the refusal names the field and the law),
+// then the C-layout row lands on ck.clayouts — declaration order at
+// natural alignment, NO rho_obj header (the boundary shape; the
+// in-rho layout and every emitted byte stand unchanged). A struct
+// with any refusing field rows NOTHING; a GENERIC decl rows nothing
+// (the boundary shape is per-instantiation, and the 0.4.0 crossing
+// refuses generic instances at the extern signature)
+fn repr_c_law(mut ck: Ck, m: Module, d: Node) {
+  let mut offs: Vec[i64] = Vec.default();
+  let mut run: i64 = 0;
+  let mut maxal: i64 = 1;
+  let mut bad = false;
+  for fd in d.fields.items() {
+    match repr_c_shape(ck, m, fd.ty) {
+      Option.Some(sh) => {
+        run = (run + sh.al - 1) / sh.al * sh.al;
+        offs.push(run);
+        run = run + sh.sz;
+        if sh.al > maxal {
+          maxal = sh.al;
+        }
+      },
+      Option.None => {
+        bail(mut ck, "repr(C) field '" + fd.name + "' has type '" + render(fd.ty) + "': a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — " + repr_c_why(ck, m, fd.ty));
+        bad = true;
+      },
+    }
+  }
+  if bad {
+    return;
+  }
+  if d.gparams.len() > 0 {
+    return;
+  }
+  let size = (run + maxal - 1) / maxal * maxal;
+  ck.clayouts.push(CLay { key: m.path + "." + d.name, name: d.name, offs: offs, size: size, align: maxal });
+}
 pub fn check_module(mut ck: Ck, m: Module) -> Ck {
   ck.cur_mod = m;
   // C-2a: the module's collector span opens here (the record
@@ -984,6 +1153,11 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
           }
           ty_validate(mut ck, d.fields.get(fi2).get().ty);
           fi2 = fi2 + 1;
+        }
+        // W.0.4.0 §31 (3a): the repr(C) field law + the boundary
+        // layout row
+        if d.repr_c {
+          repr_c_law(mut ck, m, d);
         }
       } else {
         for vd2 in d.variants.items() {
@@ -1289,6 +1463,13 @@ pub fn check_src_set(src: string, names: Vec[string], vals: Vec[string]) -> Resu
     if d.kind == NodeKind.TraitDecl {
       check_trait_decl(mut ck, d, root);
     }
+    // W.0.4.0 §31 (3a): the repr(C) field law rides the hand-driven
+    // walk too (check_src never enters check_module's annotation
+    // pass; the law is self-contained — the batteries' white-box
+    // rows read the boundary table it rows)
+    if d.kind == NodeKind.StructDecl && d.repr_c {
+      repr_c_law(mut ck, root, d);
+    }
   }
   if ck.err != "" {
     // session 58: boot prints every refusal the walk met — the
@@ -1341,6 +1522,13 @@ pub fn check_src(src: string) -> Result[Ck, string] {
     }
     if d.kind == NodeKind.TraitDecl {
       check_trait_decl(mut ck, d, root);
+    }
+    // W.0.4.0 §31 (3a): the repr(C) field law rides the hand-driven
+    // walk too (check_src never enters check_module's annotation
+    // pass; the law is self-contained — the batteries' white-box
+    // rows read the boundary table it rows)
+    if d.kind == NodeKind.StructDecl && d.repr_c {
+      repr_c_law(mut ck, root, d);
     }
   }
   if ck.err != "" {

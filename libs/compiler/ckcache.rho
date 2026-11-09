@@ -232,6 +232,13 @@ pub fn iface_digest(ck: Ck, m: Module) -> u64 {
       if d.is_pub {
         h = r_f(h, "struct");
         h = r_f(h, d.name);
+        // W.0.4.0 §31 (3a): the repr(C) seat rides the interface —
+        // the attribute flips the field law and the no-Drop law on
+        // every dependent, exactly as a field-type change would
+        // (a stale record must never swallow the refusals)
+        if d.repr_c {
+          h = r_f(h, "reprc");
+        }
         h = r_gparams(h, d.gparams);
         for fl in d.fields.items() {
           h = r_f(h, fl.name);

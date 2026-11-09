@@ -845,6 +845,83 @@ test "associated seats parse, dump, and check whole (W.0.4.0 30)" {
     },
   }
 }
+test "repr(C) parses, dumps, formats, and pins the C layout (W.0.4.0 31, 3a)" {
+  // the attribute through the AST dump — boot's byte format (the
+  // dump-parity law's own row: the attribute marks the struct)
+  let d = driver.dump_ast("t.rho", "#[repr(C)]\nstruct P { a: i32, }\nfn f() -> i32 { return 0; }");
+  let want = "file t.rho\n  struct P [] repr(C)\n    field a: i32\n  fn f [] () -> i32\n    block\n      return\n        int 0\n";
+  if d != want {
+    printf("got:\n{}want:\n{}\n", d, want);
+  }
+  assert(d == want);
+  // the fmt round-trip: the canonical attribute text re-parses to
+  // the same tree (the fixpoint law over the attribute surface)
+  let canon = "#[repr(C)]\nstruct P {\n  a: i32,\n}\nfn f() -> i32 {\n  return 0;\n}\n";
+  let pf1 = match parse.parse_file(canon) {
+    Result.Ok(p1) => p1,
+    Result.Err(e1) => {
+      printf("canon refused: {}\n", e1);
+      panic("canon refused");
+    },
+  };
+  let f1 = fmt.fmt_text(pf1, canon);
+  if f1 != canon {
+    printf("fmt1:\n{}canon:\n{}\n", f1, canon);
+  }
+  assert(f1 == canon);
+  let pf2 = match parse.parse_file(f1) {
+    Result.Ok(p2) => p2,
+    Result.Err(e2) => {
+      printf("round 1 refused: {}\n", e2);
+      panic("round 1 refused");
+    },
+  };
+  let f2 = fmt.fmt_text(pf2, f1);
+  assert(f2 == f1);
+  // THE LAYOUT PIN (§31.3): declaration order at natural C
+  // alignment, no rho_obj header, tail-padded to the max field
+  // alignment — the boundary table 3b's FFI lanes consume
+  match check.check_src("#[repr(C)]\nstruct P { a: u8, b: i64, c: u16, d: [i8; 3], }\nenum E { A, B, }\n#[repr(C)]\nstruct Q { e: E, f: i32, }\nfn main() -> i32 { return 0; }") {
+    Result.Ok(ck) => {
+      assert(ck.clayouts.len() == 2);
+      let p = ck.clayouts.get(0).get();
+      assert(p.name == "P");
+      assert(p.key == "<src>.P");
+      assert(p.offs.len() == 4);
+      assert(p.offs.get(0).get() == 0);
+      assert(p.offs.get(1).get() == 8);
+      assert(p.offs.get(2).get() == 16);
+      assert(p.offs.get(3).get() == 18);
+      assert(p.size == 24);
+      assert(p.align == 8);
+      let q = ck.clayouts.get(1).get();
+      assert(q.name == "Q");
+      assert(q.offs.len() == 2);
+      assert(q.offs.get(0).get() == 0);
+      assert(q.offs.get(1).get() == 4);
+      assert(q.size == 8);
+      assert(q.align == 4);
+    },
+    Result.Err(e) => {
+      printf("layout pin refused: {}\n", e);
+      assert(false);
+    },
+  }
+  // the field law through check_src: the managed refusal fires at
+  // the declaration (the same text both roads print)
+  match check.check_src("#[repr(C)]\nstruct B { s: string, }\nfn main() -> i32 { return 0; }") {
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      // the refusal's head, both roads' text (the diag rows pin
+      // the whole line; this pins the harness sees it raw)
+      assert(len(e) >= 35);
+      let head = e[0..35];
+      assert(head == "repr(C) field 's' has type 'string'");
+    },
+  }
+}
 test "for parses into the model and dumps boot's byte format (W.R6)" {
   let d = driver.dump_ast("t.rho", "fn f(xs: []i32) -> i32 { let mut s = 0; for x in xs { s += x; } outer: for i in 0..3 { if i == 2 { break outer; } s += i; } return s; }");
   let want = "file t.rho\n  fn f [] (xs: []i32) -> i32\n    block\n      let mut s : _\n        int 0\n      for x\n        path xs\n        block\n          assign +=\n            path s\n            path x\n      for label i\n        int 0\n        int 3\n        block\n          if\n            binary ==\n              path i\n              int 2\n            block\n              break outer\n          assign +=\n            path s\n            path i\n      return\n        path s\n";

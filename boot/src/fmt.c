@@ -1121,14 +1121,24 @@ char *fmt_parsed_file(ParsedFile *pf, const char *norm_text) {
             f_fn_decl(&f, d, 0);
             break;
         case ND_STRUCT: {
-            u32 field_line = span_line(&f, d->span) + 1;
+            u32 head_line = span_line(&f, d->span);
+            // §31: the attribute renders on its own line before the
+            // struct (the canonical form; the fixpoint re-parses it)
+            if (d->repr_c) {
+                f_indent(&f, 0);
+                f_str(&f, "#[repr(C)]");
+                f_on_line(&f, head_line);
+                f_str(&f, "\n");
+                head_line++;
+            }
+            u32 field_line = head_line + 1;
             f_indent(&f, 0);
             if (d->pub) f_str(&f, "pub ");
             f_str(&f, "struct ");
             f_str(&f, sym_str(d->u.struct_.name));
             f_gparams(&f, d->u.struct_.gparams);
             f_str(&f, " {");
-            f_on_line(&f, span_line(&f, d->span));
+            f_on_line(&f, head_line);
             f_str(&f, "\n");
             u32 last_field_line = d->end_line
                                    ? d->end_line - 1
