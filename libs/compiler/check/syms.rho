@@ -1201,12 +1201,26 @@ pub fn resolve_path(ck: Ck, m: Module, segs: Vec[string]) -> Option[Sem] {
         Option.Some(ms) => {
           match ms.fns.get(key) {
             Option.Some(overs) => {
-              if overs.len() == 1 {
-                let o = overs.get(0).get();
+              // a module-qualified name answers a FREE fn only: a
+              // method may share the spelling (the owner's
+              // namespace is its own — the receiver lane resolves
+              // it). The representative must never be the method;
+              // before this law the FILE ORDER decided which
+              // overload a qualified call saw.
+              let mut frees: Vec[FnSym] = Vec.default();
+              for o in overs.items() {
+                if o.f.owner == "" {
+                  frees.push(o);
+                }
+              }
+              if frees.len() == 1 {
+                let o = frees.get(0).get();
                 return Option.Some(sem_fn(o.f, t, false));
               }
-              let r = overs.get(0).get();
-              return Option.Some(sem_fn(r.f, t, true));
+              if frees.len() > 1 {
+                let r = frees.get(0).get();
+                return Option.Some(sem_fn(r.f, t, true));
+              }
             },
             Option.None => {},
           }

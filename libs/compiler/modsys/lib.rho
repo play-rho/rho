@@ -315,14 +315,26 @@ fn load_file_into(mut m: Module) -> Result[bool, string] {
       di = di + 1;
       continue;
     }
+    // `main` lives only in the root module (a method's short name
+    // rides the same law)
+    if key == "main" && d.kind == NodeKind.Fn && !m.is_root {
+      return Result.Err("'main' exists only in the root module");
+    }
     if d.kind != NodeKind.Fn && m.items.has(key) {
       return Result.Err("'" + key + "' is declared twice in module '" + m.path + "'");
     }
+    // a method is not a module item: it lives in its owner's
+    // namespace and answers through a receiver, never through
+    // `use pkg.name;` or a facade re-export. Skipping it here
+    // keeps a pub method sharing a free fn's name from shadowing
+    // the free fn in the items map (first-wins made the answer
+    // depend on declaration order) — boot's mods.c law's twin.
+    if d.kind == NodeKind.Fn && d.owner != "" {
+      di = di + 1;
+      continue;
+    }
     if !m.items.has(key) {
       m.items.put(key, d);
-    }
-    if key == "main" && d.kind == NodeKind.Fn && !m.is_root {
-      return Result.Err("'main' exists only in the root module");
     }
     di = di + 1;
   }

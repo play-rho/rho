@@ -1,0 +1,23 @@
+// mcoll — the method/free-fn name-collision package (the F2 find's
+// own pin): a pub method may share a pub free fn's spelling in one
+// module — methods live in their owner's namespace, free fns in the
+// module's — and the facade must answer the FREE fn for
+// `use mcoll.hit`, the method only through a receiver. The first
+// boot defect: the items walk registered the method under its short
+// name and the qualified resolver refused any name with two
+// overloads, so `mcoll.hit()` died as "unknown name 'mcoll'" —
+// silent, far from the real name.
+pub struct Mx {
+  n: i32,
+}
+pub fn Mx.new(n: i32) -> Mx {
+  return Mx { n: n };
+}
+// the METHOD sharing the free fn's name
+pub fn Mx.hit(mut self) -> i32 {
+  return self.n * 10;
+}
+// the FREE fn of the same spelling
+pub fn hit() -> i32 {
+  return 7;
+}

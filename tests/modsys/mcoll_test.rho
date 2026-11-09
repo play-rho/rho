@@ -1,0 +1,22 @@
+// spec: module-system §2 (namespaces) — a pub method and a pub free
+// fn may share one spelling in a package: the facade answers the
+// FREE fn for the qualified call and the item imports, the method
+// answers only through a receiver. The F2 find's pin: boot's
+// qualified resolver once refused the shared name outright and
+// reported the module prefix unknown.
+// exit: 0
+// out: free=7
+// out: method=50
+// out: sum=57
+use mcoll;
+use mcoll.Mx;
+fn main() -> i32 {
+  // the qualified call answers the free fn (the defect's own row:
+  // this once died as "unknown name 'mcoll'")
+  printf("free={}\n", mcoll.hit());
+  // the method through its receiver — the owner's namespace
+  let mut x = Mx.new(5);
+  printf("method={}\n", x.hit());
+  printf("sum={}\n", mcoll.hit() + x.hit());
+  return 0;
+}

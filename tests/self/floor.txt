@@ -74,3 +74,6 @@ tests/modsys/shadow_payload_refuse_test.rho
 tests/modsys/shadow_prelude_refuse_test.rho
 tests/modsys/shadow_store_refuse_test.rho
 tests/std/weak_edges_test.rho
+# the facade name-collision pin (0.4.0): a pub method sharing a
+# free fn's spelling answers the qualified path on both roads
+tests/modsys/mcoll_test.rho

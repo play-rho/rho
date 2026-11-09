@@ -332,6 +332,9 @@ static Module *load_prelude(Ck *c) {
         default: continue;
         }
         const char *key = sym_str(name);
+        // a method is not a module item (mods.c's own law — the
+        // owner's namespace, never the facade's item list)
+        if (d->kind == ND_FN && d->u.fn.owner.id) continue;
         if (!map_get(m->items, key)) map_put(m->items, key, d);
     }
     m->load_state = 2;
@@ -755,10 +758,27 @@ Sem *ck_resolve_path(Ck *c, Module *from, Sym *segs) {
             FnSym *fs = map_get(ms->fns, key);
             Node *k = fs ? NULL : map_get(ms->consts, key);
             TypeSym *ts = (fs || k) ? NULL : map_get(ms->types, key);
-            if (fs && ALEN(fs->overs) == 1) {
-                s->fn = fs->overs[0].fn;
+            // a module-qualified name answers a FREE fn only: a
+            // method lives in its owner's namespace and may share
+            // the free fn's spelling (the two FnSym overloads the
+            // method-call lane resolves by receiver). Without the
+            // filter the qualified path saw overs > 1 and failed
+            // silently — the caller reported the path's own PREFIX
+            // as unknown, far from the real name.
+            Node *free_over = NULL;
+            usize nfree = 0;
+            if (fs) {
+                for (usize oi = 0; oi < ALEN(fs->overs); oi++) {
+                    Node *fo = fs->overs[oi].fn;
+                    if (fo->u.fn.owner.id) continue;
+                    free_over = fo;
+                    nfree++;
+                }
+            }
+            if (fs && nfree == 1) {
+                s->fn = free_over;
                 s->home = m;
-                s->ty = fn_type_of(c, s->fn);
+                s->ty = fn_type_of(c, free_over);
             } else if (k) {
                 s->item = k;
                 s->home = m;

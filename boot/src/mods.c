@@ -245,6 +245,12 @@ bool mod_load_file_into(Module *m) {
         default: continue;   // use/test carry no item name
         }
         const char *key = sym_str(name);
+        // `main` lives only in the root module (module-system §5);
+        // a method's short name rides the same law
+        if (d->kind == ND_FN && strcmp(key, "main") == 0 && !m->is_root) {
+            diag_err(d->span, "'main' exists only in the root module");
+            return false;
+        }
         // Functions may share a name (overloads; methods live in their
         // owner's namespace) — duplicate law binds types and consts.
         if (d->kind != ND_FN) {
@@ -254,12 +260,14 @@ bool mod_load_file_into(Module *m) {
                 return false;
             }
         }
+        // A method is not a module item: it lives in its owner's
+        // namespace and answers through a receiver, never through
+        // `use pkg.name;` or a facade re-export. Skipping it here
+        // keeps a pub method sharing a free fn's name from
+        // shadowing the free fn in the items map (first-wins made
+        // the answer depend on declaration order).
+        if (d->kind == ND_FN && d->u.fn.owner.id) continue;
         if (!map_get(m->items, key)) map_put(m->items, key, d);
-        // `main` lives only in the root module (module-system §5)
-        if (strcmp(key, "main") == 0 && d->kind == ND_FN && !m->is_root) {
-            diag_err(d->span, "'main' exists only in the root module");
-            return false;
-        }
     }
     // A facade owns its directory as a package.
     if (m->is_facade) m->pkg_dir = m->dir;
