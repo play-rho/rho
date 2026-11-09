@@ -1152,6 +1152,14 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
             }
             wt.params = ps;
             wt.results = rs;
+            // the import row rides the CALL, not the decl: an
+            // extern declared for its check-time seats (the §31.4
+            // crossing pins) but never called once imported with
+            // its raw declared type — a strict host (wasmtime)
+            // refuses the whole artifact at load, where the self
+            // road emits imports for called externs only. The
+            // whitelist backstop above still walks every decl.
+            if (!d->u.konst.ext_called) continue;
             u32 tidx = (u32)ALEN(em.m->types);
             APUSH(em.m->types, wt);
             WImport wi = { .module = d->u.konst.ext_mod,

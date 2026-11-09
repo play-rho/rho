@@ -1212,6 +1212,7 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             // the emitter resolves s->fn to the import's index
             if (r->item && r->item->kind == ND_EXTERN
                 && r->item->u.konst.ext_mod) {
+                r->item->u.konst.ext_called = true;
                 Ty *ct = r->item->u.konst.ty;
                 // W.0.4.0 §31.4 (3b): the by-value repr(C) crossing's
                 // CALL seat rides W.ffi-native (the dlopen row) — the

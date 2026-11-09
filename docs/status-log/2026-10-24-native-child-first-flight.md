@@ -534,16 +534,22 @@ refuses "'<name>' is a static — statics never leave their home
 module"); and repr_c_field_gparam's self refusal now carries
 boot's exact text (a bare generic parameter reads as a nullary
 type path — the struct's own gparams answer at the field seat).
-The two that remain are REGISTERED for their owning rows:
-field_pub_test's mirror lane dies as 'panic: slice out of
+A third pre-existing red healed with them: repr_c_test's
+artifact pair diverged at load — boot imported EVERY declared
+two-segment extern as a host row with its raw declared type, so
+the §31.4 crossing seats (fd_close(Point), fd_sync() -> Row —
+declared for their check-time pins, never called) made the
+whole artifact unloadable under a strict host where the self
+road imports called externs only. The import row now rides the
+CALL, not the decl (the checker marks ext_called at the call
+resolution; the emit walk still runs the FFI whitelist
+backstop over every declaration). The residue is ONE
+registered debt: the mirror lane dies as 'panic: slice out of
 bounds' on ANY load-error path under wasmtime (reproduced on a
-fresh cache with a relocated file — boot's interpreter renders
-the same error cleanly; a self-compiler memory-integrity class,
-its own flight), and repr_c_test's artifact pair diverges at
-run time under wasmtime (the boot-built artifact's fd_sync
-import signature disagrees with the host's preview1 shape where
-the self-built artifact's does not — D2's repr(C) tail owns the
-chase).
+fresh cache with a relocated file; boot's interpreter renders
+the same error cleanly — a self-compiler memory-integrity
+class, its own flight; field_pub_test and the diag-row misses
+in superdiff's self lane all trace to it).
 
 Witnesses: the suite 554/554 (five new rows this session),
 selftest 2321/0, both canaries byte-identical, io_crossrt agree

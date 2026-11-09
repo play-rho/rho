@@ -171,6 +171,11 @@ typedef struct {
     Node *init;          // initializer; NULL for extern
     const char *ext_mod; // W.R10: two-segment extern's module string;
                          // NULL = one-segment (the inert 0.2.0 shape)
+    bool ext_called;     // W.R10: a call site resolved here (the
+                         // import row rides the call, not the decl —
+                         // a declared-but-uncalled extern once
+                         // imported with its raw declared type,
+                         // which a strict host refuses at load)
 } Konst;
 
 typedef struct {
