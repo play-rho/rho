@@ -1,0 +1,29 @@
+// spec: type-system §30.3 slice 2c — THE PROJECTION: where a
+// generic parameter is bounded by a trait with a seat, `T.Item`
+// names the pinned type in any type position (parameter and
+// return annotations here). Inside the generic body the
+// projection is SYMBOLIC: it renders by its spelling, Eq-compares
+// only to itself (the let row's initializer is the param of the
+// same projection), and satisfies no operator. The fn is abstract
+// (never called): resolution is at the instantiation — slice 2c-2.
+// exit: 0
+trait Carrier {
+  type Item,
+  fn take(mut self) -> i32,
+}
+struct C {
+  n: i32,
+}
+impl Carrier for C {
+  type Item = i32;
+  fn take(mut self) -> i32 {
+    return self.n;
+  }
+}
+fn echo[T: Carrier](x: T.Item) -> T.Item {
+  let y: T.Item = x;
+  return y;
+}
+fn main() -> i32 {
+  return 0;
+}

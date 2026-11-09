@@ -769,6 +769,15 @@ pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
       Option.None => {},
     }
   }
+  // the fn's OWN generics seat before the signature validates
+  // (2c: the projection's base consults them; the old order —
+  // after the param walk — left them invisible to ty_validate,
+  // masked because tvars gparamize to Var and skip validation)
+  let mut gi3: usize = 0;
+  while gi3 < f.gparams.len() {
+    ck.cur_gps.push(f.gparams.get(gi3).get());
+    gi3 = gi3 + 1;
+  }
   for pr in f.params.items() {
     let mut t = Ty.Err;
     match pr.ty {
@@ -814,13 +823,7 @@ pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
       ck.cur_ret = Ty.Unit;
     },
   }
-  let mut gi3: usize = 0;
-  while gi3 < f.gparams.len() {
-    ck.cur_gps.push(f.gparams.get(gi3).get());
-    gi3 = gi3 + 1;
-  }
-  // mut params are handles-only (struct references, slices,
-  // strings — §1.1); enum owners take no mut self
+  // mut params are handles-only (§1.1); enum owners take no mut self
   for pr in f.params.items() {
     if pr.is_mut {
       match pr.ty {

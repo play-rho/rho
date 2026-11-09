@@ -158,7 +158,25 @@ defect references resolve there.
       pin changing re-keys dependents, so the refusals hold on a
       warm cache; the self impl-decl walk now skips pins at the
       fn-check, graft, and receiver-stamp passes (a pin never
-      rides the Self-subst or the cache rows)**;
+      rides the Self-subst or the cache rows)**; (2c) the
+      projection type + its symbolic Eq + the clone-mint
+      substitution at instantiation — **2c-1 LANDED 2026-11-10
+      (session 140): `T.Item` parses in type position on both
+      roads (two plain identifiers joined by one dot — the type
+      grammar had no dotted form, so the shape is unambiguous),
+      validates against the BASE's bounds (the base must be a
+      gparam of the enclosing declaration and some bound must
+      declare the seat — two named refusals), renders by its
+      spelling in diagnostics and fmt, same()/ty_eq compare a
+      projection only to itself, and the three Ty byte codecs
+      (lay_ser, irser_codec, ckcache) refuse a Proj loudly
+      (§30.4's 'never serializes' law — a checker defect cannot
+      corrupt a byte stream silently); the self fn walk now seats
+      the fn's OWN gparams in cur_gps BEFORE the signature
+      validates (the old after-order was masked — tvars
+      gparamized to Var and skipped validation whole); the
+      abstract generic body carries projections symbolic and
+      uninstantiated — 2c-2 is the mint**;
       (2c) the projection type + its symbolic Eq + the clone-mint
       substitution at instantiation; (2d) the Iterator re-shape +
       std/prelude migration + the named diagnostic; (2e) the

@@ -1,0 +1,12 @@
+// spec: type-system §30.3 (2c) — the projection's base must be
+// bounded by a trait declaring the seat
+// expect: 'T' is not bounded by a trait declaring the seat 'Item'
+trait Q {
+  fn z(mut self) -> i32,
+}
+fn g[T: Q](x: T.Item) -> i32 {
+  return 0;
+}
+fn main() -> i32 {
+  return 0;
+}

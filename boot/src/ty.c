@@ -15,6 +15,13 @@ Ty *ty_ptr(Ty *elem)   { Ty *t = ty_new(TY_PTR);   t->u.elem = elem; return t; }
 Ty *ty_shared(Ty *elem) { Ty *t = ty_new(TY_SHARED); t->u.elem = elem; return t; }
 Ty *ty_atomic(Ty *elem) { Ty *t = ty_new(TY_ATOMIC); t->u.elem = elem; return t; }
 Ty *ty_var(Sym name)   { Ty *t = ty_new(TY_VAR);   t->u.var = name; return t; }
+Ty *ty_proj(Sym base, Sym trait_, Sym seat) {
+    Ty *t = ty_new(TY_PROJ);
+    t->u.proj.base = base;
+    t->u.proj.trait_ = trait_;
+    t->u.proj.seat = seat;
+    return t;
+}
 
 // a free generic variable anywhere in the type (the top-level kind
 // checks at instantiation sites see only the head; an App argument
@@ -24,6 +31,7 @@ bool ty_has_tvar(const Ty *t) {
     if (!t) return false;
     switch (t->kind) {
     case TY_VAR: return true;
+    case TY_PROJ: return true;   // §30.3: the base names a gparam
     case TY_APP:
         for (usize i = 0; i < ALEN(t->u.app.args); i++)
             if (ty_has_tvar(t->u.app.args[i])) return true;
@@ -140,6 +148,12 @@ bool ty_eq(Ty *a, Ty *b) {
                && ty_eq(a->u.array.elem, b->u.array.elem);
     case TY_VAR:
         return sym_eq(a->u.var, b->u.var);
+    case TY_PROJ:
+        // §30.3: a projection Eq-compares only to itself — the
+        // same base and seat (the trait stamp is resolution
+        // metadata, the app-decl law's twin)
+        return sym_eq(a->u.proj.base, b->u.proj.base)
+               && sym_eq(a->u.proj.seat, b->u.proj.seat);
     default:
         return true;   // scalars, unit, err, self: kind equality suffices
     }
@@ -205,6 +219,11 @@ const char *ty_fmt(Ty *t) {
                              sym_str(t->u.app.name), ty_join(t->u.app.args));
     case TY_VAR:
         return sym_str(t->u.var);
+    case TY_PROJ:
+        // §30.3: the projection renders by its spelling
+        return arena_sprintf(g_ar, "%s.%s",
+                             sym_str(t->u.proj.base),
+                             sym_str(t->u.proj.seat));
     case TY_ARRAY:
         return arena_sprintf(g_ar, "[%s; %u]",
                              ty_fmt(t->u.array.elem), t->u.array.n);

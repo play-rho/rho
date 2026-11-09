@@ -52,6 +52,14 @@ pub enum Ty {
   // W.0.2.3c: the fixed-arity row — the element type repeated N
   // times (N a comptime literal, >=1, under the inline cap)
   Array([]Ty, u32),
+  // W.0.4.0 §30.3: the projection T.Item — symbolic inside
+  // generic bodies (renders by its spelling, same()s only to
+  // itself, satisfies no operator). BASE names the bounded
+  // generic parameter, SEAT the trait's seat; the middle seat
+  // carries the bound TRAIT path ('' = the parse, stamped never —
+  // the mint resolves the seat at instantiation, 2c-2). The
+  // projection never reaches a checked tree of concrete code
+  Proj(string, string, string),
 }
 pub fn render(t: Ty) -> string {
   match t {
@@ -171,6 +179,11 @@ pub fn render(t: Ty) -> string {
     },
     Ty.SelfT => {
       return "Self";
+    },
+    Ty.Proj(base, _, seat) => {
+      // §30.3: symbolic inside generic bodies — the projection
+      // renders by its spelling
+      return base + "." + seat;
     },
     Ty.Tuple(els) => {
       // the 1-tuple keeps its trailing comma — the only thing
@@ -370,6 +383,22 @@ pub fn same(a: Ty, b: Ty) -> bool {
             }
           }
           return true;
+        },
+        _ => {
+          return false;
+        },
+      }
+    },
+    // §30.3: a projection Eq-compares only to itself — the same
+    // base and seat (the trait seat never keys equality, boot's
+    // app-decl law's twin)
+    Ty.Proj(b1, _, s1) => {
+      match b {
+        Ty.Proj(b2, _, s2) => {
+          if b1 != b2 {
+            return false;
+          }
+          return s1 == s2;
         },
         _ => {
           return false;

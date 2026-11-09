@@ -73,6 +73,12 @@ pub fn ser_ty_rho(mut b: Vec[u8], t: Ty) {
     Ty.Unit => {
       ser_u8(mut b, 0);
     },
+    // W.0.4.0 30.4 (2c): a projection never serializes —
+    // resolution is at the instantiation; a Proj reaching a byte
+    // stream is a checker defect, refused loudly (zero-UB law)
+    Ty.Proj(_, _, _) => {
+      panic("the projection type never serializes (type-system 30.4: resolution is at instantiation)");
+    },
     Ty.Err => {
       ser_u8(mut b, 1);
     },

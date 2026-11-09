@@ -218,6 +218,8 @@ ok   file:tests/diag/seat_no_name_test.rho
 ok   file:tests/diag/seat_pin_no_eq_test.rho
 ok   file:tests/diag/seat_pin_no_semi_test.rho
 ok   file:tests/diag/seat_pin_unknown_ty_test.rho
+ok   file:tests/diag/seat_proj_not_gparam_test.rho
+ok   file:tests/diag/seat_proj_unbounded_test.rho
 ok   file:tests/diag/seat_twice_test.rho
 ok   file:tests/diag/seat_unknown_pin_test.rho
 ok   file:tests/diag/seat_unpinned_test.rho
@@ -397,6 +399,7 @@ ok   file:tests/lang/rc_test.rho
 ok   file:tests/lang/ret_row_box_test.rho
 ok   file:tests/lang/ret_tail_audit_test.rho
 ok   file:tests/lang/seat_pin_test.rho
+ok   file:tests/lang/seat_projection_test.rho
 ok   file:tests/lang/shadow_test.rho
 ok   file:tests/lang/shared_atomic_decl_test.rho
 ok   file:tests/lang/shared_cell_test.rho
@@ -519,4 +522,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-521/521 passed
+524/524 passed

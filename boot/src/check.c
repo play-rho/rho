@@ -958,6 +958,47 @@ static void check_annotation(Ck *c, Node *at, Ty *t) {
             diag_err(at->span, "'Self' is legal only in trait and impl context");
             c->ok = false;
         }
+        return;
+    }
+    if (t->kind == TY_PROJ) {
+        // W.0.4.0 §30.3 (2c): the projection validates against the
+        // BASE's bounds — the base must be a generic parameter of
+        // the enclosing declaration, and some bound trait must
+        // declare the seat; the projection itself stays symbolic
+        // (it satisfies nothing, and the mint substitutes it at
+        // instantiation). The satisfying bound's trait is stamped
+        // onto the node for the mint
+        GParam *gp = NULL;
+        for (usize i = 0; i < ALEN(g_tvars_for); i++)
+            if (sym_eq(g_tvars_for[i].name, t->u.proj.base)) gp = &g_tvars_for[i];
+        if (!gp) {
+            diag_err(at->span, "'%s.%s' is not a projection: '%s' is "
+                     "not a generic parameter of this declaration",
+                     sym_str(t->u.proj.base), sym_str(t->u.proj.seat),
+                     sym_str(t->u.proj.base));
+            c->ok = false;
+            return;
+        }
+        Node *btrait = NULL;
+        for (usize b = 0; b < ALEN(gp->bounds); b++) {
+            TypeSym *ts = ck_lookup_type(c, c->cur_mod, gp->bounds[b]);
+            Node *tr = ts && ts->decl->kind == ND_TRAIT ? ts->decl : NULL;
+            if (!tr) continue;
+            for (usize m = 0; m < ALEN(tr->u.trait_.members); m++)
+                if (tr->u.trait_.members[m]->kind == ND_TYPE_SEAT
+                    && sym_eq(tr->u.trait_.members[m]->u.fn.name,
+                              t->u.proj.seat))
+                    btrait = tr;
+        }
+        if (!btrait) {
+            diag_err(at->span, "'%s' is not bounded by a trait "
+                     "declaring the seat '%s'",
+                     sym_str(t->u.proj.base), sym_str(t->u.proj.seat));
+            c->ok = false;
+            return;
+        }
+        t->u.proj.trait_ = btrait->u.trait_.name;
+        return;
     }
 }
 

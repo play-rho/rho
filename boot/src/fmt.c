@@ -318,6 +318,11 @@ static void f_ty(F *f, Ty *t) {
     case TY_VAR:
         f_str(f, sym_str(t->u.var));
         return;
+    case TY_PROJ:   // §30.3: the projection prints by its spelling
+        f_str(f, sym_str(t->u.proj.base));
+        f_str(f, ".");
+        f_str(f, sym_str(t->u.proj.seat));
+        return;
     case TY_APP: {
         f_str(f, sym_str(t->u.app.name));
         if (ALEN(t->u.app.args)) {

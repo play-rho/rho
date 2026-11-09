@@ -609,6 +609,21 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
   }
   if k as i32 == TokKind.Ident as i32 {
     let name = p.toks.get(p.pos as usize).get().text;
+    // W.0.4.0 §30.3: the projection T.Item — two plain
+    // identifiers joined by one dot in type position (no type
+    // arguments ride a seat; the base's bounds consult at
+    // check, the mint substitutes at instantiation)
+    if p.toks.get((p.pos + 1) as usize).get().kind as i32 == TokKind.Dot as i32
+      && p.toks.get((p.pos + 2) as usize).get().kind as i32 == TokKind.Ident as i32 {
+      p.pos = p.pos + 2;
+      let seat = match p_expect_ident(mut p, "a seat name") {
+        Result.Ok(x2) => x2,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      };
+      return Result.Ok(Ty.Proj(name, "", seat));
+    }
     // W.R11: ptr[T] — contextual (only IDENT + '[' in type position)
     if name == "ptr" && p.toks.get((p.pos + 1) as usize).get().kind as i32 == TokKind.LBrack as i32 {
       p.pos = p.pos + 2;

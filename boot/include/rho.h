@@ -145,6 +145,11 @@ typedef enum {
     TY_V128,   // W.0.2.3j: v128 — the SIMD register value (§19.1);
                // born only from intrinsics.v128 inside unsafe;
                // bindings/params/results only in this cut
+    TY_PROJ,   // W.0.4.0 §30.3: the projection T.Item — symbolic
+               // inside generic bodies (renders by its spelling,
+               // ty_eq's only to itself, satisfies no operator);
+               // the mint substitutes it at instantiation and it
+               // never reaches concrete code (§30.4)
 } TyKind;
 
 typedef struct Ty Ty;
@@ -157,6 +162,7 @@ struct Ty {
         struct { Ty **elems; } tuple;            // TY_TUPLE (≥1)
         struct { Ty *elem; u32 n; } array;       // TY_ARRAY (n ≥ 1, comptime literal)
         Sym var;                                 // TY_VAR
+        struct { Sym base; Sym trait_; Sym seat; } proj;  // TY_PROJ — trait_: the bound trait (stamped at the annotation walk; SYM_NONE off the parse)
     } u;
 };
 
@@ -171,6 +177,7 @@ Ty *ty_app(Sym name, Ty **args);          // args NULL for non-generic
 Ty *ty_tuple(Ty **elems);                 // W.0.2.3b; elems ≥1
 Ty *ty_array(Ty *elem, u32 n);            // W.0.2.3c; n ≥ 1 comptime
 Ty *ty_var(Sym name);
+Ty *ty_proj(Sym base, Sym trait_, Sym seat);   // W.0.4.0 §30.3: T.Item
 Ty *ty_unit(void);                        // the shared TY_UNIT
 bool ty_has_tvar(const Ty *t);            // a free generic variable anywhere
 Ty *ty_err(void);                         // the shared TY_ERR

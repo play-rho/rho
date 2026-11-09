@@ -290,6 +290,16 @@ Ty *parse_type(P *p) {
     }
     if (k == T_IDENT) {
         Sym name = (p->toks + p->pos++)->ident;
+        // W.0.4.0 §30.3: the projection T.Item — two plain
+        // identifiers joined by one dot in type position (no type
+        // arguments ride a seat; the base's bounds consult at
+        // check, the mint substitutes at instantiation)
+        if (p_at(p, T_DOT) && (p->toks + p->pos + 1)->kind == T_IDENT) {
+            p->pos++;
+            Sym seat = p_expect_ident(p, "a seat name");
+            if (seat.id == 0) return NULL;
+            return ty_proj(name, SYM_NONE, seat);
+        }
         Ty **args = NULL;
         if (p_at(p, T_LBRACK)) {
             p->pos++;

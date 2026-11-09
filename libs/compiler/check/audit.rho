@@ -85,6 +85,41 @@ pub fn ty_validate_pin(mut ck: Ck, t: Ty, pin_seat: string) {
         ty_validate_pin(mut ck, args[i], pin_seat);
       }
     },
+    // W.0.4.0 §30.3 (2c): the projection validates against the
+    // BASE's bounds — the base must be a generic parameter of the
+    // enclosing declaration, and some bound trait must declare
+    // the seat; the projection itself stays symbolic (it
+    // satisfies nothing, and the mint substitutes it at
+    // instantiation)
+    Ty.Proj(base, _, seat) => {
+      let mut isgp2 = false;
+      let mut gi2: usize = 0;
+      while gi2 < ck.cur_gps.len() {
+        if ck.cur_gps.get(gi2).get().name == base {
+          isgp2 = true;
+          let mut seat_ok = false;
+          for b in ck.cur_gps.get(gi2).get().bounds.items() {
+            match lookup_type(ck, ck.cur_mod, b) {
+              Option.Some(ts3) => {
+                for sm3 in ts3.decl.members.items() {
+                  if sm3.kind == NodeKind.TypeSeat && sm3.name == seat {
+                    seat_ok = true;
+                  }
+                }
+              },
+              Option.None => {},
+            }
+          }
+          if !seat_ok {
+            bail(mut ck, "'" + base + "' is not bounded by a trait declaring the seat '" + seat + "'");
+          }
+        }
+        gi2 = gi2 + 1;
+      }
+      if !isgp2 {
+        bail(mut ck, "'" + base + "." + seat + "' is not a projection: '" + base + "' is not a generic parameter of this declaration");
+      }
+    },
     Ty.Slice(els) => {
       if len(els) > 0 {
         // W.0.2.3j §19.1: a register value — never a slice element
