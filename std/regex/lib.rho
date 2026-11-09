@@ -612,7 +612,11 @@ struct Sim {
 // context: '^' continues at position 0 alone, '$' at len alone —
 // a frontier list holds only consuming instructions and IMatch,
 // so every step consumes exactly one byte
-fn addpc(mut sim: Sim, pc: usize, gen: u32, pos: usize, n: usize, mut out: Vec[usize]) {
+struct Thread {
+  pc: usize,
+  born: usize,
+}
+fn addpc(mut sim: Sim, pc: usize, born: usize, gen: u32, pos: usize, n: usize, mut out: Vec[Thread]) {
   let mut stack: Vec[usize] = Vec.default();
   stack.push(pc);
   while stack.len() > 0 {
@@ -641,7 +645,7 @@ fn addpc(mut sim: Sim, pc: usize, gen: u32, pos: usize, n: usize, mut out: Vec[u
         }
       },
       _ => {
-        out.push(p);
+        out.push(Thread { pc: p, born: born });
       },
     }
   }
@@ -656,65 +660,78 @@ pub fn find(re: Regex, s: string) -> Option[Match] {
     i = i + 1;
   }
   let mut gen: u32 = 0;
-  // the leftmost law: the earliest start that can match answers;
-  // within a start the longest end wins (threads keep running
-  // past a match)
-  let mut start: usize = 0;
-  while start <= n {
-    let mut list: Vec[usize] = Vec.default();
-    gen = gen + 1;
-    addpc(mut sim, 0, gen, start, n, mut list);
-    let mut best: i64 = -1;
-    let mut pos = start;
-    loop {
-      // record the matches the current frontier reaches
-      let mut li: usize = 0;
-      while li < list.len() {
-        match sim.re.prog.get(list.get(li).get()).get() {
+  // THE SINGLE-PASS UNANCHORED LAW: one thread list runs the
+  // whole input; each step seeds the NEXT start's thread at the
+  // program head (the earlier-born threads ride ahead of it, and
+  // the pc-mark keeps the earlier birth when both reach one pc —
+  // the leftmost law by construction). Seeding STOPS at the
+  // first recorded match: every later birth is a worse
+  // leftmost candidate, and the surviving threads decay to the
+  // longest end. O(n*m) against the per-start retry loop's
+  // O(n^2*m) — the complexity law this cut owes the directive
+  let mut list: Vec[Thread] = Vec.default();
+  gen = gen + 1;
+  addpc(mut sim, 0, 0, gen, 0, n, mut list);
+  let mut best_b: i64 = -1;
+  let mut best_e: i64 = -1;
+  let mut stop_seed = false;
+  let mut pos: usize = 0;
+  loop {
+    // record the matches the current frontier reaches: the
+    // earliest birth wins, then the longest end
+    let mut li: usize = 0;
+    while li < list.len() {
+      let t = list.get(li).get();
+      if t.pc < plen {
+        match sim.re.prog.get(t.pc).get() {
           Inst.IMatch => {
-            if pos as i64 > best {
-              best = pos as i64;
+            if best_b == -1 || t.born as i64 < best_b || t.born as i64 == best_b && pos as i64 > best_e {
+              best_b = t.born as i64;
+              best_e = pos as i64;
+              stop_seed = true;
             }
           },
           _ => {},
         }
-        li = li + 1;
       }
-      if pos >= n || list.len() == 0 {
-        break;
-      }
-      let b = s[pos];
-      gen = gen + 1;
-      let next: Vec[usize] = Vec.default();
-      let mut li2: usize = 0;
-      while li2 < list.len() {
-        let p2 = list.get(li2).get();
-        let ok: bool = match sim.re.prog.get(p2).get() {
-          Inst.IChr(c) => {
-            c == b
-          },
-          Inst.IAny => {
-            b != 10
-          },
-          Inst.IClass(ci) => {
-            cls_has(sim.re.classes.get(ci).get(), b)
-          },
-          _ => {
-            false
-          },
-        };
-        if ok {
-          addpc(mut sim, p2 + 1, gen, pos + 1, n, mut next);
-        }
-        li2 = li2 + 1;
-      }
-      list = next;
-      pos = pos + 1;
+      li = li + 1;
     }
-    if best >= 0 {
-      return Option.Some(Match { start: start, end: best as usize });
+    if pos >= n || list.len() == 0 {
+      break;
     }
-    start = start + 1;
+    let b = s[pos];
+    gen = gen + 1;
+    let next: Vec[Thread] = Vec.default();
+    let mut li2: usize = 0;
+    while li2 < list.len() {
+      let t2 = list.get(li2).get();
+      let ok: bool = match sim.re.prog.get(t2.pc).get() {
+        Inst.IChr(c) => {
+          c == b
+        },
+        Inst.IAny => {
+          b != 10
+        },
+        Inst.IClass(ci) => {
+          cls_has(sim.re.classes.get(ci).get(), b)
+        },
+        _ => {
+          false
+        },
+      };
+      if ok {
+        addpc(mut sim, t2.pc + 1, t2.born, gen, pos + 1, n, mut next);
+      }
+      li2 = li2 + 1;
+    }
+    pos = pos + 1;
+    if !stop_seed && pos <= n {
+      addpc(mut sim, 0, pos, gen, pos, n, mut next);
+    }
+    list = next;
+  }
+  if best_b >= 0 {
+    return Option.Some(Match { start: best_b as usize, end: best_e as usize });
   }
   return Option.None;
 }

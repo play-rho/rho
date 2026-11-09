@@ -387,3 +387,28 @@ wasm-opt `-O` stage (determinism-safe — pinned version +
 flags; the flag rides F5's CLI contract, and the wasm-line
 table's size-and-time cell now names the bars). Docs-only; D3
 leg green over the tree.
+
+### Session 141 (2026-11-10, cont.): the single-pass unanchored simulation — std.regex's complexity cut
+
+The directive's own optimization row, applied to the fresh
+module: find()'s per-start retry loop (O(n^2*m) — every start
+re-ran the whole input) became the SINGLE-PASS UNANCHORED form —
+one thread list walks the input once, each step seeding the next
+start's thread at the program head. THE LEFTMOST LAW by
+construction: the earlier-born threads ride ahead of the seed in
+list order, and when two threads reach one pc the generation
+mark keeps the FIRST arrival (the earlier birth — the
+alternation arms' own order); seeding STOPS at the first
+recorded match (every later birth is a worse leftmost candidate)
+and the surviving threads decay to the longest end. MEASURED:
+the 20K-byte no-match worst case ('(a|b)+c' over 20,000 'x's)
+runs in 1.06s interpreted — the retry loop's ~4e8 steps die at
+any fuel cap; the whole 40-case matrix byte-stable, suite
+549/549 both roads, selftest 2321/0, fmt fixpoint, INC_VTAG
+re-keyed (5532794122169762527). The session also NOTEDED the
+parallel window's W.0.4.0 registration (waves A-F landed in the
+docs at 04:31-04:36): its D2 row carries this session's repr(C)
+arc as "in flight under its own slices" and its E wave owns the
+native syscall seats std.net/std.term need — the remaining item-5
+packages ride behind that wave, and dyn (D1) is that window's
+own docs-first row.

@@ -358,7 +358,18 @@ defect references resolve there.
       constructor law), Match { pub start, pub end }. Witnesses:
       suite 549/549 (the 40-case matrix, both roads), selftest
       2321/0, the canary byte-identical, fmt fixpoint, INC_VTAG
-      re-keyed (7995414439678675798, 188 files)**; then (5b)
+      re-keyed (7995414439678675798, 188 files)**. THE
+      COMPLEXITY CUT landed in the same window: find() now runs
+      the SINGLE-PASS UNANCHORED simulation — one thread list,
+      each step seeding the next start's thread (the earlier
+      births ride ahead, the pc-mark keeps the earlier birth at
+      a shared pc — the leftmost law by construction), seeding
+      stopping at the first recorded match — O(n*m) against the
+      per-start retry loop's O(n^2*m); measured, the 20K-byte
+      no-match worst case runs in 1.06s interpreted (the retry
+      loop's ~4e8 steps die at any cap), the whole 40-case
+      matrix byte-stable, suite 549/549 both roads, INC_VTAG
+      re-keyed (5532794122169762527); then (5b)
       std.net and (5c) std.term ride their own windows;
       (4) `dyn`/trait objects — needs #3
       plus a **T1 revision** (T1 pins "no `call_indirect` outside the
