@@ -1018,3 +1018,16 @@ in std against the compiler's own for-walk lowering of its
 consumers). The hunt needs a ckt-scale repro minimized to the
 two interacting walks; REGISTERED as the wave's one open row.
 INC_VTAG 3151478217890146022.
+
+**THE ROOT CAUSE'S SHAPE, sharpened post-revert**: the failure
+text names it — 'rehash@**0**' — the record carries a node row
+at offset ZERO, and synthetic nodes are the tree's only zero-
+span class: R6's for-in **desugars in the checker** (the
+spec's own words), and the desugar's synthesized loop nodes
+ride the checked tree std/collections now carries — into the
+ck record (off 0, no source seat), and the replay walk hunts
+every node row a seat in the real AST and dies on the
+synthetic one. The while form synthesizes nothing. The hunt's
+next step is one probe away: mint a one-for-loop module with
+the knob on and read the record's node rows for the zero
+offsets.
