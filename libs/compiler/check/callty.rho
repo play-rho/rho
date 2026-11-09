@@ -73,6 +73,26 @@ use walk.WalkCore;
 use varty.variant_ctor_ty;
 use varty.intrinsic_ty;
 use varty.printf_anchor_ok;
+// W.0.4.0 §31.4 (3b): a by-value repr(C) seat on a called extern —
+// the signature is law (the whitelist accepted the crossing), but
+// the CALL machinery (the payload copy, sret both directions) is
+// W.ffi-native's row; refuse loudly so a reference is never passed
+// where C expects bytes
+fn repr_c_call_seat(mut ck: Ck, fname: string, t: Ty) {
+  match t {
+    Ty.App(name, _args, _stamp) => {
+      match lookup_type(ck, ck.cur_mod, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.StructDecl && ts.decl.repr_c && ts.decl.gparams.len() == 0 {
+            bail(mut ck, "the by-value repr(C) crossing needs the FFI machinery (W.ffi-native, 0.4.0): '" + fname + "' crosses '" + render(t) + "' by value — the signature is law, the call seat is the dlopen row");
+          }
+        },
+        Option.None => {},
+      }
+    },
+    _ => {},
+  }
+}
 pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> Ty {
   let mut callee: Option[Node] = Option.None;
   match e.callee {
@@ -138,6 +158,19 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
                 if it.kind == NodeKind.ExternDecl && len(it.ext_mod) > 0 {
                   match it.ty_ann {
                     Option.Some(Ty.Fn(ps2, rs2)) => {
+                      // W.0.4.0 §31.4 (3b): the by-value repr(C)
+                      // crossing's CALL seat rides W.ffi-native (the
+                      // dlopen row) — the signature is law, the call
+                      // machinery is not built; refuse loudly, never
+                      // pass a reference where C expects bytes
+                      let mut ci: usize = 0;
+                      while ci < len(ps2) {
+                        repr_c_call_seat(mut ck, name, ps2[ci]);
+                        ci = ci + 1;
+                      }
+                      if len(rs2) == 1 {
+                        repr_c_call_seat(mut ck, name, rs2[0]);
+                      }
                       let mut i2: usize = 0;
                       while i2 < e.args.len() {
                         let mut pw2: Option[Ty] = Option.None;

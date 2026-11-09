@@ -164,8 +164,10 @@ pub use syms.Sem;
 use syms.Local;
 use syms.OinFrame;
 pub use syms.Ck;
-// W.0.4.0 §31 (3a): the repr(C) boundary-layout row
+// W.0.4.0 §31 (3a/3b): the repr(C) boundary-layout row + the
+// per-field C declarator rows
 pub use syms.CLay;
+pub use syms.CFld;
 pub use syms.GInst;
 pub use syms.StaticSym;
 pub use syms.TestSym;
@@ -912,26 +914,74 @@ fn rewrite_seats(t: Ty, tr: Node) -> Ty {
 }
 // ---- W.0.4.0 §31 (3a): the repr(C) field law + the boundary layout --------
 // the consult's out-row (the mut-param law: a scalar carries no
-// store-through view — the shape returns as a value)
+// store-through view — the shape returns as a value). 3b grows the
+// CTYPE seat — the C declarator's type text (the emitted header's
+// typedef rides it)
 struct CShape {
   sz: i64,
   al: i64,
+  cty: string,
+  enum_name: string,
 }
 // the scalar whitelist consult: the C shape of a field type — the
 // integer/float widths, bool, usize, payload-free enums (an int
 // tag), and [N]T rows of exactly those. Managed kinds answer None
 fn repr_c_shape(ck: Ck, m: Module, t: Ty) -> Option[CShape] {
   if same(t, Ty.Bool) || same(t, Ty.I8) || same(t, Ty.U8) {
-    return Option.Some(CShape { sz: 1, al: 1 });
+    let ct: string = match t {
+      Ty.Bool => {
+        "_Bool"
+      },
+      Ty.I8 => {
+        "int8_t"
+      },
+      _ => {
+        "uint8_t"
+      },
+    };
+    return Option.Some(CShape { sz: 1, al: 1, cty: ct, enum_name: "" });
   }
   if same(t, Ty.I16) || same(t, Ty.U16) {
-    return Option.Some(CShape { sz: 2, al: 2 });
+    let ct2: string = match t {
+      Ty.I16 => {
+        "int16_t"
+      },
+      _ => {
+        "uint16_t"
+      },
+    };
+    return Option.Some(CShape { sz: 2, al: 2, cty: ct2, enum_name: "" });
   }
   if same(t, Ty.I32) || same(t, Ty.U32) || same(t, Ty.F32) {
-    return Option.Some(CShape { sz: 4, al: 4 });
+    let ct3: string = match t {
+      Ty.I32 => {
+        "int32_t"
+      },
+      Ty.U32 => {
+        "uint32_t"
+      },
+      _ => {
+        "float"
+      },
+    };
+    return Option.Some(CShape { sz: 4, al: 4, cty: ct3, enum_name: "" });
   }
   if same(t, Ty.I64) || same(t, Ty.U64) || same(t, Ty.Usize) || same(t, Ty.F64) {
-    return Option.Some(CShape { sz: 8, al: 8 });
+    let ct4: string = match t {
+      Ty.I64 => {
+        "int64_t"
+      },
+      Ty.U64 => {
+        "uint64_t"
+      },
+      Ty.Usize => {
+        "size_t"
+      },
+      _ => {
+        "double"
+      },
+    };
+    return Option.Some(CShape { sz: 8, al: 8, cty: ct4, enum_name: "" });
   }
   match t {
     Ty.Array(els, n) => {
@@ -940,7 +990,7 @@ fn repr_c_shape(ck: Ck, m: Module, t: Ty) -> Option[CShape] {
       }
       match repr_c_shape(ck, m, els[0]) {
         Option.Some(e) => {
-          return Option.Some(CShape { sz: e.sz * (n as i64), al: e.al });
+          return Option.Some(CShape { sz: e.sz * (n as i64), al: e.al, cty: e.cty, enum_name: e.enum_name });
         },
         Option.None => {
           return Option.None;
@@ -961,7 +1011,7 @@ fn repr_c_shape(ck: Ck, m: Module, t: Ty) -> Option[CShape] {
               return Option.None;
             }
           }
-          return Option.Some(CShape { sz: 4, al: 4 });
+          return Option.Some(CShape { sz: 4, al: 4, cty: name, enum_name: name });
         },
         Option.None => {
           return Option.None;
@@ -1041,6 +1091,8 @@ fn repr_c_why(ck: Ck, m: Module, t: Ty) -> string {
 // refuses generic instances at the extern signature)
 fn repr_c_law(mut ck: Ck, m: Module, d: Node) {
   let mut offs: Vec[i64] = Vec.default();
+  let mut flds: Vec[CFld] = Vec.default();
+  let mut edecls: Vec[string] = Vec.default();
   let mut run: i64 = 0;
   let mut maxal: i64 = 1;
   let mut bad = false;
@@ -1049,6 +1101,48 @@ fn repr_c_law(mut ck: Ck, m: Module, d: Node) {
       Option.Some(sh) => {
         run = (run + sh.al - 1) / sh.al * sh.al;
         offs.push(run);
+        // 3b: the C declarator row (a fixed row spells the count;
+        // a C-enum field records its typedef on first use)
+        let rown: i64 = match fd.ty {
+          Ty.Array(_, n2) => {
+            n2 as i64
+          },
+          _ => {
+            0
+          },
+        };
+        if sh.enum_name != "" {
+          // dedupe by the enum's name (the decl text ends
+          // "<name>;" — compare the suffix)
+          let mut seen = false;
+          let mut di: usize = 0;
+          while di < edecls.len() {
+            let e2 = edecls.get(di).get();
+            if len(e2) >= len(sh.enum_name) + 1 && e2[len(e2) - len(sh.enum_name) - 1..len(e2)] == " " + sh.enum_name + ";" {
+              seen = true;
+            }
+            di = di + 1;
+          }
+          if !seen {
+            match lookup_type(ck, m, sh.enum_name) {
+              Option.Some(ts2) => {
+                let mut body = "typedef enum { ";
+                let mut vi: usize = 0;
+                while vi < ts2.decl.variants.len() {
+                  if vi > 0 {
+                    body = body + ", ";
+                  }
+                  body = body + ts2.decl.variants.get(vi).get().name;
+                  vi = vi + 1;
+                }
+                body = body + " } " + sh.enum_name + ";";
+                edecls.push(body);
+              },
+              Option.None => {},
+            }
+          }
+        }
+        flds.push(CFld { name: fd.name, off: run, cty: sh.cty, row_n: rown });
         run = run + sh.sz;
         if sh.al > maxal {
           maxal = sh.al;
@@ -1067,7 +1161,29 @@ fn repr_c_law(mut ck: Ck, m: Module, d: Node) {
     return;
   }
   let size = (run + maxal - 1) / maxal * maxal;
-  ck.clayouts.push(CLay { key: m.path + "." + d.name, name: d.name, offs: offs, size: size, align: maxal });
+  ck.clayouts.push(CLay { key: m.path + "." + d.name, name: d.name, offs: offs, size: size, align: maxal, fields: flds, enum_decls: edecls, sret: size > 16 });
+}
+// W.0.4.0 §31.4 (3b): one seat of the signature whitelist's
+// repr(C) growth — a #[repr(C)] struct in a two-segment extern's
+// seats is the BY-VALUE class (the payload copy; sret by the
+// platform rule, the CLay row's classification). The class is
+// CONCRETE: a generic repr(C) decl refuses at the crossing
+fn repr_c_crossing(mut ck: Ck, m: Module, d: Node, t: Ty) {
+  match t {
+    Ty.App(name, _args, _stamp) => {
+      match lookup_type(ck, m, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.StructDecl && ts.decl.repr_c {
+            if ts.decl.gparams.len() > 0 {
+              bail(mut ck, "the FFI whitelist: the repr(C) crossing is concrete (0.4.0) — '" + render(t) + "' is generic; the by-value class crosses instantiated scalars, pin a concrete struct");
+            }
+          }
+        },
+        Option.None => {},
+      }
+    },
+    _ => {},
+  }
 }
 pub fn check_module(mut ck: Ck, m: Module) -> Ck {
   ck.cur_mod = m;
@@ -1323,6 +1439,18 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
                   if seats2 != 1 {
                     bail(mut ck, "the FFI whitelist: extern '" + d.name + "' result lowers to " + format("{}", seats2) + " lanes — no sret lowering exists; return one lane");
                   }
+                }
+                // W.0.4.0 §31.4 (3b): the signature whitelist grows
+                // the repr(C) by-value class — a #[repr(C)] struct in
+                // a two-segment extern's seats crosses as the payload
+                // copy (sret by the platform rule, the CLay row's
+                // classification). The class is CONCRETE: a generic
+                // repr(C) decl never crosses in 0.4.0
+                for pi3 in 0..len(ps) {
+                  repr_c_crossing(mut ck, m, d, ps[pi3]);
+                }
+                if len(rs) == 1 {
+                  repr_c_crossing(mut ck, m, d, rs[0]);
                 }
               },
               _ => {},

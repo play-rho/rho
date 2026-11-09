@@ -115,17 +115,31 @@ typedef struct OinFrame {
     usize n, i;
 } OinFrame;
 
-// W.0.4.0 §31 (3a): one repr(C) boundary layout row — the C shape
+// W.0.4.0 §31 (3a/3b): one repr(C) boundary layout row — the C shape
 // of a checked #[repr(C)] struct decl (declaration order, natural
 // alignment, NO rho_obj header — the copy is the payload alone).
-// Keyed nominally like the layout tables (home path + "." + name);
-// the row is the FFI lanes' (3b) table, inert until they consume it
+// Keyed nominally like the layout tables (home path + "." + name).
+// 3b grows the CROSSING seats: the per-field C declarator rows
+// (the emitted header's typedef), the C-enum typedefs the fields
+// reference (first-use order), and the SRET classification (the
+// platform rule: an aggregate over the register count — 16 bytes,
+// two eightbytes — passes by hidden pointer both directions)
+typedef struct CFld {
+    const char *name;    // the field's rho name
+    u32 off;             // the field's C offset
+    const char *cty;     // the C declarator's type text
+    i64 row_n;           // 0 = scalar, N = a fixed row of cty
+} CFld;
+
 typedef struct CLayout {
     Node *decl;          // the struct declaration (repr_c true)
     const char *key;     // "home.path.name" — the nominal key law
     u32 *offs;           // per-field C offsets (payload bytes)
     u32 size;            // the payload stride (C size, tail-padded)
     u32 align;           // the max field alignment
+    CFld *fields;        // per-field C declarator rows (3b)
+    const char **enum_decls;   // the C-enum typedefs, first-use order
+    bool sret;           // size > 16: the platform's hidden-pointer rule
 } CLayout;
 
 struct Ck {
@@ -249,6 +263,10 @@ struct Local {
 };
 
 typedef struct Ck Ck;
+
+// W.0.4.0 §31.4 (3b): the by-value repr(C) call-seat refusal
+// (check.c; check_call.c's extern lane rides it)
+void ck_repr_c_call_seat(Ck *c, Module *home, Sym fname, Ty *t);
 
 // W.0.2.4a: the open-binding freeze at demand sites (check_stmt.c).
 // Tri-state: 0 frozen, 1 blocked (the ordinary refusal stands),

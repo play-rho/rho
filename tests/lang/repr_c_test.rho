@@ -31,6 +31,13 @@ pub struct Row {
   a: Shade,
   words: [i16; 4],
 }
+// §31.4 (3b): the signature whitelist's by-value class — a
+// #[repr(C)] struct crosses an extern's seats as the payload copy
+// (sret by the platform rule). Real preview1 names, never called
+// (the compile+link surface is the pin; the CALL seat rides
+// W.ffi-native's dlopen row and refuses until it lands)
+extern "wasi_snapshot_preview1" "fd_close" : fn(Point) -> i32;
+extern "wasi_snapshot_preview1" "fd_sync" : fn() -> Row;
 fn main() -> i32 {
   let p = Point { x: 41, y: 42, tag: 7, big: 474747474747 };
   let r = Row { a: Shade.Dark, words: [0; 4] };

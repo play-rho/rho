@@ -808,6 +808,39 @@ static void repr_c_layout_pins(void) {
              q->offs[0], q->offs[1]);
     t_ok(q->size == 8, "Q size %u", q->size);
     t_ok(q->align == 4, "Q align %u", q->align);
+    // 3b: the crossing seats — the C declarator rows, the enum
+    // typedef, the sret classification
+    t_ok(ALEN(p->fields) == 4, "P fields %zu", ALEN(p->fields));
+    if (ALEN(p->fields) == 4) {
+        t_ok(strcmp(p->fields[0].cty, "uint8_t") == 0, "P f0 cty");
+        t_ok(strcmp(p->fields[1].cty, "int64_t") == 0, "P f1 cty");
+        t_ok(strcmp(p->fields[3].cty, "int8_t") == 0, "P f3 cty");
+        t_ok(p->fields[3].row_n == 3, "P f3 row %lld",
+             (long long)p->fields[3].row_n);
+    }
+    t_ok(p->sret, "P sret (24 > 16)");
+    t_ok(!q->sret, "Q not sret (8)");
+    t_ok(ALEN(q->enum_decls) == 1
+         && strcmp(q->enum_decls[0], "typedef enum { A, B } E;") == 0,
+         "Q enum decl");
+    // the emitted header's repr(C) block: the same rows as C text
+    // (rho_abi_header_reprc lives in driver.c; the text is pinned
+    // end to end — deterministic, check order, the guard tail
+    // closes after it)
+    {
+        extern const char *rho_abi_header_reprc(void);
+        const char *txt = rho_abi_header_reprc();
+        t_ok(strstr(txt, "typedef struct P { /* 24 bytes, "
+                     "align 8 — passes by hidden pointer (sret) */")
+             != NULL, "header P row");
+        t_ok(strstr(txt, "    uint8_t a; /* off 0 */\n"
+                     "    int64_t b; /* off 8 */") != NULL,
+             "header P fields");
+        t_ok(strstr(txt, "typedef enum { A, B } E;") != NULL,
+             "header E typedef");
+        t_ok(strstr(txt, "    E e; /* off 0 */") != NULL,
+             "header Q field");
+    }
     // the refusals through the same harness (the managed field and
     // the Drop impl — the diag rows pin the CLI rendering)
     expect_fail("reprcstr",

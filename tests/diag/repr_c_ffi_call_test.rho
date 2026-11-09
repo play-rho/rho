@@ -1,0 +1,15 @@
+// spec: type-system §31.4 (3b) — the by-value repr(C) crossing's
+// signature is law, but the CALL seat (the payload copy, sret both
+// directions) rides W.ffi-native's dlopen row: the call refuses
+// loudly, never passing a reference where C expects bytes
+// expect: the by-value repr(C) crossing needs the FFI machinery (W.ffi-native, 0.4.0)
+#[repr(C)]
+struct P {
+  a: i32,
+  b: i64,
+}
+extern "wasi_snapshot_preview1" "fd_close" : fn(P) -> i32;
+fn main() -> i32 {
+  let p = P { a: 1, b: 2 };
+  return fd_close(p);
+}

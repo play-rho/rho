@@ -215,6 +215,8 @@ ok   file:tests/diag/repr_c_attr_attach_test.rho
 ok   file:tests/diag/repr_c_attr_surface_test.rho
 ok   file:tests/diag/repr_c_attr_two_test.rho
 ok   file:tests/diag/repr_c_drop_test.rho
+ok   file:tests/diag/repr_c_ffi_call_test.rho
+ok   file:tests/diag/repr_c_ffi_generic_test.rho
 ok   file:tests/diag/repr_c_field_gparam_test.rho
 ok   file:tests/diag/repr_c_field_payload_test.rho
 ok   file:tests/diag/repr_c_field_rowelem_test.rho
@@ -539,4 +541,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-541/541 passed
+543/543 passed

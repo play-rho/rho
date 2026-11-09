@@ -1,0 +1,12 @@
+// spec: type-system §31.4 (3b) — the repr(C) crossing is CONCRETE
+// in 0.4.0: a generic #[repr(C)] decl refuses at the extern seat
+// (the by-value class crosses instantiated scalars)
+// expect: the FFI whitelist: the repr(C) crossing is concrete (0.4.0) — 'G' is generic
+#[repr(C)]
+struct G[T] {
+  v: i32,
+}
+extern "wasi_snapshot_preview1" "fd_close" : fn(G) -> i32;
+fn main() -> i32 {
+  return 0;
+}

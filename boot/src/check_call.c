@@ -1213,6 +1213,19 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             if (r->item && r->item->kind == ND_EXTERN
                 && r->item->u.konst.ext_mod) {
                 Ty *ct = r->item->u.konst.ty;
+                // W.0.4.0 §31.4 (3b): the by-value repr(C) crossing's
+                // CALL seat rides W.ffi-native (the dlopen row) — the
+                // signature is law, the call machinery is not built;
+                // refuse loudly, never pass a reference where C
+                // expects bytes
+                for (usize i = 0; i < ALEN(ct->u.fn.params); i++)
+                    ck_repr_c_call_seat(c, r->home,
+                        callee->u.path.segs[ALEN(callee->u.path.segs) - 1],
+                        ct->u.fn.params[i]);
+                if (ct->u.fn.ret && ct->u.fn.ret->kind != TY_UNIT)
+                    ck_repr_c_call_seat(c, r->home,
+                        callee->u.path.segs[ALEN(callee->u.path.segs) - 1],
+                        ct->u.fn.ret);
                 for (usize i = 0; i < ALEN(e->u.call.args); i++) {
                     Ty *pw = i < ALEN(ct->u.fn.params)
                              ? ct->u.fn.params[i] : NULL;

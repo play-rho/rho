@@ -1087,22 +1087,46 @@ static void rewrite_seats(Ck *c, Node *tr, Ty *t) {
 
 // the scalar whitelist consult: the C shape of a field type — the
 // integer/float widths, bool, usize, payload-free enums (an int
-// tag), and [N]T rows of exactly those. Managed kinds answer false
-static bool ck_repr_c_shape(Ty *t, u32 *sz, u32 *al) {
+// tag), and [N]T rows of exactly those. Managed kinds answer false.
+// 3b grows the CTYPE seat: the C declarator's type text (the
+// emitted header's typedef rides it) and, for the C-enum shape,
+// the enum's name (the typedef's own key)
+static bool ck_repr_c_shape(Ty *t, u32 *sz, u32 *al,
+                            const char **cty, const char **ename) {
     switch (t->kind) {
     case TY_BOOL: case TY_I8: case TY_U8:
-        *sz = 1; *al = 1; return true;
+        *sz = 1; *al = 1;
+        *cty = t->kind == TY_BOOL ? "_Bool"
+               : t->kind == TY_I8 ? "int8_t" : "uint8_t";
+        *ename = NULL;
+        return true;
     case TY_I16: case TY_U16:
-        *sz = 2; *al = 2; return true;
+        *sz = 2; *al = 2;
+        *cty = t->kind == TY_I16 ? "int16_t" : "uint16_t";
+        *ename = NULL;
+        return true;
     case TY_I32: case TY_U32: case TY_F32:
-        *sz = 4; *al = 4; return true;
+        *sz = 4; *al = 4;
+        *cty = t->kind == TY_I32 ? "int32_t"
+               : t->kind == TY_U32 ? "uint32_t" : "float";
+        *ename = NULL;
+        return true;
     case TY_I64: case TY_U64: case TY_USIZE: case TY_F64:
-        *sz = 8; *al = 8; return true;
+        *sz = 8; *al = 8;
+        *cty = t->kind == TY_I64 ? "int64_t"
+               : t->kind == TY_U64 ? "uint64_t"
+               : t->kind == TY_USIZE ? "size_t" : "double";
+        *ename = NULL;
+        return true;
     case TY_ARRAY: {
         u32 esz = 0, eal = 0;
-        if (!ck_repr_c_shape(t->u.array.elem, &esz, &eal)) return false;
+        const char *ect = NULL, *een = NULL;
+        if (!ck_repr_c_shape(t->u.array.elem, &esz, &eal, &ect, &een))
+            return false;
         *sz = esz * t->u.array.n;
         *al = eal;
+        *cty = ect;
+        *ename = een;
         return true;
     }
     case TY_APP: {
@@ -1112,7 +1136,10 @@ static bool ck_repr_c_shape(Ty *t, u32 *sz, u32 *al) {
         if (!decl || decl->kind != ND_ENUM) return false;
         for (usize v = 0; v < ALEN(decl->u.enum_.variants); v++)
             if (decl->u.enum_.variants[v].form != 0) return false;
-        *sz = 4; *al = 4; return true;
+        *sz = 4; *al = 4;
+        *cty = sym_str(t->u.app.name);
+        *ename = *cty;
+        return true;
     }
     default:
         return false;
@@ -1173,7 +1200,8 @@ static void ck_repr_c_law(Ck *c, Node *d) {
         Field *fd = &d->u.struct_.fields[f];
         Ty *ft = fd->ty;
         u32 sz = 0, al = 0;
-        if (!ft || !ck_repr_c_shape(ft, &sz, &al)) {
+        const char *cty = NULL, *ename = NULL;
+        if (!ft || !ck_repr_c_shape(ft, &sz, &al, &cty, &ename)) {
             diag_err(fd->span, "repr(C) field '%s' has type '%s': "
                      "a repr(C) field is a scalar, a C-shaped enum, "
                      "or a fixed row of those — %s",
@@ -1186,6 +1214,40 @@ static void ck_repr_c_law(Ck *c, Node *d) {
         run = (run + al - 1) & ~(al - 1);
         u32 off = run;
         APUSH(L.offs, off);
+        // 3b: the C declarator row (a fixed row spells the count;
+        // a C-enum field records its typedef on first use)
+        CFld row = { .name = sym_str(fd->name), .off = off,
+                     .cty = cty,
+                     .row_n = ft->kind == TY_ARRAY
+                              ? (i64)ft->u.array.n : 0 };
+        APUSH(L.fields, row);
+        if (ename) {
+            // dedupe by the enum's name (the decl text ends
+            // "<space><name>;" — compare the suffix)
+            bool seen = false;
+            for (usize e = 0; e < ALEN(L.enum_decls); e++) {
+                const char *ed = L.enum_decls[e];
+                usize el = strlen(ed), nl = strlen(ename);
+                if (el >= nl + 2
+                    && ed[el - nl - 2] == ' '
+                    && strncmp(ed + el - nl - 1, ename, nl) == 0
+                    && ed[el - 1] == ';')
+                    seen = true;
+            }
+            if (!seen) {
+                Node *ed = ft->u.app.decl;
+                if (ed && ed->kind == ND_ENUM) {
+                    char *body = arena_sprintf(g_ar, "typedef enum { ");
+                    for (usize v = 0; v < ALEN(ed->u.enum_.variants); v++) {
+                        if (v) body = arena_sprintf(g_ar, "%s, ", body);
+                        body = arena_sprintf(g_ar, "%s%s", body,
+                                sym_str(ed->u.enum_.variants[v].name));
+                    }
+                    body = arena_sprintf(g_ar, "%s } %s;", body, ename);
+                    APUSH(L.enum_decls, body);
+                }
+            }
+        }
         run += sz;
         if (al > maxal) maxal = al;
     }
@@ -1198,7 +1260,45 @@ static void ck_repr_c_law(Ck *c, Node *d) {
     if (ALEN(d->u.struct_.gparams)) return;
     L.size = (run + maxal - 1) & ~(maxal - 1);
     L.align = maxal;
+    L.sret = L.size > 16;
     APUSH(c->clayouts, L);
+}
+
+// W.0.4.0 §31.4 (3b): one seat of the signature whitelist's
+// repr(C) growth — a #[repr(C)] struct in a two-segment extern's
+// seats is the BY-VALUE class (the payload copy; sret by the
+// platform rule, the CLayout row's classification). The class is
+// CONCRETE: a generic repr(C) decl refuses at the crossing
+static void ck_repr_c_crossing(Ck *c, Module *m, Node *d, Ty *t) {
+    if (!t || t->kind != TY_APP) return;
+    TypeSym *ts = ck_lookup_type(c, m, t->u.app.name);
+    if (!ts || ts->decl->kind != ND_STRUCT || !ts->decl->repr_c)
+        return;
+    if (ts->decl->u.struct_.gparams) {
+        diag_err(d->span, "the FFI whitelist: the repr(C) crossing "
+                 "is concrete (0.4.0) — '%s' is generic; the "
+                 "by-value class crosses instantiated scalars, "
+                 "pin a concrete struct", ty_fmt(t));
+        c->ok = false;
+    }
+}
+
+// W.0.4.0 §31.4 (3b): a by-value repr(C) seat on a CALLED extern —
+// the signature is law (the whitelist accepted the crossing), but
+// the CALL machinery (the payload copy, sret both directions) is
+// W.ffi-native's row; refuse loudly so a reference is never passed
+// where C expects bytes (shared with check_call.c's extern lane)
+void ck_repr_c_call_seat(Ck *c, Module *home, Sym fname, Ty *t) {
+    if (!t || t->kind != TY_APP) return;
+    TypeSym *ts = ck_lookup_type(c, home, t->u.app.name);
+    if (!ts || ts->decl->kind != ND_STRUCT || !ts->decl->repr_c)
+        return;
+    if (ts->decl->u.struct_.gparams) return;   // the crossing refused already
+    diag_err(SPAN_NONE, "the by-value repr(C) crossing needs the FFI "
+             "machinery (W.ffi-native, 0.4.0): '%s' crosses '%s' by "
+             "value — the signature is law, the call seat is the "
+             "dlopen row", sym_str(fname), ty_fmt(t));
+    c->ok = false;
 }
 
 static void check_module_annotations(Ck *c, Module *m) {
@@ -1384,6 +1484,16 @@ static void check_module_annotations(Ck *c, Module *m) {
                          : " (rho-internal shape)");
                 c->ok = false;
             }
+            // W.0.4.0 §31.4 (3b): the signature whitelist grows the
+            // repr(C) by-value class — a #[repr(C)] struct in a
+            // two-segment extern's seats crosses as the payload
+            // copy (sret by the platform rule, the CLay row's
+            // classification). The class is CONCRETE: a generic
+            // repr(C) decl never crosses in 0.4.0
+            for (usize p = 0; p < ALEN(ft->u.fn.params); p++)
+                ck_repr_c_crossing(c, m, d, ft->u.fn.params[p]);
+            if (rt && rt->kind != TY_UNIT)
+                ck_repr_c_crossing(c, m, d, rt);
             break;
         }
         default:

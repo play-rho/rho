@@ -281,7 +281,36 @@ defect references resolve there.
       its own line, the round-trip re-parses), INC_VTAG re-keyed
       (the parse surface moved)**; (3b) the FFI lanes (signature
       whitelist, sret both directions, the emitted header's
-      typedef); (3c) the battery/native differential rows;
+      typedef) — **LANDED 2026-11-10 (session 141): the SIGNATURE
+      WHITELIST grows the by-value class on both roads (a
+      #[repr(C)] struct in a two-segment extern's seats is the
+      payload copy; the generic crossing refuses — "the repr(C)
+      crossing is concrete (0.4.0)" — and the CALL seat refuses
+      loudly by name until W.ffi-native's dlopen row lands: the
+      signature is law, the machinery is the next row, never a
+      reference passed where C expects bytes); the CLay/CLayout
+      rows grow the CROSSING SEATS — the per-field C declarator
+      rows (name/off/cty/row_n; the C-type table _Bool, the
+      stdint widths, size_t, float/double, the enum's own name),
+      the C-enum typedefs (first-use order, deduped), and the
+      SRET classification (the platform rule: >16 bytes, two
+      eightbytes, passes by hidden pointer both directions); and
+      the EMITTED HEADER grows the typedefs beside rho_obj —
+      `rho build --emit-header` appends the block from the
+      checker's own table (deterministic check order, offsets
+      and sizes in the comments, the sret mark, the enum
+      typedefs; the include guard closes AFTER it — the
+      header/tail split keeps the no-repr(C) form byte-identical
+      to the pre-3b string). Witnesses: selftest 2321/0 (the
+      layout pin grown: cty rows, the enum decl, both sret
+      classes, the header text end to end), suite 543/543 (the
+      lang fixture's extern seats + two new diag rows: the call
+      refusal, the generic crossing), battery_front 56/56 (the
+      white-box pins: uint8_t/int64_t/int8_t[3], "typedef enum
+      { A, B } E;", P sret / Q not), ckcache 17/17, the canary
+      BYTE-IDENTICAL, dump-parity over the fixture, fmt fixpoint,
+      INC_VTAG re-keyed (10370742243997319022)**; (3c) the
+      battery/native differential rows;
       (4) `dyn`/trait objects — needs #3
       plus a **T1 revision** (T1 pins "no `call_indirect` outside the
       kernel", landed 84ebf23; §5.5 records static dispatch as an

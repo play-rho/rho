@@ -223,17 +223,30 @@ pub fn new_ckrec(mod_path: string) -> CkRec {
 pub fn ck_decl_key(f: Node, home: Module) -> string {
   return f.name + "" + f.owner + "" + home.path + "" + format("{}", f.span.off);
 }
-// W.0.4.0 §31 (3a): one repr(C) boundary layout row — the C shape
+// W.0.4.0 §31 (3a/3b): one repr(C) boundary layout row — the C shape
 // of a checked #[repr(C)] struct decl (declaration order, natural
 // alignment, NO rho_obj header — the copy is the payload alone).
-// Keyed nominally like the layout tables (home path + "." + name);
-// the row is the FFI lanes' (3b) table, inert until they consume it
+// Keyed nominally like the layout tables (home path + "." + name).
+// 3b grows the CROSSING seats: the per-field C declarator rows
+// (the emitted header's typedef), the C-enum typedefs the fields
+// reference (first-use order), and the SRET classification (the
+// platform rule: an aggregate over the register count — 16 bytes,
+// two eightbytes — passes by hidden pointer both directions)
+pub struct CFld {
+  pub name: string,
+  pub off: i64,
+  pub cty: string,
+  pub row_n: i64,
+}
 pub struct CLay {
   pub key: string,
   pub name: string,
   pub offs: Vec[i64],
   pub size: i64,
   pub align: i64,
+  pub fields: Vec[CFld],
+  pub enum_decls: Vec[string],
+  pub sret: bool,
 }
 pub struct Ck {
   pub g: Graph,

@@ -211,3 +211,56 @@ riding the ordinary laws), battery_front 56/56, battery_stmt
 attribute moves zero existing bytes), dump-parity byte-identical
 over the repr(C) fixture, fmt fixpoint on every touched file,
 INC_VTAG re-keyed (7447662235156659091, 187 files).
+
+### Session 141 (2026-11-10, cont.): repr(C) slice 3b — the FFI lanes: the signature whitelist, the crossing seats, and the emitted header
+
+The register's item 3 continues with the crossing's CHECKER
+whole. THE SIGNATURE WHITELIST (§31.4): a #[repr(C)] struct in a
+two-segment extern's seats is the BY-VALUE class — the consult
+resolves the named type at the extern's own walk (both roads),
+accepts the concrete class, and refuses the generic crossing by
+name ("the FFI whitelist: the repr(C) crossing is concrete
+(0.4.0) — 'G' is generic; the by-value class crosses instantiated
+scalars, pin a concrete struct"). THE CALL SEAT: the signature is
+law but the machinery is the next row — a CALL through such an
+extern refuses loudly on both roads ("the by-value repr(C)
+crossing needs the FFI machinery (W.ffi-native, 0.4.0): 'f1'
+crosses 'P' by value — the signature is law, the call seat is
+the dlopen row"), so a reference is never passed where C expects
+bytes (the latent-miscompile class closed at the door: the wasm
+road's W.R10 lane would have lowered the reference today). THE
+CROSSING SEATS on the CLay/CLayout rows: the per-field C
+declarator rows (name, off, the C-type text — _Bool, the stdint
+widths, size_t, float/double, the payload-free enum's own name —
+and the fixed row's count), the C-enum typedefs ("typedef enum
+{ A, B } E;", first-use order, deduped by name), and the SRET
+classification (the platform rule pinned: an aggregate over the
+register count — 16 bytes, two eightbytes — passes by hidden
+pointer both directions; P at 24 bytes is sret, Q at 8 is not).
+THE EMITTED HEADER: `rho build --emit-header` appends the
+boundary typedef block beside rho_obj, rendered from the
+checker's own table — deterministic check order, every field's
+offset in a comment, the size/align/sret mark on the struct row,
+the enum typedefs before their first use. The include guard
+closes AFTER the block (the first cut's flight caught the block
+outside #endif — a second include would have redefined every
+typedef); the header/tail split keeps the no-repr(C) program's
+header byte-identical to the pre-3b string whole.
+
+The slice's own finds: the self road's CFld needed its own
+`use syms.CFld` row (the package's name-seat law); the fmt
+canonical rewriter caught drifts in three files at the fixpoint;
+the enum-typedef dedupe rides the decl text's own tail (the
+suffix compare, both roads the same shape). Witnesses: selftest
+2321/0 (the checktest row grown — cty rows, the enum decl, both
+sret classes, and the header text pinned end to end through
+rho_abi_header_reprc), suite 543/543 (the lang fixture grown two
+extern seats, real preview1 names never called — the
+extern_whitelist precedent; plus the two new diag rows),
+battery_front 56/56 (the white-box row grown: uint8_t /
+int64_t / int8_t with row_n 3, the enum decl string, P sret and
+Q not), battery_ckcache 17/17, the seed canary BYTE-IDENTICAL,
+dump-parity byte-identical over the fixture, fmt fixpoint,
+INC_VTAG re-keyed (10370742243997319022). 3c (the
+battery/native differential rows) rides the next window — the
+dlopen machinery it exercises is W.ffi-native's own row.

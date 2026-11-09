@@ -11,6 +11,7 @@
 #include "parse.h"
 #include "mods.h"
 #include "check.h"
+#include "check_i.h"   // g_ck — the repr(C) boundary rows (§31 3b)
 #include "emit.h"
 
 #include <errno.h>
@@ -113,6 +114,55 @@ static WModule *compile_path(const Cli *c) {
     return m;
 }
 
+// W.0.4.0 §31 (3b): the repr(C) boundary typedefs — appended to
+// the fixed header after a compile (check order, deterministic;
+// C-enum typedefs deduped globally on first use). The C shape is
+// the payload alone at natural C alignment (the CLay row's own
+// law); sret marks the aggregates the platform rule passes by
+// hidden pointer both directions. "" when the program declares no
+// #[repr(C)] struct (the header stands as it always did)
+const char *rho_abi_header_reprc(void) {
+    if (!g_ck || !ALEN(g_ck->clayouts)) return "";
+    char *out = arena_sprintf(g_ar, "%s",
+        "\n/* #[repr(C)] boundary types (type-system.md §31) — the\n"
+        " * payload alone at natural C alignment; the in-rho form\n"
+        " * keeps the object ABI whole (rho_size_of answers the\n"
+        " * headered size; this shape is the crossing copy). */\n");
+    const char **seen_enums = NULL;
+    for (usize i = 0; i < ALEN(g_ck->clayouts); i++) {
+        CLayout *L = &g_ck->clayouts[i];
+        for (usize e = 0; e < ALEN(L->enum_decls); e++) {
+            bool seen = false;
+            for (usize s = 0; s < ALEN(seen_enums); s++)
+                if (strcmp(seen_enums[s], L->enum_decls[e]) == 0)
+                    seen = true;
+            if (!seen) {
+                APUSH(seen_enums, L->enum_decls[e]);
+                out = arena_sprintf(g_ar, "%s%s\n", out, L->enum_decls[e]);
+            }
+        }
+        out = arena_sprintf(g_ar, "%stypedef struct %s { /* %u bytes, "
+                            "align %u%s */\n", out,
+                            sym_str(L->decl->u.struct_.name), L->size,
+                            L->align, L->sret
+                            ? " — passes by hidden pointer (sret)" : "");
+        for (usize f = 0; f < ALEN(L->fields); f++) {
+            CFld *fd = &L->fields[f];
+            if (fd->row_n > 0)
+                out = arena_sprintf(g_ar, "%s    %s %s[%lld]; "
+                                    "/* off %u */\n", out, fd->cty,
+                                    fd->name, (long long)fd->row_n,
+                                    fd->off);
+            else
+                out = arena_sprintf(g_ar, "%s    %s %s; /* off %u */\n",
+                                    out, fd->cty, fd->name, fd->off);
+        }
+        out = arena_sprintf(g_ar, "%s} %s;\n", out,
+                            sym_str(L->decl->u.struct_.name));
+    }
+    return out;
+}
+
 // W.0.2.3g: the published ABI header (spec.md §1.6) — the C
 // shapes of the object law. Deterministic text, one version
 // string; the canonical install name is rho/abi.h
@@ -160,8 +210,15 @@ const char *rho_abi_header(void) {
 " * valid until the next rho call that can allocate or grow —\n"
 " * rho_pin for an independent copy. C never free()s a rho\n"
 " * object; only rho_release. No unwinding crosses the boundary. */\n"
-"\n"
-"#endif /* RHO_ABI_H */\n";
+"\n";
+}
+
+// the include-guard tail — written AFTER the repr(C) block so the
+// boundary typedefs sit inside the guard (§31 3b; with no
+// #[repr(C)] struct the header renders byte-identical to the
+// fixed form: header + tail == the pre-3b string whole)
+const char *rho_abi_header_tail(void) {
+    return "#endif /* RHO_ABI_H */\n";
 }
 
 int drv_build(const Cli *c) {
@@ -227,6 +284,11 @@ int drv_build(const Cli *c) {
         FILE *w = fopen(tmp, "w");
         if (w) {
             fputs(rho_abi_header(), w);
+            // W.0.4.0 §31 (3b): the repr(C) boundary typedefs beside
+            // rho_obj (the CLay table's own rendering), inside the
+            // include guard
+            fputs(rho_abi_header_reprc(), w);
+            fputs(rho_abi_header_tail(), w);
             fclose(w);
             rename(tmp, hpath);
         }

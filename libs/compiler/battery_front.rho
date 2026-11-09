@@ -901,6 +901,26 @@ test "repr(C) parses, dumps, formats, and pins the C layout (W.0.4.0 31, 3a)" {
       assert(q.offs.get(1).get() == 4);
       assert(q.size == 8);
       assert(q.align == 4);
+      // 3b: the crossing seats — the C declarator rows (the
+      // emitted header's food), the C-enum typedef, and the sret
+      // classification (the platform rule: >16 bytes passes by
+      // hidden pointer)
+      assert(p.fields.len() == 4);
+      assert(p.fields.get(0).get().name == "a");
+      assert(p.fields.get(0).get().cty == "uint8_t");
+      assert(p.fields.get(0).get().row_n == 0);
+      assert(p.fields.get(1).get().cty == "int64_t");
+      assert(p.fields.get(2).get().cty == "uint16_t");
+      assert(p.fields.get(3).get().cty == "int8_t");
+      assert(p.fields.get(3).get().row_n == 3);
+      assert(p.enum_decls.len() == 0);
+      assert(p.sret);
+      assert(q.fields.len() == 2);
+      assert(q.fields.get(0).get().cty == "E");
+      assert(q.fields.get(1).get().cty == "int32_t");
+      assert(q.enum_decls.len() == 1);
+      assert(q.enum_decls.get(0).get() == "typedef enum { A, B } E;");
+      assert(!q.sret);
     },
     Result.Err(e) => {
       printf("layout pin refused: {}\n", e);
