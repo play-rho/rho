@@ -304,3 +304,30 @@ the phase file's bottom are the release gate's last legs. The
 **no-partial-landing law**: a row lands whole or moves whole to
 0.5. Witness: the map resolves, D3's caps hold (the new file
 215 lines, TODO under 320), the live log stays under its cut.
+
+### Session 141 (2026-11-10, cont.): repr(C) slice 3c — the inertness pair at the artifact level; ITEM (3) LANDS WHOLE
+
+The register's item 3 closes with the differential row: THE
+INERTNESS PAIR — the same program with and without #[repr(C)] on
+its structs (the whitelist satisfied both sides; construction,
+field reads, and Eq exercised), built to BYTE-IDENTICAL artifacts
+on every lane (wasm + all three native roads) — §31.3's own law
+proven where it bites, at the artifact bytes. THE ROW'S OWN
+FIND, the harness-shape lesson: the first cut compared two
+differently-named fixture files and the native lanes moved FOUR
+bytes — the embedded source-path symbol strings ("native100.rho"
+vs "native101.rho" in the symtab) differ by construction, and
+the wasm lane (which embeds no source paths) had masked the
+mistake by passing. The pair harness writes the two variants to
+ONE path (io.write_file twice) so every embedded name is the
+same build over the same path — the true ±attribute compare.
+The unused fixture pair died at the row's final shape (no dead
+fixtures); the row generates its own sources inline.
+W.ffi-native owns the crossing's own differential (the dlopen
+seats, sret both directions live); 3c pins the floor it lands
+on. Witnesses: the row green under the raised fuel (all four
+lanes byte-identical), the fnv-hash and last-page neighbors
+green, selftest 2321/0, suite 543/543, the canary
+byte-identical, fmt fixpoint, INC_VTAG re-keyed
+(10129704096597790617). ITEM (3) #[repr(C)] LANDED WHOLE —
+slices 3a/3b/3c, three commits, both compilers at every seat.

@@ -310,7 +310,25 @@ defect references resolve there.
       { A, B } E;", P sret / Q not), ckcache 17/17, the canary
       BYTE-IDENTICAL, dump-parity over the fixture, fmt fixpoint,
       INC_VTAG re-keyed (10370742243997319022)**; (3c) the
-      battery/native differential rows;
+      battery/native differential rows — **LANDED 2026-11-10
+      (session 141): THE INERTNESS PAIR, at the artifact level —
+      the same program with and without #[repr(C)] on its structs,
+      written to ONE path twice (the first cut compared two
+      differently-named files and the embedded source-path symbol
+      strings moved four bytes — the finding that named the
+      harness), builds to BYTE-IDENTICAL artifacts on every lane:
+      the wasm road and all three native roads (amd64/linux,
+      arm64/linux, arm64/mac) — §31.3's own law (the attribute
+      pins the boundary shape; the in-rho layout, the walkers,
+      and every emitted byte stand unchanged), proven at the
+      artifact level in battery_macho's own driver-threading
+      family. The FFI crossing's own differential (real dlopen
+      seats, sret both directions) rides W.ffi-native's row —
+      this slice pins the floor it lands on. Witnesses: the row
+      green under the raised fuel, the fnv/last-page neighbors
+      green, selftest 2321/0, suite 543/543, canary
+      byte-identical, fmt fixpoint, INC_VTAG re-keyed
+      (10129704096597790617)**;
       (4) `dyn`/trait objects — needs #3
       plus a **T1 revision** (T1 pins "no `call_indirect` outside the
       kernel", landed 84ebf23; §5.5 records static dispatch as an

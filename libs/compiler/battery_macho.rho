@@ -1781,3 +1781,118 @@ test "N1.d2 CUT 3: the driver threading lands — DEBUG on/off over the whole ma
     }
   }
 }
+use driver.build_wasm;
+test "W.0.4.0 §31 (3c): the repr(C) inertness pair — every lane builds the ±attribute source byte-identically" {
+  // THE ATTRIBUTE MOVES ZERO ARTIFACT BYTES: the same program with
+  // and without #[repr(C)] on its structs (native100.rho's shape —
+  // the field law's whitelist satisfied both sides, construction +
+  // field reads + Eq exercised), written to ONE path twice (the
+  // embedded source path must not differ between the builds — the
+  // first cut compared two differently-named files and the symbol
+  // strings' own names moved four bytes), builds to BYTE-IDENTICAL
+  // artifacts on every lane: the wasm road and all three native
+  // roads (the attribute pins the BOUNDARY shape on the checker's
+  // own table; the in-rho layout, the walkers, and every emitted
+  // byte stand unchanged — §31.3's own law, proven at the artifact
+  // level). The FFI crossing's call machinery is W.ffi-native's
+  // row; this row pins the floor it lands on
+  let plain = "fn add(x: i64, y: i64) -> i64 { let p = Pt { x: x, y: y, tag: 3 }; let a = Acc { sum: x, n: 5 }; if p == (Pt { x: x, y: y, tag: 3 }) { return p.x + p.y + p.tag as i64 + a.sum + a.n as i64; } return y; }\nstruct Pt { x: i64, y: i64, tag: u8, }\nstruct Acc { sum: i64, n: u32, }\nfn main() -> i32 { if add(7, 11) == 126 { return 42; } return 1; }\n";
+  let attr = "#[repr(C)]\nstruct Pt { x: i64, y: i64, tag: u8, }\n#[repr(C)]\nstruct Acc { sum: i64, n: u32, }\nfn add(x: i64, y: i64) -> i64 { let p = Pt { x: x, y: y, tag: 3 }; let a = Acc { sum: x, n: 5 }; if p == (Pt { x: x, y: y, tag: 3 }) { return p.x + p.y + p.tag as i64 + a.sum + a.n as i64; } return y; }\nfn main() -> i32 { if add(7, 11) == 126 { return 42; } return 1; }\n";
+  let path = "build/rcpair.rho";
+  // the wasm lane
+  {
+    match io.write_file(path, plain) {
+      Result.Err(e0) => {
+        panic("write plain: " + e0);
+      },
+      Result.Ok(_) => {},
+    }
+    match build_wasm(path) {
+      Result.Err(e) => {
+        panic("wasm plain: " + e);
+      },
+      Result.Ok(w1) => {
+        match io.write_file(path, attr) {
+          Result.Err(e1) => {
+            panic("write attr: " + e1);
+          },
+          Result.Ok(_) => {},
+        }
+        match build_wasm(path) {
+          Result.Err(e2) => {
+            panic("wasm attr: " + e2);
+          },
+          Result.Ok(w2) => {
+            if len(w1) != len(w2) {
+              panic("wasm: the attribute moved the artifact length");
+            }
+            {
+              let mut i: usize = 0;
+              while i < len(w1) {
+                if w1[i] != w2[i] {
+                  panic("wasm: the attribute moved byte " + format("{}", i as i64));
+                }
+                i = i + 1;
+              }
+            }
+          },
+        }
+      },
+    }
+  };
+  // the three native lanes (amd64/linux, arm64/linux, arm64/mac)
+  {
+    let mut lane: usize = 0;
+    while lane < 3 {
+      let arch = if lane == 0 {
+        "amd64"
+      } else {
+        "arm64"
+      };
+      let mac: i32 = if lane == 2 {
+        1
+      } else {
+        0
+      };
+      match io.write_file(path, plain) {
+        Result.Err(e5) => {
+          panic("write plain n: " + e5);
+        },
+        Result.Ok(_) => {},
+      }
+      match build_native_os_d(path, arch, mac, false) {
+        Result.Err(e3) => {
+          panic("native plain: " + e3);
+        },
+        Result.Ok(b1) => {
+          match io.write_file(path, attr) {
+            Result.Err(e6) => {
+              panic("write attr n: " + e6);
+            },
+            Result.Ok(_) => {},
+          }
+          match build_native_os_d(path, arch, mac, false) {
+            Result.Err(e4) => {
+              panic("native attr: " + e4);
+            },
+            Result.Ok(b2) => {
+              if len(b1) != len(b2) {
+                panic("native " + arch + ": the attribute moved the artifact length");
+              }
+              {
+                let mut j: usize = 0;
+                while j < len(b1) {
+                  if b1[j] != b2[j] {
+                    panic("native " + arch + ": the attribute moved byte " + format("{}", j as i64));
+                  }
+                  j = j + 1;
+                }
+              }
+            },
+          }
+        },
+      }
+      lane = lane + 1;
+    }
+  }
+}
