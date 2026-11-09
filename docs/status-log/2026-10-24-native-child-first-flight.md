@@ -438,3 +438,25 @@ iteration 1-2 on "ab"), the optional group's None, and the
 plain pair. Witnesses: suite 549/549 both roads (the fixture
 grown to 45 cases), selftest 2321/0, canary byte-identical, fmt
 fixpoint, INC_VTAG re-keyed (2781598881959185103).
+
+### Session 141 (2026-11-10, cont.): the iteration surface closes std.regex — find_all and replace_all
+
+The package's API completion: find_all (the non-overlapping
+walk left to right, each hit consuming through its end, an
+EMPTY hit advancing one byte — 'a*' over "baa" answers [0,0),
+[1,3), [3,3), the trailing empty included) and replace_all
+(every span swapped, the same advance law, the empty hit's
+byte preserved). THE FLIGHT'S OWN FIND: the first cut advanced
+the cursor by the hit's SLICE-RELATIVE end — walking BACKWARDS
+into the loop ('a+' over "xaayaa" spun forever at the second
+hit; the budget trap named it) — and the empty-hit byte push's
+guard read the relative end too (an out-of-bounds push at the
+string's tail). Both seats now name the ABSOLUTE law. Five rows
+pin the surface (the hit counts including the trailing empties,
+the exact replace outputs). Witnesses: suite 549/549 both roads
+(the fixture at 57 cases), selftest 2321/0, canary
+byte-identical, loop_audit clean, fmt fixpoint, INC_VTAG
+re-keyed (3062815858062554669). The std.regex package stands
+whole: compile (12 named refusals), is_match, find
+(leftmost-longest, the single-pass O(n*m) simulation),
+find_groups (the capture slots), find_all, replace_all.

@@ -844,3 +844,69 @@ pub fn is_match(re: Regex, s: string) -> bool {
     },
   }
 }
+// ---- the iteration and replacement surface ---------------------------------------------
+// the non-overlapping matches left to right: each hit consumes
+// through its end; an EMPTY match advances one byte (the classic
+// law — 'a*' over "baa" answers [0,0), [1,3), [3,3))
+pub fn find_all(re: Regex, s: string) -> Vec[Match] {
+  let mut out: Vec[Match] = Vec.default();
+  let n = len(s);
+  let mut at: usize = 0;
+  while at <= n {
+    match find(re, s[at..n]) {
+      Option.Some(m) => {
+        out.push(Match { start: at + m.start, end: at + m.end });
+        // the hit's span is SLICE-RELATIVE — the cursor advances
+        // by the absolute end (plus one byte on an empty hit)
+        if m.end == m.start {
+          at = at + m.end + 1;
+        } else {
+          at = at + m.end;
+        }
+      },
+      Option.None => {
+        break;
+      },
+    }
+  }
+  return out;
+}
+// the non-overlapping replacement: every match's span swaps for
+// `with`; an empty-match advance mirrors find_all's law
+pub fn replace_all(re: Regex, s: string, with: string) -> string {
+  let n = len(s);
+  let mut out: Vec[u8] = Vec.default();
+  let mut at: usize = 0;
+  while at <= n {
+    match find(re, s[at..n]) {
+      Option.Some(m) => {
+        let mut i: usize = at;
+        while i < at + m.start {
+          out.push(s[i]);
+          i = i + 1;
+        }
+        let mut w: usize = 0;
+        while w < len(with) {
+          out.push(with[w]);
+          w = w + 1;
+        }
+        if m.end == m.start {
+          if at + m.end < n {
+            out.push(s[at + m.end]);
+          }
+          at = at + m.end + 1;
+        } else {
+          at = at + m.end;
+        }
+      },
+      Option.None => {
+        while at < n {
+          out.push(s[at]);
+          at = at + 1;
+        }
+        break;
+      },
+    }
+  }
+  return str_from_bytes(out.items(), out.len() as i32);
+}

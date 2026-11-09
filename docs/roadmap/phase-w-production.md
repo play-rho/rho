@@ -386,7 +386,17 @@ defect references resolve there.
       groups, alternation under '+', the optional group's None).
       Suite 549/549 both roads, selftest 2321/0, canary
       byte-identical, fmt fixpoint, INC_VTAG re-keyed
-      (2781598881959185103); then (5b)
+      (2781598881959185103). THE ITERATION SURFACE closed the
+      package: find_all (the non-overlapping walk, an empty hit
+      advancing one byte — 'a*' over "baa" answers [0,0), [1,3),
+      [3,3)) and replace_all (the same advance law, every span
+      swapped); the flight's own find was the SLICE-RELATIVE end
+      — the cursor advanced by the hit's relative end and walked
+      backwards into the loop (the fix names the absolute law at
+      both seats). Suite 549/549 both roads (57-case fixture),
+      selftest 2321/0, canary byte-identical, loop_audit clean,
+      fmt fixpoint, INC_VTAG re-keyed (3062815858062554669);
+      then (5b)
       std.net and (5c) std.term ride their own windows;
       (4) `dyn`/trait objects — needs #3
       plus a **T1 revision** (T1 pins "no `call_indirect` outside the

@@ -20,11 +20,15 @@
 // out: refusals 16
 // out: edges 2
 // out: captures 5
+// out: iterate 3
+// out: replace 2
 use std.regex.compile;
 use std.regex.Regex;
 use std.regex.is_match;
 use std.regex.find;
 use std.regex.find_groups;
+use std.regex.find_all;
+use std.regex.replace_all;
 fn re(p: string) -> Regex {
   match compile(p) {
     Result.Ok(r) => {
@@ -109,6 +113,41 @@ fn want_groups(p: string, s: string, w0: i64, w1: i64, g1s: i64, g1e: i64, g2s: 
     },
     Result.Err(e) => {
       printf("{}: '{}' refused to compile: {}\n", tag, p, e);
+      return 1;
+    },
+  }
+  return 0;
+}
+// the find_all pin: the exact hit count (the spans themselves
+// are pinned by the find rows above; this pins the walk law)
+fn want_all(p: string, s: string, want_n: i64, tag: string) -> i32 {
+  match compile(p) {
+    Result.Ok(r) => {
+      let ms = find_all(r, s);
+      if ms.len() as i64 != want_n {
+        printf("{}: '{}' on '{}' answered {} hits, want {}\n", tag, p, s, ms.len() as i64, want_n);
+        return 1;
+      }
+    },
+    Result.Err(e) => {
+      printf("{}: '{}' refused: {}\n", tag, p, e);
+      return 1;
+    },
+  }
+  return 0;
+}
+// the replace_all pin: the exact output string
+fn want_repl(p: string, s: string, with: string, want_out: string, tag: string) -> i32 {
+  match compile(p) {
+    Result.Ok(r) => {
+      let got = replace_all(r, s, with);
+      if got != want_out {
+        printf("{}: '{}' on '{}' gave '{}', want '{}'\n", tag, p, s, got, want_out);
+        return 1;
+      }
+    },
+    Result.Err(e) => {
+      printf("{}: '{}' refused: {}\n", tag, p, e);
       return 1;
     },
   }
@@ -201,6 +240,14 @@ fn main() -> i32 {
   bad = bad + want_groups("(a|b)+", "ab", 0, 2, 1, 2, -1, -1, "captures");
   bad = bad + want_groups("(x)?y", "y", 0, 1, -1, -1, -1, -1, "captures");
   bad = bad + want_groups("((a)b)", "ab", 0, 2, 0, 2, 0, 1, "captures");
+  // THE ITERATION LAW: find_all answers the non-overlapping
+  // matches left to right, an empty match advancing one byte;
+  // replace_all swaps every span (the same advance law)
+  bad = bad + want_all("a+", "xaayaa", 2, "iterate");
+  bad = bad + want_all("a*", "baa", 3, "iterate");
+  bad = bad + want_all("b", "aaa", 0, "iterate");
+  bad = bad + want_repl("a+", "xaayaa", "-", "x-y-", "replace");
+  bad = bad + want_repl("a*", "baa", "!", "!b!!", "replace");
   // the compile-refusal catalog (the prefix pins)
   bad = bad + want_err("a(b", "unclosed '(' in the pattern", "refusals");
   bad = bad + want_err("a)b", "unbalanced ')' in the pattern", "refusals");
@@ -240,6 +287,8 @@ fn main() -> i32 {
     printf("refusals 16\n");
     printf("edges 2\n");
     printf("captures 5\n");
+    printf("iterate 3\n");
+    printf("replace 2\n");
     return 0;
   }
   printf("regex failures: {}\n", bad);
