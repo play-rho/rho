@@ -284,12 +284,15 @@ for tgt in native-mac-arm64 native-amd64 native-arm64; do
         || { rm -rf "$FST"; fail "envshim artifact missing: $tgt"; }
 done
 chmod +x "$FST/tests/ir/native105.mac-arm64"
-# THE NATIVE ENV SEAT (2026-11-09): mac answers the REAL env now
-# — the exec rides env -i so the empty block prints the shim's
-# own line (the parity law's stronger form: the real seat's
-# empty answer == the shim's line, byte for byte)
+# THE NATIVE ENV SEAT (2026-11-09) + THE ARGS TWIN (session 140's
+# correction): mac answers the REAL env and the REAL argv — env -i
+# prints the environ half empty (the parity law's own half: the
+# real seat's empty ENV answer == the shim's line) while argv
+# keeps the platform convention WHOLE (WASI's own shape, the
+# wasm road's probe, native114's n=4/n=1 rows): argv[0] is the
+# program's path, so 'args 1 environ 0'
 got=$( cap 30 env -i "$FST/tests/ir/native105.mac-arm64" 2>/dev/null )
-[ "$got" = "args 0 environ 0" ] \
+[ "$got" = "args 1 environ 0" ] \
     || { rm -rf "$FST"; fail "envshim exec drift: '$got'"; }
 rm -rf "$FST"
 

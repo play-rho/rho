@@ -8,7 +8,10 @@
 // external runtime answers the true process, so this fixture's
 // wasm RUN is host-dependent and pinned NOWHERE (std.process's
 // own law: pin nothing cross-runtime); the mac artifact EXECs
-// deterministically under the shim: 'args 0 environ 0'.
+// deterministically under the real seats: 'args 1 environ 0'
+// (argv[0] is the program's path — the platform convention
+// WHOLE, native114's rows pin it; environ's empty half is the
+// shim-parity law's own).
 use std.process.args;
 use std.process.environ;
 fn main() -> i32 {
