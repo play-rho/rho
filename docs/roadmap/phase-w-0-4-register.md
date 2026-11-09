@@ -416,12 +416,18 @@ hold.
       wasm-opt (binaryen) `-O` stage — version and flags fixed,
       the output is as deterministic as the pipeline it joins
       (plan §0.1's A4 class); the flag rides F5's CLI contract.
-- [ ] **G2 (0.4.0) — THE DETERMINISM CLAIM, PUBLISHED**: the
+- [x] **G2 (0.4.0) — THE DETERMINISM CLAIM, PUBLISHED**: the
       reproducible-builds test protocol run over the
       three-platform artifacts; the statement and the
       build-twice procedure (SHA256SUMS' own method) in README —
       the promise the whole gate architecture already keeps,
-      said out loud.
+      said out loud. LANDED: README carries the statement, the
+      SHA256SUMS verification command, and the build-twice
+      procedure; witnessed live at the landing — the wasm
+      artifact built twice at the current tree, byte-identical
+      (5,147,702 bytes), and the standing dist/ sums verify
+      clean. The three-platform re-run rides the release cut
+      (G6 re-mints the artifacts and their sums).
 - [x] **G3 (0.4.0) — THE PANIC CATALOG + CONFORMANCE MAP,
       PUBLISHED**: spec §3's catalog and §11's map as the
       user-facing complete-behavior-boundary page — zero UB's

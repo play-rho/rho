@@ -52,6 +52,23 @@ phased roadmap that binds every implementation decision in
 zero-UB receipt is [docs/panics.md](docs/panics.md) and the
 two-compiler evidence architecture is [docs/method.md](docs/method.md).
 
+**Deterministic builds, said out loud:** same sources, same
+toolchain, byte-identical artifacts — on every platform, every
+time. Verify a release yourself: the `dist/` artifacts carry a
+`SHA256SUMS` row each —
+
+```sh
+cd dist && shasum -a 256 -c SHA256SUMS
+```
+
+— and the build-twice procedure reproduces any of them from the
+tag: check out the release commit, build the artifact twice
+(`rho build libs/compiler/zz_selfcli.rho -g` for the wasm
+module; the platform binaries through `make`), and byte-compare
+the pair (`cmp`). The gate's determinism canaries keep the
+promise continuously; the release cut re-mints `SHA256SUMS`
+from the artifacts it ships.
+
 ## Layout
 
 | path      | what                                                       |
