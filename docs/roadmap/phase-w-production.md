@@ -369,7 +369,24 @@ defect references resolve there.
       no-match worst case runs in 1.06s interpreted (the retry
       loop's ~4e8 steps die at any cap), the whole 40-case
       matrix byte-stable, suite 549/549 both roads, INC_VTAG
-      re-keyed (5532794122169762527); then (5b)
+      re-keyed (5532794122169762527). THE CAPTURE SURFACE landed
+      in the same window: EVERY group captures ('(' has no
+      non-capturing form in this cut), ISave slot pairs ride the
+      thread fork (the copy-on-write seat — only a save copies
+      the row), find_groups() answers row 0 (the whole match) +
+      one row per group (None for the unparticipated seat), and a
+      group under a quantifier answers its LAST iteration's span
+      (the winning thread's own saves — POSIX-like, the natural
+      law once the re-parse re-base seats the slots: the
+      quantifier's textual re-expansion re-emits the SAME slot
+      pair, the dup_ng_base seat holding the group count at the
+      ATOM'S ENTRY so inner atoms never shift the numbering — the
+      probe's own find: a shifted count crashed the sim on
+      out-of-range saves). Five capture rows pin the law (nested
+      groups, alternation under '+', the optional group's None).
+      Suite 549/549 both roads, selftest 2321/0, canary
+      byte-identical, fmt fixpoint, INC_VTAG re-keyed
+      (2781598881959185103); then (5b)
       std.net and (5c) std.term ride their own windows;
       (4) `dyn`/trait objects — needs #3
       plus a **T1 revision** (T1 pins "no `call_indirect` outside the

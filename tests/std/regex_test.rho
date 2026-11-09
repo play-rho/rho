@@ -18,10 +18,12 @@
 // out: bytes 2
 // out: nonewline 0
 // out: refusals 12
+// out: captures 5
 use std.regex.compile;
 use std.regex.Regex;
 use std.regex.is_match;
 use std.regex.find;
+use std.regex.find_groups;
 fn re(p: string) -> Regex {
   match compile(p) {
     Result.Ok(r) => {
@@ -52,6 +54,62 @@ fn want_nomatch(p: string, s: string, tag: string) -> i32 {
   if is_match(re(p), s) {
     printf("{}: '{}' on '{}' matched, want none\n", tag, p, s);
     return 1;
+  }
+  return 0;
+}
+// the capture pin: the whole match + the first two groups' spans
+// (-1, -1 means the row must answer None)
+fn want_groups(p: string, s: string, w0: i64, w1: i64, g1s: i64, g1e: i64, g2s: i64, g2e: i64, tag: string) -> i32 {
+  match compile(p) {
+    Result.Ok(r) => {
+      match find_groups(r, s) {
+        Option.Some(gs) => {
+          match gs.get(0).get() {
+            Option.Some(m) => {
+              if m.start as i64 != w0 || m.end as i64 != w1 {
+                printf("{}: whole of '{}' on '{}' gave {}-{}, want {}-{}\n", tag, p, s, m.start as i64, m.end as i64, w0, w1);
+                return 1;
+              }
+            },
+            Option.None => {
+              printf("{}: no whole row\n", tag);
+              return 1;
+            },
+          }
+          let pins: []i64 = [g1s, g1e, g2s, g2e];
+          let mut gi: usize = 1;
+          while gi < gs.len() && gi < 3 {
+            match gs.get(gi).get() {
+              Option.Some(m2) => {
+                if pins[(gi - 1) * 2] < 0 {
+                  printf("{}: group {} of '{}' answered {}-{}, want none\n", tag, gi, p, m2.start as i64, m2.end as i64);
+                  return 1;
+                }
+                if m2.start as i64 != pins[(gi - 1) * 2] || m2.end as i64 != pins[(gi - 1) * 2 + 1] {
+                  printf("{}: group {} of '{}' gave {}-{}, want {}-{}\n", tag, gi, p, m2.start as i64, m2.end as i64, pins[(gi - 1) * 2], pins[(gi - 1) * 2 + 1]);
+                  return 1;
+                }
+              },
+              Option.None => {
+                if pins[(gi - 1) * 2] >= 0 {
+                  printf("{}: group {} of '{}' answered none, want {}-{}\n", tag, gi, p, pins[(gi - 1) * 2], pins[(gi - 1) * 2 + 1]);
+                  return 1;
+                }
+              },
+            }
+            gi = gi + 1;
+          }
+        },
+        Option.None => {
+          printf("{}: '{}' on '{}' refused to match\n", tag, p, s);
+          return 1;
+        },
+      }
+    },
+    Result.Err(e) => {
+      printf("{}: '{}' refused to compile: {}\n", tag, p, e);
+      return 1;
+    },
   }
   return 0;
 }
@@ -132,6 +190,16 @@ fn main() -> i32 {
   bad = bad + want("..é", "aaé", 0, 4, "bytes");
   // '.' never crosses a newline
   bad = bad + want_nomatch("a.c", "a\nc", "nonewline");
+  // THE CAPTURE LAW (find_groups): row 0 is the whole match, row
+  // i the i-th '(' group; the WINNING thread's slots answer (the
+  // first arrival at each pc — the alternation arms' own order),
+  // and a group under a quantifier answers its LAST iteration's
+  // span (the winner's own saves)
+  bad = bad + want_groups("(a+)(b+)", "xxaabb", 2, 6, 2, 4, 4, 6, "captures");
+  bad = bad + want_groups("(a)(b)", "ab", 0, 2, 0, 1, 1, 2, "captures");
+  bad = bad + want_groups("(a|b)+", "ab", 0, 2, 1, 2, -1, -1, "captures");
+  bad = bad + want_groups("(x)?y", "y", 0, 1, -1, -1, -1, -1, "captures");
+  bad = bad + want_groups("((a)b)", "ab", 0, 2, 0, 2, 0, 1, "captures");
   // the compile-refusal catalog (the prefix pins)
   bad = bad + want_err("a(b", "unclosed '(' in the pattern", "refusals");
   bad = bad + want_err("a)b", "unbalanced ')' in the pattern", "refusals");
@@ -161,6 +229,7 @@ fn main() -> i32 {
     printf("bytes 2\n");
     printf("nonewline 0\n");
     printf("refusals 12\n");
+    printf("captures 5\n");
     return 0;
   }
   printf("regex failures: {}\n", bad);

@@ -14,8 +14,12 @@
 //   - '^' matches position 0 alone, '$' position len alone
 //   - find() answers LEFTMOST-LONGEST: the earliest start that
 //     can match, and among the ends that start reaches, the
-//     longest (a POSIX-lite law — no capture priority exists in
-//     this cut, groups '(...)' are the grouping form alone)
+//     longest (a POSIX-lite law); EVERY group captures (there is
+//     no non-capturing form in this cut), and capture slots ride
+//     the WINNING thread — the first arrival at each program
+//     counter (the alternation arms' own order); a group under a
+//     quantifier answers its LAST iteration's span (the winner's
+//     own saves — the latest write on its path)
 //   - quantifiers are counts, not priorities: '*' '+' '?' and
 //     '{m,n}' explore every repetition count the NFA allows
 // The compile refusals are named; nothing compiles half-way — a
@@ -31,14 +35,19 @@ pub enum Inst {
   IJmp(usize),
   IStart,
   IEnd,
+  // the capture seat: ISave(slot) writes the thread's current
+  // position into the slot (open at 2k, close at 2k+1)
+  ISave(usize),
   IMatch,
 }
 pub struct Regex {
   // §29: the program is package-private — the surface is the
-  // fn family below (compile/is_match/find)
+  // fn family below (compile/is_match/find/find_groups)
   prog: Vec[Inst],
   // each class is a 32-byte bitmap over the 256 byte values
   classes: Vec[[]u8],
+  // the capture count ('(' groups; slot 0 is the whole match)
+  ngroups: usize,
 }
 pub struct Match {
   pub start: usize,
@@ -150,6 +159,11 @@ struct Cx {
   // re-parse the atom's bytes from here (atoms are bracketed:
   // one char, one escape, one class, one group)
   dup_from: usize,
+  ngroups: usize,
+  // the group count at the LAST atom's entry — the quantifier's
+  // re-parse re-bases to it so the copy's groups keep their
+  // original numbers (the slots are per-group, not per-copy)
+  dup_ng_base: usize,
 }
 fn emit(mut cx: Cx, i: Inst) -> usize {
   cx.prog.push(i);
@@ -381,6 +395,7 @@ fn c_atom_dup(mut cx: Cx) -> string {
   let from = cx.dup_from;
   let quant_at = cx.cur.pos;
   cx.cur.pos = from;
+  cx.ngroups = cx.dup_ng_base;
   let e = c_atom(mut cx);
   cx.cur.pos = quant_at;
   if e != "" {
@@ -391,12 +406,22 @@ fn c_atom_dup(mut cx: Cx) -> string {
 // atom := '(' alt ')' | class | escape | '.' | '^' | '$' | literal
 fn c_atom(mut cx: Cx) -> string {
   let from = cx.cur.pos;
+  let ng0 = cx.ngroups;
   let k = pc_peek(cx.cur);
   if k == -1 {
     return "the pattern ended where an atom was expected";
   }
   if k == 40 {
+    // EVERY group captures: ISave(2k) opens, the body, ISave(2k+1)
+    // closes — the quantifier's dup lane re-parses the '(' whole
+    // (a fresh slot pair per copy would be wrong: the slots are
+    // per-GROUP, the last write wins under a quantifier)
     cx.cur.pos = cx.cur.pos + 1;
+    // the group numbers run from 1 (slot pair 0 is the whole
+    // match's reserved seat)
+    let g = cx.ngroups + 1;
+    cx.ngroups = cx.ngroups + 1;
+    emit(mut cx, Inst.ISave(g * 2));
     let e = c_alt(mut cx);
     if e != "" {
       return e;
@@ -405,7 +430,9 @@ fn c_atom(mut cx: Cx) -> string {
       return "unclosed '(' in the pattern";
     }
     cx.cur.pos = cx.cur.pos + 1;
+    emit(mut cx, Inst.ISave(g * 2 + 1));
     cx.dup_from = from;
+    cx.dup_ng_base = ng0;
     return "";
   }
   if k == 41 {
@@ -417,6 +444,7 @@ fn c_atom(mut cx: Cx) -> string {
       return e;
     }
     cx.dup_from = from;
+    cx.dup_ng_base = ng0;
     return "";
   }
   if k == 92 {
@@ -427,24 +455,28 @@ fn c_atom(mut cx: Cx) -> string {
       return e;
     }
     cx.dup_from = from;
+    cx.dup_ng_base = ng0;
     return "";
   }
   if k == 46 {
     cx.cur.pos = cx.cur.pos + 1;
     emit(mut cx, Inst.IAny);
     cx.dup_from = from;
+    cx.dup_ng_base = ng0;
     return "";
   }
   if k == 94 {
     cx.cur.pos = cx.cur.pos + 1;
     emit(mut cx, Inst.IStart);
     cx.dup_from = from;
+    cx.dup_ng_base = ng0;
     return "";
   }
   if k == 36 {
     cx.cur.pos = cx.cur.pos + 1;
     emit(mut cx, Inst.IEnd);
     cx.dup_from = from;
+    cx.dup_ng_base = ng0;
     return "";
   }
   cx.cur.pos = cx.cur.pos + 1;
@@ -589,7 +621,7 @@ fn c_escape(mut cx: Cx) -> string {
 }
 // ---- the surface -----------------------------------------------------------------------
 pub fn compile(p: string) -> Result[Regex, string] {
-  let mut cx = Cx { cur: PCur { p: p, pos: 0 }, prog: Vec.default(), classes: Vec.default(), dup_from: 0 };
+  let mut cx = Cx { cur: PCur { p: p, pos: 0 }, prog: Vec.default(), classes: Vec.default(), dup_from: 0, ngroups: 0, dup_ng_base: 0 };
   let e = c_alt(mut cx);
   if e != "" {
     return Result.Err(e);
@@ -598,7 +630,7 @@ pub fn compile(p: string) -> Result[Regex, string] {
     return Result.Err("unbalanced ')' in the pattern");
   }
   emit(mut cx, Inst.IMatch);
-  return Result.Ok(Regex { prog: cx.prog, classes: cx.classes });
+  return Result.Ok(Regex { prog: cx.prog, classes: cx.classes, ngroups: cx.ngroups });
 }
 // ---- the simulation --------------------------------------------------------------------
 struct Sim {
@@ -615,43 +647,81 @@ struct Sim {
 struct Thread {
   pc: usize,
   born: usize,
+  // the capture slots (2 per group; -1 = unparticipated). The
+  // rows ALIAS along epsilon paths and COPY at ISave (the fork
+  // point — only a save writes)
+  slots: Vec[i64],
 }
-fn addpc(mut sim: Sim, pc: usize, born: usize, gen: u32, pos: usize, n: usize, mut out: Vec[Thread]) {
-  let mut stack: Vec[usize] = Vec.default();
-  stack.push(pc);
+fn slots_new(n: usize) -> Vec[i64] {
+  let mut v: Vec[i64] = Vec.default();
+  let mut i: usize = 0;
+  while i < n {
+    v.push(-1);
+    i = i + 1;
+  }
+  return v;
+}
+fn slots_copy(v: Vec[i64]) -> Vec[i64] {
+  let mut o: Vec[i64] = Vec.default();
+  for x in v.items() {
+    o.push(x);
+  }
+  return o;
+}
+fn addpc(mut sim: Sim, pc: usize, born: usize, slots: Vec[i64], gen: u32, pos: usize, n: usize, mut out: Vec[Thread]) {
+  let mut stack: Vec[Thread] = Vec.default();
+  stack.push(Thread { pc: pc, born: born, slots: slots });
   while stack.len() > 0 {
-    let p = stack.get(stack.len() - 1).get();
+    let t = stack.get(stack.len() - 1).get();
     stack.pop();
+    let p = t.pc;
     if sim.mark.get(p).get() == gen {
       continue;
     }
     sim.mark.set(p, gen);
     match sim.re.prog.get(p).get() {
-      Inst.IJmp(t) => {
-        stack.push(t);
+      Inst.IJmp(j) => {
+        stack.push(Thread { pc: j, born: t.born, slots: t.slots });
       },
       Inst.ISplit(a, b) => {
-        stack.push(a);
-        stack.push(b);
+        stack.push(Thread { pc: a, born: t.born, slots: t.slots });
+        stack.push(Thread { pc: b, born: t.born, slots: t.slots });
       },
       Inst.IStart => {
         if pos == 0 {
-          stack.push(p + 1);
+          stack.push(Thread { pc: p + 1, born: t.born, slots: t.slots });
         }
       },
       Inst.IEnd => {
         if pos == n {
-          stack.push(p + 1);
+          stack.push(Thread { pc: p + 1, born: t.born, slots: t.slots });
         }
       },
+      Inst.ISave(k) => {
+        // THE FORK: the slot write copies the row (siblings keep
+        // the pre-save spans — only a save writes)
+        let mut ns = slots_copy(t.slots);
+        ns.set(k, pos as i64);
+        stack.push(Thread { pc: p + 1, born: t.born, slots: ns });
+      },
       _ => {
-        out.push(Thread { pc: p, born: born });
+        out.push(Thread { pc: p, born: t.born, slots: t.slots });
       },
     }
   }
 }
-pub fn find(re: Regex, s: string) -> Option[Match] {
+// the engine's whole answer: the whole-match span plus the
+// WINNING thread's slots (the first arrival at each pc — the
+// alternation arms' own order; a quantified group answers its
+// last iteration, the winner's own saves)
+struct Hit {
+  start: usize,
+  end: usize,
+  slots: Vec[i64],
+}
+fn find_hit(re: Regex, s: string) -> Option[Hit] {
   let n = len(s);
+  let nslots = (re.ngroups + 1) * 2;
   let mut sim = Sim { re: re, mark: Vec.default() };
   let plen = sim.re.prog.len();
   let mut i: usize = 0;
@@ -665,15 +735,15 @@ pub fn find(re: Regex, s: string) -> Option[Match] {
   // program head (the earlier-born threads ride ahead of it, and
   // the pc-mark keeps the earlier birth when both reach one pc —
   // the leftmost law by construction). Seeding STOPS at the
-  // first recorded match: every later birth is a worse
-  // leftmost candidate, and the surviving threads decay to the
-  // longest end. O(n*m) against the per-start retry loop's
-  // O(n^2*m) — the complexity law this cut owes the directive
+  // first recorded match: every later birth is a worse leftmost
+  // candidate, and the surviving threads decay to the longest
+  // end. O(n*m) against the per-start retry loop's O(n^2*m)
   let mut list: Vec[Thread] = Vec.default();
   gen = gen + 1;
-  addpc(mut sim, 0, 0, gen, 0, n, mut list);
+  addpc(mut sim, 0, 0, slots_new(nslots), gen, 0, n, mut list);
   let mut best_b: i64 = -1;
   let mut best_e: i64 = -1;
+  let mut best_slots: Vec[i64] = Vec.default();
   let mut stop_seed = false;
   let mut pos: usize = 0;
   loop {
@@ -688,6 +758,7 @@ pub fn find(re: Regex, s: string) -> Option[Match] {
             if best_b == -1 || t.born as i64 < best_b || t.born as i64 == best_b && pos as i64 > best_e {
               best_b = t.born as i64;
               best_e = pos as i64;
+              best_slots = slots_copy(t.slots);
               stop_seed = true;
             }
           },
@@ -720,20 +791,56 @@ pub fn find(re: Regex, s: string) -> Option[Match] {
         },
       };
       if ok {
-        addpc(mut sim, t2.pc + 1, t2.born, gen, pos + 1, n, mut next);
+        addpc(mut sim, t2.pc + 1, t2.born, t2.slots, gen, pos + 1, n, mut next);
       }
       li2 = li2 + 1;
     }
     pos = pos + 1;
     if !stop_seed && pos <= n {
-      addpc(mut sim, 0, pos, gen, pos, n, mut next);
+      addpc(mut sim, 0, pos, slots_new(nslots), gen, pos, n, mut next);
     }
     list = next;
   }
   if best_b >= 0 {
-    return Option.Some(Match { start: best_b as usize, end: best_e as usize });
+    return Option.Some(Hit { start: best_b as usize, end: best_e as usize, slots: best_slots });
   }
   return Option.None;
+}
+pub fn find(re: Regex, s: string) -> Option[Match] {
+  match find_hit(re, s) {
+    Option.Some(h) => {
+      return Option.Some(Match { start: h.start, end: h.end });
+    },
+    Option.None => {
+      return Option.None;
+    },
+  }
+}
+// the capture surface: row 0 is the whole match, row i the i-th
+// '(' group's span; a group the winning thread never closed
+// answers None (the unparticipated seat)
+pub fn find_groups(re: Regex, s: string) -> Option[Vec[Option[Match]]] {
+  match find_hit(re, s) {
+    Option.Some(h) => {
+      let mut rows: Vec[Option[Match]] = Vec.default();
+      rows.push(Option.Some(Match { start: h.start, end: h.end }));
+      let mut g: usize = 1;
+      while g <= re.ngroups {
+        let a = h.slots.get(g * 2).get();
+        let b2 = h.slots.get(g * 2 + 1).get();
+        if a >= 0 && b2 >= 0 && b2 >= a {
+          rows.push(Option.Some(Match { start: a as usize, end: b2 as usize }));
+        } else {
+          rows.push(Option.None);
+        }
+        g = g + 1;
+      }
+      return Option.Some(rows);
+    },
+    Option.None => {
+      return Option.None;
+    },
+  }
 }
 pub fn is_match(re: Regex, s: string) -> bool {
   match find(re, s) {

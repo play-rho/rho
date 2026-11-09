@@ -412,3 +412,29 @@ arc as "in flight under its own slices" and its E wave owns the
 native syscall seats std.net/std.term need — the remaining item-5
 packages ride behind that wave, and dyn (D1) is that window's
 own docs-first row.
+
+### Session 141 (2026-11-10, cont.): the capture surface — find_groups, the slot fork, and the re-parse re-base
+
+The module's other half: EVERY group captures ('(' has no
+non-capturing form in this cut). THE SEATS: ISave(slot) pairs
+open/close each group in the program; threads carry their slots
+row (aliased along epsilon paths, COPIED only at a save — the
+fork point); the generation mark keeps the FIRST arrival at each
+pc (the alternation arms' own order), and the match record
+copies the winning thread's slots. find_groups() answers row 0
+(the whole match) plus one row per group, None for the
+unparticipated seat ('(x)?y' on "y"). THE LAW, pinned: a group
+under a quantifier answers its LAST iteration's span — the
+winner's own saves (POSIX-like, and the natural law once the
+re-parse seats correctly). THE FLIGHT'S FIND: the quantifier's
+textual re-expansion re-parses the '(' and RE-COUNTED the group
+(a shifted count crashed the sim on out-of-range saves); the fix
+is the dup_ng_base seat — the group count at the ATOM'S OWN
+entry, recorded at the atom's completion (inner atoms' writes
+cannot shift it), and the re-parse re-bases to it so the copy
+re-emits the SAME slot pair. Five capture rows pin the law:
+nested groups ('((a)b)'), alternation under '+' (the last
+iteration 1-2 on "ab"), the optional group's None, and the
+plain pair. Witnesses: suite 549/549 both roads (the fixture
+grown to 45 cases), selftest 2321/0, canary byte-identical, fmt
+fixpoint, INC_VTAG re-keyed (2781598881959185103).
