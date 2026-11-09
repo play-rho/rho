@@ -471,6 +471,7 @@ ok   file:tests/modsys/altty_test.rho
 ok   file:tests/modsys/candset_test.rho
 ok   file:tests/modsys/crossmod_fold_test.rho
 ok   file:tests/modsys/facade_selfuse_test.rho
+ok   file:tests/modsys/mcoll_test.rho
 ok   file:tests/modsys/method_visibility_test.rho
 ok   file:tests/modsys/pin_confirm_test.rho
 ok   file:tests/modsys/pub_use_test.rho
@@ -514,6 +515,8 @@ ok   file:tests/std/fs_test.rho
 ok   file:tests/std/gaps_test.rho
 ok   file:tests/std/generic_show_test.rho
 ok   file:tests/std/hash_test.rho
+ok   file:tests/std/io_buffered_test.rho
+ok   file:tests/std/io_fdhygiene_test.rho
 ok   file:tests/std/io_test.rho
 ok   file:tests/std/json_test.rho
 ok   file:tests/std/parse_test.rho
@@ -547,4 +550,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-549/549 passed
+552/552 passed

@@ -80,3 +80,7 @@ tests/modsys/mcoll_test.rho
 # the fd-hygiene rows (0.4.0): the run host's per-open descriptor
 # and bad-fd errno laws, pinned on both roads
 tests/std/io_fdhygiene_test.rho
+# F2 (0.4.0): the buffered window rides the re-host floor (sized
+# for the doubly-interpreted run: the window-crossing law is the
+# pin, 4400 bytes past the 4096 window)
+tests/std/io_buffered_test.rho

@@ -815,7 +815,7 @@ R10/R11, so the canary is re-pinned once.
 | **M4** | f64 family share of a float-free module | ~32% | < 2% (0.2.1) |
 | **M5** | Tail-recursion depth after `become` | bounded by a panic | ≥ 10⁶ (0.2.3) |
 | **M6** | Monomorphization blow-up factor | unmeasured | measured, threshold written down (0.2.3) |
-| **M7** | `read_file` / `read_line` complexity | O(n²) / one syscall per byte | O(n) / buffered (0.2.2) |
+| **M7** | `read_file` / `read_line` complexity | O(n²) / one syscall per byte | O(n) / buffered (read_file 0.2.2; read_line F2, 0.4.0 — measured under wasmtime, 1MB stdin: 0.058s buffered vs 0.222s byte-at-a-time, 245 syscalls vs 1,000,000) |
 | **M8** | Compile time for a 5000-line file | re-baseline | baseline pinned, no regression |
 | **M9** | Heap allocations for a non-escaping aggregate | 1 per literal | 0 (0.2.1) |
 | **M10** | Module size / startup time | unmeasured | baseline + size-regression leg |

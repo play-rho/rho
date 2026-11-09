@@ -305,11 +305,31 @@ hold.
       splitter never allocates a substring per piece; join sizes
       once; parse never allocates. Acceptance: std suite + a
       zero-copy assertion row on the heap-bump probe.
-- [ ] **F2 (0.4.0) — `std.io` BUFFERED**: read_line rides a 4K
+- [x] **F2 (0.4.0) — `std.io` BUFFERED**: read_line rides a 4K
       buffered reader (the one-syscall-per-byte law dies —
       production-plan M7's own target), BufferedReader/Writer
       types, read_to_string/write_all. Acceptance: the M7 metric
-      row; io_crossrt green both runtimes.
+      row; io_crossrt green both runtimes. LANDED WHOLE: the
+      free read_line's window state rides the module-private
+      string static (the leftover after the served newline);
+      BufferedReader/Writer are explicit per-fd state
+      (constructor surface, §29); write_file rides write_all.
+      M7 measured under wasmtime, 1MB piped stdin, 50K lines:
+      0.058s buffered vs 0.222s byte-at-a-time — 245 io_reads
+      against 1,000,000. THE FLIGHT'S THREE FINDS, all healed in
+      the landing: the facade name-collision law (a pub method
+      beside a same-named pub free fn once killed the whole
+      std.io facade — the row's own commit), the run host's fd
+      laws (the bad-fd panic class and the per-open descriptor
+      class — the vfs commit), and boot's static-string read,
+      which read the global pair UNRETAINED where every managed
+      read is a +1 — a static sliced in a loop released the
+      static's own string under the global (a pool literal
+      survived by the pool guard; a stored heap string dangled),
+      plus the free read_line's chunk scan now seeds its absolute
+      positions with the leftover's length (base 0 once split a
+      boundary-spanning line's head off its own position — the
+      1-in-250 corruption of the 50K probe).
 - [ ] **F3 (0.4.0) — COLLECTIONS COMPLETION**: Vec.new/
       with_capacity/retain/contains/sort_by; `HashSet[T: Eq,
       Hash]`; Map.entries/keys/values/clear/get_or; Map and Vec

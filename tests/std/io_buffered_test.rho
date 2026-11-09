@@ -1,0 +1,151 @@
+// spec: docs/roadmap/phase-w-0-4-register.md F2 (0.4.0) — the
+// buffered window: read_line rides a 4K buffer with the leftover
+// kept for the next call (the free fn's state is the module's
+// string static), BufferedReader/Writer give any fd the same
+// window explicitly, read_to_string drains the leftover (the
+// composition law: no read-ahead byte is lost), write_all loops
+// short writes, and write_file rides it. No kernel surface moves
+// (the audit pin stands).
+// exit: 0
+// out: lines 4
+// out: tail gamma
+// out: rest [
+// out: beta
+// out: gamma
+// out: mid []
+// out: whole [part1part2]
+// out: big 4400
+use std.io;
+use std.io.BufferedReader;
+use std.io.BufferedWriter;
+use std.collections.ByteBuf;
+fn main() -> i32 {
+  // the multi-line fixture: an empty line and a no-newline tail
+  let w = io.write_file("/tmp/rho-iobuf.txt", "alpha\n\nbeta\ngamma");
+  match w {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      printf("write failed\n");
+      return 1;
+    },
+  }
+  // BufferedReader over the file fd: the whole read_line family
+  let fd = io_open("/tmp/rho-iobuf.txt", false);
+  if fd < 0 {
+    printf("open failed\n");
+    return 1;
+  }
+  let mut r = BufferedReader.new(fd);
+  let mut n: i32 = 0;
+  let mut tail = "";
+  let mut l = r.read_line();
+  loop {
+    match l {
+      Option.Some(s) => {
+        n = n + 1;
+        tail = s;
+        l = r.read_line();
+      },
+      Option.None => {
+        break;
+      },
+    }
+  }
+  printf("lines {}\n", n);
+  printf("tail {}\n", tail);
+  io_close(fd);
+  // the composition law: one line served, the drain answers the
+  // REST (the empty line rides inside it)
+  let fd2 = io_open("/tmp/rho-iobuf.txt", false);
+  let mut r2 = BufferedReader.new(fd2);
+  let first = r2.read_line();
+  match first {
+    Option.Some(s) => {
+      if s != "alpha" {
+        printf("first BAD\n");
+        return 1;
+      }
+    },
+    Option.None => {
+      printf("first none\n");
+      return 1;
+    },
+  }
+  let rest = r2.read_to_string();
+  printf("rest [{}\n", rest);
+  io_close(fd2);
+  // BufferedWriter: unflushed bytes stay in the window (the file
+  // answers empty), the flush pushes them (write_all underneath)
+  let fd3 = io_open("/tmp/rho-iobuf-w.txt", true);
+  let mut bw = BufferedWriter.new(fd3);
+  let w1 = bw.write("part1");
+  match w1 {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      printf("write1 failed\n");
+      return 1;
+    },
+  }
+  let mid = io.read_file("/tmp/rho-iobuf-w.txt");
+  match mid {
+    Result.Ok(got) => {
+      printf("mid [{}]\n", got);
+    },
+    Result.Err(e) => {
+      printf("mid failed\n");
+      return 1;
+    },
+  }
+  let w2 = bw.write("part2");
+  let fl = bw.flush();
+  match fl {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      printf("flush failed\n");
+      return 1;
+    },
+  }
+  io_close(fd3);
+  let whole = io.read_file("/tmp/rho-iobuf-w.txt");
+  match whole {
+    Result.Ok(got) => {
+      printf("whole [{}]\n", got);
+    },
+    Result.Err(e) => {
+      printf("whole failed\n");
+      return 1;
+    },
+  }
+  // write_all over 4400 bytes — past the 4096 window, through
+  // the one seat, verified by the round trip (sized for the
+  // doubly-interpreted self road: the window-crossing law is
+  // pinned, the byte count is not the point)
+  let mut big = ByteBuf.new();
+  let mut i: usize = 0;
+  while i < 4400 {
+    big.push(120);
+    i = i + 1;
+  }
+  let s = big.to_string();
+  let fd4 = io_open("/tmp/rho-iobuf-big.txt", true);
+  let wa = io.write_all(fd4, s);
+  io_close(fd4);
+  match wa {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      printf("big write failed\n");
+      return 1;
+    },
+  }
+  let back = io.read_file("/tmp/rho-iobuf-big.txt");
+  match back {
+    Result.Ok(got) => {
+      printf("big {}\n", len(got) as i32);
+    },
+    Result.Err(e) => {
+      printf("big read failed\n");
+      return 1;
+    },
+  }
+  return 0;
+}

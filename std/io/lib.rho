@@ -3,6 +3,14 @@
 // anchors (io_read/io_write/io_open/io_close, str_ptr/slice_ptr/
 // str_from_bytes) carry them into rho. No new kernel surface beyond
 // the mechanism (the audit test pins it).
+//
+// The buffered window (F2, 0.4.0): every read rides a 4096-byte
+// window — one io_read per window, the bytes after a served
+// newline kept for the next call. The free read_line keeps its
+// leftover in the module-private string static (strings are the
+// one non-scalar lane statics own); BufferedReader/Writer give any
+// fd the same window as explicit state. M7's law: no read path
+// costs a syscall per byte.
 use std.collections.ByteBuf;
 const chunk: i32 = 4096;
 // Read a whole file as a string. Err on any failure.
@@ -23,33 +31,202 @@ pub fn read_file(path: string) -> Result[string, string] {
   io_close(fd);
   return Result.Ok(out.to_string());
 }
+// Write until every byte is out — a short write loops on the
+// remainder (the slice is a fresh copy; retries are rare, so the
+// copy per retry never compounds). Err names a stalled write.
+pub fn write_all(fd: i32, data: string) -> Result[bool, string] {
+  let total = len(data);
+  let mut done: usize = 0;
+  while done < total {
+    let rest = data[done..total];
+    let n = io_write(fd, str_ptr(rest), len(rest) as i32);
+    if n <= 0 {
+      return Result.Err("short write");
+    }
+    done = done + n as usize;
+  }
+  return Result.Ok(true);
+}
 // Write a whole file (create|trunc). Err on any failure.
 pub fn write_file(path: string, data: string) -> Result[bool, string] {
   let fd = io_open(path, true);
   if fd < 0 {
     return Result.Err("open failed");
   }
-  let n = io_write(fd, str_ptr(data), len(data) as i32);
+  let w = write_all(fd, data);
   io_close(fd);
-  if n != len(data) as i32 {
-    return Result.Err("short write");
-  }
-  return Result.Ok(true);
+  return w;
 }
-// One line from stdin (without the newline); None at eof.
-pub fn read_line() -> Option[string] {
-  let buf = make([]u8, 1, 0);
-  let mut out = "";
-  let mut n = io_read(0, slice_ptr(buf), 1);
-  while n == 1 {
-    if buf[0] == 10 {
-      return Option.Some(out);
+// the first newline in s at or after `from`; -1 when absent
+fn nl_at(s: string, from: usize) -> i64 {
+  let n = len(s);
+  let mut i = from;
+  while i < n {
+    if s[i] == 10 {
+      return i as i64;
     }
-    out = out + str_from_bytes(buf, 1);
-    n = io_read(0, slice_ptr(buf), 1);
+    i = i + 1;
   }
-  if len(out) == 0 {
+  return -1;
+}
+// the stdin leftover after the last served line — the free
+// read_line's window state (module-private by the statics law;
+// stdin is one stream, read by one thread — a second reader
+// threads through BufferedReader and its own coordination)
+static mut stdin_left: string = "";
+// One line from stdin (without the newline); None at eof. The
+// buffered law: a line already inside the leftover answers with
+// no syscall at all; a refill reads 4K at once and keeps the tail.
+pub fn read_line() -> Option[string] {
+  let hit = nl_at(stdin_left, 0);
+  if hit >= 0 {
+    let h = hit as usize;
+    let line = stdin_left[0..h];
+    stdin_left = stdin_left[h + 1..len(stdin_left)];
+    return Option.Some(line);
+  }
+  let mut out = ByteBuf.new();
+  let seed = len(stdin_left);
+  out.push_str(stdin_left);
+  stdin_left = "";
+  let buf = make([]u8, chunk, 0);
+  let mut n = io_read(0, slice_ptr(buf), chunk);
+  let mut nl_at_all: i64 = -1;
+  // the scan's absolute positions ride the seeded leftover: a
+  // line spanning a window boundary opens the next call with the
+  // pending bytes already in `out`, and the chunk-relative hit
+  // must land at seed + i (base 0 once sliced a line's own head
+  // off its position — the 1-in-250 corruption of the 50K probe)
+  let mut base: usize = seed;
+  while n > 0 && nl_at_all < 0 {
+    let mut i: usize = 0;
+    while i < n as usize {
+      if buf[i] == 10 {
+        nl_at_all = (base + i) as i64;
+        break;
+      }
+      i = i + 1;
+    }
+    out.push_bytes(buf[0..n as usize]);
+    base = base + n as usize;
+    if nl_at_all < 0 {
+      n = io_read(0, slice_ptr(buf), chunk);
+    }
+  }
+  if nl_at_all >= 0 {
+    let h = nl_at_all as usize;
+    let all = out.to_string();
+    stdin_left = all[h + 1..len(all)];
+    return Option.Some(all[0..h]);
+  }
+  // eof (io_read's error class folds to eof, the defect-24 law):
+  // a partial last line answers once, then None
+  if out.len() == 0 {
     return Option.None;
   }
-  return Option.Some(out);
+  return Option.Some(out.to_string());
+}
+// ---- BufferedReader: the window over any fd ---------------------------------
+//
+// explicit state where a stream outlives one call: the window is
+// the struct's own, so interleaved readers never share it.
+pub struct BufferedReader {
+  fd: i32,
+  buf: []u8,
+  start: usize,
+  end: usize,
+}
+pub fn BufferedReader.new(fd: i32) -> BufferedReader {
+  return BufferedReader { fd: fd, buf: make([]u8, chunk, 0), start: 0, end: 0 };
+}
+// one window refill; false at eof (the io_read error class folds
+// there — the same law read_file rides)
+fn BufferedReader.fill(mut self) -> bool {
+  self.start = 0;
+  self.end = 0;
+  let n = io_read(self.fd, slice_ptr(self.buf), chunk);
+  if n <= 0 {
+    return false;
+  }
+  self.end = n as usize;
+  return true;
+}
+// One line (without the newline); None at eof with nothing left.
+pub fn BufferedReader.read_line(mut self) -> Option[string] {
+  let mut out = ByteBuf.new();
+  let mut alive = true;
+  while alive {
+    let mut i = self.start;
+    while i < self.end {
+      if self.buf[i] == 10 {
+        out.push_bytes(self.buf[self.start..i]);
+        self.start = i + 1;
+        return Option.Some(out.to_string());
+      }
+      i = i + 1;
+    }
+    // the window held no newline: keep its bytes, refill once more
+    out.push_bytes(self.buf[self.start..self.end]);
+    self.start = 0;
+    self.end = 0;
+    if self.fill() == false {
+      alive = false;
+    }
+  }
+  if out.len() == 0 {
+    return Option.None;
+  }
+  return Option.Some(out.to_string());
+}
+// The whole remainder through the window — the leftover after a
+// read_line participates (the composition law: no byte read ahead
+// is lost).
+pub fn BufferedReader.read_to_string(mut self) -> string {
+  let mut out = ByteBuf.new();
+  out.push_bytes(self.buf[self.start..self.end]);
+  while self.fill() {
+    out.push_bytes(self.buf[0..self.end]);
+  }
+  return out.to_string();
+}
+// ---- BufferedWriter: the write window ---------------------------------------
+//
+// bytes collect in a 4K window; a full window flushes itself, the
+// tail flushes on demand. The fd stays the caller's (io_close is
+// the caller's seat).
+pub struct BufferedWriter {
+  fd: i32,
+  buf: []u8,
+  n: usize,
+}
+pub fn BufferedWriter.new(fd: i32) -> BufferedWriter {
+  return BufferedWriter { fd: fd, buf: make([]u8, chunk, 0), n: 0 };
+}
+pub fn BufferedWriter.flush(mut self) -> Result[bool, string] {
+  if self.n == 0 {
+    return Result.Ok(true);
+  }
+  let s = str_from_bytes(self.buf[0..self.n], self.n as i32);
+  self.n = 0;
+  return write_all(self.fd, s);
+}
+// collect s into the window (flushing whenever it fills)
+pub fn BufferedWriter.write(mut self, s: string) -> Result[bool, string] {
+  let m = len(s);
+  let mut i: usize = 0;
+  while i < m {
+    if self.n == len(self.buf) {
+      let f = self.flush();
+      match f {
+        Result.Ok(_) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      }
+    }
+    self.buf[self.n] = s[i];
+    self.n = self.n + 1;
+    i = i + 1;
+  }
+  return Result.Ok(true);
 }

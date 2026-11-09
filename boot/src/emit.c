@@ -812,7 +812,16 @@ void emit_static_read(Em *em, Node *n, Sem *s) {
     u32 base = (u32)(uintptr_t)hit - 1;
     Ty *t = d->u.konst.ty;
     if (t && t->kind == TY_STRING) {
+        // a managed read is a +1: every consumer of the expression
+        // releases (a slice's tail, an assignment's move), so the
+        // pair must arrive owned. The bare global pair once read
+        // UNRETAINED — a static sliced in a loop released the
+        // static's own string out from under the global (a pool
+        // literal survived by the pool guard; a stored heap
+        // string dangled into the next round). sretain is the
+        // pool-guarded form.
         e(em, OP_GLOBAL_GET, base);
+        e(em, OP_CALL, k_ids.sretain);
         e(em, OP_GLOBAL_GET, base + 1);
         return;
     }
