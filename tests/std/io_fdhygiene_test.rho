@@ -1,0 +1,60 @@
+// spec: docs/roadmap/phase-w-0-4-register.md F2 (0.4.0) — the fd
+// hygiene laws the buffered window exposed: a FAILED open answers
+// -1 and every later syscall on that fd is a defined errno (never
+// a host panic), and two opens of one path are two descriptors —
+// closing either leaves the other whole, writes through either
+// land in the one file. The run host's vfs once folded the two
+// opens into one fd (a close of either killed both) and panicked
+// on the negative index; the C host always held the law — this
+// row pins both roads to it.
+// exit: 0
+// out: bad-open -1
+// out: n1 3
+// out: reopen-ok 3
+// out: n2 3
+// out: back [abcdef]
+use std.io;
+fn main() -> i32 {
+  // the failed open: -1, and close/read/write on it are errno
+  // lanes — the program observes nothing but the refusal
+  let fd0 = io_open("/tmp/rho-fdhygiene-absent.txt", false);
+  printf("bad-open {}\n", if fd0 < 0 {
+    -1
+  } else {
+    0
+  });
+  io_close(fd0);
+  // two descriptors, one path: write through the first, read the
+  // second, close the SECOND, then write through the first again
+  let fd = io_open("/tmp/rho-fdhygiene.txt", true);
+  if fd < 0 {
+    printf("open failed\n");
+    return 1;
+  }
+  let n1 = io_write(fd, str_ptr("abc"), 3);
+  printf("n1 {}\n", n1);
+  let fd2 = io_open("/tmp/rho-fdhygiene.txt", false);
+  if fd2 < 0 {
+    printf("reopen failed\n");
+    return 1;
+  }
+  let buf = make([]u8, 8, 0);
+  let r = io_read(fd2, slice_ptr(buf), 8);
+  printf("reopen-ok {}\n", r);
+  io_close(fd2);
+  // fd2's close must not touch fd: the write still lands
+  let n2 = io_write(fd, str_ptr("def"), 3);
+  printf("n2 {}\n", n2);
+  io_close(fd);
+  let back = io.read_file("/tmp/rho-fdhygiene.txt");
+  match back {
+    Result.Ok(got) => {
+      printf("back [{}]\n", got);
+    },
+    Result.Err(e) => {
+      printf("back failed\n");
+      return 1;
+    },
+  }
+  return 0;
+}

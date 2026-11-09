@@ -77,3 +77,6 @@ tests/std/weak_edges_test.rho
 # the facade name-collision pin (0.4.0): a pub method sharing a
 # free fn's spelling answers the qualified path on both roads
 tests/modsys/mcoll_test.rho
+# the fd-hygiene rows (0.4.0): the run host's per-open descriptor
+# and bad-fd errno laws, pinned on both roads
+tests/std/io_fdhygiene_test.rho

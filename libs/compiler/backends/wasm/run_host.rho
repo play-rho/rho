@@ -143,15 +143,11 @@ fn host_fd_write(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
   let iovs = a1;
   let iovs_len = a2;
   let nwr = a3;
-  if fd != 1 && fd != 2 && fd < 4 {
+  if fd != 1 && fd != 2 && !vfs_fd_ok(x, fd) {
     wr_u32(mut x.mem, nwr, 0);
     return 8;
   }
   let fidx = (fd - 4) as i32;
-  if fd >= 4 && (fidx >= x.files.len() as i32 || !x.files.get(fidx as usize).get().open) {
-    wr_u32(mut x.mem, nwr, 0);
-    return 8;
-  }
   let mut written: u64 = 0;
   let mut i: u64 = 0;
   while i < iovs_len {
@@ -278,8 +274,8 @@ fn host_poll_oneoff(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
       true
     } else {
       if tag == 1 {
-        let fd = rd_u32(x.mem, sub + 16) as i64;
-        fd >= 4 && fd - 4 < x.files.len() as i64 && x.files.get((fd - 4) as usize).get().open
+        let fd = rd_u32(x.mem, sub + 16) as u64;
+        vfs_fd_ok(x, fd) && x.files.get((fd - 4) as usize).get().open
       } else {
         false
       }
@@ -325,6 +321,16 @@ struct FileEnt {
   open: bool,
   kind: u8,
   deleted: bool,
+}
+// a wasm fd is vfs-backed iff 4 <= fd < 4 + files.len(). The u64
+// compare is the law: a failed open answers -1, whose u64 lane is
+// huge — the shims once cast (fd - 4) into i32, where the negative
+// index passed every signed bounds check and reached files.get()
+// with a huge usize, panicking on the empty Option (a read of a
+// missing file through the run host died as "unwrap on empty",
+// not errno 8)
+fn vfs_fd_ok(x: Exe, fd: u64) -> bool {
+  return fd >= 4 && fd - 4 < x.files.len() as u64;
 }
 // the node index for a live path (-1 when absent or deleted)
 fn vfs_find(x: Exe, path: string) -> i32 {
@@ -433,8 +439,9 @@ fn host_path_open(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u
     // errno: no such file
     return 44;
   }
+  let mut kind: u8 = 4;
   if found >= 0 {
-    let kind = x.files.get(found as usize).get().kind;
+    kind = x.files.get(found as usize).get().kind;
     if want_dir && kind != 3 {
       return 54;
     }
@@ -442,19 +449,26 @@ fn host_path_open(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u
       // open(dir, O_WRONLY): is a directory (both unixes)
       return 31;
     }
-  }
-  if found < 0 {
-    let ent = FileEnt { path: path, data: Vec.default(), cur: 0, open: true, kind: 4, deleted: false };
-    x.files.push(ent);
-    found = x.files.len() as i32 - 1;
-  } else {
-    let mut ent = x.files.get(found as usize).get();
-    ent.open = true;
-    ent.cur = 0;
+    // reopen with TRUNC: the SHARED bytes clear (Vec.clear rides
+    // the reference) — the FILE truncates, every handle of the
+    // path sees it, not one descriptor's private view
     if writing && (a4 & 8) != 0 {
-      ent.data = Vec.default();
+      x.files.get(found as usize).get().data.clear();
     }
   }
+  // ONE DESCRIPTOR PER OPEN: its own cursor and open flag, the
+  // path's bytes SHARED BY REFERENCE with every other handle — a
+  // write through one fd is a write to the file (the C host's own
+  // law). The node-per-path model once folded a second open into
+  // the first's fd: the two handles aliased, and closing either
+  // killed both.
+  let mut data: Vec[u8] = Vec.default();
+  if found >= 0 {
+    data = x.files.get(found as usize).get().data;
+  }
+  let ent = FileEnt { path: path, data: data, cur: 0, open: true, kind: kind, deleted: false };
+  x.files.push(ent);
+  found = x.files.len() as i32 - 1;
   let fd = (found + 4) as u32;
   if a8 + 4 <= mem_size(x) as u64 {
     wr_u32(mut x.mem, a8, fd);
@@ -464,12 +478,13 @@ fn host_path_open(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u
 // fd_close(fd) -> errno (a no-op on the std fds)
 fn host_fd_close(mut x: Exe, a0: u64) -> u64 {
   if a0 >= 4 {
-    let idx = (a0 - 4) as i32;
-    if idx < x.files.len() as i32 {
-      let mut ent = x.files.get(idx as usize).get();
-      ent.open = false;
-      ent.cur = 0;
+    if !vfs_fd_ok(x, a0) {
+      return 8;
     }
+    let idx = (a0 - 4) as i32;
+    let mut ent = x.files.get(idx as usize).get();
+    ent.open = false;
+    ent.cur = 0;
   }
   return 0;
 }
@@ -479,13 +494,10 @@ fn host_fd_close(mut x: Exe, a0: u64) -> u64 {
 fn host_fd_read(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
   let mut got: u64 = 0;
   let mut err: u64 = 0;
-  if a0 < 4 {
+  if !vfs_fd_ok(x, a0) || !x.files.get((a0 - 4) as usize).get().open {
     err = 8;
   }
   let idx = (a0 - 4) as i32;
-  if err == 0 && (a0 < 4 || idx >= x.files.len() as i32 || !x.files.get(idx as usize).get().open) {
-    err = 8;
-  }
   let mut i: u64 = 0;
   while err == 0 && i < a2 {
     let iovec = a1 + i * 8;
@@ -532,7 +544,7 @@ fn host_fd_read(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
 // beyond-EOF positions are LEGAL (reads there yield EOF); the
 // extend-on-write tail stays unmodeled
 fn host_fd_seek(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
-  if a0 < 4 || (a0 - 4) as i32 >= x.files.len() as i32 || !x.files.get((a0 - 4) as usize).get().open {
+  if !vfs_fd_ok(x, a0) || !x.files.get((a0 - 4) as usize).get().open {
     return 8;
   }
   let mut ent = x.files.get((a0 - 4) as usize).get();
@@ -555,7 +567,7 @@ fn host_fd_seek(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
 }
 // fd_tell(fd, offset_ptr) -> errno
 fn host_fd_tell(mut x: Exe, a0: u64, a1: u64) -> u64 {
-  if a0 < 4 || (a0 - 4) as i32 >= x.files.len() as i32 || !x.files.get((a0 - 4) as usize).get().open {
+  if !vfs_fd_ok(x, a0) || !x.files.get((a0 - 4) as usize).get().open {
     return 8;
   }
   let ent = x.files.get((a0 - 4) as usize).get();
@@ -606,7 +618,7 @@ fn host_path_filestat_get(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u6
 }
 // fd_filestat_get(fd, buf) -> errno
 fn host_fd_filestat_get(mut x: Exe, a0: u64, a1: u64) -> u64 {
-  if a0 < 4 || (a0 - 4) as i32 >= x.files.len() as i32 || a1 + 64 > mem_size(x) as u64 {
+  if !vfs_fd_ok(x, a0) || a1 + 64 > mem_size(x) as u64 {
     return 8;
   }
   put_filestat(mut x, a1, (a0 - 4) as i32);
@@ -625,7 +637,7 @@ fn host_fd_fdstat_get(mut x: Exe, a0: u64, a1: u64) -> u64 {
     k = k + 1;
   }
   if a0 >= 4 {
-    if (a0 - 4) as i32 >= x.files.len() as i32 {
+    if !vfs_fd_ok(x, a0) {
       return 8;
     }
     x.mem[a1 as usize] = x.files.get((a0 - 4) as usize).get().kind;
@@ -642,7 +654,7 @@ fn host_fd_readdir(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> u
   if a1 + a2 > mem_size(x) as u64 || a4 + 4 > mem_size(x) as u64 {
     return 8;
   }
-  if a0 < 4 || (a0 - 4) as i32 >= x.files.len() as i32 {
+  if !vfs_fd_ok(x, a0) {
     return 8;
   }
   let d = x.files.get((a0 - 4) as usize).get();
@@ -653,6 +665,9 @@ fn host_fd_readdir(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> u
   let mut skip = a3;
   let mut wrote: u64 = 0;
   let mut next = a3;
+  // one row per NAME: the per-open model puts several descriptors
+  // on one path, and a directory lists names, not handles
+  let mut seen: Vec[string] = Vec.default();
   let mut fi: usize = 0;
   while fi < x.files.len() {
     let n = x.files.get(fi).get();
@@ -662,6 +677,19 @@ fn host_fd_readdir(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> u
     }
     match vfs_child_name(dir, n.path) {
       Option.Some(name) => {
+        let mut dup = false;
+        let mut si: usize = 0;
+        while si < seen.len() {
+          if seen.get(si).get() == name {
+            dup = true;
+          }
+          si = si + 1;
+        }
+        if dup {
+          fi = fi + 1;
+          continue;
+        }
+        seen.push(name);
         if skip > 0 {
           skip = skip - 1;
           fi = fi + 1;
@@ -747,19 +775,30 @@ fn host_path_rename(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5:
   if idx < 0 {
     return 44;
   }
-  let tgt = vfs_find(x, new);
-  if tgt >= 0 && tgt != idx {
-    let mut t = x.files.get(tgt as usize).get();
-    t.deleted = true;
-  }
-  let mut ent = x.files.get(idx as usize).get();
-  ent.path = new;
-  // the subtree rides along
-  let pre = old + "/";
+  // a live node at the target path is replaced — every descriptor
+  // of the target dies (the per-open model again)
   let mut fi: usize = 0;
   while fi < x.files.len() {
-    let mut n = x.files.get(fi).get();
-    if !n.deleted && n.path != old {
+    let mut t = x.files.get(fi).get();
+    if !t.deleted && t.path == new {
+      t.deleted = true;
+      t.open = false;
+    }
+    fi = fi + 1;
+  }
+  // the node moves with its subtree: every descriptor of the old
+  // path renames, and every descendant prefix rewrites
+  let pre = old + "/";
+  let mut fj: usize = 0;
+  while fj < x.files.len() {
+    let mut n = x.files.get(fj).get();
+    if n.deleted {
+      fj = fj + 1;
+      continue;
+    }
+    if n.path == old {
+      n.path = new;
+    } else {
       let np = len(n.path) as i32;
       let pp = len(pre) as i32;
       if np > pp && n.path[0..pp as usize] == pre {
@@ -767,7 +806,7 @@ fn host_path_rename(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5:
         n.path = new + "/" + tail;
       }
     }
-    fi = fi + 1;
+    fj = fj + 1;
   }
   return 0;
 }
@@ -786,9 +825,18 @@ fn host_path_unlink_file(mut x: Exe, a0: u64, a1: u64, a2: u64) -> u64 {
   if x.files.get(idx as usize).get().kind == 3 {
     return 63;
   }
-  let mut ent = x.files.get(idx as usize).get();
-  ent.deleted = true;
-  ent.open = false;
+  // the NAME dies: every descriptor of the path closes (the
+  // per-open model puts several entries on one path — a handle
+  // left open would keep the name alive in vfs_find)
+  let mut fi: usize = 0;
+  while fi < x.files.len() {
+    let mut n = x.files.get(fi).get();
+    if !n.deleted && n.path == path {
+      n.deleted = true;
+      n.open = false;
+    }
+    fi = fi + 1;
+  }
   return 0;
 }
 // path_remove_directory(fd, path, path_len) -> errno (not empty
@@ -808,9 +856,16 @@ fn host_path_remove_directory(mut x: Exe, a0: u64, a1: u64, a2: u64) -> u64 {
   if vfs_has_children(x, path) {
     return 55;
   }
-  let mut ent = x.files.get(idx as usize).get();
-  ent.deleted = true;
-  ent.open = false;
+  // every descriptor of the path dies with the name (unlink's law)
+  let mut fi: usize = 0;
+  while fi < x.files.len() {
+    let mut n = x.files.get(fi).get();
+    if !n.deleted && n.path == path {
+      n.deleted = true;
+      n.open = false;
+    }
+    fi = fi + 1;
+  }
   return 0;
 }
 // args/environ: the deterministic EMPTY shim (boot's law — the
