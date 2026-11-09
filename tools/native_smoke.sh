@@ -1192,7 +1192,7 @@ if [ -x ./build/rho-self ]; then
              ./dbgseat.arm64 2>&1")
         printf '%s\n' "$gdbout" | grep -q 'Breakpoint 1 at' \
             || fail "gdb never seated the by-name breakpoint: ($gdbout)"
-        printf '%s\n' "$gdbout" | grep -q 'Breakpoint 1\.[0-9]*, .*in tests/ir/dbgseat.rho.work' \
+        printf '%s\n' "$gdbout" | grep -q 'Breakpoint 1\.\{0,1\}[0-9]*, .*in tests/ir/dbgseat.rho.work' \
             || fail "gdb never hit the breakpoint: ($gdbout)"
         printf '%s\n' "$gdbout" | grep -q 'main .*at tests/ir/dbgseat.rho:1[01]' \
             || fail "gdb frames never carried the source line: ($gdbout)"
