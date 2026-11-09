@@ -988,6 +988,16 @@ fn repr_c_shape(ck: Ck, m: Module, t: Ty) -> Option[CShape] {
       if len(els) == 0 {
         return Option.None;
       }
+      // §31.2's own letter: rows OF EXACTLY THE SCALARS — a
+      // nested row (a row whose element is itself a row) is not
+      // "of exactly those" and refuses here (the C declarator
+      // model is one dimension; the header's typedef rides it)
+      match els[0] {
+        Ty.Array(_, _) => {
+          return Option.None;
+        },
+        _ => {},
+      }
       match repr_c_shape(ck, m, els[0]) {
         Option.Some(e) => {
           return Option.Some(CShape { sz: e.sz * (n as i64), al: e.al, cty: e.cty, enum_name: e.enum_name });

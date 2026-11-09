@@ -303,7 +303,7 @@ native binaries for real tools; the two acceptance tables at
 the phase file's bottom are the release gate's last legs. The
 **no-partial-landing law**: a row lands whole or moves whole to
 0.5. Witness: the map resolves, D3's caps hold (the new file
-215 lines, TODO under 320), the live log stays under its cut.
+392 lines, TODO at 345), the live log stays under its cut.
 
 ### Session 141 (2026-11-10, cont.): repr(C) slice 3c — the inertness pair at the artifact level; ITEM (3) LANDS WHOLE
 

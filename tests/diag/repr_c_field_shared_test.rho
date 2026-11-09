@@ -1,0 +1,10 @@
+// spec: type-system §31.2 (3a) — Shared[T]/Atomic[T] are managed
+// cells (a by-value copy has no cell to share)
+// expect: a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — 'Shared[T]' is managed
+#[repr(C)]
+struct P {
+  s: Shared[i32],
+}
+fn main() -> i32 {
+  return 0;
+}

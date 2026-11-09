@@ -1,0 +1,10 @@
+// spec: type-system §31.2 (3a) — fn types are managed (a closure
+// environment rides the header)
+// expect: a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — 'fn' types are managed
+#[repr(C)]
+struct P {
+  f: fn(i32) -> i32,
+}
+fn main() -> i32 {
+  return 0;
+}

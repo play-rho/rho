@@ -1,0 +1,10 @@
+// spec: type-system §31.2 (3a) — weak views are managed (the
+// wrc rides the header, a value copy has none)
+// expect: a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — 'weak[T]' is managed
+#[repr(C)]
+struct P {
+  w: weak[i32],
+}
+fn main() -> i32 {
+  return 0;
+}

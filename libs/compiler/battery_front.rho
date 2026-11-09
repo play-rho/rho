@@ -927,6 +927,37 @@ test "repr(C) parses, dumps, formats, and pins the C layout (W.0.4.0 31, 3a)" {
       assert(false);
     },
   }
+  // the coverage edges: the remaining C-type classes (_Bool,
+  // float, double, size_t) and the EMPTY struct (zero fields —
+  // size 0, align 1, no sret; C forbids empty structs, the rho
+  // form keeps its in-rho shape and the boundary copy is empty)
+  match check.check_src("#[repr(C)]\nstruct R { b: bool, f: f32, d: f64, z: usize, }\n#[repr(C)]\nstruct Z { }\nfn main() -> i32 { return 0; }") {
+    Result.Ok(ck2) => {
+      assert(ck2.clayouts.len() == 2);
+      let r = ck2.clayouts.get(0).get();
+      assert(r.name == "R");
+      assert(r.fields.get(0).get().cty == "_Bool");
+      assert(r.fields.get(1).get().cty == "float");
+      assert(r.fields.get(2).get().cty == "double");
+      assert(r.fields.get(3).get().cty == "size_t");
+      assert(r.offs.get(0).get() == 0);
+      assert(r.offs.get(1).get() == 4);
+      assert(r.offs.get(2).get() == 8);
+      assert(r.offs.get(3).get() == 16);
+      assert(r.size == 24);
+      assert(r.align == 8);
+      let z = ck2.clayouts.get(1).get();
+      assert(z.name == "Z");
+      assert(z.offs.len() == 0);
+      assert(z.size == 0);
+      assert(z.align == 1);
+      assert(!z.sret);
+    },
+    Result.Err(e) => {
+      printf("layout pin refused: {}\n", e);
+      assert(false);
+    },
+  }
   // the field law through check_src: the managed refusal fires at
   // the declaration (the same text both roads print)
   match check.check_src("#[repr(C)]\nstruct B { s: string, }\nfn main() -> i32 { return 0; }") {

@@ -217,13 +217,18 @@ ok   file:tests/diag/repr_c_attr_two_test.rho
 ok   file:tests/diag/repr_c_drop_test.rho
 ok   file:tests/diag/repr_c_ffi_call_test.rho
 ok   file:tests/diag/repr_c_ffi_generic_test.rho
+ok   file:tests/diag/repr_c_field_fn_test.rho
 ok   file:tests/diag/repr_c_field_gparam_test.rho
+ok   file:tests/diag/repr_c_field_nestrow_test.rho
 ok   file:tests/diag/repr_c_field_payload_test.rho
+ok   file:tests/diag/repr_c_field_ptr_test.rho
 ok   file:tests/diag/repr_c_field_rowelem_test.rho
+ok   file:tests/diag/repr_c_field_shared_test.rho
 ok   file:tests/diag/repr_c_field_slice_test.rho
 ok   file:tests/diag/repr_c_field_string_test.rho
 ok   file:tests/diag/repr_c_field_struct_test.rho
 ok   file:tests/diag/repr_c_field_tuple_test.rho
+ok   file:tests/diag/repr_c_field_weak_test.rho
 ok   file:tests/diag/return_needs_value_test.rho
 ok   file:tests/diag/return_type_refusal_test.rho
 ok   file:tests/diag/same_type_law_test.rho
@@ -541,4 +546,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-543/543 passed
+548/548 passed

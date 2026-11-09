@@ -1,0 +1,11 @@
+// spec: type-system §31.2 (3a) — ptr[T] is a raw linear-memory
+// address, not a C pointer class: the FFI signature row owns the
+// pointer crossing (the 0.4.0 whitelist names it there, not here)
+// expect: a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — 'ptr[T]' is a raw address (the FFI signature row owns the pointer class)
+#[repr(C)]
+struct P {
+  p: ptr[u8],
+}
+fn main() -> i32 {
+  return 0;
+}

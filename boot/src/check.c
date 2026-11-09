@@ -1121,6 +1121,11 @@ static bool ck_repr_c_shape(Ty *t, u32 *sz, u32 *al,
     case TY_ARRAY: {
         u32 esz = 0, eal = 0;
         const char *ect = NULL, *een = NULL;
+        // §31.2's own letter: rows OF EXACTLY THE SCALARS — a
+        // nested row (a row whose element is itself a row) is not
+        // "of exactly those" and refuses here (the C declarator
+        // model is one dimension; the header's typedef rides it)
+        if (t->u.array.elem->kind == TY_ARRAY) return false;
         if (!ck_repr_c_shape(t->u.array.elem, &esz, &eal, &ect, &een))
             return false;
         *sz = esz * t->u.array.n;

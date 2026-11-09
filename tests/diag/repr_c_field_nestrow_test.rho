@@ -1,0 +1,11 @@
+// spec: type-system §31.2 (3a) — [N]T rows of EXACTLY the scalar
+// whitelist: a nested row (a row of a row) refuses — the C
+// declarator is one dimension, the letter says scalars
+// expect: a repr(C) field is a scalar, a C-shaped enum, or a fixed row of those — the row's element is not a C shape
+#[repr(C)]
+struct P {
+  grid: [[i16; 2]; 3],
+}
+fn main() -> i32 {
+  return 0;
+}
