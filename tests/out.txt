@@ -413,6 +413,7 @@ ok   file:tests/lang/pat_struct_test.rho
 ok   file:tests/lang/pattern_borrow_test.rho
 ok   file:tests/lang/pool_overflow_test.rho
 ok   file:tests/lang/precedence_test.rho
+ok   file:tests/lang/prelude_methods_test.rho
 ok   file:tests/lang/q_pair_payload_test.rho
 ok   file:tests/lang/qmark_test.rho
 ok   file:tests/lang/rc_test.rho
@@ -552,4 +553,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-554/554 passed
+555/555 passed
