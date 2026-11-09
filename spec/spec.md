@@ -585,14 +585,35 @@ looseness on wasm and an out-of-bounds read natively. The self-hosted
 compiler owns the native emitters; boot retires further and never
 grows a second backend.
 
-**0.4.0 — the breaking register.** Recorded, ordered, and only
-partly scheduled: tuples (already pulled forward into 0.2.3),
-associated types, `#[repr(C)]` by-value aggregates, `dyn` with trait
-objects, and three std packages that depend on target capabilities.
-Automatic `Ord` derivation is explicitly **not** on the list — the
-no-auto-derive law in `type-system.md §15` stands. A 0.4.x release
-breaks the 0.2.0 floor by definition; until one is scheduled, the
-register is documentation of intent, not a promise.
+**0.4.0 — the breaking register.** Scheduled (2026-11-10) and
+executing: tuples (already pulled forward into 0.2.3),
+associated types (`type-system.md` §30, landed), `#[repr(C)]`
+by-value aggregates (§31, in flight), `dyn` with trait
+objects, the usability wave, and the std packages that depend
+on target capabilities. Automatic `Ord` derivation is
+explicitly **not** on the list — the no-auto-derive law in
+`type-system.md §15` stands. A 0.4.0 release breaks the 0.2.0
+floor by definition; the register's execution line and its
+no-partial-landing law live in
+[`docs/roadmap/phase-w-0-4-register.md`](../docs/roadmap/phase-w-0-4-register.md).
+
+**0.4.0 — the closing window (registered 2026-11-10, W.0.4.0).**
+Three of the window's decisions bind this document itself:
+(1) **the landing rule** — 0.4.0 lands on BOTH compilers whole;
+boot stays the user's `rho` and the differential floor covers
+every new construct (the native-only surface is target surface,
+never language surface; boot never grows a second backend,
+§7's standing law). (2) **the mission line** — rho 0.4.0 is
+production-usable: a first-line wasm language (plugins, edge
+compute, serverless, browser components) with native binaries
+for CLI and systems tools; the two acceptance tables in the
+phase file are the release gate's last legs. (3) **the
+symbol-space register** (`syntax.md` §9) — every token sequence
+the language could ever want is owned, registered, reserved for
+0.5, or never; the syntax closes once, in this window, and a
+change that grows the grammar without touching the table is a
+defect. The register's never-list is law: the doors it names do
+not open in a later window.
 
 ## 11. Conformance map — every rule → the suite that holds it
 

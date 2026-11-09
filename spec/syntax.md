@@ -717,3 +717,91 @@ dropped, never edited, replayed per the side-table law of §1).
 That document — the layout law, the literal rewrites, and the
 output shape of each form — is `formatting.md`. This section fixes
 only the grammar the printer prints.
+
+## 9. The symbol-space register (W.0.4.0d, 0.4.0)
+
+The grammar's anti-relapse anchor: one register, four states, and
+the law that a change growing the grammar without touching this
+table is a defect (the docs-consistency gate leg refuses it).
+Registered with the 0.4.0 window (2026-11-10); the states:
+
+- **owned** — the grammar above has it, frozen as landed (fmt's
+  fixpoint and the parity legs pin its spelling).
+- **registered** — a W.0.4 row lands it in this window; the row
+  owns the law text.
+- **reserved-0.5** — named now, additive when it comes; the
+  reservation fixes the SHAPE so a later window never re-opens
+  syntax to add it.
+- **never** — the door stays shut; no window re-litigates it.
+
+### 9.1 Registered this window (the Wave A–D rows own the landings)
+
+- a `where` clause, per-parameter bound lists, and supertraits —
+  A1 (`fn f[T][U](..) where T: Eq, Hash, ..`; `trait Ord: Eq`)
+- `if let` / `while let` / `let .. else` — A2 (front-end desugars
+  to match and loop+match; refutable patterns are legal in
+  these heads and only there in statement position)
+- for-head patterns — A3 (`for (k, v) in ..` — any irrefutable
+  pattern where the single ident stands today)
+- struct-literal init shorthand — A4 (`Pt { x, y }` initializes
+  from same-named locals; fmt prints the shorthand exactly when
+  the spellings match)
+- the closed range `a..=b` — A5 (expression AND pattern in one
+  cut; `a..b` stays half-open forever)
+- `type Alias = T;` — A6 (non-generic; the generic alias is
+  9.2's reservation)
+- short closures `|x| e` — A7 (one form, now or never — a later
+  arrival would split the ecosystem's style)
+- `trait Debug` and the `{:?}` directive — A8 (Show keeps `{}`;
+  Option and Result print in the Debug lane alone)
+- `trait From[T]` and `trait Error: Debug`, with the `?` ring —
+  B1 (`?` matches the channel exactly, else converts through one
+  visible From impl, never twice)
+- `dyn Trait` and the named-argument seat — D1 (`dyn Iterator`,
+  `dyn Iterator[Item = i32]`; named type arguments exist ONLY
+  inside the dyn bracket)
+- `#[repr(C)]` and `#[repr(transparent)]` — D2 (§31's
+  execution; the attribute set is closed at these two)
+
+### 9.2 Reserved for 0.5 (additive; the shape is fixed now)
+
+- first-class range values (`let r = 0..5`; today a range lives
+  only in `for` heads and slice bounds)
+- generic type aliases (`type Pair[T] = ..` — rides A6's head)
+- `@` pattern bindings
+- `repr(packed)`
+- the associated-type default and the associated-const seats
+  (§30's own named windows)
+- generic-parameter defaults
+
+### 9.3 Never
+
+Operator overloading beyond the Eq/Ord/Hash/Show/Debug family
+(§15's family, Debug the one addition this window); Index and
+Deref traits; new operators (`??`, `?.`, `|>`); declarative
+macros and the `foo!()` form; string-interpolation literals; raw
+strings; named call arguments (the variant constructor's `w: 7`
+is the one form, §6.2); UFCS for free functions; destructuring
+assignment (patterns bind in `let` and `for` heads alone);
+inline modules; visibility finer than pub/private plus the
+package-private field (§29); `_` type holes; `impl Trait`
+positions; trailing-closure and dot-shorthand call forms;
+call-site spread; `const fn`; `asm!`; the `async`/`await`
+keywords (ulc's 0.5 profile names its own shape, never these
+words); `try` blocks; a `char` type and `'a'` literals (and
+lifetimes with them — the reference model has none, §1); octal
+`0o` and byte-string `b""` literals; `#[derive]` (the derive
+STATEMENT, `type-system.md` §25, is the one form); a formatted
+`panic` (the divergence expression takes one string, §6.6 —
+compose with `format`).
+
+### 9.4 Frozen
+
+The 0.1.0 grammar whole — §§2–7 of this document — plus every
+additive form the 0.2.x and 0.3.0 waves landed (`for`, block
+comments, arm statements, `?`, the two-segment extern, `unsafe`,
+tuples, arrays, `become`, the field's `pub`): their spellings are
+byte-pinned by the fmt fixpoint and the dump-parity legs, and
+§10's compatibility promises own them. A frozen form is not
+re-opened by a later window — it is kept whole or carried by an
+explicit breaking register.
