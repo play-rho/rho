@@ -1205,6 +1205,12 @@ char *fmt_parsed_file(ParsedFile *pf, const char *norm_text) {
                 Node *m = d->u.trait_.members[k];
                 f_leading(&f, span_line(&f, m->span), 1);
                 f_indent(&f, 1);
+                if (m->kind == ND_TYPE_SEAT) {   // 2a: `type Item,`
+                    f_str(&f, "type ");
+                    f_str(&f, sym_str(m->u.fn.name));
+                    f_str(&f, ",\n");
+                    continue;
+                }
                 f_str(&f, "fn ");
                 f_str(&f, sym_str(m->u.fn.name));
                 f_params(&f, m->u.fn.params);
@@ -1264,8 +1270,20 @@ char *fmt_parsed_file(ParsedFile *pf, const char *norm_text) {
                 f_str(&f, "]");
             }
             f_str(&f, " {\n");
-            for (usize k = 0; k < ALEN(d->u.impl_.methods); k++)
-                f_fn_decl_bare(&f, d->u.impl_.methods[k], 1, true);
+            for (usize k = 0; k < ALEN(d->u.impl_.methods); k++) {
+                Node *m = d->u.impl_.methods[k];
+                if (m->kind == ND_TYPE_SEAT) {   // 2a: `type Item = i32;`
+                    f_leading(&f, span_line(&f, m->span), 1);
+                    f_indent(&f, 1);
+                    f_str(&f, "type ");
+                    f_str(&f, sym_str(m->u.fn.name));
+                    f_str(&f, " = ");
+                    f_ty(&f, m->u.fn.ret);
+                    f_str(&f, ";\n");
+                    continue;
+                }
+                f_fn_decl_bare(&f, m, 1, true);
+            }
             f_str(&f, "}\n");
             break;
         }

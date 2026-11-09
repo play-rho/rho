@@ -198,6 +198,11 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                     let mut ki: usize = 0;
                     while ki < d.methods.len() {
                       let mm = d.methods.get(ki).get();
+                      // W.0.4.0 2a: a seat pin lowers nothing
+                      if mm.kind == NodeKind.TypeSeat {
+                        ki = ki + 1;
+                        continue;
+                      }
                       if mm.gparams.len() == 0 {
                         let le2 = lower_into_native_d(mut funcs, ck, mut ls, es, m, mm, mm.owner + "." + mm.name, dbg, mut nlp, mut nlv, mut fmarks);
                         if le2 != "" {
@@ -1123,7 +1128,6 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                         // f.addr directly and must not miss it (the
                         // mac road's page pad and the amd64 road's
                         // 17-byte stub were both caught by the seat)
-
                         {
                           let mut di: usize = 0;
                           while di < dfns.len() {
@@ -1298,7 +1302,6 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                         // f.addr directly and must not miss it (the
                         // mac road's page pad and the amd64 road's
                         // 17-byte stub were both caught by the seat)
-
                         {
                           let mut di: usize = 0;
                           while di < dfns2.len() {
@@ -1368,7 +1371,6 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                         // f.addr directly and must not miss it (the
                         // mac road's page pad and the amd64 road's
                         // 17-byte stub were both caught by the seat)
-
                         {
                           let mut di: usize = 0;
                           while di < dfns3.len() {

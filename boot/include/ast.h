@@ -106,6 +106,11 @@ typedef enum {
     ND_PAT_STRUCT,  // u.pat_struct
     ND_PAT_OR,      // u.elems
     ND_PAT_TUPLE,   // u.elems      ((a, b) — positional; W.0.2.3b)
+
+    // W.0.4.0 §30: an associated type seat (u.fn — the name; in an
+    // impl's pin list, u.fn.ret carries the pinned type; in a trait
+    // declaration the pin is absent and ret is NULL)
+    ND_TYPE_SEAT,
 } NodeKind;
 
 // ---- payloads

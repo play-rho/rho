@@ -985,6 +985,7 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                 if (d->kind == ND_IMPL) {
                     for (usize k = 0; k < ALEN(d->u.impl_.methods); k++) {
                         Node *m = d->u.impl_.methods[k];
+                        if (m->kind == ND_TYPE_SEAT) continue;   // 2a: pins emit nothing
                         if (ALEN(m->u.fn.gparams)) continue;
                         emit_closure_scan_into(&em, m);
                     }
@@ -1268,6 +1269,7 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                 if (d->kind == ND_IMPL) {
                     for (usize k = 0; k < ALEN(d->u.impl_.methods); k++) {
                         Node *m = d->u.impl_.methods[k];
+                        if (m->kind == ND_TYPE_SEAT) continue;   // 2a: pins emit nothing
                         if (ALEN(m->u.fn.gparams)) continue;
                         RESERVE(m);
                     }
@@ -1295,6 +1297,7 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                 if (d->kind == ND_IMPL) {
                     for (usize k = 0; k < ALEN(d->u.impl_.methods); k++) {
                         Node *m = d->u.impl_.methods[k];
+                        if (m->kind == ND_TYPE_SEAT) continue;   // 2a: pins emit nothing
                         if (ALEN(m->u.fn.gparams)) continue;
                         RESERVE(m);
                     }
@@ -1372,6 +1375,7 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                 // impl methods are ordinary methods of the target
                 for (usize k = 0; k < ALEN(d->u.impl_.methods); k++) {
                     Node *m = d->u.impl_.methods[k];
+                    if (m->kind == ND_TYPE_SEAT) continue;   // 2a: pins emit nothing
                     if (ALEN(m->u.fn.gparams)) continue;
                     emit_fn(&em, m);
                 }
@@ -1403,6 +1407,7 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
             if (d->kind == ND_IMPL) {
                 for (usize k = 0; k < ALEN(d->u.impl_.methods); k++) {
                     Node *m = d->u.impl_.methods[k];
+                    if (m->kind == ND_TYPE_SEAT) continue;   // 2a: pins emit nothing
                     if (ALEN(m->u.fn.gparams)) continue;
                     emit_fn(&em, m);
                 }

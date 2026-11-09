@@ -1726,6 +1726,13 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       for mm in d.members.items() {
         leading(mut f, span_line(f, mm.span), 1);
         put_indent(mut f, 1);
+        // W.0.4.0 2a: `type Item,` — the seat's own member row
+        if mm.kind == NodeKind.TypeSeat {
+          put(mut f, "type ");
+          put(mut f, mm.name);
+          put(mut f, ",\n");
+          continue;
+        }
         put(mut f, "fn ");
         put(mut f, mm.name);
         f_params(mut f, mm.params);
@@ -1805,7 +1812,25 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
         put(mut f, " {\n");
         let mut m: usize = 0;
         while m < d.methods.len() {
-          f_fn_decl_bare(mut f, d.methods.get(m).get(), 1, true);
+          // W.0.4.0 2a: `type Item = i32;` — the pin's own row
+          let mp = d.methods.get(m).get();
+          if mp.kind == NodeKind.TypeSeat {
+            leading(mut f, span_line(f, mp.span), 1);
+            put_indent(mut f, 1);
+            put(mut f, "type ");
+            put(mut f, mp.name);
+            put(mut f, " = ");
+            match mp.ty_ann {
+              Option.Some(t) => {
+                put(mut f, render(t));
+              },
+              Option.None => {},
+            }
+            put(mut f, ";\n");
+            m = m + 1;
+            continue;
+          }
+          f_fn_decl_bare(mut f, mp, 1, true);
           m = m + 1;
         }
         put(mut f, "}\n");

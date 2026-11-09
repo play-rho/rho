@@ -231,6 +231,13 @@ static void dump_node(Out *o, Node *n, int d) {
         for (usize i = 0; i < ALEN(n->u.trait_.members); i++)
             dump_node(o, n->u.trait_.members[i], d + 1);
         break;
+    case ND_TYPE_SEAT:
+        if (n->u.fn.ret)
+            o_fmt(o, "type %s = %s\n", sym_str(n->u.fn.name),
+                  ty_fmt(n->u.fn.ret));
+        else
+            o_fmt(o, "type %s\n", sym_str(n->u.fn.name));
+        break;
     case ND_IMPL:
         o_str(o, n->u.impl_.derived ? "derive impl " : "impl ");
         dump_gparams(o, n->u.impl_.gparams);
@@ -740,10 +747,15 @@ static void types_decl(Out *o, Node *n) {
         o_str(o, " }\n");
         break;
     }
+    case ND_TYPE_SEAT: {
+        o_fmt(o, "type %s\n", sym_str(n->u.fn.name));
+        break;
+    }
     case ND_TRAIT: {
         o_fmt(o, "trait %s { ", sym_str(n->u.trait_.name));
         for (usize i = 0; i < ALEN(n->u.trait_.members); i++)
-            o_fmt(o, "%s%s", i ? " " : "",
+            o_fmt(o, "%s%s%s", i ? " " : "",
+                  n->u.trait_.members[i]->kind == ND_TYPE_SEAT ? "type " : "",
                   sym_str(n->u.trait_.members[i]->u.fn.name));
         o_str(o, " }\n");
         break;

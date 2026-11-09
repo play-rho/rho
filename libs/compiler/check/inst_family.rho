@@ -20,6 +20,7 @@ use ty.Ty;
 use ty.same;
 use modsys.Module;
 use parse.Node;
+use parse.NodeKind;
 pub fn mint_generic_drop[W: WalkStmt](mut ck: Ck, at: Ty, wlk: W) {
   match at {
     Ty.App(tname, aargs, _) => {
@@ -29,6 +30,10 @@ pub fn mint_generic_drop[W: WalkStmt](mut ck: Ck, at: Ty, wlk: W) {
             let mut fd = im.methods.get(0).get();
             let mut j: usize = 0;
             while j < im.methods.len() {
+              if im.methods.get(j).get().kind == NodeKind.TypeSeat {
+                j = j + 1;
+                continue;
+              }
               if im.methods.get(j).get().name == "drop" {
                 fd = im.methods.get(j).get();
               }
@@ -52,6 +57,10 @@ pub fn mint_generic_show[W: WalkStmt](mut ck: Ck, at: Ty, wlk: W) {
             let mut fd = im.methods.get(0).get();
             let mut j: usize = 0;
             while j < im.methods.len() {
+              if im.methods.get(j).get().kind == NodeKind.TypeSeat {
+                j = j + 1;
+                continue;
+              }
               if im.methods.get(j).get().name == "to_str" {
                 fd = im.methods.get(j).get();
               }

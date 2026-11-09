@@ -188,6 +188,10 @@ pub fn find_drop_clone(ck: Ck, tname: string, targs: []Ty) -> Option[Node] {
       let mut fd = im.methods.get(0).get();
       let mut j: usize = 0;
       while j < im.methods.len() {
+        if im.methods.get(j).get().kind == NodeKind.TypeSeat {
+          j = j + 1;
+          continue;
+        }
         if im.methods.get(j).get().name == "drop" {
           fd = im.methods.get(j).get();
         }

@@ -135,7 +135,17 @@ defect references resolve there.
       the Iterator re-shape is the register's breaking row,
       std-first with a named old-arity diagnostic). Slices: (2a)
       the seat/pin syntax through both parsers (no checker
-      consult, refusal-free parse); (2b) the trait tables + pin
+      consult, refusal-free parse) — **LANDED 2026-11-10
+      (session 140): `type` keyword + `ND_TYPE_SEAT`/`TypeSeat`
+      node, trait member seats + impl pins parse whole, fmt
+      re-renders both rows, dump renders the seat/pin rows
+      identically on both roads, and every checker/emit walker
+      that treats a member as a fn skips the seat (the inertness
+      promise: a pathological `type drop = …;` pin can never pose
+      as the death method); the check-cache interface
+      fingerprint stays seat-blind in 2a by construction (seats
+      are observable to nothing — 2b grows the fingerprint when
+      pins begin to refuse)**; (2b) the trait tables + pin
       checking (unpinned/doubly-pinned/unresolved-name refusals);
       (2c) the projection type + its symbolic Eq + the clone-mint
       substitution at instantiation; (2d) the Iterator re-shape +

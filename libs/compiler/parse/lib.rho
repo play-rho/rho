@@ -273,6 +273,20 @@ fn parse_enum(mut p: P) -> Result[Node, string] {
   return Result.Ok(n);
 }
 fn parse_trait_member(mut p: P) -> Result[Node, string] {
+  // W.0.4.0 §30: `type Item,` — an associated type seat declared
+  // beside the methods (the comma-separated member grammar whole)
+  if p_at(p, TokKind.TypeT) {
+    let mut s2 = node(NodeKind.TypeSeat, p_span(p));
+    p.pos = p.pos + 1;
+    s2.name = match p_expect_ident(mut p, "a seat name") {
+      Result.Ok(x) => x,
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    };
+    p_stamp_end(p, mut s2);
+    return Result.Ok(s2);
+  }
   let mut n = node(NodeKind.Fn, p_span(p));
   p.pos = p.pos + 1;
   n.name = match p_expect_ident(mut p, "a member name") {
@@ -453,6 +467,41 @@ fn parse_impl(mut p: P) -> Result[Node, string] {
     },
   }
   while !p_at(p, TokKind.RBrace) && !p_at(p, TokKind.Eof) {
+    // W.0.4.0 §30: `type Item = i32;` — a seat pin riding the
+    // method list; '=' and the pinned type are mandatory (an
+    // unpinned seat is a 2b refusal, never a parse guess)
+    if p_at(p, TokKind.TypeT) {
+      let mut s3 = node(NodeKind.TypeSeat, p_span(p));
+      p.pos = p.pos + 1;
+      s3.name = match p_expect_ident(mut p, "a seat name") {
+        Result.Ok(x) => x,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      };
+      s3.owner = n.target;
+      match p_expect(mut p, TokKind.Eq, "'=' in a seat pin") {
+        Result.Ok(_) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      }
+      s3.ty_ann = match parse_type(mut p) {
+        Result.Ok(t) => Option.Some(t),
+        Result.Err(e2) => {
+          return Result.Err(e2);
+        },
+      };
+      match p_expect(mut p, TokKind.Semi, "';' after a seat pin") {
+        Result.Ok(_) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      }
+      p_stamp_end(p, mut s3);
+      n.methods.push(s3);
+      continue;
+    }
     let mut m = match parse_fn(mut p) {
       Result.Ok(m) => m,
       Result.Err(e) => {

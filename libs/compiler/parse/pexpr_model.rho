@@ -81,6 +81,12 @@ pub enum NodeKind {
   ArrayRep,
   // W.weak cut 2a — appended (weak.none, the null view; a leaf)
   WeakNone,
+  // W.0.4.0 §30 — appended: an associated type seat. In a trait
+  // declaration the node carries the seat's NAME alone; in an
+  // impl's method list (the pin), `ty_ann` carries the pinned
+  // type and `owner` the impl target. Members-list grammar only —
+  // the checker treats it as inert until 2b
+  TypeSeat,
 }
 // [T : Eq, Hash] — once a ':' introduces a bound list, every comma-
 // separated identifier up to ']' is a bound of that parameter

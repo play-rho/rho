@@ -1025,6 +1025,9 @@ pub fn ir_fn_name(m: Module, f: Node) -> string {
     }
     if d.kind == NodeKind.ImplDecl {
       for mm in d.methods.items() {
+        if mm.kind == NodeKind.TypeSeat {
+          continue;
+        }
         if mm.name == f.name && mm.owner == f.owner {
           overs = overs + 1;
         }

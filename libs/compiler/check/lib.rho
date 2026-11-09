@@ -375,6 +375,9 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       Option.None => {},
     }
     for f in d.methods.items() {
+      if f.kind == NodeKind.TypeSeat {
+        continue;
+      }
       if f.name == "default" {
         let shape_ok = f.params.len() == 0 && f.ret != Option.None && same(f.ret.get(), Ty.SelfT);
         if !shape_ok {
@@ -397,6 +400,9 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       Option.None => {},
     }
     for f in d.methods.items() {
+      if f.kind == NodeKind.TypeSeat {
+        continue;
+      }
       if f.name == "clone" {
         let p0 = f.params.get(0).get();
         let shape_ok = f.params.len() == 1 && p0.name == "self" && p0.ty == Option.None && !p0.is_mut && f.ret != Option.None && same(f.ret.get(), Ty.SelfT);
@@ -420,6 +426,9 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
       Option.None => {},
     }
     for f in d.methods.items() {
+      if f.kind == NodeKind.TypeSeat {
+        continue;
+      }
       if f.name == "drop" {
         let shape_ok = f.params.len() == 1 && f.params.get(0).get().name == "self" && f.params.get(0).get().ty == Option.None && (f.ret == Option.None || same(f.ret.get(), Ty.Unit));
         if !shape_ok {
@@ -735,6 +744,10 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
         gi5 = gi5 + 1;
       }
       for mm2 in d.members.items() {
+        // W.0.4.0 2a: a seat is not a method signature
+        if mm2.kind == NodeKind.TypeSeat {
+          continue;
+        }
         let mut pi5: usize = 0;
         while pi5 < mm2.params.len() {
           match mm2.params.get(pi5).get().ty {

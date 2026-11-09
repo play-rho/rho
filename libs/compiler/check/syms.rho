@@ -391,6 +391,9 @@ fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
       // impl methods are ordinary methods of the target (the owner
       // rides the node from the parse)
       for f in d.methods.items() {
+        if f.kind == NodeKind.TypeSeat {
+          continue;
+        }
         let mut overs: Vec[FnSym] = Vec.default();
         match ms.fns.get(f.name) {
           Option.Some(existing) => {

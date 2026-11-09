@@ -191,6 +191,10 @@ pub fn drop_method_of(ck: Ck, home: Module, name: string) -> Option[Node] {
     if im.trait_name == "Drop" && im.target == name && !im.generic {
       let mut j: usize = 0;
       while j < im.methods.len() {
+        if im.methods.get(j).get().kind == NodeKind.TypeSeat {
+          j = j + 1;
+          continue;
+        }
         if im.methods.get(j).get().name == "drop" {
           return Option.Some(im.methods.get(j).get());
         }
@@ -491,6 +495,9 @@ pub fn impl_lane_candidates(ck: Ck, owner: string, name: string, np: usize) -> V
     for im in imps.items() {
       if im.target == owner {
         for mm in im.methods.items() {
+          if mm.kind == NodeKind.TypeSeat {
+            continue;
+          }
           if mm.name == name && mm.params.len() == np {
             out.push(FnSym { f: mm, home: im.home });
           }

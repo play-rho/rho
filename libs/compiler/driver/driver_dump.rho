@@ -347,6 +347,17 @@ pub fn dump_node(n: Node, d: i32) -> string {
     }
     return out;
   }
+  if k == NodeKind.TypeSeat {
+    out = out + "type " + n.name;
+    match n.ty_ann {
+      Option.Some(t) => {
+        out = out + " = " + check.render(t);
+      },
+      Option.None => {},
+    }
+    out = out + "\n";
+    return out;
+  }
   if k == NodeKind.ConstDecl {
     out = out + "const " + n.name;
     match n.ty_ann {
@@ -1280,6 +1291,11 @@ pub fn dump_types_fn_body(out: string, f: Node, d: i32, ck: Ck) -> string {
 }
 pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
   let k = n.kind;
+  // W.0.4.0 2a: the seat row (the trait's member join prints the
+  // seat beside the methods — mirror boot's "type Item" spelling)
+  if k == NodeKind.TypeSeat {
+    return out + "type " + n.name + "\n";
+  }
   if k == NodeKind.Fn {
     let mut o = out + "fn ";
     if n.owner != "" {
@@ -1446,6 +1462,10 @@ pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
     while i < n.members.len() {
       if i > 0 {
         o = o + " ";
+      }
+      // W.0.4.0 2a: the seat prints its kind marker (boot parity)
+      if n.members.get(i).get().kind == NodeKind.TypeSeat {
+        o = o + "type ";
       }
       o = o + n.members.get(i).get().name;
       i = i + 1;

@@ -1,0 +1,17 @@
+// spec: type-system §30 slice 2a — an impl's seat pin carries the
+// '=' and the pinned type: the '=' is mandatory at the parse (an
+// unpinned seat inside an impl is never a parse guess; the
+// unpinned-IMPL refusal is 2b's own, at the checker)
+// expect: '=' in a seat pin
+trait P {
+  type Item,
+}
+struct S {
+  n: i32,
+}
+impl P for S {
+  type Item i32;
+}
+fn main() -> i32 {
+  return 0;
+}

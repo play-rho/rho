@@ -740,6 +740,11 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                     let mut ki: usize = 0;
                     while ki < d.methods.len() {
                       let mm = d.methods.get(ki).get();
+                      // W.0.4.0 2a: a seat pin lowers nothing
+                      if mm.kind == NodeKind.TypeSeat {
+                        ki = ki + 1;
+                        continue;
+                      }
                       if mm.gparams.len() == 0 {
                         let le2 = lower_into(mut funcs, ck, mut ls, es, m, mm, mm.owner + "." + mm.name, threads);
                         if le2 != "" {

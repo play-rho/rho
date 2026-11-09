@@ -488,6 +488,16 @@ static Node *parse_enum(P *p) {
 }
 
 static Node *parse_trait_member(P *p) {
+    // W.0.4.0 §30: `type Item;` — an associated type seat. Declared
+    // seats ride the trait's member list beside the methods; the
+    // comma-separated member grammar takes them unchanged
+    if (p_at(p, T_TYPE)) {
+        Node *s = p_new(p, ND_TYPE_SEAT);
+        p->pos++;
+        s->u.fn.name = p_expect_ident(p, "a seat name");
+        p_stamp_end(p, s);
+        return s;
+    }
     Node *n = p_new(p, ND_FN);
     p->pos++;   // 'fn'
     n->u.fn.name = p_expect_ident(p, "a member name");
@@ -563,6 +573,22 @@ static Node *parse_impl(P *p) {
     }
     p_expect(p, T_LBRACE, "'{' in impl");
     while (!p_at(p, T_RBRACE) && !p_at(p, T_EOF)) {
+        // W.0.4.0 §30: `type Item = i32;` — a seat pin. Pins ride
+        // the impl's method list; the '=' and the pinned type are
+        // mandatory (an unpinned seat is a 2b refusal, never a
+        // parse guess)
+        if (p_at(p, T_TYPE)) {
+            Node *s = p_new(p, ND_TYPE_SEAT);
+            p->pos++;
+            s->u.fn.name = p_expect_ident(p, "a seat name");
+            s->u.fn.owner = n->u.impl_.target;
+            p_expect(p, T_EQ, "'=' in a seat pin");
+            s->u.fn.ret = parse_type(p);
+            p_expect(p, T_SEMI, "';' after a seat pin");
+            p_stamp_end(p, s);
+            APUSH(n->u.impl_.methods, s);
+            continue;
+        }
         Node *m = parse_fn(p);
         // impl methods are ordinary methods of the target
         m->u.fn.owner = n->u.impl_.target;

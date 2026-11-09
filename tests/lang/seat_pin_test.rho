@@ -1,0 +1,41 @@
+// spec: type-system §30 slice 2a — ASSOCIATED TYPE SEATS: `type Item,`
+// declares a seat inside the trait; a satisfying impl pins it
+// (`type Item = i32;`). Slice 2a is the parse surface alone: the
+// seat and the pin ride the member/method lists of both parsers,
+// fmt re-renders them, and the checker stays INERT (no pin
+// consult until 2b — the pin's right side is a type expression
+// and nothing walks it). The generic impl pins its own parameter
+// (§30.2's `type Key = K` shape) — parse-only here too.
+// exit: 0
+// out: v=2
+// out: pair=1
+trait Carrier {
+  type Item,
+  fn take(mut self) -> i32,
+}
+struct C {
+  n: i32,
+}
+impl Carrier for C {
+  type Item = i32;
+  fn take(mut self) -> i32 {
+    return self.n;
+  }
+}
+struct Pair[K, V] {
+  k: K,
+  v: V,
+}
+impl[K, V] Carrier for Pair[K, V] {
+  type Item = K;
+  fn take(mut self) -> i32 {
+    return 1;
+  }
+}
+fn main() -> i32 {
+  let mut c = C { n: 2 };
+  printf("v={}\n", c.take());
+  let mut p = Pair[string, i32] { k: "k", v: 9 };
+  printf("pair={}\n", p.take());
+  return 0;
+}

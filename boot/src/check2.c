@@ -125,6 +125,7 @@ Node *ck_impl_method(Ck *c, const char *trait, Ty *t, Module *from,
         if (!vis) continue;
         for (usize m = 0; m < ALEN(hits[i]->impl->u.impl_.methods); m++) {
             Node *f = hits[i]->impl->u.impl_.methods[m];
+            if (f->kind == ND_TYPE_SEAT) continue;   // 2a: pins are not methods
             if (!sym_eq(f->u.fn.name, intern(mname))) continue;
             // a generic impl's methods carry the impl's generics
             // (grafted): dispatch at a concrete type instantiates —
@@ -290,6 +291,7 @@ static void iterator_seal_check(Ck *c, Node *tr, Node *m) {
 void ck_check_trait_decl(Ck *c, Node *tr) {
     for (usize i = 0; i < ALEN(tr->u.trait_.members); i++) {
         Node *m = tr->u.trait_.members[i];
+        if (m->kind == ND_TYPE_SEAT) continue;   // 2a: seats are not methods
         if (is_operator_shape(m) && tr != prelude_trait(c, sym_str(tr->u.trait_.name))) {
             // The prelude's own declarations anchor the shapes; any
             // other trait declaring one is a dead door (§15 seal).
@@ -417,6 +419,7 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
         }
         for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
             Node *f = im->u.impl_.methods[k];
+            if (f->kind == ND_TYPE_SEAT) continue;   // 2a: pins are not methods
             if (sym_eq(f->u.fn.name, intern("clone"))
                 && !is_clone_shape(f)) {
                 diag_err(f->span, "the Clone member's shape is sealed: "
@@ -444,6 +447,7 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
         }
         for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
             Node *f = im->u.impl_.methods[k];
+            if (f->kind == ND_TYPE_SEAT) continue;   // 2a: pins are not methods
             if (sym_eq(f->u.fn.name, intern("default"))
                 && !is_default_shape(f)) {
                 diag_err(f->span, "the Default member's shape is sealed: "
@@ -473,6 +477,7 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
         // death shape (coverage below forces one to exist)
         for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
             Node *f = im->u.impl_.methods[k];
+            if (f->kind == ND_TYPE_SEAT) continue;   // 2a: pins are not methods
             if (sym_eq(f->u.fn.name, intern("drop")) && !is_drop_shape(f)) {
                 diag_err(f->span, "the Drop method's shape is sealed: "
                          "'fn drop(mut self)' — no further parameters, "
@@ -595,6 +600,7 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
     // coverage: every non-default member provided with a matching shape
     for (usize i = 0; i < ALEN(trait->u.trait_.members); i++) {
         Node *m = trait->u.trait_.members[i];
+        if (m->kind == ND_TYPE_SEAT) continue;   // 2a: seat coverage is 2b
         if (m->u.fn.body) continue;   // default: omission resolves to it
         bool found = false;
         for (usize k = 0; k < ALEN(im->u.impl_.methods); k++)
@@ -650,6 +656,7 @@ Node *ck_drop_method_of(Ck *c, Node *struct_decl, Module *home,
                     struct_decl->u.struct_.name)) continue;
         Node *im = all_impls[i]->impl;
         for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
+            if (im->u.impl_.methods[k]->kind == ND_TYPE_SEAT) continue;   // 2a: a pin is not the death method
             if (!sym_eq(im->u.impl_.methods[k]->u.fn.name, intern("drop")))
                 continue;
             Node *m = im->u.impl_.methods[k];
@@ -679,7 +686,8 @@ void ck_drop_inst_for(Ck *c, Node *decl, Ty *inst) {
             != ALEN(all_impls[i]->impl->u.impl_.targs)) continue;
         Node *im = all_impls[i]->impl;
         for (usize k = 0; k < ALEN(im->u.impl_.methods); k++)
-            if (sym_eq(im->u.impl_.methods[k]->u.fn.name, intern("drop"))) {
+            if (im->u.impl_.methods[k]->kind == ND_TYPE_SEAT) continue;   // 2a
+            else if (sym_eq(im->u.impl_.methods[k]->u.fn.name, intern("drop"))) {
                 ck_instantiate(c, im->u.impl_.methods[k],
                                all_impls[i]->home, inst->u.app.args);
                 return;

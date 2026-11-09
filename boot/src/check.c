@@ -262,6 +262,7 @@ static void collect_module_syms(Ck *c, Module *m) {
             // impl methods are ordinary methods of the target
             for (usize k = 0; k < ALEN(d->u.impl_.methods); k++) {
                 Node *f = d->u.impl_.methods[k];
+                if (f->kind == ND_TYPE_SEAT) continue;   // 2a: pins are not methods
                 const char *mkey2 = sym_str(f->u.fn.name);
                 FnSym *mfs = map_get(ms->fns, mkey2);
                 if (!mfs) {
@@ -1022,6 +1023,7 @@ static void check_module_annotations(Ck *c, Module *m) {
             c->in_decl_self = true;
             for (usize mm = 0; mm < ALEN(d->u.trait_.members); mm++) {
                 Node *m = d->u.trait_.members[mm];
+                if (m->kind == ND_TYPE_SEAT) continue;   // 2a: a seat declares no signature
                 for (usize pp = 0; pp < ALEN(m->u.fn.params); pp++)
                     check_annotation(c, d, m->u.fn.params[pp].ty);
                 check_annotation(c, d, m->u.fn.ret);
@@ -1213,10 +1215,12 @@ static void check_impl_bodies(Ck *c, Module *m) {
         if (trait && self_ty) {
             for (usize mm = 0; mm < ALEN(trait->u.trait_.members); mm++) {
                 Node *mem = trait->u.trait_.members[mm];
+                if (mem->kind == ND_TYPE_SEAT) continue;   // 2a: seats have no default body
                 if (!mem->u.fn.body) continue;
                 bool provided = false;
                 for (usize k = 0; k < ALEN(im->u.impl_.methods); k++)
-                    if (sym_eq(im->u.impl_.methods[k]->u.fn.name,
+                    if (im->u.impl_.methods[k]->kind == ND_TYPE_SEAT) continue;   // 2a: a pin is not a provision
+                    else if (sym_eq(im->u.impl_.methods[k]->u.fn.name,
                                mem->u.fn.name))
                         provided = true;
                 if (provided) continue;
@@ -1264,6 +1268,7 @@ static void check_impl_bodies(Ck *c, Module *m) {
         // hid it: a ref is one lane too). Default-body clones ride
         // the same stamp (they were appended above)
         for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
+            if (im->u.impl_.methods[k]->kind == ND_TYPE_SEAT) continue;   // 2a
             Node *f = im->u.impl_.methods[k];
             if (self_ty && ALEN(f->u.fn.params)
                 && sym_eq(f->u.fn.params[0].name, intern("self"))
@@ -1272,6 +1277,7 @@ static void check_impl_bodies(Ck *c, Module *m) {
         }
         if (ALEN(im->u.impl_.targs)) {
             for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
+                if (im->u.impl_.methods[k]->kind == ND_TYPE_SEAT) continue;   // 2a
                 Node *f = im->u.impl_.methods[k];
                 if (ALEN(f->u.fn.gparams)) continue;
                 for (usize t = 0; t < ALEN(im->u.impl_.targs); t++) {
@@ -1287,6 +1293,7 @@ static void check_impl_bodies(Ck *c, Module *m) {
             }
         }
         for (usize k = 0; k < ALEN(im->u.impl_.methods); k++) {
+            if (im->u.impl_.methods[k]->kind == ND_TYPE_SEAT) continue;   // 2a
             Node *f = im->u.impl_.methods[k];
             // pin-the-node (§25): Self in a declared signature
             // substitutes onto the NODE (params and ret) — call

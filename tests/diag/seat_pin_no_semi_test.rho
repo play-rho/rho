@@ -1,0 +1,14 @@
+// spec: type-system §30 slice 2a — a seat pin closes with ';'
+// expect: ';' after a seat pin
+trait P {
+  type Item,
+}
+struct S {
+  n: i32,
+}
+impl P for S {
+  type Item = i32
+}
+fn main() -> i32 {
+  return 0;
+}

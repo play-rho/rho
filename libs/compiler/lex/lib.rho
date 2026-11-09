@@ -30,6 +30,8 @@ pub enum TokKind {
   Use,
   Pub,
   As,
+  // W.0.4.0 §30: associated type seats
+  TypeT,
   If,
   Else,
   While,
@@ -208,6 +210,9 @@ pub fn tok_name(k: TokKind) -> string {
     },
     TokKind.Pub => {
       return "pub";
+    },
+    TokKind.TypeT => {
+      return "type";
     },
     TokKind.As => {
       return "as";
@@ -498,6 +503,9 @@ pub fn is_kw(word: string) -> Option[TokKind] {
   }
   if word == "as" {
     return Option.Some(TokKind.As);
+  }
+  if word == "type" {
+    return Option.Some(TokKind.TypeT);
   }
   if word == "if" {
     return Option.Some(TokKind.If);

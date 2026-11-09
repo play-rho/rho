@@ -14,6 +14,7 @@ use check.unify_into;
 use check.expr_ty;
 use lay_ser.ELay;
 use parse.Node;
+use parse.NodeKind;
 use parse.VariantDef;
 use std.collections.Vec;
 use lower_state.Lower;
@@ -296,6 +297,9 @@ pub fn impl_method_for(mut lw: Lower, t: Ty, trait_name: string, member: string)
         if im.trait_name == trait_name && im.target == name {
           if im.generic {
             for mm in im.methods.items() {
+              if mm.kind == NodeKind.TypeSeat {
+                continue;
+              }
               if mm.name == member && mm.gparams.len() == len(targs) {
                 let mut names: Vec[string] = Vec.default();
                 let mut ni: usize = 0;
@@ -309,6 +313,9 @@ pub fn impl_method_for(mut lw: Lower, t: Ty, trait_name: string, member: string)
             }
           } else {
             for mm in im.methods.items() {
+              if mm.kind == NodeKind.TypeSeat {
+                continue;
+              }
               if mm.name == member && mm.gparams.len() == 0 {
                 return Option.Some(ImplM { m: mm, home: im.home });
               }
