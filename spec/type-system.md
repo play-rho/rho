@@ -1339,3 +1339,63 @@ encapsulation gap this law closes.
 5. The refusal is a named diagnostic quoting the field, the
    struct, and the declaring package — both compilers
    byte-identically (the differential law).
+
+## 30. Associated types (W.0.4.0 register, docs-first)
+
+A trait may declare **associated type seats** — named type holes
+each satisfying impl pins exactly once — so a trait can name a
+type that is only knowable from the impl. This is the 0.4.0
+register's item 2; the law is settled here before any compiler
+work (the register's own discipline).
+
+1. **Declaration.** Inside a trait, `type Item;` declares a seat.
+   A seat has **no default** and **no bound** in 0.4.0 (both are
+   additive windows; the no-defaults law is §28.2's own). A trait
+   may declare several seats; seats and methods interleave freely.
+   The seat's name shares the trait's member namespace: a seat and
+   a method with one name is a declaration collision.
+
+2. **The impl pins.** A satisfying impl pins every seat of its
+   trait exactly once: `type Item = i32;`. The right side is a
+   type expression over names visible at the impl, including the
+   impl's own generics — `impl[K, V] MapIter[K, V] for Map[K, V] {
+   type Key = K; ... }`. Pinning is checked at the impl: an
+   unpinned seat, a doubly-pinned seat, or an unresolved name in a
+   pin is a declaration error naming the seat. Pins are ordinary
+   impl surface for coherence: one pin per (trait, type, seat),
+   the §4 duplicate/ambiguity laws whole.
+
+3. **Projection.** Where a generic parameter is bounded by a
+   trait with a seat, the projection `T.Item` names the pinned
+   type in any type position — parameter and return annotations,
+   let annotations, struct fields, enum payloads, constructor
+   arguments. Inside a generic body the projection is **symbolic**:
+   it renders in diagnostics by its spelling, Eq-compares only to
+   itself, and satisfies no operator or format trait (a projection
+   is not `Eq` until it is a concrete type — the bound's own law;
+   bounded seats are the registered additive window).
+
+4. **Resolution is at instantiation.** A projection never reaches
+   a checked tree of concrete code: the generic-instance machinery
+   (the clone mint, §21's method-parameter wave law) substitutes
+   the bounded parameter for the concrete type and the projection
+   for the satisfying impl's pin — the clone's body is checked at
+   the pinned type, exactly as annotations naming the parameter
+   substitute today. The types dump therefore carries no
+   projection syntax: pins render substituted, and the byte law
+   with boot holds at every seat.
+
+5. **Iterator re-shapes (the register's breaking row).** §28.2's
+   element gparam moves onto a seat: `trait Iterator { type Item;
+   fn next(mut self) -> Option[Item]; }`. The `for` desugar types
+   the bound copy from the impl's pin; the loop's operand type
+   consults the projection at instantiation. The migration is
+   std-first (the prelude's `Iterator`, std's iterators, the
+   §28.2 fixtures re-pinned in the same cut); code spelling
+   `Iterator[T]` migrates to `Iterator` + the seat — a named
+   diagnostic quoting the old arity, both compilers identically.
+
+6. **No interaction with the reserved surface.** `dyn` stays
+   reserved (the register's item 4); projections are static. The
+   native roads lower pins as the concrete types they resolved to
+   — no runtime seat exists, the zero-UB law unchanged.

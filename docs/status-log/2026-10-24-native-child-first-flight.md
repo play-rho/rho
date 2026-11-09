@@ -976,3 +976,28 @@ stream is empty. Witnesses: battery_ckcache 17/17 in 31s wall
 (well inside the gate's 550s cap), suite 511/511, the seed
 canary byte-identical, loop_audit, fmt fixpoint. INC_VTAG
 re-keyed.
+
+### Session 139m (2026-11-09, cont.): ASSOCIATED TYPES SETTLED DOCS-FIRST — type-system.md §30, the register's item 2 opens
+
+The 0.4.0 register's next row opens the register's own way:
+docs-first, no compiler work until the law reads whole. §30
+settles the shape in rho's terms — seats declared `type Item;`
+(no defaults, no bounds in 0.4.0 — §28.2's no-defaults law
+extended to seats, bounded seats the registered additive
+window); impls pin exactly once (`type Item = i32;`, the impl's
+own generics legal on the right), unpinned/doubly-pinned/
+unresolved pins refused at the impl with the seat named; the
+projection `T.Item` is symbolic inside generic bodies (renders
+by spelling, Eq-compares only to itself, satisfies no operator —
+a projection is not Eq until it is concrete); resolution rides
+the instantiation — the clone mint substitutes pins and the
+types dump carries no projection syntax, so the boot byte law
+holds at every seat. The Iterator re-shape is the register's
+breaking row (the element gparam moves onto the seat, std-first
+migration, a named old-arity diagnostic both compilers share).
+The roadmap row carries the slices: (2a) parse both compilers,
+(2b) trait tables + pin refusals, (2c) the projection type +
+clone-mint substitution, (2d) the Iterator re-shape + std
+migration, (2e) the battery/suite rows. Docs-only: the spec
+(1341→1401, under the 2,000 cap) and the phase file; no code, no
+vtag.

@@ -125,7 +125,23 @@ defect references resolve there.
       without it, and the Iterator protocol is pair-shaped); it is
       still the chain's first link, so the items below keep waiting on
       it. In dependency order: (2) associated types (on
-      the 0.2.3 gparams wave), A2; (3) `#[repr(C)]` by-value
+      the 0.2.3 gparams wave), A2 — **DOCS-FIRST SETTLED
+      (2026-11-09, session 139m): `type-system.md` §30** carries
+      the law whole (seats declared `type Item;`, no defaults, no
+      bounds in 0.4.0; impls pin exactly once; the projection
+      `T.Item` is symbolic inside generic bodies and resolves at
+      the instantiation — the clone mint substitutes pins, the
+      dump carries no projection syntax, the boot byte law holds;
+      the Iterator re-shape is the register's breaking row,
+      std-first with a named old-arity diagnostic). Slices: (2a)
+      the seat/pin syntax through both parsers (no checker
+      consult, refusal-free parse); (2b) the trait tables + pin
+      checking (unpinned/doubly-pinned/unresolved-name refusals);
+      (2c) the projection type + its symbolic Eq + the clone-mint
+      substitution at instantiation; (2d) the Iterator re-shape +
+      std/prelude migration + the named diagnostic; (2e) the
+      battery/suite rows (round-trip, dump parity, the §28.2
+      fixtures re-pinned); (3) `#[repr(C)]` by-value
       aggregates — needs #1 plus a D30/D34 opening (pointers-only
       today), A2 + D34 revision, and **recommended to move into
       0.2.x too** (2026-10-07 night: it is additive, its prerequisite
