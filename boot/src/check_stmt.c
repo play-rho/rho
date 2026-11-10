@@ -86,11 +86,23 @@ bool ck_q_channel_ok(Ck *c, Node *e, char kind, Ty *op) {
     if (strcmp(sym_str(ret->u.app.name), "Result") != 0) goto bad;
     if (op && ALEN(op->u.app.args) == 2 && ALEN(ret->u.app.args) == 2
         && !ty_eq(op->u.app.args[1], ret->u.app.args[1])) {
-        diag_err(e->span, "'?' on Result[%s, %s] propagates out of a "
-                 "function whose error type is '%s' (§12: exactly the "
-                 "propagated error type)", ty_fmt(op->u.app.args[0]),
-                 ty_fmt(op->u.app.args[1]), ty_fmt(ret->u.app.args[1]));
-        return false;
+        // B1 (§12): the From ring — the failure converts through
+        // exactly ONE visible impl From[E] for F, never chained;
+        // the emit calls the member in the failure arm
+        Node *fm = ck_from_method(c, ret->u.app.args[1],
+                                  op->u.app.args[1], c->cur_mod);
+        if (!fm) {
+            diag_err(e->span, "'?' on Result[%s, %s] propagates out "
+                     "of a function whose error type is '%s' — no "
+                     "visible From[%s] for %s (§12)",
+                     ty_fmt(op->u.app.args[0]),
+                     ty_fmt(op->u.app.args[1]),
+                     ty_fmt(ret->u.app.args[1]),
+                     ty_fmt(op->u.app.args[1]),
+                     ty_fmt(ret->u.app.args[1]));
+            return false;
+        }
+        sem_of(e)->q_from = fm;
     }
     return true;
 bad:

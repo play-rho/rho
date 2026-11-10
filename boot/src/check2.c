@@ -215,6 +215,37 @@ bool ck_impl_visible(Ck *c, Node *trait, Ty *t, Module *from) {
     return false;
 }
 
+// B1 (§12): the From ring's consult — the ONE visible
+// `impl From[E] for F`, the trait's OWN argument matching E
+// exactly (a different-E impl for the same F does not match; a
+// second same-pair impl is the duplicate-impl law's own
+// refusal). Conversion is single-step by construction: the
+// consult matches E and F directly, never a chain. Concrete
+// trait args only in 0.4.0 — a generic From impl's tvar arg
+// does not match (the instantiation seat is a later window's).
+Node *ck_from_method(Ck *c, Ty *ftarget, Ty *ferr, Module *from) {
+    if (!ftarget || ftarget->kind != TY_APP || !ferr) return NULL;
+    TypeSym *trs = map_get(c->pre->types, "From");
+    if (!trs) return NULL;
+    ImplSym **hits = impls_for(c, trs->decl, ftarget->u.app.name);
+    for (usize i = 0; i < ALEN(hits); i++) {
+        Module *home = hits[i]->home;
+        bool vis = home == from || home == c->prelude;
+        for (usize k = 0; !vis && k < ALEN(from->closure); k++)
+            if (from->closure[k] == home) vis = true;
+        if (!vis) continue;
+        Node *im = hits[i]->impl;
+        if (ALEN(im->u.impl_.trait_targs) != 1) continue;
+        if (!ty_eq(im->u.impl_.trait_targs[0], ferr)) continue;
+        for (usize m = 0; m < ALEN(im->u.impl_.methods); m++) {
+            Node *f = im->u.impl_.methods[m];
+            if (f->kind == ND_TYPE_SEAT) continue;
+            if (sym_eq(f->u.fn.name, intern("from"))) return f;
+        }
+    }
+    return NULL;
+}
+
 // §25: a visible HAND-WRITTEN impl — a derived impl is the
 // default's own satisfaction (no body, the native emission), so
 // the retire law and the .hash() dispatch gate must look through

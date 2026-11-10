@@ -1,0 +1,99 @@
+// spec: type-system §12 (B1) — the From ring: a ? failure with a
+// mismatched error converts through exactly ONE visible
+// From[E] for F impl (the call is compiler-inserted, never
+// chained); trait Error: Debug rides A1's supertrait seat
+// exit: 0
+// out: err parse failed at 1
+// out: ok2 8
+// out: code 3
+// out: err2 6 CodeErr { c: 6 }
+struct ParseErr {
+  line: i32,
+}
+struct AppErr {
+  msg: string,
+}
+impl From[ParseErr] for AppErr {
+  fn from(v: ParseErr) -> Self {
+    return AppErr { msg: format("parse failed at {}", v.line) };
+  }
+}
+derive Debug for AppErr;
+impl Error for AppErr {
+}
+fn parse_it(s: string) -> Result[i32, ParseErr] {
+  if len(s) == 0 {
+    return Result.Err(ParseErr { line: 1 });
+  }
+  return Result.Ok(7);
+}
+fn app() -> Result[i32, AppErr] {
+  let v = parse_it("")?;
+  return Result.Ok(v + 1);
+}
+fn ok_path() -> Result[i32, AppErr] {
+  let v = parse_it("x")?;
+  return Result.Ok(v + 1);
+}
+// a builtin error channel crosses too: string -> CodeErr
+fn inner(k: i32) -> Result[i32, string] {
+  if k < 0 {
+    return Result.Err("bad");
+  }
+  return Result.Ok(k);
+}
+struct CodeErr {
+  c: i32,
+}
+derive Debug for CodeErr;
+impl Error for CodeErr {
+}
+impl From[string] for CodeErr {
+  fn from(v: string) -> Self {
+    return CodeErr { c: len(v) as i32 };
+  }
+}
+fn outer(k: i32) -> Result[i32, CodeErr] {
+  let v = inner(k)?;
+  return Result.Ok(v * 2);
+}
+// the member is callable directly too (§4's ordinary-method law)
+fn direct() -> Result[i32, CodeErr] {
+  let e = CodeErr.from("direct");
+  return Result.Err(e);
+}
+fn main() -> i32 {
+  match app() {
+    Result.Ok(n) => {
+      printf("ok {}\n", n);
+    },
+    Result.Err(e) => {
+      printf("err {}\n", e.msg);
+    },
+  }
+  match ok_path() {
+    Result.Ok(n) => {
+      printf("ok2 {}\n", n);
+    },
+    Result.Err(e) => {
+      printf("errX {}\n", e.msg);
+    },
+  }
+  match outer(-5) {
+    Result.Ok(n) => {
+      printf("okX {}\n", n);
+    },
+    Result.Err(e) => {
+      printf("code {}\n", e.c);
+    },
+  }
+  match direct() {
+    Result.Ok(n) => {
+      printf("okD {}\n", n);
+    },
+    Result.Err(e) => {
+      printf("err2 {} {:?}\n", e.c, e);
+    },
+  }
+  return 0;
+}

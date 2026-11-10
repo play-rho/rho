@@ -779,3 +779,37 @@ aggregates, V() construct+match, multi-payload, Option/Result
 fields inside a derived body, both hygiene rows, the direct
 call); the cache probe's cold/warm/dump triple green; INC_VTAG
 re-keyed.
+
+### Session 147, cut 2 — B1 lands: the From ring (2026-11-11)
+
+The error model's first row, docs-first then both compilers in
+one window. §12 now spells the ring: `?` on Result[T, E] inside
+Result[U, F] propagates when F is E, else converts through
+exactly ONE visible `impl From[E] for F` (compiler-inserted,
+never chained — a chain E→X→F refuses, the diag fixture pins
+it), else refuses naming both types. The Option channel stays
+pure. The prelude owns `trait From[T] { fn from(v: T) -> Self }`
+(an impl lives in its TARGET's home module — conversion is
+semantics) and `trait Error: Debug` (the empty supertrait; a
+DERIVED Debug satisfies its demand, pinned by the fixture).
+
+The consult matches the trait's OWN argument exactly (a
+different-E impl for the same F does not match; concrete args
+only in 0.4.0 — a generic From impl's tvar arg never matches,
+the instantiation seat a later window's). The failure arm CALLS
+the member: boot's sem carries q_from and the emit pushes the
+inner payload's own lanes into the call; self's lowering
+re-consults pure (the mint precedent's law) with from_lanes
+rowing the crossing types (strings park their pair per the ?
+success path's own law, defect 76's shape). The member is
+callable directly (§4), pinned. A find on the way: the first
+fixture draft claimed len() : i32 — the battery-class lesson
+re-learned in a lang fixture (usize crosses with as).
+
+Witnesses: qmark_from_test green on the interpreter, the self
+road, and wasm-validate (struct→struct and string→struct
+crossings, the direct call, derive Debug + impl Error); the
+no-From diag one text both compilers; suite 593/593; tokparity
+285/285, astparity 290/290, typarity 210/210; the determinism
+canary byte-stable (the new traits emit nothing unconsulted);
+INC_VTAG re-keyed.

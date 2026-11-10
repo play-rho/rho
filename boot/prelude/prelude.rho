@@ -31,6 +31,19 @@ trait Show {
 trait Debug {
   fn debug(self) -> string,
 }
+
+// The conversion ring's trait (B1, type-system §12): a ? failure
+// converts through exactly ONE visible impl — never chained. An
+// impl lives in its TARGET's home module (the operator-impl home
+// law; conversion is semantics, not presentation).
+trait From[T] {
+  fn from(v: T) -> Self,
+}
+// The error supertrait (B1): the main protocol's bound rides it
+// (Result[(), E: Error]); an impl demands a visible Debug impl
+// in the same module (A1's supertrait law).
+trait Error: Debug {
+}
 // The slotwise defaults ARE the impls (§16.1): both channels
 // debug-able, Result included — Debug is presentation, an
 // unprintable Err is this lane's own failure. Prelude-owned: no

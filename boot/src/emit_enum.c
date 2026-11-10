@@ -1150,6 +1150,42 @@ void emit_q(Em *em, Node *n) {
     ELayout *RE = rt && rt->kind == TY_APP
                   ? elayout_of(em, rt, NULL) : NULL;
     u32 rn = RE ? RE->nslots : ns;
+    if (qs && qs->q_from) {
+        // B1 (§12): the failure CONVERTS — the inner error payload
+        // rides its own lanes into the From member's call (the
+        // call IS the conversion, no lane adaptation), and the
+        // returned F rides the outer failure row out
+        void *fidx = map_get(em->fn_idx, ptr_key(qs->q_from));
+        if (!fidx) {
+            diag_err(n->span, "emit: the From member '%s' was not "
+                     "emitted", fn_display_name(qs->q_from));
+            em->bad = true;
+            return;
+        }
+        Ty *etty = ALEN(t->u.app.args) == 2 ? t->u.app.args[1] : NULL;
+        u32 en = 0;
+        if (etty) payload_lanes(em, etty, &en);
+        for (u32 k = 0; k < en; k++) e(em, OP_LOCAL_GET, qb + 1 + k);
+        e(em, OP_CALL, (u64)(uintptr_t)fidx);
+        Ty *ft = rt && ALEN(rt->u.app.args) == 2
+                 ? rt->u.app.args[1] : NULL;
+        u32 fb = new_slots_for(em, ft);
+        emit_store_local(em, fb, ft);
+        e(em, OP_I32_CONST, fail_tag);
+        if (ft) {
+            u32 fnl = 0;
+            ValType *fl = payload_lanes(em, ft, &fnl);
+            (void)fl;
+            for (u32 k = 0; k < fnl; k++) e(em, OP_LOCAL_GET, fb + k);
+        }
+        emit_cleanup(em, 0);
+        e(em, OP_RETURN, 0);
+        e(em, OP_END, 0);
+        frame_close(em);
+        for (u32 k = 0; k < pn && 1 + k < ns; k++)
+            emit_slot_load_conv(em, qb + 1 + k, E->lanes[1 + k], pl[k]);
+        return;
+    }
     e(em, OP_I32_CONST, fail_tag);
     for (u32 k = 1; k < rn; k++) {
         if (k < ns && RE)

@@ -55,6 +55,10 @@ pub struct ImplSym {
   // the impl's own targs' bounds (same order; empty strings =
   // unbounded)
   pub targ_bounds: Vec[Vec[string]],
+  // the TRAIT's own type arguments in declaration order (B1: the
+  // From ring matches `impl From[E] for F` by E exactly; empty
+  // for every arg-less trait)
+  pub texprs: Vec[Ty],
 }
 pub fn slot_disables_default(ck: Ck, t: Ty) -> bool {
   match t {
@@ -678,8 +682,17 @@ pub fn q_channel_ok(mut ck: Ck, chan: string, op: Ty) -> bool {
           match op {
             Ty.App(n2, a2, _) => {
               if len(a2) == 2 && !same(a2[1], args[1]) {
-                bail(mut ck, "'?' on " + render(op) + " propagates out of a " + "function whose error type is '" + render(args[1]) + "'");
-                return false;
+                // B1 (§12): the From ring — the failure converts
+                // through exactly ONE visible impl From[E] for F,
+                // never chained; the lowering re-consults and
+                // calls the member in its failure arm
+                match from_method(ck, ck.cur_mod, args[1], a2[1]) {
+                  Option.Some(_) => {},
+                  Option.None => {
+                    bail(mut ck, "'?' on " + render(op) + " propagates out of a function whose error type is '" + render(args[1]) + "' — no visible From[" + render(a2[1]) + "] for " + render(args[1]) + " (§12)");
+                    return false;
+                  },
+                }
               }
             },
             _ => {},
@@ -693,6 +706,37 @@ pub fn q_channel_ok(mut ck: Ck, chan: string, op: Ty) -> bool {
   bail(mut ck, "'?' on " + chan + " propagates out of a function returning " + "the same channel");
   return false;
 }
+// B1 (§12): the From ring's consult — the ONE visible
+// `impl From[E] for F`, the trait's OWN argument matching E
+// exactly (boot's ck_from_method twin; a different-E impl for
+// the same F does not match, a second same-pair impl is the
+// duplicate-impl law's own refusal). Conversion is single-step
+// by construction: the consult matches E and F directly, never a
+// chain. Concrete trait args only in 0.4.0 — a generic From
+// impl's tvar arg never matches (the instantiation seat is a
+// later window's). The LOWERING re-consults through this same
+// seat (the sem carries no fn: the consult is pure)
+pub fn from_method(ck: Ck, from: Module, ftarget: Ty, ferr: Ty) -> Option[ImplSym] {
+  let fname = match ftarget {
+    Ty.App(n, _, _) => n,
+    _ => {
+      return Option.None;
+    },
+  };
+  let imps = visible_impls(ck, from);
+  let mut i: usize = 0;
+  while i < imps.len() {
+    let im = imps.get(i).get();
+    if im.trait_name == "From" && im.target == fname && im.texprs.len() == 1 {
+      if same(im.texprs.get(0).get(), ferr) {
+        return Option.Some(im);
+      }
+    }
+    i = i + 1;
+  }
+  return Option.None;
+}
+
 // THE TRAIT-DISPATCH CONSULT'S SHARED SEAT: candidates for a
 // VALUE call from an impl (plain OR generic) targeting `owner`
 // with a method named `name` of arity `np` (self included),
@@ -761,7 +805,7 @@ pub fn impls_of_module(ck: Ck, m: Module) -> Vec[ImplSym] {
         tbounds.push(empty);
         ti = ti + 1;
       }
-      out.push(ImplSym { trait_name: tn, target: d.target, methods: ms, home: m, derived: d.derived, generic: d.targs.len() > 0, targ_names: tnames, targ_bounds: tbounds });
+      out.push(ImplSym { trait_name: tn, target: d.target, methods: ms, home: m, derived: d.derived, generic: d.targs.len() > 0, targ_names: tnames, targ_bounds: tbounds, texprs: d.texprs });
     }
   }
   return out;

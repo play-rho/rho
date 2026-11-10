@@ -16,6 +16,9 @@ typedef struct Sem {
     bool diverges;      // the expression never yields (§17)
     bool literal_consumer;   // a literal adapted to its consumer here
     char q_propagates;  // '?' channel: 'N' Option, 'E' Result
+    Node *q_from;       // B1 (§12): the From[E] for F member a
+                        // mismatched error converts through (NULL
+                        // when the error propagates as-is)
     struct Local **captures;   // closure captures (outer bindings, in order)
     int comptime_live;         // comptime if: 1 live-then, -1 live-else, 0 n/a
     void *ck_val;              // comptime constant value (constfold)
@@ -399,6 +402,8 @@ bool ck_debug_derivable(Ck *c, Node *decl);     // pure: the derive's
 Node *ck_mint_debug_method(Node *im, Node *decl);   // the derived
                                                 // body (check_debug.c)
 bool ck_impl_visible(Ck *c, Node *trait, Ty *t, Module *from);
+Node *ck_from_method(Ck *c, Ty *ftarget, Ty *ferr, Module *from);   // B1:
+                        // the ONE visible From[E] for F (§12)
 Node *prelude_trait(Ck *c, const char *name);   // the prelude's own
                                                 // trait decl (identity key)
 Node *ck_impl_method(Ck *c, const char *trait, Ty *t, Module *from,

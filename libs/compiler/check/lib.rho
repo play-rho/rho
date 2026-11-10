@@ -79,6 +79,7 @@ pub use impls.impl_lane_candidates;
 pub use impls.impl_trait_method;
 pub use impls.impl_show_to_str;
 pub use impls.impl_print_method;
+pub use impls.from_method;
 pub use impls.find_method_in;
 use tyutil;
 use tyutil.ty_is_int;

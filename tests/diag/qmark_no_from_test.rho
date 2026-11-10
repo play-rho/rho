@@ -1,0 +1,33 @@
+// spec: type-system §12 (B1) — a mismatched error with NO visible
+// From[E] for F refuses, naming both types (a chain E->X->F never
+// searches: the conversion is inserted once or refused)
+// expect: no visible From[E1] for E2
+struct E1 {
+  a: i32,
+}
+struct E2 {
+  b: i32,
+}
+struct X {
+  c: i32,
+}
+impl From[E1] for X {
+  fn from(v: E1) -> Self {
+    return X { c: v.a };
+  }
+}
+impl From[X] for E2 {
+  fn from(v: X) -> Self {
+    return E2 { b: v.c };
+  }
+}
+fn inner() -> Result[i32, E1] {
+  return Result.Err(E1 { a: 1 });
+}
+fn outer() -> Result[i32, E2] {
+  let v = inner()?;
+  return Result.Ok(v);
+}
+fn main() -> i32 {
+  return 0;
+}

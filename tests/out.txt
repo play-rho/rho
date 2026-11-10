@@ -229,6 +229,7 @@ ok   file:tests/diag/q_on_scalar_test.rho
 ok   file:tests/diag/qcall_generic_type_test.rho
 ok   file:tests/diag/qmark_channel_test.rho
 ok   file:tests/diag/qmark_errtype_test.rho
+ok   file:tests/diag/qmark_no_from_test.rho
 ok   file:tests/diag/range_unsigned_test.rho
 ok   file:tests/diag/rebind_test.rho
 ok   file:tests/diag/repr_c_attr_arg_test.rho
@@ -447,6 +448,7 @@ ok   file:tests/lang/pool_overflow_test.rho
 ok   file:tests/lang/precedence_test.rho
 ok   file:tests/lang/prelude_methods_test.rho
 ok   file:tests/lang/q_pair_payload_test.rho
+ok   file:tests/lang/qmark_from_test.rho
 ok   file:tests/lang/qmark_test.rho
 ok   file:tests/lang/range_closed_test.rho
 ok   file:tests/lang/rc_test.rho
@@ -589,4 +591,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-591/591 passed
+593/593 passed

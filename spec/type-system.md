@@ -338,6 +338,32 @@ conversion. (The generic-`E` form landed with method-level type
 parameters, §21 / W.0.2.3a; the W.R9 first cut pinned `E = string`
 only.)
 
+**The From ring (0.4.0, B1)**: `?` on `e: Result[T, E]` inside a
+function returning `Result[U, F]` accepts three shapes, in order:
+
+- `F` is exactly `E` — propagate as-is (the law above);
+- exactly ONE **visible** `impl From[E] for F` exists — the
+  failure value converts through its `from` member (`F.from(err)`;
+  the call is compiler-inserted). The conversion is inserted
+  **once**: From never chains — a crossing that would need two
+  conversions is an error, not a search;
+- neither — a compile error naming both types ("no visible
+  From[E] for F").
+
+The Option channel stays pure: `?` on `Option` inside a
+`Result`-returning function (or the converse) is still the mixing
+error above — From never crosses channels.
+
+**The traits (§4's impl blocks)**: `trait From[T] { fn from(v: T)
+-> Self }` and `trait Error: Debug` — prelude traits, addressed
+by identity like the operators. A `From` impl lives in its
+TARGET's home module (the operator-impl home law — conversion is
+semantics, not presentation) and its member is `from`. `Error`
+carries no members; an `impl Error for E` demands a visible
+`impl Debug for E` in the same module (A1's supertrait law) and
+is the bound the main protocol's `Result[(), E: Error]` rides
+(W.0.4.0c).
+
 ## 13. Operator typing
 
 Binary arithmetic/bitwise/shift/comparison operators require both

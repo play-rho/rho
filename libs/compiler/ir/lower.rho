@@ -52,6 +52,8 @@ use check.ty_is_float;
 use check.expr_ty;
 use check.comptime_bool;
 use check.lookup_type;
+use check.from_method;
+use check.find_method_in;
 use check.syms_of;
 use check.resolve_path;
 use check.FnSym;
@@ -1402,6 +1404,28 @@ fn low_variant_ctor(mut lw: Lower, decl: Node, e: ELay, vname: string, args: Vec
 // own channel (row-CONVERTED — the inner and outer rows may lay
 // the payload at different widths), the success payload flows out
 // in the payload's own lanes.
+
+// B1 (§12): a From-crossing type's VALUE lanes — strings park
+// their pair manually (row_lanes_of answers None for the Buf2
+// class — the ? success path's own law, defect 76's shape), and
+// every other single-lane type (a struct ref, a scalar) rides
+// its own one lane
+fn from_lanes(mut lw: Lower, t: Ty) -> Vec[u32] {
+  if is_buf_ty(t) {
+    let mut pl: Vec[u32] = Vec.default();
+    pl.push(lane_k(IrTy.I32));
+    pl.push(lane_k(IrTy.I32));
+    return pl;
+  }
+  match row_lanes_of(lw.ck, lw.ls, mut lw.es, t) {
+    Result.Ok(Option.Some(xs)) => xs,
+    _ => {
+      let mut one: Vec[u32] = Vec.default();
+      one.push(lane_k(ir_ty(t)));
+      return one;
+    },
+  }
+}
 fn low_q(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
   let st = expr_ty(mut lw.ck, e.expr1.get(), Option.None);
   if lw.ck.err != "" {
@@ -1450,23 +1474,87 @@ fn low_q(mut lw: Lower, e: Node, want: Option[Ty]) -> Val {
     Result.Ok(Option.Some(x)) => x,
     _ => el,
   };
-  let fbase = lw.f.vregs_row(re.lanes);
-  let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(fbase), Val.I64(fvi as i64), 0));
-  let mut k2: u32 = 1;
-  while k2 < re.nslots {
-    if k2 < el.nslots {
-      copy_row(mut lw, sbase, el.lanes, k2, fbase, re.lanes, k2, 1);
-    } else {
-      zero_row_slot(mut lw, fbase, re.lanes, k2);
+  // B1 (§12): the From ring — a MISMATCHED error converts through
+  // the member (the check accepted it there; the consult re-runs
+  // pure here, the tree carries no fn — the mint precedent's own
+  // law). The inner payload rides its own lanes into the call and
+  // the returned F rides the outer failure row out
+  let mut q_from: Option[Node] = Option.None;
+  let mut q_home: Option[Module] = Option.None;
+  let mut q_ety = Ty.Err;
+  let mut q_fty = Ty.Err;
+  if st_name(st) == "Result" && st_name(ret_t) == "Result" {
+    match st {
+      Ty.App(_, oa, _) => {
+        match ret_t {
+          Ty.App(_, ra, _) => {
+            if len(oa) == 2 && len(ra) == 2 && !same(oa[1], ra[1]) {
+              match from_method(lw.ck, lw.ck.cur_mod, ra[1], oa[1]) {
+                Option.Some(im) => {
+                  q_from = Option.Some(find_method_in(im, "from"));
+                  q_home = Option.Some(im.home);
+                  q_ety = oa[1];
+                  q_fty = ra[1];
+                },
+                Option.None => {},
+              }
+            }
+          },
+          _ => {},
+        }
+      },
+      _ => {},
     }
-    k2 = k2 + 1;
   }
-  unwind_to(mut lw, -1, LowCore { });
-  if lw.err != "" {
-    return Val.I64(0);
+  match q_from {
+    Option.Some(fm) => {
+      let eln = from_lanes(mut lw, q_ety);
+      let fln = from_lanes(mut lw, q_fty);
+      let hm = match q_home {
+        Option.Some(h) => h,
+        Option.None => {
+          lw.err = "lowering: the From impl's home";
+          return Val.I64(0);
+        },
+      };
+      // the inner error payload rides its own lanes into the call
+      let ebase = lw.f.vregs_typed(row_ir_ty_of(q_ety, eln), eln);
+      copy_row(mut lw, sbase, el.lanes, 1, ebase, eln, 0, eln.len() as u32);
+      let mut args: Vec[Val] = Vec.default();
+      args.push(Val.Reg(ebase));
+      // the member's F rides a row, then the outer failure row
+      let fb = lw.f.vregs_typed(row_ir_ty_of(q_fty, fln), fln);
+      lw.f.emit_at(lw.cur, fb, IrOp.Call(ir_fn_name(hm, fm), args));
+      let fbase = lw.f.vregs_row(re.lanes);
+      let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(fbase), Val.I64(fvi as i64), 0));
+      copy_row(mut lw, fb, fln, 0, fbase, re.lanes, 1, fln.len() as u32);
+      unwind_to(mut lw, -1, LowCore { });
+      if lw.err != "" {
+        return Val.I64(0);
+      }
+      lw.f.set_term(lw.cur, Term.Ret(ret_val_seat(mut lw, Val.Reg(fbase))));
+      lw.dead = true;
+    },
+    Option.None => {
+      let fbase = lw.f.vregs_row(re.lanes);
+      let _ = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(fbase), Val.I64(fvi as i64), 0));
+      let mut k2: u32 = 1;
+      while k2 < re.nslots {
+        if k2 < el.nslots {
+          copy_row(mut lw, sbase, el.lanes, k2, fbase, re.lanes, k2, 1);
+        } else {
+          zero_row_slot(mut lw, fbase, re.lanes, k2);
+        }
+        k2 = k2 + 1;
+      }
+      unwind_to(mut lw, -1, LowCore { });
+      if lw.err != "" {
+        return Val.I64(0);
+      }
+      lw.f.set_term(lw.cur, Term.Ret(ret_val_seat(mut lw, Val.Reg(fbase))));
+      lw.dead = true;
+    },
   }
-  lw.f.set_term(lw.cur, Term.Ret(ret_val_seat(mut lw, Val.Reg(fbase))));
-  lw.dead = true;
   // ok: the payload flows out in its own lanes (scalars read
   // slot 1; nested enums copy their sub-row)
   lw.cur = ok_b;
