@@ -92,7 +92,7 @@ const CKT_MAIN: string = "use ckt_dep;\nuse ckt_dep.Box;\nuse std.collections.Ve
 // receiver stamp, the minted body's node rows, and the prelude
 // impl clones its holes mint (Option/Result fields) all ride one
 // module's record
-const CKT_DBG: string = "struct Rec {\n  tag: Option[i32],\n  res: Result[u8, string],\n  k: i32,\n}\nderive Debug for Rec;\nenum Q {\n  N(),\n  Two(i32, string),\n  Br { red: i32 },\n}\nderive Debug for Q;\nfn dbg_show(r: Rec, q: Q) -> i32 {\n  return len(format(\"{:?} {:?}\", r, q));\n}\nfn main() -> i32 {\n  return 0;\n}\n";
+const CKT_DBG: string = "struct Rec {\n  tag: Option[i32],\n  res: Result[u8, string],\n  k: i32,\n}\nderive Debug for Rec;\nenum Q {\n  N(),\n  Two(i32, string),\n  Br { red: i32 },\n}\nderive Debug for Q;\nfn dbg_show(r: Rec, q: Q) -> i32 {\n  return len(format(\"{:?} {:?}\", r, q)) as i32;\n}\nfn main() -> i32 {\n  return 0;\n}\n";
 // seed the tree UNMODIFIED (the edit tests write their own dep
 // then check WITHOUT re-seeding — ckt_ck never touches files)
 fn ckt_seed() {
