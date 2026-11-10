@@ -367,6 +367,17 @@ typedef struct Subst { Sym name; Ty *to; } Subst;
 Ty *ck_subst_ty(Ck *c, Ty *t, Subst *subs);
 bool ck_satisfies(Ck *c, Node *trait, Ty *t, Module *from);
 TypeSym *ck_lookup_type_raw(Ck *c, Module *from, Sym name);   // A6: no
+Module *load_prelude(Ck *c);               // check.c: the embedded
+                                            // prelude's module
+void collect_module_syms(Ck *c, Module *m);   // check_norm.c: the
+                                              // per-module symbol
+                                              // tables (the graph
+                                              // walk's first pass)
+bool ck_trait_reaches(Ck *c, Node *from, Sym target, int depth);  // A1:
+                                              // the super set walk
+void ck_normalize_generics(Ck *c, Module *m); // A1: the split + the
+                                              // where fold (post-
+                                              // collect, pre-check)
                                                 // alias chase (the
                                                 // annotation seats
                                                 // expand in place)
