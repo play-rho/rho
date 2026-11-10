@@ -1083,6 +1083,23 @@ static void f_fn_decl(F *f, Node *n, int depth) {
     f_fn_decl_bare(f, n, depth, false);
 }
 
+// A1: the where clause prints back in its authored seat (after the
+// return type, before the body) — same item/bound style as the
+// bracket (the fixpoint re-parses both forms)
+static void f_wheres(F *f, GParam *wh) {
+    if (!ALEN(wh)) return;
+    f_str(f, " where ");
+    for (usize i = 0; i < ALEN(wh); i++) {
+        if (i) f_str(f, ", ");
+        f_str(f, sym_str(wh[i].name));
+        f_str(f, ": ");
+        for (usize b = 0; b < ALEN(wh[i].bounds); b++) {
+            if (b) f_str(f, ", ");
+            f_str(f, sym_str(wh[i].bounds[b]));
+        }
+    }
+}
+
 static void f_fn_decl_bare(F *f, Node *n, int depth, bool bare) {
     f_indent(f, depth);
     if (n->pub) f_str(f, "pub ");
@@ -1096,6 +1113,7 @@ static void f_fn_decl_bare(F *f, Node *n, int depth, bool bare) {
         f_str(f, " -> ");
         f_ty(f, n->u.fn.ret);
     }
+    f_wheres(f, n->u.fn.wheres);
     f_str(f, " {");
     f_on_line(f, span_line(f, n->span));
     f_str(f, "\n");

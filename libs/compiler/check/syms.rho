@@ -17,6 +17,7 @@ use parse;
 use parse.Node;
 use parse.NodeKind;
 use parse.GParam;
+use parse.gparam;
 use parse.Param;
 use parse.Field;
 use prelude_text;
@@ -806,6 +807,126 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
   }
   return Result.Ok(m);
 }
+// ---- A1 (0.4.0): the generics normalization -------------------------------------------
+//
+// The bounds split + the where fold (syntax §4.1; boot's
+// ck_normalize_generics twin, byte-parity pinned by the legs).
+// The parse keeps a ':' bound list greedy to ']', so
+// [K: Eq, Hash, V] arrives as ONE parameter K with bounds
+// [Eq, Hash, V]. Here, with the whole graph's trait table
+// loaded, the bounds run while their names resolve to traits at
+// the declaring module's scope; from the first non-trait name
+// the names are generic parameters (appended in source order).
+// Then the where clause folds: every item's bounds append to the
+// named parameter's bound list (the item may name a parameter
+// the split itself created). Runs once, after the syms pass,
+// before any check walk reads gparams.
+fn a1_is_trait(ck: Ck, m: Module, name: string) -> bool {
+  match lookup_type(ck, m, name) {
+    Option.Some(ts) => {
+      return ts.decl.kind == NodeKind.TraitDecl;
+    },
+    Option.None => {},
+  }
+  return false;
+}
+fn a1_split(ck: Ck, m: Module, gps: Vec[GParam]) -> Vec[GParam] {
+  let mut out: Vec[GParam] = Vec.default();
+  let mut gi: usize = 0;
+  while gi < gps.len() {
+    let g = gps.get(gi).get();
+    let mut kept: Vec[string] = Vec.default();
+    let mut tail: Vec[string] = Vec.default();
+    let mut bi: usize = 0;
+    while bi < g.bounds.len() {
+      let b = g.bounds.get(bi).get();
+      if a1_is_trait(ck, m, b) {
+        kept.push(b);
+      } else {
+        tail.push(b);
+      }
+      bi = bi + 1;
+    }
+    // the parameter keeps its source position; the split tail
+    // appends right after it (source order: [K: Eq, Hash, V] is
+    // K{Eq, Hash} then V — never V before K)
+    out.push(GParam { name: g.name, bounds: kept });
+    let mut ti: usize = 0;
+    while ti < tail.len() {
+      out.push(gparam(tail.get(ti).get()));
+      ti = ti + 1;
+    }
+    gi = gi + 1;
+  }
+  return out;
+}
+fn a1_fold(mut ck: Ck, d: Node) {
+  let mut wi: usize = 0;
+  while wi < d.wheres.len() {
+    let w = d.wheres.get(wi).get();
+    let mut gi: usize = 0;
+    let mut found = false;
+    while gi < d.gparams.len() {
+      if d.gparams.get(gi).get().name == w.name {
+        found = true;
+        // append the item's bounds (idempotent: a replayed node
+        // never double-appends)
+        let mut bs = d.gparams.get(gi).get().bounds;
+        let mut bi: usize = 0;
+        while bi < w.bounds.len() {
+          let b = w.bounds.get(bi).get();
+          let mut have = false;
+          let mut ki: usize = 0;
+          while ki < bs.len() {
+            if bs.get(ki).get() == b {
+              have = true;
+            }
+            ki = ki + 1;
+          }
+          if !have {
+            bs.push(b);
+          }
+          bi = bi + 1;
+        }
+      }
+      gi = gi + 1;
+    }
+    if !found {
+      bail(mut ck, "the where clause names '" + w.name + "', which is not a generic parameter of this function");
+    }
+    wi = wi + 1;
+  }
+}
+fn a1_normalize_decl(mut ck: Ck, m: Module, mut d: Node) {
+  let k = d.kind as i32;
+  if k == NodeKind.Fn as i32 {
+    d.gparams = a1_split(ck, m, d.gparams);
+    a1_fold(mut ck, d);
+  } else if k == NodeKind.StructDecl as i32 {
+    d.gparams = a1_split(ck, m, d.gparams);
+  } else if k == NodeKind.EnumDecl as i32 {
+    d.gparams = a1_split(ck, m, d.gparams);
+  } else if k == NodeKind.TraitDecl as i32 {
+    d.gparams = a1_split(ck, m, d.gparams);
+    for mem in d.members.items() {
+      if mem.kind as i32 == NodeKind.Fn as i32 {
+        a1_normalize_decl(mut ck, m, mut mem);
+      }
+    }
+  } else if k == NodeKind.ImplDecl as i32 {
+    d.gparams = a1_split(ck, m, d.gparams);
+    for mm in d.methods.items() {
+      if mm.kind as i32 == NodeKind.Fn as i32 {
+        a1_normalize_decl(mut ck, m, mut mm);
+      }
+    }
+  }
+}
+fn a1_normalize_module(mut ck: Ck, m: Module) {
+  for d in m.pf.decls.items() {
+    a1_normalize_decl(mut ck, m, mut d);
+  }
+}
 pub fn check_graph(g: Graph) -> Result[Ck, string] {
   let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map.default(), cur_mod: g.root, tail_offs: Vec.default(), locals: Vec.default(), scope_floor: 0, err: "", err2: "", cur_ret: Ty.Unit, labels: Vec.default(), cur_gps: Vec.default(), alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default(), warns_on: true, in_unsafe: false, road: 0, let_pat: false, cur_blk: Vec.default(), cur_blk_i: 0, oin_frames: Vec.default(), rec: new_ckrec(""), recs: Vec.default(), cur_decl: "", clayouts: Vec.default() };
   match install_prelude(mut ck) {
@@ -823,6 +944,13 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
         return Result.Err(e);
       },
     }
+  }
+  // A1: the split + the fold run with the whole graph's trait
+  // table loaded — resolution is order-independent, and every
+  // check walk below reads the normalized arrays
+  a1_normalize_module(mut ck, ck.prelude);
+  for m in g.modules.items() {
+    a1_normalize_module(mut ck, m);
   }
   return Result.Ok(ck);
 }

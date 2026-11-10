@@ -37,6 +37,7 @@ use pexpr.parse_expr;
 use pexpr.parse_block;
 use pexpr_model.parse_type;
 use pexpr_model.parse_generics;
+use pexpr_model.parse_where;
 use pexpr_model.parse_params;
 pub use pexpr_model.Node;
 pub use pexpr_model.NodeKind;
@@ -84,6 +85,13 @@ fn parse_fn(mut p: P) -> Result[Node, string] {
       },
     });
   }
+  // A1 (0.4.1): the where clause — its own seat, folded at check
+  n.wheres = match parse_where(mut p) {
+    Result.Ok(w) => w,
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+  };
   n.body = Option.Some(match parse_block(mut p) {
     Result.Ok(b) => b,
     Result.Err(e) => {

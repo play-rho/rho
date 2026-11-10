@@ -281,6 +281,115 @@ static void collect_module_syms(Ck *c, Module *m) {
     }
 }
 
+// ---- A1 (0.4.0): the generics normalization ---------------------------------------
+//
+// The bounds split + the where fold (syntax §4.1). The parse keeps
+// a ':' bound list greedy to ']', so [K: Eq, Hash, V] arrives as
+// ONE parameter K with bounds [Eq, Hash, V]. Here, with the whole
+// graph's trait table loaded, the bounds run while their names
+// resolve to traits at the declaring module's scope; from the
+// first non-trait name the names are generic parameters (appended
+// in source order). Then the where clause folds: every item's
+// bounds append to the named parameter's bound list (the item may
+// name a parameter the split itself created). Runs once, after all
+// collect passes, before any check walk mutates or reads gparams —
+// every downstream seat (tvar binding, §8 verification, method
+// grafting, emit arity) sees the normalized arrays.
+
+static bool ck_name_is_trait(Ck *c, Module *m, Sym name) {
+    TypeSym *ts = ck_lookup_type(c, m, name);
+    return ts && ts->decl->kind == ND_TRAIT;
+}
+
+static GParam *ck_split_gparams(Ck *c, Module *m, GParam *gps) {
+    GParam *out = NULL;
+    for (usize g = 0; g < ALEN(gps); g++) {
+        Sym *kept = NULL;
+        Sym *tail = NULL;
+        for (usize b = 0; b < ALEN(gps[g].bounds); b++) {
+            if (ck_name_is_trait(c, m, gps[g].bounds[b]))
+                APUSH(kept, gps[g].bounds[b]);
+            else
+                APUSH(tail, gps[g].bounds[b]);
+        }
+        // the parameter keeps its source position; the split tail
+        // appends right after it (source order: [K: Eq, Hash, V]
+        // is K{Eq, Hash} then V — never V before K)
+        GParam gp = { .name = gps[g].name, .bounds = kept };
+        APUSH(out, gp);
+        for (usize t = 0; t < ALEN(tail); t++) {
+            GParam np = { .name = tail[t] };
+            APUSH(out, np);
+        }
+    }
+    return out;
+}
+
+static void ck_fold_wheres(Ck *c, Node *fn) {
+    for (usize w = 0; w < ALEN(fn->u.fn.wheres); w++) {
+        GParam *wp = &fn->u.fn.wheres[w];
+        GParam *hit = NULL;
+        for (usize g = 0; g < ALEN(fn->u.fn.gparams); g++)
+            if (sym_eq(fn->u.fn.gparams[g].name, wp->name))
+                hit = &fn->u.fn.gparams[g];
+        if (!hit) {
+            diag_err(fn->span, "the where clause names '%s', which is "
+                     "not a generic parameter of this function",
+                     sym_str(wp->name));
+            c->ok = false;
+            continue;
+        }
+        for (usize b = 0; b < ALEN(wp->bounds); b++) {
+            // idempotent: a replayed node never double-appends
+            bool have = false;
+            for (usize k = 0; k < ALEN(hit->bounds); k++)
+                if (sym_eq(hit->bounds[k], wp->bounds[b])) have = true;
+            if (!have) APUSH(hit->bounds, wp->bounds[b]);
+        }
+    }
+}
+
+static void ck_normalize_fndecl(Ck *c, Module *m, Node *d) {
+    d->u.fn.gparams = ck_split_gparams(c, m, d->u.fn.gparams);
+    ck_fold_wheres(c, d);
+}
+
+static void ck_normalize_generics(Ck *c, Module *m) {
+    if (!m->pf) return;
+    for (usize i = 0; i < ALEN(m->pf->decls); i++) {
+        Node *d = m->pf->decls[i];
+        switch (d->kind) {
+        case ND_FN:
+            ck_normalize_fndecl(c, m, d);
+            break;
+        case ND_STRUCT:
+            d->u.struct_.gparams =
+                ck_split_gparams(c, m, d->u.struct_.gparams);
+            break;
+        case ND_ENUM:
+            d->u.enum_.gparams =
+                ck_split_gparams(c, m, d->u.enum_.gparams);
+            break;
+        case ND_TRAIT:
+            d->u.trait_.gparams =
+                ck_split_gparams(c, m, d->u.trait_.gparams);
+            for (usize k = 0; k < ALEN(d->u.trait_.members); k++)
+                if (d->u.trait_.members[k]->kind == ND_FN)
+                    ck_normalize_fndecl(c, m, d->u.trait_.members[k]);
+            break;
+        case ND_IMPL:
+            d->u.impl_.gparams =
+                ck_split_gparams(c, m, d->u.impl_.gparams);
+            for (usize k = 0; k < ALEN(d->u.impl_.methods); k++)
+                if (d->u.impl_.methods[k]->kind == ND_FN)
+                    ck_normalize_fndecl(c, m, d->u.impl_.methods[k]);
+            break;
+        default:
+            break;
+        }
+    }
+}
+
 ModSyms *ck_syms_of(Ck *c, Module *m) {
     char mkey[40];
     snprintf(mkey, sizeof mkey, "m%llx", (unsigned long long)(uintptr_t)m);
@@ -1859,6 +1968,13 @@ bool check_graph_set(ModGraph *g, const char **names, const char **values,
 
     for (usize i = 0; i < ALEN(g->modules); i++)
         collect_module_syms(ck, g->modules[i]);
+
+    // A1: the split + the fold run with the whole graph's trait
+    // table loaded — resolution is order-independent, and every
+    // check walk below reads the normalized arrays
+    ck_normalize_generics(ck, ck->prelude);
+    for (usize i = 0; i < ALEN(g->modules); i++)
+        ck_normalize_generics(ck, g->modules[i]);
 
     // W.0.2.3h h4 (§27-5): the capability const's value rides the
     // target profile — have_threads is true exactly on the threads

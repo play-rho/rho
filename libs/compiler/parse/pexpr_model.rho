@@ -154,6 +154,7 @@ pub struct Node {
   pub owner: string,
   // fn signatures, closures, trait members
   pub gparams: Vec[GParam],
+  pub wheres: Vec[GParam],
   pub params: Vec[Param],
   pub ret: Option[Ty],
   pub body: Option[Node],
@@ -236,7 +237,7 @@ pub struct Node {
   pub is_become: bool,
 }
 pub fn node(kind: NodeKind, sp: Span) -> Node {
-  return Node { kind: kind, span: sp, end_line: 0, is_pub: false, repr_c: false, intr: 0, no_bcheck: false, name: "", owner: "", gparams: Vec.default(), params: Vec.default(), ret: Option.None, body: Option.None, fields: Vec.default(), variants: Vec.default(), members: Vec.default(), trait_segs: Vec.default(), target: "", targs: Vec.default(), methods: Vec.default(), derived: false, ty_ann: Option.None, init: Option.None, use_segs: Vec.default(), use_as: "", use_star: false, test_name: "", stmts: Vec.default(), tail: Option.None, expr1: Option.None, is_mut: false, plain: false, assign_op: "", lhs: Option.None, rhs: Option.None, cond: Option.None, then_blk: Option.None, else_blk: Option.None, label: "", scrutinee: Option.None, arms: Vec.default(), guard: Option.None, ival: 0, fval: 0.0, bval: false, sval: "", triple: false, segs: Vec.default(), texprs: Vec.default(), fnames: Vec.default(), fvals: Vec.default(), callee: Option.None, args: Vec.default(), arg_mut: Vec.default(), arg_names: Vec.default(), idx: Option.None, lo: Option.None, hi: Option.None, elem: Option.None, count: Option.None, fill: Option.None, op: "", to: Option.None, ext_mod: "", pats: Vec.default(), fpats: Vec.default(), is_become: false };
+  return Node { kind: kind, span: sp, end_line: 0, is_pub: false, repr_c: false, intr: 0, no_bcheck: false, name: "", owner: "", gparams: Vec.default(), wheres: Vec.default(), params: Vec.default(), ret: Option.None, body: Option.None, fields: Vec.default(), variants: Vec.default(), members: Vec.default(), trait_segs: Vec.default(), target: "", targs: Vec.default(), methods: Vec.default(), derived: false, ty_ann: Option.None, init: Option.None, use_segs: Vec.default(), use_as: "", use_star: false, test_name: "", stmts: Vec.default(), tail: Option.None, expr1: Option.None, is_mut: false, plain: false, assign_op: "", lhs: Option.None, rhs: Option.None, cond: Option.None, then_blk: Option.None, else_blk: Option.None, label: "", scrutinee: Option.None, arms: Vec.default(), guard: Option.None, ival: 0, fval: 0.0, bval: false, sval: "", triple: false, segs: Vec.default(), texprs: Vec.default(), fnames: Vec.default(), fvals: Vec.default(), callee: Option.None, args: Vec.default(), arg_mut: Vec.default(), arg_names: Vec.default(), idx: Option.None, lo: Option.None, hi: Option.None, elem: Option.None, count: Option.None, fill: Option.None, op: "", to: Option.None, ext_mod: "", pats: Vec.default(), fpats: Vec.default(), is_become: false };
 }
 pub struct ParsedFile {
   pub decls: Vec[Node],
@@ -701,6 +702,11 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
   return Result.Err("expected a type, found '" + lex.tok_name(k) + "'");
 }
 // ---- generics -----------------------------------------------------------------------------
+// A1 (0.4.0, syntax §4.1): the parse stays greedy — a ':' folds
+// every comma-separated identifier up to ']' into that one
+// parameter's bound list. The TRAIT TABLE splits it at the check
+// pass (syms' normalize): bounds run while names resolve to traits;
+// from the first non-trait name the names are parameters.
 pub fn parse_generics(mut p: P) -> Result[Vec[GParam], string] {
   let mut out: Vec[GParam] = Vec.default();
   if !p_eat(mut p, TokKind.LBrack) {
@@ -744,6 +750,55 @@ pub fn parse_generics(mut p: P) -> Result[Vec[GParam], string] {
     Result.Err(e) => {
       return Result.Err(e);
     },
+  }
+  return Result.Ok(out);
+}
+
+// A1 (0.4.0, syntax §4.1): the where clause — 'where' witem (','
+// witem)*; inside the list a comma followed by 'ident :' begins the
+// next item, a comma followed by anything else continues the current
+// item's bound list (deterministic in one lookahead — every item
+// carries its own ':'). The clause keeps its own AST seat; the
+// check pass folds it into the gparams' bound lists after the
+// trait-table split has run.
+pub fn parse_where(mut p: P) -> Result[Vec[GParam], string] {
+  let mut out: Vec[GParam] = Vec.default();
+  if !p_eat(mut p, TokKind.Where) {
+    return Result.Ok(out);
+  }
+  let mut more = true;
+  while more {
+    let name = match p_expect_ident(mut p, "a generic parameter name") {
+      Result.Ok(n) => n,
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    };
+    let mut w = gparam(name);
+    match p_expect(mut p, TokKind.Colon, "':' in where clause") {
+      Result.Ok(_) => {},
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    }
+    loop {
+      let b = match p_expect_ident(mut p, "a trait bound") {
+        Result.Ok(n) => n,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      };
+      w.bounds.push(b);
+      if !p_eat(mut p, TokKind.Comma) {
+        more = false;
+        break;
+      }
+      let nk = p_kind_at(p, 1);
+      if p_at(p, TokKind.Ident) && nk as i32 == TokKind.Colon as i32 {
+        break;
+      }
+    }
+    out.push(w);
   }
   return Result.Ok(out);
 }

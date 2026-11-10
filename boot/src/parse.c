@@ -320,11 +320,13 @@ Ty *parse_type(P *p) {
 
 // ---- generics -------------------------------------------------------------------
 //
-// Bounds grammar (syntax §4.1): once a ':' introduces a bound list,
-// every comma-separated identifier up to ']' is a bound of that
-// parameter — a comma never returns to parameter position. So
-// [A, B: Eq] = two parameters; [T: Show, Eq] and [A: Show, B] = one
-// parameter, the tail identifiers being bounds.
+// Bounds grammar (syntax §4.1, A1): the parse stays greedy — a ':'
+// folds every comma-separated identifier up to ']' into that one
+// parameter's bound list. The TRAIT TABLE splits it at the check
+// pass (check.c's normalize): bounds run while names resolve to
+// traits; from the first non-trait name the names are parameters.
+// So [A, B: Eq] = two parameters; [T: Show, Eq] = one parameter
+// with two bounds; [K: Eq, Hash, V] = K{Eq, Hash} + V.
 
 static bool parse_generics(P *p, GParam **out) {
     *out = NULL;
@@ -347,6 +349,34 @@ static bool parse_generics(P *p, GParam **out) {
         if (p_at(p, T_RBRACK)) break;
     }
     p_expect(p, T_RBRACK, "']' in generics");
+    return true;
+}
+
+// A1 (0.4.0, syntax §4.1): the where clause — 'where' witem (','
+// witem)*; inside the list a comma followed by 'ident :' begins the
+// next item, a comma followed by anything else continues the current
+// item's bound list (deterministic in one lookahead — every item
+// carries its own ':'). The clause keeps its own AST seat; the
+// check pass folds it into the gparams' bound lists after the
+// trait-table split has run.
+static bool parse_where(P *p, GParam **out) {
+    *out = NULL;
+    if (!p_eat(p, T_WHERE)) return true;
+    bool more = true;
+    while (more) {
+        GParam w = { .name = p_expect_ident(p, "a generic parameter name") };
+        if (w.name.id == 0) return false;
+        p_expect(p, T_COLON, "':' in where clause");
+        for (;;) {
+            Sym b = p_expect_ident(p, "a trait bound");
+            if (b.id == 0) return false;
+            APUSH(w.bounds, b);
+            if (!p_eat(p, T_COMMA)) { more = false; break; }
+            if (p->toks[p->pos].kind == T_IDENT
+                && p->toks[p->pos + 1].kind == T_COLON) break;
+        }
+        APUSH(*out, w);
+    }
     return true;
 }
 
@@ -410,6 +440,7 @@ static Node *parse_fn(P *p) {
     if (p_eat(p, T_ARROW)) {
         n->u.fn.ret = parse_type(p);
     }
+    if (!parse_where(p, &n->u.fn.wheres)) return n;
     n->u.fn.body = parse_block(p);
     p_stamp_end(p, n);
     return n;

@@ -32,6 +32,8 @@ pub enum TokKind {
   As,
   // W.0.4.0 §30: associated type seats
   TypeT,
+  // A1 (0.4.0): the where clause — syntax §4.1
+  Where,
   If,
   Else,
   While,
@@ -216,6 +218,9 @@ pub fn tok_name(k: TokKind) -> string {
     },
     TokKind.TypeT => {
       return "type";
+    },
+    TokKind.Where => {
+      return "where";
     },
     TokKind.As => {
       return "as";
@@ -512,6 +517,9 @@ pub fn is_kw(word: string) -> Option[TokKind] {
   }
   if word == "type" {
     return Option.Some(TokKind.TypeT);
+  }
+  if word == "where" {
+    return Option.Some(TokKind.Where);
   }
   if word == "if" {
     return Option.Some(TokKind.If);

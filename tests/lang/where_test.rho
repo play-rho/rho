@@ -1,0 +1,34 @@
+// spec: syntax §4.1 (A1) — the where clause + the trait-table
+// bounds split; both spellings are one seat
+struct Pair[K, V] {
+  k: K,
+  v: V,
+}
+impl[K: Eq, Hash, V] Eq for Pair[K, V] {
+  fn eq(self, other: Self) -> bool {
+    return self.k == other.k;
+  }
+}
+impl[K: Eq, Hash, V] Hash for Pair[K, V] {
+  fn hash(self) -> u64 {
+    return self.k.hash();
+  }
+}
+fn pick[T, U](p: Pair[T, U], fallback: U) -> U where T: Eq, Hash {
+  if p.k == p.k {
+    return p.v;
+  }
+  return fallback;
+}
+fn same2[A: Eq, B](a: A, b1: B, b2: B) -> bool where B: Eq {
+  return a == a && b1 == b2;
+}
+fn main() -> i32 {
+  let p = Pair { k: 7, v: 100 };
+  let r = pick(p, 200);
+  let two: u32 = 2;
+  if same2(1, two, two) {
+    return r - 100;
+  }
+  return 1;
+}

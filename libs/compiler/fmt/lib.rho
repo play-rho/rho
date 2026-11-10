@@ -1575,6 +1575,32 @@ fn arm_body_is_stmt(b: Node) -> bool {
 // `bare`: inside an impl — the member prints without the owner
 // prefix (the impl carries the target; `fn T.m` there would
 // re-parse as a struct method and change the meaning)
+// A1: the where clause prints back in its authored seat (after the
+// return type, before the body) — same item/bound style as the
+// bracket (the fixpoint re-parses both forms)
+fn f_wheres(mut f: F, wh: Vec[GParam]) {
+  if wh.len() == 0 {
+    return;
+  }
+  put(mut f, " where ");
+  let mut i: usize = 0;
+  while i < wh.len() {
+    if i > 0 {
+      put(mut f, ", ");
+    }
+    put(mut f, wh.get(i).get().name);
+    put(mut f, ": ");
+    let mut b: usize = 0;
+    while b < wh.get(i).get().bounds.len() {
+      if b > 0 {
+        put(mut f, ", ");
+      }
+      put(mut f, wh.get(i).get().bounds.get(b).get());
+      b = b + 1;
+    }
+    i = i + 1;
+  }
+}
 fn f_fn_decl_bare(mut f: F, n: Node, depth: i32, bare: bool) {
   put_indent(mut f, depth);
   if n.is_pub {
@@ -1595,6 +1621,7 @@ fn f_fn_decl_bare(mut f: F, n: Node, depth: i32, bare: bool) {
     },
     Option.None => {},
   }
+  f_wheres(mut f, n.wheres);
   put(mut f, " {");
   on_line(mut f, span_line(f, n.span));
   put(mut f, "\n");

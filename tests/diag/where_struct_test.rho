@@ -1,0 +1,8 @@
+// spec: syntax §4.1 (A1) — the where clause seats on fndecl alone
+// expect: found 'where'
+struct S[T] where T: Eq {
+  x: T,
+}
+fn main() -> i32 {
+  return 0;
+}

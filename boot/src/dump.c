@@ -172,6 +172,10 @@ static void dump_node(Out *o, Node *n, int d) {
         dump_params(o, n->u.fn.params);
         o_str(o, ")");
         if (n->u.fn.ret) o_fmt(o, " -> %s", ty_fmt(n->u.fn.ret));
+        if (ALEN(n->u.fn.wheres)) {   // A1: the where seat rides the dump
+            o_str(o, " where ");
+            dump_gparams(o, n->u.fn.wheres);
+        }
         if (n->pub) o_str(o, " pub");
         o_str(o, "\n");
         if (n->u.fn.body) dump_node(o, n->u.fn.body, d + 1);

@@ -234,6 +234,10 @@ pub fn dump_node(n: Node, d: i32) -> string {
       },
       Option.None => {},
     }
+    // A1: the where seat rides the dump
+    if n.wheres.len() > 0 {
+      out = out + " where " + render_gparams(n.wheres);
+    }
     if n.is_pub {
       out = out + " pub";
     }

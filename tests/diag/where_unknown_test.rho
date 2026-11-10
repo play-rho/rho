@@ -1,0 +1,9 @@
+// spec: syntax §4.1 (A1) — a where item must name a generic
+// parameter of the same function
+// expect: the where clause names 'U', which is not a generic parameter of this function
+fn f[T](x: T) -> T where U: Eq {
+  return x;
+}
+fn main() -> i32 {
+  return 0;
+}

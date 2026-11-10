@@ -123,6 +123,9 @@ typedef struct {
     Sym name;            // SYM_NONE for closures
     Sym owner;           // `fn Owner.name`: the owner; SYM_NONE otherwise
     GParam *gparams;
+    GParam *wheres;      // A1 (0.4.0): the where clause's own seat —
+                         // sugar; the check pass folds it into gparams
+                         // after the trait-table split (syntax §4.1)
     Param *params;       // rho.h: name/ty/is_mut/variadic (bare self: ty NULL)
     Ty *ret;             // NULL = unit (the checker installs TY_UNIT)
     Node *body;          // ND_BLOCK

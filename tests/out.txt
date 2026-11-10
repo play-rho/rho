@@ -304,6 +304,8 @@ ok   file:tests/diag/weak_from_i32_test.rho
 ok   file:tests/diag/weak_none_no_want_test.rho
 ok   file:tests/diag/weak_none_wrong_want_test.rho
 ok   file:tests/diag/weak_push_bare_test.rho
+ok   file:tests/diag/where_struct_test.rho
+ok   file:tests/diag/where_unknown_test.rho
 ok   file:tests/diag/while_cond_bool_test.rho
 ok   file:tests/eq/enum_impl_test.rho
 ok   file:tests/eq/enum_str_payload_test.rho
@@ -466,6 +468,7 @@ ok   file:tests/lang/weak_overwrite_test.rho
 ok   file:tests/lang/weak_peek_own_test.rho
 ok   file:tests/lang/weak_pin_test.rho
 ok   file:tests/lang/weak_read_arm_test.rho
+ok   file:tests/lang/where_test.rho
 ok   file:tests/lang/wide_enum_row_test.rho
 ok   file:tests/modsys/altty_test.rho
 ok   file:tests/modsys/candset_test.rho
@@ -553,4 +556,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-555/555 passed
+558/558 passed
