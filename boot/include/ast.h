@@ -243,6 +243,7 @@ typedef struct {
     Node *pat;           // A3: the for-head pattern (NULL = the plain
                          // var form, unchanged); expands at the desugar
                          // into per-binder field-read lets
+    bool closed;         // A5: the range `lo..=hi` (the guard <=)
 } ForNode;
 
 typedef struct {

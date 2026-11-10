@@ -622,9 +622,12 @@ void desugar_for(Node *n, bool iter_mode, Ty *lo_ann, Ty *hi_ann) {
     Node *wh;
     if (n->u.for_.hi) {
         // range: let lo = a; let hi = b; let mut i = lo;
-        //        [label:] while i < hi { body }
-        wh = mk_while(n->u.for_.label, mk_bin(mk_path(i_n), OP_LT,
-                                              mk_path(hi_n)), vb);
+        //        [label:] while i < hi { body } — the closed form
+        //        `lo..=hi` (A5) guards with <=
+        wh = mk_while(n->u.for_.label,
+                      mk_bin(mk_path(i_n),
+                             n->u.for_.closed ? OP_LE : OP_LT,
+                             mk_path(hi_n)), vb);
     } else {
         // slice: let s = seq; let n = len(s); let mut i = 0;
         //        [label:] while i < n { body }

@@ -189,7 +189,10 @@ fn parse_postfix(mut p: P, e: Node) -> Result[Node, string] {
     if p_at(p, TokKind.LBrack) {
       p.pos = p.pos + 1;
       let mut n = node(NodeKind.Index, cur.span);
-      if p_at(p, TokKind.DotDot) {
+      if p_at(p, TokKind.DotDot) || p_at(p, TokKind.DotDotEq) {
+        // A5: the closed form desugars to hi+1 (§20's literal laws
+        // and the wrap law ride)
+        let closed = p_at(p, TokKind.DotDotEq);
         p.pos = p.pos + 1;
         n.kind = NodeKind.Slice;
         n.lhs = Option.Some(cur);
@@ -204,6 +207,9 @@ fn parse_postfix(mut p: P, e: Node) -> Result[Node, string] {
             },
           });
           p.no_struct_lit = save;
+          if closed {
+            n.hi = Option.Some(mk_closed_inc(n.hi.get()));
+          }
         }
       } else {
         let save = p.no_struct_lit;
@@ -216,7 +222,9 @@ fn parse_postfix(mut p: P, e: Node) -> Result[Node, string] {
           },
         };
         p.no_struct_lit = save;
-        if p_at(p, TokKind.DotDot) {
+        if p_at(p, TokKind.DotDot) || p_at(p, TokKind.DotDotEq) {
+          // A5: the closed form desugars to hi+1
+          let closed2 = p_at(p, TokKind.DotDotEq);
           p.pos = p.pos + 1;
           n.kind = NodeKind.Slice;
           n.lhs = Option.Some(cur);
@@ -232,6 +240,9 @@ fn parse_postfix(mut p: P, e: Node) -> Result[Node, string] {
               },
             });
             p.no_struct_lit = s2;
+            if closed2 {
+              n.hi = Option.Some(mk_closed_inc(n.hi.get()));
+            }
           }
         } else {
           n.lhs = Option.Some(cur);
@@ -1210,6 +1221,18 @@ fn parse_arm_stmt(mut p: P) -> Result[Node, string] {
 // `..` exists only here outside brackets, so the sequence was
 // impossible before the addition (A1-clean). Range mode keeps
 // both bounds in init/hi; slice mode iterates init's elements.
+// A5: the closed slice's hi+1 node (the +1 literal rides §20's
+// usize suffix — the slice's index currency)
+fn mk_closed_inc(hi: Node) -> Node {
+  let mut one = node(NodeKind.Int, hi.span);
+  one.ival = 1;
+  one.name = "usize";
+  let mut inc = node(NodeKind.Binary, hi.span);
+  inc.lhs = Option.Some(hi);
+  inc.op = "+";
+  inc.rhs = Option.Some(one);
+  return inc;
+}
 // A3: the for-head irrefutability walk — binders, '_', tuples,
 // and struct patterns (the colon form; the bare-brace shorthand is
 // the variant pattern and refuses). Purely syntactic, so the for
@@ -1290,7 +1313,10 @@ fn parse_for(mut p: P, label: string) -> Result[Node, string] {
     },
   };
   n.init = Option.Some(it);
-  if p_at(p, TokKind.DotDot) {
+  if p_at(p, TokKind.DotDot) || p_at(p, TokKind.DotDotEq) {
+    // A5: the closed range lo..=hi — the guard rides the desugar
+    // as <= (boot's ForNode.closed)
+    n.closed = p_at(p, TokKind.DotDotEq);
     p.pos = p.pos + 1;
     let hi = match parse_cond(mut p) {
       Result.Ok(e) => e,
@@ -1663,13 +1689,64 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
           return Result.Err(e);
         },
       });
-      if p_eat(mut p, TokKind.If) {
-        arm.guard = Option.Some(match parse_expr(mut p) {
+      // A5: the literal range pattern `lo..=hi` desugars at parse
+      // to a fresh binder plus the guard `lo <= v && v <= hi` —
+      // the arm machinery unchanged (boot's twin, one shape)
+      if p_at(p, TokKind.DotDotEq) {
+        let pl = arm.lhs.get();
+        if pl.kind != NodeKind.PatLit {
+          return Result.Err("a range pattern's bounds are literals (lo..=hi)");
+        }
+        let rsp = p_span(p).off;
+        let lo_e = pl.expr1.get();
+        p.pos = p.pos + 1;
+        let hi_e = match parse_expr(mut p) {
           Result.Ok(e) => e,
           Result.Err(e) => {
             return Result.Err(e);
           },
-        });
+        };
+        let rv = "__rng" + format("{}", rsp);
+        let mut bind = node(NodeKind.PatBind, pl.span);
+        bind.name = rv;
+        arm.lhs = Option.Some(bind);
+        let mut v = node(NodeKind.Path, pl.span);
+        v.segs.push(rv);
+        let mut g1 = node(NodeKind.Binary, pl.span);
+        g1.lhs = Option.Some(lo_e);
+        g1.op = "<=";
+        g1.rhs = Option.Some(v);
+        let mut v2 = node(NodeKind.Path, pl.span);
+        v2.segs.push(rv);
+        let mut g2 = node(NodeKind.Binary, pl.span);
+        g2.lhs = Option.Some(v2);
+        g2.op = "<=";
+        g2.rhs = Option.Some(hi_e);
+        let mut gand = node(NodeKind.Binary, pl.span);
+        gand.lhs = Option.Some(g1);
+        gand.op = "&&";
+        gand.rhs = Option.Some(g2);
+        arm.guard = Option.Some(gand);
+      }
+      if p_eat(mut p, TokKind.If) {
+        let ig = match parse_expr(mut p) {
+          Result.Ok(e) => e,
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
+        };
+        match arm.guard {
+          Option.Some(rg) => {
+            let mut both = node(NodeKind.Binary, ig.span);
+            both.lhs = Option.Some(rg);
+            both.op = "&&";
+            both.rhs = Option.Some(ig);
+            arm.guard = Option.Some(both);
+          },
+          Option.None => {
+            arm.guard = Option.Some(ig);
+          },
+        }
       }
       match p_expect(mut p, TokKind.FatArrow, "'=>' in match arm") {
         Result.Ok(_) => {},

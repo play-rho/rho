@@ -55,6 +55,7 @@ typedef enum {
     // punctuation and operators
     T_LP, T_RP, T_LBRACE, T_RBRACE, T_LBRACK, T_RBRACK,
     T_COMMA, T_SEMI, T_COLON, T_DOT, T_DOTDOT, T_ELLIPSIS,
+    T_DOTDOTEQ,  // A5 (0.4.0): the closed range — a..=b
     T_ARROW, T_FATARROW,
     T_PLUS, T_MINUS, T_STAR, T_SLASH, T_PERCENT,
     T_AMP, T_PIPE, T_CARET, T_TILDE, T_BANG,

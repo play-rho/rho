@@ -21,7 +21,7 @@ static const char *const TOKEN_NAMES[] = {
     "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize",
     "f32", "f64", "bool", "string",
     "(", ")", "{", "}", "[", "]",
-    ",", ";", ":", ".", "..", "...",
+    ",", ";", ":", ".", "..", "...", "..=",
     "->", "=>",
     "+", "-", "*", "/", "%",
     "&", "|", "^", "~", "!",
@@ -521,7 +521,7 @@ static void lex_string(Lx *lx) {
 
 // ---- operators -------------------------------------------------------------
 
-static const char *const OPS3[] = { "<<=", ">>=", "..." };
+static const char *const OPS3[] = { "<<=", ">>=", "...", "..=" };
 static const char *const OPS2[] = {
     "..", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||",
     "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "->", "=>",
@@ -543,7 +543,8 @@ static bool lex_op(Lx *lx) {
         if (memcmp(lx->src + lx->pos, OPS3[i], 3) == 0) {
             usize start = lx->pos;
             adv(lx); adv(lx); adv(lx);
-            TokenKind k = i == 0 ? T_SHLEQ : i == 1 ? T_SHREQ : T_ELLIPSIS;
+            TokenKind k = i == 0 ? T_SHLEQ : i == 1 ? T_SHREQ
+                           : i == 2 ? T_ELLIPSIS : T_DOTDOTEQ;
             push_tok(lx, k, start);
             return true;
         }

@@ -870,7 +870,10 @@ static Node *p_for(P *p, Sym label) {
     bool save = p->no_struct_lit;
     p->no_struct_lit = true;
     n->u.for_.iter = parse_expr(p);
-    if (p_at(p, T_DOTDOT)) {
+    if (p_at(p, T_DOTDOT) || p_at(p, T_DOTDOTEQ)) {
+        // A5: the closed range `lo..=hi` — the guard rides the
+        // desugar as <=
+        n->u.for_.closed = p_kind(p) == T_DOTDOTEQ;
         p->pos++;
         n->u.for_.hi = parse_expr(p);
     }
@@ -1073,7 +1076,54 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
         while (!p_at(p, T_RBRACE) && !p_at(p, T_EOF)) {
             Node *arm = p_new(p, ND_ARM);
             arm->u.arm.pat = parse_or_pattern(p);
-            if (p_eat(p, T_IF)) arm->u.arm.guard = parse_expr(p);
+            // A5: the literal range pattern `lo..=hi` desugars at
+            // parse to a fresh binder plus the guard
+            // `lo <= v && v <= hi` — the arm machinery unchanged
+            if (p_at(p, T_DOTDOTEQ)) {
+                if (!arm->u.arm.pat
+                    || arm->u.arm.pat->kind != ND_PAT_LIT) {
+                    p_err(p, "a range pattern's bounds are literals "
+                         "(lo..=hi)");
+                    return NULL;
+                }
+                Span rsp = p_cur(p)->span;   // the '..=' token —
+                                           // identical on both roads
+                Node *lo_e = arm->u.arm.pat->u.expr1;
+                p->pos++;   // '..='
+                Node *hi_e = parse_expr(p);
+                if (!hi_e) return NULL;
+                char nb[32];
+                snprintf(nb, sizeof nb, "__rng%u", rsp.off);
+                Sym rv = intern(nb);
+                Node *bind = p_new(p, ND_PAT_BIND);
+                bind->u.name = rv;
+                arm->u.arm.pat = bind;
+                Node *v = p_new(p, ND_PATH);
+                APUSH(v->u.path.segs, rv);
+                Node *g1 = p_new(p, ND_BINARY);
+                g1->u.binary.l = lo_e;
+                g1->u.binary.op = OP_LE;
+                g1->u.binary.r = v;
+                Node *g2 = p_new(p, ND_BINARY);
+                g2->u.binary.l = v;
+                g2->u.binary.op = OP_LE;
+                g2->u.binary.r = hi_e;
+                Node *gand = p_new(p, ND_BINARY);
+                gand->u.binary.l = g1;
+                gand->u.binary.op = OP_AND;
+                gand->u.binary.r = g2;
+                arm->u.arm.guard = gand;
+            }
+            if (p_eat(p, T_IF)) {
+                Node *ig = parse_expr(p);
+                if (arm->u.arm.guard) {
+                    Node *both = p_new(p, ND_BINARY);
+                    both->u.binary.l = arm->u.arm.guard;
+                    both->u.binary.op = OP_AND;
+                    both->u.binary.r = ig;
+                    arm->u.arm.guard = both;
+                } else arm->u.arm.guard = ig;
+            }
             p_expect(p, T_FATARROW, "'=>' in match arm");
             if (p_at(p, T_LBRACE)) arm->u.arm.body = parse_block(p);
             else if (p_at(p, T_RETURN) || p_at(p, T_DEFER)

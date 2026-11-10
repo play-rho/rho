@@ -74,6 +74,7 @@ pub enum TokKind {
   Colon,
   Dot,
   DotDot,
+  DotDotEq,
   Ellipsis,
   Arrow,
   FatArrow,
@@ -344,6 +345,9 @@ pub fn tok_name(k: TokKind) -> string {
     },
     TokKind.DotDot => {
       return "..";
+    },
+    TokKind.DotDotEq => {
+      return "..=";
     },
     TokKind.Ellipsis => {
       return "...";
@@ -699,6 +703,9 @@ fn punct_kind(src: string, at: i32) -> Option[Punct] {
     if b && src[(at + 1) as usize] == 46 {
       if c2 && src[(at + 2) as usize] == 46 {
         return Option.Some(punct(TokKind.Ellipsis, 3));
+      }
+      if c2 && src[(at + 2) as usize] == 61 {
+        return Option.Some(punct(TokKind.DotDotEq, 3));
       }
       return Option.Some(punct(TokKind.DotDot, 2));
     }

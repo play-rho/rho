@@ -769,7 +769,13 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
       },
       Option.None => {},
     }
-    let wh = mk_while_1(label, mk_bin_1(mk_path_1(i_n), "<", mk_path_1(hi_n)), vb);
+    // A5: the closed range guards with <=
+    let cmp = if s.closed {
+      "<="
+    } else {
+      "<"
+    };
+    let wh = mk_while_1(label, mk_bin_1(mk_path_1(i_n), cmp, mk_path_1(hi_n)), vb);
     // rewrite in place: the enclosing stmts array keeps this node;
     // downstream sees only the desugared block
     if range_mode {

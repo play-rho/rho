@@ -238,7 +238,7 @@ hold.
       281/281, astparity 286/286, typarity 206/206; suite 572/572;
       selftest 2321/0; fmt fixpoint; wasmtime green; both canaries
       byte-stable.
-- [ ] **A5 (0.4.0) — THE CLOSED RANGE `a..=b`**: ranges exist only
+- [x] **A5 (0.4.0) — THE CLOSED RANGE `a..=b`**: ranges exist only
       in `for` heads and slice bounds today, half-open, and the
       pattern range does not exist. THE LAW: `a..=b` is the
       closed form, EXPRESSION and PATTERN in one cut, so the
@@ -248,6 +248,27 @@ hold.
       Acceptance: for-range and match-arm fixtures; diag for the
       negated-unsigned edge; the bare-literal usize default's
       pins extended. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      LANDED WHOLE: the `..=` token (both lexers, both name maps);
+      the for-head closed guard (<=); the slice bound desugaring
+      at parse to hi+1 (the +1 literal rides §20's usize suffix —
+      the index currency; the wrap law rides); the match-arm
+      literal-range pattern desugaring to a fresh span-derived
+      binder plus the guard lo <= v && v <= hi (an explicit arm
+      guard ANDs with the range's). THE WIDEN LAW RIDES: no
+      literal adoption at the pattern's comparisons — a u32
+      scrutinee with bare i32-default literals refuses with the
+      standing text (pinned by tests/diag/range_unsigned). THE
+      FLIGHT'S FINDS, healed in the landing: the fresh binder's
+      name first derived from the PAT_LIT span — stamped one
+      token apart on the two roads (astparity caught it; the name
+      now derives from the '..=' token, identical by
+      construction), and self's synthesized +1 first rode the
+      string seat — the dump said `int 1` where boot said
+      `int 1 usize` (the suffix lives in self's name seat).
+      Witnesses: lang/range_closed (all three forms) + the
+      unsigned diag pin; tokparity 282/282, astparity 287/287,
+      typarity 207/207; suite 574/574; selftest 2321/0; fmt
+      fixpoint; wasmtime green; both canaries byte-stable.
 - [x] **A6 (0.4.0) — `type Alias = T;`**: the one missing naming
       form (a `use .. as` renames bindings, never types).
       Non-generic in this window; the generic alias is §9.2's

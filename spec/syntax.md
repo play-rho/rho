@@ -492,7 +492,9 @@ ret    := 'return' [expr] ';'
 defer  := 'defer' expr ';'
 while  := [ident ':'] 'while' expr block
 loop   := [ident ':'] 'loop' block
-for    := [ident ':'] 'for' forhead 'in' expr ['..' expr] block
+for    := [ident ':'] 'for' forhead 'in' expr ['..'|'..='] expr block
+                                          (A5: ..= is the closed
+                                          form — the guard <=)
 forhead := ident | pat                    (A3: the plain var, or any
                                           irrefutable pattern —
                                           tuples, struct patterns in
@@ -862,6 +864,13 @@ Registered with the 0.4.0 window (2026-11-10); the states:
   (parse-level desugar to match and loop+match; refutable
   patterns are legal in these heads and only there in statement
   position; §5's trio bullet carries the law)
+- **owned (A5, landed)** — the closed range `a..=b` (expression
+  and pattern in one cut: the for-head guard <=, the slice bound
+  desugaring to hi+1 with §20's usize-suffixed +1, and the
+  match-arm literal-range pattern desugaring to a fresh binder
+  plus the guard `lo <= v && v <= hi`; `a..b` stays half-open
+  forever; the widen law rides — no literal adoption at the
+  pattern's comparisons, pinned by diag)
 - **owned (A4, landed)** — struct-literal init shorthand
   (`Pt { x, y }` initializes from same-named locals; the desugar
   rides the value seat and fmt prints the shorthand exactly when

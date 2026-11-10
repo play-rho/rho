@@ -1,0 +1,10 @@
+// spec: syntax §20 (A5) — the closed range pattern rides the
+// widen law unchanged (no literal adoption at comparisons)
+// expect: widen explicitly with as
+fn bad(v: u32) -> i32 {
+  match v {
+    1..=5 => return 1,
+    _ => return 2,
+  }
+}
+fn main() -> i32 { return bad(3); }

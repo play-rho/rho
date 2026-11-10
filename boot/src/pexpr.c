@@ -144,7 +144,11 @@ static Node *parse_postfix(P *p, Node *e) {
             // index s[i] or slice s[a..b] with either end open
             p->pos++;
             Node *n;
-            if (p_at(p, T_DOTDOT)) {
+            if (p_at(p, T_DOTDOT) || p_at(p, T_DOTDOTEQ)) {
+                // A5: the closed form `s[a..=b]` desugars at parse
+                // to the half-open `s[a..b+1]` (§20's literal laws
+                // ride both bounds; the wrap law rides the +1)
+                bool closed = p_kind(p) == T_DOTDOTEQ;
                 p->pos++;
                 n = p_new(p, ND_SLICE);
                 n->span = e->span;
@@ -155,13 +159,26 @@ static Node *parse_postfix(P *p, Node *e) {
                     p->no_struct_lit = false;
                     n->u.range.hi = parse_expr(p);
                     p->no_struct_lit = save;
+                    if (closed) {
+                        Node *one = p_new(p, ND_INT);
+                        one->u.lit.ival = 1;
+                        one->u.lit.isuff = intern("usize");   // §20: the slice's index currency
+                        Node *inc = p_new(p, ND_BINARY);
+                        inc->u.binary.l = n->u.range.hi;
+                        inc->u.binary.op = OP_ADD;
+                        inc->u.binary.r = one;
+                        n->u.range.hi = inc;
+                    }
                 }
             } else {
                 bool save = p->no_struct_lit;
                 p->no_struct_lit = false;
                 Node *idx = parse_expr(p);
                 p->no_struct_lit = save;
-                if (p_at(p, T_DOTDOT)) {
+                if (p_at(p, T_DOTDOT) || p_at(p, T_DOTDOTEQ)) {
+                    // A5: the closed form desugars to hi+1 (§20's
+                    // literal laws and the wrap law ride)
+                    bool closed2 = p_kind(p) == T_DOTDOTEQ;
                     p->pos++;
                     n = p_new(p, ND_SLICE);
                     n->span = e->span;
@@ -172,6 +189,16 @@ static Node *parse_postfix(P *p, Node *e) {
                         p->no_struct_lit = false;
                         n->u.range.hi = parse_expr(p);
                         p->no_struct_lit = s2;
+                        if (closed2) {
+                            Node *one2 = p_new(p, ND_INT);
+                            one2->u.lit.ival = 1;
+                            one2->u.lit.isuff = intern("usize");   // §20
+                            Node *inc2 = p_new(p, ND_BINARY);
+                            inc2->u.binary.l = n->u.range.hi;
+                            inc2->u.binary.op = OP_ADD;
+                            inc2->u.binary.r = one2;
+                            n->u.range.hi = inc2;
+                        }
                     }
                 } else {
                     n = p_new(p, ND_INDEX);
