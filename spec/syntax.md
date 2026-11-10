@@ -479,7 +479,11 @@ ret    := 'return' [expr] ';'
 defer  := 'defer' expr ';'
 while  := [ident ':'] 'while' expr block
 loop   := [ident ':'] 'loop' block
-for    := [ident ':'] 'for' ident 'in' expr ['..' expr] block
+for    := [ident ':'] 'for' forhead 'in' expr ['..' expr] block
+forhead := ident | pat                    (A3: the plain var, or any
+                                          irrefutable pattern —
+                                          tuples, struct patterns in
+                                          the colon form)
 become := 'become' expr ';'
 ```
 
@@ -488,6 +492,18 @@ become := 'become' expr ';'
   (type-system §28-1's position law); `become f(args);` reuses
   the frame on self-recursion, refuses at emission cross-fn in
   this cut (the tail-call proposal follow-up).
+- **For-head patterns (A3, 0.4.0)**: `for (k, v) in pairs { .. }`
+  and `for Pt { x: px, y: py } in pts { .. }` — the head takes any
+  IRREFUTABLE pattern (binders, `_`, tuples, struct patterns in
+  the colon form; the bare-brace shorthand is the variant pattern
+  and refuses, one text on both compilers, at parse). The pattern
+  binds through the existing loop-var seat: the desugar binds a
+  synthetic (`__for<off>_pat`, span-derived, identical on both
+  compilers) and expands the pattern into per-binder field-read
+  lets — tuples through the positional projections, struct fields
+  through their names; plain lets and field reads only, zero new
+  pattern machinery downstream. The plain-ident head is unchanged
+  (R6's own pins).
 - **The refutable-consumption trio (A2, 0.4.0)**:
   `if let PAT = e { a } else { b }` desugars AT PARSE to
   `match e { PAT => a, _ => b }` (an absent else is an empty
@@ -833,8 +849,9 @@ Registered with the 0.4.0 window (2026-11-10); the states:
   (parse-level desugar to match and loop+match; refutable
   patterns are legal in these heads and only there in statement
   position; §5's trio bullet carries the law)
-- for-head patterns — A3 (`for (k, v) in ..` — any irrefutable
-  pattern where the single ident stands today)
+- **owned (A3, landed)** — for-head patterns (`for (k, v) in ..` —
+  any irrefutable pattern where the single ident stands today;
+  §5's for-head bullet carries the law)
 - struct-literal init shorthand — A4 (`Pt { x, y }` initializes
   from same-named locals; fmt prints the shorthand exactly when
   the spellings match)

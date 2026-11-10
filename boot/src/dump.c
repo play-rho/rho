@@ -362,8 +362,13 @@ static void dump_node(Out *o, Node *n, int d) {
         dump_node(o, n->u.loop_.body, d + 1);
         break;
     case ND_FOR:
-        o_fmt(o, "for%s %s\n", n->u.for_.label.id ? " label" : "",
-              sym_str(n->u.for_.var));
+        if (n->u.for_.pat) {   // A3: the head pattern rides the dump
+            o_fmt(o, "for%s\n", n->u.for_.label.id ? " label" : "");
+            dump_pat(o, n->u.for_.pat, d + 1);
+        } else {
+            o_fmt(o, "for%s %s\n", n->u.for_.label.id ? " label" : "",
+                  sym_str(n->u.for_.var));
+        }
         dump_node(o, n->u.for_.iter, d + 1);
         if (n->u.for_.hi) dump_node(o, n->u.for_.hi, d + 1);
         dump_node(o, n->u.for_.body, d + 1);

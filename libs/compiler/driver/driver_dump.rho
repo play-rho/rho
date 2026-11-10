@@ -632,10 +632,20 @@ pub fn dump_node(n: Node, d: i32) -> string {
     return out;
   }
   if k == NodeKind.For {
-    if n.label != "" {
-      out = out + "for label " + n.name + "\n";
+    // A3: the head pattern rides the dump
+    if n.fpat != Option.None {
+      if n.label != "" {
+        out = out + "for label\n";
+      } else {
+        out = out + "for\n";
+      }
+      out = out + dump_pat(n.fpat.get(), d + 1);
     } else {
-      out = out + "for " + n.name + "\n";
+      if n.label != "" {
+        out = out + "for label " + n.name + "\n";
+      } else {
+        out = out + "for " + n.name + "\n";
+      }
     }
     match n.init {
       Option.Some(e) => {

@@ -149,6 +149,7 @@ ok   file:tests/diag/for_range_mixed_test.rho
 ok   file:tests/diag/for_range_neg_unsigned_test.rho
 ok   file:tests/diag/for_range_not_int_test.rho
 ok   file:tests/diag/for_var_immutable_test.rho
+ok   file:tests/diag/forpat_variant_test.rho
 ok   file:tests/diag/generic_annotation_mismatch_test.rho
 ok   file:tests/diag/generic_slice_bound_test.rho
 ok   file:tests/diag/if_arms_unify_test.rho
@@ -374,6 +375,7 @@ ok   file:tests/lang/for_in_iterator_test.rho
 ok   file:tests/lang/for_range_adapt_test.rho
 ok   file:tests/lang/for_range_default_test.rho
 ok   file:tests/lang/for_test.rho
+ok   file:tests/lang/forpat_test.rho
 ok   file:tests/lang/generic_annotation_test.rho
 ok   file:tests/lang/generic_identity_edges_test.rho
 ok   file:tests/lang/generic_literal_identity_test.rho
@@ -564,4 +566,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-566/566 passed
+568/568 passed

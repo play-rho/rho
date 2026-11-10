@@ -193,7 +193,7 @@ hold.
       566/566; selftest 2321/0; fmt fixpoint (fmt answers with
       the match/loop forms, both roads identical); wasmtime
       green; both canaries byte-stable.
-- [ ] **A3 (0.4.0) — FOR-HEAD PATTERNS**: `for` takes exactly one
+- [x] **A3 (0.4.0) — FOR-HEAD PATTERNS**: `for` takes exactly one
       ident today (§5's own grammar line), so `for (k, v) in
       m.entries()` never parses and Map iteration stays a
       while-loop idiom. THE LAW: the for head takes any
@@ -201,6 +201,18 @@ hold.
       binds through the existing loop-var seat. Acceptance: F3's
       entries fixture rides it; `lang/forpat`; the snapshot law's
       pin unchanged. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      LANDED WHOLE: the head takes binders, `_`, tuples, and
+      struct patterns in the colon form (the bare-brace shorthand
+      is the variant pattern — refused at parse, one text both
+      roads); the desugar binds a span-derived synthetic
+      (`__for<off>_pat`) and expands the pattern into per-binder
+      field-read lets (tuples through the positional projections,
+      struct fields through their names) — plain lets and field
+      reads only, zero new pattern machinery, the plain-ident
+      head's own pins unchanged. Witnesses: lang/forpat + the
+      variant diag pin; tokparity 279/279, astparity 284/284,
+      typarity 204/204; suite 568/568; selftest 2321/0; fmt
+      fixpoint; wasmtime green on all three roads.
 - [ ] **A4 (0.4.0) — STRUCT-LITERAL INIT SHORTHAND**: the pattern
       side binds by name (`Pt { w, h }`) while the literal side
       demands `Pt { x: x }` — one form of elision, two answers.

@@ -76,6 +76,82 @@ use syms.CkForSeat;
 // (dedupe: a clone's re-walk re-desugars the same source For,
 // spans surviving the monomorphizing copy, and one seat serves
 // every clone of that source position)
+// ---- A3: the for-head pattern's binder lets (boot's for_pat_expand twin) ----
+// per-binder field reads off the loop var; tuples through .0/.1
+// (TupIx), struct patterns through their field names
+fn for_pat_src_copy(src: Node) -> Node {
+  if src.kind == NodeKind.Path {
+    return mk_path_1(src.segs.get(0).get());
+  }
+  if src.kind == NodeKind.TupIx {
+    let mut t = parse.node(NodeKind.TupIx, lex.span(0, 0));
+    match src.lhs {
+      Option.Some(r) => {
+        t.lhs = Option.Some(for_pat_src_copy(r));
+      },
+      Option.None => {},
+    }
+    t.ival = src.ival;
+    return t;
+  }
+  let mut f = parse.node(NodeKind.Field, lex.span(0, 0));
+  match src.lhs {
+    Option.Some(r) => {
+      f.lhs = Option.Some(for_pat_src_copy(r));
+    },
+    Option.None => {},
+  }
+  f.name = src.name;
+  return f;
+}
+fn for_pat_expand(pn: Node, src: Node) -> Vec[Node] {
+  let mut out: Vec[Node] = Vec.default();
+  if pn.kind == NodeKind.PatWild {
+    return out;
+  }
+  if pn.kind == NodeKind.PatBind {
+    let mut l = parse.node(NodeKind.Let, lex.span(0, 0));
+    l.name = pn.name;
+    l.is_mut = pn.is_mut;
+    l.init = Option.Some(for_pat_src_copy(src));
+    out.push(l);
+    return out;
+  }
+  if pn.kind == NodeKind.PatTuple {
+    let mut i: usize = 0;
+    while i < pn.pats.len() {
+      let mut f = parse.node(NodeKind.TupIx, lex.span(0, 0));
+      f.lhs = Option.Some(for_pat_src_copy(src));
+      f.ival = i as u64;
+      let sub = for_pat_expand(pn.pats.get(i).get(), f);
+      let mut q: usize = 0;
+      while q < sub.len() {
+        out.push(sub.get(q).get());
+        q = q + 1;
+      }
+      i = i + 1;
+    }
+    return out;
+  }
+  if pn.kind == NodeKind.PatStruct {
+    let mut i: usize = 0;
+    while i < pn.fpats.len() {
+      let mut f = parse.node(NodeKind.Field, lex.span(0, 0));
+      f.lhs = Option.Some(for_pat_src_copy(src));
+      f.name = pn.fnames.get(i).get();
+      let sub = for_pat_expand(pn.fpats.get(i).get(), f);
+      let mut q: usize = 0;
+      while q < sub.len() {
+        out.push(sub.get(q).get());
+        q = q + 1;
+      }
+      i = i + 1;
+    }
+    return out;
+  }
+  return out;
+}
+
 fn for_seat_push(mut ck: Ck, off: u32, mode: u8, lo_ann: Option[Ty], hi_ann: Option[Ty]) {
   let mut seen = false;
   {
@@ -394,6 +470,7 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
     ck.in_unsafe = save;
     return;
   }
+
   if k == NodeKind.For {
     // capture the mode + iter span before the rewrite drops them
     let range_mode = s.hi != Option.None;
@@ -543,6 +620,19 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
       let base = "__for" + format("{}", s.span.off as i64);
       let it_n = base + "_it";
       let mut ab = parse.node(NodeKind.Block, lex.span(0, 0));
+      // A3: a head pattern's binder lets ride FIRST in the arm
+      // (irrefutability refused at parse — both roads, one text)
+      match s.fpat {
+        Option.Some(fp) => {
+          let exp = for_pat_expand(fp, mk_path_1(s.name));
+          let mut q: usize = 0;
+          while q < exp.len() {
+            ab.stmts.push(exp.get(q).get());
+            q = q + 1;
+          }
+        },
+        Option.None => {},
+      }
       match s.body {
         Option.Some(ob) => {
           let mut k3: usize = 0;
@@ -636,6 +726,19 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
       mk_let_1(var_name, ix, false, Option.None)
     };
     vb.stmts.push(bind);
+    // A3: a head pattern's binder lets follow the loop var's own
+    // binding (irrefutability refused at parse)
+    match s.fpat {
+      Option.Some(fp) => {
+        let exp = for_pat_expand(fp, mk_path_1(var_name));
+        let mut q: usize = 0;
+        while q < exp.len() {
+          vb.stmts.push(exp.get(q).get());
+          q = q + 1;
+        }
+      },
+      Option.None => {},
+    }
     let mut inc = parse.node(NodeKind.Assign, lex.span(0, 0));
     inc.lhs = Option.Some(mk_path_1(i_n));
     inc.plain = true;

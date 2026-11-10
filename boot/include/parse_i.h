@@ -51,6 +51,7 @@ Node **parse_call_args(P *p, bool **arg_mut);   // after '(' consumed
 // pexpr.c
 Node *parse_expr(P *p);
 Node *parse_pattern(P *p);               // single alternative (no '|')
+bool pat_irrefutable(Node *p);           // A3: the for-head walk
 Node *parse_or_pattern(P *p);
 
 #endif // PARSE_I_H

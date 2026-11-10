@@ -1456,7 +1456,14 @@ fn f_stmt(mut f: F, n: Node, depth: i32) {
       put(mut f, ": ");
     }
     put(mut f, "for ");
-    put(mut f, n.name);
+    match n.fpat {
+      Option.Some(fp) => {
+        f_pat(mut f, fp);
+      },
+      Option.None => {
+        put(mut f, n.name);
+      },
+    }
     put(mut f, " in ");
     f_expr(mut f, opt_node(n.init), 1);
     match n.hi {

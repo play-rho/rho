@@ -405,6 +405,67 @@ static Node *mk_while(Sym label, Node *cond, Node *body) {
     return n;
 }
 
+// ---- A3: the for-head pattern --------------------------------------------------------
+//
+// The head pattern expands into per-binder field-read lets off the
+// loop var — binders and '_' (a '_' binds nothing), tuples through
+// .0/.1, struct patterns through their field names; nested shapes
+// recurse. Variants, literals, and or-patterns refuse (an
+// irrefutable head, one text both roads). Plain lets and field
+// reads only — zero new pattern machinery downstream.
+
+
+static Node *pat_src_copy(Node *src) {
+    if (src->kind == ND_PATH) return mk_path(src->u.path.segs[0]);
+    if (src->kind == ND_TUP_IX) {
+        Node *t = node_new(ND_TUP_IX, SPAN_NONE);
+        t->u.tup_ix.recv = pat_src_copy(src->u.tup_ix.recv);
+        t->u.tup_ix.idx = src->u.tup_ix.idx;
+        return t;
+    }
+    Node *f = node_new(ND_FIELD, SPAN_NONE);
+    f->u.field.recv = pat_src_copy(src->u.field.recv);
+    f->u.field.name = src->u.field.name;
+    return f;
+}
+
+static Node **for_pat_expand(Node *p, Node *src) {
+    Node **out = NULL;
+    switch (p->kind) {
+    case ND_PAT_WILD:
+        return out;
+    case ND_PAT_BIND: {
+        Node *l = mk_let(p->u.name, pat_src_copy(src), p->pmut, NULL);
+        APUSH(out, l);
+        return out;
+    }
+    case ND_PAT_TUPLE: {
+        for (usize i = 0; i < ALEN(p->u.elems); i++) {
+            // the tuple projection t.0/t.1 (ND_TUP_IX — the same
+            // node the postfix parser builds)
+            Node *f = node_new(ND_TUP_IX, SPAN_NONE);
+            f->u.tup_ix.recv = pat_src_copy(src);
+            f->u.tup_ix.idx = (u32)i;
+            Node **sub = for_pat_expand(p->u.elems[i], f);
+            for (usize q = 0; q < ALEN(sub); q++) APUSH(out, sub[q]);
+        }
+        return out;
+    }
+    case ND_PAT_STRUCT: {
+        for (usize i = 0; i < ALEN(p->u.pat_struct.fpats); i++) {
+            Node *f = node_new(ND_FIELD, SPAN_NONE);
+            f->u.field.recv = pat_src_copy(src);
+            f->u.field.name = p->u.pat_struct.fnames[i];
+            Node **sub = for_pat_expand(p->u.pat_struct.fpats[i], f);
+            for (usize q = 0; q < ALEN(sub); q++) APUSH(out, sub[q]);
+        }
+        return out;
+    }
+    default:
+        return out;
+    }
+}
+
 void desugar_for(Node *n, bool iter_mode, Ty *lo_ann, Ty *hi_ann);
 
 // CUT 11a: a bare integer literal range bound (or its negated form)
@@ -448,6 +509,14 @@ void desugar_for(Node *n, bool iter_mode, Ty *lo_ann, Ty *hi_ann) {
         Sym it_n = intern(nb);
 
         Node *ab = node_new(ND_BLOCK, SPAN_NONE);   // the Some arm
+        // A3: a head pattern's binder lets ride FIRST in the arm
+        // (irrefutability refused at parse — both roads, one text)
+        if (n->u.for_.pat) {
+            Node **exp = for_pat_expand(n->u.for_.pat,
+                                        mk_path(n->u.for_.var));
+            for (usize q = 0; q < ALEN(exp); q++)
+                APUSH(ab->u.block.stmts, exp[q]);
+        }
         Node *pv = node_new(ND_PAT_VARIANT, SPAN_NONE);
         Sym o_seg = intern("Option"), s_seg = intern("Some");
         APUSH(pv->u.pat_var.segs, o_seg);
@@ -515,6 +584,8 @@ void desugar_for(Node *n, bool iter_mode, Ty *lo_ann, Ty *hi_ann) {
     // skips the rest of the body (an end-placed increment would
     // spin forever on a continue)
     Node *vb = node_new(ND_BLOCK, SPAN_NONE);
+    // A3: a head pattern's binder lets follow the loop var's own
+    // binding (irrefutability refused at parse)
     Node *bind;
     if (n->u.for_.hi) {
         bind = mk_let(n->u.for_.var, mk_path(i_n), false, NULL);
@@ -528,6 +599,12 @@ void desugar_for(Node *n, bool iter_mode, Ty *lo_ann, Ty *hi_ann) {
         bind = mk_let(n->u.for_.var, ix, false, NULL);
     }
     APUSH(vb->u.block.stmts, bind);
+    if (n->u.for_.pat) {
+        Node **exp = for_pat_expand(n->u.for_.pat,
+                                    mk_path(n->u.for_.var));
+        for (usize q = 0; q < ALEN(exp); q++)
+            APUSH(vb->u.block.stmts, exp[q]);
+    }
     Node *inc = node_new(ND_ASSIGN, SPAN_NONE);
     inc->u.assign.lhs = mk_path(i_n);
     inc->u.assign.plain = true;

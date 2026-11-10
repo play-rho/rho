@@ -1,0 +1,8 @@
+// spec: syntax §5 (A3) — a for-head pattern is irrefutable
+// expect: a for-head pattern must be irrefutable
+fn main() -> i32 {
+  for Some(x) in [Option.Some(1)] {
+    return x;
+  }
+  return 0;
+}

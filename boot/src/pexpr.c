@@ -579,6 +579,28 @@ static Node *parse_primary(P *p) {
 //              in match arms); a bare '(' never starts anything
 //              else in pattern position (W.0.2.3b)
 
+// A3: the for-head irrefutability walk — binders, '_', tuples,
+// and struct patterns (the colon form; the bare-brace shorthand is
+// the variant pattern and refuses). Purely syntactic, so the for
+// head refuses at parse (both compilers, one text)
+bool pat_irrefutable(Node *p) {
+    switch (p->kind) {
+    case ND_PAT_WILD:
+    case ND_PAT_BIND:
+        return true;
+    case ND_PAT_TUPLE:
+        for (usize i = 0; i < ALEN(p->u.elems); i++)
+            if (!pat_irrefutable(p->u.elems[i])) return false;
+        return true;
+    case ND_PAT_STRUCT:
+        for (usize i = 0; i < ALEN(p->u.pat_struct.fpats); i++)
+            if (!pat_irrefutable(p->u.pat_struct.fpats[i])) return false;
+        return true;
+    default:
+        return false;
+    }
+}
+
 Node *parse_pattern(P *p) {
     switch (p_kind(p)) {
     case T_INT: case T_FLOAT: case T_TRUE: case T_FALSE: case T_STRING: {

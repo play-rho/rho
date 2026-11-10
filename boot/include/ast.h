@@ -236,9 +236,13 @@ typedef struct {
 typedef struct {
     Sym label;           // SYM_NONE when unlabeled
     Sym var;             // the loop variable (an immutable per-iter copy)
+                         // — with pat: the synthetic the pattern binds from
     Node *iter;          // range mode: the lo bound; slice mode: the sequence
     Node *hi;            // non-NULL = range mode (a..b)
     Node *body;
+    Node *pat;           // A3: the for-head pattern (NULL = the plain
+                         // var form, unchanged); expands at the desugar
+                         // into per-binder field-read lets
 } ForNode;
 
 typedef struct {

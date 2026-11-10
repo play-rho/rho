@@ -1193,19 +1193,77 @@ fn parse_arm_stmt(mut p: P) -> Result[Node, string] {
 // `..` exists only here outside brackets, so the sequence was
 // impossible before the addition (A1-clean). Range mode keeps
 // both bounds in init/hi; slice mode iterates init's elements.
+// A3: the for-head irrefutability walk — binders, '_', tuples,
+// and struct patterns (the colon form; the bare-brace shorthand is
+// the variant pattern and refuses). Purely syntactic, so the for
+// head refuses at parse (boot's pat_irrefutable twin, one text)
+fn pat_irrefutable(pn: Node) -> bool {
+  let k = pn.kind;
+  if k == NodeKind.PatWild || k == NodeKind.PatBind {
+    return true;
+  }
+  if k == NodeKind.PatTuple {
+    let mut i: usize = 0;
+    while i < pn.pats.len() {
+      if !pat_irrefutable(pn.pats.get(i).get()) {
+        return false;
+      }
+      i = i + 1;
+    }
+    return true;
+  }
+  if k == NodeKind.PatStruct {
+    let mut i: usize = 0;
+    while i < pn.fpats.len() {
+      if !pat_irrefutable(pn.fpats.get(i).get()) {
+        return false;
+      }
+      i = i + 1;
+    }
+    return true;
+  }
+  return false;
+}
 fn parse_for(mut p: P, label: string) -> Result[Node, string] {
   let mut n = node(NodeKind.For, p_span(p));
   n.label = label;
   p.pos = p.pos + 1;
-  if !p_at(p, TokKind.Ident) || p_text(p, 0) == "in" {
-    return Result.Err("expected a loop variable after 'for'");
+  // A3: a for-head pattern — any irrefutable shape (`(k, v)`,
+  // `Pt { x: px }`) binds through a synthetic loop var the
+  // desugar expands into per-binder field-read lets; the plain
+  // ident form is unchanged
+  let nk1 = p_kind_at(p, 1);
+  let pat_head = p_at(p, TokKind.LP)
+    || (p_at(p, TokKind.Ident)
+        && (nk1 as i32 == TokKind.LBrace as i32 || nk1 as i32 == TokKind.LP as i32));
+  if pat_head {
+    let sp = p_span(p);
+    let pat = match parse_pattern(mut p) {
+      Result.Ok(x) => x,
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    };
+    if !pat_irrefutable(pat) {
+      return Result.Err("a for-head pattern must be irrefutable (binders, '_', tuples, struct patterns in the colon form — never variants or literals)");
+    }
+    n.fpat = Option.Some(pat);
+    n.name = "__for" + format("{}", sp.off) + "_pat";
+    if !(p_at(p, TokKind.Ident) && p_text(p, 0) == "in") {
+      return Result.Err("expected 'in' after the for-head pattern");
+    }
+    p.pos = p.pos + 1;
+  } else {
+    if !p_at(p, TokKind.Ident) || p_text(p, 0) == "in" {
+      return Result.Err("expected a loop variable after 'for'");
+    }
+    n.name = p_text(p, 0);
+    p.pos = p.pos + 1;
+    if !(p_at(p, TokKind.Ident) && p_text(p, 0) == "in") {
+      return Result.Err("expected 'in' after the loop variable");
+    }
+    p.pos = p.pos + 1;
   }
-  n.name = p_text(p, 0);
-  p.pos = p.pos + 1;
-  if !(p_at(p, TokKind.Ident) && p_text(p, 0) == "in") {
-    return Result.Err("expected 'in' after the loop variable");
-  }
-  p.pos = p.pos + 1;
   let saved = p.no_struct_lit;
   p.no_struct_lit = true;
   let it = match parse_cond(mut p) {

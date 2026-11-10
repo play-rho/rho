@@ -986,7 +986,13 @@ static void f_stmt(F *f, Node *n, int depth) {
         // checker's desugared while. W.R14: braces always break.
         if (n->u.for_.label.id)
             f_fmt(f, "%s: ", sym_str(n->u.for_.label));
-        f_fmt(f, "for %s in ", sym_str(n->u.for_.var));
+        if (n->u.for_.pat) {   // A3: the head pattern prints back
+            f_str(f, "for ");
+            f_pat(f, n->u.for_.pat);
+            f_str(f, " in ");
+        } else {
+            f_fmt(f, "for %s in ", sym_str(n->u.for_.var));
+        }
         f_expr(f, n->u.for_.iter, 1);
         if (n->u.for_.hi) {
             f_str(f, "..");

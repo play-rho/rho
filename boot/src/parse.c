@@ -827,17 +827,46 @@ static Node *p_for(P *p, Sym label) {
     Node *n = p_new(p, ND_FOR);
     n->u.for_.label = label;
     p->pos++;   // T_FOR
-    if (!p_at(p, T_IDENT) || sym_eq((p->toks + p->pos)->ident, intern("in"))) {
-        p_err(p, "expected a loop variable after 'for'");
-        return NULL;
+    // A3: a for-head pattern — any irrefutable shape (`(k, v)`,
+    // `Pt { x, y }`) binds through a synthetic loop var the
+    // desugar expands into per-binder field-read lets; the plain
+    // ident form is unchanged (§5's own grammar line)
+    bool pat_head = p_at(p, T_LP)
+        || (p_at(p, T_IDENT)
+            && (p->toks[p->pos + 1].kind == T_LBRACE
+                || p->toks[p->pos + 1].kind == T_LP));
+    if (pat_head) {
+        Span sp = p_cur(p)->span;
+        n->u.for_.pat = parse_pattern(p);
+        if (!n->u.for_.pat) return NULL;
+        if (!pat_irrefutable(n->u.for_.pat)) {
+            p_err(p, "a for-head pattern must be irrefutable (binders, "
+                 "'_', tuples, struct patterns in the colon form — "
+                 "never variants or literals)");
+            return NULL;
+        }
+        char nb[32];
+        snprintf(nb, sizeof nb, "__for%u_pat", sp.off);
+        n->u.for_.var = intern(nb);
+        if (!(p_kind(p) == T_IDENT
+              && sym_eq((p->toks + p->pos)->ident, intern("in")))) {
+            p_err(p, "expected 'in' after the for-head pattern");
+            return NULL;
+        }
+        p->pos++;   // 'in'
+    } else {
+        if (!p_at(p, T_IDENT) || sym_eq((p->toks + p->pos)->ident, intern("in"))) {
+            p_err(p, "expected a loop variable after 'for'");
+            return NULL;
+        }
+        n->u.for_.var = (p->toks + p->pos++)->ident;
+        if (!(p_kind(p) == T_IDENT
+              && sym_eq((p->toks + p->pos)->ident, intern("in")))) {
+            p_err(p, "expected 'in' after the loop variable");
+            return NULL;
+        }
+        p->pos++;   // 'in'
     }
-    n->u.for_.var = (p->toks + p->pos++)->ident;
-    if (!(p_kind(p) == T_IDENT
-          && sym_eq((p->toks + p->pos)->ident, intern("in")))) {
-        p_err(p, "expected 'in' after the loop variable");
-        return NULL;
-    }
-    p->pos++;   // 'in'
     bool save = p->no_struct_lit;
     p->no_struct_lit = true;
     n->u.for_.iter = parse_expr(p);

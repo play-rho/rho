@@ -1,0 +1,20 @@
+// spec: syntax §5 (A3) — for-head patterns: tuple and struct forms
+struct Pt {
+  x: i32,
+  y: i32,
+}
+fn main() -> i32 {
+  let pts = [Pt { x: 1, y: 10 }, Pt { x: 2, y: 20 }];
+  let mut sum = 0;
+  for Pt { x: px, y: py } in pts {
+    sum = sum + px * 100 + py;
+  }
+  let pairs = [(1, 2), (3, 4)];
+  for (a, b) in pairs {
+    sum = sum + a * 10 + b;
+  }
+  for (a, _) in pairs {
+    sum = sum + a;
+  }
+  return sum - 380;
+}
