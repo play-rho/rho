@@ -716,6 +716,7 @@ Level 9 exactly: `(-x) as T`, but tighter than every binary operator.
 
 ```
 closure := 'fn' '(' params ')' ['->' type] block
+         | '|' params? '|' expr                      (A7, 0.4.0)
 ```
 
 Non-variadic functions and closures are first-class values of `fn`
@@ -726,6 +727,17 @@ Capturing is a retain: a closure value is a managed value
 (`spec.md` §1.1) — its capture environment holds the captured
 values and releases them at its death, so a captured binding
 stays alive as long as any copy of the closure lives.
+
+**The short closure (A7, 0.4.0)**: `|x, y| e` and `|| e` — one
+expression body, no annotations. The desugar is the closure
+expression verbatim with BARE parameters; the checker adopts the
+CONSUMER's fn type — the parameters and the return, installed in
+place so emit and every later reader see the adopted signature.
+Without a matching annotated want at the consumer the form
+refuses by name (both compilers, one text); a zero-argument
+short carries its own marker (a long `fn() { e }` is the
+unit-returning shape and never adopts). fmt prints the short
+form back; §6.4's capture laws ride unchanged.
 
 A closure may capture any binding: value locals by copy (a `mut`
 value capture is refused, below), and managed locals — struct
@@ -887,8 +899,9 @@ Registered with the 0.4.0 window (2026-11-10); the states:
 - **owned (A6, landed)** — `type Alias = T;` (non-generic; the
   generic alias is 9.2's reservation; §4.3's alias bullet carries
   the law)
-- short closures `|x| e` — A7 (one form, now or never — a later
-  arrival would split the ecosystem's style)
+- **owned (A7, landed)** — short closures `|x| e` (one form, now
+  or never — a later arrival would split the ecosystem's style;
+  §6.4's short-closure paragraph carries the law)
 - `trait Debug` and the `{:?}` directive — A8 (Show keeps `{}`;
   Option and Result print in the Debug lane alone)
 - `trait From[T]` and `trait Error: Debug`, with the `?` ring —

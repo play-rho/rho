@@ -365,6 +365,41 @@ static Node *parse_struct_lit(P *p) {
 
 static Node *parse_primary(P *p) {
     switch (p_kind(p)) {
+    case T_PIPE:
+    case T_PIPEPIPE: {
+        // A7 (0.4.0): the short closure — `|x, y| e` / `|| e`; the
+        // desugar is the closure expression with bare params (the
+        // checker adopts the consumer's fn type — params AND return;
+        // §6.4's capture laws ride unchanged). A paired '|' in
+        // expression head position parsed as nothing before (bit-or
+        // is binary) — A1-clean
+        bool zero = p_kind(p) == T_PIPEPIPE;
+        Node *n = p_new(p, ND_CLOSURE);
+        n->u.fn.short_closure = true;
+        p->pos++;
+        if (!zero) {
+            for (;;) {
+                bool m = p_eat(p, T_MUT);
+                Sym nm = p_expect_ident(p, "a closure parameter name");
+                if (nm.id == 0) return NULL;
+                Param pa;
+                memset(&pa, 0, sizeof pa);
+                pa.is_mut = m;
+                pa.name = nm;
+                APUSH(n->u.fn.params, pa);
+                if (!p_eat(p, T_COMMA)) break;
+                if (p_at(p, T_PIPE)) break;   // trailing comma legal
+            }
+            p_expect(p, T_PIPE, "'|' after the closure parameters");
+        }
+        Node *b = p_new(p, ND_BLOCK);
+        b->u.block.tail = parse_expr(p);
+        if (!b->u.block.tail) return NULL;
+        n->u.fn.body = b;
+        p_stamp_end(p, n);
+        return n;
+    }
+
     case T_INT: {
         Node *n = p_new(p, ND_INT);
         n->u.lit.ival = p_cur(p)->ival;

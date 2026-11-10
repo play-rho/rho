@@ -649,6 +649,26 @@ static void f_expr(F *f, Node *n, int parent_prec) {
         return;
     }
     case ND_CLOSURE: {
+        // A7: the short form prints back — `|x, y| e` (bare params
+        // and a single-tail body; the marker rides the node — a
+        // long `fn(..) { e }` keeps its own shape)
+        if (n->u.fn.short_closure) {
+            f_str(f, "|");
+            for (usize i = 0; i < ALEN(n->u.fn.params); i++) {
+                if (i) f_str(f, ", ");
+                if (n->u.fn.params[i].is_mut) f_str(f, "mut ");
+                f_str(f, sym_str(n->u.fn.params[i].name));
+            }
+            f_str(f, "| ");
+            if (n->u.fn.body && n->u.fn.body->u.block.tail)
+                f_expr(f, n->u.fn.body->u.block.tail, 0);
+            else {
+                Node *eb2 = n->u.fn.body;
+                if (eb2 && ALEN(eb2->u.block.stmts) == 0
+                    && !eb2->u.block.tail) f_str(f, "()");
+            }
+            return;
+        }
         f_str(f, "fn");
         f_params(f, n->u.fn.params);
         if (n->u.fn.ret) {

@@ -11,6 +11,7 @@ use pexpr_model.NodeKind;
 use pexpr_model.Node;
 use pexpr_model.P;
 use pexpr_model.Field;
+use pexpr_model.Param;
 use pexpr_model.is_expr;
 use pexpr_model.node;
 use pexpr_model.p_stamp_end;
@@ -458,6 +459,51 @@ fn parse_struct_lit(mut p: P) -> Result[Node, string] {
 }
 fn parse_primary(mut p: P) -> Result[Node, string] {
   let k = p_kind(p);
+  // A7 (0.4.0): the short closure — `|x, y| e` / `|| e`; the
+  // desugar is the closure expression with bare params (the
+  // checker adopts the consumer's fn type). A paired '|' in
+  // expression head position parsed as nothing before — A1-clean
+  if k as i32 == TokKind.Pipe as i32 || k as i32 == TokKind.PipePipe as i32 {
+    let zero = k as i32 == TokKind.PipePipe as i32;
+    let mut n = node(NodeKind.Closure, p_span(p));
+    n.short_closure = true;
+    p.pos = p.pos + 1;
+    if !zero {
+      loop {
+        let m = p_eat(mut p, TokKind.Mut);
+        let nm = match p_expect_ident(mut p, "a closure parameter name") {
+          Result.Ok(x) => x,
+          Result.Err(er) => {
+            return Result.Err(er);
+          },
+        };
+        n.params.push(Param { name: nm, ty: Option.None, is_mut: m, variadic: false });
+        if !p_eat(mut p, TokKind.Comma) {
+          break;
+        }
+        if p_at(p, TokKind.Pipe) {
+          break;
+        }
+      }
+      match p_expect(mut p, TokKind.Pipe, "'|' after the closure parameters") {
+        Result.Ok(_) => {},
+        Result.Err(er) => {
+          return Result.Err(er);
+        },
+      }
+    }
+    let body_e = match parse_expr(mut p) {
+      Result.Ok(e2) => e2,
+      Result.Err(er) => {
+        return Result.Err(er);
+      },
+    };
+    let mut b = node(NodeKind.Block, p_span(p));
+    b.tail = Option.Some(body_e);
+    n.body = Option.Some(b);
+    p_stamp_end(p, mut n);
+    return Result.Ok(n);
+  }
   if k as i32 == TokKind.Int as i32 {
     let t = p.toks.get(p.pos as usize).get();
     p.pos = p.pos + 1;

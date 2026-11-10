@@ -129,6 +129,10 @@ typedef struct {
     Param *params;       // rho.h: name/ty/is_mut/variadic (bare self: ty NULL)
     Ty *ret;             // NULL = unit (the checker installs TY_UNIT)
     Node *body;          // ND_BLOCK
+    bool short_closure;  // A7: `|x| e` — bare params adopt the
+                         // consumer's fn type (zero-arg shorts carry
+                         // the marker alone; a long `fn() { e }` is
+                         // the unit-returning shape, never adopting)
 } FnNode;
 
 typedef struct {

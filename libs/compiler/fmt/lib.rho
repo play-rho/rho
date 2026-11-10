@@ -1057,6 +1057,35 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
     return;
   }
   if k == NodeKind.Closure as i32 {
+    // A7: the short form prints back — `|x, y| e` (the marker
+    // rides the node; a long `fn(..) { e }` keeps its own shape)
+    if n.short_closure {
+      put(mut f, "|");
+      let mut i: usize = 0;
+      while i < n.params.len() {
+        if i > 0 {
+          put(mut f, ", ");
+        }
+        if n.params.get(i).get().is_mut {
+          put(mut f, "mut ");
+        }
+        put(mut f, n.params.get(i).get().name);
+        i = i + 1;
+      }
+      put(mut f, "| ");
+      match n.body {
+        Option.Some(b) => {
+          match b.tail {
+            Option.Some(t) => {
+              f_expr(mut f, t, 0);
+            },
+            Option.None => {},
+          }
+        },
+        Option.None => {},
+      }
+      return;
+    }
     put(mut f, "fn");
     f_params(mut f, n.params);
     match n.ret {

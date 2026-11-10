@@ -1,0 +1,11 @@
+// spec: syntax §6.4 (A7) — the short closure |x| e
+fn main() -> i32 {
+  let f: fn(i32) -> i32 = |x| x + 1;
+  let g: fn(i32, i32) -> i32 = |a, b| a * 10 + b;
+  let z: fn() -> i32 = || 7;
+  let m: fn(i32) -> i32 = |mut v| {
+    v = v + 1;
+    v
+  };
+  return f(1) + g(2, 3) + z() + m(4) - 37;
+}

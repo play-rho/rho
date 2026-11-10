@@ -1277,6 +1277,51 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
       cgi = cgi + 1;
     }
     let mut ps: Vec[Ty] = Vec.default();
+    // A7: the short closure — bare params adopt the consumer's fn
+    // type (params AND return; the param types install in place so
+    // emit and every later reader see the adopted signature).
+    // Without a matching want the form refuses by name (boot's
+    // text, one law)
+    let mut short_form = e.short_closure;
+    let mut sfi: usize = 0;
+    while sfi < e.params.len() {
+      if e.params.get(sfi).get().ty == Option.None {
+        short_form = true;
+      }
+      sfi = sfi + 1;
+    }
+    if short_form {
+      let mut adopted = false;
+      match want {
+        Option.Some(w) => {
+          match w {
+            Ty.Fn(wps, wret) => {
+              if len(wps) == e.params.len() {
+                let mut ai: usize = 0;
+                while ai < len(wps) {
+                  e.params.get(ai).get().ty = Option.Some(wps[ai]);
+                  ai = ai + 1;
+                }
+                ret_t = wret[0];
+                // install the ret too — the emitter's fn-table row
+                // reads the node (a NULL ret built a unit row while
+                // the call expected the value: stack underflow)
+                let mut e2 = e;
+                if e2.ret == Option.None {
+                  e2.ret = Option.Some(wret[0]);
+                }
+                adopted = true;
+              }
+            },
+            _ => {},
+          }
+        },
+        Option.None => {},
+      }
+      if !adopted {
+        bail(mut ck, "a short closure's parameters infer from the consumer — annotate the fn type at the consumer");
+      }
+    }
     for pr in e.params.items() {
       let mut pt = Ty.Err;
       match pr.ty {

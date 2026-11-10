@@ -1,0 +1,7 @@
+// spec: syntax §6.4 (A7) — a short closure's parameters infer
+// from the consumer
+// expect: a short closure's parameters infer from the consumer
+fn main() -> i32 {
+  let f = |x| x + 1;
+  return 0;
+}

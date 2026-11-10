@@ -1804,6 +1804,35 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
         frame.up = c->cur->locals;
         c->cur->locals = &frame;
         Ty **ps = NULL;
+        // A7: the short closure — bare params adopt the consumer's
+        // fn type (params AND return, installed in place so emit and
+        // every later reader see the adopted signature); without a
+        // matching want the form refuses by name
+        bool short_form = e->u.fn.short_closure;
+        for (usize i = 0; i < ALEN(e->u.fn.params); i++)
+            if (!e->u.fn.params[i].ty) short_form = true;
+        if (short_form) {
+            if (!want || want->kind != TY_FN
+                || ALEN(want->u.fn.params) != ALEN(e->u.fn.params)) {
+                diag_err(e->span, "a short closure's parameters infer "
+                         "from the consumer — annotate the fn type at "
+                         "the consumer");
+                c->ok = false;
+                for (usize i = 0; i < ALEN(e->u.fn.params); i++) {
+                    Ty *bad2 = ty_err();
+                    APUSH(ps, bad2);
+                }
+                Ty *bret = ty_unit();
+                ck_fn_body(c, e, ps, bret, e->u.fn.params, true);
+                c->cur->locals = frame.up;
+                return sem_set(e, ty_err())->ty;
+            }
+            for (usize i = 0; i < ALEN(e->u.fn.params); i++) {
+                e->u.fn.params[i].ty = want->u.fn.params[i];
+                e->u.fn.params[i].variadic = false;
+            }
+            if (!e->u.fn.ret) e->u.fn.ret = want->u.fn.ret;
+        }
         for (usize i = 0; i < ALEN(e->u.fn.params); i++) {
             Param *pa = &e->u.fn.params[i];
             if (!pa->ty) {

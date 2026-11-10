@@ -289,7 +289,7 @@ hold.
       280/280, astparity 285/285, typarity 205/205; suite 570/570;
       selftest 2321/0; fmt prints the authored form; wasmtime
       green; both canaries byte-stable.
-- [ ] **A7 (0.4.0) — SHORT CLOSURES `|x| e`**: added now or never
+- [x] **A7 (0.4.0) — SHORT CLOSURES `|x| e`**: added now or never
       — a later arrival splits the ecosystem between `fn(x)`
       and `|x|`, the double-style tail this register exists to
       cut. Lexically clean (paired `|` in expression head
@@ -299,6 +299,24 @@ hold.
       verbatim (§6.4's capture laws ride unchanged). Acceptance:
       lang + fmt + LSP hover fixtures; the F1 batteries' closure
       rows extended. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      LANDED WHOLE: `|x, y| e` / `|| e` — the desugar is the
+      closure expression with bare params; the checker adopts the
+      consumer's fn type (params AND return, installed in place —
+      a zero-arg short carries its own marker, a long `fn() { e }`
+      being the unit-returning shape that never adopts); without
+      a matching want the form refuses by name on both roads.
+      THE FLIGHT'S OWN FIND, healed in the landing: self first
+      adopted the params but not the RETURN — the emitter's
+      fn-table row read the NULL ret and built a unit row while
+      the call expected the value (a wasm stack underflow on the
+      first probe; the ret now installs through the node handle
+      like boot's). Witnesses: lang/closure_short (1-, 2-, and
+      0-arg shorts plus a mut-param short with a block body —
+      green on the interpreter, the self road, and wasmtime) +
+      the no-want diag pin; tokparity 283/283, astparity 288/288,
+      typarity 208/208; suite 578/578; selftest 2321/0; fmt
+      prints the short form back, fixpoint holding; both canaries
+      byte-stable.
 - [ ] **A8 (0.4.0) — `Debug` + `{:?}`**: the second printing
       trait: `trait Debug { fn debug(self) -> string }`, the `?`
       directive routes through it, Option/Result debug slotwise
