@@ -46,16 +46,25 @@ dead-conditioned it left the whole suite green).
 
 ## Verbs
 
+**The CLI contract (F5, W.0.4.0f)**: `--help`/`--version` answer on
+every face (`rho`, `rho-pkg`, `rho pkg`, `rho-self`); `run --`
+pins the interpreted program's argv; `fmt -w`/`--check` are the
+in-place and CI seats; `-O` is the pinned wasm-opt stage;
+`--target` is the ONE dispatch — the native targets delegate to
+the self compiler's lane (`rho-self` stays the internal channel).
+
 ```bash
 ./build/rho build <file.rho> -o out.wasm [--set name=value] [-g] [--emit-wat]
                  [--export f]… [--no-entry] [--initial-memory P]
-                 [--import-memory] [--import-module M]
-./build/rho run   <file.rho> [--set name=value] [--no-warn]
+                 [--import-memory] [--import-module M] [-O]
+                 [--target=T]   # T: wasm32-wasi | wasm32-wasi-threads
+                                #    | native-amd64 | native-arm64 | native-mac-arm64
+./build/rho run   <file.rho> [--set name=value] [--no-warn] [-- arg…]
 ./build/rho check <file.rho> [--set name=value] [--dump-ast] [--dump-tokens] [--dump-types]
-./build/rho fmt   <file.rho>
+./build/rho fmt   <file.rho> [-w | --check | -o out.rho]
 ./build/rho test  <path>… [filter] [--timing]
 ./build/rho pkg   init|add|install|lock|vendor|build      # also: build/rho-pkg
-./build/rho --selftest
+./build/rho --selftest | --help | --version
 ```
 
 `build` writes the wasm binary directly (boot's own serializer);

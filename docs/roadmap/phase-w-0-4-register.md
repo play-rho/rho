@@ -860,17 +860,35 @@ hold.
       receiver's); suites 603/603; selftest 2321/0; parity legs
       green with the fixtures counted (tok 293/293, ast 298/298,
       typ 214/214); both canaries byte-identical.
-- [ ] **F5 (0.4.0) — THE CLI CONTRACT**: `--help`/`--version` on
-      every face, `rho run x.rho -- args` (the interpreter's
-      host-args seat; the wasm and native roads already answer),
-      `rho fmt -w/--check`, an `-O` stage (the pinned wasm-opt
-      seat, G1's own lever — determinism-safe under the pinned
-      version + flags law), `rho build --target` as the ONE
-      dispatch — `rho-self` stays the internal channel it
-      already is, and the documentation teaches one entry.
-      Acceptance: CLI golden rows; development.md's verb table
-      rewritten in the same commit; W.0.4.0f's docs leg wired
-      into `tools/gate.sh`.
+- [x] **F5 (0.4.0) — THE CLI CONTRACT**: LANDED WHOLE
+      (2026-11-11): `--help`/`--version` answer on EVERY face
+      (rho with -h/-V aliases, the rho-pkg alias BEFORE its argv
+      rewrite, the pkg seat, and the rho-self wrapper — the
+      version const is the register's own line, 0.4.0-dev until
+      the tag); `rho run x.rho -- args` pins the interpreted
+      program's argv through a driver→host channel (argv[0] the
+      program's own path, the external runtimes' convention; the
+      DEFAULT stays the deterministic empty shim — the user pins
+      these, so the never-pin law holds), witnessed live:
+      native114's row answers n=3 last=beta under `-- alpha
+      beta`; `rho fmt -w/--check` are the in-place and CI seats
+      (the fixpoint verified before either, the refusal names
+      the fix command); `-O` is G1's pinned wasm-opt stage —
+      version AND flags fixed (wasm-opt version 125, -O3
+      --enable-multivalue), a mismatched or missing tool refuses
+      BY NAME, and the measured lever on the canary is 17,475 →
+      5,324 bytes (−69%, wasm-validate clean); `rho build
+      --target` is the ONE dispatch — the three native names
+      parse at the flag and DELEGATE to the self compiler's lane
+      (the request under the mkdir lock, the artifact moved to
+      -o), proven live: a native-mac-arm64 build through the
+      verb produced the 49KB Mach-O artifact at the named path.
+      Acceptance: CLI golden rows — tools/cli_golden.sh, gate
+      leg 2j, 13 rows byte-compared (the faces, fmt's seats, the
+      pinned-argv row, the refusal texts); development.md's verb
+      table rewritten in the same commit (the contract's law
+      said out loud at the top); selftest's target-flag pin
+      re-pinned to the five-name refusal.
 - [ ] **F6 (0.4.0) — THE LSP SEATS**: references/rename/
       documentSymbol over the green-check binding walk
       (definition's own machinery); rename refuses cross-package

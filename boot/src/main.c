@@ -9,6 +9,11 @@
 static const char *const VERBS[] = { "build", "run", "check", "fmt", "test",
                                      "pkg", "lsp" };
 
+// F5 (W.0.4.0f): the version every face prints — the register's
+// own line (0.4.0-dev until the tag cuts, the tag's own commit
+// flips it)
+static const char RHO_VERSION[] = "0.4.0-dev";
+
 // set when the entry came through `rho pkg build`: the build runs the
 // lock discipline check before compiling (Phase P)
 static bool pkg_build_mode;
@@ -29,6 +34,8 @@ static void usage_line(void) {
     diag_say("  rho pkg   init|add|install|lock|vendor|build ...");
     diag_say("  rho lsp   (stdio JSON-RPC — editor integration)");
     diag_say("  rho --selftest");
+    diag_say("  rho --help | --version");
+    diag_say("faces: rho | rho-pkg (the pkg alias) | rho-self (the internal channel)");
 }
 
 static int refuse0(const char *msg) {
@@ -49,6 +56,18 @@ int cli_run(int argc, char **argv) {
         if (argc != 2) return refuse0("--selftest takes no arguments");
         return selftest_main();
     }
+    // F5: --help/--version answer on EVERY face (the verb table
+    // above IS the help; --version the register's own line)
+    if (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0) {
+        if (argc != 2) return refuse0("--help takes no arguments");
+        usage_line();
+        return 0;
+    }
+    if (strcmp(argv[1], "--version") == 0 || strcmp(argv[1], "-V") == 0) {
+        if (argc != 2) return refuse0("--version takes no arguments");
+        diag_say("rho %s", RHO_VERSION);
+        return 0;
+    }
 
     const char *verb = argv[1];
     if (!known_verb(verb)) return refuse1("unknown verb '%s'", verb);
@@ -56,6 +75,19 @@ int cli_run(int argc, char **argv) {
     // rho pkg: sub-verb dispatch. `pkg build` re-enters the normal
     // build parse below under the lock discipline flag.
     if (strcmp(verb, "pkg") == 0) {
+        // F5: the face flags answer at the pkg seat too
+        if (argc >= 3 && (strcmp(argv[2], "--help") == 0
+                          || strcmp(argv[2], "-h") == 0)) {
+            if (argc != 3) return refuse0("--help takes no arguments");
+            usage_line();
+            return 0;
+        }
+        if (argc >= 3 && (strcmp(argv[2], "--version") == 0
+                          || strcmp(argv[2], "-V") == 0)) {
+            if (argc != 3) return refuse0("--version takes no arguments");
+            diag_say("rho %s", RHO_VERSION);
+            return 0;
+        }
         if (argc < 3) return refuse0("pkg needs a sub-verb: init | add | install | lock | vendor | build");
         if (strcmp(argv[2], "build") != 0) return pkg_cli(argv[2], argc - 3, argv + 3);
         pkg_build_mode = true;
@@ -68,8 +100,19 @@ int cli_run(int argc, char **argv) {
     memset(&c, 0, sizeof c);
     c.verb = verb;
 
+    // F5: `rho run x.rho -- args...` — everything past the bare
+    // `--` is the INTERPRETED program's argv (never interpreter
+    // flags; the same law the external runtimes ride)
     for (int i = 2; i < argc; i++) {
         const char *a = argv[i];
+        if (strcmp(a, "--") == 0) {
+            if (strcmp(verb, "run") != 0)
+                return refuse1("'--' separates a run's program arguments, "
+                               "not a '%s' flag", verb);
+            c.run_args = (const char **)(argv + i + 1);
+            c.nrun_args = (usize)(argc - i - 1);
+            break;
+        }
         if (strcmp(a, "-o") == 0) {
             if (i + 1 >= argc) return refuse0("flag '-o' expects a path");
             if (strcmp(verb, "build") != 0 && strcmp(verb, "fmt") != 0)
@@ -136,18 +179,45 @@ int cli_run(int argc, char **argv) {
             const char *e = argv[++i];
             APUSH(c.exports, e);
         } else if (strncmp(a, "--target=", 9) == 0) {
-            // W.0.2.3h h4 (D19): the target profile is a BUILD-TIME
-            // fact, never probed — boot seats the two wasm profiles
-            // (the native targets ride the self compiler's lane)
+            // W.0.2.3h h4 (D19) + F5: the target profile is a
+            // BUILD-TIME fact, never probed — boot seats the wasm
+            // profiles; the native targets DELEGATE to the self
+            // compiler's lane (the ONE dispatch: rho-self stays the
+            // internal channel)
             if (strcmp(verb, "build") != 0)
                 return refuse1("'--target=' is a build flag, not a '%s' flag",
                                verb);
             const char *t = a + 9;
             if (strcmp(t, "wasm32-wasi") != 0
-                && strcmp(t, "wasm32-wasi-threads") != 0)
+                && strcmp(t, "wasm32-wasi-threads") != 0
+                && strcmp(t, "native-amd64") != 0
+                && strcmp(t, "native-arm64") != 0
+                && strcmp(t, "native-mac-arm64") != 0)
                 return refuse1("unknown target '%s' "
-                               "(wasm32-wasi|wasm32-wasi-threads)", t);
+                               "(wasm32-wasi|wasm32-wasi-threads|"
+                               "native-amd64|native-arm64|"
+                               "native-mac-arm64)", t);
             c.target = t;
+        } else if (strcmp(a, "-O") == 0) {
+            // F5: the pinned wasm-opt stage (G1's registered
+            // lever — version and flags fixed, a mismatch refuses)
+            if (strcmp(verb, "build") != 0)
+                return refuse1("'-O' is a build flag, not a '%s' flag",
+                               verb);
+            c.flag_o = true;
+        } else if (strcmp(a, "-w") == 0) {
+            // F5: fmt writes the file in place (its own fixpoint
+            // verified first — the check rides the same path)
+            if (strcmp(verb, "fmt") != 0)
+                return refuse1("'-w' is a fmt flag, not a '%s' flag", verb);
+            c.fmt_write = true;
+        } else if (strcmp(a, "--check") == 0) {
+            // F5: fmt's CI seat — no write, exit 1 when the file is
+            // not at its fixed point, the diff named by path
+            if (strcmp(verb, "fmt") != 0)
+                return refuse1("'--check' is a fmt flag, not a '%s' flag",
+                               verb);
+            c.fmt_check = true;
         } else if (strcmp(a, "--no-warn") == 0) {
             // W.D7a: mute the advisory channel (any verb)
             diag_set_warnings(false);
@@ -206,7 +276,14 @@ int main(int argc, char **argv) {
     // the rho-pkg binary alias: rho-pkg <sub-verb> == rho pkg <sub-verb>
     const char *me0 = strrchr(argv[0], '/');
     const char *me = me0 ? me0 + 1 : argv[0];
-    if (strcmp(me, "rho-pkg") == 0 && argc >= 2 && strcmp(argv[1], "--selftest") != 0) {
+    // F5: --help/--version answer on every face BEFORE the alias
+    // rewrite routes them as pkg sub-verbs
+    if (strcmp(me, "rho-pkg") == 0 && argc >= 2
+        && strcmp(argv[1], "--selftest") != 0
+        && strcmp(argv[1], "--help") != 0
+        && strcmp(argv[1], "-h") != 0
+        && strcmp(argv[1], "--version") != 0
+        && strcmp(argv[1], "-V") != 0) {
         char **nargv = malloc(sizeof(char *) * (usize)(argc + 1));
         if (!nargv) return 2;
         nargv[0] = argv[0];

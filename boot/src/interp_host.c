@@ -23,6 +23,34 @@
 #include "kernel.h"
 #include "interp_i.h"
 
+// F5: the pinned host-args channel (driver.c's seat) — when a
+// `rho run x.rho -- args` form installed argv, the args shims
+// answer IT (the determinism law holds: the USER pinned them);
+// the default stays the empty shim
+extern const char **g_host_argv;
+extern u32 g_host_argc;
+
+// write the pinned argv into memory per the WASI args protocol:
+// pointers array then the packed string bytes; returns the total
+static u32 host_args_write(Exe *x, u64 argv_ptr, u64 argv_buf_ptr) {
+    u32 total = 0;
+    for (u32 i = 0; i < g_host_argc; i++)
+        total += (u32)strlen(g_host_argv[i]) + 1;
+    if (g_host_argc * 4 <= (u64)x->mem_pages * 65536ULL
+        && total <= (u64)x->mem_pages * 65536ULL) {
+        u64 p = argv_buf_ptr;
+        for (u32 i = 0; i < g_host_argc; i++) {
+            u32 off = (u32)(p - argv_buf_ptr);
+            memcpy(x->mem + argv_ptr + (u64)i * 4, &off, 4);
+            usize l = strlen(g_host_argv[i]);
+            memcpy(x->mem + p, g_host_argv[i], l);
+            x->mem[p + l] = 0;
+            p += l + 1;
+        }
+    }
+    return total;
+}
+
 // wasi host: fd_write(fd, iovs, iovs_len, nwritten_ptr) -> errno
 static u32 host_fd_write(Exe *x, u64 fd, u64 iovs, u64 iovs_len, u64 nwr) {
     u64 written = 0;
@@ -533,19 +561,23 @@ bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
         // goldens stay machine-independent; external runtimes see
         // the real argv — the same never-pin law as the clock)
         if (strcmp(imp->name, "args_sizes_get") == 0 && nargs == 2) {
-            if (args[0] + 4 <= (u64)x->mem_pages * 65536ULL) {
-                u32 z = 0;
-                memcpy(x->mem + args[0], &z, 4);
+            u32 zc = g_host_argc;
+            u32 zb = 0;
+            if (g_host_argv) {
+                zb = 0;
+                for (u32 i = 0; i < g_host_argc; i++)
+                    zb += (u32)strlen(g_host_argv[i]) + 1;
             }
-            if (args[1] + 4 <= (u64)x->mem_pages * 65536ULL) {
-                u32 z = 0;
-                memcpy(x->mem + args[1], &z, 4);
-            }
+            if (args[0] + 4 <= (u64)x->mem_pages * 65536ULL)
+                memcpy(x->mem + args[0], &zc, 4);
+            if (args[1] + 4 <= (u64)x->mem_pages * 65536ULL)
+                memcpy(x->mem + args[1], &zb, 4);
             *result = 0;
             *has_result = true;
             return true;
         }
         if (strcmp(imp->name, "args_get") == 0 && nargs == 2) {
+            if (g_host_argv) (void)host_args_write(x, args[0], args[1]);
             *result = 0;
             *has_result = true;
             return true;

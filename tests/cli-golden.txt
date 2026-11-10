@@ -1,0 +1,100 @@
+== ./build/rho --help
+usage:
+  rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat] [--emit-header]
+  rho run   <file.rho> [--set k=v]
+  rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
+  rho fmt   <file.rho>
+  rho test  <path>... [filter]
+  rho pkg   init|add|install|lock|vendor|build ...
+  rho lsp   (stdio JSON-RPC — editor integration)
+  rho --selftest
+  rho --help | --version
+faces: rho | rho-pkg (the pkg alias) | rho-self (the internal channel)
+[exit 0]
+== ./build/rho --version
+rho 0.4.0-dev
+[exit 0]
+== ./build/rho -V extra
+rho: --version takes no arguments
+usage:
+  rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat] [--emit-header]
+  rho run   <file.rho> [--set k=v]
+  rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
+  rho fmt   <file.rho>
+  rho test  <path>... [filter]
+  rho pkg   init|add|install|lock|vendor|build ...
+  rho lsp   (stdio JSON-RPC — editor integration)
+  rho --selftest
+  rho --help | --version
+faces: rho | rho-pkg (the pkg alias) | rho-self (the internal channel)
+[exit 2]
+== ./build/rho pkg --version
+rho 0.4.0-dev
+[exit 0]
+== ./build/rho pkg --help
+usage:
+  rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat] [--emit-header]
+  rho run   <file.rho> [--set k=v]
+  rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
+  rho fmt   <file.rho>
+  rho test  <path>... [filter]
+  rho pkg   init|add|install|lock|vendor|build ...
+  rho lsp   (stdio JSON-RPC — editor integration)
+  rho --selftest
+  rho --help | --version
+faces: rho | rho-pkg (the pkg alias) | rho-self (the internal channel)
+[exit 0]
+== ./build/rho fmt --check /tmp/cli-fmt-ok.rho
+[exit 0]
+== ./build/rho fmt --check /tmp/cli-fmt-bad.rho
+rho: '/tmp/cli-fmt-bad.rho' is not formatted (rho fmt -w /tmp/cli-fmt-bad.rho)
+[exit 1]
+== ./build/rho fmt -w /tmp/cli-fmt-bad.rho
+[exit 0]
+== ./build/rho fmt --check /tmp/cli-fmt-bad.rho
+[exit 0]
+== ./build/rho run tests/ir/native114.rho -- alpha beta
+n=3 last=beta
+[exit 0]
+== ./build/rho build tests/canary/seed.rho --target=native-riscv
+rho: unknown target 'native-riscv' (wasm32-wasi|wasm32-wasi-threads|native-amd64|native-arm64|native-mac-arm64)
+usage:
+  rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat] [--emit-header]
+  rho run   <file.rho> [--set k=v]
+  rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
+  rho fmt   <file.rho>
+  rho test  <path>... [filter]
+  rho pkg   init|add|install|lock|vendor|build ...
+  rho lsp   (stdio JSON-RPC — editor integration)
+  rho --selftest
+  rho --help | --version
+faces: rho | rho-pkg (the pkg alias) | rho-self (the internal channel)
+[exit 2]
+== ./build/rho run tests/canary/seed.rho -O
+rho: '-O' is a build flag, not a 'run' flag
+usage:
+  rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat] [--emit-header]
+  rho run   <file.rho> [--set k=v]
+  rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
+  rho fmt   <file.rho>
+  rho test  <path>... [filter]
+  rho pkg   init|add|install|lock|vendor|build ...
+  rho lsp   (stdio JSON-RPC — editor integration)
+  rho --selftest
+  rho --help | --version
+faces: rho | rho-pkg (the pkg alias) | rho-self (the internal channel)
+[exit 2]
+== ./build/rho check tests/canary/seed.rho -- x
+rho: '--' separates a run's program arguments, not a 'check' flag
+usage:
+  rho build <file.rho> -o out.wasm [--set k=v] [-g] [--emit-wat] [--emit-header]
+  rho run   <file.rho> [--set k=v]
+  rho check <file.rho> [--set k=v] [--dump-ast] [--dump-tokens] [--dump-types]
+  rho fmt   <file.rho>
+  rho test  <path>... [filter]
+  rho pkg   init|add|install|lock|vendor|build ...
+  rho lsp   (stdio JSON-RPC — editor integration)
+  rho --selftest
+  rho --help | --version
+faces: rho | rho-pkg (the pkg alias) | rho-self (the internal channel)
+[exit 2]

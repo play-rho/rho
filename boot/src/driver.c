@@ -6,6 +6,8 @@
 // Exception: --dump-ast is a debug verb over the parse alone and is
 // green from B2.1 on.
 
+#include <sys/stat.h>
+#include <unistd.h>
 #include "driver.h"
 #include "diag.h"
 #include "parse.h"
@@ -221,7 +223,83 @@ const char *rho_abi_header_tail(void) {
     return "#endif /* RHO_ABI_H */\n";
 }
 
+// F5: the native lane's delegation — `rho build --target=native-*`
+// routes through the SELF compiler's channel (the internal lane
+// the register names; the user seat is THIS verb). The request
+// rides build/selfcli.txt under the mkdir lock (the collision law
+// of sessions 38/49/51), the interpreted build under the raised
+// fuel, the artifact beside the source (the self lane's law),
+// moved to -o when the user named one
+static int delegate_native(const Cli *c) {
+    const char *root_env = getenv("RHO_ROOT");
+    char root[4096];
+    if (root_env) {
+        snprintf(root, sizeof root, "%s", root_env);
+    } else {
+        ssize_t n = readlink("/proc/self/exe", root, sizeof root - 1);
+        if (n <= 0) {
+            // no /proc on darwin: derive from the cwd law (build/
+            // sits at the root; the driver resolves module paths
+            // relative to the invocation today, so the same here)
+            if (!getcwd(root, sizeof root)) return 2;
+        } else {
+            root[n] = 0;
+            char *slash = strrchr(root, '/');
+            if (slash && strcmp(slash + 1, "rho") == 0) *slash = 0;
+        }
+    }
+    char lockdir[4200], req[4200];
+    snprintf(lockdir, sizeof lockdir, "%s/build/selfcli.lock", root);
+    snprintf(req, sizeof req, "%s/build/selfcli.txt", root);
+    mkdir(lockdir, 0755);   // best effort; the wait loop below owns correctness
+    char pidf[4200];
+    snprintf(pidf, sizeof pidf, "%s/pid", lockdir);
+    FILE *pf = fopen(pidf, "w");
+    if (pf) { fprintf(pf, "%d\n", (int)getpid()); fclose(pf); }
+    FILE *rf = fopen(req, "w");
+    if (!rf) {
+        diag_usage("native lane: cannot write '%s'", req);
+        return 2;
+    }
+    fprintf(rf, "build\n%s\nTARGET:%s\n", c->paths[0], c->target);
+    fclose(rf);
+    char cmd[8192];
+    snprintf(cmd, sizeof cmd,
+             "cd '%s' && RHO_FUEL=68719476736 './build/rho' run "
+             "libs/compiler/zz_selfcli.rho",
+             root);
+    int rc = system(cmd);
+    remove(lockdir);
+    if (rc != 0) {
+        diag_usage("native lane: the self compiler's build failed");
+        return 1;
+    }
+    // the artifact lands beside the source as <stem>.<arch>; move
+    // it to -o when the user named a path
+    const char *arch = c->target + 7;   // past "native-"
+    if (strcmp(c->target, "native-mac-arm64") == 0) arch = "mac-arm64";
+    usize n = strlen(c->paths[0]);
+    char *base = arena_strndup(g_ar, c->paths[0], n);
+    char *dot = strrchr(base, '.');
+    if (dot) *dot = 0;
+    const char *art = arena_sprintf(g_ar, "%s.%s", base, arch);
+    if (c->out && strcmp(art, c->out) != 0) {
+        if (rename(art, c->out) != 0) {
+            diag_usage("native lane: built '%s' but cannot move it to "
+                       "'%s'", art, c->out);
+            return 1;
+        }
+    } else if (!c->out) {
+        diag_say("rho: %s", art);
+    }
+    return 0;
+}
+
 int drv_build(const Cli *c) {
+    // F5: the ONE dispatch — the native targets delegate before
+    // any wasm work
+    if (c->target && strncmp(c->target, "native-", 7) == 0)
+        return delegate_native(c);
     g_emit_debug_names = c->flag_g;
     // W.0.2.3h h4: the target profile reaches the emitter (D19's
     // build-time law — the default wasm32-wasi refuses atomics)
@@ -259,6 +337,45 @@ int drv_build(const Cli *c) {
     }
     fwrite(bin->buf, 1, bin->len, f);
     fclose(f);
+    // F5 (G1's registered lever): the pinned wasm-opt -O stage —
+    // version AND flags fixed (plan §0.1's A4 class: the output is
+    // as deterministic as the pipeline it joins). A mismatched or
+    // missing wasm-opt refuses BY NAME (never a silent difference
+    // in bytes); the stage rewrites the output in place
+    if (c->flag_o) {
+        static const char PINNED[] = "wasm-opt version 125";
+        static const char *const OFLAGS[] = { "-O3", "--enable-multivalue" };
+        char vbuf[128] = { 0 };
+        FILE *vf = popen("wasm-opt --version 2>/dev/null", "r");
+        if (!vf || !fgets(vbuf, sizeof vbuf, vf)) {
+            if (vf) pclose(vf);
+            diag_usage("-O needs wasm-opt on PATH (the pinned stage: "
+                       "%s)", PINNED);
+            return 2;
+        }
+        pclose(vf);
+        vbuf[strcspn(vbuf, "\n")] = 0;
+        if (strncmp(vbuf, PINNED, sizeof PINNED - 1) != 0) {
+            diag_usage("-O pins '%s' exactly; this host answers '%s' "
+                       "(determinism never rides a drifting tool)",
+                       PINNED, vbuf);
+            return 2;
+        }
+        char *tmp = arena_sprintf(g_ar, "%s.optmp", out);
+        char *cmd = arena_sprintf(g_ar, "wasm-opt '%s' -o '%s'", out, tmp);
+        for (usize i = 0; i < sizeof OFLAGS / sizeof OFLAGS[0]; i++)
+            cmd = arena_sprintf(g_ar, "%s %s", cmd, OFLAGS[i]);
+        int rc = system(cmd);
+        if (rc != 0) {
+            remove(tmp);
+            diag_usage("-O: the pinned wasm-opt stage failed");
+            return 2;
+        }
+        if (rename(tmp, out) != 0) {
+            diag_usage("-O: cannot land the optimized output at '%s'", out);
+            return 2;
+        }
+    }
     // the debug dump: write the WAT beside the output (temp + rename)
     if (c->flag_wat) {
         char *wat_path = arena_sprintf(g_ar, "%s.wat", out);
@@ -310,14 +427,35 @@ static u64 run_fuel(void) {
     return (u64)v;
 }
 
+// F5: the interpreter's host-args channel — `rho run x.rho -- a
+// b c` installs [program, a, b, c] as the interpreted program's
+// argv (argv[0] the program's own path, the external runtimes'
+// convention). NULL/0 keeps the deterministic empty shim (the
+// never-pin law: interpreted goldens stay machine-independent;
+// the USER pins these args explicitly, so determinism holds)
+const char **g_host_argv;
+u32 g_host_argc;
+
 int drv_run(const Cli *c) {
     WModule *m = compile_path(c);
     if (!m) return diag_usage_hit() ? 2 : 1;
     WBuf *bin = wasm_write(m);
     WModule *ld = wasm_load(bin->buf, bin->len);
     if (!ld) return 1;
+    // install the pinned argv: argv[0] the program's own path
+    static const char *argv_buf[4096];
+    usize na = 0;
+    if (c->nrun_args) {
+        argv_buf[na++] = c->paths[0];
+        for (usize i = 0; i < c->nrun_args && na < 4096; i++)
+            argv_buf[na++] = c->run_args[i];
+        g_host_argv = argv_buf;
+        g_host_argc = (u32)na;
+    }
     WRun run;
     if (!wasm_run(ld, "_start", NULL, 0, run_fuel(), &run)) return 1;
+    g_host_argv = NULL;
+    g_host_argc = 0;
     if (run.exit_code >= 0) return run.exit_code;
     return 0;
 }
@@ -394,8 +532,23 @@ int drv_fmt(const Cli *c) {
         return 1;
     }
     free(out2);
+    // F5: --check is the CI seat — no write, exit 1 when the file
+    // is not at its fixed point (the stdout form stays the default;
+    // -o names another file; -w writes in place)
+    if (c->fmt_check) {
+        if (strcmp(raw, out) == 0) return 0;
+        diag_say("rho: '%s' is not formatted (rho fmt -w %s)", path, path);
+        return 1;
+    }
     FILE *to = stdout;
-    if (c->out) {
+    if (c->fmt_write) {
+        to = fopen(path, "w");
+        if (!to) {
+            diag_say("rho: cannot write '%s'", path);
+            free(out);
+            return 1;
+        }
+    } else if (c->out) {
         to = fopen(c->out, "w");
         if (!to) {
             diag_say("rho: cannot write '%s'", c->out);

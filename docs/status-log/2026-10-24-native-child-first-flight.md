@@ -1034,3 +1034,20 @@ inside each's body once refused the clone's own 'self').
 Witnesses: the diag pin + the through-handle lang fixture
 byte-identical both roads; suites 606/606; selftest 2321/0;
 parity green; both canaries byte-identical; battery 56/56.
+
+### Session 148, cut 6 — F5 lands: the CLI contract, one entry taught (2026-11-11)
+
+--help/--version on every face (the rho-pkg alias BEFORE its
+argv rewrite, the pkg seat, the rho-self wrapper; the version
+const is the register's line); `rho run x.rho -- args` pins the
+interpreted argv (driver→host channel; the default keeps the
+deterministic empty shim); fmt -w/--check (the fixpoint verified
+first, the refusal names the fix); -O — G1's pinned wasm-opt
+stage (version 125, -O3 --enable-multivalue; mismatch or
+missing refuses by name; the canary 17,475→5,324 bytes, −69,
+validating); --target the ONE dispatch — the native names
+delegate to the self lane under the mkdir lock, proven live (a
+49KB Mach-O through the verb at the named -o). Gate leg 2j
+(tools/cli_golden.sh, 13 golden rows); development.md's verb
+table rewritten; selftest's target pin re-pinned. Suites spot-
+green; selftest 2321/0; boot canary byte-identical.

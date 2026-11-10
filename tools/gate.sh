@@ -738,6 +738,11 @@ rm -f libs/compiler/zz_gate_fmt.rho
 [ "$fmtbad" = 0 ] || fail "self fmt fixpoint"
 
 
+# ---- 2j: the CLI contract's golden rows (F5) ------------------------------------------
+leg "2j" "CLI golden rows"
+cap 120 ./tools/cli_golden.sh \
+    || fail "the CLI surface drifted (deliberate? regenerate tests/cli-golden.txt with tools/cli_golden.sh --regen in the same commit)"
+
 # ---- 3: determinism canary -----------------------------------------------------------
 leg "2h" "editor plugins (fmt + build byte-identity)"
 cap 120 make packages/prettier-plugin-rho/rho.wasm >/dev/null 2>&1 \

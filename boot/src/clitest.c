@@ -102,12 +102,15 @@ static void build_flags_are_build_only(void) {
 static void target_flag_law(void) {
     t_eq_i64(RUN("build", "f.rho", "--target=amiga"), 2);
     T_CHECK(strstr(cap, "unknown target 'amiga'") != NULL);
-    T_CHECK(strstr(cap, "(wasm32-wasi|wasm32-wasi-threads)") != NULL);
+    T_CHECK(strstr(cap, "(wasm32-wasi|wasm32-wasi-threads|"
+                 "native-amd64|native-arm64|"
+                 "native-mac-arm64)") != NULL);
     // the empty value refuses (the '=' typo shape)
     t_eq_i64(RUN("build", "f.rho", "--target="), 2);
     T_CHECK(strstr(cap, "unknown target ''") != NULL);
-    // both real profiles parse (the build then fails on the
-    // missing file — the flag itself is accepted)
+    // every real profile parses (the build then fails on the
+    // missing file — the flag itself is accepted; F5: the native
+    // names parse, their delegation never runs on a missing file)
     t_eq_i64(RUN("build", "f.rho", "--target=wasm32-wasi"), 2);
     T_CHECK(strstr(cap, "unknown target") == NULL);
     t_eq_i64(RUN("build", "f.rho", "--target=wasm32-wasi-threads"), 2);

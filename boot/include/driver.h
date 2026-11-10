@@ -25,6 +25,13 @@ typedef struct {
     SetArg *sets;            // --set pairs, in command-line order; ALEN(sets)
     const char *filter;      // test only: the trailing [filter] word
     bool flag_g, flag_wat, flag_ast, flag_tokens, flag_types;
+    bool fmt_write, fmt_check;   // F5: fmt's in-place and CI seats
+    bool flag_o;                 // F5: the pinned wasm-opt -O stage
+    // F5: `rho run x.rho -- a b c` — the interpreter's host-args
+    // seat (the user pins argv explicitly; the default stays the
+    // deterministic empty shim)
+    const char **run_args;
+    usize nrun_args;
     bool flag_timing;        // W.TV4: --timing (test only) — the per-case wall
                              // time rides each ok line (ms, one decimal)
     bool flag_header;       // W.0.2.3g: --emit-header (rho_abi.h beside the artifact)
