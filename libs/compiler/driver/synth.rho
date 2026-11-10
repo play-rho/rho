@@ -50,7 +50,6 @@ use backends.wasm.load;
 use std.wasm;
 use fmt;
 use fmt.g17;
-use fmt.g17;
 pub struct CalleeSig {
   pub name: string,
   pub planes: Vec[i32],

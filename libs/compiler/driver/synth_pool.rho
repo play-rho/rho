@@ -58,7 +58,6 @@ use backends.wasm.write;
 use std.wasm;
 use fmt;
 use fmt.g17;
-use fmt.g17;
 use synth_walk.EQSTEP_BASE;
 use synth_walk.HASHSTEP_BASE;
 pub fn native_lower_pool(funcs: Vec[IrFunc], base: i64, seed: Vec[string]) -> Result[[]u8, string] {

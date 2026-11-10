@@ -93,8 +93,6 @@ use std.io;
 use std.process;
 use std.hash.sha256;
 use fmt;
-use fmt.g17;
-pub use fmt.g17;
 use vtag.INC_VTAG;
 // the native road's seats, re-exported from the split (the
 // package facade's law — external `driver.X` paths unchanged)

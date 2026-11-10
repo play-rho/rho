@@ -999,6 +999,25 @@ for f in $(find docs spec -name "*.md" 2>/dev/null); do
       docs/roadmap/*|docs/status-log*) [ "$n" -le 1400 ] || { echo "OVERSIZE(soft): $f $n"; bad=1; } ;;
     esac
 done
+# 1b) the SOURCE size law (TODO.md's working protocol): no source
+#     file over 2,000 lines — the cap that A8's own review found
+#     unguarded (four files had sailed past; the gate watched
+#     docs/spec alone). The generated prelude seat and the two
+#     deliberate stress fixtures are the named exclusions
+for f in $(find boot libs std tools -name "*.rho" -o -name "*.c" -o -name "*.h" -o -name "*.sh" -o -name "*.py" 2>/dev/null); do
+    case "$f" in
+      boot/src/prelude_src.c) continue ;;
+    esac
+    n=$(wc -l < "$f" | tr -d " ")
+    [ "$n" -le 2000 ] || { echo "OVERSIZE(source): $f $n"; bad=1; }
+done
+for f in $(find tests -name "*.rho" 2>/dev/null); do
+    case "$f" in
+      tests/ir/native96.rho|tests/ir/native97.rho) continue ;;
+    esac
+    n=$(wc -l < "$f" | tr -d " ")
+    [ "$n" -le 2000 ] || { echo "OVERSIZE(source): $f $n"; bad=1; }
+done
 # 2) TODO.md links resolve
 for lk in $(grep -o "](docs/[a-zA-Z0-9./_-]*" TODO.md | sed "s/](//"); do
     [ -f "$lk" ] || { echo "DEAD LINK in TODO.md: $lk"; bad=1; }

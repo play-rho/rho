@@ -43,7 +43,6 @@ use std.wasm;
 use std.io;
 use fmt;
 use fmt.g17;
-use fmt.g17;
 // the native road's seats, re-exported from the split (the
 // package facade's law — external `driver.X` paths unchanged)
 use native.build_native_os;

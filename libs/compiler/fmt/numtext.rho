@@ -1,0 +1,404 @@
+// fmt/numtext.rho — the exact-17 float text core, cut from lib.rho
+// at the 2,000-line law (the fmt printer's numeric family: the
+// shortest round-trip decimal for f64 — exact integer digits, the
+// 17-digit round, the trims). Bodies VERBATIM; every seat stays
+// pub (the dump layer shares them).
+use std.collections.Vec;
+use std.wasm;
+// ---- the exact-17 digit core (shared with the dump layer) ------------------------------
+//
+// The f64's EXACT value (N * 2^k) becomes the exact decimal
+// integer N * 2^p * 5^q with the point q digits from the right; 17
+// significant digits round HALF-EVEN against the exact tail.
+fn take(s: string, off: i32, n: i32) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < n {
+    let at = off + i;
+    if at >= 0 && at < len(s) as i32 {
+      out = out + str_from_bytes(make([]u8, 1, s[at as usize]), 1);
+    }
+    i = i + 1;
+  }
+  return out;
+}
+fn big_mul_small(a: Vec[u32], m: u32) -> Vec[u32] {
+  let mut out: Vec[u32] = Vec.default();
+  let mut carry: u64 = 0;
+  let mut i: usize = 0;
+  while i < a.len() {
+    let prod = a.get(i).get() as u64 * (m as u64) + carry;
+    out.push((prod & 4294967295) as u32);
+    carry = prod >> 32;
+    i = i + 1;
+  }
+  while carry > 0 {
+    out.push((carry & 4294967295) as u32);
+    carry = carry >> 32;
+  }
+  return out;
+}
+fn big_shl(a: Vec[u32], bits: i32) -> Vec[u32] {
+  // little-endian limbs: whole 32-bit shifts insert ZERO limbs at
+  // the FRONT (the least-significant end)
+  let mut out: Vec[u32] = Vec.default();
+  let mut k = bits;
+  while k >= 32 {
+    out.push(0);
+    k = k - 32;
+  }
+  let mut i: usize = 0;
+  while i < a.len() {
+    out.push(a.get(i).get());
+    i = i + 1;
+  }
+  if k == 0 {
+    return out;
+  }
+  let mut carry: u32 = 0;
+  let mut j: usize = 0;
+  while j < out.len() {
+    let v = out.get(j).get();
+    let back = 32 - k;
+    out.set(j, v << k as u32 | carry);
+    carry = v >> back as u32;
+    j = j + 1;
+  }
+  if carry > 0 {
+    out.push(carry);
+  }
+  return out;
+}
+// the exact decimal digits of the big integer, most significant
+// first: repeated division by 10^9 peels nine digits at a time
+fn big_digits(a: Vec[u32]) -> string {
+  let mut cur: Vec[u32] = Vec.default();
+  let mut i: usize = 0;
+  while i < a.len() {
+    cur.push(a.get(i).get());
+    i = i + 1;
+  }
+  let mut chunks: Vec[string] = Vec.default();
+  while cur.len() > 1 || cur.get(0).get() > 0 {
+    let mut rem: u64 = 0;
+    let mut q: Vec[u32] = Vec.default();
+    let mut j: usize = cur.len();
+    while j > 0 {
+      j = j - 1;
+      let acc = rem << 32 | cur.get(j).get() as u64;
+      q.push((acc / 1000000000) as u32);
+      rem = acc % 1000000000;
+    }
+    // q was built most-significant-first; trim and reverse
+    let mut trimmed: Vec[u32] = Vec.default();
+    let mut lead = true;
+    let mut j2: usize = 0;
+    while j2 < q.len() {
+      let v = q.get(j2).get();
+      if lead && v == 0 {
+        j2 = j2 + 1;
+        continue;
+      }
+      lead = false;
+      trimmed.push(v);
+      j2 = j2 + 1;
+    }
+    let mut nq: Vec[u32] = Vec.default();
+    let mut j3: usize = trimmed.len();
+    while j3 > 0 {
+      j3 = j3 - 1;
+      nq.push(trimmed.get(j3).get());
+    }
+    if nq.len() == 0 {
+      nq.push(0);
+    }
+    chunks.push(format("{}", rem));
+    cur = nq;
+  }
+  // assemble: the last chunk prints bare, earlier ones zero-padded
+  // to nine digits (they are the LOW chunks)
+  if chunks.len() == 0 {
+    return "0";
+  }
+  let mut out = chunks.get(chunks.len() - 1).get();
+  let mut c: usize = chunks.len() - 1;
+  while c > 0 {
+    c = c - 1;
+    let pad = 9 - len(chunks.get(c).get()) as i32;
+    let mut z = 0;
+    while z < pad {
+      out = out + "0";
+      z = z + 1;
+    }
+    out = out + chunks.get(c).get();
+  }
+  return out;
+}
+// round the 17-significant-digit prefix of an exact digit string,
+// half-even against the tail; returns the (possibly carried) digits
+// and the rollover flag
+struct G17Rounded {
+  digits: string,
+  bumped: bool,
+}
+fn g17_round(digits: string) -> G17Rounded {
+  let n = len(digits) as i32;
+  if n <= 17 {
+    return G17Rounded { digits, bumped: false };
+  }
+  let hi = take(digits, 0, 17);
+  let lo = take(digits, 17, n - 17);
+  // the tail's first digit decides: >5 up, ==5 with more nonzero up,
+  // ==5 exactly zero tail is the half-even tie
+  let first = lo[0];
+  let bump = if first > 53 {
+    true
+  } else if first < 53 {
+    false
+  } else {
+    let mut rest_nonzero = false;
+    let mut i = 1;
+    while i < len(lo) as i32 {
+      if lo[i as usize] != 48 {
+        rest_nonzero = true;
+      }
+      i = i + 1;
+    }
+    if rest_nonzero {
+      true
+    } else {
+      // exact half: to even
+      (hi[16] as i32 - 48) % 2 == 1
+    }
+  };
+  if !bump {
+    return G17Rounded { digits: hi, bumped: false };
+  }
+  // decimal increment of the 17-digit prefix
+  let mut bytes = make([]u8, 17, 48);
+  let mut i2 = 0;
+  while i2 < 17 {
+    bytes[i2 as usize] = hi[i2 as usize];
+    i2 = i2 + 1;
+  }
+  let mut k = 16;
+  while k >= 0 {
+    if bytes[k as usize] == 57 {
+      bytes[k as usize] = 48;
+      k = k - 1;
+    } else {
+      bytes[k as usize] = bytes[k as usize] + 1;
+      k = -1;
+    }
+  }
+  if k == -1 && bytes[0] == 48 {
+    // 999...9 rolled over: 10^17 renormalizes to 1 followed by zeros
+    let mut rollover = "1";
+    let mut z = 0;
+    while z < 16 {
+      rollover = rollover + "0";
+      z = z + 1;
+    }
+    return G17Rounded { digits: rollover, bumped: true };
+  }
+  return G17Rounded { digits: str_from_bytes(bytes, 17), bumped: false };
+}
+// the exact decimal of a finite f64: 17 significant digits
+// (half-even), the sign, and the decimal exponent of the leading
+// digit. Zero prints digits "0" with x10 0.
+struct F17 {
+  neg: bool,
+  digits: string,
+  x10: i32,
+}
+fn exact17(x: f64) -> F17 {
+  let bits = wasm.f64_bits(x);
+  let neg = bits >> 63 == 1;
+  let eb = bits >> 52 & 2047;
+  let mant = bits & 4503599627370495;
+  if eb == 0 && mant == 0 {
+    return F17 { neg, digits: "0", x10: 0 };
+  }
+  // value = N * 2^k, exactly
+  let n: u64 = if eb == 0 {
+    mant
+  } else {
+    mant | 4503599627370496
+  };
+  let k: i32 = if eb == 0 {
+    -1074
+  } else {
+    eb as i32 - 1075
+  };
+  // D = N * 2^p * 5^q; value = D / 10^q
+  let mut d: Vec[u32] = Vec.default();
+  d.push((n & 4294967295) as u32);
+  d.push((n >> 32) as u32);
+  if k > 0 {
+    d = big_shl(d, k);
+  }
+  let mut q = 0;
+  if k < 0 {
+    let mul = -k;
+    let mut i = 0;
+    while i < mul {
+      d = big_mul_small(d, 5);
+      i = i + 1;
+    }
+    q = mul;
+  }
+  let digits_all = big_digits(d);
+  let r = g17_round(digits_all);
+  let digs = r.digits;
+  // the decimal exponent rides the ORIGINAL digit count (rounding
+  // may drop trailing zeros — "1e52" rounds to a 17-digit string
+  // whose own length would lie about the magnitude); a rollover
+  // carry (999..9 -> 10^17) bumps it by one
+  let mut x10 = len(digits_all) as i32 - 1 - q;
+  if r.bumped {
+    x10 = x10 + 1;
+  }
+  return F17 { neg, digits: digs, x10 };
+}
+// %g shaping with P = 17 (the dump layer's law): fixed notation for
+// decimal exponents in [-4, 17), scientific otherwise; trailing
+// zeros (and a bare trailing '.') trimmed; exponents carry a sign
+// and two-plus digits.
+pub fn g17(x: f64) -> string {
+  let e = exact17(x);
+  let mut out = "";
+  if e.neg {
+    out = "-";
+  }
+  let digs = e.digits;
+  let x10 = e.x10;
+  if x10 >= -4 && x10 < 17 {
+    // fixed notation, precision 16 - x10, then trim
+    let mut fixed = "";
+    if x10 >= 0 {
+      let ip = x10 + 1;
+      if ip >= len(digs) as i32 {
+        fixed = digs;
+        let mut z = 0;
+        while z < ip - len(digs) as i32 {
+          fixed = fixed + "0";
+          z = z + 1;
+        }
+      } else {
+        fixed = take(digs, 0, ip) + "." + take(digs, ip, len(digs) as i32 - ip);
+      }
+    } else {
+      fixed = "0.";
+      let mut z = 0;
+      while z < -x10 - 1 {
+        fixed = fixed + "0";
+        z = z + 1;
+      }
+      fixed = fixed + digs;
+    }
+    return out + g17_trim(fixed);
+  }
+  // scientific: d.ddd e ±XX
+  let mut mant_str = take(digs, 0, 1);
+  if len(digs) > 1 {
+    mant_str = mant_str + "." + take(digs, 1, len(digs) as i32 - 1);
+  }
+  let mant_trimmed = g17_trim(mant_str);
+  let exp = format("{}", x10);
+  let exp_abs = if x10 < 0 {
+    take(exp, 1, len(exp) as i32 - 1)
+  } else {
+    exp
+  };
+  let sign_c = if x10 < 0 {
+    "-"
+  } else {
+    "+"
+  };
+  let padded = if len(exp_abs) < 2 {
+    "0" + exp_abs
+  } else {
+    exp_abs
+  };
+  return out + mant_trimmed + "e" + sign_c + padded;
+}
+// %g trims trailing zeros of the fraction, and a trailing '.'
+fn g17_trim(s: string) -> string {
+  if len(s) < 1 {
+    return s;
+  }
+  let mut end = len(s) as i32;
+  while end > 0 && s[(end - 1) as usize] == 48 {
+    // only the FRACTION trims: stop at '.' or a nonzero
+    let mut has_dot = false;
+    let mut i = 0;
+    while i < end - 1 {
+      if s[i as usize] == 46 {
+        has_dot = true;
+      }
+      i = i + 1;
+    }
+    if !has_dot {
+      break;
+    }
+    end = end - 1;
+  }
+  if end > 0 && s[(end - 1) as usize] == 46 {
+    end = end - 1;
+  }
+  return take(s, 0, end);
+}
+// the FLOAT LITERAL text (B8.1's law, boot's f_float_text): the
+// same exact 17 digits shaped the way the runtime prints — fixed
+// notation for decimal exponents in [-4, 20], integral values keep
+// ".0", scientific otherwise with '-' only for negative exponents
+// and no zero padding ("1e21", "1.5e-5").
+pub fn float_text(x: f64) -> string {
+  let e = exact17(x);
+  let mut out = "";
+  if e.neg {
+    out = "-";
+  }
+  let digs_all = e.digits;
+  let x10 = e.x10;
+  // trim trailing zeros (never below one digit)
+  let mut nd = len(digs_all) as i32;
+  while nd > 1 && digs_all[(nd - 1) as usize] == 48 {
+    nd = nd - 1;
+  }
+  let digs = take(digs_all, 0, nd);
+  if x10 >= -4 && x10 <= 20 {
+    if x10 < 0 {
+      let mut fixed = "0.";
+      let mut z = 0;
+      while z < -x10 - 1 {
+        fixed = fixed + "0";
+        z = z + 1;
+      }
+      return out + fixed + digs;
+    }
+    if x10 >= nd - 1 {
+      let mut fixed = digs;
+      let mut z = 0;
+      while z < x10 - nd + 1 {
+        fixed = fixed + "0";
+        z = z + 1;
+      }
+      return out + fixed + ".0";
+    }
+    return out + take(digs, 0, x10 + 1) + "." + take(digs, x10 + 1, nd - x10 - 1);
+  }
+  let mut sci = take(digs, 0, 1);
+  if nd > 1 {
+    sci = sci + "." + take(digs, 1, nd - 1);
+  }
+  sci = sci + "e";
+  if x10 < 0 {
+    sci = sci + "-";
+  }
+  return out + sci + format("{}", if x10 < 0 {
+    -x10
+  } else {
+    x10
+  });
+}

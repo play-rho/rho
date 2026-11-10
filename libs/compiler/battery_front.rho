@@ -62,7 +62,9 @@ test "diag errors are visible, warnings are not fatal" {
   assert(ds.len() == 2);
 }
 test "ty renders canonically" {
-  assert(check.render(Ty.Unit) == "()");
+  // B3: unit renders "unit" (boot ty_fmt's spelling, the dump-parity
+  // law; the fn row's () ret is the dump's own rendering)
+  assert(check.render(Ty.Unit) == "unit");
   assert(check.render(Ty.I32) == "i32");
   assert(check.render(Ty.Slice(make([]Ty, 1, Ty.U8))) == "[]u8");
   let mut v = make([]Ty, 1, Ty.I32);
@@ -1497,32 +1499,32 @@ test "g17 renders C's %.17g byte for byte" {
   // pinned against clang's printf over the boundary zoo: the
   // subnormal/normal edge, 2^53, the e+300 tail, %g's fixed-form
   // window [-4, 17), trailing-zero trims, two-digit exponents
-  assert(driver.g17(1.0) == "1");
-  assert(driver.g17(0.5) == "0.5");
-  assert(driver.g17(0.10000000000000001) == "0.10000000000000001");
-  assert(driver.g17(2.6749999999999998) == "2.6749999999999998");
-  assert(driver.g17(1.0000000000000001e300) == "1.0000000000000001e+300");
-  assert(driver.g17(0.0015) == "0.0015");
-  assert(driver.g17(2.2250738585072009e-308) == "2.2250738585072009e-308");
-  assert(driver.g17(2.2250738585072014e-308) == "2.2250738585072014e-308");
-  assert(driver.g17(9007199254740992.0) == "9007199254740992");
-  assert(driver.g17(4.9406564584124654e-324) == "4.9406564584124654e-324");
-  assert(driver.g17(1.7976931348623157e308) == "1.7976931348623157e+308");
-  assert(driver.g17(3.1415926535897931) == "3.1415926535897931");
-  assert(driver.g17(0.0001) == "0.0001");
-  assert(driver.g17(1.0000000000000001e-5) == "1.0000000000000001e-05");
-  assert(driver.g17(123456789012345680.0) == "1.2345678901234568e+17");
-  assert(driver.g17(0.30000000000000004) == "0.30000000000000004");
-  assert(driver.g17(10000000000000000.0) == "10000000000000000");
-  assert(driver.g17(100000000000000000.0) == "1e+17");
-  assert(driver.g17(100000000000000000.0) == "1e+17");
-  assert(driver.g17(0.0) == "0");
+  assert(fmt.g17(1.0) == "1");
+  assert(fmt.g17(0.5) == "0.5");
+  assert(fmt.g17(0.10000000000000001) == "0.10000000000000001");
+  assert(fmt.g17(2.6749999999999998) == "2.6749999999999998");
+  assert(fmt.g17(1.0000000000000001e300) == "1.0000000000000001e+300");
+  assert(fmt.g17(0.0015) == "0.0015");
+  assert(fmt.g17(2.2250738585072009e-308) == "2.2250738585072009e-308");
+  assert(fmt.g17(2.2250738585072014e-308) == "2.2250738585072014e-308");
+  assert(fmt.g17(9007199254740992.0) == "9007199254740992");
+  assert(fmt.g17(4.9406564584124654e-324) == "4.9406564584124654e-324");
+  assert(fmt.g17(1.7976931348623157e308) == "1.7976931348623157e+308");
+  assert(fmt.g17(3.1415926535897931) == "3.1415926535897931");
+  assert(fmt.g17(0.0001) == "0.0001");
+  assert(fmt.g17(1.0000000000000001e-5) == "1.0000000000000001e-05");
+  assert(fmt.g17(123456789012345680.0) == "1.2345678901234568e+17");
+  assert(fmt.g17(0.30000000000000004) == "0.30000000000000004");
+  assert(fmt.g17(10000000000000000.0) == "10000000000000000");
+  assert(fmt.g17(100000000000000000.0) == "1e+17");
+  assert(fmt.g17(100000000000000000.0) == "1e+17");
+  assert(fmt.g17(0.0) == "0");
   // the exact-tie and deep-rounding edges: a dyadic with 13 exact
   // digits, a 55-digit half-even boundary, and 17/19-digit integers
-  assert(driver.g17(3.814697265625e-6) == "3.814697265625e-06");
-  assert(driver.g17(0.50000000000000022) == "0.50000000000000022");
-  assert(driver.g17(12345678901234568.0) == "12345678901234568");
-  assert(driver.g17(1234567890123456800.0) == "1.2345678901234568e+18");
+  assert(fmt.g17(3.814697265625e-6) == "3.814697265625e-06");
+  assert(fmt.g17(0.50000000000000022) == "0.50000000000000022");
+  assert(fmt.g17(12345678901234568.0) == "12345678901234568");
+  assert(fmt.g17(1234567890123456800.0) == "1.2345678901234568e+18");
 }
 test "dump-ast renders boot's byte format" {
   let d = driver.dump_ast("t.rho", "fn f(mut x: i32, rest: string...) -> i32 { return 0; }");
