@@ -460,6 +460,10 @@ fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
         overs.push(FnSym { f: f, home: m });
         ms.fns.put(f.name, overs);
       }
+    } else if d.kind == NodeKind.TypeSeat {
+      // A6: the module-level alias registers as a type name (the
+      // chase is lookup_type's own; annotations expand in place)
+      ms.types.put(d.name, TypeSym { decl: d, home: m });
     } else if d.kind == NodeKind.StructDecl || d.kind == NodeKind.EnumDecl || d.kind == NodeKind.TraitDecl {
       ms.types.put(d.name, TypeSym { decl: d, home: m });
     } else if d.kind == NodeKind.ConstDecl || d.kind == NodeKind.StaticDecl || d.kind == NodeKind.ExternDecl {
@@ -509,6 +513,8 @@ fn mod_scope_ts(ms: ModSyms, m: Module, name: string) -> Option[TypeSym] {
   return Option.None;
 }
 fn stamp_ty(ck: Ck, ms: ModSyms, m: Module, t: Ty) -> Ty {
+  // A6: aliases dissolve before stamping (every fn-signature seat)
+  let t = ty_expand_aliases(ck, t);
   match t {
     Ty.App(name, args, _old) => {
       // the home's own scope answers first; the prelude rung rides
@@ -953,6 +959,99 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
     a1_normalize_module(mut ck, m);
   }
   return Result.Ok(ck);
+}
+// ---- A6 (0.4.0): the module-level type alias -------------------------------------
+//
+// `type Alias = Ty;` expands in every type position (boot's
+// check_annotation arms). ty_expand_aliases dissolves aliases in a
+// type value; alias_leaf_name chases a NAME to its leaf trait (the
+// sym-keyed seats — bounds, trait paths, the impl gate). Cycles
+// refuse at the declaration (check's decl arm).
+pub fn ty_expand_aliases(ck: Ck, t: Ty) -> Ty {
+  match t {
+    Ty.App(name, args, stamp) => {
+      match lookup_type(ck, ck.cur_mod, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.TypeSeat {
+            match ts.decl.ty_ann {
+              Option.Some(rhs) => {
+                if len(args) == 0 {
+                  return ty_expand_aliases(ck, rhs);
+                }
+              },
+              Option.None => {},
+            }
+          }
+        },
+        Option.None => {},
+      }
+      if len(args) == 0 {
+        return t;
+      }
+      let mut ex: Vec[Ty] = Vec.default();
+      let mut i: usize = 0;
+      while i < len(args) {
+        ex.push(ty_expand_aliases(ck, args[i]));
+        i = i + 1;
+      }
+      return Ty.App(name, ex.items(), stamp);
+    },
+    Ty.Slice(e) => {
+      if len(e) == 0 {
+        return t;
+      }
+      let mut ex2: Vec[Ty] = Vec.default();
+      ex2.push(ty_expand_aliases(ck, e[0]));
+      return Ty.Slice(ex2.items());
+    },
+    Ty.Weak(e) => {
+      if len(e) == 0 {
+        return t;
+      }
+      let mut ex3: Vec[Ty] = Vec.default();
+      ex3.push(ty_expand_aliases(ck, e[0]));
+      return Ty.Weak(ex3.items());
+    },
+    _ => {
+      return t;
+    },
+  }
+}
+pub fn alias_leaf_name(ck: Ck, m: Module, name: string) -> string {
+  let mut cur = name;
+  let mut guard: i32 = 0;
+  while guard < 16 {
+    guard = guard + 1;
+    match lookup_type(ck, m, cur) {
+      Option.Some(ts) => {
+        if ts.decl.kind != NodeKind.TypeSeat {
+          return cur;
+        }
+        match ts.decl.ty_ann {
+          Option.Some(rhs) => {
+            match rhs {
+              Ty.App(rn, rargs, _) => {
+                if len(rargs) > 0 {
+                  return cur;
+                }
+                cur = rn;
+              },
+              _ => {
+                return cur;
+              },
+            }
+          },
+          Option.None => {
+            return cur;
+          },
+        }
+      },
+      Option.None => {
+        return cur;
+      },
+    }
+  }
+  return cur;
 }
 // ---- type lookup ------------------------------------------------------------------------
 pub fn lookup_type(ck: Ck, m: Module, name: string) -> Option[TypeSym] {

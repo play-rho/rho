@@ -10,6 +10,7 @@ use syms.TypeSym;
 use syms.FnSym;
 use syms.lookup_type;
 use syms.bail;
+use syms.alias_leaf_name;
 use syms.syms_of;
 use ty;
 use ty.Ty;
@@ -693,6 +694,8 @@ pub fn closure_has_mod(m: Module, of: Module) -> bool {
 // does the type satisfy the trait bound? (builtins satisfy the
 // operator traits; aggregates need a visible impl)
 pub fn satisfies(ck: Ck, m: Module, t: Ty, trait_name: string) -> bool {
+  // A6: an alias bound chases to its leaf trait name
+  let trait_name = alias_leaf_name(ck, m, trait_name);
   // boot's ck_satisfies law mirrored whole: scalars/strings
   // satisfy Show and the operator traits NATIVELY (§10/§15), and
   // the operator traits' defaults ARE the satisfaction — an

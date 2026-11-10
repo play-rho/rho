@@ -1139,6 +1139,29 @@ void check_annotation_pub(Ck *c, Node *at, Ty *t) {
                     return;
                 }
         }
+        // A6: the module-level alias expands IN PLACE (the same law
+        // as check_annotation — the right side was validated at its
+        // own declaration; the copy carries the home's resolution)
+        {
+            TypeSym *raw = ck_lookup_type_raw(c, c->cur_mod,
+                                              t->u.app.name);
+            if (raw && raw->decl->kind == ND_TYPE_SEAT
+                && raw->decl->u.fn.ret) {
+                if (ALEN(t->u.app.args)) {
+                    diag_err(at->span, "the alias '%s' takes no type "
+                             "arguments (a generic alias is reserved "
+                             "to 0.5)", sym_str(t->u.app.name));
+                    c->ok = false;
+                    return;
+                }
+                *t = *raw->decl->u.fn.ret;
+                check_annotation_pub(c, at, t);   // the expansion may
+                                                  // nest (an alias to
+                                                  // an alias) and its
+                                                  // tvars normalize
+                return;
+            }
+        }
         TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
         if (!ts) {
             diag_err(at->span, "unknown type '%s'", ty_fmt(t));

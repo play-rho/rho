@@ -1273,6 +1273,19 @@ char *fmt_parsed_file(ParsedFile *pf, const char *norm_text) {
             f_str(&f, "}\n");
             break;
         }
+        case ND_TYPE_SEAT: {
+            // A6: the module-level alias — one line, the authored
+            // form back (the fixpoint re-parses it)
+            f_leading(&f, span_line(&f, d->span), 0);
+            f_indent(&f, 0);
+            if (d->pub) f_str(&f, "pub ");
+            f_str(&f, "type ");
+            f_str(&f, sym_str(d->u.fn.name));
+            f_str(&f, " = ");
+            f_ty(&f, d->u.fn.ret);
+            f_str(&f, ";\n");
+            break;
+        }
         case ND_IMPL: {
             if (d->u.impl_.derived) {
                 // §25: the derived impl prints as its one-line

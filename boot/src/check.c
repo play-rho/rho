@@ -155,6 +155,7 @@ Sym decl_name(Node *d) {
     case ND_STRUCT: return d->u.struct_.name;
     case ND_ENUM: return d->u.enum_.name;
     case ND_TRAIT: return d->u.trait_.name;
+    case ND_TYPE_SEAT: return d->u.fn.name;   // A6: the alias
     case ND_CONST: case ND_STATIC: case ND_EXTERN: return d->u.konst.name;
     default: return SYM_NONE;
     }
@@ -218,6 +219,10 @@ static void collect_module_syms(Ck *c, Module *m) {
             }
         }
         switch (d->kind) {
+        case ND_TYPE_SEAT:
+            // A6: the module-level alias registers as a type name
+            // (it resolves in every type position; the chase is
+            // ck_lookup_type's and check_annotation's own)
         case ND_STRUCT:
         case ND_ENUM:
         case ND_TRAIT: {
@@ -588,7 +593,10 @@ static TypeSym *ck_home_type(Ck *c, Sym name) {
     return NULL;
 }
 
-TypeSym *ck_lookup_type(Ck *c, Module *from, Sym name) {
+// A6: the raw lookup — no alias chase (the annotation path expands
+// aliases in place first; the chase below serves the sym-keyed
+// seats — bounds, trait paths, owner scans)
+TypeSym *ck_lookup_type_raw(Ck *c, Module *from, Sym name) {
     const char *key = sym_str(name);
     // THE SHADOW-HOME LAW: a clone re-check's free names resolve
     // exactly as the home's own body did — the home's scope
@@ -619,6 +627,25 @@ TypeSym *ck_lookup_type(Ck *c, Module *from, Sym name) {
         }
     }
     return map_get(c->pre->types, key);
+}
+
+// A6: the alias chase — a sym-keyed consumer that must see the
+// leaf decl (bound checks, trait paths) follows the chain; an
+// alias whose target is not a named type (a slice, a builtin)
+// answers NULL (only the annotation path expands those)
+static TypeSym *ck_alias_chase(Ck *c, TypeSym *ts, int depth) {
+    if (!ts) return NULL;
+    if (ts->decl->kind != ND_TYPE_SEAT || !ts->decl->u.fn.ret)
+        return ts;
+    if (depth > 64) return ts;   // a cycle: the decl check refuses
+    Ty *rhs = ts->decl->u.fn.ret;
+    if (rhs->kind != TY_APP) return NULL;
+    TypeSym *next = ck_lookup_type_raw(c, ts->home, rhs->u.app.name);
+    return ck_alias_chase(c, next, depth + 1);
+}
+
+TypeSym *ck_lookup_type(Ck *c, Module *from, Sym name) {
+    return ck_alias_chase(c, ck_lookup_type_raw(c, from, name), 0);
 }
 
 Overload *ck_method_candidates(Ck *c, Module *from, Sym owner, Sym name,
@@ -993,6 +1020,28 @@ static void check_annotation(Ck *c, Node *at, Ty *t) {
             // known 'T' vs 'T' trap, closed at its root
             *t = *ty_var(t->u.app.name);
             return;
+        }
+        // A6: the module-level alias expands IN PLACE — every type
+        // position resolves through it. The right side was checked
+        // at its own declaration (stamps and targs baked in its
+        // home scope), so the copy carries the home's resolution —
+        // a consumer's shadowing name never splits it (the paystamp
+        // law's own class)
+        {
+            TypeSym *raw = ck_lookup_type_raw(c, c->cur_mod,
+                                              t->u.app.name);
+            if (raw && raw->decl->kind == ND_TYPE_SEAT
+                && raw->decl->u.fn.ret) {
+                if (ALEN(t->u.app.args)) {
+                    diag_err(at->span, "the alias '%s' takes no type "
+                             "arguments (a generic alias is reserved "
+                             "to 0.5)", sym_str(t->u.app.name));
+                    c->ok = false;
+                    return;
+                }
+                *t = *raw->decl->u.fn.ret;
+                return;
+            }
         }
         TypeSym *ts = ck_lookup_type(c, c->cur_mod, t->u.app.name);
         if (!ts) {
@@ -1624,6 +1673,40 @@ static void check_module_annotations(Ck *c, Module *m) {
             g_tvars_for = NULL;
             ck_enum_cycles(c, d);
             break;
+        case ND_TYPE_SEAT: {
+            // A6: the module-level alias — the right side validates
+            // here (unknown names, arity, and the cycle law: the
+            // chain must terminate; a revisit refuses with one
+            // text). Emits nothing; every use expanded in place.
+            if (!d->u.fn.ret) break;
+            Ty *rhs = d->u.fn.ret;
+            check_annotation(c, d, rhs);
+            // the cycle walk: follow alias links by name; the
+            // chain must leave the alias set
+            for (int guard = 0; guard < 64; guard++) {
+                if (rhs->kind != TY_APP) break;
+                TypeSym *nxt = ck_lookup_type_raw(c, c->cur_mod,
+                                                  rhs->u.app.name);
+                if (!nxt || nxt->decl->kind != ND_TYPE_SEAT
+                    || !nxt->decl->u.fn.ret) break;
+                if (nxt->decl == d) {
+                    diag_err(d->span, "a type alias chain must "
+                             "terminate (cycle at '%s')",
+                             sym_str(d->u.fn.name));
+                    c->ok = false;
+                    break;
+                }
+                if (sym_eq(nxt->decl->u.fn.name, d->u.fn.name)) {
+                    diag_err(d->span, "a type alias chain must "
+                             "terminate (cycle at '%s')",
+                             sym_str(d->u.fn.name));
+                    c->ok = false;
+                    break;
+                }
+                rhs = nxt->decl->u.fn.ret;
+            }
+            break;
+        }
         case ND_CONST: {
             // the let law's literal fit, mirrored on decls (defect
             // 90): a const's init was never checked, so a bare

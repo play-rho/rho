@@ -1650,7 +1650,23 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       leading(mut f, 0, 0);
     }
     let k = d.kind as i32;
-    if k == NodeKind.Fn as i32 {
+    if k == NodeKind.TypeSeat as i32 {
+      // A6: the module-level alias — one line, the authored form
+      put_indent(mut f, 0);
+      if d.is_pub {
+        put(mut f, "pub ");
+      }
+      put(mut f, "type ");
+      put(mut f, d.name);
+      put(mut f, " = ");
+      match d.ty_ann {
+        Option.Some(t) => {
+          put(mut f, render(t));
+        },
+        Option.None => {},
+      }
+      put(mut f, ";\n");
+    } else if k == NodeKind.Fn as i32 {
       f_fn_decl_bare(mut f, d, 0, false);
     } else if k == NodeKind.StructDecl as i32 {
       // §31: the attribute renders on its own line before the

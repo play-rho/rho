@@ -1291,6 +1291,54 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
   fold_consts(mut ck, m);
   fold_statics(mut ck, m);
   for d in m.pf.decls.items() {
+    if d.kind == NodeKind.TypeSeat {
+      // A6: the module-level alias — the right side validates here
+      // (unknown names, arity) and the chain must terminate (one
+      // text with boot). Emits nothing; every use expanded in place
+      match d.ty_ann {
+        Option.Some(rhs) => {
+          ty_validate(mut ck, rhs);
+          let mut cur = rhs;
+          let mut guard: i32 = 0;
+          while guard < 64 {
+            guard = guard + 1;
+            match cur {
+              Ty.App(cn, cargs, _) => {
+                if len(cargs) > 0 {
+                  break;
+                }
+                match lookup_type(ck, m, cn) {
+                  Option.Some(ts2) => {
+                    if ts2.decl.kind != NodeKind.TypeSeat {
+                      break;
+                    }
+                    if ts2.decl == d || ts2.decl.name == d.name {
+                      bail(mut ck, "a type alias chain must terminate (cycle at '" + d.name + "')");
+                      break;
+                    }
+                    match ts2.decl.ty_ann {
+                      Option.Some(nxt) => {
+                        cur = nxt;
+                      },
+                      Option.None => {
+                        break;
+                      },
+                    }
+                  },
+                  Option.None => {
+                    break;
+                  },
+                }
+              },
+              _ => {
+                break;
+              },
+            }
+          }
+        },
+        Option.None => {},
+      }
+    }
     if d.kind == NodeKind.EnumDecl {
       check_enum_cycles(mut ck, d, m);
     }

@@ -6,6 +6,7 @@
 use walk.WalkExpr;
 use walk.WalkStmt;
 use syms;
+use syms.ty_expand_aliases;
 use syms.unify_assign;
 use syms.declare;
 use syms.lookup_local;
@@ -192,7 +193,7 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
               gp_names_d.push(ck.cur_gps.get(gjd).get().name);
               gjd = gjd + 1;
             }
-            dt = ty_gparamize(a, gp_names_d);
+            dt = ty_gparamize(ty_expand_aliases(ck, a), gp_names_d);
             ty_validate(mut ck, dt);
           },
           Option.None => {
@@ -276,8 +277,14 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
           gp_names3.push(ck.cur_gps.get(gj3).get().name);
           gj3 = gj3 + 1;
         }
-        t = ty_gparamize(a, gp_names3);
+        t = ty_gparamize(ty_expand_aliases(ck, a), gp_names3);
         ty_validate(mut ck, t);
+        // A6: the expansion re-pins the node (boot's in-place law —
+        // the types dump and every later reader see the aliased
+        // type, never the alias name)
+        if s.ty_ann != Option.Some(t) {
+          s.ty_ann = Option.Some(t);
+        }
       },
       Option.None => {
         t = wlk.expr_ty_w(mut ck, s.init.get(), Option.None);

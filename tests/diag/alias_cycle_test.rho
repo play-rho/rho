@@ -1,0 +1,5 @@
+// spec: syntax §4.3 (A6) — an alias chain must terminate
+// expect: a type alias chain must terminate
+type A = B;
+type B = A;
+fn main() -> i32 { return 0; }

@@ -382,6 +382,7 @@ const  := 'const' name ':' type '=' expr ';'
 static := 'static' 'mut' name ':' type '=' expr ';'
 extern := 'extern' name ':' fn_type ';'
         | 'extern' STRING STRING ':' fn_type ';'   // W.R10
+alias  := 'pub'? 'type' ident '=' type ';'        (A6, 0.4.0)
 ```
 
 - `const` is immutable and folded at compile time. The annotation may
@@ -404,6 +405,18 @@ extern := 'extern' name ':' fn_type ';'
   `--import-module M`, default `"env"` — wasm-only, and
   `rho run`'s interpreter stands in as the host) are additive
   CLI surface.
+- **The module-level type alias (A6, 0.4.0)**: `type Coord =
+  Pt;` — non-generic (a generic alias is §9.2's own reservation;
+  arguments on a use refuse by name). The alias registers as a
+  type name and DISSOLVES at check: every type position (fields,
+  params, results, bounds, targs) expands to the right side IN
+  PLACE — the right side was validated at its own declaration
+  (unknown names, arity), so the copy carries the home's
+  resolution and a consumer's shadowing name never splits it
+  (the paystamp law's own class). A bound or trait path chases
+  the chain to its leaf. The chain must terminate — a cycle
+  refuses at the declaration, one text on both compilers. The
+  alias emits nothing; fmt prints the authored form back.
 - **The FFI whitelist (0.2.3g, spec.md §1.6)**: an extern fn
   type's parameters accept scalars, payload-free enums (the
   C-enum shape), `ptr[T]`, `string`, `[]T`, and struct
@@ -857,8 +870,9 @@ Registered with the 0.4.0 window (2026-11-10); the states:
   the spellings match)
 - the closed range `a..=b` — A5 (expression AND pattern in one
   cut; `a..b` stays half-open forever)
-- `type Alias = T;` — A6 (non-generic; the generic alias is
-  9.2's reservation)
+- **owned (A6, landed)** — `type Alias = T;` (non-generic; the
+  generic alias is 9.2's reservation; §4.3's alias bullet carries
+  the law)
 - short closures `|x| e` — A7 (one form, now or never — a later
   arrival would split the ecosystem's style)
 - `trait Debug` and the `{:?}` directive — A8 (Show keeps `{}`;

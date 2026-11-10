@@ -1327,6 +1327,22 @@ static void parse_decl(P *p, Node ***decls) {
         APUSH(*decls, n);
         return;
     }
+    case T_TYPE: {
+        // A6 (0.4.0): `type Alias = Ty;` — the module-level alias,
+        // non-generic (a generic alias is §9.2's own reservation).
+        // The same node kind as an impl's seat pin; it resolves in
+        // every type position and emits nothing
+        Node *n = p_new(p, ND_TYPE_SEAT);
+        p->pos++;
+        n->u.fn.name = p_expect_ident(p, "an alias name");
+        p_expect(p, T_EQ, "'=' in a type alias");
+        n->u.fn.ret = parse_type(p);
+        p_expect(p, T_SEMI, "';' after a type alias");
+        n->pub = pub;
+        p_stamp_end(p, n);
+        APUSH(*decls, n);
+        return;
+    }
     case T_STRUCT: {
         Node *n = parse_struct(p);
         n->pub = pub;

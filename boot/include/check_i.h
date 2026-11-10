@@ -366,6 +366,10 @@ struct Local **ck_param_locals_of(Node *fn);
 typedef struct Subst { Sym name; Ty *to; } Subst;
 Ty *ck_subst_ty(Ck *c, Ty *t, Subst *subs);
 bool ck_satisfies(Ck *c, Node *trait, Ty *t, Module *from);
+TypeSym *ck_lookup_type_raw(Ck *c, Module *from, Sym name);   // A6: no
+                                                // alias chase (the
+                                                // annotation seats
+                                                // expand in place)
 bool ck_tvar_has_bound(Ck *c, Sym name, Sym bound);   // §8 transitive,
                                                 // closing over the A1
                                                 // supertrait set

@@ -231,13 +231,26 @@ hold.
       Acceptance: for-range and match-arm fixtures; diag for the
       negated-unsigned edge; the bare-literal usize default's
       pins extended. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
-- [ ] **A6 (0.4.0) — `type Alias = T;`**: the one missing naming
+- [x] **A6 (0.4.0) — `type Alias = T;`**: the one missing naming
       form (a `use .. as` renames bindings, never types).
       Non-generic in this window; the generic alias is §9.2's
       own reservation (the bracket window is named now so 0.5
       never reshapes the head). Acceptance: modsys fixture; fmt;
       the alias resolves in every type position (fields, params,
       bounds, targs). Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      LANDED WHOLE: the alias registers as a type name and
+      DISSOLVES at check — annotations expand in place at every
+      seat (boot: check_annotation + check_annotation_pub; self:
+      stamp_ty + the two let sites, the expanded type re-pinned so
+      the types dump agrees), trait-name seats chase to the leaf
+      (self's satisfies + the A1 supers walks), the right side
+      validates at its own declaration with the cycle law (one
+      text both roads), and the alias emits nothing. Witnesses:
+      lang/alias (struct, slice, and chained aliases through
+      params, lets, and returns) + the cycle diag pin; tokparity
+      280/280, astparity 285/285, typarity 205/205; suite 570/570;
+      selftest 2321/0; fmt prints the authored form; wasmtime
+      green; both canaries byte-stable.
 - [ ] **A7 (0.4.0) — SHORT CLOSURES `|x| e`**: added now or never
       — a later arrival splits the ecosystem between `fn(x)`
       and `|x|`, the double-style tail this register exists to

@@ -44,6 +44,7 @@ ok   file:tests/corpus/098_f32_narrowing_test.rho
 ok   file:tests/corpus/099_int_f32_cast_test.rho
 ok   file:tests/corpus/0xx_never_match_test.rho
 ok   file:tests/corpus/100_enum_tag_as_test.rho
+ok   file:tests/diag/alias_cycle_test.rho
 ok   file:tests/diag/amb_type_emit_test.rho
 ok   file:tests/diag/anchor_value_io_test.rho
 ok   file:tests/diag/anchor_value_test.rho
@@ -325,6 +326,7 @@ ok   file:tests/inc/const_edit_test.rho
 ok   file:tests/inc/shape_edit_test.rho
 ok   file:tests/inc/sig_edit_test.rho
 ok   file:tests/lang/agg_return_audit_test.rho
+ok   file:tests/lang/alias_test.rho
 ok   file:tests/lang/anchor_shadow_test.rho
 ok   file:tests/lang/arith_test.rho
 ok   file:tests/lang/array_test.rho
@@ -566,4 +568,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-568/568 passed
+570/570 passed

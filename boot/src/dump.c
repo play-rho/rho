@@ -253,6 +253,8 @@ static void dump_node(Out *o, Node *n, int d) {
         else
             o_fmt(o, "type %s\n", sym_str(n->u.fn.name));
         break;
+        // (A6: the same node at module level dumps identically —
+        // the alias IS a seat-shaped decl)
     case ND_IMPL:
         o_str(o, n->u.impl_.derived ? "derive impl " : "impl ");
         dump_gparams(o, n->u.impl_.gparams);

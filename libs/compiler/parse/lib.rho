@@ -910,6 +910,41 @@ fn parse_decls(mut p: P) -> Result[Vec[Node], string] {
     out.push(n);
     return Result.Ok(out);
   }
+  if k as i32 == TokKind.TypeT as i32 {
+    // A6 (0.4.0): `type Alias = Ty;` — the module-level alias,
+    // non-generic (a generic alias is §9.2's own reservation);
+    // the same node kind as an impl's seat pin
+    let mut n = node(NodeKind.TypeSeat, p_span(p));
+    p.pos = p.pos + 1;
+    n.name = match p_expect_ident(mut p, "an alias name") {
+      Result.Ok(x) => x,
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    };
+    match p_expect(mut p, TokKind.Eq, "'=' in a type alias") {
+      Result.Ok(_) => {},
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    }
+    n.ty_ann = Option.Some(match parse_type(mut p) {
+      Result.Ok(t) => t,
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    });
+    match p_expect(mut p, TokKind.Semi, "';' after a type alias") {
+      Result.Ok(_) => {},
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    }
+    n.is_pub = pubf;
+    p_stamp_end(p, mut n);
+    out.push(n);
+    return Result.Ok(out);
+  }
   if k as i32 == TokKind.Struct as i32 {
     let mut n = match parse_struct(mut p) {
       Result.Ok(n) => n,
