@@ -424,8 +424,47 @@ bool call_import(Exe *x, u32 imp_idx, usize nargs, u64 *args,
                 // d_namlen; there is no d_reclen field)
                 u64 entlen = 24 + namlen;
                 if (wrote + entlen > args[2]) {
-                    if (wrote == 0) {
-                        // nothing fit at all: NOSPC, nothing consumed
+                    // THE BRIM-FILL LAW (preview1's own shape): a
+                    // real host (wasmtime on darwin, at least)
+                    // fills the buffer to the top and lets the
+                    // LAST dirent run past bufused mid-name — even
+                    // mid-HEADER. The truncated entry's d_next
+                    // never becomes the resume cookie; it returns
+                    // whole in the next batch. The emu host once
+                    // stopped cleanly at the batch boundary, a
+                    // shape std's read_dir never sees on a real
+                    // host — the partial write makes every batch
+                    // boundary on the interp road the truncating
+                    // shape the guard exists for. (One stream
+                    // difference stays deliberate: real preview1
+                    // streams include . and .. where this emu
+                    // skips them host-side above — std filters by
+                    // name, so both hosts agree THROUGH std;
+                    // fs_crossrt's shape probe pins the brim fill,
+                    // its bigdir leg pins the streams agree whole)
+                    if (namlen <= 488) {
+                        u8 ent[512];
+                        u64 dn = next + 1;
+                        u64 ino = (u64)de->d_ino;
+                        u32 nl = (u32)namlen;
+                        u8 ty = wasi_dirent_type(de->d_type);
+                        memcpy(ent, &dn, 8);
+                        memcpy(ent + 8, &ino, 8);
+                        memcpy(ent + 16, &nl, 4);
+                        memcpy(ent + 20, &ty, 1);
+                        memset(ent + 21, 0, 3);
+                        memcpy(ent + 24, de->d_name, namlen);
+                        u64 fit = args[2] - wrote;
+                        if (fit > entlen) fit = entlen;
+                        memcpy(x->mem + args[1] + wrote, ent, fit);
+                        wrote += fit;
+                    }
+                    // nothing whole fit at all AND the entry is
+                    // too large to even partially stage (a name
+                    // past the 488-byte staging bound cannot come
+                    // from a host honoring NAME_MAX): NOSPC,
+                    // nothing consumed
+                    else if (wrote == 0) {
                         closedir(d);
                         *result = 51;
                         *has_result = true;

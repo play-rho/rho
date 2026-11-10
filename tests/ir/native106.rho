@@ -10,7 +10,9 @@
 // law), so the fixture reads a tree-owned directory); the count
 // plus three membership flags print (host order is never pinned;
 // strings compare only by content — the language's own law):
-// 'n=13 io=1 fs=1 proc=1' on this tree.
+// 'n=15 io=1 fs=1 proc=1' on this tree (std.text and
+// std.regex joined std/ after the seat landed; the count is the
+// tree's own, re-pinned when a package lands).
 use std.fs.read_dir;
 fn main() -> i32 {
   match read_dir("std") {

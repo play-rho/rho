@@ -427,7 +427,7 @@ rm -rf "$FST"
 # cross-road negative is the Err branch itself being reached;
 # the errno TEXT diverges by host number system (the registered
 # divergence), only the branch shape is pinned. The oracle is
-# three lines: 'n=13 io=1 fs=1 proc=1' / 'neg1=e' / 'neg2=e'
+# three lines: 'n=15 io=1 fs=1 proc=1' / 'neg1=e' / 'neg2=e'
 leg "2l" "native readdir E2E: read_dir on the mac road (native106)"
 FST=$(mktemp -d /tmp/gate-readdir.XXXXXX) || fail "mktemp readdir"
 mkdir -p "$FST/build" "$FST/tests/ir"
@@ -444,7 +444,7 @@ for tgt in native-mac-arm64 native-amd64 native-arm64; do
 done
 chmod +x "$FST/tests/ir/native106.mac-arm64"
 got=$( cd "$FST" && cap 30 ./tests/ir/native106.mac-arm64 2>/dev/null )
-want=$( printf 'n=13 io=1 fs=1 proc=1\nneg1=e\nneg2=e' )
+want=$( printf 'n=15 io=1 fs=1 proc=1\nneg1=e\nneg2=e' )
 [ "$got" = "$want" ] \
     || { rm -rf "$FST"; fail "readdir exec drift: '$got'"; }
 # THE ELF TWINS' LIVE SEAT (the registered port landed): both

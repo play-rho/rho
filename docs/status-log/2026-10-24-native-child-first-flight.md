@@ -556,3 +556,69 @@ selftest 2321/0, both canaries byte-identical, io_crossrt agree
 both runtimes, astparity 278/278, the floor re-host green on
 every new row, fmt fixpoint + loop_audit whole, INC_VTAG
 re-keyed (2199748704048802003).
+
+### Session 144 (2026-11-10): the readdir truncation law — read_dir's whole-entry guard, the interp host's brim fill, and leg 2l's stale oracle healed
+
+THE DEFECT (found live on wasmtime-darwin): a real host's
+preview1 fd_readdir fills the buffer to the brim and lets the
+LAST dirent run past bufused mid-name — even mid-header — where
+std.fs's read_dir parse assumed every batch holds whole entries
+alone: the tail entry's header read stale bytes past bufused, a
+garbage namlen sliced out of bounds, and the resume cookie walked
+off the directory. PROVEN BOTH SIDES before the heal: without the
+guard fs3 (200 files, 30-byte entries, the boundary mid-entry)
+panics 'index out of bounds' on the interp road AND the
+big-directory program panics 'slice out of bounds' under wasmtime
+itself — the truncation is real on both hosts, the guard heals
+both.
+
+THE GUARD (std/fs/lib.rho): only a WHOLE entry is consumed — the
+header check (off+24 <= bufused) before the d_next/namlen reads,
+the name check (off+24+namlen <= bufused) before the slice; the
+truncated entry's d_next never becomes the cookie, it returns
+whole in the next batch. Beside it THE ZERO-PROGRESS BELT: a
+batch that consumed nothing whole can never advance the cookie —
+rereading answers the same bytes forever, so it errors
+('readdir truncation') instead of spinning (a 4K page always fits
+a NAME_MAX entry; a real host never lands here — the belt is for
+the pathological one).
+
+THE INTERP HOST IS SPEC-FAITHFUL NOW: interp_host's fd_readdir
+once stopped cleanly at the batch boundary — a shape std's parse
+never sees on a real host, so the pin pinned nothing. The shim
+now brim-fills (the partial prefix of the next entry copied to
+the window's top, wasmtime's own layout), and every fs suite run
+walks the guard live: fs3's 200-file pagination is the standing
+red-without-guard witness on every gate flight. ONE STREAM
+DIFFERENCE STAYS DELIBERATE, discovered by the shape probe and
+lawed in the comment: real preview1 streams include . and ..
+(wasmtime's 28-byte window answers a whole '.' plus 3 bytes of
+'..'s header) where the emu host skips them host-side — std
+filters by name, so both hosts agree THROUGH std, and the raw
+bytes' content is out of contract (the d_next-counter cookie
+model the emu rides is simpler than real stream positions; making
+the emu include . / .. buys nothing the std layer can see).
+
+THE NEW LEGS (fs_crossrt.sh, the gate's std.fs cross-runtime
+row): (1) the big-directory leg — 160 six-char names (30-byte
+entries, the 137th cut at byte 24: header fits, name does not)
+and 140 forty-char names (64-byte entries, the 65th cut at byte
+8: mid-header), count + order-independent byte checksum,
+byte-identical interp vs wasmtime through the truncated batches;
+(2) the host-shape probe — a raw 28-byte fd_readdir window must
+answer bufused=28 on BOTH hosts (a clean-break host answers a
+whole-entry prefix alone), pinning the brim-fill shape at the
+surface the guard was minted for.
+
+THE STALE ORACLE healed with them: leg 2l's expectation
+'n=13 io=1 fs=1 proc=1' predates std.text and std.regex — std/
+carries 15 packages and the last full gate flight predated F1.
+The oracle re-pins at n=15 (native106's own comment carries the
+re-pin law now: the count is the tree's own, re-pinned when a
+package lands), verified live on the interpreter and the mac
+native road (the whole three-line oracle byte-for-byte).
+
+Witnesses: suite 578/578, selftest 2321/0, fs_crossrt's three
+legs green, native106's interpreter + mac-native lines green,
+loop_audit clean over std/fs, fmt fixpoint on every touched file,
+INC_VTAG re-keyed (4128014868174103656, 189 files).

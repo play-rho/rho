@@ -290,16 +290,38 @@ pub fn read_dir(path: string) -> Result[Vec[string], string] {
       break;
     }
     let mut off = 0;
-    while off < n {
+    let mut consumed = 0;
+    // A batch may end with a TRUNCATED entry: a real host's
+    // preview1 (wasmtime on darwin, at least) fills the buffer to
+    // the brim and lets the LAST dirent run past bufused mid-name —
+    // even mid-HEADER. Only a WHOLE entry is consumed (its d_next
+    // becomes the resume cookie; the truncated entry returns whole
+    // in the next batch). The interpreted host emulates the same
+    // brim fill, so every batch boundary walks this guard on both
+    // roads (fs3's 200-file page walk pins it live)
+    while off + 24 <= n {
       let dnext = rd_u64(rbuf, rp - slice_ptr(rbuf) + off);
       let namlen = rd_u32(rbuf, rp - slice_ptr(rbuf) + off + 16) as i32;
+      if off + 24 + namlen > n {
+        break;
+      }
       let base = rp - slice_ptr(rbuf) + off;
       let name = str_from_bytes(rbuf[(base + 24) as usize..(base + 24 + namlen) as usize], namlen);
       if name != "." && name != ".." {
         names.push(name);
       }
       cookie = dnext as i64;
+      consumed = consumed + 1;
       off = off + 24 + namlen;
+    }
+    // the zero-progress belt: a batch that consumed nothing whole
+    // can never advance the cookie — rereading it answers the same
+    // bytes forever. A 4K page always fits a NAME_MAX entry, so a
+    // real host never lands here; a pathological one errors
+    // instead of spinning
+    if n > 0 && consumed == 0 {
+      fail = "readdir truncation";
+      break;
     }
   }
   io_close(dfd as i32);
