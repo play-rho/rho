@@ -393,6 +393,27 @@ static void ck_stmt(Ck *c, Node *s) {
                     if (r && r->local && r->loc) moved = r->loc;
                 }
             }
+            // F4: a CONTAINER operand — a receiver whose items()
+            // answers a slice — takes the index-loop desugar over
+            // that slice (R6's own law: no iterator machinery).
+            // The probe rides the same side-effect-idempotent
+            // hold (the Iterator probe's law); on a hit the
+            // operand REWRITES to the method call and the slice
+            // desugar below owns it whole. Vec rides this seat
+            // directly; a container whose items() answers a Vec
+            // (HashSet) composes through its own `for x in
+            // c.items()` — one hop, never a hidden chain
+            if (!iter_mode && s->u.for_.iter && !ty_is_err(st)) {
+                Node *mc = node_new(ND_METHOD, s->u.for_.iter->span);
+                mc->u.method.recv = s->u.for_.iter;
+                mc->u.method.name = intern("items");
+                diag_hold_begin();
+                Ty *pt = ck_expr(c, mc, NULL);
+                diag_hold_end();
+                if (pt && pt->kind == TY_SLICE) {
+                    s->u.for_.iter = mc;
+                }
+            }
             // W.0.4.0 §30.5 (2d): a TVAR operand bounded by the
             // prelude's Iterator takes the protocol desugar too —
             // the bound copy types from the impl's pin at the

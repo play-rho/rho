@@ -395,6 +395,7 @@ ok   file:tests/lang/field_pub_test.rho
 ok   file:tests/lang/fn_fields_test.rho
 ok   file:tests/lang/fn_values_test.rho
 ok   file:tests/lang/for_in_iterator_test.rho
+ok   file:tests/lang/for_over_container_test.rho
 ok   file:tests/lang/for_range_adapt_test.rho
 ok   file:tests/lang/for_range_default_test.rho
 ok   file:tests/lang/for_test.rho
@@ -599,4 +600,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-601/601 passed
+602/602 passed

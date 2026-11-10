@@ -804,7 +804,39 @@ hold.
       bounds check (`.as_slice()` stays the escape hatch for
       ESCAPING views, never the toll for indexing). Acceptance:
       lang rows; the for-lowering emit-parity pin; the §23
-      refusal text retired with a diag row.
+      refusal text retired with a diag row. SPLIT AT ITS OWN
+      SEAM (2026-11-11): F4a below LANDED; F4b (the array's
+      frame-view representation) stays open — the docs-first §23
+      amendment precedes it.
+- [x] **F4a (0.4.0) — FOR OVER CONTAINERS**: LANDED WHOLE
+      (2026-11-11): the for operand whose items() answers a
+      slice rewrites to that call before the slice desugar (the
+      probe rides boot's diag-hold; the self's twin probes
+      STRUCTURALLY — method_candidates with a slice ret, never a
+      typed call: bail is first-error-wins there and a failed
+      method probe would poison the build). Vec rides the seat
+      directly; a container whose items() answers a Vec
+      (HashSet) composes through its own `for x in c.items()` —
+      one explicit hop, never a hidden chain. A3's for-head
+      patterns bind through the loop var's own value; the
+      snapshot is the slice desugar's own (the loop may mutate
+      the source binding — the snapshot's block and len never
+      see it). Witnesses: lang/for_over_container_test green
+      BOTH compilers, byte-identical output (sum/strs/pattern/
+      set-compose/snapshot rows); suites 602/602; the refusal
+      text unchanged (for_not_slice_test still pins the no-seat
+      operand).
+- [ ] **F4b (0.4.0) — THE ARRAY'S DYNAMIC INDEX**: §23 law 7's
+      comptime-only indexing retires for computed `a[k]`: the
+      frame-view representation (an array local that is ever
+      dynamically indexed parks in a memory block — wasm locals
+      are statically slotted, a runtime lane offset cannot name
+      one), the runtime bounds check with the OOB trap text, the
+      literal-index fast path kept (the comptime lane read), and
+      `.as_slice()` demoted to the ESCAPING-view seat. Docs
+      first: the §23 amendment, then all four emit surfaces
+      (boot wasm, self wasm, native par lane, the driver's
+      twin).
 - [ ] **F5 (0.4.0) — THE CLI CONTRACT**: `--help`/`--version` on
       every face, `rho run x.rho -- args` (the interpreter's
       host-args seat; the wasm and native roads already answer),

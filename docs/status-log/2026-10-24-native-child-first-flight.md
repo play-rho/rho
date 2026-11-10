@@ -970,3 +970,28 @@ Witnesses: suites 601/601; selftest 2321/0; parity legs green
 with the new fixtures counted (tok 291/291, ast 296/296, typ
 213/213); boot canary byte-identical; the F3 test green through
 BOTH compilers, byte-identical output.
+
+### Session 148, cut 3 — F4a lands: for over containers, both roads one desugar (2026-11-11)
+
+`for x in v` over a container lowers to the index loop over
+items() (R6's law: no iterator machinery). The operand whose
+items() answers a slice rewrites to that call before the slice
+desugar — boot probes the typed call under the diag-hold; the
+self probes STRUCTURALLY (method_candidates with a slice ret,
+never a typed call — bail is first-error-wins there and a
+failed probe would poison the build). Vec rides the seat
+directly; HashSet's Vec-typed items() composes through its own
+`for x in s.items()` — one explicit hop, never a hidden chain.
+
+The row SPLITS at its own seam: F4b (the array's dynamic index)
+stays open — wasm locals are statically slotted, a runtime lane
+offset cannot name one, so the frame-view representation (an
+array local that is ever dynamically indexed parks in a memory
+block) needs its docs-first §23 amendment before any of the
+four emit surfaces move.
+
+Witnesses: lang/for_over_container_test green BOTH compilers,
+byte-identical (the snapshot row pins the loop-mutates-source
+law); suites 602/602; selftest 2321/0; parity legs green with
+the fixture counted (tok 292/292, ast 297/297, typ 213/213);
+both canaries byte-identical; battery_front 56/56.

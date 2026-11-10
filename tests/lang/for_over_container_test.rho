@@ -1,0 +1,82 @@
+// spec: W.0.4.0/F4a — `for x in v` over a container lowers to
+// the index loop over items() (R6's own law: no iterator
+// machinery). The probe: an operand whose items() answers a
+// slice rewrites to that call before the slice desugar; Vec
+// rides the seat directly, a container whose items() answers a
+// Vec composes through its own `for x in c.items()` (one hop,
+// never a hidden chain). A3's for-head patterns bind through
+// the loop var's own value
+// exit: 0
+// out: sum 6
+// out: strs a b c
+// out: pat 1 1 2 2 3 3
+// out: set a b
+// out: clone-src 6
+// out: items-not-moved 6
+use std.collections.Vec;
+use std.collections.HashSet;
+struct Pt {
+  x: i32,
+  y: i32,
+}
+fn main() -> i32 {
+  // the direct seat: Vec
+  let mut v: Vec[i32] = Vec.default();
+  v.push(1);
+  v.push(2);
+  v.push(3);
+  let mut sum = 0;
+  for x in v {
+    sum = sum + x;
+  }
+  printf("sum {}\n", sum);
+  // strings and mutation-free bodies
+  let mut s: Vec[string] = Vec.default();
+  s.push("a");
+  s.push("b");
+  s.push("c");
+  printf("strs");
+  for w in s {
+    printf(" {}", w);
+  }
+  printf("\n");
+  // A3's for-head patterns ride the loop var (a struct pattern
+  // binds through the element's own value)
+  let mut ps: Vec[Pt] = Vec.default();
+  ps.push(Pt { x: 1, y: 10 });
+  ps.push(Pt { x: 2, y: 20 });
+  ps.push(Pt { x: 3, y: 30 });
+  printf("pat");
+  for Pt { x: px, y: py } in ps {
+    printf(" {} {}", px, py / 10);
+  }
+  printf("\n");
+  // the compose seat: HashSet's items() answers a Vec, the Vec's
+  // own items() answers the slice — one explicit hop
+  let mut hs: HashSet[string] = HashSet.default();
+  hs.put("b");
+  hs.put("a");
+  printf("set");
+  for m in hs.items() {
+    printf(" {}", m);
+  }
+  printf("\n");
+  // the operand is a COPY at the desugar boundary: the loop's
+  // body may mutate the source binding after the snapshot (the
+  // slice desugar's own law, inherited whole)
+  let mut src: Vec[i32] = Vec.default();
+  src.push(1);
+  src.push(2);
+  src.push(3);
+  let mut csum = 0;
+  for x in src {
+    src.push(99);
+    csum = csum + x;
+  }
+  printf("clone-src {}\n", csum);
+  // the source's length after the loop rode the pre-loop
+  // snapshot (the pushed 99s land in the vector, unseen by the
+  // loop that iterated the snapshot)
+  printf("items-not-moved {}\n", src.len());
+  return 0;
+}

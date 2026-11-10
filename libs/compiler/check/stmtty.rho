@@ -10,6 +10,7 @@ use syms.ty_expand_aliases;
 use syms.unify_assign;
 use syms.declare;
 use syms.lookup_local;
+use syms.method_candidates;
 use syms.local_consumed;
 use syms.local_consume;
 use syms.local_unconsume;
@@ -600,10 +601,43 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
         _ => {},
       }
       if !iter_mode {
+        // F4: a CONTAINER operand — a receiver whose items()
+        // answers a slice — takes the index-loop desugar over
+        // that slice (R6's own law: no iterator machinery). The
+        // probe re-types the operand dotted with items(); on a
+        // slice answer the operand REWRITES to that call and the
+        // slice law below owns it (Vec rides the seat directly; a
+        // container whose items() answers a Vec composes through
+        // its own `for x in c.items()` — one hop, never a chain)
+        // the probe is STRUCTURAL (a candidates lookup, never a
+        // typed call — bail is first-error-wins and a failed
+        // method probe would poison the build): the owner's
+        // items() with a slice ret rewrites the operand; the
+        // desugar's own re-type then checks the call for real
         let mut is_seq = false;
         match st0 {
-          Ty.Slice(els) => {
+          Ty.Slice(mels) => {
             is_seq = true;
+          },
+          Ty.App(tname9, _, _) => {
+            let cands9 = method_candidates(ck, ck.cur_mod, tname9, "items");
+            if cands9.len() == 1 {
+              match cands9.get(0).get().f.ret {
+                Option.Some(r9) => {
+                  match r9 {
+                    Ty.Slice(_) => {
+                      let mut mc = parse.node(NodeKind.Method, s.init.get().span);
+                      mc.name = "items";
+                      mc.lhs = Option.Some(s.init.get());
+                      s.init = Option.Some(mc);
+                      is_seq = true;
+                    },
+                    _ => {},
+                  }
+                },
+                Option.None => {},
+              }
+            }
           },
           _ => {},
         }
