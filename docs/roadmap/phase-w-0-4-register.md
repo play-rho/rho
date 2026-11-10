@@ -439,7 +439,19 @@ hold.
       to check/resolve.rho, and the copied twins folded (one
       printing mint, one consult, one find_method_in, one
       seat_member beside the default-member materialization's
-      own). ONE PRE-EXISTING find REGISTERED (not A8's): the
+      own). THE SIZE LAW, GUARDED (the review's follow-on, same
+      window): the gate's leg 14 now enforces the 2,000-line
+      source cap (boot/libs/std/tools/tests, the generated
+      prelude seat and the two deliberate stress fixtures named
+      out) — A8's review found four files past the cap with NO
+      guard watching (the leg watched docs/spec alone); the last
+      two pre-existing oversizes carved with it: fmt/lib.rho's
+      exact-17 float core to fmt/numtext.rho (re-exported through
+      the facade; the two-level re-export chain refused — the
+      battery's calls route through fmt directly now) and
+      pexpr.rho's pattern parser to parse/ppat.rho (the literal
+      builder local, breaking the would-be cycle with
+      parse_primary). ONE PRE-EXISTING find REGISTERED (not A8's): the
       self compiler fails `unknown type 'FnSym'` checking ANY
       program that imports the check facade — proven latent at
       HEAD on a HEAD-built compiler (the mirror lane never

@@ -842,3 +842,22 @@ interpreter, wasmtime, and the native mac road (exit 1/0/3, the
 Err's stderr identical everywhere); two diag pins green both
 compilers; suite 598/598; the parity legs byte-identical; INC_VTAG
 re-keyed.
+
+### Session 147, cut 4 — the size law guarded; the last oversizes carved (2026-11-11)
+
+The gate's leg 14 now enforces the working protocol's 2,000-line
+source cap (boot/libs/std/tools/tests; the generated prelude seat
+and the two deliberate stress fixtures named out) — A8's review
+found four files past the cap with nothing watching, and two more
+pre-existing oversizes rode the same blind spot. Both carved:
+fmt/lib.rho's exact-17 float core to fmt/numtext.rho (re-exported
+through the facade — the two-level re-export chain refused, the
+battery's g17 calls route through fmt directly), and pexpr.rho's
+pattern parser to parse/ppat.rho (the pattern literal builder
+local to ppat, breaking the would-be cycle with parse_primary).
+
+Witnesses: the size-leg dry run clean tree-wide; suite 598/598;
+tokparity 288/288, astparity 293/293, typarity 213/213; both
+batteries green (battery_front's canonical-render row re-pinned
+to unit's "unit" spelling — the B3 dump-parity law's own row);
+canary byte-stable; INC_VTAG re-keyed.
