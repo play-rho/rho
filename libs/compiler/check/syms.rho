@@ -978,6 +978,11 @@ pub fn ty_expand_aliases(ck: Ck, t: Ty) -> Ty {
                 if len(args) == 0 {
                   return ty_expand_aliases(ck, rhs);
                 }
+                // A6: arguments on an alias use refuse by name (a
+                // generic alias is reserved to 0.5) — boot's text
+                let mut ck2 = ck;
+                bail(mut ck2, "the alias '" + name + "' takes no type arguments (a generic alias is reserved to 0.5)");
+                return t;
               },
               Option.None => {},
             }

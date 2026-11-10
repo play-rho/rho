@@ -1,0 +1,9 @@
+// spec: type-system §4 (A1) — a supertrait must be nullary
+// expect: carries type parameters
+trait It2[T] {
+  fn next(mut self) -> Option[T],
+}
+trait X: It2 {
+  fn s(self) -> i32,
+}
+fn main() -> i32 { return 0; }

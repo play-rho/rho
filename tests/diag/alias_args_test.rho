@@ -1,0 +1,9 @@
+// spec: syntax §4.3 (A6) — a use of an alias takes no type
+// arguments (the generic alias is reserved to 0.5)
+// expect: takes no type arguments
+struct Pt { x: i32 }
+type Coord = Pt;
+fn main() -> i32 {
+  let c: Coord[i32] = Pt { x: 1 };
+  return 0;
+}
