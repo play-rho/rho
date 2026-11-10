@@ -378,12 +378,22 @@ hold.
       suggestion that compiles). Acceptance: the tree-wide grep;
       std suite whole; corpus green both compilers; canary
       re-pinned once, here. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
-- [ ] **C2 (0.4.0) — THE ITERATOR OLD-FORM ZEROING**: §30 reshaped
+- [x] **C2 (0.4.0) — THE ITERATOR OLD-FORM ZEROING**: §30 reshaped
       the trait on associated types; every pre-§30 `Iterator[T]`
       spelling, impl, adapter, and for-in lowering path is gone
       or migrated in ONE commit. Acceptance: tree-wide grep finds
       one form; the §28.2 fixtures rewritten in the same commit;
       typarity whole. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      LANDED WHOLE (the migration itself rode §30's own commits;
+      this row's sweep found ONE residue — a stale §28.2 fixture
+      comment still spelling the prelude's trait `Iterator[T]`
+      (the code around it migrated with §30; the comment now
+      names the seat form). The tree-wide grep answers: the old
+      spelling lives ONLY in the deliberate diag pin
+      (iterator_old_arity_test — the named refusal IS the law) and
+      the status log; the prelude, std, libs, and every fixture
+      carry one form. Witnesses: suite 578/578; typarity 208/208
+      byte-identical.
 
 ## Wave D — the register's own tail (items 4 closes here; item 3's execution is in flight and lands under its own slices)
 

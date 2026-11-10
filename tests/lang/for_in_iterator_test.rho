@@ -1,5 +1,5 @@
 // spec: type-system §28.2 (W.0.2.3i2) — for-in over an Iterator:
-// the operand's type implements the prelude's Iterator[T] (a
+// the operand's type implements the prelude's Iterator (a
 // visible impl), and the statement desugars to the next() loop —
 // `loop { match it.next() { Some(x) => body, None => break } }`.
 // The operand moves into the loop's own mut binding; reads of the
