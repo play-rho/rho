@@ -24,8 +24,14 @@ typedef struct {
     u64 *locals;           // params + locals (from the locals pool)
     usize nlocals;
     usize lpool_mark;      // unwind point for the pool
-    // block stack: label per entry — target pc + stack heights
-    struct { usize pc; usize height; bool is_loop; u32 arity; } labels[64];
+    // block stack: label per entry — target pc + stack heights.
+    // F4b's find: the seat was 64 with NO write guard — 65+
+    // nested blocks wrote past the array (silent frame corruption;
+    // the select chain at arity >= 65 exposed it deterministically,
+    // aborting at exactly 128). 160 covers the chain's own cap
+    // (the array law's 128 lanes) plus the enclosing body's own
+    // blocks; the push site now guards the cap as a clean trap
+    struct { usize pc; usize height; bool is_loop; u32 arity; } labels[160];
     u32 nlabels;
     usize base;            // value-stack height at frame entry
 } Frame;

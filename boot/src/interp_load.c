@@ -625,7 +625,14 @@ typedef struct {
 } OpenBlock;
 
 static void resolve_targets(WInstr *code) {
-    OpenBlock stack[128];
+    // F4b's find: the seat was 128 with NO push guard — the select
+    // chain at the array law's own cap (128 arms ≈ 130 open blocks)
+    // wrote past it and smashed the C-stack canary. 256 holds the
+    // chain's deepest legal shape with margin; the push guards the
+    // cap as a clean load refusal (the nbrs table stays 64/block —
+    // a block with more branches drops the tail silently, the
+    // standing law, never reached by generated code)
+    OpenBlock stack[256];
     u32 sp = 0;
     usize n = ALEN(code);
     for (usize pc = 0; pc < n; pc++) {
@@ -639,6 +646,11 @@ static void resolve_targets(WInstr *code) {
             ob.open_pc = pc;
             ob.is_loop = in->op == OP_LOOP;
             ob.is_if = in->op == OP_IF;
+            if (sp >= 256) {
+                diag_err(SPAN_NONE, "wasm: block nesting exceeds the "
+                         "loader's 256-frame target stack");
+                return;
+            }
             stack[sp++] = ob;
             break;
         }

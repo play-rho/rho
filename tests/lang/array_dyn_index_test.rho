@@ -11,6 +11,8 @@
 // out: lane=20
 // out: in-loop 1 2
 // out: last=40
+// out: one=7
+// out: lit=20
 fn main() -> i32 {
   let a: [i32; 4] = [10, 20, 30, 40];
   let k = 2;
@@ -33,6 +35,13 @@ fn main() -> i32 {
   printf("\n");
   // the LAST lane (the boundary arm whose else is the check)
   printf("last={}\n", a[3]);
+  // the arity-1 edge: the chain is ONE guard + the trap arm
+  let one: [i64; 1] = [7];
+  let z = 0;
+  printf("one={}\n", one[z]);
+  // a computed-looking literal keeps the comptime fast path (the
+  // paren'd literal still types as a literal at the index seat)
+  printf("lit={}\n", a[(1)]);
   // the runtime bounds check: the final arm's trap (exit 101,
   // the slice OOB family's own law)
   let oob = 9;

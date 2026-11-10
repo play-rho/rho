@@ -515,6 +515,12 @@ next_instr: ;
         goto next_instr;
     L_OP_BLOCK: L_OP_LOOP: {
         u32 arity = in->bt_void ? 0 : 1;
+        if (f->nlabels >= 160) {
+            trap(x, "control nesting exceeds the frame label cap "
+                    "(160; the select-chain desugar at the array "
+                    "law's 128-lane cap fits, deeper nests refuse)");
+            return false;
+        }
         f->labels[f->nlabels].pc = in->t1;   // branch target (loop: itself)
         f->labels[f->nlabels].height = x->vs.top - f->base;
         f->labels[f->nlabels].is_loop = in->op == OP_LOOP;
@@ -527,6 +533,15 @@ next_instr: ;
         u32 arity = in->bt_void ? 0 : 1;
         // both arms share the after-END branch target; the false arm
         // jumps to t2 (else body or after END) and opens the label too
+        // (the block site's own cap guard — F4b's find: this second
+        // push site had none and the select chain at arity 128
+        // smashed the frame past labels[])
+        if (f->nlabels >= 160) {
+            trap(x, "control nesting exceeds the frame label cap "
+                    "(160; the select-chain desugar at the array "
+                    "law's 128-lane cap fits, deeper nests refuse)");
+            return false;
+        }
         f->labels[f->nlabels].pc = in->t1;
         f->labels[f->nlabels].height = x->vs.top - f->base;
         f->labels[f->nlabels].is_loop = false;

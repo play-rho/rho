@@ -1063,3 +1063,21 @@ name declared outside (an import, printf) refuses BY NAME with
 the cross-package law. Keyword completion refreshed over Wave
 A's grammar. lsp_e2e drives all three + the refusal shapes;
 wired as gate leg 2k. Selftest 2321/0.
+
+### Session 148, cut 8 — the audit pass: two unguarded stacks found at the cap, healed and pinned (2026-11-11)
+
+The user-directed audit (negative coverage, edges, optimization
+space, legacy defects) over the session's surfaces: the -O
+version-pin refusal row joined the CLI goldens (a fake wasm-opt
+on PATH — deterministic everywhere); the bare `--` edge; the
+arity-1 and paren-literal edges on the F4b fixture. The
+optimization check at the array law's own cap found the real
+legacy defect: the select chain at 128 lanes crashed with a
+stack-canary abort — the interpreter carried TWO unguarded
+fixed stacks, the loader's OpenBlock table (C-stack stack[128],
+smashed at exactly arity 128) and the frame's label table
+(labels[64], silent frame corruption past 65 nested blocks — as
+old as the frame itself). Both caps are now guarded as clean
+refusals (256 and 160); lang/array_dyn_cap_test pins the widest
+legal desugar. Suites 608/608; selftest 2321/0; both canaries
+byte-identical; the CLI goldens 15 rows; lsp_e2e green.

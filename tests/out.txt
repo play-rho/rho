@@ -351,6 +351,8 @@ ok   file:tests/lang/agg_return_audit_test.rho
 ok   file:tests/lang/alias_test.rho
 ok   file:tests/lang/anchor_shadow_test.rho
 ok   file:tests/lang/arith_test.rho
+ok   file:tests/lang/array_dyn_cap_test.rho
+ok   file:tests/lang/array_dyn_cap_test.rho
 ok   file:tests/lang/array_dyn_index_test.rho
 ok   file:tests/lang/array_test.rho
 ok   file:tests/lang/as_test.rho
@@ -604,4 +606,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-606/606 passed
+608/608 passed

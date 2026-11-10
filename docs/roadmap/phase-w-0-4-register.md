@@ -859,7 +859,17 @@ hold.
       to the index-call refusal, array_dyn_recv_test the
       receiver's); suites 603/603; selftest 2321/0; parity legs
       green with the fixtures counted (tok 293/293, ast 298/298,
-      typ 214/214); both canaries byte-identical.
+      typ 214/214); both canaries byte-identical. THE AUDIT'S
+      OWN FIND (same session, pinned by
+      lang/array_dyn_cap_test): the select chain at the array
+      law's own cap exposed TWO unguarded fixed stacks in the
+      interpreter — the LOADER's OpenBlock table (stack[128] on
+      the C stack; the 128-arm chain ≈ 130 open blocks smashed
+      the canary at EXACTLY arity 128, 127 passed) and the FRAME
+      label table (labels[64] written past with no guard since
+      the frame was born — silent corruption at 65+ nested
+      blocks). Both caps now guarded as clean refusals (256 and
+      160), the pin rides the suite.
 - [x] **F5 (0.4.0) — THE CLI CONTRACT**: LANDED WHOLE
       (2026-11-11): `--help`/`--version` answer on EVERY face
       (rho with -h/-V aliases, the rho-pkg alias BEFORE its argv

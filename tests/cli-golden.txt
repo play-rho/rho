@@ -98,3 +98,9 @@ usage:
   rho --help | --version
 faces: rho | rho-pkg (the pkg alias) | rho-self (the internal channel)
 [exit 2]
+== env PATH=/tmp/cli-fake-wasmopt:/usr/bin:/bin ./build/rho build tests/canary/seed.rho -o /tmp/cli-o.wasm -O
+rho: -O pins 'wasm-opt version 125' exactly; this host answers 'wasm-opt version 999' (determinism never rides a drifting tool)
+[exit 2]
+== ./build/rho run tests/ir/native114.rho --
+n=0 last=none
+[exit 0]

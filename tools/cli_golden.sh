@@ -42,6 +42,16 @@ row ./build/rho run tests/ir/native114.rho -- alpha beta
 row ./build/rho build tests/canary/seed.rho --target=native-riscv
 row ./build/rho run tests/canary/seed.rho -O
 row ./build/rho check tests/canary/seed.rho -- x
+# -O's version-pin refusal: a shadowed wasm-opt (a fake version on
+# PATH) refuses BY NAME — deterministic everywhere (the fake ships
+# with the leg itself)
+mkdir -p /tmp/cli-fake-wasmopt
+printf '#!/bin/sh\necho "wasm-opt version 999"\n' > /tmp/cli-fake-wasmopt/wasm-opt
+chmod +x /tmp/cli-fake-wasmopt/wasm-opt
+row env PATH=/tmp/cli-fake-wasmopt:/usr/bin:/bin ./build/rho build tests/canary/seed.rho -o /tmp/cli-o.wasm -O
+# the run `--` edge: a bare separator with NO args (argv = the
+# program name alone)
+row ./build/rho run tests/ir/native114.rho --
 
 if [ "$mode" = "--regen" ]; then
     cp "$OUT" "$GOLDEN"
