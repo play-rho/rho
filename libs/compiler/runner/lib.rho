@@ -267,7 +267,7 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
               return Result.Err(p + " load: " + e);
             },
           };
-          ctx.mods.push(ModRef { m: m });
+          ctx.mods.push(ModRef { m });
           let my = ctx.mods.len() - 1;
           // §12: a block file's fuel-only pre-scan (one scan per
           // file; malformed is carried per-row — the case refuses,
@@ -289,7 +289,7 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
               // a block file takes the FUEL-ONLY pre-scan (§12: a
               // block case takes exactly this one header — the scan
               // runs once per file, the pin riding every row)
-              rows.push(Row { disp: disp, key: ex, modi: my as i32, is_file: false, fuel: block_fuel });
+              rows.push(Row { disp, key: ex, modi: my as i32, is_file: false, fuel: block_fuel });
             }
           }
         }
@@ -345,7 +345,7 @@ pub fn run_paths(paths: []string, filter: string) -> Result[RunReport, string] {
     }
   }
   text = text + format("{}/{} passed\n", passed as i64, total as i64);
-  return Result.Ok(RunReport { text: text, passed: passed, total: total });
+  return Result.Ok(RunReport { text, passed, total });
 }
 // one block entry in its own fresh instance (the isolation law:
 // wasm_run instantiates per call — fresh memory, fresh heap); the
@@ -372,7 +372,7 @@ fn judge_run(r: WRun) -> Verdict {
     if len(r.out2) > 0 {
       why = r.out2;
     }
-    return Verdict { ok: false, why: why };
+    return Verdict { ok: false, why };
   }
   if r.exit_code >= 0 {
     return Verdict { ok: false, why: "exit " + format("{}", r.exit_code as i64) };

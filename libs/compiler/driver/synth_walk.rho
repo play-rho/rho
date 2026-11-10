@@ -514,7 +514,7 @@ pub fn native_synth_eqsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[Walk
     out.push(IrFunc { name: "k.cmp." + format("{}", idx as i64), params: vec_of([IrParam { reg: 0, ty: IrTy.Ref }, IrParam { reg: 1, ty: IrTy.Ref }]), ret: IrTy.I64, ret_void: false, blocks: s.blocks, next_reg: s.nr, reg_tys: s.tys, reg_lanes: s.lanes, ret_lanes: Vec.default(), any_defer: false, takes_box: false });
     slots.push(WalkerSlot { id: EQSTEP_BASE + idx as u32, fn_name: "k.cmp." + format("{}", idx as i64) });
   }
-  return Result.Ok(WalkersOut { fns: out, slots: slots });
+  return Result.Ok(WalkersOut { fns: out, slots });
 }
 // I-5 cut 4b-2 — THE STUB ROAD'S EQ PASS: the used-index discovery
 // pre-seeds from the rows' per-fn lists (a stub fn carries no insts;
@@ -975,7 +975,7 @@ pub fn native_synth_hashsteps_tail(mut idxs: Vec[i32], ls: Layouts) -> Result[Wa
     out.push(IrFunc { name: "k.hash." + format("{}", idx as i64), params: vec_of([IrParam { reg: 0, ty: IrTy.Ref }, IrParam { reg: 1, ty: IrTy.I32 }]), ret: IrTy.I64, ret_void: false, blocks: s.blocks, next_reg: s.nr, reg_tys: s.tys, reg_lanes: s.lanes, ret_lanes: Vec.default(), any_defer: false, takes_box: false });
     slots.push(WalkerSlot { id: HASHSTEP_BASE + idx as u32, fn_name: "k.hash." + format("{}", idx as i64) });
   }
-  return Result.Ok(WalkersOut { fns: out, slots: slots });
+  return Result.Ok(WalkersOut { fns: out, slots });
 }
 // I-5 cut 4b-2 — THE STUB ROAD'S HASH PASS (eqsteps_w's twin)
 pub fn native_synth_hashsteps_w(funcs: Vec[IrFunc], ls: Layouts, pre: Vec[string], preidx: Vec[Vec[i32]]) -> Result[WalkersOut, string] {
@@ -1355,7 +1355,7 @@ pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slic
     // variant body Brs into the skip block, no params); block ids
     // are list positions, so every block pushes in id order and
     // fills through the aliasing Vec entries
-    let mut st = NsWalk { blocks: blocks, cur: 0, nr: nr, tys: tys, lanes: lanes };
+    let mut st = NsWalk { blocks, cur: 0, nr, tys, lanes };
     let mut ai2: usize = 0;
     while ai2 < l.acts.len() {
       let mut boff: u32 = 0;
@@ -1456,8 +1456,8 @@ pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slic
     tys = st.tys;
     lanes = st.lanes;
     blocks = st.blocks;
-    out.push(IrFunc { name: "k.walk." + format("{}", id as i64), params: vec_of([IrParam { reg: 0, ty: IrTy.Ref }]), ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: nr, reg_tys: tys, reg_lanes: lanes, ret_lanes: Vec.default(), any_defer: false, takes_box: false });
-    slots.push(WalkerSlot { id: id, fn_name: "k.walk." + format("{}", id as i64) });
+    out.push(IrFunc { name: "k.walk." + format("{}", id as i64), params: vec_of([IrParam { reg: 0, ty: IrTy.Ref }]), ret: IrTy.I64, ret_void: false, blocks, next_reg: nr, reg_tys: tys, reg_lanes: lanes, ret_lanes: Vec.default(), any_defer: false, takes_box: false });
+    slots.push(WalkerSlot { id, fn_name: "k.walk." + format("{}", id as i64) });
   }
   // THE SLICE-ELEMENT BAND (the wasm lane's 7b law, session 59):
   // ids continue the struct band — 1 + the struct-walker count +
@@ -1561,7 +1561,7 @@ pub fn native_synth_walkers_tail(funcs: Vec[IrFunc], mut ids: Vec[u32], mut slic
       fi3 = fi3 + 1;
     }
   };
-  return Result.Ok(WalkersOut { fns: out, slots: slots });
+  return Result.Ok(WalkersOut { fns: out, slots });
 }
 // the managed slice-element walker fn (the wasm
 // gen_slice_walker_fn twin — see the band comment above for the
@@ -1593,7 +1593,7 @@ pub fn synth_slice_walker(wid: u32, el: Ty, cell_steps: Vec[ERelStep], cell_stri
     tys.push(IrTy.I32);
     let mut lanes: Vec[u32] = Vec.default();
     lanes.push(1);
-    let mut st = NsWalk { blocks: blocks, cur: 0, nr: 1, tys: tys, lanes: lanes };
+    let mut st = NsWalk { blocks, cur: 0, nr: 1, tys, lanes };
     // block 0: n = [base+16] / stride; data = base+24; i = 0
     let rlen = st.nr;
     st.nr = st.nr + 1;
@@ -1761,7 +1761,7 @@ pub fn synth_slice_walker(wid: u32, el: Ty, cell_steps: Vec[ERelStep], cell_stri
   p2.push(IrParam { reg: 12, ty: IrTy.I32 });
   blocks.push(IrBlock { id: 2, params: p2, insts: b2, term: Term.Br(1, e2) });
   blocks.push(IrBlock { id: 3, params: Vec.default(), insts: Vec.default(), term: Term.Ret(Val.I64(0)) });
-  return IrFunc { name: "k.walk." + format("{}", wid as i64), params: vec_of([IrParam { reg: 0, ty: IrTy.I32 }]), ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: 14, reg_tys: tys, reg_lanes: lanes, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  return IrFunc { name: "k.walk." + format("{}", wid as i64), params: vec_of([IrParam { reg: 0, ty: IrTy.I32 }]), ret: IrTy.I64, ret_void: false, blocks, next_reg: 14, reg_tys: tys, reg_lanes: lanes, ret_lanes: Vec.default(), any_defer: false, takes_box: false };
 }
 // H3: the string pool — collect every BufLit over the REACHED fn
 // list in first-use order (deterministic; duplicates pool once),

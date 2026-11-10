@@ -555,8 +555,8 @@ pub fn bind_or_temp(mut lw: Lower, name: string, sbase: u32, slanes: Vec[u32], s
       if is_pair {
         let nb2 = lw.f.vregs_typed(IrTy.Buf2, lanes00());
         copy_row(mut lw, sbase, slanes, slot, nb2, lanes00(), 0, 2);
-        lw.binds.push(Bind { name: name, reg: nb2, ty: ft, borrow: true });
-        lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false, consumed: false });
+        lw.binds.push(Bind { name, reg: nb2, ty: ft, borrow: true });
+        lw.ck.locals.push(Local { name, ty: ft, is_mut: false, consumed: false });
         return;
       }
       if is_tuple {
@@ -568,22 +568,22 @@ pub fn bind_or_temp(mut lw: Lower, name: string, sbase: u32, slanes: Vec[u32], s
         }
         let nt = lw.f.vregs_typed(row_ir_ty_of(ft, el), el);
         copy_row(mut lw, sbase, slanes, slot, nt, el, 0, el.len() as u32);
-        lw.binds.push(Bind { name: name, reg: nt, ty: ft, borrow: true });
-        lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false, consumed: false });
+        lw.binds.push(Bind { name, reg: nt, ty: ft, borrow: true });
+        lw.ck.locals.push(Local { name, ty: ft, is_mut: false, consumed: false });
         return;
       }
       match elay_of_ty_w(lw.ck, lw.ls, mut lw.es, ft, mut lw.elog) {
         Result.Ok(Option.Some(sub)) => {
           let nb = lw.f.vregs_row(sub.lanes);
           copy_row(mut lw, sbase, slanes, slot, nb, sub_el_lanes(sub), 0, sub.nslots);
-          lw.binds.push(Bind { name: name, reg: nb, ty: ft, borrow: true });
-          lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false, consumed: false });
+          lw.binds.push(Bind { name, reg: nb, ty: ft, borrow: true });
+          lw.ck.locals.push(Local { name, ty: ft, is_mut: false, consumed: false });
         },
         _ => {
           let kk = slanes.get(slot as usize).get();
           let pv = lw.f.emit(lw.cur, ir_ty(ft), IrOp.SlotGet(kk, Val.Reg(sbase), slot));
-          lw.binds.push(Bind { name: name, reg: pv, ty: ft, borrow: true });
-          lw.ck.locals.push(Local { name: name, ty: ft, is_mut: false, consumed: false });
+          lw.binds.push(Bind { name, reg: pv, ty: ft, borrow: true });
+          lw.ck.locals.push(Local { name, ty: ft, is_mut: false, consumed: false });
         },
       }
     },
@@ -809,7 +809,7 @@ pub fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slan
       fail_b
     };
     if alt.kind == NodeKind.PatVariant {
-      let oj = OrJoin { ok_b: ok_b, names: names, temps: Vec.default(), tnames: Vec.default() };
+      let oj = OrJoin { ok_b, names, temps: Vec.default(), tnames: Vec.default() };
       low_pat_variant(mut lw, alt, sbase, sopt, slanes, next_b, Option.Some(oj));
     } else {
       if alt.kind == NodeKind.PatLit {
@@ -818,7 +818,7 @@ pub fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slan
         if alt.kind == NodeKind.PatTuple {
           // W.0.2.3b: a tuple alternative — elementwise sub-pattern
           // tests against the parked row, temps through the join
-          let oj = OrJoin { ok_b: ok_b, names: names, temps: Vec.default(), tnames: Vec.default() };
+          let oj = OrJoin { ok_b, names, temps: Vec.default(), tnames: Vec.default() };
           let mut slot: u32 = 0;
           match st {
             Ty.Tuple(elems) => {
@@ -852,7 +852,7 @@ pub fn low_pat_or(mut lw: Lower, pat: Node, sbase: u32, sopt: Option[ELay], slan
             // too) rides low_pattern with the join, parking its
             // value as a temp (a loaded value is already
             // materialized — no slot reads)
-            let mut oj = OrJoin { ok_b: ok_b, names: names, temps: Vec.default(), tnames: Vec.default() };
+            let mut oj = OrJoin { ok_b, names, temps: Vec.default(), tnames: Vec.default() };
             match layout_for(mut lw, st) {
               Result.Err(msg) => {
                 lw.err = "lowering: a struct pattern's scrutinee " + msg;

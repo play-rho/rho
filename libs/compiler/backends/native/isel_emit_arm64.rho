@@ -1450,7 +1450,7 @@ pub fn isel_emit_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, base: Vec[i32], ivs:
           }
         },
         IrOp.CallFn(pair, cargs, _) => {
-          match isel_arm_callfn_arm64(mut CallFnArmArgs { a: a, f: f, sel: sel, b: b, ins: ins, tgt: tgt, lp: lp, base: base, ivs: ivs, mac: mac, any_call: any_call, lr_at: lr_at, fp_off: fp_off, fsz: fsz, bi: bi, ii: ii, pair: pair, cargs: cargs }) {
+          match isel_arm_callfn_arm64(mut CallFnArmArgs { a, f, sel, b, ins, tgt, lp, base, ivs, mac, any_call, lr_at, fp_off, fsz, bi, ii, pair, cargs }) {
             Result.Err(e) => {
               return Result.Err(e);
             },

@@ -1138,7 +1138,7 @@ pub fn esc_sp_copy(st: EscState) -> EscState {
     sets.push(one);
     i = i + 1;
   }
-  return EscState { keys: keys, sets: sets };
+  return EscState { keys, sets };
 }
 // dst |= src: each src lane merges into dst (creating it); dst
 // lanes ABSENT in src gain the -1 zero-fresh sentinel (that

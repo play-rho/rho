@@ -431,7 +431,7 @@ fn host_path_open(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u
     // the virtual cwd: an empty DIRECTORY node — reads fold to an
     // empty file (defect 24's law), readdir walks it (empty here:
     // virtual paths are absolute, nothing nests under ./)
-    let ent = FileEnt { path: path, data: Vec.default(), cur: 0, open: true, kind: 3, deleted: false };
+    let ent = FileEnt { path, data: Vec.default(), cur: 0, open: true, kind: 3, deleted: false };
     x.files.push(ent);
     found = x.files.len() as i32 - 1;
   }
@@ -466,7 +466,7 @@ fn host_path_open(mut x: Exe, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u
   if found >= 0 {
     data = x.files.get(found as usize).get().data;
   }
-  let ent = FileEnt { path: path, data: data, cur: 0, open: true, kind: kind, deleted: false };
+  let ent = FileEnt { path, data, cur: 0, open: true, kind, deleted: false };
   x.files.push(ent);
   found = x.files.len() as i32 - 1;
   let fd = (found + 4) as u32;
@@ -755,7 +755,7 @@ fn host_path_create_directory(mut x: Exe, a0: u64, a1: u64, a2: u64) -> u64 {
     // creating /x/y): the unix answer is EEXIST
     return 20;
   }
-  let ent = FileEnt { path: path, data: Vec.default(), cur: 0, open: false, kind: 3, deleted: false };
+  let ent = FileEnt { path, data: Vec.default(), cur: 0, open: false, kind: 3, deleted: false };
   x.files.push(ent);
   return 0;
 }

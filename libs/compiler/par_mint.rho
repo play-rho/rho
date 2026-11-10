@@ -588,7 +588,7 @@ pub fn inc_mint_one(mut cache: SrcCache, items: Vec[ParItem], oi: usize, fns: Ve
     inc_touch(mut touched, inh.get(hi).get().key);
     hi = hi + 1;
   }
-  rows.push(IncRow { nkey: nkey, sdig: sdig, rpath: rpath, rsum: fnv1a64(rv), sname: sname, planes: planes, ldig: ldig, touched: touched, ordn: oi as u32, edges: Vec.default(), fdigs: Vec.default(), lits: Vec.default(), flags: Vec.default(), eqs: Vec.default(), hsh: Vec.default() });
+  rows.push(IncRow { nkey, sdig, rpath, rsum: fnv1a64(rv), sname, planes, ldig, touched, ordn: oi as u32, edges: Vec.default(), fdigs: Vec.default(), lits: Vec.default(), flags: Vec.default(), eqs: Vec.default(), hsh: Vec.default() });
   return "";
 }
 // the manifest: schema 1, the version tag, the park, the warm

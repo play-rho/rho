@@ -139,7 +139,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   let mut items: Vec[ParItem] = par_items(ck);
   // the par flatten phase rides its own module (session 127);
   // the out-row re-binds the produced state to the same names
-  match par_flatten(mut ParFlatArgs { mac: mac, park: park, inc: inc, ck: ck, ls: ls, es: es, items: items, funcs: funcs, rwplan: rwplan, rwcnt: rwcnt, rwlitsp: rwlitsp, rwidsp: rwidsp, rw_coarse: rw_coarse, rw_mrows: rw_mrows, rw_findig: rw_findig, rw_items: rw_items, rw_rows: rw_rows, rw_skip: rw_skip, rw_warm: rw_warm, rw_warmhit: rw_warmhit }) {
+  match par_flatten(mut ParFlatArgs { mac, park, inc, ck, ls, es, items, funcs, rwplan, rwcnt, rwlitsp, rwidsp, rw_coarse, rw_mrows, rw_findig, rw_items, rw_rows, rw_skip, rw_warm, rw_warmhit }) {
     Result.Err(e) => {
       return Result.Err(e);
     },
@@ -164,7 +164,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   // it answers the par flatten's own out-row — both lanes of the
   // same phase boundary
   if park2 < 1 {
-    match par_serial(mut ParSerArgs { path: path, inc: inc, g: g, ck: ck, ls: ls, es: es, items: items, funcs: funcs, rwplan: rwplan, rwcnt: rwcnt, rwlitsp: rwlitsp, rwidsp: rwidsp, rw_coarse: rw_coarse, rw_mrows: rw_mrows, rw_findig: rw_findig, rw_items: rw_items, rw_rows: rw_rows, rw_skip: rw_skip, rw_warm: rw_warm, rw_warmhit: rw_warmhit, park2: park2 }) {
+    match par_serial(mut ParSerArgs { path, inc, g, ck, ls, es, items, funcs, rwplan, rwcnt, rwlitsp, rwidsp, rw_coarse, rw_mrows, rw_findig, rw_items, rw_rows, rw_skip, rw_warm, rw_warmhit, park2 }) {
       Result.Err(e) => {
         return Result.Err(e);
       },
@@ -1743,7 +1743,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   // the arg-window bundle: the Vec handles alias, so rt/pstrs/
   // ndout pushes inside par_link land in these locals exactly as
   // the old mut params shared them
-  let lres = par_link(mut ParLinkArgs { path: path, arch: arch, mac: mac, park: park, ck: ck, ordered: ordered, rt: rt, pool: pool, wslots: wslots, pool_top: pool_top, gcells: gcells, gseed: gseed, park2: park2, kcalls: kcalls, pstrs: pstrs, rw_stubs: rw_stubs, rw_mrows: rw_mrows, belt_onames: belt_onames, belt_oper: belt_oper, pool_base: pool_base, pseed: pseed, rw_lnames: rw_lnames, rw_tgts: rw_tgts, ndout: ndout });
+  let lres = par_link(mut ParLinkArgs { path, arch, mac, park, ck, ordered, rt, pool, wslots, pool_top, gcells, gseed, park2, kcalls, pstrs, rw_stubs, rw_mrows, belt_onames, belt_oper, pool_base, pseed, rw_lnames, rw_tgts, ndout });
   // THE ASM SWEEP, post-link (W.rm's registered follow-up): the
   // fragments the OLD index anchored that the new rows' digest
   // no longer owns retire beside the store sweep — the index

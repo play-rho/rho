@@ -514,7 +514,7 @@ pub struct RdRec {
   pub err: string,
 }
 pub fn rd_new(b: string) -> RdRec {
-  return RdRec { b: b, at: 0, err: "" };
+  return RdRec { b, at: 0, err: "" };
 }
 pub fn rd_u8(mut r: RdRec) -> u8 {
   if r.at >= len(r.b) {
@@ -963,7 +963,7 @@ pub fn rd_irfn_into(mut r: RdRec, mut f: IrFunc) -> string {
   while i < np {
     let reg = rd_u32(mut r);
     let ty = rd_ty(mut r);
-    f.params.push(IrParam { reg: reg, ty: ty });
+    f.params.push(IrParam { reg, ty });
     i = i + 1;
   }
   f.ret = rd_ty(mut r);
@@ -980,7 +980,7 @@ pub fn rd_irfn_into(mut r: RdRec, mut f: IrFunc) -> string {
     while pi < npp {
       let reg = rd_u32(mut r);
       let ty = rd_ty(mut r);
-      bps.push(IrParam { reg: reg, ty: ty });
+      bps.push(IrParam { reg, ty });
       pi = pi + 1;
     }
     let ni = rd_u32(mut r);
@@ -988,7 +988,7 @@ pub fn rd_irfn_into(mut r: RdRec, mut f: IrFunc) -> string {
     let mut ii: u32 = 0;
     while ii < ni {
       let dst = rd_u32(mut r);
-      let mut ins = Inst { dst: dst, op: IrOp.MemSize };
+      let mut ins = Inst { dst, op: IrOp.MemSize };
       let oe = rd_op_into(mut r, mut ins);
       if oe != "" {
         return oe;
@@ -996,7 +996,7 @@ pub fn rd_irfn_into(mut r: RdRec, mut f: IrFunc) -> string {
       insts.push(ins);
       ii = ii + 1;
     }
-    blocks.push(IrBlock { id: id, params: bps, insts: insts, term: Term.Unreachable });
+    blocks.push(IrBlock { id, params: bps, insts, term: Term.Unreachable });
     let mut blk = blocks.get(blocks.len() - 1).get();
     let te = rd_term_into(mut r, mut blk);
     if te != "" {

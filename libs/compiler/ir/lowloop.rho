@@ -139,7 +139,7 @@ pub fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
           Result.Ok(o) => o,
           Result.Err(msg) => {
             lw.err = "lowering: " + msg;
-            return LoopCtx { header: header, exit: exit, carried: Vec.default(), exit_regs: Vec.default(), label: label, scope_idx: -1, nbreaks: 0, stack_idx: lw.nloops };
+            return LoopCtx { header, exit, carried: Vec.default(), exit_regs: Vec.default(), label, scope_idx: -1, nbreaks: 0, stack_idx: lw.nloops };
           },
         };
         match ce {
@@ -160,7 +160,7 @@ pub fn loop_skeleton(mut lw: Lower, body: Node, label: string) -> LoopCtx {
       Option.None => {},
     }
   }
-  return LoopCtx { header: header, exit: exit, carried: carried, exit_regs: exit_regs, label: label, scope_idx: -1, nbreaks: 0, stack_idx: lw.nloops };
+  return LoopCtx { header, exit, carried, exit_regs, label, scope_idx: -1, nbreaks: 0, stack_idx: lw.nloops };
 }
 // after the loop: the carried names become the exit's params
 pub fn rebind_after_loop(mut lw: Lower, lc: LoopCtx) {

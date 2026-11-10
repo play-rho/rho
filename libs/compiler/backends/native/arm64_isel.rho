@@ -803,7 +803,7 @@ fn isel_alloc_arm64(f: IrFunc, mac: i32, base: Vec[i32], ivs: Vec[Interval]) -> 
   };
   // the call slots ride the same frame (the amd64 twin): every
   // Call's args and live-across values need a slot BEFORE the
-  return AllocOutArm { sel: sel, slot_needs: slot_needs, lacand: lacand, lanext: lanext, laact: laact };
+  return AllocOutArm { sel, slot_needs, lacand, lanext, laact };
 }
 fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
   let nr = f.next_reg as usize;
@@ -818,7 +818,7 @@ fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
       } else {
         CLS_GPR
       };
-      ivs.push(Interval { vreg: r as i32, cls: cls, start: 0, end: 0 });
+      ivs.push(Interval { vreg: r as i32, cls, start: 0, end: 0 });
       r = r + 1;
     }
     let mut bi: usize = 0;

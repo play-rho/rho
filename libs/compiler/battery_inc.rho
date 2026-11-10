@@ -974,10 +974,10 @@ test "inc: the inheritance check names every drift (the gate's per-site belt)" {
   // rows, and the cmp table's own shape
   let mkfn = fn(op: IrOp) -> IrFunc {
     let mut insts: Vec[Inst] = Vec.default();
-    insts.push(Inst { dst: 2, op: op });
+    insts.push(Inst { dst: 2, op });
     let mut blocks: Vec[IrBlock] = Vec.default();
-    blocks.push(IrBlock { id: 0, params: Vec.default(), insts: insts, term: Term.Ret(Val.I64(0)) });
-    return IrFunc { name: "inh_probe", params: Vec.default(), ret: IrTy.I32, ret_void: false, blocks: blocks, next_reg: 3, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+    blocks.push(IrBlock { id: 0, params: Vec.default(), insts, term: Term.Ret(Val.I64(0)) });
+    return IrFunc { name: "inh_probe", params: Vec.default(), ret: IrTy.I32, ret_void: false, blocks, next_reg: 3, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
   };
   let mkls = fn(ka: string, kb: string) -> Layouts {
     let mut l = ir.new_layouts();
@@ -992,7 +992,7 @@ test "inc: the inheritance check names every drift (the gate's per-site belt)" {
   };
   let mkinh = fn(kind: u8, key: string, cdig: u64) -> Vec[IncInh] {
     let mut out: Vec[IncInh] = Vec.default();
-    out.push(IncInh { kind: kind, key: key, cdig: cdig });
+    out.push(IncInh { kind, key, cdig });
     return out;
   };
   let empty_w: Vec[WDelta] = Vec.default();
@@ -1079,7 +1079,7 @@ test "inc: the mint sweep retires the orphaned store rows (§4's law)" {
   let cA: u64 = 1094869889;
   let cB: u64 = 1094869890;
   let mkrow = fn(nkey: string, sdig: u64) -> IncRow {
-    return IncRow { nkey: nkey, sdig: sdig, rpath: "", rsum: 1, sname: "s", planes: Vec.default(), ldig: 1, touched: Vec.default(), ordn: 0, edges: Vec.default(), fdigs: Vec.default(), lits: Vec.default(), flags: Vec.default(), eqs: Vec.default(), hsh: Vec.default() };
+    return IncRow { nkey, sdig, rpath: "", rsum: 1, sname: "s", planes: Vec.default(), ldig: 1, touched: Vec.default(), ordn: 0, edges: Vec.default(), fdigs: Vec.default(), lits: Vec.default(), flags: Vec.default(), eqs: Vec.default(), hsh: Vec.default() };
   };
   let mut rows_old: Vec[IncRow] = Vec.default();
   rows_old.push(mkrow("sweep_probe_a", 100));
@@ -1221,7 +1221,7 @@ test "inc: the asm-fragment index and sweep (W.rm's follow-up)" {
     if nfd > 1 {
       fd.push(fd1);
     }
-    return IncRow { nkey: nkey, sdig: 1, rpath: "", rsum: 1, sname: "s", planes: Vec.default(), ldig: 1, touched: Vec.default(), ordn: 0, edges: Vec.default(), fdigs: fd, lits: Vec.default(), flags: Vec.default(), eqs: Vec.default(), hsh: Vec.default() };
+    return IncRow { nkey, sdig: 1, rpath: "", rsum: 1, sname: "s", planes: Vec.default(), ldig: 1, touched: Vec.default(), ordn: 0, edges: Vec.default(), fdigs: fd, lits: Vec.default(), flags: Vec.default(), eqs: Vec.default(), hsh: Vec.default() };
   };
   let ndA: u64 = 1111111111111111111;
   let ndB: u64 = 2222222222222222222;
@@ -1331,7 +1331,7 @@ test "inc: the asm-fragment index and sweep (W.rm's follow-up)" {
 test "inc: the namespace digest's laws and the key road's argument order" {
   let mkf = fn(nm: string) -> IrFunc {
     let blocks: Vec[IrBlock] = Vec.default();
-    return IrFunc { name: nm, params: Vec.default(), ret: IrTy.I32, ret_void: false, blocks: blocks, next_reg: 3, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+    return IrFunc { name: nm, params: Vec.default(), ret: IrTy.I32, ret_void: false, blocks, next_reg: 3, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
   };
   let mut ab: Vec[IrFunc] = Vec.default();
   ab.push(mkf("nd_a"));

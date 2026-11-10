@@ -159,7 +159,7 @@ pub struct OpBytes {
   pub code: u8,
 }
 pub fn ob(prefix: u8, code: u8) -> OpBytes {
-  return OpBytes { prefix: prefix, code: code };
+  return OpBytes { prefix, code };
 }
 pub fn op_bytes(op: WOp) -> OpBytes {
   match op {

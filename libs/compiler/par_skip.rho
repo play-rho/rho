@@ -324,7 +324,7 @@ pub fn inc_manifest_parse(txt: string) -> Vec[IncRow] {
       edges2.push(IncEdges { fname: fname2, edges: l2 });
       ei2 = ei2 + 1;
     }
-    rows.push(IncRow { nkey: nkey, sdig: sdig, rpath: rpath, rsum: rsum, sname: sname, planes: planes, ldig: ldig, touched: touched, ordn: ordn2, edges: edges2, fdigs: fdigs2, lits: lits2, flags: flags2, eqs: eqs2, hsh: hsh2 });
+    rows.push(IncRow { nkey, sdig, rpath, rsum, sname, planes, ldig, touched, ordn: ordn2, edges: edges2, fdigs: fdigs2, lits: lits2, flags: flags2, eqs: eqs2, hsh: hsh2 });
     i2 = i2 + 1;
   }
   if r.err != "" || r.at != 4 + blen as usize {
@@ -863,7 +863,7 @@ pub fn inc_frag_try_par(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[E
                       let kind = rd_u8(mut r2);
                       let key = rd_str(mut r2);
                       let cdig = rd_u64(mut r2);
-                      rids.push(IncInh { kind: kind, key: key, cdig: cdig });
+                      rids.push(IncInh { kind, key, cdig });
                       ii = ii + 1;
                     }
                   }

@@ -55,9 +55,9 @@ pub fn ktest_fn(mut m: WModule, name: string, mut body: Vec[WInstr], nparams: i3
   }
   body.push(instr(WOp.End, 0));
   let idx = (m.imports.len() + m.funcs.len()) as i32;
-  let f = WFunc { tyidx: m.types.len() as i32 - 1, locals: ls, code: body, name: name };
+  let f = WFunc { tyidx: m.types.len() as i32 - 1, locals: ls, code: body, name };
   m.funcs.push(f);
-  let e = WExport { kind: ExpKind.Func, name: name, idx: idx };
+  let e = WExport { kind: ExpKind.Func, name, idx };
   m.exports.push(e);
   return idx;
 }
@@ -77,9 +77,9 @@ pub fn ktest_fn_i64(mut m: WModule, name: string, mut body: Vec[WInstr], nparams
   let ls: Vec[ValT] = Vec.default();
   body.push(instr(WOp.End, 0));
   let idx = (m.imports.len() + m.funcs.len()) as i32;
-  let f = WFunc { tyidx: m.types.len() as i32 - 1, locals: ls, code: body, name: name };
+  let f = WFunc { tyidx: m.types.len() as i32 - 1, locals: ls, code: body, name };
   m.funcs.push(f);
-  let e = WExport { kind: ExpKind.Func, name: name, idx: idx };
+  let e = WExport { kind: ExpKind.Func, name, idx };
   m.exports.push(e);
   return idx;
 }
@@ -99,9 +99,9 @@ pub fn ktest_fn_f64(mut m: WModule, name: string, mut body: Vec[WInstr], nparams
   let ls: Vec[ValT] = Vec.default();
   body.push(instr(WOp.End, 0));
   let idx = (m.imports.len() + m.funcs.len()) as i32;
-  let f = WFunc { tyidx: m.types.len() as i32 - 1, locals: ls, code: body, name: name };
+  let f = WFunc { tyidx: m.types.len() as i32 - 1, locals: ls, code: body, name };
   m.funcs.push(f);
-  let e = WExport { kind: ExpKind.Func, name: name, idx: idx };
+  let e = WExport { kind: ExpKind.Func, name, idx };
   m.exports.push(e);
   return idx;
 }
@@ -271,7 +271,7 @@ test "wasm wasi: fd_write captures, proc_exit stops" {
   bytes.push(108);
   bytes.push(111);
   bytes.push(10);
-  let d = WData { offset: 200, bytes: bytes };
+  let d = WData { offset: 200, bytes };
   m.datas.push(d);
   let bin = write(m);
   match load(bin.items()) {
@@ -316,7 +316,7 @@ test "wasm writer: the imported memory rides the import section" {
   m.exports.push(em);
   let mut bytes: Vec[u8] = Vec.default();
   bytes.push(65);
-  let d = WData { offset: 42, bytes: bytes };
+  let d = WData { offset: 42, bytes };
   m.datas.push(d);
   let bin = write(m);
   // determinism: a second serialization is byte-identical
@@ -932,7 +932,7 @@ test "kernel panic: one stderr line, exit 101" {
   bytes.push(111);
   bytes.push(111);
   bytes.push(109);
-  let d = WData { offset: 4096, bytes: bytes };
+  let d = WData { offset: 4096, bytes };
   m.datas.push(d);
   let ld = wkld(m);
   let mut args: Vec[u64] = Vec.default();

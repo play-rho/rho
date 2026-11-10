@@ -104,7 +104,7 @@ test "irser: the IR codec round-trips a fn exercising every op shape (the fork-p
   insts.push(Inst { dst: 37, op: IrOp.SimdV128Load(Val.Reg(1)) });
   insts.push(Inst { dst: 38, op: IrOp.SimdV128Store(Val.Reg(1), Val.Reg(2)) });
   let mut blocks: Vec[IrBlock] = Vec.default();
-  blocks.push(IrBlock { id: 0, params: Vec.default(), insts: insts, term: Term.Ret(Val.Reg(5)) });
+  blocks.push(IrBlock { id: 0, params: Vec.default(), insts, term: Term.Ret(Val.Reg(5)) });
   let mut reg_tys: Vec[IrTy] = Vec.default();
   reg_tys.push(IrTy.I64);
   reg_tys.push(IrTy.Buf2);
@@ -112,7 +112,7 @@ test "irser: the IR codec round-trips a fn exercising every op shape (the fork-p
   reg_tys.push(IrTy.Weak);
   reg_tys.push(IrTy.Shared);
   reg_tys.push(IrTy.V128);
-  let f = IrFunc { name: "test$fn", params: Vec.default(), ret: IrTy.EnumAs(3), ret_void: false, blocks: blocks, next_reg: 39, reg_tys: reg_tys, reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: true, takes_box: false };
+  let f = IrFunc { name: "test$fn", params: Vec.default(), ret: IrTy.EnumAs(3), ret_void: false, blocks, next_reg: 39, reg_tys, reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: true, takes_box: false };
   driver.ser_irfn(mut b1, f);
   let v1 = b1.items();
   // the codec's read side rides string-backed records (the
@@ -1165,7 +1165,7 @@ test "irser: the on-demand REPLAY (I-5 cut 4b-2: a decoded fn's eq/hash/tramp/po
   b0.push(Inst { dst: 2, op: IrOp.BufLit("hello") });
   let mut blocks: Vec[IrBlock] = Vec.default();
   blocks.push(IrBlock { id: 0, params: Vec.default(), insts: b0, term: Term.Ret(Val.I64(0)) });
-  let mut f = IrFunc { name: "x.replay_test", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: 8, reg_tys: reg_tys, reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  let mut f = IrFunc { name: "x.replay_test", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks, next_reg: 8, reg_tys, reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
   // the tramp target set names some.fn only; the pool table seats
   // "hello" at a known offset through the shared builder
   let mut names: Vec[string] = Vec.default();

@@ -218,7 +218,7 @@ pub fn wr5_pair_of(cond: Node) -> Option[Wr5Pair] {
               if arg.kind as i32 != NodeKind.Path as i32 || arg.segs.len() != 1 {
                 return Option.None;
               }
-              return Option.Some(Wr5Pair { ivar: li.segs.get(0).get(), base: arg.segs.get(0).get(), signed: signed, snap: "" });
+              return Option.Some(Wr5Pair { ivar: li.segs.get(0).get(), base: arg.segs.get(0).get(), signed, snap: "" });
             },
           }
         },

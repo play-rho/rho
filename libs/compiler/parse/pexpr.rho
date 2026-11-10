@@ -1319,9 +1319,7 @@ fn parse_for(mut p: P, label: string) -> Result[Node, string] {
   // desugar expands into per-binder field-read lets; the plain
   // ident form is unchanged
   let nk1 = p_kind_at(p, 1);
-  let pat_head = p_at(p, TokKind.LP)
-    || (p_at(p, TokKind.Ident)
-        && (nk1 as i32 == TokKind.LBrace as i32 || nk1 as i32 == TokKind.LP as i32));
+  let pat_head = p_at(p, TokKind.LP) || p_at(p, TokKind.Ident) && (nk1 as i32 == TokKind.LBrace as i32 || nk1 as i32 == TokKind.LP as i32);
   if pat_head {
     let sp = p_span(p);
     let pat = match parse_pattern(mut p) {
@@ -1463,12 +1461,7 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
     // struct pattern, a literal) parse here; a plain binding
     // keeps the named form below
     let nk1 = p_kind_at(p, 1);
-    let pat_head = p_at(p, TokKind.LP)
-      || (p_at(p, TokKind.Ident)
-          && (nk1 as i32 == TokKind.LP as i32 || nk1 as i32 == TokKind.LBrace as i32))
-      || p_at(p, TokKind.Int) || p_at(p, TokKind.Float)
-      || p_at(p, TokKind.Str) || p_at(p, TokKind.True)
-      || p_at(p, TokKind.False) || p_at(p, TokKind.Minus);
+    let pat_head = p_at(p, TokKind.LP) || p_at(p, TokKind.Ident) && (nk1 as i32 == TokKind.LP as i32 || nk1 as i32 == TokKind.LBrace as i32) || p_at(p, TokKind.Int) || p_at(p, TokKind.Float) || p_at(p, TokKind.Str) || p_at(p, TokKind.True) || p_at(p, TokKind.False) || p_at(p, TokKind.Minus);
     if pat_head {
       n.lhs = Option.Some(match parse_pattern(mut p) {
         Result.Ok(pt) => pt,

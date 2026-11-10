@@ -74,7 +74,7 @@ pub struct WInstr {
   pub bt_void: bool,
 }
 pub fn instr(op: WOp, imm: u64) -> WInstr {
-  return WInstr { op: op, imm: imm, fimm: 0.0, t1: 0, t2: 0, targets: Vec.default(), bt: ValT.I32, bt_void: false };
+  return WInstr { op, imm, fimm: 0.0, t1: 0, t2: 0, targets: Vec.default(), bt: ValT.I32, bt_void: false };
 }
 pub struct WImport {
   pub module: string,

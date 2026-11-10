@@ -655,7 +655,7 @@ pub fn low_closure_fn[WC: LowExprCore](mut lw: Lower, e: Node, fname: string, ca
   };
   // the closure's sub-lower: the debug-lines fields ride empty
   // (a closure body's own lines are a later CUT-1 rung)
-  let mut lw2 = Lower { ck: lw.ck, threads: lw.threads, f: func_new(fname, ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls: lw.ls, es: lw.es, err: "", caps: caps, box_reg: 0, clos: lw.clos, nclos: 0, native: lw.native, wlog: lw.wlog, slog: lw.slog, clog: lw.clog, elog: lw.elog, keeps: Vec.default(), nkeeps: 0, src_nl: Vec.default(), marks: Vec.default(), dbgl: false };
+  let mut lw2 = Lower { ck: lw.ck, threads: lw.threads, f: func_new(fname, ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls: lw.ls, es: lw.es, err: "", caps, box_reg: 0, clos: lw.clos, nclos: 0, native: lw.native, wlog: lw.wlog, slog: lw.slog, clog: lw.clog, elog: lw.elog, keeps: Vec.default(), nkeeps: 0, src_nl: Vec.default(), marks: Vec.default(), dbgl: false };
   lw2.f.takes_box = true;
   match ret_lanes {
     Option.Some(ls3) => {

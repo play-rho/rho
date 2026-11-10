@@ -1491,7 +1491,7 @@ pub fn kernel_eq_install_f(mut m: WModule, ctx: KCtx, mut kids: KIds, floats: bo
   f = knew();
   build_hash(mut f, ctx, hash_scratch, hash_find, h_push, fnv_i64, hash_step_type);
   kids.hash = k_emit(mut m, mut f, "k.hash");
-  return EqInstall { kids_fill: kids, eq_step_type: eq_step_type, hash_step_type: hash_step_type };
+  return EqInstall { kids_fill: kids, eq_step_type, hash_step_type };
 }
 pub fn kernel_eq_install(mut m: WModule, ctx: KCtx, kids: KIds) -> EqInstall {
   return kernel_eq_install_f(mut m, ctx, mut kids, true);

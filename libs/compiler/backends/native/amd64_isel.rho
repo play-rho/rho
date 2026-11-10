@@ -557,7 +557,7 @@ fn isel_intervals_amd64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
       } else {
         CLS_GPR
       };
-      ivs.push(Interval { vreg: r as i32, cls: cls, start: 0, end: 0 });
+      ivs.push(Interval { vreg: r as i32, cls, start: 0, end: 0 });
       r = r + 1;
     }
     let mut bi: usize = 0;

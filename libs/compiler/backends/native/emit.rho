@@ -254,7 +254,7 @@ pub fn Asm.label_offset(self, name: string) -> Option[i32] {
 }
 pub fn Asm.rel32(mut self, label: string, addend: i32) {
   let at = self.bytes.len() as i32;
-  self.fixups.push(Fixup { at: at, label: label, addend: addend });
+  self.fixups.push(Fixup { at, label, addend });
   self.emit32le(0);
 }
 pub fn Asm.finish(mut self) -> Result[[]u8, string] {

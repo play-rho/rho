@@ -367,7 +367,7 @@ pub fn lower_fn_all_t2_d(mut ck: Ck, ls: Layouts, es: Vec[ELay], m: Module, f: N
       ir_ty(ret_t)
     },
   };
-  let mut lw = Lower { ck: ck, threads: threads, f: func_new(ir_fn_name(m, f), ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls: ls, es: es, err: "", caps: Vec.default(), box_reg: 0, clos: Vec.default(), nclos: 0, native: native, wlog: wlog, slog: slog, clog: clog, elog: elog, keeps: Vec.default(), nkeeps: 0, src_nl: src_nl, marks: marks, dbgl: dbgl };
+  let mut lw = Lower { ck, threads, f: func_new(ir_fn_name(m, f), ret_lane, void_ret), cur: 0, dead: false, binds: Vec.default(), floor: 0, loops: Vec.default(), nloops: 0, scopes: Vec.default(), nscopes: 0, ls, es, err: "", caps: Vec.default(), box_reg: 0, clos: Vec.default(), nclos: 0, native, wlog, slog, clog, elog, keeps: Vec.default(), nkeeps: 0, src_nl, marks, dbgl };
   // THE ITEM BOUNDARY (I-3 cut 2b): the consult log is per-item —
   // the previous item's consults (and the pre-pass's) die here;
   // the frame that owns ls reads the log after this call returns

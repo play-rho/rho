@@ -553,11 +553,11 @@ pub fn erel_plan_of(ck: Ck, ls: Layouts, el: ELay) -> ERelPlan {
       fi = fi + 1;
     }
     if steps.len() > 0 {
-      variants.push(ERelVariant { vi: vi as u32, steps: steps });
+      variants.push(ERelVariant { vi: vi as u32, steps });
     }
     vi = vi + 1;
   }
-  return ERelPlan { variants: variants };
+  return ERelPlan { variants };
 }
 // ---- the comparison-step plans (H1.20 slice 5) ----------------------------------------------
 //
@@ -1141,7 +1141,7 @@ pub fn layout_of(ck: Ck, mut ls: Layouts, home: Module, decl: Node) -> Result[La
     }
   }
   let acts = walk_acts_for(ck, mut ls, home, ftys, offs);
-  let out = Layout { key: key, decl: decl, home: home, offs: offs, ftys: ftys, size: size, walker: walker, drop_m: drop_m, acts: acts };
+  let out = Layout { key, decl, home, offs, ftys, size, walker, drop_m, acts };
   ls.entries.push(out);
   return Result.Ok(out);
 }
@@ -1714,7 +1714,7 @@ pub fn elayout_of(ck: Ck, mut ls: Layouts, mut es: Vec[ELay], home: Module, decl
     lanes.push(best);
     si = si + 1;
   }
-  let out = ELay { key: key, decl: decl, home: home, nslots: nslots, lanes: lanes, vtys: vtys, vslots: vslots };
+  let out = ELay { key, decl, home, nslots, lanes, vtys, vslots };
   es.push(out);
   return Result.Ok(out);
 }

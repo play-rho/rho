@@ -18,19 +18,19 @@ pub struct Reg {
   pub reserved: bool,
 }
 fn reg(name: string) -> Reg {
-  return Reg { name: name, fpr: false, callee_saved: false, reserved: false };
+  return Reg { name, fpr: false, callee_saved: false, reserved: false };
 }
 fn reg_cs(name: string) -> Reg {
-  return Reg { name: name, fpr: false, callee_saved: true, reserved: false };
+  return Reg { name, fpr: false, callee_saved: true, reserved: false };
 }
 fn reg_res(name: string) -> Reg {
-  return Reg { name: name, fpr: false, callee_saved: false, reserved: true };
+  return Reg { name, fpr: false, callee_saved: false, reserved: true };
 }
 fn freg(name: string) -> Reg {
-  return Reg { name: name, fpr: true, callee_saved: false, reserved: false };
+  return Reg { name, fpr: true, callee_saved: false, reserved: false };
 }
 fn freg_cs(name: string) -> Reg {
-  return Reg { name: name, fpr: true, callee_saved: true, reserved: false };
+  return Reg { name, fpr: true, callee_saved: true, reserved: false };
 }
 // ---- the ABI table ------------------------------------------------------------
 //

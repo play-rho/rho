@@ -594,7 +594,7 @@ pub fn lane_count(t: IrTy) -> u32 {
   return 1;
 }
 pub fn func_new(name: string, ret: IrTy, ret_void: bool) -> IrFunc {
-  return IrFunc { name: name, params: Vec.default(), ret: ret, ret_void: ret_void, blocks: Vec.default(), next_reg: 0, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  return IrFunc { name, params: Vec.default(), ret, ret_void, blocks: Vec.default(), next_reg: 0, reg_tys: Vec.default(), reg_lanes: Vec.default(), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
 }
 // record the ret row's lanes (called when the fn's ret is an enum
 // row; empty leaves the scalar mapping)
@@ -962,18 +962,18 @@ pub fn IrFunc.widen_edge_args_mac(mut self, bt: usize, args: Vec[Val]) -> bool {
 // append a parameter (assigning its register) and return it
 pub fn IrFunc.param(mut self, ty: IrTy) -> u32 {
   let r = self.vreg(ty);
-  self.params.push(IrParam { reg: r, ty: ty });
+  self.params.push(IrParam { reg: r, ty });
   return r;
 }
 // append a parameter ROW (one IrParam carrying the base register;
 // the slot registers ride reg_lanes)
 pub fn IrFunc.param_row(mut self, ty: IrTy, lanes: Vec[u32]) -> u32 {
   let base = self.vregs_typed(ty, lanes);
-  self.params.push(IrParam { reg: base, ty: ty });
+  self.params.push(IrParam { reg: base, ty });
   return base;
 }
 pub fn block_new(id: u32) -> IrBlock {
-  return IrBlock { id: id, params: Vec.default(), insts: Vec.default(), term: Term.Unreachable() };
+  return IrBlock { id, params: Vec.default(), insts: Vec.default(), term: Term.Unreachable() };
 }
 pub fn IrFunc.push_block(mut self, b: IrBlock) {
   self.blocks.push(b);
@@ -987,25 +987,25 @@ pub fn IrFunc.block(self, id: u32) -> IrBlock {
 // from the function's counter; returns the register
 pub fn IrFunc.block_param(mut self, id: u32, ty: IrTy) -> u32 {
   let r = self.vreg(ty);
-  self.blocks.get(id as usize).get().params.push(IrParam { reg: r, ty: ty });
+  self.blocks.get(id as usize).get().params.push(IrParam { reg: r, ty });
   return r;
 }
 // append a block-parameter ROW (one IrParam carrying the base)
 pub fn IrFunc.block_param_row(mut self, id: u32, ty: IrTy, lanes: Vec[u32]) -> u32 {
   let base = self.vregs_typed(ty, lanes);
-  self.blocks.get(id as usize).get().params.push(IrParam { reg: base, ty: ty });
+  self.blocks.get(id as usize).get().params.push(IrParam { reg: base, ty });
   return base;
 }
 // emit with a PRE-ALLOCATED dst (row dsts: the caller parked the
 // row's registers through vregs_row — emit would allocate one)
 pub fn IrFunc.emit_at(mut self, id: u32, dst: u32, op: IrOp) {
-  self.blocks.get(id as usize).get().insts.push(Inst { dst: dst, op: op });
+  self.blocks.get(id as usize).get().insts.push(Inst { dst, op });
 }
 // append an instruction to a block, assigning its destination
 // register (with its type) from the function's counter
 pub fn IrFunc.emit(mut self, id: u32, ty: IrTy, op: IrOp) -> u32 {
   let d = self.vreg(ty);
-  self.blocks.get(id as usize).get().insts.push(Inst { dst: d, op: op });
+  self.blocks.get(id as usize).get().insts.push(Inst { dst: d, op });
   return d;
 }
 pub fn IrFunc.set_term(mut self, id: u32, t: Term) {

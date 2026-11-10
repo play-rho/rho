@@ -152,7 +152,6 @@ fn for_pat_expand(pn: Node, src: Node) -> Vec[Node] {
   }
   return out;
 }
-
 fn for_seat_push(mut ck: Ck, off: u32, mode: u8, lo_ann: Option[Ty], hi_ann: Option[Ty]) {
   let mut seen = false;
   {
@@ -165,7 +164,7 @@ fn for_seat_push(mut ck: Ck, off: u32, mode: u8, lo_ann: Option[Ty], hi_ann: Opt
     }
   };
   if !seen {
-    ck.rec.fors.push(CkForSeat { off: off, mode: mode, lo_ann: lo_ann, hi_ann: hi_ann });
+    ck.rec.fors.push(CkForSeat { off, mode, lo_ann, hi_ann });
   }
 }
 pub fn arm_body_ty[W: WalkExpr](mut ck: Ck, b: Node, want: Option[Ty], wlk: W) -> Ty {
@@ -477,7 +476,6 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
     ck.in_unsafe = save;
     return;
   }
-
   if k == NodeKind.For {
     // capture the mode + iter span before the rewrite drops them
     let range_mode = s.hi != Option.None;

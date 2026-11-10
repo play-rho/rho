@@ -96,7 +96,7 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
     m.types.push(WType { params: ps, results: rs });
   });
   sm.each_import(fn(module: string, field: string, tyidx: i32) {
-    m.imports.push(WImport { module: module, field: field, tyidx: tyidx });
+    m.imports.push(WImport { module, field, tyidx });
   });
   m.table_min = sm.table_min();
   m.mem_min = sm.mem_min();
@@ -130,20 +130,20 @@ pub fn load(bytes: []u8) -> Result[WModule, string] {
       }
       finit = f64_of_bits(bits);
     }
-    m.globals.push(WGlobal { ty: ty, mutability: mutability, init: init, finit: finit });
+    m.globals.push(WGlobal { ty, mutability, init, finit });
   });
   sm.each_export(fn(name: string, kind: u8, idx: i32) {
     let k = expkind_of(kind);
-    m.exports.push(WExport { kind: k, name: name, idx: idx });
+    m.exports.push(WExport { kind: k, name, idx });
   });
   sm.each_elem(fn(offset: i32, funcs: Vec[i32]) {
-    m.elems.push(WElem { offset: offset, funcs: funcs });
+    m.elems.push(WElem { offset, funcs });
   });
   sm.each_data(fn(offset: i32, bytes: Vec[u8]) {
-    m.datas.push(WData { offset: offset, bytes: bytes });
+    m.datas.push(WData { offset, bytes });
   });
   sm.each_func_ty(fn(tyidx: i32) {
-    m.funcs.push(WFunc { tyidx: tyidx, locals: Vec.default(), code: Vec.default(), name: "", pub_name: false });
+    m.funcs.push(WFunc { tyidx, locals: Vec.default(), code: Vec.default(), name: "", pub_name: false });
   });
   // the code section pairs with the func section by position
   let mut ci: usize = 0;
@@ -548,7 +548,7 @@ fn step(mut x: Exe) -> i32 {
       if !in2.bt_void {
         arity = 1;
       }
-      lab_push(mut f, Label { pc: in2.t1, height: x.top - f.base, is_loop: in2.op == WOp.Loop, arity: arity });
+      lab_push(mut f, Label { pc: in2.t1, height: x.top - f.base, is_loop: in2.op == WOp.Loop, arity });
       return 0;
     },
     WOp.If => {
@@ -557,7 +557,7 @@ fn step(mut x: Exe) -> i32 {
       if !in2.bt_void {
         arity = 1;
       }
-      lab_push(mut f, Label { pc: in2.t1, height: x.top - f.base, is_loop: false, arity: arity });
+      lab_push(mut f, Label { pc: in2.t1, height: x.top - f.base, is_loop: false, arity });
       if cond == 0 {
         f.pc = in2.t2;
       }
@@ -1694,7 +1694,7 @@ fn do_call(mut x: Exe, target: i32) -> i32 {
     k = k + 1;
   }
   x.top = x.top - np as i32;
-  let frame = Frame { func: target, code: fn2.code, pc: 0, locals: locals, labels: Vec.default(), nl: 0, base: x.top };
+  let frame = Frame { func: target, code: fn2.code, pc: 0, locals, labels: Vec.default(), nl: 0, base: x.top };
   if x.nframes < x.frames.len() as i32 {
     x.frames.set(x.nframes as usize, frame);
   } else {
@@ -1732,7 +1732,7 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
     out.trap = "wasm: '" + export_name + "' takes " + format("{}", ty.params.len() as i64) + " args, got " + format("{}", args.len() as i64);
     return out;
   }
-  let mut x = Exe { m: m, mem: make([]u8, 0, 0), mem_pages: m.mem_min, globals: Vec.default(), ftable: Vec.default(), vs: Vec.default(), top: 0, frames: Vec.default(), nframes: 0, fuel: fuel, trapped: false, trap: "", exit_code: -1, exited: false, cap1: Vec.default(), cap2: Vec.default(), trace: wtrace, tcount: 0, files: Vec.default(), vpool: Vec.default() };
+  let mut x = Exe { m, mem: make([]u8, 0, 0), mem_pages: m.mem_min, globals: Vec.default(), ftable: Vec.default(), vs: Vec.default(), top: 0, frames: Vec.default(), nframes: 0, fuel, trapped: false, trap: "", exit_code: -1, exited: false, cap1: Vec.default(), cap2: Vec.default(), trace: wtrace, tcount: 0, files: Vec.default(), vpool: Vec.default() };
   if x.mem_pages < 0 {
     x.mem_pages = 0;
   }
@@ -1785,7 +1785,7 @@ pub fn wasm_run(m: WModule, export_name: string, args: Vec[u64], fuel: u64) -> W
     locals.set(k, args.get(k).get());
     k = k + 1;
   }
-  x.frames.push(Frame { func: target, code: fn2.code, pc: 0, locals: locals, labels: Vec.default(), nl: 0, base: 0 });
+  x.frames.push(Frame { func: target, code: fn2.code, pc: 0, locals, labels: Vec.default(), nl: 0, base: 0 });
   x.nframes = 1;
   let fuel0 = fuel;
   while x.nframes > 0 {

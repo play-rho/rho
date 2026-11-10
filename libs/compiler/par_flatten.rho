@@ -667,5 +667,5 @@ pub fn par_flatten(mut st: ParFlatArgs) -> Result[ParFlattenOut, string] {
   // historical caller (the batteries' byte pins ride
   // its artifact); the warm belongs to the self-build
   // pair's own road alone
-  return Result.Ok(ParFlattenOut { funcs: funcs, rwplan: rwplan, rwcnt: rwcnt, rwlitsp: rwlitsp, rwidsp: rwidsp, rw_coarse: rw_coarse, rw_mrows: rw_mrows, rw_findig: rw_findig, rw_items: rw_items, rw_rows: rw_rows, rw_skip: rw_skip, rw_warm: rw_warm, rw_warmhit: rw_warmhit, park2: park2 });
+  return Result.Ok(ParFlattenOut { funcs, rwplan, rwcnt, rwlitsp, rwidsp, rw_coarse, rw_mrows, rw_findig, rw_items, rw_rows, rw_skip, rw_warm, rw_warmhit, park2 });
 }

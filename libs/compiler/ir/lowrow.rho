@@ -550,7 +550,7 @@ pub fn cmp_register_for(mut lw: Lower, l: Layout) -> i32 {
   match cmp_plan_of(mut lw, l) {
     Result.Ok(plan) => {
       lw.ls.cmp_set_plan(idx as usize, plan);
-      lw.clog.push(CDelta { key: l.key, plan: plan, local_id: idx as u32 });
+      lw.clog.push(CDelta { key: l.key, plan, local_id: idx as u32 });
     },
     Result.Err(msg) => {
       lw.err = "lowering: comparison step for '" + l.key + "': " + msg;

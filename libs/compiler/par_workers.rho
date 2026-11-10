@@ -603,7 +603,7 @@ pub fn par_wave1(ck: Ck, ls: Layouts, es: Vec[ELay], park: i32, mut out: ParW1Ou
                   }
                   ai = ai + 1;
                 }
-                ds.push(WDelta { key: key, home_path: hp, drop_name: dn, acts: acts, local_id: lid, offs: woffs, ftys: wftys, size: wsize, kind: wkind, decl_name: wdname, args: wargs });
+                ds.push(WDelta { key, home_path: hp, drop_name: dn, acts, local_id: lid, offs: woffs, ftys: wftys, size: wsize, kind: wkind, decl_name: wdname, args: wargs });
                 di = di + 1;
               }
               if r2.err != "" {
@@ -803,7 +803,7 @@ pub fn par_items(ck: Ck) -> Vec[ParItem] {
             }
           }
           if !skip {
-            items.push(ParItem { m: m, d: d, who: d.name });
+            items.push(ParItem { m, d, who: d.name });
           }
         }
       }
@@ -812,7 +812,7 @@ pub fn par_items(ck: Ck) -> Vec[ParItem] {
         while ki < d.methods.len() {
           let mm = d.methods.get(ki).get();
           if mm.gparams.len() == 0 {
-            items.push(ParItem { m: m, d: mm, who: mm.owner + "." + mm.name });
+            items.push(ParItem { m, d: mm, who: mm.owner + "." + mm.name });
           }
           ki = ki + 1;
         }

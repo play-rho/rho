@@ -124,7 +124,7 @@ pub fn Pipeline.apply(self, f: IrFunc) -> Result[IrFunc, string] {
   return Result.Ok(cur);
 }
 pub fn identity_pass(name: string) -> Pass {
-  return Pass { name: name };
+  return Pass { name };
 }
 use passes_tail;
 pub use passes_tail.run_pass;

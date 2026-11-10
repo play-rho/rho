@@ -283,7 +283,7 @@ pub fn cap_hit(mut lw: Lower, name: string, mut st: CapScan) {
         }
         i = i + 1;
       }
-      st.caps.push(CapEnt { name: name, ty: b.ty, off: 0 });
+      st.caps.push(CapEnt { name, ty: b.ty, off: 0 });
     },
     Option.None => {
       // the relay: inside a closure BODY a name from beyond the
@@ -301,7 +301,7 @@ pub fn cap_hit(mut lw: Lower, name: string, mut st: CapScan) {
             j = j + 1;
           }
           if !have {
-            st.caps.push(CapEnt { name: name, ty: ce.ty, off: 0 });
+            st.caps.push(CapEnt { name, ty: ce.ty, off: 0 });
           }
         },
         Option.None => {},

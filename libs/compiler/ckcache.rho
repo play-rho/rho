@@ -505,7 +505,7 @@ pub fn digest_rows(ck: Ck, ver: string, road: i32, threads: bool, setn: Vec[stri
         return Result.Err(e);
       },
     };
-    rows.push(DgRow { path: m.path, src: src, iface: ifv, key: 0, foldp: fps.get(mi).get() });
+    rows.push(DgRow { path: m.path, src, iface: ifv, key: 0, foldp: fps.get(mi).get() });
     mi = mi + 1;
   }
   // the key pass runs after every iface is seated (a closure may
@@ -1105,7 +1105,7 @@ pub fn gp_dec(mut r: CkRd) -> GParam {
     bounds.push(kd_str(mut r));
     i = i + 1;
   }
-  return GParam { name: name, bounds: bounds };
+  return GParam { name, bounds };
 }
 // the composed view: the collector's streams plus the derived
 // statics/tests rows, one DecRec per module in g.modules order
@@ -1350,7 +1350,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
     while i < nf {
       let name = kd_str(mut r);
       let val = cval_dec(mut r);
-      rec.folds.push(CkFold { name: name, val: val });
+      rec.folds.push(CkFold { name, val });
       i = i + 1;
     }
   };
@@ -1361,7 +1361,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
       let owner = kd_u32(mut r);
       let name = kd_str(mut r);
       let ty = ty_dec(mut r);
-      rec.recv.push(CkNamed { owner: owner, name: name, ty: ty });
+      rec.recv.push(CkNamed { owner, name, ty });
       i = i + 1;
     }
   };
@@ -1372,7 +1372,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
       let owner = kd_u32(mut r);
       let name = kd_str(mut r);
       let ty = ty_dec(mut r);
-      rec.members.push(CkNamed { owner: owner, name: name, ty: ty });
+      rec.members.push(CkNamed { owner, name, ty });
       i = i + 1;
     }
   };
@@ -1383,7 +1383,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
       let owner = kd_u32(mut r);
       let name = kd_str(mut r);
       let gp = gp_dec(mut r);
-      rec.grafts.push(CkGraft { owner: owner, name: name, gp: gp });
+      rec.grafts.push(CkGraft { owner, name, gp });
       i = i + 1;
     }
   };
@@ -1395,7 +1395,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
       let name = kd_str(mut r);
       let sub = kd_u32(mut r);
       let ty = ty_dec(mut r);
-      rec.pins.push(CkPin { owner: owner, name: name, sub: sub, ty: ty });
+      rec.pins.push(CkPin { owner, name, sub, ty });
       i = i + 1;
     }
   };
@@ -1409,7 +1409,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
       let ty = ty_dec(mut r);
       let aux = kd_u32(mut r) as i32;
       let text = kd_str(mut r);
-      rec.nodes.push(CkNodeRow { decl: decl, off: off, kind: kind, ty: ty, aux: aux, text: text });
+      rec.nodes.push(CkNodeRow { decl, off, kind, ty, aux, text });
       i = i + 1;
     }
   };
@@ -1426,7 +1426,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
         targs[t] = ty_dec(mut r);
         t = t + 1;
       }
-      rec.ginsts.push(CkGi { mint: mint, key: key, targs: targs });
+      rec.ginsts.push(CkGi { mint, key, targs });
       i = i + 1;
     }
   };
@@ -1446,7 +1446,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
       if kd_u8(mut r) == 1 {
         hi_ann = Option.Some(ty_dec(mut r));
       }
-      rec.fors.push(CkForSeat { off: off, mode: mode, lo_ann: lo_ann, hi_ann: hi_ann });
+      rec.fors.push(CkForSeat { off, mode, lo_ann, hi_ann });
       i = i + 1;
     }
   };
@@ -1457,7 +1457,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
       let name = kd_str(mut r);
       let ty = ty_dec(mut r);
       let val = cval_dec(mut r);
-      rec.statics.push(StRow { name: name, ty: ty, val: val });
+      rec.statics.push(StRow { name, ty, val });
       i = i + 1;
     }
   };
@@ -1467,7 +1467,7 @@ pub fn rec_scan(txt: string) -> Result[DecRec, string] {
     while i < nts {
       let name = kd_str(mut r);
       let off = kd_u32(mut r);
-      rec.tests.push(TsRow { name: name, off: off });
+      rec.tests.push(TsRow { name, off });
       i = i + 1;
     }
   };
@@ -1739,7 +1739,7 @@ pub fn replay_rows(ck: Ck, rows: Vec[DgRow], ver: string, setn: Vec[string], set
     };
     let _w = io.write_file("build/ck/manifest", txt);
   }
-  return Result.Ok(CkGateRide { ck: cur, hits: hits, total: rows.len(), notes: notes });
+  return Result.Ok(CkGateRide { ck: cur, hits, total: rows.len(), notes });
 }
 // the build road's one entrance (in place of check.check_all on
 // the native seats): the gate first, the cold walk as the

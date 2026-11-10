@@ -120,7 +120,7 @@ pub struct Span {
   pub len: u32,
 }
 pub fn span(off: u32, len: u32) -> Span {
-  return Span { off: off, len: len };
+  return Span { off, len };
 }
 // does self cover b? (b lies inside self)
 pub fn Span.covers(self, b: Span) -> bool {
@@ -140,7 +140,7 @@ pub struct Token {
   pub triple: bool,
 }
 pub fn token(kind: TokKind, sp: Span) -> Token {
-  return Token { kind: kind, span: sp, text: "", ival: 0, fval: 0.0 };
+  return Token { kind, span: sp, text: "", ival: 0, fval: 0.0 };
 }
 pub fn ident_token(name: string, sp: Span) -> Token {
   return Token { kind: TokKind.Ident, span: sp, text: name, ival: 0, fval: 0.0 };
@@ -634,7 +634,7 @@ pub struct Punct {
   len: i32,
 }
 fn punct(kind: TokKind, len: i32) -> Punct {
-  return Punct { kind: kind, len: len };
+  return Punct { kind, len };
 }
 // one punctuation lexeme: the kind and its length, longest match
 // first; None when the byte starts no punctuation
@@ -1243,7 +1243,7 @@ fn eat_digits(src: string, base: u64, st: NumEat) -> NumEat {
   return s;
 }
 fn num_eat(at: i32) -> NumEat {
-  return NumEat { at: at, any: false, err: "", overflow: false, val: 0 };
+  return NumEat { at, any: false, err: "", overflow: false, val: 0 };
 }
 // CUT 11c: the width suffix after an integer literal's digits — the
 // maximal run must be empty or exactly one of the nine width names

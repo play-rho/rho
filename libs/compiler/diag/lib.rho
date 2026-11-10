@@ -48,8 +48,8 @@ pub fn render(d: Diag, file: string) -> string {
   return format("{}:{}: {} {}: {}", file, d.span.off, sev, d.code, d.msg);
 }
 pub fn err(span: Span, code: i32, msg: string) -> Diag {
-  return Diag { sev: Severity.Err, span: span, code: code, msg: msg };
+  return Diag { sev: Severity.Err, span, code, msg };
 }
 pub fn warn(span: Span, code: i32, msg: string) -> Diag {
-  return Diag { sev: Severity.Warn, span: span, code: code, msg: msg };
+  return Diag { sev: Severity.Warn, span, code, msg };
 }

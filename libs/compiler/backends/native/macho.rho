@@ -147,7 +147,7 @@ fn dw_lens(dw: DwarfOut) -> DwLens {
   let ioff: i64 = (alen + 3) / 4 * 4;
   let loff: i64 = (ioff + ilen + 3) / 4 * 4;
   let total: i64 = loff + llen;
-  return DwLens { alen: alen, ilen: ilen, llen: llen, aoff: aoff, ioff: ioff, loff: loff, total: total };
+  return DwLens { alen, ilen, llen, aoff, ioff, loff, total };
 }
 fn cstr16(mut w: W, s: string) {
   cstr(mut w, s);
@@ -375,7 +375,7 @@ fn macho_seat_fix(code: []u8, code_len: i64, dl: DwLens) -> MachoSeat {
     cmds = macho_cmds(code, text_off, le_off, MACHO_PAGE, le_off + 16, le_off + 8, 0, le_off + 8, 4, le_off + 8, 0, dl);
     guard = guard + 1;
   }
-  return MachoSeat { text_off: text_off, le_off: le_off };
+  return MachoSeat { text_off, le_off };
 }
 // the impl (N1.d2 CUT 3's writers' half): an EMPTY dwarf vec is
 // the historical road byte-for-byte (the __DWARF command absent,

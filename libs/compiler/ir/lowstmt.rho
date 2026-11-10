@@ -304,7 +304,7 @@ pub fn low_stmt[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
   if lw.dbgl {
     let at = inst_count_of(lw.f);
     let ln = line_at(lw.src_nl, s.span.off);
-    lw.marks.push(LineMark { at: at, line: ln });
+    lw.marks.push(LineMark { at, line: ln });
   }
   let k = s.kind;
   if k == NodeKind.ExprStmt {
@@ -800,13 +800,13 @@ pub fn low_if[WC: LowExprCore](mut lw: Lower, s: Node, want: Option[Ty], wc: WC)
   // then arm
   lw.cur = then_b;
   lw.dead = false;
-  let then_dead = low_arm(mut lw, LowArmState { body: s.then_blk.get(), want: want, join: join, vreg: vreg, carried: carried }, wc);
+  let then_dead = low_arm(mut lw, LowArmState { body: s.then_blk.get(), want, join, vreg, carried }, wc);
   // else arm (a missing else falls straight to the join with the
   // names as they were)
   lw.cur = else_b;
   lw.dead = false;
   let else_dead = match s.else_blk {
-    Option.Some(eb) => low_arm(mut lw, LowArmState { body: eb, want: want, join: join, vreg: vreg, carried: carried }, wc),
+    Option.Some(eb) => low_arm(mut lw, LowArmState { body: eb, want, join, vreg, carried }, wc),
     Option.None => {
       let mut eargs: Vec[Val] = Vec.default();
       let mut ci: usize = 0;

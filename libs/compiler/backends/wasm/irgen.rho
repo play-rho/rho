@@ -245,7 +245,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   // the table seat stay automatic (no lower/gen id drift)
   let nwalk_total = nwalkers as i32 + ls.slice_elems.len() as i32;
   let kids = kernel_install_f(mut m, nwalk_total, true, threads);
-  let mut g = Gen { m: m, ids: kids, drop_hooks: Vec.default(), fidx: new_iidx(), f: funcs.get(0).get(), code: Vec.default(), locs: Vec.default(), lanes: Vec.default(), blocal: 0, pool: 0, pool_of: Map.default(), fnslots: new_fnslots(), nres_of: new_iidx(), planes_of: Map.default(), gidx: new_iidx(), err: "", eq_base: 0, hash_base: 0, nwalk: 0, pool_base: 8192 + 32 * (1 + nwalk_total) };
+  let mut g = Gen { m, ids: kids, drop_hooks: Vec.default(), fidx: new_iidx(), f: funcs.get(0).get(), code: Vec.default(), locs: Vec.default(), lanes: Vec.default(), blocal: 0, pool: 0, pool_of: Map.default(), fnslots: new_fnslots(), nres_of: new_iidx(), planes_of: Map.default(), gidx: new_iidx(), err: "", eq_base: 0, hash_base: 0, nwalk: 0, pool_base: 8192 + 32 * (1 + nwalk_total) };
   // the statics' globals pre-create with their comptime inits
   // (H1.20 slice 6); a string spans (ptr, len) with its bytes in
   // the pool
@@ -765,7 +765,7 @@ fn gen_fnref_tramp(mut g: Gen, target: IrFunc) -> WFunc {
   }
   code.push(instr(WOp.End, 0));
   g.m.types.push(WType { params: ps, results: rs });
-  return WFunc { tyidx: g.m.types.len() as i32 - 1, locals: Vec.default(), code: code, name: "k.fnref", pub_name: false };
+  return WFunc { tyidx: g.m.types.len() as i32 - 1, locals: Vec.default(), code, name: "k.fnref", pub_name: false };
 }
 // ---- the drop-walker fns (H1.16) ------------------------------------------------------------
 //
@@ -775,7 +775,7 @@ fn gen_fnref_tramp(mut g: Gen, target: IrFunc) -> WFunc {
 fn gen_walker_dummy(mut g: Gen) -> WFunc {
   let mut code: Vec[WInstr] = Vec.default();
   code.push(instr(WOp.End, 0));
-  return WFunc { tyidx: g.ids.walker_type, locals: Vec.default(), code: code, name: "k.walk.0", pub_name: false };
+  return WFunc { tyidx: g.ids.walker_type, locals: Vec.default(), code, name: "k.walk.0", pub_name: false };
 }
 // gen_walker_fn's Drop hook: -1 = no hook (nothing to patch),
 // else the CODE INDEX of the Call whose immediate needs the
@@ -901,7 +901,7 @@ fn gen_walker_fn(mut g: Gen, l: Layout, my_idx: i32) -> WFunc {
   wl.push(ValT.I32);
   wl.push(ValT.I32);
   wl.push(ValT.I32);
-  return WFunc { tyidx: g.ids.walker_type, locals: wl, code: code, name: "k.walk." + l.key, pub_name: false };
+  return WFunc { tyidx: g.ids.walker_type, locals: wl, code, name: "k.walk." + l.key, pub_name: false };
 }
 // the plan walker (gen-side): per managed variant, tag-compare If
 // over the row at off, each step loading at its byte offset and
@@ -1178,7 +1178,7 @@ fn gen_slice_walker_fn(mut g: Gen, el: Ty, cell_steps: Vec[ERelStep], cell_strid
   let mut ls2: Vec[ValT] = Vec.default();
   ls2.push(ValT.I32);
   ls2.push(ValT.I32);
-  return WFunc { tyidx: g.ids.walker_type, locals: ls2, code: code, name: "k.walk.slice." + render(el), pub_name: false };
+  return WFunc { tyidx: g.ids.walker_type, locals: ls2, code, name: "k.walk.slice." + render(el), pub_name: false };
 }
 // ---- the eq steps (H1.20 slice 5) ------------------------------------------------------
 //
@@ -1221,7 +1221,7 @@ fn gen_hash_step_fn(mut g: Gen, plan: Vec[CmpSlot], key: string) -> WFunc {
   let mut ls2: Vec[ValT] = Vec.default();
   ls2.push(ValT.I32);
   ls2.push(ValT.I64);
-  return WFunc { tyidx: g.ids.hash_step_type, locals: ls2, code: code, name: "k.hash." + key, pub_name: false };
+  return WFunc { tyidx: g.ids.hash_step_type, locals: ls2, code, name: "k.hash." + key, pub_name: false };
 }
 // fold one slot into the top frame's accumulator
 fn emit_hash_slot(mut g: Gen, mut code: Vec[WInstr], cs: CmpSlot) {
@@ -1301,7 +1301,7 @@ fn gen_eq_step_fn(mut g: Gen, plan: Vec[CmpSlot], key: string) -> WFunc {
   let mut code: Vec[WInstr] = Vec.default();
   emit_plan_steps(mut g, mut code, plan);
   code.push(instr(WOp.End, 0));
-  return WFunc { tyidx: g.ids.eq_step_type, locals: Vec.default(), code: code, name: "k.cmp." + key, pub_name: false };
+  return WFunc { tyidx: g.ids.eq_step_type, locals: Vec.default(), code, name: "k.cmp." + key, pub_name: false };
 }
 fn emit_plan_steps(mut g: Gen, mut code: Vec[WInstr], plan: Vec[CmpSlot]) {
   let mut i: usize = 0;

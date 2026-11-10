@@ -597,7 +597,7 @@ fn lines_since(dbg: bool, name: string, a: Asm, since: usize, mut lines: Vec[FnL
     notes.push(a.lnotes.get(i).get());
     i = i + 1;
   }
-  lines.push(FnLines { name: name, notes: notes });
+  lines.push(FnLines { name, notes });
 }
 pub fn isel_module_rt_wpg_amd64_s(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[WalkerSlot], pool_top: i64, gcells: Vec[GCell], gseed: i64, mut syms: Vec[NativeSym]) -> Result[[]u8, string] {
   let nomarks: Vec[FnMarks] = Vec.default();

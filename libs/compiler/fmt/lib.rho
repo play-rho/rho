@@ -172,7 +172,7 @@ struct G17Rounded {
 fn g17_round(digits: string) -> G17Rounded {
   let n = len(digits) as i32;
   if n <= 17 {
-    return G17Rounded { digits: digits, bumped: false };
+    return G17Rounded { digits, bumped: false };
   }
   let hi = take(digits, 0, 17);
   let lo = take(digits, 17, n - 17);
@@ -245,7 +245,7 @@ fn exact17(x: f64) -> F17 {
   let eb = bits >> 52 & 2047;
   let mant = bits & 4503599627370495;
   if eb == 0 && mant == 0 {
-    return F17 { neg: neg, digits: "0", x10: 0 };
+    return F17 { neg, digits: "0", x10: 0 };
   }
   // value = N * 2^k, exactly
   let n: u64 = if eb == 0 {
@@ -286,7 +286,7 @@ fn exact17(x: f64) -> F17 {
   if r.bumped {
     x10 = x10 + 1;
   }
-  return F17 { neg: neg, digits: digs, x10: x10 };
+  return F17 { neg, digits: digs, x10 };
 }
 // %g shaping with P = 17 (the dump layer's law): fixed notation for
 // decimal exponents in [-4, 17), scientific otherwise; trailing
@@ -458,7 +458,7 @@ fn f_new(text: string, comments: Vec[Comment]) -> F {
     }
     i = i + 1;
   }
-  return F { buf: Vec.default(), comments: comments, next: 0, text: text, line_starts: starts, sdepth: 0 };
+  return F { buf: Vec.default(), comments, next: 0, text, line_starts: starts, sdepth: 0 };
 }
 // CUT 11c: one byte as a one-char string (the literal-spelling
 // slice reprints byte-wise), and the canonical hex-digit case

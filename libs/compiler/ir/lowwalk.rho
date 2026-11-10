@@ -737,7 +737,7 @@ pub fn low_discard_val(mut lw: Lower, v: Val, t: Ty) {
 pub fn stamp_slice_walker(mut lw: Lower, d: u32, el: Ty) {
   if is_rc(lw, el) {
     let idx = lw.ls.slice_elem_register(el, render(el));
-    lw.slog.push(SDelta { key: render(el), el: el, steps: Vec.default(), stride: 0, local_id: idx });
+    lw.slog.push(SDelta { key: render(el), el, steps: Vec.default(), stride: 0, local_id: idx });
     let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.WalkStamp(Val.Reg(d), idx));
     return;
   }
@@ -752,7 +752,7 @@ pub fn stamp_slice_walker(mut lw: Lower, d: u32, el: Ty) {
     let stride = agg_total_width(lw.ck, lw.ls, lw.ck.cur_mod, el);
     let idx = lw.ls.slice_elem_register(el, render(el));
     lw.ls.slice_agg_set(idx, steps, stride);
-    lw.slog.push(SDelta { key: render(el), el: el, steps: steps, stride: stride, local_id: idx });
+    lw.slog.push(SDelta { key: render(el), el, steps, stride, local_id: idx });
     let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.WalkStamp(Val.Reg(d), idx));
     return;
   }
@@ -770,7 +770,7 @@ pub fn stamp_slice_walker(mut lw: Lower, d: u32, el: Ty) {
         let stride = agg_total_width(lw.ck, lw.ls, lw.ck.cur_mod, el);
         let idx = lw.ls.slice_elem_register(el, render(el));
         lw.ls.slice_agg_set(idx, steps, stride);
-        lw.slog.push(SDelta { key: render(el), el: el, steps: steps, stride: stride, local_id: idx });
+        lw.slog.push(SDelta { key: render(el), el, steps, stride, local_id: idx });
         let _ = lw.f.emit(lw.cur, IrTy.Bool, IrOp.WalkStamp(Val.Reg(d), idx));
         return;
       }

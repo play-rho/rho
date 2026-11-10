@@ -137,7 +137,7 @@ fn ser_str_pub(mut b: Vec[u8], s: string) {
   }
 }
 pub fn mk_elay(key: string, decl: Node, home: Module, nslots: u32, lanes: Vec[u32], vtys: Vec[Vec[Ty]], vslots: Vec[u32]) -> ELay {
-  return ELay { key: key, decl: decl, home: home, nslots: nslots, lanes: lanes, vtys: vtys, vslots: vslots };
+  return ELay { key, decl, home, nslots, lanes, vtys, vslots };
 }
 pub fn ser_elay(mut b: Vec[u8], el: ELay) {
   b.push((el.nslots & 255) as u8);

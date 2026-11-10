@@ -253,7 +253,8 @@ pub fn dump_node(n: Node, d: i32) -> string {
   if k == NodeKind.StructDecl {
     out = out + "struct " + n.name + " " + render_gparams(n.gparams);
     if n.repr_c {
-      out = out + " repr(C)";   // §31
+      // §31
+      out = out + " repr(C)";
     }
     if n.is_pub {
       out = out + " pub";
@@ -1424,7 +1425,8 @@ pub fn dump_types_decl_ck(out: string, n: Node, ck: Ck) -> string {
   if k == NodeKind.StructDecl {
     let mut o = out + "struct " + n.name;
     if n.repr_c {
-      o = o + " #[repr(C)]";   // §31
+      // §31
+      o = o + " #[repr(C)]";
     }
     if n.gparams.len() > 0 {
       o = o + " [";

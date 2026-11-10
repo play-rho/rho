@@ -557,10 +557,10 @@ pub fn rd_erel_plan(mut r: RdRec) -> Result[ERelPlan, string] {
       }
       j = j + 1;
     }
-    variants.push(ERelVariant { vi: vi, steps: steps });
+    variants.push(ERelVariant { vi, steps });
     i = i + 1;
   }
-  return Result.Ok(ERelPlan { variants: variants });
+  return Result.Ok(ERelPlan { variants });
 }
 pub fn ser_sdelta(mut b: Vec[u8], d: SDelta) {
   ser_str(mut b, d.key);
@@ -722,7 +722,7 @@ pub fn rd_sdelta(mut r: RdRec) -> SDelta {
     si = si + 1;
   }
   let slid = rd_u32(mut r);
-  return SDelta { key: skey, el: sel, steps: steps, stride: stride0, local_id: slid };
+  return SDelta { key: skey, el: sel, steps, stride: stride0, local_id: slid };
 }
 pub fn rd_cdelta(mut r: RdRec) -> CDelta {
   let ckey = rd_str(mut r);
@@ -1256,7 +1256,7 @@ pub fn native_pool_table(names: Vec[string], per: Vec[Vec[string]], base: i64, s
   if base + total >= 2147483648 {
     return Result.Err("native_pool_table: the pool overflows the 16MiB top-band reserve");
   }
-  return Result.Ok(PoolTab { strs: strs, offs: offs, total: total });
+  return Result.Ok(PoolTab { strs, offs, total });
 }
 // one fn's SHAPE FLAGS (I-5 cut 4b-2 — bit0 = takes_box; the
 // row's own field, the stub's tramp seat): one per fn, in fn
@@ -1798,7 +1798,7 @@ pub fn rw_rec_scan(txt: string, mut fns: Vec[IrFunc], mut lits: Vec[string], mut
     if r.err != "" {
       return "rw: id row corrupt";
     }
-    ids.push(IncInh { kind: kind, key: key, cdig: cdig });
+    ids.push(IncInh { kind, key, cdig });
     ii = ii + 1;
   }
   if r.err != "" || r.at != len(bs) {
@@ -1852,7 +1852,7 @@ pub fn rw_rec_scan_skip(txt: string, mut cnt: Vec[u32], mut lits: Vec[string], m
     if r.err != "" {
       return "rw: id row corrupt";
     }
-    ids.push(IncInh { kind: kind, key: key, cdig: cdig });
+    ids.push(IncInh { kind, key, cdig });
     ii = ii + 1;
   }
   if r.err != "" || r.at != len(bs) {

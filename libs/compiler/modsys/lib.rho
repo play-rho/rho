@@ -63,10 +63,10 @@ pub struct Graph {
   pub probes: Map[bool, string],
 }
 pub fn item_binding(name: string, it: Node, home: Module) -> Binding {
-  return Binding { name: name, is_module: false, item: Option.Some(it), home: Option.Some(home), m: Option.None };
+  return Binding { name, is_module: false, item: Option.Some(it), home: Option.Some(home), m: Option.None };
 }
 pub fn module_binding(name: string, m: Module) -> Binding {
-  return Binding { name: name, is_module: true, item: Option.None, home: Option.None, m: Option.Some(m) };
+  return Binding { name, is_module: true, item: Option.None, home: Option.None, m: Option.Some(m) };
 }
 // ---- paths -----------------------------------------------------------------------------
 pub fn path_join(a: string, b: string) -> string {
@@ -239,7 +239,7 @@ fn std_base() -> Result[string, string] {
 // a one-module graph over a synthesized root (in-memory checking:
 // the white-box battery's check_src path)
 pub fn graph_of(mut root: Module) -> Graph {
-  let mut g = Graph { root: root, modules: Vec.default(), by_path: new_map_module(), probes: Map.default() };
+  let mut g = Graph { root, modules: Vec.default(), by_path: new_map_module(), probes: Map.default() };
   g.modules.push(root);
   g.by_path.put(root.path, root);
   root.closure.push(root);
@@ -248,7 +248,7 @@ pub fn graph_of(mut root: Module) -> Graph {
 // a module-shaped shell for synthesized modules (the checker's
 // prelude): empty tables, the given path, load_state 2
 pub fn pseudo_module(path: string) -> Module {
-  let mut m = Module { path: path, dir: dir_of(path), name: stem_of(path), is_facade: false, is_root: false, pkg_dir: "", load_state: 2, pf: blank_file(), items: new_map_node(), imports: new_map_binding(), reexports: new_map_binding(), closure: Vec.default() };
+  let mut m = Module { path, dir: dir_of(path), name: stem_of(path), is_facade: false, is_root: false, pkg_dir: "", load_state: 2, pf: blank_file(), items: new_map_node(), imports: new_map_binding(), reexports: new_map_binding(), closure: Vec.default() };
   return m;
 }
 fn blank_file() -> ParsedFile {
@@ -272,7 +272,7 @@ fn item_name_of(d: Node) -> string {
   return "";
 }
 fn mod_new(mut g: Graph, path: string, is_root: bool) -> Module {
-  let mut m = Module { path: path, dir: dir_of(path), name: stem_of(path), is_facade: stem_of(path) == "lib", is_root: is_root, pkg_dir: "", load_state: 0, pf: blank_file(), items: new_map_node(), imports: new_map_binding(), reexports: new_map_binding(), closure: Vec.default() };
+  let mut m = Module { path, dir: dir_of(path), name: stem_of(path), is_facade: stem_of(path) == "lib", is_root, pkg_dir: "", load_state: 0, pf: blank_file(), items: new_map_node(), imports: new_map_binding(), reexports: new_map_binding(), closure: Vec.default() };
   m.pkg_dir = find_pkg_dir(m.dir);
   g.by_path.put(path, m);
   g.modules.push(m);

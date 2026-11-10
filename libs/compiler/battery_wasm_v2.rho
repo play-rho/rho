@@ -410,9 +410,9 @@ pub fn ktest_sprint_wrap(mut m: WModule, name: string, sprint_id: i32, f64_param
   ls.push(ValT.I32);
   ls.push(ValT.I32);
   let idx = (m.imports.len() + m.funcs.len()) as i32;
-  let f = WFunc { tyidx: m.types.len() as i32 - 1, locals: ls, code: b, name: name };
+  let f = WFunc { tyidx: m.types.len() as i32 - 1, locals: ls, code: b, name };
   m.funcs.push(f);
-  let e = WExport { kind: ExpKind.Func, name: name, idx: idx };
+  let e = WExport { kind: ExpKind.Func, name, idx };
   m.exports.push(e);
 }
 test "kernel sprint twins: i64, u64, f64 value forms match the printers" {

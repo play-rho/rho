@@ -243,7 +243,7 @@ pub fn mk_cswap() -> IrFunc {
   blocks.push(IrBlock { id: 0, params: Vec.default(), insts: i0, term: Term.BrIf(Val.Reg(2), 1, at, 2, ae) });
   blocks.push(IrBlock { id: 1, params: p1, insts: i1, term: Term.Ret(Val.Reg(5)) });
   blocks.push(IrBlock { id: 2, params: p2, insts: i2, term: Term.Ret(Val.Reg(8)) });
-  return IrFunc { name: "cswap", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: 9, reg_tys: Vec.default(), reg_lanes: iv64(9), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  return IrFunc { name: "cswap", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks, next_reg: 9, reg_tys: Vec.default(), reg_lanes: iv64(9), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
 }
 pub fn lanes64(n: i32) -> Vec[u32] {
   let mut v: Vec[u32] = Vec.default();

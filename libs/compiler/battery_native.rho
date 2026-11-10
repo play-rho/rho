@@ -875,7 +875,7 @@ test "isel: a Br's block args resolve through the parallel-move sweep" {
   let mut blocks: Vec[IrBlock] = Vec.default();
   blocks.push(IrBlock { id: 0, params: Vec.default(), insts: i0, term: Term.Br(1, args0) });
   blocks.push(IrBlock { id: 1, params: p1, insts: i1, term: Term.Ret(Val.Reg(2)) });
-  let f = IrFunc { name: "ba", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: 3, reg_tys: Vec.default(), reg_lanes: iv64(3), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  let f = IrFunc { name: "ba", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks, next_reg: 3, reg_tys: Vec.default(), reg_lanes: iv64(3), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
   match isel_amd64(f) {
     Result.Err(e) => {
       panic("ba: " + e);
@@ -948,7 +948,7 @@ test "isel_arm64: a Br's block args resolve through the x16-broken sweep (5c)" {
   let mut blocks: Vec[IrBlock] = Vec.default();
   blocks.push(IrBlock { id: 0, params: Vec.default(), insts: i0, term: Term.Br(1, ab) });
   blocks.push(IrBlock { id: 1, params: p1, insts: i1, term: Term.Ret(Val.Reg(4)) });
-  let f = IrFunc { name: "swap64", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks: blocks, next_reg: 5, reg_tys: Vec.default(), reg_lanes: iv64(5), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+  let f = IrFunc { name: "swap64", params: Vec.default(), ret: IrTy.I64, ret_void: false, blocks, next_reg: 5, reg_tys: Vec.default(), reg_lanes: iv64(5), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
   match isel_arm64(f) {
     Result.Err(e) => {
       panic("swap64: " + e);
