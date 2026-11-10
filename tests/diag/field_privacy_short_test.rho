@@ -1,0 +1,10 @@
+// spec: type-system §29 (W.0.3.0a, A4) — the shorthand names the
+// field exactly as the explicit form; the privacy lanes refuse
+// identically
+// expect: the field 'buf' of 'Vec' is package-private
+use std.collections.Vec;
+fn main() -> i32 {
+  let buf: []i32 = [];
+  let v: Vec[i32] = Vec[i32] { buf, n: 0 };
+  return 0;
+}

@@ -393,6 +393,23 @@ fn parse_struct_lit(mut p: P) -> Result[Node, string] {
           return Result.Err(er);
         },
       };
+      // A4 (0.4.0): the init shorthand — `Pt { x, y }` initializes
+      // from same-named locals; the desugar rides the value seat
+      // (a bare path of the field's own name) and fmt collapses
+      // the spelling back when they match
+      if p_at(p, TokKind.Comma) || p_at(p, TokKind.RBrace) {
+        let mut v = node(NodeKind.Path, p_span(p));
+        v.segs.push(fname);
+        n.fnames.push(fname);
+        n.fvals.push(v);
+        if !p_eat(mut p, TokKind.Comma) {
+          break;
+        }
+        if p_at(p, TokKind.RBrace) {
+          break;
+        }
+        continue;
+      }
       match p_expect(mut p, TokKind.Colon, "':' in field initializer") {
         Result.Ok(_) => {},
         Result.Err(er) => {

@@ -862,6 +862,11 @@ Registered with the 0.4.0 window (2026-11-10); the states:
   (parse-level desugar to match and loop+match; refutable
   patterns are legal in these heads and only there in statement
   position; §5's trio bullet carries the law)
+- **owned (A4, landed)** — struct-literal init shorthand
+  (`Pt { x, y }` initializes from same-named locals; the desugar
+  rides the value seat and fmt prints the shorthand exactly when
+  the spellings match — W.0.2.4b's preservation inverts; §6.2's
+  field-initializer grammar line carries it)
 - **owned (A3, landed)** — for-head patterns (`for (k, v) in ..` —
   any irrefutable pattern where the single ident stands today;
   §5's for-head bullet carries the law)

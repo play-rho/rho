@@ -1,0 +1,14 @@
+// spec: syntax §6.2 (A4) — the struct-literal init shorthand
+struct Pt {
+  x: i32,
+  y: i32,
+}
+fn main() -> i32 {
+  let x = 3;
+  let y = 4;
+  let p = Pt { x, y };
+  let q = Pt { x: x, y: y };
+  let mixed = Pt { x, y: y + 1 };
+  let total = p.x + q.x + q.y + mixed.x + mixed.y;
+  return total - 18;
+}

@@ -308,6 +308,19 @@ static Node *parse_struct_lit(P *p) {
         for (;;) {
             Sym fname = p_expect_ident(p, "a field name");
             if (fname.id == 0) return n;
+            // A4 (0.4.0): the init shorthand — `Pt { x, y }`
+            // initializes from same-named locals; the desugar rides
+            // the value seat (a bare path of the field's own name)
+            // and fmt collapses the spelling back when they match
+            if (p_at(p, T_COMMA) || p_at(p, T_RBRACE)) {
+                Node *v = p_new(p, ND_PATH);
+                APUSH(v->u.path.segs, fname);
+                APUSH(n->u.agg.fnames, fname);
+                APUSH(n->u.agg.fvals, v);
+                if (!p_eat(p, T_COMMA)) break;
+                if (p_at(p, T_RBRACE)) break;   // trailing comma legal
+                continue;
+            }
             p_expect(p, T_COLON, "':' in field initializer");
             Node *v = parse_expr(p);
             if (!v) return n;

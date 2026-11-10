@@ -213,7 +213,7 @@ hold.
       variant diag pin; tokparity 279/279, astparity 284/284,
       typarity 204/204; suite 568/568; selftest 2321/0; fmt
       fixpoint; wasmtime green on all three roads.
-- [ ] **A4 (0.4.0) — STRUCT-LITERAL INIT SHORTHAND**: the pattern
+- [x] **A4 (0.4.0) — STRUCT-LITERAL INIT SHORTHAND**: the pattern
       side binds by name (`Pt { w, h }`) while the literal side
       demands `Pt { x: x }` — one form of elision, two answers.
       THE LAW: `Pt { x, y }` initializes from same-named locals;
@@ -221,6 +221,23 @@ hold.
       (W.0.2.4b's preservation law inverts for free). Acceptance:
       lang + fmt fixtures; the §29 field-privacy lanes refuse
       shorthand names identically. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      LANDED WHOLE: the shorthand desugars at parse to a bare path
+      of the field's own name on the value seat (mixed explicit/
+      shorthand legal per field); fmt prints the shorthand exactly
+      when the value is a bare same-named path — the authored
+      shorthand and the explicit same-named form are ONE shape
+      after the desugar, so W.0.2.4b's preservation law inverts
+      for free and the fixpoint holds; the §29 privacy lanes read
+      the field NAME either way (the shorthand refuses
+      identically — pinned by tests/diag/field_privacy_short).
+      THE FLIGHT'S OWN FIND, healed in the landing: the first
+      collapse printed its own separator beside the loop's — the
+      double comma broke fmt on seven standing files (the
+      fmt-clean selftest leg caught it before any fixture ran).
+      Witnesses: lang/init_short + the privacy diag pin; tokparity
+      281/281, astparity 286/286, typarity 206/206; suite 572/572;
+      selftest 2321/0; fmt fixpoint; wasmtime green; both canaries
+      byte-stable.
 - [ ] **A5 (0.4.0) — THE CLOSED RANGE `a..=b`**: ranges exist only
       in `for` heads and slice bounds today, half-open, and the
       pattern range does not exist. THE LAW: `a..=b` is the

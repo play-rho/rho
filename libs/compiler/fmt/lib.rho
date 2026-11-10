@@ -914,9 +914,19 @@ fn f_expr(mut f: F, n: Node, parent_prec: i32) {
       if v > 0 {
         put(mut f, ", ");
       }
+      // A4: the shorthand prints exactly when the value is a bare
+      // path of the field's own spelling (the authored shorthand
+      // and the explicit same-named form are one shape after the
+      // parse desugar)
+      let fv = n.fvals.get(v).get();
+      if fv.kind == NodeKind.Path && fv.segs.len() == 1 && fv.segs.get(0).get() == n.fnames.get(v).get() {
+        put(mut f, n.fnames.get(v).get());
+        v = v + 1;
+        continue;
+      }
       put(mut f, n.fnames.get(v).get());
       put(mut f, ": ");
-      f_expr(mut f, n.fvals.get(v).get(), 0);
+      f_expr(mut f, fv, 0);
       v = v + 1;
     }
     if n.fvals.len() > 0 {

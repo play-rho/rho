@@ -552,8 +552,20 @@ static void f_expr(F *f, Node *n, int parent_prec) {
         f_str(f, " { ");
         for (usize i = 0; i < ALEN(n->u.agg.fvals); i++) {
             if (i) f_str(f, ", ");
-            if (n->u.agg.fnames && n->u.agg.fnames[i].id)
+            if (n->u.agg.fnames && n->u.agg.fnames[i].id) {
+                // A4: the shorthand prints exactly when the value is
+                // a bare path of the field's own spelling (the
+                // authored shorthand and the explicit same-named
+                // form are one shape after the parse desugar)
+                Node *fv = n->u.agg.fvals[i];
+                if (fv && fv->kind == ND_PATH
+                    && ALEN(fv->u.path.segs) == 1
+                    && sym_eq(fv->u.path.segs[0], n->u.agg.fnames[i])) {
+                    f_str(f, sym_str(n->u.agg.fnames[i]));
+                    continue;
+                }
                 f_fmt(f, "%s: ", sym_str(n->u.agg.fnames[i]));
+            }
             f_expr(f, n->u.agg.fvals[i], 0);
         }
         if (ALEN(n->u.agg.fvals)) f_str(f, " ");

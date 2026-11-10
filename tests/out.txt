@@ -128,6 +128,7 @@ ok   file:tests/diag/field_on_scalar_test.rho
 ok   file:tests/diag/field_privacy_access_test.rho
 ok   file:tests/diag/field_privacy_lit_test.rho
 ok   file:tests/diag/field_privacy_pat_test.rho
+ok   file:tests/diag/field_privacy_short_test.rho
 ok   file:tests/diag/field_unknown_test.rho
 ok   file:tests/diag/float_fit_test.rho
 ok   file:tests/diag/float_toolong_test.rho
@@ -393,6 +394,7 @@ ok   file:tests/lang/index_cast_wrap_trap_test.rho
 ok   file:tests/lang/index_lanes_test.rho
 ok   file:tests/lang/index_lanes_trap_test.rho
 ok   file:tests/lang/index_usize_lit_test.rho
+ok   file:tests/lang/init_short_test.rho
 ok   file:tests/lang/int_form_edge_test.rho
 ok   file:tests/lang/int_form_test.rho
 ok   file:tests/lang/int_suffix_test.rho
@@ -568,4 +570,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-570/570 passed
+572/572 passed
