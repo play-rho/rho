@@ -1051,3 +1051,15 @@ delegate to the self lane under the mkdir lock, proven live (a
 (tools/cli_golden.sh, 13 golden rows); development.md's verb
 table rewritten; selftest's target pin re-pinned. Suites spot-
 green; selftest 2321/0; boot canary byte-identical.
+
+### Session 148, cut 7 — F6 lands: the LSP seats, the honest same-document scope (2026-11-11)
+
+references/rename ride the lexer's ident table (every IDENT token
+spelling the name — comments and strings never false-hit);
+documentSymbol the doc's top-level seats with LSP kinds. The
+scope law said out loud in ecosystem.md: the 0.4.0 seat is
+same-document; rename demands a same-document declaration, and a
+name declared outside (an import, printf) refuses BY NAME with
+the cross-package law. Keyword completion refreshed over Wave
+A's grammar. lsp_e2e drives all three + the refusal shapes;
+wired as gate leg 2k. Selftest 2321/0.

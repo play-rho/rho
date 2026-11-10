@@ -738,6 +738,12 @@ rm -f libs/compiler/zz_gate_fmt.rho
 [ "$fmtbad" = 0 ] || fail "self fmt fixpoint"
 
 
+# ---- 2k: the LSP seats (F6) -----------------------------------------------------------
+leg "2k" "lsp e2e (diagnostics/hover/def/completion/fmt/refs/rename/symbols)"
+mkdir -p /tmp/gate-lsp
+cap 120 python3 tools/lsp_e2e.py ./build/rho /tmp/gate-lsp \
+    || fail "the LSP session drifted (tools/lsp_e2e.py)"
+
 # ---- 2j: the CLI contract's golden rows (F5) ------------------------------------------
 leg "2j" "CLI golden rows"
 cap 120 ./tools/cli_golden.sh \

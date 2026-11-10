@@ -88,7 +88,8 @@ def main():
         fail(f"initialize reply malformed: {r}")
     caps = r["result"]["capabilities"]
     for key in ("hoverProvider", "definitionProvider",
-                "documentFormattingProvider"):
+                "documentFormattingProvider", "referencesProvider",
+                "renameProvider", "documentSymbolProvider"):
         if not caps.get(key):
             fail(f"capability {key} missing")
 
@@ -238,6 +239,89 @@ def main():
     if r.get("id") != "6" or "error" not in r or r["error"]["code"] != -32601:
         fail(f"unknown method must answer MethodNotFound: {r}")
 
+    # --- F6: documentSymbol over the fixed doc ----------------------------------
+    sym_doc = ("fn helper(a: i32) -> i32 {\n"
+               "  return a + 1;\n"
+               "}\n"
+               "struct Box { v: i32 }\n"
+               "const LIMIT: i32 = 4;\n"
+               "fn main() -> i32 {\n"
+               "  return helper(LIMIT);\n"
+               "}\n")
+    sym_uri = f"file://{FIX}/e2e_syms.rho"
+    srv.send({"jsonrpc": "2.0", "method": "textDocument/didOpen",
+              "params": {"textDocument": {"uri": sym_uri, "languageId":
+                                          "rho", "version": 1,
+                                          "text": sym_doc}}})
+    d = srv.read_msg()
+    if d.get("method") != "textDocument/publishDiagnostics":
+        fail(f"expected publishDiagnostics for the sym doc: {d.get('method')}")
+    srv.send({"jsonrpc": "2.0", "id": "s1",
+              "method": "textDocument/documentSymbol",
+              "params": {"textDocument": {"uri": sym_uri}}})
+    r = srv.read_msg()
+    if r.get("id") != "s1" or "result" not in r:
+        fail(f"documentSymbol reply malformed: {r}")
+    names = sorted(s["name"] for s in r["result"])
+    if names != ["Box", "LIMIT", "helper", "main"]:
+        fail(f"documentSymbol missed seats: {names}")
+    kinds = {s["name"]: s["kind"] for s in r["result"]}
+    if kinds["helper"] != 12 or kinds["Box"] != 23 or kinds["LIMIT"] != 14:
+        fail(f"documentSymbol kinds wrong: {kinds}")
+
+    # --- F6: references over helper ---------------------------------------------
+    # `helper` sits at line 1 col 4 (0-based); the reference rides
+    # line 7. Two rows expected (decl + call)
+    srv.send({"jsonrpc": "2.0", "id": "r1",
+              "method": "textDocument/references",
+              "params": {"textDocument": {"uri": sym_uri},
+                         "position": {"line": 0, "character": 4}}})
+    r = srv.read_msg()
+    if r.get("id") != "r1" or "result" not in r:
+        fail(f"references reply malformed: {r}")
+    refs = sorted((loc["range"]["start"]["line"],
+                   loc["range"]["start"]["character"]) for loc in r["result"])
+    if refs != [(0, 3), (6, 9)]:
+        fail(f"references rows wrong: {refs}")
+
+    # --- F6: rename helper -> assist (the edits land whole) ----------------------
+    srv.send({"jsonrpc": "2.0", "id": "n1", "method": "textDocument/rename",
+              "params": {"textDocument": {"uri": sym_uri},
+                         "position": {"line": 0, "character": 4},
+                         "newName": "assist"}})
+    r = srv.read_msg()
+    if r.get("id") != "n1" or "result" not in r:
+        fail(f"rename reply malformed: {r}")
+    edits = r["result"]["changes"][sym_uri]
+    if len(edits) != 2 or any(e["newText"] != "assist" for e in edits):
+        fail(f"rename edits wrong: {edits}")
+
+    # --- F6: rename's cross-package refusal, BY NAME ----------------------------
+    # `printf` is a prelude import — no same-document declaration:
+    # the refusal names the cross-package law
+    srv.send({"jsonrpc": "2.0", "id": "n2", "method": "textDocument/rename",
+              "params": {"textDocument": {"uri": sym_uri},
+                         "position": {"line": 99, "character": 0},
+                         "newName": "x"}})
+    r = srv.read_msg()
+    if r.get("id") != "n2" or "error" not in r:
+        fail(f"no-position rename must refuse: {r}")
+    # a rename at an IMPORTED name (write one into the doc first)
+    imp_doc = sym_doc.replace("helper(LIMIT)", "printf(\"{}\\n\", helper(LIMIT))")
+    srv.send({"jsonrpc": "2.0", "method": "textDocument/didChange",
+              "params": {"textDocument": {"uri": sym_uri, "version": 2},
+                         "contentChanges": [{"text": imp_doc}]}})
+    srv.read_msg()   # the diagnostics push
+    srv.send({"jsonrpc": "2.0", "id": "n3", "method": "textDocument/rename",
+              "params": {"textDocument": {"uri": sym_uri},
+                         "position": {"line": 6, "character": 10},
+                         "newName": "printline"}})
+    r = srv.read_msg()
+    if r.get("id") != "n3" or "result" in r:
+        fail(f"imported rename must refuse, got: {r}")
+    if "cross-package" not in r.get("error", {}).get("message", ""):
+        fail(f"the refusal must name the cross-package law: {r}")
+
     # --- shutdown / exit -------------------------------------------------------
     srv.send({"jsonrpc": "2.0", "id": "7", "method": "shutdown"})
     r = srv.read_msg()
@@ -250,7 +334,7 @@ def main():
 
     # cleanup the fixture file
     os.unlink(path)
-    print("lsp_e2e: green — diagnostics/hover/def/completion/fmt all hold")
+    print("lsp_e2e: green — diagnostics/hover/def/completion/fmt/references/rename/documentSymbol all hold")
 
 
 if __name__ == "__main__":

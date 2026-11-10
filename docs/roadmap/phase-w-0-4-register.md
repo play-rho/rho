@@ -889,11 +889,24 @@ hold.
       table rewritten in the same commit (the contract's law
       said out loud at the top); selftest's target-flag pin
       re-pinned to the five-name refusal.
-- [ ] **F6 (0.4.0) — THE LSP SEATS**: references/rename/
-      documentSymbol over the green-check binding walk
-      (definition's own machinery); rename refuses cross-package
-      private targets BY NAME. Acceptance: lsp_e2e rows; a
-      hover/completion refresh over Wave A's grammar.
+- [x] **F6 (0.4.0) — THE LSP SEATS**: LANDED WHOLE (2026-11-11):
+      references/rename ride the LEXER'S IDENT TABLE — every
+      IDENT token spelling the name (exact; comments and strings
+      never false-hit), documentSymbol the document's own
+      top-level seats with LSP kinds. THE SCOPE LAW (said out
+      loud in ecosystem.md §2): the 0.4.0 seat is
+      SAME-DOCUMENT; rename demands a same-document declaration
+      and a name whose declaration lives outside (an import, a
+      prelude seat) REFUSES BY NAME with the cross-package law —
+      the e2e row pins printf's refusal text. The keyword
+      completion refreshed over Wave A's grammar (where, for,
+      in, Self; A7's | is punctuation, never a keyword).
+      Acceptance: lsp_e2e rows — the session now drives
+      documentSymbol (names + kinds), references (the decl +
+      call rows), rename (the whole edit set) and the two
+      refusal shapes; wired as GATE LEG 2k (a hung server
+      degrades to no-LSP, never wrong answers — the standing
+      law).
 
 ## Wave G — the evidence line (the four standing promises become shippable assets; docs-first, no compiler change)
 

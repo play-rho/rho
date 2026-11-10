@@ -62,6 +62,18 @@ code the CLI uses, not a second checker), each request time-capped.
 the corpus; a hung or crashed server degrades to no-LSP, never to
 wrong answers.
 
+**The F6 seats (0.4.0)**: `references` and `rename` ride the
+lexer's ident table — every IDENT token that spells the name,
+exact, comments and strings never false-hit. The 0.4.0 scope is
+SAME-DOCUMENT: `rename` demands a same-document declaration (the
+edits are the doc's own); a name whose declaration lives outside
+— an import, a prelude seat — REFUSES BY NAME with the
+cross-package law (a rename never edits another package).
+`documentSymbol` answers the document's own top-level seats
+(function, struct, enum, constant) with LSP kinds. Cross-file
+references ride the green-check binding walk when a consumer
+asks; the honest same-document seat ships first.
+
 ## 3. Editor and site plugins
 
 **Goal.** `prettier-plugin-rho` (canonical formatting without the

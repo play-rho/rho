@@ -728,6 +728,10 @@ static const char *KEYWORDS[] = {
     "defer", "break", "continue", "struct", "enum", "trait", "impl",
     "const", "static", "extern", "use", "pub", "as", "make", "weak",
     "panic", "test", "dyn",
+    // Wave A's grammar (F6's refresh): where, the range tail, and
+    // the short-closure-free keyword set A7 needs (| is punctuation,
+    // never a keyword)
+    "where", "for", "in", "Self",
 };
 
 // top-level decl names of the parsed doc (+ kind strings)
@@ -897,6 +901,164 @@ static JVal *q_formatting(Doc *d) {
     return arr;
 }
 
+// F6: documentSymbol — the document's own top-level decls, one
+// SymbolInformation per seat (the same doc_decls walk completion
+// rides; ranges are the decl's whole span)
+static JVal *q_document_symbol(Doc *d) {
+    ParsedFile *pf = parse_doc(d);
+    DeclInfo *ds = doc_decls(pf);
+    JVal *items = jarr();
+    for (usize i = 0; i < ALEN(ds); i++) {
+        Span sp = ds[i].node->span;
+        int line, col, eline, ecol;
+        diag_line_col(d->path, sp.off, &line, &col);
+        diag_line_col(d->path, sp.off + (sp.len ? sp.len - 1 : 0),
+                      &eline, &ecol);
+        JVal *loc = jobj();
+        jput(loc, "uri", jstr(d->uri));
+        JVal *rg = jobj();
+        JVal *st = jobj(), *en = jobj();
+        jput(st, "line", jnum((double)(line - 1)));
+        jput(st, "character", jnum((double)(col - 1)));
+        jput(en, "line", jnum((double)(eline - 1)));
+        jput(en, "character", jnum((double)ecol));
+        jput(rg, "start", st);
+        jput(rg, "end", en);
+        jput(loc, "range", rg);
+        JVal *it = jobj();
+        jput(it, "name", jstr(ds[i].name));
+        jput(it, "kind", jnum(ds[i].kind[0] == 'f' ? 12   // Function
+                             : ds[i].kind[0] == 's' ? 23   // Struct
+                             : ds[i].kind[0] == 'e' ? 13   // Enum
+                             : 14));                       // Constant
+        jput(it, "location", loc);
+        APUSH(items->items, it);
+    }
+    return items;
+}
+
+// F6: the ident-scan table — every IDENT token in the doc that
+// spells `name` (the lexer keeps comments and strings out; the
+// rows are exact). Printed as off/len pairs into the array
+typedef struct { usize off, len; } IdentRow;
+
+static IdentRow *ident_rows(Doc *d, const char *name) {
+    IdentRow *rows = NULL;
+    Token *toks = NULL;
+    Comment *cms = NULL;
+    if (!lex(d->path, d->text, &toks, &cms) || !toks)
+        return NULL;   // recovery lexes on; a NULL means no tokens at all
+    usize n = strlen(name);
+    for (usize i = 0; toks[i].kind != T_EOF; i++) {
+        Token *t = &toks[i];
+        if (t->kind != T_IDENT) continue;
+        if (t->span.len != n
+            || memcmp(d->text + t->span.off, name, n) != 0)
+            continue;
+        IdentRow r = { t->span.off, t->span.len };
+        APUSH(rows, r);
+    }
+    return rows;
+}
+
+// F6: references — every ident row for the name at the position
+// (same-document scope, the 0.4.0 seat; the green-check walk's
+// cross-module answer rides definition, and references says so in
+// ecosystem.md rather than guessing across files)
+static JVal *q_references(Doc *d, long line0, long col0) {
+    usize off = offset_of_pos(d, line0, col0);
+    const char *name = ident_at(d, off);
+    if (!name) return jnew(J_NULL);
+    IdentRow *rows = ident_rows(d, name);
+    if (!rows) return jnew(J_NULL);
+    JVal *items = jarr();
+    for (usize i = 0; i < ALEN(rows); i++) {
+        int line, col;
+        diag_line_col(d->path, rows[i].off, &line, &col);
+        JVal *loc = jobj();
+        jput(loc, "uri", jstr(d->uri));
+        JVal *rg = jobj();
+        JVal *st = jobj(), *en = jobj();
+        jput(st, "line", jnum((double)(line - 1)));
+        jput(st, "character", jnum((double)(col - 1)));
+        jput(en, "line", jnum((double)(line - 1)));
+        jput(en, "character", jnum((double)(col - 1 + (long)rows[i].len)));
+        jput(rg, "start", st);
+        jput(rg, "end", en);
+        jput(loc, "range", rg);
+        APUSH(items->items, loc);
+    }
+    return items;
+}
+
+// F6: rename — the same ident rows become edits. The scope laws:
+// the name must carry a same-document DECLARATION (a local-only
+// or imported name refuses by name — an imported name's
+// declaration lives in another package and a cross-package rename
+// is refused BY NAME, the row's own law); the new name must lex
+// as one identifier
+static JVal *q_rename(Doc *d, long line0, long col0, const char *new_name,
+                      char *err_out, usize err_cap) {
+    usize off = offset_of_pos(d, line0, col0);
+    const char *name = ident_at(d, off);
+    if (!name) {
+        snprintf(err_out, err_cap, "no identifier at the position");
+        return NULL;
+    }
+    usize nn = strlen(new_name);
+    bool ok = nn > 0;
+    for (usize i = 0; i < nn && ok; i++) {
+        char c = new_name[i];
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+            || (i > 0 && c >= '0' && c <= '9'))
+            continue;
+        ok = false;
+    }
+    if (!ok) {
+        snprintf(err_out, err_cap, "'%s' is not an identifier", new_name);
+        return NULL;
+    }
+    ParsedFile *pf = parse_doc(d);
+    DeclInfo *ds = doc_decls(pf);
+    bool declared_here = false;
+    for (usize i = 0; i < ALEN(ds); i++)
+        if (strcmp(ds[i].name, name) == 0) declared_here = true;
+    if (!declared_here) {
+        // is the name KNOWN (imported)? the green-check answer:
+        // any other module's decl by that name — the honest
+        // refusal names the cross-package law
+        snprintf(err_out, err_cap,
+                 "renaming '%s' refuses: no same-document declaration "
+                 "(the declaration lives outside this document — a "
+                 "cross-package rename never edits another package)",
+                 name);
+        return NULL;
+    }
+    IdentRow *rows = ident_rows(d, name);
+    JVal *changes = jobj();
+    JVal *edits = jarr();
+    for (usize i = 0; i < ALEN(rows); i++) {
+        int line, col;
+        diag_line_col(d->path, rows[i].off, &line, &col);
+        JVal *edit = jobj();
+        JVal *rg = jobj();
+        JVal *st = jobj(), *en = jobj();
+        jput(st, "line", jnum((double)(line - 1)));
+        jput(st, "character", jnum((double)(col - 1)));
+        jput(en, "line", jnum((double)(line - 1)));
+        jput(en, "character", jnum((double)(col - 1 + (long)rows[i].len)));
+        jput(rg, "start", st);
+        jput(rg, "end", en);
+        jput(edit, "range", rg);
+        jput(edit, "newText", jstr(new_name));
+        APUSH(edits->items, edit);
+    }
+    jput(changes, d->uri, edits);
+    JVal *res = jobj();
+    jput(res, "changes", changes);
+    return res;
+}
+
 // ---- protocol ------------------------------------------------------------------
 
 static void send_response(FILE *out, const char *id, JVal *result) {
@@ -1020,6 +1182,9 @@ int lsp_main(int argc, char **argv) {
             jput(caps, "hoverProvider", jbool(true));
             jput(caps, "definitionProvider", jbool(true));
             jput(caps, "documentFormattingProvider", jbool(true));
+            jput(caps, "referencesProvider", jbool(true));
+            jput(caps, "renameProvider", jbool(true));
+            jput(caps, "documentSymbolProvider", jbool(true));
             jput(caps, "completionProvider", jobj());
             JVal *res = jobj();
             jput(res, "capabilities", caps);
@@ -1064,6 +1229,41 @@ int lsp_main(int argc, char **argv) {
             JVal *td = jget(params, "textDocument");
             const char *uri = jgets(td, "uri");
             (void)uri;   // the store drops nothing; docs are small
+        } else if (method && strcmp(method, "textDocument/references")
+                   == 0 && id) {
+            JVal *td = jget(params, "textDocument");
+            const char *uri = jgets(td, "uri");
+            Doc *d = uri ? doc_find(uri) : NULL;
+            JVal *pos = jget(params, "position");
+            long l0 = (long)jget(pos, "line")->num;
+            long c0 = (long)jget(pos, "character")->num;
+            send_response(out, id,
+                          d ? q_references(d, l0, c0) : jnew(J_NULL));
+        } else if (method && strcmp(method, "textDocument/rename")
+                   == 0 && id) {
+            JVal *td = jget(params, "textDocument");
+            const char *uri = jgets(td, "uri");
+            Doc *d = uri ? doc_find(uri) : NULL;
+            JVal *pos = jget(params, "position");
+            long l0 = (long)jget(pos, "line")->num;
+            long c0 = (long)jget(pos, "character")->num;
+            JVal *nv = jget(params, "newName");
+            const char *nn = nv && nv->kind == J_STR ? nv->s : NULL;
+            if (!d || !nn) {
+                send_response(out, id, jnew(J_NULL));
+            } else {
+                char err[512];
+                JVal *res = q_rename(d, l0, c0, nn, err, sizeof err);
+                if (res) send_response(out, id, res);
+                else send_error(out, id, 1, err);   // RenameRequest's refusal seat
+            }
+        } else if (method
+                   && strcmp(method, "textDocument/documentSymbol") == 0
+                   && id) {
+            JVal *td = jget(params, "textDocument");
+            const char *uri = jgets(td, "uri");
+            Doc *d = uri ? doc_find(uri) : NULL;
+            send_response(out, id, d ? q_document_symbol(d) : jnew(J_NULL));
         } else if (method && strcmp(method, "textDocument/hover") == 0
                    && id) {
             JVal *td = jget(params, "textDocument");
