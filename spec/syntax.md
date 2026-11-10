@@ -759,6 +759,16 @@ paths to one mutable value could diverge after a rebind). Capturing
 a `mut` **handle** binding (struct references, `[]T`, `string`) is
 legal: the copy is the shared view; the object holds the state.
 
+**The rebind law (F3a, 0.4.0)**: an ASSIGNMENT to a captured
+binding inside the closure body is a compile error, both
+compilers one text — the write lands on the closure's copy and
+its visibility is a lie (`s = s + x` compiles nowhere). The
+captured handle IS the shared view: stores THROUGH it
+(`v.push(..)`, `v.set(..)`) land on the one object and stay
+visible — through-handle mutation is the visible path, a rebind
+never is. Return a value, or route the accumulator through a
+handle.
+
 ### 6.5 `?`
 
 `e?` where `e: Option[T]` or `e: Result[T, E]` — propagates absence

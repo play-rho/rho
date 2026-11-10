@@ -118,6 +118,7 @@ pub fn instantiate_with[W: WalkStmt](mut ck: Ck, f: Node, home: Module, names: V
   // own instances (the registry grows before the driver reads it)
   let saved_locals = ck.locals;
   let saved_floor = ck.scope_floor;
+  let saved_cfloor = ck.closure_floor;
   let saved_ret = ck.cur_ret;
   let saved_labels = ck.labels;
   let saved_gps = ck.cur_gps;
@@ -125,6 +126,11 @@ pub fn instantiate_with[W: WalkStmt](mut ck: Ck, f: Node, home: Module, names: V
   let saved_cdecl = ck.cur_decl;
   ck.locals = Vec.default();
   ck.scope_floor = 0;
+  // F3a: the clone re-checks as a PLAIN fn — the closure
+  // boundary dies with the clean scope (the caller's closure
+  // context must not capture the clone's own locals; v.set(0, 9)
+  // inside each's body refused 'self' before this reset)
+  ck.closure_floor = 0;
   ck.labels = Vec.default();
   ck.cur_gps = Vec.default();
   // the body's own names resolve in its HOME as a FALLBACK (boot's
@@ -141,6 +147,7 @@ pub fn instantiate_with[W: WalkStmt](mut ck: Ck, f: Node, home: Module, names: V
   ck.emit_ladder = saved_ladder;
   ck.locals = saved_locals;
   ck.scope_floor = saved_floor;
+  ck.closure_floor = saved_cfloor;
   ck.cur_ret = saved_ret;
   ck.labels = saved_labels;
   ck.cur_gps = saved_gps;

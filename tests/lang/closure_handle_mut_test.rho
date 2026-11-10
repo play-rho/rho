@@ -1,0 +1,27 @@
+// spec: W.0.4.0/F3a — the through-handle mutation seat: a
+// captured mut HANDLE binding is the shared view — stores
+// through it land on the one object (the rebind refuses, the
+// mutation rides)
+// exit: 0
+// out: set 9 2
+// out: pure a b
+use std.collections.Vec;
+fn main() -> i32 {
+  let mut v: Vec[i32] = Vec.default();
+  v.push(1);
+  v.push(2);
+  v.each(fn(x: i32) {
+    v.set(0, 9);
+  });
+  printf("set {} {}\n", v.get(0).get(), v.len());
+  // a PURE body rides unchanged (the capture's read side)
+  let mut w: Vec[string] = Vec.default();
+  w.push("a");
+  w.push("b");
+  printf("pure");
+  w.each(fn(y: string) {
+    printf(" {}", y);
+  });
+  printf("\n");
+  return 0;
+}

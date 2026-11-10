@@ -1405,6 +1405,13 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     let outer_floor = ck.scope_floor;
     let closure_floor = ck.locals.len();
     ck.scope_floor = closure_floor;
+    // F3a: the OUTERMOST closure boundary owns the rebind law —
+    // a nested literal keeps the outermost floor (a binding
+    // captured by ANY enclosing closure never rebinds)
+    let outer_cfloor = ck.closure_floor;
+    if outer_cfloor == 0 || closure_floor < outer_cfloor {
+      ck.closure_floor = closure_floor;
+    }
     let mut ret_t = Ty.Unit;
     match e.ret {
       Option.Some(r) => {
@@ -1503,6 +1510,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
       j = j + 1;
     }
     ck.scope_floor = outer_floor;
+    ck.closure_floor = outer_cfloor;
     return Ty.Fn(ps.items(), make([]Ty, 1, ret_t));
   }
   // un-sliced forms report and poison onward
@@ -1532,6 +1540,16 @@ pub fn assign_check[W: WalkStmt](mut ck: Ck, s: Node, wlk: W) {
         bail(mut ck, "assignment to '" + name + "' requires a mut binding ('let mut')");
       }
       bail(mut ck, "storing through '" + name + "' requires a mut binding ('let mut' or a mut parameter)");
+    }
+    // F3a (§6.4's rebind law): an assignment to a CAPTURED
+    // binding writes the closure's copy — the write's visibility
+    // is a lie (the captured handle is the shared view;
+    // through-handle mutation is the visible path, a rebind
+    // never is). The closure floor names the boundary: a lookup
+    // below it is a capture
+    if idx >= 0 && idx as usize < ck.closure_floor {
+      bail(mut ck, "assignment to the captured binding '" + name + "' writes the closure's copy — mutate through the handle or return a value");
+      return;
     }
     if idx < 0 {
       // a const root is not a local — the mut law above cannot

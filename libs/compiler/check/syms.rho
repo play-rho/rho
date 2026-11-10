@@ -287,6 +287,10 @@ pub struct Ck {
   pub locals: Vec[Local],
   // the innermost scope's floor on the locals stack
   pub scope_floor: usize,
+  // F3a: the OUTERMOST closure boundary's floor (0 = no closure
+  // context) — the rebind law's own seat, distinct from the
+  // general scope floor (match arms reuse that one)
+  pub closure_floor: usize,
   pub err: string,
   // THE SECOND DIAGNOSTIC (session 58): boot's checker prints
   // every refusal its walk meets (the trait_arg_arity shape —
@@ -953,7 +957,7 @@ fn a1_normalize_module(mut ck: Ck, m: Module) {
   }
 }
 pub fn check_graph(g: Graph) -> Result[Ck, string] {
-  let mut ck = Ck { g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map.default(), cur_mod: g.root, tail_offs: Vec.default(), locals: Vec.default(), scope_floor: 0, err: "", err2: "", cur_ret: Ty.Unit, labels: Vec.default(), cur_gps: Vec.default(), alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default(), warns_on: true, in_unsafe: false, road: 0, let_pat: false, cur_blk: Vec.default(), cur_blk_i: 0, oin_frames: Vec.default(), rec: new_ckrec(""), recs: Vec.default(), cur_decl: "", clayouts: Vec.default() };
+  let mut ck = Ck { g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map.default(), cur_mod: g.root, tail_offs: Vec.default(), locals: Vec.default(), scope_floor: 0, closure_floor: 0, err: "", err2: "", cur_ret: Ty.Unit, labels: Vec.default(), cur_gps: Vec.default(), alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default(), warns_on: true, in_unsafe: false, road: 0, let_pat: false, cur_blk: Vec.default(), cur_blk_i: 0, oin_frames: Vec.default(), rec: new_ckrec(""), recs: Vec.default(), cur_decl: "", clayouts: Vec.default() };
   match install_prelude(mut ck) {
     Result.Ok(p) => {
       ck.prelude = p;

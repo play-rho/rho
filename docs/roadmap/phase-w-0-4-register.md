@@ -783,20 +783,26 @@ hold.
       the new fixtures counted (tok 291/291, ast 296/296, typ
       213/213); the boot canary byte-identical; the F3 test
       green through the SELF compiler too.
-- [ ] **F3a (0.4.0) — THE CLOSURE-REBIND SEAT** (registered
-      2026-11-11, F3's own find): a closure body that ASSIGNS a
-      captured binding — `each(fn(x) { s = s + x; })`. The
-      spec's capture law (§6.4: copies; mut-value capture
-      refuses; mut handles are shared views) never lawed the
-      REBIND, and the roads diverge today: boot accepts and is
-      internally inconsistent about the write's visibility
-      (landed in one fixture, dropped in the isolated probe),
-      self refuses at lowering ('assignment finds no binding').
-      THE LAW TO DECIDE: refuse the rebind at CHECK both roads
-      one text (the copy is the truth — through-handle mutation
-      is the visible path, a rebind never is), or seat
-      shared-frame cells. Acceptance: a lang fixture + a diag
-      pin, both compilers one answer.
+- [x] **F3a (0.4.0) — THE CLOSURE-REBIND SEAT** (registered
+      2026-11-11 at F3's find, LANDED WHOLE the same day): the
+      law is REFUSE at check, both roads one text — an assignment
+      to a captured binding writes the closure's copy and its
+      visibility is a lie; the captured handle IS the shared
+      view, stores THROUGH it stay visible. Lawed at syntax.md
+      §6.4 (the rebind law). BOOT: the assignment law walks the
+      marker-2 boundary between the store and the binding's home
+      frame. SELF: a dedicated closure_floor on the checking
+      state (the OUTERMOST closure boundary — the general scope
+      floor is match arms' own seat, deep_nesting re-learned it)
+      reset at the instantiation re-check's clean scope (the
+      clone re-checks as a PLAIN fn — v.set inside each's body
+      once refused 'self'). Witnesses: diag/closure_rebind_test
+      (the refusal, both roads one text) +
+      lang/closure_handle_mut_test (the through-handle store,
+      byte-identical both roads); suites 606/606; selftest
+      2321/0; parity green (tok 294/294, ast 299/299, typ
+      214/214); both canaries byte-identical; battery_front
+      56/56.
 - [x] **F4 (0.4.0) — FOR OVER CONTAINERS + THE ARRAY'S DYNAMIC
       INDEX**: `for x in v` lowers to the index loop over
       `items()` (no iterator machinery — R6's own law), and

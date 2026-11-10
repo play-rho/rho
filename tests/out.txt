@@ -89,6 +89,7 @@ ok   file:tests/diag/clone_mut_self_test.rho
 ok   file:tests/diag/clone_sealed_test.rho
 ok   file:tests/diag/closure_arg_type_test.rho
 ok   file:tests/diag/closure_arity_test.rho
+ok   file:tests/diag/closure_rebind_test.rho
 ok   file:tests/diag/closure_ret_frame_test.rho
 ok   file:tests/diag/closure_want_test.rho
 ok   file:tests/diag/collide_item_import_test.rho
@@ -360,6 +361,7 @@ ok   file:tests/lang/binder_shadow_pop_test.rho
 ok   file:tests/lang/block_comments_test.rho
 ok   file:tests/lang/clone_test.rho
 ok   file:tests/lang/closure_big_tail_test.rho
+ok   file:tests/lang/closure_handle_mut_test.rho
 ok   file:tests/lang/closure_lanes_test.rho
 ok   file:tests/lang/closure_short_test.rho
 ok   file:tests/lang/compound_test.rho
@@ -602,4 +604,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-604/604 passed
+606/606 passed

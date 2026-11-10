@@ -956,6 +956,24 @@ void ck_assign_mut_law(Ck *c, Node *s) {
                      sym_str(root->name));
         return;
     }
+    // F3a (§6.4's rebind law): an assignment to a CAPTURED
+    // binding writes the closure's copy — the write's visibility
+    // is a lie (the captured handle is the shared view; through-
+    // handle mutation is the visible path, a rebind never is).
+    // Every closure boundary (marker 2) between the assignment
+    // and the binding's home frame makes it a capture
+    if (root) {
+        for (Local *l = c->cur->locals; l; l = l->up) {
+            if (l == root) break;
+            if (l->scope_marker == 2) {
+                diag_err(lh->span, "assignment to the captured "
+                         "binding '%s' writes the closure's copy — "
+                         "mutate through the handle or return a "
+                         "value", sym_str(root->name));
+                return;
+            }
+        }
+    }
     // a const root is not a local — the mut law above cannot see
     // it (spec: a const is immutable and folded at compile time;
     // the assignment once fell through unchecked and the emitter

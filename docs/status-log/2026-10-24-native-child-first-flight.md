@@ -1018,3 +1018,19 @@ lang/array_dyn_index_test green BOTH compilers byte-identical
 (exit 101 through both); suites 603/603; selftest 2321/0; parity
 green with the fixtures counted (tok 293/293, ast 298/298, typ
 214/214); both canaries byte-identical; battery_front 56/56.
+
+### Session 148, cut 5 — F3a lands: the closure-rebind law is REFUSE (2026-11-11)
+
+The seam F3 found is lawed: an assignment to a captured binding
+refuses at CHECK, both roads one text — the write lands on the
+closure's copy and its visibility is a lie; the captured handle
+IS the shared view, stores THROUGH it (v.push, v.set) stay
+visible. Lawed at syntax.md §6.4 (the rebind law); boot walks
+the marker-2 boundary; the self carries a dedicated
+closure_floor (the OUTERMOST closure boundary — the general
+scope floor is match arms' own seat, deep_nesting re-learned it;
+reset at the instantiation re-check's clean scope, where v.set
+inside each's body once refused the clone's own 'self').
+Witnesses: the diag pin + the through-handle lang fixture
+byte-identical both roads; suites 606/606; selftest 2321/0;
+parity green; both canaries byte-identical; battery 56/56.
