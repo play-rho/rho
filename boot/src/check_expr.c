@@ -1309,6 +1309,11 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             Ty *t = ck_expr(c, e->u.elems[i], ew);
             if (!ty_is_err(t)) APUSH(elems, t);
         }
+        // B3 (§17): the EMPTY tuple is the unit literal — the
+        // 0-tuple never types as a tuple (§22's tuples are 1+);
+        // it is unit's own value, unbindable (the let law) and
+        // passable to a unit-payload constructor alone
+        if (!ALEN(e->u.elems)) return sem_set(e, ty_unit())->ty;
         return sem_set(e, ty_tuple(elems))->ty;
     }
 

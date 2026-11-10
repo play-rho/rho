@@ -615,13 +615,17 @@ through it.
 **Every block has a value** (`syntax.md` §5): the optional final
 expression is the block's value; without one it is **unit**.
 
-**Unit** is the type of nothing-at-all. It has no name and no
-syntax — it is the return type of every function and closure
-declared without `-> T` ("void" in these documents means unit);
-it cannot be bound, passed, stored, or used as a type argument (a
-`let`, parameter, field, or argument position of unit type is a
-compile error); and it is always discardable — an expression
-statement throws any value away.
+**Unit** is the type of nothing-at-all. Its notation is `()` in
+type position alone (B3, 0.4.0 — main's `Result[(), E]` protocol
+names it, module-system §5); everywhere else it has no name — it
+is the return type of every function and closure declared without
+`-> T` ("void" in these documents means unit). The unit VALUE has
+exactly one literal, `()` (B3 — the argument of a unit-payload
+constructor, `Result.Ok(())`); it cannot be bound, passed,
+stored, or used as a type argument outside the protocol's own
+seat (a `let`, parameter, or field of unit type is a compile
+error); and it is always discardable — an expression statement
+throws any value away.
 
 Values compose:
 

@@ -152,6 +152,8 @@ FrameSlot *fs_active(Em *em, Sym name);   // W.R3: innermost frame-slot binding
 // ---- the string pool (emit.c) -----------------------------------------------------
 
 u32 pool_add(Em *em, const char *bytes, usize len);
+ValType *payload_lanes(Em *em, Ty *t, u32 *n);   // B3: _start's
+                                    // protocol arm sizes its rows
 
 // ---- shared low-level (emit.c) ------------------------------------------------------
 

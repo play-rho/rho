@@ -736,7 +736,6 @@ pub fn from_method(ck: Ck, from: Module, ftarget: Ty, ferr: Ty) -> Option[ImplSy
   }
   return Option.None;
 }
-
 // THE TRAIT-DISPATCH CONSULT'S SHARED SEAT: candidates for a
 // VALUE call from an impl (plain OR generic) targeting `owner`
 // with a method named `name` of arity `np` (self included),

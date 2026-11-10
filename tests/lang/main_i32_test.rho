@@ -1,0 +1,9 @@
+// spec: module-system §5 (B3) — the i32 main's value is the exit
+// code (the u8 hole's ride-along is gone: the check refuses every
+// other shape, the diag row pins it)
+// exit: 3
+// out: i32 main
+fn main() -> i32 {
+  printf("i32 main\n");
+  return 3;
+}

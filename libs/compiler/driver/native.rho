@@ -36,6 +36,7 @@ use ty;
 use ty.Ty;
 use ty.same;
 use check.Ck;
+use std.text.ends_with;
 use check.lookup_type;
 use irser;
 use irser.rd_new;
@@ -167,6 +168,19 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
               let mut funcs: Vec[IrFunc] = Vec.default();
               // the same lower walks as build_wasm_g (no test
               // wrappers on the native road): every module, the
+              // B3 (module-system §5): the protocol wrapper (the wasm
+              // arm's own law — Ok exits 0; Err prints `error: ` +
+              // the Debug text to stderr and exits 1)
+              match check.main_is_protocol(ck.g.root) {
+                Option.Some(mfn) => {
+                  let wrap = check.mint_main_entry(mfn);
+                  let le6 = lower_into_native(mut funcs, ck, mut ls, es, ck.g.root, wrap, wrap.name);
+                  if le6 != "" {
+                    return Result.Err(le6);
+                  }
+                },
+                Option.None => {},
+              }
               // prelude's plain fns, the generic instances
               for m in ck.g.modules.items() {
                 eprintf("native: lower {} ({} fns)\n", m.path, funcs.len() as i64);
@@ -442,7 +456,19 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
               // INDIRECT-call surface (the bss table), so no Call
               // edge ever names them, but their drop hooks pull
               // user fns
-              let entry = path + ".main";
+              // B3 (module-system §5): the protocol wrapper takes
+              // main's place at the entry when a `Result[(), E]`
+              // main lowered one (the wasm arm's own law)
+              let mut entry = path + ".main";
+              {
+                let mut fi5: usize = 0;
+                while fi5 < funcs.len() {
+                  if ends_with(funcs.get(fi5).get().name, ".$main_entry") {
+                    entry = funcs.get(fi5).get().name;
+                  }
+                  fi5 = fi5 + 1;
+                }
+              };
               let mut ordered: Vec[IrFunc] = Vec.default();
               let mut seen: Vec[string] = Vec.default();
               let mut queue: Vec[string] = Vec.default();

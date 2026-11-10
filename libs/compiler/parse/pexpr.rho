@@ -723,9 +723,12 @@ fn parse_primary(mut p: P) -> Result[Node, string] {
   if k as i32 == TokKind.LP as i32 {
     p.pos = p.pos + 1;
     if p_at(p, TokKind.RP) {
-      // '()' never parses — the unit value has no literal
+      // B3 (§17): the unit value's ONE literal — the empty tuple
+      // (§22's tuple literal with no elements is unit; it cannot
+      // be bound, only passed to a unit-payload constructor)
+      let n = node(NodeKind.Tuple, p_span(p));
       p.pos = p.pos + 1;
-      return Result.Err("'()' never parses: the unit value has no " + "literal and the unit type is unnameable");
+      return Result.Ok(n);
     }
     let save = p.no_struct_lit;
     p.no_struct_lit = false;

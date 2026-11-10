@@ -510,11 +510,13 @@ static Node *parse_primary(P *p) {
     case T_LP: {
         p->pos++;
         if (p_at(p, T_RP)) {
-            // `()` never parses — the unit value has no literal
-            p_err(p, "'()' never parses: the unit value has no "
-                 "literal and the unit type is unnameable");
+            // B3 (§17): the unit value's ONE literal — the empty
+            // tuple (§22's tuple literal with no elements is unit;
+            // it cannot be bound, only passed to a unit-payload
+            // constructor, Result.Ok(()))
+            Node *n = p_new(p, ND_TUPLE);
             p->pos++;
-            return NULL;
+            return n;
         }
         bool save = p->no_struct_lit;
         p->no_struct_lit = false;

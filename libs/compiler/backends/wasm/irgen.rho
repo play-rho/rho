@@ -529,7 +529,21 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
       g.m.elems.push(WElem { offset: 0, funcs: seg2 });
     }
   }
-  // export the root main as "main" (the runner's entry name)
+  // export the root main as "main" (the runner's entry name);
+  // B3 (module-system §5): a protocol main lowers a $main_entry
+  // wrapper — _start calls IT in main's place (an i32-returning
+  // fn: 0 on Ok, the stderr line + 1 on Err)
+  let mut entry_idx2 = -1;
+  for f in funcs.items() {
+    if ends_with(f.name, ".$main_entry") {
+      match g.fidx.get(f.name) {
+        Option.Some(i) => {
+          entry_idx2 = i;
+        },
+        Option.None => {},
+      }
+    }
+  }
   let mut main_idx2 = -1;
   let mut main_void = true;
   let mut main_bad = false;
@@ -562,7 +576,9 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   // here; the interpreter keeps calling "main" by name.
   {
     let mut sc: Vec[WInstr] = Vec.default();
-    if main_idx2 >= 0 {
+    if entry_idx2 >= 0 {
+      sc.push(instr(WOp.Call, entry_idx2 as u64));
+    } else if main_idx2 >= 0 {
       sc.push(instr(WOp.Call, main_idx2 as u64));
       if main_void {
         sc.push(instr(WOp.I32Const, 0));

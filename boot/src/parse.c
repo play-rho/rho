@@ -162,14 +162,16 @@ Ty *parse_type(P *p) {
     }
     if (k == T_LP) {
         // W.0.2.3b: a tuple type — two or more types, or exactly
-        // one type with a trailing comma. `()` and `(T)` never
-        // parse (the unit is unnameable; there is no parenthesized
-        // type — write the type alone)
+        // one type with a trailing comma. B3 (module-system §5,
+        // 0.4.0): `()` IS the unit type's notation in type
+        // position — main's `Result[(), E]` protocol names it; in
+        // expression position unit stays unnameable (§17). `(T)`
+        // never parses (there is no parenthesized type — write the
+        // type alone)
         p->pos++;
         if (p_at(p, T_RP)) {
-            p_err(p, "'()' never parses: the unit type is unnameable");
             p->pos++;
-            return NULL;
+            return ty_new(TY_UNIT);
         }
         Ty *first = parse_type(p);
         if (!first) return NULL;

@@ -24,6 +24,7 @@ use parse.NodeKind;
 use parse.Param;
 use parse.Field;
 use std.collections.Vec;
+use modsys.Module;
 // C-2b: the ginst clone's PURE construction, extracted from
 // instantiate_with's build arm (the replay re-mints clones through
 // this same body, skipping the re-check — the record pins it
@@ -408,4 +409,115 @@ pub fn debug_derive_refusal(decl: Node) -> string {
     }
   }
   return "";
+}
+// ---- B3 (module-system §5): the main protocol's wrapper mint ---------------
+//
+// A `Result[(), E]`-returning main gets a synthetic sibling the
+// _start calls in main's place: it matches the returned row — Ok
+// yields 0; Err prints `error: ` + the Debug text to STDERR
+// through the eprintf anchor (the {:?} hole consults E's Debug
+// impl at the lowering's own oracle — the mint precedent's law:
+// the wrapper never checks at check time, it lowers like user
+// code with the whole impl table up) and yields 1. Unit and i32
+// mains need no wrapper (the _start's own two shapes).
+pub fn main_is_protocol(m: Module) -> Option[Node] {
+  if !m.is_root {
+    return Option.None;
+  }
+  for d in m.pf.decls.items() {
+    if d.kind == NodeKind.Fn && d.name == "main" {
+      match d.ret {
+        Option.Some(Ty.App(name, args, _)) => {
+          if name == "Result" && len(args) == 2 {
+            match args[0] {
+              Ty.Unit => {
+                return Option.Some(d);
+              },
+              _ => {},
+            }
+          }
+        },
+        _ => {},
+      }
+    }
+  }
+  return Option.None;
+}
+fn mpe_path(sp: Span, segs: Vec[string]) -> Node {
+  let mut p2 = parse.node(NodeKind.Path, sp);
+  let mut i: usize = 0;
+  while i < segs.len() {
+    p2.segs.push(segs.get(i).get());
+    i = i + 1;
+  }
+  return p2;
+}
+pub fn mint_main_entry(main_fn: Node) -> Node {
+  let sp = main_fn.span;
+  let mut f = parse.node(NodeKind.Fn, sp);
+  f.name = "$main_entry";
+  f.ret = Option.Some(Ty.I32);
+  let mut blk = parse.node(NodeKind.Block, sp);
+  let mut mt = parse.node(NodeKind.Match, sp);
+  // the scrutinee: main()
+  let mut call = parse.node(NodeKind.Call, sp);
+  let mut mp: Vec[string] = Vec.default();
+  mp.push("main");
+  call.callee = Option.Some(mpe_path(sp, mp));
+  mt.scrutinee = Option.Some(call);
+  // Result.Ok(_) => 0
+  let mut a1 = parse.node(NodeKind.Arm, sp);
+  let mut pok = parse.node(NodeKind.PatVariant, sp);
+  let mut ps1: Vec[string] = Vec.default();
+  ps1.push("Result");
+  ps1.push("Ok");
+  pok.segs = ps1;
+  pok.ival = 1;
+  pok.pats.push(parse.node(NodeKind.PatWild, sp));
+  a1.lhs = Option.Some(pok);
+  let mut z = parse.node(NodeKind.Int, sp);
+  z.ival = 0;
+  a1.body = Option.Some(z);
+  mt.arms.push(a1);
+  // Result.Err(e) => { eprintf("error: {:?}\n", e); 1 }
+  let mut a2 = parse.node(NodeKind.Arm, sp);
+  let mut perr = parse.node(NodeKind.PatVariant, sp);
+  let mut ps2: Vec[string] = Vec.default();
+  ps2.push("Result");
+  ps2.push("Err");
+  perr.segs = ps2;
+  perr.ival = 1;
+  let mut eb = parse.node(NodeKind.PatBind, sp);
+  eb.name = "$e";
+  perr.pats.push(eb);
+  a2.lhs = Option.Some(perr);
+  let mut b2 = parse.node(NodeKind.Block, sp);
+  // the print rides the {} hole over the debug METHOD's string
+  // (the {:?} hole's aggregate consult is the wasm lane's own —
+  // the native fmt hole takes scalars and strings, the call is
+  // road-agnostic)
+  let mut epc = parse.node(NodeKind.Call, sp);
+  let mut ep: Vec[string] = Vec.default();
+  ep.push("eprintf");
+  epc.callee = Option.Some(mpe_path(sp, ep));
+  let mut spec = parse.node(NodeKind.Str, sp);
+  spec.sval = "error: {}\n";
+  epc.args.push(spec);
+  let mut dcall = parse.node(NodeKind.Method, sp);
+  let mut ev: Vec[string] = Vec.default();
+  ev.push("$e");
+  dcall.lhs = Option.Some(mpe_path(sp, ev));
+  dcall.name = "debug";
+  epc.args.push(dcall);
+  let mut es2 = parse.node(NodeKind.ExprStmt, sp);
+  es2.expr1 = Option.Some(epc);
+  b2.stmts.push(es2);
+  let mut one = parse.node(NodeKind.Int, sp);
+  one.ival = 1;
+  b2.tail = Option.Some(one);
+  a2.body = Option.Some(b2);
+  mt.arms.push(a2);
+  blk.tail = Option.Some(mt);
+  f.body = Option.Some(blk);
+  return f;
 }

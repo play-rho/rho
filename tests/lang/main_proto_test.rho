@@ -1,0 +1,23 @@
+// spec: module-system §5 (B3, W.0.4.0c) — the Result[(), E] main:
+// Ok exits 0, Err prints `error: ` + the Debug text to stderr and
+// exits 1. This fixture pins the Err road (stdout + exit 1); the
+// stderr text rides the roads comparison (both compilers +
+// wasmtime + native answer it identically).
+// exit: 1
+// out: in main
+// out: DEBUG-CALLED
+struct Boom {
+  msg: string,
+}
+impl Debug for Boom {
+  fn debug(self) -> string {
+    printf("DEBUG-CALLED\n");
+    return "text";
+  }
+}
+impl Error for Boom {
+}
+fn main() -> Result[(), Boom] {
+  printf("in main\n");
+  return Result.Err(Boom { msg: "x" });
+}

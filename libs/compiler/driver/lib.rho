@@ -791,6 +791,20 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                   di2 = di2 + 1;
                 }
               };
+              // B3 (module-system §5): a `Result[(), E]` main gets
+              // the protocol wrapper — _start calls it in main's
+              // place (Ok exits 0; Err prints `error: ` + the
+              // Debug text to stderr and exits 1)
+              match check.main_is_protocol(ck.g.root) {
+                Option.Some(mfn) => {
+                  let wrap = check.mint_main_entry(mfn);
+                  let le6 = lower_into(mut funcs, ck, mut ls, es, ck.g.root, wrap, wrap.name, threads);
+                  if le6 != "" {
+                    return Result.Err(le6);
+                  }
+                },
+                Option.None => {},
+              }
               // the generic instances (H1.20): first-use order; the
               // list can grow while a clone's body lowers (nested
               // instantiations), so the walk is INDEX-BASED — a

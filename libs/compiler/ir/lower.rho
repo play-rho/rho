@@ -1404,7 +1404,6 @@ fn low_variant_ctor(mut lw: Lower, decl: Node, e: ELay, vname: string, args: Vec
 // own channel (row-CONVERTED — the inner and outer rows may lay
 // the payload at different widths), the success payload flows out
 // in the payload's own lanes.
-
 // B1 (§12): a From-crossing type's VALUE lanes — strings park
 // their pair manually (row_lanes_of answers None for the Buf2
 // class — the ? success path's own law, defect 76's shape), and

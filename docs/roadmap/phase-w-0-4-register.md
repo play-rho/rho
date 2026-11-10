@@ -508,11 +508,48 @@ hold.
       returned to the source and the tool's one-truth law holds
       again. Both canaries re-pinned in the same commit (the
       prelude grew). Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
-- [ ] **B3 (0.4.0) — THE main PROTOCOL, LANDED**: W.0.4.0c's
+- [x] **B3 (0.4.0) — THE main PROTOCOL, LANDED**: W.0.4.0c's
       implementation — the three legal shapes check and run, the
       Err line prints, the exit codes agree across the
       interpreter, wasmtime, and every native road. Acceptance:
       the W.0.4.0c fixtures green on all roads. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      LANDED WHOLE. The unit type gained its ONE notation — `()`
+      in type position (the grammar's never-parse law amended in
+      syntax §3/§5 and type-system §17: the empty TUPLE literal
+      `()` is unit's own value, the 0-tuple never types as a
+      tuple, unbindable, passable to a unit-payload constructor
+      alone; both parsers, and payload_lanes answers ZERO lanes
+      for unit so the ctor's zeroed tail pads the row). THE LAW:
+      a check-time walk at the graph's end (impls registered, the
+      E:Error consult needs them) refuses every shape but `()`,
+      `i32`, and `Result[(), E]`-with-E:Error — one text both
+      compilers; the u8 hole that rode the i32 lane closed (the
+      W.0.4.0c probe's own witness row). THE RUNTIME: boot's
+      _start grows the protocol arm (call main, park the row, tag
+      test; Err builds `error: ` + the Debug member's text in a
+      builder, one fd-2 write, exit 1; Ok exits 0 through the
+      ctor's zeroed tail); self MINTS a `$main_entry` wrapper
+      (match main — Ok 0; Err eprintf("error: {}\n", $e.debug())
+      then 1) lowered like user code with the whole impl table up
+      (the mint precedent's law — the wrapper never checks at
+      check time), and EVERY road's entry routes through it:
+      irgen's _start, the native par lane's own entry scan (the
+      driver's non-par twin kept in step), the mac entry stub. THE
+      LANDING'S FINDS, healed here: (1) the native fmt hole takes
+      scalars and strings only — an aggregate `{:?}` on the native
+      road lacks the Debug consult (A8's wasm lane has it); the
+      wrapper prints through the `.debug()` METHOD instead (road-
+      agnostic) and the native-`{:?}`-aggregate gap is REGISTERED
+      as the window's parity sweep's own row; (2) the native road
+      lowers through the PAR lane (par_serial/par_main), not the
+      driver's own walk — the driver's twin is the fallback; both
+      carry the wrapper now (the wasm arm, the serial lane, the
+      flatten-cache lane rides the same lowered pool). Witnesses:
+      three lang fixtures (unit/i32/Result mains — exit 0/3/1,
+      the Err's stdout + the stderr text identical on the
+      interpreter, wasmtime, and the native mac road: `error: `
+      + the Debug text, exit 1) and two diag pins green BOTH
+      compilers; suite 598/598; the parity legs byte-identical.
 
 ## Wave C — the breaking cleanup (one migration commit, no compat layer)
 

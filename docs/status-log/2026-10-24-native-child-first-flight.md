@@ -813,3 +813,32 @@ no-From diag one text both compilers; suite 593/593; tokparity
 285/285, astparity 290/290, typarity 210/210; the determinism
 canary byte-stable (the new traits emit nothing unconsulted);
 INC_VTAG re-keyed.
+
+### Session 147, cut 3 — B3 lands: the main protocol (2026-11-11)
+
+The W.0.4.0c law becomes real on every road. The unit type gains
+its ONE notation — `()` in type position, the empty tuple literal
+as unit's own value (syntax §3/§5 and type-system §17 amended;
+both parsers; payload_lanes answers zero lanes so the ctor's
+zeroed tail pads the row). The check-time law refuses every main
+shape but `()`, `i32`, and `Result[(), E]` with E: Error — one
+text both compilers, the u8 hole closed. The runtime: boot's
+_start grows the protocol arm (the Err builds `error: ` + the
+Debug text in a builder, one fd-2 write, exit 1); self MINTS a
+`$main_entry` wrapper lowered like user code with the whole impl
+table up, and every road's entry routes through it (irgen's
+_start, the native par lane's entry scan, the mac entry stub).
+
+The finds on the way: the native fmt hole takes scalars and
+strings only (an aggregate `{:?}` lacks the Debug consult on the
+native road — A8's wasm lane has it; REGISTERED for the window's
+parity sweep; the wrapper prints through the road-agnostic
+`.debug()` method instead); and the native road lowers through
+the PAR lane, not the driver's own walk — the driver's twin is
+the fallback, both carry the wrapper now.
+
+Witnesses: main_proto/main_unit/main_i32 green on the
+interpreter, wasmtime, and the native mac road (exit 1/0/3, the
+Err's stderr identical everywhere); two diag pins green both
+compilers; suite 598/598; the parity legs byte-identical; INC_VTAG
+re-keyed.

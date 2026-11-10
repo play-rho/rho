@@ -194,10 +194,11 @@ types   := type (',' type)* ','?
 - **Tuple types** `(A, B)` (W.0.2.3b, 0.2.x additive) are inline
   positional aggregates — two or more types separated by commas, or
   exactly one type followed by a trailing comma for the 1-tuple
-  `(T,)`. `()` never parses (the unit type is unnameable) and
-  `(T)` without a comma never parses (there is no parenthesized
-  type — write the type alone). `type-system.md` §22 carries the
-  laws.
+  `(T,)`. `()` IS the unit type's notation in type position (B3,
+  0.4.0 — main's `Result[(), E]` protocol names it, module-system
+  §5) and `(T)` without a comma never parses (there is no
+  parenthesized type — write the type alone). `type-system.md`
+  §§17/22 carry the laws.
 - **Array types** `[T; N]` (W.0.2.3c, 0.2.x additive) are
   fixed-arity inline aggregates — the element type, a semicolon,
   and a comptime integer literal arity. `[` therefore opens THREE
@@ -652,8 +653,10 @@ is no truthiness.
 - parenthesized `(e)`; **tuple literals** `(e1, e2, …)` and the
   1-tuple `(e,)` (W.0.2.3b): two or more comma-separated
   expressions, or exactly one expression followed by a trailing
-  comma. `()` never parses (the unit value has no literal) and
-  `(e)` without a comma is the ordinary parenthesized expression
+  comma. `()` is the unit value's one literal (B3, 0.4.0 — the
+  argument of a unit-payload constructor, `Result.Ok(())`; it
+  cannot be bound, §17) and `(e)` without a comma is the
+  ordinary parenthesized expression
 - **struct literals** `Pt { x: 1, y: 2 }`, with optional explicit
   generics (`Pair[i32, i64] { … }`). The literal's type is the
   struct type — a fresh reference to a new object. Fields of

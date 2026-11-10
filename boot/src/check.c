@@ -1633,6 +1633,44 @@ static void scan_decls_float(ModGraph *g);
 // default carrier — declared locally to avoid emit.h's collisions)
 extern bool g_emit_threads;
 
+// B3 (module-system §5): main's three legal shapes — `()` (exit
+// 0), `i32` (the exit code), or `Result[(), E]` with `E: Error`
+// (an Err prints `error: ` + the Debug text to stderr and exits
+// 1). Every other return type refuses, one text both compilers;
+// the u8 hole that rode the i32 lane closes here.
+static void check_main_protocol(Ck *c, ModGraph *g) {
+    for (usize i = 0; i < ALEN(g->modules); i++) {
+        Module *m = g->modules[i];
+        if (!m->is_root) continue;
+        for (usize d = 0; d < ALEN(m->pf->decls); d++) {
+            Node *fn = m->pf->decls[d];
+            if (fn->kind != ND_FN || !sym_eq(fn->u.fn.name, intern("main")))
+                continue;
+            Ty *rt = fn->u.fn.ret;
+            if (!rt || rt->kind == TY_UNIT) continue;   // `()`
+            if (rt->kind == TY_I32) continue;
+            if (rt->kind == TY_APP
+                && strcmp(sym_str(rt->u.app.name), "Result") == 0
+                && ALEN(rt->u.app.args) == 2
+                && rt->u.app.args[0]->kind == TY_UNIT) {
+                TypeSym *es = map_get(c->pre->types, "Error");
+                if (es && ck_satisfies(c, es->decl, rt->u.app.args[1], m))
+                    continue;
+                diag_err(fn->span, "main's error type '%s' does not "
+                         "satisfy Error (module-system §5: the Result "
+                         "protocol demands E: Error)",
+                         ty_fmt(rt->u.app.args[1]));
+                c->ok = false;
+                continue;
+            }
+            diag_err(fn->span, "main returns '%s' — the protocol is "
+                     "`()`, `i32`, or `Result[(), E: Error]` "
+                     "(module-system §5)", ty_fmt(rt));
+            c->ok = false;
+        }
+    }
+}
+
 bool check_graph_set(ModGraph *g, const char **names, const char **values,
                      usize nsets) {
     g_saw_float = false;   // W.R4: per-compile reset (the driver's
@@ -1726,6 +1764,11 @@ bool check_graph_set(ModGraph *g, const char **names, const char **values,
         check_impl_bodies(ck, pass_mods[i]);
     for (usize i = 0; i < npass; i++)
         check_module_bodies(ck, pass_mods[i]);
+
+    // B3 (module-system §5): main's return protocol — the walk runs
+    // LAST, when every impl the root can see is registered (the
+    // Error consult needs the whole graph's impl table)
+    check_main_protocol(ck, g);
 
     scan_decls_float(g);   // W.R4: the decl-surface half
     return ck->ok && diag_errors() == 0;

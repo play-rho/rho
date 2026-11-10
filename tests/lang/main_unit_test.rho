@@ -1,0 +1,6 @@
+// spec: module-system §5 (B3) — the unit main exits 0
+// exit: 0
+// out: unit main
+fn main() {
+  printf("unit main\n");
+}

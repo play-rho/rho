@@ -16,6 +16,8 @@ use ty;
 use ty.same;
 use check.Ck;
 use check.lookup_type;
+use check.main_is_protocol;
+use check.mint_main_entry;
 use driver;
 use driver.lower_into_native;
 use driver.rd_new as rd_new_v;
@@ -181,6 +183,20 @@ pub fn par_serial(mut st: ParSerArgs) -> Result[ParFlattenOut, string] {
           }
         }
       }
+    }
+    // B3 (module-system §5): the protocol wrapper (the wasm
+    // arm's own law — Ok exits 0; Err prints `error: ` + the
+    // Debug text to stderr and exits 1); the SERIAL lane's own
+    // copy (the driver's twin is the non-par fallback)
+    match main_is_protocol(ck.g.root) {
+      Option.Some(mfn) => {
+        let wrap = mint_main_entry(mfn);
+        let le6 = lower_into_native(mut funcs, ck, mut ls, es, ck.g.root, wrap, wrap.name);
+        if le6 != "" {
+          return Result.Err(le6);
+        }
+      },
+      Option.None => {},
     }
     // the same lower walks as build_wasm_g (no test
     // wrappers on the native road): every module, the

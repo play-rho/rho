@@ -83,6 +83,7 @@ use par_flatten.ParFlatArgs;
 use par_rwmac.par_rwmac;
 use par_serial.par_serial;
 use par_serial.ParSerArgs;
+use std.text.ends_with;
 pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Graph, ck: Ck) -> Result[[]u8, string] {
   // THE PROGRESS MARKERS (session 76, the ring's
   // patience question): the capped leg-2 flights die
@@ -887,7 +888,19 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   // edge ever names them, but their drop hooks pull
   // user fns
   eprintf("native: reach ({} fns)\n", funcs.len() as i64);
-  let entry = path + ".main";
+  // B3 (module-system §5): the protocol wrapper takes main's place
+  // at the entry when a `Result[(), E]` main lowered one (the wasm
+  // arm's own law)
+  let mut entry = path + ".main";
+  {
+    let mut fi5: usize = 0;
+    while fi5 < funcs.len() {
+      if ends_with(funcs.get(fi5).get().name, ".$main_entry") {
+        entry = funcs.get(fi5).get().name;
+      }
+      fi5 = fi5 + 1;
+    }
+  };
   let mut ordered: Vec[IrFunc] = Vec.default();
   let mut seen: Map[i32, string] = Map.default();
   let mut queue: Vec[string] = Vec.default();

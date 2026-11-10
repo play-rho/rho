@@ -200,6 +200,8 @@ ok   file:tests/diag/let_infer_tail_after_test.rho
 ok   file:tests/diag/let_infer_tail_prior_test.rho
 ok   file:tests/diag/letelse_diverge_test.rho
 ok   file:tests/diag/letelse_elseif_test.rho
+ok   file:tests/diag/main_proto_err_test.rho
+ok   file:tests/diag/main_proto_u8_test.rho
 ok   file:tests/diag/make_count_type_test.rho
 ok   file:tests/diag/make_neg_unfit_test.rho
 ok   file:tests/diag/match_arm_let_test.rho
@@ -426,6 +428,9 @@ ok   file:tests/lang/lints_test.rho
 ok   file:tests/lang/literals_test.rho
 ok   file:tests/lang/loop_exit_edge_test.rho
 ok   file:tests/lang/loop_exit_test.rho
+ok   file:tests/lang/main_i32_test.rho
+ok   file:tests/lang/main_proto_test.rho
+ok   file:tests/lang/main_unit_test.rho
 ok   file:tests/lang/make_negative_test.rho
 ok   file:tests/lang/make_negative_var_test.rho
 ok   file:tests/lang/marker_test.rho
@@ -591,4 +596,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-593/593 passed
+598/598 passed

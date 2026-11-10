@@ -81,7 +81,7 @@ static Ty *emit_subst(Em *em, Ty *t, Node *decl, Ty *inst) {
 
 // The lanes a payload ty occupies: scalars one lane, pairs two i32s,
 // nested enums their full uniform row (tag included).
-static ValType *payload_lanes(Em *em, Ty *t, u32 *n);
+ValType *payload_lanes(Em *em, Ty *t, u32 *n);
 
 static ELayout *elayout_of(Em *em, Ty *inst, Module *home) {
     Node *decl = enum_decl_of(em, inst);
@@ -181,13 +181,17 @@ static ELayout *elayout_of(Em *em, Ty *inst, Module *home) {
     return E;
 }
 
-static ValType *payload_lanes(Em *em, Ty *t, u32 *n) {
+ValType *payload_lanes(Em *em, Ty *t, u32 *n) {
     ValType *ls = NULL;
     if (!t) {   // an un-annotated param (a self receiver): one i32
         ValType a = VT_I32;
         APUSH(ls, a);
         *n = 1;
         return ls;
+    }
+    if (t->kind == TY_UNIT) {   // B3 (§17): unit rides no lanes
+        *n = 0;
+        return NULL;
     }
     if (ty_is_pair(t)) {
         ValType a = VT_I32, b = VT_I32;
@@ -1306,6 +1310,9 @@ static u32 tuple_elem_lane_off(Em *em, Ty *t, u32 k, u32 *eln) {
 
 void emit_tuple_lit(Em *em, Node *n) {
     Ty *t = sem_of(n) ? sem_of(n)->ty : NULL;
+    // B3 (§17): the EMPTY tuple is the unit literal — unit rides
+    // no lanes, the ctor's payload seat takes nothing
+    if (!ALEN(n->u.elems)) return;
     if (!t || t->kind != TY_TUPLE) {
         em->bad = true;
         return;

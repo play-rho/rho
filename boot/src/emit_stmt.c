@@ -1502,14 +1502,124 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         em.cur_mod = g->root;
         em.slots = map_new();
         if (main_idx != UINT32_MAX) {
-            bool exits = main_fn->u.fn.ret
-                         && main_fn->u.fn.ret->kind != TY_UNIT;
-            if (exits && lane_of(main_fn->u.fn.ret) != VT_I32) {
-                diag_err(main_fn->span, "emit: main returns a non-i32");
-                em.bad = true;
+            Ty *rt = main_fn->u.fn.ret;
+            bool exits = rt && rt->kind != TY_UNIT;
+            // B3 (module-system §5): the `Result[(), E]` protocol —
+            // Ok exits 0; Err prints `error: ` + the Debug text to
+            // stderr and exits 1 (the checker guarantees E: Error,
+            // so a Debug member is visible from the root)
+            bool proto = exits && rt->kind == TY_APP
+                         && strcmp(sym_str(rt->u.app.name), "Result") == 0
+                         && ALEN(rt->u.app.args) == 2
+                         && rt->u.app.args[0]->kind == TY_UNIT;
+            if (proto) {
+                Node *dbg = ck_impl_method(g_ck, "Debug",
+                                           rt->u.app.args[1], g->root,
+                                           "debug");
+                void *didx = dbg ? map_get(em.fn_idx, ptr_key(dbg))
+                                 : NULL;
+                if (!didx) {
+                    diag_err(main_fn->span, "emit: main's error type "
+                             "'%s' has no emitted Debug member",
+                             ty_fmt(rt->u.app.args[1]));
+                    em.bad = true;
+                }
+                u32 err_idx = 0;
+                TypeSym *ts = ck_lookup_type(g_ck, g->root,
+                                             intern("Result"));
+                if (ts && ts->decl->kind == ND_ENUM) {
+                    for (usize vi = 0;
+                         vi < ALEN(ts->decl->u.enum_.variants); vi++)
+                        if (sym_eq(ts->decl->u.enum_.variants[vi].name,
+                                   intern("Err")))
+                            err_idx = (u32)vi;
+                }
+                u32 rn = 0;
+                (void)enum_lanes(&em, rt, &rn);
+                if (!rn) em.bad = true;
+                if (!em.bad) {
+                    e(&em, OP_CALL, main_idx);
+                    u32 rb = new_slots_for(&em, rt);
+                    for (u32 k = rn; k > 0; k--)
+                        e(&em, OP_LOCAL_SET, rb + k - 1);
+                    e(&em, OP_LOCAL_GET, rb);
+                    e(&em, OP_I32_CONST, err_idx);
+                    e(&em, OP_I32_EQ, 0);
+                    ebtv(&em, OP_IF);
+                    frame_open(&em, 0, SYM_NONE);
+                    // sb = buf_alloc(0, 64)
+                    e(&em, OP_I32_CONST, 0);
+                    e(&em, OP_I32_CONST, 64);
+                    e(&em, OP_CALL, k_ids.buf_alloc);
+                    u32 sb = new_slot(&em, ty_new(TY_I32));
+                    e(&em, OP_LOCAL_SET, sb);
+                    // sb_cat(sb, "error: ")
+                    u32 lead = pool_add(&em, "error: ", 7);
+                    e(&em, OP_LOCAL_GET, sb);
+                    e(&em, OP_I32_CONST, em.pool_base + lead);
+                    e(&em, OP_I32_CONST, 7);
+                    e(&em, OP_CALL, k_ids.sb_cat);
+                    e(&em, OP_DROP, 0);
+                    // sb_cat(sb, debug(the Err payload))
+                    u32 en = 0;
+                    (void)payload_lanes(&em, rt->u.app.args[1], &en);
+                    e(&em, OP_LOCAL_GET, sb);
+                    for (u32 k = 0; k < en; k++)
+                        e(&em, OP_LOCAL_GET, rb + 1 + k);
+                    e(&em, OP_CALL, (u32)(uintptr_t)didx);
+                    e(&em, OP_CALL, k_ids.sb_cat);
+                    e(&em, OP_DROP, 0);
+                    // sb_cat(sb, "\n")
+                    u32 nl = pool_add(&em, "\n", 1);
+                    e(&em, OP_LOCAL_GET, sb);
+                    e(&em, OP_I32_CONST, em.pool_base + nl);
+                    e(&em, OP_I32_CONST, 1);
+                    e(&em, OP_CALL, k_ids.sb_cat);
+                    e(&em, OP_DROP, 0);
+                    // one write to fd 2, then the builder dies
+                    e(&em, OP_LOCAL_GET, sb);
+                    e(&em, OP_LOCAL_GET, sb);
+                    e(&em, OP_I32_CONST, 8);
+                    e(&em, OP_I32_SUB, 0);
+                    e(&em, OP_I32_LOAD, 0);
+                    // the fd_write pair (emit.c's own shape)
+                    u32 l_len = new_slot(&em, ty_new(TY_I32));
+                    u32 l_ptr = new_slot(&em, ty_new(TY_I32));
+                    e(&em, OP_LOCAL_SET, l_len);
+                    e(&em, OP_LOCAL_SET, l_ptr);
+                    e(&em, OP_I32_CONST, 1808);
+                    e(&em, OP_LOCAL_GET, l_ptr);
+                    e(&em, OP_I32_STORE, 0);
+                    e(&em, OP_I32_CONST, 1812);
+                    e(&em, OP_LOCAL_GET, l_len);
+                    e(&em, OP_I32_STORE, 0);
+                    e(&em, OP_I32_CONST, 2);
+                    e(&em, OP_I32_CONST, 1808);
+                    e(&em, OP_I32_CONST, 1);
+                    e(&em, OP_I32_CONST, 1820);
+                    e(&em, OP_CALL, k_ids.fd_write);
+                    e(&em, OP_DROP, 0);
+                    e(&em, OP_LOCAL_GET, sb);
+                    e(&em, OP_CALL, k_ids.srelease);
+                    e(&em, OP_I32_CONST, 1);
+                    e(&em, OP_CALL, k_ids.proc_exit);
+                    e(&em, OP_END, 0);
+                    frame_close(&em);
+                    // Ok: the payload slots are the ctor's zeroed
+                    // tail — nothing to release, exit 0
+                    e(&em, OP_I32_CONST, 0);
+                    e(&em, OP_CALL, k_ids.proc_exit);
+                    e(&em, OP_UNREACHABLE, 0);
+                }
+            } else {
+                if (exits && lane_of(rt) != VT_I32) {
+                    diag_err(main_fn->span, "emit: main returns a "
+                             "non-i32");
+                    em.bad = true;
+                }
+                e(&em, OP_CALL, main_idx);
+                if (!exits) e(&em, OP_I32_CONST, 0);   // unit main: exit 0
             }
-            e(&em, OP_CALL, main_idx);
-            if (!exits) e(&em, OP_I32_CONST, 0);   // unit main: exit 0
         } else {
             e(&em, OP_I32_CONST, 0);
         }

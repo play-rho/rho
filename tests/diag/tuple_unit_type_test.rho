@@ -1,7 +1,8 @@
-// spec: type-system §22 (W.0.2.3b) — '()' never parses: the unit
-// type is unnameable (syntax §3)
-// expect: never parses
+// spec: syntax §3 (B3) — `()` IS the unit type's notation in
+// type position; `(T)` without a comma still never parses (there
+// is no parenthesized type — write the type alone)
+// expect: never groups one type
 fn main() -> i32 {
-  let x: () = 0;
+  let x: (i32) = 0;
   return 0;
 }

@@ -979,6 +979,11 @@ pub fn low_tuple_lit[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], 
     lw.err = "lowering: " + lw.ck.err;
     return Val.I64(0);
   }
+  // B3 (§17): the EMPTY tuple is the unit literal — unit rides no
+  // lanes, the ctor's payload seat takes nothing
+  if e.pats.len() == 0 {
+    return Val.I64(0);
+  }
   match t {
     Ty.Tuple(elems) => {
       let mut lanes: Vec[u32] = Vec.default();

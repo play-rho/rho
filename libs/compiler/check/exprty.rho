@@ -802,6 +802,13 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
       elems.push(et);
       i = i + 1;
     }
+    // B3 (§17): the EMPTY tuple is the unit literal — the 0-tuple
+    // never types as a tuple (§22's tuples are 1+); it is unit's
+    // own value, unbindable (the let law) and passable to a
+    // unit-payload constructor alone
+    if e.pats.len() == 0 {
+      return Ty.Unit;
+    }
     return Ty.Tuple(elems.items());
   }
   if k == NodeKind.TupIx {

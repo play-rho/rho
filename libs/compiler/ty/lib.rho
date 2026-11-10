@@ -65,7 +65,9 @@ pub enum Ty {
 pub fn render(t: Ty) -> string {
   match t {
     Ty.Unit => {
-      return "()";
+      // boot's ty_fmt spelling — the dump-parity law (the unit
+      // ret's `()` in the fn row is the dump's own rendering)
+      return "unit";
     },
     Ty.Err => {
       return "<err>";

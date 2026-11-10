@@ -1,0 +1,10 @@
+// spec: module-system §5 (B3) — the Result protocol demands
+// E: Error (the Error impl demands Debug in the same module, A1's
+// supertrait law)
+// expect: does not satisfy Error
+struct NotErr {
+  v: i32,
+}
+fn main() -> Result[(), NotErr] {
+  return Result.Ok(());
+}

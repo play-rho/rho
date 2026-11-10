@@ -441,12 +441,15 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
   }
   if k as i32 == TokKind.LP as i32 {
     // W.0.2.3b: a tuple type — two or more types, or exactly one
-    // with a trailing comma. '()' and '(T)' never parse (the unit
-    // is unnameable; there is no parenthesized type)
+    // with a trailing comma. B3 (module-system §5, 0.4.0): '()' IS
+    // the unit type's notation in type position — main's
+    // 'Result[(), E]' protocol names it; in expression position
+    // unit stays unnameable (§17). '(T)' never parses (there is
+    // no parenthesized type)
     p.pos = p.pos + 1;
     if p_at(p, TokKind.RP) {
       p.pos = p.pos + 1;
-      return Result.Err("'()' never parses: the unit " + "type is unnameable");
+      return Result.Ok(Ty.Unit);
     }
     let first = match parse_type(mut p) {
       Result.Ok(t) => t,

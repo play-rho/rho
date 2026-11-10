@@ -1,6 +1,7 @@
-// spec: type-system §22 (W.0.2.3b) — '()' never parses as an
-// expression either: the unit value has no literal
-// expect: never parses
+// spec: type-system §17 (B3) — the unit value's one literal `()`
+// parses (the empty tuple is unit); it cannot be BOUND (the let
+// law stands)
+// expect: unit cannot be bound
 fn f() {}
 fn main() -> i32 {
   let x = ();

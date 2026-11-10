@@ -947,6 +947,8 @@ use stmtty.arm_body_ty;
 use stmtty.fn_check_g;
 pub use build.build_ginst_clone;
 pub use build.mint_debug_method;
+pub use build.main_is_protocol;
+pub use build.mint_main_entry;
 pub use build.mk_path_1;
 pub use build.mk_int_lit;
 pub use build.mk_bin_1;
@@ -1728,6 +1730,61 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
 pub fn check_all(mut ck: Ck) -> Result[Ck, string] {
   for m in ck.g.modules.items() {
     ck = check_module(mut ck, m);
+  }
+  // B3 (module-system §5): main's return protocol — the walk runs
+  // LAST, when every impl the root can see is registered (boot's
+  // check_main_protocol twin, one text both compilers)
+  for m in ck.g.modules.items() {
+    if !m.is_root {
+      continue;
+    }
+    for d in m.pf.decls.items() {
+      if d.kind != NodeKind.Fn || d.name != "main" {
+        continue;
+      }
+      let rt = match d.ret {
+        Option.None => {
+          Ty.Unit
+        },
+        Option.Some(t) => {
+          t
+        },
+      };
+      let ok_shape = match rt {
+        Ty.Unit => {
+          true
+        },
+        Ty.I32 => {
+          true
+        },
+        Ty.App(name, args, _) => {
+          if name == "Result" && len(args) == 2 {
+            match args[0] {
+              Ty.Unit => {
+                // E: Error (the whole graph's impl table is up)
+                if impls.satisfies(ck, m, args[1], "Error") {
+                  true
+                } else {
+                  bail(mut ck, "main's error type '" + render(args[1]) + "' does not satisfy Error (module-system §5: the Result protocol demands E: Error)");
+                  false
+                }
+              },
+              _ => {
+                false
+              },
+            }
+          } else {
+            false
+          }
+        },
+        _ => {
+          false
+        },
+      };
+      if !ok_shape {
+        bail(mut ck, "main returns '" + render(rt) + "' — the protocol is `()`, `i32`, or `Result[(), E: Error]` (module-system §5)");
+      }
+    }
   }
   if ck.err != "" {
     // session 58: boot prints every refusal the walk met — the

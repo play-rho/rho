@@ -1,0 +1,6 @@
+// spec: module-system §5 (B3, W.0.4.0c) — the u8 hole closes: main
+// returns exactly `()`, `i32`, or `Result[(), E: Error]`
+// expect: main returns 'u8'
+fn main() -> u8 {
+  return 7;
+}
