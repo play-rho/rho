@@ -19,7 +19,7 @@ fn main() -> i32 {
   let mut q = Cell { n: 11, t: Tail.Stop };
   p.t = Tail.Chain(q);
   q.t = Tail.Chain(p);
-  let mut m: Map[i64, Cell] = Map.default();
+  let mut m: Map[Cell, i64] = Map.default();
   m.put(p, 1);
   return 0;
 }

@@ -1,8 +1,8 @@
 // std.json — encoder + decoder over std.collections (S1.4).
 //
 // The value enum is recursive: Arr rides []Json, Obj rides
-// Map[Json, string] (the VALUE-first parameter order — V=Json,
-// K=string). Encoding is deterministic: object members emit in
+// Map[string, Json] (the KEY-first parameter order — K=string,
+// V=Json, C1's own seat). Encoding is deterministic: object members emit in
 // the map's physical slot order (std.collections' documented
 // iteration law). The decoder is a recursive-descent walk over a
 // mutable cursor; parse returns None on any malformed input with
@@ -22,7 +22,7 @@ pub enum Json {
   Num(f64),
   Str(string),
   Arr([]Json),
-  Obj(Map[Json, string]),
+  Obj(Map[string, Json]),
 }
 // the encoder writes into a ByteBuf (0.2.2): every append
 // amortizes — the string-concat predecessor copied the whole
@@ -497,7 +497,7 @@ fn Parser.value(mut self) -> Option[Json] {
   }
   if self.peek() == 123 {
     self.at = self.at + 1;
-    let mut m: Map[Json, string] = Map.default();
+    let mut m: Map[string, Json] = Map.default();
     self.ws();
     if self.peek() == 125 {
       self.at = self.at + 1;

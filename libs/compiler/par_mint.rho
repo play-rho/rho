@@ -763,7 +763,7 @@ pub fn inc_anchored_paths(r: IncRow, coarse: u64, mut out: Vec[string]) -> Vec[s
 // minus new, deduped, order-stable — the battery's zero-I/O
 // row walks exactly this list)
 pub fn inc_sweep_plan(old_rows: Vec[IncRow], old_coarse: u64, new_rows: Vec[IncRow], new_coarse: u64) -> Vec[string] {
-  let mut live: Map[i32, string] = Map.default();
+  let mut live: Map[string, i32] = Map.default();
   {
     let mut ri: usize = 0;
     while ri < new_rows.len() {
@@ -777,7 +777,7 @@ pub fn inc_sweep_plan(old_rows: Vec[IncRow], old_coarse: u64, new_rows: Vec[IncR
       ri = ri + 1;
     }
   };
-  let mut seen: Map[i32, string] = Map.default();
+  let mut seen: Map[string, i32] = Map.default();
   let mut out: Vec[string] = Vec.default();
   let mut ri2: usize = 0;
   while ri2 < old_rows.len() {
@@ -917,7 +917,7 @@ pub fn inc_asm_paths(r: IncRow, ndig2: u64, mut out: Vec[string]) -> Vec[string]
 // namespace law rides free (any nd change re-keys every path,
 // the edit's own semantics, not a special case)
 pub fn inc_asm_sweep_plan(old_rows: Vec[IncRow], old_nd: u64, new_rows: Vec[IncRow], new_nd: u64) -> Vec[string] {
-  let mut live: Map[i32, string] = Map.default();
+  let mut live: Map[string, i32] = Map.default();
   {
     let mut ri: usize = 0;
     while ri < new_rows.len() {
@@ -931,7 +931,7 @@ pub fn inc_asm_sweep_plan(old_rows: Vec[IncRow], old_nd: u64, new_rows: Vec[IncR
       ri = ri + 1;
     }
   };
-  let mut seen: Map[i32, string] = Map.default();
+  let mut seen: Map[string, i32] = Map.default();
   let mut out: Vec[string] = Vec.default();
   let mut ri2: usize = 0;
   while ri2 < old_rows.len() {

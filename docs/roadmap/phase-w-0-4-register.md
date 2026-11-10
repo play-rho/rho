@@ -565,7 +565,7 @@ hold.
 
 ## Wave C — the breaking cleanup (one migration commit, no compat layer)
 
-- [ ] **C1 (0.4.0) — THE Map REORDER + THE WHOLE-TREE MIGRATION**:
+- [x] **C1 (0.4.0) — THE Map REORDER + THE WHOLE-TREE MIGRATION**:
       W.0.4.0b's move itself, under A1's grammar, with `Map`'s
       Eq/Hash/Show/Debug/Clone impls landing in the same commit
       (the never-comparable-slot refusal text that today
@@ -573,6 +573,29 @@ hold.
       suggestion that compiles). Acceptance: the tree-wide grep;
       std suite whole; corpus green both compilers; canary
       re-pinned once, here. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      LANDED WHOLE (2026-11-11): the declaration is
+      `struct Map[K: Eq, Hash, V]` and the whole tree carries one
+      spelling — compiler, std, tests, fixtures (the parity zoo's
+      own decls_types rides the new form), the value-first shape
+      lives only in the status log and the phase-s landed
+      records' own dated annotations. THE IMPL FAMILY, landed
+      with it: Eq by CONTENT (every live entry looked up across,
+      count first), Hash COMMUTATIVE over per-entry words (XOR —
+      the Eq/Hash contract: equal tables hash equal whatever
+      history built them; the review's own find, RED-proven: a
+      slot-order chain hashed the same 40 entries apart when one
+      table grew to capacity and the other reserved, and the
+      Map-as-key seat — a Map keying another Map, equal keys
+      landing one seat — rides the fix), Show/Debug in slot
+      order `{k: v, ..}`, Clone entrywise. Witnesses: std suite
+      42/42 + the tree's suites 599/599 (map_traits_test pins
+      eq/hash/show/debug/clone + the history row, the capacity
+      row, the as-key row); the migrated native pins run their
+      goldens (55/57/65/66/67); parity legs green (tok 289/289,
+      ast 294/294, typ 213/213); selftest 2321; the self canary
+      BYTE-IDENTICAL without a re-pin (seed.rho holds no Map —
+      the migration is emission-neutral for the canary; the
+      register's re-pin clause self-discharges).
 - [x] **C2 (0.4.0) — THE ITERATOR OLD-FORM ZEROING**: §30 reshaped
       the trait on associated types; every pre-§30 `Iterator[T]`
       spelling, impl, adapter, and for-in lowering path is gone

@@ -112,7 +112,7 @@ fn main() -> i32 {
   }
   // part 2: an Arr-typed value stored into an Option[Json] cell (a
   // Map value slot) reads back exact — borrows, not owners
-  let mut m: Map[Json, string] = Map.default();
+  let mut m: Map[string, Json] = Map.default();
   m.put("a", Json.Num(1.0));
   let mut buf = make([]Json, 2, Json.Null);
   buf[0] = Json.Num(2.0);

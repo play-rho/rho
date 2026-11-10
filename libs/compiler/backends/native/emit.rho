@@ -57,7 +57,7 @@ pub struct Asm {
   // O(N^2) RC traffic across finish_branches on label-rich images
   // (the self-build's own profile). FIRST-match semantics are
   // preserved by the has-guard (a re-put never overwrites)
-  lmap: Map[i32, string],
+  lmap: Map[string, i32],
 }
 // one emitted line region: the byte offset where the statement's
 // insts start and its 1-based source line

@@ -5,7 +5,7 @@ struct S {
   c: weak[Pt],
   d: fn(u8),
   e: fn(i32) -> string,
-  f: Map[i32, string],
+  f: Map[string, i32],
   g: Self,
   h: []Option[f64],
   i: Option[Option[bool]],

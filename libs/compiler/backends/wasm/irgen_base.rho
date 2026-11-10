@@ -42,7 +42,7 @@ pub struct Gen {
   ids: KIds,
   drop_hooks: Vec[DropHook],
   // fn-name → func index (kernel fns are born registered)
-  fidx: Map[i32, string],
+  fidx: Map[string, i32],
   // the fn under generation
   f: IrFunc,
   code: Vec[WInstr],
@@ -57,22 +57,22 @@ pub struct Gen {
   // pool_by_key law — without it the self-built compiler pools
   // ~590KB where boot's deduped pool needs ~20KB, and every
   // duplicate literal walks defect 78's relocated heap)
-  pool_of: Map[i32, string],
+  pool_of: Map[string, i32],
   // fn-value name -> trampoline table slot (assigned by the
   // module pre-scan, in first-seen order)
-  fnslots: Map[i32, string],
+  fnslots: Map[string, i32],
   // fn-name -> result count (the IR's own ret shape — read at
   // CALL SITES whose callee emits LATER; the module's WFunc list
   // is still incomplete there, so the count cannot come from it)
-  nres_of: Map[i32, string],
+  nres_of: Map[string, i32],
   // fn-name -> the fn's param SLOT lanes (scalar = one; rows one
   // per slot) — the forward-callee lane fallback reads it when
   // the callee's WFunc is not materialized yet (generic clones
   // lower after their callers)
-  planes_of: Map[Vec[ValT], string],
+  planes_of: Map[string, Vec[ValT]],
   // static key -> first global index (H1.20 slice 6; a string
   // static spans two)
-  gidx: Map[i32, string],
+  gidx: Map[string, i32],
   err: string,
   // the eq-step table id base (H1.20 slice 5): ids continue the
   // walker region — assigned in gen_module_g when the step
@@ -168,7 +168,7 @@ pub fn emit_wrap(mut g: Gen, t: IrTy) {
 pub fn reg(mut g: Gen, name: string, idx: i32) {
   g.fidx.put(name, idx);
 }
-pub fn new_fnslots() -> Map[i32, string] {
+pub fn new_fnslots() -> Map[string, i32] {
   return Map.default();
 }
 // find the IrFunc a fn-value name references
@@ -180,7 +180,7 @@ pub fn fn_target(funcs: Vec[IrFunc], name: string) -> Option[IrFunc] {
   }
   return Option.None;
 }
-pub fn new_iidx() -> Map[i32, string] {
+pub fn new_iidx() -> Map[string, i32] {
   return Map.default();
 }
 pub fn ends_with(s: string, suf: string) -> bool {

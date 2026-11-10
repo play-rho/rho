@@ -16,7 +16,7 @@ struct Key {
 }
 use std.collections.Map;
 fn main() -> i32 {
-  let mut m: Map[i64, Key] = Map.default();
+  let mut m: Map[Key, i64] = Map.default();
   m.put(Key { o: Outer.O2(1), n: 1 }, 1);
   return 0;
 }

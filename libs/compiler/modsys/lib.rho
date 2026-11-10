@@ -39,9 +39,9 @@ pub struct Module {
   pub pf: ParsedFile,
   // declared items by name (fns share a name — the dup law binds
   // types and consts)
-  pub items: Map[Node, string],
-  pub imports: Map[Binding, string],
-  pub reexports: Map[Binding, string],
+  pub items: Map[string, Node],
+  pub imports: Map[string, Binding],
+  pub reexports: Map[string, Binding],
   // closure(M) = {M} plus every transitively imported module
   pub closure: Vec[Module],
 }
@@ -57,10 +57,10 @@ pub struct Binding {
 pub struct Graph {
   pub root: Module,
   pub modules: Vec[Module],
-  pub by_path: Map[Module, string],
+  pub by_path: Map[string, Module],
   // I-6 cut 2 — the existence-probe cache (readable_g's own seat):
   // a probe's answer is immutable within a build
-  pub probes: Map[bool, string],
+  pub probes: Map[string, bool],
 }
 pub fn item_binding(name: string, it: Node, home: Module) -> Binding {
   return Binding { name, is_module: false, item: Option.Some(it), home: Option.Some(home), m: Option.None };
@@ -254,13 +254,13 @@ pub fn pseudo_module(path: string) -> Module {
 fn blank_file() -> ParsedFile {
   return ParsedFile { decls: Vec.default(), comments: Vec.default() };
 }
-fn new_map_node() -> Map[Node, string] {
+fn new_map_node() -> Map[string, Node] {
   return Map.default();
 }
-fn new_map_binding() -> Map[Binding, string] {
+fn new_map_binding() -> Map[string, Binding] {
   return Map.default();
 }
-fn new_map_module() -> Map[Module, string] {
+fn new_map_module() -> Map[string, Module] {
   return Map.default();
 }
 // ---- module construction ---------------------------------------------------------------

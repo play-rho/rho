@@ -165,7 +165,7 @@ fn r_sig(h: u64, f: Node) -> u64 {
 // ITS items resolve for importers (§2); key-slot order is a pure
 // function of the inserted set (std.collections' open-addressed
 // table over the deterministic string hash)
-fn r_binding_map(h: u64, mp: Map[Binding, string]) -> u64 {
+fn r_binding_map(h: u64, mp: Map[string, Binding]) -> u64 {
   let mut hh = h;
   hh = r_n(hh, mp.len() as u64);
   let ks = mp.keys();
@@ -428,7 +428,7 @@ pub fn setmap_digest(road: i32, threads: bool, setn: Vec[string], setv: Vec[stri
 // as no fold observed it.
 pub fn fold_prefixes(ck: Ck) -> Vec[u64] {
   let mut out: Vec[u64] = Vec.default();
-  let mut seen: Map[bool, string] = Map.default();
+  let mut seen: Map[string, bool] = Map.default();
   let mut h = r_init();
   let mut mi: usize = 0;
   while mi < ck.g.modules.len() {

@@ -434,7 +434,7 @@ pub fn native_mac_print_rewrite_w(funcs: Vec[IrFunc], mut pool: MacPool, mut fnl
 // order exactly as the fused walk assigned it
 pub struct MacPool {
   pub strs: Vec[string],
-  seen: Map[i64, string],
+  seen: Map[string, i64],
   tot: i64,
 }
 pub fn new_mac_pool() -> MacPool {

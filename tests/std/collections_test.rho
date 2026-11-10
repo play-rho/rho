@@ -71,7 +71,7 @@ fn main() -> i32 {
     gi = gi + 1;
   }
   printf("grew={} sum={}\n", grew.len(), sum);
-  let mut m: Map[i32, string] = Map.default();
+  let mut m: Map[string, i32] = Map.default();
   m.put("a", 1);
   printf("m1={}\n", m.get("a").get());
   m.put("b", 2);

@@ -382,8 +382,8 @@ pub fn inc_frag_try(items: Vec[ParItem], coarse: u64, ls: Layouts, es: Vec[ELay]
 pub fn inc_row_key(nkey: string, sdig: u64) -> string {
   return nkey + "|" + inc_hex16(sdig);
 }
-pub fn inc_row_map(rows: Vec[IncRow]) -> Map[i64, string] {
-  let mut m: Map[i64, string] = Map.default();
+pub fn inc_row_map(rows: Vec[IncRow]) -> Map[string, i64] {
+  let mut m: Map[string, i64] = Map.default();
   let mut ri: usize = 0;
   while ri < rows.len() {
     let rw = rows.get(ri).get();
@@ -392,7 +392,7 @@ pub fn inc_row_map(rows: Vec[IncRow]) -> Map[i64, string] {
   }
   return m;
 }
-pub fn inc_probe_item(oi: usize, it: ParItem, rows: Vec[IncRow], rmap: Map[i64, string], coarse: u64, ls: Layouts, es: Vec[ELay], cmap: Vec[CalEnt], mac: i32, warmhit: i32, wbase: u32, sbase: u32, cbase: u32, mut cache: SrcCache, mut out: ParW1Out) -> i64 {
+pub fn inc_probe_item(oi: usize, it: ParItem, rows: Vec[IncRow], rmap: Map[string, i64], coarse: u64, ls: Layouts, es: Vec[ELay], cmap: Vec[CalEnt], mac: i32, warmhit: i32, wbase: u32, sbase: u32, cbase: u32, mut cache: SrcCache, mut out: ParW1Out) -> i64 {
   let nkey = ir_fn_name(it.m, it.d);
   let sdig = inc_src_digest(mut cache, it);
   // the row: name + source digest (the rpath compare below

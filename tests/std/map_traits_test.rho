@@ -1,0 +1,86 @@
+// spec: W.0.4.0b/C1 — Map is key-first (Map[K, V], K: Eq, Hash)
+// and owns its trait family: Eq by CONTENT (lookup both ways),
+// Hash commutative over the per-entry words (the Eq/Hash
+// contract — equal tables hash equal through whatever history
+// built them), Show/Debug rendering `{k: v, ..}` in slot order,
+// Clone copying entrywise
+// exit: 0
+// out: eq true true true
+// out: show {y: 2, x: 1} debug {y: 2, x: 1}
+// out: ne false false
+// out: hist true true
+// out: cap true true
+// out: askey 1 20
+use std.collections.Map;
+fn main() -> i32 {
+  let mut a: Map[string, i32] = Map.default();
+  a.put("x", 1);
+  a.put("y", 2);
+  let mut b: Map[string, i32] = Map.default();
+  b.put("y", 2);
+  b.put("x", 1);
+  let c = a.clone();
+  printf("eq {} {} {}\n", a == b, c == a, a.hash() == b.hash());
+  printf("show {} debug {}\n", a.to_str(), a.debug());
+  let mut d: Map[string, i32] = Map.default();
+  d.put("x", 9);
+  let e: Map[string, i32] = Map.default();
+  printf("ne {} {}\n", a == d, a == e);
+  // the history row: {p: 1, r: 3} built through a tombstone (a
+  // removed middle key) vs built fresh — the layouts differ (the
+  // tombstone byte sits in one table only), Eq still answers
+  // true and the two hashes agree (the contract the commutative
+  // combine owns)
+  let mut h1: Map[string, i32] = Map.default();
+  h1.put("p", 1);
+  h1.put("q", 2);
+  h1.put("r", 3);
+  h1.remove("q");
+  let mut h2: Map[string, i32] = Map.default();
+  h2.put("p", 1);
+  h2.put("r", 3);
+  printf("hist {} {}\n", h1 == h2, h1.hash() == h2.hash());
+  // the capacity row: the SAME 40 entries at two different
+  // capacities (grown through the doubling vs reserved up
+  // front) — the rehash law re-places every live entry, so the
+  // two tables' live slots sit at DIFFERENT positions; Eq
+  // answers true and the hashes agree (a slot-order chain
+  // hashed these apart — the defect this row pins dead)
+  let mut g1: Map[string, i32] = Map.default();
+  let mut i = 0;
+  while i < 40 {
+    g1.put(format("k{}", i), i);
+    i = i + 1;
+  }
+  let mut g2: Map[string, i32] = Map.default();
+  g2.reserve(200);
+  let mut j = 0;
+  while j < 40 {
+    g2.put(format("k{}", j), j);
+    j = j + 1;
+  }
+  printf("cap {} {}\n", g1 == g2, g1.hash() == g2.hash());
+  // the as-key row: a Map as the key of another Map — two equal
+  // keys built in different insertion orders land as ONE key
+  // (the second put updates the first's seat), the lookup by
+  // either answers the newest value
+  let mut k1: Map[string, i32] = Map.default();
+  k1.put("x", 1);
+  k1.put("y", 2);
+  let mut k2: Map[string, i32] = Map.default();
+  k2.put("y", 2);
+  k2.put("x", 1);
+  let mut outer: Map[Map[string, i32], i32] = Map.default();
+  outer.put(k1, 10);
+  outer.put(k2, 20);
+  let seen = outer.get(k2);
+  let mut got = -1;
+  match seen {
+    Option.Some(v) => {
+      got = v;
+    },
+    Option.None => {},
+  }
+  printf("askey {} {}\n", outer.len(), got);
+  return 0;
+}

@@ -36,9 +36,9 @@ pub struct TypeSym {
 pub struct ModSyms {
   // name -> the overload set (free fns and methods together;
   // methods carry their owner on the node)
-  pub fns: Map[Vec[FnSym], string],
-  pub types: Map[TypeSym, string],
-  pub consts: Map[Node, string],
+  pub fns: Map[string, Vec[FnSym]],
+  pub types: Map[string, TypeSym],
+  pub consts: Map[string, Node],
 }
 // one resolved name: what it binds and where it lives
 pub struct Sem {
@@ -280,7 +280,7 @@ pub struct Ck {
   // position; the tree has no node identity)
   pub tail_offs: Vec[u32],
   // per-module symbol tables, keyed by module path
-  pub syms: Map[ModSyms, string],
+  pub syms: Map[string, ModSyms],
   // the checking state (H1.7): the module under check, the scope
   // stack, and the first refusal
   pub cur_mod: Module,
@@ -314,7 +314,7 @@ pub struct Ck {
   // phase keeps the strict import-scoped law
   pub emit_ladder: bool,
   // the folded const values (comptime)
-  pub consts: Map[CVal, string],
+  pub consts: Map[string, CVal],
   // the generic-fn monomorphization registry (H1.20): first-use
   // order is the driver's lowering order; the clones re-checked
   // here carry concrete types for the lowering

@@ -305,7 +305,7 @@ pub fn par_link(mut st: ParLinkArgs) -> Result[[]u8, string] {
         // b-4 — ordered's name seat: ONE build, the
         // FIRST ordinal a name owns (the scan's own
         // first-match law, kept whole by the has gate)
-        let mut nseat: Map[i64, string] = Map.default();
+        let mut nseat: Map[string, i64] = Map.default();
         {
           let mut fiP2: usize = 0;
           while fiP2 < ordered.len() {

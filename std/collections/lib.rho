@@ -1,16 +1,17 @@
-// std.collections — Vec[T] and Map[V, K] (S1.2).
+// std.collections — Vec[T] and Map[K, V] (S1.2).
 //
 // Laws:
 //   * Vec[T] — an owning, growable sequence. Growth doubles until
 //     the buffer reaches 8192 elements, then grows by half again
 //     (the reclaimed-arena economics of the kernel growth tails:
 //     copies stay amortized O(1) while large buffers stop doubling).
-//   * Map[V, K] — an open-addressed hash table (linear probing,
+//   * Map[K, V] — an open-addressed hash table (linear probing,
 //     power-of-two capacity, load factor <= 1/2, tombstoned
-//     removal). NOTE THE PARAMETER ORDER: the value type rides
-//     first, the key second — the 0.1.0 bounds grammar places
-//     unbounded parameters before bounded ones, and the key needs
-//     [K: Eq, Hash]. Write Map[i32, string] for V=i32, K=string.
+//     removal). NOTE THE PARAMETER ORDER: the KEY rides first,
+//     the value second (C1's key-first law; the 0.1.0-era order
+//     put the value first — a bounds-grammar workaround A1
+//     retired), and the key needs [K: Eq, Hash]. Write
+//     Map[string, i32] for K=string, V=i32.
 //   * Iteration order is a documented, deterministic function of
 //     the exact operation sequence: each() walks the physical
 //     slots 0..cap in order (a rehash re-places every live entry
@@ -343,15 +344,15 @@ pub fn filter[T](xs: []T, pred: fn(T) -> bool) -> Vec[T] {
   }
   return out;
 }
-pub struct Map[V, K: Eq, Hash] {
+pub struct Map[K: Eq, Hash, V] {
   keys: []Option[K],
   vals: []Option[V],
   state: []u8,
   count: usize,
 }
-impl[V, K: Eq, Hash] Default for Map[V, K] {
+impl[K: Eq, Hash, V] Default for Map[K, V] {
   fn default() -> Self {
-    return Map[V, K] { keys: [], vals: [], state: [], count: 0 };
+    return Map[K, V] { keys: [], vals: [], state: [], count: 0 };
   }
 }
 pub fn Map.len(self) -> usize {
@@ -500,6 +501,107 @@ pub fn Map.each(self, f: fn(K, V)) {
     if self.state[i] == 1 {
       f(self.keys[i].get(), self.vals[i].get());
     }
+  }
+}
+// ---- Map's own trait family (C1, W.0.4.0b) --------------------------------------------
+//
+// The reorder's own companions: the Eq/Hash/Show/Debug/Clone
+// impls the 0.1.0 bounds grammar could never write (the
+// value-first order was the phase-s workaround for exactly this
+// — two bounded parameters could not share one bracket). Eq is
+// CONTENT equality — every live entry of one side is looked up
+// in the other and the values compared — so two tables that
+// hold the same entries through different operation histories
+// (tombstones, collision order) are equal. Hash therefore
+// combines the per-entry hashes COMMUTATIVELY (each entry folds
+// to one word, the words XOR): the Eq/Hash contract holds —
+// equal tables hash equal — which is what licenses a Map as a
+// key inside another Map. Show and Debug render the entries
+// `{k: v, ..}` in the table's physical slot order (the byte
+// law's own seat); Clone copies the table entrywise (fresh
+// vectors, the entries' refs shared).
+impl[K, V] Eq for Map[K, V] where K: Eq, Hash, V: Eq {
+  fn eq(self, other: Map[K, V]) -> bool {
+    if self.count != other.count {
+      return false;
+    }
+    for i in 0..len(self.state) {
+      if self.state[i] == 1 {
+        let k = self.keys[i].get();
+        match other.get(k) {
+          Option.Some(v2) => {
+            if !(self.vals[i].get() == v2) {
+              return false;
+            }
+          },
+          Option.None => {
+            return false;
+          },
+        }
+      }
+    }
+    return true;
+  }
+}
+impl[K, V] Hash for Map[K, V] where K: Eq, Hash, V: Hash {
+  fn hash(self) -> u64 {
+    // one word per entry, the words combined by XOR: slot order
+    // cannot leak into the result (a slot-order chain made equal
+    // tables hash apart whenever their histories differed — the
+    // Eq/Hash contract, and the Map-as-key seat, rides this)
+    let mut h: u64 = self.count as u64;
+    for i in 0..len(self.state) {
+      if self.state[i] == 1 {
+        let mut eh: u64 = 1099511628211;
+        eh = eh * 1099511628211 + self.keys[i].get().hash();
+        eh = eh * 1099511628211 + self.vals[i].get().hash();
+        h = h ^ eh;
+      }
+    }
+    return h;
+  }
+}
+impl[K, V] Show for Map[K, V] where K: Eq, Hash, K: Show, V: Show {
+  fn to_str(self) -> string {
+    let mut out = "{";
+    let mut first = true;
+    for i in 0..len(self.state) {
+      if self.state[i] == 1 {
+        if !first {
+          out = out + ", ";
+        }
+        first = false;
+        out = out + format("{}", self.keys[i].get()) + ": " + format("{}", self.vals[i].get());
+      }
+    }
+    return out + "}";
+  }
+}
+impl[K, V] Debug for Map[K, V] where K: Eq, Hash, K: Debug, V: Debug {
+  fn debug(self) -> string {
+    let mut out = "{";
+    let mut first = true;
+    for i in 0..len(self.state) {
+      if self.state[i] == 1 {
+        if !first {
+          out = out + ", ";
+        }
+        first = false;
+        out = out + format("{:?}", self.keys[i].get()) + ": " + format("{:?}", self.vals[i].get());
+      }
+    }
+    return out + "}";
+  }
+}
+impl[K, V] Clone for Map[K, V] where K: Eq, Hash {
+  fn clone(self) -> Self {
+    let mut out: Map[K, V] = Map.default();
+    for i in 0..len(self.state) {
+      if self.state[i] == 1 {
+        out.put(self.keys[i].get(), self.vals[i].get());
+      }
+    }
+    return out;
   }
 }
 // ---- ByteBuf (0.2.2 slice G) --------------------------------------------

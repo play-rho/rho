@@ -50,7 +50,9 @@ abstraction is 0.2 language work on the self-hosted side.
       IS the Show operator); Map[V, K: Eq, Hash] (VALUE-FIRST
       parameter order: the 0.1.0 bounds grammar places unbounded
       parameters before bounded ones, so `Map[i32, string]` is
-      V=i32, K=string) — open-addressed linear probing, power-of-two
+      V=i32, K=string — the 0.1.0-era order this row landed with;
+      C1's key-first reorder superseded it 2026-11-11, see the
+      W.0.4 register) — open-addressed linear probing, power-of-two
       capacity, load ≤ 1/2, tombstoned removal, slot-order iteration
       (a documented deterministic function of the operation
       sequence); put/get/has/remove/len/each(f: fn(K, V)).
@@ -82,7 +84,10 @@ abstraction is 0.2 language work on the self-hosted side.
 - [x] **S1.4** `std.json`: encoder + decoder over std.collections.
       Part 1 landed 2026-09-30: the recursive `Json` enum (Null,
       Bool, Num, Str, Arr([]Json), Obj(Map[Json, string]) —
-      value-first parameter order), a deterministic encoder
+      value-first parameter order, the 0.1.0-era spelling this
+      row landed with; C1's key-first reorder superseded it
+      2026-11-11 — the enum rides Map[string, Json] today), a
+      deterministic encoder
       (object members in the map's slot order; strings escape
       " \\ \n \t \r and control bytes as \uXXXX), and a
       recursive-descent parser (literals, strings with \/ \b \f

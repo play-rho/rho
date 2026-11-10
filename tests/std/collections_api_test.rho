@@ -143,7 +143,7 @@ fn main() -> i32 {
       printf("none\n");
     },
   }
-  let mut m: Map[string, i32] = Map.default();
+  let mut m: Map[i32, string] = Map.default();
   m.reserve(41);
   printf("map-cap-ok ");
   let mut i = 0;

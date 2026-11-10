@@ -861,3 +861,46 @@ tokparity 288/288, astparity 293/293, typarity 213/213; both
 batteries green (battery_front's canonical-render row re-pinned
 to unit's "unit" spelling — the B3 dump-parity law's own row);
 canary byte-stable; INC_VTAG re-keyed.
+
+### Session 148 — C1 lands whole: the Map reorder + the trait family (2026-11-11)
+
+The session-147 tail was C1 itself uncommitted (26 files + the
+new map_traits_test); the review pass polished it, RED-proved
+one find, and it landed as ONE commit per the register's
+one-migration-commit law.
+
+**THE POLISH SET**: five double-space `Map[X,  Y]` brackets
+normalized (ckcache, ir/passes, native55, collections_test,
+props2_test — the mechanical migration's litter); std/json's
+header still claimed the VALUE-first order for a map now spelled
+key-first; phase-s's landed records (S1.2/S1.4) keep their dated
+history but carry the C1 supersession note; the parity zoo's
+decls_types.rho rides the new spelling with its battery_front
+twin; the trait-family banner sits flush against the preceding
+item (the fmt fixpoint law).
+
+**THE REVIEW'S OWN FIND — the Eq/Hash contract defect, RED-proven**:
+the migration's `impl Hash` chained per-slot hashes in SLOT
+ORDER while `impl Eq` answers by CONTENT (lookup both ways).
+Two tables with the same entries at different capacities (one
+grown through the doubling, one reserved) are `==` yet hashed
+APART — the rehash law re-places every live entry — breaking
+Eq⇒equal-hashes at the Map-as-key seat. THE FIX: per-entry
+hashes fold to one word, the words combine by XOR (contents
+only, order-free, deterministic). RED proof: old chain restored,
+map_traits_test's capacity row prints `cap true false`; with the
+fix `cap true true`. The test grew three rows: history (same
+contents through a tombstone), capacity (the discriminating
+one), as-key (a Map keying a Map — equal keys land ONE seat,
+`outer.len() == 1`, the second put updates).
+
+**THE ACCEPTANCE**: tree-wide grep — the value-first shape lives
+only in the status log and phase-s's dated records; every live
+surface one spelling. Suites 599/598+1; selftest 2321/0; the
+migrated native pins run goldens (55/57/65/66/67); parity green
+(tok 289/289, ast 294/294, typ 213/213). THE CANARY CLAUSE
+SELF-DISCHARGED: the self canary rebuild is BYTE-IDENTICAL —
+seed.rho holds no Map, the migration is emission-neutral for it.
+
+F3 (collections completion) is unblocked next — C1's impls are
+its start row.

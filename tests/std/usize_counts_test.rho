@@ -26,7 +26,7 @@ fn main() -> i32 {
   if len(v.items()) != v.len() {
     return 2;
   }
-  let mut m: Map[i64, string] = Map.default();
+  let mut m: Map[string, i64] = Map.default();
   m.put("a", 1);
   m.put("b", 2);
   m.reserve(33);

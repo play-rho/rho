@@ -9,7 +9,7 @@ use std.collections.Map;
 fn main() -> i32 {
   // string keys: fnv_str + strequal, with a grow past the
   // initial 8-slot table (rehash re-folds every key)
-  let mut ms: Map[i32, string] = Map.default();
+  let mut ms: Map[string, i32] = Map.default();
   ms.put("alpha", 1);
   ms.put("beta", 2);
   ms.put("gamma", 3);
@@ -34,7 +34,7 @@ fn main() -> i32 {
     return 5;
   }
   // i64 keys (fnv_i64), including negatives (LE byte order law)
-  let mut ml: Map[i32, i64] = Map.default();
+  let mut ml: Map[i64, i32] = Map.default();
   ml.put(-1, 10);
   ml.put(255, 20);
   ml.put(4294967296, 30);
@@ -63,7 +63,7 @@ fn main() -> i32 {
     },
   }
   // bool keys (fnv_bool — the one-byte fold)
-  let mut mb: Map[i32, bool] = Map.default();
+  let mut mb: Map[bool, i32] = Map.default();
   mb.put(true, 31);
   mb.put(false, 32);
   match mb.get(true) {
@@ -78,7 +78,7 @@ fn main() -> i32 {
   }
   // f64 keys (fnv_f64): ±0.0 fold to ONE key, a regular value
   // coexists
-  let mut md: Map[i32, f64] = Map.default();
+  let mut md: Map[f64, i32] = Map.default();
   md.put(0.0, 41);
   md.put(-0.0, 42);
   md.put(1.5, 43);
@@ -96,7 +96,7 @@ fn main() -> i32 {
     return 14;
   }
   // f32 keys (fnv_f32 — the 4-byte pattern + the same fold)
-  let mut mf: Map[i32, f32] = Map.default();
+  let mut mf: Map[f32, i32] = Map.default();
   mf.put(0.0, 51);
   mf.put(-0.0, 52);
   match mf.get(0.0) {

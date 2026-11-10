@@ -902,7 +902,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
     }
   };
   let mut ordered: Vec[IrFunc] = Vec.default();
-  let mut seen: Map[i32, string] = Map.default();
+  let mut seen: Map[string, i32] = Map.default();
   let mut queue: Vec[string] = Vec.default();
   queue.push(entry);
   seen.put(entry, 1);
@@ -925,7 +925,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
   // this exact seat — with the fname parallelism as a
   // belt (a row that does not name the fn it sits
   // under is a flatten/order bug, refused loudly)
-  let mut nidx: Map[usize, string] = Map.default();
+  let mut nidx: Map[string, usize] = Map.default();
   let mut edges: Vec[Vec[string]] = Vec.default();
   {
     // the items' fn count (rwcnt's total) and the
@@ -1261,7 +1261,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
       // manifest write lands HERE — the mint's close (a
       // pool-refusing build mints no manifest)
       if park2 > 0 && rw_mrows.len() > 0 {
-        let mut pidx: Map[usize, string] = Map.default();
+        let mut pidx: Map[string, usize] = Map.default();
         {
           let mut pi2: usize = 0;
           while pi2 < ordered.len() {
@@ -1274,7 +1274,7 @@ pub fn par_main(path: string, arch: string, mac: i32, park: i32, inc: i32, g: Gr
             pi2 = pi2 + 1;
           }
         };
-        let mut fidx: Map[usize, string] = Map.default();
+        let mut fidx: Map[string, usize] = Map.default();
         {
           let mut fi9: usize = 0;
           while fi9 < funcs.len() {
