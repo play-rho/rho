@@ -1,0 +1,9 @@
+// spec: syntax §5 (A2) — the if-let head takes '=', not '=='
+// expect: '=' in if-let
+fn g(o: Option[i32]) -> i32 {
+  if let Some(x) == o {
+    return x;
+  }
+  return 0;
+}
+fn main() -> i32 { return g(Option.Some(2)); }

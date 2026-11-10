@@ -1,0 +1,9 @@
+// spec: syntax §5 (A2) — the else arm of a let-else must diverge
+// expect: the else arm of a let-else must diverge
+fn h(o: Option[i32]) -> i32 {
+  let Some(x) = o else {
+    let y = 1;
+  };
+  return x;
+}
+fn main() -> i32 { return h(Option.None); }

@@ -318,6 +318,15 @@ Ty *ck_match(Ck *c, Node *e, Ty *want) {
         if (arm_flow) bt = ty_err();
         sem_of(arm)->ty = bt;
         sem_of(arm)->diverges = sem_of(arm->u.arm.body)->diverges;
+        // A2: a let-else's refuted arm must diverge (§17's law rides
+        // the splice) — falling through is sound (the continuation
+        // lives in the other arm) but the law refuses the shape
+        if (arm->u.arm.let_else
+            && !sem_of(arm->u.arm.body)->diverges) {
+            diag_err(arm->span, "the else arm of a let-else must "
+                     "diverge — return, panic, break, or continue");
+            c->ok = false;
+        }
         c->cur->locals = saved;
     }
     Ty *u = NULL;

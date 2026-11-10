@@ -163,7 +163,7 @@ hold.
       562/562; selftest 2321/0; fmt fixpoint; wasmtime green;
       both canaries byte-stable (trait decls emit nothing); the
       front/ckcache/stmt batteries green.
-- [ ] **A2 (0.4.0) — `if let` / `while let` / `let .. else`**: the
+- [x] **A2 (0.4.0) — `if let` / `while let` / `let .. else`**: the
       refutable-consumption trio, all three in one cut (a later
       `let else` would be a second bite at the same seam).
       Front-end desugar to match / loop+match; no IR, no new
@@ -172,6 +172,27 @@ hold.
       `lang/iflet` (hit/miss/nested, the else-divergence law of
       `let .. else` riding §17's definite-exit), diag pins;
       fmt/dump fixtures both printers byte-identical. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      LANDED WHOLE: if-let desugars to `match e { PAT => a,
+      _ => b }` at parse (absent else = empty block; else-if
+      chains nest); while-let to `loop { match e { PAT => a,
+      _ => break } }` (continue reaches the synthesized loop);
+      let-else SPLICES — the statements after it (and the block's
+      tail) become the matched arm, the else block the refuted
+      arm, the bindings living exactly where the continuation
+      does; a trailing ';' after the else block is consumed (fmt
+      omits it); the miss arm carries the §17 divergence refusal
+      (one text both roads). THE FLIGHT'S OWN FIND, healed in the
+      landing: self's node_diverges had no Match arm — a fn body
+      ending in an all-paths-return match refused on self while
+      boot accepted it (a pre-existing gap the desugar exposed;
+      boot's conservative catch-all rule mirrored). Witnesses:
+      lang/iflet + three diag pins (== refusal, non-diverging
+      else, else-if after let-else); tokparity 278/278,
+      astparity 283/283 (the desugared ASTs byte-identical — the
+      splice matches spans and all), typarity 203/203; suite
+      566/566; selftest 2321/0; fmt fixpoint (fmt answers with
+      the match/loop forms, both roads identical); wasmtime
+      green; both canaries byte-stable.
 - [ ] **A3 (0.4.0) — FOR-HEAD PATTERNS**: `for` takes exactly one
       ident today (§5's own grammar line), so `for (k, v) in
       m.entries()` never parses and Map iteration stays a

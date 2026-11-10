@@ -153,6 +153,7 @@ ok   file:tests/diag/generic_annotation_mismatch_test.rho
 ok   file:tests/diag/generic_slice_bound_test.rho
 ok   file:tests/diag/if_arms_unify_test.rho
 ok   file:tests/diag/if_cond_bool_test.rho
+ok   file:tests/diag/iflet_eq_test.rho
 ok   file:tests/diag/index_bool_test.rho
 ok   file:tests/diag/index_float_string_test.rho
 ok   file:tests/diag/index_neg_unsigned_test.rho
@@ -180,6 +181,8 @@ ok   file:tests/diag/let_infer_nested_prior_test.rho
 ok   file:tests/diag/let_infer_stmt_after_test.rho
 ok   file:tests/diag/let_infer_tail_after_test.rho
 ok   file:tests/diag/let_infer_tail_prior_test.rho
+ok   file:tests/diag/letelse_diverge_test.rho
+ok   file:tests/diag/letelse_elseif_test.rho
 ok   file:tests/diag/make_count_type_test.rho
 ok   file:tests/diag/make_neg_unfit_test.rho
 ok   file:tests/diag/match_arm_let_test.rho
@@ -379,6 +382,7 @@ ok   file:tests/lang/generics_test.rho
 ok   file:tests/lang/have_threads_gate_test.rho
 ok   file:tests/lang/have_threads_shadow_test.rho
 ok   file:tests/lang/if_tail_discard_test.rho
+ok   file:tests/lang/iflet_test.rho
 ok   file:tests/lang/imm_lane_test.rho
 ok   file:tests/lang/index_cast_wrap_inbounds_test.rho
 ok   file:tests/lang/index_cast_wrap_trap_test.rho
@@ -560,4 +564,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-562/562 passed
+566/566 passed

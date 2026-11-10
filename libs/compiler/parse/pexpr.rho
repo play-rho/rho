@@ -5,6 +5,7 @@
 // private: outsiders reach this only through the facade's
 // re-exports (the 2000-line law split, landed with H1.5).
 use lex;
+use std.collections.Vec;
 use lex.TokKind;
 use pexpr_model.NodeKind;
 use pexpr_model.Node;
@@ -1075,6 +1076,59 @@ pub fn parse_block(mut p: P) -> Result[Node, string] {
     },
   }
   p_stamp_end(p, mut n);
+  // A2: the let-else splice — each `let PAT = E else { B }` folds
+  // the statements after it (and the tail) into the matched arm;
+  // processed right-to-left so nested let-elses nest correctly.
+  // When the block carries a tail, the folded match becomes the
+  // new tail (its matched arm holds the old one's value)
+  if n.stmts.len() > 0 {
+    let mut i: usize = n.stmts.len();
+    while i > 0 {
+      i = i - 1;
+      let le = n.stmts.get(i).get();
+      if le.kind as i32 != NodeKind.Let as i32 {
+        continue;
+      }
+      match le.else_blk {
+        Option.Some(_) => {},
+        Option.None => {
+          continue;
+        },
+      }
+      let had_tail = n.tail != Option.None;
+      let mut cont = node(NodeKind.Block, p_span(p));
+      let mut j: usize = i + 1;
+      while j < n.stmts.len() {
+        cont.stmts.push(n.stmts.get(j).get());
+        j = j + 1;
+      }
+      cont.tail = n.tail;
+      let mut m = node(NodeKind.Match, p_span(p));
+      m.scrutinee = le.init;
+      let mut hit = node(NodeKind.Arm, p_span(p));
+      hit.lhs = le.lhs;
+      hit.body = Option.Some(cont);
+      m.arms.push(hit);
+      let mut miss = node(NodeKind.Arm, p_span(p));
+      miss.lhs = Option.Some(node(NodeKind.PatWild, p_span(p)));
+      miss.body = le.else_blk;
+      miss.let_else = true;
+      m.arms.push(miss);
+      let mut trunc: Vec[Node] = Vec.default();
+      let mut j2: usize = 0;
+      while j2 < i {
+        trunc.push(n.stmts.get(j2).get());
+        j2 = j2 + 1;
+      }
+      if had_tail {
+        n.stmts = trunc;
+        n.tail = Option.Some(m);
+      } else {
+        trunc.push(m);
+        n.stmts = trunc;
+      }
+    }
+  }
   return Result.Ok(n);
 }
 // W.R7: a statement-led match arm — `pat => return e,` /
@@ -1191,6 +1245,51 @@ fn parse_cond(mut p: P) -> Result[Node, string] {
   return e;
 }
 fn parse_loop_head(mut p: P, mut n: Node, is_while: bool) -> Result[Node, string] {
+  // A2: `while let PAT = E { A }` desugars at parse to
+  // `loop { match E { PAT => A, _ => break } }` — the body's
+  // continue reaches the synthesized loop, the miss arm exits it
+  if is_while && p_eat(mut p, TokKind.Let) {
+    let pat = match parse_or_pattern(mut p) {
+      Result.Ok(x) => x,
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    };
+    match p_expect(mut p, TokKind.Eq, "'=' in while-let") {
+      Result.Ok(_) => {},
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    }
+    let scrut = match parse_cond(mut p) {
+      Result.Ok(e) => e,
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    };
+    let body = match parse_block(mut p) {
+      Result.Ok(b) => b,
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    };
+    let mut m = node(NodeKind.Match, p_span(p));
+    m.scrutinee = Option.Some(scrut);
+    let mut a1 = node(NodeKind.Arm, p_span(p));
+    a1.lhs = Option.Some(pat);
+    a1.body = Option.Some(body);
+    m.arms.push(a1);
+    let mut a2 = node(NodeKind.Arm, p_span(p));
+    a2.lhs = Option.Some(node(NodeKind.PatWild, p_span(p)));
+    a2.body = Option.Some(node(NodeKind.BreakK, p_span(p)));
+    m.arms.push(a2);
+    let mut lp = node(NodeKind.Loop, p_span(p));
+    let mut lb = node(NodeKind.Block, p_span(p));
+    lb.stmts.push(m);
+    lp.body = Option.Some(lb);
+    p_stamp_end(p, mut lp);
+    return Result.Ok(lp);
+  }
   if is_while {
     n.cond = Option.Some(match parse_cond(mut p) {
       Result.Ok(e) => e,
@@ -1212,6 +1311,70 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
   if k as i32 == TokKind.Let as i32 {
     let mut n = node(NodeKind.Let, p_span(p));
     p.pos = p.pos + 1;
+    // A2: a PATTERN-headed let — `(`-tuples (W.0.2.3b) and the
+    // refutable heads that need an else block (a path pattern, a
+    // struct pattern, a literal) parse here; a plain binding
+    // keeps the named form below
+    let nk1 = p_kind_at(p, 1);
+    let pat_head = p_at(p, TokKind.LP)
+      || (p_at(p, TokKind.Ident)
+          && (nk1 as i32 == TokKind.LP as i32 || nk1 as i32 == TokKind.LBrace as i32))
+      || p_at(p, TokKind.Int) || p_at(p, TokKind.Float)
+      || p_at(p, TokKind.Str) || p_at(p, TokKind.True)
+      || p_at(p, TokKind.False) || p_at(p, TokKind.Minus);
+    if pat_head {
+      n.lhs = Option.Some(match parse_pattern(mut p) {
+        Result.Ok(pt) => pt,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      });
+      if p_eat(mut p, TokKind.Colon) {
+        n.ty_ann = Option.Some(match parse_type(mut p) {
+          Result.Ok(t) => t,
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
+        });
+      }
+      match p_expect(mut p, TokKind.Eq, "'=' and an initializer (let requires one)") {
+        Result.Ok(_) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      }
+      n.init = Option.Some(match parse_expr(mut p) {
+        Result.Ok(e) => e,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      });
+      if p_eat(mut p, TokKind.Else) {
+        // A2: the let-else — the else block terminates the
+        // statement (a trailing ';' is consumed; fmt omits it);
+        // parse_block splices
+        if p_at(p, TokKind.If) {
+          return Result.Err("a let-else takes an else block, not an else-if");
+        }
+        n.else_blk = Option.Some(match parse_block(mut p) {
+          Result.Ok(b) => b,
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
+        });
+        let _ = p_eat(mut p, TokKind.Semi);
+        p_stamp_end(p, mut n);
+        return Result.Ok(n);
+      }
+      match p_expect(mut p, TokKind.Semi, "';' after let (a refutable pattern needs an else block — let-else)") {
+        Result.Ok(_) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      }
+      p_stamp_end(p, mut n);
+      return Result.Ok(n);
+    }
     if p_at(p, TokKind.LP) {
       // W.0.2.3b: the destructuring let — an irrefutable tuple
       // pattern heads the binding (mut lives on the pattern's
@@ -1290,6 +1453,73 @@ pub fn parse_stmt(mut p: P) -> Result[Node, string] {
   if k as i32 == TokKind.If as i32 {
     let mut n = node(NodeKind.If, p_span(p));
     p.pos = p.pos + 1;
+    // A2: `if let PAT = E { A } else { B }` desugars at parse to
+    // `match E { PAT => A, _ => B }` — the miss arm answers the
+    // else (an empty block when absent; an else-if chain nests
+    // through the same recursion)
+    if p_eat(mut p, TokKind.Let) {
+      let pat = match parse_or_pattern(mut p) {
+        Result.Ok(x) => x,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      };
+      match p_expect(mut p, TokKind.Eq, "'=' in if-let") {
+        Result.Ok(_) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      }
+      let scrut = match parse_cond(mut p) {
+        Result.Ok(e) => e,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      };
+      let then_blk = match parse_block(mut p) {
+        Result.Ok(b) => b,
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      };
+      let mut else_blk: Option[Node] = Option.None;
+      if p_eat(mut p, TokKind.Else) {
+        if p_at(p, TokKind.If) {
+          else_blk = Option.Some(match parse_stmt(mut p) {
+            Result.Ok(s) => s,
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
+          });
+        } else {
+          else_blk = Option.Some(match parse_block(mut p) {
+            Result.Ok(b) => b,
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
+          });
+        }
+      }
+      let mut m = node(NodeKind.Match, p_span(p));
+      m.scrutinee = Option.Some(scrut);
+      let mut a1 = node(NodeKind.Arm, p_span(p));
+      a1.lhs = Option.Some(pat);
+      a1.body = Option.Some(then_blk);
+      m.arms.push(a1);
+      let mut a2 = node(NodeKind.Arm, p_span(p));
+      a2.lhs = Option.Some(node(NodeKind.PatWild, p_span(p)));
+      match else_blk {
+        Option.Some(eb) => {
+          a2.body = Option.Some(eb);
+        },
+        Option.None => {
+          a2.body = Option.Some(node(NodeKind.Block, p_span(p)));
+        },
+      }
+      m.arms.push(a2);
+      p_stamp_end(p, mut m);
+      return Result.Ok(m);
+    }
     n.cond = Option.Some(match parse_cond(mut p) {
       Result.Ok(e) => e,
       Result.Err(e) => {

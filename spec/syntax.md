@@ -456,7 +456,8 @@ tests, golden headers, the runner's law) is `spec.md` §12.
 
 ```
 block  := '{' stmt* [expr] '}'
-stmt   := letstmt | assign | if | while | loop | match | ret
+stmt   := letstmt | letelse | assign | if | iflet | while | whilelet
+        | loop | match | ret
         | defer | 'break' [ident] ';' | 'continue' [ident] ';'
         | expr ';'
 letstmt := 'let' ['mut'] ident ':' type '=' expr ';'
@@ -464,6 +465,12 @@ letstmt := 'let' ['mut'] ident ':' type '=' expr ';'
         | 'let' tuple_pat [':' type] '=' expr ';'   (W.0.2.3b)
 tuple_pat := '(' pat_elem (',' pat_elem)* ','? ')'
 pat_elem  := ['mut'] (ident | '_' | tuple_pat)
+// A2 (0.4.0): the refutable-consumption trio — one cut, three
+// heads; refutable patterns are legal in these heads and nowhere
+// else in statement position
+letelse  := 'let' pat '=' expr 'else' block ';'?
+iflet    := 'if' 'let' pat '=' expr block ('else' (iflet | if | block))?
+whilelet := 'while' 'let' pat '=' expr block
 assign := lvalue ('=' | '+=' | '-=' | '*=' | '/=' | '%='
         | '&=' | '|=' | '^=' | '<<=' | '>>=') expr ';'
 lvalue := ident | lvalue '.' ident | lvalue '[' expr ']'
@@ -481,6 +488,29 @@ become := 'become' expr ';'
   (type-system §28-1's position law); `become f(args);` reuses
   the frame on self-recursion, refuses at emission cross-fn in
   this cut (the tail-call proposal follow-up).
+- **The refutable-consumption trio (A2, 0.4.0)**:
+  `if let PAT = e { a } else { b }` desugars AT PARSE to
+  `match e { PAT => a, _ => b }` (an absent else is an empty
+  block; an else-if chain nests through the same recursion);
+  `while let PAT = e { a }` desugars to
+  `loop { match e { PAT => a, _ => break } }` — the body's
+  `continue` reaches the synthesized loop, the miss arm exits it;
+  `let PAT = e else { b }` splices AT PARSE: the statements after
+  it (and the block's tail) become the matched arm's body, the
+  else block the refuted arm's — the bindings live exactly where
+  the continuation does. THE ELSE-DIVERGENCE LAW: the else arm of
+  a let-else must diverge — `return`, `panic`, `break`, or
+  `continue` (§17's definite-exit, one refusal text on both
+  compilers); falling through is sound (the continuation lives in
+  the other arm) but the law refuses the shape. A trailing `;`
+  after the else block is consumed and fmt omits it; an else-if
+  after a let-else's `else` refuses. Because the desugar is at
+  parse, fmt and the AST dump answer with the match/loop forms
+  (both printers byte-identical across the roads, the fixpoint
+  law untouched); refutable patterns are legal in these three
+  heads and nowhere else in statement position — a
+  pattern-headed `let` without an else keeps the W.0.2.3b
+  irrefutable-tuple law and its refusals.
 - **`for x in it` over an Iterator (W.0.2.3i)**: when the
   operand's type implements `Iterator[T]`, the statement desugars
   to the `next()` loop (type-system §28-2); range/slice/Vec
@@ -799,9 +829,10 @@ Registered with the 0.4.0 window (2026-11-10); the states:
   lists, and supertraits (`fn f[T, U](..) where T: Eq, Hash`;
   `trait Ord: Eq`); §4.1's bounds grammar and §4.2's trait rule
   carry the law, `type-system.md` §4 the satisfaction seats
-- `if let` / `while let` / `let .. else` — A2 (front-end desugars
-  to match and loop+match; refutable patterns are legal in
-  these heads and only there in statement position)
+- **owned (A2, landed)** — `if let` / `while let` / `let .. else`
+  (parse-level desugar to match and loop+match; refutable
+  patterns are legal in these heads and only there in statement
+  position; §5's trio bullet carries the law)
 - for-head patterns — A3 (`for (k, v) in ..` — any irrefutable
   pattern where the single ident stands today)
 - struct-literal init shorthand — A4 (`Pt { x, y }` initializes

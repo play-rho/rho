@@ -1,0 +1,43 @@
+// spec: syntax §5 (A2) — the refutable-consumption trio, one cut
+fn next_opt(n: i32) -> Option[i32] {
+  if n < 4 {
+    return Option.Some(1);
+  }
+  return Option.None;
+}
+fn drain() -> i32 {
+  let mut n = 0;
+  while let Some(x) = next_opt(n) {
+    n = n + x;
+    if n > 10 {
+      break;
+    }
+  }
+  return n;
+}
+fn grab(o: Option[i32]) -> i32 {
+  let Some(x) = o else {
+    return -1;
+  };
+  return x;
+}
+fn nested(o: Option[Option[i32]]) -> i32 {
+  if let Some(inner) = o {
+    if let Some(v) = inner {
+      return v;
+    } else {
+      return 0;
+    }
+  }
+  return -2;
+}
+fn main() -> i32 {
+  let a = grab(Option.Some(5)) + grab(Option.None) + 1;
+  let b = drain();
+  let c = nested(Option.Some(Option.Some(7))) + nested(Option.Some(Option.None));
+  let Some(y) = Option.Some(3) else {
+    return 99;
+  };
+  let tail = grab(Option.Some(2));
+  return a + b + c + y + tail - 21;
+}

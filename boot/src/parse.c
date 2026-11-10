@@ -780,6 +780,41 @@ Node *parse_block(P *p) {
     }
     p_expect(p, T_RBRACE, "'}'");
     p_stamp_end(p, n);
+    // A2: the let-else splice — each `let PAT = E else { B }` folds
+    // the statements after it (and the tail) into the matched arm;
+    // processed right-to-left so nested let-elses nest correctly.
+    // When the block carries a tail, the folded match becomes the
+    // new tail (its matched arm holds the old one's value)
+    for (usize i = ALEN(n->u.block.stmts); i-- > 0;) {
+        Node *le = n->u.block.stmts[i];
+        if (le->kind != ND_LET || !le->u.let_.else_blk) continue;
+        bool had_tail = n->u.block.tail != NULL;
+        Node *cont = p_new(p, ND_BLOCK);
+        for (usize j = i + 1; j < ALEN(n->u.block.stmts); j++)
+            APUSH(cont->u.block.stmts, n->u.block.stmts[j]);
+        cont->u.block.tail = n->u.block.tail;
+        Node *m = p_new(p, ND_MATCH);
+        m->u.match_.scrutinee = le->u.let_.init;
+        Node *hit = p_new(p, ND_ARM);
+        hit->u.arm.pat = le->u.let_.pat;
+        hit->u.arm.body = cont;
+        APUSH(m->u.match_.arms, hit);
+        Node *miss = p_new(p, ND_ARM);
+        miss->u.arm.pat = p_new(p, ND_PAT_WILD);
+        miss->u.arm.body = le->u.let_.else_blk;
+        miss->u.arm.let_else = true;   // the §17 divergence law
+        APUSH(m->u.match_.arms, miss);
+        Node **trunc = NULL;
+        for (usize j = 0; j < i; j++)
+            APUSH(trunc, n->u.block.stmts[j]);
+        if (had_tail) {
+            n->u.block.stmts = trunc;
+            n->u.block.tail = m;       // the match carries the value
+        } else {
+            APUSH(trunc, m);
+            n->u.block.stmts = trunc;
+        }
+    }
     return n;
 }
 
@@ -850,16 +885,39 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
     case T_LET: {
         Node *n = p_new(p, ND_LET);
         p->pos++;
-        if (p_at(p, T_LP)) {
-            // W.0.2.3b: the destructuring let — an irrefutable tuple
-            // pattern heads the binding (mut lives on the pattern's
-            // binders, never the whole head)
+        // A2: a PATTERN-headed let — `(`-tuples (W.0.2.3b) and the
+        // refutable heads that need an else block (a path pattern,
+        // a struct pattern, a literal) parse here; a plain binding
+        // keeps the named form below
+        bool pat_head = p_at(p, T_LP)
+            || (p_at(p, T_IDENT)
+                && (p->toks[p->pos + 1].kind == T_LP
+                    || p->toks[p->pos + 1].kind == T_LBRACE))
+            || p_at(p, T_INT) || p_at(p, T_FLOAT)
+            || p_at(p, T_STRING) || p_at(p, T_TRUE)
+            || p_at(p, T_FALSE) || p_at(p, T_MINUS);
+        if (pat_head) {
             n->u.let_.pat = parse_pattern(p);
             if (!n->u.let_.pat) return n;
             if (p_eat(p, T_COLON)) n->u.let_.ty = parse_type(p);
             p_expect(p, T_EQ, "'=' and an initializer (let requires one)");
             n->u.let_.init = parse_expr(p);
-            p_expect(p, T_SEMI, "';' after let");
+            if (p_eat(p, T_ELSE)) {
+                // A2: the let-else — the else block terminates the
+                // statement (a trailing ';' is consumed; fmt omits
+                // it); parse_block splices
+                if (p_at(p, T_IF)) {
+                    p_err(p, "a let-else takes an else block, not an "
+                         "else-if");
+                    return n;
+                }
+                n->u.let_.else_blk = parse_block(p);
+                p_eat(p, T_SEMI);
+                p_stamp_end(p, n);
+                return n;
+            }
+            p_expect(p, T_SEMI, "';' after let (a refutable pattern "
+                     "needs an else block — let-else)");
             p_stamp_end(p, n);
             return n;
         }
@@ -875,6 +933,44 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
     case T_IF: {
         Node *n = p_new(p, ND_IF);
         p->pos++;
+        // A2: `if let PAT = E { A } else { B }` desugars at parse to
+        // `match E { PAT => A, _ => B }` — the miss arm answers the
+        // else (an empty block when absent; an else-if chain nests
+        // through the same recursion)
+        if (p_eat(p, T_LET)) {
+            Node *pat = parse_or_pattern(p);
+            if (!pat) return NULL;
+            p_expect(p, T_EQ, "'=' in if-let");
+            Node *scrut;
+            {
+                bool save = p->no_struct_lit;
+                p->no_struct_lit = true;
+                scrut = parse_expr(p);
+                p->no_struct_lit = save;
+            }
+            Node *then_blk = parse_block(p);
+            Node *else_blk = NULL;
+            if (p_eat(p, T_ELSE)) {
+                if (p_at(p, T_IF)) else_blk = parse_stmt(p);
+                else else_blk = parse_block(p);
+            }
+            Node *m = p_new(p, ND_MATCH);
+            m->u.match_.scrutinee = scrut;
+            Node *a1 = p_new(p, ND_ARM);
+            a1->u.arm.pat = pat;
+            a1->u.arm.body = then_blk;
+            APUSH(m->u.match_.arms, a1);
+            Node *a2 = p_new(p, ND_ARM);
+            a2->u.arm.pat = p_new(p, ND_PAT_WILD);
+            if (else_blk) a2->u.arm.body = else_blk;
+            else {
+                Node *eb = p_new(p, ND_BLOCK);
+                a2->u.arm.body = eb;
+            }
+            APUSH(m->u.match_.arms, a2);
+            p_stamp_end(p, m);
+            return m;
+        }
         bool save = p->no_struct_lit;
         p->no_struct_lit = true;
         n->u.if_.cond = parse_expr(p);
@@ -892,6 +988,39 @@ Node *parse_stmt(P *p) {    switch (p_kind(p)) {
         bool is_while = p_kind(p) == T_WHILE;
         Node *n = p_new(p, is_while ? ND_WHILE : ND_LOOP);
         p->pos++;
+        if (is_while && p_eat(p, T_LET)) {
+            // A2: `while let PAT = E { A }` desugars at parse to
+            // `loop { match E { PAT => A, _ => break } }` — the
+            // body's continue reaches the synthesized loop, the
+            // miss arm exits it
+            Node *pat = parse_or_pattern(p);
+            if (!pat) return NULL;
+            p_expect(p, T_EQ, "'=' in while-let");
+            Node *scrut;
+            {
+                bool save = p->no_struct_lit;
+                p->no_struct_lit = true;
+                scrut = parse_expr(p);
+                p->no_struct_lit = save;
+            }
+            Node *body = parse_block(p);
+            Node *m = p_new(p, ND_MATCH);
+            m->u.match_.scrutinee = scrut;
+            Node *a1 = p_new(p, ND_ARM);
+            a1->u.arm.pat = pat;
+            a1->u.arm.body = body;
+            APUSH(m->u.match_.arms, a1);
+            Node *a2 = p_new(p, ND_ARM);
+            a2->u.arm.pat = p_new(p, ND_PAT_WILD);
+            a2->u.arm.body = p_new(p, ND_BREAK);
+            APUSH(m->u.match_.arms, a2);
+            Node *lp = p_new(p, ND_LOOP);
+            Node *lb = p_new(p, ND_BLOCK);
+            APUSH(lb->u.block.stmts, m);   // the loop body is a block
+            lp->u.loop_.body = lb;
+            p_stamp_end(p, lp);
+            return lp;
+        }
         if (is_while) {
             bool save = p->no_struct_lit;
             p->no_struct_lit = true;

@@ -1,0 +1,9 @@
+// spec: syntax §5 (A2) — a let-else takes an else block, not an else-if
+// expect: a let-else takes an else block, not an else-if
+fn h(o: Option[i32]) -> i32 {
+  let Some(x) = o else if o == Option.None {
+    return 0;
+  };
+  return x;
+}
+fn main() -> i32 { return h(Option.None); }

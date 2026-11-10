@@ -1486,6 +1486,13 @@ pub fn match_ty[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> T
     } else {
       wlk.arm_body_ty_w(mut ck, arm.body.get(), want)
     };
+    // A2: a let-else's refuted arm must diverge (§17's law rides
+    // the splice) — one text with boot
+    if arm.let_else {
+      if !node_diverges(arm.body.get()) {
+        bail(mut ck, "the else arm of a let-else must diverge — return, panic, break, or continue");
+      }
+    }
     if node_diverges(arm.body.get()) {
     } else {
       // a diverging arm is exempt from unification

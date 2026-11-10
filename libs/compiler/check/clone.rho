@@ -395,6 +395,34 @@ pub fn node_diverges(n: Node) -> bool {
     }
     return td && ed;
   }
+  if k == NodeKind.Match {
+    // boot's conservative arm (ck_never_continues): a `_` arm (or
+    // all-variant coverage — here the catch-all alone) with every
+    // arm never continuing. The A2 desugars (if-let/while-let/
+    // let-else) surface fn bodies that END in such a match; the
+    // gap was pre-existing (matches never headed a diverging
+    // statement before them)
+    let mut has_catch_all = false;
+    let mut ai: usize = 0;
+    while ai < n.arms.len() {
+      let pat = n.arms.get(ai).get().lhs.get();
+      if pat.kind == NodeKind.PatWild {
+        has_catch_all = true;
+      }
+      ai = ai + 1;
+    }
+    if !has_catch_all {
+      return false;
+    }
+    ai = 0;
+    while ai < n.arms.len() {
+      if !node_diverges(n.arms.get(ai).get().body.get()) {
+        return false;
+      }
+      ai = ai + 1;
+    }
+    return true;
+  }
   if k == NodeKind.Loop {
     return !loop_has_break(n.body.get());
   }

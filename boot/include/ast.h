@@ -208,6 +208,10 @@ typedef struct {
     Node *pat;           // W.0.2.3b: the destructure head (ND_PAT_TUPLE)
                          // — an irrefutable tuple pattern; the named
                          // form above carries name != SYM_NONE
+    Node *else_blk;      // A2: let-else — non-NULL marks the statement
+                         // for the block splice (parse_block folds the
+                         // rest into the matched arm; the refuted arm
+                         // carries the divergence law's flag)
 } LetNode;
 
 typedef struct {
@@ -246,6 +250,8 @@ typedef struct {
     Node *pat;           // ND_PAT_OR spans the or-pattern
     Node *guard;         // NULL when absent
     Node *body;          // expression or ND_BLOCK — both legal everywhere
+    bool let_else;       // A2: the arm is a let-else's synthesized
+                         // refuted arm — its body must diverge (§17)
 } ArmNode;
 
 typedef struct {
