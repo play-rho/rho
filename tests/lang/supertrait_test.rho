@@ -1,0 +1,27 @@
+// spec: type-system §4 (A1) — supertraits: the declared impl gate
+// and the bound closure (§15's Ord/Eq edge generalized)
+trait Rank2: Eq {
+  fn rank(self) -> i32,
+}
+struct Pt {
+  v: i32,
+}
+impl Eq for Pt {
+  fn eq(self, other: Self) -> bool {
+    return self.v == other.v;
+  }
+}
+impl Rank2 for Pt {
+  fn rank(self) -> i32 {
+    return self.v;
+  }
+}
+fn both[T: Rank2](a: T, b: T) -> bool {
+  return a == b;
+}
+fn main() -> i32 {
+  if both(Pt { v: 1 }, Pt { v: 1 }) {
+    return 0;
+  }
+  return 1;
+}

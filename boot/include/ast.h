@@ -154,6 +154,8 @@ typedef struct {
 typedef struct {
     Sym name;
     GParam *gparams;     // W.0.2.3i: the trait's own parameters
+    Sym *supers;         // A1 (0.4.0): the declared supertrait set
+                         // (nullary traits, acyclic — type-system §4)
     Node **members;      // ND_FN: body-less = signature, with body = default
 } TraitNode;
 

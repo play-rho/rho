@@ -1233,6 +1233,13 @@ char *fmt_parsed_file(ParsedFile *pf, const char *norm_text) {
             f_str(&f, "trait ");
             f_str(&f, sym_str(d->u.trait_.name));
             f_gparams(&f, d->u.trait_.gparams);
+            if (ALEN(d->u.trait_.supers)) {   // A1: the supertrait set
+                f_str(&f, ": ");
+                for (usize s = 0; s < ALEN(d->u.trait_.supers); s++) {
+                    if (s) f_str(&f, ", ");
+                    f_str(&f, sym_str(d->u.trait_.supers[s]));
+                }
+            }
             f_str(&f, " {\n");
             for (usize k = 0; k < ALEN(d->u.trait_.members); k++) {
                 Node *m = d->u.trait_.members[k];

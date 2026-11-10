@@ -439,31 +439,11 @@ static bool ty_comparable(Ck *c, Ty *t, Node *at) {
     }
     case TY_VAR: {
         // a tvar compares only through an Eq bound on its generic
-        // parameter (the fn's own [T: Eq, ...] prefix)
-        Node *fn = c->cur ? c->cur->fn : NULL;
-        if (fn) {
-            for (usize i = 0; i < ALEN(fn->u.fn.gparams); i++) {
-                if (!sym_eq(fn->u.fn.gparams[i].name, t->u.var)) continue;
-                const Sym *bs = fn->u.fn.gparams[i].bounds;
-                for (usize b = 0; b < ALEN(bs); b++)
-                    if (sym_eq(bs[b], intern("Eq"))) return true;
-            }
-        }
-        // a generic impl's methods carry the impl's own bounds
-        // (impl[T: Eq] ... — the method declares no gparams)
-        if (fn && fn->u.fn.owner.id) {
-            extern Node *ck_impl_of_method(Node *method);
-            Node *im = ck_impl_of_method(fn);
-            if (im) {
-                for (usize i = 0; i < ALEN(im->u.impl_.gparams); i++) {
-                    if (!sym_eq(im->u.impl_.gparams[i].name, t->u.var))
-                        continue;
-                    const Sym *bs = im->u.impl_.gparams[i].bounds;
-                    for (usize b = 0; b < ALEN(bs); b++)
-                        if (sym_eq(bs[b], intern("Eq"))) return true;
-                }
-            }
-        }
+        // parameter (the fn's own [T: Eq, ...] prefix, or a generic
+        // impl's — ck_tvar_has_bound answers both, and its A1
+        // supertrait closure makes [T: Sub] with `trait Sub: Eq`
+        // carry the license)
+        if (ck_tvar_has_bound(c, t->u.var, intern("Eq"))) return true;
         diag_err(at->span, "comparing '%s' requires an Eq bound "
                  "([%s: Eq, ...])", sym_str(t->u.var), sym_str(t->u.var));
         return false;
@@ -597,15 +577,9 @@ bool ck_hashable(Ck *c, Ty *t, Node *at) {
         return true;
     }
     case TY_VAR: {
-        Node *fn = c->cur ? c->cur->fn : NULL;
-        if (fn) {
-            for (usize i = 0; i < ALEN(fn->u.fn.gparams); i++) {
-                if (!sym_eq(fn->u.fn.gparams[i].name, t->u.var)) continue;
-                const Sym *bs = fn->u.fn.gparams[i].bounds;
-                for (usize b = 0; b < ALEN(bs); b++)
-                    if (sym_eq(bs[b], intern("Hash"))) return true;
-            }
-        }
+        // the fn's (or its impl's) bound licenses hashing; the A1
+        // supertrait closure rides ck_tvar_has_bound
+        if (ck_tvar_has_bound(c, t->u.var, intern("Hash"))) return true;
         diag_err(at->span, "hashing '%s' requires a Hash bound "
                  "([%s: Hash, ...])", sym_str(t->u.var), sym_str(t->u.var));
         return false;
@@ -678,29 +652,10 @@ bool ck_ty_printable(Ck *c, Ty *t, Node *at) {
         // a bound licenses its own trait's operators (§8): a Show
         // bound on the fn's (or its impl's) generic parameter makes
         // the variable printable in the abstract body; the
-        // monomorphized clone re-checks against the concrete type
-        Node *fn = c->cur ? c->cur->fn : NULL;
-        if (fn) {
-            for (usize i = 0; i < ALEN(fn->u.fn.gparams); i++) {
-                if (!sym_eq(fn->u.fn.gparams[i].name, t->u.var)) continue;
-                const Sym *bs = fn->u.fn.gparams[i].bounds;
-                for (usize b = 0; b < ALEN(bs); b++)
-                    if (sym_eq(bs[b], intern("Show"))) return true;
-            }
-        }
-        if (fn && fn->u.fn.owner.id) {
-            extern Node *ck_impl_of_method(Node *method);
-            Node *im = ck_impl_of_method(fn);
-            if (im) {
-                for (usize i = 0; i < ALEN(im->u.impl_.gparams); i++) {
-                    if (!sym_eq(im->u.impl_.gparams[i].name, t->u.var))
-                        continue;
-                    const Sym *bs = im->u.impl_.gparams[i].bounds;
-                    for (usize b = 0; b < ALEN(bs); b++)
-                        if (sym_eq(bs[b], intern("Show"))) return true;
-                }
-            }
-        }
+        // monomorphized clone re-checks against the concrete type.
+        // ck_tvar_has_bound answers both seats and closes over the
+        // A1 supertrait set
+        if (ck_tvar_has_bound(c, t->u.var, intern("Show"))) return true;
         diag_err(at->span, "'%s' is not printable ([%s: Show, ...] "
                  "licenses printing)", sym_str(t->u.var), sym_str(t->u.var));
         return false;

@@ -1759,6 +1759,18 @@ pub fn fmt_text(pf: ParsedFile, text: string) -> string {
       put(mut f, "trait ");
       put(mut f, d.name);
       f_gparams(mut f, d.gparams);
+      // A1: the supertrait set
+      if d.supers.len() > 0 {
+        put(mut f, ": ");
+        let mut si: usize = 0;
+        while si < d.supers.len() {
+          if si > 0 {
+            put(mut f, ", ");
+          }
+          put(mut f, d.supers.get(si).get());
+          si = si + 1;
+        }
+      }
       put(mut f, " {\n");
       for mm in d.members.items() {
         leading(mut f, span_line(f, mm.span), 1);

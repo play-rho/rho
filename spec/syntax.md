@@ -795,8 +795,10 @@ Registered with the 0.4.0 window (2026-11-10); the states:
 
 ### 9.1 Registered this window (the Wave A–D rows own the landings)
 
-- a `where` clause, per-parameter bound lists, and supertraits —
-  A1 (`fn f[T][U](..) where T: Eq, Hash, ..`; `trait Ord: Eq`)
+- **owned (A1, landed)** — a `where` clause, per-parameter bound
+  lists, and supertraits (`fn f[T, U](..) where T: Eq, Hash`;
+  `trait Ord: Eq`); §4.1's bounds grammar and §4.2's trait rule
+  carry the law, `type-system.md` §4 the satisfaction seats
 - `if let` / `while let` / `let .. else` — A2 (front-end desugars
   to match and loop+match; refutable patterns are legal in
   these heads and only there in statement position)

@@ -308,6 +308,15 @@ pub fn dump_node(n: Node, d: i32) -> string {
   }
   if k == NodeKind.TraitDecl {
     out = out + "trait " + n.name;
+    // A1: the supertrait set
+    if n.supers.len() > 0 {
+      out = out + " :";
+      let mut si: usize = 0;
+      while si < n.supers.len() {
+        out = out + " " + n.supers.get(si).get();
+        si = si + 1;
+      }
+    }
     if n.is_pub {
       out = out + " pub";
     }

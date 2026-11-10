@@ -647,7 +647,7 @@ static void operator_trait_laws(void) {
         "struct S { v: u32 }\n"
         "impl Ord for S { fn lt(self, o: Self) -> bool { return self.v < o.v; } }\n"
         "fn main() { return; }\n",
-                "impl Ord requires impl Eq");
+                "requires an impl of supertrait 'Eq'");
     // builtin targets cannot even be written (impltype := ident) — the
     // grammar itself is the dead door; the message names it
     expect_fail("op-builtin",

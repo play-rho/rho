@@ -266,6 +266,75 @@ pub fn instantiate_method(mut ck: Ck, f: Node, home: Module, onames: Vec[string]
 // a GENERIC-OWNER method instantiates per receiver (H1.20: the
 // implicit owner-generics — Option.get at Option[i32] is a
 // concrete clone named get$i32 under the same owner)
+// A1: does `from`'s supertrait set (transitively) contain
+// `target`? Cyclic sets refuse at the declaration; the depth cap
+// is defensive (boot's ck_trait_reaches twin)
+fn trait_reaches(ck: Ck, from: Node, target: string, depth: i32) -> bool {
+  if depth > 64 {
+    return false;
+  }
+  let mut si: usize = 0;
+  while si < from.supers.len() {
+    let sname = from.supers.get(si).get();
+    if sname == target {
+      return true;
+    }
+    match lookup_type(ck, ck.cur_mod, sname) {
+      Option.Some(s) => {
+        if s.decl.kind == NodeKind.TraitDecl {
+          if trait_reaches(ck, s.decl, target, depth + 1) {
+            return true;
+          }
+        }
+      },
+      Option.None => {},
+    }
+    si = si + 1;
+  }
+  return false;
+}
+// A1: the impl gate's walk — every declared super of `tr`, tran-
+// sitively, must have an impl for `target` in module `m` (the
+// texts are boot's byte-for-byte: one law, one text, both roads)
+fn super_impls_here(mut ck: Ck, tr: Node, target: string, m: Module, depth: i32) -> bool {
+  if depth > 64 {
+    return true;
+  }
+  let mut si: usize = 0;
+  while si < tr.supers.len() {
+    let sname = tr.supers.get(si).get();
+    match lookup_type(ck, m, sname) {
+      Option.Some(s) => {
+        if s.decl.kind != NodeKind.TraitDecl {
+          bail(mut ck, "supertrait '" + sname + "' of '" + tr.name + "' is not a trait");
+          return false;
+        }
+        let mut here = false;
+        let imps = impls_of_module(ck, m);
+        let mut k: usize = 0;
+        while k < imps.len() {
+          if imps.get(k).get().trait_name == sname && imps.get(k).get().target == target {
+            here = true;
+          }
+          k = k + 1;
+        }
+        if !here {
+          bail(mut ck, "impl '" + tr.name + "' requires an impl of supertrait '" + sname + "' in the same module");
+          return false;
+        }
+        if !super_impls_here(mut ck, s.decl, target, m, depth + 1) {
+          return false;
+        }
+      },
+      Option.None => {
+        bail(mut ck, "supertrait '" + sname + "' of '" + tr.name + "' is not a trait");
+        return false;
+      },
+    }
+    si = si + 1;
+  }
+  return true;
+}
 fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   let mut tn = "";
   if d.trait_segs.len() > 0 {
@@ -577,21 +646,19 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
     },
     Option.None => {},
   }
-  // impl Ord requires impl Eq
-  if tn == "Ord" {
-    let mut has_eq = false;
-    let imps = impls_of_module(ck, m);
-    let mut k: usize = 0;
-    while k < imps.len() {
-      if imps.get(k).get().trait_name == "Eq" && imps.get(k).get().target == d.target {
-        has_eq = true;
+  // A1 (type-system §4): the supertrait impl gate — §15's pinned
+  // Ord/Eq edge generalized to the declared supers (the prelude's
+  // own `trait Ord: Eq` is the first instance). Every super,
+  // transitively, must have an impl for this target in the same
+  // module; cyclic sets refuse at the trait's own declaration, so
+  // the walk terminates (the depth cap is defensive)
+  match lookup_type(ck, m, tn) {
+    Option.Some(ts) => {
+      if !super_impls_here(mut ck, ts.decl, d.target, m, 0) {
+        return;
       }
-      k = k + 1;
-    }
-    if !has_eq {
-      bail(mut ck, "impl Ord requires impl Eq for '" + d.target + "'");
-      return;
-    }
+    },
+    Option.None => {},
   }
   // default-body members the impl omits MATERIALIZE as real methods
   // of the target (type-system §4): cloned with Self bound to the
@@ -1228,6 +1295,32 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
       check_enum_cycles(mut ck, d, m);
     }
     if d.kind == NodeKind.TraitDecl {
+      // A1 (type-system §4): the supertrait set validates at the
+      // declaration — every super resolves to a NULLARY trait and
+      // the set is acyclic (boot's ND_TRAIT arm, one text)
+      let mut si2: usize = 0;
+      while si2 < d.supers.len() {
+        let sname2 = d.supers.get(si2).get();
+        match lookup_type(ck, m, sname2) {
+          Option.Some(s2) => {
+            if s2.decl.kind != NodeKind.TraitDecl {
+              bail(mut ck, "supertrait '" + sname2 + "' of '" + d.name + "' is not a trait");
+            } else {
+              if s2.decl.gparams.len() > 0 {
+                bail(mut ck, "supertrait '" + sname2 + "' carries type parameters — a parameterized supertrait is not supported in 0.4.0");
+              } else {
+                if trait_reaches(ck, s2.decl, d.name, 0) {
+                  bail(mut ck, "trait '" + d.name + "' has a cyclic supertrait set");
+                }
+              }
+            }
+          },
+          Option.None => {
+            bail(mut ck, "supertrait '" + sname2 + "' of '" + d.name + "' is not a trait");
+          },
+        }
+        si2 = si2 + 1;
+      }
       // W.0.2.3i: member signatures reference the TRAIT's own
       // parameters — the tvar context, with Self legal
       let saved_gps4 = ck.cur_gps;

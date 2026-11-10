@@ -560,6 +560,16 @@ static Node *parse_trait(P *p) {
     n->u.trait_.name = p_expect_ident(p, "a trait name");
     // W.0.2.3i: the trait's own parameters — `trait It[T] { ... }`
     parse_generics(p, &n->u.trait_.gparams);
+    // A1 (0.4.0): the declared supertrait set — `trait Ord: Eq`;
+    // nullary traits, acyclic, checked at the declaration
+    if (p_eat(p, T_COLON)) {
+        for (;;) {
+            Sym s = p_expect_ident(p, "a supertrait name");
+            if (s.id == 0) return n;
+            APUSH(n->u.trait_.supers, s);
+            if (!p_eat(p, T_COMMA)) break;
+        }
+    }
     p_expect(p, T_LBRACE, "'{' in trait");
     if (!p_at(p, T_RBRACE)) {
         for (;;) {

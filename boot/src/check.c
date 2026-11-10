@@ -301,6 +301,20 @@ static bool ck_name_is_trait(Ck *c, Module *m, Sym name) {
     return ts && ts->decl->kind == ND_TRAIT;
 }
 
+// A1: does `from`'s supertrait set (transitively) contain `target`?
+// Cyclic sets refuse at the declaration (the ND_TRAIT arm below);
+// the depth cap is defensive
+static bool ck_trait_reaches(Ck *c, Node *from, Sym target, int depth) {
+    if (depth > 64) return false;
+    for (usize s = 0; s < ALEN(from->u.trait_.supers); s++) {
+        if (sym_eq(from->u.trait_.supers[s], target)) return true;
+        TypeSym *ts = ck_lookup_type(c, c->cur_mod, from->u.trait_.supers[s]);
+        Node *sup = ts && ts->decl->kind == ND_TRAIT ? ts->decl : NULL;
+        if (sup && ck_trait_reaches(c, sup, target, depth + 1)) return true;
+    }
+    return false;
+}
+
 static GParam *ck_split_gparams(Ck *c, Module *m, GParam *gps) {
     GParam *out = NULL;
     for (usize g = 0; g < ALEN(gps); g++) {
@@ -1525,6 +1539,38 @@ static void check_module_annotations(Ck *c, Module *m) {
             g_tvars_for = NULL;
             break;
         case ND_TRAIT: {
+            // A1 (type-system §4): the supertrait set validates at
+            // the declaration — every super resolves to a NULLARY
+            // trait, and the set is acyclic (a cycle refuses here,
+            // so every later supers walk terminates; the depth caps
+            // in those walks are defensive only)
+            for (usize s = 0; s < ALEN(d->u.trait_.supers); s++) {
+                TypeSym *ts = ck_lookup_type(c, c->cur_mod,
+                                              d->u.trait_.supers[s]);
+                Node *sup = ts && ts->decl->kind == ND_TRAIT
+                              ? ts->decl : NULL;
+                if (!sup) {
+                    diag_err(d->span, "supertrait '%s' of '%s' is not "
+                             "a trait", sym_str(d->u.trait_.supers[s]),
+                             sym_str(d->u.trait_.name));
+                    c->ok = false;
+                    continue;
+                }
+                if (ALEN(sup->u.trait_.gparams)) {
+                    diag_err(d->span, "supertrait '%s' carries type "
+                             "parameters — a parameterized supertrait "
+                             "is not supported in 0.4.0",
+                             sym_str(d->u.trait_.supers[s]));
+                    c->ok = false;
+                    continue;
+                }
+                if (ck_trait_reaches(c, sup, d->u.trait_.name, 0)) {
+                    diag_err(d->span, "trait '%s' has a cyclic "
+                             "supertrait set",
+                             sym_str(d->u.trait_.name));
+                    c->ok = false;
+                }
+            }
             // W.0.2.3i: member signatures reference the TRAIT's own
             // parameters (`trait It[T] { fn next(mut self) ->
             // Option[T] }`) — the tvar context the fn/struct arms

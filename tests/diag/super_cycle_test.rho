@@ -1,0 +1,5 @@
+// spec: type-system §4 (A1) — the supertrait set is acyclic
+// expect: has a cyclic supertrait set
+trait A: B { fn ma(self) -> i32, }
+trait B: A { fn mb(self) -> i32, }
+fn main() -> i32 { return 0; }

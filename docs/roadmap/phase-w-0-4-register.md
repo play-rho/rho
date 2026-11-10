@@ -130,7 +130,7 @@ hold.
 
 ## Wave A — the front-end window (one boot+self window, ONE canary re-pin, one parity sweep; every row docs-first, then both compilers)
 
-- [ ] **A1 (0.4.0) — `where` + PER-PARAMETER BOUNDS + SUPERTRAITS**:
+- [x] **A1 (0.4.0) — `where` + PER-PARAMETER BOUNDS + SUPERTRAITS**:
       the bounds grammar forces bounded parameters last — a comma
       after a bound never returns to parameter position
       (`syntax.md` §4.1), so a fn cannot carry two bounded gparams
@@ -145,6 +145,24 @@ hold.
       `impl Eq for Map[K, V]`-shaped fixture compiles (C1's
       unblock); conformance `lang/where`; diag pins for the
       never-grammar's refusals; typarity. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      LANDED WHOLE (docs A1a; code A1b/A1c): the never-return
+      comma retired by the trait-table split (bounds run while
+      names resolve to traits; from the first non-trait name the
+      names are parameters, source order kept); the where clause
+      sugars into the bracket's own seats (its own AST seat for
+      fmt/dump, folded after the split, idempotent); supertraits
+      with the three seats (the same-module transitive impl gate,
+      the bound closure at §8's check — `T: Ord` licenses `==`
+      through the declared `trait Ord: Eq`, the prelude's own
+      first instance — and nullary-only supers), the §15 pinned
+      edge retired into the general law. The duplicated local
+      bound-licensing loops (Eq/Show/Hash) collapsed into the one
+      closure-aware ck_tvar_has_bound. Witnesses: lang/where +
+      lang/supertrait + four diag pins; tokparity 277/277,
+      astparity 282/282, typarity 202/202 (each +2); suite
+      562/562; selftest 2321/0; fmt fixpoint; wasmtime green;
+      both canaries byte-stable (trait decls emit nothing); the
+      front/ckcache/stmt batteries green.
 - [ ] **A2 (0.4.0) — `if let` / `while let` / `let .. else`**: the
       refutable-consumption trio, all three in one cut (a later
       `let else` would be a second bite at the same seam).

@@ -262,6 +262,9 @@ ok   file:tests/diag/store_mut_binding_test.rho
 ok   file:tests/diag/string_index_neg_unsigned_test.rho
 ok   file:tests/diag/struct_field_type_test.rho
 ok   file:tests/diag/struct_lit_unknown_field_test.rho
+ok   file:tests/diag/super_cycle_test.rho
+ok   file:tests/diag/super_missing_test.rho
+ok   file:tests/diag/super_nottrait_test.rho
 ok   file:tests/diag/trait_arg_arity_test.rho
 ok   file:tests/diag/trait_no_args_test.rho
 ok   file:tests/diag/trait_satisfaction_test.rho
@@ -442,6 +445,7 @@ ok   file:tests/lang/statics_bool_test.rho
 ok   file:tests/lang/store_lane_freeze_test.rho
 ok   file:tests/lang/strong_cycle_leak_test.rho
 ok   file:tests/lang/struct_lit_store_test.rho
+ok   file:tests/lang/supertrait_test.rho
 ok   file:tests/lang/tuple_agg_release_test.rho
 ok   file:tests/lang/tuple_agg_witness_test.rho
 ok   file:tests/lang/tuple_field_test.rho
@@ -556,4 +560,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-558/558 passed
+562/562 passed

@@ -919,6 +919,11 @@ pub fn ty_printable(mut ck: Ck, t: Ty) -> bool {
             }
             bi = bi + 1;
           }
+          // A1 (§4's bound closure): a bound's supertrait set
+          // licenses the super's operators too
+          if supers_carry(ck, n, "Show") {
+            return true;
+          }
         }
       }
       bail(mut ck, "'" + n + "' is not printable ([" + n + ": Show, ...] licenses printing)");
@@ -949,6 +954,58 @@ pub fn fmt_dir_type_ok(mut ck: Ck, d: FmtSpec, t: Ty) -> bool {
     return false;
   }
   return true;
+}
+// A1 (§4's bound closure): does the parameter `name` carry the
+// bound `b` through its declared bounds' supertrait sets? (boot's
+// ck_supers_carry twin — `T: Ord` answers an `Eq` demand through
+// the prelude's own `trait Ord: Eq`)
+fn supers_carry(ck: Ck, name: string, b: string) -> bool {
+  let mut cgi: usize = 0;
+  while cgi < ck.cur_gps.len() {
+    let cgp = ck.cur_gps.get(cgi).get();
+    if cgp.name == name {
+      let mut cb: usize = 0;
+      while cb < cgp.bounds.len() {
+        let sb = cgp.bounds.get(cb).get();
+        match lookup_type(ck, ck.cur_mod, sb) {
+          Option.Some(s) => {
+            if s.decl.kind == NodeKind.TraitDecl {
+              if trait_supers_contain(ck, s.decl, b, 0) {
+                return true;
+              }
+            }
+          },
+          Option.None => {},
+        }
+        cb = cb + 1;
+      }
+    }
+    cgi = cgi + 1;
+  }
+  return false;
+}
+fn trait_supers_contain(ck: Ck, tr: Node, b: string, depth: i32) -> bool {
+  if depth > 64 {
+    return false;
+  }
+  let mut si: usize = 0;
+  while si < tr.supers.len() {
+    if tr.supers.get(si).get() == b {
+      return true;
+    }
+    match lookup_type(ck, ck.cur_mod, tr.supers.get(si).get()) {
+      Option.Some(s) => {
+        if s.decl.kind == NodeKind.TraitDecl {
+          if trait_supers_contain(ck, s.decl, b, depth + 1) {
+            return true;
+          }
+        }
+      },
+      Option.None => {},
+    }
+    si = si + 1;
+  }
+  return false;
 }
 pub fn bounds_ok(mut ck: Ck, f: Node, names: Vec[string], mut tys: Vec[Ty]) -> bool {
   for gp in f.gparams.items() {
@@ -996,6 +1053,10 @@ pub fn bounds_ok(mut ck: Ck, f: Node, names: Vec[string], mut tys: Vec[Ty]) -> b
             }
           }
           cgi = cgi + 1;
+        }
+        // A1: the supertrait closure carries the super's bounds
+        if !carried && supers_carry(ck, bn, b) {
+          carried = true;
         }
         if carried {
           bi = bi + 1;

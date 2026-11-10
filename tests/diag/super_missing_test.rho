@@ -1,0 +1,7 @@
+// spec: type-system §4 (A1) — the impl gate: implementing Sub
+// requires the super's impl in the same module
+// expect: requires an impl of supertrait 'Eq' in the same module
+trait Sub: Eq { fn s(self) -> i32, }
+struct S { v: u32 }
+impl Sub for S { fn s(self) -> i32 { return 1; } }
+fn main() -> i32 { return 0; }

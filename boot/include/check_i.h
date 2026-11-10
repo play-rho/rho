@@ -366,6 +366,9 @@ struct Local **ck_param_locals_of(Node *fn);
 typedef struct Subst { Sym name; Ty *to; } Subst;
 Ty *ck_subst_ty(Ck *c, Ty *t, Subst *subs);
 bool ck_satisfies(Ck *c, Node *trait, Ty *t, Module *from);
+bool ck_tvar_has_bound(Ck *c, Sym name, Sym bound);   // §8 transitive,
+                                                // closing over the A1
+                                                // supertrait set
 bool ck_ty_printable(Ck *c, Ty *t, Node *at);   // §16: the printable law
 bool ck_hashable(Ck *c, Ty *t, Node *at);       // §15: the hash law
 bool ck_default_eq_ok(Ck *c, Ty *t);            // pure: default == applies

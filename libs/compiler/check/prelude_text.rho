@@ -19,7 +19,10 @@ enum Result[T, E] {
 trait Eq {
   fn eq(self, other: Self) -> bool,
 }
-trait Ord {
+// The supertrait law's first instance (A1, type-system §4/§15):
+// Ord requires Eq by declaration, not by a pinned edge — the
+// impl gate and the bound closure both walk this super set.
+trait Ord: Eq {
   fn lt(self, other: Self) -> bool,
 }
 trait Hash {

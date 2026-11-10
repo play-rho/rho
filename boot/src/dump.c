@@ -232,7 +232,17 @@ static void dump_node(Out *o, Node *n, int d) {
         }
         break;
     case ND_TRAIT:
-        o_fmt(o, "trait %s%s\n", sym_str(n->u.trait_.name), n->pub ? " pub" : "");
+        if (ALEN(n->u.trait_.supers)) {   // A1: the supertrait set
+            o_str(o, "trait ");
+            o_str(o, sym_str(n->u.trait_.name));
+            o_str(o, " :");
+            for (usize s = 0; s < ALEN(n->u.trait_.supers); s++)
+                o_fmt(o, " %s", sym_str(n->u.trait_.supers[s]));
+            o_str(o, n->pub ? " pub" : "");
+            o_str(o, "\n");
+        } else
+            o_fmt(o, "trait %s%s\n", sym_str(n->u.trait_.name),
+                  n->pub ? " pub" : "");
         for (usize i = 0; i < ALEN(n->u.trait_.members); i++)
             dump_node(o, n->u.trait_.members[i], d + 1);
         break;

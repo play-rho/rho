@@ -249,6 +249,57 @@ bool ck_satisfies(Ck *c, Node *trait, Ty *t, Module *from) {
     return false;
 }
 
+// ---- A1 (0.4.0): the supertrait law's seats (type-system §4) ------------------------
+
+// does `trait`'s declared super set (transitively) contain `bound`?
+// Cyclic sets refuse at the trait's declaration; the depth cap is
+// defensive
+static bool ck_trait_supers_contain(Ck *c, Node *trait, Sym bound,
+                                    int depth) {
+    if (depth > 64) return false;
+    for (usize s = 0; s < ALEN(trait->u.trait_.supers); s++) {
+        if (sym_eq(trait->u.trait_.supers[s], bound)) return true;
+        TypeSym *ts = ck_lookup_type(c, c->cur_mod,
+                                     trait->u.trait_.supers[s]);
+        Node *sup = ts && ts->decl->kind == ND_TRAIT ? ts->decl : NULL;
+        if (sup && ck_trait_supers_contain(c, sup, bound, depth + 1))
+            return true;
+    }
+    return false;
+}
+
+// the impl gate: every declared super, transitively, has an impl
+// for `target` in the same module
+static bool ck_super_impls_here(Ck *c, Node *trait, Sym target,
+                                Module *home, Span at, int depth) {
+    if (depth > 64) return true;
+    for (usize s = 0; s < ALEN(trait->u.trait_.supers); s++) {
+        TypeSym *ts = ck_lookup_type(c, c->cur_mod,
+                                     trait->u.trait_.supers[s]);
+        Node *sup = ts && ts->decl->kind == ND_TRAIT ? ts->decl : NULL;
+        if (!sup) {
+            diag_err(at, "supertrait '%s' of '%s' is not a trait",
+                     sym_str(trait->u.trait_.supers[s]),
+                     sym_str(trait->u.trait_.name));
+            return false;
+        }
+        ImplSym **sims = impls_for(c, sup, target);
+        bool here = false;
+        for (usize i = 0; i < ALEN(sims); i++)
+            if (sims[i]->home == home) here = true;
+        if (!here) {
+            diag_err(at, "impl '%s' requires an impl of supertrait "
+                     "'%s' in the same module",
+                     sym_str(trait->u.trait_.name),
+                     sym_str(sup->u.trait_.name));
+            return false;
+        }
+        if (!ck_super_impls_here(c, sup, target, home, at, depth + 1))
+            return false;
+    }
+    return true;
+}
+
 // ---- trait declaration law: sealed operator shapes --------------------------------------
 
 static bool is_operator_shape(Node *m) {
@@ -718,17 +769,14 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
         }
         return;   // no members to cover: the default IS the body
     }
-    // Ord requires Eq in the same module
-    if (trait == prelude_trait(c, "Ord")) {
-        ImplSym **eqs = impls_for(c, prelude_trait(c, "Eq"), target);
-        bool here = false;
-        for (usize i = 0; i < ALEN(eqs); i++)
-            if (eqs[i]->home == home) here = true;
-        if (!here) {
-            diag_err(im->span, "impl Ord requires impl Eq in the same module");
-            c->ok = false;
-        }
-    }
+    // A1 (type-system §4): the supertrait impl gate — §15's pinned
+    // Ord/Eq edge generalized to the declared supers (the prelude's
+    // own `trait Ord: Eq` is the first instance). Every super,
+    // transitively, must have an impl for this target in the same
+    // module; cyclic sets refuse at the trait's declaration, so the
+    // walk terminates (the depth cap is defensive)
+    if (!ck_super_impls_here(c, trait, target, home, im->span, 0))
+        c->ok = false;
     // W.0.2.3i: the trait's own arguments substitute into the
     // member signatures (arity-checked)
     Subst *tsubs = NULL;
@@ -1639,6 +1687,22 @@ bool ck_verify_bounds_tgs(Ck *c, Node *fn, Ty **tgs, Node *at) {
     return ck_verify_bounds(c, fn, vsubs, at);
 }
 
+// does any parameter named `name` carry (through its declared
+// bounds' supertrait sets) the bound `bound`?
+static bool ck_supers_carry(Ck *c, GParam *gps, Sym name, Sym bound);
+
+static bool ck_supers_carry(Ck *c, GParam *gps, Sym name, Sym bound) {
+    for (usize i = 0; i < ALEN(gps); i++) {
+        if (!sym_eq(gps[i].name, name)) continue;
+        for (usize b = 0; b < ALEN(gps[i].bounds); b++) {
+            TypeSym *ts = ck_lookup_type(c, c->cur_mod, gps[i].bounds[b]);
+            Node *tr = ts && ts->decl->kind == ND_TRAIT ? ts->decl : NULL;
+            if (tr && ck_trait_supers_contain(c, tr, bound, 0)) return true;
+        }
+    }
+    return false;
+}
+
 // Does the caller's own generics (its fn's, or its enclosing impl's)
 // declare the parameter `name` with the bound `bound`? (§8
 // transitive bounds.)
@@ -1663,6 +1727,17 @@ bool ck_tvar_has_bound(Ck *c, Sym name, Sym bound) {
                     if (sym_eq(bs[b], bound)) return true;
             }
         }
+    }
+    // A1 (§4's bound closure): a parameter carrying Sub carries
+    // every declared super of Sub — `T: Ord` answers an `Eq`
+    // demand (§15's edge generalized; the prelude's own
+    // `trait Ord: Eq` is the instance)
+    if (fn && ck_supers_carry(c, fn->u.fn.gparams, name, bound))
+        return true;
+    if (fn && fn->u.fn.owner.id) {
+        Node *im = ck_impl_of_method(fn);
+        if (im && ck_supers_carry(c, im->u.impl_.gparams, name, bound))
+            return true;
     }
     return false;
 }

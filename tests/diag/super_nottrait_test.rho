@@ -1,0 +1,5 @@
+// spec: type-system §4 (A1) — a supertrait must be a trait
+// expect: supertrait 'Pt' of 'X' is not a trait
+struct Pt { v: u32 }
+trait X: Pt { fn s(self) -> i32, }
+fn main() -> i32 { return 0; }
