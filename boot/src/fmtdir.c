@@ -23,6 +23,17 @@ static bool parse_dir(const char *s, u32 n, FmtDir *d, const char **err) {
         *err = "the directive is empty";
         return false;
     }
+    // the Debug directive stands alone (A8, type-system §16.1):
+    // the spec is exactly '?' — any companion is a refusal
+    if (s[0] == '?') {
+        if (n != 1) {
+            *err = "the debug directive takes no companions in "
+                   "0.4.0 — the spec is exactly '?'";
+            return false;
+        }
+        d->debug = true;
+        return true;
+    }
     if (s[i] == '<' || s[i] == '>' || s[i] == '^') {
         d->align = s[i];
         i++;

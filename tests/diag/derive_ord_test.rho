@@ -1,5 +1,5 @@
-// spec: type-system §25 — only Eq and Hash derive
-// expect: only Eq and Hash derive
+// spec: type-system §25 — only Eq, Hash, and Debug derive
+// expect: only Eq, Hash, and Debug derive
 struct Pt {
   x: i32,
 }

@@ -317,7 +317,7 @@ hold.
       typarity 208/208; suite 578/578; selftest 2321/0; fmt
       prints the short form back, fixpoint holding; both canaries
       byte-stable.
-- [ ] **A8 (0.4.0) — `Debug` + `{:?}`**: the second printing
+- [x] **A8 (0.4.0) — `Debug` + `{:?}`**: the second printing
       trait: `trait Debug { fn debug(self) -> string }`, the `?`
       directive routes through it, Option/Result debug slotwise
       by default (the operator-trait default family), `derive
@@ -329,6 +329,127 @@ hold.
       table) — a type that never debugs never grows one.
       Acceptance: print fixtures; typarity; the kernel-exact
       audit row (the walker table's new ids counted). Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      LANDED WHOLE (§16.1 lawed docs-first, then both compilers
+      in one window): the prelude itself owns Option/Result's
+      slotwise impls (`impl[T: Debug] Debug for Option[T]`,
+      Result's under the WHERE-ON-IMPL seat A8 had to open — two
+      bounded parameters cannot share one bracket), so the fmt
+      consult serves them with ZERO new walker machinery; builtins
+      render natively as the Show lane; `derive Debug` MINTS the
+      method body at the derive (a format-composition AST —
+      "Name { f: .. }" / variant forms — checked and emitted like
+      user code, so both compilers answer byte-identically by
+      construction); the hand impls follow Show's any-module law
+      (Option/Result's own refuse — prelude-owned); the `?`
+      directive stands ALONE (`{:?}`; companions refuse, one
+      text). THE FLIGHT'S FINDS, each healed in the landing: (1)
+      the prelude's impls were INVISIBLE — impl visibility
+      counted only the use closure, never the universal-import
+      prelude (a latent class: no prelude impl had existed); (2)
+      TVAR-ARG INSTANTIATIONS — a generic context consulting a
+      generic impl minted a bound-less clone outside any impl
+      (W's debug asking Result[T, E]'s); the impl's own bounds
+      now graft onto tvar-arg clones BOTH compilers, and the
+      dead clones never emit (boot's reserve pass reserved them —
+      empty placeholder bodies died at validation); (3) the SELF
+      compiler's install_prelude IGNORED ImplDecl entirely (no
+      fold, no method graft) and its home-module law bound ALL
+      trait impls to the target's home — Show's any-module law
+      (§16) was a latent cross-compiler divergence until A8's
+      fixtures pinned it. ONE REGISTERED DEBT beside the landing:
+      the self road's WANT PROPAGATION into a struct-literal
+      field's second enum channel (`W { ok: Result.Ok(1) }` under
+      `W[i32, string]` — boot infers, self answers `<err>`; proven
+      A8-independent by a Debug-free probe) — a checker-parity
+      row for the window's parity sweep, its own flight.
+      Witnesses: lang/print rows green on both roads and
+      wasmtime (Option/Result/derive/hand/tuple/array/nesting +
+      the direct `.debug()` call — the MINTED method is callable
+      like any impl method); twelve diag pins green BOTH roads
+      (never-list payload, no-impl, the ?-companion, the derive
+      slot gate, the prelude-owned refusal, the generic-target
+      refusal, the impl-where name law, the tvar bound, the
+      undebuggable-field consult located at the derive, the
+      weak/fn never-list, the `format`-field hygiene refusal);
+      tokparity 284/284, astparity 289/289, typarity 209/209
+      byte-identical; suite 591/591; selftest 2321/0; the
+      determinism canary BYTE-STABLE (the prelude's impls emit
+      nothing unconsulted); loop_audit clean; INC_VTAG re-keyed.
+      THE FMT FIXPOINT, corrected: A8's own files sit at the
+      printer's fixpoint (the impl-where rendering joined the
+      printer; five files repaid), but the TREE-WIDE tier-B leg
+      is RED with 68 files — a PRE-EXISTING drift measured at
+      HEAD itself (A2's while-let desugars at parse with no
+      round-trip marker, so fmt prints the loop/match form; A4's
+      shorthand canonicalization was repaid for seven files
+      only). The A-wave's landings did not run the full gate; the
+      repayment is its own commit directly after this one.
+      THE LANDING'S OWN REVIEW (same window, before the commit;
+      eleven finds, each healed here): (1) the zero-field byte
+      DIVERGENCE — boot rendered `Name {  }` (two spaces), self
+      `Name { }`; one braced composer per compiler now and the
+      empty shape is `Name { }` (§16.1). (2) self's mint built
+      brace-variant patterns in BOOT's AST shape (PatBinds in
+      pats) where the self parser rows fnames — the unchecked
+      body hid it; the mint mints the parser's own shape.
+      (3) POSITIONAL-BINDER HYGIENE — the first flight's `v0`
+      binders are spellable, and syntax §7's refine law makes a
+      binder naming a unit variant of the payload's enum THAT
+      VARIANT: a legal program whose payload enum declared `v0`
+      REFUSED on boot (self compiled it); the binders are `$d0…`
+      (unspellable, the $test wrapper's law). (4) the named
+      HYGIENE refusal — a brace payload field spelled `format`
+      shadows the derived arm's own `format` call (braces bind by
+      field name); the derive refuses by name, one text both
+      compilers. (5) boot's mint stamped SPAN_NONE (every
+      refusal inside a derived body was unlocated, `rho: error:`)
+      and snprintf'd names into char[256] (silent truncation past
+      ~250 chars); every minted node carries the derive's span
+      and names compose by arena_sprintf. (6) the DERIVE NODE'S
+      SPAN was one decl late in BOTH parsers (stamped at the
+      token after the `;` — every derive diagnostic since 0.2.3
+      pointed at the next decl, and `derive Eq, Hash for T;`
+      seated two impls at ONE offset, ambiguous to the
+      check-cache's owner keys); each derived impl now sits at
+      its own trait-name token. (7) boot's check_pattern_form
+      refused `V()` against a variant DECLARED `V()` (spec §7's
+      `patterns?` allows it; construction accepted it; self
+      accepted the match) — constructible ⟺ matchable restored.
+      (8) a REFUSED derive still minted its body on boot (2-3
+      lines of mint-internal noise under the refusal); the
+      mint's precondition is now the derive's whole law (pure) —
+      refused derives mint nothing. (9) self's check pass never
+      CHECKED the minted body (the derive branch returned before
+      fn_check; refusals surfaced at lowering under a `lower`
+      prefix) — the body checks at check time now, one text.
+      (10) the derive was a PERMANENT CHECK-CACHE MISS (proven:
+      warm 0/1, `ck replay: method 'debug' absent for the
+      receiver stamp`; every module with a derive Debug re-checked
+      cold and rewrote its record each build) — the mint rides
+      the members stream, the replay re-mints through the same
+      pure builder, the body's rows pair by the synthetic-node
+      law (zero-offset seats); warm 1/1 with the type dump and
+      the ginst registry equal (the ckcache battery row pins
+      it). (11) the FILE-SIZE LAW — A8 pushed four files over
+      the 2,000-line cap (check.c 2019, check_expr.c 2002,
+      check/lib.rho 2071, check/syms.rho 2050, none guarded for
+      sources — only docs/spec are); the Debug lane carved to
+      boot/src/check_debug.c, self's mint to check/build.rho on
+      the mk_* synthetic-node family, the name-resolution ladder
+      to check/resolve.rho, and the copied twins folded (one
+      printing mint, one consult, one find_method_in, one
+      seat_member beside the default-member materialization's
+      own). ONE PRE-EXISTING find REGISTERED (not A8's): the
+      self compiler fails `unknown type 'FnSym'` checking ANY
+      program that imports the check facade — proven latent at
+      HEAD on a HEAD-built compiler (the mirror lane never
+      re-checks compiler-internal imports — boot compiles the
+      self compiler offline — and the batteries run under boot,
+      so no standing leg sees the lane); its own flight. Also
+      registered: self accepts `E.V { f: pat }` rename
+      sub-patterns (spec §7 gives brace variants binders only;
+      boot refuses) — a checker-parity row for the window's
+      parity sweep.
 
 ## Wave B — the error model
 

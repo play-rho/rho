@@ -1360,6 +1360,10 @@ char *fmt_parsed_file(ParsedFile *pf, const char *norm_text) {
                 }
                 f_str(&f, "]");
             }
+            // A8: the where clause on impls (the fn seat's own
+            // rendering — two bounded parameters cannot share one
+            // bracket)
+            f_wheres(&f, d->u.impl_.wheres);
             f_str(&f, " {\n");
             for (usize k = 0; k < ALEN(d->u.impl_.methods); k++) {
                 Node *m = d->u.impl_.methods[k];

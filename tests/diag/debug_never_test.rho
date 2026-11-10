@@ -1,0 +1,8 @@
+// spec: type-system §16.1 — the Debug never-list: a slice payload
+// refuses inside Option's default, naming the member's own law
+// expect: slices are never debug-printable
+fn main() -> i32 {
+  let a: Option[[]u8] = Option.None;
+  printf("{:?}\n", a);
+  return 0;
+}

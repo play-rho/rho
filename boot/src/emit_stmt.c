@@ -1321,7 +1321,14 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
             Module **ictxs;
             Module **ihomes;
             usize ninst = ck_inst_list(&iclones, &ictxs, &ihomes);
-            for (usize i = 0; i < ninst; i++) RESERVE(iclones[i]);
+            // the tvar-arg clones never emit (the emission loop's
+            // own guard) — a reserved slot without emission is an
+            // empty placeholder body, and the artifact dies at
+            // validation; reserve exactly what emits
+            for (usize i = 0; i < ninst; i++) {
+                if (ALEN(iclones[i]->u.fn.gparams)) continue;
+                RESERVE(iclones[i]);
+            }
         }
         // the tail: main, then the test entry when under the verb
         {
@@ -1437,6 +1444,13 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         Module **ihomes;
         usize ninst = ck_inst_list(&iclones, &ictxs, &ihomes);
         for (usize i = 0; i < ninst; i++) {
+            // a clone with gparams is a TVAR-ARG instantiation —
+            // minted while checking some RAW generic body (whose
+            // tvars rode the args; the impl's bounds grafted on,
+            // §16.1). Raw bodies never emit, so the clone is dead
+            // here: the concrete outer instantiation re-consults
+            // and mints a fresh gparam-less clone that emits
+            if (ALEN(iclones[i]->u.fn.gparams)) continue;
             em.cur_mod = ictxs[i];
             g_ck->alt_home = ihomes[i];
             emit_fn(&em, iclones[i]);

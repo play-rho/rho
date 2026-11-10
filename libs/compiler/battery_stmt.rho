@@ -1221,7 +1221,7 @@ test "operator trait laws: impls replace defaults, homes own impls" {
       assert(false);
     },
     Result.Err(e) => {
-      assert(str_contains(e, "impl Ord requires impl Eq"));
+      assert(str_contains(e, "requires an impl of supertrait 'Eq' in the same module"));
     },
   }
   match check.check_src("struct P { x: i32 }\nimpl Eq for P { fn eq(self, other: P) -> bool { return self.x == other.x; } }\nfn f(p: P) { let h = p.hash(); return; }\nfn main() { return; }") {

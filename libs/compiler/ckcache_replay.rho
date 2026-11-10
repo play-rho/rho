@@ -34,6 +34,7 @@ use check.FnSym;
 use check.ModSyms;
 use check.build_ginst_clone;
 use check.clone_default_member;
+use check.mint_debug_method;
 use check.GInst;
 use check.lookup_type;
 use check.lookup_type_closure;
@@ -566,7 +567,7 @@ struct CkUndo {
 // the neutral entry (every push site fills its own tag's captured
 // field on top of this — one literal, not eight per site)
 fn undo_seat(tag: i32, n: Node) -> CkUndo {
-  return CkUndo { tag: tag, n: n, ms: Option.None, fname: "", oldfns: Option.None, oldlen: 0, sub: 0, oldty: Option.None, oldtys: Vec.default(), oldann: Option.None, oldintr: 0, oldkind: NodeKind.Path, oldsegs: Vec.default() };
+  return CkUndo { tag, n, ms: Option.None, fname: "", oldfns: Option.None, oldlen: 0, sub: 0, oldty: Option.None, oldtys: Vec.default(), oldann: Option.None, oldintr: 0, oldkind: NodeKind.Path, oldsegs: Vec.default() };
 }
 // the unwind, REVERSED (LIFO — a later mutation may read an
 // earlier one's state; restoring backwards reproduces the walk's
@@ -1144,29 +1145,47 @@ fn rec_replay(mut ck: Ck, m: Module, rec: DecRec, mut undo: Vec[CkUndo]) -> Resu
       if d.trait_segs.len() > 0 {
         tn = d.trait_segs.get(0).get();
       }
-      let ts = match lookup_type(ck, m, tn) {
-        Option.Some(x) => x,
-        Option.None => {
-          return Result.Err("ck replay: trait '" + tn + "' absent for the materialized member in " + m.path);
-        },
-      };
-      let mut mem: Option[Node] = Option.None;
-      {
-        let mut mi2: usize = 0;
-        while mi2 < ts.decl.members.len() {
-          if ts.decl.members.get(mi2).get().name == row.name {
-            mem = Option.Some(ts.decl.members.get(mi2).get());
-          }
-          mi2 = mi2 + 1;
+      let clone = if d.derived {
+        // A8 (type-system §16.1): a DERIVED impl's member row is
+        // the Debug mint — re-minted pure from the target's LIVE
+        // decl through the cold walk's own builder (the derive
+        // carries no trait-default body to clone; the receiver
+        // stays bare for the recv row below, the body's own rows
+        // pair by the synthetic-node law)
+        if tn != "Debug" || row.name != "debug" {
+          return Result.Err("ck replay: a derived member '" + row.name + "' of '" + tn + "' has no mint in " + m.path);
         }
+        match lookup_type(ck, m, d.target) {
+          Option.Some(tts) => mint_debug_method(d, tts.decl),
+          Option.None => {
+            return Result.Err("ck replay: the derive target '" + d.target + "' absent in " + m.path);
+          },
+        }
+      } else {
+        let ts = match lookup_type(ck, m, tn) {
+          Option.Some(x) => x,
+          Option.None => {
+            return Result.Err("ck replay: trait '" + tn + "' absent for the materialized member in " + m.path);
+          },
+        };
+        let mut mem: Option[Node] = Option.None;
+        {
+          let mut mi2: usize = 0;
+          while mi2 < ts.decl.members.len() {
+            if ts.decl.members.get(mi2).get().name == row.name {
+              mem = Option.Some(ts.decl.members.get(mi2).get());
+            }
+            mi2 = mi2 + 1;
+          }
+        };
+        let mm = match mem {
+          Option.Some(x) => x,
+          Option.None => {
+            return Result.Err("ck replay: trait member '" + row.name + "' absent in " + m.path);
+          },
+        };
+        clone_default_member(mut ck, mm, d.target, row.ty)
       };
-      let mm = match mem {
-        Option.Some(x) => x,
-        Option.None => {
-          return Result.Err("ck replay: trait member '" + row.name + "' absent in " + m.path);
-        },
-      };
-      let clone = clone_default_member(mut ck, mm, d.target, row.ty);
       // the clone's for-desugar: a trait default's body is never
       // walked at its DEFINING module (check_trait_decl seals
       // signatures only), so the clone copies the For-form body —

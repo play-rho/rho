@@ -25,6 +25,32 @@ trait Hash {
 trait Show {
   fn to_str(self) -> string,
 }
+// The debugging lane's trait (A8, type-system §16.1): Debug is
+// programmer-facing structure where Show is presentation — {:?}
+// routes here and {} never changes.
+trait Debug {
+  fn debug(self) -> string,
+}
+// The slotwise defaults ARE the impls (§16.1): both channels
+// debug-able, Result included — Debug is presentation, an
+// unprintable Err is this lane's own failure. Prelude-owned: no
+// hand impl can replace them (the checker refuses by name).
+impl[T: Debug] Debug for Option[T] {
+  fn debug(self) -> string {
+    return match self {
+      Option.Some(v) => "Some(" + format("{:?}", v) + ")",
+      Option.None => "None",
+    };
+  }
+}
+impl[T, E] Debug for Result[T, E] where T: Debug, E: Debug {
+  fn debug(self) -> string {
+    return match self {
+      Result.Ok(v) => "Ok(" + format("{:?}", v) + ")",
+      Result.Err(e) => "Err(" + format("{:?}", e) + ")",
+    };
+  }
+}
 // The death hook (type-system §24): a struct's walker runs this
 // before the field releases, at the death check only — never on
 // panic paths, never callable by name.

@@ -1,5 +1,10 @@
 // spec: syntax §4.1 (A1) — the where clause + the trait-table
-// bounds split; both spellings are one seat
+// bounds split; both spellings are one seat. A8 adds the IMPL
+// seat: two bounded parameters cannot share one bracket (the
+// greedy fold), so the impl form carries the clause like a fn —
+// the prelude's own Result Debug impl is the first instance.
+// exit: 0
+// out: impl-where Wrap(Ok(Num { v: 5 }))
 struct Pair[K, V] {
   k: K,
   v: V,
@@ -12,6 +17,18 @@ impl[K: Eq, Hash, V] Eq for Pair[K, V] {
 impl[K: Eq, Hash, V] Hash for Pair[K, V] {
   fn hash(self) -> u64 {
     return self.k.hash();
+  }
+}
+struct Wrap[T, E] {
+  ok: Result[T, E],
+}
+struct Num {
+  v: i32,
+}
+derive Debug for Num;
+impl[T, E] Debug for Wrap[T, E] where T: Debug, E: Debug {
+  fn debug(self) -> string {
+    return "Wrap(" + format("{:?}", self.ok) + ")";
   }
 }
 fn pick[T, U](p: Pair[T, U], fallback: U) -> U where T: Eq, Hash {
@@ -28,6 +45,9 @@ fn main() -> i32 {
   let r = pick(p, 200);
   let two: u32 = 2;
   if same2(1, two, two) {
+    let inner: Result[Num, string] = Result.Ok(Num { v: 5 });
+    let w: Wrap[Num, string] = Wrap { ok: inner };
+    printf("impl-where {:?}\n", w);
     return r - 100;
   }
   return 1;

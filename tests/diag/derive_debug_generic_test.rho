@@ -1,0 +1,10 @@
+// spec: type-system §16.1 — a generic target hand-writes the
+// impl with its own bounds; the derive refuses
+// expect: derive Debug targets a non-generic aggregate
+struct G[T] {
+  v: T,
+}
+derive Debug for G;
+fn main() -> i32 {
+  return 0;
+}

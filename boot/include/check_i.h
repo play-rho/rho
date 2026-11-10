@@ -385,8 +385,19 @@ bool ck_tvar_has_bound(Ck *c, Sym name, Sym bound);   // §8 transitive,
                                                 // closing over the A1
                                                 // supertrait set
 bool ck_ty_printable(Ck *c, Ty *t, Node *at);   // §16: the printable law
+bool ck_ty_debuggable(Ck *c, Ty *t, Node *at);  // §16.1: the {:?} law (A8)
 bool ck_hashable(Ck *c, Ty *t, Node *at);       // §15: the hash law
 bool ck_default_eq_ok(Ck *c, Ty *t);            // pure: default == applies
+bool ck_default_debug_ok(Ck *c, Ty *t);         // pure: §16.1 derive gate (A8)
+bool ck_debug_derive_gate(Ck *c, Node *im, Node *decl);   // the derive's
+                                                // named refusals
+                                                // (generic target,
+                                                // the hygiene law)
+bool ck_debug_derivable(Ck *c, Node *decl);     // pure: the derive's
+                                                // whole law — the
+                                                // mint's precondition
+Node *ck_mint_debug_method(Node *im, Node *decl);   // the derived
+                                                // body (check_debug.c)
 bool ck_impl_visible(Ck *c, Node *trait, Ty *t, Module *from);
 Node *prelude_trait(Ck *c, const char *name);   // the prelude's own
                                                 // trait decl (identity key)

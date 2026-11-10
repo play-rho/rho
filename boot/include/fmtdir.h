@@ -11,14 +11,16 @@
 // The directed placeholder grammar (spec §5):
 //
 //   placeholder := '{}' | '{' ':' directive '}'
-//   directive   := [align] ['0'] [width] ['.' prec] [base]
+//   directive   := [align] ['0'] [width] ['.' prec] [base] | '?'
 //   align       := '<' | '>' | '^'
 //   width       := digits          (1..=1024)
 //   prec        := digits          (0..=99)
 //   base        := 'x' | 'X' | 'o' | 'b'
 //
-// plus the escapes '{{' and '}}' for literal braces. Any other
-// stray brace is a compile error, as is every malformed directive.
+// '?' is the Debug directive (A8, type-system §16.1) and takes no
+// companions: the spec is exactly '?'. plus the escapes '{{' and
+// '}}' for literal braces. Any other stray brace is a compile
+// error, as is every malformed directive.
 typedef struct FmtDir {
     char align;      // 0 none (type default), '<', '>', '^'
     bool zero;       // the '0' flag (numbers only; needs a width)
@@ -27,6 +29,7 @@ typedef struct FmtDir {
     u32 prec;        // fractional digits
     bool base;       // a base directive present
     char base_ch;    // 'x' | 'X' | 'o' | 'b'
+    bool debug;      // the '?' Debug directive, alone (A8)
 } FmtDir;
 
 // One scan event: a literal run (possibly a single escaped brace)

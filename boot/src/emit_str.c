@@ -1541,7 +1541,7 @@ static void emit_fmt_hole(Em *em, Node *arg, const FmtDir *d, u32 sb);
 // nested tuples recurse; the parked lanes are a borrow, so the only
 // +1s are the ones the renders themselves create and release)
 static void emit_show_parked(Em *em, Ty *st, u32 a0, ValType *lanes,
-                             u32 j0, u32 sub) {
+                             u32 j0, u32 sub, bool dbg) {
     if (!st) { em->bad = true; return; }
     if (st->kind == TY_STRING) {
         e(em, OP_LOCAL_GET, sub);
@@ -1593,7 +1593,7 @@ static void emit_show_parked(Em *em, Ty *st, u32 a0, ValType *lanes,
                 e(em, OP_LOCAL_SET, sub);
             }
             emit_show_parked(em, st->u.array.elem, a0, lanes,
-                             j0 + i * aln, sub);
+                             j0 + i * aln, sub, dbg);
         }
         e(em, OP_LOCAL_GET, sub);
         e(em, OP_I32_CONST, POOL_BASE + pool_add(em, aclose_, 1));
@@ -1623,7 +1623,7 @@ static void emit_show_parked(Em *em, Ty *st, u32 a0, ValType *lanes,
                 e(em, OP_CALL, k_ids.sb_cat);
                 e(em, OP_LOCAL_SET, sub);
             }
-            emit_show_parked(em, et, a0, lanes, j0 + j, sub);
+            emit_show_parked(em, et, a0, lanes, j0 + j, sub, dbg);
             j += ln;
         }
         // the 1-tuple closes with ',)' — the trailing comma is the
@@ -1643,11 +1643,14 @@ static void emit_show_parked(Em *em, Ty *st, u32 a0, ValType *lanes,
         return;
     }
     if (st->kind == TY_APP) {
-        // a Show impl's to_str over the parked value: struct-ref
+        // an impl's printing method over the parked value: struct-ref
         // receivers retain for the call (the row is a borrow), enum
-        // receivers push their row; the result pair releases after
-        Node *ts = ck_impl_method(g_ck, "Show", st, em->cur_mod,
-                                  "to_str");
+        // receivers push their row; the result pair releases after.
+        // The lane picks the trait (§16/§16.1): {} consults Show's
+        // to_str, {:?} Debug's debug — Option/Result ride the
+        // prelude's own slotwise impls here
+        Node *ts = ck_impl_method(g_ck, dbg ? "Debug" : "Show", st,
+                                  em->cur_mod, dbg ? "debug" : "to_str");
         if (!ts) {
             em->bad = true;
             return;
@@ -1794,7 +1797,7 @@ static void emit_fmt_hole(Em *em, Node *arg, const FmtDir *d, u32 sb) {
         e(em, OP_CALL, k_ids.buf_alloc);
         u32 sub = new_slot(em, ty_new(TY_I32));
         e(em, OP_LOCAL_SET, sub);
-        emit_show_parked(em, at, b, ls, 0, sub);
+        emit_show_parked(em, at, b, ls, 0, sub, d->debug);
         e(em, OP_LOCAL_GET, sub);
         e(em, OP_LOCAL_GET, sub);
         e(em, OP_I32_CONST, 8);
@@ -1816,7 +1819,7 @@ static void emit_fmt_hole(Em *em, Node *arg, const FmtDir *d, u32 sb) {
         e(em, OP_CALL, k_ids.buf_alloc);
         u32 sub = new_slot(em, ty_new(TY_I32));
         e(em, OP_LOCAL_SET, sub);
-        emit_show_parked(em, at, b, ls, 0, sub);
+        emit_show_parked(em, at, b, ls, 0, sub, d->debug);
         e(em, OP_LOCAL_GET, sub);
         e(em, OP_LOCAL_GET, sub);
         e(em, OP_I32_CONST, 8);
@@ -1826,11 +1829,17 @@ static void emit_fmt_hole(Em *em, Node *arg, const FmtDir *d, u32 sb) {
         e(em, OP_LOCAL_SET, P);
         pair_owned = true;
     } else if (kind == TY_APP) {
-        // a visible impl Show routes through its to_str (§16)
-        Node *ts = ck_impl_method(g_ck, "Show", at, em->cur_mod, "to_str");
+        // a visible impl routes through its printing method: Show's
+        // to_str for {}, Debug's debug for {:?} (§16/§16.1)
+        Node *ts = ck_impl_method(g_ck, d->debug ? "Debug" : "Show",
+                                  at, em->cur_mod,
+                                  d->debug ? "debug" : "to_str");
         if (!ts) {
-            diag_err(arg->span, "a '{}' argument must be printable "
-                     "(a text kind or a type with a Show impl)");
+            diag_err(arg->span, d->debug
+                     ? "a '{:?}' argument must be debug-printable "
+                       "(a text kind or a type with a Debug impl)"
+                     : "a '{}' argument must be printable "
+                       "(a text kind or a type with a Show impl)");
             em->bad = true;
             return;
         }

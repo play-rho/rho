@@ -12,6 +12,8 @@ use impls.is_drop_method;
 use syms.prelude_variant_owner;
 use impls.ty_printable;
 use impls.fmt_dir_type_ok;
+use impls.default_debug_ok;
+pub use impls.default_debug_ok;
 use comptime.parse_set_value;
 pub use syms.unify_into;
 pub use comptime.parse_set_value;
@@ -76,6 +78,8 @@ pub use impls.impls_of_module;
 pub use impls.impl_lane_candidates;
 pub use impls.impl_trait_method;
 pub use impls.impl_show_to_str;
+pub use impls.impl_print_method;
+pub use impls.find_method_in;
 use tyutil;
 use tyutil.ty_is_int;
 use tyutil.int_suffix_ty;
@@ -125,7 +129,7 @@ use syms.ModSyms;
 use syms.TypeSym;
 use syms.Sem;
 use syms.Local;
-use syms.resolve_path;
+use resolve.resolve_path;
 use lex;
 use lex.span;
 use fmtd;
@@ -186,7 +190,7 @@ pub use syms.CVal;
 pub use syms.lookup_type;
 pub use syms.lookup_type_closure;
 pub use syms.stamped_ts;
-pub use syms.resolve_path;
+pub use resolve.resolve_path;
 pub use syms.method_candidates;
 pub use syms.syms_of;
 // ---- scopes + the expression core (H1.7 slice 1) ---------------------------------------
@@ -335,6 +339,35 @@ fn super_impls_here(mut ck: Ck, tr: Node, target: string, m: Module, depth: i32)
   }
   return true;
 }
+// a materialized method takes its seat: appended to the impl,
+// rowed for the replay (C-2a: the replay re-derives it pure from
+// the LIVE decls — interface-keyed — and needs only the seat and
+// the self ty), and registered like a declared method (collection
+// ran before this pass). Two materializers ride it: a trait
+// default's clone and the derived Debug mint (§16.1)
+fn seat_member(mut ck: Ck, mut d: Node, m: Module, f: Node, self_ty: Ty) {
+  d.methods.push(f);
+  ck.rec.members.push(CkNamed { owner: d.span.off, name: f.name, ty: self_ty });
+  match syms_of(ck, m) {
+    Option.Some(ms0) => {
+      let mut ms = ms0;
+      let mut overs: Vec[FnSym] = Vec.default();
+      match ms.fns.get(f.name) {
+        Option.Some(existing) => {
+          let mut j: usize = 0;
+          while j < existing.len() {
+            overs.push(existing.get(j).get());
+            j = j + 1;
+          }
+        },
+        Option.None => {},
+      }
+      overs.push(FnSym { f, home: m });
+      ms.fns.put(f.name, overs);
+    },
+    Option.None => {},
+  }
+}
 fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   let mut tn = "";
   if d.trait_segs.len() > 0 {
@@ -369,10 +402,21 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   }
   // the home-module law: operator-trait impls for types live in
   // the target's home module (the operator impls at least; plain
-  // trait impls follow the same law)
+  // trait impls follow the same law). The PRINTING traits are the
+  // exemption (§16/§16.1): Show and Debug impls may live in any
+  // module — presentation, not semantics (boot's own gate shape;
+  // this was a latent cross-compiler divergence until A8's
+  // fixtures pinned the lane)
   match lookup_type(ck, m, d.target) {
     Option.Some(ts) => {
-      if ts.home.path != m.path {
+      // §16.1: Option/Result's Debug impls are prelude-owned (the
+      // slotwise defaults ARE the impls) — a hand impl outside
+      // their home (the prelude) cannot replace them
+      if tn == "Debug" && (d.target == "Option" || d.target == "Result") && ts.home.path != m.path {
+        bail(mut ck, "the Debug impls of '" + d.target + "' are the prelude's own slotwise defaults (§16.1) — a hand impl cannot replace them");
+        return;
+      }
+      if ts.home.path != m.path && tn != "Show" && tn != "Debug" {
         bail(mut ck, "operator/trait impls live in the target's home module: '" + d.target + "' is homed at " + ts.home.path);
         return;
       }
@@ -394,9 +438,10 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
   // satisfaction — Eq/Hash only, aggregate target, home module,
   // every slot default-safe, no hand-written twin
   if d.derived {
-    let okt = tn == "Eq" || tn == "Hash";
+    let is_dbg = tn == "Debug";
+    let okt = tn == "Eq" || tn == "Hash" || is_dbg;
     if !okt {
-      bail(mut ck, "only Eq and Hash derive (the §25 law; '" + tn + "' has no compiler-generated body)");
+      bail(mut ck, "only Eq, Hash, and Debug derive (the §25 law; '" + tn + "' has no compiler-generated body)");
       return;
     }
     match lookup_type(ck, m, d.target) {
@@ -404,6 +449,15 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
         if ts.decl.kind != NodeKind.StructDecl && ts.decl.kind != NodeKind.EnumDecl {
           bail(mut ck, "a derive targets a user struct or enum ('" + d.target + "' is not one)");
           return;
+        }
+        // §16.1: the derive's own named refusals (a generic
+        // target, the hygiene law) live with the mint (build.rho)
+        if is_dbg {
+          let why = debug_derive_refusal(ts.decl);
+          if why != "" {
+            bail(mut ck, why);
+            return;
+          }
         }
       },
       Option.None => {},
@@ -418,7 +472,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
           safe = false;
         },
       }
-    } else {
+    } else if tn == "Hash" {
       match ty_hashable(ck, Ty.App(d.target, make([]Ty, 0, Ty.Err), ""), "derive") {
         Result.Ok(b2) => {
           safe = b2;
@@ -427,6 +481,8 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
           safe = false;
         },
       }
+    } else {
+      safe = default_debug_ok(ck, Ty.App(d.target, make([]Ty, 0, Ty.Err), ""));
     }
     if !safe {
       bail(mut ck, "the byte law cannot derive '" + tn + "' — a never-listed or disabling slot refuses; hand-write the impls instead");
@@ -439,6 +495,35 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
           bail(mut ck, "derive Hash beside a hand-written impl Eq refuses — the hand eq retires the default fold; hand-write Hash too");
           return;
         }
+      }
+    }
+    // A8 (§16.1): the derived Debug mints its body as an ordinary
+    // method — seated like a materialized member (appended, rowed
+    // for the replay, registered), receiver-stamped (defect 48's
+    // law: this branch returns before the stamp loop below), and
+    // CHECKED here like any declared method (the tail's fn_check
+    // never runs for a derive; the first flight left the body to
+    // the lowering's oracle — a check that passed what boot
+    // refuses). A derive node mints once (boot's `have` guard)
+    if is_dbg {
+      let mut have = false;
+      for mf0 in d.methods.items() {
+        if mf0.kind == NodeKind.Fn && mf0.name == "debug" {
+          have = true;
+        }
+      }
+      match lookup_type(ck, m, d.target) {
+        Option.Some(ts) => {
+          if !have {
+            let sty = Ty.App(d.target, make([]Ty, 0, Ty.Err), "");
+            let mut dm = mint_debug_method(d, ts.decl);
+            seat_member(mut ck, mut d, m, dm, sty);
+            dm.params.get(0).get().ty = Option.Some(sty);
+            ck.rec.recv.push(CkNamed { owner: d.span.off, name: dm.name, ty: sty });
+            fn_check(mut ck, dm);
+          }
+        },
+        Option.None => {},
       }
     }
     return;
@@ -690,33 +775,7 @@ fn check_impl_decl(mut ck: Ck, mut d: Node, m: Module) {
           match mem.body {
             Option.Some(_) => {
               let clone = clone_default_member(mut ck, mem, d.target, self_ty);
-              d.methods.push(clone);
-              // C-2a: the materialization's own row — the replay
-              // re-derives the clone from the LIVE trait decl
-              // (pure, interface-keyed) and needs only the seat
-              // and the self ty
-              ck.rec.members.push(CkNamed { owner: d.span.off, name: mem.name, ty: self_ty });
-              // register like a declared method (collection ran
-              // before this pass)
-              match syms_of(ck, m) {
-                Option.Some(ms0) => {
-                  let mut ms = ms0;
-                  let mut overs: Vec[FnSym] = Vec.default();
-                  match ms.fns.get(mem.name) {
-                    Option.Some(existing) => {
-                      let mut j: usize = 0;
-                      while j < existing.len() {
-                        overs.push(existing.get(j).get());
-                        j = j + 1;
-                      }
-                    },
-                    Option.None => {},
-                  }
-                  overs.push(FnSym { f: clone, home: m });
-                  ms.fns.put(mem.name, overs);
-                },
-                Option.None => {},
-              }
+              seat_member(mut ck, mut d, m, clone, self_ty);
             },
             Option.None => {},
           }
@@ -862,6 +921,8 @@ use audit.ty_validate_pin;
 use audit.find_drop_clone;
 use audit.tail_set_walk;
 use build.build_ginst_clone;
+use build.mint_debug_method;
+use build.debug_derive_refusal;
 use build.mk_path_1;
 use build.mk_int_lit;
 use build.mk_bin_1;
@@ -884,6 +945,7 @@ use stmtty.block_ty;
 use stmtty.arm_body_ty;
 use stmtty.fn_check_g;
 pub use build.build_ginst_clone;
+pub use build.mint_debug_method;
 pub use build.mk_path_1;
 pub use build.mk_int_lit;
 pub use build.mk_bin_1;
@@ -1255,7 +1317,7 @@ fn repr_c_law(mut ck: Ck, m: Module, d: Node) {
     return;
   }
   let size = (run + maxal - 1) / maxal * maxal;
-  ck.clayouts.push(CLay { key: m.path + "." + d.name, name: d.name, offs: offs, size: size, align: maxal, fields: flds, enum_decls: edecls, sret: size > 16 });
+  ck.clayouts.push(CLay { key: m.path + "." + d.name, name: d.name, offs, size, align: maxal, fields: flds, enum_decls: edecls, sret: size > 16 });
 }
 // W.0.4.0 §31.4 (3b): one seat of the signature whitelist's
 // repr(C) growth — a #[repr(C)] struct in a two-segment extern's

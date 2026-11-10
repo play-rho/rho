@@ -98,8 +98,19 @@ ok   file:tests/diag/const_literal_fit_neg_test.rho
 ok   file:tests/diag/const_literal_fit_test.rho
 ok   file:tests/diag/count_utf8_step_i32_test.rho
 ok   file:tests/diag/count_vec_i32_test.rho
+ok   file:tests/diag/debug_companion_test.rho
+ok   file:tests/diag/debug_fn_test.rho
+ok   file:tests/diag/debug_never_test.rho
+ok   file:tests/diag/debug_noimpl_test.rho
+ok   file:tests/diag/debug_option_impl_test.rho
+ok   file:tests/diag/debug_tvar_test.rho
+ok   file:tests/diag/debug_weak_test.rho
 ok   file:tests/diag/default_bad_shape_test.rho
 ok   file:tests/diag/default_sealed_test.rho
+ok   file:tests/diag/derive_debug_badslot_test.rho
+ok   file:tests/diag/derive_debug_field_noimpl_test.rho
+ok   file:tests/diag/derive_debug_format_field_test.rho
+ok   file:tests/diag/derive_debug_generic_test.rho
 ok   file:tests/diag/derive_dup_test.rho
 ok   file:tests/diag/derive_never_test.rho
 ok   file:tests/diag/derive_ord_test.rho
@@ -159,6 +170,7 @@ ok   file:tests/diag/generic_slice_bound_test.rho
 ok   file:tests/diag/if_arms_unify_test.rho
 ok   file:tests/diag/if_cond_bool_test.rho
 ok   file:tests/diag/iflet_eq_test.rho
+ok   file:tests/diag/impl_where_bad_test.rho
 ok   file:tests/diag/index_bool_test.rho
 ok   file:tests/diag/index_float_string_test.rho
 ok   file:tests/diag/index_neg_unsigned_test.rho
@@ -516,6 +528,7 @@ ok   file:tests/params/comptime_width_u64_set_test.rho
 ok   file:tests/params/fold_prune_test.rho
 ok   file:tests/params/neg_unsigned_test.rho
 ok   file:tests/params/set_face_test.rho
+ok   file:tests/print/debug_test.rho
 ok   file:tests/print/directives_test.rho
 ok   file:tests/print/fmt_base_nofloat_test.rho
 ok   file:tests/print/format_directives_test.rho
@@ -576,4 +589,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-578/578 passed
+591/591 passed

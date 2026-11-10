@@ -250,6 +250,13 @@ pub fn build_native_os_d(path: string, arch: string, mac: i32, dbg: bool) -> Res
                 let mut ii: usize = 0;
                 while ii < ck.ginsts.len() {
                   let inst = ck.ginsts.get(ii).get();
+                  // A8: a gparam'd clone is a tvar-arg
+                  // instantiation — never lowers (the driver's
+                  // own law, the wasm arm's twin)
+                  if inst.clone.gparams.len() > 0 {
+                    ii = ii + 1;
+                    continue;
+                  }
                   let le3 = lower_into_native_d(mut funcs, ck, mut ls, es, inst.home, inst.clone, inst.clone.name, dbg, mut nlp, mut nlv, mut fmarks);
                   if le3 != "" {
                     return Result.Err(le3);
@@ -1576,7 +1583,7 @@ fn join_dwarf(syms: Vec[NativeSym], lines: Vec[FnLines], fm: Vec[FnMarks], toff:
         }
       };
       let seat0 = (start + toff) as i64;
-      out.push(DwarfFn { addr: seat0, slo: seat0, end: end + toff as i64, name: lrow.name, file: file, notes: notes });
+      out.push(DwarfFn { addr: seat0, slo: seat0, end: end + toff as i64, name: lrow.name, file, notes });
     }
   }
   return out;
@@ -1642,7 +1649,7 @@ pub fn lower_into_native_d(mut funcs: Vec[IrFunc], ck: Ck, mut ls: Layouts, es: 
             }
           }
         };
-        fmarks.push(DbgFnMarks { name: all.get(0).get().name, file: m.path, dseq: dseq, marks: marks });
+        fmarks.push(DbgFnMarks { name: all.get(0).get().name, file: m.path, dseq, marks });
       }
       let mut i: usize = 0;
       while i < all.len() {

@@ -12,7 +12,9 @@ use syms.CkGi;
 use syms.bail;
 use syms.ck_decl_key;
 use impls;
-use impls.impl_show_to_str;
+use impls.ImplSym;
+use impls.impl_print_method;
+use impls.find_method_in;
 use build.build_ginst_clone;
 use tyutil.targs_same;
 use tyutil.targs_key;
@@ -20,57 +22,44 @@ use ty.Ty;
 use ty.same;
 use modsys.Module;
 use parse.Node;
-use parse.NodeKind;
+// the generic-impl owner-method mint (defect 97's law — ONE body
+// for every trait whose dispatch routes through an owner method):
+// a GENERIC impl mints its owner-method clone here — the only
+// mutable-ck moment; the lowering finds the clone in the ginsts
+// registry by template + targs
+fn mint_owner_method[W: WalkStmt](mut ck: Ck, hit: Option[ImplSym], aargs: []Ty, mname: string, wlk: W) {
+  match hit {
+    Option.Some(im) => {
+      if im.generic && im.targ_names.len() == len(aargs) {
+        let _cl = instantiate_method_g(mut ck, find_method_in(im, mname), im.home, im.targ_names, aargs, wlk);
+      }
+    },
+    Option.None => {},
+  }
+}
 pub fn mint_generic_drop[W: WalkStmt](mut ck: Ck, at: Ty, wlk: W) {
   match at {
     Ty.App(tname, aargs, _) => {
-      match impls.drop_impl_for(ck, tname) {
-        Option.Some(im) => {
-          if im.generic && im.targ_names.len() == len(aargs) {
-            let mut fd = im.methods.get(0).get();
-            let mut j: usize = 0;
-            while j < im.methods.len() {
-              if im.methods.get(j).get().kind == NodeKind.TypeSeat {
-                j = j + 1;
-                continue;
-              }
-              if im.methods.get(j).get().name == "drop" {
-                fd = im.methods.get(j).get();
-              }
-              j = j + 1;
-            }
-            let _cl = instantiate_method_g(mut ck, fd, im.home, im.targ_names, aargs, wlk);
-          }
-        },
-        Option.None => {},
-      }
+      let hit = impls.drop_impl_for(ck, tname);
+      mint_owner_method(mut ck, hit, aargs, "drop", wlk);
     },
     _ => {},
   }
 }
-pub fn mint_generic_show[W: WalkStmt](mut ck: Ck, at: Ty, wlk: W) {
+// the printing lanes' mint (§16/§16.1): {} mints Show's to_str
+// clone, {:?} Debug's debug — the Debug lane serves the prelude's
+// own Option/Result impls. One body, the lane a parameter (the
+// show/debug mints were born as twins; A8's review folded them)
+pub fn mint_generic_print[W: WalkStmt](mut ck: Ck, at: Ty, wlk: W, dbg: bool) {
   match at {
     Ty.App(_, aargs, _) => {
-      match impl_show_to_str(ck, ck.cur_mod, at) {
-        Option.Some(im) => {
-          if im.generic && im.targ_names.len() == len(aargs) {
-            let mut fd = im.methods.get(0).get();
-            let mut j: usize = 0;
-            while j < im.methods.len() {
-              if im.methods.get(j).get().kind == NodeKind.TypeSeat {
-                j = j + 1;
-                continue;
-              }
-              if im.methods.get(j).get().name == "to_str" {
-                fd = im.methods.get(j).get();
-              }
-              j = j + 1;
-            }
-            let _cl = instantiate_method_g(mut ck, fd, im.home, im.targ_names, aargs, wlk);
-          }
-        },
-        Option.None => {},
-      }
+      let mname = if dbg {
+        "debug"
+      } else {
+        "to_str"
+      };
+      let hit = impl_print_method(ck, ck.cur_mod, at, dbg);
+      mint_owner_method(mut ck, hit, aargs, mname, wlk);
     },
     _ => {},
   }
@@ -103,7 +92,7 @@ pub fn instantiate_with[W: WalkStmt](mut ck: Ck, f: Node, home: Module, names: V
       // earlier module's seat (the replay resolves the registry
       // by key; a dangling key refuses loudly, the module
       // re-checks live — the miss-by-default law)
-      ck.rec.ginsts.push(CkGi { mint: false, key: ck_decl_key(f, home), targs: targs });
+      ck.rec.ginsts.push(CkGi { mint: false, key: ck_decl_key(f, home), targs });
       return gi.clone;
     }
   }
@@ -115,14 +104,14 @@ pub fn instantiate_with[W: WalkStmt](mut ck: Ck, f: Node, home: Module, names: V
     }
   }
   let cl = build_ginst_clone(mut ck, f, names, targs);
-  ck.ginsts.push(GInst { f: f, home: home, targs: targs, clone: cl });
+  ck.ginsts.push(GInst { f, home, targs, clone: cl });
   // C-2a: the mint row — logged AT THE PUSH (the registry's own
   // growth order: the enclosing seat precedes the nested mints
   // its re-check is about to record, so the stream's order IS the
   // registry's order); the clone itself re-mints pure at replay
   // through this same build arm, its own stamps riding the same
   // streams
-  ck.rec.ginsts.push(CkGi { mint: true, key: ck_decl_key(f, home), targs: targs });
+  ck.rec.ginsts.push(CkGi { mint: true, key: ck_decl_key(f, home), targs });
   // re-check as a plain fn on a CLEAN scope (the site's live
   // locals must not collide with the clone's params): fresh sems
   // carry concrete types, and generic calls inside record their

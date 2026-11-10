@@ -238,7 +238,7 @@ pub struct CkRec {
   pub warns: Vec[string],
 }
 pub fn new_ckrec(mod_path: string) -> CkRec {
-  return CkRec { mod_path: mod_path, folds: Vec.default(), recv: Vec.default(), members: Vec.default(), grafts: Vec.default(), pins: Vec.default(), nodes: Vec.default(), ginsts: Vec.default(), fors: Vec.default(), warns: Vec.default() };
+  return CkRec { mod_path, folds: Vec.default(), recv: Vec.default(), members: Vec.default(), grafts: Vec.default(), pins: Vec.default(), nodes: Vec.default(), ginsts: Vec.default(), fors: Vec.default(), warns: Vec.default() };
 }
 // the decl-identity key (instantiate_with's dedupe law, as one
 // string): name + owner + home path + the decl's span offset — a
@@ -457,7 +457,7 @@ fn syms_of_module(mut ck: Ck, m: Module) -> Result[ModSyms, string] {
           },
           Option.None => {},
         }
-        overs.push(FnSym { f: f, home: m });
+        overs.push(FnSym { f, home: m });
         ms.fns.put(f.name, overs);
       }
     } else if d.kind == NodeKind.TypeSeat {
@@ -729,57 +729,6 @@ pub fn suffix_ty_of(e: Node) -> Option[Ty] {
   }
   return Option.None;
 }
-fn const_ty_of(ck: Ck, k: Node) -> Ty {
-  match k.ty_ann {
-    Option.Some(t) => {
-      return t;
-    },
-    Option.None => {},
-  }
-  // an unannotated const types by its folded value (boot's
-  // ck_const_ty: int consts are i32, not i64); the node itself
-  // keeps no type — the dump still prints <inferred>
-  if k.kind == NodeKind.ConstDecl {
-    match ck.consts.get(k.name) {
-      Option.Some(v) => {
-        match v {
-          CVal.VI(_) => {
-            // CUT 11c: a width-carrying init (a suffixed literal or
-            // arithmetic over them) infers that width — boot's
-            // folded-value birth type, mirrored
-            match k.init {
-              Option.Some(init) => {
-                match suffix_ty_of(init) {
-                  Option.Some(st) => {
-                    return st;
-                  },
-                  Option.None => {},
-                }
-              },
-              Option.None => {},
-            }
-            return Ty.I32;
-          },
-          CVal.VU(_) => {
-            return Ty.U64;
-          },
-          CVal.VF(_) => {
-            return Ty.F64;
-          },
-          CVal.VB(_) => {
-            return Ty.Bool;
-          },
-          CVal.VS(_) => {
-            return Ty.Str;
-          },
-        }
-      },
-      Option.None => {},
-    }
-  }
-  return Ty.Err;
-}
-// the prelude module: parsed from the embedded source, its tables
 // installed like any module's
 fn install_prelude(mut ck: Ck) -> Result[Module, string] {
   let mut m = modsys.pseudo_module("<prelude>");
@@ -790,7 +739,9 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
     },
   };
   m.pf = pf;
-  for d in pf.decls.items() {
+  let mut di: usize = 0;
+  while di < pf.decls.len() {
+    let mut d = pf.decls.get(di).get();
     if d.kind == NodeKind.Fn {
       let mut overs: Vec[FnSym] = Vec.default();
       match ck.pre.fns.get(d.name) {
@@ -809,7 +760,38 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
       ck.pre.types.put(d.name, TypeSym { decl: d, home: m });
     } else if d.kind == NodeKind.ConstDecl || d.kind == NodeKind.StaticDecl || d.kind == NodeKind.ExternDecl {
       ck.pre.consts.put(d.name, d);
+    } else if d.kind == NodeKind.ImplDecl {
+      // A8 (type-system §16.1): the prelude's own impls —
+      // Option/Result's slotwise Debug. The graph's a1 normalize
+      // and the impl-decl walk never see the pseudo-module, so
+      // the fold and the method graft run HERE: the where-folded
+      // impl gparams ride the methods (the tvar-arg
+      // instantiation's license source — W's debug consulting
+      // Result[T, E]'s impl inside a generic body)
+      d.gparams = a1_split(ck, m, d.gparams);
+      a1_fold(mut ck, d);
+      if d.targs.len() > 0 {
+        let mut k: usize = 0;
+        while k < d.methods.len() {
+          let mut f = d.methods.get(k).get();
+          if f.kind == NodeKind.TypeSeat {
+            k = k + 1;
+            continue;
+          }
+          if f.gparams.len() > 0 {
+            k = k + 1;
+            continue;
+          }
+          let mut t: usize = 0;
+          while t < d.gparams.len() {
+            f.gparams.push(d.gparams.get(t).get());
+            t = t + 1;
+          }
+          k = k + 1;
+        }
+      }
     }
+    di = di + 1;
   }
   return Result.Ok(m);
 }
@@ -921,6 +903,43 @@ fn a1_normalize_decl(mut ck: Ck, m: Module, mut d: Node) {
     }
   } else if k == NodeKind.ImplDecl as i32 {
     d.gparams = a1_split(ck, m, d.gparams);
+    // the impl's own where fold (A8: the where clause rides impls
+    // — the grafted method bounds read the folded list). The fn
+    // fold's message names the fn; the impl names the impl
+    let mut wi: usize = 0;
+    while wi < d.wheres.len() {
+      let w = d.wheres.get(wi).get();
+      let mut gi: usize = 0;
+      let mut found = false;
+      while gi < d.gparams.len() {
+        if d.gparams.get(gi).get().name == w.name {
+          found = true;
+          let mut bs = d.gparams.get(gi).get().bounds;
+          let mut bi: usize = 0;
+          while bi < w.bounds.len() {
+            let b = w.bounds.get(bi).get();
+            let mut have = false;
+            let mut ki: usize = 0;
+            while ki < bs.len() {
+              if bs.get(ki).get() == b {
+                have = true;
+              }
+              ki = ki + 1;
+            }
+            if !have {
+              bs.push(b);
+            }
+            bi = bi + 1;
+          }
+          d.gparams.set(gi, GParam { name: d.gparams.get(gi).get().name, bounds: bs });
+        }
+        gi = gi + 1;
+      }
+      if !found {
+        bail(mut ck, "the where clause names '" + w.name + "', which is not a generic parameter of this impl");
+      }
+      wi = wi + 1;
+    }
     for mm in d.methods.items() {
       if mm.kind as i32 == NodeKind.Fn as i32 {
         a1_normalize_decl(mut ck, m, mut mm);
@@ -934,7 +953,7 @@ fn a1_normalize_module(mut ck: Ck, m: Module) {
   }
 }
 pub fn check_graph(g: Graph) -> Result[Ck, string] {
-  let mut ck = Ck { g: g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map.default(), cur_mod: g.root, tail_offs: Vec.default(), locals: Vec.default(), scope_floor: 0, err: "", err2: "", cur_ret: Ty.Unit, labels: Vec.default(), cur_gps: Vec.default(), alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default(), warns_on: true, in_unsafe: false, road: 0, let_pat: false, cur_blk: Vec.default(), cur_blk_i: 0, oin_frames: Vec.default(), rec: new_ckrec(""), recs: Vec.default(), cur_decl: "", clayouts: Vec.default() };
+  let mut ck = Ck { g, prelude: modsys.pseudo_module("<prelude>"), pre: new_syms(), syms: Map.default(), cur_mod: g.root, tail_offs: Vec.default(), locals: Vec.default(), scope_floor: 0, err: "", err2: "", cur_ret: Ty.Unit, labels: Vec.default(), cur_gps: Vec.default(), alt_home: modsys.pseudo_module("<none>"), emit_ladder: false, consts: Map.default(), ginsts: Vec.default(), statics: Vec.default(), tests: Vec.default(), warns: Vec.default(), warns_on: true, in_unsafe: false, road: 0, let_pat: false, cur_blk: Vec.default(), cur_blk_i: 0, oin_frames: Vec.default(), rec: new_ckrec(""), recs: Vec.default(), cur_decl: "", clayouts: Vec.default() };
   match install_prelude(mut ck) {
     Result.Ok(p) => {
       ck.prelude = p;
@@ -1234,270 +1253,6 @@ pub fn stamped_ts(ck: Ck, stamp: string, name: string) -> Option[TypeSym] {
   }
   return Option.None;
 }
-// ---- value lookup ----------------------------------------------------------------------
-fn sem_fn(f: Node, home: Module, overloaded: bool) -> Sem {
-  return Sem { f: Option.Some(f), item: Option.None, home: Option.Some(home), ty: fn_type_of(f), overloaded: overloaded };
-}
-fn sem_item(ck: Ck, it: Node, home: Module) -> Sem {
-  return Sem { f: Option.None, item: Option.Some(it), home: Option.Some(home), ty: const_ty_of(ck, it), overloaded: false };
-}
-// the module-level name ladder: module fns → consts → item
-// imports → root consts → prelude. (Locals and scopes ride the
-// H1.7 expression checker.)
-pub fn resolve_path(ck: Ck, m: Module, segs: Vec[string]) -> Option[Sem] {
-  if segs.len() == 1 {
-    let name = segs.get(0).get();
-    // THE SHADOW-HOME LAW's value seat: a clone re-check's free
-    // names resolve through the home's scope FIRST — the home's
-    // decls (fns with their overload sets, consts) and its item
-    // imports, exactly as the home's own body resolved them. The
-    // site's same-named bindings answer only on the home's miss,
-    // so a site shadow never changes a clone's meaning (boot's
-    // ck_home_value twin; this also seats the value-form rung the
-    // call lane's call_candidates never carried — fn-as-value in
-    // a clone body)
-    if m.path != ck.alt_home.path && ck.alt_home.path != "<none>" {
-      match syms_of(ck, ck.alt_home) {
-        Option.Some(hs) => {
-          match hs.fns.get(name) {
-            Option.Some(overs) => {
-              if overs.len() == 1 {
-                let o = overs.get(0).get();
-                return Option.Some(sem_fn(o.f, o.home, false));
-              }
-              // the home's overload set binds the marker — the
-              // clone's call resolves among the HOME's arms only
-              let r = overs.get(0).get();
-              return Option.Some(sem_fn(r.f, r.home, true));
-            },
-            Option.None => {},
-          }
-          match hs.consts.get(name) {
-            Option.Some(k) => {
-              return Option.Some(sem_item(ck, k, ck.alt_home));
-            },
-            Option.None => {},
-          }
-        },
-        Option.None => {},
-      }
-      match ck.alt_home.imports.get(name) {
-        Option.Some(b) => {
-          if !b.is_module {
-            let it = b.item.get();
-            let bhome = b.home.get();
-            if it.kind == NodeKind.Fn {
-              // the binding's home knows the fn under its OWN name
-              // (the import may bind an `as` rename)
-              match syms_of(ck, bhome) {
-                Option.Some(ihs) => {
-                  match ihs.fns.get(it.name) {
-                    Option.Some(overs) => {
-                      let r = overs.get(0).get();
-                      return Option.Some(sem_fn(r.f, r.home, overs.len() > 1));
-                    },
-                    Option.None => {},
-                  }
-                },
-                Option.None => {},
-              }
-            } else if it.kind == NodeKind.ConstDecl || it.kind == NodeKind.StaticDecl || it.kind == NodeKind.ExternDecl {
-              return Option.Some(sem_item(ck, it, bhome));
-            }
-          }
-        },
-        Option.None => {},
-      }
-    }
-    match syms_of(ck, m) {
-      Option.Some(ms) => {
-        match ms.fns.get(name) {
-          Option.Some(overs) => {
-            if overs.len() == 1 {
-              let o = overs.get(0).get();
-              return Option.Some(sem_fn(o.f, o.home, false));
-            }
-            // an overload set: the representative binds; the call
-            // site resolves (exact-match-unique)
-            let r = overs.get(0).get();
-            return Option.Some(sem_fn(r.f, r.home, true));
-          },
-          Option.None => {},
-        }
-        match ms.consts.get(name) {
-          Option.Some(k) => {
-            return Option.Some(sem_item(ck, k, m));
-          },
-          Option.None => {},
-        }
-      },
-      Option.None => {},
-    }
-    // item-imported values (use other.f;): the binding is the item
-    // itself, used unqualified under its own or the `as` name —
-    // the home's full overload set under the item's OWN name
-    match m.imports.get(name) {
-      Option.Some(b) => {
-        if !b.is_module {
-          let it = b.item.get();
-          let home = b.home.get();
-          if it.kind == NodeKind.Fn {
-            match syms_of(ck, home) {
-              Option.Some(hs) => {
-                match hs.fns.get(it.name) {
-                  Option.Some(overs) => {
-                    let r = overs.get(0).get();
-                    return Option.Some(sem_fn(r.f, r.home, overs.len() > 1));
-                  },
-                  Option.None => {},
-                }
-              },
-              Option.None => {},
-            }
-          } else if it.kind == NodeKind.ConstDecl || it.kind == NodeKind.StaticDecl || it.kind == NodeKind.ExternDecl {
-            return Option.Some(sem_item(ck, it, home));
-          }
-        }
-      },
-      Option.None => {},
-    }
-    // root consts are prelude-visible from every module; statics
-    // stay private to their home
-    if m.path != ck.g.root.path {
-      match syms_of(ck, ck.g.root) {
-        Option.Some(rs) => {
-          match rs.consts.get(name) {
-            Option.Some(k) => {
-              if k.kind == NodeKind.ConstDecl {
-                return Option.Some(sem_item(ck, k, ck.g.root));
-              }
-            },
-            Option.None => {},
-          }
-        },
-        Option.None => {},
-      }
-    }
-    // prelude fns and consts resolve from anywhere
-    match ck.pre.fns.get(name) {
-      Option.Some(overs) => {
-        let r = overs.get(0).get();
-        return Option.Some(sem_fn(r.f, r.home, overs.len() > 1));
-      },
-      Option.None => {},
-    }
-    match ck.pre.consts.get(name) {
-      Option.Some(k) => {
-        return Option.Some(sem_item(ck, k, ck.prelude));
-      },
-      Option.None => {},
-    }
-    return Option.None;
-  }
-  // qualified: through import bindings, one hop (deeper
-  // qualification rides the expression checker)
-  let head = segs.get(0).get();
-  let mut tm: Option[Module] = Option.None;
-  // THE SHADOW-HOME LAW's qualified seat: the home's own use block
-  // bound the module the body qualified through — the head
-  // resolves through the HOME's binding first, exactly as the
-  // home's own body did (the site's same-named binding never
-  // answers for a body it did not write; boot's ck_resolve_path
-  // qualified twin)
-  if ck.alt_home.path != "<none>" && ck.alt_home.path != m.path {
-    match ck.alt_home.imports.get(head) {
-      Option.Some(b2) => {
-        if b2.is_module {
-          tm = Option.Some(b2.m.get());
-        }
-      },
-      Option.None => {},
-    }
-  }
-  let mut tm_bound = false;
-  match tm {
-    Option.Some(_) => {
-      tm_bound = true;
-    },
-    Option.None => {},
-  }
-  if !tm_bound {
-    match m.imports.get(head) {
-      Option.Some(b) => {
-        if b.is_module {
-          tm = Option.Some(b.m.get());
-        }
-      },
-      Option.None => {},
-    }
-  }
-  match tm {
-    Option.Some(t) => {
-      let key = segs.get(1).get();
-      // a facade's pub use answers in the re-exported item's shape
-      match t.reexports.get(key) {
-        Option.Some(rx) => {
-          if !rx.is_module {
-            let it = rx.item.get();
-            if it.kind == NodeKind.Fn {
-              return Option.Some(sem_fn(it, rx.home.get(), false));
-            }
-            if it.kind == NodeKind.ConstDecl || it.kind == NodeKind.StaticDecl || it.kind == NodeKind.ExternDecl {
-              return Option.Some(sem_item(ck, it, rx.home.get()));
-            }
-            return Option.Some(Sem { f: Option.None, item: Option.Some(it), home: Option.Some(rx.home.get()), ty: Ty.Err, overloaded: false });
-          }
-          return Option.None;
-        },
-        Option.None => {},
-      }
-      match syms_of(ck, t) {
-        Option.Some(ms) => {
-          match ms.fns.get(key) {
-            Option.Some(overs) => {
-              // a module-qualified name answers a FREE fn only: a
-              // method may share the spelling (the owner's
-              // namespace is its own — the receiver lane resolves
-              // it). The representative must never be the method;
-              // before this law the FILE ORDER decided which
-              // overload a qualified call saw.
-              let mut frees: Vec[FnSym] = Vec.default();
-              for o in overs.items() {
-                if o.f.owner == "" {
-                  frees.push(o);
-                }
-              }
-              if frees.len() == 1 {
-                let o = frees.get(0).get();
-                return Option.Some(sem_fn(o.f, t, false));
-              }
-              if frees.len() > 1 {
-                let r = frees.get(0).get();
-                return Option.Some(sem_fn(r.f, t, true));
-              }
-            },
-            Option.None => {},
-          }
-          match ms.consts.get(key) {
-            Option.Some(k) => {
-              return Option.Some(sem_item(ck, k, t));
-            },
-            Option.None => {},
-          }
-          match ms.types.get(key) {
-            Option.Some(ts) => {
-              return Option.Some(Sem { f: Option.None, item: Option.Some(ts.decl), home: Option.Some(t), ty: Ty.Err, overloaded: false });
-            },
-            Option.None => {},
-          }
-        },
-        Option.None => {},
-      }
-    },
-    Option.None => {},
-  }
-  return Option.None;
-}
 // ---- method candidates -------------------------------------------------------------------
 //
 // Owner-named fns across the use closure (native methods of the
@@ -1619,7 +1374,7 @@ pub fn declare(mut ck: Ck, name: string, t: Ty, mutable: bool) {
       return;
     }
   }
-  ck.locals.push(Local { name: name, ty: t, is_mut: mutable, consumed: false, open_off: 0 });
+  ck.locals.push(Local { name, ty: t, is_mut: mutable, consumed: false, open_off: 0 });
 }
 pub fn lookup_local(ck: Ck, name: string) -> Option[Ty] {
   let mut i = ck.locals.len();

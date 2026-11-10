@@ -1,0 +1,132 @@
+// spec: type-system §16.1 (A8) — the Debug lane: {:?} routes
+// through Debug; Option/Result debug slotwise through the
+// prelude's own impls; derive Debug mints the composed body; a
+// hand impl routes through its debug; tuples/arrays render
+// elementwise; builtins render as the Show lane.
+// exit: 0
+// out: opt Some(7)
+// out: none None
+// out: err Err(boom)
+// out: ok Ok(3)
+// out: pt Pt { x: 1, y: -2 }
+// out: cir Circle(2.5)
+// out: unit Unit
+// out: rect Rect { w: 3, h: 4 }
+// out: hand Hand(9)
+// out: tup (1, two, Some(3))
+// out: arr [4, 5, 6]
+// out: nest Some(Some(11))
+// out: withp Some(Pt { x: 8, y: 9 })
+// out: scalar int 42 str txt f 1.5
+// out: direct Circle(9.5)
+// out: zf Z { }
+// out: vp N()
+// out: mp Two(1, a) Three(2, true, 0.5) One(9)
+// out: rec Rec { tag: Some(4), res: Err(bad), k: 7 }
+// out: hyg A(other) A(v0)
+// out: fld Box2 { red: green }
+// out: b true false
+struct Pt {
+  x: i32,
+  y: i32,
+}
+derive Debug for Pt;
+enum Shape {
+  Unit,
+  Circle(f64),
+  Rect { w: u32, h: u32 },
+}
+derive Debug for Shape;
+struct Hand {
+  v: i32,
+}
+impl Debug for Hand {
+  fn debug(self) -> string {
+    return "Hand(" + format("{:?}", self.v) + ")";
+  }
+}
+// A8's review edges: the empty aggregates render their closed
+// braces; a zero-payload tuple variant is Name(); multi-payload
+// variants join with ", "; payload fields consult the prelude's
+// impls inside the minted body (the generic-clone seats); the
+// hygiene rows — the minted positional binders are unspellable
+// (a user variant `v0` cannot collide) and a brace payload
+// field's binder may name a unit variant of its own enum
+struct Z {
+}
+derive Debug for Z;
+enum Q {
+  N(),
+  S,
+  Two(i32, string),
+  Three(i32, bool, f64),
+  One(u8),
+}
+derive Debug for Q;
+struct Rec {
+  tag: Option[i32],
+  res: Result[u8, string],
+  k: i32,
+}
+derive Debug for Rec;
+enum K {
+  v0,
+  other,
+}
+derive Debug for K;
+enum T {
+  A(K),
+}
+derive Debug for T;
+enum Color2 {
+  red,
+  green,
+}
+derive Debug for Color2;
+enum Wc {
+  Box2 { red: Color2 },
+}
+derive Debug for Wc;
+fn main() -> i32 {
+  let a: Option[i32] = Option.Some(7);
+  printf("opt {:?}\n", a);
+  let b: Option[i32] = Option.None;
+  printf("none {:?}\n", b);
+  let c: Result[i32, string] = Result.Err("boom");
+  printf("err {:?}\n", c);
+  let d: Result[i32, string] = Result.Ok(3);
+  printf("ok {:?}\n", d);
+  let p = Pt { x: 1, y: -2 };
+  printf("pt {:?}\n", p);
+  let s = Shape.Circle(2.5);
+  printf("cir {:?}\n", s);
+  let u = Shape.Unit;
+  printf("unit {:?}\n", u);
+  let r = Shape.Rect(w: 3, h: 4);
+  printf("rect {:?}\n", r);
+  let h = Hand { v: 9 };
+  printf("hand {:?}\n", h);
+  let tup = (1, "two", Option.Some(3));
+  printf("tup {:?}\n", tup);
+  let arr: [i32; 3] = [4, 5, 6];
+  printf("arr {:?}\n", arr);
+  let nest: Option[Option[i32]] = Option.Some(Option.Some(11));
+  printf("nest {:?}\n", nest);
+  let with_p = Option.Some(Pt { x: 8, y: 9 });
+  printf("withp {:?}\n", with_p);
+  printf("scalar int {:?} str {:?} f {:?}\n", 42, "txt", 1.5);
+  // the method seats: a derived impl's minted method is callable
+  // by name, a hand impl's too (§16.1's direct-call law)
+  let direct = Shape.Circle(9.5).debug();
+  printf("direct {}\n", direct);
+  let z = Z { };
+  printf("zf {:?}\n", z);
+  printf("vp {:?}\n", Q.N());
+  printf("mp {:?} {:?} {:?}\n", Q.Two(1, "a"), Q.Three(2, true, 0.5), Q.One(9));
+  let r2 = Rec { tag: Option.Some(4), res: Result.Err("bad"), k: 7 };
+  printf("rec {:?}\n", r2);
+  printf("hyg {:?} {:?}\n", T.A(K.other), T.A(K.v0));
+  printf("fld {:?}\n", Wc.Box2(red: Color2.green));
+  printf("b {:?} {:?}\n", true, false);
+  return 0;
+}

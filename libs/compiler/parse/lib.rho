@@ -4,6 +4,7 @@
 // grammar). Strictly 0.1.0 rho.
 use lex;
 use lex.TokKind;
+use lex.Span;
 use ty.Ty;
 use std.collections.Vec;
 use pexpr_model;
@@ -484,6 +485,14 @@ fn parse_impl(mut p: P) -> Result[Node, string] {
       },
     }
   }
+  // A1: the where clause rides impls too (the fn seat's own
+  // grammar — two bounded parameters cannot share one bracket)
+  n.wheres = match parse_where(mut p) {
+    Result.Ok(w) => w,
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+  };
   match p_expect(mut p, TokKind.LBrace, "'{' in impl") {
     Result.Ok(_) => {},
     Result.Err(e) => {
@@ -851,10 +860,16 @@ fn parse_decls(mut p: P) -> Result[Vec[Node], string] {
   if k as i32 == TokKind.Ident as i32 && p_text(p, 0) == "derive" && p.toks.get((p.pos + 1) as usize).get().kind as i32 == TokKind.Ident as i32 {
     p.pos = p.pos + 1;
     let mut tnames: Vec[string] = Vec.default();
+    // each derived impl sits at ITS OWN trait-name token (boot's
+    // seat law): two traits in one derive share no span, and every
+    // derive diagnostic points at the trait it names
+    let mut tspans: Vec[Span] = Vec.default();
     loop {
+      let tsp = p_span(p);
       match p_expect_ident(mut p, "a trait name after 'derive'") {
         Result.Ok(t) => {
           tnames.push(t);
+          tspans.push(tsp);
         },
         Result.Err(e) => {
           return Result.Err(e);
@@ -890,7 +905,7 @@ fn parse_decls(mut p: P) -> Result[Vec[Node], string] {
     }
     let mut i: usize = 0;
     while i < tnames.len() {
-      let mut n = node(NodeKind.ImplDecl, p_span(p));
+      let mut n = node(NodeKind.ImplDecl, tspans.get(i).get());
       n.derived = true;
       n.trait_segs.push(tnames.get(i).get());
       n.target = target;

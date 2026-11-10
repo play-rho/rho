@@ -1,0 +1,11 @@
+// spec: type-system §16.1 — Option/Result's Debug impls are the
+// prelude's own slotwise defaults; a hand impl cannot replace them
+// expect: the Debug impls of 'Option' are the prelude's own slotwise defaults
+impl[T] Debug for Option[T] {
+  fn debug(self) -> string {
+    return "o";
+  }
+}
+fn main() -> i32 {
+  return 0;
+}

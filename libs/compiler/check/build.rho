@@ -12,14 +12,17 @@ use tyutil.ty_gparamize;
 use syms.Ck;
 use lex;
 use lex.span;
+use lex.Span;
 use syms.lookup_type_closure;
 use ty;
 use ty.Ty;
 use ty.same;
 use parse;
 use parse.Node;
+use parse.GParam;
 use parse.NodeKind;
 use parse.Param;
+use parse.Field;
 use std.collections.Vec;
 // C-2b: the ginst clone's PURE construction, extracted from
 // instantiate_with's build arm (the replay re-mints clones through
@@ -30,6 +33,28 @@ pub fn build_ginst_clone(mut ck: Ck, f: Node, names: Vec[string], targs: []Ty) -
   let mut cl = parse.node(NodeKind.Fn, f.span);
   cl.name = f.name + "$" + targs_key(targs);
   cl.owner = f.owner;
+  // A8 (§16.1) — the tvar-arg graft (boot's ck_instantiate twin):
+  // when an instantiation's argument is itself a tvar (a generic
+  // context consulting a generic impl — W's debug asking
+  // Result[T, E]'s), the substituted-in variable carries the
+  // template's OWN bound on that parameter (the caller's bounds
+  // are the license the impl demanded) — the clone keeps those
+  // gparams so its re-check's consults see the license. A
+  // concrete-arg clone stays concrete; a gparam'd clone never
+  // lowers (the lowerer's own skip — the concrete outer
+  // instantiation re-consults and mints fresh)
+  let mut tgi: usize = 0;
+  while tgi < len(targs) {
+    match targs[tgi] {
+      Ty.Var(vn) => {
+        if tgi < f.gparams.len() {
+          cl.gparams.push(GParam { name: vn, bounds: f.gparams.get(tgi).get().bounds });
+        }
+      },
+      _ => {},
+    }
+    tgi = tgi + 1;
+  }
   // W.0.3.0a: a SelfT ret/body (the Default shape — `fn default()
   // -> Self`) binds the INSTANTIATED owner through the same Self
   // table, while the registry key keeps the receiver-args shape
@@ -204,4 +229,183 @@ pub fn range_bound_is_bare_lit(e: Node) -> bool {
 }
 pub fn is_int_ty(t: Ty) -> bool {
   return same(t, Ty.I8) || same(t, Ty.I16) || same(t, Ty.I32) || same(t, Ty.I64) || same(t, Ty.U8) || same(t, Ty.U16) || same(t, Ty.U32) || same(t, Ty.U64) || same(t, Ty.Usize);
+}
+// ---- A8 (type-system §16.1): the derived Debug body mint ------------------
+//
+// The derived impl has no authored method, but Debug's routing
+// CALLS one — so the derive MINTS it as an ordinary method
+// (checked and lowered like user code): a struct composes
+// "Name { f: .., .. }" around format("{:?}", self.f) per field;
+// an enum matches over its variants — "V", "V(<debug>)",
+// "V { f: <debug> }". The recursion is the fmt machinery's own
+// (Option/Result through the prelude's slotwise impls, hand impls
+// through the consult) — boot's mint twin, byte-identical bodies.
+//
+// THE SYNTHETIC-NODE LAW rides the body (the mk_* family's own
+// seat): every synthesized expression and pattern node sits at
+// span offset zero, so the check-cache replay pairs the body's
+// rows one per node per kind in walk order (a shared real offset
+// would land every row on the first matching node). The rowless
+// frame nodes — the method, its block/return, the match and its
+// arms and the variant patterns — carry the DERIVE's span: the
+// decl-identity key and the statement's line. The mint is PURE
+// (the decl is its only input): the replay re-mints through this
+// same body (the members row is the mint's marker).
+fn mk_str_1(s: string) -> Node {
+  let mut n = parse.node(NodeKind.Str, lex.span(0, 0));
+  n.sval = s;
+  return n;
+}
+// format("{:?}", subject) — the hole recurses the whole §16.1
+// law; the argument rows ride like a parsed call's (one mut flag
+// and one name seat per argument, pexpr's own shape)
+fn mk_debug_hole(subject: Node) -> Node {
+  let mut call = parse.node(NodeKind.Call, lex.span(0, 0));
+  call.callee = Option.Some(mk_path_1("format"));
+  call.args.push(mk_str_1("{:?}"));
+  call.args.push(subject);
+  call.arg_mut.push(false);
+  call.arg_mut.push(false);
+  call.arg_names.push("");
+  call.arg_names.push("");
+  return call;
+}
+// "Name { f: <debug>, .. }" over one field list — the struct's own
+// body and the brace variant's, ONE composer (boot's dbg_braced
+// twin): the separator and the label ride one literal per field
+// (", f: "), a struct's hole reads self.f, a variant's reads its
+// binder f. Zero fields close as "Name { }" (§16.1's empty shape,
+// both compilers byte-identical)
+fn mk_debug_braced(name: string, fields: Vec[Field], of_self: bool) -> Node {
+  if fields.len() == 0 {
+    return mk_str_1(name + " { }");
+  }
+  let mut e = mk_str_1(name + " { ");
+  let mut i: usize = 0;
+  while i < fields.len() {
+    let f = fields.get(i).get();
+    let sep = if i > 0 {
+      ", "
+    } else {
+      ""
+    };
+    e = mk_bin_1(e, "+", mk_str_1(sep + f.name + ": "));
+    let mut subj = mk_path_1(f.name);
+    if of_self {
+      subj = parse.node(NodeKind.Field, lex.span(0, 0));
+      subj.lhs = Option.Some(mk_path_1("self"));
+      subj.name = f.name;
+    }
+    e = mk_bin_1(e, "+", mk_debug_hole(subj));
+    i = i + 1;
+  }
+  return mk_bin_1(e, "+", mk_str_1(" }"));
+}
+fn mk_debug_enum(sp: Span, decl: Node) -> Node {
+  let mut mt = parse.node(NodeKind.Match, sp);
+  mt.scrutinee = Option.Some(mk_path_1("self"));
+  for v in decl.variants.items() {
+    let mut arm = parse.node(NodeKind.Arm, sp);
+    let mut pat = parse.node(NodeKind.PatVariant, sp);
+    pat.segs.push(decl.name);
+    pat.segs.push(v.name);
+    pat.ival = v.form as u64;
+    if v.form == 1 {
+      // V($d0, $d1, ..): positional binders under UNSPELLABLE
+      // names — syntax §7's refine law makes a bare binder that
+      // names a unit variant of the payload's enum THAT VARIANT
+      // ("never a binder"), so a spellable name (the first
+      // flight's v0) refused a legal program whose payload enum
+      // declared a variant `v0`; '$' is no identifier character
+      // (the $test wrapper's law). The outer "V(" .. ")" carries
+      // the parens (§16.1's shape); a zero-payload V() is one
+      // literal (the empty-tuple pattern law, spec §7)
+      let mut body: Option[Node] = Option.None;
+      let mut k: usize = 0;
+      while k < v.tuple_tys.len() {
+        let bname = "$d" + format("{}", k as i64);
+        let mut pb = parse.node(NodeKind.PatBind, lex.span(0, 0));
+        pb.name = bname;
+        pat.pats.push(pb);
+        if k > 0 {
+          body = Option.Some(mk_bin_1(body.get(), "+", mk_str_1(", ")));
+        }
+        let piece = mk_debug_hole(mk_path_1(bname));
+        if body == Option.None {
+          body = Option.Some(piece);
+        } else {
+          body = Option.Some(mk_bin_1(body.get(), "+", piece));
+        }
+        k = k + 1;
+      }
+      if body == Option.None {
+        arm.body = Option.Some(mk_str_1(v.name + "()"));
+      } else {
+        let mid = mk_bin_1(mk_str_1(v.name + "("), "+", body.get());
+        arm.body = Option.Some(mk_bin_1(mid, "+", mk_str_1(")")));
+      }
+    } else if v.form == 2 {
+      // V { f0, f1, .. }: the named binders ride fnames — the
+      // parser's own form-2 shape (braces bind by field name, §7;
+      // the first flight copied boot's PatBind-in-pats shape,
+      // which this AST never builds — the unchecked body hid it),
+      // the body is the braced composer over the variant's fields
+      for f in v.fields.items() {
+        pat.fnames.push(f.name);
+      }
+      arm.body = Option.Some(mk_debug_braced(v.name, v.fields, false));
+    } else {
+      arm.body = Option.Some(mk_str_1(v.name));
+    }
+    arm.lhs = Option.Some(pat);
+    mt.arms.push(arm);
+  }
+  return mt;
+}
+// The method node: fn debug(self) -> string { return <expr>; }
+// — the receiver stays bare (the caller stamps it and rows the
+// stamp, C-2a's own law)
+pub fn mint_debug_method(d: Node, decl: Node) -> Node {
+  let mut fn_n = parse.node(NodeKind.Fn, d.span);
+  fn_n.name = "debug";
+  // the target owns the method (candidate collection's key):
+  // x.debug() resolves like any impl method
+  fn_n.owner = d.target;
+  fn_n.params.push(Param { name: "self", ty: Option.None, is_mut: false, variadic: false });
+  fn_n.ret = Option.Some(Ty.Str);
+  let mut blk = parse.node(NodeKind.Block, d.span);
+  let mut ret = parse.node(NodeKind.Return, d.span);
+  ret.expr1 = Option.Some(if decl.kind == NodeKind.StructDecl {
+    mk_debug_braced(decl.name, decl.fields, true)
+  } else {
+    mk_debug_enum(d.span, decl)
+  });
+  blk.stmts.push(ret);
+  fn_n.body = Option.Some(blk);
+  return fn_n;
+}
+// The derive's two named refusals beside the never-list, pure
+// (boot's debug_derive_refusal twin, one text both compilers):
+// "" lawful; else the refusal. (1) a generic target — the derived
+// body mints format calls per slot and a generic target's tvars
+// carry no Debug bound to license them; (2) the hygiene law — a
+// named payload's binders ARE its field names (§7) and the arm's
+// holes call the prelude's `format`, so a payload field so named
+// would shadow the call inside its own arm
+pub fn debug_derive_refusal(decl: Node) -> string {
+  if decl.gparams.len() > 0 {
+    return "derive Debug targets a non-generic aggregate in 0.4.0 — a generic target hand-writes the impl with its own '[T: Debug, ...]' bounds";
+  }
+  if decl.kind == NodeKind.EnumDecl {
+    for v in decl.variants.items() {
+      if v.form == 2 {
+        for f in v.fields.items() {
+          if f.name == "format" {
+            return "derive Debug: the payload field 'format' of variant '" + v.name + "' would shadow the prelude's 'format' inside the derived arm (braces bind by field name) — hand-write the impl";
+          }
+        }
+      }
+    }
+  }
+  return "";
 }

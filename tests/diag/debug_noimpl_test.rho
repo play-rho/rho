@@ -1,0 +1,11 @@
+// spec: type-system §16.1 — a type with no visible Debug impl
+// refuses the {:?} lane by name
+// expect: 'Nude' is not debug-printable
+struct Nude {
+  v: i32,
+}
+fn main() -> i32 {
+  let n = Nude { v: 1 };
+  printf("{:?}\n", n);
+  return 0;
+}

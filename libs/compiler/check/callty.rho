@@ -49,7 +49,7 @@ use syms.Ck;
 use syms.CkNodeRow;
 use syms.FnSym;
 use syms.TypeSym;
-use syms.resolve_path;
+use resolve.resolve_path;
 use lex.span;
 use fmtd.fmt_scan_holes;
 use syms.lookup_type;

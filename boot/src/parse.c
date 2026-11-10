@@ -622,6 +622,9 @@ static Node *parse_impl(P *p) {
         }
         p_expect(p, T_RBRACK, "']' in impl target");
     }
+    // A1: the where clause rides impls too (the fn seat's own
+    // grammar — two bounded parameters cannot share one bracket)
+    if (!parse_where(p, &n->u.impl_.wheres)) return n;
     p_expect(p, T_LBRACE, "'{' in impl");
     while (!p_at(p, T_RBRACE) && !p_at(p, T_EOF)) {
         // W.0.4.0 §30: `type Item = i32;` — a seat pin. Pins ride
@@ -1339,10 +1342,18 @@ static void parse_decl(P *p, Node ***decls) {
         && p->toks[p->pos + 1].kind == T_IDENT) {
         p->pos++;
         Sym *tnames = NULL;
+        Span *tspans = NULL;
+        // each derived impl sits at ITS OWN trait-name token: two
+        // traits in one derive share no span (the check-cache keys
+        // rows by the decl's span offset, and every derive
+        // diagnostic points at the trait it names — not one decl
+        // late, the old p_new-at-the-next-token seat)
         for (;;) {
+            Span tsp = p_cur(p)->span;
             Sym tname = p_expect_ident(p, "a trait name after 'derive'");
             if (tname.id == 0) return;
             APUSH(tnames, tname);
+            APUSH(tspans, tsp);
             if (!p_eat(p, T_COMMA)) break;
             if (!p_at(p, T_IDENT)) {
                 p_err(p, "a trait name after ',' in derive");
@@ -1358,11 +1369,11 @@ static void parse_decl(P *p, Node ***decls) {
         }
         p_expect(p, T_SEMI, "';' after the derive");
         for (usize i = 0; i < ALEN(tnames); i++) {
-            Node *n = p_new(p, ND_IMPL);
+            Node *n = node_new(ND_IMPL, tspans[i]);
             n->u.impl_.derived = true;
             Sym *segs = NULL;
             APUSH(segs, tnames[i]);
-            Node *tp = p_new(p, ND_PATH);
+            Node *tp = node_new(ND_PATH, tspans[i]);
             tp->u.path.segs = segs;
             n->u.impl_.trait_path = tp;
             n->u.impl_.target = target;

@@ -902,8 +902,9 @@ Registered with the 0.4.0 window (2026-11-10); the states:
 - **owned (A7, landed)** — short closures `|x| e` (one form, now
   or never — a later arrival would split the ecosystem's style;
   §6.4's short-closure paragraph carries the law)
-- `trait Debug` and the `{:?}` directive — A8 (Show keeps `{}`;
-  Option and Result print in the Debug lane alone)
+- **owned (A8, landed)** — `trait Debug` and the `{:?}` directive
+  (Show keeps `{}`; Option and Result print in the Debug lane
+  alone; `type-system.md` §16.1 carries the law)
 - `trait From[T]` and `trait Error: Debug`, with the `?` ring —
   B1 (`?` matches the channel exactly, else converts through one
   visible From impl, never twice)

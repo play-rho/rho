@@ -4,6 +4,7 @@
 // scrutinee's enum first (unit and payload forms, or-patterns)
 // exit: 0
 // out: none 9 1 5 2 3 6 7 neg 8
+// out: tick 1 2
 enum Color {
   Red,
   Green,
@@ -124,5 +125,32 @@ fn main() -> i32 {
     },
   }
   printf("{}\n", color_n(Green) + take(Some(3)) + 3);
+  // spec §7's `path '(' patterns? ')'`: the EMPTY tuple payload —
+  // a variant declared V() constructs as V() and matches as V()
+  // (constructible ⟺ matchable; boot once refused the pattern,
+  // self accepted — A8's review healed the law to the spec)
+  match tick_n(Tick.Tock()) {
+    1 => {
+      printf("tick ");
+    },
+    _ => {
+      printf("tock? ");
+    },
+  }
+  printf("{} {}\n", tick_n(Tick.Tock()), tick_n(Tick.Tok));
   return 0;
+}
+enum Tick {
+  Tock(),
+  Tok,
+}
+fn tick_n(t: Tick) -> i32 {
+  return match t {
+    Tick.Tock() => {
+      1
+    },
+    Tick.Tok => {
+      2
+    },
+  };
 }

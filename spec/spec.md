@@ -316,7 +316,10 @@ weak back-edge pattern never meets these panics.
   literal braces; any other stray brace is a compile error, as
   is a directive disagreeing with its argument's type (base
   needs an integer, `'0'` a number, precision a float —
-  `type-system.md` §16). Every value prints via its `to_str` —
+  `type-system.md` §16). One more directive, alone: `{:?}` routes
+  through the Debug lane (`type-system.md` §16.1) and takes no
+  companions — any spec beside `?` is a compile error. Every value
+  prints via its `to_str` —
   the text kinds natively, user types through a visible `impl
   Show`; `Option`/`Result`, slices, and `fn` values are not
   printable — passing one is a compile error.

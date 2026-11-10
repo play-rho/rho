@@ -38,6 +38,10 @@ static bool is_printf_anchor(Ck *c, Overload *ov) {
 // any printable value's rendered text.
 static bool fmt_dir_type_ok(const FmtDir *d, Ty *t, Node *arg) {
     if (!t) return false;
+    // the Debug directive takes no companions (parse refused them
+    // already); it adds no type agreement of its own — the hole's
+    // debuggable law (§16.1) is the whole law
+    if (d->debug) return true;
     bool intg = t->kind == TY_I8 || t->kind == TY_I16
                 || t->kind == TY_I32 || t->kind == TY_I64
                 || t->kind == TY_U8 || t->kind == TY_U16
@@ -102,7 +106,12 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
                     holes++;
                     if (holes > nargs - 1) continue;   // the count check reports
                     Ty *t = ck_expr(c, args[holes], NULL);
-                    if (!ck_ty_printable(c, t, args[holes])) {
+                    // the ? hole routes through the Debug lane
+                    // (§16.1); every other placeholder through §16
+                    bool pok = evs[k].dir.debug
+                        ? ck_ty_debuggable(c, t, args[holes])
+                        : ck_ty_printable(c, t, args[holes]);
+                    if (!pok) {
                         ok = false;
                         continue;
                     }

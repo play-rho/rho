@@ -1,0 +1,14 @@
+// spec: syntax §4.1 (A1) — an impl's where clause names its own
+// generic parameters only
+// expect: which is not a generic parameter of this impl
+struct W {
+  v: i32,
+}
+impl[T] Debug for W where X: Debug {
+  fn debug(self) -> string {
+    return "w";
+  }
+}
+fn main() -> i32 {
+  return 0;
+}

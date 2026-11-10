@@ -13,9 +13,11 @@ pub struct FmtSpec {
   pub prec: i32,
   // 0 none, 'x' 'X' 'o' 'b'
   pub base_ch: u8,
+  // A8 (type-system §16.1): the Debug directive, alone
+  pub debug: bool,
 }
 pub fn fmtd_default() -> FmtSpec {
-  return FmtSpec { align: 0, zero: false, width: 0, has_prec: false, prec: 0, base_ch: 0 };
+  return FmtSpec { align: 0, zero: false, width: 0, has_prec: false, prec: 0, base_ch: 0, debug: false };
 }
 // parse one directive body (between ':' and '}', both exclusive).
 // Order is enforced: align, '0', width, '.' prec, base; the
@@ -25,6 +27,16 @@ pub fn fmtd_parse(s: string) -> Result[FmtSpec, string] {
   let n = len(s) as i32;
   let mut i = 0;
   if n == 0 {
+    return Result.Ok(d);
+  }
+  // the Debug directive stands alone (A8, §16.1): the spec is
+  // exactly '?' — any companion is a refusal (boot's parse_dir
+  // twin, one text both compilers)
+  if s[0] == 63 {
+    if n != 1 {
+      return Result.Err("the debug directive takes no companions in 0.4.0 — the spec is exactly '?'");
+    }
+    d.debug = true;
     return Result.Ok(d);
   }
   let c0 = s[0];

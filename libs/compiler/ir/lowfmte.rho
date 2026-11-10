@@ -25,7 +25,8 @@ use check.expr_ty;
 use check.FmtSpec;
 use check.fmtd_default;
 use check.fmtd_parse;
-use check.impl_show_to_str;
+use check.impl_print_method;
+use check.find_method_in;
 use model.ir_fn_name;
 use parse.Node;
 use parse.NodeKind;
@@ -414,7 +415,7 @@ pub fn fmt_hole[WC: LowExprCore](mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32,
       }
       let row = materialize(mut lw, v, row_ir_ty_of(at, lanes));
       let sub0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Call("k.buf_alloc", vec2(Val.I64(0), Val.I64(16))));
-      let sub = tuple_show_parked(mut lw, at, row, lanes, 0, sub0);
+      let sub = tuple_show_parked(mut lw, at, row, lanes, 0, sub0, d.debug);
       if lw.err != "" {
         return sb;
       }
@@ -593,20 +594,21 @@ pub fn fmt_hole[WC: LowExprCore](mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32,
           materialize(mut lw, v, IrTy.Buf2)
         } else {
           // a Show-routed aggregate (§16, boot's fmt law): the
-          // visible impl's to_str(self) renders the pair; the
+          // a visible impl's printing method renders the pair; the
           // callee owns the receiver's +1, the pair's own +1
           // rides the caller (released after the cat like a
-          // string's)
-          match impl_show_to_str(lw.ck, lw.ck.cur_mod, at) {
+          // string's). The lane picks the trait (§16/§16.1): {}
+          // consults Show's to_str, {:?} Debug's debug — the
+          // prelude's Option/Result slotwise impls ride the same
+          // generic-clone dispatch
+          match impl_print_method(lw.ck, lw.ck.cur_mod, at, d.debug) {
             Option.Some(im) => {
-              let mut fd2 = im.methods.get(0).get();
-              let mut j: usize = 0;
-              while j < im.methods.len() {
-                if im.methods.get(j).get().name == "to_str" {
-                  fd2 = im.methods.get(j).get();
-                }
-                j = j + 1;
-              }
+              let mname = if d.debug {
+                "debug"
+              } else {
+                "to_str"
+              };
+              let mut fd2 = find_method_in(im, mname);
               // defect 97: a GENERIC impl's check site minted
               // the owner-method clone into ginsts — dispatch to
               // the clone (Vec[i32] prints via to_str$i32), the
@@ -635,7 +637,11 @@ pub fn fmt_hole[WC: LowExprCore](mut lw: Lower, arg: Node, d: FmtSpec, sb0: u32,
               pb
             },
             Option.None => {
-              lw.err = "lowering: a '{}' argument must be printable " + "(a text kind or a type with a Show impl)";
+              lw.err = if d.debug {
+                "lowering: a '{:?}' argument must be debug-printable " + "(a text kind or a type with a Debug impl)"
+              } else {
+                "lowering: a '{}' argument must be printable " + "(a text kind or a type with a Show impl)"
+              };
               return sb;
             },
           }

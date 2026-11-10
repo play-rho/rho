@@ -1,0 +1,7 @@
+// spec: type-system §16.1 — the debug directive takes no
+// companions: the spec is exactly '?'
+// expect: the debug directive takes no companions
+fn main() -> i32 {
+  printf("{:?x}\n", 5);
+  return 0;
+}

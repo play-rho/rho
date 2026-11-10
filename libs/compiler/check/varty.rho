@@ -7,6 +7,7 @@
 // imports neither callty, exprty, nor the facade.
 use walk.WalkCore;
 use impls.ty_printable;
+use impls.ty_debuggable;
 use impls.proj_resolve;
 use impls.fmt_dir_type_ok;
 use clone;
@@ -61,14 +62,23 @@ pub fn printf_anchor_ok[WC: WalkCore](mut ck: Ck, e: Node, wc: WC) -> bool {
           if ty_is_err(at) {
             ok = false;
           } else {
-            if !ty_printable(mut ck, at) {
+            // the ? hole routes through the Debug lane (§16.1);
+            // every other placeholder through §16
+            let pok = if holes.get(hi).get().debug {
+              ty_debuggable(mut ck, at)
+            } else {
+              ty_printable(mut ck, at)
+            };
+            if !pok {
               ok = false;
             } else {
-              // defect 97: a GENERIC Show impl mints its
-              // owner-method clone here — the only mutable-ck
-              // moment; the lowering finds the clone in the
-              // ginsts registry by template + targs
-              wc.mint_generic_show_w(mut ck, at);
+              // defect 97: a GENERIC impl mints its owner-method
+              // clone here — the only mutable-ck moment; the
+              // lowering finds the clone in the ginsts registry by
+              // template + targs (the Debug lane serves the
+              // prelude's Option/Result impls — one mint, the
+              // lane its parameter)
+              wc.mint_generic_print_w(mut ck, at, holes.get(hi).get().debug);
               if !fmt_dir_type_ok(mut ck, holes.get(hi).get(), at) {
                 ok = false;
               }

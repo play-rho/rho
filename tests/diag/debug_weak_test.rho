@@ -1,0 +1,14 @@
+// spec: type-system §16.1 — the Debug never-list: weak views are
+// never debug-printable, no impl unlocks them (the param's type
+// is the want; no construction needed to refuse the lane)
+// expect: weak views are never debug-printable
+struct Node {
+  v: i32,
+}
+fn show(w: weak[Node]) -> i32 {
+  printf("{:?}\n", w);
+  return 0;
+}
+fn main() -> i32 {
+  return 0;
+}

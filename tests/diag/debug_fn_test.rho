@@ -1,0 +1,8 @@
+// spec: type-system §16.1 — the Debug never-list: fn values are
+// never debug-printable
+// expect: fn values are never debug-printable
+fn main() -> i32 {
+  let g: fn(i32) -> i32 = |x| x;
+  printf("{:?}\n", g);
+  return 0;
+}

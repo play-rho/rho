@@ -481,13 +481,14 @@ extends them past the never-list.
 Bounds follow §4–§8 unchanged: `[T: Eq]`/`[T: Ord]`/`[T: Hash]` as
 ordinary §8 bounds with static dispatch.
 
-## 16. Show — the printing trait
+## 16. Show and Debug — the two printing traits
 
 ```
-trait Show { fn to_str(self) -> string }
+trait Show  { fn to_str(self) -> string }
+trait Debug { fn debug(self) -> string }
 ```
 
-A prelude trait, addressed by identity against the prelude like the
+Prelude traits, addressed by identity against the prelude like the
 operator traits.
 
 - **Builtins satisfy `Show` natively** (§4): integers, floats,
@@ -519,6 +520,68 @@ operator traits.
   half-even on the value's exact decimal expansion (fixed
   notation); `-0.0` keeps its sign; `inf`/`nan` print as-is.
 - `to_str` may also be called directly as an ordinary method
+  wherever the trait is visible.
+
+### 16.1 Debug — the debugging lane (A8, 0.4.0)
+
+The second printing trait: Debug is the lane for programmer-facing
+structure, Show the lane for presentation. One directive routes
+through it.
+
+- **Builtins satisfy `Debug` natively**, rendering exactly as the
+  Show lane (`string.debug` is the value itself — no quoting in
+  0.4.0); no impl blocks for builtins, as ever.
+- **`Option`/`Result` satisfy `Debug` by default, slotwise** — the
+  operator-trait default family's printing member: `None`/`Some(v)`
+  render `"None"`/`"Some(" + v's debug + ")"`, `Ok(v)`/`Err(e)`
+  alike. Unlike Eq/Hash, `Result` is NOT refused here — Debug is
+  presentation (an unprintable `Err` is the debugging lane's own
+  failure), and both channels' payloads must themselves be
+  debug-able. A hand `impl Debug for Option`/`Result` is not
+  allowed: the defaults are prelude-owned, like the operators'
+  native satisfaction of builtins.
+- **The Debug never-list**: slices `[]T`, `weak[T]`, and `fn`
+  types are never debug-printable, and no impl unlocks them
+  (`Option`/`Result` print in this lane alone — `{}` keeps them
+  unprintable, §16 above unchanged).
+- **User structs and enums** satisfy `Debug` via
+  `impl Debug for T` — any module, receiver by the target's kind,
+  exactly Show's shape; the member is `debug`. Collisions are
+  §4/§6 errors; presentation, not semantics.
+- **`derive Debug for T;`** (§25) MINTS the member as ordinary
+  code: the body pass appends a real `fn debug(self) -> string`
+  to the derive's impl — a format-composition body checked and
+  emitted like user code, routed by `{:?}`, by bounds, and by a
+  direct `.debug()` call exactly as a hand impl's method is.
+  The derived renderings, the byte law: a struct is
+  `Name { f: <debug>, .. }` (declaration order, `Name { }` when
+  there are no fields); an enum's nullary variant is `Name`; a
+  tuple-payload variant is `Name(<debug>)` (`Name()` when the
+  payload is empty); a brace variant is `Name { f: <debug> }`.
+  A slot on the never-list — or nesting to one — refuses by name
+  at the derive. Two named refusals beside it: the target must be
+  a non-generic aggregate in 0.4.0 (a generic target hand-writes
+  the impl with its own `[T: Debug, …]` bounds), and a brace
+  variant's payload field may not be spelled `format` — braces
+  bind by field name (`syntax.md` §7), and the derived arm's
+  holes call the prelude's `format`, which the binder would
+  shadow; hand-write the impl. The derived positional binders are
+  unspellable (`$d0`, `$d1`, …): a bare binder that names a unit
+  variant of the payload's enum is that variant, never a binder
+  (§7), so a spellable binder would refuse a legal program. The
+  cost law: a type that never derives `Debug` never grows a debug
+  method — the derive is the only cost; an unused derive still
+  mints (the method is ordinary code).
+- **`{:?}`** is the Debug directive: the placeholder accepts
+  exactly the text kinds (natively), `Option`/`Result` (the
+  defaults), tuples and arrays (elementwise through the debug
+  lane, the §16 tuple/array renderings `(a, b)`/`[a, b]`), and
+  types with a visible `impl Debug` — hand and derived impls
+  route through the impl's `debug` alike. The directive
+  takes **no companions in 0.4.0**: the spec is exactly `?`
+  (`{:?}`); any align/`'0'`/width/`.prec`/base beside it is a
+  compile error, one text both compilers.
+- `debug` may also be called directly as an ordinary method
   wherever the trait is visible.
 
 ## 17. Expression and block values; the definite-exit law
@@ -1144,22 +1207,26 @@ Three additive surfaces, one law each:
    `Default` impl seats no walker, hooks no death, and changes no
    zero-initialization law: `make`'s zeroed form still requires a
    zero-safe element).
-2. **`derive Eq, Hash` — the explicit default.** A declaration
-   `derive Eq, Hash for T;` (the contextual keyword `derive`,
-   legal only at declaration position) MATERIALIZES the §15
-   defaults as satisfactions: bounds and §4 lookup see real impls
-   of exactly the traits named, while the operators keep emitting
-   the slotwise default (a derived impl has no body to call —
-   `a == b` and `x.hash()` route natively, byte-for-byte the
-   underived default). `derive` REFUSES by name when any slot is
-   on the never-list (or disables through nesting): the byte law
-   cannot derive a never-comparable value — hand-write both impls
-   instead (the retire law still binds a hand-written `Eq`).
-   `derive Ord` never parses — Ord stays non-derived (§15's
-   no-auto-derive law). A derived trait may not also be
-   hand-implemented in the same module (the duplicate-impl law);
-   `derive` of a non-operator trait or of `Show`/`Drop`/`Default`
-   refuses by name (they have no compiler-generated body).
+2. **`derive Eq, Hash, Debug` — the explicit default.** A
+   declaration `derive Eq, Hash for T;` (the contextual keyword
+   `derive`, legal only at declaration position) MATERIALIZES the
+   §15/§16.1 defaults as satisfactions: bounds and §4 lookup see
+   real impls of exactly the traits named, while the operators
+   keep emitting the slotwise default (a derived impl has no body
+   to call — `a == b` and `x.hash()` route natively,
+   byte-for-byte the underived default; a derived `Debug` MINTS its
+   body at the derive, §16.1's law). `derive` REFUSES by
+   name when any slot is on the trait's never-list (or disables
+   through nesting): the byte law cannot derive a
+   never-comparable value — hand-write both impls instead (the
+   retire law still binds a hand-written `Eq`). `derive Ord`
+   never parses — Ord stays non-derived (§15's no-auto-derive
+   law). A derived trait may not also be hand-implemented in the
+   same module (the duplicate-impl law); `derive` of a
+   non-operator trait or of `Show`/`Drop`/`Default` refuses by
+   name (they have no compiler-generated body — `Debug` joined
+   the derivable set in 0.4.0, A8: its compiler-generated body is
+   the minted format composition of §16.1).
 3. **Marker traits — compile-time only.** A trait may declare no
    members: `trait Sendable { }`. Satisfaction is the ordinary §4
    impl block (`impl Sendable for T { }`, empty), visible to §8

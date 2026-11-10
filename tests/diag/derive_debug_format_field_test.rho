@@ -1,0 +1,12 @@
+// spec: type-system §16.1 — braces bind by field name (syntax
+// §7), and the derived arm's holes call the prelude's `format`:
+// a payload field so named would shadow the call inside its own
+// arm. The derive refuses by name; hand-write the impl
+// expect: would shadow the prelude's 'format'
+enum Msg {
+  Text { format: i32 },
+}
+derive Debug for Msg;
+fn main() -> i32 {
+  return 0;
+}

@@ -70,7 +70,7 @@ use syms.FnSym;
 use syms.TypeSym;
 use syms.stamped_ts;
 use syms.Local;
-use syms.resolve_path;
+use resolve.resolve_path;
 use lex;
 use lex.span;
 use fmtd;
@@ -100,7 +100,7 @@ use spawnsee.spawn_sees_weak;
 use inst_family.instantiate;
 use inst_family.instantiate_method_g;
 use inst_family.mint_generic_drop;
-use inst_family.mint_generic_show;
+use inst_family.mint_generic_print;
 // ---- the call family's capability real (the A-knot threading) -----------------------
 // The call family (call_ty, variant_ctor_ty, intrinsic_ty, method_ty,
 // printf_anchor_ok) closes back into the expression core (expr_ty_g)
@@ -123,8 +123,8 @@ impl[W: WalkStmt] WalkCore for ExprCore[W] {
   fn instantiate_method_g_w(self, mut ck: Ck, f: Node, home: Module, onames: Vec[string], targs: []Ty) -> Node {
     return instantiate_method_g(mut ck, f, home, onames, targs, self.wlk);
   }
-  fn mint_generic_show_w(self, mut ck: Ck, at: Ty) {
-    mint_generic_show(mut ck, at, self.wlk);
+  fn mint_generic_print_w(self, mut ck: Ck, at: Ty, dbg: bool) {
+    mint_generic_print(mut ck, at, self.wlk, dbg);
   }
 }
 pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> Ty {
@@ -221,7 +221,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
                         let mut i: usize = 0;
                         while i < ts.decl.variants.len() {
                           if ts.decl.variants.get(i).get().name == name {
-                            return variant_ctor_ty(mut ck, e, ts.decl, name, want, ExprCore { wlk: wlk });
+                            return variant_ctor_ty(mut ck, e, ts.decl, name, want, ExprCore { wlk });
                           }
                           i = i + 1;
                         }
@@ -247,7 +247,7 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
                 let mut i: usize = 0;
                 while i < ts.decl.variants.len() {
                   if ts.decl.variants.get(i).get().name == vname2 {
-                    return variant_ctor_ty(mut ck, e, ts.decl, vname2, want, ExprCore { wlk: wlk });
+                    return variant_ctor_ty(mut ck, e, ts.decl, vname2, want, ExprCore { wlk });
                   }
                   i = i + 1;
                 }
@@ -613,10 +613,10 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
     return match_ty(mut ck, e, want, wlk);
   }
   if k == NodeKind.Call {
-    return call_ty(mut ck, e, want, ExprCore { wlk: wlk });
+    return call_ty(mut ck, e, want, ExprCore { wlk });
   }
   if k == NodeKind.Method {
-    return method_ty(mut ck, mut e, want, ExprCore { wlk: wlk });
+    return method_ty(mut ck, mut e, want, ExprCore { wlk });
   }
   if k == NodeKind.Field {
     return field_ty(mut ck, e, want, wlk);
@@ -1473,7 +1473,7 @@ pub fn assign_check[W: WalkStmt](mut ck: Ck, s: Node, wlk: W) {
       // W.0.2.4a: an OPEN binding on either side freezes to the
       // other's width first (boot's oin_bin_freeze seat — the
       // re-check agrees; 2 = the neg/fit law already refused)
-      let fz = oin_bin_freeze2(mut ck, OinBinState { l: lhs, r: s.rhs.get(), lt: lt, rt: rt });
+      let fz = oin_bin_freeze2(mut ck, OinBinState { l: lhs, r: s.rhs.get(), lt, rt });
       let mut rt_f = rt;
       if fz == 0 {
         let rt2 = expr_ty_g(mut ck, s.rhs.get(), Option.Some(lt), wlk);
@@ -1621,7 +1621,7 @@ pub fn field_ty[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> T
           let mut i: usize = 0;
           while i < ts.decl.variants.len() {
             if ts.decl.variants.get(i).get().name == e.name {
-              return variant_ctor_ty(mut ck, e, ts.decl, e.name, want, ExprCore { wlk: wlk });
+              return variant_ctor_ty(mut ck, e, ts.decl, e.name, want, ExprCore { wlk });
             }
             i = i + 1;
           }

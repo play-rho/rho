@@ -88,6 +88,11 @@ fn ckt_swap(s: string, from: string, to: string) -> string {
 }
 const CKT_DEP: string = "pub struct Box[T] {\n  pub v: T,\n}\npub fn Box.getv(self) -> T {\n  return self.v;\n}\npub trait Show {\n  fn show(self) -> string,\n  fn tag(self) -> string {\n    return \"box\";\n  },\n}\nimpl[T] Show for Box[T] {\n  fn show(self) -> string {\n    return \"b\";\n  }\n}\npub fn idf[T](v: T) -> T {\n  return v;\n}\npub fn twice(v: i32) -> i32 {\n  let s = v + 1;\n  return idf(v) + idf(s);\n}\npub const DK: i32 = 5;\n// C-3's own carrier (appended at the end — the standing offset\n// pins hold): dep_pg USES the prelude's owner-generic\n// Option.get, so the DEP module mints the instance at its own\n// walk and MAIN's pg inherits it — the cross-module mint/inherit\n// pair the rebind rows move across the module boundary\npub fn dep_pg(oo: Option[i32]) -> i32 {\n  return oo.get();\n}\n";
 const CKT_MAIN: string = "use ckt_dep;\nuse ckt_dep.Box;\nuse std.collections.Vec;\nfn main() -> i32 {\n  let vv: Vec[i32] = Vec.default();\n  let bx: Box[i32] = Box { v: 7 };\n  return ckt_dep.twice(21) + ckt_dep.DK + bx.getv() + vv.len() as i32;\n}\n// THE PRELUDE SEAT's own pin (the self tree's own find): an\n// owner-generic method on a PRELUDE type, instantiated in a\n// user span — the ginst row's home is the pseudo-module\n// '<prelude>', never a frame path; appended at the end so the\n// shape row's pinned offsets above stand\nfn pg(oo: Option[i32]) -> i32 {\n  return oo.get();\n}\n// THE METHOD SEAT's own pin (the tree-scale gate's second find,\n// moved down to the fixture — close_check@93378's own shape): a\n// dot-call is ONE Method node carrying its receiver AND its\n// arguments; a stamp inside the arguments (the struct-literal\n// field's Vec.default()) is unreachable to a walker without a\n// Method arm — appended at the end so the standing pins hold\nstruct Cell {\n  xs: Vec[i32],\n}\nfn Cell.take(mut self: Cell, c: Cell) {\n  self.xs = c.xs;\n}\nfn Cell.fill(mut self: Cell) {\n  self.take(Cell { xs: Vec.default() });\n  self.xs = Vec.default();\n}\n";
+// A8 (§16.1): the derive-Debug fixture — the minted member, its
+// receiver stamp, the minted body's node rows, and the prelude
+// impl clones its holes mint (Option/Result fields) all ride one
+// module's record
+const CKT_DBG: string = "struct Rec {\n  tag: Option[i32],\n  res: Result[u8, string],\n  k: i32,\n}\nderive Debug for Rec;\nenum Q {\n  N(),\n  Two(i32, string),\n  Br { red: i32 },\n}\nderive Debug for Q;\nfn dbg_show(r: Rec, q: Q) -> i32 {\n  return len(format(\"{:?} {:?}\", r, q));\n}\nfn main() -> i32 {\n  return 0;\n}\n";
 // seed the tree UNMODIFIED (the edit tests write their own dep
 // then check WITHOUT re-seeding — ckt_ck never touches files)
 fn ckt_seed() {
@@ -334,7 +339,7 @@ test "ckcache: the record round-trips (all streams; rot refused at head/body/tai
   rec.members.push(CkNamed { owner: 77, name: "tag", ty: Ty.App("m.Box", make([]Ty, 1, Ty.I32), "") });
   let mut bounds: Vec[string] = Vec.default();
   bounds.push("Show");
-  rec.grafts.push(CkGraft { owner: 77, name: "show", gp: GParam { name: "T", bounds: bounds } });
+  rec.grafts.push(CkGraft { owner: 77, name: "show", gp: GParam { name: "T", bounds } });
   rec.pins.push(CkPin { owner: 77, name: "tag", sub: 4294967295, ty: Ty.Str });
   rec.nodes.push(CkNodeRow { decl: "main", off: 311, kind: 1, ty: Ty.App("m.Box", make([]Ty, 1, Ty.I32), ""), aux: 0, text: "" });
   rec.nodes.push(CkNodeRow { decl: "twice", off: 122, kind: 2, ty: Ty.I64, aux: 0, text: "" });
@@ -1348,6 +1353,98 @@ test "ckcache: the gate (mint on cold, hit on the second pass, miss on a moved k
   };
   if dump_types_of(ckm) != dump_types_of(ckc) {
     panic("the gated miss's type dump diverged from the cold walk");
+  }
+}
+// A8 (§16.1): the derived Debug mint rides the record whole —
+// cold mint, warm HIT, dumps equal. The first flight's derive was
+// a PERMANENT miss (the recv row named a method the replay never
+// seated: "method 'debug' absent for the receiver stamp"); the
+// replay now re-mints from the members row and the synthetic rows
+// pair by the synthetic-node law
+test "ckcache: the derived Debug mint rides the record (cold mint, warm hit)" {
+  ckt_put("ckt_dbg.rho", CKT_DBG);
+  let g = match modsys.load("build/ckt_dbg.rho") {
+    Result.Ok(g2) => g2,
+    Result.Err(e) => {
+      panic("dbg load: " + e);
+    },
+  };
+  let c0 = match check.check_graph(g) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("dbg graph: " + e);
+    },
+  };
+  let names: Vec[string] = Vec.default();
+  let vals: Vec[string] = Vec.default();
+  let _rm = mkdir("build/ck", 493);
+  match io.write_file("build/ck/manifest", "") {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      panic("the battery cannot write build/ck (" + e + ")");
+    },
+  }
+  // COLD: the walk mints the record (the minted body's holes mint
+  // the prelude's Option/Result impl clones — the registry proves
+  // the body CHECKED, not just lowered)
+  let cold = match ckcache.ck_from_ckstore(c0, "ckb-dbg", names, vals) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("dbg cold: " + e);
+    },
+  };
+  if cold.ginsts.len() < 2 {
+    panic("the minted body minted no prelude impl clones");
+  }
+  // the replay asserted DIRECTLY (an Err is a miss)
+  let g2 = match modsys.load("build/ckt_dbg.rho") {
+    Result.Ok(g3) => g3,
+    Result.Err(e) => {
+      panic("dbg load 2: " + e);
+    },
+  };
+  let c02 = match check.check_graph(g2) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("dbg graph 2: " + e);
+    },
+  };
+  let rows2 = match ckcache.gate_rows(c02, "ckb-dbg", names, vals) {
+    Result.Ok(rs) => rs,
+    Result.Err(e) => {
+      panic("dbg rows 2: " + e);
+    },
+  };
+  match ckcache.replay_rows(c02, rows2, "ckb-dbg", names, vals) {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      panic("the dbg gate never hit: " + e);
+    },
+  }
+  // the entrance over a THIRD fresh graph: dump and registry equal
+  let g2b = match modsys.load("build/ckt_dbg.rho") {
+    Result.Ok(g5) => g5,
+    Result.Err(e) => {
+      panic("dbg load 2b: " + e);
+    },
+  };
+  let c02b = match check.check_graph(g2b) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("dbg graph 2b: " + e);
+    },
+  };
+  let hit = match ckcache.ck_from_ckstore(c02b, "ckb-dbg", names, vals) {
+    Result.Ok(c) => c,
+    Result.Err(e) => {
+      panic("dbg hit: " + e);
+    },
+  };
+  if dump_types_of(hit) != dump_types_of(cold) {
+    panic("the dbg gated hit's type dump diverged from the cold walk");
+  }
+  if hit.ginsts.len() != cold.ginsts.len() {
+    panic("the dbg gated hit's registry drifted");
   }
 }
 test "ckcache: the ckdigest verb mints under the fresh-key law (the gate reads the verb's own store)" {

@@ -802,6 +802,16 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
               let mut ii: usize = 0;
               while ii < ck.ginsts.len() {
                 let inst = ck.ginsts.get(ii).get();
+                // A8 (§16.1): a gparam'd clone is a TVAR-ARG
+                // instantiation — minted while checking some RAW
+                // generic body (whose tvars rode the args). Raw
+                // bodies never lower; the concrete outer
+                // instantiation re-consults and mints a fresh
+                // gparam-less clone that does
+                if inst.clone.gparams.len() > 0 {
+                  ii = ii + 1;
+                  continue;
+                }
                 let le3 = lower_into(mut funcs, ck, mut ls, es, inst.home, inst.clone, inst.clone.name, threads);
                 if le3 != "" {
                   return Result.Err(le3);
@@ -840,7 +850,7 @@ fn build_wasm_g(path: string, with_tests: bool, debug: bool, set_names: Vec[stri
                     export = export + "#" + format("{}", dup as i64);
                   }
                   seen.push(t.name);
-                  test_exports.push(TestExport { ir_name: ir_name, export: export });
+                  test_exports.push(TestExport { ir_name, export });
                   ti = ti + 1;
                 }
               }

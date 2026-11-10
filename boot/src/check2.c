@@ -176,7 +176,10 @@ Node *ck_impl_method(Ck *c, const char *trait, Ty *t, Module *from,
     ImplSym **hits = impls_for(c, trs->decl, t->u.app.name);
     for (usize i = 0; i < ALEN(hits); i++) {
         Module *home = hits[i]->home;
-        bool vis = home == from;
+        // the prelude is the universal import (§5's name law):
+        // its impls (Option/Result's slotwise Debug, §16.1) are
+        // visible from every module
+        bool vis = home == from || home == c->prelude;
         for (usize k = 0; !vis && k < ALEN(from->closure); k++)
             if (from->closure[k] == home) vis = true;
         if (!vis) continue;
@@ -205,7 +208,7 @@ bool ck_impl_visible(Ck *c, Node *trait, Ty *t, Module *from) {
     ImplSym **hits = impls_for(c, trait, t->u.app.name);
     for (usize i = 0; i < ALEN(hits); i++) {
         Module *home = hits[i]->home;
-        if (home == from) return true;
+        if (home == from || home == c->prelude) return true;
         for (usize k = 0; k < ALEN(from->closure); k++)
             if (from->closure[k] == home) return true;
     }
@@ -222,7 +225,7 @@ bool ck_impl_visible_hand(Ck *c, Node *trait, Ty *t, Module *from) {
     for (usize i = 0; i < ALEN(hits); i++) {
         if (hits[i]->impl->u.impl_.derived) continue;
         Module *home = hits[i]->home;
-        if (home == from) return true;
+        if (home == from || home == c->prelude) return true;
         for (usize k = 0; k < ALEN(from->closure); k++)
             if (from->closure[k] == home) return true;
     }
@@ -233,6 +236,7 @@ bool ck_satisfies(Ck *c, Node *trait, Ty *t, Module *from) {
     if (!trait || !t) return false;
     // native: builtins against the prelude's own
     if (trait == prelude_trait(c, "Show")
+        || trait == prelude_trait(c, "Debug")
         || is_operator_trait(c, trait)) {
         if (ty_is_scalar(t) || t->kind == TY_STRING) return true;
     }
@@ -608,7 +612,21 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
     Sym target = im->u.impl_.target;
     TypeSym *tts = ck_lookup_type(c, home, target);
     bool op_or_show = is_operator_trait(c, trait)
-                      || trait == prelude_trait(c, "Show");
+                      || trait == prelude_trait(c, "Show")
+                      || trait == prelude_trait(c, "Debug");
+    // §16.1: Option/Result's Debug impls are prelude-owned (the
+    // slotwise defaults ARE the impls) — a hand impl outside their
+    // home (the prelude) cannot replace them
+    if (trait == prelude_trait(c, "Debug") && tts && tts->home != home) {
+        const char *tn = sym_str(target);
+        if (strcmp(tn, "Option") == 0 || strcmp(tn, "Result") == 0) {
+            diag_err(im->span, "the Debug impls of '%s' are the "
+                     "prelude's own slotwise defaults (§16.1) — a "
+                     "hand impl cannot replace them", tn);
+            c->ok = false;
+            return;
+        }
+    }
     // the Clone laws (§26): user aggregates, home module, the
     // sealed shape
     if (is_clone_trait(c, trait)) {
@@ -719,11 +737,13 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
     // every slot default-safe, and no hand-written twin in the
     // module (the duplicate-impl law below covers the pair)
     if (im->u.impl_.derived) {
+        bool is_dbg = trait == prelude_trait(c, "Debug");
         bool ok_trait = trait == prelude_trait(c, "Eq")
-                        || trait == prelude_trait(c, "Hash");
+                        || trait == prelude_trait(c, "Hash")
+                        || is_dbg;
         if (!ok_trait) {
-            diag_err(im->span, "only Eq and Hash derive (the §25 law; "
-                     "'%s' has no compiler-generated body)",
+            diag_err(im->span, "only Eq, Hash, and Debug derive (the "
+                     "§25 law; '%s' has no compiler-generated body)",
                      sym_str(tsegs[ALEN(tsegs) - 1]));
             c->ok = false;
             return;
@@ -742,10 +762,18 @@ void ck_check_impl_decl(Ck *c, Node *im, Module *home) {
             c->ok = false;
             return;
         }
+        // §16.1: the derive's own named refusals (a generic target,
+        // the hygiene law) live with the lane (check_debug.c)
+        if (is_dbg && !ck_debug_derive_gate(c, im, tts->decl)) {
+            c->ok = false;
+            return;
+        }
         Ty *tt = ty_app(target, NULL);
         bool safe = trait == prelude_trait(c, "Eq")
                     ? ck_default_eq_ok(c, tt)
-                    : ck_default_hash_ok(c, tt);
+                    : trait == prelude_trait(c, "Hash")
+                      ? ck_default_hash_ok(c, tt)
+                      : ck_default_debug_ok(c, tt);
         if (!safe) {
             diag_err(im->span, "the byte law cannot derive '%s' — a "
                      "never-listed or disabling slot refuses; hand-write "
@@ -1507,7 +1535,23 @@ Node *ck_instantiate(Ck *c, Node *fn, Module *home, Ty **targs) {
     Node *cl = node_new(ND_FN, fn->span);
     cl->u.fn.name = fn->u.fn.name;
     cl->u.fn.owner = fn->u.fn.owner;
-    // no gparams: the clone is concrete
+    // no gparams: the clone is concrete — UNLESS an argument is
+    // itself a tvar (a generic context consulting a generic impl,
+    // e.g. W's debug asking Result[T, E]'s): the substituted-in
+    // variable carries the impl's OWN bound on that parameter (the
+    // caller's bounds are the license the impl demanded), so the
+    // clone's re-check sees the bound. Without it the clone is
+    // bound-less outside any impl and every consult on the
+    // variable misses (§16.1's first flight found it; the Show
+    // lane's same shape was latent — no prelude impl existed)
+    for (usize g = 0; g < ALEN(fn->u.fn.gparams); g++) {
+        Ty *ta = targs[g];
+        if (!ta || ta->kind != TY_VAR) continue;
+        GParam cg = { .name = ta->u.var };
+        for (usize b = 0; b < ALEN(fn->u.fn.gparams[g].bounds); b++)
+            APUSH(cg.bounds, fn->u.fn.gparams[g].bounds[b]);
+        APUSH(cl->u.fn.gparams, cg);
+    }
     for (usize k = 0; k < ALEN(fn->u.fn.params); k++) {
         Param q;
         memset(&q, 0, sizeof q);

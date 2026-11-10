@@ -1,0 +1,10 @@
+// spec: type-system §16.1/§25 — a never-list slot refuses the
+// derive by name
+// expect: the byte law cannot derive 'Debug'
+struct Bad {
+  s: []u8,
+}
+derive Debug for Bad;
+fn main() -> i32 {
+  return 0;
+}

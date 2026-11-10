@@ -773,10 +773,14 @@ void check_binder_laws(Ck *c, Node *p) {
 static void check_pattern_form(Ck *c, Node *p, VariantDef *v) {
     u8 got = p->u.pat_var.form;
     if (got == 1 && ALEN(p->u.pat_var.pats) == 0) got = 3;   // `Name()` shape
-    bool ok = (got == v->form)
-              || (got == 3 && v->form == 0)   // `A()` tolerated once? NO — refuse
-              || false;
-    if (got == 3) ok = false;
+    // `Name()` is the EMPTY tuple payload's own pattern: a variant
+    // declared `V()` constructs as `V()` and must match as `V()`
+    // (constructible ⟺ matchable; A8's minted derive body hit the
+    // old blanket refusal, and the self compiler already accepted
+    // — the parity heal). A nullary variant's pattern stays the
+    // bare `A`; `A()` against it still refuses below.
+    bool ok = got == v->form
+              || (got == 3 && v->form == 1 && ALEN(v->tuple_tys) == 0);
     if (!ok) {
         const char *want = v->form == 0 ? "no payload"
                           : v->form == 1 ? "tuple payload" : "named payload";

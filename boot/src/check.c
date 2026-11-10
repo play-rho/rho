@@ -1393,6 +1393,45 @@ static void check_impl_bodies(Ck *c, Module *m) {
                 }
             }
         }
+        // A8 (§16.1): a derived Debug mints its body here — before
+        // the receiver stamping, the generics grafting, and the
+        // body walk below, so the method rides the ordinary
+        // machinery whole. The mint's precondition IS the derive's
+        // whole law (ck_debug_derivable, pure — a refused derive
+        // mints nothing); the body's consults are the impl law's
+        // own refusals
+        if (im->u.impl_.derived && trait && tts
+            && trait == prelude_trait(c, "Debug")
+            && !ALEN(im->u.impl_.targs)
+            && (tts->decl->kind == ND_STRUCT
+                || tts->decl->kind == ND_ENUM)
+            && ck_debug_derivable(c, tts->decl)) {
+            bool have = false;
+            for (usize k = 0; k < ALEN(im->u.impl_.methods); k++)
+                if (im->u.impl_.methods[k]->kind == ND_FN
+                    && sym_eq(im->u.impl_.methods[k]->u.fn.name,
+                              intern("debug")))
+                    have = true;
+            if (!have) {
+                Node *dm = ck_mint_debug_method(im, tts->decl);
+                APUSH(im->u.impl_.methods, dm);
+                // register like a declared method (the default-clone
+                // precedent — candidate collection ran before this
+                // pass, the map row is appended the same way)
+                ModSyms *ms = ck_syms_of(c, m);
+                if (ms) {
+                    const char *mk = sym_str(dm->u.fn.name);
+                    FnSym *mfs = map_get(ms->fns, mk);
+                    if (!mfs) {
+                        mfs = arena_alloc(g_ar, sizeof *mfs, 16);
+                        memset(mfs, 0, sizeof *mfs);
+                        map_put(ms->fns, mk, mfs);
+                    }
+                    Overload ov = { .fn = dm, .home = m };
+                    APUSH(mfs->overs, ov);
+                }
+            }
+        }
         if (trait && self_ty) {
             for (usize mm = 0; mm < ALEN(trait->u.trait_.members); mm++) {
                 Node *mem = trait->u.trait_.members[mm];

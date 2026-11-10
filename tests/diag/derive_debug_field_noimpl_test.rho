@@ -1,0 +1,16 @@
+// spec: type-system §16.1 — a slot that passes the never-list
+// gate may still lack a visible Debug impl: the minted body's
+// consult refuses, located at the derive (the minted nodes carry
+// the derive's own span)
+// expect: 'Nude' is not debug-printable
+struct Nude {
+  v: i32,
+}
+struct Holder {
+  n: Nude,
+  k: i32,
+}
+derive Debug for Holder;
+fn main() -> i32 {
+  return 0;
+}

@@ -350,6 +350,107 @@ pub fn lookup_type_admission(ck: Ck, name: string) -> Option[TypeSym] {
     },
   }
 }
+// §16.1 (A8): the structural Debug-derive gate — pure, the boot
+// ck_default_debug_ok twin. The never-list members disable; a
+// user App slot passes structurally (the minted body's consults
+// are the impl law's own refusals)
+fn slot_disables_dbg(t: Ty) -> bool {
+  match t {
+    Ty.Slice(_) => {
+      return true;
+    },
+    Ty.Fn(_, _) => {
+      return true;
+    },
+    Ty.Ptr(_) => {
+      return true;
+    },
+    Ty.Weak(_) => {
+      return true;
+    },
+    Ty.V128 => {
+      return true;
+    },
+    Ty.Shared(_) => {
+      return true;
+    },
+    Ty.Atomic(_) => {
+      return true;
+    },
+    Ty.Array(aels, _) => {
+      if len(aels) > 0 {
+        return slot_disables_dbg(aels[0]);
+      }
+      return false;
+    },
+    Ty.Tuple(els) => {
+      for i in 0..len(els) {
+        if slot_disables_dbg(els[i]) {
+          return true;
+        }
+      }
+      return false;
+    },
+    Ty.App(name, args, _) => {
+      if name == "Option" || name == "Result" {
+        for i in 0..len(args) {
+          if slot_disables_dbg(args[i as usize]) {
+            return true;
+          }
+        }
+      }
+      return false;
+    },
+    _ => {
+      return false;
+    },
+  }
+  return false;
+}
+pub fn default_debug_ok(ck: Ck, t: Ty) -> bool {
+  match t {
+    Ty.App(name, args, _) => {
+      if name == "Option" || name == "Result" {
+        return !slot_disables_dbg(t);
+      }
+      match lookup_type_admission(ck, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.StructDecl {
+            for f in ts.decl.fields.items() {
+              if slot_disables_dbg(f.ty) {
+                return false;
+              }
+            }
+            return true;
+          }
+          if ts.decl.kind == NodeKind.EnumDecl {
+            for v in ts.decl.variants.items() {
+              for tt in v.tuple_tys.items() {
+                if slot_disables_dbg(tt) {
+                  return false;
+                }
+              }
+              for f in v.fields.items() {
+                if slot_disables_dbg(f.ty) {
+                  return false;
+                }
+              }
+            }
+            return true;
+          }
+          return false;
+        },
+        Option.None => {
+          return false;
+        },
+      }
+    },
+    _ => {
+      return false;
+    },
+  }
+  return false;
+}
 pub fn default_eq_ok(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
   match t {
     Ty.Array(aels, _) => {
@@ -679,6 +780,16 @@ pub fn visible_impls(ck: Ck, from: Module) -> Vec[ImplSym] {
       }
     }
   }
+  // the prelude is the universal import (§5's name law): its own
+  // impls (Option/Result's slotwise Debug, §16.1) are visible from
+  // every module — the graph's module list never carries the
+  // pseudo-module
+  let pimps = impls_of_module(ck, ck.prelude);
+  let mut pj: usize = 0;
+  while pj < pimps.len() {
+    out.push(pimps.get(pj).get());
+    pj = pj + 1;
+  }
   return out;
 }
 pub fn closure_has_mod(m: Module, of: Module) -> bool {
@@ -704,10 +815,10 @@ pub fn satisfies(ck: Ck, m: Module, t: Ty, trait_name: string) -> bool {
   // impl; Hash's default twin rides the same shape when a
   // default_hash_ok lands)
   let is_op = trait_name == "Eq" || trait_name == "Ord" || trait_name == "Hash";
-  if (trait_name == "Show" || is_op) && ty_is_scalar(t) {
+  if (trait_name == "Show" || trait_name == "Debug" || is_op) && ty_is_scalar(t) {
     return true;
   }
-  if (trait_name == "Show" || is_op) && same(t, Ty.Str) {
+  if (trait_name == "Show" || trait_name == "Debug" || is_op) && same(t, Ty.Str) {
     return true;
   }
   match t {
@@ -791,7 +902,33 @@ pub fn impl_trait_method(ck: Ck, from: Module, t: Ty, trait_name: string, mname:
   return Option.None;
 }
 pub fn impl_show_to_str(ck: Ck, from: Module, t: Ty) -> Option[ImplSym] {
+  return impl_print_method(ck, from, t, false);
+}
+// the printing lanes' ONE consult (§16/§16.1): {} asks Show's
+// to_str, {:?} Debug's debug — one law, one lane parameter (the
+// show/debug consults were born as twins; the fold is A8's
+// review: no copied bodies)
+pub fn impl_print_method(ck: Ck, from: Module, t: Ty, dbg: bool) -> Option[ImplSym] {
+  if dbg {
+    return impl_trait_method(ck, from, t, "Debug", "debug");
+  }
   return impl_trait_method(ck, from, t, "Show", "to_str");
+}
+// the method of an impl by name, skipping type seats (§30 seats
+// are declarations, not callable members); the first method is
+// the fallback (the trait law makes a miss unreachable — every
+// impl carries its trait's member)
+pub fn find_method_in(im: ImplSym, mname: string) -> Node {
+  let mut fd = im.methods.get(0).get();
+  let mut j: usize = 0;
+  while j < im.methods.len() {
+    let mm = im.methods.get(j).get();
+    if mm.kind != NodeKind.TypeSeat && mm.name == mname {
+      fd = mm;
+    }
+    j = j + 1;
+  }
+  return fd;
 }
 // impl Eq for a type replaces the disabled default ==
 // THE EMIT LADDER'S IMPL ARM (the ty_validate precedent — boot's
@@ -818,6 +955,14 @@ fn ladder_impls(ck: Ck, from: Module) -> Vec[ImplSym] {
       ii = ii + 1;
     }
     mi = mi + 1;
+  }
+  // the prelude's own impls ride the ladder's every arm (the
+  // §16.1 slotwise Debug impls resolve at the lowering too)
+  let pimps = impls_of_module(ck, ck.prelude);
+  let mut pj: usize = 0;
+  while pj < pimps.len() {
+    out.push(pimps.get(pj).get());
+    pj = pj + 1;
   }
   return out;
 }
@@ -938,10 +1083,113 @@ pub fn ty_printable(mut ck: Ck, t: Ty) -> bool {
   }
   return false;
 }
+// §16.1 (A8): the {:?} lane's printable law — text kinds natively;
+// tuples/arrays elementwise; Option/Result through the prelude's
+// own slotwise impls (Result debugs in THIS lane, unlike Eq's
+// never-list); user aggregates through a visible impl Debug (the
+// never-list members refuse with the Show-shaped texts)
+pub fn ty_debuggable(mut ck: Ck, t: Ty) -> bool {
+  if ty_is_int(t) || ty_is_float(t) || same(t, Ty.Bool) || same(t, Ty.Str) {
+    return true;
+  }
+  match t {
+    Ty.Array(aels, _) => {
+      if len(aels) > 0 {
+        return ty_debuggable(mut ck, aels[0]);
+      }
+      return true;
+    },
+    Ty.Tuple(els) => {
+      for i in 0..len(els) {
+        if !ty_debuggable(mut ck, els[i]) {
+          return false;
+        }
+      }
+      return true;
+    },
+    Ty.Slice(els) => {
+      bail(mut ck, "slices are never debug-printable");
+      return false;
+    },
+    Ty.Fn(ps, rs) => {
+      bail(mut ck, "fn values are never debug-printable");
+      return false;
+    },
+    Ty.Ptr(els) => {
+      bail(mut ck, "ptr values are never debug-printable");
+      return false;
+    },
+    Ty.V128 => {
+      bail(mut ck, "v128 values are never debug-printable (extract the lanes and debug those)");
+      return false;
+    },
+    Ty.Weak(els) => {
+      bail(mut ck, "weak views are never debug-printable");
+      return false;
+    },
+    Ty.Shared(_) => {
+      bail(mut ck, "Shared cells are never debug-printable (the §27 never-list)");
+      return false;
+    },
+    Ty.Atomic(_) => {
+      bail(mut ck, "Atomic cells are never debug-printable (the §27 never-list)");
+      return false;
+    },
+    Ty.App(name, args, _) => {
+      // Option/Result's slotwise impls live in the prelude: the
+      // channels carry the law and a bad payload's refusal names
+      // the payload, not the wrapper
+      if name == "Option" || name == "Result" {
+        for i in 0..len(args) {
+          if !ty_debuggable(mut ck, args[i as usize]) {
+            return false;
+          }
+        }
+        return true;
+      }
+      match impl_print_method(ck, ck.cur_mod, t, true) {
+        Option.Some(im) => {
+          return true;
+        },
+        Option.None => {},
+      }
+      bail(mut ck, "'" + name + "' is not debug-printable (no visible Debug impl)");
+      return false;
+    },
+    Ty.Var(n) => {
+      for gp in ck.cur_gps.items() {
+        if gp.name == n {
+          let mut bi: usize = 0;
+          while bi < gp.bounds.len() {
+            if gp.bounds.get(bi).get() == "Debug" {
+              return true;
+            }
+            bi = bi + 1;
+          }
+          if supers_carry(ck, n, "Debug") {
+            return true;
+          }
+        }
+      }
+      bail(mut ck, "'" + n + "' is not debug-printable ([" + n + ": Debug, ...] licenses the debug lane)");
+      return false;
+    },
+    _ => {
+      return false;
+    },
+  }
+  return false;
+}
 // a directive's type agreement (§16, boot's fmt_dir_type_ok): a
 // base needs an integer, the '0' flag a number, a precision a
 // float; width and alignment pad any printable value's text
 pub fn fmt_dir_type_ok(mut ck: Ck, d: FmtSpec, t: Ty) -> bool {
+  // the Debug directive takes no companions (fmtd refused them
+  // already); it adds no type agreement of its own — the hole's
+  // debuggable law (§16.1) is the whole law
+  if d.debug {
+    return true;
+  }
   let intg = ty_is_int(t);
   let num = intg || ty_is_float(t);
   if d.base_ch != 0 && !intg {

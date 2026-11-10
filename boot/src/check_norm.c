@@ -235,6 +235,30 @@ void ck_normalize_generics(Ck *c, Module *m) {
         case ND_IMPL:
             d->u.impl_.gparams =
                 ck_split_gparams(c, m, d->u.impl_.gparams);
+            // the where clause folds into the impl's own gparams
+            // (A1's fn fold, mirrored — the grafted method bounds
+            // read the folded lists)
+            for (usize w = 0; w < ALEN(d->u.impl_.wheres); w++) {
+                GParam *wp = &d->u.impl_.wheres[w];
+                GParam *hit = NULL;
+                for (usize g = 0; g < ALEN(d->u.impl_.gparams); g++)
+                    if (sym_eq(d->u.impl_.gparams[g].name, wp->name))
+                        hit = &d->u.impl_.gparams[g];
+                if (!hit) {
+                    diag_err(d->span, "the where clause names '%s', "
+                             "which is not a generic parameter of this "
+                             "impl", sym_str(wp->name));
+                    c->ok = false;
+                    continue;
+                }
+                for (usize b = 0; b < ALEN(wp->bounds); b++) {
+                    bool have = false;
+                    for (usize k = 0; k < ALEN(hit->bounds); k++)
+                        if (sym_eq(hit->bounds[k], wp->bounds[b]))
+                            have = true;
+                    if (!have) APUSH(hit->bounds, wp->bounds[b]);
+                }
+            }
             for (usize k = 0; k < ALEN(d->u.impl_.methods); k++)
                 if (d->u.impl_.methods[k]->kind == ND_FN)
                     ck_normalize_fndecl(c, m, d->u.impl_.methods[k]);

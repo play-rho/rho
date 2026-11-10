@@ -59,5 +59,5 @@ pub trait WalkCore {
   fn expr_ty_w(self, mut ck: Ck, e: Node, want: Option[Ty]) -> Ty,
   fn instantiate_w(self, mut ck: Ck, f: Node, home: Module, targs: []Ty) -> Node,
   fn instantiate_method_g_w(self, mut ck: Ck, f: Node, home: Module, onames: Vec[string], targs: []Ty) -> Node,
-  fn mint_generic_show_w(self, mut ck: Ck, at: Ty),
+  fn mint_generic_print_w(self, mut ck: Ck, at: Ty, dbg: bool),
 }

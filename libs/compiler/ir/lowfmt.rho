@@ -16,7 +16,8 @@ use check.Ty;
 use check.same;
 use check.targs_same;
 use check.render;
-use check.impl_show_to_str;
+use check.impl_print_method;
+use check.find_method_in;
 use lay_ser.ELay;
 use model.ir_fn_name;
 use std.collections.Vec;
@@ -341,7 +342,10 @@ pub fn nfmt_pad_reg(mut lw: Lower, fd: i64, cnt: u32) {
 // parked value, nested tuples recurse; the parked lanes are a
 // borrow, so the only +1s are the ones the renders create and
 // release)
-pub fn tuple_show_parked(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: u32, sub: u32) -> u32 {
+// the dbg flag routes the App consult's lane (§16/§16.1): {}
+// walks Show's to_str, {:?} Debug's debug — Option/Result ride
+// the prelude's own impls either way
+pub fn tuple_show_parked(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: u32, sub: u32, dbg: bool) -> u32 {
   if same(st, Ty.Str) {
     let kp = lanes.get(off as usize).get();
     let kl = lanes.get((off + 1) as usize).get();
@@ -401,7 +405,7 @@ pub fn tuple_show_parked(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: 
         if i > 0 {
           s2 = fmt_cat_lit(mut lw, s2, ", ");
         }
-        s2 = tuple_show_parked(mut lw, et, row, lanes, slot, s2);
+        s2 = tuple_show_parked(mut lw, et, row, lanes, slot, s2, dbg);
         if lw.err != "" {
           return s2;
         }
@@ -423,7 +427,7 @@ pub fn tuple_show_parked(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: 
         if i > 0 {
           s2 = fmt_cat_lit(mut lw, s2, ", ");
         }
-        s2 = tuple_show_parked(mut lw, et, row, lanes, slot, s2);
+        s2 = tuple_show_parked(mut lw, et, row, lanes, slot, s2, dbg);
         if lw.err != "" {
           return s2;
         }
@@ -439,16 +443,14 @@ pub fn tuple_show_parked(mut lw: Lower, st: Ty, row: u32, lanes: Vec[u32], off: 
       return s2;
     },
     Ty.App(_, _, _) => {
-      match impl_show_to_str(lw.ck, lw.ck.cur_mod, st) {
+      match impl_print_method(lw.ck, lw.ck.cur_mod, st, dbg) {
         Option.Some(im) => {
-          let mut fd2 = im.methods.get(0).get();
-          let mut j: usize = 0;
-          while j < im.methods.len() {
-            if im.methods.get(j).get().name == "to_str" {
-              fd2 = im.methods.get(j).get();
-            }
-            j = j + 1;
-          }
+          let mname = if dbg {
+            "debug"
+          } else {
+            "to_str"
+          };
+          let mut fd2 = find_method_in(im, mname);
           let mut call_fn = fd2;
           if im.generic {
             match st {

@@ -578,7 +578,16 @@ cap 60 make build/rho-self >/dev/null || fail "rho-self build"
 rehost_n=0
 for t in $(sed -e 's/#.*$//' tests/self/floor.txt \
                 | grep -v '^[[:space:]]*$' | grep '_test\.rho$'); do
-    out=$(cap 90 ./build/rho-self test "$t" 2>&1)
+    # the buffered-io row is the floor's known-slow one: the
+    # doubly-interpreted road walks F2's 50K-line probe loops at
+    # ~119s wall (measured at F2's landing tree AND at A8's — the
+    # row itself is green; the blanket 90 cap starved it, a latent
+    # leg red since F2 joined the row to the manifest, the full
+    # gate not having flown between). Every other row keeps the
+    # tight cap
+    t_cap=90
+    case "$t" in *io_buffered_test.rho) t_cap=240;; esac
+    out=$(cap "$t_cap" ./build/rho-self test "$t" 2>&1)
     rc=$?
     if [ "$rc" -ne 0 ]; then
         printf '%s\n' "$out" | tail -3

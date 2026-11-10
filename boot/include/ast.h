@@ -165,6 +165,10 @@ typedef struct {
 
 typedef struct {
     GParam *gparams;     // the impl's own generics prefix
+    GParam *wheres;      // A1 (0.4.0): the where clause on impls —
+                         // two bounded parameters cannot share one
+                         // bracket (the greedy fold), so the impl
+                         // form carries the clause like a fn
     Node *trait_path;    // ND_PATH
     Ty **trait_targs;    // W.0.2.3i: the trait's own type args
     Sym target;          // impltype: ident ['[' ident, ... ']']

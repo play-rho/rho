@@ -1,0 +1,10 @@
+// spec: type-system §16.1 — the debug lane needs its bound: a
+// bare tvar is not debug-printable; [T: Debug, ...] licenses it
+// expect: licenses the debug lane
+fn f[T](x: T) -> i32 {
+  printf("{:?}\n", x);
+  return 0;
+}
+fn main() -> i32 {
+  return f(1);
+}
