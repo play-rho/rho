@@ -1,0 +1,44 @@
+// spec: type-system §23 law 7 (F4b) — the COMPUTED array index
+// borrows a frame view: the desugar is a select chain over the
+// lane row (every arm a literal index, the final arm the runtime
+// bounds check — the slice OOB family's own trap). No copy, no
+// block: the array stays a value in its frame slots. The index
+// seats usize exactly (the slice lane's own law)
+// exit: 101
+// err: panic: index out of bounds
+// out: v=30 40
+// out: sum=100
+// out: lane=20
+// out: in-loop 1 2
+// out: last=40
+fn main() -> i32 {
+  let a: [i32; 4] = [10, 20, 30, 40];
+  let k = 2;
+  printf("v={} {}\n", a[k], a[k + 1]);
+  let mut s = 0;
+  for i in 0..4 {
+    s = s + a[i];
+  }
+  printf("sum={}\n", s);
+  // a field-chain receiver (the array inside a struct)
+  let w = Wrap { row: [10, 20, 30] };
+  printf("lane={}\n", w.row[1]);
+  // an element with lanes of its own (a tuple element selects
+  // its row through the literal arm)
+  let ps: [(i32, i32); 2] = [(1, 10), (2, 20)];
+  printf("in-loop");
+  for pi in 0..2 {
+    printf(" {}", ps[pi].0);
+  }
+  printf("\n");
+  // the LAST lane (the boundary arm whose else is the check)
+  printf("last={}\n", a[3]);
+  // the runtime bounds check: the final arm's trap (exit 101,
+  // the slice OOB family's own law)
+  let oob = 9;
+  printf("never={}\n", a[oob]);
+  return 0;
+}
+struct Wrap {
+  row: [i32; 3],
+}

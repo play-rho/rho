@@ -797,7 +797,7 @@ hold.
       is the visible path, a rebind never is), or seat
       shared-frame cells. Acceptance: a lang fixture + a diag
       pin, both compilers one answer.
-- [ ] **F4 (0.4.0) — FOR OVER CONTAINERS + THE ARRAY'S DYNAMIC
+- [x] **F4 (0.4.0) — FOR OVER CONTAINERS + THE ARRAY'S DYNAMIC
       INDEX**: `for x in v` lowers to the index loop over
       `items()` (no iterator machinery — R6's own law), and
       `a[k]` on a computed index borrows a frame view with the
@@ -805,9 +805,8 @@ hold.
       ESCAPING views, never the toll for indexing). Acceptance:
       lang rows; the for-lowering emit-parity pin; the §23
       refusal text retired with a diag row. SPLIT AT ITS OWN
-      SEAM (2026-11-11): F4a below LANDED; F4b (the array's
-      frame-view representation) stays open — the docs-first §23
-      amendment precedes it.
+      SEAM (2026-11-11), both slices LANDED the same session:
+      F4a and F4b below.
 - [x] **F4a (0.4.0) — FOR OVER CONTAINERS**: LANDED WHOLE
       (2026-11-11): the for operand whose items() answers a
       slice rewrites to that call before the slice desugar (the
@@ -826,17 +825,35 @@ hold.
       set-compose/snapshot rows); suites 602/602; the refusal
       text unchanged (for_not_slice_test still pins the no-seat
       operand).
-- [ ] **F4b (0.4.0) — THE ARRAY'S DYNAMIC INDEX**: §23 law 7's
-      comptime-only indexing retires for computed `a[k]`: the
-      frame-view representation (an array local that is ever
-      dynamically indexed parks in a memory block — wasm locals
-      are statically slotted, a runtime lane offset cannot name
-      one), the runtime bounds check with the OOB trap text, the
-      literal-index fast path kept (the comptime lane read), and
-      `.as_slice()` demoted to the ESCAPING-view seat. Docs
-      first: the §23 amendment, then all four emit surfaces
-      (boot wasm, self wasm, native par lane, the driver's
-      twin).
+- [x] **F4b (0.4.0) — THE ARRAY'S DYNAMIC INDEX**: LANDED
+      WHOLE (2026-11-11, later the same session): §23 law 7
+      amended docs-first — the computed index BORROWS A FRAME
+      VIEW, and the frame view IS THE SELECT CHAIN: `a[k]`
+      desugars at CHECK to `if k == 0 { a[0] } else if k == 1 {
+      a[1] } … else { panic("index out of bounds") }` — every
+      arm a LITERAL index (the comptime lane read, kept whole),
+      the final arm the runtime bounds check (the slice OOB
+      family's own text and exit 101). NO emitter moved: every
+      piece of the chain already compiles on all four surfaces
+      (boot wasm, self wasm, the native par lane, the driver's
+      twin) — the desugar rides the existing machinery whole,
+      the memory-block representation deliberately NOT taken
+      (an array is a value; its frame slots are its home; the
+      chain is bounded by the arity cap, ≤ 128 lanes). THE
+      PURITY LAWS (§23 law 7's own text): the receiver a
+      side-effect-free lvalue, the index a side-effect-free
+      expression (paths, literals, pure arithmetic) — every arm
+      re-reads both; a call at either seat refuses by name (bind
+      it first), two diag pins. The index seats usize exactly
+      (the slice lane's law, want-adaptation + open-binding
+      freeze). Witnesses: lang/array_dyn_index_test green BOTH
+      compilers byte-identical (sum/field-chain/tuple-element/
+      last-lane/OOB rows, exit 101); the old comptime-refusal
+      pin RETIRED with the row (array_dyn_index_test rewritten
+      to the index-call refusal, array_dyn_recv_test the
+      receiver's); suites 603/603; selftest 2321/0; parity legs
+      green with the fixtures counted (tok 293/293, ast 298/298,
+      typ 214/214); both canaries byte-identical.
 - [ ] **F5 (0.4.0) — THE CLI CONTRACT**: `--help`/`--version` on
       every face, `rho run x.rho -- args` (the interpreter's
       host-args seat; the wasm and native roads already answer),

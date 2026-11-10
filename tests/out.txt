@@ -53,6 +53,7 @@ ok   file:tests/diag/arity_test.rho
 ok   file:tests/diag/array_cap_test.rho
 ok   file:tests/diag/array_comptime_test.rho
 ok   file:tests/diag/array_dyn_index_test.rho
+ok   file:tests/diag/array_dyn_recv_test.rho
 ok   file:tests/diag/array_index_neg_unsigned_test.rho
 ok   file:tests/diag/array_named_len_test.rho
 ok   file:tests/diag/array_nevereq_test.rho
@@ -349,6 +350,7 @@ ok   file:tests/lang/agg_return_audit_test.rho
 ok   file:tests/lang/alias_test.rho
 ok   file:tests/lang/anchor_shadow_test.rho
 ok   file:tests/lang/arith_test.rho
+ok   file:tests/lang/array_dyn_index_test.rho
 ok   file:tests/lang/array_test.rho
 ok   file:tests/lang/as_test.rho
 ok   file:tests/lang/atomic_slot_test.rho
@@ -600,4 +602,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-602/602 passed
+604/604 passed

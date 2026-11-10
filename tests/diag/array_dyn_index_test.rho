@@ -1,8 +1,11 @@
-// spec: type-system §23 law 7 — a computed index refuses by name,
-// pointing at .as_slice() (the dynamic view)
-// expect: array indexing is comptime in 0.2.x
+// spec: type-system §23 law 7 (F4b) — the computed array index
+// itself must be side-effect-free (every arm of the select
+// chain re-evaluates it); a call at the seat refuses by name
+// expect: a computed array index must be side-effect-free
+fn getk() -> usize {
+  return 1;
+}
 fn main() -> i32 {
-  let a: [i32; 2] = [1, 2];
-  let i = 1;
-  return a[i];
+  let a: [i32; 2] = [5, 6];
+  return a[getk()];
 }

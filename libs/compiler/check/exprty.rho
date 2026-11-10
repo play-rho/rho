@@ -127,6 +127,125 @@ impl[W: WalkStmt] WalkCore for ExprCore[W] {
     mint_generic_print(mut ck, at, self.wlk, dbg);
   }
 }
+// F4b (§23 law 7): the computed array index's purity laws — the
+// receiver a side-effect-free lvalue, the index a side-effect-free
+// expression (paths, literals, pure arithmetic): the select chain
+// re-reads both in every arm
+fn f4b_pure_lvalue(n: Node) -> bool {
+  match n.kind {
+    NodeKind.Path => {
+      return true;
+    },
+    NodeKind.Field => {
+      match n.lhs {
+        Option.Some(r) => {
+          return f4b_pure_lvalue(r);
+        },
+        Option.None => {
+          return false;
+        },
+      }
+    },
+    NodeKind.Index => {
+      match n.lhs {
+        Option.Some(r) => {
+          return f4b_pure_lvalue(r);
+        },
+        Option.None => {
+          return false;
+        },
+      }
+    },
+    _ => {
+      return false;
+    },
+  }
+}
+fn f4b_pure_expr(n: Node) -> bool {
+  match n.kind {
+    NodeKind.Path => {
+      return true;
+    },
+    NodeKind.Int => {
+      return true;
+    },
+    NodeKind.Field => {
+      match n.lhs {
+        Option.Some(r) => {
+          return f4b_pure_expr(r);
+        },
+        Option.None => {
+          return false;
+        },
+      }
+    },
+    NodeKind.Binary => {
+      let mut okl = false;
+      match n.lhs {
+        Option.Some(r) => {
+          okl = f4b_pure_expr(r);
+        },
+        Option.None => {},
+      }
+      let mut okr = false;
+      match n.rhs {
+        Option.Some(r) => {
+          okr = f4b_pure_expr(r);
+        },
+        Option.None => {},
+      }
+      return okl && okr;
+    },
+    _ => {
+      return false;
+    },
+  }
+}
+fn f4b_tail_block(expr: Node) -> Node {
+  let mut b = parse.node(NodeKind.Block, expr.span);
+  b.tail = Option.Some(expr);
+  return b;
+}
+fn f4b_panic(at: Node) -> Node {
+  let mut s = parse.node(NodeKind.Str, at.span);
+  s.sval = "index out of bounds";
+  let mut p = parse.node(NodeKind.Panic, at.span);
+  p.expr1 = Option.Some(s);
+  return f4b_tail_block(p);
+}
+fn f4b_chain(recv: Node, idx: Node, c: i64, an: i64, at: Node) -> Node {
+  let sp = at.span;
+  let mut lit = parse.node(NodeKind.Int, sp);
+  lit.ival = c as u64;
+  let mut lane = parse.node(NodeKind.Index, sp);
+  lane.lhs = Option.Some(recv);
+  lane.idx = Option.Some(lit);
+  let mut cn = parse.node(NodeKind.Int, sp);
+  cn.ival = c as u64;
+  let mut cond = parse.node(NodeKind.Binary, sp);
+  cond.lhs = Option.Some(idx);
+  cond.op = "==";
+  cond.rhs = Option.Some(cn);
+  let mut ifn = parse.node(NodeKind.If, sp);
+  ifn.cond = Option.Some(cond);
+  ifn.then_blk = Option.Some(f4b_tail_block(lane));
+  if c + 1 >= an {
+    ifn.else_blk = Option.Some(f4b_panic(at));
+  } else {
+    ifn.else_blk = Option.Some(f4b_chain(recv, idx, c + 1, an, at));
+  }
+  return ifn;
+}
+// rewrite the index node in place as the chain's head IF (the
+// boot twin's memcpy law — every downstream consumer sees only
+// the select)
+fn f4b_rewrite_select(mut e: Node, an: i64) {
+  let head = f4b_chain(e.lhs.get(), e.idx.get(), 0, an, e);
+  e.kind = head.kind;
+  e.cond = head.cond;
+  e.then_blk = head.then_blk;
+  e.else_blk = head.else_blk;
+}
 pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> Ty {
   if ck.err != "" {
     return Ty.Err;
@@ -677,22 +796,38 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
         return Ty.U8;
       },
       Ty.Array(aels, an) => {
-        // W.0.2.3c: indexing is comptime in 0.2.x — an integer
-        // LITERAL in bounds (OOB refuses at compile time naming
-        // the bound); a computed index takes .as_slice()
+        // W.0.2.3c: the LITERAL fast path — comptime bounds (the
+        // OOB refusal names the arity)
         let ixn = e.idx.get();
-        if ixn.kind != NodeKind.Int {
-          bail(mut ck, "array indexing is comptime in 0.2.x: the index must be an integer literal (take .as_slice() for a computed index)");
+        if ixn.kind == NodeKind.Int {
+          if ixn.ival >= an as u64 {
+            bail(mut ck, "array index " + format("{}", ixn.ival) + " is out of range for '" + render(rt) + "' (arity " + format("{}", an as i64) + ")");
+            return Ty.Err;
+          }
+          if len(aels) > 0 {
+            return aels[0];
+          }
           return Ty.Err;
         }
-        if ixn.ival >= an as u64 {
-          bail(mut ck, "array index " + format("{}", ixn.ival) + " is out of range for '" + render(rt) + "' (arity " + format("{}", an as i64) + ")");
+        // F4b (§23 law 7): the COMPUTED frame view — the
+        // select-chain desugar (if k == 0 { a[0] } … else {
+        // panic }), every arm a literal index, the final arm the
+        // runtime bounds check. The receiver and the index must
+        // be side-effect-free — every arm re-reads both
+        if bad_idx {
+          bail(mut ck, "index needs usize, got '" + render(it) + "'");
           return Ty.Err;
         }
-        if len(aels) > 0 {
-          return aels[0];
+        if !f4b_pure_lvalue(e.lhs.get()) {
+          bail(mut ck, "a computed array index needs a binding, field, or index receiver (every arm of the select re-reads it — bind the value first)");
+          return Ty.Err;
         }
-        return Ty.Err;
+        if !f4b_pure_expr(e.idx.get()) {
+          bail(mut ck, "a computed array index must be side-effect-free (every arm's condition re-evaluates it — bind the index first)");
+          return Ty.Err;
+        }
+        f4b_rewrite_select(mut e, an as i64);
+        return expr_ty_g(mut ck, e, want, wlk);
       },
       _ => {
         if !ty_is_err(rt) {

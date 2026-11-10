@@ -1,0 +1,11 @@
+// spec: type-system §23 law 7 (F4b) — the computed array index's
+// receiver must be a side-effect-free lvalue (every arm of the
+// select chain re-reads it); a call's result refuses by name
+// expect: a computed array index needs a binding
+fn mkarr() -> [i32; 2] {
+  return [5, 6];
+}
+fn main() -> i32 {
+  let k = 1;
+  return mkarr()[k];
+}

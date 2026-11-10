@@ -1100,15 +1100,30 @@ one type). Seven laws, four of them §22's applied positionally:
    through the same walk (the S1.3 conversion; the repeat literal
    `[v; N]` retains per cell past the first — one fill +1 cannot
    serve N cells).
-7. **Indexing is comptime in 0.2.x**: `a[k]` requires an
-   integer-literal `k`; within bounds the element type is `T`,
-   out of bounds it is a COMPILE error naming the bound (there
-   is no runtime check — W.R5 cut-6's elision realized as a
-   law). A computed index refuses by name, pointing at
-   `.as_slice()` — the builtin array method producing a heap
-   slice COPY (the slice literal's +1 ownership law); iteration
-   rides `as_slice()` + `len` + the loop forms (`for`-in arrives
-   with the Iterator protocol).
+7. **Indexing — the literal fast path and the computed frame
+   view (F4b, 0.4.0)**: an integer-LITERAL `k` is the comptime
+   fast path — within bounds the element type is `T`, out of
+   bounds a COMPILE error naming the bound (W.R5 cut-6's
+   elision, kept whole). A COMPUTED index is legal since F4b:
+   `k` is `usize` (the §20 currency; the slice seat's own
+   want-adaptation and open-binding freeze ride here too), and
+   the access **borrows a frame view** — the desugar is a
+   select chain over the lane row (`if k == 0 { a[0] } else if
+   k == 1 { a[1] } … else { panic }`), every arm a LITERAL index
+   (the comptime lane read), the final arm the runtime bounds
+   check (`panic`, the slice OOB family's own trap). No copy is
+   made, no block is allocated, and the chain is bounded by the
+   arity cap (≤ 128 lanes, law 1) — a memory-parked
+   representation is deliberately NOT taken (an array is a
+   value; its frame slots are its home). The receiver of a
+   computed index must be a side-effect-free lvalue (a binding,
+   a field chain, an index chain) and the index itself a
+   side-effect-free expression (a path, a literal, pure
+   arithmetic over them) — every arm re-reads both; a call at
+   either seat refuses by name (bind it first). `.as_slice()`
+   remains the ESCAPING-view seat — a heap
+   slice COPY under the slice literal's +1 ownership law —
+   never the toll for indexing.
 
 Arrays sit in every aggregate seat a tuple sits in: struct
 fields, enum payload rows, generic arguments (`Vec[[4]i32]`),

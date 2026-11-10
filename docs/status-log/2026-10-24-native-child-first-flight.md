@@ -995,3 +995,26 @@ byte-identical (the snapshot row pins the loop-mutates-source
 law); suites 602/602; selftest 2321/0; parity legs green with
 the fixture counted (tok 292/292, ast 297/297, typ 213/213);
 both canaries byte-identical; battery_front 56/56.
+
+### Session 148, cut 4 — F4b lands: the array's dynamic index is the select chain; F4 whole (2026-11-11)
+
+§23 law 7 amended docs-first, then implemented as ONE desugar:
+the computed `a[k]` rewrites at CHECK into the select chain over
+the lane row — `if k == 0 { a[0] } else … else { panic("index
+out of bounds") }` — every arm a literal index (the comptime
+fast path kept whole), the final arm the runtime bounds check
+(exit 101, the slice OOB family's own law). NO emitter moved:
+the chain's pieces already compile on all four surfaces — the
+desugar rides the existing machinery, and the memory-block
+representation is deliberately NOT taken (an array is a value;
+its frame slots are its home; the chain is bounded by the arity
+cap). THE PURITY LAWS: receiver a side-effect-free lvalue, index
+a side-effect-free expression — every arm re-reads both; calls
+at either seat refuse by name, two diag pins (the old
+comptime-refusal pin retired with the row).
+
+With F4a (cut 3) the F4 row is WHOLE. Witnesses:
+lang/array_dyn_index_test green BOTH compilers byte-identical
+(exit 101 through both); suites 603/603; selftest 2321/0; parity
+green with the fixtures counted (tok 293/293, ast 298/298, typ
+214/214); both canaries byte-identical; battery_front 56/56.

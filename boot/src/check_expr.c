@@ -781,6 +781,99 @@ static Sem *try_variant_segs(Ck *c, Node *e, Sym *segs) {
 // context: a bracket ident naming a gparam of the fn (or of the
 // enclosing generic impl) is that tvar — a bare name would
 // otherwise read as a nullary type path and never unify.
+// F4b (§23 law 7): the computed array index's purity laws — the
+// receiver is a side-effect-free lvalue (a binding, a field
+// chain, an index chain), the index a side-effect-free
+// expression (paths, literals, pure arithmetic): the select
+// chain re-reads both in every arm
+static bool ix_pure_lvalue(Node *n) {
+    while (n) {
+        switch (n->kind) {
+        case ND_PATH:
+            return true;
+        case ND_FIELD:
+            n = n->u.field.recv;
+            continue;
+        case ND_INDEX:
+            n = n->u.index.recv;
+            continue;
+        default:
+            return false;
+        }
+    }
+    return false;
+}
+
+static bool ix_pure_expr(Node *n) {
+    if (!n) return false;
+    switch (n->kind) {
+    case ND_PATH:
+    case ND_INT:
+        return true;
+    case ND_FIELD:
+        return ix_pure_expr(n->u.field.recv);
+    case ND_BINARY:
+        return ix_pure_expr(n->u.binary.l)
+               && ix_pure_expr(n->u.binary.r);
+    default:
+        return false;
+    }
+}
+
+// the chain builder: arm c compares the index to c and reads the
+// LITERAL lane (the comptime fast path), the arity-th arm is the
+// runtime bounds check (the slice OOB family's own text)
+static Node *f4b_str_lit(Span sp, const char *s) {
+    Node *n = node_new(ND_STRING, sp);
+    n->u.lit.sval = arena_strdup(g_ar, s);
+    n->u.lit.slen = strlen(s);
+    return n;
+}
+
+static Node *f4b_mk_int(u64 v) {
+    Node *n = node_new(ND_INT, SPAN_NONE);
+    n->u.lit.ival = v;
+    return n;
+}
+
+static Node *f4b_mk_bin(Node *l, BinOp op, Node *r) {
+    Node *n = node_new(ND_BINARY, SPAN_NONE);
+    n->u.binary.l = l;
+    n->u.binary.op = op;
+    n->u.binary.r = r;
+    return n;
+}
+
+// an arm's block: no statements, the expression as the tail
+// (the if seat's blocks; ck_block threads the want to the tail)
+static Node *f4b_tail_block(Node *expr) {
+    Node *b = node_new(ND_BLOCK, SPAN_NONE);
+    b->u.block.tail = expr;
+    return b;
+}
+
+static Node *f4b_panic(Span sp) {
+    Node *p = node_new(ND_PANIC, sp);
+    p->u.expr1 = f4b_str_lit(sp, "index out of bounds");
+    return f4b_tail_block(p);
+}
+
+static Node *array_select_chain(Node *recv, Node *idx, u32 arity,
+                                u32 c, Span sp) {
+    Node *lit = node_new(ND_INDEX, SPAN_NONE);
+    lit->u.index.recv = recv;
+    lit->u.index.idx = f4b_mk_int(c);
+    Node *ifn = node_new(ND_IF, sp);
+    ifn->u.if_.cond = f4b_mk_bin(idx, OP_EQ, f4b_mk_int(c));
+    ifn->u.if_.then_blk = f4b_tail_block(lit);
+    if (c + 1 >= arity)
+        ifn->u.if_.else_blk = f4b_panic(sp);
+    else
+        ifn->u.if_.else_blk = array_select_chain(recv, idx, arity,
+                                                 c + 1, sp);
+    return ifn;
+}
+
 Ty *ck_resolve_targ(Ck *c, Ty *raw) {
     if (!raw) return raw;
     if (raw->kind == TY_APP && !ALEN(raw->u.app.args)) {
@@ -1302,24 +1395,64 @@ Ty *ck_expr(Ck *c, Node *e, Ty *want) {
             return sem_set(e, t->u.elem)->ty;
         }
         if (t->kind == TY_ARRAY) {
-            // W.0.2.3c: indexing is comptime in 0.2.x — an integer
-            // LITERAL in bounds (the OOB refusal names the bound);
-            // a computed index takes the .as_slice() view
             Node *ix = e->u.index.idx;
-            if (ix->kind != ND_INT) {
-                diag_err(ix->span, "array indexing is comptime in "
-                         "0.2.x: the index must be an integer literal "
-                         "(take .as_slice() for a computed index)");
+            if (ix->kind == ND_INT) {
+                // W.0.2.3c: the literal fast path — comptime bounds
+                // (the OOB refusal names the arity)
+                if (ix->u.lit.ival >= t->u.array.n) {
+                    diag_err(ix->span, "array index %llu is out of range "
+                             "for '%s' (arity %u)",
+                             (unsigned long long)ix->u.lit.ival,
+                             ty_fmt(t), t->u.array.n);
+                    return sem_set(e, ty_err())->ty;
+                }
+                return sem_set(e, t->u.array.elem)->ty;
+            }
+            // F4b (§23 law 7): the COMPUTED frame view — the
+            // select-chain desugar (`if k == 0 { a[0] } … else {
+            // panic }`), every arm a literal index, the final arm
+            // the runtime bounds check. The index seats usize like
+            // the slice lane (the want + open-binding freeze above
+            // already typed it); the receiver AND the index must be
+            // side-effect-free — every arm re-reads both
+            if (ty_is_err(i)) return sem_set(e, ty_err())->ty;
+            if (i->kind != TY_USIZE) {
+                int fz3 = oin_try_freeze2(c, ix, ty_new(TY_USIZE));
+                if (fz3 == 0)
+                    return ck_expr(c, e, want);
+                if (fz3 == 1)
+                    diag_err(ix->span, "index needs usize, got '%s'",
+                             ty_fmt(i));
                 return sem_set(e, ty_err())->ty;
             }
-            if (ix->u.lit.ival >= t->u.array.n) {
-                diag_err(ix->span, "array index %llu is out of range "
-                         "for '%s' (arity %u)",
-                         (unsigned long long)ix->u.lit.ival,
-                         ty_fmt(t), t->u.array.n);
+            if (!ix_pure_lvalue(e->u.index.recv)) {
+                diag_err(e->u.index.recv->span,
+                         "a computed array index needs a binding, "
+                         "field, or index receiver (every arm of the "
+                         "select re-reads it — bind the value first)");
                 return sem_set(e, ty_err())->ty;
             }
-            return sem_set(e, t->u.array.elem)->ty;
+            if (!ix_pure_expr(ix)) {
+                diag_err(ix->span,
+                         "a computed array index must be "
+                         "side-effect-free (every arm's condition "
+                         "re-evaluates it — bind the index first)");
+                return sem_set(e, ty_err())->ty;
+            }
+            Node *chain = array_select_chain(e->u.index.recv, ix,
+                                             t->u.array.n, 0, e->span);
+            // rewrite n in place (desugar_for's own law): the
+            // enclosing expression's consumers see only the chain
+            NodeKind k2 = chain->kind;
+            Span sp2 = e->span;
+            u32 el2 = e->end_line;
+            bool pb2 = e->pub;
+            memcpy(&e->u, &chain->u, sizeof e->u);
+            e->kind = k2;
+            e->span = sp2;
+            e->end_line = el2;
+            e->pub = pb2;
+            return ck_expr(c, e, want);
         }
         diag_err(e->span, "'%s' cannot be indexed", ty_fmt(t));
         return sem_set(e, ty_err())->ty;
