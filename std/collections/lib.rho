@@ -16,9 +16,11 @@
 //     the exact operation sequence: each() walks the physical
 //     slots 0..cap in order (a rehash re-places every live entry
 //     by its hash; insertion reuse of tombstones is first-fit).
-//   * Map == and Map Show are 0.2.0 follow-ups: an impl may carry
-//     only one bounded parameter under the frozen grammar, which
-//     cannot express [V: Eq, K: Eq, Hash] at once.
+//   * HashSet[T: Eq, Hash] (F3) — the set seat over one Map from
+//     T to (); membership is key presence. Eq is content
+//     equality, Hash combines per-member words by XOR (the Eq/
+//     Hash contract: equal sets hash equal through whatever
+//     history built them — the same law Map's own family rides).
 pub struct Vec[T] {
   buf: []T,
   n: usize,
@@ -30,6 +32,19 @@ impl[T] Default for Vec[T] {
   fn default() -> Self {
     return Vec[T] { buf: [], n: 0 };
   }
+}
+// F3: the named constructors — ByteBuf's own seat (§29's twin):
+// new() is the empty vector under its short name; with_capacity
+// seats ONE exact block of `cap` cells, every cell pre-written
+// with `fill` (the make-fill law — the fill is never observed
+// past the length, n starts 0; the fill rides the argument
+// because a free seat cannot demand Default of the owner's bare
+// T, the §21 law get_weak documents at its own seat)
+pub fn Vec.new() -> Vec[T] {
+  return Vec[T] { buf: [], n: 0 };
+}
+pub fn Vec.with_capacity(cap: usize, fill: T) -> Vec[T] {
+  return Vec[T] { buf: make([]T, cap, fill), n: 0 };
 }
 // the seeded constructor: adopts the slice's storage (the literal
 // adoption law the field literal had); T infers from the argument
@@ -130,6 +145,39 @@ pub fn Vec.remove_at(mut self, at: usize) -> Option[T] {
   self.n = self.n - 1;
   return Option.Some(out);
 }
+// F3: the order-keeping filter — every element `pred` keeps
+// compacts to the front (write index), arrival order whole.
+// The dropped cells stay reserved behind n (pop's own retention
+// law: capacity is never surrendered mid-life; a dead cell
+// reads again only after a later push overwrites it)
+pub fn Vec.retain(mut self, pred: fn(T) -> bool) {
+  let mut w: usize = 0;
+  let mut r: usize = 0;
+  while r < self.n {
+    if pred(self.buf[r]) {
+      if w != r {
+        self.buf[w] = self.buf[r];
+      }
+      w = w + 1;
+    }
+    r = r + 1;
+  }
+  self.n = w;
+}
+// F3: the stable sort over the vector's live range — the slice
+// comparator family's law rides whole (the `less` convention,
+// ties keep arrival order, ping-pong merge, O(n log n)). A range
+// slice is a COPY (the +1 slice law), so the sorted block writes
+// back into the buffer; capacity cells past n stay untouched
+pub fn Vec.sort_by(mut self, less: fn(T, T) -> bool) {
+  let mut xs = self.buf[0..self.n];
+  sort(mut xs, less);
+  let mut i: usize = 0;
+  while i < self.n {
+    self.buf[i] = xs[i];
+    i = i + 1;
+  }
+}
 pub fn Vec.first(self) -> Option[T] {
   if self.n == 0 {
     return Option.None;
@@ -180,6 +228,20 @@ pub fn get_weak[T](v: Vec[weak[T]], i: usize) -> weak[T] {
   }
   return xs[i];
 }
+// F3: the Eq-demanding membership walk, free-generic by the same
+// law as get_weak (a method's receiver carries the owner's bare
+// [T] and cannot demand Eq of it — the where clause refuses, the
+// §21 law); the slice seat serves every Vec through .items()
+pub fn contains[T: Eq](xs: []T, x: T) -> bool {
+  let mut i: usize = 0;
+  while i < len(xs) {
+    if xs[i] == x {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
 pub fn Vec.each(self, f: fn(T)) {
   let mut i: usize = 0;
   while i < self.n as usize {
@@ -214,6 +276,51 @@ impl[T: Show] Show for Vec[T] {
       i = i + 1;
     }
     return out + "]";
+  }
+}
+// F3: the hash chains in ORDER — Vec's Eq is order-sensitive
+// (the sequence IS the value), so the slot-free chain is the
+// contract-honoring combine here, the Map family's mirror image
+impl[T: Hash] Hash for Vec[T] {
+  fn hash(self) -> u64 {
+    let mut h: u64 = self.n as u64;
+    let mut i: usize = 0;
+    while i < self.n {
+      h = h * 1099511628211 + self.buf[i].hash();
+      i = i + 1;
+    }
+    return h;
+  }
+}
+// F3: Show's debug twin — [a, b] with each element through {:?}
+impl[T: Debug] Debug for Vec[T] {
+  fn debug(self) -> string {
+    let mut out = "[";
+    let mut i: usize = 0;
+    while i < self.n {
+      if i > 0 {
+        out = out + ", ";
+      }
+      out = out + format("{:?}", self.buf[i]);
+      i = i + 1;
+    }
+    return out + "]";
+  }
+}
+// F3: the elementwise copy — the CONTAINER Clone law Map's own
+// impl set at C1: entries copy by assignment (fresh buffer, the
+// elements' refs shared — scalar kinds copy exact, refcounted
+// payloads share; the deep-copy bound [T: Clone] is the user
+// aggregate's own law, never the container's)
+impl[T] Clone for Vec[T] {
+  fn clone(self) -> Self {
+    let mut out: Vec[T] = Vec.default();
+    let mut i: usize = 0;
+    while i < self.n {
+      out.push(self.buf[i]);
+      i = i + 1;
+    }
+    return out;
   }
 }
 // ---- the comparator algorithms (0.2.2 slice B) --------------------------
@@ -496,6 +603,52 @@ pub fn Map.keys(self) -> Vec[K] {
   }
   return out;
 }
+// F3: the (K, V) pairs over the live slots, keys()' own order —
+// the slot-order iteration law rides tuples (the tuple-tvar seam
+// this push rides is lawed in the F3 boot heal: a gparam inside
+// a tuple annotation or type-arg normalized like every other
+// wrapper position)
+pub fn Map.entries(self) -> Vec[(K, V)] {
+  let mut out = Vec[(K, V)] { buf: [], n: 0 };
+  for i in 0..len(self.state) {
+    if self.state[i] == 1 {
+      out.push((self.keys[i].get(), self.vals[i].get()));
+    }
+  }
+  return out;
+}
+// F3: the values over the live slots, keys()/entries()' own order
+pub fn Map.values(self) -> Vec[V] {
+  let mut out = Vec[V] { buf: [], n: 0 };
+  for i in 0..len(self.state) {
+    if self.state[i] == 1 {
+      out.push(self.vals[i].get());
+    }
+  }
+  return out;
+}
+// F3: the empty reset — Vec.clear's own law (the tables return
+// through the empty-slice overwrite; a rebuilt table re-grows
+// from the initial allocation, history forgotten)
+pub fn Map.clear(mut self) {
+  self.keys = [];
+  self.vals = [];
+  self.state = [];
+  self.count = 0;
+}
+// F3: the pure default — the existing value or `d`, NEVER an
+// insert (the prelude Option.get_or's own law; an entry-API
+// insert shape is a later row's seat, never this one's)
+pub fn Map.get_or(self, k: K, d: V) -> V {
+  match self.get(k) {
+    Option.Some(v) => {
+      return v;
+    },
+    Option.None => {
+      return d;
+    },
+  }
+}
 pub fn Map.each(self, f: fn(K, V)) {
   for i in 0..len(self.state) {
     if self.state[i] == 1 {
@@ -599,6 +752,124 @@ impl[K, V] Clone for Map[K, V] where K: Eq, Hash {
     for i in 0..len(self.state) {
       if self.state[i] == 1 {
         out.put(self.keys[i].get(), self.vals[i].get());
+      }
+    }
+    return out;
+  }
+}
+// ---- HashSet (F3) ------------------------------------------------------------------------
+//
+// The set seat over the same open-addressed table: one Map from
+// T to (), membership as key presence, insertion-order-free by
+// the table's own law. Eq is CONTENT equality (each member
+// looked up across); Hash combines the per-member words by XOR —
+// the Map family's contract (equal sets hash equal through
+// whatever history built them); Show and Debug render
+// `{a, b, ..}` in the table's slot order; Clone rebuilds
+// memberwise.
+pub struct HashSet[T: Eq, Hash] {
+  inner: Map[T, ()],
+}
+impl[T: Eq, Hash] Default for HashSet[T] {
+  fn default() -> Self {
+    return HashSet[T] { inner: Map.default() };
+  }
+}
+pub fn HashSet.len(self) -> usize {
+  return self.inner.count;
+}
+// insert; a member already present keeps its seat (put's own
+// first-fit law — no re-place, the set's identity is membership)
+pub fn HashSet.put(mut self, t: T) {
+  self.inner.put(t, ());
+}
+pub fn HashSet.has(self, t: T) -> bool {
+  return self.inner.has(t);
+}
+// true when the member was present (remove's own law)
+pub fn HashSet.remove(mut self, t: T) -> bool {
+  return self.inner.remove(t);
+}
+// F3's clear rides Map.clear's own law (history forgotten)
+pub fn HashSet.clear(mut self) {
+  self.inner.clear();
+}
+pub fn HashSet.items(self) -> Vec[T] {
+  return self.inner.keys();
+}
+pub fn HashSet.each(self, f: fn(T)) {
+  for i in 0..len(self.inner.state) {
+    if self.inner.state[i] == 1 {
+      f(self.inner.keys[i].get());
+    }
+  }
+}
+impl[T] Eq for HashSet[T] where T: Eq, Hash {
+  fn eq(self, other: HashSet[T]) -> bool {
+    if self.inner.count != other.inner.count {
+      return false;
+    }
+    for i in 0..len(self.inner.state) {
+      if self.inner.state[i] == 1 {
+        if !other.has(self.inner.keys[i].get()) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+}
+impl[T] Hash for HashSet[T] where T: Eq, Hash {
+  fn hash(self) -> u64 {
+    let mut h: u64 = self.inner.count as u64;
+    for i in 0..len(self.inner.state) {
+      if self.inner.state[i] == 1 {
+        let mut eh: u64 = 1099511628211;
+        eh = eh * 1099511628211 + self.inner.keys[i].get().hash();
+        h = h ^ eh;
+      }
+    }
+    return h;
+  }
+}
+impl[T] Show for HashSet[T] where T: Eq, Hash, T: Show {
+  fn to_str(self) -> string {
+    let mut out = "{";
+    let mut first = true;
+    for i in 0..len(self.inner.state) {
+      if self.inner.state[i] == 1 {
+        if !first {
+          out = out + ", ";
+        }
+        first = false;
+        out = out + format("{}", self.inner.keys[i].get());
+      }
+    }
+    return out + "}";
+  }
+}
+impl[T] Debug for HashSet[T] where T: Eq, Hash, T: Debug {
+  fn debug(self) -> string {
+    let mut out = "{";
+    let mut first = true;
+    for i in 0..len(self.inner.state) {
+      if self.inner.state[i] == 1 {
+        if !first {
+          out = out + ", ";
+        }
+        first = false;
+        out = out + format("{:?}", self.inner.keys[i].get());
+      }
+    }
+    return out + "}";
+  }
+}
+impl[T] Clone for HashSet[T] where T: Eq, Hash {
+  fn clone(self) -> Self {
+    let mut out: HashSet[T] = HashSet.default();
+    for i in 0..len(self.inner.state) {
+      if self.inner.state[i] == 1 {
+        out.put(self.inner.keys[i].get());
       }
     }
     return out;

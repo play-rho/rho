@@ -487,6 +487,7 @@ ok   file:tests/lang/tuple_field_test.rho
 ok   file:tests/lang/tuple_field_walker_test.rho
 ok   file:tests/lang/tuple_slice_cell_test.rho
 ok   file:tests/lang/tuple_test.rho
+ok   file:tests/lang/tuple_tvar_seams_test.rho
 ok   file:tests/lang/u16_slice_test.rho
 ok   file:tests/lang/unsafe_test.rho
 ok   file:tests/lang/v128_test.rho
@@ -550,6 +551,7 @@ ok   file:tests/self/runner/fuel_pin_test.rho
 ok   file:tests/std/algorithms_test.rho
 ok   file:tests/std/bytebuf_test.rho
 ok   file:tests/std/collections_api_test.rho
+ok   file:tests/std/collections_f3_test.rho
 ok   file:tests/std/collections_test.rho
 ok   file:tests/std/encoding_test.rho
 ok   file:tests/std/fs2_test.rho
@@ -597,4 +599,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-599/599 passed
+601/601 passed

@@ -280,7 +280,18 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
                          fn_display_name(hit->fn));
                 return NULL;
             }
-            if (!ck_verify_bounds_tgs(c, hit->fn, tgs, e)) return NULL;
+            // bounds verify only the SEATED row: an open target
+            // (the template passthrough — Map.default() inside a
+            // generic body, the row the §25 want-bind cannot seat
+            // there) is the callee's own declared tvars read in
+            // the CALLER's name space; verifying it consulted the
+            // caller's table for the callee's names (HashSet's
+            // Default seat refused Map[K, ()] with 'K does not
+            // satisfy Eq' — found at F3). The self road's twin
+            // never verifies in the template ctx (the clone's
+            // re-check seats the concrete instance; the want
+            // carries the shape through ck_subst_ret)
+            if (bound && !ck_verify_bounds_tgs(c, hit->fn, tgs, e)) return NULL;
             if (!bound) return hit;   // template ctx: no clone
             // the call binds to the monomorphized instantiation — a
             // local copy; the registry's entry stays the generic fn

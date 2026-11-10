@@ -1088,7 +1088,12 @@ Ty *ck_subst_ret(Ck *c, Node *fn, Ty *ret, Node *at, Ty *want) {
 // diagnose the named aggregates — the body walker's plain lookup
 // lacks the use closure (battery_inc's Vec[CmpSlot] let resolves
 // through the decl pass's law, not here; the first recursion
-// bailed on it)
+// bailed on it). TUPLE and FN ride the same law as the self
+// computer's ty_gparamize (the ret-compare trap: a gparam
+// inside (T, i32) stayed the raw nullary App and the body's
+// return read render-identically wrong — the self side healed
+// its own seat at 2c; boot's twin missed the walk, found by
+// F3's Map.entries push)
 static void normalize_tvar_arg(Ck *c, Ty *t) {
     if (!t) return;
     if (t->kind == TY_APP) {
@@ -1105,6 +1110,21 @@ static void normalize_tvar_arg(Ck *c, Ty *t) {
             normalize_tvar_arg(c, t->u.app.args[i]);
         return;
     }
+    if (t->kind == TY_TUPLE) {
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++)
+            normalize_tvar_arg(c, t->u.tuple.elems[i]);
+        return;
+    }
+    if (t->kind == TY_FN) {
+        for (usize i = 0; i < ALEN(t->u.fn.params); i++)
+            normalize_tvar_arg(c, t->u.fn.params[i]);
+        normalize_tvar_arg(c, t->u.fn.ret);
+        return;
+    }
+    // TY_PROJ's base is a NAME (Sym), not a Ty — boot's projection
+    // unification is symbolic by name, so no nullary-App member
+    // can hide inside it (the self's Ty-carrying base rebuilds;
+    // boot's seat has nothing to walk)
     if (t->kind == TY_SLICE || t->kind == TY_WEAK
         || t->kind == TY_SHARED || t->kind == TY_ATOMIC) {
         normalize_tvar_arg(c, t->u.elem);
@@ -1136,6 +1156,15 @@ void check_annotation_pub(Ck *c, Node *at, Ty *t) {
             return;
         }
         check_annotation_pub(c, at, el);
+        return;
+    }
+    if (t->kind == TY_TUPLE) {
+        // the tuple annotation walks its members (the same law as
+        // the elem walk above — a (T, U) annotation in a generic
+        // body normalizes its members or the let's confirm walks
+        // render-identically wrong types)
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++)
+            check_annotation_pub(c, at, t->u.tuple.elems[i]);
         return;
     }
     if (t->kind == TY_APP) {

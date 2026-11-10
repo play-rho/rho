@@ -1404,6 +1404,13 @@ static Node *clone_subst(Ck *c, Node *n, Subst *subs) {
         m->u.index.recv = clone_subst(c, n->u.index.recv, subs);
         m->u.index.idx = clone_subst(c, n->u.index.idx, subs);
         return m;
+    case ND_TUP_IX:
+        // t.<idx> — the positional projection rides the clone like
+        // INDEX (recv walks; the index is a literal, no node under
+        // it — the self road's generic lhs seat already clones)
+        m->u.tup_ix.recv = clone_subst(c, n->u.tup_ix.recv, subs);
+        m->u.tup_ix.idx = n->u.tup_ix.idx;
+        return m;
     case ND_SLICE:
         m->u.range.recv = clone_subst(c, n->u.range.recv, subs);
         m->u.range.lo = clone_subst(c, n->u.range.lo, subs);

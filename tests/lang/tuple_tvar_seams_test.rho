@@ -1,0 +1,53 @@
+// spec: W.0.4.0/F3's boot heals — the tuple-tvar seams lawed
+// live, both roads one answer: (1) a tuple ANNOTATION in a
+// generic body normalizes its members (a gparam inside (A, B)
+// stayed a raw nullary App and the confirm refused
+// render-identically); (2) a positional tuple projection t.0
+// CLONES inside a generic body (the clone arm was missing —
+// 'internal: clone of node kind 41'); (3) a zero-arg generic
+// ctor call (Map.default()) inside a generic impl body passes
+// through unverified (the open row's bounds consult asked the
+// CALLER's table for the CALLEE's names — the HashSet find)
+// exit: 0
+// out: pair 1 x
+// out: proj 0 1
+// out: ctor 0 1
+use std.collections.Map;
+use std.collections.Vec;
+fn mk_pair[A, B](a: A, b: B) -> (A, B) {
+  return (a, b);
+}
+// the seam trio's generic carrier: a tuple let with BOTH members
+// gparams, the positional read riding the clone, and the empty
+// Vec ctor feeding the tuple
+fn seams[A, B](a: A, b: B) -> (i64, i64) where A: Hash, B: Hash {
+  let t: (A, B) = mk_pair(a, b);
+  let v: Vec[i32] = Vec.new();
+  let h0 = t.0.hash();
+  let h1 = t.1.hash();
+  return ((h0 % 2) as i64, (h1 % 2) as i64 + v.len() as i64);
+}
+// the HashSet find's own shape: a generic struct over Map[T, ()]
+// whose Default impl calls the zero-arg ctor inside the generic
+// body (the template passthrough)
+struct Set[T: Eq, Hash] {
+  inner: Map[T, ()],
+}
+impl[T: Eq, Hash] Default for Set[T] {
+  fn default() -> Self {
+    return Set[T] { inner: Map.default() };
+  }
+}
+fn Set.add(mut self, t: T) -> usize {
+  self.inner.put(t, ());
+  return self.inner.len();
+}
+fn main() -> i32 {
+  let t: (i32, string) = mk_pair(1, "x");
+  printf("pair {} {}\n", t.0, t.1);
+  let p = seams(1, "x");
+  printf("proj {} {}\n", p.0, p.1);
+  let mut s: Set[string] = Set.default();
+  printf("ctor {} {}\n", s.inner.len(), s.add("a"));
+  return 0;
+}

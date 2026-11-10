@@ -904,3 +904,69 @@ seed.rho holds no Map, the migration is emission-neutral for it.
 
 F3 (collections completion) is unblocked next — C1's impls are
 its start row.
+
+### Session 148, cut 2 — F3 lands whole: the collections completion + three boot heals + one self heal (2026-11-11)
+
+**THE ROW**: Vec.new/with_capacity/retain/contains/sort_by;
+HashSet[T: Eq, Hash]; Map.entries/values/clear/get_or; the Vec
+trait family completed. suites 601/601 (two new fixtures:
+collections_f3_test — positive + edge rows for every member,
+the Eq/Hash history/capacity rows on the set, clone
+independence; tuple_tvar_seams_test — the heals' pin).
+
+**THE SEAT LAWS the landing wrote** (each documented at its seat):
+- with_capacity(cap, fill) — the fill rides the ARGUMENT (a free
+  seat cannot demand Default of the owner's bare T, §21's law;
+  ByteBuf's zero-literal is the non-generic twin).
+- sort_by rides the slice comparator family's `less` convention
+  WHOLE (stable ping-pong merge, O(n log n)) — with the
+  slice-COPY write-back: a range slice is a +1 COPY (the spec's
+  own law), and sorting the view alone sorted NOTHING (the
+  test's own find, fixed in the landing).
+- contains is free-generic over slices by the get_weak law (a
+  method seat cannot demand Eq of the owner's bare T).
+- Vec Clone copies ENTRYWISE BY ASSIGNMENT — the container law
+  Map's C1 impl set (refs shared; [T: Clone] deep-copy is the
+  user aggregate's law, never the container's). i32 satisfies no
+  Clone — scalars copy by assignment.
+- Map.get_or NEVER inserts (the prelude Option.get_or's law).
+
+**THE FINDS — five latent compiler defects (three boot, two
+self), all healed in the landing**:
+1. boot: the tuple ANNOTATION walk never entered TY_TUPLE
+   (normalize_tvar_arg + check_annotation_pub) — a gparam inside
+   (A, B) stayed a raw nullary App; the confirm refused
+   render-identically. The self's ty_gparamize had the walk — a
+   parity break no fixture had crossed.
+2. boot: the generic-clone arm for t.<idx> (ND_TUP_IX) was
+   missing — 'internal: clone of node kind 41'.
+3. boot: the template-passthrough bounds consult — a zero-arg
+   generic ctor (Map.default()) inside a generic impl body
+   verified its OPEN row against the CALLER's name table
+   ('K does not satisfy Eq' — HashSet's Default seat refused
+   Map[K, ()]); the self's §25 twin never verifies there. The
+   quantity mask: the failure surfaced only when the impl-bodies
+   graft ran before the body walk — more module content shifted
+   the ordering (the bisect's halves each passed).
+4. self: the associated-fn matcher bound NOTHING from the
+   arguments — Vec.with_capacity(4, 0) refused
+   render-identically on the self road ('no associated fn
+   matches'); boot bound T from fill. The owner's variables now
+   bind from the args at the receiver-less seat (§21's law), the
+   ret substituted through the same bound-only table.
+5. self: a trait-method dispatch's `-> Self` ret never
+   substituted — a generic Clone's ret stayed the symbolic
+   SelfT (s2.sort_by after s.clone() answered ''Self' has no
+   methods'; C1's own Map clone rode the same hole, never
+   exercised on the self road); the ret seat now binds Self to
+   the receiver's type.
+
+THE SEAM REGISTERED (F3a, never ridden by F3): the closure
+REBIND of a captured mut binding — boot accepts and is
+internally inconsistent about the write's visibility, self
+refuses at lowering; the row owns the law decision.
+
+Witnesses: suites 601/601; selftest 2321/0; parity legs green
+with the new fixtures counted (tok 291/291, ast 296/296, typ
+213/213); boot canary byte-identical; the F3 test green through
+BOTH compilers, byte-identical output.

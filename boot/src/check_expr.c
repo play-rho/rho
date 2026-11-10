@@ -782,57 +782,91 @@ static Sem *try_variant_segs(Ck *c, Node *e, Sym *segs) {
 // enclosing generic impl) is that tvar — a bare name would
 // otherwise read as a nullary type path and never unify.
 Ty *ck_resolve_targ(Ck *c, Ty *raw) {
-    if (!raw || raw->kind != TY_APP || ALEN(raw->u.app.args)) return raw;
-    Node *fn = c->cur ? c->cur->fn : NULL;
-    if (fn)
-        for (usize i = 0; i < ALEN(fn->u.fn.gparams); i++)
-            if (sym_eq(fn->u.fn.gparams[i].name, raw->u.app.name))
-                return ty_var(raw->u.app.name);
-    if (fn && fn->u.fn.owner.id) {
-        extern Node *ck_impl_of_method(Node *method);
-        Node *im = ck_impl_of_method(fn);
-        if (im)
-            for (usize i = 0; i < ALEN(im->u.impl_.targs); i++)
-                if (sym_eq(im->u.impl_.targs[i], raw->u.app.name))
+    if (!raw) return raw;
+    if (raw->kind == TY_APP && !ALEN(raw->u.app.args)) {
+        Node *fn = c->cur ? c->cur->fn : NULL;
+        if (fn)
+            for (usize i = 0; i < ALEN(fn->u.fn.gparams); i++)
+                if (sym_eq(fn->u.fn.gparams[i].name, raw->u.app.name))
                     return ty_var(raw->u.app.name);
+        if (fn && fn->u.fn.owner.id) {
+            extern Node *ck_impl_of_method(Node *method);
+            Node *im = ck_impl_of_method(fn);
+            if (im)
+                for (usize i = 0; i < ALEN(im->u.impl_.targs); i++)
+                    if (sym_eq(im->u.impl_.targs[i], raw->u.app.name))
+                        return ty_var(raw->u.app.name);
+        }
+        return raw;
     }
-    return raw;
+    // F3's find: the resolution RECURSES structurally — a gparam
+    // under wrappers rode the nullary trap before (Box[(A, B)]'s
+    // tuple members stayed raw nullary Apps and the body's return
+    // read render-identically wrong). The self road's ty_gparamize
+    // walks the same kinds; this is boot's twin made whole.
+    switch (raw->kind) {
+    case TY_APP: {
+        if (!raw->u.app.args) return raw;
+        bool changed = false;
+        Ty **as = NULL;
+        for (usize i = 0; i < ALEN(raw->u.app.args); i++) {
+            Ty *a = ck_resolve_targ(c, raw->u.app.args[i]);
+            if (a != raw->u.app.args[i]) changed = true;
+            APUSH(as, a);
+        }
+        return changed ? ty_app(raw->u.app.name, as) : raw;
+    }
+    case TY_TUPLE: {
+        bool changed = false;
+        Ty **es = NULL;
+        for (usize i = 0; i < ALEN(raw->u.tuple.elems); i++) {
+            Ty *e2 = ck_resolve_targ(c, raw->u.tuple.elems[i]);
+            if (e2 != raw->u.tuple.elems[i]) changed = true;
+            APUSH(es, e2);
+        }
+        return changed ? ty_tuple(es) : raw;
+    }
+    case TY_FN: {
+        bool changed = false;
+        Ty **ps = NULL;
+        for (usize i = 0; i < ALEN(raw->u.fn.params); i++) {
+            Ty *p = ck_resolve_targ(c, raw->u.fn.params[i]);
+            if (p != raw->u.fn.params[i]) changed = true;
+            APUSH(ps, p);
+        }
+        Ty *r = ck_resolve_targ(c, raw->u.fn.ret);
+        if (r != raw->u.fn.ret) changed = true;
+        return changed ? ty_fn(ps, r) : raw;
+    }
+    case TY_SLICE: {
+        Ty *e = ck_resolve_targ(c, raw->u.elem);
+        return e == raw->u.elem ? raw : ty_slice(e);
+    }
+    case TY_WEAK: {
+        Ty *e = ck_resolve_targ(c, raw->u.elem);
+        return e == raw->u.elem ? raw : ty_weak(e);
+    }
+    case TY_SHARED: {
+        Ty *e = ck_resolve_targ(c, raw->u.elem);
+        return e == raw->u.elem ? raw : ty_shared(e);
+    }
+    case TY_ATOMIC: {
+        Ty *e = ck_resolve_targ(c, raw->u.elem);
+        return e == raw->u.elem ? raw : ty_atomic(e);
+    }
+    default:
+        return raw;
+    }
 }
 
 // A make element type resolves like an annotation: bare generic
 // names (fn params, grafted owner params, impl targs) are type
 // variables, not nullary type paths — the raw parse leaves TY_APP
 // nodes that never unify against the variables ('T' vs 'T').
+// ck_resolve_targ recurses structurally now (F3's find), so this
+// seat is the plain delegation.
 static Ty *ck_resolve_make_elem(Ck *c, Ty *t) {
-    if (!t) return t;
-    if (t->kind == TY_APP && !ALEN(t->u.app.args)) {
-        Ty *r = ck_resolve_targ(c, t);
-        if (r != t) return r;
-        return t;
-    }
-    switch (t->kind) {
-    case TY_SLICE: {
-        Ty *e = ck_resolve_make_elem(c, t->u.elem);
-        return e == t->u.elem ? t : ty_slice(e);
-    }
-    case TY_WEAK: {
-        Ty *e = ck_resolve_make_elem(c, t->u.elem);
-        return e == t->u.elem ? t : ty_weak(e);
-    }
-    case TY_APP: {
-        if (!t->u.app.args) return t;
-        bool changed = false;
-        Ty **as = NULL;
-        for (usize i = 0; i < ALEN(t->u.app.args); i++) {
-            Ty *a = ck_resolve_make_elem(c, t->u.app.args[i]);
-            if (a != t->u.app.args[i]) changed = true;
-            APUSH(as, a);
-        }
-        return changed ? ty_app(t->u.app.name, as) : t;
-    }
-    default:
-        return t;
-    }
+    return ck_resolve_targ(c, t);
 }
 
 Ty *ck_expr(Ck *c, Node *e, Ty *want) {

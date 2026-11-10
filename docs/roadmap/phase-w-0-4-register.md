@@ -708,12 +708,95 @@ hold.
       positions with the leftover's length (base 0 once split a
       boundary-spanning line's head off its own position — the
       1-in-250 corruption of the 50K probe).
-- [ ] **F3 (0.4.0) — COLLECTIONS COMPLETION**: Vec.new/
+- [x] **F3 (0.4.0) — COLLECTIONS COMPLETION**: Vec.new/
       with_capacity/retain/contains/sort_by; `HashSet[T: Eq,
       Hash]`; Map.entries/keys/values/clear/get_or; Map and Vec
       Eq/Hash/Show/Debug/Clone whole (A1's grammar is the
       unblock, C1's impls the start). Acceptance: std suite;
       for-over-container fixtures riding A3.
+      LANDED WHOLE (2026-11-11): Vec.new()/with_capacity(cap,
+      fill) — the fill rides the argument (a free seat cannot
+      demand Default of the owner's bare T, §21's law);
+      retain compacts in place (pop's retention law — capacity
+      never surrendered, dead cells sit behind n); sort_by rides
+      the slice comparator family's `less` convention WHOLE
+      (stable ping-pong merge, O(n log n)) with the slice-copy
+      write-back (a range slice is a +1 COPY — sorting the view
+      alone sorted nothing, the test's own find); contains is
+      free-generic over slices by the get_weak law (a method
+      seat cannot demand Eq of the owner's bare T — the where
+      clause refuses); the Vec trait family completed — Hash
+      chains in ORDER (Vec Eq is order-sensitive; the Map
+      family's mirror), Debug renders [a, b] through {:?},
+      Clone copies ENTRYWISE BY ASSIGNMENT (the container law
+      Map's own C1 impl set — refs shared, the [T: Clone]
+      deep-copy bound is the user aggregate's law, never the
+      container's); Map.entries rides tuples over the live
+      slots, values in the same order, clear (Vec.clear's law —
+      history forgotten), get_or NEVER inserts (the prelude
+      Option.get_or's law); HashSet[T: Eq, Hash] is one Map
+      from T to () with the FULL family — Eq by content, Hash
+      commutative over per-member words (the Eq/Hash contract,
+      pinned by the history + capacity rows), Show/Debug `{a,
+      b}` in slot order, Clone memberwise. THE ROW'S OWN FINDS —
+      three latent BOOT checker defects the HashSet work
+      surfaced, all healed in the landing, all parity-restoring
+      (the self road already carried each law): (1) the tuple
+      ANNOTATION walk — normalize_targ_arg and
+      check_annotation_pub never entered TY_TUPLE, so a gparam
+      inside (A, B) stayed a raw nullary App and the confirm
+      refused render-identically (the self's ty_gparamize had
+      the walk); (2) the clone arm for t.<idx> (ND_TUP_IX) was
+      missing — 'internal: clone of node kind 41' at the first
+      positional projection inside a cloned generic body; (3)
+      the template-passthrough bounds consult — a zero-arg
+      generic ctor (Map.default()) inside a generic impl body
+      verified its OPEN row against the CALLER's name table
+      ('K does not satisfy Eq' — HashSet's Default seat refused
+      Map[K, ()]; the self's §25 twin never verifies there; the
+      order-derivation mask: the failure surfaced only when the
+      impl-bodies graft ran before the body walk, which more
+      module content shifted). (4) SELF: the associated-fn
+      matcher bound NOTHING from the arguments —
+      Vec.with_capacity(4, 0) refused render-identically on the
+      self road ('no associated fn matches') where boot bound T
+      from fill; the owner's variables now bind from the args at
+      the receiver-less seat (§21's law), the ret substituted
+      through the same bound-only table. (5) SELF: a
+      trait-method dispatch's `-> Self` ret never substituted —
+      a generic Clone's ret stayed the symbolic SelfT and the
+      consumer read 'Self' vs the concrete (s2.sort_by after
+      s.clone() answered ''Self' has no methods'; C1's own Map
+      clone rode the same hole, never exercised on the self
+      road); the ret seat now binds Self to the receiver's type
+      (boot's SYM_NONE twin). RED-proven each: the seams
+      fixture (lang/tuple_tvar_seams_test) fails with the
+      defect texts on the unfixed tree. THE UNSETTLED SEAM
+      REGISTERED (F3a below, never ridden by F3's rows): a
+      closure that REBINDS a captured mut binding — boot
+      accepts and is internally inconsistent about the write's
+      visibility, self refuses at lowering. Witnesses: suites
+      601/601 (collections_f3_test carries positive + edge rows
+      for every member — capacity 0, empty retain, stability,
+      odd-count sort, the Eq/Hash history/capacity rows, clone
+      independence); selftest 2321/0; parity legs green with
+      the new fixtures counted (tok 291/291, ast 296/296, typ
+      213/213); the boot canary byte-identical; the F3 test
+      green through the SELF compiler too.
+- [ ] **F3a (0.4.0) — THE CLOSURE-REBIND SEAT** (registered
+      2026-11-11, F3's own find): a closure body that ASSIGNS a
+      captured binding — `each(fn(x) { s = s + x; })`. The
+      spec's capture law (§6.4: copies; mut-value capture
+      refuses; mut handles are shared views) never lawed the
+      REBIND, and the roads diverge today: boot accepts and is
+      internally inconsistent about the write's visibility
+      (landed in one fixture, dropped in the isolated probe),
+      self refuses at lowering ('assignment finds no binding').
+      THE LAW TO DECIDE: refuse the rebind at CHECK both roads
+      one text (the copy is the truth — through-handle mutation
+      is the visible path, a rebind never is), or seat
+      shared-frame cells. Acceptance: a lang fixture + a diag
+      pin, both compilers one answer.
 - [ ] **F4 (0.4.0) — FOR OVER CONTAINERS + THE ARRAY'S DYNAMIC
       INDEX**: `for x in v` lowers to the index loop over
       `items()` (no iterator machinery — R6's own law), and

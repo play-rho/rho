@@ -854,6 +854,24 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
               ai = ai + 1;
               continue;
             }
+            // the owner's variables BIND FROM THE ARGUMENTS (the
+            // §21 law's receiver-less side: a seated static fn's
+            // grafted T unifies with the argument that mentions
+            // it — Vec.with_capacity(4, 0) binds T := i32; the
+            // exact-`same` matcher alone refused every owner-var
+            // param render-identically, found at F3)
+            let mut onames9: Vec[string] = Vec.default();
+            let mut gi9: usize = 0;
+            while gi9 < ts.decl.gparams.len() {
+              onames9.push(ts.decl.gparams.get(gi9).get().name);
+              gi9 = gi9 + 1;
+            }
+            // the binding table carries ONLY the bound entries —
+            // an unbound owner var stays itself (a positional Err
+            // placeholder would substitute Ty.Err over the open
+            // var and refuse render-identically)
+            let mut bnames9: Vec[string] = Vec.default();
+            let mut btys9: Vec[Ty] = Vec.default();
             let mut afits = true;
             let mut pi2: usize = 0;
             while pi2 < af.params.len() {
@@ -865,7 +883,49 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
                 Option.None => {},
               }
               let aat = wc.expr_ty_w(mut ck, e.args.get(pi2).get(), Option.Some(apt));
-              if ty_is_err(aat) || !same(apt, aat) {
+              // prior bindings substitute into the declared seat
+              let sub_apt = ty_gsub(ty_gparamize(apt, onames9), bnames9, btys9.items());
+              let mut ok9 = !ty_is_err(aat);
+              if ok9 {
+                match sub_apt {
+                  Ty.Var(vn) => {
+                    let mut vi9: usize = 0;
+                    let mut hit9 = false;
+                    while vi9 < onames9.len() {
+                      if onames9.get(vi9).get() == vn {
+                        hit9 = true;
+                        let mut bound9 = false;
+                        let mut bi9: usize = 0;
+                        while bi9 < bnames9.len() {
+                          if bnames9.get(bi9).get() == vn {
+                            bound9 = true;
+                            if !same(btys9.get(bi9).get(), aat) {
+                              ok9 = false;
+                            }
+                          }
+                          bi9 = bi9 + 1;
+                        }
+                        if !bound9 {
+                          bnames9.push(vn);
+                          btys9.push(aat);
+                        }
+                      }
+                      vi9 = vi9 + 1;
+                    }
+                    if !hit9 {
+                      if !same(sub_apt, aat) {
+                        ok9 = false;
+                      }
+                    }
+                  },
+                  _ => {
+                    if !same(sub_apt, aat) {
+                      ok9 = false;
+                    }
+                  },
+                }
+              }
+              if !ok9 {
                 afits = false;
               }
               pi2 = pi2 + 1;
@@ -874,7 +934,16 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
               apicks.push(assoc.get(ai).get());
               match af.ret {
                 Option.Some(r) => {
-                  arets.push(r);
+                  // the raw ret when nothing bound — the legacy
+                  // consumers (the §25 want lane below) read the
+                  // pre-identity App form ('open positions are the
+                  // declared tvar'); the substitution applies only
+                  // where the arguments actually seated the vars
+                  if bnames9.len() > 0 {
+                    arets.push(ty_gsub(ty_gparamize(r, onames9), bnames9, btys9.items()));
+                  } else {
+                    arets.push(r);
+                  }
                 },
                 Option.None => {
                   arets.push(Ty.Unit);
@@ -1424,6 +1493,13 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
       }
       match f.ret {
         Option.Some(r) => {
+          // Self binds the RECEIVER's own type at the ret seat —
+          // an impl method's `-> Self` (a generic Clone's ret)
+          // stayed the symbolic SelfT through this table and the
+          // consumer read 'Self' vs the concrete type, found at
+          // F3 (boot's twin carries the SYM_NONE entry)
+          bnames.push("Self");
+          btys.push(rt);
           rets.push(proj_resolve(mut ck, ty_gsub(ty_gparamize(r, bnames), bnames, btys.items()), f.gparams));
         },
         Option.None => {

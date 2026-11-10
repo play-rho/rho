@@ -1,0 +1,225 @@
+// spec: W.0.4.0/F3 — the collections completion: Vec.new/
+// with_capacity/retain/contains/sort_by, HashSet[T: Eq, Hash],
+// Map.entries/values/clear/get_or, and the Vec Eq/Hash/Show/
+// Debug/Clone family whole. The Eq/Hash contract rides both
+// containers: equal values hash equal (content equality +
+// commutative combine), whatever history built them
+// exit: 0
+// out: new 0 1 7
+// out: wc 0 3 5
+// out: retain 2 2 4 0
+// out: sort 1 2 2 3 5
+// out: rsort 5 3 2 2 1
+// out: stable a b1 b2
+// out: sortedge 1 7 7 7 9
+// out: contains true false false true
+// out: vtraits true 5 true [1, 2, 2, 3, 5] [1, 2, 2, 3, 5] 99
+// out: entries y=2 x=1
+// out: values 2 1
+// out: clear 0 1
+// out: getor 1 9
+// out: m:a|
+// out: set a b 1 false true false
+// out: walk a
+// out: sethist true true
+// out: setcap true true
+// out: setshow {r, p} {}
+// out: setclone {r, p} {p}
+use std.collections.Vec;
+use std.collections.Map;
+use std.collections.HashSet;
+use std.collections.contains;
+fn lt_i32(a: i32, b: i32) -> bool {
+  return a < b;
+}
+fn gt_i32(a: i32, b: i32) -> bool {
+  return a > b;
+}
+struct Tagged {
+  key: i32,
+  tag: string,
+}
+fn lt_tagged(a: Tagged, b: Tagged) -> bool {
+  return a.key < b.key;
+}
+fn lt_len(a: string, b: string) -> bool {
+  return len(a) < len(b);
+}
+fn main() -> i32 {
+  // Vec.new: the empty ctor, inference from the annotation and
+  // from the first push's argument
+  let mut a: Vec[i32] = Vec.new();
+  let mut b: Vec[i32] = Vec.new();
+  b.push(7);
+  printf("new {} {} {}\n", a.len(), b.len(), b.get(0).get());
+  // Vec.with_capacity: len 0 over a pre-seated block, growth
+  // into the reserved cells, and the zero-capacity edge
+  let mut c: Vec[i32] = Vec.with_capacity(4, 0);
+  c.push(2);
+  c.push(4);
+  c.push(5);
+  let z: Vec[i32] = Vec.with_capacity(0, 0);
+  printf("wc {} {} {}\n", z.len(), c.len(), c.get(2).get());
+  // retain: the compaction keeps arrival order; the dropped
+  // cells sit behind n (a later read never sees them)
+  let mut r: Vec[i32] = Vec.default();
+  r.push(1);
+  r.push(2);
+  r.push(3);
+  r.push(4);
+  r.push(5);
+  r.retain(fn(x: i32) -> bool {
+    return x % 2 == 0;
+  });
+  let mut ri = 0;
+  let mut rsum = 0;
+  while ri < r.len() {
+    rsum = rsum + r.get(ri).get();
+    ri = ri + 1;
+  }
+  let mut none: Vec[i32] = Vec.default();
+  none.push(1);
+  none.retain(fn(x: i32) -> bool {
+    return false;
+  });
+  printf("retain {} {} {} {}\n", r.len(), r.get(0).get(), r.get(1).get(), none.len());
+  // sort_by: ascending, descending, stability over duplicate
+  // keys (equal keys keep arrival order), and the odd-count edge
+  let mut s: Vec[i32] = Vec.default();
+  s.push(3);
+  s.push(1);
+  s.push(2);
+  s.push(5);
+  s.push(2);
+  s.sort_by(lt_i32);
+  printf("sort {} {} {} {} {}\n", s.get(0).get(), s.get(1).get(), s.get(2).get(), s.get(3).get(), s.get(4).get());
+  let mut s2 = s.clone();
+  s2.sort_by(gt_i32);
+  printf("rsort {} {} {} {} {}\n", s2.get(0).get(), s2.get(1).get(), s2.get(2).get(), s2.get(3).get(), s2.get(4).get());
+  let mut t: Vec[Tagged] = Vec.default();
+  t.push(Tagged { key: 2, tag: "b1" });
+  t.push(Tagged { key: 1, tag: "a" });
+  t.push(Tagged { key: 2, tag: "b2" });
+  t.sort_by(lt_tagged);
+  printf("stable {} {} {}\n", t.get(0).get().tag, t.get(1).get().tag, t.get(2).get().tag);
+  let mut e: Vec[i32] = Vec.default();
+  e.push(7);
+  e.push(1);
+  e.push(9);
+  e.push(7);
+  e.push(7);
+  e.sort_by(lt_i32);
+  printf("sortedge {} {} {} {} {}\n", e.get(0).get(), e.get(1).get(), e.get(2).get(), e.get(3).get(), e.get(4).get());
+  let mut strs: Vec[string] = Vec.default();
+  strs.push("b");
+  strs.push("a");
+  strs.sort_by(lt_len);
+  // contains: the free seat over slices — found, absent, empty,
+  // and the string element kind
+  let found = contains(s.items(), 3);
+  let absent = contains(s.items(), 99);
+  let empty = contains(make([]i32, 0, 0), 1);
+  let sflag = contains(strs.items(), "a");
+  printf("contains {} {} {} {}\n", found, absent, empty, sflag);
+  // the Vec trait family: Hash over the ordered chain, Debug's
+  // bracket walk, Clone's independence (a mutation of the clone
+  // never reaches the original)
+  let h1 = s.hash();
+  let h2 = s.clone().hash();
+  let mut cl = s.clone();
+  cl.set(0, 99);
+  printf("vtraits {} {} {} {} {} {}\n", h1 == h2, s.len(), cl.get(0).get() != s.get(0).get(), s.to_str(), s.debug(), cl.get(0).get());
+  // Map.entries: slot-order pairs, destructured positionally
+  let mut m: Map[string, i32] = Map.default();
+  m.put("x", 1);
+  m.put("y", 2);
+  let es = m.entries();
+  printf("entries");
+  let mut ei = 0;
+  while ei < es.len() {
+    let p = es.get(ei).get();
+    printf(" {}={}", p.0, p.1);
+    ei = ei + 1;
+  }
+  printf("\n");
+  // Map.values: the same order as entries' seconds
+  let vs = m.values();
+  printf("values");
+  let mut vi = 0;
+  while vi < vs.len() {
+    printf(" {}", vs.get(vi).get());
+    vi = vi + 1;
+  }
+  printf("\n");
+  // Map.clear: history forgotten, the rebuilt table answers
+  let mut mc: Map[string, i32] = Map.default();
+  mc.put("x", 1);
+  mc.clear();
+  mc.put("k", 1);
+  printf("clear {} {}\n", mc.len() - 1, mc.len());
+  // Map.get_or: the existing value, the pure default (len
+  // unchanged — never an insert)
+  let mut mg: Map[string, i32] = Map.default();
+  mg.put("a", 1);
+  let got = mg.get_or("a", 9);
+  let dfl = mg.get_or("zz", 9);
+  printf("getor {} {}\n", got, dfl);
+  // HashSet: the member seat over Map[T, ()]
+  let mut hs: HashSet[string] = HashSet.default();
+  hs.put("a");
+  hs.put("b");
+  hs.put("a");
+  let mut other: HashSet[string] = HashSet.default();
+  other.put("b");
+  other.put("a");
+  let missing = hs.has("zz");
+  let removed = hs.remove("b");
+  let removed2 = hs.remove("b");
+  // each rides a PURE body: a closure's captures are COPIES (the
+  // spec's §6.4 law — rebinding a captured mut binding is the
+  // unsettled seam both roads answer differently on, registered
+  // at the W.0.4 register; this row never rides it)
+  hs.each(fn(x: string) {
+    printf("m:{}|\n", x);
+  });
+  printf("set a b {} {} {} {}\n", hs.len(), missing, removed, removed2);
+  let mut walk = "";
+  let items = hs.items();
+  let mut ii = 0;
+  while ii < items.len() {
+    walk = walk + items.get(ii).get();
+    ii = ii + 1;
+  }
+  printf("walk {}\n", walk);
+  // the Eq/Hash contract: equal sets through different histories
+  // and at different capacities hash equal
+  let mut h1s: HashSet[string] = HashSet.default();
+  h1s.put("p");
+  h1s.put("q");
+  h1s.put("r");
+  h1s.remove("q");
+  let mut h2s: HashSet[string] = HashSet.default();
+  h2s.put("p");
+  h2s.put("r");
+  printf("sethist {} {}\n", h1s == h2s, h1s.hash() == h2s.hash());
+  let mut g1s: HashSet[string] = HashSet.default();
+  let mut gi = 0;
+  while gi < 40 {
+    g1s.put(format("k{}", gi));
+    gi = gi + 1;
+  }
+  let mut g2s: HashSet[string] = HashSet.default();
+  let mut gj = 39;
+  while gj >= 0 {
+    g2s.put(format("k{}", gj));
+    gj = gj - 1;
+  }
+  printf("setcap {} {}\n", g1s == g2s, g1s.hash() == g2s.hash());
+  // Show/Debug render the slot order; Clone rebuilds memberwise
+  let small: HashSet[string] = HashSet.default();
+  printf("setshow {} {}\n", h2s.to_str(), small.debug());
+  let mut cp = h2s.clone();
+  cp.remove("r");
+  printf("setclone {} {}\n", h2s.to_str(), cp.to_str());
+  return 0;
+}
