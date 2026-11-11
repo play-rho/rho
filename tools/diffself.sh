@@ -52,6 +52,13 @@ prog_list() {
     sed -e 's/#.*$//' "$FLOOR" | grep -v '^[[:space:]]*$'
 }
 
+# THE PRIVATE SCRATCH: this script once wrote fixed /tmp paths, so
+# two gate runs in parallel worktrees clobbered each other's captures
+# and reported PHANTOM divergences. One directory per run, removed on
+# exit; the paths below are the only writers.
+SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/diffself.XXXXXX") || exit 1
+trap 'rm -rf "$SCRATCH"' EXIT INT TERM
+
 n=0
 div=0
 for prog in $(prog_list); do
@@ -64,7 +71,7 @@ for prog in $(prog_list); do
         setargs="$setargs --set ${kv%%=*}=${kv#*=}"
         ssetargs="$ssetargs --set=${kv%%=*}=${kv#*=}"
     done
-    b_out=$(cap 30 ./build/rho run "$prog" $setargs 2>/tmp/diffself-b.err)
+    b_out=$(cap 30 ./build/rho run "$prog" $setargs 2>"$SCRATCH"/b.err)
     b_rc=$?
     # the self leg runs a rho-implemented interpreter under the SAME
     # outer budget — its per-instruction overhead is ~16x, so the
@@ -74,15 +81,15 @@ for prog in $(prog_list); do
     # stderr is CAPTURED (not discarded): must-fail rows ride the
     # floor since session 59, and their diagnostics must appear on
     # the self road too (superdiff's law, ported to the floor)
-    s_out=$(cap 150 env RHO_FUEL=68719476736 "$SELF" run "$prog" $ssetargs 2>/tmp/diffself-s.err)
+    s_out=$(cap 150 env RHO_FUEL=68719476736 "$SELF" run "$prog" $ssetargs 2>"$SCRATCH"/s.err)
     s_rc=$?
     if [ "$b_out" != "$s_out" ] || [ "$b_rc" != "$s_rc" ]; then
         echo "divergence: $prog"
         echo "  boot: rc=$b_rc"
         echo "  self: rc=$s_rc"
-        printf '%s\n' "$b_out" > /tmp/diffself-boot.out
-        printf '%s\n' "$s_out" > /tmp/diffself-self.out
-        diff /tmp/diffself-boot.out /tmp/diffself-self.out \
+        printf '%s\n' "$b_out" > "$SCRATCH"/boot.out
+        printf '%s\n' "$s_out" > "$SCRATCH"/self.out
+        diff "$SCRATCH"/boot.out "$SCRATCH"/self.out \
             | sed 's/^/  /' | head -8
         div=$((div + 1))
         continue
@@ -95,8 +102,8 @@ for prog in $(prog_list); do
     # not only under superdiff
     exp_n=0
     miss_n=0
-    b_all="$b_out$(cat /tmp/diffself-b.err 2>/dev/null)"
-    s_all="$s_out$(cat /tmp/diffself-s.err 2>/dev/null)"
+    b_all="$b_out$(cat "$SCRATCH"/b.err 2>/dev/null)"
+    s_all="$s_out$(cat "$SCRATCH"/s.err 2>/dev/null)"
     while IFS= read -r line; do
         exp=$(printf '%s\n' "$line" | sed -n 's/.*\/\/ expect: //p')
         [ -n "$exp" ] || continue
