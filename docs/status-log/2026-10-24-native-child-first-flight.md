@@ -1533,3 +1533,38 @@ seat is REVERTED CLEAN (the tree byte-identical to cut 2's;
 suite 610/610 re-verified on the reverted tree). The linux
 lanes' seats (real asm-generic numbers) can land whole once the
 pending linux box seats their E2E.
+
+### Session 150, cut 4 — D1 opens docs-first: §32, the whole dyn law (2026-11-11)
+
+With E1's mac lane blocked at the kernel wall, the register's own
+order takes over: D1 (`dyn Trait` + the named-argument seat),
+docs-first as the row itself demands. type-system.md §32 carries
+the complete law settled before any compiler line: the
+representation (a compiler-materialized PAIR — vtable reference,
+object reference; the VTABLE a per-(trait, type) record of
+plain fn values in trait declaration order — fn values exist
+since the closure work, so NO new runtime, no raw pointers, and
+the pair's death releases the object so Drop fires as any field
+release would), the coercion law (annotation-driven ONLY — no
+silent widening; a let without the dyn annotation keeps the
+concrete type), the object-safety TABLE (receiver self/mut self,
+no Self in signatures, no method gparams, every seat pinned by
+the bracket, operator traits NEVER dyn-able — their calls route
+by operator syntax against static types), the never-list
+additions (dyn values never ==/hash/print, no impl can target a
+compiler pair), §32.4's named-argument seat (Name = Ty exists
+ONLY inside a dyn bracket — §9.1's registered law, executed),
+§32.5's T1 REVISION (call_indirect's lanes enumerated: kernel
+dispatch OR a dyn vtable call derived from the pair — never user
+data; the white-box row re-pins at emit), and §32.6's roads
+clause (same vtable, same pair, byte law, the heterogeneous
+Vec[dyn Draw] fixture as acceptance). The runtime-inspection
+half this language never had stays never: no downcast, no
+type_name, no is — written INTO the law, not left implicit.
+
+The syntax seat needed no change — §9.1 registered the surface
+at the window's open (syntax.md 924–926); the grammar rides §32.
+W.T1's landed row carries the dated revision pointer; D1's row
+carries the docs-landed note. Witness: spec/type-system.md 1,736
+lines (under the 2,000 cap), the structural guard's own laws
+respected (unique headings, one live log file).

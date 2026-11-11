@@ -1603,3 +1603,134 @@ any compiler work (the register's own discipline, §30's twin).
    every seat. W.ffi-native (dlopen seats, `extern "C"`, the
    varargs tail — a later row) consumes this table; nothing in
    it waits on `dyn` (the register's item 4 stays after).
+
+## 32. `dyn Trait` — trait objects (W.0.4.0 register, docs-first; D1)
+
+The register's item 4 opens the one existential rho has reserved
+since 0.1.0: `dyn Draw` is a REFERENCE TYPE whose value pairs any
+concrete object with the vtable of one visible impl — dynamic
+dispatch through a compiler-materialized record, no new runtime,
+no inspection. This section is the whole law; the surface was
+registered at `syntax.md` §9.1 (named type arguments exist ONLY
+inside the dyn bracket, this section's own §32.4).
+
+### 32.1 The type and its representation
+
+```
+typeat := ... | 'dyn' ident ('[' namedarg (',' namedarg)* ']')?
+namedarg := ident '=' type
+```
+
+- `dyn Draw` — a seated trait MUST carry the bracket pinning
+  every seat (`dyn Iterator[Item = i32]`); a seatless trait takes
+  the bare form (`dyn Draw`). An unpinned seat in the bracket is a
+  compile error naming the seat; a bracket on a seatless trait is
+  a compile error naming the trait; an unknown name in the
+  bracket is a compile error naming the name. Identical text on
+  both compilers.
+- A value of `dyn Draw` is a non-null reference to a
+  compiler-materialized PAIR object: field 0 the vtable reference,
+  field 1 the object reference. The VTABLE is one
+  compiler-materialized struct per (trait, concrete type) pair
+  with one `fn`-typed field per trait method, in the trait's
+  declaration order — each field holds the impl's method as a
+  plain fn value (receivers ride the fn's first parameter, the
+  object reference itself). Both objects are ordinary RC'd rho
+  references: the pair's death releases the object (and the
+  object's `Drop` fires exactly as any field release would) — the
+  zero-UB law unchanged, addresses never observable.
+- **Coercion is annotation-driven**: wherever a dyn type is pinned
+  — a `let` annotation, a parameter, a field, a container element
+  type, a return type — an expression of any concrete type with a
+  visible `impl Draw for T` in scope coerces by materializing the
+  pair (one reference, one vtable lookup at the coercion site).
+  No coercion happens without the pinned dyn type on the left;
+  `let x = square;` keeps `square`'s concrete type.
+- **Method calls**: `d.draw(args)` resolves against the TRAIT's
+  declaration (visibility, arity, types — checked statically) and
+  dispatches through the vtable field (an indirect call). The
+  dyn type's own methods are exactly the trait's methods; no
+  concrete-type method is reachable through a dyn.
+- **`dyn` is a reference type like any struct handle**: it sits in
+  bindings, params, fields, slices, `Vec[dyn Draw]`, tuples, enum
+  payloads. It is NOT legal: as a generic parameter bound (bounds
+  take traits, `T: Draw` stays static), as an impl target, as
+  `Self`, nested inside another dyn bracket's pin annotations
+  (pins are concrete annotations), or under `weak`/`Option`
+  interiors? — no: `Option[dyn Draw]`, `Vec[dyn Draw]`, tuples and
+  fields carry it fine (the pair is an ordinary reference);
+  `weak[dyn Draw]` refuses (weak's target law is the concrete
+  object's header; the pair is compiler-chosen).
+
+### 32.2 Object safety (the dyn constraint table)
+
+A trait is dyn-able when every method in its declaration passes
+the table — all refusals name the method and the law:
+
+1. **Receiver is `self` or `mut self`** (the object crosses as a
+   reference; a by-value receiver cannot sit behind a pair).
+2. **No `Self` in the signature** — parameter or return. The dyn
+   call site knows the trait, not the concrete type.
+3. **No method-level type parameters** (0.2.3a's gparams are
+   static-instantiation machinery; a dyn call cannot mint one).
+4. **Seats in signatures must be pinned at the TYPE**: a method
+   whose signature mentions a seat (`Option[Item]`) is callable
+   on a dyn only through a bracket that pins that seat — §32.1's
+   bracket law. A seat NOT named by any method still must be
+   pinned (the pair's vtable is per (trait, type); the seats are
+   part of the trait's identity — one rule, no exceptions).
+5. **Operator traits are never dyn-able** (`Eq`, `Ord`, `Hash`,
+   `Show`, `Debug`, `Clone`, `Default`, `Drop`): their calls route
+   by operator syntax against static types; a dyn lane would
+   fork that routing. `dyn Eq` refuses naming the operator-trait
+   law.
+6. **`Drop`/`Default`-like shape**: nothing special — the trait's
+   own methods ride the vtable; the underlying object's death
+   hooks are the object's, unchanged.
+
+### 32.3 The never-list additions
+
+`dyn` values are **never comparable, never hashable, never
+printable** (`==`, `.hash()`, `{}`/`{:?}` all refuse by name) —
+the pair is compiler-materialized, no impl can target it (impls
+target user structs and enums only). The underlying object's Eq
+or Show is reachable only through the concrete type, never
+through the dyn. No runtime inspection exists and none is
+registered: **no downcast, no `type_name`, no `is`** — this
+project's shape stays (the production plan's own note: the
+runtime-inspection half this language never had, still hasn't).
+
+### 32.4 The named-argument seat (§9.1's law, here executed)
+
+`Name = Ty` inside a dyn bracket is the ONLY place a type
+argument carries a name. It is not a named-parameter mechanism
+for functions, not a struct-literal form, not a generic
+application shape — `Iterator[i32]` (positional) and
+`Iterator[Item = i32, Other = bool]` outside a dyn bracket remain
+what they were (the first the old-form refusal §30 carries, the
+second a parse error). The grammar in §32.1 is the whole surface.
+
+### 32.5 The T1 revision (static dispatch's asset, re-scoped)
+
+W.T1 pinned "no non-kernel fn holds a `call_indirect`". `dyn`
+opens exactly one more lane, and the revision says it precisely:
+**every `call_indirect` in a compiled program is either (a) the
+kernel's own dispatch (unchanged) or (b) a dyn method call
+through a compiler-materialized vtable field** — no other
+indirect call exists, and (b)'s table slot always derives from
+the pair's vtable reference, never from user data. The T1
+white-box row re-pins with the dyn lane when D1's emit lands (the
+row's witness table gains the (b) arm; the kernel arm unchanged).
+
+### 32.6 The roads
+
+Both compilers materialize the same vtable record (field order =
+trait declaration order), the same pair layout (vtable field,
+object field), and dispatch through the same field —
+deterministic compilation unchanged, the byte law holds at every
+seat. The native roads dispatch through the same `fn`-value ABI
+(the closure calling convention); no runtime seat exists. The
+acceptance fixture: a heterogeneous container (`Vec[dyn Draw]`
+holding two impls), called in a loop, byte-identical output on
+every road; the parity legs byte-compare the new forms' tokens,
+AST, and types.

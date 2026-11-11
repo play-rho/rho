@@ -624,6 +624,16 @@ hold.
       constraint table). Acceptance: a heterogeneous-container
       fixture; the T1 white-box row re-pinned with the dyn lane;
       both compilers. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      [DOCS LANDED 2026-11-11 (session 150, cut 4): type-system.md
+      §32 carries the whole law — the pair/vtable representation,
+      the coercion law (annotation-driven), the object-safety
+      table (six rules, operator traits never dyn-able), the
+      never-list additions (no ==/hash/print, no downcast/
+      type_name/is — none registered), §32.4's named-argument
+      seat (dyn brackets ONLY), and §32.5's T1 revision (the
+      white-box row re-pins at emit). The compiler slices — boot
+      parse/check/emit then self, the heterogeneous fixture, the
+      parity legs — follow under this row.]
 - [ ] **D2 (0.4.0) — `#[repr(C)]` + THE NATIVE C LANE**: §31's
       execution is in flight under its own slices (the attribute
       grammar, the field law, the FFI lanes) and lands with its

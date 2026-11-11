@@ -51,6 +51,11 @@ defect references resolve there.
       [landed 5770026]
 - [x] **W.T1** Static-dispatch law pinned on both sides (no
       non-kernel fn holds a `call_indirect`). [landed 84ebf23]
+      [REVISED BY D1's docs-first cut, 2026-11-11: type-system.md
+      §32.5 re-scopes the asset — every call_indirect is kernel
+      dispatch OR a dyn vtable call; the white-box row re-pins
+      with the dyn lane when D1's emit lands (the row's own
+      acceptance, unchanged otherwise).]
 - [x] **W.R12** `std.time` — clock anchor + fake_clock_nanos pin +
       pure-integer Hinnant calendar + RFC3339 UTC format/parse;
       M11 byte-identical across compilers. [landed 1b76e42]
