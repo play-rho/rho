@@ -698,7 +698,20 @@ hold.
       without it, the later dispatches read self and an argument
       SWAPPED (a.draw(5) answered 25 — scale as self) — an
       argument-order/self-lane defect in the statement/expression
-      emission contexts. The next flight starts from this map.]
+      emission contexts. The next flight starts from this map.
+// the flight's fixture (the shape the two defects reproduce on):
+//   trait Draw { fn draw(self, scale: i32) -> i32, }
+//   struct Square { s: i32 }   impl Draw for Square { fn draw(self, scale: i32) -> i32 { return self.s * scale; } }
+//   struct Circle { r: i32 }   impl Draw for Circle { fn draw(self, scale: i32) -> i32 { return self.r + scale; } }
+//   fn main() -> i32 {
+//     let a: dyn Draw = Square { s: 7 };
+//     a.draw(1);                      // (a): the DISCARDED dispatch — traps
+//     printf("square {}\n", a.draw(1));
+//     let b: dyn Draw = Circle { r: 3 };
+//     printf("{} {} {}\n", a.draw(5), b.draw(5), a.draw(2));   // (b): 25 8 10 — scale as self
+//     return 0;
+//   }
+
 
       [THE COERCION SLICE + THE SEAM LANDED 2026-11-12 (session
       151, same day): the check cut's body side is WHOLE — the
