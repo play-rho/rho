@@ -674,7 +674,16 @@ hold.
       the same files; unpinned dyns refuse cleanly on self). The
       bracket-law fixtures carry a boot-side note until that
       root lands — the self-side trap sits UPSTREAM of the new
-      laws (the pinned-dyn path in the selfcli's own wasm).]
+      laws (the pinned-dyn path in the selfcli's own wasm).
+      SCOPED THE SAME FLIGHT: the trap fires in the self PARSER
+      (tokens dump clean, the AST dump traps); the INTERPRETED
+      road parses the same files (the parse slice's battery
+      rows); standalone repros of every suspect shape pass on
+      BOTH roads (Vec[(string, T)] pushes, recursive-enum tuple
+      slices, the pin render loop) — the trap is boot-emission-
+      specific to the selfcli module layout; extracting the
+      bracket loop to its own fn did NOT heal it (reverted —
+      the emitter hunt is the root's own flight).]
       [CHECK CUT ATTEMPTED whole and reverted clean (session
       150, cut 6): boot's full check law flew (the object-safety
       validator, the annotation-driven pair coercion at the let
