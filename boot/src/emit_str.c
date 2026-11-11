@@ -178,8 +178,20 @@ static void agg_lane_walk_mem(Em *em, Ty *et, u32 bo, bool retain) {
 
 void emit_agg_ref_walk_mem(Em *em, Ty *t, u32 bo, bool retain) {
     if (!t) return;
+    // THE BASE-PARK LAW (the enum walk's own, found 2026-11-12):
+    // the row's base address rides the stack INTO the walk, and
+    // each element's `base+off` consumed it whole — a row with a
+    // SECOND managed element (a (string, enum) tuple, the first
+    // of its shape) added against an empty stack: invalid wasm
+    // (three i32.add refusals), the Vec[(string, Ty)].push trap,
+    // and the selfcli's pinned-dyn parse trap behind it. The
+    // base parks in a scratch and re-reads per element — the
+    // walk's own comment said "the walk only reads through it",
+    // and now it does
     if (t->kind == TY_TUPLE) {
         u32 off = bo;
+        u32 sb = new_slot(em, ty_new(TY_I32));
+        e(em, OP_LOCAL_SET, sb);
         for (usize i = 0; i < ALEN(t->u.tuple.elems); i++) {
             Ty *et = t->u.tuple.elems[i];
             u32 ln;
@@ -187,21 +199,30 @@ void emit_agg_ref_walk_mem(Em *em, Ty *t, u32 bo, bool retain) {
             u32 w = 0;
             for (u32 k = 0; k < ln; k++)
                 w += (u32)emit_lane_bytes(ls[k]);
-            if (agg_elem_managed(em, et))
+            if (agg_elem_managed(em, et)) {
+                e(em, OP_LOCAL_GET, sb);
                 agg_lane_walk_mem(em, et, off, retain);
+            }
             off += w;
         }
         return;
     }
     if (t->kind == TY_ARRAY) {
         Ty *et = t->u.array.elem;
-        if (!agg_elem_managed(em, et)) return;
+        if (!agg_elem_managed(em, et)) {
+            e(em, OP_DROP, 0);   // the riding base dies unconsumed
+            return;
+        }
         u32 ln;
         ValType *ls = lanes_of_ty(em, et, &ln);
         u32 w = 0;
         for (u32 k = 0; k < ln; k++) w += (u32)emit_lane_bytes(ls[k]);
-        for (u32 c = 0; c < t->u.array.n; c++)
+        u32 sb2 = new_slot(em, ty_new(TY_I32));
+        e(em, OP_LOCAL_SET, sb2);
+        for (u32 c = 0; c < t->u.array.n; c++) {
+            e(em, OP_LOCAL_GET, sb2);
             agg_lane_walk_mem(em, et, bo + c * w, retain);
+        }
     }
 }
 

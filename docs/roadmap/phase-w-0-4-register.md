@@ -669,21 +669,26 @@ hold.
       the self canary byte-identical. REGISTERED DEFECT (found
       by the flight, PRE-EXISTING since the parse slice): any
       BRACKETED dyn annotation traps the SELF road whole
-      ("rho: error: wasm trap: stack underflow" — proven without
-      the day's changes by stashing; boot compiles and checks
-      the same files; unpinned dyns refuse cleanly on self). The
-      bracket-law fixtures carry a boot-side note until that
-      root lands — the self-side trap sits UPSTREAM of the new
-      laws (the pinned-dyn path in the selfcli's own wasm).
-      SCOPED THE SAME FLIGHT: the trap fires in the self PARSER
-      (tokens dump clean, the AST dump traps); the INTERPRETED
-      road parses the same files (the parse slice's battery
-      rows); standalone repros of every suspect shape pass on
-      BOTH roads (Vec[(string, T)] pushes, recursive-enum tuple
-      slices, the pin render loop) — the trap is boot-emission-
-      specific to the selfcli module layout; extracting the
-      bracket loop to its own fn did NOT heal it (reverted —
-      the emitter hunt is the root's own flight).]
+      ("rho: error: wasm trap: stack underflow"). ROOT-CAUSED
+      AND HEALED THE SAME FLIGHT — THE BASE-PARK LAW: the
+      aggregate mem-walk (emit_str.c's emit_agg_ref_walk_mem)
+      consumed its riding base address at the FIRST managed
+      element's `base+off` add, so a row with a SECOND managed
+      element — a (string, enum) tuple, the first of its shape —
+      added against an empty stack: INVALID WASM (three i32.add
+      validate refusals in Vec[(string, Ty)].push), the push
+      trap, and the selfcli's pinned-dyn parse trap behind it
+      (the self compiler's own binary carried the bad emission;
+      the SELF compiler's emission of the same source was always
+      valid — boot was the broken road). The walk now parks the
+      base in a scratch and re-reads per element (the enum
+      walk's own law, mirrored), the unmanaged-array early exit
+      drops the riding base it now owes, and ALL SEVEN dyn-law
+      rows fire identically on both roads — the fixtures' boot-
+      side notes retired. Pinned live by
+      tests/lang/agg_multi_managed_test.rho (Vec[(string, Ty)]
+      pushes, both element kinds, green both roads; lang
+      172/172); wasm-validate clean on the once-invalid module.]
       [CHECK CUT ATTEMPTED whole and reverted clean (session
       150, cut 6): boot's full check law flew (the object-safety
       validator, the annotation-driven pair coercion at the let

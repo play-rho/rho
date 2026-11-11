@@ -1,7 +1,5 @@
 // spec: type-system §32.1 (D1) — a seated trait's dyn bracket
-// pins every seat (one rule, no exceptions); the self road's
-// pinned-dyn row rides the registered bracket-trap defect until
-// its own flight
+// pins every seat (one rule, no exceptions)
 // expect: is not pinned in the bracket
 trait Step {
   type Item,

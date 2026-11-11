@@ -1,6 +1,5 @@
 // spec: type-system §32.1 (D1) — a seatless trait takes the bare
-// dyn form; the bracket is the seat-pin syntax (boot-side pin;
-// the self road's bracket rows ride the registered trap)
+// dyn form; the bracket is the seat-pin syntax
 // expect: declares no seats
 trait Plain {
   fn draw(self),

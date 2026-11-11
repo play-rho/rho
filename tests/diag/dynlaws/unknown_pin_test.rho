@@ -1,6 +1,5 @@
 // spec: type-system §32.1 (D1) — a bracket pin names a seat of
-// the trait (boot-side pin; the self road's bracket rows ride
-// the registered trap)
+// the trait
 // expect: does not name a seat
 trait Step {
   type Item,

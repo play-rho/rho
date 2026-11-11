@@ -1,0 +1,47 @@
+// spec: the inline-aggregate conversion (law-6) — a tuple row
+// with MULTIPLE managed elements through a generic container: the
+// mem-walk's base-park law (emit_str.c). The first flight of the
+// (string, enum) shape emitted invalid wasm — the second managed
+// element's address add met an empty stack (three i32.add
+// refusals, the Vec[(string, Ty)].push trap, and the selfcli's
+// pinned-dyn parse trap behind it). The rows walk every lane
+// live: the string's pair and the enum's live variant.
+// exit: 0
+// out: n=2 Item 7
+// out: Wat nine
+use std.collections.Vec;
+enum Ty {
+  I(i64),
+  S(string),
+}
+fn tag(t: Ty) -> i64 {
+  match t {
+    Ty.I(v) => {
+      return v;
+    },
+    Ty.S(_) => {
+      return 0 - 1;
+    },
+  }
+}
+fn word(t: Ty) -> string {
+  match t {
+    Ty.I(_) => {
+      return "int";
+    },
+    Ty.S(w) => {
+      return w;
+    },
+  }
+}
+fn main() -> i32 {
+  let mut pins: Vec[(string, Ty)] = Vec.default();
+  pins.push(("Item", Ty.I(7)));
+  pins.push(("Wat", Ty.S("nine")));
+  let ps = pins.items();
+  let p0 = ps[0];
+  let p1 = ps[1];
+  printf("n={} {} {}\n", len(ps), p0.0, tag(p0.1));
+  printf("{} {}\n", p1.0, word(p1.1));
+  return 0;
+}
