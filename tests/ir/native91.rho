@@ -1,23 +1,35 @@
-// native91.rho — THE REACH MAP'S REFUSAL CLASS as an executable
-// pin (9c-3's map, the review's seat): the wasi-window components
-// (fs/process/wasi) and the os-entry paths (rand.seed_from_os,
-// time.now) are wasm-legal — this program builds and runs on the
-// wasm roads — but every native seat refuses them with the one
-// shared law: "ext:wasi_snapshot_preview1:* is outside the module
-// (the wasm kernel fns are not native fns)". The map's cells live
-// in docs/roadmap/phase-n-native.md; this pin is the gate the
-// later 0.3.x cuts (the native seats) will flip.
-use std.wasi;
-use std.fs;
+// native91.rho — THE REACH MAP'S GREEN TABLE as an executable
+// pin (E3's recast, 2026-11-12). The old pin's header said "the
+// later 0.3.x cuts will flip" its refusals — they did, one seat
+// at a time, and the header drifted the day the first landed:
+// io.read_file (R5), process.args/environ (native113/114, the
+// mac-arm64 + linux roads), print/eprintf every E2E, and the
+// map's GREEN classes whole (collections, encoding, hash, io,
+// json, utf8, wasm, native). This program exercises the LANDED
+// capability set and prints one deterministic line — args and
+// environ are called and consumed but never printed (their
+// host-dependent shapes are native113/114's own pins); rand and
+// time ride their PURE paths (seeded stream, from_unix), the
+// os-adjacent seats (seed_from_os, now) stay in the refusal
+// table with wasi.fd_stat and fs.exists — native91r.rho, the
+// old pin's own shape, the E1 remainder's named-refusal witness.
 use std.process;
 use std.rand;
 use std.time;
+use std.utf8;
+use std.json;
+use std.json.Json;
 fn main() -> i32 {
-  let st = wasi.fd_stat(0);
-  let e = fs.exists("/nope");
   let a = process.args();
-  let r = rand.seed_from_os();
-  let t = time.now();
-  printf("wasi ok\n");
+  let n = a.len();
+  let e = process.environ();
+  let m = e.len();
+  let mut r = rand.new(42);
+  let x = rand.next_u64(mut r);
+  let t = time.from_unix(1700000000, 0);
+  let s = time.unix_secs(t);
+  let cps = utf8.cp_count("héllo");
+  let j = json.encode(Json.Num(s as f64));
+  printf("reach n+={} m+={} x+={} cps={} j={}\n", n + m, m + m, x + 1, cps, j);
   return 0;
 }

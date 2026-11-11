@@ -376,6 +376,16 @@ hold.
       prelude-impl direct rows (Option/Result both channels +
       the W want row), 25 lines byte-identical on both roads;
       typarity 217/217.]
+      [REGISTERED DEFECT 2026-11-12, found sweeping the fix:
+      `ByteBuf.default()` — an associated call on a PLAIN
+      (non-generic) trait impl, `impl Default for ByteBuf` —
+      refuses on the self road ("check: 'Self' has no methods",
+      the refusal rendering the receiver as 'Self'); boot
+      answers, and the GENERIC impls answer on self too
+      (`Vec.default()` — impl[T] Default for Vec[T] — green on
+      both roads; the batteries never held the plain-impl
+      shape). The differential is the impl target's parse form
+      (PATH vs App) in the associated-fn lane; its own flight.]
       Witnesses: lang/print rows green on both roads and
       wasmtime (Option/Result/derive/hand/tuple/array/nesting +
       the direct `.debug()` call — the MINTED method is callable
@@ -712,12 +722,25 @@ hold.
       retire with it). Acceptance: concurrent fixtures per road;
       the `// concurrent:` protocol extended to the native
       lanes; the §27 profile table amended.
-- [ ] **E3 (0.4.0) — THE native91 PIN RECAST**: the pin's own
+- [x] **E3 (0.4.0) — THE native91 PIN RECAST**: the pin's own
       header still says "the later 0.3.x cuts will flip" —
       drifted the day the first seat landed. The fixture becomes
       the reach map's GREEN table and the leg moves from
       refusal-witness to capability-witness. Acceptance: the
-      rewritten pin green on all four roads.
+      rewritten pin green on all four roads. LANDED 2026-11-12:
+      native91.rho is the green table (process.args/environ
+      called and consumed — host-dependent shapes stay
+      native113/114's own pins — rand/time on their pure paths,
+      utf8 + json from the GREEN classes, one deterministic
+      line) and native91r.rho holds the E1 remainder's
+      named-refusal witness (wasi fd_stat, fs.exists,
+      rand.seed_from_os, time.now — the mac-road block's own
+      note in its header). Verified: interpreter + wasmtime +
+      native arm64 + native amd64 all green, the deterministic
+      parts byte-identical across the four; the amd64 run
+      CAUGHT json's integral fast path miscompiling on that
+      road (the registered slice-store defect — std re-rode the
+      integer format before the green table could pass).
 
 ## Wave F — the user surface (std + toolchain; most rows zero boot C)
 
@@ -1071,6 +1094,22 @@ hold.
       673→175ms (3.8x), textparse 126→104ms, a_sum 11.8→8.1ms,
       the n-body inner loop fixture 312→26ms; an RC pair costs
       ~1.2ns and that loop ran ~272 of them per outer step.
+      [REGISTERED DEFECT 2026-11-12, the amd64 store seat: a
+      u64 divmod WRITE loop + a READ loop through one local
+      []u8, in a fn with a ByteBuf param (a u64 live across the
+      loops), MISCOMPILES on amd64 — the stores vanish whole,
+      the reads answer the slice's zeros (json's integral fast
+      path printed NUL runs + ".0"; caught by E3's green-table
+      run, the first std code to hold the shape). arm64 and
+      both wasm roads byte-correct on the same source; the
+      helper-fn dodge fails identically (jg); single-loop and
+      no-ByteBuf minima pass (jd/je/jf/jmin). std dodged: json
+      renders the magnitude through the INTEGER format (the
+      u64 print core, road-proven) — the float bignum walk is
+      still bypassed, one heap string per number returns. The
+      root — the borrow-store's register lifetime under the
+      divmod's rax/rdx pressure on amd64 — rides the lowering's
+      own flight.]
       THE INTEGRAL FAST PATH (landed 2026-11-11, the bars'
       first measured lever): the float text core's exact-17
       expansion is only needed when the value's decimal tail is
