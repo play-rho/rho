@@ -644,6 +644,26 @@ hold.
       already proved (native105/106/113/114 and their gate
       legs). Acceptance: each seat's E2E fixture + leg; the
       reach map cell flips in the same commit.
+      [BLOCKED ON THE MAC ROAD, registered 2026-11-11 (session
+      150): the time.now seat flew whole through the anchor +
+      k.clock_get pattern (every rt lane, the allow-lists, the
+      wants twins — then reverted clean), and its mac E2E met a
+      kernel-behavior wall: raw `svc 0x2000074` (gettimeofday,
+      SDK-confirmed, lldb-verified at the instruction) inside a
+      native child answers rc=0 with a FIRST lane that advances
+      at exactly 1e6/s (a µs-rate counter ≈359 days deep, NOT
+      wall secs) while the second lane carries true wall usecs;
+      the same raw svc in a plain C process (heap or mmap'd
+      cell) answers true wall (secs, usecs). libc's syscall()
+      shim agrees with the plain-process reads, not the child's.
+      Stack/static C cells SEGV where heap cells answer — the
+      pattern is address-region-shaped but the mechanism is
+      unidentified (no dtrace on this SIP host; -no_pie is
+      refused on arm64 so the non-PIE hypothesis is untestable).
+      Every E1 mac seat rides struct-writing syscalls into the
+      same child memory, so the row waits on this root — the
+      linux roads' seats (asm-generic numbers, real there) can
+      land once the pending linux box seats their E2E.]
 - [ ] **E2 (0.4.0) — NATIVE THREADS + THE SYNCHRONIZATION
       SURFACE**: thread_spawn/join on the native roads (the
       wasm-threads profile keeps its own lane), and

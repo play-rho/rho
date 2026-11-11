@@ -1497,3 +1497,39 @@ commit's).
 Witnesses: suite 610/610, fmt fixpoint on both touched files,
 wasm-validate, double-build byte-identical, bench checksum
 20099800000 200000 unchanged.
+
+### Session 150, cut 3 — E1's clock seat attempted whole and reverted clean: the raw-svc mystery on the mac road, registered (2026-11-11)
+
+The time.now cell flew through the full seat pattern — the std
+anchor (native_clock_get through clock_time_get on the wasm
+road), the lowcall interception on every native road, the
+arm64/amd64 rt emitters with xnu's number table (darwin's arm64
+table carries NO clock_gettime — SDK syscall.h proves it — so
+the darwin lane rode gettimeofday 116 with an in-seat usec→nanos
+scale; linux-arm64 keeps asm-generic 113; amd64 228), the
+ExecRow field, the allow-lists' twins, and the wants scan/push
+in both par and the driver — with the E2E fixture native115 (the
+shim's pinned line, the mac exec's monotone/sanity-window/
+subsec-range/calendar-round-trip invariants).
+
+THE WALL, met at the mac exec and chased to its root without
+resolution: inside the native child, the raw svc (lldb-verified:
+x0 = the caller's full 3GiB-region cell, x1 = 0, x16 =
+0x02000074, the instruction stepped) answers rc=0 with a FIRST
+lane advancing at exactly 1e6/s — a µs-rate counter ≈359 days
+deep, NOT wall time — while the SECOND lane carries true wall
+usecs (so the seat's own scale pass produced wall-correct
+nanos). The SAME raw svc in a plain C process answers true wall
+(secs, usecs) into heap and mmap'd cells; libc's syscall() shim
+agrees with those, not with the child. Stack- and static-cell C
+probes SEGV where heap cells answer. The behavior is
+address-region-shaped and mechanism-unidentified: no dtrace on
+this SIP host, and arm64 ld refuses -no_pie, so both live-debug
+lanes are closed. Every remaining E1 mac seat (fd_stat,
+fd_size, poll_read, the fs family) writes structs into the same
+child memory through the same instruction — the row is blocked
+on this root, registered in the phase file's E1 row, and the
+seat is REVERTED CLEAN (the tree byte-identical to cut 2's;
+suite 610/610 re-verified on the reverted tree). The linux
+lanes' seats (real asm-generic numbers) can land whole once the
+pending linux box seats their E2E.
