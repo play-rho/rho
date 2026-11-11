@@ -11,4 +11,10 @@ for (const line of ls) {
     if (!Number.isNaN(v)) sum += v;
   }
 }
-console.log(sum + " " + ls.length);
+// the trailing newline yields one empty tail piece after split("\n");
+// rho's lines() reports 200000 (the terminator closes the last line,
+// it does not open a new one) — count the non-empty pieces so the
+// column measures the same task
+let n = 0;
+for (const line of ls) if (line) n++;
+console.log(sum + " " + n);

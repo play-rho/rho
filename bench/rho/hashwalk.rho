@@ -1,5 +1,5 @@
-// G1's bench: the hash walk — 40k puts over i64 keys with the
-// table growing through its doublings, then a full probe pass
+// G1's bench: the hash walk — 400,000 puts over i64 keys with the
+// table growing through its doublings, then a 400,000-probe pass
 // (the kernel hash + open-addressing lane)
 use std.collections.Map;
 fn main() -> i32 {
@@ -16,8 +16,7 @@ fn main() -> i32 {
       Option.Some(v) => {
         sum = sum + v;
       },
-      Option.None => {
-      },
+      Option.None => {},
     }
     probes = probes + 1;
   }

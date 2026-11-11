@@ -35,27 +35,48 @@ benches (n-body, a json round-trip, a hash walk, a text-parse
 walk), rho-built wasm under wasmtime vs rust-wasm vs hand-written
 V8 JS, median of 3 on one dev host (2026-11-11; re-run with
 `tools/bench_line.sh`; the tinygo column rides the release cut's
-toolchain host):
+toolchain host). One build convention holds both wasm columns —
+an optimized rho timed against an unoptimized rust is not a
+measurement: rho carries the pinned `-O` stage (wasm-opt 125,
+`-O3 --enable-multivalue --enable-nontrapping-float-to-int`), the
+rust twin gets `rustc --target wasm32-wasip1 -O` and then the
+same binaryen flags by hand (rustc's wasm backend carries no
+binaryen), and the V8 column is node's own JIT:
 
-| bench | rho-wasm | rust-wasm | v8 js |
-| --- | ---: | ---: | ---: |
-| n-body (500k steps) | 0.83s | 0.02s | 0.04s |
-| json (20k records round-trip) | 0.40s | 0.01s | 0.02s |
-| hash walk (400k puts+probes) | 0.11s | 0.02s | 0.04s |
-| text parse (200k lines) | 0.15s | 0.05s | 0.09s |
+| bench | rho-wasm | rust-wasm | v8 js | rho/rust |
+| --- | ---: | ---: | ---: | ---: |
+| n-body (500k steps) | 0.18s | 0.02s | 0.04s | 9.0x |
+| json (20k records round-trip) | 0.19s | 0.02s | 0.02s | 9.5x |
+| hash walk (400k puts+probes) | 0.07s | 0.02s | 0.04s | 3.5x |
+| text parse (200k lines) | 0.10s | 0.04s | 0.08s | 2.5x |
+
+The script also prints every column's checksum — the same-task
+guard, so a twin that stops doing the work shows up as a mismatch
+and not as a flattering ratio. Two differences are real and
+named: rho's json document is longer (its f64 text renders an
+integral value as `3.0`, so the printed length is 895,295 against
+the twins' 815,711 — the sums agree, 959,289), and rho's n-body
+checksum drifts from the twins (147,110,302.452834 vs
+147,502,321.568196 — rho has no `f64.sqrt` intrinsic, so its
+24-iteration Newton-Raphson is not the IEEE-exact native sqrt; that
+row measures the missing intrinsic as much as the compiler, and the
+intrinsic is a registered row).
 
 **The honest sentence**: the time bars are MISSED at this tree —
-rho-wasm runs 3x–40x rust-wasm and 1.7x–20x V8 JS on these
-benches, so the "first-line wasm language" claim is DEMOTED for
-0.4.0 (the register's downgrade clause); it returns when the bars
-hold. What the bars never covered still stands: hello-wasm is
-14,860 B raw / 3,258 B gzipped (bars: 15 KB / 8 KB), the kernel
-floor 2,955 B under the pinned `-O` stage (bar: 3 KB), the RC
-cost is measured per bench (the interpreter's `RHO_RC_COUNT`
-probe: the json round-trip rides ~110M kernel retain/release
-calls — the elision classes' own headroom), and the deterministic
-toolchain, the sandbox lanes, and the method never depended on
-the bars.
+rho-wasm runs 2.5x–9.5x rust-wasm and 1.9x–4.5x V8 JS on these
+benches (one run's numbers; the host's 10 ms clock tick moves the
+last digit, not the verdict), so the "first-line wasm language"
+claim is DEMOTED for 0.4.0 (the register's downgrade clause); it
+returns when the bars hold. What the bars never covered still
+stands: hello-wasm is 14,860 B raw / 3,244 B gzipped without the
+`-O` stage (2,974 B / 1,467 B with it; bars: 15 KB / 8 KB — held
+either way), the kernel floor 2,955 B under the pinned `-O` stage
+(bar: 3 KB), the RC cost is measured per bench (the interpreter's
+`RHO_RC_COUNT` probe: the json round-trip rides ~101M kernel
+retain/release calls and the hash walk ~37M — the elision classes'
+own headroom, already cut once by the slice-index borrow), and
+the deterministic toolchain, the sandbox lanes, and the method
+never depended on the bars.
 
 **Hello world** (the full path — build, run, wasm, native — is
 [docs/getting-started.md](docs/getting-started.md); the examples

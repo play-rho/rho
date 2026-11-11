@@ -1,4 +1,4 @@
-// G1's bench: the text-parse walk — a 20k-line synthetic CSV
+// G1's bench: the text-parse walk — a 200,000-line synthetic CSV
 // split into line and field SPANS (F1's zero-copy law: the
 // splitter never allocates a piece), the numbers parsed through
 // std.text's scan (the string lane)
@@ -9,7 +9,7 @@ fn main() -> i32 {
   let mut src = "";
   let mut i = 0;
   while i < 200000 {
-    src = src + format("{},val,{}\n", i, (i * 7) % 1000);
+    src = src + format("{},val,{}\n", i, i * 7 % 1000);
     i = i + 1;
   }
   let ls = lines(src);
@@ -27,8 +27,7 @@ fn main() -> i32 {
         Option.Some(v) => {
           sum = sum + v;
         },
-        Option.None => {
-        },
+        Option.None => {},
       }
       fi = fi + 1;
     }

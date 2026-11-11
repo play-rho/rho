@@ -26,8 +26,11 @@ fn advance(mut xs: []f64, mut vs: []f64, n: usize, dt: f64) {
     i = i + 1;
   }
 }
-// Newton-Raphson sqrt (the language has no intrinsic; the rust
-// and JS twins carry the SAME loop — the same-task law)
+// Newton-Raphson sqrt: the language has no f64 intrinsic, so this
+// bench carries 24 iterations of it while the rust and JS twins
+// call their native sqrt — the SAME arithmetic task, NOT the same
+// instruction count. The n-body ratio is read with that difference
+// in hand; closing it is the f64 sqrt intrinsic's own row.
 fn sqrt_f64(x: f64) -> f64 {
   if x == 0.0 {
     return 0.0;
@@ -42,11 +45,21 @@ fn sqrt_f64(x: f64) -> f64 {
 }
 fn main() -> i32 {
   let mut xs = make([]f64, 15, 0.0);
-  xs[0] = 0.0; xs[1] = 0.0; xs[2] = 0.0;
-  xs[3] = 4.84143144246472090e+00; xs[4] = -1.16032004402742839e+00; xs[5] = -1.03622044471123109e-01;
-  xs[6] = 8.34336671824457987e+00; xs[7] = 4.12479856412430479e+00; xs[8] = -4.03523417114321381e-01;
-  xs[9] = 1.28943695621391310e+01; xs[10] = -1.51111514016986312e+01; xs[11] = -2.23307578892655734e-01;
-  xs[12] = 1.53796971148509165e+01; xs[13] = -2.59193146099879641e+01; xs[14] = 1.79258772950371181e-01;
+  xs[0] = 0.0;
+  xs[1] = 0.0;
+  xs[2] = 0.0;
+  xs[3] = 4.84143144246472090e+00;
+  xs[4] = -1.16032004402742839e+00;
+  xs[5] = -1.03622044471123109e-01;
+  xs[6] = 8.34336671824457987e+00;
+  xs[7] = 4.12479856412430479e+00;
+  xs[8] = -4.03523417114321381e-01;
+  xs[9] = 1.28943695621391310e+01;
+  xs[10] = -1.51111514016986312e+01;
+  xs[11] = -2.23307578892655734e-01;
+  xs[12] = 1.53796971148509165e+01;
+  xs[13] = -2.59193146099879641e+01;
+  xs[14] = 1.79258772950371181e-01;
   let mut vs = make([]f64, 15, 0.0);
   let mut s = 0.0;
   let mut it: usize = 0;

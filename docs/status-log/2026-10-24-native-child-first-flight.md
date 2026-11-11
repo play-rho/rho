@@ -1289,3 +1289,54 @@ kernel_battery 2/2, battery_ckcache 18/18, battery_front 56/56, the
 self canary rebuilt byte-identically and wasm-validate clean (pin
 refreshed here), fmt fixpoint on both compilers for every touched rho
 file, INC_VTAG re-keyed (2139586207894269289, 192 files).
+
+### Session 149, cut 4 — the bench line made honest, and the `-O` cliff named (2026-11-11)
+
+G1's harness had three defects that made its table untrustworthy, all
+found while answering "is the performance actually bad": rho was built
+WITHOUT `-O` while rustc got `-O`; the rust json twin never parsed
+(it concatenated a string and scanned bytes for `qty`, where rho
+builds 20k Map trees, encodes, and parses back); and the kernel-floor
+row built a /tmp fixture the script never created, so it silently
+printed `-`. Plus stale comments (2000 vs 20000 records, 40k vs 400k
+puts, and an n-body comment claiming the twins carry the same loop
+when they call a native sqrt).
+
+THE REWRITE: one documented build convention for both wasm columns
+(rho's pinned `-O` stage; rustc -O and then the same binaryen flags by
+hand — rustc's wasm backend carries no binaryen, so `-O` alone leaves
+that column unoptimized); a preflight that refuses by name when a tool
+or the pinned wasm-opt version is missing; every artifact rebuilt on
+every run (a stale /tmp binary is how the json row once compared
+parsed work against scanned bytes); a real recursive-descent rust json
+twin; and THE SAME-TASK CHECKSUM COLUMN — every twin prints its
+result, so a twin that stops doing the work shows up as a mismatch
+instead of a flattering ratio. It caught two: node's textparse twin
+counted the trailing empty line (200001 against 200000 — fixed), and
+rho's n-body checksum drifts from the twins (147110302.452834 vs
+147502321.568196) because rho's 24-iteration Newton-Raphson sqrt is
+not the IEEE-exact native sqrt — the row measures the missing
+`f64.sqrt` intrinsic as much as the compiler, and the intrinsic is
+registered.
+
+THE `-O` CLIFF, named: binaryen's `inlining-optimizing` (step 38 of the
+-O3 pipeline) inlines and then rewrites a loop guard into the `if`
+shape; on a tight f64 division loop that trips a Cranelift
+register-allocation cliff — 13ms unoptimized vs 26ms at EVERY -O
+level (-O1..-O4 and -Os all run that pass), while the same reshape
+alone in a lean function measures fast, so the cliff belongs to the
+register allocator, not to the shape. Across the four G1 benches -O3
+is still a 12–20% win, so the pinned flag list stands; the row records
+the crossing instead of chasing it.
+
+THE TABLE, re-measured after the session's two perf landings
+(same host, both columns optimized): n-body 0.18s vs rust 0.02s
+(9.0x), json 0.19 vs 0.02 (9.5x), hash walk 0.07 vs 0.02 (3.5x),
+text parse 0.10 vs 0.04 (2.5x); rho vs V8 1.9x–4.5x. The bars
+(≤1.5x rust) are still missed — the downgrade clause stands — but the
+number it is judged on is now an honest one, and both landings are
+visible in it (the json row 0.40 → 0.19, n-body 0.83 → 0.18).
+
+Witnesses: bench_line.sh runs end-to-end with no `-` rows and prints
+all four checksums; suite 608/608; `fmt --check` golden on every
+touched rho file.

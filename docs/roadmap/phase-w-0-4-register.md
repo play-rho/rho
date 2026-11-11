@@ -890,7 +890,18 @@ hold.
       whose i64.trunc_sat_f64_s is outside the baseline; the
       addition is emission-neutral, byte-compared on a float-free
       program), a mismatched or missing tool refuses
-      BY NAME, and the measured lever on the canary is 17,475 →
+      BY NAME, and THE PASS STUDY (2026-11-11) named the one
+      transformation that can hurt: binaryen's
+      `inlining-optimizing` (step 38 of the -O3 pipeline) inlines
+      and then rewrites a loop guard into the `if` shape, and on a
+      tight f64 division loop that trips a Cranelift register-
+      allocation cliff — 13ms unoptimized, 26ms at EVERY -O level
+      (all levels run the same pass), with the reshape alone in a
+      lean function measuring fast, so the cliff is the register
+      allocator's, not the shape's. Across the four G1 benches
+      `-O3` is still a 12–20% win, so the pin stands; the row
+      records the crossing instead of chasing it (a flag list
+      without `inlining-optimizing` measured no better overall), and the measured lever on the canary is 17,475 →
       5,324 bytes (−69%, wasm-validate clean); `rho build
       --target` is the ONE dispatch — the three native names
       parse at the flag and DELEGATE to the self compiler's lane
@@ -935,12 +946,18 @@ hold.
       the RC column over the interpreter's RHO_RC_COUNT probe —
       the json round-trip rides ~110M kernel retain/release
       calls, the elision headroom measured). THE BARS, THIS
-      TREE: time bars MISSED (rho/rust 3.0x–41.5x; rho vs V8 JS
-      1.7x–20x — the DOWNGRADE CLAUSE ENGAGES, the README's
-      honest sentence says it, the claim returns when the bars
-      hold); hello 14,860 B raw / 3,258 B gz HELD (15 KB / 8
-      KB); the kernel floor 2,955 B under the pinned -O HELD
-      (14,882 raw — the lever is the law's own seat). NOT a gate
+      TREE (re-measured 2026-11-11 after the two perf landings
+      below, same convention on both wasm columns — rho's pinned
+      `-O` stage and rustc -O plus the same binaryen flags):
+      rho/rust 2.5x–9.5x, rho vs V8 JS 1.9x–4.5x — the bars are
+      still MISSED (target: ≤1.5x rust), so the DOWNGRADE CLAUSE
+      still engages; but the table the clause is judged on is now
+      an honest one (the script prints every column's checksum —
+      the twin that scanned bytes instead of parsing, and node's
+      off-by-one line count, both showed up as mismatches and are
+      fixed); hello 14,860 B raw / 3,244 B gz HELD (15 KB / 8 KB;
+      2,974 B / 1,467 B under `-O`); the kernel floor 2,955 B
+      under the pinned -O HELD (14,882 raw). NOT a gate
       leg (the row's own law); the release cut re-runs the
       table. THE SEATS LANDED BESIDE IT: the interpreter's Exe
       moved to the heap (the label-seat fix grew it past the

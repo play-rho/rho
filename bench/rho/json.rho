@@ -1,4 +1,4 @@
-// G1's bench: json round-trip — 2000 records encoded, parsed
+// G1's bench: json round-trip — 20,000 records encoded, parsed
 // back, one field checksummed (the std-heavy lane: heap, RC,
 // the recursive decoder)
 use std.json.Json;
