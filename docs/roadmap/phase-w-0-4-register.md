@@ -376,16 +376,18 @@ hold.
       prelude-impl direct rows (Option/Result both channels +
       the W want row), 25 lines byte-identical on both roads;
       typarity 217/217.]
-      [REGISTERED DEFECT 2026-11-12, found sweeping the fix:
-      `ByteBuf.default()` — an associated call on a PLAIN
-      (non-generic) trait impl, `impl Default for ByteBuf` —
-      refuses on the self road ("check: 'Self' has no methods",
-      the refusal rendering the receiver as 'Self'); boot
-      answers, and the GENERIC impls answer on self too
-      (`Vec.default()` — impl[T] Default for Vec[T] — green on
-      both roads; the batteries never held the plain-impl
-      shape). The differential is the impl target's parse form
-      (PATH vs App) in the associated-fn lane; its own flight.]
+      [REGISTERED DEFECT 2026-11-12, LANDED SAME DAY: the
+      associated lane's single-pick seat now substitutes a
+      PLAIN owner's SelfT ret with the impl's target —
+      `ByteBuf.default()` (impl Default for ByteBuf, no type
+      parameters) refused on the self road ("'Self' has no
+      methods") while boot answered and the GENERIC impls
+      answered on both (the want/instantiate lanes substitute
+      their own; same-module bodies resolved at home — only the
+      cross-module PLAIN impl's ret came back raw). Pinned by
+      tests/modsys/plainsel (the std-free cross-module shape,
+      green both roads) and ByteBuf.default() itself;
+      typarity 218/218 (the fixture joins the sweep).]
       Witnesses: lang/print rows green on both roads and
       wasmtime (Option/Result/derive/hand/tuple/array/nesting +
       the direct `.debug()` call — the MINTED method is callable

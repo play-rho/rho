@@ -973,6 +973,21 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
           if apicks.len() == 1 {
             let apicked = apicks.get(0).get().f;
             let ahome = apicks.get(0).get().home;
+            // the PLAIN-owner SelfT ret (registered 2026-11-12,
+            // the ByteBuf.default() row): an impl method's
+            // `-> Self` substitutes the impl's target — the
+            // generic owners' lanes below substitute their own
+            // (the want lane, the instantiate lane), but a plain
+            // impl's ret came back RAW and the consumer read the
+            // unresolved 'Self' (same-module bodies worked — the
+            // Self walk resolves at home; only the cross-module
+            // plain impl broke)
+            if ts.decl.gparams.len() == 0 {
+              let mut selfnames: Vec[string] = Vec.default();
+              selfnames.push("Self");
+              let selftys = make([]Ty, 1, Ty.App(aname, [], ""));
+              arets.set(0, ty_gsub(arets.get(0).get(), selfnames, selftys));
+            }
             // §25 (W.0.3.0a): a self-less GENERIC associated call
             // takes its instance from the consumer's want (the
             // variant-ctor law's own): let v: Vec[i32] = Vec.default().

@@ -1,0 +1,16 @@
+// plainsel — the PLAIN-impl Default's cross-module associated
+// call (the ByteBuf.default() row's own shape, std-free): an
+// impl without type parameters whose method returns Self. The
+// generic impls always answered (the want/instantiate lanes
+// substitute their own); same-module bodies resolved at home;
+// the cross-module PLAIN impl's ret came back raw and the
+// consumer read the unresolved 'Self' — "no fields", "no
+// methods" — until the single-pick seat substituted it.
+pub struct Plain {
+  pub x: i32,
+}
+impl Default for Plain {
+  fn default() -> Self {
+    return Plain { x: 41 };
+  }
+}

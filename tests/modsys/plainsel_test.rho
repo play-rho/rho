@@ -1,0 +1,15 @@
+// spec: module-system × the associated-call law — the PLAIN
+// impl's SelfT ret substitutes the impl's target at the
+// single-pick seat (cross-module; the generic lanes and the
+// same-module walk always worked).
+// exit: 0
+// out: 41
+// out: 42
+use plainsel.Plain;
+fn main() -> i32 {
+  let p = Plain.default();
+  printf("{}\n", p.x);
+  let q = Plain { x: 42 };
+  printf("{}\n", q.x);
+  return 0;
+}
