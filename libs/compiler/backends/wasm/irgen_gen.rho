@@ -150,6 +150,10 @@ pub struct RegPlan {
   pos: Vec[i32],
   head: Vec[i32],
   inner: Vec[Vec[u32]],
+  // 1 when the region is a straight chain: no nested loop header
+  // and every edge to a live block goes FORWARD, so it emits as
+  // plain nested blocks (no dispatch loop, no br_table, no $b)
+  straight: i32,
 }
 // one block's edge successors (terminator only)
 fn term_succs(t: Term) -> Vec[u32] {
@@ -465,7 +469,34 @@ pub fn plan_region(mut g: Gen, ids: Vec[u32]) -> RegPlan {
     pos.set(live.get(k).get() as usize, k as i32);
     k = k + 1;
   }
-  return RegPlan { live, pos, head, inner };
+  // straightness: no nested loop header, and every edge between
+  // live blocks points FORWARD (a backward edge needs the tower;
+  // a header seat needs its own loop).
+  let mut straight: i32 = 1;
+  let mut hz: usize = 0;
+  while hz < head.len() {
+    if head.get(hz).get() == 1 {
+      straight = 0;
+    }
+    hz = hz + 1;
+  }
+  if straight == 1 {
+    let mut s: usize = 0;
+    while s < live.len() {
+      let u = live.get(s).get();
+      let ss = term_succs(g.f.blocks.get(u as usize).get().term);
+      let mut si: usize = 0;
+      while si < ss.len() {
+        let p = pos.get(ss.get(si).get() as usize).get();
+        if p >= 0 && p <= s as i32 {
+          straight = 0;
+        }
+        si = si + 1;
+      }
+      s = s + 1;
+    }
+  }
+  return RegPlan { live, pos, head, inner, straight };
 }
 // push $b=t's slot and branch to the innermost tower that seats t.
 // Every seat-bearing edge that no open label reaches lands here.
@@ -510,10 +541,11 @@ pub fn branch_out(mut g: Gen, t: u32) {
   }
   dispatch_to(mut g, t);
 }
-// a loop HEAD's edge: the head itself is the loop label; another
-// block of the loop is not wrapped yet, so set $b and FALL THROUGH
-// into the inner tower; anything else uses the normal scheme.
-pub fn head_branch(mut g: Gen, bi: u32, plan: RegPlan, t: u32) {
+// a loop HEAD's edge: the head itself is the loop label; a block
+// of a straight region is the very next code, so a fallthrough is
+// enough; a block of a tower region needs $b (its seat is behind
+// the br_table); anything else uses the normal scheme.
+pub fn head_branch(mut g: Gen, bi: u32, plan: RegPlan, t: u32, straight: i32) {
   if t == bi {
     let l = open_depth(g, LK_LOOP, bi);
     if l >= 0 {
@@ -523,6 +555,10 @@ pub fn head_branch(mut g: Gen, bi: u32, plan: RegPlan, t: u32) {
   }
   let p = plan.pos.get(t as usize).get();
   if p >= 0 {
+    if straight == 1 {
+      // the chain's first body follows the head directly
+      return;
+    }
     g.code.push(instr(WOp.I32Const, p as u64));
     g.code.push(instr(WOp.LocalSet, g.blocal as u64));
     return;
@@ -580,14 +616,57 @@ pub fn emit_plan(mut g: Gen, plan: RegPlan) {
   g.towers.pop();
   g.code.push(instr(WOp.Unreachable, 0));
 }
+// a straight region: no dispatch loop and no br_table — a block
+// wrapper per body after the first (its end is the next body's
+// seat), so forward edges are direct brs and the loop head falls
+// straight into the first body.
+pub fn emit_chain(mut g: Gen, plan: RegPlan) {
+  let m = plan.live.len();
+  let mut k = m;
+  while k > 1 {
+    k = k - 1;
+    g.code.push(void_ctrl(WOp.Block));
+    push_label(mut g, LK_WRAP, plan.live.get(k).get());
+  }
+  let mut i: usize = 0;
+  while i < m {
+    if i > 0 {
+      g.code.push(instr(WOp.End, 0));
+      pop_label(mut g);
+    }
+    gen_body(mut g, plan.live.get(i).get());
+    i = i + 1;
+  }
+}
 // a structured loop: loop(LH) head-body inner-tower end. The head's
-// body sits at the loop start, so br LH re-enters it directly.
+// body sits at the loop start, so br LH re-enters it directly. A
+// straight inner region skips the tower entirely.
 pub fn emit_loop(mut g: Gen, h: u32, inner_ids: Vec[u32]) {
   let plan = plan_region(mut g, inner_ids);
+  // a straight chain also requires the head's in-loop edge to land
+  // on the first inner body (the only seat a fallthrough reaches)
+  let mut straight = plan.straight;
+  if straight == 1 {
+    let ss = term_succs(g.f.blocks.get(h as usize).get().term);
+    let mut si: usize = 0;
+    while si < ss.len() {
+      let p = plan.pos.get(ss.get(si).get() as usize).get();
+      if p >= 0 && p != 0 {
+        straight = 0;
+      }
+      si = si + 1;
+    }
+  }
   g.code.push(void_ctrl(WOp.Loop));
   push_label(mut g, LK_LOOP, h);
-  gen_head_body(mut g, h, plan);
-  emit_plan(mut g, plan);
+  gen_head_body(mut g, h, plan, straight);
+  if plan.live.len() > 0 {
+    if straight == 1 {
+      emit_chain(mut g, plan);
+    } else {
+      emit_plan(mut g, plan);
+    }
+  }
   g.code.push(instr(WOp.End, 0));
   pop_label(mut g);
 }
@@ -669,10 +748,11 @@ pub fn gen_body(mut g: Gen, bi: u32) {
   }
 }
 // a structured loop's head seat: the same body, but its edges route
-// through head_branch (in-loop targets fall through to the tower,
-// the head's own back edge is a direct br), and a BrIf leaves no
-// unreachable because a fallthrough arm must reach the inner tower.
-pub fn gen_head_body(mut g: Gen, bi: u32, plan: RegPlan) {
+// through head_branch (a straight region's in-loop target falls
+// through, a tower region's falls through with $b set, the head's
+// own back edge is a direct br), and a BrIf leaves no unreachable
+// because a fallthrough arm must reach the inner region.
+pub fn gen_head_body(mut g: Gen, bi: u32, plan: RegPlan, straight: i32) {
   let b = g.f.blocks.get(bi as usize).get();
   let mut ii: usize = 0;
   while ii < b.insts.len() {
@@ -685,17 +765,17 @@ pub fn gen_head_body(mut g: Gen, bi: u32, plan: RegPlan) {
   match b.term {
     Term.Br(t, args) => {
       set_args(mut g, t, args);
-      head_branch(mut g, bi, plan, t);
+      head_branch(mut g, bi, plan, t, straight);
     },
     Term.BrIf(c, t, ta, e, ea) => {
       load_val(mut g, c, IrTy.Bool);
       g.code.push(void_ctrl(WOp.If));
       push_label(mut g, LK_IF, 0);
       set_args(mut g, t, ta);
-      head_branch(mut g, bi, plan, t);
+      head_branch(mut g, bi, plan, t, straight);
       g.code.push(instr(WOp.Else, 0));
       set_args(mut g, e, ea);
-      head_branch(mut g, bi, plan, e);
+      head_branch(mut g, bi, plan, e, straight);
       g.code.push(instr(WOp.End, 0));
       pop_label(mut g);
     },

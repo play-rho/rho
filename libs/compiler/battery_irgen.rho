@@ -30,6 +30,7 @@ use ir.Term;
 use ir.IrOp;
 use ir.BinKind;
 use ir.CmpKind;
+use backends.wasm.WOp;
 use std.collections.Vec;
 // gen + write + load one fn; any refusal is the row's own failure
 fn tower_load(mut f: IrFunc) -> WModule {
@@ -419,6 +420,109 @@ test "tower: determinism — the same fn lowers byte-identically twice" {
         Result.Ok(m2) => {
           let b2 = write(m2);
           assert(b1.len() == b2.len());
+        },
+      }
+    },
+  }
+}
+// a loop header emits as a real wasm loop: its Loop range has no
+// br_table inside (a dispatch tower's would) and the latch's back
+// edge is a direct br to the loop label (depth 0 at the innermost
+// seat). The tower-only emission fails both halves: the loop body
+// carries the br_table and the back edge is br 1 over $E.
+fn has_structured_loop(m: WModule) -> bool {
+  for wf in m.funcs.items() {
+    let code = wf.code;
+    let mut depth = 0;
+    let mut starts: Vec[i32] = Vec.default();
+    let mut sdep: Vec[i32] = Vec.default();
+    let mut i: usize = 0;
+    while i < code.len() {
+      let op = code.get(i).get().op;
+      if op == WOp.Loop {
+        starts.push(i as i32);
+        sdep.push(depth);
+        depth = depth + 1;
+      } else {
+        if op == WOp.Block || op == WOp.If {
+          depth = depth + 1;
+        } else {
+          if op == WOp.End {
+            depth = depth - 1;
+            if sdep.len() > 0 && sdep.get(sdep.len() - 1).get() == depth {
+              let s = starts.pop();
+              match s {
+                Option.Some(si) => {
+                  let mut has_br0 = false;
+                  let mut has_tbl = false;
+                  let mut j = si as usize + 1;
+                  while j < i {
+                    let o2 = code.get(j).get().op;
+                    if o2 == WOp.Br && code.get(j).get().imm == 0 {
+                      has_br0 = true;
+                    }
+                    if o2 == WOp.BrTable {
+                      has_tbl = true;
+                    }
+                    j = j + 1;
+                  }
+                  if has_br0 && !has_tbl {
+                    return true;
+                  }
+                },
+                Option.None => {},
+              }
+              sdep.pop();
+            }
+          }
+        }
+      }
+      i = i + 1;
+    }
+  }
+  return false;
+}
+test "tower: a while loop's header emits as a real wasm loop (no dispatch in the body)" {
+  // the canonical 2-block while: header b1 (i < n), body b2 (sum +=
+  // i; i += 1; br b1), exit b3. The tower fallback would put a
+  // br_table inside the loop body; the structured emission does not.
+  let mut f = ir.func_new("tower.main", IrTy.I32, false);
+  let n = f.param(IrTy.I32);
+  f.push_block(ir.block_new(0));
+  f.push_block(ir.block_new(1));
+  f.push_block(ir.block_new(2));
+  f.push_block(ir.block_new(3));
+  let mut e0: Vec[Val] = Vec.default();
+  e0.push(Val.I64(0));
+  e0.push(Val.I64(0));
+  f.set_term(0, Term.Br(1, e0));
+  let i = f.block_param(1, IrTy.I32);
+  let acc = f.block_param(1, IrTy.I32);
+  let more = f.emit(1, IrTy.Bool, IrOp.Cmp(CmpKind.LtS, Val.Reg(i), Val.Reg(n)));
+  f.set_term(1, Term.BrIf(Val.Reg(more), 2, Vec.default(), 3, Vec.default()));
+  let acc2 = f.emit(2, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(acc), Val.Reg(i)));
+  let nxt = f.emit(2, IrTy.I32, IrOp.Bin(BinKind.Add, Val.Reg(i), Val.I64(1)));
+  let mut back: Vec[Val] = Vec.default();
+  back.push(Val.Reg(nxt));
+  back.push(Val.Reg(acc2));
+  f.set_term(2, Term.Br(1, back));
+  f.set_term(3, Term.Ret(Val.Reg(acc)));
+  let mut funcs: Vec[IrFunc] = Vec.default();
+  funcs.push(f);
+  match gen_module(mut funcs, ir.new_layouts()) {
+    Result.Err(e) => {
+      panic("gen: " + e);
+    },
+    Result.Ok(m) => {
+      assert(has_structured_loop(m));
+      let bin = write(m);
+      match load(bin.items()) {
+        Result.Err(e2) => {
+          panic("load: " + e2);
+        },
+        Result.Ok(ld) => {
+          // sum 0..9 = 45
+          assert(tower_run(ld, 10) == 45);
         },
       }
     },
