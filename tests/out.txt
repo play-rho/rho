@@ -572,6 +572,7 @@ ok   file:tests/std/hash_test.rho
 ok   file:tests/std/io_buffered_test.rho
 ok   file:tests/std/io_fdhygiene_test.rho
 ok   file:tests/std/io_test.rho
+ok   file:tests/std/json_decode_test.rho
 ok   file:tests/std/json_test.rho
 ok   file:tests/std/map_traits_test.rho
 ok   file:tests/std/parse_test.rho
@@ -607,4 +608,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-609/609 passed
+610/610 passed

@@ -487,18 +487,26 @@ pub fn Map.reserve(mut self, want: usize) {
   }
   self.rehash(need);
 }
+// the probe loops ride LOCAL slice handles (keys/vals/state read
+// once per call): every self.<field> index inside the loop paid
+// the borrow-guard load the Vec growth paths paid — three of
+// them per probe step here. The arrays are the same objects; the
+// writes through the locals land where the field writes landed
 fn Map.rehash(mut self, newcap: usize) {
   let mut nkeys = make([]Option[K], newcap, Option.None);
   let mut nvals = make([]Option[V], newcap, Option.None);
   let mut nstate = make([]u8, newcap, 0);
-  for i in 0..len(self.state) {
-    if self.state[i] == 1 {
-      let mut j = (self.keys[i].get().hash() & (newcap - 1) as u64) as usize;
+  let keys = self.keys;
+  let vals = self.vals;
+  let state = self.state;
+  for i in 0..len(state) {
+    if state[i] == 1 {
+      let mut j = (keys[i].get().hash() & (newcap - 1) as u64) as usize;
       while nstate[j] == 1 {
         j = j + 1 & newcap - 1;
       }
-      nkeys[j] = self.keys[i];
-      nvals[j] = self.vals[i];
+      nkeys[j] = keys[i];
+      nvals[j] = vals[i];
       nstate[j] = 1;
     }
   }
@@ -515,15 +523,17 @@ pub fn Map.put(mut self, k: K, v: V) {
     }
     self.rehash(want);
   }
-  let cap = len(self.state);
+  let mut keys = self.keys;
+  let mut state = self.state;
+  let cap = len(state);
   let mut i = (k.hash() & (cap - 1) as u64) as usize;
   // `cap` doubles as the unset sentinel: probe indices stay
   // below it, so hole == cap means "no hole seen yet"
   let mut hole = cap;
   let mut probing = true;
   while probing {
-    if self.state[i] == 1 {
-      if self.keys[i].get() == k {
+    if state[i] == 1 {
+      if keys[i].get() == k {
         self.vals[i] = Option.Some(v);
         return;
       }
@@ -531,31 +541,34 @@ pub fn Map.put(mut self, k: K, v: V) {
       if hole == cap {
         hole = i;
       }
-      if self.state[i] == 0 {
+      if state[i] == 0 {
         probing = false;
       }
     }
     i = i + 1 & cap - 1;
   }
-  self.keys[hole] = Option.Some(k);
+  keys[hole] = Option.Some(k);
   self.vals[hole] = Option.Some(v);
-  self.state[hole] = 1;
+  state[hole] = 1;
   self.count = self.count + 1;
 }
 pub fn Map.get(self, k: K) -> Option[V] {
-  let cap = len(self.state);
+  let state = self.state;
+  let cap = len(state);
   if cap == 0 {
     return Option.None;
   }
+  let keys = self.keys;
+  let vals = self.vals;
   let mut i = (k.hash() & (cap - 1) as u64) as usize;
   let mut steps: usize = 0;
   while steps < cap {
-    if self.state[i] == 1 {
-      if self.keys[i].get() == k {
-        return self.vals[i];
+    if state[i] == 1 {
+      if keys[i].get() == k {
+        return vals[i];
       }
     } else {
-      if self.state[i] == 0 {
+      if state[i] == 0 {
         return Option.None;
       }
     }
@@ -575,23 +588,26 @@ pub fn Map.has(self, k: K) -> bool {
   }
 }
 pub fn Map.remove(mut self, k: K) -> bool {
-  let cap = len(self.state);
+  let mut keys = self.keys;
+  let mut vals = self.vals;
+  let mut state = self.state;
+  let cap = len(state);
   if cap == 0 {
     return false;
   }
   let mut i = (k.hash() & (cap - 1) as u64) as usize;
   let mut steps: usize = 0;
   while steps < cap {
-    if self.state[i] == 1 {
-      if self.keys[i].get() == k {
-        self.keys[i] = Option.None;
-        self.vals[i] = Option.None;
-        self.state[i] = 2;
+    if state[i] == 1 {
+      if keys[i].get() == k {
+        keys[i] = Option.None;
+        vals[i] = Option.None;
+        state[i] = 2;
         self.count = self.count - 1;
         return true;
       }
     } else {
-      if self.state[i] == 0 {
+      if state[i] == 0 {
         return false;
       }
     }

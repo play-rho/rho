@@ -1406,3 +1406,67 @@ fixpoint on both compilers, INC_VTAG re-keyed
 (5c9efdfb — the new op is reachable but seed.rho never calls it); the
 self canary is recast (dab3aeca, 25888 B) because the emission law
 changed.
+
+### Session 150 — the json row and the hash walk: the std hot paths stop paying per-byte (2026-11-11)
+
+The G1 table's two worst rows were std-internal, not compiler-internal.
+Split fixtures found the seats: the json row was ~95% PARSER (a
+2-record doc parsed 20k times: 176.8 ms), and inside a record the cost
+was allocation-shaped — str_lit appended ONE HEAP STRING PER
+CODEPOINT (out = out + cp_to_str(cp): three allocations per plain
+byte, the quadratic-concat class), and value() tried the three
+keyword prefixes with a SLICE COPY each (lit("null") sliced
+src[at..at+4] — a string allocation per keyword per VALUE) before
+the real arm ran. The hash walk's Map.put/get paid the Vec-growth
+defect's twin: every self.state/self.keys index inside the probe
+loop re-loaded the field through the handle plus the borrow-guard
+load (three guard dances per probe step; 258 static guard loads in
+the string-parse module alone).
+
+FOUR CUTS, all std source, no compiler change. (1) str_lit: the
+plain run — no escape, no malformed byte — answers as ONE SLICE of
+the source; the first escape or bad byte switches to a ByteBuf that
+flushes whole plain runs between events; ASCII rides one byte
+compare and std.utf8 keeps the multi-byte validity law (cp_to_str
+stays the re-encoding seat on the escape paths). (2) value()
+dispatches on the FIRST BYTE (a new bytes_at compares keyword tails
+in place — no slice); each position owns exactly one arm, so the
+save/restore dance around str_lit/number retires. (3) The Parser
+scans (ws/str_lit/number/hex4/bytes_at) ride LOCALS (src, n, at)
+with the cursor written back at every exit — the same medicine the
+Vec growth paths took; the error-position law holds (a refusal
+leaves the cursor at the offending byte). (4) Map.put/get/remove/
+rehash hoist the three slice handles to locals once per call (the
+arrays are the same objects; writes through the locals land where
+the field writes landed), and esc_into's ASCII arm pushes one byte
+straight into the buffer (multi-byte still re-encodes through
+cp_to_str so the output bytes cannot drift).
+
+MEASURED (the harness's own median-7 table, same host as session
+149's): the parse fixture 176.8 → 33.1 ms string-only (number-only
+79.2 → 42.2), build+encode 64.7 → 46.2; THE JSON ROW 186.0 → 71.0 ms
+(6.8x → 2.7x rust); THE HASH WALK 67.3 → 49.2 ms (3.5x → 2.6x).
+The n-body and text-parse rows are untouched (textparse's own split:
+build 32 ms, walk ~60 — a later cut's seat). The json checksum and
+document length are BYTE-IDENTICAL to the pre-rewrite artifact
+(959289.0 895295 — the encoder's bytes-out law is pinned by the
+same-task guard), and double-builds stay byte-identical.
+
+THE DECODE LAWS, pinned in a new suite file (tests/std/
+json_decode_test.rho, the 610th row): the nine escapes byte-exact
+in one string, the empty string, the surrogate PAIR, every unpaired
+shape (high alone, low alone, high + non-low \u, high + backslash —
+which REFUSES, the re-emitted escape eats the closer: proven
+identical on the pre-rewrite std before pinning — high + plain
+byte), malformed-UTF8 substitution advancing one byte, the control
+byte and bad-escape and truncated-\u refusals, the keyword arms
+including the near-misses (nulx/truk/fals/truex), one array mixing
+the arms, and an escaped KEY found under its decoded bytes.
+
+Witnesses: suite 610/610 (609 + the new file); selftest
+2328/0; fmt fixpoint on all three touched rho files (fmt's own
+canonicalization embeds a raw 0x01 for \x01 and lowercases \xff —
+value-preserving, the suite green through it); wasm-validate clean;
+determinism double-build byte-identical; no compiler file touched,
+so the canaries and the parity legs are out of scope by
+construction.

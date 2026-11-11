@@ -141,21 +141,18 @@ pub fn split_once(s: string, sep: string) -> Option[((usize, usize), (usize, usi
 // piece CLAMPED away (a final newline ends the last line, it
 // does not open one); '\r' is data (the caller's trim decides)
 pub fn lines(s: string) -> Vec[(usize, usize)] {
-  let n0 = len(s);
-  if n0 == 0 {
+  let n = len(s);
+  if n == 0 {
     let none: Vec[(usize, usize)] = Vec.default();
     return none;
   }
-  let raw = split_byte(s, 10);
-  let n = len(s);
-  if raw.len() > 0 && n > 0 && s[n - 1] == 10 {
-    let mut out: Vec[(usize, usize)] = Vec.default();
-    let mut i: usize = 0;
-    while i + 1 < raw.len() {
-      out.push(raw.get(i).get());
-      i = i + 1;
-    }
-    return out;
+  let mut raw = split_byte(s, 10);
+  // a trailing newline yields the trailing empty piece from the
+  // splitter — pop it instead of rebuilding the whole span vector
+  // (the old path pushed every line into a fresh Vec, one full
+  // copy per call on newline-terminated text)
+  if s[n - 1] == 10 {
+    let _ = raw.pop();
   }
   return raw;
 }

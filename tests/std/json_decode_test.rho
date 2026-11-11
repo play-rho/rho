@@ -1,0 +1,147 @@
+// spec: W.0.4 perf cut — std.json's decode laws pinned (the
+// plain-run str_lit + first-byte dispatch rewrite): the nine
+// escapes byte-exact, surrogate pairs and every unpaired shape,
+// malformed-UTF8 substitution, control-byte and bad-escape
+// refusals, keyword arms, and the multibyte plain run
+// exit: 0
+// out: esc=15 113 34 119 92 101 47 114 8 12 10 103 9 104 13 105
+// out: empty=0
+// out: pair=4 240 159 152 128
+// out: uh=3 239 191 189
+// out: ul=3 239 191 189
+// out: hl=4 239 191 189 65
+// out: hb=false hb2=false
+// out: hx=4 239 191 189 120
+// out: mb=5 97 239 191 189 98
+// out: m2=6 239 191 189 239 191 189
+// out: uA=1 65
+// out: ub=3 226 152 131
+// out: plain=5 226 152 131 120 121
+// out: nul=true t=true f=false
+// out: nulx=false truk=false fals=false truex=false
+// out: ctrl=false
+// out: badesc=false
+// out: trunc=false zz=false
+// out: unterm=false
+// out: mixed=2
+// out: key=1.0
+use std.json;
+use std.json.Json;
+// decode a document that must be one string, else the sentinel
+fn dec(src: string) -> string {
+  match json.parse(src) {
+    Option.Some(Json.Str(s)) => {
+      return s;
+    },
+    _ => {
+      return "<none>";
+    },
+  }
+}
+fn yes(src: string) -> bool {
+  match json.parse(src) {
+    Option.Some(Json.Str(_)) => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
+  }
+}
+fn bytes_line(tag: string, s: string) {
+  printf("{}={}", tag, len(s) as i64);
+  let mut i: usize = 0;
+  while i < len(s) {
+    printf(" {}", s[i] as i64);
+    i = i + 1;
+  }
+  printf("\n");
+}
+fn main() -> i32 {
+  // the nine escapes in one string, verified byte-exact
+  bytes_line("esc", dec("\"q\\\"w\\\\e\\/r\\b\\f\\ng\\th\\ri\""));
+  bytes_line("empty", dec("\"\""));
+  // a surrogate PAIR combines to one codepoint
+  bytes_line("pair", dec("\"\\uD83D\\uDE00\""));
+  // unpaired high / unpaired low both substitute
+  bytes_line("uh", dec("\"\\uD800\""));
+  bytes_line("ul", dec("\"\\uDC00\""));
+  // high surrogate + a following \uXXXX that is NOT a low one
+  bytes_line("hl", dec("\"\\uD800\\u0041\""));
+  // high surrogate + backslash that is not \u: the backslash is
+  // re-emitted for the outer scan to reprocess, and the re-emitted
+  // escape then eats the closer — the input REFUSES (the pinned
+  // law, identical on the old parser)
+  printf("hb={} hb2={}\n", yes("\"\\uD800\\\\\""), yes("\"\\uD800\\\\x\""));
+  // high surrogate + a plain trailing byte
+  bytes_line("hx", dec("\"\\uD800x\""));
+  // a malformed UTF-8 byte substitutes and advances one byte
+  bytes_line("mb", dec("\"a\xffb\""));
+  bytes_line("m2", dec("\"\xff\xfe\""));
+  // \u of a plain BMP codepoint
+  bytes_line("uA", dec("\"\\u0041\""));
+  bytes_line("ub", dec("\"\\u2603\""));
+  // a multibyte scalar inside the PLAIN lane (no escape)
+  bytes_line("plain", dec("\"☃xy\""));
+  // keyword arms
+  let nul = match json.parse("null") {
+    Option.Some(Json.Null) => {
+      true
+    },
+    _ => {
+      false
+    },
+  };
+  let t = match json.parse("true") {
+    Option.Some(Json.Bool(b)) => {
+      b
+    },
+    _ => {
+      false
+    },
+  };
+  let f = match json.parse("false") {
+    Option.Some(Json.Bool(b)) => {
+      b
+    },
+    _ => {
+      true
+    },
+  };
+  printf("nul={} t={} f={}\n", nul, t, f);
+  printf("nulx={} truk={} fals={} truex={}\n", yes("nulx"), yes("truk"), yes("fals"), yes("truex"));
+  // a raw control byte inside a string refuses
+  printf("ctrl={}\n", yes("\"ab\""));
+  // an unknown escape refuses
+  printf("badesc={}\n", yes("\"\\q\""));
+  // a truncated or non-hex \u refuses
+  printf("trunc={} zz={}\n", yes("\"\\u00\""), yes("\"\\uZZZZ\""));
+  // an unterminated string refuses
+  printf("unterm={}\n", yes("\"abc"));
+  // one value() dispatches a string and a number in one array
+  match json.parse("[\"x\",3]") {
+    Option.Some(Json.Arr(xs)) => {
+      printf("mixed={}\n", len(xs) as i64);
+    },
+    _ => {
+      printf("mixed=none\n");
+    },
+  }
+  // an escaped KEY parses and is findable under its decoded bytes
+  match json.parse("{\"a\\tb\":1}") {
+    Option.Some(Json.Obj(m)) => {
+      match m.get("a\tb") {
+        Option.Some(Json.Num(v)) => {
+          printf("key={}\n", v);
+        },
+        _ => {
+          printf("key=miss\n");
+        },
+      }
+    },
+    _ => {
+      printf("key=none\n");
+    },
+  }
+  return 0;
+}

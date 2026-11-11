@@ -41,41 +41,58 @@ fn esc_into(mut b: ByteBuf, s: string) {
   let mut at: usize = 0;
   let n = len(s);
   while at < n {
-    match utf8.step(s, at) {
-      Option.Some(st) => {
-        let cp = st.cp();
-        if cp == 34 {
-          b.push_str("\\\"");
+    let c = s[at] as i32;
+    if c == 34 {
+      b.push_str("\\\"");
+      at = at + 1;
+    } else {
+      if c == 92 {
+        b.push_str("\\\\");
+        at = at + 1;
+      } else {
+        if c == 10 {
+          b.push_str("\\n");
+          at = at + 1;
         } else {
-          if cp == 92 {
-            b.push_str("\\\\");
+          if c == 9 {
+            b.push_str("\\t");
+            at = at + 1;
           } else {
-            if cp == 10 {
-              b.push_str("\\n");
+            if c == 13 {
+              b.push_str("\\r");
+              at = at + 1;
             } else {
-              if cp == 9 {
-                b.push_str("\\t");
+              if c < 32 {
+                b.push_str("\\u");
+                hex4_into(mut b, c);
+                at = at + 1;
               } else {
-                if cp == 13 {
-                  b.push_str("\\r");
+                if c < 128 {
+                  // the ASCII common case: one byte straight into
+                  // the buffer — no per-codepoint scan, no
+                  // per-codepoint heap string
+                  b.push(s[at] as u8);
+                  at = at + 1;
                 } else {
-                  if cp < 32 {
-                    b.push_str("\\u");
-                    hex4_into(mut b, cp);
-                  } else {
-                    b.push_str(utf8.cp_to_str(cp));
+                  // a multi-byte scalar: std.utf8 owns the width
+                  // and the canonical re-encoding (the bytes out
+                  // stay the old arm's exactly)
+                  match utf8.step(s, at) {
+                    Option.Some(st) => {
+                      b.push_str(utf8.cp_to_str(st.cp()));
+                      at = at + st.width();
+                    },
+                    Option.None => {
+                      b.push_str("�");
+                      at = at + 1;
+                    },
                   }
                 }
               }
             }
           }
         }
-        at = at + st.width();
-      },
-      Option.None => {
-        b.push_str("�");
-        at = at + 1;
-      },
+      }
     }
   }
   b.push(34);
@@ -148,27 +165,46 @@ fn Parser.peek(self) -> i32 {
   }
   return self.src[self.at] as i32;
 }
+// the scans ride LOCALS (src, n, at): every self.at read through
+// the Parser handle paid the borrow-guard load the Map probe loop
+// paid — once per byte here. The cursor field takes ONE write per
+// stop; every exit of a scanning method writes it back first
 fn Parser.ws(mut self) {
-  while !self.eof() {
-    let c = self.peek();
+  let src = self.src;
+  let n = len(src);
+  let mut at = self.at;
+  while at < n {
+    let c = src[at] as i32;
     if c == 32 || c == 9 || c == 10 || c == 13 {
-      self.at = self.at + 1;
+      at = at + 1;
     } else {
-      return;
+      break;
     }
   }
+  self.at = at;
 }
-fn Parser.lit(mut self, word: string) -> bool {
-  self.ws();
-  if len(self.src) - self.at < len(word) {
-    return false;
+// in-place keyword tail match: `skip` bytes past the cursor, the
+// next len(word) source bytes must equal word's bytes. The value
+// dispatcher's seat — replaces the three prefix slices a value
+// used to pay before its real arm ran (one string allocation per
+// keyword per value)
+fn Parser.bytes_at(self, word: string, skip: usize) -> bool {
+  let src = self.src;
+  let n = len(src);
+  let base = self.at + skip;
+  let w = len(word);
+  let mut k: usize = 0;
+  while k < w {
+    let idx = base + k;
+    if idx >= n {
+      return false;
+    }
+    if src[idx] as i32 != word[k] as i32 {
+      return false;
+    }
+    k = k + 1;
   }
-  let seg = self.src[self.at..self.at + len(word)];
-  if seg == word {
-    self.at = self.at + len(word);
-    return true;
-  }
-  return false;
+  return true;
 }
 fn digit(c: i32) -> i32 {
   return c - 48;
@@ -190,11 +226,14 @@ fn pow10_f64(k: i32) -> f64 {
   return v;
 }
 fn Parser.number(mut self) -> Option[Json] {
+  let src = self.src;
+  let n = len(src);
   let start = self.at;
+  let mut at = self.at;
   let mut neg = false;
-  if self.peek() == 45 {
+  if at < n && src[at] as i32 == 45 {
     neg = true;
-    self.at = self.at + 1;
+    at = at + 1;
   }
   // the digits (integer and fraction alike) accumulate into a
   // u64 MANTISSA while it fits 2^53 — one final division by the
@@ -203,34 +242,44 @@ fn Parser.number(mut self) -> Option[Json] {
   let mut mant: u64 = 0;
   let mut exact = true;
   let mut any = false;
-  while self.peek() >= 48 && self.peek() <= 57 {
-    let d = digit(self.peek()) as u64;
-    if exact && mant <= 900719925474099 {
-      mant = mant * 10 + d;
+  while at < n {
+    let c = src[at] as i32;
+    if c >= 48 && c <= 57 {
+      let d = digit(c) as u64;
+      if exact && mant <= 900719925474099 {
+        mant = mant * 10 + d;
+      } else {
+        exact = false;
+      }
+      at = at + 1;
+      any = true;
     } else {
-      exact = false;
+      break;
     }
-    self.at = self.at + 1;
-    any = true;
   }
   if !any {
     self.at = start;
     return Option.None;
   }
   let mut frac = 0;
-  if self.peek() == 46 {
-    self.at = self.at + 1;
+  if at < n && src[at] as i32 == 46 {
+    at = at + 1;
     let mut frac_any = false;
-    while self.peek() >= 48 && self.peek() <= 57 {
-      let d2 = digit(self.peek()) as u64;
-      if exact && mant <= 900719925474099 {
-        mant = mant * 10 + d2;
-        frac = frac + 1;
+    while at < n {
+      let c2 = src[at] as i32;
+      if c2 >= 48 && c2 <= 57 {
+        let d2 = digit(c2) as u64;
+        if exact && mant <= 900719925474099 {
+          mant = mant * 10 + d2;
+          frac = frac + 1;
+        } else {
+          exact = false;
+        }
+        at = at + 1;
+        frac_any = true;
       } else {
-        exact = false;
+        break;
       }
-      self.at = self.at + 1;
-      frac_any = true;
     }
     if !frac_any {
       self.at = start;
@@ -244,42 +293,64 @@ fn Parser.number(mut self) -> Option[Json] {
     // beyond 2^53: the legacy accumulation (documented lossy —
     // inputs this wide are rare and the encoder prints 17
     // digits regardless)
-    let save = self.at;
-    self.at = start;
+    let save = at;
+    at = start;
     val = 0.0;
-    while self.peek() >= 48 && self.peek() <= 57 {
-      val = val * 10.0 + digit(self.peek()) as f64;
-      self.at = self.at + 1;
-    }
-    if self.peek() == 46 {
-      self.at = self.at + 1;
-      let mut scale = 0.10000000000000001;
-      while self.peek() >= 48 && self.peek() <= 57 {
-        val = val + digit(self.peek()) as f64 * scale;
-        scale = scale / 10.0;
-        self.at = self.at + 1;
+    while at < n {
+      let c3 = src[at] as i32;
+      if c3 >= 48 && c3 <= 57 {
+        val = val * 10.0 + digit(c3) as f64;
+        at = at + 1;
+      } else {
+        break;
       }
     }
-    self.at = save;
+    if at < n && src[at] as i32 == 46 {
+      at = at + 1;
+      let mut scale = 0.10000000000000001;
+      while at < n {
+        let c4 = src[at] as i32;
+        if c4 >= 48 && c4 <= 57 {
+          val = val + digit(c4) as f64 * scale;
+          scale = scale / 10.0;
+          at = at + 1;
+        } else {
+          break;
+        }
+      }
+    }
+    at = save;
   }
-  let c = self.peek();
-  if c == 101 || c == 69 {
-    self.at = self.at + 1;
+  let mut c5: i32 = -1;
+  if at < n {
+    c5 = src[at] as i32;
+  }
+  if c5 == 101 || c5 == 69 {
+    at = at + 1;
     let mut eneg = false;
-    if self.peek() == 45 {
+    let mut ee: i32 = -1;
+    if at < n {
+      ee = src[at] as i32;
+    }
+    if ee == 45 {
       eneg = true;
-      self.at = self.at + 1;
+      at = at + 1;
     } else {
-      if self.peek() == 43 {
-        self.at = self.at + 1;
+      if ee == 43 {
+        at = at + 1;
       }
     }
     let mut e = 0;
     let mut e_any = false;
-    while self.peek() >= 48 && self.peek() <= 57 {
-      e = e * 10 + digit(self.peek());
-      self.at = self.at + 1;
-      e_any = true;
+    while at < n {
+      let c6 = src[at] as i32;
+      if c6 >= 48 && c6 <= 57 {
+        e = e * 10 + digit(c6);
+        at = at + 1;
+        e_any = true;
+      } else {
+        break;
+      }
     }
     if !e_any {
       self.at = start;
@@ -306,13 +377,20 @@ fn Parser.number(mut self) -> Option[Json] {
   if neg {
     val = -val;
   }
+  self.at = at;
   return Option.Some(Json.Num(val));
 }
 fn Parser.hex4(mut self) -> Option[i32] {
+  let src = self.src;
+  let n = len(src);
+  let mut at = self.at;
   let mut v = 0;
   let mut k = 0;
   while k < 4 {
-    let c = self.peek();
+    let mut c: i32 = -1;
+    if at < n {
+      c = src[at] as i32;
+    }
     let mut d = 0;
     if c >= 48 && c <= 57 {
       d = c - 48;
@@ -323,74 +401,108 @@ fn Parser.hex4(mut self) -> Option[i32] {
         if c >= 65 && c <= 70 {
           d = c - 65 + 10;
         } else {
+          // a bad digit refuses with the cursor still AT it (the
+          // documented error position)
+          self.at = at;
           return Option.None;
         }
       }
     }
     v = v * 16 + d;
-    self.at = self.at + 1;
+    at = at + 1;
     k = k + 1;
   }
+  self.at = at;
   return Option.Some(v);
 }
+// the string arm. A run with no escape and no malformed byte
+// answers as ONE slice of the source — zero per-codepoint
+// allocation (the old path appended one heap string per
+// codepoint). The first escape or bad byte switches to the
+// ByteBuf lane, flushing whole plain runs between events; a
+// malformed byte substitutes U+FFFD and advances one byte (the
+// cursor law), and ASCII rides a byte compare — std.utf8 stays
+// the one validity law for the multi-byte rows
 fn Parser.str_lit(mut self) -> Option[string] {
   self.ws();
-  if self.peek() != 34 {
+  let src = self.src;
+  let n = len(src);
+  let mut at = self.at;
+  if at >= n || src[at] as i32 != 34 {
     return Option.None;
   }
-  self.at = self.at + 1;
-  let mut out = "";
-  while !self.eof() {
-    let c = self.peek();
+  at = at + 1;
+  let start = at;
+  let mut out = ByteBuf.new();
+  // first byte of the pending plain run
+  let mut run = start;
+  while at < n {
+    let c = src[at] as i32;
     if c == 34 {
-      self.at = self.at + 1;
-      return Option.Some(out);
+      let mut piece: string = "";
+      if run == start {
+        piece = src[start..at];
+      } else {
+        out.push_str(src[run..at]);
+        piece = out.to_string();
+      }
+      self.at = at + 1;
+      return Option.Some(piece);
     }
     if c == 92 {
-      self.at = self.at + 1;
-      let e = self.peek();
-      self.at = self.at + 1;
+      out.push_str(src[run..at]);
+      at = at + 1;
+      let mut e: i32 = -1;
+      if at < n {
+        e = src[at] as i32;
+      }
+      at = at + 1;
       if e == 34 {
-        out = out + "\"";
+        out.push(34);
       } else {
         if e == 92 {
-          out = out + "\\";
+          out.push(92);
         } else {
           if e == 47 {
-            out = out + "/";
+            out.push(47);
           } else {
             if e == 98 {
-              out = out + "";
+              out.push(8);
             } else {
               if e == 102 {
-                out = out + "";
+                out.push(12);
               } else {
                 if e == 110 {
-                  out = out + "\n";
+                  out.push(10);
                 } else {
                   if e == 114 {
-                    out = out + "\r";
+                    out.push(13);
                   } else {
                     if e == 116 {
-                      out = out + "\t";
+                      out.push(9);
                     } else {
                       if e == 117 {
+                        self.at = at;
                         match self.hex4() {
                           Option.Some(cp) => {
+                            at = self.at;
                             if cp >= 55296 && cp <= 56319 {
                               // a high surrogate: combine with a
                               // following \uDC00..DFFF low one
-                              if self.peek() == 92 {
-                                self.at = self.at + 1;
-                                if self.peek() == 117 {
-                                  self.at = self.at + 1;
+                              if at < n && src[at] as i32 == 92 {
+                                at = at + 1;
+                                if at < n && src[at] as i32 == 117 {
+                                  at = at + 1;
+                                  self.at = at;
                                   match self.hex4() {
                                     Option.Some(lo) => {
+                                      at = self.at;
                                       if lo >= 56320 && lo <= 57343 {
                                         let combined = 65536 + (cp - 55296) * 1024 + (lo - 56320);
-                                        out = out + utf8.cp_to_str(combined);
+                                        out.push_str(utf8.cp_to_str(combined));
                                       } else {
-                                        out = out + "�" + utf8.cp_to_str(lo);
+                                        out.push_str("�");
+                                        out.push_str(utf8.cp_to_str(lo));
                                       }
                                     },
                                     Option.None => {
@@ -398,13 +510,14 @@ fn Parser.str_lit(mut self) -> Option[string] {
                                     },
                                   }
                                 } else {
-                                  out = out + "�\\";
+                                  out.push_str("�");
+                                  out.push(92);
                                 }
                               } else {
-                                out = out + "�";
+                                out.push_str("�");
                               }
                             } else {
-                              out = out + utf8.cp_to_str(cp);
+                              out.push_str(utf8.cp_to_str(cp));
                             }
                           },
                           Option.None => {
@@ -412,6 +525,7 @@ fn Parser.str_lit(mut self) -> Option[string] {
                           },
                         }
                       } else {
+                        self.at = at;
                         return Option.None;
                       }
                     }
@@ -422,54 +536,74 @@ fn Parser.str_lit(mut self) -> Option[string] {
           }
         }
       }
+      run = at;
       continue;
     }
     if c < 32 {
+      self.at = at;
       return Option.None;
     }
-    // one UTF-8 scalar (malformed bytes substitute)
-    match utf8.step(self.src, self.at) {
+    if c < 128 {
+      at = at + 1;
+      continue;
+    }
+    // a multi-byte scalar: std.utf8 owns the width and validity
+    match utf8.step(src, at) {
       Option.Some(st) => {
-        out = out + utf8.cp_to_str(st.cp());
-        self.at = self.at + st.width();
+        at = at + st.width();
       },
       Option.None => {
-        out = out + "�";
-        self.at = self.at + 1;
+        out.push_str(src[run..at]);
+        out.push_str("�");
+        at = at + 1;
+        run = at;
       },
     }
   }
+  self.at = at;
   return Option.None;
 }
 fn Parser.value(mut self) -> Option[Json] {
   self.ws();
-  if self.lit("null") {
-    return Option.Some(Json.Null);
+  // the first byte picks the arm — the old shape tried three
+  // keyword prefixes per value, each a slice copy, before the
+  // real arm ran
+  let c = self.peek();
+  if c == 34 {
+    match self.str_lit() {
+      Option.Some(s) => {
+        return Option.Some(Json.Str(s));
+      },
+      Option.None => {
+        return Option.None;
+      },
+    }
   }
-  if self.lit("true") {
-    return Option.Some(Json.Bool(true));
+  if c == 110 {
+    if self.bytes_at("ull", 1) {
+      self.at = self.at + 4;
+      return Option.Some(Json.Null);
+    }
+    return Option.None;
   }
-  if self.lit("false") {
-    return Option.Some(Json.Bool(false));
+  if c == 116 {
+    if self.bytes_at("rue", 1) {
+      self.at = self.at + 4;
+      return Option.Some(Json.Bool(true));
+    }
+    return Option.None;
   }
-  let save = self.at;
-  match self.str_lit() {
-    Option.Some(s) => {
-      return Option.Some(Json.Str(s));
-    },
-    Option.None => {
-      self.at = save;
-    },
+  if c == 102 {
+    if self.bytes_at("alse", 1) {
+      self.at = self.at + 5;
+      return Option.Some(Json.Bool(false));
+    }
+    return Option.None;
   }
-  match self.number() {
-    Option.Some(v) => {
-      return Option.Some(v);
-    },
-    Option.None => {
-      self.at = save;
-    },
+  if c == 45 || c >= 48 && c <= 57 {
+    return self.number();
   }
-  if self.peek() == 91 {
+  if c == 91 {
     self.at = self.at + 1;
     let mut items: Vec[Json] = Vec.default();
     self.ws();
@@ -487,19 +621,19 @@ fn Parser.value(mut self) -> Option[Json] {
         },
       }
       self.ws();
-      let c = self.peek();
-      if c == 44 {
+      let cc = self.peek();
+      if cc == 44 {
         self.at = self.at + 1;
         continue;
       }
-      if c == 93 {
+      if cc == 93 {
         self.at = self.at + 1;
         return Option.Some(Json.Arr(items.items()));
       }
       return Option.None;
     }
   }
-  if self.peek() == 123 {
+  if c == 123 {
     self.at = self.at + 1;
     let mut m: Map[string, Json] = Map.default();
     self.ws();
@@ -529,12 +663,12 @@ fn Parser.value(mut self) -> Option[Json] {
         },
       }
       self.ws();
-      let c = self.peek();
-      if c == 44 {
+      let cc = self.peek();
+      if cc == 44 {
         self.at = self.at + 1;
         continue;
       }
-      if c == 125 {
+      if cc == 125 {
         self.at = self.at + 1;
         return Option.Some(Json.Obj(m));
       }

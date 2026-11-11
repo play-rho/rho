@@ -38,7 +38,7 @@
 // out: f32 2.5
 // out: piece-0 [x]1
 // out: piece-299 []0
-// out: heap: bump=89280
+// out: heap: bump=89344
 use std.text;
 use std.collections.Vec;
 use std.utf8.to_text;
