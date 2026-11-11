@@ -648,3 +648,48 @@ the {}-arg masked forms and the |-chain's want propagation ride
 the row) — any future true divergence now has a red seat. The
 row stays in the file as the record: registrations are refutable,
 and this one was refuted the honest way.
+
+### H.emission.direct (landed 2026-11-11, session 149): the dispatch tower's forward edges become direct branches — and the 6x self-vs-boot gap is measured for the first time
+
+The self backend's lowering is a DISPATCH LOOP by design (irgen.rho's
+own words: "correct for every reducible or irreducible CFG … with
+structured emission a later optimization"): one wasm block wrapper per
+IR block, a `br_table` on the current-block local, every edge setting
+the state and branching back to the loop head. That deferral had never
+been priced. MEASURED, with the arithmetic held identical and only
+the control-flow shape varied (20M iterations, two f64 ops each):
+structured loop 32.4ms vs the same work behind a two-block dispatch
+tower 311.4ms — **9.6x for the dispatch alone**. On real artifacts:
+a_sum 12.0ms (boot) vs 78.8ms (self); the n-body inner loop 312ms
+(boot) vs 1873ms (self).
+
+THE LANDED CUT (this row): a FORWARD edge needs no tower at all — from
+body bi the wrappers B(bi+1)..B(n-1) are still open, so `br t-bi-1`
+lands exactly on body t (bodies follow their wrapper's end). Term.Br
+and both Term.BrIf arms now emit the direct branch when the target is
+ahead and keep the state+dispatch for back edges (where the header
+sits outside every body, so no label encloses it). ~40 lines, no
+analysis pass, and the fallback is unchanged: anything odd still
+dispatches.
+
+MEASURED AFTER: a_sum 78.8 -> 39.8ms (2.0x), the n-body inner loop
+1873 -> 584ms (3.2x) — the self road's gap to boot falls from 6.0x to
+1.9x (pat) and 3.4x (a_sum). The rest is the per-iteration BACK-EDGE
+dispatch (the loop header is only reachable through the tower) plus
+the tower's own block-boundary spills.
+
+Witnesses: diffself green floor 59/59 (wasm target, boot vs self
+byte-equal stdout + exit), suite 608/608, selftest 2325/0,
+battery_wasm 15/15, battery_wasm_v2 12/12, the self canary rebuilt
+byte-identically and wasm-validated, the pinned self canary refreshed
+in this commit (a deliberate emission change: seed.self.wasm +
+seed.self.sha256), fmt fixpoint on the touched file, INC_VTAG
+re-keyed (8581796623498146545, 192 files). The boot canary
+(seed.wasm) is untouched — boot's emission does not move.
+
+REGISTERED NEXT (the rest of the gap): structured frames — emit a
+natural loop's body inside `block(exit){loop(header){…}}` so the back
+edge is `br $header` and exits are `br $exit`, with a label stack for
+multi-level breaks and a bail-out to the tower for anything that does
+not fit; then the if/else joins. That is the general relooper-lite and
+it is what turns the remaining 1.9x/3.4x into parity.

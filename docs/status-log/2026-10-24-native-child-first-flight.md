@@ -1186,3 +1186,63 @@ the interpreter, wasmtime, and the self road.
 REGISTERED TAIL: the native roads' float text (rt_amd64_flt /
 rt_arm64_flt) has no such path; and the n-body row still carries
 the NR sqrt until f64 gains an intrinsic.
+
+### Session 149, cut 2 — "why is self slower?": the dispatch tower priced, its forward edges made direct (2026-11-11)
+
+The user's question ("why is the self-built code slower — is rho less
+expressive than C, so the backend got lazy?") answered with a
+measurement and a 40-line cut.
+
+THE ROOT: irgen lowers every function to a DISPATCH LOOP — one block
+wrapper per IR block, a br_table on the state local, every edge
+setting the state and branching back to the loop head. irgen.rho has
+said "structured emission a later optimization" since H1.15; nobody
+had ever priced the deferral. Isolated with the arithmetic held fixed
+(20M iterations, 2 f64 ops): structured loop 32.4ms, the same work
+behind a two-block tower 311.4ms — 9.6x. Real artifacts: a_sum 12.0
+(boot) vs 78.8 (self); n-body's inner loop 312 vs 1873.
+
+NOT an expressiveness limit: f64 math measures at parity with rust
+(1M 24-step Newton-Raphson sqrts: 97ms rho vs 98ms rust). The loss is
+purely CFG→structure, a pure algorithm that rho can express; boot
+never needed it because its input is a structured AST.
+
+THE CUT: a FORWARD edge needs no tower — from body bi the wrappers
+B(bi+1)..B(n-1) are open, so `br t-bi-1` lands on body t exactly.
+Term.Br and both BrIf arms emit the direct branch when the target is
+ahead; back edges (the loop header) keep the state+dispatch, where no
+label encloses the header. RESULT: a_sum 78.8 → 39.8ms, n-body inner
+1873 → 584ms; the self-to-boot gap 6.0x → 1.9x (n-body loop) and
+3.4x (a_sum). The tail is the per-iteration back-edge dispatch plus
+the tower's block-boundary spills — the registered next cut is
+structured frames (natural loop → block(exit){loop(header)}, label
+stack for multi-level breaks, bail-out to the tower), then if/else
+joins.
+
+WHY NO WITNESS EVER SAW IT: every differential leg compares behavior
+(tokens/AST/types/dump/semantics), and G1's bench times only boot's
+artifacts. The self road had never been timed at all. The gate grows
+no speed leg in this cut (numbers drift by host); the floor stays the
+behavioral law, and this register row carries the numbers.
+
+Witnesses: diffself 59/59 (boot vs self, stdout+exit byte-equal),
+suite 608/608, selftest 2325/0, battery_wasm 15/15, battery_wasm_v2
+12/12, the self canary byte-identical across two rebuilds and
+wasm-validate clean (the committed pin refreshed in the same commit),
+boot's canary untouched, fmt fixpoint, INC_VTAG re-keyed
+(8581796623498146545).
+
+ALSO REGISTERED this session (the "lazy" survey, measured, none of it
+landed yet): (1) both roads retain/release around EVERY slice element
+access — a slice receiver copy on each `xs[i]` (a pair of real kernel
+calls; measured ~1.2ns a pair, and the n-body loop executes ~272 of
+them per outer step); (2) wasm-opt's -O pessimizes some loops (a
+division loop: 13ms clean vs 26ms at EVERY -O level) — the pinned -O
+stage needs a pass-level study before the release table trusts it;
+(3) the bench harness builds rho without -O while rustc gets -O, its
+rust json twin does not parse at all, and its kernel-floor row builds
+a /tmp file it never creates; (4) n-body's rust twin is not the same
+algorithm — LLVM turns its 24-step Newton-Raphson into the hardware
+sqrt (1, 6, and 24 iterations all time at ~25ms), so only an f64
+intrinsic makes that row honest; (5) the self backend maps every IR
+vreg to its own wasm local and never reuses slots.

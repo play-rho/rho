@@ -154,6 +154,17 @@ pub fn gen_one(mut g: Gen, f: IrFunc) -> WFunc {
 pub fn loop_depth(n: i32, bi: i32) -> i64 {
   return (n - bi) as i64;
 }
+// a FORWARD edge rides the wrapper itself: from body bi the open
+// wrappers are B(bi+1)..B(n-1) at depths 0..n-bi-2, so B(t) sits at
+// t-bi-1 and lands exactly on body t (bodies follow their wrapper's
+// end). -1 when the target is behind (a back edge keeps the tower:
+// the loop head sits outside every body).
+pub fn direct_depth(bi: i32, t: u32) -> i64 {
+  if t as i32 > bi {
+    return (t as i32 - bi - 1) as i64;
+  }
+  return -1;
+}
 // one IR block's body inside the tower
 pub fn gen_body(mut g: Gen, bi: u32, n: i32) {
   let b = g.f.blocks.get(bi as usize).get();
@@ -199,24 +210,40 @@ pub fn gen_body(mut g: Gen, bi: u32, n: i32) {
     },
     Term.Br(t, args) => {
       set_args(mut g, t, args);
-      g.code.push(instr(WOp.I32Const, t as u64));
-      g.code.push(instr(WOp.LocalSet, g.blocal as u64));
-      g.code.push(instr(WOp.Br, loop_depth(n, bi as i32) as u64));
+      let dd = direct_depth(bi as i32, t);
+      if dd >= 0 {
+        // the wrapper is open: one direct br, no state, no dispatch
+        g.code.push(instr(WOp.Br, dd as u64));
+      } else {
+        g.code.push(instr(WOp.I32Const, t as u64));
+        g.code.push(instr(WOp.LocalSet, g.blocal as u64));
+        g.code.push(instr(WOp.Br, loop_depth(n, bi as i32) as u64));
+      }
     },
     Term.BrIf(c, t, ta, e, ea) => {
       load_val(mut g, c, IrTy.Bool);
       g.code.push(void_ctrl(WOp.If));
       // then
       set_args(mut g, t, ta);
-      g.code.push(instr(WOp.I32Const, t as u64));
-      g.code.push(instr(WOp.LocalSet, g.blocal as u64));
-      g.code.push(instr(WOp.Br, (loop_depth(n, bi as i32) + 1) as u64));
+      let dt = direct_depth(bi as i32, t);
+      if dt >= 0 {
+        g.code.push(instr(WOp.Br, (dt + 1) as u64));
+      } else {
+        g.code.push(instr(WOp.I32Const, t as u64));
+        g.code.push(instr(WOp.LocalSet, g.blocal as u64));
+        g.code.push(instr(WOp.Br, (loop_depth(n, bi as i32) + 1) as u64));
+      }
       g.code.push(instr(WOp.Else, 0));
       // else
       set_args(mut g, e, ea);
-      g.code.push(instr(WOp.I32Const, e as u64));
-      g.code.push(instr(WOp.LocalSet, g.blocal as u64));
-      g.code.push(instr(WOp.Br, (loop_depth(n, bi as i32) + 1) as u64));
+      let de = direct_depth(bi as i32, e);
+      if de >= 0 {
+        g.code.push(instr(WOp.Br, (de + 1) as u64));
+      } else {
+        g.code.push(instr(WOp.I32Const, e as u64));
+        g.code.push(instr(WOp.LocalSet, g.blocal as u64));
+        g.code.push(instr(WOp.Br, (loop_depth(n, bi as i32) + 1) as u64));
+      }
       g.code.push(instr(WOp.End, 0));
       // both arms branched away — the join here is unreachable
       g.code.push(instr(WOp.Unreachable, 0));
