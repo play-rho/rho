@@ -1,0 +1,60 @@
+// G1's bench: the classic n-body (5 bodies, 500k advance steps)
+// — the float+call lane. The checksum closes the run.
+fn advance(mut xs: []f64, mut vs: []f64, n: usize, dt: f64) {
+  let mut i: usize = 0;
+  while i < n {
+    let mut j: usize = i + 1;
+    while j < n {
+      let dx = xs[i * 3] - xs[j * 3];
+      let dy = xs[i * 3 + 1] - xs[j * 3 + 1];
+      let dz = xs[i * 3 + 2] - xs[j * 3 + 2];
+      let d2 = dx * dx + dy * dy + dz * dz + 0.01;
+      let mag = dt / (d2 * sqrt_f64(d2));
+      vs[i * 3] = vs[i * 3] - dx * mag;
+      vs[i * 3 + 1] = vs[i * 3 + 1] - dy * mag;
+      vs[i * 3 + 2] = vs[i * 3 + 2] - dz * mag;
+      vs[j * 3] = vs[j * 3] + dx * mag;
+      vs[j * 3 + 1] = vs[j * 3 + 1] + dy * mag;
+      vs[j * 3 + 2] = vs[j * 3 + 2] + dz * mag;
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  i = 0;
+  while i < n * 3 {
+    xs[i] = xs[i] + dt * vs[i];
+    i = i + 1;
+  }
+}
+// Newton-Raphson sqrt (the language has no intrinsic; the rust
+// and JS twins carry the SAME loop — the same-task law)
+fn sqrt_f64(x: f64) -> f64 {
+  if x == 0.0 {
+    return 0.0;
+  }
+  let mut g = x;
+  let mut i = 0;
+  while i < 24 {
+    g = (g + x / g) * 0.5;
+    i = i + 1;
+  }
+  return g;
+}
+fn main() -> i32 {
+  let mut xs = make([]f64, 15, 0.0);
+  xs[0] = 0.0; xs[1] = 0.0; xs[2] = 0.0;
+  xs[3] = 4.84143144246472090e+00; xs[4] = -1.16032004402742839e+00; xs[5] = -1.03622044471123109e-01;
+  xs[6] = 8.34336671824457987e+00; xs[7] = 4.12479856412430479e+00; xs[8] = -4.03523417114321381e-01;
+  xs[9] = 1.28943695621391310e+01; xs[10] = -1.51111514016986312e+01; xs[11] = -2.23307578892655734e-01;
+  xs[12] = 1.53796971148509165e+01; xs[13] = -2.59193146099879641e+01; xs[14] = 1.79258772950371181e-01;
+  let mut vs = make([]f64, 15, 0.0);
+  let mut s = 0.0;
+  let mut it: usize = 0;
+  while it < 500000 {
+    advance(mut xs, mut vs, 5, 0.01);
+    s = s + xs[3];
+    it = it + 1;
+  }
+  printf("{:.6}\n", s);
+  return 0;
+}

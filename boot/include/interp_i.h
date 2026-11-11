@@ -46,6 +46,10 @@ typedef struct {
     u32 nimp;           // cached ALEN(m->imports): both call paths
                         // compare against it on EVERY call, and ALEN
                         // is an out-of-line call (arr_len_, other TU)
+    // G1's RC probe: kernel retain/release call counts (printed
+    // at run end under RHO_RC_COUNT — the elision classes' own
+    // measurement seat)
+    u64 rc_retains, rc_releases;
     u8 *lpool;          // locals pool (bump; frames unwind their mark)
     usize ltop, lcap;
     VStack vs;

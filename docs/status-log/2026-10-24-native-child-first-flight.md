@@ -1081,3 +1081,27 @@ old as the frame itself). Both caps are now guarded as clean
 refusals (256 and 160); lang/array_dyn_cap_test pins the widest
 legal desugar. Suites 608/608; selftest 2321/0; both canaries
 byte-identical; the CLI goldens 15 rows; lsp_e2e green.
+
+### Session 148, cut 9 — G1 lands: the bench line measured, the honest sentence said (2026-11-11)
+
+The four benches (n-body, json round-trip, hash walk, text
+parse) × three columns (rho-wasm and rust-wasm under wasmtime,
+hand-written V8 JS under node), the same task each — the
+NR-sqrt note names rho's missing f64 intrinsic honestly.
+tools/bench_line.sh: median of 3, the table, the size pins, the
+RC column over a NEW interpreter probe (RHO_RC_COUNT: the json
+round-trip rides ~110M kernel retain/release calls — the
+elision classes' headroom, now measurable per run).
+
+THE BARS, THIS TREE: the time bars MISSED (rho/rust 3.0x–41.5x,
+rho vs V8 1.7x–20x) — the DOWNGRADE CLAUSE ENGAGES and README's
+honest sentence says it; hello 14,860 B raw / 3,258 B gz HELD;
+the kernel floor 2,955 B under the pinned -O HELD (14,882 raw).
+The tinygo column and the release re-run ride G6's toolchain
+host (tinygo absent here — the column is not a bar).
+
+THE SEATS LANDED BESIDE IT: the interpreter's Exe moved to the
+heap (the label-seat fix had grown it past the C-stack's edge),
+and the move found a use-after-free at wasm_run's exit tail
+(reads after free — healed by hoisting the reads). Selftest
+2321/0; suites green; both canaries byte-identical.

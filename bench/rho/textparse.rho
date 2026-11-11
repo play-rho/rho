@@ -1,0 +1,39 @@
+// G1's bench: the text-parse walk — a 20k-line synthetic CSV
+// split into line and field SPANS (F1's zero-copy law: the
+// splitter never allocates a piece), the numbers parsed through
+// std.text's scan (the string lane)
+use std.text.lines;
+use std.text.split;
+use std.text.parse_i64;
+fn main() -> i32 {
+  let mut src = "";
+  let mut i = 0;
+  while i < 200000 {
+    src = src + format("{},val,{}\n", i, (i * 7) % 1000);
+    i = i + 1;
+  }
+  let ls = lines(src);
+  let mut sum: i64 = 0;
+  let mut li: usize = 0;
+  while li < ls.len() {
+    let sp = ls.get(li).get();
+    let row = src[sp.0..sp.0 + sp.1];
+    let fields = split(row, ",");
+    let mut fi: usize = 0;
+    while fi < fields.len() {
+      let fs = fields.get(fi).get();
+      let piece = row[fs.0..fs.0 + fs.1];
+      match parse_i64(piece) {
+        Option.Some(v) => {
+          sum = sum + v;
+        },
+        Option.None => {
+        },
+      }
+      fi = fi + 1;
+    }
+    li = li + 1;
+  }
+  printf("{} {}\n", sum, ls.len() as i64);
+  return 0;
+}

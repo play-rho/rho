@@ -920,7 +920,28 @@ hold.
 
 ## Wave G — the evidence line (the four standing promises become shippable assets; docs-first, no compiler change)
 
-- [ ] **G1 (0.4.0) — THE BENCH LINE, WITH ITS BARS**: a hello-wasm
+- [x] **G1 (0.4.0) — THE BENCH LINE, WITH ITS BARS**: LANDED
+      (2026-11-11, the measured truth — the suite, the method,
+      and the honest sentence; the tinygo column and the release
+      re-run ride G6's toolchain host): the four benches
+      (bench/rho + bench/rust + bench/js, the same task each —
+      the NR-sqrt note: rho has no f64 intrinsic, its n-body
+      carries Newton-Raphson where rust/JS call native sqrt),
+      tools/bench_line.sh (median of 3, the table, the size pins,
+      the RC column over the interpreter's RHO_RC_COUNT probe —
+      the json round-trip rides ~110M kernel retain/release
+      calls, the elision headroom measured). THE BARS, THIS
+      TREE: time bars MISSED (rho/rust 3.0x–41.5x; rho vs V8 JS
+      1.7x–20x — the DOWNGRADE CLAUSE ENGAGES, the README's
+      honest sentence says it, the claim returns when the bars
+      hold); hello 14,860 B raw / 3,258 B gz HELD (15 KB / 8
+      KB); the kernel floor 2,955 B under the pinned -O HELD
+      (14,882 raw — the lever is the law's own seat). NOT a gate
+      leg (the row's own law); the release cut re-runs the
+      table. THE SEATS LANDED BESIDE IT: the interpreter's Exe
+      moved to the heap (the label-seat fix grew it past the
+      C-stack's edge), a use-after-free at wasm_run's exit tail
+      found and healed in the move. a hello-wasm
       size pin; a bench suite (n-body, json, a hash walk, a
       text-parse walk) with rust-wasm, tinygo, AND hand-written
       V8 JS columns on one page; RC's cost measured

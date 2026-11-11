@@ -30,6 +30,33 @@ native-line acceptance tables
 ([docs/roadmap/phase-w-0-4-register.md](docs/roadmap/phase-w-0-4-register.md))
 are the release gate's last legs.
 
+**The bench line, measured and said out loud (G1)** — same-task
+benches (n-body, a json round-trip, a hash walk, a text-parse
+walk), rho-built wasm under wasmtime vs rust-wasm vs hand-written
+V8 JS, median of 3 on one dev host (2026-11-11; re-run with
+`tools/bench_line.sh`; the tinygo column rides the release cut's
+toolchain host):
+
+| bench | rho-wasm | rust-wasm | v8 js |
+| --- | ---: | ---: | ---: |
+| n-body (500k steps) | 0.83s | 0.02s | 0.04s |
+| json (20k records round-trip) | 0.40s | 0.01s | 0.02s |
+| hash walk (400k puts+probes) | 0.11s | 0.02s | 0.04s |
+| text parse (200k lines) | 0.15s | 0.05s | 0.09s |
+
+**The honest sentence**: the time bars are MISSED at this tree —
+rho-wasm runs 3x–40x rust-wasm and 1.7x–20x V8 JS on these
+benches, so the "first-line wasm language" claim is DEMOTED for
+0.4.0 (the register's downgrade clause); it returns when the bars
+hold. What the bars never covered still stands: hello-wasm is
+14,860 B raw / 3,258 B gzipped (bars: 15 KB / 8 KB), the kernel
+floor 2,955 B under the pinned `-O` stage (bar: 3 KB), the RC
+cost is measured per bench (the interpreter's `RHO_RC_COUNT`
+probe: the json round-trip rides ~110M kernel retain/release
+calls — the elision classes' own headroom), and the deterministic
+toolchain, the sandbox lanes, and the method never depended on
+the bars.
+
 **Status: 0.3.0 released; the 0.4.0 window executing.** The
 native line shipped (mac arm64 Mach-O ad-hoc codesigned; linux
 arm64/amd64 static ELF over raw syscalls; the **native ring** —

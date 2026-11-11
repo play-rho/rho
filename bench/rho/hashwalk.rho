@@ -1,0 +1,26 @@
+// G1's bench: the hash walk — 40k puts over i64 keys with the
+// table growing through its doublings, then a full probe pass
+// (the kernel hash + open-addressing lane)
+use std.collections.Map;
+fn main() -> i32 {
+  let mut m: Map[i64, i64] = Map.default();
+  let mut i: i64 = 0;
+  while i < 400000 {
+    m.put(i * 31 + 7, i);
+    i = i + 1;
+  }
+  let mut sum: i64 = 0;
+  let mut probes = 0;
+  while probes < 400000 {
+    match m.get((probes * 31 + 7) as i64) {
+      Option.Some(v) => {
+        sum = sum + v;
+      },
+      Option.None => {
+      },
+    }
+    probes = probes + 1;
+  }
+  printf("{} {}\n", sum, m.len() as i64);
+  return 0;
+}

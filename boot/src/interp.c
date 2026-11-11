@@ -23,6 +23,7 @@
 
 #include <math.h>
 #include "interp_i.h"
+#include "kernel.h"   // G1: k_ids — the RC probe's callee ids
 
 // ---- the executor -------------------------------------------------------------------
 
@@ -573,6 +574,11 @@ next_instr: ;
         return false;
     L_OP_CALL: {
         u32 target = (u32)in->imm;
+        // G1's RC probe: the kernel's retain/release seats counted
+        // per run (one compare on the cold-idle path; the print
+        // rides the exit when RHO_RC_COUNT is set)
+        if (target == k_ids.release) x->rc_releases++;
+        else if (target == k_ids.retain) x->rc_retains++;
         u32 nimp = x->nimp;   // cached at Exe init (was ALEN per call)
         if (target < nimp) {
             WType *t = &x->m->types[x->m->imports[target].typeidx];
@@ -1260,43 +1266,50 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
         return false;
     }
 
-    Exe x;
-    memset(&x, 0, sizeof x);
-    x.m = m;
-    x.nimp = nimp;
-    x.mem_pages = m->mem_min ? m->mem_min : 1;
-    x.mem = calloc(x.mem_pages, 65536);
-    x.globals = arena_alloc(g_ar, (ALEN(m->globals) + 1) * 8, 16);
+    // G1's label-seat fix rides here: the Exe grew past 8MB
+    // (frames[2048] with labels[160]) — a C-stack local would sit
+    // at the main-thread stack's edge. One calloc'd Exe per run
+    // (the interpreter already holds GiB-scale pools)
+    Exe *x = calloc(1, sizeof *x);
+    if (!x) {
+        diag_err(SPAN_NONE, "wasm: out of memory for the run state");
+        return false;
+    }
+    x->m = m;
+    x->nimp = nimp;
+    x->mem_pages = m->mem_min ? m->mem_min : 1;
+    x->mem = calloc(x->mem_pages, 65536);
+    x->globals = arena_alloc(g_ar, (ALEN(m->globals) + 1) * 8, 16);
     for (usize i = 0; i < ALEN(m->globals); i++)
-        x.globals[i] = m->globals[i].ty == VT_F32 || m->globals[i].ty == VT_F64
+        x->globals[i] = m->globals[i].ty == VT_F32 || m->globals[i].ty == VT_F64
                        ? 0 : m->globals[i].init;
     // float globals via bit pattern
     for (usize i = 0; i < ALEN(m->globals); i++) {
         if (m->globals[i].ty == VT_F64) {
             u64 bits;
             memcpy(&bits, &m->globals[i].finit, 8);
-            x.globals[i] = bits;
+            x->globals[i] = bits;
         } else if (m->globals[i].ty == VT_F32) {
             float fl = (float)m->globals[i].finit;
             u32 bits;
             memcpy(&bits, &fl, 4);
-            x.globals[i] = bits;
+            x->globals[i] = bits;
         }
     }
     if (ALEN(m->elems) && m->elems[0].func_idxs) {
-        x.ftable = m->elems[0].func_idxs;
-        x.nftable = ALEN(m->elems[0].func_idxs);
+        x->ftable = m->elems[0].func_idxs;
+        x->nftable = ALEN(m->elems[0].func_idxs);
     }
     for (usize i = 0; i < ALEN(m->data); i++) {
         if ((u64)m->data[i].offset + m->data[i].len
-            > x.mem_pages * 65536ULL) {
+            > x->mem_pages * 65536ULL) {
             diag_err(SPAN_NONE, "wasm: data segment out of bounds");
-            free(x.mem);
+            free(x->mem);
             return false;
         }
-        memcpy(x.mem + m->data[i].offset, m->data[i].bytes, m->data[i].len);
+        memcpy(x->mem + m->data[i].offset, m->data[i].bytes, m->data[i].len);
     }
-    x.fuel = fuel ? fuel : UINT64_MAX;
+    x->fuel = fuel ? fuel : UINT64_MAX;
     // 64 MiB of locals pool: the frame depth is hard-capped at
     // MAX_DEPTH (2048), so the pool only ever needs MAX_DEPTH
     // frames' worth of (nlocals + 1) * 8 bytes. The 1 MiB birth
@@ -1305,27 +1318,27 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
     // ~100-local frames ~1600 deep and trapped here — an
     // accommodation in the RHO_FUEL family (capacity follows
     // the tree, the trap contract stays for true runaways).
-    x.lcap = 1 << 26;
-    x.lpool = malloc(x.lcap);
-    x.ltop = 0;
+    x->lcap = 1 << 26;
+    x->lpool = malloc(x->lcap);
+    x->ltop = 0;
 
-    Frame *f = &x.frames[0];
+    Frame *f = &x->frames[0];
     memset(f, 0, sizeof *f);
     f->func = target;
     f->code = fn->code;
     f->nlocals = ALEN(t->params) + ALEN(fn->locals);
     f->lpool_mark = 0;
-    f->locals = (u64 *)x.lpool;
-    x.ltop = (f->nlocals + 1) * 8;
+    f->locals = (u64 *)x->lpool;
+    x->ltop = (f->nlocals + 1) * 8;
     for (usize k = 0; k < nargs; k++) f->locals[k] = args[k];
-    x.nframes = 1;
+    x->nframes = 1;
 
-    while (x.nframes > 0) {
-        if (!step(&x)) {
-            if (x.trapped || x.exited) break;
+    while (x->nframes > 0) {
+        if (!step(x)) {
+            if (x->trapped || x->exited) break;
             // function return: move results down
-            Frame *done = &x.frames[x.nframes - 1];
-            x.ltop = done->lpool_mark;   // unwind the locals pool
+            Frame *done = &x->frames[x->nframes - 1];
+            x->ltop = done->lpool_mark;   // unwind the locals pool
             WType *rt = &m->types[m->funcs[done->func - nimp].typeidx];
             // env knobs on per-call paths are read ONCE per process
             // (the trace_on law): a getenv in this return path was a
@@ -1336,7 +1349,7 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
                 check_stack = getenv("RHO_CHECK_STACK") ? 1 : 0;
             if (check_stack)
                 fprintf(stderr, "[ret] fn=%u top=%zu base=%zu nr=%zu\n",
-                        done->func, x.vs.top, done->base, ALEN(rt->results));
+                        done->func, x->vs.top, done->base, ALEN(rt->results));
             // a fn's result row may carry any width (an enum's
             // uniform slot row — defect 30: the fixed keep[8]
             // silently dropped lane 9 of IrOp's widened row)
@@ -1348,19 +1361,19 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
             if (!keep) keep = inline_keep;
             usize nr_kept = nr;
             for (u32 k = 0; k < nr_kept; k++)
-                keep[k] = x.vs.vals[x.vs.top - nr + k];
-            x.vs.top = done->base;
-            x.nframes--;
-            if (x.nframes == 0) {
+                keep[k] = x->vs.vals[x->vs.top - nr + k];
+            x->vs.top = done->base;
+            x->nframes--;
+            if (x->nframes == 0) {
                 for (u32 k = 0; k < nr_kept; k++)
-                    push(&x, keep[k]);
+                    push(x, keep[k]);
                 out->results = arena_alloc(g_ar, sizeof(u32) * 8, 16);
                 for (u32 k = 0; k < nr_kept && k < 8; k++)
                     out->results[out->nresults++] = (u32)keep[k];
                 break;
             }
             for (u32 k = 0; k < nr_kept; k++)
-                push(&x, keep[k]);
+                push(x, keep[k]);
         }
     }
     static int dump_mem = -1;
@@ -1368,27 +1381,39 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
     if (dump_mem) {
         fprintf(stderr, "[mem 1280..1308]");
         for (int i = 1280; i < 1308; i++)
-            fprintf(stderr, "%c", x.mem[i] >= 32 && x.mem[i] < 127 ? x.mem[i] : '.');
+            fprintf(stderr, "%c", x->mem[i] >= 32 && x->mem[i] < 127 ? x->mem[i] : '.');
         fprintf(stderr, "| [1792..1800]");
         for (int i = 1792; i < 1800; i++)
-            fprintf(stderr, "%02x", x.mem[i]);
+            fprintf(stderr, "%02x", x->mem[i]);
         fprintf(stderr, "\n");
     }
-    out->steps = fuel ? fuel - x.fuel : 0;
+    out->steps = fuel ? fuel - x->fuel : 0;
     out->overflow = false;
     // W.weak cut 1 (spec §12's // probe: law): the heap-bump state
     // word, read before the instance's memory dies — the runner's
     // allocation-count witness (the kernel's state data segment
     // seeds it at K_HEAP_BASE, so a run that never allocates still
     // reports the base)
-    memcpy(&out->heap_bump, x.mem, 4);
-    free(x.mem);
-    free(x.lpool);
-    if (x.exited) {
-        out->exit_code = x.exit_code;
-        if (x.exit_code == 101) out->overflow = true;
+    memcpy(&out->heap_bump, x->mem, 4);
+    // G1's RC probe read-out: the kernel retain/release call
+    // counts of THIS run, one stderr line, only when asked
+    static int rc_count = -1;
+    if (rc_count < 0) rc_count = getenv("RHO_RC_COUNT") ? 1 : 0;
+    if (rc_count)
+        fprintf(stderr, "rc: retain=%llu release=%llu\n",
+                (unsigned long long)x->rc_retains,
+                (unsigned long long)x->rc_releases);
+    bool exited = x->exited;
+    int code = x->exit_code;
+    bool trapped = x->trapped;
+    free(x->mem);
+    free(x->lpool);
+    free(x);
+    if (exited) {
+        out->exit_code = code;
+        if (code == 101) out->overflow = true;
         return true;   // proc_exit is a defined stop, any code
     }
-    if (x.trapped) return false;
+    if (trapped) return false;
     return true;
 }
