@@ -127,12 +127,15 @@ pub fn Vec.insert(mut self, at: usize, v: T) -> bool {
     return false;
   }
   self.ensure(v);
+  // the shift rides LOCAL slice handles (the probe loops' law —
+  // every self.<field> index paid the borrow-guard load)
+  let mut buf = self.buf;
   let mut i = self.n;
   while i > at {
-    self.buf[i] = self.buf[i - 1];
+    buf[i] = buf[i - 1];
     i = i - 1;
   }
-  self.buf[at] = v;
+  buf[at] = v;
   self.n = self.n + 1;
   return true;
 }
@@ -142,13 +145,15 @@ pub fn Vec.remove_at(mut self, at: usize) -> Option[T] {
   if at >= self.n {
     return Option.None;
   }
-  let out = self.buf[at];
+  let mut buf = self.buf;
+  let n = self.n;
+  let out = buf[at];
   let mut i = at;
-  while i + 1 < self.n {
-    self.buf[i] = self.buf[i + 1];
+  while i + 1 < n {
+    buf[i] = buf[i + 1];
     i = i + 1;
   }
-  self.n = self.n - 1;
+  self.n = n - 1;
   return Option.Some(out);
 }
 // F3: the order-keeping filter — every element `pred` keeps
@@ -157,12 +162,14 @@ pub fn Vec.remove_at(mut self, at: usize) -> Option[T] {
 // law: capacity is never surrendered mid-life; a dead cell
 // reads again only after a later push overwrites it)
 pub fn Vec.retain(mut self, pred: fn(T) -> bool) {
+  let mut buf = self.buf;
+  let n = self.n;
   let mut w: usize = 0;
   let mut r: usize = 0;
-  while r < self.n {
-    if pred(self.buf[r]) {
+  while r < n {
+    if pred(buf[r]) {
       if w != r {
-        self.buf[w] = self.buf[r];
+        buf[w] = buf[r];
       }
       w = w + 1;
     }
@@ -178,9 +185,11 @@ pub fn Vec.retain(mut self, pred: fn(T) -> bool) {
 pub fn Vec.sort_by(mut self, less: fn(T, T) -> bool) {
   let mut xs = self.buf[0..self.n];
   sort(mut xs, less);
+  let mut buf = self.buf;
+  let n = self.n;
   let mut i: usize = 0;
-  while i < self.n {
-    self.buf[i] = xs[i];
+  while i < n {
+    buf[i] = xs[i];
     i = i + 1;
   }
 }
@@ -249,9 +258,13 @@ pub fn contains[T: Eq](xs: []T, x: T) -> bool {
   return false;
 }
 pub fn Vec.each(self, f: fn(T)) {
+  // the walk rides LOCAL slice handles (the probe loops' law —
+  // every self.<field> index paid the borrow-guard load)
+  let buf = self.buf;
+  let n = self.n as usize;
   let mut i: usize = 0;
-  while i < self.n as usize {
-    f(self.buf[i]);
+  while i < n {
+    f(buf[i]);
     i = i + 1;
   }
 }
@@ -260,9 +273,12 @@ impl[T: Eq] Eq for Vec[T] {
     if self.n != other.n {
       return false;
     }
+    let a = self.buf;
+    let b = other.buf;
+    let n = self.n as usize;
     let mut i: usize = 0;
-    while i < self.n as usize {
-      if !(self.buf[i] == other.buf[i]) {
+    while i < n {
+      if !(a[i] == b[i]) {
         return false;
       }
       i = i + 1;
@@ -273,12 +289,14 @@ impl[T: Eq] Eq for Vec[T] {
 impl[T: Show] Show for Vec[T] {
   fn to_str(self) -> string {
     let mut out = "[";
+    let buf = self.buf;
+    let n = self.n as usize;
     let mut i: usize = 0;
-    while i < self.n as usize {
+    while i < n {
       if i > 0 {
         out = out + ", ";
       }
-      out = out + format("{}", self.buf[i]);
+      out = out + format("{}", buf[i]);
       i = i + 1;
     }
     return out + "]";
@@ -289,10 +307,12 @@ impl[T: Show] Show for Vec[T] {
 // contract-honoring combine here, the Map family's mirror image
 impl[T: Hash] Hash for Vec[T] {
   fn hash(self) -> u64 {
-    let mut h: u64 = self.n as u64;
+    let buf = self.buf;
+    let n = self.n;
+    let mut h: u64 = n as u64;
     let mut i: usize = 0;
-    while i < self.n {
-      h = h * 1099511628211 + self.buf[i].hash();
+    while i < n {
+      h = h * 1099511628211 + buf[i].hash();
       i = i + 1;
     }
     return h;
@@ -302,12 +322,14 @@ impl[T: Hash] Hash for Vec[T] {
 impl[T: Debug] Debug for Vec[T] {
   fn debug(self) -> string {
     let mut out = "[";
+    let buf = self.buf;
+    let n = self.n;
     let mut i: usize = 0;
-    while i < self.n {
+    while i < n {
       if i > 0 {
         out = out + ", ";
       }
-      out = out + format("{:?}", self.buf[i]);
+      out = out + format("{:?}", buf[i]);
       i = i + 1;
     }
     return out + "]";
@@ -321,9 +343,11 @@ impl[T: Debug] Debug for Vec[T] {
 impl[T] Clone for Vec[T] {
   fn clone(self) -> Self {
     let mut out: Vec[T] = Vec.default();
+    let buf = self.buf;
+    let n = self.n;
     let mut i: usize = 0;
-    while i < self.n {
-      out.push(self.buf[i]);
+    while i < n {
+      out.push(buf[i]);
       i = i + 1;
     }
     return out;
