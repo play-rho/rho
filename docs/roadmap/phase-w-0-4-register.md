@@ -711,6 +711,21 @@ hold.
 //     printf("{} {} {}\n", a.draw(5), b.draw(5), a.draw(2));   // (b): 25 8 10 — scale as self
 //     return 0;
 //   }
+//      [SECOND FLIGHT 2026-11-12, same day — the defect matrix
+//      sharpened to a TRIGGER TRIPLE: green on single-pair any
+//      dispatch count (r1 70 r2 70 — consecutive dispatches
+//      fine), green on two pairs with dispatches only after both
+//      materialize (70 3 70 — printf over three args), and BROKEN
+//      exactly on dispatch(a) → materialize(b) → dispatch(a):
+//      the later a-dispatches answer with self = THE NEXT VT
+//      BLOCK (a.draw(5) printed the scale — [vt_b+16] = the slot
+//      const — the a-pair's obj field READ the vt_b pointer).
+//      The corruption signature says pair-b's materialization
+//      stored its sretain(vt_b) through the A-PAIR's address —
+//      the alloc-aliasing hypothesis (pair-a freed early — hunt
+//      the premature release between the first dispatch and let
+//      b) is the next flight's first probe; the discarded-stmt
+//      trap (a) shares the family.]
 
 
       [THE COERCION SLICE + THE SEAM LANDED 2026-11-12 (session
