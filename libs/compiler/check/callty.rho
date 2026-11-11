@@ -1102,6 +1102,84 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
   // a bounded type variable receiver resolves through its bound
   // trait's members (the §8 dispatch)
   match rt {
+    Ty.Dyn(dtr_name, dpins) => {
+      // D1 §32.1: a dyn receiver resolves against the TRAIT's
+      // declaration (visibility, arity, types — static); the
+      // vtable dispatch rides the emit cut. The bracket's pins
+      // substitute the seat names in the member signature (boot's
+      // Subst consult, ck_subst_ty's twin via ty_gsub)
+      let mut dtr: Option[TypeSym] = Option.None;
+      if ck.emit_ladder {
+        dtr = lookup_type_closure(ck, ck.cur_mod, dtr_name);
+      } else {
+        dtr = lookup_type(ck, ck.cur_mod, dtr_name);
+      }
+      match dtr {
+        Option.Some(ts2) => {
+          if ts2.decl.kind != NodeKind.TraitDecl {
+            bail(mut ck, "'dyn " + dtr_name + "': the dyn names a visible trait");
+            return Ty.Err;
+          }
+          let tr2 = ts2.decl;
+          let mut mi2: usize = 0;
+          while mi2 < tr2.members.len() {
+            let mem = tr2.members.get(mi2).get();
+            if mem.kind == NodeKind.TypeSeat || mem.name != e.name {
+              mi2 = mi2 + 1;
+              continue;
+            }
+            if mem.params.len() != e.args.len() + 1 {
+              bail(mut ck, "'" + e.name + "' takes " + format("{}", (mem.params.len() - 1) as i64) + " argument(s), got " + format("{}", e.args.len() as i64));
+              return Ty.Err;
+            }
+            // the pins substitute the seat names (Item -> i32)
+            let mut dnames: Vec[string] = Vec.default();
+            let mut dtys = make([]Ty, len(dpins), Ty.Err);
+            let mut pi3: usize = 0;
+            while pi3 < len(dpins) {
+              dnames.push(dpins[pi3].0);
+              dtys[pi3] = dpins[pi3].1;
+              pi3 = pi3 + 1;
+            }
+            let mut ai3: usize = 0;
+            while ai3 < e.args.len() {
+              let mut want3: Option[Ty] = Option.None;
+              match mem.params.get(ai3 + 1).get().ty {
+                Option.Some(pt4) => {
+                  want3 = Option.Some(ty_gsub(pt4, dnames, dtys));
+                },
+                Option.None => {},
+              }
+              let at4 = wc.expr_ty_w(mut ck, e.args.get(ai3).get(), want3);
+              match want3 {
+                Option.Some(w4) => {
+                  if !same(w4, at4) && !ty_is_err(at4) {
+                    bail(mut ck, "argument " + format("{}", (ai3 + 1) as i64) + " of '" + e.name + "' has type '" + render(at4) + "', expected '" + render(w4) + "'");
+                    return Ty.Err;
+                  }
+                },
+                Option.None => {},
+              }
+              ai3 = ai3 + 1;
+            }
+            match mem.ret {
+              Option.Some(r4) => {
+                return ty_gsub(r4, dnames, dtys);
+              },
+              Option.None => {
+                return Ty.Unit;
+              },
+            }
+          }
+          bail(mut ck, "'dyn " + dtr_name + "' has no method '" + e.name + "' (a dyn's methods are exactly the trait's; type-system §32.1)");
+          return Ty.Err;
+        },
+        Option.None => {
+          bail(mut ck, "'dyn " + dtr_name + "': the dyn names a visible trait");
+          return Ty.Err;
+        },
+      }
+    },
     Ty.Var(n) => {
       for gp in ck.cur_gps.items() {
         if gp.name == n {

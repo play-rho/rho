@@ -650,6 +650,32 @@ hold.
       constraint table). Acceptance: a heterogeneous-container
       fixture; the T1 white-box row re-pinned with the dyn lane;
       both compilers. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      [THE COERCION SLICE + THE SEAM LANDED 2026-11-12 (session
+      151, same day): the check cut's body side is WHOLE — the
+      annotation-driven pair coercion at the let sites (a concrete
+      initializer with a visible impl coerces; §32.1's named
+      refusal otherwise), the trait-declared method typing on dyn
+      receivers (the bracket's pins substitute the seat names in
+      the member signature), and the DECLARATION seats (params,
+      returns, fields) keeping the emit cut's named refusal.
+      THE LOCAL-ROW SEAM — session 150's registered divergence —
+      IS SEATED: low_let's oracle re-typing bound the COERCED
+      let's concrete form (d typed Square at the lower, d.draw()
+      resolved STATICALLY and RAN where boot refused); the law —
+      an annotated let's bind row answers the CHECKED annotation
+      — now refuses at the let when the annotation mentions dyn
+      (deep: Vec[dyn Draw] rides the same cut). The emit cut's
+      refusals land whole on both roads: every dyn-typed
+      expression (boot, deep) and every dyn-mentioning let (self,
+      at the seam's own seat) refuse by name — nothing dyn
+      reaches codegen. The container push coercion (Vec[dyn
+      Draw].push(square)) rides the EMIT CUT slice with the
+      heterogeneous fixture and the T1 re-pin. Pinned: the three
+      new diag rows (coerce_no_impl, decl_seat, emit_cut) fire
+      identically on both roads; the parse slice's check-cut
+      fixture re-pointed at the emit cut; suites whole (diag
+      307/307), selftest 2332/2332, typarity 218/218,
+      battery_front 56/56, the canary byte-identical.]
       [THE FRONT HALF LANDED 2026-11-12 (session 151): the dyn
       annotation's OWN laws now run BEFORE the check-cut refusal
       in both walkers on both compilers — the operator-trait

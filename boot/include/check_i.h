@@ -369,6 +369,9 @@ void check_annotation_pub(Ck *c, Node *at, Ty *t);
 // resolution, the bracket pins, the object-safety walk; fires
 // before the check-cut refusal in both walkers
 void ck_dyn_laws_pub(Ck *c, Node *at, Ty *t);
+// D1 §32.1: the annotation-driven pair coercion — true when the
+// site is handled (coerced silently, or refused by name)
+bool ck_dyn_coerce(Ck *c, Span at, Ty *ann, Ty *t);
 struct Local **ck_param_locals_of(Node *fn);
 
 // check2.c — traits, satisfaction, bounds (B4.4)

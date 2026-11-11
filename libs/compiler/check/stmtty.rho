@@ -61,6 +61,8 @@ use wr5.wr5_pair_of;
 use wr5_cw.wr5_signed_block_pass;
 use wr5.is_signed_int_ty;
 use audit.ty_validate;
+use audit.ty_validate_decl;
+use audit.dyn_coerce;
 use audit.tail_set_walk;
 use build.mk_path_1;
 use build.mk_int_lit;
@@ -314,8 +316,22 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
       let got = wlk.expr_ty_w(mut ck, s.init.get(), Option.Some(t));
       // boot's named form (the binding names itself in the
       // refusal — the unify_assign generic retired here)
-      if !same(t, got) && !ty_is_err(got) {
-        bail(mut ck, "let '" + s.name + "' is annotated '" + render(t) + "' but the initializer has type '" + render(got) + "'");
+      // D1 §32.1: a dyn annotation consults the coercion first
+      // (a concrete initializer with a visible impl coerces; the
+      // pair rides the emit cut) — boot's ck_dyn_coerce twin
+      let mut dyn_ann = false;
+      match t {
+        Ty.Dyn(_, _) => {
+          dyn_ann = true;
+        },
+        _ => {},
+      }
+      if dyn_ann {
+        dyn_coerce(mut ck, t, got);
+      } else {
+        if !same(t, got) && !ty_is_err(got) {
+          bail(mut ck, "let '" + s.name + "' is annotated '" + render(t) + "' but the initializer has type '" + render(got) + "'");
+        }
       }
     }
     if same(t, Ty.Unit) {
@@ -971,7 +987,7 @@ pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
           },
           _ => {},
         }
-        ty_validate(mut ck, t);
+        ty_validate_decl(mut ck, t);
       },
       Option.None => {
         if pr.name == "self" && f.owner != "" {

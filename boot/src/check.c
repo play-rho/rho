@@ -682,20 +682,37 @@ void ck_dyn_laws_pub(Ck *c, Node *at, Ty *t) {
     }
 }
 
+// D1 §32.1: the annotation-driven pair coercion — a dyn pin
+// takes a CONCRETE initializer with a visible impl of the trait
+// (the check seats the local at the dyn type; the pair's
+// materialization rides the emit cut). Returns true when the
+// site is handled (coerced silently, or refused by name)
+bool ck_dyn_coerce(Ck *c, Span at, Ty *ann, Ty *t) {
+    TypeSym *ts = ck_lookup_type(c, c->cur_mod, ann->u.dyn_.trait_);
+    Node *tr = ts && ts->decl->kind == ND_TRAIT ? ts->decl : NULL;
+    if (t->kind == TY_APP && tr && ck_impl_visible(c, tr, t, c->cur_mod))
+        return true;
+    diag_err(at,
+             "'%s': the dyn coercion needs a concrete type with a "
+             "visible impl of the trait, got '%s' (type-system §32.1)",
+             ty_fmt(ann), ty_fmt(t));
+    c->ok = false;
+    return true;
+}
+
 static void check_annotation(Ck *c, Node *at, Ty *t) {
     if (!t) return;
     if (t->kind == TY_DYN) {
-        // D1's check cut, the front half (landed 2026-11-12): the
-        // dyn annotation's OWN laws — the operator-trait table,
-        // the trait resolution, the bracket pins, the
-        // object-safety walk — run first, so a law violation names
-        // its law; a WELL-FORMED annotation keeps the check cut's
-        // refusal (the coercion, the method typing and the emit
-        // cut ride the next slices)
+        // D1's check cut (the coercion slice, 2026-11-12): the
+        // DECLARATION seats (params, returns, fields, seats) keep
+        // a named refusal — the let-site coercion and the dyn
+        // method typing landed on the BODY side; the declaration
+        // surface rides the emit cut with the vtable pair
         ck_dyn_laws_pub(c, at, t);
-        diag_err(at->span, "'%s': dyn types ride the D1 check cut "
-                 "(type-system §32 — the grammar and the renderings "
-                 "are seated here)", ty_fmt(t));
+        diag_err(at->span,
+                 "'%s': a dyn in a declaration seat rides the D1 "
+                 "emit cut (type-system §32)",
+                 ty_fmt(t));
         c->ok = false;
         return;
     }

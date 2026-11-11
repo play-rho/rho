@@ -568,6 +568,19 @@ static void emit_call(Em *em, Node *n) {
     }
     Node *fn = s ? s->fn : NULL;
     if (!fn) {
+        // D1 §32: a dyn-dispatch call (the receiver typed dyn at
+        // the check) refuses at the emit cut by name — the vtable
+        // pair materializes there
+        Ty *rdt = n->kind == ND_METHOD && sem_of(n->u.method.recv)
+                  ? sem_of(n->u.method.recv)->ty : NULL;
+        if (rdt && rdt->kind == TY_DYN) {
+            diag_err(n->span,
+                     "'%s' dispatch rides the D1 emit cut (the "
+                     "vtable pair materializes there; type-system "
+                     "§32)", ty_fmt(rdt));
+            em->bad = true;
+            return;
+        }
         diag_err(n->span, "emit: call without resolution");
         em->bad = true;
         return;
@@ -835,9 +848,48 @@ void emit_static_read(Em *em, Node *n, Sem *s) {
 }
 
 
+// does the type mention a dyn anywhere (D1 §32: the emit cut's
+// refusal is DEEP — a Vec[dyn Draw] value is as unmaterialized as
+// a bare dyn; the vtable pair rides the emit cut whole)
+static bool ty_mentions_dyn(Ty *t) {
+    if (!t) return false;
+    switch (t->kind) {
+    case TY_DYN:
+        return true;
+    case TY_APP:
+        for (usize i = 0; i < ALEN(t->u.app.args); i++)
+            if (ty_mentions_dyn(t->u.app.args[i])) return true;
+        return false;
+    case TY_SLICE: case TY_WEAK: case TY_PTR: case TY_ARRAY:
+        return ty_mentions_dyn(t->u.elem);
+    case TY_TUPLE:
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++)
+            if (ty_mentions_dyn(t->u.tuple.elems[i])) return true;
+        return false;
+    case TY_FN:
+        for (usize i = 0; i < ALEN(t->u.fn.params); i++)
+            if (ty_mentions_dyn(t->u.fn.params[i])) return true;
+        return ty_mentions_dyn(t->u.fn.ret);
+    default:
+        return false;
+    }
+}
+
 void emit_expr(Em *em, Node *n) {
     Sem *s = sem_of(n);
     Ty *t = s ? s->ty : NULL;
+    // D1 §32 (the check cut, 2026-11-12): a dyn-typed expression
+    // (deeply — a container of dyns carries the same cut) refuses
+    // at the emit cut by name; the vtable pair's materialization
+    // is the emit cut's own slice
+    if (ty_mentions_dyn(t)) {
+        diag_err(n->span,
+                 "'%s': a dyn value rides the D1 emit cut (the "
+                 "vtable pair materializes there; type-system §32)",
+                 ty_fmt(t));
+        em->bad = true;
+        return;
+    }
     ValType lane = lane_of(t);
     // W.0.2.3h h4 (§27-2): the Atomic slot's intrinsic surface —
     // the checker's atomic_op id drives a direct emission (the

@@ -1,0 +1,11 @@
+// spec: type-system §32.1 (D1) — the dyn coercion needs a
+// concrete type with a visible impl of the trait (i32 implements
+// no Draw)
+// expect: the dyn coercion needs a concrete type
+trait Draw {
+  fn draw(self) -> i32,
+}
+fn main() -> i32 {
+  let d: dyn Draw = 5;
+  return 0;
+}

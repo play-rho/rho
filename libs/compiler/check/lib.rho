@@ -161,6 +161,7 @@ use prelude_text.prelude_text;
 use std.collections.Vec;
 pub use ty.Ty;
 pub use ty.render;
+pub use audit.ty_dyn_deep;
 pub use ty.same;
 pub use syms.FnSym;
 pub use syms.TypeSym;
@@ -918,6 +919,7 @@ use decls.check_enum_cycles;
 use decls.ffi_seat;
 use audit.check_graph;
 use audit.ty_validate;
+use audit.ty_validate_decl;
 use audit.ty_validate_pin;
 use audit.find_drop_clone;
 use audit.tail_set_walk;
@@ -1460,7 +1462,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
           match mm2.params.get(pi5).get().ty {
             Option.Some(pt4) => {
               mm2.params.get(pi5).get().ty = Option.Some(rewrite_seats(pt4, d));
-              ty_validate(mut ck, mm2.params.get(pi5).get().ty.get());
+              ty_validate_decl(mut ck, mm2.params.get(pi5).get().ty.get());
             },
             Option.None => {},
           }
@@ -1469,7 +1471,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
         match mm2.ret {
           Option.Some(rt4) => {
             mm2.ret = Option.Some(rewrite_seats(rt4, d));
-            ty_validate(mut ck, mm2.ret.get());
+            ty_validate_decl(mut ck, mm2.ret.get());
           },
           Option.None => {},
         }
@@ -1500,7 +1502,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
             },
             _ => {},
           }
-          ty_validate(mut ck, d.fields.get(fi2).get().ty);
+          ty_validate_decl(mut ck, d.fields.get(fi2).get().ty);
           fi2 = fi2 + 1;
         }
         // W.0.4.0 §31 (3a): the repr(C) field law + the boundary
@@ -1512,12 +1514,12 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
         for vd2 in d.variants.items() {
           let mut ti3: usize = 0;
           while ti3 < vd2.tuple_tys.len() {
-            ty_validate(mut ck, vd2.tuple_tys.get(ti3).get());
+            ty_validate_decl(mut ck, vd2.tuple_tys.get(ti3).get());
             ti3 = ti3 + 1;
           }
           let mut fi3: usize = 0;
           while fi3 < vd2.fields.len() {
-            ty_validate(mut ck, vd2.fields.get(fi3).get().ty);
+            ty_validate_decl(mut ck, vd2.fields.get(fi3).get().ty);
             fi3 = fi3 + 1;
           }
         }
@@ -1553,7 +1555,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
       while pi4 < d.params.len() {
         match d.params.get(pi4).get().ty {
           Option.Some(pt3) => {
-            ty_validate(mut ck, pt3);
+            ty_validate_decl(mut ck, pt3);
           },
           Option.None => {},
         }
@@ -1561,7 +1563,7 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
       }
       match d.ret {
         Option.Some(rt3) => {
-          ty_validate(mut ck, rt3);
+          ty_validate_decl(mut ck, rt3);
         },
         Option.None => {},
       }

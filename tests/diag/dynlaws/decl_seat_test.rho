@@ -1,0 +1,14 @@
+// spec: type-system §32 (D1) — the declaration seats (params,
+// returns, fields) keep the emit cut's named refusal; the
+// let-site coercion landed, the declaration surface rides with
+// the vtable pair
+// expect: a dyn in a declaration seat rides the D1 emit cut
+trait Draw {
+  fn draw(self) -> i32,
+}
+fn f(d: dyn Draw) -> i32 {
+  return 0;
+}
+fn main() -> i32 {
+  return 0;
+}

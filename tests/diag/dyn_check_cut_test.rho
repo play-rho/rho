@@ -1,8 +1,8 @@
-// spec: type-system §32 (D1's parse slice) — the dyn type seats
-// the grammar and the renderings; the CHECK cut (the trait
-// resolution, the object-safety table, the coercion) owns the
-// rest — every dyn annotation refuses by name until it lands
-// expect: dyn types ride the D1 check cut
+// spec: type-system §32 (D1's check cut, landed) — the annotation
+// laws validate, the let-site coercion takes a concrete
+// initializer with a visible impl, and the dyn VALUE refuses at
+// the emit cut by name (the vtable pair materializes there)
+// expect: rides the D1 emit cut
 trait Draw {
   fn draw(self) -> i32,
 }
@@ -16,5 +16,6 @@ impl Draw for Sq {
 }
 fn main() -> i32 {
   let d: dyn Draw = Sq { s: 1 };
+  let x = d.draw();
   return 0;
 }

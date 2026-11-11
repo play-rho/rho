@@ -166,10 +166,18 @@ static void ck_stmt(Ck *c, Node *s) {
         Ty *ann = s->u.let_.ty;
         Ty *t = ck_expr(c, s->u.let_.init, ann);
         if (ann && !ty_eq(ann, t) && !ty_is_err(t)) {
-            diag_err(s->span, "let '%s' is annotated '%s' but the initializer "
-                     "has type '%s'", sym_str(s->u.let_.name),
-                     ty_fmt(ann), ty_fmt(t));
-            t = ann;
+            // D1 §32.1: the annotation-driven pair coercion — a dyn
+            // pin takes a concrete initializer with a visible impl
+            // (the local seats at the dyn type; the pair rides the
+            // emit cut)
+            if (ann->kind == TY_DYN && ck_dyn_coerce(c, s->span, ann, t)) {
+                t = ann;
+            } else {
+                diag_err(s->span, "let '%s' is annotated '%s' but the initializer "
+                         "has type '%s'", sym_str(s->u.let_.name),
+                         ty_fmt(ann), ty_fmt(t));
+                t = ann;
+            }
         }
         if (!ann) t = t->kind == TY_ERR ? ty_err() : t;
         if (t->kind == TY_UNIT) {
@@ -1176,14 +1184,11 @@ static void normalize_tvar_arg(Ck *c, Ty *t) {
 void check_annotation_pub(Ck *c, Node *at, Ty *t) {
     if (!t) return;
     if (t->kind == TY_DYN) {
-        // D1's check cut, the front half — the body-side walker
-        // rides the same laws (check.c's ck_dyn_laws_pub), then
-        // the check cut's own refusal
+        // D1's check cut (the coercion slice, 2026-11-12): the
+        // body-side walker rides the same laws; the type is LEGAL
+        // — the coercion at the use sites and the emit cut's
+        // refusals own what follows
         ck_dyn_laws_pub(c, at, t);
-        diag_err(at->span, "'%s': dyn types ride the D1 check cut "
-                 "(type-system §32 — the grammar and the renderings "
-                 "are seated here)", ty_fmt(t));
-        c->ok = false;
         return;
     }
     if (t->kind == TY_ARRAY) {

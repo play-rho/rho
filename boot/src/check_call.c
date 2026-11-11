@@ -1500,6 +1500,68 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
     }
     Ty *rt = ck_expr(c, recv, NULL);
     if (ty_is_err(rt) || rt->kind != TY_APP) {
+        if (rt->kind == TY_DYN) {
+            // D1 §32.1: a dyn receiver resolves against the TRAIT's
+            // declaration (visibility, arity, types — checked
+            // statically); the vtable dispatch rides the emit cut.
+            // The bracket's pins substitute the seat names in the
+            // member signature (Item -> i32 under [Item = i32])
+            TypeSym *dts = ck_lookup_type(c, c->cur_mod,
+                                          rt->u.dyn_.trait_);
+            Node *dtr = dts && dts->decl->kind == ND_TRAIT
+                        ? dts->decl : NULL;
+            if (!dtr) {
+                diag_err(e->span,
+                         "'%s': the dyn names a visible trait",
+                         ty_fmt(rt));
+                return sem_set(e, ty_err())->ty;
+            }
+            Subst *dsubs = NULL;
+            {
+                DynPin *dp = rt->u.dyn_.pins;
+                for (usize i = 0; i < (dp ? ALEN(dp) : 0); i++) {
+                    Subst one = { dp[i].name, dp[i].ty };
+                    APUSH(dsubs, one);
+                }
+            }
+            for (usize m = 0; m < ALEN(dtr->u.trait_.members); m++) {
+                Node *mem = dtr->u.trait_.members[m];
+                if (mem->kind != ND_FN) continue;
+                if (!sym_eq(mem->u.fn.name, e->u.method.name)) continue;
+                if (ALEN(mem->u.fn.params) != ALEN(e->u.method.args) + 1) {
+                    diag_err(e->span,
+                             "'%s' takes %zu argument(s), got %zu",
+                             sym_str(e->u.method.name),
+                             ALEN(mem->u.fn.params) - 1,
+                             ALEN(e->u.method.args));
+                    return sem_set(e, ty_err())->ty;
+                }
+                for (usize i = 0; i < ALEN(e->u.method.args); i++) {
+                    Ty *pw = mem->u.fn.params[i + 1].ty
+                             ? ck_subst_ty(c, mem->u.fn.params[i + 1].ty,
+                                           dsubs)
+                             : NULL;
+                    Ty *at = ck_expr(c, e->u.method.args[i], pw);
+                    if (pw && !ty_eq(pw, at) && !ty_is_err(at)) {
+                        diag_err(e->u.method.args[i]->span,
+                                 "argument %zu of '%s' has type '%s', "
+                                 "expected '%s'",
+                                 i + 1, sym_str(e->u.method.name),
+                                 ty_fmt(at), ty_fmt(pw));
+                        return sem_set(e, ty_err())->ty;
+                    }
+                }
+                Ty *dret = mem->u.fn.ret
+                           ? ck_subst_ty(c, mem->u.fn.ret, dsubs)
+                           : ty_unit();
+                return sem_set(e, dret)->ty;
+            }
+            diag_err(e->span,
+                     "'%s' has no method '%s' (a dyn's methods are "
+                     "exactly the trait's; type-system §32.1)",
+                     ty_fmt(rt), sym_str(e->u.method.name));
+            return sem_set(e, ty_err())->ty;
+        }
         if (rt->kind == TY_VAR) {
             // bounds dispatch (§8): try the caller's own generics,
             // then the enclosing impl's

@@ -21,6 +21,8 @@ use check.Local;
 use check.Ty;
 use check.same;
 use check.expr_ty;
+use check.ty_dyn_deep;
+use check.render;
 use check.comptime_bool;
 use parse;
 use parse.Node;
@@ -584,6 +586,23 @@ pub fn low_let[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
       if lw.ck.err != "" {
         lw.err = "lowering: " + lw.ck.err;
         return;
+      }
+      // D1 §32 (the emit cut, 2026-11-12) — THE LOCAL-ROW SEAM'S
+      // own law, seated: an annotated let's bind row answers the
+      // CHECKED ANNOTATION, never the initializer's re-typed
+      // concrete form (session 150's registered divergence — the
+      // coerced dyn let bound Square at the lower and d.draw()
+      // resolved STATICALLY where boot refused). A dyn-mentioning
+      // annotation refuses at the emit cut by name; the vtable
+      // pair materializes there
+      match s.ty_ann {
+        Option.Some(a) => {
+          if ty_dyn_deep(a) {
+            lw.err = "lowering: '" + render(a) + "': a dyn value rides the D1 emit cut (the vtable pair materializes there; type-system §32)";
+            return;
+          }
+        },
+        Option.None => {},
       }
       let v = wc.low_expr_w(mut lw, init, Option.Some(t));
       if lw.err != "" || lw.dead {

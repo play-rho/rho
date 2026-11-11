@@ -1,0 +1,20 @@
+// spec: type-system §32 (D1) — a checked dyn (the coercion + the
+// trait-declared method typing) refuses at the EMIT cut by name:
+// the vtable pair materializes there
+// expect: rides the D1 emit cut
+trait Draw {
+  fn draw(self) -> i32,
+}
+struct Sq {
+  s: i32,
+}
+impl Draw for Sq {
+  fn draw(self) -> i32 {
+    return self.s;
+  }
+}
+fn main() -> i32 {
+  let d: dyn Draw = Sq { s: 1 };
+  let x = d.draw();
+  return 0;
+}

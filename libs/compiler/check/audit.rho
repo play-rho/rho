@@ -235,6 +235,115 @@ pub fn dyn_laws(mut ck: Ck, t: Ty) {
     }
   }
 }
+// D1's check cut (the coercion slice): does the type mention a
+// dyn anywhere — the DECLARATION seats refuse on it (boot's
+// ty_mentions_dyn twin; the emit cut's refusal is deep the same
+// way)
+pub fn ty_dyn_deep(t: Ty) -> bool {
+  match t {
+    Ty.Dyn(_, _) => {
+      return true;
+    },
+    Ty.App(_, args, _) => {
+      let mut i: usize = 0;
+      while i < len(args) {
+        if ty_dyn_deep(args[i]) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    Ty.Slice(els) => {
+      return len(els) > 0 && ty_dyn_deep(els[0]);
+    },
+    Ty.Weak(els) => {
+      return len(els) > 0 && ty_dyn_deep(els[0]);
+    },
+    Ty.Ptr(els) => {
+      return len(els) > 0 && ty_dyn_deep(els[0]);
+    },
+    Ty.Shared(els) => {
+      return len(els) > 0 && ty_dyn_deep(els[0]);
+    },
+    Ty.Atomic(els) => {
+      return len(els) > 0 && ty_dyn_deep(els[0]);
+    },
+    Ty.Array(els, _) => {
+      return len(els) > 0 && ty_dyn_deep(els[0]);
+    },
+    Ty.Tuple(els) => {
+      let mut i: usize = 0;
+      while i < len(els) {
+        if ty_dyn_deep(els[i]) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    Ty.Fn(ps, rs) => {
+      let mut i: usize = 0;
+      while i < len(ps) {
+        if ty_dyn_deep(ps[i]) {
+          return true;
+        }
+        i = i + 1;
+      }
+      let mut j: usize = 0;
+      while j < len(rs) {
+        if ty_dyn_deep(rs[j]) {
+          return true;
+        }
+        j = j + 1;
+      }
+      return false;
+    },
+    _ => {
+      return false;
+    },
+  }
+}
+// the DECLARATION seats' validator (params, returns, fields,
+// seats): the same laws, then the named dyn refusal — boot's
+// check_annotation twin (the BODY lets accept; the coercion
+// consults at their compare)
+pub fn ty_validate_decl(mut ck: Ck, t: Ty) {
+  ty_validate(mut ck, t);
+  if ty_dyn_deep(t) {
+    bail(mut ck, "'" + render(t) + "': a dyn in a declaration seat rides the D1 emit cut (type-system §32)");
+  }
+}
+// D1 §32.1: the annotation-driven pair coercion — boot's
+// ck_dyn_coerce twin. TRUE = handled (coerced silently, or the
+// named refusal fired; the caller must not re-error)
+pub fn dyn_coerce(mut ck: Ck, ann: Ty, got: Ty) -> bool {
+  let tr = match ann {
+    Ty.Dyn(name, _) => {
+      name
+    },
+    _ => {
+      return false;
+    },
+  };
+  let mut ok = false;
+  match got {
+    Ty.App(gname, _, _) => {
+      match lookup_type(ck, ck.cur_mod, tr) {
+        Option.Some(ts) => {
+          ok = ts.decl.kind == NodeKind.TraitDecl
+               && impls.has_visible_impl(ck, ck.cur_mod, tr, gname);
+        },
+        Option.None => {},
+      }
+    },
+    _ => {},
+  }
+  if !ok {
+    bail(mut ck, "'" + render(ann) + "': the dyn coercion needs a concrete type with a visible impl of the trait, got '" + render(got) + "' (type-system §32.1)");
+  }
+  return true;
+}
 // an annotation's named aggregates must resolve (App names; the
 // generic args ride the same check). W.0.4.0 §30.2 (2b): the
 // PIN_SEAT thread names the seat in the unknown-type refusal — a
@@ -245,11 +354,13 @@ pub fn ty_validate(mut ck: Ck, t: Ty) {
 pub fn ty_validate_pin(mut ck: Ck, t: Ty, pin_seat: string) {
   match t {
     Ty.Dyn(_, _) => {
-      // W.0.4.0 §32 (D1): the front half (boot's ck_dyn_laws_pub
-      // twin) runs first — a law violation names its law; a
-      // well-formed dyn keeps the check cut's refusal
+      // W.0.4.0 §32 (D1, the coercion slice): the front half
+      // (boot's ck_dyn_laws_pub twin) runs — a law violation
+      // names its law; a well-formed dyn is a LEGAL TYPE (the
+      // let-site coercion consults at its compare; the
+      // declaration seats refuse via ty_validate_decl; the emit
+      // cut owns the vtable pair)
       dyn_laws(mut ck, t);
-      bail(mut ck, "'" + render(t) + "': dyn types ride the D1 check cut (type-system §32 — the grammar and the renderings are seated here)");
       return;
     },
     Ty.App(name, args, _) => {
