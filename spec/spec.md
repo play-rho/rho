@@ -286,6 +286,13 @@ weak back-edge pattern never meets these panics.
 - Floats are IEEE-754: `/0.0` = ±inf, `NaN != NaN`, no trapping.
   Float *literals* are held to the fit law — out of range is a
   compile error, never a silent inf.
+- `f64_sqrt(x)` is the f64 square root as a plain builtin: one
+  `f64` operand, the IEEE-754 **correctly rounded** root back
+  (wasm's `f64.sqrt`, 0x9F, on every target that has it). A
+  negative operand (both zeros aside) yields NaN, `-0.0` and
+  `+inf` are preserved. It carries no operand-order or mutation
+  law — it is not an intrinsic: no `unsafe` window and no import
+  is needed, exactly as `len` needs none.
 - `&&`/`||` short-circuit; assignment is a statement.
 - Comparisons on user types resolve through the operator traits
   (`type-system.md` §15); the never-compare list is locked.
@@ -658,6 +665,7 @@ rule not implemented. The map fills in as the suites land (B9.x);
 | §1 memory: rc/weak/zeroed/counting/reclaim | corpus + lang/rc |
 | §2/§3 panic catalog + exit codes | corpus + lang/panic |
 | §4 wrap/MIN/shift-mask/IEEE | corpus + lang/arith |
+| §4 `f64_sqrt` — the correctly rounded root, both zeros' signs, the negative operand's NaN, the far magnitudes, the min subnormal | lang/f64_sqrt |
 | §5 strings byte semantics + printable law | strops |
 | §6 --set face + folding/pruning | params |
 | §6 folds ride the operands' width; the value-if emits its live branch | params/comptime_width |

@@ -1,7 +1,7 @@
-// spec: type-system §19.3 — the f64_sqrt builtin: the wasm
-// f64.sqrt instruction (0x9F) as a plain language call (one f64
-// operand, the IEEE-754 CORRECTLY ROUNDED root back, no unsafe
-// window and no import — a standalone program calls it bare).
+// spec: spec.md §4 — the f64_sqrt builtin: the wasm f64.sqrt
+// instruction (0x9F) as a plain language call (one f64 operand,
+// the IEEE-754 CORRECTLY ROUNDED root back, no unsafe window and
+// no import — a standalone program calls it bare).
 // The rows below are the instruction's contract: perfect squares,
 // both zeros (the sign survives), an irrational (all 53 bits), the
 // far magnitudes, the min subnormal, and the negative operand's
