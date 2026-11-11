@@ -290,6 +290,9 @@ fn rc_op_names(o: IrOp, r: u32) -> bool {
     IrOp.WalkStampReg(v, idx) => {
       return rc_val_names(v, r);
     },
+    IrOp.FSqrt(v) => {
+      return rc_val_names(v, r);
+    },
   }
 }
 // THE ANCHOR-OWNERSHIP LAW: the window's pin is r's OWN +1 — a

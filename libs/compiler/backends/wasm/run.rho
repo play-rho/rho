@@ -50,6 +50,7 @@ use run_host.trap;
 use run_host.panic_line;
 use run_host.push_f64;
 use run_host.push_f32;
+use run_host.f64_root;
 use run_host.mem_size;
 use run_host.m32;
 use run_host.call_import;
@@ -1463,6 +1464,10 @@ fn step(mut x: Exe) -> i32 {
       let b = pop(mut x);
       let a = pop(mut x);
       push_f64(mut x, f64_of_bits(a) / f64_of_bits(b));
+      return 0;
+    },
+    WOp.F64Sqrt => {
+      push_f64(mut x, f64_root(f64_of_bits(pop(mut x))));
       return 0;
     },
     WOp.I32WrapI64 => {

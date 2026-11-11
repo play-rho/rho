@@ -379,6 +379,11 @@ pub enum IrOp {
   // WalkStamp (the table id = 1 + the final struct-walker count +
   // idx; the sentinel kind Shared[bool] owns the seat)
   WalkStampReg(Val, u32),
+  // the f64 root (the f64_sqrt builtin): one f64 operand, the
+  // IEEE-754 correctly rounded value back. A unary op of its own
+  // — no BinKind pair exists for it — materialized by the wasm
+  // backend as f64.sqrt (0x9F)
+  FSqrt(Val),
 }
 // the op SHAPE for refusal diagnostics (N1.1f cut 6: the isel
 // fallbacks refused namelessly — "op not in the integer slice"
@@ -486,6 +491,9 @@ pub fn ir_op_kind_name(ob: OpRef) -> string {
     },
     IrOp.WalkStampReg(_, _) => {
       return "WalkStampReg";
+    },
+    IrOp.FSqrt(_) => {
+      return "FSqrt";
     },
   }
 }

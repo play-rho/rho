@@ -411,6 +411,10 @@ pub fn ser_op(mut b: Vec[u8], o: IrOp) {
       ser_val(mut b, a2);
       ser_val(mut b, b2);
     },
+    IrOp.FSqrt(v) => {
+      ser_u8(mut b, 33);
+      ser_val(mut b, v);
+    },
   }
 }
 pub fn ser_term(mut b: Vec[u8], t: Term) {
@@ -922,6 +926,10 @@ pub fn rd_op_into(mut r: RdRec, mut ins: Inst) -> string {
     let x = rd_val(mut r);
     let y = rd_val(mut r);
     ins.op = IrOp.SimdV128Store(x, y);
+    return "";
+  }
+  if t == 33 {
+    ins.op = IrOp.FSqrt(rd_val(mut r));
     return "";
   }
   return "irser: bad op tag";

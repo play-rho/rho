@@ -103,6 +103,113 @@ pub fn push_f64(mut x: Exe, d: f64) {
 pub fn push_f32(mut x: Exe, d: f64) {
   push(mut x, wasm.f32_bits(d as f32) as u64);
 }
+// ---- the f64 root (WOp.F64Sqrt) ------------------------------------------------------------
+// rho has no libm, so the executor computes the root itself — and
+// the wasm instruction's contract is the IEEE-754 correctly
+// ROUNDED root, so an approximation is not enough (boot's twin
+// calls libm's sqrt; the two must agree bit for bit). The name is
+// f64_root, not f64_sqrt: the latter is the language builtin's own
+// spelling and a call to it lowers to the instruction this arm is
+// interpreting.
+//
+// The walk is exact integer arithmetic. With the operand written
+// m * 2^e (e even), an even scale t leaves the radicand
+// m << t 107 or 108 bits wide, so floor(sqrt) is exactly 54 bits:
+// the result's 53 plus one guard bit, and the restoring loop's
+// remainder is the sticky bit below it. Round-to-nearest-even then
+// reads the guard and the sticky — no floating point anywhere.
+struct Sq {
+  pub q: u64,
+  pub rem: u64,
+}
+fn bit_len(v: u64) -> i32 {
+  let mut n = 0;
+  let mut r = v;
+  while r != 0 {
+    n = n + 1;
+    r = r >> 1;
+  }
+  return n;
+}
+// floor(sqrt(m << t)) and the remainder, over 54 bit pairs: bit k
+// of the radicand is bit (k - t) of m, zero below t
+fn isqrt_shift(m: u64, t: i32) -> Sq {
+  let mut rem: u64 = 0;
+  let mut q: u64 = 0;
+  let mut j: i32 = 53;
+  while j >= 0 {
+    let hi_h = 2 * j + 1;
+    let lo_h = 2 * j;
+    let mut hi: u64 = 0;
+    let mut lo: u64 = 0;
+    if hi_h >= t {
+      hi = m >> (hi_h - t) as u64 & 1;
+    }
+    if lo_h >= t {
+      lo = m >> (lo_h - t) as u64 & 1;
+    }
+    rem = rem << 2 | hi << 1 | lo;
+    let trial = q << 2 | 1;
+    if rem >= trial {
+      rem = rem - trial;
+      q = q << 1 | 1;
+    } else {
+      q = q << 1;
+    }
+    j = j - 1;
+  }
+  return Sq { q, rem };
+}
+pub fn f64_root(d: f64) -> f64 {
+  let bits = wasm.f64_bits(d);
+  if d != d {
+    return 0.0 / 0.0;
+  }
+  let be = bits >> 52 & 2047;
+  let frac = bits & 4503599627370495;
+  // a negative operand (both zeros aside) is the defined NaN
+  if bits >> 63 == 1 && (be != 0 || frac != 0) {
+    return 0.0 / 0.0;
+  }
+  // +inf; both zeros keep their own sign
+  if be == 2047 || be == 0 && frac == 0 {
+    return d;
+  }
+  let mut m = frac;
+  let mut e: i32 = -1074;
+  if be != 0 {
+    m = m | 4503599627370496;
+    e = be as i32 - 1075;
+  }
+  // an odd exponent doubles the significand and pays itself back:
+  // sqrt(m * 2^e) = sqrt(2m * 2^(e-1)) with both halves exact
+  if e % 2 != 0 {
+    m = m * 2;
+    e = e - 1;
+  }
+  let nb = bit_len(m);
+  // the scale keeps the radicand in [2^106, 2^108): 54-bit root
+  let t = if nb % 2 == 1 {
+    107 - nb
+  } else {
+    108 - nb
+  };
+  let sr = isqrt_shift(m, t);
+  let mut r = sr.q >> 1;
+  if (sr.q & 1) == 1 && (sr.rem != 0 || (r & 1) == 1) {
+    r = r + 1;
+  }
+  // the leading bit of r sits at e/2 - t/2 + 1, i.e. the value is
+  // (r / 2^52) * 2^k with k that exponent plus 52
+  let mut bias = e / 2 - t / 2 + 1076;
+  if r == 9007199254740992 {
+    // the round carried to 2^53 (one past the 53-bit significand):
+    // halve back into range and step the exponent up
+    r = r >> 1;
+    bias = bias + 1;
+  }
+  return wasm.f64_from_bits(bias as u64 << 52 | r - 4503599627370496);
+}
 pub fn mem_size(x: Exe) -> i32 {
   return x.mem_pages * PAGE;
 }

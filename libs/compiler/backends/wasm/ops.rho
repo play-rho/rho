@@ -151,6 +151,10 @@ pub enum WOp {
   //   10/11 i32/i64 atomic load   17/18 atomic store
   //   1E/1F rmw.add  25/26 rmw.sub  48/49 rmw.cmpxchg
   Atomic,
+  // the f64 unary band (boot's OP_F64_SQRT): 0x9F, the spec's
+  // seat just ahead of the 0xA0.. binary ops — appended here like
+  // every late addition so an older serialized op keeps its index
+  F64Sqrt,
 }
 // the spec bytes of one opcode: prefix 0 = single byte, 0xFC the
 // sat-trunc family (their codes ride a uleb that stays one byte)
@@ -486,6 +490,9 @@ pub fn op_bytes(op: WOp) -> OpBytes {
     },
     WOp.F64Div => {
       return ob(0, 163);
+    },
+    WOp.F64Sqrt => {
+      return ob(0, 159);
     },
     WOp.I32WrapI64 => {
       return ob(0, 167);
@@ -957,6 +964,9 @@ pub fn op_from_bytes(prefix: u8, code: u8) -> WOp {
   }
   if code == 163 {
     return WOp.F64Div;
+  }
+  if code == 159 {
+    return WOp.F64Sqrt;
   }
   if code == 167 {
     return WOp.I32WrapI64;

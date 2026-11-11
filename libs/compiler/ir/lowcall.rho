@@ -1047,6 +1047,15 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
     lw.err = "lowering: len takes a string or a slice here";
     return Val.I64(0);
   }
+  if name == "f64_sqrt" && e.args.len() == 1 {
+    // f64_sqrt(x): the checker already fixed the operand and the
+    // result at f64 — one unary IR op, the backend's f64.sqrt
+    let v = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(Ty.F64));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    return Val.Reg(lw.f.emit(lw.cur, IrTy.F64, IrOp.FSqrt(v)));
+  }
   // W.0.2.3h h4 (§27-6): the spawn anchors — thread_spawn's tail is
   // the FIXED, allocator-free wasi handshake (64 [fnidx, box] slots
   // in the state region 7168..8192, claimed by rmw.add, the closure

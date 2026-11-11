@@ -149,6 +149,9 @@ fn op_text(ob: OpRef) -> string {
     IrOp.WalkStampReg(b2, id2) => {
       return "walk_stamp_id " + render_val(b2) + " #" + format("{}", id2 as i64);
     },
+    IrOp.FSqrt(v) => {
+      return "f64_sqrt " + render_val(v);
+    },
     IrOp.MemSize => {
       return "mem_size";
     },

@@ -214,6 +214,10 @@ pub fn subst_op(mut ob: OpRef, sub: Vec[Option[Val]], cast_imm: bool) {
       ob.op = IrOp.Release(subst_val(v, sub));
       return;
     },
+    IrOp.FSqrt(v) => {
+      ob.op = IrOp.FSqrt(subst_val(v, sub));
+      return;
+    },
     _ => {
       return;
     },
@@ -303,6 +307,12 @@ pub fn op_uses(ob: OpRef, r: u32) -> bool {
       return val_uses(v, r);
     },
     IrOp.Not(v) => {
+      return val_uses(v, r);
+    },
+    // the f64 root reads its operand (an all-const argument's def
+    // is a Const the DCE would otherwise eat — the same law the
+    // atomic rows below spell out)
+    IrOp.FSqrt(v) => {
       return val_uses(v, r);
     },
     IrOp.Call(name, args) => {

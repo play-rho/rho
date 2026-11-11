@@ -210,6 +210,24 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
           Option.None => {},
         }
       }
+      // the builtin f64_sqrt(x): the hardware root — one f64
+      // operand, an f64 result, no unsafe window (boot's ck_call
+      // twin; the bench and the tests are standalone programs)
+      if c.segs.len() == 1 && name == "f64_sqrt" {
+        if e.args.len() != 1 {
+          bail(mut ck, "f64_sqrt takes exactly one f64 operand");
+          return Ty.Err;
+        }
+        let at = wc.expr_ty_w(mut ck, e.args.get(0).get(), Option.Some(Ty.F64));
+        if ty_is_err(at) {
+          return Ty.Err;
+        }
+        if !same(at, Ty.F64) {
+          bail(mut ck, "f64_sqrt applies to an f64, got '" + render(at) + "'");
+          return Ty.Err;
+        }
+        return Ty.F64;
+      }
       // the builtin len(): one slice or string operand
       if c.segs.len() == 1 && name == "len" && e.args.len() == 1 {
         let at = wc.expr_ty_w(mut ck, e.args.get(0).get(), Option.None);

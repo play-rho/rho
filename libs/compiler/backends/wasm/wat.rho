@@ -416,6 +416,9 @@ fn op_name(op: WOp, imm: u64) -> string {
     WOp.F64Div => {
       return "f64.div";
     },
+    WOp.F64Sqrt => {
+      return "f64.sqrt";
+    },
     WOp.F32ConvertSI32 => {
       return "f32.convert_i32_s";
     },

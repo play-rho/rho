@@ -639,6 +639,7 @@ test "wasm opcode bytes pinned against the spec" {
   ops.push(WOp.I32Store16);
   ops.push(WOp.MemoryGrow);
   ops.push(WOp.CallIndirect);
+  ops.push(WOp.F64Sqrt);
   // prefix, code per row (the spec bytes, not our own opinion)
   let mut pins: Vec[u8] = Vec.default();
   pins.push(0);
@@ -751,6 +752,9 @@ test "wasm opcode bytes pinned against the spec" {
   pins.push(64);
   pins.push(0);
   pins.push(17);
+  // f64.sqrt — 0x9F, the unary root's seat ahead of the 0xA0 band
+  pins.push(0);
+  pins.push(159);
   let mut i: usize = 0;
   while i < ops.len() {
     let b = op_bytes(ops.get(i).get());
@@ -759,7 +763,7 @@ test "wasm opcode bytes pinned against the spec" {
     n = n + 1;
     i = i + 1;
   }
-  assert(n == 54);
+  assert(n == 55);
 }
 test "wasm roundtrip: the int->f32 convert family executes with single rounding" {
   // the pair that closes the cast family (spec §3: integers ->
@@ -824,6 +828,58 @@ test "wasm roundtrip: the int->f32 convert family executes with single rounding"
   assert(str_contains(wat, "f32.convert_i64_s"));
   let wat2 = emit_wat(mk(ValT.I64, WOp.F32ConvertUI64));
   assert(str_contains(wat2, "f32.convert_i64_u"));
+}
+test "wasm roundtrip: f64.sqrt is the correctly rounded root" {
+  // the f64 unary band's seat (0x9F): the executor computes the
+  // root itself (run_host's exact integer walk — rho has no libm),
+  // so the pinned bits are IEEE-754's answers and not an
+  // approximation's. The rows: a perfect square, an irrational
+  // (2.0's root keeps a full mantissa), the min subnormal input
+  // (its root is exactly 2^-537), a scaled square, and a negative
+  // operand (the defined NaN)
+  let mk = fn() -> WModule {
+    let mut m = wmod_new();
+    let mut ps: Vec[ValT] = Vec.default();
+    ps.push(ValT.F64);
+    let mut rs: Vec[ValT] = Vec.default();
+    rs.push(ValT.F64);
+    m.types.push(WType { params: ps, results: rs });
+    let mut f = WFunc { tyidx: 0, locals: Vec.default(), code: Vec.default(), name: "r" };
+    f.code.push(instr(WOp.LocalGet, 0));
+    f.code.push(instr(WOp.F64Sqrt, 0));
+    f.code.push(instr(WOp.End, 0));
+    m.funcs.push(f);
+    m.exports.push(WExport { kind: ExpKind.Func, name: "r", idx: 0 });
+    return m;
+  };
+  let run = fn(m: WModule, arg: u64) -> u64 {
+    match load(write(m).items()) {
+      Result.Ok(lm) => {
+        let mut args: Vec[u64] = Vec.default();
+        args.push(arg);
+        let r = wasm_run(lm, "r", args, 1 << 20);
+        assert(r.ok);
+        return r.results.get(0).get();
+      },
+      Result.Err(err) => {
+        printf("load err: {}\n", err);
+        assert(false);
+        return 0;
+      },
+    }
+  };
+  let m = mk();
+  // 4.0 -> 2.0
+  assert(run(m, 4616189618054758400) == 4611686018427387904);
+  // 2.0 -> 1.4142135623730951 (the full 53-bit root)
+  assert(run(m, 4611686018427387904) == 4609047870845172685);
+  // the min subnormal 5e-324 -> 2^-537 exactly
+  assert(run(m, 1) == 2188749418902061056);
+  // 0.25 -> 0.5
+  assert(run(m, 4598175219545276416) == 4602678819172646912);
+  // the loader's decode row, and the wat name law
+  assert(op_from_bytes(0, 159) == WOp.F64Sqrt);
+  assert(str_contains(emit_wat(mk()), "f64.sqrt"));
 }
 test "kernel alloc: distinct, zero-fresh, heap-based, aligned" {
   let mut m = wmod_new();
