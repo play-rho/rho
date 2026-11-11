@@ -19,8 +19,31 @@
 // out: res=4 10 20 30 post=40 len=4
 // out: res-shrink=4 res-zero=0
 // out: collect true true 129
+// out: ladder true 12290
+// out: res-noop 4 6 10
+// out: managed true 130
+// out: built 200 200 ok
 use std.collections.Vec;
 use std.collections.Map;
+// the managed-element table's cell: a row with a managed field,
+// so the growth copy's aggregate arm carries a string inside the
+// row (not just a bare reference cell)
+struct Row {
+  id: i32,
+  tag: string,
+}
+// the source that DIES: the frame that grew this vector is gone
+// when the reader touches it, so a leaked retain (or a double
+// own) shows up at the read, not at the push
+fn grown_strings(n: i32) -> Vec[string] {
+  let mut out: Vec[string] = Vec.default();
+  let mut i: i32 = 0;
+  while i < n {
+    out.push(format("s{}", i));
+    i = i + 1;
+  }
+  return out;
+}
 fn main() -> i32 {
   let mut v: Vec[i32] = Vec.default();
   v.push(10);
@@ -197,5 +220,96 @@ fn main() -> i32 {
     ei2 = ei2 + 1;
   }
   printf("collect {} {} {}\n", collect_ok, each_ok, live);
+  // THE next_cap LADDER: the growth copy crosses all three arms of
+  // the law (0->4, the doubling to 8192, then +half), and every
+  // crossing keeps element i == i * 3 — a copy that dropped,
+  // duplicated or shifted a cell fails the read-back while the
+  // length still looks right
+  let mut lad: Vec[i32] = Vec.default();
+  let mut li: i32 = 0;
+  while li < 12290 {
+    lad.push(li * 3);
+    li = li + 1;
+  }
+  let mut lad_ok = lad.len() == 12290;
+  let mut lj: usize = 0;
+  while lj < lad.len() {
+    if lad.get(lj).get() != lj as i32 * 3 {
+      lad_ok = false;
+    }
+    lj = lj + 1;
+  }
+  printf("ladder {} {}\n", lad_ok, lad.len() as i32);
+  // reserve_exact is a no-op at or below the seat it already has:
+  // at want == n (below capacity) and at want == capacity the live
+  // cells and the seat both survive, so the following push rides
+  // the original block
+  let mut rx: Vec[i32] = Vec.with_capacity(6, 0);
+  let mut xi: i32 = 0;
+  while xi < 3 {
+    rx.push(xi + 1);
+    xi = xi + 1;
+  }
+  rx.reserve_exact(3, 0);
+  rx.reserve_exact(6, 0);
+  let mut xsum: i32 = 0;
+  let mut xj: usize = 0;
+  while xj < rx.len() {
+    xsum = xsum + rx.get(xj).get();
+    xj = xj + 1;
+  }
+  rx.push(10);
+  printf("res-noop {} {} {}\n", rx.len() as i32, xsum, rx.get(3).get());
+  // THE MANAGED-ELEMENT GROWTH TABLE: each cell of a fresh block
+  // owns its own +1, so a grown copy reads back after the SOURCE
+  // is released entirely — a missing retain reads a freed string,
+  // a double own frees one the copy still holds (the S1.3
+  // copy-aliasing hole's twin)
+  let mut msrc: Vec[string] = Vec.default();
+  let mut mi: i32 = 0;
+  while mi < 130 {
+    msrc.push(format("cell{}", mi));
+    mi = mi + 1;
+  }
+  let mut mcopy: Vec[string] = Vec.default();
+  let mut mj: usize = 0;
+  while mj < msrc.len() {
+    mcopy.push(msrc.get(mj).get());
+    mj = mj + 1;
+  }
+  msrc.clear();
+  let mut mcopy_ok = mcopy.len() == 130;
+  let mut mk: usize = 0;
+  while mk < mcopy.len() {
+    if mcopy.get(mk).get() != format("cell{}", mk as i32) {
+      mcopy_ok = false;
+    }
+    mk = mk + 1;
+  }
+  printf("managed {} {}\n", mcopy_ok, mcopy.len());
+  // the same table one row down: an aggregate cell carries a
+  // managed field through the growth copy's row walker, and the
+  // builder's frame is gone by the read
+  let built = grown_strings(200);
+  let mut rows: Vec[Row] = Vec.default();
+  let mut ri: i32 = 0;
+  while ri < 200 {
+    rows.push(Row { id: ri, tag: built.get(ri as usize).get() });
+    ri = ri + 1;
+  }
+  let mut rows_ok = rows.len() == 200;
+  let mut rj: usize = 0;
+  while rj < rows.len() {
+    let row = rows.get(rj).get();
+    if row.id != rj as i32 || row.tag != format("s{}", rj as i32) {
+      rows_ok = false;
+    }
+    rj = rj + 1;
+  }
+  printf("built {} {} {}\n", built.len(), rows.len(), if rows_ok {
+    "ok"
+  } else {
+    "bad"
+  });
   return 0;
 }
