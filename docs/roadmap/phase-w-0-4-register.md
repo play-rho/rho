@@ -650,6 +650,29 @@ hold.
       constraint table). Acceptance: a heterogeneous-container
       fixture; the T1 white-box row re-pinned with the dyn lane;
       both compilers. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      [THE EMIT CUT'S DESIGN NOTE (registered 2026-11-12, the
+      next flight's map — a check-side DESUGAR, zero emit
+      changes): at each coercion site the check mints (or reuses)
+      two compiler structs per (trait, target) — VT{trait,target}
+      with one fn-typed field per trait method in decl order
+      (each holding &impl_method, a capture-free fn value), and
+      PAIR{trait} { vt: VT, obj: T } — and REWRITES the let's
+      initializer to PAIR{ vt: VT{...}, obj: init }; the dyn
+      method call d.m(args) desugars to the fn-value call
+      let f = d.vt.m; f(d.obj, args). The desugar makes the
+      dispatch an ordinary indirect call and the death an
+      ordinary two-field walker (a capture-free fn value's box is
+      0 — release(0) is the no-op), so EMIT needs NOTHING — the
+      refusals retire where the desugar lands. OPEN QUESTIONS
+      the flight must settle docs-first: the local row's type
+      after the desugar (the seam law says the CHECKED
+      annotation — but the desugared reads want the MINTED
+      concrete pair; the answer probably seats the local at the
+      minted pair while ty_ann keeps the dyn spelling, with
+      typarity's dump reading unchanged), the heterogeneous
+      Vec[dyn Draw] (its element stores ride the minted pair as
+      an ordinary ref — row width 1), the T1 white-box row, and
+      the parity legs over the new forms.]
       [THE COERCION SLICE + THE SEAM LANDED 2026-11-12 (session
       151, same day): the check cut's body side is WHOLE — the
       annotation-driven pair coercion at the let sites (a concrete
