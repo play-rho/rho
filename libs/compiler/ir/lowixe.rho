@@ -33,6 +33,7 @@ use lower_state.lookup_bind;
 use lower_state.rebind;
 use lower_state.materialize;
 use lower_state.lanes00;
+use lowhelp.low_path_borrow;
 use lower_tymap.row_lanes_of;
 use lower_tymap.elay_of_ty_w;
 use lower_tymap.ir_ty;
@@ -216,7 +217,21 @@ pub fn low_index_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
       return;
     },
   };
-  let b = wc.low_expr_w(mut lw, lhs.lhs.get(), Option.Some(st));
+  let mut borrowed = false;
+  let mut bv = Val.I64(0);
+  if lhs.lhs.get().kind == NodeKind.Path {
+    match low_path_borrow(mut lw, lhs.lhs.get()) {
+      Option.Some(pv) => {
+        bv = pv;
+        borrowed = true;
+      },
+      Option.None => {},
+    }
+  }
+  if !borrowed {
+    bv = wc.low_expr_w(mut lw, lhs.lhs.get(), Option.Some(st));
+  }
+  let b = bv;
   if lw.err != "" || lw.dead {
     return;
   }
@@ -273,7 +288,9 @@ pub fn low_index_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
     // the receiver's borrow +1 dies here too (the tail's own law —
     // the early arm used to skip it, pinning the block's rc one
     // high: the stamped walker never fired at the binding's death)
-    let _rrt = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(base)));
+    if !borrowed {
+      let _rrt = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(base)));
+    }
     return;
   }
   match el_lanes {
@@ -355,7 +372,9 @@ pub fn low_index_store[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
       }
     },
   }
-  let _rr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(base)));
+  if !borrowed {
+    let _rr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(base)));
+  }
 }
 // ---- impl-trait dispatch at operator sites (H1.20 slice 5c) ------------------------------
 // a == b through impl Eq (boot: a.eq(b); != negates). The
@@ -464,7 +483,25 @@ pub fn low_index[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
     },
     _ => {},
   }
-  let b = wc.low_expr_w(mut lw, e.lhs.get(), Option.Some(st));
+  // the receiver: a plain local buffer binding is BORROWED (its two
+  // lanes copy without the sretain — the index drops the copy in the
+  // same expression, so the +1/-1 pair is pure overhead); everything
+  // else keeps the retained read
+  let mut borrowed = false;
+  let mut bv = Val.I64(0);
+  if e.lhs.get().kind == NodeKind.Path {
+    match low_path_borrow(mut lw, e.lhs.get()) {
+      Option.Some(pv) => {
+        bv = pv;
+        borrowed = true;
+      },
+      Option.None => {},
+    }
+  }
+  if !borrowed {
+    bv = wc.low_expr_w(mut lw, e.lhs.get(), Option.Some(st));
+  }
+  let b = bv;
   if lw.err != "" || lw.dead {
     return Val.I64(0);
   }
@@ -632,8 +669,10 @@ pub fn low_index[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: 
       },
     }
   }
-  // the receiver's +1 dies here (the read borrowed it)
-  let _rr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(base)));
+  // the receiver's +1 dies here (a borrowed pair carried none)
+  if !borrowed {
+    let _rr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(base)));
+  }
   return out;
 }
 // match lowering: the scrutinee parks as a row; each arm tests

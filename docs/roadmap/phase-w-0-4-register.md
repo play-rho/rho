@@ -968,6 +968,21 @@ hold.
       wasm-opt (binaryen) `-O` stage — version and flags fixed,
       the output is as deterministic as the pipeline it joins
       (plan §0.1's A4 class); the flag rides F5's CLI contract.
+      THE SLICE-INDEX BORROW (landed 2026-11-11, both compilers):
+      every `xs[i]` used to copy its receiver — an sretain on the
+      pair, an srelease after the load — because park_pair treats
+      the receiver as a value expression. A slice/string's (ptr,
+      len) is a VALUE in the binding's slots: no expression inside
+      an index can reassign the binding (assignment is a
+      statement) and a callee only ever receives its own copy, so
+      a plain local receiver is now BORROWED (the slots read in
+      place, both calls gone) and everything else keeps the copy.
+      boot's borrow_pair (emit_str.c, the read and both store
+      paths) and the self twin (lowhelp.low_path_borrow +
+      lowixe's read/store receivers). MEASURED: the n-body bench
+      673→175ms (3.8x), textparse 126→104ms, a_sum 11.8→8.1ms,
+      the n-body inner loop fixture 312→26ms; an RC pair costs
+      ~1.2ns and that loop ran ~272 of them per outer step.
       THE INTEGRAL FAST PATH (landed 2026-11-11, the bars'
       first measured lever): the float text core's exact-17
       expansion is only needed when the value's decimal tail is

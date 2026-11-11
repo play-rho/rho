@@ -320,6 +320,34 @@ static u32 park_pair(Em *em, Node *recv) {
     return b;
 }
 
+// THE BORROWED PAIR (the slice-index RC elision): a plain
+// local/param binding of buffer type needs no copy. A slice or
+// string's (ptr, len) is a VALUE living in the binding's two slots —
+// no expression inside an index can reassign the binding (assignment
+// is a statement), and a callee only ever receives its own copy of
+// the pair — so those slots cannot move or die while the element is
+// addressed. park_pair's sretain and the tail's srelease ARE the
+// copy's own +1/-1; borrowing drops both, which is one pair of
+// kernel calls per element access (measured: ~1.2ns a pair, and the
+// n-body inner loop executes ~272 of them per outer step).
+// NO_SLOT when the receiver is anything else — a temporary, a field,
+// a call result, a closure's box — where the pair is not ours to
+// leave unmanaged.
+#define NO_SLOT 0xFFFFFFFFu
+static u32 borrow_pair(Em *em, Node *recv) {
+    if (!recv || recv->kind != ND_PATH || ALEN(recv->u.path.segs) != 1)
+        return NO_SLOT;
+    Sem *s = sem_of(recv);
+    if (!s || !s->local || !s->loc || !s->ty || !ty_is_buf(s->ty))
+        return NO_SLOT;
+    {
+        u32 cap_off, cap_idx;
+        if (emit_capture_info(em, s->loc, &cap_off, &cap_idx))
+            return NO_SLOT;   // a closure's box holds the pair
+    }
+    return slot_of(em, s->loc);
+}
+
 // idx < len or the bounds panic
 static void emit_bounds_check(Em *em, u32 len_slot, u32 idx_slot) {
     e(em, OP_LOCAL_GET, idx_slot);
@@ -421,7 +449,9 @@ void emit_index(Em *em, Node *n) {
         emit_array_ix(em, n);
         return;
     }
-    u32 b = park_pair(em, n->u.index.recv);
+    u32 b = borrow_pair(em, n->u.index.recv);
+    bool borrowed = b != NO_SLOT;
+    if (!borrowed) b = park_pair(em, n->u.index.recv);
     u32 i = emit_idx_slot(em, n->u.index.idx, b + 1, !n->no_bcheck);
     Ty *el = st->kind == TY_STRING ? NULL : st->u.elem;
     if (!el) {
@@ -532,7 +562,7 @@ void emit_index(Em *em, Node *n) {
         e(em, elem_load(el), 0);
         emit_narrow_wrap(em, el);
     }
-    emit_value_release(em, st, b);
+    if (!borrowed) emit_value_release(em, st, b);
 }
 
 
@@ -1242,7 +1272,9 @@ void emit_index_store(Em *em, Node *lhs, Node *rhs) {
     bool st_enum = (el->kind == TY_APP && enum_decl_of(em, el))
                 || el->kind == TY_TUPLE    // W.0.2.3b: the row element
                 || el->kind == TY_ARRAY;    // W.0.2.3c: the array cell
-    u32 b = park_pair(em, lhs->u.index.recv);
+    u32 b = borrow_pair(em, lhs->u.index.recv);
+    bool borrowed = b != NO_SLOT;
+    if (!borrowed) b = park_pair(em, lhs->u.index.recv);
     u32 i = emit_idx_slot(em, lhs->u.index.idx, b + 1, true);
     emit_expr(em, rhs);
     u32 v = new_slots_for(em, el);
@@ -1282,7 +1314,7 @@ void emit_index_store(Em *em, Node *lhs, Node *rhs) {
             }
             bo += (u32)emit_lane_bytes(ls[j]);
         }
-        emit_value_release(em, st, b);
+        if (!borrowed) emit_value_release(em, st, b);
         return;
     }
     if (ty_is_rc(em, el)) {
@@ -1295,7 +1327,7 @@ void emit_index_store(Em *em, Node *lhs, Node *rhs) {
     emit_elem_addr(em, b, i, elem_width(em, el));
     e(em, OP_LOCAL_GET, v);
     e(em, elem_store(el), 0);
-    emit_value_release(em, st, b);
+    if (!borrowed) emit_value_release(em, st, b);
 }
 
 // the plain-assign flow: the value already sits on the stack
@@ -1343,7 +1375,9 @@ void emit_index_store_target(Em *em, Node *lhs) {
                 || el->kind == TY_ARRAY;    // W.0.2.3c: the array cell
     u32 v = new_slots_for(em, el);
     emit_store_local(em, v, el);
-    u32 b = park_pair(em, lhs->u.index.recv);
+    u32 b = borrow_pair(em, lhs->u.index.recv);
+    bool borrowed = b != NO_SLOT;
+    if (!borrowed) b = park_pair(em, lhs->u.index.recv);
     // W.R5 cut 6: a checker-proved constant window stores without
     // the check (the load path's own law)
     u32 i = emit_idx_slot(em, lhs->u.index.idx, b + 1, !lhs->no_bcheck);
@@ -1382,7 +1416,7 @@ void emit_index_store_target(Em *em, Node *lhs) {
             }
             bo += (u32)emit_lane_bytes(ls[j]);
         }
-        emit_value_release(em, st, b);
+        if (!borrowed) emit_value_release(em, st, b);
         return;
     }
     if (ty_is_rc(em, el)) {
@@ -1430,13 +1464,13 @@ void emit_index_store_target(Em *em, Node *lhs) {
             }
             bo += (u32)emit_lane_bytes(ls[j]);
         }
-        emit_value_release(em, st, b);
+        if (!borrowed) emit_value_release(em, st, b);
         return;
     }
     emit_elem_addr(em, b, i, elem_width(em, el));
     e(em, OP_LOCAL_GET, v);
     e(em, elem_store(el), 0);
-    emit_value_release(em, st, b);
+    if (!borrowed) emit_value_release(em, st, b);
 }
 
 // ---- the format walk (F1.5) ---------------------------------------------------------

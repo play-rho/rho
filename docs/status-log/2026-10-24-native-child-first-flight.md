@@ -1246,3 +1246,46 @@ algorithm — LLVM turns its 24-step Newton-Raphson into the hardware
 sqrt (1, 6, and 24 iterations all time at ~25ms), so only an f64
 intrinsic makes that row honest; (5) the self backend maps every IR
 vreg to its own wasm local and never reuses slots.
+
+### Session 149, cut 3 — the slice-index borrow: 272 RC pairs per n-body step, gone (2026-11-11)
+
+The "lazy" survey's first item, measured and landed on both compilers.
+Every `xs[i]` in rho copied its RECEIVER: park_pair emitted the slice
+as a value expression (local.get ptr / call $sretain / local.get len),
+the element load followed, and the tail released the copy. Two real
+kernel calls per element access — visible in the WAT, and the n-body
+inner loop executes ~272 of them per outer step.
+
+THE LAW: a slice or string's (ptr, len) is a VALUE living in the
+binding's two slots. Nothing inside an index expression can reassign
+the binding (assignment is a statement, not an expression), and a
+callee only ever receives its own copy of the pair — so a plain
+local/param receiver can be read in place. The copy's own +1/-1 (the
+sretain and the srelease) are pure overhead and both go.
+
+THE CUT, both compilers: boot's borrow_pair (emit_str.c) answers the
+pair's slot base for a single-segment local buffer binding (a closure
+box and every temporary/field/call receiver keep the copy), wired into
+the read path and both store paths (the plain-assign flow parks the
+value BEFORE the pair, so it borrows too, not after). The self twin is
+lowhelp.low_path_borrow (SlotGet/SlotSet of the binding's two lanes,
+no Retain) called by lowixe's read and store receivers, with the tail
+Release skipped when the pair was borrowed. The module that hosts it
+moved once: lowval → lowhelp, because lowixe's use of lowval would
+have closed a module cycle (the cycle refused by name at the first
+build).
+
+MEASURED (boot, `-O`, median 15): n-body 673 → 175ms (3.8x; 27x
+rust-wasm's sqrt twin before, 7.1x after), textparse 126 → 104ms,
+a_sum 11.8 → 8.1ms, the n-body inner-loop fixture 312 → 26ms. The
+self road lands the same law: a_sum 39.8 → 31.5ms, its n-body
+fixture 584 → 250ms.
+
+Witnesses: suite 608/608, selftest 2325/0 (the boot canary refreshed
+in this commit — seed.rho indexes slices, the artifact loses exactly
+the six call sites, 17475 → 17433 bytes), diffself 59/59 (boot vs
+self stdout+exit), battery_wasm 15/15, battery_wasm_v2 12/12,
+kernel_battery 2/2, battery_ckcache 18/18, battery_front 56/56, the
+self canary rebuilt byte-identically and wasm-validate clean (pin
+refreshed here), fmt fixpoint on both compilers for every touched rho
+file, INC_VTAG re-keyed (2139586207894269289, 192 files).

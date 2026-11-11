@@ -28,6 +28,8 @@ use parse.Node;
 use parse.NodeKind;
 use std.collections.Vec;
 use lower_state.Lower;
+use lower_state.lookup_bind;
+use lower_state.lanes00;
 use lower_tymap.row_lanes_of;
 use lower_tymap.elay_of_ty;
 use lower_tymap.elay_of_ty_w;
@@ -400,4 +402,34 @@ pub fn st_name(t: Ty) -> string {
 pub fn ls_empty() -> []Ty {
   let a: []Ty = make([]Ty, 0, Ty.Err);
   return a;
+}
+// THE BORROWING PAIR (the slice-index RC elision): a plain local
+// buffer binding's two lanes copy into a fresh Buf2 WITHOUT the
+// sretain — the receiver of an index is read and dropped in the same
+// expression, so the +1/-1 pair is pure overhead (the binding's slots
+// hold the value for the whole expression: assignment is a statement,
+// a callee only ever receives its own copy of the pair). boot's
+// borrow_pair twin. Option.None when the name is not a buffer binding
+// (a temporary, a field, a call result keeps the retained read).
+pub fn low_path_borrow(mut lw: Lower, e: Node) -> Option[Val] {
+  if e.segs.len() != 1 {
+    return Option.None;
+  }
+  let name = e.segs.get(0).get();
+  match lookup_bind(lw, name) {
+    Option.Some(b) => {
+      if !is_buf_ty(b.ty) {
+        return Option.None;
+      }
+      let base = lw.f.vregs_typed(IrTy.Buf2, lanes00());
+      let p0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b.reg), 0));
+      let _w0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(base), Val.Reg(p0), 0));
+      let p1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotGet(0, Val.Reg(b.reg), 1));
+      let _w1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.SlotSet(0, Val.Reg(base), Val.Reg(p1), 1));
+      return Option.Some(Val.Reg(base));
+    },
+    Option.None => {
+      return Option.None;
+    },
+  }
 }
