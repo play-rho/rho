@@ -1,0 +1,86 @@
+// spec: type-system §19.3 — the f64_sqrt builtin: the wasm
+// f64.sqrt instruction (0x9F) as a plain language call (one f64
+// operand, the IEEE-754 CORRECTLY ROUNDED root back, no unsafe
+// window and no import — a standalone program calls it bare).
+// The rows below are the instruction's contract: perfect squares,
+// both zeros (the sign survives), an irrational (all 53 bits), the
+// far magnitudes, the min subnormal, and the negative operand's
+// defined NaN. The final block is the n-body bench's own ten
+// starting d2 values, which is the arithmetic the builtin retires
+// from that bench's Newton-Raphson loop.
+// exit: 0
+// out: squares: 0.000000 1.000000 2.000000 3.000000 4.000000
+// out: fractions: 0.500000 0.250000 1.500000
+// out: sqrt(2) = 1.41421356237309515
+// out: zero signs: true true
+// out: inf: inf
+// out: neg is nan: true
+// out: nan in: true
+fn main() -> i32 {
+  printf("squares: {:.6} {:.6} {:.6} {:.6} {:.6}\n", f64_sqrt(0.0), f64_sqrt(1.0), f64_sqrt(4.0), f64_sqrt(9.0), f64_sqrt(16.0));
+  printf("fractions: {:.6} {:.6} {:.6}\n", f64_sqrt(0.25), f64_sqrt(0.0625), f64_sqrt(2.25));
+  printf("sqrt(2) = {:.17}\n", f64_sqrt(2.0));
+  // both zeros keep their sign: the reciprocal is the witness (a
+  // -0.0 returns -inf, a +0.0 +inf)
+  let pos = 1.0 / f64_sqrt(0.0);
+  let neg = 1.0 / f64_sqrt(-0.0);
+  printf("zero signs: {} {}\n", pos > 0.0, neg < 0.0);
+  printf("inf: {}\n", f64_sqrt(1.0 / 0.0));
+  // a negative operand is the defined NaN, and a NaN operand stays
+  // one (x != x is the only test a NaN passes)
+  let bad = f64_sqrt(-1.0);
+  printf("neg is nan: {}\n", bad != bad);
+  let quiet = f64_sqrt(0.0 / 0.0);
+  printf("nan in: {}\n", quiet != quiet);
+  // the far magnitudes: 1e300's root rounds to exactly 1e150, and
+  // the min subnormal's to 2^-537 (a normal, far above underflow)
+  assert(f64_sqrt(1e300) == 1e150);
+  assert(f64_sqrt(5e-324) == 2.2227587494850775e-162);
+  // the n-body bench's starting d2 values (its own arithmetic, the
+  // same order of operations: dx*dx + dy*dy + dz*dz + 0.01) and
+  // the root the bench now feeds into its magnitude
+  let mut xs = make([]f64, 15, 0.0);
+  xs[0] = 0.0;
+  xs[1] = 0.0;
+  xs[2] = 0.0;
+  xs[3] = 4.84143144246472090e+00;
+  xs[4] = -1.16032004402742839e+00;
+  xs[5] = -1.03622044471123109e-01;
+  xs[6] = 8.34336671824457987e+00;
+  xs[7] = 4.12479856412430479e+00;
+  xs[8] = -4.03523417114321381e-01;
+  xs[9] = 1.28943695621391310e+01;
+  xs[10] = -1.51111514016986312e+01;
+  xs[11] = -2.23307578892655734e-01;
+  xs[12] = 1.53796971148509165e+01;
+  xs[13] = -2.59193146099879641e+01;
+  xs[14] = 1.79258772950371181e-01;
+  let mut want = make([]f64, 10, 0.0);
+  want[0] = 4.980616281622006;
+  want[1] = 9.316574613980874;
+  want[2] = 19.86634162005852;
+  want[3] = 30.13947721682924;
+  want[4] = 6.34791069654389;
+  want[5] = 16.108998496388192;
+  want[6] = 26.910088756002303;
+  want[7] = 19.768051894942143;
+  want[8] = 30.862733465299687;
+  want[9] = 11.097986513279052;
+  let mut k: usize = 0;
+  let mut i: usize = 0;
+  while i < 5 {
+    let mut j: usize = i + 1;
+    while j < 5 {
+      let dx = xs[i * 3] - xs[j * 3];
+      let dy = xs[i * 3 + 1] - xs[j * 3 + 1];
+      let dz = xs[i * 3 + 2] - xs[j * 3 + 2];
+      let d2 = dx * dx + dy * dy + dz * dz + 0.01;
+      assert(f64_sqrt(d2) == want[k]);
+      k = k + 1;
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  assert(k == 10);
+  return 0;
+}

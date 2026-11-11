@@ -9,7 +9,7 @@ fn advance(mut xs: []f64, mut vs: []f64, n: usize, dt: f64) {
       let dy = xs[i * 3 + 1] - xs[j * 3 + 1];
       let dz = xs[i * 3 + 2] - xs[j * 3 + 2];
       let d2 = dx * dx + dy * dy + dz * dz + 0.01;
-      let mag = dt / (d2 * sqrt_f64(d2));
+      let mag = dt / (d2 * f64_sqrt(d2));
       vs[i * 3] = vs[i * 3] - dx * mag;
       vs[i * 3 + 1] = vs[i * 3 + 1] - dy * mag;
       vs[i * 3 + 2] = vs[i * 3 + 2] - dz * mag;
@@ -26,23 +26,10 @@ fn advance(mut xs: []f64, mut vs: []f64, n: usize, dt: f64) {
     i = i + 1;
   }
 }
-// Newton-Raphson sqrt: the language has no f64 intrinsic, so this
-// bench carries 24 iterations of it while the rust and JS twins
-// call their native sqrt — the SAME arithmetic task, NOT the same
-// instruction count. The n-body ratio is read with that difference
-// in hand; closing it is the f64 sqrt intrinsic's own row.
-fn sqrt_f64(x: f64) -> f64 {
-  if x == 0.0 {
-    return 0.0;
-  }
-  let mut g = x;
-  let mut i = 0;
-  while i < 24 {
-    g = (g + x / g) * 0.5;
-    i = i + 1;
-  }
-  return g;
-}
+// The root is the hardware instruction (f64_sqrt lowers to wasm's
+// f64.sqrt): the rust and JS twins call their native sqrt, so this
+// row now runs the same arithmetic and prints their same checksum
+// — the 24-iteration Newton-Raphson this bench carried is retired.
 fn main() -> i32 {
   let mut xs = make([]f64, 15, 0.0);
   xs[0] = 0.0;
