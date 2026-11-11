@@ -1,0 +1,25 @@
+// examples/wasi-handler/number_lines.rho — the wasi handler
+// example: a stdin -> stdout filter that numbers every line
+// (read_line's buffered window + write_all; the same binary runs
+// under the interpreter, wasmtime, and the native lane)
+// build: rho build examples/wasi-handler/number_lines.rho -o number_lines.wasm
+// run:   wasmtime number_lines.wasm < input.txt
+use std.io.read_line;
+use std.io.write_all;
+fn main() -> i32 {
+  let mut n: i64 = 0;
+  let mut seen = read_line();
+  while seen != Option.None {
+    n = n + 1;
+    let line = seen.get();
+    match write_all(1, format("{}: {}\n", n, line)) {
+      Result.Ok(_) => {},
+      Result.Err(e) => {
+        printf("io error: {}\n", e);
+        return 1;
+      },
+    }
+    seen = read_line();
+  }
+  return 0;
+}

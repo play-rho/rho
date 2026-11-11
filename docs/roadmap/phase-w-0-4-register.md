@@ -993,12 +993,24 @@ hold.
       parity legs, the canaries, the ring, the gate, and the
       discipline clause (the fix lands in the commit that
       triggered it).
-- [ ] **G5 (0.4.0) — THE ONBOARDING FACE**: README rewritten
-      (the mission line, hello world, the three tables' links),
-      `examples/` (a browser wasm component over the vite
-      plugin, one native CLI tool written in rho and shipped,
-      one wasi handler), a getting-started page. Acceptance:
-      every example builds in the release cut.
+- [x] **G5 (0.4.0) — THE ONBOARDING FACE**: LANDED WHOLE
+      (2026-11-11): docs/getting-started.md (build, hello, the
+      language in one page — every snippet RUNS, verified at the
+      landing — native binaries, where-to-go); README carries
+      hello + the examples link beside the bench table and the
+      mission line; examples/ holds the three seats, each
+      verified live: the WASI handler (number_lines over
+      stdin — interpreter AND wasmtime), the native CLI tool
+      (rhowc — built through the F5 delegation lane to an
+      82KB Mach-O, codesigned, answering `3 3 17 <file>` and
+      the usage row exit 2; the exec bit is the runner's chmod,
+      the smoke's own law, said in the example's header), and
+      the browser component (counter.rho over the vite plugin —
+      the CLI artifact with `--export step` answers 41+1=42
+      under `wasmtime --invoke`; the page stubs the wasi
+      imports). Acceptance — every example builds in the
+      release cut — re-checked at G6 with the three-platform
+      dist.
 - [ ] **G6 (0.4.0) — THE RELEASE CUT**: RELEASE.md 0.4.0, dist
       regenerated on all three platforms, the plugins' embedded
       rho.wasm re-minted, and the final gate + ring + superdiff

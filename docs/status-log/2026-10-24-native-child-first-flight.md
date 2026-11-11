@@ -1105,3 +1105,16 @@ heap (the label-seat fix had grown it past the C-stack's edge),
 and the move found a use-after-free at wasm_run's exit tail
 (reads after free — healed by hoisting the reads). Selftest
 2321/0; suites green; both canaries byte-identical.
+
+### Session 148, cut 10 — G5 lands: the onboarding face, every example verified live (2026-11-11)
+
+docs/getting-started.md (build, hello, the language in one page
+— every snippet runs, verified at the landing — native binaries,
+where-to-go); README carries hello + the examples link beside
+the bench table. examples/: the WASI handler (number_lines,
+interpreter AND wasmtime), the native CLI tool (rhowc — through
+the F5 delegation lane to an 82KB Mach-O, codesigned, answering
+3 3 17 and the usage row), the browser component (counter.rho
+over the vite plugin; the --export step artifact answers 41+1=42
+under wasmtime --invoke). The register's G-wave now holds three
+landed seats beside G2/G3/G4; G6 (the release cut) remains.

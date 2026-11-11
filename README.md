@@ -57,6 +57,17 @@ calls — the elision classes' own headroom), and the deterministic
 toolchain, the sandbox lanes, and the method never depended on
 the bars.
 
+**Hello world** (the full path — build, run, wasm, native — is
+[docs/getting-started.md](docs/getting-started.md); the examples
+live in [examples/](examples/)):
+
+```rho
+fn main() -> i32 {
+  printf("hello, world\n");
+  return 0;
+}
+```
+
 **Status: 0.3.0 released; the 0.4.0 window executing.** The
 native line shipped (mac arm64 Mach-O ad-hoc codesigned; linux
 arm64/amd64 static ELF over raw syscalls; the **native ring** —

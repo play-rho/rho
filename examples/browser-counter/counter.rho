@@ -1,0 +1,16 @@
+// examples/browser-counter/counter.rho — the browser component
+// example: one exported pure step the page drives. The vite
+// plugin serves rho to the browser; the page stubs the wasi
+// imports (the module's kernel never needs them for pure work)
+// and calls the export per click.
+// build (the CLI form the plugin's byte-identity law pins):
+//   rho build counter.rho -o counter.wasm --export step
+fn step(current: i32, by: i32) -> i32 {
+  if current + by < 0 {
+    return 0;
+  }
+  return current + by;
+}
+fn main() -> i32 {
+  return 0;
+}

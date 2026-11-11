@@ -1,0 +1,36 @@
+// examples/native-tools/rhowc.rho — the native CLI tool example:
+// a wc-style counter over one file (lines, words, bytes; the
+// args seat names the path). Runs under the interpreter (`rho
+// run ... -- <file>`), wasmtime, and the native lanes
+// (`rho build --target=native-mac-arm64`).
+use std.process.args;
+use std.io.read_file;
+use std.text.lines;
+use std.text.split;
+fn main() -> i32 {
+  let a = args();
+  if a.len() < 2 {
+    printf("usage: rhowc <file>\n");
+    return 2;
+  }
+  let path = a.get(1).get_or("");
+  match read_file(path) {
+    Result.Ok(text) => {
+      let ls = lines(text);
+      let mut words: i64 = 0;
+      let mut li: usize = 0;
+      while li < ls.len() {
+        let sp = ls.get(li).get();
+        let row = text[sp.0..sp.0 + sp.1];
+        words = words + split(row, " ").len() as i64;
+        li = li + 1;
+      }
+      printf("{} {} {} {}\n", ls.len() as i64, words, len(text) as i64, path);
+      return 0;
+    },
+    Result.Err(e) => {
+      printf("rhowc: {}\n", e);
+      return 1;
+    },
+  }
+}

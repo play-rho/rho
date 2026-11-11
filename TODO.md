@@ -25,7 +25,7 @@ still resolves (`grep -rn '<id>' docs/`).
 | Phase W — the production line | 0.2.1+ | [`docs/roadmap/phase-w-production.md`](docs/roadmap/phase-w-production.md) | **live** (W.register; 0.2.3 closed 2026-10-19) |
 | Phase W.0.2.4 — the inference & preservation ladder | 0.2.x | [`docs/roadmap/phase-w-0-2-4.md`](docs/roadmap/phase-w-0-2-4.md) | done |
 | Phase W.0.2.5 — the pattern-family conformance completion | 0.2.x | [`docs/roadmap/phase-w-0-2-5.md`](docs/roadmap/phase-w-0-2-5.md) | done (landed 2026-10-20) |
-| Phase W.0.4 — the 0.4.0 register: the closing window | 0.4.0 | [`docs/roadmap/phase-w-0-4-register.md`](docs/roadmap/phase-w-0-4-register.md) | **live** (registered 2026-11-10; decision group closed; F1/F2/B2/G3/G4/C1/C2/F3/F4/F5/F6 landed; A/B/D/E + G1–G2/G5–G6 executing) |
+| Phase W.0.4 — the 0.4.0 register: the closing window | 0.4.0 | [`docs/roadmap/phase-w-0-4-register.md`](docs/roadmap/phase-w-0-4-register.md) | **live** (registered 2026-11-10; decision group closed; F1/F2/B2/G3/G4/C1/C2/F3/F4/F5/F6/G1/G2/G5 landed; A/B/D/E + G6 executing) |
 | Phase W.0.5 — the portability line: windows | 0.5.0 | [`docs/roadmap/phase-w-0-5-windows.md`](docs/roadmap/phase-w-0-5-windows.md) | registered (2026-10-28) |
 | Phase D — the documentation restructure | — | this file, below | done (D1–D3) |
 | the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-10-24-native-child-first-flight.md`](docs/status-log/2026-10-24-native-child-first-flight.md) |

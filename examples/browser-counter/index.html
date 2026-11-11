@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- examples/browser-counter — the browser component example.
+     Dev: `npx vite` from this directory (the plugin serves
+     counter.rho); the artifact is byte-identical to
+     `rho build counter.rho --export step` (the plugin's own
+     acceptance law). No vite here? The page also loads a
+     prebuilt counter.wasm. -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>rho counter</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; margin: 4rem auto; max-width: 30rem; }
+      button { font: inherit; margin-right: .5rem; }
+      #count { font-size: 3rem; font-weight: 700; }
+    </style>
+  </head>
+  <body>
+    <h1>rho counter</h1>
+    <p id="count">0</p>
+    <button id="up">+1</button>
+    <button id="down">−1</button>
+    <button id="reset">reset</button>
+    <p>The step function is rho, exported from counter.wasm.</p>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
