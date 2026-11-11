@@ -12,6 +12,7 @@
 // source's block; a lawful same-total relocation, the wr5 class;
 // the seed canaries never move — they compile other programs).
 use irgen_base.Gen;
+use irgen_slots.plan_slots;
 use irgen_base.void_ctrl;
 use irgen_base.lane_of;
 use irgen_base.irty_of_lane;
@@ -56,40 +57,35 @@ pub fn gen_one(mut g: Gen, f: IrFunc) -> WFunc {
   // vreg → local mapping: params first, then $b, then the rest.
   // A row spans its slots as adjacent registers and every slot's
   // local carries the SLOT's unified lane (reg_lanes) — so np
-  // counts PARAM SLOTS, not params
+  // counts PARAM SLOTS, not params. Session 152's slot reuse: a
+  // block-local temporary (its single def and every use inside
+  // one block) shares a pool local with every same-lane sibling
+  // whose interval it cannot overlap — the census measured
+  // 72-78% of a module's vregs as such (irgen_slots' own law)
   let mut np = 0;
   let mut p0: usize = 0;
   while p0 < f.params.len() {
     np = np + lane_count(f.params.get(p0).get().ty) as i32;
     p0 = p0 + 1;
   }
-  let mut locs: Vec[i32] = Vec.default();
+  let splan = plan_slots(f, np);
   let mut lanes: Vec[ValT] = Vec.default();
-  let mut extra: Vec[ValT] = Vec.default();
   let mut r = 0;
   while r < f.next_reg as i32 {
-    let lt = vt_of_k(f.lane_of(r as u32));
-    if r < np {
-      locs.push(r);
-    } else {
-      locs.push(r + 1);
-      extra.push(lt);
-    }
-    lanes.push(lt);
+    lanes.push(vt_of_k(f.lane_of(r as u32)));
     r = r + 1;
   }
-  g.locs = locs;
+  g.locs = splan.locs;
   g.lanes = lanes;
   g.blocal = np;
   // local layout: fn params 0..np-1, then $b, then the rest
-  let mut fixed: Vec[ValT] = Vec.default();
-  fixed.push(ValT.I32);
+  let mut extra: Vec[ValT] = Vec.default();
+  extra.push(ValT.I32);
   let mut ei: usize = 0;
-  while ei < extra.len() {
-    fixed.push(extra.get(ei).get());
+  while ei < splan.lanes.len() {
+    extra.push(splan.lanes.get(ei).get());
     ei = ei + 1;
   }
-  extra = fixed;
   // $b = 0
   g.code.push(instr(WOp.I32Const, 0));
   g.code.push(instr(WOp.LocalSet, np as u64));

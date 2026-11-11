@@ -83,6 +83,43 @@ the canary byte-identical after both commits. OPEN under the
 row: the container element walk, the assignment coercion seat,
 the self road's own emit cut, the T1 re-pin.
 
+**The vreg slot reuse** (the "lazy" survey's fifth item, measured
+then landed): the self backend gave every vreg its own wasm
+local; the census — a rho probe over lower_fn_all, riding the
+use-walks the ir facade now exports — measured 72-78% of a
+module's vregs as block-local temporaries. THE LAW: a block-local
+vreg (single def, every use inside one block) shares a per-lane
+pool local with every same-lane sibling whose within-block
+interval it cannot overlap — SSA forbids a same-block use before
+its def. TWO GUARDS the differential floor RED-proved before
+they were named: rows (EnumAs/Buf2/Fn2 spans) never pool — their
+slot reads are IMPLICIT at every operand site (the use-walk
+matches the base register only; closures.rho's box lane read a
+clobbered slot); and a block carrying an UNMODELED op never
+pools — op_uses' `_` arm answers false for the v128 Simd family,
+Drop, and MemGrow (v128_test read deterministic garbage). The
+op_modeled walk and op_uses' match must grow together. MEASURED
+(020_control): total locals 698→642, max/fn 124→74 — the win
+lands in the big frames. Witnesses: diffself 60/60, batteries
+irgen 8/8 + wasm 16/16 + wasm_v2 12/12, suites 632/632,
+typarity 220/220, the self canary re-pinned (deterministic
+rebuild, deliberate emission change), fmt fixpoint, INC_VTAG
+re-keyed (192 files).
+
+**REGISTERED DEFECT (found by the child-build re-flight, BLOCKS
+THE RING): the SELF CHECKER refuses the compiler tree itself**
+— "checkerror unknown type 'FnSym'". MINIMAL REPRO: a target
+whose only line is `use check.FnSym;` fails under
+driver.dump_types (the deep import of a TYPE the facade
+re-exports); `use ir;` and `use ckcache;` alone fail the same
+way (they transitively pull the two FnSym users). BOOT checks
+the same tree green (the boot-built module runs); the failure is
+the self checker's resolution of a package-facade TYPE re-export
+consumed as a deep import — the last ring child flight predates
+the break, and nothing in the gate exercises the shape (the
+self canary is boot-built; typarity's sweep is std-free). The
+root-cause is the NEXT session's first probe.
+
 ---
 
 ### Session 151 (2026-11-12): THE ZERO LAW'S FOUR ROADS, THE BENCH TAIL, TWO EMISSION DEFECTS ROOTED SAME-DAY, THE PRELUDE'S MISSING REGISTRATION, AND D1'S CHECK CUT IN THREE SLICES

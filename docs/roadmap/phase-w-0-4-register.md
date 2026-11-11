@@ -1289,6 +1289,35 @@ hold.
       673→175ms (3.8x), textparse 126→104ms, a_sum 11.8→8.1ms,
       the n-body inner loop fixture 312→26ms; an RC pair costs
       ~1.2ns and that loop ran ~272 of them per outer step.
+      [THE VREG SLOT REUSE LANDED 2026-11-12 (session 152, the
+      survey's fifth item): the self backend gave EVERY vreg its
+      own wasm local — the census (a rho probe over lower_fn_all,
+      the ir facade exporting the use-walks) measured 72-78% of a
+      module's vregs as BLOCK-LOCAL temporaries. THE LAW: a vreg
+      whose single def and every use sit inside one block shares
+      a per-lane pool local with every same-lane sibling whose
+      within-block interval it cannot overlap — SSA forbids a
+      same-block use before its def, so every execution
+      redefines the slot before it reads. TWO GUARDS, both
+      RED-proven by the differential floor before they were
+      named: (1) ROWS NEVER POOL — a multi-lane span
+      (EnumAs/Buf2/Fn2) is read IMPLICITLY at every operand site
+      (the use-walk matches the BASE register only: CallFn's box
+      lane, set_args' row feed, load_row), so a pooled slot
+      clobbered a live lane (closures.rho); (2) a block carrying
+      an UNMODELED op never pools — op_uses' `_` arm answers
+      false for the v128 Simd family, Drop, and MemGrow, making
+      their reads invisible (v128_test read deterministic
+      garbage); the op_modeled walk and op_uses' match must grow
+      together. MEASURED (020_control): total locals 698→642,
+      max/fn 124→74 — the win lands exactly in the big frames
+      (the 34KB-frame class). Cross-block vregs and block params
+      keep their own local (a param's value is written at its
+      predecessors' edges). Witnesses: diffself 60/60, the
+      irgen/wasm/wasm_v2 batteries, suites 632/632, typarity
+      220/220, the self canary rebuilt deterministically and
+      re-pinned (deliberate emission change), fmt fixpoint,
+      wasm-validate clean, INC_VTAG re-keyed (192 files).]
       [REGISTERED DEFECT 2026-11-12, ROOT-CAUSED AND FIXED THE
       SAME DAY — THE BYTE-REG REX LAW: a byte store's (88 /r)
       reg field addresses spl/bpl/sil/dil only UNDER a REX;

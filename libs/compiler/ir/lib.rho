@@ -69,6 +69,10 @@ pub use lower.lower_fn_all_t;
 // W.0.2.3h h4: the canonical entry (native + threads flags)
 pub use lower.lower_fn_all_t2;
 pub use lower.lower_fn_all_t2_d;
+// the register use-walks (a vreg's def/use census — the backend
+// slot-reuse analysis's own seat, session 152)
+pub use passes_base.op_uses;
+pub use passes_base.term_uses;
 pub use lower_state.LineMark;
 pub use lowmetric.newline_offsets;
 pub use lowmetric.line_at;

@@ -1,0 +1,365 @@
+// irgen_slots — the block-local slot reuse (session 152, the
+// "lazy" survey's fifth item): the old mapping gave EVERY vreg
+// its own wasm local (one frame slot per SSA name — the census
+// measured 72-78% of a module's vregs as block-local temporaries).
+// THE LAW: a vreg whose single def and every use sit inside ONE
+// block is shareable — SSA forbids a same-block use before its
+// def, so every execution redefines the slot before it reads it,
+// and two such temporaries of the SAME LANE can share one local
+// whenever their within-block intervals don't overlap (a block's
+// execution cannot interleave with itself). Cross-block vregs and
+// block params keep their own local (a block param's value is
+// written at its predecessors' edges — its def site is outside
+// the block by construction). The pool allocation is first-fit
+// over def order, deterministic by construction.
+use ir.IrFunc;
+use ir.OpRef;
+use ir.IrOp;
+use ir.IrBlock;
+use ir.op_uses;
+use ir.term_uses;
+use ir.lane_count;
+use model.ValT;
+use irgen_base.vt_of_k;
+use std.collections.Vec;
+const NLANE: i32 = 5;
+pub struct SlotPlan {
+  // vreg -> local index; params keep 0..np-1, $b sits at np
+  pub locs: Vec[i32],
+  // the extras after $b, in local order (own locals in vreg
+  // order, then the pool slots lane by lane) — the fn's locals
+  // declaration
+  pub lanes: Vec[ValT],
+}
+// does any inst or the term of block `bi` use vreg r?
+fn block_uses(f: IrFunc, bi: usize, r: u32) -> bool {
+  let b = f.blocks.get(bi).get();
+  let mut i: usize = 0;
+  while i < b.insts.len() {
+    if op_uses(OpRef { op: b.insts.get(i).get().op }, r) {
+      return true;
+    }
+    i = i + 1;
+  }
+  return term_uses(b.term, r);
+}
+// is this op's operand set FULLY modeled by op_uses? The unmodeled
+// kinds (the v128 Simd family, Drop, MemGrow — op_uses' `_` arm
+// answers false for their operands) make a use INVISIBLE to the
+// analysis, so a block carrying one never pools (the v128 and
+// closures finds, RED-proven: a reg read only by a Simd/Drop
+// looked dead, its pooled slot clobbered, the lane read garbage).
+// This walk and op_uses' match must grow TOGETHER — a new IrOp
+// variant with Val operands lands in both or in neither
+fn op_modeled(op: IrOp) -> bool {
+  match op {
+    IrOp.Bin(_, _, _) => {
+      return true;
+    },
+    IrOp.Cmp(_, _, _) => {
+      return true;
+    },
+    IrOp.Cast(_, _) => {
+      return true;
+    },
+    IrOp.Neg(_) => {
+      return true;
+    },
+    IrOp.Not(_) => {
+      return true;
+    },
+    IrOp.FSqrt(_) => {
+      return true;
+    },
+    IrOp.Call(_, _) => {
+      return true;
+    },
+    IrOp.Atomic(_, _, _, _) => {
+      return true;
+    },
+    IrOp.GSet(_, _) => {
+      return true;
+    },
+    IrOp.CallFn(_, _, _) => {
+      return true;
+    },
+    IrOp.Load(_, _, _) => {
+      return true;
+    },
+    IrOp.Store(_, _, _, _) => {
+      return true;
+    },
+    IrOp.Retain(_) => {
+      return true;
+    },
+    IrOp.Release(_) => {
+      return true;
+    },
+    IrOp.TagOf(_) => {
+      return true;
+    },
+    IrOp.SlotGet(_, _, _) => {
+      return true;
+    },
+    IrOp.SlotSet(_, _, _, _) => {
+      return true;
+    },
+    IrOp.EnumCtor(_, _) => {
+      return true;
+    },
+    IrOp.BufLit(_) => {
+      return true;
+    },
+    IrOp.CloRef(_, _) => {
+      return true;
+    },
+    IrOp.WalkStamp(_, _) => {
+      return true;
+    },
+    IrOp.WalkStampId(_, _) => {
+      return true;
+    },
+    IrOp.WalkStampReg(_, _) => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
+  }
+  return false;
+}
+// a block pools only when every inst's operands are modeled
+fn block_clean(b: IrBlock) -> bool {
+  let mut i: usize = 0;
+  while i < b.insts.len() {
+    if !op_modeled(b.insts.get(i).get().op) {
+      return false;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+pub fn plan_slots(f: IrFunc, np: i32) -> SlotPlan {
+  let nr = f.next_reg as i32;
+  // def block per vreg: -2 = keep an own local (entry params,
+  // block params — their value is written elsewhere), -1 = none
+  let mut defs: Vec[i32] = Vec.default();
+  let mut i: i32 = 0;
+  while i < nr {
+    defs.push(-2);
+    i = i + 1;
+  }
+  // ROWS NEVER POOL (the closures find, RED-proven by
+  // tests/ir/closures.rho): a multi-lane span (EnumAs/Buf2/Fn2)
+  // is read IMPLICITLY at every operand site — the use-walk
+  // (op_uses/vals_use) matches the BASE register only, so the
+  // slot reads (CallFn's box lane, set_args' row feed, load_row)
+  // are invisible to the analysis and a pooled slot clobbered a
+  // live lane. A lone SCALAR pools — its every read is explicit.
+  let mut r0: i32 = 0;
+  while r0 < nr {
+    let lc = lane_count(f.ty_of(r0 as u32)) as i32;
+    if lc > 1 {
+      let mut q: i32 = 0;
+      while q < lc && r0 + q < nr {
+        defs.set((r0 + q) as usize, -2);
+        q = q + 1;
+      }
+      r0 = r0 + lc;
+    } else {
+      r0 = r0 + 1;
+    }
+  }
+  let mut bi: usize = 0;
+  while bi < f.blocks.len() {
+    let b = f.blocks.get(bi).get();
+    // a block carrying an unmodeled op never pools — the interval
+    // analysis cannot see its operand reads
+    let clean = block_clean(b);
+    let mut ii: usize = 0;
+    while ii < b.insts.len() {
+      let d = b.insts.get(ii).get().dst as i32;
+      // every def kind pools — the two guards above (the row
+      // law, the unmodeled-op block law) carry the safety
+      let isrow = lane_count(f.ty_of(d as u32)) > 1;
+      let pooled = !isrow;
+      if d >= np && d < nr && clean && pooled {
+        defs.set(d as usize, b.id as i32);
+      }
+      ii = ii + 1;
+    }
+    bi = bi + 1;
+  }
+  // cross-block: any use outside the def block demotes the vreg
+  // to its own local. O(vregs x insts) with an early exit — the
+  // census priced it under a second per module interpreted
+  let mut r: i32 = np;
+  while r < nr {
+    let dblk = defs.get(r as usize).get();
+    if dblk >= 0 {
+      let mut bj: usize = 0;
+      while bj < f.blocks.len() {
+        if f.blocks.get(bj).get().id as i32 != dblk {
+          if block_uses(f, bj, r as u32) {
+            defs.set(r as usize, -2);
+            bj = f.blocks.len();
+          }
+        }
+        bj = bj + 1;
+      }
+    }
+    r = r + 1;
+  }
+  // the block-local intervals: last use position per vreg within
+  // its def block (the term's edge args sit at insts.len())
+  let mut last: Vec[i32] = Vec.default();
+  let mut i2: i32 = 0;
+  while i2 < nr {
+    last.push(-1);
+    i2 = i2 + 1;
+  }
+  let mut bj2: usize = 0;
+  while bj2 < f.blocks.len() {
+    let b = f.blocks.get(bj2).get();
+    let mut ii: usize = 0;
+    while ii < b.insts.len() {
+      let mut rr: i32 = np;
+      while rr < nr {
+        if defs.get(rr as usize).get() == b.id as i32 {
+          if op_uses(OpRef { op: b.insts.get(ii).get().op }, rr as u32) {
+            last.set(rr as usize, ii as i32);
+          }
+        }
+        rr = rr + 1;
+      }
+      ii = ii + 1;
+    }
+    let mut rr2: i32 = np;
+    while rr2 < nr {
+      if defs.get(rr2 as usize).get() == b.id as i32 {
+        if term_uses(b.term, rr2 as u32) {
+          last.set(rr2 as usize, b.insts.len() as i32);
+        }
+      }
+      rr2 = rr2 + 1;
+    }
+    bj2 = bj2 + 1;
+  }
+  // the per-lane first-fit pools over def order. A dead def (no
+  // use) still WRITES its slot, so it owns the interval [def,def]
+  // — the reuse test (end < def) keeps every write exclusive
+  let mut pool_ends: Vec[Vec[i32]] = Vec.default();
+  let mut li: i32 = 0;
+  while li < NLANE {
+    let e: Vec[i32] = Vec.default();
+    pool_ends.push(e);
+    li = li + 1;
+  }
+  // vreg -> lane*1000000 + slot (-1 = own local)
+  let mut lane_slot: Vec[i32] = Vec.default();
+  let mut i3: i32 = 0;
+  while i3 < nr {
+    lane_slot.push(-1);
+    i3 = i3 + 1;
+  }
+  let mut bk: usize = 0;
+  while bk < f.blocks.len() {
+    let b = f.blocks.get(bk).get();
+    let mut ii2: usize = 0;
+    while ii2 < b.insts.len() {
+      let d2 = b.insts.get(ii2).get().dst as i32;
+      if d2 >= np && d2 < nr && defs.get(d2 as usize).get() == b.id as i32 {
+        let lane = f.lane_of(d2 as u32);
+        if lane < NLANE as u32 {
+          let mut lu = last.get(d2 as usize).get();
+          if lu < 0 {
+            lu = ii2 as i32;
+          }
+          let mut ends = pool_ends.get(lane as usize).get();
+          let mut pick: i32 = -1;
+          let mut s: usize = 0;
+          while s < ends.len() {
+            if ends.get(s).get() < ii2 as i32 {
+              pick = s as i32;
+              s = ends.len();
+            }
+            s = s + 1;
+          }
+          if pick < 0 {
+            ends.push(lu);
+            pick = ends.len() as i32 - 1;
+          } else {
+            ends.set(pick as usize, lu);
+          }
+          pool_ends.set(lane as usize, ends);
+          lane_slot.set(d2 as usize, lane as i32 * 1000000 + pick);
+        }
+      }
+      ii2 = ii2 + 1;
+    }
+    bk = bk + 1;
+  }
+  // the local layout: own locals in vreg order (the old mapping's
+  // order — an all-cross fn renders byte-identically), then the
+  // pool slots lane by lane
+  let mut nown: i32 = 0;
+  let mut r3: i32 = np;
+  while r3 < nr {
+    if lane_slot.get(r3 as usize).get() < 0 {
+      nown = nown + 1;
+    }
+    r3 = r3 + 1;
+  }
+  let mut lane_tot: Vec[i32] = Vec.default();
+  let mut li2: i32 = 0;
+  while li2 < NLANE {
+    lane_tot.push(pool_ends.get(li2 as usize).get().len() as i32);
+    li2 = li2 + 1;
+  }
+  let mut slot_base: Vec[i32] = Vec.default();
+  let mut acc: i32 = 0;
+  let mut li3: i32 = 0;
+  while li3 < NLANE {
+    slot_base.push(acc);
+    acc = acc + lane_tot.get(li3 as usize).get();
+    li3 = li3 + 1;
+  }
+  let mut locs: Vec[i32] = Vec.default();
+  let mut own_i: i32 = 0;
+  let mut r4: i32 = 0;
+  while r4 < nr {
+    if r4 < np {
+      locs.push(r4);
+    } else {
+      let key = lane_slot.get(r4 as usize).get();
+      if key < 0 {
+        locs.push(np + 1 + own_i);
+        own_i = own_i + 1;
+      } else {
+        let lane = key / 1000000;
+        let pick = key % 1000000;
+        locs.push(np + 1 + nown + slot_base.get(lane as usize).get() + pick);
+      }
+    }
+    r4 = r4 + 1;
+  }
+  let mut lanes: Vec[ValT] = Vec.default();
+  let mut r5: i32 = np;
+  while r5 < nr {
+    if lane_slot.get(r5 as usize).get() < 0 {
+      lanes.push(vt_of_k(f.lane_of(r5 as u32)));
+    }
+    r5 = r5 + 1;
+  }
+  let mut li4: i32 = 0;
+  while li4 < NLANE {
+    let mut q: i32 = 0;
+    let tot = lane_tot.get(li4 as usize).get();
+    while q < tot {
+      lanes.push(vt_of_k(li4 as u32));
+      q = q + 1;
+    }
+    li4 = li4 + 1;
+  }
+  return SlotPlan { locs, lanes };
+}
