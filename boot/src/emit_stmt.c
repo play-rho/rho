@@ -336,6 +336,50 @@ void emit_stmt(Em *em, Node *n) {
                 }
             }
         }
+        {
+            Ty *ann0 = n->u.let_.ty;
+            Local *loc0 = s ? s->loc : NULL;
+            if (ann0 && ann0->kind == TY_DYN && loc0) {
+                TypeSym *ts0 = ck_lookup_type_emit(g_ck, em->cur_mod,
+                                                   ann0->u.dyn_.trait_);
+                Node *tr0 = ts0 && ts0->decl->kind == ND_TRAIT
+                            ? ts0->decl : NULL;
+                Ty *tg0 = sem_of(n->u.let_.init)
+                          ? sem_of(n->u.let_.init)->ty : NULL;
+                if (!tr0 || !tg0) {
+                    diag_err(n->span,
+                             "emit: the dyn pair needs the trait and "
+                             "the concrete target (type-system §32.1)");
+                    em->bad = true;
+                    return;
+                }
+                if (tg0->kind == TY_DYN) {
+                    // the rebind: a dyn EXPRESSION is always a +0
+                    // borrow (reads never retain — ty_is_rc refuses
+                    // the dyn kind), so the new binding's own +1
+                    // rides an explicit retain; the check has already
+                    // proven the traits equal (ty_eq passed uncoerced)
+                    emit_expr(em, n->u.let_.init);
+                    e(em, OP_CALL, k_ids.retain);
+                    u32 base0 = slot_of(em, loc0);
+                    e(em, OP_LOCAL_SET, base0);
+                    scope_track_dyn(em, loc0, base0);
+                    return;
+                }
+                if (tg0->kind != TY_APP) {
+                    diag_err(n->span,
+                             "emit: the dyn pair needs the trait and "
+                             "the concrete target (type-system §32.1)");
+                    em->bad = true;
+                    return;
+                }
+                emit_dyn_pair_materialize(em, n, tr0, tg0);
+                u32 base0 = slot_of(em, loc0);
+                e(em, OP_LOCAL_SET, base0);
+                scope_track_dyn(em, loc0, base0);
+                return;
+            }
+        }
         emit_expr(em, n->u.let_.init);   // +1 owned if rc
         // bind the checker's Local to a fresh slot and store
         Local *loc = s ? s->loc : NULL;
@@ -1075,10 +1119,11 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         // + closure body slots + fnref trampolines
         u32 tbl = 0;
         if (ALEN(em.walkers) || em.nclosure_walkers || em.nclosures
-            || em.nslice_walkers)
+            || em.nslice_walkers || em.ndyn_pair_fns)
             tbl = 1 + (u32)ALEN(em.walkers)
                   + (u32)em.nclosure_walkers
-                  + (u32)em.nclosures + (u32)em.nfnrefs;
+                  + (u32)em.nclosures + (u32)em.nfnrefs
+                  + (u32)em.ndyn_pair_fns;
         emit_cmp_assign_ids(&em, tbl);
     }
 
@@ -1864,6 +1909,14 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                      + (u32)ALEN(em.m->funcs) - 1;
             APUSH(el.func_idxs, fi);
         }
+        if (g_ck && g_ck->dyn_pair_list)
+            for (usize i = 0; i < ALEN(g_ck->dyn_pair_list); i++) {
+                DynPairRec *r = g_ck->dyn_pair_list[i];
+                emit_dyn_pair_walker(&em, r->trait, r->target);
+                u32 fi = (u32)ALEN(em.m->imports)
+                         + (u32)ALEN(em.m->funcs) - 1;
+                APUSH(el.func_idxs, fi);
+            }
 
         // closures (B7.4): bodies in pre-scan order; managed-capture
         // walker fns join this same segment (ids continue); closure
@@ -1905,6 +1958,23 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
             APUSH(fe.func_idxs, fi);
         }
         APUSH(em.m->elems, fe);
+    }
+    if (em.ndyn_pair_fns && g_ck && g_ck->dyn_pair_list) {
+        WElem de;
+        memset(&de, 0, sizeof de);
+        for (usize i = 0; i < ALEN(g_ck->dyn_pair_list); i++) {
+            DynPairRec *r = g_ck->dyn_pair_list[i];
+            for (usize m = 0; m < ALEN(r->trait->u.trait_.members); m++) {
+                Node *mm = r->trait->u.trait_.members[m];
+                if (mm->kind != ND_FN) continue;
+                Node *im = ck_find_dyn_impl_method(g_ck, NULL, r->trait,
+                                                   r->target, mm);
+                void *hit = im ? map_get(em.fn_idx, ptr_key(im)) : NULL;
+                u32 fi = hit ? (u32)(uintptr_t)hit : 0;
+                APUSH(de.func_idxs, fi);
+            }
+        }
+        APUSH(em.m->elems, de);
     }
 
     // comparison steps (B7.5): two more element segments after the

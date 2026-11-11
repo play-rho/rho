@@ -690,8 +690,19 @@ void ck_dyn_laws_pub(Ck *c, Node *at, Ty *t) {
 bool ck_dyn_coerce(Ck *c, Span at, Ty *ann, Ty *t) {
     TypeSym *ts = ck_lookup_type(c, c->cur_mod, ann->u.dyn_.trait_);
     Node *tr = ts && ts->decl->kind == ND_TRAIT ? ts->decl : NULL;
-    if (t->kind == TY_APP && tr && ck_impl_visible(c, tr, t, c->cur_mod))
+    if (t->kind == TY_APP && tr && ck_impl_visible(c, tr, t, c->cur_mod)) {
+        const char *dkey = arena_sprintf(g_ar, "%p@%s",
+                                         (void *)tr, ty_fmt(t));
+        if (!c->dyn_pairs) c->dyn_pairs = map_new();
+        if (!map_get(c->dyn_pairs, dkey)) {
+            map_put(c->dyn_pairs, dkey, (void *)tr);
+            DynPairRec *r = arena_alloc(g_ar, sizeof *r, 8);
+            r->trait = tr;
+            r->target = t;
+            APUSH(c->dyn_pair_list, r);
+        }
         return true;
+    }
     diag_err(at,
              "'%s': the dyn coercion needs a concrete type with a "
              "visible impl of the trait, got '%s' (type-system §32.1)",

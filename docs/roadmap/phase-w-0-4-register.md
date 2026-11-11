@@ -726,6 +726,54 @@ hold.
 //      the premature release between the first dispatch and let
 //      b) is the next flight's first probe; the discarded-stmt
 //      trap (a) shares the family.]
+//      [THIRD FLIGHT LANDED 2026-11-12 (session 152): the emit
+//      cut flies WHOLE on boot — the materialize (the per-(trait,
+//      target) VT block holds one (fn TABLE idx, box=0) seat per
+//      trait method in decl order; the 2-field pair stamps its
+//      header's vt word with the per-(trait, target) walker
+//      record), the dispatch (pair.0's slot k fn value, the obj
+//      k.retain'd for the callee, call_indirect with NO box lane),
+//      and the DEATH LAW the first two flights never reached (no
+//      release path existed — every pair leaked): a dyn binding
+//      owns its pair +1 (the materialize yields +1 like every
+//      managed literal — alloc's zero-fresh rc made the missing
+//      retain a CERTAIN negative-count wrap, not a mere leak),
+//      emit_value_release's TY_DYN arm dispatches the header's
+//      record, and the pair walker releases BOTH fields (the VT
+//      block and the concrete obj — the obj's own header self-
+//      dispatches its struct walker). THE HEAP PROBE IS THE
+//      WITNESS: 1000 loop materializations once bumped 209664
+//      (144 B/iteration leaked — RED); after the law, the bump
+//      sits at the first-iteration floor (65808 — GREEN, pinned
+//      by tests/lang/dyn_pair_death_test.rho with 2000 loop
+//      materializations + rebinds + a callee-scoped death). THE
+//      REBIND — a check-accept/emit-refuse seam the review found
+//      — is IMPLEMENTED (a dyn EXPRESSION is always a +0 borrow;
+//      the new binding's +1 rides an explicit retain), and the
+//      SELF check now carries boot's ty_eq short-circuit (a
+//      same-type dyn→dyn rebind is not a coercion — the consult
+//      fires only on !same; the typarity find, both roads'
+//      dumps byte-identical again). The second flight's two
+//      roots are CONFIRMED CLOSED by the fixture's own shape:
+//      the discarded statement dispatch (a) and the trigger
+//      triple (b) both run green — sretain's no-op off the string
+//      pool WAS the whole family (the dispatch's obj +1 and the
+//      materialize's VT +1 both ride k.retain now). wasm-
+//      validate + wasmtime green over the new binaries; suites
+//      632/632; selftest 2332/0; tok 302/302, ast 307/307, typ
+//      220/220; the canary byte-identical. STILL OPEN under this
+//      row: the heterogeneous Vec[dyn Draw] (the overload-lane
+//      consults landed with this cut; the container's element
+//      walk refuses at emit by name — dyn_check_cut_test re-
+//      pointed there), the deep tuple mention (dynlaws/emit_cut
+//      re-pointed), the assignment coercion seat (refuses at
+//      check by name), the SELF road's emit cut (its lower
+//      refuses every dyn-mentioning let at the seam — the
+//      registered arc state), and the REGISTERED SIMPLIFICATION:
+//      the per-(trait, target) walkers are N IDENTICAL fns (the
+//      obj release self-dispatches; one shared walker serves
+//      every pair) — consolidating is the next slice's own
+//      commit.]
 
 
       [THE COERCION SLICE + THE SEAM LANDED 2026-11-12 (session

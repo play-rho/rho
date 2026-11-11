@@ -83,6 +83,10 @@ typedef struct Em {
     Map *static_globals;     // static decl ptr -> first global idx
     Map *slice_walker_ids;   // managed elem fmt -> walker table id
     u32 nslice_walkers;      // the family size (base math)
+    Map *dyn_pair_walker_ids;
+    u32 ndyn_pair_walkers;
+    Map *dyn_pair_fn_slots;
+    u32 ndyn_pair_fns;
     Map *eq_step_of;    // struct decl -> table id (emit_eq.c)
     Map *hash_step_of;
     usize n_cmp_steps;
@@ -217,6 +221,10 @@ u32 sig_type_idx(Em *em, ValType *ps, usize np, ValType *rs,
 // W.0.2.3h h4: the Shared[T] cell's walker fn — one plain release
 // of the wrapped reference at +16 (the wrapped object is ordinary)
 void emit_shared_walker(Em *em);
+void emit_dyn_pair_walker(Em *em, Node *trait, Ty *target);
+void emit_dyn_pair_materialize(Em *em, Node *n, Node *trait, Ty *target);
+void emit_dyn_dispatch(Em *em, Node *n, Ty *dt);
+void scope_track_dyn(Em *em, Local *loc, u32 slot);
 // W.0.2.3h h4 (§27-1): the counting-callee pickers — a Shared[T]
 // cell rides the atomic twins (k.atain/k.atrelease), every other
 // managed kind the plain pair (spec §1.4's shared amendment)

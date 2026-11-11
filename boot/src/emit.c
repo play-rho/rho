@@ -236,6 +236,11 @@ void scope_push(Em *em) {
     em->nscopes++;
 }
 
+void scope_track_dyn(Em *em, Local *loc, u32 slot) {
+    ScopeEnt se = { .loc = loc, .slot = slot, .ty = loc->ty };
+    APUSH(em->scopes[em->nscopes - 1].ents, se);
+}
+
 void scope_track(Em *em, Local *loc, u32 slot, bool rc) {
     // rc callers (struct refs) track; buffer and enum-row locals
     // track too — release is kind-aware at cleanup time; the
@@ -574,11 +579,7 @@ static void emit_call(Em *em, Node *n) {
         Ty *rdt = n->kind == ND_METHOD && sem_of(n->u.method.recv)
                   ? sem_of(n->u.method.recv)->ty : NULL;
         if (rdt && rdt->kind == TY_DYN) {
-            diag_err(n->span,
-                     "'%s' dispatch rides the D1 emit cut (the "
-                     "vtable pair materializes there; type-system "
-                     "§32)", ty_fmt(rdt));
-            em->bad = true;
+            emit_dyn_dispatch(em, n, rdt);
             return;
         }
         diag_err(n->span, "emit: call without resolution");
@@ -882,7 +883,7 @@ void emit_expr(Em *em, Node *n) {
     // (deeply — a container of dyns carries the same cut) refuses
     // at the emit cut by name; the vtable pair's materialization
     // is the emit cut's own slice
-    if (ty_mentions_dyn(t)) {
+    if (ty_mentions_dyn(t) && t->kind != TY_DYN) {
         diag_err(n->span,
                  "'%s': a dyn value rides the D1 emit cut (the "
                  "vtable pair materializes there; type-system §32)",

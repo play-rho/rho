@@ -166,8 +166,23 @@ static Overload *pick_overload(Ck *c, Node *e, Overload *cands, Node **args,
             Ty *want = ck_subst_ty_fresh(c, pa->ty, ren, subs, back);
             if (!want) want = ty_err();
             arg_matches(c, args[a], want, &t);
+            bool dynco2 = false;
+            if (want_fresh && want_fresh->kind == TY_DYN
+                && t && t->kind == TY_APP && ok) {
+                TypeSym *dts = ck_lookup_type(c, c->cur_mod,
+                                              want_fresh->u.dyn_.trait_);
+                Node *dtr = dts && dts->decl->kind == ND_TRAIT
+                            ? dts->decl : NULL;
+                if (dtr && ck_impl_visible(c, dtr, t, c->cur_mod)) {
+                    ck_dyn_coerce(c, args[a]->span, want_fresh, t);
+                    dynco2 = true;
+                } else {
+                    ok = false;
+                }
+            }
             // exact equality or tvar unification (generics)
-            if (!ck_unify(want_fresh, t, &subs)) ok = false;
+            if (ok && !dynco2
+                && !ck_unify(want_fresh, t, &subs)) ok = false;
             // mut markers pair in both directions (§14)
             bool marked = arg_mut && arg_mut[a];
             if (marked != pa->is_mut) ok = false;
@@ -1804,7 +1819,24 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             // parameters arrive here as unbound tvars)
             arg_matches(c, e->u.method.args[a],
                         want2 ? want2 : ty_err(), &t);
-            if (want_fresh && !ck_unify(want_fresh, t, &subs)) ok = false;
+            bool dynco = false;
+            if (want_fresh && want_fresh->kind == TY_DYN
+                && t && t->kind == TY_APP && ok) {
+                TypeSym *dts = ck_lookup_type(c, c->cur_mod,
+                                              want_fresh->u.dyn_.trait_);
+                Node *dtr = dts && dts->decl->kind == ND_TRAIT
+                            ? dts->decl : NULL;
+                if (dtr && ck_impl_visible(c, dtr, t, c->cur_mod)) {
+                    ck_dyn_coerce(c, e->u.method.args[a]->span,
+                                  want_fresh, t);
+                    dynco = true;
+                } else {
+                    ok = false;
+                }
+            }
+            if (ok && !dynco
+                && want_fresh && !ck_unify(want_fresh, t, &subs))
+                ok = false;
         }
         if (ok) {
             hit = &cands[i];

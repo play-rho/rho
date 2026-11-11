@@ -1855,3 +1855,22 @@ Ty **subst_targets2(Ck *c, GParam *gps, Subst *subs) {
     }
     return out;
 }
+
+Node *ck_find_dyn_impl_method(Ck *c, Module *from, Node *trait,
+                              Ty *target, Node *member) {
+    (void)c; (void)from;
+    if (!trait || !target || target->kind != TY_APP || !member)
+        return NULL;
+    Sym want = target->u.app.name;
+    for (usize i = 0; i < ALEN(all_impls); i++) {
+        if (all_impls[i]->trait_decl != trait) continue;
+        if (!sym_eq(all_impls[i]->target_name, want)) continue;
+        Node *im = all_impls[i]->impl;
+        for (usize k = 0; k < ALEN(im->u.impl_.methods); k++)
+            if (im->u.impl_.methods[k]->kind == ND_FN
+                && sym_eq(im->u.impl_.methods[k]->u.fn.name,
+                          member->u.fn.name))
+                return im->u.impl_.methods[k];
+    }
+    return NULL;
+}

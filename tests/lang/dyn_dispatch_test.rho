@@ -1,0 +1,45 @@
+// spec: type-system §32.1 (D1, the emit cut's third flight LANDED)
+// — the vtable pair dispatch runs: the coercion materializes the
+// pair (the VT block holding the impl methods' TABLE slots + the
+// 2-field object whose header walker releases both refs at death),
+// the method call loads the fn value at the member's decl-order
+// slot and call_indirects with the object (k.retain'd — the
+// callee-owned +1) prepended. Two impls, a discarded statement
+// dispatch, arguments, three dispatches through one printf, the
+// trigger triple (dispatch, materialize, dispatch), and the REBIND
+// chain (a dyn expression is a +0 borrow; the new binding's +1
+// rides an explicit retain) — wasmtime-verified.
+// exit: 0
+// out: square 7
+// out: 35 8 14
+// out: rebind 21 28 35
+trait Draw {
+  fn draw(self, scale: i32) -> i32,
+}
+struct Square {
+  s: i32,
+}
+impl Draw for Square {
+  fn draw(self, scale: i32) -> i32 {
+    return self.s * scale;
+  }
+}
+struct Circle {
+  r: i32,
+}
+impl Draw for Circle {
+  fn draw(self, scale: i32) -> i32 {
+    return self.r + scale;
+  }
+}
+fn main() -> i32 {
+  let a: dyn Draw = Square { s: 7 };
+  a.draw(1);
+  printf("square {}\n", a.draw(1));
+  let b: dyn Draw = Circle { r: 3 };
+  printf("{} {} {}\n", a.draw(5), b.draw(5), a.draw(2));
+  let e: dyn Draw = a;
+  let f: dyn Draw = e;
+  printf("rebind {} {} {}\n", a.draw(3), e.draw(4), f.draw(5));
+  return 0;
+}

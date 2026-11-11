@@ -146,6 +146,11 @@ typedef struct CLayout {
     bool sret;           // size > 16: the platform's hidden-pointer rule
 } CLayout;
 
+typedef struct DynPairRec {
+    Node *trait;     // the resolved trait decl
+    Ty *target;      // the concrete coerced type
+} DynPairRec;
+
 struct Ck {
     ModGraph *g;
     Module *prelude;         // the loaded prelude module
@@ -169,6 +174,8 @@ struct Ck {
                              // emitter's per-kind slice walker family)
     Ty **slice_elem_list;    // the same in first-use order (walker ids
                              // are deterministic)
+    DynPairRec **dyn_pair_list;
+    Map *dyn_pairs;
     bool saw_shared;         // W.0.2.3h h4: a Shared[T] annotation
                              // reached the element law — the emitter
                              // reserves the one shared cell walker on
@@ -372,6 +379,8 @@ void ck_dyn_laws_pub(Ck *c, Node *at, Ty *t);
 // D1 §32.1: the annotation-driven pair coercion — true when the
 // site is handled (coerced silently, or refused by name)
 bool ck_dyn_coerce(Ck *c, Span at, Ty *ann, Ty *t);
+Node *ck_find_dyn_impl_method(Ck *c, Module *from, Node *trait,
+                              Ty *target, Node *member);
 struct Local **ck_param_locals_of(Node *fn);
 
 // check2.c — traits, satisfaction, bounds (B4.4)

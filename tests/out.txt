@@ -129,6 +129,20 @@ ok   file:tests/diag/dyn_check_cut_test.rho
 ok   file:tests/diag/dyn_empty_bracket_test.rho
 ok   file:tests/diag/dyn_no_trait_test.rho
 ok   file:tests/diag/dyn_pin_no_eq_test.rho
+ok   file:tests/diag/dynlaws/coerce_no_impl_test.rho
+ok   file:tests/diag/dynlaws/decl_seat_test.rho
+ok   file:tests/diag/dynlaws/emit_cut_test.rho
+ok   file:tests/diag/dynlaws/never_debug_test.rho
+ok   file:tests/diag/dynlaws/never_eq_test.rho
+ok   file:tests/diag/dynlaws/never_hash_test.rho
+ok   file:tests/diag/dynlaws/never_print_test.rho
+ok   file:tests/diag/dynlaws/no_self_test.rho
+ok   file:tests/diag/dynlaws/not_trait_test.rho
+ok   file:tests/diag/dynlaws/op_trait_test.rho
+ok   file:tests/diag/dynlaws/seat_unpinned_test.rho
+ok   file:tests/diag/dynlaws/seatless_bracket_test.rho
+ok   file:tests/diag/dynlaws/self_sig_test.rho
+ok   file:tests/diag/dynlaws/unknown_pin_test.rho
 ok   file:tests/diag/enum_recursion_test.rho
 ok   file:tests/diag/enum_slice_payload_test.rho
 ok   file:tests/diag/escape_bad_test.rho
@@ -351,6 +365,7 @@ ok   file:tests/eq/slotwise_test.rho
 ok   file:tests/inc/const_edit_test.rho
 ok   file:tests/inc/shape_edit_test.rho
 ok   file:tests/inc/sig_edit_test.rho
+ok   file:tests/lang/agg_multi_managed_test.rho
 ok   file:tests/lang/agg_return_audit_test.rho
 ok   file:tests/lang/alias_test.rho
 ok   file:tests/lang/anchor_shadow_test.rho
@@ -382,6 +397,8 @@ ok   file:tests/lang/discard_release_test.rho
 ok   file:tests/lang/drop_generic_test.rho
 ok   file:tests/lang/drop_panic_test.rho
 ok   file:tests/lang/drop_test.rho
+ok   file:tests/lang/dyn_dispatch_test.rho
+ok   file:tests/lang/dyn_pair_death_test.rho
 ok   file:tests/lang/empty_slice_null_test.rho
 ok   file:tests/lang/enum_as_release_test.rho
 ok   file:tests/lang/enum_elements_test.rho
@@ -529,6 +546,7 @@ ok   file:tests/modsys/facade_selfuse_test.rho
 ok   file:tests/modsys/mcoll_test.rho
 ok   file:tests/modsys/method_visibility_test.rho
 ok   file:tests/modsys/pin_confirm_test.rho
+ok   file:tests/modsys/plainsel_test.rho
 ok   file:tests/modsys/pub_use_test.rho
 ok   file:tests/modsys/qcall_generic_test.rho
 ok   file:tests/modsys/shadow_payload_refuse_test.rho
@@ -612,4 +630,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-614/614 passed
+632/632 passed

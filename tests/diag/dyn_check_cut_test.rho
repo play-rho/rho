@@ -1,8 +1,11 @@
-// spec: type-system §32 (D1's check cut, landed) — the annotation
-// laws validate, the let-site coercion takes a concrete
-// initializer with a visible impl, and the dyn VALUE refuses at
-// the emit cut by name (the vtable pair materializes there)
+// spec: type-system §32.1 (D1's emit cut, third flight LANDED) —
+// the annotation-driven pair coercion and the method dispatch
+// materialize at the emit; the seats past them still ride the cut
+// BY NAME. This row: the HETEROGENEOUS CONTAINER — Vec[dyn Draw]'s
+// generic body instantiates with the dyn element and refuses (the
+// pair-in-a-container lane is the cut's own next slice)
 // expect: rides the D1 emit cut
+use std.collections.Vec;
 trait Draw {
   fn draw(self) -> i32,
 }
@@ -15,7 +18,7 @@ impl Draw for Sq {
   }
 }
 fn main() -> i32 {
-  let d: dyn Draw = Sq { s: 1 };
-  let x = d.draw();
+  let mut v: Vec[dyn Draw] = Vec.new();
+  v.push(Sq { s: 1 });
   return 0;
 }

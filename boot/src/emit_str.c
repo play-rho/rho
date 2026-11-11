@@ -38,6 +38,15 @@ void emit_value_release(Em *em, Ty *t, u32 slot) {
         e(em, OP_CALL, k_ids.srelease);
         return;
     }
+    // D1 §32.1: a dyn binding owns its pair +1 — k.release
+    // dispatches the header's vt record (§1.6), and the per-
+    // (trait, target) pair walker releases both fields (the VT
+    // block and the concrete object)
+    if (t && t->kind == TY_DYN) {
+        e(em, OP_LOCAL_GET, slot);
+        e(em, OP_CALL, k_ids.release);
+        return;
+    }
     if (t && t->kind == TY_FN) {
         // the box rides the pair's second slot (0 = capture-free)
         e(em, OP_LOCAL_GET, slot + 1);

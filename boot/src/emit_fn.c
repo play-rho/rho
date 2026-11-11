@@ -717,6 +717,181 @@ void emit_shared_walker(Em *em) {
     em->m->funcs[wf.idx - ALEN(em->m->imports)].locals = em->locals;
 }
 
+
+void emit_dyn_pair_walker(Em *em, Node *trait, Ty *target) {
+    (void)trait; (void)target;
+    WType wt;
+    memset(&wt, 0, sizeof wt);
+    ValType *wp = NULL;
+    ValType w0 = VT_I32;
+    APUSH(wp, w0);
+    wt.params = wp;
+    APUSH(em->m->types, wt);
+    WFunc wf;
+    memset(&wf, 0, sizeof wf);
+    wf.typeidx = ALEN(em->m->types) - 1;
+    wf.name = "k.walk.dynpair";
+    wf.idx = (u32)ALEN(em->m->imports) + (u32)ALEN(em->m->funcs);
+    em->code = NULL;
+    em->locals = NULL;
+    em->nlocals_alloc = 1;
+    APUSH(em->m->funcs, wf);
+    e(em, OP_LOCAL_GET, 0);
+    e(em, OP_I32_CONST, K_HDR_BYTES);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_I32_LOAD, 0);
+    e(em, OP_CALL, k_ids.release);
+    e(em, OP_LOCAL_GET, 0);
+    e(em, OP_I32_CONST, K_HDR_BYTES + 4);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_I32_LOAD, 0);
+    e(em, OP_CALL, k_ids.release);
+    e(em, OP_END, 0);
+    em->m->funcs[wf.idx - ALEN(em->m->imports)].code = em->code;
+    em->m->funcs[wf.idx - ALEN(em->m->imports)].locals = em->locals;
+}
+
+void emit_dyn_pair_materialize(Em *em, Node *n, Node *trait, Ty *target) {
+    Node **mems = NULL;
+    for (usize i = 0; i < ALEN(trait->u.trait_.members); i++)
+        if (trait->u.trait_.members[i]->kind == ND_FN)
+            APUSH(mems, trait->u.trait_.members[i]);
+    usize nm = ALEN(mems);
+    u32 *fnidxs = NULL;
+    for (usize k = 0; k < nm; k++) {
+        const char *mk = arena_sprintf(g_ar, "%p@%s@%s",
+                                       (void *)trait, ty_fmt(target),
+                                       sym_str(mems[k]->u.fn.name));
+        void *idx = map_get(em->dyn_pair_fn_slots, mk);
+        if (!idx) {
+            diag_err(n->span,
+                     "emit: the dyn pair needs the impl's '%s' "
+                     "(type-system §32.1)",
+                     sym_str(mems[k]->u.fn.name));
+            em->bad = true;
+            return;
+        }
+        u32 one = (u32)(uintptr_t)idx;
+        APUSH(fnidxs, one);
+    }
+    e(em, OP_I32_CONST, (u64)(K_HDR_BYTES + 8 * (u32)nm));
+    e(em, OP_CALL, k_ids.alloc);
+    u32 vt = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_SET, vt);
+    for (usize k = 0; k < nm; k++) {
+        e(em, OP_LOCAL_GET, vt);
+        e(em, OP_I32_CONST, K_HDR_BYTES + 8 * (u32)k);
+        e(em, OP_I32_ADD, 0);
+        e(em, OP_I32_CONST, fnidxs[k]);
+        e(em, OP_I32_STORE, 0);
+        e(em, OP_LOCAL_GET, vt);
+        e(em, OP_I32_CONST, K_HDR_BYTES + 8 * (u32)k + 4);
+        e(em, OP_I32_ADD, 0);
+        e(em, OP_I32_CONST, 0);
+        e(em, OP_I32_STORE, 0);
+    }
+    const char *dkey = arena_sprintf(g_ar, "%p@%s",
+                                     (void *)trait, ty_fmt(target));
+    void *wid = map_get(em->dyn_pair_walker_ids, dkey);
+    u32 walker = wid ? (u32)(uintptr_t)wid : 0;
+    e(em, OP_I32_CONST, K_HDR_BYTES + 8);
+    e(em, OP_CALL, k_ids.alloc);
+    u32 pr = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_SET, pr);
+    e(em, OP_LOCAL_GET, pr);
+    e(em, OP_I32_CONST, 8);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_I32_CONST, K_VT_BASE + K_VT_REC * walker);
+    e(em, OP_I32_STORE, 0);
+    e(em, OP_LOCAL_GET, pr);
+    e(em, OP_I32_CONST, K_HDR_BYTES + 4);
+    e(em, OP_I32_ADD, 0);
+    emit_expr(em, n->u.let_.init);
+    e(em, OP_I32_STORE, 0);
+    // the VT's +1 rides k.retain (an ordinary block — sretain is
+    // the STRING pool's guard, a no-op off the pool: the second
+    // flight's root)
+    e(em, OP_LOCAL_GET, pr);
+    e(em, OP_I32_CONST, K_HDR_BYTES);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_LOCAL_GET, vt);
+    e(em, OP_CALL, k_ids.retain);
+    e(em, OP_I32_STORE, 0);
+    // the pair expression yields +1 (the literal's own law): the
+    // binding's release dispatches the header's vt record (§1.6),
+    // and the pair walker releases both fields — alloc's zero-
+    // fresh rc needed this retain or the first release wrapped
+    // the count negative and the block never died
+    e(em, OP_LOCAL_GET, pr);
+    e(em, OP_CALL, k_ids.retain);
+}
+
+void emit_dyn_dispatch(Em *em, Node *n, Ty *dt) {
+    TypeSym *ts = ck_lookup_type_emit(g_ck, em->cur_mod,
+                                      dt->u.dyn_.trait_);
+    Node *tr = ts && ts->decl->kind == ND_TRAIT ? ts->decl : NULL;
+    if (!tr) {
+        diag_err(n->span, "emit: the dyn names a visible trait");
+        em->bad = true;
+        return;
+    }
+    Node *mem = NULL;
+    u32 slotk = 0;
+    for (usize i = 0; i < ALEN(tr->u.trait_.members); i++) {
+        Node *m = tr->u.trait_.members[i];
+        if (m->kind != ND_FN) continue;
+        if (sym_eq(m->u.fn.name, n->u.method.name)) { mem = m; break; }
+        slotk++;
+    }
+    if (!mem) {
+        diag_err(n->span, "'%s' has no method '%s' (type-system "
+                 "§32.1)", ty_fmt(dt), sym_str(n->u.method.name));
+        em->bad = true;
+        return;
+    }
+    emit_expr(em, n->u.method.recv);
+    u32 pr = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_SET, pr);
+    e(em, OP_LOCAL_GET, pr);
+    e(em, OP_I32_CONST, K_HDR_BYTES);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_I32_LOAD, 0);
+    u32 vt = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_SET, vt);
+    u32 fidx = new_slot(em, ty_new(TY_I32));
+    e(em, OP_LOCAL_GET, vt);
+    e(em, OP_I32_CONST, K_HDR_BYTES + 8 * slotk);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_I32_LOAD, 0);
+    e(em, OP_LOCAL_SET, fidx);
+    ValType *ps = NULL, *rs = NULL;
+    ValType i3 = VT_I32;
+    APUSH(ps, i3);
+    for (usize i = 1; i < ALEN(mem->u.fn.params); i++) {
+        u32 ln;
+        ValType *ls = lanes_of_ty(em, mem->u.fn.params[i].ty, &ln);
+        for (u32 k = 0; k < ln; k++) APUSH(ps, ls[k]);
+    }
+    if (mem->u.fn.ret && mem->u.fn.ret->kind != TY_UNIT) {
+        u32 ln;
+        ValType *ls = lanes_of_ty(em, mem->u.fn.ret, &ln);
+        for (u32 k = 0; k < ln; k++) APUSH(rs, ls[k]);
+    }
+    u32 tidx = sig_type_idx(em, ps, ALEN(ps), rs, ALEN(rs));
+    // the obj's +1 rides k.retain (the object's own rc — the
+    // callee consumes it; sretain was the second flight's no-op
+    // root)
+    e(em, OP_LOCAL_GET, pr);
+    e(em, OP_I32_CONST, K_HDR_BYTES + 4);
+    e(em, OP_I32_ADD, 0);
+    e(em, OP_I32_LOAD, 0);
+    e(em, OP_CALL, k_ids.retain);
+    for (usize i = 0; i < ALEN(n->u.method.args); i++)
+        emit_expr(em, n->u.method.args[i]);
+    e(em, OP_LOCAL_GET, fidx);
+    e(em, OP_CALL_INDIRECT, tidx);
+}
+
 // A managed-element slice walker: the block's data (param 0) with
 // len@+16, elements from +24 — rc refs release per element (stride
 // 4). The S1.3 conversion: a managed-payload enum element's rows
@@ -1191,6 +1366,19 @@ void emit_closure_prescan(Em *em) {
         next_walker++;
         em->shared_walker = next_walker;
     }
+    em->dyn_pair_walker_ids = map_new();
+    em->ndyn_pair_walkers = 0;
+    if (g_ck && g_ck->dyn_pair_list)
+        for (usize i = 0; i < ALEN(g_ck->dyn_pair_list); i++) {
+            DynPairRec *r = g_ck->dyn_pair_list[i];
+            const char *dkey = arena_sprintf(g_ar, "%p@%s",
+                                             (void *)r->trait,
+                                             ty_fmt(r->target));
+            next_walker++;
+            em->ndyn_pair_walkers++;
+            map_put(em->dyn_pair_walker_ids, dkey,
+                    (void *)(uintptr_t)next_walker);
+        }
     for (usize i = 0; i < em->nclosures; i++) {
         CapLayout cl;
         cap_layout(em, em->closures[i], &cl);
@@ -1209,6 +1397,25 @@ void emit_closure_prescan(Em *em) {
     for (usize i = 0; i < em->nfnrefs; i++)
         map_put(em->fnref_slot, ptr_key(em->fnrefs[i]),
                 (void *)(uintptr_t)(base + em->nclosures + i));
+    em->dyn_pair_fn_slots = map_new();
+    em->ndyn_pair_fns = 0;
+    if (g_ck && g_ck->dyn_pair_list)
+        for (usize i = 0; i < ALEN(g_ck->dyn_pair_list); i++) {
+            DynPairRec *r = g_ck->dyn_pair_list[i];
+            for (usize m = 0; m < ALEN(r->trait->u.trait_.members); m++) {
+                Node *mm = r->trait->u.trait_.members[m];
+                if (mm->kind != ND_FN) continue;
+                const char *mk = arena_sprintf(g_ar, "%p@%s@%s",
+                                               (void *)r->trait,
+                                               ty_fmt(r->target),
+                                               sym_str(mm->u.fn.name));
+                map_put(em->dyn_pair_fn_slots, mk,
+                        (void *)(uintptr_t)(base + (u32)em->nclosures
+                                            + (u32)em->nfnrefs
+                                            + em->ndyn_pair_fns));
+                em->ndyn_pair_fns++;
+            }
+        }
     em->nclosure_walkers = next_walker - (u32)nstruct;
 }
 

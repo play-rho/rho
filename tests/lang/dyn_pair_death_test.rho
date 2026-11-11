@@ -1,0 +1,49 @@
+// spec: type-system §32.1 (D1, the emit cut's third flight) — the
+// PAIR DEATH LAW: a dyn binding owns its pair +1 (the materialize
+// yields +1; a rebind's +1 rides an explicit retain — every dyn
+// expression else is a +0 borrow), and the binding's release at
+// scope death dispatches the header's vt record: the pair walker
+// releases both fields (the vtable block and the concrete object)
+// and every block returns to the free lists. The heap-probe
+// witness: 2000 materializations + rebinds through a loop and a
+// callee-scoped death recycle everything — the bump stays at the
+// first-iteration floor (a leaked block never returns).
+// probe: heap
+// exit: 0
+// out: acc 1999000
+// out: burned 499500
+// out: heap: bump=65936
+trait Draw {
+  fn draw(self, scale: i32) -> i32,
+}
+struct Sq {
+  s: i32,
+}
+impl Draw for Sq {
+  fn draw(self, scale: i32) -> i32 {
+    return self.s * scale;
+  }
+}
+// the callee-scoped death: the pair dies at burn's return, mid-run
+fn burn(n: i32) -> i32 {
+  let t: dyn Draw = Sq { s: n };
+  return t.draw(1);
+}
+fn main() -> i32 {
+  let mut i: i32 = 0;
+  let mut acc: i32 = 0;
+  while i < 2000 {
+    let a: dyn Draw = Sq { s: i };
+    let e: dyn Draw = a;
+    acc = acc + e.draw(1);
+    i = i + 1;
+  }
+  printf("acc {}\n", acc);
+  let mut b: i32 = 0;
+  while b < 1000 {
+    acc = acc + burn(b);
+    b = b + 1;
+  }
+  printf("burned {}\n", acc - 1999000);
+  return 0;
+}

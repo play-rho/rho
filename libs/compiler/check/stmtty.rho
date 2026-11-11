@@ -318,7 +318,11 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
       // refusal — the unify_assign generic retired here)
       // D1 §32.1: a dyn annotation consults the coercion first
       // (a concrete initializer with a visible impl coerces; the
-      // pair rides the emit cut) — boot's ck_dyn_coerce twin
+      // pair rides the emit cut) — boot's ck_dyn_coerce twin.
+      // The ty_eq short-circuit is boot's own law (the third
+      // flight's parity find): a SAME-type dyn→dyn rebind is not
+      // a coercion at all — the identity binding skips the
+      // consult (the pair's +1 rides the emit-side retain)
       let mut dyn_ann = false;
       match t {
         Ty.Dyn(_, _) => {
@@ -327,7 +331,9 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
         _ => {},
       }
       if dyn_ann {
-        dyn_coerce(mut ck, t, got);
+        if !same(t, got) && !ty_is_err(got) {
+          dyn_coerce(mut ck, t, got);
+        }
       } else {
         if !same(t, got) && !ty_is_err(got) {
           bail(mut ck, "let '" + s.name + "' is annotated '" + render(t) + "' but the initializer has type '" + render(got) + "'");

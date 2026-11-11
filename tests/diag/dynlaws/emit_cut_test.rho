@@ -1,6 +1,8 @@
-// spec: type-system §32 (D1) — a checked dyn (the coercion + the
-// trait-declared method typing) refuses at the EMIT cut by name:
-// the vtable pair materializes there
+// spec: type-system §32.1 (D1's emit cut, third flight LANDED) —
+// a dyn VALUE and its method dispatch materialize at the emit (the
+// pair, the vtable, the call_indirect); the seats past them still
+// refuse by name. This row: the DEEP mention — a dyn inside an
+// inline aggregate (the tuple lane) never reaches codegen
 // expect: rides the D1 emit cut
 trait Draw {
   fn draw(self) -> i32,
@@ -15,6 +17,6 @@ impl Draw for Sq {
 }
 fn main() -> i32 {
   let d: dyn Draw = Sq { s: 1 };
-  let x = d.draw();
+  let x: (dyn Draw, i32) = (d, 1);
   return 0;
 }
