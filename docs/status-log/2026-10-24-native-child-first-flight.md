@@ -1603,3 +1603,30 @@ parse arm is reachable but seed.rho carries no dyn), INC_VTAG
 re-keyed (11506844792659207673). The check cut (trait resolution,
 the object-safety table, the coercion, the pair/vtable emit)
 rides the next slices under the open row.
+
+### Session 150, cut 6 — D1's check cut attempted whole, one seam found, reverted clean (2026-11-11)
+
+The check cut flew end to end on BOOT: the object-safety validator
+(check2.c, one law seat called from both annotation walkers), the
+annotation-driven pair coercion at both let sites (a struct with a
+visible impl coerces; the pair materializes at the site), the dyn
+method typing against the trait's own declaration (arity, param
+types, and the bracket's SEAT SUBSTITUTION — dyn
+Iterator[Item = i32].next answers Option[i32]), and the named emit
+refusals (a dyn VALUE at the lane-sizing seat, a dyn CALL at the
+call-resolution seat — found via a real segfault, fixed by the
+node-kind guard). SELF's twins flew with it — the validator in
+audit.rho (text-for-text), dyn_coercible, the let consult, the
+method arm — and then the roads DISAGREED at one seam: `let d: dyn
+Draw = Sq{..}; d.draw()` CHECKS clean on both, REFUSES at emit on
+boot, and on self the lower resolved the impl STATICALLY and RAN
+it (printing the concrete answer — a silent miscompile against
+§32's law, and a cross-compiler divergence). The instrumented gate
+proved the receiver types as the CONCRETE struct at self's lower:
+the coerced let's local row answers the initializer's type there,
+not the annotation's — the self local-row law behind that seam is
+the check cut's own next slice (the row the lower's expr_ty reads
+differs from the checker's declare at one want-driven retype).
+Per the no-partial-landing law the WHOLE cut reverted byte-clean
+to cut 5's parse-slice state; the row carries the finding.
+Witnesses on the reverted tree: suite 614/614, selftest 2328/0.

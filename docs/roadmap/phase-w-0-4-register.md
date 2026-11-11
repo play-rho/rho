@@ -624,6 +624,21 @@ hold.
       constraint table). Acceptance: a heterogeneous-container
       fixture; the T1 white-box row re-pinned with the dyn lane;
       both compilers. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      [CHECK CUT ATTEMPTED whole and reverted clean (session
+      150, cut 6): boot's full check law flew (the object-safety
+      validator, the annotation-driven pair coercion at the let
+      sites, the trait-declared method typing with the bracket's
+      seat substitution, and the named emit refusals — a dyn value
+      or call "rides the D1 emit cut") and self's twins flew with
+      it, but the roads DISAGREED at one seam: on self the coerced
+      let's LOCAL answers its CONCRETE type at the lower (the
+      receiver of `d.draw()` types as the struct, so the lower
+      resolves the impl statically and RUNS where boot refuses —
+      proven with an instrumented gate that printed the receiver
+      type). The self local-row law behind that seam is the check
+      cut's own next slice; the whole cut reverted byte-clean to
+      the parse-slice state (suite 614/614, selftest 2328/0
+      re-verified).]
       [DOCS LANDED 2026-11-11 (session 150, cut 4): type-system.md
       §32 carries the whole law — the pair/vtable representation,
       the coercion law (annotation-driven), the object-safety
