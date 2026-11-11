@@ -587,6 +587,11 @@ pub fn ty_hashable(ck: Ck, t: Ty, word: string) -> Result[bool, string] {
       }
       return Result.Ok(true);
     },
+    Ty.Dyn(_, _) => {
+      // §32.3's never-list: the pair is compiler-materialized,
+      // no impl can target it
+      return Result.Err("dyn values are never hashable (type-system §32.3)");
+    },
     Ty.Slice(els) => {
       return Result.Err("slices are never hashable");
     },
@@ -1058,6 +1063,12 @@ pub fn ty_printable(mut ck: Ck, t: Ty) -> bool {
       }
       return true;
     },
+    Ty.Dyn(_, _) => {
+      // §32.3's never-list: the underlying object's Show is
+      // reachable only through the concrete type, never the dyn
+      bail(mut ck, "dyn values are never printable (type-system §32.3)");
+      return false;
+    },
     Ty.Slice(els) => {
       bail(mut ck, "slices are never printable");
       return false;
@@ -1149,6 +1160,12 @@ pub fn ty_debuggable(mut ck: Ck, t: Ty) -> bool {
         }
       }
       return true;
+    },
+    Ty.Dyn(_, _) => {
+      // §32.3's never-list: the underlying object's Debug is
+      // reachable only through the concrete type, never the dyn
+      bail(mut ck, "dyn values are never debug-printable (type-system §32.3)");
+      return false;
     },
     Ty.Slice(els) => {
       bail(mut ck, "slices are never debug-printable");

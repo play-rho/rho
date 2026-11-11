@@ -1171,6 +1171,12 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
               },
             }
           }
+          // §32.3's never-list seats route their own name (the
+          // method lane sees them first on this road)
+          if e.name == "hash" {
+            bail(mut ck, "dyn values are never hashable (type-system §32.3)");
+            return Ty.Err;
+          }
           bail(mut ck, "'dyn " + dtr_name + "' has no method '" + e.name + "' (a dyn's methods are exactly the trait's; type-system §32.1)");
           return Ty.Err;
         },

@@ -1,0 +1,19 @@
+// spec: type-system §32.3 (D1) — dyn values are never
+// debug-printable
+// expect: dyn values are never debug-printable
+trait Draw {
+  fn draw(self) -> i32,
+}
+struct Sq {
+  s: i32,
+}
+impl Draw for Sq {
+  fn draw(self) -> i32 {
+    return self.s;
+  }
+}
+fn main() -> i32 {
+  let d: dyn Draw = Sq { s: 1 };
+  printf("{:?}\n", d);
+  return 0;
+}

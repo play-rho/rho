@@ -303,6 +303,12 @@ static bool ty_comparable(Ck *c, Ty *t, Node *at) {
     case TY_U8: case TY_U16: case TY_U32: case TY_U64: case TY_USIZE:
     case TY_F32: case TY_F64:
         return true;
+    case TY_DYN:
+        // §32.3's never-list: the pair is compiler-materialized,
+        // no impl can target it
+        diag_err(at->span, "dyn values are never comparable "
+                 "(type-system §32.3)");
+        return false;
     case TY_SLICE:
         diag_err(at->span, "slices are never comparable ([]%s)",
                  ty_fmt(t->u.elem));
@@ -465,6 +471,12 @@ bool ck_hashable(Ck *c, Ty *t, Node *at) {
     case TY_U8: case TY_U16: case TY_U32: case TY_U64: case TY_USIZE:
     case TY_F32: case TY_F64:
         return true;
+    case TY_DYN:
+        // §32.3's never-list: the pair is compiler-materialized,
+        // no impl can target it
+        diag_err(at->span, "dyn values are never hashable "
+                 "(type-system §32.3)");
+        return false;
     case TY_SLICE:
         diag_err(at->span, "slices are never hashable");
         return false;
@@ -599,6 +611,12 @@ bool ck_ty_printable(Ck *c, Ty *t, Node *at) {
     case TY_U8: case TY_U16: case TY_U32: case TY_U64: case TY_USIZE:
     case TY_F32: case TY_F64:
         return true;
+    case TY_DYN:
+        // §32.3's never-list: the underlying object's Show is
+        // reachable only through the concrete type, never the dyn
+        diag_err(at->span, "dyn values are never printable "
+                 "(type-system §32.3)");
+        return false;
     case TY_SLICE:
         diag_err(at->span, "slices are never printable");
         return false;

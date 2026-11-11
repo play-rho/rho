@@ -1,0 +1,21 @@
+// spec: type-system §32.3 (D1) — dyn values are never comparable:
+// the pair is compiler-materialized, no impl can target it (the
+// comparison refuses at CHECK, before the emit cut)
+// expect: dyn values are never comparable
+trait Draw {
+  fn draw(self) -> i32,
+}
+struct Sq {
+  s: i32,
+}
+impl Draw for Sq {
+  fn draw(self) -> i32 {
+    return self.s;
+  }
+}
+fn main() -> i32 {
+  let a: dyn Draw = Sq { s: 1 };
+  let b: dyn Draw = Sq { s: 2 };
+  let same = a == b;
+  return 0;
+}

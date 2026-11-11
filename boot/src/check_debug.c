@@ -23,6 +23,12 @@ bool ck_ty_debuggable(Ck *c, Ty *t, Node *at) {
     case TY_U8: case TY_U16: case TY_U32: case TY_U64: case TY_USIZE:
     case TY_F32: case TY_F64:
         return true;
+    case TY_DYN:
+        // §32.3's never-list: the underlying object's Debug is
+        // reachable only through the concrete type, never the dyn
+        diag_err(at->span, "dyn values are never debug-printable "
+                 "(type-system §32.3)");
+        return false;
     case TY_SLICE:
         diag_err(at->span, "slices are never debug-printable");
         return false;

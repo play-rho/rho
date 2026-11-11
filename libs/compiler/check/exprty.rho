@@ -498,6 +498,12 @@ pub fn expr_ty_g[W: WalkStmt](mut ck: Ck, e: Node, want: Option[Ty], wlk: W) -> 
       // Result, whose variants carry them) retire it; weak slots
       // are invisible
       match l {
+        Ty.Dyn(_, _) => {
+          // §32.3's never-list: the pair is compiler-materialized,
+          // no impl can target it
+          bail(mut ck, "dyn values are never comparable (type-system §32.3)");
+          return Ty.Err;
+        },
         Ty.Slice(els) => {
           bail(mut ck, "slices are never comparable");
           return Ty.Err;

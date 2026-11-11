@@ -1,0 +1,20 @@
+// spec: type-system §32.3 (D1) — dyn values are never printable
+// (the underlying object's Show is reachable only through the
+// concrete type, never the dyn)
+// expect: dyn values are never printable
+trait Draw {
+  fn draw(self) -> i32,
+}
+struct Sq {
+  s: i32,
+}
+impl Draw for Sq {
+  fn draw(self) -> i32 {
+    return self.s;
+  }
+}
+fn main() -> i32 {
+  let d: dyn Draw = Sq { s: 1 };
+  printf("{}\n", d);
+  return 0;
+}
