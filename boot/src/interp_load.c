@@ -205,6 +205,7 @@ static WOp op_from_code(u8 prefix, u8 code) {
     case 0xA1: return OP_F64_SUB;
     case 0xA2: return OP_F64_MUL;
     case 0xA3: return OP_F64_DIV;
+    case 0x9F: return OP_F64_SQRT;
     case 0xA7: return OP_I32_WRAP_I64;
     case 0xAC: return OP_I64_EXTEND_I32_S;
     case 0xAD: return OP_I64_EXTEND_I32_U;

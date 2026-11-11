@@ -75,6 +75,12 @@ typedef enum {
     //   0x25 i32.rmw.sub            0x26 i64.rmw.sub
     //   0x48 i32.rmw.cmpxchg        0x49 i64.rmw.cmpxchg
     OP_ATOMIC,
+    // the f64 unary band's first member: sqrt (0x9F, beside adds
+    // 0xA0..0xA3 in the spec but appended here like every late
+    // addition — the enum's tail is the append-only seat). The
+    // value semantics are IEEE-754's: correctly rounded, NaN for
+    // negative operands, -0.0 and +inf preserved.
+    OP_F64_SQRT,
 } WOp;
 
 typedef struct WInstr {

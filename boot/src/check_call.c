@@ -1058,6 +1058,28 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
             return sem_set(e, ty_shared(at))->ty;
         }
     }
+    // f64_sqrt(x): the f64 square root — one operand, one result,
+    // the wasm instruction's own semantics (correctly rounded,
+    // NaN for a negative operand). A plain builtin, not an
+    // intrinsic: a safe program calls it with no unsafe window and
+    // no `use` line (the bench and the tests are standalone)
+    if (e->kind == ND_CALL && e->u.call.callee->kind == ND_PATH
+        && ALEN(e->u.call.callee->u.path.segs) == 1
+        && sym_eq(e->u.call.callee->u.path.segs[0], intern("f64_sqrt"))) {
+        if (ALEN(e->u.call.args) != 1) {
+            diag_err(e->span, "f64_sqrt takes exactly one f64 operand");
+            return sem_set(e, ty_err())->ty;
+        }
+        Ty *t = ck_expr(c, e->u.call.args[0], ty_new(TY_F64));
+        if (ty_is_err(t)) return sem_set(e, ty_err())->ty;
+        if (t->kind != TY_F64) {
+            diag_err(e->span, "f64_sqrt applies to an f64, got '%s'",
+                     ty_fmt(t));
+            return sem_set(e, ty_err())->ty;
+        }
+        s->builtin_f64_sqrt = true;
+        return sem_set(e, ty_new(TY_F64))->ty;
+    }
     // the len() builtin: one buffer operand, usize result
     {
         Node *recv0 = NULL;

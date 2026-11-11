@@ -469,6 +469,7 @@ static bool step(Exe *x) {
     [OP_F64_SUB] = &&L_OP_F64_SUB,
     [OP_F64_MUL] = &&L_OP_F64_MUL,
     [OP_F64_DIV] = &&L_OP_F64_DIV,
+    [OP_F64_SQRT] = &&L_OP_F64_SQRT,
     [OP_F32_CONVERT_S_I32] = &&L_OP_F32_CONVERT_S_I32,
     [OP_F64_CONVERT_S_I32] = &&L_OP_F64_CONVERT_S_I32,
     [OP_F64_CONVERT_S_I64] = &&L_OP_F64_CONVERT_S_I64,
@@ -1088,6 +1089,10 @@ next_instr: ;
     L_OP_F64_SUB: { b = pop(x); a = pop(x); push_f64(x, f64_of(a) - f64_of(b)); goto next_instr; }
     L_OP_F64_MUL: { b = pop(x); a = pop(x); push_f64(x, f64_of(a) * f64_of(b)); goto next_instr; }
     L_OP_F64_DIV: { b = pop(x); a = pop(x); push_f64(x, f64_of(a) / f64_of(b)); goto next_instr; }
+    // libm's sqrt: the IEEE-754 correctly rounded root (negative ->
+    // NaN, -0.0 and +inf pass through), which is what the wasm
+    // instruction computes on every engine
+    L_OP_F64_SQRT: { a = pop(x); push_f64(x, sqrt(f64_of(a))); goto next_instr; }
     L_OP_F64_EQ: { b = pop(x); a = pop(x); push(x, f64_of(a) == f64_of(b) ? 1 : 0); goto next_instr; }
     L_OP_F64_NE: { b = pop(x); a = pop(x); push(x, f64_of(a) != f64_of(b) ? 1 : 0); goto next_instr; }
     L_OP_F64_LT: { b = pop(x); a = pop(x); push(x, f64_of(a) < f64_of(b) ? 1 : 0); goto next_instr; }

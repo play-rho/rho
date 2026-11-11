@@ -522,6 +522,12 @@ static void emit_call(Em *em, Node *n) {
         emit_fn_value_call(em, n);
         return;
     }
+    if (s && s->builtin_f64_sqrt) {
+        // f64_sqrt(x): the operand lane, then the unary op
+        emit_expr(em, n->u.call.args[0]);
+        e(em, OP_F64_SQRT, 0);
+        return;
+    }
     if (s && s->builtin_len) {
         // len(e): the pair's len lane; the operand's +1 releases
         Node *recv = n->kind == ND_CALL

@@ -216,6 +216,8 @@ static u8 opcode_of(WOp op, u8 *prefix) {
     case OP_F64_SUB: return 0xA1;
     case OP_F64_MUL: return 0xA2;
     case OP_F64_DIV: return 0xA3;
+    // f64.sqrt — 0x9F, the spec's own seat ahead of the binary add
+    case OP_F64_SQRT: return 0x9F;
     case OP_I32_WRAP_I64: return 0xA7;
     case OP_I64_EXTEND_I32_S: return 0xAC;
     case OP_I64_EXTEND_I32_U: return 0xAD;
@@ -737,6 +739,7 @@ static const char *wat_op(WOp op) {
     case OP_F64_SUB: return "f64.sub";
     case OP_F64_MUL: return "f64.mul";
     case OP_F64_DIV: return "f64.div";
+    case OP_F64_SQRT: return "f64.sqrt";
     case OP_F32_CONVERT_S_I32: return "f32.convert_i32_s";
     case OP_F32_CONVERT_U_I32: return "f32.convert_i32_u";
     case OP_F32_CONVERT_S_I64: return "f32.convert_i64_s";
