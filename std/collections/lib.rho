@@ -696,9 +696,14 @@ pub fn Map.get_or(self, k: K, d: V) -> V {
   }
 }
 pub fn Map.each(self, f: fn(K, V)) {
-  for i in 0..len(self.state) {
-    if self.state[i] == 1 {
-      f(self.keys[i].get(), self.vals[i].get());
+  // the slot walk rides LOCAL slice handles (the probe loops'
+  // law — every self.<field> index paid the borrow-guard load)
+  let keys = self.keys;
+  let vals = self.vals;
+  let state = self.state;
+  for i in 0..len(state) {
+    if state[i] == 1 {
+      f(keys[i].get(), vals[i].get());
     }
   }
 }

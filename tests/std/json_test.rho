@@ -15,6 +15,7 @@
 // out: objone={"k":true}
 // out: objnest={"id":1.0,"list":[],"nest":{"q\"t":"a\\b"}}
 // out: ok=[[1.5]]
+// out: z=0.0 nz=-0.0 n3=-3.0 p3=3.0 m42=-42.0 big=9007199254740992.0 q=2.5
 use std.collections.Map;
 use std.json;
 use std.json.Json;
@@ -149,5 +150,15 @@ fn main() -> i32 {
   printf("objnest={}\n", json.encode(Json.Obj(nesto)));
   // the parse+encode pair riding one printf argument
   printf("ok={}\n", json.encode(json.parse("[[1.5]]").get()));
+  // the Num fast lane's BYTE LAW (format's own, zero included):
+  // 0.0/−0.0 carry no decimal point, every other integral does
+  printf("z={} nz={} n3={} p3={} m42={} big={} q={}\n",
+    json.encode(Json.Num(0.0)),
+    json.encode(Json.Num(-0.0)),
+    json.encode(Json.Num(-3.0)),
+    json.encode(Json.Num(3.0)),
+    json.encode(Json.Num(-42.0)),
+    json.encode(Json.Num(9007199254740992.0)),
+    json.encode(Json.Num(2.5)));
   return 0;
 }
