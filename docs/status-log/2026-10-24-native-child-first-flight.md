@@ -33,6 +33,58 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 152 (2026-11-12): THE EMIT CUT'S THIRD FLIGHT LANDS WHOLE — THE DEATH LAW, THE REBIND, AND THE PARITY HEAL
+
+The session opened on session 151's uncommitted third flight
+(the working tree carried the materialize/dispatch with the
+second flight's k.retain root fixed) and the review found what
+the first two flights never reached: NO RELEASE PATH EXISTED.
+`ty_is_rc` refuses the dyn kind, so `emit_value_release` fell
+through every arm — every pair, VT block, and concrete object
+LEAKED (the heap probe's RED: 1000 loop materializations bumped
+209664, 144 B/iteration); and the materialize never retained the
+PAIR itself — k.alloc is zero-fresh rc, so adding the release
+arm without the expression's +1 would have wrapped the count
+negative instead of dying. THE DEATH LAW (three edits, one law):
+the TY_DYN release arm dispatches the header's vt record (the
+pair walker releases both fields — the obj's own header
+self-dispatches its struct walker), the materialize yields +1
+like every managed literal, and the REBIND — a check-accept/
+emit-refuse seam the review also found (`let e: dyn Draw = d`
+passed boot's ty_eq short-circuit and died at an internal emit
+text) — is implemented on the law a dyn EXPRESSION is always a
++0 borrow; the new binding's +1 rides an explicit retain.
+
+THE PARITY HEAL the rebind forced: self's let law consulted the
+coercion on EVERY dyn annotation (the rebind refused
+§32.1-by-name on the self road at CHECK); boot's ty_eq
+short-circuit is the law — a same-type dyn→dyn rebind is not a
+coercion — and self now carries it (stmtty's consult fires only
+on !same). THE PROBE WITNESS: tests/lang/dyn_pair_death_test
+pins the first-iteration floor (65936: 2000 loop materializations
++ rebinds + a callee-scoped death, all recycled); the two stale
+must-fail rows re-point at the seats that still refuse by name
+(dyn_check_cut → the heterogeneous Vec[dyn Draw];
+dynlaws/emit_cut → the deep tuple mention). The second flight's
+two roots close with the fixture's own shape — the discarded
+statement dispatch and the trigger triple both green; sretain's
+no-op off the string pool was the whole family (dc53e64).
+
+THE WALKER CONSOLIDATION (461195d): the N per-(trait, target)
+walkers were N IDENTICAL fns (the body is pair-shape only; the
+obj release self-dispatches) — ONE shared walker now, the Shared
+cell's own law; the walker-id map retired for a plain has/id
+pair on Em.
+
+Witness state at the close: suites 632/632 (lang 174, diag 312);
+selftest 2332/0; wasm-validate + wasmtime green over the new
+binaries; tok 302/302, ast 307/307, typ 220/220; fmt fixpoint;
+the canary byte-identical after both commits. OPEN under the
+row: the container element walk, the assignment coercion seat,
+the self road's own emit cut, the T1 re-pin.
+
+---
+
 ### Session 151 (2026-11-12): THE ZERO LAW'S FOUR ROADS, THE BENCH TAIL, TWO EMISSION DEFECTS ROOTED SAME-DAY, THE PRELUDE'S MISSING REGISTRATION, AND D1'S CHECK CUT IN THREE SLICES
 
 Opened with the standing uncommitted arc (the float zero law +
