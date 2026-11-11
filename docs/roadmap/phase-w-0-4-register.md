@@ -650,29 +650,30 @@ hold.
       constraint table). Acceptance: a heterogeneous-container
       fixture; the T1 white-box row re-pinned with the dyn lane;
       both compilers. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
-      [THE EMIT CUT'S DESIGN NOTE (registered 2026-11-12, the
-      next flight's map — a check-side DESUGAR, zero emit
-      changes): at each coercion site the check mints (or reuses)
-      two compiler structs per (trait, target) — VT{trait,target}
-      with one fn-typed field per trait method in decl order
-      (each holding &impl_method, a capture-free fn value), and
-      PAIR{trait} { vt: VT, obj: T } — and REWRITES the let's
-      initializer to PAIR{ vt: VT{...}, obj: init }; the dyn
-      method call d.m(args) desugars to the fn-value call
-      let f = d.vt.m; f(d.obj, args). The desugar makes the
-      dispatch an ordinary indirect call and the death an
-      ordinary two-field walker (a capture-free fn value's box is
-      0 — release(0) is the no-op), so EMIT needs NOTHING — the
-      refusals retire where the desugar lands. OPEN QUESTIONS
-      the flight must settle docs-first: the local row's type
-      after the desugar (the seam law says the CHECKED
-      annotation — but the desugared reads want the MINTED
-      concrete pair; the answer probably seats the local at the
-      minted pair while ty_ann keeps the dyn spelling, with
-      typarity's dump reading unchanged), the heterogeneous
-      Vec[dyn Draw] (its element stores ride the minted pair as
-      an ordinary ref — row width 1), the T1 white-box row, and
-      the parity legs over the new forms.]
+      [THE EMIT CUT'S DESIGN NOTE (registered 2026-11-12, REVISED
+      the same day after the F4a lesson — THE LOWER SEAT, not the
+      check): the live-tree law (check-cache.md §3) makes a
+      check-side tree desugar replay-hostile; F4a's own answer
+      was the LOWER's structural probe. The dyn desugar lands at
+      the LOWER on both roads, speaking IR/wasm directly: at a
+      dyn-annotated let, materialize the PAIR (an ordinary 2-slot
+      heap object: field 0 the vtable ref, field 1 the concrete
+      object, the init's +1 flowing to field 1) and the VTABLE
+      per (trait, target) — a heap block holding one fn value
+      (idx, box) per trait method in decl order, capture-free BY
+      GRAMMAR (trait methods are top-level decls — the boxes are
+      0, the VT needs no walker of its own); the pair's walker
+      releases field 0 plainly and walks field 1 by the target's
+      own walker (minted per (trait, target)). At a method call
+      on a dyn receiver, load pair.0, load the fn value at the
+      method's decl-order slot, and call-value it with pair.1
+      prepended — the CallFn/fn-value machinery both backends
+      already own. The check stays EXACTLY as landed (the dyn
+      types, the coercion consults, the method typing); the emit
+      refusals RETIRE at the seats the materialization replaces.
+      The heterogeneous Vec[dyn Draw] rides the pair as an
+      ordinary ref (row width 1) once the container push coercion
+      consults at the overload lane.]
       [THE COERCION SLICE + THE SEAM LANDED 2026-11-12 (session
       151, same day): the check cut's body side is WHOLE — the
       annotation-driven pair coercion at the let sites (a concrete
