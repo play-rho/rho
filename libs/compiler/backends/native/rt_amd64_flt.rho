@@ -17,6 +17,9 @@ use mn.mn_shr_r64_imm;
 use mn.mn_or_r64_r64;
 use mn.mn_add_r64_r64;
 use mn.mn_shl_r64_imm;
+use mn.mn_shl_r64_cl;
+use mn.mn_shr_r64_cl;
+use mn.mn_jle;
 use mn.mn_movq_xmm_gpr;
 use mn.mn_ldrb8_idx;
 use mn.mn_strb8_idx;
@@ -145,9 +148,9 @@ pub fn emit_nflt_sprint_amd64(mut a: Asm, pfx: string) {
   // zero -> "0.0"/"-0.0" (m==0 && expfield==0; §5's integral law —
   // zero is integral, the point stays; the wasm kernel's twin row)
   mn_test_rr(mut a, 1, 1);
-  mn_jne(mut a, pfx + "_dc");
+  mn_jne(mut a, pfx + "_fq");
   mn_test_rr(mut a, 2, 2);
-  mn_jne(mut a, pfx + "_dc");
+  mn_jne(mut a, pfx + "_fq");
   mn_mov_r_mr_disp8(mut a, 12, 4, 40);
   mn_mov_r_mr_disp8(mut a, 1, 4, 0);
   mn_test_rr(mut a, 1, 1);
@@ -164,6 +167,102 @@ pub fn emit_nflt_sprint_amd64(mut a: Asm, pfx: string) {
   mn_movb_mr_imm8(mut a, 12, 1, 46);
   mn_movb_mr_imm8(mut a, 12, 2, 48);
   mn_mov_r64_imm32(mut a, 0, 3);
+  a.emit8(233);
+  a.rel32(pfx + "_ep", 0);
+  // the INTEGRAL FAST PATH (the wasm kernel's own bypass — the
+  // bench line's REGISTERED TAIL, seated): with p = expfield -
+  // 1023 >= 0 and q = 52 - p, v = m' * 2^-q over m' = m | 2^52 —
+  // v integral iff q < 0 (p > 52, t = m' << -q) or (m' >> q) <<
+  // q == m' (t = m' >> q); |t| < 2^56 keeps at most 17
+  // significant digits, so the exact-17 text IS t's digits +
+  // ".0" — no bignum walk, no round to move. Everything else
+  // (q's low bits nonzero: fractional; 2^56 and up) keeps the
+  // exact lane — the wasm guard's 1e17 cut, binary
+  a.label(pfx + "_fq");
+  mn_cmp_r_imm(mut a, 2, 1023);
+  mn_jb(mut a, pfx + "_dc");
+  // rcx carries m into _dc and the shifts need cl — m saves to
+  // r9 (dead at _fq, unread at _dc) and every exit restores rcx
+  mn_mov_r64_r64(mut a, 9, 1);
+  mn_mov_r64_imm32(mut a, 11, 1);
+  mn_shl_r64_imm(mut a, 11, 52);
+  mn_mov_r64_r64(mut a, 0, 9);
+  mn_or_r64_r64(mut a, 0, 11);
+  mn_mov_r64_imm32(mut a, 11, 1075);
+  mn_sub_r64_r64(mut a, 11, 2);
+  mn_mov_r64_r64(mut a, 1, 11);
+  mn_test_rr(mut a, 1, 1);
+  mn_jns(mut a, pfx + "_fqp");
+  // p > 52: the left shift can WRAP past 2^56 (the wrapped t
+  // would pass the bound check) — only expfield <= 1078
+  // (p <= 55) keeps t inside 64 bits; wider rides the exact lane
+  // (the exit stub restores rcx; the shift still needs q in cl)
+  mn_cmp_r_imm(mut a, 2, 1078);
+  mn_ja(mut a, pfx + "_fqx");
+  mn_neg(mut a, 1);
+  mn_shl_r64_cl(mut a, 0);
+  mn_mov_r64_r64(mut a, 1, 9);
+  a.emit8(233);
+  a.rel32(pfx + "_fqb", 0);
+  a.label(pfx + "_fqx");
+  mn_mov_r64_r64(mut a, 1, 9);
+  a.emit8(233);
+  a.rel32(pfx + "_dc", 0);
+  a.label(pfx + "_fqp");
+  mn_mov_r64_r64(mut a, 11, 0);
+  mn_shr_r64_cl(mut a, 0);
+  mn_mov_r64_r64(mut a, 10, 0);
+  mn_shl_r64_cl(mut a, 10);
+  mn_cmp_r64_r64(mut a, 10, 11);
+  mn_mov_r64_r64(mut a, 1, 9);
+  mn_jne(mut a, pfx + "_dc");
+  a.label(pfx + "_fqb");
+  mn_mov_r64_imm32(mut a, 10, 1);
+  mn_shl_r64_imm(mut a, 10, 56);
+  mn_cmp_r64_r64(mut a, 10, 0);
+  mn_mov_r64_r64(mut a, 1, 9);
+  mn_jle(mut a, pfx + "_dc");
+  // the digit loop rides the POSITIVE magnitude (DIV is
+  // unsigned); the sign park owns the '-' at write time
+  // the digits, LSB-first into DIG[0..]: rdx:rax / 10
+  mn_lea_rsp_off32(mut a, 3, 400);
+  mn_mov_r64_imm32(mut a, 8, 10);
+  mn_mov_r64_imm32(mut a, 9, 0);
+  a.label(pfx + "_fql");
+  mn_mov_r64_imm32(mut a, 2, 0);
+  mn_div_r64(mut a, 8);
+  mn_add_r_imm8(mut a, 2, 48);
+  mn_strb8_idx(mut a, 3, 9, 2);
+  mn_add_r_imm8(mut a, 9, 1);
+  mn_test_rr(mut a, 0, 0);
+  mn_jne(mut a, pfx + "_fql");
+  // out: sign, the digits MSB-first, ".0" — indexed writes off
+  // the r12 base (r13 = write index, r11 = the 1), r13 IS the
+  // length when the last byte lands
+  mn_mov_r_mr_disp8(mut a, 12, 4, 40);
+  mn_mov_r64_imm32(mut a, 11, 1);
+  mn_mov_r64_imm32(mut a, 13, 0);
+  mn_mov_r_mr_disp8(mut a, 10, 4, 0);
+  mn_test_rr(mut a, 10, 10);
+  mn_je(mut a, pfx + "_fqs");
+  mn_mov_r64_imm32(mut a, 10, 45);
+  mn_strb8_idx(mut a, 12, 13, 10);
+  mn_add_r64_r64(mut a, 13, 11);
+  a.label(pfx + "_fqs");
+  a.label(pfx + "_fqw");
+  mn_dec_r64(mut a, 9);
+  mn_ldrb8_idx(mut a, 10, 3, 9);
+  mn_strb8_idx(mut a, 12, 13, 10);
+  mn_add_r64_r64(mut a, 13, 11);
+  mn_test_rr(mut a, 9, 9);
+  mn_jne(mut a, pfx + "_fqw");
+  mn_mov_r64_imm32(mut a, 10, 46);
+  mn_strb8_idx(mut a, 12, 13, 10);
+  mn_add_r64_r64(mut a, 13, 11);
+  mn_mov_r64_imm32(mut a, 10, 48);
+  mn_strb8_idx(mut a, 12, 13, 10);
+  mn_add_r64_r64(mut a, 13, 11);
+  mn_mov_r64_r64(mut a, 0, 13);
   a.emit8(233);
   a.rel32(pfx + "_ep", 0);
   // decompose: subnormal keeps m, E=-1074; normal ORs the

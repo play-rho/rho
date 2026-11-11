@@ -308,16 +308,23 @@ for sec in $SECS; do
         || fail "$sec stdout: expected line5 -9223372036854775808, got ($out)"
       ;;
     # F2: the float text — the wasm lane's sprint_f64 goldens, all
-    # 20 lines exact on BOTH ISAs (byte-identical across the roads)
+    # 24 lines exact on BOTH ISAs (byte-identical across the roads;
+    # rows 9-12 ride the INTEGRAL FAST PATH: a multi-digit row, the
+    # 2^53 ceiling, the largest fast value (2^53-1)<<3, and 2^56 —
+    # the first value the fast path refuses by bound)
     amd64f64|arm64f64)
-      f64_want="0
--0
+      f64_want="0.0
+-0.0
 1.0
 -1.5
 0.10000000000000001
 0.29999999999999999
 3.1415926535897931
 123456789012345680000.0
+40000.0
+9007199254740992.0
+72057594037927928.0
+72057594037927936.0
 0.0001
 1.0000000000000001e-5
 1e21
@@ -330,7 +337,7 @@ for sec in $SECS; do
 inf
 -inf
 nan"
-      printf '%s\n' "$out" | sed -n '1,20p' > "$TMP/f64_got"
+      printf '%s\n' "$out" | sed -n '1,24p' > "$TMP/f64_got"
       printf '%s\n' "$f64_want" > "$TMP/f64_want"
       cmp -s "$TMP/f64_got" "$TMP/f64_want" \
         || fail "$sec stdout: the f64 golden walk differs ($(diff "$TMP/f64_got" "$TMP/f64_want" | head -3))"

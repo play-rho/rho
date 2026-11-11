@@ -58,6 +58,7 @@ use mn.mn_lsr_x_imm;
 use mn.mn_lsr_w_imm;
 use mn.mn_lsl_x_imm;
 use mn.mn_lsl_x_reg;
+use mn.mn_lsr_x_reg;
 use mn.mn_orr_x;
 use mn.mn_movn_x;
 use mn.mn_fmov_x_d;
@@ -1147,8 +1148,8 @@ pub fn emit_nflt_sprint_arm64(mut a: Asm, pfx: string) {
   a.label(pfx + "_nx");
   // zero -> "0.0"/"-0.0" (m==0 && expfield==0; §5's integral law —
   // zero is integral, the point stays; the wasm kernel's twin row)
-  mn_cbnz(mut a, 10, pfx + "_dc");
-  mn_cbnz(mut a, 11, pfx + "_dc");
+  mn_cbnz(mut a, 10, pfx + "_fq");
+  mn_cbnz(mut a, 11, pfx + "_fq");
   mn_ldr_x_imm(mut a, 20, 31, 40);
   mn_ldr_x_imm(mut a, 9, 31, 0);
   mn_cbz(mut a, 9, pfx + "_zp");
@@ -1170,6 +1171,85 @@ pub fn emit_nflt_sprint_arm64(mut a: Asm, pfx: string) {
   mn_movz(mut a, 14, 48);
   mn_strb_imm(mut a, 14, 20, 2);
   mn_movz(mut a, 0, 3);
+  mn_b(mut a, pfx + "_ep");
+  // the INTEGRAL FAST PATH (the wasm kernel's own bypass — the
+  // bench line's REGISTERED TAIL, seated; the amd64 twin's law):
+  // with p = expfield - 1023 >= 0 and q = 52 - p, v = m' * 2^-q
+  // over m' = m | 2^52 — v integral iff q < 0 (p > 52,
+  // t = m' << -q) or (m' >> q) << q == m' (t = m' >> q); |t| <
+  // 2^56 keeps at most 17 significant digits, so the exact-17
+  // text IS t's digits + ".0" — no bignum walk, no round to
+  // move. Everything else (q's low bits nonzero: fractional;
+  // 2^56 and up) keeps the exact lane — the wasm guard's 1e17
+  // cut, binary
+  a.label(pfx + "_fq");
+  mn_movz(mut a, 13, 1023);
+  mn_cmp_reg(mut a, 11, 13);
+  mn_bcond(mut a, pfx + "_dc", 3);
+  mn_movz(mut a, 13, 1);
+  mn_lsl_x_imm(mut a, 13, 13, 52);
+  mn_orr_x(mut a, 8, 10, 13);
+  mn_movz(mut a, 9, 1075);
+  mn_sub_x(mut a, 9, 9, 11);
+  mn_cmp_reg(mut a, 9, 31);
+  mn_bcond(mut a, pfx + "_fqp", 5);
+  // p > 52: the left shift can WRAP past 2^56 (the wrapped t
+  // would pass the bound check) — only expfield <= 1078
+  // (p <= 55) keeps t inside 64 bits; wider rides the exact lane
+  mn_movz(mut a, 13, 1078);
+  mn_cmp_reg(mut a, 11, 13);
+  mn_bcond(mut a, pfx + "_dc", 8);
+  mn_sub_x(mut a, 9, 31, 9);
+  mn_lsl_x_reg(mut a, 0, 8, 9);
+  mn_b(mut a, pfx + "_fqb");
+  a.label(pfx + "_fqp");
+  mn_lsr_x_reg(mut a, 0, 8, 9);
+  mn_lsl_x_reg(mut a, 13, 0, 9);
+  mn_cmp_reg(mut a, 13, 8);
+  mn_bcond(mut a, pfx + "_dc", 1);
+  a.label(pfx + "_fqb");
+  mn_movz(mut a, 13, 1);
+  mn_lsl_x_imm(mut a, 13, 13, 56);
+  mn_cmp_reg(mut a, 13, 0);
+  mn_bcond(mut a, pfx + "_dc", 13);
+  // the digit loop rides the POSITIVE magnitude (UDIV is
+  // unsigned); the sign park owns the '-' at write time
+  // the digits, LSB-first into DIG[0..] (udiv/msub — the ISA's
+  // own divmod; x13 = the DIG base, x12 = 10, x10 = i)
+  mn_add_imm(mut a, 13, 31, 400);
+  mn_movz(mut a, 12, 10);
+  mn_movz(mut a, 10, 0);
+  a.label(pfx + "_fql");
+  mn_udiv(mut a, 9, 0, 12);
+  mn_msub(mut a, 8, 9, 12, 0);
+  mn_add_imm(mut a, 8, 8, 48);
+  mn_strb_idx(mut a, 8, 13, 10);
+  mn_add_imm(mut a, 10, 10, 1);
+  mn_mov_x(mut a, 0, 9);
+  mn_cbnz(mut a, 0, pfx + "_fql");
+  // out: sign, the digits MSB-first, ".0" — x20 the base, x21
+  // the write index (the length when the last byte lands)
+  mn_ldr_x_imm(mut a, 20, 31, 40);
+  mn_movz(mut a, 21, 0);
+  mn_ldr_x_imm(mut a, 9, 31, 0);
+  mn_cbz(mut a, 9, pfx + "_fqs");
+  mn_movz(mut a, 14, 45);
+  mn_strb_idx(mut a, 14, 20, 21);
+  mn_add_imm(mut a, 21, 21, 1);
+  a.label(pfx + "_fqs");
+  a.label(pfx + "_fqw");
+  mn_sub_imm(mut a, 10, 10, 1);
+  mn_ldrb_idx(mut a, 14, 13, 10);
+  mn_strb_idx(mut a, 14, 20, 21);
+  mn_add_imm(mut a, 21, 21, 1);
+  mn_cbnz(mut a, 10, pfx + "_fqw");
+  mn_movz(mut a, 14, 46);
+  mn_strb_idx(mut a, 14, 20, 21);
+  mn_add_imm(mut a, 21, 21, 1);
+  mn_movz(mut a, 14, 48);
+  mn_strb_idx(mut a, 14, 20, 21);
+  mn_add_imm(mut a, 21, 21, 1);
+  mn_mov_x(mut a, 0, 21);
   mn_b(mut a, pfx + "_ep");
   // decompose: subnormal keeps m, E=-1074 (movn's ~1073);
   // normal ORs the implicit bit, E=expfield-1075

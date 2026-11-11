@@ -166,6 +166,15 @@ pub fn mn_shl_r64_cl(mut a: Asm, r: i32) {
   let m = 192 | 4 << 3 | r & 7;
   a.emit8(m as u8);
 }
+// shr r64, cl (REX.W D3 /5 — the SHL twin's logical right; the
+// integral fast path's q-shift reads m' down to t)
+pub fn mn_shr_r64_cl(mut a: Asm, r: i32) {
+  let rex = 72 | r >> 3;
+  a.emit8(rex as u8);
+  a.emit8(211);
+  let m = 192 | 5 << 3 | r & 7;
+  a.emit8(m as u8);
+}
 // or dr, sr (REX.W 09 /r, reg=sr rm=dr — the bn shl's carry merge;
 // ADD would only match under a disjointness argument, the wasm
 // lane's law is OR)
@@ -1140,6 +1149,12 @@ pub fn mn_lsl_x_imm(mut a: Asm, rd: i32, rn: i32, s: i32) {
 // walk; X-form so the product's high half survives for the carry)
 pub fn mn_lsl_x_reg(mut a: Asm, rd: i32, rn: i32, rm: i32) {
   let w = 2596282368 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;
+  a.emit32le(w as u32);
+}
+// LSRV Xd, Xn, Xm (LSLV's logical right — the integral fast
+// path's q-shift, m' down to t)
+pub fn mn_lsr_x_reg(mut a: Asm, rd: i32, rn: i32, rm: i32) {
+  let w = 2596283392 as i64 | rm as i64 << 16 | rn as i64 << 5 | rd as i64;
   a.emit32le(w as u32);
 }
 // ORR Xd, Xn, Xm (register form, LSL #0 — the bn shl's carry

@@ -1078,9 +1078,23 @@ hold.
       made the old probes vacuous: 123456789.0 → 123456789.5
       (the exact lane still walks) and 40000.0 → S stays 0 on a
       fresh instance (the bypass's own signature). REGISTERED
-      TAIL: the native roads' float text (rt_amd64_flt /
-      rt_arm64_flt) carries no such path — its seat is the
-      native parity sweep; the n-body row's 24-iteration
+      TAIL (SEATED 2026-11-12): the native roads' float text
+      carried no such path — now it does (rt_amd64_flt's sprint
+      + the arm64 twin in rt_arm64_num): an integer-only guard
+      (expfield >= 1023; q = 52 - p; q >= 0 shifts down and
+      tests (t << q) == m', q < 0 requires expfield <= 1078 so
+      the left shift cannot wrap; both arms bound t < 2^56 —
+      the wasm guard's 1e17 cut, binary) renders the digits
+      straight out, the bignum walk never runs. MEASURED: 500k
+      integral prints 0.26 -> 0.14s (1.9x end-to-end, arm64
+      docker), the fractional class unmoved (0.26 = 0.26);
+      proven byte-identical on all three roads by a ~240-value
+      class sweep (integral x 2^k both signs, odd/2^k refusals,
+      the WRAP class 2^63 and up — the naive shift's own trap,
+      caught by the smoke's line-8 golden), and the smoke's f64
+      golden grew to 24 rows (the multi-digit fast row, the 2^53
+      ceiling, the largest fast value (2^53-1)<<3, and 2^56 —
+      the bound's first refusal); the n-body row's 24-iteration
       Newton-Raphson sqrt stays (f64 has no intrinsic — that
       intrinsic is its own row).
 - [x] **G2 (0.4.0) — THE DETERMINISM CLAIM, PUBLISHED**: the
