@@ -770,10 +770,12 @@ hold.
 //      check by name), the SELF road's emit cut (its lower
 //      refuses every dyn-mentioning let at the seam — the
 //      registered arc state), and the REGISTERED SIMPLIFICATION:
-//      the per-(trait, target) walkers are N IDENTICAL fns (the
-//      obj release self-dispatches; one shared walker serves
-//      every pair) — consolidating is the next slice's own
-//      commit.]
+//      LANDED the same session — the N per-(trait, target)
+//      walkers are now ONE shared fn (the Shared cell's own law:
+//      the body is (trait, target)-free, the obj field's release
+//      self-dispatches its struct walker; the map retired for a
+//      plain has/id pair on Em; suites 632/632, validate +
+//      wasmtime green, the canary byte-identical).]
 
 
       [THE COERCION SLICE + THE SEAM LANDED 2026-11-12 (session

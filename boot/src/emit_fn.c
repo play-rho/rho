@@ -718,8 +718,11 @@ void emit_shared_walker(Em *em) {
 }
 
 
-void emit_dyn_pair_walker(Em *em, Node *trait, Ty *target) {
-    (void)trait; (void)target;
+// the SHARED dyn-pair walker (D1 §32.1): the body is (trait,
+// target)-free — field 0 (the VT block) and field 1 (the concrete
+// object) release plainly, the obj's own header self-dispatching
+// its struct walker
+void emit_dyn_pair_walker(Em *em) {
     WType wt;
     memset(&wt, 0, sizeof wt);
     ValType *wp = NULL;
@@ -790,10 +793,9 @@ void emit_dyn_pair_materialize(Em *em, Node *n, Node *trait, Ty *target) {
         e(em, OP_I32_CONST, 0);
         e(em, OP_I32_STORE, 0);
     }
-    const char *dkey = arena_sprintf(g_ar, "%p@%s",
-                                     (void *)trait, ty_fmt(target));
-    void *wid = map_get(em->dyn_pair_walker_ids, dkey);
-    u32 walker = wid ? (u32)(uintptr_t)wid : 0;
+    // the SHARED pair walker (the body is (trait, target)-free —
+    // the obj field's own header self-dispatches its struct walk)
+    u32 walker = em->dyn_pair_walker;
     e(em, OP_I32_CONST, K_HDR_BYTES + 8);
     e(em, OP_CALL, k_ids.alloc);
     u32 pr = new_slot(em, ty_new(TY_I32));
@@ -1366,19 +1368,18 @@ void emit_closure_prescan(Em *em) {
         next_walker++;
         em->shared_walker = next_walker;
     }
-    em->dyn_pair_walker_ids = map_new();
-    em->ndyn_pair_walkers = 0;
-    if (g_ck && g_ck->dyn_pair_list)
-        for (usize i = 0; i < ALEN(g_ck->dyn_pair_list); i++) {
-            DynPairRec *r = g_ck->dyn_pair_list[i];
-            const char *dkey = arena_sprintf(g_ar, "%p@%s",
-                                             (void *)r->trait,
-                                             ty_fmt(r->target));
-            next_walker++;
-            em->ndyn_pair_walkers++;
-            map_put(em->dyn_pair_walker_ids, dkey,
-                    (void *)(uintptr_t)next_walker);
-        }
+    // D1 §32.1: the dyn pair's walker — ONE fn for every pair (the
+    // body is (trait, target)-independent: the obj field's own
+    // header self-dispatches its struct walker, so the pair walker
+    // only releases the two plain refs), reserved when the checker
+    // recorded any (trait, target) row (the Shared cell's own law)
+    em->has_dyn_pair_walker = false;
+    em->dyn_pair_walker = 0;
+    if (g_ck && g_ck->dyn_pair_list && ALEN(g_ck->dyn_pair_list)) {
+        next_walker++;
+        em->has_dyn_pair_walker = true;
+        em->dyn_pair_walker = next_walker;
+    }
     for (usize i = 0; i < em->nclosures; i++) {
         CapLayout cl;
         cap_layout(em, em->closures[i], &cl);

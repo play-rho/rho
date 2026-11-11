@@ -1909,14 +1909,16 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
                      + (u32)ALEN(em.m->funcs) - 1;
             APUSH(el.func_idxs, fi);
         }
-        if (g_ck && g_ck->dyn_pair_list)
-            for (usize i = 0; i < ALEN(g_ck->dyn_pair_list); i++) {
-                DynPairRec *r = g_ck->dyn_pair_list[i];
-                emit_dyn_pair_walker(&em, r->trait, r->target);
-                u32 fi = (u32)ALEN(em.m->imports)
-                         + (u32)ALEN(em.m->funcs) - 1;
-                APUSH(el.func_idxs, fi);
-            }
+        // D1 §32.1: the dyn pair's walker — ONE fn (the Shared
+        // cell's own law: the body is (trait, target)-free), the
+        // id the prescan reserved when the checker recorded any
+        // (trait, target) row
+        if (em.has_dyn_pair_walker) {
+            emit_dyn_pair_walker(&em);
+            u32 fi = (u32)ALEN(em.m->imports)
+                     + (u32)ALEN(em.m->funcs) - 1;
+            APUSH(el.func_idxs, fi);
+        }
 
         // closures (B7.4): bodies in pre-scan order; managed-capture
         // walker fns join this same segment (ids continue); closure

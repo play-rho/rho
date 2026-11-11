@@ -83,8 +83,9 @@ typedef struct Em {
     Map *static_globals;     // static decl ptr -> first global idx
     Map *slice_walker_ids;   // managed elem fmt -> walker table id
     u32 nslice_walkers;      // the family size (base math)
-    Map *dyn_pair_walker_ids;
-    u32 ndyn_pair_walkers;
+    bool has_dyn_pair_walker;   // D1 §32.1: ONE pair walker serves
+    u32 dyn_pair_walker;        // every (trait, target) row — the
+                                // obj field's release self-dispatches
     Map *dyn_pair_fn_slots;
     u32 ndyn_pair_fns;
     Map *eq_step_of;    // struct decl -> table id (emit_eq.c)
@@ -221,7 +222,7 @@ u32 sig_type_idx(Em *em, ValType *ps, usize np, ValType *rs,
 // W.0.2.3h h4: the Shared[T] cell's walker fn — one plain release
 // of the wrapped reference at +16 (the wrapped object is ordinary)
 void emit_shared_walker(Em *em);
-void emit_dyn_pair_walker(Em *em, Node *trait, Ty *target);
+void emit_dyn_pair_walker(Em *em);
 void emit_dyn_pair_materialize(Em *em, Node *n, Node *trait, Ty *target);
 void emit_dyn_dispatch(Em *em, Node *n, Ty *dt);
 void scope_track_dyn(Em *em, Local *loc, u32 slot);
