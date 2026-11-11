@@ -594,11 +594,23 @@ pub fn Map.remove(mut self, k: K) -> bool {
   }
   return false;
 }
+// the exact-count seat (the three collectors below): the live
+// count is already known, so the answer's buffer is seated in ONE
+// allocation instead of the log2(n) reallocations a bare push
+// loop paid. The first live key doubles as the placeholder the
+// fresh cells carry — Vec.ensure's own law, a fresh cell is
+// written before it is read — and an empty table seats nothing
 pub fn Map.keys(self) -> Vec[K] {
   let mut out = Vec[K] { buf: [], n: 0 };
+  let mut seated = false;
   for i in 0..len(self.state) {
     if self.state[i] == 1 {
-      out.push(self.keys[i].get());
+      let k = self.keys[i].get();
+      if !seated {
+        out.reserve_exact(self.count, k);
+        seated = true;
+      }
+      out.push(k);
     }
   }
   return out;
@@ -610,9 +622,15 @@ pub fn Map.keys(self) -> Vec[K] {
 // wrapper position)
 pub fn Map.entries(self) -> Vec[(K, V)] {
   let mut out = Vec[(K, V)] { buf: [], n: 0 };
+  let mut seated = false;
   for i in 0..len(self.state) {
     if self.state[i] == 1 {
-      out.push((self.keys[i].get(), self.vals[i].get()));
+      let pair = (self.keys[i].get(), self.vals[i].get());
+      if !seated {
+        out.reserve_exact(self.count, pair);
+        seated = true;
+      }
+      out.push(pair);
     }
   }
   return out;
@@ -620,9 +638,15 @@ pub fn Map.entries(self) -> Vec[(K, V)] {
 // F3: the values over the live slots, keys()/entries()' own order
 pub fn Map.values(self) -> Vec[V] {
   let mut out = Vec[V] { buf: [], n: 0 };
+  let mut seated = false;
   for i in 0..len(self.state) {
     if self.state[i] == 1 {
-      out.push(self.vals[i].get());
+      let v = self.vals[i].get();
+      if !seated {
+        out.reserve_exact(self.count, v);
+        seated = true;
+      }
+      out.push(v);
     }
   }
   return out;

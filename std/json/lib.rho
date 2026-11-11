@@ -110,17 +110,21 @@ fn enc_into(mut b: ByteBuf, j: Json) {
     },
     Json.Obj(m) => {
       b.push(123);
-      let ks = m.keys();
-      let mut i: usize = 0;
-      while i < ks.len() {
-        if i > 0 {
+      // Map.each is the encoder's own seat: it walks the live slots in
+      // keys()' order (std/collections' slot-order law) and hands the
+      // value along, so the object arm allocates no key vector and
+      // does no per-key lookup. The separator state is the buffer's
+      // own length — `base` is the length just past '{', so the first
+      // entry writes no comma
+      let base = b.len();
+      m.each(fn(k: string, v: Json) {
+        if b.len() > base {
           b.push(44);
         }
-        esc_into(mut b, ks.get(i).get());
+        esc_into(mut b, k);
         b.push(58);
-        enc_into(mut b, m.get(ks.get(i).get()).get());
-        i = i + 1;
-      }
+        enc_into(mut b, v);
+      });
       b.push(125);
     },
   }
@@ -541,7 +545,7 @@ fn Parser.value(mut self) -> Option[Json] {
 }
 // One complete document (trailing non-whitespace refuses).
 pub fn parse(src: string) -> Option[Json] {
-  let mut p = Parser { src: src, at: 0 };
+  let mut p = Parser { src, at: 0 };
   match p.value() {
     Option.Some(v) => {
       p.ws();

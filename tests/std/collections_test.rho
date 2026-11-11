@@ -18,6 +18,7 @@
 // out: m100=100 k9=true
 // out: res=4 10 20 30 post=40 len=4
 // out: res-shrink=4 res-zero=0
+// out: collect true true 129
 use std.collections.Vec;
 use std.collections.Map;
 fn main() -> i32 {
@@ -144,5 +145,57 @@ fn main() -> i32 {
   let mut z: Vec[i32] = Vec.default();
   z.reserve_exact(0, 0);
   printf("res-zero={}\n", z.len());
+  // the collectors' exact-count seat: keys()/values()/entries()
+  // size the answer once from the live count and hold the SAME
+  // live-slot order — entries' pair is keys'[i] and values'[i] at
+  // every position — Map.each walks that order too (the json
+  // encoder's seat), and every live key still reads back its
+  // value. Tombstones ride the scan (a removed slot is skipped,
+  // never compacted), so the row removes two entries first and
+  // spans several growth boundaries of the table
+  let mut cm: Map[string, i32] = Map.default();
+  let mut ci: i32 = 0;
+  while ci < 131 {
+    cm.put(format("k{}", ci * 7), ci);
+    ci = ci + 1;
+  }
+  cm.remove("k14");
+  cm.remove("k35");
+  let live = cm.len();
+  let cks = cm.keys();
+  let cvs = cm.values();
+  let ces = cm.entries();
+  let mut collect_ok = cks.len() == live && cvs.len() == live && ces.len() == live;
+  let mut wi: usize = 0;
+  while wi < ces.len() {
+    let pair = ces.get(wi).get();
+    if pair.0 != cks.get(wi).get() || pair.1 != cvs.get(wi).get() {
+      collect_ok = false;
+    }
+    match cm.get(pair.0) {
+      Option.Some(gv) => {
+        if gv != pair.1 {
+          collect_ok = false;
+        }
+      },
+      Option.None => {
+        collect_ok = false;
+      },
+    }
+    wi = wi + 1;
+  }
+  let mut walkv: Vec[string] = Vec.default();
+  cm.each(fn(ck: string, cv: i32) {
+    walkv.push(ck);
+  });
+  let mut each_ok = walkv.len() == live;
+  let mut ei2: usize = 0;
+  while ei2 < walkv.len() {
+    if walkv.get(ei2).get() != cks.get(ei2).get() {
+      each_ok = false;
+    }
+    ei2 = ei2 + 1;
+  }
+  printf("collect {} {} {}\n", collect_ok, each_ok, live);
   return 0;
 }
