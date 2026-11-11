@@ -85,6 +85,74 @@ pub struct Gen {
   nwalk: i32,
   // W.0.2.3g: the pool's base — past the vtable records
   pool_base: i32,
+  // the open-label stack: one entry per wasm loop/block/if the
+  // emitter has opened, OUTERMOST FIRST. A br depth is computed
+  // from it (never hand-counted): the tower's own dispatch loop
+  // and a structured loop's block both shift every later edge.
+  labels: Vec[WLabel],
+  // the open towers, innermost last: an edge no open label can
+  // reach dispatches through the innermost tower that SEATS its
+  // target ($b = the tower's slot for the block)
+  towers: Vec[WTower],
+  // the fn's CFG analysis (gen_one fills it before emission):
+  // predecessor lists, the natural loop per back-edge header
+  // (empty = not a header), and the reducibility gate (true =
+  // overlapping non-nested loops: emit the plain tower)
+  preds: Vec[Vec[u32]],
+  loops: Vec[Vec[u32]],
+  loops_bad: bool,
+}
+// one open wasm label ($L, $E, a wrapper, a structured loop head,
+// an if arm). kind selects which br scheme may target it.
+pub struct WLabel {
+  kind: i32,
+  // the IR block the label seats (0 for non-block labels)
+  blk: u32,
+}
+// a dispatch tower's seat map: live is the br_table slot order
+// (ascending block ids); pos[id] is the slot the tower's $b holds
+// (-1 = the block is not a seat here — a structured loop inside
+// the tower consumed it); disp_at is the absolute label-stack
+// index of the tower's dispatch loop.
+pub struct WTower {
+  live: Vec[u32],
+  pos: Vec[i32],
+  disp_at: i32,
+}
+// a tower wrapper: br lands on the wrapper's block seat
+pub const LK_WRAP: i32 = 0;
+// a tower's dispatch loop head ($b br_table)
+pub const LK_DISP: i32 = 1;
+// a structured loop head: br re-enters the block's body
+pub const LK_LOOP: i32 = 2;
+// a tower's exit block (the br_table default)
+pub const LK_EXIT: i32 = 3;
+// an if arm (no branch target of its own)
+pub const LK_IF: i32 = 4;
+pub fn push_label(mut g: Gen, kind: i32, blk: u32) {
+  g.labels.push(WLabel { kind, blk });
+}
+pub fn pop_label(mut g: Gen) {
+  match g.labels.pop() {
+    Option.Some(_) => {},
+    Option.None => {
+      g.err = "irgen: label stack underflow";
+    },
+  }
+}
+// the br depth to the innermost open label of (kind, blk), or -1.
+// Depth counts EVERY open label above the target, which is why the
+// callers never add constants of their own.
+pub fn open_depth(g: Gen, kind: i32, blk: u32) -> i64 {
+  let mut i = g.labels.len();
+  while i > 0 {
+    i = i - 1;
+    let lb = g.labels.get(i).get();
+    if lb.kind == kind && lb.blk == blk {
+      return (g.labels.len() - 1 - i) as i64;
+    }
+  }
+  return -1;
 }
 pub fn void_ctrl(op: WOp) -> WInstr {
   let mut i = instr(op, 0);

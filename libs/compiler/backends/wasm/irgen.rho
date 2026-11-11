@@ -8,14 +8,25 @@
 // SSA → wasm mapping: every vreg is one local of its lane (narrow
 // ints ride i32 and stay width-truncated — the wrap law); block
 // parameters are plain locals set before each dispatch edge. The
-// CFG rides a DISPATCH LOOP: one wasm block wrapper per IR block
-// (innermost = block 0), a br_table on the current-block local at
-// the top, and every block body ends by setting the next id and
-// branching back to the loop head — correct for every reducible or
-// irreducible CFG the lowering can build, with structured emission
-// a later optimization. Self-tail loops (TCO's br b0) ride the same
-// dispatch. Trap terminators call the kernel panic and end
-// unreachable; Ret loads its value and returns.
+// CFG rides a DISPATCH TOWER as the fallback: one wasm block
+// wrapper per block (innermost = the first seat), a br_table on
+// the current-block local, and any edge no open label reaches
+// sets the next id and branches back to the tower head. Two
+// direct shapes sit on top of it, and they are the hot ones: a
+// FORWARD edge branches straight to the target's wrapper (the
+// wrapper is still open and its end is the target's seat), and a
+// NATURAL LOOP emits as a real wasm loop — loop(LH){head body;
+// inner tower} — so a latch's back edge is `br LH`, re-entering
+// the header body with no id store and no br_table. A back edge
+// to an enclosing loop header uses that loop's label (continue of
+// an outer loop); anything the label stack cannot name falls back
+// to the tower. The header is the loop's minimum block id
+// (lowering creates it first) and the loop is the DFS-natural
+// loop, so the region has no entry but the header; irreducible
+// CFGs (overlapping non-nested loops) keep the plain tower. Self-
+// tail loops (TCO's br b0) ride the same structured loop at block
+// 0. Trap terminators call the kernel panic and end unreachable;
+// Ret loads its value and returns.
 // the gen knot rides its own module (session 127's cut): these
 // lines sit BEFORE irgen_base's so the knot's fns keep emitting
 // ahead of the base family's block (the module-order law — a
@@ -245,7 +256,7 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   // the table seat stay automatic (no lower/gen id drift)
   let nwalk_total = nwalkers as i32 + ls.slice_elems.len() as i32;
   let kids = kernel_install_f(mut m, nwalk_total, true, threads);
-  let mut g = Gen { m, ids: kids, drop_hooks: Vec.default(), fidx: new_iidx(), f: funcs.get(0).get(), code: Vec.default(), locs: Vec.default(), lanes: Vec.default(), blocal: 0, pool: 0, pool_of: Map.default(), fnslots: new_fnslots(), nres_of: new_iidx(), planes_of: Map.default(), gidx: new_iidx(), err: "", eq_base: 0, hash_base: 0, nwalk: 0, pool_base: 8192 + 32 * (1 + nwalk_total) };
+  let mut g = Gen { m, ids: kids, drop_hooks: Vec.default(), fidx: new_iidx(), f: funcs.get(0).get(), code: Vec.default(), locs: Vec.default(), lanes: Vec.default(), blocal: 0, pool: 0, pool_of: Map.default(), fnslots: new_fnslots(), nres_of: new_iidx(), planes_of: Map.default(), gidx: new_iidx(), err: "", eq_base: 0, hash_base: 0, nwalk: 0, pool_base: 8192 + 32 * (1 + nwalk_total), labels: Vec.default(), towers: Vec.default(), preds: Vec.default(), loops: Vec.default(), loops_bad: false };
   // the statics' globals pre-create with their comptime inits
   // (H1.20 slice 6); a string spans (ptr, len) with its bytes in
   // the pool

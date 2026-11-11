@@ -23,6 +23,15 @@ use irgen_base.emit_conv;
 use irgen_base.callee_results;
 use irgen_base.vt_of_k;
 use irgen_base.emit_lane_conv_w;
+use irgen_base.WTower;
+use irgen_base.LK_WRAP;
+use irgen_base.LK_DISP;
+use irgen_base.LK_LOOP;
+use irgen_base.LK_EXIT;
+use irgen_base.LK_IF;
+use irgen_base.push_label;
+use irgen_base.pop_label;
+use irgen_base.open_depth;
 use model.ValT;
 use model.instr;
 use model.WFunc;
@@ -42,6 +51,8 @@ use std.collections.Vec;
 pub fn gen_one(mut g: Gen, f: IrFunc) -> WFunc {
   g.f = f;
   g.code = Vec.default();
+  g.labels = Vec.default();
+  g.towers = Vec.default();
   // vreg → local mapping: params first, then $b, then the rest.
   // A row spans its slots as adjacent registers and every slot's
   // local carries the SLOT's unified lane (reg_lanes) — so np
@@ -82,43 +93,25 @@ pub fn gen_one(mut g: Gen, f: IrFunc) -> WFunc {
   // $b = 0
   g.code.push(instr(WOp.I32Const, 0));
   g.code.push(instr(WOp.LocalSet, np as u64));
-  // the dispatch tower
-  let n = f.blocks.len() as i32;
-  // loop $L
-  g.code.push(void_ctrl(WOp.Loop));
-  // block $E
-  g.code.push(void_ctrl(WOp.Block));
-  let mut bi = n - 1;
-  while bi >= 0 {
-    g.code.push(void_ctrl(WOp.Block));
-    bi = bi - 1;
+  // the CFG analysis first (natural loops off DFS back edges),
+  // then the region emission: a loop header emits as a real wasm
+  // loop with its body at the head, so a latch's br re-enters the
+  // body without touching $b or a br_table; every edge no open
+  // label reaches still dispatches through a tower.
+  analyze_cfg(mut g);
+  let nb = f.blocks.len();
+  let mut ids: Vec[u32] = Vec.default();
+  let mut id0: usize = 0;
+  while id0 < nb {
+    ids.push(id0 as u32);
+    id0 = id0 + 1;
   }
-  // get $b; br_table [0..n-1] default n
-  g.code.push(instr(WOp.LocalGet, np as u64));
-  let mut tbl = instr(WOp.BrTable, n as u64);
-  let mut ti = 0;
-  while ti < n {
-    tbl.targets.push(ti);
-    ti = ti + 1;
+  let plan = plan_region(mut g, ids);
+  if plan.live.len() == 0 {
+    g.code.push(instr(WOp.Unreachable, 0));
+  } else {
+    emit_plan(mut g, plan);
   }
-  tbl.targets.push(n);
-  g.code.push(tbl);
-  // bodies: block bi's code sits after its wrapper's end, from
-  // innermost (0) to outermost (n-1)
-  let mut i2 = 0;
-  while i2 < n {
-    g.code.push(instr(WOp.End, 0));
-    gen_body(mut g, i2 as u32, n);
-    i2 = i2 + 1;
-  }
-  // close $E, then $L; the exit tail AFTER the loop is unreachable
-  // (every body ends in br $L / return / unreachable — and the
-  // unreachable must sit OUTSIDE the loop: inside it, the loop's
-  // fallthrough edge stays reachable and the module is invalid
-  // wasm, which lenient interpreters then misrun)
-  g.code.push(instr(WOp.End, 0));
-  g.code.push(instr(WOp.End, 0));
-  g.code.push(instr(WOp.Unreachable, 0));
   g.code.push(instr(WOp.End, 0));
   // the type: params expand rows slot-by-slot; a row ret takes
   // one result per slot lane
@@ -147,35 +140,461 @@ pub fn gen_one(mut g: Gen, f: IrFunc) -> WFunc {
   g.m.types.push(wt);
   return WFunc { tyidx: g.m.types.len() as i32 - 1, locals: extra, code: g.code, name: f.name, pub_name: false };
 }
-// the loop-branch depth from inside block bi's body: the open
-// labels there are $L, $E and the wrappers B(i+1)..B(n-1) — so
-// br $L sits n-bi labels deep (the wrappers at or under bi have
-// closed by then; body i lives inside B(i+1))
-pub fn loop_depth(n: i32, bi: i32) -> i64 {
-  return (n - bi) as i64;
+// the region's emission plan: live is the tower's br_table slot
+// order (ascending block ids), pos[id] the slot the tower's $b
+// holds (-1 when a structured loop inside the region consumed the
+// block), head[id] = 1 for a structured loop header, and inner[id]
+// its loop's non-header block ids.
+pub struct RegPlan {
+  live: Vec[u32],
+  pos: Vec[i32],
+  head: Vec[i32],
+  inner: Vec[Vec[u32]],
 }
-// a FORWARD edge rides the wrapper itself: from body bi the open
-// wrappers are B(bi+1)..B(n-1) at depths 0..n-bi-2, so B(t) sits at
-// t-bi-1 and lands exactly on body t (bodies follow their wrapper's
-// end). -1 when the target is behind (a back edge keeps the tower:
-// the loop head sits outside every body).
-pub fn direct_depth(bi: i32, t: u32) -> i64 {
-  if t as i32 > bi {
-    return (t as i32 - bi - 1) as i64;
+// one block's edge successors (terminator only)
+fn term_succs(t: Term) -> Vec[u32] {
+  let mut ss: Vec[u32] = Vec.default();
+  match t {
+    Term.Br(b, _) => {
+      ss.push(b);
+    },
+    Term.BrIf(_, b, _, e, _) => {
+      ss.push(b);
+      ss.push(e);
+    },
+    _ => {},
   }
-  return -1;
+  return ss;
 }
-// one IR block's body inside the tower
-pub fn gen_body(mut g: Gen, bi: u32, n: i32) {
-  let b = g.f.blocks.get(bi as usize).get();
-  // instructions
-  let mut ii: usize = 0;
-  while ii < b.insts.len() {
-    gen_inst(mut g, b.insts.get(ii).get());
-    ii = ii + 1;
+fn vec_has(xs: Vec[u32], x: u32) -> bool {
+  let mut i: usize = 0;
+  while i < xs.len() {
+    if xs.get(i).get() == x {
+      return true;
+    }
+    i = i + 1;
   }
-  // terminator
-  match b.term {
+  return false;
+}
+fn vec_subset(a: Vec[u32], b: Vec[u32]) -> bool {
+  let mut i: usize = 0;
+  while i < a.len() {
+    if !vec_has(b, a.get(i).get()) {
+      return false;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+// the natural loop per back-edge header, computed from a DFS from
+// block 0: edge u->v is a BACK edge iff v is a DFS ancestor of u
+// (enter[v] <= enter[u] and exit[u] <= exit[v]). The loop is the
+// predecessor closure of the latches, which is the classic natural
+// loop and — by construction — has no entry but the header. When
+// two headers' loops overlap without nesting the CFG is
+// irreducible: loops_bad keeps every block on the plain tower.
+pub fn analyze_cfg(mut g: Gen) {
+  let nb = g.f.blocks.len();
+  let mut preds: Vec[Vec[u32]] = Vec.default();
+  let mut b0: usize = 0;
+  while b0 < nb {
+    preds.push(Vec.default());
+    b0 = b0 + 1;
+  }
+  let mut b: usize = 0;
+  while b < nb {
+    let ss = term_succs(g.f.blocks.get(b).get().term);
+    let mut si: usize = 0;
+    while si < ss.len() {
+      preds.get(ss.get(si).get() as usize).get().push(b as u32);
+      si = si + 1;
+    }
+    b = b + 1;
+  }
+  g.preds = preds;
+  let mut loops: Vec[Vec[u32]] = Vec.default();
+  let mut l0: usize = 0;
+  while l0 < nb {
+    loops.push(Vec.default());
+    l0 = l0 + 1;
+  }
+  g.loops = loops;
+  g.loops_bad = false;
+  if nb == 0 {
+    return;
+  }
+  let mut enter: Vec[i32] = Vec.default();
+  let mut exit: Vec[i32] = Vec.default();
+  let mut seen: Vec[bool] = Vec.default();
+  let mut z: usize = 0;
+  while z < nb {
+    enter.push(-1);
+    exit.push(-1);
+    seen.push(false);
+    z = z + 1;
+  }
+  // the iterative DFS: two parallel stacks (node, next successor)
+  let mut stk: Vec[u32] = Vec.default();
+  let mut nxt: Vec[usize] = Vec.default();
+  let mut clock: i32 = 0;
+  seen.set(0, true);
+  enter.set(0, clock);
+  clock = clock + 1;
+  stk.push(0);
+  nxt.push(0);
+  while stk.len() > 0 {
+    let top = stk.len() - 1;
+    let u = stk.get(top).get();
+    let ss = term_succs(g.f.blocks.get(u as usize).get().term);
+    let mut ci = nxt.get(top).get();
+    let mut descended = false;
+    while ci < ss.len() {
+      let v = ss.get(ci).get();
+      ci = ci + 1;
+      if !seen.get(v as usize).get() {
+        nxt.set(top, ci);
+        seen.set(v as usize, true);
+        enter.set(v as usize, clock);
+        clock = clock + 1;
+        stk.push(v);
+        nxt.push(0);
+        descended = true;
+        ci = ss.len();
+      }
+    }
+    if !descended {
+      nxt.set(top, ci);
+      exit.set(u as usize, clock);
+      clock = clock + 1;
+      stk.pop();
+      nxt.pop();
+    }
+  }
+  // latches per header
+  let mut latches: Vec[Vec[u32]] = Vec.default();
+  let mut t0: usize = 0;
+  while t0 < nb {
+    latches.push(Vec.default());
+    t0 = t0 + 1;
+  }
+  let mut u2: usize = 0;
+  while u2 < nb {
+    if seen.get(u2).get() {
+      let ss = term_succs(g.f.blocks.get(u2).get().term);
+      let mut si: usize = 0;
+      while si < ss.len() {
+        let v = ss.get(si).get() as usize;
+        if seen.get(v).get() {
+          if enter.get(v).get() <= enter.get(u2).get() && exit.get(u2).get() <= exit.get(v).get() {
+            latches.get(v).get().push(u2 as u32);
+          }
+        }
+        si = si + 1;
+      }
+    }
+    u2 = u2 + 1;
+  }
+  // the natural loop per header: predecessor closure of its latches
+  let mut h: usize = 0;
+  while h < nb {
+    let ls = latches.get(h).get();
+    if ls.len() > 0 {
+      let mut inl: Vec[bool] = Vec.default();
+      let mut q: usize = 0;
+      while q < nb {
+        inl.push(false);
+        q = q + 1;
+      }
+      inl.set(h, true);
+      let mut work: Vec[u32] = Vec.default();
+      let mut li: usize = 0;
+      while li < ls.len() {
+        let x = ls.get(li).get();
+        if !inl.get(x as usize).get() {
+          inl.set(x as usize, true);
+          work.push(x);
+        }
+        li = li + 1;
+      }
+      let mut wi: usize = 0;
+      while wi < work.len() {
+        let x = work.get(wi).get();
+        let ps = g.preds.get(x as usize).get();
+        let mut pi: usize = 0;
+        while pi < ps.len() {
+          let p = ps.get(pi).get();
+          if !inl.get(p as usize).get() {
+            inl.set(p as usize, true);
+            if p != h as u32 {
+              work.push(p);
+            }
+          }
+          pi = pi + 1;
+        }
+        wi = wi + 1;
+      }
+      let mut lp: Vec[u32] = Vec.default();
+      let mut r: usize = 0;
+      while r < nb {
+        if inl.get(r).get() {
+          lp.push(r as u32);
+        }
+        r = r + 1;
+      }
+      g.loops.set(h, lp);
+    }
+    h = h + 1;
+  }
+  // reducibility: two loops overlap only by containment
+  let mut h2: usize = 0;
+  while h2 < nb {
+    let la = g.loops.get(h2).get();
+    if la.len() > 0 {
+      let mut h3: usize = h2 + 1;
+      while h3 < nb {
+        let lb = g.loops.get(h3).get();
+        if lb.len() > 0 {
+          let mut inter = false;
+          let mut i: usize = 0;
+          while i < la.len() {
+            if vec_has(lb, la.get(i).get()) {
+              inter = true;
+            }
+            i = i + 1;
+          }
+          if inter {
+            if !vec_subset(la, lb) && !vec_subset(lb, la) {
+              g.loops_bad = true;
+            }
+          }
+        }
+        h3 = h3 + 1;
+      }
+    }
+    h2 = h2 + 1;
+  }
+}
+// the loop's non-header blocks, ascending by block id
+fn asc_loop_minus(g: Gen, lp: Vec[u32], h: u32) -> Vec[u32] {
+  let nb = g.f.blocks.len();
+  let mut out: Vec[u32] = Vec.default();
+  let mut i: usize = 0;
+  while i < nb {
+    let x = i as u32;
+    if x != h && vec_has(lp, x) {
+      out.push(x);
+    }
+    i = i + 1;
+  }
+  return out;
+}
+// can loop h be structured from this region? All its blocks must be
+// in the region, h must be the loop's minimum id (its entry seat
+// comes first), and the CFG must be reducible.
+fn loop_fits(g: Gen, h: u32, lp: Vec[u32], ids: Vec[u32]) -> bool {
+  if g.loops_bad {
+    return false;
+  }
+  if !vec_has(ids, h) {
+    return false;
+  }
+  let mut i: usize = 0;
+  while i < lp.len() {
+    let x = lp.get(i).get();
+    if x != h && x < h {
+      return false;
+    }
+    if !vec_has(ids, x) {
+      return false;
+    }
+    i = i + 1;
+  }
+  return true;
+}
+// plan one region: choose the structured loops that nest here, mark
+// their non-header blocks consumed, and map every surviving block to
+// its tower slot.
+pub fn plan_region(mut g: Gen, ids: Vec[u32]) -> RegPlan {
+  let nb = g.f.blocks.len();
+  let mut pos: Vec[i32] = Vec.default();
+  let mut head: Vec[i32] = Vec.default();
+  let mut inner: Vec[Vec[u32]] = Vec.default();
+  let mut z: usize = 0;
+  while z < nb {
+    pos.push(-1);
+    head.push(0);
+    inner.push(Vec.default());
+    z = z + 1;
+  }
+  let m0 = ids.len();
+  let mut consumed: Vec[bool] = Vec.default();
+  let mut c0: usize = 0;
+  while c0 < m0 {
+    consumed.push(false);
+    c0 = c0 + 1;
+  }
+  let mut p: usize = 0;
+  while p < m0 {
+    if !consumed.get(p).get() {
+      let h = ids.get(p).get();
+      let lp = g.loops.get(h as usize).get();
+      if lp.len() > 0 && loop_fits(g, h, lp, ids) {
+        let mut q: usize = p + 1;
+        while q < m0 {
+          if vec_has(lp, ids.get(q).get()) {
+            consumed.set(q, true);
+          }
+          q = q + 1;
+        }
+        head.set(h as usize, 1);
+        inner.set(h as usize, asc_loop_minus(g, lp, h));
+      }
+    }
+    p = p + 1;
+  }
+  let mut live: Vec[u32] = Vec.default();
+  let mut p2: usize = 0;
+  while p2 < m0 {
+    if !consumed.get(p2).get() {
+      live.push(ids.get(p2).get());
+    }
+    p2 = p2 + 1;
+  }
+  let mut k: usize = 0;
+  while k < live.len() {
+    pos.set(live.get(k).get() as usize, k as i32);
+    k = k + 1;
+  }
+  return RegPlan { live, pos, head, inner };
+}
+// push $b=t's slot and branch to the innermost tower that seats t.
+// Every seat-bearing edge that no open label reaches lands here.
+pub fn dispatch_to(mut g: Gen, t: u32) {
+  let mut i = g.towers.len();
+  let mut found = false;
+  let mut slot: i32 = 0;
+  let mut disp_at: i32 = 0;
+  while i > 0 {
+    i = i - 1;
+    let tw = g.towers.get(i).get();
+    let p = tw.pos.get(t as usize).get();
+    if p >= 0 {
+      slot = p;
+      disp_at = tw.disp_at;
+      found = true;
+      i = 0;
+    }
+  }
+  if !found {
+    g.err = "irgen: no dispatch seat for a branch target (tower fallback failed)";
+    g.code.push(instr(WOp.Unreachable, 0));
+    return;
+  }
+  g.code.push(instr(WOp.I32Const, slot as u64));
+  g.code.push(instr(WOp.LocalSet, g.blocal as u64));
+  let d = (g.labels.len() as i32 - 1 - disp_at) as i64;
+  g.code.push(instr(WOp.Br, d as u64));
+}
+// a regular seat's edge: an open structured loop head, then an open
+// wrapper, then the tower. Depths come from the label stack alone.
+pub fn branch_out(mut g: Gen, t: u32) {
+  let l = open_depth(g, LK_LOOP, t);
+  if l >= 0 {
+    g.code.push(instr(WOp.Br, l as u64));
+    return;
+  }
+  let w = open_depth(g, LK_WRAP, t);
+  if w >= 0 {
+    g.code.push(instr(WOp.Br, w as u64));
+    return;
+  }
+  dispatch_to(mut g, t);
+}
+// a loop HEAD's edge: the head itself is the loop label; another
+// block of the loop is not wrapped yet, so set $b and FALL THROUGH
+// into the inner tower; anything else uses the normal scheme.
+pub fn head_branch(mut g: Gen, bi: u32, plan: RegPlan, t: u32) {
+  if t == bi {
+    let l = open_depth(g, LK_LOOP, bi);
+    if l >= 0 {
+      g.code.push(instr(WOp.Br, l as u64));
+      return;
+    }
+  }
+  let p = plan.pos.get(t as usize).get();
+  if p >= 0 {
+    g.code.push(instr(WOp.I32Const, p as u64));
+    g.code.push(instr(WOp.LocalSet, g.blocal as u64));
+    return;
+  }
+  branch_out(mut g, t);
+}
+// one tower: dispatch loop, exit block, a wrapper per live block,
+// the br_table ($b = slot, default = the exit), then the seats.
+// A seat is a structured loop (emit_loop) or a plain body.
+pub fn emit_plan(mut g: Gen, plan: RegPlan) {
+  let m = plan.live.len();
+  if m == 0 {
+    return;
+  }
+  g.code.push(void_ctrl(WOp.Loop));
+  push_label(mut g, LK_DISP, 0);
+  let disp_at = (g.labels.len() - 1) as i32;
+  g.towers.push(WTower { live: plan.live, pos: plan.pos, disp_at });
+  g.code.push(void_ctrl(WOp.Block));
+  push_label(mut g, LK_EXIT, 0);
+  let mut k = m;
+  while k > 0 {
+    k = k - 1;
+    g.code.push(void_ctrl(WOp.Block));
+    push_label(mut g, LK_WRAP, plan.live.get(k).get());
+  }
+  g.code.push(instr(WOp.LocalGet, g.blocal as u64));
+  let mut tbl = instr(WOp.BrTable, m as u64);
+  let mut ti: usize = 0;
+  while ti < m {
+    tbl.targets.push(ti as i32);
+    ti = ti + 1;
+  }
+  tbl.targets.push(m as i32);
+  g.code.push(tbl);
+  let mut k2: usize = 0;
+  while k2 < m {
+    g.code.push(instr(WOp.End, 0));
+    pop_label(mut g);
+    let b = plan.live.get(k2).get();
+    if plan.head.get(b as usize).get() == 1 {
+      emit_loop(mut g, b, plan.inner.get(b as usize).get());
+    } else {
+      gen_body(mut g, b);
+    }
+    k2 = k2 + 1;
+  }
+  // close $E, then $L; the code after is unreachable (every seat
+  // ends in br / return / unreachable, so the exit tail must sit
+  // OUTSIDE the loop or wasm rejects the fallthrough)
+  g.code.push(instr(WOp.End, 0));
+  pop_label(mut g);
+  g.code.push(instr(WOp.End, 0));
+  pop_label(mut g);
+  g.towers.pop();
+  g.code.push(instr(WOp.Unreachable, 0));
+}
+// a structured loop: loop(LH) head-body inner-tower end. The head's
+// body sits at the loop start, so br LH re-enters it directly.
+pub fn emit_loop(mut g: Gen, h: u32, inner_ids: Vec[u32]) {
+  let plan = plan_region(mut g, inner_ids);
+  g.code.push(void_ctrl(WOp.Loop));
+  push_label(mut g, LK_LOOP, h);
+  gen_head_body(mut g, h, plan);
+  emit_plan(mut g, plan);
+  g.code.push(instr(WOp.End, 0));
+  pop_label(mut g);
+}
+// Ret / Trap / Unreachable are seat-independent; true when the
+// terminator was one of them (no edge to route)
+pub fn gen_leaf_term(mut g: Gen, term: Term) -> bool {
+  match term {
     Term.Ret(v) => {
       let vv: Val = v;
       match vv {
@@ -197,6 +616,7 @@ pub fn gen_body(mut g: Gen, bi: u32, n: i32) {
         },
       }
       g.code.push(instr(WOp.Return, 0));
+      return true;
     },
     Term.Trap(msg) => {
       let off = pool_str(mut g, msg);
@@ -204,50 +624,82 @@ pub fn gen_body(mut g: Gen, bi: u32, n: i32) {
       g.code.push(instr(WOp.I32Const, len(msg) as u64));
       g.code.push(instr(WOp.Call, g.ids.panic_fn as u64));
       g.code.push(instr(WOp.Unreachable, 0));
+      return true;
     },
     Term.Unreachable => {
       g.code.push(instr(WOp.Unreachable, 0));
+      return true;
     },
+    _ => {
+      return false;
+    },
+  }
+}
+// one plain tower seat
+pub fn gen_body(mut g: Gen, bi: u32) {
+  let b = g.f.blocks.get(bi as usize).get();
+  let mut ii: usize = 0;
+  while ii < b.insts.len() {
+    gen_inst(mut g, b.insts.get(ii).get());
+    ii = ii + 1;
+  }
+  if gen_leaf_term(mut g, b.term) {
+    return;
+  }
+  match b.term {
     Term.Br(t, args) => {
       set_args(mut g, t, args);
-      let dd = direct_depth(bi as i32, t);
-      if dd >= 0 {
-        // the wrapper is open: one direct br, no state, no dispatch
-        g.code.push(instr(WOp.Br, dd as u64));
-      } else {
-        g.code.push(instr(WOp.I32Const, t as u64));
-        g.code.push(instr(WOp.LocalSet, g.blocal as u64));
-        g.code.push(instr(WOp.Br, loop_depth(n, bi as i32) as u64));
-      }
+      branch_out(mut g, t);
     },
     Term.BrIf(c, t, ta, e, ea) => {
       load_val(mut g, c, IrTy.Bool);
       g.code.push(void_ctrl(WOp.If));
-      // then
+      push_label(mut g, LK_IF, 0);
       set_args(mut g, t, ta);
-      let dt = direct_depth(bi as i32, t);
-      if dt >= 0 {
-        g.code.push(instr(WOp.Br, (dt + 1) as u64));
-      } else {
-        g.code.push(instr(WOp.I32Const, t as u64));
-        g.code.push(instr(WOp.LocalSet, g.blocal as u64));
-        g.code.push(instr(WOp.Br, (loop_depth(n, bi as i32) + 1) as u64));
-      }
+      branch_out(mut g, t);
       g.code.push(instr(WOp.Else, 0));
-      // else
       set_args(mut g, e, ea);
-      let de = direct_depth(bi as i32, e);
-      if de >= 0 {
-        g.code.push(instr(WOp.Br, (de + 1) as u64));
-      } else {
-        g.code.push(instr(WOp.I32Const, e as u64));
-        g.code.push(instr(WOp.LocalSet, g.blocal as u64));
-        g.code.push(instr(WOp.Br, (loop_depth(n, bi as i32) + 1) as u64));
-      }
+      branch_out(mut g, e);
       g.code.push(instr(WOp.End, 0));
+      pop_label(mut g);
       // both arms branched away — the join here is unreachable
       g.code.push(instr(WOp.Unreachable, 0));
     },
+    _ => {},
+  }
+}
+// a structured loop's head seat: the same body, but its edges route
+// through head_branch (in-loop targets fall through to the tower,
+// the head's own back edge is a direct br), and a BrIf leaves no
+// unreachable because a fallthrough arm must reach the inner tower.
+pub fn gen_head_body(mut g: Gen, bi: u32, plan: RegPlan) {
+  let b = g.f.blocks.get(bi as usize).get();
+  let mut ii: usize = 0;
+  while ii < b.insts.len() {
+    gen_inst(mut g, b.insts.get(ii).get());
+    ii = ii + 1;
+  }
+  if gen_leaf_term(mut g, b.term) {
+    return;
+  }
+  match b.term {
+    Term.Br(t, args) => {
+      set_args(mut g, t, args);
+      head_branch(mut g, bi, plan, t);
+    },
+    Term.BrIf(c, t, ta, e, ea) => {
+      load_val(mut g, c, IrTy.Bool);
+      g.code.push(void_ctrl(WOp.If));
+      push_label(mut g, LK_IF, 0);
+      set_args(mut g, t, ta);
+      head_branch(mut g, bi, plan, t);
+      g.code.push(instr(WOp.Else, 0));
+      set_args(mut g, e, ea);
+      head_branch(mut g, bi, plan, e);
+      g.code.push(instr(WOp.End, 0));
+      pop_label(mut g);
+    },
+    _ => {},
   }
 }
 // feed a target block's params (locals) from the arg row
