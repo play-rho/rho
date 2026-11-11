@@ -997,12 +997,22 @@ pub fn build_print_f64(mut f: KFn, ctx: KCtx, sprint: bool) {
   k(mut f, WOp.Drop, 0);
   k(mut f, WOp.Return, 0);
   k_end(mut f);
-  // zero -> "0" / "-0"
+  // zero -> "0.0" / "-0.0" (§5's integral law: zero is integral,
+  // the point stays — boot's zero row twin, text for text)
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.I64Const, 9223372036854775807);
   k(mut f, WOp.I64And, 0);
   k(mut f, WOp.I64Eqz, 0);
   k_v(mut f, WOp.If);
+  k(mut f, WOp.I32Const, 1280);
+  k(mut f, WOp.I32Const, 48);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1281);
+  k(mut f, WOp.I32Const, 46);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1282);
+  k(mut f, WOp.I32Const, 48);
+  k(mut f, WOp.I32Store8, 0);
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.I64Const, 0);
   k(mut f, WOp.I64LtS, 0);
@@ -1013,15 +1023,17 @@ pub fn build_print_f64(mut f: KFn, ctx: KCtx, sprint: bool) {
   k(mut f, WOp.I32Const, 1281);
   k(mut f, WOp.I32Const, 48);
   k(mut f, WOp.I32Store8, 0);
-  k(mut f, WOp.Else, 0);
-  k(mut f, WOp.I32Const, 1280);
+  k(mut f, WOp.I32Const, 1282);
+  k(mut f, WOp.I32Const, 46);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.I32Const, 1283);
   k(mut f, WOp.I32Const, 48);
   k(mut f, WOp.I32Store8, 0);
   k_end(mut f);
   if sprint {
     k(mut f, WOp.I32Const, 1280);
-    k(mut f, WOp.I32Const, 2);
-    k(mut f, WOp.I32Const, 1);
+    k(mut f, WOp.I32Const, 4);
+    k(mut f, WOp.I32Const, 3);
     k(mut f, WOp.LocalGet, 2);
     k(mut f, WOp.I64Const, 0);
     k(mut f, WOp.I64LtS, 0);
@@ -1032,8 +1044,8 @@ pub fn build_print_f64(mut f: KFn, ctx: KCtx, sprint: bool) {
     k(mut f, WOp.I32Const, 1280);
     k(mut f, WOp.I32Store, 0);
     k(mut f, WOp.I32Const, 1796);
-    k(mut f, WOp.I32Const, 2);
-    k(mut f, WOp.I32Const, 1);
+    k(mut f, WOp.I32Const, 4);
+    k(mut f, WOp.I32Const, 3);
     k(mut f, WOp.LocalGet, 2);
     k(mut f, WOp.I64Const, 0);
     k(mut f, WOp.I64LtS, 0);

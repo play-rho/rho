@@ -568,32 +568,36 @@ void build_print_f64(KFn *f, KCtx ctx, bool sprint) {
         k(f, OP_RETURN, 0);
     }
     k(f, OP_END, 0);
-    // zero -> "0" / "-0"
+    // zero -> "0.0" / "-0.0" (§5's integral law: integral values
+    // keep '.0' — zero is integral; the bare-zero row was the
+    // standing wart, found at the json encoder's fast lane)
     k(f, OP_LOCAL_GET, 2);
     k(f, OP_I64_CONST, (u64)0x7FFFFFFFFFFFFFFFULL); k(f, OP_I64_AND, 0);
     k(f, OP_I64_EQZ, 0);
     k_v(f, OP_IF);
-    // "0" at 1280; "-0" = '-' at 1280, '0' at 1281
+    // "0.0" at 1280; "-0.0" = '-' at 1280, "0.0" at 1281
     k(f, OP_I32_CONST, 1280); k(f, OP_I32_CONST, '0'); k(f, OP_I32_STORE8, 0);
+    k(f, OP_I32_CONST, 1281); k(f, OP_I32_CONST, '.'); k(f, OP_I32_STORE8, 0);
+    k(f, OP_I32_CONST, 1282); k(f, OP_I32_CONST, '0'); k(f, OP_I32_STORE8, 0);
     k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 0); k(f, OP_I64_LT_S, 0);
     k_v(f, OP_IF);
     k(f, OP_I32_CONST, 1280); k(f, OP_I32_CONST, '-'); k(f, OP_I32_STORE8, 0);
     k(f, OP_I32_CONST, 1281); k(f, OP_I32_CONST, '0'); k(f, OP_I32_STORE8, 0);
-    k(f, OP_ELSE, 0);
-    k(f, OP_I32_CONST, 1280); k(f, OP_I32_CONST, '0'); k(f, OP_I32_STORE8, 0);
+    k(f, OP_I32_CONST, 1282); k(f, OP_I32_CONST, '.'); k(f, OP_I32_STORE8, 0);
+    k(f, OP_I32_CONST, 1283); k(f, OP_I32_CONST, '0'); k(f, OP_I32_STORE8, 0);
     k(f, OP_END, 0);
-    if (sprint) {   // (1280, neg ? 2 : 1)
+    if (sprint) {   // (1280, neg ? 4 : 3)
         k(f, OP_I32_CONST, 1280);
-        k(f, OP_I32_CONST, 2);
-        k(f, OP_I32_CONST, 1);
+        k(f, OP_I32_CONST, 4);
+        k(f, OP_I32_CONST, 3);
         k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 0); k(f, OP_I64_LT_S, 0);
         k(f, OP_SELECT, 0);
         k(f, OP_RETURN, 0);
     } else {
     k(f, OP_I32_CONST, 1792); k(f, OP_I32_CONST, 1280); k(f, OP_I32_STORE, 0);
     k(f, OP_I32_CONST, 1796);
-    k(f, OP_I32_CONST, 2);
-    k(f, OP_I32_CONST, 1);
+    k(f, OP_I32_CONST, 4);
+    k(f, OP_I32_CONST, 3);
     k(f, OP_LOCAL_GET, 2); k(f, OP_I64_CONST, 0); k(f, OP_I64_LT_S, 0);
     k(f, OP_SELECT, 0);
     k(f, OP_I32_STORE, 0);
@@ -613,7 +617,7 @@ void build_print_f64(KFn *f, KCtx ctx, bool sprint) {
     //   t = trunc_sat(v); t != 0; (f64)t == v; |t| < 1e17
     // 1e17 and up carry 18+ digits, where the 17-significant-digit
     // round can move the last digit — those keep the exact lane.
-    // Zero's text is "0", never "0.0"; the branch above owns it.
+    // Zero's text is "0.0"/"-0.0"; the branch above owns it.
     k(f, OP_LOCAL_GET, 1); k(f, OP_I64_TRUNC_SAT_F64, 0);
     k(f, OP_LOCAL_SET, 13);
     k(f, OP_LOCAL_GET, 13); k(f, OP_I64_EQZ, 0); k(f, OP_I32_EQZ, 0);

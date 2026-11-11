@@ -1145,7 +1145,8 @@ pub fn emit_nflt_sprint_arm64(mut a: Asm, pfx: string) {
   mn_movz(mut a, 0, 3);
   mn_b(mut a, pfx + "_ep");
   a.label(pfx + "_nx");
-  // zero -> "0"/"-0" (m==0 && expfield==0)
+  // zero -> "0.0"/"-0.0" (m==0 && expfield==0; §5's integral law —
+  // zero is integral, the point stays; the wasm kernel's twin row)
   mn_cbnz(mut a, 10, pfx + "_dc");
   mn_cbnz(mut a, 11, pfx + "_dc");
   mn_ldr_x_imm(mut a, 20, 31, 40);
@@ -1155,12 +1156,20 @@ pub fn emit_nflt_sprint_arm64(mut a: Asm, pfx: string) {
   mn_strb_imm(mut a, 14, 20, 0);
   mn_movz(mut a, 14, 48);
   mn_strb_imm(mut a, 14, 20, 1);
-  mn_movz(mut a, 0, 2);
+  mn_movz(mut a, 14, 46);
+  mn_strb_imm(mut a, 14, 20, 2);
+  mn_movz(mut a, 14, 48);
+  mn_strb_imm(mut a, 14, 20, 3);
+  mn_movz(mut a, 0, 4);
   mn_b(mut a, pfx + "_ep");
   a.label(pfx + "_zp");
   mn_movz(mut a, 14, 48);
   mn_strb_imm(mut a, 14, 20, 0);
-  mn_movz(mut a, 0, 1);
+  mn_movz(mut a, 14, 46);
+  mn_strb_imm(mut a, 14, 20, 1);
+  mn_movz(mut a, 14, 48);
+  mn_strb_imm(mut a, 14, 20, 2);
+  mn_movz(mut a, 0, 3);
   mn_b(mut a, pfx + "_ep");
   // decompose: subnormal keeps m, E=-1074 (movn's ~1073);
   // normal ORs the implicit bit, E=expfield-1075

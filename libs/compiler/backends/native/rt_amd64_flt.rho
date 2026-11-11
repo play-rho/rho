@@ -142,7 +142,8 @@ pub fn emit_nflt_sprint_amd64(mut a: Asm, pfx: string) {
   a.emit8(233);
   a.rel32(pfx + "_ep", 0);
   a.label(pfx + "_nx");
-  // zero -> "0"/"-0" (m==0 && expfield==0)
+  // zero -> "0.0"/"-0.0" (m==0 && expfield==0; §5's integral law —
+  // zero is integral, the point stays; the wasm kernel's twin row)
   mn_test_rr(mut a, 1, 1);
   mn_jne(mut a, pfx + "_dc");
   mn_test_rr(mut a, 2, 2);
@@ -153,12 +154,16 @@ pub fn emit_nflt_sprint_amd64(mut a: Asm, pfx: string) {
   mn_je(mut a, pfx + "_zp");
   mn_movb_mr_imm8(mut a, 12, 0, 45);
   mn_movb_mr_imm8(mut a, 12, 1, 48);
-  mn_mov_r64_imm32(mut a, 0, 2);
+  mn_movb_mr_imm8(mut a, 12, 2, 46);
+  mn_movb_mr_imm8(mut a, 12, 3, 48);
+  mn_mov_r64_imm32(mut a, 0, 4);
   a.emit8(233);
   a.rel32(pfx + "_ep", 0);
   a.label(pfx + "_zp");
   mn_movb_mr_imm8(mut a, 12, 0, 48);
-  mn_mov_r64_imm32(mut a, 0, 1);
+  mn_movb_mr_imm8(mut a, 12, 1, 46);
+  mn_movb_mr_imm8(mut a, 12, 2, 48);
+  mn_mov_r64_imm32(mut a, 0, 3);
   a.emit8(233);
   a.rel32(pfx + "_ep", 0);
   // decompose: subnormal keeps m, E=-1074; normal ORs the

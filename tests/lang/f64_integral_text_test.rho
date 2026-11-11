@@ -4,10 +4,11 @@
 // to the exact expansion it replaces. The rows pin the boundary law:
 // 1e17 and up carry 18+ digits, where the 17-significant-digit round
 // owns the last digit (1234567890123456789.0 -> ...800.0), so those
-// keep the exact lane; zero's text is "0" (never "0.0") and -0.0 keeps
-// its sign; a fractional tail never enters the path.
+// keep the exact lane; zero is integral — its text keeps the point
+// ("0.0"/"-0.0", §5's own row) and -0.0 keeps its sign; a fractional
+// tail never enters the path.
 // exit: 0
-// out: 0
+// out: 0.0
 // out: 1.0
 // out: -1.0
 // out: 40000.0
@@ -17,11 +18,11 @@
 // out: 100000000000000000.0
 // out: 1234567890123456800.0
 // out: 1000000000000000000.0
-// out: -0
+// out: -0.0
 // out: 0.10000000000000001
 // out: 1.5
 // out: 123.456
-// out: 0
+// out: 0.0
 // out: 20000.0
 // out: 40000.0
 // out: 39999.0

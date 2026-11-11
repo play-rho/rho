@@ -367,8 +367,8 @@ test "kernel float printer: exact round-trip text of 19 values" {
   wants.push("42.75");
   wants.push("100.0");
   wants.push("0.10000000000000001");
-  wants.push("0");
-  wants.push("-0");
+  wants.push("0.0");
+  wants.push("-0.0");
   wants.push("0.33333333333333331");
   wants.push("123456789.0");
   wants.push("-1.5");
