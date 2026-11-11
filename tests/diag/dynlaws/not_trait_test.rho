@@ -1,0 +1,6 @@
+// spec: type-system §32.1 (D1) — the dyn names a visible trait
+// expect: the dyn names a visible trait
+fn main() -> i32 {
+  let d: dyn Nope = 1;
+  return 0;
+}

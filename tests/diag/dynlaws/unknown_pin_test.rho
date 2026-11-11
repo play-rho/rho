@@ -1,0 +1,12 @@
+// spec: type-system §32.1 (D1) — a bracket pin names a seat of
+// the trait (boot-side pin; the self road's bracket rows ride
+// the registered trap)
+// expect: does not name a seat
+trait Step {
+  type Item,
+  fn step(self) -> Option[Item],
+}
+fn main() -> i32 {
+  let d: dyn Step[Wat = i32] = 1;
+  return 0;
+}

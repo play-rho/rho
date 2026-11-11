@@ -9,10 +9,12 @@ use comptime.seed_prelude_consts;
 use syms.bail;
 use impls;
 use tyutil.targs_same;
+use tyutil.fn_ret_of;
 use syms.Ck;
 use lex.span;
 use syms.lookup_type;
 use syms.lookup_type_closure;
+use syms.TypeSym;
 use ty.Ty;
 use ty.render;
 use modsys.Graph;
@@ -37,6 +39,202 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
     },
   }
 }
+// ---- D1's check cut, the front half (§32.1/§32.2) ------------------------
+// boot's ck_dyn_laws_pub twin: the dyn annotation's own laws run
+// before the check-cut refusal — a law violation names its law;
+// a well-formed dyn keeps the cut's refusal. FIRST refusal wins
+// (bail's own law, boot's single-return twin)
+fn ty_self_in(t: Ty) -> bool {
+  match t {
+    Ty.SelfT => {
+      return true;
+    },
+    Ty.App(_, args, _) => {
+      let mut i: usize = 0;
+      while i < len(args) {
+        if ty_self_in(args[i]) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    Ty.Slice(els) => {
+      return len(els) > 0 && ty_self_in(els[0]);
+    },
+    Ty.Weak(els) => {
+      return len(els) > 0 && ty_self_in(els[0]);
+    },
+    Ty.Ptr(els) => {
+      return len(els) > 0 && ty_self_in(els[0]);
+    },
+    Ty.Shared(els) => {
+      return len(els) > 0 && ty_self_in(els[0]);
+    },
+    Ty.Atomic(els) => {
+      return len(els) > 0 && ty_self_in(els[0]);
+    },
+    Ty.Array(els, _) => {
+      return len(els) > 0 && ty_self_in(els[0]);
+    },
+    Ty.Tuple(els) => {
+      let mut i: usize = 0;
+      while i < len(els) {
+        if ty_self_in(els[i]) {
+          return true;
+        }
+        i = i + 1;
+      }
+      return false;
+    },
+    Ty.Fn(ps, rs) => {
+      let mut i: usize = 0;
+      while i < len(ps) {
+        if ty_self_in(ps[i]) {
+          return true;
+        }
+        i = i + 1;
+      }
+      let mut j: usize = 0;
+      while j < len(rs) {
+        if ty_self_in(rs[j]) {
+          return true;
+        }
+        j = j + 1;
+      }
+      return false;
+    },
+    _ => {
+      return false;
+    },
+  }
+}
+pub fn dyn_laws(mut ck: Ck, t: Ty) {
+  let tr_name = match t {
+    Ty.Dyn(tr, _) => {
+      tr
+    },
+    _ => {
+      return;
+    },
+  };
+  // §32.2 row 5: the operator traits are never dyn-able
+  let ops: []string = ["Eq", "Ord", "Hash", "Show", "Debug", "Clone", "Default", "Drop"];
+  let mut oi: usize = 0;
+  while oi < len(ops) {
+    if tr_name == ops[oi] {
+      bail(mut ck, "'dyn " + tr_name + "': the operator-trait law — operator traits route by operator syntax against static types; a dyn lane would fork that routing (type-system §32.2)");
+      return;
+    }
+    oi = oi + 1;
+  }
+
+  // §32.1: the dyn names a visible trait
+  let mut ts: Option[TypeSym] = Option.None;
+  if ck.emit_ladder {
+    ts = lookup_type_closure(ck, ck.cur_mod, tr_name);
+  } else {
+    ts = lookup_type(ck, ck.cur_mod, tr_name);
+  }
+  let tr = match ts {
+    Option.Some(s) => {
+      if s.decl.kind != NodeKind.TraitDecl {
+        bail(mut ck, "'dyn " + tr_name + "': the dyn names a visible trait (type-system §32.1)");
+        return;
+      }
+      s.decl
+    },
+    Option.None => {
+      bail(mut ck, "'dyn " + tr_name + "': the dyn names a visible trait (type-system §32.1)");
+      return;
+    },
+  };
+  // §32.1's bracket law: the pins name the trait's seats exactly
+  let pins = match t {
+    Ty.Dyn(_, ps) => {
+      ps
+    },
+    _ => {
+      return;
+    },
+  };
+  let mut nseats: usize = 0;
+  for mem in tr.members.items() {
+    if mem.kind == NodeKind.TypeSeat {
+      nseats = nseats + 1;
+    }
+  }
+  if nseats == 0 && len(pins) > 0 {
+    bail(mut ck, "'dyn " + tr_name + "': trait '" + tr_name + "' declares no seats; the dyn bracket is the seat-pin syntax (type-system §32.1)");
+    return;
+  }
+  let mut pi: usize = 0;
+  while pi < len(pins) {
+    let pname = pins[pi].0;
+    let mut known = false;
+    for mem in tr.members.items() {
+      if mem.kind == NodeKind.TypeSeat && mem.name == pname {
+        known = true;
+      }
+    }
+    if !known {
+      bail(mut ck, "'dyn " + tr_name + "': '" + pname + "' does not name a seat of trait '" + tr_name + "' (type-system §32.1)");
+      return;
+    }
+    pi = pi + 1;
+  }
+  for mem in tr.members.items() {
+    if mem.kind != NodeKind.TypeSeat {
+      continue;
+    }
+    let mut pinned = false;
+    let mut qi: usize = 0;
+    while qi < len(pins) {
+      if pins[qi].0 == mem.name {
+        pinned = true;
+      }
+      qi = qi + 1;
+    }
+    if !pinned {
+      bail(mut ck, "'dyn " + tr_name + "': seat '" + mem.name + "' of trait '" + tr_name + "' is not pinned in the bracket (type-system §32.1)");
+      return;
+    }
+  }
+  // §32.2's object-safety walk (rows 1-3; the seats ride the
+  // bracket law above)
+  for mem in tr.members.items() {
+    if mem.kind == NodeKind.TypeSeat {
+      continue;
+    }
+    let mn = mem.name;
+    let has_self = mem.params.len() > 0 && mem.params.get(0).get().name == "self";
+    if !has_self {
+      bail(mut ck, "trait '" + tr_name + "' is not dyn-able: method '" + mn + "' has no self receiver — the object crosses as a reference (type-system §32.2)");
+      return;
+    }
+    let mut self_sig = ty_self_in(fn_ret_of(mem));
+    let mut pp: usize = 1;
+    while pp < mem.params.len() {
+      match mem.params.get(pp).get().ty {
+        Option.Some(pt) => {
+          if ty_self_in(pt) {
+            self_sig = true;
+          }
+        },
+        Option.None => {},
+      }
+      pp = pp + 1;
+    }
+    if self_sig {
+      bail(mut ck, "trait '" + tr_name + "' is not dyn-able: method '" + mn + "' carries 'Self' in its signature — the dyn call site knows the trait, not the concrete type (type-system §32.2)");
+      return;
+    }
+    if mem.gparams.len() > 0 {
+      bail(mut ck, "trait '" + tr_name + "' is not dyn-able: method '" + mn + "' takes type parameters — static-instantiation machinery a dyn call cannot mint (type-system §32.2)");
+      return;
+    }
+  }
+}
 // an annotation's named aggregates must resolve (App names; the
 // generic args ride the same check). W.0.4.0 §30.2 (2b): the
 // PIN_SEAT thread names the seat in the unknown-type refusal — a
@@ -47,11 +245,10 @@ pub fn ty_validate(mut ck: Ck, t: Ty) {
 pub fn ty_validate_pin(mut ck: Ck, t: Ty, pin_seat: string) {
   match t {
     Ty.Dyn(_, _) => {
-      // W.0.4.0 §32 (D1's parse slice): the dyn type seats the
-      // grammar and the renderings; the check cut (the trait
-      // resolution, the object-safety table, the coercion) owns
-      // the rest — refused by name until it lands, boot's two
-      // walkers' twin text
+      // W.0.4.0 §32 (D1): the front half (boot's ck_dyn_laws_pub
+      // twin) runs first — a law violation names its law; a
+      // well-formed dyn keeps the check cut's refusal
+      dyn_laws(mut ck, t);
       bail(mut ck, "'" + render(t) + "': dyn types ride the D1 check cut (type-system §32 — the grammar and the renderings are seated here)");
       return;
     },

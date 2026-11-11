@@ -1176,10 +1176,10 @@ static void normalize_tvar_arg(Ck *c, Ty *t) {
 void check_annotation_pub(Ck *c, Node *at, Ty *t) {
     if (!t) return;
     if (t->kind == TY_DYN) {
-        // W.0.4.0 §32 (D1's parse slice): the body-side walker
-        // carries the check cut's refusal too — no dyn annotation
-        // reaches a let/param seat before the trait resolution,
-        // the object-safety table and the coercion land
+        // D1's check cut, the front half — the body-side walker
+        // rides the same laws (check.c's ck_dyn_laws_pub), then
+        // the check cut's own refusal
+        ck_dyn_laws_pub(c, at, t);
         diag_err(at->span, "'%s': dyn types ride the D1 check cut "
                  "(type-system §32 — the grammar and the renderings "
                  "are seated here)", ty_fmt(t));

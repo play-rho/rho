@@ -530,14 +530,169 @@ static bool is_tvar(Sym name) {
     return false;
 }
 
+// ---- D1's check cut, the front half (§32.1/§32.2) ------------------------
+// The dyn annotation's own laws, run before the check-cut refusal:
+// a law violation names its law; a well-formed dyn keeps the cut's
+// refusal. FIRST-REFUSAL WINS (the self twin's bail law — the diag
+// fixtures pin one text per row)
+
+// does the signature mention TY_SELF anywhere (§32.2 row 2)?
+static bool ty_mentions_self(Ty *t) {
+    if (!t) return false;
+    if (t->kind == TY_SELF) return true;
+    switch (t->kind) {
+    case TY_APP:
+        for (usize i = 0; i < ALEN(t->u.app.args); i++)
+            if (ty_mentions_self(t->u.app.args[i])) return true;
+        return false;
+    case TY_SLICE: case TY_WEAK: case TY_PTR:
+    case TY_ARRAY:
+        return ty_mentions_self(t->u.elem)
+               || (t->kind == TY_ARRAY
+                   && ty_mentions_self(t->u.array.elem));
+    case TY_TUPLE:
+        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++)
+            if (ty_mentions_self(t->u.tuple.elems[i])) return true;
+        return false;
+    case TY_FN:
+        for (usize i = 0; i < ALEN(t->u.fn.params); i++)
+            if (ty_mentions_self(t->u.fn.params[i])) return true;
+        return ty_mentions_self(t->u.fn.ret);
+    default:
+        return false;
+    }
+}
+
+void ck_dyn_laws_pub(Ck *c, Node *at, Ty *t) {
+    (void)at;
+    Sym tname = t->u.dyn_.trait_;
+    const char *tn = sym_str(tname);
+    // §32.2 row 5: the operator traits are never dyn-able — the
+    // check fires before the resolution (the law names the class,
+    // not the trait's visibility)
+    static const char *g_dyn_ops[] = {
+        "Eq", "Ord", "Hash", "Show", "Debug",
+        "Clone", "Default", "Drop",
+    };
+    for (usize i = 0; i < sizeof g_dyn_ops / sizeof g_dyn_ops[0]; i++)
+        if (sym_eq(tname, intern(g_dyn_ops[i]))) {
+            diag_err(at->span,
+                     "'dyn %s': the operator-trait law — operator "
+                     "traits route by operator syntax against static "
+                     "types; a dyn lane would fork that routing "
+                     "(type-system §32.2)", tn);
+            c->ok = false;
+            return;
+        }
+    // §32.1: the dyn names a visible trait
+    TypeSym *ts = ck_lookup_type(c, c->cur_mod, tname);
+    if (!ts || ts->decl->kind != ND_TRAIT) {
+        diag_err(at->span,
+                 "'dyn %s': the dyn names a visible trait "
+                 "(type-system §32.1)", tn);
+        c->ok = false;
+        return;
+    }
+    Node *tr = ts->decl;
+    // §32.1's bracket law: the pins name the trait's seats exactly
+    DynPin *pins = t->u.dyn_.pins;
+    usize npins = pins ? ALEN(pins) : 0;
+    usize nseats = 0;
+    for (usize i = 0; i < ALEN(tr->u.trait_.members); i++)
+        if (tr->u.trait_.members[i]->kind == ND_TYPE_SEAT) nseats++;
+    if (nseats == 0 && npins > 0) {
+        diag_err(at->span,
+                 "'dyn %s': trait '%s' declares no seats; the dyn "
+                 "bracket is the seat-pin syntax (type-system §32.1)",
+                 tn, tn);
+        c->ok = false;
+        return;
+    }
+    // unknown pins refuse by name
+    for (usize i = 0; i < npins; i++) {
+        bool known = false;
+        for (usize m = 0; m < ALEN(tr->u.trait_.members); m++)
+            if (tr->u.trait_.members[m]->kind == ND_TYPE_SEAT
+                && sym_eq(tr->u.trait_.members[m]->u.fn.name,
+                          pins[i].name)) { known = true; break; }
+        if (!known) {
+            diag_err(at->span,
+                     "'dyn %s': '%s' does not name a seat of trait "
+                     "'%s' (type-system §32.1)", tn,
+                     sym_str(pins[i].name), tn);
+            c->ok = false;
+            return;
+        }
+    }
+    // every seat pinned (§32.1: one rule, no exceptions)
+    for (usize m = 0; m < ALEN(tr->u.trait_.members); m++) {
+        Node *mem = tr->u.trait_.members[m];
+        if (mem->kind != ND_TYPE_SEAT) continue;
+        bool pinned = false;
+        for (usize i = 0; i < npins; i++)
+            if (sym_eq(pins[i].name, mem->u.fn.name)) { pinned = true; break; }
+        if (!pinned) {
+            diag_err(at->span,
+                     "'dyn %s': seat '%s' of trait '%s' is not pinned "
+                     "in the bracket (type-system §32.1)", tn,
+                     sym_str(mem->u.fn.name), tn);
+            c->ok = false;
+            return;
+        }
+    }
+    // §32.2's object-safety walk (rows 1-3; the seats ride the
+    // bracket law above)
+    for (usize m = 0; m < ALEN(tr->u.trait_.members); m++) {
+        Node *mem = tr->u.trait_.members[m];
+        if (mem->kind != ND_FN) continue;
+        const char *mn = sym_str(mem->u.fn.name);
+        bool has_self = ALEN(mem->u.fn.params) > 0
+                        && sym_eq(mem->u.fn.params[0].name,
+                                  intern("self"));
+        if (!has_self) {
+            diag_err(mem->span,
+                     "trait '%s' is not dyn-able: method '%s' has no "
+                     "self receiver — the object crosses as a "
+                     "reference (type-system §32.2)", tn, mn);
+            c->ok = false;
+            return;
+        }
+        bool self_sig = ty_mentions_self(mem->u.fn.ret);
+        for (usize p = 1; p < ALEN(mem->u.fn.params); p++)
+            if (ty_mentions_self(mem->u.fn.params[p].ty))
+                self_sig = true;
+        if (self_sig) {
+            diag_err(mem->span,
+                     "trait '%s' is not dyn-able: method '%s' "
+                     "carries 'Self' in its signature — the dyn "
+                     "call site knows the trait, not the concrete "
+                     "type (type-system §32.2)", tn, mn);
+            c->ok = false;
+            return;
+        }
+        if (mem->u.fn.gparams && ALEN(mem->u.fn.gparams) > 0) {
+            diag_err(mem->span,
+                     "trait '%s' is not dyn-able: method '%s' takes "
+                     "type parameters — static-instantiation machinery "
+                     "a dyn call cannot mint (type-system §32.2)",
+                     tn, mn);
+            c->ok = false;
+            return;
+        }
+    }
+}
+
 static void check_annotation(Ck *c, Node *at, Ty *t) {
     if (!t) return;
     if (t->kind == TY_DYN) {
-        // W.0.4.0 §32 (D1's parse slice): the dyn type seats the
-        // grammar and the renderings; the check cut owns the
-        // trait resolution, the object-safety table and the
-        // coercion — this arm refuses by name until it lands, so
-        // no dyn annotation reaches the seats that follow
+        // D1's check cut, the front half (landed 2026-11-12): the
+        // dyn annotation's OWN laws — the operator-trait table,
+        // the trait resolution, the bracket pins, the
+        // object-safety walk — run first, so a law violation names
+        // its law; a WELL-FORMED annotation keeps the check cut's
+        // refusal (the coercion, the method typing and the emit
+        // cut ride the next slices)
+        ck_dyn_laws_pub(c, at, t);
         diag_err(at->span, "'%s': dyn types ride the D1 check cut "
                  "(type-system §32 — the grammar and the renderings "
                  "are seated here)", ty_fmt(t));

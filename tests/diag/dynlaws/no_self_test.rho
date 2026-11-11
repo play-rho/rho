@@ -1,0 +1,10 @@
+// spec: type-system §32.2 row 1 (D1) — a dyn method's receiver
+// is self or mut self: the object crosses as a reference
+// expect: has no self receiver
+trait T {
+  fn assoc(v: i32) -> i32,
+}
+fn main() -> i32 {
+  let d: dyn T = 1;
+  return 0;
+}

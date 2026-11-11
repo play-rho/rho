@@ -1,0 +1,8 @@
+// spec: type-system §32.2 row 5 (D1) — the operator traits are
+// never dyn-able: their calls route by operator syntax against
+// static types; a dyn lane would fork that routing
+// expect: the operator-trait law
+fn main() -> i32 {
+  let d: dyn Eq = 1;
+  return 0;
+}

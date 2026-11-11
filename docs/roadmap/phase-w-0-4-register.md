@@ -650,6 +650,31 @@ hold.
       constraint table). Acceptance: a heterogeneous-container
       fixture; the T1 white-box row re-pinned with the dyn lane;
       both compilers. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      [THE FRONT HALF LANDED 2026-11-12 (session 151): the dyn
+      annotation's OWN laws now run BEFORE the check-cut refusal
+      in both walkers on both compilers — the operator-trait
+      table (row 5), the trait resolution, the bracket law
+      (seatless-with-bracket, unknown pin, unpinned seat — §32.1),
+      and the object-safety walk (rows 1-3; the no-self row and
+      the Self-in-signature row fire — a direct ret scan once hid
+      inside the params loop and never ran; row 3's method
+      gparams are grammar-unreachable, the arm stays as law).
+      boot: ck_dyn_laws_pub before both annotation refusals;
+      self: dyn_laws in audit's ty_validate_pin arm — first
+      refusal wins, twin text. A WELL-FORMED dyn keeps the
+      check-cut refusal (the coercion, the method typing, the
+      emit cut ride the next slices). Pinned by seven diag
+      fixtures (tests/diag/dynlaws — 304/304 diag whole);
+      selftest 2332/2332; typarity 218/218; battery_front 56/56;
+      the self canary byte-identical. REGISTERED DEFECT (found
+      by the flight, PRE-EXISTING since the parse slice): any
+      BRACKETED dyn annotation traps the SELF road whole
+      ("rho: error: wasm trap: stack underflow" — proven without
+      the day's changes by stashing; boot compiles and checks
+      the same files; unpinned dyns refuse cleanly on self). The
+      bracket-law fixtures carry a boot-side note until that
+      root lands — the self-side trap sits UPSTREAM of the new
+      laws (the pinned-dyn path in the selfcli's own wasm).]
       [CHECK CUT ATTEMPTED whole and reverted clean (session
       150, cut 6): boot's full check law flew (the object-safety
       validator, the annotation-driven pair coercion at the let

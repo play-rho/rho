@@ -364,6 +364,11 @@ bool ck_apply_set(Ck *c, const char *name, const char *value, Node **out);
 bool ck_comptime_bool(Ck *c, Node *e, bool *val);
 Ty *ck_const_ty(Node *k);
 void check_annotation_pub(Ck *c, Node *at, Ty *t);
+// D1's check cut, the front half (§32.1/§32.2): the dyn
+// annotation's own laws — the operator-trait table, the trait
+// resolution, the bracket pins, the object-safety walk; fires
+// before the check-cut refusal in both walkers
+void ck_dyn_laws_pub(Ck *c, Node *at, Ty *t);
 struct Local **ck_param_locals_of(Node *fn);
 
 // check2.c — traits, satisfaction, bounds (B4.4)
