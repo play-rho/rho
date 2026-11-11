@@ -794,6 +794,35 @@ fn install_prelude(mut ck: Ck) -> Result[Module, string] {
           k = k + 1;
         }
       }
+      // THE REGISTRATION the real modules' syms pass always did
+      // (syms_of's ImplDecl arm): every impl method enters the
+      // fn table, the owner riding the node from the parse —
+      // without it NO prelude impl method was callable by name
+      // on the self road (o.debug()/r.debug() refused with "no
+      // method" while boot answered; the want-propagation debt's
+      // own root — its fixture shape hit this seat first)
+      let mut k2: usize = 0;
+      while k2 < d.methods.len() {
+        let f2 = d.methods.get(k2).get();
+        if f2.kind == NodeKind.TypeSeat {
+          k2 = k2 + 1;
+          continue;
+        }
+        let mut overs: Vec[FnSym] = Vec.default();
+        match ck.pre.fns.get(f2.name) {
+          Option.Some(existing) => {
+            let mut j: usize = 0;
+            while j < existing.len() {
+              overs.push(existing.get(j).get());
+              j = j + 1;
+            }
+          },
+          Option.None => {},
+        }
+        overs.push(FnSym { f: f2, home: m });
+        ck.pre.fns.put(f2.name, overs);
+        k2 = k2 + 1;
+      }
     }
     di = di + 1;
   }

@@ -26,6 +26,9 @@
 // out: hyg A(other) A(v0)
 // out: fld Box2 { red: green }
 // out: b true false
+// out: pod Some(7) None
+// out: prd Ok(3) Err(boom)
+// out: wwant Ok(1)
 struct Pt {
   x: i32,
   y: i32,
@@ -87,6 +90,11 @@ enum Wc {
   Box2 { red: Color2 },
 }
 derive Debug for Wc;
+// the want-propagation row's own shape: a generic struct whose
+// field is a Result over the struct's parameters
+struct Wrap[T, E] {
+  ok: Result[T, E],
+}
 fn main() -> i32 {
   let a: Option[i32] = Option.Some(7);
   printf("opt {:?}\n", a);
@@ -128,5 +136,18 @@ fn main() -> i32 {
   printf("hyg {:?} {:?}\n", T.A(K.other), T.A(K.v0));
   printf("fld {:?}\n", Wc.Box2(red: Color2.green));
   printf("b {:?} {:?}\n", true, false);
+  // the PRELUDE impls' direct-call seat (the want-propagation
+  // debt's root: self's prelude install never registered impl
+  // methods — o.debug()/r.debug() refused while boot answered;
+  // the W row is the debt's own shape, the want riding the
+  // struct literal's explicit arguments)
+  let od: Option[i32] = Option.Some(7);
+  let nd: Option[i32] = Option.None;
+  printf("pod {} {}\n", od.debug(), nd.debug());
+  let rd: Result[i32, string] = Result.Ok(3);
+  let ed: Result[i32, string] = Result.Err("boom");
+  printf("prd {} {}\n", rd.debug(), ed.debug());
+  let wr = Wrap[i32, string] { ok: Result.Ok(1) };
+  printf("wwant {}\n", wr.ok.debug());
   return 0;
 }

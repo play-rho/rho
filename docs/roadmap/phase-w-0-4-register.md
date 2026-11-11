@@ -362,6 +362,20 @@ hold.
       `W[i32, string]` — boot infers, self answers `<err>`; proven
       A8-independent by a Debug-free probe) — a checker-parity
       row for the window's parity sweep, its own flight.
+      [ROOTED AND LANDED 2026-11-12: the debt's shape was the
+      first witness of a WIDER hole — self's install_prelude
+      registered only top-level fns, so NO prelude impl method
+      was callable by name on the self road (`o.debug()`/
+      `r.debug()` refused "no method" while boot answered; A8's
+      direct-call witness had pinned a DERIVED enum's own module
+      impl, never a prelude one). The ImplDecl arm now registers
+      every method into ck.pre.fns, owner from the parse —
+      syms_of's real-module arm, mirrored. The W shape itself
+      rides free: the want always propagated; the method lane
+      just never found the impl. Pinned: debug_test grew the
+      prelude-impl direct rows (Option/Result both channels +
+      the W want row), 25 lines byte-identical on both roads;
+      typarity 217/217.]
       Witnesses: lang/print rows green on both roads and
       wasmtime (Option/Result/derive/hand/tuple/array/nesting +
       the direct `.debug()` call — the MINTED method is callable
