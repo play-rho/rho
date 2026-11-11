@@ -56,11 +56,24 @@ esac
 
 bytes() { wc -c < "$1" | tr -d ' '; }
 
-median3() {
-    # $1..: the command; prints the median wall seconds of 3 runs
-    _t() { /usr/bin/time -p "$@" 2>&1 >/dev/null | awk '/^real/{print $2}'; }
-    a=$(_t "$@"); b=$(_t "$@"); c=$(_t "$@")
-    printf '%s\n%s\n%s\n' "$a" "$b" "$c" | sort -g | sed -n '2p'
+# THE CLOCK LAW: the rows are 20-200 ms now, and /usr/bin/time -p
+# answers in 10 ms ticks — a 20 ms row read as "0.02" against a
+# 19 ms twin printed a 2.0x that was pure rounding. One python
+# child does the whole median (7 runs, perf_counter), so every
+# column is measured with the same clock at 0.01 ms resolution and
+# the printed digits are the ones compared.
+median7() {
+    # $1..: the command; prints the median wall MILLISECONDS of 7 runs
+    python3 - "$@" <<'PY2'
+import subprocess, sys, time, statistics
+cmd = sys.argv[1:]
+ts = []
+for _ in range(7):
+    t0 = time.perf_counter()
+    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ts.append((time.perf_counter() - t0) * 1000.0)
+print(f"{statistics.median(ts):.1f}")
+PY2
 }
 
 # THE SIZE FIXTURES — written here, not assumed: an absent fixture
@@ -101,15 +114,15 @@ say "| --- | ---: | ---: | ---: | ---: |"
 for b in nbody json hashwalk textparse; do
     $RHO build bench/rho/$b.rho -o "$WORK/$b.wasm" -O >/dev/null \
         || die "rho build failed: $b"
-    r=$(median3 wasmtime "$WORK/$b.wasm")
+    r=$(median7 wasmtime "$WORK/$b.wasm")
     rustc --target wasm32-wasip1 -O -o "$WORK/$b.raw.wasm" bench/rust/$b.rs \
         || die "rustc failed: $b"
     wasm-opt "$WORK/$b.raw.wasm" $WASM_OPT_FLAGS -o "$WORK/$b.rwasm" \
         || die "wasm-opt failed: $b"
-    u=$(median3 wasmtime "$WORK/$b.rwasm")
-    j=$(median3 node bench/js/$b.js)
+    u=$(median7 wasmtime "$WORK/$b.rwasm")
+    j=$(median7 node bench/js/$b.js)
     ratio=$(awk -v a="$r" -v b="$u" 'BEGIN{if (b+0==0) print "-"; else printf "%.1fx", a/b}')
-    say "| $b | ${r}s | ${u}s | ${j}s | $ratio |"
+    say "| $b | ${r}ms | ${u}ms | ${j}ms | $ratio |"
 done
 say ""
 # THE SAME-TASK CHECK (the harness's own guard): every column
@@ -118,8 +131,9 @@ say ""
 # bytes where rho parsed a document — shows up here, not in the
 # ratio. json's second field is the document length, which the two
 # encoders legitimately differ on (rho renders an integral f64 as
-# "3.0"); the n-body checksum drifts because rho's 24-iteration
-# Newton-Raphson sqrt is not the IEEE-exact native sqrt.
+# "3.0"). The n-body used to drift here — its 24-iteration
+# Newton-Raphson sqrt was not the IEEE-exact native one — until the
+# f64_sqrt builtin landed; all four rows now agree.
 say "same-task checksums (rho / rust / js):"
 for b in nbody json hashwalk textparse; do
     say "  $b: $(wasmtime "$WORK/$b.wasm") / $(wasmtime "$WORK/$b.rwasm") / $(node bench/js/$b.js)"

@@ -1340,3 +1340,69 @@ visible in it (the json row 0.40 → 0.19, n-body 0.83 → 0.18).
 Witnesses: bench_line.sh runs end-to-end with no `-` rows and prints
 all four checksums; suite 608/608; `fmt --check` golden on every
 touched rho file.
+
+### Session 149, cut 5 — the last three lazy items land together (2026-11-11)
+
+Three worktree-isolated agents, one per item, all merged green. The
+bench line's clock moved to one python median-of-7 at 0.01 ms
+resolution (the rows are 20-200 ms now; /usr/bin/time -p answers in
+10 ms ticks, so a 20 ms row read against a 19 ms twin printed a 2.0x
+that was pure rounding).
+
+THE `f64_sqrt` BUILTIN (wasm 0x9F, both compilers). boot: the opcode
+enum, the writer's byte and name tables, the interpreter's goto table,
+the checker's builtin resolution and the emitter arm. self: the WOp
+variant with its encode/decode/name/wat arms, the interpreter arm, the
+checker's mirror, and `lowintr`'s lowering. Safe to call, no `unsafe`
+wrapper, no import. The n-body bench drops its 24 Newton-Raphson
+iterations for the instruction — and the row's checksum now EQUALS
+the twins' (147,502,321.568196, where it printed 147,110,302.452834):
+the row was measuring the missing intrinsic as much as the compiler.
+MEASURED: n-body 9.0x → 1.2x rust — the one row that now meets the
+≤1.5x bar, ahead of V8's 39.7 ms at 28.2 ms.
+
+THE STRUCTURED FRAMES (self backend). The dispatch tower was the
+self-documented debt in irgen.rho's header: every edge paid an id
+store, a branch to the dispatch head and a br_table. Two cuts: (1) a
+block with a DFS back edge becomes a real wasm `loop` over its natural
+loop closure — the latch's `br` re-enters the header directly, an
+outer-loop `continue` rides that loop's label, and an irreducible CFG
+still emits the plain tower; the branch depths are now derived from ONE
+open-label stack instead of the hand-counted direct_depth/loop_depth
+constants. (2) a region with no nested header and only forward edges
+emits as plain nested `block`s, so the canonical while body stops
+paying a br_table per iteration. MEASURED (self vs boot): the sum
+fixture 25.4 → 3.6 ms (boot 1.8, 3.9x → 2.0x), the nested 3-level
+fixture 16.6 → 1.4 ms (boot 1.0, 1.1x), the hot-loop fixture 224 → 55
+ms (boot 20, 11x → 2.4x). battery_irgen gained the shape witness: a
+while CFG's Loop range must hold a direct `br` and no `br_table`.
+
+THE VEC GROWTH COPY (std). All three growth paths re-read `self.buf`'s
+header on every copied cell (the borrow guard's load, blocked from
+hoisting by the store into the fresh buffer) — one header read per
+cell per doubling. They now ride ONE `Vec.grow_to(want, fill)` with the
+base and length bound outside the loop, and `push` binds `n` once for
+its bound test, its store index and its bump. MEASURED: 2M i64 pushes
+85 → 43.9 ms (-48%), 200k x25 three-field records 284 → 224 ms,
+short strings 322 → 264 ms. Routing push through the out-of-line
+`ensure` was measured and REJECTED (+7% on the seated path for the
+same growth cut). The tests pin the next_cap ladder at every arm
+(0→4, doubling to 8192, then +half; 12290 pushes read back as i*3),
+`reserve_exact` as a no-op at want == n and want == capacity, and the
+managed-element table (a grown copy read after the source is released).
+
+THE TABLE, re-measured (median 7, ms, both wasm columns carrying the
+same optimizer): n-body 28.2 vs rust 23.6 (1.2x, V8 39.7); json 186.0
+vs 27.3 (6.8x); hash walk 67.3 vs 19.5 (3.5x); text parse 94.5 vs
+45.2 (2.1x). All four checksums agree with their twins.
+
+Witnesses: suite 609/609 (the sqrt test file is the new row), selftest
+2328/0, diffself 60/60 (the sqrt corpus case is the new one),
+battery_wasm 16/16, battery_wasm_v2 12/12, battery_irgen 8/8,
+battery_ckcache 18/18, battery_front 56/56, kernel_battery 2/2,
+wasm-validate clean on both canaries and the generated modules, fmt
+fixpoint on both compilers, INC_VTAG re-keyed
+(4838944907654385906, 192 files). The boot canary is byte-identical
+(5c9efdfb — the new op is reachable but seed.rho never calls it); the
+self canary is recast (dab3aeca, 25888 B) because the emission law
+changed.

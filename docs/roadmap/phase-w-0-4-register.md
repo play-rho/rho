@@ -949,10 +949,12 @@ hold.
       TREE (re-measured 2026-11-11 after the two perf landings
       below, same convention on both wasm columns — rho's pinned
       `-O` stage and rustc -O plus the same binaryen flags):
-      rho/rust 2.5x–9.5x, rho vs V8 JS 1.9x–4.5x — the bars are
-      still MISSED (target: ≤1.5x rust), so the DOWNGRADE CLAUSE
-      still engages; but the table the clause is judged on is now
-      an honest one (the script prints every column's checksum —
+      rho/rust 1.2x–6.8x, rho vs V8 JS 0.7x–7.5x — the bars are
+      MISSED on three of four rows (target: ≤1.5x rust), so the
+      DOWNGRADE CLAUSE still engages; the n-body row MEETS it
+      (1.2x, ahead of V8 — it was 41.5x when the line was first
+      measured); the table the clause is judged on is now an
+      honest one (the script prints every column's checksum —
       the twin that scanned bytes instead of parsing, and node's
       off-by-one line count, both showed up as mismatches and are
       fixed); hello 14,860 B raw / 3,244 B gz HELD (15 KB / 8 KB;
@@ -985,7 +987,17 @@ hold.
       wasm-opt (binaryen) `-O` stage — version and flags fixed,
       the output is as deterministic as the pipeline it joins
       (plan §0.1's A4 class); the flag rides F5's CLI contract.
-      THE SLICE-INDEX BORROW (landed 2026-11-11, both compilers):
+      THE SECOND PERF CUTS (landed 2026-11-11, same day): the
+      `f64_sqrt` builtin (wasm opcode 0x9F, both compilers, safe
+      to call — the n-body row's 24 Newton-Raphson iterations are
+      one instruction now, its checksum matches the twins at
+      147,502,321.568196, and the row went 9.0x → 1.2x rust); the
+      self backend's structured frames (a back edge is a real
+      wasm `loop`, a straight loop body skips the inner tower:
+      self/boot 3.9x → 2.0x on the sum fixture, 9.6x → 2.4x on
+      the nested-loop one); and Vec's growth copy (one site, the
+      length and base hoisted: 2M i64 pushes 85 → 44ms). THE
+      SLICE-INDEX BORROW (landed 2026-11-11, both compilers):
       every `xs[i]` used to copy its receiver — an sretain on the
       pair, an srelease after the load — because park_pair treats
       the receiver as a value expression. A slice/string's (ptr,

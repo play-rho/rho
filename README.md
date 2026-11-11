@@ -33,7 +33,8 @@ are the release gate's last legs.
 **The bench line, measured and said out loud (G1)** — same-task
 benches (n-body, a json round-trip, a hash walk, a text-parse
 walk), rho-built wasm under wasmtime vs rust-wasm vs hand-written
-V8 JS, median of 3 on one dev host (2026-11-11; re-run with
+V8 JS, median of 7 on one dev host, one clock for every column
+(2026-11-11; re-run with
 `tools/bench_line.sh`; the tinygo column rides the release cut's
 toolchain host). One build convention holds both wasm columns —
 an optimized rho timed against an unoptimized rust is not a
@@ -45,29 +46,34 @@ binaryen), and the V8 column is node's own JIT:
 
 | bench | rho-wasm | rust-wasm | v8 js | rho/rust |
 | --- | ---: | ---: | ---: | ---: |
-| n-body (500k steps) | 0.18s | 0.02s | 0.04s | 9.0x |
-| json (20k records round-trip) | 0.19s | 0.02s | 0.02s | 9.5x |
-| hash walk (400k puts+probes) | 0.07s | 0.02s | 0.04s | 3.5x |
-| text parse (200k lines) | 0.10s | 0.04s | 0.08s | 2.5x |
+| n-body (500k steps) | 28.2ms | 23.6ms | 39.7ms | 1.2x |
+| json (20k records round-trip) | 186.0ms | 27.3ms | 24.9ms | 6.8x |
+| hash walk (400k puts+probes) | 67.3ms | 19.5ms | 42.6ms | 3.5x |
+| text parse (200k lines) | 94.5ms | 45.2ms | 84.2ms | 2.1x |
 
 The script also prints every column's checksum — the same-task
 guard, so a twin that stops doing the work shows up as a mismatch
-and not as a flattering ratio. Two differences are real and
-named: rho's json document is longer (its f64 text renders an
-integral value as `3.0`, so the printed length is 895,295 against
-the twins' 815,711 — the sums agree, 959,289), and rho's n-body
-checksum drifts from the twins (147,110,302.452834 vs
-147,502,321.568196 — rho has no `f64.sqrt` intrinsic, so its
-24-iteration Newton-Raphson is not the IEEE-exact native sqrt; that
-row measures the missing intrinsic as much as the compiler, and the
-intrinsic is a registered row).
+and not as a flattering ratio. All four rows now agree: the n-body
+drifted until the `f64_sqrt` builtin landed (its 24-iteration
+Newton-Raphson was not the IEEE-exact native root, so the sums
+differed in the last digits — both columns now print
+147,502,321.568196). One difference remains and it is honest: rho's
+json document is longer, because its f64 text renders an integral
+value as `3.0` (895,295 bytes against the twins' 815,711; the sums
+agree, 959,289).
 
-**The honest sentence**: the time bars are MISSED at this tree —
-rho-wasm runs 2.5x–9.5x rust-wasm and 1.9x–4.5x V8 JS on these
-benches (one run's numbers; the host's 10 ms clock tick moves the
-last digit, not the verdict), so the "first-line wasm language"
-claim is DEMOTED for 0.4.0 (the register's downgrade clause); it
-returns when the bars hold. What the bars never covered still
+**The honest sentence**: the bars are MISSED on three of the four
+benches at this tree — rho-wasm runs 2.1x–6.8x rust-wasm and
+1.1x–7.5x V8 JS — so the "first-line wasm language" claim is
+DEMOTED for 0.4.0 (the register's downgrade clause); it returns
+when the bars hold. The n-body row now MEETS its bar (1.2x rust,
+ahead of V8), and it is the row that shows what the last three
+cuts bought: it was 41.5x rust when this line was first measured
+with an unoptimized rho against an optimized rust, 9.0x once both
+columns were built the same way, and 1.2x after the slice-index
+borrow and the `f64_sqrt` builtin. The json row is the outlier
+now, and its cost sits in the record-building allocation chain,
+not in the parser. What the bars never covered still
 stands: hello-wasm is 14,860 B raw / 3,244 B gzipped without the
 `-O` stage (2,974 B / 1,467 B with it; bars: 15 KB / 8 KB — held
 either way), the kernel floor 2,955 B under the pinned `-O` stage
