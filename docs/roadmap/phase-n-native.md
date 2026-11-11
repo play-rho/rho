@@ -399,7 +399,12 @@ and `intrinsics.native` (D6).
       + time's os paths) — plus two WORDING debts recorded: a
       v128 value on a native road refuses by the stack-args lane
       law's name ("the slice is i64/f64-only"), not a v128 law's
-      own name, and the darwin kernel gaps keep their N1.1f cut
+      own name [SEATED 2026-11-12: both isels now name §19.1
+      itself ("v128 is a register value — it crosses the wasm
+      lanes only; a native v128 seat rides a later slice"); the
+      battery's two v128 rows re-pinned; tests/ir/
+      v128_native_wording.rho carries the probe], and the darwin
+      kernel gaps keep their N1.1f cut
       names. THE GATES WHOLE: native_smoke PASS (all three seats,
       the pkg E2E included), the gate GREEN, superdiff 375:0.
       THE REVIEW'S OWN FIND, settled in it: session 73 (24ec927,

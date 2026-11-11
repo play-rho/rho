@@ -1,0 +1,16 @@
+// v128_native_wording — the review's WORDING debt seated: a
+// v128 VALUE crossing a native road refuses by §19.1's own name
+// (the register value crosses the wasm lanes only), never the
+// stack-args lane's slice law. Run on the native targets; the
+// wasm road runs it green.
+fn take(v: v128) -> i32 {
+  return 1;
+}
+fn main() -> i32 {
+  unsafe {
+    let a = intrinsics.v128.splat_i32x4(10);
+    let r = take(a);
+    printf("{}\n", r);
+  }
+  return 0;
+}

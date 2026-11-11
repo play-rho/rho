@@ -116,7 +116,8 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string
     // file)
     for lk in f.reg_lanes.items() {
       if lk != 0 && lk != 1 && lk != 2 && lk != 3 {
-        return Result.Err("isel_arm64: the slice is i64/f64-only");
+        let what = if lk == 4 { "v128 is a register value (type-system §19.1) — it crosses the wasm lanes only; a native v128 seat rides a later slice" } else { "the slice is i64/f64-only" };
+        return Result.Err("isel_arm64: " + what);
       }
     }
   };

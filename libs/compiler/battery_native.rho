@@ -482,7 +482,7 @@ test "isel_amd64: the surface refuses i32/f32 lanes, block-arg consts, and the d
       panic("v128 lanes must refuse");
     },
     Result.Err(e) => {
-      assert(str_contains(e, "i64/f64-only"));
+      assert(str_contains(e, "v128 is a register value"));
     },
   }
   // a br with block args refuses
@@ -712,7 +712,7 @@ test "isel_arm64: the surface refuses v128 lanes and block-arg consts (F4 seats 
       panic("v128 lanes must refuse");
     },
     Result.Err(e) => {
-      assert(str_contains(e, "i64/f64-only"));
+      assert(str_contains(e, "v128 is a register value"));
     },
   }
   // CONDITIONAL args ride the landing pads now (5d); a CONST
