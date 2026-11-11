@@ -60,32 +60,44 @@ fn next_cap(cur: usize) -> usize {
   }
   return cur + cur / 2;
 }
-pub fn Vec.push(mut self, v: T) {
-  if self.n >= len(self.buf) {
-    let mut fresh = make([]T, next_cap(self.n), v);
-    let mut i: usize = 0;
-    while i < self.n {
-      fresh[i] = self.buf[i];
-      i = i + 1;
-    }
-    self.buf = fresh;
+// THE ONE COPY STEP (0.4): seat a block of `want` cells filled
+// with `fill`, then move the n live cells into it — every growth
+// here rides this, so the copy loop has ONE site (the shape an
+// emitter peephole grows to recognize). `n` and `src` are bound
+// OUTSIDE the loop on purpose: `self.buf[i]` re-loads the header
+// through the borrow guard on every iteration and the fresh-cell
+// store blocks the hoist, so vector growth pays one header read
+// per copied cell unless the base is already a local
+fn Vec.grow_to(mut self, want: usize, fill: T) {
+  let n = self.n;
+  let src = self.buf;
+  let mut fresh = make([]T, want, fill);
+  let mut i: usize = 0;
+  while i < n {
+    fresh[i] = src[i];
+    i = i + 1;
   }
-  self.buf[self.n] = v;
-  self.n = self.n + 1;
+  self.buf = fresh;
 }
 // the shared growth step (0.2.2): grow a full buffer by the
 // next_cap law, filling the fresh cells with `fill` (a make()
 // fill value — every fresh cell is written before it is read)
 fn Vec.ensure(mut self, fill: T) {
-  if self.n >= len(self.buf) {
-    let mut fresh = make([]T, next_cap(self.n), fill);
-    let mut i: usize = 0;
-    while i < self.n {
-      fresh[i] = self.buf[i];
-      i = i + 1;
-    }
-    self.buf = fresh;
+  let n = self.n;
+  if n >= len(self.buf) {
+    self.grow_to(next_cap(n), fill);
   }
+}
+pub fn Vec.push(mut self, v: T) {
+  // ONE header read per push: the local n serves the bound test,
+  // the store index and the bump (three separate self.n loads
+  // read the same cell three times — the measured 0.4 cut)
+  let n = self.n;
+  if n >= len(self.buf) {
+    self.grow_to(next_cap(n), v);
+  }
+  self.buf[n] = v;
+  self.n = n + 1;
 }
 // remove and return the LAST element; None when empty (the
 // buffer keeps its capacity — n is the length)
@@ -105,13 +117,7 @@ pub fn Vec.pop(mut self) -> Option[T] {
 // capacity
 pub fn Vec.reserve_exact(mut self, want: usize, fill: T) {
   if want > len(self.buf) {
-    let mut fresh = make([]T, want, fill);
-    let mut i: usize = 0;
-    while i < self.n {
-      fresh[i] = self.buf[i];
-      i = i + 1;
-    }
-    self.buf = fresh;
+    self.grow_to(want, fill);
   }
 }
 // insert at index `at`, shifting the tail right; false (and no
