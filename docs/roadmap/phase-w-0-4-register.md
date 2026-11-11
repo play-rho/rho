@@ -673,7 +673,33 @@ hold.
       refusals RETIRE at the seats the materialization replaces.
       The heterogeneous Vec[dyn Draw] rides the pair as an
       ordinary ref (row width 1) once the container push coercion
-      consults at the overload lane.]
+      consults at the overload lane. [FLIGHT RECORD 2026-11-12,
+      reverted clean per the law — THE CUT FLEW HALF: dyn2i (two
+      impls, arguments, three dispatches) ran green through wasm
+      AND wasmtime with: the VT block (walker 0 — the boxes are 0
+      by grammar; slots hold the fn's TABLE index not its fn
+      index), the 2-field pair stamped with per-(trait, target)
+      walkers minted in the prescan's id space (the el segment),
+      the dispatch's call_indirect WITHOUT a box lane (top-level
+      fns take none — wasmtime's type-mismatch catch) and WITH an
+      sretain on the obj (the callee-owned +1; the pair's field
+      load is a borrow), the fn TABLE region (prescan slots + a
+      trailing element segment — **the cmp-steps base formula
+      MUST count the region: the first trap was every step id
+      shifted under the table**), and the check-side recording of
+      (trait, target) rows at the coercion (slice_elem_list's own
+      shape) + the overload-lane dyn consults (the method lane's
+      own compare AND pick_overload's — v.push rides the METHOD
+      lane). TWO DEFECTS HELD THE LANDING BACK, both reproducible
+      from the registered fixture shape (the dyn_dispatch
+      fixture's source is in the flight record below): (a) a
+      DISCARDED dispatch (a statement call) traps "undefined
+      table element" inside k.release's walker dispatch; (b)
+      without it, the later dispatches read self and an argument
+      SWAPPED (a.draw(5) answered 25 — scale as self) — an
+      argument-order/self-lane defect in the statement/expression
+      emission contexts. The next flight starts from this map.]
+
       [THE COERCION SLICE + THE SEAM LANDED 2026-11-12 (session
       151, same day): the check cut's body side is WHOLE — the
       annotation-driven pair coercion at the let sites (a concrete
