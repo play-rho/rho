@@ -396,6 +396,7 @@ ok   file:tests/lang/extern_ffi_test.rho
 ok   file:tests/lang/extern_whitelist_test.rho
 ok   file:tests/lang/f32_cmp_lane_test.rho
 ok   file:tests/lang/f64_boundary_law_test.rho
+ok   file:tests/lang/f64_integral_text_test.rho
 ok   file:tests/lang/field_pub_test.rho
 ok   file:tests/lang/fn_fields_test.rho
 ok   file:tests/lang/fn_values_test.rho
@@ -605,4 +606,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-607/607 passed
+608/608 passed

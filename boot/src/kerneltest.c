@@ -304,11 +304,24 @@ static void bn_probes(void) {
     t_eq_i64((i64)run_one(ld, "t_mul10", m3, 2), 4294967290ULL);
     u64 s1[2] = { 48, 0 };   // no shift: high limb stays 0
     t_eq_i64((i64)(i32)(u32)run_one(ld, "t_shl", s1, 2), 0);
-    // 123456789.0: S should end at 2e9, R remainder in [0, 2e9)
-    double dv = 123456789.0;
+    // 123456789.5 — a fractional tail, so the EXACT lane still walks
+    // it: S ends at 4e9, R remainder in [0, 4e9)
+    double dv = 123456789.5;
     u64 av[1];
     memcpy(&av[0], &dv, 8);
-    t_eq_i64((i64)(i32)(u32)run_one(ld, "t_after", av, 1), 2000000000);
+    t_eq_i64((i64)(u32)run_one(ld, "t_after", av, 1), 4000000000LL);
+    // 40000.0 rides THE INTEGRAL FAST PATH: a fresh instance starts
+    // with S = 0 and the bypass never writes it — the walk's own zero
+    // is the white-box signature (the 0.5 probe beside it proves the
+    // exact lane is still reachable)
+    double ev = 40000.0;
+    u64 bv[1];
+    memcpy(&bv[0], &ev, 8);
+    t_eq_i64((i64)(u32)run_one(ld, "t_after", bv, 1), 0);
+    double fv = 0.5;
+    u64 cv[1];
+    memcpy(&cv[0], &fv, 8);
+    t_eq_i64((i64)(u32)run_one(ld, "t_after", cv, 1), 4);
     u64 s2[2] = { 1, 40 };
     t_eq_i64((i64)(i32)(u32)run_one(ld, "t_shl", s2, 2), 256); // limb1 = 1<<8
 }

@@ -885,7 +885,11 @@ hold.
       (the fixpoint verified before either, the refusal names
       the fix command); `-O` is G1's pinned wasm-opt stage —
       version AND flags fixed (wasm-opt version 125, -O3
-      --enable-multivalue), a mismatched or missing tool refuses
+      --enable-multivalue --enable-nontrapping-float-to-int — the
+      last added with the float text core's integral fast path,
+      whose i64.trunc_sat_f64_s is outside the baseline; the
+      addition is emission-neutral, byte-compared on a float-free
+      program), a mismatched or missing tool refuses
       BY NAME, and the measured lever on the canary is 17,475 →
       5,324 bytes (−69%, wasm-validate clean); `rho build
       --target` is the ONE dispatch — the three native names
@@ -964,6 +968,32 @@ hold.
       wasm-opt (binaryen) `-O` stage — version and flags fixed,
       the output is as deterministic as the pipeline it joins
       (plan §0.1's A4 class); the flag rides F5's CLI contract.
+      THE INTEGRAL FAST PATH (landed 2026-11-11, the bars'
+      first measured lever): the float text core's exact-17
+      expansion is only needed when the value's decimal tail is
+      inexact — an integral f64 of at most 17 digits IS its own
+      expansion, so the kernel renders it as integer digits +
+      ".0" and skips the bignum walk whole (kernel_flt.c + the
+      self mirror; byte-identical text, proven by a 19-row
+      printer battery, a 62-line A/B corpus, and the
+      interpreter/wasmtime/self roads). MEASURED: json
+      372→202ms (-46%), its encode segment 248→77ms (-69%), one
+      f64 format 5.2µs→~50ns; the other three benches unmoved
+      (none formats a per-item float). The `-O` stage's pinned
+      flag list grew --enable-nontrapping-float-to-int (the fast
+      path casts through i64.trunc_sat_f64_s, outside the
+      baseline: without it the stage's validator refused every
+      float-printing artifact) — proven emission-neutral on a
+      float-free program (byte-identical -O output, so the size
+      pins hold). White-box rows re-pointed where the bypass
+      made the old probes vacuous: 123456789.0 → 123456789.5
+      (the exact lane still walks) and 40000.0 → S stays 0 on a
+      fresh instance (the bypass's own signature). REGISTERED
+      TAIL: the native roads' float text (rt_amd64_flt /
+      rt_arm64_flt) carries no such path — its seat is the
+      native parity sweep; the n-body row's 24-iteration
+      Newton-Raphson sqrt stays (f64 has no intrinsic — that
+      intrinsic is its own row).
 - [x] **G2 (0.4.0) — THE DETERMINISM CLAIM, PUBLISHED**: the
       reproducible-builds test protocol run over the
       three-platform artifacts; the statement and the

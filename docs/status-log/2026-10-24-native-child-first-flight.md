@@ -1118,3 +1118,71 @@ the F5 delegation lane to an 82KB Mach-O, codesigned, answering
 over the vite plugin; the --export step artifact answers 41+1=42
 under wasmtime --invoke). The register's G-wave now holds three
 landed seats beside G2/G3/G4; G6 (the release cut) remains.
+
+### Session 149 — the float text core's integral fast path, measured (2026-11-11)
+
+The user's question ("是性能很差？") taken to the table G1 published:
+reproduced on this host, the four rows split clean. TWO rows were
+not same-task — bench/rust/json.rs bypasses parsing whole (a byte
+scan for "qty" where rho builds 20k Maps, encodes, and parses
+back), and n-body's rho twin carries a 24-iteration
+Newton-Raphson sqrt where rust/JS call a native sqrt (the register
+discloses the NR note; the .rho file's own comment still claims
+the twins share the loop — it does not). Equalizing the work
+(rust -O, same algorithm, a real recursive-descent twin) puts the
+honest gap at 2.6x–12.4x rust, not 3x–41.5x; and the harness
+builds rho WITHOUT -O while rustc gets -O.
+
+THE LEVER, measured by ablation: rho's json row spent 248ms of its
+372 in the encoder, and 200 of those in 40k `format("{}", f64)`
+calls — 5.2µs each, vs 37ns for the same count on the i64 lane.
+The float text core (kernel_flt.c and the self mirror
+kernel_flt.rho) expands EVERY value through its exact decimal
+form: bignum long division, 17 significant digits + guard,
+half-even, trim. But an integral value of at most 17 digits IS its
+own exact expansion — there is nothing to divide. THE FAST PATH:
+t = trunc_sat(v); t != 0; (f64)t == v; |t| < 1e17 — then the
+integer's digits land in the same scratch, the same tail renders
+them (digits, zeros, ".0"), and the bignum walk never runs. The
+1e17 boundary is the law's own: 18 digits is where the
+17-significant-digit round can move the last digit
+(1234567890123456789.0 → ...800.0), so those keep the exact lane.
+
+MEASURED: one f64 format 5.2µs → ~50ns; the json bench 372 → 202ms
+(-46%), its encode segment 248 → 77ms (-69%); the other three
+benches unmoved (none formats a per-item float — textparse's loop
+formats i64, hashwalk's Map prints nothing, n-body prints once).
+
+THE TWO FLIGHT FINDS. (1) The `-O` stage refused every
+float-printing artifact: i64.trunc_sat_f64_s is outside wasm's
+baseline, and the pinned flag list carried only -O3 and
+--enable-multivalue — the flag set grew
+--enable-nontrapping-float-to-int, proven emission-neutral by
+byte-comparing a float-free program's -O output against the old
+compiler's (identical, so the hello/floor size pins hold).
+(2) The white-box rows the bypass made vacuous: both bignum
+probes (boot's selftest bn_probes, the self battery's t_after)
+printed 123456789.0 and read S — an integral value now never
+walks, so S was never written. Re-pointed to 123456789.5 (a
+fractional tail: S = 4e9) with a 40000.0 row asserting S = 0 on a
+fresh instance (the bypass's own signature) and 0.5 beside it
+proving the exact lane is still reachable.
+
+Witnesses: suite 608/608 (the new tests/lang/f64_integral_text_test
+pins 18 rows — the ≤17-digit lane, the 1e17 boundary, 2^53, -0.0,
+zero's "0", and a fractional tail); selftest 2325/0; the seed
+canary BYTE-IDENTICAL (seed.rho carries no float — the kernel's
+float family is emitted only when a program uses it); the self
+kernel battery 12/12 with the printer rows grown 15 → 19;
+battery_wasm 15/15; kernel_battery 2/2; battery_ckcache 18/18 over
+the re-keyed store; battery_front 56/56; wasm-validate clean on
+both roads' artifacts; both fmt fixpoints (boot --check and the
+self fmt) on every touched rho file; INC_VTAG re-keyed
+(15712404912971141679, 192 files). An A/B corpus of 62 lines ×
+(f64 edges, computed values, the fix and debug tails, the json
+lane) is byte-identical across the old compiler, the new compiler,
+the interpreter, wasmtime, and the self road.
+
+REGISTERED TAIL: the native roads' float text (rt_amd64_flt /
+rt_arm64_flt) has no such path; and the n-body row still carries
+the NR sqrt until f64 gains an intrinsic.

@@ -884,6 +884,15 @@ pub fn build_print_f64(mut f: KFn, ctx: KCtx, sprint: bool) {
   f.locals.push(ValT.I32);
   // 12: expf
   f.locals.push(ValT.I32);
+  // the integral fast path's seats (the exact-17 lane's bypass)
+  // 13: t (the integral value, then its magnitude)
+  f.locals.push(ValT.I64);
+  // 14: d (integer digit count)
+  f.locals.push(ValT.I32);
+  // 15: dig cursor (fills dig[d-1..0])
+  f.locals.push(ValT.I32);
+  // 16: u (the digit-count walk's copy)
+  f.locals.push(ValT.I64);
   // specials: exponent all ones -> inf / nan
   k(mut f, WOp.LocalGet, 1);
   k(mut f, WOp.I64ReinterpretF64, 0);
@@ -1038,6 +1047,134 @@ pub fn build_print_f64(mut f: KFn, ctx: KCtx, sprint: bool) {
     k(mut f, WOp.Drop, 0);
     k(mut f, WOp.Return, 0);
   }
+  k_end(mut f);
+  // THE INTEGRAL FAST PATH — the exact-17 expansion is only needed
+  // when the value's decimal tail is inexact. An integral value of
+  // at most 17 digits IS its own exact expansion: no rounding, no
+  // guard digit, no long division, no bignum. Render the integer
+  // digits through the SAME tail (digits, zeros, ".0") and skip the
+  // bignum walk whole — the text is byte-identical by construction.
+  // The guard set, in order:
+  //   t = trunc_sat(v); t != 0; (f64)t == v; |t| < 1e17
+  // 1e17 and up carry 18+ digits, where the 17-significant-digit
+  // round can move the last digit — those keep the exact lane.
+  // Zero's text is "0", never "0.0"; the branch above owns it.
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.I64TruncSatF64, 0);
+  k(mut f, WOp.LocalSet, 13);
+  k(mut f, WOp.LocalGet, 13);
+  k(mut f, WOp.I64Eqz, 0);
+  k(mut f, WOp.I32Eqz, 0);
+  k(mut f, WOp.LocalGet, 13);
+  k(mut f, WOp.F64ConvertSI64, 0);
+  k(mut f, WOp.LocalGet, 1);
+  k(mut f, WOp.F64Eq, 0);
+  k(mut f, WOp.I32And, 0);
+  k(mut f, WOp.LocalGet, 13);
+  k(mut f, WOp.I64Const, 100000000000000000);
+  k(mut f, WOp.I64LtS, 0);
+  k(mut f, WOp.I32And, 0);
+  k(mut f, WOp.LocalGet, 13);
+  k(mut f, WOp.I64Const, ((0 - 100000000000000000) as i64) as u64);
+  k(mut f, WOp.I64GtS, 0);
+  k(mut f, WOp.I32And, 0);
+  k_v(mut f, WOp.If);
+  // sign (local 9), then the magnitude (local 13)
+  k(mut f, WOp.LocalGet, 13);
+  k(mut f, WOp.I64Const, 0);
+  k(mut f, WOp.I64LtS, 0);
+  k(mut f, WOp.LocalSet, 9);
+  k(mut f, WOp.LocalGet, 9);
+  k_v(mut f, WOp.If);
+  k(mut f, WOp.I64Const, 0);
+  k(mut f, WOp.LocalGet, 13);
+  k(mut f, WOp.I64Sub, 0);
+  k(mut f, WOp.LocalSet, 13);
+  k_end(mut f);
+  // d (local 14) = the digit count
+  k(mut f, WOp.LocalGet, 13);
+  k(mut f, WOp.LocalSet, 16);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.LocalSet, 14);
+  bl(mut f);
+  k(mut f, WOp.LocalGet, 16);
+  k(mut f, WOp.I64Const, 10);
+  k(mut f, WOp.I64LtS, 0);
+  k(mut f, WOp.BrIf, 1);
+  k(mut f, WOp.LocalGet, 16);
+  k(mut f, WOp.I64Const, 10);
+  k(mut f, WOp.I64DivS, 0);
+  k(mut f, WOp.LocalSet, 16);
+  k(mut f, WOp.LocalGet, 14);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalSet, 14);
+  k(mut f, WOp.Br, 0);
+  ebl(mut f);
+  // dig[d-1 .. 0] = the integer's digits, most significant first
+  k(mut f, WOp.LocalGet, 14);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.LocalSet, 15);
+  bl(mut f);
+  k(mut f, WOp.LocalGet, 15);
+  k(mut f, WOp.I32Const, 0);
+  k(mut f, WOp.I32LtS, 0);
+  k(mut f, WOp.BrIf, 1);
+  k(mut f, WOp.I32Const, K_FLT_DIG as u64);
+  k(mut f, WOp.LocalGet, 15);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.LocalGet, 13);
+  k(mut f, WOp.I64Const, 10);
+  k(mut f, WOp.I64RemS, 0);
+  k(mut f, WOp.I32WrapI64, 0);
+  k(mut f, WOp.I32Store8, 0);
+  k(mut f, WOp.LocalGet, 13);
+  k(mut f, WOp.I64Const, 10);
+  k(mut f, WOp.I64DivS, 0);
+  k(mut f, WOp.LocalSet, 13);
+  k(mut f, WOp.LocalGet, 15);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.LocalSet, 15);
+  k(mut f, WOp.Br, 0);
+  ebl(mut f);
+  // trim trailing zeros (keep one digit) — the exact lane's law
+  k(mut f, WOp.LocalGet, 14);
+  k(mut f, WOp.LocalSet, 8);
+  bl(mut f);
+  k(mut f, WOp.LocalGet, 8);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32LeS, 0);
+  k(mut f, WOp.BrIf, 1);
+  k(mut f, WOp.I32Const, K_FLT_DIG as u64);
+  k(mut f, WOp.LocalGet, 8);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.I32Add, 0);
+  k(mut f, WOp.I32Load8U, 0);
+  k(mut f, WOp.BrIf, 1);
+  k(mut f, WOp.LocalGet, 8);
+  k(mut f, WOp.I32Const, 1);
+  k(mut f, WOp.I32Sub, 0);
+  k(mut f, WOp.LocalSet, 8);
+  k(mut f, WOp.Br, 0);
+  ebl(mut f);
+  // X (local 5) = the integer digit count, then the shared tail
+  k(mut f, WOp.LocalGet, 14);
+  k(mut f, WOp.I64ExtendI32S, 0);
+  k(mut f, WOp.LocalSet, 5);
+  k(mut f, WOp.LocalGet, 0);
+  k(mut f, WOp.LocalGet, 8);
+  k(mut f, WOp.LocalGet, 5);
+  k(mut f, WOp.I32WrapI64, 0);
+  k(mut f, WOp.LocalGet, 9);
+  if sprint {
+    k(mut f, WOp.Call, ctx.fmt_digits_sprint as u64);
+  } else {
+    k(mut f, WOp.Call, ctx.fmt_digits as u64);
+  }
+  k(mut f, WOp.Return, 0);
   k_end(mut f);
   // decompose: sign, m, E
   k(mut f, WOp.LocalGet, 2);

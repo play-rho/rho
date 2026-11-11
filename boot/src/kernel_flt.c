@@ -483,7 +483,7 @@ void build_print_f64(KFn *f, KCtx ctx, bool sprint) {
         f->results[1] = VT_I32;
     }
     f->n = 0;
-    f->nlocals = 11;
+    f->nlocals = 15;
     f->locals[0] = VT_I64;   // 2: bits
     f->locals[1] = VT_I64;   // 3: m (odd mantissa)
     f->locals[2] = VT_I64;   // 4: E (binary exponent)
@@ -495,6 +495,11 @@ void build_print_f64(KFn *f, KCtx ctx, bool sprint) {
     f->locals[8] = VT_I32;   // 10: round_up
     f->locals[9] = VT_I32;   // 11: j
     f->locals[10] = VT_I32;  // 12: expf
+    // the integral fast path's seats (the exact-17 lane's bypass)
+    f->locals[11] = VT_I64;  // 13: t (the integral value, then its magnitude)
+    f->locals[12] = VT_I32;  // 14: d (integer digit count)
+    f->locals[13] = VT_I32;  // 15: dig cursor (fills dig[d-1..0])
+    f->locals[14] = VT_I64;  // 16: u (the digit-count walk's copy)
 
     // specials: exponent all ones -> inf / nan
     k(f, OP_LOCAL_GET, 1); k(f, OP_I64_REINTERPRET_F64, 0);
@@ -595,6 +600,91 @@ void build_print_f64(KFn *f, KCtx ctx, bool sprint) {
     k(f, OP_LOCAL_GET, 0); k(f, OP_I32_CONST, 1792); k(f, OP_I32_CONST, 1);
     k(f, OP_I32_CONST, 1800); k(f, OP_CALL, ctx.fd_write); k(f, OP_DROP, 0);
     k(f, OP_RETURN, 0);
+    }
+    k(f, OP_END, 0);
+    // THE INTEGRAL FAST PATH — the exact-17 expansion is only needed
+    // when the value's decimal tail is inexact. An integral value of
+    // at most 17 digits IS its own exact expansion: no rounding, no
+    // guard digit, no long division, no bignum. Render the integer
+    // digits through the SAME tail (digits, zeros, ".0") and skip the
+    // bignum walk whole — the text is byte-identical by construction,
+    // the cost drops from ~5µs to ~50ns (the json bench's 40k values
+    // are this class). The guard set, in order:
+    //   t = trunc_sat(v); t != 0; (f64)t == v; |t| < 1e17
+    // 1e17 and up carry 18+ digits, where the 17-significant-digit
+    // round can move the last digit — those keep the exact lane.
+    // Zero's text is "0", never "0.0"; the branch above owns it.
+    k(f, OP_LOCAL_GET, 1); k(f, OP_I64_TRUNC_SAT_F64, 0);
+    k(f, OP_LOCAL_SET, 13);
+    k(f, OP_LOCAL_GET, 13); k(f, OP_I64_EQZ, 0); k(f, OP_I32_EQZ, 0);
+    k(f, OP_LOCAL_GET, 13); k(f, OP_F64_CONVERT_S_I64, 0);
+    k(f, OP_LOCAL_GET, 1); k(f, OP_F64_EQ, 0);
+    k(f, OP_I32_AND, 0);
+    k(f, OP_LOCAL_GET, 13); k(f, OP_I64_CONST, 100000000000000000ULL);
+    k(f, OP_I64_LT_S, 0);
+    k(f, OP_I32_AND, 0);
+    k(f, OP_LOCAL_GET, 13); k(f, OP_I64_CONST, (u64)-100000000000000000LL);
+    k(f, OP_I64_GT_S, 0);
+    k(f, OP_I32_AND, 0);
+    k_v(f, OP_IF);
+    {
+        // sign (local 9), then the magnitude (local 13)
+        k(f, OP_LOCAL_GET, 13); k(f, OP_I64_CONST, 0); k(f, OP_I64_LT_S, 0);
+        k(f, OP_LOCAL_SET, 9);
+        k(f, OP_LOCAL_GET, 9);
+        k_v(f, OP_IF);
+        k(f, OP_I64_CONST, 0); k(f, OP_LOCAL_GET, 13); k(f, OP_I64_SUB, 0);
+        k(f, OP_LOCAL_SET, 13);
+        k(f, OP_END, 0);
+        // d (local 14) = the digit count
+        k(f, OP_LOCAL_GET, 13); k(f, OP_LOCAL_SET, 16);
+        k(f, OP_I32_CONST, 1); k(f, OP_LOCAL_SET, 14);
+        K_BLOCK_LOOP(f);
+        k(f, OP_LOCAL_GET, 16); k(f, OP_I64_CONST, 10); k(f, OP_I64_LT_S, 0);
+        k(f, OP_BR_IF, 1);
+        k(f, OP_LOCAL_GET, 16); k(f, OP_I64_CONST, 10); k(f, OP_I64_DIV_S, 0);
+        k(f, OP_LOCAL_SET, 16);
+        k(f, OP_LOCAL_GET, 14); k(f, OP_I32_CONST, 1); k(f, OP_I32_ADD, 0);
+        k(f, OP_LOCAL_SET, 14);
+        k(f, OP_BR, 0);
+        K_END_BLOCK_LOOP(f);
+        // dig[d-1 .. 0] = the integer's digits, most significant first
+        k(f, OP_LOCAL_GET, 14); k(f, OP_I32_CONST, 1); k(f, OP_I32_SUB, 0);
+        k(f, OP_LOCAL_SET, 15);
+        K_BLOCK_LOOP(f);
+        k(f, OP_LOCAL_GET, 15); k(f, OP_I32_CONST, 0); k(f, OP_I32_LT_S, 0);
+        k(f, OP_BR_IF, 1);
+        k(f, OP_I32_CONST, K_FLT_DIG); k(f, OP_LOCAL_GET, 15); k(f, OP_I32_ADD, 0);
+        k(f, OP_LOCAL_GET, 13); k(f, OP_I64_CONST, 10); k(f, OP_I64_REM_S, 0);
+        k(f, OP_I32_WRAP_I64, 0); k(f, OP_I32_STORE8, 0);
+        k(f, OP_LOCAL_GET, 13); k(f, OP_I64_CONST, 10); k(f, OP_I64_DIV_S, 0);
+        k(f, OP_LOCAL_SET, 13);
+        k(f, OP_LOCAL_GET, 15); k(f, OP_I32_CONST, 1); k(f, OP_I32_SUB, 0);
+        k(f, OP_LOCAL_SET, 15);
+        k(f, OP_BR, 0);
+        K_END_BLOCK_LOOP(f);
+        // trim trailing zeros (keep one digit) — the exact lane's law
+        k(f, OP_LOCAL_GET, 14); k(f, OP_LOCAL_SET, 8);
+        K_BLOCK_LOOP(f);
+        k(f, OP_LOCAL_GET, 8); k(f, OP_I32_CONST, 1); k(f, OP_I32_LE_S, 0);
+        k(f, OP_BR_IF, 1);
+        k(f, OP_I32_CONST, K_FLT_DIG); k(f, OP_LOCAL_GET, 8);
+        k(f, OP_I32_CONST, 1); k(f, OP_I32_SUB, 0); k(f, OP_I32_ADD, 0);
+        k(f, OP_I32_LOAD8_U, 0);
+        k(f, OP_BR_IF, 1);   // nonzero last digit — done
+        k(f, OP_LOCAL_GET, 8); k(f, OP_I32_CONST, 1); k(f, OP_I32_SUB, 0);
+        k(f, OP_LOCAL_SET, 8);
+        k(f, OP_BR, 0);
+        K_END_BLOCK_LOOP(f);
+        // X (local 5) = the integer digit count, then the shared tail
+        k(f, OP_LOCAL_GET, 14); k(f, OP_I64_EXTEND_I32_S, 0);
+        k(f, OP_LOCAL_SET, 5);
+        k(f, OP_LOCAL_GET, 0);
+        k(f, OP_LOCAL_GET, 8);
+        k(f, OP_LOCAL_GET, 5); k(f, OP_I32_WRAP_I64, 0);
+        k(f, OP_LOCAL_GET, 9);
+        k(f, OP_CALL, sprint ? ctx.fmt_digits_sprint : ctx.fmt_digits);
+        k(f, OP_RETURN, 0);
     }
     k(f, OP_END, 0);
     // decompose: sign, m, E

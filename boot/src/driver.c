@@ -344,7 +344,13 @@ int drv_build(const Cli *c) {
     // in bytes); the stage rewrites the output in place
     if (c->flag_o) {
         static const char PINNED[] = "wasm-opt version 125";
-        static const char *const OFLAGS[] = { "-O3", "--enable-multivalue" };
+        // --enable-nontrapping-float-to-int: the kernel's float-text
+        // fast path truncates through i64.trunc_sat_f64_s (the only
+        // trap-free cast the op table carries); without the feature
+        // the stage's validator refuses every float-printing artifact
+        static const char *const OFLAGS[] = {
+            "-O3", "--enable-multivalue",
+            "--enable-nontrapping-float-to-int" };
         char vbuf[128] = { 0 };
         FILE *vf = popen("wasm-opt --version 2>/dev/null", "r");
         if (!vf || !fgets(vbuf, sizeof vbuf, vf)) {

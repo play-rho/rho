@@ -294,21 +294,32 @@ test "kernel bignum probes: cmp, mul10, shl, post-mortem" {
   s1.push(48);
   s1.push(0);
   assert((wrun_one(ld, "t_shl", s1) as u32) as i32 == 0);
-  // 123456789.0: S ends at 2e9, R remainder in [0, 2e9)
+  // 123456789.5 — a fractional tail, so the EXACT lane still walks
+  // it: S ends at 4e9, R remainder in [0, 4e9)
   let mut av: Vec[u64] = Vec.default();
-  av.push(4728057454347157504);
-  assert((wrun_one(ld, "t_after", av) as u32) as i32 == 2000000000);
+  av.push(4728057454380711936);
+  assert(wrun_one(ld, "t_after", av) == 4000000000);
+  // 40000.0 rides THE INTEGRAL FAST PATH: a fresh instance per run
+  // starts with S = 0, and the bypass never writes it — the walk's
+  // own zero is the white-box signature (text pinned by the printer
+  // rows below; 0.5 beside it proves the lane is still reachable)
+  let mut bv: Vec[u64] = Vec.default();
+  bv.push(4675730371722084352);
+  assert((wrun_one(ld, "t_after", bv) as u32) as i32 == 0);
+  let mut cv: Vec[u64] = Vec.default();
+  cv.push(4602678819172646912);
+  assert((wrun_one(ld, "t_after", cv) as u32) as i32 == 4);
   let mut s2: Vec[u64] = Vec.default();
   s2.push(1);
   s2.push(40);
   assert((wrun_one(ld, "t_shl", s2) as u32) as i32 == 256);
 }
-test "kernel float printer: exact round-trip text of 15 values" {
+test "kernel float printer: exact round-trip text of 19 values" {
   let mut m = wmod_new();
   kernel_install(mut m, 0);
   let ld = wkld(m);
   // (bits, expected text) — the exact round-trip law
-  let mut bits = make([]u64, 15, 0);
+  let mut bits = make([]u64, 19, 0);
   // 2.5
   bits[0] = 4612811918334230528;
   // 0.5
@@ -339,6 +350,16 @@ test "kernel float printer: exact round-trip text of 15 values" {
   bits[13] = 4681608326524436480;
   // 123456789012345680.0
   bits[14] = 4862596447618666293;
+  // 99999999999999984.0 — the widest integral value inside the fast
+  // path (17 digits, the largest f64 below 1e17)
+  bits[15] = 4861130398305394687;
+  // 1e17 — the boundary: 18 digits, so the exact lane keeps it
+  // (its 17-significant-digit round is the text's own law)
+  bits[16] = 4861130398305394688;
+  // 9007199254740992.0 (2^53) — the integral lane's exactness edge
+  bits[17] = 4845873199050653696;
+  // -40000.0 — the sign path through the same lane
+  bits[18] = 13899102408576860160;
   let mut wants: Vec[string] = Vec.default();
   wants.push("2.5");
   wants.push("0.5");
@@ -355,8 +376,12 @@ test "kernel float printer: exact round-trip text of 15 values" {
   wants.push("-1.0");
   wants.push("99999.5");
   wants.push("123456789012345680.0");
+  wants.push("99999999999999984.0");
+  wants.push("100000000000000000.0");
+  wants.push("9007199254740992.0");
+  wants.push("-40000.0");
   let mut i: usize = 0;
-  while i < 15 {
+  while i < 19 {
     let want = wants.get(i).get();
     let mut args: Vec[u64] = Vec.default();
     // fd 1 — captured, asserted below
