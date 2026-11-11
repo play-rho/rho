@@ -1568,3 +1568,38 @@ W.T1's landed row carries the dated revision pointer; D1's row
 carries the docs-landed note. Witness: spec/type-system.md 1,736
 lines (under the 2,000 cap), the structural guard's own laws
 respected (unique headings, one live log file).
+
+### Session 150, cut 5 — D1's parse slice lands on BOTH compilers: the dyn grammar, the renderings, and the named refusals (2026-11-11)
+
+§32's grammar seats whole, both compilers one commit. BOOT: the
+TY_DYN kind (trait name + the bracket's named pins, a DynPin row),
+the parse arm ('dyn' then the trait, the bracket's Name = Ty list
+with the trailing comma; the empty bracket refuses by name — it
+pins nothing), ty_fmt/ty_eq/ty_has_tvar arms (Eq is structural:
+same trait, same pin names in order, same pin annotations), the
+fmt spelling (the named-argument list is the only one in the
+language), and the CHECK-CUT REFUSAL in BOTH annotation walkers
+(check.c's decl walker and check_stmt.c's body walker — the
+first probe hit only the body-side mismatch until the second
+walker got its arm): "dyn types ride the D1 check cut", plus §31
+C-shape table's "a dyn pair is a compiler-materialized object".
+
+SELF: the Ty.Dyn variant (pins as a tuple slice built on Vec),
+render/same arms, the byte-identical parse arm (all four error
+texts compared live against boot's through rho-self run), the
+ty_validate refusal (boot's twin text), and the three Ty codecs
+(lay_ser, irser_codec, ckcache) refusing loudly — rho's
+exhaustive-match law named every one of them at the build, the
+never-serializes pattern (§30.4's own) applied.
+
+Four diag fixtures pin the surface: the check-cut refusal (the
+full trait + impl context), the missing trait name, the empty
+bracket, and the missing '=' in a pin. The fmt round-trip keeps
+every spelling byte-exact (the bare form, the multi-pin list,
+params and returns). Witnesses: suite 614/614 (the four fixtures
+are the new rows), selftest 2328/0, tokparity 298/298, astparity
+303/303, typarity 217/217, the boot canary BYTE-IDENTICAL (the
+parse arm is reachable but seed.rho carries no dyn), INC_VTAG
+re-keyed (11506844792659207673). The check cut (trait resolution,
+the object-safety table, the coercion, the pair/vtable emit)
+rides the next slices under the open row.

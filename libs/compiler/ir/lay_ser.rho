@@ -22,6 +22,13 @@ pub fn ser_ty_rho_pub(mut b: Vec[u8], t: Ty) {
     Ty.Proj(_, _, _) => {
       panic("the projection type never serializes (type-system 30.4: resolution is at instantiation)");
     },
+    // W.0.4.0 §32.1 (D1's parse slice): a dyn type never
+    // serializes — the check cut owns the trait resolution; a
+    // Dyn reaching a byte stream is a checker defect, refused
+    // loudly (zero-UB law)
+    Ty.Dyn(_, _) => {
+      panic("the dyn type never serializes (type-system 32: the check cut owns the resolution)");
+    },
     Ty.Err => {
       b.push(1);
     },

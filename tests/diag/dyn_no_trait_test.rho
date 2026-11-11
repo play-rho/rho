@@ -1,0 +1,6 @@
+// spec: type-system §32.1 — 'dyn' names its trait immediately
+// expect: a trait name after 'dyn'
+fn main() -> i32 {
+  let d: dyn = 1;
+  return 0;
+}

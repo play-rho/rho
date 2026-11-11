@@ -539,6 +539,62 @@ pub fn parse_type(mut p: P) -> Result[Ty, string] {
     let els = make([]Ty, 1, elem);
     return Result.Ok(Ty.Array(els, n as u32));
   }
+  if k as i32 == TokKind.Dyn as i32 {
+    // W.0.4.0 §32.1 (D1's parse seat): dyn Trait / dyn
+    // Trait[Name = Ty, ...] — the named type argument exists ONLY
+    // here (§32.4). The check cut refuses the type by name; this
+    // slice seats the grammar + the renderings (boot's parse arm
+    // is the twin, error text byte-identical)
+    p.pos = p.pos + 1;
+    let name = match p_expect_ident(mut p, "a trait name after 'dyn'") {
+      Result.Ok(n) => n,
+      Result.Err(e) => {
+        return Result.Err(e);
+      },
+    };
+    let mut pins: Vec[(string, Ty)] = Vec.default();
+    if p_at(p, TokKind.LBrack) {
+      p.pos = p.pos + 1;
+      if p_at(p, TokKind.RBrack) {
+        return Result.Err("the dyn bracket pins seats by name ('dyn Iterator[Item = i32]'), never empty");
+      }
+      let mut parsing = true;
+      while parsing {
+        let pn = match p_expect_ident(mut p, "a seat name in the dyn bracket") {
+          Result.Ok(n) => n,
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
+        };
+        match p_expect(mut p, TokKind.Eq, "'=' after a dyn bracket's seat name") {
+          Result.Ok(_) => {},
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
+        }
+        let pt = match parse_type(mut p) {
+          Result.Ok(t) => t,
+          Result.Err(e) => {
+            return Result.Err(e);
+          },
+        };
+        pins.push((pn, pt));
+        if !p_eat(mut p, TokKind.Comma) {
+          parsing = false;
+        }
+        if p_at(p, TokKind.RBrack) {
+          parsing = false;
+        }
+      }
+      match p_expect(mut p, TokKind.RBrack, "']' in dyn type") {
+        Result.Ok(_) => {},
+        Result.Err(e) => {
+          return Result.Err(e);
+        },
+      }
+    }
+    return Result.Ok(Ty.Dyn(name, pins.items()));
+  }
   if k as i32 == TokKind.Weak as i32 {
     p.pos = p.pos + 1;
     match p_expect(mut p, TokKind.LBrack, "'[' in weak type") {

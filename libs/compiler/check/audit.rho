@@ -46,6 +46,15 @@ pub fn ty_validate(mut ck: Ck, t: Ty) {
 }
 pub fn ty_validate_pin(mut ck: Ck, t: Ty, pin_seat: string) {
   match t {
+    Ty.Dyn(_, _) => {
+      // W.0.4.0 §32 (D1's parse slice): the dyn type seats the
+      // grammar and the renderings; the check cut (the trait
+      // resolution, the object-safety table, the coercion) owns
+      // the rest — refused by name until it lands, boot's two
+      // walkers' twin text
+      bail(mut ck, "'" + render(t) + "': dyn types ride the D1 check cut (type-system §32 — the grammar and the renderings are seated here)");
+      return;
+    },
     Ty.App(name, args, _) => {
       let hit = if ck.emit_ladder {
         lookup_type_closure(ck, ck.cur_mod, name)

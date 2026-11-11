@@ -1,0 +1,11 @@
+// spec: type-system §32.1 — the bracket exists to pin seats by
+// name; an empty bracket pins nothing and never parses
+// expect: the dyn bracket pins seats by name
+trait It {
+  type Item,
+  fn next(mut self) -> Option[Item],
+}
+fn main() -> i32 {
+  let d: dyn It[] = 1;
+  return 0;
+}

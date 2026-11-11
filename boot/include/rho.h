@@ -150,6 +150,10 @@ typedef enum {
                // ty_eq's only to itself, satisfies no operator);
                // the mint substitutes it at instantiation and it
                // never reaches concrete code (§30.4)
+    TY_DYN,    // W.0.4.0 §32.1 (D1): dyn Trait / dyn Trait[Name=Ty]
+               // — parses and renders; the check cut refuses it by
+               // name (this slice seats the syntax + the named-
+               // argument grammar, §32.4's only surface)
 } TyKind;
 
 typedef struct Ty Ty;
@@ -163,8 +167,15 @@ struct Ty {
         struct { Ty *elem; u32 n; } array;       // TY_ARRAY (n ≥ 1, comptime literal)
         Sym var;                                 // TY_VAR
         struct { Sym base; Sym trait_; Sym seat; Node *decl; } proj;  // TY_PROJ — trait_/decl: the bound trait (name + resolved decl, stamped at the annotation walk; ty_eq ignores both, app.decl's law)
+        struct { Sym trait_; struct DynPin *pins; } dyn_;  // TY_DYN — the dyn bracket's named pins (§32.1); no decl seat yet (the check cut resolves the trait)
     } u;
 };
+
+// §32.1: one named argument inside a dyn bracket — Name = Ty
+typedef struct DynPin {
+    Sym name;
+    Ty *ty;
+} DynPin;
 
 Ty *ty_new(TyKind kind);                  // arena'd, zeroed payload
 Ty *ty_slice(Ty *elem);
@@ -178,6 +189,7 @@ Ty *ty_tuple(Ty **elems);                 // W.0.2.3b; elems ≥1
 Ty *ty_array(Ty *elem, u32 n);            // W.0.2.3c; n ≥ 1 comptime
 Ty *ty_var(Sym name);
 Ty *ty_proj(Sym base, Sym trait_, Sym seat);   // W.0.4.0 §30.3: T.Item
+Ty *ty_dyn(Sym trait_, DynPin *pins);          // W.0.4.0 §32.1: dyn Trait[...]
 Ty *ty_unit(void);                        // the shared TY_UNIT
 bool ty_has_tvar(const Ty *t);            // a free generic variable anywhere
 Ty *ty_err(void);                         // the shared TY_ERR

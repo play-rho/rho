@@ -125,6 +125,10 @@ ok   file:tests/diag/drop_explicit_call_test.rho
 ok   file:tests/diag/drop_foreign_home_test.rho
 ok   file:tests/diag/drop_missing_member_test.rho
 ok   file:tests/diag/drop_sealed_shape_test.rho
+ok   file:tests/diag/dyn_check_cut_test.rho
+ok   file:tests/diag/dyn_empty_bracket_test.rho
+ok   file:tests/diag/dyn_no_trait_test.rho
+ok   file:tests/diag/dyn_pin_no_eq_test.rho
 ok   file:tests/diag/enum_recursion_test.rho
 ok   file:tests/diag/enum_slice_payload_test.rho
 ok   file:tests/diag/escape_bad_test.rho
@@ -608,4 +612,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-610/610 passed
+614/614 passed

@@ -532,6 +532,18 @@ static bool is_tvar(Sym name) {
 
 static void check_annotation(Ck *c, Node *at, Ty *t) {
     if (!t) return;
+    if (t->kind == TY_DYN) {
+        // W.0.4.0 §32 (D1's parse slice): the dyn type seats the
+        // grammar and the renderings; the check cut owns the
+        // trait resolution, the object-safety table and the
+        // coercion — this arm refuses by name until it lands, so
+        // no dyn annotation reaches the seats that follow
+        diag_err(at->span, "'%s': dyn types ride the D1 check cut "
+                 "(type-system §32 — the grammar and the renderings "
+                 "are seated here)", ty_fmt(t));
+        c->ok = false;
+        return;
+    }
     if (t->kind == TY_APP) {
         if (is_tvar(t->u.app.name)) {
             // normalize: the template's own variable becomes a real
@@ -916,6 +928,8 @@ static const char *ck_repr_c_why(Ty *t) {
                            "(a repr(C) struct is concrete in 0.4.0)";
     case TY_PROJ:   return "a projection resolves at the "
                            "instantiation (not a C shape here)";
+    case TY_DYN:    return "a dyn pair is a compiler-materialized "
+                          "object (never a C shape)";
     case TY_ARRAY:  return "the row's element is not a C shape";
     case TY_APP: {
         Node *decl = t->u.app.decl;

@@ -22,6 +22,12 @@ Ty *ty_proj(Sym base, Sym trait_, Sym seat) {
     t->u.proj.seat = seat;
     return t;
 }
+Ty *ty_dyn(Sym trait_, DynPin *pins) {
+    Ty *t = ty_new(TY_DYN);
+    t->u.dyn_.trait_ = trait_;
+    t->u.dyn_.pins = pins;
+    return t;
+}
 
 // a free generic variable anywhere in the type (the top-level kind
 // checks at instantiation sites see only the head; an App argument
@@ -32,6 +38,10 @@ bool ty_has_tvar(const Ty *t) {
     switch (t->kind) {
     case TY_VAR: return true;
     case TY_PROJ: return true;   // §30.3: the base names a gparam
+    case TY_DYN:   // §32.1: a bracket pin's annotation may name one
+        for (usize i = 0; i < ALEN(t->u.dyn_.pins); i++)
+            if (ty_has_tvar(t->u.dyn_.pins[i].ty)) return true;
+        return false;
     case TY_APP:
         for (usize i = 0; i < ALEN(t->u.app.args); i++)
             if (ty_has_tvar(t->u.app.args[i])) return true;
@@ -154,6 +164,18 @@ bool ty_eq(Ty *a, Ty *b) {
         // metadata, the app-decl law's twin)
         return sym_eq(a->u.proj.base, b->u.proj.base)
                && sym_eq(a->u.proj.seat, b->u.proj.seat);
+    case TY_DYN: {
+        // §32.1: same trait, same pin names in order, structurally
+        // same pin annotations
+        if (!sym_eq(a->u.dyn_.trait_, b->u.dyn_.trait_)) return false;
+        usize pa = ALEN(a->u.dyn_.pins), pb = ALEN(b->u.dyn_.pins);
+        if (pa != pb) return false;
+        for (usize i = 0; i < pa; i++)
+            if (!sym_eq(a->u.dyn_.pins[i].name, b->u.dyn_.pins[i].name)
+                || !ty_eq(a->u.dyn_.pins[i].ty, b->u.dyn_.pins[i].ty))
+                return false;
+        return true;
+    }
     default:
         return true;   // scalars, unit, err, self: kind equality suffices
     }
@@ -224,6 +246,23 @@ const char *ty_fmt(Ty *t) {
         return arena_sprintf(g_ar, "%s.%s",
                              sym_str(t->u.proj.base),
                              sym_str(t->u.proj.seat));
+    case TY_DYN: {
+        // §32.1: the dyn renders by its spelling — the bare form
+        // for a seatless bracket, the named list otherwise
+        if (!t->u.dyn_.pins || ALEN(t->u.dyn_.pins) == 0)
+            return arena_sprintf(g_ar, "dyn %s",
+                                 sym_str(t->u.dyn_.trait_));
+        const char *acc = "";
+        for (usize i = 0; i < ALEN(t->u.dyn_.pins); i++) {
+            const char *one = arena_sprintf(g_ar, "%s%s = %s",
+                                            i ? ", " : "",
+                                            sym_str(t->u.dyn_.pins[i].name),
+                                            ty_fmt(t->u.dyn_.pins[i].ty));
+            acc = arena_sprintf(g_ar, "%s%s", acc, one);
+        }
+        return arena_sprintf(g_ar, "dyn %s[%s]",
+                             sym_str(t->u.dyn_.trait_), acc);
+    }
     case TY_ARRAY:
         return arena_sprintf(g_ar, "[%s; %u]",
                              ty_fmt(t->u.array.elem), t->u.array.n);

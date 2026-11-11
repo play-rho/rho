@@ -61,6 +61,12 @@ pub enum Ty {
   // seat at instantiation through the source's bounds, 2c-2).
   // The projection never reaches a checked tree of concrete code
   Proj([]Ty, string, string),
+  // W.0.4.0 §32.1 (D1's parse slice): dyn Trait / dyn
+  // Trait[Name = Ty, ...] — the trait name + the bracket's named
+  // pins (the named type argument's only surface, §32.4). Renders
+  // by its spelling, same()s structurally; the check cut owns the
+  // trait resolution and refuses it by name until it lands
+  Dyn(string, [](string, Ty)),
 }
 pub fn render(t: Ty) -> string {
   match t {
@@ -190,6 +196,24 @@ pub fn render(t: Ty) -> string {
         return "." + seat;
       }
       return render(bels[0]) + "." + seat;
+    },
+    Ty.Dyn(tr, pins) => {
+      // §32.1: the dyn renders by its spelling — the bare form
+      // for a seatless bracket, the named list otherwise
+      if len(pins) == 0 {
+        return "dyn " + tr;
+      }
+      let mut acc = "";
+      let mut i: usize = 0;
+      while i < len(pins) {
+        if i > 0 {
+          acc = acc + ", ";
+        }
+        let pin = pins[i];
+        acc = acc + pin.0 + " = " + render(pin.1);
+        i = i + 1;
+      }
+      return "dyn " + tr + "[" + acc + "]";
     },
     Ty.Tuple(els) => {
       // the 1-tuple keeps its trailing comma — the only thing
@@ -408,6 +432,28 @@ pub fn same(a: Ty, b: Ty) -> bool {
             return false;
           }
           return s1 == s2;
+        },
+        _ => {
+          return false;
+        },
+      }
+    },
+    // §32.1: same trait, same pin names in order, structurally
+    // same pin annotations
+    Ty.Dyn(t1, p1) => {
+      match b {
+        Ty.Dyn(t2, p2) => {
+          if t1 != t2 || len(p1) != len(p2) {
+            return false;
+          }
+          let mut i: usize = 0;
+          while i < len(p1) {
+            if p1[i].0 != p2[i].0 || !same(p1[i].1, p2[i].1) {
+              return false;
+            }
+            i = i + 1;
+          }
+          return true;
         },
         _ => {
           return false;

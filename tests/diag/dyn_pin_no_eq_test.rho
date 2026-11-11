@@ -1,0 +1,12 @@
+// spec: type-system §32.1 — every bracket entry is the named
+// argument's full 'Name = Ty' form (§32.4: the seat's only
+// surface)
+// expect: '=' after a dyn bracket's seat name
+trait It {
+  type Item,
+  fn next(mut self) -> Option[Item],
+}
+fn main() -> i32 {
+  let d: dyn It[Item i32] = 1;
+  return 0;
+}

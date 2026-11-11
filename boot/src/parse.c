@@ -260,6 +260,37 @@ Ty *parse_type(P *p) {
         p_expect(p, T_RBRACK, "']' in shared/atomic type");
         return sh ? ty_shared(elem) : ty_atomic(elem);
     }
+    if (k == T_DYN) {
+        // W.0.4.0 §32.1 (D1's parse seat): dyn Trait / dyn
+        // Trait[Name = Ty, ...] — the named type argument exists
+        // ONLY here (§32.4). The check cut refuses the type by
+        // name; this slice seats the grammar + the renderings
+        p->pos++;
+        Sym name = p_expect_ident(p, "a trait name after 'dyn'");
+        if (name.id == 0) return NULL;
+        DynPin *pins = NULL;
+        if (p_at(p, T_LBRACK)) {
+            p->pos++;
+            if (p_at(p, T_RBRACK)) {
+                p_err(p, "the dyn bracket pins seats by name "
+                     "('dyn Iterator[Item = i32]'), never empty");
+                return NULL;
+            }
+            for (;;) {
+                Sym pn = p_expect_ident(p, "a seat name in the dyn bracket");
+                if (pn.id == 0) return NULL;
+                p_expect(p, T_EQ, "'=' after a dyn bracket's seat name");
+                Ty *pt = parse_type(p);
+                if (!pt) return NULL;
+                DynPin pin = { pn, pt };
+                APUSH(pins, pin);
+                if (!p_eat(p, T_COMMA)) break;
+                if (p_at(p, T_RBRACK)) break;   // the trailing comma
+            }
+            p_expect(p, T_RBRACK, "']' in dyn type");
+        }
+        return ty_dyn(name, pins);
+    }
     if (k == T_FN) {
         p->pos++;
         p_expect(p, T_LP, "'(' in fn type");

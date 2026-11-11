@@ -323,6 +323,21 @@ static void f_ty(F *f, Ty *t) {
         f_str(f, ".");
         f_str(f, sym_str(t->u.proj.seat));
         return;
+    case TY_DYN:   // §32.1: the dyn prints by its spelling — the
+        // named-argument list is the only one in the language
+        f_str(f, "dyn ");
+        f_str(f, sym_str(t->u.dyn_.trait_));
+        if (ALEN(t->u.dyn_.pins)) {
+            f_str(f, "[");
+            for (usize i = 0; i < ALEN(t->u.dyn_.pins); i++) {
+                if (i) f_str(f, ", ");
+                f_str(f, sym_str(t->u.dyn_.pins[i].name));
+                f_str(f, " = ");
+                f_ty(f, t->u.dyn_.pins[i].ty);
+            }
+            f_str(f, "]");
+        }
+        return;
     case TY_APP: {
         f_str(f, sym_str(t->u.app.name));
         if (ALEN(t->u.app.args)) {
