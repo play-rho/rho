@@ -113,14 +113,14 @@ fn enc_into(mut b: ByteBuf, j: Json) {
       // the INTEGRAL FAST PATH: |v| <= 2^53 renders as its integer
       // digits + ".0" — format's own text for the class (§5's
       // integral law, zero included: 0.0 -> "0.0", -0.0 -> "-0.0",
-      // the sign kept) — the guard + the INTEGER renderer (the
-      // u64 print core, road-proven) replace the float bignum
-      // walk; everything else keeps the full fmt machinery.
-      // (the first draft divmod'd the digits straight into the
-      // buffer — the amd64 lowering's slice-store-under-pressure
-      // defect, registered at the slice-index borrow's row, ate
-      // the stores whole; the integer format rides the proven
-      // printer instead)
+      // the sign kept) — the digits divmod straight into the
+      // buffer, no per-number heap string, the float bignum walk
+      // never runs; everything else keeps the full fmt machinery.
+      // (the one-day detour through the integer format dodged the
+      // amd64 byte-REX defect — root-caused and fixed the same
+      // day: a byte store's reg field above bl needs its REX or
+      // it names the legacy high bytes; the direct digits ride
+      // again on every road)
       if v >= -9007199254740992.0 && v <= 9007199254740992.0 && v == (v as i64) as f64 {
         let neg = v < 0.0 || (v == 0.0 && 1.0 / v < 0.0);
         if neg {
@@ -137,7 +137,24 @@ fn enc_into(mut b: ByteBuf, j: Json) {
         } else {
           v as i64 as u64
         };
-        b.push_str(format("{}", m));
+        // the magnitude's digits, divmod-collected reversed then
+        // pushed forward (24 bytes holds any i64 with room)
+        let mut rev = make([]u8, 24, 0);
+        let mut n: usize = 0;
+        let mut x = m;
+        while true {
+          rev[n] = (x % 10) as u8 + 48;
+          n = n + 1;
+          x = x / 10;
+          if x == 0 {
+            break;
+          }
+        }
+        let mut k: usize = n;
+        while k > 0 {
+          k = k - 1;
+          b.push(rev[k]);
+        }
         b.push(46);
         b.push(48);
         return;

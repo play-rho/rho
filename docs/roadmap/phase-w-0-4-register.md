@@ -1096,22 +1096,26 @@ hold.
       673→175ms (3.8x), textparse 126→104ms, a_sum 11.8→8.1ms,
       the n-body inner loop fixture 312→26ms; an RC pair costs
       ~1.2ns and that loop ran ~272 of them per outer step.
-      [REGISTERED DEFECT 2026-11-12, the amd64 store seat: a
-      u64 divmod WRITE loop + a READ loop through one local
-      []u8, in a fn with a ByteBuf param (a u64 live across the
-      loops), MISCOMPILES on amd64 — the stores vanish whole,
-      the reads answer the slice's zeros (json's integral fast
-      path printed NUL runs + ".0"; caught by E3's green-table
-      run, the first std code to hold the shape). arm64 and
-      both wasm roads byte-correct on the same source; the
-      helper-fn dodge fails identically (jg); single-loop and
-      no-ByteBuf minima pass (jd/je/jf/jmin). std dodged: json
-      renders the magnitude through the INTEGER format (the
-      u64 print core, road-proven) — the float bignum walk is
-      still bypassed, one heap string per number returns. The
-      root — the borrow-store's register lifetime under the
-      divmod's rax/rdx pressure on amd64 — rides the lowering's
-      own flight.]
+      [REGISTERED DEFECT 2026-11-12, ROOT-CAUSED AND FIXED THE
+      SAME DAY — THE BYTE-REG REX LAW: a byte store's (88 /r)
+      reg field addresses spl/bpl/sil/dil only UNDER a REX;
+      bare, the field names the legacy HIGH bytes (ah/ch/dh/bh).
+      emit_amd64_store_n omitted a bare 0x40, so a u8 value
+      assigned to rsi/rdi/rsp/rbp stored its dh instead — the
+      value computed and then discarded at the store itself
+      (json's integral fast path pushed the base pointer's byte
+      1 as every digit; caught by E3's green-table run on
+      amd64, the first std code to seat the shape). The gdb
+      disassembly showed `mov %dh,0x0(%rdi)` with the value
+      orphaned in %sil; the fix forces the REX for byte sources
+      above bl in store_n's four forms and the three latent
+      mn twins (strb8_idx, ldrb_r8, movb_mr_r8 — the 16-bit
+      half form aliases nothing, it keeps the omission). json's
+      direct-digit fast path (zero per-number allocation) is
+      RESTORED and byte-proven on wasm + both native roads;
+      the smoke f64/f64fix goldens, the native float sweep,
+      native91's green table, battery_native 36/36 all green;
+      the self canary byte-identical.]
       THE INTEGRAL FAST PATH (landed 2026-11-11, the bars'
       first measured lever): the float text core's exact-17
       expansion is only needed when the value's decimal tail is

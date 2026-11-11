@@ -253,11 +253,12 @@ pub fn mn_ldrb8_idx(mut a: Asm, dr: i32, br: i32, ir: i32) {
   }
 }
 // mov byte [base + idx], r8 (88 /r + SIB scale=1 — the DIG array's
-// variable writes; a bare 0x40 is omitted, byte regs above bl
-// NEED the REX for their low byte)
+// variable writes; byte regs above bl NEED the REX for their low
+// byte — bare, the reg field names the legacy high bytes instead:
+// the byte-REX law, store_n's own root)
 pub fn mn_strb8_idx(mut a: Asm, br: i32, ir: i32, sr: i32) {
   let rex = 64 | sr >> 3 << 2 | ir >> 3 << 1 | br >> 3;
-  if rex != 64 {
+  if rex != 64 || (sr & 7) >= 4 {
     a.emit8(rex as u8);
   }
   a.emit8(136);
@@ -329,8 +330,11 @@ pub fn mn_imul_r64(mut a: Asm, dr: i32, sr: i32) {
 // mov dr8, [br] (8A /r mod=00 — the byte load twin of
 // mn_movb_mr_r8; the composite cores' sign move and value shifts)
 pub fn mn_ldrb_r8(mut a: Asm, dr: i32, br: i32) {
+  // the byte-REX law (store_n's root, the load twin): a byte
+  // destination above bl needs the REX or the reg field names
+  // the legacy high bytes
   let rex = 64 | dr >> 3 << 2 | br >> 3;
-  if rex != 64 {
+  if rex != 64 || (dr & 7) >= 4 {
     a.emit8(rex as u8);
   }
   a.emit8(138);
@@ -945,8 +949,10 @@ pub fn mn_add_r8_imm8(mut a: Asm, r: i32, imm: i32) {
 }
 // mov byte [r64], r8 (88 /r mod=00 — the SIB law again)
 pub fn mn_movb_mr_r8(mut a: Asm, br: i32, sr: i32) {
+  // the byte-REX law (store_n's root): a byte source above bl
+  // needs the REX or the reg field names the legacy high bytes
   let rex = 64 | sr >> 3 << 2 | br >> 3;
-  if rex != 64 {
+  if rex != 64 || (sr & 7) >= 4 {
     a.emit8(rex as u8);
   }
   a.emit8(136);
