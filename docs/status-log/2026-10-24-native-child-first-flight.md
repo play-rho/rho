@@ -1470,3 +1470,30 @@ value-preserving, the suite green through it); wasm-validate clean;
 determinism double-build byte-identical; no compiler file touched,
 so the canaries and the parity legs are out of scope by
 construction.
+
+### Session 150, cut 2 — lines() stops rebuilding the span vector on newline-terminated text (2026-11-11)
+
+The text-parse row's walk split three ways (build 32 ms, lines+
+split ~32, parse+slices ~25), and inside the lines share sat a
+plain waste: on a newline-terminated source — the only shape the
+row exercises — lines() POPULATED A FRESH VECTOR with every span
+(from split_byte's answer) just to drop the one trailing empty
+piece. The fix is one pop: the tail piece comes off the splitter's
+own vector, no second vector exists, and the no-trailing-newline
+path is untouched. MEASURED: textparse 88.9 → 79.8 ms (2.0x → 1.8x
+rust); the checksum and the fmt golden unchanged.
+
+THE HEAP PIN re-seated: text_test's `// probe: heap` golden moved
+89280 → 89344 — the bump is a high-water word and the allocation
+ORDER changed (one vector fewer, and a later same-class request
+now rides a fresh bump where the old path's second vector had
+eaten a free-list hit), so the delta is +64, not −class. The span
+law the row pins (no substring per piece) is untouched; the
+absolute number is the watermark, re-read with a scratch-widened
+test runner (REASON_CAP/120-char got print, both reverted before
+this commit — boot's source is byte-identical to the last
+commit's).
+
+Witnesses: suite 610/610, fmt fixpoint on both touched files,
+wasm-validate, double-build byte-identical, bench checksum
+20099800000 200000 unchanged.
