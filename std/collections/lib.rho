@@ -973,10 +973,26 @@ pub fn ByteBuf.with_capacity(cap: usize) -> ByteBuf {
 }
 // room for `need` MORE bytes (the doubling law, 16 minimum)
 fn ByteBuf.ensure(mut self, need: usize) {
-  let cap = len(self.buf);
-  if self.n + need <= cap {
+  if self.n + need <= len(self.buf) {
     return;
   }
+  self.grow_for(need);
+}
+pub fn ByteBuf.push(mut self, b: u8) {
+  // the hot path inlines the room test: `ensure` is an out-of-line
+  // call, and a per-byte call cost 33 ns here (900k pushes = 30 ms,
+  // half the json encode). The growth itself stays out of line
+  let n = self.n;
+  if n >= len(self.buf) {
+    self.grow_for(1);
+  }
+  self.buf[n] = b;
+  self.n = n + 1;
+}
+// the doubling step, split out of ensure so the room test can be
+// inlined by every bulk path (`need` MORE bytes; 16 minimum)
+fn ByteBuf.grow_for(mut self, need: usize) {
+  let cap = len(self.buf);
   let mut want: usize = 16;
   if cap * 2 > want {
     want = cap * 2;
@@ -986,16 +1002,12 @@ fn ByteBuf.ensure(mut self, need: usize) {
   }
   let mut fresh = make([]u8, want, 0);
   let mut i: usize = 0;
+  let mut src = self.buf;
   while i < self.n {
-    fresh[i] = self.buf[i];
+    fresh[i] = src[i];
     i = i + 1;
   }
   self.buf = fresh;
-}
-pub fn ByteBuf.push(mut self, b: u8) {
-  self.ensure(1);
-  self.buf[self.n] = b;
-  self.n = self.n + 1;
 }
 pub fn ByteBuf.push_bytes(mut self, bs: []u8) {
   let m = len(bs);
