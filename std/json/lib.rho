@@ -1,17 +1,21 @@
 // std.json — encoder + decoder over std.collections (S1.4).
 //
-// The value enum is recursive: Arr rides []Json, Obj rides
-// Map[string, Json] (the KEY-first parameter order — K=string,
-// V=Json, C1's own seat). Encoding is deterministic: object members emit in
-// the map's physical slot order (std.collections' documented
-// iteration law). The decoder is a recursive-descent walk over a
+// The value enum is recursive: Arr rides []Json, Obj rides a
+// Vec of (key, value) PAIRS — the 0.4.0 record representation
+// (a JSON object is small: one Vec's growth against a Map's
+// three cap-8 arrays per record, and a linear scan beats the
+// hash at three entries; the bench's 20k records paid the Map
+// per record for nothing). Encoding is deterministic: members
+// emit in INSERTION order, and a duplicate key REPLACES its
+// earlier value where it stands (the decoder's last-wins law,
+// Map.put's own semantics carried to the pair vector). The
+// decoder is a recursive-descent walk over a
 // mutable cursor; parse returns None on any malformed input with
 // the cursor left where the error was seen. Strings escape
 // " \\ \\n \\t \\r and control bytes as \\uXXXX on the way out and
 // accept \\" \\\\ \\/ \\b \\f \\n \\r \\t \\uXXXX on the way in
 // (surrogate PAIRS are accepted: a high surrogate followed by a
 // low surrogate combines; an unpaired one substitutes U+FFFD).
-use std.collections.Map;
 use std.collections.ByteBuf;
 use std.collections.Vec;
 use std.utf8;
@@ -22,7 +26,30 @@ pub enum Json {
   Num(f64),
   Str(string),
   Arr([]Json),
-  Obj(Map[string, Json]),
+  Obj(Vec[(string, Json)]),
+}
+// THE FIELD SEAT: the value at a key — a linear scan over the
+// pairs (the object's own smallness is the law; a missing key
+// answers None). BUILDERS push pairs directly (an object built
+// by hand carries no dups); the DECODER's last-wins law lives in
+// its own put walk
+pub fn Json.get(self, key: string) -> Option[Json] {
+  match self {
+    Json.Obj(pairs) => {
+      let mut i: usize = 0;
+      while i < pairs.len() {
+        let p = pairs.get(i).get();
+        if p.0 == key {
+          return Option.Some(p.1);
+        }
+        i = i + 1;
+      }
+      return Option.None;
+    },
+    _ => {
+      return Option.None;
+    },
+  }
 }
 // the encoder writes into a ByteBuf (0.2.2): every append
 // amortizes — the string-concat predecessor copied the whole
@@ -199,21 +226,22 @@ fn enc_into(mut b: ByteBuf, j: Json) {
     },
     Json.Obj(m) => {
       b.push(123);
-      // Map.each is the encoder's own seat: it walks the live slots in
-      // keys()' order (std/collections' slot-order law) and hands the
-      // value along, so the object arm allocates no key vector and
-      // does no per-key lookup. The separator state is the buffer's
-      // own length — `base` is the length just past '{', so the first
-      // entry writes no comma
+      // the pair vector walks in insertion order — no key vector,
+      // no per-key lookup, no closure. The separator state is the
+      // buffer's own length — `base` is the length just past '{',
+      // so the first entry writes no comma
       let base = b.len();
-      m.each(fn(k: string, v: Json) {
+      let mut i: usize = 0;
+      while i < m.len() {
         if b.len() > base {
           b.push(44);
         }
-        esc_into(mut b, k);
+        let p = m.get(i).get();
+        esc_into(mut b, p.0);
         b.push(58);
-        enc_into(mut b, v);
-      });
+        enc_into(mut b, p.1);
+        i = i + 1;
+      }
       b.push(125);
     },
   }
@@ -707,7 +735,7 @@ fn Parser.value(mut self) -> Option[Json] {
   }
   if c == 123 {
     self.at = self.at + 1;
-    let mut m: Map[string, Json] = Map.default();
+    let mut m: Vec[(string, Json)] = Vec.default();
     self.ws();
     if self.peek() == 125 {
       self.at = self.at + 1;
@@ -723,7 +751,21 @@ fn Parser.value(mut self) -> Option[Json] {
           self.at = self.at + 1;
           match self.value() {
             Option.Some(v) => {
-              m.put(k, v);
+              // last-wins at the key's own stand — a dup replaces
+              // in place (Map.put's law carried to the pairs)
+              let mut hit = false;
+              let mut i: usize = 0;
+              while i < m.len() {
+                if m.get(i).get().0 == k {
+                  m.set(i, (k, v));
+                  hit = true;
+                  break;
+                }
+                i = i + 1;
+              }
+              if !hit {
+                m.push((k, v));
+              }
             },
             Option.None => {
               return Option.None;

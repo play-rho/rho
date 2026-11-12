@@ -128,9 +128,10 @@ fn main() -> i32 {
     },
   }
   // an escaped KEY parses and is findable under its decoded bytes
+  // (Json.get — the field seat over the pair vector)
   match json.parse("{\"a\\tb\":1}") {
-    Option.Some(Json.Obj(m)) => {
-      match m.get("a\tb") {
+    Option.Some(doc) => {
+      match doc.get("a\tb") {
         Option.Some(Json.Num(v)) => {
           printf("key={}\n", v);
         },

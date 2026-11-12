@@ -1080,6 +1080,14 @@ hold.
       byte-REX law's heal, and the integral fast path with its
       native tail) moved verbatim to
       [the 0.4.0 landed-records archive](../status-log/2026-11-10--11-12-w040-landed-records.md).
+      THE RECORD REPRESENTATION (session 153): the registered
+      next cut landed — Json.Obj rides a Vec of (key, value)
+      pairs (one growth against a Map's three cap-8 arrays per
+      record, a linear scan beating the hash at three entries;
+      5.4% on the 20k-record bench, members encoding in
+      INSERTION order — the determinism law improving — and
+      dup keys replacing at their stand; Json.get(key) is the
+      field seat).
 - [x] **G2 (0.4.0) — THE DETERMINISM CLAIM, PUBLISHED**: the
       reproducible-builds test protocol run over the
       three-platform artifacts; the statement and the

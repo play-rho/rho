@@ -13,10 +13,11 @@
 // out: obj={"a":1.0,"b":[2.0,3.0]}
 // out: objempty={}
 // out: objone={"k":true}
-// out: objnest={"id":1.0,"list":[],"nest":{"q\"t":"a\\b"}}
+// out: objnest={"id":1.0,"nest":{"q\"t":"a\\b"},"list":[]}
 // out: ok=[[1.5]]
 // out: z=0.0 nz=-0.0 n3=-3.0 p3=3.0 m42=-42.0 big=9007199254740992.0 q=2.5
 use std.collections.Map;
+use std.collections.Vec;
 use std.json;
 use std.json.Json;
 fn main() -> i32 {
@@ -130,23 +131,26 @@ fn main() -> i32 {
       printf("b=none\n");
     },
   }
-  printf("obj={}\n", json.encode(Json.Obj(m)));
+  let mut objp: Vec[(string, Json)] = Vec.default();
+  objp.push(("a", Json.Num(1.0)));
+  objp.push(("b", m.get("b").get()));
+  printf("obj={}\n", json.encode(Json.Obj(objp)));
   // the encoder's object arm walks the table's live slots through
   // Map.each (no key vector, no per-key lookup): the separators
   // ride the buffer's own length, so an empty object, a single
   // entry and an entry whose value is itself an object/array all
   // keep the same bytes
-  let emptyo: Map[string, Json] = Map.default();
+  let emptyo: Vec[(string, Json)] = Vec.default();
   printf("objempty={}\n", json.encode(Json.Obj(emptyo)));
-  let mut oneo: Map[string, Json] = Map.default();
-  oneo.put("k", Json.Bool(true));
+  let mut oneo: Vec[(string, Json)] = Vec.default();
+  oneo.push(("k", Json.Bool(true)));
   printf("objone={}\n", json.encode(Json.Obj(oneo)));
-  let mut nesto: Map[string, Json] = Map.default();
-  let mut innero: Map[string, Json] = Map.default();
-  innero.put("q\"t", Json.Str("a\\b"));
-  nesto.put("id", Json.Num(1.0));
-  nesto.put("nest", Json.Obj(innero));
-  nesto.put("list", Json.Arr([]));
+  let mut nesto: Vec[(string, Json)] = Vec.default();
+  let mut innero: Vec[(string, Json)] = Vec.default();
+  innero.push(("q\"t", Json.Str("a\\b")));
+  nesto.push(("id", Json.Num(1.0)));
+  nesto.push(("nest", Json.Obj(innero)));
+  nesto.push(("list", Json.Arr([])));
   printf("objnest={}\n", json.encode(Json.Obj(nesto)));
   // the parse+encode pair riding one printf argument
   printf("ok={}\n", json.encode(json.parse("[[1.5]]").get()));

@@ -181,6 +181,25 @@ the dyn-mentioning shape by name — the registered self emit
 cut, now the row's only open seat beside the T1 re-pin. OPEN
 under D1: the self road's emit cut, the T1 re-pin.
 
+THE JSON RECORD REPRESENTATION (the session's sixth arc — G1's
+registered next cut, "the remaining json cost is allocation-
+structural, a Map per record"): Json.Obj rides a Vec of (key,
+value) PAIRS, not a Map. The thesis held: a JSON object is
+small — one Vec's growth against a Map's three cap-8 arrays
+(keys/vals/state) per record, and a linear scan beats the hash
+at three entries. MEASURED (20-run A/B, wasmtime, the pinned -O
+stage): 1.11s → 1.05s (5.4%, the 20k-record round-trip bench).
+THE LAW CHANGES: members encode in INSERTION order (the Map's
+slot order was hash-scattered — the one pinned byte that moved,
+re-pinned), and a duplicate key REPLACES at its own stand in
+the decoder (Map.put's last-wins carried to the pairs). THE
+API: Json.get(key) — the field seat, a linear scan (an enum
+method with a mut receiver is illegal — Json is a value type;
+builders push pairs directly, dup-free by construction). The
+Map-cell test beside the Obj rows keeps its Map (a Map OF Json
+is still a Map); the migration touched the bench, two test
+files, and the lib — every Json.Obj consumer in the tree.
+
 ---
 
 ### Session 152 (2026-11-12): THE EMIT CUT'S THIRD FLIGHT LANDS WHOLE — THE DEATH LAW, THE REBIND, AND THE PARITY HEAL

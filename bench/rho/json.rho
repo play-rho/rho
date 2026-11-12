@@ -2,7 +2,7 @@
 // back, one field checksummed (the std-heavy lane: heap, RC,
 // the recursive decoder)
 use std.json.Json;
-use std.collections.Map;
+use std.collections.Vec;
 use std.json.encode;
 use std.json.parse;
 fn main() -> i32 {
@@ -10,10 +10,10 @@ fn main() -> i32 {
   let mut items: []Json = make([]Json, 20000, Json.Null);
   let mut i: usize = 0;
   while i < 20000 {
-    let mut m: Map[string, Json] = Map.default();
-    m.put("id", Json.Num(i as f64));
-    m.put("name", Json.Str(format("item-{}", i as i64)));
-    m.put("qty", Json.Num((i % 97) as f64));
+    let mut m: Vec[(string, Json)] = Vec.default();
+    m.push(("id", Json.Num(i as f64)));
+    m.push(("name", Json.Str(format("item-{}", i as i64))));
+    m.push(("qty", Json.Num((i % 97) as f64)));
     items[i] = Json.Obj(m);
     i = i + 1;
   }
@@ -27,7 +27,7 @@ fn main() -> i32 {
       while k < len(xs) {
         match xs[k] {
           Json.Obj(m2) => {
-            match m2.get("qty") {
+            match xs[k].get("qty") {
               Option.Some(Json.Num(q)) => {
                 sum = sum + q;
               },
