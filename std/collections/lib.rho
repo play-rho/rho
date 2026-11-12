@@ -1019,6 +1019,19 @@ pub fn ByteBuf.push_bytes(mut self, bs: []u8) {
   }
   self.n = self.n + m;
 }
+// a string's byte SPAN into the buffer: `push_str(s[a..b])` would
+// materialize the slice first (k.slice_copy allocates a fresh
+// string per call), so the encoder's plain runs ride this instead
+pub fn ByteBuf.push_span(mut self, s: string, at: usize, to: usize) {
+  let m = to - at;
+  self.ensure(m);
+  let mut i: usize = 0;
+  while i < m {
+    self.buf[self.n + i] = s[at + i];
+    i = i + 1;
+  }
+  self.n = self.n + m;
+}
 pub fn ByteBuf.push_str(mut self, s: string) {
   let m = len(s);
   self.ensure(m);

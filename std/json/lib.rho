@@ -36,11 +36,34 @@ fn hex4_into(mut b: ByteBuf, v: i32) {
     shift = shift - 4;
   }
 }
+// the plain run: the bytes with nothing to escape — the encoder's
+// common case (a key or value is usually ordinary text). One
+// push_bytes per run instead of one push per byte; the escape
+// arms below keep the byte-wise walk
+fn plain_at(s: string, at: usize, n: usize) -> usize {
+  let mut i = at;
+  while i < n {
+    let c = s[i] as i32;
+    if c == 34 || c == 92 || c < 32 {
+      return i;
+    }
+    i = i + 1;
+  }
+  return n;
+}
 fn esc_into(mut b: ByteBuf, s: string) {
   b.push(34);
   let mut at: usize = 0;
   let n = len(s);
   while at < n {
+    let run = plain_at(s, at, n);
+    if run > at {
+      b.push_span(s, at, run);
+      at = run;
+      if at >= n {
+        break;
+      }
+    }
     let c = s[at] as i32;
     if c == 34 {
       b.push_str("\\\"");
@@ -122,7 +145,7 @@ fn enc_into(mut b: ByteBuf, j: Json) {
       // it names the legacy high bytes; the direct digits ride
       // again on every road)
       if v >= -9007199254740992.0 && v <= 9007199254740992.0 && v == (v as i64) as f64 {
-        let neg = v < 0.0 || (v == 0.0 && 1.0 / v < 0.0);
+        let neg = v < 0.0 || v == 0.0 && 1.0 / v < 0.0;
         if neg {
           b.push(45);
         }
@@ -133,9 +156,9 @@ fn enc_into(mut b: ByteBuf, j: Json) {
           return;
         }
         let m: u64 = if neg {
-          (0 - (v as i64 as u64)) as u64
+          (0 - (v as i64) as u64) as u64
         } else {
-          v as i64 as u64
+          (v as i64) as u64
         };
         // the magnitude's digits, divmod-collected reversed then
         // pushed forward (24 bytes holds any i64 with room)
