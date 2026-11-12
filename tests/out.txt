@@ -555,6 +555,7 @@ ok   file:tests/modsys/shadow_store_refuse_test.rho
 ok   file:tests/modsys/shadow_test.rho
 ok   file:tests/modsys/static_privacy_test.rho
 ok   file:tests/modsys/trait_lane_test.rho
+ok   file:tests/modsys/typx_deep_test.rho
 ok   file:tests/modsys/use_forms_test.rho
 ok   file:tests/modsys/vendor_base_test.rho
 ok   file:tests/modsys/whomod_test.rho
@@ -632,4 +633,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-634/634 passed
+635/635 passed

@@ -82,6 +82,30 @@ moved to the w040-landed-records archive under the D2 precedent,
 each row keeping its definition and one pointer. Leg 14 green
 again; the phase file stands at 1,158.
 
+THE REGISTERED FnSym BLOCKER, VERIFIED CLOSED (the session's third
+arc): session 152's registered defect ("the SELF CHECKER refuses
+the compiler tree — 'unknown type FnSym'; BLOCKS THE RING; the
+root-cause is the NEXT session's first probe") does NOT reproduce
+at HEAD. The minimal repro — a target whose only line is
+`use check.FnSym;` under driver.dump_types — answers the full
+type dump, exit 0, fuel 2^36, ~2 min interpreted. The fix is
+already in the tree: 36077d3's ty_validate_pub (the body-seat
+annotation walk — Vec[FnSym]'s elem rides the package's own
+visibility, so the DECLARATION-grade arg walk refused; the pub
+twin defers the elem's resolution to the layout, boot's
+check_annotation_pub law). The transitive shapes (`use ir;`,
+`use ckcache;`) exceed any interpreted budget this side of the
+ring's own flight — the ring re-flight remains their acceptance
+— and `use ir.lowcall;` from outside ir/ refuses as
+package-private, correctly (the privacy law holding is itself a
+witness). THE STANDING WITNESS the log said was missing ("nothing
+in the gate exercises the shape"): tests/modsys/typx_deep_test —
+a facade pub-use re-export of a TYPE, deep-imported by the
+consumer, used at body-seat annotations (the let arg walk's own
+class), std-free so typarity's sweep carries it through the SELF
+checker byte-for-byte; green through boot's suite row and the
+self checker's dump, both roads this session.
+
 ---
 
 ### Session 152 (2026-11-12): THE EMIT CUT'S THIRD FLIGHT LANDS WHOLE — THE DEATH LAW, THE REBIND, AND THE PARITY HEAL

@@ -1,0 +1,8 @@
+// the deep-import type re-export (module-system §6): inner owns
+// the type, the facade's pub use re-exports it, the consumer
+// deep-imports it (use typx.Note) — the ring-child find's own
+// shape (session 152's 'unknown type FnSym' class; the body
+// seat's annotation args defer to the layout, ty_validate_pub).
+pub struct Note {
+  pub code: i32,
+}

@@ -1,0 +1,3 @@
+// the package facade: the re-export monopoly (§6) — Note leaves
+// the package only through this row
+pub use inner.Note;

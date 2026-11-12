@@ -1,0 +1,28 @@
+// spec: module-system §6 (the ring-child find's standing witness,
+// session 152→153): a facade's pub use re-exports a TYPE, a
+// consumer DEEP-IMPORTS it (use typx.Note — the item through the
+// facade, not the file), and the imported type serves BODY-SEAT
+// annotations — the let annotation's App args (Option[Note]) walk
+// the pub twin (the elem's aggregate resolution defers to the
+// layout, boot's check_annotation_pub law; the declaration-grade
+// walk refused 'unknown type FnSym' at this exact shape before
+// 36077d3). std-free so typarity's sweep carries the same fixture
+// through the SELF checker byte-for-byte.
+// exit: 0
+// out: note 41
+// out: some 41
+use typx.Note;
+fn main() -> i32 {
+  let n: Note = Note { code: 41 };
+  printf("note {}\n", n.code);
+  let o: Option[Note] = Option.Some(n);
+  match o {
+    Option.Some(got) => {
+      printf("some {}\n", got.code);
+    },
+    Option.None => {
+      printf("none\n");
+    },
+  }
+  return 0;
+}
