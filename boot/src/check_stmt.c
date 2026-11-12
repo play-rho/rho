@@ -262,6 +262,13 @@ static void ck_stmt(Ck *c, Node *s) {
                     // frozen type (lt unused further — rebind)
                     lt = lt2;
                 }
+            } else if (lt->kind == TY_DYN && rt->kind == TY_APP
+                       && ck_dyn_coerce(c, s->u.assign.rhs->span, lt, rt)) {
+                // D1 §32.1's ASSIGNMENT COERCION: a dyn-typed slot
+                // rebinds to a fresh CONCRETE value through the pair
+                // (the let seat's own law at the assignment seat; the
+                // emit materializes at the store, the old pair's +1
+                // dies through the ordinary rc overwrite path)
             } else {
             // the named refusal (the self twin's law): a 1-seg
             // path lhs names the binding; a store-through names

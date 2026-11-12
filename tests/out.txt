@@ -129,7 +129,6 @@ ok   file:tests/diag/dyn_check_cut_test.rho
 ok   file:tests/diag/dyn_empty_bracket_test.rho
 ok   file:tests/diag/dyn_no_trait_test.rho
 ok   file:tests/diag/dyn_pin_no_eq_test.rho
-ok   file:tests/diag/dynlaws/assign_coerce_test.rho
 ok   file:tests/diag/dynlaws/coerce_no_impl_test.rho
 ok   file:tests/diag/dynlaws/decl_seat_test.rho
 ok   file:tests/diag/dynlaws/never_debug_test.rho
@@ -397,6 +396,7 @@ ok   file:tests/lang/discard_release_test.rho
 ok   file:tests/lang/drop_generic_test.rho
 ok   file:tests/lang/drop_panic_test.rho
 ok   file:tests/lang/drop_test.rho
+ok   file:tests/lang/dyn_assign_test.rho
 ok   file:tests/lang/dyn_container_death_test.rho
 ok   file:tests/lang/dyn_container_test.rho
 ok   file:tests/lang/dyn_dispatch_test.rho

@@ -422,6 +422,30 @@ void emit_stmt(Em *em, Node *n) {
             }
         }
         if (n->u.assign.plain) {
+            // D1 §32.1's ASSIGNMENT COERCION: a dyn-typed slot takes
+            // a FRESH concrete value through the pair — the check's
+            // ck_dyn_coerce registered the (trait, target) row; the
+            // let seat's own law at the assignment. The old pair's
+            // +1 dies through the target store's ordinary rc
+            // overwrite (ty_is_rc counts the kind); a dyn RHS (a
+            // rebind between slots) rides the plain +1 read
+            Sem *ls0 = sem_of(n->u.assign.lhs);
+            Ty *lt0 = ls0 ? ls0->ty : NULL;
+            Ty *rt0 = sem_of(n->u.assign.rhs)
+                      ? sem_of(n->u.assign.rhs)->ty : NULL;
+            if (lt0 && lt0->kind == TY_DYN && rt0
+                && rt0->kind == TY_APP) {
+                TypeSym *ts0 = ck_lookup_type_emit(g_ck, em->cur_mod,
+                                                   lt0->u.dyn_.trait_);
+                Node *tr0 = ts0 && ts0->decl->kind == ND_TRAIT
+                            ? ts0->decl : NULL;
+                if (tr0) {
+                    emit_dyn_pair_materialize(em, n, n->u.assign.rhs,
+                                              tr0, rt0);
+                    emit_assign_target(em, n->u.assign.lhs);
+                    return;
+                }
+            }
             emit_expr(em, n->u.assign.rhs);
         } else {
             // compound: lhs = lhs <op> rhs (checker typed both sides)

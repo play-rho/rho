@@ -1,0 +1,47 @@
+// spec: type-system §32.1 (D1, the assignment coercion) — a
+// dyn-typed slot rebinds to a FRESH concrete value through the
+// pair: the check consults the dyn coercion at the assignment
+// compare (the let seat's own law), the emit materializes at the
+// store, and the OLD pair's +1 dies through the target store's
+// ordinary rc overwrite. The heap-probe witness: 1000 alternating
+// rebinds (Sq/Ci) recycle every displaced pair, VT block, and
+// object — the bump stays at the floor.
+// probe: heap
+// exit: 0
+// out: acc 499500
+// out: heap: bump=65952
+trait Draw {
+  fn draw(self) -> i32,
+}
+struct Sq {
+  s: i32,
+}
+impl Draw for Sq {
+  fn draw(self) -> i32 {
+    return self.s;
+  }
+}
+struct Ci {
+  r: i32,
+}
+impl Draw for Ci {
+  fn draw(self) -> i32 {
+    return self.r;
+  }
+}
+fn main() -> i32 {
+  let mut d: dyn Draw = Sq { s: 0 };
+  let mut i: i32 = 0;
+  let mut acc: i32 = 0;
+  while i < 1000 {
+    if i % 2 == 0 {
+      d = Sq { s: i };
+    } else {
+      d = Ci { r: i };
+    }
+    acc = acc + d.draw();
+    i = i + 1;
+  }
+  printf("acc {}\n", acc);
+  return 0;
+}

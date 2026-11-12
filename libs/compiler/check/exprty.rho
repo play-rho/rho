@@ -94,6 +94,7 @@ use wr5_oin.OinBinState;
 use wr5_oin.oin_try_freeze2;
 use wr5_oin.oin_bin_freeze2;
 use audit.ty_validate;
+use audit.dyn_coerce;
 use build.neg_bare_lit;
 use build.is_int_ty;
 use spawnsee.spawn_sees_weak;
@@ -1584,12 +1585,33 @@ pub fn assign_check[W: WalkStmt](mut ck: Ck, s: Node, wlk: W) {
       // W.0.2.4a: an OPEN bare-literal binding on the lhs freezes
       // to the typed rhs; the re-check agrees
       if !same(ck.locals.get(idx as usize).get().ty, rt) && !ty_is_err(rt) {
-        let fz = oin_try_freeze2(mut ck, lhs, rt);
-        if fz == 0 {
-          let rt2 = expr_ty_g(mut ck, s.rhs.get(), Option.Some(ck.locals.get(idx as usize).get().ty), wlk);
-          unify_assign(mut ck, ck.locals.get(idx as usize).get().ty, rt2, "the assignment to '" + name + "'");
-        } else if fz == 1 {
-          unify_assign(mut ck, ck.locals.get(idx as usize).get().ty, rt, "the assignment to '" + name + "'");
+        // D1 §32.1's ASSIGNMENT COERCION (boot's ck_dyn_coerce
+        // seat): a dyn-typed slot rebinds to a fresh CONCRETE value
+        // through the pair — the consult registers the (trait,
+        // target) row and proves the impl visible; the self ROAD's
+        // own emit cut still refuses the lowering (its own slice)
+        let mut dynco = false;
+        match ck.locals.get(idx as usize).get().ty {
+          Ty.Dyn(_, _) => {
+            match rt {
+              Ty.App(_, _, _) => {
+                if dyn_coerce(mut ck, ck.locals.get(idx as usize).get().ty, rt) {
+                  dynco = true;
+                }
+              },
+              _ => {},
+            }
+          },
+          _ => {},
+        }
+        if !dynco {
+          let fz = oin_try_freeze2(mut ck, lhs, rt);
+          if fz == 0 {
+            let rt2 = expr_ty_g(mut ck, s.rhs.get(), Option.Some(ck.locals.get(idx as usize).get().ty), wlk);
+            unify_assign(mut ck, ck.locals.get(idx as usize).get().ty, rt2, "the assignment to '" + name + "'");
+          } else if fz == 1 {
+            unify_assign(mut ck, ck.locals.get(idx as usize).get().ty, rt, "the assignment to '" + name + "'");
+          }
         }
       } else {
         unify_assign(mut ck, ck.locals.get(idx as usize).get().ty, rt, "the assignment to '" + name + "'");

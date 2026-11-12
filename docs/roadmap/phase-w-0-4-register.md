@@ -622,9 +622,17 @@ hold.
 //      deep tuple mention rides the same law (dyn_tuple_test).
 //      dyn_container_test + dyn_container_death_test pin it live
 //      (interp + wasmtime byte-agreed; 1000 dying 8-pair
-//      containers recycle to the floor). STILL OPEN under this
-//      row: the assignment coercion seat (assign_coerce_test
-//      refuses at check by name), the SELF road's emit cut (its
+//      containers recycle to the floor). THE ASSIGNMENT COERCION
+//      LANDED with it (session 153's fifth arc): a dyn-typed
+//      slot rebinds to a fresh CONCRETE value through the pair —
+//      the check consults the dyn coercion at the assignment
+//      compare (both roads; a non-impl value keeps the generic
+//      named refusal), the emit materializes at the plain store,
+//      the old pair's +1 dies through the ordinary rc overwrite
+//      (dyn_assign_test: 1000 alternating rebinds recycle to the
+//      floor, interp + wasmtime byte-agreed; typarity carries
+//      the fixture through the self checker byte-identically).
+//      STILL OPEN under this row: the SELF road's emit cut (its
 //      lower refuses every dyn-mentioning let at the seam — the
 //      registered arc state), the T1 re-pin, and the REGISTERED
 //      SIMPLIFICATION: LANDED the same session — the N per-(trait,

@@ -153,17 +153,33 @@ LANE rides the same law (a dyn in a tuple — agg_elem_managed
 counts it; the emit-cut row's deep-tuple refusal retired with
 it, the positive row dyn_tuple_test). FIXTURES: dyn_container_
 test (two impls, six pushes past growth, the full walk, pop —
-interp + wasmtime agree byte-for-byte), dyn_container_death_
+interp + wasmtime byte-agreed), dyn_container_death_
 test (1000 rounds of an 8-pair container dying at fn return —
 the bump stays at the 67024 floor, pairs and VT blocks and the
-buffer all recycled), assign_coerce_test (the assignment
-coercion — the cut's own next slice — pinned refusing by name),
-dyn_check_cut re-pointed at the bare-dyn PARAMETER (the
-container seat it carried is legal now). Witness state:
-suites 638/638, selftest 2332/0, fmt fixpoint on every touched
-file, the canary deterministic. OPEN under D1: the assignment
-coercion seat, the self road's own emit cut (the self LOWER
-still refuses dyn by name — its own slice), the T1 re-pin.
+buffer all recycled), dyn_check_cut re-pointed at the bare-dyn
+PARAMETER (the container seat it carried is legal now).
+Witness state: suites 638/638, selftest 2332/0, fmt fixpoint on
+every touched file, the canary deterministic.
+
+THE ASSIGNMENT COERCION (the session's fifth arc — the cut's
+own next slice, LANDED the same window): a dyn-typed slot
+rebinds to a FRESH concrete value through the pair. THE CHECK
+consults the dyn coercion at the assignment compare (boot's
+check_stmt else-if arm; the self twin in exprty's path-assign
+walk, dyn_coerce imported), registering the (trait, target) row
+and proving the impl visible — a non-impl value keeps the
+generic named refusal. THE EMIT materializes at the plain
+store (the let seat's own law; the old pair's +1 dies through
+the target store's ordinary rc overwrite — ty_is_rc counts the
+kind). FIXTURE: dyn_assign_test — 1000 alternating rebinds
+(Sq/Ci), interp + wasmtime byte-agreed, the heap probe pinning
+the floor (65952 — every displaced pair, VT block, and object
+recycled); the must-fail row the seat carried retired with the
+seat. The self ROAD's check accepts and dumps byte-identically
+(verified through driver.dump_types); its LOWER still refuses
+the dyn-mentioning shape by name — the registered self emit
+cut, now the row's only open seat beside the T1 re-pin. OPEN
+under D1: the self road's emit cut, the T1 re-pin.
 
 ---
 
