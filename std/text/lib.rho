@@ -88,18 +88,32 @@ fn split_byte(s: string, b: u8) -> Vec[(usize, usize)] {
 // std.regex's find_all rides). An empty separator is the
 // defined panic.
 pub fn split(s: string, sep: string) -> Vec[(usize, usize)] {
+  return split_at(s, 0, len(s), sep);
+}
+// THE SPAN SPLITTER: the same pieces over s[at..to], with ABSOLUTE
+// offsets — so a program that already holds a span (lines()' own
+// product) splits and parses it without materializing the slice
+// first. rho's `s[a..b]` OWNS a fresh copy (there is no borrowed
+// view), and a 200k-line CSV paid 600k such copies for nothing
+pub fn split_at(s: string, at: usize, to: usize, sep: string) -> Vec[(usize, usize)] {
+  // THE SPAN-BOUNDS LAW: the seat refuses what its slicing twin
+  // refuses — s[at..to] with at > to or to past the end is the
+  // defined panic, named here BEFORE any byte is read (the twin
+  // traps at the slice; the seat tells at the seat)
+  if at > to || to > len(s) {
+    panic("the span is out of bounds");
+  }
   let m = len(sep);
   if m == 0 {
     panic("the separator is empty");
   }
   if m == 1 {
-    return split_byte(s, sep[0]);
+    return split_byte_at(s, at, to, sep[0]);
   }
   let mut out: Vec[(usize, usize)] = Vec.default();
-  let n = len(s);
-  let mut start: usize = 0;
-  let mut i: usize = 0;
-  while i + m <= n {
+  let mut start: usize = at;
+  let mut i: usize = at;
+  while i + m <= to {
     if range_eq(s, i, sep) {
       out.push((start, i - start));
       i = i + m;
@@ -108,7 +122,21 @@ pub fn split(s: string, sep: string) -> Vec[(usize, usize)] {
       i = i + 1;
     }
   }
-  out.push((start, n - start));
+  out.push((start, to - start));
+  return out;
+}
+fn split_byte_at(s: string, at: usize, to: usize, b: u8) -> Vec[(usize, usize)] {
+  let mut out: Vec[(usize, usize)] = Vec.default();
+  let mut start: usize = at;
+  let mut i: usize = at;
+  while i < to {
+    if s[i] == b {
+      out.push((start, i - start));
+      start = i + 1;
+    }
+    i = i + 1;
+  }
+  out.push((start, to - start));
   return out;
 }
 // the same pieces right to left (the last piece first)
@@ -255,15 +283,24 @@ fn digit_val(b: u8) -> i64 {
 // silently-wrapped value)
 const I64_MAG_CAP: u64 = 9223372036854775808;
 fn parse_signed_core(s: string) -> Option[i64] {
-  let n = len(s);
-  if n == 0 {
+  return parse_signed_at(s, 0, len(s));
+}
+// THE SPAN PARSER: parse_signed_core over s[at..to] — the twin of
+// `parse_i64(s[a..b])` without the copy
+fn parse_signed_at(s: string, at: usize, to: usize) -> Option[i64] {
+  // the span-bounds law, the splitter's own twin
+  if at > to || to > len(s) {
+    panic("the span is out of bounds");
+  }
+  let n = to;
+  if at >= n {
     return Option.None;
   }
-  let mut i: usize = 0;
+  let mut i: usize = at;
   let mut neg = false;
-  if s[0] == 43 || s[0] == 45 {
-    neg = s[0] == 45;
-    i = 1;
+  if s[i] == 43 || s[i] == 45 {
+    neg = s[i] == 45;
+    i = i + 1;
   }
   if i >= n {
     return Option.None;
@@ -364,6 +401,10 @@ pub fn parse_i32(s: string) -> Option[i32] {
 }
 pub fn parse_i64(s: string) -> Option[i64] {
   return parse_signed_core(s);
+}
+// the span seat (the splitter's own twin): the number in s[at..to]
+pub fn parse_i64_at(s: string, at: usize, to: usize) -> Option[i64] {
+  return parse_signed_at(s, at, to);
 }
 pub fn parse_u8(s: string) -> Option[u8] {
   let c = parse_unsigned_core(s);

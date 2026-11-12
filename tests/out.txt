@@ -610,6 +610,8 @@ ok   file:tests/std/rand_test.rho
 ok   file:tests/std/regex_test.rho
 ok   file:tests/std/sweep_test.rho
 ok   file:tests/std/text_panic_test.rho
+ok   file:tests/std/text_span_panic2_test.rho
+ok   file:tests/std/text_span_panic_test.rho
 ok   file:tests/std/text_test.rho
 ok   file:tests/std/time_now_test.rho
 ok   file:tests/std/time_test.rho
@@ -630,4 +632,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-632/632 passed
+634/634 passed

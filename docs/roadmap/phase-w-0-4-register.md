@@ -959,7 +959,16 @@ hold.
       never spin on a hostile input); the lenient float law
       accepts ".5" and "5.". The heap-bump row pins the span
       law live: a 300-piece split bumps by the one Vec's growth
-      (89280 total), pieces sliced on demand.
+      (89280 total), pieces sliced on demand. THE SPAN SEATS
+      (session 153): split_at(s, at, to, sep) / parse_i64_at(s,
+      at, to) run the same walks over a caller-held span with
+      ABSOLUTE offsets — s[a..b] owns a fresh copy, and the
+      text-parse bench's 200k-line CSV paid 600k such copies;
+      the whole-string twins delegate to the seats; the
+      span-bounds law refuses at the seat what the slicing twin
+      refuses at the slice (at > to / to past the end — the
+      defined panic, both arms pinned); at == to names one
+      empty piece.
 - [x] **F2 (0.4.0) — `std.io` BUFFERED**: read_line rides a 4K
       buffered reader (the one-syscall-per-byte law dies —
       production-plan M7's own target), BufferedReader/Writer

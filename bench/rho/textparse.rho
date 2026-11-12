@@ -1,10 +1,13 @@
 // G1's bench: the text-parse walk — a 200,000-line synthetic CSV
 // split into line and field SPANS (F1's zero-copy law: the
 // splitter never allocates a piece), the numbers parsed through
-// std.text's scan (the string lane)
+// std.text's span scan (the string lane). The twin rust walks
+// &str slices, which never copy; rho's s[a..b] owns a fresh
+// string, so the span seats (split_at / parse_i64_at) are the
+// zero-copy equivalent — same task, no 600k copies
 use std.text.lines;
-use std.text.split;
-use std.text.parse_i64;
+use std.text.split_at;
+use std.text.parse_i64_at;
 fn main() -> i32 {
   let mut src = "";
   let mut i = 0;
@@ -17,13 +20,15 @@ fn main() -> i32 {
   let mut li: usize = 0;
   while li < ls.len() {
     let sp = ls.get(li).get();
-    let row = src[sp.0..sp.0 + sp.1];
-    let fields = split(row, ",");
+    // the span walk: split_at/parse_i64_at read the span in place
+    // — materializing `row` and each `piece` cost 600k copies for
+    // 200k lines (rho has no borrowed substring view, so the span
+    // seats are how a zero-copy walk is expressed)
+    let fields = split_at(src, sp.0, sp.0 + sp.1, ",");
     let mut fi: usize = 0;
     while fi < fields.len() {
       let fs = fields.get(fi).get();
-      let piece = row[fs.0..fs.0 + fs.1];
-      match parse_i64(piece) {
+      match parse_i64_at(src, fs.0, fs.0 + fs.1) {
         Option.Some(v) => {
           sum = sum + v;
         },

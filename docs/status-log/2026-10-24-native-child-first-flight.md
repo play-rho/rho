@@ -33,6 +33,41 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 153 (2026-11-12): THE SPAN SEATS — std.text splits and parses a caller-held span in place; the text-parse bench's 600k copies die
+
+Opened on the working tree's uncommitted arc (the seats + the
+bench flip + Map.put's local vals handle) and the review closed
+three gaps before the landing. THE SEATS: `text.split_at(s, at,
+to, sep)` and `text.parse_i64_at(s, at, to)` run F1's own walks
+over s[at..to] with ABSOLUTE offsets — rho's `s[a..b]` OWNS a
+fresh copy (no borrowed view exists), and a 200k-line CSV walk
+paid 600k such copies (row + field) for nothing; the seats are
+the zero-copy equivalent of the twin rust's &str slices. The
+whole-string twins (split, parse_i64) now delegate to the span
+seats — one walk, both doors. THE BENCH FLIP: bench/rho/
+textparse.rho rides the seats (same task, same sum 20099800000,
+no materialization); interpreted run clean under the gate's
+fuel. THE REVIEW'S THREE FINDS: (1) the recorded heap pin was
+stale twice over (92200 written against a mid-flight tree; the
+landed tree measures 92208 — the pin is re-measured, not
+inherited); (2) NO BOUNDS LAW — split_byte_at read s[i] directly
+(to past the end trapped mid-walk) and `to - start` wrapped a
+usize when at > to; THE SPAN-BOUNDS LAW now refuses at the seat
+what the slicing twin refuses at the slice (`panic: the span is
+out of bounds`, both arms pinned by their own fixtures —
+text_span_panic_test / text_span_panic2_test); (3) the edge rows
+— at == to names ONE empty piece (both seat widths), the empty
+span parses to None, and an interior separator run yields its
+empty middle piece at absolute source offsets. Map.put's insert
+path now writes through its local vals handle at BOTH seats
+(the key-update arm still touched self.vals — the rehash/get
+pattern, completed). Witness state: suites 634/634 (the two
+span-panic rows their own files); fmt fixpoint holds on every
+touched file; the four text rows + collections family green
+standalone.
+
+---
+
 ### Session 152 (2026-11-12): THE EMIT CUT'S THIRD FLIGHT LANDS WHOLE — THE DEATH LAW, THE REBIND, AND THE PARITY HEAL
 
 The session opened on session 151's uncommitted third flight

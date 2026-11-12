@@ -1,0 +1,15 @@
+// spec: docs/roadmap/phase-w-0-4-register.md F1 (0.4.0) — the
+// span-bounds law's inverted arm: split_at(s, at, to, sep) with
+// at > to is the same refusal its slicing twin s[at..to] makes,
+// named at the seat — before the subtraction to - start could
+// wrap a usize into a huge span.
+// exit: 101
+// out: before
+// err: panic: the span is out of bounds
+use std.text;
+fn main() -> i32 {
+  printf("before\n");
+  let sp = text.split_at("a,b", 3, 1, ",");
+  printf("unreachable {}\n", sp.len() as i32);
+  return 0;
+}

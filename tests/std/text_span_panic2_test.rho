@@ -1,0 +1,21 @@
+// spec: docs/roadmap/phase-w-0-4-register.md F1 (0.4.0) — the
+// span-bounds law's past-end arm: parse_i64_at(s, at, to) with
+// to past the end refuses at the seat (the byte scan would read
+// past the string's last byte otherwise — the twin s[at..to]
+// traps at the slice).
+// exit: 101
+// out: before
+// err: panic: the span is out of bounds
+use std.text;
+fn main() -> i32 {
+  printf("before\n");
+  match text.parse_i64_at("12", 0, 9) {
+    Option.Some(v) => {
+      printf("unreachable {}\n", v);
+    },
+    Option.None => {
+      printf("unreachable none\n");
+    },
+  }
+  return 0;
+}
