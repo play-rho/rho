@@ -145,6 +145,12 @@ hold.
       `impl Eq for Map[K, V]`-shaped fixture compiles (C1's
       unblock); conformance `lang/where`; diag pins for the
       never-grammar's refusals; typarity. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      LANDED WHOLE (§16.1 lawed docs-first, then both compilers
+      in one window) — the landed record (the prelude-owned
+      impls, the derive's minted method, the flight's three
+      finds, the eleven-find review, the size law's guard, and
+      the two same-day heals) moved verbatim to
+      [the 0.4.0 landed-records archive](../status-log/2026-11-10--11-12-w040-landed-records.md).
       LANDED WHOLE (docs A1a; code A1b/A1c): the never-return
       comma retired by the trait-table split (bounds run while
       names resolve to traits; from the first non-trait name the
@@ -329,165 +335,6 @@ hold.
       table) — a type that never debugs never grows one.
       Acceptance: print fixtures; typarity; the kernel-exact
       audit row (the walker table's new ids counted). Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
-      LANDED WHOLE (§16.1 lawed docs-first, then both compilers
-      in one window): the prelude itself owns Option/Result's
-      slotwise impls (`impl[T: Debug] Debug for Option[T]`,
-      Result's under the WHERE-ON-IMPL seat A8 had to open — two
-      bounded parameters cannot share one bracket), so the fmt
-      consult serves them with ZERO new walker machinery; builtins
-      render natively as the Show lane; `derive Debug` MINTS the
-      method body at the derive (a format-composition AST —
-      "Name { f: .. }" / variant forms — checked and emitted like
-      user code, so both compilers answer byte-identically by
-      construction); the hand impls follow Show's any-module law
-      (Option/Result's own refuse — prelude-owned); the `?`
-      directive stands ALONE (`{:?}`; companions refuse, one
-      text). THE FLIGHT'S FINDS, each healed in the landing: (1)
-      the prelude's impls were INVISIBLE — impl visibility
-      counted only the use closure, never the universal-import
-      prelude (a latent class: no prelude impl had existed); (2)
-      TVAR-ARG INSTANTIATIONS — a generic context consulting a
-      generic impl minted a bound-less clone outside any impl
-      (W's debug asking Result[T, E]'s); the impl's own bounds
-      now graft onto tvar-arg clones BOTH compilers, and the
-      dead clones never emit (boot's reserve pass reserved them —
-      empty placeholder bodies died at validation); (3) the SELF
-      compiler's install_prelude IGNORED ImplDecl entirely (no
-      fold, no method graft) and its home-module law bound ALL
-      trait impls to the target's home — Show's any-module law
-      (§16) was a latent cross-compiler divergence until A8's
-      fixtures pinned it. ONE REGISTERED DEBT beside the landing:
-      the self road's WANT PROPAGATION into a struct-literal
-      field's second enum channel (`W { ok: Result.Ok(1) }` under
-      `W[i32, string]` — boot infers, self answers `<err>`; proven
-      A8-independent by a Debug-free probe) — a checker-parity
-      row for the window's parity sweep, its own flight.
-      [ROOTED AND LANDED 2026-11-12: the debt's shape was the
-      first witness of a WIDER hole — self's install_prelude
-      registered only top-level fns, so NO prelude impl method
-      was callable by name on the self road (`o.debug()`/
-      `r.debug()` refused "no method" while boot answered; A8's
-      direct-call witness had pinned a DERIVED enum's own module
-      impl, never a prelude one). The ImplDecl arm now registers
-      every method into ck.pre.fns, owner from the parse —
-      syms_of's real-module arm, mirrored. The W shape itself
-      rides free: the want always propagated; the method lane
-      just never found the impl. Pinned: debug_test grew the
-      prelude-impl direct rows (Option/Result both channels +
-      the W want row), 25 lines byte-identical on both roads;
-      typarity 217/217.]
-      [REGISTERED DEFECT 2026-11-12, LANDED SAME DAY: the
-      associated lane's single-pick seat now substitutes a
-      PLAIN owner's SelfT ret with the impl's target —
-      `ByteBuf.default()` (impl Default for ByteBuf, no type
-      parameters) refused on the self road ("'Self' has no
-      methods") while boot answered and the GENERIC impls
-      answered on both (the want/instantiate lanes substitute
-      their own; same-module bodies resolved at home — only the
-      cross-module PLAIN impl's ret came back raw). Pinned by
-      tests/modsys/plainsel (the std-free cross-module shape,
-      green both roads) and ByteBuf.default() itself;
-      typarity 218/218 (the fixture joins the sweep).]
-      Witnesses: lang/print rows green on both roads and
-      wasmtime (Option/Result/derive/hand/tuple/array/nesting +
-      the direct `.debug()` call — the MINTED method is callable
-      like any impl method); twelve diag pins green BOTH roads
-      (never-list payload, no-impl, the ?-companion, the derive
-      slot gate, the prelude-owned refusal, the generic-target
-      refusal, the impl-where name law, the tvar bound, the
-      undebuggable-field consult located at the derive, the
-      weak/fn never-list, the `format`-field hygiene refusal);
-      tokparity 284/284, astparity 289/289, typarity 209/209
-      byte-identical; suite 591/591; selftest 2321/0; the
-      determinism canary BYTE-STABLE (the prelude's impls emit
-      nothing unconsulted); loop_audit clean; INC_VTAG re-keyed.
-      THE FMT FIXPOINT, corrected: A8's own files sit at the
-      printer's fixpoint (the impl-where rendering joined the
-      printer; five files repaid), but the TREE-WIDE tier-B leg
-      is RED with 68 files — a PRE-EXISTING drift measured at
-      HEAD itself (A2's while-let desugars at parse with no
-      round-trip marker, so fmt prints the loop/match form; A4's
-      shorthand canonicalization was repaid for seven files
-      only). The A-wave's landings did not run the full gate; the
-      repayment is its own commit directly after this one.
-      THE LANDING'S OWN REVIEW (same window, before the commit;
-      eleven finds, each healed here): (1) the zero-field byte
-      DIVERGENCE — boot rendered `Name {  }` (two spaces), self
-      `Name { }`; one braced composer per compiler now and the
-      empty shape is `Name { }` (§16.1). (2) self's mint built
-      brace-variant patterns in BOOT's AST shape (PatBinds in
-      pats) where the self parser rows fnames — the unchecked
-      body hid it; the mint mints the parser's own shape.
-      (3) POSITIONAL-BINDER HYGIENE — the first flight's `v0`
-      binders are spellable, and syntax §7's refine law makes a
-      binder naming a unit variant of the payload's enum THAT
-      VARIANT: a legal program whose payload enum declared `v0`
-      REFUSED on boot (self compiled it); the binders are `$d0…`
-      (unspellable, the $test wrapper's law). (4) the named
-      HYGIENE refusal — a brace payload field spelled `format`
-      shadows the derived arm's own `format` call (braces bind by
-      field name); the derive refuses by name, one text both
-      compilers. (5) boot's mint stamped SPAN_NONE (every
-      refusal inside a derived body was unlocated, `rho: error:`)
-      and snprintf'd names into char[256] (silent truncation past
-      ~250 chars); every minted node carries the derive's span
-      and names compose by arena_sprintf. (6) the DERIVE NODE'S
-      SPAN was one decl late in BOTH parsers (stamped at the
-      token after the `;` — every derive diagnostic since 0.2.3
-      pointed at the next decl, and `derive Eq, Hash for T;`
-      seated two impls at ONE offset, ambiguous to the
-      check-cache's owner keys); each derived impl now sits at
-      its own trait-name token. (7) boot's check_pattern_form
-      refused `V()` against a variant DECLARED `V()` (spec §7's
-      `patterns?` allows it; construction accepted it; self
-      accepted the match) — constructible ⟺ matchable restored.
-      (8) a REFUSED derive still minted its body on boot (2-3
-      lines of mint-internal noise under the refusal); the
-      mint's precondition is now the derive's whole law (pure) —
-      refused derives mint nothing. (9) self's check pass never
-      CHECKED the minted body (the derive branch returned before
-      fn_check; refusals surfaced at lowering under a `lower`
-      prefix) — the body checks at check time now, one text.
-      (10) the derive was a PERMANENT CHECK-CACHE MISS (proven:
-      warm 0/1, `ck replay: method 'debug' absent for the
-      receiver stamp`; every module with a derive Debug re-checked
-      cold and rewrote its record each build) — the mint rides
-      the members stream, the replay re-mints through the same
-      pure builder, the body's rows pair by the synthetic-node
-      law (zero-offset seats); warm 1/1 with the type dump and
-      the ginst registry equal (the ckcache battery row pins
-      it). (11) the FILE-SIZE LAW — A8 pushed four files over
-      the 2,000-line cap (check.c 2019, check_expr.c 2002,
-      check/lib.rho 2071, check/syms.rho 2050, none guarded for
-      sources — only docs/spec are); the Debug lane carved to
-      boot/src/check_debug.c, self's mint to check/build.rho on
-      the mk_* synthetic-node family, the name-resolution ladder
-      to check/resolve.rho, and the copied twins folded (one
-      printing mint, one consult, one find_method_in, one
-      seat_member beside the default-member materialization's
-      own). THE SIZE LAW, GUARDED (the review's follow-on, same
-      window): the gate's leg 14 now enforces the 2,000-line
-      source cap (boot/libs/std/tools/tests, the generated
-      prelude seat and the two deliberate stress fixtures named
-      out) — A8's review found four files past the cap with NO
-      guard watching (the leg watched docs/spec alone); the last
-      two pre-existing oversizes carved with it: fmt/lib.rho's
-      exact-17 float core to fmt/numtext.rho (re-exported through
-      the facade; the two-level re-export chain refused — the
-      battery's calls route through fmt directly now) and
-      pexpr.rho's pattern parser to parse/ppat.rho (the literal
-      builder local, breaking the would-be cycle with
-      parse_primary). ONE PRE-EXISTING find REGISTERED (not A8's): the
-      self compiler fails `unknown type 'FnSym'` checking ANY
-      program that imports the check facade — proven latent at
-      HEAD on a HEAD-built compiler (the mirror lane never
-      re-checks compiler-internal imports — boot compiles the
-      self compiler offline — and the batteries run under boot,
-      so no standing leg sees the lane); its own flight. Also
-      registered: self accepts `E.V { f: pat }` rename
-      sub-patterns (spec §7 gives brace variants binders only;
-      boot refuses) — a checker-parity row for the window's
-      parity sweep.
 
 ## Wave B — the error model
 
@@ -1000,75 +847,11 @@ hold.
       Eq/Hash/Show/Debug/Clone whole (A1's grammar is the
       unblock, C1's impls the start). Acceptance: std suite;
       for-over-container fixtures riding A3.
-      LANDED WHOLE (2026-11-11): Vec.new()/with_capacity(cap,
-      fill) — the fill rides the argument (a free seat cannot
-      demand Default of the owner's bare T, §21's law);
-      retain compacts in place (pop's retention law — capacity
-      never surrendered, dead cells sit behind n); sort_by rides
-      the slice comparator family's `less` convention WHOLE
-      (stable ping-pong merge, O(n log n)) with the slice-copy
-      write-back (a range slice is a +1 COPY — sorting the view
-      alone sorted nothing, the test's own find); contains is
-      free-generic over slices by the get_weak law (a method
-      seat cannot demand Eq of the owner's bare T — the where
-      clause refuses); the Vec trait family completed — Hash
-      chains in ORDER (Vec Eq is order-sensitive; the Map
-      family's mirror), Debug renders [a, b] through {:?},
-      Clone copies ENTRYWISE BY ASSIGNMENT (the container law
-      Map's own C1 impl set — refs shared, the [T: Clone]
-      deep-copy bound is the user aggregate's law, never the
-      container's); Map.entries rides tuples over the live
-      slots, values in the same order, clear (Vec.clear's law —
-      history forgotten), get_or NEVER inserts (the prelude
-      Option.get_or's law); HashSet[T: Eq, Hash] is one Map
-      from T to () with the FULL family — Eq by content, Hash
-      commutative over per-member words (the Eq/Hash contract,
-      pinned by the history + capacity rows), Show/Debug `{a,
-      b}` in slot order, Clone memberwise. THE ROW'S OWN FINDS —
-      three latent BOOT checker defects the HashSet work
-      surfaced, all healed in the landing, all parity-restoring
-      (the self road already carried each law): (1) the tuple
-      ANNOTATION walk — normalize_targ_arg and
-      check_annotation_pub never entered TY_TUPLE, so a gparam
-      inside (A, B) stayed a raw nullary App and the confirm
-      refused render-identically (the self's ty_gparamize had
-      the walk); (2) the clone arm for t.<idx> (ND_TUP_IX) was
-      missing — 'internal: clone of node kind 41' at the first
-      positional projection inside a cloned generic body; (3)
-      the template-passthrough bounds consult — a zero-arg
-      generic ctor (Map.default()) inside a generic impl body
-      verified its OPEN row against the CALLER's name table
-      ('K does not satisfy Eq' — HashSet's Default seat refused
-      Map[K, ()]; the self's §25 twin never verifies there; the
-      order-derivation mask: the failure surfaced only when the
-      impl-bodies graft ran before the body walk, which more
-      module content shifted). (4) SELF: the associated-fn
-      matcher bound NOTHING from the arguments —
-      Vec.with_capacity(4, 0) refused render-identically on the
-      self road ('no associated fn matches') where boot bound T
-      from fill; the owner's variables now bind from the args at
-      the receiver-less seat (§21's law), the ret substituted
-      through the same bound-only table. (5) SELF: a
-      trait-method dispatch's `-> Self` ret never substituted —
-      a generic Clone's ret stayed the symbolic SelfT and the
-      consumer read 'Self' vs the concrete (s2.sort_by after
-      s.clone() answered ''Self' has no methods'; C1's own Map
-      clone rode the same hole, never exercised on the self
-      road); the ret seat now binds Self to the receiver's type
-      (boot's SYM_NONE twin). RED-proven each: the seams
-      fixture (lang/tuple_tvar_seams_test) fails with the
-      defect texts on the unfixed tree. THE UNSETTLED SEAM
-      REGISTERED (F3a below, never ridden by F3's rows): a
-      closure that REBINDS a captured mut binding — boot
-      accepts and is internally inconsistent about the write's
-      visibility, self refuses at lowering. Witnesses: suites
-      601/601 (collections_f3_test carries positive + edge rows
-      for every member — capacity 0, empty retain, stability,
-      odd-count sort, the Eq/Hash history/capacity rows, clone
-      independence); selftest 2321/0; parity legs green with
-      the new fixtures counted (tok 291/291, ast 296/296, typ
-      213/213); the boot canary byte-identical; the F3 test
-      green through the SELF compiler too.
+      LANDED WHOLE (2026-11-11) — the landed record (the
+      Vec/Map/HashSet family, the row's five finds — three boot
+      checker defects, two self lanes — and the unsettled seam
+      F3a closed on) moved verbatim to
+      [the 0.4.0 landed-records archive](../status-log/2026-11-10--11-12-w040-landed-records.md).
 - [x] **F3a (0.4.0) — THE CLOSURE-REBIND SEAT** (registered
       2026-11-11 at F3's find, LANDED WHOLE the same day): the
       law is REFUSE at check, both roads one text — an assignment
@@ -1273,142 +1056,12 @@ hold.
       wasm-opt (binaryen) `-O` stage — version and flags fixed,
       the output is as deterministic as the pipeline it joins
       (plan §0.1's A4 class); the flag rides F5's CLI contract.
-      THE JSON ROW'S SECOND CUT (2026-11-12): `ByteBuf.push`
-      called `ensure(1)` on every byte — an out-of-line call for
-      one comparison, 33 ns a byte, and the encoder writes ~900 KB
-      through it (30 ms of the 78 ms bench, half the encode phase).
-      The room test is inline now (the doubling moved to
-      `grow_for`): 900k pushes 33.2 → 21.7 ms, the bench 78.1 →
-      62.0 ms. The escape walk then stopped testing every byte: it
-      scans for the next byte that needs work and moves the span in
-      ONE `push_span` call (a new ByteBuf seat — `push_str(s[a..b])`
-      would allocate the slice per run): the bench 62.0 → 60.5 ms.
-      THE RC FINDING BESIDE IT (2026-11-12, and it closes the
-      "elision headroom" line): the interpreter's RHO_RC_COUNT
-      numbers (json 15.4M, hash walk 9.2M retains) are NOT the
-      compiled road's cost — a compiled call that reads a heap
-      string and drops it costs 2.4 ns TOTAL (1M calls measured,
-      7.6 ms against 5.1 ms for the same loop without the call), so
-      the 15M figure would be ~37 ms if it were real, and the whole
-      bench is 60 ms. The compiled emission already elides the
-      pairs the interpreter probe counts. The remaining json cost is
-      ALLOCATION-structural (a Map and a format string per record,
-      20k of each), not retain/release — the next cut is a smaller
-      record representation, not an RC elision.
-      THE SECOND PERF CUTS (landed 2026-11-11, same day): the
-      `f64_sqrt` builtin (wasm opcode 0x9F, both compilers, safe
-      to call — the n-body row's 24 Newton-Raphson iterations are
-      one instruction now, its checksum matches the twins at
-      147,502,321.568196, and the row went 9.0x → 1.2x rust); the
-      self backend's structured frames (a back edge is a real
-      wasm `loop`, a straight loop body skips the inner tower:
-      self/boot 3.9x → 2.0x on the sum fixture, 9.6x → 2.4x on
-      the nested-loop one); and Vec's growth copy (one site, the
-      length and base hoisted: 2M i64 pushes 85 → 44ms). THE
-      SLICE-INDEX BORROW (landed 2026-11-11, both compilers):
-      every `xs[i]` used to copy its receiver — an sretain on the
-      pair, an srelease after the load — because park_pair treats
-      the receiver as a value expression. A slice/string's (ptr,
-      len) is a VALUE in the binding's slots: no expression inside
-      an index can reassign the binding (assignment is a
-      statement) and a callee only ever receives its own copy, so
-      a plain local receiver is now BORROWED (the slots read in
-      place, both calls gone) and everything else keeps the copy.
-      boot's borrow_pair (emit_str.c, the read and both store
-      paths) and the self twin (lowhelp.low_path_borrow +
-      lowixe's read/store receivers). MEASURED: the n-body bench
-      673→175ms (3.8x), textparse 126→104ms, a_sum 11.8→8.1ms,
-      the n-body inner loop fixture 312→26ms; an RC pair costs
-      ~1.2ns and that loop ran ~272 of them per outer step.
-      [THE VREG SLOT REUSE LANDED 2026-11-12 (session 152, the
-      survey's fifth item): the self backend gave EVERY vreg its
-      own wasm local — the census (a rho probe over lower_fn_all,
-      the ir facade exporting the use-walks) measured 72-78% of a
-      module's vregs as BLOCK-LOCAL temporaries. THE LAW: a vreg
-      whose single def and every use sit inside one block shares
-      a per-lane pool local with every same-lane sibling whose
-      within-block interval it cannot overlap — SSA forbids a
-      same-block use before its def, so every execution
-      redefines the slot before it reads. TWO GUARDS, both
-      RED-proven by the differential floor before they were
-      named: (1) ROWS NEVER POOL — a multi-lane span
-      (EnumAs/Buf2/Fn2) is read IMPLICITLY at every operand site
-      (the use-walk matches the BASE register only: CallFn's box
-      lane, set_args' row feed, load_row), so a pooled slot
-      clobbered a live lane (closures.rho); (2) a block carrying
-      an UNMODELED op never pools — op_uses' `_` arm answers
-      false for the v128 Simd family, Drop, and MemGrow, making
-      their reads invisible (v128_test read deterministic
-      garbage); the op_modeled walk and op_uses' match must grow
-      together. MEASURED (020_control): total locals 698→642,
-      max/fn 124→74 — the win lands exactly in the big frames
-      (the 34KB-frame class). Cross-block vregs and block params
-      keep their own local (a param's value is written at its
-      predecessors' edges). Witnesses: diffself 60/60, the
-      irgen/wasm/wasm_v2 batteries, suites 632/632, typarity
-      220/220, the self canary rebuilt deterministically and
-      re-pinned (deliberate emission change), fmt fixpoint,
-      wasm-validate clean, INC_VTAG re-keyed (192 files).]
-      [REGISTERED DEFECT 2026-11-12, ROOT-CAUSED AND FIXED THE
-      SAME DAY — THE BYTE-REG REX LAW: a byte store's (88 /r)
-      reg field addresses spl/bpl/sil/dil only UNDER a REX;
-      bare, the field names the legacy HIGH bytes (ah/ch/dh/bh).
-      emit_amd64_store_n omitted a bare 0x40, so a u8 value
-      assigned to rsi/rdi/rsp/rbp stored its dh instead — the
-      value computed and then discarded at the store itself
-      (json's integral fast path pushed the base pointer's byte
-      1 as every digit; caught by E3's green-table run on
-      amd64, the first std code to seat the shape). The gdb
-      disassembly showed `mov %dh,0x0(%rdi)` with the value
-      orphaned in %sil; the fix forces the REX for byte sources
-      above bl in store_n's four forms and the three latent
-      mn twins (strb8_idx, ldrb_r8, movb_mr_r8 — the 16-bit
-      half form aliases nothing, it keeps the omission). json's
-      direct-digit fast path (zero per-number allocation) is
-      RESTORED and byte-proven on wasm + both native roads;
-      the smoke f64/f64fix goldens, the native float sweep,
-      native91's green table, battery_native 36/36 all green;
-      the self canary byte-identical.]
-      THE INTEGRAL FAST PATH (landed 2026-11-11, the bars'
-      first measured lever): the float text core's exact-17
-      expansion is only needed when the value's decimal tail is
-      inexact — an integral f64 of at most 17 digits IS its own
-      expansion, so the kernel renders it as integer digits +
-      ".0" and skips the bignum walk whole (kernel_flt.c + the
-      self mirror; byte-identical text, proven by a 19-row
-      printer battery, a 62-line A/B corpus, and the
-      interpreter/wasmtime/self roads). MEASURED: json
-      372→202ms (-46%), its encode segment 248→77ms (-69%), one
-      f64 format 5.2µs→~50ns; the other three benches unmoved
-      (none formats a per-item float). The `-O` stage's pinned
-      flag list grew --enable-nontrapping-float-to-int (the fast
-      path casts through i64.trunc_sat_f64_s, outside the
-      baseline: without it the stage's validator refused every
-      float-printing artifact) — proven emission-neutral on a
-      float-free program (byte-identical -O output, so the size
-      pins hold). White-box rows re-pointed where the bypass
-      made the old probes vacuous: 123456789.0 → 123456789.5
-      (the exact lane still walks) and 40000.0 → S stays 0 on a
-      fresh instance (the bypass's own signature). REGISTERED
-      TAIL (SEATED 2026-11-12): the native roads' float text
-      carried no such path — now it does (rt_amd64_flt's sprint
-      + the arm64 twin in rt_arm64_num): an integer-only guard
-      (expfield >= 1023; q = 52 - p; q >= 0 shifts down and
-      tests (t << q) == m', q < 0 requires expfield <= 1078 so
-      the left shift cannot wrap; both arms bound t < 2^56 —
-      the wasm guard's 1e17 cut, binary) renders the digits
-      straight out, the bignum walk never runs. MEASURED: 500k
-      integral prints 0.26 -> 0.14s (1.9x end-to-end, arm64
-      docker), the fractional class unmoved (0.26 = 0.26);
-      proven byte-identical on all three roads by a ~240-value
-      class sweep (integral x 2^k both signs, odd/2^k refusals,
-      the WRAP class 2^63 and up — the naive shift's own trap,
-      caught by the smoke's line-8 golden), and the smoke's f64
-      golden grew to 24 rows (the multi-digit fast row, the 2^53
-      ceiling, the largest fast value (2^53-1)<<3, and 2^56 —
-      the bound's first refusal); the n-body row's 24-iteration
-      Newton-Raphson sqrt stays (f64 has no intrinsic — that
-      intrinsic is its own row).
+      THE LANDED RECORD'S TAIL (the json row's second cut, the
+      RC finding that closed the elision line, the second perf
+      cuts, the slice-index borrow, the vreg slot reuse, the
+      byte-REX law's heal, and the integral fast path with its
+      native tail) moved verbatim to
+      [the 0.4.0 landed-records archive](../status-log/2026-11-10--11-12-w040-landed-records.md).
 - [x] **G2 (0.4.0) — THE DETERMINISM CLAIM, PUBLISHED**: the
       reproducible-builds test protocol run over the
       three-platform artifacts; the statement and the

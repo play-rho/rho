@@ -3,9 +3,13 @@
 **LIVE** — session 151 and later land here in ARRIVAL ORDER (the
 append convention sessions 101+ actually used). Sessions 140–150
 moved verbatim to
-[2026-11-10--11-11-s140-150-register-open.md](2026-11-10--11-11-s140-150-register-open.md)
-at the 2026-11-12 cut (the ~1,000-line protocol boundary, D1's
-law — the cut rode the boundary's overdue line this once).
+[2026-11-10-s140-144-register-open.md](2026-11-10-s140-144-register-open.md)
+and
+[2026-11-11-s147-150-waves-land.md](2026-11-11-s147-150-waves-land.md)
+at the 2026-11-12 cuts (the ~1,000-line protocol boundary, D1's
+law — the first cut rode the boundary's overdue line; the
+second, the same day, split the archive at the 11-10/11-11
+session boundary when the soft cap was re-armed).
 Sessions 135–139m to
 [2026-11-08--11-09-s135-139-parking-modernization.md](2026-11-08--11-09-s135-139-parking-modernization.md)
 at the 2026-11-10 cut; sessions 131f–131i to
@@ -65,6 +69,18 @@ pattern, completed). Witness state: suites 634/634 (the two
 span-panic rows their own files); fmt fixpoint holds on every
 touched file; the four text rows + collections family green
 standalone.
+
+THE DOCS SOFT-CAP REPAYMENT (the same session's second arc): the
+gate's leg-14 size guard was RED at HEAD — two files over the
+1,400-line soft cap with no cut riding (the s140–150 archive at
+1,609, the 0.4.0 phase file at 1,496+9). Both cut along their
+real seams, every move proven verbatim by byte-reconstruction
+against HEAD: the archive split at the 11-10/11-11 session
+boundary (s140–144 / s147–150, 679 + 945), and the phase file's
+three biggest landed records (A8, F3, G1's tail — 364 lines)
+moved to the w040-landed-records archive under the D2 precedent,
+each row keeping its definition and one pointer. Leg 14 green
+again; the phase file stands at 1,158.
 
 ---
 
