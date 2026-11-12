@@ -218,7 +218,12 @@ bool ck_agg_managed_probe(Ck *c, Ty *t) {
 // Shared, plain for the single-owner Atomic slot).
 void ck_record_slice_elem(Ck *c, Ty *elem) {
     if (!elem) return;
-    bool cell = elem->kind == TY_SHARED || elem->kind == TY_ATOMIC;
+    // D1 §32.1 (the container cut): a dyn element is the vtable
+    // pair riding as one reference cell — the same registering
+    // class as the §27 cells (the per-cell k.release dispatches
+    // the shared pair walker through the header's vt record)
+    bool cell = elem->kind == TY_SHARED || elem->kind == TY_ATOMIC
+                || elem->kind == TY_DYN;
     // the inline-aggregate conversion: a managed tuple/array
     // element kind registers its per-cell walker (the aggregate
     // walk at the row stride — a non-managed aggregate still

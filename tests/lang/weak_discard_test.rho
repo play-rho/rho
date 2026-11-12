@@ -12,7 +12,7 @@
 // exit: 0
 // out: pin-held
 // out: drops=3
-// out: heap: bump=66192
+// out: heap: bump=65968
 use std.collections.Vec;
 struct Inner {
   n: i32,

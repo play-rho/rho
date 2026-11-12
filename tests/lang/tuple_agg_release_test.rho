@@ -18,7 +18,7 @@
 // out: take=4 mk=7
 // out: drops=6
 // out: drops=7
-// out: heap: bump=66784
+// out: heap: bump=65760
 struct Inner {
   n: i32,
 }

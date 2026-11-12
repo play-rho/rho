@@ -608,20 +608,30 @@ hold.
 //      materialize's VT +1 both ride k.retain now). wasm-
 //      validate + wasmtime green over the new binaries; suites
 //      632/632; selftest 2332/0; tok 302/302, ast 307/307, typ
-//      220/220; the canary byte-identical. STILL OPEN under this
-//      row: the heterogeneous Vec[dyn Draw] (the overload-lane
-//      consults landed with this cut; the container's element
-//      walk refuses at emit by name — dyn_check_cut_test re-
-//      pointed there), the deep tuple mention (dynlaws/emit_cut
-//      re-pointed), the assignment coercion seat (refuses at
-//      check by name), the SELF road's emit cut (its lower
-//      refuses every dyn-mentioning let at the seam — the
-//      registered arc state), and the REGISTERED SIMPLIFICATION:
-//      LANDED the same session — the N per-(trait, target)
-//      walkers are now ONE shared fn (the Shared cell's own law:
-//      the body is (trait, target)-free, the obj field's release
-//      self-dispatches its struct walker; the map retired for a
-//      plain has/id pair on Em; suites 632/632, validate +
+//      220/220; the canary byte-identical. THE CONTAINER CUT
+//      LANDED (session 153, boot road): the heterogeneous
+//      Vec[dyn Draw] rides the pair as an ORDINARY REFERENCE
+//      CELL — ty_is_rc counts TY_DYN (the rebind's explicit
+//      retain retires into the ordinary let path), the push lane
+//      materializes at the call seat (emit_arg_for_param, the
+//      check's overload-lane consult having landed with the
+//      third flight), elem_width counts the cell 4 (the elem_size
+//      fallthrough's 8 stored past the cell), the dyn cell
+//      registers in the slice-walker family (the §27 cells' own
+//      class), and the deep-dyn emit refusal retires whole — the
+//      deep tuple mention rides the same law (dyn_tuple_test).
+//      dyn_container_test + dyn_container_death_test pin it live
+//      (interp + wasmtime byte-agreed; 1000 dying 8-pair
+//      containers recycle to the floor). STILL OPEN under this
+//      row: the assignment coercion seat (assign_coerce_test
+//      refuses at check by name), the SELF road's emit cut (its
+//      lower refuses every dyn-mentioning let at the seam — the
+//      registered arc state), the T1 re-pin, and the REGISTERED
+//      SIMPLIFICATION: LANDED the same session — the N per-(trait,
+//      target) walkers are now ONE shared fn (the Shared cell's
+//      own law: the body is (trait, target)-free, the obj field's
+//      release self-dispatches its struct walker; the map retired
+//      for a plain has/id pair on Em; suites 632/632, validate +
 //      wasmtime green, the canary byte-identical).]
 
 

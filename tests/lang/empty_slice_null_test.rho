@@ -32,7 +32,7 @@
 // out: m0=0 m4=4
 // out: elen=0 items=0
 // out: eq-empty=true eq-cross=false drops=0
-// out: heap: bump=66640
+// out: heap: bump=66080
 use std.collections.Vec;
 struct Inner {
   n: i32,

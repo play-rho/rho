@@ -1,0 +1,30 @@
+// spec: type-system §32.1 (D1, the container cut) — THE INLINE
+// AGGREGATE LANE: a dyn inside a tuple rides the pair as an
+// ordinary managed element — the tuple read owns the elem's +1
+// (agg_elem_managed counts the kind), the tuple's death releases
+// it through the aggregate walk, and the dispatch reads the pair
+// out of the row. The seat this row replaces (the emit cut's
+// deep-mention refusal) retired with the container cut.
+// exit: 0
+// out: t0 41
+// out: again 41
+trait Draw {
+  fn draw(self) -> i32,
+}
+struct Sq {
+  s: i32,
+}
+impl Draw for Sq {
+  fn draw(self) -> i32 {
+    return self.s;
+  }
+}
+fn main() -> i32 {
+  let d: dyn Draw = Sq { s: 41 };
+  let x: (dyn Draw, i32) = (d, 1);
+  printf("t0 {}\n", x.0.draw());
+  // the row's death at scope end releases the pair through the
+  // aggregate walk; d's own +1 dies with its binding
+  printf("again {}\n", d.draw());
+  return 0;
+}

@@ -15,7 +15,7 @@
 // out: copy-none
 // out: dead-then-none
 // out: none
-// out: heap: bump=66400
+// out: heap: bump=65760
 struct Inner {
   v: i32,
 }

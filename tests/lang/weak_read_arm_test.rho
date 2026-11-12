@@ -21,7 +21,7 @@
 // out: elem-pin-held
 // out: field-pin-held
 // out: bind-pin-held
-// out: heap: bump=66720
+// out: heap: bump=66016
 use std.collections.Vec;
 struct Inner {
   v: i32,

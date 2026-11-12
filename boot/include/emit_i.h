@@ -223,9 +223,11 @@ u32 sig_type_idx(Em *em, ValType *ps, usize np, ValType *rs,
 // of the wrapped reference at +16 (the wrapped object is ordinary)
 void emit_shared_walker(Em *em);
 void emit_dyn_pair_walker(Em *em);
-void emit_dyn_pair_materialize(Em *em, Node *n, Node *trait, Ty *target);
+// `val` is the concrete value node (the let's init at the binding
+// seat, the argument node at the call seat)
+void emit_dyn_pair_materialize(Em *em, Node *n, Node *val,
+                               Node *trait, Ty *target);
 void emit_dyn_dispatch(Em *em, Node *n, Ty *dt);
-void scope_track_dyn(Em *em, Local *loc, u32 slot);
 // W.0.2.3h h4 (§27-1): the counting-callee pickers — a Shared[T]
 // cell rides the atomic twins (k.atain/k.atrelease), every other
 // managed kind the plain pair (spec §1.4's shared amendment)

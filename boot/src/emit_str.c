@@ -38,15 +38,11 @@ void emit_value_release(Em *em, Ty *t, u32 slot) {
         e(em, OP_CALL, k_ids.srelease);
         return;
     }
-    // D1 §32.1: a dyn binding owns its pair +1 — k.release
-    // dispatches the header's vt record (§1.6), and the per-
-    // (trait, target) pair walker releases both fields (the VT
-    // block and the concrete object)
-    if (t && t->kind == TY_DYN) {
-        e(em, OP_LOCAL_GET, slot);
-        e(em, OP_CALL, k_ids.release);
-        return;
-    }
+    // D1 §32.1: a dyn binding owns its pair +1 — ty_is_rc counts
+    // the kind now (the container cut), and k.release dispatches
+    // the header's vt record (§1.6): the per-(trait, target) pair
+    // walker releases both fields (the VT block and the concrete
+    // object) through the ordinary rc arm below
     if (t && t->kind == TY_FN) {
         // the box rides the pair's second slot (0 = capture-free)
         e(em, OP_LOCAL_GET, slot + 1);
@@ -317,6 +313,13 @@ u32 elem_width(Em *em, Ty *t) {
     // no-op on zeroed padding, so the replaced view's wrc leaked
     // on at index >= 1)
     if (t->kind == TY_WEAK) return 4;
+    // D1 §32.1 (the container cut): a dyn element is the vtable
+    // PAIR riding as one reference cell — the same one-i32-lane
+    // law as the weak view above (the elem_size fallthrough sized
+    // it 8, so a container store wrote past its cell while every
+    // read walked the true stride 4 — a two-element container
+    // corrupted its second pair)
+    if (t->kind == TY_DYN) return 4;
     if (t->kind == TY_TUPLE) {
         u32 ln;
         ValType *ls = lanes_of_ty(em, t, &ln);
@@ -612,7 +615,7 @@ u32 slice_walker_of(Em *em, Ty *el) {
     if (el->kind == TY_TUPLE || el->kind == TY_ARRAY) {
         if (!ty_agg_managed(em, el)) return 0;
     } else if (el->kind != TY_APP && el->kind != TY_SHARED
-        && el->kind != TY_ATOMIC) return 0;
+        && el->kind != TY_ATOMIC && el->kind != TY_DYN) return 0;
     void *hit = em->slice_walker_ids
                 ? map_get(em->slice_walker_ids, ty_fmt(el)) : NULL;
     // the S1.3 experiment: a managed-payload enum kind walks its

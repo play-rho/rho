@@ -49,7 +49,14 @@ pub fn build_buf_alloc(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.I32Const, 8192);
   k(mut f, WOp.I32Store, 0);
-  // len@16, cap@20, size@12 (allocator classing)
+  // len@16, cap@20 (size@12 is NOT written: the bump path's own
+  // store — need - ptr, the TOTAL block bytes — is the classing
+  // truth every death reads back as class_of(size-16), and the
+  // reuse law keeps the word untouched for the block's next
+  // death. The overwrite this replaced stored 24+cap, sixteen
+  // under the truth: every freed slice block classed one rung
+  // LOWER than its allocation and a same-shape loop bumped fresh
+  // forever — boot's twin find, healed the same day)
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.I32Const, 16);
   k(mut f, WOp.I32Add, 0);
@@ -59,13 +66,6 @@ pub fn build_buf_alloc(mut f: KFn, ctx: KCtx) {
   k(mut f, WOp.I32Const, 20);
   k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.LocalGet, 1);
-  k(mut f, WOp.I32Store, 0);
-  k(mut f, WOp.LocalGet, 2);
-  k(mut f, WOp.I32Const, 12);
-  k(mut f, WOp.I32Add, 0);
-  k(mut f, WOp.I32Const, 24);
-  k(mut f, WOp.LocalGet, 1);
-  k(mut f, WOp.I32Add, 0);
   k(mut f, WOp.I32Store, 0);
   k(mut f, WOp.LocalGet, 2);
   k(mut f, WOp.I32Const, 24);

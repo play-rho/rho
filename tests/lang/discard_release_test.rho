@@ -15,7 +15,7 @@
 // probe: heap
 // exit: 0
 // out: drops=1
-// out: heap: bump=67184
+// out: heap: bump=65872
 use std.collections.Vec;
 struct Inner {
   n: i32,

@@ -13,7 +13,7 @@
 // exit: 0
 // out: alive=true
 // out: during-drop: None
-// out: heap: bump=65840
+// out: heap: bump=65712
 struct T {
   n: i32,
 }

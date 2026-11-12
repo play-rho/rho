@@ -13,7 +13,7 @@
 // out: nested=1
 // out: copy alive
 // out: drops again=2
-// out: heap: bump=66144
+// out: heap: bump=65760
 struct Inner {
   n: i32,
 }

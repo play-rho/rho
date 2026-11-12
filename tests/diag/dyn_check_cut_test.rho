@@ -1,11 +1,12 @@
-// spec: type-system §32.1 (D1's emit cut, third flight LANDED) —
-// the annotation-driven pair coercion and the method dispatch
-// materialize at the emit; the seats past them still ride the cut
-// BY NAME. This row: the HETEROGENEOUS CONTAINER — Vec[dyn Draw]'s
-// generic body instantiates with the dyn element and refuses (the
-// pair-in-a-container lane is the cut's own next slice)
-// expect: rides the D1 emit cut
-use std.collections.Vec;
+// spec: type-system §32.1 (D1's container cut LANDED) — the
+// heterogeneous container rides the pair as an ordinary reference
+// cell (dyn_container_test is the positive row); the seats past it
+// still ride the cut BY NAME. This row: the BARE dyn PARAMETER —
+// a declaration seat (params, returns, fields) keeps the named
+// refusal (the pair materializes at the CALL only through an
+// instantiated generic's dyn-typed parameter; a bare dyn param
+// has no materialization site).
+// expect: 'dyn Draw': a dyn in a declaration seat rides the D1 emit cut
 trait Draw {
   fn draw(self) -> i32,
 }
@@ -17,8 +18,9 @@ impl Draw for Sq {
     return self.s;
   }
 }
+fn takes(d: dyn Draw) -> i32 {
+  return d.draw();
+}
 fn main() -> i32 {
-  let mut v: Vec[dyn Draw] = Vec.new();
-  v.push(Sq { s: 1 });
-  return 0;
+  return takes(Sq { s: 1 });
 }

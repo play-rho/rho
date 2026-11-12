@@ -354,30 +354,27 @@ void emit_stmt(Em *em, Node *n) {
                     return;
                 }
                 if (tg0->kind == TY_DYN) {
-                    // the rebind: a dyn EXPRESSION is always a +0
-                    // borrow (reads never retain — ty_is_rc refuses
-                    // the dyn kind), so the new binding's own +1
-                    // rides an explicit retain; the check has already
-                    // proven the traits equal (ty_eq passed uncoerced)
-                    emit_expr(em, n->u.let_.init);
-                    e(em, OP_CALL, k_ids.retain);
-                    u32 base0 = slot_of(em, loc0);
-                    e(em, OP_LOCAL_SET, base0);
-                    scope_track_dyn(em, loc0, base0);
-                    return;
-                }
-                if (tg0->kind != TY_APP) {
+                    // the rebind, on the container cut's law: a dyn
+                    // binding read owns +1 (ty_is_rc counts the kind
+                    // now), so the ORDINARY let path below IS the
+                    // rebind — emit_expr retains, the store binds,
+                    // the scope's death releases. The check already
+                    // proved the traits equal (ty_eq passed
+                    // uncoerced)
+                } else if (tg0->kind != TY_APP) {
                     diag_err(n->span,
                              "emit: the dyn pair needs the trait and "
                              "the concrete target (type-system §32.1)");
                     em->bad = true;
                     return;
+                } else {
+                    emit_dyn_pair_materialize(em, n, n->u.let_.init,
+                                              tr0, tg0);
+                    u32 base0 = slot_of(em, loc0);
+                    e(em, OP_LOCAL_SET, base0);
+                    scope_track(em, loc0, base0, true);
+                    return;
                 }
-                emit_dyn_pair_materialize(em, n, tr0, tg0);
-                u32 base0 = slot_of(em, loc0);
-                e(em, OP_LOCAL_SET, base0);
-                scope_track_dyn(em, loc0, base0);
-                return;
             }
         }
         emit_expr(em, n->u.let_.init);   // +1 owned if rc

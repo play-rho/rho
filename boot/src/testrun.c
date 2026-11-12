@@ -868,6 +868,11 @@ static void run_case_child(const TCase *tc, int vfd) {
         // witness rides the ordinary // out: pins
         if (tc->probe_heap) {
             char line[40];
+            // RHO_BUMP_DBG=1: the measured floor on stderr — the
+            // re-pin knob (RHO_RC_COUNT's own precedent, off by
+            // default)
+            if (getenv("RHO_BUMP_DBG"))
+                fprintf(stderr, "BUMP %u\n", heap_bump);
             int n = snprintf(line, sizeof line, "heap: bump=%u\n",
                              heap_bump);
             usize need = l1 + (usize)n + 1;

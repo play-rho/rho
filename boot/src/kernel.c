@@ -921,14 +921,19 @@ static void build_buf_alloc(KFn *f, KCtx ctx) {
     // grandchild entry trap, carried forward)
     k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 8); k(f, OP_I32_ADD, 0);
     k(f, OP_I32_CONST, K_VT_BASE); K_MEM_STORE();
-    // len@16, cap@20, size@12 (allocator classing)
+    // len@16, cap@20 (size@12 is NOT written: the bump path's own
+    // store — need - ptr, the TOTAL block bytes — is the classing
+    // truth every death reads back as class_of(size-16), and the
+    // reuse law keeps the word untouched for the block's next
+    // death. The overwrite this replaced stored 24+cap, sixteen
+    // under the truth: every freed slice block classed one rung
+    // LOWER than its allocation, never to be handed to the same
+    // shape again — a same-shape loop bumped fresh forever, 64
+    // bytes a block, the pre-dyn-container find)
     k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 16); k(f, OP_I32_ADD, 0);
     k(f, OP_LOCAL_GET, 0); K_MEM_STORE();
     k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 20); k(f, OP_I32_ADD, 0);
     k(f, OP_LOCAL_GET, 1); K_MEM_STORE();
-    k(f, OP_LOCAL_GET, 2); k(f, OP_I32_CONST, 12); k(f, OP_I32_ADD, 0);
-    k(f, OP_I32_CONST, 24); k(f, OP_LOCAL_GET, 1); k(f, OP_I32_ADD, 0);
-    K_MEM_STORE();
     k(f, OP_LOCAL_GET, 2);
     k(f, OP_I32_CONST, 24);
     k(f, OP_I32_ADD, 0);

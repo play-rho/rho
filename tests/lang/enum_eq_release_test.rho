@@ -14,7 +14,7 @@
 // out: drops=4
 // out: plain=1
 // out: drops again=6
-// out: heap: bump=66368
+// out: heap: bump=65856
 struct Inner {
   n: i32,
 }

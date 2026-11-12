@@ -754,7 +754,11 @@ void emit_dyn_pair_walker(Em *em) {
     em->m->funcs[wf.idx - ALEN(em->m->imports)].locals = em->locals;
 }
 
-void emit_dyn_pair_materialize(Em *em, Node *n, Node *trait, Ty *target) {
+// THE MATERIALIZE (D1 §32.1): `val` is the CONCRETE value node —
+// the let's init at the binding seat, the argument node at the
+// call seat (the container cut's push lane)
+void emit_dyn_pair_materialize(Em *em, Node *n, Node *val,
+                               Node *trait, Ty *target) {
     Node **mems = NULL;
     for (usize i = 0; i < ALEN(trait->u.trait_.members); i++)
         if (trait->u.trait_.members[i]->kind == ND_FN)
@@ -808,7 +812,7 @@ void emit_dyn_pair_materialize(Em *em, Node *n, Node *trait, Ty *target) {
     e(em, OP_LOCAL_GET, pr);
     e(em, OP_I32_CONST, K_HDR_BYTES + 4);
     e(em, OP_I32_ADD, 0);
-    emit_expr(em, n->u.let_.init);
+    emit_expr(em, val);
     e(em, OP_I32_STORE, 0);
     // the VT's +1 rides k.retain (an ordinary block — sretain is
     // the STRING pool's guard, a no-op off the pool: the second
@@ -892,6 +896,11 @@ void emit_dyn_dispatch(Em *em, Node *n, Ty *dt) {
         emit_expr(em, n->u.method.args[i]);
     e(em, OP_LOCAL_GET, fidx);
     e(em, OP_CALL_INDIRECT, tidx);
+    // the container cut's receiver law: the dyn binding read above
+    // owns the pair +1 (ty_is_rc counts the kind), and the dispatch
+    // borrows it only — pr's +1 dies here, after the call
+    e(em, OP_LOCAL_GET, pr);
+    e(em, OP_CALL, k_ids.release);
 }
 
 // A managed-element slice walker: the block's data (param 0) with

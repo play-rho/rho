@@ -37,7 +37,7 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
-### Session 153 (2026-11-12): THE SPAN SEATS — std.text splits and parses a caller-held span in place; the text-parse bench's 600k copies die
+### Session 153 (2026-11-12): THE SPAN SEATS, THE DOCS REPAYMENT, THE FnSym VERIFICATION — and the day's second half: THE KERNEL CLASSING FIX + D1's HETEROGENEOUS CONTAINER
 
 Opened on the working tree's uncommitted arc (the seats + the
 bench flip + Map.put's local vals handle) and the review closed
@@ -105,6 +105,65 @@ consumer, used at body-seat annotations (the let arg walk's own
 class), std-free so typarity's sweep carries it through the SELF
 checker byte-for-byte; green through boot's suite row and the
 self checker's dump, both roads this session.
+
+THE KERNEL CLASSING FIX (the session's fourth arc, found THROUGH
+the container work): every same-shape slice loop bumped the heap
+forever — `make([]i32, 4, n)` in a 1000-round loop grew the bump
+64 bytes a round, at HEAD, with no dyn anywhere. THE ROOT:
+buf_alloc OVERWROTE the header's classing word (size@12) with
+`24 + cap` — sixteen under the bump path's own store (need −
+ptr, the TOTAL block bytes) that every death reads back as
+class_of(size−16). Each freed slice block classed one rung LOWER
+than its allocation was classed at: pushed to a free list the
+same shape never allocates from, so the next round bumped fresh,
+forever — and the overwrite also broke the reuse law's own
+promise ("the header keeps its size for the next death": a
+reused block's word shrank to the new tenant's request). THE
+FIX deletes the overwrite in BOTH wasm kernel twins (boot
+kernel.c + the self road's kernel_buf.rho); the native runtimes
+never wrote the word — unaffected by construction. MEASURED:
+the []i32 loop 129664 → 67024 flat; the release-audit family's
+21 standing floors re-pinned, every one DOWN (text_test's split
+builder 92208 → 80352); the canary re-pinned (deliberate
+emission change, deterministic double-build), INC_VTAG re-keyed
+(1202876999055414160, 193 files); testrun grows RHO_BUMP_DBG (an
+env-gated stderr floor print, RHO_RC_COUNT's own precedent —
+the re-pin knob the batch repin rode).
+
+D1's HETEROGENEOUS CONTAINER (the registered open seat, LANDED
+on the boot road): Vec[dyn Draw] rides the vtable pair as an
+ORDINARY REFERENCE CELL. THE LAW: ty_is_rc counts TY_DYN — a
+dyn binding read owns +1 (the rebind's explicit-retain arm
+RETIREs into the ordinary let path), container loads/stores/
+walkers keep the per-cell discipline, k.release dispatches the
+pair walker through the header's vt record. THE SEATS: the push
+lane materializes the pair at the CALL (emit_arg_for_param — a
+dyn-typed instantiated param meeting a concrete argument, the
+let-site coercion's own shape; the check's overload-lane dyn
+consult had landed with the third flight); emit_dyn_pair_
+materialize decouples from the let (the value node rides a
+parameter); the dispatch releases its receiver +1 after the
+call; the deep-dyn emit refusal RETIREs; elem_width counts the
+dyn cell 4 (the elem_size fallthrough's 8 made a two-element
+container store its second pair past the cell — the trap the
+fixture pair caught); ck_record_slice_elem + slice_walker_of
+admit the dyn cell (the §27 cells' own registering class); the
+rebind arm and scope_track_dyn retire. THE INLINE AGGREGATE
+LANE rides the same law (a dyn in a tuple — agg_elem_managed
+counts it; the emit-cut row's deep-tuple refusal retired with
+it, the positive row dyn_tuple_test). FIXTURES: dyn_container_
+test (two impls, six pushes past growth, the full walk, pop —
+interp + wasmtime agree byte-for-byte), dyn_container_death_
+test (1000 rounds of an 8-pair container dying at fn return —
+the bump stays at the 67024 floor, pairs and VT blocks and the
+buffer all recycled), assign_coerce_test (the assignment
+coercion — the cut's own next slice — pinned refusing by name),
+dyn_check_cut re-pointed at the bare-dyn PARAMETER (the
+container seat it carried is legal now). Witness state:
+suites 638/638, selftest 2332/0, fmt fixpoint on every touched
+file, the canary deterministic. OPEN under D1: the assignment
+coercion seat, the self road's own emit cut (the self LOWER
+still refuses dyn by name — its own slice), the T1 re-pin.
 
 ---
 

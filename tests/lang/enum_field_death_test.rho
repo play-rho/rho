@@ -10,7 +10,7 @@
 // out: alive 1
 // out: drops=1
 // out: cap drops=2
-// out: heap: bump=66016
+// out: heap: bump=65760
 struct Inner {
   n: i32,
 }

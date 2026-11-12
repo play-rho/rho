@@ -12,7 +12,7 @@
 // exit: 0
 // out: acc 1999000
 // out: burned 499500
-// out: heap: bump=65936
+// out: heap: bump=65808
 trait Draw {
   fn draw(self, scale: i32) -> i32,
 }

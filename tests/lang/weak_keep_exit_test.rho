@@ -13,7 +13,7 @@
 // out: survivor-ok drops=3
 // out: cont-dead drops=4
 // out: nested-ok drops=5
-// out: heap: bump=66656
+// out: heap: bump=66144
 // probe: heap
 struct Inner {
   n: i32,

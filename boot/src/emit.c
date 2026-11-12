@@ -97,6 +97,12 @@ bool ty_is_pair(Ty *t) {
 bool ty_is_rc(Em *em, Ty *t) {
     if (!t) return false;
     if (t->kind == TY_FN) return true;   // fn values are managed
+    // D1 §32.1 (the container cut): a dyn value IS its vtable pair
+    // — an ordinary managed ref (width 1). Every rc consult now
+    // counts it: binding reads own +1, container loads/stores/walks
+    // keep the per-cell discipline, k.release dispatches the pair
+    // walker through the header's vt record (§1.6)
+    if (t->kind == TY_DYN) return true;
     // W.0.2.3h h4: the Atomic slot is an rc-managed cell (one raw
     // scalar field; the default walker releases nothing)
     if (t->kind == TY_ATOMIC) return true;
@@ -234,11 +240,6 @@ void scope_push(Em *em) {
     memset(&sc, 0, sizeof sc);
     APUSH(em->scopes, sc);
     em->nscopes++;
-}
-
-void scope_track_dyn(Em *em, Local *loc, u32 slot) {
-    ScopeEnt se = { .loc = loc, .slot = slot, .ty = loc->ty };
-    APUSH(em->scopes[em->nscopes - 1].ents, se);
 }
 
 void scope_track(Em *em, Local *loc, u32 slot, bool rc) {
@@ -517,6 +518,27 @@ static void emit_impl_method_call2(Em *em, Node *n, Node *fn, bool swap) {
     e(em, OP_CALL, (u32)(uintptr_t)idx);
 }
 
+// D1 §32.1's container cut: an argument flowing into a dyn-typed
+// param (an instantiated generic — a bare dyn param refuses at
+// the declaration seats) materializes the vtable pair at the
+// call, the same shape as the let-site coercion. The check's
+// ck_dyn_coerce registered the (trait, target) row and proved the
+// impl visible; a dyn ARG (already a pair) rides the plain +1
+// read and never enters here
+static void emit_arg_for_param(Em *em, Node *arg, Ty *pt) {
+    Ty *at = sem_of(arg) ? sem_of(arg)->ty : NULL;
+    if (pt && pt->kind == TY_DYN && at && at->kind == TY_APP) {
+        TypeSym *ts = ck_lookup_type_emit(g_ck, em->cur_mod,
+                                          pt->u.dyn_.trait_);
+        Node *tr = ts && ts->decl->kind == ND_TRAIT ? ts->decl : NULL;
+        if (tr) {
+            emit_dyn_pair_materialize(em, arg, arg, tr, at);
+            return;
+        }
+    }
+    emit_expr(em, arg);
+}
+
 static void emit_call(Em *em, Node *n) {
     Sem *s = sem_of(n);
     if (s && s->intrinsic) {
@@ -683,8 +705,14 @@ static void emit_call(Em *em, Node *n) {
         bool has_self = np > 0
                         && sym_eq(fn->u.fn.params[0].name, intern("self"));
         if (has_self) emit_expr(em, n->u.method.recv);   // +1 arg move
-        for (usize i = 0; i < ALEN(n->u.method.args); i++)
-            emit_expr(em, n->u.method.args[i]);
+        for (usize i = 0; i < ALEN(n->u.method.args); i++) {
+            // the dyn param's argument materializes its pair here
+            // (the container push lane rides this seat)
+            Ty *pt = has_self && i + 1 < np
+                     ? fn->u.fn.params[i + 1].ty
+                     : (i < np ? fn->u.fn.params[i].ty : NULL);
+            emit_arg_for_param(em, n->u.method.args[i], pt);
+        }
         e(em, OP_CALL, (u64)(uintptr_t)idx);
         return;
     }
@@ -704,7 +732,8 @@ static void emit_call(Em *em, Node *n) {
         return;
     }
     for (usize i = 0; i < ALEN(n->u.call.args); i++)
-        emit_expr(em, n->u.call.args[i]);
+        emit_arg_for_param(em, n->u.call.args[i],
+                           i < np ? fn->u.fn.params[i].ty : NULL);
     e(em, OP_CALL, (u64)(uintptr_t)idx);
 }
 
@@ -849,48 +878,14 @@ void emit_static_read(Em *em, Node *n, Sem *s) {
 }
 
 
-// does the type mention a dyn anywhere (D1 §32: the emit cut's
-// refusal is DEEP — a Vec[dyn Draw] value is as unmaterialized as
-// a bare dyn; the vtable pair rides the emit cut whole)
-static bool ty_mentions_dyn(Ty *t) {
-    if (!t) return false;
-    switch (t->kind) {
-    case TY_DYN:
-        return true;
-    case TY_APP:
-        for (usize i = 0; i < ALEN(t->u.app.args); i++)
-            if (ty_mentions_dyn(t->u.app.args[i])) return true;
-        return false;
-    case TY_SLICE: case TY_WEAK: case TY_PTR: case TY_ARRAY:
-        return ty_mentions_dyn(t->u.elem);
-    case TY_TUPLE:
-        for (usize i = 0; i < ALEN(t->u.tuple.elems); i++)
-            if (ty_mentions_dyn(t->u.tuple.elems[i])) return true;
-        return false;
-    case TY_FN:
-        for (usize i = 0; i < ALEN(t->u.fn.params); i++)
-            if (ty_mentions_dyn(t->u.fn.params[i])) return true;
-        return ty_mentions_dyn(t->u.fn.ret);
-    default:
-        return false;
-    }
-}
-
 void emit_expr(Em *em, Node *n) {
     Sem *s = sem_of(n);
     Ty *t = s ? s->ty : NULL;
-    // D1 §32 (the check cut, 2026-11-12): a dyn-typed expression
-    // (deeply — a container of dyns carries the same cut) refuses
-    // at the emit cut by name; the vtable pair's materialization
-    // is the emit cut's own slice
-    if (ty_mentions_dyn(t) && t->kind != TY_DYN) {
-        diag_err(n->span,
-                 "'%s': a dyn value rides the D1 emit cut (the "
-                 "vtable pair materializes there; type-system §32)",
-                 ty_fmt(t));
-        em->bad = true;
-        return;
-    }
+    // D1 §32.1's container cut retired the deep-dyn refusal: a
+    // dyn under a container former is the pair riding as an
+    // ordinary ref (row width 1, the rc discipline above), and a
+    // bare dyn expression materializes at its coercion seats (the
+    // let, the call arg) — nothing between them refuses
     ValType lane = lane_of(t);
     // W.0.2.3h h4 (§27-2): the Atomic slot's intrinsic surface —
     // the checker's atomic_op id drives a direct emission (the

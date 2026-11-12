@@ -26,7 +26,7 @@
 // out: dropsD=6
 // out: e0=13
 // out: dropsE=8
-// out: heap: bump=67104
+// out: heap: bump=66112
 use std.collections.Vec;
 struct Inner {
   n: i32,

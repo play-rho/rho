@@ -1,0 +1,25 @@
+// spec: type-system §32.1 (D1, the container cut LANDED) — the
+// assignment coercion is the cut's own next slice: rebinding a
+// dyn binding to a FRESH CONCRETE value (d = Sq { .. }) refuses
+// by name at the check (the let-site materialization and the
+// push-lane coercion landed; the assignment seat has no
+// materialization site yet). The tuple lane this family's
+// emit-cut row carried is now LEGAL (dyn_tuple_test, the positive
+// row) and the row moved here.
+// expect: the assignment to 'd' wants 'dyn Draw', got 'Sq'
+trait Draw {
+  fn draw(self) -> i32,
+}
+struct Sq {
+  s: i32,
+}
+impl Draw for Sq {
+  fn draw(self) -> i32 {
+    return self.s;
+  }
+}
+fn main() -> i32 {
+  let mut d: dyn Draw = Sq { s: 1 };
+  d = Sq { s: 2 };
+  return d.draw();
+}

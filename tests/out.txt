@@ -129,9 +129,9 @@ ok   file:tests/diag/dyn_check_cut_test.rho
 ok   file:tests/diag/dyn_empty_bracket_test.rho
 ok   file:tests/diag/dyn_no_trait_test.rho
 ok   file:tests/diag/dyn_pin_no_eq_test.rho
+ok   file:tests/diag/dynlaws/assign_coerce_test.rho
 ok   file:tests/diag/dynlaws/coerce_no_impl_test.rho
 ok   file:tests/diag/dynlaws/decl_seat_test.rho
-ok   file:tests/diag/dynlaws/emit_cut_test.rho
 ok   file:tests/diag/dynlaws/never_debug_test.rho
 ok   file:tests/diag/dynlaws/never_eq_test.rho
 ok   file:tests/diag/dynlaws/never_hash_test.rho
@@ -397,8 +397,11 @@ ok   file:tests/lang/discard_release_test.rho
 ok   file:tests/lang/drop_generic_test.rho
 ok   file:tests/lang/drop_panic_test.rho
 ok   file:tests/lang/drop_test.rho
+ok   file:tests/lang/dyn_container_death_test.rho
+ok   file:tests/lang/dyn_container_test.rho
 ok   file:tests/lang/dyn_dispatch_test.rho
 ok   file:tests/lang/dyn_pair_death_test.rho
+ok   file:tests/lang/dyn_tuple_test.rho
 ok   file:tests/lang/empty_slice_null_test.rho
 ok   file:tests/lang/enum_as_release_test.rho
 ok   file:tests/lang/enum_elements_test.rho
@@ -633,4 +636,4 @@ ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-635/635 passed
+638/638 passed

@@ -13,7 +13,7 @@
 // exit: 0
 // out: dead=true
 // out: dead=true
-// out: heap: bump=65840
+// out: heap: bump=65712
 struct T {
   v: i32,
 }

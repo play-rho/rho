@@ -16,7 +16,7 @@
 // out: alive 5
 // out: none
 // out: dead drops=1
-// out: heap: bump=66272
+// out: heap: bump=65920
 use std.collections.Vec;
 use std.collections.get_weak;
 struct Inner {

@@ -22,7 +22,7 @@
 // out: n0-still-alive
 // out: n2-alive 33
 // out: drops=1
-// out: heap: bump=66944
+// out: heap: bump=66032
 use std.collections.Vec;
 struct Inner {
   n: i32,

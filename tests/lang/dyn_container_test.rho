@@ -1,0 +1,71 @@
+// spec: type-system §32.1 (D1, the container cut) — THE
+// HETEROGENEOUS CONTAINER, LIVE: Vec[dyn Draw] rides the vtable
+// pair as an ordinary reference cell — the push's argument
+// materializes its pair at the call seat (the let-site coercion's
+// own shape), the growth lane's make-fill keeps the per-cell +1
+// law for pairs, get answers Option[dyn Draw] whose payload
+// carries the pair +1, pop hands the LAST pair back, and every
+// dispatch (a.draw) loads pair.0's fn value and call_indirects
+// with the retained object. Two impls, six pushes past the first
+// growth, a full walk, both orders verified against the same
+// fixture's twin (dyn_container_death — the recycling witness).
+// exit: 0
+// out: len 6
+// out: sum 99
+// out: pop 105
+use std.collections.Vec;
+trait Draw {
+  fn draw(self, scale: i32) -> i32,
+}
+struct Sq {
+  s: i32,
+}
+impl Draw for Sq {
+  fn draw(self, scale: i32) -> i32 {
+    return self.s * scale;
+  }
+}
+struct Ci {
+  r: i32,
+}
+impl Draw for Ci {
+  fn draw(self, scale: i32) -> i32 {
+    return self.r + scale;
+  }
+}
+fn main() -> i32 {
+  let mut v: Vec[dyn Draw] = Vec.new();
+  let mut i: i32 = 0;
+  while i < 6 {
+    if i % 2 == 0 {
+      v.push(Sq { s: i });
+    } else {
+      v.push(Ci { r: i });
+    }
+    i = i + 1;
+  }
+  printf("len {}\n", v.len() as i32);
+  // the full walk: Sq{0,2,4}*10 + Ci{1,3,5}+10 = 60 + 39
+  let mut sum: i32 = 0;
+  let mut k: usize = 0;
+  while k < v.len() {
+    match v.get(k) {
+      Option.Some(d) => {
+        sum = sum + d.draw(10);
+      },
+      Option.None => {},
+    }
+    k = k + 1;
+  }
+  printf("sum {}\n", sum);
+  // pop answers the LAST pair (Ci{5}): 5 + 100
+  match v.pop() {
+    Option.Some(d) => {
+      printf("pop {}\n", d.draw(100));
+    },
+    Option.None => {
+      printf("pop none\n");
+    },
+  }
+  return 0;
+}
