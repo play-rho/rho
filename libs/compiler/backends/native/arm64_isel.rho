@@ -394,6 +394,22 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string
               },
             }
           },
+          IrOp.FSqrt(nv) => {
+            // the root reads one f64 lane; the value must be a
+            // register or a literal (the literal materializes into
+            // the scratch)
+            match nv {
+              Val.Reg(_) => {
+                if !lane_is_flty(lane_at(f, b.insts.get(ii).get().dst as i32)) {
+                  return Result.Err("isel_arm64: fsqrt's dst lane is not float (fn " + f.name + ")");
+                }
+              },
+              Val.F64v(_) => {},
+              _ => {
+                return Result.Err("isel_arm64: fsqrt needs a register or f64 literal value");
+              },
+            }
+          },
           IrOp.Not(nv) => {
             match nv {
               Val.Reg(_) => {},
@@ -928,6 +944,17 @@ fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
               _ => {},
             }
             match y {
+              Val.Reg(r) => {
+                if ivs.get(r as usize).get().end < pos {
+                  ivs.get(r as usize).get().end = pos;
+                }
+              },
+              _ => {},
+            }
+          },
+          IrOp.FSqrt(nv) => {
+            // the root's operand is a USE (the Neg law below)
+            match nv {
               Val.Reg(r) => {
                 if ivs.get(r as usize).get().end < pos {
                   ivs.get(r as usize).get().end = pos;

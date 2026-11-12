@@ -56,6 +56,7 @@ use nbat_builders.kb;
 use nbat_builders.wd;
 use nbat_builders.has_bytes;
 use nbat_builders.has_words;
+use nbat_builders.lanes64;
 test "native seam session 75: the mac widen propagation (producer -> param -> add; the counters stay)" {
   // mac74's finds, pinned white-box: the W-form law truncated
   // every lane-0 CARRIER of a widened pointer (the slice fill's
@@ -1848,6 +1849,107 @@ test "the ret-seats law: a 9-lane row crosses every native call shape whole (def
     },
     Result.Ok(w) => {
       assert(w[0] == 0 && w[1] == 97 && w[2] == 115 && w[3] == 109);
+    },
+  }
+}
+// session 153's native float lane: the ROOT had no seat at all
+// (isel refused "not in the integer slice") and the FSub base
+// constant was a transcription slip — 0x1E60B800, an UNDEFINED
+// word, where 0x1E603800 is the encoding; no executed float
+// subtraction had ever reached it. Both rows pin the emitted
+// words (masked: the register fields ride the allocator), and the
+// same fixtures exec on the host's arm64 road and under qemu
+// (native_smoke's leg 2 shape).
+fn flt_has_word_masked(code: []u8, base: i64, mask: i64) -> bool {
+  let n = (len(code) / 4) as i32;
+  let mut i = 0;
+  while i < n {
+    if (wd(code, i * 4) & mask) == (base & mask) {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
+// the SSE scalar-prefixed opcode: F2 [REX] 0F <op>. The REX byte
+// appears the moment a register above xmm7 is allocated (that is
+// what the first cut of this scan missed)
+fn flt_has_sse(code: []u8, op: u8) -> bool {
+  // j walks the 0F escape; the byte before it must be the F2
+  // prefix, or a REX byte preceded by F2
+  let n = (len(code) - 1) as i32;
+  let mut j = 1;
+  while j < n {
+    if code[j as usize] == 15 && code[(j + 1) as usize] == op {
+      let prev = code[(j - 1) as usize];
+      if prev == 242 {
+        return true;
+      }
+      if (prev & 240) == 64 && j >= 2 && code[(j - 2) as usize] == 242 {
+        return true;
+      }
+    }
+    j = j + 1;
+  }
+  return false;
+}
+fn flt_sqrt_func(fname: string) -> IrFunc {
+  // reg0 = 4.0; reg1 = fsqrt(reg0); return reg1
+  let mut i1: Vec[Inst] = Vec.default();
+  i1.push(Inst { dst: 0, op: IrOp.Const(Val.F64v(4.0)) });
+  i1.push(Inst { dst: 1, op: IrOp.FSqrt(Val.Reg(0)) });
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(1)) });
+  return IrFunc { name: fname, params: Vec.default(), ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec.default(), reg_lanes: lanes64(2), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+}
+fn flt_sub_func(fname: string) -> IrFunc {
+  // reg0 = 4.0; reg1 = reg0 - 2.0; return reg1
+  let mut i1: Vec[Inst] = Vec.default();
+  i1.push(Inst { dst: 0, op: IrOp.Const(Val.F64v(4.0)) });
+  i1.push(Inst { dst: 1, op: IrOp.Bin(BinKind.FSub, Val.Reg(0), Val.F64v(2.0)) });
+  let mut b1: Vec[IrBlock] = Vec.default();
+  b1.push(IrBlock { id: 0, params: Vec.default(), insts: i1, term: Term.Ret(Val.Reg(1)) });
+  return IrFunc { name: fname, params: Vec.default(), ret: IrTy.F64, ret_void: false, blocks: b1, next_reg: 2, reg_tys: Vec.default(), reg_lanes: lanes64(2), ret_lanes: Vec.default(), any_defer: false, takes_box: false };
+}
+test "native flt: f64_sqrt seats on both arches (the root's first native row)" {
+  match isel_arm64(flt_sqrt_func("sq_a")) {
+    Result.Err(e) => {
+      panic("fsqrt-arm64 (the seat must exist): " + e);
+    },
+    Result.Ok(b) => {
+      // FSQRT Dd, Dn (0x1E61C000) — Rn/Rd masked; the base's
+      // bits 20..16 are OPCODE, never a register
+      assert(flt_has_word_masked(b, 509722624, 4294966272));
+    },
+  }
+  match isel_amd64(flt_sqrt_func("sq_x")) {
+    Result.Err(e) => {
+      panic("fsqrt-amd64 (the seat must exist): " + e);
+    },
+    Result.Ok(b2) => {
+      // F2 [REX] 0F 51 = sqrtsd
+      assert(flt_has_sse(b2, 81));
+    },
+  }
+}
+test "native flt: the FSub word is the real encoding (0x1E603800, not the slip)" {
+  match isel_arm64(flt_sub_func("sub_a")) {
+    Result.Err(e) => {
+      panic("fsub-arm64: " + e);
+    },
+    Result.Ok(b) => {
+      // FSUB Dd, Dn, Dm (0x1E603800) — Rm rides bits 20..16, so
+      // this mask clears it as well as Rn/Rd
+      assert(flt_has_word_masked(b, 509622272, 4292934656));
+    },
+  }
+  match isel_amd64(flt_sub_func("sub_x")) {
+    Result.Err(e) => {
+      panic("fsub-amd64: " + e);
+    },
+    Result.Ok(b2) => {
+      // F2 [REX] 0F 5C = subsd
+      assert(flt_has_sse(b2, 92));
     },
   }
 }

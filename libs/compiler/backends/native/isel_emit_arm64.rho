@@ -48,6 +48,7 @@ use iselh_a64.arm64_flt_fcmp;
 use iselh_a64.arm64_flt_move;
 use iselh_a64.arm64_fmov;
 use iselh_a64.arm64_fmov_from_gpr;
+use iselh_a64.arm64_fsqrt;
 use iselh_a64.arm64_fswap;
 use iselh_a64.arm64_load_imm;
 use iselh_f32.arm64_mov_gpr;
@@ -522,6 +523,39 @@ pub fn isel_emit_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, base: Vec[i32], ivs:
                 }
               },
             }
+          }
+        },
+        IrOp.FSqrt(nv) => {
+          // FSQRT Dd, Dn — one instruction, the IEEE-754 correctly
+          // rounded root (the lane picks S/D: the same encoding
+          // with the sf bit clear). The operand seats FIRST (the
+          // chained-unary law above), then the dst home reads it.
+          let nl = lane_at(f, ins.dst as i32);
+          match sel_opnd64(mut sel, mut a, nv) {
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
+            Result.Ok(sr_) => {
+              let h = sel_home2(mut sel, ins.dst, "x11", "v31");
+              match arm64_vcode(h.reg) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(dr) => {
+                  match arm64_vcode(sr_) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(xr) => {
+                      arm64_fsqrt(mut a, nl, dr, xr);
+                      if h.scratch {
+                        sel_store_back64(mut sel, mut a, ins.dst, h.reg);
+                      }
+                    },
+                  }
+                },
+              }
+            },
           }
         },
         IrOp.Not(nv) => {

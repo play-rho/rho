@@ -628,6 +628,43 @@ pub fn isel_emit_amd64(mut a: Asm, f: IrFunc, mut sel: Sel, base: Vec[i32], ivs:
             }
           }
         },
+        IrOp.FSqrt(nv) => {
+          // sqrtsd (F2 0F 51 /r) — one instruction, the IEEE-754
+          // correctly rounded root. The operand seats FIRST (the
+          // chained-unary law above), then the dst home reads it.
+          let nl = lane_at(f, ins.dst as i32);
+          match sel_opnd(mut sel, mut a, nv) {
+            Result.Err(e) => {
+              return Result.Err(e);
+            },
+            Result.Ok(sr) => {
+              let h = sel_home(mut sel, ins.dst);
+              match amd64_xmmcode(h.reg) {
+                Result.Err(e) => {
+                  return Result.Err(e);
+                },
+                Result.Ok(dr) => {
+                  match amd64_xmmcode(sr) {
+                    Result.Err(e) => {
+                      return Result.Err(e);
+                    },
+                    Result.Ok(xr) => {
+                      emit_flt_rrmove(mut a, nl, dr, xr);
+                      if nl == 2 {
+                        mn_f32_rr(mut a, 81, dr, dr);
+                      } else {
+                        emit_f64_rr(mut a, 81, dr, dr);
+                      }
+                      if h.scratch {
+                        sel_store_back(mut sel, mut a, ins.dst, h.reg);
+                      }
+                    },
+                  }
+                },
+              }
+            },
+          }
+        },
         IrOp.Not(nv) => {
           // mov dst, x; not dst (F7 /2 — the ~x law); the
           // operand seats first (the chained-neg law above)

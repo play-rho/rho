@@ -339,6 +339,17 @@ pub fn arm64_fmov_from_gpr(mut a: Asm, d: i32, n: i32) {
   let w = 2657550336 as i64 | (n << 5) as i64 | d as i64;
   a.emit32le(w as u32);
 }
+// FSQRT Dd, Dn — the scalar double root (0x1E61C000; the
+// single-precision form differs only in the sf bit, 0x1E21C000,
+// and the lane helpers pick by lane)
+pub fn arm64_fsqrt(mut a: Asm, lane: i32, d: i32, n: i32) {
+  let base = if lane == 2 {
+    505528320 as i64
+  } else {
+    509722624 as i64
+  };
+  a.emit32le((base | (n << 5) as i64 | d as i64) as u32);
+}
 // FCMP Dn, Dm — flags only. The REGISTER form's low five bits
 // are ZERO (the 31 pattern is the #0.0 form's; the 0x1E6020__1F
 // encoding is UNDEFINED — caught by the first native 7b exec)
@@ -350,7 +361,10 @@ pub fn arm64_fcmp(mut a: Asm, n: i32, m: i32) {
 pub fn arm64_fbin(mut a: Asm, k: BinKind, d: i32, n: i32, m: i32) {
   let base = 509618176 as i64;
   if k == BinKind.FSub {
-    let w = 509655040 as i64 | (m << 16) as i64 | (n << 5) as i64 | d as i64;
+    // 0x1E603800 — the base was a transcription slip (0x1E60B800,
+    // an UNDEFINED word) until the native float lane's first
+    // subtraction executed: add/sub differ in bit 12 only
+    let w = 509622272 as i64 | (m << 16) as i64 | (n << 5) as i64 | d as i64;
     a.emit32le(w as u32);
     return;
   }
