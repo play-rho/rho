@@ -548,6 +548,7 @@ pub fn Map.put(mut self, k: K, v: V) {
     self.rehash(want);
   }
   let mut keys = self.keys;
+  let mut vals = self.vals;
   let mut state = self.state;
   let cap = len(state);
   let mut i = (k.hash() & (cap - 1) as u64) as usize;
@@ -558,7 +559,7 @@ pub fn Map.put(mut self, k: K, v: V) {
   while probing {
     if state[i] == 1 {
       if keys[i].get() == k {
-        self.vals[i] = Option.Some(v);
+        vals[i] = Option.Some(v);
         return;
       }
     } else {
@@ -572,7 +573,7 @@ pub fn Map.put(mut self, k: K, v: V) {
     i = i + 1 & cap - 1;
   }
   keys[hole] = Option.Some(k);
-  self.vals[hole] = Option.Some(v);
+  vals[hole] = Option.Some(v);
   state[hole] = 1;
   self.count = self.count + 1;
 }
