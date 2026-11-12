@@ -61,6 +61,7 @@ use wr5.wr5_pair_of;
 use wr5_cw.wr5_signed_block_pass;
 use wr5.is_signed_int_ty;
 use audit.ty_validate;
+use audit.ty_validate_pub;
 use audit.ty_validate_decl;
 use audit.dyn_coerce;
 use audit.tail_set_walk;
@@ -196,7 +197,7 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
               gjd = gjd + 1;
             }
             dt = ty_gparamize(ty_expand_aliases(ck, a), gp_names_d);
-            ty_validate(mut ck, dt);
+            ty_validate_pub(mut ck, dt);
           },
           Option.None => {
             dt = wlk.expr_ty_w(mut ck, s.init.get(), Option.None);
@@ -280,7 +281,7 @@ pub fn stmt_check[W: WalkExpr](mut ck: Ck, mut s: Node, wlk: W) {
           gj3 = gj3 + 1;
         }
         t = ty_gparamize(ty_expand_aliases(ck, a), gp_names3);
-        ty_validate(mut ck, t);
+        ty_validate_pub(mut ck, t);
         // A6: the expansion re-pins the node (boot's in-place law —
         // the types dump and every later reader see the aliased
         // type, never the alias name)

@@ -526,6 +526,84 @@ pub fn seed_prelude_consts(mut ck: Ck) {
     }
   }
 }
+// the width-annotated store law (fold_consts's own block — a
+// signed width keeps the sign-extended reading, an unsigned
+// width the wrapped one). Shared by the graph seed below; the
+// two must move together
+fn wrap_for_want(v: CVal, want: Option[Ty]) -> CVal {
+  match want {
+    Option.Some(t) => {
+      if ty_is_int(t) {
+        let uns = same(t, Ty.U8) || same(t, Ty.U16) || same(t, Ty.U32) || same(t, Ty.Usize) || same(t, Ty.U64);
+        match v {
+          CVal.VI(iv) => {
+            if uns {
+              return CVal.VU(wrap_u64(iv as u64, t));
+            }
+            return CVal.VI(wrap_i64(iv, t));
+          },
+          CVal.VU(uv) => {
+            return CVal.VU(wrap_u64(uv, t));
+          },
+          _ => {},
+        }
+      }
+    },
+    Option.None => {},
+  }
+  return v;
+}
+// boot's ck_fold_all twin (the ring-child find, session 152):
+// the per-module fold inside check_module is ORDER-DEPENDENT — a
+// module registers in g.modules when its LOAD STARTS, so `run`
+// precedes `run_host`, and run's body read PAGE's inferred type
+// before run_host ever folded (an UNANNOTATED imported const
+// typed <err> and the while condition refused). The graph
+// fixpoint folds every module's consts to stability BEFORE any
+// body walk; puts are if-absent and NO rows ride — the module's
+// own visit records byte-identically (first-wins is untouched)
+pub fn fold_graph_consts(mut ck: Ck) {
+  let saved_mod = ck.cur_mod;
+  let mut progress = true;
+  let mut guard: i32 = 0;
+  while progress && guard < 64 {
+    progress = false;
+    guard = guard + 1;
+    for m in ck.g.modules.items() {
+      ck.cur_mod = m;
+      for d in m.pf.decls.items() {
+        if d.kind != NodeKind.ConstDecl {
+          continue;
+        }
+        if ck.consts.has(d.name) {
+          continue;
+        }
+        let mut want: Option[Ty] = Option.None;
+        match d.ty_ann {
+          Option.Some(t) => {
+            want = Option.Some(t);
+          },
+          Option.None => {},
+        }
+        match d.init {
+          Option.Some(iv) => {
+            let mut vis: Vec[string] = Vec.default();
+            vis.push(d.name);
+            match eval_const(mut ck, iv, want, vis.items()) {
+              Result.Ok(v) => {
+                ck.consts.put(d.name, wrap_for_want(v, want));
+                progress = true;
+              },
+              Result.Err(_) => {},
+            }
+          },
+          Option.None => {},
+        }
+      }
+    }
+  }
+  ck.cur_mod = saved_mod;
+}
 // a comptime-bool condition prunes: Some(true/false) when the cond
 // folds, None when it does not
 pub fn comptime_bool(mut ck: Ck, e: Node) -> Option[bool] {

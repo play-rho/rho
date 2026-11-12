@@ -6,6 +6,7 @@
 use syms;
 use clone;
 use comptime.seed_prelude_consts;
+use comptime.fold_graph_consts;
 use syms.bail;
 use impls;
 use tyutil.targs_same;
@@ -32,6 +33,11 @@ pub fn check_graph(g: Graph) -> Result[Ck, string] {
     Result.Ok(c0) => {
       let mut ck = c0;
       seed_prelude_consts(mut ck);
+      // boot's ck_fold_all twin: the graph const fixpoint BEFORE
+      // any body walk — the per-module fold is load-order
+      // dependent (run registers before run_host; an unannotated
+      // imported const typed <err>)
+      fold_graph_consts(mut ck);
       return Result.Ok(ck);
     },
     Result.Err(e) => {
@@ -128,7 +134,6 @@ pub fn dyn_laws(mut ck: Ck, t: Ty) {
     }
     oi = oi + 1;
   }
-
   // §32.1: the dyn names a visible trait
   let mut ts: Option[TypeSym] = Option.None;
   if ck.emit_ladder {
@@ -331,8 +336,7 @@ pub fn dyn_coerce(mut ck: Ck, ann: Ty, got: Ty) -> bool {
     Ty.App(gname, _, _) => {
       match lookup_type(ck, ck.cur_mod, tr) {
         Option.Some(ts) => {
-          ok = ts.decl.kind == NodeKind.TraitDecl
-               && impls.has_visible_impl(ck, ck.cur_mod, tr, gname);
+          ok = ts.decl.kind == NodeKind.TraitDecl && impls.has_visible_impl(ck, ck.cur_mod, tr, gname);
         },
         Option.None => {},
       }
@@ -350,6 +354,59 @@ pub fn dyn_coerce(mut ck: Ck, ann: Ty, got: Ty) -> bool {
 // seat pin's right side walks the same laws with the seat named
 pub fn ty_validate(mut ck: Ck, t: Ty) {
   ty_validate_pin(mut ck, t, "");
+}
+// THE BODY-SEAT TWIN (boot's check_annotation_pub — the
+// ring-child find, session 152): a LET annotation resolves its
+// OUTER App names and arity-checks them, but the ARGS are
+// gparam-normalized only — their aggregate resolution stays the
+// decl pass's own law. The full walk (ty_validate) serves the
+// declaration seats; a body-seat arg walk refusing an unresolved
+// sibling name (Vec[FnSym] at check/resolve.rho — the name rides
+// the package's own visibility, not an import) diverged from
+// boot, which defers the elem's resolution to the layout (a Vec
+// of refs never lays the elem out). Tuples recurse; slices and
+// app args do not
+pub fn ty_validate_pub(mut ck: Ck, t: Ty) {
+  match t {
+    Ty.Dyn(_, _) => {
+      dyn_laws(mut ck, t);
+      return;
+    },
+    Ty.App(name, args, _) => {
+      match lookup_type(ck, ck.cur_mod, name) {
+        Option.Some(ts) => {
+          if len(args) != ts.decl.gparams.len() && !(len(args) == 0 && ts.decl.gparams.len() > 0) {
+            bail(mut ck, "'" + name + "' takes " + format("{}", ts.decl.gparams.len() as i64) + " type argument(s), got " + format("{}", len(args) as i64));
+          }
+        },
+        Option.None => {
+          let mut gi: usize = 0;
+          let mut isgp = false;
+          while gi < ck.cur_gps.len() {
+            if ck.cur_gps.get(gi).get().name == name {
+              isgp = true;
+            }
+            gi = gi + 1;
+          }
+          if !isgp {
+            bail(mut ck, "unknown type '" + name + "'");
+          }
+        },
+      }
+      return;
+    },
+    Ty.Tuple(tels) => {
+      let mut ti: usize = 0;
+      while ti < len(tels) {
+        ty_validate_pub(mut ck, tels[ti]);
+        ti = ti + 1;
+      }
+      return;
+    },
+    _ => {
+      return;
+    },
+  }
 }
 pub fn ty_validate_pin(mut ck: Ck, t: Ty, pin_seat: string) {
   match t {
