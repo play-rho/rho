@@ -380,24 +380,29 @@ test "native 9c-3: std.native wraps the facts (the module seat builds on both ar
     },
   }
 }
-test "native 9c-3 (the review's seat): the reach map's refusal class is executable — the wasi window refuses on every native seat" {
-  // std.wasi/fs/process + rand.seed_from_os + time.now are
-  // wasm-legal (native91 builds + runs on the wasm roads); every
-  // native seat refuses them with the ONE shared law. The later
-  // 0.3.x cuts (the native seats for these components) flip this
-  // pin the native2 way — the refusal's retirement is the cut's
-  // own gate
-  match build_native("tests/ir/native91.rho", "amd64") {
+test "native 9c-3 (the review's seat): the E1 remnant refuses by name — the GREEN table's row flipped" {
+  // session 153's find: this row was RED at HEAD. Its old shape
+  // asserted the refusal over native91.rho, whose seats (io,
+  // process, rand PURE paths, time.from_unix, utf8, json) ALL
+  // landed — the program builds and executes on both native roads
+  // (arm64 ELF verified live: "reach n+=6 m+=10 x+=1... cps=5
+  // j=1700000000.0"). The refusal's remnant has its own fixture
+  // (native91r.rho, E3's recast): wasi.fd_stat, fs.exists,
+  // rand.seed_from_os and time.now still refuse on every native
+  // seat with the one shared law, and that is what this row pins
+  // now. The green table's build is the smoke's own leg — the
+  // in-test build of native91 does not fit the runner's budget.
+  match build_native("tests/ir/native91r.rho", "amd64") {
     Result.Ok(_) => {
-      panic("the wasi window built on the native road amd64 (the map's law must hold)");
+      panic("the E1 remnant built on the native road amd64 (the refusal law must hold)");
     },
     Result.Err(e) => {
       assert(str_contains(e, "the wasm kernel fns are not native fns"));
     },
   }
-  match build_native("tests/ir/native91.rho", "arm64") {
+  match build_native("tests/ir/native91r.rho", "arm64") {
     Result.Ok(_) => {
-      panic("the wasi window built on the native road arm64 (the map's law must hold)");
+      panic("the E1 remnant built on the native road arm64 (the refusal law must hold)");
     },
     Result.Err(e2) => {
       assert(str_contains(e2, "the wasm kernel fns are not native fns"));
@@ -406,7 +411,7 @@ test "native 9c-3 (the review's seat): the reach map's refusal class is executab
   // the map's other half, pinned: the same program is LEGAL on
   // the wasm road (the wasi imports are that road's kernel) —
   // the refusal is the native seats' law, never the program's
-  match build_wasm("tests/ir/native91.rho") {
+  match build_wasm("tests/ir/native91r.rho") {
     Result.Err(e) => {
       panic("wasi-window-wasm: " + e);
     },
