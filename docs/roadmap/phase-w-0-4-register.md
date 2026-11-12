@@ -1264,6 +1264,28 @@ hold.
       wasm-opt (binaryen) `-O` stage — version and flags fixed,
       the output is as deterministic as the pipeline it joins
       (plan §0.1's A4 class); the flag rides F5's CLI contract.
+      THE JSON ROW'S SECOND CUT (2026-11-12): `ByteBuf.push`
+      called `ensure(1)` on every byte — an out-of-line call for
+      one comparison, 33 ns a byte, and the encoder writes ~900 KB
+      through it (30 ms of the 78 ms bench, half the encode phase).
+      The room test is inline now (the doubling moved to
+      `grow_for`): 900k pushes 33.2 → 21.7 ms, the bench 78.1 →
+      62.0 ms. The escape walk then stopped testing every byte: it
+      scans for the next byte that needs work and moves the span in
+      ONE `push_span` call (a new ByteBuf seat — `push_str(s[a..b])`
+      would allocate the slice per run): the bench 62.0 → 60.5 ms.
+      THE RC FINDING BESIDE IT (2026-11-12, and it closes the
+      "elision headroom" line): the interpreter's RHO_RC_COUNT
+      numbers (json 15.4M, hash walk 9.2M retains) are NOT the
+      compiled road's cost — a compiled call that reads a heap
+      string and drops it costs 2.4 ns TOTAL (1M calls measured,
+      7.6 ms against 5.1 ms for the same loop without the call), so
+      the 15M figure would be ~37 ms if it were real, and the whole
+      bench is 60 ms. The compiled emission already elides the
+      pairs the interpreter probe counts. The remaining json cost is
+      ALLOCATION-structural (a Map and a format string per record,
+      20k of each), not retain/release — the next cut is a smaller
+      record representation, not an RC elision.
       THE SECOND PERF CUTS (landed 2026-11-11, same day): the
       `f64_sqrt` builtin (wasm opcode 0x9F, both compilers, safe
       to call — the n-body row's 24 Newton-Raphson iterations are

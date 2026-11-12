@@ -221,3 +221,45 @@ print 6/6, eq 7/7; batteries front 56/56, wasm_v2 12/12; the
 parity legs tok 300/300, ast 305/305, typ 218/218; fmt fixpoint
 green; wasm-validate clean on the touched surfaces; wasmtime
 cross-runs matched; both canaries byte-identical.
+
+### Session 153, cut 1 — the native root, and the json row's second cut (2026-11-12)
+
+THE NATIVE ROOT. `f64_sqrt` had landed on the wasm road only: both
+native isels refused it as "not in the integer slice", so a program
+calling it could not be built for any native target. Both arches now
+carry the four seats (validation, operand-use, emit; arm64 FSQRT,
+amd64 sqrtsd). The first executable subtraction then exposed a second,
+older defect: arm64's FSub base constant was 0x1E60B800 — an UNDEFINED
+word — where the encoding is 0x1E603800, so every float subtraction on
+arm64 was emitting an illegal instruction, and no battery row had ever
+executed one (the lane's tests were additions and multiplications).
+Witnesses: a `f64_sqrt(4.0) - 2.0` fixture exits 0 on native-mac-arm64
+and under qemu for the amd64 ELF; two battery rows pin both encodings
+masked (the SSE scan must tolerate the REX byte that appears above
+xmm7 — the first cut of the scan missed it).
+
+THE JSON ROW. Three phases measured separately (median 15, -O, startup
+subtracted): build 8.5 ms, encode 39.9 ms, parse 26.1 ms of a 78 ms
+bench. The encode phase was a per-byte `ByteBuf.push`, and `push`
+called `ensure(1)` on every byte — an out-of-line call whose only job
+was one comparison, 33 ns a byte. The room test is inline now and the
+doubling moved to `grow_for`: 900k pushes 33.2 → 21.7 ms, the bench
+78.1 → 62.0 ms. Then the escape walk stopped testing every byte: it
+scans for the next byte that needs work and moves the span in one
+`push_span` call (a new ByteBuf seat — `push_str(s[a..b])` would
+allocate the slice per run, k.slice_copy's own law). The bench 62.0 →
+60.5 ms, the document byte-identical (895711, checksum 959289.0).
+
+THE RC FINDING (it closes the "elision headroom" line rather than
+opening a cut). The interpreter's RHO_RC_COUNT numbers — json 15.4M,
+hash walk 9.2M retains — were read as the compiled road's cost and are
+not: a compiled call that reads a heap string and drops it costs 2.4 ns
+TOTAL (1M calls: 7.6 ms against 5.1 ms for the same loop with no call),
+so 15M pairs would be ~37 ms on their own and the whole bench is 60 ms.
+The compiled emission already elides what the interpreter probe counts.
+What is left in the json row is allocation-structural — a Map and a
+format string per record, 20k of each — not retain/release.
+
+Witnesses: suite 632/632, selftest 2332/0, diffself 60/60,
+battery_native_v6 35/35 (two of them new), both canaries
+byte-identical, fmt fixpoint on both compilers, INC_VTAG re-keyed.
