@@ -37,7 +37,52 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
-### Session 153 (2026-11-12): THE SPAN SEATS, THE DOCS REPAYMENT, THE FnSym VERIFICATION — and the day's second half: THE KERNEL CLASSING FIX + D1's HETEROGENEOUS CONTAINER
+### Session 154 (2026-11-13): THE CLASSING FIX'S SELF-SIDE REPIN — and the wall-cap pin that seated std.text's battery twin
+
+Opened on session 153's uncommitted aftermath (the working tree
+carried the self canary re-pin, the battery's eight re-pinned
+bumps, and the floor's three departing weak rows) and the review
+found the close-out HALF-DONE: tests/std/text_test.rho left the
+re-host floor with a comment claiming its stdout rows "keep their
+self-side coverage through typarity's sweep" — FALSE by typarity's
+own law (the sweep excludes tests/std/*, std-using fixtures twice
+over). MEASURED: text_test through rho-self runs 79.8s wall,
+stdout byte-identical to boot, and fails ONLY on the bump line
+(self 87072 vs the fixture's boot 80352) — the classing fix
+split the split-builder loops' recycling cross-road, and the row
+needed a seat, not a farewell note. THE OBSTACLE was real: the
+battery row died at the harness's per-case 45s wall cap
+(CASE_CAP_S, session 52's law) — the true meaning of the original
+comment's "over the battery's own time cap". THE CAP PIN (§12's
+newest header, spec-first): `// cap: <seconds>` declares the
+file's own per-case wall clock — plain digits 1..86400, the B2
+visible-refusal shape, file case and block file alike through the
+budget pre-scan (the fuel-only pre-scan widened to two headers,
+its "exactly one header" law amended in the same breath);
+deliberately NO environment knob (a wall cap is a promise about
+the slowest honest case, not an operator's ambient — RHO_FUEL
+exists because fuel is deterministic). Pinned by two selftest
+rows (the malformed trio — file case, block pre-scan, the 90000
+day-bound refusal; and the means-its-number pair — `// cap: 1`
+under 2^36 fuel kills a spin on the WALL verdict, a generous cap
+stays green). THE SEAT:
+battery_selfrun_floor declares `// cap: 200` and carries
+std.text's self twin whole — the 38-row stdout family + the
+87072 bump, the weak_accessor precedent's own shape. THE REST OF
+THE REPIN verified as found: the self canary rebuilt
+byte-identical (25890 bytes, digest a90f6a13…), the battery
+42/42 + the new twin, the floor's remaining 40 rows green
+through rho-self with the run row identical, fmt fixpoint on
+every touched file, selftest 2342/0. OPEN under D1: unchanged —
+the self road's emit cut, the T1 re-pin. NEXT (this session):
+the self emit cut's port map — self's trampoline law already
+skips the box for top-level fns, so the dispatch rides the
+EXISTING fn-value machinery (VT stores = FnRef pairs, CallFn
+with [obj, args], box 0) with zero ABI change; the walker is a
+registry entry stamped via WalkStampReg; the two refusal seats
+to retire live at lowstmt's let seam and the assignment store.
+
+
 
 Opened on the working tree's uncommitted arc (the seats + the
 bench flip + Map.put's local vals handle) and the review closed

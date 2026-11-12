@@ -94,8 +94,12 @@ typedef struct {
     long exit_code;      // // exit: (default 0)
     u64 fuel;            // // fuel: the file's declared per-case
     bool fuel_set;       // instruction budget (§12; block cases
-                         // inherit it through the fuel-only
+                         // inherit it through the budget
                          // pre-scan — never parse_headers)
+    long wall_s;         // // cap: the file's declared per-case
+    bool wall_set;       // wall-clock seconds (§12; block cases
+                         // inherit it the same way; 0 = the
+                         // CASE_CAP_S default)
     char *bad;           // malformed header pin (B2): fail visibly
     bool concurrent;     // // concurrent: true (§12: out/err pins
     bool conc_wasi;    // // concurrent: wasi — the run rides
@@ -293,6 +297,32 @@ bad:;
     return msg;
 }
 
+// the // cap: pin law (§12, 2026-11-13): the wall-clock twin of
+// pin_fuel — plain decimal seconds, 1..86400 (a day; nothing the
+// gate runs comes near, so a bigger number is a typo). No
+// environment knob exists BY LAW (spec §12: a wall cap is a
+// promise about the slowest honest case, not an operator's
+// ambient). Zero refuses, the B2 shape.
+static char *pin_cap(const char *body, usize blen, long *out) {
+    if (blen == 0) goto bad;
+    u64 v = 0;
+    for (usize i = 0; i < blen; i++) {
+        if (body[i] < '0' || body[i] > '9') goto bad;
+        u64 d = (u64)(body[i] - '0');
+        if (v > (UINT64_MAX - d) / 10) goto bad;
+        v = v * 10 + d;
+    }
+    if (v == 0 || v > 86400) goto bad;
+    *out = (long)v;
+    return NULL;
+bad:;
+    char *msg = malloc(21 + blen + 30);
+    snprintf(msg, 21 + blen + 30,
+             "malformed // cap: '%.*s' — want digits, 1..86400",
+             (int)blen, body);
+    return msg;
+}
+
 static void parse_headers(const char *src, TCase *tc) {
     const char *p = src;
     while (*p) {
@@ -314,6 +344,7 @@ static void parse_headers(const char *src, TCase *tc) {
             { "// concurrent:", 'c' },
             { "// probe:",      'p' },
             { "// fuel:",       'F' },
+            { "// cap:",        'W' },
         };
         for (usize t = 0;
              t < (usize)(sizeof tags / sizeof tags[0]) && !body; t++) {
@@ -383,6 +414,18 @@ static void parse_headers(const char *src, TCase *tc) {
                         tc->fuel = v;
                         tc->fuel_set = true;
                     }
+                } else if (tags[t].which == 'W') {
+                    // the cap law (§12, 2026-11-13): the file's
+                    // declared per-case wall seconds, pin_cap the
+                    // B2 refusal shape; the last valid pin wins
+                    long v = 0;
+                    char *pin = pin_cap(body, blen, &v);
+                    if (pin) {
+                        if (!tc->bad) tc->bad = pin;
+                    } else {
+                        tc->wall_s = v;
+                        tc->wall_set = true;
+                    }
                 }
                 // 'o' / 'r' / 'f' handled below (need the line kept)
                 if (tags[t].which == 'o') {
@@ -435,37 +478,51 @@ static bool has_test_blocks(const char *src) {
     return false;
 }
 
-// The block files' FUEL-ONLY header pre-scan (2026-11-04, §12):
-// block cases never run parse_headers — their pins are the block
-// bodies — yet the file-level `// fuel:` budget must reach them
-// (the battery files are block files). Exactly one header is
-// wired through, and nothing else: giving block cases more
-// headers would change what existing battery files mean. The
-// malformed refusal lands in *bad and fails every block case
-// visibly (run_case_child's block arm), the B2 law's shape.
-static void scan_fuel_headers(const char *src, u64 *fuel, bool *set,
-                              char **bad) {
+// The block files' BUDGET header pre-scan (2026-11-04, §12; the
+// wall twin 2026-11-13): block cases never run parse_headers —
+// their pins are the block bodies — yet the file-level `// fuel:`
+// and `// cap:` budgets must reach them (the battery files are
+// block files). Exactly the two budget headers are wired through,
+// and nothing else: giving block cases more headers would change
+// what existing battery files mean. The malformed refusal lands
+// in *bad and fails every block case visibly (run_case_child's
+// block arm), the B2 law's shape.
+static void scan_budget_headers(const char *src, u64 *fuel, bool *set,
+                                long *wall, bool *wall_set, char **bad) {
     const char *p = src;
     while (*p) {
         const char *eol = strchr(p, '\n');
         if (!eol) eol = p + strlen(p);
         usize len = (usize)(eol - p);
-        if (len >= 8 && memcmp(p, "// fuel:", 8) == 0) {
-            const char *body = p + 8;
-            usize blen = len - 8;
+        bool is_fuel = len >= 8 && memcmp(p, "// fuel:", 8) == 0;
+        bool is_cap = len >= 7 && memcmp(p, "// cap:", 7) == 0;
+        if (is_fuel || is_cap) {
+            const char *body = p + (is_fuel ? 8 : 7);
+            usize blen = len - (is_fuel ? 8 : 7);
             if (blen > 0 && body[0] == ' ') {
                 body++;
                 blen--;
             }
             // tolerate a trailing \r (normalized sources are \n)
             while (blen > 0 && body[blen - 1] == '\r') blen--;
-            u64 v = 0;
-            char *pin = pin_fuel(body, blen, &v);
-            if (pin) {
-                if (!*bad) *bad = pin;
+            if (is_fuel) {
+                u64 v = 0;
+                char *pin = pin_fuel(body, blen, &v);
+                if (pin) {
+                    if (!*bad) *bad = pin;
+                } else {
+                    *fuel = v;
+                    *set = true;
+                }
             } else {
-                *fuel = v;
-                *set = true;
+                long v = 0;
+                char *pin = pin_cap(body, blen, &v);
+                if (pin) {
+                    if (!*bad) *bad = pin;
+                } else {
+                    *wall = v;
+                    *wall_set = true;
+                }
             }
         }
         if (!*eol) break;
@@ -498,12 +555,16 @@ static void collect_file(const char *path, TCase **cases, usize *n,
     }
 
     if (has_test_blocks(src)) {
-        // the fuel-only pre-scan (2026-11-04): every block case
-        // in this file inherits the file's declared budget
+        // the budget pre-scan (2026-11-04 fuel; 2026-11-13 the
+        // wall twin): every block case in this file inherits the
+        // file's declared budgets
         u64 file_fuel = 0;
         bool file_fuel_set = false;
+        long file_wall = 0;
+        bool file_wall_set = false;
         char *fuel_bad = NULL;
-        scan_fuel_headers(src, &file_fuel, &file_fuel_set, &fuel_bad);
+        scan_budget_headers(src, &file_fuel, &file_fuel_set,
+                            &file_wall, &file_wall_set, &fuel_bad);
         const char *p = src;
         while ((p = strstr(p, "test \"")) != NULL) {
             bool boundary = p == src || p[-1] == '\n' || p[-1] == ' '
@@ -523,6 +584,8 @@ static void collect_file(const char *path, TCase **cases, usize *n,
             tc.exit_code = 0;
             tc.fuel = file_fuel;
             tc.fuel_set = file_fuel_set;
+            tc.wall_s = file_wall;
+            tc.wall_set = file_wall_set;
             tc.bad = fuel_bad ? strdup(fuel_bad) : NULL;
             tc.test_name = dupn(nm, tl);
             tc.name = malloc(7 + strlen(path) + 1 + tl + 2);
@@ -997,7 +1060,14 @@ static int run_case_forked(TCase *tc, char *why, usize cap) {
     }
     close(pfd[1]);
 
-    double deadline = now_s() + CASE_CAP_S;
+    // the effective wall cap (§12, 2026-11-13): the file's
+    // declared `// cap:` seconds replace the harness default —
+    // the same total-precedence law as case_fuel, minus the
+    // knob (a wall cap is a promise about the slowest honest
+    // case, not an operator's ambient)
+    double cap_s = tc->wall_set ? (double)tc->wall_s
+                                : (double)CASE_CAP_S;
+    double deadline = now_s() + cap_s;
     int st = 0;
     bool timed_out = false;
     for (;;) {
@@ -1018,7 +1088,7 @@ static int run_case_forked(TCase *tc, char *why, usize cap) {
     close(pfd[0]);
     line[got > 0 ? got : 0] = 0;
     if (timed_out) {
-        snprintf(why, cap, "time cap exceeded (%ds)", CASE_CAP_S);
+        snprintf(why, cap, "time cap exceeded (%.0fs)", cap_s);
         return 1;
     }
     if (WIFSIGNALED(st)) {

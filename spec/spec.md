@@ -742,3 +742,19 @@ a self-hosted row whose interpreted build crossed the 2^31
 default — green under the gate's ambient 2^36, red standalone —
 now declares `// fuel: 68719476736` beside its rows and holds on
 both roads.
+
+**`// cap: <seconds>`** (2026-11-13, the std.text battery twin)
+declares the file's own per-case **wall-clock** seconds: plain
+decimal digits, `1..86400`; anything else — a typo, a sign, a
+zero, a number past a day — refuses by name (the B2 pin law),
+file case and block file alike (block cases take the budget
+pre-scan beside `// fuel:`). The declared pin replaces the
+harness's 45-second default when set; there is deliberately **no
+environment knob** — `RHO_FUEL` exists because fuel is
+deterministic and a machine's ambient budget is an operator's
+fact, but a wall cap is a *promise about the slowest honest case*,
+and a knob would let an ambient silently excuse a row the file
+promised to bound. A declared cap must mean its number: the
+founding case is the floor battery's std.text row, whose
+self-hosted build of the whole std.text surface runs ~80s wall —
+over the 45s default, under the file's declared `// cap: 200`.

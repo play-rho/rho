@@ -699,6 +699,78 @@ static void fuel_header_sets_block_budget(void) {
          "expected the knob to win over the pin: %s", out2);
 }
 
+// 2026-11-13 (§12): `// cap:` declares the file's own per-case
+// wall seconds. B2: a malformed pin refuses VISIBLY — file case
+// and block file alike (block cases take the budget pre-scan
+// beside // fuel:, never parse_headers).
+static void cap_header_malformed_refuses(void) {
+    const char *d = fixture("cap_typo_test.rho",
+        "// cap: 1O1\n"
+        "fn main() -> i32 { return 0; }\n");
+    char out[256];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "malformed // cap: '1O1'") != NULL,
+         "expected the malformed refusal: %s", out);
+
+    // the block files' budget pre-scan refuses the same way: every
+    // block case fails on the bad pin, never runs
+    const char *d2 = fixture("cap_typo_block.rho",
+        "// cap: plenty\n"
+        "test \"t\" { let y = 2; }\n");
+    char out2[256];
+    code = run_test(d2, NULL, out2, sizeof out2);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out2, "FAIL block:") != NULL
+         && strstr(out2, "malformed // cap: 'plenty'") != NULL,
+         "expected the pre-scan refusal: %s", out2);
+
+    // the day bound is part of the law: a number past 86400 is a
+    // typo, not a promise
+    const char *d3 = fixture("cap_day_bound_test.rho",
+        "// cap: 90000\n"
+        "fn main() -> i32 { return 0; }\n");
+    char out3[256];
+    code = run_test(d3, NULL, out3, sizeof out3);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out3, "malformed // cap: '90000'") != NULL,
+         "expected the day-bound refusal: %s", out3);
+}
+
+// 2026-11-13 (§12): the declared wall cap MEANS its number —
+// `// cap: 1` under a huge declared fuel budget kills a spin on
+// the WALL verdict (the fuel budget would run for minutes, so
+// the 1s cap is the only armed clock), and a generous cap never
+// breaks an honest fast case green.
+static void cap_header_means_its_number(void) {
+    const char *d = fixture("capone.rho",
+        "// fuel: 68719476736\n"
+        "// cap: 1\n"
+        "test \"spins\" {\n"
+        "    let mut i = 0;\n"
+        "    while true { i = i + 1; }\n"
+        "}\n");
+    char out[512];
+    int code = run_test(d, NULL, out, sizeof out);
+    t_eq_i64(code, 1);
+    t_ok(strstr(out, "FAIL block:") != NULL
+         && strstr(out, "time cap exceeded (1s)") != NULL,
+         "expected the declared-wall verdict: %s", out);
+
+    // a generous declared cap leaves an honest case green: the pin
+    // widens the guard, it never replaces the verdict
+    const char *d2 = fixture("capwide.rho",
+        "// cap: 60\n"
+        "test \"tiny\" {\n"
+        "    let x = 1;\n"
+        "}\n");
+    char out2[256];
+    code = run_test(d2, NULL, out2, sizeof out2);
+    t_eq_i64(code, 0);
+    t_ok(strstr(out2, "1/1 passed") != NULL,
+         "expected the wide cap to stay green: %s", out2);
+}
+
 static void set_flag_refused_under_test(void) {
     // --set is not a test flag: the headers own the parameters
     static char dir[64], full[320];
@@ -958,6 +1030,8 @@ static Test tests[] = {
     { "spin fails on fuel", spin_fails_on_fuel },
     { "fuel header malformed refuses (B2)", fuel_header_malformed_refuses },
     { "fuel header sets the block budget", fuel_header_sets_block_budget },
+    { "cap header malformed refuses (B2)", cap_header_malformed_refuses },
+    { "cap header means its number", cap_header_means_its_number },
     { "--set refused under test", set_flag_refused_under_test },
     { "blocks not run under run", blocks_not_run_under_run },
     { "main and blocks coexist", main_and_blocks_coexist },

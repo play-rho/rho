@@ -58,12 +58,15 @@ tests/diag/f32_underflow_test.rho
 # buffers diverge cross-road by the pre-existing 48-byte emitter
 # difference — those two pin their bumps road-locally: boot in the
 # fixtures, self in the battery rows)
-tests/lang/weak_during_drop_test.rho
-tests/lang/weak_pin_test.rho
 tests/lang/weak_overwrite_test.rho
 tests/lang/weak_generic_push_test.rho
 tests/lang/generic_literal_identity_test.rho
-tests/std/weak_accessor_test.rho
+# session 153 (the kernel classing fix): weak_during_drop,
+# weak_pin and weak_accessor left the floor — the fixed free-list
+# classes shifted the roads' startup residue differently and their
+# bumps split cross-road (65712/65840, 65712/65840, 65920/66176);
+# their self pins ride the battery rows, the boot pins the
+# fixtures, per the cycle pair's own precedent
 tests/modsys/whomod_test.rho
 tests/lang/generic_identity_edges_test.rho
 tests/std/weakvec_test.rho
@@ -84,9 +87,14 @@ tests/std/io_fdhygiene_test.rho
 # for the doubly-interpreted run: the window-crossing law is the
 # pin, 4400 bytes past the 4096 window)
 tests/std/io_buffered_test.rho
-# F1 (0.4.0): std.text rides the re-host floor — the span law's
-# rows and the heap-bump pin agree cross-road
-tests/std/text_test.rho
+# F1 (0.4.0): std.text rode the re-host floor with a cross-road
+# bump pin; session 153's classing fix split the roads (boot
+# 80352, self 87072 — the split-builder loops recycle differently
+# through the fixed classes) and the row left the floor: the boot
+# pin stays in the fixture, and the self twin rides the battery
+# floor rows (stdout family + the self bump — typarity's sweep
+# excludes tests/std/* by its own law, so the battery row IS the
+# self-side witness)
 # B2 (0.4.0): the prelude method group rides the re-host floor
 tests/lang/prelude_methods_test.rho
 # the f64 root: f64_sqrt lowers to wasm's f64.sqrt (0x9F) on both
