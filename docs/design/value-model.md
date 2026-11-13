@@ -172,3 +172,23 @@ snapshot row is the only recommended in-window semantic change; if the
 owner rejects it, the hole must instead be closed by refusal or the
 current contract documented as unsafe-by-design — leaving it as-is is
 not an option the charter's API bar permits.
+
+### Row 10's migration audit — EXECUTED (2026-11-14, session 159)
+
+The snapshot row's blast radius, measured over every tracked rho
+source: **product code carries ZERO struct-key Maps** — std's own
+Maps are all `string`- or scalar-keyed (the `K`/`T` rows are the
+generic implementation itself and `Set`'s inner map); the compiler
+tree's one concrete Map is `Map[i32, i32]` (passes.rho's seat).
+The migration surface is therefore: `tests/lang/
+vm_map_key_hole_test.rho` (the hole's own pin — the snapshot flips
+its documented outcome, and the fixture moves in the accepting
+commit by this RFC's law) and the hash-engine fixtures
+`tests/ir/native65/66/67` (struct-key maps whose inserts gain the
+clone; lookup semantics are unchanged — content hashing answers
+either way, only the stored alias stops being mutable). Row 9's
+cost for the accepting commit: one clone per struct-key insert,
+the pinned mint class (48 B + the copy per live key,
+`vm_alloc_mint`'s own numbers) — string and scalar keys pay
+nothing. The decision bundle is evidence-complete; the owner's
+ACCEPT/REJECT/RETAIN is the only open input.
