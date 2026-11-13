@@ -584,9 +584,16 @@ for t in $(sed -e 's/#.*$//' tests/self/floor.txt \
     # row itself is green; the blanket 90 cap starved it, a latent
     # leg red since F2 joined the row to the manifest, the full
     # gate not having flown between). Every other row keeps the
-    # tight cap
+    # tight cap. The dyn death container (D1's session-154 row)
+    # is the same family: 1000 rounds of 8-pair containers through
+    # the doubly-interpreted road walk ~250s wall (measured
+    # standalone green; the 90 cap killed it at the first full
+    # gate flight — rc=142, the io_buffered law's own shape)
     t_cap=90
-    case "$t" in *io_buffered_test.rho) t_cap=240;; esac
+    case "$t" in
+        *io_buffered_test.rho) t_cap=240;;
+        *dyn_container_death_test.rho) t_cap=480;;
+    esac
     out=$(cap "$t_cap" ./build/rho-self test "$t" 2>&1)
     rc=$?
     if [ "$rc" -ne 0 ]; then
@@ -1010,8 +1017,8 @@ for f in $(find docs spec -name "*.md" 2>/dev/null); do
       docs/roadmap/*|docs/status-log*) [ "$n" -le 1400 ] || { echo "OVERSIZE(soft): $f $n"; bad=1; } ;;
     esac
 done
-# 1b) the SOURCE size law (TODO.md's working protocol): no source
-#     file over 2,000 lines — the cap that A8's own review found
+# 1b) the SOURCE size law (the TODO.md working protocol): no source
+#     file over 2,000 lines — the cap that the A8 review found
 #     unguarded (four files had sailed past; the gate watched
 #     docs/spec alone). The generated prelude seat and the two
 #     deliberate stress fixtures are the named exclusions

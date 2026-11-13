@@ -777,7 +777,19 @@ static u32 emit_fn(Em *em, Node *fn) {
             scope_track(em, pl[i], pslot,
                         ty_is_rc(em, pt) || ty_is_buf(pt));
         }
-        pslot += slots_of_ty(em, pt);
+        // THE PARAM-LANE LAW (the for_over_container validate find,
+        // session 154): the slot layout counts the param's LANES,
+        // never slots_of_ty — a UNIT-typed param (HashSet's inner
+        // Map[T, Unit] marker) rides NO lane in the signature (B3)
+        // and must ride none in the layout either; slots_of_ty's
+        // 1-shifted every later slot index past the signature's
+        // space — an invalid module (local index out of range by
+        // exactly one) the lenient interpreter ran green. The
+        // closure walk already counted lanes; the type walk above
+        // always did
+        u32 pln;
+        (void)lanes_of_ty(em, pt, &pln);
+        pslot += pln;
     }
     em->nlocals_alloc = pslot;
 

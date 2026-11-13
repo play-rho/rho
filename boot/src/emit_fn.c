@@ -229,6 +229,25 @@ u32 emit_closure_slot(Em *em, Node *closure) {
 // the box's +1 for the call's duration) and the body never emits as
 // an ordinary function
 void emit_closure_fn(Em *em, Node *closure) {
+    // THE NESTED-MINT LAW (the for_over_container validate find,
+    // session 154): a closure fn mints MID-EMISSION — at its
+    // literal site inside the enclosing fn — and the em is that
+    // fn's LIVE CURSOR. Every field this mint resets is saved and
+    // restored around the body: without the restore, the mint's
+    // em->locals = NULL dropped the enclosing fn's list mid-fn,
+    // the fn's later slots pushed onto the CLOSURE's short list,
+    // and its finalize shipped a locals list shorter than the
+    // indices its own code had already handed out — an invalid
+    // module the lenient interpreter ran green (the HashSet
+    // [string] witness: Map.put's closure mint, local 64 of 64)
+    WInstr *save_code = em->code;
+    ValType *save_locals = em->locals;
+    u32 save_nlocals = em->nlocals_alloc;
+    u32 save_nframes = em->nframes;
+    usize save_nscopes = em->nscopes;
+    usize save_nfs = em->nfs;
+    Map *save_slots = em->slots;
+
     WFunc wf;
     memset(&wf, 0, sizeof wf);
     wf.typeidx = closure_sig_type(em, closure);
@@ -275,6 +294,15 @@ void emit_closure_fn(Em *em, Node *closure) {
     em->m->funcs[wf.idx - ALEN(em->m->imports)].locals = em->locals;
     map_put(em->closure_fnidx, ptr_key(closure),
             (void *)(uintptr_t)(wf.idx + 1));
+
+    // the enclosing fn's cursor resumes exactly where it stood
+    em->code = save_code;
+    em->locals = save_locals;
+    em->nlocals_alloc = save_nlocals;
+    em->nframes = save_nframes;
+    em->nscopes = save_nscopes;
+    em->nfs = save_nfs;
+    em->slots = save_slots;
 }
 
 // ---- closure values --------------------------------------------------------------------
