@@ -518,7 +518,7 @@ hold.
 
 ## Wave D — the register's own tail (items 4 closes here; item 3's execution is in flight and lands under its own slices)
 
-- [ ] **D1 (0.4.0) — `dyn Trait` + THE NAMED-ARGUMENT SEAT**:
+- [x] **D1 (0.4.0) — `dyn Trait` + THE NAMED-ARGUMENT SEAT**:
       `dyn Iterator`, `dyn Iterator[Item = i32]` — named type
       arguments exist ONLY inside the dyn bracket (§9.1's own
       law); object-safety rules lawed docs-first with the T1
@@ -527,6 +527,23 @@ hold.
       constraint table). Acceptance: a heterogeneous-container
       fixture; the T1 white-box row re-pinned with the dyn lane;
       both compilers. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      [CLOSED WHOLE 2026-11-13 (session 156): every seat the
+      flight records name is landed — the docs (§32 whole),
+      the front half (the dyn laws before the cut), the
+      coercion slice + the local-row seam, the third flight's
+      emit cut whole on boot (materialize/dispatch/death law/
+      rebind/assignment coercion/container + aggregate lanes/
+      enum payload), the shared-walker simplification, and the
+      self road's own emit cut (lowdyn) + T1 re-pin. The
+      close-out re-verified the acceptance fresh on BOTH roads:
+      the six dyn fixtures (dyn_dispatch, dyn_assign,
+      dyn_pair_death, dyn_container, dyn_container_death,
+      dyn_tuple) green through boot AND rho-self (the selfcli
+      legs under RHO_FUEL, the fuel law's own accommodation);
+      the named-argument bracket dyn It[Item = i32] RUNS on
+      both roads; a named argument OUTSIDE the dyn bracket
+      refuses by the §9.1 law. The native roads keep their
+      named refusal — E2's seat, not an open row here.]
       [THE EMIT CUT'S DESIGN NOTE (registered 2026-11-12, REVISED
       the same day after the F4a lesson — THE LOWER SEAT, not the
       check): the live-tree law (check-cache.md §3) makes a
