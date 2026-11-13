@@ -127,6 +127,36 @@ hold.
       std-package list caught up (regex, native); spec §10's
       mission sentence rode the registration (4f90623). The
       gate leg itself wires in with F5, per the row's own text.
+- [x] **W.0.4.0g (0.4.0) — THE COMPATIBILITY CLOSE**: 0.4.0 is the
+      FINAL planned source-breaking language window. After its tag,
+      valid source and its behavior, existing std signatures/failure
+      channels, published C/Wasm interfaces, package resolution, and
+      CLI defaults grow compatibly; no routine later breaking cleanup
+      window exists. New methods, impls, overloads, prelude names, and
+      contextual keywords require a resolution audit — "additive" is
+      not self-proving. The narrow defect carve-out covers only an
+      outcome that was never legal, never an aesthetic redesign.
+      REGISTERED (docs-only, 2026-11-13): [`docs/evolution.md`](../evolution.md)
+      carries the compatibility surface, docs-first integration path,
+      and release-blocker rule; spec §10, README, TODO, and the
+      production plan point to it. No implementation behavior changes.
+- [ ] **W.0.4.0h (0.4.0, RELEASE-BLOCKING DECISION) — THE VALUE/VIEW
+      COMPATIBILITY AUDIT**: struct reference/value semantics, slice
+      and string copies/views, `mut`, Eq/Hash and mutable Map keys,
+      public error signatures, panic/Drop/main, extern grammar, and
+      name resolution each receive an explicit ACCEPT / REJECT /
+      RETAIN decision BEFORE G6. The open RFC is
+      [`docs/design/value-model.md`](../design/value-model.md); it is
+      not law and does not authorize a COW/value-semantics rewrite.
+      Acceptance: every compatibility-sensitive row is decided with
+      executable examples; any changed valid program is registered in
+      this window; any retained behavior has a documented additive
+      path for future capabilities; the whole tracked rho corpus is
+      audited. Every accepted semantic change grows its implementation,
+      conformance, migration, and public-documentation rows in the owning
+      wave, all blocking G6; a decision alone never marks the change
+      shipped. After the tag, no row may be reopened as an ordinary
+      incompatible language update.
 
 ## Wave A — the front-end window (one boot+self window, ONE canary re-pin, one parity sweep; every row docs-first, then both compilers)
 
@@ -795,15 +825,26 @@ hold.
       white-box row re-pins at emit). The compiler slices — boot
       parse/check/emit then self, the heterogeneous fixture, the
       parity legs — follow under this row.]
-- [ ] **D2 (0.4.0) — `#[repr(C)]` + THE NATIVE C LANE**: §31's
+- [ ] **D2 (0.4.0, RELEASE-BLOCKING) — `#[repr(C)]` + THE NATIVE C LANE**: §31's
       execution is in flight under its own slices (the attribute
       grammar, the field law, the FFI lanes) and lands with its
       own witnesses; what this row ADDS is the lane W.ffi-native
-      owns — dlopen/dlsym/dlclose seats, `extern "C"`, the
-      varargs tail — with that row's acceptance unchanged: a
-      fixture calls libsystem's strlen AND a C-compiled helper
+      owns — dlopen/dlsym/dlclose seats, `extern "C"`, and the
+      varargs tail. The original acceptance STARTS with a fixture
+      calling libsystem's strlen AND a C-compiled helper
       dylib on the mac and linux rows; every unmappable C type
-      refuses BY NAME. Witnesses: both compilers whole; the parity legs (10/11/13) byte-compare the new forms' tokens, AST, and types.
+      refuses BY NAME. THE COMPLETE CONTRACT adds stable C-symbol
+      exports, static/dynamic linking, callbacks/reentrancy, ownership
+      and allocator pairing, runtime init/shutdown, generated headers/
+      bindings, package/link metadata, and the no-panic-across-C law.
+      Existing extern/`--export` behavior stays compatible; new grammar
+      registers before the syntax close. Acceptance grows to a real
+      SQLite-or-zlib consumer, a rho dynamic library consumed by C AND
+      one of Rust/Go, callback/buffer/sanitizer rows, and the
+      cross-target compatibility matrix. D2a–D2f and the vertical
+      proofs live in [`docs/design/interoperability.md`](../design/interoperability.md).
+      Witnesses: both compilers whole; parity legs 10/11/13 compare
+      every new language form's tokens, AST, and types.
 
 ## Wave E — the native close (boot untouched by design; the wasm road is the oracle)
 
@@ -1205,9 +1246,16 @@ hold.
 
 ## The no-partial-landing law (this register's own close)
 
-A row lands whole or moves whole to the 0.5 file — a half-landed
-row is the dangling thread this register exists to cut. The
-release gate's tail-zero checklist: the conformance map holds no
+A row lands whole. A DEFERRABLE row may move whole to the 0.5 file
+only after its owner proves that every workload advertised by 0.4.0
+still has a complete path. A RELEASE-BLOCKING row — W.0.4.0h's
+compatibility decisions and D2's native C lane included — cannot move
+while the mission stays unchanged: the release waits or the public
+claim narrows in the same commit. A half-landed row remains the
+dangling thread this register exists to cut. The classification and
+integration law lives in [`docs/evolution.md`](../evolution.md).
+
+The release gate's tail-zero checklist: the conformance map holds no
 empty row; typarity and the port map are green or every skip
 carries its reason; fmt and dump answer for EVERY new construct
 (both printers byte-identical); every prelude edit rode
@@ -1216,15 +1264,17 @@ commit; the tree greps to ONE Map shape and ONE Iterator shape;
 native91 is the recast green pin; the main protocol's three
 shapes are pinned with the u8 hole's diag row; the CLI goldens
 hold; README, RELEASE, and development.md agree with the tag;
-and §9's `registered` rows are all `owned` or re-pointed at
-0.5.
+W.0.4.0h has an explicit decision for every compatibility-sensitive
+row and every accepted change's implementation/migration rows are whole;
+D2a–D2f are whole; and §9's `registered` rows are all `owned`
+or re-pointed at 0.5 under the deferrability rule above.
 
 ## The wasm-line acceptance table
 
 | dimension | holds when |
 | --- | --- |
 | runtimes | wasmtime and node run the WASI face out of the box; one browser demo rides the vite plugin (a WASI shim or the `--export` pure-function face) |
-| host interop | the two-segment extern and `--export` carry official JS-host examples |
+| host interop | the two-segment extern and `--export` keep their official JS-host examples; any later WIT/component lane follows `docs/design/interoperability.md` additively, with generated bindings and no redefinition of the existing faces |
 | capability | the threads profile, v128, host FFI, buffered io, and the std.text/json/collections surface are complete for application work |
 | size and time | the hello-wasm size is pinned, G1's bars hold, and the bench table is published (G1) |
 | toolchain | one `rho` entry: build/run/check/fmt/test/pkg/lsp green; LSP references/rename; `fmt -w` |
@@ -1235,6 +1285,7 @@ and §9's `registered` rows are all `owned` or re-pointed at
 | --- | --- |
 | platforms | mac-arm64 Mach-O and linux arm64/amd64 static ELF from the release cut, codesign and `nm` clean |
 | capability | args/environ, fs (read/write/readdir/metadata/rename/remove/seek/tell), time.now, rand-os, the wasi stat seats, threads, Mutex/RwLock/Channel |
+| C interoperability | D2a–D2f hold: import AND export, callbacks, linking, ownership, generated bindings, and real C/Rust-or-Go consumers; no panic crosses the ABI |
 | evidence | native91 GREEN whole (E3); the differential native leg byte-compares stdout + exit on all four roads |
 | proof of life | one real CLI tool in `examples/` built and shipped (G5) |
 

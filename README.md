@@ -24,11 +24,19 @@ std-library components (the breaking register follows as 0.4.0).
 
 **The mission line** (the 0.4.0 window's own law): rho 0.4.0 is
 **production-usable** — a first-line **wasm** language (plugins,
-edge compute, serverless, browser components) whose **native**
-binaries serve CLI and systems tools. The window's wasm-line and
-native-line acceptance tables
+edge compute, serverless, browser components) whose **native** line
+serves CLI and systems tools AND libraries with a stable C ABI. The
+product bet is not "Rust with different spelling": it is a small but
+complete, low-ceremony language that is easy to build, embed, and
+reason about. [The product charter](docs/product-charter.md) records
+the user-facing comparison and supported product shapes.
+
+The window's wasm-line and native-line acceptance tables
 ([docs/roadmap/phase-w-0-4-register.md](docs/roadmap/phase-w-0-4-register.md))
-are the release gate's last legs.
+are the release gate's last legs. **0.4.0 is the final planned
+source-breaking language window**; later growth follows the
+[compatible-evolution contract](docs/evolution.md), with release
+blockers distinguished from capabilities that can safely arrive later.
 
 **The bench line, measured and said out loud (G1)** — same-task
 benches (n-body, a json round-trip, a hash walk, a text-parse

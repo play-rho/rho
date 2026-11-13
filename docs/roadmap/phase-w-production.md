@@ -881,7 +881,8 @@ TODO items (in rough value order, none scheduled yet):
   refuses on self as boot does; canaries byte-identical (the
   stamp moves no emission in a non-shadowed tree — resolution
   picks the same decl the import/closure ladder picked).
-- [ ] **W.ffi-native (0.4.0, rides W.register's #[repr(C)]) — THE
+- [ ] **W.ffi-native (0.4.0, RELEASE-BLOCKING; rides W.register's
+  #[repr(C)]) — THE
   NATIVE C-ABI LANE**: W.R10 landed the wasm road's host FFI; the
   native road has none. Rides `#[repr(C)]` (already ordered in
   the W.register row): C-layout aggregates by value across the
@@ -891,8 +892,22 @@ TODO items (in rough value order, none scheduled yet):
   whitelist's capability/thread interlock (the wasm lane's own
   law mirrored). Acceptance: a fixture calls libsystem's strlen
   AND a C-compiled helper dylib on both the mac and linux rows;
-  every unmappable C type refuses BY NAME (the zero-UB promise
-  holds at the boundary); refusal texts pinned both roads.
+  every unmappable C type refuses BY NAME; refusal texts pinned both
+  roads. THE COMPLETE CONTRACT adds stable C-symbol exports,
+  static/dynamic linking, callbacks and reentrancy, ownership and
+  allocator pairing, runtime initialization/shutdown, generated C
+  headers/bindings, package/link metadata, and the explicit rule that
+  no panic crosses C. Existing extern and `--export` behavior stays
+  compatible; any new grammar registers before the 0.4.0 syntax close.
+  The acceptance grows to a real SQLite-or-zlib consumer, a rho
+  dynamic library consumed by C AND one of Rust/Go, callback/buffer
+  ownership, sanitizer, package-lock, and cross-target rows. Safe
+  rho's zero-UB promise stops at arbitrary external C behavior.
+  D2a–D2f and the vertical proofs live in
+  [`../design/interoperability.md`](../design/interoperability.md).
+  This row cannot move to 0.5 while the release mission still includes
+  native production use; an unfinished row delays or narrows that
+  claim under `docs/evolution.md`.
 - [ ] **W.ulc (0.4.x) — USER-LEVEL CONCURRENCY, PROFILE-FIRST**:
   the landed threads (0.2.3h) are OS threads; user-level
   scheduling is a different animal and gets threads' own

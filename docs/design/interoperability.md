@@ -1,0 +1,127 @@
+# Interoperability — native C ABI, WASI, and Wasm components
+
+**Status**: integration RFC for D2 / W.ffi-native. Native C ABI is a 0.4.0
+release blocker; the detailed rules below become normative only when the
+corresponding spec and acceptance rows land. Existing extern behavior does
+not change by implication.
+
+## Three boundaries, three contracts
+
+| Boundary | Purpose | Compatibility rule |
+| --- | --- | --- |
+| Native C ABI | Native libraries, operating systems, callbacks, and embedding rho in existing processes | Published C layouts, symbols, signatures, and ownership are stable after 0.4.0 |
+| WASI | Standardized system/host capabilities for Wasm | Existing preview1 imports remain supported; newer interfaces are additive |
+| Wasm Component Model / WIT | High-level component types, resources, and generated host/guest bindings | Existing WASI and pure-export faces keep working; components add a new target surface |
+
+A high-level component interface must not silently redefine the meaning
+of the existing two-segment extern. Native C, WASI, and WIT may share
+generated declarations, but each owns an explicit target mapping.
+
+## Native C ABI release floor
+
+### Data and layout
+
+- fixed-width C scalar and pointer-sized types;
+- nullable versus non-null pointers;
+- `#[repr(C)]` layout, alignment, padding, and target endianness;
+- C enums and fixed-size rows;
+- explicit C-string and buffer representation, including length;
+- function pointers and callback signatures;
+- named refusal for every unsupported C shape.
+
+A rho string is not implicitly a NUL-terminated C string. A pointer does
+not implicitly carry a length. C ownership and lifetime are unsafe
+boundary contracts until a safe wrapper establishes them.
+
+### Calls and symbols
+
+- `extern "C"` imports;
+- stable C-symbol exports from rho;
+- static and dynamic linking;
+- callbacks, including reentrancy rules;
+- C variadic calls where required by supported platform APIs;
+- calling-convention and symbol-visibility rules per target;
+- dlopen/dlsym/dlclose where the platform provides dynamic loading;
+- no panic, unwinding, or rho exception crossing the C boundary.
+
+The existing `--export` behavior remains compatible. New export/header
+flags are additive and leave flag-free builds unchanged. Any new source
+grammar is registered in `spec/syntax.md` §9 before implementation.
+
+### Linking and packages
+
+The package/build model records headers, library search paths, objects,
+static/dynamic libraries, linker flags, pkg-config data, and cross-sysroot
+inputs. External C toolchains and libraries are declared inputs to the
+reproducible-build contract. Lockfiles carry the versions and checksums
+needed to reconstruct a hermetic build where the target supports one.
+
+Binding generation is the default path for nontrivial libraries. Handwritten
+bindings remain possible, but layout and signature tests compare them with
+a C compiler rather than trusting duplicated constants.
+
+### Runtime and ownership
+
+Every public wrapper documents:
+
+- who allocates and who releases;
+- which allocator pair must be used;
+- whether C may retain a pointer after the call;
+- callback lifetime and reentrancy;
+- thread transfer and synchronization;
+- runtime initialization and shutdown for exported libraries;
+- memory/fuel limits imposed by an embedding host.
+
+Safe rho's zero-UB promise stops at arbitrary external C behavior. The
+safe wrapper is responsible for validating the boundary; a defect in
+external C is never reclassified as a safe-rho guarantee.
+
+## Required vertical proofs
+
+1. Call libsystem's `strlen` and a project-built C helper on mac and linux.
+2. Call a real library such as SQLite or zlib, including error and buffer
+   ownership paths.
+3. Export a rho dynamic library and call it from a C compiler-produced
+   executable.
+4. Call the same exported ABI from Rust or Go through its ordinary C
+   interoperability path.
+5. Exercise a C callback into rho, including reentrancy and panic refusal.
+6. Cross-check C layout and callbacks with sanitizers where the host
+   supports them, on every claimed target tier.
+7. Generate a C header/bindings and prove that existing builds remain
+   byte-reproducible under the same declared inputs.
+
+## Implementation slices
+
+D2 owns the registration; each slice lands with both compilers' required
+language parity and the native targets named by its acceptance:
+
+- **D2a** — C types, `repr(C)` completion, layout witnesses, and refusals;
+- **D2b** — imports, symbol resolution, static/dynamic linking, and the
+  initial `strlen`/C-helper fixtures;
+- **D2c** — rho exports, runtime initialization, generated headers, and a
+  C consumer;
+- **D2d** — callbacks, variadics, dynamic loading, ownership, and panic
+  boundaries;
+- **D2e** — package/link metadata, binding generation, cross compilation,
+  and dependency locking;
+- **D2f** — the real-library vertical proof, sanitizers, release
+  documentation, and the compatibility matrix.
+
+No slice claims the whole C lane until all six hold. D2 is
+release-blocking under `docs/evolution.md`; an unfinished slice delays or
+narrows the release claim rather than silently moving native interop to a
+later version.
+
+## Wasm component integration
+
+The component lane needs generated bindings for strings, arrays/records,
+variants, options/results, resources, and errors. Host imports declare
+capabilities; filesystem, network, clock, and randomness are not ambient
+merely because a host could provide them.
+
+Component support is additive to the existing WASI and pure-export faces.
+A browser or server host should not need to stub unrelated WASI imports
+for a pure component. The release example must use generated host/guest
+bindings and define instance state, panic translation, memory limits, and
+cancellation behavior.

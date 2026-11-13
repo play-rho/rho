@@ -625,6 +625,18 @@ change that grows the grammar without touching the table is a
 defect. The register's never-list is law: the doors it names do
 not open in a later window.
 
+**The compatibility close (W.0.4.0g, registered 2026-11-13).** 0.4.0
+is the final planned source-breaking language window. After its tag,
+valid source, its observable behavior, existing standard-library
+signatures and failure channels, published C/Wasm interfaces, and
+existing CLI defaults evolve compatibly. There is no routine later
+"breaking cleanup" window. A change that cannot meet that bar does not
+land as an ordinary rho update; the existing narrow defect carve-out
+covers only outcomes that were never legal under the law. The full
+integration procedure, the additive-surface audit, and the decision
+deadline for existing semantics live in
+[`docs/evolution.md`](../docs/evolution.md).
+
 ## 11. Conformance map — every rule → the suite that holds it
 
 Suites live in `tests/` (directories of `.rho` cases with expected

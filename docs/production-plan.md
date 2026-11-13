@@ -1,9 +1,19 @@
 # rho production plan — 0.2.1 and the 0.2.x line
 
-**Status**: approved plan. Target release **0.2.1**; the whole line stays in
-**0.2.x** until the language is genuinely production-usable. **0.3.0 is
-the native backends** (§2.4) and **0.4.0 is the breaking register**
-(§2.5) — both now scheduled, in that order.
+**Status**: the 0.2.x plan below is the historical production baseline.
+The current product direction lives in
+[`product-charter.md`](product-charter.md), and all work after the 0.4.0
+closing window follows [`evolution.md`](evolution.md). **0.4.0 is the
+final planned source-breaking language window**: capabilities whose
+addition would redefine valid source — including value/view/mut/Hash-key
+semantics and existing public error signatures — must be decided before
+its release cut. Native C ABI is release-blocking, not a deferrable
+ecosystem extra.
+
+**Historical scope**: target release **0.2.1**; the line documented below
+stays in **0.2.x**. **0.3.0 is the native backends** (§2.4) and **0.4.0
+is the breaking register** (§2.5) — both shipped or scheduled in that
+order.
 
 **Route (recorded 2026-10-07)**: the line finishes the basic language
 first. **The index/`len` unification to `usize` is the FIRST item of

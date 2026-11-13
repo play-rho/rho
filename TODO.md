@@ -25,7 +25,7 @@ still resolves (`grep -rn '<id>' docs/`).
 | Phase W — the production line | 0.2.1+ | [`docs/roadmap/phase-w-production.md`](docs/roadmap/phase-w-production.md) | **live** (W.register; 0.2.3 closed 2026-10-19) |
 | Phase W.0.2.4 — the inference & preservation ladder | 0.2.x | [`docs/roadmap/phase-w-0-2-4.md`](docs/roadmap/phase-w-0-2-4.md) | done |
 | Phase W.0.2.5 — the pattern-family conformance completion | 0.2.x | [`docs/roadmap/phase-w-0-2-5.md`](docs/roadmap/phase-w-0-2-5.md) | done (landed 2026-10-20) |
-| Phase W.0.4 — the 0.4.0 register: the closing window | 0.4.0 | [`docs/roadmap/phase-w-0-4-register.md`](docs/roadmap/phase-w-0-4-register.md) | **live** (registered 2026-11-10; decision group closed; F1/F2/B2/G3/G4/C1/C2/F3/F4/F5/F6/G1/G2/G5 landed; A/B/D/E + G6 executing) |
+| Phase W.0.4 — the 0.4.0 register: the closing window | 0.4.0 | [`docs/roadmap/phase-w-0-4-register.md`](docs/roadmap/phase-w-0-4-register.md) | **live** (registered 2026-11-10; compatibility/value decisions reopened 2026-11-13; F1/F2/B2/G3/G4/C1/C2/F3/F4/F5/F6/G1/G2/G5 landed; A/B/D/E + G6 executing) |
 | Phase W.0.5 — the portability line: windows | 0.5.0 | [`docs/roadmap/phase-w-0-5-windows.md`](docs/roadmap/phase-w-0-5-windows.md) | registered (2026-10-28) |
 | Phase D — the documentation restructure | — | this file, below | done (D1–D3) |
 | the session log | — | [`docs/status-log.md`](docs/status-log.md) | live file: [`2026-10-24-native-child-first-flight.md`](docs/status-log/2026-10-24-native-child-first-flight.md) |
@@ -137,10 +137,12 @@ the landed slices — lives in the phase file; this is the map onto them.
       the stamp law — writer + both readers, the consumer audit
       closed by measurement, the offset-law rows).
       → the Phase W file
-- [ ] **W.ffi-native (0.4.0)** — the native C-ABI lane riding
-      W.register's `#[repr(C)]`: dlopen seats, `extern "C"`, varargs
-      tail, the capability interlock; the wasm road's W.R10 is not
-      this. → the Phase W file
+- [ ] **W.ffi-native (0.4.0, RELEASE-BLOCKING)** — the native C-ABI
+      lane riding W.register's `#[repr(C)]`: imports AND exports,
+      static/dynamic linking, dlopen seats, callbacks, `extern "C"`,
+      varargs, ownership/runtime rules, binding generation, and the
+      capability interlock; the wasm road's W.R10 is not this.
+      → the Phase W file + [`docs/design/interoperability.md`](docs/design/interoperability.md)
 - [ ] **W.ulc (0.4.x)** — user-level concurrency, profile-first
       (threads' own §4 treatment: stack-switch seats, scheduler shape,
       the RC/fuel interaction table, decided docs-first).
@@ -173,9 +175,13 @@ the landed slices — lives in the phase file; this is the map onto them.
       buffered io, collections, for-over-containers, the CLI
       contract, the LSP seats), **G** the evidence line (the bench
       table, the determinism claim, the published panic catalog, the
-      two-compiler method note, onboarding, the release cut). The
-      no-partial-landing law governs the whole file: a row lands
-      whole or moves whole to 0.5.
+      two-compiler method note, onboarding, the release cut).
+      **W.0.4.0g** makes 0.4.0 the final planned source-breaking
+      window and registers the compatible-evolution contract;
+      **W.0.4.0h** owns the value/view/mut/Hash-key decisions that
+      cannot be changed compatibly later. A row lands whole or moves
+      whole ONLY if it is deferrable; a release-blocking row delays
+      or narrows the release claim instead.
       → [`docs/roadmap/phase-w-0-4-register.md`](docs/roadmap/phase-w-0-4-register.md)
 
 Sequencing of the new register (the user directive: windows last,
@@ -188,7 +194,9 @@ windows**. The 0.4.0 window's own order (registered 2026-11-10,
 session 142): the **W.0.4.0** decisions first (docs-only), then
 **A/B** in one front-end window (one canary re-pin) → **C** one
 migration commit → **D** → **E** → **F** → **G** the release cut;
-the no-partial-landing law moves stragglers whole to 0.5.
+the release-aware no-partial-landing law moves only deferrable
+stragglers whole to 0.5; native C ABI and the compatibility-sensitive
+core decisions cannot move while the release mission stays unchanged.
 
 ## The mission
 
@@ -213,7 +221,10 @@ kernel-mechanism surface, never language law; **0.2.0** is
 self-hosting — the compiler rewritten in rho, in strictly 0.1.0
 rho, compiled by boot to **one wasm module**, with `rho-boot`
 released prebuilt for darwin/aarch64, linux/arm64, and linux/amd64;
-later evolution happens only on the self-hosted compiler.
+later evolution happens only on the self-hosted compiler. **0.4.0 is
+the final planned source-breaking window**; subsequent work follows
+[`docs/evolution.md`](docs/evolution.md), including its narrow defect
+carve-out and its docs-first integration procedure.
 
 The delivery order is fixed:
 
@@ -281,6 +292,10 @@ retired law and **none of it rides `master`**.
 - **File size law**: no source file exceeds 2000 lines. When one
   approaches the limit, split it along a real architectural seam.
 - Commit messages, code comments, and documentation are in English.
+- **Compatible evolution**: every proposal classifies its source,
+  behavior, API, ABI, CLI, and package-resolution impact before spec or
+  code changes. Unresolved designs live under `docs/design/`; accepted
+  designs alone become spec law. See [`docs/evolution.md`](docs/evolution.md).
 - Default branch is `master`.
 - **The roadmap is split** (2026-10-11, row **D1**): a new row lands in
   its phase's own file under `docs/roadmap/`, never here; this file

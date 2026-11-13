@@ -1,0 +1,138 @@
+# Value, view, and mutation model — 0.4.0 decision RFC
+
+**Status**: open RFC registered under W.0.4.0h. This is not current
+language law and authorizes no implementation by itself. Current behavior
+remains `spec/type-system.md` §§9–15. Decisions that change valid programs
+must be resolved before 0.4.0, per [`../evolution.md`](../evolution.md).
+
+## Why this decision cannot drift past the compatibility close
+
+Three current behaviors interact:
+
+- structs are shared non-null references;
+- strings and slices are handles, while range slicing mints an owning copy;
+- `mut` is a shallow view with call-site parameter markers.
+
+The standard library exposes the consequences. Text splitting carries
+absolute spans to avoid materializing copies, and mutable reference values
+can serve as content-hash keys. A legal program can therefore change the
+hash of a key after insertion and invalidate lookup invariants unless the
+API or type model prevents it.
+
+These are semantic decisions, not bugs that can be silently corrected
+after 0.4.0. Changing them later would change valid source behavior or
+add new refusals.
+
+## Required properties
+
+Any accepted model must answer all of these with source examples:
+
+1. Assignment, parameter passing, and return: when do two bindings alias?
+2. Mutation: when can a callee modify caller-visible data?
+3. Views: can a substring or slice be produced in O(1), returned, and
+   stored without a dangling reference?
+4. Hash keys: what prevents a stored key's content hash from changing?
+5. Closures: what is captured, copied, shared, or mutable?
+6. Destruction: how do RC, weak, Drop, and views interact?
+7. Threads: which values may cross, and how are shared writes synchronized?
+8. C ABI: who owns an object or buffer, and how long may C retain it?
+9. Cost: which operations allocate, retain, copy, or trigger COW?
+10. Diagnostics: can the compiler explain a forbidden alias without asking
+    the user to understand compiler internals?
+
+## Candidate A — decide a value/shared split inside 0.4.0
+
+The candidate distinguishes ordinary value data from explicitly shared
+objects. Heap-backed value data may share storage internally and use COW;
+shared objects retain explicit alias semantics. Strings and collections
+use owning views for O(1) slices.
+
+An owning view contains an RC reference to backing storage plus a range.
+It may outlive the source binding without user-written lifetime
+parameters. String views are read-only; mutable array views require an
+explicit COW or shared-buffer rule.
+
+The potential advantage is straightforward value reasoning without a
+general borrow/lifetime system. The costs are COW implementation
+complexity, potentially surprising copies, backing-storage retention, and
+a substantial compiler/runtime migration. This candidate requires a
+prototype and measurements before it can become law.
+
+### Hash keys under candidate A
+
+Value keys are copied or snapshotted under value semantics. Mutable
+shared objects do not implement content hashing merely because their
+current fields are hashable. Key-returning APIs cannot expose a mutable
+alias to the stored key. Identity-based indexing, if ever added, is a
+separate explicit contract and never reuses addresses as observable rho
+values.
+
+## Candidate B — retain current types and add additive views
+
+If the value/shared split is rejected, current struct, slice, and string
+semantics remain unchanged. New nominal view types can provide O(1),
+independently owned string/array views without redefining `s[a..b]` or
+`a[lo..hi]`.
+
+This path is source-compatible but introduces parallel copy and view APIs.
+The RFC must show that the distinction improves clarity rather than
+creating a permanent collection of similarly named functions. New types,
+modules, and prelude names still need the compatibility review in
+`docs/evolution.md`.
+
+Retaining current semantics does **not** make the mutable-hash-key problem
+disappear. If the existing `Map` contract is changed to reject a formerly
+valid key, that refusal must land in 0.4.0. Otherwise a new, explicitly
+safe map/key API is required and the old contract must remain documented
+without falsely claiming its invariants hold.
+
+## Mutation decisions
+
+The RFC distinguishes these operations rather than using one marker as an
+unexplained answer:
+
+- rebinding a function's own parameter;
+- modifying a local value;
+- modifying a shared object;
+- modifying caller-visible data for a scoped call;
+- sharing data across threads.
+
+Removing a requirement from previously refused source may be additive;
+changing what an existing `mut` call does is not. Any new scoped-mutation
+syntax must be registered before the 0.4.0 syntax window closes.
+
+## Explicitly bounded type-system ambition
+
+rho keeps generic traits, associated types, supertraits, and trait
+objects. This RFC does not require higher-kinded types, higher-rank trait
+bounds, generic associated types, trait specialization, or user-written
+lifetime parameters.
+
+The reason is not that these features are inherently undesirable. The
+accepted model must first demonstrate that ordinary containers, iterators,
+views, errors, and host interfaces work without them. A real production
+use case may reopen an unshipped capability through the compatible
+integration procedure; it may not change existing program meaning.
+
+## Acceptance evidence
+
+Before W.0.4.0h can close, both the decision and its executable examples
+must cover:
+
+1. copy/alias behavior for scalars, enums, structs, arrays, and strings;
+2. mutation through a copied binding and through a method receiver;
+3. a returned and stored substring/array view;
+4. a key mutated after map insertion and every key-returning API;
+5. closure capture and destruction;
+6. cyclic data and weak references;
+7. C ownership and callback retention;
+8. cross-thread transfer and shared mutation;
+9. allocation/RC/COW counts and the benchmark rows;
+10. migration impact over every tracked rho source file.
+
+The result may be candidate A, candidate B, or a refined alternative.
+"Retain current behavior" must be an explicit per-row decision. Every
+accepted semantic change receives implementation, conformance, migration,
+and public-documentation rows before G6; closing the RFC alone never
+marks that change shipped. No result may leave a future incompatible
+correction as an unrecorded assumption.
