@@ -413,6 +413,30 @@ test "the punctuation inventory scans one-for-one" {
     },
   }
 }
+test "the attribute opener is one two-byte token (W.0.4.0 31)" {
+  // '#[' scans as ONE token — span.len 2, kind Attr; a '#' alone
+  // is not an attribute and keeps the stray-character refusal
+  match lex.scan("#[repr") {
+    Result.Ok(ts) => {
+      assert(ts.len() == 3);
+      assert(ts.get(0).get().kind == TokKind.Attr);
+      assert(ts.get(0).get().span.off == 0);
+      assert(ts.get(0).get().span.len == 2);
+      assert(ts.get(1).get().kind == TokKind.Ident);
+    },
+    Result.Err(e) => {
+      assert(false);
+    },
+  }
+  match lex.scan("#") {
+    Result.Ok(ts) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(e == "stray character '#'");
+    },
+  }
+}
 test "number refusals are named" {
   match lex.scan("1__0") {
     Result.Ok(ts) => {

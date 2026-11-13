@@ -37,6 +37,62 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 156 (2026-11-13): THE PORTMAP HEAL — session 155's docs committed, and the drift that stopped gate leg 9 closed
+
+Session 155's docs-only arc landed uncommitted (four new documents —
+product-charter, evolution, design/interoperability, design/value-model —
+plus the README/TODO/spec/production-plan/phase-file pointers). This
+session committed it whole after review (all cross-links resolve; the
+release-blocking rows coherent across files). THE OPEN DEFECT CLOSED:
+the drift itself had THREE layers, not one. Layer 1 — session 154's
+cap_header_malformed_refuses/cap_header_means_its_number testrun rows
+(mechanical regeneration; testrun is not landed, empty counterparts are
+legal scaffolding). Layer 2 — lex/attr_opener (9b17f77, repr(C) slice
+3a) sat UNMARKED in a LANDED suite: the self road had the scanner arm
+but NO lex-level pin, so the heal added the white-box block
+"the attribute opener is one two-byte token (W.0.4.0 31)" to
+battery_front.rho — #[ scans as one Attr token with span.len 2, and
+a bare # keeps the stray-character refusal. Layer 3 — check/
+repr_c_layout_pins, same commit, counterpart EXISTED but was never
+marked: the battery's repr(C) block pins the same declaration with
+the same offsets (P [0,8,16,18] 24/8, Q [0,4] 8/4) — marked to it.
+WITNESSES: portmap --check clean (gate leg 9 green standalone); the
+new battery block green under its filter; the repr(C) battery block
+green; fmt fixpoint holds on the touched battery file. The empty-row
+law's find: regeneration alone would have left two MISSING rows in
+landed suites — the drift was never just the missing regeneration.
+OPEN: the value/view decisions themselves and D2a–D2f implementation
+(carried from session 155 unchanged).
+
+### Session 155 (2026-11-13): THE COMPATIBILITY CLOSE — product direction, docs-first integration, and the release blockers
+
+USER DIRECTIVE: future completion must not redefine valid programs;
+the design has to join the existing tree DOCS-FIRST, with native C ABI
+treated as real platform infrastructure rather than an optional tail.
+THE LANDING: docs/product-charter.md records why a user chooses rho and
+what "small but complete" includes; docs/evolution.md makes 0.4.0 the
+final planned source-breaking window, classifies the source/behavior/
+API/ABI/CLI/package surfaces, and defines the proposal → RFC → roadmap →
+spec → implementation → release path. spec §10, README, TODO, and the
+production plan all point to the same contract. THE RELEASE RULE CHANGED:
+only a deferrable row can move whole to 0.5; a release-blocking row waits
+or narrows the public mission. W.ffi-native / D2 is release-blocking and
+now includes imports AND exports, linking, callbacks, ownership, runtime,
+bindings, and real C/Rust-or-Go consumers, sliced D2a–D2f in the new
+interoperability RFC. W.0.4.0h is the other blocker: the open value-model
+RFC registers the decisions that cannot be made compatibly after 0.4.0
+(struct/slice/string/mut/Hash-key/error/panic/extern/resolution). It is
+NOT law and authorizes no COW or lifetime redesign; every accepted change
+must grow implementation + conformance + migration rows before G6.
+Docs-only session: no compiler, runtime, grammar, or test behavior moved.
+WITNESSES: changed-doc links + sizes + heading uniqueness, diff-check,
+gate shell parse, and the conformance map green. The full gate passed
+through leg 8, then stopped at leg 9 on PRE-EXISTING portmap drift:
+session 154's cap_header_malformed_refuses and cap_header_means_its_number
+rows were never regenerated into tests/self/portmap.md. The docs-only
+arc deliberately does not rewrite that generated test map.
+OPEN: the value/view decisions themselves and D2a–D2f implementation.
+
 ### Session 154 (2026-11-13): THE CLASSING FIX'S SELF-SIDE REPIN — and the wall-cap pin that seated std.text's battery twin
 
 Opened on session 153's uncommitted aftermath (the working tree

@@ -86,6 +86,7 @@ MARKS = {
     ("lex", "operators"): ('facade:"the punctuation inventory scans one-for-one"', ""),
     ("lex", "qmark_postfix_and_labels"): ('facade:"the punctuation inventory scans one-for-one"',
                                           "the trailing ?i32/label case"),
+    ("lex", "attr_opener"): ('facade:"the attribute opener is one two-byte token (W.0.4.0 31)"', ""),
     ("lex", "comments_side_table"): ('facade:"comments ride the side-table, never the stream"', ""),
     ("lex", "block_comments_side_table"): ("tests/lang/block_comments_test.rho (re-host floor row)",
                                            "W.R8 landed the row without a counterpart; the floor grew to close it"),
@@ -197,6 +198,8 @@ MARKS = {
                                          ""),
     ("check", "cmp_steps_on_demand"): ("skip: boot-only cut (W.R4 T2) — the mirror registers cmp steps at its == lowering sites by construction; behavior rides the corpus eq/hash family through superdiff",
                                        ""),
+    ("check", "repr_c_layout_pins"): ('facade:"repr(C) parses, dumps, formats, and pins the C layout (W.0.4.0 31, 3a)"',
+                                      "the same declaration, the same offsets on both roads: P [0,8,16,18] 24/8, Q [0,4] 8/4"),
 }
 
 SUITE_FILES = [
