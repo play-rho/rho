@@ -767,13 +767,14 @@ hold.
       trap is the MAIN'S POST-JOIN guarded read tripping over a
       DEAD cell: without the post-join read the same program
       prints "joined" clean, so the worker's run over-releases
-      the guarded object. The candidate is the MUT-ARG
-      ownership convention at a CAPTURE source: the capture
-      read's +1 moved into body's param (no extra retain), the
-      frame exit releases it, AND the statement tail releases
-      the capture's +1 again — net −2 on +1, the Cell dies
-      mid-flight. One emit-lane cycle: the mut-marker's move
-      semantics at capture reads. (The earlier "identities
+      the guarded object. The over-release rides the
+      CAPTURE-READ-TO-ARG lane itself (the af4 probe takes a
+      NON-mut param + an inner rebind and still traps — the
+      mut-marker is not required): the capture read's +1, the
+      arg lane's own +1, and the frame/statement tails' releases
+      do not balance somewhere in the chain capture-read ->
+      plain arg -> rebind -> the guard's field read. One
+      emit-lane cycle: a +1 audit of that chain, lane by lane. (The earlier "identities
       cross" reading is corrected by this probe — the fmt
       builder body WAS the printf-c, correctly indexed; the
       garbage was the dead value, not the wrong fn.)
