@@ -626,6 +626,15 @@ consumed as a deep import — the last ring child flight predates
 the break, and nothing in the gate exercises the shape (the
 self canary is boot-built; typarity's sweep is std-free). The
 root-cause is the NEXT session's first probe.
+[HEALED — session 153, commit 36077d3 (the annotation-grade
+walk now defers the elem's aggregate resolution to the layout,
+boot's check_annotation_pub law); the standing witness is
+tests/modsys/typx_deep_test.rho ("the ring-child find", std-free
+so typarity carries it through the SELF checker byte-for-byte).
+RE-VERIFIED 2026-11-14 (session 159's historical sweep): the
+live repro `use check.FnSym;` resolves and builds through the
+self road; the registration below stood un-annotated past its
+own fix.]
 
 ---
 
