@@ -738,18 +738,29 @@ hold.
       bit itself (wrap to i32); all three wasmtime legs green
       again with REAL joins. The "child-death window"
       registration above is RETIRED — children never died; the
-      join never waited. REGISTERED (two emit gaps, found by the
-      contention fixture's flights, both blocking the two-worker
-      Mutex row): (a) a named fn taken as a VALUE inside a
-      helper fn misses the fnref pre-scan ("fn value without a
-      slot" — main-thread sites work; helper-fn sites miss);
-      (b) a closure passed INTO a call inside a spawned closure
-      traps "indirect call type mismatch" (the nested-closure
-      mint's table typing). WITNESSES: sync_mutex_test green
-      through build + validate + wasmtime BOTH roads (the guard
-      laws: two guarded increments, the named-fn mut convention,
-      the read-back); the threads leg 4/4 (the row joined the
-      concurrent corpus); README's package list carries sync.]
+      join never waited. GAP (a) HEALED THE SAME NIGHT — THE BLOCK-TAIL SCAN LAW: the
+      fnref pre-scan's miss had NOTHING to do with helpers or
+      spawns — a no-return fn body's block TAIL is
+      statement-shaped (the while loop as the tail expression),
+      and scan_expr's silent default dropped it whole: every fn
+      ref and closure under that tail was never collected. The
+      default now routes the statement kinds through the
+      statement walker (guarded by an explicit kind list — the
+      two walkers' defaults route to each other, so the list is
+      the loop breaker). GAP (b) stands (the nested-closure
+      mint's "indirect call type mismatch"). REGISTERED BEHIND
+      THE CONTENTION ROW — THE UNALIGNED-ATOMIC TRAP: any atomic
+      op through the spawn capture chain (worker closure ->
+      helper -> m.with -> the guarded value's atomic field)
+      traps "unaligned atomic" on this engine — minimized to
+      af3 (spawn + helper + one guarded atomic fetch_add; the
+      non-spawned twin is green), root cause open.
+      WITNESSES: sync_mutex_test green through build + validate
+      + wasmtime BOTH roads at the sequential-double-helper
+      shape (300 guarded atomic increments, the named-fn mut
+      convention, the read-back); the threads leg 4/4 (the row
+      joined the concurrent corpus); README's package list
+      carries sync.]
 - [x] **E3 (0.4.0) — THE native91 PIN RECAST**: the pin's own
       header still says "the later 0.3.x cuts will flip" —
       drifted the day the first seat landed. The fixture becomes

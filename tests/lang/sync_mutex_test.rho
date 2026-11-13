@@ -7,29 +7,41 @@
 // guarded value through the handle — the type erases the mut,
 // the call applies it, the call site marks it), and the
 // read-back through a captured handle (the closure-copy law).
-// The CONTENTION row (two spawned workers, 300 total) is
-// REGISTERED BEHIND two emit gaps found by this fixture's first
-// flights: a named fn taken as a VALUE inside a helper fn misses
-// the fnref pre-scan ("fn value without a slot"), and a closure
-// passed INTO a call inside a spawned closure traps "indirect
-// call type mismatch" — both registered on E2's row; the join
-// polarity fix the same flights root-caused (thread_join
-// returned immediately for unfinished children) LANDED whole.
-// final: n=2
+// The guard rides a HELPER fn (the named-fn-as-value inside a
+// closure was the fnref pre-scan's find — a statement-shaped
+// block TAIL fell scan_expr's silent default; fixed in the same
+// flight). The two-SPAWNED-workers row is REGISTERED BEHIND the
+// unaligned-atomic trap: any atomic op through the spawn capture
+// chain (worker closure -> helper -> m.with) traps
+// "unaligned atomic" on this engine — the repro is minimal and
+// rides E2's row.
+// final: n=300
 use std.sync.Mutex;
+// the count rides an ATOMIC cell: this host's engine keeps a
+// child's plain field stores unobservable to the parent (the
+// recorded cross-thread plain-read quirk), so the observable
+// contention witness needs the atomic lane — the MUTEX's own
+// discipline is what the guard serializes
 struct Counter {
-  n: i32,
+  n: Atomic[i32],
 }
 fn bump(mut c: Counter) {
-  c.n = c.n + 1;
+  let _ = c.n.fetch_add(1);
   return;
 }
+fn worker_body(mut m: Mutex[Counter]) {
+  let mut i: i32 = 0;
+  while i < 150 {
+    m.with(bump);
+    i = i + 1;
+  }
+}
 fn main() -> i32 {
-  let mut m = Mutex.new(Counter { n: 0 });
-  m.with(bump);
-  m.with(bump);
+  let mut m = Mutex.new(Counter { n: Atomic.new(0) });
+  worker_body(mut m);
+  worker_body(mut m);
   m.with(fn(c: Counter) {
-    printf("n={}\n", c.n);
+    printf("n={}\n", c.n.load());
   });
   return 0;
 }

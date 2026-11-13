@@ -1286,6 +1286,25 @@ static void scan_expr(Em *em, Node *n) {
         if (n->kind == ND_AS) scan_expr(em, n->u.as_.expr);
         return;
     default:
+        // A statement-shaped node riding an EXPRESSION seat (the
+        // block TAIL of a no-return fn body: a while/if/match as
+        // the tail) must not fall silent — its fn refs and
+        // closures were missed here ("fn value without a slot"
+        // at emit; the E2 contention fixture's find). Route it
+        // through the statement walker — ONLY the statement
+        // kinds (scan_closures's own default routes back here;
+        // an unknown EXPRESSION kind stays a silent no-op as
+        // before, never a loop).
+        switch (n->kind) {
+        case ND_BLOCK: case ND_IF: case ND_WHILE: case ND_LOOP:
+        case ND_MATCH: case ND_LET: case ND_ASSIGN:
+        case ND_EXPR_STMT: case ND_RETURN: case ND_DEFER:
+        case ND_FOR: case ND_BREAK: case ND_CONTINUE:
+            scan_closures(em, n);
+            break;
+        default:
+            break;
+        }
         return;
     }
 }

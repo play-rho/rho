@@ -90,12 +90,22 @@ the parent's prints; parked-main shapes masked it whole).
 Root-caused by a slow-child probe (join returned flag=0 in
 9ms); the fix branches on the bit itself. The "child-death
 window" retired — children never died. TWO EMIT GAPS
-registered (both block the two-worker contention row): a named
-fn as a VALUE in a helper fn misses the fnref pre-scan; a
-closure passed into a call inside a spawned closure traps
-"indirect call type mismatch". Witnesses: sync_mutex_test
-green build+validate+wasmtime BOTH roads; threads leg 4/4;
-selftest green; README's package list carries sync.
+found; the FIRST HEALED THE SAME NIGHT — the fnref pre-scan's
+miss was never about helpers: a no-return fn body's block TAIL
+is statement-shaped and scan_expr's silent default dropped it
+whole (every fn ref and closure under that tail uncollected);
+the default now routes statement kinds through the statement
+walker (an explicit kind list — the two defaults route to each
+other, the list is the loop breaker). The second (the
+nested-closure mint's "indirect call type mismatch") stands.
+REGISTERED BEHIND THE CONTENTION ROW: the UNALIGNED-ATOMIC
+TRAP — any atomic through the spawn capture chain (worker
+closure -> helper -> m.with) traps "unaligned atomic"
+(minimized to spawn+helper+one guarded fetch_add; the
+non-spawned twin green; root cause open). Witnesses:
+sync_mutex_test green BOTH roads at the sequential-double-
+helper shape (300 guarded atomic increments); threads leg 4/4;
+README's package list carries sync.
 
 ### Session 157 (2026-11-13): D1 CLOSED + THE VALUE-MODEL EVIDENCE ARC — and the self checker's same-named-targ defect the map-key probe caught
 
