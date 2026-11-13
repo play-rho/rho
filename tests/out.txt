@@ -184,6 +184,8 @@ ok   file:tests/diag/for_range_neg_unsigned_test.rho
 ok   file:tests/diag/for_range_not_int_test.rho
 ok   file:tests/diag/for_var_immutable_test.rho
 ok   file:tests/diag/forpat_variant_test.rho
+ok   file:tests/diag/futex_arity_refusal_test.rho
+ok   file:tests/diag/futex_lane_refusal_test.rho
 ok   file:tests/diag/generic_annotation_mismatch_test.rho
 ok   file:tests/diag/generic_slice_bound_test.rho
 ok   file:tests/diag/if_arms_unify_test.rho
@@ -513,6 +515,8 @@ ok   file:tests/lang/store_lane_freeze_test.rho
 ok   file:tests/lang/strong_cycle_leak_test.rho
 ok   file:tests/lang/struct_lit_store_test.rho
 ok   file:tests/lang/supertrait_test.rho
+ok   file:tests/lang/sync_mutex_test.rho
+ok   file:tests/lang/sync_rwlock_channel_test.rho
 ok   file:tests/lang/tuple_agg_release_test.rho
 ok   file:tests/lang/tuple_agg_witness_test.rho
 ok   file:tests/lang/tuple_field_test.rho
@@ -524,6 +528,11 @@ ok   file:tests/lang/u16_slice_test.rho
 ok   file:tests/lang/unsafe_test.rho
 ok   file:tests/lang/v128_test.rho
 ok   file:tests/lang/vec_heap_string_test.rho
+ok   file:tests/lang/vm_alloc_alias_test.rho
+ok   file:tests/lang/vm_alloc_mint_test.rho
+ok   file:tests/lang/vm_copy_alias_test.rho
+ok   file:tests/lang/vm_map_key_hole_test.rho
+ok   file:tests/lang/vm_substring_test.rho
 ok   file:tests/lang/walker_word_zero_test.rho
 ok   file:tests/lang/weak_cycle_test.rho
 ok   file:tests/lang/weak_discard_test.rho
@@ -633,7 +642,8 @@ ok   file:tests/strops/concat_test.rho
 ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
+ok   file:tests/threads/futex_seat_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-638/638 passed
+648/648 passed
