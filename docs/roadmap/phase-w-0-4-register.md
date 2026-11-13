@@ -753,14 +753,20 @@ hold.
       op through the spawn capture chain (worker closure ->
       helper -> m.with -> the guarded value's atomic field)
       traps "unaligned atomic" on this engine — minimized to
-      af3 (spawn + helper + one guarded atomic fetch_add; the
-      non-spawned twin is green). THE WAT EVIDENCE narrows it:
-      the spawned closure's body loads the captured m from
-      box+16, RETAINS it, then runs an i32.atomic.load AT THE
-      RAW CELL BASE — the mut-marker's borrow protocol riding
-      an atomic load over a captured struct cell whose base the
-      engine finds unaligned; the root cause is the marker/spawn
-      mint seam (one more emit-lane cycle).
+      af3/af4 (spawn + helper + one guarded atomic fetch_add;
+      the non-spawned twin is green; pre-existing — verified by
+      stash A/B against the fnref scan fix). THE WAT EVIDENCE
+      names the family: in the two-closure module the SPAWNED
+      worker's fn (f105) carries ANOTHER closure's body — a fmt
+      builder prologue where `body(m)` should be — and its
+      `local.get 1` then reads an unsupplied param, retains
+      garbage, and traps the atomic at an unaligned address.
+      THE CLOSURE IDENTITIES CROSS when two closures ride one
+      module and the second is a method-call argument: the
+      spawn's [fnidx, box] mint and the closure table disagree
+      — the SAME family as the nested-closure "indirect call
+      type mismatch" (gap b); one mint-ordering root, one
+      flight.
       WITNESSES: sync_mutex_test green through build + validate
       + wasmtime BOTH roads at the sequential-double-helper
       shape (300 guarded atomic increments, the named-fn mut
