@@ -1,0 +1,31 @@
+// spec: type-system §§9–15 (current value model, pinned as the
+// W.0.4.0h value/view RFC's evidence row 3 — docs/design/
+// value-model.md) — RANGE SLICING MINTS AN OWNING COPY, on the
+// string lane: s[a..b] is a fresh counted block, NOT a view —
+// (a) two slices of the same range are independent values with
+// equal contents; (b) a substring RETURNED from a function
+// outlives its source binding (the mint owns its bytes — no
+// dangling reference class exists); (c) the mint is a plain
+// copy: the source keeps its length and contents. The array
+// lane's twin (a[lo..hi]) is pinned by slice_fresh_copy_test;
+// this fixture completes the RFC's string half.
+// exit: 0
+// out: two mints hello hello
+// out: returned mint [world]
+// out: source intact 11
+fn tail_of(s: string) -> string {
+  // the source binding dies at this frame's exit; the returned
+  // mint owns its bytes and survives
+  let inner = s;
+  return inner[8..13];
+}
+fn main() -> i32 {
+  let s = "hello world";
+  let a = s[0..5];
+  let b = s[0..5];
+  printf("two mints {} {}\n", a, b);
+  let r = tail_of("goodbye world");
+  printf("returned mint [{}]\n", r);
+  printf("source intact {}\n", len(s));
+  return 0;
+}

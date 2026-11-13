@@ -37,6 +37,53 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 157 (2026-11-13): D1 CLOSED + THE VALUE-MODEL EVIDENCE ARC — and the self checker's same-named-targ defect the map-key probe caught
+
+THREE ARCS. (1) D1's checkbox closed with a fresh two-road
+re-verification (all six dyn fixtures green through boot AND rho-self
+under RHO_FUEL; dyn It[Item = i32] runs both roads; a named argument
+outside the dyn bracket refuses by §9.1) — every seat the flight
+records name was already landed; only the checkbox itself was open.
+(2) THE W.0.4.0h EVIDENCE ARC CUT 1: five vm_* fixtures pin the
+RFC's rows 1/2/3/4/5/9 — the copy/alias matrix (scalars copy;
+structs/arrays/strings are handles; enum rebinds leave the source;
+closures capture handles shared, scalars copied), the substring
+mint (owning copy, returned mints survive their source), THE MAP
+KEY HOLE (row 4, pinned as current behavior: a struct key mutated
+after insertion strands the entry unreachable BOTH ways — and
+Map.keys() hands back the stored key handles, the same hole
+through the API), and the allocation counts (a live slice mint
+costs 48 B; a live struct "copy" costs zero — the +1 retain
+alone). (3) THE FIND the map-key fixture surfaced and the same
+commit healed: ANY Map at a user struct key whose name equals the
+gparam (struct K under Map[K, V]) failed to LOWER on the self
+road — "the method instance of 'Map.rehash' was not registered".
+Root cause (instrumented through four seams): fn_check_g's owner-
+gparam graft ran during INSTANCE RE-CHECKS too, gparamize re-
+minted the substituted concrete targ App("K") into a free
+Var("K") — the receiver's owner args unbound, the nested
+registration suppressed by the template guard; the lower then
+missed the registry entry (it registered only later, from the
+lower's own re-consult — the instrument showed the ordering).
+String targs ride Ty.Str (never gparamized), renamed targs miss
+the gnames table — ONLY the same-named bare App fell through:
+rung 3's residual shape, exactly the name-keyed aliasing family.
+THE FIX is one guard: the graft runs at the abstract check alone
+(an A8 tvar clone seats its own gparams through f.gparams).
+WITNESSES: the fixture green both roads; boot lang 183/diag 310/
+std 46/strops 5/modsys 20; the re-host floor 42/43 through self;
+typarity 225/225 byte-identical (the five new fixtures ride the
+sweep); battery_ckcache 18/18; fmt fixpoint everywhere touched.
+REGISTERED: (a) the floor's dyn_assign row exhausts the default
+2^32 budget on the doubly-interpreted road — PRE-EXISTING,
+byte-identical pre/post fix (verified by stash A/B), cache-warmth
+sensitive; it needs a fuel pin or the gate's warm-up order. (b)
+The two bump-probe vm fixtures pin BOOT's numbers; the self road
+measures +128 B on the same programs (a Vec-growth allocation
+divergence between the compilers — witnessed, not diagnosed).
+OPEN under W.0.4.0h: the decisions themselves; rows 7 (C
+ownership — rides D2) and 10 (the migration audit).
+
 ### Session 156 (2026-11-13): THE PORTMAP HEAL — session 155's docs committed, and the drift that stopped gate leg 9 closed
 
 Session 155's docs-only arc landed uncommitted (four new documents —

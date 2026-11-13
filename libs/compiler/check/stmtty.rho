@@ -950,26 +950,38 @@ pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
     }
     // the owner's generics ride grafted into the method (boot's
     // law): Vec.push's `v: T` binds Vec's T as a free variable in
-    // the abstract check; the clone re-checks at concrete types
-    match lookup_type(ck, ck.cur_mod, f.owner) {
-      Option.Some(ots2) => {
-        for og in ots2.decl.gparams.items() {
-          // an impl's own grafted generics shadow the owner's
-          let mut clash = false;
-          let mut ci2: usize = 0;
-          while ci2 < gnames.len() {
-            if gnames.get(ci2).get() == og.name {
-              clash = true;
+    // the abstract check; the clone re-checks at concrete types —
+    // and ONLY the abstract check grafts. Inside an instance
+    // re-check the substituted params are concrete (an A8 tvar
+    // clone seats its own gparams through f.gparams above), and
+    // the graft would re-mint a same-named CONCRETE targ (Map[K,
+    // i32] instantiated at a user struct K — a bare App) into a
+    // free Var, unbinding the receiver's owner args and with them
+    // every nested instance registration (the name-keyed
+    // aliasing family, rung 3's residual shape: string targs ride
+    // Str and never gparamize, renamed targs miss the gnames
+    // table — only the same-named bare App fell through)
+    if !ck.inst_recheck {
+      match lookup_type(ck, ck.cur_mod, f.owner) {
+        Option.Some(ots2) => {
+          for og in ots2.decl.gparams.items() {
+            // an impl's own grafted generics shadow the owner's
+            let mut clash = false;
+            let mut ci2: usize = 0;
+            while ci2 < gnames.len() {
+              if gnames.get(ci2).get() == og.name {
+                clash = true;
+              }
+              ci2 = ci2 + 1;
             }
-            ci2 = ci2 + 1;
+            if !clash {
+              gnames.push(og.name);
+              ck.cur_gps.push(og);
+            }
           }
-          if !clash {
-            gnames.push(og.name);
-            ck.cur_gps.push(og);
-          }
-        }
-      },
-      Option.None => {},
+        },
+        Option.None => {},
+      }
     }
   }
   // the fn's OWN generics seat before the signature validates

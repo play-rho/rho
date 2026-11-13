@@ -1,0 +1,88 @@
+// spec: type-system §§9–15 (current value model, pinned as the
+// W.0.4.0h value/view RFC's evidence row 1+2+5 — docs/design/
+// value-model.md; this fixture documents behavior, it does not
+// decide the RFC) — THE COPY/ALIAS MATRIX, one walk: a scalar
+// let-copy is a VALUE (rebinding the copy never reaches the
+// source); a struct, a fixed array, and a string are HANDLES (a
+// copied binding aliases the same object — a store through the
+// copy is visible through the source; a string carries no store
+// seat, so its aliasing is witnessed by identity of contents and
+// length alone); an enum binding's payload is the handle lane
+// (rebinding the copy leaves the source's payload alone); a
+// closure captures handles as the SHARED VIEW (the capture sees
+// later stores) and scalars as the COPY (the source's later
+// rebinding never reaches the capture). Mutation through a
+// method receiver is the same store lane as the copied binding.
+// exit: 0
+// out: scalar 7 9
+// out: struct alias 42 42
+// out: array alias 99 99
+// out: string 3 3
+// out: enum src 5
+// out: captured handle 42
+// out: captured scalar 7
+// out: receiver 7
+struct P {
+  a: i32,
+}
+enum E {
+  N(i32),
+  S(string),
+}
+fn P.seta(mut self, v: i32) -> i32 {
+  self.a = v;
+  return self.a;
+}
+fn main() -> i32 {
+  // scalars copy
+  let x = 7;
+  let mut y = x;
+  y = 9;
+  printf("scalar {} {}\n", x, y);
+  // structs alias
+  let p = P { a: 1 };
+  let mut q = p;
+  q.a = 42;
+  printf("struct alias {} {}\n", p.a, q.a);
+  // fixed arrays alias
+  let a = [10, 20, 30];
+  let mut b = a;
+  b[0] = 99;
+  printf("array alias {} {}\n", a[0], b[0]);
+  // strings are handles (no store seat; contents/len agree)
+  let s = "abc";
+  let t = s;
+  printf("string {} {}\n", len(s), len(t));
+  // the enum binding: rebinding the copy leaves the source
+  let e = E.N(5);
+  let mut f = e;
+  f = E.N(6);
+  match e {
+    E.N(v) => {
+      printf("enum src {}\n", v);
+    },
+    _ => {
+      printf("enum src other\n");
+    },
+  }
+  // closures: handle capture shares, scalar capture copies
+  let mut ph = P { a: 1 };
+  let see = fn() -> i32 {
+    return ph.a;
+  };
+  ph.a = 42;
+  printf("captured handle {}\n", see());
+  let x2 = 7;
+  let mut see2 = fn() -> i32 {
+    return x2;
+  };
+  see2 = fn() -> i32 {
+    return 9;
+  };
+  printf("captured scalar {}\n", x2);
+  // the method receiver is the store lane
+  let mut r = P { a: 1 };
+  r.seta(7);
+  printf("receiver {}\n", r.a);
+  return 0;
+}

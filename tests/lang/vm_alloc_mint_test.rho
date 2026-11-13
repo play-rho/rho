@@ -1,0 +1,42 @@
+// spec: type-system §§9–15 (current value model, pinned as the
+// W.0.4.0h value/view RFC's evidence row 9 — docs/design/
+// value-model.md) — THE MINT'S COST, witnessed by the heap
+// probe's high-water mark: ten LIVE range slices (kept in a Vec)
+// cost ten fresh blocks — 480 B over the same Vec holding ten
+// source-handle pushes (66000, measured; the Vec's own storage
+// is the baseline) — 48 B per live mint, and a dying mint's
+// block is reused (a loop of any count holds the bump flat at
+// one-live-block). Slicing is an ALLOCATING operation today;
+// an O(1) view is exactly the capability the RFC's candidates
+// weigh. The alias twin (ten live struct "copies" — bump 66048,
+// the Vec's own growth alone) is vm_alloc_alias_test.
+// probe: heap
+// exit: 0
+// out: n 10
+// out: all hello
+// out: heap: bump=66480
+use std.collections.Vec;
+fn main() -> i32 {
+  let s = "hello world";
+  let mut v: Vec[string] = Vec.default();
+  let mut i = 0;
+  while i < 10 {
+    v.push(s[0..5]);
+    i = i + 1;
+  }
+  printf("n {}\n", v.len() as i32);
+  let mut all_same = true;
+  let mut k = 0;
+  while k < v.len() {
+    if v.get(k).get() != "hello" {
+      all_same = false;
+    }
+    k = k + 1;
+  }
+  printf("all {}\n", if all_same {
+    "hello"
+  } else {
+    "different"
+  });
+  return 0;
+}

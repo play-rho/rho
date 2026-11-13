@@ -116,6 +116,15 @@ integration procedure; it may not change existing program meaning.
 
 ## Acceptance evidence
 
+The current-behavior half of rows 1–5 and 9 is already pinned live by
+the evidence suite (session 156): `tests/lang/vm_copy_alias_test.rho`
+(rows 1+2+5), `tests/lang/vm_substring_test.rho` (row 3, string half),
+`tests/lang/vm_map_key_hole_test.rho` (row 4 — the hole itself),
+`tests/lang/vm_alloc_mint_test.rho` + `tests/lang/vm_alloc_alias_test.rho`
+(row 9); rows 6/8 ride the existing weak/shared/threads suites. Every
+pin documents current behavior, not endorsement — a decision that
+changes a pinned outcome must move its fixture in the same commit.
+
 Before W.0.4.0h can close, both the decision and its executable examples
 must cover:
 

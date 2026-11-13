@@ -157,6 +157,51 @@ hold.
       wave, all blocking G6; a decision alone never marks the change
       shipped. After the tag, no row may be reopened as an ordinary
       incompatible language update.
+      [EVIDENCE ARC CUT 1 LANDED (session 156, 2026-11-13): the
+      RFC's acceptance rows 1/2/3/4/5/9 now carry executable
+      current-behavior pins — tests/lang/vm_copy_alias (the
+      copy/alias matrix: scalars copy; structs, fixed arrays, and
+      strings are handles; the enum binding's rebind leaves the
+      source; closures capture handles as the shared view and
+      scalars as copies), vm_substring (s[a..b] mints an owning
+      copy — returned mints survive their source binding; the
+      array lane's twin was already slice_fresh_copy), vm_map_key_
+      hole (row 4's hole, pinned as CURRENT behavior: a struct key
+      mutated after insertion strands the entry UNREACHABLE — the
+      mutated shape hashes to another bucket and the original
+      shape lands in the right bucket but compares unequal; and
+      Map.keys() hands back the STORED key handles, the same hole
+      through the key-returning API), vm_alloc_mint/vm_alloc_
+      alias (row 9's cost table: ten LIVE slice mints cost 48 B
+      each over the Vec baseline; ten live struct "copies" cost
+      zero — the handle rides a +1 retain). Rows 6/8 ride the
+      existing weak_cycle/shared/threads suites (the RFC's
+      pointers); row 7 rides D2; row 10 is the migration audit at
+      decision time. THE FLIGHT'S OWN FIND, healed in the same
+      commit: the map-key fixture exposed a SELF-ROAD lowering
+      defect — any Map instantiated at a user struct key whose
+      NAME equals the gparam ('struct K' under Map[K, V]) failed
+      to lower ("the method instance of 'Map.rehash' was not
+      registered"): fn_check_g's owner-gparam graft ran during
+      INSTANCE RE-CHECKS too, and ty_gparamize re-minted the
+      substituted concrete targ App('K') into a free Var — the
+      receiver's owner args unbound, the nested registration
+      suppressed (string targs ride Str; renamed targs miss the
+      gnames table — only the same-named bare App fell through;
+      rung 3's residual shape). The graft now runs at the abstract
+      check alone (an A8 tvar clone seats its own gparams through
+      f.gparams). Witnesses: the fixture green both roads; boot
+      suites whole (lang 183, diag 310, std 46); the re-host
+      floor 42/43 through self (the one red is dyn_assign's
+      PRE-EXISTING fuel exhaustion at the default 2^32 budget —
+      cache-warmth-sensitive, byte-identical behavior pre/post
+      fix, registered below); typarity 225/225 byte-identical;
+      battery_ckcache 18/18; fmt fixpoint on every touched file.
+      REGISTERED (the floor's fuel margin): dyn_assign's floor
+      row rides the default budget with no margin — the doubly-
+      interpreted road's instruction count grew with the tree;
+      the row needs either a fuel pin or the gate's own warm-up
+      order to hold. OPEN: the decisions themselves; rows 7/10.]
 
 ## Wave A — the front-end window (one boot+self window, ONE canary re-pin, one parity sweep; every row docs-first, then both compilers)
 

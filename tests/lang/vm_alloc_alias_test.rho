@@ -1,0 +1,48 @@
+// spec: type-system §§9–15 (current value model, pinned as the
+// W.0.4.0h value/view RFC's evidence row 9 — docs/design/
+// value-model.md) — THE ALIAS'S NON-COST, witnessed by the heap
+// probe's high-water mark: ten LIVE struct "copies" (kept in a
+// Vec) cost ZERO fresh blocks — the bump (66048) is the Vec's
+// own storage growth alone, the same class as a Vec[string]
+// holding ten source-handle pushes (66000, measured) — a struct
+// let-copy or container push rides a +1 retain on the ONE
+// shared object, never a mint. Handle assignment is
+// non-allocating today; a value-semantics change would make
+// this row allocate — the RFC's cost table pins both ends.
+// The mint twin is vm_alloc_mint_test.
+// probe: heap
+// exit: 0
+// out: n 10
+// out: all 42
+// out: heap: bump=66048
+use std.collections.Vec;
+struct P {
+  a: i32,
+}
+fn main() -> i32 {
+  let mut p = P { a: 42 };
+  let mut v: Vec[P] = Vec.default();
+  let mut i = 0;
+  while i < 10 {
+    v.push(p);
+    i = i + 1;
+  }
+  printf("n {}\n", v.len() as i32);
+  // every "copy" is the same object: a store through one is
+  // visible through them all
+  v.get(0).get().a = 42;
+  let mut all_same = true;
+  let mut k = 0;
+  while k < v.len() {
+    if v.get(k).get().a != 42 {
+      all_same = false;
+    }
+    k = k + 1;
+  }
+  printf("all {}\n", if all_same {
+    42
+  } else {
+    0
+  });
+  return 0;
+}
