@@ -952,6 +952,21 @@ hold.
       retire with it). Acceptance: concurrent fixtures per road;
       the `// concurrent:` protocol extended to the native
       lanes; the §27 profile table amended.
+      [DESIGN REGISTERED (session 156, 2026-11-13, docs-first):
+      [`docs/design/sync.md`](../design/sync.md) owns the std
+      surface — the SCOPED-CLOSURE law (Mutex.with/RwLock.read/
+      write take fn(mut T) -> R; no manual lock/unlock pairs —
+      a leaked pair is a silent deadlock class a borrowless
+      language cannot police), the bounded MPMC Channel with the
+      total closed law (send false / recv None after close),
+      and the ONE language seat the wrappers need: the FUTEX on
+      Atomic (a.wait(expect) -> bool + a.notify_all(), §27-2's
+      additive method pair mapping to the join protocol's own
+      kernel tails on wasm and the futex syscalls on native; a
+      capability-less road refuses at BUILD by name — a wait on
+      a single-threaded road is a deadlock by construction).
+      Not law until the owning rows land; the acceptance table
+      rides the design.]
 - [x] **E3 (0.4.0) — THE native91 PIN RECAST**: the pin's own
       header still says "the later 0.3.x cuts will flip" —
       drifted the day the first seat landed. The fixture becomes
