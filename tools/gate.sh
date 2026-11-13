@@ -161,6 +161,35 @@ for gm in tests/ir/eqengine.rho tests/lang/v128_test.rho; do
 done
 rm -f libs/compiler/zz_gate.rho
 
+# ---- 2r: every test program's BOOT-BUILT module validates (session 154) -----------------
+# The suite runs test modules through boot's own interpreter, which is
+# lenient by design (it executes what it decodes). Three fixtures were
+# shipping INVALID modules that the interpreter ran green and wasmtime
+# refused outright: a `()` value rode one lane in a slot walk, so its
+# store popped a lane the value never pushed ("values remaining on
+# stack at end of block"). The self road emits these fine — the defect
+# was boot's alone, and nothing on the boot road ever validated an
+# artifact. Every tests/*/*.rho build is validated here: ~5 s for the
+# whole tree, and it is the only leg that looks at what a USER builds.
+leg "2r" "wasm-validate over every boot-built test artifact"
+if command -v wasm-validate >/dev/null 2>&1; then
+    vbad=""
+    vn=0
+    for vt in $(ls tests/*/*.rho); do
+        vn=$((vn + 1))
+        cap 60 ./build/rho build "$vt" -o /tmp/gate-v.wasm >/dev/null 2>&1 || continue
+        wasm-validate /tmp/gate-v.wasm >/dev/null 2>&1 \
+            || vbad="$vbad $vt"
+    done
+    if [ -n "$vbad" ]; then
+        for vt in $vbad; do echo "  INVALID module: $vt"; done
+        fail "boot emitted an invalid module ($vn artifacts scanned)"
+    fi
+    say "  $vn artifacts validate"
+else
+    echo "  (wasm-validate absent — skipped)"
+fi
+
 # ---- 2i: the split-frame E2E (session 92) ----------------------------------------------
 # native96 is the 34KB-frame fixture (4284 slots past the old
 # STR/LDR imm12 ceiling; the far seat through x28 is the law that

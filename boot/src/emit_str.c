@@ -925,11 +925,14 @@ void emit_make(Em *em, Node *n) {
             }
             bo += (u32)emit_lane_bytes(ls[j]);
         }
-    } else {
+    } else if (ln == 1) {
         emit_elem_addr(em, d, i, sz);
         e(em, OP_LOCAL_GET, v);
         e(em, elem_store(el), 0);
     }
+    // ln == 0 (a `[]()` fill) writes NO cell: the address + store
+    // would push an address nothing consumes (the session-154
+    // validate find, the make twin of the element-store guards)
     // the fill's +1 covers cell 0; every further cell owns its own
     // (a shared value, per-cell release at death) — kind-aware:
     // struct refs retain the base, buffers sretain the data ptr,
@@ -1312,6 +1315,17 @@ void emit_index_store(Em *em, Node *lhs, Node *rhs) {
     emit_expr(em, rhs);
     u32 v = new_slots_for(em, el);
     emit_store_local(em, v, el);
+    // THE ZERO-LANE ELEMENT (the session-154 validate find): a
+    // `[]()` cell has no bytes to write, so the store below would
+    // push an address and no value — wasm-validate's "values
+    // remaining on stack". The element address, the width and the
+    // store have nothing to do; the borrow still unpairs
+    u32 eln0;
+    (void)lanes_of_ty(em, el, &eln0);
+    if (eln0 == 0) {
+        if (!borrowed) emit_value_release(em, st, b);
+        return;
+    }
     if (st_enum) {
         // the row overwrite (the S1.3 conversion): the old cell's
         // payload +1s die through the tag-dispatched walk (loaded
@@ -1408,6 +1422,15 @@ void emit_index_store_target(Em *em, Node *lhs) {
                 || el->kind == TY_ARRAY;    // W.0.2.3c: the array cell
     u32 v = new_slots_for(em, el);
     emit_store_local(em, v, el);
+    // THE ZERO-LANE ELEMENT (the session-154 validate find, the
+    // plain-assign twin of the value-flow guard): a `[]()` cell
+    // has no bytes, so the address + store below would push an
+    // address with no value to consume it
+    u32 eln_t;
+    (void)lanes_of_ty(em, el, &eln_t);
+    if (eln_t == 0) {
+        return;
+    }
     u32 b = borrow_pair(em, lhs->u.index.recv);
     bool borrowed = b != NO_SLOT;
     if (!borrowed) b = park_pair(em, lhs->u.index.recv);

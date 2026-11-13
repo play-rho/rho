@@ -974,6 +974,15 @@ void emit_expr(Em *em, Node *n) {
             e(em, OP_CALL, k_ids.wretain);
             return;
         }
+        {
+            // THE ZERO-LANE READ (the session-154 validate find): a
+            // unit binding rides no lane, so reading it pushes
+            // NOTHING — the old unconditional get left an i32 on
+            // the stack wherever a `()` value was read (the
+            // `Vec[()]`/`Map[K,()]` family's imbalance)
+            int nsl0 = slots_of_ty(em, s->loc->ty);
+            if (nsl0 == 0) return;
+        }
         e(em, OP_LOCAL_GET, base);
         int nsl = slots_of_ty(em, s->loc->ty);
         for (int k = 1; k < nsl; k++) e(em, OP_LOCAL_GET, base + k);

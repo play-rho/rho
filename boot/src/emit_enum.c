@@ -521,6 +521,15 @@ u32 enum_row_nfields(Em *em, Ty *inst, usize vi) {
 
 int slots_of_ty(Em *em, Ty *t) {
     u32 n;
+    // THE UNIT-LANE LAW (the session-154 validate find): unit rides
+    // NO lane in the signature (B3 §17, payload_lanes' own first
+    // branch), so it rides none in a slot walk either. The old
+    // fallthrough answered 1, and every store of a `()` value then
+    // popped a lane the value never pushed — the stack imbalance
+    // wasm-validate names ("values remaining on stack at end of
+    // block") on any HashSet[i32] / Map[K, ()]. The param walk was
+    // the first instance of the same 1-shift
+    if (t && t->kind == TY_UNIT) return 0;
     if (ty_is_pair(t)) return 2;
     if (t && t->kind == TY_FN) return 2;   // [fnidx, box]
     if (t && t->kind == TY_APP && t->u.app.name.id
