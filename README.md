@@ -149,7 +149,7 @@ from the artifacts it ships.
 | `spec/`   | the language law: syntax, types, modules, formatting, spec |
 | `docs/`   | development guide, ecosystem plan                          |
 | `boot/`   | the C seed compiler (the trust root)                      |
-| `std/`    | standard packages (io, collections, time, rand, fs, process, wasi, encoding, hash, json, utf8, regex, text, wasm, native) |
+| `std/`    | standard packages (io, collections, time, rand, fs, process, wasi, encoding, hash, json, utf8, regex, text, wasm, native, sync) |
 | `tests/`  | suites (lang/modsys/eq/print/…) + runners                  |
 | `tools/`  | the gate, parity/fuzz legs, release + cross-runtime probes |
 | `parity/` | differential manifests (boot vs self host surfaces)       |

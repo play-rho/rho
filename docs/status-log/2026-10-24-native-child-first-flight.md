@@ -79,6 +79,23 @@ now, keeping the bounded-spin shape). WITNESSES: futex_seat_test green through b
 + wasmtime; the lane refusal identical both roads; selftest
 2342/0; diag 311, lang 183, std 46; the wasmtime legs 45/45 +
 threads 3/3 + spawn 8/8 (the seat row joined the spawn set).
+THE SECOND WIND — STD.SYNC CUT 1 + THE JOIN POLARITY FIX:
+std/sync/lib.rho lands (Mutex/RwLock/Channel, spin-cas, the
+scoped-closure law; the named-fn mut convention proven by
+probe). THE HEADLINE: THREAD_JOIN NEVER WAITED — the loop's
+branch exited when the done bit was CLEAR (i64.eqz + br_if),
+join returning immediately for unfinished children; every
+earlier spawn fixture passed by RACING (children usually beat
+the parent's prints; parked-main shapes masked it whole).
+Root-caused by a slow-child probe (join returned flag=0 in
+9ms); the fix branches on the bit itself. The "child-death
+window" retired — children never died. TWO EMIT GAPS
+registered (both block the two-worker contention row): a named
+fn as a VALUE in a helper fn misses the fnref pre-scan; a
+closure passed into a call inside a spawned closure traps
+"indirect call type mismatch". Witnesses: sync_mutex_test
+green build+validate+wasmtime BOTH roads; threads leg 4/4;
+selftest green; README's package list carries sync.
 
 ### Session 157 (2026-11-13): D1 CLOSED + THE VALUE-MODEL EVIDENCE ARC — and the self checker's same-named-targ defect the map-key probe caught
 

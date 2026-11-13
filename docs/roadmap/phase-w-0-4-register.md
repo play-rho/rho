@@ -719,6 +719,37 @@ hold.
       — the engine probe or a wasmtime upgrade closes it; the
       std.sync wrappers can use the seat NOW, keeping the
       bounded-spin shape the join itself learned).]
+      [STD.SYNC CUT 1 + THE JOIN POLARITY FIX (session 158's
+      second wind, 2026-11-13): std/sync/lib.rho lands the API
+      table — Mutex.new/with, RwLock.new/read/write,
+      Channel.new/send/recv/close — spin-cas backed, the
+      scoped-closure law whole (the guard's value flows into the
+      fn; a NAMED fn's mut param mutates through the handle —
+      the type erases the mut, the call applies it, the call
+      site marks it; closure literals read). THE FLIGHT'S
+      HEADLINE FIND — **THREAD_JOIN NEVER WAITED**: the join
+      loop's branch ran i64.eqz + br_if-exit — it exited when
+      the done bit was CLEAR, so join returned IMMEDIATELY for
+      unfinished children (a no-op join; every earlier spawn
+      fixture passed by racing — the children usually finished
+      before the parent's prints; the parked-main shapes masked
+      it completely). Root-caused by a slow-child timing probe
+      (join returned flag=0 in 9ms); fixed by branching on the
+      bit itself (wrap to i32); all three wasmtime legs green
+      again with REAL joins. The "child-death window"
+      registration above is RETIRED — children never died; the
+      join never waited. REGISTERED (two emit gaps, found by the
+      contention fixture's flights, both blocking the two-worker
+      Mutex row): (a) a named fn taken as a VALUE inside a
+      helper fn misses the fnref pre-scan ("fn value without a
+      slot" — main-thread sites work; helper-fn sites miss);
+      (b) a closure passed INTO a call inside a spawned closure
+      traps "indirect call type mismatch" (the nested-closure
+      mint's table typing). WITNESSES: sync_mutex_test green
+      through build + validate + wasmtime BOTH roads (the guard
+      laws: two guarded increments, the named-fn mut convention,
+      the read-back); the threads leg 4/4 (the row joined the
+      concurrent corpus); README's package list carries sync.]
 - [x] **E3 (0.4.0) — THE native91 PIN RECAST**: the pin's own
       header still says "the later 0.3.x cuts will flip" —
       drifted the day the first seat landed. The fixture becomes

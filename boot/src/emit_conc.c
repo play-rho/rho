@@ -174,7 +174,13 @@ void emit_thread_join(Em *em, Node *n) {
     frame_open(em, 0, SYM_NONE);
     ebtv(em, OP_LOOP);
     frame_open(em, 1, SYM_NONE);
-    // if (atomic.load64(K_THR_DONE) >> (t & 63)) & 1: return
+    // if (atomic.load64(K_THR_DONE) >> (t & 63)) & 1: return —
+    // the bit ITSELF branches (wrap to i32; nonzero = done).
+    // The pre-fix shape ran i64.eqz + br_if 1 — it exited when
+    // the bit was CLEAR: thread_join returned IMMEDIATELY for an
+    // unfinished child (a no-op join; found by the futex seat's
+    // flights — the parked-main shapes masked it, the
+    // straight-line ones never waited)
     e(em, OP_I32_CONST, K_THR_DONE);
     atomic(em, 0x11, 0);
     e(em, OP_LOCAL_GET, t);
@@ -184,7 +190,7 @@ void emit_thread_join(Em *em, Node *n) {
     e(em, OP_I64_SHR_U, 0);
     e(em, OP_I64_CONST, 1);
     e(em, OP_I64_AND, 0);
-    e(em, OP_I64_EQZ, 0);
+    e(em, OP_I32_WRAP_I64, 0);
     e(em, OP_BR_IF, 1);
     // wait64(K_THR_DONE, expected, BOUNDED): the operand row is
     // [addr(i32), expected(i64), timeout(i64)] — the expected

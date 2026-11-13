@@ -1,0 +1,35 @@
+// spec: E2's std.sync surface (docs/design/sync.md) — the
+// concurrent: true
+// scoped-closure Mutex, the guard's own laws on the seats that
+// hold today: acquire/release discipline (two guarded increments
+// then a guarded read through the SAME mutex), the
+// mut-through-fn convention (a NAMED fn's mut param mutates the
+// guarded value through the handle — the type erases the mut,
+// the call applies it, the call site marks it), and the
+// read-back through a captured handle (the closure-copy law).
+// The CONTENTION row (two spawned workers, 300 total) is
+// REGISTERED BEHIND two emit gaps found by this fixture's first
+// flights: a named fn taken as a VALUE inside a helper fn misses
+// the fnref pre-scan ("fn value without a slot"), and a closure
+// passed INTO a call inside a spawned closure traps "indirect
+// call type mismatch" — both registered on E2's row; the join
+// polarity fix the same flights root-caused (thread_join
+// returned immediately for unfinished children) LANDED whole.
+// final: n=2
+use std.sync.Mutex;
+struct Counter {
+  n: i32,
+}
+fn bump(mut c: Counter) {
+  c.n = c.n + 1;
+  return;
+}
+fn main() -> i32 {
+  let mut m = Mutex.new(Counter { n: 0 });
+  m.with(bump);
+  m.with(bump);
+  m.with(fn(c: Counter) {
+    printf("n={}\n", c.n);
+  });
+  return 0;
+}

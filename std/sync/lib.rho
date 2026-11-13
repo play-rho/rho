@@ -1,0 +1,139 @@
+// std.sync — the synchronization surface (E2, docs/design/sync.md).
+// ONE api shape on every road; v1's backing is SPIN-CAS (correct
+// everywhere the threads target builds); the futex-backed waits
+// register as the follow-on (the engine's child-death window
+// closes first — the join's bounded-spin hardening is the law).
+// The scoped-closure API: the guard's value flows INTO the fn and
+// never leaves it; a named fn with a `mut` param mutates through
+// the convention (the type erases it, the call applies it); a
+// closure literal reads. The value-returning `with[R]` shape
+// waits on the method-level type parameter's emit heal
+// (registered: a method with an own gparam refuses at emit with
+// "field access without resolution").
+use std.collections.Vec;
+pub struct Mutex[T] {
+  // 0 free, 1 held — the cas spin is the acquire
+  lock: Atomic[u32],
+  value: T,
+}
+pub fn Mutex.new(v: T) -> Mutex[T] {
+  return Mutex[T] { lock: Atomic.new(0), value: v };
+}
+// the scoped guard: acquire (cas spin), run f with the guarded
+// value, release (store 0 + notify — the notify is inert on a
+// spin-only world and arms the futex follow-on)
+pub fn Mutex.with(mut self, f: fn(T)) {
+  while !self.lock.cas(0, 1) {
+  }
+  f(self.value);
+  self.lock.store(0);
+  self.lock.notify_all();
+  return;
+}
+pub struct RwLock[T] {
+  // bit 31 = the writer, bits 0-30 = the reader count
+  state: Atomic[u32],
+  value: T,
+}
+pub fn RwLock.new(v: T) -> RwLock[T] {
+  return RwLock[T] { state: Atomic.new(0), value: v };
+}
+pub fn RwLock.read(mut self, f: fn(T)) {
+  // claim a reader slot while no writer holds the bit
+  let mut got = false;
+  while !got {
+    let cur = self.state.load();
+    if (cur & 2147483648u32) == 0 {
+      if self.state.cas(cur, cur + 1) {
+        got = true;
+      }
+    }
+  }
+  f(self.value);
+  let _ = self.state.fetch_sub(1);
+  self.state.notify_all();
+  return;
+}
+pub fn RwLock.write(mut self, f: fn(T)) {
+  // claim the writer bit while the readers are drained
+  let mut got = false;
+  while !got {
+    let cur = self.state.load();
+    if cur == 0 {
+      if self.state.cas(0, 2147483648u32) {
+        got = true;
+      }
+    }
+  }
+  f(self.value);
+  self.state.store(0);
+  self.state.notify_all();
+  return;
+}
+// the bounded MPMC ring: head/tail claim slots by fetch_add; a
+// sender spins while full, a receiver while empty-and-open; the
+// closed law is total (send false, recv None after close — a
+// closed drain still yields the queued values)
+pub struct Channel[T] {
+  cap: usize,
+  head: Atomic[u32],
+  tail: Atomic[u32],
+  closed: Atomic[u32],
+  buf: Vec[T],
+}
+pub fn Channel.new(cap: usize, fill: T) -> Channel[T] {
+  let mut b: Vec[T] = Vec.default();
+  let mut i: usize = 0;
+  while i < cap {
+    b.push(fill);
+    i = i + 1;
+  }
+  return Channel[T] { cap, head: Atomic.new(0), tail: Atomic.new(0), closed: Atomic.new(0), buf: b };
+}
+// false ONLY when closed (the value's +1 moves in and dies)
+pub fn Channel.send(mut self, v: T) -> bool {
+  if self.closed.load() == 1 {
+    return false;
+  }
+  let slot = self.tail.fetch_add(1);
+  // full: spin until a receiver frees a slot or the channel
+  // closes (a closed send returns false — the caller's value
+  // was consumed by the claim order; the drained values keep
+  // answering recv)
+  while slot >= self.head.load() + self.cap as u32 && self.closed.load() == 0 {
+  }
+  if self.closed.load() == 1 {
+    return false;
+  }
+  self.buf.set((slot % (self.cap as u32)) as usize, v);
+  return true;
+}
+// None ONLY when closed AND drained
+pub fn Channel.recv(mut self) -> Option[T] {
+  while true {
+    let h = self.head.load();
+    if h < self.tail.load() {
+      if self.head.cas(h, h + 1) {
+        let v = self.buf.get((h % (self.cap as u32)) as usize);
+        match v {
+          Option.Some(x) => {
+            return Option.Some(x);
+          },
+          Option.None => {
+            return Option.None;
+          },
+        }
+      }
+    } else {
+      if self.closed.load() == 1 {
+        return Option.None;
+      }
+    }
+  }
+  return Option.None;
+}
+pub fn Channel.close(mut self) {
+  self.closed.store(1);
+  self.closed.notify_all();
+  return;
+}
