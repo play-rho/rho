@@ -312,11 +312,19 @@ pub fn ty_dyn_deep(t: Ty) -> bool {
 // the DECLARATION seats' validator (params, returns, fields,
 // seats): the same laws, then the named dyn refusal — boot's
 // check_annotation twin (the BODY lets accept; the coercion
-// consults at their compare)
+// consults at their compare). THE CONTAINER CUT'S NARROWING
+// (session 154, boot's own law): only a BARE dyn refuses here —
+// a dyn nested in a container arg (Vec[dyn Draw] crossing a fn
+// boundary) is the heterogeneous container's own shape, its
+// cells ordinary rc elem kinds; the emit cut's refusals retired
+// with the lanes that materialize them
 pub fn ty_validate_decl(mut ck: Ck, t: Ty) {
   ty_validate(mut ck, t);
-  if ty_dyn_deep(t) {
-    bail(mut ck, "'" + render(t) + "': a dyn in a declaration seat rides the D1 emit cut (type-system §32)");
+  match t {
+    Ty.Dyn(_, _) => {
+      bail(mut ck, "'" + render(t) + "': a dyn in a declaration seat rides the D1 emit cut (type-system §32)");
+    },
+    _ => {},
   }
 }
 // D1 §32.1: the annotation-driven pair coercion — boot's

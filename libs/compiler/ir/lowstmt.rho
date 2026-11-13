@@ -21,7 +21,6 @@ use check.Local;
 use check.Ty;
 use check.same;
 use check.expr_ty;
-use check.ty_dyn_deep;
 use check.render;
 use check.comptime_bool;
 use parse;
@@ -668,14 +667,18 @@ pub fn low_let[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
               lw.ck.locals.push(Local { name: s.name, ty: a, is_mut: s.is_mut, consumed: false });
               return;
             },
-            _ => {
-              if ty_dyn_deep(a) {
-                lw.err = "lowering: '" + render(a) + "': a dyn value rides the D1 emit cut (the vtable pair materializes there; type-system §32)";
-                return;
-              }
-            },
+            _ => {},
           }
         },
+        // THE DEEP-DYN REFUSAL RETIRES WHOLE (session 154,
+        // the container + aggregate lanes' landing — boot's
+        // own law): a dyn nested in the annotation rides the
+        // ELEMENT seats — the container cell registers as an
+        // ordinary rc elem kind (width 4, the header
+        // self-dispatches at death), a tuple/array cell rides
+        // the aggregate steps as a plain rc ref lane. The
+        // DECLARATION seats (params, returns, fields) keep
+        // the check-side named refusal
         Option.None => {},
       }
       let v = wc.low_expr_w(mut lw, init, Option.Some(t));

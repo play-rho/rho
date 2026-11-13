@@ -218,6 +218,13 @@ pub fn is_managed_field_ty(ck: Ck, ls: Layouts, t: Ty) -> bool {
     Ty.Shared(_) => {
       return true;
     },
+    // D1 §32.1 (the container cut, session 154): a dyn payload is
+    // an ordinary rc ref lane — the Some/None row owns the pair's
+    // +1 (the get path's leak: the row's death never walked an
+    // unmanaged payload, and the cell-load's +1 stayed in the row)
+    Ty.Dyn(_, _) => {
+      return true;
+    },
     Ty.App(name, args, _) => {
       match lookup_type_closure(ck, ck.cur_mod, name) {
         Option.Some(ts) => {
@@ -319,6 +326,16 @@ pub fn arel_steps_of(ck: Ck, mut ls: Layouts, home: Module, t: Ty) -> Vec[ERelSt
 }
 // one element's step at its byte offset (the erel classification)
 fn agg_step_push(ck: Ck, mut ls: Layouts, home: Module, et: Ty, bo: u32, mut out: Vec[ERelStep]) {
+  // D1 §32.1 (the aggregate lane, session 154): a dyn cell is an
+  // ORDINARY rc ref lane in the row — released plainly (the pair's
+  // own header self-dispatches the shared walker)
+  match et {
+    Ty.Dyn(_, _) => {
+      out.push(ERelStep.ERelRef(bo));
+      return;
+    },
+    _ => {},
+  }
   if same(et, Ty.Str) {
     out.push(ERelStep.ERelBuf(bo));
     return;
@@ -460,6 +477,12 @@ pub fn walk_acts_for(ck: Ck, mut ls: Layouts, home: Module, ftys: Vec[Ty], offs:
       },
       Ty.Shared(_) => {
         acts.push(WalkAct.WArel(off));
+      },
+      // D1 §32.1 (the container cut, session 154): a dyn FIELD is
+      // an ordinary rc cell — the header self-dispatches the shared
+      // pair walker
+      Ty.Dyn(_, _) => {
+        acts.push(WalkAct.WRel(off));
       },
       // the inline-aggregate conversion: a managed tuple/array
       // field's elements die through the unconditional steps (the
@@ -734,6 +757,14 @@ fn elem_lane_row(ck: Ck, ls: Layouts, home: Module, t: Ty) -> Result[Vec[u32], s
     Ty.Str | Ty.Slice(_) | Ty.Fn(_, _) => {
       let mut r: Vec[u32] = Vec.default();
       r.push(0);
+      r.push(0);
+      return Result.Ok(r);
+    },
+    // D1 §32.1 (the aggregate lane): a dyn cell is ONE 4-byte ref
+    // lane in a row (the pair reference; the vtable never rides
+    // the row — the header owns it)
+    Ty.Dyn(_, _) => {
+      let mut r: Vec[u32] = Vec.default();
       r.push(0);
       return Result.Ok(r);
     },

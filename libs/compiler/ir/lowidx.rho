@@ -128,6 +128,13 @@ pub fn elem_width_of(mut lw: Lower, el: Ty) -> Result[u32, string] {
     Ty.Str => {
       return Result.Ok(8);
     },
+    // D1 §32.1 (the container cut, session 154): the dyn cell is
+    // ONE 4-byte reference — the pair rides the block as an
+    // ordinary rc elem kind (the header self-dispatches at death;
+    // boot's emit_str.c dyn-4 twin)
+    Ty.Dyn(_, _) => {
+      return Result.Ok(4);
+    },
     Ty.Slice(els) => {
       return Result.Ok(8);
     },

@@ -100,10 +100,15 @@ tests/lang/prelude_methods_test.rho
 # D1 §32.1 (the emit cut's self-road landing, session 154): the
 # dispatch and the assignment coercion ride the re-host floor —
 # both roads' fixtures pin the same stdout (no bump probe); the
-# DEATH row (dyn_pair_death) pins a bump and rides the battery's
-# self twin if the roads split
+# container death row's 67024 bump agrees cross-road (the get-
+# path leak healed) and rides the floor beside the container and
+# tuple rows; the dyn_pair_death row alone splits (the selfcli
+# road's startup residue) and its self twin rides the battery
 tests/lang/dyn_dispatch_test.rho
 tests/lang/dyn_assign_test.rho
+tests/lang/dyn_container_test.rho
+tests/lang/dyn_container_death_test.rho
+tests/lang/dyn_tuple_test.rho
 # the f64 root: f64_sqrt lowers to wasm's f64.sqrt (0x9F) on both
 # roads, and the interpreter arm answers it exactly — the pinned
 # roots (an irrational, the min subnormal, the n-body's own d2

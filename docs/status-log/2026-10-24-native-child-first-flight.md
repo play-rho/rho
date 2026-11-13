@@ -121,6 +121,34 @@ CONTAINER cut on self (Vec[dyn Draw]: the check's overload-lane
 dyn consult + the push-lane materialize + the dyn slice cell —
 boot's container cut is the porting map).
 
+THE THIRD ARC — THE CONTAINER + AGGREGATE LANES (the row's tail
+closed, same session): the check's OVERLOAD-LANE DYN CONSULT at
+both pickers (the free lane and the method lane — boot's
+pick_overload twin: visibility via has_visible_impl, the
+candidate fits without unify); the ARG-LANE MATERIALIZATION at
+all three call seats (lowdyn's dyn_arg_at); the dyn slice cell
+(elem_width 4; stamp_slice_walker's is_rc admits it by
+construction — no new registration law); the AGGREGATE lane (a
+dyn tuple/array cell = one 4-byte ERelRef lane in
+agg_step_push + elem_lane_row). TWO LAW DIVERGENCES the port
+caught, both healed at boot's own law: the DECLARATION-seat
+refusal narrows to the BARE dyn (a Vec[dyn] param is the
+container's own shape), and the INSTANTIATION re-check validates
+BODY-grade at its params (boot's ck_fn_body — the Ck grows
+inst_recheck, so push[dyn Draw]'s clone never re-walks the
+declaration seats). THE GET-PATH LEAK (the arc's own find,
+rooted by bisected probes): the death container leaked 141
+B/round through self — one-push clean, 8-push clean, two-impls
+clean, +get LEAKS — is_managed_field_ty missed Ty.Dyn, so
+Option[dyn Draw]'s row never walked its payload (the pair + VT +
+obj stranded in the row at every get); the dyn payload is now an
+ordinary managed rc lane and the erel plan's ref step lands
+automatically. WITNESSES: all five dyn fixtures green through
+rho-self; dyn_container + dyn_tuple byte-agreed on wasmtime
+(validate clean); the death container recycles at the 67024
+floor CROSS-ROAD (the fixture's own pin — no battery twin
+needed); the five rows joined the re-host floor.
+
 
 
 ### Session 153 (2026-11-12): THE SPAN SEATS, THE DOCS REPAYMENT, THE FnSym VERIFICATION — and the day's second half: THE KERNEL CLASSING FIX + D1's HETEROGENEOUS CONTAINER

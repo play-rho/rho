@@ -54,6 +54,7 @@ use lex.span;
 use fmtd.fmt_scan_holes;
 use syms.lookup_type;
 use syms.lookup_type_closure;
+use impls.has_visible_impl;
 use syms.method_candidates;
 use ty;
 use ty.Ty;
@@ -471,6 +472,34 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
           if ty_is_err(at) {
             fits = false;
           } else {
+            // D1 §32.1 (the container cut's check side, session
+            // 154 — boot's pick_overload dyn consult twin): a
+            // dyn-typed param meeting a CONCRETE arg with a
+            // visible impl fits WITHOUT unifying (the emit
+            // materializes the pair at the call seat); an arg
+            // with no visible impl keeps the picker's own refusal
+            let mut dynco = false;
+            match pt_key {
+              Ty.Dyn(tname2, _) => {
+                match at {
+                  Ty.App(an, _, _) => {
+                    match lookup_type(ck, ck.cur_mod, tname2) {
+                      Option.Some(ts2) => {
+                        if ts2.decl.kind == NodeKind.TraitDecl && has_visible_impl(ck, ck.cur_mod, tname2, an) {
+                          dynco = true;
+                        }
+                      },
+                      Option.None => {},
+                    }
+                    if !dynco {
+                      fits = false;
+                    }
+                  },
+                  _ => {},
+                }
+              },
+              _ => {},
+            }
             // unify against the param BEFORE substitution — the
             // vars must survive so they can bind (substituting
             // first would erase them into Err placeholders);
@@ -478,8 +507,10 @@ pub fn call_ty[WC: WalkCore](mut ck: Ck, e: Node, want: Option[Ty], wc: WC) -> T
             // same-type once bound (boot's ck_unify law — the
             // blind pt_is_var rebind once accepted same_t(1, "s")
             // with T both i32 and string)
-            if !unify_into(mut ck, pt_key, at, fnames, mut tys) {
-              fits = false;
+            if fits && !dynco {
+              if !unify_into(mut ck, pt_key, at, fnames, mut tys) {
+                fits = false;
+              }
             }
           }
           // the mut marker pairs both directions (§1.1)
@@ -1571,21 +1602,50 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
       if ty_is_err(at) {
         fits = false;
       } else {
-        if pt_is_var(pt_key) {
-          // bind the variable to the arg's type (an owner var left
-          // open by a non-App receiver binds here too) — keyed by
-          // the fresh spelling, value side unchanged
-          let vn = var_name(pt_key);
-          let mut vi: usize = 0;
-          while vi < all_fnames.len() {
-            if all_fnames.get(vi).get() == vn {
-              all_tys.set(vi, at);
+        // D1 §32.1 (the container cut's check side, session 154 —
+        // boot's method-lane dyn consult twin): a dyn-typed param
+        // meeting a CONCRETE arg with a visible impl fits without
+        // unifying (the emit materializes at the call seat); v.push
+        // rides THIS lane
+        let mut dynco2 = false;
+        match pt_key {
+          Ty.Dyn(tname3, _) => {
+            match at {
+              Ty.App(an3, _, _) => {
+                match lookup_type(ck, ck.cur_mod, tname3) {
+                  Option.Some(ts3) => {
+                    if ts3.decl.kind == NodeKind.TraitDecl && has_visible_impl(ck, ck.cur_mod, tname3, an3) {
+                      dynco2 = true;
+                    }
+                  },
+                  Option.None => {},
+                }
+                if !dynco2 {
+                  fits = false;
+                }
+              },
+              _ => {},
             }
-            vi = vi + 1;
-          }
-        } else {
-          if !unify_into(mut ck, pt_key, at, all_fnames, mut all_tys) {
-            fits = false;
+          },
+          _ => {},
+        }
+        if !dynco2 {
+          if pt_is_var(pt_key) {
+            // bind the variable to the arg's type (an owner var left
+            // open by a non-App receiver binds here too) — keyed by
+            // the fresh spelling, value side unchanged
+            let vn = var_name(pt_key);
+            let mut vi: usize = 0;
+            while vi < all_fnames.len() {
+              if all_fnames.get(vi).get() == vn {
+                all_tys.set(vi, at);
+              }
+              vi = vi + 1;
+            }
+          } else {
+            if !unify_into(mut ck, pt_key, at, all_fnames, mut all_tys) {
+              fits = false;
+            }
           }
         }
       }

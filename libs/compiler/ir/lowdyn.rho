@@ -258,6 +258,67 @@ pub fn low_dyn_dispatch[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC, dt: Ty)
   }
   return Val.I64(0);
 }
+// THE ARG LANE (§32.1, the container cut, session 154 — boot's
+// emit_arg_for_param twin): a dyn-typed param meeting a CONCRETE
+// argument materializes the pair AT THE CALL SEAT (the let-site
+// coercion's own shape; the check's overload-lane consult already
+// fitted the candidate). Returns None for the ordinary path (not
+// a dyn seat, or a dyn→dyn pass — the read's own retain carries
+// the +1); Some(v) with lw.err set on failure
+pub fn dyn_arg_at[WC: LowExprCore](mut lw: Lower, arg: Node, pt: Ty, wc: WC) -> Option[Val] {
+  match pt {
+    Ty.Dyn(tname, _) => {
+      if lw.native {
+        lw.err = "lowering: 'dyn " + tname + "': the native roads refuse dyn here (the wasm road is D1's emit-cut seat; type-system §32)";
+        return Option.Some(Val.I64(0));
+      }
+      // a dyn EXPRESSION passes through the ordinary path (the
+      // read owns the +1 — the rebind's own law)
+      let conc = expr_ty(mut lw.ck, arg, Option.None);
+      if lw.ck.err != "" {
+        lw.err = "lowering: " + lw.ck.err;
+        return Option.Some(Val.I64(0));
+      }
+      match conc {
+        Ty.Dyn(_, _) => {
+          return Option.None;
+        },
+        _ => {},
+      }
+      let mut trd: Option[Node] = Option.None;
+      match lookup_type(lw.ck, lw.ck.cur_mod, tname) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.TraitDecl {
+            trd = Option.Some(ts.decl);
+          }
+        },
+        Option.None => {},
+      }
+      let tr = match trd {
+        Option.Some(t0) => {
+          t0
+        },
+        Option.None => {
+          lw.err = "lowering: the dyn names a visible trait";
+          return Option.Some(Val.I64(0));
+        },
+      };
+      let v0 = wc.low_expr_w(mut lw, arg, Option.Some(conc));
+      if lw.err != "" || lw.dead {
+        return Option.Some(Val.I64(0));
+      }
+      let rv = materialize(mut lw, v0, ir_ty(conc));
+      let pair = dyn_materialize(mut lw, rv, tr, conc);
+      if lw.err != "" {
+        return Option.Some(Val.I64(0));
+      }
+      return Option.Some(Val.Reg(pair));
+    },
+    _ => {
+      return Option.None;
+    },
+  }
+}
 // the layout's decl seat never rides the dyn pair (the mint reads
 // acts/key; the digest reads key/size/offs/ftys) — a path-only
 // stub keeps the Layout whole without crossing into the par

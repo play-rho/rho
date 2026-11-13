@@ -674,12 +674,35 @@ hold.
 //      built module); dyn_pair_death green with the battery's own
 //      bump pin (in-process 65936; the selfcli road's residue
 //      measures 65808 — each seat pins its own number); the
-//      dispatch/assignment rows ride the re-host floor. STILL
-//      OPEN under this row: the AGGREGATE lane (dyn in a tuple —
-//      dyn_tuple_test keeps its named refusal) and the CONTAINER
-//      cut on self (Vec[dyn Draw]: the check's overload-lane dyn
-//      consult + the push-lane materialize + the dyn slice cell —
-//      boot's container cut ports next).]
+//      dispatch/assignment rows ride the re-host floor.
+//      [THE CONTAINER + AGGREGATE LANES LANDED (session 154's
+//      third arc — the row's tail closed): the check's OVERLOAD-
+//      LANE DYN CONSULT at both pickers (the free lane + the
+//      method lane — boot's pick_overload twin: visibility via
+//      has_visible_impl, fits without unify); the ARG-LANE
+//      MATERIALIZATION at all three call seats (lowdyn's dyn_arg_
+//      at — the free, module-qualified, and method loops); the
+//      dyn slice cell (elem_width 4; stamp_slice_walker's is_rc
+//      admits it by construction); the AGGREGATE lane (a dyn
+//      tuple/array cell = one 4-byte ERelRef lane — agg_step_push
+//      + elem_lane_row); THE ENUM PAYLOAD (the get path's find:
+//      is_managed_field_ty missed Ty.Dyn, so Option[dyn Draw]'s
+//      row never walked its payload — the death probe leaked
+//      141 B/round, the pair + VT + obj stranded in the row; the
+//      dyn payload is now an ordinary managed rc lane, the erel
+//      plan's ref step automatic); the DECLARATION-seat refusal
+//      narrowed to the BARE dyn (boot's check_annotation law — a
+//      Vec[dyn] param is the container's own shape) and the
+//      INSTANTIATION re-check validates BODY-grade at its params
+//      (boot's ck_fn_body law — the Ck grows inst_recheck, so
+//      push[dyn Draw]'s clone never re-walks the declaration
+//      seats); the deep-dyn LET refusal RETIRES whole. WITNESSES:
+//      dyn_container/dyn_tuple green through rho-self AND
+//      wasmtime byte-agreed (validate clean); the death container
+//      recycles at the 67024 floor through self (the get-path leak
+//      healed, measured by bisected probes: 1-push clean, 8-push
+//      clean, two-impls clean, +get leaks — the enum payload's
+//      classification was the whole family).]
 
 
       [THE COERCION SLICE + THE SEAM LANDED 2026-11-12 (session

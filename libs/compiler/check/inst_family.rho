@@ -143,7 +143,14 @@ pub fn instantiate_with[W: WalkStmt](mut ck: Ck, f: Node, home: Module, names: V
   // stamps TY_APP.decl; the re-check resolves wide instead)
   let saved_ladder = ck.emit_ladder;
   ck.emit_ladder = true;
+  // D1 §32.1 (the container cut, session 154): the clone re-checks
+  // BODY-grade at its params (boot's ck_fn_body law) — a
+  // substituted dyn elem param (push[dyn Draw]) is the container
+  // lane's own shape, never a source declaration seat
+  let saved_recheck = ck.inst_recheck;
+  ck.inst_recheck = true;
   wlk.fn_check_w(mut ck, cl);
+  ck.inst_recheck = saved_recheck;
   ck.emit_ladder = saved_ladder;
   ck.locals = saved_locals;
   ck.scope_floor = saved_floor;

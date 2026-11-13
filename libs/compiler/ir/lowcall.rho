@@ -55,6 +55,7 @@ use lower_tymap.ir_ty;
 use lowhelp.is_buf_ty;
 use lowhelp.is_fn_ty;
 use lowdyn.low_dyn_dispatch;
+use lowdyn.dyn_arg_at;
 use lowhelp.is_rc;
 use lowhelp.is_slice_ty;
 use lowhelp.layout_for;
@@ -163,7 +164,15 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
                       Option.Some(pt0) => pt0,
                       Option.None => Ty.Err,
                     };
-                    let v = wc.low_expr_w(mut lw, e.args.get(ai as usize).get(), Option.Some(pt));
+                    // D1 §32.1's arg lane (the module-qualified seat)
+                    let v = match dyn_arg_at(mut lw, e.args.get(ai as usize).get(), pt, wc) {
+                      Option.Some(pv) => {
+                        pv
+                      },
+                      Option.None => {
+                        wc.low_expr_w(mut lw, e.args.get(ai as usize).get(), Option.Some(pt))
+                      },
+                    };
                     if lw.err != "" || lw.dead {
                       return Val.I64(0);
                     }
@@ -786,7 +795,16 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
       Option.Some(pt0) => pt0,
       Option.None => Ty.Err,
     };
-    let v = wc.low_expr_w(mut lw, e.args.get(ai as usize).get(), Option.Some(pt));
+    // D1 §32.1's arg lane: a dyn-typed param meeting a concrete
+    // argument materializes the pair at the call seat
+    let v = match dyn_arg_at(mut lw, e.args.get(ai as usize).get(), pt, wc) {
+      Option.Some(pv) => {
+        pv
+      },
+      Option.None => {
+        wc.low_expr_w(mut lw, e.args.get(ai as usize).get(), Option.Some(pt))
+      },
+    };
     if lw.err != "" || lw.dead {
       return Val.I64(0);
     }
@@ -1696,7 +1714,15 @@ pub fn low_call[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc: W
       Option.Some(pt0) => pt0,
       Option.None => Ty.Err,
     };
-    let v = wc.low_expr_w(mut lw, e.args.get(ai as usize).get(), Option.Some(pt));
+    // D1 §32.1's arg lane (the free-fn seat's own twin)
+    let v = match dyn_arg_at(mut lw, e.args.get(ai as usize).get(), pt, wc) {
+      Option.Some(pv) => {
+        pv
+      },
+      Option.None => {
+        wc.low_expr_w(mut lw, e.args.get(ai as usize).get(), Option.Some(pt))
+      },
+    };
     if lw.err != "" || lw.dead {
       return Val.I64(0);
     }

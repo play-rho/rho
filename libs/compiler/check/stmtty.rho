@@ -994,7 +994,16 @@ pub fn fn_check_g[W: WalkExpr](mut ck: Ck, f: Node, wlk: W) {
           },
           _ => {},
         }
-        ty_validate_decl(mut ck, t);
+        // D1 §32.1 (the container cut, session 154): inside a
+        // generic clone's re-check the SUBSTITUTED params validate
+        // body-grade — boot's ck_fn_body law (pre-typed sems, no
+        // declaration-seat re-walk); the source declaration keeps
+        // the bare-dyn refusal
+        if ck.inst_recheck {
+          ty_validate(mut ck, t);
+        } else {
+          ty_validate_decl(mut ck, t);
+        }
       },
       Option.None => {
         if pr.name == "self" && f.owner != "" {
