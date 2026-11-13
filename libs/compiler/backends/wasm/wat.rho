@@ -34,6 +34,17 @@ fn vt_name(t: ValT) -> string {
 }
 fn op_name(op: WOp, imm: u64) -> string {
   match op {
+    // E2 (the spawn-state law): the passive-segment pair + the
+    // emit-side marker (never serialized)
+    WOp.MemoryInit => {
+      return "memory.init";
+    },
+    WOp.DataDrop => {
+      return "data.drop";
+    },
+    WOp.DataInitAll => {
+      return "data.init_all";
+    },
     WOp.Simd => {
       return "simd";
     },

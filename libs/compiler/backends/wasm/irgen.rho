@@ -587,6 +587,16 @@ fn gen_module_g(mut funcs: Vec[IrFunc], ls: Layouts, statics: Vec[GDef], tests: 
   // here; the interpreter keeps calling "main" by name.
   {
     let mut sc: Vec[WInstr] = Vec.default();
+    // E2 (the spawn-state law): the threads profile's segments are
+    // PASSIVE (a wasi-threads host re-instantiates the module per
+    // child over the SHARED memory — active segments would reset
+    // the kernel state words under the parent's live heap at every
+    // child start). _start applies them once, ahead of everything;
+    // the marker expands at serialization against the FINAL
+    // segment table; the child's instance never runs _start
+    if threads {
+      sc.push(instr(WOp.DataInitAll, 0));
+    }
     if entry_idx2 >= 0 {
       sc.push(instr(WOp.Call, entry_idx2 as u64));
     } else if main_idx2 >= 0 {

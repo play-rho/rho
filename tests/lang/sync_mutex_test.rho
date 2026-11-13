@@ -10,11 +10,14 @@
 // The guard rides a HELPER fn (the named-fn-as-value inside a
 // closure was the fnref pre-scan's find — a statement-shaped
 // block TAIL fell scan_expr's silent default; fixed in the same
-// flight). The two-SPAWNED-workers row is REGISTERED BEHIND the
-// unaligned-atomic trap: any atomic op through the spawn capture
-// chain (worker closure -> helper -> m.with) traps
-// "unaligned atomic" on this engine — the repro is minimal and
-// rides E2's row.
+// flight). The two-SPAWNED-workers contention twin LANDED as
+// tests/threads/sync_spawn_test.rho (the unaligned-atomic trap
+// that held it is healed: the spawn-state law — a wasi-threads
+// host re-instantiates the module per child over the shared
+// memory, and the ACTIVE data segments re-applied at every child
+// instantiation, resetting the allocator's state words under the
+// parent's live heap; the segments ride PASSIVE now, applied once
+// by _start's memory.init prologue).
 // final: n=300
 use std.sync.Mutex;
 // the count rides an ATOMIC cell: this host's engine keeps a

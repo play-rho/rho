@@ -647,4 +647,5 @@ ok   file:tests/threads/futex_seat_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-649/649 passed
+ok   file:tests/threads/sync_spawn_test.rho
+650/650 passed

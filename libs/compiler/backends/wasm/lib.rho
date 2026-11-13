@@ -150,7 +150,35 @@ pub fn write(m: WModule) -> Vec[u8] {
   }
   for f in m.funcs.items() {
     sm.add_func(f.tyidx);
-    let body = code.encode_code(f.code);
+    // E2 (the spawn-state law): expand _start's init marker against
+    // the FINAL segment table (the literal pool grows in a late
+    // pass — any count snapshotted at emit time would miss
+    // segments); the expansion is the per-segment
+    // (dst=offset, src=0, len) memory.init + data.drop pair
+    let mut exp: Vec[WInstr] = Vec.default();
+    let mut has_marker = false;
+    for ins in f.code.items() {
+      if ins.op == WOp.DataInitAll {
+        has_marker = true;
+        let mut di: usize = 0;
+        while di < m.datas.len() {
+          let d = m.datas.get(di).get();
+          exp.push(instr(WOp.I32Const, d.offset as u64));
+          exp.push(instr(WOp.I32Const, 0));
+          exp.push(instr(WOp.I32Const, d.bytes.len() as u64));
+          exp.push(instr(WOp.MemoryInit, di as u64));
+          exp.push(instr(WOp.DataDrop, di as u64));
+          di = di + 1;
+        }
+      } else {
+        exp.push(ins);
+      }
+    }
+    let body = if has_marker {
+      code.encode_code(exp)
+    } else {
+      code.encode_code(f.code)
+    };
     sm.add_code(Func.new(encode_locals(f.locals), body));
   }
   sm.set_table_min(m.table_min);

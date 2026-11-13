@@ -105,9 +105,11 @@ static u8 opcode_of(WOp op, u8 *prefix) {
     switch (op) {
     case OP_SIMD: case OP_SIMD_V128_LOAD: case OP_SIMD_V128_STORE:
     case OP_ATOMIC:
-        return 0xFF;   // W.0.2.3j / W.0.2.3h h4: serialized by
-                      // write_instr's own prefix path (0xFD/0xFE
-                      // + LEB subopcode)
+    case OP_MEMORY_INIT: case OP_DATA_DROP: case OP_DATA_INIT_ALL:
+        return 0xFF;   // W.0.2.3j / W.0.2.3h h4 / E2: serialized by
+                      // write_instr's own path (0xFD/0xFE/0xFC +
+                      // LEB subopcode) or expanded at the code-loop
+                      // (the DATA_INIT_ALL marker)
     case OP_UNREACHABLE: return 0x00;
     case OP_NOP: return 0x01;
     case OP_BLOCK: return 0x02;
@@ -281,6 +283,19 @@ static void write_instr(WBuf *b, WInstr *in) {
         wbuf_leb(b, in->imm);
         wbuf_leb(b, atomic_natural_align(in->imm));
         wbuf_leb(b, in->t1 == 0xFFFFFFFFu ? 0 : in->t1);
+        return;
+    }
+    if (in->op == OP_MEMORY_INIT || in->op == OP_DATA_DROP) {
+        // E2 (the spawn-state law): the bulk-memory pair — 0xFC +
+        // subopcode. memory.init takes TWO LEB immediates in the
+        // shipped binary order: the DATA segment index (imm)
+        // first, then the memory index — reserved 0, one memory
+        // (pinned against wat2wasm: `(memory.init 1)` emits
+        // fc 08 01 00); data.drop the segment index alone
+        wbuf_u8(b, 0xFC);
+        wbuf_leb(b, in->op == OP_MEMORY_INIT ? 0x08 : 0x09);
+        wbuf_leb(b, in->imm);
+        if (in->op == OP_MEMORY_INIT) wbuf_leb(b, 0);
         return;
     }
     u8 prefix;
@@ -535,6 +550,16 @@ WBuf *wasm_write(WModule *m) {
         write_section(out, 9, &s);
     }
 
+    // E2 (the spawn-state law): the DataCount section — REQUIRED
+    // by the spec when memory.init/data.drop appear (the shared
+    // profile's passive segments), and it precedes the code
+    // section by law
+    if (m->mem_shared && ALEN(m->data)) {
+        WBuf s = {0};
+        wbuf_leb(&s, ALEN(m->data));
+        write_section(out, 12, &s);
+    }
+
     // code section
     if (ALEN(m->funcs)) {
         WBuf s = {0};
@@ -560,8 +585,31 @@ WBuf *wasm_write(WModule *m) {
                 wbuf_u8(&body, valtype_code(ls[k]));
                 k = j;
             }
-            for (usize pc = 0; pc < ALEN(m->funcs[i].code); pc++)
+            for (usize pc = 0; pc < ALEN(m->funcs[i].code); pc++) {
+                // E2 (the spawn-state law): the marker expands
+                // HERE, against the final segment table — the
+                // per-segment (dst=offset, src=0, len) init + drop
+                if (m->funcs[i].code[pc].op == OP_DATA_INIT_ALL) {
+                    for (usize di = 0; di < ALEN(m->data); di++) {
+                        wbuf_u8(&body, 0x41);
+                        wbuf_leb_s(&body,
+                                   (i64)(i32)m->data[di].offset);
+                        wbuf_u8(&body, 0x41);
+                        wbuf_leb_s(&body, 0);
+                        wbuf_u8(&body, 0x41);
+                        wbuf_leb_s(&body, (i64)m->data[di].len);
+                        wbuf_u8(&body, 0xFC);
+                        wbuf_leb(&body, 0x08);
+                        wbuf_leb(&body, di);
+                        wbuf_leb(&body, 0);
+                        wbuf_u8(&body, 0xFC);
+                        wbuf_leb(&body, 0x09);
+                        wbuf_leb(&body, di);
+                    }
+                    continue;
+                }
                 write_instr(&body, &m->funcs[i].code[pc]);
+            }
             wbuf_leb(&s, body.len);
             wbuf_bytes(&s, body.buf, body.len);
         }
@@ -570,13 +618,29 @@ WBuf *wasm_write(WModule *m) {
 
     // data section
     if (ALEN(m->data)) {
+        // E2 (the spawn-state law): the SHARED profile serializes
+        // every segment PASSIVE + a DataCount section — a wasi
+        // threads host re-instantiates the module per child over
+        // the shared memory, and active segments re-apply at each
+        // instantiation (the kernel state words reset under the
+        // parent's live heap; the allocator then hands out
+        // addresses inside live blocks). Passive segments apply
+        // once, from _start's memory.init prologue — the child
+        // instance never runs _start. The DataCount section (id
+        // 12) is REQUIRED by the spec when memory.init/data.drop
+        // appear, and precedes the code section
+        bool passive = m->mem_shared;
         WBuf s = {0};
         wbuf_leb(&s, ALEN(m->data));
         for (usize i = 0; i < ALEN(m->data); i++) {
-            wbuf_u8(&s, 0x00);   // active, memory 0
-            wbuf_u8(&s, 0x41);   // i32.const
-            wbuf_leb_s(&s, (i64)(i32)m->data[i].offset);
-            wbuf_u8(&s, 0x0B);   // end
+            if (passive) {
+                wbuf_u8(&s, 0x01);   // passive
+            } else {
+                wbuf_u8(&s, 0x00);   // active, memory 0
+                wbuf_u8(&s, 0x41);   // i32.const
+                wbuf_leb_s(&s, (i64)(i32)m->data[i].offset);
+                wbuf_u8(&s, 0x0B);   // end
+            }
             wbuf_leb(&s, m->data[i].len);
             wbuf_bytes(&s, m->data[i].bytes, m->data[i].len);
         }
@@ -962,9 +1026,16 @@ const char *wasm_wat(WModule *m) {
                 m->exports[i].kind == EXP_FUNC ? "func"
                 : m->exports[i].kind == EXP_MEM ? "memory" : "global",
                 m->exports[i].idx);
-    for (usize i = 0; i < ALEN(m->data); i++)
-        wat_cat(&b, "  (data (i32.const %u) \"…%zu bytes\")\n",
-                m->data[i].offset, m->data[i].len);
+     for (usize i = 0; i < ALEN(m->data); i++) {
+         if (m->mem_shared)
+             // the spawn-state law's passive form (applied by
+             // _start's memory.init prologue, never at load)
+             wat_cat(&b, "  (data \"…%zu bytes passive\")\n",
+                     m->data[i].len);
+         else
+             wat_cat(&b, "  (data (i32.const %u) \"…%zu bytes\")\n",
+                     m->data[i].offset, m->data[i].len);
+     }
     wat_cat(&b, ")\n");
     return (const char *)b.buf;
 }

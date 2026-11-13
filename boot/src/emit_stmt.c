@@ -1579,6 +1579,20 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         em.nscopes = 0;
         em.cur_mod = g->root;
         em.slots = map_new();
+        // E2 (the spawn-state law): the threads profile's segments
+        // are PASSIVE (a wasi-threads host re-instantiates the
+        // module per child over the SHARED memory — active
+        // segments would reset the kernel state words under the
+        // parent's live heap at every child start; the allocator
+        // then hands out addresses inside live blocks, the
+        // "unaligned atomic" trap family). _start applies them
+        // once, ahead of everything. The op is a MARKER: the
+        // writer expands it against the FINAL segment table —
+        // the literal pool grows in a late pass, so any count
+        // snapshotted here would miss segments; the child's
+        // instance never runs _start
+        if (g_emit_threads)
+            e(&em, OP_DATA_INIT_ALL, 0);
         if (main_idx != UINT32_MAX) {
             Ty *rt = main_fn->u.fn.ret;
             bool exits = rt && rt->kind != TY_UNIT;

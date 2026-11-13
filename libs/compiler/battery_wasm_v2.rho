@@ -1022,34 +1022,47 @@ test "wasm h4: loader refusals + the shared-memory flags law" {
   }
 }
 test "wasm h4: the threads profile's shared-memory post-pass" {
-  // the selfcli lane's post-pass as a driver-level law: a built
-  // module becomes SHARED (flags 0x03, max = the wasm32 ceiling
-  // LEB 80 80 04) before the bytes are taken, and the program
-  // still runs identically (the heap grows under the max)
-  match driver.build_full("testdata/runner/conc_ok_test.rho", false) {
+  // the selfcli lane's post-pass as a driver-level law — now the
+  // REAL threads build (E2's spawn-state law): a shared module
+  // serializes every data segment PASSIVE with a DataCount section
+  // and _start's memory.init prologue (a wasi-threads host
+  // re-instantiates the module per child over the shared memory;
+  // active segments would reset the kernel state words at every
+  // child start). A hand-flipped mem_shared WITHOUT the prologue
+  // would strand the segments unapplied — the passive law and the
+  // init lane pin together here
+  let no_exports: Vec[string] = Vec.default();
+  match driver.build_full_threads("testdata/runner/conc_ok_test.rho", false, no_exports) {
     Result.Ok(b0) => {
       let mut b = b0;
+      // the post-pass itself (the selfcli lane's law): shared +
+      // the wasm32 ceiling, then the bytes — the passive-segment
+      // serialization keys off mem_shared, the init prologue came
+      // with the threads build
       b.m.mem_shared = true;
       b.m.mem_max = 65536;
       let bytes = write(b.m).items();
-      // the section shape (the max's LEB tail varies with the
-      // page count — the load round-trip below is the authority):
-      // 05 <size> 01 03 <min-leb> <max-leb>
-      let mut found = false;
-      let mut i: usize = 0;
-      while i + 4 < len(bytes) {
-        if bytes[i] == 5 && bytes[i + 2] == 1 && bytes[i + 3] == 3 {
-          found = true;
+      // the memory rides the IMPORT seat under the threads build
+      // (the next row pins that entry's own bytes); here the
+      // DataCount section (id 12) must precede code (the spec's
+      // own order: 9 < 12 < 10)
+      let mut dc = false;
+      let mut j: usize = 0;
+      while j + 1 < len(bytes) {
+        if bytes[j] == 12 {
+          dc = true;
         }
-        i = i + 1;
+        j = j + 1;
       }
-      assert(found);
+      assert(dc);
       match load(bytes) {
         Result.Ok(lm) => {
           assert(lm.mem_shared);
           assert(lm.mem_max == 65536);
+          // _start (not main): the passive segments apply through
+          // the init prologue the wrapper carries
           let mut args: Vec[u64] = Vec.default();
-          let r = wasm_run(lm, "main", args, 1 << 22);
+          let r = wasm_run(lm, "_start", args, 1 << 22);
           assert(r.ok);
           assert(r.out1 == "done\n");
         },
@@ -1059,7 +1072,7 @@ test "wasm h4: the threads profile's shared-memory post-pass" {
       }
     },
     Result.Err(e) => {
-      assert(false);
+      panic("threads build: " + e);
     },
   }
 }

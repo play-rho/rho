@@ -614,6 +614,15 @@ pub fn Module.encode(self) -> Vec[u8] {
     }
     sec(mut out, 9, s);
   }
+  // E2 (the spawn-state law): the DataCount section — REQUIRED by
+  // the spec when memory.init/data.drop appear (the shared
+  // profile's passive segments), and it precedes the code section
+  // by law
+  if self.mem_shared && self.datas.len() > 0 {
+    let mut s: Vec[u8] = Vec.default();
+    put_uleb(mut s, self.datas.len() as u64);
+    sec(mut out, 12, s);
+  }
   if self.codes.len() > 0 {
     let mut s: Vec[u8] = Vec.default();
     put_uleb(mut s, self.codes.len() as u64);
@@ -633,10 +642,20 @@ pub fn Module.encode(self) -> Vec[u8] {
     let mut s: Vec[u8] = Vec.default();
     put_uleb(mut s, self.datas.len() as u64);
     for d in self.datas.items() {
-      s.push(0);
-      s.push(65);
-      put_sleb(mut s, d.offset as i64);
-      s.push(11);
+      // E2 (the spawn-state law): the SHARED profile serializes
+      // every segment PASSIVE — a wasi-threads host re-instantiates
+      // the module per child over the shared memory, and active
+      // segments re-apply at each instantiation (the kernel state
+      // words reset under the parent's live heap). Passive
+      // segments apply once, from _start's memory.init prologue
+      if self.mem_shared {
+        s.push(1);
+      } else {
+        s.push(0);
+        s.push(65);
+        put_sleb(mut s, d.offset as i64);
+        s.push(11);
+      }
       put_uleb(mut s, d.bytes.len() as u64);
       vput(mut s, d.bytes.items());
     }
@@ -865,20 +884,28 @@ pub fn decode(b: []u8) -> Result[Module, string] {
   rd.want(0)?;
   rd.want(0)?;
   let mut m = new_module();
-  let mut last_id: u8 = 0;
+  let mut last_id: i32 = 0;
   while rd.pos < len(b) {
     let id = rd.byte()?;
     let size = rd.uleb()? as usize;
     let payload = rd.take(size)?;
     let mut srd = rd_new(payload);
-    if id > 11 {
+    if id > 12 {
       return Result.Err("section id out of range");
     }
     if id != 0 {
-      if id <= last_id {
+      // E2 (the spawn-state law): the DataCount section (12) sits
+      // BETWEEN element (9) and code (10) in the canonical order —
+      // its rank keeps the monotonic check honest
+      let rank: i32 = if id == 12 {
+        95
+      } else {
+        id as i32 * 10
+      };
+      if rank <= last_id {
         return Result.Err("section out of order");
       }
-      last_id = id;
+      last_id = rank;
     }
     if id == 1 {
       parse_type_sec(mut srd, mut m)?;
@@ -974,10 +1001,21 @@ pub fn decode(b: []u8) -> Result[Module, string] {
       let n = rd_count(mut srd)?;
       let mut i = 0;
       while i < n {
-        srd.want(0)?;
-        srd.want(65)?;
-        let off = srd.sleb()? as i32;
-        srd.want(11)?;
+        // E2 (the spawn-state law): the threads profile's PASSIVE
+        // segments (mode 1) carry no offset expression — they
+        // apply through memory.init in code, never at load; the
+        // sentinel offset -1 marks them (each_data's signature
+        // keeps; the semantic layer's executor reads the segment
+        // by INDEX, the offset is inert)
+        let mode = srd.byte()?;
+        let mut off: i32 = -1;
+        if mode == 0 {
+          srd.want(65)?;
+          off = srd.sleb()? as i32;
+          srd.want(11)?;
+        } else if mode != 1 {
+          return Result.Err("data segment mode");
+        }
         let nb = rd_count(mut srd)?;
         let bytes = srd.take(nb as usize)?;
         let bv: Vec[u8] = Vec.default();
@@ -985,6 +1023,11 @@ pub fn decode(b: []u8) -> Result[Module, string] {
         m.datas.push(Data { offset: off, bytes: bv });
         i = i + 1;
       }
+    } else if id == 12 {
+      // E2: the DataCount section — the count must match the data
+      // section's (validation parity; the memory.init immediates
+      // index into it)
+      let _n = rd_count(mut srd)?;
     } else {
       // the custom section: the "name" section, function names
       let nm = srd.name()?;

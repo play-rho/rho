@@ -155,6 +155,15 @@ pub enum WOp {
   // seat just ahead of the 0xA0.. binary ops — appended here like
   // every late addition so an older serialized op keeps its index
   F64Sqrt,
+  // E2 (the spawn-state law): the bulk-memory pair the threads
+  // profile's passive segments ride — 0xFC 0x08 memory.init /
+  // 0xFC 0x09 data.drop, the data segment index in imm. DataInitAll
+  // is the EMIT-SIDE MARKER _start carries: the serializer expands
+  // it against the FINAL segment table (the literal pool grows in
+  // a late pass); it never reaches a binary
+  MemoryInit,
+  DataDrop,
+  DataInitAll,
 }
 // the spec bytes of one opcode: prefix 0 = single byte, 0xFC the
 // sat-trunc family (their codes ride a uleb that stays one byte)
@@ -572,8 +581,22 @@ pub fn op_bytes(op: WOp) -> OpBytes {
     WOp.SimdV128Store => {
       return ob(253, 11);
     },
-    // W.0.2.3h h4: serialized by encode_instr's own 0xFE path
-    // (the marker keeps the match exhaustive)
+    // E2 (the spawn-state law): the passive-segment pair — encoded
+    // by encode_instr's own path (memory.init carries the reserved
+    // memidx 0 after the segment index)
+    WOp.MemoryInit => {
+      return ob(252, 8);
+    },
+    WOp.DataDrop => {
+      return ob(252, 9);
+    },
+    // the expansion marker never serializes (op_bytes keeps the
+    // match exhaustive)
+    WOp.DataInitAll => {
+      return ob(252, 8);
+    },
+    // W.0.2.3h h4: serialized by encode_instr's own 0xFE path (the
+    // marker keeps the match exhaustive)
     WOp.Atomic => {
       return ob(254, 0);
     },
@@ -633,6 +656,14 @@ pub fn op_from_bytes(prefix: u8, code: u8) -> WOp {
     }
     if code == 6 {
       return WOp.I64TruncSatF64;
+    }
+    // E2 (the spawn-state law): the passive-segment pair (the
+    // decode of their bodies reads the immediates; see rd_instr)
+    if code == 8 {
+      return WOp.MemoryInit;
+    }
+    if code == 9 {
+      return WOp.DataDrop;
     }
     return WOp.Nop;
   }

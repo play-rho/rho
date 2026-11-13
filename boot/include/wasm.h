@@ -81,6 +81,16 @@ typedef enum {
     // value semantics are IEEE-754's: correctly rounded, NaN for
     // negative operands, -0.0 and +inf preserved.
     OP_F64_SQRT,
+    // E2 (the spawn-state law): the bulk-memory pair the threads
+    // profile's passive segments ride — 0xFC 0x08 memory.init /
+    // 0xFC 0x09 data.drop, the data segment index in imm.
+    // OP_DATA_INIT_ALL is the EMIT-SIDE MARKER _start carries on
+    // the threads profile: the writer expands it into the
+    // per-segment init/drop sequence against the FINAL segment
+    // table (the literal pool grows in a late pass — any count
+    // snapshotted at emit time would miss segments); it never
+    // reaches a binary
+    OP_MEMORY_INIT, OP_DATA_DROP, OP_DATA_INIT_ALL,
 } WOp;
 
 typedef struct WInstr {
@@ -123,6 +133,19 @@ typedef struct WData {
     u8 *bytes;
     usize len;
     u32 offset;           // active at offset in memory 0
+    // E2 (the spawn-state law): the threads profile serializes
+    // every segment PASSIVE — a wasi-threads host re-instantiates
+    // the module per child over the SHARED memory, and an active
+    // segment re-applies at each instantiation, resetting the
+    // kernel state words (bump/end/classes/heads) under the
+    // parent's live heap — the allocator then hands the post-join
+    // allocations addresses INSIDE live blocks (the "unaligned
+    // atomic" trap family). Passive segments ride memory.init
+    // once, from _start's own prologue (the child's instance
+    // never runs _start). The interpreter skips passive segments
+    // at instantiation (it never hosts the threads profile; the
+    // loader keeps them for validation parity)
+    bool passive;
 } WData;
 
 typedef struct WElem {

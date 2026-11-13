@@ -93,6 +93,10 @@ static WOp op_from_code(u8 prefix, u8 code) {
         case 0x02: return OP_I32_TRUNC_SAT_F64;
         case 0x04: return OP_I64_TRUNC_SAT_F32;
         case 0x06: return OP_I64_TRUNC_SAT_F64;
+        // E2 (the spawn-state law): the passive-segment pair the
+        // threads profile's _start prologue rides
+        case 0x08: return OP_MEMORY_INIT;
+        case 0x09: return OP_DATA_DROP;
         }
         return OP_NOP;
     }
@@ -264,6 +268,22 @@ static void rd_instrs(Rd *r, WInstr **out) {
                     else { /* other loads ride a later cut */ }
                 }
             }
+            APUSH(*out, in);
+            continue;
+        }
+        if (prefix == 0xFC
+            && (op == OP_MEMORY_INIT || op == OP_DATA_DROP)) {
+            // E2 (the spawn-state law): memory.init reads TWO LEB
+            // immediates in the shipped binary order — the data
+            // segment index (kept in imm) first, then the memory
+            // index (reserved 0); data.drop the segment index
+            // alone. Without consuming both the stream would
+            // desync (the pair appears in every threads module's
+            // _start prologue; the loader validates, the
+            // interpreter never executes the profile)
+            in.imm = rd_leb_u(r);
+            if (op == OP_MEMORY_INIT) rd_leb_u(r);
+            if (r->bad) return;
             APUSH(*out, in);
             continue;
         }
@@ -563,20 +583,35 @@ WModule *wasm_load(const u8 *bytes, usize len) {
             u64 count = rd_leb_u(&r);
             for (u64 i = 0; i < count && !r.bad; i++) {
                 u8 mode = rd_u8(&r);
-                if (mode != 0x00) { r.bad = true; break; }
-                u8 initop = rd_u8(&r);
-                if (initop != 0x41) { r.bad = true; break; }
-                u32 off = (u32)(i32)rd_leb_s(&r);
-                u8 e = rd_u8(&r);
-                if (e != 0x0B) { r.bad = true; break; }
+                u32 off = 0;
+                bool passive = false;
+                if (mode == 0x01) {
+                    // E2 (the spawn-state law): the threads
+                    // profile's passive segments — applied by
+                    // _start's memory.init prologue, never at load
+                    passive = true;
+                } else if (mode == 0x00) {
+                    u8 initop = rd_u8(&r);
+                    if (initop != 0x41) { r.bad = true; break; }
+                    off = (u32)(i32)rd_leb_s(&r);
+                    u8 e = rd_u8(&r);
+                    if (e != 0x0B) { r.bad = true; break; }
+                } else {
+                    r.bad = true;
+                    break;
+                }
                 u64 dlen = rd_leb_u(&r);
                 u8 *bytes = arena_alloc(g_ar, dlen + 1, 1);
                 for (u64 k = 0; k < dlen; k++) bytes[k] = rd_u8(&r);
-                WData d = { .bytes = bytes, .len = dlen, .offset = off };
+                WData d = { .bytes = bytes, .len = dlen, .offset = off,
+                            .passive = passive };
                 APUSH(m->data, d);
             }
             break;
         }
+        case 12:   // datacount (E2: rides the passive-segment law)
+            rd_leb_u(&r);
+            break;
         default:
             if (id != 0) r.bad = true;   // 0 = custom (e.g. names)
             break;

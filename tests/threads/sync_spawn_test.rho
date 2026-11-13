@@ -1,0 +1,50 @@
+// spec: E2's std.sync surface (docs/design/sync.md) — THE
+// CONTENTION ROW, unblocked: the unaligned-atomic trap that held
+// it behind is healed (the spawn-state law: a wasi-threads host
+// re-instantiates the module per child over the shared memory,
+// and the module's ACTIVE data segments re-applied at every
+// child instantiation, resetting the allocator state words under
+// the parent's live heap — the post-spawn allocations then handed
+// out addresses INSIDE live blocks; the segments ride PASSIVE
+// now, applied once by _start's memory.init prologue, and the
+// child's instance never runs _start). Two REAL threads race the
+// scoped-closure Mutex: 150 guarded fetch_adds each through the
+// helper's mut convention, the post-join read through the same
+// mutex — the serializable 300 is the guard's own witness (the
+// count rides the atomic cell: the plain-store cross-thread
+// quirk keeps plain fields unobservable, the mutex's discipline
+// is what the row serializes).
+// concurrent: wasi
+// final: n=300
+use std.sync.Mutex;
+struct Counter {
+  n: Atomic[i32],
+}
+fn bump(mut c: Counter) {
+  let _ = c.n.fetch_add(1);
+  return;
+}
+fn worker_body(mut m: Mutex[Counter]) {
+  let mut i: i32 = 0;
+  while i < 150 {
+    m.with(bump);
+    i = i + 1;
+  }
+}
+fn main() -> i32 {
+  let mut m = Mutex.new(Counter { n: Atomic.new(0) });
+  let w1 = fn() {
+    worker_body(mut m);
+  };
+  let w2 = fn() {
+    worker_body(mut m);
+  };
+  let t1 = thread_spawn(w1);
+  let t2 = thread_spawn(w2);
+  thread_join(t1);
+  thread_join(t2);
+  m.with(fn(c: Counter) {
+    printf("n={}\n", c.n.load());
+  });
+  return 0;
+}

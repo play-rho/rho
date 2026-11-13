@@ -401,6 +401,11 @@ static bool step(Exe *x) {
     [OP_F64_STORE] = &&L_OP_F64_STORE,
     [OP_MEMORY_SIZE] = &&L_OP_MEMORY_SIZE,
     [OP_MEMORY_GROW] = &&L_OP_MEMORY_GROW,
+    // E2 (the spawn-state law): the passive-segment pair — the
+    // in-process runner hosts the concurrent corpus (the folding
+    // interpreter), so _start's init prologue executes here too
+    [OP_MEMORY_INIT] = &&L_OP_MEMORY_INIT,
+    [OP_DATA_DROP] = &&L_OP_DATA_DROP,
     [OP_I32_EQZ] = &&L_OP_I32_EQZ,
     [OP_I32_EQ] = &&L_OP_I32_EQ,
     [OP_I32_NE] = &&L_OP_I32_NE,
@@ -975,6 +980,31 @@ next_instr: ;
         push(x, old);
         goto next_instr;
     }
+    L_OP_MEMORY_INIT: {
+        // E2 (the spawn-state law): memory.init — copy len bytes
+        // from the passive segment (imm, src offset on the stack)
+        // to dst, both bounds-checked (a violation is the defined
+        // trap, per the bulk-memory spec)
+        u64 len = pop(x);
+        u64 src = pop(x);
+        u64 dst = pop(x);
+        if (in->imm >= (u64)ALEN(x->m->data)) {
+            trap(x, "memory.init: no such segment");
+            return false;
+        }
+        WData *d = &x->m->data[in->imm];
+        if (src + len > d->len || dst + len > x->mem_pages * 65536ULL) {
+            trap(x, "memory.init: out of bounds");
+            return false;
+        }
+        memcpy(x->mem + dst, d->bytes + src, len);
+        goto next_instr;
+    }
+    L_OP_DATA_DROP:
+        // E2: data.drop — the dropped segment's bytes become
+        // inaccessible; the interpreter never re-reads them, the
+        // no-op keeps the count honest
+        goto next_instr;
     // 32-bit integer ops (wrap the u64 lanes)
     #define I32_BIN(op_expr) do { \
         b = pop(x); a = pop(x); \
@@ -1306,6 +1336,11 @@ bool wasm_run(WModule *m, const char *export_name, const u64 *args,
         x->nftable = ALEN(m->elems[0].func_idxs);
     }
     for (usize i = 0; i < ALEN(m->data); i++) {
+        // E2 (the spawn-state law): passive segments apply through
+        // memory.init in code (the threads profile's _start
+        // prologue) — this engine never hosts that profile, and
+        // never applies them here
+        if (m->data[i].passive) continue;
         if ((u64)m->data[i].offset + m->data[i].len
             > x->mem_pages * 65536ULL) {
             diag_err(SPAN_NONE, "wasm: data segment out of bounds");

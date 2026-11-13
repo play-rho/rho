@@ -71,6 +71,24 @@ pub fn encode_instr(mut out: Vec[u8], in2: WInstr) {
     }
     return;
   }
+  if in2.op == WOp.MemoryInit || in2.op == WOp.DataDrop {
+    // E2 (the spawn-state law): the bulk-memory pair — 0xFC +
+    // subopcode, then the LEB immediates in the shipped binary
+    // order: the data segment index (imm) first, then the memory
+    // index (reserved 0) for memory.init alone (pinned against
+    // wat2wasm)
+    out.push(252);
+    if in2.op == WOp.MemoryInit {
+      wasm.put_uleb(mut out, 8);
+    } else {
+      wasm.put_uleb(mut out, 9);
+    }
+    wasm.put_uleb(mut out, in2.imm);
+    if in2.op == WOp.MemoryInit {
+      wasm.put_uleb(mut out, 0);
+    }
+    return;
+  }
   let b = op_bytes(in2.op);
   if b.prefix != 0 {
     out.push(b.prefix);
@@ -234,6 +252,31 @@ pub fn read_code(body: []u8) -> Result[Vec[WInstr], string] {
       let mut ain = instr(WOp.Atomic, sub);
       ain.t1 = off as i32;
       out.push(ain);
+      continue;
+    }
+    if first == 252 && (code == 8 || code == 9) {
+      // E2 (the spawn-state law): the passive-segment pair —
+      // memory.init carries the segment index then the reserved
+      // memidx 0; data.drop the segment index alone. Without
+      // consuming both the stream would desync (the pair appears
+      // in every threads module's _start prologue)
+      let di = match rd.uleb() {
+        Result.Ok(v) => v,
+        Result.Err(_) => {
+          return Result.Ok(out);
+        },
+      };
+      if code == 8 {
+        let _mem = match rd.uleb() {
+          Result.Ok(v) => v,
+          Result.Err(_) => {
+            return Result.Ok(out);
+          },
+        };
+        out.push(instr(WOp.MemoryInit, di));
+      } else {
+        out.push(instr(WOp.DataDrop, di));
+      }
       continue;
     }
     let op = op_from_bytes(prefix, code);

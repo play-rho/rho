@@ -770,3 +770,66 @@ format string per record, 20k of each — not retain/release.
 Witnesses: suite 632/632, selftest 2332/0, diffself 60/60,
 battery_native_v6 35/35 (two of them new), both canaries
 byte-identical, fmt fixpoint on both compilers, INC_VTAG re-keyed.
+
+## 2026-11-14 — the spawn-state law: the unaligned-atomic trap root-caused, healed both roads, and the contention row landed (E2)
+
+The registered next flight ("a +1 audit of the capture-read ->
+plain arg -> rebind -> guard's field read chain, lane by lane")
+RAN — and dissolved its own hypothesis: every lane balances.
+The audit's bisect probes, in killing order: an EMPTY spawned
+worker still traps (the child never touches the guarded object);
+spawn+join with no Mutex at all runs clean; a plain-field probe
+shows the guarded value's CONTENT morphing into the post-join
+printf's OWN builder header ("pre 11 22 / post 5 64" — the 5
+tracks the format string's length byte for byte); an unsafe-seat
+allocator probe shows a post-join alloc(8) returning the FIRST
+heap block's address again; a direct state read shows
+bump/end/heads all back at their initial values after join.
+
+THE ROOT: a wasi-threads host (wasmtime -S threads)
+RE-INSTANTIATES the module for every child over the SHARED
+imported memory, and ACTIVE data segments re-apply at every
+instantiation — resetting the allocator's state words under the
+parent's live heap. The post-spawn allocations then hand out
+addresses INSIDE live blocks; the post-join printf's builder
+lands on the guarded value and the atomic lane reads builder
+bytes as a pointer — "unaligned atomic". A bare-wat control
+with a DEFINED (non-imported) memory shows no replay (the child
+gets a private memory — which is why the import seat is the
+convention, and why rho pays). Both earlier readings (crossed
+closure identities; an RC over-release on the capture-read-to-
+arg lane) are corrected — nothing over-releases, nothing
+crosses; the allocator STATE itself was reset.
+
+THE HEAL (both roads whole): the threads profile serializes
+every data segment PASSIVE with a DataCount section, and
+_start carries a memory.init + data.drop prologue applying them
+ONCE — the child's instance never runs _start. The emit side
+carries a MARKER op (OP_DATA_INIT_ALL) that expands at
+serialization against the FINAL segment table — the literal
+pool grows in a late pass, so any count snapshotted at emit
+time misses segments (the first flight's lesson: its prologue
+covered 2 of 8 segments and every print went NUL). Boot:
+writer/loader/interpreter (the folding runner EXECUTES the
+prologue — memory.init is bounds-checked per the bulk-memory
+spec; data.drop a no-op) + the passive skip at instantiate.
+Self: std.wasm's writer/loader twins, the ops/code/run triple,
+the irgen marker. memory.init's LEB order — the data segment
+index, THEN the reserved memidx 0 — pinned against wat2wasm
+(`(memory.init 1)` emits fc 08 01 00; the first attempt had it
+reversed and wasmtime read the memidx as 1).
+
+THE CONTENTION ROW LANDED WITH IT: tests/threads/
+sync_spawn_test.rho — two REAL threads x 150 guarded
+fetch_adds through the helper's mut convention, n=300 stable
+over five repeats, BOTH roads (the row the trap held behind
+since its registration). battery_wasm_v2's shared-memory
+post-pass row re-seated on the REAL threads build (a
+hand-flipped shared module without the prologue strands its
+segments unapplied — the old shape's own lesson).
+
+Witnesses: the af3/af4 repros print clean both roads (child
+done / n=1; RED under the fix's stash A/B); selftest 2342/0;
+boot suites 650/650; wasmtime legs 45/45 + threads 5/5 + spawn
+10/10; battery_wasm 16/16; battery_wasm_v2 12/12; fmt fixpoint
+everywhere touched.
