@@ -1,0 +1,13 @@
+// spec: type-system §27-2 (E2's futex seat) — the intrinsic
+// signatures are fixed: wait takes exactly one expect, and the
+// wider lane refusal (the lock-word class) covers every
+// non-32-bit element by name
+// expect: a.wait(expect) takes exactly one argument
+fn main() -> i32 {
+  let a = Atomic.new(0);
+  return if a.wait() {
+    1
+  } else {
+    0
+  };
+}

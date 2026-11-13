@@ -1,0 +1,79 @@
+// concurrent: true
+// spec: E2's std.sync surface (docs/design/sync.md) — the
+// RwLock and the Channel, the v1 seats' laws: the lock's
+// read/write discipline (a reader sees the writer's stores
+// through the SAME cell; the reader count and the writer bit
+// hand off through one state word), and the Channel's TOTAL
+// CLOSED LAW — send answers false and only false after close
+// (the value's +1 dies at the refusal), recv drains the queued
+// values in order and then answers None and only None (a
+// closed-and-empty queue; the open-empty spin never runs in
+// the sequential shape). The count rides an Atomic cell (this
+// engine's plain-read quirk keeps plain field stores
+// unobservable across the write/read handoff).
+// final: rw=7
+// final: c0=10
+// final: c1=20
+// final: closed-send=false
+// final: closed-recv=none
+use std.sync.RwLock;
+use std.sync.Channel;
+struct Cell {
+  v: Atomic[i32],
+}
+fn writeto(mut c: Cell, n: i32) {
+  c.v.store(n);
+  return;
+}
+fn main() -> i32 {
+  let mut rw = RwLock.new(Cell { v: Atomic.new(0) });
+  rw.write(fn(c: Cell) {
+    let _ = c.v.fetch_add(7);
+  });
+  rw.read(fn(c: Cell) {
+    printf("rw={}\n", c.v.load());
+  });
+  let mut ch: Channel[i32] = Channel.new(2, 0);
+  if !ch.send(10) {
+    printf("BAD open send\n");
+    return 1;
+  }
+  if !ch.send(20) {
+    printf("BAD open send2\n");
+    return 1;
+  }
+  ch.close();
+  match ch.recv() {
+    Option.Some(a) => {
+      printf("c0={}\n", a);
+    },
+    Option.None => {
+      printf("BAD drained\n");
+      return 1;
+    },
+  }
+  match ch.recv() {
+    Option.Some(b) => {
+      printf("c1={}\n", b);
+    },
+    Option.None => {
+      printf("BAD drained2\n");
+      return 1;
+    },
+  }
+  if ch.send(99) {
+    printf("BAD closed send\n");
+    return 1;
+  }
+  printf("closed-send=false\n");
+  match ch.recv() {
+    Option.Some(_) => {
+      printf("BAD closed recv\n");
+      return 1;
+    },
+    Option.None => {
+      printf("closed-recv=none\n");
+    },
+  }
+  return 0;
+}
