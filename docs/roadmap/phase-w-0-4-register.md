@@ -747,8 +747,17 @@ hold.
       default now routes the statement kinds through the
       statement walker (guarded by an explicit kind list — the
       two walkers' defaults route to each other, so the list is
-      the loop breaker). GAP (b) stands (the nested-closure
-      mint's "indirect call type mismatch"). REGISTERED BEHIND
+      the loop breaker). GAP (b) CLOSED (2026-11-14, riding the
+      spawn-state law's flight): the nested-closure mint's
+      "indirect call type mismatch" — the registered shape (a
+      closure passed into a call inside a spawned closure) runs
+      whole now, both roads; the trap family's root was the
+      per-child segment replay, not the mint (the +1 audit
+      walked every lane of the chain and they balance). Pinned
+      as tests/threads/nested_closure_test.rho (the capturing
+      inner closure through a plain fn call in the child, the
+      post-join read seeing the child's effect; r 1 / n 7 both
+      roads). REGISTERED BEHIND
       THE CONTENTION ROW — THE UNALIGNED-ATOMIC TRAP: any atomic
       op through the spawn capture chain (worker closure ->
       helper -> m.with -> the guarded value's atomic field)

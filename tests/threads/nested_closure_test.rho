@@ -1,0 +1,36 @@
+// spec: W.0.2.3h h4 (§27-6) — GAP (b) CLOSED, pinned: a closure
+// passed INTO a call INSIDE a spawned closure once trapped
+// "indirect call type mismatch" (registered at std.sync cut 1,
+// beside the fnref pre-scan's block-tail find). The shape runs
+// whole now — the heal rode the spawn-state law's flight (the
+// trap family's root was the per-child re-instantiation replaying
+// the module's active data segments over the shared memory, not
+// the closure mint; the mint's lanes were audited lane-by-lane
+// and balance). This fixture is the registered repro's own shape:
+// the worker mints a CAPTURING closure (the +k lane rides the
+// capture box) and passes it into a plain fn call; the fetch_add
+// returns the OLD value (r 1), the post-join read sees the
+// child's effect (n 7) — the closure ran, in the child, through
+// the call's fn lane.
+// concurrent: wasi
+// final: n 7
+struct Counter {
+  n: Atomic[i32],
+}
+fn run(f: fn(Counter) -> i32, c: Counter) -> i32 {
+  return f(c);
+}
+fn main() -> i32 {
+  let c0 = Counter { n: Atomic.new(0) };
+  let worker = fn() {
+    let k = 7;
+    let r = run(fn(c: Counter) -> i32 {
+      return c.n.fetch_add(k) + 1;
+    }, c0);
+    printf("r {}\n", r);
+  };
+  let t = thread_spawn(worker);
+  thread_join(t);
+  printf("n {}\n", c0.n.load());
+  return 0;
+}

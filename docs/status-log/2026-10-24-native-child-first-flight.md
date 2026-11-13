@@ -833,3 +833,23 @@ done / n=1; RED under the fix's stash A/B); selftest 2342/0;
 boot suites 650/650; wasmtime legs 45/45 + threads 5/5 + spawn
 10/10; battery_wasm 16/16; battery_wasm_v2 12/12; fmt fixpoint
 everywhere touched.
+
+### Session 159 follow-on — GAP (b) CLOSED: the nested-closure mint runs whole
+
+The registered gap — "a closure passed INTO a call inside a
+spawned closure traps 'indirect call type mismatch'" (std.sync
+cut 1, beside the fnref pre-scan's block-tail find) — is HEALED,
+riding the spawn-state law's flight. The registered shape and
+its variants all run clean under wasmtime -S threads, BOTH
+roads: the capturing inner closure through a plain fn call in
+the child (r 1 / n 7), the same through m.with (n 5), two
+distinct closures into two calls (9 / 500), the sequential
+closure-capturing-closure twin, and the closure-returning fn
+(g4). The "type mismatch" reading was another face of the
+segment-replay family — the mint's own lanes were audited
+lane-by-lane in the same flight and balance. Pinned as
+tests/threads/nested_closure_test.rho; boot suites 651/651.
+
+(fn values in CONTAINERS remain the registered B7.5-part-3
+refusal — Option/array fn payloads and elements refuse by name;
+that wave is not this row.)
