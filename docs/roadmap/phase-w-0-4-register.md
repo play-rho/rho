@@ -761,12 +761,22 @@ hold.
       builder prologue where `body(m)` should be — and its
       `local.get 1` then reads an unsupplied param, retains
       garbage, and traps the atomic at an unaligned address.
-      THE CLOSURE IDENTITIES CROSS when two closures ride one
-      module and the second is a method-call argument: the
-      spawn's [fnidx, box] mint and the closure table disagree
-      — the SAME family as the nested-closure "indirect call
-      type mismatch" (gap b); one mint-ordering root, one
-      flight.
+      REFINED ONE PROBE FURTHER: the spawn's
+      [fnidx, box] is CORRECT (18 = the worker; the child runs
+      the right body; the worker's chain compiles whole) — the
+      trap is the MAIN'S POST-JOIN guarded read tripping over a
+      DEAD cell: without the post-join read the same program
+      prints "joined" clean, so the worker's run over-releases
+      the guarded object. The candidate is the MUT-ARG
+      ownership convention at a CAPTURE source: the capture
+      read's +1 moved into body's param (no extra retain), the
+      frame exit releases it, AND the statement tail releases
+      the capture's +1 again — net −2 on +1, the Cell dies
+      mid-flight. One emit-lane cycle: the mut-marker's move
+      semantics at capture reads. (The earlier "identities
+      cross" reading is corrected by this probe — the fmt
+      builder body WAS the printf-c, correctly indexed; the
+      garbage was the dead value, not the wrong fn.)
       WITNESSES: sync_mutex_test green through build + validate
       + wasmtime BOTH roads at the sequential-double-helper
       shape (300 guarded atomic increments, the named-fn mut
