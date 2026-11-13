@@ -754,7 +754,13 @@ hold.
       helper -> m.with -> the guarded value's atomic field)
       traps "unaligned atomic" on this engine — minimized to
       af3 (spawn + helper + one guarded atomic fetch_add; the
-      non-spawned twin is green), root cause open.
+      non-spawned twin is green). THE WAT EVIDENCE narrows it:
+      the spawned closure's body loads the captured m from
+      box+16, RETAINS it, then runs an i32.atomic.load AT THE
+      RAW CELL BASE — the mut-marker's borrow protocol riding
+      an atomic load over a captured struct cell whose base the
+      engine finds unaligned; the root cause is the marker/spawn
+      mint seam (one more emit-lane cycle).
       WITNESSES: sync_mutex_test green through build + validate
       + wasmtime BOTH roads at the sequential-double-helper
       shape (300 guarded atomic increments, the named-fn mut
