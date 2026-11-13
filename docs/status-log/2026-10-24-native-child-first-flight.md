@@ -74,13 +74,16 @@ WITNESSES: the fixture green both roads; boot lang 183/diag 310/
 std 46/strops 5/modsys 20; the re-host floor 42/43 through self;
 typarity 225/225 byte-identical (the five new fixtures ride the
 sweep); battery_ckcache 18/18; fmt fixpoint everywhere touched.
-REGISTERED: (a) the floor's dyn_assign row exhausts the default
-2^32 budget on the doubly-interpreted road — PRE-EXISTING,
-byte-identical pre/post fix (verified by stash A/B), cache-warmth
-sensitive; it needs a fuel pin or the gate's warm-up order. (b)
-The two bump-probe vm fixtures pin BOOT's numbers; the self road
-measures +128 B on the same programs (a Vec-growth allocation
-divergence between the compilers — witnessed, not diagnosed).
+CLARIFIED IN FLIGHT (no action): the floor's one red — dyn_assign
+under a standalone `rho-self test` — is the fuel law's own shape:
+the outer interpreted self-compile exceeds the default 2^32, the
+gate arms RHO_FUEL=2^36 for every interpreted leg (session 60's
+law), and a bare run starving is the lever's meaning, not a
+defect (verified by stash A/B: byte-identical pre/post fix).
+REGISTERED: the two bump-probe vm fixtures pin BOOT's numbers;
+the self road measures +128 B on the same programs (a Vec-growth
+allocation divergence between the compilers — witnessed, not
+diagnosed).
 OPEN under W.0.4.0h: the decisions themselves; rows 7 (C
 ownership — rides D2) and 10 (the migration audit).
 

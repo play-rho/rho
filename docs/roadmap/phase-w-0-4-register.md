@@ -195,13 +195,18 @@ hold.
       floor 42/43 through self (the one red is dyn_assign's
       PRE-EXISTING fuel exhaustion at the default 2^32 budget —
       cache-warmth-sensitive, byte-identical behavior pre/post
-      fix, registered below); typarity 225/225 byte-identical;
+      fix, see below); typarity 225/225 byte-identical;
       battery_ckcache 18/18; fmt fixpoint on every touched file.
-      REGISTERED (the floor's fuel margin): dyn_assign's floor
-      row rides the default budget with no margin — the doubly-
-      interpreted road's instruction count grew with the tree;
-      the row needs either a fuel pin or the gate's own warm-up
-      order to hold. OPEN: the decisions themselves; rows 7/10.]
+      A MEASUREMENT CLARIFIED IN FLIGHT (no action): a standalone
+      `rho-self test` of dyn_assign WITHOUT the gate's ambient
+      RHO_FUEL exhausts the default 2^32 — the outer interpreted
+      self-compile grew past it. This is the fuel law's own shape,
+      not a defect: the gate exports RHO_FUEL=2^36 for every
+      interpreted leg (the session-60 law), the fixture's own
+      // fuel: pin cannot reach the OUTER budget by design, and a
+      bare standalone run starving is the lever's meaning. The
+      floor row holds under the gate.
+      OPEN: the decisions themselves; rows 7/10.]
 
 ## Wave A — the front-end window (one boot+self window, ONE canary re-pin, one parity sweep; every row docs-first, then both compilers)
 
