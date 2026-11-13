@@ -875,11 +875,13 @@ pub fn low_thread_join[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC) -> Val {
   lw.f.set_term(lw.cur, Term.BrIf(Val.Reg(done), out_b, Vec.default(), wait_b, vec1(Val.Reg(tp))));
   lw.cur = wait_b;
   lw.dead = false;
-  // wait64(K_THR_DONE, expected, -1): the operand row is
+  // wait64(K_THR_DONE, expected, BOUNDED 50ms — boot's twin: the
+  // loop re-tests, so liveness never depends on the engine's
+  // wake fidelity): the operand row is
   // [addr(i32), expected(i64), timeout(i64)] — the expected loads
   // through its OWN address push (the wait's addr stays)
   let curm = lw.f.emit(lw.cur, IrTy.I64, IrOp.Atomic(0x11, 1, 0, vec1(Val.I64(7680))));
-  let st = lw.f.emit(lw.cur, IrTy.I32, IrOp.Atomic(0x02, 1, 0, vec3(Val.I64(7680), Val.Reg(curm), Val.I64(-1))));
+  let st = lw.f.emit(lw.cur, IrTy.I32, IrOp.Atomic(0x02, 1, 0, vec3(Val.I64(7680), Val.Reg(curm), Val.I64(50000000))));
   let _dr = lw.f.emit(lw.cur, IrTy.I32, IrOp.Drop(Val.Reg(st)));
   lw.f.set_term(lw.cur, Term.Br(hdr, vec1(Val.Reg(wp))));
   lw.cur = out_b;
