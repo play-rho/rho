@@ -84,14 +84,23 @@ Channel.close(mut self)                  // wakes every waiter
 
 - Bounded only: `cap` slots ring-buffered; an unbounded queue is an
   allocator-under-lock story E2's allocator row owns separately.
-- `send` blocks when full (futex on the count word), returns false when
-  closed (the value is dropped — the caller's +1 moved in and dies);
-  `recv` blocks when empty, `Option.None` when closed and drained.
-  Close wakes all waiters; the post-close law is total (send false,
-  recv None).
-- The ring's head/tail ride one `Atomic[u32]` each; the cell slots are
-  plain stores under the count discipline (one producer per slot by
-  construction of the ring indices).
+- `send` blocks when full (futex on the slot's sequence word),
+  returns false when closed (the value is dropped — the caller's +1
+  moved in and dies); `recv` blocks when empty (futex on the same
+  word), `Option.None` when closed and drained. Close wakes all
+  waiters; the post-close law is total (send false, recv None).
+- The ring's head/tail claim slot ORDER by fetch_add, and every cell
+  carries its own sequence word — the PER-SLOT SEQUENCE LAW (Vyukov's
+  bounded-queue shape, LANDED 2026-11-14): cell i's FREE marker for
+  round s is `2s` (even) and its PUBLISH marker `2s+1` (odd); the
+  plain cell stores are safe under the sequence discipline alone.
+  The parity split matters — the naive `s+1`/`s+cap` markers COLLIDE
+  at cap 1, and the count-only ring (head/tail alone) races its
+  claim/publish gap: a timing probe DROPPED a value through both
+  (a receiver read a cell before its sender's plain store landed;
+  a sender overwrote a cell its reader had claimed but not read).
+  A count-only ring is a defect class, not an implementation
+  choice.
 - Iteration/fold over a channel is deliberately absent (a `for` over a
   live channel is an unbounded loop the type cannot express honestly);
   `recv` in a while loop with the closed check is the shape.

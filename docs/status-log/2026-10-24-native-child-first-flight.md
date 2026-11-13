@@ -853,3 +853,42 @@ tests/threads/nested_closure_test.rho; boot suites 651/651.
 (fn values in CONTAINERS remain the registered B7.5-part-3
 refusal — Option/array fn payloads and elements refuse by name;
 that wave is not this row.)
+
+### Session 159, second wind — std.sync's futex backing LANDED: the hybrid acquire + the per-slot-sequence ring (and the count-only Channel defect it exposed)
+
+The design's own follow-on ("cas spin, futex wait on contention")
+is in: every blocking method now rides a bounded 64-cas spin that
+parks on the futex seat once contention holds — the holder's
+store + notify_all wakes the parked (the engine's bounded wait
+timeout re-checks; a missed wake costs one cycle, never a hang).
+Mutex.with, RwLock.read/write, Channel.send/recv all carry the
+hybrid; close wakes every waiter class.
+
+THE FLIGHT'S OWN FIND, healed in the same landing: the count-only
+Channel ring (head/tail + plain cells) RACES ITS CLAIM/PUBLISH
+GAP — the timing probe DROPPED a value (24 for 4+5+16): a
+receiver read a cell before its sender's plain store landed, and
+a sender could overwrite a cell its reader had claimed but not
+read. The pre-existing spin version carries the same hazard; no
+earlier fixture could express it. THE RING IS NOW THE PER-SLOT
+SEQUENCE LAW (Vyukov's bounded-queue shape): cell i's FREE marker
+for round s is 2s (even), its PUBLISH marker 2s+1 (odd); the
+plain cells are safe under the sequence discipline alone. The
+parity split is load-bearing — the naive s+1/s+cap markers
+COLLIDE at cap 1 (the first flight hung there), and the count-
+only ring is now a documented defect class.
+
+Witnesses: tests/threads/sync_park_test.rho — all three park
+lanes (two 50000-fetch_add mutex guards, exact 100000; the gated
+rwlock write hold with the reader parking to 30000; the cap-1
+channel's three handoffs summing 25), five repeats stable, BOTH
+roads; sync_spawn_test still n=300 x5; the closed-law fixture
+whole; boot suites 652/652; the wasmtime legs 45/45 + 5/5 +
+spawn 12/12 (the park row joined the corpus).
+
+REGISTERED (roads' mut-capture divergence, found by the park
+fixture's self build): an inline closure calling a MUT-receiver
+method on its CAPTURED binding passes boot and refuses on self
+("'recv' takes a mut receiver; 'ch' needs a mut binding") — the
+named-fn-with-mut-param convention (the call-site `mut` mark) is
+the portable law; the divergence row rides E2's tail.

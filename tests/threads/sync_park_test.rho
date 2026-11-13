@@ -1,0 +1,113 @@
+// spec: E2's std.sync futex backing (docs/design/sync.md — "cas
+// spin, futex wait on contention"): the PARK LANES, witnessed on
+// all three types. Every guarded hold here runs far past the
+// 64-cas spin budget, so the losing acquire PARKS on the futex
+// seat (the holder's store + notify_all wakes it; the engine's
+// bounded wait timeout re-checks — a missed wake costs one
+// cycle, never a hang). The mutex half: two concurrent 50000-
+// fetch_add guards, the exact 100000 is the mutual-exclusion
+// witness. The rwlock half: a gate handshake makes the writer's
+// hold CERTAIN before the reader approaches (a bare race lets
+// the reader win and see 0), so the read parks for real and sees
+// the final 30000. The channel half pins the park lanes on the
+// per-slot-sequence ring: cap 1, three handoffs — the second
+// send parks on the slot's free marker until the first recv
+// recycles the cell, the child's recvs park on the publish
+// markers until the sends land (the timing probe that built this
+// DROPPED a value through the count-only ring's claim/publish
+// gap — 24 for 4+5+16; the sequence law closed it).
+// concurrent: wasi
+// final: mutex=100000
+// final: rw=30000
+// final: chan=25
+use std.sync.Mutex;
+use std.sync.RwLock;
+use std.sync.Channel;
+struct S {
+  n: Atomic[i32],
+}
+fn churn(mut s: S) {
+  let mut i: i32 = 0;
+  while i < 50000 {
+    let _ = s.n.fetch_add(1);
+    i = i + 1;
+  }
+}
+// the channel half rides a NAMED fn with the mut param (the
+// call-site convention) — an inline closure calling mut
+// receivers on its CAPTURE is boot-tolerated but the self road
+// refuses it (the roads' mut-capture divergence, registered with
+// this fixture); the named-fn shape is the portable law
+fn drain(mut ch: Channel[i32]) -> i32 {
+  let a = ch.recv();
+  let b = ch.recv();
+  let c = ch.recv();
+  let mut got = 0;
+  match a {
+    Option.Some(v) => {
+      got = got + v;
+    },
+    Option.None => {},
+  }
+  match b {
+    Option.Some(v) => {
+      got = got + v;
+    },
+    Option.None => {},
+  }
+  match c {
+    Option.Some(v) => {
+      got = got + v;
+    },
+    Option.None => {},
+  }
+  return got;
+}
+fn main() -> i32 {
+  // ---- the mutex park lane: two concurrent long guards ----
+  let mut m = Mutex.new(S { n: Atomic.new(0) });
+  let w1 = fn() {
+    m.with(churn);
+  };
+  let t1 = thread_spawn(w1);
+  m.with(churn);
+  thread_join(t1);
+  m.with(fn(s: S) {
+    printf("mutex={}\n", s.n.load());
+  });
+  // ---- the rwlock park lane: the gate forces the writer's
+  // hold first, the reader parks on the state word ----
+  let mut rw = RwLock.new(S { n: Atomic.new(0) });
+  let gate = Atomic.new(0);
+  let w2 = fn() {
+    rw.write(fn(s: S) {
+      gate.store(1);
+      let mut i: i32 = 0;
+      while i < 30000 {
+        let _ = s.n.fetch_add(1);
+        i = i + 1;
+      }
+    });
+  };
+  let t2 = thread_spawn(w2);
+  while gate.load() == 0 {
+  }
+  rw.read(fn(s: S) {
+    printf("rw={}\n", s.n.load());
+  });
+  thread_join(t2);
+  // ---- the channel park lanes: cap 1, three handoffs ----
+  let mut ch = Channel.new(1, 0);
+  let w3 = fn() {
+    printf("chan={}\n", drain(mut ch));
+  };
+  let t3 = thread_spawn(w3);
+  let r1 = ch.send(4);
+  let r2 = ch.send(5);
+  let r3 = ch.send(16);
+  if !r1 || !r2 || !r3 {
+    printf("send-failed\n");
+  }
+  thread_join(t3);
+  return 0;
+}

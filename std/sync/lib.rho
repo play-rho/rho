@@ -1,16 +1,24 @@
 // std.sync — the synchronization surface (E2, docs/design/sync.md).
-// ONE api shape on every road; v1's backing is SPIN-CAS (correct
-// everywhere the threads target builds); the futex-backed waits
-// register as the follow-on (the engine's child-death window
-// closes first — the join's bounded-spin hardening is the law).
-// The scoped-closure API: the guard's value flows INTO the fn and
-// never leaves it; a named fn with a `mut` param mutates through
-// the convention (the type erases it, the call applies it); a
-// closure literal reads. The value-returning `with[R]` shape
-// waits on the method-level type parameter's emit heal
-// (registered: a method with an own gparam refuses at emit with
-// "field access without resolution").
+// ONE api shape on every road. The backing is the design's own
+// HYBRID: a bounded cas spin (the uncontended acquire stays a
+// cas) that parks on the futex seat once contention holds —
+// `wait(expect)` on the contended word, woken by the holder's
+// `notify_all` (the engine's bounded wait timeout makes every
+// wake re-check its predicate, so a missed notify costs one
+// timeout cycle, never a hang). The scoped-closure API: the
+// guard's value flows INTO the fn and never leaves it; a named
+// fn with a `mut` param mutates through the convention (the
+// type erases it, the call applies it); a closure literal reads.
+// The value-returning `with[R]` shape waits on the
+// method-level type parameter's emit heal (registered: a method
+// with an own gparam refuses at emit with "field access without
+// resolution").
 use std.collections.Vec;
+// the spin budget before the first park: high enough that an
+// uncontended acquire and a handoff inside one scheduling slice
+// never park, low enough that a held lock stops burning the core
+// within microseconds
+const SPIN_BUDGET: i32 = 64;
 pub struct Mutex[T] {
   // 0 free, 1 held — the cas spin is the acquire
   lock: Atomic[u32],
@@ -19,11 +27,21 @@ pub struct Mutex[T] {
 pub fn Mutex.new(v: T) -> Mutex[T] {
   return Mutex[T] { lock: Atomic.new(0), value: v };
 }
-// the scoped guard: acquire (cas spin), run f with the guarded
-// value, release (store 0 + notify — the notify is inert on a
-// spin-only world and arms the futex follow-on)
+// the scoped guard: acquire (bounded spin, then park on the lock
+// word while held), run f with the guarded value, release (store
+// 0 + notify_all — every parked acquirer rechecks and one wins)
 pub fn Mutex.with(mut self, f: fn(T)) {
+  let mut spins: i32 = 0;
   while !self.lock.cas(0, 1) {
+    if spins < SPIN_BUDGET {
+      spins = spins + 1;
+    } else {
+      let cur = self.lock.load();
+      if cur == 1 {
+        let _ = self.lock.wait(1);
+      }
+      spins = 0;
+    }
   }
   f(self.value);
   self.lock.store(0);
@@ -39,13 +57,26 @@ pub fn RwLock.new(v: T) -> RwLock[T] {
   return RwLock[T] { state: Atomic.new(0), value: v };
 }
 pub fn RwLock.read(mut self, f: fn(T)) {
-  // claim a reader slot while no writer holds the bit
+  // claim a reader slot while no writer holds the bit; park on
+  // the state word when the writer holds it
   let mut got = false;
+  let mut spins: i32 = 0;
   while !got {
     let cur = self.state.load();
     if (cur & 2147483648u32) == 0 {
       if self.state.cas(cur, cur + 1) {
         got = true;
+      }
+    }
+    if !got {
+      if spins < SPIN_BUDGET {
+        spins = spins + 1;
+      } else {
+        let c2 = self.state.load();
+        if (c2 & 2147483648u32) != 0 {
+          let _ = self.state.wait(c2);
+        }
+        spins = 0;
       }
     }
   }
@@ -55,13 +86,26 @@ pub fn RwLock.read(mut self, f: fn(T)) {
   return;
 }
 pub fn RwLock.write(mut self, f: fn(T)) {
-  // claim the writer bit while the readers are drained
+  // claim the writer bit while the readers are drained; park on
+  // the state word while any reader (or the bit) holds it
   let mut got = false;
+  let mut spins: i32 = 0;
   while !got {
     let cur = self.state.load();
     if cur == 0 {
       if self.state.cas(0, 2147483648u32) {
         got = true;
+      }
+    }
+    if !got {
+      if spins < SPIN_BUDGET {
+        spins = spins + 1;
+      } else {
+        let c2 = self.state.load();
+        if c2 != 0 {
+          let _ = self.state.wait(c2);
+        }
+        spins = 0;
       }
     }
   }
@@ -70,70 +114,120 @@ pub fn RwLock.write(mut self, f: fn(T)) {
   self.state.notify_all();
   return;
 }
-// the bounded MPMC ring: head/tail claim slots by fetch_add; a
-// sender spins while full, a receiver while empty-and-open; the
-// closed law is total (send false, recv None after close — a
-// closed drain still yields the queued values)
+// the bounded MPMC ring, the per-slot SEQUENCE law (Vyukov's
+// bounded queue shape): head/tail claim slot ORDER by fetch_add,
+// and every cell carries its own sequence word — seq[i] == s
+// means slot i is FREE for round s (the previous reader of round
+// s-cap finished); seq[i] == s+1 means round s's value is
+// PUBLISHED and visible. The plain cell stores are safe under
+// the sequence discipline alone: a reader gates on the publish
+// marker, a writer gates on the free marker — the claim/publish
+// gap and the read/recycle gap that a count-only ring races on
+// (a timing probe DROPPED a value through both: the receiver
+// read a cell before its sender's plain store landed, and a
+// sender overwrote a cell its reader had claimed but not read).
+// The closed law is total: send false, recv None — a closed
+// drain still yields the queued values
 pub struct Channel[T] {
   cap: usize,
   head: Atomic[u32],
   tail: Atomic[u32],
   closed: Atomic[u32],
+  seq: Vec[Atomic[u32]],
   buf: Vec[T],
 }
 pub fn Channel.new(cap: usize, fill: T) -> Channel[T] {
   let mut b: Vec[T] = Vec.default();
+  let mut q: Vec[Atomic[u32]] = Vec.default();
   let mut i: usize = 0;
   while i < cap {
     b.push(fill);
+    // the parity law: cell i's FREE marker for round 0 is 2i
+    // (even); publish marks odd — the init word is the round's
+    // own free marker
+    q.push(Atomic.new((i * 2) as u32));
     i = i + 1;
   }
-  return Channel[T] { cap, head: Atomic.new(0), tail: Atomic.new(0), closed: Atomic.new(0), buf: b };
+  return Channel[T] { cap, head: Atomic.new(0), tail: Atomic.new(0), closed: Atomic.new(0), seq: q, buf: b };
 }
-// false ONLY when closed (the value's +1 moves in and dies)
+// false ONLY when closed (the value's +1 moves in and dies).
+// Full: bounded spin, then park on the SLOT's sequence word —
+// its round's reader marks it free and notifies
 pub fn Channel.send(mut self, v: T) -> bool {
   if self.closed.load() == 1 {
     return false;
   }
   let slot = self.tail.fetch_add(1);
-  // full: spin until a receiver frees a slot or the channel
-  // closes (a closed send returns false — the caller's value
-  // was consumed by the claim order; the drained values keep
-  // answering recv)
-  while slot >= self.head.load() + self.cap as u32 && self.closed.load() == 0 {
+  let cell = self.seq.get((slot % (self.cap as u32)) as usize).get();
+  // the free marker for round s is 2s (even); the publish marker
+  // 2s+1 (odd) — the parity split keeps the two markers distinct
+  // at EVERY cap (s+1 vs s+cap collide at cap 1, the drop the
+  // timing probe caught)
+  let free = slot * 2;
+  let mut spins: i32 = 0;
+  while cell.load() != free {
+    if self.closed.load() == 1 {
+      return false;
+    }
+    if spins < SPIN_BUDGET {
+      spins = spins + 1;
+    } else {
+      let cur = cell.load();
+      if cur != free {
+        let _ = cell.wait(cur);
+      }
+      spins = 0;
+    }
   }
   if self.closed.load() == 1 {
     return false;
   }
   self.buf.set((slot % (self.cap as u32)) as usize, v);
+  // the publish marker: round `slot`'s value is visible
+  cell.store(free + 1);
+  cell.notify_all();
   return true;
 }
-// None ONLY when closed AND drained
+// None ONLY when closed AND drained. Empty: bounded spin, then
+// park on the SLOT's sequence word — its round's sender marks it
+// published and notifies
 pub fn Channel.recv(mut self) -> Option[T] {
-  while true {
-    let h = self.head.load();
-    if h < self.tail.load() {
-      if self.head.cas(h, h + 1) {
-        let v = self.buf.get((h % (self.cap as u32)) as usize);
-        match v {
-          Option.Some(x) => {
-            return Option.Some(x);
-          },
-          Option.None => {
-            return Option.None;
-          },
-        }
-      }
+  let slot = self.head.fetch_add(1);
+  let cell = self.seq.get((slot % (self.cap as u32)) as usize).get();
+  let published = slot * 2 + 1;
+  let mut spins: i32 = 0;
+  while cell.load() != published {
+    if self.closed.load() == 1 {
+      return Option.None;
+    }
+    if spins < SPIN_BUDGET {
+      spins = spins + 1;
     } else {
-      if self.closed.load() == 1 {
-        return Option.None;
+      let cur = cell.load();
+      if cur != published {
+        let _ = cell.wait(cur);
       }
+      spins = 0;
     }
   }
-  return Option.None;
+  let v = self.buf.get((slot % (self.cap as u32)) as usize);
+  // the recycle marker: the cell is free for round slot+cap —
+  // 2(slot+cap) = the next sender's free word
+  cell.store(published + 1);
+  cell.notify_all();
+  return v;
 }
 pub fn Channel.close(mut self) {
   self.closed.store(1);
+  // wake every waiter class: the closed word's waiters and every
+  // slot's parked sender or receiver — each rechecks its
+  // predicate against the closed law
   self.closed.notify_all();
+  let mut i: usize = 0;
+  while i < self.cap {
+    let cell = self.seq.get(i).get();
+    cell.notify_all();
+    i = i + 1;
+  }
   return;
 }
