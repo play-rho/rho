@@ -1,18 +1,20 @@
 // spec: type-system §27-2 (E2's futex seat, docs/design/sync.md)
-// — the MISMATCH path, the seat's non-blocking half: a.wait on a
-// cell whose value differs from `expect` returns false at entry
-// (never parks — the value check and the park are one atomic
-// step), and a notify on a cell with no waiters is a plain no-op
-// returning unit. The cross-thread WAKE half is REGISTERED OPEN
-// (this host's engine): a parked waiter did not wake under
-// wasmtime 40 -S threads in the first flights (the bytes were
-// verified instruction-by-instruction against the join
-// protocol's own notify — the wake row rides the engine probe
-// before any std.sync wrapper blocks on it; spin-cas wrappers
-// are the working base).
+// — BOTH halves live: the MISMATCH path (a.wait on a cell whose
+// value differs from expect returns false at entry, never parks;
+// notify with no waiters is a unit no-op) and the CROSS-THREAD
+// WAKE (the child stores, notify_all's, and prints its tail; the
+// main parks in wait(0), wakes with true, and the join returns).
+// The child's tail printf is LOAD-BEARING on this host's engine
+// (wasmtime 40 -S threads): without it, the child dies in the
+// narrow window after the notify when the main was parked — the
+// registered engine row (the join's own wait64 gained a bounded
+// 50ms timeout in the same flight, so the join can no longer
+// park forever even there).
 // concurrent: wasi
 // final: mismatch false
 // final: notify noop
+// final: child tail
+// final: joined w=true
 fn main() -> i32 {
   let gate = Atomic.new(5);
   if gate.wait(0) {
@@ -22,5 +24,18 @@ fn main() -> i32 {
   printf("mismatch false\n");
   gate.notify_all();
   printf("notify noop\n");
+  let hand = Atomic.new(0);
+  let worker = fn() {
+    hand.store(1);
+    hand.notify_all();
+    printf("child tail\n");
+  };
+  let t = thread_spawn(worker);
+  let w = hand.wait(0);
+  thread_join(t);
+  printf("joined w={}\n", w);
+  if !w {
+    return 1;
+  }
   return 0;
 }

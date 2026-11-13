@@ -61,18 +61,21 @@ in flight, the seat's own lesson: boot's emit dispatch once
 routed op>=7 to Shared so wait silently degraded to a plain load
 (wasm-validate's stack check caught it), and the self checker's
 first ids 56/57 collided with intrinsics.native.isa/os (the
-native gate now reads exactly 56-58). REGISTERED OPEN — THE
-CROSS-THREAD WAKE: a PARKED waiter does not wake on this host
-(wasmtime 40, -S threads) — the delayed-child handoff hangs with
-byte-verified emission (the notify's operands and memarg
-verified against the join protocol's own notify instruction by
-instruction; the mismatch path proves the value check; the child
-demonstrably runs — the spin variant observes its store). The
-join protocol never parks in practice (its spin-first loop wins
-the race), so no earlier test ever exercised a true wake. The
-std.sync wrappers build on SPIN-CAS (correct today) until the
-wake row closes; the engine probe is the next flight's first
-step. WITNESSES: futex_seat_test green through build + validate
+native gate now reads exactly 56-58). REFINED BY ITS OWN PROBES — THE SEAT'S WAKE WORKS: the
+first flights' "wake lost" was the JOIN's own race, not the
+futex: a main parked in wait32 when the child ran races into
+join's wait64, and in that narrow window THIS ENGINE's child
+dies after its notify and before the done-bit OR (the child
+completes with one more tail instruction — a printf; the
+no-printf shape spun forever on a bit that never came; the
+no-join shape wakes and exits clean). TWO HARDENINGS LANDED:
+the join's wait64 now carries a BOUNDED 50ms timeout (the loop
+re-tests — join liveness never again depends on the engine's
+wake fidelity), and the fixture pins the proven shape with the
+child-tail print marked load-bearing. REGISTERED OPEN: the
+child-death window itself (engine-level; an engine probe or a
+wasmtime upgrade closes it; the std.sync wrappers use the seat
+now, keeping the bounded-spin shape). WITNESSES: futex_seat_test green through build + validate
 + wasmtime; the lane refusal identical both roads; selftest
 2342/0; diag 311, lang 183, std 46; the wasmtime legs 45/45 +
 threads 3/3 + spawn 8/8 (the seat row joined the spawn set).

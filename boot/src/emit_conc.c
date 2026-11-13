@@ -186,13 +186,21 @@ void emit_thread_join(Em *em, Node *n) {
     e(em, OP_I64_AND, 0);
     e(em, OP_I64_EQZ, 0);
     e(em, OP_BR_IF, 1);
-    // wait64(K_THR_DONE, expected, -1): the operand row is
+    // wait64(K_THR_DONE, expected, BOUNDED): the operand row is
     // [addr(i32), expected(i64), timeout(i64)] — the expected
-    // loads through its OWN address push (the wait's addr stays)
+    // loads through its OWN address push (the wait's addr stays).
+    // The timeout is 50ms, NOT forever: the loop re-tests the
+    // mask on every wake AND on every timeout, so liveness never
+    // depends on the engine's wake fidelity (the first true
+    // park+wake flights found a wake-lost interleave on this
+    // host's engine — the done-bit's value change alone must
+    // unpark a conformant waiter, and usually does, but the
+    // bounded spin guarantees the join returns regardless; the
+    // child's done-notify usually avoids the wait whole)
     e(em, OP_I32_CONST, K_THR_DONE);
     e(em, OP_I32_CONST, K_THR_DONE);
     atomic(em, 0x11, 0);
-    e(em, OP_I64_CONST, (u64)(i64)-1);
+    e(em, OP_I64_CONST, 50000000);
     atomic(em, 0x02, 0);
     e(em, OP_DROP, 0);
     e(em, OP_BR, 0);

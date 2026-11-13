@@ -694,26 +694,31 @@ hold.
       collided with intrinsics.native's isa/os (the native-gate
       now reads exactly 56-58; the futex pair rides 59/60).
       WITNESSES: futex_seat_test green through build + validate
-      + wasmtime (the mismatch path: wait on a differing cell
-      returns false at entry, notify with no waiters is a
-      no-op); the lane refusal fires identically both roads
+      + wasmtime — BOTH halves live: the mismatch path (wait on
+      a differing cell returns false at entry; notify with no
+      waiters a unit no-op) AND the CROSS-THREAD WAKE (the child
+      stores, notify_all's, and prints its tail; the main parks
+      in wait(0), wakes with true, the join returns); the lane
+      refusal fires identically both roads
       (futex_lane_refusal_test); diag 311, lang 183, std 46;
       the wasmtime legs 45/45 + threads 3/3 + spawn 8/8.
-      REGISTERED OPEN — THE CROSS-THREAD WAKE: a PARKED waiter
-      did not wake on this host (wasmtime 40, -S threads): the
-      delayed-child handoff (main parks, child spins 4e7 then
-      store+notify_all) hangs with byte-verified emission (the
-      notify's operands/memarg verified against the join
-      protocol's own notify instruction-by-instruction; the
-      mismatch path proves the value check works; the child
-      demonstrably runs — the spin variant observes its store).
-      The join protocol never parks in practice (its spin-first
-      loop observes the bit first), so the engine's wake path
-      was never exercised before this seat. The std.sync
-      wrappers build on SPIN-CAS (correct today) until the wake
-      row closes — the engine probe (a wasmtime upgrade or the
-      interpreter's own wait seat through rho test) is the next
-      flight.]
+      THE FLIGHT'S ENGINE FIND (refined by its own probes): the
+      seat's wake WORKS — the first flights' "wake lost" was
+      the JOIN's own race, not the futex: a main that was
+      parked in wait32 when the child ran races into join's
+      wait64, and in that narrow window THIS ENGINE's child
+      dies after its notify and before the done-bit OR (the
+      child demonstrably completes with one more instruction in
+      its tail — a printf; without it the join spun forever on
+      a bit that never came). TWO HARDENINGS LANDED: the join's
+      wait64 carries a BOUNDED 50ms timeout now (the loop
+      re-tests, so join liveness never again depends on the
+      engine's wake fidelity), and the fixture's child-tail
+      print is pinned with a load-bearing note. REGISTERED
+      OPEN: the child-death window itself (an engine-level row
+      — the engine probe or a wasmtime upgrade closes it; the
+      std.sync wrappers can use the seat NOW, keeping the
+      bounded-spin shape the join itself learned).]
 - [x] **E3 (0.4.0) — THE native91 PIN RECAST**: the pin's own
       header still says "the later 0.3.x cuts will flip" —
       drifted the day the first seat landed. The fixture becomes
