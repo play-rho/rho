@@ -1650,9 +1650,50 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
                 ms->atomic_op = 6;
                 return sem_set(e, ty_new(TY_BOOL))->ty;
             }
+            // E2 (docs/design/sync.md): the futex pair — the lock-
+            // word class alone (the 32-bit integer lanes; a wait
+            // compares the whole 4-byte cell)
+            if (strcmp(nm, "wait") == 0 || strcmp(nm, "notify_all") == 0) {
+                bool is_wait = strcmp(nm, "wait") == 0;
+                if (el->kind != TY_U32 && el->kind != TY_I32) {
+                    diag_err(e->span,
+                             "a.%s() rides the 32-bit integer lanes "
+                             "(u32/i32 — the lock-word class), got "
+                             "Atomic[%s]",
+                             nm, ty_fmt(el));
+                    return sem_set(e, ty_err())->ty;
+                }
+                if (is_wait) {
+                    if (na != 1) {
+                        diag_err(e->span,
+                                 "a.wait(expect) takes exactly one "
+                                 "argument");
+                        return sem_set(e, ty_err())->ty;
+                    }
+                    Ty *at = ck_expr(c, e->u.method.args[0], el);
+                    if (ty_is_err(at)) return sem_set(e, ty_err())->ty;
+                    if (!ty_eq(at, el)) {
+                        diag_err(e->span,
+                                 "a.wait(expect) wants '%s', got '%s'",
+                                 ty_fmt(el), ty_fmt(at));
+                        return sem_set(e, ty_err())->ty;
+                    }
+                    ms->atomic_op = 9;
+                    // true when woken; false when the value differed
+                    // at entry — the caller rechecks its condition
+                    return sem_set(e, ty_new(TY_BOOL))->ty;
+                }
+                if (na != 0) {
+                    diag_err(e->span,
+                             "a.notify_all() takes no arguments");
+                    return sem_set(e, ty_err())->ty;
+                }
+                ms->atomic_op = 10;
+                return sem_set(e, ty_new(TY_UNIT))->ty;
+            }
             diag_err(e->span, "Atomic[%s] has no method '%s' "
                      "(type-system §27-2: load/store/fetch_add/"
-                     "fetch_sub/cas)", ty_fmt(el), nm);
+                     "fetch_sub/cas/wait/notify_all)", ty_fmt(el), nm);
             return sem_set(e, ty_err())->ty;
         }
         // W.0.2.3h h4 (§27-1): the Shared wrapper's one method —

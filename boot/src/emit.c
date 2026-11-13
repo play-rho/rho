@@ -890,9 +890,11 @@ void emit_expr(Em *em, Node *n) {
     // W.0.2.3h h4 (§27-2): the Atomic slot's intrinsic surface —
     // the checker's atomic_op id drives a direct emission (the
     // cast family's own shape: no callee exists to call).
-    // h4's Shared tail (§27-1) rides ids 7-8 — the same law
+    // h4's Shared tail (§27-1) rides ids 7-8; E2's futex pair
+    // rides 9/10 inside emit_atomic (the Atomic slot's family)
     if (s && s->atomic_op) {
-        if (s->atomic_op >= 7) emit_shared(em, n, s, t);
+        if (s->atomic_op >= 7 && s->atomic_op <= 8)
+            emit_shared(em, n, s, t);
         else emit_atomic(em, n, s, t);
         return;
     }

@@ -1,0 +1,26 @@
+// spec: type-system §27-2 (E2's futex seat, docs/design/sync.md)
+// — the MISMATCH path, the seat's non-blocking half: a.wait on a
+// cell whose value differs from `expect` returns false at entry
+// (never parks — the value check and the park are one atomic
+// step), and a notify on a cell with no waiters is a plain no-op
+// returning unit. The cross-thread WAKE half is REGISTERED OPEN
+// (this host's engine): a parked waiter did not wake under
+// wasmtime 40 -S threads in the first flights (the bytes were
+// verified instruction-by-instruction against the join
+// protocol's own notify — the wake row rides the engine probe
+// before any std.sync wrapper blocks on it; spin-cas wrappers
+// are the working base).
+// concurrent: wasi
+// final: mismatch false
+// final: notify noop
+fn main() -> i32 {
+  let gate = Atomic.new(5);
+  if gate.wait(0) {
+    printf("BAD woke\n");
+    return 1;
+  }
+  printf("mismatch false\n");
+  gate.notify_all();
+  printf("notify noop\n");
+  return 0;
+}

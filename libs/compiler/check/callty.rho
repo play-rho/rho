@@ -1395,7 +1395,41 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
           e.intr = 53;
           return Ty.Bool;
         }
-        bail(mut ck, "Atomic[" + render(el) + "] has no method '" + e.name + "' (type-system §27-2: load/store/fetch_add/fetch_sub/cas)");
+        // E2 (docs/design/sync.md): the futex pair — the lock-word
+        // class alone (the 32-bit integer lanes; a wait compares
+        // the whole 4-byte cell) — boot's twin law for law
+        if e.name == "wait" || e.name == "notify_all" {
+          let lane_ok = same(el, Ty.U32) || same(el, Ty.I32);
+          if !lane_ok {
+            bail(mut ck, "a." + e.name + "() rides the 32-bit integer lanes (u32/i32 — the lock-word class), got Atomic[" + render(el) + "]");
+            return Ty.Err;
+          }
+          if e.name == "wait" {
+            if e.args.len() != 1 {
+              bail(mut ck, "a.wait(expect) takes exactly one argument");
+              return Ty.Err;
+            }
+            let at = wc.expr_ty_w(mut ck, e.args.get(0).get(), Option.Some(el));
+            if same(at, Ty.Err) {
+              return Ty.Err;
+            }
+            if !same(at, el) {
+              bail(mut ck, "a.wait(expect) wants '" + render(el) + "', got '" + render(at) + "'");
+              return Ty.Err;
+            }
+            e.intr = 59;
+            // true when woken; false when the value differed at
+            // entry — the caller rechecks its condition
+            return Ty.Bool;
+          }
+          if e.args.len() != 0 {
+            bail(mut ck, "a.notify_all() takes no arguments");
+            return Ty.Err;
+          }
+          e.intr = 60;
+          return Ty.Unit;
+        }
+        bail(mut ck, "Atomic[" + render(el) + "] has no method '" + e.name + "' (type-system §27-2: load/store/fetch_add/fetch_sub/cas/wait/notify_all)");
         return Ty.Err;
       }
     },

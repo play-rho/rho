@@ -1,0 +1,14 @@
+// spec: type-system §27-2 (E2's futex seat) — the lock-word
+// class law: wait/notify_all ride the 32-bit integer lanes alone
+// (u32/i32); anything else refuses BY NAME (a wait compares the
+// whole 4-byte cell — the wider lanes' wait is the native wave's
+// own seat, never a silent truncation)
+// expect: a.wait() rides the 32-bit integer lanes (u32/i32 — the lock-word class), got Atomic[u64]
+fn main() -> i32 {
+  let a: Atomic[u64] = Atomic.new(0);
+  return if a.wait(0) {
+    1
+  } else {
+    0
+  };
+}

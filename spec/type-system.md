@@ -1341,6 +1341,17 @@ capability, never a runtime probe**. Eight laws:
    `a.cas(expect, want) -> bool` — each a single atomic lane.
    Nothing else may sit in the slot (no Managed values: the
    counting law owns those, and `Shared` is the shared form).
+   **The futex pair (E2, `docs/design/sync.md`)**:
+   `a.wait(expect) -> bool` and `a.notify_all()` ride the
+   lock-word class alone (`T` exactly `u32` or `i32` — a wait
+   compares the whole 4-byte cell; anything else refuses by
+   name). `wait` parks while the cell still equals `expect`;
+   `true` means woken by a notify, `false` means the value
+   differed at entry — the caller rechecks its condition and
+   retries (the ABA discipline is the wrapper's loop, never the
+   user's memory). `notify_all` wakes every waiter on the cell.
+   Both refuse outside the threads target with the atomic
+   family's own named refusal.
 3. **`weak` is thread-affine**: a `weak[T]` view may be used only
    by the thread that created it; passing one across a spawn
    boundary is a compile error (weak death observation stays

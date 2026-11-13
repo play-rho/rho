@@ -37,6 +37,46 @@ on 2026-10-31 at the session-108 boundary. The index is
 
 ---
 
+### Session 158 (2026-11-13): E2'S FIRST TWO CUTS — the sync design RFC, and the futex seat on Atomic landed whole both roads
+
+CUT 1 — THE DESIGN (docs/design/sync.md): the std surface E2
+names, docs-first. The SCOPED-CLOSURE law is the core (Mutex.with
+and RwLock.read/write take fn(mut T) -> R — no manual lock/unlock
+pairs, a leaked pair being a silent deadlock class a borrowless
+language cannot police); Channel[T] is bounded-only MPMC with the
+total closed law (send false / recv None after close); and the
+ONE language seat the wrappers need is the futex on Atomic.
+CUT 2 — THE FUTEX SEAT LANDED: §27-2 grew a.wait(expect) -> bool
+and a.notify_all() on the LOCK-WORD CLASS (u32/i32 alone — a
+wait compares the whole 4-byte cell; wider lanes refuse by name,
+futex_lane_refusal_test both roads). Boot: the check arm + the
+0xFE misc emission — THE SUBOPCODE PAIR WAS THE FIRST FLIGHT'S
+CATCH: wait32/notify are 0xFE 0x01/0x00 (the misc family the
+join protocol's own tails use), NOT 0x46/0x47 (the rmw xchg
+family — the external validator's decode caught what the first
+emission guessed wrong). Self: the checker arm (ids 59/60), the
+lower's futex arms (wait's i64 timeout rides its own lane), and
+the irgen operand special-case. TWO ID-SPACE COLLISIONS healed
+in flight, the seat's own lesson: boot's emit dispatch once
+routed op>=7 to Shared so wait silently degraded to a plain load
+(wasm-validate's stack check caught it), and the self checker's
+first ids 56/57 collided with intrinsics.native.isa/os (the
+native gate now reads exactly 56-58). REGISTERED OPEN — THE
+CROSS-THREAD WAKE: a PARKED waiter does not wake on this host
+(wasmtime 40, -S threads) — the delayed-child handoff hangs with
+byte-verified emission (the notify's operands and memarg
+verified against the join protocol's own notify instruction by
+instruction; the mismatch path proves the value check; the child
+demonstrably runs — the spin variant observes its store). The
+join protocol never parks in practice (its spin-first loop wins
+the race), so no earlier test ever exercised a true wake. The
+std.sync wrappers build on SPIN-CAS (correct today) until the
+wake row closes; the engine probe is the next flight's first
+step. WITNESSES: futex_seat_test green through build + validate
++ wasmtime; the lane refusal identical both roads; selftest
+2342/0; diag 311, lang 183, std 46; the wasmtime legs 45/45 +
+threads 3/3 + spawn 8/8 (the seat row joined the spawn set).
+
 ### Session 157 (2026-11-13): D1 CLOSED + THE VALUE-MODEL EVIDENCE ARC — and the self checker's same-named-targ defect the map-key probe caught
 
 THREE ARCS. (1) D1's checkbox closed with a fresh two-road

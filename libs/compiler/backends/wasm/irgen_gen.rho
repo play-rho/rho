@@ -1206,6 +1206,28 @@ pub fn gen_inst(mut g: Gen, ins: Inst) {
       // the op (16 = the rc cell's payload; 0 = an absolute
       // state-region seat, the spawn handshake's geometry)
       load_val(mut g, ops.get(0).get(), IrTy.I32);
+      // E2's futex pair rides its own operand lanes: wait32 takes
+      // (addr i32, expect i32, TIMEOUT i64); notify takes (addr
+      // i32, count i32) — the element's width never reaches them
+      if sub == 0x01 {
+        load_val(mut g, ops.get(1).get(), IrTy.I32);
+        load_val(mut g, ops.get(2).get(), IrTy.I64);
+        let mut ai = instr(WOp.Atomic, sub);
+        ai.t1 = off as i32;
+        g.code.push(ai);
+        let dli = g.locs.get(ins.dst as usize).get();
+        g.code.push(instr(WOp.LocalSet, dli as u64));
+        return;
+      }
+      if sub == 0x00 {
+        load_val(mut g, ops.get(1).get(), IrTy.I32);
+        let mut ai = instr(WOp.Atomic, sub);
+        ai.t1 = off as i32;
+        g.code.push(ai);
+        let dli = g.locs.get(ins.dst as usize).get();
+        g.code.push(instr(WOp.LocalSet, dli as u64));
+        return;
+      }
       let vl = if wide == 1 {
         IrTy.I64
       } else {

@@ -440,6 +440,31 @@ pub fn low_atomic[WC: LowExprCore](mut lw: Lower, e: Node, id: i32, wc: WC) -> V
     let _rf = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
     return Val.Reg(d);
   }
+  // E2 (docs/design/sync.md): the futex pair — memory.atomic.
+  // wait32 (subop 0x01) with a forever timeout; the status (0
+  // woken, 1 value-differed) folds to bool via eqz. notify
+  // (subop 0x00) with count -1; the woken count drops. Both
+  // release the receiver's read +1 (the intrinsic law)
+  if id == 59 || id == 60 {
+    let mut ops: Vec[Val] = Vec.default();
+    ops.push(base);
+    if id == 59 {
+      let ex = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(elem));
+      if lw.err != "" || lw.dead {
+        return Val.I64(0);
+      }
+      ops.push(ex);
+      ops.push(Val.I64(0 - 1));
+      let st = lw.f.emit(lw.cur, IrTy.I32, IrOp.Atomic(1, 2, 16, ops));
+      let d = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Cmp(CmpKind.Eq, Val.Reg(st), Val.I64(0)));
+      let _rw = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
+      return Val.Reg(d);
+    }
+    ops.push(Val.I64(0 - 1));
+    let _n = lw.f.emit(lw.cur, IrTy.I32, IrOp.Atomic(0, 2, 16, ops));
+    let _rn = lw.f.emit(lw.cur, IrTy.I32, IrOp.Release(base));
+    return Val.I64(0);
+  }
   // cas: the old value folds against expect at the element's width
   let ex = wc.low_expr_w(mut lw, e.args.get(0).get(), Option.Some(elem));
   if lw.err != "" || lw.dead {
@@ -517,8 +542,10 @@ pub fn low_intrinsic[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], 
   let id = e.intr;
   // 9c-2 (§19.2): the native facts — compile-time constants of
   // the TARGET, folded here (never runtime calls); the checker's
-  // road split already refused the wrong road by name
-  if id >= 56 {
+  // road split already refused the wrong road by name. Exactly
+  // ids 56-58 (isa/os/page_size); 59/60 are E2's futex pair (the
+  // Atomic slot's own table below)
+  if id >= 56 && id <= 58 {
     if lw.ck.road == 0 {
       // the defense seat: the wasm road refuses at check, so this
       // arm only fires if that refusal was bypassed — never
@@ -548,8 +575,10 @@ pub fn low_intrinsic[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], 
     });
   }
   // W.0.2.3j (§19.1): the v128 table rides its own lowering
-  if id >= 54 {
-    // W.0.2.3h h4 (§27-1): the Shared wrapper's own table
+  if id == 54 || id == 55 {
+    // W.0.2.3h h4 (§27-1): the Shared wrapper's own table (from
+    // and get); E2's futex pair (56/57) rides the ATOMIC table —
+    // the slot's own family
     return low_shared(mut lw, e, id, wc);
   }
   if id >= 48 {
