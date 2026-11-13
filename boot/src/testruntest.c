@@ -127,8 +127,13 @@ static void file_exit_pinned(void) {
 
 static void bound_call_is_direct(void) {
     // T1 (production-plan §5.5): a [T: Eq] bound call emits a
-    // direct call; any call_indirect in the module belongs to a
-    // kernel fn (k.release/k.eq/k.hash — the §9 walker channels)
+    // direct call; the kernel's indirects (k.release/k.eq/k.hash —
+    // the §9 walker channels) stand. THE D1 RE-PIN (§32.5, session
+    // 154): the closure gains the (b) arm — the dyn dispatch sites
+    // through the compiler-materialized vtable. The fixture carries
+    // exactly ONE dyn site, so the count law pins it: exactly one
+    // non-kernel indirect (never zero — the dispatch rides the
+    // table; never more — an indirect beyond the dyn lane breaches)
     static char out[256];
     (void)out;
     char cmd[512];
@@ -141,15 +146,15 @@ static void bound_call_is_direct(void) {
     if (!f) return;
     char line[512];
     bool in_kernel = false;
-    bool bad = false;
+    int user_indirect = 0;
     bool saw_direct = false;
     while (fgets(line, sizeof line, f)) {
         if (strstr(line, "(func $")) in_kernel = strstr(line, "k.") != NULL;
-        if (!in_kernel && strstr(line, "call_indirect")) bad = true;
+        if (!in_kernel && strstr(line, "call_indirect")) user_indirect++;
         if (!in_kernel && strstr(line, "call ")) saw_direct = true;
     }
     fclose(f);
-    t_ok(!bad, "a non-kernel fn dispatches indirectly");
+    t_eq_i64(user_indirect, 1);
     t_ok(saw_direct, "the direct call form is present");
 }
 

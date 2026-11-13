@@ -97,6 +97,13 @@ tests/std/io_buffered_test.rho
 # self-side witness)
 # B2 (0.4.0): the prelude method group rides the re-host floor
 tests/lang/prelude_methods_test.rho
+# D1 §32.1 (the emit cut's self-road landing, session 154): the
+# dispatch and the assignment coercion ride the re-host floor —
+# both roads' fixtures pin the same stdout (no bump probe); the
+# DEATH row (dyn_pair_death) pins a bump and rides the battery's
+# self twin if the roads split
+tests/lang/dyn_dispatch_test.rho
+tests/lang/dyn_assign_test.rho
 # the f64 root: f64_sqrt lowers to wasm's f64.sqrt (0x9F) on both
 # roads, and the interpreter arm answers it exactly — the pinned
 # roots (an irrational, the min subnormal, the n-body's own d2

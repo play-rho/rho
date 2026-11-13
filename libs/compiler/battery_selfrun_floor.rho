@@ -850,3 +850,22 @@ test "std.text: the span law's whole stdout family + the self bump (the classing
   }
   assert(r.heap_bump == 87072);
 }
+// D1 §32.1's self-road landing (session 154, the emit cut's
+// port): the DEATH LAW's own witness — 2000 loop materializations
+// + rebinds + a callee-scoped death recycle to the floor. The
+// bump is road-local by construction here: the battery's
+// in-process boot measures 65936 (boot's own fixture pin agrees
+// at this tree) while the selfcli road's startup residue measures
+// 65808 — each seat pins its own measured number; the dispatch
+// and assignment rows (no bump probe) ride the re-host floor
+test "D1: the dyn pair's death law through self (the emit cut's self landing)" {
+  let r = self_run("tests/lang/dyn_pair_death_test.rho");
+  if !r.ok {
+    panic("dyn_pair_death did not run: " + r.trap);
+  }
+  let want = "acc 1999000\nburned 499500\n";
+  if r.out1 != want {
+    panic("dyn_pair_death GOT:\n" + r.out1 + "WANT:\n" + want);
+  }
+  assert(r.heap_bump == 65936);
+}

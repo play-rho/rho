@@ -125,6 +125,13 @@ pub fn is_rc(lw: Lower, t: Ty) -> bool {
     Ty.Shared(_) => {
       return true;
     },
+    // D1 §32.1 (the emit cut's death law): the dyn pair is an
+    // ORDINARY rc-managed cell — a binding read owns the pair's
+    // +1, and every release seat dispatches the header's walker
+    // record (the shared dyn-pair walker releases both fields)
+    Ty.Dyn(_, _) => {
+      return true;
+    },
     _ => {},
   }
   match t {

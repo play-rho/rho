@@ -1,5 +1,8 @@
 // the T1 fixture: a bound call (T: Eq) must emit a DIRECT call to
-// the monomorphized instance — no table, no call_indirect
+// the monomorphized instance — no table, no call_indirect — while
+// the dyn lane's dispatch (§32.5's (b) arm, exactly one site) is
+// the ONLY lawful non-kernel indirect: the pair's VT slot, loaded
+// from the compiler-materialized vtable block
 struct P {
   x: i32,
 }
@@ -11,11 +14,28 @@ impl Eq for P {
 fn same[T: Eq](a: T, b: T) -> bool {
   return a == b;
 }
+trait Draw {
+  fn draw(self, scale: i32) -> i32,
+}
+struct Box2 {
+  s: i32,
+}
+impl Draw for Box2 {
+  fn draw(self, scale: i32) -> i32 {
+    return self.s * scale;
+  }
+}
 fn main() -> i32 {
   let a = P { x: 1 };
   let b = P { x: 1 };
+  let mut acc = 0;
   if same(a, b) {
-    return 42;
+    acc = acc + 42;
   }
-  return 0;
+  // the (b) arm: one dyn materialization + the ONE indirect
+  // dispatch (the count law is per SITE — a second impl or a
+  // second binding adds none)
+  let d: dyn Draw = Box2 { s: 6 };
+  acc = acc + d.draw(2);
+  return acc;
 }

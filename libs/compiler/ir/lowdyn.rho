@@ -1,0 +1,267 @@
+// lowdyn — D1 §32.1's emit cut on the SELF road (the registered
+// arc, ported from boot's third flight): the dyn pair's walker
+// registration, the MATERIALIZATION (an annotation-driven
+// coercion at the let seat), and the DISPATCH (a method call on
+// a dyn receiver) — speaking IR at the lower, the F4a lesson's
+// own law (a check-side tree desugar is replay-hostile under the
+// live-tree law; the lower's structural probe is the seat).
+//
+// THE REPRESENTATION (boot's law, one cell): the pair is an
+// ORDINARY 2-field reference block — [rc][wrc][walker record]
+// then field 0 (the VT block) and field 1 (the concrete object).
+// The VT block holds one (fn table slot, box=0) pair per trait
+// method in DECL ORDER — a fn-value pair by the existing FnRef
+// law (the trampoline skips the box for top-level fns, so the
+// dispatch rides the existing CallFn machinery with NO ABI
+// change), stamped with walker 0 (the boxes are 0 by grammar —
+// the trait's methods are top-level decls). The pair's header
+// names the SHARED dyn-pair walker: two plain releases, field 0
+// and field 1 — the obj's own header self-dispatches its struct
+// walk; the body is (trait, target)-free (boot's consolidation).
+use model;
+use model.Val;
+use model.IrTy;
+use model.IrOp;
+use lex.Span;
+use check;
+use check.Ty;
+use check.same;
+use check.expr_ty;
+use check.lookup_type;
+use lay.LHDR;
+use lay.Layout;
+use lay.WalkAct;
+use lay.WDelta;
+use model.ir_fn_name;
+use modsys.Module;
+use parse.Node;
+use parse.NodeKind;
+use std.collections.Vec;
+use lower_state.Lower;
+use lower_state.materialize;
+use lower_state.lanes00;
+use lower_state.LowExprCore;
+use lower_tymap.row_lanes_of;
+use lower_tymap.ir_ty;
+use lowhelp.vec1;
+use lowgen.impl_method_for;
+use lowgen.ImplM;
+// the SHARED dyn-pair walker's registration (idempotent by key):
+// field 0 at LHDR, field 1 at LHDR+4, both released plainly. The
+// walker joins ls.walkers like any struct walker — the lazy id,
+// the mint, and the fork-parallel replay all ride the existing
+// laws (the WDelta's decl_name stays empty, so the parent's
+// replay takes the dummy push arm, never a re-resolution)
+pub fn dynpair_walker_of(mut lw: Lower) -> u32 {
+  let mut i: usize = 0;
+  while i < lw.ls.walkers.len() {
+    if lw.ls.walkers.get(i).get().key == "dynpair" {
+      return lw.ls.walkers.get(i).get().walker;
+    }
+    i = i + 1;
+  }
+  let id = lw.ls.walkers.len() as u32 + 1;
+  let mut acts: Vec[WalkAct] = Vec.default();
+  acts.push(WalkAct.WRel(LHDR));
+  acts.push(WalkAct.WRel(LHDR + 4));
+  let mut offs: Vec[u32] = Vec.default();
+  offs.push(LHDR);
+  offs.push(LHDR + 4);
+  // the ftys are the digest's stand-in lanes (never read — the
+  // acts carry the walk); a ref-shaped lane keeps them honest
+  let mut ftys: Vec[Ty] = Vec.default();
+  ftys.push(Ty.Str);
+  ftys.push(Ty.Str);
+  lw.ls.walkers.push(Layout { key: "dynpair", decl: stub_node(), home: lw.ck.cur_mod, offs, ftys, size: LHDR + 8, walker: id, drop_m: Option.None, acts });
+  lw.wlog.push(WDelta { key: "dynpair", home_path: "", drop_name: "", acts, local_id: id, offs, ftys, size: LHDR + 8, kind: 0, decl_name: "", args: Vec.default() });
+  return id;
+}
+// THE MATERIALIZE (§32.1): `val` is the CONCRETE value's register
+// (the let's init, already emitted at its concrete type — the
+// value's +1 moves into field 1); the VT block mints one fn-value
+// pair per trait method; the pair block stamps the shared walker
+// and yields +1 (alloc's zero-fresh rc — the retain is the
+// literal's own law, boot's third-flight root: without it the
+// first release wraps the count negative and the block never
+// dies)
+pub fn dyn_materialize(mut lw: Lower, val: u32, tr: Node, conc: Ty) -> u32 {
+  let mut nm: u32 = 0;
+  for mem in tr.members.items() {
+    if mem.kind != NodeKind.TypeSeat {
+      nm = nm + 1;
+    }
+  }
+  // the VT block: walker 0 (the boxes are 0 by grammar)
+  let vt = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64((LHDR + 8 * nm) as i64))));
+  let mut k: u32 = 0;
+  for mem in tr.members.items() {
+    if mem.kind == NodeKind.TypeSeat {
+      continue;
+    }
+    match impl_method_for(mut lw, conc, tr.name, mem.name) {
+      Option.Some(im) => {
+        // the fn-value pair (slot, 0) by the FnRef law, stored
+        // lane by lane (the struct literal's pair-field law)
+        let base = lw.f.vregs_typed(IrTy.Fn2, lanes00());
+        lw.f.emit_at(lw.cur, base, IrOp.FnRef(ir_fn_name(im.home, im.m)));
+        let _w0 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(vt), Val.Reg(base), LHDR + 8 * k));
+        let _w1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(vt), Val.Reg(base + 1), LHDR + 8 * k + 4));
+      },
+      Option.None => {
+        lw.err = "lowering: the dyn pair needs the impl's '" + mem.name + "' (type-system §32.1)";
+        return 0;
+      },
+    }
+    k = k + 1;
+  }
+  // the pair block: the shared walker's record rides the header
+  let wid = dynpair_walker_of(mut lw);
+  let pr = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Call("k.alloc", vec1(Val.I64((LHDR + 8) as i64))));
+  let _st = lw.f.emit(lw.cur, IrTy.I32, IrOp.WalkStampId(Val.Reg(pr), wid));
+  // field 1: the concrete object (the init's +1 moves in)
+  let _w2 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(pr), Val.Reg(val), LHDR + 4));
+  // field 0: the VT block with its own +1 (k.retain; sretain is
+  // the string pool's guard — boot's second-flight root)
+  let rvt = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(vt)));
+  let _w3 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Store(IrTy.I32, Val.Reg(pr), Val.Reg(rvt), LHDR));
+  // the pair expression yields +1
+  let rp = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(pr)));
+  return rp;
+}
+// THE DISPATCH (§32.1): a method call on a dyn receiver — load
+// the VT block, the decl-order slot's fn value (a borrow — the
+// loaded (slot, 0) pair is never retained or released), and the
+// obj; the obj's +1 rides k.retain (the callee consumes it); the
+// CallFn passes [obj, args...] over the impl's trampoline (the
+// box skips — top-level fns never see it); the receiver read's
+// own +1 dies after the call (the container cut's receiver law)
+pub fn low_dyn_dispatch[WC: LowExprCore](mut lw: Lower, e: Node, wc: WC, dt: Ty) -> Val {
+  let tname = match dt {
+    Ty.Dyn(nm, _) => {
+      nm
+    },
+    _ => {
+      lw.err = "lowering: a dyn dispatch on a non-dyn receiver";
+      return Val.I64(0);
+    },
+  };
+  let mut trd: Option[Node] = Option.None;
+  match lookup_type(lw.ck, lw.ck.cur_mod, tname) {
+    Option.Some(ts) => {
+      if ts.decl.kind == NodeKind.TraitDecl {
+        trd = Option.Some(ts.decl);
+      }
+    },
+    Option.None => {},
+  }
+  let tr = match trd {
+    Option.Some(t0) => {
+      t0
+    },
+    Option.None => {
+      lw.err = "lowering: the dyn names a visible trait";
+      return Val.I64(0);
+    },
+  };
+  // the method's decl-order slot (the VT block's own law)
+  let mut slotk: u32 = 0;
+  let mut mem: Option[Node] = Option.None;
+  for m0 in tr.members.items() {
+    if m0.kind == NodeKind.TypeSeat {
+      continue;
+    }
+    if m0.name == e.name {
+      mem = Option.Some(m0);
+      break;
+    }
+    slotk = slotk + 1;
+  }
+  let mm = match mem {
+    Option.Some(m1) => {
+      m1
+    },
+    Option.None => {
+      lw.err = "lowering: 'dyn " + tname + "' has no method '" + e.name + "' (type-system §32.1)";
+      return Val.I64(0);
+    },
+  };
+  let recv = e.lhs.get();
+  let v = wc.low_expr_w(mut lw, recv, Option.Some(dt));
+  if lw.err != "" || lw.dead {
+    return Val.I64(0);
+  }
+  let pr = materialize(mut lw, v, IrTy.Ref);
+  // the VT block and the fn value at the decl-order slot
+  let vt = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(pr), LHDR));
+  let base = lw.f.vregs_typed(IrTy.Fn2, lanes00());
+  lw.f.emit_at(lw.cur, base, IrOp.Load(IrTy.I32, Val.Reg(vt), LHDR + 8 * slotk));
+  lw.f.emit_at(lw.cur, base + 1, IrOp.Load(IrTy.I32, Val.Reg(vt), LHDR + 8 * slotk + 4));
+  // the obj's +1 (k.retain — the callee consumes it)
+  let obj = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(pr), LHDR + 4));
+  let robj = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Retain(Val.Reg(obj)));
+  // the args by the trait member's params (param 0 is self)
+  let mut args: Vec[Val] = Vec.default();
+  args.push(Val.Reg(robj));
+  let mut ai: usize = 0;
+  while ai < e.args.len() {
+    let pt = match mm.params.get(ai + 1).get().ty {
+      Option.Some(pt0) => {
+        pt0
+      },
+      Option.None => {
+        Ty.Err
+      },
+    };
+    let av = wc.low_expr_w(mut lw, e.args.get(ai as usize).get(), Option.Some(pt));
+    if lw.err != "" || lw.dead {
+      return Val.I64(0);
+    }
+    // call_indirect types off the arg lanes — every arg parks in
+    // its own reg (the fn-value call law)
+    let ar = materialize(mut lw, av, ir_ty(pt));
+    args.push(Val.Reg(ar));
+    ai = ai + 1;
+  }
+  let mut ret_t = Ty.Unit;
+  match mm.ret {
+    Option.Some(r0) => {
+      ret_t = r0;
+    },
+    Option.None => {},
+  }
+  if same(ret_t, Ty.Unit) {
+    let _c = lw.f.emit(lw.cur, IrTy.Bool, IrOp.CallFn(Val.Reg(base), args, 0));
+    // the receiver read's +1 dies after the call
+    let _r = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(pr)));
+    return Val.I64(0);
+  }
+  match row_lanes_of(lw.ck, lw.ls, mut lw.es, ret_t) {
+    Result.Err(msg) => {
+      lw.err = "lowering: " + msg;
+      return Val.I64(0);
+    },
+    Result.Ok(re) => {
+      match re {
+        Option.Some(rel) => {
+          let out = lw.f.vregs_typed(ir_ty(ret_t), rel);
+          lw.f.emit_at(lw.cur, out, IrOp.CallFn(Val.Reg(base), args, rel.len() as u32));
+          let _rl = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(pr)));
+          return Val.Reg(out);
+        },
+        Option.None => {
+          let out2 = lw.f.emit(lw.cur, ir_ty(ret_t), IrOp.CallFn(Val.Reg(base), args, 1));
+          let _rl2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Release(Val.Reg(pr)));
+          return Val.Reg(out2);
+        },
+      }
+    },
+  }
+  return Val.I64(0);
+}
+// the layout's decl seat never rides the dyn pair (the mint reads
+// acts/key; the digest reads key/size/offs/ftys) — a path-only
+// stub keeps the Layout whole without crossing into the par
+// package's dummy constructors
+fn stub_node() -> Node {
+  return Node { kind: NodeKind.Fn, span: Span { off: 0, len: 0 }, end_line: 0, is_pub: false, repr_c: false, intr: 0, no_bcheck: false, name: "", owner: "", gparams: Vec.default(), wheres: Vec.default(), supers: Vec.default(), let_else: false, fpat: Option.None, closed: false, short_closure: false, params: Vec.default(), ret: Option.None, body: Option.None, fields: Vec.default(), variants: Vec.default(), members: Vec.default(), trait_segs: Vec.default(), target: "", targs: Vec.default(), methods: Vec.default(), derived: false, ty_ann: Option.None, init: Option.None, use_segs: Vec.default(), use_as: "", use_star: false, test_name: "", stmts: Vec.default(), tail: Option.None, expr1: Option.None, is_mut: false, plain: false, assign_op: "", lhs: Option.None, rhs: Option.None, cond: Option.None, then_blk: Option.None, else_blk: Option.None, label: "", scrutinee: Option.None, arms: Vec.default(), guard: Option.None, ival: 0, fval: 0.0, bval: false, sval: "", triple: false, segs: Vec.default(), texprs: Vec.default(), fnames: Vec.default(), fvals: Vec.default(), callee: Option.None, args: Vec.default(), arg_mut: Vec.default(), arg_names: Vec.default(), idx: Option.None, lo: Option.None, hi: Option.None, elem: Option.None, count: Option.None, fill: Option.None, op: "", to: Option.None, ext_mod: "", pats: Vec.default(), fpats: Vec.default(), is_become: false };
+}

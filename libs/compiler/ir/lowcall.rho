@@ -54,6 +54,7 @@ use lower_tymap.elay_of_ty_w;
 use lower_tymap.ir_ty;
 use lowhelp.is_buf_ty;
 use lowhelp.is_fn_ty;
+use lowdyn.low_dyn_dispatch;
 use lowhelp.is_rc;
 use lowhelp.is_slice_ty;
 use lowhelp.layout_for;
@@ -488,6 +489,18 @@ pub fn low_method[WC: LowExprCore](mut lw: Lower, e: Node, want: Option[Ty], wc:
       return Val.I64(0);
     }
     match rt {
+      // D1 §32.1 (the emit cut's dispatch, session 154): a method
+      // call on a dyn receiver loads the pair's VT block and
+      // calls the decl-order slot's fn value with the obj
+      // prepended — the trait's method table, not the concrete
+      // type's static resolution
+      Ty.Dyn(_, _) => {
+        if lw.native {
+          lw.err = "lowering: a dyn dispatch on the native roads rides the E wave (the wasm road is D1's emit-cut seat; type-system §32)";
+          return Val.I64(0);
+        }
+        return low_dyn_dispatch(mut lw, e, wc, rt);
+      },
       Ty.App(nm, targs, _) => {
         owner = nm;
       },

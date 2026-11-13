@@ -632,15 +632,54 @@ hold.
 //      (dyn_assign_test: 1000 alternating rebinds recycle to the
 //      floor, interp + wasmtime byte-agreed; typarity carries
 //      the fixture through the self checker byte-identically).
-//      STILL OPEN under this row: the SELF road's emit cut (its
-//      lower refuses every dyn-mentioning let at the seam — the
-//      registered arc state), the T1 re-pin, and the REGISTERED
-//      SIMPLIFICATION: LANDED the same session — the N per-(trait,
-//      target) walkers are now ONE shared fn (the Shared cell's
-//      own law: the body is (trait, target)-free, the obj field's
-//      release self-dispatches its struct walker; the map retired
-//      for a plain has/id pair on Em; suites 632/632, validate +
-//      wasmtime green, the canary byte-identical).]
+//      THE REGISTERED SIMPLIFICATION: LANDED the same session —
+//      the N per-(trait, target) walkers are now ONE shared fn
+//      (the Shared cell's own law: the body is (trait, target)-
+//      free, the obj field's release self-dispatches its struct
+//      walker; the map retired for a plain has/id pair on Em;
+//      suites 632/632, validate + wasmtime green, the canary
+//      byte-identical).
+//      [THE SELF ROAD'S EMIT CUT LANDED (session 154, 2026-11-13)
+//      — the row's LAST open seat beside the aggregate lane: the
+//      lower's own materialize/dispatch/death, speaking IR at the
+//      structural probe (libs/compiler/ir/lowdyn.rho). THE SEATS:
+//      is_rc counts Ty.Dyn (a binding read owns the pair +1 —
+//      the rebind's explicit retain retires into the ordinary
+//      read path; every release seat dispatches the header's
+//      walker record); the SHARED dyn-pair walker joins ls.walkers
+//      as an ordinary lazy layout (acts WRel(16)/WRel(20) — two
+//      plain releases; the WDelta's empty decl_name rides the
+//      replay's dummy arm, and the parallel build's WalkStampId
+//      remap covers it by construction); the MATERIALIZATION at
+//      the annotated let (the VT block's per-method (FnRef slot,
+//      0) pairs by the existing fn-value store law, the pair
+//      block stamped WalkStampId, field 1 takes the init's +1,
+//      field 0 rides k.retain, the pair yields +1 — alloc's
+//      zero-fresh rc); the DISPATCH at the method call (the VT's
+//      decl-order slot loaded as a borrowed (slot, 0) pair, the
+//      obj k.retain'd, CallFn with [obj, args] — the trampoline
+//      skips the box for top-level fns, ZERO ABI change; the
+//      receiver read's +1 dies after the call); the ASSIGNMENT
+//      COERCION at the plain store (the check-accept/emit-refuse
+//      seam CLOSED — binding the raw struct was a silent
+//      miscompile, the trap the first probe caught); the dyn→dyn
+//      rebind is the plain +0 borrow both seats. The native roads
+//      keep their named refusal (the E wave's seat). THE T1
+//      RE-PIN LANDED WITH IT (§32.5): the fixture grows exactly
+//      ONE dyn dispatch and both rows (boot's selftest mirror +
+//      the battery's wat walk) hold the count law — exactly ONE
+//      non-kernel call_indirect, never zero, never more.
+//      WITNESSES: dyn_dispatch/dyn_assign green through rho-self
+//      AND wasmtime byte-agreed (wasm-validate clean on the self-
+//      built module); dyn_pair_death green with the battery's own
+//      bump pin (in-process 65936; the selfcli road's residue
+//      measures 65808 — each seat pins its own number); the
+//      dispatch/assignment rows ride the re-host floor. STILL
+//      OPEN under this row: the AGGREGATE lane (dyn in a tuple —
+//      dyn_tuple_test keeps its named refusal) and the CONTAINER
+//      cut on self (Vec[dyn Draw]: the check's overload-lane dyn
+//      consult + the push-lane materialize + the dyn slice cell —
+//      boot's container cut ports next).]
 
 
       [THE COERCION SLICE + THE SEAM LANDED 2026-11-12 (session

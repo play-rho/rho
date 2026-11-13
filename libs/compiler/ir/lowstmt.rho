@@ -54,6 +54,8 @@ use lowhelp.row_ir_ty_of;
 use lowhelp.tuple_elem_lanes;
 use lowhelp.vec4;
 use lowpat.tuple_bind_pat;
+use check.lookup_type;
+use lowdyn.dyn_materialize;
 use lowop.compound_op;
 use lowwalk.elay_has_managed;
 use lowwalk.elay_lookup;
@@ -592,14 +594,86 @@ pub fn low_let[WC: LowExprCore](mut lw: Lower, s: Node, wc: WC) {
       // CHECKED ANNOTATION, never the initializer's re-typed
       // concrete form (session 150's registered divergence — the
       // coerced dyn let bound Square at the lower and d.draw()
-      // resolved STATICALLY where boot refused). A dyn-mentioning
-      // annotation refuses at the emit cut by name; the vtable
-      // pair materializes there
+      // resolved STATICALLY where boot refused). A SHALLOW dyn
+      // annotation now materializes the vtable pair here (the
+      // emit cut's self-road landing, session 154); a dyn nested
+      // in the annotation (a tuple or a container arg) keeps the
+      // named refusal — the aggregate lane rides its own slice
       match s.ty_ann {
         Option.Some(a) => {
-          if ty_dyn_deep(a) {
-            lw.err = "lowering: '" + render(a) + "': a dyn value rides the D1 emit cut (the vtable pair materializes there; type-system §32)";
-            return;
+          match a {
+            Ty.Dyn(tname, _) => {
+              // the native roads keep their named refusal (the E
+              // wave's own seat — the wasm road is the cut's home)
+              if lw.native {
+                lw.err = "lowering: 'dyn " + tname + "': the native roads refuse dyn here (the wasm road is D1's emit-cut seat; type-system §32)";
+                return;
+              }
+              // the trait decl (the check's coercion law already
+              // proved it visible; the lower re-derives the members)
+              let mut trd: Option[Node] = Option.None;
+              match lookup_type(lw.ck, lw.ck.cur_mod, tname) {
+                Option.Some(ts) => {
+                  if ts.decl.kind == NodeKind.TraitDecl {
+                    trd = Option.Some(ts.decl);
+                  }
+                },
+                Option.None => {},
+              }
+              let tr = match trd {
+                Option.Some(t0) => {
+                  t0
+                },
+                Option.None => {
+                  lw.err = "lowering: the dyn names a visible trait";
+                  return;
+                },
+              };
+              // the init at its CONCRETE type (the +1 flows into
+              // the pair's field 1 — the literal's own law)
+              let conc = expr_ty(mut lw.ck, init, Option.None);
+              if lw.ck.err != "" {
+                lw.err = "lowering: " + lw.ck.err;
+                return;
+              }
+              match conc {
+                // THE REBIND (the cut's own law): a dyn EXPRESSION
+                // is a +0 borrow in itself; the new binding's +1
+                // rides the read's own retain (is_rc counts the
+                // kind — boot's explicit-retain arm retired into
+                // the ordinary read path). No pair materializes:
+                // the bindings share the one pair
+                Ty.Dyn(_, _) => {
+                  let vr = wc.low_expr_w(mut lw, init, Option.Some(conc));
+                  if lw.err != "" || lw.dead {
+                    return;
+                  }
+                  let rr = materialize(mut lw, vr, IrTy.Ref);
+                  lw.binds.push(Bind { name: s.name, reg: rr, ty: a, borrow: false });
+                  lw.ck.locals.push(Local { name: s.name, ty: a, is_mut: s.is_mut, consumed: false });
+                  return;
+                },
+                _ => {},
+              }
+              let v0 = wc.low_expr_w(mut lw, init, Option.Some(conc));
+              if lw.err != "" || lw.dead {
+                return;
+              }
+              let rv = materialize(mut lw, v0, ir_ty(conc));
+              let pair = dyn_materialize(mut lw, rv, tr, conc);
+              if lw.err != "" {
+                return;
+              }
+              lw.binds.push(Bind { name: s.name, reg: pair, ty: a, borrow: false });
+              lw.ck.locals.push(Local { name: s.name, ty: a, is_mut: s.is_mut, consumed: false });
+              return;
+            },
+            _ => {
+              if ty_dyn_deep(a) {
+                lw.err = "lowering: '" + render(a) + "': a dyn value rides the D1 emit cut (the vtable pair materializes there; type-system §32)";
+                return;
+              }
+            },
           }
         },
         Option.None => {},
@@ -699,11 +773,80 @@ pub fn low_assign[WC: LowExprCore](mut lw: Lower, mut s: Node, wc: WC) {
             return;
           }
         }
-        let v = wc.low_expr_w(mut lw, s.rhs.get(), Option.Some(t));
-        if lw.err != "" || lw.dead {
-          return;
+        // D1 §32.1 (the assignment coercion, the emit cut's store
+        // arm, session 154): a dyn-typed slot rebinds to a fresh
+        // CONCRETE value through the pair — the rhs materializes
+        // HERE (the check's coercion consult already accepted the
+        // shape; binding the raw struct would silent-miscompile —
+        // the check-accept/emit-refuse seam the third flight's
+        // review found). A dyn→dyn rebind is the plain +0 borrow:
+        // the read owns the +1 (is_rc counts the kind)
+        let mut rpre: Option[u32] = Option.None;
+        match t {
+          Ty.Dyn(tname, _) => {
+            if lw.native {
+              lw.err = "lowering: 'dyn " + tname + "': the native roads refuse dyn here (the wasm road is D1's emit-cut seat; type-system §32)";
+              return;
+            }
+            let conc0 = expr_ty(mut lw.ck, s.rhs.get(), Option.None);
+            if lw.ck.err != "" {
+              lw.err = "lowering: " + lw.ck.err;
+              return;
+            }
+            match conc0 {
+              Ty.Dyn(_, _) => {
+                let vv = wc.low_expr_w(mut lw, s.rhs.get(), Option.Some(t));
+                if lw.err != "" || lw.dead {
+                  return;
+                }
+                rpre = Option.Some(materialize(mut lw, vv, IrTy.Ref));
+              },
+              _ => {
+                let mut trd2: Option[Node] = Option.None;
+                match lookup_type(lw.ck, lw.ck.cur_mod, tname) {
+                  Option.Some(ts2) => {
+                    if ts2.decl.kind == NodeKind.TraitDecl {
+                      trd2 = Option.Some(ts2.decl);
+                    }
+                  },
+                  Option.None => {},
+                }
+                let tr2 = match trd2 {
+                  Option.Some(t2) => {
+                    t2
+                  },
+                  Option.None => {
+                    lw.err = "lowering: the dyn names a visible trait";
+                    return;
+                  },
+                };
+                let v0b = wc.low_expr_w(mut lw, s.rhs.get(), Option.Some(conc0));
+                if lw.err != "" || lw.dead {
+                  return;
+                }
+                let rv2 = materialize(mut lw, v0b, ir_ty(conc0));
+                let pr2 = dyn_materialize(mut lw, rv2, tr2, conc0);
+                if lw.err != "" {
+                  return;
+                }
+                rpre = Option.Some(pr2);
+              },
+            }
+          },
+          _ => {},
         }
-        let r = materialize(mut lw, v, ir_ty(t));
+        let r = match rpre {
+          Option.Some(rp0) => {
+            rp0
+          },
+          Option.None => {
+            let v = wc.low_expr_w(mut lw, s.rhs.get(), Option.Some(t));
+            if lw.err != "" || lw.dead {
+              return;
+            }
+            materialize(mut lw, v, ir_ty(t))
+          },
+        };
         // the old binding's +1 dies (the rhs holds its own — a
         // self-assign is safe, boot's law); a weak rebind's old
         // wrc dies the same way; the S1.3 conversion: an enum

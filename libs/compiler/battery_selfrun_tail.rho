@@ -372,8 +372,13 @@ test "T1: a bound call is a DIRECT call (static dispatch, no table)" {
   // production-plan §5.5: [T: Eq] bounds dispatch statically. The
   // fixture's generic fn calls a == b through the bound on a struct
   // with its own Eq impl; the instance's call is a plain numeric
-  // `call`, and any call_indirect in the module sits inside a
-  // KERNEL fn (k.release/k.eq/k.hash — the §9 walker channels).
+  // `call`. THE D1 RE-PIN (§32.5, session 154): the closure is
+  // (a) every kernel indirect (k.release/k.eq/k.hash — the §9
+  // walker channels) plus (b) the dyn dispatch sites through the
+  // compiler-materialized vtable — the fixture carries exactly ONE
+  // (b) site, so the count law pins it: ONE non-kernel indirect,
+  // never zero (the dispatch must ride the table), never more
+  // (an indirect beyond the dyn lane is a T1 breach).
   match driver.build_full("testdata/static_dispatch.rho", true) {
     Result.Err(e) => {
       panic("t1 build: " + e);
@@ -381,18 +386,20 @@ test "T1: a bound call is a DIRECT call (static dispatch, no table)" {
     Result.Ok(b) => {
       let w = emit_wat(b.m);
       assert(str_contains(w, "(func $"));
-      // every indirect belongs to a kernel fn: walk fn headers and
-      // their bodies; a non-kernel fn holding a call_indirect fails
+      // walk fn headers and their bodies; count the non-kernel
+      // indirects — the (b) arms
       let lines = split_lines_t1(w);
       let mut in_kernel = false;
+      let mut user_indirect = 0;
       for ln in lines.items() {
         if str_contains(ln, "(func $") {
           in_kernel = str_contains(ln, "k.");
         }
         if !in_kernel && str_contains(ln, "call_indirect") {
-          panic("a non-kernel fn dispatches indirectly: " + ln);
+          user_indirect = user_indirect + 1;
         }
       }
+      assert(user_indirect == 1);
       // and the direct numeric call form is present
       assert(str_contains(w, "call "));
     },

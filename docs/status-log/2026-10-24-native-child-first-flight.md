@@ -82,7 +82,48 @@ with [obj, args], box 0) with zero ABI change; the walker is a
 registry entry stamped via WalkStampReg; the two refusal seats
 to retire live at lowstmt's let seam and the assignment store.
 
+THE SECOND HALF — D1's SELF-ROAD EMIT CUT LANDS (the row's last
+open seat beside the aggregate lane): the self compiler now OWNS
+the whole dyn pipeline, speaking IR at the lower
+(libs/compiler/ir/lowdyn.rho — the F4a lesson's structural
+seat, no check-side desugar). THE PORT MAP paid off exactly as
+surveyed: self's trampoline law already skips the box for
+top-level fns, so the dispatch rides the EXISTING fn-value
+machinery with ZERO ABI change — the VT block stores (FnRef
+slot, 0) pairs by the fn-value store law, and CallFn passes
+[obj, args] over the impl's trampoline. THE SEATS: is_rc counts
+Ty.Dyn (the death law's foundation — a binding read owns the
+pair +1, every release dispatches the header's walker record);
+the SHARED dyn-pair walker joins ls.walkers as an ordinary lazy
+layout (acts WRel(16)/WRel(20); the WDelta's empty decl_name
+rides the parallel replay's dummy arm, the WalkStampId remap
+covers it by construction); the MATERIALIZATION at the
+annotated let; the DISPATCH at the method call (the borrowed
+(slot, 0) pair, the obj k.retain'd, the receiver's +1 released
+after); the ASSIGNMENT COERCION at the plain store — THE SEAM
+CLOSED: the check already accepted the shape (session 153) and
+binding the raw struct was a SILENT MISCOMPILE (the first probe
+trapped "undefined table element" reading struct fields as pair
+fields); the dyn→dyn rebind rides the ordinary read's retain.
+The native roads keep their named refusal (the E wave's seat).
+THE T1 RE-PIN (§32.5) landed with it: the fixture grows exactly
+ONE dyn dispatch and both rows (boot's selftest mirror + the
+battery's wat walk) hold the COUNT law — exactly one non-kernel
+call_indirect, never zero, never more. WITNESSES: dyn_dispatch
+and dyn_assign GREEN through rho-self AND wasmtime byte-agreed
+(wasm-validate clean on the self-built module); dyn_pair_death
+green with the battery's own bump pin (in-process 65936, the
+selfcli road's startup residue 65808 — each seat pins its own
+measured number); the dispatch/assignment rows joined the
+re-host floor. OPEN under D1 (the row's own tail): the
+AGGREGATE lane (dyn_tuple_test keeps its named refusal) and the
+CONTAINER cut on self (Vec[dyn Draw]: the check's overload-lane
+dyn consult + the push-lane materialize + the dyn slice cell —
+boot's container cut is the porting map).
 
+
+
+### Session 153 (2026-11-12): THE SPAN SEATS, THE DOCS REPAYMENT, THE FnSym VERIFICATION — and the day's second half: THE KERNEL CLASSING FIX + D1's HETEROGENEOUS CONTAINER
 
 Opened on the working tree's uncommitted arc (the seats + the
 bench flip + Map.put's local vals handle) and the review closed
