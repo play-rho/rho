@@ -7,6 +7,7 @@
 use lex;
 use diag;
 use backends.wasm;
+use std.wasm;
 use backends.wasm.WOp;
 use backends.wasm.instr;
 use backends.wasm.ValT;
@@ -1073,6 +1074,64 @@ test "wasm h4: the threads profile's shared-memory post-pass" {
     },
     Result.Err(e) => {
       panic("threads build: " + e);
+    },
+  }
+}
+test "wasm E2: the passive data segment's refusal lanes" {
+  // the spawn-state law's loader twins: a data entry whose mode
+  // byte is neither 0 (active) nor 1 (passive) refuses by name —
+  // byte-surgery on a real threads module's first segment mode
+  let mut m = wmod_new();
+  m.mem_min = 1;
+  m.mem_max = 4;
+  m.mem_shared = true;
+  let mut db: Vec[u8] = Vec.default();
+  db.push(1);
+  db.push(1);
+  m.datas.push(WData { offset: 0, bytes: db });
+  let bin = write(m);
+  // locate the data section (id 11): scan for the section head,
+  // then patch the count-following mode byte 1 -> 2
+  let mut at: usize = 0;
+  let mut i: usize = 8;
+  while i + 1 < len(bin.items()) {
+    if bin.items()[i] == 11 {
+      at = i;
+    }
+    i = i + 1;
+  }
+  assert(at > 8);
+  // the payload: <size-leb> <count-leb=1> <mode=1 ...> — the
+  // mode byte sits past the size and count LEBs (both one byte
+  // at these magnitudes)
+  let mode_at = at + 3;
+  let mut bad: Vec[u8] = Vec.default();
+  let mut k: usize = 0;
+  while k < len(bin.items()) {
+    if k == mode_at {
+      bad.push(2);
+    } else {
+      bad.push(bin.items()[k]);
+    }
+    k = k + 1;
+  }
+  // the NAMED refusal lives in std.wasm's decode (the semantic
+  // loader's load() wraps every decode error as "malformed
+  // binary" — the byte-level law's own layer carries the name)
+  match wasm.decode(bad.items()) {
+    Result.Ok(_) => {
+      assert(false);
+    },
+    Result.Err(e) => {
+      assert(str_contains(e, "data segment mode"));
+    },
+  }
+  // the clean twin round-trips: passive entries (offset sentinel
+  // -1) load, the segment count rides the DataCount section
+  match load(bin.items()) {
+    Result.Ok(_) => {},
+    Result.Err(e2) => {
+      panic("clean passive load: " + e2);
     },
   }
 }

@@ -1,0 +1,14 @@
+// spec: E2's std.sync (docs/design/sync.md) — the bounded ring's
+// own edge: a ZERO capacity has no bounded meaning (the ring's
+// modulo would trap unnamed at the first handoff — "remainder by
+// zero", the probe's own find); the construction refuses by name,
+// the refusal law's shape
+// concurrent: true
+// exit: 101
+// err: panic: channel: the capacity is the ring's slot count — zero has no bounded meaning
+use std.sync.Channel;
+fn main() -> i32 {
+  let mut ch: Channel[i32] = Channel.new(0, 0);
+  let _ = ch.send(1);
+  return 0;
+}

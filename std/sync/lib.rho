@@ -137,6 +137,12 @@ pub struct Channel[T] {
   buf: Vec[T],
 }
 pub fn Channel.new(cap: usize, fill: T) -> Channel[T] {
+  // a zero capacity has no bounded meaning — the ring's modulo
+  // would trap unnamed at the first handoff; the construction
+  // refuses by name (the refusal law, never a trap)
+  if cap == 0 {
+    panic("channel: the capacity is the ring's slot count — zero has no bounded meaning");
+  }
   let mut b: Vec[T] = Vec.default();
   let mut q: Vec[Atomic[u32]] = Vec.default();
   let mut i: usize = 0;

@@ -1381,6 +1381,18 @@ capability, never a runtime probe**. Eight laws:
    atomics; `wasm32-wasi-threads` — shared memory + atomics;
    native — atomics. A module using atomics on a non-threads
    target fails validation, so this is known at BUILD time.
+   **The threads profile's segment law (E2, the spawn-state
+   law)**: a wasi-threads host re-instantiates the module for
+   every spawned child over the SHARED imported memory, and
+   ACTIVE data segments would re-apply at each instantiation —
+   resetting the kernel state words under the parent's live heap
+   (the post-spawn allocations then hand out addresses inside
+   live blocks). The threads profile therefore serializes every
+   data segment PASSIVE with a DataCount section, and `_start`
+   applies them once through a `memory.init`/`data.drop`
+   prologue — the child's instance never runs `_start`. The
+   plain profile's bytes are unchanged (active segments, as
+   ever).
 8. **Multithreaded programs sit outside the deterministic
    floor**: interleaving is nondeterministic; `// concurrent:
    true` marks such tests (spec §12) — verified by repeat-run
