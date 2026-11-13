@@ -80,10 +80,19 @@ the outer interpreted self-compile exceeds the default 2^32, the
 gate arms RHO_FUEL=2^36 for every interpreted leg (session 60's
 law), and a bare run starving is the lever's meaning, not a
 defect (verified by stash A/B: byte-identical pre/post fix).
-REGISTERED: the two bump-probe vm fixtures pin BOOT's numbers;
-the self road measures +128 B on the same programs (a Vec-growth
-allocation divergence between the compilers — witnessed, not
-diagnosed).
+REGISTERED (minimized the same flight): the two bump-probe vm
+fixtures pin BOOT's numbers; the self road measures +128 B on
+the same programs. THE MINIMAL REPRO is two `{}`-formatted
+printf callsites — `printf("a {}", 1); printf("b {}", 2);`: one
+callsite agrees at the floor (65664 both roads), the second
+callsite costs one 128-class LIVE block on self (65792) that
+stays in the high-water mark — allocated once, never dying. The
+signature points at the self lower's fmt lane minting a
+per-callsite Show buffer where boot shares one static (the
+mint_generic_print → to_str instance scratch seat). NOT a
+Vec-growth divergence (the bisection exonerated the Vec, the
+peek-store, the cast, and the hoist); the next flight's probe is
+the lower's Show-mint scratch.
 OPEN under W.0.4.0h: the decisions themselves; rows 7 (C
 ownership — rides D2) and 10 (the migration audit).
 
