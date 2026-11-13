@@ -648,6 +648,7 @@ ok   file:tests/threads/nested_closure_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
+ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
-652/652 passed
+653/653 passed

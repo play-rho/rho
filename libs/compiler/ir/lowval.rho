@@ -675,7 +675,24 @@ pub fn low_closure_fn[WC: LowExprCore](mut lw: Lower, e: Node, fname: string, ca
   lw2.f.blocks.get(0).get().params.push(IrParam { reg: boxp, ty: IrTy.Ref });
   lw2.box_reg = boxp;
   for ce in caps.items() {
-    lw2.ck.locals.push(Local { name: ce.name, ty: ce.ty, is_mut: false, consumed: false });
+    // E2's mut-capture parity row: the capture is a READ of the
+    // enclosing binding, and §14's mut-receiver law resolves
+    // THROUGH it — the seat carries the ORIGINAL binding's mut
+    // bit (the re-type below re-runs the receiver check; a
+    // hard-coded false refused every mut-receiver call on a
+    // captured binding — boot's lvalue_root_local twin, the
+    // roads' divergence this closes)
+    let mut cap_mut = false;
+    let mut mi = lw.ck.locals.len();
+    while mi > 0 {
+      mi = mi - 1;
+      let lo = lw.ck.locals.get(mi).get();
+      if lo.name == ce.name {
+        cap_mut = lo.is_mut;
+        break;
+      }
+    }
+    lw2.ck.locals.push(Local { name: ce.name, ty: ce.ty, is_mut: cap_mut, consumed: false });
   }
   for pr in e.params.items() {
     let mut t = Ty.Err;

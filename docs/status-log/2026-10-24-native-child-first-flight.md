@@ -892,3 +892,21 @@ method on its CAPTURED binding passes boot and refuses on self
 ("'recv' takes a mut receiver; 'ch' needs a mut binding") — the
 named-fn-with-mut-param convention (the call-site `mut` mark) is
 the portable law; the divergence row rides E2's tail.
+
+### Session 159, third wind — the roads' mut-capture divergence CLOSED at the self seat
+
+The row registered with the park fixture is healed at its root:
+the self lower's closure seat hard-coded `is_mut: false` for
+every capture, so the body's re-type refused what the checker
+(and boot's lvalue_root_local law) had accepted — an inline
+closure calling a MUT-receiver method on its captured binding
+bounced with "'recv' takes a mut receiver". The capture is a
+READ of the enclosing binding and §14's mut-receiver law
+resolves THROUGH it; the seat now recovers the original
+binding's mut bit from the shared checker table (first match
+from the top, the lookup_bind idiom). Pinned as
+tests/threads/sync_mutcap_test.rho — the spawned worker SENDS
+through its captured channel, got=7 both roads; the park
+fixture's named-fn comment (the portable-law note) stays as the
+documented shape. Suites 653/653; selftest 2342/0; the spawn leg
+14/14 (the row joined).

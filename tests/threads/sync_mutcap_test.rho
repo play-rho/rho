@@ -1,0 +1,31 @@
+// spec: §14's mut-receiver law through the CAPTURE lane — the
+// roads' parity row, closed: an inline closure calling a
+// MUT-receiver method (Channel.send) on its CAPTURED binding
+// passed boot and refused on self ("'recv' takes a mut receiver;
+// 'ch' needs a mut binding" — the lower's closure seat hard-coded
+// is_mut false, so the body's re-type refused what the checker
+// had accepted). The capture is a READ of the enclosing binding
+// and §14 resolves THROUGH it — the seat now carries the original
+// binding's mut bit (boot's lvalue_root_local twin). The lane
+// runs whole here: the spawned worker SENDS through its captured
+// channel, the parent drains after the join.
+// concurrent: wasi
+// final: got=7
+use std.sync.Channel;
+fn main() -> i32 {
+  let mut ch: Channel[i32] = Channel.new(1, 0);
+  let w = fn() {
+    let _ = ch.send(7);
+  };
+  let t = thread_spawn(w);
+  thread_join(t);
+  match ch.recv() {
+    Option.Some(v) => {
+      printf("got={}\n", v);
+    },
+    Option.None => {
+      printf("got=none\n");
+    },
+  }
+  return 0;
+}
