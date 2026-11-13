@@ -172,6 +172,36 @@ size word reads differently at release time. NEXT FLIGHT: diff
 the two modules' kernel data layout (heads offset, heap base,
 size words at p+12) on the same program; a one-probe instrument
 over buf_alloc's pop path answers it.
+RESOLVED (2026-11-14): the registered flight's instrument
+answered it — the LAYOUT WAS IDENTICAL (both roads' data segment
+0 byte-equal: bump/end/pooltop words, the 35-entry class ladder,
+the heads region; only the vt-record count and pool placement
+differ, allocator-inert). The divergence sat in the CALLEE, not
+the state: boot's printf tail releases the builder with
+k.srelease (the DATA pointer's −24 shift to the header), while
+the self road's low_fmt_call emitted IrOp.Release on the
+builder's I32-typed chain register — irgen's type dispatch
+routed that to the plain k.release, the header-pointer contract
+applied to a DATA pointer. The first four CONTENT bytes burned
+as a fake "rc": never 0 for text (no free — the +128 B/call;
+the repro's law is N×128 exactly, loop-100 = 12800), and a
+builder whose first content word IS a small integer fires the
+death tail on a FAKE header and pushes a pointer INTO the live
+block onto the free list (the corruption class, constructible
+as eprintf("\x01\0\0\0") — word exactly 1). THE FIX is one
+line: the printf tail calls k.srelease explicitly (lowfmte's
+own Buf2 comment-law), matching lowfmt's builder tails. THE
+RE-PIN: the leak had been absorbed into 22 floor-battery bump
+pins — all re-measured, every delta exactly N×128 of the
+program's printf count (weak_none 66352→65712 = 5×128;
+text_test 87072→80160 = 54×128; tuple_agg_release
+73952→72928 = 8×128). WITNESSES: printf_bump_flat_test green
+BOTH roads (probe: heap — 100 empty formats + the two word-1
+eprintfs + the closing line hold the bump at ONE block, 65664
+on both roads; RED under the fix's stash A/B on the self road);
+the floor battery's rows whole (W.weak 8/8, discard 2/2, the
+S1.3 family, std.text, D1 dyn — each group re-run green);
+boot suites 649/649; fmt fixpoint on every touched file.
 OPEN under W.0.4.0h: the decisions themselves; rows 7 (C
 ownership — rides D2) and 10 (the migration audit).
 

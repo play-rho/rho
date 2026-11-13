@@ -1,0 +1,29 @@
+// spec: type-system §§9–15 (the printf builder's reuse law — the
+// W.0.4.0h evidence arc's +128 B row, healed and pinned): N
+// printf calls hold the bump at ONE builder block. The tail
+// releases the builder handle with srelease (the DATA pointer's
+// −24 shift to the header); a plain release would decrement the
+// first CONTENT word as "rc" — the +128 B per-call leak the
+// self road carried while boot stayed flat (boot's own emitter
+// always called srelease here). The two eprintf lines ride the
+// corruption arm: their builder's first content word is exactly
+// 1, so the wrong lane would fire the death tail on a FAKE
+// header and push a pointer INTO the live block onto the free
+// list (their fd-2 bytes stay unpinned by design — the heap
+// probe is the witness). The loop prints empty formats: the
+// builder still mints and drops per call, stdout stays clean.
+// probe: heap
+// out: done 1
+// out: heap: bump=65664
+// exit: 0
+fn main() -> i32 {
+  let mut i = 0;
+  while i < 100 {
+    printf("");
+    i = i + 1;
+  }
+  eprintf("\x01\0\0\0");
+  eprintf("\x01\0\0\0");
+  printf("done {}\n", 1);
+  return 0;
+}

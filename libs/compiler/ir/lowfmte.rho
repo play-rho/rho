@@ -1676,6 +1676,17 @@ pub fn low_fmt_call[WC: LowExprCore](mut lw: Lower, e: Node, is_fmt: bool, fd: i
   let lenp2 = lw.f.emit(lw.cur, IrTy.Ref, IrOp.Bin(BinKind.Sub, Val.Reg(fin), Val.I64(8)));
   let f1 = lw.f.emit(lw.cur, IrTy.I32, IrOp.Load(IrTy.I32, Val.Reg(lenp2), 0));
   let _w = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.io_write", vec3(Val.I64(fd), Val.Reg(f0), Val.Reg(f1))));
-  let _rr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Release(Val.Reg(fin)));
+  // srelease, NOT IrOp.Release: `fin` is the builder's DATA
+  // pointer (len at -8, header at -24) on an I32-typed register
+  // — the generic release lane would treat the data pointer as
+  // the header base, decrement the first four CONTENT bytes as
+  // "rc", and the real block never reaches 0 (the +128 B
+  // per-call printf leak, self road alone — boot's own emitter
+  // always called srelease here); a builder whose first content
+  // word held a small integer would even fire the death tail on
+  // a fake header (the heap-corruption class). The Buf2-typed
+  // literal registers route through IrOp.Release correctly;
+  // this chain register is I32, so the call is explicit
+  let _rr = lw.f.emit(lw.cur, IrTy.Bool, IrOp.Call("k.srelease", vec1(Val.Reg(fin))));
   return Val.I64(0);
 }

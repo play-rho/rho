@@ -486,6 +486,7 @@ ok   file:tests/lang/pattern_borrow_test.rho
 ok   file:tests/lang/pool_overflow_test.rho
 ok   file:tests/lang/precedence_test.rho
 ok   file:tests/lang/prelude_methods_test.rho
+ok   file:tests/lang/printf_bump_flat_test.rho
 ok   file:tests/lang/q_pair_payload_test.rho
 ok   file:tests/lang/qmark_from_test.rho
 ok   file:tests/lang/qmark_test.rho
@@ -646,4 +647,4 @@ ok   file:tests/threads/futex_seat_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
 ok   file:tests/threads/spawn_slots_test.rho
-648/648 passed
+649/649 passed

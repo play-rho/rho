@@ -469,6 +469,31 @@ test "W.weak: the strong twin leaks by construction — the no-GC law through se
   // that never returned (864 bytes of leak)
   assert(r.heap_bump == 66624);
 }
+// the printf builder's reuse law through the SELF pipeline — the
+// +128 B row's own regression: 103 builder mints (100 empty
+// formats, two content-word-1 eprintfs, one closing line) hold
+// the bump at ONE 128-class block. The leak's seat was the
+// printf tail itself: the builder register is I32-typed, so
+// IrOp.Release lowered to the plain k.release — which treats its
+// argument as the HEADER base — on the builder's DATA pointer;
+// the first content word burned as a fake rc and the real block
+// never reached 0 (103 × 128 B per run on this road alone; boot
+// called srelease all along). The word-1 eprintfs pin the
+// corruption arm: under the wrong lane the fake rc HITS 0, the
+// death tail runs on a fake header, and a pointer into the live
+// block rides onto the free list
+test "printf: the builder's +1 drops through srelease — the flat bump through self" {
+  let r = self_run("tests/lang/printf_bump_flat_test.rho");
+  if !r.ok {
+    panic("printf_bump_flat did not run: " + r.trap);
+  }
+  if !str_contains(r.out1, "done 1\n") {
+    panic("printf_bump_flat GOT:\n" + r.out1);
+  }
+  // BOTH roads' number — the block is minted, reused, and freed
+  // whole; the fixture's boot-side probe pin is this same word
+  assert(r.heap_bump == 65664);
+}
 // W.weak cut 2a: weak.none through the self pipeline — the null
 // view's zero-safety law (get answers None; the fn-param copy and
 // its death are no-ops; the overwrite releases the replaced view;
@@ -484,7 +509,7 @@ test "W.weak: weak.none — the null view's zero-safety through self" {
   if r.out1 != want {
     panic("weak_none GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 66352);
+  assert(r.heap_bump == 65712);
 }
 // W.weak cut 2a's aggregate half through self: the null view in
 // AGGREGATE seats — a weak struct field's construct/read/overwrite
@@ -502,7 +527,7 @@ test "W.weak: weak.none in aggregate seats through self" {
   if r.out1 != want {
     panic("weak_none_aggregate GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 66608);
+  assert(r.heap_bump == 65968);
 }
 // W.weak's third find: the peek keep dies on EVERY match exit
 // through self too — the arm-return and the break-out-of-loop
@@ -521,7 +546,7 @@ test "W.weak: the peek keep dies on every exit — the return, the break, exactl
   if r.out1 != want {
     panic("weak_keep_exit GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 66656);
+  assert(r.heap_bump == 66144);
 }
 // the discard law through self (the parity heal): boot's
 // emit_discard_value has released managed statement-position
@@ -540,7 +565,7 @@ test "the discard law: managed statement-position values release through self" {
   if r.out1 != "drops=1\n" {
     panic("discard_release GOT:\n" + r.out1 + "WANT:\ndrops=1\n");
   }
-  assert(r.heap_bump == 66896);
+  assert(r.heap_bump == 66768);
 }
 // the weak element read's DISCARD row through self: the bare
 // statement's +1 release pairs with the read's own retain (the
@@ -554,7 +579,7 @@ test "the weak discard: the bare element read releases through self" {
   if r.out1 != "pin-held\ndrops=3\n" {
     panic("weak_discard GOT:\n" + r.out1);
   }
-  assert(r.heap_bump == 66096);
+  assert(r.heap_bump == 65968);
 }
 // the weak element CELL LAW through self (the stride find's own
 // pin): one i32 handle lane, width 4 — index 1 and 2 rows (a
@@ -570,7 +595,7 @@ test "the weak element cell law: width-4 handles at index >= 1 through self" {
   if r.out1 != want {
     panic("weak_elem_stride GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 66672);
+  assert(r.heap_bump == 66032);
 }
 // the read-arm law through self: weak element and field reads
 // own their wrc +1 (the Retain op routes to k.wretain by the
@@ -589,7 +614,7 @@ test "the read-arm law: weak reads own their wrc +1 through self" {
   if r.out1 != want {
     panic("weak_read_arm GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 66480);
+  assert(r.heap_bump == 65968);
 }
 // W.weak's third find, second half through self: the slice
 // element overwrite releases the OLD view's wrc (the field
@@ -607,7 +632,7 @@ test "W.weak: the element overwrite releases the replaced view — the set road 
   if r.out1 != want {
     panic("weak_elem_overwrite GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 66656);
+  assert(r.heap_bump == 66528);
 }
 // the sentinel law (a dying object is dead to weak views for the
 // duration of its own drop), the park/copy laws (a view pins a
@@ -623,7 +648,7 @@ test "W.weak: the drop sentinel, the park, and the overwrite release through sel
   if r.out1 != want {
     panic("weak_during_drop GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 65840);
+  assert(r.heap_bump == 65712);
   let p = self_run("tests/lang/weak_pin_test.rho");
   if !p.ok {
     panic("weak_pin did not run: " + p.trap);
@@ -632,7 +657,7 @@ test "W.weak: the drop sentinel, the park, and the overwrite release through sel
   if p.out1 != want2 {
     panic("weak_pin GOT:\n" + p.out1 + "WANT:\n" + want2);
   }
-  assert(p.heap_bump == 65840);
+  assert(p.heap_bump == 65712);
   let o = self_run("tests/lang/weak_overwrite_test.rho");
   if !o.ok {
     panic("weak_overwrite did not run: " + o.trap);
@@ -663,7 +688,7 @@ test "S1.3: the enum payload releases at every seat through self" {
   // the roads CONVERGE on this fixture (66144 = boot's own
   // fixture pin — no first-Vec divergence here: the fixture's
   // prints ride the same sb_alloc family on both roads)
-  assert(r.heap_bump == 66144);
+  assert(r.heap_bump == 65760);
 }
 // the corruption canary (the two re-flights' registered defect):
 // a buf-payload enum through a match-heavy program — the Bag
@@ -698,7 +723,7 @@ test "S1.3: the walker-family join — struct-enum fields and closure captures r
   if r.out1 != want {
     panic("enum_field_death GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 66016);
+  assert(r.heap_bump == 65760);
 }
 // the inline-aggregate conversion through self: a tuple/array
 // value owns +1 per managed element — reads retain (the
@@ -715,7 +740,7 @@ test "S1.3: the tuple/array aggregate conversion through self" {
   if r.out1 != want {
     panic("tuple_agg_release GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 73952);
+  assert(r.heap_bump == 72928);
   let w = self_run("tests/lang/tuple_agg_witness_test.rho");
   if !w.ok {
     panic("tuple_agg_witness did not run: " + w.trap);
@@ -724,7 +749,7 @@ test "S1.3: the tuple/array aggregate conversion through self" {
   if w.out1 != want2 {
     panic("tuple_agg_witness GOT:\n" + w.out1 + "WANT:\n" + want2);
   }
-  assert(w.heap_bump == 66624);
+  assert(w.heap_bump == 65856);
 }
 // the walker-family join through self: a struct field of MANAGED
 // tuple type dies through the STRUCT's walker (the WAggRel act —
@@ -739,7 +764,7 @@ test "S1.3: the struct tuple-field walker through self" {
   if r.out1 != want {
     panic("tuple_field_walker GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 66192);
+  assert(r.heap_bump == 65808);
 }
 // the slice-cell family through self: a MANAGED tuple element kind
 // owns its cells' +1s — the literal's reads move in, the make-fill
@@ -757,7 +782,7 @@ test "S1.3: the tuple slice-cell family through self" {
   if r.out1 != want {
     panic("tuple_slice_cell GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 67024);
+  assert(r.heap_bump == 65872);
 }
 // the S1.3 enum elem-walker through self — the json tree-scale
 // corruption's root: a managed-payload enum kind owns its cells'
@@ -776,7 +801,7 @@ test "S1.3: the enum slice-cell family through self (the json root)" {
   if r.out1 != want {
     panic("enum_slice_cell GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 67264);
+  assert(r.heap_bump == 66112);
 }
 // the S1.3 CUT-4 fn-return tail audit through self: a returned
 // managed tuple/enum moves its +1s to the caller at every return
@@ -793,7 +818,7 @@ test "S1.3: the aggregate fn-return tail audit through self" {
   if r.out1 != want {
     panic("agg_return_audit GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 67120);
+  assert(r.heap_bump == 65712);
 }
 // the S1.3 CUT-4 null empty slice through self — the 48-byte Vec
 // buffer divergence's cure carried home: a zero-length LITERAL
@@ -812,7 +837,7 @@ test "S1.3: the null empty slice through self (the divergence cure)" {
   if r.out1 != want {
     panic("empty_slice_null GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 66592);
+  assert(r.heap_bump == 66080);
 }
 // the classing fix's road divergence (session 153): weak_accessor's
 // floor split cross-road (boot 65920 in the fixture, self 66176
@@ -828,7 +853,7 @@ test "W.weak: the accessor family's bump through self (the classing-fix divergen
   if r.out1 != want {
     panic("weak_accessor GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 66176);
+  assert(r.heap_bump == 65920);
 }
 // the classing fix's LAST floor split (session 153): std.text's
 // split-builder loops recycle differently through the fixed
@@ -848,7 +873,7 @@ test "std.text: the span law's whole stdout family + the self bump (the classing
   if r.out1 != want {
     panic("text_test GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 87072);
+  assert(r.heap_bump == 80160);
 }
 // D1 §32.1's self-road landing (session 154, the emit cut's
 // port): the DEATH LAW's own witness — 2000 loop materializations
@@ -867,5 +892,5 @@ test "D1: the dyn pair's death law through self (the emit cut's self landing)" {
   if r.out1 != want {
     panic("dyn_pair_death GOT:\n" + r.out1 + "WANT:\n" + want);
   }
-  assert(r.heap_bump == 65936);
+  assert(r.heap_bump == 65808);
 }
