@@ -1,0 +1,9 @@
+// spec: spec.md §1.6 + D2b's C-lane narrowing — extern "C" seats
+// cross as C SCALARS alone (integers, floats, bool, ptr[T], a
+// payload-free enum); a managed seat refuses by name: a rho_obj
+// handle is never a C shape (pass ptr[T] and a length parameter)
+// expect: seats cross as C scalars
+extern "C" "open" : fn(string) -> i32;
+fn main() -> i32 {
+  return 0;
+}

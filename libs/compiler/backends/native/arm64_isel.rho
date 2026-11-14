@@ -16,6 +16,7 @@ use regfile.target_arm64_linux;
 use regfile.reg_of;
 use regfile.linear_scan;
 use emit.Asm;
+use emit.ffi_sym_of;
 use mn.mn_add_imm;
 use mn.mn_add_sp_rr;
 use mn.mn_ldr_x_imm;
@@ -106,7 +107,7 @@ pub fn isel_one_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string) -> 
 // the staged-modernization wave's third cut (a PURE EXTRACTION:
 // the lane law, the flatten table, the op-surface walk — reads f
 // and known, answers base; the emission's bytes cannot move)
-fn isel_precheck_arm64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string] {
+fn isel_precheck_arm64(f: IrFunc, known: Vec[string], mac: i32) -> Result[Vec[i32], string] {
   // the stack-args slice: no param-count gate — the landing's
   // walk seats x0..x7 / v0..v7 and the rest lands from the
   // caller's window at [sp+fsz+8si]
@@ -316,7 +317,23 @@ fn isel_precheck_arm64(f: IrFunc, known: Vec[string]) -> Result[Vec[i32], string
               ki = ki + 1;
             }
             if !hit {
-              return Result.Err("isel_arm64: call to '" + name + "' is outside the module (the wasm kernel fns are not native fns)");
+              // D2b (the C lane's first cut): the MAC lane routes an
+              // extern "C" call through the module's stub table (the
+              // tail emits the stub; the macho writer pairs it with a
+              // dyld-bound GOT slot). The ELF lanes keep the refusal —
+              // their C row rides D2b's linux seats
+              let mut ffi_ok = false;
+              if mac == 1 {
+                match ffi_sym_of(name) {
+                  Option.Some(_) => {
+                    ffi_ok = true;
+                  },
+                  Option.None => {},
+                }
+              }
+              if !ffi_ok {
+                return Result.Err("isel_arm64: call to '" + name + "' is outside the module (the wasm kernel fns are not native fns)");
+              }
             }
           },
           IrOp.Cast(to, cv) => {
@@ -1276,7 +1293,7 @@ fn isel_intervals_arm64(f: IrFunc, base: Vec[i32]) -> Vec[Interval] {
 }
 pub fn isel_one_mac_arm64(mut a: Asm, f: IrFunc, known: Vec[string], lp: string, mac: i32) -> Result[bool, string] {
   // the validation preamble, split out (the wave's third cut)
-  let mut base: Vec[i32] = match isel_precheck_arm64(f, known) {
+  let mut base: Vec[i32] = match isel_precheck_arm64(f, known, mac) {
     Result.Ok(b) => b,
     Result.Err(e) => {
       return Result.Err(e);

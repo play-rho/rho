@@ -98,7 +98,20 @@ language parity and the native targets named by its acceptance:
 
 - **D2a** — C types, `repr(C)` completion, layout witnesses, and refusals;
 - **D2b** — imports, symbol resolution, static/dynamic linking, and the
-  initial `strlen`/C-helper fixtures;
+  initial `strlen`/C-helper fixtures. CUT 1 LANDED (mac lane,
+  2026-11-14): `extern "C"` declares the import (the scalar seat
+  class — spec.md §1.6's C-selector law), the arm64 mac isel
+  routes the call through a 12-byte stub, and the Mach-O writer
+  pairs each stub with a dyld-bound GOT slot (`__DATA` page,
+  LC_LOAD_DYLIB libSystem, the classical LC_DYLD_INFO_ONLY bind
+  stream with `_`-prefixed symbols, an undefined-symbol row per
+  import, MH_NOUNDEFS cleared — the extern-free image stays
+  byte-identical). E2E: getpid/abs through libSystem
+  (tests/ir/native115.rho; the smoke's mac leg). OPEN in D2b: the
+  pointer seats (strlen through an explicit C string — the
+  data_ptr intrinsic rides D2a's buffer-representation row), the
+  C-compiled helper dylib, static linking, and the linux rows
+  (the pending linux box);
 - **D2c** — rho exports, runtime initialization, generated headers, and a
   C consumer;
 - **D2d** — callbacks, variadics, dynamic loading, ownership, and panic

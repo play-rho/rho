@@ -207,6 +207,20 @@ struct rho_vtable {                 /* the walker table, widened */
   scalars), any multi-lane seat (until an sret lowering exists),
   and `fn`/`weak`/`Shared`/`Atomic` types on either side —
   never in the whitelist.
+- **The C lane's selector (D2b, 0.4.0)**: a two-segment extern
+  whose FIRST segment is exactly `"C"` selects the native C ABI
+  (`extern "C" "getpid" : fn() -> i32;` — the wasm road refuses
+  the selector by name: its two-segment extern names a wasm
+  module, never `"C"`). The C lane's seats are the SCALAR class
+  alone — the integer and float widths, `bool`, `usize`,
+  `ptr[T]`, a payload-free enum; managed seats (`string`, `[]T`,
+  struct references) refuse by name (a rho object handle is
+  never a C shape — pass `ptr[T]` and a length parameter; the
+  explicit C-string/buffer representation is D2a's own row). The
+  mac native road crosses the call through a dyld stub/GOT pair
+  bound against `libSystem` (the classical bind stream, an
+  undefined-symbol row per import, `MH_NOUNDEFS` cleared); the
+  ELF lanes' C rows ride D2b's linux seats.
 - **Borrow validity**: a `(ptr, len)` handed across the boundary
   is valid **until the next rho call that can allocate or grow**;
   a caller that needs it longer calls `rho_pin` for an

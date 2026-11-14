@@ -1046,6 +1046,22 @@ if [ -x ./build/rho-self ]; then
     mrc=$(cap 20 "$TMP/mac48.mac-arm64"; echo $?)
     [ "$mrc" = 42 ] || fail "mac48 exec: expected rc=42, got '$mrc'"
     say "leg 4 ok: the first rho program compiled for native-mac-arm64 execs on this host (exit 42)"
+    # D2b cut 1: the C lane — extern "C" imports (libSystem's
+    # getpid/abs) through the dyld stub/GOT/bind machinery; the
+    # image stays ad-hoc signed (an unsigned or mis-bound image
+    # dies SIGKILL/SIGTRAP — the exit + stdout pair is the proof)
+    cp tests/ir/native115.rho "$TMP/mac115.rho"
+    cap 120 ./build/rho-self build "$TMP/mac115.rho" --target=native-mac-arm64 \
+        >"$TMP/mac115.log" 2>&1 \
+        || fail "rho-self native-mac C-lane build: $(tail -1 "$TMP/mac115.log")"
+    [ -s "$TMP/mac115.mac-arm64" ] || fail "no C-lane artifact"
+    chmod +x "$TMP/mac115.mac-arm64"
+    cout=$(cap 20 "$TMP/mac115.mac-arm64" 2>/dev/null)
+    crc=$(cap 20 "$TMP/mac115.mac-arm64" >/dev/null 2>&1; echo $?)
+    [ "$crc" = 0 ] || fail "mac115 exec: expected rc=0, got '$crc'"
+    printf '%s\n' "$cout" | grep -q '^pid ok$' \
+        || fail "mac115 stdout: ($cout)"
+    say "leg 4 ok: extern \"C\" calls libSystem on the mac host (getpid/abs through the dyld stub)"
     # N1.1c: the printer lane — whole-string printf/eprintf over the
     # PC-relative pool (the ADR in mac.print makes the pointer)
     cp tests/ir/native49.rho "$TMP/mac49.rho"

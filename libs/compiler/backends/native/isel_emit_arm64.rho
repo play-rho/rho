@@ -1361,7 +1361,7 @@ pub fn isel_emit_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, base: Vec[i32], ivs:
           }
         },
         IrOp.Call(name, cargs) => {
-          match isel_arm_call_arm64(mut a, f, mut sel, ins, base, ivs, bi, ii, name, cargs) {
+          match isel_arm_call_arm64(mut a, f, mut sel, ins, base, ivs, bi, ii, name, cargs, mac) {
             Result.Err(e) => {
               return Result.Err(e);
             },

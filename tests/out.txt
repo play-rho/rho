@@ -156,6 +156,7 @@ ok   file:tests/diag/extern_ffi_variadic_test.rho
 ok   file:tests/diag/extern_ffi_weak_param_test.rho
 ok   file:tests/diag/f32_underflow_test.rho
 ok   file:tests/diag/facade_selfuse_miss_test.rho
+ok   file:tests/diag/ffi_c_managed_test.rho
 ok   file:tests/diag/field_on_scalar_test.rho
 ok   file:tests/diag/field_privacy_access_test.rho
 ok   file:tests/diag/field_privacy_lit_test.rho
@@ -656,4 +657,4 @@ ok   file:tests/threads/spawn_slots_test.rho
 ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
-658/658 passed
+659/659 passed

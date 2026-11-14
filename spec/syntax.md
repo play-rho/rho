@@ -397,7 +397,10 @@ alias  := 'pub'? 'type' ident '=' type ';'        (A6, 0.4.0)
   (arguments and result are SCALARS; the annotation must be a fn
   type). The grammar is target-neutral: on wasm `mod` is the
   import module name; a native backend reads it as a library
-  hint. The one-segment form keeps the inert 0.2.0 shape (it
+  hint. D2b (0.4.0) reserves one first-segment value: `"C"` is
+  the NATIVE C-ABI selector (spec.md §1.6's C lane — the wasm
+  road refuses it by name, and the C lane's seats are the scalar
+  class alone). The one-segment form keeps the inert 0.2.0 shape (it
   parses, type-checks as a value, and emits nothing). A missing
   import at instantiation is the host's refusal. The build flags
   `--export f` (export a named fn), `--no-entry` (no `_start`),

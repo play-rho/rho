@@ -17,6 +17,7 @@ use regfile.Target;
 use regfile.Interval;
 use regfile.reg_of;
 use emit.Asm;
+use emit.ffi_sym_of;
 use mn.mn_add_imm;
 use mn.mn_sub_imm;
 use mn.mn_ldr_x_imm;
@@ -73,7 +74,23 @@ use iselh_sel.sel_store_back64;
 use iselh_f32.ty_sign_extends;
 use ir.Term;
 use ir.Val;
-pub fn isel_arm_call_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base: Vec[i32], ivs: Vec[Interval], bi: usize, ii: usize, name: string, cargs: Vec[Val]) -> Result[bool, string] {
+// D2b: the call's bl target — a module fn branches to its label;
+// an extern "C" name (the mac lane alone) branches to the module's
+// STUB for the symbol (the tail emits the body; the macho writer
+// pairs it with a dyld-bound GOT slot)
+fn note_call_arm64(mut a: Asm, name: string, mac: i32) {
+  if mac == 1 {
+    match ffi_sym_of(name) {
+      Option.Some(sym) => {
+        a.note_branch("stub_" + sym, 2483027968 as u32, 26);
+        return;
+      },
+      Option.None => {},
+    }
+  }
+  a.note_branch("fn_" + name, 2483027968 as u32, 26);
+}
+pub fn isel_arm_call_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base: Vec[i32], ivs: Vec[Interval], bi: usize, ii: usize, name: string, cargs: Vec[Val], mac: i32) -> Result[bool, string] {
   let nr = f.next_reg as usize;
   // the through-memory discipline (the amd64 twin): park
   // the args and live-across values, load x0..x7 from
@@ -267,10 +284,10 @@ pub fn isel_arm_call_arm64(mut a: Asm, f: IrFunc, mut sel: Sel, ins: Inst, base:
         }
         wi = wi + 1;
       }
-      a.note_branch("fn_" + name, 2483027968 as u32, 26);
+      note_call_arm64(mut a, name, mac);
       mn_add_imm(mut a, 31, 31, s);
     } else {
-      a.note_branch("fn_" + name, 2483027968 as u32, 26);
+      note_call_arm64(mut a, name, mac);
     }
   };
   // the dst: home <- x0 (ORR) or v0 (FMOV), or its slot

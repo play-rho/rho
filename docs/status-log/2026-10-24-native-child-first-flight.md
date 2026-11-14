@@ -843,6 +843,47 @@ boot suites 650/650; wasmtime legs 45/45 + threads 5/5 + spawn
 10/10; battery_wasm 16/16; battery_wasm_v2 12/12; fmt fixpoint
 everywhere touched.
 
+### Session 160, second wind — D2b CUT 1: the mac C lane's first libSystem imports land
+
+W.0.4.0h's decision closed, the session turned to D2 (the
+release-blocking native C lane) and landed D2b's first cut on
+the mac lane:
+
+- **The law**: the two-segment extern's first segment reserves
+  one value — "C" is the native C-ABI selector (spec.md §1.6's
+  amendment + syntax §4.3). The C lane's seats are the scalar
+  class alone (integers, floats, bool, usize, ptr[T], a
+  payload-free enum); managed seats refuse by name on BOTH roads
+  (boot's ck_c_lane_seat + the self twin — a rho_obj handle is
+  never a C shape). The wasm road refuses the selector by name
+  (boot's emit/import-walk seats + the self irgen's twin).
+- **The crossing**: the self road's mac isel routes an ext:C
+  call through a module stub (ADRP X16/LDR X16/BR X16, 4-aligned
+  — the first flight trapped EXC_BAD_INSTRUCTION inside the pool
+  before the alignment law landed), and the Mach-O writer pairs
+  each stub with a dyld-bound GOT slot: a __DATA page,
+  LC_LOAD_DYLIB (libSystem), the classical LC_DYLD_INFO_ONLY
+  bind stream with the _-prefixed symbol (dyld's own leading-
+  underscore law), an undefined-symbol row per import,
+  MH_NOUNDEFS cleared — and the extern-free image stays
+  BYTE-IDENTICAL.
+- **E2E**: getpid (zero-arg) and abs (the x0 scalar seat) call
+  into libSystem — "pid ok"/"abs=7", codesign --verify clean.
+  tests/ir/native115.rho (the must-fail expect pins the wasm
+  refusal; the smoke's new mac leg runs the live column);
+  battery_macho's four-road row (32/32): mac deterministic pair,
+  wasm + both ELF lanes refuse by name.
+
+The flight's byte-level lessons, all healed in the landing:
+ncmds grows by THREE (the __DATA segment counts — +2 dropped
+LC_CODE_SIGNATURE and the kernel SIGKILLed an unsigned image);
+LC_DYLD_INFO_ONLY is 0x80000022; the CS datasize and the
+file_end/DWARF pads ride the shifted linkedit base. Witnesses:
+suites 659/659 (+1 diag row), selftest 2342/0, typarity
+228/228 + tokparity 321/321 + astparity 326/326, battery_native
+36/36, battery_macho 32/32, both canaries byte-stable, fmt
+fixpoint, INC_VTAG re-keyed (11499100281037113162).
+
 ### Session 160 — W.0.4.0h DECIDED: the value/view rows executed, the Map-key snapshot implemented and landed
 
 The decision row the register held open for G6 closed. The RFC

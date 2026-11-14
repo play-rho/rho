@@ -506,6 +506,17 @@ static void emit_printf(Em *em, Node *call, bool err) {
 static void emit_impl_method_call2(Em *em, Node *n, Node *fn, bool swap) {
     void *idx = map_get(em->fn_idx, ptr_key(fn));
     if (!idx) {
+        // D2b: a module-"C" extern on the wasm road (boot's only
+        // backend) — the named refusal at the call seat, before
+        // the generic callee error (the import walk's twin)
+        if (fn->kind == ND_EXTERN && fn->u.konst.ext_mod
+            && strcmp(fn->u.konst.ext_mod, "C") == 0) {
+            diag_err(n->span, "extern \"C\" is the native FFI lane "
+                     "(D2b) — the wasm road's two-segment extern names "
+                     "a wasm module");
+            em->bad = true;
+            return;
+        }
         diag_err(n->span, "emit: callee '%s' was not emitted",
                  fn_display_name(fn));
         em->bad = true;
@@ -690,6 +701,16 @@ static void emit_call(Em *em, Node *n) {
     }
     void *idx = map_get(em->fn_idx, ptr_key(fn));
     if (!idx) {
+        // D2b: a module-"C" extern on the wasm road — the named
+        // refusal at the free-call seat (the import walk's twin)
+        if (fn->kind == ND_EXTERN && fn->u.konst.ext_mod
+            && strcmp(fn->u.konst.ext_mod, "C") == 0) {
+            diag_err(n->span, "extern \"C\" is the native FFI lane "
+                     "(D2b) — the wasm road's two-segment extern names "
+                     "a wasm module");
+            em->bad = true;
+            return;
+        }
         diag_err(n->span, "emit: callee '%s' was not emitted",
                  fn_display_name(fn));
         em->bad = true;

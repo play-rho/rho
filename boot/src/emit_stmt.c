@@ -1170,6 +1170,17 @@ WModule *emit_program_with_entry(ModGraph *g, Node *entry) {
         for (usize di = 0; di < ALEN(mod->pf->decls); di++) {
             Node *d = mod->pf->decls[di];
             if (d->kind != ND_EXTERN || !d->u.konst.ext_mod) continue;
+            // D2b: module "C" is the native FFI lane's selector —
+            // boot's only backend is wasm, and the wasm road's
+            // two-segment extern names a wasm module; a module
+            // literally named "C" is never one
+            if (strcmp(d->u.konst.ext_mod, "C") == 0) {
+                diag_err(d->span, "extern \"C\" is the native FFI lane "
+                         "(D2b) — the wasm road's two-segment extern names "
+                         "a wasm module");
+                em.bad = true;
+                continue;
+            }
             if (map_get(em.fn_idx, ptr_key(d))) continue;
             Ty *ct = d->u.konst.ty;
             // the FFI lane law (spec.md §1.6): every boundary

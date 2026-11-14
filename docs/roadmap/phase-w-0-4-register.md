@@ -659,6 +659,40 @@ hold.
       proofs live in [`docs/design/interoperability.md`](../design/interoperability.md).
       Witnesses: both compilers whole; parity legs 10/11/13 compare
       every new language form's tokens, AST, and types.
+      [D2b CUT 1 LANDED (2026-11-14, session 160) — THE MAC C
+      LANE'S FIRST IMPORTS: the "C" first-segment selector is law
+      (spec.md §1.6's amendment + syntax §4.3's reserved value;
+      the seats narrow to the scalar class — integers, floats,
+      bool, usize, ptr[T], a payload-free enum; managed seats
+      refuse by name, the ptr value mint rides D2a's
+      buffer-representation row). The self road's mac isel routes
+      an ext:C call through a module stub (the precheck's extern
+      arm, the bl's stub label, the tail's 4-aligned 12-byte
+      stub table), and the Mach-O writer pairs each stub with a
+      dyld-bound GOT slot: the __DATA page, LC_LOAD_DYLIB
+      (libSystem, ordinal 1), the classical LC_DYLD_INFO_ONLY
+      bind stream (the _-prefixed C symbol — dyld's first
+      "Symbol not found: getpid" taught the leading underscore),
+      an undefined-symbol nlist row per import (ordinal 1 in
+      n_desc), MH_NOUNDEFS cleared, the writer-side ADRP+LDR
+      patch against the final vm seats, and the file_end/DWARF
+      pads riding the shifted linkedit base — the extern-free
+      image stays BYTE-IDENTICAL (battery_macho 31→32 with the
+      four-road row: mac builds deterministic, wasm and BOTH ELF
+      lanes refuse by name). E2E: getpid (zero-arg) and abs
+      (the x0 scalar seat) through libSystem — pid>0, abs=7,
+      codesign --verify clean (tests/ir/native115.rho + the
+      smoke's mac leg; the wasm refusal rides the must-fail
+      expect). FLIGHT FINDS, healed in the landing: the stub
+      table must 4-ALIGN (arm64's own law — the rt band's tail
+      left the buffer at any byte and the first exec trapped
+      EXC_BAD_INSTRUCTION inside the pool), ncmds grows by THREE
+      (the __DATA segment counts — a +2 count dropped
+      LC_CODE_SIGNATURE off the command stream and the kernel
+      SIGKILLed an unsigned image), and LC_DYLD_INFO_ONLY is
+      0x80000022 (the first flight's 0x80000002 was an unknown
+      command). OPEN in D2b: the pointer seats (strlen), the
+      C-compiled helper dylib, static linking, the linux rows.]
 
 ## Wave E — the native close (boot untouched by design; the wasm road is the oracle)
 

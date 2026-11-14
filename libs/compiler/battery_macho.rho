@@ -296,7 +296,10 @@ use backends.native.entry_stub_arm64_mac;
 use backends.native.rt_emit_pt_arm64_mac;
 use backends.native.Asm;
 use backends.native.MAC_FREE_LIST;
+use std.text;
 use driver.build_native_mac;
+use driver.build_native;
+use driver.build_wasm;
 test "macho: the mac entry stub rides the x16 syscall seat (exit pair)" {
   let code = make([]u8, 4);
   let s = match entry_stub_arm64_mac(code) {
@@ -510,6 +513,75 @@ test "macho: build_native_mac lands the whole lane (deterministic, twice)" {
   while i < len(a) as usize {
     assert(a[i] == b2[i]);
     i = i + 1;
+  }
+}
+test "macho: D2b cut 1 — the C lane lands on mac (libSystem imports, dyld stub/GOT/bind), refuses by name on the other roads" {
+  // the extern image: __DATA segment + LC_LOAD_DYLIB +
+  // LC_DYLD_INFO_ONLY + the undefined rows + MH_NOUNDEFS cleared,
+  // deterministic over two builds; the wasm road and BOTH ELF
+  // lanes refuse the selector by name (the ELF C rows ride D2b's
+  // linux seats; the wasm road's two-segment extern names a wasm
+  // module)
+  let a = match build_native_mac("tests/ir/native115.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      printf("mac build failed: {}\n", e);
+      assert(false);
+      return;
+    },
+  };
+  let b2 = match build_native_mac("tests/ir/native115.rho") {
+    Result.Ok(b) => {
+      b
+    },
+    Result.Err(e) => {
+      assert(false);
+      return;
+    },
+  };
+  assert(len(a) == len(b2));
+  {
+    let mut i: usize = 0;
+    while i < len(a) {
+      assert(a[i] == b2[i]);
+      i = i + 1;
+    }
+  };
+  // the header: ncmds 15 (the historical 12 + __DATA + LOAD_DYLIB
+  // + DYLD_INFO), flags without MH_NOUNDEFS (0x200084)
+  assert(a[16] == 15 && a[17] == 0 && a[18] == 0 && a[19] == 0);
+  assert(a[24] == 132 && a[25] == 0 && a[26] == 32 && a[27] == 0);
+  // the wasm road refuses the selector
+  match build_wasm("tests/ir/native115.rho") {
+    Result.Ok(_) => {
+      assert(false);
+      return;
+    },
+    Result.Err(e2) => {
+      assert(text.contains(e2, "the native FFI lane"));
+    },
+  }
+  // the ELF lanes refuse the call (their C rows ride D2b's linux
+  // seats)
+  match build_native("tests/ir/native115.rho", "arm64") {
+    Result.Ok(_) => {
+      assert(false);
+      return;
+    },
+    Result.Err(e3) => {
+      assert(text.contains(e3, "outside the module"));
+    },
+  }
+  match build_native("tests/ir/native115.rho", "amd64") {
+    Result.Ok(_) => {
+      assert(false);
+      return;
+    },
+    Result.Err(e4) => {
+      assert(text.contains(e4, "outside the module"));
+    },
   }
 }
 test "macho: the io family lands (native42 builds, deterministic, the darwin error law's bytes)" {

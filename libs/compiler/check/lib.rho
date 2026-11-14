@@ -1060,6 +1060,76 @@ struct CShape {
   cty: string,
   enum_name: string,
 }
+// D2b: the C lane's seat class — the integer and float widths,
+// bool, usize, ptr[T], and a payload-free enum (the C-enum
+// shape); managed seats refuse (boot's ck_c_lane_seat twin)
+fn c_lane_seat_ok(ck: Ck, m: Module, t: Ty) -> bool {
+  match t {
+    Ty.I8 => {
+      return true;
+    },
+    Ty.I16 => {
+      return true;
+    },
+    Ty.I32 => {
+      return true;
+    },
+    Ty.I64 => {
+      return true;
+    },
+    Ty.U8 => {
+      return true;
+    },
+    Ty.U16 => {
+      return true;
+    },
+    Ty.U32 => {
+      return true;
+    },
+    Ty.U64 => {
+      return true;
+    },
+    Ty.Usize => {
+      return true;
+    },
+    Ty.F32 => {
+      return true;
+    },
+    Ty.F64 => {
+      return true;
+    },
+    Ty.Bool => {
+      return true;
+    },
+    Ty.Ptr(_) => {
+      return true;
+    },
+    Ty.App(name, _, _) => {
+      match lookup_type(ck, m, name) {
+        Option.Some(ts) => {
+          if ts.decl.kind == NodeKind.EnumDecl {
+            let mut vi: usize = 0;
+            while vi < ts.decl.variants.len() {
+              let vd = ts.decl.variants.get(vi).get();
+              if vd.tuple_tys.len() > 0 || vd.fields.len() > 0 {
+                return false;
+              }
+              vi = vi + 1;
+            }
+            return true;
+          }
+          return false;
+        },
+        Option.None => {
+          return false;
+        },
+      }
+    },
+    _ => {
+      return false;
+    },
+  }
+}
 // the scalar whitelist consult: the C shape of a field type — the
 // integer/float widths, bool, usize, payload-free enums (an int
 // tag), and [N]T rows of exactly those. Managed kinds answer None
@@ -1615,6 +1685,34 @@ pub fn check_module(mut ck: Ck, m: Module) -> Ck {
       // level here on the parsed annotation; the wasm-side
       // lane walk is the multi-lane backstop (payload enums)
       if len(d.ext_mod) > 0 {
+        // D2b (the C lane's first cut): module "C" is the native
+        // FFI selector — its seats cross as C SCALARS alone (the
+        // integer and float widths, bool, usize, ptr[T], a
+        // payload-free enum); managed seats refuse by name (a
+        // rho_obj handle is never a C shape — pass ptr + a length
+        // parameter). Boot's ck_c_lane_seat twin
+        if d.ext_mod == "C" {
+          match d.ty_ann {
+            Option.Some(t) => {
+              match t {
+                Ty.Fn(cps, crs) => {
+                  for cpi in 0..len(cps) {
+                    if !c_lane_seat_ok(ck, m, cps[cpi]) {
+                      bail(mut ck, "extern \"C\" seats cross as C scalars (integers, floats, bool, ptr[T], a payload-free enum) — '" + render(cps[cpi]) + "' is managed; pass ptr[T] and a length parameter");
+                    }
+                  }
+                  if len(crs) == 1 && !same(crs[0], Ty.Unit) {
+                    if !c_lane_seat_ok(ck, m, crs[0]) {
+                      bail(mut ck, "extern \"C\" seats cross as C scalars (integers, floats, bool, ptr[T], a payload-free enum) — '" + render(crs[0]) + "' is managed; return a scalar or write through an out-pointer");
+                    }
+                  }
+                },
+                _ => {},
+              }
+            },
+            Option.None => {},
+          }
+        }
         let mut fty: Option[Ty] = Option.None;
         match d.ty_ann {
           Option.Some(t) => {

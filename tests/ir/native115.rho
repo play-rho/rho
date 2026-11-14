@@ -1,0 +1,31 @@
+// native115.rho — D2b CUT 1, the C lane's first E2E witness
+// (docs/design/interoperability.md): extern "C" declares a
+// libSystem import; the mac native road routes the call through
+// the module's 12-byte stub (ADRP X16 / LDR X16 / BR X16), the
+// stub pairs with a dyld-bound GOT slot (the classical bind
+// stream, LC_DYLD_INFO_ONLY + LC_LOAD_DYLIB, an undefined-symbol
+// row per import, MH_NOUNDEFS cleared), and the image stays
+// ad-hoc signed and deterministic. The wasm roads refuse the
+// selector by name (the must-fail expect below — the wasm road's
+// two-segment extern names a wasm module, never "C"); the ELF
+// lanes refuse the CALL by name (battery_macho's D2b row pins
+// all four roads). The linux rows of D2b's acceptance ride the
+// pending linux box; the pointer seats (strlen through a C
+// string) ride the data_ptr cut.
+// expect: the native FFI lane
+extern "C" "getpid" : fn() -> i32;
+extern "C" "abs" : fn(i32) -> i32;
+fn main() -> i32 {
+  let pid = getpid();
+  let a = abs(0 - 7);
+  if a != 7 {
+    printf("abs wrong\n");
+    return 1;
+  }
+  if pid <= 0 {
+    printf("pid bad\n");
+    return 1;
+  }
+  printf("pid ok\n");
+  return 0;
+}

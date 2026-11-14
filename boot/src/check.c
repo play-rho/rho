@@ -1210,6 +1210,34 @@ static void ck_repr_c_law(Ck *c, Node *d) {
     APUSH(c->clayouts, L);
 }
 
+// D2b: the C lane's seat class — the integer and float widths,
+// bool, usize, ptr[T], and a payload-free enum (the C-enum
+// shape). Managed seats (string, []T, struct references) refuse:
+// a rho_obj handle is never a C shape
+static bool ck_c_lane_seat(Ck *c, Module *m, Ty *t) {
+    if (!t) return true;
+    switch (t->kind) {
+    case TY_I8: case TY_I16: case TY_I32: case TY_I64:
+    case TY_U8: case TY_U16: case TY_U32: case TY_U64:
+    case TY_USIZE: case TY_BOOL: case TY_F32: case TY_F64:
+    case TY_PTR:
+        return true;
+    case TY_APP: {
+        TypeSym *ts = ck_lookup_type(c, m, t->u.app.name);
+        if (ts && ts->decl->kind == ND_ENUM) {
+            for (usize v = 0; v < ALEN(ts->decl->u.enum_.variants); v++)
+                if (ALEN(ts->decl->u.enum_.variants[v].tuple_tys)
+                    || ALEN(ts->decl->u.enum_.variants[v].fields))
+                    return false;
+            return true;
+        }
+        return false;
+    }
+    default:
+        return false;
+    }
+}
+
 // W.0.4.0 §31.4 (3b): one seat of the signature whitelist's
 // repr(C) growth — a #[repr(C)] struct in a two-segment extern's
 // seats is the BY-VALUE class (the payload copy; sret by the
@@ -1465,7 +1493,37 @@ static void check_module_annotations(Ck *c, Module *m) {
             // annotation (no resolution needed); the emitter's
             // lane walk is the multi-lane backstop (wide enums)
             if (!d->u.konst.ext_mod) break;   // one-segment stays inert
+            // D2b (the C lane's first cut): module "C" is the
+            // native FFI selector — its seats cross as C SCALARS
+            // alone (the integer and float widths, bool, usize,
+            // ptr[T], a payload-free enum; a #[repr(C)] struct
+            // rides §31's by-value class at its own row). Managed
+            // seats refuse by name: a rho_obj handle is never a C
+            // shape (pass ptr + a length parameter)
+            bool c_lane = strcmp(d->u.konst.ext_mod, "C") == 0;
             Ty *ft = d->u.konst.ty;
+            if (c_lane && ft && ft->kind == TY_FN) {
+                for (usize p = 0; p < ALEN(ft->u.fn.params); p++) {
+                    if (!ck_c_lane_seat(c, m, ft->u.fn.params[p])) {
+                        diag_err(d->span, "extern \"C\" seats cross as C "
+                                 "scalars (integers, floats, bool, ptr[T], a "
+                                 "payload-free enum) — '%s' is managed; pass "
+                                 "ptr[T] and a length parameter",
+                                 ty_fmt(ft->u.fn.params[p]));
+                        c->ok = false;
+                    }
+                }
+                Ty *crt = ft->u.fn.ret;
+                if (crt && crt->kind != TY_UNIT
+                    && !ck_c_lane_seat(c, m, crt)) {
+                    diag_err(d->span, "extern \"C\" seats cross as C "
+                             "scalars (integers, floats, bool, ptr[T], a "
+                             "payload-free enum) — '%s' is managed; return "
+                             "a scalar or write through an out-pointer",
+                             ty_fmt(crt));
+                    c->ok = false;
+                }
+            }
             if (!ft || ft->kind != TY_FN) break;
             for (usize p = 0; p < ALEN(ft->u.fn.params); p++) {
                 Ty *pt = ft->u.fn.params[p];

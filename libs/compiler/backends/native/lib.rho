@@ -1419,6 +1419,68 @@ pub fn isel_par_tail_arm64(mut a: Asm, rt: Vec[string], mac: i32, vpool: []u8, p
       si3 = si3 + 1;
     }
   };
+  // D2b (the C lane's first cut, mac): the extern stub table —
+  // every distinct stub_<sym> the fns' bl notes named gets its
+  // 12-byte body here (ADRP X16,#0 + LDR X16,[X16,#0] + BR X16,
+  // pre-zeroed: the macho writer patches the pair against the
+  // dyld-bound GOT slot — the writer owns both addresses), a
+  // ffi_stub_<sym> sym row carrying the offset. First-note order,
+  // deterministic; the ELF lanes never name a stub (the precheck
+  // refuses the extern call there whole)
+  if mac == 1 {
+    let mut stubs: Vec[string] = Vec.default();
+    {
+      let mut ni: usize = 0;
+      while ni < a.br_labels.len() {
+        let lb = a.br_labels.get(ni).get();
+        if len(lb) > 5 {
+          let mut pre_ok = true;
+          let pre = "stub_";
+          let mut pi2: usize = 0;
+          while pi2 < 5 {
+            if lb[pi2] != pre[pi2] {
+              pre_ok = false;
+            }
+            pi2 = pi2 + 1;
+          }
+          if pre_ok {
+            let mut seen = false;
+            let mut si4: usize = 0;
+            while si4 < stubs.len() {
+              if stubs.get(si4).get() == lb {
+                seen = true;
+              }
+              si4 = si4 + 1;
+            }
+            if !seen {
+              stubs.push(lb);
+            }
+          }
+        }
+        ni = ni + 1;
+      }
+    };
+    {
+      // the stub table is 4-aligned (arm64's own law — the rt
+      // band's tail may leave the buffer at any byte)
+      while a.bytes_len() % 4 != 0 {
+        a.emit8(0);
+      }
+      let mut si5: usize = 0;
+      while si5 < stubs.len() {
+        let lb2 = stubs.get(si5).get();
+        a.label(lb2);
+        // ADRP X16, #0 — the writer patches the page delta
+        a.emit32le(2415919120 as u32);
+        // LDR X16, [X16, #0] — the writer patches imm12
+        a.emit32le(4181721616 as u32);
+        // BR X16
+        a.emit32le(3592356352 as u32);
+        syms.push(NativeSym { off: a.label_offset(lb2).get(), name: "ffi_" + lb2 });
+        si5 = si5 + 1;
+      }
+    }
+  }
   // N1.1c: the darwin pool rides at the image tail — the head's
   // copy note rides the ADRP+ADD far pair since the session-84
   // find (+-4GiB): the old +-1MiB ADR image-size law on the mac

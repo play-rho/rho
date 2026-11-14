@@ -199,6 +199,13 @@ fn ext_import_of(key: string) -> Result[ExtImp, string] {
     mb = push_b(mut mb, key[at]);
     at = at + 1;
   }
+  // D2b: module "C" is the native FFI lane's selector — the wasm
+  // road's two-segment extern names a wasm module, and a module
+  // literally named "C" is never one (boot's emit-side refusal's
+  // twin)
+  if len(mb) == 1 && mb[0] == 67 {
+    return Result.Err("extern \"C\" is the native FFI lane (D2b) — the wasm road's two-segment extern names a wasm module");
+  }
   at = at + 1;
   let mut nb = make([]u8, 0, 0);
   while at < n && key[at] != 58 {

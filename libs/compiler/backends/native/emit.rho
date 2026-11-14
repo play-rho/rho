@@ -252,6 +252,35 @@ pub fn Asm.label_offset(self, name: string) -> Option[i32] {
     },
   }
 }
+// D2b (the C lane's first cut, mac): parse an extern call name's
+// C lane — "ext:C:<sym>:<sig>" answers Some(<sym>); every other
+// name (module fns, the wasm two-segment externs) answers None.
+// Shared by the isel's validation arm, the bl seat, and the tail's
+// stub scan — one parse, three consults
+pub fn ffi_sym_of(name: string) -> Option[string] {
+  let pre = "ext:C:";
+  if len(name) < 7 {
+    return Option.None;
+  }
+  let mut i: usize = 0;
+  while i < 6 {
+    if name[i] != pre[i] {
+      return Option.None;
+    }
+    i = i + 1;
+  }
+  let mut j: usize = 6;
+  while j < len(name) {
+    if name[j] == 58 {
+      break;
+    }
+    j = j + 1;
+  }
+  if j == 6 {
+    return Option.None;
+  }
+  return Option.Some(name[6..j]);
+}
 pub fn Asm.rel32(mut self, label: string, addend: i32) {
   let at = self.bytes.len() as i32;
   self.fixups.push(Fixup { at, label, addend });
