@@ -1107,8 +1107,10 @@ pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[Wal
     a.emit32le(2847898619 as u32);
     mn_window_establish(mut a, "dl_winfail");
     a.label("dylib_cell_store");
-    a.emit32le(2415919114 as u32); // adrp x10, +0 (the writer's patch seat)
-    a.emit32le(4177527131 as u32); // str x27, [x10]
+    // adrp x10, +0 (the writer's patch seat)
+    a.emit32le(2415919114 as u32);
+    // str x27, [x10]
+    a.emit32le(4177527131 as u32);
   }
   // THE NATIVE ENV SEAT's ELF capture (the arm64 twin — the
   // stack block's shape is ISA-independent; LINUX ONLY, this
@@ -1166,36 +1168,36 @@ pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[Wal
   // process's signal handlers — D2d's panic boundary owns that
   // row; the head there makes no BLs, its x30 is the park's own)
   if dlinit == 0 {
-  mn_str_x30_pre(mut a);
-  mn_sub_imm(mut a, 31, 31, 32);
-  mn_str_x_imm(mut a, 31, 31, 0);
-  mn_str_x_imm(mut a, 31, 31, 8);
-  mn_str_x_imm(mut a, 31, 31, 16);
-  mn_str_x_imm(mut a, 31, 31, 24);
-  if mac == 1 {
-    a.note_branch("fn_rt.sig", 2415919113 as u32, 22);
-    a.note_branch("fn_rt.sig", 2432696617 as u32, 12);
-    mn_str_x_imm(mut a, 9, 31, 0);
-    mn_movz(mut a, 9, 64);
-    // str w9, [sp, #12] (0xB9000FE9 — pinned against the system
-    // assembler; the word computed with a tool)
-    a.emit32le(3103789033 as u32);
-  } else {
-    a.note_branch("fn_rt.sig", 268435456 as u32 | 9, 21);
-    mn_str_x_imm(mut a, 9, 31, 0);
-    mn_movz(mut a, 9, 4);
-    mn_str_x_imm(mut a, 9, 31, 8);
-  }
-  // x1 = the act ptr — MOV (ORR) with rm=31 reads XZR not SP
-  // (mn_add_sp_rr's own law), so the address rides ADD x1,sp,#0
-  mn_movz(mut a, 0, 4);
-  mn_add_imm(mut a, 1, 31, 0);
-  mn_mov_x(mut a, 2, 31);
-  mn_bl(mut a, "fn_k.sigaction");
-  mn_movz(mut a, 0, 5);
-  mn_bl(mut a, "fn_k.sigaction");
-  mn_add_imm(mut a, 31, 31, 32);
-  mn_ldr_x30_post(mut a);
+    mn_str_x30_pre(mut a);
+    mn_sub_imm(mut a, 31, 31, 32);
+    mn_str_x_imm(mut a, 31, 31, 0);
+    mn_str_x_imm(mut a, 31, 31, 8);
+    mn_str_x_imm(mut a, 31, 31, 16);
+    mn_str_x_imm(mut a, 31, 31, 24);
+    if mac == 1 {
+      a.note_branch("fn_rt.sig", 2415919113 as u32, 22);
+      a.note_branch("fn_rt.sig", 2432696617 as u32, 12);
+      mn_str_x_imm(mut a, 9, 31, 0);
+      mn_movz(mut a, 9, 64);
+      // str w9, [sp, #12] (0xB9000FE9 — pinned against the system
+      // assembler; the word computed with a tool)
+      a.emit32le(3103789033 as u32);
+    } else {
+      a.note_branch("fn_rt.sig", 268435456 as u32 | 9, 21);
+      mn_str_x_imm(mut a, 9, 31, 0);
+      mn_movz(mut a, 9, 4);
+      mn_str_x_imm(mut a, 9, 31, 8);
+    }
+    // x1 = the act ptr — MOV (ORR) with rm=31 reads XZR not SP
+    // (mn_add_sp_rr's own law), so the address rides ADD x1,sp,#0
+    mn_movz(mut a, 0, 4);
+    mn_add_imm(mut a, 1, 31, 0);
+    mn_mov_x(mut a, 2, 31);
+    mn_bl(mut a, "fn_k.sigaction");
+    mn_movz(mut a, 0, 5);
+    mn_bl(mut a, "fn_k.sigaction");
+    mn_add_imm(mut a, 31, 31, 32);
+    mn_ldr_x30_post(mut a);
   }
   // N1.1e: THE POOL-IN-WINDOW LAW — before anything else runs, the
   // image-tail pool copies into the window at [x27+32MiB, +len):
@@ -1300,7 +1302,8 @@ pub fn isel_par_head_arm64(funcs: Vec[IrFunc], rt: Vec[string], walkers: Vec[Wal
     // ABI's own law — and ret. The exports never read the
     // register's residue: each thunk reloads the base from the
     // cell per call
-    a.emit32le(2831252475 as u32); // ldp x27, x30, [sp], #16
+    // ldp x27, x30, [sp], #16
+    a.emit32le(2831252475 as u32);
     mn_ret64(mut a);
     // the loud-exit tail: a failed window mmap exits 9 (the
     // winfail law's own code) — the consumer sees the load die at

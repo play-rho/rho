@@ -1129,7 +1129,7 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
         out.set(at2 + 7, (w4 >> 24 & 255) as u8);
         psi = psi + 1;
       }
-    };
+    }
   }
   while out.len() as i64 < le_off {
     out.push(0);

@@ -2306,7 +2306,6 @@ fn demo_pad32() -> []u8 {
   };
   return b;
 }
-
 test "macho: D2c cut 1 — the dylib writer (filetype 6, LC_ID_DYLIB, the partitioned table, the refusals)" {
   // module-qualified sym names exactly as the mac isel emits
   // them; the exports deliberately UNSORTED to pin the sort law.
@@ -2530,7 +2529,6 @@ test "macho: D2c cut 1 — the dylib writer (filetype 6, LC_ID_DYLIB, the partit
     },
   }
 }
-
 test "macho: D2c cut 2 — the runtime init seat (__init_offsets, the __DATA cell page, the adrp patches, the refusals)" {
   // the same synthetic shape as cut 1's row (the demo bytes as
   // the module image, the marker rows naming PRE-ZEROED adrp
@@ -2623,7 +2621,7 @@ test "macho: D2c cut 2 — the runtime init seat (__init_offsets, the __DATA cel
       let so = offs5[psi];
       let at = (toff + so) as usize;
       let w = img[at] as i64 | img[at + 1] as i64 << 8 | img[at + 2] as i64 << 16 | img[at + 3] as i64 << 24;
-      let pdisp = (dfileoff & -4096) - ((toff + so) & -4096) >> 12;
+      let pdisp = (dfileoff & -4096) - (toff + so & -4096) >> 12;
       let wbase2: i64 = if psi == 0 {
         2415919114
       } else {
@@ -2669,7 +2667,6 @@ test "macho: D2c cut 2 — the runtime init seat (__init_offsets, the __DATA cel
     },
   }
 }
-
 test "macho: D2c cut 4 — externs inside the dylib (one dyld-info, the shared page, the cell slot)" {
   // the merged shape: an ffi_stub row (one extern) rides BESIDE
   // the exports and the init markers — ONE LC_DYLD_INFO_ONLY
