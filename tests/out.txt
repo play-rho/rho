@@ -651,6 +651,7 @@ ok   file:tests/strops/slicing_oob_hi_test.rho
 ok   file:tests/strops/slicing_oob_rev_test.rho
 ok   file:tests/strops/slicing_test.rho
 ok   file:tests/threads/futex_seat_test.rho
+ok   file:tests/threads/futex_timeout_test.rho
 ok   file:tests/threads/nested_closure_test.rho
 ok   file:tests/threads/spawn_alloc_test.rho
 ok   file:tests/threads/spawn_join_test.rho
@@ -658,4 +659,4 @@ ok   file:tests/threads/spawn_slots_test.rho
 ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
-660/660 passed
+661/661 passed
