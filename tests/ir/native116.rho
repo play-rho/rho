@@ -10,16 +10,28 @@
 extern "C" "getpid" : fn() -> i32;
 extern "C" "rho_helper_add" : fn(i32, i32) -> i32;
 extern "C" "rho_helper_scale" : fn(i32) -> i32;
+extern "C" "rho_helper_frac" : fn(f64) -> f64;
+extern "C" "rho_helper_wide" : fn(i64) -> i64;
 fn main() -> i32 {
   let s = rho_helper_add(2, 3);
   let t = rho_helper_scale(6);
   let pid = getpid();
+  let fr = rho_helper_frac(7.25);
+  let wd = rho_helper_wide(400001);
   if s != 5 {
     printf("add wrong\n");
     return 1;
   }
   if t != 42 {
     printf("scale wrong\n");
+    return 1;
+  }
+  if fr < 0.24 || fr > 0.26 {
+    printf("frac wrong {}\n", fr);
+    return 1;
+  }
+  if wd != 400002200003 {
+    printf("wide wrong {}\n", wd);
     return 1;
   }
   if pid <= 0 {

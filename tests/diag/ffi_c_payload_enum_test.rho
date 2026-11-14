@@ -1,0 +1,12 @@
+// spec: spec.md §1.6 + D2b's C-lane narrowing — a PAYLOAD enum
+// is not a C scalar (the C-enum shape is the payload-free form);
+// the managed/aggregate seat refuses by name on both roads
+// expect: seats cross as C scalars
+enum Payload {
+  Empty,
+  Full(i64),
+}
+extern "C" "frob" : fn(Payload) -> i32;
+fn main() -> i32 {
+  return 0;
+}
