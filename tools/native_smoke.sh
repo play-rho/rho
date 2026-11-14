@@ -1159,6 +1159,14 @@ if [ -x ./build/rho-self ]; then
     printf '%s\n' "$bmsg" | grep -q "leaves the scalar C seat" \
         || fail "mac118 non-scalar refusal name: ($bmsg)"
     [ -e "$TMP/mac118bad.h" ] && fail "mac118 non-scalar left an orphan header"
+    # the return side of the same family (the managed-return
+    # export refuses by name too — both c_ty arms pinned)
+    printf 'pub fn rho_badret(x: i64) -> string {\n  return "ok";\n}\nfn main() -> i32 { return 0; }\n' > "$TMP/mac118bad2.rho"
+    r2rc=$(cap 60 ./build/rho-self build "$TMP/mac118bad2.rho" --target=native-mac-dylib --export=rho_badret >/dev/null 2>&1; echo $?)
+    [ "$r2rc" = 1 ] || fail "mac118 managed-return export: expected rc=1, got '$r2rc'"
+    r2msg=$(cap 60 ./build/rho-self build "$TMP/mac118bad2.rho" --target=native-mac-dylib --export=rho_badret 2>&1)
+    printf '%s\n' "$r2msg" | grep -q "managed or row return" \
+        || fail "mac118 managed-return refusal name: ($r2msg)"
     say "leg 4 ok: the dylib's generated header seats (the consumer compiles against it; the non-scalar export refuses whole)"
     # the initializer's own seat: __init_offsets names the head (the
     # u32 = text_off, __TEXT-relative — the probe-pinned host format)
