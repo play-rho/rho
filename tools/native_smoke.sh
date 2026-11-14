@@ -1135,7 +1135,15 @@ if [ -x ./build/rho-self ]; then
         >"$TMP/mac118.log" 2>&1 \
         || fail "rho-self native-mac-dylib runtime build: $(tail -1 "$TMP/mac118.log")"
     [ -s "$TMP/mac118.dylib" ] || fail "no runtime dylib artifact"
-    clang -arch arm64 -o "$TMP/mac118_consumer" tests/ir/native118_consumer.c \
+    # D2c cut 3: the GENERATED HEADER rides beside the artifact —
+    # the consumer compiles against it (-include), the compiler
+    # type-checking every call against the library's own contract
+    [ -s "$TMP/mac118.h" ] || fail "no generated header artifact"
+    grep -q 'int64_t rho_heap_sum(int64_t);' "$TMP/mac118.h" \
+        || fail "mac118 header prototypes: $(cat "$TMP/mac118.h")"
+    grep -q 'int64_t rho_lit_len(void);' "$TMP/mac118.h" \
+        || fail "mac118 header's void form: $(cat "$TMP/mac118.h")"
+    clang -arch arm64 -include "$TMP/mac118.h" -o "$TMP/mac118_consumer" tests/ir/native118_consumer.c \
         || fail "the runtime dylib consumer compile"
     rout=$(cap 20 "$TMP/mac118_consumer" "$TMP/mac118.dylib" 2>/dev/null)
     rrc=$(cap 20 "$TMP/mac118_consumer" "$TMP/mac118.dylib" >/dev/null 2>&1; echo $?)
@@ -1144,6 +1152,17 @@ if [ -x ./build/rho-self ]; then
         || fail "mac118 consumer stdout: ($rout)"
     codesign --verify "$TMP/mac118.dylib" 2>/dev/null \
         || fail "mac118 dylib codesign"
+    # cut 3's own refusal, by name: an export whose parameter
+    # leaves the scalar C seat (a managed handle) refuses whole —
+    # no artifact, no orphan header
+    printf 'pub fn rho_bad(s: string) -> i64 {\n  return len(s) as i64;\n}\nfn main() -> i32 { return 0; }\n' > "$TMP/mac118bad.rho"
+    brc=$(cap 60 ./build/rho-self build "$TMP/mac118bad.rho" --target=native-mac-dylib --export=rho_bad >/dev/null 2>&1; echo $?)
+    [ "$brc" = 1 ] || fail "mac118 non-scalar export: expected rc=1, got '$brc'"
+    bmsg=$(cap 60 ./build/rho-self build "$TMP/mac118bad.rho" --target=native-mac-dylib --export=rho_bad 2>&1)
+    printf '%s\n' "$bmsg" | grep -q "leaves the scalar C seat" \
+        || fail "mac118 non-scalar refusal name: ($bmsg)"
+    [ -e "$TMP/mac118bad.h" ] && fail "mac118 non-scalar left an orphan header"
+    say "leg 4 ok: the dylib's generated header seats (the consumer compiles against it; the non-scalar export refuses whole)"
     # the initializer's own seat: __init_offsets names the head (the
     # u32 = text_off, __TEXT-relative — the probe-pinned host format)
     ioff=$(otool -l "$TMP/mac118.dylib" | grep -A9 "__init_offsets" | awk '$1=="offset"{print $2; exit}')

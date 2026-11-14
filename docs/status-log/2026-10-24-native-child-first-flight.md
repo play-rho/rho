@@ -116,6 +116,32 @@ with both internal refusals by name. The exec and extern roads
 rebuilt byte-identical at the same output paths throughout; the
 suites 661/661.
 
+### Session 163, second wind — D2c CUT 3: the generated header; the register's soft-cap cut; the full smoke PASS
+
+CUT 3 LANDED: every dylib build writes `<stem>.h` beside the
+artifact — one C prototype per export (types only; the no-arg
+form is C's strict `(void)`), the include guard folded from the
+install name, and the RUNTIME CONTRACT stated in the header
+itself (init at load, no init call exists; the heap lives to
+process exit — no dlclose under live values; a panic terminates
+the process — the seats a consumer reads before the first call).
+The type map is the scalar seat alone; an export leaving the
+class refuses BY NAME whole (the honest-contract law: a
+wrong-signature header silently miscompiles the consumer). The
+smoke's consumer now compiles `-include` the generated header —
+the C compiler itself type-checks the calls — and the
+non-scalar refusal is pinned with no orphan header.
+
+The full native smoke over the cut-2 tree: PASS whole (every
+leg, the new mac118 rows included — the runtime init at load,
+the init_offsets u32 against __text's own offset). The register's
+soft-cap cut: the landed-closed rows (W.0.4.0a-g, waves A/B/C/F,
+G1-G5, D1, E3) moved VERBATIM by line-slice to
+2026-11-15-w040-register-landed-records.md (the D3 guard's
+1,400-line soft cap — the debt predated the session at 1,448);
+register 1,501 -> 794 with one pointer per cut row; the proof:
+zero missing non-blank lines across the two files.
+
 ### Session 161 (2026-11-14): D2c CUT 1 — the dylib artifact, the D2b coverage repayment, and the docs repayment
 
 D2C CUT 1 LANDED (00720ef): --target=native-mac-dylib compiles a

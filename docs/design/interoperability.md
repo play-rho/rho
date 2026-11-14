@@ -162,6 +162,25 @@ language parity and the native targets named by its acceptance:
   mismatch. The exec and extern roads rebuild byte-identical
   (verified at the same output paths). OPEN in D2c: the generated
   header, externs INSIDE the dylib, the linux rows;
+  CUT 3 LANDED (2026-11-15): THE GENERATED HEADER — every dylib
+  build writes `<stem>.h` beside the artifact (a declared build
+  output; a refused build leaves no orphan): one C prototype per
+  export, TYPES ONLY (IrParam carries no names; a no-arg fn is C's
+  strict `(void)` form), the include guard derived from the
+  install name (non-alnum folds to `_`, deterministic), and the
+  runtime contract stated where the consumer reads it — the
+  initializer runs at load (no init call exists), the heap lives
+  to process exit (no dlclose under live values), a panic
+  terminates the process. The type map is the SCALAR SEAT alone
+  (the numeric lanes → stdint, bool → stdbool, the two float
+  widths); an export whose parameter or return leaves the class
+  REFUSES BY NAME whole (a managed handle has no specified C
+  shape in this cut — an honest refusal over a silent
+  wrong-signature header). E2E: the smoke's consumer compiles
+  `-include` the generated header (the compiler type-checks
+  every call against the library's own contract), and the
+  non-scalar export's refusal is pinned with its name. OPEN in
+  D2c: externs INSIDE the dylib, the linux rows;
 - **D2d** — callbacks, variadics, dynamic loading, ownership, and panic
   boundaries;
 - **D2e** — package/link metadata, binding generation, cross compilation,

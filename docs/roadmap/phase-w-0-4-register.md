@@ -416,6 +416,30 @@ hold.
       with both internal refusals by name). OPEN in D2c: the
       generated header, externs INSIDE the dylib, the linux
       rows.]
+      [D2c CUT 3 LANDED (2026-11-15, session 163's second wind)
+      — THE GENERATED HEADER: every dylib build writes
+      `<stem>.h` beside the artifact (a declared build output;
+      a refused build leaves no orphan — the write seats after
+      the writer's success): one C prototype per export, TYPES
+      ONLY (IrParam carries no names; a no-arg fn is C's strict
+      `(void)` form), the include guard folded from the install
+      name (deterministic), and the runtime contract stated in
+      the header itself (the initializer runs at load — no init
+      call exists; the heap lives to process exit — no dlclose
+      under live values; a panic terminates the process). The
+      type map is the SCALAR SEAT alone (the numeric lanes →
+      stdint, bool → stdbool, f32/f64 → float/double); an export
+      whose param or return leaves the class refuses BY NAME
+      whole — the honest-contract law (a managed handle has no
+      specified C shape in this cut; a wrong-signature header
+      would silently miscompile the consumer). E2E: the smoke's
+      consumer compiles `-include` the generated header (the C
+      compiler type-checks every call against the library's own
+      contract) and the non-scalar refusal is pinned by name
+      with no orphan header. WITNESSES: the full native smoke
+      PASS over the cut-2 tree (every leg, the new mac118 rows
+      included); suites 661/661. OPEN in D2c: externs INSIDE the
+      dylib, the linux rows (the pending linux box).]
 
 ## Wave E — the native close (boot untouched by design; the wasm road is the oracle)
 
