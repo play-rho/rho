@@ -908,17 +908,21 @@ if command -v wasm-validate >/dev/null 2>&1; then
         # W.0.2.3h h4: the CONCURRENT corpus rides the threads
         # target (D19 — atomics refuse the plain profile at
         # build); those binaries validate under --enable-threads
-        # (the shared memory + the 0xFE family)
-        case "$f" in
-            *atomic_slot_test*|*shared_cell_test*)
-                cap 60 ./build/rho build "$f" \
-                    --target=wasm32-wasi-threads -o "$b" >/dev/null 2>&1 \
-                    || fail "build $f"
-                count=$((count + 1))
-                cap 60 wasm-validate --enable-threads "$b" 2>/dev/null \
-                    || fail "wasm-validate --enable-threads $f"
-                continue ;;
-        esac
+        # (the shared memory + the 0xFE family). Routed by the
+        # FILE'S OWN `// concurrent: true` marker — the same law
+        # wasmtime_leg reads; the old name list (atomic_slot +
+        # shared_cell alone) missed every later concurrent row
+        # (the three sync tests tripped the gate at their plain
+        # build's named refusal)
+        if grep -q "^// concurrent: true" "$f" 2>/dev/null; then
+            cap 60 ./build/rho build "$f" \
+                --target=wasm32-wasi-threads -o "$b" >/dev/null 2>&1 \
+                || fail "build $f"
+            count=$((count + 1))
+            cap 60 wasm-validate --enable-threads "$b" 2>/dev/null \
+                || fail "wasm-validate --enable-threads $f"
+            continue
+        fi
         cap 60 ./build/rho build "$f" -o "$b" >/dev/null 2>&1 \
             || fail "build $f"
         count=$((count + 1))
