@@ -225,6 +225,7 @@ ok   file:tests/diag/main_proto_err_test.rho
 ok   file:tests/diag/main_proto_u8_test.rho
 ok   file:tests/diag/make_count_type_test.rho
 ok   file:tests/diag/make_neg_unfit_test.rho
+ok   file:tests/diag/map_key_clone_bound_test.rho
 ok   file:tests/diag/match_arm_let_test.rho
 ok   file:tests/diag/match_arms_unify_test.rho
 ok   file:tests/diag/match_close_comma_test.rho
@@ -380,6 +381,7 @@ ok   file:tests/lang/bare_variants_test.rho
 ok   file:tests/lang/become_test.rho
 ok   file:tests/lang/binder_shadow_pop_test.rho
 ok   file:tests/lang/block_comments_test.rho
+ok   file:tests/lang/clone_builtin_test.rho
 ok   file:tests/lang/clone_test.rho
 ok   file:tests/lang/closure_big_tail_test.rho
 ok   file:tests/lang/closure_handle_mut_test.rho
@@ -499,6 +501,7 @@ ok   file:tests/lang/seat_field_payload_test.rho
 ok   file:tests/lang/seat_mint_test.rho
 ok   file:tests/lang/seat_pin_test.rho
 ok   file:tests/lang/seat_projection_test.rho
+ok   file:tests/lang/selfret_match_test.rho
 ok   file:tests/lang/shadow_test.rho
 ok   file:tests/lang/shared_atomic_decl_test.rho
 ok   file:tests/lang/shared_cell_test.rho
@@ -534,6 +537,7 @@ ok   file:tests/lang/vm_alloc_alias_test.rho
 ok   file:tests/lang/vm_alloc_mint_test.rho
 ok   file:tests/lang/vm_copy_alias_test.rho
 ok   file:tests/lang/vm_map_key_hole_test.rho
+ok   file:tests/lang/vm_map_snapshot_test.rho
 ok   file:tests/lang/vm_substring_test.rho
 ok   file:tests/lang/walker_word_zero_test.rho
 ok   file:tests/lang/weak_cycle_test.rho
@@ -652,4 +656,4 @@ ok   file:tests/threads/spawn_slots_test.rho
 ok   file:tests/threads/sync_mutcap_test.rho
 ok   file:tests/threads/sync_park_test.rho
 ok   file:tests/threads/sync_spawn_test.rho
-654/654 passed
+658/658 passed

@@ -14,6 +14,29 @@ struct Key {
   o: Outer,
   n: i32,
 }
+// the snapshot law's Clone bound (W.0.4.0h row 4) — present so the
+// pinned refusal stays the nested-enum hash law's own name
+impl Clone for Inner {
+  fn clone(self) -> Self {
+    return match self {
+      Inner.I1(v) => Inner.I1(v),
+      Inner.I2(v) => Inner.I2(v),
+    };
+  }
+}
+impl Clone for Outer {
+  fn clone(self) -> Self {
+    return match self {
+      Outer.O1(i) => Outer.O1(i.clone()),
+      Outer.O2(v) => Outer.O2(v),
+    };
+  }
+}
+impl Clone for Key {
+  fn clone(self) -> Self {
+    return Key { o: self.o.clone(), n: self.n };
+  }
+}
 use std.collections.Map;
 fn main() -> i32 {
   let mut m: Map[Key, i64] = Map.default();

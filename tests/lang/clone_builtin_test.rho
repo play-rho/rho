@@ -1,0 +1,34 @@
+// spec: type-system §26-6 (W.0.4.0h row 4's consult) — builtins
+// satisfy Clone NATIVELY: x.clone() on the copy classes (the
+// integer and float widths, bool, string) routes to the value
+// copy — the assignment law IS the clone (scalars ride the value,
+// a string's immutable handle retains +1). No impl exists or may
+// exist for them (§26-2's target law, clone_builtin_target's own
+// pin); the bound consult answers natively at every §8 seat
+// (Map's snapshot bound rides it — string and scalar keys pay
+// nothing).
+// exit: 0
+// out: ints 7 9 44 2
+// out: floats 1.5 2.25
+// out: bool true
+// out: str abc 3
+// out: clone of a clone 7
+fn main() -> i32 {
+  let i: i32 = 7;
+  let u: u64 = 9;
+  let w: u8 = 44;
+  let s: u16 = 2;
+  printf("ints {} {} {} {}\n", i.clone(), u.clone(), w.clone() as i32, s.clone() as i32);
+  let f: f64 = 1.5;
+  let g: f32 = 2.25;
+  printf("floats {} {}\n", f.clone(), g.clone());
+  let b = true;
+  printf("bool {}\n", b.clone());
+  let t = "abc";
+  let c = t.clone();
+  printf("str {} {}\n", c, len(c) as i32);
+  // a clone's clone is still the value — the consult is total
+  let j = i.clone().clone();
+  printf("clone of a clone {}\n", j);
+  return 0;
+}

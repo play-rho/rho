@@ -25,6 +25,31 @@ struct Mixed {
   k: Kid,
   n: i32,
 }
+// W.0.4.0h row 4: the snapshot law's Clone bound (§26-6) — the
+// fixtures' record keys hand-write their deep copies
+impl Clone for Kid {
+  fn clone(self) -> Self {
+    return Kid { v: self.v, s: self.s.clone() };
+  }
+}
+impl Clone for Par {
+  fn clone(self) -> Self {
+    return Par { kid: self.kid.clone(), n: self.n };
+  }
+}
+impl Clone for Tag {
+  fn clone(self) -> Self {
+    return match self {
+      Tag.A(v) => Tag.A(v),
+      Tag.B(s) => Tag.B(s.clone()),
+    };
+  }
+}
+impl Clone for Mixed {
+  fn clone(self) -> Self {
+    return Mixed { t: self.t.clone(), k: self.k.clone(), n: self.n };
+  }
+}
 fn main() -> i32 {
   // nested refs: Par { Kid, n } as the key
   let mut m1: Map[Par, i64] = Map.default();

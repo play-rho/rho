@@ -1330,6 +1330,19 @@ pub fn method_ty[WC: WalkCore](mut ck: Ck, mut e: Node, want: Option[Ty], wc: WC
     }
     return Ty.U64;
   }
+  // W.0.4.0h row 4 (the value-model decision's consult): x.clone()
+  // with no arguments routes NATIVELY for the copy classes —
+  // scalars and strings (§26-6: the assignment copy IS the clone;
+  // no impl exists or may exist for them, so the consult is the
+  // only seat — the lowerer's twin consult rides the class test).
+  // An aggregate receiver falls through to the method lane — a
+  // visible impl Clone serves the call, a bare record refuses by
+  // name
+  if e.name == "clone" && e.args.len() == 0 {
+    if same(rt, Ty.Str) || ty_is_scalar(rt) {
+      return rt;
+    }
+  }
   // W.0.2.3h h4 (§27-2): the Atomic slot's five intrinsic methods
   // — fixed signatures, the element's own type (boot's twin)
   match rt {

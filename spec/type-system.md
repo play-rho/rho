@@ -201,7 +201,8 @@ dispatch statically to the satisfying method for that instantiation
 (bounds dispatch is always static). A bound licenses exactly its own
 trait's operators (§15) **and every supertrait's** (§4's bound
 closure — `T: Ord` licenses `==` through `Eq`); builtins satisfy
-the operator-trait bounds natively (§4).
+the operator-trait bounds natively (§4), and `Clone` natively for
+the copy classes (§26-5).
 
 ## 9. References non-null; `?T` is Option sugar; weak
 
@@ -1295,7 +1296,8 @@ trait Clone { fn clone(self) -> Self }
 formalizes the hand-written constructor idiom (a fresh `T { … }`
 built from the fields) as a satisfiable trait, so generic code
 can demand it: `[T: Clone]` is an ordinary §8 bound with static
-dispatch, `x.clone()` an ordinary method call. Five laws:
+dispatch, `x.clone()` an ordinary method call. Six laws (5 grew the native
+consult, W.0.4.0h row 4):
 
 1. **The shape is sealed**: `clone` with exactly one `self`
    parameter (no `mut` — a copy does not mutate its source) and
@@ -1315,9 +1317,21 @@ dispatch, `x.clone()` an ordinary method call. Five laws:
    Eq/Hash-only law); the compiler generates no copy — the
    impl's body IS the copy (typically `T { f: self.f, … }`,
    recursing through `.clone()` on managed fields).
-5. **`Clone` interacts with no operator and no death path**: no
-   `==`, no hash, no walker seat; a `Drop` impl beside a
-   `Clone` impl is two independent impls (the copy is born
+5. **Builtins satisfy `Clone` natively — the copy classes ride
+   the value copy** (W.0.4.0h row 4, §4's twin for the copying
+   trait): integers, floats, `bool`, and `string` satisfy the
+   bound at every §8 consult, and `x.clone()` on them routes to
+   the assignment law itself — scalars ride the value, a string's
+   immutable handle retains +1. No impl exists or may exist for
+   them (law 2 stands — the builtin TARGET refusal is unchanged);
+   the consult is the only seat. The store-side consumer is the
+   collections snapshot contract: `Map`/`HashSet` keys snapshot
+   at insert and on every key-returning read, so a key mutated
+   after insertion can never strand its entry (a registered
+   in-window breaking change: record keys hand-write their copy).
+6. **`Clone` interacts with no operator and no death path**: no
+   `==`, no hash, no walker seat; a `Drop` impl beside a `Clone`
+   impl is two independent impls (the copy is born
    zero-fresh like any literal and dies by the same counting).
 
 Generic impls (`impl[T: Clone] Clone for Pair[T]`) ride §4's

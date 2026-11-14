@@ -206,7 +206,45 @@ hold.
       // fuel: pin cannot reach the OUTER budget by design, and a
       bare standalone run starving is the lever's meaning. The
       floor row holds under the gate.
-      OPEN: the decisions themselves; rows 7/10.]
+      OPEN: row 7's executable C-ownership pins ride D2's fixtures.]
+      [THE DECISIONS EXECUTED (2026-11-14, session 160) — the
+      value/view audit closed on the RFC's own composed
+      recommendation (candidate B): rows 1/2/3/5/6/8 RETAIN with
+      their additive paths named in the decision table
+      (docs/design/value-model.md — now the DECISION record, not
+      a draft), row 4 ACCEPT the SNAPSHOT IMPLEMENTED AND LANDED
+      in the same window: §26-5 (builtins satisfy Clone natively
+      — x.clone() on the copy classes routes to the value copy;
+      both compilers' satisfaction consults + call intercepts +
+      emit seats), Map/HashSet grow the Clone bound (the
+      registered in-window breaking change; string/scalar keys
+      pay nothing through the native consult), put stores
+      k.clone() and every key-returning seat (keys/entries/each,
+      the set's items/each) clones on the way out. The hole's pin
+      FLIPPED with the decision (vm_map_key_hole_test documents
+      the snapshot: original-shape has true, keys()-mutation get
+      10); the positive law pinned by vm_map_snapshot_test (all
+      key-returning seats + the set seats + the transitive bound
+      + the unchanged string map), the consult by
+      clone_builtin_test, the named refusal by diag's
+      map_key_clone_bound_test. THE FLIGHT'S OWN FIND, healed in
+      the same commit: a PLAIN impl method's `-> Self` ret on a
+      match-arm-bound payload inside another impl body came back
+      RAW on boot's method lane ("payload 1 of 'Chain' must be
+      'Box', got 'Self'" — pre-existing, minimized to a custom
+      trait; the self road's ret seat already carried the law,
+      F3's SYM_NONE entry; 00e66da is the associated lane's
+      twin). The pick now substitutes a non-generic method's
+      SelfT ret with the receiver's type (ck_subst_ret's early
+      return bypassed the substitution for the gparam-less
+      shape); pinned by selfret_match_test (both roads).
+      Witnesses: suites 658/658 (+4 rows: the snapshot pair, the
+      builtin-clone pin, the SelfT repro, the diag refusal);
+      selftest 2342/0; the native65/66/67 fixtures carry their
+      hand-written Clone impls (66's cycle panic unchanged — put
+      hashes before it stores). Row 10's migration audit was
+      executed at decision time (the fixture flip + the three
+      hash-engine inserts, exactly as measured).]
 
 ## Wave A — the front-end window (one boot+self window, ONE canary re-pin, one parity sweep; every row docs-first, then both compilers)
 

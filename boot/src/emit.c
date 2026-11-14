@@ -589,6 +589,13 @@ static void emit_call(Em *em, Node *n) {
         emit_builtin_hash(em, n);
         return;
     }
+    if (s && s->builtin_clone) {
+        // W.0.4.0h row 4: the builtin copy — the receiver's own
+        // r-value read IS the copy (scalars ride the value, strings
+        // retain +1; the expression-yield law owns the discipline)
+        emit_expr(em, n->u.method.recv);
+        return;
+    }
     if (s && s->variant) {   // variant ctor: tag + payload, not a call
         emit_variant_ctor(em, n, s);
         return;

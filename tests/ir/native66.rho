@@ -13,6 +13,21 @@ struct Cell {
   n: i64,
   t: Tail,
 }
+// the snapshot law's Clone bound (W.0.4.0h row 4): never executed
+// here — put hashes p FIRST and the cycle panic precedes the store
+impl Clone for Tail {
+  fn clone(self) -> Self {
+    return match self {
+      Tail.Stop => Tail.Stop,
+      Tail.Chain(c) => Tail.Chain(c.clone()),
+    };
+  }
+}
+impl Clone for Cell {
+  fn clone(self) -> Self {
+    return Cell { n: self.n, t: self.t.clone() };
+  }
+}
 use std.collections.Map;
 fn main() -> i32 {
   let mut p = Cell { n: 11, t: Tail.Stop };

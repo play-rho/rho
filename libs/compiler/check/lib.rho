@@ -15,6 +15,9 @@ use impls.fmt_dir_type_ok;
 use impls.default_debug_ok;
 pub use impls.default_debug_ok;
 use comptime.parse_set_value;
+// W.0.4.0h row 4: the scalar class test rides out to the lower
+// (the builtin clone consult's receiver test — §26-6)
+pub use tyutil.ty_is_scalar;
 pub use syms.unify_into;
 pub use comptime.parse_set_value;
 pub use comptime.fold_consts;

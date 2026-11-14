@@ -1189,6 +1189,23 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
         }
         // visible impl Hash: fall through to method resolution
     }
+    // W.0.4.0h row 4 (the value-model decision's consult): x.clone()
+    // with no arguments routes NATIVELY for the copy classes —
+    // scalars and strings (§26-6: the assignment copy IS the clone;
+    // no impl exists or may exist for them). An aggregate receiver
+    // falls through to method resolution — a visible impl Clone
+    // serves the call, a bare record refuses by name
+    if (e->kind == ND_METHOD && sym_eq(e->u.method.name, intern("clone"))
+        && ALEN(e->u.method.args) == 0) {
+        Ty *rt = ck_expr(c, e->u.method.recv, NULL);
+        if (ty_is_err(rt)) return sem_set(e, ty_err())->ty;
+        if (ty_is_scalar(rt) || rt->kind == TY_STRING) {
+            s->builtin_clone = true;
+            return sem_set(e, rt)->ty;
+        }
+        // aggregates: the impl lane below (a visible Clone impl) or
+        // the named refusal
+    }
     if (e->kind == ND_CALL) {
         Node *callee = e->u.call.callee;
         if (callee->kind == ND_PATH) {
@@ -1938,9 +1955,21 @@ Ty *ck_call(Ck *c, Node *e, Ty *want) {
     s->fn = mfn;
     s->home = hit->home;
     ck_recv_mut_law(c, e->u.method.recv, e, hit->fn);
-    return sem_set(e, ck_subst_ret(c, mfn,
-                     mfn->u.fn.ret ? mfn->u.fn.ret : ty_unit(),
-                     e, want))->ty;
+    Ty *mret = mfn->u.fn.ret ? mfn->u.fn.ret : ty_unit();
+    // the PLAIN-impl SelfT ret (the method lane's ByteBuf row —
+    // 00e66da's associated-lane twin): a non-generic impl method's
+    // `-> Self` substitutes the receiver's type; the generic lanes
+    // substitute their own inside ck_subst_ret. Raw Self escaping
+    // the pick surfaced as `payload 1 of 'Chain' must be 'Box',
+    // got 'Self'` (a Self-ret method on a match-bound payload —
+    // found by W.0.4.0h's snapshot flight, pre-existing)
+    if (!ALEN(mfn->u.fn.gparams) && mret) {
+        Subst *ss = NULL;
+        Subst s0 = { SYM_NONE, rt };   // TY_SELF's name-less row
+        APUSH(ss, s0);
+        mret = ck_subst_ty(c, mret, ss);
+    }
+    return sem_set(e, ck_subst_ret(c, mfn, mret, e, want))->ty;
 }
 
 // ---- patterns: bindings + the B4.3 laws ---------------------------------------------

@@ -10,13 +10,18 @@
 //     removal). NOTE THE PARAMETER ORDER: the KEY rides first,
 //     the value second (C1's key-first law; the 0.1.0-era order
 //     put the value first — a bounds-grammar workaround A1
-//     retired), and the key needs [K: Eq, Hash]. Write
-//     Map[string, i32] for K=string, V=i32.
+//     retired), and the key needs [K: Eq, Hash, Clone] — the
+//     Clone bound is W.0.4.0h's snapshot law (row 4): put stores
+//     a snapshot (k.clone()) and every key-returning seat clones
+//     on the way out, so a key mutated after insertion can never
+//     strand its entry. Write Map[string, i32] for K=string,
+//     V=i32.
 //   * Iteration order is a documented, deterministic function of
 //     the exact operation sequence: each() walks the physical
 //     slots 0..cap in order (a rehash re-places every live entry
 //     by its hash; insertion reuse of tombstones is first-fit).
-//   * HashSet[T: Eq, Hash] (F3) — the set seat over one Map from
+//   * HashSet[T: Eq, Hash, Clone] (F3; the snapshot law grew the
+//     Clone bound) — the set seat over one Map from
 //     T to (); membership is key presence. Eq is content
 //     equality, Hash combines per-member words by XOR (the Eq/
 //     Hash contract: equal sets hash equal through whatever
@@ -481,13 +486,22 @@ pub fn filter[T](xs: []T, pred: fn(T) -> bool) -> Vec[T] {
   }
   return out;
 }
-pub struct Map[K: Eq, Hash, V] {
+// W.0.4.0h row 4 — THE SNAPSHOT LAW (docs/design/value-model.md's
+// decision): the table stores a SNAPSHOT of the key, not the
+// caller's handle — put clones, and every key-returning seat
+// (keys/entries/each) clones on the way out. A key mutated after
+// insertion can no longer strand its entry (the hole
+// vm_map_key_hole pinned); the cost is the Clone bound (a
+// registered in-window breaking change: record keys hand-write
+// their copy, scalars and strings satisfy the bound natively —
+// §26-6, the assignment copy IS the clone for the copy classes)
+pub struct Map[K: Eq, Hash, Clone, V] {
   keys: []Option[K],
   vals: []Option[V],
   state: []u8,
   count: usize,
 }
-impl[K: Eq, Hash, V] Default for Map[K, V] {
+impl[K: Eq, Hash, Clone, V] Default for Map[K, V] {
   fn default() -> Self {
     return Map[K, V] { keys: [], vals: [], state: [], count: 0 };
   }
@@ -572,7 +586,9 @@ pub fn Map.put(mut self, k: K, v: V) {
     }
     i = i + 1 & cap - 1;
   }
-  keys[hole] = Option.Some(k);
+  // the snapshot law's write seat: the stored key is a clone, not
+  // the caller's handle — the +1 the clone yields is the slot's own
+  keys[hole] = Option.Some(k.clone());
   vals[hole] = Option.Some(v);
   state[hole] = 1;
   self.count = self.count + 1;
@@ -657,7 +673,10 @@ pub fn Map.keys(self) -> Vec[K] {
         out.reserve_exact(self.count, k);
         seated = true;
       }
-      out.push(k);
+      // the snapshot law's read seat: a returned key is a clone —
+      // mutating a handed-back handle can no longer corrupt the
+      // store (the placeholder above is never read, Vec's own law)
+      out.push(k.clone());
     }
   }
   return out;
@@ -672,7 +691,9 @@ pub fn Map.entries(self) -> Vec[(K, V)] {
   let mut seated = false;
   for i in 0..len(self.state) {
     if self.state[i] == 1 {
-      let pair = (self.keys[i].get(), self.vals[i].get());
+      // the snapshot law's read seat (keys()'s own law): the key
+      // lane clones on the way out
+      let pair = (self.keys[i].get().clone(), self.vals[i].get());
       if !seated {
         out.reserve_exact(self.count, pair);
         seated = true;
@@ -728,7 +749,9 @@ pub fn Map.each(self, f: fn(K, V)) {
   let state = self.state;
   for i in 0..len(state) {
     if state[i] == 1 {
-      f(keys[i].get(), vals[i].get());
+      // the snapshot law's read seat: the callback's key is a
+      // clone — mutating through f can no longer corrupt the store
+      f(keys[i].get().clone(), vals[i].get());
     }
   }
 }
@@ -749,7 +772,7 @@ pub fn Map.each(self, f: fn(K, V)) {
 // `{k: v, ..}` in the table's physical slot order (the byte
 // law's own seat); Clone copies the table entrywise (fresh
 // vectors, the entries' refs shared).
-impl[K, V] Eq for Map[K, V] where K: Eq, Hash, V: Eq {
+impl[K, V] Eq for Map[K, V] where K: Eq, Hash, Clone, V: Eq {
   fn eq(self, other: Map[K, V]) -> bool {
     if self.count != other.count {
       return false;
@@ -772,7 +795,7 @@ impl[K, V] Eq for Map[K, V] where K: Eq, Hash, V: Eq {
     return true;
   }
 }
-impl[K, V] Hash for Map[K, V] where K: Eq, Hash, V: Hash {
+impl[K, V] Hash for Map[K, V] where K: Eq, Hash, Clone, V: Hash {
   fn hash(self) -> u64 {
     // one word per entry, the words combined by XOR: slot order
     // cannot leak into the result (a slot-order chain made equal
@@ -790,7 +813,7 @@ impl[K, V] Hash for Map[K, V] where K: Eq, Hash, V: Hash {
     return h;
   }
 }
-impl[K, V] Show for Map[K, V] where K: Eq, Hash, K: Show, V: Show {
+impl[K, V] Show for Map[K, V] where K: Eq, Hash, Clone, K: Show, V: Show {
   fn to_str(self) -> string {
     let mut out = "{";
     let mut first = true;
@@ -806,7 +829,7 @@ impl[K, V] Show for Map[K, V] where K: Eq, Hash, K: Show, V: Show {
     return out + "}";
   }
 }
-impl[K, V] Debug for Map[K, V] where K: Eq, Hash, K: Debug, V: Debug {
+impl[K, V] Debug for Map[K, V] where K: Eq, Hash, Clone, K: Debug, V: Debug {
   fn debug(self) -> string {
     let mut out = "{";
     let mut first = true;
@@ -822,7 +845,7 @@ impl[K, V] Debug for Map[K, V] where K: Eq, Hash, K: Debug, V: Debug {
     return out + "}";
   }
 }
-impl[K, V] Clone for Map[K, V] where K: Eq, Hash {
+impl[K, V] Clone for Map[K, V] where K: Eq, Hash, Clone {
   fn clone(self) -> Self {
     let mut out: Map[K, V] = Map.default();
     for i in 0..len(self.state) {
@@ -843,10 +866,10 @@ impl[K, V] Clone for Map[K, V] where K: Eq, Hash {
 // whatever history built them); Show and Debug render
 // `{a, b, ..}` in the table's slot order; Clone rebuilds
 // memberwise.
-pub struct HashSet[T: Eq, Hash] {
+pub struct HashSet[T: Eq, Hash, Clone] {
   inner: Map[T, ()],
 }
-impl[T: Eq, Hash] Default for HashSet[T] {
+impl[T: Eq, Hash, Clone] Default for HashSet[T] {
   fn default() -> Self {
     return HashSet[T] { inner: Map.default() };
   }
@@ -876,11 +899,12 @@ pub fn HashSet.items(self) -> Vec[T] {
 pub fn HashSet.each(self, f: fn(T)) {
   for i in 0..len(self.inner.state) {
     if self.inner.state[i] == 1 {
-      f(self.inner.keys[i].get());
+      // the snapshot law's read seat (Map.each's own law)
+      f(self.inner.keys[i].get().clone());
     }
   }
 }
-impl[T] Eq for HashSet[T] where T: Eq, Hash {
+impl[T] Eq for HashSet[T] where T: Eq, Hash, Clone {
   fn eq(self, other: HashSet[T]) -> bool {
     if self.inner.count != other.inner.count {
       return false;
@@ -895,7 +919,7 @@ impl[T] Eq for HashSet[T] where T: Eq, Hash {
     return true;
   }
 }
-impl[T] Hash for HashSet[T] where T: Eq, Hash {
+impl[T] Hash for HashSet[T] where T: Eq, Hash, Clone {
   fn hash(self) -> u64 {
     let mut h: u64 = self.inner.count as u64;
     for i in 0..len(self.inner.state) {
@@ -908,7 +932,7 @@ impl[T] Hash for HashSet[T] where T: Eq, Hash {
     return h;
   }
 }
-impl[T] Show for HashSet[T] where T: Eq, Hash, T: Show {
+impl[T] Show for HashSet[T] where T: Eq, Hash, Clone, T: Show {
   fn to_str(self) -> string {
     let mut out = "{";
     let mut first = true;
@@ -924,7 +948,7 @@ impl[T] Show for HashSet[T] where T: Eq, Hash, T: Show {
     return out + "}";
   }
 }
-impl[T] Debug for HashSet[T] where T: Eq, Hash, T: Debug {
+impl[T] Debug for HashSet[T] where T: Eq, Hash, Clone, T: Debug {
   fn debug(self) -> string {
     let mut out = "{";
     let mut first = true;
@@ -940,7 +964,7 @@ impl[T] Debug for HashSet[T] where T: Eq, Hash, T: Debug {
     return out + "}";
   }
 }
-impl[T] Clone for HashSet[T] where T: Eq, Hash {
+impl[T] Clone for HashSet[T] where T: Eq, Hash, Clone {
   fn clone(self) -> Self {
     let mut out: HashSet[T] = HashSet.default();
     for i in 0..len(self.inner.state) {

@@ -30,10 +30,10 @@ fn seams[A, B](a: A, b: B) -> (i64, i64) where A: Hash, B: Hash {
 // the HashSet find's own shape: a generic struct over Map[T, ()]
 // whose Default impl calls the zero-arg ctor inside the generic
 // body (the template passthrough)
-struct Set[T: Eq, Hash] {
+struct Set[T: Eq, Hash, Clone] {
   inner: Map[T, ()],
 }
-impl[T: Eq, Hash] Default for Set[T] {
+impl[T: Eq, Hash, Clone] Default for Set[T] {
   fn default() -> Self {
     return Set[T] { inner: Map.default() };
   }

@@ -843,6 +843,49 @@ boot suites 650/650; wasmtime legs 45/45 + threads 5/5 + spawn
 10/10; battery_wasm 16/16; battery_wasm_v2 12/12; fmt fixpoint
 everywhere touched.
 
+### Session 160 — W.0.4.0h DECIDED: the value/view rows executed, the Map-key snapshot implemented and landed
+
+The decision row the register held open for G6 closed. The RFC
+(docs/design/value-model.md) was evidence-complete; the decisions
+were executed on its own composed recommendation (candidate B)
+with the owner absent — rows 1/2/3/5/6/8 RETAIN, row 7 RETAIN
+(the grammar; D2 owns the additive seats and the C-ownership
+pins), row 4 ACCEPT the SNAPSHOT, implemented in the same window:
+
+- **§26-5 (new law)**: builtins satisfy Clone NATIVELY —
+  x.clone() on the copy classes (the integer/float widths, bool,
+  string) routes to the value copy. Both compilers: the
+  satisfaction consults (boot ck_satisfies, self
+  impls.satisfies), the call intercepts (boot check_call's
+  method seat + Sem.builtin_clone + the emit arm — the
+  receiver's own r-value read IS the copy, the +1 yield law;
+  self callty's intercept + lowcall's twin — the class test
+  rides check's re-exported ty_is_scalar).
+- **The snapshot law**: Map/HashSet grow the Clone bound (the
+  registered in-window breaking change — record keys hand-write
+  their copy; string/scalar keys pay nothing through the native
+  consult); put stores k.clone(); keys/entries/each (and the
+  set's items/each) clone on the way out. The hole's own pin
+  FLIPPED (vm_map_key_hole_test — original-shape has true now,
+  keys()-mutation get 10); the positive law is
+  vm_map_snapshot_test; the consult's pin clone_builtin_test;
+  the named refusal diag map_key_clone_bound_test;
+  native65/66/67 carry hand-written Clone impls (66's cycle
+  panic unchanged — put hashes before it stores).
+- **The flight's own find, healed in the commit**: a PLAIN impl
+  method's `-> Self` ret on a match-arm-bound payload inside
+  another impl body came back RAW on boot's method lane
+  ("payload 1 of 'Chain' must be 'Box', got 'Self'" —
+  pre-existing, minimized to a custom trait; self's ret seat
+  already carried the law). Boot's pick now substitutes the
+  non-generic method's SelfT ret with the receiver's type
+  (00e66da's method-lane twin). Pinned by selfret_match_test.
+
+Witnesses: suites 658/658, selftest 2342/0, all five
+snapshot-family fixtures green BOTH roads (the four lang rows +
+the diag refusal), fmt fixpoint on every touched file, INC_VTAG
+re-keyed over the touched compiler+std set.
+
 ### Session 159 follow-on — GAP (b) CLOSED: the nested-closure mint runs whole
 
 The registered gap — "a closure passed INTO a call inside a

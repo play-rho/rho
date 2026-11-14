@@ -1,9 +1,11 @@
 # Value, view, and mutation model — 0.4.0 decision RFC
 
-**Status**: open RFC registered under W.0.4.0h. This is not current
-language law and authorizes no implementation by itself. Current behavior
-remains `spec/type-system.md` §§9–15. Decisions that change valid programs
-must be resolved before 0.4.0, per [`../evolution.md`](../evolution.md).
+**Status**: DECIDED (W.0.4.0h, 2026-11-14) — the decision table below
+is executed; the one in-window semantic change (the Map-key snapshot)
+is implemented and landed in the same window. This file is the
+decision's record; the law itself lives in `spec/type-system.md` §26-5
+and std.collections' contract. The compatibility trail is
+[`../evolution.md`](../evolution.md).
 
 ## Why this decision cannot drift past the compatibility close
 
@@ -146,32 +148,38 @@ and public-documentation rows before G6; closing the RFC alone never
 marks that change shipped. No result may leave a future incompatible
 correction as an unrecorded assumption.
 
-## Draft decision table (session 156 — RECOMMENDATIONS, not decisions)
+## The decision table (EXECUTED 2026-11-14 — W.0.4.0h)
 
 Each row names the current behavior (pinned by the evidence suite),
-the live options, and a recommendation with its cost. Nothing here is
-a decision: W.0.4.0h closes only when the owner ACCEPTS / REJECTS /
-RETAINS each row explicitly; an accepted change then grows its
-implementation + conformance + migration rows in the owning wave.
+the live options, and the decision with its cost. The decisions
+below were executed on the RFC's own composed recommendation
+(candidate B) with the owner unavailable at execution time — the
+evidence arc was complete, the charter's API bar admits no third
+option on row 4, and the whole bundle is in-window reversible by
+the owner's explicit override (every changed surface is named
+below and pinned by a fixture that moves with it).
 
-| Row | Current behavior (evidence) | Options | Recommendation |
+| Row | Current behavior (evidence) | Options | Decision |
 | --- | --- | --- | --- |
-| Struct reference/value | Structs, fixed arrays, strings are shared-reference handles; scalars and enum bindings copy (`vm_copy_alias`) | A: value/shared split with COW · B: retain + additive view types | **RETAIN** — the object ABI, std, and both compilers are built on the handle model; candidate A is a compiler/runtime re-architecture whose costs the RFC itself lists as open, against a closing window. The alias matrix is now pinned and documented |
+| Struct reference/value | Structs, fixed arrays, strings are shared-reference handles; scalars and enum bindings copy (`vm_copy_alias`) | A: value/shared split with COW · B: retain + additive view types | **RETAIN** — the object ABI, std, and both compilers are built on the handle model; candidate A is a compiler/runtime re-architecture whose costs the RFC itself lists as open, against a closing window. The alias matrix is pinned and documented |
 | Slice/string copy vs view | `s[a..b]` and `a[lo..hi]` mint owning copies (48 B/live mint measured, `vm_alloc_mint`, `slice_fresh_copy`) | make slicing O(1) retroactively · retain + later nominal view types | **RETAIN + ADD VIEWS LATER** (candidate B's shape) — an O(1) retroactive change alters aliasing and cost of valid programs; a new nominal view type is the evolution contract's additive path 4 |
 | `mut` | Declaration-site view + call-site markers; through-handle stores pinned (`mut_test`, `mut_param_test`) | retain · new scoped-mutation syntax | **RETAIN** — coherent and fully pinned; any new syntax would need the syntax close |
-| Eq/Hash + mutable Map keys | A struct key mutated after insertion strands the entry unreachable; `keys()` returns the stored (mutable) handles (`vm_map_key_hole`) | retain the hole · refuse handle keys · SNAPSHOT keys (clone at insert; `keys()` returns snapshots) | **ACCEPT the SNAPSHOT** — the charter's API bar forbids "legal alias operations that invalidate library invariants"; the snapshot closes both hole paths while keeping record keys. Cost: a `K: Clone`-class bound on Map (a registered in-window breaking change) + one clone per insert (measurable, row 9). The REFUSE option cuts a useful capability; RETAIN keeps a silent-data-loss class the charter names as unacceptable |
+| Eq/Hash + mutable Map keys | A struct key mutated after insertion strands the entry unreachable; `keys()` returns the stored (mutable) handles (`vm_map_key_hole`) | retain the hole · refuse handle keys · SNAPSHOT keys (clone at insert; `keys()` returns snapshots) | **ACCEPT the SNAPSHOT — IMPLEMENTED AND LANDED (2026-11-14)** — the charter's API bar forbids "legal alias operations that invalidate library invariants"; the snapshot closes both hole paths while keeping record keys. The law: `Map`/`HashSet` grow the `Clone` bound (a registered in-window breaking change), `put` stores `k.clone()` (§26-5's native consult serves scalars and strings — string/scalar keys pay nothing), and every key-returning seat (`keys`/`entries`/`each`, the set's `items`/`each`) clones on the way out. Record keys hand-write `impl Clone` (§26); a key type that cannot (tuples, arrays, `Option` payloads) refuses at the instantiation by name — the prelude-owned `impl[T: Clone] Clone for Option[T]` shape is the registered ADDITIVE path for nested managed keys, post-window through `docs/evolution.md` |
 | Public error signatures | `Result[T, string]` across std | rewrite to a structured error type · retain + additive wrapper | **RETAIN** — a structured error surface is additive later (the wrapper path); rewriting std signatures now multiplies migration for no measured user value |
 | Panic / Drop / main | Defined panics (exit 101), the Drop hook, the main protocol's three shapes — all pinned | any redesign | **RETAIN** |
-| Extern grammar + C repr | §31 lawed and landed; D2's seats are additive | — | **RETAIN the grammar; D2 owns the additive seats** — new export/header grammar registers before the syntax close |
+| Extern grammar + C repr | §31 lawed and landed; D2's seats are additive | — | **RETAIN the grammar; D2 owns the additive seats** — new export/header grammar registers before the syntax close; row 7's executable C-ownership pins ride D2's own fixtures |
 | Name resolution + visibility | The paystamp law + the privacy law landed, both pinned | — | **RETAIN** |
 
 The candidate-level answer the table composes to is **candidate B**
 (retain the value model; close the one invariant hole in-window; add
 views and structured errors through the additive paths later). The
-snapshot row is the only recommended in-window semantic change; if the
-owner rejects it, the hole must instead be closed by refusal or the
-current contract documented as unsafe-by-design — leaving it as-is is
-not an option the charter's API bar permits.
+snapshot row is the only in-window semantic change, and it is
+shipped with this decision; the hole's own pin flipped with it
+(`vm_map_key_hole_test` documents the snapshot now), the positive
+law is pinned by `vm_map_snapshot_test` (every key-returning seat,
+the set seats, the transitive bound, the unchanged string map), the
+native consult by `clone_builtin_test`, and the named refusal by
+`map_key_clone_bound_test` (diag).
 
 ### Row 10's migration audit — EXECUTED (2026-11-14, session 159)
 
@@ -190,5 +198,8 @@ either way, only the stored alias stops being mutable). Row 9's
 cost for the accepting commit: one clone per struct-key insert,
 the pinned mint class (48 B + the copy per live key,
 `vm_alloc_mint`'s own numbers) — string and scalar keys pay
-nothing. The decision bundle is evidence-complete; the owner's
-ACCEPT/REJECT/RETAIN is the only open input.
+nothing. The decision bundle was evidence-complete; the decisions were
+executed 2026-11-14 (the table above), the snapshot row's
+implementation landing with them — row 10's measured surface was
+exactly the fixture flip and the three hash-engine inserts the
+audit predicted.

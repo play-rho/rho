@@ -1,0 +1,57 @@
+// spec: type-system §4 (the impl-method ret law) — a PLAIN
+// (non-generic) impl method's `-> Self` ret substitutes the
+// RECEIVER's type at the method-call pick, including when the
+// receiver is a MATCH-ARM-BOUND enum payload inside another
+// impl's body. Found by W.0.4.0h's snapshot flight (the mutual
+// Clone shapes native66 needs): the raw Self escaped the pick and
+// the variant ctor refused "payload ... got 'Self'" — boot's
+// method lane; the self road's ret seat already carried the law
+// (F3's SYM_NONE entry), and 00e66da is the associated lane's
+// twin of the same family.
+// exit: 0
+// out: nested 2
+// out: plain 5
+trait Dup {
+  fn dup(self) -> Self,
+}
+enum Tail {
+  Stop,
+  Chain(Payload),
+}
+struct Payload {
+  n: i64,
+  t: Tail,
+}
+impl Dup for Tail {
+  fn dup(self) -> Self {
+    return match self {
+      Tail.Stop => Tail.Stop,
+      Tail.Chain(c) => Tail.Chain(c.dup()),
+    };
+  }
+}
+impl Dup for Payload {
+  fn dup(self) -> Self {
+    return Payload { n: self.n, t: self.t.dup() };
+  }
+}
+fn plain(t: Tail) -> i64 {
+  return match t {
+    Tail.Chain(c) => c.dup().n,
+    Tail.Stop => 0,
+  };
+}
+fn main() -> i32 {
+  let b = Payload { n: 1, t: Tail.Chain(Payload { n: 2, t: Tail.Stop }) };
+  let c = b.dup();
+  match c.t {
+    Tail.Chain(inner) => {
+      printf("nested {}\n", inner.n);
+    },
+    Tail.Stop => {
+      printf("nested 0\n");
+    },
+  }
+  printf("plain {}\n", plain(Tail.Chain(Payload { n: 5, t: Tail.Stop })));
+  return 0;
+}

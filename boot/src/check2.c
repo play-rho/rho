@@ -265,9 +265,13 @@ bool ck_impl_visible_hand(Ck *c, Node *trait, Ty *t, Module *from) {
 
 bool ck_satisfies(Ck *c, Node *trait, Ty *t, Module *from) {
     if (!trait || !t) return false;
-    // native: builtins against the prelude's own
+    // native: builtins against the prelude's own. Clone rides the
+    // same native satisfaction (§26-6, W.0.4.0h row 4): the value
+    // copy IS the clone for the copy classes — no impl exists or
+    // may exist for them, so the consult is the only seat
     if (trait == prelude_trait(c, "Show")
         || trait == prelude_trait(c, "Debug")
+        || trait == prelude_trait(c, "Clone")
         || is_operator_trait(c, trait)) {
         if (ty_is_scalar(t) || t->kind == TY_STRING) return true;
     }

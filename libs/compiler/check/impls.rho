@@ -861,12 +861,15 @@ pub fn satisfies(ck: Ck, m: Module, t: Ty, trait_name: string) -> bool {
   // aggregate comparable by the default == satisfies Eq (Ord has
   // no default: lt is always user-written, so Ord needs the
   // impl; Hash's default twin rides the same shape when a
-  // default_hash_ok lands)
+  // default_hash_ok lands). Clone rides the same native
+  // satisfaction (§26-6, W.0.4.0h row 4): the value copy IS the
+  // clone for the copy classes — no impl exists or may exist for
+  // them, so the consult is the only seat
   let is_op = trait_name == "Eq" || trait_name == "Ord" || trait_name == "Hash";
-  if (trait_name == "Show" || trait_name == "Debug" || is_op) && ty_is_scalar(t) {
+  if (trait_name == "Show" || trait_name == "Debug" || trait_name == "Clone" || is_op) && ty_is_scalar(t) {
     return true;
   }
-  if (trait_name == "Show" || trait_name == "Debug" || is_op) && same(t, Ty.Str) {
+  if (trait_name == "Show" || trait_name == "Debug" || trait_name == "Clone" || is_op) && same(t, Ty.Str) {
     return true;
   }
   match t {

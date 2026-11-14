@@ -1,0 +1,16 @@
+// spec: type-system §26-6 + std.collections' snapshot contract
+// (W.0.4.0h row 4, the decision's registered breaking change) —
+// a record key without a Clone impl refuses BY NAME at the Map
+// instantiation: the snapshot law stores k.clone(), so the bound
+// is part of Map's contract now (hand-write impl Clone in the
+// key's home module — §26; scalars and strings satisfy natively)
+// expect: does not satisfy 'Clone'
+use std.collections.Map;
+struct NoClone {
+  n: i32,
+}
+fn main() -> i32 {
+  let mut m: Map[NoClone, i32] = Map.default();
+  m.put(NoClone { n: 1 }, 1);
+  return 0;
+}

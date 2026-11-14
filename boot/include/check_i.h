@@ -40,6 +40,9 @@ typedef struct Sem {
                         // 4 fetch_add, 5 fetch_sub, 6 cas (the
                         // emitter reads it; 0 = not one)
     bool builtin_hash;  // the default hash (Hash native satisfaction)
+    bool builtin_clone; // x.clone() on the copy classes — scalars/
+                        // strings (§26-6, W.0.4.0h row 4): the
+                        // receiver's r-value read IS the copy
     bool builtin_weak_get;   // w.get() — the masked-death probe
     bool weak_peek;          // W.0.2.3h h4: this expression IS a
                              // weak.get() — its Some row carries a

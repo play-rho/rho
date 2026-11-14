@@ -1,48 +1,55 @@
-// spec: type-system §§9–15 + std.collections' Eq/Hash contract
-// (current value model, pinned as the W.0.4.0h value/view RFC's
-// evidence row 4 — docs/design/value-model.md; this fixture
-// documents the HOLE the RFC names, it does not endorse it) —
-// A STRUCT KEY IS A SHARED REFERENCE: the map stores the handle,
-// so (a) mutating the key binding AFTER insertion changes the
-// stored key's content hash, and the entry becomes UNREACHABLE —
-// a lookup with the mutated shape hashes to another bucket, and
-// a lookup with the ORIGINAL shape lands in the right bucket but
-// compares unequal against the mutated stored key; (b) the same
-// hole rides the key-returning API: Map.keys() hands back the
-// STORED key handles, so mutating a returned handle corrupts the
-// map the same way. No diagnostic fires — the loss is silent.
-// The decision (refuse mutable keys, snapshot keys, or a new
-// safe-map API) belongs to W.0.4.0h, before the 0.4.0 tag.
+// spec: type-system §§9–15 + §26-6 + std.collections' snapshot
+// contract — THE W.0.4.0h DECISION EXECUTED (row 4, ACCEPT the
+// snapshot; docs/design/value-model.md's decision table): the map
+// stores a SNAPSHOT of the key, not the caller's handle, and every
+// key-returning seat hands back snapshots. The hole this fixture
+// once pinned (a mutated key stranding its entry unreachable;
+// keys() handing back the stored handles) is CLOSED: (a) mutating
+// the key binding AFTER insertion leaves the stored snapshot
+// intact — the original shape still hits; (b) keys() clones, so
+// mutating a returned handle corrupts nothing. The cost is the
+// Clone bound: a record key hand-writes its deep copy (§26),
+// scalars and strings satisfy the bound natively (§26-6, the
+// assignment copy IS the clone).
 // exit: 0
 // out: get before mutation 10
 // out: get mutated shape -1
-// out: has original shape false
+// out: has original shape true
 // out: keys() saw 2 keys
-// out: get after keys() mutation -1
+// out: get after keys() mutation 10
 // out: survivor 20
 use std.collections.Map;
 struct K {
   n: i32,
+}
+impl Clone for K {
+  fn clone(self) -> Self {
+    return K { n: self.n };
+  }
 }
 fn main() -> i32 {
   let mut m: Map[K, i32] = Map.default();
   let mut k = K { n: 1 };
   m.put(k, 10);
   m.put(K { n: 2 }, 20);
-  // (a) the inserted key's binding still aliases the stored key
+  // the stored key is the snapshot: the caller's binding still
+  // aliases the ORIGINAL shape only
   printf("get before mutation {}\n", match m.get(k) {
     Option.Some(v) => v,
     Option.None => 0 - 1,
   });
   k.n = 99;
-  // the mutated shape hashes elsewhere
+  // the mutated shape hashes to another bucket — a clean miss,
+  // never a stranded entry
   printf("get mutated shape {}\n", match m.get(k) {
     Option.Some(v) => v,
     Option.None => 0 - 1,
   });
-  // the original shape reaches the bucket but not equality
+  // the original shape lands in the right bucket AND compares
+  // equal against the untouched snapshot — the hole's own row,
+  // flipped
   printf("has original shape {}\n", m.has(K { n: 1 }));
-  // (b) the key-returning API hands back the stored handles
+  // (b) the key-returning API hands back snapshots
   let ks = m.keys();
   printf("keys() saw {} keys\n", ks.len() as i32);
   let mut k0 = ks.get(0).get();
@@ -51,7 +58,7 @@ fn main() -> i32 {
     Option.Some(v) => v,
     Option.None => 0 - 1,
   });
-  // the untouched entry still answers — the corruption is per-key
+  // the untouched entry still answers
   printf("survivor {}\n", match m.get(K { n: 2 }) {
     Option.Some(v) => v,
     Option.None => 0 - 1,
