@@ -1786,6 +1786,51 @@ pub fn entry_stub_arm64(code: []u8) -> Result[[]u8, string] {
   }
   return a.finish_branches();
 }
+// mn_window_establish — THE WINDOW LAW's own emission, shared by
+// every mac seat that must stand the heap window up from scratch:
+// one 4GiB+64MiB anon mmap, then x27 = the base aligned UP to the
+// next 4GiB boundary. PAGEZERO owns the low 4GiB (the hint probe
+// refuses any lower ask), and the I32-LANE LAW makes the alignment
+// load-bearing: pointer values ride I32 lanes through the whole IR
+// (the wasm ABI's blood), so every 32-bit truncation of a window
+// pointer (an sxtw conv, an ldr-w field lane) must be exactly the
+// window OFFSET — true iff the base is 4GiB-aligned; the rt
+// boundary (k.sretain/srelease) reconstructs the full pointer with
+// one x27 add. The failure branches name the CALLER's label — each
+// seat owns its own loud-exit tail (the exec stub and the dylib
+// init head park different exit codes beside it). Extracted from
+// entry_stub_arm64_mac_env's inline sequence (the pure-seam law:
+// bytes-neutral, pinned by the artifact diff — D2c cut 2's dylib
+// init head is the second caller)
+pub fn mn_window_establish(mut a: Asm, fail: string) {
+  mn_movz(mut a, 0, 0);
+  mn_movz(mut a, 1, 0);
+  mn_movk16(mut a, 1, 1024);
+  mn_movk_hw(mut a, 1, 1, 2);
+  mn_movz(mut a, 2, 3);
+  mn_movz(mut a, 3, 4098);
+  mn_movn_x(mut a, 4, 0);
+  mn_movz(mut a, 5, 0);
+  mn_movz(mut a, 16, 197);
+  mn_movk16(mut a, 16, 512);
+  mn_svc(mut a, 0);
+  // the diagnostics: a wild x27 wedges opaquely (the inode law's
+  // cousin in observability) — the NULL/low landing and the -1
+  // error both branch to the caller's fail tail
+  mn_lsr_x_imm(mut a, 9, 0, 32);
+  mn_cbz(mut a, 9, fail);
+  mn_lsr_x_imm(mut a, 9, 0, 63);
+  mn_cbnz(mut a, 9, fail);
+  // x27 = (x0 + 4GiB-1) & ~(4GiB-1) — the ADD carries into the
+  // boundary, the BIC clears the mask bits (align up; the mapping
+  // is 4GiB+64MiB so the aligned window always fits inside). The
+  // mask is the ZERO-extended low-32 word — movn's -1 is 64-bit
+  // all-ones and would zero x27 outright
+  mn_movz(mut a, 9, 65535);
+  mn_movk16(mut a, 9, 65535);
+  mn_add_rr(mut a, 10, 0, 9);
+  mn_bic(mut a, 27, 10, 9);
+}
 // N1.1b: the darwin twin — same shape, the macOS syscall seat:
 // exit rides x16 = 1 | 0x2000000 (the Unix class rides movk's
 // upper half), so the pair is movz x16,#1; movk x16,#0x200,lsl#16
@@ -1819,42 +1864,9 @@ pub fn entry_stub_arm64_mac_env(code: []u8, wants_env: i32) -> Result[[]u8, stri
     mn_orr_x(mut a, 20, 31, 1);
     mn_orr_x(mut a, 19, 31, 2);
   }
-  // N1.1d: park X27 = the heap window — one 4GiB+64MiB anon mmap,
-  // the base aligned UP to the next 4GiB boundary. PAGEZERO owns
-  // the low 4GiB (the hint probe refuses any lower ask), and the
-  // I32-LANE LAW makes the alignment load-bearing: pointer values
-  // ride I32 lanes through the whole IR (the wasm ABI's blood),
-  // so every 32-bit truncation of a window pointer (an sxtw conv,
-  // an ldr-w field lane) must be exactly the window OFFSET — true
-  // iff the base is 4GiB-aligned; the rt boundary (k.sretain/
-  // srelease) reconstructs the full pointer with one x27 add
-  mn_movz(mut a, 0, 0);
-  mn_movz(mut a, 1, 0);
-  mn_movk16(mut a, 1, 1024);
-  mn_movk_hw(mut a, 1, 1, 2);
-  mn_movz(mut a, 2, 3);
-  mn_movz(mut a, 3, 4098);
-  mn_movn_x(mut a, 4, 0);
-  mn_movz(mut a, 5, 0);
-  mn_movz(mut a, 16, 197);
-  mn_movk16(mut a, 16, 512);
-  mn_svc(mut a, 0);
-  // the diagnostics: a wild x27 wedges opaquely (the inode law's
-  // cousin in observability) — the NULL/low landing and the -1
-  // error both exit 9 loudly instead
-  mn_lsr_x_imm(mut a, 9, 0, 32);
-  mn_cbz(mut a, 9, "entry_winfail");
-  mn_lsr_x_imm(mut a, 9, 0, 63);
-  mn_cbnz(mut a, 9, "entry_winfail");
-  // x27 = (x0 + 4GiB-1) & ~(4GiB-1) — the ADD carries into the
-  // boundary, the BIC clears the mask bits (align up; the mapping
-  // is 4GiB+64MiB so the aligned window always fits inside). The
-  // mask is the ZERO-extended low-32 word — movn's -1 is 64-bit
-  // all-ones and would zero x27 outright
-  mn_movz(mut a, 9, 65535);
-  mn_movk16(mut a, 9, 65535);
-  mn_add_rr(mut a, 10, 0, 9);
-  mn_bic(mut a, 27, 10, 9);
+  // N1.1d: park X27 = the heap window (the shared emission —
+  // mn_window_establish's own law; the fail tail is the stub's)
+  mn_window_establish(mut a, "entry_winfail");
   if wants_env == 1 {
     // the cells' stores — x9's mask value is dead here; the cells
     // ride the guard band's top-16: argv at 0x7EFFFF0 (the parked

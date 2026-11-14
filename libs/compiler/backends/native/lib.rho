@@ -553,6 +553,7 @@ pub use amd64_isel.isel_one_amd64;
 pub use arm64_isel.isel_one_mac_arm64;
 pub use iselh_sel.entry_stub_arm64_mac;
 pub use iselh_sel.entry_stub_arm64_mac_env;
+pub use iselh_sel.mn_window_establish;
 // the module + rt + THE WALKER TABLE FILL (H2a): the fill rides
 // the image HEAD (lea/ADR + the bss store per walker, then a jump
 // to the entry fn — the entry stub's call lands on the fill).
