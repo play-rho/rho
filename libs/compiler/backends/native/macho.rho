@@ -257,7 +257,7 @@ fn w_load_dylib_cmd(mut w: W, cmd: i64, path: string) {
   // pad to the 8-law by the COMMAND's own byte count (the
   // stream's running length may sit at any alignment — the
   // first flight's stream-relative pad wrote short commands)
-  let mut pads: i64 = (24 + (len(path) as i64) + 1) % 8;
+  let mut pads: i64 = (24 + len(path) as i64 + 1) % 8;
   if pads != 0 {
     pads = 8 - pads;
   }
@@ -877,10 +877,10 @@ pub fn macho_dylib_w(code: []u8, syms: Vec[NativeSym], dw: DwarfOut, dys: Vec[Dy
     } else {
       0
     } + if is_dylib {
-      1
-    } else {
-      0
-    });
+        1
+      } else {
+        0
+      });
   w32le(mut h, cmds.b.len() as i64);
   // the extern image carries undefined symbols: MH_NOUNDEFS
   // clears (the rest of the ld default set stands)

@@ -2134,7 +2134,6 @@ test "W.0.4.0 §31 (3c): the repr(C) inertness pair — every lane builds the ±
 use backends.native.trie_build;
 use backends.native.trie_serialize;
 use backends.native.macho_dylib_w;
-
 // D2c cut 1's shared probe: wrap raw trie bytes in the synthetic
 // one-command container the D2b cut 3 row proved (header + the
 // LC_DYLD_EXPORTS_TRIE walk) and ask the READER for the wants —

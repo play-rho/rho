@@ -185,7 +185,6 @@ pub fn ordinal_of(dys: Vec[DylibRow], sym: string) -> i64 {
 fn rd32(d: string, at: i64) -> i64 {
   return d[at as usize] as i64 | d[at as usize + 1] as i64 << 8 | d[at as usize + 2] as i64 << 16 | d[at as usize + 3] as i64 << 24;
 }
-
 // ---- D2c cut 1: the EXPORT trie writer (the parser's inverse) ----
 //
 // The trie as a FLAT node table (no recursion): nodes carry the
@@ -387,7 +386,7 @@ pub fn trie_serialize(nodes: Vec[TNode]) -> Vec[u8] {
       sz = sz + uleb_w(n.estrs.len() as i64);
       let mut ei: usize = 0;
       while ei < n.estrs.len() {
-        sz = sz + (len(n.estrs.get(ei).get()) as i64) + 1 + uleb_w(offs.get(n.ekids.get(ei).get() as usize).get());
+        sz = sz + len(n.estrs.get(ei).get()) as i64 + 1 + uleb_w(offs.get(n.ekids.get(ei).get() as usize).get());
         ei = ei + 1;
       }
       if offs.get(id as usize).get() != cur {
@@ -447,4 +446,3 @@ fn push_uleb(mut v: Vec[u8], x: i64) {
     }
   }
 }
-
